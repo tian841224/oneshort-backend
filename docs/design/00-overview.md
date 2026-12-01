@@ -74,7 +74,7 @@
 | D13 | 訪客登入既有帳號時合併：目標帳號沒有角色 → 收養訪客角色為主角色；目標角色已在另一個進行中的排他隊伍 → 把訪客移出那隊並在 `guest_merge` 回報 | [ADR-02](../adr/ADR-DRAFT-02-disposable-guest-accounts.md)、[02 §5.3](02-identity-and-session.md#53-訪客登入既有帳號合併) |
 | D14 | 公會聊天保留 HTML（白名單清洗，欄位 `body_html`，同舊系統）；隊伍與大廳聊天是純文字 | [ADR-07](../adr/ADR-DRAFT-07-read-time-join-and-raw-text.md)、[05 §4](05-realtime-notification-chat.md#4-聊天) |
 | D15 | 訪客合併時訪客是隊長：同隊重複 → 目標角色接任；活動衝突 → 交給席位最前的其他成員，沒人才關隊。已登入會員再登入 = 切換帳號；代碼登入的目前角色 = 代碼的角色，主角色不變。不做 Discord 以角色代碼自動綁定 | [02 §4.2–§5.3](02-identity-and-session.md#42-快速登入post-apiv3authquick-login角色代碼--pin) |
-| D16 | 通知偏好生效（對照表）；公會聊天以可見文字計 10000 字；資格消失時依範圍撤銷房間訂閱 | [05 §2.2–§4](05-realtime-notification-chat.md#3-通知) |
+| D16 | 通知偏好生效（對照表）；公會聊天以可見文字計 10000 字；資格消失時依範圍撤銷房間訂閱；隊伍聊天另開 `party:{id}:chat` 只給成員，狀態房開放給 visitor，不做聊天鏡射 | [05 §2.2–§4](05-realtime-notification-chat.md#3-通知) |
 
 ## 5. 待確認事項
 
@@ -87,7 +87,6 @@
 | Q11 | 接受申請後要取消哪些待審申請；申請時是否預檢排他 | 只有接受進入**排他隊伍**時，才取消該角色在其他排他隊伍的待審；排他預檢只在「免審核、立即接受」時套用 | Phase 3 |
 | Q12 | 整包編輯（PUT）的衝突與邊界 | 保留舊系統兩種 409（revision 漂移可重送、`PARTY_SLOT_CONFLICT` 需人工確認）；PUT 把待審者放進席位 = 走接受流程；隊長不能離隊（回 409，要結束隊伍請解散） | Phase 3 |
 | Q13 | **快速隊伍參與者狀態**（visitor／member／pending／rejected） | 必須先進房成為 visitor；被拒回到 visitor、可再申請；被踢完全移出；關團或訪客過期時刪除 visitor；`password_verified` 讓之後加入免再輸密碼；「關閉席位」= 刪除空席位 | Phase 3 |
-| Q14 | 隊伍房間與聊天的可見範圍 | 聊天改發到 `party:{id}:chat`，只有成員可訂閱；`party:{id}` 給成員、管理者、visitor 接收隊伍更新；不做舊系統的「快速隊伍聊天鏡射到個人房」 | Phase 2 |
 | Q15 | 公會成員離會／被踢時，公會隊伍的清理 | 沿用舊規則：由 slot_order 最小的剩餘成員接任隊長（跳過手動佔位），沒人才以 `EMPTY` 關閉；範圍 = 未關閉且 scheduled_at 未到的公會隊伍；已在隊伍的前會員保留成員權限直到自己離隊 | Phase 5 |
 | Q16 | 配對生成隊伍的固定屬性 | 初始 RECRUITING（即使滿員）、`allow_unlinked=false`、無密碼、免審核、active_until = scheduled_at +2h（同舊系統） | Phase 5 |
 | Q17 | 帳號合併時的公會會員資格；手動配對可覆寫的參數 | 會員資格搬到目標帳號，同公會已有則保留較高職務；週確認改由用例刪除；手動配對參數補齊最低人數、最低等級、席位模板（同舊系統） | Phase 5、7 |
