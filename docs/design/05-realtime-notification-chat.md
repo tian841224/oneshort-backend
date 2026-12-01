@@ -143,6 +143,7 @@ worker（leader）的 outbox 派送者：
 - 權限：隊伍聊天 → `party.GetMemberCapabilities`；公會聊天 → 公會會員；大廳 → 任何有 session 的人（訪客必須先建立訪客 session）。
 - 保留：隊伍與大廳最近 100 則、最多 24 小時；公會最近 100 則、最多 30 天。查詢以條件取最近 100 則；`messaging.chat-retention` 工作每 10 分鐘刪除過期訊息。
 - 隊伍關閉時，party 在同一交易內呼叫 `messaging.DeletePartyChat`（沿用舊行為）。
+- 公開 view `messaging.party_chat_activity_v(party_id, created_at)`：隊伍聊天訊息的時間，給 party 的閒置掃描判斷「聊天也算活動」（design/03 §3）。由索引 `(channel_type, channel_id, created_at DESC)` 支撐，這個索引本來就用於讀取最近 100 則。發聊天時不呼叫 party、不寫隊伍資料。
 - 限流：每帳號每頻道類型，類別與數值見 [framework/07 §6](../framework/07-security.md#6-限流platformratelimit)（大廳 `chat_lobby`、隊伍 `chat_party`、公會 `chat_guild`）。
 - 內容（已確認）：
   - **隊伍、大廳**：純文字，存 `body`，原樣儲存、前端以文字渲染；上限 2000 字元（沿用舊系統，以 Unicode 字元計）。
