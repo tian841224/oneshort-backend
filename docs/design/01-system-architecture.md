@@ -1,0 +1,140 @@
+# 01 — 系統架構：拓樸、模組、資料所有權
+
+## 1. 執行拓樸
+
+單一 binary `oneshort`，以子指令決定角色。程式碼相同，只差啟動哪些元件。
+
+| 子指令 | 啟動內容 | 數量 |
+|---|---|---|
+| `oneshort api` | HTTP API、WebSocket gateway | 1～N（無狀態，可水平擴充） |
+| `oneshort worker` | outbox 派送、排程工作 | 1～2（PostgreSQL advisory lock 選主，其餘熱備） |
+| `oneshort all` | api + worker 同一程序 | 本機開發、單機小規模部署 |
+| `oneshort migrate up\|down\|status` | 套用 schema migration | 部署前執行一次 |
+| 其他工具指令 | `seed`、`seed-catalog`、`import-legacy` | 完整清單見 [framework/02 §2](../framework/02-project-layout.md#2-子指令) |
+
+```text
+          瀏覽器（Next.js 前端）
+             │ HTTPS / WSS（cookie: oneshort_session）
+             ▼
+   ┌──────────────────────┐   ┌──────────────────────┐
+   │ oneshort api  (×N)    │   │ oneshort worker (×1)  │
+   │  HTTP handlers        │   │  outbox 派送者         │
+   │  WebSocket gateway ◄──┼─┐ │  排程工作（leader）    │
+   └─────────┬────────────┘ │ └─────────┬────────────┘
+             │ SQL          │ Pub/Sub   │ SQL / Publish
+             ▼              │           ▼
+   ┌──────────────────┐   ┌─┴────────────────┐
+   │ PostgreSQL        │   │ Redis（可清空）   │
+   │ 唯一業務資料來源  │   │ pub/sub、限流、   │
+   │                  │   │ 在線狀態          │
+   └──────────────────┘   └──────────────────┘
+```
+
+**部署規模建議**
+
+- 現階段（單機）：`oneshort all` ×1 + PostgreSQL + Redis。
+- 需要擴充時：`api` ×N 放在負載平衡後面 + `worker` ×2（一主一備）。程式碼不變。
+- 只有一份正式部署描述（`deploy/compose.yaml`），CI 部署的就是它。舊系統的 Render 示範部署與 k8s 範本不延續；要換平台需寫 ADR 並取代 compose，不並存。
+
+## 2. 儲存角色
+
+| 儲存 | 存什麼 | 遺失的影響 |
+|---|---|---|
+| PostgreSQL | 全部業務資料：帳號、角色、session、隊伍、申請、公會、通知、聊天、攻略、outbox、排程紀錄、冪等紀錄 | 致命，需備份 |
+| Redis | Pub/Sub 頻道、限流計數、WebSocket 在線租約、即時統計計數 | 不影響資料正確性：推播暫停（客戶端重連後 REST 重抓）、限流退回單機記憶體、在線數暫時歸零 |
+| 程序記憶體 | session 快取（30 秒）、WebSocket 房間訂閱 | 程序重啟即重建 |
+
+Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
+
+## 3. 模組地圖
+
+| 模組 | 職責 | PostgreSQL schema |
+|---|---|---|
+| `identity` | 帳號（會員／訪客）、登入方式、角色、session、封禁、帳號合併 | `identity` |
+| `catalog` | 地圖、BOSS／任務目標、職業參照資料（唯讀） | `catalog` |
+| `party` | 隊伍、席位、成員、申請、快速隊伍訪客、生命週期、參與歷史 | `party` |
+| `guild` | 公會、成員職務、入會申請、公告、配對偏好、每週確認、配對 | `guild` |
+| `guide` | 攻略模板、隊伍攻略 widget 狀態 | `guide` |
+| `messaging` | 聊天（隊伍／大廳／公會）、個人通知、通知偏好 | `messaging` |
+| `moderation` | 系統公告、跑馬燈、問題回報、管理後台查詢、Telegram 指令 | `moderation` |
+| `stats` | 在線人數、每日統計 | `stats` |
+| `ocr` | 截圖辨識與上傳預簽（目前未接辨識服務，回 503） | — |
+| `platform`（非業務） | 資料庫、交易、outbox、即時 gateway、排程、HTTP 中介層、限流、設定、日誌、指標 | `platform` |
+| `kernel`（非業務） | 跨模組共用的穩定值型別：職業 ID、等級範圍、遊戲週期計算 | — |
+
+## 4. 模組相依規則
+
+允許的呼叫方向（「呼叫」= import 對方根套件的介面，由組裝根注入實作）：
+
+| 呼叫方 | 可以呼叫 | 用途 |
+|---|---|---|
+| `party` | identity、catalog、guild、messaging | 角色資格、目標解析、公會會員資格、通知 |
+| `guild` | identity、catalog、party、messaging | 角色資格、BOSS 參照、建立／清理公會隊伍、通知 |
+| `guide` | catalog、party | 攻略目標、隊伍成員資格 |
+| `moderation` | identity、party、guild、messaging | 封禁、強制關團、強制解散公會、廣播 |
+| `messaging` | identity、party、guild | 聊天權限判斷（隊伍成員、公會成員） |
+| `stats` | identity | 會員總數 |
+| `identity` | catalog；其他模組只透過「帳號生命週期鉤子」回呼 | 驗證職業 ID；合併、訪客過期、訪客清除 |
+| 所有模組 | `platform/*`、`kernel` | 技術元件與共用值型別 |
+| `platform` | **不得 import 任何業務模組** | 需要業務能力時（解析 session、在線租約、房間授權），由 platform 定義介面、模組實作、組裝根注入，例如 `principal.Resolver`（identity 實作）、`realtime.PresenceTracker`（stats 實作）、`realtime.RoomAuthorizer`（各模組實作）、`realtime.ClientOpHandler`（messaging 實作 `chat.send`） |
+
+`party` ↔ `guild`、`messaging` ↔ `party` 這類雙向呼叫是允許的，因為雙方都只依賴對方的純介面套件。
+
+- **只能依賴對方的公開契約**：`internal/<module>`（根套件，只有介面與 DTO）。不得 import 對方的 `domain`、`app`、`store`、`httpapi`。
+- **禁止循環**：party 需要 guild 的會員資格，但 guild 也要呼叫 party 建立公會隊伍——兩者都只 import 對方的根套件（純介面），由組裝根注入實作，所以沒有 import 循環。
+- **資料表所有權**：只有擁有者模組能寫自己的 schema。跨模組讀取只能 JOIN 對方公開的 `*_v` view（見 §5）。
+- **跨模組外鍵**：允許，只能指向對方主鍵；`ON DELETE` 行為由引用方決定並寫在該模組的設計文件。
+- **帳號生命週期鉤子**：帳號合併、訪客過期、訪客清除由 `identity` 協調，在同一交易內依「鎖順序」呼叫各模組註冊的鉤子（見 §6）。
+
+## 5. 公開的唯讀 view（跨模組讀取契約）
+
+| View | 擁有者 | 欄位 | 使用者 |
+|---|---|---|---|
+| `identity.character_profiles_v` | identity | `id, account_id, account_kind, name, code, job_class_id, level, is_primary, deleted_at` | party、guild、messaging、moderation 的顯示用 JOIN |
+| `catalog.maps_v` | catalog | `id, name, ...` | party、guide |
+| `catalog.raid_targets_v` | catalog | `id, kind(BOSS/GROUP), name, ...` | party、guild、guide |
+| `catalog.job_classes_v` | catalog | `id, name` | 全部 |
+
+新增 view 必須在擁有者模組的設計文件列出欄位，並視為對外契約（改欄位 = 破壞性變更）。
+
+## 6. 全域鎖順序（防死鎖的唯一規則）
+
+一個交易內若要鎖多種資料列，**必須**依下列順序取得；同一張表多列時依主鍵升序、一個語句鎖定。
+
+1. `identity.accounts`
+2. `identity.characters`
+3. `guild.guilds`
+4. `guild.guild_members`
+5. `party.parties`
+6. `party.party_slots`、`party.party_members`、`party.party_applications`、`party.party_visitors`
+7. 其他葉節點表（攻略狀態、通知、聊天、outbox…，一般不需明確上鎖）
+
+**標準手法**：先無鎖讀取找出要鎖的鍵 → 依順序上鎖 → 重新讀取並驗證前提沒變 → 執行。
+例：接受申請時先無鎖讀 application 得到申請角色 C 與「會受影響的隊伍集合」（本隊 + C 有待審申請、接受後要取消的其他排他隊伍）→ 鎖 C（`FOR SHARE`）→ 以單一語句依 id 升序鎖住整個隊伍集合（`FOR UPDATE`）→ 重讀 application 確認仍是 PENDING、集合沒有變大（變大就回 409 讓客戶端重試）。
+
+**修改子表前一定先鎖它的聚合根**，即使只是改另一個隊伍的申請狀態也一樣。
+
+帳號生命週期鉤子的呼叫順序也遵守此表：identity → guild → party → guide → messaging。
+
+## 7. 請求生命週期
+
+```text
+HTTP request
+ → platform/httpx 中介層：request ID、log、recover、安全標頭、body 上限、CORS + Origin 檢查
+ → session 解析（platform 定義的 principal.Resolver，由 identity 實作）→ ctx 內放 principal.Principal（匿名也有值）
+ → 路由比對（取得 operation 與其 x-access、x-rate-limit）
+ → 限流（依 x-rate-limit 類別；有 session 以帳號、否則以 IP 為 key；Redis GCRA，失敗退回單機記憶體）
+ → OpenAPI 請求驗證 + 存取等級檢查（x-access）
+ → 冪等鍵處理（有 Idempotency-Key 時）
+ → httpapi handler：DTO ↔ app 輸入轉換，不含業務邏輯
+ → app 用例：tx.Run { 鎖 → 讀 → 授權 → domain 運算 → 存 → 通知 → outbox }
+ → 回應（成功 DTO 或 problem+json）
+commit 後：worker 派送 outbox → Redis Pub/Sub → 各 api 的 gateway → 已授權的 WebSocket 連線
+```
+
+## 8. 一致性保證（對前端的承諾）
+
+- 寫入成功回應之後，任何後續讀取（任一 api 實例）都能讀到這筆寫入（單一主庫，沒有副本延遲）。
+- WebSocket 是「有變動」的提示，不是資料來源。收到事件或重連後，以 REST 重新讀取為準。
+- 事件依 outbox id 順序發布；同一房間內順序一致。連線緩衝滿時伺服器主動斷線，客戶端重連即重新同步。
+- gateway 與 Redis 的連線恢復後，會對本機所有連線送 `system.resync`，客戶端收到後重抓；派送者跳過過期積壓事件時也會廣播 `system.resync`（見 [05 §1](05-realtime-notification-chat.md#1-事件管線)）。

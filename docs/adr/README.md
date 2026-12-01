@@ -1,0 +1,41 @@
+# ADR 草稿索引
+
+這些是新後端（`oneshort-server`）的架構決策紀錄草稿。依專案規則，ADR 集中存放在父協調 repo（`oneshort/docs/decisions/`）並由其 `index.md` 編號。
+
+## 落地方式
+
+1. 依父 repo 目前最大編號，依序把下表草稿編為 `ADR-NNNN`。
+2. 把檔名與內文的 `ADR-DRAFT-0X` 改為正式編號；狀態由「草稿」改為「已採納」。
+3. 更新父 repo `docs/decisions/index.md`。
+4. 新 repo 的設計文件仍以相對連結指向本目錄的草稿；落地後改為父 repo 的正式連結，或保留草稿並在開頭註明正式編號（擇一，全 repo 一致）。
+
+## 草稿清單
+
+| 草稿 | 標題 | 範圍 |
+|---|---|---|
+| [ADR-DRAFT-01](ADR-DRAFT-01-postgresql-single-source-of-truth.md) | 所有隊伍資料統一由 PostgreSQL 管理 | party、guide、messaging |
+| [ADR-DRAFT-02](ADR-DRAFT-02-disposable-guest-accounts.md) | 訪客改為拋棄式訪客帳號 | identity、party |
+| [ADR-DRAFT-03](ADR-DRAFT-03-sliding-server-side-sessions.md) | 伺服器端不透明 session 與滑動到期 | identity、platform |
+| [ADR-DRAFT-04](ADR-DRAFT-04-modular-monolith-single-binary.md) | 模組化單體、單一 binary、每模組一個 schema | 全系統 |
+| [ADR-DRAFT-05](ADR-DRAFT-05-simplified-realtime-pipeline.md) | 簡化即時管線：outbox → Redis Pub/Sub，通知同步寫入 | platform、messaging |
+| [ADR-DRAFT-06](ADR-DRAFT-06-contract-first-openapi.md) | OpenAPI 契約優先與 problem+json | 全 API |
+| [ADR-DRAFT-07](ADR-DRAFT-07-read-time-join-and-raw-text.md) | 不複製角色資料、純文字原樣儲存 | 全系統 |
+
+## 新增 ADR 的時機
+
+依新 repo `AGENTS.md`：任何在兩個以上可行方案間做取捨的決定、任何偏離本目錄既有 ADR 的變更、新增依賴、新增模組、新增排程工作類型、改變鎖順序，都要寫 ADR。推翻既有 ADR 時，舊的標記 Superseded 並連到新的，不直接改寫。
+
+## 格式
+
+```markdown
+# ADR-NNNN：標題
+- 狀態：草稿／已採納／已取代（by ADR-XXXX）
+- 日期：YYYY-MM-DD
+- 範圍：受影響的模組
+## 背景
+## 決策
+## 考慮過的方案（含被拒理由）
+## 後果（好處／代價）
+## 驗證方式
+## 相關文件
+```

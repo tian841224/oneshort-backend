@@ -1,0 +1,160 @@
+# 02 — 身分與 Session（identity 模組）
+
+業務規則基準：舊規格 `legacy-specs/specs/auth.md`、`legacy-specs/specs/user.md`。本文定義新架構與刻意變更。
+
+## 1. 身分模型
+
+| 概念 | 說明 |
+|---|---|
+| Account（帳號） | 一個人。`kind` = `MEMBER`（正式會員）或 `GUEST`（拋棄式訪客） |
+| Auth identity（登入方式） | 外部登入提供者綁定，目前只有 `DISCORD`。快速登入（角色代碼＋PIN）由「角色代碼 + 帳號 PIN」推導，不另存 identity row |
+| Character（角色） | 遊戲角色。會員可有多個；訪客恰好一個、沒有角色代碼 |
+| Session | 一次登入。伺服器端儲存，cookie 只放隨機 token |
+| Principal | 每個 request 解析出的呼叫者：`{AccountID, Kind, CharacterID, IsAdmin, SessionID}`；未登入為匿名 principal |
+
+## 2. 資料表（schema `identity`）
+
+| 表 | 主要欄位 | 約束 |
+|---|---|---|
+| `accounts` | `id`, `kind`, `is_admin`, `pin_hash`, `created_at`, `upgraded_at`, `guest_expired_at`, `merged_into` | `kind IN ('MEMBER','GUEST')`；訪客 `pin_hash` 必為 NULL |
+| `auth_identities` | `id`, `account_id`, `provider`, `subject`, `created_at` | `UNIQUE(provider, subject)` |
+| `characters` | `id`, `account_id`, `code`, `name`, `job_class_id`, `level`, `is_primary`, `created_at`, `updated_at`, `deleted_at` | `code` 正規化後部分唯一（`WHERE code IS NOT NULL`）；每帳號最多一個未刪除的主角色；`level` 1–200 |
+| `sessions` | `id`, `token_hash`, `account_id`, `current_character_id`, `created_at`, `last_seen_at`, `expires_at`, `absolute_expires_at`, `revoked_at`, `user_agent`, `ip` | `UNIQUE(token_hash)`；`account_id` `ON DELETE CASCADE` |
+| `bans` | `id`, `provider`, `subject`, `reason`, `banned_by`, `banned_until`, `created_at` | 一個 identity 最多一筆有效封禁；`banned_until` NULL = 永久 |
+| `auth_throttles` | `key`, `failures`, `window_started_at`, `locked_until` | PIN 錯誤節流（存 PostgreSQL，避免 Redis 清空就重置暴力破解計數） |
+| `merge_intents` | `token_hash`, `source_account_id`, `target_account_id`, `expires_at` | Discord 綁定衝突時的一次性合併確認 token |
+
+公開 view：`identity.character_profiles_v`（見 [01 §5](01-system-architecture.md#5-公開的唯讀-view跨模組讀取契約)）。
+
+## 3. Session
+
+| 項目 | 規則 |
+|---|---|
+| Token | 32 bytes 隨機值，base64url；資料庫只存 SHA-256 |
+| Cookie | `oneshort_session`，`HttpOnly`、`Secure`、`Path=/`；`SameSite` 由設定決定（前後端同站用 `Lax`，跨站部署用 `None`） |
+| 訪客期限 | 滑動：最後活動 + 24 小時；無絕對上限 |
+| 會員期限 | 滑動：最後活動 + 30 天；絕對上限：建立後 90 天 |
+| 什麼算活動 | 帶此 session 的任何 HTTP request；WebSocket 心跳（伺服器收到客戶端的 pong） |
+| 延展寫入節流 | `last_seen_at` 距今超過 10 分鐘才寫一次；實際到期最多比理論值早 10 分鐘 |
+| Cookie 期限 | 固定設長（訪客 30 天、會員到 `absolute_expires_at`），在 HTTP 延展時一併重設；**伺服器端 `expires_at` 才是唯一有效性依據**。這樣只靠 WebSocket 延展時，瀏覽器的 cookie 也不會先過期 |
+| 換發 token（輪換） | 只在本人的請求中發生：登入、訪客升級、帳號合併時發新 token 並撤銷舊的。切換目前角色不換 token |
+| 撤銷 | 設 `revoked_at`，並在 Redis `rt:control` 廣播 `session.revoked`，所有 api 實例清快取並關閉該 session 的 WebSocket |
+| 快取 | 每個 api 實例的記憶體 LRU，TTL 30 秒 |
+| 管理員權限、封禁變更（他人觸發） | 不換 token：管理員權限變更 → 廣播該帳號的快取失效，下一個請求讀到新權限；封禁 → 撤銷該帳號所有 session |
+| 登出 | 撤銷目前 session、清 cookie。**訪客登出**：在同一個交易內直接執行 §5.4 的過期與移出流程（不等排程） |
+
+**延展的 SQL 語意**（實作必須等價）：只在 `revoked_at IS NULL AND expires_at > now() AND last_seen_at < now() - 10 分鐘` 時更新；新 `expires_at = LEAST(now() + 視窗, COALESCE(absolute_expires_at, 'infinity'))`。
+
+**不再有**：refresh token、access token、在 middleware 內輪換、平行 refresh 競態、session 世代號、撤銷 jti 清單。
+
+## 4. 登入流程
+
+### 4.1 建立訪客（`POST /api/v3/guest-sessions`）
+
+- 只有在沒有有效 session 時允許；已登入回 409 `IDENTITY_ALREADY_AUTHENTICATED`。
+- 輸入：暱稱、職業、等級（規則沿用舊系統訪客 profile）。
+- 同一交易：建立 `accounts(kind=GUEST)` + 主角色（無代碼）+ session，回 cookie。
+- 依 IP 限流：限流類別 `guest_create`（每小時 20 個、每 10 秒 1 個；數值是程式常數，見 [framework/07 §6](../framework/07-security.md#6-限流platformratelimit)）。
+- **前端規則**：只在使用者要做需要身分的操作時呼叫（建隊、申請、加入、發言），單純瀏覽不建立。
+
+### 4.2 快速登入（`POST /api/v3/auth/quick-login`：角色代碼 + PIN）
+
+| 代碼狀態 | 呼叫者目前是訪客 | 呼叫者沒有 session |
+|---|---|---|
+| 代碼不存在 | **原地升級**（§5.2） | 建立新會員帳號 + 主角色 |
+| 代碼存在、PIN 正確 | 登入該帳號 + **合併訪客**（§5.3） | 登入該帳號 |
+| PIN 錯誤 | 回錯誤，訪客 session 不受影響 | 回錯誤 |
+
+PIN：bcrypt + pepper（`PIN_PEPPER`），沿用舊系統雜湊格式以便資料搬遷。錯誤嘗試依 `auth_throttles` 節流，規則沿用舊規格。
+
+### 4.3 Discord
+
+- `GET /api/v3/auth/discord/authorize`：產生 state 與 PKCE verifier（放短效 HttpOnly cookie），回授權 URL。
+- `GET /api/v3/auth/discord/callback`：驗 state、交換 token、取得 Discord user。
+
+| Discord 帳號狀態 | 呼叫者目前是訪客 | 呼叫者沒有 session |
+|---|---|---|
+| 從未綁定 | **原地升級**：把 Discord identity 綁到訪客帳號 | 建立新會員帳號（沒有角色） |
+| 已綁定帳號 X | 登入 X + **合併訪客** | 登入 X |
+
+封禁檢查：Discord identity 有有效封禁時拒絕登入，且撤銷該帳號所有 session。
+
+### 4.4 綁定與帳號合併（會員對會員）
+
+- `POST /me/identities/discord`：綁定。Discord 已屬於另一個帳號時，回 409 + 合併預覽（blockers 清單）+ 一次性 token（5 分鐘）。
+- `POST /me/account-merges`：以 token 確認合併。交易內重新檢查 blockers。
+- `DELETE /me/identities/discord`：解除綁定；不能移除最後一個可用登入方式（PIN 或 Discord）。
+- Blocker 規則沿用舊規格；各模組透過 `MergeParticipant.MergeBlockers` 提供自己的 blocker。
+
+## 5. 訪客生命週期
+
+### 5.1 權限（由各模組 Policy 檢查 `Principal.Kind`）
+
+| 允許 | 不允許 |
+|---|---|
+| 建立／加入／申請公開即時隊伍（一般、快速） | 預約隊伍、公會隊伍 |
+| 在自己參與的隊伍聊天、大廳聊天 | 公會的任何功能 |
+| 編輯自己的訪客角色（暱稱、職業、等級） | 新增第二個角色、設定 PIN |
+| 讀寫隊伍攻略狀態（自己參與的隊伍） | 管理後台 |
+| 讀自己的通知與參與歷史 | 綁定 Discord（要改走 Discord 登入 = 升級） |
+
+`allow_unlinked=false` 的隊伍：訪客與「只有快速登入、沒綁 Discord」的會員都不能加入（沿用舊規則）。
+
+### 5.2 原地升級（訪客 → 會員）
+
+同一交易：
+1. `accounts.kind = MEMBER`、`upgraded_at = now()`；快速登入時寫入 `pin_hash`，Discord 時新增 `auth_identities`。
+2. 訪客角色補上角色代碼（快速登入時），直接成為主角色。
+3. 撤銷訪客 session、發新的會員 session（30 天滑動、90 天上限從此刻起算）。
+
+隊伍成員資格、申請、隊長身分、聊天、通知全部原封不動，不需要任何改寫。
+
+### 5.3 訪客登入既有帳號（合併）
+
+在登入交易內呼叫各模組的 `MergeParticipant.MergeGuest(ctx, tx, guest, target)`，依鎖順序執行：
+
+- **party**：把訪客角色的進行中成員資格、待審申請、快速隊伍訪客紀錄改到目標帳號的**目前角色**（先依 id 升序鎖住所有受影響隊伍）。
+  - 目標角色已在同一隊伍 → 去重，保留目標角色，結果 `DUPLICATE`。
+  - 目標角色已在另一個進行中的排他隊伍 → 訪客成員移出該隊（`leave_reason=MERGE_CONFLICT`），結果 `ACTIVITY_CONFLICT`（已確認）。
+  - 職業／等級不符席位條件 → 不移出，警告 `SLOT_REQUIREMENT_MISMATCH`（沿用舊規則）。
+  - 隊伍已關閉 → 略過，結果 `PARTY_CLOSED`。
+  - 目標帳號沒有任何角色 → 收養訪客角色為主角色（角色代碼維持空值，之後可自行設定），什麼都不用搬（已確認）。
+- **messaging**：通知以 `account_id` 搬到目標帳號；聊天訊息的 `sender_character_id` 改為目標角色（收養時不變）。
+- 最後刪除訪客帳號（cascade 清掉剩餘資料），發新 session。
+
+登入回應附 `guest_merge: { claimed[], skipped[], warnings[] }`，每筆含 `party_id` 與 `reason`；`reason` 是契約中的列舉 `GuestMergeReason`（`ACTIVITY_CONFLICT`、`DUPLICATE`、`PARTY_CLOSED`、`SLOT_REQUIREMENT_MISMATCH`），**不是錯誤碼**。整個合併是單一交易：要嘛全部完成，要嘛整個登入失敗、訪客 session 保持不變（可安全重試）。
+
+### 5.4 過期與自動移出（worker 工作 `identity.guest-expiry`，每 5 分鐘；訪客登出時同步執行）
+
+挑出 `kind=GUEST`、`guest_expired_at IS NULL`、且所有 session 都已過期或撤銷的帳號，逐一在獨立交易內（訪客登出時則在登出交易內，對該帳號立即執行）：
+
+1. 呼叫 `GuestLifecycleHook.OnGuestExpired(ctx, tx, accountID)`：
+   - **party**：該訪客在每個進行中隊伍——是隊長 → 關閉隊伍（`close_reason=LEADER_EXPIRED`）；否則移出（`leave_reason=GUEST_EXPIRED`）。取消所有待審申請、移除快速隊伍訪客紀錄。發事件通知隊長與隊伍房間。
+2. 設 `guest_expired_at = now()`。
+
+因為 WebSocket 心跳算活動，還連著的訪客不會過期，所以這裡不需要關閉連線。
+
+### 5.5 清除（worker 工作 `identity.guest-purge`，每小時）
+
+刪除符合以下全部條件的訪客帳號（cascade 刪除角色、成員紀錄、申請、通知、聊天）：
+- `guest_expired_at IS NOT NULL`；
+- 參與過的隊伍都已關閉超過 72 小時（或從未參與）。
+
+刪除前呼叫 `GuestLifecycleHook.OnGuestPurging` 讓各模組做非 cascade 的清理。
+
+## 6. 對其他模組的公開介面（`internal/identity` 根套件）
+
+| 介面 | 方法（摘要） | 誰用 |
+|---|---|---|
+| `identity.API` | `GetCharacterForAction(ctx, q, accountID, characterID)`：驗證角色屬於帳號、未刪除（不上鎖）；`LockCharacterForAction(ctx, tx, accountID, characterID)`：同上並 `FOR SHARE`；`LockCharacters(ctx, tx, ids)`：依 id 升序 `FOR SHARE` 並回傳資料；`AccountKind(ctx, q, accountID)`；`CountMembers(ctx, q)` | party、guild、moderation、stats |
+| `principal.Resolver`（介面定義在 `platform/principal`，identity 實作） | `Resolve(ctx, cookieToken) (Principal, error)`、`Touch(ctx, sessionID)`；供 httpx 中介層與 WebSocket gateway 使用 | 組裝根注入 platform |
+| `identity.Bans` | `Ban(ctx, tx, ...)`、`Unban(...)`、`ListBans(...)` | moderation |
+| `identity.MergeParticipant`（由其他模組實作） | `MergeBlockers`、`MergeAccounts`、`MergeGuest` | identity 呼叫 |
+| `identity.GuestLifecycleHook`（由其他模組實作） | `OnGuestExpired`、`OnGuestPurging` | identity 呼叫 |
+
+## 7. 角色
+
+- 規則（職業白名單、等級 1–200、主角色、軟刪除、代碼唯一）沿用舊規格 `user.md`。
+- 角色更新**不再發布投影事件**：其他模組的顯示一律 JOIN `character_profiles_v`，自動拿到最新值。
+- 仍發 `character.updated` 即時事件到 `account:{id}`，讓前端刷新自己的畫面。
+- 切換目前角色：`PATCH /me/session { current_character_id }`，同時設為主角色（沿用舊行為）。

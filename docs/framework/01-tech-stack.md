@@ -1,0 +1,56 @@
+# 框架 01 — 技術選型
+
+**規則**：只能使用本表列出的函式庫。要新增依賴，先寫 ADR（理由、替代方案、維護狀態），再更新本表。
+
+## 1. 執行環境
+
+| 項目 | 選擇 | 規則 |
+|---|---|---|
+| Go | 開工當下最新的穩定版 | `go.mod`、CI、`deploy/Dockerfile` 三處版本必須一致（舊系統曾 go.mod 1.24、builder 1.25） |
+| PostgreSQL | 16 以上 | |
+| Redis | 7 以上 | `allkeys-lru`，不開 AOF |
+
+## 2. 函式庫
+
+| 用途 | 選擇 | 備註 |
+|---|---|---|
+| HTTP 路由與伺服器 | 標準庫 `net/http`（Go 1.22+ 路由樣式） | 不用 Gin、Echo、chi |
+| OpenAPI 程式碼產生 | `github.com/oapi-codegen/oapi-codegen/v2` | 產生 models + strict server（`std-http-server`） |
+| OpenAPI 請求驗證 | `github.com/oapi-codegen/nethttp-middleware` + `github.com/getkin/kin-openapi` | 中介層依 spec 驗證請求，並讀取 `x-access` |
+| PostgreSQL 驅動 | `github.com/jackc/pgx/v5`（`pgxpool`） | 不用 `database/sql`、`lib/pq`、`sqlx` |
+| SQL 產生 | `sqlc`（`sqlc.yaml`，engine postgresql，`sql_package: pgx/v5`） | 所有查詢都寫成 `.sql` 由 sqlc 產生；**不用 ORM** |
+| Migration | `github.com/pressly/goose/v3`（嵌入 SQL 檔） | |
+| Redis | `github.com/redis/go-redis/v9` | |
+| WebSocket | `github.com/coder/websocket` | context 友善；不用 gorilla |
+| UUID | `github.com/google/uuid`（`uuid.NewV7()`） | |
+| 設定 | `github.com/caarlos0/env/v11` | 解析進型別化 struct |
+| Cron 表示式 | `github.com/robfig/cron/v3`（只用 parser） | 排程器自己寫在 `platform/scheduler` |
+| HTML 清洗 | `github.com/microcosm-cc/bluemonday` | 只用於富文字欄位 |
+| 密碼雜湊 | `golang.org/x/crypto/bcrypt` | PIN、公會密碼 |
+| 加密 | 標準庫 `crypto/aes` + `crypto/cipher`（GCM） | 隊伍密碼 |
+| 物件儲存 | `github.com/aws/aws-sdk-go-v2/service/s3` | R2 預簽 |
+| 日誌 | 標準庫 `log/slog`（JSON handler） | 不用 zap、logrus；禁止全域 logger 以外的初始化方式 |
+| 指標 | `github.com/prometheus/client_golang` | |
+| 追蹤 | OpenTelemetry Go SDK + `otelhttp` | pgx 透過 tracer hook 接入 |
+| 測試斷言 | 標準庫 `testing` + `github.com/stretchr/testify/require` | 不用 `assert`（失敗要立即停止） |
+| 整合測試容器 | `github.com/testcontainers/testcontainers-go`（postgres、redis 模組） | |
+
+## 3. 開發工具（版本鎖在 `tools/` 或 Makefile）
+
+| 工具 | 用途 |
+|---|---|
+| `golangci-lint` | lint，設定見 [08 §5](08-testing-and-quality.md#5-lint-與架構檢查) |
+| `sqlc` | 產生查詢程式碼 |
+| `oapi-codegen` | 產生 API 程式碼 |
+| `goose` CLI | 本機手動操作 migration（CI 用 `oneshort migrate`） |
+| `redocly` CLI | OpenAPI lint |
+
+## 4. 明確禁止
+
+| 禁止 | 原因 |
+|---|---|
+| GORM 或任何 ORM | 查詢要可讀、可 review、由 sqlc 型別檢查 |
+| `sqlmock`、`miniredis`、`redismock` | 用真的 PostgreSQL／Redis（testcontainers）測試；mock 資料庫會讓測試與實際行為脫節 |
+| 手寫 Swagger 註解（swag） | 契約來源是 `api/openapi.yaml` |
+| 全域可變狀態（除 `slog.SetDefault` 外） | 依賴一律由組裝根注入 |
+| 在交易 callback 內呼叫 Redis、HTTP、Discord、Telegram、S3 | 見 [04 §4](04-data-and-transactions.md#4-交易) |
