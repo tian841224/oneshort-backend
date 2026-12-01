@@ -1,0 +1,95 @@
+# golangci-lint v2 — rules from docs/framework/01 §4 and docs/framework/08 §5.
+# Package-dependency rules between layers live in scripts/archcheck (run by `make lint`).
+version: "2"
+
+run:
+  build-tags:
+    - integration
+
+linters:
+  default: standard # errcheck, govet, ineffassign, staticcheck, unused
+  enable:
+    - bodyclose
+    - depguard
+    - errorlint
+    - forbidigo
+    - gosec
+    - misspell
+    - noctx
+  settings:
+    depguard:
+      rules:
+        banned:
+          deny:
+            - pkg: github.com/gin-gonic/gin
+              desc: use net/http + oapi-codegen (framework/01)
+            - pkg: gorm.io
+              desc: no ORM; write SQL and generate with sqlc
+            - pkg: github.com/jmoiron/sqlx
+              desc: use pgx + sqlc
+            - pkg: github.com/lib/pq
+              desc: use pgx
+            - pkg: github.com/DATA-DOG/go-sqlmock
+              desc: test against a real PostgreSQL (testkit.NewDB)
+            - pkg: github.com/alicebob/miniredis
+              desc: test against a real Redis
+            - pkg: github.com/go-redis/redismock
+              desc: test against a real Redis
+            - pkg: go.uber.org/zap
+              desc: use log/slog
+            - pkg: github.com/sirupsen/logrus
+              desc: use log/slog
+            - pkg: github.com/gorilla/websocket
+              desc: use github.com/coder/websocket
+            - pkg: github.com/stretchr/testify/assert
+              desc: use require (fail fast)
+            - pkg: github.com/swaggo
+              desc: the contract is api/openapi.yaml
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^fmt\.Print(f|ln)?$
+          msg: log with slog; CLI output uses fmt.Fprint* to an io.Writer
+        - pattern: ^log\.(Print|Printf|Println|Fatal|Fatalf|Fatalln|Panic|Panicf|Panicln)$
+          msg: use log/slog
+        - pattern: ^time\.Now$
+          msg: domain/app get time from the injected clock.Clock or a now parameter
+        - pattern: ^uuid\.(New|NewString|NewRandom)$
+          msg: entity ids are UUIDv7 (uuid.NewV7)
+        - pattern: ^context\.(Background|TODO)$
+          msg: pass the caller's ctx through
+  exclusions:
+    generated: lax
+    rules:
+      # time.Now is only forbidden in domain and app.
+      - linters: [forbidigo]
+        text: time\.Now
+        path-except: ^internal/[a-z]+/(domain|app)/
+      # context.Background is fine in main, the composition root, tests and test helpers.
+      - linters: [forbidigo]
+        text: context\.(Background|TODO)
+        path: (_test\.go$|^internal/testkit/|^internal/app/|^cmd/|^scripts/)
+      # random UUIDs are fine in tests and test helpers.
+      - linters: [forbidigo]
+        text: uuid\.
+        path: (_test\.go$|^internal/testkit/)
+      # CLI tools print to stdout.
+      - linters: [forbidigo]
+        text: fmt\.Print
+        path: ^scripts/
+      # Test helpers build SQL with fmt for database names they generate themselves.
+      - linters: [gosec]
+        path: (_test\.go$|^internal/testkit/|^scripts/)
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/tian841224/oneshort-server

@@ -1,0 +1,45 @@
+# OpenAPI lint (CI: npx --yes @redocly/cli@2.78.0 lint). Conventions: docs/framework/05.
+extends:
+  - recommended
+
+rules:
+  info-license: off            # portfolio project, no license granted
+  operation-4xx-response: off  # every operation has `default: Problem` instead
+  security-defined: off        # access is declared per operation with x-access
+
+  # Conventions enforced mechanically:
+  rule/operation-x-access:
+    subject:
+      type: Operation
+      property: x-access
+    assertions:
+      defined: true
+      enum: [public, session, member, admin]
+    message: every operation needs x-access (public | session | member | admin)
+    severity: error
+  rule/operation-tags:
+    subject:
+      type: Operation
+      property: tags
+    assertions:
+      defined: true
+      nonEmpty: true
+    message: every operation needs tags (= owning module name)
+    severity: error
+  rule/operation-default-response:
+    subject:
+      type: Responses
+      property: default
+    assertions:
+      defined: true
+    message: every operation needs `default` (the Problem response)
+    severity: error
+
+apis:
+  http:
+    root: api/openapi.yaml
+  events:
+    root: api/events.yaml
+    rules:
+      no-empty-servers: off       # schemas only
+      no-unused-components: off   # every schema is used by Go code, not by paths

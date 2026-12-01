@@ -1,0 +1,16 @@
+# Local development dependencies (with Docker). Without Docker use scripts/local-postgres.sh.
+# Connection strings match .env.example.
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: oneshort
+      POSTGRES_USER: oneshort
+      POSTGRES_PASSWORD: oneshort
+    ports:
+      - "54329:5432"
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "no", "--save", ""]
+    ports:
+      - "6379:6379"

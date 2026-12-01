@@ -1,0 +1,12 @@
+# build
+/bin/
+
+# local env and data
+.env.local
+/.tmp/
+
+# editors
+.idea/
+.vscode/
+*.swp
+.DS_Store
