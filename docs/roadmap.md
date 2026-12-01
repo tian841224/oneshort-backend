@@ -62,7 +62,7 @@
 
 ## Phase 2 — 即時推播與通知
 
-**需先確認**：Q14（Q18、Q19、Q21 已確認，結論在 design/05）。
+**需先確認**：無（Q14、Q18、Q19、Q21 已確認，結論在 design/05）。
 **先讀**：[design/05](design/05-realtime-notification-chat.md)、[framework/06](framework/06-events-and-jobs.md)、[ADR-05](adr/ADR-DRAFT-05-simplified-realtime-pipeline.md)、`legacy-specs/websocket-protocol.md`、`legacy-specs/event_contract.md`。
 
 - [ ] 2.1 `platform/outbox`：資料表、`Enqueue`、派送者（scheduler 增加常駐工作類型）、過期積壓與 `system.resync`、保留清除
