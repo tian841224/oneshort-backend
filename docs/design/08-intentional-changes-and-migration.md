@@ -14,7 +14,7 @@
 | C6 | 關閉原因 | `MISSING_CREATOR` 等 | 統一 `LEADER_EXPIRED` 等新列舉（見 [03 §3](03-party.md#3-聚合與狀態機)） | 原因文字對照表更新 |
 | C7 | 訪客認領 | `POST /parties/guest-claim` 逐隊盡力處理 | 登入時自動升級或合併，單一交易，結果附在登入回應 | 移除認領呼叫，改讀 `guest_merge` |
 | C8 | 會員 session | JWT + refresh token | 不透明 token；滑動 30 天、絕對上限 90 天 | 無 refresh 流程；401 就導向登入 |
-| C9 | 通知偏好 | 儲存但從未生效 | 寫通知時套用 | 無 |
+| C9 | 通知偏好 | 儲存但從未生效 | 寫通知時套用，對照表見 [design/05 §3](05-realtime-notification-chat.md#3-通知) | 無 |
 | C10 | 純文字欄位 | 寫入時 HTML entity 跳脫後儲存，回應也是跳脫後的字串 | 原樣儲存與回應；前端以文字方式渲染 | **必須移除前端的解碼邏輯** |
 | C11 | WebSocket 格式 | `{type, room_id, payload, timestamp}` | `{id, room, type, data, ts}`；房間改名（`account:`、`parties:public`、`lobby`、`broadcast`） | 即時層改寫 |
 | C12 | 聊天發送 | WS 或 HTTP 皆可 | **只用 WebSocket `chat.send`**，移除 HTTP 發送端點；必帶 `client_msg_id`（重送去重）、以 `ref` 對應 ack／error | 發送改走 WS；斷線時停用輸入或暫存，重連後以同一 `client_msg_id` 重送 |
@@ -37,6 +37,8 @@
 | C29 | 公會偏好儲存 | 每使用者一列 JSON | 每角色一列 | 無（API 形狀不變） |
 | C30 | 通知保留期限 | 永久保留，直到使用者刪除 | 建立後 7 天自動刪除（不論已讀與否） | 通知列表只會看到 7 天內的通知 |
 | C31 | 匿名 WebSocket 連線數 | 沒有限制（只限制已登入帳號） | 同一 IP 最多 20 條沒有 session 的連線（限流類別 `ws_anonymous`；**預設值，待使用者確認**） | 超過時 upgrade 回 429 |
+| C32 | Discord 以角色代碼自動綁定 | Discord 回傳資料的角色代碼命中快速登入帳號時自動綁定（實際上 Discord 不回傳代碼，從未執行） | 不做；先用 PIN 登入再綁定 | 無 |
+| C33 | 公會聊天長度 | 清洗後 HTML 全長 10000 字（標籤也算） | 可見文字 10000 字，HTML 全長 20000 字 | 字數提示改算可見文字 |
 
 ## 2. 資料搬遷
 

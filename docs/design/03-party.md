@@ -84,7 +84,7 @@
 ```
 
 - `status` 由 domain 在每次變更後以單一函式 `recomputeStatus()` 重算；HIDDEN 與 CLOSED 不會因人數變化而重新公開。
-- `close_reason`：`LEADER_CLOSED`、`IDLE_TIMEOUT`、`EXPIRED`（`active_until` 到期）、`LEADER_EXPIRED`（訪客隊長過期；取代舊 `MISSING_CREATOR`）、`ADMIN`、`GUILD_DISBANDED`、`EMPTY`（公會踢人後沒有成員）。
+- `close_reason`：`LEADER_CLOSED`、`IDLE_TIMEOUT`、`EXPIRED`（`active_until` 到期）、`LEADER_EXPIRED`（訪客隊長過期；取代舊 `MISSING_CREATOR`）、`ADMIN`、`GUILD_DISBANDED`、`EMPTY`（隊長離開後沒有其他成員可以接任：公會踢人、訪客合併時的活動衝突）。
 - `leave_reason`：`LEFT`、`KICKED`、`GUEST_EXPIRED`、`GUILD_LEFT`、`PARTY_CLOSED`、`MERGE_CONFLICT`、`REMOVED_BY_EDIT`。
 - 隊伍關閉時，所有仍在的成員一起寫入 `left_at` 與 `leave_reason=PARTY_CLOSED`，排他自動解除；待審申請改為 CANCELLED。
 - **會更新 `last_activity_at` 的操作**：沿用舊規格「會延長招募生命週期的成員操作」與 liveness 確認；拒絕申請、申請人自行取消不算。`recruit_until` 的滑動延長規則同舊規格。
