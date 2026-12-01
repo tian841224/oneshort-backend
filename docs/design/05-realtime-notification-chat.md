@@ -67,8 +67,16 @@ worker（leader）的 outbox 派送者：
 | `broadcast` | 任何人（系統公告、跑馬燈、在線人數） |
 
 授權只在**訂閱時**做一次。資格消失時由事件撤銷，不再每個 frame 重新查資料庫：
-- 擁有模組在資格消失的同一交易內 enqueue 控制事件 `subscription.revoked { room, account_id }`。
-- gateway 收到後，先移除該帳號在該房間的訂閱，再處理後續事件，所以同一順序之後的事件不會送到已失去資格的連線。
+- 擁有模組在資格消失的同一交易內 enqueue 控制事件 `subscription.revoked`。
+- gateway 收到後，先移除該帳號的相關訂閱，再處理後續事件，所以同一順序之後的事件不會送到已失去資格的連線。
+- **撤銷範圍**（已確認 Q21）。`subscription.revoked` 可以指定單一房間，或「某公會的所有隊伍房間」這類範圍：
+
+  | 事件 | 撤銷 |
+  |---|---|
+  | 離隊、被踢、隊伍關閉（含合併、過期造成的移出） | 該隊的隊伍房間與聊天房間 |
+  | 離開公會、被踢出公會、公會解散 | `guild:{id}`、`guild:{id}:officers`，以及該公會中他已無權觀看的公會隊伍房間 |
+  | 降職（幹部 → 一般成員） | `guild:{id}:officers`，以及只靠幹部身分才能看的公會隊伍房間 |
+  | session 撤銷、帳號清除 | 由 `session.revoked` 直接關閉連線，不另外送 |
 
 ### 2.3 訊息格式
 
@@ -102,8 +110,18 @@ worker（leader）的 outbox 派送者：
 ## 3. 通知
 
 - 表：`messaging.notifications(id, account_id, type, data jsonb, read_at, created_at)`、`messaging.notification_preferences(account_id, party_invites, application_status, discord_dm, marketing)`。
-- `messaging.Notify(ctx, tx, []Notification)`：在呼叫者交易內**先查偏好再寫入**（舊系統偏好存了但從未生效，這是刻意修正）。寫入後同交易 enqueue `notification.created` 到 `account:{id}`。
+- `messaging.Notify(ctx, tx, []Notification)`：在呼叫者交易內**先查偏好再寫入**（舊系統偏好存了但從未生效，刻意變更 C9）。寫入後同交易 enqueue `notification.created` 到 `account:{id}`。
 - 哪些事件會成為個人通知：沿用舊 `event_contract.md` 中標記為 `durable-notification-event` 的類型。
+- **通知類型與偏好的對照**（已確認 Q18）。偏好只決定「要不要寫入通知列表」，隊伍房間的即時事件照常送：
+
+  | 偏好欄位 | 控制的通知（收件者） |
+  |---|---|
+  | `application_status` | 我的申請被接受、被拒絕、被自動取消（申請者） |
+  | `party_invites` | 我的隊伍有新申請、有人加入、有人離隊（隊長） |
+  | 不可關閉 | 被踢出、隊伍解散、隊伍過期、閒置自動關閉、閒置提醒、隊伍狀態變更（滿員開打等） |
+  | `discord_dm`、`marketing` | 目前沒有對應功能，只儲存 |
+
+  兩個可關閉的偏好預設都是開啟（沿用舊系統預設）。新增通知類型時要在這張表登記屬於哪一列。
 - **儲存位置（已確認）**：會員與訪客的通知全部存 PostgreSQL。評估過改放 Redis：寫入只快不到 1 毫秒，但只能在 commit 後寫（會因當機漏通知、需補償機制），且 Redis 會變成不能清空，違反 ADR-DRAFT-01，因此不採用。
 - 訪客的通知隨訪客帳號清除一起刪除。
 - **保留期限（已確認，刻意變更 C30）**：每則通知建立後保留 7 天，不論已讀與否，由 `messaging.notification-retention` 工作每小時刪除到期資料。索引 `(created_at)` 支撐刪除。
@@ -124,8 +142,9 @@ worker（leader）的 outbox 派送者：
 - 隊伍關閉時，party 在同一交易內呼叫 `messaging.DeletePartyChat`（沿用舊行為）。
 - 限流：每帳號每頻道類型，類別與數值見 [framework/07 §6](../framework/07-security.md#6-限流platformratelimit)（大廳 `chat_lobby`、隊伍 `chat_party`、公會 `chat_guild`）。
 - 內容（已確認）：
-  - **隊伍、大廳**：純文字，存 `body`，原樣儲存、前端以文字渲染；長度以字元數計。
-  - **公會**：允許 HTML，存 `body_html`；寫入時以 `platform/sanitize` 的公會 HTML 白名單清洗（與公會公告同一份 policy），清洗後沒有可見文字視為驗證失敗；長度規則沿用舊規格。前端以 HTML 渲染。
+  - **隊伍、大廳**：純文字，存 `body`，原樣儲存、前端以文字渲染；上限 2000 字元（沿用舊系統，以 Unicode 字元計）。
+  - **公會**：允許 HTML，存 `body_html`；寫入時以 `platform/sanitize` 的公會 HTML 白名單清洗（與公會公告同一份 policy），清洗後沒有可見文字視為驗證失敗。前端以 HTML 渲染。
+  - **公會長度**（已確認 Q19，刻意變更 C33）：以清洗後**看得到的文字**計，上限 10000 字元；另外清洗後的 HTML 全長上限 20000 字元，防止用大量標籤塞爆。舊系統是用 HTML 全長計 10000，標籤也算字數。
   - 資料庫約束：`channel_type='GUILD'` 時 `body_html` 必填、`body` 為空；其他頻道相反。
   - `chat.send`：隊伍、大廳房間送 `body`；公會房間送 `body_html`；送錯欄位回 `REQUEST_VALIDATION_FAILED`。`chat.message_created` 事件依頻道帶 `body` 或 `body_html`。
 

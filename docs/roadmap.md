@@ -1,6 +1,6 @@
 # Roadmap — 開發順序
 
-**目前狀態（2026-12-01）**：Phase 0 完成。下一步是 Phase 1，開工前要先確認 Q6–Q8（[design/00 §5](design/00-overview.md#5-待確認事項)）。
+**目前狀態（2026-12-01）**：Phase 0 完成。下一步是 Phase 1 項目 1.1（該階段的待確認問題都已確認）。
 
 ## 使用規則
 
@@ -39,7 +39,7 @@
 
 ## Phase 1 — 身分（identity）
 
-**需先確認**：Q6、Q7、Q8。
+**需先確認**：無（Q6–Q8 已確認，結論在 design/02）。
 **先讀**：[design/02](design/02-identity-and-session.md)、`legacy-specs/specs/auth.md`、`legacy-specs/specs/user.md`、[ADR-02](adr/ADR-DRAFT-02-disposable-guest-accounts.md)、[ADR-03](adr/ADR-DRAFT-03-sliding-server-side-sessions.md)。
 
 - [ ] 1.1 platform：`redisx`（連線、健康狀態）、`ratelimit`（GCRA + 記憶體退回，限流類別表）、把 `x-rate-limit` 接上中介層
@@ -62,15 +62,15 @@
 
 ## Phase 2 — 即時推播與通知
 
-**需先確認**：Q14、Q18、Q19、Q21。
+**需先確認**：Q14（Q18、Q19、Q21 已確認，結論在 design/05）。
 **先讀**：[design/05](design/05-realtime-notification-chat.md)、[framework/06](framework/06-events-and-jobs.md)、[ADR-05](adr/ADR-DRAFT-05-simplified-realtime-pipeline.md)、`legacy-specs/websocket-protocol.md`、`legacy-specs/event_contract.md`。
 
 - [ ] 2.1 `platform/outbox`：資料表、`Enqueue`、派送者（scheduler 增加常駐工作類型）、過期積壓與 `system.resync`、保留清除
 - [ ] 2.2 `platform/realtime`：
   - coder/websocket gateway、房間、`RoomAuthorizer`、心跳與 `Touch`、背壓與 close code
-  - `subscription.revoked`（含 Q21 的範圍撤銷）、`ClientOpHandler`
+  - `subscription.revoked`（含 design/05 §2.2 的範圍撤銷）、`ClientOpHandler`
 - [ ] 2.3 stats 最小版：`PresenceTracker`、`GET /stats/online`、`stats.online-broadcast`
-- [ ] 2.4 messaging 通知：資料表、`Notify`（套用偏好，依 Q18）、`/me/notifications*`、`/me/notification-preferences`、`messaging.notification-retention`
+- [ ] 2.4 messaging 通知：資料表、`Notify`（套用偏好，依 design/05 §3 的對照表）、`/me/notifications*`、`/me/notification-preferences`、`messaging.notification-retention`
 - [ ] 2.5 大廳聊天：`chat.send`（WebSocket）、`GET /lobby/messages`、`messaging.chat-retention`
 - [ ] 2.6 `api/events.yaml` 寫入本階段的事件，並在 design/05 §5 補上新舊事件名稱對照
 
@@ -84,7 +84,7 @@
 
 ## Phase 3 — 隊伍（最大的一塊）
 
-**需先確認**：Q9–Q13、Q6（訪客隊長合併的實作部分）。
+**需先確認**：Q9–Q13。
 **開工前補文件**：
 - 「leave_reason／close_reason → 事件 → 收件者」對照表（寫進 design/03）。
 - `PartyPolicy` 完整規則表。
@@ -99,7 +99,7 @@
 - [ ] 3.6 生命週期：`party.lifecycle-sweep`、liveness、隱藏與取消隱藏
 - [ ] 3.7 快速隊伍 visitor（依 Q13）
 - [ ] 3.8 隊伍聊天（`party:{id}:chat`）、`DeletePartyChat`、參與歷史 `GET /me/party-history`、`GET /me/applications`、`GET /activity/recent`
-- [ ] 3.9 帳號生命週期鉤子：訪客過期移出、訪客合併（Q6）
+- [ ] 3.9 帳號生命週期鉤子：訪客過期移出、訪客合併（含訪客是隊長的處理，design/02 §5.3）
 
 **完成標準**：
 - 舊規格的每個情境都有對應的整合測試。
