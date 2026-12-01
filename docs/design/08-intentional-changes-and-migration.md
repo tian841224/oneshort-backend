@@ -36,10 +36,14 @@
 | C28 | 接受申請的並發 | 舊系統逐筆處理 | 受影響隊伍集合在鎖定後變大時回 409 `PARTY_CONCURRENT_CHANGE` | 409 時重試 |
 | C29 | 公會偏好儲存 | 每使用者一列 JSON | 每角色一列 | 無（API 形狀不變） |
 | C30 | 通知保留期限 | 永久保留，直到使用者刪除 | 建立後 7 天自動刪除（不論已讀與否） | 通知列表只會看到 7 天內的通知 |
+| C31 | 匿名 WebSocket 連線數 | 沒有限制（只限制已登入帳號） | 同一 IP 最多 20 條沒有 session 的連線（限流類別 `ws_anonymous`；**預設值，待使用者確認**） | 超過時 upgrade 回 429 |
 
 ## 2. 資料搬遷
 
 新系統是新 schema。用一次性子指令 `oneshort import-legacy --source=<舊 DB URL>` 從**唯讀**的舊 PostgreSQL 匯入。
+
+- **UUID 原樣沿用**：帳號、角色、公會、隊伍、申請、公告等有 UUID 主鍵的資料，新表使用舊的 UUID（不重新產生），讓前端書籤、通知內的連結、Discord／Telegram 訊息中的連結在切換後仍然有效。只附加的流水號紀錄（聊天、outbox）不搬。
+- 匯入可重跑：每張表以主鍵 `ON CONFLICT DO NOTHING`，中斷後重跑不會重複。
 
 | 舊 | 新 | 備註 |
 |---|---|---|
@@ -54,7 +58,7 @@
 | `admin_announcements`、`admin_notices`、`bug_reports` | `moderation.*` | |
 | `guide_templates`、`party_guide_states` | `guide.*` | 只搬有對應隊伍的狀態 |
 | `daily_stats` | `stats.daily_stats` | |
-| `maps`、`raid_boss_options`、`job_classes` | `catalog.*` | |
+| `maps`、`raid_boss_options`、`job_classes` | `catalog.*` | **不匯入**：參照資料一律由 `seed-catalog` 從 `db/catalog/*.json` 寫入，匯入前要先跑過。舊資料中的地圖、目標參照要對應到新的 `maps.id`／`raid_targets.id`（地圖主鍵規則見 [design/06 §1](06-supporting-modules.md#1-catalog參照資料)） |
 | 隊伍密碼 ciphertext | `party.parties.password_ciphertext` | 相同金鑰時原樣搬；否則解密後用新 keyring 重新加密 |
 | 所有純文字欄位 | 同名欄位 | **反跳脫**（HTML entity → 原文） |
 

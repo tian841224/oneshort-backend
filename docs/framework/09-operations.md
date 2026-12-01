@@ -9,7 +9,7 @@
 | 區塊 | 變數 | 預設 |
 |---|---|---|
 | 一般 | `APP_ENV`、`HTTP_ADDR`、`GAME_TIMEZONE` | —、`:8080`、`Asia/Taipei` |
-| HTTP | `HTTP_ALLOWED_ORIGINS`、`HTTP_TRUSTED_PROXIES`、`HTTP_BODY_LIMIT` | —、空、`1MB` |
+| HTTP | `HTTP_ALLOWED_ORIGINS`、`HTTP_TRUSTED_PROXIES` | 空、空 |
 | 資料庫 | `DB_URL`、`DB_MAX_CONNS` | —、`20` |
 | Redis | `REDIS_URL` | — |
 | Session | `SESSION_COOKIE_SAMESITE` | `Lax`（前後端跨站部署時設 `None`） |
@@ -17,7 +17,7 @@
 | Discord | `DISCORD_CLIENT_ID`、`DISCORD_REDIRECT_URL` | — |
 | Telegram | `TELEGRAM_ENABLED`、`TELEGRAM_ALLOWED_CHAT_IDS`、`TELEGRAM_SYSTEM_ADMIN_ACCOUNT_ID` | `false` |
 | 物件儲存 | `R2_ENDPOINT`、`R2_BUCKET` | 空 = OCR 上傳停用（503） |
-| 觀測 | `LOG_LEVEL`、`OTEL_EXPORTER_OTLP_ENDPOINT` | `info`、空 = 不送追蹤 |
+| 觀測 | `LOG_LEVEL`、`METRICS_BEARER_TOKEN`、`OTEL_EXPORTER_OTLP_ENDPOINT` | `info`、local／test 以外必填、空 = 不送追蹤 |
 
 **環境變數只用於「部署相關」**：位址、連線字串、機密、外部服務設定、cookie 的 SameSite、日誌與追蹤。**業務與安全參數一律是程式常數**，不做成環境變數，避免不同環境行為不一致；需要調整就改程式並走 review。包括：
 
@@ -31,6 +31,7 @@
 | 限流數值 | 見 [07 §6](07-security.md#6-限流platformratelimit) | `internal/platform/ratelimit` |
 | outbox 過期門檻、保留期 | 2 分鐘、3 天 | `internal/platform/outbox` |
 | 交易逾時 | 5 秒 | `internal/platform/db` |
+| 請求本文上限 | 1 MiB（`MaxBodyBytes`） | `internal/app/http.go` |
 
 ## 2. 日誌（slog JSON）
 

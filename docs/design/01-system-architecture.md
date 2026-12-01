@@ -91,8 +91,8 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 | View | 擁有者 | 欄位 | 使用者 |
 |---|---|---|---|
 | `identity.character_profiles_v` | identity | `id, account_id, account_kind, name, code, job_class_id, level, is_primary, deleted_at` | party、guild、messaging、moderation 的顯示用 JOIN |
-| `catalog.maps_v` | catalog | `id, name, ...` | party、guide |
-| `catalog.raid_targets_v` | catalog | `id, kind(BOSS/GROUP), name, ...` | party、guild、guide |
+| `catalog.maps_v` | catalog | `id, game_map_id, code, region, name, is_hidden, sort_order` | party、guide |
+| `catalog.raid_targets_v` | catalog | `id, kind(BOSS/GROUP), name, is_enabled, sort_order` | party、guild、guide |
 | `catalog.job_classes_v` | catalog | `id, name` | 全部 |
 
 新增 view 必須在擁有者模組的設計文件列出欄位，並視為對外契約（改欄位 = 破壞性變更）。
@@ -114,7 +114,7 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 
 **修改子表前一定先鎖它的聚合根**，即使只是改另一個隊伍的申請狀態也一樣。
 
-帳號生命週期鉤子的呼叫順序也遵守此表：identity → guild → party → guide → messaging。
+帳號生命週期鉤子的呼叫順序也遵守此表：identity → guild → party → guide → messaging → moderation。
 
 ## 7. 請求生命週期
 

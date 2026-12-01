@@ -61,7 +61,7 @@
 | POST | `/parties/{partyId}/liveness` | session | 確認仍在 |
 | POST | `/parties/{partyId}/password-checks` | session | 驗證密碼（不授予權限） |
 | PUT | `/parties/{partyId}/visitors/me` | session | 進入快速隊伍房間 |
-| POST | `/parties/{partyId}/members` | session | 直接加入（OPEN／PASSWORD；快速隊伍加入） |
+| POST | `/parties/{partyId}/members` | session | 直接加入，只限快速隊伍（OPEN／PASSWORD）；一般隊伍一律走申請 |
 | DELETE | `/parties/{partyId}/members/me` | session | 離開 |
 | DELETE | `/parties/{partyId}/members/{memberId}` | session | 踢出成員或移除手動佔位 |
 | GET | `/parties/{partyId}/applications` | session | 待審申請（管理者） |
