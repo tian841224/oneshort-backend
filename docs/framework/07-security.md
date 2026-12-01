@@ -1,0 +1,108 @@
+# 框架 07 — 安全：授權、輸入、限流、機密
+
+權衡順序：**安全性 > 維護性 > 效能**。
+
+## 1. 授權的三層
+
+| 層 | 在哪裡 | 檢查什麼 |
+|---|---|---|
+| 1. 存取等級 | 中介層，依 OpenAPI `x-access` | 有沒有 session、是不是會員、是不是管理員 |
+| 2. 資源授權 | app 交易內讀事實 → domain policy | 是不是隊長、公會幹部、資源擁有者、成員 |
+| 3. 資料約束 | PostgreSQL 約束 | 排他、唯一、外鍵，作為最後防線 |
+
+規則：
+- 第 2 層一定在**寫入的同一個交易內**、讀取最新資料後判斷（不用快取、不用交易外的讀取結果）。
+- 前端按鈕的顯示與否不是授權。
+- 「存在但你無權看」一律回 404（例如非成員查看公會隊伍），避免洩漏存在與否；舊規格明確要求 403 的情況（例如密碼隊伍詳情）照舊規格。
+- 任何以路徑參數定位的子資源，都要同時用父資源 ID 篩選（`WHERE party_id = $1 AND id = $2`），不能只用子資源 ID。
+- Policy 函式命名 `Can<動作>`，放在各模組 `domain/policy.go`，必須有表格驅動測試涵蓋每種角色（匿名、訪客、會員、隊長、幹部、管理員）。
+
+## 2. Principal
+
+```go
+type Kind string // "", "GUEST", "MEMBER"
+type Principal struct {
+    AccountID   uuid.UUID // 匿名時為零值
+    Kind        Kind
+    CharacterID uuid.UUID // 目前角色；會員可能為零值（例如剛用 Discord 註冊）
+    IsAdmin     bool
+    SessionID   uuid.UUID
+}
+func From(ctx context.Context) Principal
+```
+
+- 只有 session 中介層可以把 Principal 放進 context。
+- app 層不得信任客戶端傳來的 account ID 或 character ID 作為身分；客戶端指定的角色必須用 `identity.API.GetCharacterForAction`（或寫入用例中的 `LockCharacterForAction`）驗證屬於 Principal 的帳號且未刪除。
+
+## 3. 輸入處理
+
+| 項目 | 規則 |
+|---|---|
+| 格式驗證 | OpenAPI 請求驗證（型別、必填、enum、長度、範圍）在中介層完成 |
+| 業務驗證 | domain 建立／變更方法內 |
+| 長度 | 以 **Unicode 字元數**（rune）計算，在任何轉換之前檢查 |
+| 純文字 | trim 前後空白後原樣儲存；**不做 HTML 跳脫**；輸出時由前端以文字渲染 |
+| 富文字（`_html` 欄位） | `platform/sanitize` 的 bluemonday 白名單清洗後儲存；清洗後沒有可見文字視為空值 |
+| JSON 內容（攻略模板、widget 狀態） | domain 驗證結構、大小上限、ID 唯一、保留 ID |
+| 上傳 | 大小上限、magic bytes 驗證，不信任副檔名與 Content-Type |
+| Body 大小 | 預設 1 MB；OCR 上傳 5 MB |
+| SQL | 只用 sqlc 參數化查詢；禁止字串拼接 |
+
+## 4. Session 與 cookie
+
+- Token 由 `crypto/rand` 產生 32 bytes；資料庫只存 SHA-256；比對用常數時間比較。
+- Cookie 屬性：`HttpOnly`、`Secure`、`Path=/`、`SameSite` 由設定決定。
+- 本人觸發的身分變更（登入、訪客升級、合併）一律換發新 token，防止 session fixation。
+- 他人觸發的變更不換 token：封禁 → 撤銷該帳號所有 session；管理員權限變更 → 廣播 `account.sessions_invalidated` 讓各實例清快取（見 [design/02 §3](../design/02-identity-and-session.md#3-session)）。
+- Discord OAuth：state 與 PKCE verifier 放短效（5 分鐘）HttpOnly cookie；callback 驗證後立即清除。
+
+## 5. CSRF 與 CORS
+
+- 非安全方法（POST／PUT／PATCH／DELETE）必須帶白名單內的 `Origin`，否則 403 `ACCESS_ORIGIN_REJECTED`。
+- WebSocket 握手同樣檢查 Origin。
+- CORS 只允許設定中的 origin，`Allow-Credentials: true`。
+
+## 6. 限流（`platform/ratelimit`）
+
+- 演算法：GCRA，Redis Lua 實作；Redis 錯誤時退回單機記憶體限流（每實例各自計算），並記指標。
+- Key：有 session 用 `account_id`，沒有用 client IP。Client IP 只在請求來自 `HTTP_TRUSTED_PROXIES` 時才採信 `X-Forwarded-For`。
+
+數值是 `platform/ratelimit` 內的程式常數（不做成環境變數，見 [09 §1](09-operations.md#1-設定internalplatformconfig)）；本表是唯一定義，其他文件只引用類別名稱。
+
+| 類別 | 數值 | 適用 |
+|---|---|---|
+| `query` | 每分鐘 100 | GET |
+| `write` | 每分鐘 20 | 一般寫入 |
+| `login` | 每分鐘 5（IP） | 快速登入、Discord callback |
+| `guest_create` | 每小時 20、每 10 秒 1（IP） | `POST /guest-sessions` |
+| `bug_report` | 每分鐘 3（IP） | `POST /bug-reports` |
+| `chat_lobby` | 每 5 秒 1（帳號） | 大廳（WebSocket `chat.send`，由 gateway 套用） |
+| `chat_party`／`chat_guild` | 每秒 1，可突發 5（帳號） | 隊伍、公會聊天（同上） |
+
+- PIN 錯誤節流**不**用這套（要耐 Redis 清空），存在 `identity.auth_throttles`，規則沿用舊規格。
+- 類別寫在 OpenAPI operation 的 `x-rate-limit`，中介層依此套用；沒有標示的用 `query`／`write` 預設。超過限制回 429 `REQUEST_RATE_LIMITED`。
+
+## 7. 機密與加密
+
+| 機密 | 來源 | 用途 |
+|---|---|---|
+| `PIN_PEPPER` | 環境變數／secret manager | PIN bcrypt pepper（與舊系統相同以便搬遷） |
+| `PARTY_PASSWORD_KEYS` | 同上，`<keyId>:<base64>` 逗號分隔，第一把用於加密 | 隊伍密碼 AES-GCM；支援輪替 |
+| `DISCORD_CLIENT_SECRET` | 同上 | OAuth |
+| `TELEGRAM_BOT_TOKEN`、`TELEGRAM_WEBHOOK_SECRET` | 同上 | Telegram |
+| `METRICS_BEARER_TOKEN` | 同上 | `/metrics` |
+| `R2_*` | 同上 | 物件儲存 |
+
+- 機密只從環境變數讀入 `config`，不得寫進程式碼、測試 fixture、日誌、錯誤訊息、事件 payload。
+- `config` 的 `String()`／日誌輸出必須遮蔽機密欄位。
+
+## 8. 日誌與個資
+
+- 不記錄：cookie、token、PIN、隊伍密碼、Discord token、聯絡方式。
+- 記錄 account ID 可以；記錄 IP 只在安全相關事件（登入失敗、限流、封禁）。
+- 錯誤回應不含內部錯誤字串、SQL、Redis key。
+
+## 9. 開發用端點
+
+- `POST /dev/sessions` 只在 `APP_ENV=local` 時註冊；`APP_ENV` 為 `production` 或 `staging` 時啟動檢查會拒絕任何 `DEV_*` 設定。
+- `/debug/pprof` 預設不註冊；需要時以獨立 port 且只綁 localhost。

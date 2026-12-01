@@ -1,0 +1,133 @@
+---
+name: oneshort-architecture
+description: OneShort Server（新後端）的架構與程式框架規範。在本 repo 實作、修改、審查或規劃任何後端程式碼之前都必須載入：新增或修改 API、資料表、SQL 查詢、用例、權限、即時事件、通知、聊天、排程工作、跨模組呼叫，或判斷「這段程式碼該放哪裡」時使用。提供放置位置決策、各類任務的固定步驟、禁止事項與審查清單。
+---
+
+# OneShort Server 架構規範（開發前必讀）
+
+本 skill 是 `AGENTS.md` 的操作版。規則細節在 `docs/framework/` 與 `docs/design/`；這裡告訴你**每種任務該怎麼做、放哪裡、檢查什麼**。
+
+## 0. 開工前
+
+1. 讀 `AGENTS.md` 的鐵則（15 條）。
+2. 確認業務行為：`docs/legacy-specs/` → `docs/design/08-intentional-changes-and-migration.md`（刻意變更清單）→ 對應模組的 `docs/design/0X-*.md`。三者都沒寫到的行為，**先問使用者**，不要自己發明。
+3. 查 `docs/adr/` 是否有相關決策。
+
+## 1. 這段程式碼放哪裡？
+
+依序問自己：
+
+| 問題 | 是 → 放在 |
+|---|---|
+| 是業務規則、不變量、狀態轉移、權限判斷嗎？ | `internal/<模組>/domain/`（純函式／聚合方法／`policy.go`） |
+| 是「載入 → 授權 → 呼叫 domain → 存 → 發事件」的流程嗎？ | `internal/<模組>/app/<用例>.go` |
+| 是 SQL 或資料列與 domain 物件的轉換嗎？ | `db/queries/<模組>/*.sql` + `internal/<模組>/store/` |
+| 是 HTTP 請求／回應型別轉換嗎？ | `internal/<模組>/httpapi/` |
+| 是定時執行的工作嗎？ | `internal/<模組>/jobs/`（`jobs.All(svc)` 回傳清單），本體呼叫 app 方法；`module.Jobs()` 只轉呼叫 |
+| 是 platform 元件需要的業務能力嗎（解析 session、房間授權、在線租約）？ | 介面定義在 `internal/platform/…`，由模組實作、組裝根注入；platform 絕不 import 模組 |
+| 是其他模組要呼叫的能力嗎？ | 介面與 DTO 放 `internal/<模組>/api.go`，實作在 `internal/<模組>/module/` 委派給 app |
+| 是跨模組共用、穩定、無 I/O 的值型別嗎（職業、等級、遊戲週期）？ | `internal/kernel/` |
+| 是沒有業務知識的技術元件嗎？ | `internal/platform/` |
+| 是跨模組組裝或啟動流程嗎？ | `internal/app/`（組裝根） |
+| 是「因隊伍種類而不同」的規則嗎？ | **只能**放 `internal/party/domain/policy.go` 的 `PartyPolicy` |
+
+不確定屬於哪個模組時，以「誰擁有這份資料（哪個 schema）」決定。
+
+## 2. 任務的固定步驟
+
+### 2.1 新增或修改 API
+
+1. 改 `api/openapi.yaml`（或 `api/paths/<模組>.yaml`）：`operationId` 與用例同名、`tags`、`x-access`、必要時 `x-rate-limit`、成功回應、`default: Problem`、新錯誤碼加進 `ErrorCode`。
+2. `make generate`。
+3. app 用例（新檔案）→ httpapi 實作產生的方法（只做轉換）。
+4. 若路徑清單改變，更新 `docs/design/07-api-surface.md`。
+5. 回報中標註「影響前端契約」與受影響的 operation。
+
+### 2.2 新增寫入用例
+
+照 `docs/framework/03-module-anatomy.md §2.4` 的八步驟：
+
+1. 無鎖讀取找出要鎖的鍵
+2. 依全域順序上鎖（accounts → characters → guilds → guild_members → parties → party 子表）
+3. 重讀驗證前提
+4. 讀授權事實 → domain policy
+5. domain 方法
+6. store 存檔
+7. `s.publish(ctx, tx, agg.PullEvents())`（通知 + outbox）
+8. 組回傳 View
+
+全部在**一個** `s.tx.Run` 內。callback 內不呼叫 Redis／HTTP，回傳值最後才賦值（callback 可能被重試）。
+
+### 2.3 新增資料表、欄位、索引
+
+1. 新的 goose migration（`db/migrations/NNNNN_<描述>.sql`，有 Up 與 Down），放在擁有者模組的 schema。
+2. 列舉用 `text + CHECK`，文字用 `CHECK (char_length(col) <= N)`，約束明確命名。
+3. 不變量能用約束就用約束（部分唯一索引、可延遲約束、外鍵）。
+4. 列表查詢要有索引，PR 附 `EXPLAIN`。
+5. 跨模組要讀這張表？發布 `<名稱>_v` view，並在該模組 design 文件登記欄位。
+6. 更新該模組 design 文件的資料表段落。
+
+### 2.4 新增即時事件或通知
+
+1. domain 加領域事件型別，由聚合方法附加。
+2. `api/events.yaml` 定義 payload（內容規則見 `docs/design/05-realtime-notification-chat.md §2.3`：ID + revision + 前端不打 REST 就無法顯示的最少欄位，不放敏感資料）→ `make generate`。
+3. `app/events.go` 的 switch 加 case：要送哪些房間、是否要個人通知、是否觸發列表失效（`parties.changed`）。
+4. GUILD 範圍資料絕不送 `parties:public`，加測試。
+5. 資格會消失的操作（離隊、離會、降職）要同時 enqueue `subscription.revoked`。
+6. 一律經 outbox。唯二例外是系統訊息與聊天快速通道（`docs/framework/06-events-and-jobs.md §2.5`），不得自行新增第三種。
+7. 更新 `docs/design/05-realtime-notification-chat.md`。
+
+### 2.5 新增排程工作
+
+1. `internal/<模組>/jobs/`，名稱 `<模組>.<kebab-case>`；cron 工作用 `GAME_TIMEZONE`、決定是否補跑。
+2. 冪等、分批、每筆一個交易、`FOR UPDATE SKIP LOCKED`、處理前重驗條件。
+3. 加進 `docs/framework/06-events-and-jobs.md §4.3` 工作清單。
+
+### 2.6 跨模組呼叫
+
+1. 在被呼叫模組的 `api.go` 加方法（寫入或會上鎖的方法第二參數 `db.Tx`，上鎖的方法名稱以 `Lock` 開頭；不上鎖的讀取方法用 `db.Querier`）。
+2. 在 `module/api_impl.go` 委派給 app。
+3. 呼叫方在 `module.Peers` 加依賴，組裝根 `Wire` 注入。
+4. 更新被呼叫模組 design 文件的公開介面表與 `docs/design/01-system-architecture.md §4` 相依表。
+5. 被呼叫方**不得**自己開交易；會上鎖的話要符合全域鎖順序。
+
+### 2.7 權限
+
+- 粗粒度：OpenAPI `x-access`。
+- 細粒度：`domain/policy.go` 的 `Can<動作>`，在 app 交易內以最新資料呼叫。
+- 子資源一律同時用父資源 ID 篩選。
+- 「存在但無權得知」回 404。
+- 表格測試涵蓋：匿名、訪客、會員、隊長、公會幹部、管理員。
+
+## 3. 禁止事項（舊系統踩過的坑）
+
+| 不要 | 要 |
+|---|---|
+| 把業務狀態放 Redis、用 Redis 鎖保護業務不變量 | PostgreSQL 交易 + 列鎖 + 約束 |
+| 寫兩個儲存再寫補償還原 | 單一交易 |
+| 依種類複製路由與用例（`quick-*`、`guest-*`） | 一組端點 + `PartyPolicy` |
+| 把角色名稱、職業、等級複製到其他表 | 存 `character_id`，JOIN `character_profiles_v` |
+| 寫入時做 HTML 跳脫 | 純文字原樣存；只有 `_html` 欄位清洗 |
+| 一個模組 `INSERT` 另一個模組的表 | 呼叫對方公開介面 |
+| 先在交易外檢查權限、交易內再查一次 | 只在交易內查一次 |
+| GET 請求順便修資料或回寫快取 | GET 沒有副作用 |
+| 每個 WebSocket frame 重查資料庫授權 | 訂閱時授權 + `subscription.revoked` |
+| 讀取副本、列表快取、強制讀主庫標記 | 單一主庫；要加快取先寫 ADR 附量測 |
+| `time.Now()`、寫死 `Asia/Taipei` | 注入的 clock、`kernel/gamecalendar` |
+| 回傳 `err.Error()` 給客戶端 | `apperr` + 日誌記 cause |
+| 用 sqlmock／miniredis 測試 | testcontainers 真資料庫 |
+| 為了一個情境加特例旗標 | 回到 domain 模型或 policy 找正確抽象，必要時寫 ADR |
+| 每次修補寫一份 review 文件放 repo | 決策寫 ADR，驗證紀錄放 PR |
+
+## 4. 送出前審查清單
+
+- [ ] 行為有依據（legacy-specs 或刻意變更清單），沒有自行發明
+- [ ] 檔案放在正確的模組與層；沒有違反相依表（`make lint` 通過）
+- [ ] 寫入用例只有一個交易；callback 內沒有外部 I/O；鎖順序正確
+- [ ] 授權在交易內、透過 policy；子資源綁定父資源 ID
+- [ ] 契約已更新並重新產生；新錯誤碼已登記
+- [ ] 新不變量有資料庫約束；新列表查詢有索引
+- [ ] 事件、通知、列表失效、訂閱撤銷已在 `app/events.go` 處理；GUILD 資料沒外洩到公開房間
+- [ ] 測試：domain 單元 + app 整合（成功、授權失敗、驗證失敗、並發）
+- [ ] design 文件、工作清單、相依表已同步；有取捨就有 ADR
+- [ ] 回報中標註是否影響前端契約

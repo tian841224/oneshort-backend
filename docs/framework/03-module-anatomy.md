@@ -1,0 +1,222 @@
+# 框架 03 — 模組內部結構與相依規則
+
+每個業務模組（identity、catalog、party、guild、guide、messaging、moderation、stats、ocr）都**完全相同**的結構。以 party 為例：
+
+```text
+internal/party/
+├── api.go            # package party：對外契約（interface + DTO），可 import 的範圍見 §1 表格「根套件」列
+├── module/           # package module：組裝本模組、實作 party.API、提供 HTTP handler／排程工作／房間授權／鉤子
+│   ├── module.go
+│   └── api_impl.go
+├── domain/           # package domain：純業務規則（聚合、值物件、policy、狀態機、錯誤、領域事件）
+├── app/              # package app：用例；一個用例一個檔案
+├── store/            # package store：資料存取；把 sqlcgen 的列轉成 domain 物件
+│   └── sqlcgen/      # sqlc 產物（禁止手改）
+├── httpapi/          # package httpapi：實作 apigen 介面中屬於本模組的 operation
+└── jobs/             # package jobs：本模組的排程工作
+```
+
+## 1. 相依方向（CI 會檢查，違反即失敗）
+
+檢查的是**直接 import**（每個套件自己的 import 清單），不是遞移相依；例如 httpapi 經由 app 間接用到 store 是正常的。
+
+```text
+httpapi ──► app ──► domain
+   │         │  ╲
+   │         │   ╲──► store ──► domain
+   │         ▼
+   │   其他模組根套件（party、guild…，只有介面）
+   ▼
+apigen、platform/httpx、platform/principal
+```
+
+| 套件 | 可以 import | 不可以 import |
+|---|---|---|
+| `domain` | 標準庫、`github.com/google/uuid`、`kernel/*`、`platform/apperr`、本模組 `domain/*` 子套件 | `net/http`、pgx、redis、`apigen`、`eventgen`、`platform/db`、任何其他模組、本模組其他子套件 |
+| `store` | 本模組 `domain`、本模組 `store/sqlcgen`、`platform/db`、`platform/apperr` | `app`、`httpapi`、其他模組 |
+| `app` | 本模組 `domain`、`store`；`platform/*`；`kernel/*`；`eventgen`；**其他模組的根套件** | 其他模組的任何子套件、`apigen`、`net/http` |
+| `httpapi` | 本模組 `app`；`apigen`；`platform/httpx`、`platform/principal`、`platform/apperr` | `store`、`domain`、`platform/db`、其他模組（錯誤已是 `apperr`，handler 不需要認識 domain） |
+| `jobs` | 本模組 `app`；`platform/scheduler` | `store`、`httpapi` |
+| `module` | 本模組全部子套件；`platform/*`；其他模組根套件 | 其他模組的子套件 |
+| 根套件（`api.go`） | 標準庫、`github.com/google/uuid`、`kernel/*`、`platform/db`、`platform/principal`、`platform/apperr` | 本模組任何子套件（否則會造成 import 循環） |
+| `platform/*` | 標準庫、允許的第三方函式庫、其他 `platform/*`、`kernel/*` | **任何業務模組**。需要業務能力時在 platform 定義介面（如 `principal.Resolver`、`realtime.RoomAuthorizer`、`realtime.PresenceTracker`、`realtime.ClientOpHandler`），由模組實作、組裝根注入 |
+| `kernel/*` | 標準庫、`github.com/google/uuid` | 其他一切 |
+| `apigen`、`eventgen`（產生碼） | 產生器需要的函式庫 | 彼此互相 import（兩份契約各自獨立，不共用 `$ref`） |
+
+## 2. 各層的責任與標準寫法
+
+### 2.1 根套件：跨模組契約
+
+```go
+// internal/party/api.go
+package party
+
+// API 是 party 模組對其他模組公開的全部能力。新增方法 = 新增跨模組契約，需在 design/03 §5 登記。
+type API interface {
+    // 在呼叫者的交易內執行的方法，第二個參數一律是 db.Tx。
+    CreateGuildParties(ctx context.Context, tx db.Tx, guildID uuid.UUID, plans []GuildPartyPlan) ([]uuid.UUID, error)
+    // 只讀方法接受 db.Querier（pool 或 tx 皆可）。
+    MemberCapabilities(ctx context.Context, q db.Querier, partyID uuid.UUID, p principal.Principal) (Capabilities, error)
+}
+
+type GuildPartyPlan struct { /* 只含資料欄位，不含方法 */ }
+```
+
+規則：
+- DTO 只有資料欄位，不得暴露 domain 型別。
+- 會寫入或**會上鎖**的方法，第二個參數必為 `db.Tx`；會上鎖的讀取方法名稱以 `Lock` 開頭（例如 `LockCharacterForAction`、`LockMemberRole`）。
+- 不上鎖的只讀方法第二個參數為 `db.Querier`（pool 或 tx 皆可），名稱用 `Get`／`Find`／`List`／`Count`。
+- 跨模組呼叫**不得**自行開新交易。
+
+### 2.2 domain：純業務規則
+
+```go
+// internal/party/domain/party.go
+type Party struct {
+    id       uuid.UUID
+    kind     Kind
+    // …欄位全部不匯出，只能透過方法改變
+    events   []Event
+}
+
+func NewParty(in NewPartyParams, now time.Time) (*Party, error)  // 建立時驗證所有不變量
+func Rehydrate(s Snapshot) *Party                                  // 只給 store 用：從資料列重建
+func (p *Party) Snapshot() Snapshot                                // 只給 store 用：輸出要存的資料
+func (p *Party) AcceptApplication(a *Application, c Candidate, now time.Time) error
+func (p *Party) PullEvents() []Event                               // 取出並清空領域事件
+```
+
+規則：
+- 欄位不匯出；狀態只能透過方法改變，方法內維持所有不變量。
+- 時間由參數 `now` 傳入，domain 不讀時鐘。
+- 需要的外部事實（角色資料、公會職務）由 app 讀好後以參數傳入（例如 `Candidate`、`Actor`）。
+- 授權寫成 policy 函式：`func CanManage(a Actor, p *Party) error`，回傳 `apperr.Forbidden`。
+- 錯誤一律在 `domain/errors.go` 定義，使用 `apperr`（見 [05 §5](05-api-conventions.md#5-錯誤格式)）。
+- 每次狀態改變都附加一個領域事件（`MemberJoined`、`PartyClosed`…）。
+
+### 2.3 store：資料存取
+
+```go
+// internal/party/store/store.go
+type Store struct{}
+
+func (Store) GetPartyForUpdate(ctx context.Context, q db.Querier, id uuid.UUID) (*domain.Party, error)
+func (Store) SaveParty(ctx context.Context, q db.Querier, p *domain.Party) error
+func (Store) ListPublicParties(ctx context.Context, q db.Querier, f ListFilter) ([]PartyRow, string, error) // 讀取模型
+```
+
+規則：
+- 每個方法第一個參數 `ctx`，第二個 `q db.Querier`（由呼叫者決定是 pool 還是 tx）。Store 本身不持有連線、不開交易。
+- 只做「資料列 ↔ domain 物件／讀取模型」轉換，不含業務判斷。
+- 找不到資料時回 domain 定義的 NotFound 錯誤（例如 `domain.ErrPartyNotFound`），不回 `pgx.ErrNoRows`。
+- 寫入整個聚合：`SaveParty` 以 `revision` 條件更新根列，並同步席位與成員（聚合很小：最多 6 格）。
+
+### 2.4 app：用例
+
+每個用例一個檔案，固定步驟：
+
+```go
+// internal/party/app/review_application.go
+func (s *Service) ReviewApplication(ctx context.Context, p principal.Principal, in ReviewApplicationInput) (ApplicationView, error) {
+    var out ApplicationView
+    err := s.tx.Run(ctx, func(tx db.Tx) error {
+        // 1. 無鎖讀取，找出要鎖的鍵
+        // 2. 依全域鎖順序上鎖（framework/04 §5）
+        // 3. 重新讀取，驗證前提沒變
+        // 4. 讀取授權需要的事實（公會職務等），呼叫 domain policy
+        // 5. 呼叫 domain 方法
+        // 6. store.Save…
+        // 7. s.publish(ctx, tx, party.PullEvents())  → 通知 + outbox
+        // 8. 組出回傳的 View
+        return nil
+    })
+    return out, err
+}
+```
+
+規則：
+- 寫入用例：**整個用例恰好一個** `s.tx.Run`；不得巢狀、不得在 callback 外再寫資料。
+- 查詢用例：直接用 pool 呼叫 store 讀取方法；需要多個查詢看到同一快照時用 `s.tx.RunReadOnly`。
+- 輸入型別 `XxxInput`、輸出型別 `XxxView`，定義在同一檔案；不得使用 `apigen` 型別。
+- 授權在 app 的交易內做（讀事實 → domain policy），**不在 httpapi 做**。
+- `app/events.go` 是本模組唯一把領域事件翻成「通知 + 即時事件」的地方。
+
+### 2.5 httpapi：HTTP 轉接
+
+```go
+// internal/party/httpapi/handler.go
+type Handler struct{ svc *app.Service }
+
+func (h *Handler) ReviewApplication(ctx context.Context, req apigen.ReviewApplicationRequestObject) (apigen.ReviewApplicationResponseObject, error) {
+    out, err := h.svc.ReviewApplication(ctx, principal.From(ctx), toReviewInput(req))
+    if err != nil {
+        return nil, err // 由中央錯誤處理轉成 problem+json
+    }
+    return apigen.ReviewApplication200JSONResponse(toApplicationDTO(out)), nil
+}
+```
+
+規則：只做「取 principal、轉換型別、呼叫 app、轉換回應」。不得有 `if` 業務判斷、不得碰資料庫。轉換函式放 `mapping.go`。
+
+### 2.6 module：組裝本模組
+
+```go
+// internal/party/module/module.go
+type Deps struct {        // 只放 platform 元件
+    DB     *db.Pool
+    Tx     db.TxRunner
+    Outbox outbox.Writer
+    Clock  clock.Clock
+    Crypto crypto.Keyring
+}
+type Peers struct {       // 其他模組的介面，第二階段注入
+    Identity  identity.API
+    Catalog   catalog.API
+    Guild     guild.API
+    Messaging messaging.API
+}
+
+func New(d Deps) *Module
+func (m *Module) Wire(p Peers)                        // 組裝根在所有模組 New 完後呼叫
+func (m *Module) API() party.API
+func (m *Module) HTTP() *httpapi.Handler
+func (m *Module) Jobs() []scheduler.Job
+func (m *Module) Rooms() []realtime.RoomAuthorizer
+func (m *Module) MergeParticipant() identity.MergeParticipant   // 需要時才提供
+func (m *Module) GuestHook() identity.GuestLifecycleHook         // 需要時才提供
+```
+
+組裝根（`internal/app/wiring.go`）的順序：建立 platform → 所有模組 `New` → 所有模組 `Wire` → 檢查沒有 nil 依賴 → 組 HTTP server（把各模組 `HTTP()` 嵌入一個實作 `apigen.StrictServerInterface` 的 struct；少實作任何 operation 會編譯失敗）→ 註冊工作、房間、鉤子。
+
+### 2.7 jobs
+
+工作定義一律放在 `jobs/` 套件，`module` 只負責回傳：
+
+```go
+// internal/party/jobs/jobs.go
+func All(svc *app.Service) []scheduler.Job {
+    return []scheduler.Job{
+        {Name: "party.lifecycle-sweep", Every: time.Minute, Run: svc.SweepLifecycle},
+    }
+}
+
+// internal/party/module/module.go
+func (m *Module) Jobs() []scheduler.Job { return jobs.All(m.svc) }
+```
+
+工作本體只呼叫 app 的方法；規則見 [06 §4](06-events-and-jobs.md#4-排程工作platformscheduler)。
+
+## 3. 新增功能的固定流程
+
+1. 查 `docs/legacy-specs/` 與 [design/08 刻意變更](../design/08-intentional-changes-and-migration.md)，確認行為。
+2. 改 `api/openapi.yaml`（路徑、schema、錯誤碼、`x-access`）→ `make generate`。
+3. 需要新表／欄位：新增 goose migration；需要新查詢：在 `db/queries/<模組>/` 加 SQL → `make generate`。
+4. domain：加方法或 policy＋單元測試。
+5. app：加用例檔案＋整合測試。
+6. httpapi：實作產生出來的方法。
+7. 有即時影響：事件 payload 寫進 `api/events.yaml` → `make generate` → 在 `app/events.go` 加對應。
+8. 更新本模組 design 文件（若改了公開介面、表、事件）。
+
+## 4. 新增模組的條件
+
+只有出現新的業務能力、且無法歸入既有模組時才新增，需要 ADR。新模組必須：有自己的 PostgreSQL schema、遵守本文件結構、在 [design/01 模組地圖](../design/01-system-architecture.md#3-模組地圖)與相依表登記。
