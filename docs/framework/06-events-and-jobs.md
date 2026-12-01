@@ -8,7 +8,7 @@
 |---|---|---|---|
 | 領域事件（domain event） | `internal/<模組>/domain/events.go`，Go struct | 聚合方法回報「發生了什麼」，供 app 翻譯 | 不持久，只在記憶體 |
 | 即時事件（realtime event） | `platform/realtime.Event`；payload 型別由 `api/events.yaml` 產生到 `internal/eventgen` | 推給 WebSocket 客戶端 | 寫進 outbox，發布後保留 3 天供除錯。**唯二例外**（commit 後直接發布、不經 outbox）：系統訊息、聊天快速通道，見 §2.5 |
-| 通知（notification） | `messaging.notifications` | 使用者的個人通知列表 | 持久，直到使用者刪除或帳號清除 |
+| 通知（notification） | `messaging.notifications` | 使用者的個人通知列表 | 存 PostgreSQL，建立後保留 7 天（`messaging.notification-retention` 清除）；使用者可提早刪除，帳號清除時一併刪除 |
 
 翻譯只發生在各模組的 `app/events.go`：
 
@@ -131,11 +131,11 @@ type ClientOpHandler interface {
 
 ```go
 type Job struct {
-    Name     string        // "<模組>.<kebab-case>"
-    Every    time.Duration // interval 工作；與 Cron 二擇一
-    Cron     string        // cron 工作，例如 "0 8 * * 4"
-    Timezone string        // cron 工作必填；一律用 config 的 GAME_TIMEZONE
-    CatchUp  func(now time.Time, last time.Time) bool // cron 工作是否補跑；nil = 不補跑
+    Name     string          // "<模組>.<kebab-case>"，scheduler.New 會檢查格式
+    Every    time.Duration   // interval 工作；與 Cron 二擇一
+    Cron     string          // cron 工作，標準 5 欄位，例如 "0 8 * * 4"
+    Location *time.Location  // cron 工作必填；一律傳 config 的 GameLocation()（GAME_TIMEZONE）
+    CatchUp  func(now, missed time.Time) bool // cron 工作錯過的時點要不要補跑；nil = 不補跑
     Run      func(ctx context.Context, scheduledFor time.Time) error
 }
 ```
@@ -161,7 +161,7 @@ type Job struct {
 | `messaging.notification-retention` | 每 1 小時（刪除建立超過 7 天的通知） | messaging |
 | `stats.daily-snapshot` | 每日 00:00:30（`GAME_TIMEZONE`），當日可補跑 | stats |
 | `stats.online-broadcast` | 每 10 秒 | stats |
-| `platform.outbox-dispatch` | 持續（LISTEN + 1 秒輪詢） | platform |
+| `platform.outbox-dispatch` | 持續（LISTEN + 1 秒輪詢）。Phase 0 的 scheduler 只有 interval 與 cron 兩種；常駐工作類型在 Phase 2 項目 2.1 加入 | platform |
 | `platform.outbox-retention` | 每日 | platform |
 | `platform.idempotency-retention` | 每 1 小時 | platform |
 | `moderation.telegram-update-retention` | 每日 | moderation |

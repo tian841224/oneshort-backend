@@ -23,6 +23,7 @@
 | 席位可否設職業／等級／必填條件 | `kind=STANDARD` |
 | 加入是否佔用活動排他 | `kind=STANDARD && timing=IMMEDIATE` |
 | 是否有 visitor（進入房間但未入隊） | `kind=QUICK` |
+| 入隊方式 | `kind=QUICK`：直接加入（`POST /parties/{id}/members`，依密碼／審核設定；需審核時走申請）。`kind=STANDARD`：一律走申請（`POST /parties/{id}/applications`），`requires_approval=false` 時同一交易內自動接受；對 STANDARD 呼叫直接加入回 409 `PARTY_JOIN_METHOD_INVALID`（沿用舊系統：一般隊伍沒有直接加入端點） |
 | 誰能管理（審核、踢人、改設定、關閉） | 隊長；`scope=GUILD` 時加上公會 LEADER／OFFICER；管理員只能強制關閉 |
 | 誰能確認仍在（liveness） | STANDARD：任何成員；QUICK：只有隊長（沿用舊規則） |
 | 頻道（`channel`）對誰可見 | 成員與管理者；QUICK 依舊規則（開放房間進入後可見、`show_channel_on_card` 時卡片可見） |
@@ -96,7 +97,7 @@
 | `UpdateParty`（PATCH） | （GUILD 時先 `guild.LockMemberRole`）→ 鎖隊伍 → 授權 → domain 套用部分欄位（時間窗口規則同舊規格）→ 存 |
 | `ReplaceParty`（PUT，帶 `revision`） | 無鎖讀出新舊名單涉及的角色 → `identity.LockCharacters` → 鎖隊伍 → 比對 revision → domain 規劃最終席位與成員（含換格、交換）→ 真正離隊的角色寫 `left_at`、取消其本隊申請 → 存（延遲約束在 commit 檢查） |
 | `CloseParty` | 鎖 → 授權 → domain 關閉 → 存 → `messaging.DeletePartyChat` → 通知 |
-| `JoinParty`（直接加入 OPEN／PASSWORD；QUICK join） | `identity.LockCharacterForAction` → 鎖隊伍 → 驗密碼、排他、席位相容 → 指派席位 → 存 |
+| `JoinParty`（只限 QUICK：OPEN／PASSWORD 直接加入；STANDARD 一律走 `Apply`） | `identity.LockCharacterForAction` → 鎖隊伍 → 驗密碼、排他、席位相容 → 指派席位 → 存 |
 | `EnterQuickParty`（visitor） | `identity.GetCharacterForAction` → 鎖隊伍 → 驗密碼（若有）→ upsert visitor |
 | `LeaveParty` | 鎖 → 結束成員（QUICK 改回 visitor，沿用舊行為）→ 存 |
 | `KickMember` | 鎖 → 授權（不能踢隊長）→ 結束成員或刪除手動佔位 → 存 |
@@ -119,10 +120,10 @@
 | `CloseGuildParties(ctx, tx, guildID)` | guild（含 guild 處理管理員強制解散時） | 公會解散：關閉所有未關閉的公會隊伍 |
 | `ForceClose(ctx, tx, partyID, adminAccountID)` | moderation | 管理員強制關閉 |
 | `CountActiveParties(ctx, q)` | moderation | 儀表板：RECRUITING＋ACTIVE 數量 |
-| `GuildBossAssignments(ctx, q, guildID, cycle)` | guild | 配對時排除已指派的角色 |
-| `AccountGuildSchedule(ctx, q, accountID, guildID, from, to)` | guild | 公會行事曆：該帳號角色已指派的 BOSS 公會隊伍 |
-| `MemberCapabilities(ctx, q, partyID, principal)` | messaging、guide、realtime 房間授權 | 回傳 `{IsMember, IsManager, IsVisitor, HasPendingApplication}` |
-| `AdminList(ctx, q, filter)` | moderation | 管理後台列表（不過濾狀態） |
+| `ListGuildBossAssignments(ctx, q, guildID, cycle)` | guild | 配對時排除已指派的角色 |
+| `ListAccountGuildSchedule(ctx, q, accountID, guildID, from, to)` | guild | 公會行事曆：該帳號角色已指派的 BOSS 公會隊伍 |
+| `GetMemberCapabilities(ctx, q, partyID, principal)` | messaging、guide、realtime 房間授權 | 回傳 `{IsMember, IsManager, IsVisitor, HasPendingApplication}` |
+| `ListForAdmin(ctx, q, filter)` | moderation | 管理後台列表（不過濾狀態） |
 
 party 也實作 `identity.MergeParticipant` 與 `identity.GuestLifecycleHook`（見 [02 §5](02-identity-and-session.md#5-訪客生命週期)）。
 

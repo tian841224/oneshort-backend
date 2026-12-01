@@ -78,6 +78,7 @@ func From(ctx context.Context) Principal
 | `bug_report` | 每分鐘 3（IP） | `POST /bug-reports` |
 | `chat_lobby` | 每 5 秒 1（帳號） | 大廳（WebSocket `chat.send`，由 gateway 套用） |
 | `chat_party`／`chat_guild` | 每秒 1，可突發 5（帳號） | 隊伍、公會聊天（同上） |
+| `ws_anonymous` | 同一 IP 同時 20 條連線 | 沒有 session 的 WebSocket 連線（gateway 在 upgrade 前檢查；這是同時連線數，不是速率） |
 
 - PIN 錯誤節流**不**用這套（要耐 Redis 清空），存在 `identity.auth_throttles`，規則沿用舊規格。
 - 類別寫在 OpenAPI operation 的 `x-rate-limit`，中介層依此套用；沒有標示的用 `query`／`write` 預設。超過限制回 429 `REQUEST_RATE_LIMITED`。

@@ -49,14 +49,17 @@ worker（leader）的 outbox 派送者：
 - 必須通過 Origin 白名單檢查。
 - 心跳：伺服器每 30 秒 ping；收到 pong 時呼叫 `principal.Resolver.Touch`（identity 實作，節流同 HTTP），**這就是「WebSocket 算活動」的實作點**。
 - Session 撤銷：收到 `rt:control` 的 `session.revoked` → 關閉該 session 的所有連線（close code 4401）。
-- 每帳號連線上限 10（以 Redis 計數，跨實例；Redis 不可用時退回單機計數）。
+- **自動訂閱**（沿用舊行為）：連線建立後，伺服器自動訂閱 `broadcast`；有 session 時再自動訂閱 `account:{accountId}`。客戶端不需要、也不能自己訂閱別人的 `account:` 房間。其他房間由客戶端依頁面需要訂閱，斷線重連後要重送。
+- 每帳號連線上限 10（以 Redis 計數，跨實例；Redis 不可用時退回單機計數），超過時 upgrade 直接回 429 `REQUEST_RATE_LIMITED`。
+- **沒有 session 的匿名連線**以 client IP 計數，上限是限流類別 `ws_anonymous`（[framework/07 §6](../framework/07-security.md#6-限流platformratelimit)）；舊系統沒有這個限制，這是新增的防護。
+- 單一 frame 上限 8 KiB（沿用舊系統）。
 
 ### 2.2 房間
 
 | 房間 | 訂閱資格（`RoomAuthorizer`，由擁有模組註冊） |
 |---|---|
 | `account:{accountId}` | 本人（取代舊 `actor:{id}`，訪客與會員相同） |
-| `party:{partyId}` | `party.MemberCapabilities`：成員、管理者、QUICK visitor；有待審申請者只能收自己的個人事件，不能訂隊伍房間（沿用舊規則） |
+| `party:{partyId}` | `party.GetMemberCapabilities`：成員、管理者、QUICK visitor；有待審申請者只能收自己的個人事件，不能訂隊伍房間（沿用舊規則） |
 | `parties:public` | 任何人（取代舊 `parties:global`）；只會收到 PUBLIC 隊伍的列表變動 |
 | `guild:{guildId}` | 有效公會成員 |
 | `guild:{guildId}:officers` | 會長、幹部 |
@@ -116,7 +119,7 @@ worker（leader）的 outbox 派送者：
   3. commit 後走**聊天快速通道**直接發布 `chat.message_created`（§1），再回覆 ack。
   4. 客戶端以訊息 ID 排序顯示；可先樂觀顯示，收到 ack 後以正式 ID 取代。
 - 讀取歷史仍走 HTTP `GET /parties/{id}/messages`、`/lobby/messages`、`/guilds/{id}/messages`（重連、resync 後補資料用）。
-- 權限：隊伍聊天 → `party.MemberCapabilities`；公會聊天 → 公會會員；大廳 → 任何有 session 的人（訪客必須先建立訪客 session）。
+- 權限：隊伍聊天 → `party.GetMemberCapabilities`；公會聊天 → 公會會員；大廳 → 任何有 session 的人（訪客必須先建立訪客 session）。
 - 保留：隊伍與大廳最近 100 則、最多 24 小時；公會最近 100 則、最多 30 天。查詢以條件取最近 100 則；`messaging.chat-retention` 工作每 10 分鐘刪除過期訊息。
 - 隊伍關閉時，party 在同一交易內呼叫 `messaging.DeletePartyChat`（沿用舊行為）。
 - 限流：每帳號每頻道類型，類別與數值見 [framework/07 §6](../framework/07-security.md#6-限流platformratelimit)（大廳 `chat_lobby`、隊伍 `chat_party`、公會 `chat_guild`）。
@@ -139,4 +142,4 @@ worker（leader）的 outbox 派送者：
 | `Notify(ctx, tx, []Notification)` | 所有業務模組 | 在呼叫者交易內依偏好寫入通知並 enqueue `notification.created` |
 | `DeletePartyChat(ctx, tx, partyID)` | party | 隊伍關閉時刪除隊伍聊天 |
 
-messaging 也實作 `identity.MergeParticipant`（通知依帳號搬移、聊天 sender 改角色），並向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.ClientOpHandler`，定義在 platform、由 messaging 實作）。聊天權限判斷呼叫 `party.MemberCapabilities` 與 `guild.MemberRole`。
+messaging 也實作 `identity.MergeParticipant`（通知依帳號搬移、聊天 sender 改角色），並向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.ClientOpHandler`，定義在 platform、由 messaging 實作）。聊天權限判斷呼叫 `party.GetMemberCapabilities` 與 `guild.GetMemberRole`。

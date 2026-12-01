@@ -3,6 +3,7 @@
 ## 1. catalog（參照資料）
 
 - 表（schema `catalog`）：`maps`、`raid_targets`（`kind` = BOSS／GROUP，取代舊 `raid_boss_options`）、`job_classes`。
+- `maps` 的主鍵 `id` 是目錄自己指派的穩定 ID（= 舊資料的 `sort_order`），**不是**遊戲內的地圖 ID。遊戲地圖 ID 另存在 `game_map_id`，不唯一（舊資料有 7 組重複）。其他模組一律存 `maps.id`。`code`（5 碼數字）唯一。
 - 唯讀，不提供寫入 API。**migration 只建表；資料**來自 repo 內的 `db/catalog/*.json`，由冪等的 `oneshort seed-catalog`（upsert）寫入，部署流程每次執行。
 - 公開 view：`maps_v`、`raid_targets_v`、`job_classes_v`。
 - API：`GET /catalog/maps`、`GET /catalog/raid-targets`、`GET /catalog/job-classes`（公開，`Cache-Control: public, max-age=300`）。
@@ -12,13 +13,15 @@ catalog 對其他模組的公開介面（`internal/catalog` 根套件）：
 
 | 方法 | 呼叫者 | 說明 |
 |---|---|---|
-| `GetRaidTarget(ctx, q, id)`、`FindRaidTargetByName(ctx, q, name)` | party、guild | 解析 BOSS／GROUP 目標（名稱回查規則同舊規格） |
-| `GetMap(ctx, q, id)`、`FindMapByName(ctx, q, name)` | party、guide | 解析地圖 |
-| `JobClassExists(ctx, q, id)` | identity、party、guild | 驗證職業 ID |
+| `FindRaidTarget(ctx, q, id)`、`FindRaidTargetByName(ctx, q, name)` | party、guild | 解析 BOSS／GROUP 目標（名稱回查規則同舊規格）；回傳 `(值, found, err)`，查不到時由呼叫方回自己的錯誤碼 |
+| `FindMap(ctx, q, id)`、`FindMapByName(ctx, q, name)` | party、guide | 解析地圖；名稱重複時取 `sort_order` 最小的一筆 |
+| `HasJobClass(ctx, q, id)` | identity、party、guild | 驗證職業 ID |
+
+實作見 `internal/catalog/api.go`（這也是所有模組公開介面的參照範本）。
 
 ## 2. guide（攻略）
 
-業務規則基準：舊 `data_flow.md` 第 6 節、`features.md` 第 9 節。
+業務規則基準：`legacy-specs/data_flow.md` 第 6 節、`legacy-specs/features.md` 第 9 節。
 
 | 表（schema `guide`） | 說明 |
 |---|---|
@@ -29,7 +32,7 @@ catalog 對其他模組的公開介面（`internal/catalog` 根套件）：
 - 保留 ID：`party_member_colors`、`widget_sessions` 不能出現在模板中；修改或清空模板時只刪真正失效的 widget 狀態，這兩個保留。
 - 狀態寫入：`PUT /parties/{id}/guide/states/{widgetId}`，帶 `base_revision`。`0` 只允許新增；非 0 只允許更新相同 revision；衝突回 409 並附最新狀態（不存在時為 `null`）。
 - **所有隊伍一律存 PostgreSQL**（舊系統依隊伍存在 Redis 或 SQL 分兩套）。
-- 權限：讀寫隊伍攻略需 `party.MemberCapabilities().IsMember`；模板管理需管理員。
+- 權限：讀寫隊伍攻略需 `party.GetMemberCapabilities().IsMember`；模板管理需管理員。
 - **端點擁有權**：`/parties/{partyId}/guide*`、`/catalog/*/{id}/guide`、`/admin/guides*` 雖然路徑在其他資源下，都由 guide 模組實作（OpenAPI tag `guide`）。
 - guide 沒有對其他模組的公開介面；它呼叫 catalog（目標存在）與 party（成員資格）。
 
@@ -47,7 +50,10 @@ catalog 對其他模組的公開介面（`internal/catalog` 根套件）：
 - **管理員判斷**：`Principal.IsAdmin` 來自 session 快取的帳號資料（每 30 秒內反映 DB 變更，權限變更時主動失效），不再相信 token 內容。
 - **管理儀表板統計**：`total_users` = `identity.CountMembers`（不含訪客）；`active_parties` = `party.CountActiveParties`（RECRUITING＋ACTIVE）。
 - **端點擁有權**：`/admin/stats`、`/admin/bans`、`/admin/parties`、`/admin/guilds`、`/admin/announcements*`、`/admin/notice`、`/admin/bug-reports/*` 由 moderation 實作（tag `moderation`），內部呼叫 identity／party／guild 的公開介面。`/admin/guides*` 屬於 guide。
-- moderation 沒有對其他模組的公開介面。
+- **帳號合併與清除**：
+  - `bug_reports.reporter_account_id` → `identity.accounts(id)` `ON DELETE SET NULL`：訪客帳號被清除時保留回報內容，只移除回報者。
+  - moderation 實作 `identity.MergeParticipant`（`MergeAccounts`、`MergeGuest`）：把來源帳號的回報改到目標帳號（沿用舊系統合併時搬移 bug_reports 的行為）；沒有 blocker。
+- moderation 沒有給其他模組呼叫的公開介面（只實作 identity 定義的鉤子介面）。
 - **公告與跑馬燈變更**：enqueue 事件到 `broadcast`。
 
 ### 3.1 Telegram 機器人

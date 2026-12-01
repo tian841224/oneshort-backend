@@ -2,69 +2,80 @@
 
 ## 1. 目錄樹（完整，新增目錄要先更新本文件）
 
+標 ★ 的目錄或檔案在 Phase 0 已存在，其餘由 [roadmap](../roadmap.md) 的後續階段建立。
+
 ```text
 oneshort-server/
-├── AGENTS.md                      # AI agent 規則入口
-├── CLAUDE.md                      # 指向 AGENTS.md
-├── .claude/skills/oneshort-architecture/SKILL.md
-├── Makefile                       # generate / lint / test / test-integration / run
-├── go.mod / go.sum
-├── sqlc.yaml                      # 每個模組一個 sql 區塊
+├── AGENTS.md                      # ★ AI agent 規則入口
+├── CLAUDE.md                      # ★ 指向 AGENTS.md
+├── README.md                      # ★
+├── .claude/skills/oneshort-architecture/SKILL.md   # ★
+├── .github/workflows/ci.yml       # ★ 產生碼差異、redocly、golangci-lint、archcheck、測試、build
+├── .golangci.yml                  # ★ lint 設定（depguard、forbidigo 等，見 08 §5）
+├── redocly.yaml                   # ★ OpenAPI lint 規則（x-access、tags、default 回應）
+├── .env.example                   # ★ 環境變數範本（說明見 09 §1）
+├── Makefile                       # ★ generate / lint / test / test-integration / check / db-start…
+├── go.mod / go.sum                # ★ 執行期依賴
+├── tools/go.mod                   # ★ 產生碼工具（oapi-codegen、sqlc），用 `go tool -modfile=tools/go.mod` 執行
+├── sqlc.yaml                      # ★ 每個模組一個 sql 區塊
 ├── api/
-│   ├── openapi.yaml               # HTTP API 的唯一契約（根檔；可用 $ref 拆到 paths/、schemas/，CI 以 redocly bundle 合併）
+│   ├── openapi.yaml               # ★ HTTP API 的唯一契約（變大後可用 $ref 拆到 paths/、schemas/）
 │   ├── paths/                     # 依模組拆分的路徑定義：party.yaml、guild.yaml…
 │   ├── schemas/                   # 共用 schema：Problem、ErrorCode、分頁…
-│   ├── events.yaml                # 即時事件 payload 的唯一契約（只有 components/schemas）
-│   ├── oapi-codegen.yaml          # 產生 internal/apigen 的設定
-│   └── oapi-codegen.events.yaml   # 產生 internal/eventgen 的設定
+│   ├── events.yaml                # ★ 即時事件 payload 的唯一契約（只有 components/schemas）
+│   ├── oapi-codegen.yaml          # ★ 產生 internal/apigen 的設定
+│   └── oapi-codegen.events.yaml   # ★ 產生 internal/eventgen 的設定
 ├── cmd/
 │   └── oneshort/
-│       └── main.go                # 只解析子指令，呼叫 internal/app；不得有其他邏輯
+│       └── main.go                # ★ 只呼叫 app.Main；不得有其他邏輯
 ├── db/
-│   ├── catalog/                   # 參照資料（maps、raid_targets、job_classes）JSON，由 seed-catalog 寫入
-│   ├── migrations/                # goose SQL：00001_baseline.sql、00002_xxx.sql…
+│   ├── catalog/                   # ★ 參照資料 JSON + embed.go，由 seed-catalog 寫入
+│   ├── migrations/                # ★ goose SQL（<YYYYMMDDHHMMSS>_<名稱>.sql）+ embed.go
 │   └── queries/
-│       ├── identity/*.sql         # sqlc 查詢，依模組分目錄
-│       ├── party/*.sql
+│       ├── catalog/*.sql          # ★ sqlc 查詢，依模組分目錄
+│       ├── identity/*.sql
 │       └── …
 ├── deploy/
-│   ├── Dockerfile
-│   ├── compose.yaml               # 唯一的正式部署描述
-│   └── compose.local.yaml         # 本機：PostgreSQL + Redis
+│   ├── Dockerfile                 # ★
+│   ├── compose.yaml               # ★ 唯一的正式部署描述
+│   └── compose.local.yaml         # ★ 本機：PostgreSQL + Redis
 ├── docs/
-│   ├── design/  framework/  adr/  legacy-specs/
+│   ├── roadmap.md                 # ★ 開發順序與每個項目的完成條件
+│   ├── progress/log.md            # ★ 每個工作階段追加一筆
+│   ├── design/  framework/  adr/  legacy-specs/   # ★
 ├── internal/
-│   ├── app/                       # 組裝根（composition root）
-│   │   ├── config.go              # 讀設定
-│   │   ├── wiring.go              # 建立 platform 元件與所有模組，注入跨模組依賴
-│   │   ├── http.go                # 組合 handler、掛中介層、啟動 HTTP/WS
-│   │   ├── worker.go              # 啟動 outbox 派送者與排程器
-│   │   └── commands.go            # 子指令：api / worker / all / migrate / seed / import-legacy
-│   ├── apigen/                    # oapi-codegen 產物：HTTP models + strict server（禁止手改）
-│   ├── eventgen/                  # oapi-codegen 產物：即時事件 payload 型別（禁止手改）
-│   ├── kernel/                    # 跨模組共用的穩定值型別（無 I/O）
+│   ├── app/                       # ★ 組裝根（composition root）
+│   │   ├── wiring.go              # ★ 建立 platform 元件與所有模組，注入跨模組依賴
+│   │   ├── http.go                # ★ 組合 handler、掛中介層、健康檢查與指標
+│   │   ├── run.go                 # ★ api / worker / all 的啟動與優雅關機
+│   │   └── commands.go            # ★ 子指令解析：api / worker / all / migrate / seed-catalog（之後加 seed、import-legacy）
+│   ├── apigen/                    # ★ oapi-codegen 產物：HTTP models + strict server（禁止手改）
+│   ├── eventgen/                  # ★ oapi-codegen 產物：即時事件 payload 型別（禁止手改）
+│   ├── kernel/                    # 跨模組共用的穩定值型別（只能 import 標準庫與 uuid）
+│   │   ├── opt/                   # ★ Optional[T]：PATCH 三態（未給、null、有值）
 │   │   ├── jobclass/              # 職業 ID、OR 條件比對
 │   │   ├── level/                 # 等級範圍 1–200
 │   │   └── gamecalendar/          # 遊戲時區、週期、336 時段
-│   ├── platform/                  # 技術元件（不含業務知識）
-│   │   ├── apperr/                # 統一錯誤型別
-│   │   ├── config/                # 設定 struct 定義與驗證
-│   │   ├── db/                    # pgxpool、Tx、Querier、交易管理、錯誤分類
+│   ├── platform/                  # 技術元件（不含業務知識，不得 import 模組）
+│   │   ├── apperr/                # ★ 統一錯誤型別與平台錯誤碼
+│   │   ├── config/                # ★ 設定 struct 定義與驗證
+│   │   ├── db/                    # ★ pgxpool、Tx、Querier、交易管理、錯誤分類、migration
+│   │   ├── httpx/                 # ★ 中介層、problem+json、契約驗證與存取等級、健康檢查
+│   │   ├── page/                  # ★ keyset 分頁
+│   │   ├── principal/             # ★ Principal 型別、ctx 存取、Resolver 介面
+│   │   ├── clock/                 # ★ Clock 介面（測試可固定時間）
+│   │   ├── observability/         # ★ slog、Prometheus（OpenTelemetry 之後加）
+│   │   ├── scheduler/             # ★ leader 選舉、interval/cron 工作、job_runs
 │   │   ├── outbox/                # Enqueue、派送者
 │   │   ├── realtime/              # Event 型別、Redis pub/sub bus、WebSocket gateway、RoomAuthorizer 註冊
-│   │   ├── scheduler/             # leader 選舉、interval/cron 工作、job_runs
-│   │   ├── httpx/                 # 中介層、problem+json、cookie、client IP、存取等級
 │   │   ├── idempotency/           # Idempotency-Key 中介層與交易內登記
 │   │   ├── ratelimit/             # GCRA（Redis）+ 記憶體退回
-│   │   ├── principal/             # Principal 型別與 ctx 存取
-│   │   ├── clock/                 # Clock 介面（測試可固定時間）
 │   │   ├── crypto/                # AEAD keyring、token 產生與雜湊
 │   │   ├── sanitize/              # bluemonday policy、純文字正規化與字元數
-│   │   ├── objectstore/           # S3 相容預簽
-│   │   ├── observability/         # slog、Prometheus、OpenTelemetry 初始化
-│   │   └── testkit/               # 測試用：容器、模板資料庫、fixture 建構器
-│   ├── identity/                  # 業務模組（內部結構見 framework/03）
-│   ├── catalog/
+│   │   └── objectstore/           # S3 相容預簽
+│   ├── testkit/                   # ★ 只給測試用：模板資料庫、clock、錯誤碼與契約斷言（archcheck 禁止非測試程式 import）
+│   ├── catalog/                   # ★ 業務模組（參考實作；內部結構見 framework/03）
+│   ├── identity/
 │   ├── party/
 │   ├── guild/
 │   ├── guide/
@@ -73,7 +84,8 @@ oneshort-server/
 │   ├── stats/
 │   └── ocr/
 └── scripts/
-    └── archcheck/                 # CI 架構檢查（跨 schema 引用、套件相依）
+    ├── archcheck/                 # ★ 架構檢查（相依、跨 schema、錯誤碼、命名、migration）
+    └── local-postgres.sh          # ★ 沒有 Docker 時在本機啟動 PostgreSQL
 ```
 
 ## 2. 子指令
@@ -84,9 +96,9 @@ oneshort-server/
 | `oneshort worker` | outbox 派送 + 排程（leader 選舉） |
 | `oneshort all` | 以上兩者，同一程序 |
 | `oneshort migrate up\|down\|status` | goose migration |
-| `oneshort seed` | 本機測試資料（`APP_ENV=local` 才允許） |
+| `oneshort seed` | 本機測試資料（`APP_ENV=local` 才允許；Phase 1 加入） |
 | `oneshort seed-catalog` | 參照資料 upsert（部署流程的一部分，冪等） |
-| `oneshort import-legacy --source=…` | 一次性舊資料匯入（見 [design/08](../design/08-intentional-changes-and-migration.md#2-資料搬遷)） |
+| `oneshort import-legacy --source=…` | 一次性舊資料匯入（Phase 7 加入；見 [design/08](../design/08-intentional-changes-and-migration.md#2-資料搬遷)） |
 
 ## 3. 命名規則
 
@@ -97,9 +109,9 @@ oneshort-server/
 | 模組內子套件 | 固定名稱：`domain`、`app`、`store`、`httpapi`、`jobs`、`module` | `internal/party/app` |
 | 組裝根引用多個模組子套件時的別名 | `<模組><子套件>` | `partymodule`、`guildmodule` |
 | 檔案 | snake_case；用例一檔一個，以用例命名 | `review_application.go` |
-| 測試檔 | 同名 + `_test.go`；整合測試另加 `//go:build integration` | `review_application_test.go` |
+| 測試檔 | 單元測試同名 + `_test.go`；整合測試 `<主題>_integration_test.go` 並加 `//go:build integration` | `review_application_test.go`、`app_integration_test.go` |
 | 用例方法 | 動詞開頭的 PascalCase | `ReviewApplication` |
-| 查詢方法 | `Get`（單筆、找不到回錯誤）、`Find`（單筆、找不到回 nil）、`List`（多筆）、`Count` | `ListOpenPartiesByGuild` |
+| 查詢方法 | `Get`（單筆、找不到回錯誤）、`Find`（單筆、回 `(值, found, err)`）、`List`（多筆）、`Count`、`Has`；細節見 [10 §3](10-conventions.md#3-方法命名) | `ListOpenPartiesByGuild` |
 | 鎖定讀取 | 方法名加 `ForUpdate`／`ForShare` | `GetPartyForUpdate` |
 | SQL 表 | 複數 snake_case，放在模組 schema | `party.party_members` |
 | SQL 欄位 | snake_case；時間 `_at`；布林 `is_`／`has_`／`requires_` 或明確動詞；外鍵 `<實體>_id` | `left_at`、`requires_password` |

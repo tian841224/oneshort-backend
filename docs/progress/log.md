@@ -1,0 +1,43 @@
+# 工作紀錄（只能在檔尾追加，不得修改既有紀錄）
+
+每個工作階段（session）結束前追加一筆。新的 session 開工時讀**最後 3 筆**，就知道做到哪裡、留下什麼決定、下一步是什麼。
+
+格式：
+
+```markdown
+## YYYY-MM-DD — <roadmap 項目編號與名稱>
+- 分支／PR：
+- 完成：
+- 未完成／已知限制：
+- 做了哪些小型決定（已寫進哪份文件）：
+- 下一步：
+```
+
+---
+
+## 2026-12-01 — Phase 0 地基（0.1–0.6）
+
+- **分支／PR**：`claude/sleepy-fermi-lsjuua` → `develop`
+- **完成**：
+  - 工具鏈、platform 套件、testkit、catalog 參考模組、品質關卡（golangci-lint、archcheck、redocly、CI）、部署描述。
+  - 本機實測：單元與整合測試在 `-race` 下全綠、lint 0 issue、archcheck ok、redocly 通過；`oneshort migrate up` → `seed-catalog` → `all` 可啟動，`/readyz` ok，SIGTERM 能正常關機。
+- **未完成／已知限制**：
+  - Phase 0 刻意不含的 platform 元件，見 roadmap 的表格。
+  - 本機沒有 Docker，所以 Dockerfile 的 image build 只在 CI 驗證。
+- **做了哪些小型決定（已寫進文件）**：
+  - **測試資料庫**：用環境變數 `ONESHORT_TEST_POSTGRES_URL` 指向 PostgreSQL，加上模板資料庫，取代 testcontainers（framework/01、08）。
+  - **migration 命名**：改用 14 碼時間戳記，避免平行分支撞號（framework/04）。
+  - **約束與索引命名**：統一用後綴 `_pk/_fk/_uq/_ck/_ex/_idx`，由 archcheck 檢查（framework/04）。
+  - **交易 callback**：簽名改成 `func(ctx, tx)`，用以偵測巢狀交易（framework/03、04）。
+  - **跨模組查詢**：查不到的情況一律用 `Find*` 回傳 `(值, found, err)`，不用錯誤表示（framework/03）。
+  - **httpapi 與 domain 分離**：httpapi 不 import domain；app 的 Input 用基本型別，由 app 解析成 domain 值（framework/03、10）。
+  - **地圖主鍵**：catalog 地圖改用目錄自行指派的穩定 `id`，遊戲內的 `game_map_id` 不唯一。原因是舊資料有 7 個遊戲地圖 ID 重複（design/06）。
+  - **地區名稱錯字**：資料中「路德ers湖」的錯字先保留，列為 Q22。
+- **文件審查（同一個工作階段）**：
+  - 商業規則缺口整理成 design/00 §5 的 Q6–Q22，每題附預設做法與擋住的階段。
+  - framework 01–10 對齊 Phase 0 實作（工具版本、目錄樹、交易簽名、命名後綴、testkit、CI、設定）。
+  - 跨模組方法改成統一動詞（`GetMemberCapabilities`、`ListForAdmin`、`Find*`／`Has*` 等）。
+  - 補上設計細節：Discord state 綁定 login／link 用途、快速登入升級用請求內的角色資料、封禁檢查範圍、軟刪除角色在隊伍中的規則、一般隊伍只能走申請、moderation 的合併鉤子、WebSocket 自動訂閱、匯入保留 UUID。
+  - 新增的預設值（待使用者確認）：匿名 WebSocket 同 IP 20 條（C31、`ws_anonymous`）；Q7 加上「代碼登入時目前角色同時設為主角色」。
+  - 舊 repo 的 `data_flow.md`、`features.md` 補進 `legacy-specs/`。
+- **下一步**：使用者確認 Q6–Q8 後，開始 Phase 1 項目 1.1。

@@ -43,6 +43,8 @@
 
 - 列表一律 keyset：`?limit=20&cursor=<opaque>`。
 - 回應：`{ "items": [...], "next_cursor": "..." | null }`；需要總數的端點（如參與歷史）另加 `"total"`。
+- **所有**回傳多筆的端點都用這個外層，包括不分頁的參照資料（`next_cursor` 永遠是 null）；不直接回傳 JSON 陣列，日後加分頁才不會破壞契約。參照：`api/openapi.yaml` 的 `RaidTargetList`。
+- 分頁的實作用 `platform/page`（`page.NewRequest` 解析 limit／cursor，`page.Build` 產生下一頁 cursor）；預設 20 筆、上限 100 筆。
 - `limit` 預設 20、最大 100，超過回 400。
 - `cursor` 是伺服器編碼的不透明字串（base64url 的排序鍵），客戶端不得解析。
 
@@ -89,7 +91,7 @@ type Error struct {
 - domain 與 app 回傳的業務錯誤一律是 `*apperr.Error`，在 `domain/errors.go` 集中定義成變數或建構函式。
 - 不是 `*apperr.Error` 的錯誤一律視為 500：回應只有 `SYSTEM_INTERNAL_ERROR`，完整錯誤寫日誌（含 request ID）。**絕不**把內部錯誤訊息回給客戶端。
 - 錯誤碼在 `api/openapi.yaml` 的 `ErrorCode` enum 登記，前端據此判斷。新增錯誤碼 = 改 spec。命名規則見 [02 §3](02-project-layout.md#3-命名規則)。
-- 平台層固定錯誤碼：`ACCESS_SESSION_REQUIRED`、`ACCESS_MEMBER_REQUIRED`、`ACCESS_ADMIN_REQUIRED`、`ACCESS_ORIGIN_REJECTED`、`REQUEST_VALIDATION_FAILED`（契約驗證失敗）、`REQUEST_RATE_LIMITED`、`REQUEST_IN_PROGRESS`、`IDEMPOTENCY_KEY_MISMATCH`、`SYSTEM_INTERNAL_ERROR`、`SYSTEM_UNAVAILABLE`。
+- 平台層固定錯誤碼（定義在 `internal/platform/apperr/codes.go`）：`ACCESS_SESSION_REQUIRED`、`ACCESS_MEMBER_REQUIRED`、`ACCESS_ADMIN_REQUIRED`、`ACCESS_ORIGIN_REJECTED`、`REQUEST_VALIDATION_FAILED`（契約驗證失敗）、`REQUEST_NOT_FOUND`（沒有這個路由，404）、`REQUEST_METHOD_NOT_ALLOWED`（405）、`REQUEST_BODY_TOO_LARGE`（413）、`REQUEST_RATE_LIMITED`、`REQUEST_IN_PROGRESS`、`IDEMPOTENCY_KEY_MISMATCH`、`SYSTEM_INTERNAL_ERROR`、`SYSTEM_UNAVAILABLE`。
 - 「已經被別人處理」類的閒置提醒操作（舊 `PARTY_IDLE_ACTION_*`）保留同名錯誤碼，前端靜默處理。
 
 ### 5.2 Kind 與 HTTP 狀態對照

@@ -41,8 +41,8 @@
 | 成員離開／被踢 | `party.EvictFromGuildParties(ctx, tx, guildID, accountID)` | 是 |
 | 公會解散（會長解散，或 moderation 呼叫 `guild.ForceDisband`） | `party.CloseGuildParties(ctx, tx, guildID)` | 是 |
 | 配對草案確認、排程直接生成 | `party.CreateGuildParties(ctx, tx, guildID, plans)` | 是 |
-| 配對時排除已指派的角色 | `party.GuildBossAssignments(ctx, q, guildID, cycle)` | 讀取 |
-| 公會行事曆 | `party.AccountGuildSchedule(ctx, q, accountID, guildID, from, to)` | 讀取 |
+| 配對時排除已指派的角色 | `party.ListGuildBossAssignments(ctx, q, guildID, cycle)` | 讀取 |
+| 公會行事曆 | `party.ListAccountGuildSchedule(ctx, q, accountID, guildID, from, to)` | 讀取 |
 | 公會隊伍列表 | 不在 guild：前端呼叫 `GET /api/v3/parties?guild_id=` | — |
 | 隊伍授權需要公會職務 | party 呼叫 `guild.LockMemberRole(ctx, tx, guildID, accountID)`（`FOR SHARE`） | 是 |
 
@@ -99,9 +99,9 @@ guild **不得**直接寫 `party` schema（舊系統 `INSERT INTO parties` 的�
 
 | 方法 | 呼叫者 | 說明 |
 |---|---|---|
-| `MemberRole(ctx, q, guildID, accountID)` | messaging、realtime 房間授權 | 回傳職務或「非會員」，不上鎖 |
+| `GetMemberRole(ctx, q, guildID, accountID)` | messaging、realtime 房間授權 | 回傳職務或「非會員」，不上鎖 |
 | `LockMemberRole(ctx, tx, guildID, accountID)` | party | 同上並對該會員列 `FOR SHARE`；公會已停用視為非會員 |
 | `ForceDisband(ctx, tx, guildID, adminAccountID)` | moderation | 管理員強制解散：在 guild 內部完成停用、移除成員、`party.CloseGuildParties`、事件 |
-| `AdminList(ctx, q, filter)` | moderation | 管理後台公會列表（含成員數） |
+| `ListForAdmin(ctx, q, filter)` | moderation | 管理後台公會列表（含成員數） |
 
 guild 也實作 `identity.MergeParticipant`（合併 blocker 與會員資格搬移，規則沿用舊規格）與 `realtime.RoomAuthorizer`（`guild:` 前綴）。
