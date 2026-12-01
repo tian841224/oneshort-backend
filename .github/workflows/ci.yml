@@ -1,0 +1,65 @@
+# Every gate of docs/framework/08 §6 must pass before merging.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [develop, master]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: oneshort
+          POSTGRES_PASSWORD: oneshort
+          POSTGRES_DB: oneshort
+        ports:
+          - 54329:5432
+        options: >-
+          --health-cmd "pg_isready -U oneshort -d oneshort"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      ONESHORT_TEST_POSTGRES_URL: postgres://oneshort:oneshort@localhost:54329/postgres?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: 1. Generated code matches the contract, migrations and queries
+        run: |
+          make generate
+          git diff --exit-code
+
+      - name: 2. OpenAPI lint
+        run: npx --yes @redocly/cli@2.78.0 lint
+
+      - name: 3a. golangci-lint
+        uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.15.0
+
+      - name: 3b. Architecture check
+        run: go run ./scripts/archcheck
+
+      - name: 4. Unit tests
+        run: go test ./...
+
+      - name: 5. Integration tests (race detector, real PostgreSQL; includes migration up → down → up)
+        run: go test -race -tags integration ./...
+
+      - name: 6. Build binary and image
+        run: |
+          go build -o bin/oneshort ./cmd/oneshort
+          docker build -f deploy/Dockerfile -t oneshort-server:ci .
