@@ -75,6 +75,7 @@
 | D14 | 公會聊天保留 HTML（白名單清洗，欄位 `body_html`，同舊系統）；隊伍與大廳聊天是純文字 | [ADR-07](../adr/ADR-DRAFT-07-read-time-join-and-raw-text.md)、[05 §4](05-realtime-notification-chat.md#4-聊天) |
 | D15 | 訪客合併時訪客是隊長：同隊重複 → 目標角色接任；活動衝突 → 交給席位最前的其他成員，沒人才關隊。已登入會員再登入 = 切換帳號；代碼登入的目前角色 = 代碼的角色，主角色不變。不做 Discord 以角色代碼自動綁定 | [02 §4.2–§5.3](02-identity-and-session.md#42-快速登入post-apiv3authquick-login角色代碼--pin) |
 | D16 | 通知偏好生效（對照表）；公會聊天以可見文字計 10000 字；資格消失時依範圍撤銷房間訂閱；隊伍聊天另開 `party:{id}:chat` 只給成員，狀態房開放給 visitor，不做聊天鏡射 | [05 §2.2–§4](05-realtime-notification-chat.md#3-通知) |
+| D17 | 隊伍：聊天也算閒置活動（掃描時讀聊天時間，不加寫入）；移除 `recruit_until`，`active_until` 只做列表篩選；只有即時隊伍（一般與快速）互相排他，預約隊伍不受限；整包編輯不能加入新的人；快速隊伍同一帳號被踢 3 次後不能再進 | [03 §1.1、§3、§4](03-party.md#3-聚合與狀態機) |
 
 ## 5. 待確認事項
 
@@ -82,11 +83,6 @@
 
 | # | 事項 | 目前預設 | 擋住 |
 |---|---|---|---|
-| Q9 | **閒置計時**：預約隊伍的起算點、哪些操作刷新計時、手動隱藏是否計時 | 起點 = max(last_activity_at, scheduled_at)；刷新：建立、PATCH／PUT、席位異動、申請、接受、加入、離隊、踢人、liveness；不刷新：拒絕、取消申請、聊天、visitor 進房；手動隱藏不計時，取消隱藏等同確認仍在 | Phase 3 |
-| Q10 | `recruit_until`／`active_until`／`timing` 的語意 | `recruit_until` 只影響公開列表（常數 1 小時，滑動）；`active_until` 預設：一般 +24h、配對生成 = scheduled_at +2h，到期關閉（列入刻意變更）；`timing` 建立後不可變更 | Phase 3 |
-| Q11 | 接受申請後要取消哪些待審申請；申請時是否預檢排他 | 只有接受進入**排他隊伍**時，才取消該角色在其他排他隊伍的待審；排他預檢只在「免審核、立即接受」時套用 | Phase 3 |
-| Q12 | 整包編輯（PUT）的衝突與邊界 | 保留舊系統兩種 409（revision 漂移可重送、`PARTY_SLOT_CONFLICT` 需人工確認）；PUT 把待審者放進席位 = 走接受流程；隊長不能離隊（回 409，要結束隊伍請解散） | Phase 3 |
-| Q13 | **快速隊伍參與者狀態**（visitor／member／pending／rejected） | 必須先進房成為 visitor；被拒回到 visitor、可再申請；被踢完全移出；關團或訪客過期時刪除 visitor；`password_verified` 讓之後加入免再輸密碼；「關閉席位」= 刪除空席位 | Phase 3 |
 | Q15 | 公會成員離會／被踢時，公會隊伍的清理 | 沿用舊規則：由 slot_order 最小的剩餘成員接任隊長（跳過手動佔位），沒人才以 `EMPTY` 關閉；範圍 = 未關閉且 scheduled_at 未到的公會隊伍；已在隊伍的前會員保留成員權限直到自己離隊 | Phase 5 |
 | Q16 | 配對生成隊伍的固定屬性 | 初始 RECRUITING（即使滿員）、`allow_unlinked=false`、無密碼、免審核、active_until = scheduled_at +2h（同舊系統） | Phase 5 |
 | Q17 | 帳號合併時的公會會員資格；手動配對可覆寫的參數 | 會員資格搬到目標帳號，同公會已有則保留較高職務；週確認改由用例刪除；手動配對參數補齊最低人數、最低等級、席位模板（同舊系統） | Phase 5、7 |

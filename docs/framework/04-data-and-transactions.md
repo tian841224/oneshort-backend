@@ -95,7 +95,7 @@ func InTx(ctx context.Context) bool
 
 | 不變量 | 約束 |
 |---|---|
-| 一個角色同時只在一個排他隊伍 | `party.party_members` 部分唯一索引 |
+| 一個角色同時只在一個即時隊伍（排他） | `party.party_members` 部分唯一索引 |
 | 一格一人（允許交換） | `EXCLUDE ... DEFERRABLE INITIALLY DEFERRED` |
 | 同隊一位隊長 | 部分唯一索引 |
 | 同隊同角色只有一筆待審申請 | 部分唯一索引 |
@@ -112,7 +112,7 @@ func InTx(ctx context.Context) bool
 | `_uq` | 唯一約束或唯一索引 | `party_members_exclusive_uq` |
 | `_ck` | CHECK | `parties_status_ck` |
 | `_ex` | 排除約束 | `party_members_slot_ex` |
-| `_idx` | 一般索引 | `parties_recruit_until_idx` |
+| `_idx` | 一般索引 | `parties_last_activity_at_idx` |
 
 ## 6. sqlc 查詢
 

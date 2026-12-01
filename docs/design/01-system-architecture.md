@@ -94,6 +94,7 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 | `catalog.maps_v` | catalog | `id, game_map_id, code, region, name, is_hidden, sort_order` | party、guide |
 | `catalog.raid_targets_v` | catalog | `id, kind(BOSS/GROUP), name, is_enabled, sort_order` | party、guild、guide |
 | `catalog.job_classes_v` | catalog | `id, name` | 全部 |
+| `messaging.party_chat_activity_v` | messaging | `party_id, created_at` | party（閒置掃描） |
 
 新增 view 必須在擁有者模組的設計文件列出欄位，並視為對外契約（改欄位 = 破壞性變更）。
 
@@ -110,7 +111,7 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 7. 其他葉節點表（攻略狀態、通知、聊天、outbox…，一般不需明確上鎖）
 
 **標準手法**：先無鎖讀取找出要鎖的鍵 → 依順序上鎖 → 重新讀取並驗證前提沒變 → 執行。
-例：接受申請時先無鎖讀 application 得到申請角色 C 與「會受影響的隊伍集合」（本隊 + C 有待審申請、接受後要取消的其他排他隊伍）→ 鎖 C（`FOR SHARE`）→ 以單一語句依 id 升序鎖住整個隊伍集合（`FOR UPDATE`）→ 重讀 application 確認仍是 PENDING、集合沒有變大（變大就回 409 讓客戶端重試）。
+例：接受申請時先無鎖讀 application 得到申請角色 C 與「會受影響的隊伍集合」（本隊 + 本隊是即時隊伍時，C 有待審申請的其他即時隊伍）→ 鎖 C（`FOR SHARE`）→ 以單一語句依 id 升序鎖住整個隊伍集合（`FOR UPDATE`）→ 重讀 application 確認仍是 PENDING、集合沒有變大（變大就回 409 讓客戶端重試）。
 
 **修改子表前一定先鎖它的聚合根**，即使只是改另一個隊伍的申請狀態也一樣。
 

@@ -84,7 +84,7 @@
 
 ## Phase 3 — 隊伍（最大的一塊）
 
-**需先確認**：Q9–Q13。
+**需先確認**：無（Q9–Q13 已確認，結論在 design/03）。
 **開工前補文件**：
 - 「leave_reason／close_reason → 事件 → 收件者」對照表（寫進 design/03）。
 - `PartyPolicy` 完整規則表。
@@ -96,8 +96,8 @@
 - [ ] 3.3 申請、審核、取消（受影響隊伍集合的鎖定、並發測試）
 - [ ] 3.4 直接加入（快速隊伍）、離隊、踢人；席位 CRUD；`PATCH`
 - [ ] 3.5 `PUT` 整包編輯（換格、交換、離隊清理、兩種 409）
-- [ ] 3.6 生命週期：`party.lifecycle-sweep`、liveness、隱藏與取消隱藏
-- [ ] 3.7 快速隊伍 visitor（依 Q13）
+- [ ] 3.6 生命週期：`party.lifecycle-sweep`（含讀 `messaging.party_chat_activity_v` 判斷聊天活動）、liveness、隱藏與取消隱藏
+- [ ] 3.7 快速隊伍 visitor 與被踢上限（design/03 §3.1）
 - [ ] 3.8 隊伍聊天（`party:{id}:chat`）、`DeletePartyChat`、參與歷史 `GET /me/party-history`、`GET /me/applications`、`GET /activity/recent`
 - [ ] 3.9 帳號生命週期鉤子：訪客過期移出、訪客合併（含訪客是隊長的處理，design/02 §5.3）
 
