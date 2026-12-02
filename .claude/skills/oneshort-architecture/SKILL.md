@@ -132,3 +132,4 @@ description: OneShort Server（新後端）的架構與程式框架規範。在�
 - [ ] 測試：domain 單元 + app 單元（fake；授權失敗、驗證失敗）+ app 整合（成功、並發）
 - [ ] design 文件、工作清單、相依表已同步；有取捨就有 ADR
 - [ ] 回報中標註是否影響前端契約
+- [ ] **開 PR 前**已跑 `/security-review`、處理完發現，並在 PR 描述的 `## Security review` 區段記錄結果（`AGENTS.md` §9）
