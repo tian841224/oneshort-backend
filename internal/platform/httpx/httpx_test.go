@@ -11,64 +11,61 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/getkin/kin-openapi/openapi3"
+	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tian841224/oneshort-backend/internal/kernel/opt"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
 
-const spec = `
-openapi: 3.0.3
-info: {title: t, version: "1"}
-servers: [{url: /api/v3}]
-paths:
-  /things:
-    get:
-      operationId: ListThings
-      x-access: public
-      parameters:
-        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100}}
-      responses: {"200": {description: ok}}
-    post:
-      operationId: CreateThing
-      x-access: member
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [name]
-              properties: {name: {type: string, maxLength: 3}}
-      responses: {"201": {description: ok}}
-  /admin/things:
-    get:
-      operationId: ListThingsForAdmin
-      x-access: admin
-      responses: {"200": {description: ok}}
-`
-
 var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
 
+type createThing struct {
+	Name string               `json:"name" binding:"required,max=3"`
+	Note opt.Optional[string] `json:"note"`
+}
+
+type listThings struct {
+	Limit *int `form:"limit" binding:"omitempty,min=1,max=100"`
+}
+
+// newServer mounts three test routes the way internal/app does, with p as the caller.
 func newServer(t *testing.T, p principal.Principal) http.Handler {
 	t.Helper()
-	doc, err := openapi3.NewLoader().LoadFromData([]byte(spec))
-	require.NoError(t, err)
 	ew := httpx.ErrorWriter{Logger: quiet}
-	c, err := httpx.NewContract(doc, "/api/v3", ew)
-	require.NoError(t, err)
-	ok := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.WriteString(w, httpx.RouteFrom(r.Context()))
+	e := httpx.NewEngine(ew)
+	e.Use(httpx.RequestID(), httpx.Recover(ew), func(c *gin.Context) {
+		c.Request = c.Request.WithContext(principal.With(c.Request.Context(), p))
 	})
-	withPrincipal := func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			next.ServeHTTP(w, r.WithContext(principal.With(r.Context(), p)))
-		})
+	route := func(c *gin.Context) error {
+		c.String(http.StatusOK, httpx.RouteFrom(c.Request.Context()))
+		return nil
 	}
-	return httpx.Chain(ok, httpx.RequestID(), httpx.Recover(ew), withPrincipal, c.Middleware())
+	require.NoError(t, httpx.Mount(e.Group("/api/v3"), ew, []httpx.Route{
+		{Method: http.MethodGet, Path: "/things", Access: httpx.AccessPublic, Handler: func(c *gin.Context) error {
+			var q listThings
+			if err := httpx.BindQuery(c, &q); err != nil {
+				return err
+			}
+			return route(c)
+		}},
+		{Method: http.MethodPost, Path: "/things", Access: httpx.AccessMember, Handler: func(c *gin.Context) error {
+			var body createThing
+			if err := httpx.BindJSON(c, &body); err != nil {
+				return err
+			}
+			if body.Note.IsNull() {
+				c.String(http.StatusOK, "note cleared")
+				return nil
+			}
+			return route(c)
+		}},
+		{Method: http.MethodGet, Path: "/admin/things", Access: httpx.AccessAdmin, Handler: route},
+	}))
+	return e
 }
 
 func decodeProblem(t *testing.T, rec *httptest.ResponseRecorder) httpx.Problem {
@@ -79,7 +76,16 @@ func decodeProblem(t *testing.T, rec *httptest.ResponseRecorder) httpx.Problem {
 	return p
 }
 
-func TestContract_MatchesRouteAndRecordsTemplate(t *testing.T) {
+func postJSON(t *testing.T, body string) *http.Request {
+	t.Helper()
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v3/things", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	return req
+}
+
+var member = principal.Principal{AccountID: uuid.New(), Kind: principal.KindMember}
+
+func TestRouter_MatchesRouteAndRecordsTemplate(t *testing.T) {
 	rec := httptest.NewRecorder()
 	newServer(t, principal.Principal{}).ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v3/things?limit=5", nil))
 
@@ -88,7 +94,7 @@ func TestContract_MatchesRouteAndRecordsTemplate(t *testing.T) {
 	require.NotEmpty(t, rec.Header().Get("X-Request-ID"))
 }
 
-func TestContract_UnknownRouteAndMethod(t *testing.T) {
+func TestRouter_UnknownRouteAndMethod(t *testing.T) {
 	srv := newServer(t, principal.Principal{})
 
 	rec := httptest.NewRecorder()
@@ -99,10 +105,10 @@ func TestContract_UnknownRouteAndMethod(t *testing.T) {
 	rec = httptest.NewRecorder()
 	srv.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodDelete, "/api/v3/things", nil))
 	require.Equal(t, http.StatusMethodNotAllowed, rec.Code)
+	require.Equal(t, apperr.CodeRequestMethodNotAllowed, decodeProblem(t, rec).Code)
 }
 
-func TestContract_ValidatesQueryAndBody(t *testing.T) {
-	member := principal.Principal{AccountID: uuid.New(), Kind: principal.KindMember}
+func TestBind_ValidatesQueryAndBody(t *testing.T) {
 	srv := newServer(t, member)
 
 	rec := httptest.NewRecorder()
@@ -112,16 +118,62 @@ func TestContract_ValidatesQueryAndBody(t *testing.T) {
 	require.Equal(t, apperr.CodeRequestValidationFailed, p.Code)
 	require.Equal(t, "limit", p.Errors[0].Field)
 
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v3/things", strings.NewReader(`{"name":"toolong"}`))
-	req.Header.Set("Content-Type", "application/json")
+	cases := []struct{ name, body, field string }{
+		{"too long (characters, not bytes)", `{"name":"四個字元"}`, "name"},
+		{"missing", `{}`, "name"},
+		{"wrong type", `{"name":1}`, "name"},
+		{"malformed", `{"name":`, "body"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			srv.ServeHTTP(rec, postJSON(t, tc.body))
+			p := decodeProblem(t, rec)
+			require.Equal(t, http.StatusBadRequest, rec.Code)
+			require.Equal(t, tc.field, p.Errors[0].Field)
+		})
+	}
+
 	rec = httptest.NewRecorder()
-	srv.ServeHTTP(rec, req)
-	p = decodeProblem(t, rec)
-	require.Equal(t, http.StatusBadRequest, rec.Code)
-	require.Equal(t, "body", p.Errors[0].Field)
+	srv.ServeHTTP(rec, postJSON(t, `{"name":"三個字"}`))
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, postJSON(t, `{"name":"ok","note":null}`))
+	require.Equal(t, "note cleared", rec.Body.String())
 }
 
-func TestContract_AccessLevels(t *testing.T) {
+func TestBind_RequiresJSONContentType(t *testing.T) {
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v3/things", strings.NewReader(`{"name":"ok"}`))
+	req.Header.Set("Content-Type", "text/plain")
+	rec := httptest.NewRecorder()
+
+	newServer(t, member).ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+	require.Equal(t, "Content-Type", decodeProblem(t, rec).Errors[0].Field)
+}
+
+func TestBind_ReportsBodyTooLarge(t *testing.T) {
+	ew := httpx.ErrorWriter{Logger: quiet}
+	e := httpx.NewEngine(ew)
+	e.Use(httpx.BodyLimit(16, ew))
+	require.NoError(t, httpx.Mount(e.Group(""), ew, []httpx.Route{{
+		Method: http.MethodPost, Path: "/things", Access: httpx.AccessPublic,
+		Handler: func(c *gin.Context) error { return httpx.BindJSON(c, &createThing{}) },
+	}}))
+
+	req := postJSON(t, `{"name":"abc","note":"`+strings.Repeat("x", 64)+`"}`)
+	req.URL.Path = "/things"
+	req.ContentLength = -1 // unknown length: the limit is hit while reading
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusRequestEntityTooLarge, rec.Code)
+	require.Equal(t, apperr.CodeRequestBodyTooLarge, decodeProblem(t, rec).Code)
+}
+
+func TestRouter_AccessLevels(t *testing.T) {
 	cases := []struct {
 		name   string
 		p      principal.Principal
@@ -130,32 +182,31 @@ func TestContract_AccessLevels(t *testing.T) {
 		want   string
 	}{
 		{"anonymous on member route", principal.Principal{}, http.MethodPost, "/api/v3/things", apperr.CodeAccessSessionRequired},
-		{"guest on member route", principal.Principal{Kind: principal.KindGuest}, http.MethodPost, "/api/v3/things", apperr.CodeAccessMemberRequired},
-		{"member on admin route", principal.Principal{Kind: principal.KindMember}, http.MethodGet, "/api/v3/admin/things", apperr.CodeAccessAdminRequired},
+		{"guest on member route", principal.Principal{AccountID: uuid.New(), Kind: principal.KindGuest}, http.MethodPost, "/api/v3/things", apperr.CodeAccessMemberRequired},
+		{"member on admin route", member, http.MethodGet, "/api/v3/admin/things", apperr.CodeAccessAdminRequired},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			req := postJSON(t, `{"name":"ok"}`)
+			req.Method, req.URL.Path = tc.method, tc.path
 			rec := httptest.NewRecorder()
-			req := httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, strings.NewReader(`{"name":"ok"}`))
-			req.Header.Set("Content-Type", "application/json")
 			newServer(t, tc.p).ServeHTTP(rec, req)
 			require.Equal(t, tc.want, decodeProblem(t, rec).Code)
 		})
 	}
 }
 
-func TestNewContract_RequiresXAccess(t *testing.T) {
-	doc, err := openapi3.NewLoader().LoadFromData([]byte(strings.Replace(spec, "x-access: admin", "", 1)))
-	require.NoError(t, err)
+func TestMount_RejectsInvalidAccess(t *testing.T) {
+	err := httpx.Mount(httpx.NewEngine(httpx.ErrorWriter{}), httpx.ErrorWriter{}, []httpx.Route{
+		{Method: http.MethodGet, Path: "/x", Handler: func(*gin.Context) error { return nil }},
+	})
 
-	_, err = httpx.NewContract(doc, "/api/v3", httpx.ErrorWriter{})
-
-	require.ErrorContains(t, err, "x-access")
+	require.ErrorContains(t, err, "invalid access")
 }
 
 func TestCORS_RejectsUnsafeRequestsFromUnknownOrigins(t *testing.T) {
-	h := httpx.Chain(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }),
-		httpx.CORS([]string{"https://app.example"}, httpx.ErrorWriter{Logger: quiet}))
+	h := withRoute(httpx.CORS([]string{"https://app.example"}, httpx.ErrorWriter{Logger: quiet}),
+		func(c *gin.Context) { c.Status(http.StatusNoContent) })
 
 	cases := []struct {
 		name, method, origin string
@@ -192,20 +243,23 @@ func TestErrorWriter_HidesInternalErrors(t *testing.T) {
 }
 
 func TestRecover_ReturnsProblemOnPanic(t *testing.T) {
-	h := httpx.Chain(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("boom") }),
-		httpx.RequestID(), httpx.Recover(httpx.ErrorWriter{Logger: quiet}))
+	ew := httpx.ErrorWriter{Logger: quiet}
+	h := withRoute(httpx.Recover(ew), func(*gin.Context) { panic("boom") })
 	rec := httptest.NewRecorder()
 
-	h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/x", nil))
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v3/things", nil))
 
 	require.Equal(t, http.StatusInternalServerError, rec.Code)
+	require.Equal(t, apperr.CodeSystemInternalError, decodeProblem(t, rec).Code)
 }
 
 func TestHealth_ReadyzReportsFailingChecks(t *testing.T) {
-	h := httpx.NewHealth(httpx.Check{Name: "db", Run: func(context.Context) error { return errors.New("down") }})
+	health := httpx.NewHealth(httpx.Check{Name: "db", Run: func(context.Context) error { return errors.New("down") }})
+	e := httpx.NewEngine(httpx.ErrorWriter{Logger: quiet})
+	e.GET("/readyz", health.Readyz)
 	rec := httptest.NewRecorder()
 
-	h.Readyz(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/readyz", nil))
+	e.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/readyz", nil))
 
 	require.Equal(t, http.StatusServiceUnavailable, rec.Code)
 	require.Contains(t, rec.Body.String(), `"db":"fail"`)
@@ -213,7 +267,9 @@ func TestHealth_ReadyzReportsFailingChecks(t *testing.T) {
 
 func TestSecurityHeaders_SetOnEveryResponse(t *testing.T) {
 	for _, hsts := range []bool{false, true} {
-		h := httpx.Chain(http.NotFoundHandler(), httpx.SecurityHeaders(hsts))
+		e := httpx.NewEngine(httpx.ErrorWriter{Logger: quiet})
+		e.Use(httpx.SecurityHeaders(hsts))
+		h := e
 		rec := httptest.NewRecorder()
 
 		h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/anything", nil))
@@ -227,5 +283,35 @@ func TestSecurityHeaders_SetOnEveryResponse(t *testing.T) {
 		} else {
 			require.Empty(t, rec.Header().Get("Strict-Transport-Security"))
 		}
+	}
+}
+
+// withRoute serves GET and POST /api/v3/things through mw and then h.
+func withRoute(mw, h gin.HandlerFunc) http.Handler {
+	e := httpx.NewEngine(httpx.ErrorWriter{Logger: quiet})
+	e.Use(mw)
+	e.GET("/api/v3/things", h)
+	e.POST("/api/v3/things", h)
+	return e
+}
+
+func TestCORS_AnswersPreflightBeforeRouting(t *testing.T) {
+	ew := httpx.ErrorWriter{Logger: quiet}
+	e := httpx.NewEngine(ew)
+	e.Use(httpx.CORS([]string{"https://app.example"}, ew))
+	require.NoError(t, httpx.Mount(e.Group("/api/v3"), ew, []httpx.Route{{
+		Method: http.MethodPost, Path: "/things", Access: httpx.AccessMember,
+		Handler: func(*gin.Context) error { return nil },
+	}}))
+
+	for origin, want := range map[string]int{"https://app.example": http.StatusNoContent, "https://evil.example": http.StatusForbidden} {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodOptions, "/api/v3/things", nil)
+		req.Header.Set("Origin", origin)
+		req.Header.Set("Access-Control-Request-Method", http.MethodPost)
+		rec := httptest.NewRecorder()
+
+		e.ServeHTTP(rec, req)
+
+		require.Equal(t, want, rec.Code, origin)
 	}
 }

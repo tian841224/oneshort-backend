@@ -30,7 +30,7 @@ description: 在本機啟動 OneShort Server 開發環境時使用：啟動 Post
 
 依序執行（`APP_ENV=local`）：
 
-1. `make generate`：改過 `api/*.yaml`、`db/queries`、`db/migrations` 後要先產生。
+1. `make generate`：改過 `db/queries`、`db/migrations` 後要先產生 sqlc 程式碼（`api/*.yaml` 是文件，不產生程式碼）。
 2. `make migrate`（`go run ./cmd/oneshort migrate up`）：套用 migration。
 3. `oneshort seed-catalog`：寫入參照資料（冪等；0.4 起）。
 4. `oneshort seed`：本機示範資料（冪等，只在 `APP_ENV=local` 或 Demo 環境允許；1.10 起）。
@@ -45,7 +45,7 @@ description: 在本機啟動 OneShort Server 開發環境時使用：啟動 Post
 |---|---|
 | 日常快速回饋（不需要資料庫） | `make test` |
 | 整合測試（`ONESHORT_TEST_POSTGRES_URL` 沒設時用本機預設連線字串；連不上會失敗，不是略過） | `make test-integration` |
-| lint、archcheck、契約 lint | `make lint` |
+| lint、archcheck、API 文件 lint | `make lint` |
 | 收工前全部跑一次（含產生碼差異檢查） | `make check` |
 
 測試失敗時只重跑失敗的套件或測試（`go test ./internal/<模組>/... -run '<名稱>'`，整合測試加 `-tags integration`），修好後再跑一次完整的 `make check`。

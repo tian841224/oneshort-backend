@@ -11,27 +11,17 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
 
-// Middleware wraps a handler.
-type Middleware func(http.Handler) http.Handler
-
-// Chain applies middlewares so that mws[0] is the outermost.
-func Chain(h http.Handler, mws ...Middleware) http.Handler {
-	for i := len(mws) - 1; i >= 0; i-- {
-		h = mws[i](h)
-	}
-	return h
-}
-
-// requestInfo is created by RequestID and filled in by later middlewares.
+// requestInfo is created by RequestID and read by logs, metrics and ErrorWriter.
 type requestInfo struct {
 	id    string
-	route string // "GET /api/v3/parties/{partyId}" (template, not the concrete path)
+	route string // "GET /api/v3/parties/:partyId" (template, not the concrete path)
 }
 
 type infoKey struct{}
@@ -57,69 +47,37 @@ func RouteFrom(ctx context.Context) string {
 	return "unmatched"
 }
 
-// SetRoute records the route template used for logs and metrics.
-func SetRoute(ctx context.Context, route string) {
-	if ri := info(ctx); ri != nil {
-		ri.route = route
-	}
-}
-
 var validRequestID = regexp.MustCompile(`^[A-Za-z0-9._-]{8,64}$`)
 
-// RequestID accepts a sane client X-Request-ID or generates one, and echoes it back.
-func RequestID() Middleware {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			id := r.Header.Get("X-Request-ID")
-			if !validRequestID.MatchString(id) {
-				id = uuid.Must(uuid.NewV7()).String()
-			}
-			w.Header().Set("X-Request-ID", id)
-			ctx := context.WithValue(r.Context(), infoKey{}, &requestInfo{id: id})
-			next.ServeHTTP(w, r.WithContext(ctx))
-		})
+// RequestID accepts a sane client X-Request-ID or generates one, echoes it back and
+// records the matched route template ("GET /api/v3/parties/:partyId") for logs and metrics.
+func RequestID() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		id := c.GetHeader("X-Request-ID")
+		if !validRequestID.MatchString(id) {
+			id = uuid.Must(uuid.NewV7()).String()
+		}
+		c.Header("X-Request-ID", id)
+		ri := &requestInfo{id: id}
+		if p := c.FullPath(); p != "" {
+			ri.route = c.Request.Method + " " + p
+		}
+		c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), infoKey{}, ri))
+		c.Next()
 	}
 }
-
-// statusRecorder captures the response status for logs and metrics.
-type statusRecorder struct {
-	http.ResponseWriter
-	status int
-}
-
-func (s *statusRecorder) WriteHeader(code int) {
-	if s.status == 0 {
-		s.status = code
-	}
-	s.ResponseWriter.WriteHeader(code)
-}
-
-func (s *statusRecorder) Write(b []byte) (int, error) {
-	if s.status == 0 {
-		s.status = http.StatusOK
-	}
-	return s.ResponseWriter.Write(b)
-}
-
-func (s *statusRecorder) Unwrap() http.ResponseWriter { return s.ResponseWriter }
 
 // Observer receives one call per finished request (logging, metrics).
 type Observer func(r *http.Request, route string, status int, elapsed time.Duration)
 
 // Observe calls each observer after the request finishes.
-func Observe(observers ...Observer) Middleware {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			start := time.Now()
-			rec := &statusRecorder{ResponseWriter: w}
-			next.ServeHTTP(rec, r)
-			if rec.status == 0 {
-				rec.status = http.StatusOK
-			}
-			for _, o := range observers {
-				o(r, RouteFrom(r.Context()), rec.status, time.Since(start))
-			}
-		})
+func Observe(observers ...Observer) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		start := time.Now()
+		c.Next()
+		for _, o := range observers {
+			o(c.Request, RouteFrom(c.Request.Context()), c.Writer.Status(), time.Since(start))
+		}
 	}
 }
 
@@ -141,58 +99,52 @@ func AccessLog(logger *slog.Logger) Observer {
 }
 
 // Recover turns panics into a 500 problem and logs the stack.
-func Recover(ew ErrorWriter) Middleware {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			defer func() {
-				if v := recover(); v != nil {
-					if err, ok := v.(error); ok && errors.Is(err, http.ErrAbortHandler) {
-						panic(v)
-					}
-					ew.logger().ErrorContext(r.Context(), "panic",
-						slog.String("request_id", RequestIDFrom(r.Context())),
-						slog.Any("panic", v),
-						slog.String("stack", string(debug.Stack())),
-					)
-					ew.Write(w, r, apperr.ErrInternal)
+func Recover(ew ErrorWriter) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		defer func() {
+			if v := recover(); v != nil {
+				if err, ok := v.(error); ok && errors.Is(err, http.ErrAbortHandler) {
+					panic(v)
 				}
-			}()
-			next.ServeHTTP(w, r)
-		})
+				ew.logger().ErrorContext(c.Request.Context(), "panic",
+					slog.String("request_id", RequestIDFrom(c.Request.Context())),
+					slog.Any("panic", v),
+					slog.String("stack", string(debug.Stack())),
+				)
+				ew.Abort(c, apperr.ErrInternal)
+			}
+		}()
+		c.Next()
 	}
 }
 
 // SecurityHeaders sets the headers of docs/framework/07 §5.1 on every response.
 // hsts adds Strict-Transport-Security (demo and production, which are served over HTTPS).
-// Handlers may override Cache-Control when the contract declares it.
-func SecurityHeaders(hsts bool) Middleware {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			h := w.Header()
-			h.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
-			h.Set("X-Content-Type-Options", "nosniff")
-			h.Set("Referrer-Policy", "no-referrer")
-			h.Set("Cross-Origin-Resource-Policy", "same-site")
-			h.Set("Cache-Control", "no-store")
-			if hsts {
-				h.Set("Strict-Transport-Security", "max-age=31536000")
-			}
-			next.ServeHTTP(w, r)
-		})
+// Handlers may override Cache-Control when the API documentation declares it.
+func SecurityHeaders(hsts bool) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		h := c.Writer.Header()
+		h.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Cross-Origin-Resource-Policy", "same-site")
+		h.Set("Cache-Control", "no-store")
+		if hsts {
+			h.Set("Strict-Transport-Security", "max-age=31536000")
+		}
+		c.Next()
 	}
 }
 
-// BodyLimit caps request bodies. Over-limit reads fail; handlers report REQUEST_BODY_TOO_LARGE.
-func BodyLimit(maxBytes int64) Middleware {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.ContentLength > maxBytes {
-				ErrorWriter{}.Write(w, r, apperr.ErrBodyTooLarge)
-				return
-			}
-			r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
-			next.ServeHTTP(w, r)
-		})
+// BodyLimit caps request bodies. Over-limit reads fail; BindJSON reports REQUEST_BODY_TOO_LARGE.
+func BodyLimit(maxBytes int64, ew ErrorWriter) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if c.Request.ContentLength > maxBytes {
+			ew.Abort(c, apperr.ErrBodyTooLarge)
+			return
+		}
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBytes)
+		c.Next()
 	}
 }
 
@@ -205,36 +157,33 @@ func IsBodyTooLarge(err error) bool {
 // CORS answers preflights for allowed origins and rejects unsafe methods whose Origin
 // is present but not allowed (CSRF defence; docs/framework/07 §5). Requests without an
 // Origin header (server-to-server, e.g. webhooks) pass through.
-func CORS(allowed []string, ew ErrorWriter) Middleware {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			origin := r.Header.Get("Origin")
-			ok := origin != "" && slices.Contains(allowed, strings.TrimRight(origin, "/"))
-			if ok {
-				h := w.Header()
-				h.Set("Access-Control-Allow-Origin", origin)
-				h.Set("Access-Control-Allow-Credentials", "true")
-				h.Set("Access-Control-Expose-Headers", "X-Request-ID, X-Oneshort-Session, Retry-After")
-				h.Add("Vary", "Origin")
-			}
-			if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" {
-				if !ok {
-					ew.Write(w, r, apperr.ErrOriginRejected)
-					return
-				}
-				h := w.Header()
-				h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE")
-				h.Set("Access-Control-Allow-Headers", "Content-Type, Idempotency-Key, X-Request-ID")
-				h.Set("Access-Control-Max-Age", "7200")
-				w.WriteHeader(http.StatusNoContent)
+func CORS(allowed []string, ew ErrorWriter) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		origin := c.GetHeader("Origin")
+		ok := origin != "" && slices.Contains(allowed, strings.TrimRight(origin, "/"))
+		h := c.Writer.Header()
+		if ok {
+			h.Set("Access-Control-Allow-Origin", origin)
+			h.Set("Access-Control-Allow-Credentials", "true")
+			h.Set("Access-Control-Expose-Headers", "X-Request-ID, X-Oneshort-Session, Retry-After")
+			h.Add("Vary", "Origin")
+		}
+		if c.Request.Method == http.MethodOptions && c.GetHeader("Access-Control-Request-Method") != "" {
+			if !ok {
+				ew.Abort(c, apperr.ErrOriginRejected)
 				return
 			}
-			if origin != "" && !ok && !isSafeMethod(r.Method) {
-				ew.Write(w, r, apperr.ErrOriginRejected)
-				return
-			}
-			next.ServeHTTP(w, r)
-		})
+			h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE")
+			h.Set("Access-Control-Allow-Headers", "Content-Type, Idempotency-Key, X-Request-ID")
+			h.Set("Access-Control-Max-Age", "7200")
+			c.AbortWithStatus(http.StatusNoContent)
+			return
+		}
+		if origin != "" && !ok && !isSafeMethod(c.Request.Method) {
+			ew.Abort(c, apperr.ErrOriginRejected)
+			return
+		}
+		c.Next()
 	}
 }
 
@@ -247,24 +196,23 @@ const SessionCookieName = "oneshort_session"
 
 // Session resolves the session cookie into a Principal. A nil resolver (before Phase 1)
 // leaves every request anonymous. Resolver errors are internal errors.
-func Session(resolver principal.Resolver, ew ErrorWriter) Middleware {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if resolver == nil {
-				next.ServeHTTP(w, r)
-				return
-			}
-			c, err := r.Cookie(SessionCookieName)
-			if err != nil || c.Value == "" {
-				next.ServeHTTP(w, r)
-				return
-			}
-			p, err := resolver.Resolve(r.Context(), c.Value)
-			if err != nil {
-				ew.Write(w, r, err)
-				return
-			}
-			next.ServeHTTP(w, r.WithContext(principal.With(r.Context(), p)))
-		})
+func Session(resolver principal.Resolver, ew ErrorWriter) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if resolver == nil {
+			c.Next()
+			return
+		}
+		token, err := c.Cookie(SessionCookieName)
+		if err != nil || token == "" {
+			c.Next()
+			return
+		}
+		p, err := resolver.Resolve(c.Request.Context(), token)
+		if err != nil {
+			ew.Abort(c, err)
+			return
+		}
+		c.Request = c.Request.WithContext(principal.With(c.Request.Context(), p))
+		c.Next()
 	}
 }

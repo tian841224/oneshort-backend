@@ -1,13 +1,13 @@
 # 07 — API 全覽與舊端點對照
 
 - 前綴：`/api/v3`（下表省略）。WebSocket：`/ws`。
-- 存取等級（寫在 OpenAPI 每個 operation 的 `x-access`，由中介層統一檢查）：
+- 存取等級（每個路由在程式碼宣告 `httpx.Route.Access`，文件中同一個 operation 標相同的 `x-access`，由 `httpx.Mount` 統一檢查）：
   - `public`：不需 session（有 session 時仍會解析 principal）
   - `session`：訪客或會員
   - `member`：只限會員
   - `admin`：管理員
 - 資源層級的授權（隊長、公會幹部、本人）一律在 domain policy 檢查，不寫在這張表。
-- 契約的唯一來源是 `api/openapi.yaml`；本表是設計索引，兩者不一致時以 OpenAPI 為準並修正本表。
+- 詳細欄位以 `api/openapi.yaml`（與程式碼由測試比對）為準；本表是設計索引，兩者不一致時以 OpenAPI 文件為準並修正本表。
 - 下表依**資源路徑**分組，不等於實作模組。實作模組（= OpenAPI `tags`）的例外：
   - `/parties/{partyId}/messages`、`/lobby/messages`、`/guilds/{guildId}/messages`、`/me/notifications*`、`/me/notification-preferences` → **messaging**
   - `/parties/{partyId}/guide*`、`/catalog/*/{id}/guide`、`/admin/guides*` → **guide**

@@ -11,7 +11,7 @@ oneshort-backend/
 ├── README.md                      # ★
 ├── .claude/skills/<skill>/SKILL.md # ★ oneshort-architecture 與工作流程 skill（清單見 AGENTS.md §2）
 ├── .github/
-│   ├── workflows/ci.yml           # ★ 產生碼差異、redocly、golangci-lint、archcheck、測試、build、govulncheck、gitleaks、Trivy、actionlint／zizmor
+│   ├── workflows/ci.yml           # ★ sqlc 產生碼差異、redocly、golangci-lint、archcheck、測試、build、govulncheck、gitleaks、Trivy、actionlint／zizmor
 │   ├── workflows/codeql.yml       # ★ CodeQL（go、actions）
 │   ├── workflows/dependency-review.yml # ★ 相依變更審查
 │   ├── security-review/*.txt      # ★ 本機 /security-review 的自訂掃描與誤判過濾指示（CI 不跑 AI 審查）
@@ -20,19 +20,17 @@ oneshort-backend/
 ├── .gitleaks.toml                 # ★ gitleaks 規則與 allowlist（每條要寫理由）
 ├── .dockerignore                  # ★
 ├── .golangci.yml                  # ★ lint 設定（depguard、forbidigo 等，見 08 §5）
-├── redocly.yaml                   # ★ OpenAPI lint 規則（x-access、tags、default 回應）
+├── redocly.yaml                   # ★ API 文件 lint 規則（x-access、tags、default 回應）
 ├── .env.example                   # ★ 環境變數範本：只有 APP_ENV、連線字串與機密（說明見 09 §1）
 ├── Makefile                       # ★ generate / lint / test / test-integration / check / db-start…
 ├── go.mod / go.sum                # ★ 執行期依賴
-├── tools/go.mod                   # ★ 產生碼工具（oapi-codegen、sqlc），用 `go tool -modfile=tools/go.mod` 執行
+├── tools/go.mod                   # ★ 產生碼工具（sqlc），用 `go tool -modfile=tools/go.mod` 執行
 ├── sqlc.yaml                      # ★ 每個模組一個 sql 區塊
 ├── api/
-│   ├── openapi.yaml               # ★ HTTP API 的唯一契約（變大後可用 $ref 拆到 paths/、schemas/）
+│   ├── openapi.yaml               # ★ HTTP API 文件，給前端（變大後可用 $ref 拆到 paths/、schemas/）；測試比對程式碼
 │   ├── paths/                     # 依模組拆分的路徑定義：party.yaml、guild.yaml…
 │   ├── schemas/                   # 共用 schema：Problem、ErrorCode、分頁…
-│   ├── events.yaml                # ★ 即時事件 payload 的唯一契約（只有 components/schemas）
-│   ├── oapi-codegen.yaml          # ★ 產生 internal/apigen 的設定
-│   └── oapi-codegen.events.yaml   # ★ 產生 internal/eventgen 的設定
+│   └── events.yaml                # ★ 即時事件 payload 文件，給前端（只有 components/schemas）；測試比對 internal/events
 ├── cmd/
 │   └── oneshort/
 │       └── main.go                # ★ 只呼叫 app.Main；不得有其他邏輯
@@ -55,11 +53,10 @@ oneshort-backend/
 ├── internal/
 │   ├── app/                       # ★ 組裝根（composition root）
 │   │   ├── wiring.go              # ★ 建立 platform 元件與所有模組，注入跨模組依賴
-│   │   ├── http.go                # ★ 組合 handler、掛中介層、健康檢查與指標
+│   │   ├── http.go                # ★ 建立 Gin engine、掛中介層、掛載各模組路由（APIRoutes）、健康檢查與指標
 │   │   ├── run.go                 # ★ api / worker / all 的啟動與優雅關機
 │   │   └── commands.go            # ★ 子指令解析：api / worker / all / migrate / seed-catalog（之後加 seed、import-legacy）
-│   ├── apigen/                    # ★ oapi-codegen 產物：HTTP models + strict server（禁止手改）
-│   ├── eventgen/                  # ★ oapi-codegen 產物：即時事件 payload 型別（禁止手改）
+│   ├── events/                    # ★ 即時事件 payload 型別（手寫）與 events.All 事件清單
 │   ├── kernel/                    # 跨模組共用的穩定值型別（只能 import 標準庫與 uuid）
 │   │   ├── opt/                   # ★ Optional[T]：PATCH 三態（未給、null、有值）
 │   │   ├── jobclass/              # 職業 ID、OR 條件比對
@@ -69,7 +66,7 @@ oneshort-backend/
 │   │   ├── apperr/                # ★ 統一錯誤型別與平台錯誤碼
 │   │   ├── config/                # ★ 設定 struct 定義與驗證
 │   │   ├── db/                    # ★ pgxpool、Tx、Querier、交易管理、錯誤分類、migration
-│   │   ├── httpx/                 # ★ 中介層、problem+json、契約驗證與存取等級、健康檢查
+│   │   ├── httpx/                 # ★ Gin engine 與中介層、路由掛載與存取等級、請求綁定與驗證、problem+json、健康檢查
 │   │   ├── page/                  # ★ keyset 分頁
 │   │   ├── principal/             # ★ Principal 型別、ctx 存取、Resolver 介面
 │   │   ├── clock/                 # ★ Clock 介面（測試可固定時間）
@@ -137,10 +134,9 @@ oneshort-backend/
 
 | 產物 | 來源 | 位置 | 指令 |
 |---|---|---|---|
-| API models 與 strict server 介面 | `api/openapi.yaml` | `internal/apigen/` | `make generate` |
-| 即時事件 payload 型別 | `api/events.yaml` | `internal/eventgen/` | `make generate` |
 | 查詢程式碼 | `db/queries/<模組>/*.sql` + `db/migrations` | `internal/<模組>/store/sqlcgen/` | `make generate` |
 | platform 元件的查詢 | `db/queries/platform/*.sql` | `internal/platform/<元件>/sqlcgen/` | `make generate` |
 
 - 產生碼一律提交進 repo，CI 會重新產生並檢查沒有差異。
 - 禁止手改產生碼；要改就改來源。
+- HTTP 與即時事件型別是**手寫**的，不產生（[ADR-DRAFT-12](../adr/ADR-DRAFT-12-gin-handwritten-http.md)）；`api/*.yaml` 是文件，由測試比對（[05 §1](05-api-conventions.md#1-gin-手寫-handler--api-文件)）。

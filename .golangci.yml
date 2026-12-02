@@ -21,8 +21,14 @@ linters:
       rules:
         banned:
           deny:
-            - pkg: github.com/gin-gonic/gin
-              desc: use net/http + oapi-codegen (framework/01)
+            - pkg: github.com/oapi-codegen
+              desc: the HTTP layer is hand-written with Gin (ADR-DRAFT-12)
+            - pkg: github.com/labstack/echo
+              desc: the HTTP framework is Gin (ADR-DRAFT-12)
+            - pkg: github.com/go-chi/chi
+              desc: the HTTP framework is Gin (ADR-DRAFT-12)
+            - pkg: github.com/gofiber/fiber
+              desc: the HTTP framework is Gin (ADR-DRAFT-12)
             - pkg: gorm.io
               desc: no ORM; write SQL and generate with sqlc
             - pkg: github.com/jmoiron/sqlx
@@ -44,7 +50,7 @@ linters:
             - pkg: github.com/stretchr/testify/assert
               desc: use require (fail fast)
             - pkg: github.com/swaggo
-              desc: the contract is api/openapi.yaml
+              desc: the API documentation is api/openapi.yaml
     forbidigo:
       analyze-types: true
       forbid:

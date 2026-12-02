@@ -4,13 +4,11 @@ TOOLS := go tool -modfile=tools/go.mod
 
 .PHONY: generate lint test test-integration build run migrate db-start db-stop check
 
-## 產生 apigen、eventgen、sqlcgen（改了 api/*.yaml、db/migrations 或 db/queries 後必跑）
+## 產生 sqlcgen（改了 db/migrations 或 db/queries 後必跑）。HTTP 與事件型別是手寫的，不產生
 generate:
-	$(TOOLS) oapi-codegen -config api/oapi-codegen.yaml api/openapi.yaml
-	$(TOOLS) oapi-codegen -config api/oapi-codegen.events.yaml api/events.yaml
 	$(TOOLS) sqlc generate
 
-## golangci-lint（v2.15.0 以上，需以 go.mod 的 Go 版本建置）+ 架構檢查 + OpenAPI lint
+## golangci-lint（v2.15.0 以上，需以 go.mod 的 Go 版本建置）+ 架構檢查 + API 文件 lint
 lint:
 	golangci-lint run ./...
 	go run ./scripts/archcheck

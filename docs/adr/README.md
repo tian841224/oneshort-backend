@@ -18,12 +18,13 @@
 | [ADR-DRAFT-03](ADR-DRAFT-03-sliding-server-side-sessions.md) | 伺服器端不透明 session 與滑動到期 | identity、platform |
 | [ADR-DRAFT-04](ADR-DRAFT-04-modular-monolith-single-binary.md) | 模組化單體、單一 binary、每模組一個 schema | 全系統 |
 | [ADR-DRAFT-05](ADR-DRAFT-05-simplified-realtime-pipeline.md) | 簡化即時管線：outbox → Redis Pub/Sub，通知同步寫入 | platform、messaging |
-| [ADR-DRAFT-06](ADR-DRAFT-06-contract-first-openapi.md) | OpenAPI 契約優先與 problem+json | 全 API |
+| [ADR-DRAFT-06](ADR-DRAFT-06-contract-first-openapi.md) | OpenAPI 契約優先與 problem+json（程式碼產生部分已被 ADR-DRAFT-12 取代） | 全 API |
 | [ADR-DRAFT-07](ADR-DRAFT-07-read-time-join-and-raw-text.md) | 不複製角色資料、純文字原樣儲存 | 全系統 |
 | [ADR-DRAFT-08](ADR-DRAFT-08-deployment-environments.md) | Demo 與正式環境的部署平台 | 部署、設定 |
 | [ADR-DRAFT-09](ADR-DRAFT-09-two-tier-testing.md) | 測試分兩層：介面層 fake 單元測試 + 真資料庫整合測試 | 全系統測試 |
 | [ADR-DRAFT-10](ADR-DRAFT-10-observability-grafana-cloud.md) | 監控集中到 Grafana Cloud，告警送 Telegram | platform/observability、部署 |
 | [ADR-DRAFT-11](ADR-DRAFT-11-security-testing-pipeline.md) | 合併前資安測試分層，決定性檢查必過、AI 檢查輔助 | CI、全系統測試 |
+| [ADR-DRAFT-12](ADR-DRAFT-12-gin-handwritten-http.md) | HTTP 層改用 Gin 手寫路由與 handler，不用 oapi-codegen | 全 API、platform/httpx、即時事件型別 |
 
 ## 新增 ADR 的時機
 

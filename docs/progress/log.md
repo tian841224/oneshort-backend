@@ -171,3 +171,24 @@
   - `scheduler.Partial(err)` 表示部分失敗；「最多 5 次」指重試次數，`attempts` 最多 6（framework/06 §4.2）。
   - 正式環境 `DB.MaxConns` 先用 8（預設 pool size 15），選定方案後再調。
 - **下一步**：Phase 0 項目 0.4 catalog。
+
+## 2026-12-02 — HTTP 層改用 Gin 手寫，移除 oapi-codegen
+
+- **分支／PR**：`claude/project-thread-lvyagc` → `develop`（加在 Phase 0 的 PR #8 上，同時只開一個 PR）
+- **完成**：
+  - Tian 覺得 oapi-codegen 產生的程式碼難懂，決定改用 Gin 手寫路由與 handler（[ADR-DRAFT-12](../adr/ADR-DRAFT-12-gin-handwritten-http.md)，部分取代 ADR-DRAFT-06）。
+  - 移除 oapi-codegen（`tools/go.mod`、`api/oapi-codegen*.yaml`、`internal/apigen`、`internal/eventgen`、`oapi-codegen/nullable`）；`make generate` 只剩 sqlc。
+  - `platform/httpx` 改為 Gin：`NewEngine`（404／405 回 problem+json）、`Route{Method, Path, Access, Handler}` + `Mount`（存取等級必填、在 handler 前檢查）、`BindJSON`／`BindQuery`／`BindURI`（`binding` tag 驗證，欄位名用 JSON 名稱）；中介層全部改成 Gin middleware，功能不變。
+  - `kernel/opt.Optional` 自己實作 `UnmarshalJSON`，取代 `nullable.Nullable`。
+  - 即時事件 payload 改為手寫的 `internal/events`（`events.All` 登記事件）。
+  - `api/openapi.yaml`、`api/events.yaml` 保留為給前端的文件，由測試比對：`TestRoutesMatchAPIDoc`（路由、method、`x-access`、`x-status: unreleased`）、`RequireMatchesContract`（回應）、`TestPayloadsMatchEventsDoc`（事件欄位）。
+  - archcheck：Gin 只能用在 `httpapi`、`platform/httpx`、組裝根；app 不得 import `platform/httpx`；`events` 只能 import 標準庫、uuid、kernel。depguard 改為禁止 oapi-codegen 與其他 HTTP 框架。
+  - 同步更新 AGENTS.md、design 00／01／05／07、framework 01／02／03／05／06／07／08／12／13／14、roadmap、skill（oneshort-architecture、doc-sync、git-commit、local、clean-comment）、ADR-DRAFT-04／06。
+- **測試結果**：見 PR #8 的「驗證」區段。
+- **未完成／已知限制**：request 的細部規則（長度、範圍）與文件的 `maxLength`／`minimum` 沒有自動比對，靠 review。
+- **做了哪些小型決定（已寫進文件）**：
+  - handler 型別是 `func(*gin.Context) error`，錯誤一律交給 `ErrorWriter`（framework/05 §1.1）。
+  - `BindJSON` 要求 `Content-Type: application/json`；可省略的數字查詢參數用指標（framework/05 §1.1）。
+  - 事件 schema 加 `x-event: <事件類型>`，名稱與 Go 型別相同（framework/13 §5）。
+  - metrics 的 `route` 標籤改為 Gin 樣板（`GET /api/v3/parties/:partyId`），`/livez` 等基礎路由也有自己的標籤。
+- **下一步**：Phase 0 項目 0.4 catalog（照新寫法實作第一個 operation）。

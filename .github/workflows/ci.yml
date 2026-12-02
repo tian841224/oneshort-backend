@@ -60,12 +60,12 @@ jobs:
         with:
           node-version: 22
 
-      - name: 1. Generated code matches the contract, migrations and queries
+      - name: 1. Generated sqlc code matches migrations and queries
         run: |
           make generate
           git diff --exit-code
 
-      - name: 2. OpenAPI lint
+      - name: 2. API documentation lint (api/openapi.yaml)
         run: npx --yes "@redocly/cli@${REDOCLY_VERSION}" lint
 
       # Built from source with the go.mod toolchain (docs/framework/01 §3).

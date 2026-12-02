@@ -41,7 +41,7 @@ func listPackages(root string) ([]pkg, error) {
 }
 
 // infra are internal top-level directories that are not business modules.
-var infra = map[string]bool{"app": true, "apigen": true, "eventgen": true, "platform": true, "kernel": true, "testkit": true}
+var infra = map[string]bool{"app": true, "events": true, "platform": true, "kernel": true, "testkit": true}
 
 // classify returns (module, layer) for internal/<module>[/<layer>[/...]] packages.
 // layer is "" for the module root package and "ports" for app/ports, which has rules of
@@ -91,9 +91,15 @@ func importViolation(from, imp string) string {
 	if internalPkg(imp, "testkit") && !internalPkg(from, "testkit") {
 		return "testkit is for *_test.go files only"
 	}
+	if isGin(imp) && !mayUseGin(from) {
+		return "only httpapi, platform/httpx and the composition root may use Gin"
+	}
 	if strings.HasPrefix(from, modulePath+"/scripts/") || strings.HasPrefix(from, modulePath+"/cmd/") ||
-		internalPkg(from, "app") || internalPkg(from, "testkit") || internalPkg(from, "apigen") || internalPkg(from, "eventgen") {
+		internalPkg(from, "app") || internalPkg(from, "testkit") {
 		return ""
+	}
+	if internalPkg(from, "events") {
+		return allowOnly(imp, "github.com/google/uuid", "kernel")
 	}
 	if internalPkg(from, "kernel") {
 		if isStd(imp) || imp == "github.com/google/uuid" || internalPkg(imp, "kernel") {
@@ -105,8 +111,8 @@ func importViolation(from, imp string) string {
 		if m, _, ok := classify(imp); ok {
 			return "platform must not import business module " + m + " (define an interface in platform instead)"
 		}
-		if internalPkg(imp, "app") || internalPkg(imp, "apigen") || internalPkg(imp, "eventgen") {
-			return "platform must not import the composition root or generated API code"
+		if internalPkg(imp, "app") || internalPkg(imp, "events") {
+			return "platform must not import the composition root or event payloads"
 		}
 		return ""
 	}
@@ -165,16 +171,16 @@ func importViolation(from, imp string) string {
 		if other {
 			return "store must not import other modules"
 		}
-		if internalPkg(imp, "apigen") || internalPkg(imp, "eventgen") || internalPkg(imp, "app") {
-			return "store must not import generated API code or the composition root"
+		if internalPkg(imp, "events") || internalPkg(imp, "app") || internalPkg(imp, "platform/httpx") {
+			return "store must not import event payloads, HTTP code or the composition root"
 		}
 		return ""
 	case "app":
 		if own && impLayer != "domain" && impLayer != "ports" && impLayer != "app" {
 			return "app may import only its own domain and app/ports (never its store)"
 		}
-		if internalPkg(imp, "apigen") || imp == "net/http" {
-			return "app must not depend on HTTP (apigen, net/http)"
+		if imp == "net/http" || internalPkg(imp, "platform/httpx") {
+			return "app must not depend on HTTP (net/http, platform/httpx, Gin)"
 		}
 		return ""
 	case "httpapi":
@@ -225,4 +231,17 @@ func allowOnly(imp string, allowed ...string) string {
 		}
 	}
 	return "not in the allowed import list"
+}
+
+func isGin(path string) bool {
+	return path == "github.com/gin-gonic/gin" || strings.HasPrefix(path, "github.com/gin-gonic/gin/")
+}
+
+func mayUseGin(from string) bool {
+	if internalPkg(from, "app") || internalPkg(from, "testkit") || internalPkg(from, "platform/httpx") ||
+		strings.HasPrefix(from, modulePath+"/scripts/") {
+		return true
+	}
+	_, layer, ok := classify(from)
+	return ok && layer == "httpapi"
 }

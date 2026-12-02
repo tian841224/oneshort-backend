@@ -9,7 +9,7 @@
 | Go 識別字、程式碼註解、log 訊息 | 英文 |
 | commit message、PR 標題 | type 與 scope 英文，描述與內文台灣繁體中文（見 §9） |
 | 給使用者看的錯誤訊息（`apperr` 的 Message）、OpenAPI 的 summary/description | 繁體中文（台灣用語） |
-| 契約驗證的欄位細節（`errors[].message`） | 函式庫原文（英文），前端不直接顯示 |
+| 請求驗證的欄位細節（`errors[].message`） | 英文技術說明（例如 `failed max=20`），前端不直接顯示 |
 | docs/、ADR、progress log、PR 內文 | 繁體中文 |
 
 ## 2. 檔案與型別放置
@@ -46,14 +46,15 @@
   - 「看得到，但不能做這件事」回 `Forbidden`。
   - 業務規則附錄明確要求 403 的情況照附錄。
 - 要補充內部原因用 `ErrX.WithCause(err)`，要補欄位用 `ErrX.WithFields(...)`。不要建立新的 `apperr.Error`。
-- 新錯誤碼要同時加到 `api/openapi.yaml` 的 `ErrorCode`。archcheck 會雙向比對：程式用了但契約沒有、契約有但程式沒用，都會失敗。
+- 新錯誤碼要同時加到 `api/openapi.yaml` 的 `ErrorCode`。archcheck 會雙向比對：程式用了但文件沒有、文件有但程式沒用，都會失敗。
 
-## 5. API 契約
+## 5. API 與文件
 
 - operationId：動詞 + **完整**資源名，全域唯一。例如公會公告是 `CreateGuildAnnouncement`，系統公告是 `CreateAnnouncement`。
 - schema 名稱：PascalCase 名詞；列表回應 `<名詞>List`，固定 `{items, next_cursor}`。參照資料也一樣，只是 `next_cursor` 永遠是 null。
-- 契約**隨功能逐步長大**：只加入本 PR 要實作的 operation，不放 stub。
-- 事件 schema 名稱 = 事件類型的 PascalCase，例如 `party.member_joined` → `PartyMemberJoined`。
+- 文件**隨功能逐步長大**：只加入本 PR 要實作的 operation，不放 stub；文件與 `Routes()` 同一個 PR 改。
+- Go 路由路徑用 Gin 語法（`:partyId`），文件用 `{partyId}`；request struct 名稱 `<operationId 小寫開頭>Request`／`URI`／`Query`，例如 `reviewApplicationRequest`。
+- 事件 schema 名稱 = 事件類型的 PascalCase = `internal/events` 的 Go 型別名，例如 `party.member_joined` → `PartyMemberJoined`；schema 加 `x-event: party.member_joined`。
 
 ## 6. 資料庫
 
@@ -78,7 +79,7 @@
 - 斷言：
   - 只用 `require`。
   - 錯誤一律用 `testkit.RequireCode(t, err, domain.ErrX.Code)` 比對錯誤碼，不比對訊息。
-  - HTTP 回應用 `testkit.RequireMatchesContract` 檢查是否符合契約。
+  - HTTP 回應用 `testkit.RequireMatchesContract` 檢查是否符合 `api/openapi.yaml`。
 - 表格測試：`cases := map[string]…` 或 `[]struct{…}`，並用 `t.Run` 執行。
 - 並發：用 `testkit.RunConcurrently(n, fn)`，斷言成功的數量與資料庫最終狀態。
 - 時間：用 `testkit.NewClock()` 推進時間，不用 `time.Sleep` 等業務時間。

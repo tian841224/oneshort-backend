@@ -7,7 +7,7 @@
 | 名稱 | 在哪裡 | 用途 | 持久性 |
 |---|---|---|---|
 | 領域事件（domain event） | `internal/<模組>/domain/events.go`，Go struct | 聚合方法回報「發生了什麼」，供 app 翻譯 | 不持久，只在記憶體 |
-| 即時事件（realtime event） | `platform/realtime.Event`；payload 型別由 `api/events.yaml` 產生到 `internal/eventgen` | 推給 WebSocket 客戶端 | 寫進 outbox，發布後保留 3 天供除錯。**例外**（commit 後直接發布）：系統訊息、聊天快速通道不經 outbox；撤銷快速通道是 outbox 之外的額外發布，見 §2.5 |
+| 即時事件（realtime event） | `platform/realtime.Event`；payload 型別手寫在 `internal/events`（登記在 `events.All`），文件在 `api/events.yaml`，由測試比對 | 推給 WebSocket 客戶端 | 寫進 outbox，發布後保留 3 天供除錯。**例外**（commit 後直接發布）：系統訊息、聊天快速通道不經 outbox；撤銷快速通道是 outbox 之外的額外發布，見 §2.5 |
 | 通知（notification） | `messaging.notifications` | 使用者的個人通知列表 | 存 PostgreSQL，建立後保留 7 天（`messaging.notification-retention` 清除）；使用者可提早刪除，帳號清除時一併刪除 |
 
 翻譯只發生在各模組的 `app/events.go`：
@@ -19,7 +19,7 @@ func (s *Service) publish(ctx context.Context, tx db.Tx, evs []domain.Event) err
     for _, e := range evs {
         switch e := e.(type) {
         case domain.MemberJoined:
-            rt = append(rt, realtime.ToRoom(realtime.PartyRoom(e.PartyID), "party.member_joined", eventgen.PartyMemberJoined{...}))
+            rt = append(rt, realtime.ToRoom(realtime.PartyRoom(e.PartyID), "party.member_joined", events.PartyMemberJoined{...}))
             rt = append(rt, listChanged(e.Scope, e.GuildID, e.PartyID, e.Revision))
             notes = append(notes, messaging.Notification{AccountID: e.LeaderAccountID, Type: "party.member_joined", ...})
         // 每個領域事件都必須有 case；default 回 error，避免漏翻

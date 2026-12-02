@@ -1,6 +1,7 @@
 package opt_test
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -25,4 +26,23 @@ func TestOptional_ThreeStates(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, "new", v)
 	require.Equal(t, "new", *set.Apply(&current))
+}
+
+func TestOptional_UnmarshalJSONDistinguishesAbsentNullAndValue(t *testing.T) {
+	type patch struct {
+		Note opt.Optional[string] `json:"note"`
+	}
+	var absent, null, set patch
+	require.NoError(t, json.Unmarshal([]byte(`{}`), &absent))
+	require.NoError(t, json.Unmarshal([]byte(`{"note":null}`), &null))
+	require.NoError(t, json.Unmarshal([]byte(`{"note":"hi"}`), &set))
+
+	require.False(t, absent.Note.IsSet())
+	require.True(t, null.Note.IsNull())
+	v, ok := set.Note.Value()
+	require.True(t, ok)
+	require.Equal(t, "hi", v)
+
+	var bad patch
+	require.Error(t, json.Unmarshal([]byte(`{"note":1}`), &bad))
 }

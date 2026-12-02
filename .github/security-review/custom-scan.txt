@@ -4,7 +4,7 @@ OneShort-specific rules (docs/framework/07, docs/framework/12 §4.1). Report a f
 2. Every query on a child resource must also filter by the parent resource ID (for example party members by party_id). Looking up a child by its own ID alone is an IDOR finding.
 3. Inside a TxRunner.Run callback, directly or through called functions, there must be no Redis, HTTP, Discord or Telegram call.
 4. Account IDs and character IDs sent by the client must never be trusted as the actor; the actor comes from principal.From(ctx).
-5. New or changed operations in api/openapi.yaml: check that x-access (public | session | member | admin) and x-rate-limit fit what the operation does.
+5. New or changed routes (httpx.Route in */httpapi, documented in api/openapi.yaml): check that Access (x-access: public | session | member | admin) and x-rate-limit fit what the operation does, and that request structs validate every field with binding tags.
 6. Data of GUILD-scoped parties or guilds must never be published to public realtime rooms; when a user loses access (leaves, is kicked, demoted, the party closes) a subscription.revoked event must be emitted.
 7. "Exists but you may not see it" must answer 404, not 403, unless the business-rule appendix explicitly asks for 403.
 8. Secrets and personal data (cookies, session tokens, PINs, party passwords, Discord tokens, contact details) must not appear in logs, error responses or realtime event payloads.

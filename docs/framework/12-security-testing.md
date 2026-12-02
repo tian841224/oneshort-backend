@@ -96,12 +96,14 @@ rules:
 
 - 執行：屬於 `go test -race -tags integration ./...`，也就是 [08 §6](08-testing-and-quality.md#6-ci-關卡githubworkflowsciyml全部通過才能合併) 第 5 關，不另開 job。
 
-### 3.2 契約驅動的自動涵蓋（新 API 自動被測）
+### 3.2 文件驅動的自動涵蓋（新 API 自動被測）
+
+`TestRoutesMatchAPIDoc` 保證掛載的路由與 `api/openapi.yaml` 一一對應、存取等級相同（[ADR-DRAFT-12](../adr/ADR-DRAFT-12-gin-handwritten-http.md)），所以下列從文件讀 operation 的測試等於涵蓋所有實際路由。
 
 | 測試 | 做法 | 新增 operation 時 |
 |---|---|---|
 | **存取矩陣** `TestAccessMatrix` | 讀 `api/openapi.yaml`，對每個 operation 依 `x-access` 用 `Anon`、`GuestA`、`MemberA`、`Admin` 各打一次（路徑參數用 fixture 建好的資源 ID、body 用契約範例或最小合法值），斷言：`public` 不檢查；`session` 時 `Anon` 得 401；`member` 時 `GuestA` 得 403 `ACCESS_MEMBER_REQUIRED`；`admin` 時非管理員得 403 `ACCESS_ADMIN_REQUIRED` | 自動涵蓋，不用寫程式 |
-| **契約完整性** `TestEveryOperationDeclaresAccess` | 每個 operation 都有 `x-access`；登入類 operation（`/auth/*`、`/guest-sessions`、`/bug-reports`）都有 `x-rate-limit` | 漏標即失敗 |
+| **文件完整性** `TestEveryOperationDeclaresAccess` | 每個 operation 都有 `x-access`（程式碼端的 `Access` 由 `httpx.Mount` 強制必填）；登入類 operation（`/auth/*`、`/guest-sessions`、`/bug-reports`）都有 `x-rate-limit` | 漏標即失敗 |
 | **IDOR 登記檢查** `TestEveryResourceOperationHasIDORCase` | 每個帶路徑參數、`x-access` 不是 `public` 的 operation，都必須在 `abuse.IDORCases` 登記一個情境（誰建立資源、誰來存取、預期 404 或 403） | 沒登記即失敗，強迫寫 IDOR 測試 |
 | **Origin 檢查** `TestUnsafeMethodsRequireOrigin` | 對每個 POST／PUT／PATCH／DELETE operation：不帶 `Origin`、帶非白名單 `Origin`，斷言 403 `ACCESS_ORIGIN_REJECTED` | 自動涵蓋 |
 
@@ -177,13 +179,13 @@ rules:
 
 AI agent 開任何 PR 之前，**必須**先在 Claude Code 執行 `/security-review` 審查本分支相對目標分支的變更，處理完發現，並把結果寫在 PR 描述的 `## Security review` 區段；規則本身定義在 [`AGENTS.md` §10](../../AGENTS.md#10-開-pr-前的資安審查ai-agent-必做)，PR 範本見 [`.github/pull_request_template.md`](../../.github/pull_request_template.md)。人工開發者建議同樣執行。PR 開著時再推送程式碼、契約、SQL、設定或 workflow 的變更，推送前重跑並更新該區段。
 
-- 排除範圍：產生碼（`internal/apigen`、`internal/eventgen`、所有 `sqlcgen`）。
+- 排除範圍：產生碼（所有 `sqlcgen`）。
 - 自訂掃描指示：`.github/security-review/custom-scan.txt`，把 OneShort 特有、工具抓不到的規則告訴 Claude：
   - 授權判斷必須在寫入交易內、以最新資料、透過 domain policy（鐵則 6）；
   - 子資源查詢必須同時以父資源 ID 篩選；
   - 交易 callback 內（含間接呼叫）不得呼叫 Redis、HTTP；
   - 不得信任客戶端傳來的 account ID、character ID；
-  - 新 operation 的 `x-access`、`x-rate-limit` 是否合理；
+  - 新路由的 `Access`（`x-access`）、`x-rate-limit` 是否合理，request struct 是否以 `binding` tag 驗證每個欄位；
   - GUILD 資料不得送到公開房間；即時房間授權是否在資格消失時撤銷；
   - 「存在但無權看」應回 404；
   - 機密、個資不得出現在日誌、錯誤、事件 payload。

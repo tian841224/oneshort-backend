@@ -1,4 +1,5 @@
-# OpenAPI lint (CI: npx --yes @redocly/cli@2.78.0 lint). Conventions: docs/framework/05.
+# API documentation lint (CI: npx --yes @redocly/cli@2.78.0 lint). Conventions: docs/framework/05.
+# The docs are hand-written; tests check them against the Gin routes and internal/events.
 extends:
   - recommended
 

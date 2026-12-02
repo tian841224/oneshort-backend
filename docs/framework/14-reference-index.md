@@ -9,7 +9,7 @@
 | 要做的事 | 參照檔案 | 備註 |
 |---|---|---|
 | 模組的對外契約（根套件）（0.4） | `internal/catalog/api.go` | 介面 + DTO；跨模組查詢用 `Find…` 回傳 `(值, found, err)` |
-| 模組組裝（New／Wire／API／HTTP／Jobs）（0.4） | `internal/catalog/module/module.go`、`module/api_impl.go` | `api_impl` 負責把 domain 轉成契約 DTO |
+| 模組組裝（New／Wire／API／Routes／Jobs）（0.4） | `internal/catalog/module/module.go`、`module/api_impl.go` | `api_impl` 負責把 domain 轉成契約 DTO |
 | domain 值型別、驗證、Parse 函式（0.4） | `internal/catalog/domain/catalog.go` | catalog 是唯讀資料，所以欄位匯出；**有不變量的聚合要用不匯出欄位**（尚無範例，見下方「待補」） |
 | 錯誤宣告（0.4；platform 的範例是 `internal/platform/apperr/codes.go`） | `internal/catalog/domain/errors.go` | 同時要加進 `api/openapi.yaml` 的 `ErrorCode` |
 | app 需要的資料存取介面（0.4） | `internal/catalog/app/ports/ports.go` | app 只依賴這裡；store 實作、module 注入 |
@@ -17,17 +17,18 @@
 | sqlc 讀取與寫入查詢（0.4） | `db/queries/catalog/read.sql`、`seed.sql` | 可選篩選用 `sqlc.narg`；批次寫入每欄一個 `unnest()` |
 | 查詢用例（0.4） | `internal/catalog/app/list_raid_targets.go` | Input 用基本型別，app 呼叫 domain 解析 |
 | 寫入用例（一個交易、callback 可重跑）（0.4） | `internal/catalog/app/seed_catalog.go` | 先驗證再開交易；結果在 callback 最後一步才賦值 |
-| HTTP handler 與轉換函式（0.4） | `internal/catalog/httpapi/handler.go`、`mapping.go` | 回應標頭（`Cache-Control`）由契約宣告 |
-| OpenAPI operation、列表 schema、錯誤回應（0.4） | `api/openapi.yaml` 的 `/catalog/raid-targets` | `x-access`、`tags`、`default: Problem` 缺一不可（redocly 檢查） |
+| HTTP handler、`Routes()` 與轉換函式（0.4） | `internal/catalog/httpapi/handler.go`、`mapping.go` | Gin handler 回傳 error；回應標頭（`Cache-Control`）與文件宣告一致。0.4 之前的寫法參考：`internal/platform/httpx/httpx_test.go` 的 `newServer`（`httpx.Route`、`BindJSON`、`BindQuery`、`opt.Optional`） |
+| API 文件的 operation、列表 schema、錯誤回應（0.4） | `api/openapi.yaml` 的 `/catalog/raid-targets` | `x-access`、`tags`、`default: Problem` 缺一不可（redocly 檢查）；`x-access` 要與 `Routes()` 一致（`TestRoutesMatchAPIDoc`） |
 | migration（schema、具名約束、CHECK、Down） | `db/migrations/20261202120000_platform_baseline.sql` | 公開 view 的範例隨 0.4 catalog 加入 |
 | platform 元件的 sqlc 查詢（`ON CONFLICT … DO UPDATE … WHERE`） | `db/queries/platform/job_runs.sql` | 產生到 `internal/platform/scheduler/sqlcgen` |
 | 排程工作的定義與測試 | `internal/platform/scheduler/scheduler_test.go`、`scheduler_integration_test.go` | 真正的業務工作從 Phase 1 開始放在 `internal/<模組>/jobs/` |
 | 單元測試（表格驅動、錯誤碼比對） | `internal/platform/config/config_test.go`、`internal/platform/httpx/clientip_test.go`；domain 版本：`internal/catalog/domain/catalog_test.go`（0.4） | |
 | app 單元測試（fake store、不需要資料庫）（0.4） | `internal/catalog/app/list_raid_targets_test.go`、`storefake_test.go` | 手寫 fake 實作 `ports.Store` |
 | 整合測試（真資料庫、用例層）（0.4） | `internal/catalog/app/app_integration_test.go` | `testkit.NewDB(t)` |
-| HTTP 端到端測試（完整組裝、契約驗證） | `internal/app/app_integration_test.go` | 目前驗證錯誤格式、安全標頭、CORS、健康檢查、指標；契約有 operation 後用 `testkit.RequireMatchesContract` |
+| HTTP 端到端測試（完整組裝、文件比對） | `internal/app/app_integration_test.go` | 目前驗證錯誤格式、安全標頭、CORS、健康檢查、指標、`TestRoutesMatchAPIDoc`；文件有 operation 後用 `testkit.RequireMatchesContract` |
 | 交易行為的測試 | `internal/platform/db/tx_integration_test.go` | |
-| 中介層與契約的測試 | `internal/platform/httpx/httpx_test.go` | |
+| Gin 中介層、路由存取等級、請求綁定的測試 | `internal/platform/httpx/httpx_test.go` | |
+| 即時事件 payload 與文件比對 | `internal/events/events.go`、`events_test.go` | 新事件：加 struct、登記 `events.All`、寫進 `api/events.yaml`（`x-event`） |
 | 設定（環境變數 + 環境設定表、遮蔽機密） | `internal/platform/config/config.go`、`environments.go` | |
 
 ## 待補（由指定的 roadmap 項目提供，完成後補進上表）

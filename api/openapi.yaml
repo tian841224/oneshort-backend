@@ -3,7 +3,11 @@ info:
   title: OneShort API
   version: 3.0.0
   description: |
-    OneShort 新後端的 HTTP 契約（唯一來源）。規範見 docs/framework/05-api-conventions.md。
+    OneShort 新後端的 HTTP API 文件，給前端看（可用來產生 TypeScript 型別與 client）。
+    規範見 docs/framework/05-api-conventions.md。
+    - 後端是 Gin 手寫的，不由本檔產生（ADR-DRAFT-12）。改 API 時本檔與 Go 程式同一個 PR 改；
+      測試會比對路由、method、x-access（TestRoutesMatchAPIDoc）與回應 schema（RequireMatchesContract），
+      不一致就失敗。request 的細部規則（長度、範圍）要與 Go 的 binding tag 人工保持一致。
     - 每個 operation 必須有 operationId（全域唯一、與 app 用例同名）、tags（模組名）、
       x-access（public | session | member | admin）、成功回應與 `default: Problem`。
     - 只加入「本次要實作」的 operation；契約隨功能逐步長大，不放未實作的 stub。

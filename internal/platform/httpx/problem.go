@@ -1,12 +1,14 @@
-// Package httpx is the HTTP infrastructure: middleware chain, contract enforcement,
-// problem+json errors and health endpoints. It contains no business logic.
+// Package httpx is the HTTP infrastructure on top of Gin: middlewares, route mounting with
+// access levels, request binding, problem+json errors and health endpoints. It contains
+// no business logic.
 package httpx
 
 import (
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"net/http"
+
+	"github.com/gin-gonic/gin"
 
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 )
@@ -77,14 +79,8 @@ func (ew ErrorWriter) logger() *slog.Logger {
 	return slog.Default()
 }
 
-// RequestError adapts strict-server request decoding errors (malformed JSON etc.).
-func (ew ErrorWriter) RequestError(w http.ResponseWriter, r *http.Request, err error) {
-	var ae *apperr.Error
-	if errors.As(err, &ae) {
-		ew.Write(w, r, ae)
-		return
-	}
-	ew.Write(w, r, apperr.ErrValidation.WithCause(err).WithFields(apperr.FieldError{
-		Field: "body", Code: apperr.CodeRequestValidationFailed, Message: err.Error(),
-	}))
+// Abort renders err and stops the remaining handlers of a Gin request.
+func (ew ErrorWriter) Abort(c *gin.Context, err error) {
+	ew.Write(c.Writer, c.Request, err)
+	c.Abort()
 }

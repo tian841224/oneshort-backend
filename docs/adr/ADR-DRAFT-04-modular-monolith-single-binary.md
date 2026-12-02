@@ -29,7 +29,7 @@
 
 **好處**
 - 部署組合只有「all」或「api ×N + worker ×1～2」兩種。
-- 編譯期檢查 API 實作完整（組合 struct 必須實作整個 strict server 介面）。
+- 組裝根集中掛載所有模組的路由，整合測試比對路由清單與 API 文件（[ADR-DRAFT-12](ADR-DRAFT-12-gin-handwritten-http.md)）。
 - 資料所有權可由 CI 檢查，不靠記憶。
 
 **代價**

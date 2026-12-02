@@ -15,9 +15,9 @@
 
 ## Phase 0 — 地基
 
-- [x] 0.1 專案骨架與工具鏈：Go 1.27.4、oapi-codegen v2.9.0、sqlc v1.31.1（鎖在 `tools/go.mod`）、golangci-lint v2.15.0、redocly 2.78.0
-- [x] 0.2 platform：`apperr`、`config`、`clock`、`principal`、`db`（交易、遷移）、`httpx`（中介層、契約、錯誤、健康檢查）、`observability`、`scheduler`、`page`；`kernel/opt`
-- [x] 0.3 `internal/testkit`：模板資料庫、Clock、`RequireCode`、`RunConcurrently`、`RequireMatchesContract`
+- [x] 0.1 專案骨架與工具鏈：Go 1.27.4、Gin v1.12.0（HTTP 層手寫，2026-12-02 改掉原本的 oapi-codegen，見 ADR-DRAFT-12）、sqlc v1.31.1（鎖在 `tools/go.mod`）、golangci-lint v2.15.0、redocly 2.78.0
+- [x] 0.2 platform：`apperr`、`config`、`clock`、`principal`、`db`（交易、遷移）、`httpx`（Gin 中介層、路由與存取等級、請求綁定、錯誤、健康檢查）、`observability`、`scheduler`、`page`；`kernel/opt`
+- [x] 0.3 `internal/testkit`：模板資料庫、Clock、`RequireCode`、`RunConcurrently`、`RequireMatchesContract`、`RequireRoutesMatchDoc`
 - [ ] 0.4 catalog 參考模組：六個子套件、seed 寫入用例、整合與 HTTP 測試；`db/catalog/*.json` 參照資料可從 commit `07b7012` 取回（已含 Q22 地圖錯字修正與地圖穩定 `id`）
 - [x] 0.5 品質關卡：golangci-lint、`scripts/archcheck`、redocly 規則、GitHub Actions CI
 - [x] 0.6 部署：Dockerfile、`deploy/compose.yaml`、`deploy/compose.local.yaml`、`scripts/local-postgres.sh`
@@ -41,7 +41,7 @@
 
 ## 前端並行
 
-前端（`oneshort-frontend`）尚未開始重構。契約優先需要前端在每個後端 Phase 完成後就接上，才能及早發現契約不好用的地方，不要等到 Phase 7 才一次改。對應關係（前端的細項在前端 repo 的 roadmap 追蹤）：
+前端（`oneshort-frontend`）尚未開始重構。API 文件（`api/*.yaml`）需要前端在每個後端 Phase 完成後就接上，才能及早發現契約不好用的地方，不要等到 Phase 7 才一次改。對應關係（前端的細項在前端 repo 的 roadmap 追蹤）：
 
 | 後端完成 | 前端接上 |
 |---|---|

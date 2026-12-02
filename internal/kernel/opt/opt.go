@@ -1,7 +1,12 @@
 // Package opt is the three-state value used by PATCH inputs: absent (leave unchanged),
-// null (clear) or a value (set). app inputs and domain methods use Optional[T];
-// httpapi converts generated nullable fields with httpx.OptionalFrom.
+// null (clear) or a value (set). httpapi request structs, app inputs and domain methods
+// all use Optional[T]; it decodes itself from JSON.
 package opt
+
+import (
+	"bytes"
+	"encoding/json"
+)
 
 // Optional is absent by default.
 type Optional[T any] struct {
@@ -45,4 +50,19 @@ func (o Optional[T]) Apply(current *T) *T {
 		v := o.v
 		return &v
 	}
+}
+
+// UnmarshalJSON is only called when the field is present: null clears, anything else
+// sets. A missing field keeps the zero value (absent).
+func (o *Optional[T]) UnmarshalJSON(data []byte) error {
+	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+		*o = Null[T]()
+		return nil
+	}
+	var v T
+	if err := json.Unmarshal(data, &v); err != nil {
+		return err
+	}
+	*o = Of(v)
+	return nil
 }

@@ -25,7 +25,8 @@ description: OneShort Server（新後端）的架構與程式框架規範。在�
 | 是「載入 → 授權 → 呼叫 domain → 存 → 發事件」的流程嗎？ | `internal/<模組>/app/<用例>.go` |
 | 是 SQL 或資料列與 domain 物件的轉換嗎？ | `db/queries/<模組>/*.sql` + `internal/<模組>/store/` |
 | 是 app 需要的資料存取介面、讀取模型或查詢條件型別嗎？ | `internal/<模組>/app/ports/` |
-| 是 HTTP 請求／回應型別轉換嗎？ | `internal/<模組>/httpapi/` |
+| 是 HTTP 路由、請求綁定與驗證、請求／回應型別轉換嗎？ | `internal/<模組>/httpapi/`（Gin handler + `Routes()`） |
+| 是即時事件 payload 型別嗎？ | `internal/events/`（登記 `events.All`） |
 | 是定時執行的工作嗎？ | `internal/<模組>/jobs/`（`jobs.All(svc)` 回傳清單），本體呼叫 app 方法；`module.Jobs()` 只轉呼叫 |
 | 是 platform 元件需要的業務能力嗎（解析 session、房間授權、在線租約）？ | 介面定義在 `internal/platform/…`，由模組實作、組裝根注入；platform 絕不 import 模組 |
 | 是其他模組要呼叫的能力嗎？ | 介面與 DTO 放 `internal/<模組>/api.go`，實作在 `internal/<模組>/module/` 委派給 app |
@@ -40,11 +41,12 @@ description: OneShort Server（新後端）的架構與程式框架規範。在�
 
 ### 2.1 新增或修改 API
 
-1. 改 `api/openapi.yaml`（或 `api/paths/<模組>.yaml`）：`operationId` 與用例同名、`tags`、`x-access`、必要時 `x-rate-limit`、成功回應、`default: Problem`、新錯誤碼加進 `ErrorCode`。
-2. `make generate`。
-3. app 用例（新檔案）→ httpapi 實作產生的方法（只做轉換）。
-4. 若路徑清單改變，更新 `docs/design/07-api-surface.md`。
-5. 回報中標註「影響前端契約」與受影響的 operation。
+1. 改 `api/openapi.yaml`（或 `api/paths/<模組>.yaml`），這是給前端的文件：`operationId` 與用例同名、`tags`、`x-access`、必要時 `x-rate-limit`、成功回應、`default: Problem`、新錯誤碼加進 `ErrorCode`。
+2. app 用例（新檔案）。
+3. httpapi：手寫 Gin handler（`func(c *gin.Context) error`）與 request／response struct；用 `httpx.BindURI`／`BindQuery`／`BindJSON` 綁定，規則寫在 `binding` tag（與文件的長度、範圍一致）；PATCH 三態欄位用 `opt.Optional[T]`；把路由加進 `Routes()`，`Access` 與 `x-access` 相同。寫法見 `docs/framework/05-api-conventions.md §1.1`。
+4. HTTP 測試用 `testkit.RequireMatchesContract`；`TestRoutesMatchAPIDoc` 會比對路由與文件。
+5. 若路徑清單改變，更新 `docs/design/07-api-surface.md`。
+6. 回報中標註「影響前端契約」與受影響的 operation。
 
 ### 2.2 新增寫入用例
 
@@ -73,7 +75,7 @@ description: OneShort Server（新後端）的架構與程式框架規範。在�
 ### 2.4 新增即時事件或通知
 
 1. domain 加領域事件型別，由聚合方法附加。
-2. `api/events.yaml` 定義 payload（內容規則見 `docs/design/05-realtime-notification-chat.md §2.3`：ID + revision + 前端不打 REST 就無法顯示的最少欄位，不放敏感資料）→ `make generate`。
+2. 在 `internal/events` 手寫 payload struct 並登記 `events.All`，同步寫進 `api/events.yaml`（schema 名 = Go 型別名、加 `x-event`、沒有 omitempty 的欄位列在 required；內容規則見 `docs/design/05-realtime-notification-chat.md §2.3`：ID + revision + 前端不打 REST 就無法顯示的最少欄位，不放敏感資料）。`internal/events` 的測試會比對兩邊。
 3. `app/events.go` 的 switch 加 case：要送哪些房間、是否要個人通知、是否觸發列表失效（`parties.changed`）。
 4. GUILD 範圍資料絕不送 `parties:public`，加測試。
 5. 資格會消失的操作（離隊、離會、降職）要同時 enqueue `subscription.revoked`。
@@ -100,7 +102,7 @@ description: OneShort Server（新後端）的架構與程式框架規範。在�
 
 ### 2.7 權限
 
-- 粗粒度：OpenAPI `x-access`。
+- 粗粒度：路由的 `httpx.Route.Access`（文件 `x-access` 要相同）。
 - 細粒度：`domain/policy.go` 的 `Can<動作>`，在 app 交易內以最新資料呼叫。
 - 子資源一律同時用父資源 ID 篩選。
 - 「存在但無權得知」回 404。
@@ -134,7 +136,7 @@ description: OneShort Server（新後端）的架構與程式框架規範。在�
 - [ ] 檔案放在正確的模組與層；沒有違反相依表（`make lint` 通過）
 - [ ] 寫入用例只有一個交易；callback 內沒有外部 I/O；鎖順序正確
 - [ ] 授權在交易內、透過 policy；子資源綁定父資源 ID
-- [ ] 契約已更新並重新產生；新錯誤碼已登記
+- [ ] `api/*.yaml` 文件與程式碼同步（比對測試通過）；新錯誤碼已登記；request struct 每個欄位都有 `binding` 規則
 - [ ] 新不變量有資料庫約束；新列表查詢有索引
 - [ ] 事件、通知、列表失效、訂閱撤銷已在 `app/events.go` 處理；GUILD 資料沒外洩到公開房間
 - [ ] 測試：domain 單元 + app 單元（fake；授權失敗、驗證失敗）+ app 整合（成功、並發）

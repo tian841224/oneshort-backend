@@ -26,9 +26,9 @@ const frontend = "https://app.example"
 
 const metricsToken = "test-metrics-token"
 
-// newServer composes the real application on a fresh test database, configured like
+// newContainer composes the real application on a fresh test database, configured like
 // demo (HTTPS headers, metrics token) but allowing the test frontend origin.
-func newServer(t *testing.T) *httptest.Server {
+func newContainer(t *testing.T) *app.Container {
 	t.Helper()
 	cfg := config.Config{
 		AppEnv:             config.EnvDemo,
@@ -49,8 +49,13 @@ func newServer(t *testing.T) *httptest.Server {
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = c.Close() })
+	return c
+}
 
-	h, _, err := c.HTTPHandler()
+// newServer serves newContainer's HTTP handler.
+func newServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	h, _, err := newContainer(t).HTTPHandler()
 	require.NoError(t, err)
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
@@ -104,6 +109,10 @@ func TestUnknownRoutesReturnContractProblems(t *testing.T) {
 	p := problem(t, r)
 	require.Equal(t, apperr.CodeRequestNotFound, p.Code)
 	require.Equal(t, r.header.Get("X-Request-ID"), p.RequestID)
+}
+
+func TestRoutesMatchAPIDoc(t *testing.T) {
+	testkit.RequireRoutesMatchDoc(t, testkit.APIDoc(t), newContainer(t).APIRoutes())
 }
 
 func TestSecurityHeadersOnEveryResponse(t *testing.T) {

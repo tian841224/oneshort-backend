@@ -3,8 +3,12 @@ info:
   title: OneShort realtime events
   version: 3.0.0
   description: |
-    即時事件 `data` 的唯一契約（產生 internal/eventgen）。
-    - schema 名稱 = 事件類型的 PascalCase，例如 party.member_joined → PartyMemberJoined。
+    即時事件 `data` 的文件，給前端看（可用來產生 TypeScript 型別）。
+    - 後端型別手寫在 internal/events（不是由本檔產生）；internal/events 的測試會比對兩邊，
+      不一致時 `make test` 失敗。改事件時兩邊要一起改。
+    - 每個事件 schema 都要有 `x-event: <事件類型>`；schema 名稱 = 事件類型的 PascalCase，
+      例如 party.member_joined → PartyMemberJoined，與 Go 型別同名。
+    - 沒有 omitempty 的 Go 欄位要列在 required。
     - 內容規則見 docs/design/05 §2.3：ID + revision + 前端不打 REST 就無法顯示的最少欄位，不放敏感資料。
     - 本檔不得 $ref api/openapi.yaml；需要的列舉在這裡重新定義，值必須相同（archcheck 比對同名列舉）。
     - 事件隨模組實作逐步加入；每加一個事件，同步更新 docs/design/05 §5 的事件清單。
@@ -13,5 +17,6 @@ components:
   schemas:
     SystemResync:
       type: object
+      x-event: system.resync
       description: system.resync — 客戶端必須重新訂閱並以 REST 重新讀取目前畫面資料
       properties: {}

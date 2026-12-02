@@ -2,10 +2,11 @@ package httpx
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"sync/atomic"
 	"time"
+
+	"github.com/gin-gonic/gin"
 )
 
 // Check is one readiness dependency check.
@@ -27,17 +28,17 @@ func NewHealth(checks ...Check) *Health { return &Health{checks: checks} }
 func (h *Health) StartDraining() { h.draining.Store(true) }
 
 // Livez reports that the process is alive. It checks no dependency.
-func (h *Health) Livez(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+func (h *Health) Livez(c *gin.Context) {
+	writeJSON(c, http.StatusOK, map[string]string{"status": "ok"})
 }
 
 // Readyz runs every check with a short timeout.
-func (h *Health) Readyz(w http.ResponseWriter, r *http.Request) {
+func (h *Health) Readyz(c *gin.Context) {
 	if h.draining.Load() {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "draining"})
+		writeJSON(c, http.StatusServiceUnavailable, map[string]string{"status": "draining"})
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
 	defer cancel()
 	result := map[string]string{}
 	status := http.StatusOK
@@ -49,12 +50,10 @@ func (h *Health) Readyz(w http.ResponseWriter, r *http.Request) {
 		}
 		result[c.Name] = "ok"
 	}
-	writeJSON(w, status, map[string]any{"status": map[bool]string{true: "ok", false: "fail"}[status == http.StatusOK], "checks": result})
+	writeJSON(c, status, map[string]any{"status": map[bool]string{true: "ok", false: "fail"}[status == http.StatusOK], "checks": result})
 }
 
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
+func writeJSON(c *gin.Context, status int, v any) {
+	c.Header("Cache-Control", "no-store")
+	c.JSON(status, v)
 }

@@ -20,7 +20,7 @@
 | store 整合測試 | 複雜查詢（列表篩選、分頁、歷史） | 同上 | `integration` |
 | HTTP 測試 | handler 轉換、存取等級、錯誤格式 | `httptest` + 真資料庫 + 完整組裝根，每模組少量；回應一律過 `testkit.RequireMatchesContract` | `integration` |
 | 即時測試 | outbox → Redis → gateway → WebSocket 客戶端；撤銷訂閱 | 真的 PostgreSQL + Redis（Phase 2 加 `testkit.NewRedis`） | `integration` |
-| 契約測試 | 每個 operation 都有實作（編譯期）；回應符合 spec | `var _ apigen.StrictServerInterface = apiServer{}`（編譯期）＋ `testkit.RequireMatchesContract`（回應） | `integration` |
+| 文件一致性測試 | 掛載的路由與 `api/openapi.yaml` 一一對應（method、路徑、`x-access`、`x-status: unreleased` 不掛載）；回應符合文件；事件 payload 與 `api/events.yaml` 一致 | `TestRoutesMatchAPIDoc`（`testkit.RequireRoutesMatchDoc`）＋ `testkit.RequireMatchesContract`（回應）＋ `internal/events` 的 `TestPayloadsMatchEventsDoc` | 路由：`integration`；事件：無 |
 | E2E | 主要使用者旅程（建訪客 → 建隊 → 申請 → 審核 → 聊天 → 升級會員） | 前端 repo 的 Playwright 對新 API | 前端 repo |
 
 ## 2. 什麼可以用 fake、什麼不行
@@ -95,6 +95,7 @@ export ONESHORT_TEST_POSTGRES_URL=postgres://oneshort:oneshort@localhost:54329/p
 | `api/openapi.yaml` 與 `api/events.yaml` 同名列舉的值一致 | `scripts/archcheck` |
 | migration 檔名格式、Up／Down 區段、約束與索引的命名後綴 | `scripts/archcheck` |
 | 每個 operation 有 `x-access`、`tags`、`default` 回應 | `redocly`（`redocly.yaml` 自訂規則） |
+| Gin 只出現在 `httpapi`、`platform/httpx`、組裝根；app 不 import `net/http`、`platform/httpx` | `scripts/archcheck` |
 | 禁止的函式庫（[framework/01 §4](01-tech-stack.md#4-明確禁止)） | `depguard` |
 | 禁止 `time.Now()` 出現在 `domain`、`app`（改用注入的 clock） | `forbidigo` |
 | 禁止 `fmt.Print*`、`log.*`（用 slog）、`uuid.New`（用 `uuid.NewV7`）、`context.Background`（組裝根、測試除外） | `forbidigo` |
@@ -106,7 +107,7 @@ archcheck 的規則要改時，同時改 `scripts/archcheck/archcheck_test.go` �
 
 CI 用 PostgreSQL service container（port 54329）提供 `ONESHORT_TEST_POSTGRES_URL`。下列關卡在 `ci.yml` 的 `checks` job；image 建置與 Trivy 在 `image` job，gitleaks、actionlint／zizmor 各自一個 job（[12 §8](12-security-testing.md#8-ci-規劃)）。golangci-lint 在 CI 以 `install-mode: goinstall` 用 `go.mod` 的 Go 版本從原始碼建置。
 
-1. `make generate` 後 `git diff --exit-code`（產生碼與 spec、SQL 同步）。
+1. `make generate` 後 `git diff --exit-code`（sqlc 產生碼與 migration、SQL 同步）。
 2. `redocly lint`（`redocly.yaml` 同時檢查 `api/openapi.yaml` 與 `api/events.yaml`）。
 3. `golangci-lint`（v2.15.0）＋ `go run ./scripts/archcheck`。
 4. `go test ./...`（單元，不需要資料庫）。
@@ -120,7 +121,7 @@ CI 用 PostgreSQL service container（port 54329）提供 `ONESHORT_TEST_POSTGRE
 ## 7. 完成的定義（Definition of Done）
 
 - [ ] 行為符合 design 文件的業務規則附錄，或已列入 [design/08](../design/08-intentional-changes-and-migration.md) 的刻意變更
-- [ ] OpenAPI／events spec 已更新並重新產生
+- [ ] `api/openapi.yaml`／`api/events.yaml` 文件已與程式碼同步更新（比對測試通過）
 - [ ] domain 單元測試 + app 單元測試（授權失敗、驗證失敗）+ app 整合測試（成功、並發情境）
 - [ ] 新表有約束、新列表查詢有索引並附 `EXPLAIN`
 - [ ] 即時事件與通知已在 `app/events.go` 對應，GUILD 資料不會送到公開房間

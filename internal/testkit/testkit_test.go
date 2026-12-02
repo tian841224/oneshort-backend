@@ -9,9 +9,11 @@ import (
 	"time"
 
 	"github.com/getkin/kin-openapi/openapi3"
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
+	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
 	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
@@ -97,4 +99,50 @@ func TestMatchSpec_AcceptsConformingAndRejectsDriftingResponses(t *testing.T) {
 	require.Error(t, testkit.MatchSpec(doc, req, http.StatusOK, h, []byte(`{}`)), "missing field")
 	require.Error(t, testkit.MatchSpec(doc, req, http.StatusTeapot, h, []byte(`{"items":[]}`)), "undeclared status")
 	require.Error(t, testkit.MatchSpec(doc, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v3/nope", nil), http.StatusOK, h, nil), "unknown route")
+}
+
+const routesSpec = `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /things/{thingId}:
+    get:
+      x-access: public
+      responses: {"200": {description: ok}}
+    delete:
+      x-access: member
+      responses: {"204": {description: ok}}
+  /drafts:
+    post:
+      x-access: member
+      x-status: unreleased
+      responses: {"201": {description: ok}}
+`
+
+func TestRoutesDiff_ReportsEveryMismatch(t *testing.T) {
+	doc, err := openapi3.NewLoader().LoadFromData([]byte(routesSpec))
+	require.NoError(t, err)
+	noop := func(*gin.Context) error { return nil }
+
+	require.Empty(t, testkit.RoutesDiff(doc, []httpx.Route{
+		{Method: http.MethodGet, Path: "/things/:thingId", Access: httpx.AccessPublic, Handler: noop},
+		{Method: http.MethodDelete, Path: "/things/:thingId", Access: httpx.AccessMember, Handler: noop},
+	}))
+
+	diff := testkit.RoutesDiff(doc, []httpx.Route{
+		{Method: http.MethodGet, Path: "/things/:thingId", Access: httpx.AccessMember, Handler: noop},
+		{Method: http.MethodPost, Path: "/drafts", Access: httpx.AccessMember, Handler: noop},
+		{Method: http.MethodPost, Path: "/extra", Access: httpx.AccessPublic, Handler: noop},
+	})
+	require.Equal(t, []string{
+		`DELETE /things/{thingId}: documented in api/openapi.yaml but not mounted`,
+		`GET /things/{thingId}: access "member" in code, x-access "public" in api/openapi.yaml`,
+		`POST /drafts: marked x-status: unreleased but mounted`,
+		`POST /extra: mounted but missing from api/openapi.yaml`,
+	}, diff)
+}
+
+func TestAPIDocAndEventsDocLoad(t *testing.T) {
+	require.NotNil(t, testkit.APIDoc(t))
+	require.NotNil(t, testkit.EventsDoc(t))
 }
