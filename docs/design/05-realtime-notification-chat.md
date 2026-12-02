@@ -1,6 +1,6 @@
 # 05 — 即時推播、通知、聊天
 
-舊系統對照：`legacy-specs/websocket-protocol.md`、`legacy-specs/event_contract.md`、`legacy-specs/specs/notify.md`。新管線的設計理由見 [ADR-05](../adr/ADR-DRAFT-05-simplified-realtime-pipeline.md)。
+舊系統對照：`legacy-specs/specs/notify.md`（通知、聊天、即時更新的對象與權限、事件收件對象；只含業務邏輯）。新管線的設計理由見 [ADR-05](../adr/ADR-DRAFT-05-simplified-realtime-pipeline.md)。
 
 ## 1. 事件管線
 
@@ -100,7 +100,7 @@ worker（leader）的 outbox 派送者：
 
 - 表：`messaging.notifications(id, account_id, type, data jsonb, read_at, created_at)`、`messaging.notification_preferences(account_id, party_invites, application_status, discord_dm, marketing)`。
 - `messaging.Notify(ctx, tx, []Notification)`：在呼叫者交易內**先查偏好再寫入**（舊系統偏好存了但從未生效，這是刻意修正）。寫入後同交易 enqueue `notification.created` 到 `account:{id}`。
-- 哪些事件會成為個人通知：沿用舊 `event_contract.md` 中標記為 `durable-notification-event` 的類型。
+- 哪些事件會成為個人通知：沿用舊規格 `legacy-specs/specs/notify.md` §5 中「留存為通知」的情境。
 - **儲存位置（已確認）**：會員與訪客的通知全部存 PostgreSQL。評估過改放 Redis：寫入只快不到 1 毫秒，但只能在 commit 後寫（會因當機漏通知、需補償機制），且 Redis 會變成不能清空，違反 ADR-DRAFT-01，因此不採用。
 - 訪客的通知隨訪客帳號清除一起刪除。
 - **保留期限（已確認，刻意變更 C30）**：每則通知建立後保留 7 天，不論已讀與否，由 `messaging.notification-retention` 工作每小時刪除到期資料。索引 `(created_at)` 支撐刪除。

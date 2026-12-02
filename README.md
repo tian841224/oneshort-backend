@@ -43,11 +43,11 @@ OneShort 遊戲組隊平台的新後端：以與舊後端（`oneshort-backend`�
 | 監控、儀表板與告警 | [framework/11-observability](docs/framework/11-observability.md) |
 | 決策紀錄 | [adr/README](docs/adr/README.md) |
 
-| 舊系統業務規格（唯讀基準） | [legacy-specs/README](docs/legacy-specs/README.md) |
+| 舊系統業務規格（只含業務邏輯） | [legacy-specs/README](docs/legacy-specs/README.md) |
 
 ## 功能基準（相同功能的定義）
 
-- **業務規則的基準是舊系統規格**，已複製到 [`docs/legacy-specs/`](docs/legacy-specs/README.md)（唯讀，不再修改）。
+- **業務規則的基準是舊系統規格**，整理在 [`docs/legacy-specs/`](docs/legacy-specs/README.md)，只保留業務邏輯。新系統只需業務邏輯與舊系統一致，不必沿用舊系統的程式設計。
 - **`docs/design/` 與 `docs/framework/` 只描述「架構」與「刻意變更」**。實作某條業務規則時，先查 `docs/legacy-specs/`，再查 [design/08 刻意變更清單](docs/design/08-intentional-changes-and-migration.md)；兩者衝突時以刻意變更清單為準。
 - 舊規格中描述 Redis／SQL 雙儲存、補償、快取修補的段落，屬於舊架構的實作細節，**不是**業務規則，新系統不實作。
 
@@ -55,4 +55,4 @@ OneShort 遊戲組隊平台的新後端：以與舊後端（`oneshort-backend`�
 
 - **ADR 正式編號**：`docs/adr/` 是草稿，需依 [adr/README](docs/adr/README.md) 在父協調 repo（`oneshort/docs/decisions/`）正式編號並更新索引。
 - **程式碼與 CI**：依 [framework/02](docs/framework/02-project-layout.md) 的目錄結構與 [framework/08](docs/framework/08-testing-and-quality.md) 的 CI 關卡建立。
-- **Repo 來源**：本 repo 的初始內容，是對舊後端 `oneshort-backend` 做完整分析後整理出的重新設計；`docs/legacy-specs/` 為當時的舊系統業務規格副本。
+- **Repo 來源**：本 repo 的初始內容，是對舊後端 `oneshort-backend` 做完整分析後整理出的重新設計；`docs/legacy-specs/` 為從舊系統規格萃取的業務規則。
