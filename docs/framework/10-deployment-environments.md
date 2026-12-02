@@ -10,7 +10,7 @@
 |---|---|---|
 | 前端（Next.js） | Vercel | Vercel |
 | 後端（`oneshort` image） | Render 免費 Web Service | AWS EC2 |
-| PostgreSQL | Render 免費 Postgres | Supabase |
+| PostgreSQL | Supabase 免費專案 | Supabase |
 | Redis | Render 免費 Key Value | AWS EC2（與後端同機） |
 | `APP_ENV` | `staging` | `production` |
 
@@ -26,21 +26,24 @@
 瀏覽器 ──HTTPS──► Vercel（前端）
    │
    └─HTTPS / WSS──► Render Web Service：oneshort all ×1
-                        ├──► Render Postgres（免費）
+                        ├──► Supabase PostgreSQL（免費專案）
                         └──► Render Key Value（免費）
 ```
 
 - 只有一個免費 Web Service，因此跑 `oneshort all`（api + worker 同一程序）。
-- Web Service、Postgres、Key Value 放在同一個 Render region，使用內部連線字串。
+- Web Service 與 Key Value 放在同一個 Render region，Redis 使用內部連線字串。
+- 資料庫用 Supabase 免費專案，不用 Render 免費 Postgres（後者建立 30 天後到期）。Supabase 專案的 region 選擇與 Render region 相近的地區以降低延遲。
+- 連線方式與正式環境相同，使用 Session pooler（見 [§3.2](#32-supabase-連線方式)）。
 
 ### 2.2 免費方案的限制與因應
 
-以下依 Render 官方免費方案說明整理，方案內容可能變動，建置前以官方頁面再確認一次。
+以下依 Render 與 Supabase 官方免費方案說明整理，方案內容可能變動，建置前以官方頁面再確認一次。
 
 | 限制 | 影響 | 因應 |
 |---|---|---|
 | Web Service 閒置約 15 分鐘會休眠，下一個請求才喚醒（冷啟動約 1 分鐘） | 第一個請求很慢；休眠期間 WebSocket 中斷、排程工作與 outbox 派送都不執行 | Demo 可接受。喚醒後 worker 才接續工作，客戶端重連後以 REST 重抓 |
-| 免費 Postgres 建立後 30 天到期，且沒有備份 | 到期後資料庫刪除 | Demo 資料視為可拋棄；到期前重建並重跑 `migrate up`、`seed-catalog`（必要時 `seed`） |
+| Supabase 免費專案連續 7 天沒有請求會暫停 | 暫停期間後端連不到資料庫，`/readyz` 回 503；可在 Supabase 後台手動恢復，資料保留 | 用排程定期打後端 API（例如每天打一次 `/readyz`，它會 ping PostgreSQL）保持專案活躍；排程放在 Render 以外的地方，例如 GitHub Actions 的 `schedule` |
+| Supabase 免費專案沒有可自行還原的備份、容量有限 | 資料遺失無法還原 | Demo 資料視為可拋棄；需要時重建並重跑 `migrate up`、`seed-catalog`（必要時 `seed`） |
 | 免費 Key Value 不持久化、容量小 | 重啟後清空 | 符合 Redis 的定位（可清空，見 [design/01 §2](../design/01-system-architecture.md#2-儲存角色)），不需處理 |
 | 免費 Web Service 不能使用 pre-deploy 指令 | 無法在部署流程中自動跑 `migrate up`、`seed-catalog` | **待決定**：從本機或 CI 以外部連線字串執行，或另行設計（見 §4） |
 
@@ -92,6 +95,7 @@
 |---|---|
 | 網域與 cookie | 是否使用自訂網域讓前後端同站（影響 `SESSION_COOKIE_SAMESITE` 與 Safari 等瀏覽器的登入）。正式環境前端在 Vercel、後端在 EC2，同樣適用 §2.3 的跨站注意事項，建議正式環境使用自訂網域 |
 | Demo 的 migration 執行方式 | 免費 Render 沒有 pre-deploy 指令；決定由誰、在何時執行 `migrate up` 與 `seed-catalog` |
+| Demo 的保持活躍排程 | 定期打 API 的排程放在哪裡（例如 GitHub Actions）、頻率多少 |
 | Demo 部署描述 | 使用 Render Dashboard 手動設定，或另寫 Render Blueprint；任一方式都不得取代正式環境的 `deploy/compose.yaml` |
 | EC2 的 TLS 終止 | 反向代理（例如 Caddy、Nginx）或 AWS 負載平衡器；需支援 WebSocket，終止寬限期 ≥ 30 秒（見 [09 §5](09-operations.md#5-關機)） |
 | Supabase 方案 | 連線上限、備份與 PITR 是否符合 §3.3 |
