@@ -31,7 +31,7 @@
 | | 瀏覽器錯誤、Web Vitals | Grafana Faro Web SDK（前端重構時加入） | 同左 |
 | | 伺服器端（Next.js）錯誤與追蹤 | `@vercel/otel` 以 OTLP 送 Grafana Cloud（需確認 Hobby 方案可用） | 同左 |
 | 後端 | 可用性 | Synthetic Monitoring 打 `/readyz` | 同左 |
-| | 指標 | 程式以 OTLP 主動推送（Prometheus registry → OpenTelemetry bridge），**不從外部抓取**，避免喚醒休眠中的服務（見 §4.1） | EC2 上的 Grafana Alloy 在 compose 內網抓 `/metrics` |
+| | 指標 | Grafana Cloud 代管抓取（Metrics Endpoint）每分鐘以 `METRICS_BEARER_TOKEN` 抓 `https://<demo 後端>/metrics` | EC2 上的 Grafana Alloy 在 compose 內網抓 `/metrics` |
 | | log | 程式以 OTLP 送出（slog → OpenTelemetry log bridge），stdout 照常輸出供 Render 後台查看 | Alloy 讀 Docker 容器 stdout（可收到 panic 與啟動失敗），不啟用 OTLP log |
 | | 追蹤 | OTLP 直送 Grafana Cloud | 同左 |
 | PostgreSQL（Supabase） | 可用性 | 後端指標 `postgres_available` | 同左 |
@@ -41,7 +41,7 @@
 說明：
 
 - **Vercel 的 Drains（log、trace）只有 Pro 以上方案提供**，Hobby 沒有，因此前端不走 Drains，改用 Faro 與 `@vercel/otel`。前端尚未重構，前端的接入在重構時實作。
-- Demo 的後端在 Render 上無法跑 Alloy，所以指標、log、追蹤都由程式主動以 OTLP 推送。推送是對外連線，不算進站流量，不會讓 Render 服務保持喚醒。
+- Demo 的後端在 Render 上無法跑 Alloy，所以指標改由 Grafana Cloud 從外部抓（bearer token 保護），log 與追蹤由程式主動以 OTLP 推送。
 - Demo 的 log 走 OTLP，程式崩潰前最後幾筆可能沒送出；遇到這種情況到 Render 後台看 stdout。
 - 正式環境在 `deploy/compose.yaml` 加一個 `alloy` 服務，設定檔放 `deploy/alloy/config.alloy`，並以 `external_labels` 補上 `env="production"`。`/metrics` 不對外公開，反向代理不轉送該路徑。
 
@@ -52,27 +52,32 @@
 | 檢查 | 目標 | 頻率 | 判定 |
 |---|---|---|---|
 | `demo-frontend` | Demo 前端首頁 | 5 分鐘 | HTTP 200 |
-| `demo-backend` | Demo 後端 `/readyz` | **1 小時** | HTTP 200（`/readyz` 會 ping PostgreSQL）；逾時設定要能容忍約 1 分鐘的冷啟動 |
+| `demo-backend` | Demo 後端 `/readyz` | 5 分鐘 | HTTP 200（`/readyz` 會 ping PostgreSQL） |
 | `production-frontend` | 正式前端首頁 | 2 分鐘 | HTTP 200 |
 | `production-backend` | 正式後端 `/readyz` | 2 分鐘 | HTTP 200 |
 
 - 每個檢查從 1 個亞洲區探測點執行，並設定 `env`、`service` 標籤。
-- 執行次數估算：Demo 前端 8,640 + Demo 後端 720 + 正式 2 × 21,600 ≈ 每月 5.3 萬次，在免費額度 10 萬次內（見 §8）。
-- `demo-backend` 每小時打一次 `/readyz`，同時讓 Supabase 免費專案保持活躍（Supabase 只要求每天有少量資料庫請求），取代 [10](10-deployment-environments.md) 原本規劃的 GitHub Actions 排程。
+- 執行次數估算：Demo 2 × 8,640 + 正式 2 × 21,600 ≈ 每月 6 萬次，在免費額度 10 萬次內（見 §8）。
+- `demo-backend` 每 5 分鐘打一次 `/readyz`，同時讓 Supabase 免費專案保持活躍，取代 [10](10-deployment-environments.md) 原本規劃的 GitHub Actions 排程。
 
-### 4.1 避免用完 Render 免費時數
+### 4.1 Render 免費時數：Demo 後端一直保持喚醒
 
-Render 每個 workspace 每月 750 小時免費時數；用完後**所有免費 Web Service 會停到下個月 1 日**。服務休眠時不計時數，閒置 15 分鐘就會休眠。如果每 15 分鐘內就有外部請求，服務會一直醒著，一個月約用掉 744 小時，幾乎用滿。因此：
+Render 每個 workspace 每月 750 小時免費時數，每月 1 日重置；用完後**所有免費 Web Service 會停到下個月 1 日**。服務閒置 15 分鐘會休眠，休眠不計時數。
 
-| 做法 | 說明 |
-|---|---|
-| 外部檢查間隔拉長到 1 小時 | 每次檢查喚醒約 1 分鐘冷啟動 + 15 分鐘閒置，一天約 6.4 小時、一個月約 200 小時（不含真實使用者） |
-| Demo 不從外部抓 `/metrics` | 改由程式推送 OTLP；推送只在服務醒著時發生，不會喚醒服務 |
-| Demo workspace 只放這一個免費 Web Service | 時數以 workspace 計算，其他免費服務會一起消耗 |
-| 加一條時數告警 | 服務醒著時才會推送指標，因此以「本月有收到 Demo 後端指標的分鐘數」估算喚醒時數，超過 600 小時發 warning；同時定期看 Render 後台的用量頁 |
-| 時數快用完時 | 暫停 `demo-backend` 檢查，或把間隔再拉長；必要時升級為付費方案 |
+Demo 採用「一直保持喚醒」：每 5 分鐘的外部檢查與每分鐘的指標抓取讓服務不休眠，使用者不會碰到冷啟動，告警約 10～15 分鐘內送達。
 
-代價：Demo 後端掛掉時，最慢要等兩次檢查（約 2 小時）才會告警；Demo 的即時狀態以真實使用為準。
+| 月份 | 平均每天可用 | 一直喚醒的用量 | 剩餘緩衝 |
+|---|---|---|---|
+| 31 天 | 750 ÷ 31 ≈ 24.19 小時 | 744 小時 | 6 小時 |
+| 30 天 | 750 ÷ 30 = 25 小時 | 720 小時 | 30 小時 |
+| 28 天 | 750 ÷ 28 ≈ 26.8 小時 | 672 小時 | 78 小時 |
+
+規則：
+
+- **Demo 的 Render workspace 只能有這一個免費 Web Service**（含暫時性的預覽或測試服務）；時數以 workspace 計算，多一個服務就會超過。
+- 每月初到 Render 後台的用量頁確認上月用量與本月剩餘時數。
+- 需要第二個免費服務時，先改回「讓 Demo 後端可以休眠」的做法（外部檢查拉長到 1 小時、指標改由程式推送），或把該服務放到另一個 workspace。
+
 - 不需要公開狀態頁；日後需要時再評估（例如 UptimeRobot 免費狀態頁，或 Grafana 公開儀表板）。
 
 ## 5. 總覽儀表板「OneShort 總覽」
@@ -98,7 +103,7 @@ Render 每個 workspace 每月 750 小時免費時數；用完後**所有免費 
 
 | 規則 | 條件 | 持續時間 | 嚴重度 |
 |---|---|---|---|
-| 服務無法連線 | Synthetic Monitoring `probe_success == 0`（frontend、backend） | 正式 4 分鐘；Demo 前端 15 分鐘、Demo 後端連續 2 次檢查失敗 | critical（正式）／warning（Demo） |
+| 服務無法連線 | Synthetic Monitoring `probe_success == 0`（frontend、backend） | 正式 4 分鐘；Demo 10 分鐘（連續 2 次檢查失敗） | critical（正式）／warning（Demo） |
 | PostgreSQL 無法連線 | `postgres_available == 0`（含 Supabase 專案暫停） | 2 分鐘 | critical |
 | Redis 無法連線 | `redis_available == 0` | 5 分鐘 | warning（推播暫停，資料不受影響） |
 | 5xx 比例過高 | 5 分鐘內 5xx 比例：正式 > 1%，Demo > 5% | 5 分鐘 | critical |
@@ -107,8 +112,7 @@ Render 每個 workspace 每月 750 小時免費時數；用完後**所有免費 
 | 資料庫連線池吃緊 | 連線池使用率 > 80% | 5 分鐘 | warning |
 | API 變慢 | P95 延遲 > 1 秒 | 10 分鐘 | warning |
 | 錯誤 log 激增 | 5 分鐘內後端 `level=ERROR` log > 20 筆 | 立即 | warning |
-| 監控資料中斷 | 後端指標超過 10 分鐘沒有新資料 | 10 分鐘 | critical；**只用於正式**（Demo 休眠時本來就沒有資料） |
-| Render 時數將用完 | Demo 本月估算喚醒時數 > 600 小時 | 立即 | warning（只用於 Demo） |
+| 監控資料中斷 | 後端指標超過 10 分鐘沒有新資料 | 10 分鐘 | critical（正式）／warning（Demo） |
 | 前端錯誤激增 | Faro 回報的 JS 錯誤明顯增加（門檻接入後再定） | 10 分鐘 | warning |
 
 ### 6.1 Telegram 通知
@@ -135,10 +139,10 @@ Render 每個 workspace 每月 750 小時免費時數；用完後**所有免費 
 | | log | 每月 50 GB | 小規模，遠低於額度 |
 | | 追蹤 | 每月 50 GB | 需要時以取樣率控制 |
 | | 保留期 | 指標、log、追蹤皆 14 天 | 足以排查近期問題 |
-| | Synthetic Monitoring | 每月 100k 次 API 檢查、10k 次瀏覽器檢查 | 約 5.3 萬次 API 檢查（§4） |
+| | Synthetic Monitoring | 每月 100k 次 API 檢查、10k 次瀏覽器檢查 | 約 6 萬次 API 檢查（§4） |
 | | Frontend Observability（Faro） | 每月 50k sessions、10k replay sessions | 視流量 |
 | | 使用者 | 3 位活躍使用者 | 1 位 |
-| Render | 免費 Web Service 時數 | 每個 workspace 每月 750 小時；用完後所有免費服務停到下個月；每月 1 日重置、不累積 | 約 200 小時（§4.1） |
+| Render | 免費 Web Service 時數 | 每個 workspace 每月 750 小時；用完後所有免費服務停到下個月；每月 1 日重置、不累積 | 一直喚醒：31 天月份 744 小時（剩 6 小時），見 §4.1 |
 | | 休眠 | 15 分鐘沒有進站流量即休眠，喚醒約 1 分鐘；休眠不計時數 | — |
 | | log stream | 免費 Web Service 支援 | 不使用（Grafana Cloud 不直接收 syslog） |
 | Supabase | 專案暫停 | 7 天內活動量低就暫停；每天少量資料庫請求即足夠；暫停後 1 年內可恢復，資料與設定保留 | 每小時一次 `/readyz` |
@@ -151,7 +155,7 @@ Render 每個 workspace 每月 750 小時免費時數；用完後**所有免費 
 **仍需確認**：
 
 - Vercel Hobby 方案下，`@vercel/otel` 能否把伺服器端追蹤送到 Grafana Cloud（官方 Drains 頁面未提及，前端重構時實測）。
-- Synthetic Monitoring 檢查頻率可設定的最長間隔是否涵蓋 1 小時；不行時改用最長允許間隔，並重算 §4.1 的時數。
+- Grafana Cloud 免費方案能否使用 Metrics Endpoint 代管抓取（每分鐘抓 Demo 後端 `/metrics`）；不行時改由程式以 OTLP 推送指標（需新增 Prometheus → OpenTelemetry bridge 依賴，並寫 ADR）。
 - Render 免費 Web Service 是否支援 pre-deploy 指令（官方免費方案頁面未提及）。
 
 來源：[Render 免費方案](https://render.com/docs/free)、[Grafana Cloud 價格](https://grafana.com/pricing/)、[Supabase 專案暫停](https://supabase.com/docs/guides/platform/free-project-pausing)、[Supabase 價格](https://supabase.com/pricing)、[Supabase Metrics API](https://supabase.com/docs/guides/telemetry/metrics)、[Vercel Drains](https://vercel.com/docs/drains)、[Vercel Hobby 方案](https://vercel.com/docs/plans/hobby)。
