@@ -21,13 +21,18 @@
 | [ADR-DRAFT-06](ADR-DRAFT-06-contract-first-openapi.md) | OpenAPI 契約優先與 problem+json | 全 API |
 | [ADR-DRAFT-07](ADR-DRAFT-07-read-time-join-and-raw-text.md) | 不複製角色資料、純文字原樣儲存 | 全系統 |
 | [ADR-DRAFT-08](ADR-DRAFT-08-deployment-environments.md) | Demo 與正式環境的部署平台 | 部署、設定 |
-| [ADR-DRAFT-09](ADR-DRAFT-09-two-tier-testing.md) | 測試分兩層：介面層 fake 單元測試 + testcontainers 整合測試 | 全系統測試 |
+| [ADR-DRAFT-09](ADR-DRAFT-09-two-tier-testing.md) | 測試分兩層：介面層 fake 單元測試 + 真資料庫整合測試 | 全系統測試 |
 | [ADR-DRAFT-10](ADR-DRAFT-10-observability-grafana-cloud.md) | 監控集中到 Grafana Cloud，告警送 Telegram | platform/observability、部署 |
 | [ADR-DRAFT-11](ADR-DRAFT-11-security-testing-pipeline.md) | 合併前資安測試分層，決定性檢查必過、AI 檢查輔助 | CI、全系統測試 |
 
 ## 新增 ADR 的時機
 
-依新 repo `AGENTS.md`：任何在兩個以上可行方案間做取捨的決定、任何偏離本目錄既有 ADR 的變更、新增依賴、新增模組、新增排程工作類型、改變鎖順序，都要寫 ADR。推翻既有 ADR 時，舊的標記 Superseded 並連到新的，不直接改寫。
+完整準則見 [framework/13 §10](../framework/13-conventions.md#10-什麼時候要比較方案寫-adr)。摘要：
+
+- **要寫 ADR**：偏離既有模式、新增依賴、新增模組、新增一種基礎設施（例如 scheduler 新增「常駐工作」這種**類型**）、改變鎖順序、推翻既有 ADR。
+- **不用寫 ADR**：照既有模式或參照索引實作；新增**一個**排程工作（只要登記到 framework/06 §4.3）；小型慣例（寫進 framework/13）。
+
+推翻既有 ADR 時，舊的標記 Superseded 並連到新的，不直接改寫。
 
 ## 格式
 

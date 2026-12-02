@@ -1,0 +1,44 @@
+# The only production deployment descriptor (docs/framework/09 §6), run on AWS EC2
+# (docs/framework/10 §3). PostgreSQL is NOT here: DB_URL in .env.production points to
+# Supabase through its session pooler (never the transaction pooler, port 6543).
+# Grafana Alloy for monitoring is added with roadmap 7.8 (docs/framework/11 §3).
+# Current scale: one `oneshort all` + Redis. To scale out, run the same image as `api`
+# (N replicas behind a load balancer) and `worker` (1–2 replicas).
+#
+# Usage: docker compose -f deploy/compose.yaml --env-file .env.production up -d
+# Deploy order: migrate → seed-catalog → app (the one-shot services below run first).
+
+services:
+  # Redis is disposable (no AOF): pub/sub, rate limiting and presence from Phase 1–2 on.
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru", "--appendonly", "no", "--save", ""]
+
+  migrate:
+    image: ${ONESHORT_IMAGE:?set ONESHORT_IMAGE}
+    command: ["migrate", "up"]
+    env_file: .env.production
+
+  seed-catalog:
+    image: ${ONESHORT_IMAGE}
+    command: ["seed-catalog"]
+    env_file: .env.production
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  app:
+    image: ${ONESHORT_IMAGE}
+    command: ["all"]
+    restart: unless-stopped
+    env_file: .env.production
+    ports:
+      - "8080:8080"
+    stop_grace_period: 30s
+    depends_on:
+      seed-catalog:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+

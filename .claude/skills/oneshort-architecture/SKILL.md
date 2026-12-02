@@ -9,9 +9,11 @@ description: OneShort Server（新後端）的架構與程式框架規範。在�
 
 ## 0. 開工前
 
-1. 讀 `AGENTS.md` 的鐵則（15 條）。
-2. 確認業務行為：`docs/legacy-specs/` → `docs/design/08-intentional-changes-and-migration.md`（刻意變更清單）→ 對應模組的 `docs/design/0X-*.md`。三者都沒寫到的行為，**先問使用者**，不要自己發明。
-3. 查 `docs/adr/` 是否有相關決策。
+1. 照 `AGENTS.md` §2 的工作階段流程：roadmap → progress log 最後 3 筆 → 確認該階段的待確認問題已決定。
+2. 讀 `AGENTS.md` 的鐵則（15 條）、`docs/framework/13-conventions.md`（細部慣例）。
+3. 在 `docs/framework/14-reference-index.md` 找最接近的參照檔案，**照它的結構與寫法做**。
+4. 確認業務行為：`docs/legacy-specs/` → `docs/design/08-intentional-changes-and-migration.md`（刻意變更清單）→ 對應模組的 `docs/design/0X-*.md`。三者都沒寫到的行為，**先問使用者**，不要自己發明。
+5. 查 `docs/adr/` 是否有相關決策。
 
 ## 1. 這段程式碼放哪裡？
 
@@ -57,12 +59,12 @@ description: OneShort Server（新後端）的架構與程式框架規範。在�
 7. `s.publish(ctx, tx, agg.PullEvents())`（通知 + outbox）
 8. 組回傳 View
 
-全部在**一個** `s.tx.Run` 內。callback 內不呼叫 Redis／HTTP，回傳值最後才賦值（callback 可能被重試）。
+全部在**一個** `s.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {...})` 內，callback 裡一律用 callback 收到的 `ctx`（巢狀交易會回 `db.ErrNestedTx`）。callback 內不呼叫 Redis／HTTP，回傳值最後才賦值（callback 可能被重試）。參照：`internal/catalog/app/seed_catalog.go`。
 
 ### 2.3 新增資料表、欄位、索引
 
-1. 新的 goose migration（`db/migrations/NNNNN_<描述>.sql`，有 Up 與 Down），放在擁有者模組的 schema。
-2. 列舉用 `text + CHECK`，文字用 `CHECK (char_length(col) <= N)`，約束明確命名。
+1. 新的 goose migration（`db/migrations/<YYYYMMDDHHMMSS>_<描述>.sql`，用 `goose create` 產生，有 Up 與 Down），放在擁有者模組的 schema；不修改已合併的 migration。
+2. 列舉用 `text + CHECK`，文字用 `CHECK (char_length(col) <= N)`；每個約束與索引都要具名，後綴 `_pk/_fk/_uq/_ck/_ex/_idx`（archcheck 檢查）。
 3. 不變量能用約束就用約束（部分唯一索引、可延遲約束、外鍵）。
 4. 列表查詢要有索引，PR 附 `EXPLAIN`。
 5. 跨模組要讀這張表？發布 `<名稱>_v` view，並在該模組 design 文件登記欄位。
@@ -86,7 +88,11 @@ description: OneShort Server（新後端）的架構與程式框架規範。在�
 
 ### 2.6 跨模組呼叫
 
-1. 在被呼叫模組的 `api.go` 加方法（寫入或會上鎖的方法第二參數 `db.Tx`，上鎖的方法名稱以 `Lock` 開頭；不上鎖的讀取方法用 `db.Querier`）。
+1. 在被呼叫模組的 `api.go` 加方法，命名與參數依 `docs/framework/13-conventions.md §3`：
+   - 讀取用 `Get`／`Find`／`List`／`Count`／`Has` 開頭，參數 `db.Querier`。「可能不存在」用 `Find…` 回傳 `(值, found, err)`，不要用錯誤表示不存在。
+   - 上鎖用 `Lock…`，參數 `db.Tx`。
+   - 寫入可用任意動詞，參數 `db.Tx`。
+   - 參照：`internal/catalog/api.go`。
 2. 在 `module/api_impl.go` 委派給 app。
 3. 呼叫方在 `module.Peers` 加依賴，組裝根 `Wire` 注入。
 4. 更新被呼叫模組 design 文件的公開介面表與 `docs/design/01-system-architecture.md §4` 相依表。
@@ -116,11 +122,11 @@ description: OneShort Server（新後端）的架構與程式框架規範。在�
 | 讀取副本、列表快取、強制讀主庫標記 | 單一主庫；要加快取先寫 ADR 附量測 |
 | `time.Now()`、寫死 `Asia/Taipei` | 注入的 clock、`kernel/gamecalendar` |
 | 回傳 `err.Error()` 給客戶端 | `apperr` + 日誌記 cause |
-| 用 sqlmock／miniredis／redismock 測試 | 業務分支：介面層手寫 fake 的單元測試；鎖、約束、並發：testcontainers 整合測試 |
+| 用 sqlmock／miniredis／redismock 測試 | 業務分支：介面層手寫 fake 的單元測試；鎖、約束、並發：真資料庫整合測試（`testkit.NewDB(t)`，`ONESHORT_TEST_POSTGRES_URL`） |
 | 為了一個情境加特例旗標 | 回到 domain 模型或 policy 找正確抽象，必要時寫 ADR |
 | 每次修補寫一份 review 文件放 repo | 決策寫 ADR，驗證紀錄放 PR |
 
-## 4. 送出前審查清單
+## 4. 送出前審查清單（先跑 `make check`）
 
 - [ ] 行為有依據（legacy-specs 或刻意變更清單），沒有自行發明
 - [ ] 檔案放在正確的模組與層；沒有違反相依表（`make lint` 通過）
@@ -132,4 +138,5 @@ description: OneShort Server（新後端）的架構與程式框架規範。在�
 - [ ] 測試：domain 單元 + app 單元（fake；授權失敗、驗證失敗）+ app 整合（成功、並發）
 - [ ] design 文件、工作清單、相依表已同步；有取捨就有 ADR
 - [ ] 回報中標註是否影響前端契約
+- [ ] roadmap 已勾選、progress log 已追加、新慣例與參照已寫進 framework/13、14
 - [ ] **開 PR 前**已跑 `/security-review`、處理完發現，並在 PR 描述的 `## Security review` 區段記錄結果（`AGENTS.md` §9）

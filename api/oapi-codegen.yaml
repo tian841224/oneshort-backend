@@ -1,0 +1,13 @@
+# 產生 internal/apigen：HTTP models + strict server 介面 + 內嵌 spec（供契約中介層使用）
+package: apigen
+output: internal/apigen/apigen.gen.go
+generate:
+  models: true
+  std-http-server: true
+  strict-server: true
+  embedded-spec: true
+output-options:
+  skip-prune: true
+  # nullable 欄位產生 nullable.Nullable[T]，可區分「沒給／給 null／給值」；
+  # httpapi 以 httpx.OptionalFrom 轉成 opt.Optional[T]（docs/framework/05 §2）
+  nullable-type: true

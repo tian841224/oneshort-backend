@@ -27,7 +27,7 @@ OneShort 遊戲組隊平台的新後端：以與舊後端（`oneshort-backend`�
 | 隊伍 | [design/03-party](docs/design/03-party.md) |
 | 公會與配對 | [design/04-guild](docs/design/04-guild.md) |
 | 即時推播、通知、聊天 | [design/05-realtime-notification-chat](docs/design/05-realtime-notification-chat.md) |
-| 攻略、管理後台、統計、OCR、參照資料 | [design/06-supporting-modules](docs/design/06-supporting-modules.md) |
+| 攻略、管理後台、統計、參照資料 | [design/06-supporting-modules](docs/design/06-supporting-modules.md) |
 | 完整 API 清單與舊端點對照 | [design/07-api-surface](docs/design/07-api-surface.md) |
 | 刻意行為變更、資料搬遷與切換 | [design/08-intentional-changes-and-migration](docs/design/08-intentional-changes-and-migration.md) |
 | 技術選型 | [framework/01-tech-stack](docs/framework/01-tech-stack.md) |
@@ -41,6 +41,10 @@ OneShort 遊戲組隊平台的新後端：以與舊後端（`oneshort-backend`�
 | 設定、觀測、部署 | [framework/09-operations](docs/framework/09-operations.md) |
 | 部署環境規劃（Demo／正式） | [framework/10-deployment-environments](docs/framework/10-deployment-environments.md) |
 | 監控、儀表板與告警 | [framework/11-observability](docs/framework/11-observability.md) |
+| 資安測試與 CI 資安關卡 | [framework/12-security-testing](docs/framework/12-security-testing.md) |
+| 細部慣例（命名、錯誤、Git） | [framework/13-conventions](docs/framework/13-conventions.md) |
+| 參照索引（照著寫的範例） | [framework/14-reference-index](docs/framework/14-reference-index.md) |
+| 開發順序與進度 | [roadmap](docs/roadmap.md)、[progress log](docs/progress/log.md) |
 | 決策紀錄 | [adr/README](docs/adr/README.md) |
 
 | 舊系統業務規格（唯讀基準） | [legacy-specs/README](docs/legacy-specs/README.md) |

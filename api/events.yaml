@@ -1,0 +1,17 @@
+openapi: 3.0.3
+info:
+  title: OneShort realtime events
+  version: 3.0.0
+  description: |
+    即時事件 `data` 的唯一契約（產生 internal/eventgen）。
+    - schema 名稱 = 事件類型的 PascalCase，例如 party.member_joined → PartyMemberJoined。
+    - 內容規則見 docs/design/05 §2.3：ID + revision + 前端不打 REST 就無法顯示的最少欄位，不放敏感資料。
+    - 本檔不得 $ref api/openapi.yaml；需要的列舉在這裡重新定義，值必須相同（archcheck 比對同名列舉）。
+    - 事件隨模組實作逐步加入；每加一個事件，同步更新 docs/design/05 §5 的事件清單。
+paths: {}
+components:
+  schemas:
+    SystemResync:
+      type: object
+      description: system.resync — 客戶端必須重新訂閱並以 REST 重新讀取目前畫面資料
+      properties: {}

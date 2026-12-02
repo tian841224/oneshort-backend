@@ -1,6 +1,6 @@
 # 框架 03 — 模組內部結構與相依規則
 
-每個業務模組（identity、catalog、party、guild、guide、messaging、moderation、stats、ocr）都**完全相同**的結構。以 party 為例：
+每個業務模組（identity、catalog、party、guild、guide、messaging、moderation、stats）都**完全相同**的結構。以 party 為例（實際可照抄的參考實作是 `internal/catalog/`，見 [14 參照索引](14-reference-index.md)）：
 
 ```text
 internal/party/
@@ -14,7 +14,7 @@ internal/party/
 ├── store/            # package store：資料存取；把 sqlcgen 的列轉成 domain 物件或 ports 的讀取模型
 │   └── sqlcgen/      # sqlc 產物（禁止手改）
 ├── httpapi/          # package httpapi：實作 apigen 介面中屬於本模組的 operation
-└── jobs/             # package jobs：本模組的排程工作
+└── jobs/             # package jobs：本模組的排程工作（沒有工作的模組不建這個目錄）
 ```
 
 ## 1. 相依方向（CI 會檢查，違反即失敗）
@@ -63,7 +63,9 @@ type API interface {
     // 在呼叫者的交易內執行的方法，第二個參數一律是 db.Tx。
     CreateGuildParties(ctx context.Context, tx db.Tx, guildID uuid.UUID, plans []GuildPartyPlan) ([]uuid.UUID, error)
     // 只讀方法接受 db.Querier（pool 或 tx 皆可）。
-    MemberCapabilities(ctx context.Context, q db.Querier, partyID uuid.UUID, p principal.Principal) (Capabilities, error)
+    GetMemberCapabilities(ctx context.Context, q db.Querier, partyID uuid.UUID, p principal.Principal) (Capabilities, error)
+    // 「可能不存在」用 Find…，回傳 (值, found, err)；不存在不是錯誤，由呼叫方決定要回哪個錯誤碼。
+    FindPartySummary(ctx context.Context, q db.Querier, partyID uuid.UUID) (PartySummary, bool, error)
 }
 
 type GuildPartyPlan struct { /* 只含資料欄位，不含方法 */ }
@@ -72,8 +74,11 @@ type GuildPartyPlan struct { /* 只含資料欄位，不含方法 */ }
 規則：
 - DTO 只有資料欄位，不得暴露 domain 型別。
 - 會寫入或**會上鎖**的方法，第二個參數必為 `db.Tx`；會上鎖的讀取方法名稱以 `Lock` 開頭（例如 `LockCharacterForAction`、`LockMemberRole`）。
-- 不上鎖的只讀方法第二個參數為 `db.Querier`（pool 或 tx 皆可），名稱用 `Get`／`Find`／`List`／`Count`。
-- 跨模組呼叫**不得**自行開新交易。
+- 不上鎖的只讀方法第二個參數為 `db.Querier`（pool 或 tx 皆可），名稱用 `Get`／`Find`／`List`／`Count`／`Has`。
+  - `Get…`：資源必須存在；不存在或不能用時回 `apperr`，呼叫方原樣往上傳。
+  - `Find…`：可能不存在；回傳 `(值, found, err)`，`err` 只代表非預期的失敗。
+  - 參照：`internal/catalog/api.go`。完整命名表見 [13 §3](13-conventions.md#3-方法命名)。
+- 跨模組呼叫**不得**自行開新交易（在別人的交易內呼叫 `TxRunner.Run` 會回 `db.ErrNestedTx`）。
 
 ### 2.2 domain：純業務規則
 
@@ -105,17 +110,19 @@ func (p *Party) PullEvents() []Event                               // 取出並�
 
 ```go
 // internal/party/store/store.go
-type Store struct{}
+type Store struct{}   // 無狀態，零值即可用
 
-func (Store) GetPartyForUpdate(ctx context.Context, q db.Querier, id uuid.UUID) (*domain.Party, error)
-func (Store) SaveParty(ctx context.Context, q db.Querier, p *domain.Party) error
+func (Store) GetPartyForUpdate(ctx context.Context, tx db.Tx, id uuid.UUID) (*domain.Party, error)
+func (Store) FindParty(ctx context.Context, q db.Querier, id uuid.UUID) (*domain.Party, bool, error)
+func (Store) SaveParty(ctx context.Context, tx db.Tx, p *domain.Party) error
 func (Store) ListPublicParties(ctx context.Context, q db.Querier, f ports.ListFilter) ([]ports.PartyRow, string, error) // 讀取模型
 
 var _ ports.Store = Store{} // 編譯期確認實作了 app 需要的介面
 ```
 
 規則：
-- 每個方法第一個參數 `ctx`，第二個 `q db.Querier`（由呼叫者決定是 pool 還是 tx）。Store 本身不持有連線、不開交易。
+- 每個方法第一個參數 `ctx`；第二個參數：只讀用 `q db.Querier`（由呼叫者決定是 pool 還是 tx），上鎖或寫入用 `tx db.Tx`（型別上保證在交易內）。Store 本身不持有連線、不開交易。
+- 非預期錯誤包上方法名：`fmt.Errorf("party.store.SaveParty: %w", err)`。可預期的約束違反用 `db.IsUniqueViolation(err, "<約束名>")` 等函式判斷，轉成 domain 錯誤。
 - 只做「資料列 ↔ domain 物件／讀取模型」轉換，不含業務判斷。讀取模型與查詢條件型別定義在 `app/ports`，不定義在 store。
 - 找不到資料時回 domain 定義的 NotFound 錯誤（例如 `domain.ErrPartyNotFound`），不回 `pgx.ErrNoRows`。
 - 寫入整個聚合：`SaveParty` 以 `revision` 條件更新根列，並同步席位與成員（聚合很小：最多 6 格）。
@@ -127,8 +134,9 @@ var _ ports.Store = Store{} // 編譯期確認實作了 app 需要的介面
 ```go
 // internal/party/app/review_application.go
 func (s *Service) ReviewApplication(ctx context.Context, p principal.Principal, in ReviewApplicationInput) (ApplicationView, error) {
+    // 0. 解析與驗證輸入（in 只有基本型別，呼叫 domain.Parse… 轉成 domain 值）
     var out ApplicationView
-    err := s.tx.Run(ctx, func(tx db.Tx) error {
+    err := s.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {   // callback 內一律用這個 ctx
         // 1. 無鎖讀取，找出要鎖的鍵
         // 2. 依全域鎖順序上鎖（framework/04 §5）
         // 3. 重新讀取，驗證前提沒變
@@ -136,7 +144,7 @@ func (s *Service) ReviewApplication(ctx context.Context, p principal.Principal, 
         // 5. 呼叫 domain 方法
         // 6. store.Save…
         // 7. s.publish(ctx, tx, party.PullEvents())  → 通知 + outbox
-        // 8. 組出回傳的 View
+        // 8. 組出回傳的 View，最後一步才賦值給 out（callback 遇到序列化衝突會重跑）
         return nil
     })
     return out, err
@@ -168,9 +176,10 @@ type Service struct {
 ```
 
 規則：
-- 寫入用例：**整個用例恰好一個** `s.tx.Run`；不得巢狀、不得在 callback 外再寫資料。
+- 寫入用例：**整個用例恰好一個** `s.tx.Run`；不得巢狀（會回 `db.ErrNestedTx`）、不得在 callback 外再寫資料。可照抄的現成範例：`internal/catalog/app/seed_catalog.go`；八步驟的完整範例由 roadmap 項目 1.3 提供。
 - 查詢用例：直接用 pool 呼叫 store 讀取方法；需要多個查詢看到同一快照時用 `s.tx.RunReadOnly`。
-- 輸入型別 `XxxInput`、輸出型別 `XxxView`，定義在同一檔案；不得使用 `apigen` 型別。
+- 輸入型別 `XxxInput`、輸出型別 `XxxView`，定義在同一檔案；不得使用 `apigen` 型別。Input 只用基本型別與 `opt.Optional`，由 app 呼叫 domain 的 `Parse…` 轉換（httpapi 不 import domain）。
+- `Service` 在 `app/service.go`，以 `NewService(...)` 建立，依賴全部必填。
 - 授權在 app 的交易內做（讀事實 → domain policy），**不在 httpapi 做**。
 - `app/events.go` 是本模組唯一把領域事件翻成「通知 + 即時事件」的地方。
 
@@ -180,12 +189,15 @@ type Service struct {
 // internal/party/httpapi/handler.go
 type Handler struct{ svc *app.Service }
 
+func NewHandler(svc *app.Service) *Handler { return &Handler{svc: svc} }
+
 func (h *Handler) ReviewApplication(ctx context.Context, req apigen.ReviewApplicationRequestObject) (apigen.ReviewApplicationResponseObject, error) {
-    out, err := h.svc.ReviewApplication(ctx, principal.From(ctx), toReviewInput(req))
+    // principal.From 沒有登入時回匿名 Principal；需要登入的 operation 已由 x-access 擋下
+    out, err := h.svc.ReviewApplication(ctx, principal.From(ctx), reviewApplicationInputFrom(req))
     if err != nil {
         return nil, err // 由中央錯誤處理轉成 problem+json
     }
-    return apigen.ReviewApplication200JSONResponse(toApplicationDTO(out)), nil
+    return apigen.ReviewApplication200JSONResponse(toApplication(out)), nil
 }
 ```
 
@@ -197,8 +209,9 @@ func (h *Handler) ReviewApplication(ctx context.Context, req apigen.ReviewApplic
 // internal/party/module/module.go
 // New 內建立 store.Store{}，以 ports.Store 注入 app.Service；app 不知道實作是誰。
 type Deps struct {        // 只放 platform 元件
-    DB     *db.Pool
+    Pool   *db.Pool
     Tx     db.TxRunner
+    Logger *slog.Logger    // New 內加上 slog.String("module", "party") 再交給 app
     Outbox outbox.Writer
     Clock  clock.Clock
     Crypto crypto.Keyring

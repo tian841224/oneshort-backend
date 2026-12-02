@@ -1,0 +1,71 @@
+# 工作紀錄（只能在檔尾追加，不得修改既有紀錄）
+
+每個工作階段（session）結束前追加一筆。新的 session 開工時讀**最後 3 筆**，就知道做到哪裡、留下什麼決定、下一步是什麼。
+
+格式：
+
+```markdown
+## YYYY-MM-DD — <roadmap 項目編號與名稱>
+- 分支／PR：
+- 完成：
+- 未完成／已知限制：
+- 做了哪些小型決定（已寫進哪份文件）：
+- 下一步：
+```
+
+---
+
+## 2026-12-01 — Phase 0 地基（0.1–0.6）
+
+- **分支／PR**：`claude/sleepy-fermi-lsjuua` → `develop`
+- **完成**：
+  - 工具鏈、platform 套件、testkit、catalog 參考模組、品質關卡（golangci-lint、archcheck、redocly、CI）、部署描述。
+  - 本機實測：單元與整合測試在 `-race` 下全綠、lint 0 issue、archcheck ok、redocly 通過；`oneshort migrate up` → `seed-catalog` → `all` 可啟動，`/readyz` ok，SIGTERM 能正常關機。
+- **未完成／已知限制**：
+  - Phase 0 刻意不含的 platform 元件，見 roadmap 的表格。
+  - 本機沒有 Docker，所以 Dockerfile 的 image build 只在 CI 驗證。
+- **做了哪些小型決定（已寫進文件）**：
+  - **測試資料庫**：用環境變數 `ONESHORT_TEST_POSTGRES_URL` 指向 PostgreSQL，加上模板資料庫，取代 testcontainers（framework/01、08）。
+  - **migration 命名**：改用 14 碼時間戳記，避免平行分支撞號（framework/04）。
+  - **約束與索引命名**：統一用後綴 `_pk/_fk/_uq/_ck/_ex/_idx`，由 archcheck 檢查（framework/04）。
+  - **交易 callback**：簽名改成 `func(ctx, tx)`，用以偵測巢狀交易（framework/03、04）。
+  - **跨模組查詢**：查不到的情況一律用 `Find*` 回傳 `(值, found, err)`，不用錯誤表示（framework/03）。
+  - **httpapi 與 domain 分離**：httpapi 不 import domain；app 的 Input 用基本型別，由 app 解析成 domain 值（framework/03、10）。
+  - **地圖主鍵**：catalog 地圖改用目錄自行指派的穩定 `id`，遊戲內的 `game_map_id` 不唯一。原因是舊資料有 7 個遊戲地圖 ID 重複（design/06）。
+  - **地區名稱錯字**：資料中「路德ers湖」的錯字先保留，列為 Q22。
+- **文件審查（同一個工作階段）**：
+  - 商業規則缺口整理成 design/00 §5 的 Q6–Q22，每題附預設做法與擋住的階段。
+  - framework 01–10 對齊 Phase 0 實作（工具版本、目錄樹、交易簽名、命名後綴、testkit、CI、設定）。
+  - 跨模組方法改成統一動詞（`GetMemberCapabilities`、`ListForAdmin`、`Find*`／`Has*` 等）。
+  - 補上設計細節：Discord state 綁定 login／link 用途、快速登入升級用請求內的角色資料、封禁檢查範圍、軟刪除角色在隊伍中的規則、一般隊伍只能走申請、moderation 的合併鉤子、WebSocket 自動訂閱、匯入保留 UUID。
+  - 新增的預設值（待使用者確認）：匿名 WebSocket 同 IP 20 條（C31、`ws_anonymous`）；Q7 加上「代碼登入時目前角色同時設為主角色」。
+  - 舊 repo 的 `data_flow.md`、`features.md` 補進 `legacy-specs/`。
+- **下一步**：使用者確認 Q6–Q8 後，開始 Phase 1 項目 1.1。
+
+## 2026-12-02 — 確認待確認事項 Q6–Q22（文件）
+
+- **分支／PR**：`claude/sleepy-fermi-lsjuua` → `develop`（tian841224/oneshort-server#1）
+- **完成**：Q6–Q22 全部確認，design/00 §5 清空。結論寫進 design/02、03、04、05、06，決策摘要 D15–D18，刻意變更 C31–C44。
+- **未完成／已知限制**：無。訪客清除 cookie 換新身分可以繞過「被踢 3 次」上限，這是拋棄式訪客的固有限制。
+- **做了哪些小型決定（已寫進文件）**：
+  - 聊天算閒置活動，但發聊天不寫隊伍資料；閒置掃描讀 `messaging.party_chat_activity_v`（design/03 §3）。
+  - 被踢次數由成員紀錄推導，不新增欄位（design/03 §3.1）。
+  - 公會聊天 HTML 全長上限 20000 字（design/05 §4）。
+  - 移除 OCR：沒有 `ocr` 模組、`platform/objectstore`、S3 依賴；archcheck 錯誤碼範圍拿掉 `OCR`。
+  - 地圖錯字「路德ers湖」已在 `db/catalog/maps.json` 修正，代碼 07001 不變。
+- **下一步**：Phase 1 項目 1.1（`redisx`、`ratelimit`、`x-rate-limit` 中介層）。
+
+## 2026-12-02 — 整併 Phase 0 與部署、測試、監控、資安文件
+
+- **分支／PR**：`claude/project-thread-aq4ohn` → `develop`（取代 tian841224/oneshort-server#1）
+- **完成**：
+  - 合併 Phase 0（原 PR #1）與已合併的 PR #2 文件（部署環境、測試分兩層、`app/ports`、監控、資安測試），解決 7 個文件衝突。
+  - 文件改編號：`framework/10-conventions` → `13-conventions`、`11-reference-index` → `14-reference-index`（10、11、12 已由部署、監控、資安文件使用）。
+  - catalog 改由 `app/ports` 存取資料：新增 `internal/catalog/app/ports`，app 不再 import store，store 實作 `ports.Store`、module 注入；archcheck 加上 `ports` 層規則與測試。
+  - 新增第一個 app 單元測試範例（fake store，不需要資料庫）。
+  - `deploy/compose.yaml` 拿掉 PostgreSQL 容器，正式環境改連 Supabase（session pooler）。
+  - roadmap 加上 0.7（本次）、0.8（資安 CI 第一批）、7.3（監控）、7.7／7.8（Demo、正式部署）。
+- **做了哪些小型決定（已寫進文件）**：
+  - 整合測試沿用 Phase 0 的實作：真的 PostgreSQL 由 `ONESHORT_TEST_POSTGRES_URL` 指定（CI 用 service container、本機 `make db-start`），不用 testcontainers；ADR-DRAFT-09、framework/01、08、12 已改寫。
+  - 單元測試的時鐘用 `testkit.NewClock()`；`db.FakeTxRunner`、`outbox.Fake` 在第一個需要的用例時建立。
+- **下一步**：roadmap 0.8 或 Phase 1 項目 1.1。

@@ -1,7 +1,7 @@
 # 框架 12 — 資安測試與合併前關卡
 
 > 狀態：規劃中（2026-12-02 記錄）。決策紀錄見 [ADR-DRAFT-11](../adr/ADR-DRAFT-11-security-testing-pipeline.md)。
-> 本文件引用的 `.github/workflows/ci.yml`、`deploy/compose*.yaml`、`api/openapi.yaml` 由 Phase 0 skeleton（PR #1）建立；在其合併前，本文件只是規劃。
+> 本文件引用的 `.github/workflows/ci.yml`、`deploy/compose*.yaml`、`api/openapi.yaml` 已由 Phase 0 建立；導入進度見 [roadmap](../roadmap.md) 0.8。
 
 目標：每個 PR 合併前，**能機械化的資安檢查全部自動跑、必過**；需要判斷力的部分（AI 審查、AI 攻擊探測）作為輔助並把確認過的發現轉成必過測試；真人滲透測試保留給上線前與重大改版。
 
@@ -81,7 +81,7 @@ rules:
 ### 3.1 放在哪裡、怎麼跑
 
 - 位置：`internal/app/abuse/`（組裝根之下，因為要測真的 HTTP handler、中介層與多個模組的組合）。檔名 `<主題>_integration_test.go`，加 `//go:build integration`。
-- 環境：`testkit.App(t)` 組出完整應用，`httptest.Server` 包真的路由與中介層，真的 PostgreSQL、Redis（testcontainers）。不 mock 任何模組。
+- 環境：`testkit.App(t)` 組出完整應用，`httptest.Server` 包真的路由與中介層，真的 PostgreSQL、Redis（`internal/testkit`，見 [08 §3](08-testing-and-quality.md#3-internaltestkit)）。不 mock 任何模組。
 - 身分：`abuse.Personas(t)` 一次建好固定角色，全部透過 app 用例建立（遵守 [08 §3](08-testing-and-quality.md#3-platformtestkit) 的 fixture 規則）：
 
 | Persona | 說明 |
@@ -380,7 +380,7 @@ L1–L4 涵蓋不到、必須由真人確認的項目：
 
 不必一次到位，依投入與效益排序：
 
-1. **PR #1 合併後立即**：`govulncheck`、`gitleaks`、Trivy、`actionlint`／`zizmor`、CodeQL、dependency review、Dependabot、branch protection（§8.3）。全部是設定，幾乎不用寫程式。
+1. **Phase 0 完成後立即**（roadmap 0.8）：`govulncheck`、`gitleaks`、Trivy、`actionlint`／`zizmor`、CodeQL、dependency review、Dependabot、branch protection（§8.3）。全部是設定，幾乎不用寫程式。
 2. **Claude security-review**：加 workflow 與自訂指示檔、設定 `ANTHROPIC_API_KEY`。
 3. **L2 基礎**：`abuse.Personas`、存取矩陣、契約完整性、Origin 檢查（隨 identity 模組實作一起做）；IDOR 登記檢查在第一個有子資源的模組（party）開始時啟用。
 4. **L3 PR 版**：`compose.ci.yaml`、`securityseed`、Schemathesis、ZAP 被動掃描。
