@@ -47,7 +47,7 @@ func From(ctx context.Context) Principal
 | 富文字（`_html` 欄位） | `platform/sanitize` 的 bluemonday 白名單清洗後儲存；清洗後沒有可見文字視為空值 |
 | JSON 內容（攻略模板、widget 狀態） | domain 驗證結構、大小上限、ID 唯一、保留 ID |
 | 上傳 | 大小上限、magic bytes 驗證，不信任副檔名與 Content-Type |
-| Body 大小 | 預設 1 MB；OCR 上傳 5 MB |
+| Body 大小 | 1 MB |
 | SQL | 只用 sqlc 參數化查詢；禁止字串拼接 |
 
 ## 4. Session 與 cookie
@@ -80,6 +80,7 @@ func From(ctx context.Context) Principal
 | `bug_report` | 每分鐘 3（IP） | `POST /bug-reports` |
 | `chat_lobby` | 每 5 秒 1（帳號） | 大廳（WebSocket `chat.send`，由 gateway 套用） |
 | `chat_party`／`chat_guild` | 每秒 1，可突發 5（帳號） | 隊伍、公會聊天（同上） |
+| `ws_anonymous` | 同一 IP 同時 50 條連線 | 沒有 session 的 WebSocket 連線（gateway 在 upgrade 前檢查；這是同時連線數，不是速率） |
 
 - PIN 錯誤節流**不**用這套（要耐 Redis 清空），存在 `identity.auth_throttles`，規則沿用舊規格。
 - 類別寫在 OpenAPI operation 的 `x-rate-limit`，中介層依此套用；沒有標示的用 `query`／`write` 預設。超過限制回 429 `REQUEST_RATE_LIMITED`。
@@ -94,7 +95,6 @@ func From(ctx context.Context) Principal
 | `TELEGRAM_BOT_TOKEN`、`TELEGRAM_WEBHOOK_SECRET` | 同上 | Telegram |
 | `METRICS_BEARER_TOKEN` | 同上 | `/metrics`（Demo 的 Grafana Cloud 代管抓取、正式的 Alloy 使用） |
 | `OTEL_EXPORTER_OTLP_HEADERS` | 同上 | Grafana Cloud OTLP 驗證 |
-| `R2_*` | 同上 | 物件儲存 |
 
 - 機密只從環境變數讀入 `config`，不得寫進程式碼、測試 fixture、日誌、錯誤訊息、事件 payload。
 - `config` 的 `String()`／日誌輸出必須遮蔽機密欄位。

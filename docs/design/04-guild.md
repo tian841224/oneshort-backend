@@ -38,11 +38,11 @@
 
 | 公會事件 | 呼叫 | 同一交易內 |
 |---|---|---|
-| 成員離開／被踢 | `party.EvictFromGuildParties(ctx, tx, guildID, accountID)` | 是 |
+| 成員離開／被踢 | `party.EvictFromGuildParties(ctx, tx, guildID, accountID)`：從所有未關閉的公會隊伍移出（已確認 Q15，規則見 [03 §5](03-party.md#5-對其他模組的公開介面internalparty-根套件)） | 是 |
 | 公會解散（會長解散，或 moderation 呼叫 `guild.ForceDisband`） | `party.CloseGuildParties(ctx, tx, guildID)` | 是 |
 | 配對草案確認、排程直接生成 | `party.CreateGuildParties(ctx, tx, guildID, plans)` | 是 |
-| 配對時排除已指派的角色 | `party.GuildBossAssignments(ctx, q, guildID, cycle)` | 讀取 |
-| 公會行事曆 | `party.AccountGuildSchedule(ctx, q, accountID, guildID, from, to)` | 讀取 |
+| 配對時排除已指派的角色 | `party.ListGuildBossAssignments(ctx, q, guildID, cycle)` | 讀取 |
+| 公會行事曆 | `party.ListAccountGuildSchedule(ctx, q, accountID, guildID, from, to)` | 讀取 |
 | 公會隊伍列表 | 不在 guild：前端呼叫 `GET /api/v3/parties?guild_id=` | — |
 | 隊伍授權需要公會職務 | party 呼叫 `guild.LockMemberRole(ctx, tx, guildID, accountID)`（`FOR SHARE`） | 是 |
 
@@ -99,9 +99,9 @@ guild **不得**直接寫 `party` schema（舊系統 `INSERT INTO parties` 的�
 
 | 方法 | 呼叫者 | 說明 |
 |---|---|---|
-| `MemberRole(ctx, q, guildID, accountID)` | messaging、realtime 房間授權 | 回傳職務或「非會員」，不上鎖 |
+| `GetMemberRole(ctx, q, guildID, accountID)` | messaging、realtime 房間授權 | 回傳職務或「非會員」，不上鎖 |
 | `LockMemberRole(ctx, tx, guildID, accountID)` | party | 同上並對該會員列 `FOR SHARE`；公會已停用視為非會員 |
 | `ForceDisband(ctx, tx, guildID, adminAccountID)` | moderation | 管理員強制解散：在 guild 內部完成停用、移除成員、`party.CloseGuildParties`、事件 |
-| `AdminList(ctx, q, filter)` | moderation | 管理後台公會列表（含成員數） |
+| `ListForAdmin(ctx, q, filter)` | moderation | 管理後台公會列表（含成員數） |
 
-guild 也實作 `identity.MergeParticipant`（合併 blocker 與會員資格搬移，規則沿用舊規格）與 `realtime.RoomAuthorizer`（`guild:` 前綴）。
+guild 也實作 `identity.MergeParticipant`：合併 blocker 沿用舊規格；**會員資格搬到目標帳號**，兩邊在同一公會時保留較高的職務（會長 > 幹部 > 成員），來源若是會長而目標也在同公會，目標成為會長，會長唯一的約束不會被破壞；每週確認隨來源會員資格刪除（已確認 Q17，刻意變更 C39）與 `realtime.RoomAuthorizer`（`guild:` 前綴）。

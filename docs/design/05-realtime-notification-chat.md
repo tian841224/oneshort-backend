@@ -49,23 +49,37 @@ worker（leader）的 outbox 派送者：
 - 必須通過 Origin 白名單檢查。
 - 心跳：伺服器每 30 秒 ping；收到 pong 時呼叫 `principal.Resolver.Touch`（identity 實作，節流同 HTTP），**這就是「WebSocket 算活動」的實作點**。
 - Session 撤銷：收到 `rt:control` 的 `session.revoked` → 關閉該 session 的所有連線（close code 4401）。
-- 每帳號連線上限 10（以 Redis 計數，跨實例；Redis 不可用時退回單機計數）。
+- **自動訂閱**（沿用舊行為）：連線建立後，伺服器自動訂閱 `broadcast`；有 session 時再自動訂閱 `account:{accountId}`。客戶端不需要、也不能自己訂閱別人的 `account:` 房間。其他房間由客戶端依頁面需要訂閱，斷線重連後要重送。
+- 每帳號連線上限 10（以 Redis 計數，跨實例；Redis 不可用時退回單機計數），超過時 upgrade 直接回 429 `REQUEST_RATE_LIMITED`。
+- **沒有 session 的匿名連線**以 client IP 計數，同一 IP 最多 50 條（限流類別 `ws_anonymous`，[framework/07 §6](../framework/07-security.md#6-限流platformratelimit)；刻意變更 C31）。50 是考慮網咖、學校、公司共用 IP 的情況。
+- 單一 frame 上限 8 KiB（沿用舊系統）。
 
 ### 2.2 房間
 
 | 房間 | 訂閱資格（`RoomAuthorizer`，由擁有模組註冊） |
 |---|---|
 | `account:{accountId}` | 本人（取代舊 `actor:{id}`，訪客與會員相同） |
-| `party:{partyId}` | `party.MemberCapabilities`：成員、管理者、QUICK visitor；有待審申請者只能收自己的個人事件，不能訂隊伍房間（沿用舊規則） |
+| `party:{partyId}` | 隊伍狀態（不含聊天）。`party.GetMemberCapabilities`：成員、管理者（公會隊伍含會長、幹部）、QUICK visitor；有待審申請者只能收自己的個人事件，不能訂隊伍房間（沿用舊規則） |
+| `party:{partyId}:chat` | 隊伍聊天。只有成員（隊長與已加入的隊員）；visitor、待審者、只因幹部身分能管理的公會幹部都不行（沿用舊規則：能看隊伍更新不代表能讀聊天） |
 | `parties:public` | 任何人（取代舊 `parties:global`）；只會收到 PUBLIC 隊伍的列表變動 |
 | `guild:{guildId}` | 有效公會成員 |
 | `guild:{guildId}:officers` | 會長、幹部 |
 | `lobby` | 任何人 |
 | `broadcast` | 任何人（系統公告、跑馬燈、在線人數） |
 
+**隊伍聊天的房外提示**（已確認 Q14，刻意變更 C34）：不做舊系統「快速隊伍聊天複製到成員個人房」的鏡射。前端在使用者是某隊成員期間，即使不在隊伍頁面也持續訂閱該隊的 `party:{id}:chat`，就能做房外提示；伺服器每則聊天只發布一次。
+
 授權只在**訂閱時**做一次。資格消失時由事件撤銷，不再每個 frame 重新查資料庫：
-- 擁有模組在資格消失的同一交易內 enqueue 控制事件 `subscription.revoked { room, account_id }`。
-- gateway 收到後，先移除該帳號在該房間的訂閱，再處理後續事件，所以同一順序之後的事件不會送到已失去資格的連線。
+- 擁有模組在資格消失的同一交易內 enqueue 控制事件 `subscription.revoked`。
+- gateway 收到後，先移除該帳號的相關訂閱，再處理後續事件，所以同一順序之後的事件不會送到已失去資格的連線。
+- **撤銷範圍**（已確認 Q21）。`subscription.revoked` 可以指定單一房間，或「某公會的所有隊伍房間」這類範圍：
+
+  | 事件 | 撤銷 |
+  |---|---|
+  | 離隊、被踢、隊伍關閉（含合併、過期造成的移出） | 該隊的隊伍房間與聊天房間 |
+  | 離開公會、被踢出公會、公會解散 | `guild:{id}`、`guild:{id}:officers`，以及該公會中他已無權觀看的公會隊伍房間 |
+  | 降職（幹部 → 一般成員） | `guild:{id}:officers`，以及只靠幹部身分才能看的公會隊伍房間 |
+  | session 撤銷、帳號清除 | 由 `session.revoked` 直接關閉連線，不另外送 |
 
 ### 2.3 訊息格式
 
@@ -81,7 +95,7 @@ worker（leader）的 outbox 派送者：
 |---|---|---|
 | `subscribe` | `{"op":"subscribe","ref":"r1","room":"party:…"}` | `{"op":"ack","ref":"r1"}` |
 | `unsubscribe` | `{"op":"unsubscribe","ref":"r2","room":"party:…"}` | `{"op":"ack","ref":"r2"}` |
-| `chat.send` | `{"op":"chat.send","ref":"r3","room":"party:…","client_msg_id":"<uuid>","body":"…"}`；`room` 只能是 `party:{id}`、`guild:{id}`、`lobby`；公會房間改送 `body_html`（見 §4） | `{"op":"ack","ref":"r3","data":{"message_id":"…","created_at":"…"}}` |
+| `chat.send` | `{"op":"chat.send","ref":"r3","room":"party:…","client_msg_id":"<uuid>","body":"…"}`；`room` 只能是 `party:{id}:chat`、`guild:{id}`、`lobby`；公會房間改送 `body_html`（見 §4） | `{"op":"ack","ref":"r3","data":{"message_id":"…","created_at":"…"}}` |
 
 - `ref`：客戶端自訂的請求代號，用來對應回覆。
 - 失敗回覆：`{"op":"error","ref":"r3","code":"<ErrorCode>","message":"…"}`，`code` 使用契約中同一份 `ErrorCode`（例如 `REQUEST_RATE_LIMITED`、`ACCESS_SESSION_REQUIRED`）。
@@ -99,8 +113,18 @@ worker（leader）的 outbox 派送者：
 ## 3. 通知
 
 - 表：`messaging.notifications(id, account_id, type, data jsonb, read_at, created_at)`、`messaging.notification_preferences(account_id, party_invites, application_status, discord_dm, marketing)`。
-- `messaging.Notify(ctx, tx, []Notification)`：在呼叫者交易內**先查偏好再寫入**（舊系統偏好存了但從未生效，這是刻意修正）。寫入後同交易 enqueue `notification.created` 到 `account:{id}`。
+- `messaging.Notify(ctx, tx, []Notification)`：在呼叫者交易內**先查偏好再寫入**（舊系統偏好存了但從未生效，刻意變更 C9）。寫入後同交易 enqueue `notification.created` 到 `account:{id}`。
 - 哪些事件會成為個人通知：沿用舊 `event_contract.md` 中標記為 `durable-notification-event` 的類型。
+- **通知類型與偏好的對照**（已確認 Q18）。偏好只決定「要不要寫入通知列表」，隊伍房間的即時事件照常送：
+
+  | 偏好欄位 | 控制的通知（收件者） |
+  |---|---|
+  | `application_status` | 我的申請被接受、被拒絕、被自動取消（申請者） |
+  | `party_invites` | 我的隊伍有新申請、有人加入、有人離隊（隊長） |
+  | 不可關閉 | 被踢出、隊伍解散、隊伍過期、閒置自動關閉、閒置提醒、隊伍狀態變更（滿員開打等） |
+  | `discord_dm`、`marketing` | 目前沒有對應功能，只儲存 |
+
+  兩個可關閉的偏好預設都是開啟（沿用舊系統預設）。新增通知類型時要在這張表登記屬於哪一列。
 - **儲存位置（已確認）**：會員與訪客的通知全部存 PostgreSQL。評估過改放 Redis：寫入只快不到 1 毫秒，但只能在 commit 後寫（會因當機漏通知、需補償機制），且 Redis 會變成不能清空，違反 ADR-DRAFT-01，因此不採用。
 - 訪客的通知隨訪客帳號清除一起刪除。
 - **保留期限（已確認，刻意變更 C30）**：每則通知建立後保留 7 天，不論已讀與否，由 `messaging.notification-retention` 工作每小時刪除到期資料。索引 `(created_at)` 支撐刪除。
@@ -116,13 +140,15 @@ worker（leader）的 outbox 派送者：
   3. commit 後走**聊天快速通道**直接發布 `chat.message_created`（§1），再回覆 ack。
   4. 客戶端以訊息 ID 排序顯示；可先樂觀顯示，收到 ack 後以正式 ID 取代。
 - 讀取歷史仍走 HTTP `GET /parties/{id}/messages`、`/lobby/messages`、`/guilds/{id}/messages`（重連、resync 後補資料用）。
-- 權限：隊伍聊天 → `party.MemberCapabilities`；公會聊天 → 公會會員；大廳 → 任何有 session 的人（訪客必須先建立訪客 session）。
+- 權限：隊伍聊天 → `party.GetMemberCapabilities`；公會聊天 → 公會會員；大廳 → 任何有 session 的人（訪客必須先建立訪客 session）。
 - 保留：隊伍與大廳最近 100 則、最多 24 小時；公會最近 100 則、最多 30 天。查詢以條件取最近 100 則；`messaging.chat-retention` 工作每 10 分鐘刪除過期訊息。
 - 隊伍關閉時，party 在同一交易內呼叫 `messaging.DeletePartyChat`（沿用舊行為）。
+- 公開 view `messaging.party_chat_activity_v(party_id, created_at)`：隊伍聊天訊息的時間，給 party 的閒置掃描判斷「聊天也算活動」（design/03 §3）。由索引 `(channel_type, channel_id, created_at DESC)` 支撐，這個索引本來就用於讀取最近 100 則。發聊天時不呼叫 party、不寫隊伍資料。
 - 限流：每帳號每頻道類型，類別與數值見 [framework/07 §6](../framework/07-security.md#6-限流platformratelimit)（大廳 `chat_lobby`、隊伍 `chat_party`、公會 `chat_guild`）。
 - 內容（已確認）：
-  - **隊伍、大廳**：純文字，存 `body`，原樣儲存、前端以文字渲染；長度以字元數計。
-  - **公會**：允許 HTML，存 `body_html`；寫入時以 `platform/sanitize` 的公會 HTML 白名單清洗（與公會公告同一份 policy），清洗後沒有可見文字視為驗證失敗；長度規則沿用舊規格。前端以 HTML 渲染。
+  - **隊伍、大廳**：純文字，存 `body`，原樣儲存、前端以文字渲染；上限 2000 字元（沿用舊系統，以 Unicode 字元計）。
+  - **公會**：允許 HTML，存 `body_html`；寫入時以 `platform/sanitize` 的公會 HTML 白名單清洗（與公會公告同一份 policy），清洗後沒有可見文字視為驗證失敗。前端以 HTML 渲染。
+  - **公會長度**（已確認 Q19，刻意變更 C33）：以清洗後**看得到的文字**計，上限 10000 字元；另外清洗後的 HTML 全長上限 20000 字元，防止用大量標籤塞爆。舊系統是用 HTML 全長計 10000，標籤也算字數。
   - 資料庫約束：`channel_type='GUILD'` 時 `body_html` 必填、`body` 為空；其他頻道相反。
   - `chat.send`：隊伍、大廳房間送 `body`；公會房間送 `body_html`；送錯欄位回 `REQUEST_VALIDATION_FAILED`。`chat.message_created` 事件依頻道帶 `body` 或 `body_html`。
 
@@ -139,4 +165,4 @@ worker（leader）的 outbox 派送者：
 | `Notify(ctx, tx, []Notification)` | 所有業務模組 | 在呼叫者交易內依偏好寫入通知並 enqueue `notification.created` |
 | `DeletePartyChat(ctx, tx, partyID)` | party | 隊伍關閉時刪除隊伍聊天 |
 
-messaging 也實作 `identity.MergeParticipant`（通知依帳號搬移、聊天 sender 改角色），並向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.ClientOpHandler`，定義在 platform、由 messaging 實作）。聊天權限判斷呼叫 `party.MemberCapabilities` 與 `guild.MemberRole`。
+messaging 也實作 `identity.MergeParticipant`（通知依帳號搬移、聊天 sender 改角色），並向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.ClientOpHandler`，定義在 platform、由 messaging 實作）。聊天權限判斷呼叫 `party.GetMemberCapabilities` 與 `guild.GetMemberRole`。

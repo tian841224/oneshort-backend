@@ -24,8 +24,8 @@
 
 ## 3. Migration（goose）
 
-- 檔名：`NNNNN_<snake_case 描述>.sql`，五位數遞增；第一個是 `00001_baseline.sql`（整個初始 schema）。
-- 每個檔案都要有 `-- +goose Up` 與 `-- +goose Down`；Down 必須能把 Up 完全還原（CI 會在空資料庫跑 up → down → up）。
+- 檔名：`<UTC 時間戳 YYYYMMDDHHMMSS>_<snake_case 描述>.sql`，用 goose CLI 產生（指令見 [01 §3](01-tech-stack.md#3-開發工具版本鎖在-toolsgomod-或-makefile)）。用時間戳而不是流水號，是為了避免平行分支撞號。第一個是 `20261201000000_baseline.sql`（Phase 0 的 platform 與 catalog schema）；之後每個 Phase 用自己的 migration 新增 schema，不修改 baseline。
+- 每個檔案都要有 `-- +goose Up` 與 `-- +goose Down`；Down 必須能把 Up 完全還原（整合測試 `TestMigrator_DownAndUpAgain` 會在空資料庫跑 up → down → up）。archcheck 檢查檔名格式與兩個區段都存在。
 - 一個 migration 只做一件事。資料回填與 schema 變更分開。
 - 已合併進主幹的 migration 不得修改，只能新增。
 - 大表加索引用 `CREATE INDEX CONCURRENTLY`（該檔加 `-- +goose NO TRANSACTION`）。
@@ -37,21 +37,31 @@
 
 ```go
 type Querier interface { /* pgx 的 Exec/Query/QueryRow，sqlc 產生碼使用 */ }
-type Tx interface { Querier /* + 內部用的 commit 標記 */ }
+type Tx interface { Querier /* + 不匯出的標記方法：只有 TxRunner 產生得出 Tx */ }
+
+// callback 可能被重跑；ctx 帶有「已在交易內」的標記，callback 內一律用這個 ctx。
+type TxFunc func(ctx context.Context, tx Tx) error
 
 type TxRunner interface {
-    // 讀寫交易，READ COMMITTED。callback 回傳 error 時 rollback。
-    // 遇到 40001（serialization）或 40P01（deadlock）自動重試最多 3 次。
-    Run(ctx context.Context, fn func(tx Tx) error) error
+    // 讀寫交易，READ COMMITTED，5 秒逾時。callback 回傳 error 時 rollback。
+    // 遇到 40001（serialization）或 40P01（deadlock）自動重試，總共最多 3 次。
+    Run(ctx context.Context, fn TxFunc) error
     // 唯讀交易，REPEATABLE READ，用於需要一致快照的多查詢讀取。
-    RunReadOnly(ctx context.Context, fn func(tx Tx) error) error
+    RunReadOnly(ctx context.Context, fn TxFunc) error
 }
+
+// 每個讀寫交易開始時、callback 之前執行；用於必須共用同一交易的橫切工作（Phase 1 的冪等登記）。
+type BeginHook func(ctx context.Context, tx Tx) error
+func NewRunner(pool *pgxpool.Pool, hooks ...BeginHook) *Runner
+
+var ErrNestedTx = errors.New("db: nested transaction is not allowed") // 在交易內再呼叫 Run 時回傳
+func InTx(ctx context.Context) bool
 ```
 
 ### 4.2 規則
 
-1. **一個寫入用例恰好一個交易。** 不巢狀、不分段 commit。
-2. **callback 必須可以安全重跑**：只做資料庫操作與純運算。禁止在 callback 內呼叫 Redis、HTTP、Discord、Telegram、S3、寄信，禁止修改 callback 外的變數狀態（回傳值在 callback 最後一步才賦值）。
+1. **一個寫入用例恰好一個交易。** 不巢狀（`Run` 收到已在交易內的 ctx 會回 `db.ErrNestedTx`）、不分段 commit。
+2. **callback 必須可以安全重跑**：只做資料庫操作與純運算。禁止在 callback 內呼叫 Redis、HTTP、Discord、Telegram、寄信，禁止修改 callback 外的變數狀態（回傳值在 callback 最後一步才賦值）。
 3. 需要外部 I/O 的流程拆成：交易（寫業務資料 + outbox）→ commit 後由 worker 或背景工作執行外部呼叫。
 4. 跨模組呼叫把同一個 `tx` 傳下去，被呼叫方不得開新交易。
 5. 交易內需要「讀後寫」的資料一律上鎖（`FOR UPDATE`／`FOR SHARE`），不依賴樂觀重試猜測。
@@ -85,20 +95,33 @@ type TxRunner interface {
 
 | 不變量 | 約束 |
 |---|---|
-| 一個角色同時只在一個排他隊伍 | `party.party_members` 部分唯一索引 |
+| 一個角色同時只在一個即時隊伍（排他） | `party.party_members` 部分唯一索引 |
 | 一格一人（允許交換） | `EXCLUDE ... DEFERRABLE INITIALLY DEFERRED` |
 | 同隊一位隊長 | 部分唯一索引 |
 | 同隊同角色只有一筆待審申請 | 部分唯一索引 |
 | 角色代碼唯一 | 部分唯一索引 |
 
-`platform/db` 提供 `db.IsUniqueViolation(err, "constraint_name")`，app 把它翻成對應的 `apperr`（例如 `PARTY_ACTIVITY_CONFLICT`）。約束名稱要明確命名（`party_members_exclusive_uq`），不要用自動產生的名稱。
+`platform/db` 提供 `IsUniqueViolation`、`IsForeignKeyViolation`、`IsCheckViolation`、`IsExclusionViolation`（都是 `(err, "約束名")`），store 或 app 把它翻成對應的 `apperr`（例如 `PARTY_ACTIVITY_CONFLICT`）。
+
+約束與索引一律明確命名，不要用自動產生的名稱；格式 `<表>_<欄位或用途>_<後綴>`，archcheck 會檢查：
+
+| 後綴 | 用途 | 例 |
+|---|---|---|
+| `_pk` | 主鍵 | `party_members_pk` |
+| `_fk` | 外鍵 | `party_members_party_id_fk` |
+| `_uq` | 唯一約束或唯一索引 | `party_members_exclusive_uq` |
+| `_ck` | CHECK | `parties_status_ck` |
+| `_ex` | 排除約束 | `party_members_slot_ex` |
+| `_idx` | 一般索引 | `parties_last_activity_at_idx` |
 
 ## 6. sqlc 查詢
 
 - 檔案：`db/queries/<模組>/<主題>.sql`，例如 `db/queries/party/members.sql`。
-- 每個查詢都有 `-- name: GetPartyForUpdate :one` 這類註解；命名規則見 [02 §3](02-project-layout.md#3-命名規則)。
-- 動態篩選用 `sqlc.narg()` + `($x::type IS NULL OR col = $x)` 寫法；**不要**在 Go 裡拼接 SQL 字串。
-- 分頁一律 keyset（`WHERE (created_at, id) < ($cursor_time, $cursor_id) ORDER BY created_at DESC, id DESC LIMIT $n`）。
+- 每個查詢都有 `-- name: GetPartyForUpdate :one` 這類註解；命名規則見 [13 §3](13-conventions.md#3-方法命名)。
+- 動態篩選用 `sqlc.narg(name)`：`(sqlc.narg(kind)::text IS NULL OR kind = sqlc.narg(kind))`；**不要**在 Go 裡拼接 SQL 字串。參照 `db/queries/catalog/read.sql`。
+- 批次寫入：每個欄位一個陣列參數，`SELECT unnest(@ids::uuid[]), unnest(@names::text[]) …`（sqlc 不支援多參數的 `unnest`）。參照 `db/queries/catalog/seed.sql`。
+- upsert 用 `ON CONFLICT ON CONSTRAINT <約束名>`，不用欄位清單。
+- 分頁一律 keyset（`WHERE (created_at, id) < ($cursor_time, $cursor_id) ORDER BY created_at DESC, id DESC LIMIT $n`），查詢取 `limit + 1` 筆，交給 `platform/page.Build` 判斷有沒有下一頁並產生 cursor。
 - 每個列表查詢必須有支撐它的索引，PR 中附 `EXPLAIN` 結果。
 
 ## 7. 連線池

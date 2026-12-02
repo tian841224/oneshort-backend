@@ -59,7 +59,6 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 | `messaging` | 聊天（隊伍／大廳／公會）、個人通知、通知偏好 | `messaging` |
 | `moderation` | 系統公告、跑馬燈、問題回報、管理後台查詢、Telegram 指令 | `moderation` |
 | `stats` | 在線人數、每日統計 | `stats` |
-| `ocr` | 截圖辨識與上傳預簽（目前未接辨識服務，回 503） | — |
 | `platform`（非業務） | 資料庫、交易、outbox、即時 gateway、排程、HTTP 中介層、限流、設定、日誌、指標 | `platform` |
 | `kernel`（非業務） | 跨模組共用的穩定值型別：職業 ID、等級範圍、遊戲週期計算 | — |
 
@@ -92,9 +91,10 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 | View | 擁有者 | 欄位 | 使用者 |
 |---|---|---|---|
 | `identity.character_profiles_v` | identity | `id, account_id, account_kind, name, code, job_class_id, level, is_primary, deleted_at` | party、guild、messaging、moderation 的顯示用 JOIN |
-| `catalog.maps_v` | catalog | `id, name, ...` | party、guide |
-| `catalog.raid_targets_v` | catalog | `id, kind(BOSS/GROUP), name, ...` | party、guild、guide |
+| `catalog.maps_v` | catalog | `id, game_map_id, code, region, name, is_hidden, sort_order` | party、guide |
+| `catalog.raid_targets_v` | catalog | `id, kind(BOSS/GROUP), name, is_enabled, sort_order` | party、guild、guide |
 | `catalog.job_classes_v` | catalog | `id, name` | 全部 |
+| `messaging.party_chat_activity_v` | messaging | `party_id, created_at` | party（閒置掃描） |
 
 新增 view 必須在擁有者模組的設計文件列出欄位，並視為對外契約（改欄位 = 破壞性變更）。
 
@@ -111,11 +111,11 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 7. 其他葉節點表（攻略狀態、通知、聊天、outbox…，一般不需明確上鎖）
 
 **標準手法**：先無鎖讀取找出要鎖的鍵 → 依順序上鎖 → 重新讀取並驗證前提沒變 → 執行。
-例：接受申請時先無鎖讀 application 得到申請角色 C 與「會受影響的隊伍集合」（本隊 + C 有待審申請、接受後要取消的其他排他隊伍）→ 鎖 C（`FOR SHARE`）→ 以單一語句依 id 升序鎖住整個隊伍集合（`FOR UPDATE`）→ 重讀 application 確認仍是 PENDING、集合沒有變大（變大就回 409 讓客戶端重試）。
+例：接受申請時先無鎖讀 application 得到申請角色 C 與「會受影響的隊伍集合」（本隊 + 本隊是即時隊伍時，C 有待審申請的其他即時隊伍）→ 鎖 C（`FOR SHARE`）→ 以單一語句依 id 升序鎖住整個隊伍集合（`FOR UPDATE`）→ 重讀 application 確認仍是 PENDING、集合沒有變大（變大就回 409 讓客戶端重試）。
 
 **修改子表前一定先鎖它的聚合根**，即使只是改另一個隊伍的申請狀態也一樣。
 
-帳號生命週期鉤子的呼叫順序也遵守此表：identity → guild → party → guide → messaging。
+帳號生命週期鉤子的呼叫順序也遵守此表：identity → guild → party → guide → messaging → moderation。
 
 ## 7. 請求生命週期
 

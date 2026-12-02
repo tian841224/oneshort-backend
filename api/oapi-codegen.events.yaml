@@ -1,0 +1,7 @@
+# 產生 internal/eventgen：即時事件 payload 型別（只有 models）
+package: eventgen
+output: internal/eventgen/eventgen.gen.go
+generate:
+  models: true
+output-options:
+  skip-prune: true

@@ -7,11 +7,27 @@
 
 OneShort 遊戲組隊平台的後端：Go 模組化單體，PostgreSQL 是唯一業務資料來源，Redis 只做 pub/sub、限流、在線狀態。架構總覽見 [docs/design/00-overview.md](docs/design/00-overview.md)。
 
-## 2. 文件路由（只讀命中的）
+## 2. 工作階段流程（每次開工、收工都照做）
+
+**開工**
+1. 讀本檔，並載入 skill `oneshort-architecture`。
+2. 讀 [docs/roadmap.md](docs/roadmap.md)，找出第一個未完成的項目；使用者另外指定項目時，以使用者為準。
+3. 讀 [docs/progress/log.md](docs/progress/log.md) 的最後 3 筆紀錄，了解上一個工作階段停在哪裡、留下哪些決定。
+4. 確認該階段的「需先確認」問題都已決定（[design/00 §5](docs/design/00-overview.md#5-待確認事項)）。還沒決定就**停下來問使用者**，不要自己決定。
+5. 依下方 §3 路由讀文件；找 [framework/14 參照索引](docs/framework/14-reference-index.md) 中最接近的範例，照它的寫法做。
+
+**收工**
+1. `make check` 全部通過（產生碼沒有差異、lint、archcheck、單元與整合測試）。
+2. 對照 [Definition of Done](docs/framework/08-testing-and-quality.md#7-完成的定義definition-of-done)。
+3. 在 roadmap 勾選完成的項目；在 progress log **追加**一筆紀錄（格式見該檔開頭）。
+4. 新的小型慣例寫進 [framework/13](docs/framework/13-conventions.md)；新的參照範例登記進 [framework/14](docs/framework/14-reference-index.md)。
+5. 回報時列出：完成了什麼、測試結果、是否影響前端契約、下一步。
+
+## 3. 文件路由（只讀命中的）
 
 | 任務 | 必讀 |
 |---|---|
-| 任何程式碼變更 | [framework/03 模組結構](docs/framework/03-module-anatomy.md)、[framework/04 交易與鎖](docs/framework/04-data-and-transactions.md) |
+| 任何程式碼變更 | [framework/03 模組結構](docs/framework/03-module-anatomy.md)、[framework/04 交易與鎖](docs/framework/04-data-and-transactions.md)、[framework/13 細部慣例](docs/framework/13-conventions.md)、[framework/14 參照索引](docs/framework/14-reference-index.md) |
 | 新增或修改 API | [framework/05 API 慣例](docs/framework/05-api-conventions.md)、[design/07 API 全覽](docs/design/07-api-surface.md) |
 | 隊伍 | [design/03](docs/design/03-party.md) + `docs/legacy-specs/specs/party.md` |
 | 公會、配對 | [design/04](docs/design/04-guild.md) + `docs/legacy-specs/specs/guild.md` |
@@ -25,12 +41,12 @@ OneShort 遊戲組隊平台的後端：Go 模組化單體，PostgreSQL 是唯一
 | 業務規則細節 | `docs/legacy-specs/`，再對照 [design/08 刻意變更清單](docs/design/08-intentional-changes-and-migration.md) |
 | 做設計取捨前 | [docs/adr/README.md](docs/adr/README.md) 與父 repo ADR 索引 |
 
-## 3. 鐵則（違反任何一條都不能合併）
+## 4. 鐵則（違反任何一條都不能合併）
 
 1. **一個寫入用例恰好一個 PostgreSQL 交易**；交易 callback 內不得呼叫 Redis、HTTP 或任何外部服務。即時事件一律經 outbox，唯二例外（系統訊息、聊天快速通道）見 [framework/06 §2.5](docs/framework/06-events-and-jobs.md#25-不經-outbox-的直接發布realtimepublisherpublishdirect)。
 2. **業務資料只存 PostgreSQL。** 不得把任何需要正確性的狀態放進 Redis 或程序記憶體。
 3. **模組只寫自己的 schema**；跨模組只能呼叫對方根套件的介面，或在 SQL 中 JOIN 對方的 `*_v` view。
-4. **套件相依依 [framework/03 §1](docs/framework/03-module-anatomy.md#1-相依方向ci-會檢查違反即失敗)**：domain 純淨、httpapi 不含業務邏輯、app 不碰 `apigen`。
+4. **套件相依依 [framework/03 §1](docs/framework/03-module-anatomy.md#1-相依方向ci-會檢查違反即失敗)**：domain 純淨；httpapi 不含業務邏輯、不 import domain；app 不碰 `apigen`（`scripts/archcheck` 檢查）。
 5. **鎖順序依全域表**（accounts → characters → guilds → guild_members → parties → party 子表）；修改子資料前先鎖聚合根。
 6. **授權在 app 的交易內、以最新資料、透過 domain policy 判斷**；`x-access` 只是第一道粗篩。
 7. **契約優先**：先改 `api/openapi.yaml`／`api/events.yaml`，再 `make generate`，再實作；產生碼禁止手改。
@@ -40,17 +56,18 @@ OneShort 遊戲組隊平台的後端：Go 模組化單體，PostgreSQL 是唯一
 11. **能用資料庫約束表達的不變量一定用約束**；約束要明確命名。
 12. **錯誤一律 `apperr`**，不回傳內部錯誤訊息；新錯誤碼登記在契約。
 13. **時間只能來自注入的 clock**；「每日／每週」只能透過 `kernel/gamecalendar`（`GAME_TIMEZONE`）。
-14. **不得引入未列於 [framework/01](docs/framework/01-tech-stack.md) 的依賴**；不用 ORM、不在驅動層 mock 資料庫（sqlmock、miniredis、redismock）；單元測試在介面層用手寫 fake，資料庫行為用 testcontainers 整合測試。
+14. **不得引入未列於 [framework/01](docs/framework/01-tech-stack.md) 的依賴**；不用 ORM、不在驅動層 mock 資料庫（sqlmock、miniredis、redismock）；單元測試在介面層用手寫 fake，資料庫行為用真的 PostgreSQL 整合測試（`internal/testkit`、`ONESHORT_TEST_POSTGRES_URL`）。
 15. **行為與 `docs/legacy-specs/` 不同時，必須已列在 design/08 刻意變更清單**；否則照舊規格。
 
-## 4. 方案評估準則
+## 5. 方案評估準則
 
-- 禁止以「最小範圍修正」為預設。修改前列出至少兩個方案（就地修補 vs. 重構邊界），依 **安全性 > 維護性 > 效能** 比較。
-- 有取捨的決定寫 ADR（草稿放 `docs/adr/`，正式編號放父協調 repo `oneshort/docs/decisions/` 並更新索引；無法存取父 repo 時把完整 ADR 內容寫進回報）。
+- **照既有模式或參照索引實作時，不需要比較方案**；需要的情況見 [framework/13 §10](docs/framework/13-conventions.md#10-什麼時候要比較方案寫-adr)。
+- 要偏離既有模式時，禁止以「最小範圍修正」為預設。列出至少兩個方案（就地修補 vs. 重構邊界），依 **安全性 > 維護性 > 效能** 比較，並寫 ADR。
+- ADR 草稿一律放 `docs/adr/`（讓之後的工作階段看得到）；正式編號由使用者放進父協調 repo `oneshort/docs/decisions/`。
 - 修改模組前先查該模組相關 ADR 並遵守；要推翻時標記 Superseded 並新增 ADR。
 - 例外：生產緊急事故 hotfix，或使用者明確要求最小修補；仍需建立後續重構任務。
 
-## 5. 文件同步
+## 6. 文件同步
 
 商業規則、API、表、事件、排程工作、公開介面變更時，同一個任務內更新：
 
@@ -65,29 +82,32 @@ OneShort 遊戲組隊平台的後端：Go 模組化單體，PostgreSQL 是唯一
 
 過期內容必須同步修正或刪除，不得留下矛盾敘述。
 
-## 6. 與前端的契約
+## 7. 與前端的契約
 
 - 後端優先：API 或事件變更時，在回報中明確標註「本次變更影響前端契約」，列出 operation／事件與欄位。
 - 前端由 `api/*.yaml` 產生型別與 client；不得讓前端依賴契約中不存在的格式。
 - 後端完成但前端暫不串接的功能，必須在契約標記 `x-status: unreleased` 且路由不掛載，並在 PR 說明。
 
-## 7. 驗證指令
+## 8. 驗證指令
 
 ```bash
+make db-start          # 本機 PostgreSQL（沒有 Docker 時；有 Docker 用 deploy/compose.local.yaml）
 make generate          # 產生 apigen、eventgen、sqlcgen
 make lint              # golangci-lint + scripts/archcheck + redocly lint
-make test              # 單元測試（不需要 Docker，日常開發用）
-make test-integration  # go test -race -tags integration ./...（需要 Docker）
-make run               # 本機：compose 起 PostgreSQL + Redis，跑 oneshort all
+make test              # 單元測試（不需要資料庫，日常開發用）
+make test-integration  # go test -race -tags integration ./...（需要 ONESHORT_TEST_POSTGRES_URL）
+make check             # 以上全部 + 確認產生碼沒有未提交的差異（收工前必跑）
+make run               # 本機跑 oneshort all（需先 migrate、seed-catalog）
 ```
 
-完成條件見 [framework/08 §7 Definition of Done](docs/framework/08-testing-and-quality.md#7-完成的定義definition-of-done)。
+- Go 版本以 `go.mod` 為準（目前 1.27.4）。本機版本較舊時，Go 會自動下載對應的 toolchain。
+- golangci-lint 要用 v2.15.0 以上、且以同一個 Go 版本建置的版本。
 
-## 8. Git
+## 9. Git
 
 - Conventional Commits（semantic-release 依此決定版本）：`feat`、`fix`、`refactor`、`docs`、`test`、`chore`；scope 用模組名，例如 `feat(party): …`。破壞性變更在內文寫 `BREAKING CHANGE:`。
 - 功能、修復、發版以 `develop` 為基底；hotfix 以 `master` 為基底。
-- 一個 PR 一個主題；產生碼與來源變更放在同一個 commit。
+- 一個 roadmap 項目 = 一個分支 = 一個 PR；產生碼與來源放在同一個 commit。分支命名見 [framework/13 §9](docs/framework/13-conventions.md#9-git-與-pr)。
 - 開 PR 前必須完成 §9 的資安審查。
 
 ## 9. 開 PR 前的資安審查（AI agent 必做）

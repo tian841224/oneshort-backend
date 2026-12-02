@@ -6,7 +6,7 @@
 |---|---|
 | 來源 repo | `tian841224/oneshort-backend` |
 | 來源 commit | `e474c97fc26fa265c42226d6e87ecb0e398b98c5`（master，2026-11-27） |
-| 複製範圍 | `docs/specs/*.md` → `specs/`；`docs/party-lifecycle.md`、`docs/guild-workflows.md`、`docs/websocket-protocol.md`、`docs/event_contract.md` → 本目錄 |
+| 複製範圍 | `docs/specs/*.md` → `specs/`；`docs/party-lifecycle.md`、`docs/guild-workflows.md`、`docs/websocket-protocol.md`、`docs/event_contract.md`、`docs/data_flow.md`、`docs/features.md` → 本目錄 |
 
 ## 使用規則
 
