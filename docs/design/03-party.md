@@ -209,7 +209,7 @@ party 也實作 `identity.MergeParticipant` 與 `identity.GuestLifecycleHook`（
 
 > 舊系統的隊伍業務規則。只描述使用者看得到的規則、狀態、限制與權限；舊系統的儲存方式、快取、鎖、補償與程式流程不在此列，新系統不必沿用。與新系統不同之處以 [design/08 刻意變更清單](08-intentional-changes-and-migration.md) 為準。
 > 標記「⚠ 待確認」的條目，是難以判斷屬於業務規則還是舊實作副作用的內容。
-> 來源：舊後端 `oneshort-backend` commit `e474c97` 的規格，只保留業務邏輯。本附錄內的「§N」指本附錄的第 N 節。
+> 來源：舊後端 `oneshort-backend-old` commit `e474c97` 的規格，只保留業務邏輯。本附錄內的「§N」指本附錄的第 N 節。
 
 ### 1. 隊伍種類
 

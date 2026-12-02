@@ -35,7 +35,7 @@
 | 相依變更審查 | `actions/dependency-review-action` | PR 新增或升級的相依 | 新增相依有 high 以上已知弱點，或授權不在允許清單 | 公開 repo 免費 |
 | 相依更新 | Dependabot（`gomod`、`github-actions`、`docker`） | — | 不是關卡；每週開升級 PR | 升級 PR 一樣要通過全部關卡 |
 | 機密外洩 | `gitleaks`（直接跑 CLI，掃 PR 範圍的 commit） | 全部檔案 | 任何發現 | 測試 fixture 的假值登記在 `.gitleaks.toml` allowlist；另開啟 GitHub secret scanning 與 push protection |
-| 映像掃描 | Trivy `image`（掃 CI 建出的 `oneshort-server:ci`） | OS 套件、Go binary 相依 | `CRITICAL`、`HIGH` 且**已有修補版本** | `--ignore-unfixed`；例外登記於 `.trivyignore` 並註明理由與到期日 |
+| 映像掃描 | Trivy `image`（掃 CI 建出的 `oneshort-backend:ci`） | OS 套件、Go binary 相依 | `CRITICAL`、`HIGH` 且**已有修補版本** | `--ignore-unfixed`；例外登記於 `.trivyignore` 並註明理由與到期日 |
 | 設定掃描 | Trivy `config` | `deploy/Dockerfile`、`deploy/compose*.yaml` | `HIGH` 以上 | 例如以 root 執行、未固定 base image |
 | Workflow 安全 | `actionlint` + `zizmor` | `.github/workflows/` | `zizmor` high 以上、`actionlint` 任何錯誤 | 檢查 script injection、`pull_request_target` 誤用、權限過大、未固定 action 版本 |
 

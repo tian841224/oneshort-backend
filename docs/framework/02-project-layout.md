@@ -5,7 +5,7 @@
 標 ★ 的目錄或檔案由 Phase 0 建立（目前尚未實作），其餘由 [roadmap](../roadmap.md) 的後續階段建立。
 
 ```text
-oneshort-server/
+oneshort-backend/
 ├── AGENTS.md                      # ★ AI agent 規則入口
 ├── CLAUDE.md                      # ★ 指向 AGENTS.md
 ├── README.md                      # ★

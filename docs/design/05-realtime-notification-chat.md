@@ -176,7 +176,7 @@ messaging 也實作 `identity.MergeParticipant`（通知依帳號搬移、聊天
 
 > 舊系統的個人通知、聊天（大廳、隊伍、公會）、即時更新「誰收得到什麼」的規則。只描述業務規則；舊系統的 WebSocket 訊息格式、房間命名、outbox、Redis stream、投影收據等傳遞機制不在此列，新系統不必沿用（新格式見本文前段與 design/08 C11～C13）。
 > 標記「⚠ 待確認」的條目，是難以判斷屬於業務規則還是舊實作副作用的內容。
-> 來源：舊後端 `oneshort-backend` commit `e474c97` 的規格，只保留業務邏輯。本附錄內的「§N」指本附錄的第 N 節。
+> 來源：舊後端 `oneshort-backend-old` commit `e474c97` 的規格，只保留業務邏輯。本附錄內的「§N」指本附錄的第 N 節。
 
 ### 1. 個人通知
 

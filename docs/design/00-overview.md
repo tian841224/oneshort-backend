@@ -1,6 +1,6 @@
 # 00 — 設計總覽：為什麼重寫、改成什麼
 
-狀態：設計定稿（2026-12-01）｜適用：新 repo `oneshort-server`
+狀態：設計定稿（2026-12-01）｜適用：新 repo `oneshort-backend`（原名 `oneshort-server`）
 
 ## 1. 背景與現況診斷
 

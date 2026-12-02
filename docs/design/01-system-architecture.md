@@ -146,7 +146,7 @@ commit 後：worker 派送 outbox → Redis Pub/Sub → 各 api 的 gateway → 
 ## 附錄：跨模組欄位範圍
 
 > 跨 user／party／guild 共用的欄位範圍規則。單一模組的規則寫在各自的檔案。只描述使用者可見的範圍；舊系統的驗證程式位置、資料庫欄位寬度與跳脫儲存方式不在此列（新系統純文字原樣儲存，見 design/08 C10）。
-> 來源：舊後端 `oneshort-backend` commit `e474c97` 的規格，只保留業務邏輯。本附錄內的「§N」指本附錄的第 N 節。
+> 來源：舊後端 `oneshort-backend-old` commit `e474c97` 的規格，只保留業務邏輯。本附錄內的「§N」指本附錄的第 N 節。
 
 ### 1. 等級：1～200
 

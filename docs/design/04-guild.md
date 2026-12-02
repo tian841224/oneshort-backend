@@ -113,7 +113,7 @@ guild 也實作 `identity.MergeParticipant`：合併 blocker 沿用附錄；**�
 
 > 舊系統的公會業務規則：公會、成員與職務、加入方式、公告、聊天、Boss／時段偏好、Boss 自動配對、公會行事曆。只描述使用者看得到的規則；舊系統的資料表、鎖、交易、排程實作不在此列，新系統不必沿用。與新系統不同之處以 [design/08](08-intentional-changes-and-migration.md) 為準。
 > 標記「⚠ 待確認」的條目，是難以判斷屬於業務規則還是舊實作副作用的內容。
-> 來源：舊後端 `oneshort-backend` commit `e474c97` 的規格，只保留業務邏輯。本附錄內的「§N」指本附錄的第 N 節。
+> 來源：舊後端 `oneshort-backend-old` commit `e474c97` 的規格，只保留業務邏輯。本附錄內的「§N」指本附錄的第 N 節。
 
 ### 1. 公會與成員
 
