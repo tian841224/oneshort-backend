@@ -119,7 +119,7 @@ CI 用 PostgreSQL service container（port 54329）提供 `ONESHORT_TEST_POSTGRE
 
 ## 7. 完成的定義（Definition of Done）
 
-- [ ] 行為符合 `legacy-specs/` 或已列入 [design/08](../design/08-intentional-changes-and-migration.md) 的刻意變更
+- [ ] 行為符合 design 文件的業務規則附錄，或已列入 [design/08](../design/08-intentional-changes-and-migration.md) 的刻意變更
 - [ ] OpenAPI／events spec 已更新並重新產生
 - [ ] domain 單元測試 + app 單元測試（授權失敗、驗證失敗）+ app 整合測試（成功、並發情境）
 - [ ] 新表有約束、新列表查詢有索引並附 `EXPLAIN`

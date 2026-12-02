@@ -82,7 +82,7 @@ rules:
 
 - 位置：`internal/app/abuse/`（組裝根之下，因為要測真的 HTTP handler、中介層與多個模組的組合）。檔名 `<主題>_integration_test.go`，加 `//go:build integration`。
 - 環境：`testkit.App(t)` 組出完整應用，`httptest.Server` 包真的路由與中介層，真的 PostgreSQL、Redis（`internal/testkit`，見 [08 §3](08-testing-and-quality.md#3-internaltestkit)）。不 mock 任何模組。
-- 身分：`abuse.Personas(t)` 一次建好固定角色，全部透過 app 用例建立（遵守 [08 §3](08-testing-and-quality.md#3-platformtestkit) 的 fixture 規則）：
+- 身分：`abuse.Personas(t)` 一次建好固定角色，全部透過 app 用例建立（遵守 [08 §3](08-testing-and-quality.md#3-internaltestkit) 的 fixture 規則）：
 
 | Persona | 說明 |
 |---|---|
@@ -94,7 +94,7 @@ rules:
 | `Banned` | 已封禁帳號（持有舊 session） |
 | `Admin` | 管理員 |
 
-- 執行：屬於 `go test -race -tags integration ./...`，也就是 [08 §6](08-testing-and-quality.md#6-ci-關卡全部通過才能合併) 第 5 關，不另開 job。
+- 執行：屬於 `go test -race -tags integration ./...`，也就是 [08 §6](08-testing-and-quality.md#6-ci-關卡githubworkflowsciyml全部通過才能合併) 第 5 關，不另開 job。
 
 ### 3.2 契約驅動的自動涵蓋（新 API 自動被測）
 
@@ -119,7 +119,7 @@ rules:
 **IDOR 與跨父資源存取**
 - `/parties/{A}/applications/{B 隊伍的申請}` → 404（[07 §1](07-security.md#1-授權的三層)：子資源必須同時以父資源 ID 篩選）。
 - 以猜測或列舉的 ID 讀取他人通知、角色、申請 → 404，回應時間與錯誤格式和「不存在」相同（不洩漏存在與否）。
-- 密碼隊伍：沒有密碼讀詳情 → 403（舊規格要求）；密碼錯誤多次 → 節流。
+- 密碼隊伍：沒有密碼讀詳情 → 403（design/03 附錄要求）；密碼錯誤多次 → 節流。
 
 **Session 攻擊**
 - Session fixation：攻擊者先取得訪客 cookie 給受害者，受害者快速登入或升級後，舊 token 失效。
@@ -162,7 +162,7 @@ rules:
 
 - 修補任何資安問題，**先寫會失敗的濫用測試**再修（[08 §4](08-testing-and-quality.md#4-撰寫規則) 的通則）。
 - L4、L5 確認的發現，修補 PR 必須附對應的 L2 測試。
-- 濫用測試的期望值只能來自 [07](07-security.md)、design 文件或 `legacy-specs`；規格沒寫的行為先問使用者，不自行決定。
+- 濫用測試的期望值只能來自 [07](07-security.md)、design 文件（含各文件的業務規則附錄）；規格沒寫的行為先問使用者，不自行決定。
 
 ## 4. L4-a：Claude Code security-review（每個 PR，輔助）
 
@@ -173,7 +173,7 @@ rules:
 - Workflow：`.github/workflows/security-review.yml`，觸發 `pull_request`（**不用** `pull_request_target`）。
 - 權限：`contents: read`、`pull-requests: write`；不給其他寫入權限。
 - 機密：repo secret `ANTHROPIC_API_KEY`。fork 來的 PR 拿不到 secret，因此不會執行（目前只有 repo 擁有者開 PR，可接受）。
-- 排除目錄：產生碼與舊文件，`internal/apigen`、`internal/eventgen`、`internal/*/store/sqlcgen`、`docs/legacy-specs`。
+- 排除目錄：產生碼與舊文件，`internal/apigen`、`internal/eventgen`、`internal/*/store/sqlcgen`。
 - 自訂掃描指示：`.github/security-review/custom-scan.txt`，把 OneShort 特有、工具抓不到的規則告訴 Claude：
   - 授權判斷必須在寫入交易內、以最新資料、透過 domain policy（鐵則 6）；
   - 子資源查詢必須同時以父資源 ID 篩選；
@@ -207,7 +207,7 @@ jobs:
         with:
           claude-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
           comment-pr: true
-          exclude-directories: internal/apigen,internal/eventgen,docs/legacy-specs
+          exclude-directories: internal/apigen,internal/eventgen
           custom-security-scan-instructions: .github/security-review/custom-scan.txt
           false-positive-filtering-instructions: .github/security-review/false-positive-filter.txt
 ```
@@ -331,7 +331,7 @@ L1–L4 涵蓋不到、必須由真人確認的項目：
 
 | 檔案 | 觸發 | 內容 |
 |---|---|---|
-| `.github/workflows/ci.yml`（Phase 0 建立，再擴充） | `pull_request`、push `develop`／`master` | 既有 [08 §6](08-testing-and-quality.md#6-ci-關卡全部通過才能合併) 關卡 + `govulncheck`、`gitleaks`、Semgrep、`actionlint`／`zizmor`、Trivy image／config（build 之後）；L2 濫用測試隨整合測試執行 |
+| `.github/workflows/ci.yml`（Phase 0 建立，再擴充） | `pull_request`、push `develop`／`master` | 既有 [08 §6](08-testing-and-quality.md#6-ci-關卡githubworkflowsciyml全部通過才能合併) 關卡 + `govulncheck`、`gitleaks`、Semgrep、`actionlint`／`zizmor`、Trivy image／config（build 之後）；L2 濫用測試隨整合測試執行 |
 | `.github/workflows/codeql.yml` | `pull_request`、push、每週 | CodeQL `go`、`actions` |
 | `.github/workflows/dependency-review.yml` | `pull_request` | 相依變更審查 |
 | `.github/workflows/security-dast.yml` | `pull_request` | compose 臨時環境 → Schemathesis（PR 版）→ ZAP 被動掃描 → `APP_ENV=staging` 端點檢查 |
@@ -344,7 +344,7 @@ L1–L4 涵蓋不到、必須由真人確認的項目：
 
 | # | 檢查 | 來源 |
 |---|---|---|
-| 1–7 | [08 §6](08-testing-and-quality.md#6-ci-關卡全部通過才能合併) 既有關卡（含 `gosec` 與 **L2 濫用測試**） | `ci.yml` |
+| 1–7 | [08 §6](08-testing-and-quality.md#6-ci-關卡githubworkflowsciyml全部通過才能合併) 既有關卡（含 `gosec` 與 **L2 濫用測試**） | `ci.yml` |
 | 8 | `govulncheck` | `ci.yml` |
 | 9 | `gitleaks` | `ci.yml` |
 | 10 | Semgrep 自訂規則 | `ci.yml` |

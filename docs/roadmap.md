@@ -41,7 +41,7 @@
 ## Phase 1 — 身分（identity）
 
 **需先確認**：無（Q6–Q8 已確認，結論在 design/02）。
-**先讀**：[design/02](design/02-identity-and-session.md)、`legacy-specs/specs/auth.md`、`legacy-specs/specs/user.md`、[ADR-02](adr/ADR-DRAFT-02-disposable-guest-accounts.md)、[ADR-03](adr/ADR-DRAFT-03-sliding-server-side-sessions.md)。
+**先讀**：[design/02](design/02-identity-and-session.md)（含附錄的業務規則）、[ADR-02](adr/ADR-DRAFT-02-disposable-guest-accounts.md)、[ADR-03](adr/ADR-DRAFT-03-sliding-server-side-sessions.md)。
 
 - [ ] 1.1 platform：`redisx`（連線、健康狀態）、`ratelimit`（GCRA + 記憶體退回，限流類別表）、把 `x-rate-limit` 接上中介層
 - [ ] 1.2 identity schema migration：accounts、auth_identities、characters、sessions、bans、auth_throttles、merge_intents，以及 `character_profiles_v`；`kernel/level`
@@ -64,7 +64,7 @@
 ## Phase 2 — 即時推播與通知
 
 **需先確認**：無（Q14、Q18、Q19、Q21 已確認，結論在 design/05）。
-**先讀**：[design/05](design/05-realtime-notification-chat.md)、[framework/06](framework/06-events-and-jobs.md)、[ADR-05](adr/ADR-DRAFT-05-simplified-realtime-pipeline.md)、`legacy-specs/specs/notify.md`。
+**先讀**：[design/05](design/05-realtime-notification-chat.md)、[framework/06](framework/06-events-and-jobs.md)、[ADR-05](adr/ADR-DRAFT-05-simplified-realtime-pipeline.md)（含附錄的業務規則）。
 
 - [ ] 2.1 `platform/outbox`：資料表、`Enqueue`、派送者（scheduler 增加常駐工作類型）、過期積壓與 `system.resync`、保留清除
 - [ ] 2.2 `platform/realtime`：
@@ -90,7 +90,7 @@
 - 「leave_reason／close_reason → 事件 → 收件者」對照表（寫進 design/03）。
 - `PartyPolicy` 完整規則表。
 
-**先讀**：[design/03](design/03-party.md)、`legacy-specs/specs/party.md`、`legacy-specs/specs/field-ranges.md`、[ADR-01](adr/ADR-DRAFT-01-postgresql-single-source-of-truth.md)。
+**先讀**：[design/03](design/03-party.md)（含附錄的業務規則）、[design/01 附錄：欄位範圍](design/01-system-architecture.md#附錄跨模組欄位範圍)、[ADR-01](adr/ADR-DRAFT-01-postgresql-single-source-of-truth.md)。
 
 - [ ] 3.1 party schema migration（含排他部分唯一索引、可延遲排除約束）、`platform/crypto` 的 AEAD keyring（隊伍密碼）、`kernel/jobclass`
 - [ ] 3.2 建立、詳情、列表三種模式；`PartyPolicy` 表格測試
@@ -103,7 +103,7 @@
 - [ ] 3.9 帳號生命週期鉤子：訪客過期移出、訪客合併（含訪客是隊長的處理，design/02 §5.3）
 
 **完成標準**：
-- 舊規格的每個情境都有對應的整合測試。
+- design/03 附錄的每個業務規則情境都有對應的整合測試。
 - 排他、名額、版本的並發測試在 `-race` 下全綠。
 - 訪客全流程（建隊 → 被申請 → 審核 → 過期移出）可以跑完。
 
@@ -111,13 +111,13 @@
 
 ## Phase 4 — 攻略（可與 Phase 5 平行）
 
-**先讀**：[design/06 §2](design/06-supporting-modules.md#2-guide攻略)、`legacy-specs/specs/guide.md`。
+**先讀**：[design/06 §2](design/06-supporting-modules.md#2-guide攻略)、[design/06 附錄：攻略](design/06-supporting-modules.md#附錄攻略業務規則)。
 
 - [ ] 4.1 guide schema、模板驗證（20 種 widget、保留 ID）
 - [ ] 4.2 管理端攻略 CRUD、`/catalog/*/{id}/guide`
 - [ ] 4.3 隊伍攻略與 widget 狀態（`base_revision` 衝突）
 
-**完成標準**：模板驗證與 revision 衝突的測試覆蓋舊規格。
+**完成標準**：模板驗證與 revision 衝突的測試覆蓋 design/06 附錄的攻略規則。
 
 ---
 
@@ -125,7 +125,7 @@
 
 **需先確認**：無（Q15–Q17 已確認，結論在 design/03、design/04）。
 **開工前補文件**：guild 三個子領域（membership／content／matching）在 app、store、errors、events、policy 各層的對應方式（寫進 design/04）。
-**先讀**：[design/04](design/04-guild.md)、`legacy-specs/specs/guild.md`。
+**先讀**：[design/04](design/04-guild.md)（含附錄的業務規則）。
 
 - [ ] 5.1 guild schema、建立、列表、詳情、更新、解散；`platform/sanitize`
 - [ ] 5.2 加入、入會申請、成員、職務、轉讓；離會時從所有未關閉的公會隊伍移出（design/03 §5）
@@ -141,7 +141,7 @@
 ## Phase 6 — 管理與周邊
 
 **需先確認**：無（Q20 已確認：在線人數每 10 秒推播、OCR 移除）。
-**先讀**：[design/06 §3–§5](design/06-supporting-modules.md#3-moderation管理後台)、`legacy-specs/specs/admin.md`、`legacy-specs/specs/online-stats.md`。
+**先讀**：[design/06 §3–§5](design/06-supporting-modules.md#3-moderation管理後台)、design/06 附錄的管理與在線統計業務規則。
 
 - [ ] 6.1 系統公告、跑馬燈（公開與管理端）
 - [ ] 6.2 問題回報（公開提交與列表、管理端）

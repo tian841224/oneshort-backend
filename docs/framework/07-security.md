@@ -15,7 +15,7 @@
 規則：
 - 第 2 層一定在**寫入的同一個交易內**、讀取最新資料後判斷（不用快取、不用交易外的讀取結果）。
 - 前端按鈕的顯示與否不是授權。
-- 「存在但你無權看」一律回 404（例如非成員查看公會隊伍），避免洩漏存在與否；舊規格明確要求 403 的情況（例如密碼隊伍詳情）照舊規格。
+- 「存在但你無權看」一律回 404（例如非成員查看公會隊伍），避免洩漏存在與否；業務規則附錄明確要求 403 的情況（例如密碼隊伍詳情）照附錄。
 - 任何以路徑參數定位的子資源，都要同時用父資源 ID 篩選（`WHERE party_id = $1 AND id = $2`），不能只用子資源 ID。
 - Policy 函式命名 `Can<動作>`，放在各模組 `domain/policy.go`，必須有表格驅動測試涵蓋每種角色（匿名、訪客、會員、隊長、幹部、管理員）。
 
@@ -82,7 +82,7 @@ func From(ctx context.Context) Principal
 | `chat_party`／`chat_guild` | 每秒 1，可突發 5（帳號） | 隊伍、公會聊天（同上） |
 | `ws_anonymous` | 同一 IP 同時 50 條連線 | 沒有 session 的 WebSocket 連線（gateway 在 upgrade 前檢查；這是同時連線數，不是速率） |
 
-- PIN 錯誤節流**不**用這套（要耐 Redis 清空），存在 `identity.auth_throttles`，規則沿用舊規格。
+- PIN 錯誤節流**不**用這套（要耐 Redis 清空），存在 `identity.auth_throttles`，規則見 [design/02 附錄](../design/02-identity-and-session.md#附錄帳號與登入業務規則)。
 - 類別寫在 OpenAPI operation 的 `x-rate-limit`，中介層依此套用；沒有標示的用 `query`／`write` 預設。超過限制回 429 `REQUEST_RATE_LIMITED`。
 
 ## 7. 機密與加密

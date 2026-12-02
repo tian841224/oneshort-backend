@@ -12,7 +12,7 @@ description: OneShort Server（新後端）的架構與程式框架規範。在�
 1. 照 `AGENTS.md` §2 的工作階段流程：roadmap → progress log 最後 3 筆 → 確認該階段的待確認問題已決定。
 2. 讀 `AGENTS.md` 的鐵則（15 條）、`docs/framework/13-conventions.md`（細部慣例）。
 3. 在 `docs/framework/14-reference-index.md` 找最接近的參照檔案，**照它的結構與寫法做**。
-4. 確認業務行為：`docs/legacy-specs/` → `docs/design/08-intentional-changes-and-migration.md`（刻意變更清單）→ 對應模組的 `docs/design/0X-*.md`。三者都沒寫到的行為，**先問使用者**，不要自己發明。
+4. 確認業務行為：對應模組 `docs/design/0X-*.md` 末尾的「附錄：業務規則」 → `docs/design/08-intentional-changes-and-migration.md`（刻意變更清單）→ 同一份 design 文件的本文。三者都沒寫到的行為，**先問使用者**，不要自己發明。
 5. 查 `docs/adr/` 是否有相關決策。
 
 ## 1. 這段程式碼放哪裡？
@@ -128,7 +128,7 @@ description: OneShort Server（新後端）的架構與程式框架規範。在�
 
 ## 4. 送出前審查清單（先跑 `make check`）
 
-- [ ] 行為有依據（legacy-specs 或刻意變更清單），沒有自行發明
+- [ ] 行為有依據（design 文件的業務規則附錄或刻意變更清單），沒有自行發明
 - [ ] 檔案放在正確的模組與層；沒有違反相依表（`make lint` 通過）
 - [ ] 寫入用例只有一個交易；callback 內沒有外部 I/O；鎖順序正確
 - [ ] 授權在交易內、透過 policy；子資源綁定父資源 ID

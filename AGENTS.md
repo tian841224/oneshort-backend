@@ -29,16 +29,16 @@ OneShort 遊戲組隊平台的後端：Go 模組化單體，PostgreSQL 是唯一
 |---|---|
 | 任何程式碼變更 | [framework/03 模組結構](docs/framework/03-module-anatomy.md)、[framework/04 交易與鎖](docs/framework/04-data-and-transactions.md)、[framework/13 細部慣例](docs/framework/13-conventions.md)、[framework/14 參照索引](docs/framework/14-reference-index.md) |
 | 新增或修改 API | [framework/05 API 慣例](docs/framework/05-api-conventions.md)、[design/07 API 全覽](docs/design/07-api-surface.md) |
-| 隊伍 | [design/03](docs/design/03-party.md) + `docs/legacy-specs/specs/party.md` |
-| 公會、配對 | [design/04](docs/design/04-guild.md) + `docs/legacy-specs/specs/guild.md` |
-| 帳號、訪客、session | [design/02](docs/design/02-identity-and-session.md) + `docs/legacy-specs/specs/auth.md` |
+| 隊伍 | [design/03](docs/design/03-party.md)（含附錄的業務規則） |
+| 公會、配對 | [design/04](docs/design/04-guild.md)（含附錄的業務規則） |
+| 帳號、訪客、session | [design/02](docs/design/02-identity-and-session.md)（含附錄的業務規則） |
 | 推播、通知、聊天、排程工作 | [design/05](docs/design/05-realtime-notification-chat.md)、[framework/06](docs/framework/06-events-and-jobs.md) |
 | 其他模組 | [design/06](docs/design/06-supporting-modules.md) |
 | 授權、輸入、限流、機密 | [framework/07](docs/framework/07-security.md) |
 | 測試 | [framework/08](docs/framework/08-testing-and-quality.md) |
 | 設定、部署 | [framework/09](docs/framework/09-operations.md)、[framework/10 部署環境](docs/framework/10-deployment-environments.md)、[framework/11 監控與告警](docs/framework/11-observability.md) |
 | 資安測試、CI 資安關卡、濫用情境測試 | [framework/12](docs/framework/12-security-testing.md) |
-| 業務規則細節 | `docs/legacy-specs/`，再對照 [design/08 刻意變更清單](docs/design/08-intentional-changes-and-migration.md) |
+| 業務規則細節 | 各 design 文件末尾的「附錄：…業務規則」（欄位範圍在 design/01），再對照 [design/08 刻意變更清單](docs/design/08-intentional-changes-and-migration.md) |
 | 做設計取捨前 | [docs/adr/README.md](docs/adr/README.md) 與父 repo ADR 索引 |
 
 ## 4. 鐵則（違反任何一條都不能合併）
@@ -57,7 +57,7 @@ OneShort 遊戲組隊平台的後端：Go 模組化單體，PostgreSQL 是唯一
 12. **錯誤一律 `apperr`**，不回傳內部錯誤訊息；新錯誤碼登記在契約。
 13. **時間只能來自注入的 clock**；「每日／每週」只能透過 `kernel/gamecalendar`（`GAME_TIMEZONE`）。
 14. **不得引入未列於 [framework/01](docs/framework/01-tech-stack.md) 的依賴**；不用 ORM、不在驅動層 mock 資料庫（sqlmock、miniredis、redismock）；單元測試在介面層用手寫 fake，資料庫行為用真的 PostgreSQL 整合測試（由 `ONESHORT_TEST_POSTGRES_URL` 指定）。
-15. **業務行為與 `docs/legacy-specs/` 不同時，必須已列在 design/08 刻意變更清單**；否則照舊規格。`legacy-specs` 只記業務邏輯，新系統只需業務邏輯一致，**不必沿用舊系統的程式設計**（資料結構、快取、鎖、補償、流程）；實作方式依 design、framework 與 ADR。
+15. **業務行為與 design 文件的業務規則附錄不同時，必須已列在 design/08 刻意變更清單**；否則照附錄。附錄只記舊系統的業務邏輯，新系統只需業務邏輯一致，**不必沿用舊系統的程式設計**（資料結構、快取、鎖、補償、流程）；實作方式依 design、framework 與 ADR。
 
 ## 5. 方案評估準則
 
