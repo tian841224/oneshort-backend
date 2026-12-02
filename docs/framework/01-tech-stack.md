@@ -32,6 +32,7 @@
 | 日誌 | 標準庫 `log/slog`（JSON handler） | 不用 zap、logrus；禁止全域 logger 以外的初始化方式 |
 | 指標 | `github.com/prometheus/client_golang` | |
 | 追蹤 | OpenTelemetry Go SDK + `otelhttp` | pgx 透過 tracer hook 接入 |
+| OTLP log（Demo 用） | `go.opentelemetry.io/contrib/bridges/otelslog` + `go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp` | 只在 `OTEL_LOGS_EXPORTER=otlp` 時啟用；見 [11](11-observability.md)、ADR-DRAFT-10 |
 | 測試斷言 | 標準庫 `testing` + `github.com/stretchr/testify/require` | 不用 `assert`（失敗要立即停止） |
 | 整合測試容器 | `github.com/testcontainers/testcontainers-go`（postgres、redis 模組） | |
 
