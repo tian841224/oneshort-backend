@@ -1,0 +1,41 @@
+# Claude Code security review of every pull request (docs/framework/12 §4.1). Advisory:
+# not a required status check, but its comments must be resolved before merging
+# (branch protection "Require conversation resolution", docs/framework/12 §4.4).
+#
+# Runs on pull_request (never pull_request_target): pull requests from forks get no
+# secrets, so the job is skipped for them.
+name: Security review
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  claude-security-review:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+
+      - uses: anthropics/claude-code-security-review@0c6a49f1fa56a1d472575da86a94dbc1edb78eda # main 2026-12-02
+        with:
+          claude-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          comment-pr: true
+          claudecode-timeout: 15
+          exclude-directories: internal/apigen,internal/eventgen,internal/platform/scheduler/sqlcgen
+          custom-security-scan-instructions: .github/security-review/custom-scan.txt
+          false-positive-filtering-instructions: .github/security-review/false-positive-filter.txt

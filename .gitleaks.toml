@@ -1,0 +1,8 @@
+# gitleaks configuration (docs/framework/12 §2.1). Uses the default rules; every
+# allowlist entry needs a reason.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Documented local development and CI database credentials (oneshort:oneshort on localhost), not secrets"
+regexes = ['''postgres://oneshort:oneshort@localhost:54329/''']
