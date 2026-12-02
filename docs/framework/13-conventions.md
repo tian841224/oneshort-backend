@@ -1,0 +1,102 @@
+# 框架 10 — 細部慣例（避免各工作階段寫法漂移）
+
+這份文件定下「規則沒寫、但每個人都會各自決定」的細節。遇到這裡沒列的選擇，**照 [14 參照索引](14-reference-index.md) 裡現有程式碼的寫法**，並把新慣例補進這份文件（與程式碼同一個 PR）。
+
+## 1. 語言
+
+| 對象 | 語言 |
+|---|---|
+| Go 識別字、程式碼註解、log 訊息、commit message、PR 標題 | 英文 |
+| 給使用者看的錯誤訊息（`apperr` 的 Message）、OpenAPI 的 summary/description | 繁體中文（台灣用語） |
+| 契約驗證的欄位細節（`errors[].message`） | 函式庫原文（英文），前端不直接顯示 |
+| docs/、ADR、progress log、PR 內文 | 繁體中文 |
+
+## 2. 檔案與型別放置
+
+| 東西 | 放哪裡 | 命名 |
+|---|---|---|
+| 用例 | `app/<用例 snake_case>.go`，一個用例一個檔案 | 方法名 = OpenAPI operationId（例如 `ReviewApplication`） |
+| 只給一個用例用的 Input/View | 該用例的檔案 | `<用例>Input`、`<用例>View` 或 `<名詞>View` |
+| 多個用例共用的 View | `app/views.go` | `<名詞>View` |
+| 跨模組查詢的薄包裝 | `app/lookups.go` | 與根套件 API 同名 |
+| 領域事件 → 通知／即時事件 | `app/events.go`（唯一一處） | `publish` |
+| `Service` 定義與建構 | `app/service.go` | `NewService(...)`，依賴全部必填；store 以 `ports.Store` 傳入（module 注入 `store.Store{}`） |
+| 錯誤 | `domain/errors.go`（唯一一處） | `Err<原因>`；碼 `<模組>_<原因>` |
+| 權限 | `domain/policy.go` | `Can<動作>(actor, ...) error` |
+| HTTP handler | `httpapi/handler.go`；超過約 300 行時依資源拆成 `httpapi/<資源>.go` | 方法名 = operationId |
+| HTTP 型別轉換 | `httpapi/mapping.go` | `<用例>InputFrom(req)`、`to<名詞>(view)`、`to<名詞>List(views)` |
+| sqlc 查詢 | `db/queries/<模組>/<主題>.sql`（主題 = 表或功能，例如 `read.sql`、`seed.sql`、`applications.sql`） | 見 §3 |
+| 外部服務轉接（Telegram、Discord） | `internal/<模組>/<服務名>/`，假實作放同目錄 `fake.go` | 依 app 的相依規則 |
+
+**Input 只用基本型別與 `opt.Optional`**，由 app 呼叫 domain 的 `Parse…` 解析成 domain 值。httpapi 永遠不 import domain（archcheck 檢查）。
+
+## 3. 方法命名
+
+| 層 | 讀取 | 上鎖讀取 | 寫入 |
+|---|---|---|---|
+| sqlc 查詢、store | `Get<X>`（必須存在，不在就回 domain 的 NotFound）、`Find<X>`（可能不在，回 `(值, found, err)`）、`List<X>`、`Count<X>`、`Has<X>` | `Get<X>ForUpdate`、`Get<X>ForShare` | `Insert<X>`、`Update<X>`、`Upsert<X>`、`Delete<X>`；整個聚合用 `Save<聚合>` |
+| 跨模組 API（`internal/<模組>/api.go`） | `Get…`（不能用時回 apperr，呼叫方原樣傳遞）、`Find…`（`(值, found, err)`，呼叫方自己決定錯誤）、`List…`、`Count…`、`Has…`；參數 `db.Querier` | `Lock…`；參數 `db.Tx` | 任意動詞；參數 `db.Tx` |
+
+## 4. 錯誤
+
+- 範本見 `internal/catalog/domain/errors.go`：用套件層級變數宣告，`var ErrX = apperr.<Kind>("<模組>_<原因>", "中文訊息")`。
+- **403 還是 404**：
+  - 「看得到這個資源嗎」的檢查回 `NotFound`。例如非成員看公會隊伍，就是要隱藏它的存在。
+  - 「看得到，但不能做這件事」回 `Forbidden`。
+  - 業務規則附錄明確要求 403 的情況照附錄。
+- 要補充內部原因用 `ErrX.WithCause(err)`，要補欄位用 `ErrX.WithFields(...)`。不要建立新的 `apperr.Error`。
+- 新錯誤碼要同時加到 `api/openapi.yaml` 的 `ErrorCode`。archcheck 會雙向比對：程式用了但契約沒有、契約有但程式沒用，都會失敗。
+
+## 5. API 契約
+
+- operationId：動詞 + **完整**資源名，全域唯一。例如公會公告是 `CreateGuildAnnouncement`，系統公告是 `CreateAnnouncement`。
+- schema 名稱：PascalCase 名詞；列表回應 `<名詞>List`，固定 `{items, next_cursor}`。參照資料也一樣，只是 `next_cursor` 永遠是 null。
+- 契約**隨功能逐步長大**：只加入本 PR 要實作的 operation，不放 stub。
+- 事件 schema 名稱 = 事件類型的 PascalCase，例如 `party.member_joined` → `PartyMemberJoined`。
+
+## 6. 資料庫
+
+- migration 檔名：`<UTC 時間戳 YYYYMMDDHHMMSS>_<snake_case>.sql`，用 goose CLI 產生（指令見 [01 §3](01-tech-stack.md#3-開發工具版本鎖在-toolsgomod-或-makefile)；時間戳避免平行分支撞號）。
+- 約束與索引命名：`<表>_<欄位或用途>_<後綴>`，後綴表與範例見 [04 §5.4](04-data-and-transactions.md#54-用約束取代程式檢查)。每個約束都要具名（archcheck 檢查）。
+- 一個 Phase 新增的 schema 放在該 Phase 自己的 migration，**不修改**已合併的 baseline。
+
+## 7. 日誌
+
+- 每個模組的 logger 由 `module.New` 加上 `slog.String("module", "<名稱>")` 後交給 app。
+- 固定欄位名：`request_id`、`account_id`、`module`、`job`、`scheduled_for`、`duration_ms`、`error`。
+- 層級規則見 [09 §2](09-operations.md#2-日誌slog-json)。用例成功不記 log（access log 已記）；只記「業務上值得留紀錄的事」，例如 seed 完成、合併完成。
+
+## 8. 測試
+
+- 檔名：
+  - 單元測試 `<檔名>_test.go`
+  - 整合測試 `<主題>_integration_test.go`，第一行 `//go:build integration`
+  - 整合測試一律用外部測試套件（`package <套件>_test`）
+- 函式名：`Test<用例或函式>_<情境>`。情境用英文動詞片語，例如 `TestReviewApplication_RejectsInactiveApplicant`。
+- 斷言：
+  - 只用 `require`。
+  - 錯誤一律用 `testkit.RequireCode(t, err, domain.ErrX.Code)` 比對錯誤碼，不比對訊息。
+  - HTTP 回應用 `testkit.RequireMatchesContract` 檢查是否符合契約。
+- 表格測試：`cases := map[string]…` 或 `[]struct{…}`，並用 `t.Run` 執行。
+- 並發：用 `testkit.RunConcurrently(n, fn)`，斷言成功的數量與資料庫最終狀態。
+- 時間：用 `testkit.NewClock()` 推進時間，不用 `time.Sleep` 等業務時間。
+
+## 9. Git 與 PR
+
+- 一個 roadmap 項目 = 一個分支 = 一個 PR。
+- 分支名：`feat/<階段>.<項目>-<kebab>`，例如 `feat/1.3-guest-sessions`。AI 工作階段若被指定了分支名，照指定的用。
+- commit：Conventional Commits（英文），scope 用模組名。產生碼與來源放在同一個 commit。
+- PR 內文：繁體中文，列出完成項目、測試結果、是否影響前端契約、新增的慣例或決定。
+
+## 10. 什麼時候要比較方案、寫 ADR
+
+- **照既有模式或參照索引實作時，不需要比較方案，也不需要 ADR。**
+- 需要比較方案並寫 ADR 的情況：
+  - 偏離既有模式
+  - 新增依賴
+  - 新增模組
+  - 新增一種基礎設施（不是新增一個工作，而是新增一種工作類型或新元件）
+  - 改變鎖順序
+  - 推翻既有 ADR
+- 小型慣例（例如某種命名）直接寫進本文件，不寫 ADR。
+- ADR 草稿一律放 `docs/adr/`，讓下一個工作階段看得到；正式編號由使用者放進父協調 repo。

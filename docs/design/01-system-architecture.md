@@ -59,7 +59,6 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 | `messaging` | 聊天（隊伍／大廳／公會）、個人通知、通知偏好 | `messaging` |
 | `moderation` | 系統公告、跑馬燈、問題回報、管理後台查詢、Telegram 指令 | `moderation` |
 | `stats` | 在線人數、每日統計 | `stats` |
-| `ocr` | 截圖辨識與上傳預簽（目前未接辨識服務，回 503） | — |
 | `platform`（非業務） | 資料庫、交易、outbox、即時 gateway、排程、HTTP 中介層、限流、設定、日誌、指標 | `platform` |
 | `kernel`（非業務） | 跨模組共用的穩定值型別：職業 ID、等級範圍、遊戲週期計算 | — |
 
@@ -92,9 +91,10 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 | View | 擁有者 | 欄位 | 使用者 |
 |---|---|---|---|
 | `identity.character_profiles_v` | identity | `id, account_id, account_kind, name, code, job_class_id, level, is_primary, deleted_at` | party、guild、messaging、moderation 的顯示用 JOIN |
-| `catalog.maps_v` | catalog | `id, name, ...` | party、guide |
-| `catalog.raid_targets_v` | catalog | `id, kind(BOSS/GROUP), name, ...` | party、guild、guide |
+| `catalog.maps_v` | catalog | `id, game_map_id, code, region, name, is_hidden, sort_order` | party、guide |
+| `catalog.raid_targets_v` | catalog | `id, kind(BOSS/GROUP), name, is_enabled, sort_order` | party、guild、guide |
 | `catalog.job_classes_v` | catalog | `id, name` | 全部 |
+| `messaging.party_chat_activity_v` | messaging | `party_id, created_at` | party（閒置掃描） |
 
 新增 view 必須在擁有者模組的設計文件列出欄位，並視為對外契約（改欄位 = 破壞性變更）。
 
@@ -111,11 +111,11 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 7. 其他葉節點表（攻略狀態、通知、聊天、outbox…，一般不需明確上鎖）
 
 **標準手法**：先無鎖讀取找出要鎖的鍵 → 依順序上鎖 → 重新讀取並驗證前提沒變 → 執行。
-例：接受申請時先無鎖讀 application 得到申請角色 C 與「會受影響的隊伍集合」（本隊 + C 有待審申請、接受後要取消的其他排他隊伍）→ 鎖 C（`FOR SHARE`）→ 以單一語句依 id 升序鎖住整個隊伍集合（`FOR UPDATE`）→ 重讀 application 確認仍是 PENDING、集合沒有變大（變大就回 409 讓客戶端重試）。
+例：接受申請時先無鎖讀 application 得到申請角色 C 與「會受影響的隊伍集合」（本隊 + 本隊是即時隊伍時，C 有待審申請的其他即時隊伍）→ 鎖 C（`FOR SHARE`）→ 以單一語句依 id 升序鎖住整個隊伍集合（`FOR UPDATE`）→ 重讀 application 確認仍是 PENDING、集合沒有變大（變大就回 409 讓客戶端重試）。
 
 **修改子表前一定先鎖它的聚合根**，即使只是改另一個隊伍的申請狀態也一樣。
 
-帳號生命週期鉤子的呼叫順序也遵守此表：identity → guild → party → guide → messaging。
+帳號生命週期鉤子的呼叫順序也遵守此表：identity → guild → party → guide → messaging → moderation。
 
 ## 7. 請求生命週期
 
@@ -139,3 +139,45 @@ commit 後：worker 派送 outbox → Redis Pub/Sub → 各 api 的 gateway → 
 - WebSocket 是「有變動」的提示，不是資料來源。收到事件或重連後，以 REST 重新讀取為準。
 - 事件依 outbox id 順序發布；同一房間內順序一致。連線緩衝滿時伺服器主動斷線，客戶端重連即重新同步。
 - gateway 與 Redis 的連線恢復後，會對本機所有連線送 `system.resync`，客戶端收到後重抓；派送者跳過過期積壓事件時也會廣播 `system.resync`（見 [05 §1](05-realtime-notification-chat.md#1-事件管線)）。
+
+---
+
+## 附錄：跨模組欄位範圍
+
+> 跨 user／party／guild 共用的欄位範圍規則。單一模組的規則寫在各自的檔案。只描述使用者可見的範圍；舊系統的驗證程式位置、資料庫欄位寬度與跳脫儲存方式不在此列（新系統純文字原樣儲存，見 design/08 C10）。
+> 來源：舊後端 `oneshort-backend` commit `e474c97` 的規格，只保留業務邏輯。本附錄內的「§N」指本附錄的第 N 節。
+
+### 1. 等級：1～200
+
+遊戲角色等級上限為 200。`null` 表示不限。
+
+| 欄位 | 範圍 |
+|---|---|
+| 角色等級 | 1～200 |
+| 隊伍最低等級 | 1～200，或不限 |
+| 席位等級區間（最低／最高） | 1～200，或不限 |
+| 公會 Boss 設定最低等級 | 1～200 |
+| 公會等級門檻 | **0**～200（0 代表無門檻；只是顯示資訊，加入公會時不檢查） |
+
+- 除了公會等級門檻，其他欄位的下限都是 1，不能用 0 表示不限。
+- 前端輸入框、篩選器的範圍要與此表一致；後端仍須自行驗證。
+
+### 2. 文字長度
+
+上限一律以**使用者輸入的原文字元數**計（不是位元組數）。超過上限回驗證錯誤。
+
+| 欄位 | 上限（字元） |
+|---|---|
+| 隊伍標題 | 64 |
+| 自訂目標名稱 | 64 |
+| 隊伍備註 | 500 |
+| 席位備註 | 500 |
+| 訪客暱稱 | 20 |
+| 快速隊伍標題／備註 | 64／500 |
+| 問題回報標題／聯絡方式 | 128／128 |
+| 問題回報描述 | 2000 |
+| 問題回報開發者回覆 | 2000 |
+| 公會加入申請拒絕理由 | 500 |
+
+- 遊戲頻道只能是數字，最多 4 位。
+- 聊天、公告的長度見 [通知、聊天與即時更新業務規則](05-realtime-notification-chat.md#附錄通知聊天與即時更新業務規則)、[公會業務規則](04-guild.md#附錄公會業務規則)、[管理業務規則](06-supporting-modules.md#附錄管理業務規則)。

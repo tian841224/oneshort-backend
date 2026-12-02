@@ -1,6 +1,6 @@
 # 02 — 身分與 Session（identity 模組）
 
-業務規則基準：舊規格 `legacy-specs/specs/auth.md`、`legacy-specs/specs/user.md`。本文定義新架構與刻意變更。
+業務規則基準：本文附錄的[帳號與登入](#附錄帳號與登入業務規則)、[遊戲角色](#附錄遊戲角色業務規則)（只含業務邏輯）。本文定義新架構與刻意變更。
 
 ## 1. 身分模型
 
@@ -65,26 +65,48 @@
 | 代碼存在、PIN 正確 | 登入該帳號 + **合併訪客**（§5.3） | 登入該帳號 |
 | PIN 錯誤 | 回錯誤，訪客 session 不受影響 | 回錯誤 |
 
-PIN：bcrypt + pepper（`PIN_PEPPER`），沿用舊系統雜湊格式以便資料搬遷。錯誤嘗試依 `auth_throttles` 節流，規則沿用舊規格。
+補充規則：
+- **已登入的會員再走快速登入**（已確認 Q7）：視為切換帳號。撤銷目前的會員 session，再照上表「呼叫者沒有 session」那一欄處理；兩個帳號的資料不合併（要合併走 §4.5 的綁定流程）。Discord 登入同樣適用。
+- **代碼不存在時的角色資料**：請求必須帶暱稱、職業、等級（沿用[附錄](#附錄帳號與登入業務規則) §2 的驗證）。建立新帳號時用這些值建立主角色；**原地升級時用這些值覆蓋訪客角色**，再補上角色代碼（訪客在建立時填的值不保留）。
+- **代碼存在時的目前角色**（已確認）：目前角色 = 該代碼對應的角色，**帳號的主角色不變**。該角色已軟刪除時回 `IDENTITY_CHARACTER_UNAVAILABLE`。
+
+PIN：bcrypt + pepper（`PIN_PEPPER`），沿用舊系統雜湊格式以便資料搬遷。錯誤嘗試依 `auth_throttles` 節流，規則沿用[附錄](#附錄帳號與登入業務規則)。
 
 ### 4.3 Discord
 
-- `GET /api/v3/auth/discord/authorize`：產生 state 與 PKCE verifier（放短效 HttpOnly cookie），回授權 URL。
-- `GET /api/v3/auth/discord/callback`：驗 state、交換 token、取得 Discord user。
+- `GET /api/v3/auth/discord/authorize?intent=login|link`：產生 state 與 PKCE verifier（放短效 HttpOnly cookie），回授權 URL。`link` 只允許會員呼叫。
+- **state 綁定用途**：`intent` 與發起者（`link` 時是帳號 ID）跟 state 一起存在 HttpOnly cookie 中，用完即清除。用途不符就拒絕：
+  - `GET /auth/discord/callback` 只接受 `intent=login` 的 state。
+  - `POST /me/identities/discord`（§4.5）只接受 `intent=link` 的 state，而且目前 session 的帳號必須是發起者。
+  - 這可以避免把登入用的授權碼拿去綁定，或反過來。
+- `GET /api/v3/auth/discord/callback`：驗 state、交換 token、取得 Discord user，依下表處理。
 
 | Discord 帳號狀態 | 呼叫者目前是訪客 | 呼叫者沒有 session |
 |---|---|---|
 | 從未綁定 | **原地升級**：把 Discord identity 綁到訪客帳號 | 建立新會員帳號（沒有角色） |
 | 已綁定帳號 X | 登入 X + **合併訪客** | 登入 X |
 
-封禁檢查：Discord identity 有有效封禁時拒絕登入，且撤銷該帳號所有 session。
+**不做**舊系統「Discord 回傳資料中的角色代碼命中快速登入帳號時，自動綁定並登入」的分支（已確認 Q8，刻意變更 C32）。原因：Discord 官方 `/users/@me` 不會回傳角色代碼，這個分支在舊系統的正式環境從未執行；而且一旦執行，就能不用 PIN 接管別人的帳號。要讓 Discord 與快速登入帳號共用，先用 PIN 登入，再走 §4.5 的綁定流程。
 
-### 4.4 綁定與帳號合併（會員對會員）
+### 4.4 封禁檢查的範圍
 
-- `POST /me/identities/discord`：綁定。Discord 已屬於另一個帳號時，回 409 + 合併預覽（blockers 清單）+ 一次性 token（5 分鐘）。
+封禁（`bans`，以登入方式 `provider + subject` 記錄）在以下所有入口檢查，快速登入與 Discord 共用同一個判斷：
+
+| 入口 | 檢查對象 |
+|---|---|
+| 快速登入、Discord 登入 | 要登入的帳號 |
+| 原地升級（訪客 → 會員） | 升級後要綁上的登入方式 |
+| 訪客合併（§5.3） | 目標帳號 |
+| 會員對會員的帳號合併（§4.5） | 來源與目標兩個帳號，確認合併時在交易內重驗 |
+
+命中有效封禁時拒絕整個操作，並撤銷該帳號所有 session。
+
+### 4.5 綁定與帳號合併（會員對會員）
+
+- `POST /me/identities/discord`（帶 Discord 回傳的 `code` 與 `state`，state 必須是 `intent=link`）：綁定。Discord 已屬於另一個帳號時，回 409 + 合併預覽（blockers 清單）+ 一次性 token（5 分鐘）。
 - `POST /me/account-merges`：以 token 確認合併。交易內重新檢查 blockers。
 - `DELETE /me/identities/discord`：解除綁定；不能移除最後一個可用登入方式（PIN 或 Discord）。
-- Blocker 規則沿用舊規格；各模組透過 `MergeParticipant.MergeBlockers` 提供自己的 blocker。
+- Blocker 規則沿用[附錄](#附錄帳號與登入業務規則)；各模組透過 `MergeParticipant.MergeBlockers` 提供自己的 blocker。
 
 ## 5. 訪客生命週期
 
@@ -114,11 +136,11 @@ PIN：bcrypt + pepper（`PIN_PEPPER`），沿用舊系統雜湊格式以便資�
 在登入交易內呼叫各模組的 `MergeParticipant.MergeGuest(ctx, tx, guest, target)`，依鎖順序執行：
 
 - **party**：把訪客角色的進行中成員資格、待審申請、快速隊伍訪客紀錄改到目標帳號的**目前角色**（先依 id 升序鎖住所有受影響隊伍）。
-  - 目標角色已在同一隊伍 → 去重，保留目標角色，結果 `DUPLICATE`。
-  - 目標角色已在另一個進行中的排他隊伍 → 訪客成員移出該隊（`leave_reason=MERGE_CONFLICT`），結果 `ACTIVITY_CONFLICT`（已確認）。
+  - 目標角色已在同一隊伍 → 去重，保留目標角色，結果 `DUPLICATE`。訪客是隊長時，由目標角色接任隊長（已確認 Q6）。
+  - 目標角色已在另一個即時隊伍（一般或快速；排他規則見 design/03 §1.1）→ 訪客成員移出該隊（`leave_reason=MERGE_CONFLICT`），結果 `ACTIVITY_CONFLICT`（已確認）。訪客是隊長時，隊長交給該隊席位順序（`slot_order`）最前的其他成員，跳過手動佔位；隊裡沒有其他成員時才關閉隊伍（`close_reason=EMPTY`）（已確認 Q6）。
   - 職業／等級不符席位條件 → 不移出，警告 `SLOT_REQUIREMENT_MISMATCH`（沿用舊規則）。
   - 隊伍已關閉 → 略過，結果 `PARTY_CLOSED`。
-  - 目標帳號沒有任何角色 → 收養訪客角色為主角色（角色代碼維持空值，之後可自行設定），什麼都不用搬（已確認）。
+  - 目標帳號沒有任何**未刪除的**角色 → 收養訪客角色為主角色（角色代碼維持空值，之後可自行設定），什麼都不用搬（已確認）。
 - **messaging**：通知以 `account_id` 搬到目標帳號；聊天訊息的 `sender_character_id` 改為目標角色（收養時不變）。
 - 最後刪除訪客帳號（cascade 清掉剩餘資料），發新 session。
 
@@ -146,7 +168,7 @@ PIN：bcrypt + pepper（`PIN_PEPPER`），沿用舊系統雜湊格式以便資�
 
 | 介面 | 方法（摘要） | 誰用 |
 |---|---|---|
-| `identity.API` | `GetCharacterForAction(ctx, q, accountID, characterID)`：驗證角色屬於帳號、未刪除（不上鎖）；`LockCharacterForAction(ctx, tx, accountID, characterID)`：同上並 `FOR SHARE`；`LockCharacters(ctx, tx, ids)`：依 id 升序 `FOR SHARE` 並回傳資料；`AccountKind(ctx, q, accountID)`；`CountMembers(ctx, q)` | party、guild、moderation、stats |
+| `identity.API` | `GetCharacterForAction(ctx, q, accountID, characterID)`：驗證角色屬於帳號、未刪除（不上鎖）；`LockCharacterForAction(ctx, tx, accountID, characterID)`：同上並 `FOR SHARE`；`LockCharacters(ctx, tx, ids)`：依 id 升序 `FOR SHARE` 並回傳資料；`GetAccountKind(ctx, q, accountID)`；`CountMembers(ctx, q)` | party、guild、moderation、stats |
 | `principal.Resolver`（介面定義在 `platform/principal`，identity 實作） | `Resolve(ctx, cookieToken) (Principal, error)`、`Touch(ctx, sessionID)`；供 httpx 中介層與 WebSocket gateway 使用 | 組裝根注入 platform |
 | `identity.Bans` | `Ban(ctx, tx, ...)`、`Unban(...)`、`ListBans(...)` | moderation |
 | `identity.MergeParticipant`（由其他模組實作） | `MergeBlockers`、`MergeAccounts`、`MergeGuest` | identity 呼叫 |
@@ -154,7 +176,148 @@ PIN：bcrypt + pepper（`PIN_PEPPER`），沿用舊系統雜湊格式以便資�
 
 ## 7. 角色
 
-- 規則（職業白名單、等級 1–200、主角色、軟刪除、代碼唯一）沿用舊規格 `user.md`。
+- 規則（職業白名單、等級 1–200、主角色、軟刪除、代碼唯一）沿用[附錄](#附錄遊戲角色業務規則)。
+- **軟刪除的角色與隊伍**（沿用舊規則，不新增自動退隊）：已在隊伍中的成員資格保留；但不能再用它建立隊伍、申請、直接加入，申請在審核通過時也會重驗並拒絕（`identity.LockCharacterForAction` 對已刪除角色回 `IDENTITY_CHARACTER_UNAVAILABLE`）。
 - 角色更新**不再發布投影事件**：其他模組的顯示一律 JOIN `character_profiles_v`，自動拿到最新值。
 - 仍發 `character.updated` 即時事件到 `account:{id}`，讓前端刷新自己的畫面。
 - 切換目前角色：`PATCH /me/session { current_character_id }`，同時設為主角色（沿用舊行為）。
+
+---
+
+## 附錄：帳號與登入業務規則
+
+> 舊系統的帳號、登入方式、Discord 綁定與合併、登出、封禁規則。只描述使用者看得到的規則；舊系統的 token 格式（JWT／refresh）、Redis 金鑰、中介層流程不在此列，新系統不必沿用（session 設計見 design/08 C8）。
+> 標記「⚠ 待確認」的條目，是難以判斷屬於業務規則還是舊實作副作用的內容。
+> 來源：舊後端 `oneshort-backend` commit `e474c97` 的規格，只保留業務邏輯。本附錄內的「§N」指本附錄的第 N 節。
+
+### 1. 帳號與角色
+
+- 帳號（actor）可以有多個遊戲角色（見 [遊戲角色業務規則](#附錄遊戲角色業務規則)），其中一個是目前使用的角色。
+- 帳號的登入方式：快速登入（角色代碼＋PIN）、Discord。帳號可同時擁有兩種。
+- 「目前使用的登入方式」只供顯示與稽核，**不能**作為權限依據。
+- 帳號可為管理員（見 [管理業務規則](06-supporting-modules.md#附錄管理業務規則)）或被封禁（§6）。
+
+### 2. 快速登入
+
+- 先以角色代碼查詢狀態：`available`（代碼未被使用，可建立）、`requires_pin`（需輸入 PIN）、`discord_only`（只能用 Discord 登入）。
+- 角色代碼不分大小寫（一律轉大寫）。
+- 代碼不存在：驗證顯示名稱、職業、等級後，建立新帳號與其主要角色。
+- 代碼已存在：該帳號必須有設定 PIN，並驗證 PIN。
+- PIN 為 4～6 位數字，只保存雜湊。
+- 防爆破：同一帳號 15 分鐘內連續失敗 5 次即暫時鎖定，回「嘗試次數過多」。
+- 登入成功回傳帳號與目前角色。
+
+### 3. Discord 登入
+
+- 標準 OAuth 流程（含 state 與 PKCE 防護）。
+- Discord 帳號已綁定 → 直接登入該帳號。
+- 未綁定 → 建立新帳號。
+- 以 Discord 登入**不需要**已有遊戲角色；沒有角色時「目前角色」為空，仍視為已登入。
+- 舊規格的「Discord 回傳資料中的角色代碼命中快速登入帳號時自動綁定」**不做**（已確認 Q8，刻意變更 C32）：Discord 不回傳角色代碼，這條規則從未生效。要共用帳號，先用 PIN 登入再綁定。
+
+### 4. 綁定、解除與合併
+
+#### 4.1 綁定 Discord
+
+- 已登入的帳號（目標帳號）可綁定 Discord。
+- 該 Discord 未綁定，或已綁在自己身上 → 直接成功。
+- 該 Discord 已綁在別的帳號（來源帳號）→ 進入合併流程。
+
+#### 4.2 合併
+
+合併前檢查，目標或來源任一方符合下列條件就**不能合併**，並列出原因：
+
+- 帳號目前被封禁
+- 仍在招募中或已滿員的隊伍擔任隊長或成員
+- 有待審的隊伍申請
+- 有尚未結束的活動佔用
+
+沒有阻擋原因時，回應「需要確認合併」，附一次性確認憑證（5 分鐘有效）與雙方帳號摘要、警告事項。
+
+確認合併時：
+
+1. 憑證只能用一次，且必須屬於目前登入的目標帳號；過期或重複使用回「憑證無效」。
+2. 重新檢查阻擋條件與封禁狀態，有任何一項就拒絕。
+3. 合併內容（來源 → 目標）：
+   - 角色全部移到目標帳號；搬入的角色都不是主要角色，只有目標原本沒有啟用角色時才補選主要角色。
+   - 通知、問題回報、Discord 綁定移到目標帳號。
+   - 隊伍參與歷史合併（同一隊伍保留最早加入時間、最新摘要、隊長身分）。
+   - 來源帳號保留但無法再用快速登入。
+   - 目標帳號的 ID、主要／目前角色、快速登入 PIN 保留。
+4. 目標帳號在其他裝置的登入不受影響；目前裝置的登入身分更新為合併後的狀態。
+- 公會會員資格**搬到目標帳號**，兩邊在同一公會時保留較高的職務（已確認 Q17，刻意變更 C39；舊系統不搬，等於失去公會身分）。
+
+#### 4.3 解除 Discord
+
+- 如果帳號沒有快速登入 PIN（Discord 是唯一登入方式），不能解除。
+- 帳號沒有啟用角色時不能解除。
+
+### 5. 目前角色與登出
+
+- 可切換目前使用的角色；帳號沒有啟用角色時不能切換。
+- 登出：撤銷目前裝置的登入並清除登入狀態；即使登入已過期也能登出。不影響其他裝置。
+- 身分切換（登入、登出、合併、切換角色）後，即時連線必須重新建立。
+- 已登入使用者與未登入訪客是兩種不同身分；訪客規則見 [隊伍業務規則](03-party.md#附錄隊伍業務規則) §11。
+
+### 6. 封禁
+
+- 封禁有到期時間：未設定為永久；到期後立即失效，不需要等清理。
+- 被封禁的帳號不能登入、不能延續登入、不能合併。Discord 與快速登入共用同一個封禁結果。
+
+### 7. 開發用登入
+
+- 開發／測試環境提供免 PIN 的示範帳號登入；正式環境、staging 或無法判斷的環境一律不可用。公開展示站使用一般快速登入。
+
+### 8. 錯誤情境
+
+| 情境 |
+|---|
+| 未登入、登入已失效或被撤銷 |
+| 帳號已被封禁 |
+| 嘗試次數過多 |
+| 需要確認合併／合併被阻擋／合併憑證無效 |
+| 角色代碼或 Discord 綁定衝突 |
+| 沒有啟用角色時切換目前角色或解除 Discord |
+| Discord 服務呼叫失敗 |
+
+## 附錄：遊戲角色業務規則
+
+> 舊系統的遊戲角色與職業規則。只描述使用者看得到的規則；舊系統的資料表、投影與同步機制不在此列，新系統不必沿用。
+> 標記「⚠ 待確認」的條目，是難以判斷屬於業務規則還是舊實作副作用的內容。
+> 來源：舊後端 `oneshort-backend` commit `e474c97` 的規格，只保留業務邏輯。本附錄內的「§N」指本附錄的第 N 節。
+
+### 1. 角色
+
+| 欄位 | 說明 |
+|---|---|
+| 遊戲名稱 | 遊戲內顯示名稱 |
+| 角色代碼 | 全系統唯一，不分大小寫；重複時回「角色代碼已被使用」 |
+| 職業 | 職業 ID（數字），必須是已知職業 |
+| 等級 | 1～200（見 [跨模組欄位範圍](01-system-architecture.md#附錄跨模組欄位範圍)） |
+| 啟用 | 刪除角色 = 停用，資料保留 |
+| 主要角色 | 目前登入使用的角色 |
+
+### 2. 操作
+
+- **新增**：屬於目前帳號；新角色不會自動成為主要角色。
+- **列表**：列出目前帳號所有角色（依建立先後），**包含已停用的角色**，由前端依狀態決定如何顯示。剛新增或登入後立刻查詢也要看得到。
+- **修改**：名稱、代碼、職業、等級、啟用狀態都可單獨修改。
+- **刪除**：設為停用，不實際刪除。
+- **主要角色保護**：要停用目前的主要角色，而帳號還有其他啟用角色時，拒絕並要求先切換主要角色；沒有其他啟用角色時允許。同時對同一帳號的多個角色操作，也不能繞過這個限制。
+- 只能操作自己的角色。操作「不存在」與「不屬於自己」的角色回**相同**的「找不到角色」，避免探測他人角色。
+
+### 3. 角色資料變更後的顯示
+
+- 角色名稱、職業、等級、代碼修改後，隊伍詳情、申請、隊伍聊天歷史、通知中顯示的角色資料會**逐步**更新為最新值（不保證立即一致）。
+- 例外：大廳聊天的訪客訊息保留發送當下的資料（見 [通知、聊天與即時更新業務規則](05-realtime-notification-chat.md#附錄通知聊天與即時更新業務規則)）。
+- 舊聊天與通知中的角色名稱一律顯示最新值。新系統在讀取時查最新的角色資料（[ADR-07](../adr/ADR-DRAFT-07-read-time-join-and-raw-text.md)），改名後立即生效，不再是「逐步」更新。
+
+### 4. 職業
+
+- 職業清單公開，不需登入；依 ID 由小到大排列。
+- 職業以數字 ID 表示（例如 100＝劍士、113＝黑騎士、202＝祭司），0 是「初心者」，是合法職業。
+
+### 5. 截圖辨識（OCR）
+
+- 預計讓使用者上傳遊戲截圖，辨識成員名稱、職業、等級、Boss 與頻道，協助填表。
+- 舊系統從未接上真正的辨識服務，呼叫一律回「服務無法使用」。

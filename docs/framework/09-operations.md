@@ -9,16 +9,15 @@
 | 區塊 | 變數 | 預設 |
 |---|---|---|
 | 一般 | `APP_ENV`、`HTTP_ADDR`、`GAME_TIMEZONE` | —、`:8080`、`Asia/Taipei` |
-| 部署環境標籤 | `DEPLOY_ENV`（`local`、`demo`、`production`；監控標籤 `env` 的值，見 [11 §2](11-observability.md#2-統一標籤所有訊號都必須帶)） | `local`；`APP_ENV` 為 `staging`、`production` 時必填 |
-| HTTP | `HTTP_ALLOWED_ORIGINS`、`HTTP_TRUSTED_PROXIES`、`HTTP_BODY_LIMIT` | —、空、`1MB` |
+| 部署環境標籤 | `DEPLOY_ENV`（`local`、`demo`、`production`；監控標籤 `env` 的值，見 [11 §2](11-observability.md#2-統一標籤所有訊號都必須帶)） | `local`；`APP_ENV` 為 `staging`、`production` 時必填（Phase 7 監控接入時實作） |
+| HTTP | `HTTP_ALLOWED_ORIGINS`、`HTTP_TRUSTED_PROXIES` | 空、空 |
 | 資料庫 | `DB_URL`、`DB_MAX_CONNS` | —、`20` |
 | Redis | `REDIS_URL` | — |
 | Session | `SESSION_COOKIE_SAMESITE` | `Lax`（前後端跨站部署時設 `None`） |
 | 機密 | 見 [07 §7](07-security.md#7-機密與加密) | — |
 | Discord | `DISCORD_CLIENT_ID`、`DISCORD_REDIRECT_URL` | — |
 | Telegram | `TELEGRAM_ENABLED`、`TELEGRAM_ALLOWED_CHAT_IDS`、`TELEGRAM_SYSTEM_ADMIN_ACCOUNT_ID` | `false` |
-| 物件儲存 | `R2_ENDPOINT`、`R2_BUCKET` | 空 = OCR 上傳停用（503） |
-| 觀測 | `LOG_LEVEL`、`OTEL_EXPORTER_OTLP_ENDPOINT`、`OTEL_EXPORTER_OTLP_HEADERS`（機密）、`OTEL_LOGS_EXPORTER`（`otlp` = log 也以 OTLP 送出，只在 Demo 啟用） | `info`、空 = 不送追蹤、空、空 = log 只輸出 stdout |
+| 觀測 | `LOG_LEVEL`、`METRICS_BEARER_TOKEN`、`OTEL_EXPORTER_OTLP_ENDPOINT`、`OTEL_EXPORTER_OTLP_HEADERS`（機密）、`OTEL_LOGS_EXPORTER`（`otlp` = log 也以 OTLP 送出，只在 Demo 啟用） | `info`、local／test 以外必填、空 = 不送追蹤、空、空 = log 只輸出 stdout |
 
 **環境變數只用於「部署相關」**：位址、連線字串、機密、外部服務設定、cookie 的 SameSite、日誌與追蹤。**業務與安全參數一律是程式常數**，不做成環境變數，避免不同環境行為不一致；需要調整就改程式並走 review。包括：
 
@@ -32,6 +31,7 @@
 | 限流數值 | 見 [07 §6](07-security.md#6-限流platformratelimit) | `internal/platform/ratelimit` |
 | outbox 過期門檻、保留期 | 2 分鐘、3 天 | `internal/platform/outbox` |
 | 交易逾時 | 5 秒 | `internal/platform/db` |
+| 請求本文上限 | 1 MiB（`MaxBodyBytes`） | `internal/app/http.go` |
 
 ## 2. 日誌（slog JSON）
 
