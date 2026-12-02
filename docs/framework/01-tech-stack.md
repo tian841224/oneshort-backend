@@ -50,7 +50,8 @@
 | 禁止 | 原因 |
 |---|---|
 | GORM 或任何 ORM | 查詢要可讀、可 review、由 sqlc 型別檢查 |
-| `sqlmock`、`miniredis`、`redismock` | 用真的 PostgreSQL／Redis（testcontainers）測試；mock 資料庫會讓測試與實際行為脫節 |
+| `sqlmock`、`miniredis`、`redismock`（驅動層 mock 資料庫／Redis） | 測不到鎖、約束、交易隔離與 Redis 實際行為，會讓測試與實際行為脫節。單元測試改在介面層用手寫 fake；需要資料庫行為時用 testcontainers 寫整合測試（見 [08 §2](08-testing-and-quality.md#2-什麼可以用-fake什麼不行)） |
+| mock 產生工具（gomock、mockery、`testify/mock`） | fake 一律手寫，不新增依賴，也不讓測試綁死呼叫順序 |
 | 手寫 Swagger 註解（swag） | 契約來源是 `api/openapi.yaml` |
 | 全域可變狀態（除 `slog.SetDefault` 外） | 依賴一律由組裝根注入 |
 | 在交易 callback 內呼叫 Redis、HTTP、Discord、Telegram、S3 | 見 [04 §4](04-data-and-transactions.md#4-交易) |
