@@ -39,15 +39,16 @@
 
 ### 2.2 免費方案的限制與因應
 
-以下依 Render 與 Supabase 官方免費方案說明整理，方案內容可能變動，建置前以官方頁面再確認一次。
+以下依 Render 與 Supabase 官方免費方案說明整理（2026-12-02 對照官方頁面，詳見 [11 §8](11-observability.md#8-免費額度2026-12-02-已對照官方頁面確認)）。
 
 | 限制 | 影響 | 因應 |
 |---|---|---|
-| Web Service 閒置約 15 分鐘會休眠，下一個請求才喚醒（冷啟動約 1 分鐘） | 第一個請求很慢；休眠期間 WebSocket 中斷、排程工作與 outbox 派送都不執行 | Demo 可接受。喚醒後 worker 才接續工作，客戶端重連後以 REST 重抓 |
-| Supabase 免費專案連續 7 天沒有請求會暫停 | 暫停期間後端連不到資料庫，`/readyz` 回 503；可在 Supabase 後台手動恢復，資料保留 | Grafana Cloud Synthetic Monitoring 每 5 分鐘打一次後端 `/readyz`（會 ping PostgreSQL），同時保持專案活躍，見 [11 §4](11-observability.md#4-synthetic-monitoring取代-uptimerobot) |
-| Supabase 免費專案沒有可自行還原的備份、容量有限 | 資料遺失無法還原 | Demo 資料視為可拋棄；需要時重建並重跑 `migrate up`、`seed-catalog`（必要時 `seed`） |
+| Web Service 閒置 15 分鐘會休眠，下一個請求才喚醒（冷啟動約 1 分鐘） | 第一個請求很慢；休眠期間 WebSocket 中斷、排程工作與 outbox 派送都不執行 | Demo 可接受。喚醒後 worker 才接續工作，客戶端重連後以 REST 重抓 |
+| 每個 workspace 每月 750 小時免費時數，用完後所有免費服務停到下個月 | 一直保持喚醒會用掉約 744 小時，幾乎用滿 | 外部檢查每小時一次、不從外部抓指標、workspace 只放這個服務，見 [11 §4.1](11-observability.md#41-避免用完-render-免費時數) |
+| Supabase 免費專案 7 天內活動量低會暫停 | 暫停期間後端連不到資料庫，`/readyz` 回 503；1 年內可在 Supabase 後台恢復，資料與設定保留 | Grafana Cloud Synthetic Monitoring 每小時打一次後端 `/readyz`（會 ping PostgreSQL），保持專案活躍，見 [11 §4](11-observability.md#4-synthetic-monitoring取代-uptimerobot) |
+| Supabase 免費專案不含自動備份；每個專案 500 MB、最多 2 個活躍專案 | 資料遺失無法還原 | Demo 資料視為可拋棄；需要時重建並重跑 `migrate up`、`seed-catalog`（必要時 `seed`） |
 | 免費 Key Value 不持久化、容量小 | 重啟後清空 | 符合 Redis 的定位（可清空，見 [design/01 §2](../design/01-system-architecture.md#2-儲存角色)），不需處理 |
-| 免費 Web Service 不能使用 pre-deploy 指令 | 無法在部署流程中自動跑 `migrate up`、`seed-catalog` | **待決定**：從本機或 CI 以外部連線字串執行，或另行設計（見 §4） |
+| 免費 Web Service 可能不能使用 pre-deploy 指令（官方免費方案頁面未提及，需確認） | 無法在部署流程中自動跑 `migrate up`、`seed-catalog` | **待決定**：從本機或 CI 以外部連線字串執行，或另行設計（見 §4） |
 
 ### 2.3 跨站部署注意事項
 
