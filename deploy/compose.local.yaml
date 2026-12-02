@@ -1,0 +1,19 @@
+# Local development dependencies (with Docker). Without Docker use `make db-start`
+# (scripts/local-postgres.sh). Connection strings match .env.example and the testkit
+# default (docs/framework/08 §3).
+#
+# Usage: docker compose -f deploy/compose.local.yaml up -d
+services:
+  postgres:
+    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+    environment:
+      POSTGRES_DB: oneshort
+      POSTGRES_USER: oneshort
+      POSTGRES_PASSWORD: oneshort
+    ports:
+      - "127.0.0.1:54329:5432"
+  redis:
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    command: ["redis-server", "--appendonly", "no", "--save", ""]
+    ports:
+      - "127.0.0.1:6379:6379"

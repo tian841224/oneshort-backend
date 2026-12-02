@@ -1,0 +1,12 @@
+# Only api/, cmd/, db/, internal/ and go.mod/go.sum are copied into the image.
+.git
+.github
+.claude
+.tmp
+bin
+docs
+deploy
+scripts
+tools
+*.md
+.env*

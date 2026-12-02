@@ -1,0 +1,51 @@
+# The only production deployment descriptor (docs/framework/09 §6, docs/framework/10 §3).
+# Runs on the EC2 host: oneshort + Redis. PostgreSQL is Supabase (DB_URL points at its
+# session pooler), so there is no database container. Grafana Alloy joins in Phase 7
+# (roadmap 7.3), and the seed-catalog step joins with the catalog module (roadmap 0.4).
+#
+# Usage:
+#   ONESHORT_IMAGE=<registry>/oneshort-backend:<tag> \
+#     docker compose -f deploy/compose.yaml --env-file deploy/.env.production up -d
+# .env.production holds only the variables of .env.example (secrets and connection
+# strings, APP_ENV=production) and is never committed.
+# Deploy order: migrate (one-shot) → app.
+
+x-oneshort: &oneshort
+  image: ${ONESHORT_IMAGE:?set ONESHORT_IMAGE}
+  env_file: .env.production
+  read_only: true
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
+services:
+  # Redis is disposable (no AOF, no snapshots): pub/sub, rate limiting and presence
+  # from Phase 1–2 on. Reachable only on the compose network.
+  redis:
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    restart: unless-stopped
+    command: ["redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru", "--appendonly", "no", "--save", ""]
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+
+  migrate:
+    <<: *oneshort
+    command: ["migrate", "up"]
+    restart: "no"
+
+  app:
+    <<: *oneshort
+    command: ["all"]
+    restart: unless-stopped
+    # Published on loopback only: the reverse proxy on the host terminates TLS and is
+    # the one trusted hop (HTTP.TrustedProxyHops = 1, docs/framework/10 §5.1).
+    ports:
+      - "127.0.0.1:8080:8080"
+    stop_grace_period: 30s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started

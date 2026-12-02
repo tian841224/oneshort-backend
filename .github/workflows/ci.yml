@@ -1,0 +1,169 @@
+# Merge gates of docs/framework/08 §6 and the first batch of security gates of
+# docs/framework/12 §8 (roadmap 0.8). Every job here is a required status check.
+# Third-party actions are pinned to full commit SHAs (docs/framework/12 §8.4);
+# Dependabot keeps them up to date.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [develop, master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GOLANGCI_LINT_VERSION: v2.15.0
+  REDOCLY_VERSION: 2.78.0
+  GOVULNCHECK_VERSION: v1.10.0
+  GITLEAKS_VERSION: v8.30.1
+  ACTIONLINT_VERSION: v1.7.12
+  TRIVY_VERSION: 0.77.0
+  TRIVY_SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+
+jobs:
+  checks:
+    name: Generate, lint, test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+        env:
+          POSTGRES_USER: oneshort
+          POSTGRES_PASSWORD: oneshort
+          POSTGRES_DB: oneshort
+        ports:
+          - 54329:5432
+        options: >-
+          --health-cmd "pg_isready -U oneshort -d oneshort"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      ONESHORT_TEST_POSTGRES_URL: postgres://oneshort:oneshort@localhost:54329/postgres?sslmode=disable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            tools/go.sum
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: 1. Generated code matches the contract, migrations and queries
+        run: |
+          make generate
+          git diff --exit-code
+
+      - name: 2. OpenAPI lint
+        run: npx --yes "@redocly/cli@${REDOCLY_VERSION}" lint
+
+      # Built from source with the go.mod toolchain (docs/framework/01 §3).
+      - name: 3a. golangci-lint
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: ${{ env.GOLANGCI_LINT_VERSION }}
+          install-mode: goinstall
+
+      - name: 3b. Architecture check
+        run: go run ./scripts/archcheck
+
+      - name: 4. Unit tests
+        run: go test ./...
+
+      - name: 5. Integration tests (race detector, real PostgreSQL; includes migration up → down → up)
+        run: go test -race -tags integration ./...
+
+      - name: 6. Build binary
+        run: go build -o bin/oneshort ./cmd/oneshort
+
+      - name: 8. govulncheck (vulnerabilities reachable from our code)
+        run: go run "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}" ./...
+
+  image:
+    name: Image build and scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 6. Build image
+        run: docker build -f deploy/Dockerfile -t oneshort-backend:ci .
+
+      - name: Install Trivy (pinned release, checksum verified)
+        run: |
+          curl -sSfL -o trivy.tar.gz "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          echo "${TRIVY_SHA256}  trivy.tar.gz" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/trivy"
+          tar -xzf trivy.tar.gz -C "$RUNNER_TEMP/trivy" trivy
+          rm trivy.tar.gz
+          echo "$RUNNER_TEMP/trivy" >> "$GITHUB_PATH"
+
+      - name: 12a. Trivy image (CRITICAL/HIGH with a fix available)
+        run: trivy image --exit-code 1 --ignore-unfixed --severity CRITICAL,HIGH --no-progress oneshort-backend:ci
+
+      - name: 12b. Trivy config (Dockerfile and compose files)
+        run: trivy config --exit-code 1 --severity CRITICAL,HIGH deploy/
+
+  secrets:
+    name: gitleaks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      # Pull requests: only the commits of the PR. Pushes: the pushed commits.
+      - name: 9. gitleaks (commits in this change)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          range="${BASE_SHA}..${HEAD_SHA}"
+          if [ -z "${BASE_SHA}" ] || [ "${BASE_SHA}" = "0000000000000000000000000000000000000000" ]; then
+            range="${HEAD_SHA}"
+          fi
+          go run "github.com/zricethezav/gitleaks/v8@${GITLEAKS_VERSION}" git --redact --no-banner --log-opts="${range}" .
+
+  workflows:
+    name: Workflow lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: 11a. actionlint
+        run: go run "github.com/rhysd/actionlint/cmd/actionlint@${ACTIONLINT_VERSION}"
+
+      - name: 11b. zizmor (high and above)
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          advanced-security: false
+          min-severity: high
+          persona: regular
