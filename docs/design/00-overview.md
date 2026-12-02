@@ -78,6 +78,7 @@
 | D17 | 隊伍：聊天也算閒置活動（掃描時讀聊天時間，不加寫入）；移除 `recruit_until`，`active_until` 只做列表篩選；只有即時隊伍（一般與快速）互相排他，預約隊伍不受限；整包編輯不能加入新的人；快速隊伍同一帳號被踢 3 次後不能再進 | [03 §1.1、§3、§4](03-party.md#3-聚合與狀態機) |
 | D18 | 被踢 3 次上限適用所有隊伍；離會從所有未關閉的公會隊伍移出；配對生成隊伍滿員即 ACTIVE；帳號合併時公會會員資格搬到目標帳號；在線人數每 10 秒推播；移除 OCR；地圖錯字現在修正；匿名 WebSocket 同 IP 50 條 | [08 C38–C44](08-intentional-changes-and-migration.md#1-刻意行為變更清單) |
 | D19 | 預約隊伍可改成「現在」開始，即時改預約仍不行（Q23，沿用舊行為）；公會加入申請審核結果留存為個人通知（Q25）；訪客佔用不設 2 小時期限（Q24）；Telegram 回覆完整顯示聯絡方式（Q26） | [03 §3](03-party.md#3-聚合與狀態機)、[08 C45–C47](08-intentional-changes-and-migration.md#1-刻意行為變更清單) |
+| D20 | 2026-12-02 設計審查後的決定：Demo 與正式都用自訂網域、前後端同站（`SameSite=Lax`）；PIN 錯誤改依來源 IP 與全站失敗次數節流、不鎖本人（C48）；密碼隊伍驗證成功後給 24 小時檢視授權；大廳訪客訊息改顯示最新資料（C49）；Demo 可跑 `seed` 示範資料；撤銷訂閱加上快速通道與 resync 時收回私密訂閱 | [framework/10 §5](../framework/10-deployment-environments.md#5-網域與-cookie)、[02 §4.2](02-identity-and-session.md#42-快速登入post-apiv3authquick-login角色代碼--pin)、[03 §9](03-party.md#9-密碼)、[05 §2.2](05-realtime-notification-chat.md#22-房間)、[08 C48–C49](08-intentional-changes-and-migration.md#1-刻意行為變更清單) |
 
 ## 5. 待確認事項
 

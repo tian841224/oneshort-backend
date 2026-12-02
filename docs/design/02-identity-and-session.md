@@ -18,13 +18,15 @@
 |---|---|---|
 | `accounts` | `id`, `kind`, `is_admin`, `pin_hash`, `created_at`, `upgraded_at`, `guest_expired_at`, `merged_into` | `kind IN ('MEMBER','GUEST')`；訪客 `pin_hash` 必為 NULL |
 | `auth_identities` | `id`, `account_id`, `provider`, `subject`, `created_at` | `UNIQUE(provider, subject)` |
-| `characters` | `id`, `account_id`, `code`, `name`, `job_class_id`, `level`, `is_primary`, `created_at`, `updated_at`, `deleted_at` | `code` 正規化後部分唯一（`WHERE code IS NOT NULL`）；每帳號最多一個未刪除的主角色；`level` 1–200 |
+| `characters` | `id`, `account_id`, `code`, `name`, `job_class_id`, `level`, `is_primary`, `created_at`, `updated_at`, `deleted_at` | `code` 一律存正規化後的值（見下方），部分唯一（`WHERE code IS NOT NULL`）；每帳號最多一個未刪除的主角色；`level` 1–200 |
 | `sessions` | `id`, `token_hash`, `account_id`, `current_character_id`, `created_at`, `last_seen_at`, `expires_at`, `absolute_expires_at`, `revoked_at`, `user_agent`, `ip` | `UNIQUE(token_hash)`；`account_id` `ON DELETE CASCADE` |
 | `bans` | `id`, `provider`, `subject`, `reason`, `banned_by`, `banned_until`, `created_at` | 一個 identity 最多一筆有效封禁；`banned_until` NULL = 永久 |
 | `auth_throttles` | `key`, `failures`, `window_started_at`, `locked_until` | PIN 錯誤節流（存 PostgreSQL，避免 Redis 清空就重置暴力破解計數） |
 | `merge_intents` | `token_hash`, `source_account_id`, `target_account_id`, `expires_at` | Discord 綁定衝突時的一次性合併確認 token |
 
 公開 view：`identity.character_profiles_v`（見 [01 §5](01-system-architecture.md#5-公開的唯讀-view跨模組讀取契約)）。
+
+**角色代碼正規化**（全系統唯一定義，`internal/identity/domain` 的 `NormalizeCode`）：去除前後空白 → 轉大寫（沿用舊系統「不分大小寫」的規則，不做全形半形轉換）。寫入、唯一索引、快速登入查詢、`/auth/quick-login/status`、PIN 節流的 key、舊資料匯入都只能用這個函式；資料庫另以 `CHECK (code = upper(btrim(code)))` 防止未正規化的值寫入。匯入前先以此規則檢查舊資料是否有撞號，有的話停下來問使用者。
 
 ## 3. Session
 
@@ -70,7 +72,23 @@
 - **代碼不存在時的角色資料**：請求必須帶暱稱、職業、等級（沿用[附錄](#附錄帳號與登入業務規則) §2 的驗證）。建立新帳號時用這些值建立主角色；**原地升級時用這些值覆蓋訪客角色**，再補上角色代碼（訪客在建立時填的值不保留）。
 - **代碼存在時的目前角色**（已確認）：目前角色 = 該代碼對應的角色，**帳號的主角色不變**。該角色已軟刪除時回 `IDENTITY_CHARACTER_UNAVAILABLE`。
 
-PIN：bcrypt + pepper（`PIN_PEPPER`），沿用舊系統雜湊格式以便資料搬遷。錯誤嘗試依 `auth_throttles` 節流，規則沿用[附錄](#附錄帳號與登入業務規則)。
+PIN：bcrypt + pepper（`PIN_PEPPER`），沿用舊系統雜湊格式以便資料搬遷。PIN 規則（4～6 位數字）沿用[附錄](#附錄帳號與登入業務規則)。
+
+#### PIN 錯誤節流（刻意變更 C48，2026-12-02 Tian 確認）
+
+舊規則「同一帳號 15 分鐘內連錯 5 次就鎖帳號」有兩個問題：角色代碼在席位上是公開的，攻擊者換很多 IP、對每個帳號只試幾個常見 PIN，永遠不會觸發鎖定；反過來，任何人對別人的代碼連錯 5 次就能讓本人登不進去。新規則**依來源 IP 與全站失敗次數節流，只擋可疑來源，不擋本人**：
+
+| 層 | key | 門檻（平常） | 結果 |
+|---|---|---|---|
+| 來源 × 帳號 | 來源 IP（IPv6 以 /64 計）+ 帳號 | 15 分鐘內失敗 5 次 | 這個來源對這個帳號鎖 15 分鐘；其他來源（包括本人）不受影響 |
+| 來源 | 來源 IP（IPv6 以 /64 計） | 1 小時內失敗 20 次（不分帳號） | 這個來源的所有 PIN 登入鎖 1 小時（擋同一來源對很多帳號噴灑） |
+| 全站 | 全部 PIN 失敗 | 5 分鐘內超過 100 次 | 進入「警戒」30 分鐘：上面兩層門檻減半（來源 × 帳號 2 次、來源 10 次）；同時觸發告警（[framework/11 §6](../framework/11-observability.md#6-告警規則grafana-alerting--telegram)） |
+
+- 被鎖時回 429「嘗試次數過多」（`IDENTITY_TOO_MANY_ATTEMPTS`），附 `Retry-After`；不透露是哪一層。
+- 登入成功清除「來源 × 帳號」的計數；「來源」層不清除（避免攻擊者夾雜自己的帳號重置計數）。
+- 計數存 `auth_throttles`（PostgreSQL，Redis 清空也不會重置），`key` 格式 `src_acct:{ip}:{account_id}`、`src:{ip}`、`global`；鎖定與計數在登入交易內以 `FOR UPDATE` 更新。
+- 門檻是程式常數（`internal/identity/domain`）。PIN 位數與常見 PIN 不另外限制（Tian 確認）。
+- 來源 IP 的取得規則見 [framework/07 §6](../framework/07-security.md#6-限流platformratelimit)；HTTP 層的 `login` 限流照常生效，與本節是兩道獨立的關卡。
 
 ### 4.3 Discord
 
@@ -204,7 +222,7 @@ PIN：bcrypt + pepper（`PIN_PEPPER`），沿用舊系統雜湊格式以便資�
 - 代碼不存在：驗證顯示名稱、職業、等級後，建立新帳號與其主要角色。
 - 代碼已存在：該帳號必須有設定 PIN，並驗證 PIN。
 - PIN 為 4～6 位數字，只保存雜湊。
-- 防爆破：同一帳號 15 分鐘內連續失敗 5 次即暫時鎖定，回「嘗試次數過多」。
+- 防爆破：同一帳號 15 分鐘內連續失敗 5 次即暫時鎖定，回「嘗試次數過多」。新系統改為依來源 IP 與全站失敗次數節流，不鎖本人（刻意變更 C48，規則見本文 §4.2）。
 - 登入成功回傳帳號與目前角色。
 
 ### 3. Discord 登入
@@ -309,7 +327,7 @@ PIN：bcrypt + pepper（`PIN_PEPPER`），沿用舊系統雜湊格式以便資�
 ### 3. 角色資料變更後的顯示
 
 - 角色名稱、職業、等級、代碼修改後，隊伍詳情、申請、隊伍聊天歷史、通知中顯示的角色資料會**逐步**更新為最新值（不保證立即一致）。
-- 例外：大廳聊天的訪客訊息保留發送當下的資料（見 [通知、聊天與即時更新業務規則](05-realtime-notification-chat.md#附錄通知聊天與即時更新業務規則)）。
+- 舊系統例外：大廳聊天的訪客訊息保留發送當下的資料。新系統不保留此例外，大廳訪客訊息也顯示最新資料（刻意變更 C49）。
 - 舊聊天與通知中的角色名稱一律顯示最新值。新系統在讀取時查最新的角色資料（[ADR-07](../adr/ADR-DRAFT-07-read-time-join-and-raw-text.md)），改名後立即生效，不再是「逐步」更新。
 
 ### 4. 職業

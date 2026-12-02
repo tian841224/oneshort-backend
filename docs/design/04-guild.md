@@ -16,7 +16,7 @@
 
 | 表 | 主要欄位 | 說明 |
 |---|---|---|
-| `guilds` | `id`, `slug`, `name`, `description_html`, `join_mode`（OPEN／PASSWORD／APPROVAL）, `password_hash`, `capacity`, `min_level`, `is_active`, `created_at`, `updated_at` | `min_level` 只儲存顯示，不強制（沿用舊行為） |
+| `guilds` | `id`, `slug`, `name`, `description_html`, `icon_url`, `join_mode`（OPEN／PASSWORD／APPROVAL）, `password_hash`, `capacity`, `min_level`, `is_active`, `created_by`, `created_at`, `updated_at` | `min_level` 只儲存顯示，不強制（沿用舊行為）；`icon_url` 只接受 `https://` 開頭、最長 512 字元的網址（`CHECK`），其他協定（`javascript:`、`data:`、`http:`）一律驗證失敗；`created_by` → `identity.accounts(id)` `ON DELETE SET NULL`；`slug` 沿用舊資料欄位，目前沒有任何 API 使用，Phase 5 開工前確認要保留還是移除 |
 | `guild_members` | `guild_id`, `account_id`, `role`, `joined_at` | `PRIMARY KEY(guild_id, account_id)`；`UNIQUE(guild_id) WHERE role='LEADER'` 保證最多一位會長；「至少一位」由改變職務或移除成員的用例在 commit 前查詢確認（不用 trigger）；一個帳號可加入多個公會 |
 | `guild_join_requests` | `id`, `guild_id`, `account_id`, `status`, `reason`, `created_at`, `decided_by`, `decided_at` | |
 | `guild_announcements` | `id`, `guild_id`, `title`, `body_html`, `pinned`, `author_account_id`, `created_at`, `updated_at` | 保留規則同附錄（最多 50 筆、置頂優先） |
@@ -77,9 +77,10 @@ guild **不得**直接寫 `party` schema（舊系統 `INSERT INTO parties` 的�
 ### 5.4 每週排程（`guild.weekly-match`）
 
 - cron：每週四 08:00（`GAME_TIMEZONE`）。
-- 用 `platform.job_runs` 的 `(job, scheduled_for)` 唯一鍵確保同一週期只跑一次。
+- 用 `platform.job_runs` 的 `(job, scheduled_for)` 唯一鍵確保同一週期不會同時跑兩次。
 - **補跑（刻意變更）**：worker 啟動時若發現本週期尚未執行，且目前時間仍在目標週期開始之前，立即補跑。舊系統沒有補跑。
-- 已有該週期非試算的 DRAFT／GENERATED 時跳過；單一公會失敗記錄後繼續處理其他公會。
+- 已有該週期非試算的 DRAFT／GENERATED 時跳過；單一公會失敗記錄後繼續處理其他公會，整次記為 `PARTIAL`。
+- **失敗重試**：`PARTIAL`／`FAILED` 依 [framework/06 §4.2](../framework/06-events-and-jobs.md#42-工作定義) 在週期開始前重試；因為已成功的公會會被「已有 GENERATED」跳過，重試只處理失敗的公會。週期開始後仍失敗的公會不再自動處理，由告警通知人工處理（幹部可手動配對）。
 
 ## 6. 行事曆與配對歷史
 
@@ -239,7 +240,7 @@ guild 也實作 `identity.MergeParticipant`：合併 blocker 沿用附錄；**�
 
 #### 6.6 產生的隊伍
 
-- `BOSS` 類型、公會限定、標記為配對產生、初始 `RECRUITING`（即使已滿員）。
+- `BOSS` 類型、公會限定、標記為配對產生、初始 `RECRUITING`（即使已滿員）。新系統改為照一般規則，滿員即 `ACTIVE`（刻意變更 C41）。
 - 開始時間 = 週期開始 + 時段 × 30 分鐘；有效期限 = 開始時間 + 2 小時。
 - 已分配的成員佔席，其餘為空席；不設密碼、不需審核、不允許未綁 Discord 的參與者。
 - 通知公會（新隊伍）與每位被分配的成員。

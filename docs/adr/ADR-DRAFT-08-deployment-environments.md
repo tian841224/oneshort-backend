@@ -14,7 +14,8 @@
 2. **Demo 環境（免費）**：前端 Vercel；後端 Render 免費 Web Service（`oneshort all` ×1）；PostgreSQL 用 Supabase 免費專案（不用 Render 免費 Postgres，因其建立 30 天後到期）；Redis 用 Render 免費 Key Value。資料可拋棄、不承諾可用性。
 3. **正式環境**：前端 Vercel；後端與 Redis 在 AWS EC2，以 `deploy/compose.yaml` 部署；PostgreSQL 用 Supabase（compose 不含資料庫）。
 4. **`deploy/compose.yaml` 仍是唯一的正式部署描述**。Demo 的 Render 設定只描述 Demo，不得被當作正式部署，也不得與 compose 互相矛盾。本條修正 ADR-DRAFT-04 第 5 點「舊系統的 Render 示範部署不延續」的範圍：不延續的是舊系統的部署描述，Demo 用途的 Render 環境允許存在。
-5. **Supabase 不使用 transaction pooler**（Demo 與正式都一樣）：worker 以 session 層級 advisory lock 選主，必須使用 session pooler 或直接連線。
+5. **Supabase 不使用 transaction pooler**（Demo 與正式都一樣）：worker 以 session 層級 advisory lock 選主，必須使用 session pooler 或直接連線。連線數以 pool size 為上限做預算（framework/10 §3.3）。
+6. **自訂網域、前後端同站**（2026-12-02 Tian 確認）：兩個環境的前後端都放在 Tian 自有網域的子網域下（Demo `demo.`／`demo-api.`，正式 `app.`／`api.`），session cookie 用 `SameSite=Lax`、host-only。原因：`vercel.app` 與 `onrender.com` 不同 site，Safari／iOS 會封鎖第三方 cookie，登入與 WebSocket 都會失效（framework/10 §5）。
 
 細節與限制見 [framework/10 部署環境規劃](../framework/10-deployment-environments.md)。
 
@@ -34,8 +35,8 @@
 - 正式環境的部署描述仍只有一份，CI 部署目標明確。
 
 **代價**
-- Demo 後端會休眠；Supabase 免費專案 7 天沒有請求會暫停，需要排程定期打 API 保持活躍；免費方案無法自動跑 migration，需要人工維護。
-- 前後端在不同網域時 session cookie 屬於第三方 cookie，部分瀏覽器會封鎖，需要以自訂網域或接受限制處理。
+- Demo 後端以外部檢查保持喚醒，會用掉 Render 幾乎全部的免費時數（framework/11 §4.1）；Supabase 免費專案活動量低會暫停，同一個外部檢查順便保持活躍；免費方案可能無法自動跑 migration，需要人工維護。
+- 需要維護自訂網域的 DNS 與兩個環境的 Discord redirect URI。
 - 資料庫在 Supabase、後端在 EC2，跨服務的網路延遲與連線數上限需要在建置時驗證。
 
 ## 驗證方式

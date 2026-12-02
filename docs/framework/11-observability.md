@@ -112,6 +112,8 @@ Demo 採用「一直保持喚醒」：每 5 分鐘的外部檢查與每分鐘的
 | 資料庫連線池吃緊 | 連線池使用率 > 80% | 5 分鐘 | warning |
 | API 變慢 | P95 延遲 > 1 秒 | 10 分鐘 | warning |
 | 錯誤 log 激增 | 5 分鐘內後端 `level=ERROR` log > 20 筆 | 立即 | warning |
+| PIN 登入失敗激增 | `identity_pin_failures_total` 5 分鐘內增加超過 100（與 [design/02 §4.2](../design/02-identity-and-session.md#pin-錯誤節流刻意變更-c482026-12-02-tian-確認) 的全站警戒門檻相同） | 立即 | critical（正式）／warning（Demo） |
+| 排程沒有 leader | `scheduler_is_leader` 在該環境所有 worker 的總和為 0 | 2 分鐘 | critical（正式）／warning（Demo） |
 | 監控資料中斷 | 後端指標超過 10 分鐘沒有新資料 | 10 分鐘 | critical（正式）／warning（Demo） |
 | 前端錯誤激增 | Faro 回報的 JS 錯誤明顯增加（門檻接入後再定） | 10 分鐘 | warning |
 

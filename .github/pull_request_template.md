@@ -8,7 +8,7 @@
 
 ## Security review
 
-<!-- AGENTS.md §9：開 PR 前必須執行 /security-review 並處理完發現 -->
+<!-- AGENTS.md §10：開 PR 前必須執行 /security-review 並處理完發現 -->
 
 - 審查的 commit：
 - 發現數量：

@@ -59,7 +59,7 @@
 | PUT | `/parties/{partyId}` | session | 整包編輯，必帶 `revision` |
 | DELETE | `/parties/{partyId}` | session | 解散 |
 | POST | `/parties/{partyId}/liveness` | session | 確認仍在 |
-| POST | `/parties/{partyId}/password-checks` | session | 驗證密碼（不授予權限） |
+| POST | `/parties/{partyId}/password-checks` | session | 驗證密碼；成功時授予 24 小時的詳情檢視權（不是成員資格，見 design/03 §9） |
 | PUT | `/parties/{partyId}/visitors/me` | session | 進入快速隊伍房間 |
 | POST | `/parties/{partyId}/members` | session | 直接加入，只限快速隊伍（OPEN／PASSWORD）；一般隊伍一律走申請 |
 | DELETE | `/parties/{partyId}/members/me` | session | 離開 |

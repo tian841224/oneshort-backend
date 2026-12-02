@@ -77,7 +77,7 @@ description: OneShort Server（新後端）的架構與程式框架規範。在�
 3. `app/events.go` 的 switch 加 case：要送哪些房間、是否要個人通知、是否觸發列表失效（`parties.changed`）。
 4. GUILD 範圍資料絕不送 `parties:public`，加測試。
 5. 資格會消失的操作（離隊、離會、降職）要同時 enqueue `subscription.revoked`。
-6. 一律經 outbox。唯二例外是系統訊息與聊天快速通道（`docs/framework/06-events-and-jobs.md §2.5`），不得自行新增第三種。
+6. 一律經 outbox。唯二例外是系統訊息與聊天快速通道（`docs/framework/06-events-and-jobs.md §2.5`），不得自行新增第三種。撤銷資格時，`subscription.revoked` 寫進 outbox 之外，commit 後還要經撤銷快速通道直接發布一次（同一節）。
 7. 更新 `docs/design/05-realtime-notification-chat.md`。
 
 ### 2.5 新增排程工作
@@ -139,4 +139,4 @@ description: OneShort Server（新後端）的架構與程式框架規範。在�
 - [ ] design 文件、工作清單、相依表已同步；有取捨就有 ADR
 - [ ] 回報中標註是否影響前端契約
 - [ ] roadmap 已勾選、progress log 已追加、新慣例與參照已寫進 framework/13、14
-- [ ] **開 PR 前**已跑 `/security-review`、處理完發現，並在 PR 描述的 `## Security review` 區段記錄結果（`AGENTS.md` §9）
+- [ ] **開 PR 前**已跑 `/security-review`、處理完發現，並在 PR 描述的 `## Security review` 區段記錄結果（`AGENTS.md` §10）

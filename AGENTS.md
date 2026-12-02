@@ -43,7 +43,7 @@ OneShort 遊戲組隊平台的後端：Go 模組化單體，PostgreSQL 是唯一
 
 ## 4. 鐵則（違反任何一條都不能合併）
 
-1. **一個寫入用例恰好一個 PostgreSQL 交易**；交易 callback 內不得呼叫 Redis、HTTP 或任何外部服務。即時事件一律經 outbox，唯二例外（系統訊息、聊天快速通道）見 [framework/06 §2.5](docs/framework/06-events-and-jobs.md#25-不經-outbox-的直接發布realtimepublisherpublishdirect)。
+1. **一個寫入用例恰好一個 PostgreSQL 交易**；交易 callback 內不得呼叫 Redis、HTTP 或任何外部服務。即時事件一律經 outbox，唯二例外（系統訊息、聊天快速通道）；撤銷資格的 `subscription.revoked` 經 outbox 之外，commit 後再直接發布一次（撤銷快速通道），見 [framework/06 §2.5](docs/framework/06-events-and-jobs.md#25-commit-後的直接發布realtimepublisherpublishdirect)。
 2. **業務資料只存 PostgreSQL。** 不得把任何需要正確性的狀態放進 Redis 或程序記憶體。
 3. **模組只寫自己的 schema**；跨模組只能呼叫對方根套件的介面，或在 SQL 中 JOIN 對方的 `*_v` view。
 4. **套件相依依 [framework/03 §1](docs/framework/03-module-anatomy.md#1-相依方向ci-會檢查違反即失敗)**：domain 純淨；httpapi 不含業務邏輯、不 import domain；app 不碰 `apigen`（`scripts/archcheck` 檢查）。
@@ -110,9 +110,9 @@ make run               # 本機跑 oneshort all（需先 migrate、seed-catalog�
 - Conventional Commits（semantic-release 依此決定版本）：`feat`、`fix`、`refactor`、`docs`、`test`、`chore`；scope 用模組名，例如 `feat(party): …`。破壞性變更在內文寫 `BREAKING CHANGE:`。
 - 功能、修復、發版以 `develop` 為基底；hotfix 以 `master` 為基底。
 - 一個 roadmap 項目 = 一個分支 = 一個 PR；產生碼與來源放在同一個 commit。分支命名見 [framework/13 §9](docs/framework/13-conventions.md#9-git-與-pr)。
-- 開 PR 前必須完成 §9 的資安審查。
+- 開 PR 前必須完成 §10 的資安審查。
 
-## 9. 開 PR 前的資安審查（AI agent 必做）
+## 10. 開 PR 前的資安審查（AI agent 必做）
 
 每一個 PR（含純文件、草稿 PR）在**建立之前**都要做一次資安審查，處理完發現後才能開 PR。
 

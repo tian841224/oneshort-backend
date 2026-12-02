@@ -52,7 +52,10 @@ type TxRunner interface {
 
 // 每個讀寫交易開始時、callback 之前執行；用於必須共用同一交易的橫切工作（Phase 1 的冪等登記）。
 type BeginHook func(ctx context.Context, tx Tx) error
-func NewRunner(pool *pgxpool.Pool, hooks ...BeginHook) *Runner
+// callback 成功後、commit 之前執行（Phase 1 的冪等結果寫入，見 05 §8）。
+type BeforeCommitHook func(ctx context.Context, tx Tx) error
+type Hooks struct { Begin []BeginHook; BeforeCommit []BeforeCommitHook }
+func NewRunner(pool *pgxpool.Pool, hooks Hooks) *Runner
 
 var ErrNestedTx = errors.New("db: nested transaction is not allowed") // 在交易內再呼叫 Run 時回傳
 func InTx(ctx context.Context) bool
@@ -128,9 +131,10 @@ func InTx(ctx context.Context) bool
 
 | 設定 | 預設 | 說明 |
 |---|---|---|
-| `DB_MAX_CONNS` | 每程序 20 | 所有程序總和 ≤ PostgreSQL `max_connections` × 0.8 |
+| `DB_MAX_CONNS` | 每程序 20 | 所有程序總和（含下面兩條專用連線）≤ 資料庫可用連線上限 × 0.8。使用 Supabase session pooler 時，上限是專案的 **pool size**，不是 `max_connections`；各環境的預算見 [10 §3.4](10-deployment-environments.md#34-連線預算) |
 | `statement_timeout` | 5s | 連線層設定 |
 | `idle_in_transaction_session_timeout` | 10s | |
-| worker 的 advisory lock | 獨立的一條長連線 | 不佔用 pool |
+| worker 的 advisory lock | 獨立的一條長連線 | 不佔用 pool，但佔用資料庫連線上限 |
+| outbox 派送者的 `LISTEN` | 獨立的一條長連線（只在 leader） | 同上 |
 
 不使用讀取副本。需要時先寫 ADR 並提供量測數據。

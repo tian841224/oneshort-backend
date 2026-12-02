@@ -112,3 +112,17 @@
 - **分支／PR**：`claude/project-thread-aq4ohn` → `develop`（tian841224/oneshort-server#4）
 - **完成**：Q24 訪客佔用不設 2 小時期限，與登入玩家相同（C46）；Q26 Telegram 回覆完整顯示聯絡方式（C47）。design/00 §5 清空，D19 補上兩題；roadmap Phase 3、6 不再有待確認問題。
 - **下一步**：Phase 0 項目 0.1。
+
+## 2026-12-02 — 依設計審查修正文件
+
+- **分支／PR**：`claude/project-thread-apeo5q` → `develop`
+- **完成**（審查報告的項目編號）：
+  - H1 即時撤銷：`subscription.revoked` 不套用 2 分鐘丟棄、commit 後經撤銷快速通道再直接發布一次；Redis 重連或 `system.resync` 時伺服器先收回私密房間訂閱並重新解析 session（design/05、framework/06、ADR-05、AGENTS、skill）。
+  - H2 自訂網域：Demo `demo.`／`demo-api.`、正式 `app.`／`api.`，`SameSite=Lax`、host-only cookie；來源 IP 改用 `HTTP_TRUSTED_PROXY_HOPS`（framework/10 §5、07、09、ADR-08）。
+  - H3 PIN 節流：依「來源 × 帳號」「來源」「全站」三層，只擋可疑來源、不鎖本人，全站失敗激增時告警（design/02 §4.2、C48、framework/11）。
+  - H4 連線預算：依 Supabase 官方文件（Nano：max_connections 60、pooler 用戶端 200、預設 pool size 15）寫成預算表，Demo `DB_MAX_CONNS=8`（framework/10 §3.4、04 §7）。
+  - M1 鎖順序、M2 密碼檢視授權（24 小時）、M3 冪等結果同交易寫入、M4 派送者不在交易內呼叫 Redis、M5 roadmap（0.9 最小 Demo、前端並行、演練環境）、M6 安全標頭、M7 公會 `icon_url`、M8 大廳訪客訊息顯示最新資料（C49）、M9 cron 失敗重試、M11 操作者欄位外鍵、M12 角色代碼正規化。
+  - 低嚴重度：附錄標註刻意變更、移除不存在的上傳／轉移隊長敘述、AGENTS 章節編號、roadmap 改指向 commit `3cf52d3`、清除工作、leader 告警、Supabase Data API、切換檢查清單、Demo 可跑 `seed`（不建管理員）。
+- **未處理**（未經使用者決定）：M10 訪客帳號放大限流額度、L12 改 PIN 是否要舊 PIN、L14 手動隱藏的隊伍不會自動關閉。
+- **待補**：自訂網域的實際名稱（文件以 `<domain>` 表示）。
+- **下一步**：Phase 0 項目 0.1。

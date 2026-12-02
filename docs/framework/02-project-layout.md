@@ -94,7 +94,7 @@ oneshort-server/
 | `oneshort worker` | outbox 派送 + 排程（leader 選舉） |
 | `oneshort all` | 以上兩者，同一程序 |
 | `oneshort migrate up\|down\|status` | goose migration |
-| `oneshort seed` | 本機測試資料（`APP_ENV=local` 才允許；Phase 1 加入） |
+| `oneshort seed` | 示範資料（`APP_ENV=local`，或 Demo 環境 `APP_ENV=staging` + `DEPLOY_ENV=demo` 才允許，見 [09 §1](09-operations.md#1-設定internalplatformconfig)；冪等，可重複執行；Phase 1 加入） |
 | `oneshort seed-catalog` | 參照資料 upsert（部署流程的一部分，冪等） |
 | `oneshort import-legacy --source=…` | 一次性舊資料匯入（Phase 7 加入；見 [design/08](../design/08-intentional-changes-and-migration.md#2-資料搬遷)） |
 

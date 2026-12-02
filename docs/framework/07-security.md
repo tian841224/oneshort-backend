@@ -46,7 +46,7 @@ func From(ctx context.Context) Principal
 | 純文字 | trim 前後空白後原樣儲存；**不做 HTML 跳脫**；輸出時由前端以文字渲染 |
 | 富文字（`_html` 欄位） | `platform/sanitize` 的 bluemonday 白名單清洗後儲存；清洗後沒有可見文字視為空值 |
 | JSON 內容（攻略模板、widget 狀態） | domain 驗證結構、大小上限、ID 唯一、保留 ID |
-| 上傳 | 大小上限、magic bytes 驗證，不信任副檔名與 Content-Type |
+| 上傳 | 目前沒有上傳功能（OCR 已移除，C43）。日後新增時：大小上限、magic bytes 驗證，不信任副檔名與 Content-Type |
 | Body 大小 | 1 MB |
 | SQL | 只用 sqlc 參數化查詢；禁止字串拼接 |
 
@@ -64,10 +64,30 @@ func From(ctx context.Context) Principal
 - WebSocket 握手同樣檢查 Origin。
 - CORS 只允許設定中的 origin，`Allow-Credentials: true`。
 
+## 5.1 安全標頭與富文字渲染
+
+`platform/httpx` 對**每個** API 回應加上：
+
+| 標頭 | 值 |
+|---|---|
+| `Content-Security-Policy` | `default-src 'none'; frame-ancestors 'none'`（API 只回 JSON，不需要載入任何資源） |
+| `X-Content-Type-Options` | `nosniff` |
+| `Referrer-Policy` | `no-referrer` |
+| `Strict-Transport-Security` | `max-age=31536000`（只在 `staging`、`production`） |
+| `Cross-Origin-Resource-Policy` | `same-site` |
+
+前端（oneshort-frontend）要遵守的規則，後端無法替它保證，列在這裡讓兩邊一致：
+
+- 只有 `_html` 結尾的欄位（公會描述、公會公告、公會聊天、攻略模板內文）可以用 HTML 方式渲染；其他欄位一律以文字渲染。
+- 系統公告的 Markdown 渲染時**關閉原始 HTML**（例如 `react-markdown` 不加 `rehype-raw`），連結只允許 `http:`、`https:`。
+- 前端站台設定 CSP，至少禁止 inline script（`script-src 'self'`）並限制 `connect-src` 為後端網域；`img-src` 允許公會圖示的 `https:` 來源。
+- 使用者提供的網址（公會圖示）只放進 `<img src>`，不放進 `href`。
+
 ## 6. 限流（`platform/ratelimit`）
 
 - 演算法：GCRA，Redis Lua 實作；Redis 錯誤時退回單機記憶體限流（每實例各自計算），並記指標。
-- Key：有 session 用 `account_id`，沒有用 client IP。Client IP 只在請求來自 `HTTP_TRUSTED_PROXIES` 時才採信 `X-Forwarded-For`。
+- Key：有 session 用 `account_id`，沒有用 client IP。**例外**：數值欄寫「（IP）」的類別（`login`、`guest_create`、`bug_report`）一律以 client IP 為 key，不論有沒有 session（訪客帳號很便宜，不能讓每個訪客各有一份額度）。
+- Client IP：`HTTP_TRUSTED_PROXY_HOPS`（前面有幾層會附加 `X-Forwarded-For` 的代理）大於 0 時，取 `X-Forwarded-For` 右數第 N 個位址；設 `HTTP_TRUSTED_PROXIES`（CIDR 清單）時，只在直接連線來自清單內才採信，並取最右邊第一個不屬於清單的位址；兩者都沒設時用 TCP 連線位址。兩者不可同時設定（啟動時檢查）。IPv6 一律以 /64 前綴當 key。各環境的設定值見 [10 §5.1](10-deployment-environments.md#51-來源-ip)。
 
 數值是 `platform/ratelimit` 內的程式常數（不做成環境變數，見 [09 §1](09-operations.md#1-設定internalplatformconfig)）；本表是唯一定義，其他文件只引用類別名稱。
 
@@ -78,11 +98,12 @@ func From(ctx context.Context) Principal
 | `login` | 每分鐘 5（IP） | 快速登入、Discord callback |
 | `guest_create` | 每小時 20、每 10 秒 1（IP） | `POST /guest-sessions` |
 | `bug_report` | 每分鐘 3（IP） | `POST /bug-reports` |
+| `party_password` | 只計密碼錯誤：同帳號對同一隊每 10 分鐘 5 次；同一 IP 每小時 30 次（不分隊伍） | 所有會比對隊伍密碼的操作：`password-checks`、申請、快速隊伍加入與進房（[design/03 §9](../design/03-party.md#9-密碼)） |
 | `chat_lobby` | 每 5 秒 1（帳號） | 大廳（WebSocket `chat.send`，由 gateway 套用） |
 | `chat_party`／`chat_guild` | 每秒 1，可突發 5（帳號） | 隊伍、公會聊天（同上） |
 | `ws_anonymous` | 同一 IP 同時 50 條連線 | 沒有 session 的 WebSocket 連線（gateway 在 upgrade 前檢查；這是同時連線數，不是速率） |
 
-- PIN 錯誤節流**不**用這套（要耐 Redis 清空），存在 `identity.auth_throttles`，規則見 [design/02 附錄](../design/02-identity-and-session.md#附錄帳號與登入業務規則)。
+- PIN 錯誤節流**不**用這套（要耐 Redis 清空），存在 `identity.auth_throttles`，依來源 IP 與全站失敗次數節流、不鎖本人，規則見 [design/02 §4.2](../design/02-identity-and-session.md#pin-錯誤節流刻意變更-c482026-12-02-tian-確認)。
 - 類別寫在 OpenAPI operation 的 `x-rate-limit`，中介層依此套用；沒有標示的用 `query`／`write` 預設。超過限制回 429 `REQUEST_RATE_LIMITED`。
 
 ## 7. 機密與加密

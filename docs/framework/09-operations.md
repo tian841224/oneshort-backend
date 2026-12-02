@@ -3,17 +3,17 @@
 ## 1. 設定（`internal/platform/config`）
 
 - 全部來自環境變數，啟動時解析進一個型別化 struct 並驗證；任何不合法的設定讓程序啟動失敗（不要執行到一半才發現）。
-- `APP_ENV`：`local`、`test`、`staging`、`production`。只有 `local` 允許開發端點與 seed。
+- `APP_ENV`：`local`、`test`、`staging`、`production`。只有 `local` 允許開發端點（`/dev/*`）。`oneshort seed`（示範資料）允許 `APP_ENV=local`，以及 `APP_ENV=staging` 且 `DEPLOY_ENV=demo`（Demo 環境，2026-12-02 Tian 確認）；其他組合（含正式環境與用真實資料演練的 staging）一律拒絕。
 - 本機用 `.env.local`（不提交）；`.env.example` 列出所有變數與說明。
 
 | 區塊 | 變數 | 預設 |
 |---|---|---|
 | 一般 | `APP_ENV`、`HTTP_ADDR`、`GAME_TIMEZONE` | —、`:8080`、`Asia/Taipei` |
 | 部署環境標籤 | `DEPLOY_ENV`（`local`、`demo`、`production`；監控標籤 `env` 的值，見 [11 §2](11-observability.md#2-統一標籤所有訊號都必須帶)） | `local`；`APP_ENV` 為 `staging`、`production` 時必填（Phase 7 監控接入時實作） |
-| HTTP | `HTTP_ALLOWED_ORIGINS`、`HTTP_TRUSTED_PROXIES` | 空、空 |
+| HTTP | `HTTP_ALLOWED_ORIGINS`、`HTTP_TRUSTED_PROXIES`、`HTTP_TRUSTED_PROXY_HOPS`（後兩者擇一，見 [07 §6](07-security.md#6-限流platformratelimit)） | 空、空、`0` |
 | 資料庫 | `DB_URL`、`DB_MAX_CONNS` | —、`20` |
 | Redis | `REDIS_URL` | — |
-| Session | `SESSION_COOKIE_SAMESITE` | `Lax`（前後端跨站部署時設 `None`） |
+| Session | `SESSION_COOKIE_SAMESITE` | `Lax`（Demo 與正式都使用同站的自訂網域，見 [10 §5](10-deployment-environments.md#5-網域與-cookie)；`None` 只保留給無法同站的特殊情況） |
 | 機密 | 見 [07 §7](07-security.md#7-機密與加密) | — |
 | Discord | `DISCORD_CLIENT_ID`、`DISCORD_REDIRECT_URL` | — |
 | Telegram | `TELEGRAM_ENABLED`、`TELEGRAM_ALLOWED_CHAT_IDS`、`TELEGRAM_SYSTEM_ADMIN_ACCOUNT_ID` | `false` |
@@ -52,7 +52,8 @@
 | `tx_retries_total{reason}` | 40001／40P01 重試 |
 | `outbox_unpublished`、`outbox_oldest_unpublished_seconds`、`outbox_failed_total` | 即時管線健康度（**主要告警**） |
 | `ws_connections`、`ws_closed_total{code}`、`ws_send_buffer_full_total` | gateway |
-| `job_runs_total{job,status}`、`job_duration_seconds{job}` | 排程 |
+| `job_runs_total{job,status}`、`job_duration_seconds{job}`、`scheduler_is_leader` | 排程；`scheduler_is_leader` 是 0／1，worker 取得 advisory lock 時為 1 |
+| `identity_pin_failures_total`、`identity_pin_throttled_total{layer}` | PIN 錯誤與各層節流次數（不帶帳號或 IP 標籤） |
 | `ratelimit_rejected_total{class}`、`ratelimit_fallback_total` | 限流 |
 | `redis_available`、`postgres_available` | 0／1；`postgres_available` 由背景每 15 秒 ping 一次更新 |
 
