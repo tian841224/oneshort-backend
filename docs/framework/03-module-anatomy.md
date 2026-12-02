@@ -134,6 +134,23 @@ func (s *Service) ReviewApplication(ctx context.Context, p principal.Principal, 
 }
 ```
 
+app 透過自己定義的介面使用 store，讓單元測試可以換成 fake（見 [08 §2](08-testing-and-quality.md#2-什麼可以用-fake什麼不行)）：
+
+```go
+// internal/party/app/ports.go
+type Store interface {
+    GetPartyForUpdate(ctx context.Context, q db.Querier, id uuid.UUID) (*domain.Party, error)
+    SaveParty(ctx context.Context, q db.Querier, p *domain.Party) error
+    // … 只列 app 用到的方法；store.Store 實作此介面
+}
+
+type Service struct {
+    tx    db.TxRunner
+    store Store
+    // …
+}
+```
+
 規則：
 - 寫入用例：**整個用例恰好一個** `s.tx.Run`；不得巢狀、不得在 callback 外再寫資料。
 - 查詢用例：直接用 pool 呼叫 store 讀取方法；需要多個查詢看到同一快照時用 `s.tx.RunReadOnly`。
@@ -212,7 +229,7 @@ func (m *Module) Jobs() []scheduler.Job { return jobs.All(m.svc) }
 2. 改 `api/openapi.yaml`（路徑、schema、錯誤碼、`x-access`）→ `make generate`。
 3. 需要新表／欄位：新增 goose migration；需要新查詢：在 `db/queries/<模組>/` 加 SQL → `make generate`。
 4. domain：加方法或 policy＋單元測試。
-5. app：加用例檔案＋整合測試。
+5. app：加用例檔案＋單元測試（fake）＋整合測試。
 6. httpapi：實作產生出來的方法。
 7. 有即時影響：事件 payload 寫進 `api/events.yaml` → `make generate` → 在 `app/events.go` 加對應。
 8. 更新本模組 design 文件（若改了公開介面、表、事件）。

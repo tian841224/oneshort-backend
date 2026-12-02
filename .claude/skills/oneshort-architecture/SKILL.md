@@ -115,7 +115,7 @@ description: OneShort Server（新後端）的架構與程式框架規範。在�
 | 讀取副本、列表快取、強制讀主庫標記 | 單一主庫；要加快取先寫 ADR 附量測 |
 | `time.Now()`、寫死 `Asia/Taipei` | 注入的 clock、`kernel/gamecalendar` |
 | 回傳 `err.Error()` 給客戶端 | `apperr` + 日誌記 cause |
-| 用 sqlmock／miniredis 測試 | testcontainers 真資料庫 |
+| 用 sqlmock／miniredis／redismock 測試 | 業務分支：介面層手寫 fake 的單元測試；鎖、約束、並發：testcontainers 整合測試 |
 | 為了一個情境加特例旗標 | 回到 domain 模型或 policy 找正確抽象，必要時寫 ADR |
 | 每次修補寫一份 review 文件放 repo | 決策寫 ADR，驗證紀錄放 PR |
 
@@ -128,6 +128,6 @@ description: OneShort Server（新後端）的架構與程式框架規範。在�
 - [ ] 契約已更新並重新產生；新錯誤碼已登記
 - [ ] 新不變量有資料庫約束；新列表查詢有索引
 - [ ] 事件、通知、列表失效、訂閱撤銷已在 `app/events.go` 處理；GUILD 資料沒外洩到公開房間
-- [ ] 測試：domain 單元 + app 整合（成功、授權失敗、驗證失敗、並發）
+- [ ] 測試：domain 單元 + app 單元（fake；授權失敗、驗證失敗）+ app 整合（成功、並發）
 - [ ] design 文件、工作清單、相依表已同步；有取捨就有 ADR
 - [ ] 回報中標註是否影響前端契約

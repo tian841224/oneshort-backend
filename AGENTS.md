@@ -39,7 +39,7 @@ OneShort 遊戲組隊平台的後端：Go 模組化單體，PostgreSQL 是唯一
 11. **能用資料庫約束表達的不變量一定用約束**；約束要明確命名。
 12. **錯誤一律 `apperr`**，不回傳內部錯誤訊息；新錯誤碼登記在契約。
 13. **時間只能來自注入的 clock**；「每日／每週」只能透過 `kernel/gamecalendar`（`GAME_TIMEZONE`）。
-14. **不得引入未列於 [framework/01](docs/framework/01-tech-stack.md) 的依賴**；不用 ORM、不用 mock 資料庫。
+14. **不得引入未列於 [framework/01](docs/framework/01-tech-stack.md) 的依賴**；不用 ORM、不在驅動層 mock 資料庫（sqlmock、miniredis、redismock）；單元測試在介面層用手寫 fake，資料庫行為用 testcontainers 整合測試。
 15. **行為與 `docs/legacy-specs/` 不同時，必須已列在 design/08 刻意變更清單**；否則照舊規格。
 
 ## 4. 方案評估準則
@@ -75,7 +75,7 @@ OneShort 遊戲組隊平台的後端：Go 模組化單體，PostgreSQL 是唯一
 ```bash
 make generate          # 產生 apigen、eventgen、sqlcgen
 make lint              # golangci-lint + scripts/archcheck + redocly lint
-make test              # 單元測試
+make test              # 單元測試（不需要 Docker，日常開發用）
 make test-integration  # go test -race -tags integration ./...（需要 Docker）
 make run               # 本機：compose 起 PostgreSQL + Redis，跑 oneshort all
 ```
