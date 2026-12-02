@@ -1,14 +1,14 @@
 # 框架 10 — 部署環境規劃（Demo 與正式）
 
 > 狀態：規劃中（2026-12-02 記錄使用者規劃）。決策紀錄見 [ADR-DRAFT-08](../adr/ADR-DRAFT-08-deployment-environments.md)。
-> 前端（`oneshort-frontend`）尚未開始重構，本文件的前端欄位只是預計使用的平台。
+> 前端（`oneshort-frontend`）尚未開始重構，本文件的前端欄位是預計使用的平台（Demo 與正式都用 Vercel）。
 > 設定變數、健康檢查、關機與發版流程仍以 [09 設定、觀測、部署](09-operations.md) 為準；本文件只描述「每個環境跑在哪裡」。
 
 ## 1. 環境總覽
 
 | 元件 | Demo 環境（免費） | 正式環境 |
 |---|---|---|
-| 前端（Next.js） | Vercel | **待定** |
+| 前端（Next.js） | Vercel | Vercel |
 | 後端（`oneshort` image） | Render 免費 Web Service | AWS EC2 |
 | PostgreSQL | Render 免費 Postgres | Supabase |
 | Redis | Render 免費 Key Value | AWS EC2（與後端同機） |
@@ -57,7 +57,7 @@
 ### 3.1 拓樸
 
 ```text
-瀏覽器 ──HTTPS──► 前端（平台待定）
+瀏覽器 ──HTTPS──► Vercel（前端）
    │
    └─HTTPS / WSS──► AWS EC2
                      ├─ oneshort（deploy/compose.yaml）
@@ -90,8 +90,7 @@
 
 | 項目 | 說明 |
 |---|---|
-| 正式環境前端平台 | 使用者尚未決定；前端重構開始前需確定，並一併決定網域規劃 |
-| 網域與 cookie | 是否使用自訂網域讓前後端同站（影響 `SESSION_COOKIE_SAMESITE` 與 Safari 等瀏覽器的登入） |
+| 網域與 cookie | 是否使用自訂網域讓前後端同站（影響 `SESSION_COOKIE_SAMESITE` 與 Safari 等瀏覽器的登入）。正式環境前端在 Vercel、後端在 EC2，同樣適用 §2.3 的跨站注意事項，建議正式環境使用自訂網域 |
 | Demo 的 migration 執行方式 | 免費 Render 沒有 pre-deploy 指令；決定由誰、在何時執行 `migrate up` 與 `seed-catalog` |
 | Demo 部署描述 | 使用 Render Dashboard 手動設定，或另寫 Render Blueprint；任一方式都不得取代正式環境的 `deploy/compose.yaml` |
 | EC2 的 TLS 終止 | 反向代理（例如 Caddy、Nginx）或 AWS 負載平衡器；需支援 WebSocket，終止寬限期 ≥ 30 秒（見 [09 §5](09-operations.md#5-關機)） |
