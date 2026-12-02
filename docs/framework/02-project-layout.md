@@ -5,11 +5,11 @@
 標 ★ 的目錄或檔案由 Phase 0 建立（目前尚未實作），其餘由 [roadmap](../roadmap.md) 的後續階段建立。
 
 ```text
-oneshort-server/
+oneshort-backend/
 ├── AGENTS.md                      # ★ AI agent 規則入口
 ├── CLAUDE.md                      # ★ 指向 AGENTS.md
 ├── README.md                      # ★
-├── .claude/skills/oneshort-architecture/SKILL.md   # ★
+├── .claude/skills/<skill>/SKILL.md # ★ oneshort-architecture 與工作流程 skill（清單見 AGENTS.md §2）
 ├── .github/workflows/ci.yml       # ★ 產生碼差異、redocly、golangci-lint、archcheck、測試、build
 ├── .golangci.yml                  # ★ lint 設定（depguard、forbidigo 等，見 08 §5）
 ├── redocly.yaml                   # ★ OpenAPI lint 規則（x-access、tags、default 回應）
@@ -94,7 +94,7 @@ oneshort-server/
 | `oneshort worker` | outbox 派送 + 排程（leader 選舉） |
 | `oneshort all` | 以上兩者，同一程序 |
 | `oneshort migrate up\|down\|status` | goose migration |
-| `oneshort seed` | 本機測試資料（`APP_ENV=local` 才允許；Phase 1 加入） |
+| `oneshort seed` | 示範資料（`APP_ENV=local`，或 Demo 環境 `APP_ENV=staging` + `DEPLOY_ENV=demo` 才允許，見 [09 §1](09-operations.md#1-設定internalplatformconfig)；冪等，可重複執行；Phase 1 加入） |
 | `oneshort seed-catalog` | 參照資料 upsert（部署流程的一部分，冪等） |
 | `oneshort import-legacy --source=…` | 一次性舊資料匯入（Phase 7 加入；見 [design/08](../design/08-intentional-changes-and-migration.md#2-資料搬遷)） |
 

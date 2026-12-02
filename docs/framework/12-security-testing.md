@@ -35,7 +35,7 @@
 | 相依變更審查 | `actions/dependency-review-action` | PR 新增或升級的相依 | 新增相依有 high 以上已知弱點，或授權不在允許清單 | 公開 repo 免費 |
 | 相依更新 | Dependabot（`gomod`、`github-actions`、`docker`） | — | 不是關卡；每週開升級 PR | 升級 PR 一樣要通過全部關卡 |
 | 機密外洩 | `gitleaks`（直接跑 CLI，掃 PR 範圍的 commit） | 全部檔案 | 任何發現 | 測試 fixture 的假值登記在 `.gitleaks.toml` allowlist；另開啟 GitHub secret scanning 與 push protection |
-| 映像掃描 | Trivy `image`（掃 CI 建出的 `oneshort-server:ci`） | OS 套件、Go binary 相依 | `CRITICAL`、`HIGH` 且**已有修補版本** | `--ignore-unfixed`；例外登記於 `.trivyignore` 並註明理由與到期日 |
+| 映像掃描 | Trivy `image`（掃 CI 建出的 `oneshort-backend:ci`） | OS 套件、Go binary 相依 | `CRITICAL`、`HIGH` 且**已有修補版本** | `--ignore-unfixed`；例外登記於 `.trivyignore` 並註明理由與到期日 |
 | 設定掃描 | Trivy `config` | `deploy/Dockerfile`、`deploy/compose*.yaml` | `HIGH` 以上 | 例如以 root 執行、未固定 base image |
 | Workflow 安全 | `actionlint` + `zizmor` | `.github/workflows/` | `zizmor` high 以上、`actionlint` 任何錯誤 | 檢查 script injection、`pull_request_target` 誤用、權限過大、未固定 action 版本 |
 
@@ -111,7 +111,7 @@ rules:
 
 **未授權與越權**
 - 會員 B 修改、關閉、解散會員 A 的隊伍 → 403／404，且隊伍 `revision` 不變。
-- 非隊長審核申請、踢人、轉移隊長 → 拒絕。
+- 非隊長審核申請、踢人 → 拒絕；非會長轉讓公會會長 → 拒絕。
 - 一般公會成員執行幹部操作（公告、審核入會、配對）→ 拒絕；另一公會成員讀取本公會隊伍、公告、聊天記錄 → 404。
 - 非管理員呼叫 moderation 端點 → 403；管理員權限被撤銷後，下一個請求立即失效（不等快取 30 秒以上，見 [design/02 §3](../design/02-identity-and-session.md#3-session)）。
 - 客戶端在 body 指定別人的 `character_id` 執行動作 → 拒絕（[07 §2](07-security.md#2-principal)）。
@@ -137,26 +137,31 @@ rules:
 **限流繞過**
 - 來自非信任來源的請求偽造 `X-Forwarded-For` → 限流 key 仍是真實連線 IP。
 - 輪替建立訪客以繞過帳號限流 → 被 `guest_create` 的 IP 限流擋下。
-- PIN 暴力破解：超過門檻鎖定；**清空 Redis 後鎖定仍在**（存在 `identity.auth_throttles`，[07 §6](07-security.md#6-限流platformratelimit)）。
-- 角色代碼大小寫、全形半形、前後空白變化不能取得新的嘗試次數。
+- PIN 暴力破解：同一來源超過門檻鎖定；**清空 Redis 後鎖定仍在**（存在 `identity.auth_throttles`，[07 §6](07-security.md#6-限流platformratelimit)）。
+- 角色代碼大小寫、前後空白變化不能取得新的嘗試次數（正規化規則見 design/02 §2）。
+- 帳號鎖定 DoS：攻擊者 IP 對受害者代碼連錯到被鎖之後，受害者從另一個 IP 用正確 PIN 仍能登入。
+- 噴灑：同一 IP 對很多不同代碼各錯一次，超過「來源」層門檻後全部被擋；全站失敗數超過警戒門檻後門檻減半並產生告警指標。
+- 有訪客 session 時，`login` 類別仍以 IP 計數（換訪客不能取得新額度）。
 - 同一帳號開多條 WebSocket 連線送聊天 → 仍受帳號層級 `chat_*` 限流。
 
 **即時通道**
 - 非成員訂閱 `party:{id}`、`guild:{id}` → 拒絕；只有待審申請者不能訂隊伍房間。
-- 被踢出、退出公會後，同一連線不再收到該房間事件（`subscription.revoked` 先於後續事件）。
+- 被踢出、退出公會後，同一連線不再收到該房間事件與聊天（`subscription.revoked` 先於後續事件，含聊天快速通道）。
+- 派送者停擺超過 2 分鐘、或 Redis 重啟期間被踢，之後仍不會收到該房間事件：撤銷事件不被丟棄，且 resync 時伺服器收回私密訂閱；客戶端不重新訂閱也收不到。
+- Redis 停止期間被封禁，Redis 恢復後該 session 的 WebSocket 被關閉。
 - 監聽 `lobby` 等公開房間，執行公會相關操作後斷言沒有 GUILD 資料出現（[08 §7](08-testing-and-quality.md#7-完成的定義definition-of-done)）。
 - WebSocket 握手帶非白名單 `Origin` → 拒絕。
 
 **輸入與資訊洩漏**
 - 超過 1 MB 的 body → 413；超過字元上限的 Unicode 字串（含組合字元、emoji）→ 驗證失敗，資料庫 `CHECK` 也擋得住。
 - `_html` 欄位送 XSS 語料（`testdata/xss/*.txt`）→ 儲存結果只剩白名單標籤；純文字欄位原樣儲存不跳脫。
-- 上傳偽裝副檔名與 Content-Type 的檔案、polyglot 檔案 → 依 magic bytes 拒絕。
+- （日後有上傳功能時）上傳偽裝副檔名與 Content-Type 的檔案、polyglot 檔案 → 依 magic bytes 拒絕。
 - 刻意觸發內部錯誤 → 回應是通用 `SYSTEM_INTERNAL_ERROR`，不含 SQL、堆疊、Redis key。
 - `APP_ENV=staging`、`production` 組態下，`/dev/sessions`、`/debug/pprof` 不存在（404）。
 
 **並發與 TOCTOU**（與 [08 §4](08-testing-and-quality.md#4-撰寫規則) 的並發測試互補，這裡從攻擊角度寫）
 - 多個 goroutine 同時加入只剩一席的隊伍 → 只有一個成功。
-- 同時送出申請與撤銷申請、同時轉移隊長與退出 → 不會出現沒有隊長或兩個隊長的狀態。
+- 同時送出申請與撤銷申請、同時轉讓公會會長與退出公會 → 不會出現沒有會長或兩個會長的狀態。
 
 ### 3.4 規則
 
@@ -214,7 +219,7 @@ jobs:
 
 ### 4.2 開 PR 前在本機先跑（AI agent 必做）
 
-AI agent 開任何 PR 之前，**必須**先在 Claude Code 執行 `/security-review` 審查本分支相對目標分支的變更，處理完發現，並把結果寫在 PR 描述的 `## Security review` 區段；規則本身定義在 [`AGENTS.md` §9](../../AGENTS.md#9-開-pr-前的資安審查ai-agent-必做)，PR 範本見 [`.github/pull_request_template.md`](../../.github/pull_request_template.md)。人工開發者建議同樣執行。
+AI agent 開任何 PR 之前，**必須**先在 Claude Code 執行 `/security-review` 審查本分支相對目標分支的變更，處理完發現，並把結果寫在 PR 描述的 `## Security review` 區段；規則本身定義在 [`AGENTS.md` §10](../../AGENTS.md#10-開-pr-前的資安審查ai-agent-必做)，PR 範本見 [`.github/pull_request_template.md`](../../.github/pull_request_template.md)。人工開發者建議同樣執行。
 
 - 本機與 CI 使用同一份自訂指示（`.github/security-review/custom-scan.txt`），所以兩邊檢查的重點一致。
 - 本機審查讓問題在開 PR 前就修掉，CI 的審查（§4.1）則作為第二道防線，抓本機漏跑或之後才推上的變更。兩者都要做。
@@ -247,7 +252,7 @@ AI agent 開任何 PR 之前，**必須**先在 Claude Code 執行 `/security-re
 |---|---|---|
 | Schemathesis（以 `api/openapi.yaml` 產生請求） | 每個 operation 少量範例，檢查：不得 5xx、回應符合 schema、狀態碼有在契約中宣告 | 範例數提高、啟用 stateful 測試（依 response link 串接操作） |
 | OWASP ZAP | API 被動掃描：Automation Framework 匯入 OpenAPI、以 `MemberA` 身分送出請求、只跑被動規則（安全標頭、cookie 屬性、資訊洩漏） | `zap-api-scan` 主動掃描（注入、路徑穿越等），分別以 `Anon`、`GuestA`、`MemberA` 身分各跑一次 |
-| Go fuzzing | 種子語料隨單元測試執行（`go test` 會自動跑 `testdata/fuzz` 內的語料） | 每個 fuzz 目標跑 5 分鐘：`sanitize`、攻略模板 JSON 驗證、上傳 magic bytes、角色代碼正規化 |
+| Go fuzzing | 種子語料隨單元測試執行（`go test` 會自動跑 `testdata/fuzz` 內的語料） | 每個 fuzz 目標跑 5 分鐘：`sanitize`、攻略模板 JSON 驗證、角色代碼正規化（日後有上傳功能時加入 magic bytes 驗證） |
 | govulncheck、Trivy | （已在 L1） | 對 `master` 與最新發布的 image 重跑，抓「程式沒改但新公開的 CVE」 |
 | 例外到期檢查 | — | §2.3 |
 

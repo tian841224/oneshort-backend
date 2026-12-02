@@ -1,6 +1,6 @@
 # Roadmap — 開發順序
 
-**目前狀態（2026-12-02）**：本 repo 目前只有文件，尚無程式碼。先前的 Phase 0 實作已捨棄（舊程式碼留在已關閉的 PR #1 分支 `claude/sleepy-fermi-lsjuua`，只供參考）。下一步是 Phase 0 項目 0.1。
+**目前狀態（2026-12-02）**：本 repo 目前只有文件，尚無程式碼。先前的 Phase 0 實作已捨棄（舊程式碼可從 commit `07b7012`（已關閉的 PR #1）取回，只供參考）。下一步是 Phase 0 項目 0.1。
 
 ## 使用規則
 
@@ -18,13 +18,14 @@
 - [ ] 0.1 專案骨架與工具鏈：Go 1.27.4、oapi-codegen v2.9.0、sqlc v1.31.1（鎖在 `tools/go.mod`）、golangci-lint v2.15.0、redocly 2.78.0
 - [ ] 0.2 platform：`apperr`、`config`、`clock`、`principal`、`db`（交易、遷移）、`httpx`（中介層、契約、錯誤、健康檢查）、`observability`、`scheduler`、`page`；`kernel/opt`
 - [ ] 0.3 `internal/testkit`：模板資料庫、Clock、`RequireCode`、`RunConcurrently`、`RequireMatchesContract`
-- [ ] 0.4 catalog 參考模組：六個子套件、seed 寫入用例、整合與 HTTP 測試；`db/catalog/*.json` 參照資料可從 PR #1 分支取回（已含 Q22 地圖錯字修正與地圖穩定 `id`）
+- [ ] 0.4 catalog 參考模組：六個子套件、seed 寫入用例、整合與 HTTP 測試；`db/catalog/*.json` 參照資料可從 commit `07b7012` 取回（已含 Q22 地圖錯字修正與地圖穩定 `id`）
 - [ ] 0.5 品質關卡：golangci-lint、`scripts/archcheck`、redocly 規則、GitHub Actions CI
 - [ ] 0.6 部署：Dockerfile、`deploy/compose.yaml`、`deploy/compose.local.yaml`、`scripts/local-postgres.sh`
 - [ ] 0.7 對齊 2026-12-02 的決定（0.1–0.6 實作時一併做到）：catalog 由 `app/ports` 存取資料（app 不 import store）、正式 compose 連 Supabase（不含 PostgreSQL 容器）、測試分兩層（[framework/08](framework/08-testing-and-quality.md)）
 - [ ] 0.8 資安 CI 第一批：[framework/12 §9](framework/12-security-testing.md#9-導入順序) 第 1、2 步（govulncheck、gitleaks、Trivy、actionlint／zizmor、CodeQL、dependency review、Dependabot、branch protection、Claude security-review workflow）
+- [ ] 0.9 最小 Demo 部署：在自訂網域（[framework/10 §5](framework/10-deployment-environments.md#5-網域與-cookie)）上部署只有 `/readyz` 與 catalog 的 Demo（Render + Supabase + Render Key Value），驗證：Render 的 `HTTP_TRUSTED_PROXY_HOPS`、Supabase session pooler 的連線預算（framework/10 §3.4）、Synthetic Monitoring 保持喚醒、migrate／seed-catalog 的執行方式。之後每個 Phase 完成就更新 Demo
 
-**完成標準**：`oneshort all` 可啟動、`/readyz` 回 ok、CI 全綠。
+**完成標準**：`oneshort all` 可啟動、`/readyz` 回 ok、CI 全綠；Demo 在自訂網域上 `/readyz` 回 ok。
 
 **刻意留到之後的 platform 元件**：
 
@@ -38,6 +39,18 @@
 
 ---
 
+## 前端並行
+
+前端（`oneshort-frontend`）尚未開始重構。契約優先需要前端在每個後端 Phase 完成後就接上，才能及早發現契約不好用的地方，不要等到 Phase 7 才一次改。對應關係（前端的細項在前端 repo 的 roadmap 追蹤）：
+
+| 後端完成 | 前端接上 |
+|---|---|
+| Phase 0 | 由 `api/openapi.yaml` 產生 TypeScript client 的流程；自訂網域與 `credentials: 'include'` |
+| Phase 1 | 訪客 session（需要身分時才建立）、快速登入、Discord、`guest_merge` 顯示、401 導向登入、`X-Oneshort-Session` 重建連線 |
+| Phase 2 | 新 WebSocket 協定（`{id, room, type, data, ts}`、`ref`／ack）、重連與 `system.resync`、`chat.send` 與 `client_msg_id` 重送、通知列表 |
+| Phase 3 | 隊伍（單一組端點）、`party:{id}:chat` 持續訂閱、移除 HTML 反跳脫（C10）、錯誤碼 |
+| Phase 4–6 | 攻略、公會與配對、管理後台 |
+
 ## Phase 1 — 身分（identity）
 
 **需先確認**：無（Q6–Q8 已確認，結論在 design/02）。
@@ -50,12 +63,12 @@
   - 具名約束、並發測試
   - 完成後把它登記進 [framework/14 參照索引](framework/14-reference-index.md)
 - [ ] 1.4 session 中介層：`principal.Resolver`、滑動延展、cookie、`GET /me`、`POST /auth/logout`；`rt:control` 撤銷廣播（先用 Redis pub/sub）
-- [ ] 1.5 快速登入：註冊、登入、原地升級、PIN 節流；`GET /auth/quick-login/status`
+- [ ] 1.5 快速登入：註冊、登入、原地升級、PIN 三層節流（design/02 §4.2，C48）；`GET /auth/quick-login/status`
 - [ ] 1.6 角色：`/me/characters` 系列、`PATCH /me/session`、`PUT /me/pin`
 - [ ] 1.7 Discord：authorize／callback（含 state 的 `intent=login|link`）、綁定與解除綁定、合併 intent、`POST /me/account-merges`
 - [ ] 1.8 冪等：`platform/idempotency`（中介層 + `db.BeginHook`）
 - [ ] 1.9 帳號生命週期鉤子的註冊機制；`identity.guest-expiry`、`identity.guest-purge`、`identity.session-purge` 排程
-- [ ] 1.10 `POST /dev/sessions`（只在 local 掛載）、`oneshort seed`（本機測試資料，只在 `APP_ENV=local` 允許）
+- [ ] 1.10 `POST /dev/sessions`（只在 local 掛載）、`oneshort seed`（示範資料，只在 local 與 Demo 允許，見 framework/09 §1）
 
 **完成標準**：以整合測試走完「建立訪客 → 升級 → 登出 → 登入 → 合併」全流程；撤銷在 30 秒內讓所有實例生效；限流在 Redis 停掉時退回單機。
 
@@ -69,7 +82,7 @@
 - [ ] 2.1 `platform/outbox`：資料表、`Enqueue`、派送者（scheduler 增加常駐工作類型）、過期積壓與 `system.resync`、保留清除
 - [ ] 2.2 `platform/realtime`：
   - coder/websocket gateway、房間、`RoomAuthorizer`、心跳與 `Touch`、背壓與 close code
-  - `subscription.revoked`（含 design/05 §2.2 的範圍撤銷）、`ClientOpHandler`
+  - `subscription.revoked`（含 design/05 §2.2 的範圍撤銷、撤銷快速通道、resync 時收回私密訂閱）、`ClientOpHandler`
 - [ ] 2.3 stats 最小版：`PresenceTracker`、`GET /stats/online`、`stats.online-broadcast`
 - [ ] 2.4 messaging 通知：資料表、`Notify`（套用偏好，依 design/05 §3 的對照表）、`/me/notifications*`、`/me/notification-preferences`、`messaging.notification-retention`
 - [ ] 2.5 大廳聊天：`chat.send`（WebSocket）、`GET /lobby/messages`、`messaging.chat-retention`
@@ -79,7 +92,8 @@
 - 兩個 WebSocket 客戶端互相收到大廳聊天。
 - 通知列表與未讀數正確。
 - Redis 重啟後，客戶端收到 `system.resync`。
-- 派送者停擺超過 2 分鐘時，積壓事件不重送。
+- 派送者停擺超過 2 分鐘時，一般積壓事件不重送，`subscription.revoked` 仍會送達。
+- Redis 重啟後，伺服器收回私密房間訂閱，已撤銷 session 的連線被關閉。
 
 ---
 
@@ -93,7 +107,7 @@
 **先讀**：[design/03](design/03-party.md)（含附錄的業務規則）、[design/01 附錄：欄位範圍](design/01-system-architecture.md#附錄跨模組欄位範圍)、[ADR-01](adr/ADR-DRAFT-01-postgresql-single-source-of-truth.md)。
 
 - [ ] 3.1 party schema migration（含排他部分唯一索引、可延遲排除約束）、`platform/crypto` 的 AEAD keyring（隊伍密碼）、`kernel/jobclass`
-- [ ] 3.2 建立、詳情、列表三種模式；`PartyPolicy` 表格測試
+- [ ] 3.2 建立、詳情、列表三種模式；密碼檢視授權與 `party_password` 限流（design/03 §9）；`PartyPolicy` 表格測試
 - [ ] 3.3 申請、審核、取消（受影響隊伍集合的鎖定、並發測試）
 - [ ] 3.4 直接加入（快速隊伍）、離隊、踢人；席位 CRUD；`PATCH`
 - [ ] 3.5 `PUT` 整包編輯（換格、交換、離隊清理、兩種 409）
@@ -159,10 +173,10 @@
 - [ ] 7.1 會員對會員的帳號合併收尾（各模組的 `MergeParticipant`，公會會員資格依 design/04 搬移）
 - [ ] 7.2 `oneshort import-legacy`：保留舊 UUID、純文字欄位反跳脫、Redis 執行中資料不搬
 - [ ] 7.3 監控：依 [framework/11](framework/11-observability.md) 實作 `DEPLOY_ENV`、`postgres_available`、OTLP 追蹤與 log；Grafana Cloud 總覽儀表板、Synthetic Monitoring、Telegram 告警規則
-- [ ] 7.4 前端改接 `/api/v3`（產生的 TypeScript client）
+- [ ] 7.4 前端全面切到 `/api/v3`：確認「前端並行」各項都已完成，移除舊 API 呼叫
 - [ ] 7.5 壓力測試（建隊、申請、審核、聊天的峰值 ×2）
-- [ ] 7.6 staging 切換演練（design/08 §3）
-- [ ] 7.7 Demo 環境部署：Vercel + Render 免費 Web Service + Supabase 免費專案 + Render Key Value（[framework/10 §2](framework/10-deployment-environments.md#2-demo-環境免費)）
+- [ ] 7.6 切換演練（design/08 §3）：在尚未開放的正式環境以匯入資料演練，完成後清空
+- [ ] 7.7 Demo 環境完整部署（0.9 已建立基本環境）：Vercel + Render 免費 Web Service + Supabase 免費專案 + Render Key Value（[framework/10 §2](framework/10-deployment-environments.md#2-demo-環境免費)）
 - [ ] 7.8 正式環境部署：EC2 上的 `deploy/compose.yaml`（oneshort、Redis、Grafana Alloy）+ Supabase（[framework/10 §3](framework/10-deployment-environments.md#3-正式環境)）
 
-**完成標準**：以真實資料在 staging 完整演練一次切換與回滾。
+**完成標準**：以真實資料在尚未開放的正式環境完整演練一次切換與回滾。

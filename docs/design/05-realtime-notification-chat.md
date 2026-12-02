@@ -18,7 +18,8 @@ worker（leader）的 outbox 派送者：
   UPDATE published_at
   發布失敗 → attempts++，下輪重試
   事件建立已超過 2 分鐘仍未發布（不論是 Redis 失敗或派送者停擺造成的積壓）
-    → 不再個別發布，標記 failed_at，並對所有 gateway 廣播一次 system.resync（客戶端重抓）
+    → 一般事件不再個別發布，標記 failed_at，並對所有 gateway 廣播一次 system.resync
+    → 控制事件（subscription.revoked）不套用這條規則，一律重試到送達為止
 
 每個 api 實例的 gateway：
   SUBSCRIBE rt:events → 依 room 找本機訂閱者 → 寫入各連線的送出緩衝
@@ -32,14 +33,15 @@ worker（leader）的 outbox 派送者：
 | guide 自製的 Redis outbox | 所有隊伍都在 PostgreSQL，走同一條 outbox |
 | 角色投影事件 `system:character:*` | 不再複製角色資料 |
 
-**不經 outbox 的即時事件**（只有這兩種，新增需 ADR）：
+**commit 後直接發布的即時事件**（只有這三種，新增需 ADR；前兩種不經 outbox，撤銷快速通道是 outbox 之外的額外發布）：
 
 | 種類 | 做法 | 為什麼可以不經 outbox |
 |---|---|---|
 | 系統訊息（在線人數） | stats 工作直接 PUBLISH 到 `broadcast` | 與資料庫無關 |
 | **聊天快速通道** `chat.message_created` | messaging 的發送用例在交易 commit **之後**，由收到請求的 api 實例直接 PUBLISH 到 `rt:events` | 聊天訊息本身已存在 `chat_messages`；推播遺失時，客戶端在重連或 `system.resync` 後從聊天歷史補回。省掉派送者一跳與 outbox 的兩次寫入，延遲最低 |
+| **撤銷快速通道** `subscription.revoked` | 撤銷資格的用例在交易 commit **之後**，由收到請求的 api 實例（或執行排程的 worker）**再直接發布一次**；同一事件仍照常寫進 outbox | 聊天走快速通道、不等派送者，撤銷若只走 outbox 會比之後的聊天晚到。直接發布讓撤銷與聊天走同一條路徑、延遲相同；outbox 那一份保證最終一定送達。gateway 對同一筆撤銷重複收到時不做任何事（冪等） |
 
-聊天快速通道的發布失敗（Redis 不可用）只記錄日誌與指標，不重試、不影響發送結果。
+快速通道的發布失敗（Redis 不可用）只記錄日誌與指標，不重試、不影響發送結果；撤銷仍由 outbox 那一份補送。
 
 ## 2. WebSocket gateway
 
@@ -70,8 +72,9 @@ worker（leader）的 outbox 派送者：
 **隊伍聊天的房外提示**（已確認 Q14，刻意變更 C34）：不做舊系統「快速隊伍聊天複製到成員個人房」的鏡射。前端在使用者是某隊成員期間，即使不在隊伍頁面也持續訂閱該隊的 `party:{id}:chat`，就能做房外提示；伺服器每則聊天只發布一次。
 
 授權只在**訂閱時**做一次。資格消失時由事件撤銷，不再每個 frame 重新查資料庫：
-- 擁有模組在資格消失的同一交易內 enqueue 控制事件 `subscription.revoked`。
-- gateway 收到後，先移除該帳號的相關訂閱，再處理後續事件，所以同一順序之後的事件不會送到已失去資格的連線。
+- 擁有模組在資格消失的同一交易內 enqueue 控制事件 `subscription.revoked`，commit 後再經撤銷快速通道直接發布一次（§1）。
+- gateway 收到後，先移除該帳號的相關訂閱，再處理後續事件，所以之後的事件（含聊天快速通道）不會送到已失去資格的連線。
+- **撤銷可能遺失的情況一律收回私密訂閱**：gateway 與 Redis 的連線恢復、或收到 `system.resync` 時，伺服器**先移除本機所有連線的私密房間訂閱**（只保留 `broadcast`、`lobby`、`parties:public` 與自己的 `account:`），並清除本機 session 快取、對每條連線重新解析 session（已撤銷或過期的以 4401 關閉），再送 `system.resync`。客戶端重新訂閱時重新授權。這樣即使撤銷在 Redis 斷線期間遺失，或客戶端故意不重新訂閱，也不會繼續收到已失去資格的房間。
 - **撤銷範圍**（已確認 Q21）。`subscription.revoked` 可以指定單一房間，或「某公會的所有隊伍房間」這類範圍：
 
   | 事件 | 撤銷 |
@@ -107,8 +110,8 @@ worker（leader）的 outbox 派送者：
 ### 2.4 背壓與重新同步
 
 - 每連線送出緩衝 256 則。**緩衝滿時直接關閉連線**（close code 4429），客戶端重連後重抓；不再靜默丟訊息。
-- 兩種情況會送 `{"type":"system.resync"}`：gateway 與 Redis 的連線**恢復後**，對本機所有連線送；派送者跳過過期積壓事件時（§1），對所有 gateway 廣播。
-- 客戶端規則：重連或收到 `system.resync` → 重新訂閱並以 REST 重新讀取目前畫面資料。
+- 兩種情況會送 `{"type":"system.resync"}`：gateway 與 Redis 的連線**恢復後**，對本機所有連線送；派送者跳過過期積壓事件時（§1），對所有 gateway 廣播。送出前伺服器已先移除私密房間訂閱（§2.2）。
+- 客戶端規則：重連或收到 `system.resync` → 重新訂閱私密房間並以 REST 重新讀取目前畫面資料。
 
 ## 3. 通知
 
@@ -173,7 +176,7 @@ messaging 也實作 `identity.MergeParticipant`（通知依帳號搬移、聊天
 
 > 舊系統的個人通知、聊天（大廳、隊伍、公會）、即時更新「誰收得到什麼」的規則。只描述業務規則；舊系統的 WebSocket 訊息格式、房間命名、outbox、Redis stream、投影收據等傳遞機制不在此列，新系統不必沿用（新格式見本文前段與 design/08 C11～C13）。
 > 標記「⚠ 待確認」的條目，是難以判斷屬於業務規則還是舊實作副作用的內容。
-> 來源：舊後端 `oneshort-backend` commit `e474c97` 的規格，只保留業務邏輯。本附錄內的「§N」指本附錄的第 N 節。
+> 來源：舊後端 `oneshort-backend-old` commit `e474c97` 的規格，只保留業務邏輯。本附錄內的「§N」指本附錄的第 N 節。
 
 ### 1. 個人通知
 
@@ -224,7 +227,7 @@ messaging 也實作 `identity.MergeParticipant`（通知依帳號搬移、聊天
 
 - 第一次發言必須提供暱稱（之後在訪客身分有效期間可省略）；職業、等級可選填，驗證規則同隊伍訪客。
 - 訪客訊息是否像登入玩家一樣顯示職業與等級，**只看是否有設定等級**（1～200）：沒設定等級一律顯示通用「遊客」，即使有提供職業。職業 0（初心者）是合法職業，不是「未設定」。
-- 訊息中的訪客資料在發送當下固定，之後修改不會改舊訊息。
+- 訊息中的訪客資料在發送當下固定，之後修改不會改舊訊息。新系統改為顯示最新資料，與其他聊天一致（刻意變更 C49）。
 - 只讀不發言不受以上限制。
 - 登入者的訊息附帶目前角色的職業與等級。
 

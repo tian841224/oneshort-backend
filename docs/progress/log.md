@@ -44,7 +44,7 @@
 
 ## 2026-12-02 — 確認待確認事項 Q6–Q22（文件）
 
-- **分支／PR**：`claude/sleepy-fermi-lsjuua` → `develop`（tian841224/oneshort-server#1）
+- **分支／PR**：`claude/sleepy-fermi-lsjuua` → `develop`（tian841224/oneshort-backend#1）
 - **完成**：Q6–Q22 全部確認，design/00 §5 清空。結論寫進 design/02、03、04、05、06，決策摘要 D15–D18，刻意變更 C31–C44。
 - **未完成／已知限制**：無。訪客清除 cookie 換新身分可以繞過「被踢 3 次」上限，這是拋棄式訪客的固有限制。
 - **做了哪些小型決定（已寫進文件）**：
@@ -57,7 +57,7 @@
 
 ## 2026-12-02 — 整併 Phase 0 與部署、測試、監控、資安文件
 
-- **分支／PR**：`claude/project-thread-aq4ohn` → `develop`（取代 tian841224/oneshort-server#1）
+- **分支／PR**：`claude/project-thread-aq4ohn` → `develop`（取代 tian841224/oneshort-backend#1）
 - **完成**：
   - 合併 Phase 0（原 PR #1）與已合併的 PR #2 文件（部署環境、測試分兩層、`app/ports`、監控、資安測試），解決 7 個文件衝突。
   - 文件改編號：`framework/10-conventions` → `13-conventions`、`11-reference-index` → `14-reference-index`（10、11、12 已由部署、監控、資安文件使用）。
@@ -72,7 +72,7 @@
 
 ## 2026-12-02 — 改為只保留文件；併入 legacy-specs 業務邏輯整理
 
-- **分支／PR**：`claude/project-thread-aq4ohn` → `develop`（tian841224/oneshort-server#4，取代 #1 與 #5）
+- **分支／PR**：`claude/project-thread-aq4ohn` → `develop`（tian841224/oneshort-backend#4，取代 #1 與 #5）
 - **完成**：
   - 依 Tian 的決定捨棄 Phase 0 程式碼：Go 程式、產生碼、CI workflow、Dockerfile、compose、scripts、`api/*.yaml`、`db/`（migration、查詢、catalog 參照資料）全部移除，本 repo 只剩文件。舊程式碼留在已關閉的 PR #1 分支 `claude/sleepy-fermi-lsjuua`，只供參考。
   - 併入 PR #5：`legacy-specs` 只保留業務邏輯；舊的 `data_flow.md`、`features.md` 一併移除，攻略規則抽成 `legacy-specs/specs/guide.md`。
@@ -83,7 +83,7 @@
 
 ## 2026-12-02 — legacy-specs 的業務邏輯搬進 design 文件
 
-- **分支／PR**：`claude/project-thread-aq4ohn` → `develop`（tian841224/oneshort-server#4）
+- **分支／PR**：`claude/project-thread-aq4ohn` → `develop`（tian841224/oneshort-backend#4）
 - **完成**：`docs/legacy-specs/` 的業務規則依模組搬到各 design 文件末尾的「附錄：…業務規則」，之後刪除整個目錄：帳號與登入、遊戲角色 → design/02；隊伍 → 03；公會 → 04；通知、聊天與即時更新 → 05；攻略、管理、在線統計 → 06；跨模組欄位範圍 → 01。13 條「⚠ 待確認」原樣保留。AGENTS、README、skill、roadmap、design/08、framework/02、03、07、08、12、13 的引用都改指向附錄。
 - **未完成／已知限制**：上方紀錄提到的 `legacy-specs/` 路徑已不存在。部分「⚠ 待確認」可能已被 Q6–Q22 的結論回答，尚未逐條核對。
 - **做了哪些小型決定（已寫進文件）**：附錄內的「§N」指該附錄的節次；附錄與 design/08 衝突時以 design/08 為準。
@@ -91,7 +91,7 @@
 
 ## 2026-12-02 — 核對業務規則附錄的「⚠ 待確認」
 
-- **分支／PR**：`claude/project-thread-aq4ohn` → `develop`（tian841224/oneshort-server#4）
+- **分支／PR**：`claude/project-thread-aq4ohn` → `develop`（tian841224/oneshort-backend#4）
 - **完成**：13 條中 9 條已有結論，改寫成確定規則並註明依據：Discord 自動綁定（Q8／C32）、合併搬公會資格（Q17／C39）、改名後顯示最新值（ADR-07）、`recruit_until` 移除（Q10／C35）、接受後取消申請的範圍（Q11／C37）、公會聊天長度（Q19／C33）、通知偏好（Q18／C9）、大廳發送上限（design/07 移除 HTTP 發送，一律 2000 字）、每日統計 48 小時（實作保險時間，補跑以 C23 為準）。
 - **未完成／已知限制**：剩 4 條列為 design/00 §5 的 Q23–Q26（預約改現在開始、訪客佔用 2 小時失效、公會事件是否留存通知、Telegram 聯絡方式遮蔽），各附預設做法；roadmap Phase 3、5、6 的「需先確認」已更新。
 - **做了哪些小型決定（已寫進文件）**：無新決定；Q23–Q26 的預設待 Tian 確認。
@@ -99,7 +99,7 @@
 
 ## 2026-12-02 — 確認 Q23、Q25
 
-- **分支／PR**：`claude/project-thread-aq4ohn` → `develop`（tian841224/oneshort-server#4）
+- **分支／PR**：`claude/project-thread-aq4ohn` → `develop`（tian841224/oneshort-backend#4）
 - **完成**：
   - Q23：預約隊伍可改成「現在」開始（沿用舊行為），即時改預約仍不行。design/03 §1.1、§3 與 `UpdateParty` 步驟已改寫。
   - Q25：公會加入申請的審核結果留存為申請人的個人通知，受 `application_status` 控制；新增刻意變更 C45，design/05 對照表已更新。
@@ -109,6 +109,31 @@
 
 ## 2026-12-02 — 確認 Q24、Q26
 
-- **分支／PR**：`claude/project-thread-aq4ohn` → `develop`（tian841224/oneshort-server#4）
+- **分支／PR**：`claude/project-thread-aq4ohn` → `develop`（tian841224/oneshort-backend#4）
 - **完成**：Q24 訪客佔用不設 2 小時期限，與登入玩家相同（C46）；Q26 Telegram 回覆完整顯示聯絡方式（C47）。design/00 §5 清空，D19 補上兩題；roadmap Phase 3、6 不再有待確認問題。
+- **下一步**：Phase 0 項目 0.1。
+
+## 2026-12-02 — 依設計審查修正文件
+
+- **分支／PR**：`claude/project-thread-apeo5q` → `develop`
+- **完成**（審查報告的項目編號）：
+  - H1 即時撤銷：`subscription.revoked` 不套用 2 分鐘丟棄、commit 後經撤銷快速通道再直接發布一次；Redis 重連或 `system.resync` 時伺服器先收回私密房間訂閱並重新解析 session（design/05、framework/06、ADR-05、AGENTS、skill）。
+  - H2 自訂網域：Demo `demo.`／`demo-api.`、正式 `app.`／`api.`，`SameSite=Lax`、host-only cookie；來源 IP 改用 `HTTP_TRUSTED_PROXY_HOPS`（framework/10 §5、07、09、ADR-08）。
+  - H3 PIN 節流：依「來源 × 帳號」「來源」「全站」三層，只擋可疑來源、不鎖本人，全站失敗激增時告警（design/02 §4.2、C48、framework/11）。
+  - H4 連線預算：依 Supabase 官方文件（Nano：max_connections 60、pooler 用戶端 200、預設 pool size 15）寫成預算表，Demo `DB_MAX_CONNS=8`（framework/10 §3.4、04 §7）。
+  - M1 鎖順序、M2 密碼檢視授權（24 小時）、M3 冪等結果同交易寫入、M4 派送者不在交易內呼叫 Redis、M5 roadmap（0.9 最小 Demo、前端並行、演練環境）、M6 安全標頭、M7 公會 `icon_url`、M8 大廳訪客訊息顯示最新資料（C49）、M9 cron 失敗重試、M11 操作者欄位外鍵、M12 角色代碼正規化。
+  - 低嚴重度：附錄標註刻意變更、移除不存在的上傳／轉移隊長敘述、AGENTS 章節編號、roadmap 改指向 commit `3cf52d3`、清除工作、leader 告警、Supabase Data API、切換檢查清單、Demo 可跑 `seed`（不建管理員）。
+- **未處理**（未經使用者決定）：M10 訪客帳號放大限流額度、L12 改 PIN 是否要舊 PIN、L14 手動隱藏的隊伍不會自動關閉。
+- **待補**：自訂網域的實際名稱（文件以 `<domain>` 表示）。
+- **repo 改名**：本 repo 由 `oneshort-server` 改名為 `oneshort-backend`，舊後端改名為 `oneshort-backend-old`；文件中的 repo 名稱、module path 與舊後端引用已更新（`go.mod` 在 Phase 0 建立時用新 module path）。
+- **下一步**：Phase 0 項目 0.1。
+
+## 2026-12-02 — 新增工作流程 skill
+
+- **分支／PR**：`claude/project-thread-apeo5q` → `develop`（tian841224/oneshort-backend#6）
+- **完成**：新增 7 個專案 skill：`git-commit`、`open-pr`、`finish-task`、`doc-sync`、`local`、`clean-comment`、`write-adr`（`.claude/skills/`）；AGENTS.md §2 加上 skill 清單，`oneshort-architecture` §4 改為引用這些 skill。
+- **未完成／已知限制**：`local`、`clean-comment` 的指令要等 Phase 0（0.1、0.6）與 1.10 建立後才能實際使用。
+- **做了哪些小型決定（已寫進文件）**：
+  - 同一時間只開一個 PR，合併前新修改都加在開著的 PR 上（AGENTS.md §9、framework/13 §9、skill `open-pr`）。
+  - `clean-comment` 的定義：清掉過時、重複或被註解掉的程式碼，並把註解改成規範要求的語言（Tian 可再調整）。
 - **下一步**：Phase 0 項目 0.1。

@@ -6,7 +6,8 @@
 
 | 對象 | 語言 |
 |---|---|
-| Go 識別字、程式碼註解、log 訊息、commit message、PR 標題 | 英文 |
+| Go 識別字、程式碼註解、log 訊息 | 英文 |
+| commit message、PR 標題 | type 與 scope 英文，描述與內文台灣繁體中文（見 §9） |
 | 給使用者看的錯誤訊息（`apperr` 的 Message）、OpenAPI 的 summary/description | 繁體中文（台灣用語） |
 | 契約驗證的欄位細節（`errors[].message`） | 函式庫原文（英文），前端不直接顯示 |
 | docs/、ADR、progress log、PR 內文 | 繁體中文 |
@@ -84,9 +85,13 @@
 ## 9. Git 與 PR
 
 - 一個 roadmap 項目 = 一個分支 = 一個 PR。
+- 同一時間只開一個 PR：一個 PR 合併前不開下一個，期間的新修改都加在開著的那個 PR 上。
 - 分支名：`feat/<階段>.<項目>-<kebab>`，例如 `feat/1.3-guest-sessions`。AI 工作階段若被指定了分支名，照指定的用。
-- commit：Conventional Commits（英文），scope 用模組名。產生碼與來源放在同一個 commit。
-- PR 內文：繁體中文，列出完成項目、測試結果、是否影響前端契約、新增的慣例或決定。
+- commit：Conventional Commits，type 與 scope 用英文（scope 用模組名，不是模組就不加），描述與內文用台灣繁體中文，例如 `docs(party): 新增鎖順序說明`。產生碼與來源放在同一個 commit。
+- 合併 commit 也照此格式，例如 `chore: 合併 #4 整併後的文件`。
+- commit 作者與 committer 一律是 `Tian <jacky841224j@gmail.com>`，不加 `Co-Authored-By: Claude`、`Claude-Session:` 等 AI 署名行。
+- PR 標題：與 commit 同格式。
+- PR 內文：繁體中文，照 PR 範本列出完成項目、測試結果、是否影響前端契約、新增的慣例或決定。不加「Generated with Claude Code」、Claude Code session 連結或其他 AI 產生標記。
 
 ## 10. 什麼時候要比較方案、寫 ADR
 

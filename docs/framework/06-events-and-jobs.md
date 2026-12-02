@@ -7,7 +7,7 @@
 | 名稱 | 在哪裡 | 用途 | 持久性 |
 |---|---|---|---|
 | 領域事件（domain event） | `internal/<模組>/domain/events.go`，Go struct | 聚合方法回報「發生了什麼」，供 app 翻譯 | 不持久，只在記憶體 |
-| 即時事件（realtime event） | `platform/realtime.Event`；payload 型別由 `api/events.yaml` 產生到 `internal/eventgen` | 推給 WebSocket 客戶端 | 寫進 outbox，發布後保留 3 天供除錯。**唯二例外**（commit 後直接發布、不經 outbox）：系統訊息、聊天快速通道，見 §2.5 |
+| 即時事件（realtime event） | `platform/realtime.Event`；payload 型別由 `api/events.yaml` 產生到 `internal/eventgen` | 推給 WebSocket 客戶端 | 寫進 outbox，發布後保留 3 天供除錯。**例外**（commit 後直接發布）：系統訊息、聊天快速通道不經 outbox；撤銷快速通道是 outbox 之外的額外發布，見 §2.5 |
 | 通知（notification） | `messaging.notifications` | 使用者的個人通知列表 | 存 PostgreSQL，建立後保留 7 天（`messaging.notification-retention` 清除）；使用者可提早刪除，帳號清除時一併刪除 |
 
 翻譯只發生在各模組的 `app/events.go`：
@@ -53,24 +53,25 @@ func (s *Service) publish(ctx context.Context, tx db.Tx, evs []domain.Event) err
 ### 2.3 派送者（只在 worker leader 執行）
 
 1. `LISTEN outbox`；被喚醒或每 1 秒輪詢。
-2. 交易內 `SELECT … WHERE published_at IS NULL AND failed_at IS NULL ORDER BY id LIMIT 500 FOR UPDATE SKIP LOCKED`。
-3. 依 id 順序 `PUBLISH rt:events <json>`（Redis pipeline）。
-4. 成功 → `published_at = now()`；失敗 → `attempts++`、`last_error`，下輪重試。
-5. 選出的事件中，`created_at` 已超過 2 分鐘的（不論原因是 Redis 失敗或派送者停擺）→ 不個別發布，標記 `failed_at = now()`、計入指標，並在該批結束時 `PUBLISH rt:control system.resync` 一次；gateway 收到後對本機所有連線送 `system.resync`。
+2. **無鎖**讀取一批：`SELECT … WHERE published_at IS NULL AND failed_at IS NULL ORDER BY id LIMIT 500`。只有 leader 執行派送，所以不需要 `FOR UPDATE`；讀取不開讀寫交易。
+3. 依 id 順序 `PUBLISH rt:events <json>`（Redis pipeline）。**Redis 呼叫在任何交易之外**，遵守鐵則 1。
+4. 以一個短交易更新結果：成功 → `published_at = now()`；失敗 → `attempts++`、`last_error`，下輪重試。leader 在第 3、4 步之間交接時，同一事件可能被新 leader 再發布一次；推播本來就是提示、`subscription.revoked` 是冪等的，所以可以接受。
+5. 選出的一般事件中，`created_at` 已超過 2 分鐘的（不論原因是 Redis 失敗或派送者停擺）→ 不個別發布，標記 `failed_at = now()`、計入指標，並在該批結束時 `PUBLISH rt:control system.resync` 一次；gateway 收到後先移除本機私密房間訂閱、再對本機所有連線送 `system.resync`（[design/05 §2.2](../design/05-realtime-notification-chat.md#22-房間)）。**`subscription.revoked` 不套用這條規則**，一律重試到送達。
 6. 清除工作每日刪除 3 天前已發布或已失敗的列。
 
 ### 2.4 內部控制頻道 `rt:control`
 
 不經 outbox、直接發布，用於程序間協調：`session.revoked {session_id}`、`account.sessions_invalidated {account_id}`、`system.resync {}`。所有 api 實例訂閱。
 
-### 2.5 不經 outbox 的直接發布（`realtime.Publisher.PublishDirect`）
+### 2.5 commit 後的直接發布（`realtime.Publisher.PublishDirect`）
 
-只允許下列兩種，新增需 ADR：
+只允許下列三種，新增需 ADR：
 
 | 種類 | 呼叫位置 | 規則 |
 |---|---|---|
 | 系統訊息（在線人數） | stats 排程工作 | 與資料庫無關 |
 | 聊天快速通道（`chat.message_created`） | messaging 的 `SendChatMessage` 用例，**交易 commit 之後** | 只發布已 commit 的訊息；`id` 用聊天訊息 ID；發布失敗只記日誌與指標 `realtime_direct_publish_failed_total`，不重試、不讓發送失敗 |
+| 撤銷快速通道（`subscription.revoked`） | 撤銷資格的用例（離隊、踢人、關隊、離會、降職、解散、合併、訪客過期），**交易 commit 之後** | 同一事件**仍必須**在交易內寫進 outbox；直接發布只是讓撤銷不晚於聊天快速通道。由組裝根提供的 `realtime.AfterCommit` 收集交易內 enqueue 的撤銷，commit 成功後發布；rollback 時不發布 |
 
 `PublishDirect` 不得在交易 callback 內呼叫（違反交易規則），也不得用於任何其他業務事件。
 
@@ -86,7 +87,8 @@ type RoomAuthorizer interface {
 ```
 
 - 每個房間前綴由擁有模組註冊一個 authorizer（`module.Rooms()`）；`account:`、`lobby`、`broadcast`、`parties:public` 由 platform 內建。
-- 授權只在 subscribe 時執行。之後資格改變靠 `subscription.revoked` 控制事件（由擁有模組在同一交易 enqueue 到 `account:{id}` 房間，gateway 看到後移除該帳號在 `data.room` 的訂閱，**不轉送給客戶端以外的人**）。
+- 授權只在 subscribe 時執行。之後資格改變靠 `subscription.revoked` 控制事件（由擁有模組在同一交易 enqueue 到 `account:{id}` 房間，commit 後再經撤銷快速通道直接發布一次；gateway 看到後移除該帳號在 `data.room` 的訂閱，**不轉送給客戶端以外的人**；重複收到時不做任何事）。
+- Redis 重新連上、或收到 `system.resync` 時，gateway 先移除本機所有連線的私密房間訂閱、清 session 快取並重新解析每條連線的 session（已撤銷的以 4401 關閉，補上 Redis 斷線期間遺失的 `session.revoked`），再送 `system.resync`，讓客戶端重新訂閱、重新授權（見 [design/05 §2.2](../design/05-realtime-notification-chat.md#22-房間)）。
 
 ### 3.1.1 客戶端寫入操作（`ClientOpHandler`）
 
@@ -113,7 +115,7 @@ type ClientOpHandler interface {
 | 每帳號連線上限 | 10（Redis 計數，Redis 不可用時退回單機計數） |
 | session 撤銷 | close code 4401 |
 | 伺服器關機 | close code 1001，客戶端應重連到其他實例 |
-| Redis 重新連上 | 對本機全部連線送 `system.resync` |
+| Redis 重新連上 | 先移除本機私密房間訂閱、清 session 快取、重新解析每條連線的 session（已撤銷的關閉），再對本機全部連線送 `system.resync` |
 
 ### 3.3 客戶端協定
 
@@ -141,7 +143,9 @@ type Job struct {
 ```
 
 規則：
-- **cron 工作**寫入 `platform.job_runs(job, scheduled_for, started_at, finished_at, status, error)`，`UNIQUE(job, scheduled_for)` 保證同一時點只跑一次；worker 啟動時依 `CatchUp` 判斷是否補跑錯過的時點。
+- **cron 工作**寫入 `platform.job_runs(job, scheduled_for, started_at, finished_at, status, error, attempts)`，`UNIQUE(job, scheduled_for)` 保證同一時點不會同時跑兩次；worker 啟動時依 `CatchUp` 判斷是否補跑錯過的時點。
+- `status`：`RUNNING`、`SUCCEEDED`、`PARTIAL`（部分項目失敗）、`FAILED`。`SUCCEEDED` 的時點不再執行；`FAILED`、`PARTIAL`，以及 leader 中斷後殘留超過 10 分鐘的 `RUNNING`，在 `CatchUp` 仍回 true 的期間每 10 分鐘重試一次（`attempts` 加 1，最多 5 次）。因為工作本體冪等，重試只會補做沒完成的項目。
+- `FAILED`、`PARTIAL` 計入 `job_runs_total{status}`，觸發「排程工作失敗」告警（[11 §6](11-observability.md#6-告警規則grafana-alerting--telegram)）。
 - **interval 工作**不寫 `job_runs`，只記指標（次數、耗時、失敗）。
 - 工作本體必須**冪等**：重跑同一個 `scheduledFor` 不會造成重複效果。
 - 工作分批處理：每批（或每筆）一個交易，使用 `FOR UPDATE SKIP LOCKED`；處理前重新驗證條件。
@@ -153,9 +157,11 @@ type Job struct {
 | 名稱 | 排程 | 模組 |
 |---|---|---|
 | `party.lifecycle-sweep` | 每 1 分鐘 | party |
+| `party.password-grant-retention` | 每 1 小時（刪除過期的密碼檢視授權） | party |
 | `identity.guest-expiry` | 每 5 分鐘 | identity |
 | `identity.guest-purge` | 每 1 小時 | identity |
 | `identity.session-purge` | 每日 04:00（`GAME_TIMEZONE`） | identity |
+| `identity.auth-cleanup` | 每 1 小時（刪除過期的 `merge_intents`，以及視窗與鎖定都已結束的 `auth_throttles`） | identity |
 | `guild.weekly-match` | 週四 08:00（`GAME_TIMEZONE`），週期開始前可補跑 | guild |
 | `messaging.chat-retention` | 每 10 分鐘 | messaging |
 | `messaging.notification-retention` | 每 1 小時（刪除建立超過 7 天的通知） | messaging |

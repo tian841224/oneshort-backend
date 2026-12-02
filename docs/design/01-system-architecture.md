@@ -34,7 +34,7 @@
 
 - 現階段（單機）：`oneshort all` ×1 + PostgreSQL + Redis。
 - 需要擴充時：`api` ×N 放在負載平衡後面 + `worker` ×2（一主一備）。程式碼不變。
-- 只有一份正式部署描述（`deploy/compose.yaml`），CI 部署的就是它。舊系統的 Render 示範部署描述與 k8s 範本不延續；要換平台需寫 ADR 並取代 compose，不並存。
+- 只有一份正式部署描述（`deploy/compose.yaml`），CI 部署的就是它。舊系統的 Render 示範部署描述與 k8s 範本不延續；正式環境要換平台需寫 ADR 並取代 compose，不並存。Demo 環境的 Render 設定只描述 Demo，不算正式部署描述（ADR-DRAFT-08 第 4 點）。
 - 環境規劃：Demo 用 Vercel + Render 免費方案（後端、Redis）+ Supabase 免費專案（PostgreSQL），正式用 Vercel（前端）+ AWS EC2（後端、Redis）+ Supabase（PostgreSQL）。見 [framework/10](../framework/10-deployment-environments.md) 與 [ADR-DRAFT-08](../adr/ADR-DRAFT-08-deployment-environments.md)。
 
 ## 2. 儲存角色
@@ -84,6 +84,7 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 - **禁止循環**：party 需要 guild 的會員資格，但 guild 也要呼叫 party 建立公會隊伍——兩者都只 import 對方的根套件（純介面），由組裝根注入實作，所以沒有 import 循環。
 - **資料表所有權**：只有擁有者模組能寫自己的 schema。跨模組讀取只能 JOIN 對方公開的 `*_v` view（見 §5）。
 - **跨模組外鍵**：允許，只能指向對方主鍵；`ON DELETE` 行為由引用方決定並寫在該模組的設計文件。
+- **操作者欄位**（記錄「誰做的」，例如 `party_applications.decided_by`、`guild_join_requests.decided_by`、`guild_announcements.author_account_id`、`guild_match_runs.created_by`、`guilds.created_by`、`identity.bans.banned_by`、`moderation.*.created_by`、`guide_templates.updated_by`）一律可為 NULL，外鍵 → `identity.accounts(id)` `ON DELETE SET NULL`。訪客也能當隊長審核申請，訪客清除時這些紀錄保留、只移除操作者，清除不會因外鍵失敗。新增這類欄位時照此規則。
 - **帳號生命週期鉤子**：帳號合併、訪客過期、訪客清除由 `identity` 協調，在同一交易內依「鎖順序」呼叫各模組註冊的鉤子（見 §6）。
 
 ## 5. 公開的唯讀 view（跨模組讀取契約）
@@ -107,7 +108,7 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 3. `guild.guilds`
 4. `guild.guild_members`
 5. `party.parties`
-6. `party.party_slots`、`party.party_members`、`party.party_applications`、`party.party_visitors`
+6. `party.party_slots`、`party.party_members`、`party.party_applications`、`party.party_visitors`、`party.party_password_grants`
 7. 其他葉節點表（攻略狀態、通知、聊天、outbox…，一般不需明確上鎖）
 
 **標準手法**：先無鎖讀取找出要鎖的鍵 → 依順序上鎖 → 重新讀取並驗證前提沒變 → 執行。
@@ -121,7 +122,7 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 
 ```text
 HTTP request
- → platform/httpx 中介層：request ID、log、recover、安全標頭、body 上限、CORS + Origin 檢查
+ → platform/httpx 中介層：request ID、log、recover、安全標頭（framework/07 §5.1）、body 上限、CORS + Origin 檢查
  → session 解析（platform 定義的 principal.Resolver，由 identity 實作）→ ctx 內放 principal.Principal（匿名也有值）
  → 路由比對（取得 operation 與其 x-access、x-rate-limit）
  → 限流（依 x-rate-limit 類別；有 session 以帳號、否則以 IP 為 key；Redis GCRA，失敗退回單機記憶體）
@@ -137,15 +138,15 @@ commit 後：worker 派送 outbox → Redis Pub/Sub → 各 api 的 gateway → 
 
 - 寫入成功回應之後，任何後續讀取（任一 api 實例）都能讀到這筆寫入（單一主庫，沒有副本延遲）。
 - WebSocket 是「有變動」的提示，不是資料來源。收到事件或重連後，以 REST 重新讀取為準。
-- 事件依 outbox id 順序發布；同一房間內順序一致。連線緩衝滿時伺服器主動斷線，客戶端重連即重新同步。
-- gateway 與 Redis 的連線恢復後，會對本機所有連線送 `system.resync`，客戶端收到後重抓；派送者跳過過期積壓事件時也會廣播 `system.resync`（見 [05 §1](05-realtime-notification-chat.md#1-事件管線)）。
+- 事件依 outbox id 順序發布。outbox id 在寫入時配發、commit 順序可能不同，所以只保證**同一聚合**（例如同一隊伍，因為寫入時都鎖同一列）的事件依序；跨聚合的事件（例如送到同一個 `account:` 房間的不同隊伍事件）可能亂序，客戶端以事件內的 `revision` 判斷新舊。連線緩衝滿時伺服器主動斷線，客戶端重連即重新同步。
+- gateway 與 Redis 的連線恢復後，先收回本機所有私密房間訂閱，再對本機所有連線送 `system.resync`，客戶端收到後重新訂閱並重抓；派送者跳過過期積壓事件時也會廣播 `system.resync`（見 [05 §1、§2.2](05-realtime-notification-chat.md#1-事件管線)）。
 
 ---
 
 ## 附錄：跨模組欄位範圍
 
 > 跨 user／party／guild 共用的欄位範圍規則。單一模組的規則寫在各自的檔案。只描述使用者可見的範圍；舊系統的驗證程式位置、資料庫欄位寬度與跳脫儲存方式不在此列（新系統純文字原樣儲存，見 design/08 C10）。
-> 來源：舊後端 `oneshort-backend` commit `e474c97` 的規格，只保留業務邏輯。本附錄內的「§N」指本附錄的第 N 節。
+> 來源：舊後端 `oneshort-backend-old` commit `e474c97` 的規格，只保留業務邏輯。本附錄內的「§N」指本附錄的第 N 節。
 
 ### 1. 等級：1～200
 

@@ -130,9 +130,10 @@ type Error struct {
 - 適用：有 session 的 POST／PUT／PATCH／DELETE，客戶端可選擇帶 `Idempotency-Key`（UUID）。
 - 範圍：`(account_id, key)`，並記錄 method、路徑（含 query）、body 雜湊。
 - 流程：
-  1. 中介層查 `platform.idempotency_keys`：已完成且雜湊相同 → 重放儲存的狀態碼與 body；雜湊不同 → 409 `IDEMPOTENCY_KEY_MISMATCH`；處理中 → 409 `REQUEST_IN_PROGRESS`。
-  2. 用例的 `tx.Run` 偵測 ctx 內有冪等鍵 → 在**同一交易**插入「處理中」紀錄；唯一性衝突即中止，保證最多執行一次。
-  3. commit 後中介層寫入回應內容，狀態改為已完成。
+  1. 中介層查 `platform.idempotency_keys`：已完成且雜湊相同 → 重放儲存的狀態碼與 body；雜湊不同 → 409 `IDEMPOTENCY_KEY_MISMATCH`；沒有紀錄 → 往下執行。
+  2. 用例的 `tx.Run` 偵測 ctx 內有冪等鍵 → 在**同一交易**插入紀錄（`BeginHook`）；唯一性衝突代表另一個相同請求正在執行或已完成 → 中止，回 409 `REQUEST_IN_PROGRESS`（客戶端稍後重試會拿到重放結果）。這保證最多執行一次。
+  3. **結果在同一交易內寫入**：用例的回傳值在 commit 之前序列化存進同一筆紀錄（`platform/db` 的 commit 前鉤子，由 `platform/idempotency` 註冊；用例本身不感知冪等）。commit 成功即代表「已完成且可重放」，重放時 handler 以存下的回傳值重新產生同樣的回應。因此不存在「業務已 commit、紀錄卻停在處理中」的狀態：程序在任何時間點當掉，重試不是拿到重放結果，就是整個交易沒發生、可以安全重做。
+  - 用例回傳業務錯誤時交易 rollback、紀錄一起消失，重試會重新執行（錯誤不快取）。
 - 保留 24 小時（排程清除）。重放不還原 `Set-Cookie`。
 - 限制：一個帶冪等鍵的請求只能有一個寫入交易（本來就是「一個用例一個交易」）。
 

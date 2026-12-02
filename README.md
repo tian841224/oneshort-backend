@@ -1,6 +1,6 @@
 # OneShort Server
 
-OneShort 遊戲組隊平台的新後端：以與舊後端（`oneshort-backend`）**相同的功能**、**完全重新設計**的架構重寫。Go 模組化單體，PostgreSQL 是唯一業務資料來源，Redis 只做 pub/sub、限流、在線狀態。
+OneShort 遊戲組隊平台的新後端：以與舊後端（`oneshort-backend-old`，原名 `oneshort-backend`）**相同的功能**、**完全重新設計**的架構重寫。Go 模組化單體，PostgreSQL 是唯一業務資料來源，Redis 只做 pub/sub、限流、在線狀態。
 
 **目前狀態：規格階段。** 架構設計、程式框架規範、ADR 草稿與開發 skill 已完成；尚未有程式碼。開發前請先讀 [AGENTS.md](AGENTS.md)。
 
@@ -8,8 +8,8 @@ OneShort 遊戲組隊平台的新後端：以與舊後端（`oneshort-backend`�
 
 | 項目 | 值 | 備註 |
 |---|---|---|
-| Repo 名稱 | `oneshort-server` | 若改名，只需改本表與 `go.mod` |
-| Go module path | `github.com/tian841224/oneshort-server` | 文件其他地方一律用相對套件路徑（如 `internal/party/app`） |
+| Repo 名稱 | `oneshort-backend`（2026-12-02 由 `oneshort-server` 改名；舊後端改名為 `oneshort-backend-old`） | 若改名，只需改本表與 `go.mod` |
+| Go module path | `github.com/tian841224/oneshort-backend` | 文件其他地方一律用相對套件路徑（如 `internal/party/app`） |
 | 執行檔 | `oneshort` | 單一 binary，子指令見 [framework/02](docs/framework/02-project-layout.md) |
 | HTTP API 前綴 | `/api/v3` | 與舊系統 `/api/v2` 區隔，方便切換期並存 |
 | WebSocket | `/ws` | |
@@ -20,7 +20,7 @@ OneShort 遊戲組隊平台的新後端：以與舊後端（`oneshort-backend`�
 
 | 你要做的事 | 先讀 |
 |---|---|
-| 任何開發工作 | [AGENTS.md](AGENTS.md) → skill [`oneshort-architecture`](.claude/skills/oneshort-architecture/SKILL.md) |
+| 任何開發工作 | [AGENTS.md](AGENTS.md) → skill [`oneshort-architecture`](.claude/skills/oneshort-architecture/SKILL.md)；工作流程 skill 清單見 AGENTS.md §2 |
 | 了解為什麼要重寫、整體決策 | [design/00-overview](docs/design/00-overview.md) |
 | 系統拓樸、模組地圖、資料所有權、鎖順序 | [design/01-system-architecture](docs/design/01-system-architecture.md) |
 | 帳號、訪客、session | [design/02-identity-and-session](docs/design/02-identity-and-session.md) |
@@ -57,4 +57,4 @@ OneShort 遊戲組隊平台的新後端：以與舊後端（`oneshort-backend`�
 
 - **ADR 正式編號**：`docs/adr/` 是草稿，需依 [adr/README](docs/adr/README.md) 在父協調 repo（`oneshort/docs/decisions/`）正式編號並更新索引。
 - **程式碼與 CI**：依 [framework/02](docs/framework/02-project-layout.md) 的目錄結構與 [framework/08](docs/framework/08-testing-and-quality.md) 的 CI 關卡建立。
-- **Repo 來源**：本 repo 的初始內容，是對舊後端 `oneshort-backend` 做完整分析後整理出的重新設計；各 design 文件的業務規則附錄是從舊系統規格（`oneshort-backend` commit `e474c97`）萃取的業務邏輯。
+- **Repo 來源**：本 repo 的初始內容，是對舊後端 `oneshort-backend-old` 做完整分析後整理出的重新設計；各 design 文件的業務規則附錄是從舊系統規格（`oneshort-backend-old` commit `e474c97`）萃取的業務邏輯。

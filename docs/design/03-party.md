@@ -49,6 +49,7 @@
 | `party_members` | `id`, `party_id`, `slot_id`（只有舊資料匯入的歷史列可為 NULL）, `character_id`（NULL = 手動佔位）, `role`（`LEADER`／`MEMBER`）, `exclusive`, `placeholder_label`, `joined_at`, `left_at`, `leave_reason` | 見下方索引；**不刪除，只結束** |
 | `party_applications` | `id`, `party_id`, `character_id`, `preferred_slot_id`, `status`, `cancel_reason`, `message`, `created_at`, `decided_at`, `decided_by` | `UNIQUE(party_id, character_id) WHERE status='PENDING'` |
 | `party_visitors` | `party_id`, `character_id`, `password_verified`, `entered_at` | 只用於 QUICK；`PRIMARY KEY(party_id, character_id)` |
+| `party_password_grants` | `party_id`, `account_id`, `granted_at`, `expires_at` | 密碼驗證成功後的短效檢視授權（見 §9）；`PRIMARY KEY(party_id, account_id)`；`account_id` → `identity.accounts(id)` `ON DELETE CASCADE` |
 
 關鍵索引與約束：
 
@@ -119,10 +120,20 @@
 
 ## 4. 用例清單（`internal/party/app`，一個用例一個檔案）
 
+**上鎖順序（所有寫入用例共用）**，依 [01 §6](01-system-architecture.md#6-全域鎖順序防死鎖的唯一規則)：
+
+1. 無鎖讀出隊伍的 `scope`、`guild_id`（建立後不會改變）與需要上鎖的角色、隊伍集合。
+2. `identity.LockCharacterForAction`／`identity.LockCharacters`（角色，依 id 升序）。
+3. `scope=GUILD` 時：`guild.LockMemberRole`，對象是**操作者**（判斷會長／幹部或會員資格），以及需要「目前仍是公會成員」的**申請人或被加入者**（[附錄](#附錄隊伍業務規則) §9）；多個帳號時依 account id 升序。公會已停用或不是成員 → 依 [framework/07 §1](../framework/07-security.md#1-授權的三層) 回 404。
+4. 鎖隊伍（集合時依 id 升序、單一語句）。
+5. 重讀並驗證第 1 步的前提，再授權與執行。
+
+下表只寫各用例特有的步驟；沒寫出來的鎖一律照上面順序插入。
+
 | 用例 | 交易內步驟摘要 |
 |---|---|
 | `CreateParty` | `identity.LockCharacterForAction`（隊長角色）→ 解析目標（catalog）→ GUILD 時 `guild.LockMemberRole` → domain 建立 → 存 → outbox |
-| `UpdateParty`（PATCH） | （GUILD 時先 `guild.LockMemberRole`）→ 鎖隊伍 → 授權 → domain 套用部分欄位（時間窗口規則同附錄）→ 存。**預約改即時**時，先無鎖讀出現任成員與他們在其他即時隊伍的 PENDING → `identity.LockCharacters` → 鎖隊伍 → 重讀確認成員不變 → 設 `exclusive` → 取消其他即時隊伍的 PENDING（規則見 §3） |
+| `UpdateParty`（PATCH） | （GUILD 時 `guild.LockMemberRole`）→ 鎖隊伍 → 授權 → domain 套用部分欄位（時間窗口規則同附錄）→ 存。**預約改即時**時，先無鎖讀出現任成員與他們在其他即時隊伍的 PENDING → `identity.LockCharacters` →（GUILD 時 `guild.LockMemberRole`，必須在角色之後）→ 單一語句依 id 升序鎖住本隊與那些即時隊伍 → 重讀確認成員與集合不變（變了回 409 `PARTY_CONCURRENT_CHANGE`）→ 設 `exclusive` → 取消其他即時隊伍的 PENDING（規則見 §3） |
 | `ReplaceParty`（PUT，帶 `revision`） | 無鎖讀出新舊名單涉及的角色 → `identity.LockCharacters` → 鎖隊伍 → 比對 revision（衝突分類沿用附錄：一般漂移 409 `PARTY_REVISION_CONFLICT` 可自動重送；硬衝突 409 `PARTY_SLOT_CONFLICT` 需隊長確認）→ domain 規劃最終席位與成員（含換格、交換）→ 真正離隊的角色寫 `left_at`、取消其本隊申請 → 存（延遲約束在 commit 檢查）。**只能移動、交換、移除現有成員與改席位定義，不能放入原本不在隊上的角色**（回 409 `PARTY_REPLACE_NEW_MEMBER`，要加人請審核申請；已確認 Q12）；隊長必須仍在名單 |
 | `CloseParty` | 鎖 → 授權 → domain 關閉 → 存 → `messaging.DeletePartyChat` → 通知 |
 | `JoinParty`（只限 QUICK：OPEN／PASSWORD 直接加入；STANDARD 一律走 `Apply`） | `identity.LockCharacterForAction` → 鎖隊伍 → 驗被踢次數上限、密碼、排他、席位相容 → 指派席位 → 存 |
@@ -130,11 +141,11 @@
 | `LeaveParty` | 鎖 → 隊長不能離隊（409，要結束請解散）→ 結束成員（QUICK 改回 visitor，沿用舊行為）→ 存 |
 | `KickMember` | 鎖 → 授權（不能踢隊長）→ 結束成員或刪除手動佔位 → 存 |
 | `Apply` | `identity.LockCharacterForAction` → 鎖隊伍 → 驗資格（`allow_unlinked`、密碼、至少一個相容空位、被踢次數上限）→ 建 PENDING（排他不在申請時檢查，接受時才檢查）；不需審核時在同一交易內接著執行下列 accept 步驟（受影響隊伍集合要在鎖隊伍之前算好） |
-| `ReviewApplication` | 無鎖讀申請，算出受影響隊伍集合（本隊；本隊是即時隊伍時，再加上該角色有 PENDING 的其他即時隊伍，一般與快速都算，預約隊伍不算；已確認 Q11）→ `identity.LockCharacterForAction`（申請角色）→ 單一語句依 id 升序鎖住整個集合 → 重讀確認 PENDING 且集合未變（變大回 409 `PARTY_CONCURRENT_CHANGE`）→ accept：選最佳席位（規則同附錄）、建成員、取消其他隊伍的 PENDING、重新安排指向同一格的其他 PENDING；reject：改 REJECTED |
+| `ReviewApplication` | 無鎖讀申請，算出受影響隊伍集合（本隊；本隊是即時隊伍時，再加上該角色有 PENDING 的其他即時隊伍，一般與快速都算，預約隊伍不算；已確認 Q11）→ `identity.LockCharacterForAction`（申請角色）→（GUILD 時 `guild.LockMemberRole`：審核者與申請人，accept 時申請人必須仍是成員）→ 單一語句依 id 升序鎖住整個集合 → 重讀確認 PENDING 且集合未變（變大回 409 `PARTY_CONCURRENT_CHANGE`）→ accept：選最佳席位（規則同附錄）、建成員、取消其他隊伍的 PENDING、重新安排指向同一格的其他 PENDING；reject：改 REJECTED |
 | `CancelApplication` | 鎖隊伍 → 驗申請人本人 → CANCELLED |
 | `AddSlot`／`UpdateSlot`／`DeleteSlot` | 鎖 → 授權 → domain（隊長席不可清空；有人的格子不可直接換人或刪除）→ 存 |
 | `ConfirmLiveness` | 鎖 → 授權 → 清 `idle_stage`、恢復 IDLE 隱藏、更新 `last_activity_at` |
-| `VerifyPassword` | 讀 → 比對；不授予任何權限 |
+| `VerifyPassword` | 鎖隊伍 → 比對 → 成功時 upsert `party_password_grants`（只授予檢視詳情，見 §9）；失敗計入 `party_password` 限流 |
 | 查詢：`ListParties`、`GetParty`、`ListApplications`、`ListMyApplications`、`ListMyHistory`、`RecentActivity` | 直接查 store 的讀取查詢（不經 domain），JOIN `character_profiles_v` 與 catalog view |
 
 **踢人、離隊、關閉時**：不再需要「先讀 Redis 再刪」或手動釋放活動鎖——結束成員資格（寫 `left_at`）就自動解除排他。
@@ -183,13 +194,22 @@ party 也實作 `identity.MergeParticipant` 與 `identity.GuestLifecycleHook`（
 
 隊長需要看到原文，所以用 AES-GCM 加密而非雜湊（`platform/crypto` 的 keyring，支援金鑰輪替；格式相容舊系統以便資料搬遷）。
 
+**驗證後的檢視授權**（2026-12-02 Tian 確認：驗證成功後記住一段時間）：
+
+- `POST /parties/{id}/password-checks` 驗證成功時，寫入一筆 `party_password_grants`（帳號 × 隊伍），有效 24 小時（程式常數，`internal/party/domain`）。
+- 授權只讓該帳號**檢視隊伍詳情**（附錄 §8）；不代表成為成員，不能聊天，也看不到頻道與密碼本身。申請、加入仍要照規則帶密碼（隊長本人免密碼）。
+- 授權失效的情況：到期、隊長修改或取消密碼（同一交易刪除該隊所有授權）、隊伍關閉（同一交易刪除）。
+- `GetParty` 判斷「非成員看有密碼的隊伍」時，以下任一成立即可看：是成員或管理者；對本隊有待審申請（附錄 §8 的例外）；有未到期的授權；QUICK 的 visitor 已 `password_verified`。都不成立回 403（附錄要求）。
+- 防暴力破解：所有會比對隊伍密碼的操作（`password-checks`、申請、快速隊伍加入與進房）共用限流類別 `party_password`（[framework/07 §6](../framework/07-security.md#6-限流platformratelimit)），只計失敗次數。
+- 過期授權由 `party.password-grant-retention` 每小時刪除。
+
 ---
 
 ## 附錄：隊伍業務規則
 
 > 舊系統的隊伍業務規則。只描述使用者看得到的規則、狀態、限制與權限；舊系統的儲存方式、快取、鎖、補償與程式流程不在此列，新系統不必沿用。與新系統不同之處以 [design/08 刻意變更清單](08-intentional-changes-and-migration.md) 為準。
 > 標記「⚠ 待確認」的條目，是難以判斷屬於業務規則還是舊實作副作用的內容。
-> 來源：舊後端 `oneshort-backend` commit `e474c97` 的規格，只保留業務邏輯。本附錄內的「§N」指本附錄的第 N 節。
+> 來源：舊後端 `oneshort-backend-old` commit `e474c97` 的規格，只保留業務邏輯。本附錄內的「§N」指本附錄的第 N 節。
 
 ### 1. 隊伍種類
 
@@ -302,7 +322,7 @@ CLOSED                       唯讀，不能修改、不能重新顯示
 
 - 同一角色同時只能在一個「進行中」的活動。加入進行中的隊伍時佔用該角色；衝突時無法加入。
 - 加入未來才開始的預約隊伍不佔用，可以同時排多個預約隊伍。
-- 快速隊伍不受此限制，可以同時加入多個快速隊伍。
+- 快速隊伍不受此限制，可以同時加入多個快速隊伍。新系統改為快速隊伍也算即時隊伍、互相排他（刻意變更 C37）。
 - 被接受（或自動接受）後，取消該帳號在其他隊伍的待審申請，並逐筆通知。
 - 離隊、被踢、隊伍關閉時釋放佔用。
 - 「被接受後取消其他待審申請」：只有被接受進**即時隊伍**時，才取消該角色在其他即時隊伍（一般與快速都算）的待審申請；預約隊伍的申請不取消（已確認 Q11，刻意變更 C37）。
@@ -329,7 +349,7 @@ CLOSED                       唯讀，不能修改、不能重新顯示
 - 公會會長／幹部可以管理公會底下所有公會隊伍（包含手動建立與配對產生的）；一般成員可查看與申請，自己當隊長的仍可管理。
 - 公開隊伍列表永遠不出現公會隊伍。
 - 公會隊伍不開放訪客。
-- 成員離開或被踢出公會時，從該公會所有**招募中**（`RECRUITING`）公會隊伍移出（已滿員的 `ACTIVE` 隊伍不動）；重算人數；若移出的是隊長，由剩下席位順序最前者接任；沒人了就關閉該隊伍。
+- 成員離開或被踢出公會時，從該公會所有**招募中**（`RECRUITING`）公會隊伍移出（已滿員的 `ACTIVE` 隊伍不動）；重算人數；若移出的是隊長，由剩下席位順序最前者接任；沒人了就關閉該隊伍。新系統改為從所有未關閉的公會隊伍移出（刻意變更 C40）。
 - 公會列表、配對與行事曆見 [公會業務規則](04-guild.md#附錄公會業務規則)。
 
 ### 10. 快速隊伍
@@ -338,7 +358,7 @@ CLOSED                       唯讀，不能修改、不能重新顯示
 - 建立者是房主（HOST），負責審核、踢人、修改設定、關閉。
 - 加入方式：開放、密碼、審核三種。審核制下申請建立待審；接受時同樣重新確認申請角色仍有效（§6.2）。
 - 已是成員的人再次加入，視為成功、不重複加入。
-- 同一身分可以同時在多個快速隊伍（不受 §6.3 限制）。
+- 同一身分可以同時在多個快速隊伍（不受 §6.3 限制）。新系統不沿用，快速隊伍也受排他限制（刻意變更 C37）。
 - 有「訪客（visitor）」狀態：進房但尚未成為成員的人。聊天只有房主與已加入的成員能讀、能發；visitor 與待審者不行。
 - 遊戲頻道：開放房在進入聊天前就看得到；大廳卡片在房主開啟「卡片顯示頻道」時顯示；密碼房與審核房未公開時一律隱藏。
 - 訪客佔位者若同時提供職業與等級，席位顯示比照一般隊伍；只提供其一則只顯示暱稱。這只影響顯示，不影響誰能加入。

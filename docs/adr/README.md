@@ -1,6 +1,6 @@
 # ADR 草稿索引
 
-這些是新後端（`oneshort-server`）的架構決策紀錄草稿。依專案規則，ADR 集中存放在父協調 repo（`oneshort/docs/decisions/`）並由其 `index.md` 編號。
+這些是新後端（`oneshort-backend`，原名 `oneshort-server`）的架構決策紀錄草稿。依專案規則，ADR 集中存放在父協調 repo（`oneshort/docs/decisions/`）並由其 `index.md` 編號。
 
 ## 落地方式
 

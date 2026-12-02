@@ -23,6 +23,21 @@ OneShort 遊戲組隊平台的後端：Go 模組化單體，PostgreSQL 是唯一
 4. 新的小型慣例寫進 [framework/13](docs/framework/13-conventions.md)；新的參照範例登記進 [framework/14](docs/framework/14-reference-index.md)。
 5. 回報時列出：完成了什麼、測試結果、是否影響前端契約、下一步。
 
+收工步驟的操作版是 skill `finish-task`。
+
+**專案 skill**（`.claude/skills/`，是本檔規則的操作版；規則有衝突時以本檔與 framework 文件為準，並同步修正 skill）
+
+| skill | 什麼時候用 |
+|---|---|
+| `oneshort-architecture` | 實作、修改、審查或規劃任何後端程式碼前 |
+| `git-commit` | 建立 commit、決定分支名稱或基底分支時 |
+| `open-pr` | 開 PR、或推送新變更到開著的 PR 之前 |
+| `finish-task` | 完成一個 roadmap 項目或結束工作階段時 |
+| `doc-sync` | 改了業務規則、API、資料表、事件、排程工作、公開介面或任何文件之後 |
+| `local` | 本機啟動資料庫、跑 migration 與種子資料、啟動服務、跑測試時 |
+| `clean-comment` | commit 前清理本次變更的註解 |
+| `write-adr` | 偏離既有模式、新增依賴或模組、改鎖順序、推翻 ADR 時 |
+
 ## 3. 文件路由（只讀命中的）
 
 | 任務 | 必讀 |
@@ -43,7 +58,7 @@ OneShort 遊戲組隊平台的後端：Go 模組化單體，PostgreSQL 是唯一
 
 ## 4. 鐵則（違反任何一條都不能合併）
 
-1. **一個寫入用例恰好一個 PostgreSQL 交易**；交易 callback 內不得呼叫 Redis、HTTP 或任何外部服務。即時事件一律經 outbox，唯二例外（系統訊息、聊天快速通道）見 [framework/06 §2.5](docs/framework/06-events-and-jobs.md#25-不經-outbox-的直接發布realtimepublisherpublishdirect)。
+1. **一個寫入用例恰好一個 PostgreSQL 交易**；交易 callback 內不得呼叫 Redis、HTTP 或任何外部服務。即時事件一律經 outbox，唯二例外（系統訊息、聊天快速通道）；撤銷資格的 `subscription.revoked` 經 outbox 之外，commit 後再直接發布一次（撤銷快速通道），見 [framework/06 §2.5](docs/framework/06-events-and-jobs.md#25-commit-後的直接發布realtimepublisherpublishdirect)。
 2. **業務資料只存 PostgreSQL。** 不得把任何需要正確性的狀態放進 Redis 或程序記憶體。
 3. **模組只寫自己的 schema**；跨模組只能呼叫對方根套件的介面，或在 SQL 中 JOIN 對方的 `*_v` view。
 4. **套件相依依 [framework/03 §1](docs/framework/03-module-anatomy.md#1-相依方向ci-會檢查違反即失敗)**：domain 純淨；httpapi 不含業務邏輯、不 import domain；app 不碰 `apigen`（`scripts/archcheck` 檢查）。
@@ -107,12 +122,15 @@ make run               # 本機跑 oneshort all（需先 migrate、seed-catalog�
 
 ## 9. Git
 
-- Conventional Commits（semantic-release 依此決定版本）：`feat`、`fix`、`refactor`、`docs`、`test`、`chore`；scope 用模組名，例如 `feat(party): …`。破壞性變更在內文寫 `BREAKING CHANGE:`。
+- Conventional Commits（semantic-release 依此決定版本）：`feat`、`fix`、`refactor`、`docs`、`test`、`chore`；scope 用模組名，例如 `feat(party): 新增鎖順序說明`。type 與 scope 用英文，描述與內文用台灣繁體中文。破壞性變更在內文寫 `BREAKING CHANGE:`。
+- commit 作者與 committer 一律是 `Tian <jacky841224j@gmail.com>`；commit 訊息不加 `Co-Authored-By: Claude`、`Claude-Session:` 等 AI 署名行。
+- PR 標題比照 commit 格式（例如 `docs(party): 新增鎖順序說明`），PR 內文用台灣繁體中文並照 [PR 範本](.github/pull_request_template.md)；不加「Generated with Claude Code」、Claude Code session 連結或其他 AI 產生標記。
 - 功能、修復、發版以 `develop` 為基底；hotfix 以 `master` 為基底。
-- 一個 roadmap 項目 = 一個分支 = 一個 PR；產生碼與來源放在同一個 commit。分支命名見 [framework/13 §9](docs/framework/13-conventions.md#9-git-與-pr)。
-- 開 PR 前必須完成 §9 的資安審查。
+- 一個 roadmap 項目 = 一個分支 = 一個 PR；產生碼與來源放在同一個 commit。
+- 同一時間只開一個 PR：一個 PR 合併前不開下一個，期間的新修改都加在開著的那個 PR 上。分支命名見 [framework/13 §9](docs/framework/13-conventions.md#9-git-與-pr)。
+- 開 PR 前必須完成 §10 的資安審查。
 
-## 9. 開 PR 前的資安審查（AI agent 必做）
+## 10. 開 PR 前的資安審查（AI agent 必做）
 
 每一個 PR（含純文件、草稿 PR）在**建立之前**都要做一次資安審查，處理完發現後才能開 PR。
 
