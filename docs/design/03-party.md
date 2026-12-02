@@ -28,7 +28,7 @@
 | 誰能管理（審核、踢人、改設定、關閉） | 隊長；`scope=GUILD` 時加上公會 LEADER／OFFICER；管理員只能強制關閉 |
 | 誰能確認仍在（liveness） | STANDARD：任何成員；QUICK：只有隊長（沿用舊規則） |
 | 頻道（`channel`）對誰可見 | 成員與管理者；QUICK 依舊規則（開放房間進入後可見、`show_channel_on_card` 時卡片可見） |
-| 可否改成預約隊伍 | 不行（IMMEDIATE → SCHEDULED 一律拒絕，沿用舊行為） |
+| 可否改即時／預約 | IMMEDIATE → SCHEDULED 不行（沿用舊行為）；SCHEDULED → IMMEDIATE 可以，等於「改成現在開始」（已確認 Q23，沿用舊行為），規則見 §3 |
 
 ### 1.2 建立時的分類
 
@@ -89,7 +89,10 @@
 - `leave_reason`：`LEFT`、`KICKED`、`GUEST_EXPIRED`、`GUILD_LEFT`、`PARTY_CLOSED`、`MERGE_CONFLICT`、`REMOVED_BY_EDIT`。
 - 隊伍關閉時，所有仍在的成員一起寫入 `left_at` 與 `leave_reason=PARTY_CLOSED`，排他自動解除；待審申請改為 CANCELLED。
 - **`active_until`**（已確認 Q10，沿用舊行為）：建立時 = 開始時間（即時隊伍 = 建立時間）+ 24 小時，可用 PATCH 調整。只用於列表的「進行中／即將開始」篩選，**不會**因到期而關閉隊伍。
-- **`timing` 建立後不能改**（即時 ↔ 預約都不行）。
+- **`timing` 只能從預約改成即時**（已確認 Q23，沿用舊行為）：PATCH 把 `scheduled_at` 改成「現在」或清空時，隊伍變成即時隊伍，開始時間 = 修改當下。即時改預約一律拒絕（要改就另建預約隊伍）。
+  - 變成即時後，所有現任成員開始佔用活動排他（`exclusive=true`）。任一成員已在其他即時隊伍時，整次修改回 409 `PARTY_ACTIVITY_CONFLICT`，隊伍不變。
+  - 成功時，比照「被接受進即時隊伍」：取消這些成員在其他即時隊伍的待審申請並通知。
+  - 公開隊伍變成即時後，依 §1.1 推導開放訪客參與；閒置計時從修改當下開始。
 - **閒置計時**（已確認 Q9）：
   - 最後活動時間 = max(`last_activity_at`, 該隊最後一則聊天的時間)。
   - 計時起點：即時隊伍 = 最後活動時間；預約隊伍 = max(最後活動時間, `scheduled_at`)，開始時間還沒到不計時。
@@ -119,7 +122,7 @@
 | 用例 | 交易內步驟摘要 |
 |---|---|
 | `CreateParty` | `identity.LockCharacterForAction`（隊長角色）→ 解析目標（catalog）→ GUILD 時 `guild.LockMemberRole` → domain 建立 → 存 → outbox |
-| `UpdateParty`（PATCH） | （GUILD 時先 `guild.LockMemberRole`）→ 鎖隊伍 → 授權 → domain 套用部分欄位（時間窗口規則同附錄）→ 存 |
+| `UpdateParty`（PATCH） | （GUILD 時先 `guild.LockMemberRole`）→ 鎖隊伍 → 授權 → domain 套用部分欄位（時間窗口規則同附錄）→ 存。**預約改即時**時，先無鎖讀出現任成員與他們在其他即時隊伍的 PENDING → `identity.LockCharacters` → 鎖隊伍 → 重讀確認成員不變 → 設 `exclusive` → 取消其他即時隊伍的 PENDING（規則見 §3） |
 | `ReplaceParty`（PUT，帶 `revision`） | 無鎖讀出新舊名單涉及的角色 → `identity.LockCharacters` → 鎖隊伍 → 比對 revision（衝突分類沿用附錄：一般漂移 409 `PARTY_REVISION_CONFLICT` 可自動重送；硬衝突 409 `PARTY_SLOT_CONFLICT` 需隊長確認）→ domain 規劃最終席位與成員（含換格、交換）→ 真正離隊的角色寫 `left_at`、取消其本隊申請 → 存（延遲約束在 commit 檢查）。**只能移動、交換、移除現有成員與改席位定義，不能放入原本不在隊上的角色**（回 409 `PARTY_REPLACE_NEW_MEMBER`，要加人請審核申請；已確認 Q12）；隊長必須仍在名單 |
 | `CloseParty` | 鎖 → 授權 → domain 關閉 → 存 → `messaging.DeletePartyChat` → 通知 |
 | `JoinParty`（只限 QUICK：OPEN／PASSWORD 直接加入；STANDARD 一律走 `Apply`） | `identity.LockCharacterForAction` → 鎖隊伍 → 驗被踢次數上限、密碼、排他、席位相容 → 指派席位 → 存 |
@@ -255,7 +258,7 @@ CLOSED                       唯讀，不能修改、不能重新顯示
 - 申請、接受、席位或隊伍內容變更等成員活動，會把 `recruit_until` 延到「現在＋1 小時」，但不超過 `active_until`。拒絕申請、申請者自行取消**不**延長。
 - 修改時間時，明確給的 `recruit_until` 晚於 `active_until` 要拒絕，整次修改不生效；兩者相等合法。只縮短 `active_until` 時，若原本的 `recruit_until` 超出新期限，就截到新期限。
 - `recruit_until` 在舊系統存著並隨活動延長，但到期沒有任何效果；新系統**移除這個欄位**，上面與它有關的預設值、延長與截斷規則都不實作（已確認 Q10，刻意變更 C35）。
-- ⚠ 待確認（Q23）：即時公開隊伍不能改成預約隊伍（要改就另建預約隊伍），而預約隊伍可改成「現在」開始。此限制源自舊系統即時隊伍的儲存方式。本文 §3 目前寫「`timing` 建立後兩個方向都不能改」，但沒有列在 design/08，需要決定是否保留「預約改成現在開始」。
+- 即時公開隊伍不能改成預約隊伍（要改就另建預約隊伍）；預約隊伍可改成「現在」開始。新系統沿用（已確認 Q23，規則見本文 §3）。
 
 ### 5. 席位
 
