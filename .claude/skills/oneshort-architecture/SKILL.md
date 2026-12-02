@@ -82,7 +82,7 @@ description: OneShort Server（新後端）的架構與程式框架規範。在�
 
 ### 2.5 新增排程工作
 
-1. `internal/<模組>/jobs/`，名稱 `<模組>.<kebab-case>`；cron 工作用 `GAME_TIMEZONE`、決定是否補跑。
+1. `internal/<模組>/jobs/`，名稱 `<模組>.<kebab-case>`；cron 工作用遊戲時區（`gamecalendar.Location`）、決定是否補跑。
 2. 冪等、分批、每筆一個交易、`FOR UPDATE SKIP LOCKED`、處理前重驗條件。
 3. 加進 `docs/framework/06-events-and-jobs.md §4.3` 工作清單。
 

@@ -13,7 +13,7 @@ oneshort-backend/
 ├── .github/workflows/ci.yml       # ★ 產生碼差異、redocly、golangci-lint、archcheck、測試、build
 ├── .golangci.yml                  # ★ lint 設定（depguard、forbidigo 等，見 08 §5）
 ├── redocly.yaml                   # ★ OpenAPI lint 規則（x-access、tags、default 回應）
-├── .env.example                   # ★ 環境變數範本（說明見 09 §1）
+├── .env.example                   # ★ 環境變數範本：只有 APP_ENV、連線字串與機密（說明見 09 §1）
 ├── Makefile                       # ★ generate / lint / test / test-integration / check / db-start…
 ├── go.mod / go.sum                # ★ 執行期依賴
 ├── tools/go.mod                   # ★ 產生碼工具（oapi-codegen、sqlc），用 `go tool -modfile=tools/go.mod` 執行
@@ -94,7 +94,7 @@ oneshort-backend/
 | `oneshort worker` | outbox 派送 + 排程（leader 選舉） |
 | `oneshort all` | 以上兩者，同一程序 |
 | `oneshort migrate up\|down\|status` | goose migration |
-| `oneshort seed` | 示範資料（`APP_ENV=local`，或 Demo 環境 `APP_ENV=staging` + `DEPLOY_ENV=demo` 才允許，見 [09 §1](09-operations.md#1-設定internalplatformconfig)；冪等，可重複執行；Phase 1 加入） |
+| `oneshort seed` | 示範資料（`APP_ENV=local`，或 Demo 環境 `APP_ENV=demo` 才允許，見 [09 §1](09-operations.md#1-設定internalplatformconfig)；冪等，可重複執行；Phase 1 加入） |
 | `oneshort seed-catalog` | 參照資料 upsert（部署流程的一部分，冪等） |
 | `oneshort import-legacy --source=…` | 一次性舊資料匯入（Phase 7 加入；見 [design/08](../design/08-intentional-changes-and-migration.md#2-資料搬遷)） |
 
@@ -121,7 +121,7 @@ oneshort-backend/
 | 房間 | `<種類>:<id>` | `party:0193…` |
 | JSON 欄位 | snake_case | `scheduled_at` |
 | URL | 複數名詞、kebab-case；本人用 `me` | `/parties/{partyId}/members/me` |
-| 環境變數 | 全大寫 snake，依區塊加前綴 | `DB_URL`、`SESSION_COOKIE_SAMESITE` |
+| 環境變數 | 全大寫 snake，依區塊加前綴 | `DB_URL`、`PIN_PEPPER` |
 | 排程工作名 | `<模組>.<kebab-case>` | `party.lifecycle-sweep` |
 
 ## 4. 產生碼

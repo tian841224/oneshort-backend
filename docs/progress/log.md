@@ -137,3 +137,14 @@
   - 同一時間只開一個 PR，合併前新修改都加在開著的 PR 上（AGENTS.md §9、framework/13 §9、skill `open-pr`）。
   - `clean-comment` 的定義：清掉過時、重複或被註解掉的程式碼，並把註解改成規範要求的語言（Tian 可再調整）。
 - **下一步**：Phase 0 項目 0.1。
+
+## 2026-12-02 — 精簡環境變數與設定
+
+- **分支／PR**：`claude/project-thread-t32a2b` → `develop`
+- **完成**：環境變數從 26 個減為 11 個（另有 2 個測試用），分成三類（framework/09 §1）：
+  - 環境變數只放機密、連線字串，以及不能進公開 repo 的 `TELEGRAM_ALLOWED_CHAT_IDS`。
+  - 依環境不同但很少改的值，改放 `internal/platform/config/environments.go` 的 Go 設定表，以 `APP_ENV` 選擇，不能被環境變數覆寫，不得有機密欄位。
+  - `GAME_TIMEZONE`、`HTTP_ADDR`、`SESSION_COOKIE_SAMESITE`、Telegram 系統管理員帳號改為程式常數。
+  - 刪除 `DEPLOY_ENV`（`APP_ENV` 改為 `local`、`demo`、`production` 並當作監控標籤 `env`）、`HTTP_TRUSTED_PROXIES`（只保留代理層數）、`TELEGRAM_ENABLED`（有 bot token 就是啟用）。
+- **做了哪些小型決定（已寫進文件）**：整合測試連線字串沒設時預設本機（framework/08 §3）；Telegram 系統管理員帳號由 migration 以固定 UUID 建立（design/06 §3.1）。
+- **下一步**：Phase 0 項目 0.1（config 套件照 framework/09 §1 實作）。

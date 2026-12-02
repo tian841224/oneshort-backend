@@ -23,7 +23,7 @@
 - [ ] 0.6 部署：Dockerfile、`deploy/compose.yaml`、`deploy/compose.local.yaml`、`scripts/local-postgres.sh`
 - [ ] 0.7 對齊 2026-12-02 的決定（0.1–0.6 實作時一併做到）：catalog 由 `app/ports` 存取資料（app 不 import store）、正式 compose 連 Supabase（不含 PostgreSQL 容器）、測試分兩層（[framework/08](framework/08-testing-and-quality.md)）
 - [ ] 0.8 資安 CI 第一批：[framework/12 §9](framework/12-security-testing.md#9-導入順序) 第 1、2 步（govulncheck、gitleaks、Trivy、actionlint／zizmor、CodeQL、dependency review、Dependabot、branch protection、Claude security-review workflow）
-- [ ] 0.9 最小 Demo 部署：在自訂網域（[framework/10 §5](framework/10-deployment-environments.md#5-網域與-cookie)）上部署只有 `/readyz` 與 catalog 的 Demo（Render + Supabase + Render Key Value），驗證：Render 的 `HTTP_TRUSTED_PROXY_HOPS`、Supabase session pooler 的連線預算（framework/10 §3.4）、Synthetic Monitoring 保持喚醒、migrate／seed-catalog 的執行方式。之後每個 Phase 完成就更新 Demo
+- [ ] 0.9 最小 Demo 部署：在自訂網域（[framework/10 §5](framework/10-deployment-environments.md#5-網域與-cookie)）上部署只有 `/readyz` 與 catalog 的 Demo（Render + Supabase + Render Key Value），驗證：Render 的 `HTTP.TrustedProxyHops`、Supabase session pooler 的連線預算（framework/10 §3.4）、Synthetic Monitoring 保持喚醒、migrate／seed-catalog 的執行方式。之後每個 Phase 完成就更新 Demo
 
 **完成標準**：`oneshort all` 可啟動、`/readyz` 回 ok、CI 全綠；Demo 在自訂網域上 `/readyz` 回 ok。
 
@@ -172,7 +172,7 @@
 
 - [ ] 7.1 會員對會員的帳號合併收尾（各模組的 `MergeParticipant`，公會會員資格依 design/04 搬移）
 - [ ] 7.2 `oneshort import-legacy`：保留舊 UUID、純文字欄位反跳脫、Redis 執行中資料不搬
-- [ ] 7.3 監控：依 [framework/11](framework/11-observability.md) 實作 `DEPLOY_ENV`、`postgres_available`、OTLP 追蹤與 log；Grafana Cloud 總覽儀表板、Synthetic Monitoring、Telegram 告警規則
+- [ ] 7.3 監控：依 [framework/11](framework/11-observability.md) 實作監控標籤 `env`（取自 `APP_ENV`）、`postgres_available`、OTLP 追蹤與 log；Grafana Cloud 總覽儀表板、Synthetic Monitoring、Telegram 告警規則
 - [ ] 7.4 前端全面切到 `/api/v3`：確認「前端並行」各項都已完成，移除舊 API 呼叫
 - [ ] 7.5 壓力測試（建隊、申請、審核、聊天的峰值 ×2）
 - [ ] 7.6 切換演練（design/08 §3）：在尚未開放的正式環境以匯入資料演練，完成後清空

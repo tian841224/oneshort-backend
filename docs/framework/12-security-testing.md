@@ -47,7 +47,7 @@
 |---|---|---|
 | `oneshort.sql-string-build` | 把 `fmt.Sprintf`、字串相加的結果傳給 pgx 的 `Exec`／`Query`／`QueryRow` | [07 §3](07-security.md#3-輸入處理)：禁止 SQL 字串拼接 |
 | `oneshort.secret-in-log` | `slog` 屬性 key 含 `token`、`password`、`pin`、`secret`、`cookie` | [07 §8](07-security.md#8-日誌與個資) |
-| `oneshort.xff-outside-platform` | `platform/httpx` 以外讀取 `X-Forwarded-For`、`X-Real-IP` | [07 §6](07-security.md#6-限流platformratelimit)：只信任 `HTTP_TRUSTED_PROXIES` |
+| `oneshort.xff-outside-platform` | `platform/httpx` 以外讀取 `X-Forwarded-For`、`X-Real-IP` | [07 §6](07-security.md#6-限流platformratelimit)：只依 `HTTP.TrustedProxyHops` 取來源 IP |
 | `oneshort.err-to-client` | handler 把 `err.Error()` 寫進回應 | 鐵則 12：不回傳內部錯誤訊息 |
 | `oneshort.redis-in-tx` | `TxRunner.Run` 的 callback 字面內出現 Redis client 或 `http.Client` 呼叫 | 鐵則 1（只能抓到直接寫在 callback 內的情況；透過函式間接呼叫仍靠 code review） |
 | `oneshort.insecure-rand` | 非測試程式使用 `math/rand` 產生 token、代碼 | [07 §4](07-security.md#4-session-與-cookie) |
@@ -157,7 +157,7 @@ rules:
 - `_html` 欄位送 XSS 語料（`testdata/xss/*.txt`）→ 儲存結果只剩白名單標籤；純文字欄位原樣儲存不跳脫。
 - （日後有上傳功能時）上傳偽裝副檔名與 Content-Type 的檔案、polyglot 檔案 → 依 magic bytes 拒絕。
 - 刻意觸發內部錯誤 → 回應是通用 `SYSTEM_INTERNAL_ERROR`，不含 SQL、堆疊、Redis key。
-- `APP_ENV=staging`、`production` 組態下，`/dev/sessions`、`/debug/pprof` 不存在（404）。
+- `APP_ENV=demo`、`production` 組態下，`/dev/sessions`、`/debug/pprof` 不存在（404）。
 
 **並發與 TOCTOU**（與 [08 §4](08-testing-and-quality.md#4-撰寫規則) 的並發測試互補，這裡從攻擊角度寫）
 - 多個 goroutine 同時加入只剩一席的隊伍 → 只有一個成功。
@@ -242,7 +242,7 @@ AI agent 開任何 PR 之前，**必須**先在 Claude Code 執行 `/security-re
 ### 5.1 臨時環境
 
 - 在 GitHub Actions runner 內用 `deploy/compose.ci.yaml` 起整套服務：PostgreSQL、Redis、`migrate up`、`seed-catalog`、`oneshort all`（CI 建出的同一個 image）。
-- `APP_ENV=local`，以便用 `POST /dev/sessions` 取得各 persona 的 session 做驗證後掃描；另外以 `APP_ENV=staging` 設定啟動一次，斷言 `/dev/*` 不存在（同 §3.3 最後一項，這裡是對真正的 image 再驗一次）。
+- `APP_ENV=local`，以便用 `POST /dev/sessions` 取得各 persona 的 session 做驗證後掃描；另外以 `APP_ENV=demo` 設定啟動一次，斷言 `/dev/*` 不存在（同 §3.3 最後一項，這裡是對真正的 image 再驗一次）。
 - 種子資料：`scripts/securityseed` 透過 HTTP API 建立 §3.1 的 persona 與資源（兩個公會、數個隊伍、密碼隊伍、申請），輸出 cookie 與資源 ID 給後續步驟。
 - 只對這個臨時環境掃描，**絕不**對 Demo 或正式環境跑主動掃描（Render、Supabase、Vercel 的服務條款與共用資源）。
 
@@ -339,7 +339,7 @@ L1–L4 涵蓋不到、必須由真人確認的項目：
 | `.github/workflows/ci.yml`（Phase 0 建立，再擴充） | `pull_request`、push `develop`／`master` | 既有 [08 §6](08-testing-and-quality.md#6-ci-關卡githubworkflowsciyml全部通過才能合併) 關卡 + `govulncheck`、`gitleaks`、Semgrep、`actionlint`／`zizmor`、Trivy image／config（build 之後）；L2 濫用測試隨整合測試執行 |
 | `.github/workflows/codeql.yml` | `pull_request`、push、每週 | CodeQL `go`、`actions` |
 | `.github/workflows/dependency-review.yml` | `pull_request` | 相依變更審查 |
-| `.github/workflows/security-dast.yml` | `pull_request` | compose 臨時環境 → Schemathesis（PR 版）→ ZAP 被動掃描 → `APP_ENV=staging` 端點檢查 |
+| `.github/workflows/security-dast.yml` | `pull_request` | compose 臨時環境 → Schemathesis（PR 版）→ ZAP 被動掃描 → `APP_ENV=demo` 端點檢查 |
 | `.github/workflows/security-review.yml` | `pull_request` | Claude Code security-review |
 | `.github/workflows/security-weekly.yml` | `schedule` 每週一次、`workflow_dispatch` | ZAP 主動掃描、Schemathesis 深度、Go fuzz、對 `master` 與最新 image 重跑 govulncheck／Trivy、例外到期檢查；失敗開 issue |
 | `.github/workflows/security-redteam.yml` | `schedule` 每週、`workflow_dispatch`、PR 標籤 `security:redteam` | §6 AI 攻擊探測 + 重放驗證 |

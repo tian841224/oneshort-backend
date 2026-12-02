@@ -68,7 +68,7 @@ make db-start
 export ONESHORT_TEST_POSTGRES_URL=postgres://oneshort:oneshort@localhost:54329/postgres?sslmode=disable
 ```
 
-有 Docker 時也可以用 `deploy/compose.local.yaml`；連線字串都跟 `.env.example` 一樣。
+`ONESHORT_TEST_POSTGRES_URL` 沒設時預設就是上面這個本機連線字串（`ONESHORT_TEST_REDIS_URL` 同理預設本機 Redis），所以本機通常不用設；CI 明確設定。連不上資料庫時測試失敗，不會略過。有 Docker 時也可以用 `deploy/compose.local.yaml`，連線字串相同。
 
 ## 4. 撰寫規則
 

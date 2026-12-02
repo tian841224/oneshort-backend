@@ -52,7 +52,7 @@ guild **不得**直接寫 `party` schema（舊系統 `INSERT INTO parties` 的�
 
 ### 5.1 遊戲週期
 
-- 由 `internal/kernel/gamecalendar`（使用 `GAME_TIMEZONE`）統一計算：目標週期 = 下一個週一 00:00 起的一週；336 個半小時格，格 0 = 週一 00:00。
+- 由 `internal/kernel/gamecalendar`（遊戲時區 `Asia/Taipei`）統一計算：目標週期 = 下一個週一 00:00 起的一週；336 個半小時格，格 0 = 週一 00:00。
 - 生成隊伍的 `scheduled_at = cycle_start + slot × 30 分鐘`，以 UTC 儲存。
 - 舊系統兩處寫死 `Asia/Taipei` 的做法取消。
 
@@ -76,7 +76,7 @@ guild **不得**直接寫 `party` schema（舊系統 `INSERT INTO parties` 的�
 
 ### 5.4 每週排程（`guild.weekly-match`）
 
-- cron：每週四 08:00（`GAME_TIMEZONE`）。
+- cron：每週四 08:00（遊戲時區）。
 - 用 `platform.job_runs` 的 `(job, scheduled_for)` 唯一鍵確保同一週期不會同時跑兩次。
 - **補跑（刻意變更）**：worker 啟動時若發現本週期尚未執行，且目前時間仍在目標週期開始之前，立即補跑。舊系統沒有補跑。
 - 已有該週期非試算的 DRAFT／GENERATED 時跳過；單一公會失敗記錄後繼續處理其他公會，整次記為 `PARTIAL`。

@@ -12,7 +12,7 @@ description: 在本機啟動 OneShort Server 開發環境時使用：啟動 Post
 ## 1. 準備
 
 1. Go 版本以 `go.mod` 為準（目前 1.27.4），本機較舊時 Go 會自動下載 toolchain。golangci-lint 要 v2.15.0 以上、且用同一個 Go 版本建置。
-2. 從 `.env.example` 複製出 `.env.local`（**不提交**），依說明填值。機密只放 `.env.local`，不寫進任何會提交的檔案。
+2. 從 `.env.example` 複製出 `.env.local`（**不提交**），依說明填值（只有 `APP_ENV`、連線字串與機密；其他設定在 repo 的 local 環境設定裡）。機密只放 `.env.local`，不寫進任何會提交的檔案。
 
 ## 2. 啟動資料庫
 
@@ -44,7 +44,7 @@ description: 在本機啟動 OneShort Server 開發環境時使用：啟動 Post
 | 目的 | 指令 |
 |---|---|
 | 日常快速回饋（不需要資料庫） | `make test` |
-| 整合測試（需要 `ONESHORT_TEST_POSTGRES_URL`；沒設會失敗，不是略過） | `make test-integration` |
+| 整合測試（`ONESHORT_TEST_POSTGRES_URL` 沒設時用本機預設連線字串；連不上會失敗，不是略過） | `make test-integration` |
 | lint、archcheck、契約 lint | `make lint` |
 | 收工前全部跑一次（含產生碼差異檢查） | `make check` |
 
@@ -52,6 +52,6 @@ description: 在本機啟動 OneShort Server 開發環境時使用：啟動 Post
 
 ## 5. 禁止
 
-- 不要在本機以外的環境設定 `APP_ENV=local` 或任何 `DEV_*` 設定。
+- 不要在本機以外的環境設定 `APP_ENV=local`。
 - 不要把 `.env.local`、資料庫傾印、真實使用者資料提交進 repo。
 - 不要為了讓測試通過改用 sqlmock／miniredis 或跳過整合測試。
