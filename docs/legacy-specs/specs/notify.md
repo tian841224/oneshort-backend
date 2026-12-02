@@ -1,69 +1,113 @@
-# Notify 模組規格書
+# 通知、聊天與即時更新（Notify）業務規則
 
-**路徑**：`internal/notify/`（`domain.go` 通知實體與 WS payload；`handler.go` `/ws` 入口、notifications API 與 party chat history；`stream_consumer.go` Redis Stream → WS room 廣播；`outbox_projector.go` relay 共享投影）
+> 舊系統的個人通知、聊天（大廳、隊伍、公會）、即時更新「誰收得到什麼」的規則。只描述業務規則；舊系統的 WebSocket 訊息格式、房間命名、outbox、Redis stream、投影收據等傳遞機制不在此列，新系統不必沿用（新格式見 [design/05](../../design/05-realtime-notification-chat.md) 與 design/08 C11～C13）。
+> 標記「⚠ 待確認」的條目，是難以判斷屬於業務規則還是舊實作副作用的內容。
 
-> 本檔中的 ADR 參照（如 ADR-0032）指向根目錄 `oneshort` repo（`docs/decisions/`）的決策紀錄，該 repo 與本 backend repo 各自獨立版控，故不提供相對路徑連結；需要時請在根目錄 repo 的 `docs/decisions/index.md` 查找對應編號。
+## 1. 個人通知
 
-## 職責
+- 通知屬於帳號；列表、未讀數、已讀、刪除都只能操作自己的通知。
+- 新通知預設未讀。可標記單則或全部已讀、刪除。
+- 隊伍相關通知點擊後導向該隊伍頁面；沒有對應隊伍時不帶連結。
+- 哪些事件會留存為通知，見 §5 的「留存」欄。
+- 未登入訪客沒有帳號，事件只即時推送，不留存通知。
+- 通知保留到使用者刪除為止（新系統見 design/08 C30）。
+- ⚠ 待確認：舊系統有「通知偏好」設定，但從未生效（新系統見 design/08 C9）。
 
-- 提供 WebSocket 連線入口
-- 提供通知 CRUD API
-- 在 relay 發布前，將 outbox 事件與 SQL receipt 原子轉成 actor 個人通知
+## 2. 即時更新的對象與權限
 
-## 通知儲存
+- 每個連線自動收到全站廣播與自己的個人更新；不需登入也能連線（匿名）。
+- 只能接收自己的個人更新，不能訂閱別人的。
+- 隊伍更新：公開一般隊伍只給成員；快速隊伍只給可讀聊天的人（房主與已加入成員，不含 visitor 與待審者）；公會隊伍只給該公會現任成員。
+- 公會更新只給現任成員；幹部專屬更新（例如有新的加入申請）只給會長與幹部。
+- 公開隊伍列表的更新**不包含**公會隊伍；公會隊伍的列表更新只給該公會。
+- 離隊、被踢、隊伍關閉、離開公會、被降職、公會解散後，立即停止收到對應的私密更新與聊天，包括已經排隊但還沒送出的。
+- 權限一律以當下最新資料判斷；查不到或資料矛盾時拒絕。
+- 登入、登出、切換身分後要重新連線；舊連線不會自動換成新身分。登入失效、被撤銷時連線會被關閉。
+- 即時更新不保證每則都送到：斷線或處理太慢時可能漏掉，重新連線後應重新讀取隊伍、通知與聊天歷史。
+- 已登入帳號的同時連線數有上限，超過時拒絕新連線。
 
-- PostgreSQL `notifications.actor_id`
-- 不再存在 guest 專用通知 store
+## 3. 聊天
 
-## WebSocket 模型
+| | 大廳 | 隊伍 | 公會 |
+|---|---|---|---|
+| 誰能讀 | 任何人 | 成員（快速隊伍見 [party.md](party.md) §10） | 現任成員 |
+| 誰能發 | 登入者；訪客需有暱稱 | 成員 | 現任成員 |
+| 長度上限 | 2000 字（經 HTTP 發送為 500 字） | 2000 字 | 10000 字（見 [guild.md](guild.md) §8） |
+| 歷史 | 最近 100 則、24 小時 | 最近 100 則、24 小時 | 最近 100 則、30 天 |
 
-```text
-1. 客戶端連到 GET /ws
-2. 以 access-token cookie / Bearer token 建立 actor 身份；無有效 actor 時可用有效 quick_guest_token，否則為匿名 guest
-3. 自動加入 public:broadcast 與目前身份的 personal room：actor:{id}
-4. 視頁面需要訂閱 parties:global、lobby:chat、party:{party_id} 或 guild:{guild_id}（依房間授權）
-```
+- 字數以去除前後空白後的字元數計（中文、emoji 各算 1 字）；超過上限回「訊息過長」。空白訊息直接忽略。
+- 讀取歷史預設最近 100 則，可指定 1～100。
+- 聊天是即時訊息，不會變成個人通知。
+- 已關閉隊伍不能聊天。
+- 快速隊伍的聊天另外推給可讀聊天的參與者，作為不在房內時的提示；不會重複寫入歷史。
+- ⚠ 待確認：大廳經 HTTP 發送上限 500 字、經即時連線發送上限 2000 字，兩者不一致是否刻意。
 
-## 主要事件
+### 3.1 大廳發言頻率
 
-凡 [event_contract.md](../event_contract.md) Event Matrix 標記 `durable-notification-event` 類別、且目標為 `actor:{id}` personal room 的事件，會由 relay 注入的 OutboxProjector 持久化為 actor 通知（寫入 `notifications` 表）；各事件的目標 rooms / recipients 以該 Event Matrix 為唯一權威，本檔不重複列舉。
+- 未登入：同一來源 IP 每 10 秒 1 則。
+- 已登入：同一帳號每 5 秒 1 則。
+- 超過時拒絕並告知還要等多久。
 
-通知內容的商業規則（本檔權威）：
+### 3.2 大廳訪客發言（新系統見 design/08 C19）
 
-- 目前 party 通知的 `link_url` 由 `buildNotificationLinkURL` 產生為 `/parties/{party_id}`；payload 缺有效 `party_id` 或事件沒有對應連結時為空。
-- 快速隊伍的未登入 guest 沒有持久化 actor row；其 personal-room 事件可即時送達，但不寫入 `notifications` 表。SQL insert 同時檢查 actor 是否存在，跳過 guest / 已刪 actor，且不會建立假 actor。
-- `GET /notifications` 分頁參數沿用 party list／history 的寬鬆正規化：`limit` 非數字或 ≤ 0 用預設 20、上限 100；`offset` 非數字或為負值一律視為 0，不回 4xx、不會讓負 offset 進入 SQL。
-- 通知初始狀態為 `is_read=false`；已讀/刪除/未讀數端點見 features.md。
-- guild 事件（`guild.*`）見 [guild.md](guild.md)；raid 通知事件已於 phase4 移除。
+- 第一次發言必須提供暱稱（之後在訪客身分有效期間可省略）；職業、等級可選填，驗證規則同隊伍訪客。
+- 訪客訊息是否像登入玩家一樣顯示職業與等級，**只看是否有設定等級**（1～200）：沒設定等級一律顯示通用「遊客」，即使有提供職業。職業 0（初心者）是合法職業，不是「未設定」。
+- 訊息中的訪客資料在發送當下固定，之後修改不會改舊訊息。
+- 只讀不發言不受以上限制。
+- 登入者的訊息附帶目前角色的職業與等級。
 
-## API
+## 4. 在線人數與跑馬燈
 
-完整 endpoint 清單見 [features.md](../features.md)。
+- 在線人數變動時推送給所有連線（規則見 [online-stats.md](online-stats.md)）。
+- 跑馬燈變更推送給所有連線（見 [admin.md](admin.md) §3.2）。
 
-## 備註
+## 5. 事件與收件對象
 
-- List / unread-count / mark-read 等操作都以目前 identity 為邊界。
-- 不再區分 Discord / Quick Login 的通知儲存路徑。
-- WebSocket `auth_success` 與錯誤控制訊息會短暫等待 send buffer 釋出；逾時視為送出失敗並結束該連線，避免靜默丟棄控制訊息。
-- 聊天歷史預設回傳最近 100 筆，`limit` 可指定 1-100 筆最近訊息；大廳與隊伍最久保留 24 小時，公會最久保留 30 天。
-- 聊天長度以 trim 後的 Unicode 字元數計：WebSocket 大廳／隊伍聊天與 `POST /api/v2/parties/:id/chat` 上限 2000 字元，`POST /api/v2/lobby/chat` 上限 500 字元，超過回 `NOTIFY_CHAT_TOO_LONG`。
-- 大廳聊天室使用公開 `lobby:chat` room；同來源 IP（未登入）10 秒限 1 則，登入後以 actor 為節流鍵 5 秒限 1 則。超限回 `429 RATE_001` 並帶 `Retry-After` 秒數。
-- 登入者 HTTP response、Redis history 與 `lobby.chat` payload 的 sender snapshot 會包含目前角色的 `character_id`、`job_class_id`、`level`。
-- 未登入訪客：`POST /api/v2/lobby/chat` 需能解析出暱稱才會成功——首次無 `quick_guest_token` cookie 時 `guest_display_name` 必填，之後的訊息可省略、改用 cookie 內已儲存的 session（`quick_guest_token` 有效期內免重填）；缺暱稱或 `guest_job_class_id`/`guest_level` 驗證失敗（沿用 `EnsureQuickGuestProfile` 既有的 enum/範圍驗證，與標準隊伍訪客流程一致，ADR-0015）回 `400 NOTIFY_CHAT_GUEST_PROFILE_INVALID`，回應成功時會 `Set-Cookie: quick_guest_token`。訊息 sender 是否比照登入玩家顯示 `job_class_id`/`level`，只取決於該訪客的 quick-guest session **是否已有 `level`**（`1`-`200`，`0` 視為未設定）；`job_class_id` **不作為判斷依據**——`0`（`jobclass.Beginner`／「初心者」）是合法職業，不是「未設定」的哨兵值，一律照常顯示。等級未設定時一律顯示通用「遊客」（即使已提供職業）。直接呼叫 API 的殘缺 profile 仍依上述 server 規則顯示，不在本文件推論前端表單驗證。歷史訊息的 sender snapshot 在送出當下寫死，訪客事後修改角色資訊不回填舊訊息（沿用 ADR-0025 snapshot 慣例）。只讀（不發言）大廳聊天歷史與即時訊息不受此限制。詳見 ADR-0032。
+下表列出舊系統中各情境「誰會即時收到」與「是否留存為個人通知」。事件名稱只供對照，新系統的名稱以 `api/events.yaml` 為準。
 
+### 5.1 隊伍
 
-## 投影、授權與 session 可靠性
+| 情境（舊事件名） | 收件對象 | 留存為通知 | 更新公開／公會列表 |
+|---|---|---|---|
+| 建立隊伍（`party.created`） | 隊伍、隊長；公會隊伍另含公會 | | ✓ |
+| 隊伍內容變更（`party.updated`） | 隊伍、隊長（快速隊伍為參與者） | | ✓ |
+| 收到申請（`party.application_created`） | 隊長（快速隊伍為房主）、隊伍 | ✓ | |
+| 申請被接受（`party.application_accepted`） | 申請人、隊伍 | ✓ | ✓ |
+| 申請被拒絕（`party.application_rejected`） | 申請人 | ✓ | |
+| 申請被自動取消（`party.application_auto_cancelled`） | 申請人 | ✓ | |
+| 申請人取消申請（`party.application_cancelled`） | 隊長（快速隊伍為房主） | | |
+| 成員加入（`party.member_joined`） | 隊伍、隊長 | ✓ | ✓ |
+| 成員離開或被移出（`party.member_left`） | 隊伍、隊長 | ✓ | ✓ |
+| 被踢（`party.member_kicked`） | 被踢者 | ✓ | ✓ |
+| 狀態變更（`party.status_changed`） | 隊伍、相關成員；額滿時含剛被接受的申請人 | ✓ | ✓ |
+| 解散（`party.disbanded`） | 隊伍、成員 | ✓ | ✓ |
+| 閒置關閉（`party.expired`） | 隊伍、成員 | ✓ | |
+| 閒置提醒（`party.idle_warning`） | 隊伍、隊長、成員（快速隊伍只給房主）；分「第一次」與「最後（5 分鐘後關閉）」 | ✓ | |
+| 閒置確認提示（`party.auto_closed_leader_check`／`party.auto_closed_member_check`） | 隊長／成員 | ✓ | |
+| 攻略小工具狀態更新（`party.guide_state.updated`） | 隊伍 | | |
+| 隊伍聊天（`chat`） | 隊伍（快速隊伍另推給參與者） | | |
 
-- Durable notification insert／guest 或 deleted actor skip 與 outbox projection receipt 同 transaction；receipt 在使用者刪除通知後仍保留。Relay 收到明確 commit 成功才 XADD；真正 DB 錯誤保持 SQL outbox 未完成。Gateway 確認 receipt 後才本機送達、per-group marker 與 ACK；receipt 查詢失敗或不完整保留 PEL。DLQ 寫入失敗也不能 ACK 原事件。
-- `character.updated` 的 processor 缺失或暫時失敗不得視為完成；embedded relay 與 split relay-worker 注入相同 source-aware processor。Gateway 不再執行共享投影，仍保留 party scope resolver。重試在 primary row lock 下讀目前角色資料，不回灌過期事件快照；延遲通知插入也先鎖定／讀取目前角色。
-- 公開列表刷新只允許已驗證的 PUBLIC scope；GUILD 事件需有效 `guild_id` 並只路由該公會。缺失、矛盾或無法確認的 scope 一律 fail closed，不能回退到 `parties:global`。
-- Guild / officer 訂閱授權讀 primary 的現行 membership / role。離會、降職、解散會撤銷受影響連線及已排隊的私密 frames，不能靠保留舊訂閱繼續讀取公會或公會隊伍事件。
-- 每個 routed frame 在真正 socket write 前再次驗證現在的 room 權限，包含已 dequeue 但尚未寫出的訊息。Party chat 額外依現在的聊天 membership 授權，不能以公會成員可訂閱 party 更新、或 actor personal room 的權限取代聊天成員資格。離隊 / 被踢者不能保留舊訂閱讀新聊天；權威查詢失敗採 fail closed。
-- DB-backed party 的聊天 membership 讀 primary party/slot，不能用可能刪除失敗的 Redis cache 授權；只有 Redis-authoritative runtime 隊伍可依當前 Redis roster。CLOSED / EXPIRED / DISBANDED 的聊天權限與 party capabilities 一致關閉。
-- WebSocket 收到命令、送出 frame 以及每 5 秒 idle 檢查時均重新驗證 upgrade 時的 credentials。Access token 到期、session family 撤銷 / generation 改變或 guest session 失效時關閉連線；瀏覽器 cookie 改變不會更新既有連線，必須重連。
-- Guest 驗證只讀既有 Redis hash 及正 TTL，不延長或復活 session。設定 / 清除 guest cookie 的回應帶 `X-Oneshort-Guest-Session: changed`，header 不含 token。
-- Per-group delivery dedupe 保留 24 小時，不能當成 exactly-once 保證；共享投影完成依 SQL receipt，不依 Redis seen key。Stream retention 與 WS buffer 有界；重連後必須透過 REST 重取狀態，已 ACK 的舊遺失事件不會自動復原。
+### 5.2 公會
 
-Migration/cutover、legacy 未完成 rows 與 retry failure matrix 見 [durable projection 決策](../durable-projection-review-2026-10-05.md)。無 gateway、stream trim 或 Redis delivery key 遺失不會撤銷已提交的 SQL receipt；Redis runtime 本身仍遵循既有 retention。
+| 情境（舊事件名） | 收件對象 | 留存為通知 |
+|---|---|---|
+| 公會建立／更新（`guild.created`／`guild.updated`） | 公會 | |
+| 公會解散（`guild.disbanded`） | 公會、所有成員 | |
+| 成員加入（`guild.member_joined`） | 公會 | |
+| 成員離開或被踢（`guild.member_left`） | 公會、被移出者 | |
+| 職務變更（`guild.member_role_changed`） | 公會、當事人 | |
+| 新的加入申請（`guild.join_request.created`） | 會長與幹部 | |
+| 加入申請審核結果（`guild.join_request.reviewed`） | 申請人 | |
+| 新公告（`guild.announcement.created`） | 公會 | |
+| 配對完成（`guild.match.completed`） | 公會；被分配的成員另收到分配通知 | |
+| 公會聊天（`guild.chat`） | 公會 | |
 
-WS 訊息形狀見 [websocket-protocol.md](../websocket-protocol.md)；完整事件邊界見 [event_contract.md](../event_contract.md)。上述行為對應 `internal/notify/handler.go`、`hub.go`、`stream_consumer.go`、`notify_repository.go` 及 `reliability_regression_test.go`。
+### 5.3 系統
+
+| 情境（舊事件名） | 收件對象 |
+|---|---|
+| 在線人數（`system.online_count`） | 所有連線 |
+| 跑馬燈更新（`system.notice.updated`） | 所有連線 |
+| 角色資料更新（`character.updated`） | 角色擁有者、其參與的隊伍（用於刷新顯示） |
+
+- ⚠ 待確認：公會事件在舊系統都不留存為個人通知（例如加入申請被核准／拒絕只即時推送）。這是業務選擇還是未實作，需確認。
