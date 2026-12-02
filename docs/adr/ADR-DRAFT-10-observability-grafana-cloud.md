@@ -12,12 +12,12 @@
 
 1. 所有訊號集中到同一個 Grafana Cloud stack，統一帶 `env`（`demo`、`production`）與 `service`（`frontend`、`backend`、`postgres`、`redis`）標籤；後端自己加上標籤，新增設定 `DEPLOY_ENV`。
 2. 外部可用性檢查使用 Grafana Cloud Synthetic Monitoring，不另用 UptimeRobot；Demo 後端的檢查同時負責讓 Supabase 免費專案保持活躍。
-3. 後端指標：Demo 由程式以 OTLP 推送（不從外部抓取，避免讓 Render 免費服務保持喚醒而用完時數），正式由 EC2 上的 Grafana Alloy 抓取。Demo 外部檢查每小時一次。
+3. 後端指標：Demo 由 Grafana Cloud 代管抓取 `/metrics`（bearer token 保護），正式由 EC2 上的 Grafana Alloy 抓取。Demo 外部檢查每 5 分鐘一次，Demo 後端因此一直保持喚醒（31 天月份用 744 小時，在 750 小時免費額度內），Render workspace 只能放這一個免費服務。
 4. 後端 log：Demo 以 OpenTelemetry log bridge 從程式送出 OTLP；正式由 Alloy 讀容器 stdout。
 5. 前端（重構時）：Grafana Faro 收瀏覽器錯誤，`@vercel/otel` 送伺服器端追蹤；不使用 Vercel log drain。
 6. 新增後端指標 `postgres_available`，與既有的 `redis_available` 對應。
 7. 告警規則與總覽儀表板以檔案放在 `deploy/observability/`，透過 PR 變更；告警經專用 Telegram bot 送出。
-8. 新增依賴：`go.opentelemetry.io/contrib/bridges/otelslog`、`go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp`（Demo 的 OTLP log）；`go.opentelemetry.io/contrib/bridges/prometheus`、`go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp`（Demo 的 OTLP 指標）。
+8. 新增依賴：`go.opentelemetry.io/contrib/bridges/otelslog`、`go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp`（Demo 的 OTLP log）。
 
 細節見 [framework/11](../framework/11-observability.md)。
 
@@ -30,7 +30,7 @@
 | C. 自架 Prometheus + Loki + Grafana 在 EC2 | 未採用：要維護監控本身，且 EC2 掛掉時監控也一起掛 |
 | D. UptimeRobot 做外部檢查 + Grafana Cloud | 未採用：告警與儀表板分散兩處；Synthetic Monitoring 免費額度已足夠 |
 | E. Demo 後端 log 走 Render log stream | 未採用：免費方案雖支援 log stream，但 Grafana Cloud 不直接接收 syslog |
-| F. Demo 由 Grafana Cloud 從外部抓 `/metrics` | 未採用：每分鐘抓取會讓服務一直醒著，一個月約 744 小時，幾乎用滿 Render 750 小時免費時數 |
+| F. Demo 讓後端休眠：外部檢查每小時一次、指標改由程式推送 | 未採用：掛掉時最慢約 2 小時才告警、使用者會碰到冷啟動、要多 2 個依賴；而一直喚醒在 750 小時內（使用者 2026-12-02 選擇一直喚醒） |
 
 ## 後果
 
@@ -41,8 +41,8 @@
 **代價**
 - 依賴第三方 SaaS 與其免費額度，額度變動時要調整頻率或升級方案。
 - Demo 與正式的 log、指標收集路徑不同，設定要分別維護。
-- Demo 後端檢查只能每小時一次，掛掉時最慢約 2 小時才告警。
-- 新增四個 OpenTelemetry 相關依賴。
+- Demo 後端一直喚醒，31 天月份只剩 6 小時緩衝；Render workspace 不能再放其他免費服務。
+- 新增兩個 OpenTelemetry 相關依賴。
 
 ## 驗證方式
 

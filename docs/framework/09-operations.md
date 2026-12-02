@@ -18,7 +18,7 @@
 | Discord | `DISCORD_CLIENT_ID`、`DISCORD_REDIRECT_URL` | — |
 | Telegram | `TELEGRAM_ENABLED`、`TELEGRAM_ALLOWED_CHAT_IDS`、`TELEGRAM_SYSTEM_ADMIN_ACCOUNT_ID` | `false` |
 | 物件儲存 | `R2_ENDPOINT`、`R2_BUCKET` | 空 = OCR 上傳停用（503） |
-| 觀測 | `LOG_LEVEL`、`OTEL_EXPORTER_OTLP_ENDPOINT`、`OTEL_EXPORTER_OTLP_HEADERS`（機密）、`OTEL_LOGS_EXPORTER`、`OTEL_METRICS_EXPORTER`（`otlp` = log／指標也以 OTLP 推送，只在 Demo 啟用） | `info`、空 = 不送追蹤、空、空 = log 只輸出 stdout、空 = 指標只提供 `/metrics` |
+| 觀測 | `LOG_LEVEL`、`OTEL_EXPORTER_OTLP_ENDPOINT`、`OTEL_EXPORTER_OTLP_HEADERS`（機密）、`OTEL_LOGS_EXPORTER`（`otlp` = log 也以 OTLP 送出，只在 Demo 啟用） | `info`、空 = 不送追蹤、空、空 = log 只輸出 stdout |
 
 **環境變數只用於「部署相關」**：位址、連線字串、機密、外部服務設定、cookie 的 SameSite、日誌與追蹤。**業務與安全參數一律是程式常數**，不做成環境變數，避免不同環境行為不一致；需要調整就改程式並走 review。包括：
 

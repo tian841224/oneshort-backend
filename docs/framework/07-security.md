@@ -90,7 +90,7 @@ func From(ctx context.Context) Principal
 | `PARTY_PASSWORD_KEYS` | 同上，`<keyId>:<base64>` 逗號分隔，第一把用於加密 | 隊伍密碼 AES-GCM；支援輪替 |
 | `DISCORD_CLIENT_SECRET` | 同上 | OAuth |
 | `TELEGRAM_BOT_TOKEN`、`TELEGRAM_WEBHOOK_SECRET` | 同上 | Telegram |
-| `METRICS_BEARER_TOKEN` | 同上 | `/metrics`（正式環境 Alloy 使用） |
+| `METRICS_BEARER_TOKEN` | 同上 | `/metrics`（Demo 的 Grafana Cloud 代管抓取、正式的 Alloy 使用） |
 | `OTEL_EXPORTER_OTLP_HEADERS` | 同上 | Grafana Cloud OTLP 驗證 |
 | `R2_*` | 同上 | 物件儲存 |
 
