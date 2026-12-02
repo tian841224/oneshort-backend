@@ -160,7 +160,7 @@ type Job struct {
 | `messaging.chat-retention` | 每 10 分鐘 | messaging |
 | `messaging.notification-retention` | 每 1 小時（刪除建立超過 7 天的通知） | messaging |
 | `stats.daily-snapshot` | 每日 00:00:30（`GAME_TIMEZONE`），當日可補跑 | stats |
-| `stats.online-broadcast` | 每 10 秒 | stats |
+| `stats.online-broadcast` | 每 10 秒（數字沒變不送） | stats |
 | `platform.outbox-dispatch` | 持續（LISTEN + 1 秒輪詢）。Phase 0 的 scheduler 只有 interval 與 cron 兩種；常駐工作類型在 Phase 2 項目 2.1 加入 | platform |
 | `platform.outbox-retention` | 每日 | platform |
 | `platform.idempotency-retention` | 每 1 小時 | platform |

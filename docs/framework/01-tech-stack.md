@@ -28,7 +28,6 @@
 | HTML 清洗 | `github.com/microcosm-cc/bluemonday` | 只用於富文字欄位 |
 | 密碼雜湊 | `golang.org/x/crypto/bcrypt` | PIN、公會密碼 |
 | 加密 | 標準庫 `crypto/aes` + `crypto/cipher`（GCM） | 隊伍密碼 |
-| 物件儲存 | `github.com/aws/aws-sdk-go-v2/service/s3` | R2 預簽 |
 | 日誌 | 標準庫 `log/slog`（JSON handler） | 不用 zap、logrus；禁止全域 logger 以外的初始化方式 |
 | 指標 | `github.com/prometheus/client_golang` | |
 | 追蹤 | OpenTelemetry Go SDK + `otelhttp` | pgx 透過 tracer hook 接入 |
@@ -53,4 +52,4 @@
 | `sqlmock`、`miniredis`、`redismock` | 用真的 PostgreSQL／Redis（`internal/testkit`）測試；mock 資料庫會讓測試與實際行為脫節 |
 | 手寫 Swagger 註解（swag） | 契約來源是 `api/openapi.yaml` |
 | 全域可變狀態（除 `slog.SetDefault` 外） | 依賴一律由組裝根注入 |
-| 在交易 callback 內呼叫 Redis、HTTP、Discord、Telegram、S3 | 見 [04 §4](04-data-and-transactions.md#4-交易) |
+| 在交易 callback 內呼叫 Redis、HTTP、Discord、Telegram | 見 [04 §4](04-data-and-transactions.md#4-交易) |

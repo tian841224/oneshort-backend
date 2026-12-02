@@ -1,4 +1,4 @@
-# 06 — 其他模組：catalog、guide、moderation、stats、ocr
+# 06 — 其他模組：catalog、guide、moderation、stats
 
 ## 1. catalog（參照資料）
 
@@ -67,12 +67,9 @@ catalog 對其他模組的公開介面（`internal/catalog` 根套件）：
 - 在線人數：stats 實作 platform 定義的 `realtime.PresenceTracker`；gateway 在連線建立與每次 pong 時呼叫它，在 Redis ZSET 登記或續租租約（score = 到期時間）；在線數 = 未過期租約數（是連線數，不是不重複使用者數，沿用舊定義）。
 - 請求計數與峰值：Redis 計數器（可遺失）。
 - 每日快照：`stats.daily-snapshot` 工作在 `GAME_TIMEZONE` 的 00:00:30 寫入 `stats.daily_stats`（舊系統用程序本地時區，與預熱工作的時區不一致，這裡統一修正）。
-- `stats.online-broadcast` 每 10 秒把在線數 PUBLISH 到 `broadcast`（不經 outbox）。
+- `stats.online-broadcast` 每 10 秒把在線數 PUBLISH 到 `broadcast`（不經 outbox），**數字和上次送出的一樣就不送**（已確認 Q20，刻意變更 C42）。連線增減時不立即廣播。
 - API：`GET /stats/online`、`GET /stats/summary`。
 
-## 5. ocr
+## 5. OCR（已移除）
 
-- 介面 `Scanner`；目前只有 `UnavailableScanner`，所有解析請求回 503 `OCR_UNAVAILABLE`（沿用舊行為，不回假結果）。
-- 上傳：PNG／JPEG／WEBP、5MB、magic bytes 驗證。
-- 預簽上傳 URL：`platform/objectstore`（S3 相容，R2）；未設定儲存時回 503。
-- API：`POST /ocr/screenshot-parses`、`POST /ocr/upload-urls`。
+舊系統的截圖辨識（一律回 503）與上傳預簽 URL **不實作**（已確認 Q20，刻意變更 C43）。因此新系統沒有 `ocr` 模組、`platform/objectstore`、物件儲存設定與 S3 依賴。之後要做截圖辨識時，以新模組重新設計並寫 ADR。

@@ -41,3 +41,16 @@
   - 新增的預設值（待使用者確認）：匿名 WebSocket 同 IP 20 條（C31、`ws_anonymous`）；Q7 加上「代碼登入時目前角色同時設為主角色」。
   - 舊 repo 的 `data_flow.md`、`features.md` 補進 `legacy-specs/`。
 - **下一步**：使用者確認 Q6–Q8 後，開始 Phase 1 項目 1.1。
+
+## 2026-12-02 — 確認待確認事項 Q6–Q22（文件）
+
+- **分支／PR**：`claude/sleepy-fermi-lsjuua` → `develop`（tian841224/oneshort-server#1）
+- **完成**：Q6–Q22 全部確認，design/00 §5 清空。結論寫進 design/02、03、04、05、06，決策摘要 D15–D18，刻意變更 C31–C44。
+- **未完成／已知限制**：無。訪客清除 cookie 換新身分可以繞過「被踢 3 次」上限，這是拋棄式訪客的固有限制。
+- **做了哪些小型決定（已寫進文件）**：
+  - 聊天算閒置活動，但發聊天不寫隊伍資料；閒置掃描讀 `messaging.party_chat_activity_v`（design/03 §3）。
+  - 被踢次數由成員紀錄推導，不新增欄位（design/03 §3.1）。
+  - 公會聊天 HTML 全長上限 20000 字（design/05 §4）。
+  - 移除 OCR：沒有 `ocr` 模組、`platform/objectstore`、S3 依賴；archcheck 錯誤碼範圍拿掉 `OCR`。
+  - 地圖錯字「路德ers湖」已在 `db/catalog/maps.json` 修正，代碼 07001 不變。
+- **下一步**：Phase 1 項目 1.1（`redisx`、`ratelimit`、`x-rate-limit` 中介層）。

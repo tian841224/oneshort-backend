@@ -26,7 +26,7 @@
 | HTTP handler | `httpapi/handler.go`；超過約 300 行時依資源拆成 `httpapi/<資源>.go` | 方法名 = operationId |
 | HTTP 型別轉換 | `httpapi/mapping.go` | `<用例>InputFrom(req)`、`to<名詞>(view)`、`to<名詞>List(views)` |
 | sqlc 查詢 | `db/queries/<模組>/<主題>.sql`（主題 = 表或功能，例如 `read.sql`、`seed.sql`、`applications.sql`） | 見 §3 |
-| 外部服務轉接（Telegram、S3、Discord） | `internal/<模組>/<服務名>/`，假實作放同目錄 `fake.go` | 依 app 的相依規則 |
+| 外部服務轉接（Telegram、Discord） | `internal/<模組>/<服務名>/`，假實作放同目錄 `fake.go` | 依 app 的相依規則 |
 
 **Input 只用基本型別與 `opt.Optional`**，由 app 呼叫 domain 的 `Parse…` 解析成 domain 值。httpapi 永遠不 import domain（archcheck 檢查）。
 

@@ -27,7 +27,7 @@ OneShort 遊戲組隊平台的新後端：以與舊後端（`oneshort-backend`�
 | 隊伍 | [design/03-party](docs/design/03-party.md) |
 | 公會與配對 | [design/04-guild](docs/design/04-guild.md) |
 | 即時推播、通知、聊天 | [design/05-realtime-notification-chat](docs/design/05-realtime-notification-chat.md) |
-| 攻略、管理後台、統計、OCR、參照資料 | [design/06-supporting-modules](docs/design/06-supporting-modules.md) |
+| 攻略、管理後台、統計、參照資料 | [design/06-supporting-modules](docs/design/06-supporting-modules.md) |
 | 完整 API 清單與舊端點對照 | [design/07-api-surface](docs/design/07-api-surface.md) |
 | 刻意行為變更、資料搬遷與切換 | [design/08-intentional-changes-and-migration](docs/design/08-intentional-changes-and-migration.md) |
 | 技術選型 | [framework/01-tech-stack](docs/framework/01-tech-stack.md) |

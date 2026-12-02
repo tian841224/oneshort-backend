@@ -51,7 +51,7 @@ worker（leader）的 outbox 派送者：
 - Session 撤銷：收到 `rt:control` 的 `session.revoked` → 關閉該 session 的所有連線（close code 4401）。
 - **自動訂閱**（沿用舊行為）：連線建立後，伺服器自動訂閱 `broadcast`；有 session 時再自動訂閱 `account:{accountId}`。客戶端不需要、也不能自己訂閱別人的 `account:` 房間。其他房間由客戶端依頁面需要訂閱，斷線重連後要重送。
 - 每帳號連線上限 10（以 Redis 計數，跨實例；Redis 不可用時退回單機計數），超過時 upgrade 直接回 429 `REQUEST_RATE_LIMITED`。
-- **沒有 session 的匿名連線**以 client IP 計數，上限是限流類別 `ws_anonymous`（[framework/07 §6](../framework/07-security.md#6-限流platformratelimit)）；舊系統沒有這個限制，這是新增的防護。
+- **沒有 session 的匿名連線**以 client IP 計數，同一 IP 最多 50 條（限流類別 `ws_anonymous`，[framework/07 §6](../framework/07-security.md#6-限流platformratelimit)；刻意變更 C31）。50 是考慮網咖、學校、公司共用 IP 的情況。
 - 單一 frame 上限 8 KiB（沿用舊系統）。
 
 ### 2.2 房間
