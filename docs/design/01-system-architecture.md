@@ -35,7 +35,7 @@
 - 現階段（單機）：`oneshort all` ×1 + PostgreSQL + Redis。
 - 需要擴充時：`api` ×N 放在負載平衡後面 + `worker` ×2（一主一備）。程式碼不變。
 - 只有一份正式部署描述（`deploy/compose.yaml`），CI 部署的就是它。舊系統的 Render 示範部署描述與 k8s 範本不延續；要換平台需寫 ADR 並取代 compose，不並存。
-- 環境規劃：Demo 用 Vercel + Render 免費方案，正式用 Vercel（前端）+ AWS EC2（後端、Redis）+ Supabase（PostgreSQL）。見 [framework/10](../framework/10-deployment-environments.md) 與 [ADR-DRAFT-08](../adr/ADR-DRAFT-08-deployment-environments.md)。
+- 環境規劃：Demo 用 Vercel + Render 免費方案（後端、Redis）+ Supabase 免費專案（PostgreSQL），正式用 Vercel（前端）+ AWS EC2（後端、Redis）+ Supabase（PostgreSQL）。見 [framework/10](../framework/10-deployment-environments.md) 與 [ADR-DRAFT-08](../adr/ADR-DRAFT-08-deployment-environments.md)。
 
 ## 2. 儲存角色
 
