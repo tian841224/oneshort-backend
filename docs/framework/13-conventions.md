@@ -60,6 +60,7 @@
 - migration 檔名：`<UTC 時間戳 YYYYMMDDHHMMSS>_<snake_case>.sql`，用 goose CLI 產生（指令見 [01 §3](01-tech-stack.md#3-開發工具版本鎖在-toolsgomod-或-makefile)；時間戳避免平行分支撞號）。
 - 約束與索引命名：`<表>_<欄位或用途>_<後綴>`，後綴表與範例見 [04 §5.4](04-data-and-transactions.md#54-用約束取代程式檢查)。每個約束都要具名（archcheck 檢查）。
 - 一個 Phase 新增的 schema 放在該 Phase 自己的 migration，**不修改**已合併的 baseline。
+- platform 元件需要 SQL 時也用 sqlc：查詢放 `db/queries/platform/<主題>.sql`，`sqlc.yaml` 加一個區塊輸出到 `internal/platform/<元件>/sqlcgen`（範例：scheduler 的 `job_runs.sql`）。不在 platform 程式中寫 SQL 字串，`internal/testkit` 與 migration 測試除外。
 
 ## 7. 日誌
 

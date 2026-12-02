@@ -1,7 +1,7 @@
 # 框架 12 — 資安測試與合併前關卡
 
 > 狀態：規劃中（2026-12-02 記錄）。決策紀錄見 [ADR-DRAFT-11](../adr/ADR-DRAFT-11-security-testing-pipeline.md)。
-> 本文件引用的 `.github/workflows/ci.yml`、`deploy/compose*.yaml`、`api/openapi.yaml` 由 roadmap Phase 0 建立（目前尚未實作）；導入進度見 [roadmap](../roadmap.md) 0.8。
+> 本文件引用的 `.github/workflows/ci.yml`、`deploy/compose*.yaml`、`api/openapi.yaml` 已由 roadmap Phase 0 建立；§9 第 1、2 步已在 0.8 導入（版本與執行方式見 §8.5），其餘依 §9 的順序導入。
 
 目標：每個 PR 合併前，**能機械化的資安檢查全部自動跑、必過**；需要判斷力的部分（AI 審查、AI 攻擊探測）作為輔助並把確認過的發現轉成必過測試；真人滲透測試保留給上線前與重大改版。
 
@@ -380,6 +380,24 @@ L1–L4 涵蓋不到、必須由真人確認的項目：
 - 掃描工具（Trivy、gitleaks、Semgrep、ZAP、Schemathesis）以固定版本的容器映像或附 checksum 的 binary 執行。
 - 這些 CI 工具不是 Go 相依，不受 [framework/01](01-tech-stack.md) 的依賴清單約束，但新增 CI 工具仍要在本文件登記。
 - 每個 workflow 明確寫 `permissions`，預設 `contents: read`。
+
+### 8.5 已導入的工具與執行方式（roadmap 0.8）
+
+| 工具 | 版本 | 執行方式 | 所在 workflow／job |
+|---|---|---|---|
+| `govulncheck` | v1.10.0 | `go run golang.org/x/vuln/cmd/govulncheck@<版本>`（Go checksum database 驗證） | `ci.yml` `checks` |
+| `gitleaks` | v8.30.1 | `go run github.com/zricethezav/gitleaks/v8@<版本> git`，PR 只掃 base..head 的 commit；規則與 allowlist 在 `.gitleaks.toml` | `ci.yml` `secrets` |
+| Trivy | 0.77.0 | 官方 release binary，以 sha256 驗證後執行；`image`（`--ignore-unfixed`，CRITICAL／HIGH）與 `config deploy/`（HIGH 以上） | `ci.yml` `image` |
+| `actionlint` | v1.7.12 | `go run github.com/rhysd/actionlint/cmd/actionlint@<版本>` | `ci.yml` `workflows` |
+| `zizmor` | `zizmorcore/zizmor-action` v0.9.2 | action 固定 SHA；`min-severity: high` | `ci.yml` `workflows` |
+| CodeQL | `github/codeql-action` v4.39.5 | `go`（autobuild）、`actions`；`security-extended` | `codeql.yml` |
+| Dependency review | `actions/dependency-review-action` v5.0.1 | `fail-on-severity: high`、授權允許清單（MIT、Apache-2.0、BSD-2/3-Clause、ISC、MPL-2.0、0BSD、Unlicense） | `dependency-review.yml` |
+| Claude security-review | `anthropics/claude-code-security-review`（main 的 commit SHA） | 需要 repo secret `ANTHROPIC_API_KEY`；fork 的 PR 不執行 | `security-review.yml` |
+| Dependabot | — | `gomod`（`/`、`/tools`）、`github-actions`、`docker`、`docker-compose`（`/deploy`），每週、目標分支 `develop` | `.github/dependabot.yml` |
+
+- 用 `go run <模組>@<版本>` 執行的 Go 工具由 Go checksum database 驗證內容，等同固定 checksum；升級時改 `ci.yml` 開頭的版本變數。
+- Docker base image（`deploy/Dockerfile`、compose、CI service container）一律固定 digest，由 Dependabot 更新。
+- §8.3 的 branch protection、secret scanning、push protection、`ANTHROPIC_API_KEY` 是 GitHub repo 設定，由 repo 擁有者在後台完成。
 
 ## 9. 導入順序
 

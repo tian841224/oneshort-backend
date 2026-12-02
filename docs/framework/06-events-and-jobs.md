@@ -144,7 +144,8 @@ type Job struct {
 
 規則：
 - **cron 工作**寫入 `platform.job_runs(job, scheduled_for, started_at, finished_at, status, error, attempts)`，`UNIQUE(job, scheduled_for)` 保證同一時點不會同時跑兩次；worker 啟動時依 `CatchUp` 判斷是否補跑錯過的時點。
-- `status`：`RUNNING`、`SUCCEEDED`、`PARTIAL`（部分項目失敗）、`FAILED`。`SUCCEEDED` 的時點不再執行；`FAILED`、`PARTIAL`，以及 leader 中斷後殘留超過 10 分鐘的 `RUNNING`，在 `CatchUp` 仍回 true 的期間每 10 分鐘重試一次（`attempts` 加 1，最多 5 次）。因為工作本體冪等，重試只會補做沒完成的項目。
+- `status`：`RUNNING`、`SUCCEEDED`、`PARTIAL`（部分項目失敗）、`FAILED`。`SUCCEEDED` 的時點不再執行；`FAILED`、`PARTIAL`，以及 leader 中斷後殘留超過 10 分鐘的 `RUNNING`，在 `CatchUp` 仍回 true 的期間每 10 分鐘重試一次（`attempts` 加 1，最多重試 5 次，也就是 `attempts` 最多 6）。因為工作本體冪等，重試只會補做沒完成的項目。`CatchUp` 為 nil 的工作不補跑也不重試。
+- 工作本體回傳 `scheduler.Partial(err)` 代表部分項目失敗（記為 `PARTIAL`），回傳其他錯誤記為 `FAILED`。
 - `FAILED`、`PARTIAL` 計入 `job_runs_total{status}`，觸發「排程工作失敗」告警（[11 §6](11-observability.md#6-告警規則grafana-alerting--telegram)）。
 - **interval 工作**不寫 `job_runs`，只記指標（次數、耗時、失敗）。
 - 工作本體必須**冪等**：重跑同一個 `scheduledFor` 不會造成重複效果。

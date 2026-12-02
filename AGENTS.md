@@ -105,7 +105,7 @@ OneShort 遊戲組隊平台的後端：Go 模組化單體，PostgreSQL 是唯一
 
 ## 8. 驗證指令
 
-以下指令由 Phase 0 建立（目前尚未實作）。
+以下指令由 Phase 0 建立。
 
 ```bash
 make db-start          # 本機 PostgreSQL（沒有 Docker 時；有 Docker 用 deploy/compose.local.yaml）
@@ -114,7 +114,7 @@ make lint              # golangci-lint + scripts/archcheck + redocly lint
 make test              # 單元測試（不需要資料庫，日常開發用）
 make test-integration  # go test -race -tags integration ./...（需要 ONESHORT_TEST_POSTGRES_URL）
 make check             # 以上全部 + 確認產生碼沒有未提交的差異（收工前必跑）
-make run               # 本機跑 oneshort all（需先 migrate、seed-catalog）
+make run               # 本機跑 oneshort all（需先 make migrate；0.4 起再 seed-catalog）
 ```
 
 - Go 版本以 `go.mod` 為準（目前 1.27.4）。本機版本較舊時，Go 會自動下載對應的 toolchain。

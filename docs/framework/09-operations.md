@@ -7,17 +7,18 @@
 - 啟動時讀 `APP_ENV` 選出環境設定，再讀環境變數，組成一個型別化 struct 並驗證；任何不合法的設定讓程序啟動失敗（不要執行到一半才發現）。
 - `APP_ENV`：`local`、`demo`、`production`，同時是監控標籤 `env` 的值（見 [11 §2](11-observability.md#2-統一標籤所有訊號都必須帶)）。不認得的值一律啟動失敗。只有 `local` 註冊開發端點（`/dev/*`）。`oneshort seed`（示範資料）只允許 `local` 與 `demo`（2026-12-02 Tian 確認），`production` 一律拒絕。
 - 本機用 `.env.local`（不提交）；`.env.example` 列出下表 §1.1 的所有變數與說明。
+- **欄位與變數在第一個讀取它的 roadmap 項目加入** `Config`／`Environment`，不預先加入還用不到的欄位（避免沒有實際值的佔位設定）。目前（Phase 0）程式讀取的是 `APP_ENV`、`DB_URL`、`METRICS_BEARER_TOKEN` 與環境設定的 `DB.MaxConns`、`HTTP.AllowedOrigins`、`HTTP.TrustedProxyHops`、`Log.Level`；其他項目標註加入階段。
 
 ### 1.1 環境變數（機密與連線字串）
 
 | 變數 | 說明 | `local` 可省略 |
 |---|---|---|
 | `APP_ENV` | 選擇環境設定（§1.2） | 否 |
-| `DB_URL`、`REDIS_URL` | 連線字串（含密碼） | 否 |
-| `PIN_PEPPER`、`PARTY_PASSWORD_KEYS`、`DISCORD_CLIENT_SECRET` | 見 [07 §7](07-security.md#7-機密與加密) | 否 |
+| `DB_URL`、`REDIS_URL` | 連線字串（含密碼）；`REDIS_URL` 由 Phase 1 項目 1.1 加入 | 否 |
+| `PIN_PEPPER`、`PARTY_PASSWORD_KEYS`、`DISCORD_CLIENT_SECRET` | 見 [07 §7](07-security.md#7-機密與加密)；分別由 1.5、3.1、1.7 加入 | 否 |
 | `TELEGRAM_BOT_TOKEN`、`TELEGRAM_WEBHOOK_SECRET` | 沒設 `TELEGRAM_BOT_TOKEN` 就是停用 Telegram（noop sender，webhook 回 404）；設了 token 時另外兩個 Telegram 變數必填 | 是 |
 | `TELEGRAM_ALLOWED_CHAT_IDS` | 允許下指令的管理員群組 ID，逗號分隔。不是機密，但 repo 公開，不寫進 repo | 是 |
-| `METRICS_BEARER_TOKEN` | 保護 `/metrics` | 是 |
+| `METRICS_BEARER_TOKEN` | 保護 `/metrics`；`demo`、`production` 沒設時啟動失敗 | 是 |
 | `OTEL_EXPORTER_OTLP_HEADERS` | Grafana Cloud OTLP 驗證 | 是（沒設時不送 OTLP） |
 
 整合測試另外用 `ONESHORT_TEST_POSTGRES_URL`、`ONESHORT_TEST_REDIS_URL`，見 [08 §3](08-testing-and-quality.md)。
@@ -28,17 +29,19 @@
 - **不能被環境變數覆寫**，要改就改這個檔案並走 PR，repo 裡看到的就是各環境實際在跑的設定。
 - **結構裡不得有機密欄位**（機密只走 §1.1）；這個檔案會進公開 repo。
 - 新增欄位時三個環境都要給值；測試檢查每個環境的設定都能通過驗證。
+- 自訂網域名稱未定前，`environments.go` 的 `siteDomain` 暫用保留網域 `oneshort.invalid`（不會解析，避免誤連）；拿到網域後只改這個常數。
+- `Strict-Transport-Security` 不是設定欄位：`APP_ENV` 不是 `local` 就加上（[07 §5.1](07-security.md#51-安全標頭與富文字渲染)）。
 
 | 欄位 | `local` | `demo` | `production` |
 |---|---|---|---|
-| `DB.MaxConns` | 20 | 8 | 依 Supabase 方案的 pool size 計算（[10 §3.4](10-deployment-environments.md)） |
+| `DB.MaxConns` | 20 | 8 | 依 Supabase 方案的 pool size 計算（[10 §3.4](10-deployment-environments.md)）；預設 pool size 15 時同 Demo 用 8 |
 | `HTTP.AllowedOrigins` | `http://localhost:3000` | `https://demo.<domain>` | `https://app.<domain>` |
 | `HTTP.TrustedProxyHops` | 0 | 1 | 1 |
-| `Discord.ClientID` | 同一個 Discord app 的 client ID（公開值） | 同左 | 同左 |
-| `Discord.RedirectURL` | `http://localhost:8080/api/v3/auth/discord/callback` | `https://demo-api.<domain>/api/v3/auth/discord/callback` | `https://api.<domain>/api/v3/auth/discord/callback` |
+| `Discord.ClientID`（1.7 加入） | 同一個 Discord app 的 client ID（公開值） | 同左 | 同左 |
+| `Discord.RedirectURL`（1.7 加入） | `http://localhost:8080/api/v3/auth/discord/callback` | `https://demo-api.<domain>/api/v3/auth/discord/callback` | `https://api.<domain>/api/v3/auth/discord/callback` |
 | `Log.Level` | `debug` | `info` | `info` |
-| `OTel.Endpoint` | 空（不送追蹤） | Grafana Cloud OTLP 端點 | 同左 |
-| `OTel.LogsOTLP` | false | true（log 也以 OTLP 送出，見 [11](11-observability.md)） | false（由 Alloy 收 stdout） |
+| `OTel.Endpoint`（7.3 加入） | 空（不送追蹤） | Grafana Cloud OTLP 端點 | 同左 |
+| `OTel.LogsOTLP`（7.3 加入） | false | true（log 也以 OTLP 送出，見 [11](11-observability.md)） | false（由 Alloy 收 stdout） |
 
 各環境的網域與代理層數為什麼這樣設，見 [10 §5](10-deployment-environments.md#5-網域與-cookie)。
 

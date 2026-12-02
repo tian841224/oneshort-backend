@@ -12,7 +12,7 @@ description: 在本機啟動 OneShort Server 開發環境時使用：啟動 Post
 ## 1. 準備
 
 1. Go 版本以 `go.mod` 為準（目前 1.27.4），本機較舊時 Go 會自動下載 toolchain。golangci-lint 要 v2.15.0 以上、且用同一個 Go 版本建置。
-2. 從 `.env.example` 複製出 `.env.local`（**不提交**），依說明填值（只有 `APP_ENV`、連線字串與機密；其他設定在 repo 的 local 環境設定裡）。機密只放 `.env.local`，不寫進任何會提交的檔案。
+2. 從 `.env.example` 複製出 `.env.local`（**不提交**），依說明填值（只有 `APP_ENV`、連線字串與機密；其他設定在 repo 的 local 環境設定裡）。機密只放 `.env.local`，不寫進任何會提交的檔案。程式不會自動讀檔，用 `set -a; . ./.env.local; set +a` 載入到目前的 shell。
 
 ## 2. 啟動資料庫
 
@@ -31,9 +31,9 @@ description: 在本機啟動 OneShort Server 開發環境時使用：啟動 Post
 依序執行（`APP_ENV=local`）：
 
 1. `make generate`：改過 `api/*.yaml`、`db/queries`、`db/migrations` 後要先產生。
-2. `oneshort migrate up`：套用 migration。
-3. `oneshort seed-catalog`：寫入參照資料（冪等）。
-4. `oneshort seed`：本機示範資料（冪等，只在 `APP_ENV=local` 或 Demo 環境允許）。
+2. `make migrate`（`go run ./cmd/oneshort migrate up`）：套用 migration。
+3. `oneshort seed-catalog`：寫入參照資料（冪等；0.4 起）。
+4. `oneshort seed`：本機示範資料（冪等，只在 `APP_ENV=local` 或 Demo 環境允許；1.10 起）。
 5. `make run`：本機跑 `oneshort all`（api + worker）。
 6. 確認：`curl -fsS localhost:8080/readyz`。
 

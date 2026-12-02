@@ -49,11 +49,11 @@
 
 | 功能 | 狀態 | 說明 |
 |---|---|---|
-| `testkit.NewDB(t) *db.Pool` | Phase 0 | 從環境變數 `ONESHORT_TEST_POSTGRES_URL` 連到 PostgreSQL。第一次套用全部 migration 成為模板資料庫 `tmpl_<migration 雜湊>`；每個測試以 `CREATE DATABASE … TEMPLATE` 取得乾淨資料庫（毫秒級），測試結束自動刪除。沒設環境變數時測試**失敗**（不是略過），避免 CI 誤以為通過 |
+| `testkit.NewDB(t) *db.Pool` | Phase 0 | 從環境變數 `ONESHORT_TEST_POSTGRES_URL`（沒設時用本機預設連線字串）連到 PostgreSQL。第一次套用全部 migration 成為模板資料庫 `tmpl_<migration 雜湊>`；每個測試以 `CREATE DATABASE … TEMPLATE` 取得乾淨資料庫（毫秒級），測試結束自動刪除。連不上資料庫時測試**失敗**（不是略過），避免 CI 誤以為通過 |
 | `testkit.NewClock()` | Phase 0 | 可手動推進的時鐘：`Set`、`Advance`；起點固定 `DefaultNow`（單元測試也用它取代 clock） |
 | `testkit.RequireCode(t, err, code)` | Phase 0 | 比對 `apperr` 錯誤碼 |
 | `testkit.RunConcurrently(n, fn)` | Phase 0 | 同時啟動 n 個 goroutine，回傳每個的錯誤 |
-| `testkit.RequireMatchesContract(t, req, status, header, body)` | Phase 0 | 用 `api/openapi.yaml` 驗證 HTTP 回應 |
+| `testkit.RequireMatchesContract(t, req, status, header, body)` | Phase 0 | 用 `api/openapi.yaml` 驗證 HTTP 回應；`RequireMatchesSpec`／`MatchSpec` 是對指定文件驗證的版本（testkit 自己的測試用） |
 | `testkit.NewRedis(t)` | Phase 2 | 用 `ONESHORT_TEST_REDIS_URL`，每個測試用不同 key prefix |
 | `testkit.App(t)` | Phase 1 | 用測試資料庫組好所有模組，回傳各模組的 app service 與 API |
 | fixture 建構器 | Phase 1 起 | `fx.Member(t)`、`fx.Guest(t)`、`fx.Party(t, fx.WithKind(QUICK))`、`fx.Guild(t)`…；**只能**透過 app 用例建立資料，不直接寫 SQL，確保 fixture 一定合法 |
@@ -104,7 +104,7 @@ archcheck 的規則要改時，同時改 `scripts/archcheck/archcheck_test.go` �
 
 ## 6. CI 關卡（`.github/workflows/ci.yml`，全部通過才能合併）
 
-CI 用 PostgreSQL service container（port 54329）提供 `ONESHORT_TEST_POSTGRES_URL`。
+CI 用 PostgreSQL service container（port 54329）提供 `ONESHORT_TEST_POSTGRES_URL`。下列關卡在 `ci.yml` 的 `checks` job；image 建置與 Trivy 在 `image` job，gitleaks、actionlint／zizmor 各自一個 job（[12 §8](12-security-testing.md#8-ci-規劃)）。golangci-lint 在 CI 以 `install-mode: goinstall` 用 `go.mod` 的 Go 版本從原始碼建置。
 
 1. `make generate` 後 `git diff --exit-code`（產生碼與 spec、SQL 同步）。
 2. `redocly lint`（`redocly.yaml` 同時檢查 `api/openapi.yaml` 與 `api/events.yaml`）。

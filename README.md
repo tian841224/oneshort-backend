@@ -2,7 +2,7 @@
 
 OneShort 遊戲組隊平台的新後端：以與舊後端（`oneshort-backend-old`，原名 `oneshort-backend`）**相同的功能**、**完全重新設計**的架構重寫。Go 模組化單體，PostgreSQL 是唯一業務資料來源，Redis 只做 pub/sub、限流、在線狀態。
 
-**目前狀態：規格階段。** 架構設計、程式框架規範、ADR 草稿與開發 skill 已完成；尚未有程式碼。開發前請先讀 [AGENTS.md](AGENTS.md)。
+**目前狀態：Phase 0（地基）。** 專案骨架、platform 元件、測試工具、CI 與資安 CI 已建立；業務模組從 roadmap 0.4（catalog）開始。開發前請先讀 [AGENTS.md](AGENTS.md)，本機啟動方式見 skill [`local`](.claude/skills/local/SKILL.md)。
 
 ## 專案常數（全文件唯一定義處）
 
@@ -56,5 +56,6 @@ OneShort 遊戲組隊平台的新後端：以與舊後端（`oneshort-backend-ol
 ## 尚未完成的事項
 
 - **ADR 正式編號**：`docs/adr/` 是草稿，需依 [adr/README](docs/adr/README.md) 在父協調 repo（`oneshort/docs/decisions/`）正式編號並更新索引。
-- **程式碼與 CI**：依 [framework/02](docs/framework/02-project-layout.md) 的目錄結構與 [framework/08](docs/framework/08-testing-and-quality.md) 的 CI 關卡建立。
+- **Phase 0 剩下的項目**：0.4 catalog、0.7（catalog 的 `app/ports`）、0.9 最小 Demo，見 [roadmap](docs/roadmap.md)。
+- **自訂網域**：名稱未定，`internal/platform/config/environments.go` 暫用 `oneshort.invalid`。
 - **Repo 來源**：本 repo 的初始內容，是對舊後端 `oneshort-backend-old` 做完整分析後整理出的重新設計；各 design 文件的業務規則附錄是從舊系統規格（`oneshort-backend-old` commit `e474c97`）萃取的業務邏輯。

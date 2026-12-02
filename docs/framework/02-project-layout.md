@@ -2,7 +2,7 @@
 
 ## 1. 目錄樹（完整，新增目錄要先更新本文件）
 
-標 ★ 的目錄或檔案由 Phase 0 建立（目前尚未實作），其餘由 [roadmap](../roadmap.md) 的後續階段建立。
+標 ★ 的目錄或檔案由 Phase 0 建立，其餘由 [roadmap](../roadmap.md) 的後續階段建立（catalog 相關的 ★ 項目由 0.4 建立）。
 
 ```text
 oneshort-backend/
@@ -10,7 +10,16 @@ oneshort-backend/
 ├── CLAUDE.md                      # ★ 指向 AGENTS.md
 ├── README.md                      # ★
 ├── .claude/skills/<skill>/SKILL.md # ★ oneshort-architecture 與工作流程 skill（清單見 AGENTS.md §2）
-├── .github/workflows/ci.yml       # ★ 產生碼差異、redocly、golangci-lint、archcheck、測試、build
+├── .github/
+│   ├── workflows/ci.yml           # ★ 產生碼差異、redocly、golangci-lint、archcheck、測試、build、govulncheck、gitleaks、Trivy、actionlint／zizmor
+│   ├── workflows/codeql.yml       # ★ CodeQL（go、actions）
+│   ├── workflows/dependency-review.yml # ★ 相依變更審查
+│   ├── workflows/security-review.yml   # ★ Claude Code security-review
+│   ├── security-review/*.txt      # ★ security-review 的自訂掃描與誤判過濾指示
+│   ├── dependabot.yml             # ★ gomod、github-actions、docker 每週更新
+│   └── pull_request_template.md   # ★
+├── .gitleaks.toml                 # ★ gitleaks 規則與 allowlist（每條要寫理由）
+├── .dockerignore                  # ★
 ├── .golangci.yml                  # ★ lint 設定（depguard、forbidigo 等，見 08 §5）
 ├── redocly.yaml                   # ★ OpenAPI lint 規則（x-access、tags、default 回應）
 ├── .env.example                   # ★ 環境變數範本：只有 APP_ENV、連線字串與機密（說明見 09 §1）
@@ -32,6 +41,7 @@ oneshort-backend/
 │   ├── catalog/                   # ★ 參照資料 JSON + embed.go，由 seed-catalog 寫入
 │   ├── migrations/                # ★ goose SQL（<YYYYMMDDHHMMSS>_<名稱>.sql）+ embed.go
 │   └── queries/
+│       ├── platform/*.sql         # ★ platform 元件的 sqlc 查詢（目前只有 scheduler 的 job_runs）
 │       ├── catalog/*.sql          # ★ sqlc 查詢，依模組分目錄
 │       ├── identity/*.sql
 │       └── …
@@ -65,7 +75,7 @@ oneshort-backend/
 │   │   ├── principal/             # ★ Principal 型別、ctx 存取、Resolver 介面
 │   │   ├── clock/                 # ★ Clock 介面（測試可固定時間）
 │   │   ├── observability/         # ★ slog、Prometheus（OpenTelemetry 之後加）
-│   │   ├── scheduler/             # ★ leader 選舉、interval/cron 工作、job_runs
+│   │   ├── scheduler/             # ★ leader 選舉、interval/cron 工作、job_runs（查詢產生到 scheduler/sqlcgen）
 │   │   ├── outbox/                # Enqueue、派送者
 │   │   ├── realtime/              # Event 型別、Redis pub/sub bus、WebSocket gateway、RoomAuthorizer 註冊
 │   │   ├── idempotency/           # Idempotency-Key 中介層與交易內登記
@@ -131,6 +141,7 @@ oneshort-backend/
 | API models 與 strict server 介面 | `api/openapi.yaml` | `internal/apigen/` | `make generate` |
 | 即時事件 payload 型別 | `api/events.yaml` | `internal/eventgen/` | `make generate` |
 | 查詢程式碼 | `db/queries/<模組>/*.sql` + `db/migrations` | `internal/<模組>/store/sqlcgen/` | `make generate` |
+| platform 元件的查詢 | `db/queries/platform/*.sql` | `internal/platform/<元件>/sqlcgen/` | `make generate` |
 
 - 產生碼一律提交進 repo，CI 會重新產生並檢查沒有差異。
 - 禁止手改產生碼；要改就改來源。
