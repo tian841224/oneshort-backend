@@ -63,6 +63,8 @@
 6. Migration 往返：空資料庫 `up → down → up`。
 7. `go build ./cmd/oneshort` + Docker image 建置。
 
+資安相關的必過關卡（govulncheck、gitleaks、Semgrep、Trivy、CodeQL、動態掃描、濫用情境測試）與 AI 審查見 [14 資安測試與合併前關卡](14-security-testing.md#8-ci-規劃)。
+
 ## 7. 完成的定義（Definition of Done）
 
 - [ ] 行為符合 `legacy-specs/` 或已列入 [design/08](../design/08-intentional-changes-and-migration.md) 的刻意變更

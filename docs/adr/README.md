@@ -20,6 +20,7 @@
 | [ADR-DRAFT-05](ADR-DRAFT-05-simplified-realtime-pipeline.md) | 簡化即時管線：outbox → Redis Pub/Sub，通知同步寫入 | platform、messaging |
 | [ADR-DRAFT-06](ADR-DRAFT-06-contract-first-openapi.md) | OpenAPI 契約優先與 problem+json | 全 API |
 | [ADR-DRAFT-07](ADR-DRAFT-07-read-time-join-and-raw-text.md) | 不複製角色資料、純文字原樣儲存 | 全系統 |
+| [ADR-DRAFT-11](ADR-DRAFT-11-security-testing-pipeline.md) | 合併前資安測試分層，決定性檢查必過、AI 檢查輔助 | CI、全系統測試 |
 
 ## 新增 ADR 的時機
 

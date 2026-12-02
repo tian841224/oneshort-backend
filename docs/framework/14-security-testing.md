@@ -1,0 +1,394 @@
+# 框架 14 — 資安測試與合併前關卡
+
+> 狀態：規劃中（2026-12-02 記錄）。決策紀錄見 [ADR-DRAFT-11](../adr/ADR-DRAFT-11-security-testing-pipeline.md)。
+> **編號說明**：`framework/10`、`11` 已被尚未合併的 PR #1、PR #2 使用，且兩者彼此衝突；合併後其中一組預計改為 `12`、`13`，因此本文件先用 `14`。兩個 PR 合併後若編號有變，再一併調整本文件與連結。
+> 本文件引用的 `.github/workflows/ci.yml`、`deploy/compose*.yaml`、`api/openapi.yaml` 由 PR #1 建立；在 PR #1 合併前，本文件只是規劃。
+
+目標：每個 PR 合併前，**能機械化的資安檢查全部自動跑、必過**；需要判斷力的部分（AI 審查、AI 攻擊探測）作為輔助並把確認過的發現轉成必過測試；真人滲透測試保留給上線前與重大改版。
+
+權衡順序沿用 [07](07-security.md)：**安全性 > 維護性 > 效能**。授權、輸入、限流、機密的規則本身定義在 07；本文件只定義「怎麼驗證這些規則沒有被破壞」。
+
+## 1. 總覽：四層防線
+
+| 層 | 內容 | 決定性 | 什麼時候跑 | 阻擋合併 |
+|---|---|---|---|---|
+| L1 靜態與供應鏈 | SAST、相依弱點、機密外洩、映像掃描、workflow 檢查 | 決定性 | 每個 PR | **是** |
+| L2 濫用情境測試（自動化紅隊的決定性部分） | 以整合測試撰寫的攻擊情境：IDOR、越權、未授權、重放、限流繞過、CSRF、session 攻擊 | 決定性 | 每個 PR（整合測試的一部分） | **是** |
+| L3 動態掃描 | CI 內用 compose 起整套服務，跑契約模糊測試（Schemathesis）與 OWASP ZAP | 大致決定性 | PR 跑輕量版；每週跑完整版 | PR 輕量版**是**；每週版開 issue |
+| L4 AI 審查與 AI 攻擊探測 | Claude Code security-review 審 PR diff；AI agent 對臨時環境做黑箱／白箱探測 | 不決定 | 審查：每個 PR；探測：每週、手動、或貼標籤的高風險 PR | 否（但必須回應，見 §4.4） |
+| L5 真人滲透測試 | 外部或自行進行的完整測試，含部署設定 | — | 上線前、重大改版、每年 | 上線關卡 |
+
+設計原則：
+- **必過的只放決定性檢查**。同一個 commit 重跑結果不同的檢查不能當必過關卡，否則大家會學會按「重新執行」。
+- **AI 找到、測試鎖住**：L4 確認過的發現一律寫成 L2 的回歸測試，之後就由決定性關卡把關。
+- **新 API 自動被涵蓋**：L2 的存取矩陣與 IDOR 測試從 `api/openapi.yaml` 產生或檢查登記，新增 operation 沒有對應的濫用測試時 CI 失敗（見 §3.2）。
+
+## 2. L1：靜態與供應鏈檢查（每個 PR，必過）
+
+### 2.1 工具與門檻
+
+| 檢查 | 工具 | 範圍 | 失敗門檻 | 備註 |
+|---|---|---|---|---|
+| Go 安全 lint | `gosec`（已在 `golangci-lint`，見 [08 §5](08-testing-and-quality.md#5-lint-與架構檢查)） | Go 原始碼 | 任何未加註理由的發現 | 抑制只能用 `//nolint:gosec // 理由`，理由必填 |
+| SAST | GitHub CodeQL（`go` 與 `actions` 語言，`security-extended` 查詢組） | Go 原始碼、workflow | 嚴重度 high 以上 | 公開 repo 免費；若 repo 改為私有需 GitHub Code Security 授權，改以 Semgrep 補位 |
+| 專案規則 SAST | Semgrep CE + 本 repo 自訂規則（`.semgrep/`） | Go 原始碼 | `ERROR` 等級規則 | 只放 OneShort 鐵則能用樣式表達的部分，見 §2.2 |
+| 相依弱點 | `govulncheck ./...` | Go 模組 | 程式**實際呼叫得到**的弱點（symbol 層級） | 只在模組層級出現、呼叫不到的弱點列為警告 |
+| 相依變更審查 | `actions/dependency-review-action` | PR 新增或升級的相依 | 新增相依有 high 以上已知弱點，或授權不在允許清單 | 公開 repo 免費 |
+| 相依更新 | Dependabot（`gomod`、`github-actions`、`docker`） | — | 不是關卡；每週開升級 PR | 升級 PR 一樣要通過全部關卡 |
+| 機密外洩 | `gitleaks`（直接跑 CLI，掃 PR 範圍的 commit） | 全部檔案 | 任何發現 | 測試 fixture 的假值登記在 `.gitleaks.toml` allowlist；另開啟 GitHub secret scanning 與 push protection |
+| 映像掃描 | Trivy `image`（掃 CI 建出的 `oneshort-server:ci`） | OS 套件、Go binary 相依 | `CRITICAL`、`HIGH` 且**已有修補版本** | `--ignore-unfixed`；例外登記於 `.trivyignore` 並註明理由與到期日 |
+| 設定掃描 | Trivy `config` | `deploy/Dockerfile`、`deploy/compose*.yaml` | `HIGH` 以上 | 例如以 root 執行、未固定 base image |
+| Workflow 安全 | `actionlint` + `zizmor` | `.github/workflows/` | `zizmor` high 以上、`actionlint` 任何錯誤 | 檢查 script injection、`pull_request_target` 誤用、權限過大、未固定 action 版本 |
+
+### 2.2 Semgrep 自訂規則（OneShort 鐵則的機械化部分）
+
+只寫能用語法樣式可靠判斷的規則；判斷不了的留給 §4 的 AI 審查與 code review 檢查清單。
+
+| 規則 ID | 偵測 | 對應規則 |
+|---|---|---|
+| `oneshort.sql-string-build` | 把 `fmt.Sprintf`、字串相加的結果傳給 pgx 的 `Exec`／`Query`／`QueryRow` | [07 §3](07-security.md#3-輸入處理)：禁止 SQL 字串拼接 |
+| `oneshort.secret-in-log` | `slog` 屬性 key 含 `token`、`password`、`pin`、`secret`、`cookie` | [07 §8](07-security.md#8-日誌與個資) |
+| `oneshort.xff-outside-platform` | `platform/httpx` 以外讀取 `X-Forwarded-For`、`X-Real-IP` | [07 §6](07-security.md#6-限流platformratelimit)：只信任 `HTTP_TRUSTED_PROXIES` |
+| `oneshort.err-to-client` | handler 把 `err.Error()` 寫進回應 | 鐵則 12：不回傳內部錯誤訊息 |
+| `oneshort.redis-in-tx` | `TxRunner.Run` 的 callback 字面內出現 Redis client 或 `http.Client` 呼叫 | 鐵則 1（只能抓到直接寫在 callback 內的情況；透過函式間接呼叫仍靠 code review） |
+| `oneshort.insecure-rand` | 非測試程式使用 `math/rand` 產生 token、代碼 | [07 §4](07-security.md#4-session-與-cookie) |
+
+規則範例（實作時放在 `.semgrep/oneshort.yaml`，每條規則要有正反例測試檔 `.semgrep/tests/`）：
+
+```yaml
+rules:
+  - id: oneshort.secret-in-log
+    languages: [go]
+    severity: ERROR
+    message: 不得把機密寫進日誌（framework/07 §8）
+    pattern-either:
+      - pattern: slog.$F(..., "$KEY", ...)
+      - pattern: $L.$F(..., "$KEY", ...)
+    metavariable-regex:
+      metavariable: $KEY
+      regex: (?i).*(token|password|passwd|pin|secret|cookie).*
+```
+
+### 2.3 例外管理
+
+- 所有抑制（`nolint:gosec`、`.trivyignore`、`.gitleaks.toml` allowlist、ZAP 規則降級、Semgrep `nosemgrep`）都必須寫理由；`.trivyignore` 與 ZAP 規則降級另外寫到期日。
+- 每週排程（§5.2）檢查到期日，過期的例外讓排程失敗並開 issue。
+- 新增例外屬於安全相關變更，PR 說明必須列出。
+
+## 3. L2：濫用情境整合測試（每個 PR，必過）
+
+這是「自動化紅隊」中**可以做成決定性必過測試**的部分：把攻擊者會做的事寫成整合測試，斷言系統拒絕。
+
+### 3.1 放在哪裡、怎麼跑
+
+- 位置：`internal/app/abuse/`（組裝根之下，因為要測真的 HTTP handler、中介層與多個模組的組合）。檔名 `<主題>_integration_test.go`，加 `//go:build integration`。
+- 環境：`testkit.App(t)` 組出完整應用，`httptest.Server` 包真的路由與中介層，真的 PostgreSQL、Redis（testcontainers）。不 mock 任何模組。
+- 身分：`abuse.Personas(t)` 一次建好固定角色，全部透過 app 用例建立（遵守 [08 §3](08-testing-and-quality.md#3-platformtestkit) 的 fixture 規則）：
+
+| Persona | 說明 |
+|---|---|
+| `Anon` | 沒有 cookie |
+| `GuestA`、`GuestB` | 兩個不同訪客 |
+| `MemberA`、`MemberB` | 兩個不同會員，各有自己的角色 |
+| `LeaderA` | `MemberA` 建立的隊伍隊長 |
+| `GuildOfficerA`、`GuildMemberA`、`OutsiderGuild` | A 公會的幹部、成員，以及另一個公會的成員 |
+| `Banned` | 已封禁帳號（持有舊 session） |
+| `Admin` | 管理員 |
+
+- 執行：屬於 `go test -race -tags integration ./...`，也就是 [08 §6](08-testing-and-quality.md#6-ci-關卡全部通過才能合併) 第 5 關，不另開 job。
+
+### 3.2 契約驅動的自動涵蓋（新 API 自動被測）
+
+| 測試 | 做法 | 新增 operation 時 |
+|---|---|---|
+| **存取矩陣** `TestAccessMatrix` | 讀 `api/openapi.yaml`，對每個 operation 依 `x-access` 用 `Anon`、`GuestA`、`MemberA`、`Admin` 各打一次（路徑參數用 fixture 建好的資源 ID、body 用契約範例或最小合法值），斷言：`public` 不檢查；`session` 時 `Anon` 得 401；`member` 時 `GuestA` 得 403 `ACCESS_MEMBER_REQUIRED`；`admin` 時非管理員得 403 `ACCESS_ADMIN_REQUIRED` | 自動涵蓋，不用寫程式 |
+| **契約完整性** `TestEveryOperationDeclaresAccess` | 每個 operation 都有 `x-access`；登入類 operation（`/auth/*`、`/guest-sessions`、`/bug-reports`）都有 `x-rate-limit` | 漏標即失敗 |
+| **IDOR 登記檢查** `TestEveryResourceOperationHasIDORCase` | 每個帶路徑參數、`x-access` 不是 `public` 的 operation，都必須在 `abuse.IDORCases` 登記一個情境（誰建立資源、誰來存取、預期 404 或 403） | 沒登記即失敗，強迫寫 IDOR 測試 |
+| **Origin 檢查** `TestUnsafeMethodsRequireOrigin` | 對每個 POST／PUT／PATCH／DELETE operation：不帶 `Origin`、帶非白名單 `Origin`，斷言 403 `ACCESS_ORIGIN_REJECTED` | 自動涵蓋 |
+
+### 3.3 情境清單（第一版必備）
+
+每個情境寫成 `Test<類別>_<情境>`，斷言用 `apperr` 的 `Code` 與 HTTP 狀態，並在需要時檢查資料庫沒有被改變。
+
+**未授權與越權**
+- 會員 B 修改、關閉、解散會員 A 的隊伍 → 403／404，且隊伍 `revision` 不變。
+- 非隊長審核申請、踢人、轉移隊長 → 拒絕。
+- 一般公會成員執行幹部操作（公告、審核入會、配對）→ 拒絕；另一公會成員讀取本公會隊伍、公告、聊天記錄 → 404。
+- 非管理員呼叫 moderation 端點 → 403；管理員權限被撤銷後，下一個請求立即失效（不等快取 30 秒以上，見 [design/02 §3](../design/02-identity-and-session.md#3-session)）。
+- 客戶端在 body 指定別人的 `character_id` 執行動作 → 拒絕（[07 §2](07-security.md#2-principal)）。
+
+**IDOR 與跨父資源存取**
+- `/parties/{A}/applications/{B 隊伍的申請}` → 404（[07 §1](07-security.md#1-授權的三層)：子資源必須同時以父資源 ID 篩選）。
+- 以猜測或列舉的 ID 讀取他人通知、角色、申請 → 404，回應時間與錯誤格式和「不存在」相同（不洩漏存在與否）。
+- 密碼隊伍：沒有密碼讀詳情 → 403（舊規格要求）；密碼錯誤多次 → 節流。
+
+**Session 攻擊**
+- Session fixation：攻擊者先取得訪客 cookie 給受害者，受害者快速登入或升級後，舊 token 失效。
+- 登出後重用舊 token → 401；被封禁後持有舊 session → 401，且 WebSocket 被關閉。
+- 竄改 cookie（改一個字元、空值、超長值）→ 當作匿名，不得 500。
+- 訪客過期後（`clock.Fake` 推進 24 小時）→ 401，訪客佔用的席位被移出。
+
+**重放與冪等**
+- 同一個 `Idempotency-Key` 送不同 body → `IDEMPOTENCY_KEY_MISMATCH`；同 key 同 body 並發送出 → 只執行一次。
+- 已處理的申請再審核一次、已解散的隊伍再操作 → 409，狀態不變。
+- 帶過期 `revision` 的更新 → 衝突，不覆蓋。
+- Discord OAuth callback：重用 `state`、缺少 PKCE verifier cookie、`state` 與 cookie 不符 → 拒絕；合併確認 token 只能用一次、過期即失效。
+- Telegram webhook：缺少或錯誤的 secret header → 拒絕。
+
+**限流繞過**
+- 來自非信任來源的請求偽造 `X-Forwarded-For` → 限流 key 仍是真實連線 IP。
+- 輪替建立訪客以繞過帳號限流 → 被 `guest_create` 的 IP 限流擋下。
+- PIN 暴力破解：超過門檻鎖定；**清空 Redis 後鎖定仍在**（存在 `identity.auth_throttles`，[07 §6](07-security.md#6-限流platformratelimit)）。
+- 角色代碼大小寫、全形半形、前後空白變化不能取得新的嘗試次數。
+- 同一帳號開多條 WebSocket 連線送聊天 → 仍受帳號層級 `chat_*` 限流。
+
+**即時通道**
+- 非成員訂閱 `party:{id}`、`guild:{id}` → 拒絕；只有待審申請者不能訂隊伍房間。
+- 被踢出、退出公會後，同一連線不再收到該房間事件（`subscription.revoked` 先於後續事件）。
+- 監聽 `lobby` 等公開房間，執行公會相關操作後斷言沒有 GUILD 資料出現（[08 §7](08-testing-and-quality.md#7-完成的定義definition-of-done)）。
+- WebSocket 握手帶非白名單 `Origin` → 拒絕。
+
+**輸入與資訊洩漏**
+- 超過 1 MB 的 body → 413；超過字元上限的 Unicode 字串（含組合字元、emoji）→ 驗證失敗，資料庫 `CHECK` 也擋得住。
+- `_html` 欄位送 XSS 語料（`testdata/xss/*.txt`）→ 儲存結果只剩白名單標籤；純文字欄位原樣儲存不跳脫。
+- 上傳偽裝副檔名與 Content-Type 的檔案、polyglot 檔案 → 依 magic bytes 拒絕。
+- 刻意觸發內部錯誤 → 回應是通用 `SYSTEM_INTERNAL_ERROR`，不含 SQL、堆疊、Redis key。
+- `APP_ENV=staging`、`production` 組態下，`/dev/sessions`、`/debug/pprof` 不存在（404）。
+
+**並發與 TOCTOU**（與 [08 §4](08-testing-and-quality.md#4-撰寫規則) 的並發測試互補，這裡從攻擊角度寫）
+- 多個 goroutine 同時加入只剩一席的隊伍 → 只有一個成功。
+- 同時送出申請與撤銷申請、同時轉移隊長與退出 → 不會出現沒有隊長或兩個隊長的狀態。
+
+### 3.4 規則
+
+- 修補任何資安問題，**先寫會失敗的濫用測試**再修（[08 §4](08-testing-and-quality.md#4-撰寫規則) 的通則）。
+- L4、L5 確認的發現，修補 PR 必須附對應的 L2 測試。
+- 濫用測試的期望值只能來自 [07](07-security.md)、design 文件或 `legacy-specs`；規格沒寫的行為先問使用者，不自行決定。
+
+## 4. L4-a：Claude Code security-review（每個 PR，輔助）
+
+### 4.1 做法
+
+使用 Anthropic 官方的 GitHub Action `anthropics/claude-code-security-review`。它在 PR 開啟或更新時讀取 diff 與相關程式碼，用 Claude 分析弱點，過濾常見誤判，並把發現以 review comment 貼在對應的程式碼行上。
+
+- Workflow：`.github/workflows/security-review.yml`，觸發 `pull_request`（**不用** `pull_request_target`）。
+- 權限：`contents: read`、`pull-requests: write`；不給其他寫入權限。
+- 機密：repo secret `ANTHROPIC_API_KEY`。fork 來的 PR 拿不到 secret，因此不會執行（目前只有 repo 擁有者開 PR，可接受）。
+- 排除目錄：產生碼與舊文件，`internal/apigen`、`internal/eventgen`、`internal/*/store/sqlcgen`、`docs/legacy-specs`。
+- 自訂掃描指示：`.github/security-review/custom-scan.txt`，把 OneShort 特有、工具抓不到的規則告訴 Claude：
+  - 授權判斷必須在寫入交易內、以最新資料、透過 domain policy（鐵則 6）；
+  - 子資源查詢必須同時以父資源 ID 篩選；
+  - 交易 callback 內（含間接呼叫）不得呼叫 Redis、HTTP；
+  - 不得信任客戶端傳來的 account ID、character ID；
+  - 新 operation 的 `x-access`、`x-rate-limit` 是否合理；
+  - GUILD 資料不得送到公開房間；即時房間授權是否在資格消失時撤銷；
+  - 「存在但無權看」應回 404；
+  - 機密、個資不得出現在日誌、錯誤、事件 payload。
+- 誤判過濾指示：`.github/security-review/false-positive-filter.txt`，例如：測試檔與 fixture、只影響本機的 `APP_ENV=local` 路徑、純 DoS 類（另由限流處理）。
+
+範例（實作時以 action README 的輸入名稱為準，並把 action 固定到 commit SHA）：
+
+```yaml
+name: Security review
+on:
+  pull_request:
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  claude-security-review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@<sha>
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 2
+      - uses: anthropics/claude-code-security-review@<sha>
+        with:
+          claude-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          comment-pr: true
+          exclude-directories: internal/apigen,internal/eventgen,docs/legacy-specs
+          custom-security-scan-instructions: .github/security-review/custom-scan.txt
+          false-positive-filtering-instructions: .github/security-review/false-positive-filter.txt
+```
+
+### 4.2 本機先跑
+
+開發者（含 AI agent）在推送前可以在 Claude Code 內執行 `/security-review` 審查目前分支的變更；與 CI 使用同一份自訂指示（指示檔放 repo 內即可共用）。
+
+### 4.3 限制
+
+- **結果不決定性**：同一個 diff 可能每次結果不同，因此不設為必過的 status check。
+- **Prompt injection**：官方說明此 action 未針對 prompt injection 強化，只應審查可信任的 PR。對策：只用 `pull_request` 觸發、fork PR 不執行、在 repo 設定開啟「外部貢獻者的 workflow 需核准」。
+- **成本**：每次 PR 更新都會呼叫 API，費用隨 diff 大小變動；設定 job 逾時，並定期檢視 API 用量。
+- **只看 diff**：跨 PR 累積的設計問題看不到，由每週的 AI 探測（§6）與 L5 補足。
+- **公開 repo**：review comment 是公開的。目前上線前可接受；上線後若發現可被利用的弱點，改為只上傳結果檔（artifact）、不貼留言，並走 GitHub 私密弱點回報（Security Advisory 草稿）。
+
+### 4.4 怎麼變成「合併前一定要處理」
+
+- 開啟 branch protection 的 **Require conversation resolution before merging**：AI 審查貼出的每則留言都必須被「修正」或「回覆理由後標為已解決」才能合併。
+- 嚴重度 HIGH 的發現，修正時要附 L2 濫用測試；判定為誤判時，在留言回覆理由，必要時補進誤判過濾指示。
+
+## 5. L3：動態掃描（CI 內的臨時環境）
+
+### 5.1 臨時環境
+
+- 在 GitHub Actions runner 內用 `deploy/compose.ci.yaml` 起整套服務：PostgreSQL、Redis、`migrate up`、`seed-catalog`、`oneshort all`（CI 建出的同一個 image）。
+- `APP_ENV=local`，以便用 `POST /dev/sessions` 取得各 persona 的 session 做驗證後掃描；另外以 `APP_ENV=staging` 設定啟動一次，斷言 `/dev/*` 不存在（同 §3.3 最後一項，這裡是對真正的 image 再驗一次）。
+- 種子資料：`scripts/securityseed` 透過 HTTP API 建立 §3.1 的 persona 與資源（兩個公會、數個隊伍、密碼隊伍、申請），輸出 cookie 與資源 ID 給後續步驟。
+- 只對這個臨時環境掃描，**絕不**對 Demo 或正式環境跑主動掃描（Render、Supabase、Vercel 的服務條款與共用資源）。
+
+### 5.2 工具與觸發
+
+| 工具 | PR（必過） | 每週（排程） |
+|---|---|---|
+| Schemathesis（以 `api/openapi.yaml` 產生請求） | 每個 operation 少量範例，檢查：不得 5xx、回應符合 schema、狀態碼有在契約中宣告 | 範例數提高、啟用 stateful 測試（依 response link 串接操作） |
+| OWASP ZAP | API 被動掃描：Automation Framework 匯入 OpenAPI、以 `MemberA` 身分送出請求、只跑被動規則（安全標頭、cookie 屬性、資訊洩漏） | `zap-api-scan` 主動掃描（注入、路徑穿越等），分別以 `Anon`、`GuestA`、`MemberA` 身分各跑一次 |
+| Go fuzzing | 種子語料隨單元測試執行（`go test` 會自動跑 `testdata/fuzz` 內的語料） | 每個 fuzz 目標跑 5 分鐘：`sanitize`、攻略模板 JSON 驗證、上傳 magic bytes、角色代碼正規化 |
+| govulncheck、Trivy | （已在 L1） | 對 `master` 與最新發布的 image 重跑，抓「程式沒改但新公開的 CVE」 |
+| 例外到期檢查 | — | §2.3 |
+
+- ZAP 規則門檻寫在 `.zap/rules.tsv`（每條規則 `IGNORE`／`WARN`／`FAIL`），PR 被動掃描以 high 風險為 `FAIL`。
+- 每週排程失敗時自動開 issue（標籤 `security`），不阻擋任何 PR；但 issue 未處理前不得發版（列入發版檢查清單）。
+- PR 的動態掃描 job 目標在 10 分鐘內完成；超過時先降低 Schemathesis 範例數，不降低 L2。
+
+## 6. L4-b：AI agent 攻擊探測（自動化紅隊的探索部分）
+
+### 6.1 可行做法
+
+在 CI 的臨時環境（§5.1）內，讓 AI agent 扮演攻擊者，依威脅清單主動嘗試，輸出可重現的攻擊步驟，再由決定性步驟驗證。
+
+```text
+compose 起臨時環境 → securityseed 建 persona 與資源
+        │
+        ▼
+AI agent（Claude Code 無頭模式，Agent SDK 或 claude-code-action）
+  輸入：api/openapi.yaml、api/events.yaml、design 文件、威脅清單、persona cookie、（PR 觸發時）PR diff
+  工具：只允許「對 http://localhost:8080 送 HTTP／WebSocket 請求」的受限工具 + 唯讀原始碼
+  輸出：findings.json（每項含：類別、步驟化的請求序列、預期 vs. 實際、嚴重度）
+        │
+        ▼
+重放驗證（決定性腳本）：在全新的環境依 findings.json 重送請求，確認可重現
+        │
+        ├─ 重現成功 → 上傳結果（artifact）＋ 建立 GitHub Security Advisory 草稿（私密）
+        │              → 修補 PR 必須附 L2 回歸測試
+        └─ 無法重現 → 標為未確認，只留在 artifact
+```
+
+- 觸發：
+  - 每週排程（對 `develop` 最新版）；
+  - 手動 `workflow_dispatch`；
+  - PR 貼上 `security:redteam` 標籤時（修改 identity、session、授權、即時房間、限流的 PR 建議貼）。
+- 威脅清單：§3.3 的類別，加上「找出 L2 尚未涵蓋的變形」；PR 觸發時要求聚焦在 diff 影響的 operation。
+- 白箱優先：給 agent 原始碼與契約，比純黑箱更有效率；它的價值在於**組合多個步驟**（例如：先升級訪客、再利用舊連線的訂閱）與**找出規格沒想到的路徑**。
+- 預算控制：限制最大回合數與 job 逾時（例如 45 分鐘），每次執行記錄 token 用量。
+
+### 6.2 隔離與安全
+
+- Job 只有 `ANTHROPIC_API_KEY`，`permissions` 只給 `contents: read`；建立 Advisory 草稿由另一個只吃 `findings.json` 的 job 處理。
+- Agent 不能執行任意 shell：只開放受限的 HTTP 工具（白名單 base URL）與唯讀檔案工具。
+- 環境內不放任何真實機密；`PIN_PEPPER`、`PARTY_PASSWORD_KEYS` 用 CI 專用的隨機值。
+- 不在 fork PR、`pull_request_target` 上執行。
+- 公開 repo：findings 不貼在 PR 留言或公開 issue，只放 artifact（設定短保存期）與私密 Advisory。
+
+### 6.3 限制（為什麼不能當必過關卡）
+
+| 限制 | 影響 | 對策 |
+|---|---|---|
+| 不決定性 | 這次找到、下次可能找不到；沒找到不代表沒有 | 只作探索；確認後轉成 L2 測試 |
+| 涵蓋率無法保證 | 無法證明「所有 IDOR 都測過了」 | 涵蓋率由 L2 的契約驅動測試保證 |
+| 誤判與幻覺 | agent 可能宣稱成功但其實沒有 | 一律經重放驗證才算數 |
+| 成本與時間 | 每次數十分鐘、可觀的 token 費用 | 不每個 PR 跑；排程 + 標籤觸發 |
+| 測不到部署設定 | 臨時環境不是 Vercel／Render／Supabase；跨站 cookie、TLS、CDN、真實網域的 CORS、Supabase 對外 API 都不在範圍 | L5 真人測試涵蓋（§7） |
+| 不做 DoS 與高流量測試 | 限流的實際承受度不在範圍 | 另行規劃負載測試 |
+| Prompt injection | 回應中的資料可能誘導 agent | 環境只有我們自己的種子資料；工具受限；無寫入權限的 token |
+
+結論：**可以做，但定位是「找新問題的探索工具」**；合併關卡由 L1–L3 的決定性檢查負責。
+
+## 7. L5：真人滲透測試
+
+| 時機 | 範圍 |
+|---|---|
+| 正式上線前 | 全系統，含部署設定 |
+| 重大改版（identity、session、授權模型、新的對外入口如上傳、OAuth 提供者） | 變更範圍 + 相鄰功能 |
+| 每年至少一次 | 全系統 |
+
+L1–L4 涵蓋不到、必須由真人確認的項目：
+- 正式網域下的 cookie 屬性（`SameSite`、`Secure`）、CORS 白名單、TLS 設定、安全標頭（在 Vercel、Render、AWS 實際回應上驗證）。
+- **Supabase 對外 Data API**：確認本專案的 schema 沒有經 Supabase 的 REST／GraphQL 端點暴露（關閉 Data API，或確認暴露的 schema 不含業務資料並啟用 RLS），且 anon／service key 沒有流到前端。
+- Redis（正式環境在 EC2）只綁內網、需要密碼；EC2 security group 只開必要 port。
+- 管理後台與 moderation 流程的社交工程面、Discord OAuth 實際設定（redirect URI 白名單）。
+- 商業邏輯：配對、公會權限在真實使用情境下的濫用方式。
+
+結果處理：確認的弱點走 GitHub 私密 Advisory；修補 PR 附 L2 測試；測試報告摘要記在 `docs/security/pentest-YYYY-MM.md`（不含可直接利用的細節）。
+
+## 8. CI 規劃
+
+### 8.1 Workflow 檔案
+
+| 檔案 | 觸發 | 內容 |
+|---|---|---|
+| `.github/workflows/ci.yml`（PR #1 已有，擴充） | `pull_request`、push `develop`／`master` | 既有 [08 §6](08-testing-and-quality.md#6-ci-關卡全部通過才能合併) 關卡 + `govulncheck`、`gitleaks`、Semgrep、`actionlint`／`zizmor`、Trivy image／config（build 之後）；L2 濫用測試隨整合測試執行 |
+| `.github/workflows/codeql.yml` | `pull_request`、push、每週 | CodeQL `go`、`actions` |
+| `.github/workflows/dependency-review.yml` | `pull_request` | 相依變更審查 |
+| `.github/workflows/security-dast.yml` | `pull_request` | compose 臨時環境 → Schemathesis（PR 版）→ ZAP 被動掃描 → `APP_ENV=staging` 端點檢查 |
+| `.github/workflows/security-review.yml` | `pull_request` | Claude Code security-review |
+| `.github/workflows/security-weekly.yml` | `schedule` 每週一次、`workflow_dispatch` | ZAP 主動掃描、Schemathesis 深度、Go fuzz、對 `master` 與最新 image 重跑 govulncheck／Trivy、例外到期檢查；失敗開 issue |
+| `.github/workflows/security-redteam.yml` | `schedule` 每週、`workflow_dispatch`、PR 標籤 `security:redteam` | §6 AI 攻擊探測 + 重放驗證 |
+| `.github/dependabot.yml` | — | `gomod`、`github-actions`、`docker` 每週 |
+
+### 8.2 PR 必過清單（branch protection 的 required status checks）
+
+| # | 檢查 | 來源 |
+|---|---|---|
+| 1–7 | [08 §6](08-testing-and-quality.md#6-ci-關卡全部通過才能合併) 既有關卡（含 `gosec` 與 **L2 濫用測試**） | `ci.yml` |
+| 8 | `govulncheck` | `ci.yml` |
+| 9 | `gitleaks` | `ci.yml` |
+| 10 | Semgrep 自訂規則 | `ci.yml` |
+| 11 | `actionlint` + `zizmor` | `ci.yml` |
+| 12 | Trivy image + config | `ci.yml` |
+| 13 | CodeQL | `codeql.yml` |
+| 14 | 相依變更審查 | `dependency-review.yml` |
+| 15 | Schemathesis（PR 版） | `security-dast.yml` |
+| 16 | ZAP 被動掃描 | `security-dast.yml` |
+| 17 | 正式組態無開發端點 | `security-dast.yml` |
+
+**不是** required check，但透過設定強制處理：
+- Claude security-review：其留言受「Require conversation resolution before merging」約束（§4.4）。
+- 每週排程與 AI 探測：失敗或確認的發現開 issue／Advisory，未處理前不得發版。
+
+### 8.3 Branch protection 設定（`develop`、`master`）
+
+- Require a pull request before merging；不允許直接 push。
+- Require status checks to pass：§8.2 第 1–17 項；Require branches to be up to date。
+- Require conversation resolution before merging。
+- Do not allow bypassing（含管理員）。
+- 開啟：secret scanning、push protection、Dependabot alerts、private vulnerability reporting。
+- Actions 設定：外部貢獻者的 workflow 需核准；預設 `GITHUB_TOKEN` 權限為唯讀。
+
+### 8.4 供應鏈規則（CI 本身）
+
+- 所有第三方 action 固定到完整 commit SHA（註解標版本），由 Dependabot 更新。2025 年 `tj-actions/changed-files` 的標籤被竄改事件，就是只用版本標籤時的風險。
+- 掃描工具（Trivy、gitleaks、Semgrep、ZAP、Schemathesis）以固定版本的容器映像或附 checksum 的 binary 執行。
+- 這些 CI 工具不是 Go 相依，不受 [framework/01](01-tech-stack.md) 的依賴清單約束，但新增 CI 工具仍要在本文件登記。
+- 每個 workflow 明確寫 `permissions`，預設 `contents: read`。
+
+## 9. 導入順序
+
+不必一次到位，依投入與效益排序：
+
+1. **PR #1 合併後立即**：`govulncheck`、`gitleaks`、Trivy、`actionlint`／`zizmor`、CodeQL、dependency review、Dependabot、branch protection（§8.3）。全部是設定，幾乎不用寫程式。
+2. **Claude security-review**：加 workflow 與自訂指示檔、設定 `ANTHROPIC_API_KEY`。
+3. **L2 基礎**：`abuse.Personas`、存取矩陣、契約完整性、Origin 檢查（隨 identity 模組實作一起做）；IDOR 登記檢查在第一個有子資源的模組（party）開始時啟用。
+4. **L3 PR 版**：`compose.ci.yaml`、`securityseed`、Schemathesis、ZAP 被動掃描。
+5. **Semgrep 自訂規則**：隨對應程式碼出現時逐條加入。
+6. **每週排程**與 **AI 攻擊探測**：核心模組（identity、party、guild）完成後。
+7. **真人滲透測試**：正式上線前。
+
+## 10. 相關文件
+
+- [07 安全](07-security.md)：被驗證的規則本身
+- [08 測試與品質關卡](08-testing-and-quality.md)：測試分層與既有 CI 關卡
+- [09 設定、觀測、部署](09-operations.md)
+- [ADR-DRAFT-11](../adr/ADR-DRAFT-11-security-testing-pipeline.md)
