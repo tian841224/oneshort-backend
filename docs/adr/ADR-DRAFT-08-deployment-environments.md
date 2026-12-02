@@ -6,7 +6,7 @@
 
 ## 背景
 
-[ADR-DRAFT-04](ADR-DRAFT-04-modular-monolith-single-binary.md) 決定只維護一份正式部署描述（`deploy/compose.yaml`），且舊系統的 Render 示範部署不延續。使用者在 2026-12-02 規劃了兩個環境：一個免費的 Demo 環境（Render + Vercel），以及正式環境（AWS EC2 + Supabase）。Demo 環境需要在不違反「單一正式部署描述」的前提下存在。
+[ADR-DRAFT-04](ADR-DRAFT-04-modular-monolith-single-binary.md) 決定只維護一份正式部署描述（`deploy/compose.yaml`），且舊系統的 Render 示範部署不延續。使用者在 2026-12-02 規劃了兩個環境：一個免費的 Demo 環境（Render + Vercel），以及正式環境（Vercel + AWS EC2 + Supabase）。Demo 環境需要在不違反「單一正式部署描述」的前提下存在。
 
 ## 決策
 
