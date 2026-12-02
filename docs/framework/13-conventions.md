@@ -85,6 +85,7 @@
 ## 9. Git 與 PR
 
 - 一個 roadmap 項目 = 一個分支 = 一個 PR。
+- 同一時間只開一個 PR：一個 PR 合併前不開下一個，期間的新修改都加在開著的那個 PR 上。
 - 分支名：`feat/<階段>.<項目>-<kebab>`，例如 `feat/1.3-guest-sessions`。AI 工作階段若被指定了分支名，照指定的用。
 - commit：Conventional Commits，type 與 scope 用英文（scope 用模組名，不是模組就不加），描述與內文用台灣繁體中文，例如 `docs(party): 新增鎖順序說明`。產生碼與來源放在同一個 commit。
 - 合併 commit 也照此格式，例如 `chore: 合併 #4 整併後的文件`。

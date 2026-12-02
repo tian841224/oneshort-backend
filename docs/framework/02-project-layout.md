@@ -9,7 +9,7 @@ oneshort-backend/
 ├── AGENTS.md                      # ★ AI agent 規則入口
 ├── CLAUDE.md                      # ★ 指向 AGENTS.md
 ├── README.md                      # ★
-├── .claude/skills/oneshort-architecture/SKILL.md   # ★
+├── .claude/skills/<skill>/SKILL.md # ★ oneshort-architecture 與工作流程 skill（清單見 AGENTS.md §2）
 ├── .github/workflows/ci.yml       # ★ 產生碼差異、redocly、golangci-lint、archcheck、測試、build
 ├── .golangci.yml                  # ★ lint 設定（depguard、forbidigo 等，見 08 §5）
 ├── redocly.yaml                   # ★ OpenAPI lint 規則（x-access、tags、default 回應）

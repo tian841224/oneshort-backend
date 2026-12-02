@@ -127,3 +127,13 @@
 - **待補**：自訂網域的實際名稱（文件以 `<domain>` 表示）。
 - **repo 改名**：本 repo 由 `oneshort-server` 改名為 `oneshort-backend`，舊後端改名為 `oneshort-backend-old`；文件中的 repo 名稱、module path 與舊後端引用已更新（`go.mod` 在 Phase 0 建立時用新 module path）。
 - **下一步**：Phase 0 項目 0.1。
+
+## 2026-12-02 — 新增工作流程 skill
+
+- **分支／PR**：`claude/project-thread-apeo5q` → `develop`（tian841224/oneshort-backend#6）
+- **完成**：新增 7 個專案 skill：`git-commit`、`open-pr`、`finish-task`、`doc-sync`、`local`、`clean-comment`、`write-adr`（`.claude/skills/`）；AGENTS.md §2 加上 skill 清單，`oneshort-architecture` §4 改為引用這些 skill。
+- **未完成／已知限制**：`local`、`clean-comment` 的指令要等 Phase 0（0.1、0.6）與 1.10 建立後才能實際使用。
+- **做了哪些小型決定（已寫進文件）**：
+  - 同一時間只開一個 PR，合併前新修改都加在開著的 PR 上（AGENTS.md §9、framework/13 §9、skill `open-pr`）。
+  - `clean-comment` 的定義：清掉過時、重複或被註解掉的程式碼，並把註解改成規範要求的語言（Tian 可再調整）。
+- **下一步**：Phase 0 項目 0.1。

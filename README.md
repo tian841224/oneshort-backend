@@ -20,7 +20,7 @@ OneShort 遊戲組隊平台的新後端：以與舊後端（`oneshort-backend-ol
 
 | 你要做的事 | 先讀 |
 |---|---|
-| 任何開發工作 | [AGENTS.md](AGENTS.md) → skill [`oneshort-architecture`](.claude/skills/oneshort-architecture/SKILL.md) |
+| 任何開發工作 | [AGENTS.md](AGENTS.md) → skill [`oneshort-architecture`](.claude/skills/oneshort-architecture/SKILL.md)；工作流程 skill 清單見 AGENTS.md §2 |
 | 了解為什麼要重寫、整體決策 | [design/00-overview](docs/design/00-overview.md) |
 | 系統拓樸、模組地圖、資料所有權、鎖順序 | [design/01-system-architecture](docs/design/01-system-architecture.md) |
 | 帳號、訪客、session | [design/02-identity-and-session](docs/design/02-identity-and-session.md) |

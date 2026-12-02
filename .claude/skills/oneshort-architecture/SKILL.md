@@ -128,6 +128,8 @@ description: OneShort Server（新後端）的架構與程式框架規範。在�
 
 ## 4. 送出前審查清單（先跑 `make check`）
 
+收工流程、commit、開 PR、文件同步、ADR 的步驟分別見 skill `finish-task`、`git-commit`、`open-pr`、`doc-sync`、`write-adr`；本清單只列程式碼審查要確認的項目。
+
 - [ ] 行為有依據（design 文件的業務規則附錄或刻意變更清單），沒有自行發明
 - [ ] 檔案放在正確的模組與層；沒有違反相依表（`make lint` 通過）
 - [ ] 寫入用例只有一個交易；callback 內沒有外部 I/O；鎖順序正確
