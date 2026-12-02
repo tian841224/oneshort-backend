@@ -14,7 +14,7 @@
 | L1 靜態與供應鏈 | SAST、相依弱點、機密外洩、映像掃描、workflow 檢查 | 決定性 | 每個 PR | **是** |
 | L2 濫用情境測試（自動化紅隊的決定性部分） | 以整合測試撰寫的攻擊情境：IDOR、越權、未授權、重放、限流繞過、CSRF、session 攻擊 | 決定性 | 每個 PR（整合測試的一部分） | **是** |
 | L3 動態掃描 | CI 內用 compose 起整套服務，跑契約模糊測試（Schemathesis）與 OWASP ZAP | 大致決定性 | PR 跑輕量版；每週跑完整版 | PR 輕量版**是**；每週版開 issue |
-| L4 AI 審查與 AI 攻擊探測 | Claude Code security-review 審 PR diff；AI agent 對臨時環境做黑箱／白箱探測 | 不決定 | 審查：每個 PR；探測：每週、手動、或貼標籤的高風險 PR | 否（但必須回應，見 §4.4） |
+| L4 AI 審查與 AI 攻擊探測 | 本機 Claude Code `/security-review` 審 PR diff；AI agent 對本機臨時環境做黑箱／白箱探測。**都在本機執行，CI 不呼叫 Claude API**（2026-12-02 Tian 決定） | 不決定 | 審查：每個 PR 開立與更新前；探測：手動、高風險變更時 | 否（但發現必須處理，見 §4.3） |
 | L5 真人滲透測試 | 外部或自行進行的完整測試，含部署設定 | — | 上線前、重大改版、每年 | 上線關卡 |
 
 設計原則：
@@ -169,16 +169,15 @@ rules:
 - L4、L5 確認的發現，修補 PR 必須附對應的 L2 測試。
 - 濫用測試的期望值只能來自 [07](07-security.md)、design 文件（含各文件的業務規則附錄）；規格沒寫的行為先問使用者，不自行決定。
 
-## 4. L4-a：Claude Code security-review（每個 PR，輔助）
+## 4. L4-a：Claude Code security-review（本機，每個 PR）
+
+> 2026-12-02 Tian 決定：AI 資安審查只在本機（開 PR 前）用 Claude Code 執行，**不在 GitHub Actions 串接 Claude API**（不使用 `anthropics/claude-code-security-review` action、repo 不設 `ANTHROPIC_API_KEY`）。
 
 ### 4.1 做法
 
-使用 Anthropic 官方的 GitHub Action `anthropics/claude-code-security-review`。它在 PR 開啟或更新時讀取 diff 與相關程式碼，用 Claude 分析弱點，過濾常見誤判，並把發現以 review comment 貼在對應的程式碼行上。
+AI agent 開任何 PR 之前，**必須**先在 Claude Code 執行 `/security-review` 審查本分支相對目標分支的變更，處理完發現，並把結果寫在 PR 描述的 `## Security review` 區段；規則本身定義在 [`AGENTS.md` §10](../../AGENTS.md#10-開-pr-前的資安審查ai-agent-必做)，PR 範本見 [`.github/pull_request_template.md`](../../.github/pull_request_template.md)。人工開發者建議同樣執行。PR 開著時再推送程式碼、契約、SQL、設定或 workflow 的變更，推送前重跑並更新該區段。
 
-- Workflow：`.github/workflows/security-review.yml`，觸發 `pull_request`（**不用** `pull_request_target`）。
-- 權限：`contents: read`、`pull-requests: write`；不給其他寫入權限。
-- 機密：repo secret `ANTHROPIC_API_KEY`。fork 來的 PR 拿不到 secret，因此不會執行（目前只有 repo 擁有者開 PR，可接受）。
-- 排除目錄：產生碼與舊文件，`internal/apigen`、`internal/eventgen`、`internal/*/store/sqlcgen`。
+- 排除範圍：產生碼（`internal/apigen`、`internal/eventgen`、所有 `sqlcgen`）。
 - 自訂掃描指示：`.github/security-review/custom-scan.txt`，把 OneShort 特有、工具抓不到的規則告訴 Claude：
   - 授權判斷必須在寫入交易內、以最新資料、透過 domain policy（鐵則 6）；
   - 子資源查詢必須同時以父資源 ID 篩選；
@@ -190,52 +189,17 @@ rules:
   - 機密、個資不得出現在日誌、錯誤、事件 payload。
 - 誤判過濾指示：`.github/security-review/false-positive-filter.txt`，例如：測試檔與 fixture、只影響本機的 `APP_ENV=local` 路徑、純 DoS 類（另由限流處理）。
 
-範例（實作時以 action README 的輸入名稱為準，並把 action 固定到 commit SHA）：
+### 4.2 限制
 
-```yaml
-name: Security review
-on:
-  pull_request:
-permissions:
-  contents: read
-  pull-requests: write
-jobs:
-  claude-security-review:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@<sha>
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          fetch-depth: 2
-      - uses: anthropics/claude-code-security-review@<sha>
-        with:
-          claude-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
-          comment-pr: true
-          exclude-directories: internal/apigen,internal/eventgen
-          custom-security-scan-instructions: .github/security-review/custom-scan.txt
-          false-positive-filtering-instructions: .github/security-review/false-positive-filter.txt
-```
+- **結果不決定性**：同一個 diff 可能每次結果不同，因此只作輔助，合併關卡由 L1–L3 負責。
+- **靠流程保證有跑**：CI 不會替你跑，漏跑時只能從 PR 描述的 `## Security review` 區段發現；review PR 時要確認該區段的 commit 是最新的。
+- **只看 diff**：跨 PR 累積的設計問題看不到，由 AI 探測（§6）與 L5 補足。
 
-### 4.2 開 PR 前在本機先跑（AI agent 必做）
+### 4.3 發現的處理
 
-AI agent 開任何 PR 之前，**必須**先在 Claude Code 執行 `/security-review` 審查本分支相對目標分支的變更，處理完發現，並把結果寫在 PR 描述的 `## Security review` 區段；規則本身定義在 [`AGENTS.md` §10](../../AGENTS.md#10-開-pr-前的資安審查ai-agent-必做)，PR 範本見 [`.github/pull_request_template.md`](../../.github/pull_request_template.md)。人工開發者建議同樣執行。
-
-- 本機與 CI 使用同一份自訂指示（`.github/security-review/custom-scan.txt`），所以兩邊檢查的重點一致。
-- 本機審查讓問題在開 PR 前就修掉，CI 的審查（§4.1）則作為第二道防線，抓本機漏跑或之後才推上的變更。兩者都要做。
-
-### 4.3 限制
-
-- **結果不決定性**：同一個 diff 可能每次結果不同，因此不設為必過的 status check。
-- **Prompt injection**：官方說明此 action 未針對 prompt injection 強化，只應審查可信任的 PR。對策：只用 `pull_request` 觸發、fork PR 不執行、在 repo 設定開啟「外部貢獻者的 workflow 需核准」。
-- **成本**：每次 PR 更新都會呼叫 API，費用隨 diff 大小變動；設定 job 逾時，並定期檢視 API 用量。
-- **只看 diff**：跨 PR 累積的設計問題看不到，由每週的 AI 探測（§6）與 L5 補足。
-- **公開 repo**：review comment 是公開的。目前上線前可接受；上線後若發現可被利用的弱點，改為只上傳結果檔（artifact）、不貼留言，並走 GitHub 私密弱點回報（Security Advisory 草稿）。
-
-### 4.4 怎麼變成「合併前一定要處理」
-
-- 開啟 branch protection 的 **Require conversation resolution before merging**：AI 審查貼出的每則留言都必須被「修正」或「回覆理由後標為已解決」才能合併。
-- 嚴重度 HIGH 的發現，修正時要附 L2 濫用測試；判定為誤判時，在留言回覆理由，必要時補進誤判過濾指示。
+- 真正的問題先修正再開 PR；嚴重度 HIGH、MEDIUM 的修正要附 L2 濫用測試。
+- 判定為誤判時在 PR 的 `## Security review` 區段寫理由，必要時補進誤判過濾指示。
+- 牽涉業務規則或安全取捨、無法自行判斷的，停下來問使用者，不開 PR。
 
 ## 5. L3：動態掃描（CI 內的臨時環境）
 
@@ -262,42 +226,40 @@ AI agent 開任何 PR 之前，**必須**先在 Claude Code 執行 `/security-re
 
 ## 6. L4-b：AI agent 攻擊探測（自動化紅隊的探索部分）
 
+> 依 §4 的決定，AI 攻擊探測也**只在本機**用 Claude Code 執行，不做成呼叫 Claude API 的 GitHub Actions workflow。下文的臨時環境指本機用 compose 起的環境（與 §5.1 的 CI 臨時環境相同設定）；重放驗證腳本可以同時放進 CI。
+
 ### 6.1 可行做法
 
-在 CI 的臨時環境（§5.1）內，讓 AI agent 扮演攻擊者，依威脅清單主動嘗試，輸出可重現的攻擊步驟，再由決定性步驟驗證。
+在本機的臨時環境內，讓 AI agent 扮演攻擊者，依威脅清單主動嘗試，輸出可重現的攻擊步驟，再由決定性步驟驗證。
 
 ```text
 compose 起臨時環境 → securityseed 建 persona 與資源
         │
         ▼
-AI agent（Claude Code 無頭模式，Agent SDK 或 claude-code-action）
-  輸入：api/openapi.yaml、api/events.yaml、design 文件、威脅清單、persona cookie、（PR 觸發時）PR diff
+AI agent（本機 Claude Code）
+  輸入：api/openapi.yaml、api/events.yaml、design 文件、威脅清單、persona cookie、（針對 PR 執行時）PR diff
   工具：只允許「對 http://localhost:8080 送 HTTP／WebSocket 請求」的受限工具 + 唯讀原始碼
   輸出：findings.json（每項含：類別、步驟化的請求序列、預期 vs. 實際、嚴重度）
         │
         ▼
 重放驗證（決定性腳本）：在全新的環境依 findings.json 重送請求，確認可重現
         │
-        ├─ 重現成功 → 上傳結果（artifact）＋ 建立 GitHub Security Advisory 草稿（私密）
+        ├─ 重現成功 → 由人建立 GitHub Security Advisory 草稿（私密）
         │              → 修補 PR 必須附 L2 回歸測試
-        └─ 無法重現 → 標為未確認，只留在 artifact
+        └─ 無法重現 → 標為未確認，只留在本機
 ```
 
-- 觸發：
-  - 每週排程（對 `develop` 最新版）；
-  - 手動 `workflow_dispatch`；
-  - PR 貼上 `security:redteam` 標籤時（修改 identity、session、授權、即時房間、限流的 PR 建議貼）。
-- 威脅清單：§3.3 的類別，加上「找出 L2 尚未涵蓋的變形」；PR 觸發時要求聚焦在 diff 影響的 operation。
+- 時機：手動執行；修改 identity、session、授權、即時房間、限流的 PR 開立前建議跑一次，核心模組（identity、party、guild）完成時各跑一次。
+- 威脅清單：§3.3 的類別，加上「找出 L2 尚未涵蓋的變形」；針對某個 PR 執行時要求聚焦在 diff 影響的 operation。
 - 白箱優先：給 agent 原始碼與契約，比純黑箱更有效率；它的價值在於**組合多個步驟**（例如：先升級訪客、再利用舊連線的訂閱）與**找出規格沒想到的路徑**。
-- 預算控制：限制最大回合數與 job 逾時（例如 45 分鐘），每次執行記錄 token 用量。
+- 預算控制：限制最大回合數與執行時間（例如 45 分鐘），每次執行記錄 token 用量。
 
 ### 6.2 隔離與安全
 
-- Job 只有 `ANTHROPIC_API_KEY`，`permissions` 只給 `contents: read`；建立 Advisory 草稿由另一個只吃 `findings.json` 的 job 處理。
+- 在本機執行，不需要任何 repo secret；確認的發現由人建立私密 Advisory 草稿。
 - Agent 不能執行任意 shell：只開放受限的 HTTP 工具（白名單 base URL）與唯讀檔案工具。
-- 環境內不放任何真實機密；`PIN_PEPPER`、`PARTY_PASSWORD_KEYS` 用 CI 專用的隨機值。
-- 不在 fork PR、`pull_request_target` 上執行。
-- 公開 repo：findings 不貼在 PR 留言或公開 issue，只放 artifact（設定短保存期）與私密 Advisory。
+- 環境內不放任何真實機密；`PIN_PEPPER`、`PARTY_PASSWORD_KEYS` 用臨時環境專用的隨機值。
+- 公開 repo：findings 不貼在 PR 留言或公開 issue，只放在本機與私密 Advisory。
 
 ### 6.3 限制（為什麼不能當必過關卡）
 
@@ -306,7 +268,7 @@ AI agent（Claude Code 無頭模式，Agent SDK 或 claude-code-action）
 | 不決定性 | 這次找到、下次可能找不到；沒找到不代表沒有 | 只作探索；確認後轉成 L2 測試 |
 | 涵蓋率無法保證 | 無法證明「所有 IDOR 都測過了」 | 涵蓋率由 L2 的契約驅動測試保證 |
 | 誤判與幻覺 | agent 可能宣稱成功但其實沒有 | 一律經重放驗證才算數 |
-| 成本與時間 | 每次數十分鐘、可觀的 token 費用 | 不每個 PR 跑；排程 + 標籤觸發 |
+| 成本與時間 | 每次數十分鐘、可觀的 token 用量 | 不每個 PR 跑；只在高風險變更與里程碑手動執行 |
 | 測不到部署設定 | 臨時環境不是 Vercel／Render／Supabase；跨站 cookie、TLS、CDN、真實網域的 CORS、Supabase 對外 API 都不在範圍 | L5 真人測試涵蓋（§7） |
 | 不做 DoS 與高流量測試 | 限流的實際承受度不在範圍 | 另行規劃負載測試 |
 | Prompt injection | 回應中的資料可能誘導 agent | 環境只有我們自己的種子資料；工具受限；無寫入權限的 token |
@@ -340,9 +302,7 @@ L1–L4 涵蓋不到、必須由真人確認的項目：
 | `.github/workflows/codeql.yml` | `pull_request`、push、每週 | CodeQL `go`、`actions` |
 | `.github/workflows/dependency-review.yml` | `pull_request` | 相依變更審查 |
 | `.github/workflows/security-dast.yml` | `pull_request` | compose 臨時環境 → Schemathesis（PR 版）→ ZAP 被動掃描 → `APP_ENV=demo` 端點檢查 |
-| `.github/workflows/security-review.yml` | `pull_request` | Claude Code security-review |
 | `.github/workflows/security-weekly.yml` | `schedule` 每週一次、`workflow_dispatch` | ZAP 主動掃描、Schemathesis 深度、Go fuzz、對 `master` 與最新 image 重跑 govulncheck／Trivy、例外到期檢查；失敗開 issue |
-| `.github/workflows/security-redteam.yml` | `schedule` 每週、`workflow_dispatch`、PR 標籤 `security:redteam` | §6 AI 攻擊探測 + 重放驗證 |
 | `.github/dependabot.yml` | — | `gomod`、`github-actions`、`docker` 每週 |
 
 ### 8.2 PR 必過清單（branch protection 的 required status checks）
@@ -362,7 +322,7 @@ L1–L4 涵蓋不到、必須由真人確認的項目：
 | 17 | 正式組態無開發端點 | `security-dast.yml` |
 
 **不是** required check，但透過設定強制處理：
-- Claude security-review：其留言受「Require conversation resolution before merging」約束（§4.4）。
+- 本機 Claude security-review：結果記在 PR 描述（§4）。
 - 每週排程與 AI 探測：失敗或確認的發現開 issue／Advisory，未處理前不得發版。
 
 ### 8.3 Branch protection 設定（`develop`、`master`）
@@ -392,19 +352,19 @@ L1–L4 涵蓋不到、必須由真人確認的項目：
 | `zizmor` | `zizmorcore/zizmor-action` v0.9.2 | action 固定 SHA；`min-severity: high` | `ci.yml` `workflows` |
 | CodeQL | `github/codeql-action` v4.39.5 | `go`（autobuild）、`actions`；`security-extended` | `codeql.yml` |
 | Dependency review | `actions/dependency-review-action` v5.0.1 | `fail-on-severity: high`、授權允許清單（MIT、Apache-2.0、BSD-2/3-Clause、ISC、MPL-2.0、0BSD、Unlicense） | `dependency-review.yml` |
-| Claude security-review | `anthropics/claude-code-security-review`（main 的 commit SHA） | 需要 repo secret `ANTHROPIC_API_KEY`；fork 的 PR 不執行 | `security-review.yml` |
 | Dependabot | — | `gomod`（`/`、`/tools`）、`github-actions`、`docker`、`docker-compose`（`/deploy`），每週、目標分支 `develop` | `.github/dependabot.yml` |
 
 - 用 `go run <模組>@<版本>` 執行的 Go 工具由 Go checksum database 驗證內容，等同固定 checksum；升級時改 `ci.yml` 開頭的版本變數。
 - Docker base image（`deploy/Dockerfile`、compose、CI service container）一律固定 digest，由 Dependabot 更新。
-- §8.3 的 branch protection、secret scanning、push protection、`ANTHROPIC_API_KEY` 是 GitHub repo 設定，由 repo 擁有者在後台完成。
+- §8.3 的 branch protection、secret scanning、push protection 是 GitHub repo 設定，由 repo 擁有者在後台完成。
+- Claude security-review 不在 CI（§4），所以 repo 不需要 `ANTHROPIC_API_KEY`。
 
 ## 9. 導入順序
 
 不必一次到位，依投入與效益排序：
 
 1. **Phase 0 完成後立即**（roadmap 0.8）：`govulncheck`、`gitleaks`、Trivy、`actionlint`／`zizmor`、CodeQL、dependency review、Dependabot、branch protection（§8.3）。全部是設定，幾乎不用寫程式。
-2. **Claude security-review**：加 workflow 與自訂指示檔、設定 `ANTHROPIC_API_KEY`。
+2. **Claude security-review**：本機 `/security-review` 與自訂指示檔（`.github/security-review/`），不加 CI workflow（§4）。
 3. **L2 基礎**：`abuse.Personas`、存取矩陣、契約完整性、Origin 檢查（隨 identity 模組實作一起做）；IDOR 登記檢查在第一個有子資源的模組（party）開始時啟用。
 4. **L3 PR 版**：`compose.ci.yaml`、`securityseed`、Schemathesis、ZAP 被動掃描。
 5. **Semgrep 自訂規則**：隨對應程式碼出現時逐條加入。

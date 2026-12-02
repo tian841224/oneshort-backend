@@ -158,11 +158,12 @@
   - 0.3 testkit：`ONESHORT_TEST_POSTGRES_URL` 沒設時用本機預設、連不上就失敗；`RequireMatchesSpec`／`MatchSpec`；testkit 自己的單元測試。
   - 0.5 品質關卡：golangci-lint v2.15.0、archcheck 加上 `app/ports` 的相依規則、redocly、`ci.yml`。
   - 0.6 部署：Dockerfile（base image 固定 digest、distroless nonroot）、`compose.yaml` 改連 Supabase（不含 PostgreSQL，只有 oneshort 與 Redis，Alloy 留到 7.3）、`compose.local.yaml`、`.dockerignore`。
-  - 0.8 資安 CI：`ci.yml` 加 govulncheck、gitleaks、Trivy image／config、actionlint、zizmor；`codeql.yml`、`dependency-review.yml`、`security-review.yml`（含自訂掃描與誤判過濾指示）、`dependabot.yml`、`.gitleaks.toml`。所有 action 固定 commit SHA。
+  - 0.8 資安 CI：`ci.yml` 加 govulncheck、gitleaks、Trivy image／config、actionlint、zizmor；`codeql.yml`、`dependency-review.yml`、本機 security-review 的自訂掃描與誤判過濾指示、`dependabot.yml`、`.gitleaks.toml`。所有 action 固定 commit SHA。
 - **測試結果**：`make generate` 無差異、golangci-lint 0 issues、archcheck ok、redocly 通過（1 個 `Problem` 尚未被引用的警告，0.4 加入 operation 後消失）、單元測試與 `-race` 整合測試全過；image 建置後以 `migrate up`、`all` 冒煙測試，`/readyz` 回 ok；本機以 Trivy（image、config）、gitleaks、actionlint、zizmor 檢查無發現。govulncheck 因本機網路擋 `vuln.go.dev` 無法執行，交給 CI。
 - **未完成／已知限制**：
   - 0.4 catalog、0.7 的 catalog 部分、0.9 Demo 尚未做。
-  - branch protection、secret scanning、`ANTHROPIC_API_KEY` 要 Tian 在 GitHub 後台設定。
+  - branch protection、secret scanning、dependency graph 要 Tian 在 GitHub 後台設定。
+  - Tian 決定 Claude security-review 只在本機做：移除 CI 的 `security-review.yml`，repo 不需要 `ANTHROPIC_API_KEY`；AI 攻擊探測也改為本機執行。
   - 自訂網域未定，`environments.go` 暫用 `oneshort.invalid`。
 - **做了哪些小型決定（已寫進文件）**：
   - 設定欄位與環境變數在第一個讀取它的項目才加入（framework/09 §1）。

@@ -16,19 +16,20 @@
 2. **只有決定性的檢查可以是 required status check**：L1 全部、L2 全部、L3 的 PR 輕量版（Schemathesis、ZAP 被動掃描、正式組態無開發端點）。
 3. **自動化紅隊拆成兩半**：
    - 決定性的一半寫成 L2 濫用情境整合測試（IDOR、越權、未授權、重放、限流繞過、session 攻擊、即時房間授權），並以 `api/openapi.yaml` 驅動存取矩陣與 IDOR 登記檢查，讓新 operation 沒有濫用測試時 CI 失敗。
-   - 探索的一半由 AI agent 在 CI 臨時環境做攻擊探測（每週、手動、或 PR 標籤觸發），發現必須經決定性重放驗證，確認後轉成 L2 回歸測試。
-4. Claude Code security-review（`anthropics/claude-code-security-review`）每個 PR 都跑，但不設為 required check；以 branch protection 的「Require conversation resolution before merging」強制每則發現都被處理或回覆理由。
-5. 主動掃描與 AI 探測只對 CI 內的臨時環境執行，不對 Demo 或正式環境執行。真人滲透測試在上線前、重大改版與每年進行，並涵蓋部署設定。
+   - 探索的一半由 AI agent 在本機對臨時環境做攻擊探測（手動執行；高風險 PR 與核心模組完成時），發現必須經決定性重放驗證，確認後轉成 L2 回歸測試。
+4. Claude Code security-review 只在本機執行：開 PR 前與推送新變更前跑 `/security-review`，結果記在 PR 的 `## Security review` 區段（AGENTS.md §10）。CI 不呼叫 Claude API，repo 不設 `ANTHROPIC_API_KEY`（2026-12-02 Tian 決定）。
+5. 主動掃描只對 CI 內的臨時環境執行、AI 探測只對本機臨時環境執行，不對 Demo 或正式環境執行。真人滲透測試在上線前、重大改版與每年進行，並涵蓋部署設定。
 
 ## 考慮過的方案
 
 | 方案 | 結論 |
 |---|---|
 | A. 只用靜態掃描（gosec／CodeQL）＋相依掃描 | 拒絕：抓不到授權邏輯錯誤（IDOR、越權），而這是本系統（隊伍、公會、訪客、管理員多種角色）最主要的風險 |
-| B. AI 審查與 AI 探測設為必過關卡 | 拒絕：結果不決定性，會造成無法重現的失敗、反覆重跑，也可能因為沒找到而產生錯誤的安心感 |
+| B. AI 審查與 AI 探測設為 CI 必過關卡 | 拒絕：結果不決定性，會造成無法重現的失敗、反覆重跑，也可能因為沒找到而產生錯誤的安心感 |
 | C. 濫用情境全部手寫、不從契約檢查涵蓋 | 拒絕：新 operation 容易漏寫；契約已有 `x-access`，可以機械化產生存取矩陣並檢查 IDOR 登記 |
 | D. 對 Demo 環境跑 DAST 與 AI 探測 | 拒絕：Render／Supabase 免費方案資源共用，主動掃描可能違反服務條款或讓 Demo 停擺；臨時環境可重建、可放心攻擊 |
 | E. 本決策：決定性檢查必過＋AI 輔助並轉成測試＋定期真人測試 | 採納 |
+| F. CI 跑 `anthropics/claude-code-security-review` | 拒絕（2026-12-02 Tian 決定）：不在 CI 串接 Claude API，AI 審查改在本機做 |
 
 ## 後果
 
@@ -40,8 +41,7 @@
 **代價**
 - PR 的 CI 時間增加（動態掃描 job 目標 10 分鐘內，與既有 job 平行）。
 - 每個非公開 operation 都要登記 IDOR 情境，開發時多一步。
-- Claude API 費用（security-review 每個 PR、AI 探測每週）。
-- 公開 repo 上 AI 審查留言是公開的，上線後需改為只上傳結果。
+- AI 審查依賴開發者在本機確實執行，CI 無法強制；以 PR 範本的 `## Security review` 區段與審查者檢查補足。
 
 ## 驗證方式
 

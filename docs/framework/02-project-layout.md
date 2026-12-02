@@ -14,8 +14,7 @@ oneshort-backend/
 │   ├── workflows/ci.yml           # ★ 產生碼差異、redocly、golangci-lint、archcheck、測試、build、govulncheck、gitleaks、Trivy、actionlint／zizmor
 │   ├── workflows/codeql.yml       # ★ CodeQL（go、actions）
 │   ├── workflows/dependency-review.yml # ★ 相依變更審查
-│   ├── workflows/security-review.yml   # ★ Claude Code security-review
-│   ├── security-review/*.txt      # ★ security-review 的自訂掃描與誤判過濾指示
+│   ├── security-review/*.txt      # ★ 本機 /security-review 的自訂掃描與誤判過濾指示（CI 不跑 AI 審查）
 │   ├── dependabot.yml             # ★ gomod、github-actions、docker 每週更新
 │   └── pull_request_template.md   # ★
 ├── .gitleaks.toml                 # ★ gitleaks 規則與 allowlist（每條要寫理由）
