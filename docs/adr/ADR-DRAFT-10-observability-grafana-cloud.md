@@ -10,7 +10,7 @@
 
 ## 決策
 
-1. 所有訊號集中到同一個 Grafana Cloud stack，統一帶 `env`（`demo`、`production`）與 `service`（`frontend`、`backend`、`postgres`、`redis`）標籤；後端自己加上標籤，新增設定 `DEPLOY_ENV`。
+1. 所有訊號集中到同一個 Grafana Cloud stack，統一帶 `env`（`demo`、`production`）與 `service`（`frontend`、`backend`、`postgres`、`redis`）標籤；後端自己加上標籤，`env` 的值直接用 `APP_ENV`（2026-12-02 起 `APP_ENV` 改為 `local`、`demo`、`production`，不另設 `DEPLOY_ENV`）。
 2. 外部可用性檢查使用 Grafana Cloud Synthetic Monitoring，不另用 UptimeRobot；Demo 後端的檢查同時負責讓 Supabase 免費專案保持活躍。
 3. 後端指標：Demo 由 Grafana Cloud 代管抓取 `/metrics`（bearer token 保護），正式由 EC2 上的 Grafana Alloy 抓取。Demo 外部檢查每 5 分鐘一次，Demo 後端因此一直保持喚醒（31 天月份用 744 小時，在 750 小時免費額度內），Render workspace 只能放這一個免費服務。
 4. 後端 log：Demo 以 OpenTelemetry log bridge 從程式送出 OTLP；正式由 Alloy 讀容器 stdout。

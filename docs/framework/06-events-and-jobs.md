@@ -136,7 +136,7 @@ type Job struct {
     Name     string          // "<模組>.<kebab-case>"，scheduler.New 會檢查格式
     Every    time.Duration   // interval 工作；與 Cron 二擇一
     Cron     string          // cron 工作，標準 5 欄位，例如 "0 8 * * 4"
-    Location *time.Location  // cron 工作必填；一律傳 config 的 GameLocation()（GAME_TIMEZONE）
+    Location *time.Location  // cron 工作必填；一律傳 gamecalendar.Location（Asia/Taipei 常數）
     CatchUp  func(now, missed time.Time) bool // cron 工作錯過的時點要不要補跑；nil = 不補跑
     Run      func(ctx context.Context, scheduledFor time.Time) error
 }
@@ -160,12 +160,12 @@ type Job struct {
 | `party.password-grant-retention` | 每 1 小時（刪除過期的密碼檢視授權） | party |
 | `identity.guest-expiry` | 每 5 分鐘 | identity |
 | `identity.guest-purge` | 每 1 小時 | identity |
-| `identity.session-purge` | 每日 04:00（`GAME_TIMEZONE`） | identity |
+| `identity.session-purge` | 每日 04:00（遊戲時區） | identity |
 | `identity.auth-cleanup` | 每 1 小時（刪除過期的 `merge_intents`，以及視窗與鎖定都已結束的 `auth_throttles`） | identity |
-| `guild.weekly-match` | 週四 08:00（`GAME_TIMEZONE`），週期開始前可補跑 | guild |
+| `guild.weekly-match` | 週四 08:00（遊戲時區），週期開始前可補跑 | guild |
 | `messaging.chat-retention` | 每 10 分鐘 | messaging |
 | `messaging.notification-retention` | 每 1 小時（刪除建立超過 7 天的通知） | messaging |
-| `stats.daily-snapshot` | 每日 00:00:30（`GAME_TIMEZONE`），當日可補跑 | stats |
+| `stats.daily-snapshot` | 每日 00:00:30（遊戲時區），當日可補跑 | stats |
 | `stats.online-broadcast` | 每 10 秒（數字沒變不送） | stats |
 | `platform.outbox-dispatch` | 持續（LISTEN + 1 秒輪詢）。Phase 0 的 scheduler 只有 interval 與 cron 兩種；常駐工作類型在 Phase 2 項目 2.1 加入 | platform |
 | `platform.outbox-retention` | 每日 | platform |

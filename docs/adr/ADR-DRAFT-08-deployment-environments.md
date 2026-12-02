@@ -10,7 +10,7 @@
 
 ## 決策
 
-1. **兩個環境，同一個 image**：Demo 與正式環境跑同一個 `oneshort` image，差異只在環境變數。
+1. **兩個環境，同一個 image**：Demo 與正式環境跑同一個 `oneshort` image，差異只在 `APP_ENV` 選到的環境設定（見 framework/09 §1）與各環境的機密。
 2. **Demo 環境（免費）**：前端 Vercel；後端 Render 免費 Web Service（`oneshort all` ×1）；PostgreSQL 用 Supabase 免費專案（不用 Render 免費 Postgres，因其建立 30 天後到期）；Redis 用 Render 免費 Key Value。資料可拋棄、不承諾可用性。
 3. **正式環境**：前端 Vercel；後端與 Redis 在 AWS EC2，以 `deploy/compose.yaml` 部署；PostgreSQL 用 Supabase（compose 不含資料庫）。
 4. **`deploy/compose.yaml` 仍是唯一的正式部署描述**。Demo 的 Render 設定只描述 Demo，不得被當作正式部署，也不得與 compose 互相矛盾。本條修正 ADR-DRAFT-04 第 5 點「舊系統的 Render 示範部署不延續」的範圍：不延續的是舊系統的部署描述，Demo 用途的 Render 環境允許存在。

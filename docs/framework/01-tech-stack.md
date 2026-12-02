@@ -31,7 +31,7 @@
 | 日誌 | 標準庫 `log/slog`（JSON handler） | 不用 zap、logrus；禁止全域 logger 以外的初始化方式 |
 | 指標 | `github.com/prometheus/client_golang` | |
 | 追蹤 | OpenTelemetry Go SDK + `otelhttp` | pgx 透過 tracer hook 接入 |
-| OTLP log（Demo 用） | `go.opentelemetry.io/contrib/bridges/otelslog` + `go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp` | 只在 `OTEL_LOGS_EXPORTER=otlp` 時啟用；見 [11](11-observability.md)、ADR-DRAFT-10 |
+| OTLP log（Demo 用） | `go.opentelemetry.io/contrib/bridges/otelslog` + `go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp` | 只在環境設定 `OTel.LogsOTLP` 為 true（Demo）時啟用；見 [11](11-observability.md)、ADR-DRAFT-10 |
 | 測試斷言 | 標準庫 `testing` + `github.com/stretchr/testify/require` | 不用 `assert`（失敗要立即停止） |
 | 整合測試資料庫 | 真的 PostgreSQL，由環境變數 `ONESHORT_TEST_POSTGRES_URL` 指定；`internal/testkit` 以模板資料庫為每個測試複製一個乾淨的庫 | 不用 testcontainers：CI 用 service container，本機用 `make db-start` 或 compose，沒有 Docker 也能跑。Redis 測試（Phase 2 起）比照辦理，用 `ONESHORT_TEST_REDIS_URL` |
 

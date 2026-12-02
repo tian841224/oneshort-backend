@@ -13,7 +13,7 @@
 
 | 標籤 | 值 | 說明 |
 |---|---|---|
-| `env` | `demo`、`production` | 來自後端設定 `DEPLOY_ENV`（見 [09 §1](09-operations.md#1-設定internalplatformconfig)）；其他來源由收集端補上 |
+| `env` | `demo`、`production` | 來自後端的 `APP_ENV`（見 [09 §1](09-operations.md#1-設定internalplatformconfig)）；其他來源由收集端補上 |
 | `service` | `frontend`、`backend`、`postgres`、`redis` | 服務名稱，固定這四個值 |
 
 - **後端自己加上標籤**，不依賴收集端：

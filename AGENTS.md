@@ -70,7 +70,7 @@ OneShort 遊戲組隊平台的後端：Go 模組化單體，PostgreSQL 是唯一
 10. **純文字原樣儲存**，長度以字元數計；只有 `_html` 欄位做白名單清洗。
 11. **能用資料庫約束表達的不變量一定用約束**；約束要明確命名。
 12. **錯誤一律 `apperr`**，不回傳內部錯誤訊息；新錯誤碼登記在契約。
-13. **時間只能來自注入的 clock**；「每日／每週」只能透過 `kernel/gamecalendar`（`GAME_TIMEZONE`）。
+13. **時間只能來自注入的 clock**；「每日／每週」只能透過 `kernel/gamecalendar`（遊戲時區固定 `Asia/Taipei`，是程式常數）。
 14. **不得引入未列於 [framework/01](docs/framework/01-tech-stack.md) 的依賴**；不用 ORM、不在驅動層 mock 資料庫（sqlmock、miniredis、redismock）；單元測試在介面層用手寫 fake，資料庫行為用真的 PostgreSQL 整合測試（由 `ONESHORT_TEST_POSTGRES_URL` 指定）。
 15. **業務行為與 design 文件的業務規則附錄不同時，必須已列在 design/08 刻意變更清單**；否則照附錄。附錄只記舊系統的業務邏輯，新系統只需業務邏輯一致，**不必沿用舊系統的程式設計**（資料結構、快取、鎖、補償、流程）；實作方式依 design、framework 與 ADR。
 

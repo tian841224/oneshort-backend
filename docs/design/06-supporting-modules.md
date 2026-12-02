@@ -58,15 +58,15 @@ catalog 對其他模組的公開介面（`internal/catalog` 根套件）：
 
 ### 3.1 Telegram 機器人
 
-- `POST /api/v3/webhooks/telegram`：驗 `X-Telegram-Bot-Api-Secret-Token`（常數時間比較）→ 檢查允許的 chat ID → `telegram_updates` 去重 → 解析指令 → 以設定的系統管理員帳號呼叫 moderation 的用例 → 立即回 200，回覆訊息由背景 goroutine 送出（有逾時）。
-- 指令表沿用舊 `admin.md`。Bot token 未設定時用 noop sender。
+- `POST /api/v3/webhooks/telegram`：驗 `X-Telegram-Bot-Api-Secret-Token`（常數時間比較）→ 檢查允許的 chat ID → `telegram_updates` 去重 → 解析指令 → 以系統管理員帳號（migration 建立的固定 UUID 帳號，UUID 是程式常數）呼叫 moderation 的用例 → 立即回 200，回覆訊息由背景 goroutine 送出（有逾時）。
+- 指令表沿用舊 `admin.md`。`TELEGRAM_BOT_TOKEN` 未設定時視為停用，用 noop sender，webhook 回 404。
 - 外部 HTTP 呼叫封裝在 `internal/moderation/telegram`（adapter），測試用 fake。
 
 ## 4. stats（統計）
 
 - 在線人數：stats 實作 platform 定義的 `realtime.PresenceTracker`；gateway 在連線建立與每次 pong 時呼叫它，在 Redis ZSET 登記或續租租約（score = 到期時間）；在線數 = 未過期租約數（是連線數，不是不重複使用者數，沿用舊定義）。
 - 請求計數與峰值：Redis 計數器（可遺失）。
-- 每日快照：`stats.daily-snapshot` 工作在 `GAME_TIMEZONE` 的 00:00:30 寫入 `stats.daily_stats`（舊系統用程序本地時區，與預熱工作的時區不一致，這裡統一修正）。
+- 每日快照：`stats.daily-snapshot` 工作在遊戲時區的 00:00:30 寫入 `stats.daily_stats`（舊系統用程序本地時區，與預熱工作的時區不一致，這裡統一修正）。
 - `stats.online-broadcast` 每 10 秒把在線數 PUBLISH 到 `broadcast`（不經 outbox），**數字和上次送出的一樣就不送**（已確認 Q20，刻意變更 C42）。連線增減時不立即廣播。
 - API：`GET /stats/online`、`GET /stats/summary`。
 

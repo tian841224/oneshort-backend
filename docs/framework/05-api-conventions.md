@@ -110,7 +110,7 @@ type Error struct {
 
 - 身分只來自 `oneshort_session` cookie。不支援 `Authorization: Bearer`（只有 `/metrics` 用 bearer token）。
 - 所有非 GET／HEAD／OPTIONS 請求必須帶白名單內的 `Origin`，否則 403 `ACCESS_ORIGIN_REJECTED`——這是 CSRF 的主要防線（cookie 可能是 `SameSite=None`）。
-- CORS：`Access-Control-Allow-Credentials: true`，允許的 origin 由 `HTTP_ALLOWED_ORIGINS` 設定。
+- CORS：`Access-Control-Allow-Credentials: true`，允許的 origin 由環境設定 `HTTP.AllowedOrigins` 決定（見 [09 §1](09-operations.md#1-設定internalplatformconfig)）。
 - `X-Oneshort-Session: changed`（取代舊 `X-Oneshort-Guest-Session`）**只在 session token 換發（登入、建立訪客、升級、合併）或清除（登出）時**加上，前端據此重建 WebSocket。滑動延展時重設 cookie 期限**不**加這個標頭（token 沒變，連線不需要重建）。
 
 ## 7. 存取等級（`x-access`）

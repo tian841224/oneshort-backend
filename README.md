@@ -14,7 +14,7 @@ OneShort 遊戲組隊平台的新後端：以與舊後端（`oneshort-backend-ol
 | HTTP API 前綴 | `/api/v3` | 與舊系統 `/api/v2` 區隔，方便切換期並存 |
 | WebSocket | `/ws` | |
 | Session cookie | `oneshort_session` | |
-| 遊戲時區設定 | `GAME_TIMEZONE`，預設 `Asia/Taipei` | 所有「每日／每週」計算的唯一時區來源 |
+| 遊戲時區 | `Asia/Taipei`（`kernel/gamecalendar` 的程式常數） | 所有「每日／每週」計算的唯一時區來源 |
 
 ## 文件地圖
 

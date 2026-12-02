@@ -12,11 +12,10 @@
 | 後端（`oneshort` image） | Render 免費 Web Service | AWS EC2 |
 | PostgreSQL | Supabase 免費專案 | Supabase |
 | Redis | Render 免費 Key Value | AWS EC2（與後端同機） |
-| `APP_ENV` | `staging` | `production` |
-| `DEPLOY_ENV`（監控標籤 `env`） | `demo` | `production` |
+| `APP_ENV`（也是監控標籤 `env`） | `demo` | `production` |
 | 監控 | Grafana Cloud（見 [11](11-observability.md)） | Grafana Cloud（見 [11](11-observability.md)） |
 
-兩個環境使用**同一個 image、同一份程式碼**，差異只在環境變數（見 [09 §1](09-operations.md#1-設定internalplatformconfig)）。業務與安全參數是程式常數，不因環境改變。
+兩個環境使用**同一個 image、同一份程式碼**，差異只在 `APP_ENV` 選到的環境設定，以及各環境自己的連線字串與機密（見 [09 §1](09-operations.md#1-設定internalplatformconfig)）。業務與安全參數是程式常數，不因環境改變。
 
 ## 2. Demo 環境（免費）
 
@@ -120,19 +119,19 @@ Demo 也使用自訂網域，規則見 [§5](#5-網域與-cookie)。
 
 | 用途 | 條數 |
 |---|---|
-| 連線池 | `DB_MAX_CONNS` |
+| 連線池 | 環境設定 `DB.MaxConns` |
 | worker 的 advisory lock 選主 | 1（`worker`、`all`） |
 | outbox 派送者的 `LISTEN` | 1（只在 leader） |
 | 手動或 CI 執行 `migrate`、`seed-catalog`、`import-legacy` | 執行期間約 1–2 |
 
 規則：所有程序的總和 ≤ pool size × 0.8。
 
-| 環境 | 部署 | 建議 `DB_MAX_CONNS` | 備註 |
+| 環境 | 部署 | `DB.MaxConns` | 備註 |
 |---|---|---|---|
-| Demo | `oneshort all` ×1 | 8 | 使用預設 pool size 15：8 + 選主 1 + LISTEN 1 + migrate 2 = 12 ≤ 15 × 0.8。若在後台把 pool size 調到 30，可改用 `DB_MAX_CONNS=20`（20 + 1 + 1 + 2 = 24 ≤ 24）；pool size 不要超過 `max_connections` 60 的 80%（48） |
+| Demo | `oneshort all` ×1 | 8 | 使用預設 pool size 15：8 + 選主 1 + LISTEN 1 + migrate 2 = 12 ≤ 15 × 0.8。若在後台把 pool size 調到 30，可改成 20（20 + 1 + 1 + 2 = 24 ≤ 24）；pool size 不要超過 `max_connections` 60 的 80%（48） |
 | 正式 | `oneshort all` ×1 | 依選定方案的 pool size 計算 | 拆成 `api` ×N + `worker` ×2 時，N 個 api 加 2 個 worker 一起計算 |
 
-部署前到 Supabase 後台確認 pool size 與 `DB_MAX_CONNS` 一致，有調整時更新本表。指標 `db_pool_*` 與「資料庫連線池吃緊」告警（[11 §6](11-observability.md#6-告警規則grafana-alerting--telegram)）用來觀察。
+部署前到 Supabase 後台確認 pool size 與該環境的 `DB.MaxConns` 一致，有調整時同時更新環境設定與本表。指標 `db_pool_*` 與「資料庫連線池吃緊」告警（[11 §6](11-observability.md#6-告警規則grafana-alerting--telegram)）用來觀察。
 
 ### 3.5 備份
 
@@ -155,7 +154,7 @@ Demo 也使用自訂網域，規則見 [§5](#5-網域與-cookie)。
 
 **為什麼**：`*.vercel.app` 與 `*.onrender.com` 都在 Public Suffix List 上，彼此是不同 site，session cookie 會變成第三方 cookie。Safari（以及 iOS 上所有瀏覽器）預設封鎖第三方 cookie：登入後拿不到 session、WebSocket 握手不帶 cookie、Discord OAuth 的 state／PKCE cookie 設不進去。前後端同站後這些都不是問題。
 
-| 環境 | 前端（Vercel） | 後端 | `SESSION_COOKIE_SAMESITE` | `HTTP_ALLOWED_ORIGINS` |
+| 環境 | 前端（Vercel） | 後端 | Cookie `SameSite` | `HTTP.AllowedOrigins` |
 |---|---|---|---|---|
 | Demo | `demo.<domain>` | `demo-api.<domain>`（Render 自訂網域） | `Lax` | `https://demo.<domain>` |
 | 正式 | `app.<domain>` | `api.<domain>`（EC2 的反向代理） | `Lax` | `https://app.<domain>` |
@@ -165,15 +164,15 @@ Demo 也使用自訂網域，規則見 [§5](#5-網域與-cookie)。
 - Session cookie **不設 `Domain` 屬性**（host-only），只送回發出它的後端主機，Demo 與正式的 cookie 不會互相混用。
 - Demo 與正式同屬一個 site，`SameSite` 擋不住兩者之間的請求；CSRF 防線是 Origin 白名單（[07 §5](07-security.md#5-csrf-與-cors)），每個環境只列自己的前端網域。
 - Vercel 的 preview 網域不列入白名單；需要預覽時接 Demo 後端並在 preview 環境變數改用 Demo 網域，或接受 preview 無法登入。
-- Discord 開發者後台的 redirect URI 要分別登記兩個環境的後端網域（`https://demo-api.<domain>/api/v3/auth/discord/callback`、`https://api.<domain>/api/v3/auth/discord/callback`）。
+- 兩個環境共用同一個 Discord app（`Discord.ClientID` 相同，`Discord.RedirectURL` 寫在各環境設定）；開發者後台的 redirect URI 要分別登記兩個環境的後端網域（`https://demo-api.<domain>/api/v3/auth/discord/callback`、`https://api.<domain>/api/v3/auth/discord/callback`）。
 - 前端以 `https://<後端網域>/api/v3` 與 `wss://<後端網域>/ws` 連線，`fetch` 帶 `credentials: 'include'`。
 - 本機開發：前後端都用 `localhost`（不同 port 仍是同站），`SameSite=Lax`。
 
 ### 5.1 來源 IP
 
-限流與 PIN 節流依來源 IP 計算（[07 §6](07-security.md#6-限流platformratelimit)），每個環境要設定正確的代理層數，否則所有人會共用同一個 IP（限流互相干擾），或 IP 可以被偽造：
+限流與 PIN 節流依來源 IP 計算（[07 §6](07-security.md#6-限流platformratelimit)），每個環境的設定要寫對代理層數（local 為 0），否則所有人會共用同一個 IP（限流互相干擾），或 IP 可以被偽造：
 
 | 環境 | 設定 | 說明 |
 |---|---|---|
-| Demo（Render） | `HTTP_TRUSTED_PROXY_HOPS=1` | Render 的負載平衡器把真實 IP 加在 `X-Forwarded-For` 最右邊；部署後以實測確認 |
-| 正式（EC2） | `HTTP_TRUSTED_PROXY_HOPS=1` | 同機反向代理（或 AWS 負載平衡器）加一層；若前面再加 CDN，層數要跟著改 |
+| Demo（Render） | `HTTP.TrustedProxyHops = 1` | Render 的負載平衡器把真實 IP 加在 `X-Forwarded-For` 最右邊；部署後以實測確認 |
+| 正式（EC2） | `HTTP.TrustedProxyHops = 1` | 同機反向代理（或 AWS 負載平衡器）加一層；若前面再加 CDN，層數要跟著改 |

@@ -2,24 +2,49 @@
 
 ## 1. 設定（`internal/platform/config`）
 
-- 全部來自環境變數，啟動時解析進一個型別化 struct 並驗證；任何不合法的設定讓程序啟動失敗（不要執行到一半才發現）。
-- `APP_ENV`：`local`、`test`、`staging`、`production`。只有 `local` 允許開發端點（`/dev/*`）。`oneshort seed`（示範資料）允許 `APP_ENV=local`，以及 `APP_ENV=staging` 且 `DEPLOY_ENV=demo`（Demo 環境，2026-12-02 Tian 確認）；其他組合（含正式環境與用真實資料演練的 staging）一律拒絕。
-- 本機用 `.env.local`（不提交）；`.env.example` 列出所有變數與說明。
+設定分三類（2026-12-02 Tian 確認）。原則：**只有機密、連線字串和不能進公開 repo 的值用環境變數**；其他依環境不同但很少改的值寫在 repo 的環境設定表；不因環境改變的值是程式常數。
 
-| 區塊 | 變數 | 預設 |
+- 啟動時讀 `APP_ENV` 選出環境設定，再讀環境變數，組成一個型別化 struct 並驗證；任何不合法的設定讓程序啟動失敗（不要執行到一半才發現）。
+- `APP_ENV`：`local`、`demo`、`production`，同時是監控標籤 `env` 的值（見 [11 §2](11-observability.md#2-統一標籤所有訊號都必須帶)）。不認得的值一律啟動失敗。只有 `local` 註冊開發端點（`/dev/*`）。`oneshort seed`（示範資料）只允許 `local` 與 `demo`（2026-12-02 Tian 確認），`production` 一律拒絕。
+- 本機用 `.env.local`（不提交）；`.env.example` 列出下表 §1.1 的所有變數與說明。
+
+### 1.1 環境變數（機密與連線字串）
+
+| 變數 | 說明 | `local` 可省略 |
 |---|---|---|
-| 一般 | `APP_ENV`、`HTTP_ADDR`、`GAME_TIMEZONE` | —、`:8080`、`Asia/Taipei` |
-| 部署環境標籤 | `DEPLOY_ENV`（`local`、`demo`、`production`；監控標籤 `env` 的值，見 [11 §2](11-observability.md#2-統一標籤所有訊號都必須帶)） | `local`；`APP_ENV` 為 `staging`、`production` 時必填（Phase 7 監控接入時實作） |
-| HTTP | `HTTP_ALLOWED_ORIGINS`、`HTTP_TRUSTED_PROXIES`、`HTTP_TRUSTED_PROXY_HOPS`（後兩者擇一，見 [07 §6](07-security.md#6-限流platformratelimit)） | 空、空、`0` |
-| 資料庫 | `DB_URL`、`DB_MAX_CONNS` | —、`20` |
-| Redis | `REDIS_URL` | — |
-| Session | `SESSION_COOKIE_SAMESITE` | `Lax`（Demo 與正式都使用同站的自訂網域，見 [10 §5](10-deployment-environments.md#5-網域與-cookie)；`None` 只保留給無法同站的特殊情況） |
-| 機密 | 見 [07 §7](07-security.md#7-機密與加密) | — |
-| Discord | `DISCORD_CLIENT_ID`、`DISCORD_REDIRECT_URL` | — |
-| Telegram | `TELEGRAM_ENABLED`、`TELEGRAM_ALLOWED_CHAT_IDS`、`TELEGRAM_SYSTEM_ADMIN_ACCOUNT_ID` | `false` |
-| 觀測 | `LOG_LEVEL`、`METRICS_BEARER_TOKEN`、`OTEL_EXPORTER_OTLP_ENDPOINT`、`OTEL_EXPORTER_OTLP_HEADERS`（機密）、`OTEL_LOGS_EXPORTER`（`otlp` = log 也以 OTLP 送出，只在 Demo 啟用） | `info`、local／test 以外必填、空 = 不送追蹤、空、空 = log 只輸出 stdout |
+| `APP_ENV` | 選擇環境設定（§1.2） | 否 |
+| `DB_URL`、`REDIS_URL` | 連線字串（含密碼） | 否 |
+| `PIN_PEPPER`、`PARTY_PASSWORD_KEYS`、`DISCORD_CLIENT_SECRET` | 見 [07 §7](07-security.md#7-機密與加密) | 否 |
+| `TELEGRAM_BOT_TOKEN`、`TELEGRAM_WEBHOOK_SECRET` | 沒設 `TELEGRAM_BOT_TOKEN` 就是停用 Telegram（noop sender，webhook 回 404）；設了 token 時另外兩個 Telegram 變數必填 | 是 |
+| `TELEGRAM_ALLOWED_CHAT_IDS` | 允許下指令的管理員群組 ID，逗號分隔。不是機密，但 repo 公開，不寫進 repo | 是 |
+| `METRICS_BEARER_TOKEN` | 保護 `/metrics` | 是 |
+| `OTEL_EXPORTER_OTLP_HEADERS` | Grafana Cloud OTLP 驗證 | 是（沒設時不送 OTLP） |
 
-**環境變數只用於「部署相關」**：位址、連線字串、機密、外部服務設定、cookie 的 SameSite、日誌與追蹤。**業務與安全參數一律是程式常數**，不做成環境變數，避免不同環境行為不一致；需要調整就改程式並走 review。包括：
+整合測試另外用 `ONESHORT_TEST_POSTGRES_URL`、`ONESHORT_TEST_REDIS_URL`，見 [08 §3](08-testing-and-quality.md)。
+
+### 1.2 環境設定表（依 `APP_ENV`，寫在程式裡）
+
+- 位置：`internal/platform/config/environments.go`，一個以 `APP_ENV` 為 key 的 Go 設定表，編譯時檢查型別，不另加 YAML 等依賴。
+- **不能被環境變數覆寫**，要改就改這個檔案並走 PR，repo 裡看到的就是各環境實際在跑的設定。
+- **結構裡不得有機密欄位**（機密只走 §1.1）；這個檔案會進公開 repo。
+- 新增欄位時三個環境都要給值；測試檢查每個環境的設定都能通過驗證。
+
+| 欄位 | `local` | `demo` | `production` |
+|---|---|---|---|
+| `DB.MaxConns` | 20 | 8 | 依 Supabase 方案的 pool size 計算（[10 §3.4](10-deployment-environments.md)） |
+| `HTTP.AllowedOrigins` | `http://localhost:3000` | `https://demo.<domain>` | `https://app.<domain>` |
+| `HTTP.TrustedProxyHops` | 0 | 1 | 1 |
+| `Discord.ClientID` | 同一個 Discord app 的 client ID（公開值） | 同左 | 同左 |
+| `Discord.RedirectURL` | `http://localhost:8080/api/v3/auth/discord/callback` | `https://demo-api.<domain>/api/v3/auth/discord/callback` | `https://api.<domain>/api/v3/auth/discord/callback` |
+| `Log.Level` | `debug` | `info` | `info` |
+| `OTel.Endpoint` | 空（不送追蹤） | Grafana Cloud OTLP 端點 | 同左 |
+| `OTel.LogsOTLP` | false | true（log 也以 OTLP 送出，見 [11](11-observability.md)） | false（由 Alloy 收 stdout） |
+
+各環境的網域與代理層數為什麼這樣設，見 [10 §5](10-deployment-environments.md#5-網域與-cookie)。
+
+### 1.3 程式常數
+
+不因環境改變的值，包括**業務與安全參數**，一律是程式常數，不放環境變數也不放環境設定表，避免不同環境行為不一致；需要調整就改程式並走 review。包括：
 
 | 常數 | 值 | 定義位置 |
 |---|---|---|
@@ -32,10 +57,14 @@
 | outbox 過期門檻、保留期 | 2 分鐘、3 天 | `internal/platform/outbox` |
 | 交易逾時 | 5 秒 | `internal/platform/db` |
 | 請求本文上限 | 1 MiB（`MaxBodyBytes`） | `internal/app/http.go` |
+| HTTP 監聽位址 | `:8080` | `internal/platform/config` |
+| 遊戲時區（所有「每日／每週」計算） | `Asia/Taipei` | `internal/kernel/gamecalendar` |
+| Session cookie `SameSite` | `Lax`（各環境前後端同站，見 [10 §5](10-deployment-environments.md#5-網域與-cookie)） | `internal/identity` |
+| Telegram 指令使用的系統管理員帳號 | migration 建立的固定 UUID | `internal/moderation` |
 
 ## 2. 日誌（slog JSON）
 
-- 根 logger 一律帶 `env`（`DEPLOY_ENV`）與 `service="backend"` 欄位。
+- 根 logger 一律帶 `env`（`APP_ENV`）與 `service="backend"` 欄位。
 
 - 每個 request 一筆 access log：`request_id`、`method`、`route`（路由樣板，不是實際路徑）、`status`、`duration_ms`、`account_id`（有的話）。
 - 錯誤日誌：`request_id`、`code`、`error`（完整 cause 鏈）。

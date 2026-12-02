@@ -18,7 +18,7 @@ description: 在 OneShort Server repo 改了業務規則、API、資料表、事
 | 排程工作 | `docs/framework/06-events-and-jobs.md` §4.3 工作清單 |
 | 刻意偏離舊行為 | `docs/design/08-intentional-changes-and-migration.md` 刻意變更清單（**需使用者同意**） |
 | 業務規則確認或改變 | 對應 design 文件（含附錄）；若是 design/00 §5 的待確認事項，結論寫進設計文件並從 §5 刪除 |
-| 設定、環境變數 | `docs/framework/09-operations.md` §1、`.env.example` |
+| 設定、環境變數 | `docs/framework/09-operations.md` §1、`.env.example`、`internal/platform/config` 的環境設定 |
 | 部署、監控 | `docs/framework/10-deployment-environments.md`、`11-observability.md` |
 | 規則、流程、慣例 | `AGENTS.md`、`docs/framework/13-conventions.md`，以及引用到它的 skill（`.claude/skills/*/SKILL.md`） |
 | 架構取捨 | `docs/adr/`（見 skill `write-adr`） |

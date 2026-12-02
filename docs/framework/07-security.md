@@ -73,7 +73,7 @@ func From(ctx context.Context) Principal
 | `Content-Security-Policy` | `default-src 'none'; frame-ancestors 'none'`（API 只回 JSON，不需要載入任何資源） |
 | `X-Content-Type-Options` | `nosniff` |
 | `Referrer-Policy` | `no-referrer` |
-| `Strict-Transport-Security` | `max-age=31536000`（只在 `staging`、`production`） |
+| `Strict-Transport-Security` | `max-age=31536000`（只在 `demo`、`production`） |
 | `Cross-Origin-Resource-Policy` | `same-site` |
 
 前端（oneshort-frontend）要遵守的規則，後端無法替它保證，列在這裡讓兩邊一致：
@@ -87,7 +87,7 @@ func From(ctx context.Context) Principal
 
 - 演算法：GCRA，Redis Lua 實作；Redis 錯誤時退回單機記憶體限流（每實例各自計算），並記指標。
 - Key：有 session 用 `account_id`，沒有用 client IP。**例外**：數值欄寫「（IP）」的類別（`login`、`guest_create`、`bug_report`）一律以 client IP 為 key，不論有沒有 session（訪客帳號很便宜，不能讓每個訪客各有一份額度）。
-- Client IP：`HTTP_TRUSTED_PROXY_HOPS`（前面有幾層會附加 `X-Forwarded-For` 的代理）大於 0 時，取 `X-Forwarded-For` 右數第 N 個位址；設 `HTTP_TRUSTED_PROXIES`（CIDR 清單）時，只在直接連線來自清單內才採信，並取最右邊第一個不屬於清單的位址；兩者都沒設時用 TCP 連線位址。兩者不可同時設定（啟動時檢查）。IPv6 一律以 /64 前綴當 key。各環境的設定值見 [10 §5.1](10-deployment-environments.md#51-來源-ip)。
+- Client IP：環境設定 `HTTP.TrustedProxyHops`（前面有幾層會附加 `X-Forwarded-For` 的代理）大於 0 時，取 `X-Forwarded-For` 右數第 N 個位址；為 0 時用 TCP 連線位址。IPv6 一律以 /64 前綴當 key。各環境的設定值見 [10 §5.1](10-deployment-environments.md#51-來源-ip)。
 
 數值是 `platform/ratelimit` 內的程式常數（不做成環境變數，見 [09 §1](09-operations.md#1-設定internalplatformconfig)）；本表是唯一定義，其他文件只引用類別名稱。
 
@@ -128,5 +128,5 @@ func From(ctx context.Context) Principal
 
 ## 9. 開發用端點
 
-- `POST /dev/sessions` 只在 `APP_ENV=local` 時註冊；`APP_ENV` 為 `production` 或 `staging` 時啟動檢查會拒絕任何 `DEV_*` 設定。
+- `POST /dev/sessions` 只在 `APP_ENV=local` 時註冊；`APP_ENV` 不是 `local` 時不註冊任何開發端點。
 - `/debug/pprof` 預設不註冊；需要時以獨立 port 且只綁 localhost。

@@ -131,7 +131,7 @@ func InTx(ctx context.Context) bool
 
 | 設定 | 預設 | 說明 |
 |---|---|---|
-| `DB_MAX_CONNS` | 每程序 20 | 所有程序總和（含下面兩條專用連線）≤ 資料庫可用連線上限 × 0.8。使用 Supabase session pooler 時，上限是專案的 **pool size**，不是 `max_connections`；各環境的預算見 [10 §3.4](10-deployment-environments.md#34-連線預算) |
+| 環境設定 `DB.MaxConns` | 每程序，local 20 | 所有程序總和（含下面兩條專用連線）≤ 資料庫可用連線上限 × 0.8。使用 Supabase session pooler 時，上限是專案的 **pool size**，不是 `max_connections`；各環境的預算見 [10 §3.4](10-deployment-environments.md#34-連線預算) |
 | `statement_timeout` | 5s | 連線層設定 |
 | `idle_in_transaction_session_timeout` | 10s | |
 | worker 的 advisory lock | 獨立的一條長連線 | 不佔用 pool，但佔用資料庫連線上限 |
