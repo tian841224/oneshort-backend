@@ -104,7 +104,7 @@ type Error struct {
 | 資源不存在，或存在但呼叫者無權得知 | NotFound | 404 |
 | 狀態衝突、版本不符、唯一性衝突、冪等鍵進行中 | Conflict | 409 |
 | 限流 | RateLimited | 429（附 `Retry-After`） |
-| 依賴暫時不可用（OCR 未設定等） | Unavailable | 503 |
+| 依賴暫時不可用（外部服務未設定或故障） | Unavailable | 503 |
 
 ## 6. 身分、cookie、CORS
 

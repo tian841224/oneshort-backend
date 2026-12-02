@@ -16,7 +16,7 @@
 ## 2. 不使用 mock 資料庫
 
 - **禁止** sqlmock、miniredis、redismock。資料庫與 Redis 行為（鎖、約束、交易隔離）就是要測的東西。
-- 外部服務（Discord、Telegram、S3、OCR）用介面 + fake 實作，放在各 adapter 套件的 `fake.go`。
+- 外部服務（Discord、Telegram）用介面 + fake 實作，放在各 adapter 套件的 `fake.go`。
 - 跨模組依賴在 app 測試中用**真的模組**（透過 `testkit` 組裝），不 mock 其他模組的 API。
 
 ## 3. `internal/testkit`

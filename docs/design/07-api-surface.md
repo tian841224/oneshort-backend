@@ -12,7 +12,7 @@
   - `/parties/{partyId}/messages`、`/lobby/messages`、`/guilds/{guildId}/messages`、`/me/notifications*`、`/me/notification-preferences` → **messaging**
   - `/parties/{partyId}/guide*`、`/catalog/*/{id}/guide`、`/admin/guides*` → **guide**
   - `/admin/*`（guides 以外）、`/announcements*`、`/notice`、`/bug-reports`、`/webhooks/telegram` → **moderation**
-  - 其餘依路徑第一段對應模組（`/parties`、`/me/applications`、`/me/party-history`、`/activity` → party；`/guilds`、`/me/guilds` → guild；`/guest-sessions`、`/auth`、`/me`、`/me/session`、`/me/pin`、`/me/characters`、`/me/identities`、`/me/account-merges`、`/dev` → identity；`/catalog` → catalog；`/stats` → stats；`/ocr` → ocr）
+  - 其餘依路徑第一段對應模組（`/parties`、`/me/applications`、`/me/party-history`、`/activity` → party；`/guilds`、`/me/guilds` → guild；`/guest-sessions`、`/auth`、`/me`、`/me/session`、`/me/pin`、`/me/characters`、`/me/identities`、`/me/account-merges`、`/dev` → identity；`/catalog` → catalog；`/stats` → stats）
 
 ## 1. 新 API 清單
 
@@ -162,14 +162,12 @@
 | PUT | `/admin/guides/maps/{mapId}` | admin | 覆寫地圖攻略 |
 | DELETE | `/admin/guides/{guideId}` | admin | 刪除攻略 |
 
-### stats、ocr、基礎設施
+### stats、基礎設施
 
 | Method | Path | 存取 | 說明 |
 |---|---|---|---|
 | GET | `/stats/online` | public | 在線數 |
 | GET | `/stats/summary` | public | 公開統計摘要 |
-| POST | `/ocr/screenshot-parses` | session | 截圖解析（目前 503） |
-| POST | `/ocr/upload-urls` | session | 上傳預簽 URL |
 | GET | `/livez`、`/readyz` | — | 存活、就緒（不在 `/api/v3` 下） |
 | GET | `/metrics` | — | Prometheus（非本機需 bearer token） |
 | GET | `/ws` | — | WebSocket；客戶端操作 `subscribe`、`unsubscribe`、`chat.send`（見 design/05 §2.3）。`chat.send` 是唯一的聊天發送方式 |
@@ -261,7 +259,7 @@
 | `GET/PUT /admin/announcement`、`DELETE /admin/announcement/:id`、`DELETE /admin/announcement` | `/admin/announcements/primary`、`/admin/announcements/:id`、`DELETE /admin/announcements` |
 | `/admin/guides/by-boss/:id`、`/admin/guides/by-map/:id` | `/admin/guides/raid-targets/:id`、`/admin/guides/maps/:id` |
 | `POST /webhook/telegram` | `POST /webhooks/telegram` |
-| `POST /ocr/parse-screenshot`、`POST /ocr/presign` | `POST /ocr/screenshot-parses`、`POST /ocr/upload-urls` |
+| `POST /ocr/parse-screenshot`、`POST /ocr/presign` | 移除（C43） |
 | `/health`、`/healthz` | `/livez` |
 | 其餘 admin、stats、bug-reports、notice | 結構相同 |
 

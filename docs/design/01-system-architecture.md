@@ -58,7 +58,6 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 | `messaging` | 聊天（隊伍／大廳／公會）、個人通知、通知偏好 | `messaging` |
 | `moderation` | 系統公告、跑馬燈、問題回報、管理後台查詢、Telegram 指令 | `moderation` |
 | `stats` | 在線人數、每日統計 | `stats` |
-| `ocr` | 截圖辨識與上傳預簽（目前未接辨識服務，回 503） | — |
 | `platform`（非業務） | 資料庫、交易、outbox、即時 gateway、排程、HTTP 中介層、限流、設定、日誌、指標 | `platform` |
 | `kernel`（非業務） | 跨模組共用的穩定值型別：職業 ID、等級範圍、遊戲週期計算 | — |
 

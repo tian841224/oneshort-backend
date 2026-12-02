@@ -61,7 +61,7 @@ func InTx(ctx context.Context) bool
 ### 4.2 規則
 
 1. **一個寫入用例恰好一個交易。** 不巢狀（`Run` 收到已在交易內的 ctx 會回 `db.ErrNestedTx`）、不分段 commit。
-2. **callback 必須可以安全重跑**：只做資料庫操作與純運算。禁止在 callback 內呼叫 Redis、HTTP、Discord、Telegram、S3、寄信，禁止修改 callback 外的變數狀態（回傳值在 callback 最後一步才賦值）。
+2. **callback 必須可以安全重跑**：只做資料庫操作與純運算。禁止在 callback 內呼叫 Redis、HTTP、Discord、Telegram、寄信，禁止修改 callback 外的變數狀態（回傳值在 callback 最後一步才賦值）。
 3. 需要外部 I/O 的流程拆成：交易（寫業務資料 + outbox）→ commit 後由 worker 或背景工作執行外部呼叫。
 4. 跨模組呼叫把同一個 `tx` 傳下去，被呼叫方不得開新交易。
 5. 交易內需要「讀後寫」的資料一律上鎖（`FOR UPDATE`／`FOR SHARE`），不依賴樂觀重試猜測。

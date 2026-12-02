@@ -1,6 +1,6 @@
 # 框架 03 — 模組內部結構與相依規則
 
-每個業務模組（identity、catalog、party、guild、guide、messaging、moderation、stats、ocr）都**完全相同**的結構。以 party 為例（實際可照抄的參考實作是 `internal/catalog/`，見 [11 參照索引](11-reference-index.md)）：
+每個業務模組（identity、catalog、party、guild、guide、messaging、moderation、stats）都**完全相同**的結構。以 party 為例（實際可照抄的參考實作是 `internal/catalog/`，見 [11 參照索引](11-reference-index.md)）：
 
 ```text
 internal/party/

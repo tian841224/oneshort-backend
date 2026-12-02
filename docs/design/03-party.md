@@ -23,7 +23,7 @@
 | 席位可否設職業／等級／必填條件 | `kind=STANDARD` |
 | 加入是否佔用活動排他 | `timing=IMMEDIATE`：一般與快速隊伍都算，同一角色同時只能在一個即時隊伍（已確認 Q11）。預約隊伍一律不佔用、也不受限制 |
 | 是否有 visitor（進入房間但未入隊） | `kind=QUICK` |
-| 被踢次數上限 | `kind=QUICK`：同一帳號在同一隊被踢滿 3 次後，不能再進房、申請或加入這一隊（已確認 Q13）。一般隊伍沒有上限 |
+| 被踢次數上限 | 所有種類：同一帳號在同一隊被踢滿 3 次後，不能再申請或加入這一隊；QUICK 也不能再進房（已確認 Q13）。這條規則不因種類而異，列在這裡是為了集中管理 |
 | 入隊方式 | `kind=QUICK`：直接加入（`POST /parties/{id}/members`，依密碼／審核設定；需審核時走申請）。`kind=STANDARD`：一律走申請（`POST /parties/{id}/applications`），`requires_approval=false` 時同一交易內自動接受；對 STANDARD 呼叫直接加入回 409 `PARTY_JOIN_METHOD_INVALID`（沿用舊系統：一般隊伍沒有直接加入端點） |
 | 誰能管理（審核、踢人、改設定、關閉） | 隊長；`scope=GUILD` 時加上公會 LEADER／OFFICER；管理員只能強制關閉 |
 | 誰能確認仍在（liveness） | STANDARD：任何成員；QUICK：只有隊長（沿用舊規則） |
@@ -107,7 +107,7 @@
 | 申請（需審核的隊伍） | 待審 |
 | 被拒絕 | 「被拒」；再點進來回到 visitor，可以再申請 |
 | 自己取消申請、自己離隊 | 回到 visitor（隊長不能離隊，要結束請解散） |
-| 被踢 | 「被拒」，可以再點進來、再加入；同一帳號在這一隊被踢滿 3 次後，進房、申請、加入一律回 403 `PARTY_KICK_LIMIT_REACHED` |
+| 被踢 | 「被拒」，可以再點進來、再加入；同一帳號在這一隊被踢滿 3 次後，進房、申請、加入一律回 403 `PARTY_KICK_LIMIT_REACHED`（一般隊伍同樣有這個上限，見 §1.1） |
 | 關團、訪客過期 | 清除該隊所有 visitor 紀錄 |
 
 - 「被拒」不另存狀態：由該角色在本隊最近一筆申請是 `REJECTED`、或最近一筆成員紀錄是 `leave_reason=KICKED` 推導。
@@ -122,11 +122,11 @@
 | `UpdateParty`（PATCH） | （GUILD 時先 `guild.LockMemberRole`）→ 鎖隊伍 → 授權 → domain 套用部分欄位（時間窗口規則同舊規格）→ 存 |
 | `ReplaceParty`（PUT，帶 `revision`） | 無鎖讀出新舊名單涉及的角色 → `identity.LockCharacters` → 鎖隊伍 → 比對 revision（衝突分類沿用舊規格：一般漂移 409 `PARTY_REVISION_CONFLICT` 可自動重送；硬衝突 409 `PARTY_SLOT_CONFLICT` 需隊長確認）→ domain 規劃最終席位與成員（含換格、交換）→ 真正離隊的角色寫 `left_at`、取消其本隊申請 → 存（延遲約束在 commit 檢查）。**只能移動、交換、移除現有成員與改席位定義，不能放入原本不在隊上的角色**（回 409 `PARTY_REPLACE_NEW_MEMBER`，要加人請審核申請；已確認 Q12）；隊長必須仍在名單 |
 | `CloseParty` | 鎖 → 授權 → domain 關閉 → 存 → `messaging.DeletePartyChat` → 通知 |
-| `JoinParty`（只限 QUICK：OPEN／PASSWORD 直接加入；STANDARD 一律走 `Apply`） | `identity.LockCharacterForAction` → 鎖隊伍 → 驗密碼、排他、席位相容 → 指派席位 → 存 |
+| `JoinParty`（只限 QUICK：OPEN／PASSWORD 直接加入；STANDARD 一律走 `Apply`） | `identity.LockCharacterForAction` → 鎖隊伍 → 驗被踢次數上限、密碼、排他、席位相容 → 指派席位 → 存 |
 | `EnterQuickParty`（visitor） | `identity.GetCharacterForAction` → 鎖隊伍 → 檢查被踢次數上限 → 驗密碼（若有）→ upsert visitor（規則見 §3.1） |
 | `LeaveParty` | 鎖 → 隊長不能離隊（409，要結束請解散）→ 結束成員（QUICK 改回 visitor，沿用舊行為）→ 存 |
 | `KickMember` | 鎖 → 授權（不能踢隊長）→ 結束成員或刪除手動佔位 → 存 |
-| `Apply` | `identity.LockCharacterForAction` → 鎖隊伍 → 驗資格（`allow_unlinked`、密碼、至少一個相容空位；QUICK 另檢查被踢次數上限）→ 建 PENDING（排他不在申請時檢查，接受時才檢查）；不需審核時在同一交易內接著執行下列 accept 步驟（受影響隊伍集合要在鎖隊伍之前算好） |
+| `Apply` | `identity.LockCharacterForAction` → 鎖隊伍 → 驗資格（`allow_unlinked`、密碼、至少一個相容空位、被踢次數上限）→ 建 PENDING（排他不在申請時檢查，接受時才檢查）；不需審核時在同一交易內接著執行下列 accept 步驟（受影響隊伍集合要在鎖隊伍之前算好） |
 | `ReviewApplication` | 無鎖讀申請，算出受影響隊伍集合（本隊；本隊是即時隊伍時，再加上該角色有 PENDING 的其他即時隊伍，一般與快速都算，預約隊伍不算；已確認 Q11）→ `identity.LockCharacterForAction`（申請角色）→ 單一語句依 id 升序鎖住整個集合 → 重讀確認 PENDING 且集合未變（變大回 409 `PARTY_CONCURRENT_CHANGE`）→ accept：選最佳席位（規則同舊規格）、建成員、取消其他隊伍的 PENDING、重新安排指向同一格的其他 PENDING；reject：改 REJECTED |
 | `CancelApplication` | 鎖隊伍 → 驗申請人本人 → CANCELLED |
 | `AddSlot`／`UpdateSlot`／`DeleteSlot` | 鎖 → 授權 → domain（隊長席不可清空；有人的格子不可直接換人或刪除）→ 存 |
@@ -140,8 +140,8 @@
 
 | 方法 | 呼叫者 | 說明 |
 |---|---|---|
-| `CreateGuildParties(ctx, tx, guildID, plans)` | guild | 配對生成；回傳 party ID；不另外驗公會權限（呼叫者已在同交易內驗證） |
-| `EvictFromGuildParties(ctx, tx, guildID, accountID)` | guild | 離會／被踢：從該公會**招募中**的隊伍移出其角色；空隊關閉（`EMPTY`） |
+| `CreateGuildParties(ctx, tx, guildID, plans)` | guild | 配對生成；回傳 party ID；不另外驗公會權限（呼叫者已在同交易內驗證）。生成隊伍固定為 `BOSS`／`GUILD`／`SCHEDULED`、無密碼、免審核、`allow_unlinked=false`、`active_until = scheduled_at + 2 小時`（沿用舊系統）；狀態照一般規則重算，滿員即 ACTIVE（已確認 Q16） |
+| `EvictFromGuildParties(ctx, tx, guildID, accountID)` | guild | 離會／被踢：從該公會**所有未關閉**的隊伍移出該帳號所有角色（`leave_reason=GUILD_LEFT`），不論是否滿員、是否已開打（已確認 Q15）；他是隊長時由席位順序最前的其他成員接任（跳過手動佔位），沒有其他成員就關閉（`EMPTY`）；同時取消他在這些隊伍的待審申請 |
 | `CloseGuildParties(ctx, tx, guildID)` | guild（含 guild 處理管理員強制解散時） | 公會解散：關閉所有未關閉的公會隊伍 |
 | `ForceClose(ctx, tx, partyID, adminAccountID)` | moderation | 管理員強制關閉 |
 | `CountActiveParties(ctx, q)` | moderation | 儀表板：RECRUITING＋ACTIVE 數量 |

@@ -32,7 +32,6 @@
 | `outbox`、`realtime`（gateway、`rt:control`）、scheduler 的常駐工作 | Phase 2 |
 | `crypto` 的 AEAD keyring（隊伍密碼）、`kernel/jobclass` | Phase 3 |
 | `sanitize`（bluemonday）、`kernel/gamecalendar` | Phase 5 |
-| `objectstore` | Phase 6 |
 | OpenTelemetry | Phase 7 |
 
 ---
@@ -122,16 +121,16 @@
 
 ## Phase 5 — 公會與配對（可與 Phase 4 平行）
 
-**需先確認**：Q15、Q16、Q17。
+**需先確認**：無（Q15–Q17 已確認，結論在 design/03、design/04）。
 **開工前補文件**：guild 三個子領域（membership／content／matching）在 app、store、errors、events、policy 各層的對應方式（寫進 design/04）。
 **先讀**：[design/04](design/04-guild.md)、`legacy-specs/specs/guild.md`、`legacy-specs/guild-workflows.md`。
 
 - [ ] 5.1 guild schema、建立、列表、詳情、更新、解散；`platform/sanitize`
-- [ ] 5.2 加入、入會申請、成員、職務、轉讓；離會時清理公會隊伍（Q15）
+- [ ] 5.2 加入、入會申請、成員、職務、轉讓；離會時從所有未關閉的公會隊伍移出（design/03 §5）
 - [ ] 5.3 公告、公會聊天（`body_html`）
 - [ ] 5.4 `kernel/gamecalendar`（遊戲時區、週期、336 時段）；偏好、每週確認、BOSS 設定
 - [ ] 5.5 配對演算法：從舊系統匯出黃金測試資料，新實作輸出必須完全一致
-- [ ] 5.6 配對紀錄：草案、生成（`party.CreateGuildParties`，依 Q16）、`guild.weekly-match`、行事曆
+- [ ] 5.6 配對紀錄：草案、生成（`party.CreateGuildParties`，屬性見 design/03 §5）、`guild.weekly-match`、行事曆
 
 **完成標準**：配對黃金測試全數一致；草案生成的並發測試通過。
 
@@ -139,7 +138,7 @@
 
 ## Phase 6 — 管理與周邊
 
-**需先確認**：Q20。
+**需先確認**：無（Q20 已確認：在線人數每 10 秒推播、OCR 移除）。
 **先讀**：[design/06 §3–§5](design/06-supporting-modules.md#3-moderation管理後台)、`legacy-specs/specs/admin.md`、`legacy-specs/specs/online-stats.md`。
 
 - [ ] 6.1 系統公告、跑馬燈（公開與管理端）
@@ -147,20 +146,19 @@
 - [ ] 6.3 封禁管理、管理端的隊伍與公會列表、強制關閉、強制解散
 - [ ] 6.4 Telegram 機器人
 - [ ] 6.5 stats：`GET /stats/summary`、`stats.daily-snapshot`、`GET /admin/stats`
-- [ ] 6.6 OCR（沒有 scanner 時回 503）、`platform/objectstore` 預簽
 
 ---
 
 ## Phase 7 — 切換準備
 
-**需先確認**：Q17（帳號合併的部分）、Q22。
+**需先確認**：無（Q17、Q22 已確認）。
 **先讀**：[design/08](design/08-intentional-changes-and-migration.md)。
 
-- [ ] 7.1 會員對會員的帳號合併收尾（各模組的 `MergeParticipant`）
+- [ ] 7.1 會員對會員的帳號合併收尾（各模組的 `MergeParticipant`，公會會員資格依 design/04 搬移）
 - [ ] 7.2 `oneshort import-legacy`：保留舊 UUID、純文字欄位反跳脫、Redis 執行中資料不搬
 - [ ] 7.3 OpenTelemetry tracing、告警規則
 - [ ] 7.4 前端改接 `/api/v3`（產生的 TypeScript client）
 - [ ] 7.5 壓力測試（建隊、申請、審核、聊天的峰值 ×2）
-- [ ] 7.6 staging 切換演練（design/08 §3），以及 Q22 地圖資料修正
+- [ ] 7.6 staging 切換演練（design/08 §3）
 
 **完成標準**：以真實資料在 staging 完整演練一次切換與回滾。

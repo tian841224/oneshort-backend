@@ -16,7 +16,6 @@
 | 機密 | 見 [07 §7](07-security.md#7-機密與加密) | — |
 | Discord | `DISCORD_CLIENT_ID`、`DISCORD_REDIRECT_URL` | — |
 | Telegram | `TELEGRAM_ENABLED`、`TELEGRAM_ALLOWED_CHAT_IDS`、`TELEGRAM_SYSTEM_ADMIN_ACCOUNT_ID` | `false` |
-| 物件儲存 | `R2_ENDPOINT`、`R2_BUCKET` | 空 = OCR 上傳停用（503） |
 | 觀測 | `LOG_LEVEL`、`METRICS_BEARER_TOKEN`、`OTEL_EXPORTER_OTLP_ENDPOINT` | `info`、local／test 以外必填、空 = 不送追蹤 |
 
 **環境變數只用於「部署相關」**：位址、連線字串、機密、外部服務設定、cookie 的 SameSite、日誌與追蹤。**業務與安全參數一律是程式常數**，不做成環境變數，避免不同環境行為不一致；需要調整就改程式並走 review。包括：

@@ -71,8 +71,7 @@ oneshort-server/
 │   │   ├── idempotency/           # Idempotency-Key 中介層與交易內登記
 │   │   ├── ratelimit/             # GCRA（Redis）+ 記憶體退回
 │   │   ├── crypto/                # AEAD keyring、token 產生與雜湊
-│   │   ├── sanitize/              # bluemonday policy、純文字正規化與字元數
-│   │   └── objectstore/           # S3 相容預簽
+│   │   └── sanitize/              # bluemonday policy、純文字正規化與字元數
 │   ├── testkit/                   # ★ 只給測試用：模板資料庫、clock、錯誤碼與契約斷言（archcheck 禁止非測試程式 import）
 │   ├── catalog/                   # ★ 業務模組（參考實作；內部結構見 framework/03）
 │   ├── identity/
@@ -81,8 +80,7 @@ oneshort-server/
 │   ├── guide/
 │   ├── messaging/
 │   ├── moderation/
-│   ├── stats/
-│   └── ocr/
+│   └── stats/
 └── scripts/
     ├── archcheck/                 # ★ 架構檢查（相依、跨 schema、錯誤碼、命名、migration）
     └── local-postgres.sh          # ★ 沒有 Docker 時在本機啟動 PostgreSQL
