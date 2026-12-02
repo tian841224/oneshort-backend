@@ -1,3 +1,5 @@
+<!-- PR 標題比照 commit 格式：英文 type(scope) + 台灣繁體中文描述，例如 docs(party): 新增鎖順序說明。內文不加 Generated with Claude Code 或 session 連結（AGENTS.md §9） -->
+
 ## 摘要
 
 <!-- 這個 PR 做了什麼、為什麼 -->

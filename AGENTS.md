@@ -107,7 +107,9 @@ make run               # 本機跑 oneshort all（需先 migrate、seed-catalog�
 
 ## 9. Git
 
-- Conventional Commits（semantic-release 依此決定版本）：`feat`、`fix`、`refactor`、`docs`、`test`、`chore`；scope 用模組名，例如 `feat(party): …`。破壞性變更在內文寫 `BREAKING CHANGE:`。
+- Conventional Commits（semantic-release 依此決定版本）：`feat`、`fix`、`refactor`、`docs`、`test`、`chore`；scope 用模組名，例如 `feat(party): 新增鎖順序說明`。type 與 scope 用英文，描述與內文用台灣繁體中文。破壞性變更在內文寫 `BREAKING CHANGE:`。
+- commit 作者與 committer 一律是 `Tian <jacky841224j@gmail.com>`；commit 訊息不加 `Co-Authored-By: Claude`、`Claude-Session:` 等 AI 署名行。
+- PR 標題比照 commit 格式（例如 `docs(party): 新增鎖順序說明`），PR 內文用台灣繁體中文並照 [PR 範本](.github/pull_request_template.md)；不加「Generated with Claude Code」、Claude Code session 連結或其他 AI 產生標記。
 - 功能、修復、發版以 `develop` 為基底；hotfix 以 `master` 為基底。
 - 一個 roadmap 項目 = 一個分支 = 一個 PR；產生碼與來源放在同一個 commit。分支命名見 [framework/13 §9](docs/framework/13-conventions.md#9-git-與-pr)。
 - 開 PR 前必須完成 §10 的資安審查。
