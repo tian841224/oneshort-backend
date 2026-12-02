@@ -13,7 +13,7 @@
 1. **單元測試**（`go test ./...`，不需要 Docker）：domain、kernel、platform 的純函式測試，加上 app 用例的業務分支測試。app 的 store、其他模組 API、`db.TxRunner`、`outbox.Writer`、`clock.Clock` 換成手寫 fake。
 2. **整合測試**（`go test -race -tags integration ./...`）：testcontainers 起真的 PostgreSQL、Redis，負責成功路徑、並發、鎖、約束、交易隔離、即時管線。在 GitHub Actions 完整執行，合併前必須通過。
 3. 以建置標籤 `integration` 區隔兩層，不另外使用 `-short`。
-4. app 透過自己定義的 `Store` 介面使用 store（`app/ports.go`），`store.Store` 實作它。
+4. app 只透過 `app/ports` 套件定義的 `Store` 介面與讀取模型存取資料，**不 import store**；`store.Store` 實作 `ports.Store`，由 `module` 注入（依賴反轉）。
 5. **仍禁止驅動層 mock**：sqlmock、miniredis、redismock。fake 一律手寫，不引入 gomock、mockery、`testify/mock`。
 
 ## 考慮過的方案
@@ -33,7 +33,7 @@
 
 **代價**
 - 每個模組要維護一份 store fake，且 fake 的錯誤行為必須跟真的 store 一致。
-- 多了 `Store` 介面一層。
+- 多了 `app/ports` 一層；讀取模型從 store 移到 `app/ports`。
 - 單元測試全綠不代表正確，鎖與並發問題只有整合測試抓得到；CI 必須同時跑兩層。
 
 ## 驗證方式

@@ -22,6 +22,7 @@ description: OneShort Server（新後端）的架構與程式框架規範。在�
 | 是業務規則、不變量、狀態轉移、權限判斷嗎？ | `internal/<模組>/domain/`（純函式／聚合方法／`policy.go`） |
 | 是「載入 → 授權 → 呼叫 domain → 存 → 發事件」的流程嗎？ | `internal/<模組>/app/<用例>.go` |
 | 是 SQL 或資料列與 domain 物件的轉換嗎？ | `db/queries/<模組>/*.sql` + `internal/<模組>/store/` |
+| 是 app 需要的資料存取介面、讀取模型或查詢條件型別嗎？ | `internal/<模組>/app/ports/` |
 | 是 HTTP 請求／回應型別轉換嗎？ | `internal/<模組>/httpapi/` |
 | 是定時執行的工作嗎？ | `internal/<模組>/jobs/`（`jobs.All(svc)` 回傳清單），本體呼叫 app 方法；`module.Jobs()` 只轉呼叫 |
 | 是 platform 元件需要的業務能力嗎（解析 session、房間授權、在線租約）？ | 介面定義在 `internal/platform/…`，由模組實作、組裝根注入；platform 絕不 import 模組 |

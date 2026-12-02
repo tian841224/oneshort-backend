@@ -10,7 +10,8 @@ internal/party/
 │   └── api_impl.go
 ├── domain/           # package domain：純業務規則（聚合、值物件、policy、狀態機、錯誤、領域事件）
 ├── app/              # package app：用例；一個用例一個檔案
-├── store/            # package store：資料存取；把 sqlcgen 的列轉成 domain 物件
+│   └── ports/        # package ports：app 需要的資料存取介面（Store）與讀取模型；store 實作它
+├── store/            # package store：資料存取；把 sqlcgen 的列轉成 domain 物件或 ports 的讀取模型
 │   └── sqlcgen/      # sqlc 產物（禁止手改）
 ├── httpapi/          # package httpapi：實作 apigen 介面中屬於本模組的 operation
 └── jobs/             # package jobs：本模組的排程工作
@@ -21,20 +22,26 @@ internal/party/
 檢查的是**直接 import**（每個套件自己的 import 清單），不是遞移相依；例如 httpapi 經由 app 間接用到 store 是正常的。
 
 ```text
-httpapi ──► app ──► domain
-   │         │  ╲
-   │         │   ╲──► store ──► domain
-   │         ▼
-   │   其他模組根套件（party、guild…，只有介面）
+httpapi ──► app ──────► app/ports ──► domain
+   │         │  ╲            ▲
+   │         │   ╲──► domain │（store 實作 ports.Store）
+   │         ▼               │
+   │   其他模組根套件     store ──► domain
+   │  （只有介面）
    ▼
 apigen、platform/httpx、platform/principal
+
+module 負責組裝：建立 store，以 ports.Store 注入 app
 ```
+
+app 與 store 互不 import：app 只認得 `app/ports` 的介面，store 實作它，由 `module` 注入（依賴反轉）。
 
 | 套件 | 可以 import | 不可以 import |
 |---|---|---|
 | `domain` | 標準庫、`github.com/google/uuid`、`kernel/*`、`platform/apperr`、本模組 `domain/*` 子套件 | `net/http`、pgx、redis、`apigen`、`eventgen`、`platform/db`、任何其他模組、本模組其他子套件 |
-| `store` | 本模組 `domain`、本模組 `store/sqlcgen`、`platform/db`、`platform/apperr` | `app`、`httpapi`、其他模組 |
-| `app` | 本模組 `domain`、`store`；`platform/*`；`kernel/*`；`eventgen`；**其他模組的根套件** | 其他模組的任何子套件、`apigen`、`net/http` |
+| `app/ports` | 本模組 `domain`、`platform/db`、`kernel/*`、標準庫、`github.com/google/uuid` | `app`、`store`、`httpapi`、其他模組的子套件 |
+| `store` | 本模組 `domain`、本模組 `app/ports`、本模組 `store/sqlcgen`、`platform/db`、`platform/apperr` | `app`、`httpapi`、其他模組 |
+| `app` | 本模組 `domain`、`app/ports`；`platform/*`；`kernel/*`；`eventgen`；**其他模組的根套件** | **本模組 `store`**、其他模組的任何子套件、`apigen`、`net/http` |
 | `httpapi` | 本模組 `app`；`apigen`；`platform/httpx`、`platform/principal`、`platform/apperr` | `store`、`domain`、`platform/db`、其他模組（錯誤已是 `apperr`，handler 不需要認識 domain） |
 | `jobs` | 本模組 `app`；`platform/scheduler` | `store`、`httpapi` |
 | `module` | 本模組全部子套件；`platform/*`；其他模組根套件 | 其他模組的子套件 |
@@ -102,12 +109,14 @@ type Store struct{}
 
 func (Store) GetPartyForUpdate(ctx context.Context, q db.Querier, id uuid.UUID) (*domain.Party, error)
 func (Store) SaveParty(ctx context.Context, q db.Querier, p *domain.Party) error
-func (Store) ListPublicParties(ctx context.Context, q db.Querier, f ListFilter) ([]PartyRow, string, error) // 讀取模型
+func (Store) ListPublicParties(ctx context.Context, q db.Querier, f ports.ListFilter) ([]ports.PartyRow, string, error) // 讀取模型
+
+var _ ports.Store = Store{} // 編譯期確認實作了 app 需要的介面
 ```
 
 規則：
 - 每個方法第一個參數 `ctx`，第二個 `q db.Querier`（由呼叫者決定是 pool 還是 tx）。Store 本身不持有連線、不開交易。
-- 只做「資料列 ↔ domain 物件／讀取模型」轉換，不含業務判斷。
+- 只做「資料列 ↔ domain 物件／讀取模型」轉換，不含業務判斷。讀取模型與查詢條件型別定義在 `app/ports`，不定義在 store。
 - 找不到資料時回 domain 定義的 NotFound 錯誤（例如 `domain.ErrPartyNotFound`），不回 `pgx.ErrNoRows`。
 - 寫入整個聚合：`SaveParty` 以 `revision` 條件更新根列，並同步席位與成員（聚合很小：最多 6 格）。
 
@@ -134,19 +143,26 @@ func (s *Service) ReviewApplication(ctx context.Context, p principal.Principal, 
 }
 ```
 
-app 透過自己定義的介面使用 store，讓單元測試可以換成 fake（見 [08 §2](08-testing-and-quality.md#2-什麼可以用-fake什麼不行)）：
+app 只透過 `app/ports` 定義的介面使用資料存取，不 import store；單元測試換成 fake（見 [08 §2](08-testing-and-quality.md#2-什麼可以用-fake什麼不行)）：
 
 ```go
-// internal/party/app/ports.go
+// internal/party/app/ports/ports.go
+package ports
+
 type Store interface {
     GetPartyForUpdate(ctx context.Context, q db.Querier, id uuid.UUID) (*domain.Party, error)
     SaveParty(ctx context.Context, q db.Querier, p *domain.Party) error
-    // … 只列 app 用到的方法；store.Store 實作此介面
+    ListPublicParties(ctx context.Context, q db.Querier, f ListFilter) ([]PartyRow, string, error)
+    // … 只列 app 用到的方法
 }
 
+type ListFilter struct { /* 查詢條件 */ }
+type PartyRow struct { /* 讀取模型：列表／詳情要顯示的欄位 */ }
+
+// internal/party/app/service.go
 type Service struct {
     tx    db.TxRunner
-    store Store
+    store ports.Store // 由 module 注入 store.Store{}
     // …
 }
 ```
@@ -179,6 +195,7 @@ func (h *Handler) ReviewApplication(ctx context.Context, req apigen.ReviewApplic
 
 ```go
 // internal/party/module/module.go
+// New 內建立 store.Store{}，以 ports.Store 注入 app.Service；app 不知道實作是誰。
 type Deps struct {        // 只放 platform 元件
     DB     *db.Pool
     Tx     db.TxRunner

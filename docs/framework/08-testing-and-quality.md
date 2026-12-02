@@ -29,7 +29,7 @@
 
 | 依賴 | 單元測試用 | 放在哪 |
 |---|---|---|
-| 本模組 store | 記憶體 fake，實作 app 定義的 `Store` 介面（見 [03 §2.4](03-module-anatomy.md#24-app用例)） | 本模組 `app/storefake_test.go` |
+| 本模組 store | 記憶體 fake，實作 `app/ports.Store`（見 [03 §2.4](03-module-anatomy.md#24-app用例)） | 本模組 `app/storefake_test.go` |
 | 其他模組的 API（`party.API` 等） | 只實作用到的方法的 fake | 呼叫端模組的 `_test.go` |
 | `db.TxRunner` | `db.FakeTxRunner`：直接執行 callback，不開交易 | `platform/db/fake.go` |
 | `outbox.Writer` | `outbox.Fake`：記錄寫入的事件供斷言 | `platform/outbox/fake.go` |
