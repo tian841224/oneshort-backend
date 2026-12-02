@@ -20,7 +20,7 @@ OneShort 遊戲組隊平台的後端：Go 模組化單體，PostgreSQL 是唯一
 | 其他模組 | [design/06](docs/design/06-supporting-modules.md) |
 | 授權、輸入、限流、機密 | [framework/07](docs/framework/07-security.md) |
 | 測試 | [framework/08](docs/framework/08-testing-and-quality.md) |
-| 設定、部署 | [framework/09](docs/framework/09-operations.md) |
+| 設定、部署 | [framework/09](docs/framework/09-operations.md)、[framework/10 部署環境](docs/framework/10-deployment-environments.md) |
 | 業務規則細節 | `docs/legacy-specs/`，再對照 [design/08 刻意變更清單](docs/design/08-intentional-changes-and-migration.md) |
 | 做設計取捨前 | [docs/adr/README.md](docs/adr/README.md) 與父 repo ADR 索引 |
 
