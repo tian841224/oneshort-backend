@@ -49,11 +49,11 @@
 
 | 功能 | 狀態 | 說明 |
 |---|---|---|
-| `testkit.NewDB(t) *db.Pool` | ✅ Phase 0 | 從環境變數 `ONESHORT_TEST_POSTGRES_URL` 連到 PostgreSQL。第一次套用全部 migration 成為模板資料庫 `tmpl_<migration 雜湊>`；每個測試以 `CREATE DATABASE … TEMPLATE` 取得乾淨資料庫（毫秒級），測試結束自動刪除。沒設環境變數時測試**失敗**（不是略過），避免 CI 誤以為通過 |
-| `testkit.NewClock()` | ✅ Phase 0 | 可手動推進的時鐘：`Set`、`Advance`；起點固定 `DefaultNow`（單元測試也用它取代 clock） |
-| `testkit.RequireCode(t, err, code)` | ✅ Phase 0 | 比對 `apperr` 錯誤碼 |
-| `testkit.RunConcurrently(n, fn)` | ✅ Phase 0 | 同時啟動 n 個 goroutine，回傳每個的錯誤 |
-| `testkit.RequireMatchesContract(t, req, status, header, body)` | ✅ Phase 0 | 用 `api/openapi.yaml` 驗證 HTTP 回應 |
+| `testkit.NewDB(t) *db.Pool` | Phase 0 | 從環境變數 `ONESHORT_TEST_POSTGRES_URL` 連到 PostgreSQL。第一次套用全部 migration 成為模板資料庫 `tmpl_<migration 雜湊>`；每個測試以 `CREATE DATABASE … TEMPLATE` 取得乾淨資料庫（毫秒級），測試結束自動刪除。沒設環境變數時測試**失敗**（不是略過），避免 CI 誤以為通過 |
+| `testkit.NewClock()` | Phase 0 | 可手動推進的時鐘：`Set`、`Advance`；起點固定 `DefaultNow`（單元測試也用它取代 clock） |
+| `testkit.RequireCode(t, err, code)` | Phase 0 | 比對 `apperr` 錯誤碼 |
+| `testkit.RunConcurrently(n, fn)` | Phase 0 | 同時啟動 n 個 goroutine，回傳每個的錯誤 |
+| `testkit.RequireMatchesContract(t, req, status, header, body)` | Phase 0 | 用 `api/openapi.yaml` 驗證 HTTP 回應 |
 | `testkit.NewRedis(t)` | Phase 2 | 用 `ONESHORT_TEST_REDIS_URL`，每個測試用不同 key prefix |
 | `testkit.App(t)` | Phase 1 | 用測試資料庫組好所有模組，回傳各模組的 app service 與 API |
 | fixture 建構器 | Phase 1 起 | `fx.Member(t)`、`fx.Guest(t)`、`fx.Party(t, fx.WithKind(QUICK))`、`fx.Guild(t)`…；**只能**透過 app 用例建立資料，不直接寫 SQL，確保 fixture 一定合法 |

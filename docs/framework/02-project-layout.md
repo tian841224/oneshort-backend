@@ -2,7 +2,7 @@
 
 ## 1. 目錄樹（完整，新增目錄要先更新本文件）
 
-標 ★ 的目錄或檔案在 Phase 0 已存在，其餘由 [roadmap](../roadmap.md) 的後續階段建立。
+標 ★ 的目錄或檔案由 Phase 0 建立（目前尚未實作），其餘由 [roadmap](../roadmap.md) 的後續階段建立。
 
 ```text
 oneshort-server/

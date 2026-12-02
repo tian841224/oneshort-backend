@@ -1,7 +1,7 @@
 # 框架 12 — 資安測試與合併前關卡
 
 > 狀態：規劃中（2026-12-02 記錄）。決策紀錄見 [ADR-DRAFT-11](../adr/ADR-DRAFT-11-security-testing-pipeline.md)。
-> 本文件引用的 `.github/workflows/ci.yml`、`deploy/compose*.yaml`、`api/openapi.yaml` 已由 Phase 0 建立；導入進度見 [roadmap](../roadmap.md) 0.8。
+> 本文件引用的 `.github/workflows/ci.yml`、`deploy/compose*.yaml`、`api/openapi.yaml` 由 roadmap Phase 0 建立（目前尚未實作）；導入進度見 [roadmap](../roadmap.md) 0.8。
 
 目標：每個 PR 合併前，**能機械化的資安檢查全部自動跑、必過**；需要判斷力的部分（AI 審查、AI 攻擊探測）作為輔助並把確認過的發現轉成必過測試；真人滲透測試保留給上線前與重大改版。
 
@@ -331,7 +331,7 @@ L1–L4 涵蓋不到、必須由真人確認的項目：
 
 | 檔案 | 觸發 | 內容 |
 |---|---|---|
-| `.github/workflows/ci.yml`（PR #1 已有，擴充） | `pull_request`、push `develop`／`master` | 既有 [08 §6](08-testing-and-quality.md#6-ci-關卡全部通過才能合併) 關卡 + `govulncheck`、`gitleaks`、Semgrep、`actionlint`／`zizmor`、Trivy image／config（build 之後）；L2 濫用測試隨整合測試執行 |
+| `.github/workflows/ci.yml`（Phase 0 建立，再擴充） | `pull_request`、push `develop`／`master` | 既有 [08 §6](08-testing-and-quality.md#6-ci-關卡全部通過才能合併) 關卡 + `govulncheck`、`gitleaks`、Semgrep、`actionlint`／`zizmor`、Trivy image／config（build 之後）；L2 濫用測試隨整合測試執行 |
 | `.github/workflows/codeql.yml` | `pull_request`、push、每週 | CodeQL `go`、`actions` |
 | `.github/workflows/dependency-review.yml` | `pull_request` | 相依變更審查 |
 | `.github/workflows/security-dast.yml` | `pull_request` | compose 臨時環境 → Schemathesis（PR 版）→ ZAP 被動掃描 → `APP_ENV=staging` 端點檢查 |

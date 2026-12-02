@@ -46,7 +46,6 @@ OneShort 遊戲組隊平台的新後端：以與舊後端（`oneshort-backend`�
 | 參照索引（照著寫的範例） | [framework/14-reference-index](docs/framework/14-reference-index.md) |
 | 開發順序與進度 | [roadmap](docs/roadmap.md)、[progress log](docs/progress/log.md) |
 | 決策紀錄 | [adr/README](docs/adr/README.md) |
-
 | 舊系統業務規格（只含業務邏輯） | [legacy-specs/README](docs/legacy-specs/README.md) |
 
 ## 功能基準（相同功能的定義）
