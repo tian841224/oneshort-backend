@@ -69,3 +69,14 @@
   - 整合測試沿用 Phase 0 的實作：真的 PostgreSQL 由 `ONESHORT_TEST_POSTGRES_URL` 指定（CI 用 service container、本機 `make db-start`），不用 testcontainers；ADR-DRAFT-09、framework/01、08、12 已改寫。
   - 單元測試的時鐘用 `testkit.NewClock()`；`db.FakeTxRunner`、`outbox.Fake` 在第一個需要的用例時建立。
 - **下一步**：roadmap 0.8 或 Phase 1 項目 1.1。
+
+## 2026-12-02 — 改為只保留文件；併入 legacy-specs 業務邏輯整理
+
+- **分支／PR**：`claude/project-thread-aq4ohn` → `develop`（tian841224/oneshort-server#4，取代 #1 與 #5）
+- **完成**：
+  - 依 Tian 的決定捨棄 Phase 0 程式碼：Go 程式、產生碼、CI workflow、Dockerfile、compose、scripts、`api/*.yaml`、`db/`（migration、查詢、catalog 參照資料）全部移除，本 repo 只剩文件。舊程式碼留在已關閉的 PR #1 分支 `claude/sleepy-fermi-lsjuua`，只供參考。
+  - 併入 PR #5：`legacy-specs` 只保留業務邏輯；舊的 `data_flow.md`、`features.md` 一併移除，攻略規則抽成 `legacy-specs/specs/guide.md`。
+  - roadmap 的 Phase 0 項目 0.1–0.7 改回未完成；framework/02、08、12、14 與 AGENTS 標明 Phase 0 的檔案尚未實作。
+- **未完成／已知限制**：上方 2026-12-01、2026-12-02 兩筆紀錄中「已完成」的程式碼已不存在；文件中的決定（測試資料庫、命名、交易簽名、`app/ports` 等）仍然有效。
+- **做了哪些小型決定（已寫進文件）**：catalog 參照資料（含 Q22 錯字修正）在 Phase 0 項目 0.4 從 PR #1 分支取回（roadmap）。
+- **下一步**：Phase 0 項目 0.1。

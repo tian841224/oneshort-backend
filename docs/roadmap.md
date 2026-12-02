@@ -1,6 +1,6 @@
 # Roadmap — 開發順序
 
-**目前狀態（2026-12-02）**：Phase 0 完成（含 0.7 整併）。下一步是 Phase 1 項目 1.1（該階段的待確認問題都已確認）。
+**目前狀態（2026-12-02）**：本 repo 目前只有文件，尚無程式碼。先前的 Phase 0 實作已捨棄（舊程式碼留在已關閉的 PR #1 分支 `claude/sleepy-fermi-lsjuua`，只供參考）。下一步是 Phase 0 項目 0.1。
 
 ## 使用規則
 
@@ -13,15 +13,15 @@
 
 ---
 
-## Phase 0 — 地基 ✅
+## Phase 0 — 地基
 
-- [x] 0.1 專案骨架與工具鏈：Go 1.27.4、oapi-codegen v2.9.0、sqlc v1.31.1（鎖在 `tools/go.mod`）、golangci-lint v2.15.0、redocly 2.78.0
-- [x] 0.2 platform：`apperr`、`config`、`clock`、`principal`、`db`（交易、遷移）、`httpx`（中介層、契約、錯誤、健康檢查）、`observability`、`scheduler`、`page`；`kernel/opt`
-- [x] 0.3 `internal/testkit`：模板資料庫、Clock、`RequireCode`、`RunConcurrently`、`RequireMatchesContract`
-- [x] 0.4 catalog 參考模組：六個子套件、seed 寫入用例、整合與 HTTP 測試
-- [x] 0.5 品質關卡：golangci-lint、`scripts/archcheck`、redocly 規則、GitHub Actions CI
-- [x] 0.6 部署：Dockerfile、`deploy/compose.yaml`、`deploy/compose.local.yaml`、`scripts/local-postgres.sh`
-- [x] 0.7 對齊 2026-12-02 的決定：catalog 改由 `app/ports` 存取資料（app 不 import store）、正式 compose 改連 Supabase（不含 PostgreSQL 容器）、測試分兩層（[framework/08](framework/08-testing-and-quality.md)）
+- [ ] 0.1 專案骨架與工具鏈：Go 1.27.4、oapi-codegen v2.9.0、sqlc v1.31.1（鎖在 `tools/go.mod`）、golangci-lint v2.15.0、redocly 2.78.0
+- [ ] 0.2 platform：`apperr`、`config`、`clock`、`principal`、`db`（交易、遷移）、`httpx`（中介層、契約、錯誤、健康檢查）、`observability`、`scheduler`、`page`；`kernel/opt`
+- [ ] 0.3 `internal/testkit`：模板資料庫、Clock、`RequireCode`、`RunConcurrently`、`RequireMatchesContract`
+- [ ] 0.4 catalog 參考模組：六個子套件、seed 寫入用例、整合與 HTTP 測試；`db/catalog/*.json` 參照資料可從 PR #1 分支取回（已含 Q22 地圖錯字修正與地圖穩定 `id`）
+- [ ] 0.5 品質關卡：golangci-lint、`scripts/archcheck`、redocly 規則、GitHub Actions CI
+- [ ] 0.6 部署：Dockerfile、`deploy/compose.yaml`、`deploy/compose.local.yaml`、`scripts/local-postgres.sh`
+- [ ] 0.7 對齊 2026-12-02 的決定（0.1–0.6 實作時一併做到）：catalog 由 `app/ports` 存取資料（app 不 import store）、正式 compose 連 Supabase（不含 PostgreSQL 容器）、測試分兩層（[framework/08](framework/08-testing-and-quality.md)）
 - [ ] 0.8 資安 CI 第一批：[framework/12 §9](framework/12-security-testing.md#9-導入順序) 第 1、2 步（govulncheck、gitleaks、Trivy、actionlint／zizmor、CodeQL、dependency review、Dependabot、branch protection、Claude security-review workflow）
 
 **完成標準**：`oneshort all` 可啟動、`/readyz` 回 ok、CI 全綠。

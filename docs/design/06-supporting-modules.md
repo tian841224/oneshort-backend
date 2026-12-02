@@ -17,7 +17,7 @@ catalog 對其他模組的公開介面（`internal/catalog` 根套件）：
 | `FindMap(ctx, q, id)`、`FindMapByName(ctx, q, name)` | party、guide | 解析地圖；名稱重複時取 `sort_order` 最小的一筆 |
 | `HasJobClass(ctx, q, id)` | identity、party、guild | 驗證職業 ID |
 
-實作見 `internal/catalog/api.go`（這也是所有模組公開介面的參照範本）。
+實作位置：`internal/catalog/api.go`（Phase 0 建立，也是所有模組公開介面的參照範本）。
 
 ## 2. guide（攻略）
 
