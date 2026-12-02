@@ -12,7 +12,7 @@
 
 1. **兩個環境，同一個 image**：Demo 與正式環境跑同一個 `oneshort` image，差異只在環境變數。
 2. **Demo 環境（免費）**：前端 Vercel；後端 Render 免費 Web Service（`oneshort all` ×1）；PostgreSQL 用 Render 免費 Postgres；Redis 用 Render 免費 Key Value。資料可拋棄、不承諾可用性。
-3. **正式環境**：後端與 Redis 在 AWS EC2，以 `deploy/compose.yaml` 部署；PostgreSQL 用 Supabase（compose 不含資料庫）；前端平台待定。
+3. **正式環境**：前端 Vercel；後端與 Redis 在 AWS EC2，以 `deploy/compose.yaml` 部署；PostgreSQL 用 Supabase（compose 不含資料庫）。
 4. **`deploy/compose.yaml` 仍是唯一的正式部署描述**。Demo 的 Render 設定只描述 Demo，不得被當作正式部署，也不得與 compose 互相矛盾。本條修正 ADR-DRAFT-04 第 5 點「舊系統的 Render 示範部署不延續」的範圍：不延續的是舊系統的部署描述，Demo 用途的 Render 環境允許存在。
 5. **Supabase 不使用 transaction pooler**：worker 以 session 層級 advisory lock 選主，必須使用 session pooler 或直接連線。
 
@@ -24,7 +24,7 @@
 |---|---|
 | A. Demo 與正式都用 EC2 + compose | 未採用：Demo 需要零成本 |
 | B. Demo 用 Render 免費方案、正式用 EC2 + Supabase（本決策） | 採納：Demo 免費；正式環境仍以 compose 為唯一描述 |
-| C. 正式環境也用 Render | 未採用：使用者規劃正式環境使用 AWS EC2 與 Supabase |
+| C. 正式環境後端也用 Render | 未採用：使用者規劃正式環境使用 AWS EC2 與 Supabase |
 
 ## 後果
 
