@@ -34,7 +34,7 @@
 | `db.TxRunner` | `db.FakeTxRunner`：直接執行 callback，不開交易 | `platform/db/fake.go` |
 | `outbox.Writer` | `outbox.Fake`：記錄寫入的事件供斷言 | `platform/outbox/fake.go` |
 | `clock.Clock` | `clock.Fake`：可手動推進 | `platform/clock/fake.go` |
-| 外部服務（Discord、Telegram、S3、OCR） | 介面 + fake | 各 adapter 套件的 `fake.go` |
+| 外部服務（Discord、Telegram） | 介面 + fake | 各 adapter 套件的 `fake.go` |
 
 - fake 一律**手寫**，不使用 mock 產生工具（gomock、mockery、`testify/mock`），避免新增依賴，也避免測試綁死呼叫順序。
 - store fake 的錯誤行為要跟真的 store 一致：找不到時回 domain 的 NotFound 錯誤、`revision` 不符時回同一個衝突錯誤。真的 store 的這些行為由 store 整合測試保證。
