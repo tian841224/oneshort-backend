@@ -1,0 +1,130 @@
+package config_test
+
+import (
+	"fmt"
+	"log/slog"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/tian841224/oneshort-backend/internal/platform/config"
+)
+
+const localDBURL = "postgres://oneshort:s3cret@localhost:54329/oneshort?sslmode=disable"
+
+func setEnv(t *testing.T, kv map[string]string) {
+	t.Helper()
+	for _, k := range []string{"APP_ENV", "DB_URL", "METRICS_BEARER_TOKEN"} {
+		t.Setenv(k, "")
+	}
+	for k, v := range kv {
+		t.Setenv(k, v)
+	}
+}
+
+func TestLoad_LocalUsesLocalEnvironment(t *testing.T) {
+	setEnv(t, map[string]string{"APP_ENV": "local", "DB_URL": localDBURL})
+
+	c, err := config.Load()
+
+	require.NoError(t, err)
+	require.EqualValues(t, 20, c.Environment.DB.MaxConns)
+	require.Equal(t, []string{"http://localhost:3000"}, c.Environment.HTTP.AllowedOrigins)
+	require.Zero(t, c.Environment.HTTP.TrustedProxyHops)
+	require.Equal(t, slog.LevelDebug, c.SlogLevel())
+	require.True(t, c.AppEnv.IsLocal())
+	require.False(t, c.AppEnv.UsesHTTPS())
+}
+
+func TestLoad_EveryEnvironmentIsValid(t *testing.T) {
+	for _, name := range []string{"local", "demo", "production"} {
+		t.Run(name, func(t *testing.T) {
+			setEnv(t, map[string]string{"APP_ENV": name, "DB_URL": localDBURL, "METRICS_BEARER_TOKEN": "token"})
+
+			c, err := config.Load()
+
+			require.NoError(t, err)
+			require.Equal(t, config.Env(name), c.AppEnv)
+		})
+	}
+}
+
+func TestLoad_RejectsUnknownAppEnv(t *testing.T) {
+	for _, name := range []string{"", "staging", "test", "Production"} {
+		t.Run(name, func(t *testing.T) {
+			setEnv(t, map[string]string{"APP_ENV": name, "DB_URL": localDBURL})
+
+			_, err := config.Load()
+
+			require.Error(t, err)
+		})
+	}
+}
+
+func TestLoad_RequiresDBURL(t *testing.T) {
+	setEnv(t, map[string]string{"APP_ENV": "local"})
+
+	_, err := config.Load()
+
+	require.Error(t, err)
+}
+
+func TestLoad_RejectsMalformedDBURLWithoutEchoingIt(t *testing.T) {
+	setEnv(t, map[string]string{"APP_ENV": "local", "DB_URL": "mysql://user:hunter2@db/x"})
+
+	_, err := config.Load()
+
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), "hunter2")
+}
+
+func TestLoad_RequiresMetricsTokenOutsideLocal(t *testing.T) {
+	for _, name := range []string{"demo", "production"} {
+		t.Run(name, func(t *testing.T) {
+			setEnv(t, map[string]string{"APP_ENV": name, "DB_URL": localDBURL})
+
+			_, err := config.Load()
+
+			require.ErrorContains(t, err, "METRICS_BEARER_TOKEN")
+		})
+	}
+}
+
+func TestEnv_SeedOnlyInLocalAndDemo(t *testing.T) {
+	require.True(t, config.EnvLocal.AllowsSeed())
+	require.True(t, config.EnvDemo.AllowsSeed())
+	require.False(t, config.EnvProduction.AllowsSeed())
+}
+
+func TestConfig_LogValueRedactsSecrets(t *testing.T) {
+	setEnv(t, map[string]string{"APP_ENV": "demo", "DB_URL": localDBURL, "METRICS_BEARER_TOKEN": "metrics-secret"})
+	c, err := config.Load()
+	require.NoError(t, err)
+
+	for _, out := range []string{c.LogValue().String(), c.String(), fmt.Sprintf("%v %+v %#v", c, c, c)} {
+		require.NotContains(t, out, "s3cret")
+		require.NotContains(t, out, "metrics-secret")
+	}
+}
+
+func TestEnvironment_ValidateRejectsBadOrigins(t *testing.T) {
+	cases := map[string]struct {
+		env    config.Env
+		origin string
+	}{
+		"trailing slash":     {config.EnvLocal, "http://localhost:3000/"},
+		"path":               {config.EnvDemo, "https://demo.example.com/app"},
+		"plain http in demo": {config.EnvDemo, "http://demo.example.com"},
+		"not a url":          {config.EnvProduction, "app.example.com"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			e := config.Environment{
+				DB:   config.DBSettings{MaxConns: 1},
+				HTTP: config.HTTPSettings{AllowedOrigins: []string{tc.origin}},
+			}
+
+			require.Error(t, e.Validate(tc.env))
+		})
+	}
+}

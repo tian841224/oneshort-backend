@@ -1,0 +1,179 @@
+//go:build integration
+
+package db_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/tian841224/oneshort-backend/internal/platform/db"
+	"github.com/tian841224/oneshort-backend/internal/testkit"
+)
+
+func TestRun_CommitsOnSuccess(t *testing.T) {
+	pool := testkit.NewDB(t)
+	r := db.NewRunner(pool, db.Hooks{})
+	ctx := context.Background()
+
+	err := r.Run(ctx, func(ctx context.Context, tx db.Tx) error {
+		_, err := tx.Exec(ctx, `CREATE TABLE platform.tx_probe (id int CONSTRAINT tx_probe_pk PRIMARY KEY)`)
+		return err
+	})
+
+	require.NoError(t, err)
+	var n int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM platform.tx_probe`).Scan(&n))
+}
+
+func TestRun_RollsBackOnError(t *testing.T) {
+	pool := testkit.NewDB(t)
+	r := db.NewRunner(pool, db.Hooks{})
+	ctx := context.Background()
+	boom := errors.New("boom")
+
+	err := r.Run(ctx, func(ctx context.Context, tx db.Tx) error {
+		if _, err := tx.Exec(ctx, `CREATE TABLE platform.tx_probe (id int)`); err != nil {
+			return err
+		}
+		return boom
+	})
+
+	require.ErrorIs(t, err, boom)
+	var exists bool
+	require.NoError(t, pool.QueryRow(ctx, `SELECT to_regclass('platform.tx_probe') IS NOT NULL`).Scan(&exists))
+	require.False(t, exists)
+}
+
+func TestRun_RejectsNestedTransaction(t *testing.T) {
+	pool := testkit.NewDB(t)
+	r := db.NewRunner(pool, db.Hooks{})
+
+	err := r.Run(context.Background(), func(ctx context.Context, tx db.Tx) error {
+		return r.Run(ctx, func(context.Context, db.Tx) error { return nil })
+	})
+
+	require.ErrorIs(t, err, db.ErrNestedTx)
+}
+
+func TestRun_RunsBeginHooksInsideTheTransaction(t *testing.T) {
+	pool := testkit.NewDB(t)
+	var sawTx bool
+	r := db.NewRunner(pool, db.Hooks{Begin: []db.BeginHook{func(ctx context.Context, tx db.Tx) error {
+		sawTx = db.InTx(ctx)
+		return nil
+	}}})
+
+	require.NoError(t, r.Run(context.Background(), func(context.Context, db.Tx) error { return nil }))
+	require.True(t, sawTx)
+}
+
+func TestRun_BeforeCommitHookWritesInTheSameTransaction(t *testing.T) {
+	pool := testkit.NewDB(t)
+	ctx := context.Background()
+	_, err := pool.Exec(ctx, `CREATE TABLE platform.tx_probe (id int CONSTRAINT tx_probe_pk PRIMARY KEY)`)
+	require.NoError(t, err)
+	r := db.NewRunner(pool, db.Hooks{BeforeCommit: []db.BeforeCommitHook{func(ctx context.Context, tx db.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO platform.tx_probe VALUES (2)`)
+		return err
+	}}})
+
+	require.NoError(t, r.Run(ctx, func(ctx context.Context, tx db.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO platform.tx_probe VALUES (1)`)
+		return err
+	}))
+	var n int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM platform.tx_probe`).Scan(&n))
+	require.Equal(t, 2, n)
+}
+
+func TestRun_BeforeCommitHookErrorRollsBack(t *testing.T) {
+	pool := testkit.NewDB(t)
+	ctx := context.Background()
+	_, err := pool.Exec(ctx, `CREATE TABLE platform.tx_probe (id int CONSTRAINT tx_probe_pk PRIMARY KEY)`)
+	require.NoError(t, err)
+	boom := errors.New("boom")
+	r := db.NewRunner(pool, db.Hooks{BeforeCommit: []db.BeforeCommitHook{func(context.Context, db.Tx) error { return boom }}})
+
+	err = r.Run(ctx, func(ctx context.Context, tx db.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO platform.tx_probe VALUES (1)`)
+		return err
+	})
+
+	require.ErrorIs(t, err, boom)
+	var n int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM platform.tx_probe`).Scan(&n))
+	require.Zero(t, n)
+}
+
+func TestRun_RetriesSerializationFailures(t *testing.T) {
+	pool := testkit.NewDB(t)
+	var reasons []string
+	r := db.NewRunner(pool, db.Hooks{OnRetry: func(code string) { reasons = append(reasons, code) }})
+	calls := 0
+
+	err := r.Run(context.Background(), func(ctx context.Context, tx db.Tx) error {
+		calls++
+		if calls < db.TxMaxAttempts {
+			_, err := tx.Exec(ctx, `DO $$ BEGIN RAISE EXCEPTION USING ERRCODE = '40001'; END $$`)
+			return err
+		}
+		return nil
+	})
+
+	require.NoError(t, err)
+	require.Equal(t, db.TxMaxAttempts, calls)
+	require.Equal(t, []string{"40001", "40001"}, reasons)
+}
+
+func TestRunReadOnly_RejectsWrites(t *testing.T) {
+	pool := testkit.NewDB(t)
+	r := db.NewRunner(pool, db.Hooks{})
+
+	err := r.RunReadOnly(context.Background(), func(ctx context.Context, tx db.Tx) error {
+		_, err := tx.Exec(ctx, `CREATE TABLE platform.tx_probe (id int)`)
+		return err
+	})
+
+	require.Error(t, err)
+}
+
+func TestIsUniqueViolation_MatchesConstraintName(t *testing.T) {
+	pool := testkit.NewDB(t)
+	ctx := context.Background()
+	_, err := pool.Exec(ctx, `CREATE TABLE platform.tx_probe (id int CONSTRAINT tx_probe_pk PRIMARY KEY)`)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `INSERT INTO platform.tx_probe VALUES (1)`)
+	require.NoError(t, err)
+
+	_, err = pool.Exec(ctx, `INSERT INTO platform.tx_probe VALUES (1)`)
+
+	require.True(t, db.IsUniqueViolation(err, "tx_probe_pk"))
+	require.True(t, db.IsUniqueViolation(err, ""))
+	require.False(t, db.IsUniqueViolation(err, "other_uq"))
+}
+
+func TestMigrator_IsUpToDateAfterTemplateClone(t *testing.T) {
+	pool := testkit.NewDB(t)
+	m, err := db.NewMigrator(pool)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = m.Close() })
+
+	require.NoError(t, m.CheckUpToDate(context.Background()))
+	require.Positive(t, m.ExpectedVersion())
+}
+
+func TestMigrator_DownAndUpAgain(t *testing.T) {
+	pool := testkit.NewDB(t)
+	m, err := db.NewMigrator(pool)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = m.Close() })
+	ctx := context.Background()
+
+	require.NoError(t, m.DownTo(ctx, 0))
+	require.ErrorIs(t, m.CheckUpToDate(ctx), db.ErrSchemaOutdated)
+	require.NoError(t, m.Up(ctx))
+	require.NoError(t, m.CheckUpToDate(ctx))
+}
