@@ -106,3 +106,9 @@
   - design/00 決策摘要新增 D19，§5 刪除 Q23、Q25；roadmap Phase 3、5 的「需先確認」已更新。
 - **做了哪些小型決定（已寫進文件）**：預約改即時時，任一現任成員已在其他即時隊伍就整次拒絕（409 `PARTY_ACTIVITY_CONFLICT`）；成功時比照被接受進即時隊伍，取消成員在其他即時隊伍的待審申請（design/03 §3）。
 - **下一步**：等 Tian 決定 Q24、Q26；之後 Phase 0 項目 0.1。
+
+## 2026-12-02 — 確認 Q24、Q26
+
+- **分支／PR**：`claude/project-thread-aq4ohn` → `develop`（tian841224/oneshort-server#4）
+- **完成**：Q24 訪客佔用不設 2 小時期限，與登入玩家相同（C46）；Q26 Telegram 回覆完整顯示聯絡方式（C47）。design/00 §5 清空，D19 補上兩題；roadmap Phase 3、6 不再有待確認問題。
+- **下一步**：Phase 0 項目 0.1。
