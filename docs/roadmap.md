@@ -85,7 +85,7 @@
 
 ## Phase 3 — 隊伍（最大的一塊）
 
-**需先確認**：無（Q9–Q13 已確認，結論在 design/03）。
+**需先確認**：Q23、Q24（design/00 §5）。Q9–Q13 已確認，結論在 design/03。
 **開工前補文件**：
 - 「leave_reason／close_reason → 事件 → 收件者」對照表（寫進 design/03）。
 - `PartyPolicy` 完整規則表。
@@ -123,7 +123,7 @@
 
 ## Phase 5 — 公會與配對（可與 Phase 4 平行）
 
-**需先確認**：無（Q15–Q17 已確認，結論在 design/03、design/04）。
+**需先確認**：Q25（design/00 §5）。Q15–Q17 已確認，結論在 design/03、design/04。
 **開工前補文件**：guild 三個子領域（membership／content／matching）在 app、store、errors、events、policy 各層的對應方式（寫進 design/04）。
 **先讀**：[design/04](design/04-guild.md)（含附錄的業務規則）。
 
@@ -140,7 +140,7 @@
 
 ## Phase 6 — 管理與周邊
 
-**需先確認**：無（Q20 已確認：在線人數每 10 秒推播、OCR 移除）。
+**需先確認**：Q26（design/00 §5）。Q20 已確認：在線人數每 10 秒推播、OCR 移除。
 **先讀**：[design/06 §3–§5](design/06-supporting-modules.md#3-moderation管理後台)、design/06 附錄的管理與在線統計業務規則。
 
 - [ ] 6.1 系統公告、跑馬燈（公開與管理端）
