@@ -1,6 +1,6 @@
 # 04 — 公會與配對（guild 模組）
 
-業務規則基準：舊規格 `legacy-specs/specs/guild.md`、`legacy-specs/guild-workflows.md`。本文定義新架構與刻意變更。
+業務規則基準：舊規格 `legacy-specs/specs/guild.md`（只含業務邏輯）。本文定義新架構與刻意變更。
 
 ## 1. 子領域
 

@@ -21,7 +21,7 @@ catalog 對其他模組的公開介面（`internal/catalog` 根套件）：
 
 ## 2. guide（攻略）
 
-業務規則基準：`legacy-specs/data_flow.md` 第 6 節、`legacy-specs/features.md` 第 9 節。
+業務規則基準：[legacy-specs/specs/guide.md](../legacy-specs/specs/guide.md)。
 
 | 表（schema `guide`） | 說明 |
 |---|---|

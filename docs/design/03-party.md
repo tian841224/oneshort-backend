@@ -1,6 +1,6 @@
 # 03 — 隊伍（party 模組）
 
-業務規則基準：舊規格 `legacy-specs/specs/party.md`、`legacy-specs/party-lifecycle.md`、`legacy-specs/specs/field-ranges.md`。舊規格中關於 Redis 快照、補償、索引修補、快取版本的內容不實作。
+業務規則基準：舊規格 `legacy-specs/specs/party.md`、`legacy-specs/specs/field-ranges.md`（只含業務邏輯，不必沿用舊程式設計）。
 
 ## 1. 一種隊伍，屬性組合
 

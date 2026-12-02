@@ -64,7 +64,7 @@
 ## Phase 2 — 即時推播與通知
 
 **需先確認**：無（Q14、Q18、Q19、Q21 已確認，結論在 design/05）。
-**先讀**：[design/05](design/05-realtime-notification-chat.md)、[framework/06](framework/06-events-and-jobs.md)、[ADR-05](adr/ADR-DRAFT-05-simplified-realtime-pipeline.md)、`legacy-specs/websocket-protocol.md`、`legacy-specs/event_contract.md`。
+**先讀**：[design/05](design/05-realtime-notification-chat.md)、[framework/06](framework/06-events-and-jobs.md)、[ADR-05](adr/ADR-DRAFT-05-simplified-realtime-pipeline.md)、`legacy-specs/specs/notify.md`。
 
 - [ ] 2.1 `platform/outbox`：資料表、`Enqueue`、派送者（scheduler 增加常駐工作類型）、過期積壓與 `system.resync`、保留清除
 - [ ] 2.2 `platform/realtime`：
@@ -90,7 +90,7 @@
 - 「leave_reason／close_reason → 事件 → 收件者」對照表（寫進 design/03）。
 - `PartyPolicy` 完整規則表。
 
-**先讀**：[design/03](design/03-party.md)、`legacy-specs/specs/party.md`、`legacy-specs/party-lifecycle.md`、`legacy-specs/specs/field-ranges.md`、[ADR-01](adr/ADR-DRAFT-01-postgresql-single-source-of-truth.md)。
+**先讀**：[design/03](design/03-party.md)、`legacy-specs/specs/party.md`、`legacy-specs/specs/field-ranges.md`、[ADR-01](adr/ADR-DRAFT-01-postgresql-single-source-of-truth.md)。
 
 - [ ] 3.1 party schema migration（含排他部分唯一索引、可延遲排除約束）、`platform/crypto` 的 AEAD keyring（隊伍密碼）、`kernel/jobclass`
 - [ ] 3.2 建立、詳情、列表三種模式；`PartyPolicy` 表格測試
@@ -111,7 +111,7 @@
 
 ## Phase 4 — 攻略（可與 Phase 5 平行）
 
-**先讀**：[design/06 §2](design/06-supporting-modules.md#2-guide攻略)、`legacy-specs/data_flow.md` §6、`legacy-specs/features.md` §9。
+**先讀**：[design/06 §2](design/06-supporting-modules.md#2-guide攻略)、`legacy-specs/specs/guide.md`。
 
 - [ ] 4.1 guide schema、模板驗證（20 種 widget、保留 ID）
 - [ ] 4.2 管理端攻略 CRUD、`/catalog/*/{id}/guide`
@@ -125,7 +125,7 @@
 
 **需先確認**：無（Q15–Q17 已確認，結論在 design/03、design/04）。
 **開工前補文件**：guild 三個子領域（membership／content／matching）在 app、store、errors、events、policy 各層的對應方式（寫進 design/04）。
-**先讀**：[design/04](design/04-guild.md)、`legacy-specs/specs/guild.md`、`legacy-specs/guild-workflows.md`。
+**先讀**：[design/04](design/04-guild.md)、`legacy-specs/specs/guild.md`。
 
 - [ ] 5.1 guild schema、建立、列表、詳情、更新、解散；`platform/sanitize`
 - [ ] 5.2 加入、入會申請、成員、職務、轉讓；離會時從所有未關閉的公會隊伍移出（design/03 §5）

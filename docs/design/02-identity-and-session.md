@@ -1,6 +1,6 @@
 # 02 — 身分與 Session（identity 模組）
 
-業務規則基準：舊規格 `legacy-specs/specs/auth.md`、`legacy-specs/specs/user.md`。本文定義新架構與刻意變更。
+業務規則基準：舊規格 `legacy-specs/specs/auth.md`、`legacy-specs/specs/user.md`（只含業務邏輯）。本文定義新架構與刻意變更。
 
 ## 1. 身分模型
 
