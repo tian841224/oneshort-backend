@@ -39,6 +39,8 @@ OneShort 遊戲組隊平台的新後端：以與舊後端（`oneshort-backend`�
 | 授權、輸入處理、限流、機密 | [framework/07-security](docs/framework/07-security.md) |
 | 測試與 CI 關卡 | [framework/08-testing-and-quality](docs/framework/08-testing-and-quality.md) |
 | 設定、觀測、部署 | [framework/09-operations](docs/framework/09-operations.md) |
+| 部署環境規劃（Demo／正式） | [framework/10-deployment-environments](docs/framework/10-deployment-environments.md) |
+| 監控、儀表板與告警 | [framework/11-observability](docs/framework/11-observability.md) |
 | 決策紀錄 | [adr/README](docs/adr/README.md) |
 
 | 舊系統業務規格（唯讀基準） | [legacy-specs/README](docs/legacy-specs/README.md) |

@@ -14,7 +14,7 @@
 2. **模組化單體**：9 個業務模組 + `platform` + `kernel`，固定的內部結構（`api.go`／`module`／`domain`／`app`／`store`／`httpapi`／`jobs`）與相依規則（見 framework/03），由 CI 架構檢查強制。
 3. **每模組一個 PostgreSQL schema**：只有擁有者能寫；跨模組讀只能 JOIN 對方公開的 `*_v` view；跨模組寫只能呼叫對方公開介面（可傳入同一個交易）。
 4. **組裝根唯一**：`internal/app/wiring.go`，兩階段（New → Wire）解決模組間雙向依賴，啟動前檢查沒有 nil。
-5. **一份部署描述**：`deploy/compose.yaml`；換平台要寫 ADR 並取代，不並存。
+5. **一份部署描述**：`deploy/compose.yaml`；換平台要寫 ADR 並取代，不並存。（Demo 用途的 Render 環境見 [ADR-DRAFT-08](ADR-DRAFT-08-deployment-environments.md)，不改變本條。）
 
 ## 考慮過的方案
 
