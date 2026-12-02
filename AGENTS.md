@@ -20,7 +20,8 @@ OneShort 遊戲組隊平台的後端：Go 模組化單體，PostgreSQL 是唯一
 | 其他模組 | [design/06](docs/design/06-supporting-modules.md) |
 | 授權、輸入、限流、機密 | [framework/07](docs/framework/07-security.md) |
 | 測試 | [framework/08](docs/framework/08-testing-and-quality.md) |
-| 設定、部署 | [framework/09](docs/framework/09-operations.md) |
+| 設定、部署 | [framework/09](docs/framework/09-operations.md)、[framework/10 部署環境](docs/framework/10-deployment-environments.md)、[framework/11 監控與告警](docs/framework/11-observability.md) |
+| 資安測試、CI 資安關卡、濫用情境測試 | [framework/12](docs/framework/12-security-testing.md) |
 | 業務規則細節 | `docs/legacy-specs/`，再對照 [design/08 刻意變更清單](docs/design/08-intentional-changes-and-migration.md) |
 | 做設計取捨前 | [docs/adr/README.md](docs/adr/README.md) 與父 repo ADR 索引 |
 
@@ -39,7 +40,7 @@ OneShort 遊戲組隊平台的後端：Go 模組化單體，PostgreSQL 是唯一
 11. **能用資料庫約束表達的不變量一定用約束**；約束要明確命名。
 12. **錯誤一律 `apperr`**，不回傳內部錯誤訊息；新錯誤碼登記在契約。
 13. **時間只能來自注入的 clock**；「每日／每週」只能透過 `kernel/gamecalendar`（`GAME_TIMEZONE`）。
-14. **不得引入未列於 [framework/01](docs/framework/01-tech-stack.md) 的依賴**；不用 ORM、不用 mock 資料庫。
+14. **不得引入未列於 [framework/01](docs/framework/01-tech-stack.md) 的依賴**；不用 ORM、不在驅動層 mock 資料庫（sqlmock、miniredis、redismock）；單元測試在介面層用手寫 fake，資料庫行為用 testcontainers 整合測試。
 15. **行為與 `docs/legacy-specs/` 不同時，必須已列在 design/08 刻意變更清單**；否則照舊規格。
 
 ## 4. 方案評估準則
@@ -75,7 +76,7 @@ OneShort 遊戲組隊平台的後端：Go 模組化單體，PostgreSQL 是唯一
 ```bash
 make generate          # 產生 apigen、eventgen、sqlcgen
 make lint              # golangci-lint + scripts/archcheck + redocly lint
-make test              # 單元測試
+make test              # 單元測試（不需要 Docker，日常開發用）
 make test-integration  # go test -race -tags integration ./...（需要 Docker）
 make run               # 本機：compose 起 PostgreSQL + Redis，跑 oneshort all
 ```
@@ -87,3 +88,19 @@ make run               # 本機：compose 起 PostgreSQL + Redis，跑 oneshort 
 - Conventional Commits（semantic-release 依此決定版本）：`feat`、`fix`、`refactor`、`docs`、`test`、`chore`；scope 用模組名，例如 `feat(party): …`。破壞性變更在內文寫 `BREAKING CHANGE:`。
 - 功能、修復、發版以 `develop` 為基底；hotfix 以 `master` 為基底。
 - 一個 PR 一個主題；產生碼與來源變更放在同一個 commit。
+- 開 PR 前必須完成 §9 的資安審查。
+
+## 9. 開 PR 前的資安審查（AI agent 必做）
+
+每一個 PR（含純文件、草稿 PR）在**建立之前**都要做一次資安審查，處理完發現後才能開 PR。
+
+1. **執行**：在 Claude Code 對目前分支執行 `/security-review`，審查範圍是本分支相對 PR 目標分支（通常是 `develop`）的全部變更。審查時一併套用 [`.github/security-review/custom-scan.txt`](docs/framework/12-security-testing.md#41-做法) 列出的 OneShort 專屬檢查（該檔建立前，以 [framework/12 §4.1](docs/framework/12-security-testing.md#41-做法) 的清單為準）。不是 Claude Code 的 agent，依同一份清單做同等審查。
+2. **處理發現**：
+   - 真正的問題：先修正再開 PR；HIGH、MEDIUM 的修正要附濫用情境測試（[framework/12 §3.4](docs/framework/12-security-testing.md#34-規則)）。
+   - 判定為誤判或不適用：寫下理由，不得直接略過。
+   - 牽涉業務規則或安全取捨、無法自行判斷的：停下來問使用者，不開 PR。
+3. **記錄**：PR 描述必須有 `## Security review` 區段（見 [PR 範本](.github/pull_request_template.md)），寫明審查的 commit、發現數量、每項發現的處理方式（修正的 commit 或誤判理由）；沒有發現就寫「無發現」。
+4. **重跑**：開 PR 後若再推送程式碼、契約、SQL、設定或 workflow 的變更，推送前再跑一次並更新該區段；只改文件可以不重跑，但要在區段註明。
+5. **無法執行**時（例如環境沒有 `/security-review`）：不開 PR，在回報中說明原因，由使用者決定。
+
+這是本機（開 PR 前）的關卡；CI 上的 Claude security-review 與其他自動檢查見 [framework/12](docs/framework/12-security-testing.md)，兩者都要做，不能互相取代。

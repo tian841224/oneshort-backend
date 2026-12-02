@@ -9,6 +9,7 @@
 | 區塊 | 變數 | 預設 |
 |---|---|---|
 | 一般 | `APP_ENV`、`HTTP_ADDR`、`GAME_TIMEZONE` | —、`:8080`、`Asia/Taipei` |
+| 部署環境標籤 | `DEPLOY_ENV`（`local`、`demo`、`production`；監控標籤 `env` 的值，見 [11 §2](11-observability.md#2-統一標籤所有訊號都必須帶)） | `local`；`APP_ENV` 為 `staging`、`production` 時必填 |
 | HTTP | `HTTP_ALLOWED_ORIGINS`、`HTTP_TRUSTED_PROXIES`、`HTTP_BODY_LIMIT` | —、空、`1MB` |
 | 資料庫 | `DB_URL`、`DB_MAX_CONNS` | —、`20` |
 | Redis | `REDIS_URL` | — |
@@ -17,7 +18,7 @@
 | Discord | `DISCORD_CLIENT_ID`、`DISCORD_REDIRECT_URL` | — |
 | Telegram | `TELEGRAM_ENABLED`、`TELEGRAM_ALLOWED_CHAT_IDS`、`TELEGRAM_SYSTEM_ADMIN_ACCOUNT_ID` | `false` |
 | 物件儲存 | `R2_ENDPOINT`、`R2_BUCKET` | 空 = OCR 上傳停用（503） |
-| 觀測 | `LOG_LEVEL`、`OTEL_EXPORTER_OTLP_ENDPOINT` | `info`、空 = 不送追蹤 |
+| 觀測 | `LOG_LEVEL`、`OTEL_EXPORTER_OTLP_ENDPOINT`、`OTEL_EXPORTER_OTLP_HEADERS`（機密）、`OTEL_LOGS_EXPORTER`（`otlp` = log 也以 OTLP 送出，只在 Demo 啟用） | `info`、空 = 不送追蹤、空、空 = log 只輸出 stdout |
 
 **環境變數只用於「部署相關」**：位址、連線字串、機密、外部服務設定、cookie 的 SameSite、日誌與追蹤。**業務與安全參數一律是程式常數**，不做成環境變數，避免不同環境行為不一致；需要調整就改程式並走 review。包括：
 
@@ -33,6 +34,8 @@
 | 交易逾時 | 5 秒 | `internal/platform/db` |
 
 ## 2. 日誌（slog JSON）
+
+- 根 logger 一律帶 `env`（`DEPLOY_ENV`）與 `service="backend"` 欄位。
 
 - 每個 request 一筆 access log：`request_id`、`method`、`route`（路由樣板，不是實際路徑）、`status`、`duration_ms`、`account_id`（有的話）。
 - 錯誤日誌：`request_id`、`code`、`error`（完整 cause 鏈）。
@@ -51,9 +54,11 @@
 | `ws_connections`、`ws_closed_total{code}`、`ws_send_buffer_full_total` | gateway |
 | `job_runs_total{job,status}`、`job_duration_seconds{job}` | 排程 |
 | `ratelimit_rejected_total{class}`、`ratelimit_fallback_total` | 限流 |
-| `redis_available` | 0／1 |
+| `redis_available`、`postgres_available` | 0／1；`postgres_available` 由背景每 15 秒 ping 一次更新 |
 
-建議告警：`outbox_oldest_unpublished_seconds > 30`、`job_runs_total{status="failed"}` 增加、`db_pool` 使用率 > 80%、5xx 比例 > 1%。
+所有指標都以 `env`、`service="backend"` 標籤包裝（見 [11 §2](11-observability.md#2-統一標籤所有訊號都必須帶)）。`/metrics` 以 `METRICS_BEARER_TOKEN` 保護，不經反向代理對外公開。
+
+這些指標送到哪裡、儀表板與告警規則（送 Telegram）見 [11 監控、儀表板與告警](11-observability.md)。
 
 ## 4. 健康檢查
 
@@ -76,6 +81,7 @@ worker 的健康檢查：`/livez` 加上「是否為 leader」資訊（不影響
 ## 6. 部署
 
 - 只有一份正式部署描述：`deploy/compose.yaml`（現階段規模）。CI 部署的就是這份；不得另外維護互相矛盾的 k8s／Render 描述。需要換平台時寫 ADR 並取代，不並存。
+- 各環境跑在哪個平台（Demo：Vercel + Render 免費方案 + Supabase 免費專案；正式：Vercel + AWS EC2 + Supabase）見 [10 部署環境規劃](10-deployment-environments.md)。Demo 的 Render 設定只描述 Demo，不是正式部署描述。
 - Image：多階段建置，最終 image 只有 `oneshort` 一個執行檔，`ENTRYPOINT ["/app/oneshort"]`，以參數決定子指令（`api`、`worker`、`all`）。
 - 發版流程：CI 全綠 → 建 image → `oneshort migrate up` → `oneshort seed-catalog` → 滾動更新 `worker` → 滾動更新 `api`。
 - 版本號：Conventional Commits + semantic-release（沿用舊專案）。

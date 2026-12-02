@@ -22,6 +22,7 @@ description: OneShort Server（新後端）的架構與程式框架規範。在�
 | 是業務規則、不變量、狀態轉移、權限判斷嗎？ | `internal/<模組>/domain/`（純函式／聚合方法／`policy.go`） |
 | 是「載入 → 授權 → 呼叫 domain → 存 → 發事件」的流程嗎？ | `internal/<模組>/app/<用例>.go` |
 | 是 SQL 或資料列與 domain 物件的轉換嗎？ | `db/queries/<模組>/*.sql` + `internal/<模組>/store/` |
+| 是 app 需要的資料存取介面、讀取模型或查詢條件型別嗎？ | `internal/<模組>/app/ports/` |
 | 是 HTTP 請求／回應型別轉換嗎？ | `internal/<模組>/httpapi/` |
 | 是定時執行的工作嗎？ | `internal/<模組>/jobs/`（`jobs.All(svc)` 回傳清單），本體呼叫 app 方法；`module.Jobs()` 只轉呼叫 |
 | 是 platform 元件需要的業務能力嗎（解析 session、房間授權、在線租約）？ | 介面定義在 `internal/platform/…`，由模組實作、組裝根注入；platform 絕不 import 模組 |
@@ -115,7 +116,7 @@ description: OneShort Server（新後端）的架構與程式框架規範。在�
 | 讀取副本、列表快取、強制讀主庫標記 | 單一主庫；要加快取先寫 ADR 附量測 |
 | `time.Now()`、寫死 `Asia/Taipei` | 注入的 clock、`kernel/gamecalendar` |
 | 回傳 `err.Error()` 給客戶端 | `apperr` + 日誌記 cause |
-| 用 sqlmock／miniredis 測試 | testcontainers 真資料庫 |
+| 用 sqlmock／miniredis／redismock 測試 | 業務分支：介面層手寫 fake 的單元測試；鎖、約束、並發：testcontainers 整合測試 |
 | 為了一個情境加特例旗標 | 回到 domain 模型或 policy 找正確抽象，必要時寫 ADR |
 | 每次修補寫一份 review 文件放 repo | 決策寫 ADR，驗證紀錄放 PR |
 
@@ -128,6 +129,7 @@ description: OneShort Server（新後端）的架構與程式框架規範。在�
 - [ ] 契約已更新並重新產生；新錯誤碼已登記
 - [ ] 新不變量有資料庫約束；新列表查詢有索引
 - [ ] 事件、通知、列表失效、訂閱撤銷已在 `app/events.go` 處理；GUILD 資料沒外洩到公開房間
-- [ ] 測試：domain 單元 + app 整合（成功、授權失敗、驗證失敗、並發）
+- [ ] 測試：domain 單元 + app 單元（fake；授權失敗、驗證失敗）+ app 整合（成功、並發）
 - [ ] design 文件、工作清單、相依表已同步；有取捨就有 ADR
 - [ ] 回報中標註是否影響前端契約
+- [ ] **開 PR 前**已跑 `/security-review`、處理完發現，並在 PR 描述的 `## Security review` 區段記錄結果（`AGENTS.md` §9）

@@ -2,6 +2,8 @@
 
 權衡順序：**安全性 > 維護性 > 效能**。
 
+如何驗證本文件的規則（靜態掃描、濫用情境測試、動態掃描、AI 審查）見 [12 資安測試與合併前關卡](12-security-testing.md)。
+
 ## 1. 授權的三層
 
 | 層 | 在哪裡 | 檢查什麼 |
@@ -90,7 +92,8 @@ func From(ctx context.Context) Principal
 | `PARTY_PASSWORD_KEYS` | 同上，`<keyId>:<base64>` 逗號分隔，第一把用於加密 | 隊伍密碼 AES-GCM；支援輪替 |
 | `DISCORD_CLIENT_SECRET` | 同上 | OAuth |
 | `TELEGRAM_BOT_TOKEN`、`TELEGRAM_WEBHOOK_SECRET` | 同上 | Telegram |
-| `METRICS_BEARER_TOKEN` | 同上 | `/metrics` |
+| `METRICS_BEARER_TOKEN` | 同上 | `/metrics`（Demo 的 Grafana Cloud 代管抓取、正式的 Alloy 使用） |
+| `OTEL_EXPORTER_OTLP_HEADERS` | 同上 | Grafana Cloud OTLP 驗證 |
 | `R2_*` | 同上 | 物件儲存 |
 
 - 機密只從環境變數讀入 `config`，不得寫進程式碼、測試 fixture、日誌、錯誤訊息、事件 payload。
