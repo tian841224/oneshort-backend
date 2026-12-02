@@ -255,7 +255,7 @@ func (m *Module) Jobs() []scheduler.Job { return jobs.All(m.svc) }
 
 ## 3. 新增功能的固定流程
 
-1. 查 `docs/legacy-specs/` 與 [design/08 刻意變更](../design/08-intentional-changes-and-migration.md)，確認行為。
+1. 查對應 design 文件的「附錄：業務規則」與 [design/08 刻意變更](../design/08-intentional-changes-and-migration.md)，確認行為。
 2. 改 `api/openapi.yaml`（路徑、schema、錯誤碼、`x-access`）→ `make generate`。
 3. 需要新表／欄位：新增 goose migration；需要新查詢：在 `db/queries/<模組>/` 加 SQL → `make generate`。
 4. domain：加方法或 policy＋單元測試。
