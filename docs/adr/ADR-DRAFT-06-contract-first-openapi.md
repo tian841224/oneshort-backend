@@ -1,6 +1,6 @@
 # ADR-DRAFT-06：OpenAPI 契約優先與 problem+json
 
-- 狀態：部分取代（by [ADR-DRAFT-12](ADR-DRAFT-12-gin-handwritten-http.md)：決策第 2、4、7 點；其餘仍有效）
+- 狀態：部分取代（by [ADR-DRAFT-12](ADR-DRAFT-12-gin-handwritten-http.md) 與 [ADR-DRAFT-13](ADR-DRAFT-13-code-first-contract-export.md)：僅 problem+json 錯誤格式、錯誤碼與四級存取等級規則仍有效）
 - 日期：2026-12-01
 - 範圍：全 API、即時事件、前端整合
 

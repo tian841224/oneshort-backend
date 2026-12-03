@@ -52,7 +52,7 @@
 4. **訪客是拋棄式帳號**：受限的帳號種類，要操作時才建立，過期自動清除。
 5. **讀時 join，不複製**：角色顯示資料一律即時查詢。
 6. **模組擁有自己的資料**：每個模組一個 PostgreSQL schema；跨模組只能呼叫公開介面或讀取對方公開的 `_v` view。
-7. **文件與程式一致**：HTTP 層用 Gin 手寫；兩份 OpenAPI 檔——`api/openapi.yaml`（HTTP）、`api/events.yaml`（即時事件 payload）——是給前端的文件，由測試比對路由、存取等級、回應與事件欄位，不一致就失敗（[ADR-DRAFT-12](../adr/ADR-DRAFT-12-gin-handwritten-http.md)）。
+7. **Go 程式碼為唯一來源**：HTTP 層用 Gin 手寫（[ADR-DRAFT-12](../adr/ADR-DRAFT-12-gin-handwritten-http.md)），開發期不維護手寫 YAML 契約檔，接前端時再由 Go 程式碼（`Routes()`、struct、`internal/events`）自動匯出規格或 TypeScript 型別（[ADR-DRAFT-13](../adr/ADR-DRAFT-13-code-first-contract-export.md)）。
 8. **先簡單、量測後再加**：快取、副本、拆服務都要有量測證據。
 
 ## 4. 決策摘要

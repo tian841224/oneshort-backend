@@ -24,10 +24,7 @@ func TestKindHTTPStatus(t *testing.T) {
 		{apperr.KindForbidden, http.StatusForbidden},
 		{apperr.KindNotFound, http.StatusNotFound},
 		{apperr.KindMethodNotAllowed, http.StatusMethodNotAllowed},
-		{apperr.KindConflict, http.StatusConflict},
 		{apperr.KindTooLarge, http.StatusRequestEntityTooLarge},
-		{apperr.KindRateLimited, http.StatusTooManyRequests},
-		{apperr.KindUnavailable, http.StatusServiceUnavailable},
 	}
 	for _, tc := range cases {
 		require.Equal(t, tc.want, tc.kind.HTTPStatus())
@@ -47,11 +44,9 @@ func TestWithCopies_DoNotMutateOriginal(t *testing.T) {
 	base := apperr.Invalid("X_INVALID", "bad")
 	_ = base.WithFields(apperr.FieldError{Field: "name", Code: "X_INVALID"})
 	_ = base.WithCause(errors.New("cause"))
-	_ = base.WithMessage("other")
 
 	require.Empty(t, base.Fields)
 	require.NoError(t, base.Cause)
-	require.Equal(t, "bad", base.Message)
 }
 
 func TestCodeOf_NonAppErrorIsEmpty(t *testing.T) {

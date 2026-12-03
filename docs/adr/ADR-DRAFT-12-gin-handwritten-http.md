@@ -1,6 +1,6 @@
 # ADR-DRAFT-12：HTTP 層改用 Gin 手寫路由與 handler，不用 oapi-codegen
 
-- 狀態：草稿
+- 狀態：部分取代（by [ADR-DRAFT-13](ADR-DRAFT-13-code-first-contract-export.md)：決策第 6 點；其餘仍有效）
 - 日期：2026-12-02
 - 範圍：全 API、即時事件 payload 型別、`platform/httpx`、各模組 `httpapi`
 - 取代：[ADR-DRAFT-06](ADR-DRAFT-06-contract-first-openapi.md) 決策第 2 點（後端由契約產生）、第 4 點（中介層依契約驗證請求）與第 7 點（為了 oapi-codegen 選 3.0.3 的理由）

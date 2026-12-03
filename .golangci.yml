@@ -55,7 +55,7 @@ linters:
             - pkg: github.com/stretchr/testify/assert
               desc: use require (fail fast)
             - pkg: github.com/swaggo
-              desc: the API documentation is api/openapi.yaml
+              desc: avoid comment-based swagger annotations; export specs from Go types when needed (ADR-DRAFT-13)
     # 禁止呼叫的函式，msg 是違規時顯示的替代做法
     forbidigo:
       analyze-types: true

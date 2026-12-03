@@ -192,3 +192,16 @@
   - 事件 schema 加 `x-event: <事件類型>`，名稱與 Go 型別相同（framework/13 §5）。
   - metrics 的 `route` 標籤改為 Gin 樣板（`GET /api/v3/parties/:partyId`），`/livez` 等基礎路由也有自己的標籤。
 - **下一步**：Phase 0 項目 0.4 catalog（照新寫法實作第一個 operation）。
+
+## 2026-12-03 — 改以 Go 程式碼為唯一來源，移除開發期 YAML 契約強一致性
+
+- **分支／PR**：`refactor/remove-contract-sync` → `develop`
+- **完成**：
+  - 決定改以 Go 程式碼為唯一契約來源，移除開發期手寫 YAML 與雙邊強一致性檢查，待接前端時再從 Go 程式碼自動匯出規格或 TypeScript 型別（[ADR-DRAFT-13](../adr/ADR-DRAFT-13-code-first-contract-export.md)，部分取代 ADR-DRAFT-12 第 6 點與 ADR-DRAFT-06）。
+  - 移除 `api/openapi.yaml`、`api/events.yaml`、`redocly.yaml`、`internal/testkit/contract.go`、`TestRoutesMatchAPIDoc` 與 `kin-openapi` 依賴。
+  - 導入 YAGNI 原則（`AGENTS.md` 鐵則 16）：移除目前尚無呼叫端的 `internal/events`、`internal/platform/page`，以及 `internal/platform/apperr` 尚未使用的錯誤分類、建構函式與錯誤碼（待對應 Phase 用到時再建立）。
+  - `scripts/archcheck` 移除錯誤碼與 YAML 比對及雙 YAML 列舉比對，保留錯誤碼 `<SCOPE>_<REASON>` 格式與宣告位置檢查。
+  - `Makefile` 與 `.github/workflows/ci.yml` 移除 `redocly lint` 與 Node 設定步驟。
+  - 同步更新 `AGENTS.md`、`.golangci.yml`、`.github/security-review/custom-scan.txt`、`.claude/skills/`（`oneshort-architecture`、`doc-sync`）、`docs/adr/`（06、11、12、13、README）、`docs/design/`（00、05、07）、`docs/framework/`（01、02、03、05、06、08、12、13、14）與 `docs/roadmap.md`。
+- **測試結果**：`go run ./scripts/archcheck`、`go test ./...`、`go vet -tags integration ./...`、`go build ./cmd/oneshort` 全數通過；本機 `golangci-lint` 以 Go 1.26 建置（低於 `go.mod` 的 1.27.4）未能執行，整合測試未於本機執行。
+- **下一步**：確認變更後 commit／開 PR，接著進入 Phase 0 項目 0.4 catalog。

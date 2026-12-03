@@ -15,7 +15,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 )
 
-// Problem 是 RFC 9457 錯誤回應的內容；要和 api/openapi.yaml 的 components/schemas/Problem 保持一致。
+// Problem 是 RFC 9457 錯誤回應的內容。
 type Problem struct {
 	Type      string         `json:"type"`
 	Title     string         `json:"title"`
@@ -50,11 +50,6 @@ func (ew ErrorWriter) Write(w http.ResponseWriter, r *http.Request, err error) {
 			slog.Any("error", err),
 		)
 		ae = apperr.ErrInternal
-	} else if ae.Cause != nil && ae.Kind == apperr.KindUnavailable {
-		ew.logger().WarnContext(r.Context(), "相依服務無法使用",
-			slog.String("request_id", RequestIDFrom(r.Context())),
-			slog.Any("error", err),
-		)
 	}
 	status := ae.Kind.HTTPStatus()
 	p := Problem{

@@ -51,15 +51,15 @@ Go 套件的第一個檔案寫在 `// Package xxx ...` doc comment 裡；同套�
   - 「看得到，但不能做這件事」回 `Forbidden`。
   - 業務規則附錄明確要求 403 的情況照附錄。
 - 要補充內部原因用 `ErrX.WithCause(err)`，要補欄位用 `ErrX.WithFields(...)`。不要建立新的 `apperr.Error`。
-- 新錯誤碼要同時加到 `api/openapi.yaml` 的 `ErrorCode`。archcheck 會雙向比對：程式用了但文件沒有、文件有但程式沒用，都會失敗。
+- 錯誤碼格式必須符合 `<範圍>_<原因>`，且模組錯誤只能宣告在 `domain/errors.go`（`scripts/archcheck` 檢查）。
+- **用到再寫（YAGNI）**：新的錯誤分類（`apperr.Kind`）、建構函式與平台錯誤碼，等第一個實際呼叫端出現時再新增，不預先宣告。
 
-## 5. API 與文件
+## 5. API 與事件
 
-- operationId：動詞 + **完整**資源名，全域唯一。例如公會公告是 `CreateGuildAnnouncement`，系統公告是 `CreateAnnouncement`。
-- schema 名稱：PascalCase 名詞；列表回應 `<名詞>List`，固定 `{items, next_cursor}`。參照資料也一樣，只是 `next_cursor` 永遠是 null。
-- 文件**隨功能逐步長大**：只加入本 PR 要實作的 operation，不放 stub；文件與 `Routes()` 同一個 PR 改。
-- Go 路由路徑用 Gin 語法（`:partyId`），文件用 `{partyId}`；request struct 名稱 `<operationId 小寫開頭>Request`／`URI`／`Query`，例如 `reviewApplicationRequest`。
-- 事件 schema 名稱 = 事件類型的 PascalCase = `internal/events` 的 Go 型別名，例如 `party.member_joined` → `PartyMemberJoined`；schema 加 `x-event: party.member_joined`。
+- 列表回應 struct 名稱 `<名詞>List`，固定 `{items, next_cursor}`；參照資料也一樣，只是 `next_cursor` 永遠是 `null`。
+- Go 路由路徑用 Gin 語法（`:partyId`）；request struct 名稱 `<用例小寫開頭>Request`／`URI`／`Query`，例如 `reviewApplicationRequest`。
+- 即時事件型別放在 `internal/events`（Phase 2 用到時建立），struct 名稱為事件類型的 PascalCase（例如 `party.member_joined` → `PartyMemberJoined`），欄位使用 `snake_case` `json` tag。
+- 不為尚未實作的功能預先建立空殼路由、空殼套件或未使用的型別（YAGNI）。
 
 ## 6. 資料庫
 
@@ -84,7 +84,7 @@ Go 套件的第一個檔案寫在 `// Package xxx ...` doc comment 裡；同套�
 - 斷言：
   - 只用 `require`。
   - 錯誤一律用 `testkit.RequireCode(t, err, domain.ErrX.Code)` 比對錯誤碼，不比對訊息。
-  - HTTP 回應用 `testkit.RequireMatchesContract` 檢查是否符合 `api/openapi.yaml`。
+  - HTTP 測試驗證狀態碼、header、回應 JSON 結構與 `problem+json` 錯誤碼。
 - 表格測試：`cases := map[string]…` 或 `[]struct{…}`，並用 `t.Run` 執行。
 - 並發：用 `testkit.RunConcurrently(n, fn)`，斷言成功的數量與資料庫最終狀態。
 - 時間：用 `testkit.NewClock()` 推進時間，不用 `time.Sleep` 等業務時間。

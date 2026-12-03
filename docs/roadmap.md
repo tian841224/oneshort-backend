@@ -41,11 +41,11 @@
 
 ## 前端並行
 
-前端（`oneshort-frontend`）尚未開始重構。API 文件（`api/*.yaml`）需要前端在每個後端 Phase 完成後就接上，才能及早發現契約不好用的地方，不要等到 Phase 7 才一次改。對應關係（前端的細項在前端 repo 的 roadmap 追蹤）：
+前端（`oneshort-frontend`）尚未開始重構。準備接前端時，再由後端 Go 程式碼自動匯出規格或 TypeScript 型別（[ADR-DRAFT-13](adr/ADR-DRAFT-13-code-first-contract-export.md)）。對應關係（前端的細項在前端 repo 的 roadmap 追蹤）：
 
 | 後端完成 | 前端接上 |
 |---|---|
-| Phase 0 | 由 `api/openapi.yaml` 產生 TypeScript client 的流程；自訂網域與 `credentials: 'include'` |
+| Phase 0 | 自訂網域與 `credentials: 'include'`（型別匯出工具於開始串接前端時建立） |
 | Phase 1 | 訪客 session（需要身分時才建立）、快速登入、Discord、`guest_merge` 顯示、401 導向登入、`X-Oneshort-Session` 重建連線 |
 | Phase 2 | 新 WebSocket 協定（`{id, room, type, data, ts}`、`ref`／ack）、重連與 `system.resync`、`chat.send` 與 `client_msg_id` 重送、通知列表 |
 | Phase 3 | 隊伍（單一組端點）、`party:{id}:chat` 持續訂閱、移除 HTML 反跳脫（C10）、錯誤碼 |
@@ -86,7 +86,7 @@
 - [ ] 2.3 stats 最小版：`PresenceTracker`、`GET /stats/online`、`stats.online-broadcast`
 - [ ] 2.4 messaging 通知：資料表、`Notify`（套用偏好，依 design/05 §3 的對照表）、`/me/notifications*`、`/me/notification-preferences`、`messaging.notification-retention`
 - [ ] 2.5 大廳聊天：`chat.send`（WebSocket）、`GET /lobby/messages`、`messaging.chat-retention`
-- [ ] 2.6 `api/events.yaml` 寫入本階段的事件，並在 design/05 §5 補上新舊事件名稱對照
+- [ ] 2.6 `internal/events` 補齊本階段的事件型別與 `events.All`，並在 design/05 §5 補上新舊事件名稱對照
 
 **完成標準**：
 - 兩個 WebSocket 客戶端互相收到大廳聊天。

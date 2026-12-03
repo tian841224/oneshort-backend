@@ -63,16 +63,17 @@ OneShort 遊戲組隊平台的後端：Go 模組化單體，PostgreSQL 是唯一
 3. **模組只寫自己的 schema**；跨模組只能呼叫對方根套件的介面，或在 SQL 中 JOIN 對方的 `*_v` view。
 4. **套件相依依 [framework/03 §1](docs/framework/03-module-anatomy.md#1-相依方向ci-會檢查違反即失敗)**：domain 純淨；httpapi 不含業務邏輯、不 import domain；app 不碰 HTTP（`net/http`、Gin、`platform/httpx`）；Gin 只用在 `httpapi`、`platform/httpx` 與組裝根（`scripts/archcheck` 檢查）。
 5. **鎖順序依全域表**（accounts → characters → guilds → guild_members → parties → party 子表）；修改子資料前先鎖聚合根。
-6. **授權在 app 的交易內、以最新資料、透過 domain policy 判斷**；`x-access` 只是第一道粗篩。
-7. **文件與程式同步**：HTTP 層用 Gin 手寫（[ADR-DRAFT-12](docs/adr/ADR-DRAFT-12-gin-handwritten-http.md)）。改 API 或事件時，同一個 PR 內同時改 `api/openapi.yaml`／`api/events.yaml`（給前端的文件）與 Go 程式（`Routes()`、request／response struct、`internal/events`），比對測試必須通過；每個路由必填 `Access`。sqlc 產生碼禁止手改。
+6. **授權在 app 的交易內、以最新資料、透過 domain policy 判斷**；路由的 `Access` 只是第一道粗篩。
+7. **Go 程式碼為唯一契約來源**：HTTP 層用 Gin 手寫（[ADR-DRAFT-12](docs/adr/ADR-DRAFT-12-gin-handwritten-http.md)），開發期不維護手寫 YAML 契約檔，接前端時再由 Go 程式碼自動匯出規格或 TypeScript 型別（[ADR-DRAFT-13](docs/adr/ADR-DRAFT-13-code-first-contract-export.md)）。每個路由必填 `Access`，即時事件集中登記在 `internal/events`（`events.All`）。sqlc 產生碼禁止手改。
 8. **隊伍種類差異只能寫在 `PartyPolicy`**；app、handler 不得自行判斷 kind／scope／timing。
 9. **不複製角色資料**：只存 `character_id`，讀取時 JOIN `identity.character_profiles_v`。
 10. **純文字原樣儲存**，長度以字元數計；只有 `_html` 欄位做白名單清洗。
 11. **能用資料庫約束表達的不變量一定用約束**；約束要明確命名。
-12. **錯誤一律 `apperr`**，不回傳內部錯誤訊息；新錯誤碼登記在契約。
+12. **錯誤一律 `apperr`**，不回傳內部錯誤訊息；錯誤碼格式為 `<範圍>_<原因>`（`scripts/archcheck` 檢查）。
 13. **時間只能來自注入的 clock**；「每日／每週」只能透過 `kernel/gamecalendar`（遊戲時區固定 `Asia/Taipei`，是程式常數）。
 14. **不得引入未列於 [framework/01](docs/framework/01-tech-stack.md) 的依賴**；不用 ORM、不在驅動層 mock 資料庫（sqlmock、miniredis、redismock）；單元測試在介面層用手寫 fake，資料庫行為用真的 PostgreSQL 整合測試（由 `ONESHORT_TEST_POSTGRES_URL` 指定）。
 15. **業務行為與 design 文件的業務規則附錄不同時，必須已列在 design/08 刻意變更清單**；否則照附錄。附錄只記舊系統的業務邏輯，新系統只需業務邏輯一致，**不必沿用舊系統的程式設計**（資料結構、快取、鎖、補償、流程）；實作方式依 design、framework 與 ADR。
+16. **用到再寫（YAGNI）**：只建立目前任務實際會呼叫的套件、型別、函式、錯誤碼與設定；尚未進入對應 Phase 或尚無呼叫端的元件不預先建立空殼或預先宣告。
 
 ## 5. 方案評估準則
 
@@ -88,10 +89,10 @@ OneShort 遊戲組隊平台的後端：Go 模組化單體，PostgreSQL 是唯一
 
 | 變更 | 更新 |
 |---|---|
-| API | `api/openapi.yaml`（與 `Routes()` 同步，不另寫範例 JSON）；路徑清單變動時更新 design/07 |
+| API | 路徑清單變動時更新 design/07 |
 | 表、view、約束 | 對應模組的 design 文件 |
 | 模組公開介面 | 對應 design 文件的「對其他模組的公開介面」表 |
-| 事件、房間 | `internal/events`（`events.All`）+ `api/events.yaml` + design/05 |
+| 事件、房間 | `internal/events`（`events.All`）+ design/05 |
 | 排程工作 | framework/06 §4.3 工作清單 |
 | 刻意偏離舊行為 | design/08 刻意變更清單（需使用者同意） |
 
@@ -99,9 +100,9 @@ OneShort 遊戲組隊平台的後端：Go 模組化單體，PostgreSQL 是唯一
 
 ## 7. 與前端的契約
 
-- 後端優先：API 或事件變更時，在回報中明確標註「本次變更影響前端契約」，列出 operation／事件與欄位。
-- 前端由 `api/*.yaml` 產生型別與 client；後端回應不得出現文件中不存在的格式（`testkit.RequireMatchesContract`）。
-- 後端完成但前端暫不串接的功能，必須在文件標記 `x-status: unreleased` 且不放進 `Routes()`，並在 PR 說明。
+- 後端優先：API 或事件變更時，在回報中明確標註「本次變更影響前端契約」，列出路由／事件與欄位。
+- 開發期以 Go 程式碼（`Routes()`、request／response struct、`internal/events`）為唯一來源；準備讓前端串接時再由 Go 程式碼自動匯出規格或 TypeScript 型別（[ADR-DRAFT-13](docs/adr/ADR-DRAFT-13-code-first-contract-export.md)）。
+- 後端完成但前端暫不串接的功能，先不放進組裝根的 `APIRoutes()`，並在 PR 說明。
 
 ## 8. 驗證指令
 
@@ -110,7 +111,7 @@ OneShort 遊戲組隊平台的後端：Go 模組化單體，PostgreSQL 是唯一
 ```bash
 make db-start          # 本機 PostgreSQL（沒有 Docker 時；有 Docker 用 deploy/compose.local.yaml）
 make generate          # 產生 sqlcgen（HTTP 與事件型別是手寫的）
-make lint              # golangci-lint + scripts/archcheck + redocly lint
+make lint              # golangci-lint + scripts/archcheck
 make test              # 單元測試（不需要資料庫，日常開發用）
 make test-integration  # go test -race -tags integration ./...（需要 ONESHORT_TEST_POSTGRES_URL）
 make check             # 以上全部 + 確認產生碼沒有未提交的差異（收工前必跑）
