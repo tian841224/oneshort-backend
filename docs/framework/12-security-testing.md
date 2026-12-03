@@ -1,7 +1,7 @@
 # 框架 12 — 資安測試與合併前關卡
 
 > 狀態：規劃中（2026-12-02 記錄）。決策紀錄見 [ADR-DRAFT-11](../adr/ADR-DRAFT-11-security-testing-pipeline.md)。
-> 本文件引用的 `.github/workflows/ci.yml`、`deploy/compose*.yaml`、`api/openapi.yaml` 已由 roadmap Phase 0 建立；§9 第 1、2 步已在 0.8 導入（版本與執行方式見 §8.5），其餘依 §9 的順序導入。
+> 本文件引用的 `.github/workflows/ci.yml`、`deploy/compose*.yaml` 已由 roadmap Phase 0 建立；§9 第 1、2 步已在 0.8 導入（版本與執行方式見 §8.5），其餘依 §9 的順序導入。
 
 目標：每個 PR 合併前，**能機械化的資安檢查全部自動跑、必過**；需要判斷力的部分（AI 審查、AI 攻擊探測）作為輔助並把確認過的發現轉成必過測試；真人滲透測試保留給上線前與重大改版。
 
@@ -20,7 +20,7 @@
 設計原則：
 - **必過的只放決定性檢查**。同一個 commit 重跑結果不同的檢查不能當必過關卡，否則大家會學會按「重新執行」。
 - **AI 找到、測試鎖住**：L4 確認過的發現一律寫成 L2 的回歸測試，之後就由決定性關卡把關。
-- **新 API 自動被涵蓋**：L2 的存取矩陣與 IDOR 測試從 `api/openapi.yaml` 產生或檢查登記，新增 operation 沒有對應的濫用測試時 CI 失敗（見 §3.2）。
+- **新 API 自動被涵蓋**：L2 的存取矩陣與 IDOR 測試從組裝根的 `APIRoutes()` 清單產生或檢查登記，新增路由沒有對應的濫用測試時 CI 失敗（見 §3.2）。
 
 ## 2. L1：靜態與供應鏈檢查（每個 PR，必過）
 
@@ -32,7 +32,7 @@
 | SAST | GitHub CodeQL（`go` 與 `actions` 語言，`security-extended` 查詢組） | Go 原始碼、workflow | 嚴重度 high 以上 | 公開 repo 免費；若 repo 改為私有需 GitHub Code Security 授權，改以 Semgrep 補位 |
 | 專案規則 SAST | Semgrep CE + 本 repo 自訂規則（`.semgrep/`） | Go 原始碼 | `ERROR` 等級規則 | 只放 OneShort 鐵則能用樣式表達的部分，見 §2.2 |
 | 相依弱點 | `govulncheck ./...` | Go 模組 | 程式**實際呼叫得到**的弱點（symbol 層級） | 只在模組層級出現、呼叫不到的弱點列為警告 |
-| 相依變更審查 | `actions/dependency-review-action` | PR 新增或升級的相依 | 新增相依有 high 以上已知弱點，或授權不在允許清單 | 公開 repo 免費 |
+| 相依變更審查 | `actions/dependency-review-action` | PR 新增或升級的相依 | 新增相依有 high 以上已知弱點，或授權不在允許清單 | 僅公開 repo 或啟用 GHAS 時可用（本 repo 目前未啟用，由 `govulncheck` + `Trivy` + Dependabot 涵蓋） |
 | 相依更新 | Dependabot（`gomod`、`github-actions`、`docker`） | — | 不是關卡；每週開升級 PR | 升級 PR 一樣要通過全部關卡 |
 | 機密外洩 | `gitleaks`（直接跑 CLI，掃 PR 範圍的 commit） | 全部檔案 | 任何發現 | 測試 fixture 的假值登記在 `.gitleaks.toml` allowlist；另開啟 GitHub secret scanning 與 push protection |
 | 映像掃描 | Trivy `image`（掃 CI 建出的 `oneshort-backend:ci`） | OS 套件、Go binary 相依 | `CRITICAL`、`HIGH` 且**已有修補版本** | `--ignore-unfixed`；例外登記於 `.trivyignore` 並註明理由與到期日 |
@@ -98,11 +98,11 @@ rules:
 
 ### 3.2 文件驅動的自動涵蓋（新 API 自動被測）
 
-`TestRoutesMatchAPIDoc` 保證掛載的路由與 `api/openapi.yaml` 一一對應、存取等級相同（[ADR-DRAFT-12](../adr/ADR-DRAFT-12-gin-handwritten-http.md)），所以下列從文件讀 operation 的測試等於涵蓋所有實際路由。
+`Container.APIRoutes()` 是所有掛載路由與 `Access` 等級的唯一清單（[ADR-DRAFT-13](../adr/ADR-DRAFT-13-code-first-contract-export.md)），所以下列直接讀 `APIRoutes()` 的測試涵蓋所有實際路由。
 
 | 測試 | 做法 | 新增 operation 時 |
 |---|---|---|
-| **存取矩陣** `TestAccessMatrix` | 讀 `api/openapi.yaml`，對每個 operation 依 `x-access` 用 `Anon`、`GuestA`、`MemberA`、`Admin` 各打一次（路徑參數用 fixture 建好的資源 ID、body 用契約範例或最小合法值），斷言：`public` 不檢查；`session` 時 `Anon` 得 401；`member` 時 `GuestA` 得 403 `ACCESS_MEMBER_REQUIRED`；`admin` 時非管理員得 403 `ACCESS_ADMIN_REQUIRED` | 自動涵蓋，不用寫程式 |
+| **存取矩陣** `TestAccessMatrix` | 讀 `Container.APIRoutes()`，對每個路由依 `Access` 用 `Anon`、`GuestA`、`MemberA`、`Admin` 各打一次（路徑參數用 fixture 建好的資源 ID、body 用最小合法值），斷言：`public` 不檢查；`session` 時 `Anon` 得 401；`member` 時 `GuestA` 得 403 `ACCESS_MEMBER_REQUIRED`；`admin` 時非管理員得 403 `ACCESS_ADMIN_REQUIRED` | 自動涵蓋，不用寫程式 |
 | **文件完整性** `TestEveryOperationDeclaresAccess` | 每個 operation 都有 `x-access`（程式碼端的 `Access` 由 `httpx.Mount` 強制必填）；登入類 operation（`/auth/*`、`/guest-sessions`、`/bug-reports`）都有 `x-rate-limit` | 漏標即失敗 |
 | **IDOR 登記檢查** `TestEveryResourceOperationHasIDORCase` | 每個帶路徑參數、`x-access` 不是 `public` 的 operation，都必須在 `abuse.IDORCases` 登記一個情境（誰建立資源、誰來存取、預期 404 或 403） | 沒登記即失敗，強迫寫 IDOR 測試 |
 | **Origin 檢查** `TestUnsafeMethodsRequireOrigin` | 對每個 POST／PUT／PATCH／DELETE operation：不帶 `Origin`、帶非白名單 `Origin`，斷言 403 `ACCESS_ORIGIN_REJECTED` | 自動涵蓋 |
@@ -216,7 +216,7 @@ AI agent 開任何 PR 之前，**必須**先在 Claude Code 執行 `/security-re
 
 | 工具 | PR（必過） | 每週（排程） |
 |---|---|---|
-| Schemathesis（以 `api/openapi.yaml` 產生請求） | 每個 operation 少量範例，檢查：不得 5xx、回應符合 schema、狀態碼有在契約中宣告 | 範例數提高、啟用 stateful 測試（依 response link 串接操作） |
+| Schemathesis（待匯出 OpenAPI 規格後執行） | 每個 operation 少量範例，檢查：不得 5xx、回應符合 schema、狀態碼有在規格中宣告 | 範例數提高、啟用 stateful 測試（依 response link 串接操作） |
 | OWASP ZAP | API 被動掃描：Automation Framework 匯入 OpenAPI、以 `MemberA` 身分送出請求、只跑被動規則（安全標頭、cookie 屬性、資訊洩漏） | `zap-api-scan` 主動掃描（注入、路徑穿越等），分別以 `Anon`、`GuestA`、`MemberA` 身分各跑一次 |
 | Go fuzzing | 種子語料隨單元測試執行（`go test` 會自動跑 `testdata/fuzz` 內的語料） | 每個 fuzz 目標跑 5 分鐘：`sanitize`、攻略模板 JSON 驗證、角色代碼正規化（日後有上傳功能時加入 magic bytes 驗證） |
 | govulncheck、Trivy | （已在 L1） | 對 `master` 與最新發布的 image 重跑，抓「程式沒改但新公開的 CVE」 |
@@ -239,7 +239,7 @@ compose 起臨時環境 → securityseed 建 persona 與資源
         │
         ▼
 AI agent（本機 Claude Code）
-  輸入：api/openapi.yaml、api/events.yaml、design 文件、威脅清單、persona cookie、（針對 PR 執行時）PR diff
+  輸入：各模組 httpapi 路由與 struct、internal/events、design 文件、威脅清單、persona cookie、（針對 PR 執行時）PR diff
   工具：只允許「對 http://localhost:8080 送 HTTP／WebSocket 請求」的受限工具 + 唯讀原始碼
   輸出：findings.json（每項含：類別、步驟化的請求序列、預期 vs. 實際、嚴重度）
         │
@@ -302,7 +302,7 @@ L1–L4 涵蓋不到、必須由真人確認的項目：
 |---|---|---|
 | `.github/workflows/ci.yml`（Phase 0 建立，再擴充） | `pull_request`、push `develop`／`master` | 既有 [08 §6](08-testing-and-quality.md#6-ci-關卡githubworkflowsciyml全部通過才能合併) 關卡 + `govulncheck`、`gitleaks`、Semgrep、`actionlint`／`zizmor`、Trivy image／config（build 之後）；L2 濫用測試隨整合測試執行 |
 | `.github/workflows/codeql.yml` | `pull_request`、push、每週 | CodeQL `go`、`actions` |
-| `.github/workflows/dependency-review.yml` | `pull_request` | 相依變更審查 |
+| `.github/workflows/deploy-demo.yml` | push `demo`、`workflow_dispatch` | Demo 部署：`migrate up` → Render deploy hook → 等 `/readyz`（[10 §2.5](10-deployment-environments.md#25-部署流程demo-分支--demo-環境)）；機密放 GitHub `demo` environment |
 | `.github/workflows/security-dast.yml` | `pull_request` | compose 臨時環境 → Schemathesis（PR 版）→ ZAP 被動掃描 → `APP_ENV=demo` 端點檢查 |
 | `.github/workflows/security-weekly.yml` | `schedule` 每週一次、`workflow_dispatch` | ZAP 主動掃描、Schemathesis 深度、Go fuzz、對 `master` 與最新 image 重跑 govulncheck／Trivy、例外到期檢查；失敗開 issue |
 | `.github/dependabot.yml` | — | `gomod`、`github-actions`、`docker` 每週 |
@@ -318,10 +318,9 @@ L1–L4 涵蓋不到、必須由真人確認的項目：
 | 11 | `actionlint` + `zizmor` | `ci.yml` |
 | 12 | Trivy image + config | `ci.yml` |
 | 13 | CodeQL | `codeql.yml` |
-| 14 | 相依變更審查 | `dependency-review.yml` |
-| 15 | Schemathesis（PR 版） | `security-dast.yml` |
-| 16 | ZAP 被動掃描 | `security-dast.yml` |
-| 17 | 正式組態無開發端點 | `security-dast.yml` |
+| 14 | Schemathesis（PR 版） | `security-dast.yml` |
+| 15 | ZAP 被動掃描 | `security-dast.yml` |
+| 16 | 正式組態無開發端點 | `security-dast.yml` |
 
 **不是** required check，但透過設定強制處理：
 - 本機 Claude security-review：結果記在 PR 描述（§4）。
@@ -330,7 +329,7 @@ L1–L4 涵蓋不到、必須由真人確認的項目：
 ### 8.3 Branch protection 設定（`develop`、`master`）
 
 - Require a pull request before merging；不允許直接 push。
-- Require status checks to pass：§8.2 第 1–17 項；Require branches to be up to date。
+- Require status checks to pass：§8.2 第 1–16 項；Require branches to be up to date。
 - Require conversation resolution before merging。
 - Do not allow bypassing（含管理員）。
 - 開啟：secret scanning、push protection、Dependabot alerts、private vulnerability reporting。
@@ -353,8 +352,7 @@ L1–L4 涵蓋不到、必須由真人確認的項目：
 | `actionlint` | v1.7.12 | `go run github.com/rhysd/actionlint/cmd/actionlint@<版本>` | `ci.yml` `workflows` |
 | `zizmor` | `zizmorcore/zizmor-action` v0.9.2 | action 固定 SHA；`min-severity: high` | `ci.yml` `workflows` |
 | CodeQL | `github/codeql-action` v4.39.5 | `go`（autobuild）、`actions`；`security-extended` | `codeql.yml` |
-| Dependency review | `actions/dependency-review-action` v5.0.1 | `fail-on-severity: high`、授權允許清單（MIT、Apache-2.0、BSD-2/3-Clause、ISC、MPL-2.0、0BSD、Unlicense） | `dependency-review.yml` |
-| Dependabot | — | `gomod`（`/`、`/tools`）、`github-actions`、`docker`、`docker-compose`（`/deploy`），每週、目標分支 `develop` | `.github/dependabot.yml` |
+| Dependabot | — | `gomod`（`/`）、`github-actions`、`docker`、`docker-compose`（`/deploy`），每週、目標分支 `develop` | `.github/dependabot.yml` |
 
 - 用 `go run <模組>@<版本>` 執行的 Go 工具由 Go checksum database 驗證內容，等同固定 checksum；升級時改 `ci.yml` 開頭的版本變數。
 - Docker base image（`deploy/Dockerfile`、compose、CI service container）一律固定 digest，由 Dependabot 更新。

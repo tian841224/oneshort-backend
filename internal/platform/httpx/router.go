@@ -12,8 +12,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
 
-// Access 是路由的粗略權限等級。每個路由都要宣告，且必須和 api/openapi.yaml 中同一個
-// operation 的 x-access 一致（由 internal/app 的測試檢查）。
+// Access 是路由的粗略權限等級。每個路由都必須宣告，未填或非法值會在啟動時失敗。
 type Access string
 
 // 權限等級：public 任何人、session 要有身分（訪客或會員）、member 要是會員、admin 要是管理員。

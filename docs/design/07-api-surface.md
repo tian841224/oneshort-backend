@@ -7,7 +7,7 @@
   - `member`：只限會員
   - `admin`：管理員
 - 資源層級的授權（隊長、公會幹部、本人）一律在 domain policy 檢查，不寫在這張表。
-- 詳細欄位以 `api/openapi.yaml`（與程式碼由測試比對）為準；本表是設計索引，兩者不一致時以 OpenAPI 文件為準並修正本表。
+- 詳細欄位以各模組 `httpapi` 的 Go struct 與 `Routes()` 為準；本表是設計索引，兩者不一致時以程式碼為準並修正本表。
 - 下表依**資源路徑**分組，不等於實作模組。實作模組（= OpenAPI `tags`）的例外：
   - `/parties/{partyId}/messages`、`/lobby/messages`、`/guilds/{guildId}/messages`、`/me/notifications*`、`/me/notification-preferences` → **messaging**
   - `/parties/{partyId}/guide*`、`/catalog/*/{id}/guide`、`/admin/guides*` → **guide**

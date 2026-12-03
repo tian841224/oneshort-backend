@@ -158,7 +158,6 @@ Demo 採用「一直保持喚醒」：每 5 分鐘的外部檢查與每分鐘的
 
 - Vercel Hobby 方案下，`@vercel/otel` 能否把伺服器端追蹤送到 Grafana Cloud（官方 Drains 頁面未提及，前端重構時實測）。
 - Grafana Cloud 免費方案能否使用 Metrics Endpoint 代管抓取（每分鐘抓 Demo 後端 `/metrics`）；不行時改由程式以 OTLP 推送指標（需新增 Prometheus → OpenTelemetry bridge 依賴，並寫 ADR）。
-- Render 免費 Web Service 是否支援 pre-deploy 指令（官方免費方案頁面未提及）。
 
 來源：[Render 免費方案](https://render.com/docs/free)、[Grafana Cloud 價格](https://grafana.com/pricing/)、[Supabase 專案暫停](https://supabase.com/docs/guides/platform/free-project-pausing)、[Supabase 價格](https://supabase.com/pricing)、[Supabase Metrics API](https://supabase.com/docs/guides/telemetry/metrics)、[Vercel Drains](https://vercel.com/docs/drains)、[Vercel Hobby 方案](https://vercel.com/docs/plans/hobby)。
 

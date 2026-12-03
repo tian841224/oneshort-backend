@@ -1,5 +1,5 @@
-// 用途：檢查 SQL 與 API 文件相關的規則：模組查詢只能讀自己 schema（別的模組要透過 *_v view）、
-// 錯誤碼與 api/openapi.yaml 一致、兩份 API 文件的 enum 一致、migration 的命名與約束命名。
+// 用途：檢查 SQL、錯誤碼與 migration 相關的規則：模組查詢只能讀自己 schema（別的模組要透過 *_v view）、
+// 錯誤碼格式與宣告位置合規、migration 的命名與約束命名。
 
 package main
 
@@ -8,10 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
-
-	"github.com/getkin/kin-openapi/openapi3"
 )
 
 // schemas 是各模組擁有的 PostgreSQL schema（加上 platform）。
@@ -78,8 +75,7 @@ var (
 	codeShape = regexp.MustCompile(`^(IDENTITY|CATALOG|PARTY|GUILD|GUIDE|MESSAGING|MODERATION|STATS|ACCESS|REQUEST|IDEMPOTENCY|SYSTEM)_[A-Z0-9_]+$`)
 )
 
-// checkErrorCodes 檢查：Go 用到的每個錯誤碼都在 ErrorCode enum 裡（反之亦然）；
-// 錯誤碼格式是 <範圍>_<原因>；模組錯誤只能宣告在 domain/errors.go。
+// checkErrorCodes 檢查：錯誤碼格式是 <範圍>_<原因>；模組錯誤只能宣告在 domain/errors.go。
 func checkErrorCodes(root string) ([]string, error) {
 	inGo := map[string]string{}
 	var v []string
@@ -113,72 +109,18 @@ func checkErrorCodes(root string) ([]string, error) {
 		return nil, err
 	}
 
-	doc, err := openapi3.NewLoader().LoadFromFile(filepath.Join(root, "api", "openapi.yaml"))
-	if err != nil {
-		return nil, err
-	}
-	enum := map[string]bool{}
-	if s := doc.Components.Schemas["ErrorCode"]; s != nil && s.Value != nil {
-		for _, e := range s.Value.Enum {
-			if c, ok := e.(string); ok {
-				enum[c] = true
-			}
-		}
-	}
-	return append(v, errorCodeViolations(inGo, enum)...), nil
+	return append(v, errorCodeViolations(inGo)...), nil
 }
 
-// errorCodeViolations 比對 Go 中的錯誤碼與 API 文件的 ErrorCode enum。
-func errorCodeViolations(inGo map[string]string, enum map[string]bool) []string {
+// errorCodeViolations 檢查 Go 中的錯誤碼格式是否為 <SCOPE>_<REASON>。
+func errorCodeViolations(inGo map[string]string) []string {
 	var v []string
 	for code, file := range inGo {
 		if !codeShape.MatchString(code) {
 			v = append(v, fmt.Sprintf("%s: error code %s must be <SCOPE>_<REASON>", file, code))
 		}
-		if !enum[code] {
-			v = append(v, fmt.Sprintf("%s: error code %s is missing from api/openapi.yaml ErrorCode", file, code))
-		}
-	}
-	for code := range enum {
-		if _, ok := inGo[code]; !ok {
-			v = append(v, fmt.Sprintf("api/openapi.yaml: ErrorCode %s is not used by any Go code (remove it or declare it)", code))
-		}
 	}
 	return v
-}
-
-// checkEnumParity 檢查 openapi.yaml 與 events.yaml 中同名 schema 的 enum 值必須相同
-// （兩份檔案不能互相 $ref，只能各寫一份，所以要檢查）。
-func checkEnumParity(root string) ([]string, error) {
-	api, err := openapi3.NewLoader().LoadFromFile(filepath.Join(root, "api", "openapi.yaml"))
-	if err != nil {
-		return nil, err
-	}
-	ev, err := openapi3.NewLoader().LoadFromFile(filepath.Join(root, "api", "events.yaml"))
-	if err != nil {
-		return nil, err
-	}
-	var v []string
-	for name, s := range ev.Components.Schemas {
-		a := api.Components.Schemas[name]
-		if a == nil || a.Value == nil || s.Value == nil || (len(a.Value.Enum) == 0 && len(s.Value.Enum) == 0) {
-			continue
-		}
-		if fmt.Sprint(sortedEnum(a.Value.Enum)) != fmt.Sprint(sortedEnum(s.Value.Enum)) {
-			v = append(v, fmt.Sprintf("enum %s differs between api/openapi.yaml and api/events.yaml", name))
-		}
-	}
-	return v, nil
-}
-
-// sortedEnum 把 enum 值轉成排序後的字串，方便比較。
-func sortedEnum(e []any) []string {
-	out := make([]string, len(e))
-	for i, x := range e {
-		out[i] = fmt.Sprint(x)
-	}
-	sort.Strings(out)
-	return out
 }
 
 // 檢查 migration 用的正規表示式。

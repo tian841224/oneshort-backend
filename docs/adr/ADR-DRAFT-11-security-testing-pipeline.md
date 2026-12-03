@@ -15,7 +15,7 @@
 1. 資安驗證分五層（細節見 [framework/12](../framework/12-security-testing.md)）：L1 靜態與供應鏈、L2 濫用情境整合測試、L3 動態掃描、L4 AI 審查與 AI 攻擊探測、L5 真人滲透測試。
 2. **只有決定性的檢查可以是 required status check**：L1 全部、L2 全部、L3 的 PR 輕量版（Schemathesis、ZAP 被動掃描、正式組態無開發端點）。
 3. **自動化紅隊拆成兩半**：
-   - 決定性的一半寫成 L2 濫用情境整合測試（IDOR、越權、未授權、重放、限流繞過、session 攻擊、即時房間授權），並以 `api/openapi.yaml` 驅動存取矩陣與 IDOR 登記檢查，讓新 operation 沒有濫用測試時 CI 失敗。
+   - 決定性的一半寫成 L2 濫用情境整合測試（IDOR、越權、未授權、重放、限流繞過、session 攻擊、即時房間授權），並以組裝根的 `APIRoutes()` 驅動存取矩陣與 IDOR 登記檢查，讓新路由沒有濫用測試時 CI 失敗（[ADR-DRAFT-13](ADR-DRAFT-13-code-first-contract-export.md)）。
    - 探索的一半由 AI agent 在本機對臨時環境做攻擊探測（手動執行；高風險 PR 與核心模組完成時），發現必須經決定性重放驗證，確認後轉成 L2 回歸測試。
 4. Claude Code security-review 只在本機執行：開 PR 前與推送新變更前跑 `/security-review`，結果記在 PR 的 `## Security review` 區段（AGENTS.md §10）。CI 不呼叫 Claude API，repo 不設 `ANTHROPIC_API_KEY`（2026-12-02 Tian 決定）。
 5. 主動掃描只對 CI 內的臨時環境執行、AI 探測只對本機臨時環境執行，不對 Demo 或正式環境執行。真人滲透測試在上線前、重大改版與每年進行，並涵蓋部署設定。
@@ -46,7 +46,7 @@
 ## 驗證方式
 
 - branch protection 的 required checks 與 [framework/12 §8.2](../framework/12-security-testing.md#82-pr-必過清單branch-protection-的-required-status-checks) 一致。
-- 刻意新增一個缺 `x-access` 或缺 IDOR 登記的 operation，CI 應失敗。
+- 刻意新增一個缺 `Access` 或缺 IDOR 登記的路由，CI 應失敗。
 - 刻意放入一個測試用假機密，`gitleaks` 應失敗。
 
 ## 相關文件

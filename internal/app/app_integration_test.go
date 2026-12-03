@@ -1,7 +1,7 @@
 //go:build integration
 
 // 用途：internal/app 的整合測試（需要真的 PostgreSQL，執行 `make test-integration`）。
-// 把整個應用程式組起來啟動 HTTP 伺服器，驗證找不到路由的錯誤格式、路由與 API 文件一致、
+// 把整個應用程式組起來啟動 HTTP 伺服器，驗證找不到路由的錯誤格式、
 // 安全性標頭、CORS、健康檢查與 /metrics 權限。
 
 package app_test
@@ -113,10 +113,6 @@ func TestUnknownRoutesReturnContractProblems(t *testing.T) {
 	p := problem(t, r)
 	require.Equal(t, apperr.CodeRequestNotFound, p.Code)
 	require.Equal(t, r.header.Get("X-Request-ID"), p.RequestID)
-}
-
-func TestRoutesMatchAPIDoc(t *testing.T) {
-	testkit.RequireRoutesMatchDoc(t, testkit.APIDoc(t), newContainer(t).APIRoutes())
 }
 
 func TestSecurityHeadersOnEveryResponse(t *testing.T) {

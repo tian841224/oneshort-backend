@@ -84,14 +84,11 @@ JOIN identity.characters x ON true -- identity.sessions in a comment is fine
 }
 
 func TestErrorCodeViolations(t *testing.T) {
-	inGo := map[string]string{"PARTY_FULL": "a.go", "partyLower": "b.go", "PARTY_MISSING": "c.go"}
-	enum := map[string]bool{"PARTY_FULL": true, "partyLower": true, "PARTY_STALE": true}
+	inGo := map[string]string{"PARTY_FULL": "a.go", "partyLower": "b.go"}
 
-	v := strings.Join(errorCodeViolations(inGo, enum), "\n")
+	v := strings.Join(errorCodeViolations(inGo), "\n")
 
 	require.Contains(t, v, "partyLower must be <SCOPE>_<REASON>")
-	require.Contains(t, v, "PARTY_MISSING is missing from api/openapi.yaml")
-	require.Contains(t, v, "ErrorCode PARTY_STALE is not used")
 	require.NotContains(t, v, "PARTY_FULL")
 }
 

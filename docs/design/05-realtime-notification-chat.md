@@ -105,7 +105,7 @@ worker（leader）的 outbox 派送者：
 - `chat.send` 需要 session，是**唯一**的聊天發送方式（沒有 HTTP 發送端點）。
 - `id`（伺服器 → 客戶端）：經 outbox 的事件是 outbox id（全域遞增）；聊天快速通道的事件是聊天訊息 ID；系統訊息為空。
 - `data` 的內容規則（全系統唯一定義）：識別資料（ID）＋ `revision`，再加上「前端不打 REST 就無法即時顯示」的最少欄位。例如 `chat.message_created` 帶訊息 ID、本文、發送者角色 ID 與發送當下的顯示名稱、時間；`party.member_joined` 只帶 ID 與 revision。**不得**放密碼、token、聯絡方式等敏感資料。
-- 事件 payload 的後端型別手寫在 `internal/events`（登記在 `events.All`），給前端的文件在 `api/events.yaml`（前端可由它產生型別）；兩邊由 `internal/events` 的測試比對，改事件時一起改。
+- 事件 payload 型別手寫在 `internal/events`（登記在 `events.All`），為唯一來源；前端串接時再由該套件自動匯出規格或 TypeScript 型別（[ADR-DRAFT-13](../adr/ADR-DRAFT-13-code-first-contract-export.md)）。
 
 ### 2.4 背壓與重新同步
 
@@ -159,7 +159,7 @@ worker（leader）的 outbox 派送者：
 
 - 命名：`<聚合>.<過去式動作>`，snake_case，例如 `party.member_joined`、`party.closed`、`guild.member_left`、`notification.created`、`chat.message_created`。
 - 列表失效事件統一為 `parties.changed { party_id, revision }`：PUBLIC 隊伍送 `parties:public`，GUILD 隊伍送 `guild:{id}`。不確定 scope 時不送。
-- 完整事件清單以舊系統 34 種事件為基準，在 `api/events.yaml` 逐一定義；取消的只有角色投影與 ready-check 相關事件。
+- 完整事件清單以舊系統 34 種事件為基準，在 `internal/events` 逐一定義；取消的只有角色投影與 ready-check 相關事件。
 
 ## 6. messaging 對其他模組的公開介面（`internal/messaging` 根套件）
 
@@ -238,7 +238,7 @@ messaging 也實作 `identity.MergeParticipant`（通知依帳號搬移、聊天
 
 ### 5. 事件與收件對象
 
-下表列出舊系統中各情境「誰會即時收到」與「是否留存為個人通知」。事件名稱只供對照，新系統的名稱以 `api/events.yaml` 為準。
+下表列出舊系統中各情境「誰會即時收到」與「是否留存為個人通知」。事件名稱只供對照，新系統的名稱以 `internal/events` 的 `events.All` 為準。
 
 #### 5.1 隊伍
 

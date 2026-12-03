@@ -1,6 +1,6 @@
 # 用途：主要的 CI（持續整合）流程。每次開 PR、或推送到 develop／master 時，
 # GitHub 會自動執行這裡的檢查，全部通過 PR 才能合併。包含四個工作：
-#   checks    ：產生碼是否最新、API 文件 lint、程式 lint、架構檢查、單元測試、
+#   checks    ：產生碼是否最新、程式 lint、架構檢查、單元測試、
 #               整合測試（真的 PostgreSQL）、編譯、已知漏洞掃描（govulncheck）
 #   image     ：建置 Docker 映像，再用 Trivy 掃描映像與部署設定的弱點
 #   secrets   ：用 gitleaks 檢查這次的 commit 有沒有不小心提交密碼或金鑰
@@ -27,7 +27,6 @@ concurrency:
 # 各工具的固定版本；升級時改這裡
 env:
   GOLANGCI_LINT_VERSION: v2.15.0
-  REDOCLY_VERSION: 2.78.0
   GOVULNCHECK_VERSION: v1.10.0
   GITLEAKS_VERSION: v8.30.1
   ACTIONLINT_VERSION: v1.7.12
@@ -62,21 +61,12 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache-dependency-path: |
-            go.sum
-            tools/go.sum
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
+          cache-dependency-path: go.sum
 
       - name: 1. Generated sqlc code matches migrations and queries
         run: |
           make generate
           git diff --exit-code
-
-      - name: 2. API documentation lint (api/openapi.yaml)
-        run: npx --yes "@redocly/cli@${REDOCLY_VERSION}" lint
 
       # 用 go.mod 指定的 Go 版本從原始碼建置 golangci-lint（docs/framework/01 §3）。
       - name: 3a. golangci-lint

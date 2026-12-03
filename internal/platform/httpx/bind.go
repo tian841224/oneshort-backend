@@ -20,7 +20,7 @@ import (
 
 // request struct 用 `binding:"..."` tag（go-playground/validator）宣告驗證規則，
 // 寫在 json、form 或 uri tag 旁邊。驗證錯誤會回報這些 tag 的欄位名稱，
-// 所以會和 api/openapi.yaml 的欄位名一致。
+// 與實際請求 JSON／query／path 欄位名一致。
 func init() {
 	if v, ok := binding.Validator.Engine().(*validator.Validate); ok {
 		v.RegisterTagNameFunc(fieldName)

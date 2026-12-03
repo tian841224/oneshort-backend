@@ -47,7 +47,7 @@
 | Supabase 免費專案 7 天內活動量低會暫停 | 暫停期間後端連不到資料庫，`/readyz` 回 503；1 年內可在 Supabase 後台恢復，資料與設定保留 | Grafana Cloud Synthetic Monitoring 每 5 分鐘打一次後端 `/readyz`（會 ping PostgreSQL），保持專案活躍，見 [11 §4](11-observability.md#4-synthetic-monitoring取代-uptimerobot) |
 | Supabase 免費專案不含自動備份；每個專案 500 MB、最多 2 個活躍專案 | 資料遺失無法還原 | Demo 資料視為可拋棄；需要時重建並重跑 `migrate up`、`seed-catalog`、`seed`（示範資料） |
 | 免費 Key Value 不持久化、容量小 | 重啟後清空 | 符合 Redis 的定位（可清空，見 [design/01 §2](../design/01-system-architecture.md#2-儲存角色)），不需處理 |
-| 免費 Web Service 可能不能使用 pre-deploy 指令（官方免費方案頁面未提及，需確認） | 無法在部署流程中自動跑 `migrate up`、`seed-catalog` | **待決定**：從本機或 CI 以外部連線字串執行，或另行設計（見 §4） |
+| 免費 Web Service 不能跑一次性工作、不能開 shell；pre-deploy 指令官方免費方案頁面未提及 | 無法在 Render 上跑 `migrate up`、`seed-catalog` | 由 GitHub Actions 以外部連線字串執行，再觸發 Render 部署（§2.5） |
 
 ### 2.3 示範資料
 
@@ -60,6 +60,45 @@ Demo 以 `oneshort seed` 建立示範資料（2026-12-02 Tian 確認；允許條
 ### 2.4 網域
 
 Demo 也使用自訂網域，規則見 [§5](#5-網域與-cookie)。
+
+### 2.5 部署流程（`demo` 分支 → Demo 環境）
+
+> 2026-12-03 Tian 決定：Demo 從獨立的 `demo` 分支部署，合併進 `demo` 就自動部署。
+
+**分支**：平常的開發照舊合併進 `develop`；要更新 Demo 時，開一個 `develop` → `demo` 的 PR，CI 通過後合併。`demo` 與 `master` 只能透過 PR 合併（GitHub ruleset，Tian 在後台設定）。
+
+**流程**（`.github/workflows/deploy-demo.yml`，push 到 `demo` 時觸發，也可以手動重跑）：
+
+1. GitHub Actions 以 `APP_ENV=demo` 執行 `go run ./cmd/oneshort migrate up`，連線到 Supabase 的 session pooler。migration 一定要在新版程式上線前跑：`/readyz` 會比對資料庫版本與程式預期版本，不一致就回 503。
+2. 呼叫 Render deploy hook，加上 `ref=<commit SHA>` 指定部署這次的 commit。Render 的 Auto-Deploy 要關掉，只由這個 workflow 觸發，才能保證 migration 先跑。
+3. 每 15 秒打一次 `<DEMO_BACKEND_URL>/readyz`，15 分鐘內回 200 就算成功。
+
+限制：
+
+- 這次部署沒有新 migration 時，舊版程式的 `/readyz` 本來就回 200，第 3 步無法分辨新舊版本，只能確認服務正常；要確認新版上線請看 Render 後台的部署紀錄。
+- migration 必須相容舊版程式（先加後刪），因為 migration 跑完到新版上線之間，舊版程式仍在服務。
+- catalog 完成（roadmap 0.4）後，在第 1 步之後加上 `seed-catalog`。
+
+**GitHub 設定**（Settings → Environments → 新增 `demo`，Deployment branches 只允許 `demo`）：
+
+| 名稱 | 種類 | 內容 |
+|---|---|---|
+| `DB_URL` | Secret | Supabase Demo 專案的 **Session pooler** 連線字串（port 5432），結尾加 `?sslmode=require` |
+| `METRICS_BEARER_TOKEN` | Secret | 與 Render 上的值相同；`APP_ENV=demo` 的設定驗證要求它存在 |
+| `RENDER_DEPLOY_HOOK_URL` | Secret | Render 服務 Settings → Deploy Hook 的網址（網址內含金鑰） |
+| `DEMO_BACKEND_URL` | Variable | Demo 後端網址，例如 `https://demo-api.<domain>`，不加結尾斜線；沒設時略過第 3 步 |
+
+**Render 設定**（Dashboard 手動建立，不使用 Blueprint）：
+
+| 項目 | 值 |
+|---|---|
+| 類型 | Web Service，Free，從 GitHub repo 建立 |
+| Branch | `demo` |
+| Language／Runtime | Docker；Dockerfile Path `deploy/Dockerfile`，Docker Build Context `.` |
+| Auto-Deploy | Off |
+| Health Check Path | `/livez`（Supabase 暫停時 `/readyz` 會回 503，用 `/readyz` 會讓 Render 判定服務不健康；資料庫狀態由 Synthetic Monitoring 打 `/readyz` 監看） |
+| 環境變數 | `APP_ENV=demo`、`DB_URL`（同上）、`METRICS_BEARER_TOKEN`、`PORT=8080`（程式固定聽 8080） |
+| Custom Domain | `demo-api.<domain>` |
 
 ## 3. 正式環境
 
@@ -142,11 +181,9 @@ Demo 也使用自訂網域，規則見 [§5](#5-網域與-cookie)。
 | 項目 | 說明 |
 |---|---|
 | 網域名稱 | 已決定使用 Tian 自有的網域（§5）；實際網域名稱待填入，本文以 `<domain>` 表示 |
-| Demo 的 migration 執行方式 | 免費 Render 沒有 pre-deploy 指令；決定由誰、在何時執行 `migrate up` 與 `seed-catalog` |
-| Demo 部署描述 | 使用 Render Dashboard 手動設定，或另寫 Render Blueprint；任一方式都不得取代正式環境的 `deploy/compose.yaml` |
 | EC2 的 TLS 終止 | 反向代理（例如 Caddy、Nginx）或 AWS 負載平衡器；需支援 WebSocket，終止寬限期 ≥ 30 秒（見 [09 §5](09-operations.md#5-關機)） |
 | Supabase 方案 | 連線上限、備份與 PITR 是否符合 §3.5 |
-| CI 部署目標 | CI 部署正式環境（EC2）的方式；Demo 是否也由 CI 自動部署 |
+| CI 部署目標 | CI 部署正式環境（EC2）的方式（Demo 已決定，見 §2.5） |
 
 ## 5. 網域與 cookie
 
