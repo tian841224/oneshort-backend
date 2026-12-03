@@ -6,7 +6,7 @@
 #   secrets   ：用 gitleaks 檢查這次的 commit 有沒有不小心提交密碼或金鑰
 #   workflows ：檢查 .github/workflows 本身的寫法與資安問題（actionlint、zizmor）
 # 什麼時候會用到：自動執行；本機想先跑一次相同的檢查用 `make check`。
-# 規則來源：docs/framework/08 §6、docs/framework/12 §8（roadmap 0.8）。
+# 規則來源：docs/framework/08 §6、docs/framework/12 §8。
 # 第三方 action 一律固定到完整 commit SHA（後面註解標版本），由 Dependabot 更新（docs/framework/12 §8.4）。
 name: CI
 

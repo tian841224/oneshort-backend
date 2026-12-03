@@ -10,7 +10,7 @@ description: OneShort Server（新後端）的架構與程式框架規範。在�
 ## 0. 開工前
 
 1. 照 `AGENTS.md` §2 的工作階段流程：roadmap → progress log 最後 3 筆 → 確認該階段的待確認問題已決定。
-2. 讀 `AGENTS.md` 的鐵則（16 條）、`docs/framework/13-conventions.md`（細部慣例）。
+2. 讀 `AGENTS.md` 的鐵則（17 條）、`docs/framework/13-conventions.md`（細部慣例）。
 3. 在 `docs/framework/14-reference-index.md` 找最接近的參照檔案，**照它的結構與寫法做**。
 4. 確認業務行為：對應模組 `docs/design/0X-*.md` 末尾的「附錄：業務規則」 → `docs/design/08-intentional-changes-and-migration.md`（刻意變更清單）→ 同一份 design 文件的本文。三者都沒寫到的行為，**先問使用者**，不要自己發明。
 5. 查 `docs/adr/` 是否有相關決策。

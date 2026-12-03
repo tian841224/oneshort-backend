@@ -1,7 +1,7 @@
 // Package redisx 負責建立 Redis 連線（docs/framework/01、docs/design/01 §2）。
 //
 // 用途：本檔案依 REDIS_URL 開一個 go-redis client，設定較短的逾時，讓 Redis 有問題時
-// 呼叫端（限流、之後的即時推播）能很快失敗並改走退回方案，而不是卡住請求。
+// 呼叫端（限流）能很快失敗並改走退回方案，而不是卡住請求。
 // Redis 只放可以隨時清空的資料，連不上時服務照常運作，所以啟動時連不上不算失敗。
 package redisx
 

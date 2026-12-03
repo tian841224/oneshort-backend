@@ -9,7 +9,6 @@ import "time"
 type Class string
 
 // HTTP 路由使用的限流類別（docs/framework/07 §6 的表）。
-// party_password（只計失敗次數）、chat_*、ws_anonymous 的計算方式不同，隨各自的階段加入。
 const (
 	Query       Class = "query"        // 一般讀取
 	Write       Class = "write"        // 一般寫入

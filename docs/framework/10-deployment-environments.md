@@ -69,7 +69,7 @@ Demo 也使用自訂網域，規則見 [§5](#5-網域與-cookie)。
 
 **流程**（`.github/workflows/deploy-demo.yml`，push 到 `demo` 時觸發，也可以手動重跑）：
 
-1. GitHub Actions 以 `APP_ENV=demo` 執行 `go run ./cmd/oneshort migrate up`，連線到 Supabase 的 session pooler。migration 一定要在新版程式上線前跑：`/readyz` 會比對資料庫版本與程式預期版本，不一致就回 503。
+1. GitHub Actions 以 `APP_ENV=demo` 執行 `go run ./cmd/oneshort migrate up`，接著執行 `seed-catalog` 寫入參照資料，都連線到 Supabase 的 session pooler。migration 一定要在新版程式上線前跑：`/readyz` 會比對資料庫版本與程式預期版本，不一致就回 503。這兩個指令不連 Redis，但設定驗證要求 `REDIS_URL`，workflow 給一個不會用到的佔位值。
 2. 呼叫 Render deploy hook，加上 `ref=<commit SHA>` 指定部署這次的 commit。Render 的 Auto-Deploy 要關掉，只由這個 workflow 觸發，才能保證 migration 先跑。
 3. 每 15 秒打一次 `<DEMO_BACKEND_URL>/readyz`，15 分鐘內回 200 就算成功。
 
@@ -77,7 +77,6 @@ Demo 也使用自訂網域，規則見 [§5](#5-網域與-cookie)。
 
 - 這次部署沒有新 migration 時，舊版程式的 `/readyz` 本來就回 200，第 3 步無法分辨新舊版本，只能確認服務正常；要確認新版上線請看 Render 後台的部署紀錄。
 - migration 必須相容舊版程式（先加後刪），因為 migration 跑完到新版上線之間，舊版程式仍在服務。
-- catalog 完成（roadmap 0.4）後，在第 1 步之後加上 `seed-catalog`。
 
 **GitHub 設定**（Settings → Environments → 新增 `demo`，Deployment branches 只允許 `demo`）：
 

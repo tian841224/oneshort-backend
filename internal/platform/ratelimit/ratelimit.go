@@ -1,7 +1,7 @@
 // Package ratelimit 是請求限流（docs/framework/07 §6）：GCRA 演算法，平常在 Redis 上計算
 // 讓所有實例共用額度；Redis 出錯時退回單機記憶體計算並記指標，服務不會因為 Redis 掛掉而停擺。
 //
-// 用途：本檔案提供 Limiter.Allow，給 HTTP 中介層（之後還有 WebSocket gateway）判斷要不要放行。
+// 用途：本檔案提供 Limiter.Allow，給 HTTP 中介層判斷要不要放行。
 // 限流只是保護系統的機制，不保護業務不變量；需要耐 Redis 清空的節流（PIN）存在 PostgreSQL。
 package ratelimit
 

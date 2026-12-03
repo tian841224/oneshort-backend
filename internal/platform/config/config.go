@@ -5,8 +5,6 @@
 //   - 環境變數：只放 APP_ENV、連線字串與機密（Config 中有 `env` tag 的欄位）；
 //   - environments.go 的各環境設定表：依 APP_ENV 選擇，不能用環境變數覆寫；
 //   - 程式常數：各環境都一樣的值。
-//
-// 欄位與環境變數在 roadmap 中第一個用到它的階段才加入。
 package config
 
 import (

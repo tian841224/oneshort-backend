@@ -1,5 +1,4 @@
 // Package observability 負責建立 log 與監控指標（docs/framework/09 §2–§3、docs/framework/11 §2）。
-// 分散式追蹤（OpenTelemetry）在 Phase 7 加入。
 //
 // 用途：本檔案建立 JSON 格式的 logger，以及 Prometheus 監控指標（HTTP 請求數與延遲、
 // 交易重試、排程工作、資料庫與 Redis 是否可用、限流等），並提供需要 token 才能存取的 /metrics 端點。

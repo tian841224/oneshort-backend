@@ -235,3 +235,18 @@
   - 限流時間來自注入的 clock，不用 Redis `TIME`；key 為 `rl:{<類別>:<對象>}:<規則序號>`，對象是 `a:<account_id>` 或 `ip:<IP key>`（framework/07 §6）。
   - Redis 測試共用同一個 Redis，每個測試的 key 帶隨機值、不得清空整個 Redis（framework/08 §3）；Redis 掛掉的情境用連不上的位址測試，不用 mock。
 - **下一步**：1.2 identity schema migration 與 `kernel/level`。
+
+## 2026-12-03 — 0.4 catalog 參照資料模組（含 0.7 的 catalog 部分）
+
+- **分支／PR**：`claude/project-thread-c1tn8p` → `develop`
+- **完成**：
+  - migration `20261203170000_catalog.sql`：`catalog` schema、`job_classes`、`maps`、`raid_targets` 三張表與 `*_v` 公開 view。`maps.game_map_id` 改為可為空（楓情報沒有遊戲地圖 ID）；Tian 決定「隱藏地圖」只靠地區名稱標示，`maps` 不設 `is_hidden`；`code` 用 CHECK 綁定為 `id` 補零 5 碼。三張表只有幾百列、列表一次回傳整張表，不另建索引。
+  - `db/catalog/*.json` 依 `docs/catalog/` 產生：地圖 828、職業 48、BOSS／組隊任務 17。
+  - `internal/catalog`：domain（型別、`Seed.Validate`）、app（三個列表用例、`SeedCatalog`、跨模組查詢）、`app/ports`、store、httpapi、module；根套件 `catalog.API` 提供 `FindRaidTarget`、`FindRaidTargetByName`、`FindMap`、`FindMapByName`、`HasJobClass`。
+  - `oneshort seed-catalog`：先驗證整份資料再開一個交易 upsert；資料沒變的列不會被更新，輸出每張表實際變動的列數；從不刪除資料。
+  - 公開 API `GET /api/v3/catalog/maps`、`/catalog/raid-targets`（`?kind=BOSS|GROUP`）、`/catalog/job-classes`，`Cache-Control: public, max-age=300`。
+  - `deploy-demo.yml` 在 migrate 之後加 `seed-catalog`；兩個步驟補上 `REDIS_URL` 佔位值（1.1 之後設定驗證要求它，原本的 migrate 步驟會失敗）。
+- **測試結果**：`go run ./scripts/archcheck`、golangci-lint v2.15.0、`go test ./...`、`go test -race -tags integration ./...`（本機 PostgreSQL 16 + Redis）、`go build ./cmd/oneshort` 全數通過；本機對空資料庫實跑 `migrate up` → `seed-catalog` 兩次，第二次變動 0 列。
+- **未完成／已知限制**：地圖沒有停用欄位，遊戲第一次移除地圖時再加（docs/catalog/README §6）；`seed-catalog` 和 `migrate` 一樣要求設定 `REDIS_URL`，雖然不會連線。
+- **做了哪些小型決定（已寫進文件）**：沒有其他模組依賴、沒有排程工作的模組不建 `Peers`／`Wire`／`Jobs`（framework/14）；app 單元測試的 fake 嵌入 `ports.Store` 介面、只實作用到的方法（framework/14）。
+- **下一步**：0.9 Demo 剩餘驗證；1.2 identity schema（會用到 `catalog.API.HasJobClass`）。
