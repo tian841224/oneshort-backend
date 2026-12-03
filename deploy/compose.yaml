@@ -1,0 +1,53 @@
+# 用途：正式環境唯一的部署設定，在 AWS EC2 主機上用 docker compose 啟動整個後端。
+# 會啟動：oneshort 後端 + Redis。資料庫用 Supabase（DB_URL 指向它的 session pooler），
+# 所以這裡沒有資料庫容器。Grafana Alloy（監控）在 Phase 7 加入（roadmap 7.3），
+# 匯入遊戲資料（seed-catalog）的步驟會隨 catalog 模組加入（roadmap 0.4）。
+# 規則來源：docs/framework/09 §6、docs/framework/10 §3。
+#
+# 用法：
+#   ONESHORT_IMAGE=<registry>/oneshort-backend:<tag> \
+#     docker compose -f deploy/compose.yaml --env-file deploy/.env.production up -d
+# .env.production 只放 .env.example 裡的變數（機密、連線字串、APP_ENV=production），絕不提交。
+# 部署順序：先跑一次 migrate（更新資料庫結構，跑完就結束）→ 再啟動 app。
+
+# migrate 與 app 共用的設定：同一個映像、唯讀檔案系統、拿掉所有額外權限
+x-oneshort: &oneshort
+  image: ${ONESHORT_IMAGE:?set ONESHORT_IMAGE}
+  env_file: .env.production
+  read_only: true
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
+services:
+  # Redis 的資料可以隨時丟掉（不存檔）：Phase 1–2 起用於即時訊息廣播、限流與上線狀態。
+  # 只在 compose 內部網路可連，外部連不到。
+  redis:
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    restart: unless-stopped
+    command: ["redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru", "--appendonly", "no", "--save", ""]
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+
+  # 更新資料庫結構，跑完即結束
+  migrate:
+    <<: *oneshort
+    command: ["migrate", "up"]
+    restart: "no"
+
+  app:
+    <<: *oneshort
+    command: ["all"]
+    restart: unless-stopped
+    # 只開在本機回環位址：由主機上的反向代理處理 HTTPS 後轉進來，
+    # 它是唯一受信任的代理（HTTP.TrustedProxyHops = 1，docs/framework/10 §5.1）。
+    ports:
+      - "127.0.0.1:8080:8080"
+    stop_grace_period: 30s # 關閉時給 30 秒處理完進行中的請求
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started

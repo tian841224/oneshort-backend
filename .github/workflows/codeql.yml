@@ -1,0 +1,59 @@
+# 用途：用 GitHub 的 CodeQL 做「靜態程式碼資安分析」（SAST）。
+# 它會讀我們的 Go 程式碼與 GitHub Actions workflow，找出常見的資安漏洞寫法，
+# 例如 SQL injection、路徑穿越、把使用者輸入直接拿去執行指令等。
+# 使用 security-extended 規則集（比預設更完整）。
+# 什麼時候會用到：開 PR、推送到 develop／master 時自動執行，另外每週一定時掃一次
+# （即使程式沒改，CodeQL 規則更新後也可能找到新問題）。結果顯示在 GitHub 的
+# Security → Code scanning；嚴重度 high 以上會讓檢查失敗、擋住 PR（docs/framework/12 §2.1）。
+name: CodeQL
+
+on:
+  pull_request:
+  push:
+    branches: [develop, master]
+  schedule:
+    - cron: "23 3 * * 1" # 每週一 03:23 UTC（台灣時間 11:23）
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # security-events: write 讓 CodeQL 能把結果上傳到 Code scanning
+    permissions:
+      contents: read
+      security-events: write
+    # 分別分析 Go 程式碼與 GitHub Actions workflow；一個失敗不影響另一個
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: go
+            build-mode: autobuild
+          - language: actions
+            build-mode: none
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - if: matrix.language == 'go'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          queries: security-extended
+
+      - if: matrix.build-mode == 'autobuild'
+        uses: github/codeql-action/autobuild@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:${{ matrix.language }}

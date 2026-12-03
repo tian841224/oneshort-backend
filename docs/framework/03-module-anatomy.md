@@ -13,7 +13,7 @@ internal/party/
 │   └── ports/        # package ports：app 需要的資料存取介面（Store）與讀取模型；store 實作它
 ├── store/            # package store：資料存取；把 sqlcgen 的列轉成 domain 物件或 ports 的讀取模型
 │   └── sqlcgen/      # sqlc 產物（禁止手改）
-├── httpapi/          # package httpapi：實作 apigen 介面中屬於本模組的 operation
+├── httpapi/          # package httpapi：Gin handler、request／response struct、Routes() 路由清單
 └── jobs/             # package jobs：本模組的排程工作（沒有工作的模組不建這個目錄）
 ```
 
@@ -29,7 +29,7 @@ httpapi ──► app ──────► app/ports ──► domain
    │   其他模組根套件     store ──► domain
    │  （只有介面）
    ▼
-apigen、platform/httpx、platform/principal
+Gin、platform/httpx、platform/principal
 
 module 負責組裝：建立 store，以 ports.Store 注入 app
 ```
@@ -38,17 +38,19 @@ app 與 store 互不 import：app 只認得 `app/ports` 的介面，store 實作
 
 | 套件 | 可以 import | 不可以 import |
 |---|---|---|
-| `domain` | 標準庫、`github.com/google/uuid`、`kernel/*`、`platform/apperr`、本模組 `domain/*` 子套件 | `net/http`、pgx、redis、`apigen`、`eventgen`、`platform/db`、任何其他模組、本模組其他子套件 |
+| `domain` | 標準庫、`github.com/google/uuid`、`kernel/*`、`platform/apperr`、本模組 `domain/*` 子套件 | `net/http`、Gin、pgx、redis、`events`、`platform/db`、任何其他模組、本模組其他子套件 |
 | `app/ports` | 本模組 `domain`、`platform/db`、`kernel/*`、標準庫、`github.com/google/uuid` | `app`、`store`、`httpapi`、其他模組的子套件 |
-| `store` | 本模組 `domain`、本模組 `app/ports`、本模組 `store/sqlcgen`、`platform/db`、`platform/apperr` | `app`、`httpapi`、其他模組 |
-| `app` | 本模組 `domain`、`app/ports`；`platform/*`；`kernel/*`；`eventgen`；**其他模組的根套件** | **本模組 `store`**、其他模組的任何子套件、`apigen`、`net/http` |
-| `httpapi` | 本模組 `app`；`apigen`；`platform/httpx`、`platform/principal`、`platform/apperr` | `store`、`domain`、`platform/db`、其他模組（錯誤已是 `apperr`，handler 不需要認識 domain） |
+| `store` | 本模組 `domain`、本模組 `app/ports`、本模組 `store/sqlcgen`、`platform/db`、`platform/apperr` | `app`、`httpapi`、`events`、`platform/httpx`、其他模組 |
+| `app` | 本模組 `domain`、`app/ports`；`platform/*`（`platform/httpx` 除外）；`kernel/*`；`events`；**其他模組的根套件** | **本模組 `store`**、其他模組的任何子套件、`net/http`、Gin、`platform/httpx` |
+| `httpapi` | 本模組 `app`；Gin；`platform/httpx`、`platform/principal`、`platform/apperr`；`kernel/*` | `store`、`domain`、`platform/db`、其他模組（錯誤已是 `apperr`，handler 不需要認識 domain） |
 | `jobs` | 本模組 `app`；`platform/scheduler` | `store`、`httpapi` |
 | `module` | 本模組全部子套件；`platform/*`；其他模組根套件 | 其他模組的子套件 |
 | 根套件（`api.go`） | 標準庫、`github.com/google/uuid`、`kernel/*`、`platform/db`、`platform/principal`、`platform/apperr` | 本模組任何子套件（否則會造成 import 循環） |
 | `platform/*` | 標準庫、允許的第三方函式庫、其他 `platform/*`、`kernel/*` | **任何業務模組**。需要業務能力時在 platform 定義介面（如 `principal.Resolver`、`realtime.RoomAuthorizer`、`realtime.PresenceTracker`、`realtime.ClientOpHandler`），由模組實作、組裝根注入 |
 | `kernel/*` | 標準庫、`github.com/google/uuid` | 其他一切 |
-| `apigen`、`eventgen`（產生碼） | 產生器需要的函式庫 | 彼此互相 import（兩份契約各自獨立，不共用 `$ref`） |
+| `events`（即時事件 payload，手寫） | 標準庫、`github.com/google/uuid`、`kernel/*` | 其他一切（payload 只是資料） |
+
+Gin 只有 `httpapi`、`platform/httpx`、組裝根 `internal/app`（與 testkit、scripts）可以 import。
 
 ## 2. 各層的責任與標準寫法
 
@@ -178,7 +180,7 @@ type Service struct {
 規則：
 - 寫入用例：**整個用例恰好一個** `s.tx.Run`；不得巢狀（會回 `db.ErrNestedTx`）、不得在 callback 外再寫資料。可照抄的現成範例：`internal/catalog/app/seed_catalog.go`；八步驟的完整範例由 roadmap 項目 1.3 提供。
 - 查詢用例：直接用 pool 呼叫 store 讀取方法；需要多個查詢看到同一快照時用 `s.tx.RunReadOnly`。
-- 輸入型別 `XxxInput`、輸出型別 `XxxView`，定義在同一檔案；不得使用 `apigen` 型別。Input 只用基本型別與 `opt.Optional`，由 app 呼叫 domain 的 `Parse…` 轉換（httpapi 不 import domain）。
+- 輸入型別 `XxxInput`、輸出型別 `XxxView`，定義在同一檔案；不得使用 httpapi 的 request／response 型別。Input 只用基本型別與 `opt.Optional`，由 app 呼叫 domain 的 `Parse…` 轉換（httpapi 不 import domain）。
 - `Service` 在 `app/service.go`，以 `NewService(...)` 建立，依賴全部必填。
 - 授權在 app 的交易內做（讀事實 → domain policy），**不在 httpapi 做**。
 - `app/events.go` 是本模組唯一把領域事件翻成「通知 + 即時事件」的地方。
@@ -191,17 +193,34 @@ type Handler struct{ svc *app.Service }
 
 func NewHandler(svc *app.Service) *Handler { return &Handler{svc: svc} }
 
-func (h *Handler) ReviewApplication(ctx context.Context, req apigen.ReviewApplicationRequestObject) (apigen.ReviewApplicationResponseObject, error) {
-    // principal.From 沒有登入時回匿名 Principal；需要登入的 operation 已由 x-access 擋下
-    out, err := h.svc.ReviewApplication(ctx, principal.From(ctx), reviewApplicationInputFrom(req))
-    if err != nil {
-        return nil, err // 由中央錯誤處理轉成 problem+json
+// Routes 是本模組全部的 operation；組裝根掛在 /api/v3 下。
+func (h *Handler) Routes() []httpx.Route {
+    return []httpx.Route{
+        {Method: http.MethodPatch, Path: "/parties/:partyId/applications/:applicationId", Access: httpx.AccessSession, Handler: h.ReviewApplication},
     }
-    return apigen.ReviewApplication200JSONResponse(toApplication(out)), nil
+}
+
+func (h *Handler) ReviewApplication(c *gin.Context) error {
+    var uri reviewApplicationURI
+    if err := httpx.BindURI(c, &uri); err != nil {
+        return err
+    }
+    var req reviewApplicationRequest
+    if err := httpx.BindJSON(c, &req); err != nil {
+        return err
+    }
+    // principal.From 沒有登入時回匿名 Principal；需要登入的路由已由 Access 擋下
+    ctx := c.Request.Context()
+    out, err := h.svc.ReviewApplication(ctx, principal.From(ctx), reviewApplicationInput(uri, req))
+    if err != nil {
+        return err // httpx 統一轉成 problem+json
+    }
+    c.JSON(http.StatusOK, toApplication(out))
+    return nil
 }
 ```
 
-規則：只做「取 principal、轉換型別、呼叫 app、轉換回應」。不得有 `if` 業務判斷、不得碰資料庫。轉換函式放 `mapping.go`。
+規則：只做「綁定並驗證請求、取 principal、轉換型別、呼叫 app、寫回應」。不得有 `if` 業務判斷、不得碰資料庫。request／response struct 與轉換函式放同一個 operation 的檔案或 `mapping.go`。寫法細節見 [05 §1.1](05-api-conventions.md#11-handler-寫法)。
 
 ### 2.6 module：組裝本模組
 
@@ -226,14 +245,14 @@ type Peers struct {       // 其他模組的介面，第二階段注入
 func New(d Deps) *Module
 func (m *Module) Wire(p Peers)                        // 組裝根在所有模組 New 完後呼叫
 func (m *Module) API() party.API
-func (m *Module) HTTP() *httpapi.Handler
+func (m *Module) Routes() []httpx.Route                 // = httpapi.Handler.Routes()
 func (m *Module) Jobs() []scheduler.Job
 func (m *Module) Rooms() []realtime.RoomAuthorizer
 func (m *Module) MergeParticipant() identity.MergeParticipant   // 需要時才提供
 func (m *Module) GuestHook() identity.GuestLifecycleHook         // 需要時才提供
 ```
 
-組裝根（`internal/app/wiring.go`）的順序：建立 platform → 所有模組 `New` → 所有模組 `Wire` → 檢查沒有 nil 依賴 → 組 HTTP server（把各模組 `HTTP()` 嵌入一個實作 `apigen.StrictServerInterface` 的 struct；少實作任何 operation 會編譯失敗）→ 註冊工作、房間、鉤子。
+組裝根（`internal/app/wiring.go`）的順序：建立 platform → 所有模組 `New` → 所有模組 `Wire` → 檢查沒有 nil 依賴 → 組 HTTP server（`Container.APIRoutes()` 串起各模組 `Routes()`，由 `httpx.Mount` 掛到 Gin；整合測試 `TestRoutesMatchAPIDoc` 比對路由清單與 `api/openapi.yaml`，漏掛或多掛都會失敗）→ 註冊工作、房間、鉤子。
 
 ### 2.7 jobs
 
@@ -256,12 +275,12 @@ func (m *Module) Jobs() []scheduler.Job { return jobs.All(m.svc) }
 ## 3. 新增功能的固定流程
 
 1. 查對應 design 文件的「附錄：業務規則」與 [design/08 刻意變更](../design/08-intentional-changes-and-migration.md)，確認行為。
-2. 改 `api/openapi.yaml`（路徑、schema、錯誤碼、`x-access`）→ `make generate`。
+2. 改 `api/openapi.yaml`（路徑、schema、錯誤碼、`x-access`），這是給前端的文件。
 3. 需要新表／欄位：新增 goose migration；需要新查詢：在 `db/queries/<模組>/` 加 SQL → `make generate`。
 4. domain：加方法或 policy＋單元測試。
 5. app：加用例檔案＋單元測試（fake）＋整合測試。
-6. httpapi：實作產生出來的方法。
-7. 有即時影響：事件 payload 寫進 `api/events.yaml` → `make generate` → 在 `app/events.go` 加對應。
+6. httpapi：手寫 handler、request／response struct（`binding` 規則與文件一致），加進 `Routes()`；HTTP 測試用 `testkit.RequireMatchesContract` 檢查回應。
+7. 有即時影響：payload struct 加進 `internal/events` 並登記 `events.All`、同步寫進 `api/events.yaml`（含 `x-event`）→ 在 `app/events.go` 加對應。
 8. 更新本模組 design 文件（若改了公開介面、表、事件）。
 
 ## 4. 新增模組的條件

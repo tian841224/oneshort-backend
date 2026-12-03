@@ -1,0 +1,47 @@
+# 用途：Redocly 的設定，用來檢查 API 文件（api/openapi.yaml、api/events.yaml）寫法是否正確、一致。
+# 什麼時候會用到：`make lint` 與 CI 會執行 `npx --yes @redocly/cli@2.78.0 lint`。規範見 docs/framework/05。
+# API 文件是手寫的；另有 Go 測試比對文件與 Gin 路由、internal/events 是否一致。
+extends:
+  - recommended
+
+rules:
+  info-license: off            # 作品集專案，不提供授權條款
+  operation-4xx-response: off  # 每個 operation 改用 `default: Problem` 表示錯誤
+  security-defined: off        # 權限改在每個 operation 用 x-access 標示
+
+  # 自訂規則：自動檢查專案慣例
+  rule/operation-x-access:
+    subject:
+      type: Operation
+      property: x-access
+    assertions:
+      defined: true
+      enum: [public, session, member, admin]
+    message: every operation needs x-access (public | session | member | admin)
+    severity: error
+  rule/operation-tags:
+    subject:
+      type: Operation
+      property: tags
+    assertions:
+      defined: true
+      nonEmpty: true
+    message: every operation needs tags (= owning module name)
+    severity: error
+  rule/operation-default-response:
+    subject:
+      type: Responses
+      property: default
+    assertions:
+      defined: true
+    message: every operation needs `default` (the Problem response)
+    severity: error
+
+apis:
+  http:
+    root: api/openapi.yaml
+  events:
+    root: api/events.yaml
+    rules:
+      no-empty-servers: off       # 事件文件只放 schema，沒有 server
+      no-unused-components: off   # schema 由 Go 程式使用，不會被 paths 參照

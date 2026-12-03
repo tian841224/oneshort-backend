@@ -1,0 +1,156 @@
+// Package observability 負責建立 log 與監控指標（docs/framework/09 §2–§3、docs/framework/11 §2）。
+// 分散式追蹤（OpenTelemetry）在 Phase 7 加入。
+//
+// 用途：本檔案建立 JSON 格式的 logger，以及 Prometheus 監控指標（HTTP 請求數與延遲、
+// 交易重試、排程工作、資料庫是否可用等），並提供需要 token 才能存取的 /metrics 端點。
+package observability
+
+import (
+	"context"
+	"crypto/subtle"
+	"io"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/collectors"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+)
+
+// ServiceName 是這個程序輸出的所有 log 與指標的 `service` 標籤。
+const ServiceName = "backend"
+
+// NewLogger 回傳帶有 env 與 service 標籤的 JSON 格式 slog logger，並設為預設 logger。
+// 寫 log 只能用 slog；fmt.Print* 與 log 套件會被 lint 擋下。
+func NewLogger(w io.Writer, env string, level slog.Level) *slog.Logger {
+	l := slog.New(slog.NewJSONHandler(w, &slog.HandlerOptions{Level: level})).
+		With(slog.String("env", env), slog.String("service", ServiceName))
+	slog.SetDefault(l)
+	return l
+}
+
+// Metrics 持有 Prometheus 註冊表與共用的指標。每個指標都帶有 env 與 service 標籤
+// （docs/framework/11 §2）。
+type Metrics struct {
+	gatherer   prometheus.Gatherer
+	registerer prometheus.Registerer
+
+	httpRequests      *prometheus.CounterVec
+	httpDuration      *prometheus.HistogramVec
+	txRetries         *prometheus.CounterVec
+	jobRuns           *prometheus.CounterVec
+	jobDuration       *prometheus.HistogramVec
+	schedulerLeader   prometheus.Gauge
+	postgresAvailable prometheus.Gauge
+}
+
+// NewMetrics 註冊程序、Go runtime 與應用程式的指標。
+func NewMetrics(env string) *Metrics {
+	reg := prometheus.NewRegistry()
+	wrapped := prometheus.WrapRegistererWith(prometheus.Labels{"env": env, "service": ServiceName}, reg)
+	m := &Metrics{
+		gatherer:   reg,
+		registerer: wrapped,
+		httpRequests: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "http_requests_total", Help: "HTTP requests by route template, method and status.",
+		}, []string{"route", "method", "status"}),
+		httpDuration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+			Name: "http_request_duration_seconds", Help: "HTTP request latency by route template and method.",
+			Buckets: prometheus.DefBuckets,
+		}, []string{"route", "method"}),
+		txRetries: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "tx_retries_total", Help: "Transactions retried after a serialization failure or deadlock.",
+		}, []string{"reason"}),
+		jobRuns: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "job_runs_total", Help: "Scheduled job executions by job and status.",
+		}, []string{"job", "status"}),
+		jobDuration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+			Name: "job_duration_seconds", Help: "Scheduled job execution time.",
+			Buckets: []float64{0.01, 0.05, 0.1, 0.5, 1, 5, 15, 60, 300},
+		}, []string{"job"}),
+		schedulerLeader: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "scheduler_is_leader", Help: "1 while this worker holds the scheduler leader lock.",
+		}),
+		postgresAvailable: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "postgres_available", Help: "1 when the last PostgreSQL ping succeeded.",
+		}),
+	}
+	wrapped.MustRegister(
+		collectors.NewGoCollector(),
+		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
+		m.httpRequests, m.httpDuration, m.txRetries, m.jobRuns, m.jobDuration,
+		m.schedulerLeader, m.postgresAvailable,
+	)
+	return m
+}
+
+// Register 加入其他套件提供的指標（例如資料庫連線池統計）。
+func (m *Metrics) Register(cs ...prometheus.Collector) { m.registerer.MustRegister(cs...) }
+
+// ObserveHTTP 記錄一個已完成的請求（當作 httpx.Observer 使用）。
+func (m *Metrics) ObserveHTTP(r *http.Request, route string, status int, elapsed time.Duration) {
+	m.httpRequests.WithLabelValues(route, r.Method, strconv.Itoa(status)).Inc()
+	m.httpDuration.WithLabelValues(route, r.Method).Observe(elapsed.Seconds())
+}
+
+// ObserveTxRetry 記錄一次交易重試；reason 是 SQLSTATE，例如 40001。
+func (m *Metrics) ObserveTxRetry(reason string) { m.txRetries.WithLabelValues(reason).Inc() }
+
+// ObserveJob 記錄一次排程工作的執行結果與耗時。
+func (m *Metrics) ObserveJob(job, status string, elapsed time.Duration) {
+	m.jobRuns.WithLabelValues(job, status).Inc()
+	m.jobDuration.WithLabelValues(job).Observe(elapsed.Seconds())
+}
+
+// SetLeader 記錄這個程序是否持有排程器的 leader 鎖。
+func (m *Metrics) SetLeader(leader bool) { m.schedulerLeader.Set(boolValue(leader)) }
+
+// PostgresPingInterval 是 WatchPostgres 檢查資料庫的間隔（docs/framework/09 §3）。
+const PostgresPingInterval = 15 * time.Second
+
+// WatchPostgres 定期 ping 資料庫並更新 postgres_available，直到 ctx 被取消。
+func (m *Metrics) WatchPostgres(ctx context.Context, interval time.Duration, ping func(context.Context) error) {
+	check := func() {
+		pctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		m.postgresAvailable.Set(boolValue(ping(pctx) == nil))
+	}
+	check()
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			check()
+		}
+	}
+}
+
+// boolValue 把 bool 轉成指標用的 1 或 0。
+func boolValue(b bool) float64 {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// Handler 提供 /metrics。token 不是空字串時，請求必須帶 "Authorization: Bearer <token>"；
+// 設定檢查會要求 local 以外的環境一定要有 token。
+func (m *Metrics) Handler(token string) http.Handler {
+	h := promhttp.HandlerFor(m.gatherer, promhttp.HandlerOpts{})
+	if token == "" {
+		return h
+	}
+	want := []byte("Bearer " + token)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), want) != 1 {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		h.ServeHTTP(w, r)
+	})
+}

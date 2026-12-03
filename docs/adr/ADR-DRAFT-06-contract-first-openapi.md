@@ -1,6 +1,6 @@
 # ADR-DRAFT-06：OpenAPI 契約優先與 problem+json
 
-- 狀態：草稿
+- 狀態：部分取代（by [ADR-DRAFT-12](ADR-DRAFT-12-gin-handwritten-http.md)：決策第 2、4、7 點；其餘仍有效）
 - 日期：2026-12-01
 - 範圍：全 API、即時事件、前端整合
 

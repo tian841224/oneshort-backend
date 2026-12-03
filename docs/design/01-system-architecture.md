@@ -122,13 +122,13 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 
 ```text
 HTTP request
- → platform/httpx 中介層：request ID、log、recover、安全標頭（framework/07 §5.1）、body 上限、CORS + Origin 檢查
+ → Gin 路由比對（沒有路由 404、方法不符 405，都是 problem+json）
+ → platform/httpx 中介層：request ID（記錄路由樣板）、log、recover、安全標頭（framework/07 §5.1）、body 上限、CORS + Origin 檢查
  → session 解析（platform 定義的 principal.Resolver，由 identity 實作）→ ctx 內放 principal.Principal（匿名也有值）
- → 路由比對（取得 operation 與其 x-access、x-rate-limit）
- → 限流（依 x-rate-limit 類別；有 session 以帳號、否則以 IP 為 key；Redis GCRA，失敗退回單機記憶體）
- → OpenAPI 請求驗證 + 存取等級檢查（x-access）
+ → 存取等級檢查（路由宣告的 httpx.Route.Access，即文件的 x-access）
+ → 限流（依路由的限流類別，即文件的 x-rate-limit；有 session 以帳號、否則以 IP 為 key；Redis GCRA，失敗退回單機記憶體）
  → 冪等鍵處理（有 Idempotency-Key 時）
- → httpapi handler：DTO ↔ app 輸入轉換，不含業務邏輯
+ → httpapi handler：綁定並驗證請求（binding tag）、request ↔ app 輸入轉換，不含業務邏輯
  → app 用例：tx.Run { 鎖 → 讀 → 授權 → domain 運算 → 存 → 通知 → outbox }
  → 回應（成功 DTO 或 problem+json）
 commit 後：worker 派送 outbox → Redis Pub/Sub → 各 api 的 gateway → 已授權的 WebSocket 連線

@@ -1,0 +1,85 @@
+# 用途：給前端看的 HTTP API 文件（OpenAPI 格式），也可用來產生前端的 TypeScript 型別與 client。
+# 後端程式是手寫的，測試會比對本檔與實際路由、回應格式；改 API 時兩邊要在同一個 PR 一起改。
+openapi: 3.0.3
+info:
+  title: OneShort API
+  version: 3.0.0
+  description: |
+    OneShort 新後端的 HTTP API 文件，給前端看（可用來產生 TypeScript 型別與 client）。
+    規範見 docs/framework/05-api-conventions.md。
+    - 後端是 Gin 手寫的，不由本檔產生（ADR-DRAFT-12）。改 API 時本檔與 Go 程式同一個 PR 改；
+      測試會比對路由、method、x-access（TestRoutesMatchAPIDoc）與回應 schema（RequireMatchesContract），
+      不一致就失敗。request 的細部規則（長度、範圍）要與 Go 的 binding tag 人工保持一致。
+    - 每個 operation 必須有 operationId（全域唯一、與 app 用例同名）、tags（模組名）、
+      x-access（public | session | member | admin）、成功回應與 `default: Problem`。
+    - 只加入「本次要實作」的 operation；契約隨功能逐步長大，不放未實作的 stub。
+    - 新錯誤碼一律加進 components/schemas/ErrorCode。
+servers:
+  - url: /api/v3
+tags: []
+# 各模組的 operation 隨 roadmap 逐步加入（Phase 0.4 起）。
+paths: {}
+
+components:
+  responses:
+    Problem:
+      description: 錯誤（RFC 9457 problem+json）
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status, code, detail]
+      properties:
+        type:
+          type: string
+          example: about:blank
+        title:
+          type: string
+        status:
+          type: integer
+        code:
+          $ref: "#/components/schemas/ErrorCode"
+        detail:
+          type: string
+          description: 給使用者看的訊息（繁體中文）；前端可依 code 改用自己的文案
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProblemField"
+        request_id:
+          type: string
+
+    ProblemField:
+      type: object
+      required: [field, code]
+      properties:
+        field:
+          type: string
+        code:
+          $ref: "#/components/schemas/ErrorCode"
+        message:
+          type: string
+          description: 技術細節（可能是英文），不要直接顯示給使用者
+
+    ErrorCode:
+      type: string
+      description: 穩定的錯誤碼 <範圍>_<原因>。新增錯誤碼必須加在這裡（scripts/archcheck 會比對程式碼）。
+      enum:
+        # 平台層錯誤碼
+        - ACCESS_SESSION_REQUIRED
+        - ACCESS_MEMBER_REQUIRED
+        - ACCESS_ADMIN_REQUIRED
+        - ACCESS_ORIGIN_REJECTED
+        - REQUEST_VALIDATION_FAILED
+        - REQUEST_NOT_FOUND
+        - REQUEST_METHOD_NOT_ALLOWED
+        - REQUEST_BODY_TOO_LARGE
+        - REQUEST_RATE_LIMITED
+        - REQUEST_IN_PROGRESS
+        - IDEMPOTENCY_KEY_MISMATCH
+        - SYSTEM_INTERNAL_ERROR
+        - SYSTEM_UNAVAILABLE

@@ -17,7 +17,7 @@ description: 在 OneShort Server repo 建立 commit、決定分支名稱或基�
 ## 2. commit 前
 
 1. `git status` 確認只包含本次要提交的檔案；不提交 `.env.local` 或任何機密。
-2. 有改 `api/*.yaml`、`db/queries/**`、`db/migrations/**` 時，先 `make generate`，**產生碼與來源放在同一個 commit**。
+2. 有改 `db/queries/**`、`db/migrations/**` 時，先 `make generate`，**產生碼與來源放在同一個 commit**。改 `api/*.yaml` 時，對應的 Go 程式放在同一個 commit。
 3. 要清理註解時先跑 skill `clean-comment`。
 
 ## 3. 作者身分（必做）

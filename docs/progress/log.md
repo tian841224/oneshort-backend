@@ -148,3 +148,47 @@
   - 刪除 `DEPLOY_ENV`（`APP_ENV` 改為 `local`、`demo`、`production` 並當作監控標籤 `env`）、`HTTP_TRUSTED_PROXIES`（只保留代理層數）、`TELEGRAM_ENABLED`（有 bot token 就是啟用）。
 - **做了哪些小型決定（已寫進文件）**：整合測試連線字串沒設時預設本機（framework/08 §3）；Telegram 系統管理員帳號由 migration 以固定 UUID 建立（design/06 §3.1）。
 - **下一步**：Phase 0 項目 0.1（config 套件照 framework/09 §1 實作）。
+
+## 2026-12-02 — Phase 0：專案骨架、platform、testkit、CI、部署、資安 CI
+
+- **分支／PR**：`claude/project-thread-lvyagc` → `develop`（Tian 指定 0.1、0.2、0.3、0.5、0.6、0.8 放在同一個 PR）
+- **完成**：
+  - 0.1 骨架與工具鏈：以舊 Phase 0 程式碼（commit `07b7012`）為基礎，module path 改為 `github.com/tian841224/oneshort-backend`，移除 catalog（留給 0.4）；`openapi.yaml` 目前沒有 operation，只有 `Problem` 與平台錯誤碼。
+  - 0.2 platform：`config` 照 framework/09 §1 重寫（`APP_ENV` 只有 local／demo／production、環境設定表 `environments.go`、機密遮蔽）；`db.Hooks`（Begin、BeforeCommit、OnRetry）；安全標頭依 07 §5.1（HSTS 只在非 local）；`httpx.ClientIP`／`ClientKey`（`HTTP.TrustedProxyHops`、IPv6 /64）；指標與 log 帶 `env`、`service="backend"`，新增 `db_pool_*`、`tx_retries_total`、`scheduler_is_leader`、`postgres_available`；scheduler 的 `PARTIAL`、`attempts` 與每 10 分鐘重試（最多 5 次），查詢改用 sqlc。
+  - 0.3 testkit：`ONESHORT_TEST_POSTGRES_URL` 沒設時用本機預設、連不上就失敗；`RequireMatchesSpec`／`MatchSpec`；testkit 自己的單元測試。
+  - 0.5 品質關卡：golangci-lint v2.15.0、archcheck 加上 `app/ports` 的相依規則、redocly、`ci.yml`。
+  - 0.6 部署：Dockerfile（base image 固定 digest、distroless nonroot）、`compose.yaml` 改連 Supabase（不含 PostgreSQL，只有 oneshort 與 Redis，Alloy 留到 7.3）、`compose.local.yaml`、`.dockerignore`。
+  - 0.8 資安 CI：`ci.yml` 加 govulncheck、gitleaks、Trivy image／config、actionlint、zizmor；`codeql.yml`、`dependency-review.yml`、本機 security-review 的自訂掃描與誤判過濾指示、`dependabot.yml`、`.gitleaks.toml`。所有 action 固定 commit SHA。
+- **測試結果**：`make generate` 無差異、golangci-lint 0 issues、archcheck ok、redocly 通過（1 個 `Problem` 尚未被引用的警告，0.4 加入 operation 後消失）、單元測試與 `-race` 整合測試全過；image 建置後以 `migrate up`、`all` 冒煙測試，`/readyz` 回 ok；本機以 Trivy（image、config）、gitleaks、actionlint、zizmor 檢查無發現。govulncheck 因本機網路擋 `vuln.go.dev` 無法執行，交給 CI。
+- **未完成／已知限制**：
+  - 0.4 catalog、0.7 的 catalog 部分、0.9 Demo 尚未做。
+  - branch protection、secret scanning、dependency graph 要 Tian 在 GitHub 後台設定。
+  - Tian 決定 Claude security-review 只在本機做：移除 CI 的 `security-review.yml`，repo 不需要 `ANTHROPIC_API_KEY`；AI 攻擊探測也改為本機執行。
+  - 自訂網域未定，`environments.go` 暫用 `oneshort.invalid`。
+- **做了哪些小型決定（已寫進文件）**：
+  - 設定欄位與環境變數在第一個讀取它的項目才加入（framework/09 §1）。
+  - platform 元件的 SQL 也用 sqlc，放 `db/queries/platform`（framework/13 §6）。
+  - `scheduler.Partial(err)` 表示部分失敗；「最多 5 次」指重試次數，`attempts` 最多 6（framework/06 §4.2）。
+  - 正式環境 `DB.MaxConns` 先用 8（預設 pool size 15），選定方案後再調。
+- **下一步**：Phase 0 項目 0.4 catalog。
+
+## 2026-12-02 — HTTP 層改用 Gin 手寫，移除 oapi-codegen
+
+- **分支／PR**：`claude/project-thread-lvyagc` → `develop`（加在 Phase 0 的 PR #8 上，同時只開一個 PR）
+- **完成**：
+  - Tian 覺得 oapi-codegen 產生的程式碼難懂，決定改用 Gin 手寫路由與 handler（[ADR-DRAFT-12](../adr/ADR-DRAFT-12-gin-handwritten-http.md)，部分取代 ADR-DRAFT-06）。
+  - 移除 oapi-codegen（`tools/go.mod`、`api/oapi-codegen*.yaml`、`internal/apigen`、`internal/eventgen`、`oapi-codegen/nullable`）；`make generate` 只剩 sqlc。
+  - `platform/httpx` 改為 Gin：`NewEngine`（404／405 回 problem+json）、`Route{Method, Path, Access, Handler}` + `Mount`（存取等級必填、在 handler 前檢查）、`BindJSON`／`BindQuery`／`BindURI`（`binding` tag 驗證，欄位名用 JSON 名稱）；中介層全部改成 Gin middleware，功能不變。
+  - `kernel/opt.Optional` 自己實作 `UnmarshalJSON`，取代 `nullable.Nullable`。
+  - 即時事件 payload 改為手寫的 `internal/events`（`events.All` 登記事件）。
+  - `api/openapi.yaml`、`api/events.yaml` 保留為給前端的文件，由測試比對：`TestRoutesMatchAPIDoc`（路由、method、`x-access`、`x-status: unreleased`）、`RequireMatchesContract`（回應）、`TestPayloadsMatchEventsDoc`（事件欄位）。
+  - archcheck：Gin 只能用在 `httpapi`、`platform/httpx`、組裝根；app 不得 import `platform/httpx`；`events` 只能 import 標準庫、uuid、kernel。depguard 改為禁止 oapi-codegen 與其他 HTTP 框架。
+  - 同步更新 AGENTS.md、design 00／01／05／07、framework 01／02／03／05／06／07／08／12／13／14、roadmap、skill（oneshort-architecture、doc-sync、git-commit、local、clean-comment）、ADR-DRAFT-04／06。
+- **測試結果**：見 PR #8 的「驗證」區段。
+- **未完成／已知限制**：request 的細部規則（長度、範圍）與文件的 `maxLength`／`minimum` 沒有自動比對，靠 review。
+- **做了哪些小型決定（已寫進文件）**：
+  - handler 型別是 `func(*gin.Context) error`，錯誤一律交給 `ErrorWriter`（framework/05 §1.1）。
+  - `BindJSON` 要求 `Content-Type: application/json`；可省略的數字查詢參數用指標（framework/05 §1.1）。
+  - 事件 schema 加 `x-event: <事件類型>`，名稱與 Go 型別相同（framework/13 §5）。
+  - metrics 的 `route` 標籤改為 Gin 樣板（`GET /api/v3/parties/:partyId`），`/livez` 等基礎路由也有自己的標籤。
+- **下一步**：Phase 0 項目 0.4 catalog（照新寫法實作第一個 operation）。

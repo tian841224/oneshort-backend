@@ -61,10 +61,10 @@ OneShort 遊戲組隊平台的後端：Go 模組化單體，PostgreSQL 是唯一
 1. **一個寫入用例恰好一個 PostgreSQL 交易**；交易 callback 內不得呼叫 Redis、HTTP 或任何外部服務。即時事件一律經 outbox，唯二例外（系統訊息、聊天快速通道）；撤銷資格的 `subscription.revoked` 經 outbox 之外，commit 後再直接發布一次（撤銷快速通道），見 [framework/06 §2.5](docs/framework/06-events-and-jobs.md#25-commit-後的直接發布realtimepublisherpublishdirect)。
 2. **業務資料只存 PostgreSQL。** 不得把任何需要正確性的狀態放進 Redis 或程序記憶體。
 3. **模組只寫自己的 schema**；跨模組只能呼叫對方根套件的介面，或在 SQL 中 JOIN 對方的 `*_v` view。
-4. **套件相依依 [framework/03 §1](docs/framework/03-module-anatomy.md#1-相依方向ci-會檢查違反即失敗)**：domain 純淨；httpapi 不含業務邏輯、不 import domain；app 不碰 `apigen`（`scripts/archcheck` 檢查）。
+4. **套件相依依 [framework/03 §1](docs/framework/03-module-anatomy.md#1-相依方向ci-會檢查違反即失敗)**：domain 純淨；httpapi 不含業務邏輯、不 import domain；app 不碰 HTTP（`net/http`、Gin、`platform/httpx`）；Gin 只用在 `httpapi`、`platform/httpx` 與組裝根（`scripts/archcheck` 檢查）。
 5. **鎖順序依全域表**（accounts → characters → guilds → guild_members → parties → party 子表）；修改子資料前先鎖聚合根。
 6. **授權在 app 的交易內、以最新資料、透過 domain policy 判斷**；`x-access` 只是第一道粗篩。
-7. **契約優先**：先改 `api/openapi.yaml`／`api/events.yaml`，再 `make generate`，再實作；產生碼禁止手改。
+7. **文件與程式同步**：HTTP 層用 Gin 手寫（[ADR-DRAFT-12](docs/adr/ADR-DRAFT-12-gin-handwritten-http.md)）。改 API 或事件時，同一個 PR 內同時改 `api/openapi.yaml`／`api/events.yaml`（給前端的文件）與 Go 程式（`Routes()`、request／response struct、`internal/events`），比對測試必須通過；每個路由必填 `Access`。sqlc 產生碼禁止手改。
 8. **隊伍種類差異只能寫在 `PartyPolicy`**；app、handler 不得自行判斷 kind／scope／timing。
 9. **不複製角色資料**：只存 `character_id`，讀取時 JOIN `identity.character_profiles_v`。
 10. **純文字原樣儲存**，長度以字元數計；只有 `_html` 欄位做白名單清洗。
@@ -88,10 +88,10 @@ OneShort 遊戲組隊平台的後端：Go 模組化單體，PostgreSQL 是唯一
 
 | 變更 | 更新 |
 |---|---|
-| API | `api/*.yaml`（文件由契約產生，不另寫範例 JSON）；路徑清單變動時更新 design/07 |
+| API | `api/openapi.yaml`（與 `Routes()` 同步，不另寫範例 JSON）；路徑清單變動時更新 design/07 |
 | 表、view、約束 | 對應模組的 design 文件 |
 | 模組公開介面 | 對應 design 文件的「對其他模組的公開介面」表 |
-| 事件、房間 | `api/events.yaml` + design/05 |
+| 事件、房間 | `internal/events`（`events.All`）+ `api/events.yaml` + design/05 |
 | 排程工作 | framework/06 §4.3 工作清單 |
 | 刻意偏離舊行為 | design/08 刻意變更清單（需使用者同意） |
 
@@ -100,21 +100,21 @@ OneShort 遊戲組隊平台的後端：Go 模組化單體，PostgreSQL 是唯一
 ## 7. 與前端的契約
 
 - 後端優先：API 或事件變更時，在回報中明確標註「本次變更影響前端契約」，列出 operation／事件與欄位。
-- 前端由 `api/*.yaml` 產生型別與 client；不得讓前端依賴契約中不存在的格式。
-- 後端完成但前端暫不串接的功能，必須在契約標記 `x-status: unreleased` 且路由不掛載，並在 PR 說明。
+- 前端由 `api/*.yaml` 產生型別與 client；後端回應不得出現文件中不存在的格式（`testkit.RequireMatchesContract`）。
+- 後端完成但前端暫不串接的功能，必須在文件標記 `x-status: unreleased` 且不放進 `Routes()`，並在 PR 說明。
 
 ## 8. 驗證指令
 
-以下指令由 Phase 0 建立（目前尚未實作）。
+以下指令由 Phase 0 建立。
 
 ```bash
 make db-start          # 本機 PostgreSQL（沒有 Docker 時；有 Docker 用 deploy/compose.local.yaml）
-make generate          # 產生 apigen、eventgen、sqlcgen
+make generate          # 產生 sqlcgen（HTTP 與事件型別是手寫的）
 make lint              # golangci-lint + scripts/archcheck + redocly lint
 make test              # 單元測試（不需要資料庫，日常開發用）
 make test-integration  # go test -race -tags integration ./...（需要 ONESHORT_TEST_POSTGRES_URL）
 make check             # 以上全部 + 確認產生碼沒有未提交的差異（收工前必跑）
-make run               # 本機跑 oneshort all（需先 migrate、seed-catalog）
+make run               # 本機跑 oneshort all（需先 make migrate；0.4 起再 seed-catalog）
 ```
 
 - Go 版本以 `go.mod` 為準（目前 1.27.4）。本機版本較舊時，Go 會自動下載對應的 toolchain。
@@ -143,4 +143,4 @@ make run               # 本機跑 oneshort all（需先 migrate、seed-catalog�
 4. **重跑**：開 PR 後若再推送程式碼、契約、SQL、設定或 workflow 的變更，推送前再跑一次並更新該區段；只改文件可以不重跑，但要在區段註明。
 5. **無法執行**時（例如環境沒有 `/security-review`）：不開 PR，在回報中說明原因，由使用者決定。
 
-這是本機（開 PR 前）的關卡；CI 上的 Claude security-review 與其他自動檢查見 [framework/12](docs/framework/12-security-testing.md)，兩者都要做，不能互相取代。
+這是唯一的 Claude security-review 關卡：CI 不呼叫 Claude API，AI 審查只在本機做（2026-12-02 決定）。CI 上的決定性資安檢查見 [framework/12](docs/framework/12-security-testing.md)，與本機審查都要做，不能互相取代。

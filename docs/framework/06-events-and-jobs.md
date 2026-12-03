@@ -7,7 +7,7 @@
 | 名稱 | 在哪裡 | 用途 | 持久性 |
 |---|---|---|---|
 | 領域事件（domain event） | `internal/<模組>/domain/events.go`，Go struct | 聚合方法回報「發生了什麼」，供 app 翻譯 | 不持久，只在記憶體 |
-| 即時事件（realtime event） | `platform/realtime.Event`；payload 型別由 `api/events.yaml` 產生到 `internal/eventgen` | 推給 WebSocket 客戶端 | 寫進 outbox，發布後保留 3 天供除錯。**例外**（commit 後直接發布）：系統訊息、聊天快速通道不經 outbox；撤銷快速通道是 outbox 之外的額外發布，見 §2.5 |
+| 即時事件（realtime event） | `platform/realtime.Event`；payload 型別手寫在 `internal/events`（登記在 `events.All`），文件在 `api/events.yaml`，由測試比對 | 推給 WebSocket 客戶端 | 寫進 outbox，發布後保留 3 天供除錯。**例外**（commit 後直接發布）：系統訊息、聊天快速通道不經 outbox；撤銷快速通道是 outbox 之外的額外發布，見 §2.5 |
 | 通知（notification） | `messaging.notifications` | 使用者的個人通知列表 | 存 PostgreSQL，建立後保留 7 天（`messaging.notification-retention` 清除）；使用者可提早刪除，帳號清除時一併刪除 |
 
 翻譯只發生在各模組的 `app/events.go`：
@@ -19,7 +19,7 @@ func (s *Service) publish(ctx context.Context, tx db.Tx, evs []domain.Event) err
     for _, e := range evs {
         switch e := e.(type) {
         case domain.MemberJoined:
-            rt = append(rt, realtime.ToRoom(realtime.PartyRoom(e.PartyID), "party.member_joined", eventgen.PartyMemberJoined{...}))
+            rt = append(rt, realtime.ToRoom(realtime.PartyRoom(e.PartyID), "party.member_joined", events.PartyMemberJoined{...}))
             rt = append(rt, listChanged(e.Scope, e.GuildID, e.PartyID, e.Revision))
             notes = append(notes, messaging.Notification{AccountID: e.LeaderAccountID, Type: "party.member_joined", ...})
         // 每個領域事件都必須有 case；default 回 error，避免漏翻
@@ -144,7 +144,8 @@ type Job struct {
 
 規則：
 - **cron 工作**寫入 `platform.job_runs(job, scheduled_for, started_at, finished_at, status, error, attempts)`，`UNIQUE(job, scheduled_for)` 保證同一時點不會同時跑兩次；worker 啟動時依 `CatchUp` 判斷是否補跑錯過的時點。
-- `status`：`RUNNING`、`SUCCEEDED`、`PARTIAL`（部分項目失敗）、`FAILED`。`SUCCEEDED` 的時點不再執行；`FAILED`、`PARTIAL`，以及 leader 中斷後殘留超過 10 分鐘的 `RUNNING`，在 `CatchUp` 仍回 true 的期間每 10 分鐘重試一次（`attempts` 加 1，最多 5 次）。因為工作本體冪等，重試只會補做沒完成的項目。
+- `status`：`RUNNING`、`SUCCEEDED`、`PARTIAL`（部分項目失敗）、`FAILED`。`SUCCEEDED` 的時點不再執行；`FAILED`、`PARTIAL`，以及 leader 中斷後殘留超過 10 分鐘的 `RUNNING`，在 `CatchUp` 仍回 true 的期間每 10 分鐘重試一次（`attempts` 加 1，最多重試 5 次，也就是 `attempts` 最多 6）。因為工作本體冪等，重試只會補做沒完成的項目。`CatchUp` 為 nil 的工作不補跑也不重試。
+- 工作本體回傳 `scheduler.Partial(err)` 代表部分項目失敗（記為 `PARTIAL`），回傳其他錯誤記為 `FAILED`。
 - `FAILED`、`PARTIAL` 計入 `job_runs_total{status}`，觸發「排程工作失敗」告警（[11 §6](11-observability.md#6-告警規則grafana-alerting--telegram)）。
 - **interval 工作**不寫 `job_runs`，只記指標（次數、耗時、失敗）。
 - 工作本體必須**冪等**：重跑同一個 `scheduledFor` 不會造成重複效果。

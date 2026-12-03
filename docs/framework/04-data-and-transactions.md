@@ -24,7 +24,7 @@
 
 ## 3. Migration（goose）
 
-- 檔名：`<UTC 時間戳 YYYYMMDDHHMMSS>_<snake_case 描述>.sql`，用 goose CLI 產生（指令見 [01 §3](01-tech-stack.md#3-開發工具版本鎖在-toolsgomod-或-makefile)）。用時間戳而不是流水號，是為了避免平行分支撞號。第一個是 `20261201000000_baseline.sql`（Phase 0 的 platform 與 catalog schema）；之後每個 Phase 用自己的 migration 新增 schema，不修改 baseline。
+- 檔名：`<UTC 時間戳 YYYYMMDDHHMMSS>_<snake_case 描述>.sql`，用 goose CLI 產生（指令見 [01 §3](01-tech-stack.md#3-開發工具版本鎖在-toolsgomod-或-makefile)）。用時間戳而不是流水號，是為了避免平行分支撞號。第一個是 `20261202120000_platform_baseline.sql`（Phase 0 的 `platform` schema）；catalog（0.4）與之後每個 Phase 都用自己的 migration 新增 schema，不修改 baseline。
 - 每個檔案都要有 `-- +goose Up` 與 `-- +goose Down`；Down 必須能把 Up 完全還原（整合測試 `TestMigrator_DownAndUpAgain` 會在空資料庫跑 up → down → up）。archcheck 檢查檔名格式與兩個區段都存在。
 - 一個 migration 只做一件事。資料回填與 schema 變更分開。
 - 已合併進主幹的 migration 不得修改，只能新增。

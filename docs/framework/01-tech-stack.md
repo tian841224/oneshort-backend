@@ -14,9 +14,9 @@
 
 | 用途 | 選擇 | 備註 |
 |---|---|---|
-| HTTP 路由與伺服器 | 標準庫 `net/http`（Go 1.22+ 路由樣式） | 不用 Gin、Echo、chi |
-| OpenAPI 程式碼產生 | `github.com/oapi-codegen/oapi-codegen/v2`（v2.9.0，鎖在 `tools/go.mod`） | 產生 models + strict server（`std-http-server`）+ 嵌入 spec；可為 null 的欄位用 `github.com/oapi-codegen/nullable` |
-| OpenAPI 請求驗證 | `github.com/getkin/kin-openapi`（`openapi3filter` + `routers/gorillamux`） | 自己寫的 `platform/httpx/contract.go` 依 spec 找路由、驗證請求並讀取 `x-access`；不用 `nethttp-middleware`（它無法讀 `x-access`、錯誤格式也不是 problem+json） |
+| HTTP 路由、handler、中介層 | `github.com/gin-gonic/gin`（v1.12.0） | 路由與 handler 手寫，不產生程式碼（[ADR-DRAFT-12](../adr/ADR-DRAFT-12-gin-handwritten-http.md)）；只有 `httpapi`、`platform/httpx` 與組裝根可以 import（archcheck）。不用 Echo、chi、Fiber |
+| 請求驗證 | `github.com/go-playground/validator/v10`（Gin 內建的 `binding` tag） | request struct 用 `binding` tag 寫規則，經 `httpx.BindJSON`／`BindQuery`／`BindURI` 驗證；PATCH 三態欄位用 `kernel/opt.Optional[T]` |
+| API 文件測試 | `github.com/getkin/kin-openapi` | **只在測試**讀 `api/openapi.yaml`／`api/events.yaml`：比對路由清單與 `x-access`、驗證回應 schema（`internal/testkit`）；archcheck 用它讀錯誤碼與列舉 |
 | PostgreSQL 驅動 | `github.com/jackc/pgx/v5`（`pgxpool`） | 不用 `database/sql`、`lib/pq`、`sqlx` |
 | SQL 產生 | `sqlc`（`sqlc.yaml`，engine postgresql，`sql_package: pgx/v5`） | 所有查詢都寫成 `.sql` 由 sqlc 產生；**不用 ORM** |
 | Migration | `github.com/pressly/goose/v3`（嵌入 SQL 檔） | |
@@ -41,9 +41,8 @@
 |---|---|---|
 | `golangci-lint` | v2.15.0 以上，且用與 `go.mod` 相同的 Go 版本建置 | lint，設定見 [08 §5](08-testing-and-quality.md#5-lint-與架構檢查) |
 | `sqlc` | v1.31.1（`tools/go.mod`） | 產生查詢程式碼 |
-| `oapi-codegen` | v2.9.0（`tools/go.mod`） | 產生 API 程式碼 |
 | `goose` CLI | 跟 `go.mod` 的 goose 同版（目前 v3.30.2） | 只用來產生時間戳檔名：`go run github.com/pressly/goose/v3/cmd/goose@v3.30.2 -dir db/migrations create <名稱> sql`；套用 migration 一律用 `oneshort migrate` |
-| `@redocly/cli` | 2.78.0（Makefile 以 `npx` 固定版本） | OpenAPI lint，規則在 `redocly.yaml` |
+| `@redocly/cli` | 2.78.0（Makefile 以 `npx` 固定版本） | API 文件（`api/*.yaml`）lint，規則在 `redocly.yaml` |
 
 ## 4. 明確禁止
 
@@ -52,6 +51,7 @@
 | GORM 或任何 ORM | 查詢要可讀、可 review、由 sqlc 型別檢查 |
 | `sqlmock`、`miniredis`、`redismock`（驅動層 mock 資料庫／Redis） | 測不到鎖、約束、交易隔離與 Redis 實際行為，會讓測試與實際行為脫節。單元測試改在介面層用手寫 fake；需要資料庫行為時用真的 PostgreSQL／Redis（`internal/testkit`）寫整合測試（見 [08 §2](08-testing-and-quality.md#2-什麼可以用-fake什麼不行)） |
 | mock 產生工具（gomock、mockery、`testify/mock`） | fake 一律手寫，不新增依賴，也不讓測試綁死呼叫順序 |
-| 手寫 Swagger 註解（swag） | 契約來源是 `api/openapi.yaml` |
+| 手寫 Swagger 註解（swag） | API 文件是手寫的 `api/openapi.yaml`，由測試比對程式碼 |
+| OpenAPI 程式碼產生（oapi-codegen 等） | HTTP 層手寫（[ADR-DRAFT-12](../adr/ADR-DRAFT-12-gin-handwritten-http.md)） |
 | 全域可變狀態（除 `slog.SetDefault` 外） | 依賴一律由組裝根注入 |
 | 在交易 callback 內呼叫 Redis、HTTP、Discord、Telegram | 見 [04 §4](04-data-and-transactions.md#4-交易) |

@@ -1,0 +1,14 @@
+# 用途：建置 Docker 映像時，列在這裡的檔案不會送進建置環境。
+# 讓建置更快，也避免把文件、本機設定或機密檔（.env*）打包進映像。
+# 映像只需要 api/、cmd/、db/、internal/ 與 go.mod／go.sum。
+.git
+.github
+.claude
+.tmp
+bin
+docs
+deploy
+scripts
+tools
+*.md
+.env*

@@ -1,0 +1,36 @@
+# 用途：sqlc 的設定。sqlc 會讀 db/migrations（資料表結構）與 db/queries（手寫 SQL），
+# 產生對應的 Go 函式與型別，讓程式用型別安全的方式查資料庫。改完 SQL 後執行 `make generate`。
+#
+# 每個模組一個 sql 區塊：queries 只能放該模組的查詢，輸出到該模組的 store/sqlcgen。
+# 新增模組時複製一個區塊並改三個地方：queries、out、註解。
+# platform 元件需要 SQL 時，輸出到該元件的 sqlcgen（目前只有 scheduler）。
+version: "2"
+sql:
+  # platform/scheduler（platform.job_runs）
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries/platform
+    gen:
+      go:
+        package: sqlcgen
+        out: internal/platform/scheduler/sqlcgen
+        sql_package: pgx/v5
+        emit_empty_slices: true
+        emit_pointers_for_null_types: true
+        # 資料庫型別對應到的 Go 型別；可為 NULL 的欄位用指標表示
+        overrides:
+          - db_type: uuid
+            go_type: github.com/google/uuid.UUID
+          - db_type: uuid
+            nullable: true
+            go_type:
+              import: github.com/google/uuid
+              type: UUID
+              pointer: true
+          - db_type: timestamptz
+            go_type: time.Time
+          - db_type: timestamptz
+            nullable: true
+            go_type:
+              type: time.Time
+              pointer: true

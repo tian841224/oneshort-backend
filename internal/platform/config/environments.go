@@ -1,0 +1,112 @@
+// 用途：各環境（local、demo、production）的設定表，例如資料庫連線數、允許的前端網址、
+// 信任幾層代理、log 等級。要調整某個環境的設定就改這裡，不用改環境變數。
+
+package config
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/url"
+	"strings"
+)
+
+// siteDomain 是前後端共用的網域（docs/framework/10 §5）。
+// 正式網域決定前先用暫代值；.invalid 是保留的頂級網域，確保不會不小心連到真的網站。
+const siteDomain = "oneshort.invalid"
+
+// Environment 是依環境不同、但很少變動的設定。它放在公開的 repo 裡，
+// 所以絕不能放機密（docs/framework/09 §1.2）。每個欄位在三個環境都要有值。
+type Environment struct {
+	DB   DBSettings
+	HTTP HTTPSettings
+	Log  LogSettings
+}
+
+// DBSettings 是 PostgreSQL 連線池的設定。
+type DBSettings struct {
+	// MaxConns 是每個程序的連線池大小；總連線數預算見 docs/framework/10 §3.4。
+	MaxConns int32
+}
+
+// HTTPSettings 是 HTTP 對外入口的設定。
+type HTTPSettings struct {
+	// AllowedOrigins 是 CORS 與 Origin 檢查允許的前端網址（瀏覽器來源）。
+	AllowedOrigins []string
+	// TrustedProxyHops 是程式前面有幾層代理會在 X-Forwarded-For 加上位址；
+	// 0 代表直接連進來的 TCP 位址就是使用者（docs/framework/10 §5.1）。用來正確取得使用者 IP。
+	TrustedProxyHops int
+}
+
+// LogSettings 是 log（slog）的設定。
+type LogSettings struct {
+	Level slog.Level
+}
+
+// environments 是各環境的設定表。
+var environments = map[Env]Environment{
+	EnvLocal: {
+		DB: DBSettings{MaxConns: 20},
+		HTTP: HTTPSettings{
+			AllowedOrigins:   []string{"http://localhost:3000"},
+			TrustedProxyHops: 0,
+		},
+		Log: LogSettings{Level: slog.LevelDebug},
+	},
+	EnvDemo: {
+		DB: DBSettings{MaxConns: 8},
+		HTTP: HTTPSettings{
+			AllowedOrigins:   []string{"https://demo." + siteDomain},
+			TrustedProxyHops: 1,
+		},
+		Log: LogSettings{Level: slog.LevelInfo},
+	},
+	EnvProduction: {
+		// 依 Supabase 預設連線池大小 15 估算（docs/framework/10 §3.4）；
+		// 決定正式環境方案後要和該表一起更新。
+		DB: DBSettings{MaxConns: 8},
+		HTTP: HTTPSettings{
+			AllowedOrigins:   []string{"https://app." + siteDomain},
+			TrustedProxyHops: 1,
+		},
+		Log: LogSettings{Level: slog.LevelInfo},
+	},
+}
+
+// Validate 檢查一組環境設定是否合理。
+func (e Environment) Validate(name Env) error {
+	var errs []error
+	if e.DB.MaxConns < 1 {
+		errs = append(errs, errors.New("DB.MaxConns must be >= 1"))
+	}
+	if len(e.HTTP.AllowedOrigins) == 0 {
+		errs = append(errs, errors.New("HTTP.AllowedOrigins must not be empty"))
+	}
+	for _, o := range e.HTTP.AllowedOrigins {
+		if err := validateOrigin(o, name); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if e.HTTP.TrustedProxyHops < 0 || e.HTTP.TrustedProxyHops > 3 {
+		errs = append(errs, errors.New("HTTP.TrustedProxyHops must be between 0 and 3"))
+	}
+	if len(errs) > 0 {
+		return fmt.Errorf("environment %s: %w", name, errors.Join(errs...))
+	}
+	return nil
+}
+
+// validateOrigin 只接受 scheme://host[:port] 形式的來源（不能帶路徑或結尾斜線）；只有 local 可以用 http。
+func validateOrigin(o string, name Env) error {
+	u, err := url.Parse(o)
+	if err != nil || u.Host == "" || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || strings.HasSuffix(o, "/") {
+		return fmt.Errorf("HTTP.AllowedOrigins: %q is not a bare origin", o)
+	}
+	switch {
+	case u.Scheme == "https":
+	case u.Scheme == "http" && name == EnvLocal:
+	default:
+		return fmt.Errorf("HTTP.AllowedOrigins: %q must use https", o)
+	}
+	return nil
+}

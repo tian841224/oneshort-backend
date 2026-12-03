@@ -1,0 +1,147 @@
+// 用途：資料庫交易執行器。業務用例要寫資料時用 TxRunner.Run 包起來，
+// 它負責開交易、逾時、遇到衝突自動重試、出錯時回滾，以及執行共用的交易掛鉤（hook）。
+
+package db
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// 交易的上限：每次最多 5 秒、最多嘗試 3 次（docs/framework/04 §4.2）。
+const (
+	TxTimeout     = 5 * time.Second
+	TxMaxAttempts = 3
+)
+
+// ErrNestedTx 表示在已經是交易中的 context 又呼叫 Run／RunReadOnly。
+// 一個寫入用例只能用一個交易。
+var ErrNestedTx = errors.New("db: nested transaction is not allowed")
+
+// TxFunc 是交易裡要做的事。它可能被執行不只一次（遇到序列化衝突或死結會重試），
+// 所以只能操作資料庫與純計算：不能呼叫 Redis、HTTP 或其他外部服務，
+// 也不能改寫 callback 外面的變數（最後一步把結果指定出去除外）。
+type TxFunc func(ctx context.Context, tx Tx) error
+
+// TxRunner 負責執行交易。
+type TxRunner interface {
+	// Run 在 READ COMMITTED 讀寫交易中執行 fn，逾時 5 秒；
+	// 遇到 SQLSTATE 40001／40P01（衝突、死結）最多嘗試 3 次。
+	Run(ctx context.Context, fn TxFunc) error
+	// RunReadOnly 在 REPEATABLE READ 唯讀交易中執行 fn（讀到的是同一個時間點的一致資料）。
+	RunReadOnly(ctx context.Context, fn TxFunc) error
+}
+
+// BeginHook 在每個讀寫交易開始、執行 fn 之前執行。
+// 用來放必須共用同一個交易的橫切工作（例如登記冪等鍵，Phase 1）。
+type BeginHook func(ctx context.Context, tx Tx) error
+
+// BeforeCommitHook 在 fn 成功後、commit 之前，於同一個交易中執行
+// （例如儲存冪等請求的結果，docs/framework/05 §8）。
+type BeforeCommitHook func(ctx context.Context, tx Tx) error
+
+// Hooks 是每個讀寫交易都會執行的共用擴充點。
+type Hooks struct {
+	Begin        []BeginHook
+	BeforeCommit []BeforeCommitHook
+	// OnRetry 在重試前被呼叫，參數是造成重試的 SQLSTATE（用於監控指標）。
+	OnRetry func(sqlstate string)
+}
+
+// Runner 是以連線池實作的 TxRunner。
+type Runner struct {
+	pool  *pgxpool.Pool
+	hooks Hooks
+	sleep func(time.Duration)
+}
+
+// NewRunner 建立 Runner。
+func NewRunner(pool *pgxpool.Pool, hooks Hooks) *Runner {
+	return &Runner{pool: pool, hooks: hooks, sleep: time.Sleep}
+}
+
+// txMarker 是放在 context 裡的標記，表示目前在交易中。
+type txMarker struct{}
+
+// InTx 回報 ctx 是否屬於一個進行中的交易。
+func InTx(ctx context.Context) bool {
+	_, ok := ctx.Value(txMarker{}).(bool)
+	return ok
+}
+
+// Run 實作 TxRunner。
+func (r *Runner) Run(ctx context.Context, fn TxFunc) error {
+	return r.run(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted, AccessMode: pgx.ReadWrite}, true, fn)
+}
+
+// RunReadOnly 實作 TxRunner。
+func (r *Runner) RunReadOnly(ctx context.Context, fn TxFunc) error {
+	return r.run(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, false, fn)
+}
+
+// run 執行交易，遇到可重試的錯誤時等待一小段時間（10ms、40ms…）後重試。
+func (r *Runner) run(ctx context.Context, opts pgx.TxOptions, withHooks bool, fn TxFunc) error {
+	if InTx(ctx) {
+		return ErrNestedTx
+	}
+	for attempt := 1; ; attempt++ {
+		err := r.once(ctx, opts, withHooks, fn)
+		if err == nil || !IsRetryable(err) || attempt == TxMaxAttempts || ctx.Err() != nil {
+			return err
+		}
+		if r.hooks.OnRetry != nil {
+			r.hooks.OnRetry(SQLState(err))
+		}
+		r.sleep(time.Duration(attempt*attempt) * 10 * time.Millisecond)
+	}
+}
+
+// once 執行一次交易：開始 → Begin hook → fn → BeforeCommit hook → commit；任一步出錯就回滾。
+func (r *Runner) once(ctx context.Context, opts pgx.TxOptions, withHooks bool, fn TxFunc) (err error) {
+	ctx, cancel := context.WithTimeout(ctx, TxTimeout)
+	defer cancel()
+
+	ptx, err := r.pool.BeginTx(ctx, opts)
+	if err != nil {
+		return fmt.Errorf("db: begin: %w", err)
+	}
+	defer func() {
+		if err != nil {
+			_ = ptx.Rollback(context.WithoutCancel(ctx))
+		}
+	}()
+
+	t := txImpl{ptx}
+	ctx = context.WithValue(ctx, txMarker{}, true)
+	if withHooks {
+		for _, h := range r.hooks.Begin {
+			if err = h(ctx, t); err != nil {
+				return err
+			}
+		}
+	}
+	if err = fn(ctx, t); err != nil {
+		return err
+	}
+	if withHooks {
+		for _, h := range r.hooks.BeforeCommit {
+			if err = h(ctx, t); err != nil {
+				return err
+			}
+		}
+	}
+	if err = ptx.Commit(ctx); err != nil {
+		return fmt.Errorf("db: commit: %w", err)
+	}
+	return nil
+}
+
+// txImpl 把 pgx.Tx 包成 Tx 介面。
+type txImpl struct{ pgx.Tx }
+
+func (txImpl) inTransaction() {}

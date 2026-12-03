@@ -8,7 +8,7 @@
 
 | 層 | 在哪裡 | 檢查什麼 |
 |---|---|---|
-| 1. 存取等級 | 中介層，依 OpenAPI `x-access` | 有沒有 session、是不是會員、是不是管理員 |
+| 1. 存取等級 | `httpx.Mount`，依每個路由的 `httpx.Route.Access`（文件中的 `x-access`） | 有沒有 session、是不是會員、是不是管理員 |
 | 2. 資源授權 | app 交易內讀事實 → domain policy | 是不是隊長、公會幹部、資源擁有者、成員 |
 | 3. 資料約束 | PostgreSQL 約束 | 排他、唯一、外鍵，作為最後防線 |
 
@@ -104,7 +104,7 @@ func From(ctx context.Context) Principal
 | `ws_anonymous` | 同一 IP 同時 50 條連線 | 沒有 session 的 WebSocket 連線（gateway 在 upgrade 前檢查；這是同時連線數，不是速率） |
 
 - PIN 錯誤節流**不**用這套（要耐 Redis 清空），存在 `identity.auth_throttles`，依來源 IP 與全站失敗次數節流、不鎖本人，規則見 [design/02 §4.2](../design/02-identity-and-session.md#pin-錯誤節流刻意變更-c482026-12-02-tian-確認)。
-- 類別寫在 OpenAPI operation 的 `x-rate-limit`，中介層依此套用；沒有標示的用 `query`／`write` 預設。超過限制回 429 `REQUEST_RATE_LIMITED`。
+- 類別由路由在程式碼宣告（`httpx.Route` 的限流欄位，隨 `platform/ratelimit` 加入），文件同一個 operation 標相同的 `x-rate-limit`；中介層依此套用；沒有標示的用 `query`／`write` 預設。超過限制回 429 `REQUEST_RATE_LIMITED`。
 
 ## 7. 機密與加密
 
