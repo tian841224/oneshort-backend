@@ -27,6 +27,7 @@ const (
 	KindNotFound
 	KindMethodNotAllowed
 	KindTooLarge
+	KindRateLimited
 )
 
 // HTTPStatus 回傳 Kind 對應的 HTTP 狀態碼。
@@ -44,6 +45,8 @@ func (k Kind) HTTPStatus() int {
 		return http.StatusMethodNotAllowed
 	case KindTooLarge:
 		return http.StatusRequestEntityTooLarge
+	case KindRateLimited:
+		return http.StatusTooManyRequests
 	default:
 		return http.StatusInternalServerError
 	}

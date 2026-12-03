@@ -11,9 +11,9 @@ import (
 	"strings"
 )
 
-// siteDomain 是前後端共用的網域（docs/framework/10 §5）。
-// 正式網域決定前先用暫代值；.invalid 是保留的頂級網域，確保不會不小心連到真的網站。
-const siteDomain = "oneshort.invalid"
+// siteDomain 是前後端共用的網域（docs/framework/10 §5，2026-12-03 Tian 提供）。
+// 各環境的子網域都以 oneshort- 開頭：Demo 前端 oneshort-demo、正式前端 oneshort。
+const siteDomain = "tian1224.com"
 
 // Environment 是依環境不同、但很少變動的設定。它放在公開的 repo 裡，
 // 所以絕不能放機密（docs/framework/09 §1.2）。每個欄位在三個環境都要有值。
@@ -56,7 +56,7 @@ var environments = map[Env]Environment{
 	EnvDemo: {
 		DB: DBSettings{MaxConns: 8},
 		HTTP: HTTPSettings{
-			AllowedOrigins:   []string{"https://demo." + siteDomain},
+			AllowedOrigins:   []string{"https://oneshort-demo." + siteDomain},
 			TrustedProxyHops: 1,
 		},
 		Log: LogSettings{Level: slog.LevelInfo},
@@ -66,7 +66,7 @@ var environments = map[Env]Environment{
 		// 決定正式環境方案後要和該表一起更新。
 		DB: DBSettings{MaxConns: 8},
 		HTTP: HTTPSettings{
-			AllowedOrigins:   []string{"https://app." + siteDomain},
+			AllowedOrigins:   []string{"https://oneshort." + siteDomain},
 			TrustedProxyHops: 1,
 		},
 		Log: LogSettings{Level: slog.LevelInfo},

@@ -28,6 +28,8 @@
 | 交易行為的測試 | `internal/platform/db/tx_integration_test.go` | |
 | Gin 中介層、路由存取等級、請求綁定的測試 | `internal/platform/httpx/httpx_test.go` | |
 | 設定（環境變數 + 環境設定表、遮蔽機密） | `internal/platform/config/config.go`、`environments.go` | |
+| Redis 整合測試（真的 Redis、key 帶隨機值、兩個實例並發）（1.1） | `internal/platform/ratelimit/ratelimit_integration_test.go` | `testkit.NewRedis(t)`；Redis 掛掉的情境用連不上的位址，不用 mock |
+| 路由宣告限流類別（1.1） | `internal/platform/httpx/ratelimit_test.go` 的 `limitedServer` | `httpx.Route.RateLimit`；沒宣告時 GET 用 `query`、其他用 `write` |
 
 ## 待補（由指定的 roadmap 項目提供，完成後補進上表）
 

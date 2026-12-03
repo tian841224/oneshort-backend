@@ -1,4 +1,4 @@
-// 用途：httpx 的單元測試，驗證路由比對、請求驗證、權限等級、CORS、錯誤隱藏、panic 復原、健康檢查與安全性標頭。
+// 用途：httpx 的單元測試，驗證路由比對、請求驗證、權限等級、錯誤隱藏、panic 復原、健康檢查與安全性標頭。
 
 package httpx_test
 
@@ -19,12 +19,19 @@ import (
 
 	"github.com/tian841224/oneshort-backend/internal/kernel/opt"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
+	"github.com/tian841224/oneshort-backend/internal/platform/clock"
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
+	"github.com/tian841224/oneshort-backend/internal/platform/ratelimit"
 )
 
 // quiet 是丟掉所有輸出的 logger，避免測試輸出雜訊。
 var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
+
+// mountOpts 回傳只用記憶體計算限流的 MountOptions；額度足夠一般測試使用。
+func mountOpts(ew httpx.ErrorWriter) httpx.MountOptions {
+	return httpx.MountOptions{Errors: ew, Limiter: ratelimit.New(nil, clock.System{}, quiet, ratelimit.Hooks{})}
+}
 
 // createThing 與 listThings 是測試用的 request struct。
 type createThing struct {
@@ -48,7 +55,7 @@ func newServer(t *testing.T, p principal.Principal) http.Handler {
 		c.String(http.StatusOK, httpx.RouteFrom(c.Request.Context()))
 		return nil
 	}
-	require.NoError(t, httpx.Mount(e.Group("/api/v3"), ew, []httpx.Route{
+	require.NoError(t, httpx.Mount(e.Group("/api/v3"), mountOpts(ew), []httpx.Route{
 		{Method: http.MethodGet, Path: "/things", Access: httpx.AccessPublic, Handler: func(c *gin.Context) error {
 			var q listThings
 			if err := httpx.BindQuery(c, &q); err != nil {
@@ -164,7 +171,7 @@ func TestBind_ReportsBodyTooLarge(t *testing.T) {
 	ew := httpx.ErrorWriter{Logger: quiet}
 	e := httpx.NewEngine(ew)
 	e.Use(httpx.BodyLimit(16, ew))
-	require.NoError(t, httpx.Mount(e.Group(""), ew, []httpx.Route{{
+	require.NoError(t, httpx.Mount(e.Group(""), mountOpts(ew), []httpx.Route{{
 		Method: http.MethodPost, Path: "/things", Access: httpx.AccessPublic,
 		Handler: func(c *gin.Context) error { return httpx.BindJSON(c, &createThing{}) },
 	}}))
@@ -203,7 +210,7 @@ func TestRouter_AccessLevels(t *testing.T) {
 }
 
 func TestMount_RejectsInvalidAccess(t *testing.T) {
-	err := httpx.Mount(httpx.NewEngine(httpx.ErrorWriter{}), httpx.ErrorWriter{}, []httpx.Route{
+	err := httpx.Mount(httpx.NewEngine(httpx.ErrorWriter{}), mountOpts(httpx.ErrorWriter{}), []httpx.Route{
 		{Method: http.MethodGet, Path: "/x", Handler: func(*gin.Context) error { return nil }},
 	})
 
@@ -305,7 +312,7 @@ func TestCORS_AnswersPreflightBeforeRouting(t *testing.T) {
 	ew := httpx.ErrorWriter{Logger: quiet}
 	e := httpx.NewEngine(ew)
 	e.Use(httpx.CORS([]string{"https://app.example"}, ew))
-	require.NoError(t, httpx.Mount(e.Group("/api/v3"), ew, []httpx.Route{{
+	require.NoError(t, httpx.Mount(e.Group("/api/v3"), mountOpts(ew), []httpx.Route{{
 		Method: http.MethodPost, Path: "/things", Access: httpx.AccessMember,
 		Handler: func(*gin.Context) error { return nil },
 	}}))

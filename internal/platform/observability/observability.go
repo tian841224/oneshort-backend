@@ -2,7 +2,7 @@
 // 分散式追蹤（OpenTelemetry）在 Phase 7 加入。
 //
 // 用途：本檔案建立 JSON 格式的 logger，以及 Prometheus 監控指標（HTTP 請求數與延遲、
-// 交易重試、排程工作、資料庫是否可用等），並提供需要 token 才能存取的 /metrics 端點。
+// 交易重試、排程工作、資料庫與 Redis 是否可用、限流等），並提供需要 token 才能存取的 /metrics 端點。
 package observability
 
 import (
@@ -44,6 +44,9 @@ type Metrics struct {
 	jobDuration       *prometheus.HistogramVec
 	schedulerLeader   prometheus.Gauge
 	postgresAvailable prometheus.Gauge
+	redisAvailable    prometheus.Gauge
+	rateLimitRejected *prometheus.CounterVec
+	rateLimitFallback prometheus.Counter
 }
 
 // NewMetrics 註冊程序、Go runtime 與應用程式的指標。
@@ -76,12 +79,22 @@ func NewMetrics(env string) *Metrics {
 		postgresAvailable: prometheus.NewGauge(prometheus.GaugeOpts{
 			Name: "postgres_available", Help: "1 when the last PostgreSQL ping succeeded.",
 		}),
+		redisAvailable: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "redis_available", Help: "1 when the last Redis ping succeeded.",
+		}),
+		rateLimitRejected: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "ratelimit_rejected_total", Help: "Requests rejected by the rate limiter, by class.",
+		}, []string{"class"}),
+		rateLimitFallback: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "ratelimit_fallback_total", Help: "Rate limit decisions made by the in-memory fallback because Redis was unavailable.",
+		}),
 	}
 	wrapped.MustRegister(
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 		m.httpRequests, m.httpDuration, m.txRetries, m.jobRuns, m.jobDuration,
-		m.schedulerLeader, m.postgresAvailable,
+		m.schedulerLeader, m.postgresAvailable, m.redisAvailable,
+		m.rateLimitRejected, m.rateLimitFallback,
 	)
 	return m
 }
@@ -107,15 +120,28 @@ func (m *Metrics) ObserveJob(job, status string, elapsed time.Duration) {
 // SetLeader 記錄這個程序是否持有排程器的 leader 鎖。
 func (m *Metrics) SetLeader(leader bool) { m.schedulerLeader.Set(boolValue(leader)) }
 
-// PostgresPingInterval 是 WatchPostgres 檢查資料庫的間隔（docs/framework/09 §3）。
-const PostgresPingInterval = 15 * time.Second
+// PostgresPingInterval、RedisPingInterval 是 WatchPostgres、WatchRedis 的檢查間隔（docs/framework/09 §3）。
+const (
+	PostgresPingInterval = 15 * time.Second
+	RedisPingInterval    = 15 * time.Second
+)
 
 // WatchPostgres 定期 ping 資料庫並更新 postgres_available，直到 ctx 被取消。
 func (m *Metrics) WatchPostgres(ctx context.Context, interval time.Duration, ping func(context.Context) error) {
+	watch(ctx, interval, ping, m.postgresAvailable)
+}
+
+// WatchRedis 定期 ping Redis 並更新 redis_available，直到 ctx 被取消。
+func (m *Metrics) WatchRedis(ctx context.Context, interval time.Duration, ping func(context.Context) error) {
+	watch(ctx, interval, ping, m.redisAvailable)
+}
+
+// watch 立刻檢查一次，之後每隔 interval 檢查一次，把結果（1 可用、0 不可用）寫進 gauge。
+func watch(ctx context.Context, interval time.Duration, ping func(context.Context) error, gauge prometheus.Gauge) {
 	check := func() {
 		pctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
-		m.postgresAvailable.Set(boolValue(ping(pctx) == nil))
+		gauge.Set(boolValue(ping(pctx) == nil))
 	}
 	check()
 	t := time.NewTicker(interval)
@@ -129,6 +155,14 @@ func (m *Metrics) WatchPostgres(ctx context.Context, interval time.Duration, pin
 		}
 	}
 }
+
+// ObserveRateLimitRejected 記錄一次被限流擋下的請求（docs/framework/09 §3）。
+func (m *Metrics) ObserveRateLimitRejected(class string) {
+	m.rateLimitRejected.WithLabelValues(class).Inc()
+}
+
+// ObserveRateLimitFallback 記錄一次因 Redis 不可用而改用單機記憶體限流的判斷。
+func (m *Metrics) ObserveRateLimitFallback() { m.rateLimitFallback.Inc() }
 
 // boolValue 把 bool 轉成指標用的 1 或 0。
 func boolValue(b bool) float64 {

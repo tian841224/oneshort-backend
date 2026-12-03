@@ -17,6 +17,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/config"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/observability"
+	"github.com/tian841224/oneshort-backend/internal/platform/redisx"
 )
 
 const usage = `usage: oneshort <command>
@@ -77,6 +78,7 @@ func runServer(ctx context.Context, cfg config.Config, logger *slog.Logger, mode
 	return withContainer(ctx, cfg, logger, cfg.Environment.DB.MaxConns, func(c *Container) error {
 		c.Metrics.Register(db.NewPoolCollector(c.Pool))
 		c.watchPostgres(ctx)
+		c.watchRedis(ctx)
 		switch mode {
 		case "api":
 			return c.RunAPI(ctx)
@@ -88,15 +90,22 @@ func runServer(ctx context.Context, cfg config.Config, logger *slog.Logger, mode
 	})
 }
 
-// withContainer 開資料庫連線池並組好 Container，執行 fn，結束時釋放資源。
+// withContainer 開資料庫連線池與 Redis client 並組好 Container，執行 fn，結束時釋放資源。
+// Redis 連不上不會讓啟動失敗（限流會退回記憶體計算，docs/framework/09 §4）。
 func withContainer(ctx context.Context, cfg config.Config, logger *slog.Logger, maxConns int32, fn func(*Container) error) error {
 	pool, err := db.Open(ctx, cfg.DBURL, maxConns, "oneshort")
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
+	rdb, err := redisx.Open(cfg.RedisURL, "oneshort")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rdb.Close() }()
 	c, err := Build(ctx, Platform{
-		Config: cfg, Logger: logger, Clock: clock.System{}, Pool: pool, Metrics: observability.NewMetrics(string(cfg.AppEnv)),
+		Config: cfg, Logger: logger, Clock: clock.System{}, Pool: pool, Redis: rdb,
+		Metrics: observability.NewMetrics(string(cfg.AppEnv)),
 	})
 	if err != nil {
 		return err

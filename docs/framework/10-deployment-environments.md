@@ -86,7 +86,7 @@ Demo 也使用自訂網域，規則見 [§5](#5-網域與-cookie)。
 | `DB_URL` | Secret | Supabase Demo 專案的 **Session pooler** 連線字串（port 5432），結尾加 `?sslmode=require` |
 | `METRICS_BEARER_TOKEN` | Secret | 與 Render 上的值相同；`APP_ENV=demo` 的設定驗證要求它存在 |
 | `RENDER_DEPLOY_HOOK_URL` | Secret | Render 服務 Settings → Deploy Hook 的網址（網址內含金鑰） |
-| `DEMO_BACKEND_URL` | Variable | Demo 後端網址，例如 `https://demo-api.<domain>`，不加結尾斜線；沒設時略過第 3 步 |
+| `DEMO_BACKEND_URL` | Variable | Demo 後端網址，例如 `https://oneshort-demo-api.tian1224.com`，不加結尾斜線；沒設時略過第 3 步 |
 
 **Render 設定**（Dashboard 手動建立，不使用 Blueprint）：
 
@@ -97,8 +97,8 @@ Demo 也使用自訂網域，規則見 [§5](#5-網域與-cookie)。
 | Language／Runtime | Docker；Dockerfile Path `deploy/Dockerfile`，Docker Build Context `.` |
 | Auto-Deploy | Off |
 | Health Check Path | `/livez`（Supabase 暫停時 `/readyz` 會回 503，用 `/readyz` 會讓 Render 判定服務不健康；資料庫狀態由 Synthetic Monitoring 打 `/readyz` 監看） |
-| 環境變數 | `APP_ENV=demo`、`DB_URL`（同上）、`METRICS_BEARER_TOKEN`、`PORT=8080`（程式固定聽 8080） |
-| Custom Domain | `demo-api.<domain>` |
+| 環境變數 | `APP_ENV=demo`、`DB_URL`（同上）、`REDIS_URL`（同一個 region 的 Render Key Value 內部連線字串，1.1 起必填）、`METRICS_BEARER_TOKEN`、`PORT=8080`（程式固定聽 8080） |
+| Custom Domain | `oneshort-demo-api.tian1224.com` |
 
 ## 3. 正式環境
 
@@ -180,28 +180,27 @@ Demo 也使用自訂網域，規則見 [§5](#5-網域與-cookie)。
 
 | 項目 | 說明 |
 |---|---|
-| 網域名稱 | 已決定使用 Tian 自有的網域（§5）；實際網域名稱待填入，本文以 `<domain>` 表示 |
 | EC2 的 TLS 終止 | 反向代理（例如 Caddy、Nginx）或 AWS 負載平衡器；需支援 WebSocket，終止寬限期 ≥ 30 秒（見 [09 §5](09-operations.md#5-關機)） |
 | Supabase 方案 | 連線上限、備份與 PITR 是否符合 §3.5 |
 | CI 部署目標 | CI 部署正式環境（EC2）的方式（Demo 已決定，見 §2.5） |
 
 ## 5. 網域與 cookie
 
-> 2026-12-02 Tian 確認：Demo 與正式都使用自訂網域，前後端放在同一個可註冊網域下。網域名稱待提供，以下以 `<domain>` 表示。
+> 2026-12-02 Tian 確認：Demo 與正式都使用自訂網域，前後端放在同一個可註冊網域下。2026-12-03 Tian 提供網域 `tian1224.com`，並決定子網域一律以 `oneshort-` 開頭（主網域不叫 oneshort，用前綴才分得出專案）。程式裡只有 `internal/platform/config/environments.go` 的 `siteDomain` 與各環境的網址欄位寫到網域。
 
 **為什麼**：`*.vercel.app` 與 `*.onrender.com` 都在 Public Suffix List 上，彼此是不同 site，session cookie 會變成第三方 cookie。Safari（以及 iOS 上所有瀏覽器）預設封鎖第三方 cookie：登入後拿不到 session、WebSocket 握手不帶 cookie、Discord OAuth 的 state／PKCE cookie 設不進去。前後端同站後這些都不是問題。
 
 | 環境 | 前端（Vercel） | 後端 | Cookie `SameSite` | `HTTP.AllowedOrigins` |
 |---|---|---|---|---|
-| Demo | `demo.<domain>` | `demo-api.<domain>`（Render 自訂網域） | `Lax` | `https://demo.<domain>` |
-| 正式 | `app.<domain>` | `api.<domain>`（EC2 的反向代理） | `Lax` | `https://app.<domain>` |
+| Demo | `oneshort-demo.tian1224.com` | `oneshort-demo-api.tian1224.com`（Render 自訂網域） | `Lax` | `https://oneshort-demo.tian1224.com` |
+| 正式 | `oneshort.tian1224.com` | `oneshort-api.tian1224.com`（EC2 的反向代理） | `Lax` | `https://oneshort.tian1224.com` |
 
 規則：
 
 - Session cookie **不設 `Domain` 屬性**（host-only），只送回發出它的後端主機，Demo 與正式的 cookie 不會互相混用。
 - Demo 與正式同屬一個 site，`SameSite` 擋不住兩者之間的請求；CSRF 防線是 Origin 白名單（[07 §5](07-security.md#5-csrf-與-cors)），每個環境只列自己的前端網域。
 - Vercel 的 preview 網域不列入白名單；需要預覽時接 Demo 後端並在 preview 環境變數改用 Demo 網域，或接受 preview 無法登入。
-- 兩個環境共用同一個 Discord app（`Discord.ClientID` 相同，`Discord.RedirectURL` 寫在各環境設定）；開發者後台的 redirect URI 要分別登記兩個環境的後端網域（`https://demo-api.<domain>/api/v3/auth/discord/callback`、`https://api.<domain>/api/v3/auth/discord/callback`）。
+- 兩個環境共用同一個 Discord app（`Discord.ClientID` 相同，`Discord.RedirectURL` 寫在各環境設定）；開發者後台的 redirect URI 要分別登記兩個環境的後端網域（`https://oneshort-demo-api.tian1224.com/api/v3/auth/discord/callback`、`https://oneshort-api.tian1224.com/api/v3/auth/discord/callback`）。
 - 前端以 `https://<後端網域>/api/v3` 與 `wss://<後端網域>/ws` 連線，`fetch` 帶 `credentials: 'include'`。
 - 本機開發：前後端都用 `localhost`（不同 port 仍是同站），`SameSite=Lax`。
 

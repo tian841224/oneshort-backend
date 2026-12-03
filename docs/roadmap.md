@@ -1,6 +1,6 @@
 # Roadmap — 開發順序
 
-**目前狀態（2026-12-02）**：Phase 0 的 0.1、0.2、0.3、0.5、0.6、0.8 已完成（同一個 PR，Tian 指定合併處理）。下一步是 0.4 catalog，之後 0.7 的 catalog 部分與 0.9 最小 Demo。舊的 Phase 0 程式碼可從 commit `07b7012`（已關閉的 PR #1）取回，只供參考。
+**目前狀態（2026-12-03）**：Phase 0 除 0.4 catalog（等 Tian 補參照資料）、0.7 的 catalog 部分與 0.9 Demo 的剩餘驗證外都已完成；Phase 1 的 1.1 已完成，下一步是 1.2 identity schema。舊的 Phase 0 程式碼可從 commit `07b7012`（已關閉的 PR #1）取回，只供參考。
 
 ## 使用規則
 
@@ -56,7 +56,7 @@
 **需先確認**：無（Q6–Q8 已確認，結論在 design/02）。
 **先讀**：[design/02](design/02-identity-and-session.md)（含附錄的業務規則）、[ADR-02](adr/ADR-DRAFT-02-disposable-guest-accounts.md)、[ADR-03](adr/ADR-DRAFT-03-sliding-server-side-sessions.md)。
 
-- [ ] 1.1 platform：`redisx`（連線、健康狀態）、`ratelimit`（GCRA + 記憶體退回，限流類別表）、把 `x-rate-limit` 接上中介層
+- [x] 1.1 platform：`redisx`（連線、健康狀態）、`ratelimit`（GCRA + 記憶體退回，限流類別表）、把限流類別（`httpx.Route.RateLimit`）接上中介層
 - [ ] 1.2 identity schema migration：accounts、auth_identities、characters、sessions、bans、auth_throttles、merge_intents，以及 `character_profiles_v`；`kernel/level`
 - [ ] 1.3 **建立訪客 `POST /guest-sessions`**（含 `platform/crypto` 的 token 產生與雜湊）。這是**寫入路徑的黃金範例**，必須示範：
   - 八步驟用例、`domain/policy.go` 與它的表格測試、`domain/errors.go`、`app/events.go`
