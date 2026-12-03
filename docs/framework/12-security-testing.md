@@ -32,7 +32,7 @@
 | SAST | GitHub CodeQL（`go` 與 `actions` 語言，`security-extended` 查詢組） | Go 原始碼、workflow | 嚴重度 high 以上 | 公開 repo 免費；若 repo 改為私有需 GitHub Code Security 授權，改以 Semgrep 補位 |
 | 專案規則 SAST | Semgrep CE + 本 repo 自訂規則（`.semgrep/`） | Go 原始碼 | `ERROR` 等級規則 | 只放 OneShort 鐵則能用樣式表達的部分，見 §2.2 |
 | 相依弱點 | `govulncheck ./...` | Go 模組 | 程式**實際呼叫得到**的弱點（symbol 層級） | 只在模組層級出現、呼叫不到的弱點列為警告 |
-| 相依變更審查 | `actions/dependency-review-action` | PR 新增或升級的相依 | 新增相依有 high 以上已知弱點，或授權不在允許清單 | 公開 repo 免費 |
+| 相依變更審查 | `actions/dependency-review-action` | PR 新增或升級的相依 | 新增相依有 high 以上已知弱點，或授權不在允許清單 | 僅公開 repo 或啟用 GHAS 時可用（本 repo 目前未啟用，由 `govulncheck` + `Trivy` + Dependabot 涵蓋） |
 | 相依更新 | Dependabot（`gomod`、`github-actions`、`docker`） | — | 不是關卡；每週開升級 PR | 升級 PR 一樣要通過全部關卡 |
 | 機密外洩 | `gitleaks`（直接跑 CLI，掃 PR 範圍的 commit） | 全部檔案 | 任何發現 | 測試 fixture 的假值登記在 `.gitleaks.toml` allowlist；另開啟 GitHub secret scanning 與 push protection |
 | 映像掃描 | Trivy `image`（掃 CI 建出的 `oneshort-backend:ci`） | OS 套件、Go binary 相依 | `CRITICAL`、`HIGH` 且**已有修補版本** | `--ignore-unfixed`；例外登記於 `.trivyignore` 並註明理由與到期日 |
@@ -302,7 +302,6 @@ L1–L4 涵蓋不到、必須由真人確認的項目：
 |---|---|---|
 | `.github/workflows/ci.yml`（Phase 0 建立，再擴充） | `pull_request`、push `develop`／`master` | 既有 [08 §6](08-testing-and-quality.md#6-ci-關卡githubworkflowsciyml全部通過才能合併) 關卡 + `govulncheck`、`gitleaks`、Semgrep、`actionlint`／`zizmor`、Trivy image／config（build 之後）；L2 濫用測試隨整合測試執行 |
 | `.github/workflows/codeql.yml` | `pull_request`、push、每週 | CodeQL `go`、`actions` |
-| `.github/workflows/dependency-review.yml` | `pull_request` | 相依變更審查 |
 | `.github/workflows/deploy-demo.yml` | push `demo`、`workflow_dispatch` | Demo 部署：`migrate up` → Render deploy hook → 等 `/readyz`（[10 §2.5](10-deployment-environments.md#25-部署流程demo-分支--demo-環境)）；機密放 GitHub `demo` environment |
 | `.github/workflows/security-dast.yml` | `pull_request` | compose 臨時環境 → Schemathesis（PR 版）→ ZAP 被動掃描 → `APP_ENV=demo` 端點檢查 |
 | `.github/workflows/security-weekly.yml` | `schedule` 每週一次、`workflow_dispatch` | ZAP 主動掃描、Schemathesis 深度、Go fuzz、對 `master` 與最新 image 重跑 govulncheck／Trivy、例外到期檢查；失敗開 issue |
@@ -319,10 +318,9 @@ L1–L4 涵蓋不到、必須由真人確認的項目：
 | 11 | `actionlint` + `zizmor` | `ci.yml` |
 | 12 | Trivy image + config | `ci.yml` |
 | 13 | CodeQL | `codeql.yml` |
-| 14 | 相依變更審查 | `dependency-review.yml` |
-| 15 | Schemathesis（PR 版） | `security-dast.yml` |
-| 16 | ZAP 被動掃描 | `security-dast.yml` |
-| 17 | 正式組態無開發端點 | `security-dast.yml` |
+| 14 | Schemathesis（PR 版） | `security-dast.yml` |
+| 15 | ZAP 被動掃描 | `security-dast.yml` |
+| 16 | 正式組態無開發端點 | `security-dast.yml` |
 
 **不是** required check，但透過設定強制處理：
 - 本機 Claude security-review：結果記在 PR 描述（§4）。
@@ -331,7 +329,7 @@ L1–L4 涵蓋不到、必須由真人確認的項目：
 ### 8.3 Branch protection 設定（`develop`、`master`）
 
 - Require a pull request before merging；不允許直接 push。
-- Require status checks to pass：§8.2 第 1–17 項；Require branches to be up to date。
+- Require status checks to pass：§8.2 第 1–16 項；Require branches to be up to date。
 - Require conversation resolution before merging。
 - Do not allow bypassing（含管理員）。
 - 開啟：secret scanning、push protection、Dependabot alerts、private vulnerability reporting。
@@ -354,7 +352,6 @@ L1–L4 涵蓋不到、必須由真人確認的項目：
 | `actionlint` | v1.7.12 | `go run github.com/rhysd/actionlint/cmd/actionlint@<版本>` | `ci.yml` `workflows` |
 | `zizmor` | `zizmorcore/zizmor-action` v0.9.2 | action 固定 SHA；`min-severity: high` | `ci.yml` `workflows` |
 | CodeQL | `github/codeql-action` v4.39.5 | `go`（autobuild）、`actions`；`security-extended` | `codeql.yml` |
-| Dependency review | `actions/dependency-review-action` v5.0.1 | `fail-on-severity: high`、授權允許清單（MIT、Apache-2.0、BSD-2/3-Clause、ISC、MPL-2.0、0BSD、Unlicense） | `dependency-review.yml` |
 | Dependabot | — | `gomod`（`/`）、`github-actions`、`docker`、`docker-compose`（`/deploy`），每週、目標分支 `develop` | `.github/dependabot.yml` |
 
 - 用 `go run <模組>@<版本>` 執行的 Go 工具由 Go checksum database 驗證內容，等同固定 checksum；升級時改 `ci.yml` 開頭的版本變數。

@@ -8,7 +8,6 @@ WORKDIR /src
 # 先只複製 go.mod／go.sum 下載套件，套件沒變時可沿用快取、加快建置
 COPY go.mod go.sum ./
 RUN go mod download
-COPY api ./api
 COPY cmd ./cmd
 COPY db ./db
 COPY internal ./internal
