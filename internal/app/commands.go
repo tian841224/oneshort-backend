@@ -1,3 +1,6 @@
+// 用途：命令列入口。解析 `oneshort <子指令>`，載入設定與 logger 後，
+// 依子指令啟動 API 伺服器、排程 worker，或執行資料庫 migration。
+
 package app
 
 import (
@@ -25,7 +28,7 @@ commands:
   migrate up|down|status
 `
 
-// Main is the whole CLI; cmd/oneshort/main.go only calls it. It returns the exit code.
+// Main 是整個命令列程式；cmd/oneshort/main.go 只呼叫它。回傳值是程序的結束碼。
 func Main(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		_, _ = io.WriteString(stderr, usage)
@@ -35,7 +38,7 @@ func Main(args []string, stdout, stderr io.Writer) int {
 	defer stop()
 
 	if err := run(ctx, args, stdout); err != nil {
-		slog.Default().ErrorContext(ctx, "command failed", slog.String("command", args[0]), slog.Any("error", err))
+		slog.Default().ErrorContext(ctx, "指令執行失敗", slog.String("command", args[0]), slog.Any("error", err))
 		if errors.Is(err, errUsage) {
 			_, _ = io.WriteString(stderr, usage)
 			return 2
@@ -47,6 +50,7 @@ func Main(args []string, stdout, stderr io.Writer) int {
 
 var errUsage = errors.New("invalid command")
 
+// run 載入設定與 logger，再依第一個參數分派到對應的子指令。
 func run(ctx context.Context, args []string, stdout io.Writer) error {
 	cfg, err := config.Load()
 	if err != nil {
@@ -67,8 +71,9 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 	}
 }
 
+// runServer 啟動長時間執行的服務（api、worker 或 all）。
 func runServer(ctx context.Context, cfg config.Config, logger *slog.Logger, mode string) error {
-	logger.InfoContext(ctx, "starting", slog.String("mode", mode), slog.Any("config", cfg))
+	logger.InfoContext(ctx, "服務啟動中", slog.String("mode", mode), slog.Any("config", cfg))
 	return withContainer(ctx, cfg, logger, cfg.Environment.DB.MaxConns, func(c *Container) error {
 		c.Metrics.Register(db.NewPoolCollector(c.Pool))
 		c.watchPostgres(ctx)
@@ -83,6 +88,7 @@ func runServer(ctx context.Context, cfg config.Config, logger *slog.Logger, mode
 	})
 }
 
+// withContainer 開資料庫連線池並組好 Container，執行 fn，結束時釋放資源。
 func withContainer(ctx context.Context, cfg config.Config, logger *slog.Logger, maxConns int32, fn func(*Container) error) error {
 	pool, err := db.Open(ctx, cfg.DBURL, maxConns, "oneshort")
 	if err != nil {
@@ -99,6 +105,7 @@ func withContainer(ctx context.Context, cfg config.Config, logger *slog.Logger, 
 	return fn(c)
 }
 
+// runMigrate 執行 `oneshort migrate up|down|status`。
 func runMigrate(ctx context.Context, cfg config.Config, action string, stdout io.Writer) error {
 	pool, err := db.Open(ctx, cfg.DBURL, 2, "oneshort-migrate")
 	if err != nil {

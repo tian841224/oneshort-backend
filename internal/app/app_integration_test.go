@@ -1,5 +1,9 @@
 //go:build integration
 
+// 用途：internal/app 的整合測試（需要真的 PostgreSQL，執行 `make test-integration`）。
+// 把整個應用程式組起來啟動 HTTP 伺服器，驗證找不到路由的錯誤格式、路由與 API 文件一致、
+// 安全性標頭、CORS、健康檢查與 /metrics 權限。
+
 package app_test
 
 import (
@@ -26,8 +30,8 @@ const frontend = "https://app.example"
 
 const metricsToken = "test-metrics-token"
 
-// newContainer composes the real application on a fresh test database, configured like
-// demo (HTTPS headers, metrics token) but allowing the test frontend origin.
+// newContainer 在全新的測試資料庫上組出真正的應用程式，設定比照 demo 環境
+// （HTTPS 標頭、metrics token），但允許測試用的前端來源。
 func newContainer(t *testing.T) *app.Container {
 	t.Helper()
 	cfg := config.Config{
@@ -52,7 +56,7 @@ func newContainer(t *testing.T) *app.Container {
 	return c
 }
 
-// newServer serves newContainer's HTTP handler.
+// newServer 用 newContainer 的 HTTP handler 啟動測試伺服器。
 func newServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	h, _, err := newContainer(t).HTTPHandler()
@@ -62,7 +66,7 @@ func newServer(t *testing.T) *httptest.Server {
 	return srv
 }
 
-// result is a fully read response; tests never hold an open body.
+// result 是已完整讀取的回應；測試不會留著沒關的 body。
 type result struct {
 	req    *http.Request
 	status int

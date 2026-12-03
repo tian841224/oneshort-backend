@@ -1,3 +1,6 @@
+// 用途：把 HTTP 請求的內容（JSON body、query 參數、路徑參數）解析進 Go struct 並驗證。
+// 驗證失敗時統一轉成 REQUEST_VALIDATION_FAILED 錯誤，並列出哪個欄位有問題。
+
 package httpx
 
 import (
@@ -15,15 +18,16 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 )
 
-// Request structs declare their rules with `binding:"..."` tags (go-playground/validator)
-// next to the json, form or uri tag that names the field. Validation errors report that
-// name, so they match api/openapi.yaml.
+// request struct 用 `binding:"..."` tag（go-playground/validator）宣告驗證規則，
+// 寫在 json、form 或 uri tag 旁邊。驗證錯誤會回報這些 tag 的欄位名稱，
+// 所以會和 api/openapi.yaml 的欄位名一致。
 func init() {
 	if v, ok := binding.Validator.Engine().(*validator.Validate); ok {
 		v.RegisterTagNameFunc(fieldName)
 	}
 }
 
+// fieldName 依序取 json、form、uri tag 當作欄位名稱；都沒有就用 Go 欄位名。
 func fieldName(f reflect.StructField) string {
 	for _, tag := range []string{"json", "form", "uri"} {
 		name, _, _ := strings.Cut(f.Tag.Get(tag), ",")
@@ -37,7 +41,7 @@ func fieldName(f reflect.StructField) string {
 	return f.Name
 }
 
-// BindJSON decodes and validates an application/json body into dst.
+// BindJSON 解析並驗證 application/json 的 body，放進 dst。
 func BindJSON(c *gin.Context, dst any) error {
 	mt, _, err := mime.ParseMediaType(c.GetHeader("Content-Type"))
 	if err != nil || mt != "application/json" {
@@ -51,7 +55,7 @@ func BindJSON(c *gin.Context, dst any) error {
 	return nil
 }
 
-// BindQuery decodes and validates query parameters (`form` tags) into dst.
+// BindQuery 解析並驗證 query 參數（用 `form` tag），放進 dst。
 func BindQuery(c *gin.Context, dst any) error {
 	if err := c.ShouldBindQuery(dst); err != nil {
 		return bindError(err, "query")
@@ -59,7 +63,7 @@ func BindQuery(c *gin.Context, dst any) error {
 	return nil
 }
 
-// BindURI decodes and validates path parameters (`uri` tags) into dst.
+// BindURI 解析並驗證路徑參數（用 `uri` tag），放進 dst。
 func BindURI(c *gin.Context, dst any) error {
 	if err := c.ShouldBindUri(dst); err != nil {
 		return bindError(err, "path")
@@ -67,8 +71,8 @@ func BindURI(c *gin.Context, dst any) error {
 	return nil
 }
 
-// bindError turns decoding and validation errors into REQUEST_VALIDATION_FAILED with
-// field details. Field messages are technical (English); clients rely on codes.
+// bindError 把解析與驗證錯誤轉成帶有欄位細節的 REQUEST_VALIDATION_FAILED。
+// 欄位訊息是英文技術說明，前端只依錯誤碼判斷、不直接顯示。
 func bindError(err error, where string) error {
 	if IsBodyTooLarge(err) {
 		return apperr.ErrBodyTooLarge
@@ -99,7 +103,7 @@ func bindError(err error, where string) error {
 	return apperr.ErrValidation.WithCause(err).WithFields(fields...)
 }
 
-// fieldPath drops the struct type name: "CreatePartyRequest.slots[0].role" → "slots[0].role".
+// fieldPath 去掉 struct 型別名稱："CreatePartyRequest.slots[0].role" → "slots[0].role"。
 func fieldPath(ns string) string {
 	if _, rest, ok := strings.Cut(ns, "."); ok {
 		return rest
@@ -107,6 +111,7 @@ func fieldPath(ns string) string {
 	return ns
 }
 
+// rule 把驗證失敗的規則寫成像 "failed max=20" 的簡短說明。
 func rule(fe validator.FieldError) string {
 	if fe.Param() == "" {
 		return "failed " + fe.Tag()

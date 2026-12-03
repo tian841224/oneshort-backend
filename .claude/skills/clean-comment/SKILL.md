@@ -1,13 +1,13 @@
 ---
 name: clean-comment
-description: 在 OneShort Server repo commit 前清理本次變更的程式碼註解時使用：刪除過時、重複或被註解掉的程式碼，並把註解改成規範要求的語言（程式碼註解用英文）。
+description: 在 OneShort Server repo commit 前清理本次變更的程式碼註解時使用：刪除過時、重複或被註解掉的程式碼，並把註解與 log 訊息改成規範要求的語言（台灣繁體中文）。
 ---
 
 # clean-comment：commit 前清理註解
 
 > **定義（2026-12-02 依 Tian 同意的推測訂定，可再調整）**：清掉過時、重複或被註解掉的程式碼，並把註解改成規範要求的語言。
 
-規則來源：`docs/framework/13-conventions.md` §1（程式碼註解用英文）、`docs/framework/08-testing-and-quality.md` §5（`//nolint` 規則）、`docs/framework/04-data-and-transactions.md`（sqlc 查詢名稱註解）。
+規則來源：`docs/framework/13-conventions.md` §1（註解與 log 訊息用台灣繁體中文、每個檔案開頭要有用途說明）、`docs/framework/08-testing-and-quality.md` §5（`//nolint` 規則）、`docs/framework/04-data-and-transactions.md`（sqlc 查詢名稱註解）。
 
 ## 範圍
 
@@ -18,15 +18,16 @@ description: 在 OneShort Server repo commit 前清理本次變更的程式碼�
 
 1. **刪除被註解掉的程式碼**：整段註解掉的舊實作、除錯輸出、暫時停用的測試，一律刪除（git 歷史會保留）。
 2. **刪除過時註解**：和目前程式行為不符的說明、指向已不存在的函式／檔案／章節的註解、已完成的 `TODO`。
-3. **刪除重複註解**：只是把程式碼換句話說的註解（例如 `// increment i`）、和函式名稱完全重複的說明。保留解釋「為什麼」的註解。
-4. **語言**：程式碼註解、log 訊息改成英文。下列例外**不要改**：
-   - `apperr` 的使用者訊息、OpenAPI 的 summary／description：台灣繁體中文。
-   - `docs/`、ADR、progress log：繁體中文。
-5. **保留必要的註解格式**：
-   - 匯出識別字的 Go doc comment（以識別字名稱開頭）。
+3. **刪除重複註解**：只是把程式碼逐字換句話說的註解（例如 `// 把 i 加 1`）。保留解釋「做什麼、為什麼、何時用到」的白話說明，以及檔案開頭的用途說明。
+4. **語言**：程式碼與設定檔的註解、log 訊息（slog 的 msg）改成台灣繁體中文。下列**維持英文**：
+   - Go 識別字、log 的欄位名（`request_id`、`error` 等）。
+   - Go 的 error 字串（`fmt.Errorf`、`errors.New`）、請求驗證的欄位細節（`errors[].message`）。
+5. **用途說明**：本次新增或大改的檔案，開頭要有白話的用途說明（做什麼、何時用到），寫法見 `docs/framework/13-conventions.md` §1。
+6. **保留必要的註解格式**：
+   - 匯出識別字的 Go doc comment（以識別字名稱開頭，後面接中文說明）。
    - sqlc 查詢的 `-- name: <查詢名> :one|:many|:exec`。
    - 建置標籤 `//go:build integration`。
    - `//nolint:<linter> // <理由>`：只能針對單行、理由必填；沒有理由的補上或移除該 nolint 並修正問題。
    - 第三方 action 固定到 commit SHA 時標註版本的註解。
-6. **剩下的 `TODO`／`FIXME`**：要有對應的 roadmap 項目或後續任務；沒有的話完成它、刪掉，或在回報中列出請使用者決定。
-7. 改完跑 `make lint`（有程式碼時）確認格式與 lint 都通過，再照 skill `git-commit` 提交。
+7. **剩下的 `TODO`／`FIXME`**：要有對應的 roadmap 項目或後續任務；沒有的話完成它、刪掉，或在回報中列出請使用者決定。
+8. 改完跑 `make lint`（有程式碼時）確認格式與 lint 都通過，再照 skill `git-commit` 提交。

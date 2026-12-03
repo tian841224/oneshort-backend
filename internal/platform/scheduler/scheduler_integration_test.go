@@ -1,5 +1,7 @@
 //go:build integration
 
+// 用途：排程器的整合測試（需要真的 PostgreSQL），驗證只有一個 leader 與自動接手、漏跑補跑、失敗重試與接手被遺棄的執行。
+
 package scheduler_test
 
 import (
@@ -18,6 +20,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
+// quiet 是丟掉所有輸出的 logger。
 var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
 
 func TestScheduler_OnlyOneLeaderAndFailover(t *testing.T) {
@@ -80,7 +83,7 @@ func TestScheduler_CronCatchUpRunsMissedFiringOnce(t *testing.T) {
 	require.Eventually(t, func() bool { return runs.Load() == 1 }, 2*time.Second, 10*time.Millisecond)
 	stop()
 
-	// A second leader for the same firing must not run it again (job_runs key).
+	// 第二個 leader 不能再執行同一次觸發（由 job_runs 主鍵保證）。
 	stop = start()
 	time.Sleep(300 * time.Millisecond)
 	stop()

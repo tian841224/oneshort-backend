@@ -1,3 +1,6 @@
+// 用途：檢查 SQL 與 API 文件相關的規則：模組查詢只能讀自己 schema（別的模組要透過 *_v view）、
+// 錯誤碼與 api/openapi.yaml 一致、兩份 API 文件的 enum 一致、migration 的命名與約束命名。
+
 package main
 
 import (
@@ -11,12 +14,13 @@ import (
 	"github.com/getkin/kin-openapi/openapi3"
 )
 
-// schemas are the PostgreSQL schemas owned by modules (plus platform).
+// schemas 是各模組擁有的 PostgreSQL schema（加上 platform）。
 var schemas = []string{"identity", "catalog", "party", "guild", "guide", "messaging", "moderation", "stats", "platform"}
 
+// schemaRef 找出 SQL 中的「schema.資料表」參照。
 var schemaRef = regexp.MustCompile(`\b(` + strings.Join(schemas, "|") + `)\.([a-z_][a-z0-9_]*)`)
 
-// checkSQLSchemas: db/queries/<module>/*.sql may reference other schemas only via *_v views.
+// checkSQLSchemas 檢查 db/queries/<模組>/*.sql 只能透過 *_v view 讀其他模組的 schema。
 func checkSQLSchemas(root string) ([]string, error) {
 	dirs, err := os.ReadDir(filepath.Join(root, "db", "queries"))
 	if err != nil {
@@ -42,6 +46,7 @@ func checkSQLSchemas(root string) ([]string, error) {
 	return v, nil
 }
 
+// sqlSchemaViolations 回傳一個 SQL 檔中直接讀其他模組資料表的違規。
 func sqlSchemaViolations(module, file, sql string) []string {
 	var v []string
 	for _, m := range schemaRef.FindAllStringSubmatch(sql, -1) {
@@ -52,6 +57,7 @@ func sqlSchemaViolations(module, file, sql string) []string {
 	return v
 }
 
+// stripSQLComments 去掉 SQL 的 -- 註解，避免註解中的文字被誤判。
 func stripSQLComments(s string) string {
 	var b strings.Builder
 	for _, line := range strings.Split(s, "\n") {
@@ -64,6 +70,7 @@ func stripSQLComments(s string) string {
 	return b.String()
 }
 
+// 找出 Go 程式中錯誤碼的正規表示式。
 var (
 	ctorCall  = regexp.MustCompile(`apperr\.(Invalid|Unauthenticated|Forbidden|NotFound|Conflict|TooLarge|RateLimited|Unavailable)\(\s*"([A-Z][A-Z0-9_]*)"`)
 	ctorAny   = regexp.MustCompile(`apperr\.(Invalid|Unauthenticated|Forbidden|NotFound|Conflict|TooLarge|RateLimited|Unavailable)\(`)
@@ -71,8 +78,8 @@ var (
 	codeShape = regexp.MustCompile(`^(IDENTITY|CATALOG|PARTY|GUILD|GUIDE|MESSAGING|MODERATION|STATS|ACCESS|REQUEST|IDEMPOTENCY|SYSTEM)_[A-Z0-9_]+$`)
 )
 
-// checkErrorCodes: every code used in Go is in the ErrorCode enum and vice versa; codes
-// follow <SCOPE>_<REASON>; module errors are declared only in domain/errors.go.
+// checkErrorCodes 檢查：Go 用到的每個錯誤碼都在 ErrorCode enum 裡（反之亦然）；
+// 錯誤碼格式是 <範圍>_<原因>；模組錯誤只能宣告在 domain/errors.go。
 func checkErrorCodes(root string) ([]string, error) {
 	inGo := map[string]string{}
 	var v []string
@@ -121,6 +128,7 @@ func checkErrorCodes(root string) ([]string, error) {
 	return append(v, errorCodeViolations(inGo, enum)...), nil
 }
 
+// errorCodeViolations 比對 Go 中的錯誤碼與 API 文件的 ErrorCode enum。
 func errorCodeViolations(inGo map[string]string, enum map[string]bool) []string {
 	var v []string
 	for code, file := range inGo {
@@ -139,8 +147,8 @@ func errorCodeViolations(inGo map[string]string, enum map[string]bool) []string 
 	return v
 }
 
-// checkEnumParity: schemas with the same name in openapi.yaml and events.yaml must have
-// identical enum values (the two files cannot $ref each other).
+// checkEnumParity 檢查 openapi.yaml 與 events.yaml 中同名 schema 的 enum 值必須相同
+// （兩份檔案不能互相 $ref，只能各寫一份，所以要檢查）。
 func checkEnumParity(root string) ([]string, error) {
 	api, err := openapi3.NewLoader().LoadFromFile(filepath.Join(root, "api", "openapi.yaml"))
 	if err != nil {
@@ -163,6 +171,7 @@ func checkEnumParity(root string) ([]string, error) {
 	return v, nil
 }
 
+// sortedEnum 把 enum 值轉成排序後的字串，方便比較。
 func sortedEnum(e []any) []string {
 	out := make([]string, len(e))
 	for i, x := range e {
@@ -172,6 +181,7 @@ func sortedEnum(e []any) []string {
 	return out
 }
 
+// 檢查 migration 用的正規表示式。
 var (
 	migrationName  = regexp.MustCompile(`^[0-9]{14}_[a-z0-9_]+\.sql$`)
 	namedObject    = regexp.MustCompile(`(?i)\bCONSTRAINT\s+([a-z0-9_]+)`)
@@ -181,7 +191,7 @@ var (
 	inlineKeyword  = regexp.MustCompile(`(?i)\b(PRIMARY\s+KEY|REFERENCES|UNIQUE|CHECK\s*\(|EXCLUDE)\b`)
 )
 
-// checkMigrations: file naming, goose sections, named constraints with standard suffixes.
+// checkMigrations 檢查 migration 檔名、goose Up／Down 區段，以及約束與索引的命名後綴。
 func checkMigrations(root string) ([]string, error) {
 	files, err := filepath.Glob(filepath.Join(root, "db", "migrations", "*.sql"))
 	if err != nil {
@@ -198,6 +208,7 @@ func checkMigrations(root string) ([]string, error) {
 	return v, nil
 }
 
+// migrationViolations 回傳一個 migration 檔的所有違規。
 func migrationViolations(name, src string) []string {
 	var v []string
 	at := "db/migrations/" + name

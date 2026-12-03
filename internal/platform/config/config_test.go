@@ -1,3 +1,5 @@
+// 用途：config 的單元測試，驗證各環境載入、必要欄位檢查，以及機密不會被印出來。
+
 package config_test
 
 import (
@@ -12,6 +14,7 @@ import (
 
 const localDBURL = "postgres://oneshort:s3cret@localhost:54329/oneshort?sslmode=disable"
 
+// setEnv 先清空相關環境變數，再設定這次測試要用的值（測試結束自動還原）。
 func setEnv(t *testing.T, kv map[string]string) {
 	t.Helper()
 	for _, k := range []string{"APP_ENV", "DB_URL", "METRICS_BEARER_TOKEN"} {

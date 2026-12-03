@@ -1,13 +1,17 @@
-# golangci-lint v2 — rules from docs/framework/01 §4 and docs/framework/08 §5.
-# Package-dependency rules between layers live in scripts/archcheck (run by `make lint`).
+# 用途：golangci-lint（Go 程式碼靜態檢查工具）的設定。
+# 檢查常見錯誤（沒處理 error、HTTP body 沒關）、資安問題（gosec）、
+# 禁用套件（depguard）、禁用寫法（forbidigo），並統一程式碼格式（gofumpt、goimports）。
+# 什麼時候會用到：`make lint` 與 CI 都會執行。規則來源：docs/framework/01 §4、docs/framework/08 §5。
+# 各層之間「誰可以 import 誰」的規則不在這裡，在 scripts/archcheck（同樣由 `make lint` 執行）。
 version: "2"
 
 run:
+  # 連整合測試（//go:build integration）一起檢查
   build-tags:
     - integration
 
 linters:
-  default: standard # errcheck, govet, ineffassign, staticcheck, unused
+  default: standard # 內建的 errcheck、govet、ineffassign、staticcheck、unused
   enable:
     - bodyclose
     - depguard
@@ -17,6 +21,7 @@ linters:
     - misspell
     - noctx
   settings:
+    # 禁止使用的套件，desc 是違規時顯示的原因與替代方案
     depguard:
       rules:
         banned:
@@ -51,6 +56,7 @@ linters:
               desc: use require (fail fast)
             - pkg: github.com/swaggo
               desc: the API documentation is api/openapi.yaml
+    # 禁止呼叫的函式，msg 是違規時顯示的替代做法
     forbidigo:
       analyze-types: true
       forbid:
@@ -64,33 +70,36 @@ linters:
           msg: entity ids are UUIDv7 (uuid.NewV7)
         - pattern: ^context\.(Background|TODO)$
           msg: pass the caller's ctx through
+  # 例外：哪些地方可以不受上面規則限制
   exclusions:
-    generated: lax
+    generated: lax # 產生碼（例如 sqlcgen）不檢查
     rules:
-      # time.Now is only forbidden in domain and app.
+      # time.Now 只在 domain 與 app 層禁止（要用注入的 clock，測試才能控制時間）。
       - linters: [forbidigo]
         text: time\.Now
         path-except: ^internal/[a-z]+/(domain|app)/
-      # context.Background is fine in main, the composition root, tests and test helpers.
+      # main、組裝層（internal/app）、測試與測試工具可以用 context.Background。
       - linters: [forbidigo]
         text: context\.(Background|TODO)
         path: (_test\.go$|^internal/testkit/|^internal/app/|^cmd/|^scripts/)
-      # random UUIDs are fine in tests and test helpers.
+      # 測試與測試工具可以用隨機 UUID。
       - linters: [forbidigo]
         text: uuid\.
         path: (_test\.go$|^internal/testkit/)
-      # CLI tools print to stdout.
+      # scripts/ 下的命令列工具可以直接印到 stdout。
       - linters: [forbidigo]
         text: fmt\.Print
         path: ^scripts/
-      # Test helpers build SQL with fmt for database names they generate themselves.
+      # 測試工具會用 fmt 組 SQL（資料庫名稱是自己產生的，沒有注入風險），不跑 gosec。
       - linters: [gosec]
         path: (_test\.go$|^internal/testkit/|^scripts/)
 
+# 不限制每種問題的回報數量，一次列出全部
 issues:
   max-issues-per-linter: 0
   max-same-issues: 0
 
+# 程式碼格式化工具；import 分組時把本專案的套件放最後一組
 formatters:
   enable:
     - gofumpt

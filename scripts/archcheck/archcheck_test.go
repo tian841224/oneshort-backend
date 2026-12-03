@@ -1,3 +1,5 @@
+// 用途：archcheck 的單元測試，用刻意違規的例子證明每條規則真的會擋下問題。
+
 package main
 
 import (
@@ -7,9 +9,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// internal 回傳 internal/<p> 的完整 import 路徑。
 func internal(p string) string { return modulePath + "/internal/" + p }
 
-// Each case is a deliberate violation (or an allowed import) proving the rule bites.
+// 每個案例都是刻意的違規（或允許的 import），用來證明規則確實有效。
 func TestImportViolation(t *testing.T) {
 	cases := []struct {
 		from, imp string

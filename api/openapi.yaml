@@ -1,3 +1,5 @@
+# 用途：給前端看的 HTTP API 文件（OpenAPI 格式），也可用來產生前端的 TypeScript 型別與 client。
+# 後端程式是手寫的，測試會比對本檔與實際路由、回應格式；改 API 時兩邊要在同一個 PR 一起改。
 openapi: 3.0.3
 info:
   title: OneShort API
@@ -67,7 +69,7 @@ components:
       type: string
       description: 穩定的錯誤碼 <範圍>_<原因>。新增錯誤碼必須加在這裡（scripts/archcheck 會比對程式碼）。
       enum:
-        # platform
+        # 平台層錯誤碼
         - ACCESS_SESSION_REQUIRED
         - ACCESS_MEMBER_REQUIRED
         - ACCESS_ADMIN_REQUIRED

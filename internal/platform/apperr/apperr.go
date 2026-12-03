@@ -1,10 +1,12 @@
-// Package apperr defines the single error type that crosses layer boundaries.
+// Package apperr 定義整個系統統一的錯誤型別，各層之間只用它來傳遞「業務錯誤」。
 //
-// Rules (docs/framework/05 §5):
-//   - Business errors are *Error values declared once in a module's domain/errors.go.
-//   - Anything that is not an *Error is treated as an internal error: the client only
-//     sees SYSTEM_INTERNAL_ERROR and the cause goes to the log.
-//   - Codes are "<SCOPE>_<REASON>" and must be registered in api/openapi.yaml ErrorCode.
+// 用途：本檔案定義 Error 型別與錯誤分類（Kind），Kind 決定回給前端的 HTTP 狀態碼。
+//
+// 規則（docs/framework/05 §5）：
+//   - 業務錯誤是 *Error，在各模組的 domain/errors.go 宣告一次後重複使用。
+//   - 不是 *Error 的錯誤一律當成系統內部錯誤：前端只會看到 SYSTEM_INTERNAL_ERROR，
+//     真正原因只寫進 log。
+//   - 錯誤碼格式是「<範圍>_<原因>」，而且必須登記在 api/openapi.yaml 的 ErrorCode。
 package apperr
 
 import (
@@ -12,10 +14,11 @@ import (
 	"net/http"
 )
 
-// Kind classifies an error and decides its HTTP status.
-// The zero value is KindInternal so that a forgotten Kind never leaks as a 4xx.
+// Kind 是錯誤的分類，決定 HTTP 狀態碼。
+// 零值是 KindInternal，這樣忘了設定 Kind 時會回 500，而不會誤回 4xx。
 type Kind int
 
+// 錯誤分類，對應的 HTTP 狀態碼見 HTTPStatus。
 const (
 	KindInternal Kind = iota
 	KindInvalid
@@ -29,7 +32,7 @@ const (
 	KindUnavailable
 )
 
-// HTTPStatus maps a Kind to its HTTP status code.
+// HTTPStatus 回傳 Kind 對應的 HTTP 狀態碼。
 func (k Kind) HTTPStatus() int {
 	switch k {
 	case KindInvalid:
@@ -55,22 +58,23 @@ func (k Kind) HTTPStatus() int {
 	}
 }
 
-// FieldError points at one invalid input field.
+// FieldError 指出某一個不合法的輸入欄位。
 type FieldError struct {
 	Field   string
 	Code    string
 	Message string
 }
 
-// Error is the application error. Treat values as immutable: the With* methods return copies.
+// Error 是應用程式錯誤。值建立後不要修改：With* 方法都會回傳新的副本。
 type Error struct {
 	Kind    Kind
 	Code    string
-	Message string // user-facing, Traditional Chinese; never contains internal details
+	Message string // 給使用者看的訊息，台灣繁體中文；不能包含內部細節
 	Fields  []FieldError
-	Cause   error // internal cause; logged, never sent to clients
+	Cause   error // 內部原因；只寫進 log，絕不回傳給前端
 }
 
+// Error 實作 error 介面，回傳「錯誤碼: 訊息[: 原因]」。
 func (e *Error) Error() string {
 	if e.Cause != nil {
 		return e.Code + ": " + e.Message + ": " + e.Cause.Error()
@@ -78,9 +82,10 @@ func (e *Error) Error() string {
 	return e.Code + ": " + e.Message
 }
 
+// Unwrap 回傳內部原因，讓 errors.Is／errors.As 能往下找。
 func (e *Error) Unwrap() error { return e.Cause }
 
-// Is matches by Code so that errors.Is works on copies created by WithCause/WithFields.
+// Is 用錯誤碼比對，所以 WithCause／WithFields 產生的副本也能用 errors.Is 判斷。
 func (e *Error) Is(target error) bool {
 	var t *Error
 	if !errors.As(target, &t) {
@@ -89,30 +94,31 @@ func (e *Error) Is(target error) bool {
 	return t.Code == e.Code
 }
 
-// WithCause returns a copy carrying an internal cause.
+// WithCause 回傳帶有內部原因的副本。
 func (e *Error) WithCause(cause error) *Error {
 	c := *e
 	c.Cause = cause
 	return &c
 }
 
-// WithFields returns a copy carrying field-level details.
+// WithFields 回傳帶有欄位錯誤細節的副本。
 func (e *Error) WithFields(fields ...FieldError) *Error {
 	c := *e
 	c.Fields = append(append([]FieldError(nil), e.Fields...), fields...)
 	return &c
 }
 
-// WithMessage returns a copy with a different user-facing message (same code).
+// WithMessage 回傳換了使用者訊息的副本（錯誤碼不變）。
 func (e *Error) WithMessage(msg string) *Error {
 	c := *e
 	c.Message = msg
 	return &c
 }
 
+// newErr 建立指定分類、錯誤碼與訊息的 *Error。
 func newErr(kind Kind, code, msg string) *Error { return &Error{Kind: kind, Code: code, Message: msg} }
 
-// Constructors. Use them only in domain/errors.go files and in platform packages.
+// 建構函式，依分類建立錯誤。只能在 domain/errors.go 與 platform 套件中使用。
 
 func Invalid(code, msg string) *Error         { return newErr(KindInvalid, code, msg) }
 func Unauthenticated(code, msg string) *Error { return newErr(KindUnauthenticated, code, msg) }
@@ -123,7 +129,7 @@ func TooLarge(code, msg string) *Error        { return newErr(KindTooLarge, code
 func RateLimited(code, msg string) *Error     { return newErr(KindRateLimited, code, msg) }
 func Unavailable(code, msg string) *Error     { return newErr(KindUnavailable, code, msg) }
 
-// As extracts the *Error from an error chain.
+// As 從錯誤鏈中取出 *Error。
 func As(err error) (*Error, bool) {
 	var e *Error
 	if errors.As(err, &e) {
@@ -132,7 +138,7 @@ func As(err error) (*Error, bool) {
 	return nil, false
 }
 
-// CodeOf returns the code of an application error, or "" for any other error.
+// CodeOf 回傳應用程式錯誤的錯誤碼；其他錯誤回傳空字串。
 func CodeOf(err error) string {
 	if e, ok := As(err); ok {
 		return e.Code

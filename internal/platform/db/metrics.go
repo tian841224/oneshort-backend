@@ -1,10 +1,12 @@
+// 用途：把資料庫連線池的狀態（連線數、等待次數等）匯出成 Prometheus 監控指標 db_pool_*。
+
 package db
 
 import (
 	"github.com/prometheus/client_golang/prometheus"
 )
 
-// poolCollector exports pgxpool statistics as db_pool_* metrics (docs/framework/09 §3).
+// poolCollector 把 pgxpool 的統計資料匯出成 db_pool_* 指標（docs/framework/09 §3）。
 type poolCollector struct {
 	pool *Pool
 
@@ -12,7 +14,7 @@ type poolCollector struct {
 	acquireCount, acquireDuration, emptyAcquire    *prometheus.Desc
 }
 
-// NewPoolCollector returns a Prometheus collector for the pool.
+// NewPoolCollector 回傳連線池的 Prometheus collector。
 func NewPoolCollector(pool *Pool) prometheus.Collector {
 	d := func(name, help string) *prometheus.Desc {
 		return prometheus.NewDesc("db_pool_"+name, help, nil, nil)
@@ -29,12 +31,14 @@ func NewPoolCollector(pool *Pool) prometheus.Collector {
 	}
 }
 
+// Describe 實作 prometheus.Collector，列出所有指標的描述。
 func (c *poolCollector) Describe(ch chan<- *prometheus.Desc) {
 	for _, d := range []*prometheus.Desc{c.maxConns, c.totalConns, c.idleConns, c.acquiredConns, c.acquireCount, c.acquireDuration, c.emptyAcquire} {
 		ch <- d
 	}
 }
 
+// Collect 實作 prometheus.Collector，每次抓取時讀取連線池目前的統計值。
 func (c *poolCollector) Collect(ch chan<- prometheus.Metric) {
 	s := c.pool.Stat()
 	ch <- prometheus.MustNewConstMetric(c.maxConns, prometheus.GaugeValue, float64(s.MaxConns()))

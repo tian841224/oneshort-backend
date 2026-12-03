@@ -1,3 +1,5 @@
+// 用途：apperr 的單元測試，驗證狀態碼對應、errors.Is 比對與 With* 不會改到原值。
+
 package apperr_test
 
 import (

@@ -1,6 +1,8 @@
-// Package testkit holds shared helpers for tests. Only *_test.go files may import it
-// (enforced by scripts/archcheck). Integration tests use external test packages
-// (package xxx_test) and the build tag "integration".
+// Package testkit 放測試共用的工具。只有 *_test.go 可以 import 它（由 scripts/archcheck 檢查）。
+// 整合測試使用外部測試套件（package xxx_test）與 build tag "integration"。
+//
+// 用途：本檔案為每個整合測試建立一個全新、已套用所有 migration 的資料庫，測試結束後自動刪除。
+// 先建立一個 template 資料庫，之後每個測試從它複製，只要幾毫秒。
 package testkit
 
 import (
@@ -24,16 +26,16 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 )
 
-// EnvPostgresURL points at a PostgreSQL server reachable with a role that may create
-// databases (CI: the service container; local: scripts/local-postgres.sh or compose).
+// EnvPostgresURL 是環境變數名稱，指向一台可以建立資料庫的 PostgreSQL
+// （CI：service container；本機：scripts/local-postgres.sh 或 compose）。
 const EnvPostgresURL = "ONESHORT_TEST_POSTGRES_URL"
 
-// DefaultPostgresURL is used when EnvPostgresURL is unset: the server started by
-// `make db-start` or deploy/compose.local.yaml (docs/framework/08 §3).
+// DefaultPostgresURL 是沒設 EnvPostgresURL 時的預設值：`make db-start` 或
+// deploy/compose.local.yaml 啟動的資料庫（docs/framework/08 §3）。
 const DefaultPostgresURL = "postgres://oneshort:oneshort@localhost:54329/postgres?sslmode=disable"
 
-// NewDB returns a pool on a brand-new database that already has every migration applied.
-// The database is cloned from a template (milliseconds) and dropped when the test ends.
+// NewDB 回傳一個全新資料庫的連線池，該資料庫已套用所有 migration。
+// 資料庫從 template 複製（只要幾毫秒），測試結束時自動刪除。
 func NewDB(t testing.TB) *db.Pool {
 	t.Helper()
 	admin := adminURL(t)
@@ -55,19 +57,19 @@ func NewDB(t testing.TB) *db.Pool {
 		pool.Close()
 		c, err := pgx.Connect(context.Background(), admin)
 		if err != nil {
-			t.Logf("testkit: drop %s: %v", name, err)
+			t.Logf("testkit：刪除資料庫 %s 失敗：%v", name, err)
 			return
 		}
 		defer func() { _ = c.Close(context.Background()) }()
 		if _, err := c.Exec(context.Background(), fmt.Sprintf(`DROP DATABASE IF EXISTS %s WITH (FORCE)`, name)); err != nil {
-			t.Logf("testkit: drop %s: %v", name, err)
+			t.Logf("testkit：刪除資料庫 %s 失敗：%v", name, err)
 		}
 	})
 	return pool
 }
 
-// adminURL returns the server URL. An unreachable server fails the test (never skips it),
-// so integration tests can not silently pass without a database.
+// adminURL 回傳資料庫伺服器網址。連不上時直接讓測試失敗（不會略過），
+// 避免整合測試在沒有資料庫的情況下默默通過。
 func adminURL(t testing.TB) string {
 	t.Helper()
 	u := os.Getenv(EnvPostgresURL)
@@ -78,12 +80,13 @@ func adminURL(t testing.TB) string {
 	defer cancel()
 	conn, err := pgx.Connect(ctx, u)
 	if err != nil {
-		t.Fatalf("testkit: cannot reach PostgreSQL (%s or the local default); run `make db-start`, see docs/framework/08 §3: %v", EnvPostgresURL, err)
+		t.Fatalf("testkit：連不上 PostgreSQL（%s 或本機預設值）；請執行 `make db-start`，見 docs/framework/08 §3：%v", EnvPostgresURL, err)
 	}
 	_ = conn.Close(ctx)
 	return u
 }
 
+// withDatabase 把連線網址的資料庫名稱換成 name。
 func withDatabase(t testing.TB, base, name string) string {
 	t.Helper()
 	u, err := url.Parse(base)
@@ -92,7 +95,7 @@ func withDatabase(t testing.TB, base, name string) string {
 	return u.String()
 }
 
-// migrationsHash identifies the schema; a changed migration set gets a fresh template.
+// migrationsHash 用來識別資料庫結構版本；migration 有變動就會建立新的 template。
 func migrationsHash(t testing.TB) string {
 	t.Helper()
 	entries, err := fs.ReadDir(migrations.FS, ".")
@@ -112,8 +115,8 @@ func migrationsHash(t testing.TB) string {
 	return hex.EncodeToString(h.Sum(nil))[:16]
 }
 
-// ensureTemplate creates the migrated template database once per schema version.
-// A session-level advisory lock serializes parallel test packages.
+// ensureTemplate 每個結構版本只建立一次已套用 migration 的 template 資料庫。
+// 用 advisory lock 讓同時執行的多個測試套件排隊，不會重複建立。
 func ensureTemplate(t testing.TB, admin string) string {
 	t.Helper()
 	ctx := context.Background()

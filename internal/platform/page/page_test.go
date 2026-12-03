@@ -1,3 +1,5 @@
+// 用途：page 套件的單元測試，驗證 cursor 能正確來回轉換、最後一頁沒有 cursor、不合法輸入會被拒絕。
+
 package page_test
 
 import (
@@ -11,6 +13,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
+// key 是測試用的排序鍵。
 type key struct {
 	CreatedAt time.Time `json:"c"`
 	ID        int       `json:"i"`

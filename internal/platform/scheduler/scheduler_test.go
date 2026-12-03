@@ -1,3 +1,5 @@
+// 用途：排程器的單元測試（不需要資料庫），驗證 cron 時區計算、找上一次觸發、工作設定檢查與 Partial 錯誤。
+
 package scheduler_test
 
 import (
@@ -11,6 +13,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/scheduler"
 )
 
+// taipei 回傳台北時區。
 func taipei(t *testing.T) *time.Location {
 	t.Helper()
 	loc, err := time.LoadLocation("Asia/Taipei")
@@ -19,25 +22,25 @@ func taipei(t *testing.T) *time.Location {
 }
 
 func TestNextFire_UsesJobLocation(t *testing.T) {
-	cs, err := scheduler.ParseCron("0 8 * * 4") // Thursday 08:00
+	cs, err := scheduler.ParseCron("0 8 * * 4") // 每週四 08:00
 	require.NoError(t, err)
-	// Wednesday 2026-12-02 12:00 UTC = Wednesday 20:00 Taipei
+	// 2026-12-02（週三）12:00 UTC = 台北時間週三 20:00
 	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
 
 	next := scheduler.NextFire(cs, taipei(t), now)
 
-	require.Equal(t, time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC), next) // Thu 08:00 Taipei
+	require.Equal(t, time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC), next) // 台北時間週四 08:00
 }
 
 func TestPrevFire_FindsLatestFiringBeforeNow(t *testing.T) {
-	cs, err := scheduler.ParseCron("30 0 * * *") // daily 00:30
+	cs, err := scheduler.ParseCron("30 0 * * *") // 每天 00:30
 	require.NoError(t, err)
-	now := time.Date(2026, 12, 2, 1, 0, 0, 0, time.UTC) // 09:00 Taipei
+	now := time.Date(2026, 12, 2, 1, 0, 0, 0, time.UTC) // 台北時間 09:00
 
 	prev, ok := scheduler.PrevFire(cs, taipei(t), now)
 
 	require.True(t, ok)
-	require.Equal(t, time.Date(2026, 12, 1, 16, 30, 0, 0, time.UTC), prev) // 00:30 Taipei same day
+	require.Equal(t, time.Date(2026, 12, 1, 16, 30, 0, 0, time.UTC), prev) // 台北時間同一天 00:30
 }
 
 func TestNew_RejectsInvalidJobs(t *testing.T) {

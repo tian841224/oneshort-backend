@@ -1,5 +1,11 @@
-# Weekly update pull requests (docs/framework/12 §2.1). Every update PR must pass the
-# same gates as any other PR. Base branch is develop (AGENTS.md §9).
+# 用途：設定 GitHub Dependabot 自動幫我們更新相依套件。
+# 每週一次檢查下面四類東西有沒有新版本，有的話自動開 PR 到 develop：
+#   1. Go 套件（根目錄與 tools/ 的 go.mod）
+#   2. GitHub Actions（.github/workflows 裡用到的 action 版本）
+#   3. Dockerfile 的基底映像（deploy/Dockerfile）
+#   4. docker compose 用到的映像（deploy/compose*.yaml）
+# 什麼時候會用到：不用手動執行，GitHub 會自己排程；收到 Dependabot 的 PR 時
+# 照一般 PR 審查即可，它一樣要通過 CI 所有檢查才能合併（docs/framework/12 §2.1、AGENTS.md §9）。
 version: 2
 updates:
   - package-ecosystem: gomod
@@ -7,9 +13,11 @@ updates:
     target-branch: develop
     schedule:
       interval: weekly
+    # 所有 Go 套件的更新合成一個 PR，避免一次開很多個
     groups:
       go-dependencies:
         patterns: ["*"]
+    # commit 訊息用 chore(deps): ... 的格式
     commit-message:
       prefix: chore
       include: scope

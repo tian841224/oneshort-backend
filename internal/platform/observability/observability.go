@@ -1,5 +1,8 @@
-// Package observability sets up logging and metrics (docs/framework/09 §2–§3,
-// docs/framework/11 §2). Tracing (OpenTelemetry) is added in Phase 7.
+// Package observability 負責建立 log 與監控指標（docs/framework/09 §2–§3、docs/framework/11 §2）。
+// 分散式追蹤（OpenTelemetry）在 Phase 7 加入。
+//
+// 用途：本檔案建立 JSON 格式的 logger，以及 Prometheus 監控指標（HTTP 請求數與延遲、
+// 交易重試、排程工作、資料庫是否可用等），並提供需要 token 才能存取的 /metrics 端點。
 package observability
 
 import (
@@ -16,11 +19,11 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
-// ServiceName is the `service` label of every signal this process emits.
+// ServiceName 是這個程序輸出的所有 log 與指標的 `service` 標籤。
 const ServiceName = "backend"
 
-// NewLogger returns a JSON slog logger tagged with env and service, and installs it as
-// the default. Use slog only; fmt.Print* and the log package are forbidden by lint.
+// NewLogger 回傳帶有 env 與 service 標籤的 JSON 格式 slog logger，並設為預設 logger。
+// 寫 log 只能用 slog；fmt.Print* 與 log 套件會被 lint 擋下。
 func NewLogger(w io.Writer, env string, level slog.Level) *slog.Logger {
 	l := slog.New(slog.NewJSONHandler(w, &slog.HandlerOptions{Level: level})).
 		With(slog.String("env", env), slog.String("service", ServiceName))
@@ -28,8 +31,8 @@ func NewLogger(w io.Writer, env string, level slog.Level) *slog.Logger {
 	return l
 }
 
-// Metrics owns the Prometheus registry and the shared collectors. Every series carries
-// the env and service labels (docs/framework/11 §2).
+// Metrics 持有 Prometheus 註冊表與共用的指標。每個指標都帶有 env 與 service 標籤
+// （docs/framework/11 §2）。
 type Metrics struct {
 	gatherer   prometheus.Gatherer
 	registerer prometheus.Registerer
@@ -43,7 +46,7 @@ type Metrics struct {
 	postgresAvailable prometheus.Gauge
 }
 
-// NewMetrics registers the process, Go and application collectors.
+// NewMetrics 註冊程序、Go runtime 與應用程式的指標。
 func NewMetrics(env string) *Metrics {
 	reg := prometheus.NewRegistry()
 	wrapped := prometheus.WrapRegistererWith(prometheus.Labels{"env": env, "service": ServiceName}, reg)
@@ -83,31 +86,31 @@ func NewMetrics(env string) *Metrics {
 	return m
 }
 
-// Register adds collectors owned by other packages (for example the pool statistics).
+// Register 加入其他套件提供的指標（例如資料庫連線池統計）。
 func (m *Metrics) Register(cs ...prometheus.Collector) { m.registerer.MustRegister(cs...) }
 
-// ObserveHTTP records one finished request (used as an httpx.Observer).
+// ObserveHTTP 記錄一個已完成的請求（當作 httpx.Observer 使用）。
 func (m *Metrics) ObserveHTTP(r *http.Request, route string, status int, elapsed time.Duration) {
 	m.httpRequests.WithLabelValues(route, r.Method, strconv.Itoa(status)).Inc()
 	m.httpDuration.WithLabelValues(route, r.Method).Observe(elapsed.Seconds())
 }
 
-// ObserveTxRetry counts one transaction retry; reason is a SQLSTATE such as 40001.
+// ObserveTxRetry 記錄一次交易重試；reason 是 SQLSTATE，例如 40001。
 func (m *Metrics) ObserveTxRetry(reason string) { m.txRetries.WithLabelValues(reason).Inc() }
 
-// ObserveJob records one job execution.
+// ObserveJob 記錄一次排程工作的執行結果與耗時。
 func (m *Metrics) ObserveJob(job, status string, elapsed time.Duration) {
 	m.jobRuns.WithLabelValues(job, status).Inc()
 	m.jobDuration.WithLabelValues(job).Observe(elapsed.Seconds())
 }
 
-// SetLeader reports whether this process holds the scheduler leader lock.
+// SetLeader 記錄這個程序是否持有排程器的 leader 鎖。
 func (m *Metrics) SetLeader(leader bool) { m.schedulerLeader.Set(boolValue(leader)) }
 
-// PostgresPingInterval is how often WatchPostgres pings the database (docs/framework/09 §3).
+// PostgresPingInterval 是 WatchPostgres 檢查資料庫的間隔（docs/framework/09 §3）。
 const PostgresPingInterval = 15 * time.Second
 
-// WatchPostgres keeps postgres_available up to date until ctx is cancelled.
+// WatchPostgres 定期 ping 資料庫並更新 postgres_available，直到 ctx 被取消。
 func (m *Metrics) WatchPostgres(ctx context.Context, interval time.Duration, ping func(context.Context) error) {
 	check := func() {
 		pctx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -127,6 +130,7 @@ func (m *Metrics) WatchPostgres(ctx context.Context, interval time.Duration, pin
 	}
 }
 
+// boolValue 把 bool 轉成指標用的 1 或 0。
 func boolValue(b bool) float64 {
 	if b {
 		return 1
@@ -134,8 +138,8 @@ func boolValue(b bool) float64 {
 	return 0
 }
 
-// Handler serves /metrics. A non-empty token requires "Authorization: Bearer <token>";
-// config makes the token mandatory outside local.
+// Handler 提供 /metrics。token 不是空字串時，請求必須帶 "Authorization: Bearer <token>"；
+// 設定檢查會要求 local 以外的環境一定要有 token。
 func (m *Metrics) Handler(token string) http.Handler {
 	h := promhttp.HandlerFor(m.gatherer, promhttp.HandlerOpts{})
 	if token == "" {

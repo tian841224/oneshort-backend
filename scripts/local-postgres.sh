@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 沒有 Docker 時，用本機 PostgreSQL 執行檔在 .tmp/pg 啟動一台開發／測試用資料庫。
+# 用途：沒有 Docker 時，用本機 PostgreSQL 執行檔在 .tmp/pg 啟動一台開發／測試用資料庫。
 # 有 Docker 時可改用：docker compose -f deploy/compose.local.yaml up -d
 #
 # 用法：scripts/local-postgres.sh start|stop|status
@@ -11,6 +11,7 @@ DATA="$ROOT/.tmp/pg/data"
 LOG="$ROOT/.tmp/pg/postgres.log"
 PORT="${ONESHORT_PG_PORT:-54329}"
 
+# 找出 PostgreSQL 執行檔所在目錄
 find_bin() {
   if command -v pg_ctl >/dev/null 2>&1; then
     dirname "$(command -v pg_ctl)"
@@ -37,6 +38,7 @@ as_pg() {
   fi
 }
 
+# 第一次執行會初始化資料目錄，之後啟動資料庫並確保 oneshort 資料庫存在
 start() {
   mkdir -p "$(dirname "$DATA")"
   if [ "$(id -u)" = "0" ]; then chown -R postgres "$ROOT/.tmp/pg"; fi

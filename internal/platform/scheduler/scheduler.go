@@ -1,10 +1,12 @@
-// Package scheduler runs background jobs on the worker leader (docs/framework/06 §4).
+// Package scheduler 在 worker 的 leader 上執行背景排程工作（docs/framework/06 §4）。
 //
-// Leader election uses a PostgreSQL session advisory lock on a dedicated connection, so
-// several worker processes can run as hot standbys without Redis. Cron firings are
-// recorded in platform.job_runs; the (job, scheduled_for) key keeps two leaders from
-// running the same firing at once, lets a restarted leader catch up on a missed firing,
-// and drives the retry of FAILED, PARTIAL and abandoned RUNNING firings.
+// 用途：定時要做的事（例如每天結算、清理過期資料）註冊成 Job，由這裡負責按時執行。
+//
+// 選 leader：用一條專用連線取得 PostgreSQL 的 advisory lock，搶到鎖的 worker 就是 leader，
+// 只有 leader 會執行工作；其他 worker 待命，leader 掛掉時自動接手，不需要 Redis。
+// cron 工作的每次觸發都記錄在 platform.job_runs；(job, scheduled_for) 主鍵可以防止
+// 兩個 leader 同時執行同一次觸發、讓重啟後的 leader 補跑漏掉的觸發，
+// 並負責重試 FAILED、PARTIAL 與被遺棄的 RUNNING 觸發。
 package scheduler
 
 import (
@@ -26,51 +28,54 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/scheduler/sqlcgen"
 )
 
-// Retry policy of cron firings (docs/framework/06 §4.2).
+// cron 觸發的重試規則（docs/framework/06 §4.2）。
 const (
-	// RetryInterval is how often a leader retries a FAILED or PARTIAL firing, and how
-	// long a RUNNING firing may stay untouched before it counts as abandoned.
+	// RetryInterval 是 leader 重試 FAILED 或 PARTIAL 觸發的間隔，
+	// 也是 RUNNING 狀態多久沒動靜就視為被遺棄的時間。
 	RetryInterval = 10 * time.Minute
-	// MaxRetries is how many times one firing is retried after its first attempt.
+	// MaxRetries 是一次觸發在第一次嘗試之後最多重試幾次。
 	MaxRetries = 5
 )
 
-// Run statuses stored in platform.job_runs and used as the job_runs_total label.
+// 執行狀態，存進 platform.job_runs，也當作 job_runs_total 指標的標籤。
 const (
 	StatusSucceeded = "SUCCEEDED"
 	StatusPartial   = "PARTIAL"
 	StatusFailed    = "FAILED"
 )
 
-// ErrPartial marks a run in which some items failed and the rest succeeded. Wrap it
-// with Partial so the firing is recorded as PARTIAL and retried.
+// ErrPartial 表示這次執行有部分項目失敗、其餘成功。用 Partial 包裝錯誤，
+// 這次觸發就會被記成 PARTIAL 並重試。
 var ErrPartial = errors.New("scheduler: some items failed")
 
-// Partial wraps the cause of a partially failed run.
+// Partial 包裝部分失敗的原因。
 func Partial(cause error) error { return fmt.Errorf("%w: %w", ErrPartial, cause) }
 
-// Job is one scheduled job. Exactly one of Every and Cron must be set.
+// Job 是一個排程工作。Every 與 Cron 必須剛好設定其中一個。
 type Job struct {
-	// Name is "<module>.<kebab-case>" and must be listed in docs/framework/06 §4.3.
+	// Name 格式是 "<模組>.<kebab-case>"，而且必須列在 docs/framework/06 §4.3。
 	Name string
-	// Every runs the job at a fixed interval (first run right after becoming leader).
+	// Every 表示每隔固定時間執行一次（成為 leader 後馬上執行第一次）。
 	Every time.Duration
-	// Cron is a standard 5-field expression evaluated in Location.
+	// Cron 是標準 5 欄位的 cron 表示式，以 Location 時區計算。
 	Cron     string
 	Location *time.Location
-	// CatchUp decides whether a missed firing (missed) should still run now; it also
-	// bounds how long a failed firing keeps being retried. nil = never.
+	// CatchUp 決定漏掉的觸發（missed）現在是否還要補跑，也決定失敗的觸發要重試到什麼時候。
+	// nil 表示永遠不補跑。
 	CatchUp func(now, missed time.Time) bool
-	// Run does the work. It must be idempotent for the same scheduledFor, process work in
-	// small batches (one transaction per batch or item) and return when ctx is cancelled.
-	// Return Partial(err) when only some items failed.
+	// Run 是實際要做的事。同一個 scheduledFor 重複執行結果必須相同（冪等），
+	// 要分小批處理（每批或每筆一個交易），並在 ctx 被取消時結束。
+	// 只有部分項目失敗時回傳 Partial(err)。
 	Run func(ctx context.Context, scheduledFor time.Time) error
 }
 
+// jobName 是合法的工作名稱格式。
 var jobName = regexp.MustCompile(`^[a-z]+\.[a-z0-9]+(-[a-z0-9]+)*$`)
 
+// cronParser 解析 5 欄位（分 時 日 月 星期）的 cron 表示式。
 var cronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
 
+// validate 檢查工作設定是否正確；cron 工作會回傳解析後的排程。
 func (j Job) validate() (cron.Schedule, error) {
 	if !jobName.MatchString(j.Name) {
 		return nil, fmt.Errorf("job name %q must be <module>.<kebab-case>", j.Name)
@@ -95,7 +100,7 @@ func (j Job) validate() (cron.Schedule, error) {
 	}
 }
 
-// Scheduler elects a leader and runs the registered jobs on it.
+// Scheduler 負責選出 leader，並在 leader 上執行註冊的工作。
 type Scheduler struct {
 	pool    *pgxpool.Pool
 	clock   clock.Clock
@@ -111,23 +116,23 @@ type Scheduler struct {
 	isLeader   atomic.Bool
 }
 
-// Option tunes a Scheduler (tests use shorter intervals).
+// Option 用來調整 Scheduler（測試會用較短的間隔）。
 type Option func(*Scheduler)
 
-// WithRetryInterval sets how often a follower retries the leader lock (default 5 s).
+// WithRetryInterval 設定非 leader 多久嘗試搶一次 leader 鎖（預設 5 秒）。
 func WithRetryInterval(d time.Duration) Option { return func(s *Scheduler) { s.retry = d } }
 
-// WithRetryCheckInterval sets how often failed cron firings are retried and after how
-// long a RUNNING firing counts as abandoned (default RetryInterval).
+// WithRetryCheckInterval 設定失敗的 cron 觸發多久重試一次，以及 RUNNING 多久沒動靜視為被遺棄
+// （預設 RetryInterval）。
 func WithRetryCheckInterval(d time.Duration) Option { return func(s *Scheduler) { s.retryCheck = d } }
 
-// WithLockKey changes the advisory lock key (tests isolate parallel schedulers).
+// WithLockKey 更換 advisory lock 的 key（測試用來隔開同時執行的排程器）。
 func WithLockKey(k int64) Option { return func(s *Scheduler) { s.lockKey = k } }
 
-// DefaultLockKey is the advisory lock key of the worker leader.
-const DefaultLockKey int64 = 0x6f6e6573686f7274 // "oneshort"
+// DefaultLockKey 是 worker leader 使用的 advisory lock key。
+const DefaultLockKey int64 = 0x6f6e6573686f7274 // 字串 "oneshort" 的 ASCII 編碼
 
-// New validates the jobs and builds a Scheduler.
+// New 驗證所有工作並建立 Scheduler。
 func New(pool *pgxpool.Pool, clk clock.Clock, logger *slog.Logger, metrics *observability.Metrics, jobs []Job, opts ...Option) (*Scheduler, error) {
 	s := &Scheduler{
 		pool: pool, clock: clk, logger: logger, metrics: metrics, jobs: jobs,
@@ -154,9 +159,10 @@ func New(pool *pgxpool.Pool, clk clock.Clock, logger *slog.Logger, metrics *obse
 	return s, nil
 }
 
-// IsLeader reports whether this process currently holds the leader lock.
+// IsLeader 回報這個程序目前是否持有 leader 鎖。
 func (s *Scheduler) IsLeader() bool { return s.isLeader.Load() }
 
+// setLeader 更新 leader 狀態與對應的監控指標。
 func (s *Scheduler) setLeader(v bool) {
 	s.isLeader.Store(v)
 	if s.metrics != nil {
@@ -164,11 +170,11 @@ func (s *Scheduler) setLeader(v bool) {
 	}
 }
 
-// Run blocks until ctx is cancelled, acquiring leadership whenever possible.
+// Run 會一直執行到 ctx 被取消，期間只要有機會就嘗試成為 leader。
 func (s *Scheduler) Run(ctx context.Context) error {
 	for {
 		if err := s.lead(ctx); err != nil && ctx.Err() == nil {
-			s.logger.WarnContext(ctx, "scheduler: leadership attempt failed", slog.Any("error", err))
+			s.logger.WarnContext(ctx, "排程器：嘗試成為 leader 失敗", slog.Any("error", err))
 		}
 		select {
 		case <-ctx.Done():
@@ -178,8 +184,7 @@ func (s *Scheduler) Run(ctx context.Context) error {
 	}
 }
 
-// lead tries to become leader once; while leader it runs jobs until the lock connection
-// fails or ctx is cancelled.
+// lead 嘗試成為 leader 一次；成為 leader 後持續執行工作，直到鎖的連線斷掉或 ctx 被取消。
 func (s *Scheduler) lead(ctx context.Context) error {
 	conn, err := pgx.ConnectConfig(ctx, s.pool.Config().ConnConfig.Copy())
 	if err != nil {
@@ -196,7 +201,7 @@ func (s *Scheduler) lead(ctx context.Context) error {
 	}
 	s.setLeader(true)
 	defer s.setLeader(false)
-	s.logger.InfoContext(ctx, "scheduler: became leader")
+	s.logger.InfoContext(ctx, "排程器：成為 leader")
 
 	jobCtx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
@@ -208,7 +213,7 @@ func (s *Scheduler) lead(ctx context.Context) error {
 		}()
 	}
 
-	// Losing the lock connection means losing leadership: stop every job.
+	// 鎖的連線斷了就代表失去 leader 身分：停止所有工作。
 	ticker := time.NewTicker(s.probe)
 	defer ticker.Stop()
 	for {
@@ -227,6 +232,7 @@ func (s *Scheduler) lead(ctx context.Context) error {
 	}
 }
 
+// runJob 執行一個工作：cron 工作交給 runCron，固定間隔工作在這裡迴圈執行。
 func (s *Scheduler) runJob(ctx context.Context, j Job) {
 	if cs, ok := s.sched[j.Name]; ok {
 		s.runCron(ctx, j, cs)
@@ -242,9 +248,10 @@ func (s *Scheduler) runJob(ctx context.Context, j Job) {
 	}
 }
 
+// runCron 依 cron 排程執行工作，並定期檢查是否有要補跑或重試的觸發。
 func (s *Scheduler) runCron(ctx context.Context, j Job, cs cron.Schedule) {
-	// On becoming leader, and then every retryCheck, the latest firing is run if it was
-	// missed, failed or abandoned and CatchUp still allows it. claim decides which.
+	// 剛成為 leader 時，以及之後每隔 retryCheck，如果最近一次觸發漏跑、失敗或被遺棄，
+	// 且 CatchUp 仍允許，就執行它。實際能不能跑由 claim 決定。
 	s.catchUp(ctx, j, cs)
 	retry := time.NewTicker(s.retryCheck)
 	defer retry.Stop()
@@ -264,6 +271,7 @@ func (s *Scheduler) runCron(ctx context.Context, j Job, cs cron.Schedule) {
 	}
 }
 
+// catchUp 補跑最近一次觸發（若 CatchUp 允許）。
 func (s *Scheduler) catchUp(ctx context.Context, j Job, cs cron.Schedule) {
 	if j.CatchUp == nil {
 		return
@@ -274,6 +282,7 @@ func (s *Scheduler) catchUp(ctx context.Context, j Job, cs cron.Schedule) {
 	}
 }
 
+// execute 執行工作一次並記錄 log 與指標；record 為 true 時（cron 工作）會先搶執行權並寫入 job_runs。
 func (s *Scheduler) execute(ctx context.Context, j Job, scheduledFor time.Time, record bool) {
 	if ctx.Err() != nil {
 		return
@@ -284,7 +293,7 @@ func (s *Scheduler) execute(ctx context.Context, j Job, scheduledFor time.Time, 
 		var err error
 		attempt, claimed, err = s.claim(ctx, j.Name, scheduledFor)
 		if err != nil {
-			s.logger.ErrorContext(ctx, "scheduler: claim failed", slog.String("job", j.Name), slog.Any("error", err))
+			s.logger.ErrorContext(ctx, "排程器：搶執行權失敗", slog.String("job", j.Name), slog.Any("error", err))
 			return
 		}
 		if !claimed {
@@ -309,20 +318,21 @@ func (s *Scheduler) execute(ctx context.Context, j Job, scheduledFor time.Time, 
 		attrs = append(attrs, slog.Int("attempt", int(attempt)))
 	}
 	if err != nil {
-		s.logger.ErrorContext(ctx, "scheduler: job failed", append(attrs, slog.Any("error", err))...)
+		s.logger.ErrorContext(ctx, "排程器：工作執行失敗", append(attrs, slog.Any("error", err))...)
 	} else {
-		s.logger.DebugContext(ctx, "scheduler: job finished", attrs...)
+		s.logger.DebugContext(ctx, "排程器：工作執行完成", attrs...)
 	}
 	if s.metrics != nil {
 		s.metrics.ObserveJob(j.Name, status, elapsed)
 	}
 	if record {
 		if ferr := s.finish(context.WithoutCancel(ctx), j.Name, scheduledFor, attempt, status, err); ferr != nil {
-			s.logger.ErrorContext(ctx, "scheduler: record result failed", slog.String("job", j.Name), slog.Any("error", ferr))
+			s.logger.ErrorContext(ctx, "排程器：記錄執行結果失敗", slog.String("job", j.Name), slog.Any("error", ferr))
 		}
 	}
 }
 
+// safeRun 執行工作並把 panic 轉成錯誤，避免整個 worker 當掉。
 func safeRun(ctx context.Context, j Job, scheduledFor time.Time) (err error) {
 	defer func() {
 		if v := recover(); v != nil {
@@ -332,8 +342,7 @@ func safeRun(ctx context.Context, j Job, scheduledFor time.Time) (err error) {
 	return j.Run(ctx, scheduledFor)
 }
 
-// claim records the start of an attempt; it reports false when the firing must not run
-// (already succeeded, still running, or out of retries).
+// claim 記錄一次嘗試開始；不該執行時（已成功、正在執行或重試次數用完）回傳 false。
 func (s *Scheduler) claim(ctx context.Context, job string, scheduledFor time.Time) (int32, bool, error) {
 	now := s.clock.Now()
 	attempt, err := sqlcgen.New(s.pool).ClaimJobRun(ctx, sqlcgen.ClaimJobRunParams{
@@ -352,6 +361,7 @@ func (s *Scheduler) claim(ctx context.Context, job string, scheduledFor time.Tim
 	return attempt, true, nil
 }
 
+// finish 把這次嘗試的結果寫進 job_runs。
 func (s *Scheduler) finish(ctx context.Context, job string, scheduledFor time.Time, attempt int32, status string, runErr error) error {
 	var msg *string
 	if runErr != nil {
@@ -368,12 +378,12 @@ func (s *Scheduler) finish(ctx context.Context, job string, scheduledFor time.Ti
 	})
 }
 
-// NextFire returns the first firing strictly after t, in UTC.
+// NextFire 回傳 t 之後（不含 t）的第一次觸發時間，以 UTC 表示。
 func NextFire(cs cron.Schedule, loc *time.Location, t time.Time) time.Time {
 	return cs.Next(t.In(loc)).UTC()
 }
 
-// PrevFire returns the latest firing at or before t within the last 32 days.
+// PrevFire 回傳 32 天內、t 當下或之前的最近一次觸發時間。
 func PrevFire(cs cron.Schedule, loc *time.Location, t time.Time) (time.Time, bool) {
 	cur := t.Add(-32 * 24 * time.Hour)
 	var prev time.Time
@@ -387,7 +397,7 @@ func PrevFire(cs cron.Schedule, loc *time.Location, t time.Time) (time.Time, boo
 	}
 }
 
-// ParseCron exposes the parser so jobs can be validated in unit tests.
+// ParseCron 公開 cron 解析器，讓單元測試可以驗證工作的 cron 表示式。
 func ParseCron(expr string) (cron.Schedule, error) {
 	s, err := cronParser.Parse(expr)
 	if err != nil {

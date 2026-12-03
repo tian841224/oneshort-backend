@@ -1,3 +1,5 @@
+// 用途：ClientIP 與 ClientKey 的單元測試，確認不會被偽造的 X-Forwarded-For 騙到。
+
 package httpx_test
 
 import (

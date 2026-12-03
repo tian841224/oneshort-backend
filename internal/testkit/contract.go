@@ -1,3 +1,6 @@
+// 用途：讓測試檢查程式和 API 文件是否一致。載入 api/openapi.yaml、api/events.yaml，
+// 驗證 HTTP 回應符合文件定義的狀態碼與 schema，以及掛上的路由和文件列出的一樣。
+
 package testkit
 
 import (
@@ -20,12 +23,13 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
 )
 
-// APIDoc loads api/openapi.yaml, the hand-maintained HTTP API documentation.
+// APIDoc 載入手寫的 HTTP API 文件 api/openapi.yaml。
 func APIDoc(t testing.TB) *openapi3.T { return loadDoc(t, "openapi.yaml") }
 
-// EventsDoc loads api/events.yaml, the hand-maintained realtime event documentation.
+// EventsDoc 載入手寫的即時事件文件 api/events.yaml。
 func EventsDoc(t testing.TB) *openapi3.T { return loadDoc(t, "events.yaml") }
 
+// loadDoc 從 repo 根目錄的 api/ 載入指定文件並驗證它是合法的 OpenAPI。
 func loadDoc(t testing.TB, name string) *openapi3.T {
 	t.Helper()
 	_, file, _, ok := runtime.Caller(0)
@@ -37,22 +41,21 @@ func loadDoc(t testing.TB, name string) *openapi3.T {
 	return doc
 }
 
-// RequireMatchesContract asserts that a response (status, header, body) to req conforms to
-// api/openapi.yaml: status code, content type and body schema. Use it in HTTP tests so
-// handlers can never drift from the documentation.
+// RequireMatchesContract 斷言 req 的回應（狀態碼、標頭、body）符合 api/openapi.yaml：
+// 狀態碼、內容類型與 body schema。HTTP 測試都要用它，確保 handler 不會和文件不一致。
 func RequireMatchesContract(t testing.TB, req *http.Request, status int, header http.Header, body []byte) {
 	t.Helper()
 	RequireMatchesSpec(t, APIDoc(t), req, status, header, body)
 }
 
-// RequireMatchesSpec is RequireMatchesContract against an explicit document (tests of
-// testkit itself, before the contract has operations of its own).
+// RequireMatchesSpec 和 RequireMatchesContract 一樣，但比對指定的文件
+// （給 testkit 自己的測試用，因為目前 api/openapi.yaml 還沒有任何 operation）。
 func RequireMatchesSpec(t testing.TB, doc *openapi3.T, req *http.Request, status int, header http.Header, body []byte) {
 	t.Helper()
 	require.NoError(t, MatchSpec(doc, req, status, header, body))
 }
 
-// MatchSpec validates the response and returns the violation instead of failing.
+// MatchSpec 驗證回應，有不符合時回傳錯誤而不是直接讓測試失敗。
 func MatchSpec(doc *openapi3.T, req *http.Request, status int, header http.Header, body []byte) error {
 	router, err := gorillamux.NewRouter(doc)
 	if err != nil {
@@ -73,15 +76,15 @@ func MatchSpec(doc *openapi3.T, req *http.Request, status int, header http.Heade
 	return openapi3filter.ValidateResponse(context.Background(), in)
 }
 
-// RequireRoutesMatchDoc asserts that the mounted routes and api/openapi.yaml list the same
-// operations with the same access level. Operations marked x-status: unreleased must be
-// documented but not mounted. Gin path parameters (:id, *id) match OpenAPI ones ({id}).
+// RequireRoutesMatchDoc 斷言掛上的路由與 api/openapi.yaml 列出的 operation 相同、權限等級也相同。
+// 標 x-status: unreleased 的 operation 要寫在文件但不能掛上。
+// Gin 的路徑參數（:id、*id）對應 OpenAPI 的 {id}。
 func RequireRoutesMatchDoc(t testing.TB, doc *openapi3.T, routes []httpx.Route) {
 	t.Helper()
 	require.Empty(t, RoutesDiff(doc, routes))
 }
 
-// RoutesDiff returns every mismatch between routes and doc (empty when they agree).
+// RoutesDiff 回傳路由與文件之間所有不一致的地方（一致時回傳空清單）。
 func RoutesDiff(doc *openapi3.T, routes []httpx.Route) []string {
 	documented := map[string]httpx.Access{}
 	unreleased := map[string]bool{}
@@ -122,6 +125,7 @@ func RoutesDiff(doc *openapi3.T, routes []httpx.Route) []string {
 	return diff
 }
 
+// openAPIPath 把 Gin 的路徑寫法（:id）轉成 OpenAPI 的寫法（{id}）。
 func openAPIPath(ginPath string) string {
 	parts := strings.Split(ginPath, "/")
 	for i, p := range parts {

@@ -1,3 +1,5 @@
+# 用途：給前端看的即時事件（WebSocket）文件，描述每種事件 data 欄位的格式。
+# 後端型別在 internal/events，測試會比對兩邊；改事件時兩邊要一起改。
 openapi: 3.0.3
 info:
   title: OneShort realtime events

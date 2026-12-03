@@ -1,5 +1,7 @@
-// Package db provides the PostgreSQL pool, the transaction runner and error helpers.
-// Rules: docs/framework/04-data-and-transactions.md.
+// Package db 提供 PostgreSQL 連線池、交易執行器（TxRunner）、migration 與錯誤判斷工具。
+// 規則見 docs/framework/04-data-and-transactions.md。
+//
+// 用途：本檔案負責建立資料庫連線池（Open），並定義查詢用的共用介面。
 package db
 
 import (
@@ -13,30 +15,30 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Connection-level safety nets (docs/framework/04 §7).
+// 每條連線的安全上限，避免慢查詢或卡住的交易拖垮資料庫（docs/framework/04 §7）。
 const (
 	StatementTimeout         = 5 * time.Second
 	IdleInTransactionTimeout = 10 * time.Second
 )
 
-// Querier is satisfied by both the pool and a transaction; sqlc-generated code accepts it.
+// Querier 是連線池與交易都符合的查詢介面；sqlc 產生的程式碼接受它。
 type Querier interface {
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-// Tx is a Querier that is guaranteed to be inside a transaction. Only TxRunner creates it,
-// so a function that takes a Tx can rely on running in the caller's transaction.
+// Tx 是保證在交易中的 Querier。只有 TxRunner 能建立它，
+// 所以參數是 Tx 的函式可以確定自己在呼叫端的交易裡執行。
 type Tx interface {
 	Querier
 	inTransaction()
 }
 
-// Pool is the application connection pool.
+// Pool 是應用程式的資料庫連線池。
 type Pool = pgxpool.Pool
 
-// Open creates and pings a pool. appName shows up in pg_stat_activity.
+// Open 建立連線池並測試連線。appName 會顯示在 pg_stat_activity，方便查是誰在連資料庫。
 func Open(ctx context.Context, url string, maxConns int32, appName string) (*Pool, error) {
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {

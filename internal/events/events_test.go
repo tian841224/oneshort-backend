@@ -1,3 +1,5 @@
+// 用途：確保 api/events.yaml（給前端的事件文件）和本套件的 Go 型別一致。
+
 package events_test
 
 import (
@@ -12,13 +14,12 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
-// TestPayloadsMatchEventsDoc keeps api/events.yaml in sync with the Go payload types:
-// every event schema (x-event) has a payload in events.All and vice versa, with the same
-// property names and the same required list.
+// TestPayloadsMatchEventsDoc 檢查 api/events.yaml 與 Go 型別一致：每個有 x-event 的
+// schema 都在 events.All 有對應型別（反之亦然），且欄位名稱與必填清單相同。
 func TestPayloadsMatchEventsDoc(t *testing.T) {
 	doc := testkit.EventsDoc(t)
 
-	documented := map[string]string{} // event type → schema name
+	documented := map[string]string{} // 事件類型 → schema 名稱
 	for name, ref := range doc.Components.Schemas {
 		if ev, ok := ref.Value.Extensions["x-event"].(string); ok {
 			documented[ev] = name
@@ -48,6 +49,7 @@ func TestPayloadsMatchEventsDoc(t *testing.T) {
 	}
 }
 
+// jsonFields 從 struct 的 json tag 取出所有欄位名稱，以及沒有 omitempty／omitzero 的必填欄位。
 func jsonFields(typ reflect.Type) (props, required []string) {
 	props, required = []string{}, []string{}
 	for f := range typ.Fields() {

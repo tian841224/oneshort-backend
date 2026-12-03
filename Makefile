@@ -1,5 +1,8 @@
-# OneShort Server — 開發指令（說明見 docs/framework/08、docs/framework/09）
+# 用途：常用開發指令的捷徑，在專案根目錄執行 `make <指令>`。
+# 最常用：make db-start（啟動本機資料庫）→ make migrate → make run；送 PR 前跑 make check。
+# 詳細說明見 docs/framework/08、docs/framework/09。
 
+# 用 tools/go.mod 固定版本的開發工具（例如 sqlc）
 TOOLS := go tool -modfile=tools/go.mod
 
 .PHONY: generate lint test test-integration build run migrate db-start db-stop check
@@ -22,6 +25,7 @@ test:
 test-integration:
 	go test -race -tags integration ./...
 
+## 編譯成 bin/oneshort 執行檔
 build:
 	go build -o bin/oneshort ./cmd/oneshort
 
@@ -29,6 +33,7 @@ build:
 run:
 	go run ./cmd/oneshort all
 
+## 把資料庫結構更新到最新版本（執行 db/migrations）
 migrate:
 	go run ./cmd/oneshort migrate up
 
@@ -36,6 +41,7 @@ migrate:
 db-start:
 	scripts/local-postgres.sh start
 
+## 停止本機 PostgreSQL
 db-stop:
 	scripts/local-postgres.sh stop
 

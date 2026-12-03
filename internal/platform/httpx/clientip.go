@@ -1,3 +1,5 @@
+// 用途：取得發出請求的使用者 IP（考慮反向代理），以及把 IP 轉成限流用的 key。
+
 package httpx
 
 import (
@@ -7,16 +9,14 @@ import (
 	"strings"
 )
 
-// ClientIP returns the address of the client that sent r (docs/framework/07 §6).
+// ClientIP 回傳發出請求 r 的使用者 IP（docs/framework/07 §6）。
 //
-// trustedProxyHops is how many proxies in front of the process append to
-// X-Forwarded-For (environment setting HTTP.TrustedProxyHops). With 0 the TCP peer is
-// the client and X-Forwarded-For is ignored. With N > 0 the N-th address from the right
-// is the client: everything to its left was written by the client and can be forged.
-// When the header has fewer than N addresses the request did not come through the
-// expected proxies, so the TCP peer is used.
+// trustedProxyHops 是程式前面有幾層代理會在 X-Forwarded-For 加上位址（環境設定
+// HTTP.TrustedProxyHops）。0 時直接用 TCP 連線位址，忽略 X-Forwarded-For。
+// N > 0 時取右邊數來第 N 個位址：它左邊的內容是使用者自己寫的，可以偽造。
+// 標頭裡的位址少於 N 個，代表請求沒有經過預期的代理，改用 TCP 連線位址。
 //
-// This is the only place allowed to read X-Forwarded-For.
+// 整個專案只有這裡可以讀 X-Forwarded-For。
 func ClientIP(r *http.Request, trustedProxyHops int) netip.Addr {
 	peer := remoteAddr(r)
 	if trustedProxyHops <= 0 {
@@ -38,8 +38,8 @@ func ClientIP(r *http.Request, trustedProxyHops int) netip.Addr {
 	return addr.Unmap()
 }
 
-// ClientKey turns a client address into a rate-limit key: IPv4 as is, IPv6 as its /64
-// prefix, because one subscriber usually owns a whole /64 (docs/framework/07 §6).
+// ClientKey 把使用者 IP 轉成限流用的 key：IPv4 直接用，IPv6 用前 64 位元（/64），
+// 因為同一個使用者通常擁有整個 /64 網段，換位址就能繞過限流（docs/framework/07 §6）。
 func ClientKey(addr netip.Addr) string {
 	if !addr.IsValid() {
 		return "unknown"
@@ -54,6 +54,7 @@ func ClientKey(addr netip.Addr) string {
 	return p.String()
 }
 
+// remoteAddr 取得 TCP 連線另一端的 IP。
 func remoteAddr(r *http.Request) netip.Addr {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {

@@ -1,3 +1,6 @@
+// 用途：實際啟動並執行服務。RunAPI 跑 HTTP 伺服器、RunWorker 跑排程器、RunAll 兩者都跑；
+// 收到停止訊號時會優雅關閉（先停止接新請求、等進行中的請求處理完）。
+
 package app
 
 import (
@@ -13,10 +16,10 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/scheduler"
 )
 
-// Shutdown budget (docs/framework/09 §5): the platform grace period must be >= 30 s.
+// 關閉時等待進行中請求的時間上限（docs/framework/09 §5）；部署平台給的寬限期必須 >= 30 秒。
 const shutdownTimeout = 15 * time.Second
 
-// RunAPI serves HTTP until ctx is cancelled, then drains and shuts down gracefully.
+// RunAPI 提供 HTTP 服務直到 ctx 被取消，接著停止接新請求並優雅關閉。
 func (c *Container) RunAPI(ctx context.Context) error {
 	handler, health, err := c.HTTPHandler()
 	if err != nil {
@@ -25,8 +28,8 @@ func (c *Container) RunAPI(ctx context.Context) error {
 	return c.serve(ctx, handler, health.StartDraining)
 }
 
-// RunWorker runs the scheduler (leader election + jobs) until ctx is cancelled, and
-// serves /livez and /metrics on config.HTTPAddr.
+// RunWorker 執行排程器（選出 leader 並執行排程工作）直到 ctx 被取消，
+// 同時在 config.HTTPAddr 提供 /livez 與 /metrics。
 func (c *Container) RunWorker(ctx context.Context) error {
 	s, err := c.newScheduler()
 	if err != nil {
@@ -53,7 +56,7 @@ func (c *Container) RunWorker(ctx context.Context) error {
 	return joinErrs(errs)
 }
 
-// RunAll runs the API and the worker scheduler in one process (local and small deployments).
+// RunAll 在同一個程序裡同時跑 API 與排程器（本機與小型部署用）。
 func (c *Container) RunAll(ctx context.Context) error {
 	s, err := c.newScheduler()
 	if err != nil {
@@ -69,7 +72,7 @@ func (c *Container) RunAll(ctx context.Context) error {
 	return joinErrs(errs)
 }
 
-// watchPostgres keeps the postgres_available metric fresh while ctx is alive.
+// watchPostgres 在 ctx 存活期間定期更新 postgres_available 指標（資料庫是否連得上）。
 func (c *Container) watchPostgres(ctx context.Context) {
 	go c.Metrics.WatchPostgres(ctx, observability.PostgresPingInterval, c.Pool.Ping)
 }
@@ -78,6 +81,7 @@ func (c *Container) newScheduler() (*scheduler.Scheduler, error) {
 	return scheduler.New(c.Pool, c.Clock, c.Logger, c.Metrics, c.Jobs())
 }
 
+// serve 啟動 HTTP 伺服器；ctx 取消時先呼叫 drain（讓 /readyz 回報不可用），再優雅關閉。
 func (c *Container) serve(ctx context.Context, handler http.Handler, drain func()) error {
 	srv := &http.Server{
 		Addr:              config.HTTPAddr,
@@ -89,7 +93,7 @@ func (c *Container) serve(ctx context.Context, handler http.Handler, drain func(
 	}
 	errCh := make(chan error, 1)
 	go func() {
-		c.Logger.InfoContext(ctx, "http server listening", slog.String("addr", srv.Addr))
+		c.Logger.InfoContext(ctx, "HTTP 伺服器開始監聽", slog.String("addr", srv.Addr))
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
@@ -103,10 +107,11 @@ func (c *Container) serve(ctx context.Context, handler http.Handler, drain func(
 	drain()
 	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 	defer cancel()
-	c.Logger.InfoContext(ctx, "http server shutting down")
+	c.Logger.InfoContext(ctx, "HTTP 伺服器關閉中")
 	return srv.Shutdown(shutdownCtx)
 }
 
+// joinErrs 把 channel 裡所有非 nil 的錯誤合併成一個。
 func joinErrs(ch <-chan error) error {
 	var all []error
 	for err := range ch {

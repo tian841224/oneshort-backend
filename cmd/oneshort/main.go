@@ -1,5 +1,9 @@
-// Command oneshort is the single binary of OneShort Server. Subcommands decide the role
-// (docs/framework/02 §2). Keep this file to one call: all logic lives in internal/app.
+// Command oneshort 是 OneShort Server 唯一的執行檔（程式進入點）。
+//
+// 用途：啟動後端。用子指令決定這次要扮演的角色（docs/framework/02 §2），例如
+// `oneshort api`（提供 HTTP API）、`oneshort worker`（跑排程工作）、`oneshort all`（兩者都跑）、
+// `oneshort migrate up`（更新資料庫結構）。
+// 這個檔案只呼叫一個函式，所有邏輯都在 internal/app。
 package main
 
 import (

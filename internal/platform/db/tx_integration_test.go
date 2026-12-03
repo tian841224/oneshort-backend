@@ -1,5 +1,7 @@
 //go:build integration
 
+// 用途：交易執行器與 migration 的整合測試（需要真的 PostgreSQL），驗證提交、回滾、重試、hook 與巢狀交易檢查。
+
 package db_test
 
 import (

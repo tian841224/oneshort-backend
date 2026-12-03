@@ -1,3 +1,5 @@
+// 用途：opt 套件的單元測試，驗證三態值（沒傳、null、有值）的行為與 JSON 解析。
+
 package opt_test
 
 import (

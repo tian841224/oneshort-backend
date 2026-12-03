@@ -1,3 +1,7 @@
+// 用途：組出 HTTP 伺服器。設定所有 middleware（request ID、存取紀錄、錯誤復原、
+// 安全性標頭、body 大小限制、CORS、登入狀態），掛上各模組的 API 路由，
+// 以及健康檢查（/livez、/readyz）與監控指標（/metrics）。
+
 package app
 
 import (
@@ -11,20 +15,20 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
 )
 
-// APIPrefix is the base path of every HTTP API operation.
+// APIPrefix 是所有 HTTP API 的路徑前綴。
 const APIPrefix = "/api/v3"
 
-// MaxBodyBytes is the default request body limit (security constant, docs/framework/07 §3).
+// MaxBodyBytes 是請求 body 的預設大小上限（資安常數，docs/framework/07 §3）。
 const MaxBodyBytes = 1 << 20
 
-// APIRoutes lists every mounted API operation. Each module's httpapi.Routes() is appended
-// here (from 0.4 on). Operations marked x-status: unreleased in api/openapi.yaml are not
-// listed. Tests check this list against api/openapi.yaml (path, method, x-access).
+// APIRoutes 列出所有要掛上的 API。各模組的 httpapi.Routes() 會加到這裡（0.4 起）。
+// api/openapi.yaml 中標 x-status: unreleased 的 operation 不列入。
+// 測試會比對這份清單與 api/openapi.yaml（路徑、method、x-access）。
 func (c *Container) APIRoutes() []httpx.Route {
 	return nil
 }
 
-// HTTPHandler assembles the Gin engine: middlewares, API routes and infra routes.
+// HTTPHandler 組出 Gin engine：middleware、API 路由與基礎設施路由。
 func (c *Container) HTTPHandler() (http.Handler, *httpx.Health, error) {
 	ew := httpx.ErrorWriter{Logger: c.Logger}
 	engine := httpx.NewEngine(ew)
@@ -52,7 +56,7 @@ func (c *Container) HTTPHandler() (http.Handler, *httpx.Health, error) {
 	return engine, health, nil
 }
 
-// quietInfra skips access logs for probes and metrics scrapes.
+// quietInfra 讓健康檢查與 metrics 抓取不寫存取紀錄，避免 log 被洗版。
 func quietInfra(next httpx.Observer) httpx.Observer {
 	return func(r *http.Request, route string, status int, elapsed time.Duration) {
 		if r.URL.Path == "/livez" || r.URL.Path == "/readyz" || strings.HasPrefix(r.URL.Path, "/metrics") {

@@ -1,3 +1,6 @@
+// 用途：各環境（local、demo、production）的設定表，例如資料庫連線數、允許的前端網址、
+// 信任幾層代理、log 等級。要調整某個環境的設定就改這裡，不用改環境變數。
+
 package config
 
 import (
@@ -8,40 +11,39 @@ import (
 	"strings"
 )
 
-// siteDomain is the registrable domain shared by the frontend and the backend
-// (docs/framework/10 §5). It is a placeholder until the real domain is decided; the
-// reserved .invalid TLD makes sure nothing accidentally works against it.
+// siteDomain 是前後端共用的網域（docs/framework/10 §5）。
+// 正式網域決定前先用暫代值；.invalid 是保留的頂級網域，確保不會不小心連到真的網站。
 const siteDomain = "oneshort.invalid"
 
-// Environment holds the settings that differ per APP_ENV but rarely change. It lives in
-// the public repository, so it must never contain a secret (docs/framework/09 §1.2).
-// Every field needs a value for all three environments.
+// Environment 是依環境不同、但很少變動的設定。它放在公開的 repo 裡，
+// 所以絕不能放機密（docs/framework/09 §1.2）。每個欄位在三個環境都要有值。
 type Environment struct {
 	DB   DBSettings
 	HTTP HTTPSettings
 	Log  LogSettings
 }
 
-// DBSettings configures the PostgreSQL pool.
+// DBSettings 是 PostgreSQL 連線池的設定。
 type DBSettings struct {
-	// MaxConns is the pool size per process; the budget is in docs/framework/10 §3.4.
+	// MaxConns 是每個程序的連線池大小；總連線數預算見 docs/framework/10 §3.4。
 	MaxConns int32
 }
 
-// HTTPSettings configures the HTTP edge.
+// HTTPSettings 是 HTTP 對外入口的設定。
 type HTTPSettings struct {
-	// AllowedOrigins are the browser origins allowed by CORS and the Origin check.
+	// AllowedOrigins 是 CORS 與 Origin 檢查允許的前端網址（瀏覽器來源）。
 	AllowedOrigins []string
-	// TrustedProxyHops is how many proxies in front of the process append to
-	// X-Forwarded-For; 0 means the TCP peer address is the client (docs/framework/10 §5.1).
+	// TrustedProxyHops 是程式前面有幾層代理會在 X-Forwarded-For 加上位址；
+	// 0 代表直接連進來的 TCP 位址就是使用者（docs/framework/10 §5.1）。用來正確取得使用者 IP。
 	TrustedProxyHops int
 }
 
-// LogSettings configures slog.
+// LogSettings 是 log（slog）的設定。
 type LogSettings struct {
 	Level slog.Level
 }
 
+// environments 是各環境的設定表。
 var environments = map[Env]Environment{
 	EnvLocal: {
 		DB: DBSettings{MaxConns: 20},
@@ -60,8 +62,8 @@ var environments = map[Env]Environment{
 		Log: LogSettings{Level: slog.LevelInfo},
 	},
 	EnvProduction: {
-		// Sized for the default Supabase pool size of 15 (docs/framework/10 §3.4); update
-		// together with that table when the production plan is chosen.
+		// 依 Supabase 預設連線池大小 15 估算（docs/framework/10 §3.4）；
+		// 決定正式環境方案後要和該表一起更新。
 		DB: DBSettings{MaxConns: 8},
 		HTTP: HTTPSettings{
 			AllowedOrigins:   []string{"https://app." + siteDomain},
@@ -71,7 +73,7 @@ var environments = map[Env]Environment{
 	},
 }
 
-// Validate checks one environment entry.
+// Validate 檢查一組環境設定是否合理。
 func (e Environment) Validate(name Env) error {
 	var errs []error
 	if e.DB.MaxConns < 1 {
@@ -94,7 +96,7 @@ func (e Environment) Validate(name Env) error {
 	return nil
 }
 
-// validateOrigin accepts a bare scheme://host[:port] origin; only local may use http.
+// validateOrigin 只接受 scheme://host[:port] 形式的來源（不能帶路徑或結尾斜線）；只有 local 可以用 http。
 func validateOrigin(o string, name Env) error {
 	u, err := url.Parse(o)
 	if err != nil || u.Host == "" || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || strings.HasSuffix(o, "/") {

@@ -1,5 +1,7 @@
-// Package principal describes who is making a request. Only the session middleware
-// (and the WebSocket gateway) may put a Principal into a context.
+// Package principal 描述「是誰發出這個請求」（登入者）。
+//
+// 用途：handler 與用例用 principal.From(ctx) 取得目前的使用者，不能相信前端傳來的帳號 ID。
+// 只有 session middleware（與 WebSocket gateway）可以把 Principal 放進 context。
 package principal
 
 import (
@@ -8,49 +10,52 @@ import (
 	"github.com/google/uuid"
 )
 
-// Kind is the account kind of the caller.
+// Kind 是呼叫者的帳號種類。
 type Kind string
 
+// 帳號種類：匿名（未登入）、訪客、會員。
 const (
 	KindAnonymous Kind = ""
 	KindGuest     Kind = "GUEST"
 	KindMember    Kind = "MEMBER"
 )
 
-// Principal is the resolved caller. The zero value is an anonymous caller.
+// Principal 是解析後的呼叫者。零值代表匿名呼叫者。
 type Principal struct {
 	AccountID   uuid.UUID
 	Kind        Kind
-	CharacterID uuid.UUID // current character; may be zero for a member without characters
+	CharacterID uuid.UUID // 目前使用的角色；沒有角色的會員可能是零值
 	IsAdmin     bool
 	SessionID   uuid.UUID
 }
 
+// IsAnonymous、IsGuest、IsMember 判斷帳號種類。
 func (p Principal) IsAnonymous() bool { return p.Kind == KindAnonymous }
 func (p Principal) IsGuest() bool     { return p.Kind == KindGuest }
 func (p Principal) IsMember() bool    { return p.Kind == KindMember }
 
-// HasSession reports whether the caller is a guest or a member.
+// HasSession 回報呼叫者是否有身分（訪客或會員）。
 func (p Principal) HasSession() bool { return !p.IsAnonymous() }
 
+// ctxKey 是 Principal 在 context 裡的 key。
 type ctxKey struct{}
 
-// With returns a context carrying p.
+// With 回傳帶有 p 的 context。
 func With(ctx context.Context, p Principal) context.Context {
 	return context.WithValue(ctx, ctxKey{}, p)
 }
 
-// From returns the Principal in ctx, or an anonymous Principal.
+// From 回傳 ctx 裡的 Principal；沒有時回傳匿名的 Principal。
 func From(ctx context.Context) Principal {
 	p, _ := ctx.Value(ctxKey{}).(Principal)
 	return p
 }
 
-// Resolver turns a session cookie token into a Principal. identity implements it;
-// the composition root injects it into platform/httpx and platform/realtime.
+// Resolver 把 session cookie 的 token 轉成 Principal。由 identity 模組實作，
+// 組裝層（internal/app）把它注入 platform/httpx 與 platform/realtime。
 type Resolver interface {
-	// Resolve returns an anonymous Principal (and no error) for an unknown, expired or revoked token.
+	// Resolve 遇到不認得、過期或已撤銷的 token 時，回傳匿名 Principal（不回傳錯誤）。
 	Resolve(ctx context.Context, token string) (Principal, error)
-	// Touch records session activity (throttled by the implementation).
+	// Touch 記錄 session 有活動（實作會自行限制寫入頻率）。
 	Touch(ctx context.Context, sessionID uuid.UUID) error
 }

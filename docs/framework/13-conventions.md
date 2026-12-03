@@ -6,11 +6,16 @@
 
 | 對象 | 語言 |
 |---|---|
-| Go 識別字、程式碼註解、log 訊息 | 英文 |
+| Go 識別字、log 的欄位名（例如 `request_id`）、Go 的 error 字串（`fmt.Errorf`、`errors.New`） | 英文 |
+| 程式碼與設定檔的註解、log 訊息（slog 的 msg） | 台灣繁體中文（2026-12-03 Tian 決定，方便閱讀）；Go doc comment 仍以識別字名稱開頭，例如 `// Build 建立所有模組…` |
 | commit message、PR 標題 | type 與 scope 英文，描述與內文台灣繁體中文（見 §9） |
 | 給使用者看的錯誤訊息（`apperr` 的 Message）、OpenAPI 的 summary/description | 繁體中文（台灣用語） |
 | 請求驗證的欄位細節（`errors[].message`） | 英文技術說明（例如 `failed max=20`），前端不直接顯示 |
 | docs/、ADR、progress log、PR 內文 | 繁體中文 |
+
+每個手寫的程式碼與設定檔開頭都要有一段白話的用途說明：這個檔案做什麼、什麼時候會用到。
+Go 套件的第一個檔案寫在 `// Package xxx ...` doc comment 裡；同套件其他檔案寫在 `package` 之前、中間空一行（`// 用途：...`），避免變成套件說明。
+產生碼（`sqlcgen/`）與不能寫註解的格式（JSON、go.sum）除外；sqlc 會把 `db/queries` 的註解複製到產生碼，所以查詢註解也用中文。migration 的註解裡不能出現完整的 goose 標記文字（`+goose` 加指令），goose 會把它當成標記而解析失敗。
 
 ## 2. 檔案與型別放置
 

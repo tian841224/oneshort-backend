@@ -1,3 +1,5 @@
+// 用途：testkit 自己的單元測試，驗證假時鐘、錯誤碼比對、同時執行、回應比對文件與路由比對文件。
+
 package testkit_test
 
 import (
@@ -68,6 +70,7 @@ func TestRunConcurrently_RunsEveryCallAndKeepsOrder(t *testing.T) {
 	require.Greater(t, peak.Load(), int32(1), "calls must overlap")
 }
 
+// spec 是測試 MatchSpec 用的最小 OpenAPI 文件。
 const spec = `
 openapi: 3.0.3
 info: {title: t, version: "1"}
@@ -101,6 +104,7 @@ func TestMatchSpec_AcceptsConformingAndRejectsDriftingResponses(t *testing.T) {
 	require.Error(t, testkit.MatchSpec(doc, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v3/nope", nil), http.StatusOK, h, nil), "unknown route")
 }
 
+// routesSpec 是測試 RoutesDiff 用的 OpenAPI 文件。
 const routesSpec = `
 openapi: 3.0.3
 info: {title: t, version: "1"}

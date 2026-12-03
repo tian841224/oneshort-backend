@@ -1,8 +1,10 @@
+// 用途：平台層共用的錯誤碼與錯誤值（登入、權限、請求格式、限流、系統錯誤等）。
+
 package apperr
 
-// Platform-level error codes (scopes ACCESS, REQUEST, IDEMPOTENCY, SYSTEM).
-// Module codes live in each module's domain/errors.go.
-// Every code here must also appear in api/openapi.yaml ErrorCode (checked by scripts/archcheck).
+// 平台層錯誤碼（範圍 ACCESS、REQUEST、IDEMPOTENCY、SYSTEM）。
+// 各模組自己的錯誤碼放在該模組的 domain/errors.go。
+// 這裡的每個錯誤碼也必須出現在 api/openapi.yaml 的 ErrorCode（由 scripts/archcheck 檢查）。
 const (
 	CodeAccessSessionRequired = "ACCESS_SESSION_REQUIRED"
 	CodeAccessMemberRequired  = "ACCESS_MEMBER_REQUIRED"
@@ -22,7 +24,7 @@ const (
 	CodeSystemUnavailable   = "SYSTEM_UNAVAILABLE"
 )
 
-// Shared platform errors.
+// 平台層共用的錯誤值；訊息是給使用者看的台灣繁體中文。
 var (
 	ErrSessionRequired = Unauthenticated(CodeAccessSessionRequired, "請先登入或建立訪客身分")
 	ErrMemberRequired  = Forbidden(CodeAccessMemberRequired, "此功能僅限會員使用")

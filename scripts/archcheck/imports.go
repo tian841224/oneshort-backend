@@ -1,3 +1,6 @@
+// 用途：檢查套件之間的 import 規則（docs/framework/03 §1），例如 domain 不能 import 資料庫、
+// app 不能依賴 HTTP、模組之間只能透過對方的根套件溝通、只有特定層可以用 Gin。
+
 package main
 
 import (
@@ -10,14 +13,16 @@ import (
 	"strings"
 )
 
+// modulePath 是本專案的 Go module 路徑。
 const modulePath = "github.com/tian841224/oneshort-backend"
 
-// pkg is the subset of `go list -json` we need. Imports excludes test-only imports.
+// pkg 是 `go list -json` 輸出中需要的欄位。Imports 不含只有測試才 import 的套件。
 type pkg struct {
 	ImportPath string
 	Imports    []string
 }
 
+// listPackages 用 `go list` 列出專案所有套件與它們的 import。
 func listPackages(root string) ([]pkg, error) {
 	cmd := exec.CommandContext(context.Background(), "go", "list", "-json", "./...")
 	cmd.Dir = root
@@ -40,12 +45,11 @@ func listPackages(root string) ([]pkg, error) {
 	return pkgs, nil
 }
 
-// infra are internal top-level directories that are not business modules.
+// infra 是 internal/ 底下不是業務模組的目錄。
 var infra = map[string]bool{"app": true, "events": true, "platform": true, "kernel": true, "testkit": true}
 
-// classify returns (module, layer) for internal/<module>[/<layer>[/...]] packages.
-// layer is "" for the module root package and "ports" for app/ports, which has rules of
-// its own. ok is false for non-module packages.
+// classify 回傳 internal/<模組>[/<層>[/...]] 套件的（模組, 層）。
+// 模組根套件的層是 ""，app/ports 的層是 "ports"（它有自己的規則）。不是業務模組時 ok 為 false。
 func classify(path string) (module, layer string, ok bool) {
 	rest, found := strings.CutPrefix(path, modulePath+"/internal/")
 	if !found {
@@ -64,17 +68,19 @@ func classify(path string) (module, layer string, ok bool) {
 	return parts[0], parts[1], true
 }
 
+// isStd 回報是否為 Go 標準函式庫套件。
 func isStd(path string) bool {
 	first := strings.SplitN(path, "/", 2)[0]
 	return !strings.Contains(first, ".")
 }
 
+// internalPkg 回報 path 是否為 internal/<name> 或其子套件。
 func internalPkg(path, name string) bool {
 	p := modulePath + "/internal/" + name
 	return path == p || strings.HasPrefix(path, p+"/")
 }
 
-// checkImports applies the dependency table of docs/framework/03 §1 to direct imports.
+// checkImports 對所有直接 import 套用 docs/framework/03 §1 的依賴規則表。
 func checkImports(pkgs []pkg) []string {
 	var v []string
 	for _, p := range pkgs {
@@ -87,6 +93,7 @@ func checkImports(pkgs []pkg) []string {
 	return v
 }
 
+// importViolation 回傳 from import imp 違反的規則；沒違反時回傳空字串。
 func importViolation(from, imp string) string {
 	if internalPkg(imp, "testkit") && !internalPkg(from, "testkit") {
 		return "testkit is for *_test.go files only"
@@ -125,7 +132,7 @@ func importViolation(from, imp string) string {
 	own := impIsModule && impMod == mod
 	other := impIsModule && impMod != mod
 
-	// Rules shared by every layer except module: other modules only through their root.
+	// 除了 module 層以外的共同規則：其他模組只能透過它的根套件使用。
 	if other && impLayer != "" && layer != "module" {
 		return "other modules may only be imported through their root package (" + impMod + ")"
 	}
@@ -134,7 +141,7 @@ func importViolation(from, imp string) string {
 	}
 
 	switch layer {
-	case "": // root contract package
+	case "": // 模組根套件（對外公開的介面）
 		if own {
 			return "the module root package must not import its own sub-packages (import cycle)"
 		}
@@ -205,7 +212,7 @@ func importViolation(from, imp string) string {
 	case "module":
 		return ""
 	default:
-		// Extra sub-packages (e.g. adapters) follow the app rules until documented otherwise.
+		// 其他子套件（例如 adapters）在另有規定前比照 app 的規則。
 		if other {
 			return "other modules may only be imported through their root package"
 		}
@@ -213,8 +220,7 @@ func importViolation(from, imp string) string {
 	}
 }
 
-// allowOnly permits the standard library plus the listed paths (internal names are
-// relative to internal/).
+// allowOnly 只允許標準函式庫與列出的路徑（internal 套件名稱相對於 internal/）。
 func allowOnly(imp string, allowed ...string) string {
 	if isStd(imp) {
 		return ""
@@ -233,10 +239,12 @@ func allowOnly(imp string, allowed ...string) string {
 	return "not in the allowed import list"
 }
 
+// isGin 回報是否為 Gin 套件。
 func isGin(path string) bool {
 	return path == "github.com/gin-gonic/gin" || strings.HasPrefix(path, "github.com/gin-gonic/gin/")
 }
 
+// mayUseGin 回報 from 是否可以使用 Gin（httpapi、platform/httpx、組裝層、scripts）。
 func mayUseGin(from string) bool {
 	if internalPkg(from, "app") || internalPkg(from, "testkit") || internalPkg(from, "platform/httpx") ||
 		strings.HasPrefix(from, modulePath+"/scripts/") {

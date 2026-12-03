@@ -1,3 +1,5 @@
+// 用途：httpx 的單元測試，驗證路由比對、請求驗證、權限等級、CORS、錯誤隱藏、panic 復原、健康檢查與安全性標頭。
+
 package httpx_test
 
 import (
@@ -21,8 +23,10 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
 
+// quiet 是丟掉所有輸出的 logger，避免測試輸出雜訊。
 var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
 
+// createThing 與 listThings 是測試用的 request struct。
 type createThing struct {
 	Name string               `json:"name" binding:"required,max=3"`
 	Note opt.Optional[string] `json:"note"`
@@ -32,7 +36,7 @@ type listThings struct {
 	Limit *int `form:"limit" binding:"omitempty,min=1,max=100"`
 }
 
-// newServer mounts three test routes the way internal/app does, with p as the caller.
+// newServer 用和 internal/app 相同的方式掛上三個測試路由，並以 p 當作呼叫者。
 func newServer(t *testing.T, p principal.Principal) http.Handler {
 	t.Helper()
 	ew := httpx.ErrorWriter{Logger: quiet}
@@ -68,6 +72,7 @@ func newServer(t *testing.T, p principal.Principal) http.Handler {
 	return e
 }
 
+// decodeProblem 解析 problem+json 錯誤回應。
 func decodeProblem(t *testing.T, rec *httptest.ResponseRecorder) httpx.Problem {
 	t.Helper()
 	require.Equal(t, "application/problem+json", rec.Header().Get("Content-Type"))
@@ -76,6 +81,7 @@ func decodeProblem(t *testing.T, rec *httptest.ResponseRecorder) httpx.Problem {
 	return p
 }
 
+// postJSON 建立 POST /api/v3/things 的 JSON 請求。
 func postJSON(t *testing.T, body string) *http.Request {
 	t.Helper()
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v3/things", strings.NewReader(body))
@@ -165,7 +171,7 @@ func TestBind_ReportsBodyTooLarge(t *testing.T) {
 
 	req := postJSON(t, `{"name":"abc","note":"`+strings.Repeat("x", 64)+`"}`)
 	req.URL.Path = "/things"
-	req.ContentLength = -1 // unknown length: the limit is hit while reading
+	req.ContentLength = -1 // 長度未知：讀取時才會超過上限
 	rec := httptest.NewRecorder()
 	e.ServeHTTP(rec, req)
 
@@ -286,7 +292,7 @@ func TestSecurityHeaders_SetOnEveryResponse(t *testing.T) {
 	}
 }
 
-// withRoute serves GET and POST /api/v3/things through mw and then h.
+// withRoute 讓 GET 與 POST /api/v3/things 先經過 mw 再交給 h。
 func withRoute(mw, h gin.HandlerFunc) http.Handler {
 	e := httpx.NewEngine(httpx.ErrorWriter{Logger: quiet})
 	e.Use(mw)

@@ -1,3 +1,6 @@
+// 用途：開發工具（例如 sqlc）專用的 Go module，和正式程式的相依套件分開，
+// 避免工具的套件被編進執行檔。用 `go tool -modfile=tools/go.mod <工具>` 執行（見 Makefile）。
+
 module github.com/tian841224/oneshort-backend/tools
 
 go 1.27.4

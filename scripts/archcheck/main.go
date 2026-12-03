@@ -1,9 +1,12 @@
-// Command archcheck enforces the architecture rules that the compiler and golangci-lint
-// cannot express (docs/framework/08 §5). Run from the repository root:
+// Command archcheck 檢查編譯器與 golangci-lint 無法表達的架構規則（docs/framework/08 §5）。
+//
+// 用途：防止程式碼放錯層或違反專案慣例，例如 domain 層 import 資料庫套件、
+// 模組直接讀別的模組的資料表、錯誤碼沒登記在 API 文件、migration 命名不合規。
+// `make lint` 與 CI 都會執行。在 repo 根目錄執行：
 //
 //	go run ./scripts/archcheck
 //
-// It exits 1 and lists every violation. Each check lives in its own file with tests.
+// 有違規時以結束碼 1 結束並列出所有違規。每項檢查各自放在一個檔案，並附有測試。
 package main
 
 import (
@@ -12,6 +15,7 @@ import (
 	"sort"
 )
 
+// main 依序執行所有檢查，彙整違規並輸出。
 func main() {
 	root, err := os.Getwd()
 	if err != nil {
@@ -57,6 +61,7 @@ func main() {
 	os.Exit(1)
 }
 
+// fail 輸出無法完成檢查的錯誤（例如讀不到檔案），以結束碼 2 結束。
 func fail(err error) {
 	_, _ = fmt.Fprintln(os.Stderr, "archcheck:", err)
 	os.Exit(2)

@@ -1,8 +1,11 @@
-# gitleaks configuration (docs/framework/12 §2.1). Uses the default rules; every
-# allowlist entry needs a reason.
+# 用途：gitleaks 的設定。gitleaks 會掃描 commit 內容，找出不小心提交的密碼、金鑰、token。
+# 什麼時候會用到：CI 的 secrets 工作會用它（見 .github/workflows/ci.yml）。
+# 這裡沿用 gitleaks 內建規則，只把「確定不是機密」的字串加進白名單；
+# 每一筆白名單都要寫理由（docs/framework/12 §2.1）。
 [extend]
 useDefault = true
 
+# 本機開發與 CI 用的資料庫帳密（oneshort:oneshort@localhost），公開在文件中，不是機密
 [[allowlists]]
 description = "Documented local development and CI database credentials (oneshort:oneshort on localhost), not secrets"
 regexes = ['''postgres://oneshort:oneshort@localhost:54329/''']

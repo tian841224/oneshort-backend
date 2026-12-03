@@ -1,3 +1,6 @@
+// 用途：Go module 設定，列出本專案的模組路徑、Go 版本與相依套件。
+// 新增或升級套件用 `go get`，不要手動改版本號；Dependabot 會每週開 PR 更新。
+
 module github.com/tian841224/oneshort-backend
 
 go 1.27.4
