@@ -24,7 +24,7 @@ description: 在本機啟動 OneShort Server 開發環境時使用：啟動 Post
   export ONESHORT_TEST_POSTGRES_URL='postgres://oneshort:oneshort@localhost:54329/postgres?sslmode=disable'
   ```
 
-  Phase 2 起 Redis 測試另外設 `ONESHORT_TEST_REDIS_URL`。
+  Redis 測試（Phase 1 起）另外設 `ONESHORT_TEST_REDIS_URL`（預設 `redis://localhost:6379/0`）。沒有 Docker 時可直接跑 `redis-server --port 6379 --save "" --appendonly no --daemonize yes`。
 
 ## 3. 建立資料並啟動服務
 

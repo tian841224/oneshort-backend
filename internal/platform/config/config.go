@@ -49,6 +49,7 @@ type Config struct {
 
 	// 連線字串與機密（docs/framework/09 §1.1）。
 	DBURL              string `env:"DB_URL,required"`
+	RedisURL           string `env:"REDIS_URL,required"`
 	MetricsBearerToken string `env:"METRICS_BEARER_TOKEN"`
 
 	// Environment 是依 APP_ENV 從設定表（environments.go）選出的那一組設定。
@@ -87,6 +88,9 @@ func (c Config) Validate() error {
 	if err := validateDBURL(c.DBURL); err != nil {
 		errs = append(errs, err)
 	}
+	if err := validateRedisURL(c.RedisURL); err != nil {
+		errs = append(errs, err)
+	}
 	if !c.AppEnv.IsLocal() && c.MetricsBearerToken == "" {
 		errs = append(errs, errors.New("METRICS_BEARER_TOKEN is required outside local"))
 	}
@@ -109,6 +113,16 @@ func validateDBURL(raw string) error {
 	return nil
 }
 
+// validateRedisURL 檢查 REDIS_URL 是否為有主機名稱的 redis:// 或 rediss://（TLS）網址。
+func validateRedisURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "redis" && u.Scheme != "rediss") || u.Host == "" {
+		// 錯誤訊息不能帶出網址本身，因為裡面可能有密碼。
+		return errors.New("REDIS_URL must be a redis:// or rediss:// URL with a host")
+	}
+	return nil
+}
+
 // SlogLevel 回傳設定的 log 等級。
 func (c Config) SlogLevel() slog.Level { return c.Environment.Log.Level }
 
@@ -117,6 +131,7 @@ func (c Config) LogValue() slog.Value {
 	return slog.GroupValue(
 		slog.String("app_env", string(c.AppEnv)),
 		slog.String("db_url", "[redacted]"),
+		slog.String("redis_url", "[redacted]"),
 		slog.Bool("metrics_token_set", c.MetricsBearerToken != ""),
 		slog.Int("db_max_conns", int(c.Environment.DB.MaxConns)),
 		slog.String("http_allowed_origins", strings.Join(c.Environment.HTTP.AllowedOrigins, ",")),

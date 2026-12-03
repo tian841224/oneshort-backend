@@ -14,6 +14,7 @@ const (
 	CodeRequestNotFound         = "REQUEST_NOT_FOUND"
 	CodeRequestMethodNotAllowed = "REQUEST_METHOD_NOT_ALLOWED"
 	CodeRequestBodyTooLarge     = "REQUEST_BODY_TOO_LARGE"
+	CodeRequestRateLimited      = "REQUEST_RATE_LIMITED"
 
 	CodeSystemInternalError = "SYSTEM_INTERNAL_ERROR"
 )
@@ -29,6 +30,7 @@ var (
 	ErrRouteNotFound    = NotFound(CodeRequestNotFound, "找不到這個 API")
 	ErrMethodNotAllowed = newErr(KindMethodNotAllowed, CodeRequestMethodNotAllowed, "不支援這個 HTTP 方法")
 	ErrBodyTooLarge     = TooLarge(CodeRequestBodyTooLarge, "請求內容過大")
+	ErrRateLimited      = newErr(KindRateLimited, CodeRequestRateLimited, "請求太頻繁，請稍後再試")
 
 	ErrInternal = newErr(KindInternal, CodeSystemInternalError, "系統發生錯誤，請稍後再試")
 )

@@ -1,0 +1,54 @@
+// 用途：限流類別表，是各類別數值的唯一定義（docs/framework/07 §6）。
+// 數值是程式常數，不做成環境變數；要調整就改這裡並走 review。
+
+package ratelimit
+
+import "time"
+
+// Class 是限流類別。HTTP 路由在 httpx.Route.RateLimit 宣告；沒宣告時 GET 用 Query、其他用 Write。
+type Class string
+
+// HTTP 路由使用的限流類別（docs/framework/07 §6 的表）。
+// party_password（只計失敗次數）、chat_*、ws_anonymous 的計算方式不同，隨各自的階段加入。
+const (
+	Query       Class = "query"        // 一般讀取
+	Write       Class = "write"        // 一般寫入
+	Login       Class = "login"        // 快速登入、Discord callback（依 IP）
+	GuestCreate Class = "guest_create" // POST /guest-sessions（依 IP）
+	BugReport   Class = "bug_report"   // POST /bug-reports（依 IP）
+)
+
+// Rule 是一條 GCRA 規則：平均每 Period 允許 Limit 次，連續最多可以一次用掉 Burst 次。
+type Rule struct {
+	Limit  int
+	Period time.Duration
+	Burst  int
+}
+
+// interval 是兩次請求之間的平均間隔（GCRA 的 emission interval）。
+func (r Rule) interval() time.Duration { return r.Period / time.Duration(r.Limit) }
+
+// spec 是一個類別的設定：所有規則都通過才放行；byIP 為 true 時不論有沒有 session 都以 IP 計算
+// （訪客帳號很便宜，不能讓每個訪客各有一份額度）。
+type spec struct {
+	rules []Rule
+	byIP  bool
+}
+
+// classes 是限流類別表。
+var classes = map[Class]spec{
+	Query:       {rules: []Rule{{Limit: 100, Period: time.Minute, Burst: 100}}},
+	Write:       {rules: []Rule{{Limit: 20, Period: time.Minute, Burst: 20}}},
+	Login:       {rules: []Rule{{Limit: 5, Period: time.Minute, Burst: 5}}, byIP: true},
+	GuestCreate: {rules: []Rule{{Limit: 20, Period: time.Hour, Burst: 20}, {Limit: 1, Period: 10 * time.Second, Burst: 1}}, byIP: true},
+	BugReport:   {rules: []Rule{{Limit: 3, Period: time.Minute, Burst: 3}}, byIP: true},
+}
+
+// Valid 回報 c 是否是表中的類別。
+func (c Class) Valid() bool {
+	_, ok := classes[c]
+	return ok
+}
+
+// ByIP 回報這個類別是否一律以來源 IP 計算。
+func (c Class) ByIP() bool { return classes[c].byIP }

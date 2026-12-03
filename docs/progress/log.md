@@ -216,3 +216,22 @@
 - **測試結果**：`actionlint` v1.7.12、`zizmor`（離線、high 以上）無發現；部署本身要等 Tian 設定好 GitHub environment 與 Render 服務後實測。
 - **未完成／已知限制**：0.9 其餘項目（自訂網域、catalog、TrustedProxyHops 與連線預算實測、Synthetic Monitoring）未做；Supabase session pooler 是否接受啟動參數 `statement_timeout` 需在第一次部署時確認。
 - **做了哪些小型決定（已寫進文件）**：Render Health Check 用 `/livez`（Supabase 暫停時不會讓 Render 判定服務掛掉）；Render 服務以 Dashboard 手動設定，不寫 Blueprint。
+
+## 2026-12-03 — 1.1 platform：redisx、ratelimit、限流中介層（含自訂網域）
+
+- **分支／PR**：`claude/project-thread-drgnfl` → `develop`
+- **完成**：
+  - `platform/redisx`：依 `REDIS_URL` 建立 go-redis client（連線 1 秒、讀寫 500ms 逾時），啟動時不實際連線；`redis_available` 指標每 15 秒 ping 一次（`Metrics.WatchRedis`，和 `WatchPostgres` 共用 `watch`）。
+  - `platform/ratelimit`：GCRA，Redis Lua 腳本一次判斷一個類別的所有規則、全部通過才扣額度；Redis 出錯時退回單機記憶體，5 秒內不再試 Redis；限流類別表 `query`、`write`、`login`、`guest_create`、`bug_report`（framework/07 §6）；指標 `ratelimit_rejected_total{class}`、`ratelimit_fallback_total`。
+  - `platform/httpx`：`Route.RateLimit`；`Mount` 改收 `MountOptions{Errors, Limiter, TrustedProxyHops}`，限流在存取等級檢查之後套用；429 `REQUEST_RATE_LIMITED` 附 `Retry-After`；`apperr.KindRateLimited`。
+  - `config`：`REDIS_URL` 必填（`redis://` 或 `rediss://`，錯誤訊息不帶網址）；`testkit.NewRedis`（`ONESHORT_TEST_REDIS_URL`）；CI 加 Redis service container。
+  - 自訂網域：Tian 提供 `tian1224.com` 並選定 `oneshort-` 前綴（Demo 前端 `oneshort-demo`、後端 `oneshort-demo-api`；正式 `oneshort`、`oneshort-api`）。`siteDomain` 與各環境 `AllowedOrigins` 已改，framework/09、10、ADR-DRAFT-08、README 同步。
+- **測試結果**：`go run ./scripts/archcheck`、golangci-lint v2.15.0、`go test ./...`、`go test -race -tags integration ./...`（本機 PostgreSQL 16 + Redis）、`go build ./cmd/oneshort` 全數通過。
+- **未完成／已知限制**：
+  - Demo 部署前要在 Render 建 Key Value 並把內部連線字串設成 `REDIS_URL`，否則新版啟動失敗；正式的 `.env.production` 也要加 `REDIS_URL=redis://redis:6379/0`。
+  - 目前 `APIRoutes()` 沒有路由，限流要到 1.3 才有實際作用的端點。
+  - Makefile 的 `db-start`／`db-stop` 指向的 `scripts/local-postgres.sh` 已在 91676ee 被刪除，本次未處理。
+- **做了哪些小型決定（已寫進文件）**：
+  - 限流時間來自注入的 clock，不用 Redis `TIME`；key 為 `rl:{<類別>:<對象>}:<規則序號>`，對象是 `a:<account_id>` 或 `ip:<IP key>`（framework/07 §6）。
+  - Redis 測試共用同一個 Redis，每個測試的 key 帶隨機值、不得清空整個 Redis（framework/08 §3）；Redis 掛掉的情境用連不上的位址測試，不用 mock。
+- **下一步**：1.2 identity schema migration 與 `kernel/level`。

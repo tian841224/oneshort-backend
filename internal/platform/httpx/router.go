@@ -1,5 +1,5 @@
-// 用途：定義 API 路由（Route）與權限等級（public／session／member／admin），
-// 把各模組的路由掛到 Gin 上，並在執行 handler 前先檢查權限。
+// 用途：定義 API 路由（Route）、權限等級（public／session／member／admin）與限流類別，
+// 把各模組的路由掛到 Gin 上，並在執行 handler 前依序檢查權限、套用限流。
 
 package httpx
 
@@ -10,6 +10,7 @@ import (
 
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
+	"github.com/tian841224/oneshort-backend/internal/platform/ratelimit"
 )
 
 // Access 是路由的粗略權限等級。每個路由都必須宣告，未填或非法值會在啟動時失敗。
@@ -28,11 +29,20 @@ const (
 type HandlerFunc func(c *gin.Context) error
 
 // Route 是一個 API。Path 用 Gin 的寫法、相對於 API 前綴，例如 "/parties/:partyId"。
+// RateLimit 是限流類別（docs/framework/07 §6）；不填時 GET、HEAD 用 query，其他用 write。
 type Route struct {
-	Method  string
-	Path    string
-	Access  Access
-	Handler HandlerFunc
+	Method    string
+	Path      string
+	Access    Access
+	RateLimit ratelimit.Class
+	Handler   HandlerFunc
+}
+
+// MountOptions 是 Mount 需要的共用元件。
+type MountOptions struct {
+	Errors           ErrorWriter
+	Limiter          RateLimiter
+	TrustedProxyHops int // 用來取得來源 IP（環境設定 HTTP.TrustedProxyHops）
 }
 
 // NewEngine 回傳設定好的 Gin engine：404／405 也回 problem+json，不輸出除錯訊息。
@@ -50,8 +60,13 @@ func NewEngine(ew ErrorWriter) *gin.Engine {
 	return e
 }
 
-// Mount 把路由註冊到 group。每個路由先檢查權限等級，再執行 handler，並輸出 handler 回傳的錯誤。
-func Mount(group gin.IRoutes, ew ErrorWriter, routes []Route) error {
+// Mount 把路由註冊到 group。每個路由依序檢查權限等級、套用限流，再執行 handler，
+// 並輸出 handler 回傳的錯誤。權限等級或限流類別不合法時回傳錯誤（啟動失敗）。
+func Mount(group gin.IRoutes, opts MountOptions, routes []Route) error {
+	if opts.Limiter == nil {
+		return fmt.Errorf("httpx: Mount requires a rate limiter")
+	}
+	ew := opts.Errors
 	for _, rt := range routes {
 		if err := validAccess(rt.Access); err != nil {
 			return fmt.Errorf("httpx: %s %s: %w", rt.Method, rt.Path, err)
@@ -59,7 +74,15 @@ func Mount(group gin.IRoutes, ew ErrorWriter, routes []Route) error {
 		if rt.Handler == nil {
 			return fmt.Errorf("httpx: %s %s: nil handler", rt.Method, rt.Path)
 		}
-		group.Handle(rt.Method, rt.Path, requireAccess(rt.Access, ew), handle(rt.Handler, ew))
+		class := rateLimitClass(rt)
+		if !class.Valid() {
+			return fmt.Errorf("httpx: %s %s: unknown rate limit class %q", rt.Method, rt.Path, class)
+		}
+		group.Handle(rt.Method, rt.Path,
+			requireAccess(rt.Access, ew),
+			rateLimit(class, opts),
+			handle(rt.Handler, ew),
+		)
 	}
 	return nil
 }

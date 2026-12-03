@@ -13,6 +13,7 @@ import (
 
 	"github.com/tian841224/oneshort-backend/internal/platform/config"
 	"github.com/tian841224/oneshort-backend/internal/platform/observability"
+	"github.com/tian841224/oneshort-backend/internal/platform/redisx"
 	"github.com/tian841224/oneshort-backend/internal/platform/scheduler"
 )
 
@@ -75,6 +76,11 @@ func (c *Container) RunAll(ctx context.Context) error {
 // watchPostgres 在 ctx 存活期間定期更新 postgres_available 指標（資料庫是否連得上）。
 func (c *Container) watchPostgres(ctx context.Context) {
 	go c.Metrics.WatchPostgres(ctx, observability.PostgresPingInterval, c.Pool.Ping)
+}
+
+// watchRedis 在 ctx 存活期間定期更新 redis_available 指標（Redis 是否連得上）。
+func (c *Container) watchRedis(ctx context.Context) {
+	go c.Metrics.WatchRedis(ctx, observability.RedisPingInterval, redisx.Ping(c.Redis))
 }
 
 func (c *Container) newScheduler() (*scheduler.Scheduler, error) {

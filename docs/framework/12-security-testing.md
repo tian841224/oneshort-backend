@@ -103,7 +103,7 @@ rules:
 | 測試 | 做法 | 新增 operation 時 |
 |---|---|---|
 | **存取矩陣** `TestAccessMatrix` | 讀 `Container.APIRoutes()`，對每個路由依 `Access` 用 `Anon`、`GuestA`、`MemberA`、`Admin` 各打一次（路徑參數用 fixture 建好的資源 ID、body 用最小合法值），斷言：`public` 不檢查；`session` 時 `Anon` 得 401；`member` 時 `GuestA` 得 403 `ACCESS_MEMBER_REQUIRED`；`admin` 時非管理員得 403 `ACCESS_ADMIN_REQUIRED` | 自動涵蓋，不用寫程式 |
-| **文件完整性** `TestEveryOperationDeclaresAccess` | 每個 operation 都有 `x-access`（程式碼端的 `Access` 由 `httpx.Mount` 強制必填）；登入類 operation（`/auth/*`、`/guest-sessions`、`/bug-reports`）都有 `x-rate-limit` | 漏標即失敗 |
+| **文件完整性** `TestEveryOperationDeclaresAccess` | 每個 operation 都有 `x-access`（程式碼端的 `Access` 由 `httpx.Mount` 強制必填）；登入類 operation（`/auth/*`、`/guest-sessions`、`/bug-reports`）都有宣告限流類別（`httpx.Route.RateLimit`） | 漏標即失敗 |
 | **IDOR 登記檢查** `TestEveryResourceOperationHasIDORCase` | 每個帶路徑參數、`x-access` 不是 `public` 的 operation，都必須在 `abuse.IDORCases` 登記一個情境（誰建立資源、誰來存取、預期 404 或 403） | 沒登記即失敗，強迫寫 IDOR 測試 |
 | **Origin 檢查** `TestUnsafeMethodsRequireOrigin` | 對每個 POST／PUT／PATCH／DELETE operation：不帶 `Origin`、帶非白名單 `Origin`，斷言 403 `ACCESS_ORIGIN_REJECTED` | 自動涵蓋 |
 
@@ -185,7 +185,7 @@ AI agent 開任何 PR 之前，**必須**先在 Claude Code 執行 `/security-re
   - 子資源查詢必須同時以父資源 ID 篩選；
   - 交易 callback 內（含間接呼叫）不得呼叫 Redis、HTTP；
   - 不得信任客戶端傳來的 account ID、character ID；
-  - 新路由的 `Access`（`x-access`）、`x-rate-limit` 是否合理，request struct 是否以 `binding` tag 驗證每個欄位；
+  - 新路由的 `Access`、限流類別（`RateLimit`）是否合理，request struct 是否以 `binding` tag 驗證每個欄位；
   - GUILD 資料不得送到公開房間；即時房間授權是否在資格消失時撤銷；
   - 「存在但無權看」應回 404；
   - 機密、個資不得出現在日誌、錯誤、事件 payload。
