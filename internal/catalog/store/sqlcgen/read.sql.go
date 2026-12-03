@@ -12,7 +12,7 @@ import (
 )
 
 const findMap = `-- name: FindMap :one
-SELECT id, game_map_id, code, region, name, is_hidden, sort_order
+SELECT id, game_map_id, code, region, name, sort_order
 FROM catalog.maps
 WHERE id = $1
 `
@@ -26,14 +26,13 @@ func (q *Queries) FindMap(ctx context.Context, id int32) (CatalogMap, error) {
 		&i.Code,
 		&i.Region,
 		&i.Name,
-		&i.IsHidden,
 		&i.SortOrder,
 	)
 	return i, err
 }
 
 const findMapByName = `-- name: FindMapByName :one
-SELECT id, game_map_id, code, region, name, is_hidden, sort_order
+SELECT id, game_map_id, code, region, name, sort_order
 FROM catalog.maps
 WHERE name = $1
 ORDER BY sort_order, id
@@ -50,7 +49,6 @@ func (q *Queries) FindMapByName(ctx context.Context, name string) (CatalogMap, e
 		&i.Code,
 		&i.Region,
 		&i.Name,
-		&i.IsHidden,
 		&i.SortOrder,
 	)
 	return i, err
@@ -167,7 +165,7 @@ func (q *Queries) ListJobClasses(ctx context.Context) ([]CatalogJobClass, error)
 
 const listMaps = `-- name: ListMaps :many
 
-SELECT id, game_map_id, code, region, name, is_hidden, sort_order
+SELECT id, game_map_id, code, region, name, sort_order
 FROM catalog.maps
 ORDER BY sort_order, id
 `
@@ -189,7 +187,6 @@ func (q *Queries) ListMaps(ctx context.Context) ([]CatalogMap, error) {
 			&i.Code,
 			&i.Region,
 			&i.Name,
-			&i.IsHidden,
 			&i.SortOrder,
 		); err != nil {
 			return nil, err

@@ -77,7 +77,7 @@ func TestListQueries_OrderAndFilter(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, maps, 828)
 	require.Equal(t, app.MapView{ID: 1001, Code: "01001", Region: "楓之島", Name: "大菇菇"}, maps[0])
-	require.True(t, maps[len(maps)-1].IsHidden, "隱藏地圖排在最後")
+	require.Equal(t, "隱藏地圖", maps[len(maps)-1].Region, "隱藏地圖照常列出，排在最後")
 
 	all, err := svc.ListRaidTargets(ctx, app.ListRaidTargetsInput{})
 	require.NoError(t, err)

@@ -9,7 +9,7 @@
 - 唯讀，不提供寫入 API。**migration 只建表；資料**來自 repo 內的 `db/catalog/*.json`（依 [docs/catalog/](../catalog/README.md) 的清單產生），由冪等的 `oneshort seed-catalog`（upsert）寫入，部署流程每次執行。
 - 公開 view：`maps_v`、`raid_targets_v`、`job_classes_v`。
 - API：`GET /catalog/maps`、`GET /catalog/raid-targets`、`GET /catalog/job-classes`（公開，`Cache-Control: public, max-age=300`，一次回傳全部、`next_cursor` 永遠是 null）。
-  - `maps`：回傳全部地圖（含隱藏地圖地區），欄位 `id, code, region, name, is_hidden`，依 `sort_order` 排序。
+  - `maps`：回傳全部地圖，欄位 `id, code, region, name`，依 `sort_order` 排序。「隱藏地圖」只是入口隱藏的一般地圖，由 `region` 標示，不做特別處理。
   - `raid-targets`：只回傳 `is_enabled` 的目標，可用 `?kind=BOSS|GROUP` 篩選，欄位 `id, kind, name, sort_order`，依種類、`sort_order` 排序。
   - `job-classes`：欄位 `id, name`，依 `id` 排序。
 - 職業 ID 與「職業 OR 條件」的比對邏輯放在 `internal/kernel/jobclass`，供 party 與 guild 共用。

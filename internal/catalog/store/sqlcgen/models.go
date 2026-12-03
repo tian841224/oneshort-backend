@@ -26,7 +26,6 @@ type CatalogMap struct {
 	Code      string
 	Region    string
 	Name      string
-	IsHidden  bool
 	SortOrder int32
 }
 
@@ -36,7 +35,6 @@ type CatalogMapsV struct {
 	Code      string
 	Region    string
 	Name      string
-	IsHidden  bool
 	SortOrder int32
 }
 

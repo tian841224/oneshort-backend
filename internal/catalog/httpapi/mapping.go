@@ -14,11 +14,10 @@ type listRaidTargetsQuery struct {
 }
 
 type mapItem struct {
-	ID       int32  `json:"id"`
-	Code     string `json:"code"`
-	Region   string `json:"region"`
-	Name     string `json:"name"`
-	IsHidden bool   `json:"is_hidden"`
+	ID     int32  `json:"id"`
+	Code   string `json:"code"`
+	Region string `json:"region"`
+	Name   string `json:"name"`
 }
 
 type raidTargetItem struct {
@@ -46,7 +45,7 @@ func listRaidTargetsInputFrom(q listRaidTargetsQuery) app.ListRaidTargetsInput {
 func toMapList(maps []app.MapView) list[mapItem] {
 	items := make([]mapItem, len(maps))
 	for i, m := range maps {
-		items[i] = mapItem{ID: m.ID, Code: m.Code, Region: m.Region, Name: m.Name, IsHidden: m.IsHidden}
+		items[i] = mapItem{ID: m.ID, Code: m.Code, Region: m.Region, Name: m.Name}
 	}
 	return list[mapItem]{Items: items}
 }

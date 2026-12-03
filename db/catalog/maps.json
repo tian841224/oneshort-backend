@@ -5,7 +5,6 @@
     "code": "01001",
     "region": "楓之島",
     "name": "大菇菇",
-    "is_hidden": false,
     "sort_order": 1001
   },
   {
@@ -14,7 +13,6 @@
     "code": "01002",
     "region": "楓之島",
     "name": "小嫩寶",
-    "is_hidden": false,
     "sort_order": 1002
   },
   {
@@ -23,7 +21,6 @@
     "code": "01003",
     "region": "楓之島",
     "name": "冒險者修練場１",
-    "is_hidden": false,
     "sort_order": 1003
   },
   {
@@ -32,7 +29,6 @@
     "code": "01004",
     "region": "楓之島",
     "name": "冒險者修練場2",
-    "is_hidden": false,
     "sort_order": 1004
   },
   {
@@ -41,7 +37,6 @@
     "code": "01005",
     "region": "楓之島",
     "name": "冒險者修練場3",
-    "is_hidden": false,
     "sort_order": 1005
   },
   {
@@ -50,7 +45,6 @@
     "code": "01006",
     "region": "楓之島",
     "name": "冒險者修練場4",
-    "is_hidden": false,
     "sort_order": 1006
   },
   {
@@ -59,7 +53,6 @@
     "code": "01007",
     "region": "楓之島",
     "name": "冒險者修練場入口",
-    "is_hidden": false,
     "sort_order": 1007
   },
   {
@@ -68,7 +61,6 @@
     "code": "01008",
     "region": "楓之島",
     "name": "草叢狩獵場Ⅰ",
-    "is_hidden": false,
     "sort_order": 1008
   },
   {
@@ -77,7 +69,6 @@
     "code": "01009",
     "region": "楓之島",
     "name": "草叢狩獵場Ⅱ",
-    "is_hidden": false,
     "sort_order": 1009
   },
   {
@@ -86,7 +77,6 @@
     "code": "01010",
     "region": "楓之島",
     "name": "訓練所下層",
-    "is_hidden": false,
     "sort_order": 1010
   },
   {
@@ -95,7 +85,6 @@
     "code": "01011",
     "region": "楓之島",
     "name": "番茄園",
-    "is_hidden": false,
     "sort_order": 1011
   },
   {
@@ -104,7 +93,6 @@
     "code": "01012",
     "region": "楓之島",
     "name": "楓之港西郊平原",
-    "is_hidden": false,
     "sort_order": 1012
   },
   {
@@ -113,7 +101,6 @@
     "code": "01013",
     "region": "楓之島",
     "name": "嫩寶花園",
-    "is_hidden": false,
     "sort_order": 1013
   },
   {
@@ -122,7 +109,6 @@
     "code": "01014",
     "region": "楓之島",
     "name": "嫩寶狩獵場Ⅱ",
-    "is_hidden": false,
     "sort_order": 1014
   },
   {
@@ -131,7 +117,6 @@
     "code": "01015",
     "region": "楓之島",
     "name": "嫩寶狩獵場Ⅲ",
-    "is_hidden": false,
     "sort_order": 1015
   },
   {
@@ -140,7 +125,6 @@
     "code": "02001",
     "region": "維多利亞",
     "name": "三叉路",
-    "is_hidden": false,
     "sort_order": 2001
   },
   {
@@ -149,7 +133,6 @@
     "code": "02002",
     "region": "維多利亞",
     "name": "三號線2號車庫",
-    "is_hidden": false,
     "sort_order": 2002
   },
   {
@@ -158,7 +141,6 @@
     "code": "02003",
     "region": "維多利亞",
     "name": "三號線3號車庫",
-    "is_hidden": false,
     "sort_order": 2003
   },
   {
@@ -167,7 +149,6 @@
     "code": "02004",
     "region": "維多利亞",
     "name": "三號線一號地區B1",
-    "is_hidden": false,
     "sort_order": 2004
   },
   {
@@ -176,7 +157,6 @@
     "code": "02005",
     "region": "維多利亞",
     "name": "三號線一號地區B2",
-    "is_hidden": false,
     "sort_order": 2005
   },
   {
@@ -185,7 +165,6 @@
     "code": "02006",
     "region": "維多利亞",
     "name": "三號線三號地區B1",
-    "is_hidden": false,
     "sort_order": 2006
   },
   {
@@ -194,7 +173,6 @@
     "code": "02007",
     "region": "維多利亞",
     "name": "大木林Ⅰ",
-    "is_hidden": false,
     "sort_order": 2007
   },
   {
@@ -203,7 +181,6 @@
     "code": "02008",
     "region": "維多利亞",
     "name": "大木林Ⅱ",
-    "is_hidden": false,
     "sort_order": 2008
   },
   {
@@ -212,7 +189,6 @@
     "code": "02009",
     "region": "維多利亞",
     "name": "大木林Ⅲ",
-    "is_hidden": false,
     "sort_order": 2009
   },
   {
@@ -221,7 +197,6 @@
     "code": "02010",
     "region": "維多利亞",
     "name": "弓箭手2轉考驗場",
-    "is_hidden": false,
     "sort_order": 2010
   },
   {
@@ -230,7 +205,6 @@
     "code": "02011",
     "region": "維多利亞",
     "name": "弓箭手村西部小山",
-    "is_hidden": false,
     "sort_order": 2011
   },
   {
@@ -239,7 +213,6 @@
     "code": "02012",
     "region": "維多利亞",
     "name": "弓箭手村西部森林",
-    "is_hidden": false,
     "sort_order": 2012
   },
   {
@@ -248,7 +221,6 @@
     "code": "02013",
     "region": "維多利亞",
     "name": "弓箭手村東部小山",
-    "is_hidden": false,
     "sort_order": 2013
   },
   {
@@ -257,7 +229,6 @@
     "code": "02014",
     "region": "維多利亞",
     "name": "弓箭手村東部草叢",
-    "is_hidden": false,
     "sort_order": 2014
   },
   {
@@ -266,7 +237,6 @@
     "code": "02015",
     "region": "維多利亞",
     "name": "弓箭手村東部森林",
-    "is_hidden": false,
     "sort_order": 2015
   },
   {
@@ -275,7 +245,6 @@
     "code": "02016",
     "region": "維多利亞",
     "name": "弓箭手村迷宮入口",
-    "is_hidden": false,
     "sort_order": 2016
   },
   {
@@ -284,7 +253,6 @@
     "code": "02017",
     "region": "維多利亞",
     "name": "弓箭手修練場",
-    "is_hidden": false,
     "sort_order": 2017
   },
   {
@@ -293,7 +261,6 @@
     "code": "02018",
     "region": "維多利亞",
     "name": "弓箭手訓練場Ⅰ",
-    "is_hidden": false,
     "sort_order": 2018
   },
   {
@@ -302,7 +269,6 @@
     "code": "02019",
     "region": "維多利亞",
     "name": "弓箭手訓練場Ⅱ",
-    "is_hidden": false,
     "sort_order": 2019
   },
   {
@@ -311,7 +277,6 @@
     "code": "02020",
     "region": "維多利亞",
     "name": "弓箭手訓練場Ⅲ",
-    "is_hidden": false,
     "sort_order": 2020
   },
   {
@@ -320,7 +285,6 @@
     "code": "02021",
     "region": "維多利亞",
     "name": "日落天空",
-    "is_hidden": false,
     "sort_order": 2021
   },
   {
@@ -329,7 +293,6 @@
     "code": "02022",
     "region": "維多利亞",
     "name": "火焰之地Ⅰ",
-    "is_hidden": false,
     "sort_order": 2022
   },
   {
@@ -338,7 +301,6 @@
     "code": "02023",
     "region": "維多利亞",
     "name": "火焰之地Ⅱ",
-    "is_hidden": false,
     "sort_order": 2023
   },
   {
@@ -347,7 +309,6 @@
     "code": "02024",
     "region": "維多利亞",
     "name": "火焰之地Ⅲ",
-    "is_hidden": false,
     "sort_order": 2024
   },
   {
@@ -356,7 +317,6 @@
     "code": "02025",
     "region": "維多利亞",
     "name": "火焰之地Ⅳ",
-    "is_hidden": false,
     "sort_order": 2025
   },
   {
@@ -365,7 +325,6 @@
     "code": "02026",
     "region": "維多利亞",
     "name": "火焰之地Ⅴ",
-    "is_hidden": false,
     "sort_order": 2026
   },
   {
@@ -374,7 +333,6 @@
     "code": "02027",
     "region": "維多利亞",
     "name": "火獨眼獸洞穴I",
-    "is_hidden": false,
     "sort_order": 2027
   },
   {
@@ -383,7 +341,6 @@
     "code": "02028",
     "region": "維多利亞",
     "name": "火獨眼獸洞穴II",
-    "is_hidden": false,
     "sort_order": 2028
   },
   {
@@ -392,7 +349,6 @@
     "code": "02029",
     "region": "維多利亞",
     "name": "火獨眼獸洞穴III",
-    "is_hidden": false,
     "sort_order": 2029
   },
   {
@@ -401,7 +357,6 @@
     "code": "02030",
     "region": "維多利亞",
     "name": "火獨眼獸洞穴IV",
-    "is_hidden": false,
     "sort_order": 2030
   },
   {
@@ -410,7 +365,6 @@
     "code": "02031",
     "region": "維多利亞",
     "name": "北部森林訓練場Ⅰ",
-    "is_hidden": false,
     "sort_order": 2031
   },
   {
@@ -419,7 +373,6 @@
     "code": "02032",
     "region": "維多利亞",
     "name": "北部森林訓練場Ⅱ",
-    "is_hidden": false,
     "sort_order": 2032
   },
   {
@@ -428,7 +381,6 @@
     "code": "02033",
     "region": "維多利亞",
     "name": "北部森林訓練場Ⅲ",
-    "is_hidden": false,
     "sort_order": 2033
   },
   {
@@ -437,7 +389,6 @@
     "code": "02034",
     "region": "維多利亞",
     "name": "北部森林訓練場Ⅳ",
-    "is_hidden": false,
     "sort_order": 2034
   },
   {
@@ -446,7 +397,6 @@
     "code": "02035",
     "region": "維多利亞",
     "name": "北部森林訓練場Ⅸ",
-    "is_hidden": false,
     "sort_order": 2035
   },
   {
@@ -455,7 +405,6 @@
     "code": "02036",
     "region": "維多利亞",
     "name": "北部森林訓練場Ⅶ",
-    "is_hidden": false,
     "sort_order": 2036
   },
   {
@@ -464,7 +413,6 @@
     "code": "02037",
     "region": "維多利亞",
     "name": "北部森林訓練場Ⅷ",
-    "is_hidden": false,
     "sort_order": 2037
   },
   {
@@ -473,7 +421,6 @@
     "code": "02038",
     "region": "維多利亞",
     "name": "巨人之林",
-    "is_hidden": false,
     "sort_order": 2038
   },
   {
@@ -482,7 +429,6 @@
     "code": "02039",
     "region": "維多利亞",
     "name": "石人寺院入口",
-    "is_hidden": false,
     "sort_order": 2039
   },
   {
@@ -491,7 +437,6 @@
     "code": "02040",
     "region": "維多利亞",
     "name": "石人寺院門外",
-    "is_hidden": false,
     "sort_order": 2040
   },
   {
@@ -500,7 +445,6 @@
     "code": "02041",
     "region": "維多利亞",
     "name": "石人寺院Ⅰ",
-    "is_hidden": false,
     "sort_order": 2041
   },
   {
@@ -509,7 +453,6 @@
     "code": "02042",
     "region": "維多利亞",
     "name": "石人寺院Ⅱ",
-    "is_hidden": false,
     "sort_order": 2042
   },
   {
@@ -518,7 +461,6 @@
     "code": "02043",
     "region": "維多利亞",
     "name": "石人寺院Ⅲ",
-    "is_hidden": false,
     "sort_order": 2043
   },
   {
@@ -527,7 +469,6 @@
     "code": "02044",
     "region": "維多利亞",
     "name": "石人寺院Ⅳ",
-    "is_hidden": false,
     "sort_order": 2044
   },
   {
@@ -536,7 +477,6 @@
     "code": "02045",
     "region": "維多利亞",
     "name": "冰冷的搖籃",
-    "is_hidden": false,
     "sort_order": 2045
   },
   {
@@ -545,7 +485,6 @@
     "code": "02046",
     "region": "維多利亞",
     "name": "冰獨眼獸洞穴Ⅰ",
-    "is_hidden": false,
     "sort_order": 2046
   },
   {
@@ -554,7 +493,6 @@
     "code": "02047",
     "region": "維多利亞",
     "name": "冰獨眼獸洞穴Ⅱ",
-    "is_hidden": false,
     "sort_order": 2047
   },
   {
@@ -563,7 +501,6 @@
     "code": "02048",
     "region": "維多利亞",
     "name": "危險的峽谷",
-    "is_hidden": false,
     "sort_order": 2048
   },
   {
@@ -572,7 +509,6 @@
     "code": "02049",
     "region": "維多利亞",
     "name": "危險的峽谷Ⅱ",
-    "is_hidden": false,
     "sort_order": 2049
   },
   {
@@ -581,7 +517,6 @@
     "code": "02050",
     "region": "維多利亞",
     "name": "危險的黑鱷魚1",
-    "is_hidden": false,
     "sort_order": 2050
   },
   {
@@ -590,7 +525,6 @@
     "code": "02051",
     "region": "維多利亞",
     "name": "地鐵一號線[地區01]",
-    "is_hidden": false,
     "sort_order": 2051
   },
   {
@@ -599,7 +533,6 @@
     "code": "02052",
     "region": "維多利亞",
     "name": "地鐵一號線[地區02]",
-    "is_hidden": false,
     "sort_order": 2052
   },
   {
@@ -608,7 +541,6 @@
     "code": "02053",
     "region": "維多利亞",
     "name": "地鐵一號線[地區03]",
-    "is_hidden": false,
     "sort_order": 2053
   },
   {
@@ -617,7 +549,6 @@
     "code": "02054",
     "region": "維多利亞",
     "name": "地鐵一號線[地區04]",
-    "is_hidden": false,
     "sort_order": 2054
   },
   {
@@ -626,7 +557,6 @@
     "code": "02055",
     "region": "維多利亞",
     "name": "地鐵二號線[01]",
-    "is_hidden": false,
     "sort_order": 2055
   },
   {
@@ -635,7 +565,6 @@
     "code": "02056",
     "region": "維多利亞",
     "name": "地鐵二號線[地區02]",
-    "is_hidden": false,
     "sort_order": 2056
   },
   {
@@ -644,7 +573,6 @@
     "code": "02057",
     "region": "維多利亞",
     "name": "地鐵二號線[地區03]",
-    "is_hidden": false,
     "sort_order": 2057
   },
   {
@@ -653,7 +581,6 @@
     "code": "02058",
     "region": "維多利亞",
     "name": "寺院入口",
-    "is_hidden": false,
     "sort_order": 2058
   },
   {
@@ -662,7 +589,6 @@
     "code": "02059",
     "region": "維多利亞",
     "name": "寺院通道Ⅰ",
-    "is_hidden": false,
     "sort_order": 2059
   },
   {
@@ -671,7 +597,6 @@
     "code": "02060",
     "region": "維多利亞",
     "name": "寺院通道Ⅱ",
-    "is_hidden": false,
     "sort_order": 2060
   },
   {
@@ -680,7 +605,6 @@
     "code": "02061",
     "region": "維多利亞",
     "name": "寺院通道Ⅲ",
-    "is_hidden": false,
     "sort_order": 2061
   },
   {
@@ -689,7 +613,6 @@
     "code": "02062",
     "region": "維多利亞",
     "name": "寺院通道Ⅳ",
-    "is_hidden": false,
     "sort_order": 2062
   },
   {
@@ -698,7 +621,6 @@
     "code": "02063",
     "region": "維多利亞",
     "name": "西部岩山Ⅰ",
-    "is_hidden": false,
     "sort_order": 2063
   },
   {
@@ -707,7 +629,6 @@
     "code": "02064",
     "region": "維多利亞",
     "name": "西部岩山Ⅱ",
-    "is_hidden": false,
     "sort_order": 2064
   },
   {
@@ -716,7 +637,6 @@
     "code": "02065",
     "region": "維多利亞",
     "name": "西部岩山Ⅲ",
-    "is_hidden": false,
     "sort_order": 2065
   },
   {
@@ -725,7 +645,6 @@
     "code": "02066",
     "region": "維多利亞",
     "name": "西部岩山Ⅳ",
-    "is_hidden": false,
     "sort_order": 2066
   },
   {
@@ -734,7 +653,6 @@
     "code": "02067",
     "region": "維多利亞",
     "name": "巫婆森林Ⅰ",
-    "is_hidden": false,
     "sort_order": 2067
   },
   {
@@ -743,7 +661,6 @@
     "code": "02068",
     "region": "維多利亞",
     "name": "巫婆森林Ⅱ",
-    "is_hidden": false,
     "sort_order": 2068
   },
   {
@@ -752,7 +669,6 @@
     "code": "02069",
     "region": "維多利亞",
     "name": "忍耐之林（四層）",
-    "is_hidden": false,
     "sort_order": 2069
   },
   {
@@ -761,7 +677,6 @@
     "code": "02070",
     "region": "維多利亞",
     "name": "沉睡森林（五層）",
-    "is_hidden": false,
     "sort_order": 2070
   },
   {
@@ -770,7 +685,6 @@
     "code": "02071",
     "region": "維多利亞",
     "name": "岩石路Ⅰ",
-    "is_hidden": false,
     "sort_order": 2071
   },
   {
@@ -779,7 +693,6 @@
     "code": "02072",
     "region": "維多利亞",
     "name": "岩石路Ⅱ",
-    "is_hidden": false,
     "sort_order": 2072
   },
   {
@@ -788,7 +701,6 @@
     "code": "02073",
     "region": "維多利亞",
     "name": "岩石路Ⅲ",
-    "is_hidden": false,
     "sort_order": 2073
   },
   {
@@ -797,7 +709,6 @@
     "code": "02074",
     "region": "維多利亞",
     "name": "東方岩石山Ⅰ",
-    "is_hidden": false,
     "sort_order": 2074
   },
   {
@@ -806,7 +717,6 @@
     "code": "02075",
     "region": "維多利亞",
     "name": "東方岩石山Ⅱ",
-    "is_hidden": false,
     "sort_order": 2075
   },
   {
@@ -815,7 +725,6 @@
     "code": "02076",
     "region": "維多利亞",
     "name": "東方岩石山Ⅲ",
-    "is_hidden": false,
     "sort_order": 2076
   },
   {
@@ -824,7 +733,6 @@
     "code": "02077",
     "region": "維多利亞",
     "name": "東方岩石山Ⅳ",
-    "is_hidden": false,
     "sort_order": 2077
   },
   {
@@ -833,7 +741,6 @@
     "code": "02078",
     "region": "維多利亞",
     "name": "東方岩石山Ⅴ",
-    "is_hidden": false,
     "sort_order": 2078
   },
   {
@@ -842,7 +749,6 @@
     "code": "02079",
     "region": "維多利亞",
     "name": "東方岩石山Ⅵ",
-    "is_hidden": false,
     "sort_order": 2079
   },
   {
@@ -851,7 +757,6 @@
     "code": "02080",
     "region": "維多利亞",
     "name": "東方岩石山Ⅶ",
-    "is_hidden": false,
     "sort_order": 2080
   },
   {
@@ -860,7 +765,6 @@
     "code": "02081",
     "region": "維多利亞",
     "name": "沼澤地Ⅰ",
-    "is_hidden": false,
     "sort_order": 2081
   },
   {
@@ -869,7 +773,6 @@
     "code": "02082",
     "region": "維多利亞",
     "name": "沼澤地Ⅱ",
-    "is_hidden": false,
     "sort_order": 2082
   },
   {
@@ -878,7 +781,6 @@
     "code": "02083",
     "region": "維多利亞",
     "name": "沼澤地Ⅲ",
-    "is_hidden": false,
     "sort_order": 2083
   },
   {
@@ -887,7 +789,6 @@
     "code": "02084",
     "region": "維多利亞",
     "name": "法師2轉考驗場",
-    "is_hidden": false,
     "sort_order": 2084
   },
   {
@@ -896,7 +797,6 @@
     "code": "02085",
     "region": "維多利亞",
     "name": "肥肥海岸",
-    "is_hidden": false,
     "sort_order": 2085
   },
   {
@@ -905,7 +805,6 @@
     "code": "02086",
     "region": "維多利亞",
     "name": "前往碼頭的路",
-    "is_hidden": false,
     "sort_order": 2086
   },
   {
@@ -914,7 +813,6 @@
     "code": "02087",
     "region": "維多利亞",
     "name": "勇士之村西部",
-    "is_hidden": false,
     "sort_order": 2087
   },
   {
@@ -923,7 +821,6 @@
     "code": "02088",
     "region": "維多利亞",
     "name": "勇士之村東入口",
-    "is_hidden": false,
     "sort_order": 2088
   },
   {
@@ -932,7 +829,6 @@
     "code": "02089",
     "region": "維多利亞",
     "name": "勇士之村東部",
-    "is_hidden": false,
     "sort_order": 2089
   },
   {
@@ -941,7 +837,6 @@
     "code": "02090",
     "region": "維多利亞",
     "name": "勇士之村迷宮入口",
-    "is_hidden": false,
     "sort_order": 2090
   },
   {
@@ -950,7 +845,6 @@
     "code": "02091",
     "region": "維多利亞",
     "name": "勇士村西入口",
-    "is_hidden": false,
     "sort_order": 2091
   },
   {
@@ -959,7 +853,6 @@
     "code": "02092",
     "region": "維多利亞",
     "name": "南部森林訓練場Ⅰ",
-    "is_hidden": false,
     "sort_order": 2092
   },
   {
@@ -968,7 +861,6 @@
     "code": "02093",
     "region": "維多利亞",
     "name": "南部森林訓練場Ⅱ",
-    "is_hidden": false,
     "sort_order": 2093
   },
   {
@@ -977,7 +869,6 @@
     "code": "02094",
     "region": "維多利亞",
     "name": "南部森林訓練場Ⅲ",
-    "is_hidden": false,
     "sort_order": 2094
   },
   {
@@ -986,7 +877,6 @@
     "code": "02095",
     "region": "維多利亞",
     "name": "幽深的峽谷Ⅰ",
-    "is_hidden": false,
     "sort_order": 2095
   },
   {
@@ -995,7 +885,6 @@
     "code": "02096",
     "region": "維多利亞",
     "name": "幽深的峽谷Ⅱ",
-    "is_hidden": false,
     "sort_order": 2096
   },
   {
@@ -1004,7 +893,6 @@
     "code": "02097",
     "region": "維多利亞",
     "name": "幽深峽谷Ⅲ",
-    "is_hidden": false,
     "sort_order": 2097
   },
   {
@@ -1013,7 +901,6 @@
     "code": "02098",
     "region": "維多利亞",
     "name": "幽深螞蟻洞Ⅰ",
-    "is_hidden": false,
     "sort_order": 2098
   },
   {
@@ -1022,7 +909,6 @@
     "code": "02099",
     "region": "維多利亞",
     "name": "幽深螞蟻洞Ⅱ",
-    "is_hidden": false,
     "sort_order": 2099
   },
   {
@@ -1031,7 +917,6 @@
     "code": "02100",
     "region": "維多利亞",
     "name": "英雄的記憶",
-    "is_hidden": false,
     "sort_order": 2100
   },
   {
@@ -1040,7 +925,6 @@
     "code": "02101",
     "region": "維多利亞",
     "name": "海岸狩獵場",
-    "is_hidden": false,
     "sort_order": 2101
   },
   {
@@ -1049,7 +933,6 @@
     "code": "02102",
     "region": "維多利亞",
     "name": "海岸草叢Ⅰ",
-    "is_hidden": false,
     "sort_order": 2102
   },
   {
@@ -1058,7 +941,6 @@
     "code": "02103",
     "region": "維多利亞",
     "name": "海岸草叢Ⅱ",
-    "is_hidden": false,
     "sort_order": 2103
   },
   {
@@ -1067,7 +949,6 @@
     "code": "02104",
     "region": "維多利亞",
     "name": "海岸草叢Ⅲ",
-    "is_hidden": false,
     "sort_order": 2104
   },
   {
@@ -1076,7 +957,6 @@
     "code": "02105",
     "region": "維多利亞",
     "name": "海盜修練場",
-    "is_hidden": false,
     "sort_order": 2105
   },
   {
@@ -1085,7 +965,6 @@
     "code": "02106",
     "region": "維多利亞",
     "name": "迷宮通道",
-    "is_hidden": false,
     "sort_order": 2106
   },
   {
@@ -1094,7 +973,6 @@
     "code": "02107",
     "region": "維多利亞",
     "name": "異界I",
-    "is_hidden": false,
     "sort_order": 2107
   },
   {
@@ -1103,7 +981,6 @@
     "code": "02108",
     "region": "維多利亞",
     "name": "異界II",
-    "is_hidden": false,
     "sort_order": 2108
   },
   {
@@ -1112,7 +989,6 @@
     "code": "02109",
     "region": "維多利亞",
     "name": "異界III",
-    "is_hidden": false,
     "sort_order": 2109
   },
   {
@@ -1121,7 +997,6 @@
     "code": "02110",
     "region": "維多利亞",
     "name": "異界IV",
-    "is_hidden": false,
     "sort_order": 2110
   },
   {
@@ -1130,7 +1005,6 @@
     "code": "02111",
     "region": "維多利亞",
     "name": "第1軍營",
-    "is_hidden": false,
     "sort_order": 2111
   },
   {
@@ -1139,7 +1013,6 @@
     "code": "02112",
     "region": "維多利亞",
     "name": "第2軍營",
-    "is_hidden": false,
     "sort_order": 2112
   },
   {
@@ -1148,7 +1021,6 @@
     "code": "02113",
     "region": "維多利亞",
     "name": "第3軍營",
-    "is_hidden": false,
     "sort_order": 2113
   },
   {
@@ -1157,7 +1029,6 @@
     "code": "02114",
     "region": "維多利亞",
     "name": "組隊訓練場<1階段>",
-    "is_hidden": false,
     "sort_order": 2114
   },
   {
@@ -1166,7 +1037,6 @@
     "code": "02115",
     "region": "維多利亞",
     "name": "組隊訓練場<最後階段>",
-    "is_hidden": false,
     "sort_order": 2115
   },
   {
@@ -1175,7 +1045,6 @@
     "code": "02116",
     "region": "維多利亞",
     "name": "組隊訓練場<獎金地點>",
-    "is_hidden": false,
     "sort_order": 2116
   },
   {
@@ -1184,7 +1053,6 @@
     "code": "02117",
     "region": "維多利亞",
     "name": "被詛咒的寺院",
-    "is_hidden": false,
     "sort_order": 2117
   },
   {
@@ -1193,7 +1061,6 @@
     "code": "02118",
     "region": "維多利亞",
     "name": "野外之地",
-    "is_hidden": false,
     "sort_order": 2118
   },
   {
@@ -1202,7 +1069,6 @@
     "code": "02119",
     "region": "維多利亞",
     "name": "智慧森林",
-    "is_hidden": false,
     "sort_order": 2119
   },
   {
@@ -1211,7 +1077,6 @@
     "code": "02120",
     "region": "維多利亞",
     "name": "森林迷宮I",
-    "is_hidden": false,
     "sort_order": 2120
   },
   {
@@ -1220,7 +1085,6 @@
     "code": "02121",
     "region": "維多利亞",
     "name": "森林迷宮II",
-    "is_hidden": false,
     "sort_order": 2121
   },
   {
@@ -1229,7 +1093,6 @@
     "code": "02122",
     "region": "維多利亞",
     "name": "森林迷宮III",
-    "is_hidden": false,
     "sort_order": 2122
   },
   {
@@ -1238,7 +1101,6 @@
     "code": "02123",
     "region": "維多利亞",
     "name": "森林迷宮IV",
-    "is_hidden": false,
     "sort_order": 2123
   },
   {
@@ -1247,7 +1109,6 @@
     "code": "02124",
     "region": "維多利亞",
     "name": "森林迷宮V",
-    "is_hidden": false,
     "sort_order": 2124
   },
   {
@@ -1256,7 +1117,6 @@
     "code": "02125",
     "region": "維多利亞",
     "name": "猴子沼澤地Ⅰ",
-    "is_hidden": false,
     "sort_order": 2125
   },
   {
@@ -1265,7 +1125,6 @@
     "code": "02126",
     "region": "維多利亞",
     "name": "猴子沼澤地Ⅱ",
-    "is_hidden": false,
     "sort_order": 2126
   },
   {
@@ -1274,7 +1133,6 @@
     "code": "02127",
     "region": "維多利亞",
     "name": "猴子沼澤地Ⅲ",
-    "is_hidden": false,
     "sort_order": 2127
   },
   {
@@ -1283,7 +1141,6 @@
     "code": "02128",
     "region": "維多利亞",
     "name": "猴子迷宮I",
-    "is_hidden": false,
     "sort_order": 2128
   },
   {
@@ -1292,7 +1149,6 @@
     "code": "02129",
     "region": "維多利亞",
     "name": "猴子迷宮Ⅱ",
-    "is_hidden": false,
     "sort_order": 2129
   },
   {
@@ -1301,7 +1157,6 @@
     "code": "02130",
     "region": "維多利亞",
     "name": "猴子森林I",
-    "is_hidden": false,
     "sort_order": 2130
   },
   {
@@ -1310,7 +1165,6 @@
     "code": "02131",
     "region": "維多利亞",
     "name": "猴子森林Ⅱ",
-    "is_hidden": false,
     "sort_order": 2131
   },
   {
@@ -1319,7 +1173,6 @@
     "code": "02132",
     "region": "維多利亞",
     "name": "盜賊2轉考驗場",
-    "is_hidden": false,
     "sort_order": 2132
   },
   {
@@ -1328,7 +1181,6 @@
     "code": "02133",
     "region": "維多利亞",
     "name": "盜賊修練場",
-    "is_hidden": false,
     "sort_order": 2133
   },
   {
@@ -1337,7 +1189,6 @@
     "code": "02134",
     "region": "維多利亞",
     "name": "菇菇山",
-    "is_hidden": false,
     "sort_order": 2134
   },
   {
@@ -1346,7 +1197,6 @@
     "code": "02135",
     "region": "維多利亞",
     "name": "開往天空之城",
-    "is_hidden": false,
     "sort_order": 2135
   },
   {
@@ -1355,7 +1205,6 @@
     "code": "02136",
     "region": "維多利亞",
     "name": "雅典娜禁地<301號房>",
-    "is_hidden": false,
     "sort_order": 2136
   },
   {
@@ -1364,7 +1213,6 @@
     "code": "02137",
     "region": "維多利亞",
     "name": "雅典娜禁地<302號房>",
-    "is_hidden": false,
     "sort_order": 2137
   },
   {
@@ -1373,7 +1221,6 @@
     "code": "02138",
     "region": "維多利亞",
     "name": "雅典娜禁地<303號房>",
-    "is_hidden": false,
     "sort_order": 2138
   },
   {
@@ -1382,7 +1229,6 @@
     "code": "02139",
     "region": "維多利亞",
     "name": "雅典娜禁地<中央塔>",
-    "is_hidden": false,
     "sort_order": 2139
   },
   {
@@ -1391,7 +1237,6 @@
     "code": "02140",
     "region": "維多利亞",
     "name": "雅典娜禁地<倉庫>",
-    "is_hidden": false,
     "sort_order": 2140
   },
   {
@@ -1400,7 +1245,6 @@
     "code": "02141",
     "region": "維多利亞",
     "name": "雅典娜禁地<庭園>",
-    "is_hidden": false,
     "sort_order": 2141
   },
   {
@@ -1409,7 +1253,6 @@
     "code": "02142",
     "region": "維多利亞",
     "name": "雅典娜禁地<散步路>",
-    "is_hidden": false,
     "sort_order": 2142
   },
   {
@@ -1418,7 +1261,6 @@
     "code": "02143",
     "region": "維多利亞",
     "name": "雅典娜禁地<黑暗之室>",
-    "is_hidden": false,
     "sort_order": 2143
   },
   {
@@ -1427,7 +1269,6 @@
     "code": "02144",
     "region": "維多利亞",
     "name": "雅典娜禁地<監獄Ⅰ>",
-    "is_hidden": false,
     "sort_order": 2144
   },
   {
@@ -1436,7 +1277,6 @@
     "code": "02145",
     "region": "維多利亞",
     "name": "雅典娜禁地<監獄Ⅱ>",
-    "is_hidden": false,
     "sort_order": 2145
   },
   {
@@ -1445,7 +1285,6 @@
     "code": "02146",
     "region": "維多利亞",
     "name": "雅典娜禁地<監獄Ⅲ>",
-    "is_hidden": false,
     "sort_order": 2146
   },
   {
@@ -1454,7 +1293,6 @@
     "code": "02147",
     "region": "維多利亞",
     "name": "黑肥肥領土",
-    "is_hidden": false,
     "sort_order": 2147
   },
   {
@@ -1463,7 +1301,6 @@
     "code": "02148",
     "region": "維多利亞",
     "name": "黑肥肥領土Ⅱ",
-    "is_hidden": false,
     "sort_order": 2148
   },
   {
@@ -1472,7 +1309,6 @@
     "code": "02149",
     "region": "維多利亞",
     "name": "黑森林",
-    "is_hidden": false,
     "sort_order": 2149
   },
   {
@@ -1481,7 +1317,6 @@
     "code": "02150",
     "region": "維多利亞",
     "name": "黑森林西入口",
-    "is_hidden": false,
     "sort_order": 2150
   },
   {
@@ -1490,7 +1325,6 @@
     "code": "02151",
     "region": "維多利亞",
     "name": "黑森林沼澤",
-    "is_hidden": false,
     "sort_order": 2151
   },
   {
@@ -1499,7 +1333,6 @@
     "code": "02152",
     "region": "維多利亞",
     "name": "黑森林狩獵場I",
-    "is_hidden": false,
     "sort_order": 2152
   },
   {
@@ -1508,7 +1341,6 @@
     "code": "02153",
     "region": "維多利亞",
     "name": "黑森林狩獵場II",
-    "is_hidden": false,
     "sort_order": 2153
   },
   {
@@ -1517,7 +1349,6 @@
     "code": "02154",
     "region": "維多利亞",
     "name": "黑森林通道",
-    "is_hidden": false,
     "sort_order": 2154
   },
   {
@@ -1526,7 +1357,6 @@
     "code": "02155",
     "region": "維多利亞",
     "name": "黑暗通道",
-    "is_hidden": false,
     "sort_order": 2155
   },
   {
@@ -1535,7 +1365,6 @@
     "code": "02156",
     "region": "維多利亞",
     "name": "維多利亞港郊外",
-    "is_hidden": false,
     "sort_order": 2156
   },
   {
@@ -1544,7 +1373,6 @@
     "code": "02157",
     "region": "維多利亞",
     "name": "劍士2轉考驗場",
-    "is_hidden": false,
     "sort_order": 2157
   },
   {
@@ -1553,7 +1381,6 @@
     "code": "02158",
     "region": "維多利亞",
     "name": "劍士修練場",
-    "is_hidden": false,
     "sort_order": 2158
   },
   {
@@ -1562,7 +1389,6 @@
     "code": "02159",
     "region": "維多利亞",
     "name": "墮落城市工地入口",
-    "is_hidden": false,
     "sort_order": 2159
   },
   {
@@ -1571,7 +1397,6 @@
     "code": "02160",
     "region": "維多利亞",
     "name": "墮落城市北方工地",
-    "is_hidden": false,
     "sort_order": 2160
   },
   {
@@ -1580,7 +1405,6 @@
     "code": "02161",
     "region": "維多利亞",
     "name": "墮落城市森林I",
-    "is_hidden": false,
     "sort_order": 2161
   },
   {
@@ -1589,7 +1413,6 @@
     "code": "02162",
     "region": "維多利亞",
     "name": "墮落城市森林II",
-    "is_hidden": false,
     "sort_order": 2162
   },
   {
@@ -1598,7 +1421,6 @@
     "code": "02163",
     "region": "維多利亞",
     "name": "墮落城市森林III",
-    "is_hidden": false,
     "sort_order": 2163
   },
   {
@@ -1607,7 +1429,6 @@
     "code": "02164",
     "region": "維多利亞",
     "name": "蝙蝠洞",
-    "is_hidden": false,
     "sort_order": 2164
   },
   {
@@ -1616,7 +1437,6 @@
     "code": "02165",
     "region": "維多利亞",
     "name": "樹林底層",
-    "is_hidden": false,
     "sort_order": 2165
   },
   {
@@ -1625,7 +1445,6 @@
     "code": "02166",
     "region": "維多利亞",
     "name": "歷恩森林Ⅰ",
-    "is_hidden": false,
     "sort_order": 2166
   },
   {
@@ -1634,7 +1453,6 @@
     "code": "02167",
     "region": "維多利亞",
     "name": "歷恩森林Ⅱ",
-    "is_hidden": false,
     "sort_order": 2167
   },
   {
@@ -1643,7 +1461,6 @@
     "code": "02168",
     "region": "維多利亞",
     "name": "歷恩森林Ⅲ",
-    "is_hidden": false,
     "sort_order": 2168
   },
   {
@@ -1652,7 +1469,6 @@
     "code": "02169",
     "region": "維多利亞",
     "name": "螞蟻洞Ⅰ",
-    "is_hidden": false,
     "sort_order": 2169
   },
   {
@@ -1661,7 +1477,6 @@
     "code": "02170",
     "region": "維多利亞",
     "name": "螞蟻洞Ⅱ",
-    "is_hidden": false,
     "sort_order": 2170
   },
   {
@@ -1670,7 +1485,6 @@
     "code": "02171",
     "region": "維多利亞",
     "name": "螞蟻洞Ⅲ",
-    "is_hidden": false,
     "sort_order": 2171
   },
   {
@@ -1679,7 +1493,6 @@
     "code": "02172",
     "region": "維多利亞",
     "name": "螞蟻洞Ⅳ",
-    "is_hidden": false,
     "sort_order": 2172
   },
   {
@@ -1688,7 +1501,6 @@
     "code": "02173",
     "region": "維多利亞",
     "name": "螞蟻礦坑",
-    "is_hidden": false,
     "sort_order": 2173
   },
   {
@@ -1697,7 +1509,6 @@
     "code": "02174",
     "region": "維多利亞",
     "name": "遺跡之峭壁",
-    "is_hidden": false,
     "sort_order": 2174
   },
   {
@@ -1706,7 +1517,6 @@
     "code": "02175",
     "region": "維多利亞",
     "name": "遺跡之墓Ⅰ",
-    "is_hidden": false,
     "sort_order": 2175
   },
   {
@@ -1715,7 +1525,6 @@
     "code": "02176",
     "region": "維多利亞",
     "name": "遺跡之墓Ⅱ",
-    "is_hidden": false,
     "sort_order": 2176
   },
   {
@@ -1724,7 +1533,6 @@
     "code": "02177",
     "region": "維多利亞",
     "name": "遺跡之墓Ⅲ",
-    "is_hidden": false,
     "sort_order": 2177
   },
   {
@@ -1733,7 +1541,6 @@
     "code": "02178",
     "region": "維多利亞",
     "name": "遺跡之墓Ⅳ",
-    "is_hidden": false,
     "sort_order": 2178
   },
   {
@@ -1742,7 +1549,6 @@
     "code": "02179",
     "region": "維多利亞",
     "name": "遺跡發掘地Ⅰ",
-    "is_hidden": false,
     "sort_order": 2179
   },
   {
@@ -1751,7 +1557,6 @@
     "code": "02180",
     "region": "維多利亞",
     "name": "遺跡發掘地Ⅱ",
-    "is_hidden": false,
     "sort_order": 2180
   },
   {
@@ -1760,7 +1565,6 @@
     "code": "02181",
     "region": "維多利亞",
     "name": "遺跡發掘地Ⅲ",
-    "is_hidden": false,
     "sort_order": 2181
   },
   {
@@ -1769,7 +1573,6 @@
     "code": "02182",
     "region": "維多利亞",
     "name": "鋼之肥肥公園Ⅰ",
-    "is_hidden": false,
     "sort_order": 2182
   },
   {
@@ -1778,7 +1581,6 @@
     "code": "02183",
     "region": "維多利亞",
     "name": "鋼之肥肥公園Ⅱ",
-    "is_hidden": false,
     "sort_order": 2183
   },
   {
@@ -1787,7 +1589,6 @@
     "code": "02184",
     "region": "維多利亞",
     "name": "鋼之肥肥公園Ⅲ",
-    "is_hidden": false,
     "sort_order": 2184
   },
   {
@@ -1796,7 +1597,6 @@
     "code": "02185",
     "region": "維多利亞",
     "name": "龍穴",
-    "is_hidden": false,
     "sort_order": 2185
   },
   {
@@ -1805,7 +1605,6 @@
     "code": "02186",
     "region": "維多利亞",
     "name": "龍族之地",
-    "is_hidden": false,
     "sort_order": 2186
   },
   {
@@ -1814,7 +1613,6 @@
     "code": "02187",
     "region": "維多利亞",
     "name": "龍族之巢",
-    "is_hidden": false,
     "sort_order": 2187
   },
   {
@@ -1823,7 +1621,6 @@
     "code": "02188",
     "region": "維多利亞",
     "name": "龍族狩獵場",
-    "is_hidden": false,
     "sort_order": 2188
   },
   {
@@ -1832,7 +1629,6 @@
     "code": "02189",
     "region": "維多利亞",
     "name": "藍菇菇樹林",
-    "is_hidden": false,
     "sort_order": 2189
   },
   {
@@ -1841,7 +1637,6 @@
     "code": "02190",
     "region": "維多利亞",
     "name": "轉乘區",
-    "is_hidden": false,
     "sort_order": 2190
   },
   {
@@ -1850,7 +1645,6 @@
     "code": "02191",
     "region": "維多利亞",
     "name": "蘑菇王之墓",
-    "is_hidden": false,
     "sort_order": 2191
   },
   {
@@ -1859,7 +1653,6 @@
     "code": "02192",
     "region": "維多利亞",
     "name": "魔法森林北郊",
-    "is_hidden": false,
     "sort_order": 2192
   },
   {
@@ -1868,7 +1661,6 @@
     "code": "02193",
     "region": "維多利亞",
     "name": "魔法森林北部",
-    "is_hidden": false,
     "sort_order": 2193
   },
   {
@@ -1877,7 +1669,6 @@
     "code": "02194",
     "region": "維多利亞",
     "name": "魔法森林南郊",
-    "is_hidden": false,
     "sort_order": 2194
   },
   {
@@ -1886,7 +1677,6 @@
     "code": "02195",
     "region": "維多利亞",
     "name": "魔法森林南部",
-    "is_hidden": false,
     "sort_order": 2195
   },
   {
@@ -1895,7 +1685,6 @@
     "code": "02196",
     "region": "維多利亞",
     "name": "魔龍領土",
-    "is_hidden": false,
     "sort_order": 2196
   },
   {
@@ -1904,7 +1693,6 @@
     "code": "02197",
     "region": "維多利亞",
     "name": "鱷魚潭Ⅰ",
-    "is_hidden": false,
     "sort_order": 2197
   },
   {
@@ -1913,7 +1701,6 @@
     "code": "02198",
     "region": "維多利亞",
     "name": "鱷魚潭Ⅱ",
-    "is_hidden": false,
     "sort_order": 2198
   },
   {
@@ -1922,7 +1709,6 @@
     "code": "03001",
     "region": "黃金海岸",
     "name": "青螃蟹海灘I",
-    "is_hidden": false,
     "sort_order": 3001
   },
   {
@@ -1931,7 +1717,6 @@
     "code": "03002",
     "region": "黃金海岸",
     "name": "青螃蟹海灘II",
-    "is_hidden": false,
     "sort_order": 3002
   },
   {
@@ -1940,7 +1725,6 @@
     "code": "03003",
     "region": "黃金海岸",
     "name": "紅螃蟹海灘Ⅰ",
-    "is_hidden": false,
     "sort_order": 3003
   },
   {
@@ -1949,7 +1733,6 @@
     "code": "03004",
     "region": "黃金海岸",
     "name": "紅螃蟹海灘II",
-    "is_hidden": false,
     "sort_order": 3004
   },
   {
@@ -1958,7 +1741,6 @@
     "code": "03005",
     "region": "黃金海岸",
     "name": "海龜沙灘",
-    "is_hidden": false,
     "sort_order": 3005
   },
   {
@@ -1967,7 +1749,6 @@
     "code": "03006",
     "region": "黃金海岸",
     "name": "熱帶沙灘",
-    "is_hidden": false,
     "sort_order": 3006
   },
   {
@@ -1976,7 +1757,6 @@
     "code": "04001",
     "region": "艾靈森林",
     "name": "中毒的森林",
-    "is_hidden": false,
     "sort_order": 4001
   },
   {
@@ -1985,7 +1765,6 @@
     "code": "04002",
     "region": "艾靈森林",
     "name": "石山入口",
-    "is_hidden": false,
     "sort_order": 4002
   },
   {
@@ -1994,7 +1773,6 @@
     "code": "04003",
     "region": "艾靈森林",
     "name": "初入森林",
-    "is_hidden": false,
     "sort_order": 4003
   },
   {
@@ -2003,7 +1781,6 @@
     "code": "04004",
     "region": "艾靈森林",
     "name": "岩石山洞穴",
-    "is_hidden": false,
     "sort_order": 4004
   },
   {
@@ -2012,7 +1789,6 @@
     "code": "04005",
     "region": "艾靈森林",
     "name": "岩石地城入口",
-    "is_hidden": false,
     "sort_order": 4005
   },
   {
@@ -2021,7 +1797,6 @@
     "code": "04006",
     "region": "艾靈森林",
     "name": "洞穴深處",
-    "is_hidden": false,
     "sort_order": 4006
   },
   {
@@ -2030,7 +1805,6 @@
     "code": "04007",
     "region": "艾靈森林",
     "name": "苔蘚西部森林1",
-    "is_hidden": false,
     "sort_order": 4007
   },
   {
@@ -2039,7 +1813,6 @@
     "code": "04008",
     "region": "艾靈森林",
     "name": "苔蘚西部森林2",
-    "is_hidden": false,
     "sort_order": 4008
   },
   {
@@ -2048,7 +1821,6 @@
     "code": "04009",
     "region": "艾靈森林",
     "name": "苔蘚東部森林1",
-    "is_hidden": false,
     "sort_order": 4009
   },
   {
@@ -2057,7 +1829,6 @@
     "code": "04010",
     "region": "艾靈森林",
     "name": "苔蘚南部森林1",
-    "is_hidden": false,
     "sort_order": 4010
   },
   {
@@ -2066,7 +1837,6 @@
     "code": "04011",
     "region": "艾靈森林",
     "name": "苔蘚南部森林2",
-    "is_hidden": false,
     "sort_order": 4011
   },
   {
@@ -2075,7 +1845,6 @@
     "code": "04012",
     "region": "艾靈森林",
     "name": "苔蘚森林入口",
-    "is_hidden": false,
     "sort_order": 4012
   },
   {
@@ -2084,7 +1853,6 @@
     "code": "04013",
     "region": "艾靈森林",
     "name": "苔蘚森林小徑",
-    "is_hidden": false,
     "sort_order": 4013
   },
   {
@@ -2093,7 +1861,6 @@
     "code": "04014",
     "region": "艾靈森林",
     "name": "蝴蝶精的森林1",
-    "is_hidden": false,
     "sort_order": 4014
   },
   {
@@ -2102,7 +1869,6 @@
     "code": "04015",
     "region": "艾靈森林",
     "name": "蝴蝶精的森林2",
-    "is_hidden": false,
     "sort_order": 4015
   },
   {
@@ -2111,7 +1877,6 @@
     "code": "04016",
     "region": "艾靈森林",
     "name": "變質的森林",
-    "is_hidden": false,
     "sort_order": 4016
   },
   {
@@ -2120,7 +1885,6 @@
     "code": "05001",
     "region": "天空之城",
     "name": "天空之城塔<10層>",
-    "is_hidden": false,
     "sort_order": 5001
   },
   {
@@ -2129,7 +1893,6 @@
     "code": "05002",
     "region": "天空之城",
     "name": "天空之城塔<11層>",
-    "is_hidden": false,
     "sort_order": 5002
   },
   {
@@ -2138,7 +1901,6 @@
     "code": "05003",
     "region": "天空之城",
     "name": "天空之城塔<12層>",
-    "is_hidden": false,
     "sort_order": 5003
   },
   {
@@ -2147,7 +1909,6 @@
     "code": "05004",
     "region": "天空之城",
     "name": "天空之城塔<13層>",
-    "is_hidden": false,
     "sort_order": 5004
   },
   {
@@ -2156,7 +1917,6 @@
     "code": "05005",
     "region": "天空之城",
     "name": "天空之城塔<14層>",
-    "is_hidden": false,
     "sort_order": 5005
   },
   {
@@ -2165,7 +1925,6 @@
     "code": "05006",
     "region": "天空之城",
     "name": "天空之城塔<15層>",
-    "is_hidden": false,
     "sort_order": 5006
   },
   {
@@ -2174,7 +1933,6 @@
     "code": "05007",
     "region": "天空之城",
     "name": "天空之城塔<16層>",
-    "is_hidden": false,
     "sort_order": 5007
   },
   {
@@ -2183,7 +1941,6 @@
     "code": "05008",
     "region": "天空之城",
     "name": "天空之城塔<17層>",
-    "is_hidden": false,
     "sort_order": 5008
   },
   {
@@ -2192,7 +1949,6 @@
     "code": "05009",
     "region": "天空之城",
     "name": "天空之城塔<18層>",
-    "is_hidden": false,
     "sort_order": 5009
   },
   {
@@ -2201,7 +1957,6 @@
     "code": "05010",
     "region": "天空之城",
     "name": "天空之城塔<19層>",
-    "is_hidden": false,
     "sort_order": 5010
   },
   {
@@ -2210,7 +1965,6 @@
     "code": "05011",
     "region": "天空之城",
     "name": "天空之城塔<1層>",
-    "is_hidden": false,
     "sort_order": 5011
   },
   {
@@ -2219,7 +1973,6 @@
     "code": "05012",
     "region": "天空之城",
     "name": "天空之城塔<20層>",
-    "is_hidden": false,
     "sort_order": 5012
   },
   {
@@ -2228,7 +1981,6 @@
     "code": "05013",
     "region": "天空之城",
     "name": "天空之城塔<2層>",
-    "is_hidden": false,
     "sort_order": 5013
   },
   {
@@ -2237,7 +1989,6 @@
     "code": "05014",
     "region": "天空之城",
     "name": "天空之城塔<3層>",
-    "is_hidden": false,
     "sort_order": 5014
   },
   {
@@ -2246,7 +1997,6 @@
     "code": "05015",
     "region": "天空之城",
     "name": "天空之城塔<4層>",
-    "is_hidden": false,
     "sort_order": 5015
   },
   {
@@ -2255,7 +2005,6 @@
     "code": "05016",
     "region": "天空之城",
     "name": "天空之城塔<5層>",
-    "is_hidden": false,
     "sort_order": 5016
   },
   {
@@ -2264,7 +2013,6 @@
     "code": "05017",
     "region": "天空之城",
     "name": "天空之城塔<6層>",
-    "is_hidden": false,
     "sort_order": 5017
   },
   {
@@ -2273,7 +2021,6 @@
     "code": "05018",
     "region": "天空之城",
     "name": "天空之城塔<7層>",
-    "is_hidden": false,
     "sort_order": 5018
   },
   {
@@ -2282,7 +2029,6 @@
     "code": "05019",
     "region": "天空之城",
     "name": "天空之城塔<8層>",
-    "is_hidden": false,
     "sort_order": 5019
   },
   {
@@ -2291,7 +2037,6 @@
     "code": "05020",
     "region": "天空之城",
     "name": "天空之城塔<9層>",
-    "is_hidden": false,
     "sort_order": 5020
   },
   {
@@ -2300,7 +2045,6 @@
     "code": "05021",
     "region": "天空之城",
     "name": "天空之塔<地下2樓>",
-    "is_hidden": false,
     "sort_order": 5021
   },
   {
@@ -2309,7 +2053,6 @@
     "code": "05022",
     "region": "天空之城",
     "name": "天空階梯 II",
-    "is_hidden": false,
     "sort_order": 5022
   },
   {
@@ -2318,7 +2061,6 @@
     "code": "05023",
     "region": "天空之城",
     "name": "天空階梯Ⅰ",
-    "is_hidden": false,
     "sort_order": 5023
   },
   {
@@ -2327,7 +2069,6 @@
     "code": "05024",
     "region": "天空之城",
     "name": "前往三色庭園的路",
-    "is_hidden": false,
     "sort_order": 5024
   },
   {
@@ -2336,7 +2077,6 @@
     "code": "05025",
     "region": "天空之城",
     "name": "紅光庭園 II",
-    "is_hidden": false,
     "sort_order": 5025
   },
   {
@@ -2345,7 +2085,6 @@
     "code": "05026",
     "region": "天空之城",
     "name": "紅光庭園Ⅰ",
-    "is_hidden": false,
     "sort_order": 5026
   },
   {
@@ -2354,7 +2093,6 @@
     "code": "05027",
     "region": "天空之城",
     "name": "散步路Ⅰ",
-    "is_hidden": false,
     "sort_order": 5027
   },
   {
@@ -2363,7 +2101,6 @@
     "code": "05028",
     "region": "天空之城",
     "name": "散步路Ⅱ",
-    "is_hidden": false,
     "sort_order": 5028
   },
   {
@@ -2372,7 +2109,6 @@
     "code": "05029",
     "region": "天空之城",
     "name": "雲彩公園Ⅰ",
-    "is_hidden": false,
     "sort_order": 5029
   },
   {
@@ -2381,7 +2117,6 @@
     "code": "05030",
     "region": "天空之城",
     "name": "雲彩公園Ⅱ",
-    "is_hidden": false,
     "sort_order": 5030
   },
   {
@@ -2390,7 +2125,6 @@
     "code": "05031",
     "region": "天空之城",
     "name": "雲彩公園Ⅲ",
-    "is_hidden": false,
     "sort_order": 5031
   },
   {
@@ -2399,7 +2133,6 @@
     "code": "05032",
     "region": "天空之城",
     "name": "雲彩公園Ⅳ",
-    "is_hidden": false,
     "sort_order": 5032
   },
   {
@@ -2408,7 +2141,6 @@
     "code": "05033",
     "region": "天空之城",
     "name": "雲彩公園Ⅴ",
-    "is_hidden": false,
     "sort_order": 5033
   },
   {
@@ -2417,7 +2149,6 @@
     "code": "05034",
     "region": "天空之城",
     "name": "雲彩公園Ⅵ",
-    "is_hidden": false,
     "sort_order": 5034
   },
   {
@@ -2426,7 +2157,6 @@
     "code": "05035",
     "region": "天空之城",
     "name": "黃光庭園 II",
-    "is_hidden": false,
     "sort_order": 5035
   },
   {
@@ -2435,7 +2165,6 @@
     "code": "05036",
     "region": "天空之城",
     "name": "黃光庭園Ⅰ",
-    "is_hidden": false,
     "sort_order": 5036
   },
   {
@@ -2444,7 +2173,6 @@
     "code": "05037",
     "region": "天空之城",
     "name": "黑光庭園 II",
-    "is_hidden": false,
     "sort_order": 5037
   },
   {
@@ -2453,7 +2181,6 @@
     "code": "05038",
     "region": "天空之城",
     "name": "黑光庭園Ⅰ",
-    "is_hidden": false,
     "sort_order": 5038
   },
   {
@@ -2462,7 +2189,6 @@
     "code": "05039",
     "region": "天空之城",
     "name": "暗影花園",
-    "is_hidden": false,
     "sort_order": 5039
   },
   {
@@ -2471,7 +2197,6 @@
     "code": "05040",
     "region": "天空之城",
     "name": "藍光庭園 II",
-    "is_hidden": false,
     "sort_order": 5040
   },
   {
@@ -2480,7 +2205,6 @@
     "code": "05041",
     "region": "天空之城",
     "name": "藍光庭園Ⅰ",
-    "is_hidden": false,
     "sort_order": 5041
   },
   {
@@ -2489,7 +2213,6 @@
     "code": "06001",
     "region": "冰原雪域",
     "name": "亡者之林Ⅰ",
-    "is_hidden": false,
     "sort_order": 6001
   },
   {
@@ -2498,7 +2221,6 @@
     "code": "06002",
     "region": "冰原雪域",
     "name": "亡者之林Ⅱ",
-    "is_hidden": false,
     "sort_order": 6002
   },
   {
@@ -2507,7 +2229,6 @@
     "code": "06003",
     "region": "冰原雪域",
     "name": "亡者之林Ⅲ",
-    "is_hidden": false,
     "sort_order": 6003
   },
   {
@@ -2516,7 +2237,6 @@
     "code": "06004",
     "region": "冰原雪域",
     "name": "亡者之林Ⅳ",
-    "is_hidden": false,
     "sort_order": 6004
   },
   {
@@ -2525,7 +2245,6 @@
     "code": "06005",
     "region": "冰原雪域",
     "name": "火山通道",
-    "is_hidden": false,
     "sort_order": 6005
   },
   {
@@ -2534,7 +2253,6 @@
     "code": "06006",
     "region": "冰原雪域",
     "name": "王冠之地",
-    "is_hidden": false,
     "sort_order": 6006
   },
   {
@@ -2543,7 +2261,6 @@
     "code": "06007",
     "region": "冰原雪域",
     "name": "冰面Ⅰ",
-    "is_hidden": false,
     "sort_order": 6007
   },
   {
@@ -2552,7 +2269,6 @@
     "code": "06008",
     "region": "冰原雪域",
     "name": "冰面Ⅱ",
-    "is_hidden": false,
     "sort_order": 6008
   },
   {
@@ -2561,7 +2277,6 @@
     "code": "06009",
     "region": "冰原雪域",
     "name": "冰雪山丘",
-    "is_hidden": false,
     "sort_order": 6009
   },
   {
@@ -2570,7 +2285,6 @@
     "code": "06010",
     "region": "冰原雪域",
     "name": "冰雪峽谷Ⅰ",
-    "is_hidden": false,
     "sort_order": 6010
   },
   {
@@ -2579,7 +2293,6 @@
     "code": "06011",
     "region": "冰原雪域",
     "name": "冰雪峽谷Ⅱ",
-    "is_hidden": false,
     "sort_order": 6011
   },
   {
@@ -2588,7 +2301,6 @@
     "code": "06012",
     "region": "冰原雪域",
     "name": "危險的絕壁",
-    "is_hidden": false,
     "sort_order": 6012
   },
   {
@@ -2597,7 +2309,6 @@
     "code": "06013",
     "region": "冰原雪域",
     "name": "尖銳的絕壁Ⅰ",
-    "is_hidden": false,
     "sort_order": 6013
   },
   {
@@ -2606,7 +2317,6 @@
     "code": "06014",
     "region": "冰原雪域",
     "name": "尖銳的絕壁Ⅱ",
-    "is_hidden": false,
     "sort_order": 6014
   },
   {
@@ -2615,7 +2325,6 @@
     "code": "06015",
     "region": "冰原雪域",
     "name": "狼的領土Ⅰ",
-    "is_hidden": false,
     "sort_order": 6015
   },
   {
@@ -2624,7 +2333,6 @@
     "code": "06016",
     "region": "冰原雪域",
     "name": "狼的領土Ⅱ",
-    "is_hidden": false,
     "sort_order": 6016
   },
   {
@@ -2633,7 +2341,6 @@
     "code": "06017",
     "region": "冰原雪域",
     "name": "狼的領土Ⅲ",
-    "is_hidden": false,
     "sort_order": 6017
   },
   {
@@ -2642,7 +2349,6 @@
     "code": "06018",
     "region": "冰原雪域",
     "name": "狼的領土Ⅳ",
-    "is_hidden": false,
     "sort_order": 6018
   },
   {
@@ -2651,7 +2357,6 @@
     "code": "06019",
     "region": "冰原雪域",
     "name": "狼的領土Ⅴ",
-    "is_hidden": false,
     "sort_order": 6019
   },
   {
@@ -2660,7 +2365,6 @@
     "code": "06020",
     "region": "冰原雪域",
     "name": "雪人之谷",
-    "is_hidden": false,
     "sort_order": 6020
   },
   {
@@ -2669,7 +2373,6 @@
     "code": "06021",
     "region": "冰原雪域",
     "name": "寒冰平原",
-    "is_hidden": false,
     "sort_order": 6021
   },
   {
@@ -2678,7 +2381,6 @@
     "code": "06022",
     "region": "冰原雪域",
     "name": "結冰的平原Ⅰ",
-    "is_hidden": false,
     "sort_order": 6022
   },
   {
@@ -2687,7 +2389,6 @@
     "code": "06023",
     "region": "冰原雪域",
     "name": "結冰的平原Ⅱ",
-    "is_hidden": false,
     "sort_order": 6023
   },
   {
@@ -2696,7 +2397,6 @@
     "code": "06024",
     "region": "冰原雪域",
     "name": "試煉洞窟Ⅰ",
-    "is_hidden": false,
     "sort_order": 6024
   },
   {
@@ -2705,7 +2405,6 @@
     "code": "06025",
     "region": "冰原雪域",
     "name": "試煉洞窟Ⅱ",
-    "is_hidden": false,
     "sort_order": 6025
   },
   {
@@ -2714,7 +2413,6 @@
     "code": "06026",
     "region": "冰原雪域",
     "name": "試煉洞窟Ⅲ",
-    "is_hidden": false,
     "sort_order": 6026
   },
   {
@@ -2723,7 +2421,6 @@
     "code": "06027",
     "region": "冰原雪域",
     "name": "廢棄礦坑Ⅰ",
-    "is_hidden": false,
     "sort_order": 6027
   },
   {
@@ -2732,7 +2429,6 @@
     "code": "06028",
     "region": "冰原雪域",
     "name": "廢棄礦坑Ⅱ",
-    "is_hidden": false,
     "sort_order": 6028
   },
   {
@@ -2741,7 +2437,6 @@
     "code": "06029",
     "region": "冰原雪域",
     "name": "廢棄礦坑Ⅲ",
-    "is_hidden": false,
     "sort_order": 6029
   },
   {
@@ -2750,7 +2445,6 @@
     "code": "06030",
     "region": "冰原雪域",
     "name": "廢棄礦坑Ⅳ",
-    "is_hidden": false,
     "sort_order": 6030
   },
   {
@@ -2759,7 +2453,6 @@
     "code": "07001",
     "region": "水世界",
     "name": "大魚峽谷",
-    "is_hidden": false,
     "sort_order": 7001
   },
   {
@@ -2768,7 +2461,6 @@
     "code": "07002",
     "region": "水世界",
     "name": "水中峽谷",
-    "is_hidden": false,
     "sort_order": 7002
   },
   {
@@ -2777,7 +2469,6 @@
     "code": "07003",
     "region": "水世界",
     "name": "四角地帶",
-    "is_hidden": false,
     "sort_order": 7003
   },
   {
@@ -2786,7 +2477,6 @@
     "code": "07004",
     "region": "水世界",
     "name": "企鵝遊樂場",
-    "is_hidden": false,
     "sort_order": 7004
   },
   {
@@ -2795,7 +2485,6 @@
     "code": "07005",
     "region": "水世界",
     "name": "危險的洞穴",
-    "is_hidden": false,
     "sort_order": 7005
   },
   {
@@ -2804,7 +2493,6 @@
     "code": "07006",
     "region": "水世界",
     "name": "危險海峽1",
-    "is_hidden": false,
     "sort_order": 7006
   },
   {
@@ -2813,7 +2501,6 @@
     "code": "07007",
     "region": "水世界",
     "name": "危險海峽2",
-    "is_hidden": false,
     "sort_order": 7007
   },
   {
@@ -2822,7 +2509,6 @@
     "code": "07008",
     "region": "水世界",
     "name": "西海岔道",
-    "is_hidden": false,
     "sort_order": 7008
   },
   {
@@ -2831,7 +2517,6 @@
     "code": "07009",
     "region": "水世界",
     "name": "沙塔休息地",
-    "is_hidden": false,
     "sort_order": 7009
   },
   {
@@ -2840,7 +2525,6 @@
     "code": "07010",
     "region": "水世界",
     "name": "貝殼山丘",
-    "is_hidden": false,
     "sort_order": 7010
   },
   {
@@ -2849,7 +2533,6 @@
     "code": "07011",
     "region": "水世界",
     "name": "受難船的墓地",
-    "is_hidden": false,
     "sort_order": 7011
   },
   {
@@ -2858,7 +2541,6 @@
     "code": "07012",
     "region": "水世界",
     "name": "東海岔道",
-    "is_hidden": false,
     "sort_order": 7012
   },
   {
@@ -2867,7 +2549,6 @@
     "code": "07013",
     "region": "水世界",
     "name": "紅珊瑚之林",
-    "is_hidden": false,
     "sort_order": 7013
   },
   {
@@ -2876,7 +2557,6 @@
     "code": "07014",
     "region": "水世界",
     "name": "海底出入口",
-    "is_hidden": false,
     "sort_order": 7014
   },
   {
@@ -2885,7 +2565,6 @@
     "code": "07015",
     "region": "水世界",
     "name": "海怒斯洞穴",
-    "is_hidden": false,
     "sort_order": 7015
   },
   {
@@ -2894,7 +2573,6 @@
     "code": "07016",
     "region": "水世界",
     "name": "海藻塔",
-    "is_hidden": false,
     "sort_order": 7016
   },
   {
@@ -2903,7 +2581,6 @@
     "code": "07017",
     "region": "水世界",
     "name": "動物園",
-    "is_hidden": false,
     "sort_order": 7017
   },
   {
@@ -2912,7 +2589,6 @@
     "code": "07018",
     "region": "水世界",
     "name": "深海峽谷 1",
-    "is_hidden": false,
     "sort_order": 7018
   },
   {
@@ -2921,7 +2597,6 @@
     "code": "07019",
     "region": "水世界",
     "name": "深海峽谷 2",
-    "is_hidden": false,
     "sort_order": 7019
   },
   {
@@ -2930,7 +2605,6 @@
     "code": "07020",
     "region": "水世界",
     "name": "魚兒休息地",
-    "is_hidden": false,
     "sort_order": 7020
   },
   {
@@ -2939,7 +2613,6 @@
     "code": "07021",
     "region": "水世界",
     "name": "菇菇珊瑚地",
-    "is_hidden": false,
     "sort_order": 7021
   },
   {
@@ -2948,7 +2621,6 @@
     "code": "07022",
     "region": "水世界",
     "name": "綠海藻之地",
-    "is_hidden": false,
     "sort_order": 7022
   },
   {
@@ -2957,7 +2629,6 @@
     "code": "07023",
     "region": "水世界",
     "name": "隱藏村落",
-    "is_hidden": false,
     "sort_order": 7023
   },
   {
@@ -2966,7 +2637,6 @@
     "code": "08001",
     "region": "玩具城",
     "name": "天空露臺<1>",
-    "is_hidden": false,
     "sort_order": 8001
   },
   {
@@ -2975,7 +2645,6 @@
     "code": "08002",
     "region": "玩具城",
     "name": "天空露臺<2>",
-    "is_hidden": false,
     "sort_order": 8002
   },
   {
@@ -2984,7 +2653,6 @@
     "code": "08003",
     "region": "玩具城",
     "name": "天空露臺<3>",
-    "is_hidden": false,
     "sort_order": 8003
   },
   {
@@ -2993,7 +2661,6 @@
     "code": "08004",
     "region": "玩具城",
     "name": "天空露臺<4>",
-    "is_hidden": false,
     "sort_order": 8004
   },
   {
@@ -3002,7 +2669,6 @@
     "code": "08005",
     "region": "玩具城",
     "name": "天空露臺<5>",
-    "is_hidden": false,
     "sort_order": 8005
   },
   {
@@ -3011,7 +2677,6 @@
     "code": "08006",
     "region": "玩具城",
     "name": "扭曲的時間之路<1>",
-    "is_hidden": false,
     "sort_order": 8006
   },
   {
@@ -3020,7 +2685,6 @@
     "code": "08007",
     "region": "玩具城",
     "name": "扭曲的時間之路<2>",
-    "is_hidden": false,
     "sort_order": 8007
   },
   {
@@ -3029,7 +2693,6 @@
     "code": "08008",
     "region": "玩具城",
     "name": "扭曲的時間之路<3>",
-    "is_hidden": false,
     "sort_order": 8008
   },
   {
@@ -3038,7 +2701,6 @@
     "code": "08009",
     "region": "玩具城",
     "name": "扭曲的時間之路<4>",
-    "is_hidden": false,
     "sort_order": 8009
   },
   {
@@ -3047,7 +2709,6 @@
     "code": "08010",
     "region": "玩具城",
     "name": "扭曲的迴廊",
-    "is_hidden": false,
     "sort_order": 8010
   },
   {
@@ -3056,7 +2717,6 @@
     "code": "08011",
     "region": "玩具城",
     "name": "玩具工廠<主工程A>",
-    "is_hidden": false,
     "sort_order": 8011
   },
   {
@@ -3065,7 +2725,6 @@
     "code": "08012",
     "region": "玩具城",
     "name": "玩具工廠<主工程B>",
-    "is_hidden": false,
     "sort_order": 8012
   },
   {
@@ -3074,7 +2733,6 @@
     "code": "08013",
     "region": "玩具城",
     "name": "玩具工廠<機械室>",
-    "is_hidden": false,
     "sort_order": 8013
   },
   {
@@ -3083,7 +2741,6 @@
     "code": "08014",
     "region": "玩具城",
     "name": "玩具工廠<A工程1>",
-    "is_hidden": false,
     "sort_order": 8014
   },
   {
@@ -3092,7 +2749,6 @@
     "code": "08015",
     "region": "玩具城",
     "name": "玩具工廠<A工程2>",
-    "is_hidden": false,
     "sort_order": 8015
   },
   {
@@ -3101,7 +2757,6 @@
     "code": "08016",
     "region": "玩具城",
     "name": "玩具工廠<A工程3>",
-    "is_hidden": false,
     "sort_order": 8016
   },
   {
@@ -3110,7 +2765,6 @@
     "code": "08017",
     "region": "玩具城",
     "name": "玩具工廠<A工程4>",
-    "is_hidden": false,
     "sort_order": 8017
   },
   {
@@ -3119,7 +2773,6 @@
     "code": "08018",
     "region": "玩具城",
     "name": "玩具工廠<A工程5>",
-    "is_hidden": false,
     "sort_order": 8018
   },
   {
@@ -3128,7 +2781,6 @@
     "code": "08019",
     "region": "玩具城",
     "name": "玩具工廠<B工程1>",
-    "is_hidden": false,
     "sort_order": 8019
   },
   {
@@ -3137,7 +2789,6 @@
     "code": "08020",
     "region": "玩具城",
     "name": "玩具工廠<B工程2>",
-    "is_hidden": false,
     "sort_order": 8020
   },
   {
@@ -3146,7 +2797,6 @@
     "code": "08021",
     "region": "玩具城",
     "name": "玩具工廠<B工程3>",
-    "is_hidden": false,
     "sort_order": 8021
   },
   {
@@ -3155,7 +2805,6 @@
     "code": "08022",
     "region": "玩具城",
     "name": "玩具工廠<B工程4>",
-    "is_hidden": false,
     "sort_order": 8022
   },
   {
@@ -3164,7 +2813,6 @@
     "code": "08023",
     "region": "玩具城",
     "name": "糾結的時間",
-    "is_hidden": false,
     "sort_order": 8023
   },
   {
@@ -3173,7 +2821,6 @@
     "code": "08024",
     "region": "玩具城",
     "name": "時間之路<1>",
-    "is_hidden": false,
     "sort_order": 8024
   },
   {
@@ -3182,7 +2829,6 @@
     "code": "08025",
     "region": "玩具城",
     "name": "時間之路<2>",
-    "is_hidden": false,
     "sort_order": 8025
   },
   {
@@ -3191,7 +2837,6 @@
     "code": "08026",
     "region": "玩具城",
     "name": "時間之路<3>",
-    "is_hidden": false,
     "sort_order": 8026
   },
   {
@@ -3200,7 +2845,6 @@
     "code": "08027",
     "region": "玩具城",
     "name": "時間之路<4>",
-    "is_hidden": false,
     "sort_order": 8027
   },
   {
@@ -3209,7 +2853,6 @@
     "code": "08028",
     "region": "玩具城",
     "name": "時間分岔道",
-    "is_hidden": false,
     "sort_order": 8028
   },
   {
@@ -3218,7 +2861,6 @@
     "code": "08029",
     "region": "玩具城",
     "name": "時間塔",
-    "is_hidden": false,
     "sort_order": 8029
   },
   {
@@ -3227,7 +2869,6 @@
     "code": "08030",
     "region": "玩具城",
     "name": "時間漩渦",
-    "is_hidden": false,
     "sort_order": 8030
   },
   {
@@ -3236,7 +2877,6 @@
     "code": "08031",
     "region": "玩具城",
     "name": "雲彩露臺<1>",
-    "is_hidden": false,
     "sort_order": 8031
   },
   {
@@ -3245,7 +2885,6 @@
     "code": "08032",
     "region": "玩具城",
     "name": "雲彩露臺<2>",
-    "is_hidden": false,
     "sort_order": 8032
   },
   {
@@ -3254,7 +2893,6 @@
     "code": "08033",
     "region": "玩具城",
     "name": "雲彩露臺<3>",
-    "is_hidden": false,
     "sort_order": 8033
   },
   {
@@ -3263,7 +2901,6 @@
     "code": "08034",
     "region": "玩具城",
     "name": "雲彩露臺<4>",
-    "is_hidden": false,
     "sort_order": 8034
   },
   {
@@ -3272,7 +2909,6 @@
     "code": "08035",
     "region": "玩具城",
     "name": "雲彩露臺<5>",
-    "is_hidden": false,
     "sort_order": 8035
   },
   {
@@ -3281,7 +2917,6 @@
     "code": "08036",
     "region": "玩具城",
     "name": "愛奧斯塔100樓",
-    "is_hidden": false,
     "sort_order": 8036
   },
   {
@@ -3290,7 +2925,6 @@
     "code": "08037",
     "region": "玩具城",
     "name": "愛奧斯塔10樓",
-    "is_hidden": false,
     "sort_order": 8037
   },
   {
@@ -3299,7 +2933,6 @@
     "code": "08038",
     "region": "玩具城",
     "name": "愛奧斯塔1樓",
-    "is_hidden": false,
     "sort_order": 8038
   },
   {
@@ -3308,7 +2941,6 @@
     "code": "08039",
     "region": "玩具城",
     "name": "愛奧斯塔21樓",
-    "is_hidden": false,
     "sort_order": 8039
   },
   {
@@ -3317,7 +2949,6 @@
     "code": "08040",
     "region": "玩具城",
     "name": "愛奧斯塔22樓",
-    "is_hidden": false,
     "sort_order": 8040
   },
   {
@@ -3326,7 +2957,6 @@
     "code": "08041",
     "region": "玩具城",
     "name": "愛奧斯塔23樓",
-    "is_hidden": false,
     "sort_order": 8041
   },
   {
@@ -3335,7 +2965,6 @@
     "code": "08042",
     "region": "玩具城",
     "name": "愛奧斯塔24樓",
-    "is_hidden": false,
     "sort_order": 8042
   },
   {
@@ -3344,7 +2973,6 @@
     "code": "08043",
     "region": "玩具城",
     "name": "愛奧斯塔25樓",
-    "is_hidden": false,
     "sort_order": 8043
   },
   {
@@ -3353,7 +2981,6 @@
     "code": "08044",
     "region": "玩具城",
     "name": "愛奧斯塔2樓",
-    "is_hidden": false,
     "sort_order": 8044
   },
   {
@@ -3362,7 +2989,6 @@
     "code": "08045",
     "region": "玩具城",
     "name": "愛奧斯塔3樓",
-    "is_hidden": false,
     "sort_order": 8045
   },
   {
@@ -3371,7 +2997,6 @@
     "code": "08046",
     "region": "玩具城",
     "name": "愛奧斯塔41樓",
-    "is_hidden": false,
     "sort_order": 8046
   },
   {
@@ -3380,7 +3005,6 @@
     "code": "08047",
     "region": "玩具城",
     "name": "愛奧斯塔42樓",
-    "is_hidden": false,
     "sort_order": 8047
   },
   {
@@ -3389,7 +3013,6 @@
     "code": "08048",
     "region": "玩具城",
     "name": "愛奧斯塔43樓",
-    "is_hidden": false,
     "sort_order": 8048
   },
   {
@@ -3398,7 +3021,6 @@
     "code": "08049",
     "region": "玩具城",
     "name": "愛奧斯塔44樓",
-    "is_hidden": false,
     "sort_order": 8049
   },
   {
@@ -3407,7 +3029,6 @@
     "code": "08050",
     "region": "玩具城",
     "name": "愛奧斯塔45樓",
-    "is_hidden": false,
     "sort_order": 8050
   },
   {
@@ -3416,7 +3037,6 @@
     "code": "08051",
     "region": "玩具城",
     "name": "愛奧斯塔4樓",
-    "is_hidden": false,
     "sort_order": 8051
   },
   {
@@ -3425,7 +3045,6 @@
     "code": "08052",
     "region": "玩具城",
     "name": "愛奧斯塔56樓",
-    "is_hidden": false,
     "sort_order": 8052
   },
   {
@@ -3434,7 +3053,6 @@
     "code": "08053",
     "region": "玩具城",
     "name": "愛奧斯塔57樓",
-    "is_hidden": false,
     "sort_order": 8053
   },
   {
@@ -3443,7 +3061,6 @@
     "code": "08054",
     "region": "玩具城",
     "name": "愛奧斯塔58樓",
-    "is_hidden": false,
     "sort_order": 8054
   },
   {
@@ -3452,7 +3069,6 @@
     "code": "08055",
     "region": "玩具城",
     "name": "愛奧斯塔59樓",
-    "is_hidden": false,
     "sort_order": 8055
   },
   {
@@ -3461,7 +3077,6 @@
     "code": "08056",
     "region": "玩具城",
     "name": "愛奧斯塔5樓",
-    "is_hidden": false,
     "sort_order": 8056
   },
   {
@@ -3470,7 +3085,6 @@
     "code": "08057",
     "region": "玩具城",
     "name": "愛奧斯塔60樓",
-    "is_hidden": false,
     "sort_order": 8057
   },
   {
@@ -3479,7 +3093,6 @@
     "code": "08058",
     "region": "玩具城",
     "name": "愛奧斯塔6樓",
-    "is_hidden": false,
     "sort_order": 8058
   },
   {
@@ -3488,7 +3101,6 @@
     "code": "08059",
     "region": "玩具城",
     "name": "愛奧斯塔71樓",
-    "is_hidden": false,
     "sort_order": 8059
   },
   {
@@ -3497,7 +3109,6 @@
     "code": "08060",
     "region": "玩具城",
     "name": "愛奧斯塔72樓",
-    "is_hidden": false,
     "sort_order": 8060
   },
   {
@@ -3506,7 +3117,6 @@
     "code": "08061",
     "region": "玩具城",
     "name": "愛奧斯塔73樓",
-    "is_hidden": false,
     "sort_order": 8061
   },
   {
@@ -3515,7 +3125,6 @@
     "code": "08062",
     "region": "玩具城",
     "name": "愛奧斯塔74樓",
-    "is_hidden": false,
     "sort_order": 8062
   },
   {
@@ -3524,7 +3133,6 @@
     "code": "08063",
     "region": "玩具城",
     "name": "愛奧斯塔75樓",
-    "is_hidden": false,
     "sort_order": 8063
   },
   {
@@ -3533,7 +3141,6 @@
     "code": "08064",
     "region": "玩具城",
     "name": "愛奧斯塔7樓",
-    "is_hidden": false,
     "sort_order": 8064
   },
   {
@@ -3542,7 +3149,6 @@
     "code": "08065",
     "region": "玩具城",
     "name": "愛奧斯塔8樓",
-    "is_hidden": false,
     "sort_order": 8065
   },
   {
@@ -3551,7 +3157,6 @@
     "code": "08066",
     "region": "玩具城",
     "name": "愛奧斯塔91樓",
-    "is_hidden": false,
     "sort_order": 8066
   },
   {
@@ -3560,7 +3165,6 @@
     "code": "08067",
     "region": "玩具城",
     "name": "愛奧斯塔92樓",
-    "is_hidden": false,
     "sort_order": 8067
   },
   {
@@ -3569,7 +3173,6 @@
     "code": "08068",
     "region": "玩具城",
     "name": "愛奧斯塔93樓",
-    "is_hidden": false,
     "sort_order": 8068
   },
   {
@@ -3578,7 +3181,6 @@
     "code": "08069",
     "region": "玩具城",
     "name": "愛奧斯塔94樓",
-    "is_hidden": false,
     "sort_order": 8069
   },
   {
@@ -3587,7 +3189,6 @@
     "code": "08070",
     "region": "玩具城",
     "name": "愛奧斯塔95樓",
-    "is_hidden": false,
     "sort_order": 8070
   },
   {
@@ -3596,7 +3197,6 @@
     "code": "08071",
     "region": "玩具城",
     "name": "愛奧斯塔96樓",
-    "is_hidden": false,
     "sort_order": 8071
   },
   {
@@ -3605,7 +3205,6 @@
     "code": "08072",
     "region": "玩具城",
     "name": "愛奧斯塔97樓",
-    "is_hidden": false,
     "sort_order": 8072
   },
   {
@@ -3614,7 +3213,6 @@
     "code": "08073",
     "region": "玩具城",
     "name": "愛奧斯塔98樓",
-    "is_hidden": false,
     "sort_order": 8073
   },
   {
@@ -3623,7 +3221,6 @@
     "code": "08074",
     "region": "玩具城",
     "name": "愛奧斯塔99樓",
-    "is_hidden": false,
     "sort_order": 8074
   },
   {
@@ -3632,7 +3229,6 @@
     "code": "08075",
     "region": "玩具城",
     "name": "愛奧斯塔9樓",
-    "is_hidden": false,
     "sort_order": 8075
   },
   {
@@ -3641,7 +3237,6 @@
     "code": "08076",
     "region": "玩具城",
     "name": "毀壞的時間",
-    "is_hidden": false,
     "sort_order": 8076
   },
   {
@@ -3650,7 +3245,6 @@
     "code": "08077",
     "region": "玩具城",
     "name": "禁忌的時間",
-    "is_hidden": false,
     "sort_order": 8077
   },
   {
@@ -3659,7 +3253,6 @@
     "code": "08078",
     "region": "玩具城",
     "name": "赫爾奧斯塔 100樓",
-    "is_hidden": false,
     "sort_order": 8078
   },
   {
@@ -3668,7 +3261,6 @@
     "code": "08079",
     "region": "玩具城",
     "name": "赫爾奧斯塔 2樓",
-    "is_hidden": false,
     "sort_order": 8079
   },
   {
@@ -3677,7 +3269,6 @@
     "code": "08080",
     "region": "玩具城",
     "name": "赫爾奧斯塔 99樓",
-    "is_hidden": false,
     "sort_order": 8080
   },
   {
@@ -3686,7 +3277,6 @@
     "code": "08081",
     "region": "玩具城",
     "name": "遺失的時間<1>",
-    "is_hidden": false,
     "sort_order": 8081
   },
   {
@@ -3695,7 +3285,6 @@
     "code": "08082",
     "region": "玩具城",
     "name": "遺失的時間<2>",
-    "is_hidden": false,
     "sort_order": 8082
   },
   {
@@ -3704,7 +3293,6 @@
     "code": "08083",
     "region": "玩具城",
     "name": "遺忘的時間之路<1>",
-    "is_hidden": false,
     "sort_order": 8083
   },
   {
@@ -3713,7 +3301,6 @@
     "code": "08084",
     "region": "玩具城",
     "name": "遺忘的時間之路<2>",
-    "is_hidden": false,
     "sort_order": 8084
   },
   {
@@ -3722,7 +3309,6 @@
     "code": "08085",
     "region": "玩具城",
     "name": "遺忘的時間之路<3>",
-    "is_hidden": false,
     "sort_order": 8085
   },
   {
@@ -3731,7 +3317,6 @@
     "code": "08086",
     "region": "玩具城",
     "name": "遺忘的時間之路<4>",
-    "is_hidden": false,
     "sort_order": 8086
   },
   {
@@ -3740,7 +3325,6 @@
     "code": "08087",
     "region": "玩具城",
     "name": "遺忘的迴廊",
-    "is_hidden": false,
     "sort_order": 8087
   },
   {
@@ -3749,7 +3333,6 @@
     "code": "08088",
     "region": "玩具城",
     "name": "隱藏之塔",
-    "is_hidden": false,
     "sort_order": 8088
   },
   {
@@ -3758,7 +3341,6 @@
     "code": "08089",
     "region": "玩具城",
     "name": "露臺中庭",
-    "is_hidden": false,
     "sort_order": 8089
   },
   {
@@ -3767,7 +3349,6 @@
     "code": "08090",
     "region": "玩具城",
     "name": "彎曲的時間",
-    "is_hidden": false,
     "sort_order": 8090
   },
   {
@@ -3776,7 +3357,6 @@
     "code": "09001",
     "region": "地球防衛總部",
     "name": "巴那草原",
-    "is_hidden": false,
     "sort_order": 9001
   },
   {
@@ -3785,7 +3365,6 @@
     "code": "09002",
     "region": "地球防衛總部",
     "name": "危險地帶",
-    "is_hidden": false,
     "sort_order": 9002
   },
   {
@@ -3794,7 +3373,6 @@
     "code": "09003",
     "region": "地球防衛總部",
     "name": "克嵐草原Ⅰ",
-    "is_hidden": false,
     "sort_order": 9003
   },
   {
@@ -3803,7 +3381,6 @@
     "code": "09004",
     "region": "地球防衛總部",
     "name": "克嵐草原Ⅱ",
-    "is_hidden": false,
     "sort_order": 9004
   },
   {
@@ -3812,7 +3389,6 @@
     "code": "09005",
     "region": "地球防衛總部",
     "name": "克嵐草原Ⅲ",
-    "is_hidden": false,
     "sort_order": 9005
   },
   {
@@ -3821,7 +3397,6 @@
     "code": "09006",
     "region": "地球防衛總部",
     "name": "克嵐草原Ⅳ",
-    "is_hidden": false,
     "sort_order": 9006
   },
   {
@@ -3830,7 +3405,6 @@
     "code": "09007",
     "region": "地球防衛總部",
     "name": "克嵐草原Ⅴ",
-    "is_hidden": false,
     "sort_order": 9007
   },
   {
@@ -3839,7 +3413,6 @@
     "code": "09008",
     "region": "地球防衛總部",
     "name": "馬堤安草原",
-    "is_hidden": false,
     "sort_order": 9008
   },
   {
@@ -3848,7 +3421,6 @@
     "code": "09009",
     "region": "地球防衛總部",
     "name": "培利堤安草原",
-    "is_hidden": false,
     "sort_order": 9009
   },
   {
@@ -3857,7 +3429,6 @@
     "code": "09010",
     "region": "地球防衛總部",
     "name": "梅卡堤安草原",
-    "is_hidden": false,
     "sort_order": 9010
   },
   {
@@ -3866,7 +3437,6 @@
     "code": "09011",
     "region": "地球防衛總部",
     "name": "堤安之地",
-    "is_hidden": false,
     "sort_order": 9011
   },
   {
@@ -3875,7 +3445,6 @@
     "code": "09012",
     "region": "地球防衛總部",
     "name": "葛雷之谷",
-    "is_hidden": false,
     "sort_order": 9012
   },
   {
@@ -3884,7 +3453,6 @@
     "code": "09013",
     "region": "地球防衛總部",
     "name": "羅威草原Ⅰ",
-    "is_hidden": false,
     "sort_order": 9013
   },
   {
@@ -3893,7 +3461,6 @@
     "code": "09014",
     "region": "地球防衛總部",
     "name": "羅威草原Ⅱ",
-    "is_hidden": false,
     "sort_order": 9014
   },
   {
@@ -3902,7 +3469,6 @@
     "code": "09015",
     "region": "地球防衛總部",
     "name": "羅威草原Ⅲ",
-    "is_hidden": false,
     "sort_order": 9015
   },
   {
@@ -3911,7 +3477,6 @@
     "code": "09016",
     "region": "地球防衛總部",
     "name": "羅威草原Ⅳ",
-    "is_hidden": false,
     "sort_order": 9016
   },
   {
@@ -3920,7 +3485,6 @@
     "code": "09017",
     "region": "地球防衛總部",
     "name": "羅威草原Ⅴ",
-    "is_hidden": false,
     "sort_order": 9017
   },
   {
@@ -3929,7 +3493,6 @@
     "code": "09018",
     "region": "地球防衛總部",
     "name": "羅威草原Ⅵ",
-    "is_hidden": false,
     "sort_order": 9018
   },
   {
@@ -3938,7 +3501,6 @@
     "code": "10001",
     "region": "童話村",
     "name": "小山泉",
-    "is_hidden": false,
     "sort_order": 10001
   },
   {
@@ -3947,7 +3509,6 @@
     "code": "10002",
     "region": "童話村",
     "name": "小池塘",
-    "is_hidden": false,
     "sort_order": 10002
   },
   {
@@ -3956,7 +3517,6 @@
     "code": "10003",
     "region": "童話村",
     "name": "月亮山坡",
-    "is_hidden": false,
     "sort_order": 10003
   },
   {
@@ -3965,7 +3525,6 @@
     "code": "10004",
     "region": "童話村",
     "name": "老虎山坡",
-    "is_hidden": false,
     "sort_order": 10004
   },
   {
@@ -3974,7 +3533,6 @@
     "code": "10005",
     "region": "童話村",
     "name": "老虎樹林Ⅰ",
-    "is_hidden": false,
     "sort_order": 10005
   },
   {
@@ -3983,7 +3541,6 @@
     "code": "10006",
     "region": "童話村",
     "name": "老虎樹林Ⅱ",
-    "is_hidden": false,
     "sort_order": 10006
   },
   {
@@ -3992,7 +3549,6 @@
     "code": "10007",
     "region": "童話村",
     "name": "狐狸山坡",
-    "is_hidden": false,
     "sort_order": 10007
   },
   {
@@ -4001,7 +3557,6 @@
     "code": "10008",
     "region": "童話村",
     "name": "烏山入口",
-    "is_hidden": false,
     "sort_order": 10008
   },
   {
@@ -4010,7 +3565,6 @@
     "code": "10009",
     "region": "童話村",
     "name": "烏山峽谷",
-    "is_hidden": false,
     "sort_order": 10009
   },
   {
@@ -4019,7 +3573,6 @@
     "code": "10010",
     "region": "童話村",
     "name": "烏山深處",
-    "is_hidden": false,
     "sort_order": 10010
   },
   {
@@ -4028,7 +3581,6 @@
     "code": "10011",
     "region": "童話村",
     "name": "荒山野嶺",
-    "is_hidden": false,
     "sort_order": 10011
   },
   {
@@ -4037,7 +3589,6 @@
     "code": "10012",
     "region": "童話村",
     "name": "鬼怪山脊",
-    "is_hidden": false,
     "sort_order": 10012
   },
   {
@@ -4046,7 +3597,6 @@
     "code": "11001",
     "region": "桃花仙境",
     "name": "上級修煉場",
-    "is_hidden": false,
     "sort_order": 11001
   },
   {
@@ -4055,7 +3605,6 @@
     "code": "11002",
     "region": "桃花仙境",
     "name": "下級修煉場",
-    "is_hidden": false,
     "sort_order": 11002
   },
   {
@@ -4064,7 +3613,6 @@
     "code": "11003",
     "region": "桃花仙境",
     "name": "中級修煉場",
-    "is_hidden": false,
     "sort_order": 11003
   },
   {
@@ -4073,7 +3621,6 @@
     "code": "11004",
     "region": "桃花仙境",
     "name": "天空森林入口",
-    "is_hidden": false,
     "sort_order": 11004
   },
   {
@@ -4082,7 +3629,6 @@
     "code": "11005",
     "region": "桃花仙境",
     "name": "天空森林小徑",
-    "is_hidden": false,
     "sort_order": 11005
   },
   {
@@ -4091,7 +3637,6 @@
     "code": "11006",
     "region": "桃花仙境",
     "name": "天空森林的盡頭",
-    "is_hidden": false,
     "sort_order": 11006
   },
   {
@@ -4100,7 +3645,6 @@
     "code": "11007",
     "region": "桃花仙境",
     "name": "天空森林深處",
-    "is_hidden": false,
     "sort_order": 11007
   },
   {
@@ -4109,7 +3653,6 @@
     "code": "11008",
     "region": "桃花仙境",
     "name": "仙人之林",
-    "is_hidden": false,
     "sort_order": 11008
   },
   {
@@ -4118,7 +3661,6 @@
     "code": "11009",
     "region": "桃花仙境",
     "name": "仙桃果園1",
-    "is_hidden": false,
     "sort_order": 11009
   },
   {
@@ -4127,7 +3669,6 @@
     "code": "11010",
     "region": "桃花仙境",
     "name": "仙桃果園2",
-    "is_hidden": false,
     "sort_order": 11010
   },
   {
@@ -4136,7 +3677,6 @@
     "code": "11011",
     "region": "桃花仙境",
     "name": "仙桃果園3",
-    "is_hidden": false,
     "sort_order": 11011
   },
   {
@@ -4145,7 +3685,6 @@
     "code": "11012",
     "region": "桃花仙境",
     "name": "初級修煉場",
-    "is_hidden": false,
     "sort_order": 11012
   },
   {
@@ -4154,7 +3693,6 @@
     "code": "11013",
     "region": "桃花仙境",
     "name": "妖怪之林",
-    "is_hidden": false,
     "sort_order": 11013
   },
   {
@@ -4163,7 +3701,6 @@
     "code": "11014",
     "region": "桃花仙境",
     "name": "妖怪之林2",
-    "is_hidden": false,
     "sort_order": 11014
   },
   {
@@ -4172,7 +3709,6 @@
     "code": "11015",
     "region": "桃花仙境",
     "name": "花蛇的領土",
-    "is_hidden": false,
     "sort_order": 11015
   },
   {
@@ -4181,7 +3717,6 @@
     "code": "11016",
     "region": "桃花仙境",
     "name": "前往尋找戴利的路1",
-    "is_hidden": false,
     "sort_order": 11016
   },
   {
@@ -4190,7 +3725,6 @@
     "code": "11017",
     "region": "桃花仙境",
     "name": "前往尋找戴利的路2",
-    "is_hidden": false,
     "sort_order": 11017
   },
   {
@@ -4199,7 +3733,6 @@
     "code": "11018",
     "region": "桃花仙境",
     "name": "前往尋找戴利的路3",
-    "is_hidden": false,
     "sort_order": 11018
   },
   {
@@ -4208,7 +3741,6 @@
     "code": "11019",
     "region": "桃花仙境",
     "name": "流浪熊的領土",
-    "is_hidden": false,
     "sort_order": 11019
   },
   {
@@ -4217,7 +3749,6 @@
     "code": "11020",
     "region": "桃花仙境",
     "name": "野熊的領土1",
-    "is_hidden": false,
     "sort_order": 11020
   },
   {
@@ -4226,7 +3757,6 @@
     "code": "11021",
     "region": "桃花仙境",
     "name": "野熊的領土2",
-    "is_hidden": false,
     "sort_order": 11021
   },
   {
@@ -4235,7 +3765,6 @@
     "code": "11022",
     "region": "桃花仙境",
     "name": "野熊的領土3",
-    "is_hidden": false,
     "sort_order": 11022
   },
   {
@@ -4244,7 +3773,6 @@
     "code": "11023",
     "region": "桃花仙境",
     "name": "濃霧森林",
-    "is_hidden": false,
     "sort_order": 11023
   },
   {
@@ -4253,7 +3781,6 @@
     "code": "11024",
     "region": "桃花仙境",
     "name": "戴利的場所",
-    "is_hidden": false,
     "sort_order": 11024
   },
   {
@@ -4262,7 +3789,6 @@
     "code": "12001",
     "region": "靈藥幻境",
     "name": "一般的藥草田",
-    "is_hidden": false,
     "sort_order": 12001
   },
   {
@@ -4271,7 +3797,6 @@
     "code": "12002",
     "region": "靈藥幻境",
     "name": "人蔘谷",
-    "is_hidden": false,
     "sort_order": 12002
   },
   {
@@ -4280,7 +3805,6 @@
     "code": "12003",
     "region": "靈藥幻境",
     "name": "古老泥沼",
-    "is_hidden": false,
     "sort_order": 12003
   },
   {
@@ -4289,7 +3813,6 @@
     "code": "12004",
     "region": "靈藥幻境",
     "name": "肥沃的藥草田",
-    "is_hidden": false,
     "sort_order": 12004
   },
   {
@@ -4298,7 +3821,6 @@
     "code": "12005",
     "region": "靈藥幻境",
     "name": "金勾海賊團基地1",
-    "is_hidden": false,
     "sort_order": 12005
   },
   {
@@ -4307,7 +3829,6 @@
     "code": "12006",
     "region": "靈藥幻境",
     "name": "金勾海賊團基地2",
-    "is_hidden": false,
     "sort_order": 12006
   },
   {
@@ -4316,7 +3837,6 @@
     "code": "12007",
     "region": "靈藥幻境",
     "name": "金勾海賊團基地3",
-    "is_hidden": false,
     "sort_order": 12007
   },
   {
@@ -4325,7 +3845,6 @@
     "code": "12008",
     "region": "靈藥幻境",
     "name": "荒廢的藥草田",
-    "is_hidden": false,
     "sort_order": 12008
   },
   {
@@ -4334,7 +3853,6 @@
     "code": "12009",
     "region": "靈藥幻境",
     "name": "偏僻泥沼",
-    "is_hidden": false,
     "sort_order": 12009
   },
   {
@@ -4343,7 +3861,6 @@
     "code": "12010",
     "region": "靈藥幻境",
     "name": "貧脊的藥草田",
-    "is_hidden": false,
     "sort_order": 12010
   },
   {
@@ -4352,7 +3869,6 @@
     "code": "12011",
     "region": "靈藥幻境",
     "name": "豐饒的藥草田",
-    "is_hidden": false,
     "sort_order": 12011
   },
   {
@@ -4361,7 +3877,6 @@
     "code": "13001",
     "region": "納希沙漠",
     "name": "夕陽巨人",
-    "is_hidden": false,
     "sort_order": 13001
   },
   {
@@ -4370,7 +3885,6 @@
     "code": "13002",
     "region": "納希沙漠",
     "name": "小仙人掌沙漠",
-    "is_hidden": false,
     "sort_order": 13002
   },
   {
@@ -4379,7 +3893,6 @@
     "code": "13003",
     "region": "納希沙漠",
     "name": "中央研究室",
-    "is_hidden": false,
     "sort_order": 13003
   },
   {
@@ -4388,7 +3901,6 @@
     "code": "13004",
     "region": "納希沙漠",
     "name": "仙人掌沙漠1",
-    "is_hidden": false,
     "sort_order": 13004
   },
   {
@@ -4397,7 +3909,6 @@
     "code": "13005",
     "region": "納希沙漠",
     "name": "仙人掌沙漠2",
-    "is_hidden": false,
     "sort_order": 13005
   },
   {
@@ -4406,7 +3917,6 @@
     "code": "13006",
     "region": "納希沙漠",
     "name": "令人不適的實驗室",
-    "is_hidden": false,
     "sort_order": 13006
   },
   {
@@ -4415,7 +3925,6 @@
     "code": "13007",
     "region": "納希沙漠",
     "name": "北部沙漠路1",
-    "is_hidden": false,
     "sort_order": 13007
   },
   {
@@ -4424,7 +3933,6 @@
     "code": "13008",
     "region": "納希沙漠",
     "name": "北部沙漠路2",
-    "is_hidden": false,
     "sort_order": 13008
   },
   {
@@ -4433,7 +3941,6 @@
     "code": "13009",
     "region": "納希沙漠",
     "name": "白岩沙漠",
-    "is_hidden": false,
     "sort_order": 13009
   },
   {
@@ -4442,7 +3949,6 @@
     "code": "13010",
     "region": "納希沙漠",
     "name": "成年仙人掌沙漠",
-    "is_hidden": false,
     "sort_order": 13010
   },
   {
@@ -4451,7 +3957,6 @@
     "code": "13011",
     "region": "納希沙漠",
     "name": "沉睡沙漠",
-    "is_hidden": false,
     "sort_order": 13011
   },
   {
@@ -4460,7 +3965,6 @@
     "code": "13012",
     "region": "納希沙漠",
     "name": "沙漠蛇洞穴",
-    "is_hidden": false,
     "sort_order": 13012
   },
   {
@@ -4469,7 +3973,6 @@
     "code": "13013",
     "region": "納希沙漠",
     "name": "沙漠遊牧民族的廢墟",
-    "is_hidden": false,
     "sort_order": 13013
   },
   {
@@ -4478,7 +3981,6 @@
     "code": "13014",
     "region": "納希沙漠",
     "name": "灼熱沙漠",
-    "is_hidden": false,
     "sort_order": 13014
   },
   {
@@ -4487,7 +3989,6 @@
     "code": "13015",
     "region": "納希沙漠",
     "name": "流浪團的帳棚",
-    "is_hidden": false,
     "sort_order": 13015
   },
   {
@@ -4496,7 +3997,6 @@
     "code": "13016",
     "region": "納希沙漠",
     "name": "研究所101號房",
-    "is_hidden": false,
     "sort_order": 13016
   },
   {
@@ -4505,7 +4005,6 @@
     "code": "13017",
     "region": "納希沙漠",
     "name": "研究所102號房",
-    "is_hidden": false,
     "sort_order": 13017
   },
   {
@@ -4514,7 +4013,6 @@
     "code": "13018",
     "region": "納希沙漠",
     "name": "研究所103號房",
-    "is_hidden": false,
     "sort_order": 13018
   },
   {
@@ -4523,7 +4021,6 @@
     "code": "13019",
     "region": "納希沙漠",
     "name": "研究所201號房",
-    "is_hidden": false,
     "sort_order": 13019
   },
   {
@@ -4532,7 +4029,6 @@
     "code": "13020",
     "region": "納希沙漠",
     "name": "研究所202號房",
-    "is_hidden": false,
     "sort_order": 13020
   },
   {
@@ -4541,7 +4037,6 @@
     "code": "13021",
     "region": "納希沙漠",
     "name": "研究所203號房",
-    "is_hidden": false,
     "sort_order": 13021
   },
   {
@@ -4550,7 +4045,6 @@
     "code": "13022",
     "region": "納希沙漠",
     "name": "研究所A-1區",
-    "is_hidden": false,
     "sort_order": 13022
   },
   {
@@ -4559,7 +4053,6 @@
     "code": "13023",
     "region": "納希沙漠",
     "name": "研究所A-3區",
-    "is_hidden": false,
     "sort_order": 13023
   },
   {
@@ -4568,7 +4061,6 @@
     "code": "13024",
     "region": "納希沙漠",
     "name": "研究所B-1區",
-    "is_hidden": false,
     "sort_order": 13024
   },
   {
@@ -4577,7 +4069,6 @@
     "code": "13025",
     "region": "納希沙漠",
     "name": "研究所B-3區",
-    "is_hidden": false,
     "sort_order": 13025
   },
   {
@@ -4586,7 +4077,6 @@
     "code": "13026",
     "region": "納希沙漠",
     "name": "研究所C-1區",
-    "is_hidden": false,
     "sort_order": 13026
   },
   {
@@ -4595,7 +4085,6 @@
     "code": "13027",
     "region": "納希沙漠",
     "name": "研究所C-2區",
-    "is_hidden": false,
     "sort_order": 13027
   },
   {
@@ -4604,7 +4093,6 @@
     "code": "13028",
     "region": "納希沙漠",
     "name": "研究所C-3區",
-    "is_hidden": false,
     "sort_order": 13028
   },
   {
@@ -4613,7 +4101,6 @@
     "code": "13029",
     "region": "納希沙漠",
     "name": "紅砂沙漠",
-    "is_hidden": false,
     "sort_order": 13029
   },
   {
@@ -4622,7 +4109,6 @@
     "code": "13030",
     "region": "納希沙漠",
     "name": "特殊實驗室",
-    "is_hidden": false,
     "sort_order": 13030
   },
   {
@@ -4631,7 +4117,6 @@
     "code": "13031",
     "region": "納希沙漠",
     "name": "祕密通道",
-    "is_hidden": false,
     "sort_order": 13031
   },
   {
@@ -4640,7 +4125,6 @@
     "code": "13032",
     "region": "納希沙漠",
     "name": "納希北門外",
-    "is_hidden": false,
     "sort_order": 13032
   },
   {
@@ -4649,7 +4133,6 @@
     "code": "13033",
     "region": "納希沙漠",
     "name": "納希西門外",
-    "is_hidden": false,
     "sort_order": 13033
   },
   {
@@ -4658,7 +4141,6 @@
     "code": "13034",
     "region": "納希沙漠",
     "name": "納希東門外",
-    "is_hidden": false,
     "sort_order": 13034
   },
   {
@@ -4667,7 +4149,6 @@
     "code": "13035",
     "region": "納希沙漠",
     "name": "乾旱沙漠",
-    "is_hidden": false,
     "sort_order": 13035
   },
   {
@@ -4676,7 +4157,6 @@
     "code": "13036",
     "region": "納希沙漠",
     "name": "圍巾蜥蜴棲息地",
-    "is_hidden": false,
     "sort_order": 13036
   },
   {
@@ -4685,7 +4165,6 @@
     "code": "13037",
     "region": "納希沙漠",
     "name": "閒人勿入",
-    "is_hidden": false,
     "sort_order": 13037
   },
   {
@@ -4694,7 +4173,6 @@
     "code": "13038",
     "region": "納希沙漠",
     "name": "睡夢沙漠",
-    "is_hidden": false,
     "sort_order": 13038
   },
   {
@@ -4703,7 +4181,6 @@
     "code": "13039",
     "region": "納希沙漠",
     "name": "漆黑通道",
-    "is_hidden": false,
     "sort_order": 13039
   },
   {
@@ -4712,7 +4189,6 @@
     "code": "13040",
     "region": "納希沙漠",
     "name": "薩赫勒地區1",
-    "is_hidden": false,
     "sort_order": 13040
   },
   {
@@ -4721,7 +4197,6 @@
     "code": "13041",
     "region": "納希沙漠",
     "name": "薩赫勒地區2",
-    "is_hidden": false,
     "sort_order": 13041
   },
   {
@@ -4730,7 +4205,6 @@
     "code": "13042",
     "region": "納希沙漠",
     "name": "薩赫勒地區3",
-    "is_hidden": false,
     "sort_order": 13042
   },
   {
@@ -4739,7 +4213,6 @@
     "code": "14001",
     "region": "神木村",
     "name": "山羊峽谷",
-    "is_hidden": false,
     "sort_order": 14001
   },
   {
@@ -4748,7 +4221,6 @@
     "code": "14002",
     "region": "神木村",
     "name": "天空之巢路口",
-    "is_hidden": false,
     "sort_order": 14002
   },
   {
@@ -4757,7 +4229,6 @@
     "code": "14003",
     "region": "神木村",
     "name": "天空之巢Ⅰ",
-    "is_hidden": false,
     "sort_order": 14003
   },
   {
@@ -4766,7 +4237,6 @@
     "code": "14004",
     "region": "神木村",
     "name": "天空之巢Ⅱ",
-    "is_hidden": false,
     "sort_order": 14004
   },
   {
@@ -4775,7 +4245,6 @@
     "code": "14005",
     "region": "神木村",
     "name": "毛毛森林",
-    "is_hidden": false,
     "sort_order": 14005
   },
   {
@@ -4784,7 +4253,6 @@
     "code": "14006",
     "region": "神木村",
     "name": "火焰森林",
-    "is_hidden": false,
     "sort_order": 14006
   },
   {
@@ -4793,7 +4261,6 @@
     "code": "14007",
     "region": "神木村",
     "name": "火燄半人馬領土",
-    "is_hidden": false,
     "sort_order": 14007
   },
   {
@@ -4802,7 +4269,6 @@
     "code": "14008",
     "region": "神木村",
     "name": "火燄死亡戰場",
-    "is_hidden": false,
     "sort_order": 14008
   },
   {
@@ -4811,7 +4277,6 @@
     "code": "14009",
     "region": "神木村",
     "name": "主巢穴山峰",
-    "is_hidden": false,
     "sort_order": 14009
   },
   {
@@ -4820,7 +4285,6 @@
     "code": "14010",
     "region": "神木村",
     "name": "冰火戰場",
-    "is_hidden": false,
     "sort_order": 14010
   },
   {
@@ -4829,7 +4293,6 @@
     "code": "14011",
     "region": "神木村",
     "name": "冰冷死亡戰場",
-    "is_hidden": false,
     "sort_order": 14011
   },
   {
@@ -4838,7 +4301,6 @@
     "code": "14012",
     "region": "神木村",
     "name": "危險的龍之巢穴",
-    "is_hidden": false,
     "sort_order": 14012
   },
   {
@@ -4847,7 +4309,6 @@
     "code": "14013",
     "region": "神木村",
     "name": "尖峭的山丘",
-    "is_hidden": false,
     "sort_order": 14013
   },
   {
@@ -4856,7 +4317,6 @@
     "code": "14014",
     "region": "神木村",
     "name": "死龍巢穴",
-    "is_hidden": false,
     "sort_order": 14014
   },
   {
@@ -4865,7 +4325,6 @@
     "code": "14015",
     "region": "神木村",
     "name": "米納爾森林西邊境界",
-    "is_hidden": false,
     "sort_order": 14015
   },
   {
@@ -4874,7 +4333,6 @@
     "code": "14016",
     "region": "神木村",
     "name": "米納爾森林東邊境界",
-    "is_hidden": false,
     "sort_order": 14016
   },
   {
@@ -4883,7 +4341,6 @@
     "code": "14017",
     "region": "神木村",
     "name": "赤翼龍巢穴",
-    "is_hidden": false,
     "sort_order": 14017
   },
   {
@@ -4892,7 +4349,6 @@
     "code": "14018",
     "region": "神木村",
     "name": "怪脾氣森林",
-    "is_hidden": false,
     "sort_order": 14018
   },
   {
@@ -4901,7 +4357,6 @@
     "code": "14019",
     "region": "神木村",
     "name": "峽谷西側路",
-    "is_hidden": false,
     "sort_order": 14019
   },
   {
@@ -4910,7 +4365,6 @@
     "code": "14020",
     "region": "神木村",
     "name": "峽谷岔道",
-    "is_hidden": false,
     "sort_order": 14020
   },
   {
@@ -4919,7 +4373,6 @@
     "code": "14021",
     "region": "神木村",
     "name": "峽谷東側路",
-    "is_hidden": false,
     "sort_order": 14021
   },
   {
@@ -4928,7 +4381,6 @@
     "code": "14022",
     "region": "神木村",
     "name": "格瑞芬多森林",
-    "is_hidden": false,
     "sort_order": 14022
   },
   {
@@ -4937,7 +4389,6 @@
     "code": "14023",
     "region": "神木村",
     "name": "神木村西邊森林",
-    "is_hidden": false,
     "sort_order": 14023
   },
   {
@@ -4946,7 +4397,6 @@
     "code": "14024",
     "region": "神木村",
     "name": "神木村東邊森林",
-    "is_hidden": false,
     "sort_order": 14024
   },
   {
@@ -4955,7 +4405,6 @@
     "code": "14025",
     "region": "神木村",
     "name": "神秘森林",
-    "is_hidden": false,
     "sort_order": 14025
   },
   {
@@ -4964,7 +4413,6 @@
     "code": "14026",
     "region": "神木村",
     "name": "深山凶屋",
-    "is_hidden": false,
     "sort_order": 14026
   },
   {
@@ -4973,7 +4421,6 @@
     "code": "14027",
     "region": "神木村",
     "name": "被遺留的龍之巢穴",
-    "is_hidden": false,
     "sort_order": 14027
   },
   {
@@ -4982,7 +4429,6 @@
     "code": "14028",
     "region": "神木村",
     "name": "寒冰半人馬領土",
-    "is_hidden": false,
     "sort_order": 14028
   },
   {
@@ -4991,7 +4437,6 @@
     "code": "14029",
     "region": "神木村",
     "name": "森林岔道",
-    "is_hidden": false,
     "sort_order": 14029
   },
   {
@@ -5000,7 +4445,6 @@
     "code": "14030",
     "region": "神木村",
     "name": "暗黑半人馬領土",
-    "is_hidden": false,
     "sort_order": 14030
   },
   {
@@ -5009,7 +4453,6 @@
     "code": "14031",
     "region": "神木村",
     "name": "噴火龍棲息地",
-    "is_hidden": false,
     "sort_order": 14031
   },
   {
@@ -5018,7 +4461,6 @@
     "code": "14032",
     "region": "神木村",
     "name": "遭破壞的龍之巢穴",
-    "is_hidden": false,
     "sort_order": 14032
   },
   {
@@ -5027,7 +4469,6 @@
     "code": "14033",
     "region": "神木村",
     "name": "戰火森林",
-    "is_hidden": false,
     "sort_order": 14033
   },
   {
@@ -5036,7 +4477,6 @@
     "code": "14034",
     "region": "神木村",
     "name": "穆斯的修煉場",
-    "is_hidden": false,
     "sort_order": 14034
   },
   {
@@ -5045,7 +4485,6 @@
     "code": "14035",
     "region": "神木村",
     "name": "龍之峽谷",
-    "is_hidden": false,
     "sort_order": 14035
   },
   {
@@ -5054,7 +4493,6 @@
     "code": "14036",
     "region": "神木村",
     "name": "龍之巢穴入口",
-    "is_hidden": false,
     "sort_order": 14036
   },
   {
@@ -5063,7 +4501,6 @@
     "code": "14037",
     "region": "神木村",
     "name": "龍森林路口",
-    "is_hidden": false,
     "sort_order": 14037
   },
   {
@@ -5072,7 +4509,6 @@
     "code": "14038",
     "region": "神木村",
     "name": "龍森林Ⅰ",
-    "is_hidden": false,
     "sort_order": 14038
   },
   {
@@ -5081,7 +4517,6 @@
     "code": "14039",
     "region": "神木村",
     "name": "龍森林Ⅱ",
-    "is_hidden": false,
     "sort_order": 14039
   },
   {
@@ -5090,7 +4525,6 @@
     "code": "14040",
     "region": "神木村",
     "name": "龍森林Ⅲ",
-    "is_hidden": false,
     "sort_order": 14040
   },
   {
@@ -5099,7 +4533,6 @@
     "code": "14041",
     "region": "神木村",
     "name": "翼龍峽谷",
-    "is_hidden": false,
     "sort_order": 14041
   },
   {
@@ -5108,7 +4541,6 @@
     "code": "14042",
     "region": "神木村",
     "name": "隱密的龍之墓Ⅰ",
-    "is_hidden": false,
     "sort_order": 14042
   },
   {
@@ -5117,7 +4549,6 @@
     "code": "14043",
     "region": "神木村",
     "name": "隱密的龍之墓Ⅱ",
-    "is_hidden": false,
     "sort_order": 14043
   },
   {
@@ -5126,7 +4557,6 @@
     "code": "14044",
     "region": "神木村",
     "name": "藍翼龍巢穴",
-    "is_hidden": false,
     "sort_order": 14044
   },
   {
@@ -5135,7 +4565,6 @@
     "code": "15001",
     "region": "時間神殿",
     "name": "回憶之路1",
-    "is_hidden": false,
     "sort_order": 15001
   },
   {
@@ -5144,7 +4573,6 @@
     "code": "15002",
     "region": "時間神殿",
     "name": "回憶之路2",
-    "is_hidden": false,
     "sort_order": 15002
   },
   {
@@ -5153,7 +4581,6 @@
     "code": "15003",
     "region": "時間神殿",
     "name": "回憶之路3",
-    "is_hidden": false,
     "sort_order": 15003
   },
   {
@@ -5162,7 +4589,6 @@
     "code": "15004",
     "region": "時間神殿",
     "name": "回憶之路4",
-    "is_hidden": false,
     "sort_order": 15004
   },
   {
@@ -5171,7 +4597,6 @@
     "code": "15005",
     "region": "時間神殿",
     "name": "回憶之路5",
-    "is_hidden": false,
     "sort_order": 15005
   },
   {
@@ -5180,7 +4605,6 @@
     "code": "15006",
     "region": "時間神殿",
     "name": "忘卻之路1",
-    "is_hidden": false,
     "sort_order": 15006
   },
   {
@@ -5189,7 +4613,6 @@
     "code": "15007",
     "region": "時間神殿",
     "name": "忘卻之路2",
-    "is_hidden": false,
     "sort_order": 15007
   },
   {
@@ -5198,7 +4621,6 @@
     "code": "15008",
     "region": "時間神殿",
     "name": "忘卻之路3",
-    "is_hidden": false,
     "sort_order": 15008
   },
   {
@@ -5207,7 +4629,6 @@
     "code": "15009",
     "region": "時間神殿",
     "name": "忘卻之路4",
-    "is_hidden": false,
     "sort_order": 15009
   },
   {
@@ -5216,7 +4637,6 @@
     "code": "15010",
     "region": "時間神殿",
     "name": "忘卻之路5",
-    "is_hidden": false,
     "sort_order": 15010
   },
   {
@@ -5225,7 +4645,6 @@
     "code": "15011",
     "region": "時間神殿",
     "name": "悔恨之路1",
-    "is_hidden": false,
     "sort_order": 15011
   },
   {
@@ -5234,7 +4653,6 @@
     "code": "15012",
     "region": "時間神殿",
     "name": "悔恨之路2",
-    "is_hidden": false,
     "sort_order": 15012
   },
   {
@@ -5243,7 +4661,6 @@
     "code": "15013",
     "region": "時間神殿",
     "name": "悔恨之路3",
-    "is_hidden": false,
     "sort_order": 15013
   },
   {
@@ -5252,7 +4669,6 @@
     "code": "15014",
     "region": "時間神殿",
     "name": "悔恨之路4",
-    "is_hidden": false,
     "sort_order": 15014
   },
   {
@@ -5261,7 +4677,6 @@
     "code": "15015",
     "region": "時間神殿",
     "name": "悔恨之路5",
-    "is_hidden": false,
     "sort_order": 15015
   },
   {
@@ -5270,7 +4685,6 @@
     "code": "16001",
     "region": "新加坡",
     "name": "中央路1",
-    "is_hidden": false,
     "sort_order": 16001
   },
   {
@@ -5279,7 +4693,6 @@
     "code": "16002",
     "region": "新加坡",
     "name": "中央路2",
-    "is_hidden": false,
     "sort_order": 16002
   },
   {
@@ -5288,7 +4701,6 @@
     "code": "16003",
     "region": "新加坡",
     "name": "中央路3",
-    "is_hidden": false,
     "sort_order": 16003
   },
   {
@@ -5297,7 +4709,6 @@
     "code": "16004",
     "region": "新加坡",
     "name": "克雷塞爾遺跡 I",
-    "is_hidden": false,
     "sort_order": 16004
   },
   {
@@ -5306,7 +4717,6 @@
     "code": "16005",
     "region": "新加坡",
     "name": "幽靈船1",
-    "is_hidden": false,
     "sort_order": 16005
   },
   {
@@ -5315,7 +4725,6 @@
     "code": "16006",
     "region": "新加坡",
     "name": "幽靈船2",
-    "is_hidden": false,
     "sort_order": 16006
   },
   {
@@ -5324,7 +4733,6 @@
     "code": "16007",
     "region": "新加坡",
     "name": "幽靈船5",
-    "is_hidden": false,
     "sort_order": 16007
   },
   {
@@ -5333,7 +4741,6 @@
     "code": "16008",
     "region": "新加坡",
     "name": "幽靈船6",
-    "is_hidden": false,
     "sort_order": 16008
   },
   {
@@ -5342,7 +4749,6 @@
     "code": "16009",
     "region": "新加坡",
     "name": "郊區1",
-    "is_hidden": false,
     "sort_order": 16009
   },
   {
@@ -5351,7 +4757,6 @@
     "code": "16010",
     "region": "新加坡",
     "name": "郊區2",
-    "is_hidden": false,
     "sort_order": 16010
   },
   {
@@ -5360,7 +4765,6 @@
     "code": "16011",
     "region": "新加坡",
     "name": "烏魯城入口",
-    "is_hidden": false,
     "sort_order": 16011
   },
   {
@@ -5369,7 +4773,6 @@
     "code": "16012",
     "region": "新加坡",
     "name": "烏魯城中心",
-    "is_hidden": false,
     "sort_order": 16012
   },
   {
@@ -5378,7 +4781,6 @@
     "code": "16013",
     "region": "新加坡",
     "name": "烏魯城周邊",
-    "is_hidden": false,
     "sort_order": 16013
   },
   {
@@ -5387,7 +4789,6 @@
     "code": "16014",
     "region": "新加坡",
     "name": "烏魯莊園 I",
-    "is_hidden": false,
     "sort_order": 16014
   },
   {
@@ -5396,7 +4797,6 @@
     "code": "16015",
     "region": "新加坡",
     "name": "烏魯莊園 II",
-    "is_hidden": false,
     "sort_order": 16015
   },
   {
@@ -5405,7 +4805,6 @@
     "code": "16016",
     "region": "新加坡",
     "name": "烏魯莊園 III",
-    "is_hidden": false,
     "sort_order": 16016
   },
   {
@@ -5414,7 +4813,6 @@
     "code": "16017",
     "region": "新加坡",
     "name": "神秘小徑1",
-    "is_hidden": false,
     "sort_order": 16017
   },
   {
@@ -5423,7 +4821,6 @@
     "code": "16018",
     "region": "新加坡",
     "name": "神秘小徑2",
-    "is_hidden": false,
     "sort_order": 16018
   },
   {
@@ -5432,7 +4829,6 @@
     "code": "16019",
     "region": "新加坡",
     "name": "神秘小徑3",
-    "is_hidden": false,
     "sort_order": 16019
   },
   {
@@ -5441,7 +4837,6 @@
     "code": "16020",
     "region": "新加坡",
     "name": "毀滅公園 I",
-    "is_hidden": false,
     "sort_order": 16020
   },
   {
@@ -5450,7 +4845,6 @@
     "code": "16021",
     "region": "新加坡",
     "name": "毀滅公園 II",
-    "is_hidden": false,
     "sort_order": 16021
   },
   {
@@ -5459,7 +4853,6 @@
     "code": "17001",
     "region": "日本",
     "name": "天皇殿堂",
-    "is_hidden": false,
     "sort_order": 17001
   },
   {
@@ -5468,7 +4861,6 @@
     "code": "17002",
     "region": "日本",
     "name": "死靜的墓地",
-    "is_hidden": false,
     "sort_order": 17002
   },
   {
@@ -5477,7 +4869,6 @@
     "code": "17003",
     "region": "日本",
     "name": "妖獸之林",
-    "is_hidden": false,
     "sort_order": 17003
   },
   {
@@ -5486,7 +4877,6 @@
     "code": "17004",
     "region": "日本",
     "name": "武器庫",
-    "is_hidden": false,
     "sort_order": 17004
   },
   {
@@ -5495,7 +4885,6 @@
     "code": "17005",
     "region": "日本",
     "name": "迎賓室",
-    "is_hidden": false,
     "sort_order": 17005
   },
   {
@@ -5504,7 +4893,6 @@
     "code": "17006",
     "region": "日本",
     "name": "金融中心",
-    "is_hidden": false,
     "sort_order": 17006
   },
   {
@@ -5513,7 +4901,6 @@
     "code": "17007",
     "region": "日本",
     "name": "前往墓地之路",
-    "is_hidden": false,
     "sort_order": 17007
   },
   {
@@ -5522,7 +4909,6 @@
     "code": "17008",
     "region": "日本",
     "name": "昭和內部街道1",
-    "is_hidden": false,
     "sort_order": 17008
   },
   {
@@ -5531,7 +4917,6 @@
     "code": "17009",
     "region": "日本",
     "name": "昭和內部街道2",
-    "is_hidden": false,
     "sort_order": 17009
   },
   {
@@ -5540,7 +4925,6 @@
     "code": "17010",
     "region": "日本",
     "name": "昭和內部街道3",
-    "is_hidden": false,
     "sort_order": 17010
   },
   {
@@ -5549,7 +4933,6 @@
     "code": "17011",
     "region": "日本",
     "name": "消失的村落",
-    "is_hidden": false,
     "sort_order": 17011
   },
   {
@@ -5558,7 +4941,6 @@
     "code": "17012",
     "region": "日本",
     "name": "烏鴉樹林1",
-    "is_hidden": false,
     "sort_order": 17012
   },
   {
@@ -5567,7 +4949,6 @@
     "code": "17013",
     "region": "日本",
     "name": "烏鴉樹林2",
-    "is_hidden": false,
     "sort_order": 17013
   },
   {
@@ -5576,7 +4957,6 @@
     "code": "17014",
     "region": "日本",
     "name": "神秘溫泉(男)",
-    "is_hidden": false,
     "sort_order": 17014
   },
   {
@@ -5585,7 +4965,6 @@
     "code": "17015",
     "region": "日本",
     "name": "秘密溫泉(女)",
-    "is_hidden": false,
     "sort_order": 17015
   },
   {
@@ -5594,7 +4973,6 @@
     "code": "17016",
     "region": "日本",
     "name": "停車場",
-    "is_hidden": false,
     "sort_order": 17016
   },
   {
@@ -5603,7 +4981,6 @@
     "code": "17017",
     "region": "日本",
     "name": "基地內部",
-    "is_hidden": false,
     "sort_order": 17017
   },
   {
@@ -5612,7 +4989,6 @@
     "code": "17018",
     "region": "日本",
     "name": "雲狐山坡",
-    "is_hidden": false,
     "sort_order": 17018
   },
   {
@@ -5621,7 +4997,6 @@
     "code": "17019",
     "region": "日本",
     "name": "暗夜松林",
-    "is_hidden": false,
     "sort_order": 17019
   },
   {
@@ -5630,7 +5005,6 @@
     "code": "17020",
     "region": "日本",
     "name": "漂浮幽靈墓地",
-    "is_hidden": false,
     "sort_order": 17020
   },
   {
@@ -5639,7 +5013,6 @@
     "code": "17021",
     "region": "日本",
     "name": "與大佛的邂逅",
-    "is_hidden": false,
     "sort_order": 17021
   },
   {
@@ -5648,7 +5021,6 @@
     "code": "17022",
     "region": "日本",
     "name": "櫻花山林",
-    "is_hidden": false,
     "sort_order": 17022
   },
   {
@@ -5657,7 +5029,6 @@
     "code": "17023",
     "region": "日本",
     "name": "彎曲地獄路",
-    "is_hidden": false,
     "sort_order": 17023
   },
   {
@@ -5666,7 +5037,6 @@
     "code": "18001",
     "region": "西門町",
     "name": "西門町街道I",
-    "is_hidden": false,
     "sort_order": 18001
   },
   {
@@ -5675,7 +5045,6 @@
     "code": "18002",
     "region": "西門町",
     "name": "西門町街道II",
-    "is_hidden": false,
     "sort_order": 18002
   },
   {
@@ -5684,7 +5053,6 @@
     "code": "18003",
     "region": "西門町",
     "name": "西門町街道III",
-    "is_hidden": false,
     "sort_order": 18003
   },
   {
@@ -5693,7 +5061,6 @@
     "code": "18004",
     "region": "西門町",
     "name": "西門町街道IV",
-    "is_hidden": false,
     "sort_order": 18004
   },
   {
@@ -5702,7 +5069,6 @@
     "code": "18005",
     "region": "西門町",
     "name": "西門町街道V",
-    "is_hidden": false,
     "sort_order": 18005
   },
   {
@@ -5711,7 +5077,6 @@
     "code": "18006",
     "region": "西門町",
     "name": "西門町街道VI",
-    "is_hidden": false,
     "sort_order": 18006
   },
   {
@@ -5720,7 +5085,6 @@
     "code": "18007",
     "region": "西門町",
     "name": "西門町街道VII",
-    "is_hidden": false,
     "sort_order": 18007
   },
   {
@@ -5729,7 +5093,6 @@
     "code": "18008",
     "region": "西門町",
     "name": "西門町街道VIII",
-    "is_hidden": false,
     "sort_order": 18008
   },
   {
@@ -5738,7 +5101,6 @@
     "code": "18009",
     "region": "西門町",
     "name": "夜市徒步區1",
-    "is_hidden": false,
     "sort_order": 18009
   },
   {
@@ -5747,7 +5109,6 @@
     "code": "18010",
     "region": "西門町",
     "name": "夜市徒步區2",
-    "is_hidden": false,
     "sort_order": 18010
   },
   {
@@ -5756,7 +5117,6 @@
     "code": "18011",
     "region": "西門町",
     "name": "夜市徒步區3",
-    "is_hidden": false,
     "sort_order": 18011
   },
   {
@@ -5765,7 +5125,6 @@
     "code": "18012",
     "region": "西門町",
     "name": "夜市徒步區4",
-    "is_hidden": false,
     "sort_order": 18012
   },
   {
@@ -5774,7 +5133,6 @@
     "code": "18013",
     "region": "西門町",
     "name": "夜市徒步區5",
-    "is_hidden": false,
     "sort_order": 18013
   },
   {
@@ -5783,7 +5141,6 @@
     "code": "18014",
     "region": "西門町",
     "name": "夜市徒步區6",
-    "is_hidden": false,
     "sort_order": 18014
   },
   {
@@ -5792,7 +5149,6 @@
     "code": "18015",
     "region": "西門町",
     "name": "夜市徒步區7",
-    "is_hidden": false,
     "sort_order": 18015
   },
   {
@@ -5801,7 +5157,6 @@
     "code": "18016",
     "region": "西門町",
     "name": "夜市徒步區7-1",
-    "is_hidden": false,
     "sort_order": 18016
   },
   {
@@ -5810,7 +5165,6 @@
     "code": "19001",
     "region": "台北101",
     "name": "名人大道北部區域",
-    "is_hidden": false,
     "sort_order": 19001
   },
   {
@@ -5819,7 +5173,6 @@
     "code": "19002",
     "region": "台北101",
     "name": "名人大道西部區域",
-    "is_hidden": false,
     "sort_order": 19002
   },
   {
@@ -5828,7 +5181,6 @@
     "code": "19003",
     "region": "台北101",
     "name": "名人大道東部區域",
-    "is_hidden": false,
     "sort_order": 19003
   },
   {
@@ -5837,7 +5189,6 @@
     "code": "19004",
     "region": "台北101",
     "name": "名人大道南部區域",
-    "is_hidden": false,
     "sort_order": 19004
   },
   {
@@ -5846,7 +5197,6 @@
     "code": "19005",
     "region": "台北101",
     "name": "時尚大道北部區域",
-    "is_hidden": false,
     "sort_order": 19005
   },
   {
@@ -5855,7 +5205,6 @@
     "code": "19006",
     "region": "台北101",
     "name": "時尚大道西部區域",
-    "is_hidden": false,
     "sort_order": 19006
   },
   {
@@ -5864,7 +5213,6 @@
     "code": "19007",
     "region": "台北101",
     "name": "時尚大道東部區域",
-    "is_hidden": false,
     "sort_order": 19007
   },
   {
@@ -5873,7 +5221,6 @@
     "code": "19008",
     "region": "台北101",
     "name": "時尚大道南部區域",
-    "is_hidden": false,
     "sort_order": 19008
   },
   {
@@ -5882,7 +5229,6 @@
     "code": "19009",
     "region": "台北101",
     "name": "捷運車廂內部2",
-    "is_hidden": false,
     "sort_order": 19009
   },
   {
@@ -5891,7 +5237,6 @@
     "code": "19010",
     "region": "台北101",
     "name": "捷運車廂內部3",
-    "is_hidden": false,
     "sort_order": 19010
   },
   {
@@ -5900,7 +5245,6 @@
     "code": "19011",
     "region": "台北101",
     "name": "都會廣場北部區域",
-    "is_hidden": false,
     "sort_order": 19011
   },
   {
@@ -5909,7 +5253,6 @@
     "code": "19012",
     "region": "台北101",
     "name": "都會廣場西部區域",
-    "is_hidden": false,
     "sort_order": 19012
   },
   {
@@ -5918,7 +5261,6 @@
     "code": "19013",
     "region": "台北101",
     "name": "都會廣場東部區域",
-    "is_hidden": false,
     "sort_order": 19013
   },
   {
@@ -5927,7 +5269,6 @@
     "code": "19014",
     "region": "台北101",
     "name": "都會廣場南部區域",
-    "is_hidden": false,
     "sort_order": 19014
   },
   {
@@ -5936,7 +5277,6 @@
     "code": "20001",
     "region": "泰國",
     "name": "肥沃泥沼",
-    "is_hidden": false,
     "sort_order": 20001
   },
   {
@@ -5945,7 +5285,6 @@
     "code": "20002",
     "region": "泰國",
     "name": "雨林外圍",
-    "is_hidden": false,
     "sort_order": 20002
   },
   {
@@ -5954,7 +5293,6 @@
     "code": "20003",
     "region": "泰國",
     "name": "雨林地帶",
-    "is_hidden": false,
     "sort_order": 20003
   },
   {
@@ -5963,7 +5301,6 @@
     "code": "20004",
     "region": "泰國",
     "name": "雨林深處",
-    "is_hidden": false,
     "sort_order": 20004
   },
   {
@@ -5972,7 +5309,6 @@
     "code": "20005",
     "region": "泰國",
     "name": "青蛙池塘",
-    "is_hidden": false,
     "sort_order": 20005
   },
   {
@@ -5981,7 +5317,6 @@
     "code": "20006",
     "region": "泰國",
     "name": "迷霧沼澤",
-    "is_hidden": false,
     "sort_order": 20006
   },
   {
@@ -5990,7 +5325,6 @@
     "code": "20007",
     "region": "泰國",
     "name": "森林濕地",
-    "is_hidden": false,
     "sort_order": 20007
   },
   {
@@ -5999,7 +5333,6 @@
     "code": "20008",
     "region": "泰國",
     "name": "蟾蜍水池",
-    "is_hidden": false,
     "sort_order": 20008
   },
   {
@@ -6008,7 +5341,6 @@
     "code": "21001",
     "region": "上海灘",
     "name": "上海北方小山",
-    "is_hidden": false,
     "sort_order": 21001
   },
   {
@@ -6017,7 +5349,6 @@
     "code": "21002",
     "region": "上海灘",
     "name": "上海北方平原",
-    "is_hidden": false,
     "sort_order": 21002
   },
   {
@@ -6026,7 +5357,6 @@
     "code": "21003",
     "region": "上海灘",
     "name": "上海郊外",
-    "is_hidden": false,
     "sort_order": 21003
   },
   {
@@ -6035,7 +5365,6 @@
     "code": "21004",
     "region": "上海灘",
     "name": "中原山丘地帶1",
-    "is_hidden": false,
     "sort_order": 21004
   },
   {
@@ -6044,7 +5373,6 @@
     "code": "21005",
     "region": "上海灘",
     "name": "中原山丘地帶2",
-    "is_hidden": false,
     "sort_order": 21005
   },
   {
@@ -6053,7 +5381,6 @@
     "code": "21006",
     "region": "上海灘",
     "name": "危險的山丘",
-    "is_hidden": false,
     "sort_order": 21006
   },
   {
@@ -6062,7 +5389,6 @@
     "code": "21007",
     "region": "上海灘",
     "name": "徐州平原1",
-    "is_hidden": false,
     "sort_order": 21007
   },
   {
@@ -6071,7 +5397,6 @@
     "code": "21008",
     "region": "上海灘",
     "name": "徐州平原2",
-    "is_hidden": false,
     "sort_order": 21008
   },
   {
@@ -6080,7 +5405,6 @@
     "code": "21009",
     "region": "上海灘",
     "name": "徐州平原3",
-    "is_hidden": false,
     "sort_order": 21009
   },
   {
@@ -6089,7 +5413,6 @@
     "code": "21010",
     "region": "上海灘",
     "name": "徐州岔道",
-    "is_hidden": false,
     "sort_order": 21010
   },
   {
@@ -6098,7 +5421,6 @@
     "code": "21011",
     "region": "上海灘",
     "name": "通道",
-    "is_hidden": false,
     "sort_order": 21011
   },
   {
@@ -6107,7 +5429,6 @@
     "code": "21012",
     "region": "上海灘",
     "name": "黑羊的領土",
-    "is_hidden": false,
     "sort_order": 21012
   },
   {
@@ -6116,7 +5437,6 @@
     "code": "22001",
     "region": "新夜城",
     "name": "叢林空地",
-    "is_hidden": false,
     "sort_order": 22001
   },
   {
@@ -6125,7 +5445,6 @@
     "code": "22002",
     "region": "新夜城",
     "name": "克蘭卡叢林盆地",
-    "is_hidden": false,
     "sort_order": 22002
   },
   {
@@ -6134,7 +5453,6 @@
     "code": "22003",
     "region": "新夜城",
     "name": "叢林山谷",
-    "is_hidden": false,
     "sort_order": 22003
   },
   {
@@ -6143,7 +5461,6 @@
     "code": "22004",
     "region": "新夜城",
     "name": "高山坡地",
-    "is_hidden": false,
     "sort_order": 22004
   },
   {
@@ -6152,7 +5469,6 @@
     "code": "22005",
     "region": "新夜城",
     "name": "高山峭壁",
-    "is_hidden": false,
     "sort_order": 22005
   },
   {
@@ -6161,7 +5477,6 @@
     "code": "22006",
     "region": "新夜城",
     "name": "高地",
-    "is_hidden": false,
     "sort_order": 22006
   },
   {
@@ -6170,7 +5485,6 @@
     "code": "22007",
     "region": "新夜城",
     "name": "女神室",
-    "is_hidden": false,
     "sort_order": 22007
   },
   {
@@ -6179,7 +5493,6 @@
     "code": "22008",
     "region": "新夜城",
     "name": "靈魂迴廊",
-    "is_hidden": false,
     "sort_order": 22008
   },
   {
@@ -6188,7 +5501,6 @@
     "code": "22009",
     "region": "新夜城",
     "name": "機械蜘蛛洞穴",
-    "is_hidden": false,
     "sort_order": 22009
   },
   {
@@ -6197,7 +5509,6 @@
     "code": "22010",
     "region": "新夜城",
     "name": "火之密室",
-    "is_hidden": false,
     "sort_order": 22010
   },
   {
@@ -6206,7 +5517,6 @@
     "code": "22011",
     "region": "新夜城",
     "name": "冰之密室",
-    "is_hidden": false,
     "sort_order": 22011
   },
   {
@@ -6215,7 +5525,6 @@
     "code": "23001",
     "region": "耶雷弗",
     "name": "修煉森林1",
-    "is_hidden": false,
     "sort_order": 23001
   },
   {
@@ -6224,7 +5533,6 @@
     "code": "23002",
     "region": "耶雷弗",
     "name": "提諾森林",
-    "is_hidden": false,
     "sort_order": 23002
   },
   {
@@ -6233,7 +5541,6 @@
     "code": "23003",
     "region": "耶雷弗",
     "name": "提弗森林",
-    "is_hidden": false,
     "sort_order": 23003
   },
   {
@@ -6242,7 +5549,6 @@
     "code": "23004",
     "region": "耶雷弗",
     "name": "修煉森林2",
-    "is_hidden": false,
     "sort_order": 23004
   },
   {
@@ -6251,7 +5557,6 @@
     "code": "23005",
     "region": "耶雷弗",
     "name": "提姆森林",
-    "is_hidden": false,
     "sort_order": 23005
   },
   {
@@ -6260,7 +5565,6 @@
     "code": "23006",
     "region": "耶雷弗",
     "name": "提魯森林",
-    "is_hidden": false,
     "sort_order": 23006
   },
   {
@@ -6269,7 +5573,6 @@
     "code": "23007",
     "region": "耶雷弗",
     "name": "修煉森林3",
-    "is_hidden": false,
     "sort_order": 23007
   },
   {
@@ -6278,7 +5581,6 @@
     "code": "23008",
     "region": "耶雷弗",
     "name": "提古爾森林",
-    "is_hidden": false,
     "sort_order": 23008
   },
   {
@@ -6287,7 +5589,6 @@
     "code": "23009",
     "region": "耶雷弗",
     "name": "開始之森林2",
-    "is_hidden": false,
     "sort_order": 23009
   },
   {
@@ -6296,7 +5597,6 @@
     "code": "23010",
     "region": "耶雷弗",
     "name": "開始之森林3",
-    "is_hidden": false,
     "sort_order": 23010
   },
   {
@@ -6305,7 +5605,6 @@
     "code": "23011",
     "region": "耶雷弗",
     "name": "開始之森林4",
-    "is_hidden": false,
     "sort_order": 23011
   },
   {
@@ -6314,7 +5613,6 @@
     "code": "23012",
     "region": "耶雷弗",
     "name": "開始之森林5",
-    "is_hidden": false,
     "sort_order": 23012
   },
   {
@@ -6323,7 +5621,6 @@
     "code": "23013",
     "region": "耶雷弗",
     "name": "離開開始之森林的路",
-    "is_hidden": false,
     "sort_order": 23013
   },
   {
@@ -6332,7 +5629,6 @@
     "code": "23014",
     "region": "耶雷弗",
     "name": "第二練武場",
-    "is_hidden": false,
     "sort_order": 23014
   },
   {
@@ -6341,7 +5637,6 @@
     "code": "23015",
     "region": "耶雷弗",
     "name": "第一練武場",
-    "is_hidden": false,
     "sort_order": 23015
   },
   {
@@ -6350,7 +5645,6 @@
     "code": "23016",
     "region": "耶雷弗",
     "name": "第三練武場",
-    "is_hidden": false,
     "sort_order": 23016
   },
   {
@@ -6359,7 +5653,6 @@
     "code": "23017",
     "region": "耶雷弗",
     "name": "第四練武場",
-    "is_hidden": false,
     "sort_order": 23017
   },
   {
@@ -6368,7 +5661,6 @@
     "code": "99001",
     "region": "隱藏地圖",
     "name": "乾淨雪吉拉的出沒地",
-    "is_hidden": true,
     "sort_order": 99001
   },
   {
@@ -6377,7 +5669,6 @@
     "code": "99002",
     "region": "隱藏地圖",
     "name": "人少的散步道",
-    "is_hidden": true,
     "sort_order": 99002
   },
   {
@@ -6386,7 +5677,6 @@
     "code": "99003",
     "region": "隱藏地圖",
     "name": "大廳",
-    "is_hidden": true,
     "sort_order": 99003
   },
   {
@@ -6395,7 +5685,6 @@
     "code": "99004",
     "region": "隱藏地圖",
     "name": "小心掉落",
-    "is_hidden": true,
     "sort_order": 99004
   },
   {
@@ -6404,7 +5693,6 @@
     "code": "99005",
     "region": "隱藏地圖",
     "name": "中央研究室",
-    "is_hidden": true,
     "sort_order": 99005
   },
   {
@@ -6413,7 +5701,6 @@
     "code": "99006",
     "region": "隱藏地圖",
     "name": "水之路渡船",
-    "is_hidden": true,
     "sort_order": 99006
   },
   {
@@ -6422,7 +5709,6 @@
     "code": "99007",
     "region": "隱藏地圖",
     "name": "北方工地頂端",
-    "is_hidden": true,
     "sort_order": 99007
   },
   {
@@ -6431,7 +5717,6 @@
     "code": "99008",
     "region": "隱藏地圖",
     "name": "卡伊琳的訓練場",
-    "is_hidden": true,
     "sort_order": 99008
   },
   {
@@ -6440,7 +5725,6 @@
     "code": "99009",
     "region": "隱藏地圖",
     "name": "可疑的山丘",
-    "is_hidden": true,
     "sort_order": 99009
   },
   {
@@ -6449,7 +5733,6 @@
     "code": "99010",
     "region": "隱藏地圖",
     "name": "四週年蛋糕地圖1",
-    "is_hidden": true,
     "sort_order": 99010
   },
   {
@@ -6458,7 +5741,6 @@
     "code": "99011",
     "region": "隱藏地圖",
     "name": "四週年蛋糕地圖2",
-    "is_hidden": true,
     "sort_order": 99011
   },
   {
@@ -6467,7 +5749,6 @@
     "code": "99012",
     "region": "隱藏地圖",
     "name": "四週年蛋糕地圖3",
-    "is_hidden": true,
     "sort_order": 99012
   },
   {
@@ -6476,7 +5757,6 @@
     "code": "99013",
     "region": "隱藏地圖",
     "name": "四週年蛋糕地圖4",
-    "is_hidden": true,
     "sort_order": 99013
   },
   {
@@ -6485,7 +5765,6 @@
     "code": "99014",
     "region": "隱藏地圖",
     "name": "四週年蛋糕地圖5",
-    "is_hidden": true,
     "sort_order": 99014
   },
   {
@@ -6494,7 +5773,6 @@
     "code": "99015",
     "region": "隱藏地圖",
     "name": "四週年蛋糕地圖6",
-    "is_hidden": true,
     "sort_order": 99015
   },
   {
@@ -6503,7 +5781,6 @@
     "code": "99016",
     "region": "隱藏地圖",
     "name": "四週年蛋糕地圖7",
-    "is_hidden": true,
     "sort_order": 99016
   },
   {
@@ -6512,7 +5789,6 @@
     "code": "99017",
     "region": "隱藏地圖",
     "name": "四週年蛋糕地圖8",
-    "is_hidden": true,
     "sort_order": 99017
   },
   {
@@ -6521,7 +5797,6 @@
     "code": "99018",
     "region": "隱藏地圖",
     "name": "四週年蛋糕地圖9",
-    "is_hidden": true,
     "sort_order": 99018
   },
   {
@@ -6530,7 +5805,6 @@
     "code": "99019",
     "region": "隱藏地圖",
     "name": "打倒海賊!",
-    "is_hidden": true,
     "sort_order": 99019
   },
   {
@@ -6539,7 +5813,6 @@
     "code": "99020",
     "region": "隱藏地圖",
     "name": "未公開的遺跡",
-    "is_hidden": true,
     "sort_order": 99020
   },
   {
@@ -6548,7 +5821,6 @@
     "code": "99021",
     "region": "隱藏地圖",
     "name": "皮卡啾派對活動地圖1",
-    "is_hidden": true,
     "sort_order": 99021
   },
   {
@@ -6557,7 +5829,6 @@
     "code": "99022",
     "region": "隱藏地圖",
     "name": "皮卡啾派對活動地圖2",
-    "is_hidden": true,
     "sort_order": 99022
   },
   {
@@ -6566,7 +5837,6 @@
     "code": "99023",
     "region": "隱藏地圖",
     "name": "冰涼的西瓜田",
-    "is_hidden": true,
     "sort_order": 99023
   },
   {
@@ -6575,7 +5845,6 @@
     "code": "99024",
     "region": "隱藏地圖",
     "name": "好吃的西瓜田",
-    "is_hidden": true,
     "sort_order": 99024
   },
   {
@@ -6584,7 +5853,6 @@
     "code": "99025",
     "region": "隱藏地圖",
     "name": "扭曲的次元",
-    "is_hidden": true,
     "sort_order": 99025
   },
   {
@@ -6593,7 +5861,6 @@
     "code": "99026",
     "region": "隱藏地圖",
     "name": "奈特的金字塔",
-    "is_hidden": true,
     "sort_order": 99026
   },
   {
@@ -6602,7 +5869,6 @@
     "code": "99027",
     "region": "隱藏地圖",
     "name": "房間A-玩具室",
-    "is_hidden": true,
     "sort_order": 99027
   },
   {
@@ -6611,7 +5877,6 @@
     "code": "99028",
     "region": "隱藏地圖",
     "name": "房間A-臥室",
-    "is_hidden": true,
     "sort_order": 99028
   },
   {
@@ -6620,7 +5885,6 @@
     "code": "99029",
     "region": "隱藏地圖",
     "name": "房間A-琴房",
-    "is_hidden": true,
     "sort_order": 99029
   },
   {
@@ -6629,7 +5893,6 @@
     "code": "99030",
     "region": "隱藏地圖",
     "name": "房間A-圖書室",
-    "is_hidden": true,
     "sort_order": 99030
   },
   {
@@ -6638,7 +5901,6 @@
     "code": "99031",
     "region": "隱藏地圖",
     "name": "房間A-鏡子室",
-    "is_hidden": true,
     "sort_order": 99031
   },
   {
@@ -6647,7 +5909,6 @@
     "code": "99032",
     "region": "隱藏地圖",
     "name": "房間A走廊",
-    "is_hidden": true,
     "sort_order": 99032
   },
   {
@@ -6656,7 +5917,6 @@
     "code": "99033",
     "region": "隱藏地圖",
     "name": "房間B-玩具室",
-    "is_hidden": true,
     "sort_order": 99033
   },
   {
@@ -6665,7 +5925,6 @@
     "code": "99034",
     "region": "隱藏地圖",
     "name": "房間B-琴房",
-    "is_hidden": true,
     "sort_order": 99034
   },
   {
@@ -6674,7 +5933,6 @@
     "code": "99035",
     "region": "隱藏地圖",
     "name": "房間B-圖書室",
-    "is_hidden": true,
     "sort_order": 99035
   },
   {
@@ -6683,7 +5941,6 @@
     "code": "99036",
     "region": "隱藏地圖",
     "name": "房間B-鏡子室",
-    "is_hidden": true,
     "sort_order": 99036
   },
   {
@@ -6692,7 +5949,6 @@
     "code": "99037",
     "region": "隱藏地圖",
     "name": "房間B走廊",
-    "is_hidden": true,
     "sort_order": 99037
   },
   {
@@ -6701,7 +5957,6 @@
     "code": "99038",
     "region": "隱藏地圖",
     "name": "房間C-玩具室",
-    "is_hidden": true,
     "sort_order": 99038
   },
   {
@@ -6710,7 +5965,6 @@
     "code": "99039",
     "region": "隱藏地圖",
     "name": "房間C-臥室",
-    "is_hidden": true,
     "sort_order": 99039
   },
   {
@@ -6719,7 +5973,6 @@
     "code": "99040",
     "region": "隱藏地圖",
     "name": "房間C-圖書室",
-    "is_hidden": true,
     "sort_order": 99040
   },
   {
@@ -6728,7 +5981,6 @@
     "code": "99041",
     "region": "隱藏地圖",
     "name": "房間C-鏡子室",
-    "is_hidden": true,
     "sort_order": 99041
   },
   {
@@ -6737,7 +5989,6 @@
     "code": "99042",
     "region": "隱藏地圖",
     "name": "房間C走廊",
-    "is_hidden": true,
     "sort_order": 99042
   },
   {
@@ -6746,7 +5997,6 @@
     "code": "99043",
     "region": "隱藏地圖",
     "name": "房間D-玩具室",
-    "is_hidden": true,
     "sort_order": 99043
   },
   {
@@ -6755,7 +6005,6 @@
     "code": "99044",
     "region": "隱藏地圖",
     "name": "房間D-臥室",
-    "is_hidden": true,
     "sort_order": 99044
   },
   {
@@ -6764,7 +6013,6 @@
     "code": "99045",
     "region": "隱藏地圖",
     "name": "房間D-琴房",
-    "is_hidden": true,
     "sort_order": 99045
   },
   {
@@ -6773,7 +6021,6 @@
     "code": "99046",
     "region": "隱藏地圖",
     "name": "房間D-圖書室",
-    "is_hidden": true,
     "sort_order": 99046
   },
   {
@@ -6782,7 +6029,6 @@
     "code": "99047",
     "region": "隱藏地圖",
     "name": "房間D-鏡子室",
-    "is_hidden": true,
     "sort_order": 99047
   },
   {
@@ -6791,7 +6037,6 @@
     "code": "99048",
     "region": "隱藏地圖",
     "name": "房間D走廊",
-    "is_hidden": true,
     "sort_order": 99048
   },
   {
@@ -6800,7 +6045,6 @@
     "code": "99049",
     "region": "隱藏地圖",
     "name": "武陵雲海",
-    "is_hidden": true,
     "sort_order": 99049
   },
   {
@@ -6809,7 +6053,6 @@
     "code": "99050",
     "region": "隱藏地圖",
     "name": "武陵道場特別樓",
-    "is_hidden": true,
     "sort_order": 99050
   },
   {
@@ -6818,7 +6061,6 @@
     "code": "99051",
     "region": "隱藏地圖",
     "name": "玩具工作室",
-    "is_hidden": true,
     "sort_order": 99051
   },
   {
@@ -6827,7 +6069,6 @@
     "code": "99052",
     "region": "隱藏地圖",
     "name": "玩具工廠<第4區>",
-    "is_hidden": true,
     "sort_order": 99052
   },
   {
@@ -6836,7 +6077,6 @@
     "code": "99053",
     "region": "隱藏地圖",
     "name": "玩偶之家",
-    "is_hidden": true,
     "sort_order": 99053
   },
   {
@@ -6845,7 +6085,6 @@
     "code": "99054",
     "region": "隱藏地圖",
     "name": "肥肥村莊",
-    "is_hidden": true,
     "sort_order": 99054
   },
   {
@@ -6854,7 +6093,6 @@
     "code": "99055",
     "region": "隱藏地圖",
     "name": "迎月花山丘",
-    "is_hidden": true,
     "sort_order": 99055
   },
   {
@@ -6863,7 +6101,6 @@
     "code": "99056",
     "region": "隱藏地圖",
     "name": "青蛇濕地",
-    "is_hidden": true,
     "sort_order": 99056
   },
   {
@@ -6872,7 +6109,6 @@
     "code": "99057",
     "region": "隱藏地圖",
     "name": "保護泰勒斯",
-    "is_hidden": true,
     "sort_order": 99057
   },
   {
@@ -6881,7 +6117,6 @@
     "code": "99058",
     "region": "隱藏地圖",
     "name": "前往海盜船之路",
-    "is_hidden": true,
     "sort_order": 99058
   },
   {
@@ -6890,7 +6125,6 @@
     "code": "99059",
     "region": "隱藏地圖",
     "name": "南方秘密基地",
-    "is_hidden": true,
     "sort_order": 99059
   },
   {
@@ -6899,7 +6133,6 @@
     "code": "99060",
     "region": "隱藏地圖",
     "name": "南郊平原",
-    "is_hidden": true,
     "sort_order": 99060
   },
   {
@@ -6908,7 +6141,6 @@
     "code": "99061",
     "region": "隱藏地圖",
     "name": "恰吉的房間",
-    "is_hidden": true,
     "sort_order": 99061
   },
   {
@@ -6917,7 +6149,6 @@
     "code": "99062",
     "region": "隱藏地圖",
     "name": "突破船首!",
-    "is_hidden": true,
     "sort_order": 99062
   },
   {
@@ -6926,7 +6157,6 @@
     "code": "99063",
     "region": "隱藏地圖",
     "name": "時空的裂縫",
-    "is_hidden": true,
     "sort_order": 99063
   },
   {
@@ -6935,7 +6165,6 @@
     "code": "99064",
     "region": "隱藏地圖",
     "name": "海盜王的心腹 I",
-    "is_hidden": true,
     "sort_order": 99064
   },
   {
@@ -6944,7 +6173,6 @@
     "code": "99065",
     "region": "隱藏地圖",
     "name": "海盜王的心腹 II",
-    "is_hidden": true,
     "sort_order": 99065
   },
   {
@@ -6953,7 +6181,6 @@
     "code": "99066",
     "region": "隱藏地圖",
     "name": "海盜的試煉場",
-    "is_hidden": true,
     "sort_order": 99066
   },
   {
@@ -6962,7 +6189,6 @@
     "code": "99067",
     "region": "隱藏地圖",
     "name": "狼的考驗",
-    "is_hidden": true,
     "sort_order": 99067
   },
   {
@@ -6971,7 +6197,6 @@
     "code": "99068",
     "region": "隱藏地圖",
     "name": "祕密神殿",
-    "is_hidden": true,
     "sort_order": 99068
   },
   {
@@ -6980,7 +6205,6 @@
     "code": "99069",
     "region": "隱藏地圖",
     "name": "秘密通道",
-    "is_hidden": true,
     "sort_order": 99069
   },
   {
@@ -6989,7 +6213,6 @@
     "code": "99070",
     "region": "隱藏地圖",
     "name": "秘密場所",
-    "is_hidden": true,
     "sort_order": 99070
   },
   {
@@ -6998,7 +6221,6 @@
     "code": "99071",
     "region": "隱藏地圖",
     "name": "納希綠洲街道",
-    "is_hidden": true,
     "sort_order": 99071
   },
   {
@@ -7007,7 +6229,6 @@
     "code": "99072",
     "region": "隱藏地圖",
     "name": "起司倉庫",
-    "is_hidden": true,
     "sort_order": 99072
   },
   {
@@ -7016,7 +6237,6 @@
     "code": "99073",
     "region": "隱藏地圖",
     "name": "堆積灰塵的月台",
-    "is_hidden": true,
     "sort_order": 99073
   },
   {
@@ -7025,7 +6245,6 @@
     "code": "99074",
     "region": "隱藏地圖",
     "name": "涼爽的西瓜田",
-    "is_hidden": true,
     "sort_order": 99074
   },
   {
@@ -7034,7 +6253,6 @@
     "code": "99075",
     "region": "隱藏地圖",
     "name": "深山人蔘的領域 I",
-    "is_hidden": true,
     "sort_order": 99075
   },
   {
@@ -7043,7 +6261,6 @@
     "code": "99076",
     "region": "隱藏地圖",
     "name": "深山人蔘的領域 II",
-    "is_hidden": true,
     "sort_order": 99076
   },
   {
@@ -7052,7 +6269,6 @@
     "code": "99077",
     "region": "隱藏地圖",
     "name": "深山凶宅",
-    "is_hidden": true,
     "sort_order": 99077
   },
   {
@@ -7061,7 +6277,6 @@
     "code": "99078",
     "region": "隱藏地圖",
     "name": "甜蜜的西瓜田",
-    "is_hidden": true,
     "sort_order": 99078
   },
   {
@@ -7070,7 +6285,6 @@
     "code": "99079",
     "region": "隱藏地圖",
     "name": "異次元的世界",
-    "is_hidden": true,
     "sort_order": 99079
   },
   {
@@ -7079,7 +6293,6 @@
     "code": "99080",
     "region": "隱藏地圖",
     "name": "異界弓箭手修煉場",
-    "is_hidden": true,
     "sort_order": 99080
   },
   {
@@ -7088,7 +6301,6 @@
     "code": "99081",
     "region": "隱藏地圖",
     "name": "第一個任務",
-    "is_hidden": true,
     "sort_order": 99081
   },
   {
@@ -7097,7 +6309,6 @@
     "code": "99082",
     "region": "隱藏地圖",
     "name": "第一練武場",
-    "is_hidden": true,
     "sort_order": 99082
   },
   {
@@ -7106,7 +6317,6 @@
     "code": "99083",
     "region": "隱藏地圖",
     "name": "第二練武場",
-    "is_hidden": true,
     "sort_order": 99083
   },
   {
@@ -7115,7 +6325,6 @@
     "code": "99084",
     "region": "隱藏地圖",
     "name": "第三練武場",
-    "is_hidden": true,
     "sort_order": 99084
   },
   {
@@ -7124,7 +6333,6 @@
     "code": "99085",
     "region": "隱藏地圖",
     "name": "第四練武場",
-    "is_hidden": true,
     "sort_order": 99085
   },
   {
@@ -7133,7 +6341,6 @@
     "code": "99086",
     "region": "隱藏地圖",
     "name": "被封鎖的研究室",
-    "is_hidden": true,
     "sort_order": 99086
   },
   {
@@ -7142,7 +6349,6 @@
     "code": "99087",
     "region": "隱藏地圖",
     "name": "被遺忘的神殿",
-    "is_hidden": true,
     "sort_order": 99087
   },
   {
@@ -7151,7 +6357,6 @@
     "code": "99088",
     "region": "隱藏地圖",
     "name": "被遺忘的黑暗",
-    "is_hidden": true,
     "sort_order": 99088
   },
   {
@@ -7160,7 +6365,6 @@
     "code": "99089",
     "region": "隱藏地圖",
     "name": "野豬的領土",
-    "is_hidden": true,
     "sort_order": 99089
   },
   {
@@ -7169,7 +6373,6 @@
     "code": "99090",
     "region": "隱藏地圖",
     "name": "野豬飼育室",
-    "is_hidden": true,
     "sort_order": 99090
   },
   {
@@ -7178,7 +6381,6 @@
     "code": "99091",
     "region": "隱藏地圖",
     "name": "猶利塔的實驗室1",
-    "is_hidden": true,
     "sort_order": 99091
   },
   {
@@ -7187,7 +6389,6 @@
     "code": "99092",
     "region": "隱藏地圖",
     "name": "猶利塔的實驗室3",
-    "is_hidden": true,
     "sort_order": 99092
   },
   {
@@ -7196,7 +6397,6 @@
     "code": "99093",
     "region": "隱藏地圖",
     "name": "猶塔的肥肥農場",
-    "is_hidden": true,
     "sort_order": 99093
   },
   {
@@ -7205,7 +6405,6 @@
     "code": "99094",
     "region": "隱藏地圖",
     "name": "紫木森林 1",
-    "is_hidden": true,
     "sort_order": 99094
   },
   {
@@ -7214,7 +6413,6 @@
     "code": "99095",
     "region": "隱藏地圖",
     "name": "紫木森林 2",
-    "is_hidden": true,
     "sort_order": 99095
   },
   {
@@ -7223,7 +6421,6 @@
     "code": "99096",
     "region": "隱藏地圖",
     "name": "菇菇公園",
-    "is_hidden": true,
     "sort_order": 99096
   },
   {
@@ -7232,7 +6429,6 @@
     "code": "99097",
     "region": "隱藏地圖",
     "name": "菇菇公園1",
-    "is_hidden": true,
     "sort_order": 99097
   },
   {
@@ -7241,7 +6437,6 @@
     "code": "99098",
     "region": "隱藏地圖",
     "name": "菇菇公園2",
-    "is_hidden": true,
     "sort_order": 99098
   },
   {
@@ -7250,7 +6445,6 @@
     "code": "99099",
     "region": "隱藏地圖",
     "name": "菇菇王出沒地",
-    "is_hidden": true,
     "sort_order": 99099
   },
   {
@@ -7259,7 +6453,6 @@
     "code": "99100",
     "region": "隱藏地圖",
     "name": "階段 1 - 魔鏡",
-    "is_hidden": true,
     "sort_order": 99100
   },
   {
@@ -7268,7 +6461,6 @@
     "code": "99101",
     "region": "隱藏地圖",
     "name": "階段 4 - 終極悍將",
-    "is_hidden": true,
     "sort_order": 99101
   },
   {
@@ -7277,7 +6469,6 @@
     "code": "99102",
     "region": "隱藏地圖",
     "name": "塔之迷宮",
-    "is_hidden": true,
     "sort_order": 99102
   },
   {
@@ -7286,7 +6477,6 @@
     "code": "99103",
     "region": "隱藏地圖",
     "name": "塔之黑暗",
-    "is_hidden": true,
     "sort_order": 99103
   },
   {
@@ -7295,7 +6485,6 @@
     "code": "99104",
     "region": "隱藏地圖",
     "name": "農夫的樂趣",
-    "is_hidden": true,
     "sort_order": 99104
   },
   {
@@ -7304,7 +6493,6 @@
     "code": "99105",
     "region": "隱藏地圖",
     "name": "達克魯的訓練場",
-    "is_hidden": true,
     "sort_order": 99105
   },
   {
@@ -7313,7 +6501,6 @@
     "code": "99106",
     "region": "隱藏地圖",
     "name": "達納托斯的房間",
-    "is_hidden": true,
     "sort_order": 99106
   },
   {
@@ -7322,7 +6509,6 @@
     "code": "99107",
     "region": "隱藏地圖",
     "name": "圖書館",
-    "is_hidden": true,
     "sort_order": 99107
   },
   {
@@ -7331,7 +6517,6 @@
     "code": "99108",
     "region": "隱藏地圖",
     "name": "瑪迦提亞城地下水路",
-    "is_hidden": true,
     "sort_order": 99108
   },
   {
@@ -7340,7 +6525,6 @@
     "code": "99109",
     "region": "隱藏地圖",
     "name": "與瑪哈的對決",
-    "is_hidden": true,
     "sort_order": 99109
   },
   {
@@ -7349,7 +6533,6 @@
     "code": "99110",
     "region": "隱藏地圖",
     "name": "舞獅活動地圖",
-    "is_hidden": true,
     "sort_order": 99110
   },
   {
@@ -7358,7 +6541,6 @@
     "code": "99111",
     "region": "隱藏地圖",
     "name": "障礙競走<第一階段>",
-    "is_hidden": true,
     "sort_order": 99111
   },
   {
@@ -7367,7 +6549,6 @@
     "code": "99112",
     "region": "隱藏地圖",
     "name": "障礙競走<第四階段>",
-    "is_hidden": true,
     "sort_order": 99112
   },
   {
@@ -7376,7 +6557,6 @@
     "code": "99113",
     "region": "隱藏地圖",
     "name": "遺棄之塔<第3階段>",
-    "is_hidden": true,
     "sort_order": 99113
   },
   {
@@ -7385,7 +6565,6 @@
     "code": "99114",
     "region": "隱藏地圖",
     "name": "遺棄之塔<第5階段>",
-    "is_hidden": true,
     "sort_order": 99114
   },
   {
@@ -7394,7 +6573,6 @@
     "code": "99115",
     "region": "隱藏地圖",
     "name": "遺棄之塔<第7階段>",
-    "is_hidden": true,
     "sort_order": 99115
   },
   {
@@ -7403,7 +6581,6 @@
     "code": "99116",
     "region": "隱藏地圖",
     "name": "鋼之黑肥肥之地",
-    "is_hidden": true,
     "sort_order": 99116
   },
   {
@@ -7412,7 +6589,6 @@
     "code": "99117",
     "region": "隱藏地圖",
     "name": "戴利的場所",
-    "is_hidden": true,
     "sort_order": 99117
   },
   {
@@ -7421,7 +6597,6 @@
     "code": "99118",
     "region": "隱藏地圖",
     "name": "藏寶城",
-    "is_hidden": true,
     "sort_order": 99118
   },
   {
@@ -7430,7 +6605,6 @@
     "code": "99119",
     "region": "隱藏地圖",
     "name": "鯨魚號近海",
-    "is_hidden": true,
     "sort_order": 99119
   },
   {
@@ -7439,7 +6613,6 @@
     "code": "99120",
     "region": "隱藏地圖",
     "name": "靈藥幻境渡口",
-    "is_hidden": true,
     "sort_order": 99120
   },
   {
@@ -7448,7 +6621,6 @@
     "code": "99121",
     "region": "隱藏地圖",
     "name": "熔岩洞窟",
-    "is_hidden": true,
     "sort_order": 99121
   }
 ]

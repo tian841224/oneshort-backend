@@ -92,7 +92,7 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 | View | 擁有者 | 欄位 | 使用者 |
 |---|---|---|---|
 | `identity.character_profiles_v` | identity | `id, account_id, account_kind, name, code, job_class_id, level, is_primary, deleted_at` | party、guild、messaging、moderation 的顯示用 JOIN |
-| `catalog.maps_v` | catalog | `id, game_map_id, code, region, name, is_hidden, sort_order` | party、guide |
+| `catalog.maps_v` | catalog | `id, game_map_id, code, region, name, sort_order` | party、guide |
 | `catalog.raid_targets_v` | catalog | `id, kind(BOSS/GROUP), name, is_enabled, sort_order` | party、guild、guide |
 | `catalog.job_classes_v` | catalog | `id, name` | 全部 |
 | `messaging.party_chat_activity_v` | messaging | `party_id, created_at` | party（閒置掃描） |

@@ -27,7 +27,7 @@ type UpsertJobClassesParams struct {
 
 // 用途：`oneshort seed-catalog` 寫入參照資料用的 upsert，每張表一條批次 SQL。
 // 每個欄位一個陣列參數再 unnest（sqlc 不支援多參數的 unnest）。
-// seed 只新增或更新、從不刪除：要下架某筆資料時改 is_hidden／is_enabled（docs/catalog/README §6）。
+// seed 只新增或更新、從不刪除（docs/catalog/README §6）。
 func (q *Queries) UpsertJobClasses(ctx context.Context, arg UpsertJobClassesParams) (int64, error) {
 	result, err := q.db.Exec(ctx, upsertJobClasses, arg.Ids, arg.Names)
 	if err != nil {
@@ -37,26 +37,22 @@ func (q *Queries) UpsertJobClasses(ctx context.Context, arg UpsertJobClassesPara
 }
 
 const upsertMaps = `-- name: UpsertMaps :execrows
-INSERT INTO catalog.maps (id, game_map_id, code, region, name, is_hidden, sort_order)
+INSERT INTO catalog.maps (id, game_map_id, code, region, name, sort_order)
 SELECT unnest($1::integer[]),
        NULLIF(unnest($2::integer[]), 0),
        unnest($3::text[]),
        unnest($4::text[]),
        unnest($5::text[]),
-       unnest($6::boolean[]),
-       unnest($7::integer[])
+       unnest($6::integer[])
 ON CONFLICT ON CONSTRAINT maps_pk DO UPDATE
 SET game_map_id = EXCLUDED.game_map_id,
     code = EXCLUDED.code,
     region = EXCLUDED.region,
     name = EXCLUDED.name,
-    is_hidden = EXCLUDED.is_hidden,
     sort_order = EXCLUDED.sort_order
-WHERE (catalog.maps.game_map_id, catalog.maps.code, catalog.maps.region, catalog.maps.name,
-       catalog.maps.is_hidden, catalog.maps.sort_order)
+WHERE (catalog.maps.game_map_id, catalog.maps.code, catalog.maps.region, catalog.maps.name, catalog.maps.sort_order)
       IS DISTINCT FROM
-      (EXCLUDED.game_map_id, EXCLUDED.code, EXCLUDED.region, EXCLUDED.name,
-       EXCLUDED.is_hidden, EXCLUDED.sort_order)
+      (EXCLUDED.game_map_id, EXCLUDED.code, EXCLUDED.region, EXCLUDED.name, EXCLUDED.sort_order)
 `
 
 type UpsertMapsParams struct {
@@ -65,7 +61,6 @@ type UpsertMapsParams struct {
 	Codes      []string
 	Regions    []string
 	Names      []string
-	Hidden     []bool
 	SortOrders []int32
 }
 
@@ -77,7 +72,6 @@ func (q *Queries) UpsertMaps(ctx context.Context, arg UpsertMapsParams) (int64, 
 		arg.Codes,
 		arg.Regions,
 		arg.Names,
-		arg.Hidden,
 		arg.SortOrders,
 	)
 	if err != nil {

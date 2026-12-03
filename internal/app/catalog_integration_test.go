@@ -66,7 +66,7 @@ func TestCatalogAPI_ItemShapes(t *testing.T) {
 
 	var maps catalogList
 	get("/catalog/maps").decode(t, &maps)
-	require.Equal(t, map[string]any{"id": 1001.0, "code": "01001", "region": "楓之島", "name": "大菇菇", "is_hidden": false}, maps.Items[0])
+	require.Equal(t, map[string]any{"id": 1001.0, "code": "01001", "region": "楓之島", "name": "大菇菇"}, maps.Items[0])
 
 	var targets catalogList
 	get("/catalog/raid-targets").decode(t, &targets)

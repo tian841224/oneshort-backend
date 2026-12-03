@@ -29,7 +29,6 @@ type seedFiles struct {
 		Code      string `json:"code"`
 		Region    string `json:"region"`
 		Name      string `json:"name"`
-		IsHidden  bool   `json:"is_hidden"`
 		SortOrder int32  `json:"sort_order"`
 	}
 	RaidTargets []struct {
@@ -97,7 +96,7 @@ func readSeed(src fs.FS) (domain.Seed, error) {
 	for _, m := range f.Maps {
 		seed.Maps = append(seed.Maps, domain.Map{
 			ID: m.ID, GameMapID: m.GameMapID, Code: m.Code, Region: m.Region,
-			Name: m.Name, IsHidden: m.IsHidden, SortOrder: m.SortOrder,
+			Name: m.Name, SortOrder: m.SortOrder,
 		})
 	}
 	for _, t := range f.RaidTargets {

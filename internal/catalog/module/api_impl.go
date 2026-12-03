@@ -49,5 +49,5 @@ func toRaidTarget(t domain.RaidTarget) catalog.RaidTarget {
 }
 
 func toMap(m domain.Map) catalog.Map {
-	return catalog.Map{ID: m.ID, Code: m.Code, Region: m.Region, Name: m.Name, IsHidden: m.IsHidden}
+	return catalog.Map{ID: m.ID, Code: m.Code, Region: m.Region, Name: m.Name}
 }

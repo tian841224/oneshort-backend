@@ -114,7 +114,6 @@ func (Store) UpsertSeed(ctx context.Context, tx db.Tx, s domain.Seed) (ports.See
 		mp.Codes = append(mp.Codes, m.Code)
 		mp.Regions = append(mp.Regions, m.Region)
 		mp.Names = append(mp.Names, m.Name)
-		mp.Hidden = append(mp.Hidden, m.IsHidden)
 		mp.SortOrders = append(mp.SortOrders, m.SortOrder)
 	}
 	if c.Maps, err = q.UpsertMaps(ctx, mp); err != nil {
@@ -136,7 +135,7 @@ func (Store) UpsertSeed(ctx context.Context, tx db.Tx, s domain.Seed) (ports.See
 }
 
 func mapFromRow(r sqlcgen.CatalogMap) domain.Map {
-	return domain.Map{ID: r.ID, GameMapID: r.GameMapID, Code: r.Code, Region: r.Region, Name: r.Name, IsHidden: r.IsHidden, SortOrder: r.SortOrder}
+	return domain.Map{ID: r.ID, GameMapID: r.GameMapID, Code: r.Code, Region: r.Region, Name: r.Name, SortOrder: r.SortOrder}
 }
 
 func targetFromRow(r sqlcgen.CatalogRaidTarget) domain.RaidTarget {

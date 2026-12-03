@@ -43,9 +43,8 @@ type RaidTarget struct {
 
 // Map 是練功隊伍的目標地圖。
 type Map struct {
-	ID       int32
-	Code     string
-	Region   string
-	Name     string
-	IsHidden bool
+	ID     int32
+	Code   string
+	Region string
+	Name   string
 }

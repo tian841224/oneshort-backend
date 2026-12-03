@@ -20,7 +20,7 @@ func validSeed() domain.Seed {
 		JobClasses: []domain.JobClass{{ID: 0, Name: "初心者"}, {ID: 100, Name: "劍士"}},
 		Maps: []domain.Map{
 			{ID: 1001, Code: "01001", Region: "楓之島", Name: "大菇菇", SortOrder: 1001},
-			{ID: 99001, GameMapID: ptr(int32(103040600)), Code: "99001", Region: "隱藏地圖", Name: "大菇菇", IsHidden: true, SortOrder: 99001},
+			{ID: 99001, GameMapID: ptr(int32(103040600)), Code: "99001", Region: "隱藏地圖", Name: "大菇菇", SortOrder: 99001},
 		},
 		RaidTargets: []domain.RaidTarget{
 			{ID: uuid.MustParse("656afd30-b86c-5987-9cf7-91620d9e2fb8"), Kind: domain.RaidTargetBoss, Name: "殘暴炎魔", IsEnabled: true, SortOrder: 1},

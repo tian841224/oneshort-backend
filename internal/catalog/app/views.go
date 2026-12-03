@@ -6,11 +6,10 @@ import "github.com/google/uuid"
 
 // MapView 是給前端看的地圖。
 type MapView struct {
-	ID       int32
-	Code     string
-	Region   string
-	Name     string
-	IsHidden bool
+	ID     int32
+	Code   string
+	Region string
+	Name   string
 }
 
 // RaidTargetView 是給前端看的 BOSS／組隊任務目標。

@@ -18,14 +18,14 @@ CREATE TABLE catalog.job_classes (
 
 -- 地圖：id = 地區代碼 × 1000 + 地區內流水號，是我們自己指派、上線後不能改的主鍵；
 -- code 是 id 補零成 5 碼。game_map_id 是遊戲內的地圖 ID，來源沒有就留空，也不保證唯一。
--- 地圖名稱可以重複（不同地區有同名地圖）。
+-- 地圖名稱可以重複（不同地區有同名地圖）。「隱藏地圖」地區（代碼 99）只是入口隱藏的一般地圖，
+-- 靠 region 標示，資料上不做特別處理。
 CREATE TABLE catalog.maps (
     id          integer NOT NULL,
     game_map_id integer,
     code        text    NOT NULL,
     region      text    NOT NULL,
     name        text    NOT NULL,
-    is_hidden   boolean NOT NULL DEFAULT false,
     sort_order  integer NOT NULL,
     CONSTRAINT maps_pk PRIMARY KEY (id),
     CONSTRAINT maps_code_uq UNIQUE (code),
@@ -53,7 +53,7 @@ CREATE TABLE catalog.raid_targets (
 CREATE VIEW catalog.job_classes_v AS
     SELECT id, name FROM catalog.job_classes;
 CREATE VIEW catalog.maps_v AS
-    SELECT id, game_map_id, code, region, name, is_hidden, sort_order FROM catalog.maps;
+    SELECT id, game_map_id, code, region, name, sort_order FROM catalog.maps;
 CREATE VIEW catalog.raid_targets_v AS
     SELECT id, kind, name, is_enabled, sort_order FROM catalog.raid_targets;
 

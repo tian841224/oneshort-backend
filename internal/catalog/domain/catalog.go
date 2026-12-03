@@ -35,14 +35,13 @@ func ParseRaidTargetKind(s string) (RaidTargetKind, error) {
 }
 
 // Map 是地圖。ID 是我們自己指派的穩定編號（地區代碼 × 1000 + 流水號），
-// GameMapID 是遊戲內的地圖 ID，來源沒有時為 nil。
+// GameMapID 是遊戲內的地圖 ID，來源沒有時為 nil。「隱藏地圖」只是入口隱藏的一般地圖，由 Region 標示。
 type Map struct {
 	ID        int32
 	GameMapID *int32
 	Code      string
 	Region    string
 	Name      string
-	IsHidden  bool
 	SortOrder int32
 }
 
