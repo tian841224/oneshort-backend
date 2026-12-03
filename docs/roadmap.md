@@ -1,6 +1,6 @@
 # Roadmap — 開發順序
 
-**目前狀態（2026-12-03）**：Phase 0 除 0.4 catalog（等 Tian 補參照資料）、0.7 的 catalog 部分與 0.9 Demo 的剩餘驗證外都已完成；Phase 1 的 1.1 已完成，下一步是 1.2 identity schema。舊的 Phase 0 程式碼可從 commit `07b7012`（已關閉的 PR #1）取回，只供參考。
+**目前狀態（2026-12-03）**：Phase 0 除 0.4 catalog（參照資料清單已整理在 `docs/catalog/`，待實作）、0.7 的 catalog 部分與 0.9 Demo 的剩餘驗證外都已完成；Phase 1 的 1.1 已完成，下一步是 1.2 identity schema。舊的 Phase 0 程式碼可從 commit `07b7012`（已關閉的 PR #1）取回，只供參考。
 
 ## 使用規則
 
@@ -18,7 +18,7 @@
 - [x] 0.1 專案骨架與工具鏈：Go 1.27.4、Gin v1.12.0（HTTP 層手寫，2026-12-02 改掉原本的 oapi-codegen，見 ADR-DRAFT-12）、sqlc v1.31.1（鎖在 `tools/go.mod`）、golangci-lint v2.15.0、redocly 2.78.0
 - [x] 0.2 platform：`apperr`、`config`、`clock`、`principal`、`db`（交易、遷移）、`httpx`（Gin 中介層、路由與存取等級、請求綁定、錯誤、健康檢查）、`observability`、`scheduler`、`page`；`kernel/opt`
 - [x] 0.3 `internal/testkit`：模板資料庫、Clock、`RequireCode`、`RunConcurrently`、`RequireMatchesContract`、`RequireRoutesMatchDoc`
-- [ ] 0.4 catalog 參考模組：六個子套件、seed 寫入用例、整合與 HTTP 測試；`db/catalog/*.json` 參照資料可從 commit `07b7012` 取回（已含 Q22 地圖錯字修正與地圖穩定 `id`）
+- [ ] 0.4 catalog 參考模組：六個子套件、seed 寫入用例、整合與 HTTP 測試；`db/catalog/*.json` 依 [docs/catalog/](catalog/README.md) 的清單與編號規則產生（舊 commit `07b7012` 的 json 只用來對照舊 id）
 - [x] 0.5 品質關卡：golangci-lint、`scripts/archcheck`、redocly 規則、GitHub Actions CI
 - [x] 0.6 部署：Dockerfile、`deploy/compose.yaml`、`deploy/compose.local.yaml`、`scripts/local-postgres.sh`
 - [ ] 0.7 對齊 2026-12-02 的決定（0.1–0.6 實作時一併做到）：catalog 由 `app/ports` 存取資料（app 不 import store）、正式 compose 連 Supabase（不含 PostgreSQL 容器）、測試分兩層（[framework/08](framework/08-testing-and-quality.md)）。已完成：compose 連 Supabase、測試分兩層、archcheck 的 `app/ports` 規則；剩 catalog 本身（隨 0.4）

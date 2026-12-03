@@ -43,6 +43,7 @@ oneshort-backend/
 │   ├── roadmap.md                 # ★ 開發順序與每個項目的完成條件
 │   ├── progress/log.md            # ★ 每個工作階段追加一筆
 │   ├── design/  framework/  adr/   # ★
+│   ├── catalog/                   # ★ catalog 參照資料清單、編號規則與來源（db/catalog/*.json 依此產生）
 ├── internal/
 │   ├── app/                       # ★ 組裝根（composition root）
 │   │   ├── wiring.go              # ★ 建立 platform 元件與所有模組，注入跨模組依賴

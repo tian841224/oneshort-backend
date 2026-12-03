@@ -76,7 +76,7 @@
 | `admin_announcements`、`admin_notices`、`bug_reports` | `moderation.*` | |
 | `guide_templates`、`party_guide_states` | `guide.*` | 只搬有對應隊伍的狀態 |
 | `daily_stats` | `stats.daily_stats` | |
-| `maps`、`raid_boss_options`、`job_classes` | `catalog.*` | **不匯入**：參照資料一律由 `seed-catalog` 從 `db/catalog/*.json` 寫入，匯入前要先跑過。舊資料中的地圖、目標參照要對應到新的 `maps.id`／`raid_targets.id`（地圖主鍵規則見 [design/06 §1](06-supporting-modules.md#1-catalog參照資料)） |
+| `maps`、`raid_boss_options`、`job_classes` | `catalog.*` | **不匯入**：參照資料一律由 `seed-catalog` 從 `db/catalog/*.json` 寫入，匯入前要先跑過。舊資料中的地圖、目標、職業參照要對應到新的 `maps.id`／`raid_targets.id`／`job_classes.id`（職業改用遊戲職業代碼，舊 id 不同）；對照表與編號規則見 [docs/catalog/](../catalog/README.md)。指到已移除項目的舊資料如何處理，做搬遷工具前要先跟 Tian 確認 |
 | 隊伍密碼 ciphertext | `party.parties.password_ciphertext` | 相同金鑰時原樣搬；否則解密後用新 keyring 重新加密 |
 | 所有純文字欄位 | 同名欄位 | **反跳脫**（HTML entity → 原文） |
 
