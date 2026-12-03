@@ -7,7 +7,7 @@
 | [maps.md](maps.md) | 地圖清單（828 張）與地區代碼 |
 | [maps-removed.md](maps-removed.md) | 舊資料有、這次移除的 223 張地圖 |
 | [jobs.md](jobs.md) | 職業清單（48 筆）與舊 id 對照 |
-| [raid-targets.md](raid-targets.md) | BOSS 9 個、組隊任務 6 個，與移除的舊項目 |
+| [raid-targets.md](raid-targets.md) | BOSS 9 個、組隊任務 6 個、App 自訂分類 2 個，與移除的舊項目 |
 
 ## 1. 資料來源
 
@@ -18,7 +18,7 @@
 - 楓情報沒有的資料才用 Artale 官方網站補，並在清單裡標「官方」：
   - 組隊任務：<https://artale.live/tw/guide/party-quest>
   - 阿卡伊農（隱藏）：<https://artale.live/tw/guide/raid-drop>
-- 舊資料（commit `07b7012` 的 `db/catalog/*.json`）只用來對照舊 id，找不到來源的項目已移除。
+- 舊資料（commit `07b7012` 的 `db/catalog/*.json`）只用來對照舊 id，找不到來源的項目已移除。例外是 App 自訂的 GROUP 分類「活動任務」「職業任務」，不是遊戲內容，保留。
 - 已知缺口（2026-12-03）：楓情報只收「有怪物出沒」的地圖，所以沒有城鎮；官方 11/24 開放的「馬萊尼西亞島」「楓幣機器」地區楓情報還沒收錄。等楓情報補上再依 §6 加入。
 
 ## 2. 地圖 ID 規則
