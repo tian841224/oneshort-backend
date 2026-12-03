@@ -1,0 +1,121 @@
+[
+  {
+    "id": "53144de1-7ebd-5d1d-b902-da0108b6f79b",
+    "kind": "BOSS",
+    "name": "拉圖斯",
+    "is_enabled": true,
+    "sort_order": 1
+  },
+  {
+    "id": "656afd30-b86c-5987-9cf7-91620d9e2fb8",
+    "kind": "BOSS",
+    "name": "殘暴炎魔",
+    "is_enabled": true,
+    "sort_order": 2
+  },
+  {
+    "id": "01aeb8da-917b-530e-b280-775ea3ab47ca",
+    "kind": "BOSS",
+    "name": "困難拉圖斯",
+    "is_enabled": true,
+    "sort_order": 3
+  },
+  {
+    "id": "7ad1ff8c-c0db-5e41-acbe-37ea7486c833",
+    "kind": "BOSS",
+    "name": "闇黑龍王",
+    "is_enabled": true,
+    "sort_order": 4
+  },
+  {
+    "id": "d1da991e-21b4-4352-a92b-2c8cbdb2d753",
+    "kind": "BOSS",
+    "name": "艾畢奈亞（毒屬性）",
+    "is_enabled": true,
+    "sort_order": 5
+  },
+  {
+    "id": "e93fec5f-e325-4154-aa82-9406a1d0663d",
+    "kind": "BOSS",
+    "name": "艾畢奈亞（冰屬性）",
+    "is_enabled": true,
+    "sort_order": 6
+  },
+  {
+    "id": "5be5faa5-fca7-45e5-9fe1-cb2644c96381",
+    "kind": "BOSS",
+    "name": "克雷塞爾",
+    "is_enabled": true,
+    "sort_order": 7
+  },
+  {
+    "id": "6200bb5a-51e7-5647-93e7-719dc5efeb48",
+    "kind": "BOSS",
+    "name": "阿卡伊農（一般）",
+    "is_enabled": true,
+    "sort_order": 8
+  },
+  {
+    "id": "670dbd7a-b357-47ef-a626-556f484dee68",
+    "kind": "BOSS",
+    "name": "阿卡伊農（隱藏）",
+    "is_enabled": true,
+    "sort_order": 9
+  },
+  {
+    "id": "bb4bad80-479d-4638-b522-25127b90578e",
+    "kind": "GROUP",
+    "name": "月妙組隊任務",
+    "is_enabled": true,
+    "sort_order": 1
+  },
+  {
+    "id": "6638efdc-b834-5558-8c3e-2a349870f6a4",
+    "kind": "GROUP",
+    "name": "墮落城市組隊任務",
+    "is_enabled": true,
+    "sort_order": 2
+  },
+  {
+    "id": "66a2397e-1450-5ddd-89d1-def000baf455",
+    "kind": "GROUP",
+    "name": "天空之城組隊任務",
+    "is_enabled": true,
+    "sort_order": 3
+  },
+  {
+    "id": "ecc5cd09-72d1-51b4-ac3e-2cabc22c5511",
+    "kind": "GROUP",
+    "name": "玩具城組隊任務",
+    "is_enabled": true,
+    "sort_order": 4
+  },
+  {
+    "id": "2986911b-721f-502f-90e0-31403d686667",
+    "kind": "GROUP",
+    "name": "金勾海賊王組隊任務",
+    "is_enabled": true,
+    "sort_order": 5
+  },
+  {
+    "id": "14f5d262-65cb-5199-b89c-267db0511bb0",
+    "kind": "GROUP",
+    "name": "羅密歐與茱麗葉組隊任務",
+    "is_enabled": true,
+    "sort_order": 6
+  },
+  {
+    "id": "e7239cc7-4dba-5cc6-a9bc-e6d334990ed1",
+    "kind": "GROUP",
+    "name": "活動任務",
+    "is_enabled": true,
+    "sort_order": 7
+  },
+  {
+    "id": "f9f53b1a-2804-50bd-baef-df5b515882ec",
+    "kind": "GROUP",
+    "name": "職業任務",
+    "is_enabled": true,
+    "sort_order": 8
+  }
+]

@@ -2,7 +2,7 @@
 //
 // 用途：本檔案建立 Container，把平台元件（設定、log、資料庫、Redis、限流、監控）與各業務模組接在一起。
 // 組裝順序（docs/framework/03 §2.6）：平台元件 → 各模組 New → 各模組 Wire → 檢查 →
-// HTTP 伺服器／排程工作。業務模組從 roadmap 0.4 起加入。
+// HTTP 伺服器／排程工作。
 package app
 
 import (
@@ -12,6 +12,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
+	catalogmodule "github.com/tian841224/oneshort-backend/internal/catalog/module"
 	"github.com/tian841224/oneshort-backend/internal/platform/clock"
 	"github.com/tian841224/oneshort-backend/internal/platform/config"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
@@ -32,6 +33,8 @@ type Container struct {
 	Migrator *db.Migrator
 	Redis    *redis.Client
 	Limiter  *ratelimit.Limiter
+
+	Catalog *catalogmodule.Module
 
 	// Resolver 把 session cookie 轉成登入者（principal）；identity 模組完成前（Phase 1）是 nil。
 	Resolver principal.Resolver
@@ -70,6 +73,7 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 			OnFallback: p.Metrics.ObserveRateLimitFallback,
 		}),
 	}
+	c.Catalog = catalogmodule.New(catalogmodule.Deps{Pool: p.Pool, Tx: c.Tx, Logger: p.Logger})
 	return c, nil
 }
 
