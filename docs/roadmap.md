@@ -23,7 +23,7 @@
 - [x] 0.6 部署：Dockerfile、`deploy/compose.yaml`、`deploy/compose.local.yaml`、`scripts/local-postgres.sh`
 - [ ] 0.7 對齊 2026-12-02 的決定（0.1–0.6 實作時一併做到）：catalog 由 `app/ports` 存取資料（app 不 import store）、正式 compose 連 Supabase（不含 PostgreSQL 容器）、測試分兩層（[framework/08](framework/08-testing-and-quality.md)）。已完成：compose 連 Supabase、測試分兩層、archcheck 的 `app/ports` 規則；剩 catalog 本身（隨 0.4）
 - [x] 0.8 資安 CI 第一批：[framework/12 §9](framework/12-security-testing.md#9-導入順序) 第 1、2 步（govulncheck、gitleaks、Trivy、actionlint／zizmor、CodeQL、dependency review、Dependabot、branch protection）。workflow 與設定檔已完成；Claude security-review 只在本機做、不進 CI（2026-12-02 決定）；branch protection、secret scanning 是 GitHub repo 設定，由 Tian 在後台完成（[framework/12 §8.3、§8.5](framework/12-security-testing.md#83-branch-protection-設定developmaster)）
-- [ ] 0.9 最小 Demo 部署：在自訂網域（[framework/10 §5](framework/10-deployment-environments.md#5-網域與-cookie)）上部署只有 `/readyz` 與 catalog 的 Demo（Render + Supabase + Render Key Value），驗證：Render 的 `HTTP.TrustedProxyHops`、Supabase session pooler 的連線預算（framework/10 §3.4）、Synthetic Monitoring 保持喚醒、migrate／seed-catalog 的執行方式。之後每個 Phase 完成就更新 Demo
+- [ ] 0.9 最小 Demo 部署：在自訂網域（[framework/10 §5](framework/10-deployment-environments.md#5-網域與-cookie)）上部署只有 `/readyz` 與 catalog 的 Demo（Render + Supabase + Render Key Value），部署流程已完成（2026-12-03：`demo` 分支 + `deploy-demo.yml`，見 framework/10 §2.5）；驗證：Render 的 `HTTP.TrustedProxyHops`、Supabase session pooler 的連線預算（framework/10 §3.4）、Synthetic Monitoring 保持喚醒、migrate／seed-catalog 的執行方式。之後每個 Phase 完成就更新 Demo
 
 **完成標準**：`oneshort all` 可啟動、`/readyz` 回 ok、CI 全綠；Demo 在自訂網域上 `/readyz` 回 ok。
 

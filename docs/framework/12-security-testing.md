@@ -303,6 +303,7 @@ L1–L4 涵蓋不到、必須由真人確認的項目：
 | `.github/workflows/ci.yml`（Phase 0 建立，再擴充） | `pull_request`、push `develop`／`master` | 既有 [08 §6](08-testing-and-quality.md#6-ci-關卡githubworkflowsciyml全部通過才能合併) 關卡 + `govulncheck`、`gitleaks`、Semgrep、`actionlint`／`zizmor`、Trivy image／config（build 之後）；L2 濫用測試隨整合測試執行 |
 | `.github/workflows/codeql.yml` | `pull_request`、push、每週 | CodeQL `go`、`actions` |
 | `.github/workflows/dependency-review.yml` | `pull_request` | 相依變更審查 |
+| `.github/workflows/deploy-demo.yml` | push `demo`、`workflow_dispatch` | Demo 部署：`migrate up` → Render deploy hook → 等 `/readyz`（[10 §2.5](10-deployment-environments.md#25-部署流程demo-分支--demo-環境)）；機密放 GitHub `demo` environment |
 | `.github/workflows/security-dast.yml` | `pull_request` | compose 臨時環境 → Schemathesis（PR 版）→ ZAP 被動掃描 → `APP_ENV=demo` 端點檢查 |
 | `.github/workflows/security-weekly.yml` | `schedule` 每週一次、`workflow_dispatch` | ZAP 主動掃描、Schemathesis 深度、Go fuzz、對 `master` 與最新 image 重跑 govulncheck／Trivy、例外到期檢查；失敗開 issue |
 | `.github/dependabot.yml` | — | `gomod`、`github-actions`、`docker` 每週 |

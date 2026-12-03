@@ -17,6 +17,8 @@
 5. **Supabase 不使用 transaction pooler**（Demo 與正式都一樣）：worker 以 session 層級 advisory lock 選主，必須使用 session pooler 或直接連線。連線數以 pool size 為上限做預算（framework/10 §3.3）。
 6. **自訂網域、前後端同站**（2026-12-02 Tian 確認）：兩個環境的前後端都放在 Tian 自有網域的子網域下（Demo `demo.`／`demo-api.`，正式 `app.`／`api.`），session cookie 用 `SameSite=Lax`、host-only。原因：`vercel.app` 與 `onrender.com` 不同 site，Safari／iOS 會封鎖第三方 cookie，登入與 WebSocket 都會失效（framework/10 §5）。
 
+7. **Demo 由 CI 部署**（2026-12-03 Tian 決定）：獨立的 `demo` 分支，合併進 `demo` 後由 GitHub Actions 先對 Supabase 跑 `migrate up`，再用 Render deploy hook 部署該 commit（Render Auto-Deploy 關閉）。原因：Render 免費方案不能跑一次性工作或 shell，而 `/readyz` 要求資料庫版本與程式一致，migration 必須在上線前從外部執行。Demo 的 Render 服務以 Dashboard 手動設定，不寫 Blueprint（framework/10 §2.5）。
+
 細節與限制見 [framework/10 部署環境規劃](../framework/10-deployment-environments.md)。
 
 ## 考慮過的方案

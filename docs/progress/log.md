@@ -205,3 +205,14 @@
   - 同步更新 `AGENTS.md`、`.golangci.yml`、`.github/security-review/custom-scan.txt`、`.claude/skills/`（`oneshort-architecture`、`doc-sync`）、`docs/adr/`（06、11、12、13、README）、`docs/design/`（00、05、07）、`docs/framework/`（01、02、03、05、06、08、12、13、14）與 `docs/roadmap.md`。
 - **測試結果**：`go run ./scripts/archcheck`、`go test ./...`、`go vet -tags integration ./...`、`go build ./cmd/oneshort` 全數通過；本機 `golangci-lint` 以 Go 1.26 建置（低於 `go.mod` 的 1.27.4）未能執行，整合測試未於本機執行。
 - **下一步**：確認變更後 commit／開 PR，接著進入 Phase 0 項目 0.4 catalog。
+
+## 2026-12-03 — Demo 部署流程（roadmap 0.9 的一部分）
+
+- **分支／PR**：`refactor/remove-contract-sync` → `develop`（Tian 指定加在 PR #9）
+- **完成**：
+  - Tian 決定 Demo 從獨立的 `demo` 分支部署；已從 `develop`（`0f3330f`）建立 `demo` 分支。
+  - 新增 `.github/workflows/deploy-demo.yml`：push 到 `demo` 時，先以 GitHub Actions 對 Supabase 跑 `migrate up`，再用 Render deploy hook（`ref=<commit>`）部署，最後等 `/readyz` 回 200。
+  - framework/10 新增 §2.5（流程、GitHub environment 與 Render 設定），刪除「Demo migration 執行方式」「Demo 部署描述」兩個待決定事項；同步更新 framework/02、11、12、AGENTS.md、skill git-commit、ADR-DRAFT-08、roadmap。
+- **測試結果**：`actionlint` v1.7.12、`zizmor`（離線、high 以上）無發現；部署本身要等 Tian 設定好 GitHub environment 與 Render 服務後實測。
+- **未完成／已知限制**：0.9 其餘項目（自訂網域、catalog、TrustedProxyHops 與連線預算實測、Synthetic Monitoring）未做；Supabase session pooler 是否接受啟動參數 `statement_timeout` 需在第一次部署時確認。
+- **做了哪些小型決定（已寫進文件）**：Render Health Check 用 `/livez`（Supabase 暫停時不會讓 Render 判定服務掛掉）；Render 服務以 Dashboard 手動設定，不寫 Blueprint。

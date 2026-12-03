@@ -9,7 +9,7 @@ description: 在 OneShort Server repo 建立 commit、決定分支名稱或基�
 
 ## 1. 分支
 
-- 功能、修復、發版以 `develop` 為基底；hotfix 以 `master` 為基底。
+- 功能、修復、發版以 `develop` 為基底；hotfix 以 `master` 為基底。`demo` 只用來部署 Demo，以 `develop` → `demo` 的 PR 更新，不在上面開發。
 - 分支名 `feat/<階段>.<項目>-<kebab>`，例如 `feat/1.3-guest-sessions`。工作階段被指定了分支名時照指定的用。
 - 一個 roadmap 項目 = 一個分支 = 一個 PR。
 - 遠端分支被改寫過（強制推送）時，用 `git fetch` 後 `git reset --hard origin/<分支>` 同步，不要用 `git pull`。
