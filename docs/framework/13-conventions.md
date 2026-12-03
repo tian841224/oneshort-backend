@@ -14,6 +14,8 @@
 | docs/、ADR、progress log、PR 內文 | 繁體中文 |
 
 每個手寫的程式碼與設定檔開頭都要有一段白話的用途說明：這個檔案做什麼、什麼時候會用到。
+
+程式碼、設定檔、SQL、log 與字串裡**只寫功能本身**：不寫開發進度、roadmap 編號、Phase、「之後會加入」或其他與程式功能無關的說明（2026-12-03 Tian 決定）。進度與計畫只記在 `docs/`（roadmap、progress log、design）。
 Go 套件的第一個檔案寫在 `// Package xxx ...` doc comment 裡；同套件其他檔案寫在 `package` 之前、中間空一行（`// 用途：...`），避免變成套件說明。
 產生碼（`sqlcgen/`）與不能寫註解的格式（JSON、go.sum）除外；sqlc 會把 `db/queries` 的註解複製到產生碼，所以查詢註解也用中文。migration 的註解裡不能出現完整的 goose 標記文字（`+goose` 加指令），goose 會把它當成標記而解析失敗。
 

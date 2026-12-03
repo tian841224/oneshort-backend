@@ -200,7 +200,7 @@ func isSafeMethod(m string) bool {
 // SessionCookieName 是唯一用來識別使用者身分的 cookie（docs/design/02 §3）。
 const SessionCookieName = "oneshort_session"
 
-// Session 把 session cookie 解析成登入者（Principal）。resolver 為 nil（Phase 1 之前）時
+// Session 把 session cookie 解析成登入者（Principal）。resolver 為 nil 時
 // 所有請求都是匿名。resolver 回傳錯誤時當成系統內部錯誤。
 func Session(resolver principal.Resolver, ew ErrorWriter) gin.HandlerFunc {
 	return func(c *gin.Context) {

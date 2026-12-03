@@ -36,7 +36,7 @@ type Container struct {
 
 	Catalog *catalogmodule.Module
 
-	// Resolver 把 session cookie 轉成登入者（principal）；identity 模組完成前（Phase 1）是 nil。
+	// Resolver 把 session cookie 轉成登入者（principal）；nil 時所有請求都是匿名。
 	Resolver principal.Resolver
 }
 

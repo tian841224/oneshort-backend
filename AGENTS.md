@@ -74,6 +74,7 @@ OneShort 遊戲組隊平台的後端：Go 模組化單體，PostgreSQL 是唯一
 14. **不得引入未列於 [framework/01](docs/framework/01-tech-stack.md) 的依賴**；不用 ORM、不在驅動層 mock 資料庫（sqlmock、miniredis、redismock）；單元測試在介面層用手寫 fake，資料庫行為用真的 PostgreSQL 整合測試（由 `ONESHORT_TEST_POSTGRES_URL` 指定）。
 15. **業務行為與 design 文件的業務規則附錄不同時，必須已列在 design/08 刻意變更清單**；否則照附錄。附錄只記舊系統的業務邏輯，新系統只需業務邏輯一致，**不必沿用舊系統的程式設計**（資料結構、快取、鎖、補償、流程）；實作方式依 design、framework 與 ADR。
 16. **用到再寫（YAGNI）**：只建立目前任務實際會呼叫的套件、型別、函式、錯誤碼與設定；尚未進入對應 Phase 或尚無呼叫端的元件不預先建立空殼或預先宣告。
+17. **程式裡只寫功能本身**：程式碼、設定檔、SQL、log 與字串不記錄開發進度、roadmap 編號、Phase、「之後會加入」或其他與功能無關的說明；這些只寫在 `docs/`（[framework/13 §1](docs/framework/13-conventions.md#1-語言)）。
 
 ## 5. 方案評估準則
 
