@@ -2,9 +2,8 @@
 
 package apperr
 
-// 平台層錯誤碼（範圍 ACCESS、REQUEST、IDEMPOTENCY、SYSTEM）。
-// 各模組自己的錯誤碼放在該模組的 domain/errors.go。
-// 這裡的每個錯誤碼也必須出現在 api/openapi.yaml 的 ErrorCode（由 scripts/archcheck 檢查）。
+// 平台層錯誤碼（範圍 ACCESS、REQUEST、SYSTEM）。
+// 各模組自己的錯誤碼放在該模組的 domain/errors.go（格式由 scripts/archcheck 檢查）。
 const (
 	CodeAccessSessionRequired = "ACCESS_SESSION_REQUIRED"
 	CodeAccessMemberRequired  = "ACCESS_MEMBER_REQUIRED"
@@ -15,13 +14,8 @@ const (
 	CodeRequestNotFound         = "REQUEST_NOT_FOUND"
 	CodeRequestMethodNotAllowed = "REQUEST_METHOD_NOT_ALLOWED"
 	CodeRequestBodyTooLarge     = "REQUEST_BODY_TOO_LARGE"
-	CodeRequestRateLimited      = "REQUEST_RATE_LIMITED"
-	CodeRequestInProgress       = "REQUEST_IN_PROGRESS"
-
-	CodeIdempotencyKeyMismatch = "IDEMPOTENCY_KEY_MISMATCH"
 
 	CodeSystemInternalError = "SYSTEM_INTERNAL_ERROR"
-	CodeSystemUnavailable   = "SYSTEM_UNAVAILABLE"
 )
 
 // 平台層共用的錯誤值；訊息是給使用者看的台灣繁體中文。
@@ -35,8 +29,6 @@ var (
 	ErrRouteNotFound    = NotFound(CodeRequestNotFound, "找不到這個 API")
 	ErrMethodNotAllowed = newErr(KindMethodNotAllowed, CodeRequestMethodNotAllowed, "不支援這個 HTTP 方法")
 	ErrBodyTooLarge     = TooLarge(CodeRequestBodyTooLarge, "請求內容過大")
-	ErrRateLimited      = RateLimited(CodeRequestRateLimited, "操作太頻繁，請稍後再試")
 
-	ErrInternal    = newErr(KindInternal, CodeSystemInternalError, "系統發生錯誤，請稍後再試")
-	ErrUnavailable = Unavailable(CodeSystemUnavailable, "服務暫時無法使用，請稍後再試")
+	ErrInternal = newErr(KindInternal, CodeSystemInternalError, "系統發生錯誤，請稍後再試")
 )

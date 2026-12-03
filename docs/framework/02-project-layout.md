@@ -11,26 +11,19 @@ oneshort-backend/
 ├── README.md                      # ★
 ├── .claude/skills/<skill>/SKILL.md # ★ oneshort-architecture 與工作流程 skill（清單見 AGENTS.md §2）
 ├── .github/
-│   ├── workflows/ci.yml           # ★ sqlc 產生碼差異、redocly、golangci-lint、archcheck、測試、build、govulncheck、gitleaks、Trivy、actionlint／zizmor
+│   ├── workflows/ci.yml           # ★ sqlc 產生碼差異、golangci-lint、archcheck、測試、build、govulncheck、gitleaks、Trivy、actionlint／zizmor
 │   ├── workflows/codeql.yml       # ★ CodeQL（go、actions）
-│   ├── workflows/dependency-review.yml # ★ 相依變更審查
+│   ├── workflows/deploy-demo.yml  # ★ demo 分支 → Demo 環境（migrate up、Render deploy hook、等 /readyz）
 │   ├── security-review/*.txt      # ★ 本機 /security-review 的自訂掃描與誤判過濾指示（CI 不跑 AI 審查）
 │   ├── dependabot.yml             # ★ gomod、github-actions、docker 每週更新
 │   └── pull_request_template.md   # ★
 ├── .gitleaks.toml                 # ★ gitleaks 規則與 allowlist（每條要寫理由）
 ├── .dockerignore                  # ★
 ├── .golangci.yml                  # ★ lint 設定（depguard、forbidigo 等，見 08 §5）
-├── redocly.yaml                   # ★ API 文件 lint 規則（x-access、tags、default 回應）
 ├── .env.example                   # ★ 環境變數範本：只有 APP_ENV、連線字串與機密（說明見 09 §1）
 ├── Makefile                       # ★ generate / lint / test / test-integration / check / db-start…
 ├── go.mod / go.sum                # ★ 執行期依賴
-├── tools/go.mod                   # ★ 產生碼工具（sqlc），用 `go tool -modfile=tools/go.mod` 執行
 ├── sqlc.yaml                      # ★ 每個模組一個 sql 區塊
-├── api/
-│   ├── openapi.yaml               # ★ HTTP API 文件，給前端（變大後可用 $ref 拆到 paths/、schemas/）；測試比對程式碼
-│   ├── paths/                     # 依模組拆分的路徑定義：party.yaml、guild.yaml…
-│   ├── schemas/                   # 共用 schema：Problem、ErrorCode、分頁…
-│   └── events.yaml                # ★ 即時事件 payload 文件，給前端（只有 components/schemas）；測試比對 internal/events
 ├── cmd/
 │   └── oneshort/
 │       └── main.go                # ★ 只呼叫 app.Main；不得有其他邏輯
@@ -56,7 +49,7 @@ oneshort-backend/
 │   │   ├── http.go                # ★ 建立 Gin engine、掛中介層、掛載各模組路由（APIRoutes）、健康檢查與指標
 │   │   ├── run.go                 # ★ api / worker / all 的啟動與優雅關機
 │   │   └── commands.go            # ★ 子指令解析：api / worker / all / migrate / seed-catalog（之後加 seed、import-legacy）
-│   ├── events/                    # ★ 即時事件 payload 型別（手寫）與 events.All 事件清單
+│   ├── events/                    # 即時事件 payload 型別與 events.All（Phase 2 用到時建立）
 │   ├── kernel/                    # 跨模組共用的穩定值型別（只能 import 標準庫與 uuid）
 │   │   ├── opt/                   # ★ Optional[T]：PATCH 三態（未給、null、有值）
 │   │   ├── jobclass/              # 職業 ID、OR 條件比對
@@ -67,7 +60,7 @@ oneshort-backend/
 │   │   ├── config/                # ★ 設定 struct 定義與驗證
 │   │   ├── db/                    # ★ pgxpool、Tx、Querier、交易管理、錯誤分類、migration
 │   │   ├── httpx/                 # ★ Gin engine 與中介層、路由掛載與存取等級、請求綁定與驗證、problem+json、健康檢查
-│   │   ├── page/                  # ★ keyset 分頁
+│   │   ├── page/                  # keyset 分頁（第一個分頁端點用到時建立）
 │   │   ├── principal/             # ★ Principal 型別、ctx 存取、Resolver 介面
 │   │   ├── clock/                 # ★ Clock 介面（測試可固定時間）
 │   │   ├── observability/         # ★ slog、Prometheus（OpenTelemetry 之後加）
@@ -78,7 +71,7 @@ oneshort-backend/
 │   │   ├── ratelimit/             # GCRA（Redis）+ 記憶體退回
 │   │   ├── crypto/                # AEAD keyring、token 產生與雜湊
 │   │   └── sanitize/              # bluemonday policy、純文字正規化與字元數
-│   ├── testkit/                   # ★ 只給測試用：模板資料庫、clock、錯誤碼與契約斷言（archcheck 禁止非測試程式 import）
+│   ├── testkit/                   # ★ 只給測試用：模板資料庫、clock、錯誤碼與並發測試工具（archcheck 禁止非測試程式 import）
 │   ├── catalog/                   # ★ 業務模組（參考實作；內部結構見 framework/03）
 │   ├── identity/
 │   ├── party/

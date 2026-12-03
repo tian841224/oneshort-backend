@@ -252,7 +252,7 @@ func (m *Module) MergeParticipant() identity.MergeParticipant   // 需要時才�
 func (m *Module) GuestHook() identity.GuestLifecycleHook         // 需要時才提供
 ```
 
-組裝根（`internal/app/wiring.go`）的順序：建立 platform → 所有模組 `New` → 所有模組 `Wire` → 檢查沒有 nil 依賴 → 組 HTTP server（`Container.APIRoutes()` 串起各模組 `Routes()`，由 `httpx.Mount` 掛到 Gin；整合測試 `TestRoutesMatchAPIDoc` 比對路由清單與 `api/openapi.yaml`，漏掛或多掛都會失敗）→ 註冊工作、房間、鉤子。
+組裝根（`internal/app/wiring.go`）的順序：建立 platform → 所有模組 `New` → 所有模組 `Wire` → 檢查沒有 nil 依賴 → 組 HTTP server（`Container.APIRoutes()` 串起各模組 `Routes()`，由 `httpx.Mount` 掛到 Gin）→ 註冊工作、房間、鉤子。
 
 ### 2.7 jobs
 
@@ -275,12 +275,12 @@ func (m *Module) Jobs() []scheduler.Job { return jobs.All(m.svc) }
 ## 3. 新增功能的固定流程
 
 1. 查對應 design 文件的「附錄：業務規則」與 [design/08 刻意變更](../design/08-intentional-changes-and-migration.md)，確認行為。
-2. 改 `api/openapi.yaml`（路徑、schema、錯誤碼、`x-access`），這是給前端的文件。
+2. 若路徑清單有變動，更新 `docs/design/07-api-surface.md`。
 3. 需要新表／欄位：新增 goose migration；需要新查詢：在 `db/queries/<模組>/` 加 SQL → `make generate`。
 4. domain：加方法或 policy＋單元測試。
 5. app：加用例檔案＋單元測試（fake）＋整合測試。
-6. httpapi：手寫 handler、request／response struct（`binding` 規則與文件一致），加進 `Routes()`；HTTP 測試用 `testkit.RequireMatchesContract` 檢查回應。
-7. 有即時影響：payload struct 加進 `internal/events` 並登記 `events.All`、同步寫進 `api/events.yaml`（含 `x-event`）→ 在 `app/events.go` 加對應。
+6. httpapi：手寫 handler、request／response struct（加上 `binding` 規則），加進 `Routes()` 並填寫 `Access`；HTTP 測試驗證狀態碼、header、回應 JSON 與錯誤碼。
+7. 有即時影響：payload struct 加進 `internal/events` 並登記 `events.All` → 在 `app/events.go` 加對應。
 8. 更新本模組 design 文件（若改了公開介面、表、事件）。
 
 ## 4. 新增模組的條件

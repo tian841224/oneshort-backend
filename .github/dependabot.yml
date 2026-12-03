@@ -9,7 +9,7 @@
 version: 2
 updates:
   - package-ecosystem: gomod
-    directories: ["/", "/tools"]
+    directories: ["/"]
     target-branch: develop
     schedule:
       interval: weekly

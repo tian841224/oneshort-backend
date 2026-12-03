@@ -21,9 +21,7 @@ const APIPrefix = "/api/v3"
 // MaxBodyBytes 是請求 body 的預設大小上限（資安常數，docs/framework/07 §3）。
 const MaxBodyBytes = 1 << 20
 
-// APIRoutes 列出所有要掛上的 API。各模組的 httpapi.Routes() 會加到這裡（0.4 起）。
-// api/openapi.yaml 中標 x-status: unreleased 的 operation 不列入。
-// 測試會比對這份清單與 api/openapi.yaml（路徑、method、x-access）。
+// APIRoutes 回傳要掛載到 APIPrefix 下的所有 HTTP 路由。
 func (c *Container) APIRoutes() []httpx.Route {
 	return nil
 }

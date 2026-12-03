@@ -10,7 +10,7 @@ description: OneShort Server（新後端）的架構與程式框架規範。在�
 ## 0. 開工前
 
 1. 照 `AGENTS.md` §2 的工作階段流程：roadmap → progress log 最後 3 筆 → 確認該階段的待確認問題已決定。
-2. 讀 `AGENTS.md` 的鐵則（15 條）、`docs/framework/13-conventions.md`（細部慣例）。
+2. 讀 `AGENTS.md` 的鐵則（16 條）、`docs/framework/13-conventions.md`（細部慣例）。
 3. 在 `docs/framework/14-reference-index.md` 找最接近的參照檔案，**照它的結構與寫法做**。
 4. 確認業務行為：對應模組 `docs/design/0X-*.md` 末尾的「附錄：業務規則」 → `docs/design/08-intentional-changes-and-migration.md`（刻意變更清單）→ 同一份 design 文件的本文。三者都沒寫到的行為，**先問使用者**，不要自己發明。
 5. 查 `docs/adr/` 是否有相關決策。
@@ -41,12 +41,11 @@ description: OneShort Server（新後端）的架構與程式框架規範。在�
 
 ### 2.1 新增或修改 API
 
-1. 改 `api/openapi.yaml`（或 `api/paths/<模組>.yaml`），這是給前端的文件：`operationId` 與用例同名、`tags`、`x-access`、必要時 `x-rate-limit`、成功回應、`default: Problem`、新錯誤碼加進 `ErrorCode`。
-2. app 用例（新檔案）。
-3. httpapi：手寫 Gin handler（`func(c *gin.Context) error`）與 request／response struct；用 `httpx.BindURI`／`BindQuery`／`BindJSON` 綁定，規則寫在 `binding` tag（與文件的長度、範圍一致）；PATCH 三態欄位用 `opt.Optional[T]`；把路由加進 `Routes()`，`Access` 與 `x-access` 相同。寫法見 `docs/framework/05-api-conventions.md §1.1`。
-4. HTTP 測試用 `testkit.RequireMatchesContract`；`TestRoutesMatchAPIDoc` 會比對路由與文件。
-5. 若路徑清單改變，更新 `docs/design/07-api-surface.md`。
-6. 回報中標註「影響前端契約」與受影響的 operation。
+1. app 用例（新檔案）。
+2. httpapi：手寫 Gin handler（`func(c *gin.Context) error`）與 request／response struct；用 `httpx.BindURI`／`BindQuery`／`BindJSON` 綁定，規則寫在 `binding` tag；PATCH 三態欄位用 `opt.Optional[T]`；把路由加進 `Routes()` 並填寫 `Access`。寫法見 `docs/framework/05-api-conventions.md §1.1`。
+3. HTTP 測試驗證狀態碼、header、回應 JSON 與錯誤碼（`problem+json`）。
+4. 若路徑清單改變，更新 `docs/design/07-api-surface.md`。
+5. 回報中標註「影響前端契約」與受影響的路由／欄位。
 
 ### 2.2 新增寫入用例
 
@@ -75,7 +74,7 @@ description: OneShort Server（新後端）的架構與程式框架規範。在�
 ### 2.4 新增即時事件或通知
 
 1. domain 加領域事件型別，由聚合方法附加。
-2. 在 `internal/events` 手寫 payload struct 並登記 `events.All`，同步寫進 `api/events.yaml`（schema 名 = Go 型別名、加 `x-event`、沒有 omitempty 的欄位列在 required；內容規則見 `docs/design/05-realtime-notification-chat.md §2.3`：ID + revision + 前端不打 REST 就無法顯示的最少欄位，不放敏感資料）。`internal/events` 的測試會比對兩邊。
+2. 在 `internal/events` 手寫 payload struct 並登記 `events.All`（欄位用 `snake_case` `json` tag；內容規則見 `docs/design/05-realtime-notification-chat.md §2.3`：ID + revision + 前端不打 REST 就無法顯示的最少欄位，不放敏感資料）。
 3. `app/events.go` 的 switch 加 case：要送哪些房間、是否要個人通知、是否觸發列表失效（`parties.changed`）。
 4. GUILD 範圍資料絕不送 `parties:public`，加測試。
 5. 資格會消失的操作（離隊、離會、降職）要同時 enqueue `subscription.revoked`。
@@ -102,7 +101,7 @@ description: OneShort Server（新後端）的架構與程式框架規範。在�
 
 ### 2.7 權限
 
-- 粗粒度：路由的 `httpx.Route.Access`（文件 `x-access` 要相同）。
+- 粗粒度：路由的 `httpx.Route.Access`。
 - 細粒度：`domain/policy.go` 的 `Can<動作>`，在 app 交易內以最新資料呼叫。
 - 子資源一律同時用父資源 ID 篩選。
 - 「存在但無權得知」回 404。
@@ -126,6 +125,7 @@ description: OneShort Server（新後端）的架構與程式框架規範。在�
 | 回傳 `err.Error()` 給客戶端 | `apperr` + 日誌記 cause |
 | 用 sqlmock／miniredis／redismock 測試 | 業務分支：介面層手寫 fake 的單元測試；鎖、約束、並發：真資料庫整合測試（`testkit.NewDB(t)`，`ONESHORT_TEST_POSTGRES_URL`） |
 | 為了一個情境加特例旗標 | 回到 domain 模型或 policy 找正確抽象，必要時寫 ADR |
+| 預先建立尚無呼叫端的套件、型別、函式或錯誤碼 | 用到再寫（YAGNI）：在第一個實際呼叫它的任務才建立 |
 | 每次修補寫一份 review 文件放 repo | 決策寫 ADR，驗證紀錄放 PR |
 
 ## 4. 送出前審查清單（先跑 `make check`）
@@ -136,11 +136,12 @@ description: OneShort Server（新後端）的架構與程式框架規範。在�
 - [ ] 檔案放在正確的模組與層；沒有違反相依表（`make lint` 通過）
 - [ ] 寫入用例只有一個交易；callback 內沒有外部 I/O；鎖順序正確
 - [ ] 授權在交易內、透過 policy；子資源綁定父資源 ID
-- [ ] `api/*.yaml` 文件與程式碼同步（比對測試通過）；新錯誤碼已登記；request struct 每個欄位都有 `binding` 規則
+- [ ] 路由都有填 `Access`，request struct 每個欄位都有 `binding` 規則，新錯誤碼符合 `<範圍>_<原因>` 格式
 - [ ] 新不變量有資料庫約束；新列表查詢有索引
 - [ ] 事件、通知、列表失效、訂閱撤銷已在 `app/events.go` 處理；GUILD 資料沒外洩到公開房間
 - [ ] 測試：domain 單元 + app 單元（fake；授權失敗、驗證失敗）+ app 整合（成功、並發）
 - [ ] design 文件、工作清單、相依表已同步；有取捨就有 ADR
 - [ ] 回報中標註是否影響前端契約
 - [ ] roadmap 已勾選、progress log 已追加、新慣例與參照已寫進 framework/13、14
+- [ ] 沒有預先建立尚無呼叫端的空殼套件、函式或錯誤碼（YAGNI）
 - [ ] **開 PR 前**已跑 `/security-review`、處理完發現，並在 PR 描述的 `## Security review` 區段記錄結果（`AGENTS.md` §10）

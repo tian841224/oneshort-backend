@@ -23,7 +23,7 @@
 - [x] 0.6 部署：Dockerfile、`deploy/compose.yaml`、`deploy/compose.local.yaml`、`scripts/local-postgres.sh`
 - [ ] 0.7 對齊 2026-12-02 的決定（0.1–0.6 實作時一併做到）：catalog 由 `app/ports` 存取資料（app 不 import store）、正式 compose 連 Supabase（不含 PostgreSQL 容器）、測試分兩層（[framework/08](framework/08-testing-and-quality.md)）。已完成：compose 連 Supabase、測試分兩層、archcheck 的 `app/ports` 規則；剩 catalog 本身（隨 0.4）
 - [x] 0.8 資安 CI 第一批：[framework/12 §9](framework/12-security-testing.md#9-導入順序) 第 1、2 步（govulncheck、gitleaks、Trivy、actionlint／zizmor、CodeQL、dependency review、Dependabot、branch protection）。workflow 與設定檔已完成；Claude security-review 只在本機做、不進 CI（2026-12-02 決定）；branch protection、secret scanning 是 GitHub repo 設定，由 Tian 在後台完成（[framework/12 §8.3、§8.5](framework/12-security-testing.md#83-branch-protection-設定developmaster)）
-- [ ] 0.9 最小 Demo 部署：在自訂網域（[framework/10 §5](framework/10-deployment-environments.md#5-網域與-cookie)）上部署只有 `/readyz` 與 catalog 的 Demo（Render + Supabase + Render Key Value），驗證：Render 的 `HTTP.TrustedProxyHops`、Supabase session pooler 的連線預算（framework/10 §3.4）、Synthetic Monitoring 保持喚醒、migrate／seed-catalog 的執行方式。之後每個 Phase 完成就更新 Demo
+- [ ] 0.9 最小 Demo 部署：在自訂網域（[framework/10 §5](framework/10-deployment-environments.md#5-網域與-cookie)）上部署只有 `/readyz` 與 catalog 的 Demo（Render + Supabase + Render Key Value），部署流程已完成（2026-12-03：`demo` 分支 + `deploy-demo.yml`，見 framework/10 §2.5）；驗證：Render 的 `HTTP.TrustedProxyHops`、Supabase session pooler 的連線預算（framework/10 §3.4）、Synthetic Monitoring 保持喚醒、migrate／seed-catalog 的執行方式。之後每個 Phase 完成就更新 Demo
 
 **完成標準**：`oneshort all` 可啟動、`/readyz` 回 ok、CI 全綠；Demo 在自訂網域上 `/readyz` 回 ok。
 
@@ -41,11 +41,11 @@
 
 ## 前端並行
 
-前端（`oneshort-frontend`）尚未開始重構。API 文件（`api/*.yaml`）需要前端在每個後端 Phase 完成後就接上，才能及早發現契約不好用的地方，不要等到 Phase 7 才一次改。對應關係（前端的細項在前端 repo 的 roadmap 追蹤）：
+前端（`oneshort-frontend`）尚未開始重構。準備接前端時，再由後端 Go 程式碼自動匯出規格或 TypeScript 型別（[ADR-DRAFT-13](adr/ADR-DRAFT-13-code-first-contract-export.md)）。對應關係（前端的細項在前端 repo 的 roadmap 追蹤）：
 
 | 後端完成 | 前端接上 |
 |---|---|
-| Phase 0 | 由 `api/openapi.yaml` 產生 TypeScript client 的流程；自訂網域與 `credentials: 'include'` |
+| Phase 0 | 自訂網域與 `credentials: 'include'`（型別匯出工具於開始串接前端時建立） |
 | Phase 1 | 訪客 session（需要身分時才建立）、快速登入、Discord、`guest_merge` 顯示、401 導向登入、`X-Oneshort-Session` 重建連線 |
 | Phase 2 | 新 WebSocket 協定（`{id, room, type, data, ts}`、`ref`／ack）、重連與 `system.resync`、`chat.send` 與 `client_msg_id` 重送、通知列表 |
 | Phase 3 | 隊伍（單一組端點）、`party:{id}:chat` 持續訂閱、移除 HTML 反跳脫（C10）、錯誤碼 |
@@ -86,7 +86,7 @@
 - [ ] 2.3 stats 最小版：`PresenceTracker`、`GET /stats/online`、`stats.online-broadcast`
 - [ ] 2.4 messaging 通知：資料表、`Notify`（套用偏好，依 design/05 §3 的對照表）、`/me/notifications*`、`/me/notification-preferences`、`messaging.notification-retention`
 - [ ] 2.5 大廳聊天：`chat.send`（WebSocket）、`GET /lobby/messages`、`messaging.chat-retention`
-- [ ] 2.6 `api/events.yaml` 寫入本階段的事件，並在 design/05 §5 補上新舊事件名稱對照
+- [ ] 2.6 `internal/events` 補齊本階段的事件型別與 `events.All`，並在 design/05 §5 補上新舊事件名稱對照
 
 **完成標準**：
 - 兩個 WebSocket 客戶端互相收到大廳聊天。

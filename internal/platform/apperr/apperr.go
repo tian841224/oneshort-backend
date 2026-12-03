@@ -6,7 +6,7 @@
 //   - 業務錯誤是 *Error，在各模組的 domain/errors.go 宣告一次後重複使用。
 //   - 不是 *Error 的錯誤一律當成系統內部錯誤：前端只會看到 SYSTEM_INTERNAL_ERROR，
 //     真正原因只寫進 log。
-//   - 錯誤碼格式是「<範圍>_<原因>」，而且必須登記在 api/openapi.yaml 的 ErrorCode。
+//   - 錯誤碼格式是「<範圍>_<原因>」（由 scripts/archcheck 檢查）。
 package apperr
 
 import (
@@ -26,10 +26,7 @@ const (
 	KindForbidden
 	KindNotFound
 	KindMethodNotAllowed
-	KindConflict
 	KindTooLarge
-	KindRateLimited
-	KindUnavailable
 )
 
 // HTTPStatus 回傳 Kind 對應的 HTTP 狀態碼。
@@ -45,14 +42,8 @@ func (k Kind) HTTPStatus() int {
 		return http.StatusNotFound
 	case KindMethodNotAllowed:
 		return http.StatusMethodNotAllowed
-	case KindConflict:
-		return http.StatusConflict
 	case KindTooLarge:
 		return http.StatusRequestEntityTooLarge
-	case KindRateLimited:
-		return http.StatusTooManyRequests
-	case KindUnavailable:
-		return http.StatusServiceUnavailable
 	default:
 		return http.StatusInternalServerError
 	}
@@ -108,13 +99,6 @@ func (e *Error) WithFields(fields ...FieldError) *Error {
 	return &c
 }
 
-// WithMessage 回傳換了使用者訊息的副本（錯誤碼不變）。
-func (e *Error) WithMessage(msg string) *Error {
-	c := *e
-	c.Message = msg
-	return &c
-}
-
 // newErr 建立指定分類、錯誤碼與訊息的 *Error。
 func newErr(kind Kind, code, msg string) *Error { return &Error{Kind: kind, Code: code, Message: msg} }
 
@@ -124,10 +108,7 @@ func Invalid(code, msg string) *Error         { return newErr(KindInvalid, code,
 func Unauthenticated(code, msg string) *Error { return newErr(KindUnauthenticated, code, msg) }
 func Forbidden(code, msg string) *Error       { return newErr(KindForbidden, code, msg) }
 func NotFound(code, msg string) *Error        { return newErr(KindNotFound, code, msg) }
-func Conflict(code, msg string) *Error        { return newErr(KindConflict, code, msg) }
 func TooLarge(code, msg string) *Error        { return newErr(KindTooLarge, code, msg) }
-func RateLimited(code, msg string) *Error     { return newErr(KindRateLimited, code, msg) }
-func Unavailable(code, msg string) *Error     { return newErr(KindUnavailable, code, msg) }
 
 // As 從錯誤鏈中取出 *Error。
 func As(err error) (*Error, bool) {

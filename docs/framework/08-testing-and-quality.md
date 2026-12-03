@@ -18,9 +18,8 @@
 | app 單元測試 | 每個用例的業務分支：授權失敗、驗證失敗、狀態不允許、成功時產生的領域事件與回傳 View | store、其他模組 API、TxRunner、outbox、clock 換成手寫 fake（見 §2） | 無 |
 | app 整合測試 | 每個用例：成功、並發情境；以及只有真資料庫才測得到的行為（鎖、約束、交易隔離、`revision` 衝突） | 真的 PostgreSQL（`testkit.NewDB`），每個測試一個獨立資料庫 | `integration` |
 | store 整合測試 | 複雜查詢（列表篩選、分頁、歷史） | 同上 | `integration` |
-| HTTP 測試 | handler 轉換、存取等級、錯誤格式 | `httptest` + 真資料庫 + 完整組裝根，每模組少量；回應一律過 `testkit.RequireMatchesContract` | `integration` |
+| HTTP 測試 | handler 轉換、存取等級、錯誤格式 | `httptest` + 真資料庫 + 完整組裝根，每模組少量；驗證狀態碼、header、回應 JSON 與錯誤碼 | `integration` |
 | 即時測試 | outbox → Redis → gateway → WebSocket 客戶端；撤銷訂閱 | 真的 PostgreSQL + Redis（Phase 2 加 `testkit.NewRedis`） | `integration` |
-| 文件一致性測試 | 掛載的路由與 `api/openapi.yaml` 一一對應（method、路徑、`x-access`、`x-status: unreleased` 不掛載）；回應符合文件；事件 payload 與 `api/events.yaml` 一致 | `TestRoutesMatchAPIDoc`（`testkit.RequireRoutesMatchDoc`）＋ `testkit.RequireMatchesContract`（回應）＋ `internal/events` 的 `TestPayloadsMatchEventsDoc` | 路由：`integration`；事件：無 |
 | E2E | 主要使用者旅程（建訪客 → 建隊 → 申請 → 審核 → 聊天 → 升級會員） | 前端 repo 的 Playwright 對新 API | 前端 repo |
 
 ## 2. 什麼可以用 fake、什麼不行
@@ -53,7 +52,6 @@
 | `testkit.NewClock()` | Phase 0 | 可手動推進的時鐘：`Set`、`Advance`；起點固定 `DefaultNow`（單元測試也用它取代 clock） |
 | `testkit.RequireCode(t, err, code)` | Phase 0 | 比對 `apperr` 錯誤碼 |
 | `testkit.RunConcurrently(n, fn)` | Phase 0 | 同時啟動 n 個 goroutine，回傳每個的錯誤 |
-| `testkit.RequireMatchesContract(t, req, status, header, body)` | Phase 0 | 用 `api/openapi.yaml` 驗證 HTTP 回應；`RequireMatchesSpec`／`MatchSpec` 是對指定文件驗證的版本（testkit 自己的測試用） |
 | `testkit.NewRedis(t)` | Phase 2 | 用 `ONESHORT_TEST_REDIS_URL`，每個測試用不同 key prefix |
 | `testkit.App(t)` | Phase 1 | 用測試資料庫組好所有模組，回傳各模組的 app service 與 API |
 | fixture 建構器 | Phase 1 起 | `fx.Member(t)`、`fx.Guest(t)`、`fx.Party(t, fx.WithKind(QUICK))`、`fx.Guild(t)`…；**只能**透過 app 用例建立資料，不直接寫 SQL，確保 fixture 一定合法 |
@@ -91,10 +89,8 @@ export ONESHORT_TEST_POSTGRES_URL=postgres://oneshort:oneshort@localhost:54329/p
 | [framework/03 §1](03-module-anatomy.md#1-相依方向ci-會檢查違反即失敗) 的套件相依表（只看**直接** import） | `scripts/archcheck` |
 | `platform/*` 不 import 業務模組；`kernel/*` 只用標準庫與 uuid；`testkit` 只給測試用 | `scripts/archcheck` |
 | SQL 跨 schema 引用只能用 `_v` view | `scripts/archcheck` |
-| 錯誤碼：格式 `<範圍>_<原因>`、程式與 `api/openapi.yaml` 的 `ErrorCode` 雙向一致；`apperr` 建構函式只能在 `domain/errors.go` 或 platform 呼叫 | `scripts/archcheck` |
-| `api/openapi.yaml` 與 `api/events.yaml` 同名列舉的值一致 | `scripts/archcheck` |
+| 錯誤碼：格式 `<範圍>_<原因>`；`apperr` 建構函式只能在 `domain/errors.go` 或 platform 呼叫 | `scripts/archcheck` |
 | migration 檔名格式、Up／Down 區段、約束與索引的命名後綴 | `scripts/archcheck` |
-| 每個 operation 有 `x-access`、`tags`、`default` 回應 | `redocly`（`redocly.yaml` 自訂規則） |
 | Gin 只出現在 `httpapi`、`platform/httpx`、組裝根；app 不 import `net/http`、`platform/httpx` | `scripts/archcheck` |
 | 禁止的函式庫（[framework/01 §4](01-tech-stack.md#4-明確禁止)） | `depguard` |
 | 禁止 `time.Now()` 出現在 `domain`、`app`（改用注入的 clock） | `forbidigo` |
@@ -108,11 +104,10 @@ archcheck 的規則要改時，同時改 `scripts/archcheck/archcheck_test.go` �
 CI 用 PostgreSQL service container（port 54329）提供 `ONESHORT_TEST_POSTGRES_URL`。下列關卡在 `ci.yml` 的 `checks` job；image 建置與 Trivy 在 `image` job，gitleaks、actionlint／zizmor 各自一個 job（[12 §8](12-security-testing.md#8-ci-規劃)）。golangci-lint 在 CI 以 `install-mode: goinstall` 用 `go.mod` 的 Go 版本從原始碼建置。
 
 1. `make generate` 後 `git diff --exit-code`（sqlc 產生碼與 migration、SQL 同步）。
-2. `redocly lint`（`redocly.yaml` 同時檢查 `api/openapi.yaml` 與 `api/events.yaml`）。
-3. `golangci-lint`（v2.15.0）＋ `go run ./scripts/archcheck`。
-4. `go test ./...`（單元，不需要資料庫）。
-5. `go test -race -tags integration ./...`（整合，GitHub Actions 以 service container 提供 PostgreSQL；含 migration 往返 `up → down → up`）。
-6. `go build ./cmd/oneshort` ＋ Docker image 建置。
+2. `golangci-lint`（v2.15.0）＋ `go run ./scripts/archcheck`。
+3. `go test ./...`（單元，不需要資料庫）。
+4. `go test -race -tags integration ./...`（整合，GitHub Actions 以 service container 提供 PostgreSQL；含 migration 往返 `up → down → up`）。
+5. `go build ./cmd/oneshort` ＋ Docker image 建置。
 
 本機用 `make check` 跑同樣的步驟（Docker image 除外）。
 
@@ -121,7 +116,6 @@ CI 用 PostgreSQL service container（port 54329）提供 `ONESHORT_TEST_POSTGRE
 ## 7. 完成的定義（Definition of Done）
 
 - [ ] 行為符合 design 文件的業務規則附錄，或已列入 [design/08](../design/08-intentional-changes-and-migration.md) 的刻意變更
-- [ ] `api/openapi.yaml`／`api/events.yaml` 文件已與程式碼同步更新（比對測試通過）
 - [ ] domain 單元測試 + app 單元測試（授權失敗、驗證失敗）+ app 整合測試（成功、並發情境）
 - [ ] 新表有約束、新列表查詢有索引並附 `EXPLAIN`
 - [ ] 即時事件與通知已在 `app/events.go` 對應，GUILD 資料不會送到公開房間

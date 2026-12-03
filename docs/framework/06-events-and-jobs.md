@@ -7,7 +7,7 @@
 | 名稱 | 在哪裡 | 用途 | 持久性 |
 |---|---|---|---|
 | 領域事件（domain event） | `internal/<模組>/domain/events.go`，Go struct | 聚合方法回報「發生了什麼」，供 app 翻譯 | 不持久，只在記憶體 |
-| 即時事件（realtime event） | `platform/realtime.Event`；payload 型別手寫在 `internal/events`（登記在 `events.All`），文件在 `api/events.yaml`，由測試比對 | 推給 WebSocket 客戶端 | 寫進 outbox，發布後保留 3 天供除錯。**例外**（commit 後直接發布）：系統訊息、聊天快速通道不經 outbox；撤銷快速通道是 outbox 之外的額外發布，見 §2.5 |
+| 即時事件（realtime event） | `platform/realtime.Event`；payload 型別手寫在 `internal/events`（登記在 `events.All`） | 推給 WebSocket 客戶端 | 寫進 outbox，發布後保留 3 天供除錯。**例外**（commit 後直接發布）：系統訊息、聊天快速通道不經 outbox；撤銷快速通道是 outbox 之外的額外發布，見 §2.5 |
 | 通知（notification） | `messaging.notifications` | 使用者的個人通知列表 | 存 PostgreSQL，建立後保留 7 天（`messaging.notification-retention` 清除）；使用者可提早刪除，帳號清除時一併刪除 |
 
 翻譯只發生在各模組的 `app/events.go`：
@@ -39,7 +39,7 @@ func (s *Service) publish(ctx context.Context, tx db.Tx, evs []domain.Event) err
 | `id bigint identity` | 全域遞增，也是送給客戶端的 `id` |
 | `room text` | 目標房間 |
 | `type text` | 事件類型 |
-| `data jsonb` | payload（符合 `api/events.yaml` 中的 schema） |
+| `data jsonb` | payload（對應 `internal/events` 的 struct） |
 | `created_at`, `published_at`, `failed_at`, `attempts`, `last_error` | 派送狀態 |
 
 索引：`(id) WHERE published_at IS NULL AND failed_at IS NULL`。
@@ -119,7 +119,7 @@ type ClientOpHandler interface {
 
 ### 3.3 客戶端協定
 
-見 [design/05 §2.3](../design/05-realtime-notification-chat.md#23-訊息格式)。新增事件類型、房間種類或控制訊息 = 改 `api/events.yaml` 並更新 design/05。
+見 [design/05 §2.3](../design/05-realtime-notification-chat.md#23-訊息格式)。新增事件類型、房間種類或控制訊息 = 改 `internal/events` 並更新 design/05。
 
 ## 4. 排程工作（`platform/scheduler`）
 

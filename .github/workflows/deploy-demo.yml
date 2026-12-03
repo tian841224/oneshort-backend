@@ -1,0 +1,85 @@
+# 用途：把 demo 分支部署到 Demo 環境（Render 免費 Web Service + Supabase 免費專案）。
+# 什麼時候會跑：PR 合併進 demo 分支（push 到 demo）時自動跑；也可以在 Actions 頁面手動重跑。
+# 流程（docs/framework/10 §2.5）：
+#   1. 用 GitHub Actions 對 Supabase 跑 `oneshort migrate up`。Render 免費方案不能跑一次性工作或開 shell，
+#      所以 migration 只能從外面跑；而且要在新版程式上線前跑，否則 /readyz 會因版本不符回 503。
+#   2. 呼叫 Render 的 deploy hook，指定部署這次的 commit（Render 的自動部署要關掉，只靠這裡觸發）。
+#   3. 等 Demo 後端的 /readyz 回 200，確認部署成功。
+# 機密都放在 GitHub 的 `demo` environment，不寫在這個檔案裡（設定方式見 docs/framework/10 §2.5）。
+
+name: Deploy demo
+
+on:
+  push:
+    branches: [demo]
+  workflow_dispatch:
+
+# 只需要讀 repo 內容
+permissions:
+  contents: read
+
+# 同一時間只跑一個部署；新的部署等前一個跑完，不取消進行中的 migration
+concurrency:
+  group: deploy-demo
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Migrate and deploy demo
+    # 只在 demo 分支、而且是本 repo（不是 fork）時部署
+    if: github.repository == 'tian841224/oneshort-backend' && github.ref == 'refs/heads/demo'
+    runs-on: ubuntu-latest
+    environment: demo
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      # demo 環境的設定驗證要求 METRICS_BEARER_TOKEN，所以這裡也要帶
+      - name: 1. Migrate database (oneshort migrate up)
+        env:
+          APP_ENV: demo
+          DB_URL: ${{ secrets.DB_URL }}
+          METRICS_BEARER_TOKEN: ${{ secrets.METRICS_BEARER_TOKEN }}
+        run: go run ./cmd/oneshort migrate up
+
+      # deploy hook 網址本身含金鑰，只能放在 secret；加上 ref 指定部署這次的 commit
+      - name: 2. Trigger Render deploy
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+            --request POST "${RENDER_DEPLOY_HOOK_URL}&ref=${COMMIT_SHA}")
+          echo "Render deploy hook 回應 HTTP ${status}"
+          # 200：已建立部署；202：前一個部署還在跑，Render 會排隊接著部署
+          if [ "${status}" != "200" ] && [ "${status}" != "202" ]; then
+            exit 1
+          fi
+
+      # Render 建置 Docker 映像約需數分鐘；最多等 15 分鐘
+      - name: 3. Wait for /readyz
+        env:
+          DEMO_BACKEND_URL: ${{ vars.DEMO_BACKEND_URL }}
+        run: |
+          if [ -z "${DEMO_BACKEND_URL}" ]; then
+            echo "::warning::沒有設定 DEMO_BACKEND_URL，略過 /readyz 檢查"
+            exit 0
+          fi
+          # 先等 Render 開始建置，避免一開始就打到舊版本
+          sleep 60
+          for i in $(seq 1 56); do
+            code=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 10 "${DEMO_BACKEND_URL}/readyz" || true)
+            echo "第 ${i} 次檢查 /readyz：HTTP ${code}"
+            if [ "${code}" = "200" ]; then
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::error::/readyz 在 15 分鐘內沒有回 200，請到 Render 後台查看部署 log"
+          exit 1
