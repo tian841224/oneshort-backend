@@ -2,14 +2,11 @@
 # 最常用：make db-start（啟動本機資料庫）→ make migrate → make run；送 PR 前跑 make check。
 # 詳細說明見 docs/framework/08、docs/framework/09。
 
-# 用 tools/go.mod 固定版本的開發工具（例如 sqlc）
-TOOLS := go tool -modfile=tools/go.mod
-
 .PHONY: generate lint test test-integration build run migrate db-start db-stop check
 
 ## 產生 sqlcgen（修改 db/migrations 或 db/queries 後執行）
 generate:
-	$(TOOLS) sqlc generate
+	go run github.com/sqlc-dev/sqlc/cmd/sqlc@latest generate
 
 ## golangci-lint（v2.15.0 以上，需以 go.mod 的 Go 版本建置）+ 架構檢查
 lint:

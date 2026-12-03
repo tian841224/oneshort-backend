@@ -24,7 +24,6 @@ oneshort-backend/
 ├── .env.example                   # ★ 環境變數範本：只有 APP_ENV、連線字串與機密（說明見 09 §1）
 ├── Makefile                       # ★ generate / lint / test / test-integration / check / db-start…
 ├── go.mod / go.sum                # ★ 執行期依賴
-├── tools/go.mod                   # ★ 產生碼工具（sqlc），用 `go tool -modfile=tools/go.mod` 執行
 ├── sqlc.yaml                      # ★ 每個模組一個 sql 區塊
 ├── cmd/
 │   └── oneshort/

@@ -355,7 +355,7 @@ L1–L4 涵蓋不到、必須由真人確認的項目：
 | `zizmor` | `zizmorcore/zizmor-action` v0.9.2 | action 固定 SHA；`min-severity: high` | `ci.yml` `workflows` |
 | CodeQL | `github/codeql-action` v4.39.5 | `go`（autobuild）、`actions`；`security-extended` | `codeql.yml` |
 | Dependency review | `actions/dependency-review-action` v5.0.1 | `fail-on-severity: high`、授權允許清單（MIT、Apache-2.0、BSD-2/3-Clause、ISC、MPL-2.0、0BSD、Unlicense） | `dependency-review.yml` |
-| Dependabot | — | `gomod`（`/`、`/tools`）、`github-actions`、`docker`、`docker-compose`（`/deploy`），每週、目標分支 `develop` | `.github/dependabot.yml` |
+| Dependabot | — | `gomod`（`/`）、`github-actions`、`docker`、`docker-compose`（`/deploy`），每週、目標分支 `develop` | `.github/dependabot.yml` |
 
 - 用 `go run <模組>@<版本>` 執行的 Go 工具由 Go checksum database 驗證內容，等同固定 checksum；升級時改 `ci.yml` 開頭的版本變數。
 - Docker base image（`deploy/Dockerfile`、compose、CI service container）一律固定 digest，由 Dependabot 更新。
