@@ -124,6 +124,25 @@ func TestDuplicateCodeViolations(t *testing.T) {
 	require.NotContains(t, v, "GUILD_FULL")
 }
 
+func TestErrorConstructors_IgnoresCommentsAndStrings(t *testing.T) {
+	src := `package party
+
+// 範例：apperr.Invalid("PARTY_FULL", "隊伍已滿")
+var doc = "apperr.Conflict(\"PARTY_FULL\", \"x\")"
+
+var (
+	ErrFull = apperr.Conflict("PARTY_FULL", "隊伍已滿")
+	ErrDyn  = apperr.Invalid(code, "x")
+)
+`
+
+	calls, codes, err := errorConstructors("errors.go", []byte(src))
+
+	require.NoError(t, err)
+	require.Equal(t, 2, calls, "註解與字串裡的範例不算宣告")
+	require.Equal(t, []string{"PARTY_FULL"}, codes)
+}
+
 func TestHTTPFileName(t *testing.T) {
 	for name, ok := range map[string]bool{
 		"http.go":              true,
@@ -149,13 +168,16 @@ func TestCheckGinFiles(t *testing.T) {
 	write("internal/party/http_members.go", importGin("party"))
 	write("internal/party/http_test.go", importGin("party_test"))
 	write("internal/party/application.go", importGin("party"))
+	write("internal/party/policy.go", "package party\n\nimport _ `github.com/gin-gonic/gin`\n")
 	write("internal/app/http.go", importGin("app"))
 
 	v, err := checkGinFiles(root)
 
 	require.NoError(t, err)
-	require.Len(t, v, 1)
-	require.Contains(t, v[0], "internal/party/application.go")
+	require.Len(t, v, 2, "反引號的 import 路徑也要擋下")
+	joined := strings.Join(v, "\n")
+	require.Contains(t, joined, "internal/party/application.go")
+	require.Contains(t, joined, "internal/party/policy.go")
 }
 
 func TestMigrationViolations(t *testing.T) {

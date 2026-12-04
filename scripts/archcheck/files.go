@@ -5,11 +5,13 @@ package main
 
 import (
 	"fmt"
+	"go/ast"
 	"go/parser"
 	"go/token"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -69,10 +71,14 @@ func stripSQLComments(s string) string {
 	return b.String()
 }
 
+// errorCtors 是 apperr 建立錯誤的函式名稱。
+var errorCtors = map[string]bool{
+	"Invalid": true, "Unauthenticated": true, "Forbidden": true, "NotFound": true,
+	"Conflict": true, "TooLarge": true, "RateLimited": true, "Unavailable": true,
+}
+
 // 找出 Go 程式中錯誤碼的正規表示式。
 var (
-	ctorCall  = regexp.MustCompile(`apperr\.(Invalid|Unauthenticated|Forbidden|NotFound|Conflict|TooLarge|RateLimited|Unavailable)\(\s*"([A-Z][A-Z0-9_]*)"`)
-	ctorAny   = regexp.MustCompile(`apperr\.(Invalid|Unauthenticated|Forbidden|NotFound|Conflict|TooLarge|RateLimited|Unavailable)\(`)
 	codeConst = regexp.MustCompile(`Code[A-Za-z]+\s*=\s*"([A-Z][A-Z0-9_]*)"`)
 	codeShape = regexp.MustCompile(`^(IDENTITY|CATALOG|PARTY|GUILD|GUIDE|MESSAGING|MODERATION|STATS|ACCESS|REQUEST|IDEMPOTENCY|SYSTEM)_[A-Z0-9_]+$`)
 )
@@ -93,24 +99,27 @@ func checkErrorCodes(root string) ([]string, error) {
 		if err != nil {
 			return err
 		}
-		src := string(b)
-		if ctorAny.MatchString(src) {
+		calls, codes, err := errorConstructors(rel, b)
+		if err != nil {
+			return err
+		}
+		if calls > 0 {
 			if msg := errorDeclViolation(rel); msg != "" {
 				v = append(v, rel+": "+msg)
 			}
 		}
 		module := errorModule(rel)
-		for _, m := range ctorCall.FindAllStringSubmatch(src, -1) {
-			inGo[m[2]] = rel
+		for _, code := range codes {
+			inGo[code] = rel
 			if module != "" {
 				if decls[module] == nil {
 					decls[module] = map[string][]string{}
 				}
-				decls[module][m[2]] = append(decls[module][m[2]], rel)
+				decls[module][code] = append(decls[module][code], rel)
 			}
 		}
 		if rel == "internal/platform/apperr/codes.go" {
-			for _, m := range codeConst.FindAllStringSubmatch(src, -1) {
+			for _, m := range codeConst.FindAllStringSubmatch(string(b), -1) {
 				inGo[m[1]] = rel
 			}
 		}
@@ -121,6 +130,38 @@ func checkErrorCodes(root string) ([]string, error) {
 	}
 	v = append(v, duplicateCodeViolations(decls)...)
 	return append(v, errorCodeViolations(inGo)...), nil
+}
+
+// errorConstructors 從語法樹找出實際呼叫 apperr.<Kind>(...) 的次數，以及第一個參數是字串常值時的錯誤碼。
+// 註解與字串內容裡的範例不算，避免把說明文字當成宣告。
+func errorConstructors(name string, src []byte) (calls int, codes []string, err error) {
+	f, err := parser.ParseFile(token.NewFileSet(), name, src, parser.SkipObjectResolution)
+	if err != nil {
+		return 0, nil, err
+	}
+	ast.Inspect(f, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok || !errorCtors[sel.Sel.Name] {
+			return true
+		}
+		if pkg, ok := sel.X.(*ast.Ident); !ok || pkg.Name != "apperr" {
+			return true
+		}
+		calls++
+		if len(call.Args) > 0 {
+			if lit, ok := call.Args[0].(*ast.BasicLit); ok && lit.Kind == token.STRING {
+				if code, err := strconv.Unquote(lit.Value); err == nil {
+					codes = append(codes, code)
+				}
+			}
+		}
+		return true
+	})
+	return calls, codes, nil
 }
 
 // errorModule 回傳 rel（斜線分隔、相對 repo 根目錄）所屬的業務模組；不是業務模組時回傳空字串。
@@ -189,7 +230,12 @@ func checkGinFiles(root string) ([]string, error) {
 				return nil, err
 			}
 			for _, imp := range parsed.Imports {
-				if path := strings.Trim(imp.Path.Value, `"`); isGin(path) && !httpFile.MatchString(filepath.Base(f)) {
+				// import 路徑可以用雙引號或反引號，解碼後再比對
+				path, err := strconv.Unquote(imp.Path.Value)
+				if err != nil {
+					return nil, fmt.Errorf("%s: import %s: %w", f, imp.Path.Value, err)
+				}
+				if isGin(path) && !httpFile.MatchString(filepath.Base(f)) {
 					v = append(v, fmt.Sprintf("internal/%s/%s imports %s: only http.go or http_<resource>.go may use Gin", d.Name(), filepath.Base(f), path))
 				}
 			}

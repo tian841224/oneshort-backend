@@ -88,4 +88,7 @@ func TestCatalogAPI_RejectsUnknownKind(t *testing.T) {
 	require.Equal(t, "no-store", r.header.Get("Cache-Control"), "錯誤回應不能被快取")
 	p := problem(t, r)
 	require.Equal(t, catalog.ErrRaidTargetKindInvalid.Code, p.Code, "kind 的合法值只由 catalog.ParseRaidTargetKind 驗證")
+	var body map[string]json.RawMessage
+	r.decode(t, &body)
+	require.NotContains(t, body, "errors", "kind 不合法時不回傳欄位錯誤清單")
 }
