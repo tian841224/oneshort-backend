@@ -10,11 +10,11 @@
 - 公開 view：`maps_v`、`raid_targets_v`、`job_classes_v`。
 - API：`GET /catalog/maps`、`GET /catalog/raid-targets`、`GET /catalog/job-classes`（公開，`Cache-Control: public, max-age=300`，一次回傳全部、`next_cursor` 永遠是 null）。
   - `maps`：回傳全部地圖，欄位 `id, code, region, name`，依 `sort_order` 排序。「隱藏地圖」只是入口隱藏的一般地圖，由 `region` 標示，不做特別處理。
-  - `raid-targets`：只回傳 `is_enabled` 的目標，可用 `?kind=BOSS|GROUP` 篩選，欄位 `id, kind, name, sort_order`，依種類、`sort_order` 排序。
+  - `raid-targets`：只回傳 `is_enabled` 的目標，可用 `?kind=BOSS|GROUP` 篩選（其他值回 400 `CATALOG_RAID_TARGET_KIND_INVALID`），欄位 `id, kind, name, sort_order`，依種類、`sort_order` 排序。
   - `job-classes`：欄位 `id, name`，依 `id` 排序。
 - 職業 ID 與「職業 OR 條件」的比對邏輯放在 `internal/kernel/jobclass`，供 party 與 guild 共用。
 
-catalog 對其他模組的公開介面（`internal/catalog` 根套件）：
+catalog 對其他模組的公開介面（`internal/catalog` 主套件的 `*catalog.Module` 匯出方法；回傳 `catalog.RaidTarget`、`catalog.Map`）：
 
 | 方法 | 呼叫者 | 說明 |
 |---|---|---|
@@ -22,7 +22,7 @@ catalog 對其他模組的公開介面（`internal/catalog` 根套件）：
 | `FindMap(ctx, q, id)`、`FindMapByName(ctx, q, name)` | party、guide | 解析地圖；名稱重複時取 `sort_order` 最小的一筆 |
 | `HasJobClass(ctx, q, id)` | identity、party、guild | 驗證職業 ID |
 
-實作位置：`internal/catalog/api.go`（Phase 0 建立，也是所有模組公開介面的參照範本）。
+實作位置：`internal/catalog/catalog.go`（扁平模組結構的參照範本，[ADR-DRAFT-14](../adr/ADR-DRAFT-14-flat-go-modules.md)）。消費端可以直接呼叫，或在自己的套件定義只含所需方法的小介面，由組裝根注入（[framework/03 §2.1](../framework/03-module-anatomy.md#21-對外契約與跨模組溝通)）。
 
 ## 2. guide（攻略）
 

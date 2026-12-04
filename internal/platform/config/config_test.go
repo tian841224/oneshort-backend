@@ -155,3 +155,42 @@ func TestEnvironment_ValidateRejectsBadOrigins(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadDB_RequiresOnlyAppEnvAndDBURL(t *testing.T) {
+	for _, name := range []string{"local", "demo", "production"} {
+		t.Run(name, func(t *testing.T) {
+			setEnv(t, map[string]string{"APP_ENV": name, "DB_URL": localDBURL})
+
+			c, err := config.LoadDB()
+
+			require.NoError(t, err, "migrate 與 seed-catalog 不需要 REDIS_URL 與 METRICS_BEARER_TOKEN")
+			require.Equal(t, config.Env(name), c.AppEnv)
+			require.Positive(t, c.Environment.DB.MaxConns)
+		})
+	}
+}
+
+func TestLoadDB_RejectsMissingOrMalformedDBURLWithoutEchoingIt(t *testing.T) {
+	setEnv(t, map[string]string{"APP_ENV": "local"})
+	_, err := config.LoadDB()
+	require.Error(t, err)
+
+	setEnv(t, map[string]string{"APP_ENV": "local", "DB_URL": "mysql://user:hunter2@db/x"})
+	_, err = config.LoadDB()
+	require.ErrorContains(t, err, "DB_URL")
+	require.NotContains(t, err.Error(), "hunter2")
+
+	setEnv(t, map[string]string{"APP_ENV": "staging", "DB_URL": localDBURL})
+	_, err = config.LoadDB()
+	require.ErrorContains(t, err, "APP_ENV")
+}
+
+func TestDBConfig_LogValueRedactsDBURL(t *testing.T) {
+	setEnv(t, map[string]string{"APP_ENV": "demo", "DB_URL": localDBURL})
+	c, err := config.LoadDB()
+	require.NoError(t, err)
+
+	for _, out := range []string{c.LogValue().String(), c.String(), fmt.Sprintf("%v %+v %#v", c, c, c)} {
+		require.NotContains(t, out, "s3cret")
+	}
+}

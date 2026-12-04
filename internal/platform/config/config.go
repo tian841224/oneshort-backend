@@ -1,6 +1,7 @@
 // Package config 負責在程式啟動時讀取並驗證所有設定（docs/framework/09 §1）。
 //
-// 用途：本檔案定義 Config 結構、從環境變數載入（Load）與驗證（Validate）。
+// 用途：本檔案定義設定結構、從環境變數載入與驗證。依子指令載入不同範圍：
+// 只操作資料庫的指令用 LoadDB（DBConfig），長時間執行的服務用 Load（Config）。
 // 設定值來自三個地方：
 //   - 環境變數：只放 APP_ENV、連線字串與機密（Config 中有 `env` tag 的欄位）；
 //   - environments.go 的各環境設定表：依 APP_ENV 選擇，不能用環境變數覆寫；
@@ -41,20 +42,41 @@ func (e Env) UsesHTTPS() bool { return e != EnvLocal }
 // AllowsSeed 回報是否允許執行 `oneshort seed`（寫入示範資料，docs/framework/09 §1）。
 func (e Env) AllowsSeed() bool { return e == EnvLocal || e == EnvDemo }
 
-// Config 是一個程序驗證過的完整設定。
-type Config struct {
-	AppEnv Env `env:"APP_ENV,required"`
-
-	// 連線字串與機密（docs/framework/09 §1.1）。
-	DBURL              string `env:"DB_URL,required"`
-	RedisURL           string `env:"REDIS_URL,required"`
-	MetricsBearerToken string `env:"METRICS_BEARER_TOKEN"`
+// DBConfig 是只操作資料庫的子指令（migrate、seed-catalog）需要的設定：
+// 不要求 REDIS_URL 或監控 token，維運指令不必填寫用不到的連線字串與機密。
+type DBConfig struct {
+	AppEnv Env    `env:"APP_ENV,required"`
+	DBURL  string `env:"DB_URL,required"`
 
 	// Environment 是依 APP_ENV 從設定表（environments.go）選出的那一組設定。
 	Environment Environment `env:"-"`
 }
 
-// Load 讀取環境變數、選出對應環境的設定並驗證。
+// Config 是長時間執行的服務（api、worker、all）驗證過的完整設定。
+type Config struct {
+	DBConfig
+
+	// 連線字串與機密（docs/framework/09 §1.1）。
+	RedisURL           string `env:"REDIS_URL,required"`
+	MetricsBearerToken string `env:"METRICS_BEARER_TOKEN"`
+}
+
+// LoadDB 讀取並驗證只操作資料庫的子指令需要的設定。
+func LoadDB() (DBConfig, error) {
+	var c DBConfig
+	if err := env.Parse(&c); err != nil {
+		return DBConfig{}, fmt.Errorf("config: %w", err)
+	}
+	if err := c.resolve(); err != nil {
+		return DBConfig{}, err
+	}
+	if err := c.Validate(); err != nil {
+		return DBConfig{}, err
+	}
+	return c, nil
+}
+
+// Load 讀取服務需要的完整設定、選出對應環境的設定並驗證。
 // 只要有任何錯誤，程式就必須在啟動時停止。
 func Load() (Config, error) {
 	var c Config
@@ -64,21 +86,32 @@ func Load() (Config, error) {
 	if err := c.resolve(); err != nil {
 		return Config{}, err
 	}
+	if err := c.Validate(); err != nil {
+		return Config{}, err
+	}
 	return c, nil
 }
 
-// resolve 依 APP_ENV 填入環境設定表的內容，再做驗證。
-func (c *Config) resolve() error {
+// resolve 依 APP_ENV 填入環境設定表的內容。
+func (c *DBConfig) resolve() error {
 	e, ok := environments[c.AppEnv]
 	if !ok {
 		return fmt.Errorf("config: APP_ENV must be one of local|demo|production, got %q", c.AppEnv)
 	}
 	c.Environment = e
-	return c.Validate()
+	return nil
 }
 
-// Validate 檢查每個欄位；有任何錯誤時啟動必須失敗。
-func (c Config) Validate() error {
+// Validate 檢查資料庫設定；有任何錯誤時啟動必須失敗。
+func (c DBConfig) Validate() error {
+	if errs := c.problems(); len(errs) > 0 {
+		return fmt.Errorf("config: %w", errors.Join(errs...))
+	}
+	return nil
+}
+
+// problems 回傳資料庫設定的所有錯誤，Config.Validate 也會沿用。
+func (c DBConfig) problems() []error {
 	var errs []error
 	if _, ok := environments[c.AppEnv]; !ok {
 		errs = append(errs, fmt.Errorf("APP_ENV must be one of local|demo|production, got %q", c.AppEnv))
@@ -86,14 +119,20 @@ func (c Config) Validate() error {
 	if err := validateDBURL(c.DBURL); err != nil {
 		errs = append(errs, err)
 	}
+	if err := c.Environment.Validate(c.AppEnv); err != nil {
+		errs = append(errs, err)
+	}
+	return errs
+}
+
+// Validate 檢查完整設定的每個欄位；有任何錯誤時啟動必須失敗。
+func (c Config) Validate() error {
+	errs := c.problems()
 	if err := validateRedisURL(c.RedisURL); err != nil {
 		errs = append(errs, err)
 	}
 	if !c.AppEnv.IsLocal() && c.MetricsBearerToken == "" {
 		errs = append(errs, errors.New("METRICS_BEARER_TOKEN is required outside local"))
-	}
-	if err := c.Environment.Validate(c.AppEnv); err != nil {
-		errs = append(errs, err)
 	}
 	if len(errs) > 0 {
 		return fmt.Errorf("config: %w", errors.Join(errs...))
@@ -122,7 +161,23 @@ func validateRedisURL(raw string) error {
 }
 
 // SlogLevel 回傳設定的 log 等級。
-func (c Config) SlogLevel() slog.Level { return c.Environment.Log.Level }
+func (c DBConfig) SlogLevel() slog.Level { return c.Environment.Log.Level }
+
+// LogValue 讓資料庫設定被寫進 log 時遮蔽連線字串（docs/framework/07 §7）。
+func (c DBConfig) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("app_env", string(c.AppEnv)),
+		slog.String("db_url", "[redacted]"),
+		slog.Int("db_max_conns", int(c.Environment.DB.MaxConns)),
+		slog.String("log_level", c.Environment.Log.Level.String()),
+	)
+}
+
+// String 避免 fmt 印出連線字串。
+func (c DBConfig) String() string { return c.LogValue().String() }
+
+// GoString 避免 %#v 印出連線字串。
+func (c DBConfig) GoString() string { return c.String() }
 
 // LogValue 讓設定被寫進 log 時遮蔽所有機密（docs/framework/07 §7）。
 func (c Config) LogValue() slog.Value {

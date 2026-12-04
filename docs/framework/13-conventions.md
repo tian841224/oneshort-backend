@@ -51,13 +51,13 @@ Go 套件的第一個檔案寫在 `// Package xxx ...` doc comment 裡；同套�
 
 ## 4. 錯誤
 
-- 宣告寫法見現有 `internal/catalog/domain/errors.go`：用套件層級變數宣告，`var ErrX = apperr.<Kind>("<模組>_<原因>", "中文訊息")`。
+- 宣告寫法見 `internal/catalog/errors.go`：用套件層級變數宣告，`var ErrX = apperr.<Kind>("<模組>_<原因>", "中文訊息")`。
 - **403 還是 404**：
   - 「看得到這個資源嗎」的檢查回 `NotFound`。例如非成員看公會隊伍，就是要隱藏它的存在。
   - 「看得到，但不能做這件事」回 `Forbidden`。
   - 業務規則附錄明確要求 403 的情況照附錄。
 - 要補充內部原因用 `ErrX.WithCause(err)`，要補欄位用 `ErrX.WithFields(...)`。不要建立新的 `apperr.Error`。
-- 錯誤碼格式為 `<範圍>_<原因>`。同一模組內每個碼只宣告一次，跨套件沿用原錯誤。現行 archcheck 限制與遷移目標見 framework/08 §5。
+- 錯誤碼格式為 `<範圍>_<原因>`。同一模組內每個碼只宣告一次，跨套件沿用原錯誤。archcheck 的檢查範圍見 framework/08 §5。
 - **用到再寫（YAGNI）**：新的錯誤分類（`apperr.Kind`）、建構函式與平台錯誤碼，等第一個實際呼叫端出現時再新增，不預先宣告。
 
 ## 5. API 與事件

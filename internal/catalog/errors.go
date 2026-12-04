@@ -1,6 +1,6 @@
-// 用途：catalog 模組所有錯誤的唯一宣告處（錯誤碼格式 <範圍>_<原因>，由 scripts/archcheck 檢查）。
+// 用途：catalog 模組的錯誤宣告處（錯誤碼格式 <範圍>_<原因>，由 scripts/archcheck 檢查）。
 
-package domain
+package catalog
 
 import "github.com/tian841224/oneshort-backend/internal/platform/apperr"
 

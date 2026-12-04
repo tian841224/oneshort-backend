@@ -70,7 +70,7 @@ internal/party/
 **如何執行**
 
 1. **Go 編譯器**限制跨套件存取與循環 import。要求 `db.Tx` 的參數不能直接傳入 Pool。`db.Querier` 仍可執行寫入 SQL，編譯器無法確認每次操作都使用呼叫端的交易。
-2. **靜態檢查**聚焦可重現、條件明確的規則。現行檢查與扁平化後的目標見 [framework/08 §5](08-testing-and-quality.md)。不自製跨函式型別分析器。
+2. **靜態檢查**聚焦可重現、條件明確的規則。檢查範圍見 [framework/08 §5](08-testing-and-quality.md)。不自製跨函式型別分析器。
 3. **人工審查與測試**：同套件內的間接呼叫、交易擁有者、授權時點、資料可見性與業務決策位置，由整合測試與 code review 核對（操作步驟與範例見 [module-boundaries](../../.claude/skills/module-boundaries/SKILL.md)）。
 
 ### 1.2 合併、分檔與拆套件原則

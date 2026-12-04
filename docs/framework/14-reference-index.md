@@ -4,15 +4,15 @@
 
 ## Phase 0 建立的參照
 
-> platform、testkit 與組裝根的參照由 0.1–0.3 建立；標「0.4」的 catalog 參照依 [ADR-DRAFT-14](../adr/ADR-DRAFT-14-flat-go-modules.md) 列出扁平化後的目標路徑。目前仍採舊分層，查閱現有實作請看 `internal/catalog/api.go`、`domain/`、`app/`、`httpapi/`。遷移時同步核對下表與 framework/08 §5。
+> platform、testkit 與組裝根的參照由 0.1–0.3 建立；標「0.4」的 catalog 參照已依 [ADR-DRAFT-14](../adr/ADR-DRAFT-14-flat-go-modules.md) 改為扁平套件結構。
 
 | 要做的事 | 參照檔案 | 備註 |
 |---|---|---|
 | 模組入口、對外契約與跨模組查詢（0.4） | `internal/catalog/catalog.go` | 主套件匯出方法與型別；跨模組查詢用 `Find…` 回傳 `(值, found, err)` |
 | 領域值型別、驗證、Parse 函式（0.4） | `internal/catalog/catalog.go`、`seed.go` | catalog 是唯讀資料，所以欄位匯出；**有不變量的聚合要用不匯出欄位**（見下方「待補」） |
-| 錯誤宣告（0.4；platform 的範例是 `internal/platform/apperr/codes.go`） | `internal/catalog/errors.go`（現為 `internal/catalog/domain/errors.go`） | 各套件依責任宣告，模組內不可重碼 |
+| 錯誤宣告（0.4；platform 的範例是 `internal/platform/apperr/codes.go`） | `internal/catalog/errors.go` | 各套件依責任宣告，模組內不可重碼 |
 | sqlc 讀取與寫入查詢（0.4） | `db/queries/catalog/read.sql`、`seed.sql` | 可選篩選用 `sqlc.narg`；批次寫入每欄一個 `unnest()`，`ON CONFLICT … DO UPDATE … WHERE … IS DISTINCT FROM` 讓沒變的列不算進筆數 |
-| 寫入用例（一個交易、callback 可重跑）（0.4） | `internal/catalog/seed.go` | 先驗證再開交易；結果在 callback 最後一步才賦值；JSON 檔讀取留在 CLI／資料來源邊界 |
+| 寫入用例（一個交易、callback 可重跑）（0.4） | `internal/catalog/seed.go` | 先驗證再開交易；結果在 callback 最後一步才賦值；JSON 檔讀取與解析在資料來源端 `db/catalog/seed.go`，模組只接收 `catalog.Seed` |
 | HTTP handler、`Routes()`（0.4） | `internal/catalog/http.go` | Gin handler 回傳 error；列表外層用泛型 `list[T]`（`{items, next_cursor}`）；`binding` 只驗傳輸格式、列舉由領域 `Parse` 驗證 |
 | migration（schema、具名約束、CHECK、Down） | `db/migrations/20261202120000_platform_baseline.sql`；公開 view：`db/migrations/20261203170000_catalog.sql`；外鍵、部分唯一索引、跨 schema 外鍵：`db/migrations/20261204030000_identity.sql`（1.2） | |
 | schema 約束的整合測試（1.2） | `db/migrations/identity_integration_test.go` | 每個情境一個 rollback 的交易，以約束名比對擋下的原因 |
@@ -23,7 +23,7 @@
 | HTTP 端到端測試（完整組裝） | `internal/app/app_integration_test.go`；模組 API 的範例：`internal/app/catalog_integration_test.go` | 驗證狀態碼、header、回應 JSON、錯誤碼 |
 | 交易行為的測試 | `internal/platform/db/tx_integration_test.go` | |
 | Gin 中介層、路由存取等級、請求綁定的測試 | `internal/platform/httpx/httpx_test.go` | |
-| 設定（環境變數 + 環境設定表、遮蔽機密） | `internal/platform/config/config.go`、`environments.go` | |
+| 設定（環境變數 + 環境設定表、遮蔽機密、依子指令載入） | `internal/platform/config/config.go`、`environments.go` | 只操作資料庫的子指令用 `LoadDB`（`DBConfig`），服務用 `Load`（`Config`） |
 | Redis 整合測試（真的 Redis、key 帶隨機值、兩個實例並發）（1.1） | `internal/platform/ratelimit/ratelimit_integration_test.go` | `testkit.NewRedis(t)`；Redis 掛掉的情境用連不上的位址，不用 mock |
 | 路由宣告限流類別（1.1） | `internal/platform/httpx/ratelimit_test.go` 的 `limitedServer` | `httpx.Route.RateLimit`；沒宣告時 GET 用 `query`、其他用 `write` |
 

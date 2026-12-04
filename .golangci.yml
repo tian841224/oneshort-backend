@@ -65,7 +65,7 @@ linters:
         - pattern: ^log\.(Print|Printf|Println|Fatal|Fatalf|Fatalln|Panic|Panicf|Panicln)$
           msg: use log/slog
         - pattern: ^time\.Now$
-          msg: domain/app get time from the injected clock.Clock or a now parameter
+          msg: business modules get time from the injected clock.Clock or a now parameter
         - pattern: ^uuid\.(New|NewString|NewRandom)$
           msg: entity ids are UUIDv7 (uuid.NewV7)
         - pattern: ^context\.(Background|TODO)$
@@ -74,10 +74,14 @@ linters:
   exclusions:
     generated: lax # 產生碼（例如 sqlcgen）不檢查
     rules:
-      # time.Now 只在 domain 與 app 層禁止（要用注入的 clock，測試才能控制時間）。
+      # time.Now 只在業務模組禁止（要用注入的 clock，測試才能控制時間）；新增模組時加進這份清單。
       - linters: [forbidigo]
         text: time\.Now
-        path-except: ^internal/[a-z]+/(domain|app)/
+        path-except: ^internal/(identity|catalog|party|guild|guide|messaging|moderation|stats)/
+      # 業務模組的測試可以用 time.Now 準備資料。
+      - linters: [forbidigo]
+        text: time\.Now
+        path: ^internal/[a-z]+/.*_test\.go$
       # main、組裝層（internal/app）、測試與測試工具可以用 context.Background。
       - linters: [forbidigo]
         text: context\.(Background|TODO)
