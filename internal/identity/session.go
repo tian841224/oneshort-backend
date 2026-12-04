@@ -1,0 +1,173 @@
+// 用途：session 的解析、滑動延展與登出。Resolve 與 Touch 實作 principal.Resolver，
+// 由 HTTP 中介層在每個請求呼叫；Logout 是 `POST /auth/logout` 的寫入用例；
+// ForgetSession、ForgetAllSessions 給 rt:control 訂閱端在其他實例撤銷 session 時清快取。
+
+package identity
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/tian841224/oneshort-backend/internal/identity/sqlcgen"
+	"github.com/tian841224/oneshort-backend/internal/platform/crypto"
+	"github.com/tian841224/oneshort-backend/internal/platform/db"
+	"github.com/tian841224/oneshort-backend/internal/platform/principal"
+)
+
+// session 的期限與延展節流。伺服器端的 expires_at 是唯一有效性依據；cookie 固定設長，
+// 只靠 WebSocket 延展時瀏覽器的 cookie 也不會先過期。
+const (
+	// guestSessionWindow 是訪客的滑動期限：最後活動 + 24 小時，沒有絕對上限。
+	guestSessionWindow = 24 * time.Hour
+	// memberSessionWindow 是會員的滑動期限：最後活動 + 30 天，不超過 absolute_expires_at。
+	memberSessionWindow = 30 * 24 * time.Hour
+	// guestCookieMaxAge 是訪客 cookie 的期限；會員 cookie 設到 absolute_expires_at。
+	guestCookieMaxAge = 30 * 24 * time.Hour
+	// touchInterval：last_seen_at 距今超過這個時間才寫入資料庫，實際到期最多比理論值早這麼久。
+	touchInterval = 10 * time.Minute
+)
+
+// 每個 api 實例的 session 快取。TTL 是其他實例撤銷 session 而本實例漏掉廣播時，最久的生效延遲。
+const (
+	sessionCacheCapacity = 10_000
+	sessionCacheTTL      = 30 * time.Second
+)
+
+// Resolve 把 session cookie 的 token 轉成 Principal。token 不認得、session 已撤銷或已過期時
+// 回傳匿名 Principal；只有資料庫錯誤才回傳錯誤。
+func (m *Module) Resolve(ctx context.Context, token string) (principal.Principal, error) {
+	now := m.clock.Now()
+	key := string(crypto.HashToken(token))
+	if e, ok := m.sessions.get(key, now); ok {
+		return e.principal, nil
+	}
+	gen := m.sessions.generation()
+	row, err := sqlcgen.New(m.pool).FindActiveSession(ctx, sqlcgen.FindActiveSessionParams{TokenHash: []byte(key), Now: now})
+	if db.IsNoRows(err) {
+		return principal.Principal{}, nil
+	}
+	if err != nil {
+		return principal.Principal{}, fmt.Errorf("identity.Resolve: %w", err)
+	}
+	p := principal.Principal{
+		AccountID: row.AccountID,
+		Kind:      principal.Kind(row.Kind),
+		IsAdmin:   row.IsAdmin,
+		SessionID: row.ID,
+	}
+	if row.CurrentCharacterID != nil {
+		p.CharacterID = *row.CurrentCharacterID
+	}
+	m.sessions.put(cachedSession{tokenHash: key, principal: p, lastSeenAt: row.LastSeenAt, expiresAt: row.ExpiresAt, loadedAt: now}, gen)
+	return p, nil
+}
+
+// Touch 記錄 session 有活動。上次寫入距今不到 touchInterval 時不碰資料庫；
+// 否則延展 expires_at（訪客 24 小時、會員 30 天，不超過絕對上限）並回傳 cookie 應保留的時間。
+// session 已撤銷、已過期，或別的實例剛延展過時不延展，並丟掉快取項目讓下次重新讀取。
+func (m *Module) Touch(ctx context.Context, sessionID uuid.UUID) (principal.Extension, error) {
+	now := m.clock.Now()
+	staleBefore := now.Add(-touchInterval)
+	if seen, ok := m.sessions.lastSeen(sessionID); ok && !seen.Before(staleBefore) {
+		return principal.Extension{}, nil
+	}
+	var row sqlcgen.ExtendSessionRow
+	found := false
+	err := m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
+		r, err := sqlcgen.New(tx).ExtendSession(ctx, sqlcgen.ExtendSessionParams{
+			ID: sessionID, SeenAt: now, StaleBefore: staleBefore,
+			GuestExpiresAt: now.Add(guestSessionWindow), MemberExpiresAt: now.Add(memberSessionWindow),
+		})
+		if db.IsNoRows(err) {
+			row, found = sqlcgen.ExtendSessionRow{}, false
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("identity.Touch: %w", err)
+		}
+		row, found = r, true
+		return nil
+	})
+	if err != nil {
+		return principal.Extension{}, err
+	}
+	if !found {
+		m.sessions.drop(sessionID)
+		return principal.Extension{}, nil
+	}
+	m.sessions.extended(sessionID, now, row.ExpiresAt)
+	return principal.Extension{Extended: true, CookieMaxAge: cookieMaxAge(principal.Kind(row.Kind), row.AbsoluteExpiresAt, now)}, nil
+}
+
+// cookieMaxAge 回傳 cookie 應保留的時間：訪客固定 30 天，會員到絕對上限。
+func cookieMaxAge(kind principal.Kind, absoluteExpiresAt *time.Time, now time.Time) time.Duration {
+	if kind == principal.KindGuest || absoluteExpiresAt == nil {
+		return guestCookieMaxAge
+	}
+	return absoluteExpiresAt.Sub(now)
+}
+
+// Logout 撤銷 token 對應的 session；即使 session 已過期也撤銷。訪客登出後帳號立即過期。
+// token 不認得或 session 已撤銷時不回錯誤。這次真的撤銷了 session 時，commit 後清掉本實例的快取
+// 並廣播給其他實例；廣播失敗只記 log，其他實例最晚在快取 TTL 後拒絕這個 token。
+func (m *Module) Logout(ctx context.Context, token string) error {
+	if token == "" {
+		return nil
+	}
+	hash := crypto.HashToken(token)
+	var revoked uuid.UUID
+	err := m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
+		revoked = uuid.Nil
+		q := sqlcgen.New(tx)
+		s, err := q.FindSessionByTokenHash(ctx, hash)
+		if db.IsNoRows(err) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("identity.Logout find session: %w", err)
+		}
+		kind, err := q.GetAccountKindForUpdate(ctx, s.AccountID)
+		if db.IsNoRows(err) {
+			// 帳號在查到 session 之後被刪除，session 也已連帶刪除
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("identity.Logout lock account: %w", err)
+		}
+		now := m.clock.Now()
+		n, err := q.RevokeSession(ctx, sqlcgen.RevokeSessionParams{ID: s.ID, AccountID: s.AccountID, RevokedAt: &now})
+		if err != nil {
+			return fmt.Errorf("identity.Logout revoke: %w", err)
+		}
+		if principal.Kind(kind) == principal.KindGuest {
+			if err := q.ExpireGuestAccount(ctx, sqlcgen.ExpireGuestAccountParams{ID: s.AccountID, ExpiredAt: &now}); err != nil {
+				return fmt.Errorf("identity.Logout expire guest: %w", err)
+			}
+		}
+		if n > 0 {
+			revoked = s.ID
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if revoked != uuid.Nil {
+		m.ForgetSession(revoked)
+		// 客戶端在 commit 後斷線不該讓廣播失敗
+		if err := m.broadcaster.PublishSessionRevoked(context.WithoutCancel(ctx), revoked); err != nil {
+			m.logger.WarnContext(ctx, "廣播 session 撤銷失敗，其他實例將在快取過期後生效", slog.Any("error", err))
+		}
+	}
+	return nil
+}
+
+// ForgetSession 丟掉本實例對 sessionID 的快取，下一次請求會重新讀取資料庫。
+func (m *Module) ForgetSession(sessionID uuid.UUID) { m.sessions.forget(sessionID) }
+
+// ForgetAllSessions 清空本實例的 session 快取（撤銷廣播可能漏掉時使用）。
+func (m *Module) ForgetAllSessions() { m.sessions.clear() }

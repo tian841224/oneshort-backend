@@ -315,3 +315,18 @@
   - 職業是否存在改由外鍵 `characters_job_class_id_fk` 判斷並轉成欄位錯誤，identity 不呼叫 catalog（design/01 §4、design/06 §1）。
   - 暱稱長度以原始輸入計，trim 後保存（framework/07 §3）。HTTP 測試打 IP 限流路由時，每次用不同的 `X-Forwarded-For`（framework/08 §3）。
 - 下一步：1.4 session 中介層（`principal.Resolver`、`GET /me`、`POST /auth/logout`）。
+
+## 2026-12-04 — 1.4 session 中介層
+- 分支／PR：`feat/1.4-session-middleware` → `develop`，尚未 commit、尚未開 PR。
+- 完成：
+  - `internal/identity/session.go`：實作 `principal.Resolver`（`Resolve`、`Touch`）與 `Logout`；`session_cache.go` 每實例 LRU（10,000 筆、TTL 30 秒）；`query.go` 的 `GetMe`；SQL 在 `db/queries/identity/session.sql`、`me.sql`。
+  - `principal.Resolver.Touch` 改回傳 `principal.Extension`（有沒有延展、cookie 要保留多久）。
+  - `platform/httpx/session.go`：`Session` 中介層解析後延展，延展時以同一個 token 重設 cookie、不加 `X-Oneshort-Session`，延展失敗只記 warn log；cookie 寫入與清除（`SetSessionCookie`／`ClearSessionCookie`）從 identity 搬到這裡，屬性只定義一次。
+  - `platform/realtime/control.go`：`rt:control` 的發布與訂閱，目前只有 `session.revoked`；`RunAPI` 訂閱並清 session 快取，重新訂閱時清空整個快取。
+  - 組裝根：identity 成為 `Resolver`；`HTTPHandler` 沒有解析器時啟動失敗。
+  - **影響前端契約**：新增 `GET /me`（`account{id,kind,is_admin}`、`character{id,code,name,job_class_id,level}|null`、`login_methods{pin,discord}`、`session{expires_at,absolute_expires_at}`）、`POST /auth/logout`（一律 204、清 cookie、`X-Oneshort-Session: changed`）。帶有效 session 呼叫 `POST /guest-sessions` 現在會收到 409 `IDENTITY_ALREADY_AUTHENTICATED`；session 延展時回應多一個 `Set-Cookie`。
+- 測試結果：golangci-lint v2.15.0、archcheck、`go test ./...`、`go test -tags integration ./...`（Docker PostgreSQL 16 + Redis）全數通過；sqlc 重新產生無差異。本機沒有 cgo，未加 `-race`。
+- 未完成／已知限制：訪客登出只寫 `guest_expired_at`，隊伍等模組的過期鉤子在 3.9；`account.sessions_invalidated`、`system.resync` 等有發布端時再加；多實例只在同一程序內用兩個模組模擬；帶 cookie 的請求在路由限流前就會查一次資料庫（design/02 §3）；CORS 對沒有 `Origin` 的寫入請求放行，與 framework/05 §6 不一致（既有行為，未在本次處理）。
+- 複審：第一輪找到登出與並行請求的快取競態（已撤銷的 session 可能在清除後被寫回快取），改用快取版本（只在撤銷時遞增，`Touch` 沒延展到只移除該項目，避免連鎖作廢）修正並補測試；同輪修正登出時重複的 `Set-Cookie`、廣播改用不會被取消的 context、帳號已刪除時登出回 204，並在 framework/05 註明時間可能帶小數秒。
+- 做了哪些小型決定（已寫進文件）：`/me` 的欄位結構（design/07）；只快取有效 session；登出以 cookie token 查找，已過期的 session 也撤銷，重複登出不再廣播（design/02 §3）；新增參照範例（framework/14）。
+- 下一步：1.5 快速登入（註冊、登入、原地升級、PIN 節流、封禁檢查）。

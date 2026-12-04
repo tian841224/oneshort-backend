@@ -6,6 +6,7 @@ package principal
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -56,6 +57,13 @@ func From(ctx context.Context) Principal {
 type Resolver interface {
 	// Resolve 遇到不認得、過期或已撤銷的 token 時，回傳匿名 Principal（不回傳錯誤）。
 	Resolve(ctx context.Context, token string) (Principal, error)
-	// Touch 記錄 session 有活動（實作會自行限制寫入頻率）。
-	Touch(ctx context.Context, sessionID uuid.UUID) error
+	// Touch 記錄 session 有活動並延展期限（實作會自行限制寫入頻率）。
+	Touch(ctx context.Context, sessionID uuid.UUID) (Extension, error)
+}
+
+// Extension 是 Touch 的結果。Extended 為 false 時期限沒有變動，呼叫端不必重設 cookie。
+type Extension struct {
+	Extended bool
+	// CookieMaxAge 是瀏覽器 cookie 應保留的時間；伺服器端的到期時間才是 session 是否有效的依據。
+	CookieMaxAge time.Duration
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/observability"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 	"github.com/tian841224/oneshort-backend/internal/platform/ratelimit"
+	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
 	"github.com/tian841224/oneshort-backend/internal/platform/scheduler"
 )
 
@@ -34,11 +35,13 @@ type Container struct {
 	Migrator *db.Migrator
 	Redis    *redis.Client
 	Limiter  *ratelimit.Limiter
+	// Control 是 api 實例之間的控制頻道 rt:control（例如 session 撤銷）。
+	Control *realtime.Control
 
 	Catalog  *catalog.Module
 	Identity *identity.Module
 
-	// Resolver 把 session cookie 轉成登入者（principal）；nil 時所有請求都是匿名。
+	// Resolver 把 session cookie 轉成登入者（principal），由 identity 實作。
 	Resolver principal.Resolver
 }
 
@@ -74,9 +77,18 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 			OnReject:   func(class ratelimit.Class) { p.Metrics.ObserveRateLimitRejected(string(class)) },
 			OnFallback: p.Metrics.ObserveRateLimitFallback,
 		}),
+		Control: realtime.NewControl(p.Redis, p.Logger),
 	}
 	c.Catalog = catalog.New(catalog.Deps{Pool: p.Pool, Tx: c.Tx, Logger: p.Logger})
-	c.Identity = identity.New(identity.Deps{Tx: c.Tx, Clock: p.Clock, TrustedProxyHops: p.Config.Environment.HTTP.TrustedProxyHops})
+	c.Identity = identity.New(identity.Deps{
+		Pool:             p.Pool,
+		Tx:               c.Tx,
+		Clock:            p.Clock,
+		Logger:           p.Logger,
+		Sessions:         c.Control,
+		TrustedProxyHops: p.Config.Environment.HTTP.TrustedProxyHops,
+	})
+	c.Resolver = c.Identity
 	return c, nil
 }
 

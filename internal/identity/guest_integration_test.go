@@ -10,6 +10,8 @@ import (
 	"io"
 	"log/slog"
 	"net/netip"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -25,8 +27,16 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
-// newModule 建立 identity 與寫好參照資料的測試資料庫（角色的職業外鍵指向 catalog.job_classes）。
+// newModule 建立 identity 與寫好參照資料的測試資料庫，廣播用不連 Redis 的 fake。
 func newModule(t *testing.T) (*identity.Module, *db.Pool, *testkit.Clock) {
+	t.Helper()
+	pool := newDB(t)
+	clk := testkit.NewClock()
+	return newInstance(pool, clk, &recordingBroadcaster{}), pool, clk
+}
+
+// newDB 建立寫好參照資料的測試資料庫（角色的職業外鍵指向 catalog.job_classes）。
+func newDB(t *testing.T) *db.Pool {
 	t.Helper()
 	pool := testkit.NewDB(t)
 	tx := db.NewRunner(pool, db.Hooks{})
@@ -35,8 +45,34 @@ func newModule(t *testing.T) (*identity.Module, *db.Pool, *testkit.Clock) {
 	cat := catalog.New(catalog.Deps{Pool: pool, Tx: tx, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	_, err = cat.SeedCatalog(context.Background(), seed)
 	require.NoError(t, err)
-	clk := testkit.NewClock()
-	return identity.New(identity.Deps{Tx: tx, Clock: clk}), pool, clk
+	return pool
+}
+
+// newInstance 在既有資料庫上建立一個 identity 模組（模擬一個 api 實例，各自有 session 快取）。
+func newInstance(pool *db.Pool, clk *testkit.Clock, b identity.SessionBroadcaster) *identity.Module {
+	return identity.New(identity.Deps{
+		Pool: pool, Tx: db.NewRunner(pool, db.Hooks{}), Clock: clk,
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Sessions: b,
+	})
+}
+
+// recordingBroadcaster 是 SessionBroadcaster 的手寫 fake：記下廣播的 session，不連 Redis。
+type recordingBroadcaster struct {
+	mu      sync.Mutex
+	revoked []uuid.UUID
+}
+
+func (b *recordingBroadcaster) PublishSessionRevoked(_ context.Context, sessionID uuid.UUID) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.revoked = append(b.revoked, sessionID)
+	return nil
+}
+
+func (b *recordingBroadcaster) sessions() []uuid.UUID {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return slices.Clone(b.revoked)
 }
 
 func validInput() identity.CreateGuestInput {

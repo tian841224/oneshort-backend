@@ -6,6 +6,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -28,7 +29,11 @@ func (c *Container) APIRoutes() []httpx.Route {
 }
 
 // HTTPHandler 組出 Gin engine：middleware、API 路由與基礎設施路由。
+// 沒有 session 解析器時回傳錯誤（啟動失敗），不靜默把所有請求當成匿名。
 func (c *Container) HTTPHandler() (http.Handler, *httpx.Health, error) {
+	if c.Resolver == nil {
+		return nil, nil, errors.New("app: session resolver is required")
+	}
 	ew := httpx.ErrorWriter{Logger: c.Logger}
 	engine := httpx.NewEngine(ew)
 	engine.Use(

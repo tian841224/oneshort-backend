@@ -13,6 +13,7 @@ import (
 
 	"github.com/tian841224/oneshort-backend/internal/platform/config"
 	"github.com/tian841224/oneshort-backend/internal/platform/observability"
+	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
 	"github.com/tian841224/oneshort-backend/internal/platform/redisx"
 	"github.com/tian841224/oneshort-backend/internal/platform/scheduler"
 )
@@ -21,11 +22,24 @@ import (
 const shutdownTimeout = 15 * time.Second
 
 // RunAPI 提供 HTTP 服務直到 ctx 被取消，接著停止接新請求並優雅關閉。
+// 同時訂閱 rt:control，讓其他實例撤銷的 session 立即從本實例的快取移除。
 func (c *Container) RunAPI(ctx context.Context) error {
 	handler, health, err := c.HTTPHandler()
 	if err != nil {
 		return err
 	}
+	controlCtx, stopControl := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		_ = c.Control.Run(controlCtx, realtime.ControlHandlers{
+			SessionRevoked: c.Identity.ForgetSession,
+			Reset:          c.Identity.ForgetAllSessions,
+		})
+	})
+	defer func() {
+		stopControl()
+		wg.Wait()
+	}()
 	return c.serve(ctx, handler, health.StartDraining)
 }
 

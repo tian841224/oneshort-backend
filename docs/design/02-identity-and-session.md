@@ -35,7 +35,7 @@
 | 項目 | 規則 |
 |---|---|
 | Token | 32 bytes 隨機值，base64url；資料庫只存 SHA-256 |
-| Cookie | `oneshort_session`，`HttpOnly`、`Secure`、`Path=/`；`SameSite` 由設定決定（前後端同站用 `Lax`，跨站部署用 `None`） |
+| Cookie | `oneshort_session`，`HttpOnly`、`Secure`、`Path=/`；`SameSite` 由設定決定（前後端同站用 `Lax`，跨站部署用 `None`）。寫入與清除只在 `platform/httpx` 的 `SetSessionCookie`／`ClearSessionCookie` |
 | 訪客期限 | 滑動：最後活動 + 24 小時；無絕對上限 |
 | 會員期限 | 滑動：最後活動 + 30 天；絕對上限：建立後 90 天 |
 | 什麼算活動 | 帶此 session 的任何 HTTP request；WebSocket 心跳（伺服器收到客戶端的 pong） |
@@ -43,11 +43,19 @@
 | Cookie 期限 | 固定設長（訪客 30 天、會員到 `absolute_expires_at`），在 HTTP 延展時一併重設；**伺服器端 `expires_at` 才是唯一有效性依據**。這樣只靠 WebSocket 延展時，瀏覽器的 cookie 也不會先過期 |
 | 換發 token（輪換） | 只在本人的請求中發生：登入、訪客升級、帳號合併時發新 token 並撤銷舊的。切換目前角色不換 token |
 | 撤銷 | 設 `revoked_at`，並在 Redis `rt:control` 廣播 `session.revoked`，所有 api 實例清快取並關閉該 session 的 WebSocket |
-| 快取 | 每個 api 實例的記憶體 LRU，TTL 30 秒 |
+| 快取 | 每個 api 實例的記憶體 LRU（上限 10,000 筆），TTL 30 秒；只快取有效的 session，不快取不認得的 token。`rt:control` 訂閱建立或重新連上時整個清空（斷線期間可能漏掉撤銷） |
 | 管理員權限、封禁變更（他人觸發） | 不換 token：管理員權限變更 → 廣播該帳號的快取失效，下一個請求讀到新權限；封禁 → 撤銷該帳號所有 session |
-| 登出 | 撤銷目前 session、清 cookie。**訪客登出**：在同一個交易內直接執行 §5.4 的過期與移出流程（不等排程） |
+| 登出 | 撤銷目前 session（以 cookie 的 token 查找，已過期的 session 也撤銷）、清 cookie；沒有 cookie 或 token 不認得也回 204。**訪客登出**：在同一個交易內直接執行 §5.4 的過期與移出流程（不等排程）；`GuestLifecycleHook` 建立（3.9）之前只寫入 `guest_expired_at` |
 
 **延展的 SQL 語意**（實作必須等價）：只在 `revoked_at IS NULL AND expires_at > now() AND last_seen_at < now() - 10 分鐘` 時更新；新 `expires_at = LEAST(now() + 視窗, COALESCE(absolute_expires_at, 'infinity'))`。
+
+**解析與延展的實作**（`internal/identity/session.go`）：
+- `Resolve`：token 的 SHA-256 先查快取；沒命中、快取超過 TTL 或快取中的 `expires_at` 已過才查資料庫（`revoked_at IS NULL AND expires_at > now`）。查不到回匿名 Principal，不回錯誤。
+- `Touch`：快取中的 `last_seen_at` 距今不到 10 分鐘就不碰資料庫；否則執行上面的延展 SQL。有更新時回傳 cookie 應保留的時間（訪客 30 天、會員到 `absolute_expires_at`），HTTP 中介層以同一個 token 重設 cookie、不加 `X-Oneshort-Session`；沒更新（別的實例剛延展過或已撤銷、過期）就丟掉快取項目，下次重新讀取。延展失敗只記 warn log，不讓請求失敗。
+- 登出 commit 後先清本實例的快取，再在 `rt:control` 發布 `session.revoked`；發布失敗只記 log，其他實例最晚在快取 TTL 後拒絕舊 token。
+- 快取版本（本實例記憶體快取的計數，與舊系統的 session 世代號無關）：每次撤銷（登出、收到撤銷廣播、重新訂閱清空）都讓版本加一；`Resolve` 查資料庫之前記下版本，版本變了就不把查到的結果寫進快取，避免剛撤銷的 session 在清除之後才被寫回。`Touch` 沒延展到時只移除該項目、不改版本，不影響其他請求的快取寫入。
+- 登出時中介層可能先延展並重設 cookie；`ClearSessionCookie` 會移除同一回應中先前寫入的 session cookie，回應只留下刪除指令。
+- 已知限制：session 解析是全域中介層，帶 cookie 的請求（含不存在的路徑）在路由限流之前就會查一次資料庫；不認得的 token 不快取，每次都走 `token_hash` 唯一索引。
 
 **不再有**：refresh token、access token、在 middleware 內輪換、平行 refresh 競態、session 世代號、撤銷 jti 清單。
 
@@ -192,7 +200,8 @@ PIN：bcrypt + pepper（`PIN_PEPPER`），沿用舊系統雜湊格式以便資�
 | 介面 | 方法（摘要） | 誰用 |
 |---|---|---|
 | `identity` 公開方法（消費端可定義小介面） | `GetCharacterForAction(ctx, q, accountID, characterID)`：驗證角色屬於帳號、未刪除（不上鎖）；`LockCharacterForAction(ctx, tx, accountID, characterID)`：同上並 `FOR SHARE`；`LockCharacters(ctx, tx, ids)`：依 id 升序 `FOR SHARE` 並回傳資料；`GetAccountKind(ctx, q, accountID)`；`CountMembers(ctx, q)` | party、guild、moderation、stats |
-| `principal.Resolver`（介面定義在 `platform/principal`，identity 實作） | `Resolve(ctx, cookieToken) (Principal, error)`、`Touch(ctx, sessionID)`；供 httpx 中介層與 WebSocket gateway 使用 | 組裝根注入 platform |
+| `principal.Resolver`（介面定義在 `platform/principal`，identity 實作） | `Resolve(ctx, cookieToken) (Principal, error)`、`Touch(ctx, sessionID) (principal.Extension, error)`（有延展時回傳 cookie 應保留的時間）；供 httpx 中介層與 WebSocket gateway 使用 | 組裝根注入 platform |
+| `rt:control` 訂閱端 | `ForgetSession(sessionID)`、`ForgetAllSessions()`：清本實例的 session 快取 | 組裝根接到 `realtime.Control.Run` |
 | `identity.Bans` | `Ban(ctx, tx, ...)`、`Unban(...)`、`ListBans(...)` | moderation |
 | `identity.MergeParticipant`（由其他模組實作） | `MergeBlockers`、`MergeAccounts`、`MergeGuest` | identity 呼叫 |
 | `identity.GuestLifecycleHook`（由其他模組實作） | `OnGuestExpired`、`OnGuestPurging` | identity 呼叫 |

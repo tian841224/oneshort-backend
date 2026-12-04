@@ -63,6 +63,9 @@ func (s *Service) publish(ctx context.Context, tx db.Tx, evs []domain.Event) err
 
 不經 outbox、直接發布，用於程序間協調：`session.revoked {session_id}`、`account.sessions_invalidated {account_id}`、`system.resync {}`。所有 api 實例訂閱。
 
+- 實作在 `platform/realtime/control.go`（`realtime.Control`）：訊息是 JSON `{"type": "...", "session_id": "..."}`；`Run` 訂閱到 ctx 取消為止，Redis 斷線時以 100 毫秒到 5 秒的退避重試，閒置 30 秒送 PING 偵測半開連線。每次訂閱建立（含重連）後呼叫 `ControlHandlers.Reset`，依賴訊息維持的快取要整個清空。
+- 目前只有 `session.revoked`（登出時由 identity 在 commit 後發布，`RunAPI` 訂閱並清 session 快取）；另外兩種訊息隨第一個發布端（管理員權限變更、outbox 派送者）加入。
+
 ### 2.5 commit 後的直接發布（`realtime.Publisher.PublishDirect`）
 
 只允許下列三種，新增需 ADR：

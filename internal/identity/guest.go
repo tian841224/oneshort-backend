@@ -18,15 +18,8 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
 
-// 訪客 session 的期限。
-const (
-	// guestSessionWindow 是滑動期限：最後活動 + 24 小時，沒有絕對上限。
-	guestSessionWindow = 24 * time.Hour
-	// guestCookieMaxAge 是 cookie 的期限；伺服器端的 expires_at 才是有效性依據，cookie 固定設長。
-	guestCookieMaxAge = 30 * 24 * time.Hour
-	// maxUserAgent 是 sessions.user_agent 的上限（字元數），超過時截斷，與 sessions_user_agent_ck 一致。
-	maxUserAgent = 512
-)
+// maxUserAgent 是 sessions.user_agent 的上限（字元數），超過時截斷，與 sessions_user_agent_ck 一致。
+const maxUserAgent = 512
 
 // CreateGuestInput 是建立訪客的輸入。UserAgent 與 IP 只記在 session 上供稽核，IP 無效時不記錄。
 type CreateGuestInput struct {

@@ -176,7 +176,7 @@ func (p *Party) PullEvents() []Event                            // 取出並清�
 ```go
 // internal/party/application.go
 func (m *Module) ReviewApplication(ctx context.Context, p principal.Principal, in ReviewApplicationInput) (ApplicationResult, error) {
-    // 0. 解析與驗證業務列舉／領域值（單一真相來源）
+    // 0. 驗證領域值有效（.Valid()）與其他前置檢查（外部字串在 HTTP 邊界已由 Parse* 轉型）
     var out ApplicationResult
     err := m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error { // callback 內一律用這個 ctx
         // 1. 無鎖讀取，找出要鎖的鍵
@@ -237,9 +237,9 @@ func (m *Module) handleReviewApplication(c *gin.Context) error {
 ```
 
 規則：
-- HTTP handler 只做「綁定與格式驗證、取 `principal.From(ctx)`、呼叫用例／查詢、寫回應」，不得包含業務規則判斷或直接寫入資料庫。
+- HTTP handler 只做「綁定與格式驗證、將外部字串透過 `Parse*` 轉成領域型別、取 `principal.From(ctx)`、呼叫用例／查詢、寫回應」，不得包含業務規則判斷或直接寫入資料庫。
 - 路由超過約 300 行時可依資源拆成 `http_<資源>.go`。
-- **驗證單一來源**：`binding` tag 只驗證傳輸格式（必填、UUID、長度上限、基本型別）；業務列舉由領域型別自己的 `Parse`／`Valid` 驗證，不在 `binding:"oneof=..."` 重複寫死列舉值。
+- **驗證單一來源**：`binding` tag 只驗證傳輸格式（必填、UUID、長度上限、基本型別）；業務列舉在 `http.go` 邊界呼叫領域型別的 `Parse*` 轉成強型別（不在 `binding:"oneof=..."` 重複寫死列舉值），模組方法一律收領域型別並在入口以 `.Valid()` 防禦。
 
 ### 2.6 組裝與排程工作（`New`／`Wire`／`jobs.go`）
 
@@ -261,7 +261,7 @@ func (m *Module) Jobs() []scheduler.Job               // 定義在 jobs.go；沒
 func (m *Module) Rooms() []realtime.RoomAuthorizer    // 需要時才提供
 ```
 
-組裝根（`internal/app/wiring.go`）的順序：建立 platform → 所有模組 `New` → 有雙向依賴的模組 `Wire` → 檢查沒有 nil 依賴（含 `principal.Resolver`，待 `identity` 上線後強制非 nil）→ 組 HTTP server（`Container.APIRoutes()` 掛到 Gin）→ 註冊工作、房間、鉤子。
+組裝根（`internal/app/wiring.go`）的順序：建立 platform → 所有模組 `New` → 有雙向依賴的模組 `Wire` → 檢查沒有 nil 依賴（含 `principal.Resolver`：`Container.HTTPHandler` 在沒有解析器時啟動失敗）→ 組 HTTP server（`Container.APIRoutes()` 掛到 Gin）→ 註冊工作、房間、鉤子。
 
 ## 3. 新增功能的固定流程
 

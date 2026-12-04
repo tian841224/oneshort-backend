@@ -13,7 +13,7 @@
 | 錯誤宣告（0.4；platform 的範例是 `internal/platform/apperr/codes.go`） | `internal/catalog/errors.go` | 各套件依責任宣告，模組內不可重碼 |
 | sqlc 讀取與寫入查詢（0.4） | `db/queries/catalog/read.sql`、`seed.sql` | 可選篩選用 `sqlc.narg`；批次寫入每欄一個 `unnest()`，`ON CONFLICT … DO UPDATE … WHERE … IS DISTINCT FROM` 讓沒變的列不算進筆數 |
 | 寫入用例（一個交易、callback 可重跑）（0.4） | `internal/catalog/seed.go` | 先驗證再開交易；結果在 callback 最後一步才賦值；JSON 檔讀取與解析在資料來源端 `db/catalog/seed.go`，模組只接收 `catalog.Seed` |
-| HTTP handler、`Routes()`（0.4） | `internal/catalog/http.go` | Gin handler 回傳 error；列表外層用泛型 `list[T]`（`{items, next_cursor}`）；`binding` 只驗傳輸格式、列舉由領域 `Parse` 驗證 |
+| HTTP handler、`Routes()`（0.4） | `internal/catalog/http.go` | Gin handler 回傳 error；列表外層用泛型 `list[T]`（`{items, next_cursor}`）；`binding` 只驗傳輸格式、列舉在 handler 邊界呼叫領域 `Parse*` 轉型後傳入模組方法 |
 | migration（schema、具名約束、CHECK、Down） | `db/migrations/20261202120000_platform_baseline.sql`；公開 view：`db/migrations/20261203170000_catalog.sql`；外鍵、部分唯一索引、跨 schema 外鍵：`db/migrations/20261204030000_identity.sql`（1.2） | |
 | schema 約束的整合測試（1.2） | `db/migrations/identity_integration_test.go` | 每個情境一個 rollback 的交易，以約束名比對擋下的原因 |
 | platform 元件的 sqlc 查詢（`ON CONFLICT … DO UPDATE … WHERE`） | `db/queries/platform/job_runs.sql` | 產生到 `internal/platform/scheduler/sqlcgen` |
@@ -30,6 +30,14 @@
 | 交易行為的測試 | `internal/platform/db/tx_integration_test.go` | |
 | Gin 中介層、路由存取等級、請求綁定的測試 | `internal/platform/httpx/httpx_test.go` | |
 | 設定（環境變數 + 環境設定表、遮蔽機密、依子指令載入） | `internal/platform/config/config.go`、`environments.go` | 只操作資料庫的子指令用 `LoadDB`（`DBConfig`），服務用 `Load`（`Config`） |
+| 唯讀查詢（直接 sqlcgen 轉回應、LEFT JOIN 可為 NULL 的欄位、session 失效時回平台錯誤）（1.4） | `internal/identity/query.go`、`db/queries/identity/me.sql` | 不經快取，從資料庫即時讀取 |
+| 每實例記憶體快取（LRU + TTL、雙索引）與單元測試（1.4） | `internal/identity/session_cache.go`、`session_cache_test.go` | 只放可在 TTL 內容忍過期的資料；正確性仍以資料庫為準 |
+| 先上鎖聚合根再改子資料、commit 後才做 Redis 廣播（1.4） | `internal/identity/session.go` 的 `Logout` | 交易內只寫資料庫；廣播失敗只記 log；`:execrows` 判斷這次是否真的撤銷 |
+| 條件式 `UPDATE … FROM … RETURNING`（節流寫入，沒更新時查不到列）（1.4） | `db/queries/identity/session.sql` 的 `ExtendSession` | |
+| platform 介面的手寫 fake 與中介層測試（1.4） | `internal/platform/httpx/session_test.go` 的 `fakeResolver` | |
+| `rt:control` 發布與訂閱、Redis 連不上時能結束（1.4） | `internal/platform/realtime/control.go`、`control_integration_test.go` | |
+| 多實例行為的整合測試（同一資料庫上建兩個模組、真的 Redis 廣播）（1.4） | `internal/identity/session_integration_test.go` 的 `TestSessionRevoked_*` | 外部服務（廣播）用手寫 fake `recordingBroadcaster`，只有驗證廣播本身時用真的 Redis |
+| HTTP 測試推進假時鐘（從 `Container.Clock` 取回 `*testkit.Clock`）、帶 cookie 的請求（1.4） | `internal/app/identity_integration_test.go` 的 `identityServer` | |
 | Redis 整合測試（真的 Redis、key 帶隨機值、兩個實例並發）（1.1） | `internal/platform/ratelimit/ratelimit_integration_test.go` | `testkit.NewRedis(t)`；Redis 掛掉的情境用連不上的位址，不用 mock |
 | 路由宣告限流類別（1.1） | `internal/platform/httpx/ratelimit_test.go` 的 `limitedServer` | `httpx.Route.RateLimit`；沒宣告時 GET 用 `query`、其他用 `write` |
 
