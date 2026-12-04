@@ -70,7 +70,7 @@ func TestCatalogAPI_ItemShapes(t *testing.T) {
 
 	var targets catalogList
 	get("/catalog/raid-targets").decode(t, &targets)
-	require.Equal(t, map[string]any{"id": "53144de1-7ebd-5d1d-b902-da0108b6f79b", "kind": "BOSS", "name": "拉圖斯", "sort_order": 1.0}, targets.Items[0])
+	require.Equal(t, map[string]any{"id": "01a23ecd-c633-7065-999b-7083917dde3e", "kind": "BOSS", "name": "拉圖斯", "sort_order": 1.0}, targets.Items[0])
 
 	var jobs catalogList
 	get("/catalog/job-classes").decode(t, &jobs)
