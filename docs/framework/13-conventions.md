@@ -41,7 +41,7 @@ Go 套件的第一個檔案寫在 `// Package xxx ...` doc comment 裡；同套�
 | sqlc 查詢 | `db/queries/<模組>/<主題>.sql`（產生到 `internal/<模組>/sqlcgen/`） | 見 §3 |
 | 外部服務轉接（Telegram、Discord） | `internal/<模組>/<服務名>/`（或同模組檔案），假實作放 `fake.go` | 介面 + 正式實作 + 手寫 fake |
 
-**驗證單一來源**：HTTP `binding` tag 只驗證傳輸格式（必填、型別、UUID、長度上限）；業務列舉由領域型別的 `Parse`／`Valid` 驗證，不在 `binding:"oneof=..."` 重複寫死列舉值。
+**驗證單一來源**：HTTP `binding` tag 只驗證傳輸格式（必填、型別、UUID、長度上限）；業務列舉在 `http.go` 邊界呼叫領域型別的 `Parse*` 轉成強型別（不在 `binding:"oneof=..."` 重複寫死列舉值），模組方法一律收領域型別並在入口以 `.Valid()` 防禦。
 
 ## 3. 方法命名
 

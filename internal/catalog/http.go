@@ -74,7 +74,15 @@ func (m *Module) handleListRaidTargets(c *gin.Context) error {
 	if err := httpx.BindQuery(c, &q); err != nil {
 		return err
 	}
-	targets, err := m.ListRaidTargets(c.Request.Context(), q.Kind)
+	var kind *RaidTargetKind
+	if q.Kind != nil {
+		k, err := ParseRaidTargetKind(*q.Kind)
+		if err != nil {
+			return err
+		}
+		kind = &k
+	}
+	targets, err := m.ListRaidTargets(c.Request.Context(), kind)
 	if err != nil {
 		return err
 	}

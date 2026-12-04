@@ -108,7 +108,7 @@ func TestListQueries_OrderAndFilter(t *testing.T) {
 	require.Equal(t, "拉圖斯", all[0].Name)
 	require.Equal(t, catalog.RaidTargetGroup, all[len(all)-1].Kind)
 
-	group := "GROUP"
+	group := catalog.RaidTargetGroup
 	groups, err := m.ListRaidTargets(ctx, &group)
 	require.NoError(t, err)
 	require.Len(t, groups, 7)
@@ -116,7 +116,7 @@ func TestListQueries_OrderAndFilter(t *testing.T) {
 		require.Equal(t, catalog.RaidTargetGroup, g.Kind)
 	}
 
-	bad := "RAID"
+	bad := catalog.RaidTargetKind("RAID")
 	_, err = m.ListRaidTargets(ctx, &bad)
 	testkit.RequireCode(t, err, catalog.ErrRaidTargetKindInvalid.Code)
 
