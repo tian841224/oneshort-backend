@@ -1,5 +1,6 @@
-// 用途：identity 的 HTTP 路由與 handler。handler 只綁定請求、取得呼叫者、呼叫用例、寫 cookie 與回應，
-// 不做資格判斷（在用例的交易內做）。session token 只放在 cookie，不出現在回應 body。
+// 用途：identity 的 HTTP 路由與 handler：建立訪客、登出、查詢自己（/me）。handler 只綁定請求、
+// 取得呼叫者、呼叫用例、寫 cookie 與回應，不做資格判斷（在用例的交易內做）。
+// session token 只放在 cookie，不出現在回應 body。
 
 package identity
 
@@ -22,6 +23,8 @@ const sessionChangedHeader = "X-Oneshort-Session"
 func (m *Module) Routes() []httpx.Route {
 	return []httpx.Route{
 		{Method: http.MethodPost, Path: "/guest-sessions", Access: httpx.AccessPublic, RateLimit: ratelimit.GuestCreate, Handler: m.handleCreateGuest},
+		{Method: http.MethodPost, Path: "/auth/logout", Access: httpx.AccessPublic, Handler: m.handleLogout},
+		{Method: http.MethodGet, Path: "/me", Access: httpx.AccessSession, Handler: m.handleGetMe},
 	}
 }
 
@@ -67,7 +70,7 @@ func (m *Module) handleCreateGuest(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	setSessionCookie(c, out.Token, guestCookieMaxAge)
+	httpx.SetSessionCookie(c, out.Token, guestCookieMaxAge)
 	c.Header(sessionChangedHeader, "changed")
 	c.JSON(http.StatusCreated, guestSessionResponse{
 		Account:   accountItem{ID: out.AccountID, Kind: string(principal.KindGuest)},
@@ -76,15 +79,69 @@ func (m *Module) handleCreateGuest(c *gin.Context) error {
 	return nil
 }
 
-// setSessionCookie 寫入 session cookie：HttpOnly、Secure、Path=/、SameSite=Lax（各環境前後端同站）。
-func setSessionCookie(c *gin.Context, token string, maxAge time.Duration) {
-	http.SetCookie(c.Writer, &http.Cookie{
-		Name:     httpx.SessionCookieName,
-		Value:    token,
-		Path:     "/",
-		MaxAge:   int(maxAge / time.Second),
-		HttpOnly: true,
-		Secure:   true,
-		SameSite: http.SameSiteLaxMode,
-	})
+// handleLogout 處理 POST /auth/logout：不論有沒有 session 都回 204、清除 cookie，並加上 X-Oneshort-Session。
+// 用 cookie 的 token 而不是解析後的登入者，已過期的 session 也能撤銷。
+func (m *Module) handleLogout(c *gin.Context) error {
+	token, _ := c.Cookie(httpx.SessionCookieName)
+	if err := m.Logout(c.Request.Context(), token); err != nil {
+		return err
+	}
+	httpx.ClearSessionCookie(c)
+	c.Header(sessionChangedHeader, "changed")
+	c.Status(http.StatusNoContent)
+	return nil
+}
+
+type meAccount struct {
+	ID      uuid.UUID `json:"id"`
+	Kind    string    `json:"kind"`
+	IsAdmin bool      `json:"is_admin"`
+}
+
+type meCharacter struct {
+	characterItem
+	Code *string `json:"code"`
+}
+
+type loginMethods struct {
+	PIN     bool `json:"pin"`
+	Discord bool `json:"discord"`
+}
+
+type sessionItem struct {
+	ExpiresAt         time.Time  `json:"expires_at"`
+	AbsoluteExpiresAt *time.Time `json:"absolute_expires_at"`
+}
+
+type meResponse struct {
+	Account      meAccount    `json:"account"`
+	Character    *meCharacter `json:"character"`
+	LoginMethods loginMethods `json:"login_methods"`
+	Session      sessionItem  `json:"session"`
+}
+
+// handleGetMe 處理 GET /me：回傳帳號、目前角色（沒有時為 null）、登入方式與 session 期限。
+func (m *Module) handleGetMe(c *gin.Context) error {
+	ctx := c.Request.Context()
+	me, err := m.GetMe(ctx, principal.From(ctx))
+	if err != nil {
+		return err
+	}
+	resp := meResponse{
+		Account:      meAccount{ID: me.AccountID, Kind: string(me.Kind), IsAdmin: me.IsAdmin},
+		LoginMethods: loginMethods{PIN: me.HasPIN, Discord: me.HasDiscord},
+		Session:      sessionItem{ExpiresAt: me.ExpiresAt.UTC()},
+	}
+	if me.AbsoluteExpiresAt != nil {
+		abs := me.AbsoluteExpiresAt.UTC()
+		resp.Session.AbsoluteExpiresAt = &abs
+	}
+	if ch := me.Character; ch != nil {
+		resp.Character = &meCharacter{
+			characterItem: characterItem{ID: ch.ID, Name: ch.Name, JobClassID: ch.JobClassID, Level: ch.Level},
+			Code:          ch.Code,
+		}
+	}
+	c.JSON(http.StatusOK, resp)
+	return nil
 }

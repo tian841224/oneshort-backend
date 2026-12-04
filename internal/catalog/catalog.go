@@ -93,13 +93,16 @@ func (m *Module) ListMaps(ctx context.Context) ([]Map, error) {
 }
 
 // ListRaidTargets 依種類、顯示順序回傳啟用中的目標；kind 為 nil 表示全部種類。
-func (m *Module) ListRaidTargets(ctx context.Context, kind *string) ([]RaidTarget, error) {
+func (m *Module) ListRaidTargets(ctx context.Context, kind *RaidTargetKind) ([]RaidTarget, error) {
+	var kindParam *string
 	if kind != nil {
-		if _, err := ParseRaidTargetKind(*kind); err != nil {
-			return nil, err
+		if !kind.Valid() {
+			return nil, ErrRaidTargetKindInvalid
 		}
+		s := string(*kind)
+		kindParam = &s
 	}
-	rows, err := sqlcgen.New(m.pool).ListEnabledRaidTargets(ctx, kind)
+	rows, err := sqlcgen.New(m.pool).ListEnabledRaidTargets(ctx, kindParam)
 	if err != nil {
 		return nil, fmt.Errorf("catalog.ListRaidTargets: %w", err)
 	}

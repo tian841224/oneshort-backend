@@ -68,7 +68,7 @@ oneshort-backend/
 │   │   ├── scheduler/             # ★ leader 選舉、interval/cron 工作、job_runs（查詢產生到 scheduler/sqlcgen）
 │   │   ├── redisx/                # ★ Redis client（連線字串、逾時）
 │   │   ├── outbox/                # Enqueue、派送者
-│   │   ├── realtime/              # Event 型別、Redis pub/sub bus、WebSocket gateway、RoomAuthorizer 註冊
+│   │   ├── realtime/              # rt:control 控制頻道（1.4 起）；Event 型別、Redis pub/sub bus、WebSocket gateway、RoomAuthorizer 註冊
 │   │   ├── idempotency/           # Idempotency-Key 中介層與交易內登記
 │   │   ├── ratelimit/             # ★ GCRA（Redis Lua）+ 記憶體退回、限流類別表
 │   │   ├── crypto/                # AEAD keyring、token 產生與雜湊

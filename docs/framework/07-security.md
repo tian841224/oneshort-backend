@@ -60,7 +60,8 @@ func From(ctx context.Context) Principal
 
 ## 5. CSRF 與 CORS
 
-- 非安全方法（POST／PUT／PATCH／DELETE）必須帶白名單內的 `Origin`，否則 403 `ACCESS_ORIGIN_REJECTED`。
+- 非安全方法（POST／PUT／PATCH／DELETE）必須帶白名單內的 `Origin`，否則 403 `ACCESS_ORIGIN_REJECTED`；沒帶 `Origin` 也一樣拒絕（`httpx.CORS`，在 session 解析之前執行，被拒絕的請求不會查資料庫）。
+- 伺服器對伺服器的寫入路由（例如 Telegram webhook）上線時，以路由宣告例外並改用該路由自己的驗證（secret header），不全域放行沒有 `Origin` 的請求。
 - WebSocket 握手同樣檢查 Origin。
 - CORS 只允許設定中的 origin，`Allow-Credentials: true`。
 
@@ -86,6 +87,7 @@ func From(ctx context.Context) Principal
 ## 6. 限流（`platform/ratelimit`）
 
 - 演算法：GCRA，Redis Lua 實作；Redis 錯誤時退回單機記憶體限流（每實例各自計算），並記指標。
+- 執行順序：Origin 檢查（全域）→ 路由比對 → session 解析 → 存取等級 → 限流。限流要用解析出的帳號當 key，所以 session 解析在限流之前；格式不合的 cookie 與不存在的路徑不查資料庫（design/02 §3）。
 - Key：有 session 用 `account_id`，沒有用 client IP。**例外**：數值欄寫「（IP）」的類別（`login`、`guest_create`、`bug_report`）一律以 client IP 為 key，不論有沒有 session（訪客帳號很便宜，不能讓每個訪客各有一份額度）。
 - Client IP：環境設定 `HTTP.TrustedProxyHops`（前面有幾層會附加 `X-Forwarded-For` 的代理）大於 0 時，取 `X-Forwarded-For` 右數第 N 個位址；為 0 時用 TCP 連線位址。IPv6 一律以 /64 前綴當 key。各環境的設定值見 [10 §5.1](10-deployment-environments.md#51-來源-ip)。
 

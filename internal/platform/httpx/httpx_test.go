@@ -28,9 +28,9 @@ import (
 // quiet 是丟掉所有輸出的 logger，避免測試輸出雜訊。
 var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
 
-// mountOpts 回傳只用記憶體計算限流的 MountOptions；額度足夠一般測試使用。
+// mountOpts 回傳只用記憶體計算限流、不認得任何 cookie 的 MountOptions；額度足夠一般測試使用。
 func mountOpts(ew httpx.ErrorWriter) httpx.MountOptions {
-	return httpx.MountOptions{Errors: ew, Limiter: ratelimit.New(nil, clock.System{}, quiet, ratelimit.Hooks{})}
+	return httpx.MountOptions{Errors: ew, Resolver: &fakeResolver{}, Limiter: ratelimit.New(nil, clock.System{}, quiet, ratelimit.Hooks{})}
 }
 
 // createThing 與 listThings 是測試用的 request struct。
@@ -228,7 +228,9 @@ func TestCORS_RejectsUnsafeRequestsFromUnknownOrigins(t *testing.T) {
 		{"allowed origin", http.MethodPost, "https://app.example", http.StatusNoContent},
 		{"unknown origin unsafe", http.MethodPost, "https://evil.example", http.StatusForbidden},
 		{"unknown origin safe", http.MethodGet, "https://evil.example", http.StatusNoContent},
-		{"no origin (server to server)", http.MethodPost, "", http.StatusNoContent},
+		{"no origin unsafe", http.MethodPost, "", http.StatusForbidden},
+		{"no origin delete", http.MethodDelete, "", http.StatusForbidden},
+		{"no origin safe", http.MethodGet, "", http.StatusNoContent},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -239,6 +241,9 @@ func TestCORS_RejectsUnsafeRequestsFromUnknownOrigins(t *testing.T) {
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, req)
 			require.Equal(t, tc.want, rec.Code)
+			if tc.want == http.StatusForbidden {
+				require.Equal(t, apperr.CodeAccessOriginRejected, decodeProblem(t, rec).Code)
+			}
 		})
 	}
 }

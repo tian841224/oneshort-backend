@@ -2,7 +2,7 @@
 
 // 用途：internal/app 的整合測試（需要真的 PostgreSQL，執行 `make test-integration`）。
 // 把整個應用程式組起來啟動 HTTP 伺服器，驗證找不到路由的錯誤格式、
-// 安全性標頭、CORS、健康檢查與 /metrics 權限。
+// 安全性標頭、CORS（含每個寫入路由都要求白名單 Origin）、健康檢查與 /metrics 權限。
 
 package app_test
 
@@ -13,9 +13,11 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tian841224/oneshort-backend/internal/app"
@@ -143,6 +145,41 @@ func TestCORS_AllowsFrontendAndRejectsForeignUnsafeRequests(t *testing.T) {
 	require.Equal(t, apperr.CodeAccessOriginRejected, problem(t, r).Code)
 	require.Empty(t, r.header.Get("Access-Control-Allow-Origin"))
 }
+
+func TestUnsafeMethodsRequireOrigin(t *testing.T) {
+	c := newContainer(t)
+	h, _, err := c.HTTPHandler()
+	require.NoError(t, err)
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	var before int
+	require.NoError(t, c.Pool.QueryRow(context.Background(), `SELECT count(*) FROM identity.accounts`).Scan(&before))
+
+	checked := 0
+	for _, rt := range c.APIRoutes() {
+		if rt.Method == http.MethodGet || rt.Method == http.MethodHead {
+			continue
+		}
+		path := app.APIPrefix + pathParam.ReplaceAllString(rt.Path, "/"+uuid.NewString())
+		for name, header := range map[string]http.Header{"no origin": nil, "foreign origin": origin("https://evil.example")} {
+			t.Run(rt.Method+" "+rt.Path+" "+name, func(t *testing.T) {
+				r := do(t, srv, rt.Method, path, header)
+
+				require.Equal(t, http.StatusForbidden, r.status)
+				require.Equal(t, apperr.CodeAccessOriginRejected, problem(t, r).Code)
+			})
+		}
+		checked++
+	}
+
+	require.Positive(t, checked, "至少要有一個寫入路由")
+	var after int
+	require.NoError(t, c.Pool.QueryRow(context.Background(), `SELECT count(*) FROM identity.accounts`).Scan(&after))
+	require.Equal(t, before, after, "被拒絕的請求不能寫入任何資料")
+}
+
+// pathParam 比對 Gin 路由的路徑參數（例如 /:partyId）。
+var pathParam = regexp.MustCompile(`/:[A-Za-z]+`)
 
 func TestHealth_LivezAndReadyz(t *testing.T) {
 	srv := newServer(t)

@@ -25,8 +25,8 @@
 | GET | `/auth/discord/callback` | public | 登入／註冊／訪客升級／訪客合併 |
 | GET | `/auth/quick-login/status` | public | `?code=` 角色代碼狀態 |
 | POST | `/auth/quick-login` | public | 代碼＋PIN 登入或註冊；有訪客 session 時升級或合併 |
-| POST | `/auth/logout` | public | 撤銷目前 session、清 cookie |
-| GET | `/me` | session | 帳號、目前角色、登入方式、session 期限 |
+| POST | `/auth/logout` | public | 撤銷目前 session（已過期也撤銷）、清 cookie；一律 204 |
+| GET | `/me` | session | `account`（`id`、`kind`、`is_admin`）、`character`（目前角色，含 `code`；沒有時 `null`）、`login_methods`（`pin`、`discord`）、`session`（`expires_at`、`absolute_expires_at`） |
 | PATCH | `/me/session` | session | 切換目前角色（同時設為主角色） |
 | PUT | `/me/pin` | member | 更新 PIN |
 | GET | `/me/characters` | session | 我的角色 |

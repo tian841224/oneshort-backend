@@ -1,0 +1,73 @@
+// 用途：identity 的唯讀查詢。GetMe 給 `GET /me` 使用，從資料庫即時讀取（不經 session 快取），
+// 讓角色、登入方式與期限的變更立即反映。
+
+package identity
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/tian841224/oneshort-backend/internal/identity/sqlcgen"
+	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
+	"github.com/tian841224/oneshort-backend/internal/platform/db"
+	"github.com/tian841224/oneshort-backend/internal/platform/principal"
+)
+
+// Me 是呼叫者自己的帳號、目前角色、登入方式與 session 期限。
+type Me struct {
+	AccountID uuid.UUID
+	Kind      principal.Kind
+	IsAdmin   bool
+	// Character 是 session 的目前角色；沒有時為 nil。
+	Character  *MeCharacter
+	HasPIN     bool
+	HasDiscord bool
+	ExpiresAt  time.Time
+	// AbsoluteExpiresAt 是會員 session 的絕對上限；訪客為 nil。
+	AbsoluteExpiresAt *time.Time
+}
+
+// MeCharacter 是目前角色。Code 只有會員角色有。
+type MeCharacter struct {
+	ID         uuid.UUID
+	Code       *string
+	Name       string
+	JobClassID int16
+	Level      int16
+}
+
+// GetMe 讀取 p 的 session 資料。session 在讀取時已撤銷或過期，回 ErrSessionRequired。
+func (m *Module) GetMe(ctx context.Context, p principal.Principal) (Me, error) {
+	if !p.HasSession() {
+		return Me{}, apperr.ErrSessionRequired
+	}
+	row, err := sqlcgen.New(m.pool).FindMe(ctx, sqlcgen.FindMeParams{SessionID: p.SessionID, Now: m.clock.Now()})
+	if db.IsNoRows(err) {
+		return Me{}, apperr.ErrSessionRequired
+	}
+	if err != nil {
+		return Me{}, fmt.Errorf("identity.GetMe: %w", err)
+	}
+	me := Me{
+		AccountID:         row.AccountID,
+		Kind:              principal.Kind(row.Kind),
+		IsAdmin:           row.IsAdmin,
+		HasPIN:            row.HasPin,
+		HasDiscord:        row.HasDiscord,
+		ExpiresAt:         row.ExpiresAt,
+		AbsoluteExpiresAt: row.AbsoluteExpiresAt,
+	}
+	if row.CharacterID != nil {
+		me.Character = &MeCharacter{
+			ID:         *row.CharacterID,
+			Code:       row.CharacterCode,
+			Name:       *row.CharacterName,
+			JobClassID: *row.CharacterJobClassID,
+			Level:      *row.CharacterLevel,
+		}
+	}
+	return me, nil
+}

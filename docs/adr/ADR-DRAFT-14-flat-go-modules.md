@@ -49,7 +49,7 @@ Phase 0 完成第一個參考模組 `internal/catalog` 後，實際檢視原始�
 6. **CLI 設定按模式載入、外部格式讀取歸位**
    - `internal/platform/config` 區分純資料庫設定（供 `migrate`、`seed-catalog`）與完整服務設定（供 `api`、`worker`、`all`），避免維運子指令被迫填寫無關連線字串或機密。
    - 檔案系統讀取與 JSON 解析（如 `seed-catalog` 讀取 `db/catalog/*.json`）留在 CLI／資料來源邊界，模組只接收已解析的資料。
-   - Phase 1 接上 `identity` 後，`httpx.Session`／組裝根在啟動期要求非 nil `principal.Resolver`，不靜默降級成匿名。
+   - Phase 1 接上 `identity` 後，`httpx.Mount`（`MountOptions.Resolver`）在啟動期要求非 nil `principal.Resolver`，不靜默降級成匿名。
 
 7. **公開能力、交易與錯誤歸屬**
    - 組裝方法限組裝根使用。跨模組只呼叫已登記的業務能力。純計算優先用普通函式或值型別方法，依賴協調留給 Module。

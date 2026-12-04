@@ -1,5 +1,5 @@
 // 用途：組出 HTTP 伺服器。設定所有 middleware（request ID、存取紀錄、錯誤復原、
-// 安全性標頭、body 大小限制、CORS、登入狀態），掛上各模組的 API 路由（每個路由套用權限與限流），
+// 安全性標頭、body 大小限制、CORS），掛上各模組的 API 路由（每個路由解析登入者、套用權限與限流），
 // 以及健康檢查（/livez、/readyz）與監控指標（/metrics）。
 
 package app
@@ -28,6 +28,7 @@ func (c *Container) APIRoutes() []httpx.Route {
 }
 
 // HTTPHandler 組出 Gin engine：middleware、API 路由與基礎設施路由。
+// 沒有 session 解析器時 httpx.Mount 回傳錯誤（啟動失敗），不靜默把所有請求當成匿名。
 func (c *Container) HTTPHandler() (http.Handler, *httpx.Health, error) {
 	ew := httpx.ErrorWriter{Logger: c.Logger}
 	engine := httpx.NewEngine(ew)
@@ -38,11 +39,11 @@ func (c *Container) HTTPHandler() (http.Handler, *httpx.Health, error) {
 		httpx.SecurityHeaders(c.Config.AppEnv.UsesHTTPS()),
 		httpx.BodyLimit(MaxBodyBytes, ew),
 		httpx.CORS(c.Config.Environment.HTTP.AllowedOrigins, ew),
-		httpx.Session(c.Resolver, ew),
 	)
 
 	mount := httpx.MountOptions{
 		Errors:           ew,
+		Resolver:         c.Resolver,
 		Limiter:          c.Limiter,
 		TrustedProxyHops: c.Config.Environment.HTTP.TrustedProxyHops,
 	}

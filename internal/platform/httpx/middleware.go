@@ -1,5 +1,5 @@
 // 用途：所有 HTTP 請求都會經過的 middleware（中介層）：產生 request ID、記錄存取 log 與指標、
-// 攔截 panic、加上安全性標頭、限制 body 大小、CORS 與來源檢查、從 cookie 解析登入者。
+// 攔截 panic、加上安全性標頭、限制 body 大小、CORS 與來源檢查。登入者的解析在 session.go。
 
 package httpx
 
@@ -160,8 +160,8 @@ func IsBodyTooLarge(err error) bool {
 	return errors.As(err, &mbe)
 }
 
-// CORS 回應允許來源的預檢請求（preflight），並拒絕帶有不允許 Origin 的寫入請求
-// （防 CSRF）。沒有 Origin 標頭的請求（伺服器對伺服器，例如 webhook）直接放行。
+// CORS 回應允許來源的預檢請求（preflight），並拒絕 Origin 不在白名單內的寫入請求（防 CSRF）；
+// 沒有 Origin 標頭的寫入也一樣拒絕。GET、HEAD 不檢查 Origin。
 func CORS(allowed []string, ew ErrorWriter) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		origin := c.GetHeader("Origin")
@@ -184,7 +184,7 @@ func CORS(allowed []string, ew ErrorWriter) gin.HandlerFunc {
 			c.AbortWithStatus(http.StatusNoContent)
 			return
 		}
-		if origin != "" && !ok && !isSafeMethod(c.Request.Method) {
+		if !ok && !isSafeMethod(c.Request.Method) {
 			ew.Abort(c, apperr.ErrOriginRejected)
 			return
 		}
@@ -195,30 +195,4 @@ func CORS(allowed []string, ew ErrorWriter) gin.HandlerFunc {
 // isSafeMethod 回報是否為不會修改資料的 HTTP 方法。
 func isSafeMethod(m string) bool {
 	return m == http.MethodGet || m == http.MethodHead || m == http.MethodOptions
-}
-
-// SessionCookieName 是唯一用來識別使用者身分的 cookie。
-const SessionCookieName = "oneshort_session"
-
-// Session 把 session cookie 解析成登入者（Principal）。resolver 為 nil 時
-// 所有請求都是匿名。resolver 回傳錯誤時當成系統內部錯誤。
-func Session(resolver principal.Resolver, ew ErrorWriter) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		if resolver == nil {
-			c.Next()
-			return
-		}
-		token, err := c.Cookie(SessionCookieName)
-		if err != nil || token == "" {
-			c.Next()
-			return
-		}
-		p, err := resolver.Resolve(c.Request.Context(), token)
-		if err != nil {
-			ew.Abort(c, err)
-			return
-		}
-		c.Request = c.Request.WithContext(principal.With(c.Request.Context(), p))
-		c.Next()
-	}
 }

@@ -105,7 +105,7 @@ rules:
 | **存取矩陣** `TestAccessMatrix` | 讀 `Container.APIRoutes()`，對每個路由依 `Access` 用 `Anon`、`GuestA`、`MemberA`、`Admin` 各打一次（路徑參數用 fixture 建好的資源 ID、body 用最小合法值），斷言：`public` 不檢查；`session` 時 `Anon` 得 401；`member` 時 `GuestA` 得 403 `ACCESS_MEMBER_REQUIRED`；`admin` 時非管理員得 403 `ACCESS_ADMIN_REQUIRED` | 自動涵蓋，不用寫程式 |
 | **文件完整性** `TestEveryOperationDeclaresAccess` | 每個 operation 都有 `x-access`（程式碼端的 `Access` 由 `httpx.Mount` 強制必填）；登入類 operation（`/auth/*`、`/guest-sessions`、`/bug-reports`）都有宣告限流類別（`httpx.Route.RateLimit`） | 漏標即失敗 |
 | **IDOR 登記檢查** `TestEveryResourceOperationHasIDORCase` | 每個帶路徑參數、`x-access` 不是 `public` 的 operation，都必須在 `abuse.IDORCases` 登記一個情境（誰建立資源、誰來存取、預期 404 或 403） | 沒登記即失敗，強迫寫 IDOR 測試 |
-| **Origin 檢查** `TestUnsafeMethodsRequireOrigin` | 對每個 POST／PUT／PATCH／DELETE operation：不帶 `Origin`、帶非白名單 `Origin`，斷言 403 `ACCESS_ORIGIN_REJECTED` | 自動涵蓋 |
+| **Origin 檢查** `TestUnsafeMethodsRequireOrigin`（已實作：`internal/app/app_integration_test.go`） | 對每個 POST／PUT／PATCH／DELETE operation：不帶 `Origin`、帶非白名單 `Origin`，斷言 403 `ACCESS_ORIGIN_REJECTED`，且資料庫沒有新資料 | 自動涵蓋 |
 
 ### 3.3 情境清單（第一版必備）
 

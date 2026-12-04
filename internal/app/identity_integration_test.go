@@ -1,7 +1,8 @@
 //go:build integration
 
 // 用途：identity API 的 HTTP 測試（需要真的 PostgreSQL 與 Redis）。用完整組裝根啟動伺服器，
-// 驗證建立訪客的狀態碼、session cookie 屬性、X-Oneshort-Session 標頭、回應 JSON 與錯誤碼。
+// 驗證建立訪客、GET /me、登出與滑動延展的狀態碼、session cookie 屬性、X-Oneshort-Session 標頭、
+// 回應 JSON 與錯誤碼。
 
 package app_test
 
@@ -14,6 +15,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -21,6 +23,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/identity"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
+	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
 // randomIP 回傳每次不同的 IPv6 文件用位址（前 64 位元不同），讓 guest_create 的 IP 限流不會互相影響；
@@ -31,8 +34,13 @@ func randomIP() string {
 	return fmt.Sprintf("2001:db8:%x:%x:%x::1", b[0:2], b[2:4], b[4:6])
 }
 
-// postGuest 啟動伺服器（含參照資料），回傳以指定來源 IP 送出 POST /guest-sessions 的函式。
-func postGuest(t *testing.T) func(ip, body string) (result, []*http.Cookie) {
+// identityServer 是完整組裝（含參照資料）的測試伺服器與它使用的假時鐘。
+type identityServer struct {
+	srv *httptest.Server
+	clk *testkit.Clock
+}
+
+func newIdentityServer(t *testing.T) identityServer {
 	t.Helper()
 	c := newContainer(t)
 	seed, err := catalogdata.Load()
@@ -43,19 +51,51 @@ func postGuest(t *testing.T) func(ip, body string) (result, []*http.Cookie) {
 	require.NoError(t, err)
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
-	return func(ip, body string) (result, []*http.Cookie) {
-		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"/api/v3/guest-sessions", strings.NewReader(body))
-		require.NoError(t, err)
+	clk, ok := c.Clock.(*testkit.Clock)
+	require.True(t, ok)
+	return identityServer{srv: srv, clk: clk}
+}
+
+// send 以指定來源 IP 送出請求；token 不是空字串時帶上 session cookie，body 不是空字串時以 JSON 送出。
+func (s identityServer) send(t *testing.T, method, path, ip, token, body string) (result, []*http.Cookie) {
+	t.Helper()
+	var rd io.Reader
+	if body != "" {
+		rd = strings.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(t.Context(), method, s.srv.URL+"/api/v3"+path, rd)
+	require.NoError(t, err)
+	if body != "" {
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Origin", frontend)
-		req.Header.Set("X-Forwarded-For", ip) // 測試環境 TrustedProxyHops=1，限流以這個位址為 key
-		resp, err := srv.Client().Do(req)
-		require.NoError(t, err)
-		defer func() { _ = resp.Body.Close() }()
-		var b strings.Builder
-		_, err = io.Copy(&b, resp.Body)
-		require.NoError(t, err)
-		return result{req: req, status: resp.StatusCode, header: resp.Header, body: []byte(b.String())}, resp.Cookies()
+	}
+	req.Header.Set("Origin", frontend)
+	req.Header.Set("X-Forwarded-For", ip) // 測試環境 TrustedProxyHops=1，限流以這個位址為 key
+	if token != "" {
+		req.AddCookie(&http.Cookie{Name: httpx.SessionCookieName, Value: token})
+	}
+	resp, err := s.srv.Client().Do(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	b, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	return result{req: req, status: resp.StatusCode, header: resp.Header, body: b}, resp.Cookies()
+}
+
+// guest 建立一個訪客並回傳 session token。
+func (s identityServer) guest(t *testing.T) string {
+	t.Helper()
+	r, cookies := s.send(t, http.MethodPost, "/guest-sessions", randomIP(), "", `{"name":"阿明","job_class_id":0,"level":1}`)
+	require.Equal(t, http.StatusCreated, r.status, string(r.body))
+	require.Len(t, cookies, 1)
+	return cookies[0].Value
+}
+
+// postGuest 啟動伺服器（含參照資料），回傳以指定來源 IP 送出 POST /guest-sessions 的函式。
+func postGuest(t *testing.T) func(ip, body string) (result, []*http.Cookie) {
+	t.Helper()
+	s := newIdentityServer(t)
+	return func(ip, body string) (result, []*http.Cookie) {
+		return s.send(t, http.MethodPost, "/guest-sessions", ip, "", body)
 	}
 }
 
@@ -120,4 +160,149 @@ func TestGuestSessionsAPI_RateLimitedPerIP(t *testing.T) {
 	require.Equal(t, http.StatusTooManyRequests, second.status, "同一個 IP 每 10 秒只能建立一個訪客")
 	require.Empty(t, cookies)
 	require.Equal(t, http.StatusCreated, other.status, "其他 IP 不受影響")
+}
+
+func TestGuestSessionsAPI_RejectsWhenAlreadyAuthenticated(t *testing.T) {
+	s := newIdentityServer(t)
+	token := s.guest(t)
+
+	r, cookies := s.send(t, http.MethodPost, "/guest-sessions", randomIP(), token, `{"name":"阿華","job_class_id":0,"level":1}`)
+
+	require.Equal(t, http.StatusConflict, r.status)
+	require.Equal(t, identity.ErrAlreadyAuthenticated.Code, problem(t, r).Code)
+	require.Empty(t, cookies)
+}
+
+func TestMeAPI_ReturnsGuestProfile(t *testing.T) {
+	s := newIdentityServer(t)
+	token := s.guest(t)
+
+	r, cookies := s.send(t, http.MethodGet, "/me", randomIP(), token, "")
+
+	require.Equal(t, http.StatusOK, r.status, string(r.body))
+	require.Empty(t, cookies, "10 分鐘內不延展、不重設 cookie")
+	require.Equal(t, "no-store", r.header.Get("Cache-Control"))
+	var body struct {
+		Account struct {
+			ID      string `json:"id"`
+			Kind    string `json:"kind"`
+			IsAdmin *bool  `json:"is_admin"`
+		} `json:"account"`
+		Character    map[string]any  `json:"character"`
+		LoginMethods map[string]bool `json:"login_methods"`
+		Session      map[string]any  `json:"session"`
+	}
+	r.decode(t, &body)
+	require.Equal(t, "GUEST", body.Account.Kind)
+	require.NotEmpty(t, body.Account.ID)
+	require.NotNil(t, body.Account.IsAdmin)
+	require.False(t, *body.Account.IsAdmin)
+	require.Equal(t, "阿明", body.Character["name"])
+	require.Contains(t, body.Character, "code")
+	require.Nil(t, body.Character["code"], "訪客角色沒有代碼")
+	require.Equal(t, 0.0, body.Character["job_class_id"])
+	require.Equal(t, 1.0, body.Character["level"])
+	require.Equal(t, map[string]bool{"pin": false, "discord": false}, body.LoginMethods)
+	require.Equal(t, s.clk.Now().Add(24*time.Hour).Format(time.RFC3339), body.Session["expires_at"])
+	require.Contains(t, body.Session, "absolute_expires_at")
+	require.Nil(t, body.Session["absolute_expires_at"], "訪客沒有絕對上限")
+}
+
+func TestMeAPI_RequiresSession(t *testing.T) {
+	s := newIdentityServer(t)
+
+	for name, token := range map[string]string{"no cookie": "", "unknown token": "not-a-real-token"} {
+		t.Run(name, func(t *testing.T) {
+			r, _ := s.send(t, http.MethodGet, "/me", randomIP(), token, "")
+
+			require.Equal(t, http.StatusUnauthorized, r.status)
+			require.Equal(t, apperr.CodeAccessSessionRequired, problem(t, r).Code)
+		})
+	}
+}
+
+func TestMeAPI_RefreshesCookieWhenSessionIsExtended(t *testing.T) {
+	s := newIdentityServer(t)
+	token := s.guest(t)
+	s.clk.Advance(11 * time.Minute)
+
+	r, cookies := s.send(t, http.MethodGet, "/me", randomIP(), token, "")
+
+	require.Equal(t, http.StatusOK, r.status)
+	require.Empty(t, r.header.Get("X-Oneshort-Session"), "token 沒換，不要求重建連線")
+	require.Len(t, cookies, 1)
+	ck := cookies[0]
+	require.Equal(t, httpx.SessionCookieName, ck.Name)
+	require.Equal(t, token, ck.Value, "延展沿用同一個 token")
+	require.Equal(t, 30*24*60*60, ck.MaxAge)
+	require.True(t, ck.HttpOnly)
+	require.True(t, ck.Secure)
+	require.Equal(t, http.SameSiteLaxMode, ck.SameSite)
+	var body struct {
+		Session struct {
+			ExpiresAt string `json:"expires_at"`
+		} `json:"session"`
+	}
+	r.decode(t, &body)
+	require.Equal(t, s.clk.Now().Add(24*time.Hour).Format(time.RFC3339), body.Session.ExpiresAt)
+}
+
+func TestLogoutAPI_RevokesSessionAndClearsCookie(t *testing.T) {
+	s := newIdentityServer(t)
+	token := s.guest(t)
+
+	r, cookies := s.send(t, http.MethodPost, "/auth/logout", randomIP(), token, "")
+
+	require.Equal(t, http.StatusNoContent, r.status, string(r.body))
+	require.Equal(t, "changed", r.header.Get("X-Oneshort-Session"))
+	require.Len(t, cookies, 1)
+	require.Equal(t, httpx.SessionCookieName, cookies[0].Name)
+	require.Empty(t, cookies[0].Value)
+	require.Less(t, cookies[0].MaxAge, 0, "Max-Age=0：瀏覽器立即刪除")
+	require.True(t, cookies[0].HttpOnly)
+	require.True(t, cookies[0].Secure)
+
+	me, _ := s.send(t, http.MethodGet, "/me", randomIP(), token, "")
+	require.Equal(t, http.StatusUnauthorized, me.status)
+	require.Equal(t, apperr.CodeAccessSessionRequired, problem(t, me).Code)
+}
+
+func TestLogoutAPI_SucceedsWithoutSession(t *testing.T) {
+	s := newIdentityServer(t)
+
+	for name, token := range map[string]string{"no cookie": "", "unknown token": "not-a-real-token"} {
+		t.Run(name, func(t *testing.T) {
+			r, cookies := s.send(t, http.MethodPost, "/auth/logout", randomIP(), token, "")
+
+			require.Equal(t, http.StatusNoContent, r.status)
+			require.Equal(t, "changed", r.header.Get("X-Oneshort-Session"))
+			require.Len(t, cookies, 1)
+			require.Less(t, cookies[0].MaxAge, 0)
+		})
+	}
+}
+
+func TestLogoutAPI_RevokesExpiredSession(t *testing.T) {
+	s := newIdentityServer(t)
+	token := s.guest(t)
+	s.clk.Advance(25 * time.Hour)
+
+	r, _ := s.send(t, http.MethodPost, "/auth/logout", randomIP(), token, "")
+
+	require.Equal(t, http.StatusNoContent, r.status)
+}
+
+func TestLogoutAPI_ClearsCookieEvenWhenSessionIsExtended(t *testing.T) {
+	s := newIdentityServer(t)
+	token := s.guest(t)
+	s.clk.Advance(11 * time.Minute) // 中介層會先延展並重設 cookie
+
+	r, cookies := s.send(t, http.MethodPost, "/auth/logout", randomIP(), token, "")
+
+	require.Equal(t, http.StatusNoContent, r.status)
+	require.Len(t, cookies, 1, "回應只留下刪除 cookie 的指令")
+	require.Empty(t, cookies[0].Value)
+	require.Less(t, cookies[0].MaxAge, 0)
+	me, _ := s.send(t, http.MethodGet, "/me", randomIP(), token, "")
+	require.Equal(t, http.StatusUnauthorized, me.status)
 }

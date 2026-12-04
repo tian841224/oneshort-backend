@@ -1,0 +1,89 @@
+// 用途：從 session cookie 解析登入者（Principal），在有活動時延展 session 並重設 cookie 期限
+// （由 Mount 放進每個路由的處理鏈）；以及寫入、清除 session cookie 的共用函式，cookie 屬性只在這裡定義。
+
+package httpx
+
+import (
+	"log/slog"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/tian841224/oneshort-backend/internal/platform/principal"
+)
+
+// SessionCookieName 是唯一用來識別使用者身分的 cookie。
+const SessionCookieName = "oneshort_session"
+
+// session 把 session cookie 解析成登入者（Principal），並記錄這次請求是 session 的活動。
+// resolver 必須非 nil（由 Mount 檢查）；Resolve 失敗時當成系統內部錯誤。
+// 延展失敗不影響這次請求，只記 log：期限晚一點延展不會讓 session 立即失效。
+// 延展成功時以同一個 token 重設 cookie 期限；token 沒換，所以不加 X-Oneshort-Session。
+func session(resolver principal.Resolver, ew ErrorWriter) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		token, err := c.Cookie(SessionCookieName)
+		if err != nil || token == "" {
+			c.Next()
+			return
+		}
+		ctx := c.Request.Context()
+		p, err := resolver.Resolve(ctx, token)
+		if err != nil {
+			ew.Abort(c, err)
+			return
+		}
+		if p.HasSession() {
+			ext, err := resolver.Touch(ctx, p.SessionID)
+			switch {
+			case err != nil:
+				ew.logger().WarnContext(ctx, "延展 session 失敗",
+					slog.String("request_id", RequestIDFrom(ctx)),
+					slog.String("account_id", p.AccountID.String()),
+					slog.Any("error", err),
+				)
+			case ext.Extended:
+				SetSessionCookie(c, token, ext.CookieMaxAge)
+			}
+		}
+		c.Request = c.Request.WithContext(principal.With(ctx, p))
+		c.Next()
+	}
+}
+
+// SetSessionCookie 寫入 session cookie：HttpOnly、Secure、Path=/、SameSite=Lax（各環境前後端同站）。
+func SetSessionCookie(c *gin.Context, token string, maxAge time.Duration) {
+	http.SetCookie(c.Writer, &http.Cookie{
+		Name:     SessionCookieName,
+		Value:    token,
+		Path:     "/",
+		MaxAge:   int(maxAge / time.Second),
+		HttpOnly: true,
+		Secure:   true,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+// ClearSessionCookie 要求瀏覽器立即刪除 session cookie（Max-Age=0），屬性與寫入時相同。
+// 同一個回應裡先前寫入的 session cookie（例如中介層延展時重設的）會先移除，回應只留下刪除指令。
+func ClearSessionCookie(c *gin.Context) {
+	h := c.Writer.Header()
+	kept := slices.DeleteFunc(slices.Clone(h.Values("Set-Cookie")), func(v string) bool {
+		return strings.HasPrefix(v, SessionCookieName+"=")
+	})
+	h.Del("Set-Cookie")
+	for _, v := range kept {
+		h.Add("Set-Cookie", v)
+	}
+	http.SetCookie(c.Writer, &http.Cookie{
+		Name:     SessionCookieName,
+		Value:    "",
+		Path:     "/",
+		MaxAge:   -1,
+		HttpOnly: true,
+		Secure:   true,
+		SameSite: http.SameSiteLaxMode,
+	})
+}

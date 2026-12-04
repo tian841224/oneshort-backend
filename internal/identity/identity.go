@@ -1,30 +1,57 @@
 // Package identity 是身分模組：帳號、角色、登入方式與 session。
 //
-// 用途：本檔案定義 Module 與建構函式。寫入用例依功能群組分檔（例如 guest.go 建立訪客），
-// 資格判斷在 policy.go，輸入值的業務規則在 domain.go，HTTP 在 http.go。
+// 用途：本檔案定義 Module 與建構函式。寫入用例依功能群組分檔（例如 guest.go 建立訪客、
+// session.go 解析與登出），唯讀查詢在 query.go，資格判斷在 policy.go，輸入值的業務規則在 domain.go，
+// HTTP 在 http.go。
 package identity
 
 import (
+	"context"
+	"log/slog"
+
+	"github.com/google/uuid"
+
 	"github.com/tian841224/oneshort-backend/internal/platform/clock"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 )
 
+// SessionBroadcaster 通知所有 api 實例某個 session 已撤銷，讓各實例丟掉自己的 session 快取。
+// 只在交易 commit 之後呼叫；失敗時其他實例最多在快取 TTL 後才得知。
+type SessionBroadcaster interface {
+	PublishSessionRevoked(ctx context.Context, sessionID uuid.UUID) error
+}
+
 // Deps 是 identity 需要的平台元件，全部必填。
 type Deps struct {
-	Tx    db.TxRunner
-	Clock clock.Clock
+	Pool     db.Querier
+	Tx       db.TxRunner
+	Clock    clock.Clock
+	Logger   *slog.Logger
+	Sessions SessionBroadcaster
 	// TrustedProxyHops 用來取得來源 IP 記在 session 上（環境設定 HTTP.TrustedProxyHops）。
 	TrustedProxyHops int
 }
 
 // Module 是 identity 模組。
 type Module struct {
+	pool             db.Querier
 	tx               db.TxRunner
 	clock            clock.Clock
+	logger           *slog.Logger
+	broadcaster      SessionBroadcaster
+	sessions         *sessionCache
 	trustedProxyHops int
 }
 
 // New 建立模組。
 func New(d Deps) *Module {
-	return &Module{tx: d.Tx, clock: d.Clock, trustedProxyHops: d.TrustedProxyHops}
+	return &Module{
+		pool:             d.Pool,
+		tx:               d.Tx,
+		clock:            d.Clock,
+		logger:           d.Logger.With(slog.String("module", "identity")),
+		broadcaster:      d.Sessions,
+		sessions:         newSessionCache(sessionCacheCapacity, sessionCacheTTL),
+		trustedProxyHops: d.TrustedProxyHops,
+	}
 }

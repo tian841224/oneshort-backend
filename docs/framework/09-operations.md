@@ -62,7 +62,7 @@
 | 請求本文上限 | 1 MiB（`MaxBodyBytes`） | `internal/app/http.go` |
 | HTTP 監聽位址 | `:8080` | `internal/platform/config` |
 | 遊戲時區（所有「每日／每週」計算） | `Asia/Taipei` | `internal/kernel/gamecalendar` |
-| Session cookie `SameSite` | `Lax`（各環境前後端同站，見 [10 §5](10-deployment-environments.md#5-網域與-cookie)） | `internal/identity` |
+| Session cookie `SameSite` | `Lax`（各環境前後端同站，見 [10 §5](10-deployment-environments.md#5-網域與-cookie)） | `internal/platform/httpx`（`SetSessionCookie`） |
 | Telegram 指令使用的系統管理員帳號 | migration 建立的固定 UUID | `internal/moderation` |
 
 ## 2. 日誌（slog JSON）
