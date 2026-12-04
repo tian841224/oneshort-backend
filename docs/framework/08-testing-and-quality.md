@@ -7,7 +7,7 @@
 | 層 | 指令 | 依賴 | 什麼時候跑 |
 |---|---|---|---|
 | 單元測試 | `make test`（`go test ./...`） | 不需要資料庫、不碰網路；全部在數秒內跑完 | 日常開發隨時跑；CI 每次都跑 |
-| 整合測試 | `make test-integration`（`go test -race -tags integration ./...`） | 真的 PostgreSQL（`ONESHORT_TEST_POSTGRES_URL`，見 §3；Phase 2 起加 Redis） | 合併前在 CI（GitHub Actions 的 service container）完整跑；本機用 `make db-start` 後再跑 |
+| 整合測試 | `make test-integration`（`go test -race -tags integration ./...`） | 真的 PostgreSQL 與 Redis（`ONESHORT_TEST_POSTGRES_URL`、`ONESHORT_TEST_REDIS_URL`，見 §3） | 合併前在 CI（GitHub Actions 的 service container）完整跑；本機用 `make db-start` 後再跑 |
 
 整合測試檔開頭一律加 `//go:build integration`，所以不帶標籤的 `go test ./...` 只會跑單元測試，不需要另外用 `-short` 區隔。
 
@@ -19,7 +19,7 @@
 | app 整合測試 | 每個用例：成功、並發情境；以及只有真資料庫才測得到的行為（鎖、約束、交易隔離、`revision` 衝突） | 真的 PostgreSQL（`testkit.NewDB`），每個測試一個獨立資料庫 | `integration` |
 | store 整合測試 | 複雜查詢（列表篩選、分頁、歷史） | 同上 | `integration` |
 | HTTP 測試 | handler 轉換、存取等級、錯誤格式 | `httptest` + 真資料庫 + 完整組裝根，每模組少量；驗證狀態碼、header、回應 JSON 與錯誤碼 | `integration` |
-| 即時測試 | outbox → Redis → gateway → WebSocket 客戶端；撤銷訂閱 | 真的 PostgreSQL + Redis（Phase 2 加 `testkit.NewRedis`） | `integration` |
+| 即時測試 | outbox → Redis → gateway → WebSocket 客戶端；撤銷訂閱 | 真的 PostgreSQL + Redis（`testkit.NewRedis`） | `integration` |
 | E2E | 主要使用者旅程（建訪客 → 建隊 → 申請 → 審核 → 聊天 → 升級會員） | 前端 repo 的 Playwright 對新 API | 前端 repo |
 
 ## 2. 什麼可以用 fake、什麼不行
@@ -52,7 +52,7 @@
 | `testkit.NewClock()` | Phase 0 | 可手動推進的時鐘：`Set`、`Advance`；起點固定 `DefaultNow`（單元測試也用它取代 clock） |
 | `testkit.RequireCode(t, err, code)` | Phase 0 | 比對 `apperr` 錯誤碼 |
 | `testkit.RunConcurrently(n, fn)` | Phase 0 | 同時啟動 n 個 goroutine，回傳每個的錯誤 |
-| `testkit.NewRedis(t)` | Phase 2 | 用 `ONESHORT_TEST_REDIS_URL`，每個測試用不同 key prefix |
+| `testkit.NewRedis(t)` | Phase 1（1.1） | 用 `ONESHORT_TEST_REDIS_URL`；所有測試共用同一個 Redis，每個測試的 key 要帶隨機值（例如 UUID），不得清空整個 Redis |
 | `testkit.App(t)` | Phase 1 | 用測試資料庫組好所有模組，回傳各模組的 app service 與 API |
 | fixture 建構器 | Phase 1 起 | `fx.Member(t)`、`fx.Guest(t)`、`fx.Party(t, fx.WithKind(QUICK))`、`fx.Guild(t)`…；**只能**透過 app 用例建立資料，不直接寫 SQL，確保 fixture 一定合法 |
 

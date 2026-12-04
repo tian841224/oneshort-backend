@@ -1,6 +1,6 @@
 -- 用途：第一個資料庫 migration，建立平台基礎設施用的 platform schema。
 -- 什麼時候會用到：`make migrate`（或部署時的 migrate 步驟）會依檔名時間順序執行所有 migration。
--- 各業務模組之後會用自己的 migration 建立自己的 schema（docs/roadmap.md）。
+-- 各業務模組的 schema 由各自的 migration 建立。
 -- 約束命名規則：<資料表>_<欄位>_<pk|fk|uq|ck|ex|idx>（docs/framework/04 §5.4）。
 -- 下方 goose 的 Up 標記後面是升級時執行的 SQL，Down 標記後面是降版時執行的 SQL
 -- （註解裡不能再寫出完整的 goose 標記，否則 goose 會解析失敗）。

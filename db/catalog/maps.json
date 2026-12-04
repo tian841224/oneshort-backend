@@ -1,0 +1,6626 @@
+[
+  {
+    "id": 1001,
+    "game_map_id": null,
+    "code": "01001",
+    "region": "楓之島",
+    "name": "大菇菇",
+    "sort_order": 1001
+  },
+  {
+    "id": 1002,
+    "game_map_id": 10010,
+    "code": "01002",
+    "region": "楓之島",
+    "name": "小嫩寶",
+    "sort_order": 1002
+  },
+  {
+    "id": 1003,
+    "game_map_id": null,
+    "code": "01003",
+    "region": "楓之島",
+    "name": "冒險者修練場１",
+    "sort_order": 1003
+  },
+  {
+    "id": 1004,
+    "game_map_id": null,
+    "code": "01004",
+    "region": "楓之島",
+    "name": "冒險者修練場2",
+    "sort_order": 1004
+  },
+  {
+    "id": 1005,
+    "game_map_id": null,
+    "code": "01005",
+    "region": "楓之島",
+    "name": "冒險者修練場3",
+    "sort_order": 1005
+  },
+  {
+    "id": 1006,
+    "game_map_id": null,
+    "code": "01006",
+    "region": "楓之島",
+    "name": "冒險者修練場4",
+    "sort_order": 1006
+  },
+  {
+    "id": 1007,
+    "game_map_id": null,
+    "code": "01007",
+    "region": "楓之島",
+    "name": "冒險者修練場入口",
+    "sort_order": 1007
+  },
+  {
+    "id": 1008,
+    "game_map_id": 10013,
+    "code": "01008",
+    "region": "楓之島",
+    "name": "草叢狩獵場Ⅰ",
+    "sort_order": 1008
+  },
+  {
+    "id": 1009,
+    "game_map_id": 10014,
+    "code": "01009",
+    "region": "楓之島",
+    "name": "草叢狩獵場Ⅱ",
+    "sort_order": 1009
+  },
+  {
+    "id": 1010,
+    "game_map_id": null,
+    "code": "01010",
+    "region": "楓之島",
+    "name": "訓練所下層",
+    "sort_order": 1010
+  },
+  {
+    "id": 1011,
+    "game_map_id": null,
+    "code": "01011",
+    "region": "楓之島",
+    "name": "番茄園",
+    "sort_order": 1011
+  },
+  {
+    "id": 1012,
+    "game_map_id": 10017,
+    "code": "01012",
+    "region": "楓之島",
+    "name": "楓之港西郊平原",
+    "sort_order": 1012
+  },
+  {
+    "id": 1013,
+    "game_map_id": 10016,
+    "code": "01013",
+    "region": "楓之島",
+    "name": "嫩寶花園",
+    "sort_order": 1013
+  },
+  {
+    "id": 1014,
+    "game_map_id": 10005,
+    "code": "01014",
+    "region": "楓之島",
+    "name": "嫩寶狩獵場Ⅱ",
+    "sort_order": 1014
+  },
+  {
+    "id": 1015,
+    "game_map_id": 10006,
+    "code": "01015",
+    "region": "楓之島",
+    "name": "嫩寶狩獵場Ⅲ",
+    "sort_order": 1015
+  },
+  {
+    "id": 2001,
+    "game_map_id": null,
+    "code": "02001",
+    "region": "維多利亞",
+    "name": "三叉路",
+    "sort_order": 2001
+  },
+  {
+    "id": 2002,
+    "game_map_id": null,
+    "code": "02002",
+    "region": "維多利亞",
+    "name": "三號線2號車庫",
+    "sort_order": 2002
+  },
+  {
+    "id": 2003,
+    "game_map_id": null,
+    "code": "02003",
+    "region": "維多利亞",
+    "name": "三號線3號車庫",
+    "sort_order": 2003
+  },
+  {
+    "id": 2004,
+    "game_map_id": null,
+    "code": "02004",
+    "region": "維多利亞",
+    "name": "三號線一號地區B1",
+    "sort_order": 2004
+  },
+  {
+    "id": 2005,
+    "game_map_id": null,
+    "code": "02005",
+    "region": "維多利亞",
+    "name": "三號線一號地區B2",
+    "sort_order": 2005
+  },
+  {
+    "id": 2006,
+    "game_map_id": null,
+    "code": "02006",
+    "region": "維多利亞",
+    "name": "三號線三號地區B1",
+    "sort_order": 2006
+  },
+  {
+    "id": 2007,
+    "game_map_id": 101040300,
+    "code": "02007",
+    "region": "維多利亞",
+    "name": "大木林Ⅰ",
+    "sort_order": 2007
+  },
+  {
+    "id": 2008,
+    "game_map_id": 101040301,
+    "code": "02008",
+    "region": "維多利亞",
+    "name": "大木林Ⅱ",
+    "sort_order": 2008
+  },
+  {
+    "id": 2009,
+    "game_map_id": 101040302,
+    "code": "02009",
+    "region": "維多利亞",
+    "name": "大木林Ⅲ",
+    "sort_order": 2009
+  },
+  {
+    "id": 2010,
+    "game_map_id": null,
+    "code": "02010",
+    "region": "維多利亞",
+    "name": "弓箭手2轉考驗場",
+    "sort_order": 2010
+  },
+  {
+    "id": 2011,
+    "game_map_id": 100010100,
+    "code": "02011",
+    "region": "維多利亞",
+    "name": "弓箭手村西部小山",
+    "sort_order": 2011
+  },
+  {
+    "id": 2012,
+    "game_map_id": 100010000,
+    "code": "02012",
+    "region": "維多利亞",
+    "name": "弓箭手村西部森林",
+    "sort_order": 2012
+  },
+  {
+    "id": 2013,
+    "game_map_id": 100030000,
+    "code": "02013",
+    "region": "維多利亞",
+    "name": "弓箭手村東部小山",
+    "sort_order": 2013
+  },
+  {
+    "id": 2014,
+    "game_map_id": 100030100,
+    "code": "02014",
+    "region": "維多利亞",
+    "name": "弓箭手村東部草叢",
+    "sort_order": 2014
+  },
+  {
+    "id": 2015,
+    "game_map_id": 100040000,
+    "code": "02015",
+    "region": "維多利亞",
+    "name": "弓箭手村東部森林",
+    "sort_order": 2015
+  },
+  {
+    "id": 2016,
+    "game_map_id": null,
+    "code": "02016",
+    "region": "維多利亞",
+    "name": "弓箭手村迷宮入口",
+    "sort_order": 2016
+  },
+  {
+    "id": 2017,
+    "game_map_id": null,
+    "code": "02017",
+    "region": "維多利亞",
+    "name": "弓箭手修練場",
+    "sort_order": 2017
+  },
+  {
+    "id": 2018,
+    "game_map_id": null,
+    "code": "02018",
+    "region": "維多利亞",
+    "name": "弓箭手訓練場Ⅰ",
+    "sort_order": 2018
+  },
+  {
+    "id": 2019,
+    "game_map_id": null,
+    "code": "02019",
+    "region": "維多利亞",
+    "name": "弓箭手訓練場Ⅱ",
+    "sort_order": 2019
+  },
+  {
+    "id": 2020,
+    "game_map_id": null,
+    "code": "02020",
+    "region": "維多利亞",
+    "name": "弓箭手訓練場Ⅲ",
+    "sort_order": 2020
+  },
+  {
+    "id": 2021,
+    "game_map_id": 103020100,
+    "code": "02021",
+    "region": "維多利亞",
+    "name": "日落天空",
+    "sort_order": 2021
+  },
+  {
+    "id": 2022,
+    "game_map_id": 102050100,
+    "code": "02022",
+    "region": "維多利亞",
+    "name": "火焰之地Ⅰ",
+    "sort_order": 2022
+  },
+  {
+    "id": 2023,
+    "game_map_id": 102050101,
+    "code": "02023",
+    "region": "維多利亞",
+    "name": "火焰之地Ⅱ",
+    "sort_order": 2023
+  },
+  {
+    "id": 2024,
+    "game_map_id": 102050102,
+    "code": "02024",
+    "region": "維多利亞",
+    "name": "火焰之地Ⅲ",
+    "sort_order": 2024
+  },
+  {
+    "id": 2025,
+    "game_map_id": 102050103,
+    "code": "02025",
+    "region": "維多利亞",
+    "name": "火焰之地Ⅳ",
+    "sort_order": 2025
+  },
+  {
+    "id": 2026,
+    "game_map_id": 102050104,
+    "code": "02026",
+    "region": "維多利亞",
+    "name": "火焰之地Ⅴ",
+    "sort_order": 2026
+  },
+  {
+    "id": 2027,
+    "game_map_id": null,
+    "code": "02027",
+    "region": "維多利亞",
+    "name": "火獨眼獸洞穴I",
+    "sort_order": 2027
+  },
+  {
+    "id": 2028,
+    "game_map_id": null,
+    "code": "02028",
+    "region": "維多利亞",
+    "name": "火獨眼獸洞穴II",
+    "sort_order": 2028
+  },
+  {
+    "id": 2029,
+    "game_map_id": null,
+    "code": "02029",
+    "region": "維多利亞",
+    "name": "火獨眼獸洞穴III",
+    "sort_order": 2029
+  },
+  {
+    "id": 2030,
+    "game_map_id": null,
+    "code": "02030",
+    "region": "維多利亞",
+    "name": "火獨眼獸洞穴IV",
+    "sort_order": 2030
+  },
+  {
+    "id": 2031,
+    "game_map_id": 101050002,
+    "code": "02031",
+    "region": "維多利亞",
+    "name": "北部森林訓練場Ⅰ",
+    "sort_order": 2031
+  },
+  {
+    "id": 2032,
+    "game_map_id": 101050003,
+    "code": "02032",
+    "region": "維多利亞",
+    "name": "北部森林訓練場Ⅱ",
+    "sort_order": 2032
+  },
+  {
+    "id": 2033,
+    "game_map_id": 101050004,
+    "code": "02033",
+    "region": "維多利亞",
+    "name": "北部森林訓練場Ⅲ",
+    "sort_order": 2033
+  },
+  {
+    "id": 2034,
+    "game_map_id": 101050005,
+    "code": "02034",
+    "region": "維多利亞",
+    "name": "北部森林訓練場Ⅳ",
+    "sort_order": 2034
+  },
+  {
+    "id": 2035,
+    "game_map_id": 101050010,
+    "code": "02035",
+    "region": "維多利亞",
+    "name": "北部森林訓練場Ⅸ",
+    "sort_order": 2035
+  },
+  {
+    "id": 2036,
+    "game_map_id": 101050008,
+    "code": "02036",
+    "region": "維多利亞",
+    "name": "北部森林訓練場Ⅶ",
+    "sort_order": 2036
+  },
+  {
+    "id": 2037,
+    "game_map_id": 101050009,
+    "code": "02037",
+    "region": "維多利亞",
+    "name": "北部森林訓練場Ⅷ",
+    "sort_order": 2037
+  },
+  {
+    "id": 2038,
+    "game_map_id": null,
+    "code": "02038",
+    "region": "維多利亞",
+    "name": "巨人之林",
+    "sort_order": 2038
+  },
+  {
+    "id": 2039,
+    "game_map_id": null,
+    "code": "02039",
+    "region": "維多利亞",
+    "name": "石人寺院入口",
+    "sort_order": 2039
+  },
+  {
+    "id": 2040,
+    "game_map_id": null,
+    "code": "02040",
+    "region": "維多利亞",
+    "name": "石人寺院門外",
+    "sort_order": 2040
+  },
+  {
+    "id": 2041,
+    "game_map_id": null,
+    "code": "02041",
+    "region": "維多利亞",
+    "name": "石人寺院Ⅰ",
+    "sort_order": 2041
+  },
+  {
+    "id": 2042,
+    "game_map_id": null,
+    "code": "02042",
+    "region": "維多利亞",
+    "name": "石人寺院Ⅱ",
+    "sort_order": 2042
+  },
+  {
+    "id": 2043,
+    "game_map_id": null,
+    "code": "02043",
+    "region": "維多利亞",
+    "name": "石人寺院Ⅲ",
+    "sort_order": 2043
+  },
+  {
+    "id": 2044,
+    "game_map_id": null,
+    "code": "02044",
+    "region": "維多利亞",
+    "name": "石人寺院Ⅳ",
+    "sort_order": 2044
+  },
+  {
+    "id": 2045,
+    "game_map_id": null,
+    "code": "02045",
+    "region": "維多利亞",
+    "name": "冰冷的搖籃",
+    "sort_order": 2045
+  },
+  {
+    "id": 2046,
+    "game_map_id": null,
+    "code": "02046",
+    "region": "維多利亞",
+    "name": "冰獨眼獸洞穴Ⅰ",
+    "sort_order": 2046
+  },
+  {
+    "id": 2047,
+    "game_map_id": null,
+    "code": "02047",
+    "region": "維多利亞",
+    "name": "冰獨眼獸洞穴Ⅱ",
+    "sort_order": 2047
+  },
+  {
+    "id": 2048,
+    "game_map_id": null,
+    "code": "02048",
+    "region": "維多利亞",
+    "name": "危險的峽谷",
+    "sort_order": 2048
+  },
+  {
+    "id": 2049,
+    "game_map_id": 102040502,
+    "code": "02049",
+    "region": "維多利亞",
+    "name": "危險的峽谷Ⅱ",
+    "sort_order": 2049
+  },
+  {
+    "id": 2050,
+    "game_map_id": null,
+    "code": "02050",
+    "region": "維多利亞",
+    "name": "危險的黑鱷魚1",
+    "sort_order": 2050
+  },
+  {
+    "id": 2051,
+    "game_map_id": null,
+    "code": "02051",
+    "region": "維多利亞",
+    "name": "地鐵一號線[地區01]",
+    "sort_order": 2051
+  },
+  {
+    "id": 2052,
+    "game_map_id": null,
+    "code": "02052",
+    "region": "維多利亞",
+    "name": "地鐵一號線[地區02]",
+    "sort_order": 2052
+  },
+  {
+    "id": 2053,
+    "game_map_id": null,
+    "code": "02053",
+    "region": "維多利亞",
+    "name": "地鐵一號線[地區03]",
+    "sort_order": 2053
+  },
+  {
+    "id": 2054,
+    "game_map_id": null,
+    "code": "02054",
+    "region": "維多利亞",
+    "name": "地鐵一號線[地區04]",
+    "sort_order": 2054
+  },
+  {
+    "id": 2055,
+    "game_map_id": null,
+    "code": "02055",
+    "region": "維多利亞",
+    "name": "地鐵二號線[01]",
+    "sort_order": 2055
+  },
+  {
+    "id": 2056,
+    "game_map_id": null,
+    "code": "02056",
+    "region": "維多利亞",
+    "name": "地鐵二號線[地區02]",
+    "sort_order": 2056
+  },
+  {
+    "id": 2057,
+    "game_map_id": null,
+    "code": "02057",
+    "region": "維多利亞",
+    "name": "地鐵二號線[地區03]",
+    "sort_order": 2057
+  },
+  {
+    "id": 2058,
+    "game_map_id": null,
+    "code": "02058",
+    "region": "維多利亞",
+    "name": "寺院入口",
+    "sort_order": 2058
+  },
+  {
+    "id": 2059,
+    "game_map_id": null,
+    "code": "02059",
+    "region": "維多利亞",
+    "name": "寺院通道Ⅰ",
+    "sort_order": 2059
+  },
+  {
+    "id": 2060,
+    "game_map_id": null,
+    "code": "02060",
+    "region": "維多利亞",
+    "name": "寺院通道Ⅱ",
+    "sort_order": 2060
+  },
+  {
+    "id": 2061,
+    "game_map_id": null,
+    "code": "02061",
+    "region": "維多利亞",
+    "name": "寺院通道Ⅲ",
+    "sort_order": 2061
+  },
+  {
+    "id": 2062,
+    "game_map_id": null,
+    "code": "02062",
+    "region": "維多利亞",
+    "name": "寺院通道Ⅳ",
+    "sort_order": 2062
+  },
+  {
+    "id": 2063,
+    "game_map_id": 102010100,
+    "code": "02063",
+    "region": "維多利亞",
+    "name": "西部岩山Ⅰ",
+    "sort_order": 2063
+  },
+  {
+    "id": 2064,
+    "game_map_id": 102010101,
+    "code": "02064",
+    "region": "維多利亞",
+    "name": "西部岩山Ⅱ",
+    "sort_order": 2064
+  },
+  {
+    "id": 2065,
+    "game_map_id": 102010102,
+    "code": "02065",
+    "region": "維多利亞",
+    "name": "西部岩山Ⅲ",
+    "sort_order": 2065
+  },
+  {
+    "id": 2066,
+    "game_map_id": 102010103,
+    "code": "02066",
+    "region": "維多利亞",
+    "name": "西部岩山Ⅳ",
+    "sort_order": 2066
+  },
+  {
+    "id": 2067,
+    "game_map_id": 101030400,
+    "code": "02067",
+    "region": "維多利亞",
+    "name": "巫婆森林Ⅰ",
+    "sort_order": 2067
+  },
+  {
+    "id": 2068,
+    "game_map_id": 101030500,
+    "code": "02068",
+    "region": "維多利亞",
+    "name": "巫婆森林Ⅱ",
+    "sort_order": 2068
+  },
+  {
+    "id": 2069,
+    "game_map_id": null,
+    "code": "02069",
+    "region": "維多利亞",
+    "name": "忍耐之林（四層）",
+    "sort_order": 2069
+  },
+  {
+    "id": 2070,
+    "game_map_id": null,
+    "code": "02070",
+    "region": "維多利亞",
+    "name": "沉睡森林（五層）",
+    "sort_order": 2070
+  },
+  {
+    "id": 2071,
+    "game_map_id": 102050000,
+    "code": "02071",
+    "region": "維多利亞",
+    "name": "岩石路Ⅰ",
+    "sort_order": 2071
+  },
+  {
+    "id": 2072,
+    "game_map_id": 102050001,
+    "code": "02072",
+    "region": "維多利亞",
+    "name": "岩石路Ⅱ",
+    "sort_order": 2072
+  },
+  {
+    "id": 2073,
+    "game_map_id": 102050002,
+    "code": "02073",
+    "region": "維多利亞",
+    "name": "岩石路Ⅲ",
+    "sort_order": 2073
+  },
+  {
+    "id": 2074,
+    "game_map_id": 102040100,
+    "code": "02074",
+    "region": "維多利亞",
+    "name": "東方岩石山Ⅰ",
+    "sort_order": 2074
+  },
+  {
+    "id": 2075,
+    "game_map_id": 102040101,
+    "code": "02075",
+    "region": "維多利亞",
+    "name": "東方岩石山Ⅱ",
+    "sort_order": 2075
+  },
+  {
+    "id": 2076,
+    "game_map_id": 102040102,
+    "code": "02076",
+    "region": "維多利亞",
+    "name": "東方岩石山Ⅲ",
+    "sort_order": 2076
+  },
+  {
+    "id": 2077,
+    "game_map_id": 102040103,
+    "code": "02077",
+    "region": "維多利亞",
+    "name": "東方岩石山Ⅳ",
+    "sort_order": 2077
+  },
+  {
+    "id": 2078,
+    "game_map_id": 102040104,
+    "code": "02078",
+    "region": "維多利亞",
+    "name": "東方岩石山Ⅴ",
+    "sort_order": 2078
+  },
+  {
+    "id": 2079,
+    "game_map_id": 102040105,
+    "code": "02079",
+    "region": "維多利亞",
+    "name": "東方岩石山Ⅵ",
+    "sort_order": 2079
+  },
+  {
+    "id": 2080,
+    "game_map_id": 102040106,
+    "code": "02080",
+    "region": "維多利亞",
+    "name": "東方岩石山Ⅶ",
+    "sort_order": 2080
+  },
+  {
+    "id": 2081,
+    "game_map_id": 103040000,
+    "code": "02081",
+    "region": "維多利亞",
+    "name": "沼澤地Ⅰ",
+    "sort_order": 2081
+  },
+  {
+    "id": 2082,
+    "game_map_id": 103040001,
+    "code": "02082",
+    "region": "維多利亞",
+    "name": "沼澤地Ⅱ",
+    "sort_order": 2082
+  },
+  {
+    "id": 2083,
+    "game_map_id": 103040002,
+    "code": "02083",
+    "region": "維多利亞",
+    "name": "沼澤地Ⅲ",
+    "sort_order": 2083
+  },
+  {
+    "id": 2084,
+    "game_map_id": null,
+    "code": "02084",
+    "region": "維多利亞",
+    "name": "法師2轉考驗場",
+    "sort_order": 2084
+  },
+  {
+    "id": 2085,
+    "game_map_id": null,
+    "code": "02085",
+    "region": "維多利亞",
+    "name": "肥肥海岸",
+    "sort_order": 2085
+  },
+  {
+    "id": 2086,
+    "game_map_id": 120000500,
+    "code": "02086",
+    "region": "維多利亞",
+    "name": "前往碼頭的路",
+    "sort_order": 2086
+  },
+  {
+    "id": 2087,
+    "game_map_id": 102020000,
+    "code": "02087",
+    "region": "維多利亞",
+    "name": "勇士之村西部",
+    "sort_order": 2087
+  },
+  {
+    "id": 2088,
+    "game_map_id": 102030000,
+    "code": "02088",
+    "region": "維多利亞",
+    "name": "勇士之村東入口",
+    "sort_order": 2088
+  },
+  {
+    "id": 2089,
+    "game_map_id": 102030200,
+    "code": "02089",
+    "region": "維多利亞",
+    "name": "勇士之村東部",
+    "sort_order": 2089
+  },
+  {
+    "id": 2090,
+    "game_map_id": 102040600,
+    "code": "02090",
+    "region": "維多利亞",
+    "name": "勇士之村迷宮入口",
+    "sort_order": 2090
+  },
+  {
+    "id": 2091,
+    "game_map_id": null,
+    "code": "02091",
+    "region": "維多利亞",
+    "name": "勇士村西入口",
+    "sort_order": 2091
+  },
+  {
+    "id": 2092,
+    "game_map_id": null,
+    "code": "02092",
+    "region": "維多利亞",
+    "name": "南部森林訓練場Ⅰ",
+    "sort_order": 2092
+  },
+  {
+    "id": 2093,
+    "game_map_id": null,
+    "code": "02093",
+    "region": "維多利亞",
+    "name": "南部森林訓練場Ⅱ",
+    "sort_order": 2093
+  },
+  {
+    "id": 2094,
+    "game_map_id": null,
+    "code": "02094",
+    "region": "維多利亞",
+    "name": "南部森林訓練場Ⅲ",
+    "sort_order": 2094
+  },
+  {
+    "id": 2095,
+    "game_map_id": 102040500,
+    "code": "02095",
+    "region": "維多利亞",
+    "name": "幽深的峽谷Ⅰ",
+    "sort_order": 2095
+  },
+  {
+    "id": 2096,
+    "game_map_id": 102040503,
+    "code": "02096",
+    "region": "維多利亞",
+    "name": "幽深的峽谷Ⅱ",
+    "sort_order": 2096
+  },
+  {
+    "id": 2097,
+    "game_map_id": null,
+    "code": "02097",
+    "region": "維多利亞",
+    "name": "幽深峽谷Ⅲ",
+    "sort_order": 2097
+  },
+  {
+    "id": 2098,
+    "game_map_id": null,
+    "code": "02098",
+    "region": "維多利亞",
+    "name": "幽深螞蟻洞Ⅰ",
+    "sort_order": 2098
+  },
+  {
+    "id": 2099,
+    "game_map_id": null,
+    "code": "02099",
+    "region": "維多利亞",
+    "name": "幽深螞蟻洞Ⅱ",
+    "sort_order": 2099
+  },
+  {
+    "id": 2100,
+    "game_map_id": null,
+    "code": "02100",
+    "region": "維多利亞",
+    "name": "英雄的記憶",
+    "sort_order": 2100
+  },
+  {
+    "id": 2101,
+    "game_map_id": null,
+    "code": "02101",
+    "region": "維多利亞",
+    "name": "海岸狩獵場",
+    "sort_order": 2101
+  },
+  {
+    "id": 2102,
+    "game_map_id": null,
+    "code": "02102",
+    "region": "維多利亞",
+    "name": "海岸草叢Ⅰ",
+    "sort_order": 2102
+  },
+  {
+    "id": 2103,
+    "game_map_id": null,
+    "code": "02103",
+    "region": "維多利亞",
+    "name": "海岸草叢Ⅱ",
+    "sort_order": 2103
+  },
+  {
+    "id": 2104,
+    "game_map_id": null,
+    "code": "02104",
+    "region": "維多利亞",
+    "name": "海岸草叢Ⅲ",
+    "sort_order": 2104
+  },
+  {
+    "id": 2105,
+    "game_map_id": null,
+    "code": "02105",
+    "region": "維多利亞",
+    "name": "海盜修練場",
+    "sort_order": 2105
+  },
+  {
+    "id": 2106,
+    "game_map_id": null,
+    "code": "02106",
+    "region": "維多利亞",
+    "name": "迷宮通道",
+    "sort_order": 2106
+  },
+  {
+    "id": 2107,
+    "game_map_id": null,
+    "code": "02107",
+    "region": "維多利亞",
+    "name": "異界I",
+    "sort_order": 2107
+  },
+  {
+    "id": 2108,
+    "game_map_id": null,
+    "code": "02108",
+    "region": "維多利亞",
+    "name": "異界II",
+    "sort_order": 2108
+  },
+  {
+    "id": 2109,
+    "game_map_id": null,
+    "code": "02109",
+    "region": "維多利亞",
+    "name": "異界III",
+    "sort_order": 2109
+  },
+  {
+    "id": 2110,
+    "game_map_id": null,
+    "code": "02110",
+    "region": "維多利亞",
+    "name": "異界IV",
+    "sort_order": 2110
+  },
+  {
+    "id": 2111,
+    "game_map_id": null,
+    "code": "02111",
+    "region": "維多利亞",
+    "name": "第1軍營",
+    "sort_order": 2111
+  },
+  {
+    "id": 2112,
+    "game_map_id": null,
+    "code": "02112",
+    "region": "維多利亞",
+    "name": "第2軍營",
+    "sort_order": 2112
+  },
+  {
+    "id": 2113,
+    "game_map_id": null,
+    "code": "02113",
+    "region": "維多利亞",
+    "name": "第3軍營",
+    "sort_order": 2113
+  },
+  {
+    "id": 2114,
+    "game_map_id": null,
+    "code": "02114",
+    "region": "維多利亞",
+    "name": "組隊訓練場<1階段>",
+    "sort_order": 2114
+  },
+  {
+    "id": 2115,
+    "game_map_id": null,
+    "code": "02115",
+    "region": "維多利亞",
+    "name": "組隊訓練場<最後階段>",
+    "sort_order": 2115
+  },
+  {
+    "id": 2116,
+    "game_map_id": null,
+    "code": "02116",
+    "region": "維多利亞",
+    "name": "組隊訓練場<獎金地點>",
+    "sort_order": 2116
+  },
+  {
+    "id": 2117,
+    "game_map_id": null,
+    "code": "02117",
+    "region": "維多利亞",
+    "name": "被詛咒的寺院",
+    "sort_order": 2117
+  },
+  {
+    "id": 2118,
+    "game_map_id": null,
+    "code": "02118",
+    "region": "維多利亞",
+    "name": "野外之地",
+    "sort_order": 2118
+  },
+  {
+    "id": 2119,
+    "game_map_id": 101020000,
+    "code": "02119",
+    "region": "維多利亞",
+    "name": "智慧森林",
+    "sort_order": 2119
+  },
+  {
+    "id": 2120,
+    "game_map_id": null,
+    "code": "02120",
+    "region": "維多利亞",
+    "name": "森林迷宮I",
+    "sort_order": 2120
+  },
+  {
+    "id": 2121,
+    "game_map_id": null,
+    "code": "02121",
+    "region": "維多利亞",
+    "name": "森林迷宮II",
+    "sort_order": 2121
+  },
+  {
+    "id": 2122,
+    "game_map_id": null,
+    "code": "02122",
+    "region": "維多利亞",
+    "name": "森林迷宮III",
+    "sort_order": 2122
+  },
+  {
+    "id": 2123,
+    "game_map_id": null,
+    "code": "02123",
+    "region": "維多利亞",
+    "name": "森林迷宮IV",
+    "sort_order": 2123
+  },
+  {
+    "id": 2124,
+    "game_map_id": null,
+    "code": "02124",
+    "region": "維多利亞",
+    "name": "森林迷宮V",
+    "sort_order": 2124
+  },
+  {
+    "id": 2125,
+    "game_map_id": 103040300,
+    "code": "02125",
+    "region": "維多利亞",
+    "name": "猴子沼澤地Ⅰ",
+    "sort_order": 2125
+  },
+  {
+    "id": 2126,
+    "game_map_id": 103040301,
+    "code": "02126",
+    "region": "維多利亞",
+    "name": "猴子沼澤地Ⅱ",
+    "sort_order": 2126
+  },
+  {
+    "id": 2127,
+    "game_map_id": 103040302,
+    "code": "02127",
+    "region": "維多利亞",
+    "name": "猴子沼澤地Ⅲ",
+    "sort_order": 2127
+  },
+  {
+    "id": 2128,
+    "game_map_id": 101030200,
+    "code": "02128",
+    "region": "維多利亞",
+    "name": "猴子迷宮I",
+    "sort_order": 2128
+  },
+  {
+    "id": 2129,
+    "game_map_id": 101030300,
+    "code": "02129",
+    "region": "維多利亞",
+    "name": "猴子迷宮Ⅱ",
+    "sort_order": 2129
+  },
+  {
+    "id": 2130,
+    "game_map_id": 101030000,
+    "code": "02130",
+    "region": "維多利亞",
+    "name": "猴子森林I",
+    "sort_order": 2130
+  },
+  {
+    "id": 2131,
+    "game_map_id": 101030100,
+    "code": "02131",
+    "region": "維多利亞",
+    "name": "猴子森林Ⅱ",
+    "sort_order": 2131
+  },
+  {
+    "id": 2132,
+    "game_map_id": null,
+    "code": "02132",
+    "region": "維多利亞",
+    "name": "盜賊2轉考驗場",
+    "sort_order": 2132
+  },
+  {
+    "id": 2133,
+    "game_map_id": null,
+    "code": "02133",
+    "region": "維多利亞",
+    "name": "盜賊修練場",
+    "sort_order": 2133
+  },
+  {
+    "id": 2134,
+    "game_map_id": null,
+    "code": "02134",
+    "region": "維多利亞",
+    "name": "菇菇山",
+    "sort_order": 2134
+  },
+  {
+    "id": 2135,
+    "game_map_id": null,
+    "code": "02135",
+    "region": "維多利亞",
+    "name": "開往天空之城",
+    "sort_order": 2135
+  },
+  {
+    "id": 2136,
+    "game_map_id": null,
+    "code": "02136",
+    "region": "維多利亞",
+    "name": "雅典娜禁地<301號房>",
+    "sort_order": 2136
+  },
+  {
+    "id": 2137,
+    "game_map_id": null,
+    "code": "02137",
+    "region": "維多利亞",
+    "name": "雅典娜禁地<302號房>",
+    "sort_order": 2137
+  },
+  {
+    "id": 2138,
+    "game_map_id": null,
+    "code": "02138",
+    "region": "維多利亞",
+    "name": "雅典娜禁地<303號房>",
+    "sort_order": 2138
+  },
+  {
+    "id": 2139,
+    "game_map_id": null,
+    "code": "02139",
+    "region": "維多利亞",
+    "name": "雅典娜禁地<中央塔>",
+    "sort_order": 2139
+  },
+  {
+    "id": 2140,
+    "game_map_id": null,
+    "code": "02140",
+    "region": "維多利亞",
+    "name": "雅典娜禁地<倉庫>",
+    "sort_order": 2140
+  },
+  {
+    "id": 2141,
+    "game_map_id": null,
+    "code": "02141",
+    "region": "維多利亞",
+    "name": "雅典娜禁地<庭園>",
+    "sort_order": 2141
+  },
+  {
+    "id": 2142,
+    "game_map_id": null,
+    "code": "02142",
+    "region": "維多利亞",
+    "name": "雅典娜禁地<散步路>",
+    "sort_order": 2142
+  },
+  {
+    "id": 2143,
+    "game_map_id": null,
+    "code": "02143",
+    "region": "維多利亞",
+    "name": "雅典娜禁地<黑暗之室>",
+    "sort_order": 2143
+  },
+  {
+    "id": 2144,
+    "game_map_id": null,
+    "code": "02144",
+    "region": "維多利亞",
+    "name": "雅典娜禁地<監獄Ⅰ>",
+    "sort_order": 2144
+  },
+  {
+    "id": 2145,
+    "game_map_id": null,
+    "code": "02145",
+    "region": "維多利亞",
+    "name": "雅典娜禁地<監獄Ⅱ>",
+    "sort_order": 2145
+  },
+  {
+    "id": 2146,
+    "game_map_id": null,
+    "code": "02146",
+    "region": "維多利亞",
+    "name": "雅典娜禁地<監獄Ⅲ>",
+    "sort_order": 2146
+  },
+  {
+    "id": 2147,
+    "game_map_id": 102030100,
+    "code": "02147",
+    "region": "維多利亞",
+    "name": "黑肥肥領土",
+    "sort_order": 2147
+  },
+  {
+    "id": 2148,
+    "game_map_id": 102030300,
+    "code": "02148",
+    "region": "維多利亞",
+    "name": "黑肥肥領土Ⅱ",
+    "sort_order": 2148
+  },
+  {
+    "id": 2149,
+    "game_map_id": null,
+    "code": "02149",
+    "region": "維多利亞",
+    "name": "黑森林",
+    "sort_order": 2149
+  },
+  {
+    "id": 2150,
+    "game_map_id": null,
+    "code": "02150",
+    "region": "維多利亞",
+    "name": "黑森林西入口",
+    "sort_order": 2150
+  },
+  {
+    "id": 2151,
+    "game_map_id": null,
+    "code": "02151",
+    "region": "維多利亞",
+    "name": "黑森林沼澤",
+    "sort_order": 2151
+  },
+  {
+    "id": 2152,
+    "game_map_id": null,
+    "code": "02152",
+    "region": "維多利亞",
+    "name": "黑森林狩獵場I",
+    "sort_order": 2152
+  },
+  {
+    "id": 2153,
+    "game_map_id": null,
+    "code": "02153",
+    "region": "維多利亞",
+    "name": "黑森林狩獵場II",
+    "sort_order": 2153
+  },
+  {
+    "id": 2154,
+    "game_map_id": null,
+    "code": "02154",
+    "region": "維多利亞",
+    "name": "黑森林通道",
+    "sort_order": 2154
+  },
+  {
+    "id": 2155,
+    "game_map_id": null,
+    "code": "02155",
+    "region": "維多利亞",
+    "name": "黑暗通道",
+    "sort_order": 2155
+  },
+  {
+    "id": 2156,
+    "game_map_id": null,
+    "code": "02156",
+    "region": "維多利亞",
+    "name": "維多利亞港郊外",
+    "sort_order": 2156
+  },
+  {
+    "id": 2157,
+    "game_map_id": null,
+    "code": "02157",
+    "region": "維多利亞",
+    "name": "劍士2轉考驗場",
+    "sort_order": 2157
+  },
+  {
+    "id": 2158,
+    "game_map_id": null,
+    "code": "02158",
+    "region": "維多利亞",
+    "name": "劍士修練場",
+    "sort_order": 2158
+  },
+  {
+    "id": 2159,
+    "game_map_id": null,
+    "code": "02159",
+    "region": "維多利亞",
+    "name": "墮落城市工地入口",
+    "sort_order": 2159
+  },
+  {
+    "id": 2160,
+    "game_map_id": 103030100,
+    "code": "02160",
+    "region": "維多利亞",
+    "name": "墮落城市北方工地",
+    "sort_order": 2160
+  },
+  {
+    "id": 2161,
+    "game_map_id": 103000100,
+    "code": "02161",
+    "region": "維多利亞",
+    "name": "墮落城市森林I",
+    "sort_order": 2161
+  },
+  {
+    "id": 2162,
+    "game_map_id": 103000101,
+    "code": "02162",
+    "region": "維多利亞",
+    "name": "墮落城市森林II",
+    "sort_order": 2162
+  },
+  {
+    "id": 2163,
+    "game_map_id": 103000102,
+    "code": "02163",
+    "region": "維多利亞",
+    "name": "墮落城市森林III",
+    "sort_order": 2163
+  },
+  {
+    "id": 2164,
+    "game_map_id": null,
+    "code": "02164",
+    "region": "維多利亞",
+    "name": "蝙蝠洞",
+    "sort_order": 2164
+  },
+  {
+    "id": 2165,
+    "game_map_id": 101020001,
+    "code": "02165",
+    "region": "維多利亞",
+    "name": "樹林底層",
+    "sort_order": 2165
+  },
+  {
+    "id": 2166,
+    "game_map_id": 103010001,
+    "code": "02166",
+    "region": "維多利亞",
+    "name": "歷恩森林Ⅰ",
+    "sort_order": 2166
+  },
+  {
+    "id": 2167,
+    "game_map_id": 103010002,
+    "code": "02167",
+    "region": "維多利亞",
+    "name": "歷恩森林Ⅱ",
+    "sort_order": 2167
+  },
+  {
+    "id": 2168,
+    "game_map_id": 103010003,
+    "code": "02168",
+    "region": "維多利亞",
+    "name": "歷恩森林Ⅲ",
+    "sort_order": 2168
+  },
+  {
+    "id": 2169,
+    "game_map_id": null,
+    "code": "02169",
+    "region": "維多利亞",
+    "name": "螞蟻洞Ⅰ",
+    "sort_order": 2169
+  },
+  {
+    "id": 2170,
+    "game_map_id": null,
+    "code": "02170",
+    "region": "維多利亞",
+    "name": "螞蟻洞Ⅱ",
+    "sort_order": 2170
+  },
+  {
+    "id": 2171,
+    "game_map_id": null,
+    "code": "02171",
+    "region": "維多利亞",
+    "name": "螞蟻洞Ⅲ",
+    "sort_order": 2171
+  },
+  {
+    "id": 2172,
+    "game_map_id": null,
+    "code": "02172",
+    "region": "維多利亞",
+    "name": "螞蟻洞Ⅳ",
+    "sort_order": 2172
+  },
+  {
+    "id": 2173,
+    "game_map_id": null,
+    "code": "02173",
+    "region": "維多利亞",
+    "name": "螞蟻礦坑",
+    "sort_order": 2173
+  },
+  {
+    "id": 2174,
+    "game_map_id": null,
+    "code": "02174",
+    "region": "維多利亞",
+    "name": "遺跡之峭壁",
+    "sort_order": 2174
+  },
+  {
+    "id": 2175,
+    "game_map_id": 102040300,
+    "code": "02175",
+    "region": "維多利亞",
+    "name": "遺跡之墓Ⅰ",
+    "sort_order": 2175
+  },
+  {
+    "id": 2176,
+    "game_map_id": 102040301,
+    "code": "02176",
+    "region": "維多利亞",
+    "name": "遺跡之墓Ⅱ",
+    "sort_order": 2176
+  },
+  {
+    "id": 2177,
+    "game_map_id": 102040302,
+    "code": "02177",
+    "region": "維多利亞",
+    "name": "遺跡之墓Ⅲ",
+    "sort_order": 2177
+  },
+  {
+    "id": 2178,
+    "game_map_id": 102040303,
+    "code": "02178",
+    "region": "維多利亞",
+    "name": "遺跡之墓Ⅳ",
+    "sort_order": 2178
+  },
+  {
+    "id": 2179,
+    "game_map_id": 102040000,
+    "code": "02179",
+    "region": "維多利亞",
+    "name": "遺跡發掘地Ⅰ",
+    "sort_order": 2179
+  },
+  {
+    "id": 2180,
+    "game_map_id": 102040001,
+    "code": "02180",
+    "region": "維多利亞",
+    "name": "遺跡發掘地Ⅱ",
+    "sort_order": 2180
+  },
+  {
+    "id": 2181,
+    "game_map_id": 102040002,
+    "code": "02181",
+    "region": "維多利亞",
+    "name": "遺跡發掘地Ⅲ",
+    "sort_order": 2181
+  },
+  {
+    "id": 2182,
+    "game_map_id": null,
+    "code": "02182",
+    "region": "維多利亞",
+    "name": "鋼之肥肥公園Ⅰ",
+    "sort_order": 2182
+  },
+  {
+    "id": 2183,
+    "game_map_id": null,
+    "code": "02183",
+    "region": "維多利亞",
+    "name": "鋼之肥肥公園Ⅱ",
+    "sort_order": 2183
+  },
+  {
+    "id": 2184,
+    "game_map_id": null,
+    "code": "02184",
+    "region": "維多利亞",
+    "name": "鋼之肥肥公園Ⅲ",
+    "sort_order": 2184
+  },
+  {
+    "id": 2185,
+    "game_map_id": null,
+    "code": "02185",
+    "region": "維多利亞",
+    "name": "龍穴",
+    "sort_order": 2185
+  },
+  {
+    "id": 2186,
+    "game_map_id": null,
+    "code": "02186",
+    "region": "維多利亞",
+    "name": "龍族之地",
+    "sort_order": 2186
+  },
+  {
+    "id": 2187,
+    "game_map_id": null,
+    "code": "02187",
+    "region": "維多利亞",
+    "name": "龍族之巢",
+    "sort_order": 2187
+  },
+  {
+    "id": 2188,
+    "game_map_id": null,
+    "code": "02188",
+    "region": "維多利亞",
+    "name": "龍族狩獵場",
+    "sort_order": 2188
+  },
+  {
+    "id": 2189,
+    "game_map_id": 100030200,
+    "code": "02189",
+    "region": "維多利亞",
+    "name": "藍菇菇樹林",
+    "sort_order": 2189
+  },
+  {
+    "id": 2190,
+    "game_map_id": 103040700,
+    "code": "02190",
+    "region": "維多利亞",
+    "name": "轉乘區",
+    "sort_order": 2190
+  },
+  {
+    "id": 2191,
+    "game_map_id": null,
+    "code": "02191",
+    "region": "維多利亞",
+    "name": "蘑菇王之墓",
+    "sort_order": 2191
+  },
+  {
+    "id": 2192,
+    "game_map_id": null,
+    "code": "02192",
+    "region": "維多利亞",
+    "name": "魔法森林北郊",
+    "sort_order": 2192
+  },
+  {
+    "id": 2193,
+    "game_map_id": null,
+    "code": "02193",
+    "region": "維多利亞",
+    "name": "魔法森林北部",
+    "sort_order": 2193
+  },
+  {
+    "id": 2194,
+    "game_map_id": null,
+    "code": "02194",
+    "region": "維多利亞",
+    "name": "魔法森林南郊",
+    "sort_order": 2194
+  },
+  {
+    "id": 2195,
+    "game_map_id": null,
+    "code": "02195",
+    "region": "維多利亞",
+    "name": "魔法森林南部",
+    "sort_order": 2195
+  },
+  {
+    "id": 2196,
+    "game_map_id": null,
+    "code": "02196",
+    "region": "維多利亞",
+    "name": "魔龍領土",
+    "sort_order": 2196
+  },
+  {
+    "id": 2197,
+    "game_map_id": null,
+    "code": "02197",
+    "region": "維多利亞",
+    "name": "鱷魚潭Ⅰ",
+    "sort_order": 2197
+  },
+  {
+    "id": 2198,
+    "game_map_id": null,
+    "code": "02198",
+    "region": "維多利亞",
+    "name": "鱷魚潭Ⅱ",
+    "sort_order": 2198
+  },
+  {
+    "id": 3001,
+    "game_map_id": 120000300,
+    "code": "03001",
+    "region": "黃金海岸",
+    "name": "青螃蟹海灘I",
+    "sort_order": 3001
+  },
+  {
+    "id": 3002,
+    "game_map_id": 120000301,
+    "code": "03002",
+    "region": "黃金海岸",
+    "name": "青螃蟹海灘II",
+    "sort_order": 3002
+  },
+  {
+    "id": 3003,
+    "game_map_id": 120000200,
+    "code": "03003",
+    "region": "黃金海岸",
+    "name": "紅螃蟹海灘Ⅰ",
+    "sort_order": 3003
+  },
+  {
+    "id": 3004,
+    "game_map_id": 120000201,
+    "code": "03004",
+    "region": "黃金海岸",
+    "name": "紅螃蟹海灘II",
+    "sort_order": 3004
+  },
+  {
+    "id": 3005,
+    "game_map_id": 120000400,
+    "code": "03005",
+    "region": "黃金海岸",
+    "name": "海龜沙灘",
+    "sort_order": 3005
+  },
+  {
+    "id": 3006,
+    "game_map_id": 120000100,
+    "code": "03006",
+    "region": "黃金海岸",
+    "name": "熱帶沙灘",
+    "sort_order": 3006
+  },
+  {
+    "id": 4001,
+    "game_map_id": null,
+    "code": "04001",
+    "region": "艾靈森林",
+    "name": "中毒的森林",
+    "sort_order": 4001
+  },
+  {
+    "id": 4002,
+    "game_map_id": null,
+    "code": "04002",
+    "region": "艾靈森林",
+    "name": "石山入口",
+    "sort_order": 4002
+  },
+  {
+    "id": 4003,
+    "game_map_id": null,
+    "code": "04003",
+    "region": "艾靈森林",
+    "name": "初入森林",
+    "sort_order": 4003
+  },
+  {
+    "id": 4004,
+    "game_map_id": null,
+    "code": "04004",
+    "region": "艾靈森林",
+    "name": "岩石山洞穴",
+    "sort_order": 4004
+  },
+  {
+    "id": 4005,
+    "game_map_id": null,
+    "code": "04005",
+    "region": "艾靈森林",
+    "name": "岩石地城入口",
+    "sort_order": 4005
+  },
+  {
+    "id": 4006,
+    "game_map_id": null,
+    "code": "04006",
+    "region": "艾靈森林",
+    "name": "洞穴深處",
+    "sort_order": 4006
+  },
+  {
+    "id": 4007,
+    "game_map_id": null,
+    "code": "04007",
+    "region": "艾靈森林",
+    "name": "苔蘚西部森林1",
+    "sort_order": 4007
+  },
+  {
+    "id": 4008,
+    "game_map_id": null,
+    "code": "04008",
+    "region": "艾靈森林",
+    "name": "苔蘚西部森林2",
+    "sort_order": 4008
+  },
+  {
+    "id": 4009,
+    "game_map_id": null,
+    "code": "04009",
+    "region": "艾靈森林",
+    "name": "苔蘚東部森林1",
+    "sort_order": 4009
+  },
+  {
+    "id": 4010,
+    "game_map_id": null,
+    "code": "04010",
+    "region": "艾靈森林",
+    "name": "苔蘚南部森林1",
+    "sort_order": 4010
+  },
+  {
+    "id": 4011,
+    "game_map_id": null,
+    "code": "04011",
+    "region": "艾靈森林",
+    "name": "苔蘚南部森林2",
+    "sort_order": 4011
+  },
+  {
+    "id": 4012,
+    "game_map_id": null,
+    "code": "04012",
+    "region": "艾靈森林",
+    "name": "苔蘚森林入口",
+    "sort_order": 4012
+  },
+  {
+    "id": 4013,
+    "game_map_id": null,
+    "code": "04013",
+    "region": "艾靈森林",
+    "name": "苔蘚森林小徑",
+    "sort_order": 4013
+  },
+  {
+    "id": 4014,
+    "game_map_id": null,
+    "code": "04014",
+    "region": "艾靈森林",
+    "name": "蝴蝶精的森林1",
+    "sort_order": 4014
+  },
+  {
+    "id": 4015,
+    "game_map_id": null,
+    "code": "04015",
+    "region": "艾靈森林",
+    "name": "蝴蝶精的森林2",
+    "sort_order": 4015
+  },
+  {
+    "id": 4016,
+    "game_map_id": null,
+    "code": "04016",
+    "region": "艾靈森林",
+    "name": "變質的森林",
+    "sort_order": 4016
+  },
+  {
+    "id": 5001,
+    "game_map_id": null,
+    "code": "05001",
+    "region": "天空之城",
+    "name": "天空之城塔<10層>",
+    "sort_order": 5001
+  },
+  {
+    "id": 5002,
+    "game_map_id": null,
+    "code": "05002",
+    "region": "天空之城",
+    "name": "天空之城塔<11層>",
+    "sort_order": 5002
+  },
+  {
+    "id": 5003,
+    "game_map_id": null,
+    "code": "05003",
+    "region": "天空之城",
+    "name": "天空之城塔<12層>",
+    "sort_order": 5003
+  },
+  {
+    "id": 5004,
+    "game_map_id": null,
+    "code": "05004",
+    "region": "天空之城",
+    "name": "天空之城塔<13層>",
+    "sort_order": 5004
+  },
+  {
+    "id": 5005,
+    "game_map_id": null,
+    "code": "05005",
+    "region": "天空之城",
+    "name": "天空之城塔<14層>",
+    "sort_order": 5005
+  },
+  {
+    "id": 5006,
+    "game_map_id": null,
+    "code": "05006",
+    "region": "天空之城",
+    "name": "天空之城塔<15層>",
+    "sort_order": 5006
+  },
+  {
+    "id": 5007,
+    "game_map_id": null,
+    "code": "05007",
+    "region": "天空之城",
+    "name": "天空之城塔<16層>",
+    "sort_order": 5007
+  },
+  {
+    "id": 5008,
+    "game_map_id": null,
+    "code": "05008",
+    "region": "天空之城",
+    "name": "天空之城塔<17層>",
+    "sort_order": 5008
+  },
+  {
+    "id": 5009,
+    "game_map_id": null,
+    "code": "05009",
+    "region": "天空之城",
+    "name": "天空之城塔<18層>",
+    "sort_order": 5009
+  },
+  {
+    "id": 5010,
+    "game_map_id": null,
+    "code": "05010",
+    "region": "天空之城",
+    "name": "天空之城塔<19層>",
+    "sort_order": 5010
+  },
+  {
+    "id": 5011,
+    "game_map_id": null,
+    "code": "05011",
+    "region": "天空之城",
+    "name": "天空之城塔<1層>",
+    "sort_order": 5011
+  },
+  {
+    "id": 5012,
+    "game_map_id": null,
+    "code": "05012",
+    "region": "天空之城",
+    "name": "天空之城塔<20層>",
+    "sort_order": 5012
+  },
+  {
+    "id": 5013,
+    "game_map_id": null,
+    "code": "05013",
+    "region": "天空之城",
+    "name": "天空之城塔<2層>",
+    "sort_order": 5013
+  },
+  {
+    "id": 5014,
+    "game_map_id": null,
+    "code": "05014",
+    "region": "天空之城",
+    "name": "天空之城塔<3層>",
+    "sort_order": 5014
+  },
+  {
+    "id": 5015,
+    "game_map_id": null,
+    "code": "05015",
+    "region": "天空之城",
+    "name": "天空之城塔<4層>",
+    "sort_order": 5015
+  },
+  {
+    "id": 5016,
+    "game_map_id": null,
+    "code": "05016",
+    "region": "天空之城",
+    "name": "天空之城塔<5層>",
+    "sort_order": 5016
+  },
+  {
+    "id": 5017,
+    "game_map_id": null,
+    "code": "05017",
+    "region": "天空之城",
+    "name": "天空之城塔<6層>",
+    "sort_order": 5017
+  },
+  {
+    "id": 5018,
+    "game_map_id": null,
+    "code": "05018",
+    "region": "天空之城",
+    "name": "天空之城塔<7層>",
+    "sort_order": 5018
+  },
+  {
+    "id": 5019,
+    "game_map_id": null,
+    "code": "05019",
+    "region": "天空之城",
+    "name": "天空之城塔<8層>",
+    "sort_order": 5019
+  },
+  {
+    "id": 5020,
+    "game_map_id": null,
+    "code": "05020",
+    "region": "天空之城",
+    "name": "天空之城塔<9層>",
+    "sort_order": 5020
+  },
+  {
+    "id": 5021,
+    "game_map_id": 200080200,
+    "code": "05021",
+    "region": "天空之城",
+    "name": "天空之塔<地下2樓>",
+    "sort_order": 5021
+  },
+  {
+    "id": 5022,
+    "game_map_id": 200020700,
+    "code": "05022",
+    "region": "天空之城",
+    "name": "天空階梯 II",
+    "sort_order": 5022
+  },
+  {
+    "id": 5023,
+    "game_map_id": 200020600,
+    "code": "05023",
+    "region": "天空之城",
+    "name": "天空階梯Ⅰ",
+    "sort_order": 5023
+  },
+  {
+    "id": 5024,
+    "game_map_id": 200010900,
+    "code": "05024",
+    "region": "天空之城",
+    "name": "前往三色庭園的路",
+    "sort_order": 5024
+  },
+  {
+    "id": 5025,
+    "game_map_id": 200020100,
+    "code": "05025",
+    "region": "天空之城",
+    "name": "紅光庭園 II",
+    "sort_order": 5025
+  },
+  {
+    "id": 5026,
+    "game_map_id": 200020000,
+    "code": "05026",
+    "region": "天空之城",
+    "name": "紅光庭園Ⅰ",
+    "sort_order": 5026
+  },
+  {
+    "id": 5027,
+    "game_map_id": null,
+    "code": "05027",
+    "region": "天空之城",
+    "name": "散步路Ⅰ",
+    "sort_order": 5027
+  },
+  {
+    "id": 5028,
+    "game_map_id": 200010600,
+    "code": "05028",
+    "region": "天空之城",
+    "name": "散步路Ⅱ",
+    "sort_order": 5028
+  },
+  {
+    "id": 5029,
+    "game_map_id": 200010000,
+    "code": "05029",
+    "region": "天空之城",
+    "name": "雲彩公園Ⅰ",
+    "sort_order": 5029
+  },
+  {
+    "id": 5030,
+    "game_map_id": 200010100,
+    "code": "05030",
+    "region": "天空之城",
+    "name": "雲彩公園Ⅱ",
+    "sort_order": 5030
+  },
+  {
+    "id": 5031,
+    "game_map_id": 200010300,
+    "code": "05031",
+    "region": "天空之城",
+    "name": "雲彩公園Ⅲ",
+    "sort_order": 5031
+  },
+  {
+    "id": 5032,
+    "game_map_id": 200010400,
+    "code": "05032",
+    "region": "天空之城",
+    "name": "雲彩公園Ⅳ",
+    "sort_order": 5032
+  },
+  {
+    "id": 5033,
+    "game_map_id": 200010700,
+    "code": "05033",
+    "region": "天空之城",
+    "name": "雲彩公園Ⅴ",
+    "sort_order": 5033
+  },
+  {
+    "id": 5034,
+    "game_map_id": 200010800,
+    "code": "05034",
+    "region": "天空之城",
+    "name": "雲彩公園Ⅵ",
+    "sort_order": 5034
+  },
+  {
+    "id": 5035,
+    "game_map_id": 200020300,
+    "code": "05035",
+    "region": "天空之城",
+    "name": "黃光庭園 II",
+    "sort_order": 5035
+  },
+  {
+    "id": 5036,
+    "game_map_id": 200020200,
+    "code": "05036",
+    "region": "天空之城",
+    "name": "黃光庭園Ⅰ",
+    "sort_order": 5036
+  },
+  {
+    "id": 5037,
+    "game_map_id": 200030100,
+    "code": "05037",
+    "region": "天空之城",
+    "name": "黑光庭園 II",
+    "sort_order": 5037
+  },
+  {
+    "id": 5038,
+    "game_map_id": 200030000,
+    "code": "05038",
+    "region": "天空之城",
+    "name": "黑光庭園Ⅰ",
+    "sort_order": 5038
+  },
+  {
+    "id": 5039,
+    "game_map_id": null,
+    "code": "05039",
+    "region": "天空之城",
+    "name": "暗影花園",
+    "sort_order": 5039
+  },
+  {
+    "id": 5040,
+    "game_map_id": 200020500,
+    "code": "05040",
+    "region": "天空之城",
+    "name": "藍光庭園 II",
+    "sort_order": 5040
+  },
+  {
+    "id": 5041,
+    "game_map_id": 200020400,
+    "code": "05041",
+    "region": "天空之城",
+    "name": "藍光庭園Ⅰ",
+    "sort_order": 5041
+  },
+  {
+    "id": 6001,
+    "game_map_id": null,
+    "code": "06001",
+    "region": "冰原雪域",
+    "name": "亡者之林Ⅰ",
+    "sort_order": 6001
+  },
+  {
+    "id": 6002,
+    "game_map_id": null,
+    "code": "06002",
+    "region": "冰原雪域",
+    "name": "亡者之林Ⅱ",
+    "sort_order": 6002
+  },
+  {
+    "id": 6003,
+    "game_map_id": null,
+    "code": "06003",
+    "region": "冰原雪域",
+    "name": "亡者之林Ⅲ",
+    "sort_order": 6003
+  },
+  {
+    "id": 6004,
+    "game_map_id": null,
+    "code": "06004",
+    "region": "冰原雪域",
+    "name": "亡者之林Ⅳ",
+    "sort_order": 6004
+  },
+  {
+    "id": 6005,
+    "game_map_id": null,
+    "code": "06005",
+    "region": "冰原雪域",
+    "name": "火山通道",
+    "sort_order": 6005
+  },
+  {
+    "id": 6006,
+    "game_map_id": 211020200,
+    "code": "06006",
+    "region": "冰原雪域",
+    "name": "王冠之地",
+    "sort_order": 6006
+  },
+  {
+    "id": 6007,
+    "game_map_id": 211010000,
+    "code": "06007",
+    "region": "冰原雪域",
+    "name": "冰面Ⅰ",
+    "sort_order": 6007
+  },
+  {
+    "id": 6008,
+    "game_map_id": 211010100,
+    "code": "06008",
+    "region": "冰原雪域",
+    "name": "冰面Ⅱ",
+    "sort_order": 6008
+  },
+  {
+    "id": 6009,
+    "game_map_id": null,
+    "code": "06009",
+    "region": "冰原雪域",
+    "name": "冰雪山丘",
+    "sort_order": 6009
+  },
+  {
+    "id": 6010,
+    "game_map_id": 211040000,
+    "code": "06010",
+    "region": "冰原雪域",
+    "name": "冰雪峽谷Ⅰ",
+    "sort_order": 6010
+  },
+  {
+    "id": 6011,
+    "game_map_id": 211040300,
+    "code": "06011",
+    "region": "冰原雪域",
+    "name": "冰雪峽谷Ⅱ",
+    "sort_order": 6011
+  },
+  {
+    "id": 6012,
+    "game_map_id": null,
+    "code": "06012",
+    "region": "冰原雪域",
+    "name": "危險的絕壁",
+    "sort_order": 6012
+  },
+  {
+    "id": 6013,
+    "game_map_id": null,
+    "code": "06013",
+    "region": "冰原雪域",
+    "name": "尖銳的絕壁Ⅰ",
+    "sort_order": 6013
+  },
+  {
+    "id": 6014,
+    "game_map_id": null,
+    "code": "06014",
+    "region": "冰原雪域",
+    "name": "尖銳的絕壁Ⅱ",
+    "sort_order": 6014
+  },
+  {
+    "id": 6015,
+    "game_map_id": null,
+    "code": "06015",
+    "region": "冰原雪域",
+    "name": "狼的領土Ⅰ",
+    "sort_order": 6015
+  },
+  {
+    "id": 6016,
+    "game_map_id": null,
+    "code": "06016",
+    "region": "冰原雪域",
+    "name": "狼的領土Ⅱ",
+    "sort_order": 6016
+  },
+  {
+    "id": 6017,
+    "game_map_id": null,
+    "code": "06017",
+    "region": "冰原雪域",
+    "name": "狼的領土Ⅲ",
+    "sort_order": 6017
+  },
+  {
+    "id": 6018,
+    "game_map_id": null,
+    "code": "06018",
+    "region": "冰原雪域",
+    "name": "狼的領土Ⅳ",
+    "sort_order": 6018
+  },
+  {
+    "id": 6019,
+    "game_map_id": null,
+    "code": "06019",
+    "region": "冰原雪域",
+    "name": "狼的領土Ⅴ",
+    "sort_order": 6019
+  },
+  {
+    "id": 6020,
+    "game_map_id": 211040100,
+    "code": "06020",
+    "region": "冰原雪域",
+    "name": "雪人之谷",
+    "sort_order": 6020
+  },
+  {
+    "id": 6021,
+    "game_map_id": 211030000,
+    "code": "06021",
+    "region": "冰原雪域",
+    "name": "寒冰平原",
+    "sort_order": 6021
+  },
+  {
+    "id": 6022,
+    "game_map_id": 211020000,
+    "code": "06022",
+    "region": "冰原雪域",
+    "name": "結冰的平原Ⅰ",
+    "sort_order": 6022
+  },
+  {
+    "id": 6023,
+    "game_map_id": 211020100,
+    "code": "06023",
+    "region": "冰原雪域",
+    "name": "結冰的平原Ⅱ",
+    "sort_order": 6023
+  },
+  {
+    "id": 6024,
+    "game_map_id": 211041100,
+    "code": "06024",
+    "region": "冰原雪域",
+    "name": "試煉洞窟Ⅰ",
+    "sort_order": 6024
+  },
+  {
+    "id": 6025,
+    "game_map_id": 211041101,
+    "code": "06025",
+    "region": "冰原雪域",
+    "name": "試煉洞窟Ⅱ",
+    "sort_order": 6025
+  },
+  {
+    "id": 6026,
+    "game_map_id": 211041300,
+    "code": "06026",
+    "region": "冰原雪域",
+    "name": "試煉洞窟Ⅲ",
+    "sort_order": 6026
+  },
+  {
+    "id": 6027,
+    "game_map_id": 211040900,
+    "code": "06027",
+    "region": "冰原雪域",
+    "name": "廢棄礦坑Ⅰ",
+    "sort_order": 6027
+  },
+  {
+    "id": 6028,
+    "game_map_id": 211040901,
+    "code": "06028",
+    "region": "冰原雪域",
+    "name": "廢棄礦坑Ⅱ",
+    "sort_order": 6028
+  },
+  {
+    "id": 6029,
+    "game_map_id": 211040902,
+    "code": "06029",
+    "region": "冰原雪域",
+    "name": "廢棄礦坑Ⅲ",
+    "sort_order": 6029
+  },
+  {
+    "id": 6030,
+    "game_map_id": 211040903,
+    "code": "06030",
+    "region": "冰原雪域",
+    "name": "廢棄礦坑Ⅳ",
+    "sort_order": 6030
+  },
+  {
+    "id": 7001,
+    "game_map_id": 230041000,
+    "code": "07001",
+    "region": "水世界",
+    "name": "大魚峽谷",
+    "sort_order": 7001
+  },
+  {
+    "id": 7002,
+    "game_map_id": 230040300,
+    "code": "07002",
+    "region": "水世界",
+    "name": "水中峽谷",
+    "sort_order": 7002
+  },
+  {
+    "id": 7003,
+    "game_map_id": null,
+    "code": "07003",
+    "region": "水世界",
+    "name": "四角地帶",
+    "sort_order": 7003
+  },
+  {
+    "id": 7004,
+    "game_map_id": 230040500,
+    "code": "07004",
+    "region": "水世界",
+    "name": "企鵝遊樂場",
+    "sort_order": 7004
+  },
+  {
+    "id": 7005,
+    "game_map_id": 230050600,
+    "code": "07005",
+    "region": "水世界",
+    "name": "危險的洞穴",
+    "sort_order": 7005
+  },
+  {
+    "id": 7006,
+    "game_map_id": 230050300,
+    "code": "07006",
+    "region": "水世界",
+    "name": "危險海峽1",
+    "sort_order": 7006
+  },
+  {
+    "id": 7007,
+    "game_map_id": 230050400,
+    "code": "07007",
+    "region": "水世界",
+    "name": "危險海峽2",
+    "sort_order": 7007
+  },
+  {
+    "id": 7008,
+    "game_map_id": 230040000,
+    "code": "07008",
+    "region": "水世界",
+    "name": "西海岔道",
+    "sort_order": 7008
+  },
+  {
+    "id": 7009,
+    "game_map_id": 230040900,
+    "code": "07009",
+    "region": "水世界",
+    "name": "沙塔休息地",
+    "sort_order": 7009
+  },
+  {
+    "id": 7010,
+    "game_map_id": 230040100,
+    "code": "07010",
+    "region": "水世界",
+    "name": "貝殼山丘",
+    "sort_order": 7010
+  },
+  {
+    "id": 7011,
+    "game_map_id": 230050500,
+    "code": "07011",
+    "region": "水世界",
+    "name": "受難船的墓地",
+    "sort_order": 7011
+  },
+  {
+    "id": 7012,
+    "game_map_id": 230040600,
+    "code": "07012",
+    "region": "水世界",
+    "name": "東海岔道",
+    "sort_order": 7012
+  },
+  {
+    "id": 7013,
+    "game_map_id": 230040200,
+    "code": "07013",
+    "region": "水世界",
+    "name": "紅珊瑚之林",
+    "sort_order": 7013
+  },
+  {
+    "id": 7014,
+    "game_map_id": 230040400,
+    "code": "07014",
+    "region": "水世界",
+    "name": "海底出入口",
+    "sort_order": 7014
+  },
+  {
+    "id": 7015,
+    "game_map_id": 230050700,
+    "code": "07015",
+    "region": "水世界",
+    "name": "海怒斯洞穴",
+    "sort_order": 7015
+  },
+  {
+    "id": 7016,
+    "game_map_id": 230040700,
+    "code": "07016",
+    "region": "水世界",
+    "name": "海藻塔",
+    "sort_order": 7016
+  },
+  {
+    "id": 7017,
+    "game_map_id": 230020200,
+    "code": "07017",
+    "region": "水世界",
+    "name": "動物園",
+    "sort_order": 7017
+  },
+  {
+    "id": 7018,
+    "game_map_id": 230050100,
+    "code": "07018",
+    "region": "水世界",
+    "name": "深海峽谷 1",
+    "sort_order": 7018
+  },
+  {
+    "id": 7019,
+    "game_map_id": 230050200,
+    "code": "07019",
+    "region": "水世界",
+    "name": "深海峽谷 2",
+    "sort_order": 7019
+  },
+  {
+    "id": 7020,
+    "game_map_id": 230041200,
+    "code": "07020",
+    "region": "水世界",
+    "name": "魚兒休息地",
+    "sort_order": 7020
+  },
+  {
+    "id": 7021,
+    "game_map_id": 230041300,
+    "code": "07021",
+    "region": "水世界",
+    "name": "菇菇珊瑚地",
+    "sort_order": 7021
+  },
+  {
+    "id": 7022,
+    "game_map_id": 230041100,
+    "code": "07022",
+    "region": "水世界",
+    "name": "綠海藻之地",
+    "sort_order": 7022
+  },
+  {
+    "id": 7023,
+    "game_map_id": null,
+    "code": "07023",
+    "region": "水世界",
+    "name": "隱藏村落",
+    "sort_order": 7023
+  },
+  {
+    "id": 8001,
+    "game_map_id": 220050001,
+    "code": "08001",
+    "region": "玩具城",
+    "name": "天空露臺<1>",
+    "sort_order": 8001
+  },
+  {
+    "id": 8002,
+    "game_map_id": 220050002,
+    "code": "08002",
+    "region": "玩具城",
+    "name": "天空露臺<2>",
+    "sort_order": 8002
+  },
+  {
+    "id": 8003,
+    "game_map_id": 220050003,
+    "code": "08003",
+    "region": "玩具城",
+    "name": "天空露臺<3>",
+    "sort_order": 8003
+  },
+  {
+    "id": 8004,
+    "game_map_id": 220050004,
+    "code": "08004",
+    "region": "玩具城",
+    "name": "天空露臺<4>",
+    "sort_order": 8004
+  },
+  {
+    "id": 8005,
+    "game_map_id": 220050005,
+    "code": "08005",
+    "region": "玩具城",
+    "name": "天空露臺<5>",
+    "sort_order": 8005
+  },
+  {
+    "id": 8006,
+    "game_map_id": 220080100,
+    "code": "08006",
+    "region": "玩具城",
+    "name": "扭曲的時間之路<1>",
+    "sort_order": 8006
+  },
+  {
+    "id": 8007,
+    "game_map_id": 220080101,
+    "code": "08007",
+    "region": "玩具城",
+    "name": "扭曲的時間之路<2>",
+    "sort_order": 8007
+  },
+  {
+    "id": 8008,
+    "game_map_id": 220080102,
+    "code": "08008",
+    "region": "玩具城",
+    "name": "扭曲的時間之路<3>",
+    "sort_order": 8008
+  },
+  {
+    "id": 8009,
+    "game_map_id": 220080104,
+    "code": "08009",
+    "region": "玩具城",
+    "name": "扭曲的時間之路<4>",
+    "sort_order": 8009
+  },
+  {
+    "id": 8010,
+    "game_map_id": 220080106,
+    "code": "08010",
+    "region": "玩具城",
+    "name": "扭曲的迴廊",
+    "sort_order": 8010
+  },
+  {
+    "id": 8011,
+    "game_map_id": null,
+    "code": "08011",
+    "region": "玩具城",
+    "name": "玩具工廠<主工程A>",
+    "sort_order": 8011
+  },
+  {
+    "id": 8012,
+    "game_map_id": null,
+    "code": "08012",
+    "region": "玩具城",
+    "name": "玩具工廠<主工程B>",
+    "sort_order": 8012
+  },
+  {
+    "id": 8013,
+    "game_map_id": null,
+    "code": "08013",
+    "region": "玩具城",
+    "name": "玩具工廠<機械室>",
+    "sort_order": 8013
+  },
+  {
+    "id": 8014,
+    "game_map_id": null,
+    "code": "08014",
+    "region": "玩具城",
+    "name": "玩具工廠<A工程1>",
+    "sort_order": 8014
+  },
+  {
+    "id": 8015,
+    "game_map_id": null,
+    "code": "08015",
+    "region": "玩具城",
+    "name": "玩具工廠<A工程2>",
+    "sort_order": 8015
+  },
+  {
+    "id": 8016,
+    "game_map_id": null,
+    "code": "08016",
+    "region": "玩具城",
+    "name": "玩具工廠<A工程3>",
+    "sort_order": 8016
+  },
+  {
+    "id": 8017,
+    "game_map_id": null,
+    "code": "08017",
+    "region": "玩具城",
+    "name": "玩具工廠<A工程4>",
+    "sort_order": 8017
+  },
+  {
+    "id": 8018,
+    "game_map_id": null,
+    "code": "08018",
+    "region": "玩具城",
+    "name": "玩具工廠<A工程5>",
+    "sort_order": 8018
+  },
+  {
+    "id": 8019,
+    "game_map_id": null,
+    "code": "08019",
+    "region": "玩具城",
+    "name": "玩具工廠<B工程1>",
+    "sort_order": 8019
+  },
+  {
+    "id": 8020,
+    "game_map_id": null,
+    "code": "08020",
+    "region": "玩具城",
+    "name": "玩具工廠<B工程2>",
+    "sort_order": 8020
+  },
+  {
+    "id": 8021,
+    "game_map_id": null,
+    "code": "08021",
+    "region": "玩具城",
+    "name": "玩具工廠<B工程3>",
+    "sort_order": 8021
+  },
+  {
+    "id": 8022,
+    "game_map_id": null,
+    "code": "08022",
+    "region": "玩具城",
+    "name": "玩具工廠<B工程4>",
+    "sort_order": 8022
+  },
+  {
+    "id": 8023,
+    "game_map_id": 220080105,
+    "code": "08023",
+    "region": "玩具城",
+    "name": "糾結的時間",
+    "sort_order": 8023
+  },
+  {
+    "id": 8024,
+    "game_map_id": 220080100,
+    "code": "08024",
+    "region": "玩具城",
+    "name": "時間之路<1>",
+    "sort_order": 8024
+  },
+  {
+    "id": 8025,
+    "game_map_id": 220080101,
+    "code": "08025",
+    "region": "玩具城",
+    "name": "時間之路<2>",
+    "sort_order": 8025
+  },
+  {
+    "id": 8026,
+    "game_map_id": 220080102,
+    "code": "08026",
+    "region": "玩具城",
+    "name": "時間之路<3>",
+    "sort_order": 8026
+  },
+  {
+    "id": 8027,
+    "game_map_id": 220080103,
+    "code": "08027",
+    "region": "玩具城",
+    "name": "時間之路<4>",
+    "sort_order": 8027
+  },
+  {
+    "id": 8028,
+    "game_map_id": 220080000,
+    "code": "08028",
+    "region": "玩具城",
+    "name": "時間分岔道",
+    "sort_order": 8028
+  },
+  {
+    "id": 8029,
+    "game_map_id": null,
+    "code": "08029",
+    "region": "玩具城",
+    "name": "時間塔",
+    "sort_order": 8029
+  },
+  {
+    "id": 8030,
+    "game_map_id": 220080200,
+    "code": "08030",
+    "region": "玩具城",
+    "name": "時間漩渦",
+    "sort_order": 8030
+  },
+  {
+    "id": 8031,
+    "game_map_id": 220040001,
+    "code": "08031",
+    "region": "玩具城",
+    "name": "雲彩露臺<1>",
+    "sort_order": 8031
+  },
+  {
+    "id": 8032,
+    "game_map_id": 220040002,
+    "code": "08032",
+    "region": "玩具城",
+    "name": "雲彩露臺<2>",
+    "sort_order": 8032
+  },
+  {
+    "id": 8033,
+    "game_map_id": 220040003,
+    "code": "08033",
+    "region": "玩具城",
+    "name": "雲彩露臺<3>",
+    "sort_order": 8033
+  },
+  {
+    "id": 8034,
+    "game_map_id": 220040004,
+    "code": "08034",
+    "region": "玩具城",
+    "name": "雲彩露臺<4>",
+    "sort_order": 8034
+  },
+  {
+    "id": 8035,
+    "game_map_id": 220040005,
+    "code": "08035",
+    "region": "玩具城",
+    "name": "雲彩露臺<5>",
+    "sort_order": 8035
+  },
+  {
+    "id": 8036,
+    "game_map_id": null,
+    "code": "08036",
+    "region": "玩具城",
+    "name": "愛奧斯塔100樓",
+    "sort_order": 8036
+  },
+  {
+    "id": 8037,
+    "game_map_id": null,
+    "code": "08037",
+    "region": "玩具城",
+    "name": "愛奧斯塔10樓",
+    "sort_order": 8037
+  },
+  {
+    "id": 8038,
+    "game_map_id": null,
+    "code": "08038",
+    "region": "玩具城",
+    "name": "愛奧斯塔1樓",
+    "sort_order": 8038
+  },
+  {
+    "id": 8039,
+    "game_map_id": null,
+    "code": "08039",
+    "region": "玩具城",
+    "name": "愛奧斯塔21樓",
+    "sort_order": 8039
+  },
+  {
+    "id": 8040,
+    "game_map_id": null,
+    "code": "08040",
+    "region": "玩具城",
+    "name": "愛奧斯塔22樓",
+    "sort_order": 8040
+  },
+  {
+    "id": 8041,
+    "game_map_id": null,
+    "code": "08041",
+    "region": "玩具城",
+    "name": "愛奧斯塔23樓",
+    "sort_order": 8041
+  },
+  {
+    "id": 8042,
+    "game_map_id": null,
+    "code": "08042",
+    "region": "玩具城",
+    "name": "愛奧斯塔24樓",
+    "sort_order": 8042
+  },
+  {
+    "id": 8043,
+    "game_map_id": null,
+    "code": "08043",
+    "region": "玩具城",
+    "name": "愛奧斯塔25樓",
+    "sort_order": 8043
+  },
+  {
+    "id": 8044,
+    "game_map_id": null,
+    "code": "08044",
+    "region": "玩具城",
+    "name": "愛奧斯塔2樓",
+    "sort_order": 8044
+  },
+  {
+    "id": 8045,
+    "game_map_id": null,
+    "code": "08045",
+    "region": "玩具城",
+    "name": "愛奧斯塔3樓",
+    "sort_order": 8045
+  },
+  {
+    "id": 8046,
+    "game_map_id": null,
+    "code": "08046",
+    "region": "玩具城",
+    "name": "愛奧斯塔41樓",
+    "sort_order": 8046
+  },
+  {
+    "id": 8047,
+    "game_map_id": null,
+    "code": "08047",
+    "region": "玩具城",
+    "name": "愛奧斯塔42樓",
+    "sort_order": 8047
+  },
+  {
+    "id": 8048,
+    "game_map_id": null,
+    "code": "08048",
+    "region": "玩具城",
+    "name": "愛奧斯塔43樓",
+    "sort_order": 8048
+  },
+  {
+    "id": 8049,
+    "game_map_id": null,
+    "code": "08049",
+    "region": "玩具城",
+    "name": "愛奧斯塔44樓",
+    "sort_order": 8049
+  },
+  {
+    "id": 8050,
+    "game_map_id": null,
+    "code": "08050",
+    "region": "玩具城",
+    "name": "愛奧斯塔45樓",
+    "sort_order": 8050
+  },
+  {
+    "id": 8051,
+    "game_map_id": null,
+    "code": "08051",
+    "region": "玩具城",
+    "name": "愛奧斯塔4樓",
+    "sort_order": 8051
+  },
+  {
+    "id": 8052,
+    "game_map_id": null,
+    "code": "08052",
+    "region": "玩具城",
+    "name": "愛奧斯塔56樓",
+    "sort_order": 8052
+  },
+  {
+    "id": 8053,
+    "game_map_id": null,
+    "code": "08053",
+    "region": "玩具城",
+    "name": "愛奧斯塔57樓",
+    "sort_order": 8053
+  },
+  {
+    "id": 8054,
+    "game_map_id": null,
+    "code": "08054",
+    "region": "玩具城",
+    "name": "愛奧斯塔58樓",
+    "sort_order": 8054
+  },
+  {
+    "id": 8055,
+    "game_map_id": null,
+    "code": "08055",
+    "region": "玩具城",
+    "name": "愛奧斯塔59樓",
+    "sort_order": 8055
+  },
+  {
+    "id": 8056,
+    "game_map_id": null,
+    "code": "08056",
+    "region": "玩具城",
+    "name": "愛奧斯塔5樓",
+    "sort_order": 8056
+  },
+  {
+    "id": 8057,
+    "game_map_id": null,
+    "code": "08057",
+    "region": "玩具城",
+    "name": "愛奧斯塔60樓",
+    "sort_order": 8057
+  },
+  {
+    "id": 8058,
+    "game_map_id": null,
+    "code": "08058",
+    "region": "玩具城",
+    "name": "愛奧斯塔6樓",
+    "sort_order": 8058
+  },
+  {
+    "id": 8059,
+    "game_map_id": null,
+    "code": "08059",
+    "region": "玩具城",
+    "name": "愛奧斯塔71樓",
+    "sort_order": 8059
+  },
+  {
+    "id": 8060,
+    "game_map_id": null,
+    "code": "08060",
+    "region": "玩具城",
+    "name": "愛奧斯塔72樓",
+    "sort_order": 8060
+  },
+  {
+    "id": 8061,
+    "game_map_id": null,
+    "code": "08061",
+    "region": "玩具城",
+    "name": "愛奧斯塔73樓",
+    "sort_order": 8061
+  },
+  {
+    "id": 8062,
+    "game_map_id": null,
+    "code": "08062",
+    "region": "玩具城",
+    "name": "愛奧斯塔74樓",
+    "sort_order": 8062
+  },
+  {
+    "id": 8063,
+    "game_map_id": null,
+    "code": "08063",
+    "region": "玩具城",
+    "name": "愛奧斯塔75樓",
+    "sort_order": 8063
+  },
+  {
+    "id": 8064,
+    "game_map_id": null,
+    "code": "08064",
+    "region": "玩具城",
+    "name": "愛奧斯塔7樓",
+    "sort_order": 8064
+  },
+  {
+    "id": 8065,
+    "game_map_id": null,
+    "code": "08065",
+    "region": "玩具城",
+    "name": "愛奧斯塔8樓",
+    "sort_order": 8065
+  },
+  {
+    "id": 8066,
+    "game_map_id": null,
+    "code": "08066",
+    "region": "玩具城",
+    "name": "愛奧斯塔91樓",
+    "sort_order": 8066
+  },
+  {
+    "id": 8067,
+    "game_map_id": null,
+    "code": "08067",
+    "region": "玩具城",
+    "name": "愛奧斯塔92樓",
+    "sort_order": 8067
+  },
+  {
+    "id": 8068,
+    "game_map_id": null,
+    "code": "08068",
+    "region": "玩具城",
+    "name": "愛奧斯塔93樓",
+    "sort_order": 8068
+  },
+  {
+    "id": 8069,
+    "game_map_id": null,
+    "code": "08069",
+    "region": "玩具城",
+    "name": "愛奧斯塔94樓",
+    "sort_order": 8069
+  },
+  {
+    "id": 8070,
+    "game_map_id": null,
+    "code": "08070",
+    "region": "玩具城",
+    "name": "愛奧斯塔95樓",
+    "sort_order": 8070
+  },
+  {
+    "id": 8071,
+    "game_map_id": null,
+    "code": "08071",
+    "region": "玩具城",
+    "name": "愛奧斯塔96樓",
+    "sort_order": 8071
+  },
+  {
+    "id": 8072,
+    "game_map_id": null,
+    "code": "08072",
+    "region": "玩具城",
+    "name": "愛奧斯塔97樓",
+    "sort_order": 8072
+  },
+  {
+    "id": 8073,
+    "game_map_id": null,
+    "code": "08073",
+    "region": "玩具城",
+    "name": "愛奧斯塔98樓",
+    "sort_order": 8073
+  },
+  {
+    "id": 8074,
+    "game_map_id": null,
+    "code": "08074",
+    "region": "玩具城",
+    "name": "愛奧斯塔99樓",
+    "sort_order": 8074
+  },
+  {
+    "id": 8075,
+    "game_map_id": null,
+    "code": "08075",
+    "region": "玩具城",
+    "name": "愛奧斯塔9樓",
+    "sort_order": 8075
+  },
+  {
+    "id": 8076,
+    "game_map_id": 220080110,
+    "code": "08076",
+    "region": "玩具城",
+    "name": "毀壞的時間",
+    "sort_order": 8076
+  },
+  {
+    "id": 8077,
+    "game_map_id": 220080112,
+    "code": "08077",
+    "region": "玩具城",
+    "name": "禁忌的時間",
+    "sort_order": 8077
+  },
+  {
+    "id": 8078,
+    "game_map_id": null,
+    "code": "08078",
+    "region": "玩具城",
+    "name": "赫爾奧斯塔 100樓",
+    "sort_order": 8078
+  },
+  {
+    "id": 8079,
+    "game_map_id": null,
+    "code": "08079",
+    "region": "玩具城",
+    "name": "赫爾奧斯塔 2樓",
+    "sort_order": 8079
+  },
+  {
+    "id": 8080,
+    "game_map_id": null,
+    "code": "08080",
+    "region": "玩具城",
+    "name": "赫爾奧斯塔 99樓",
+    "sort_order": 8080
+  },
+  {
+    "id": 8081,
+    "game_map_id": 220080300,
+    "code": "08081",
+    "region": "玩具城",
+    "name": "遺失的時間<1>",
+    "sort_order": 8081
+  },
+  {
+    "id": 8082,
+    "game_map_id": 220080301,
+    "code": "08082",
+    "region": "玩具城",
+    "name": "遺失的時間<2>",
+    "sort_order": 8082
+  },
+  {
+    "id": 8083,
+    "game_map_id": null,
+    "code": "08083",
+    "region": "玩具城",
+    "name": "遺忘的時間之路<1>",
+    "sort_order": 8083
+  },
+  {
+    "id": 8084,
+    "game_map_id": null,
+    "code": "08084",
+    "region": "玩具城",
+    "name": "遺忘的時間之路<2>",
+    "sort_order": 8084
+  },
+  {
+    "id": 8085,
+    "game_map_id": null,
+    "code": "08085",
+    "region": "玩具城",
+    "name": "遺忘的時間之路<3>",
+    "sort_order": 8085
+  },
+  {
+    "id": 8086,
+    "game_map_id": null,
+    "code": "08086",
+    "region": "玩具城",
+    "name": "遺忘的時間之路<4>",
+    "sort_order": 8086
+  },
+  {
+    "id": 8087,
+    "game_map_id": 220080113,
+    "code": "08087",
+    "region": "玩具城",
+    "name": "遺忘的迴廊",
+    "sort_order": 8087
+  },
+  {
+    "id": 8088,
+    "game_map_id": null,
+    "code": "08088",
+    "region": "玩具城",
+    "name": "隱藏之塔",
+    "sort_order": 8088
+  },
+  {
+    "id": 8089,
+    "game_map_id": 220030000,
+    "code": "08089",
+    "region": "玩具城",
+    "name": "露臺中庭",
+    "sort_order": 8089
+  },
+  {
+    "id": 8090,
+    "game_map_id": 220080103,
+    "code": "08090",
+    "region": "玩具城",
+    "name": "彎曲的時間",
+    "sort_order": 8090
+  },
+  {
+    "id": 9001,
+    "game_map_id": 221020300,
+    "code": "09001",
+    "region": "地球防衛總部",
+    "name": "巴那草原",
+    "sort_order": 9001
+  },
+  {
+    "id": 9002,
+    "game_map_id": 221010000,
+    "code": "09002",
+    "region": "地球防衛總部",
+    "name": "危險地帶",
+    "sort_order": 9002
+  },
+  {
+    "id": 9003,
+    "game_map_id": 221020000,
+    "code": "09003",
+    "region": "地球防衛總部",
+    "name": "克嵐草原Ⅰ",
+    "sort_order": 9003
+  },
+  {
+    "id": 9004,
+    "game_map_id": 221020100,
+    "code": "09004",
+    "region": "地球防衛總部",
+    "name": "克嵐草原Ⅱ",
+    "sort_order": 9004
+  },
+  {
+    "id": 9005,
+    "game_map_id": 221020200,
+    "code": "09005",
+    "region": "地球防衛總部",
+    "name": "克嵐草原Ⅲ",
+    "sort_order": 9005
+  },
+  {
+    "id": 9006,
+    "game_map_id": 221020400,
+    "code": "09006",
+    "region": "地球防衛總部",
+    "name": "克嵐草原Ⅳ",
+    "sort_order": 9006
+  },
+  {
+    "id": 9007,
+    "game_map_id": 221020600,
+    "code": "09007",
+    "region": "地球防衛總部",
+    "name": "克嵐草原Ⅴ",
+    "sort_order": 9007
+  },
+  {
+    "id": 9008,
+    "game_map_id": 221040300,
+    "code": "09008",
+    "region": "地球防衛總部",
+    "name": "馬堤安草原",
+    "sort_order": 9008
+  },
+  {
+    "id": 9009,
+    "game_map_id": 221040500,
+    "code": "09009",
+    "region": "地球防衛總部",
+    "name": "培利堤安草原",
+    "sort_order": 9009
+  },
+  {
+    "id": 9010,
+    "game_map_id": 221040700,
+    "code": "09010",
+    "region": "地球防衛總部",
+    "name": "梅卡堤安草原",
+    "sort_order": 9010
+  },
+  {
+    "id": 9011,
+    "game_map_id": null,
+    "code": "09011",
+    "region": "地球防衛總部",
+    "name": "堤安之地",
+    "sort_order": 9011
+  },
+  {
+    "id": 9012,
+    "game_map_id": null,
+    "code": "09012",
+    "region": "地球防衛總部",
+    "name": "葛雷之谷",
+    "sort_order": 9012
+  },
+  {
+    "id": 9013,
+    "game_map_id": 221040000,
+    "code": "09013",
+    "region": "地球防衛總部",
+    "name": "羅威草原Ⅰ",
+    "sort_order": 9013
+  },
+  {
+    "id": 9014,
+    "game_map_id": 221040100,
+    "code": "09014",
+    "region": "地球防衛總部",
+    "name": "羅威草原Ⅱ",
+    "sort_order": 9014
+  },
+  {
+    "id": 9015,
+    "game_map_id": 221040200,
+    "code": "09015",
+    "region": "地球防衛總部",
+    "name": "羅威草原Ⅲ",
+    "sort_order": 9015
+  },
+  {
+    "id": 9016,
+    "game_map_id": 221040400,
+    "code": "09016",
+    "region": "地球防衛總部",
+    "name": "羅威草原Ⅳ",
+    "sort_order": 9016
+  },
+  {
+    "id": 9017,
+    "game_map_id": 221040600,
+    "code": "09017",
+    "region": "地球防衛總部",
+    "name": "羅威草原Ⅴ",
+    "sort_order": 9017
+  },
+  {
+    "id": 9018,
+    "game_map_id": 221040800,
+    "code": "09018",
+    "region": "地球防衛總部",
+    "name": "羅威草原Ⅵ",
+    "sort_order": 9018
+  },
+  {
+    "id": 10001,
+    "game_map_id": 222010200,
+    "code": "10001",
+    "region": "童話村",
+    "name": "小山泉",
+    "sort_order": 10001
+  },
+  {
+    "id": 10002,
+    "game_map_id": 222010300,
+    "code": "10002",
+    "region": "童話村",
+    "name": "小池塘",
+    "sort_order": 10002
+  },
+  {
+    "id": 10003,
+    "game_map_id": 222010900,
+    "code": "10003",
+    "region": "童話村",
+    "name": "月亮山坡",
+    "sort_order": 10003
+  },
+  {
+    "id": 10004,
+    "game_map_id": 222010500,
+    "code": "10004",
+    "region": "童話村",
+    "name": "老虎山坡",
+    "sort_order": 10004
+  },
+  {
+    "id": 10005,
+    "game_map_id": null,
+    "code": "10005",
+    "region": "童話村",
+    "name": "老虎樹林Ⅰ",
+    "sort_order": 10005
+  },
+  {
+    "id": 10006,
+    "game_map_id": null,
+    "code": "10006",
+    "region": "童話村",
+    "name": "老虎樹林Ⅱ",
+    "sort_order": 10006
+  },
+  {
+    "id": 10007,
+    "game_map_id": null,
+    "code": "10007",
+    "region": "童話村",
+    "name": "狐狸山坡",
+    "sort_order": 10007
+  },
+  {
+    "id": 10008,
+    "game_map_id": 222010000,
+    "code": "10008",
+    "region": "童話村",
+    "name": "烏山入口",
+    "sort_order": 10008
+  },
+  {
+    "id": 10009,
+    "game_map_id": 222010700,
+    "code": "10009",
+    "region": "童話村",
+    "name": "烏山峽谷",
+    "sort_order": 10009
+  },
+  {
+    "id": 10010,
+    "game_map_id": 222010100,
+    "code": "10010",
+    "region": "童話村",
+    "name": "烏山深處",
+    "sort_order": 10010
+  },
+  {
+    "id": 10011,
+    "game_map_id": null,
+    "code": "10011",
+    "region": "童話村",
+    "name": "荒山野嶺",
+    "sort_order": 10011
+  },
+  {
+    "id": 10012,
+    "game_map_id": 222011000,
+    "code": "10012",
+    "region": "童話村",
+    "name": "鬼怪山脊",
+    "sort_order": 10012
+  },
+  {
+    "id": 11001,
+    "game_map_id": null,
+    "code": "11001",
+    "region": "桃花仙境",
+    "name": "上級修煉場",
+    "sort_order": 11001
+  },
+  {
+    "id": 11002,
+    "game_map_id": null,
+    "code": "11002",
+    "region": "桃花仙境",
+    "name": "下級修煉場",
+    "sort_order": 11002
+  },
+  {
+    "id": 11003,
+    "game_map_id": null,
+    "code": "11003",
+    "region": "桃花仙境",
+    "name": "中級修煉場",
+    "sort_order": 11003
+  },
+  {
+    "id": 11004,
+    "game_map_id": null,
+    "code": "11004",
+    "region": "桃花仙境",
+    "name": "天空森林入口",
+    "sort_order": 11004
+  },
+  {
+    "id": 11005,
+    "game_map_id": 250020100,
+    "code": "11005",
+    "region": "桃花仙境",
+    "name": "天空森林小徑",
+    "sort_order": 11005
+  },
+  {
+    "id": 11006,
+    "game_map_id": null,
+    "code": "11006",
+    "region": "桃花仙境",
+    "name": "天空森林的盡頭",
+    "sort_order": 11006
+  },
+  {
+    "id": 11007,
+    "game_map_id": 250020200,
+    "code": "11007",
+    "region": "桃花仙境",
+    "name": "天空森林深處",
+    "sort_order": 11007
+  },
+  {
+    "id": 11008,
+    "game_map_id": null,
+    "code": "11008",
+    "region": "桃花仙境",
+    "name": "仙人之林",
+    "sort_order": 11008
+  },
+  {
+    "id": 11009,
+    "game_map_id": 250030000,
+    "code": "11009",
+    "region": "桃花仙境",
+    "name": "仙桃果園1",
+    "sort_order": 11009
+  },
+  {
+    "id": 11010,
+    "game_map_id": 250030001,
+    "code": "11010",
+    "region": "桃花仙境",
+    "name": "仙桃果園2",
+    "sort_order": 11010
+  },
+  {
+    "id": 11011,
+    "game_map_id": 250030002,
+    "code": "11011",
+    "region": "桃花仙境",
+    "name": "仙桃果園3",
+    "sort_order": 11011
+  },
+  {
+    "id": 11012,
+    "game_map_id": null,
+    "code": "11012",
+    "region": "桃花仙境",
+    "name": "初級修煉場",
+    "sort_order": 11012
+  },
+  {
+    "id": 11013,
+    "game_map_id": 250030300,
+    "code": "11013",
+    "region": "桃花仙境",
+    "name": "妖怪之林",
+    "sort_order": 11013
+  },
+  {
+    "id": 11014,
+    "game_map_id": null,
+    "code": "11014",
+    "region": "桃花仙境",
+    "name": "妖怪之林2",
+    "sort_order": 11014
+  },
+  {
+    "id": 11015,
+    "game_map_id": 250020300,
+    "code": "11015",
+    "region": "桃花仙境",
+    "name": "花蛇的領土",
+    "sort_order": 11015
+  },
+  {
+    "id": 11016,
+    "game_map_id": null,
+    "code": "11016",
+    "region": "桃花仙境",
+    "name": "前往尋找戴利的路1",
+    "sort_order": 11016
+  },
+  {
+    "id": 11017,
+    "game_map_id": null,
+    "code": "11017",
+    "region": "桃花仙境",
+    "name": "前往尋找戴利的路2",
+    "sort_order": 11017
+  },
+  {
+    "id": 11018,
+    "game_map_id": null,
+    "code": "11018",
+    "region": "桃花仙境",
+    "name": "前往尋找戴利的路3",
+    "sort_order": 11018
+  },
+  {
+    "id": 11019,
+    "game_map_id": 250020500,
+    "code": "11019",
+    "region": "桃花仙境",
+    "name": "流浪熊的領土",
+    "sort_order": 11019
+  },
+  {
+    "id": 11020,
+    "game_map_id": 250020400,
+    "code": "11020",
+    "region": "桃花仙境",
+    "name": "野熊的領土1",
+    "sort_order": 11020
+  },
+  {
+    "id": 11021,
+    "game_map_id": 250020401,
+    "code": "11021",
+    "region": "桃花仙境",
+    "name": "野熊的領土2",
+    "sort_order": 11021
+  },
+  {
+    "id": 11022,
+    "game_map_id": 250020402,
+    "code": "11022",
+    "region": "桃花仙境",
+    "name": "野熊的領土3",
+    "sort_order": 11022
+  },
+  {
+    "id": 11023,
+    "game_map_id": 250030100,
+    "code": "11023",
+    "region": "桃花仙境",
+    "name": "濃霧森林",
+    "sort_order": 11023
+  },
+  {
+    "id": 11024,
+    "game_map_id": null,
+    "code": "11024",
+    "region": "桃花仙境",
+    "name": "戴利的場所",
+    "sort_order": 11024
+  },
+  {
+    "id": 12001,
+    "game_map_id": null,
+    "code": "12001",
+    "region": "靈藥幻境",
+    "name": "一般的藥草田",
+    "sort_order": 12001
+  },
+  {
+    "id": 12002,
+    "game_map_id": 251010600,
+    "code": "12002",
+    "region": "靈藥幻境",
+    "name": "人蔘谷",
+    "sort_order": 12002
+  },
+  {
+    "id": 12003,
+    "game_map_id": 251010700,
+    "code": "12003",
+    "region": "靈藥幻境",
+    "name": "古老泥沼",
+    "sort_order": 12003
+  },
+  {
+    "id": 12004,
+    "game_map_id": 251010400,
+    "code": "12004",
+    "region": "靈藥幻境",
+    "name": "肥沃的藥草田",
+    "sort_order": 12004
+  },
+  {
+    "id": 12005,
+    "game_map_id": 251030100,
+    "code": "12005",
+    "region": "靈藥幻境",
+    "name": "金勾海賊團基地1",
+    "sort_order": 12005
+  },
+  {
+    "id": 12006,
+    "game_map_id": 251030102,
+    "code": "12006",
+    "region": "靈藥幻境",
+    "name": "金勾海賊團基地2",
+    "sort_order": 12006
+  },
+  {
+    "id": 12007,
+    "game_map_id": 251030103,
+    "code": "12007",
+    "region": "靈藥幻境",
+    "name": "金勾海賊團基地3",
+    "sort_order": 12007
+  },
+  {
+    "id": 12008,
+    "game_map_id": 251010100,
+    "code": "12008",
+    "region": "靈藥幻境",
+    "name": "荒廢的藥草田",
+    "sort_order": 12008
+  },
+  {
+    "id": 12009,
+    "game_map_id": 251010800,
+    "code": "12009",
+    "region": "靈藥幻境",
+    "name": "偏僻泥沼",
+    "sort_order": 12009
+  },
+  {
+    "id": 12010,
+    "game_map_id": 251010200,
+    "code": "12010",
+    "region": "靈藥幻境",
+    "name": "貧脊的藥草田",
+    "sort_order": 12010
+  },
+  {
+    "id": 12011,
+    "game_map_id": 251010500,
+    "code": "12011",
+    "region": "靈藥幻境",
+    "name": "豐饒的藥草田",
+    "sort_order": 12011
+  },
+  {
+    "id": 13001,
+    "game_map_id": null,
+    "code": "13001",
+    "region": "納希沙漠",
+    "name": "夕陽巨人",
+    "sort_order": 13001
+  },
+  {
+    "id": 13002,
+    "game_map_id": null,
+    "code": "13002",
+    "region": "納希沙漠",
+    "name": "小仙人掌沙漠",
+    "sort_order": 13002
+  },
+  {
+    "id": 13003,
+    "game_map_id": null,
+    "code": "13003",
+    "region": "納希沙漠",
+    "name": "中央研究室",
+    "sort_order": 13003
+  },
+  {
+    "id": 13004,
+    "game_map_id": 260010700,
+    "code": "13004",
+    "region": "納希沙漠",
+    "name": "仙人掌沙漠1",
+    "sort_order": 13004
+  },
+  {
+    "id": 13005,
+    "game_map_id": 260010800,
+    "code": "13005",
+    "region": "納希沙漠",
+    "name": "仙人掌沙漠2",
+    "sort_order": 13005
+  },
+  {
+    "id": 13006,
+    "game_map_id": null,
+    "code": "13006",
+    "region": "納希沙漠",
+    "name": "令人不適的實驗室",
+    "sort_order": 13006
+  },
+  {
+    "id": 13007,
+    "game_map_id": 260011000,
+    "code": "13007",
+    "region": "納希沙漠",
+    "name": "北部沙漠路1",
+    "sort_order": 13007
+  },
+  {
+    "id": 13008,
+    "game_map_id": 260011100,
+    "code": "13008",
+    "region": "納希沙漠",
+    "name": "北部沙漠路2",
+    "sort_order": 13008
+  },
+  {
+    "id": 13009,
+    "game_map_id": 260010500,
+    "code": "13009",
+    "region": "納希沙漠",
+    "name": "白岩沙漠",
+    "sort_order": 13009
+  },
+  {
+    "id": 13010,
+    "game_map_id": null,
+    "code": "13010",
+    "region": "納希沙漠",
+    "name": "成年仙人掌沙漠",
+    "sort_order": 13010
+  },
+  {
+    "id": 13011,
+    "game_map_id": 260020600,
+    "code": "13011",
+    "region": "納希沙漠",
+    "name": "沉睡沙漠",
+    "sort_order": 13011
+  },
+  {
+    "id": 13012,
+    "game_map_id": null,
+    "code": "13012",
+    "region": "納希沙漠",
+    "name": "沙漠蛇洞穴",
+    "sort_order": 13012
+  },
+  {
+    "id": 13013,
+    "game_map_id": null,
+    "code": "13013",
+    "region": "納希沙漠",
+    "name": "沙漠遊牧民族的廢墟",
+    "sort_order": 13013
+  },
+  {
+    "id": 13014,
+    "game_map_id": 260010400,
+    "code": "13014",
+    "region": "納希沙漠",
+    "name": "灼熱沙漠",
+    "sort_order": 13014
+  },
+  {
+    "id": 13015,
+    "game_map_id": null,
+    "code": "13015",
+    "region": "納希沙漠",
+    "name": "流浪團的帳棚",
+    "sort_order": 13015
+  },
+  {
+    "id": 13016,
+    "game_map_id": 261010600,
+    "code": "13016",
+    "region": "納希沙漠",
+    "name": "研究所101號房",
+    "sort_order": 13016
+  },
+  {
+    "id": 13017,
+    "game_map_id": 261010601,
+    "code": "13017",
+    "region": "納希沙漠",
+    "name": "研究所102號房",
+    "sort_order": 13017
+  },
+  {
+    "id": 13018,
+    "game_map_id": 261010602,
+    "code": "13018",
+    "region": "納希沙漠",
+    "name": "研究所103號房",
+    "sort_order": 13018
+  },
+  {
+    "id": 13019,
+    "game_map_id": 261010700,
+    "code": "13019",
+    "region": "納希沙漠",
+    "name": "研究所201號房",
+    "sort_order": 13019
+  },
+  {
+    "id": 13020,
+    "game_map_id": 261010701,
+    "code": "13020",
+    "region": "納希沙漠",
+    "name": "研究所202號房",
+    "sort_order": 13020
+  },
+  {
+    "id": 13021,
+    "game_map_id": 261010702,
+    "code": "13021",
+    "region": "納希沙漠",
+    "name": "研究所203號房",
+    "sort_order": 13021
+  },
+  {
+    "id": 13022,
+    "game_map_id": 261010300,
+    "code": "13022",
+    "region": "納希沙漠",
+    "name": "研究所A-1區",
+    "sort_order": 13022
+  },
+  {
+    "id": 13023,
+    "game_map_id": 261010301,
+    "code": "13023",
+    "region": "納希沙漠",
+    "name": "研究所A-3區",
+    "sort_order": 13023
+  },
+  {
+    "id": 13024,
+    "game_map_id": 261010400,
+    "code": "13024",
+    "region": "納希沙漠",
+    "name": "研究所B-1區",
+    "sort_order": 13024
+  },
+  {
+    "id": 13025,
+    "game_map_id": 261010402,
+    "code": "13025",
+    "region": "納希沙漠",
+    "name": "研究所B-3區",
+    "sort_order": 13025
+  },
+  {
+    "id": 13026,
+    "game_map_id": 261010500,
+    "code": "13026",
+    "region": "納希沙漠",
+    "name": "研究所C-1區",
+    "sort_order": 13026
+  },
+  {
+    "id": 13027,
+    "game_map_id": 261010501,
+    "code": "13027",
+    "region": "納希沙漠",
+    "name": "研究所C-2區",
+    "sort_order": 13027
+  },
+  {
+    "id": 13028,
+    "game_map_id": 261010502,
+    "code": "13028",
+    "region": "納希沙漠",
+    "name": "研究所C-3區",
+    "sort_order": 13028
+  },
+  {
+    "id": 13029,
+    "game_map_id": 260020100,
+    "code": "13029",
+    "region": "納希沙漠",
+    "name": "紅砂沙漠",
+    "sort_order": 13029
+  },
+  {
+    "id": 13030,
+    "game_map_id": null,
+    "code": "13030",
+    "region": "納希沙漠",
+    "name": "特殊實驗室",
+    "sort_order": 13030
+  },
+  {
+    "id": 13031,
+    "game_map_id": 261010401,
+    "code": "13031",
+    "region": "納希沙漠",
+    "name": "祕密通道",
+    "sort_order": 13031
+  },
+  {
+    "id": 13032,
+    "game_map_id": 260010900,
+    "code": "13032",
+    "region": "納希沙漠",
+    "name": "納希北門外",
+    "sort_order": 13032
+  },
+  {
+    "id": 13033,
+    "game_map_id": 260010600,
+    "code": "13033",
+    "region": "納希沙漠",
+    "name": "納希西門外",
+    "sort_order": 13033
+  },
+  {
+    "id": 13034,
+    "game_map_id": 260010100,
+    "code": "13034",
+    "region": "納希沙漠",
+    "name": "納希東門外",
+    "sort_order": 13034
+  },
+  {
+    "id": 13035,
+    "game_map_id": 260010300,
+    "code": "13035",
+    "region": "納希沙漠",
+    "name": "乾旱沙漠",
+    "sort_order": 13035
+  },
+  {
+    "id": 13036,
+    "game_map_id": null,
+    "code": "13036",
+    "region": "納希沙漠",
+    "name": "圍巾蜥蜴棲息地",
+    "sort_order": 13036
+  },
+  {
+    "id": 13037,
+    "game_map_id": null,
+    "code": "13037",
+    "region": "納希沙漠",
+    "name": "閒人勿入",
+    "sort_order": 13037
+  },
+  {
+    "id": 13038,
+    "game_map_id": null,
+    "code": "13038",
+    "region": "納希沙漠",
+    "name": "睡夢沙漠",
+    "sort_order": 13038
+  },
+  {
+    "id": 13039,
+    "game_map_id": null,
+    "code": "13039",
+    "region": "納希沙漠",
+    "name": "漆黑通道",
+    "sort_order": 13039
+  },
+  {
+    "id": 13040,
+    "game_map_id": 260020300,
+    "code": "13040",
+    "region": "納希沙漠",
+    "name": "薩赫勒地區1",
+    "sort_order": 13040
+  },
+  {
+    "id": 13041,
+    "game_map_id": 260020400,
+    "code": "13041",
+    "region": "納希沙漠",
+    "name": "薩赫勒地區2",
+    "sort_order": 13041
+  },
+  {
+    "id": 13042,
+    "game_map_id": 260020500,
+    "code": "13042",
+    "region": "納希沙漠",
+    "name": "薩赫勒地區3",
+    "sort_order": 13042
+  },
+  {
+    "id": 14001,
+    "game_map_id": 240020300,
+    "code": "14001",
+    "region": "神木村",
+    "name": "山羊峽谷",
+    "sort_order": 14001
+  },
+  {
+    "id": 14002,
+    "game_map_id": 240020100,
+    "code": "14002",
+    "region": "神木村",
+    "name": "天空之巢路口",
+    "sort_order": 14002
+  },
+  {
+    "id": 14003,
+    "game_map_id": 240020200,
+    "code": "14003",
+    "region": "神木村",
+    "name": "天空之巢Ⅰ",
+    "sort_order": 14003
+  },
+  {
+    "id": 14004,
+    "game_map_id": 240020201,
+    "code": "14004",
+    "region": "神木村",
+    "name": "天空之巢Ⅱ",
+    "sort_order": 14004
+  },
+  {
+    "id": 14005,
+    "game_map_id": 240040000,
+    "code": "14005",
+    "region": "神木村",
+    "name": "毛毛森林",
+    "sort_order": 14005
+  },
+  {
+    "id": 14006,
+    "game_map_id": 240060100,
+    "code": "14006",
+    "region": "神木村",
+    "name": "火焰森林",
+    "sort_order": 14006
+  },
+  {
+    "id": 14007,
+    "game_map_id": 240040800,
+    "code": "14007",
+    "region": "神木村",
+    "name": "火燄半人馬領土",
+    "sort_order": 14007
+  },
+  {
+    "id": 14008,
+    "game_map_id": 240040600,
+    "code": "14008",
+    "region": "神木村",
+    "name": "火燄死亡戰場",
+    "sort_order": 14008
+  },
+  {
+    "id": 14009,
+    "game_map_id": 240091000,
+    "code": "14009",
+    "region": "神木村",
+    "name": "主巢穴山峰",
+    "sort_order": 14009
+  },
+  {
+    "id": 14010,
+    "game_map_id": 240040900,
+    "code": "14010",
+    "region": "神木村",
+    "name": "冰火戰場",
+    "sort_order": 14010
+  },
+  {
+    "id": 14011,
+    "game_map_id": 240040400,
+    "code": "14011",
+    "region": "神木村",
+    "name": "冰冷死亡戰場",
+    "sort_order": 14011
+  },
+  {
+    "id": 14012,
+    "game_map_id": 240090900,
+    "code": "14012",
+    "region": "神木村",
+    "name": "危險的龍之巢穴",
+    "sort_order": 14012
+  },
+  {
+    "id": 14013,
+    "game_map_id": 240040200,
+    "code": "14013",
+    "region": "神木村",
+    "name": "尖峭的山丘",
+    "sort_order": 14013
+  },
+  {
+    "id": 14014,
+    "game_map_id": 240090300,
+    "code": "14014",
+    "region": "神木村",
+    "name": "死龍巢穴",
+    "sort_order": 14014
+  },
+  {
+    "id": 14015,
+    "game_map_id": null,
+    "code": "14015",
+    "region": "神木村",
+    "name": "米納爾森林西邊境界",
+    "sort_order": 14015
+  },
+  {
+    "id": 14016,
+    "game_map_id": null,
+    "code": "14016",
+    "region": "神木村",
+    "name": "米納爾森林東邊境界",
+    "sort_order": 14016
+  },
+  {
+    "id": 14017,
+    "game_map_id": 240080000,
+    "code": "14017",
+    "region": "神木村",
+    "name": "赤翼龍巢穴",
+    "sort_order": 14017
+  },
+  {
+    "id": 14018,
+    "game_map_id": 240040100,
+    "code": "14018",
+    "region": "神木村",
+    "name": "怪脾氣森林",
+    "sort_order": 14018
+  },
+  {
+    "id": 14019,
+    "game_map_id": 240070200,
+    "code": "14019",
+    "region": "神木村",
+    "name": "峽谷西側路",
+    "sort_order": 14019
+  },
+  {
+    "id": 14020,
+    "game_map_id": 240070100,
+    "code": "14020",
+    "region": "神木村",
+    "name": "峽谷岔道",
+    "sort_order": 14020
+  },
+  {
+    "id": 14021,
+    "game_map_id": 240080100,
+    "code": "14021",
+    "region": "神木村",
+    "name": "峽谷東側路",
+    "sort_order": 14021
+  },
+  {
+    "id": 14022,
+    "game_map_id": 240040700,
+    "code": "14022",
+    "region": "神木村",
+    "name": "格瑞芬多森林",
+    "sort_order": 14022
+  },
+  {
+    "id": 14023,
+    "game_map_id": 240030000,
+    "code": "14023",
+    "region": "神木村",
+    "name": "神木村西邊森林",
+    "sort_order": 14023
+  },
+  {
+    "id": 14024,
+    "game_map_id": 240010000,
+    "code": "14024",
+    "region": "神木村",
+    "name": "神木村東邊森林",
+    "sort_order": 14024
+  },
+  {
+    "id": 14025,
+    "game_map_id": 240060000,
+    "code": "14025",
+    "region": "神木村",
+    "name": "神秘森林",
+    "sort_order": 14025
+  },
+  {
+    "id": 14026,
+    "game_map_id": null,
+    "code": "14026",
+    "region": "神木村",
+    "name": "深山凶屋",
+    "sort_order": 14026
+  },
+  {
+    "id": 14027,
+    "game_map_id": 240090500,
+    "code": "14027",
+    "region": "神木村",
+    "name": "被遺留的龍之巢穴",
+    "sort_order": 14027
+  },
+  {
+    "id": 14028,
+    "game_map_id": 240050100,
+    "code": "14028",
+    "region": "神木村",
+    "name": "寒冰半人馬領土",
+    "sort_order": 14028
+  },
+  {
+    "id": 14029,
+    "game_map_id": 240040300,
+    "code": "14029",
+    "region": "神木村",
+    "name": "森林岔道",
+    "sort_order": 14029
+  },
+  {
+    "id": 14030,
+    "game_map_id": 240040500,
+    "code": "14030",
+    "region": "神木村",
+    "name": "暗黑半人馬領土",
+    "sort_order": 14030
+  },
+  {
+    "id": 14031,
+    "game_map_id": null,
+    "code": "14031",
+    "region": "神木村",
+    "name": "噴火龍棲息地",
+    "sort_order": 14031
+  },
+  {
+    "id": 14032,
+    "game_map_id": 240090700,
+    "code": "14032",
+    "region": "神木村",
+    "name": "遭破壞的龍之巢穴",
+    "sort_order": 14032
+  },
+  {
+    "id": 14033,
+    "game_map_id": 240020000,
+    "code": "14033",
+    "region": "神木村",
+    "name": "戰火森林",
+    "sort_order": 14033
+  },
+  {
+    "id": 14034,
+    "game_map_id": null,
+    "code": "14034",
+    "region": "神木村",
+    "name": "穆斯的修煉場",
+    "sort_order": 14034
+  },
+  {
+    "id": 14035,
+    "game_map_id": 240070000,
+    "code": "14035",
+    "region": "神木村",
+    "name": "龍之峽谷",
+    "sort_order": 14035
+  },
+  {
+    "id": 14036,
+    "game_map_id": 240090200,
+    "code": "14036",
+    "region": "神木村",
+    "name": "龍之巢穴入口",
+    "sort_order": 14036
+  },
+  {
+    "id": 14037,
+    "game_map_id": 240050300,
+    "code": "14037",
+    "region": "神木村",
+    "name": "龍森林路口",
+    "sort_order": 14037
+  },
+  {
+    "id": 14038,
+    "game_map_id": 240050400,
+    "code": "14038",
+    "region": "神木村",
+    "name": "龍森林Ⅰ",
+    "sort_order": 14038
+  },
+  {
+    "id": 14039,
+    "game_map_id": 240060200,
+    "code": "14039",
+    "region": "神木村",
+    "name": "龍森林Ⅱ",
+    "sort_order": 14039
+  },
+  {
+    "id": 14040,
+    "game_map_id": 240060300,
+    "code": "14040",
+    "region": "神木村",
+    "name": "龍森林Ⅲ",
+    "sort_order": 14040
+  },
+  {
+    "id": 14041,
+    "game_map_id": 240090000,
+    "code": "14041",
+    "region": "神木村",
+    "name": "翼龍峽谷",
+    "sort_order": 14041
+  },
+  {
+    "id": 14042,
+    "game_map_id": 240050500,
+    "code": "14042",
+    "region": "神木村",
+    "name": "隱密的龍之墓Ⅰ",
+    "sort_order": 14042
+  },
+  {
+    "id": 14043,
+    "game_map_id": 240050600,
+    "code": "14043",
+    "region": "神木村",
+    "name": "隱密的龍之墓Ⅱ",
+    "sort_order": 14043
+  },
+  {
+    "id": 14044,
+    "game_map_id": 240080200,
+    "code": "14044",
+    "region": "神木村",
+    "name": "藍翼龍巢穴",
+    "sort_order": 14044
+  },
+  {
+    "id": 15001,
+    "game_map_id": 270010000,
+    "code": "15001",
+    "region": "時間神殿",
+    "name": "回憶之路1",
+    "sort_order": 15001
+  },
+  {
+    "id": 15002,
+    "game_map_id": 270010100,
+    "code": "15002",
+    "region": "時間神殿",
+    "name": "回憶之路2",
+    "sort_order": 15002
+  },
+  {
+    "id": 15003,
+    "game_map_id": 270010200,
+    "code": "15003",
+    "region": "時間神殿",
+    "name": "回憶之路3",
+    "sort_order": 15003
+  },
+  {
+    "id": 15004,
+    "game_map_id": 270010300,
+    "code": "15004",
+    "region": "時間神殿",
+    "name": "回憶之路4",
+    "sort_order": 15004
+  },
+  {
+    "id": 15005,
+    "game_map_id": 270010400,
+    "code": "15005",
+    "region": "時間神殿",
+    "name": "回憶之路5",
+    "sort_order": 15005
+  },
+  {
+    "id": 15006,
+    "game_map_id": 270030000,
+    "code": "15006",
+    "region": "時間神殿",
+    "name": "忘卻之路1",
+    "sort_order": 15006
+  },
+  {
+    "id": 15007,
+    "game_map_id": 270030100,
+    "code": "15007",
+    "region": "時間神殿",
+    "name": "忘卻之路2",
+    "sort_order": 15007
+  },
+  {
+    "id": 15008,
+    "game_map_id": 270030200,
+    "code": "15008",
+    "region": "時間神殿",
+    "name": "忘卻之路3",
+    "sort_order": 15008
+  },
+  {
+    "id": 15009,
+    "game_map_id": 270030300,
+    "code": "15009",
+    "region": "時間神殿",
+    "name": "忘卻之路4",
+    "sort_order": 15009
+  },
+  {
+    "id": 15010,
+    "game_map_id": 270030400,
+    "code": "15010",
+    "region": "時間神殿",
+    "name": "忘卻之路5",
+    "sort_order": 15010
+  },
+  {
+    "id": 15011,
+    "game_map_id": 270020000,
+    "code": "15011",
+    "region": "時間神殿",
+    "name": "悔恨之路1",
+    "sort_order": 15011
+  },
+  {
+    "id": 15012,
+    "game_map_id": 270020100,
+    "code": "15012",
+    "region": "時間神殿",
+    "name": "悔恨之路2",
+    "sort_order": 15012
+  },
+  {
+    "id": 15013,
+    "game_map_id": 270020200,
+    "code": "15013",
+    "region": "時間神殿",
+    "name": "悔恨之路3",
+    "sort_order": 15013
+  },
+  {
+    "id": 15014,
+    "game_map_id": 270020300,
+    "code": "15014",
+    "region": "時間神殿",
+    "name": "悔恨之路4",
+    "sort_order": 15014
+  },
+  {
+    "id": 15015,
+    "game_map_id": 270020400,
+    "code": "15015",
+    "region": "時間神殿",
+    "name": "悔恨之路5",
+    "sort_order": 15015
+  },
+  {
+    "id": 16001,
+    "game_map_id": null,
+    "code": "16001",
+    "region": "新加坡",
+    "name": "中央路1",
+    "sort_order": 16001
+  },
+  {
+    "id": 16002,
+    "game_map_id": null,
+    "code": "16002",
+    "region": "新加坡",
+    "name": "中央路2",
+    "sort_order": 16002
+  },
+  {
+    "id": 16003,
+    "game_map_id": null,
+    "code": "16003",
+    "region": "新加坡",
+    "name": "中央路3",
+    "sort_order": 16003
+  },
+  {
+    "id": 16004,
+    "game_map_id": null,
+    "code": "16004",
+    "region": "新加坡",
+    "name": "克雷塞爾遺跡 I",
+    "sort_order": 16004
+  },
+  {
+    "id": 16005,
+    "game_map_id": null,
+    "code": "16005",
+    "region": "新加坡",
+    "name": "幽靈船1",
+    "sort_order": 16005
+  },
+  {
+    "id": 16006,
+    "game_map_id": null,
+    "code": "16006",
+    "region": "新加坡",
+    "name": "幽靈船2",
+    "sort_order": 16006
+  },
+  {
+    "id": 16007,
+    "game_map_id": null,
+    "code": "16007",
+    "region": "新加坡",
+    "name": "幽靈船5",
+    "sort_order": 16007
+  },
+  {
+    "id": 16008,
+    "game_map_id": null,
+    "code": "16008",
+    "region": "新加坡",
+    "name": "幽靈船6",
+    "sort_order": 16008
+  },
+  {
+    "id": 16009,
+    "game_map_id": null,
+    "code": "16009",
+    "region": "新加坡",
+    "name": "郊區1",
+    "sort_order": 16009
+  },
+  {
+    "id": 16010,
+    "game_map_id": null,
+    "code": "16010",
+    "region": "新加坡",
+    "name": "郊區2",
+    "sort_order": 16010
+  },
+  {
+    "id": 16011,
+    "game_map_id": null,
+    "code": "16011",
+    "region": "新加坡",
+    "name": "烏魯城入口",
+    "sort_order": 16011
+  },
+  {
+    "id": 16012,
+    "game_map_id": null,
+    "code": "16012",
+    "region": "新加坡",
+    "name": "烏魯城中心",
+    "sort_order": 16012
+  },
+  {
+    "id": 16013,
+    "game_map_id": null,
+    "code": "16013",
+    "region": "新加坡",
+    "name": "烏魯城周邊",
+    "sort_order": 16013
+  },
+  {
+    "id": 16014,
+    "game_map_id": null,
+    "code": "16014",
+    "region": "新加坡",
+    "name": "烏魯莊園 I",
+    "sort_order": 16014
+  },
+  {
+    "id": 16015,
+    "game_map_id": null,
+    "code": "16015",
+    "region": "新加坡",
+    "name": "烏魯莊園 II",
+    "sort_order": 16015
+  },
+  {
+    "id": 16016,
+    "game_map_id": null,
+    "code": "16016",
+    "region": "新加坡",
+    "name": "烏魯莊園 III",
+    "sort_order": 16016
+  },
+  {
+    "id": 16017,
+    "game_map_id": null,
+    "code": "16017",
+    "region": "新加坡",
+    "name": "神秘小徑1",
+    "sort_order": 16017
+  },
+  {
+    "id": 16018,
+    "game_map_id": null,
+    "code": "16018",
+    "region": "新加坡",
+    "name": "神秘小徑2",
+    "sort_order": 16018
+  },
+  {
+    "id": 16019,
+    "game_map_id": null,
+    "code": "16019",
+    "region": "新加坡",
+    "name": "神秘小徑3",
+    "sort_order": 16019
+  },
+  {
+    "id": 16020,
+    "game_map_id": null,
+    "code": "16020",
+    "region": "新加坡",
+    "name": "毀滅公園 I",
+    "sort_order": 16020
+  },
+  {
+    "id": 16021,
+    "game_map_id": null,
+    "code": "16021",
+    "region": "新加坡",
+    "name": "毀滅公園 II",
+    "sort_order": 16021
+  },
+  {
+    "id": 17001,
+    "game_map_id": 800010000,
+    "code": "17001",
+    "region": "日本",
+    "name": "天皇殿堂",
+    "sort_order": 17001
+  },
+  {
+    "id": 17002,
+    "game_map_id": 800050200,
+    "code": "17002",
+    "region": "日本",
+    "name": "死靜的墓地",
+    "sort_order": 17002
+  },
+  {
+    "id": 17003,
+    "game_map_id": 800020000,
+    "code": "17003",
+    "region": "日本",
+    "name": "妖獸之林",
+    "sort_order": 17003
+  },
+  {
+    "id": 17004,
+    "game_map_id": null,
+    "code": "17004",
+    "region": "日本",
+    "name": "武器庫",
+    "sort_order": 17004
+  },
+  {
+    "id": 17005,
+    "game_map_id": null,
+    "code": "17005",
+    "region": "日本",
+    "name": "迎賓室",
+    "sort_order": 17005
+  },
+  {
+    "id": 17006,
+    "game_map_id": null,
+    "code": "17006",
+    "region": "日本",
+    "name": "金融中心",
+    "sort_order": 17006
+  },
+  {
+    "id": 17007,
+    "game_map_id": 800050100,
+    "code": "17007",
+    "region": "日本",
+    "name": "前往墓地之路",
+    "sort_order": 17007
+  },
+  {
+    "id": 17008,
+    "game_map_id": null,
+    "code": "17008",
+    "region": "日本",
+    "name": "昭和內部街道1",
+    "sort_order": 17008
+  },
+  {
+    "id": 17009,
+    "game_map_id": null,
+    "code": "17009",
+    "region": "日本",
+    "name": "昭和內部街道2",
+    "sort_order": 17009
+  },
+  {
+    "id": 17010,
+    "game_map_id": null,
+    "code": "17010",
+    "region": "日本",
+    "name": "昭和內部街道3",
+    "sort_order": 17010
+  },
+  {
+    "id": 17011,
+    "game_map_id": 800030100,
+    "code": "17011",
+    "region": "日本",
+    "name": "消失的村落",
+    "sort_order": 17011
+  },
+  {
+    "id": 17012,
+    "game_map_id": 800010100,
+    "code": "17012",
+    "region": "日本",
+    "name": "烏鴉樹林1",
+    "sort_order": 17012
+  },
+  {
+    "id": 17013,
+    "game_map_id": 800010101,
+    "code": "17013",
+    "region": "日本",
+    "name": "烏鴉樹林2",
+    "sort_order": 17013
+  },
+  {
+    "id": 17014,
+    "game_map_id": null,
+    "code": "17014",
+    "region": "日本",
+    "name": "神秘溫泉(男)",
+    "sort_order": 17014
+  },
+  {
+    "id": 17015,
+    "game_map_id": null,
+    "code": "17015",
+    "region": "日本",
+    "name": "秘密溫泉(女)",
+    "sort_order": 17015
+  },
+  {
+    "id": 17016,
+    "game_map_id": null,
+    "code": "17016",
+    "region": "日本",
+    "name": "停車場",
+    "sort_order": 17016
+  },
+  {
+    "id": 17017,
+    "game_map_id": null,
+    "code": "17017",
+    "region": "日本",
+    "name": "基地內部",
+    "sort_order": 17017
+  },
+  {
+    "id": 17018,
+    "game_map_id": 800050000,
+    "code": "17018",
+    "region": "日本",
+    "name": "雲狐山坡",
+    "sort_order": 17018
+  },
+  {
+    "id": 17019,
+    "game_map_id": 800030000,
+    "code": "17019",
+    "region": "日本",
+    "name": "暗夜松林",
+    "sort_order": 17019
+  },
+  {
+    "id": 17020,
+    "game_map_id": 800050300,
+    "code": "17020",
+    "region": "日本",
+    "name": "漂浮幽靈墓地",
+    "sort_order": 17020
+  },
+  {
+    "id": 17021,
+    "game_map_id": 800040000,
+    "code": "17021",
+    "region": "日本",
+    "name": "與大佛的邂逅",
+    "sort_order": 17021
+  },
+  {
+    "id": 17022,
+    "game_map_id": 800000100,
+    "code": "17022",
+    "region": "日本",
+    "name": "櫻花山林",
+    "sort_order": 17022
+  },
+  {
+    "id": 17023,
+    "game_map_id": 800050400,
+    "code": "17023",
+    "region": "日本",
+    "name": "彎曲地獄路",
+    "sort_order": 17023
+  },
+  {
+    "id": 18001,
+    "game_map_id": 740010000,
+    "code": "18001",
+    "region": "西門町",
+    "name": "西門町街道I",
+    "sort_order": 18001
+  },
+  {
+    "id": 18002,
+    "game_map_id": 740010100,
+    "code": "18002",
+    "region": "西門町",
+    "name": "西門町街道II",
+    "sort_order": 18002
+  },
+  {
+    "id": 18003,
+    "game_map_id": 740010200,
+    "code": "18003",
+    "region": "西門町",
+    "name": "西門町街道III",
+    "sort_order": 18003
+  },
+  {
+    "id": 18004,
+    "game_map_id": 740010300,
+    "code": "18004",
+    "region": "西門町",
+    "name": "西門町街道IV",
+    "sort_order": 18004
+  },
+  {
+    "id": 18005,
+    "game_map_id": 740010400,
+    "code": "18005",
+    "region": "西門町",
+    "name": "西門町街道V",
+    "sort_order": 18005
+  },
+  {
+    "id": 18006,
+    "game_map_id": 740010500,
+    "code": "18006",
+    "region": "西門町",
+    "name": "西門町街道VI",
+    "sort_order": 18006
+  },
+  {
+    "id": 18007,
+    "game_map_id": 740010600,
+    "code": "18007",
+    "region": "西門町",
+    "name": "西門町街道VII",
+    "sort_order": 18007
+  },
+  {
+    "id": 18008,
+    "game_map_id": 740010700,
+    "code": "18008",
+    "region": "西門町",
+    "name": "西門町街道VIII",
+    "sort_order": 18008
+  },
+  {
+    "id": 18009,
+    "game_map_id": 740020100,
+    "code": "18009",
+    "region": "西門町",
+    "name": "夜市徒步區1",
+    "sort_order": 18009
+  },
+  {
+    "id": 18010,
+    "game_map_id": 740020101,
+    "code": "18010",
+    "region": "西門町",
+    "name": "夜市徒步區2",
+    "sort_order": 18010
+  },
+  {
+    "id": 18011,
+    "game_map_id": 740020102,
+    "code": "18011",
+    "region": "西門町",
+    "name": "夜市徒步區3",
+    "sort_order": 18011
+  },
+  {
+    "id": 18012,
+    "game_map_id": 740020103,
+    "code": "18012",
+    "region": "西門町",
+    "name": "夜市徒步區4",
+    "sort_order": 18012
+  },
+  {
+    "id": 18013,
+    "game_map_id": 740020104,
+    "code": "18013",
+    "region": "西門町",
+    "name": "夜市徒步區5",
+    "sort_order": 18013
+  },
+  {
+    "id": 18014,
+    "game_map_id": 740020105,
+    "code": "18014",
+    "region": "西門町",
+    "name": "夜市徒步區6",
+    "sort_order": 18014
+  },
+  {
+    "id": 18015,
+    "game_map_id": null,
+    "code": "18015",
+    "region": "西門町",
+    "name": "夜市徒步區7",
+    "sort_order": 18015
+  },
+  {
+    "id": 18016,
+    "game_map_id": null,
+    "code": "18016",
+    "region": "西門町",
+    "name": "夜市徒步區7-1",
+    "sort_order": 18016
+  },
+  {
+    "id": 19001,
+    "game_map_id": 741000800,
+    "code": "19001",
+    "region": "台北101",
+    "name": "名人大道北部區域",
+    "sort_order": 19001
+  },
+  {
+    "id": 19002,
+    "game_map_id": 741000700,
+    "code": "19002",
+    "region": "台北101",
+    "name": "名人大道西部區域",
+    "sort_order": 19002
+  },
+  {
+    "id": 19003,
+    "game_map_id": 741000500,
+    "code": "19003",
+    "region": "台北101",
+    "name": "名人大道東部區域",
+    "sort_order": 19003
+  },
+  {
+    "id": 19004,
+    "game_map_id": 741000600,
+    "code": "19004",
+    "region": "台北101",
+    "name": "名人大道南部區域",
+    "sort_order": 19004
+  },
+  {
+    "id": 19005,
+    "game_map_id": 741000004,
+    "code": "19005",
+    "region": "台北101",
+    "name": "時尚大道北部區域",
+    "sort_order": 19005
+  },
+  {
+    "id": 19006,
+    "game_map_id": 741000003,
+    "code": "19006",
+    "region": "台北101",
+    "name": "時尚大道西部區域",
+    "sort_order": 19006
+  },
+  {
+    "id": 19007,
+    "game_map_id": 741000001,
+    "code": "19007",
+    "region": "台北101",
+    "name": "時尚大道東部區域",
+    "sort_order": 19007
+  },
+  {
+    "id": 19008,
+    "game_map_id": 741000002,
+    "code": "19008",
+    "region": "台北101",
+    "name": "時尚大道南部區域",
+    "sort_order": 19008
+  },
+  {
+    "id": 19009,
+    "game_map_id": null,
+    "code": "19009",
+    "region": "台北101",
+    "name": "捷運車廂內部2",
+    "sort_order": 19009
+  },
+  {
+    "id": 19010,
+    "game_map_id": null,
+    "code": "19010",
+    "region": "台北101",
+    "name": "捷運車廂內部3",
+    "sort_order": 19010
+  },
+  {
+    "id": 19011,
+    "game_map_id": 741000400,
+    "code": "19011",
+    "region": "台北101",
+    "name": "都會廣場北部區域",
+    "sort_order": 19011
+  },
+  {
+    "id": 19012,
+    "game_map_id": 741000300,
+    "code": "19012",
+    "region": "台北101",
+    "name": "都會廣場西部區域",
+    "sort_order": 19012
+  },
+  {
+    "id": 19013,
+    "game_map_id": 741000100,
+    "code": "19013",
+    "region": "台北101",
+    "name": "都會廣場東部區域",
+    "sort_order": 19013
+  },
+  {
+    "id": 19014,
+    "game_map_id": 741000200,
+    "code": "19014",
+    "region": "台北101",
+    "name": "都會廣場南部區域",
+    "sort_order": 19014
+  },
+  {
+    "id": 20001,
+    "game_map_id": null,
+    "code": "20001",
+    "region": "泰國",
+    "name": "肥沃泥沼",
+    "sort_order": 20001
+  },
+  {
+    "id": 20002,
+    "game_map_id": null,
+    "code": "20002",
+    "region": "泰國",
+    "name": "雨林外圍",
+    "sort_order": 20002
+  },
+  {
+    "id": 20003,
+    "game_map_id": null,
+    "code": "20003",
+    "region": "泰國",
+    "name": "雨林地帶",
+    "sort_order": 20003
+  },
+  {
+    "id": 20004,
+    "game_map_id": null,
+    "code": "20004",
+    "region": "泰國",
+    "name": "雨林深處",
+    "sort_order": 20004
+  },
+  {
+    "id": 20005,
+    "game_map_id": null,
+    "code": "20005",
+    "region": "泰國",
+    "name": "青蛙池塘",
+    "sort_order": 20005
+  },
+  {
+    "id": 20006,
+    "game_map_id": null,
+    "code": "20006",
+    "region": "泰國",
+    "name": "迷霧沼澤",
+    "sort_order": 20006
+  },
+  {
+    "id": 20007,
+    "game_map_id": null,
+    "code": "20007",
+    "region": "泰國",
+    "name": "森林濕地",
+    "sort_order": 20007
+  },
+  {
+    "id": 20008,
+    "game_map_id": null,
+    "code": "20008",
+    "region": "泰國",
+    "name": "蟾蜍水池",
+    "sort_order": 20008
+  },
+  {
+    "id": 21001,
+    "game_map_id": null,
+    "code": "21001",
+    "region": "上海灘",
+    "name": "上海北方小山",
+    "sort_order": 21001
+  },
+  {
+    "id": 21002,
+    "game_map_id": null,
+    "code": "21002",
+    "region": "上海灘",
+    "name": "上海北方平原",
+    "sort_order": 21002
+  },
+  {
+    "id": 21003,
+    "game_map_id": null,
+    "code": "21003",
+    "region": "上海灘",
+    "name": "上海郊外",
+    "sort_order": 21003
+  },
+  {
+    "id": 21004,
+    "game_map_id": null,
+    "code": "21004",
+    "region": "上海灘",
+    "name": "中原山丘地帶1",
+    "sort_order": 21004
+  },
+  {
+    "id": 21005,
+    "game_map_id": null,
+    "code": "21005",
+    "region": "上海灘",
+    "name": "中原山丘地帶2",
+    "sort_order": 21005
+  },
+  {
+    "id": 21006,
+    "game_map_id": null,
+    "code": "21006",
+    "region": "上海灘",
+    "name": "危險的山丘",
+    "sort_order": 21006
+  },
+  {
+    "id": 21007,
+    "game_map_id": null,
+    "code": "21007",
+    "region": "上海灘",
+    "name": "徐州平原1",
+    "sort_order": 21007
+  },
+  {
+    "id": 21008,
+    "game_map_id": null,
+    "code": "21008",
+    "region": "上海灘",
+    "name": "徐州平原2",
+    "sort_order": 21008
+  },
+  {
+    "id": 21009,
+    "game_map_id": null,
+    "code": "21009",
+    "region": "上海灘",
+    "name": "徐州平原3",
+    "sort_order": 21009
+  },
+  {
+    "id": 21010,
+    "game_map_id": null,
+    "code": "21010",
+    "region": "上海灘",
+    "name": "徐州岔道",
+    "sort_order": 21010
+  },
+  {
+    "id": 21011,
+    "game_map_id": 211041000,
+    "code": "21011",
+    "region": "上海灘",
+    "name": "通道",
+    "sort_order": 21011
+  },
+  {
+    "id": 21012,
+    "game_map_id": null,
+    "code": "21012",
+    "region": "上海灘",
+    "name": "黑羊的領土",
+    "sort_order": 21012
+  },
+  {
+    "id": 22001,
+    "game_map_id": null,
+    "code": "22001",
+    "region": "新夜城",
+    "name": "叢林空地",
+    "sort_order": 22001
+  },
+  {
+    "id": 22002,
+    "game_map_id": null,
+    "code": "22002",
+    "region": "新夜城",
+    "name": "克蘭卡叢林盆地",
+    "sort_order": 22002
+  },
+  {
+    "id": 22003,
+    "game_map_id": null,
+    "code": "22003",
+    "region": "新夜城",
+    "name": "叢林山谷",
+    "sort_order": 22003
+  },
+  {
+    "id": 22004,
+    "game_map_id": null,
+    "code": "22004",
+    "region": "新夜城",
+    "name": "高山坡地",
+    "sort_order": 22004
+  },
+  {
+    "id": 22005,
+    "game_map_id": null,
+    "code": "22005",
+    "region": "新夜城",
+    "name": "高山峭壁",
+    "sort_order": 22005
+  },
+  {
+    "id": 22006,
+    "game_map_id": null,
+    "code": "22006",
+    "region": "新夜城",
+    "name": "高地",
+    "sort_order": 22006
+  },
+  {
+    "id": 22007,
+    "game_map_id": null,
+    "code": "22007",
+    "region": "新夜城",
+    "name": "女神室",
+    "sort_order": 22007
+  },
+  {
+    "id": 22008,
+    "game_map_id": null,
+    "code": "22008",
+    "region": "新夜城",
+    "name": "靈魂迴廊",
+    "sort_order": 22008
+  },
+  {
+    "id": 22009,
+    "game_map_id": null,
+    "code": "22009",
+    "region": "新夜城",
+    "name": "機械蜘蛛洞穴",
+    "sort_order": 22009
+  },
+  {
+    "id": 22010,
+    "game_map_id": null,
+    "code": "22010",
+    "region": "新夜城",
+    "name": "火之密室",
+    "sort_order": 22010
+  },
+  {
+    "id": 22011,
+    "game_map_id": null,
+    "code": "22011",
+    "region": "新夜城",
+    "name": "冰之密室",
+    "sort_order": 22011
+  },
+  {
+    "id": 23001,
+    "game_map_id": null,
+    "code": "23001",
+    "region": "耶雷弗",
+    "name": "修煉森林1",
+    "sort_order": 23001
+  },
+  {
+    "id": 23002,
+    "game_map_id": null,
+    "code": "23002",
+    "region": "耶雷弗",
+    "name": "提諾森林",
+    "sort_order": 23002
+  },
+  {
+    "id": 23003,
+    "game_map_id": null,
+    "code": "23003",
+    "region": "耶雷弗",
+    "name": "提弗森林",
+    "sort_order": 23003
+  },
+  {
+    "id": 23004,
+    "game_map_id": null,
+    "code": "23004",
+    "region": "耶雷弗",
+    "name": "修煉森林2",
+    "sort_order": 23004
+  },
+  {
+    "id": 23005,
+    "game_map_id": null,
+    "code": "23005",
+    "region": "耶雷弗",
+    "name": "提姆森林",
+    "sort_order": 23005
+  },
+  {
+    "id": 23006,
+    "game_map_id": null,
+    "code": "23006",
+    "region": "耶雷弗",
+    "name": "提魯森林",
+    "sort_order": 23006
+  },
+  {
+    "id": 23007,
+    "game_map_id": null,
+    "code": "23007",
+    "region": "耶雷弗",
+    "name": "修煉森林3",
+    "sort_order": 23007
+  },
+  {
+    "id": 23008,
+    "game_map_id": null,
+    "code": "23008",
+    "region": "耶雷弗",
+    "name": "提古爾森林",
+    "sort_order": 23008
+  },
+  {
+    "id": 23009,
+    "game_map_id": null,
+    "code": "23009",
+    "region": "耶雷弗",
+    "name": "開始之森林2",
+    "sort_order": 23009
+  },
+  {
+    "id": 23010,
+    "game_map_id": null,
+    "code": "23010",
+    "region": "耶雷弗",
+    "name": "開始之森林3",
+    "sort_order": 23010
+  },
+  {
+    "id": 23011,
+    "game_map_id": null,
+    "code": "23011",
+    "region": "耶雷弗",
+    "name": "開始之森林4",
+    "sort_order": 23011
+  },
+  {
+    "id": 23012,
+    "game_map_id": null,
+    "code": "23012",
+    "region": "耶雷弗",
+    "name": "開始之森林5",
+    "sort_order": 23012
+  },
+  {
+    "id": 23013,
+    "game_map_id": null,
+    "code": "23013",
+    "region": "耶雷弗",
+    "name": "離開開始之森林的路",
+    "sort_order": 23013
+  },
+  {
+    "id": 23014,
+    "game_map_id": null,
+    "code": "23014",
+    "region": "耶雷弗",
+    "name": "第二練武場",
+    "sort_order": 23014
+  },
+  {
+    "id": 23015,
+    "game_map_id": null,
+    "code": "23015",
+    "region": "耶雷弗",
+    "name": "第一練武場",
+    "sort_order": 23015
+  },
+  {
+    "id": 23016,
+    "game_map_id": null,
+    "code": "23016",
+    "region": "耶雷弗",
+    "name": "第三練武場",
+    "sort_order": 23016
+  },
+  {
+    "id": 23017,
+    "game_map_id": null,
+    "code": "23017",
+    "region": "耶雷弗",
+    "name": "第四練武場",
+    "sort_order": 23017
+  },
+  {
+    "id": 99001,
+    "game_map_id": null,
+    "code": "99001",
+    "region": "隱藏地圖",
+    "name": "乾淨雪吉拉的出沒地",
+    "sort_order": 99001
+  },
+  {
+    "id": 99002,
+    "game_map_id": null,
+    "code": "99002",
+    "region": "隱藏地圖",
+    "name": "人少的散步道",
+    "sort_order": 99002
+  },
+  {
+    "id": 99003,
+    "game_map_id": null,
+    "code": "99003",
+    "region": "隱藏地圖",
+    "name": "大廳",
+    "sort_order": 99003
+  },
+  {
+    "id": 99004,
+    "game_map_id": 103040400,
+    "code": "99004",
+    "region": "隱藏地圖",
+    "name": "小心掉落",
+    "sort_order": 99004
+  },
+  {
+    "id": 99005,
+    "game_map_id": null,
+    "code": "99005",
+    "region": "隱藏地圖",
+    "name": "中央研究室",
+    "sort_order": 99005
+  },
+  {
+    "id": 99006,
+    "game_map_id": null,
+    "code": "99006",
+    "region": "隱藏地圖",
+    "name": "水之路渡船",
+    "sort_order": 99006
+  },
+  {
+    "id": 99007,
+    "game_map_id": 103040500,
+    "code": "99007",
+    "region": "隱藏地圖",
+    "name": "北方工地頂端",
+    "sort_order": 99007
+  },
+  {
+    "id": 99008,
+    "game_map_id": null,
+    "code": "99008",
+    "region": "隱藏地圖",
+    "name": "卡伊琳的訓練場",
+    "sort_order": 99008
+  },
+  {
+    "id": 99009,
+    "game_map_id": null,
+    "code": "99009",
+    "region": "隱藏地圖",
+    "name": "可疑的山丘",
+    "sort_order": 99009
+  },
+  {
+    "id": 99010,
+    "game_map_id": null,
+    "code": "99010",
+    "region": "隱藏地圖",
+    "name": "四週年蛋糕地圖1",
+    "sort_order": 99010
+  },
+  {
+    "id": 99011,
+    "game_map_id": null,
+    "code": "99011",
+    "region": "隱藏地圖",
+    "name": "四週年蛋糕地圖2",
+    "sort_order": 99011
+  },
+  {
+    "id": 99012,
+    "game_map_id": null,
+    "code": "99012",
+    "region": "隱藏地圖",
+    "name": "四週年蛋糕地圖3",
+    "sort_order": 99012
+  },
+  {
+    "id": 99013,
+    "game_map_id": null,
+    "code": "99013",
+    "region": "隱藏地圖",
+    "name": "四週年蛋糕地圖4",
+    "sort_order": 99013
+  },
+  {
+    "id": 99014,
+    "game_map_id": null,
+    "code": "99014",
+    "region": "隱藏地圖",
+    "name": "四週年蛋糕地圖5",
+    "sort_order": 99014
+  },
+  {
+    "id": 99015,
+    "game_map_id": null,
+    "code": "99015",
+    "region": "隱藏地圖",
+    "name": "四週年蛋糕地圖6",
+    "sort_order": 99015
+  },
+  {
+    "id": 99016,
+    "game_map_id": null,
+    "code": "99016",
+    "region": "隱藏地圖",
+    "name": "四週年蛋糕地圖7",
+    "sort_order": 99016
+  },
+  {
+    "id": 99017,
+    "game_map_id": null,
+    "code": "99017",
+    "region": "隱藏地圖",
+    "name": "四週年蛋糕地圖8",
+    "sort_order": 99017
+  },
+  {
+    "id": 99018,
+    "game_map_id": null,
+    "code": "99018",
+    "region": "隱藏地圖",
+    "name": "四週年蛋糕地圖9",
+    "sort_order": 99018
+  },
+  {
+    "id": 99019,
+    "game_map_id": null,
+    "code": "99019",
+    "region": "隱藏地圖",
+    "name": "打倒海賊!",
+    "sort_order": 99019
+  },
+  {
+    "id": 99020,
+    "game_map_id": null,
+    "code": "99020",
+    "region": "隱藏地圖",
+    "name": "未公開的遺跡",
+    "sort_order": 99020
+  },
+  {
+    "id": 99021,
+    "game_map_id": null,
+    "code": "99021",
+    "region": "隱藏地圖",
+    "name": "皮卡啾派對活動地圖1",
+    "sort_order": 99021
+  },
+  {
+    "id": 99022,
+    "game_map_id": null,
+    "code": "99022",
+    "region": "隱藏地圖",
+    "name": "皮卡啾派對活動地圖2",
+    "sort_order": 99022
+  },
+  {
+    "id": 99023,
+    "game_map_id": null,
+    "code": "99023",
+    "region": "隱藏地圖",
+    "name": "冰涼的西瓜田",
+    "sort_order": 99023
+  },
+  {
+    "id": 99024,
+    "game_map_id": null,
+    "code": "99024",
+    "region": "隱藏地圖",
+    "name": "好吃的西瓜田",
+    "sort_order": 99024
+  },
+  {
+    "id": 99025,
+    "game_map_id": null,
+    "code": "99025",
+    "region": "隱藏地圖",
+    "name": "扭曲的次元",
+    "sort_order": 99025
+  },
+  {
+    "id": 99026,
+    "game_map_id": null,
+    "code": "99026",
+    "region": "隱藏地圖",
+    "name": "奈特的金字塔",
+    "sort_order": 99026
+  },
+  {
+    "id": 99027,
+    "game_map_id": null,
+    "code": "99027",
+    "region": "隱藏地圖",
+    "name": "房間A-玩具室",
+    "sort_order": 99027
+  },
+  {
+    "id": 99028,
+    "game_map_id": null,
+    "code": "99028",
+    "region": "隱藏地圖",
+    "name": "房間A-臥室",
+    "sort_order": 99028
+  },
+  {
+    "id": 99029,
+    "game_map_id": null,
+    "code": "99029",
+    "region": "隱藏地圖",
+    "name": "房間A-琴房",
+    "sort_order": 99029
+  },
+  {
+    "id": 99030,
+    "game_map_id": null,
+    "code": "99030",
+    "region": "隱藏地圖",
+    "name": "房間A-圖書室",
+    "sort_order": 99030
+  },
+  {
+    "id": 99031,
+    "game_map_id": null,
+    "code": "99031",
+    "region": "隱藏地圖",
+    "name": "房間A-鏡子室",
+    "sort_order": 99031
+  },
+  {
+    "id": 99032,
+    "game_map_id": null,
+    "code": "99032",
+    "region": "隱藏地圖",
+    "name": "房間A走廊",
+    "sort_order": 99032
+  },
+  {
+    "id": 99033,
+    "game_map_id": null,
+    "code": "99033",
+    "region": "隱藏地圖",
+    "name": "房間B-玩具室",
+    "sort_order": 99033
+  },
+  {
+    "id": 99034,
+    "game_map_id": null,
+    "code": "99034",
+    "region": "隱藏地圖",
+    "name": "房間B-琴房",
+    "sort_order": 99034
+  },
+  {
+    "id": 99035,
+    "game_map_id": null,
+    "code": "99035",
+    "region": "隱藏地圖",
+    "name": "房間B-圖書室",
+    "sort_order": 99035
+  },
+  {
+    "id": 99036,
+    "game_map_id": null,
+    "code": "99036",
+    "region": "隱藏地圖",
+    "name": "房間B-鏡子室",
+    "sort_order": 99036
+  },
+  {
+    "id": 99037,
+    "game_map_id": null,
+    "code": "99037",
+    "region": "隱藏地圖",
+    "name": "房間B走廊",
+    "sort_order": 99037
+  },
+  {
+    "id": 99038,
+    "game_map_id": null,
+    "code": "99038",
+    "region": "隱藏地圖",
+    "name": "房間C-玩具室",
+    "sort_order": 99038
+  },
+  {
+    "id": 99039,
+    "game_map_id": null,
+    "code": "99039",
+    "region": "隱藏地圖",
+    "name": "房間C-臥室",
+    "sort_order": 99039
+  },
+  {
+    "id": 99040,
+    "game_map_id": null,
+    "code": "99040",
+    "region": "隱藏地圖",
+    "name": "房間C-圖書室",
+    "sort_order": 99040
+  },
+  {
+    "id": 99041,
+    "game_map_id": null,
+    "code": "99041",
+    "region": "隱藏地圖",
+    "name": "房間C-鏡子室",
+    "sort_order": 99041
+  },
+  {
+    "id": 99042,
+    "game_map_id": null,
+    "code": "99042",
+    "region": "隱藏地圖",
+    "name": "房間C走廊",
+    "sort_order": 99042
+  },
+  {
+    "id": 99043,
+    "game_map_id": null,
+    "code": "99043",
+    "region": "隱藏地圖",
+    "name": "房間D-玩具室",
+    "sort_order": 99043
+  },
+  {
+    "id": 99044,
+    "game_map_id": null,
+    "code": "99044",
+    "region": "隱藏地圖",
+    "name": "房間D-臥室",
+    "sort_order": 99044
+  },
+  {
+    "id": 99045,
+    "game_map_id": null,
+    "code": "99045",
+    "region": "隱藏地圖",
+    "name": "房間D-琴房",
+    "sort_order": 99045
+  },
+  {
+    "id": 99046,
+    "game_map_id": null,
+    "code": "99046",
+    "region": "隱藏地圖",
+    "name": "房間D-圖書室",
+    "sort_order": 99046
+  },
+  {
+    "id": 99047,
+    "game_map_id": null,
+    "code": "99047",
+    "region": "隱藏地圖",
+    "name": "房間D-鏡子室",
+    "sort_order": 99047
+  },
+  {
+    "id": 99048,
+    "game_map_id": null,
+    "code": "99048",
+    "region": "隱藏地圖",
+    "name": "房間D走廊",
+    "sort_order": 99048
+  },
+  {
+    "id": 99049,
+    "game_map_id": null,
+    "code": "99049",
+    "region": "隱藏地圖",
+    "name": "武陵雲海",
+    "sort_order": 99049
+  },
+  {
+    "id": 99050,
+    "game_map_id": null,
+    "code": "99050",
+    "region": "隱藏地圖",
+    "name": "武陵道場特別樓",
+    "sort_order": 99050
+  },
+  {
+    "id": 99051,
+    "game_map_id": null,
+    "code": "99051",
+    "region": "隱藏地圖",
+    "name": "玩具工作室",
+    "sort_order": 99051
+  },
+  {
+    "id": 99052,
+    "game_map_id": null,
+    "code": "99052",
+    "region": "隱藏地圖",
+    "name": "玩具工廠<第4區>",
+    "sort_order": 99052
+  },
+  {
+    "id": 99053,
+    "game_map_id": null,
+    "code": "99053",
+    "region": "隱藏地圖",
+    "name": "玩偶之家",
+    "sort_order": 99053
+  },
+  {
+    "id": 99054,
+    "game_map_id": null,
+    "code": "99054",
+    "region": "隱藏地圖",
+    "name": "肥肥村莊",
+    "sort_order": 99054
+  },
+  {
+    "id": 99055,
+    "game_map_id": null,
+    "code": "99055",
+    "region": "隱藏地圖",
+    "name": "迎月花山丘",
+    "sort_order": 99055
+  },
+  {
+    "id": 99056,
+    "game_map_id": 103040600,
+    "code": "99056",
+    "region": "隱藏地圖",
+    "name": "青蛇濕地",
+    "sort_order": 99056
+  },
+  {
+    "id": 99057,
+    "game_map_id": null,
+    "code": "99057",
+    "region": "隱藏地圖",
+    "name": "保護泰勒斯",
+    "sort_order": 99057
+  },
+  {
+    "id": 99058,
+    "game_map_id": null,
+    "code": "99058",
+    "region": "隱藏地圖",
+    "name": "前往海盜船之路",
+    "sort_order": 99058
+  },
+  {
+    "id": 99059,
+    "game_map_id": null,
+    "code": "99059",
+    "region": "隱藏地圖",
+    "name": "南方秘密基地",
+    "sort_order": 99059
+  },
+  {
+    "id": 99060,
+    "game_map_id": null,
+    "code": "99060",
+    "region": "隱藏地圖",
+    "name": "南郊平原",
+    "sort_order": 99060
+  },
+  {
+    "id": 99061,
+    "game_map_id": null,
+    "code": "99061",
+    "region": "隱藏地圖",
+    "name": "恰吉的房間",
+    "sort_order": 99061
+  },
+  {
+    "id": 99062,
+    "game_map_id": null,
+    "code": "99062",
+    "region": "隱藏地圖",
+    "name": "突破船首!",
+    "sort_order": 99062
+  },
+  {
+    "id": 99063,
+    "game_map_id": null,
+    "code": "99063",
+    "region": "隱藏地圖",
+    "name": "時空的裂縫",
+    "sort_order": 99063
+  },
+  {
+    "id": 99064,
+    "game_map_id": null,
+    "code": "99064",
+    "region": "隱藏地圖",
+    "name": "海盜王的心腹 I",
+    "sort_order": 99064
+  },
+  {
+    "id": 99065,
+    "game_map_id": null,
+    "code": "99065",
+    "region": "隱藏地圖",
+    "name": "海盜王的心腹 II",
+    "sort_order": 99065
+  },
+  {
+    "id": 99066,
+    "game_map_id": null,
+    "code": "99066",
+    "region": "隱藏地圖",
+    "name": "海盜的試煉場",
+    "sort_order": 99066
+  },
+  {
+    "id": 99067,
+    "game_map_id": null,
+    "code": "99067",
+    "region": "隱藏地圖",
+    "name": "狼的考驗",
+    "sort_order": 99067
+  },
+  {
+    "id": 99068,
+    "game_map_id": null,
+    "code": "99068",
+    "region": "隱藏地圖",
+    "name": "祕密神殿",
+    "sort_order": 99068
+  },
+  {
+    "id": 99069,
+    "game_map_id": null,
+    "code": "99069",
+    "region": "隱藏地圖",
+    "name": "秘密通道",
+    "sort_order": 99069
+  },
+  {
+    "id": 99070,
+    "game_map_id": null,
+    "code": "99070",
+    "region": "隱藏地圖",
+    "name": "秘密場所",
+    "sort_order": 99070
+  },
+  {
+    "id": 99071,
+    "game_map_id": null,
+    "code": "99071",
+    "region": "隱藏地圖",
+    "name": "納希綠洲街道",
+    "sort_order": 99071
+  },
+  {
+    "id": 99072,
+    "game_map_id": null,
+    "code": "99072",
+    "region": "隱藏地圖",
+    "name": "起司倉庫",
+    "sort_order": 99072
+  },
+  {
+    "id": 99073,
+    "game_map_id": null,
+    "code": "99073",
+    "region": "隱藏地圖",
+    "name": "堆積灰塵的月台",
+    "sort_order": 99073
+  },
+  {
+    "id": 99074,
+    "game_map_id": null,
+    "code": "99074",
+    "region": "隱藏地圖",
+    "name": "涼爽的西瓜田",
+    "sort_order": 99074
+  },
+  {
+    "id": 99075,
+    "game_map_id": null,
+    "code": "99075",
+    "region": "隱藏地圖",
+    "name": "深山人蔘的領域 I",
+    "sort_order": 99075
+  },
+  {
+    "id": 99076,
+    "game_map_id": null,
+    "code": "99076",
+    "region": "隱藏地圖",
+    "name": "深山人蔘的領域 II",
+    "sort_order": 99076
+  },
+  {
+    "id": 99077,
+    "game_map_id": null,
+    "code": "99077",
+    "region": "隱藏地圖",
+    "name": "深山凶宅",
+    "sort_order": 99077
+  },
+  {
+    "id": 99078,
+    "game_map_id": null,
+    "code": "99078",
+    "region": "隱藏地圖",
+    "name": "甜蜜的西瓜田",
+    "sort_order": 99078
+  },
+  {
+    "id": 99079,
+    "game_map_id": null,
+    "code": "99079",
+    "region": "隱藏地圖",
+    "name": "異次元的世界",
+    "sort_order": 99079
+  },
+  {
+    "id": 99080,
+    "game_map_id": null,
+    "code": "99080",
+    "region": "隱藏地圖",
+    "name": "異界弓箭手修煉場",
+    "sort_order": 99080
+  },
+  {
+    "id": 99081,
+    "game_map_id": null,
+    "code": "99081",
+    "region": "隱藏地圖",
+    "name": "第一個任務",
+    "sort_order": 99081
+  },
+  {
+    "id": 99082,
+    "game_map_id": null,
+    "code": "99082",
+    "region": "隱藏地圖",
+    "name": "第一練武場",
+    "sort_order": 99082
+  },
+  {
+    "id": 99083,
+    "game_map_id": null,
+    "code": "99083",
+    "region": "隱藏地圖",
+    "name": "第二練武場",
+    "sort_order": 99083
+  },
+  {
+    "id": 99084,
+    "game_map_id": null,
+    "code": "99084",
+    "region": "隱藏地圖",
+    "name": "第三練武場",
+    "sort_order": 99084
+  },
+  {
+    "id": 99085,
+    "game_map_id": null,
+    "code": "99085",
+    "region": "隱藏地圖",
+    "name": "第四練武場",
+    "sort_order": 99085
+  },
+  {
+    "id": 99086,
+    "game_map_id": null,
+    "code": "99086",
+    "region": "隱藏地圖",
+    "name": "被封鎖的研究室",
+    "sort_order": 99086
+  },
+  {
+    "id": 99087,
+    "game_map_id": null,
+    "code": "99087",
+    "region": "隱藏地圖",
+    "name": "被遺忘的神殿",
+    "sort_order": 99087
+  },
+  {
+    "id": 99088,
+    "game_map_id": null,
+    "code": "99088",
+    "region": "隱藏地圖",
+    "name": "被遺忘的黑暗",
+    "sort_order": 99088
+  },
+  {
+    "id": 99089,
+    "game_map_id": 222010600,
+    "code": "99089",
+    "region": "隱藏地圖",
+    "name": "野豬的領土",
+    "sort_order": 99089
+  },
+  {
+    "id": 99090,
+    "game_map_id": null,
+    "code": "99090",
+    "region": "隱藏地圖",
+    "name": "野豬飼育室",
+    "sort_order": 99090
+  },
+  {
+    "id": 99091,
+    "game_map_id": null,
+    "code": "99091",
+    "region": "隱藏地圖",
+    "name": "猶利塔的實驗室1",
+    "sort_order": 99091
+  },
+  {
+    "id": 99092,
+    "game_map_id": null,
+    "code": "99092",
+    "region": "隱藏地圖",
+    "name": "猶利塔的實驗室3",
+    "sort_order": 99092
+  },
+  {
+    "id": 99093,
+    "game_map_id": null,
+    "code": "99093",
+    "region": "隱藏地圖",
+    "name": "猶塔的肥肥農場",
+    "sort_order": 99093
+  },
+  {
+    "id": 99094,
+    "game_map_id": null,
+    "code": "99094",
+    "region": "隱藏地圖",
+    "name": "紫木森林 1",
+    "sort_order": 99094
+  },
+  {
+    "id": 99095,
+    "game_map_id": null,
+    "code": "99095",
+    "region": "隱藏地圖",
+    "name": "紫木森林 2",
+    "sort_order": 99095
+  },
+  {
+    "id": 99096,
+    "game_map_id": null,
+    "code": "99096",
+    "region": "隱藏地圖",
+    "name": "菇菇公園",
+    "sort_order": 99096
+  },
+  {
+    "id": 99097,
+    "game_map_id": null,
+    "code": "99097",
+    "region": "隱藏地圖",
+    "name": "菇菇公園1",
+    "sort_order": 99097
+  },
+  {
+    "id": 99098,
+    "game_map_id": null,
+    "code": "99098",
+    "region": "隱藏地圖",
+    "name": "菇菇公園2",
+    "sort_order": 99098
+  },
+  {
+    "id": 99099,
+    "game_map_id": null,
+    "code": "99099",
+    "region": "隱藏地圖",
+    "name": "菇菇王出沒地",
+    "sort_order": 99099
+  },
+  {
+    "id": 99100,
+    "game_map_id": null,
+    "code": "99100",
+    "region": "隱藏地圖",
+    "name": "階段 1 - 魔鏡",
+    "sort_order": 99100
+  },
+  {
+    "id": 99101,
+    "game_map_id": null,
+    "code": "99101",
+    "region": "隱藏地圖",
+    "name": "階段 4 - 終極悍將",
+    "sort_order": 99101
+  },
+  {
+    "id": 99102,
+    "game_map_id": null,
+    "code": "99102",
+    "region": "隱藏地圖",
+    "name": "塔之迷宮",
+    "sort_order": 99102
+  },
+  {
+    "id": 99103,
+    "game_map_id": null,
+    "code": "99103",
+    "region": "隱藏地圖",
+    "name": "塔之黑暗",
+    "sort_order": 99103
+  },
+  {
+    "id": 99104,
+    "game_map_id": null,
+    "code": "99104",
+    "region": "隱藏地圖",
+    "name": "農夫的樂趣",
+    "sort_order": 99104
+  },
+  {
+    "id": 99105,
+    "game_map_id": null,
+    "code": "99105",
+    "region": "隱藏地圖",
+    "name": "達克魯的訓練場",
+    "sort_order": 99105
+  },
+  {
+    "id": 99106,
+    "game_map_id": null,
+    "code": "99106",
+    "region": "隱藏地圖",
+    "name": "達納托斯的房間",
+    "sort_order": 99106
+  },
+  {
+    "id": 99107,
+    "game_map_id": null,
+    "code": "99107",
+    "region": "隱藏地圖",
+    "name": "圖書館",
+    "sort_order": 99107
+  },
+  {
+    "id": 99108,
+    "game_map_id": null,
+    "code": "99108",
+    "region": "隱藏地圖",
+    "name": "瑪迦提亞城地下水路",
+    "sort_order": 99108
+  },
+  {
+    "id": 99109,
+    "game_map_id": null,
+    "code": "99109",
+    "region": "隱藏地圖",
+    "name": "與瑪哈的對決",
+    "sort_order": 99109
+  },
+  {
+    "id": 99110,
+    "game_map_id": null,
+    "code": "99110",
+    "region": "隱藏地圖",
+    "name": "舞獅活動地圖",
+    "sort_order": 99110
+  },
+  {
+    "id": 99111,
+    "game_map_id": null,
+    "code": "99111",
+    "region": "隱藏地圖",
+    "name": "障礙競走<第一階段>",
+    "sort_order": 99111
+  },
+  {
+    "id": 99112,
+    "game_map_id": null,
+    "code": "99112",
+    "region": "隱藏地圖",
+    "name": "障礙競走<第四階段>",
+    "sort_order": 99112
+  },
+  {
+    "id": 99113,
+    "game_map_id": null,
+    "code": "99113",
+    "region": "隱藏地圖",
+    "name": "遺棄之塔<第3階段>",
+    "sort_order": 99113
+  },
+  {
+    "id": 99114,
+    "game_map_id": null,
+    "code": "99114",
+    "region": "隱藏地圖",
+    "name": "遺棄之塔<第5階段>",
+    "sort_order": 99114
+  },
+  {
+    "id": 99115,
+    "game_map_id": null,
+    "code": "99115",
+    "region": "隱藏地圖",
+    "name": "遺棄之塔<第7階段>",
+    "sort_order": 99115
+  },
+  {
+    "id": 99116,
+    "game_map_id": 103000103,
+    "code": "99116",
+    "region": "隱藏地圖",
+    "name": "鋼之黑肥肥之地",
+    "sort_order": 99116
+  },
+  {
+    "id": 99117,
+    "game_map_id": null,
+    "code": "99117",
+    "region": "隱藏地圖",
+    "name": "戴利的場所",
+    "sort_order": 99117
+  },
+  {
+    "id": 99118,
+    "game_map_id": null,
+    "code": "99118",
+    "region": "隱藏地圖",
+    "name": "藏寶城",
+    "sort_order": 99118
+  },
+  {
+    "id": 99119,
+    "game_map_id": null,
+    "code": "99119",
+    "region": "隱藏地圖",
+    "name": "鯨魚號近海",
+    "sort_order": 99119
+  },
+  {
+    "id": 99120,
+    "game_map_id": null,
+    "code": "99120",
+    "region": "隱藏地圖",
+    "name": "靈藥幻境渡口",
+    "sort_order": 99120
+  },
+  {
+    "id": 99121,
+    "game_map_id": 211041200,
+    "code": "99121",
+    "region": "隱藏地圖",
+    "name": "熔岩洞窟",
+    "sort_order": 99121
+  }
+]

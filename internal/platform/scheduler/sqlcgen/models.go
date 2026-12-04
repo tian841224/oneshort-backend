@@ -6,7 +6,53 @@ package sqlcgen
 
 import (
 	"time"
+
+	"github.com/google/uuid"
 )
+
+type CatalogJobClass struct {
+	ID   int16
+	Name string
+}
+
+type CatalogJobClassesV struct {
+	ID   int16
+	Name string
+}
+
+type CatalogMap struct {
+	ID        int32
+	GameMapID *int32
+	Code      string
+	Region    string
+	Name      string
+	SortOrder int32
+}
+
+type CatalogMapsV struct {
+	ID        int32
+	GameMapID *int32
+	Code      string
+	Region    string
+	Name      string
+	SortOrder int32
+}
+
+type CatalogRaidTarget struct {
+	ID        uuid.UUID
+	Kind      string
+	Name      string
+	IsEnabled bool
+	SortOrder int16
+}
+
+type CatalogRaidTargetsV struct {
+	ID        uuid.UUID
+	Kind      string
+	Name      string
+	IsEnabled bool
+	SortOrder int16
+}
 
 type PlatformJobRun struct {
 	Job          string

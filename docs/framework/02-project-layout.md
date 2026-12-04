@@ -43,6 +43,7 @@ oneshort-backend/
 │   ├── roadmap.md                 # ★ 開發順序與每個項目的完成條件
 │   ├── progress/log.md            # ★ 每個工作階段追加一筆
 │   ├── design/  framework/  adr/   # ★
+│   ├── catalog/                   # ★ catalog 參照資料清單、編號規則與來源（db/catalog/*.json 依此產生）
 ├── internal/
 │   ├── app/                       # ★ 組裝根（composition root）
 │   │   ├── wiring.go              # ★ 建立 platform 元件與所有模組，注入跨模組依賴
@@ -65,10 +66,11 @@ oneshort-backend/
 │   │   ├── clock/                 # ★ Clock 介面（測試可固定時間）
 │   │   ├── observability/         # ★ slog、Prometheus（OpenTelemetry 之後加）
 │   │   ├── scheduler/             # ★ leader 選舉、interval/cron 工作、job_runs（查詢產生到 scheduler/sqlcgen）
+│   │   ├── redisx/                # ★ Redis client（連線字串、逾時）
 │   │   ├── outbox/                # Enqueue、派送者
 │   │   ├── realtime/              # Event 型別、Redis pub/sub bus、WebSocket gateway、RoomAuthorizer 註冊
 │   │   ├── idempotency/           # Idempotency-Key 中介層與交易內登記
-│   │   ├── ratelimit/             # GCRA（Redis）+ 記憶體退回
+│   │   ├── ratelimit/             # ★ GCRA（Redis Lua）+ 記憶體退回、限流類別表
 │   │   ├── crypto/                # AEAD keyring、token 產生與雜湊
 │   │   └── sanitize/              # bluemonday policy、純文字正規化與字元數
 │   ├── testkit/                   # ★ 只給測試用：模板資料庫、clock、錯誤碼與並發測試工具（archcheck 禁止非測試程式 import）

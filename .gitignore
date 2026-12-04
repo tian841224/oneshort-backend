@@ -12,3 +12,6 @@
 .vscode/
 *.swp
 .DS_Store
+
+# go build ./cmd/oneshort 在根目錄產生的執行檔
+/oneshort

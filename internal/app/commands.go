@@ -1,5 +1,5 @@
 // 用途：命令列入口。解析 `oneshort <子指令>`，載入設定與 logger 後，
-// 依子指令啟動 API 伺服器、排程 worker，或執行資料庫 migration。
+// 依子指令啟動 API 伺服器、排程 worker、執行資料庫 migration，或寫入參照資料（seed-catalog）。
 
 package app
 
@@ -13,10 +13,13 @@ import (
 	"os/signal"
 	"syscall"
 
+	catalogdata "github.com/tian841224/oneshort-backend/db/catalog"
+	catalogmodule "github.com/tian841224/oneshort-backend/internal/catalog/module"
 	"github.com/tian841224/oneshort-backend/internal/platform/clock"
 	"github.com/tian841224/oneshort-backend/internal/platform/config"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/observability"
+	"github.com/tian841224/oneshort-backend/internal/platform/redisx"
 )
 
 const usage = `usage: oneshort <command>
@@ -26,6 +29,7 @@ commands:
   worker              run the scheduler (leader election + jobs)
   all                 api + worker in one process
   migrate up|down|status
+  seed-catalog        upsert reference data (maps, raid targets, job classes)
 `
 
 // Main 是整個命令列程式；cmd/oneshort/main.go 只呼叫它。回傳值是程序的結束碼。
@@ -66,6 +70,11 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 			return errUsage
 		}
 		return runMigrate(ctx, cfg, args[1], stdout)
+	case "seed-catalog":
+		if len(args) != 1 {
+			return errUsage
+		}
+		return runSeedCatalog(ctx, cfg, logger, stdout)
 	default:
 		return errUsage
 	}
@@ -77,6 +86,7 @@ func runServer(ctx context.Context, cfg config.Config, logger *slog.Logger, mode
 	return withContainer(ctx, cfg, logger, cfg.Environment.DB.MaxConns, func(c *Container) error {
 		c.Metrics.Register(db.NewPoolCollector(c.Pool))
 		c.watchPostgres(ctx)
+		c.watchRedis(ctx)
 		switch mode {
 		case "api":
 			return c.RunAPI(ctx)
@@ -88,15 +98,22 @@ func runServer(ctx context.Context, cfg config.Config, logger *slog.Logger, mode
 	})
 }
 
-// withContainer 開資料庫連線池並組好 Container，執行 fn，結束時釋放資源。
+// withContainer 開資料庫連線池與 Redis client 並組好 Container，執行 fn，結束時釋放資源。
+// Redis 連不上不會讓啟動失敗（限流會退回記憶體計算，docs/framework/09 §4）。
 func withContainer(ctx context.Context, cfg config.Config, logger *slog.Logger, maxConns int32, fn func(*Container) error) error {
 	pool, err := db.Open(ctx, cfg.DBURL, maxConns, "oneshort")
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
+	rdb, err := redisx.Open(cfg.RedisURL, "oneshort")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rdb.Close() }()
 	c, err := Build(ctx, Platform{
-		Config: cfg, Logger: logger, Clock: clock.System{}, Pool: pool, Metrics: observability.NewMetrics(string(cfg.AppEnv)),
+		Config: cfg, Logger: logger, Clock: clock.System{}, Pool: pool, Redis: rdb,
+		Metrics: observability.NewMetrics(string(cfg.AppEnv)),
 	})
 	if err != nil {
 		return err
@@ -149,5 +166,22 @@ func runMigrate(ctx context.Context, cfg config.Config, action string, stdout io
 		return err
 	}
 	_, err = fmt.Fprintf(stdout, "migrate %s: database version %d\n", action, cur)
+	return err
+}
+
+// runSeedCatalog 執行 `oneshort seed-catalog`：把執行檔內嵌的 db/catalog/*.json 寫進資料庫。
+// 冪等，部署流程在 migrate up 之後每次執行（docs/framework/04 §3）。
+func runSeedCatalog(ctx context.Context, cfg config.Config, logger *slog.Logger, stdout io.Writer) error {
+	pool, err := db.Open(ctx, cfg.DBURL, 2, "oneshort-seed-catalog")
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	m := catalogmodule.New(catalogmodule.Deps{Pool: pool, Tx: db.NewRunner(pool, db.Hooks{}), Logger: logger})
+	n, err := m.SeedCatalog(ctx, catalogdata.FS)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(stdout, "seed-catalog: changed job_classes=%d maps=%d raid_targets=%d\n", n.JobClasses, n.Maps, n.RaidTargets)
 	return err
 }

@@ -37,6 +37,7 @@ func newContainer(t *testing.T) *app.Container {
 	cfg := config.Config{
 		AppEnv:             config.EnvDemo,
 		DBURL:              "postgres://unused@localhost/x",
+		RedisURL:           "redis://unused@localhost/0",
 		MetricsBearerToken: metricsToken,
 		Environment: config.Environment{
 			DB:   config.DBSettings{MaxConns: 4},
@@ -49,6 +50,7 @@ func newContainer(t *testing.T) *app.Container {
 		Logger:  slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Clock:   testkit.NewClock(),
 		Pool:    testkit.NewDB(t),
+		Redis:   testkit.NewRedis(t),
 		Metrics: observability.NewMetrics(string(cfg.AppEnv)),
 	})
 	require.NoError(t, err)

@@ -38,7 +38,7 @@ type TxRunner interface {
 }
 
 // BeginHook 在每個讀寫交易開始、執行 fn 之前執行。
-// 用來放必須共用同一個交易的橫切工作（例如登記冪等鍵，Phase 1）。
+// 用來放必須共用同一個交易的橫切工作。
 type BeginHook func(ctx context.Context, tx Tx) error
 
 // BeforeCommitHook 在 fn 成功後、commit 之前，於同一個交易中執行

@@ -92,7 +92,7 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 | View | 擁有者 | 欄位 | 使用者 |
 |---|---|---|---|
 | `identity.character_profiles_v` | identity | `id, account_id, account_kind, name, code, job_class_id, level, is_primary, deleted_at` | party、guild、messaging、moderation 的顯示用 JOIN |
-| `catalog.maps_v` | catalog | `id, game_map_id, code, region, name, is_hidden, sort_order` | party、guide |
+| `catalog.maps_v` | catalog | `id, game_map_id, code, region, name, sort_order` | party、guide |
 | `catalog.raid_targets_v` | catalog | `id, kind(BOSS/GROUP), name, is_enabled, sort_order` | party、guild、guide |
 | `catalog.job_classes_v` | catalog | `id, name` | 全部 |
 | `messaging.party_chat_activity_v` | messaging | `party_id, created_at` | party（閒置掃描） |
@@ -126,7 +126,7 @@ HTTP request
  → platform/httpx 中介層：request ID（記錄路由樣板）、log、recover、安全標頭（framework/07 §5.1）、body 上限、CORS + Origin 檢查
  → session 解析（platform 定義的 principal.Resolver，由 identity 實作）→ ctx 內放 principal.Principal（匿名也有值）
  → 存取等級檢查（路由宣告的 httpx.Route.Access，即文件的 x-access）
- → 限流（依路由的限流類別，即文件的 x-rate-limit；有 session 以帳號、否則以 IP 為 key；Redis GCRA，失敗退回單機記憶體）
+ → 限流（依路由宣告的限流類別 `httpx.Route.RateLimit`；有 session 以帳號、否則以 IP 為 key；Redis GCRA，失敗退回單機記憶體）
  → 冪等鍵處理（有 Idempotency-Key 時）
  → httpapi handler：綁定並驗證請求（binding tag）、request ↔ app 輸入轉換，不含業務邏輯
  → app 用例：tx.Run { 鎖 → 讀 → 授權 → domain 運算 → 存 → 通知 → outbox }

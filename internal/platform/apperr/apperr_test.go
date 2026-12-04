@@ -25,6 +25,7 @@ func TestKindHTTPStatus(t *testing.T) {
 		{apperr.KindNotFound, http.StatusNotFound},
 		{apperr.KindMethodNotAllowed, http.StatusMethodNotAllowed},
 		{apperr.KindTooLarge, http.StatusRequestEntityTooLarge},
+		{apperr.KindRateLimited, http.StatusTooManyRequests},
 	}
 	for _, tc := range cases {
 		require.Equal(t, tc.want, tc.kind.HTTPStatus())

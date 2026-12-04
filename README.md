@@ -2,7 +2,9 @@
 
 OneShort 遊戲組隊平台的新後端：以與舊後端（`oneshort-backend-old`，原名 `oneshort-backend`）**相同的功能**、**完全重新設計**的架構重寫。Go 模組化單體，PostgreSQL 是唯一業務資料來源，Redis 只做 pub/sub、限流、在線狀態。
 
-**目前狀態：Phase 0（地基）。** 專案骨架、platform 元件、測試工具、CI 與資安 CI 已建立；業務模組從 roadmap 0.4（catalog）開始。開發前請先讀 [AGENTS.md](AGENTS.md)，本機啟動方式見 skill [`local`](.claude/skills/local/SKILL.md)。
+**目前狀態：Phase 1（身分）。** Phase 0 除 0.9 Demo 的剩餘驗證外已完成，Phase 1 的 1.1（Redis、限流）已完成，進度見 [roadmap](docs/roadmap.md)。
+
+**Demo 後端**：<https://oneshort-demo-api.tian1224.com/>（健康檢查 [`/readyz`](https://oneshort-demo-api.tian1224.com/readyz)；`develop` → `demo` 的 PR 合併後自動部署）。開發前請先讀 [AGENTS.md](AGENTS.md)，本機啟動方式見 skill [`local`](.claude/skills/local/SKILL.md)。
 
 ## 專案常數（全文件唯一定義處）
 
@@ -56,6 +58,6 @@ OneShort 遊戲組隊平台的新後端：以與舊後端（`oneshort-backend-ol
 ## 尚未完成的事項
 
 - **ADR 正式編號**：`docs/adr/` 是草稿，需依 [adr/README](docs/adr/README.md) 在父協調 repo（`oneshort/docs/decisions/`）正式編號並更新索引。
-- **Phase 0 剩下的項目**：0.4 catalog、0.7（catalog 的 `app/ports`）、0.9 最小 Demo，見 [roadmap](docs/roadmap.md)。
-- **自訂網域**：名稱未定，`internal/platform/config/environments.go` 暫用 `oneshort.invalid`。
+- **Phase 0 剩下的項目**：0.9 最小 Demo 的剩餘驗證，見 [roadmap](docs/roadmap.md)。
+- **自訂網域**：`tian1224.com`（子網域見 [framework/10 §5](docs/framework/10-deployment-environments.md#5-網域與-cookie)）；Demo 後端已設定完成，前端（Vercel）與正式環境尚未設定。
 - **Repo 來源**：本 repo 的初始內容，是對舊後端 `oneshort-backend-old` 做完整分析後整理出的重新設計；各 design 文件的業務規則附錄是從舊系統規格（`oneshort-backend-old` commit `e474c97`）萃取的業務邏輯。
