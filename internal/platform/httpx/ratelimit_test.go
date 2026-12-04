@@ -45,7 +45,7 @@ func limitedServer(t *testing.T, l httpx.RateLimiter, p principal.Principal, hop
 		c.Request = c.Request.WithContext(principal.With(c.Request.Context(), p))
 	})
 	ok := func(c *gin.Context) error { c.Status(http.StatusNoContent); return nil }
-	require.NoError(t, httpx.Mount(e.Group("/api/v3"), httpx.MountOptions{Errors: ew, Limiter: l, TrustedProxyHops: hops}, []httpx.Route{
+	require.NoError(t, httpx.Mount(e.Group("/api/v3"), httpx.MountOptions{Errors: ew, Resolver: &fakeResolver{}, Limiter: l, TrustedProxyHops: hops}, []httpx.Route{
 		{Method: http.MethodGet, Path: "/things", Access: httpx.AccessPublic, Handler: ok},
 		{Method: http.MethodPost, Path: "/things", Access: httpx.AccessPublic, Handler: ok},
 		{Method: http.MethodPost, Path: "/login", Access: httpx.AccessPublic, RateLimit: ratelimit.Login, Handler: ok},
@@ -124,7 +124,7 @@ func TestRateLimit_EnforcedEndToEnd(t *testing.T) {
 	require.Equal(t, map[int]int{http.StatusNoContent: 5, http.StatusTooManyRequests: 2}, codes)
 }
 
-func TestMount_RejectsUnknownRateLimitClassAndMissingLimiter(t *testing.T) {
+func TestMount_RejectsUnknownRateLimitClassAndMissingDependencies(t *testing.T) {
 	route := []httpx.Route{{
 		Method: http.MethodGet, Path: "/x", Access: httpx.AccessPublic, RateLimit: "nope",
 		Handler: func(*gin.Context) error { return nil },
@@ -134,6 +134,11 @@ func TestMount_RejectsUnknownRateLimitClassAndMissingLimiter(t *testing.T) {
 	require.ErrorContains(t, err, "unknown rate limit class")
 
 	route[0].RateLimit = ""
-	err = httpx.Mount(httpx.NewEngine(httpx.ErrorWriter{}), httpx.MountOptions{}, route)
+	err = httpx.Mount(httpx.NewEngine(httpx.ErrorWriter{}), httpx.MountOptions{Resolver: &fakeResolver{}}, route)
 	require.ErrorContains(t, err, "rate limiter")
+
+	opts := mountOpts(httpx.ErrorWriter{})
+	opts.Resolver = nil
+	err = httpx.Mount(httpx.NewEngine(httpx.ErrorWriter{}), opts, route)
+	require.ErrorContains(t, err, "session resolver", "沒有解析器時不能靜默把所有請求當成匿名")
 }

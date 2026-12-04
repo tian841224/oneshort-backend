@@ -55,7 +55,8 @@
 - 登出 commit 後先清本實例的快取，再在 `rt:control` 發布 `session.revoked`；發布失敗只記 log，其他實例最晚在快取 TTL 後拒絕舊 token。
 - 快取版本（本實例記憶體快取的計數，與舊系統的 session 世代號無關）：每次撤銷（登出、收到撤銷廣播、重新訂閱清空）都讓版本加一；`Resolve` 查資料庫之前記下版本，版本變了就不把查到的結果寫進快取，避免剛撤銷的 session 在清除之後才被寫回。`Touch` 沒延展到時只移除該項目、不改版本，不影響其他請求的快取寫入。
 - 登出時中介層可能先延展並重設 cookie；`ClearSessionCookie` 會移除同一回應中先前寫入的 session cookie，回應只留下刪除指令。
-- 已知限制：session 解析是全域中介層，帶 cookie 的請求（含不存在的路徑）在路由限流之前就會查一次資料庫；不認得的 token 不快取，每次都走 `token_hash` 唯一索引。
+- 減少不必要的資料庫查詢：格式不可能是 session token 的 cookie（不是 `crypto.NewToken` 的 43 字元 base64url）直接當成沒登入，`Resolve`、`Logout` 都不查資料庫；session 解析由 `httpx.Mount` 放在每個路由的處理鏈裡，不存在的路徑（404）與方法（405）不解析；寫入請求的 Origin 檢查在解析之前。
+- 已知限制：格式正確的隨機 token 打已存在的路由，仍會在限流之前查一次 `token_hash` 唯一索引（限流要用解析出的帳號當 key，所以解析必須在限流之前）；不認得的 token 不快取。
 
 **不再有**：refresh token、access token、在 middleware 內輪換、平行 refresh 競態、session 世代號、撤銷 jti 清單。
 

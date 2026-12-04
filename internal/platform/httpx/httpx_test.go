@@ -28,9 +28,9 @@ import (
 // quiet 是丟掉所有輸出的 logger，避免測試輸出雜訊。
 var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
 
-// mountOpts 回傳只用記憶體計算限流的 MountOptions；額度足夠一般測試使用。
+// mountOpts 回傳只用記憶體計算限流、不認得任何 cookie 的 MountOptions；額度足夠一般測試使用。
 func mountOpts(ew httpx.ErrorWriter) httpx.MountOptions {
-	return httpx.MountOptions{Errors: ew, Limiter: ratelimit.New(nil, clock.System{}, quiet, ratelimit.Hooks{})}
+	return httpx.MountOptions{Errors: ew, Resolver: &fakeResolver{}, Limiter: ratelimit.New(nil, clock.System{}, quiet, ratelimit.Hooks{})}
 }
 
 // createThing 與 listThings 是測試用的 request struct。

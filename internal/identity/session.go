@@ -37,9 +37,12 @@ const (
 	sessionCacheTTL      = 30 * time.Second
 )
 
-// Resolve 把 session cookie 的 token 轉成 Principal。token 不認得、session 已撤銷或已過期時
-// 回傳匿名 Principal；只有資料庫錯誤才回傳錯誤。
+// Resolve 把 session cookie 的 token 轉成 Principal。token 格式不合（不查資料庫）、不認得、
+// session 已撤銷或已過期時回傳匿名 Principal；只有資料庫錯誤才回傳錯誤。
 func (m *Module) Resolve(ctx context.Context, token string) (principal.Principal, error) {
+	if !crypto.ValidToken(token) {
+		return principal.Principal{}, nil
+	}
 	now := m.clock.Now()
 	key := string(crypto.HashToken(token))
 	if e, ok := m.sessions.get(key, now); ok {
@@ -112,10 +115,10 @@ func cookieMaxAge(kind principal.Kind, absoluteExpiresAt *time.Time, now time.Ti
 }
 
 // Logout 撤銷 token 對應的 session；即使 session 已過期也撤銷。訪客登出後帳號立即過期。
-// token 不認得或 session 已撤銷時不回錯誤。這次真的撤銷了 session 時，commit 後清掉本實例的快取
+// token 格式不合（不查資料庫）、不認得或 session 已撤銷時不回錯誤。這次真的撤銷了 session 時，commit 後清掉本實例的快取
 // 並廣播給其他實例；廣播失敗只記 log，其他實例最晚在快取 TTL 後拒絕這個 token。
 func (m *Module) Logout(ctx context.Context, token string) error {
-	if token == "" {
+	if !crypto.ValidToken(token) {
 		return nil
 	}
 	hash := crypto.HashToken(token)

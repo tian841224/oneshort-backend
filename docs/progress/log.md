@@ -339,3 +339,14 @@
 - 未完成／已知限制：伺服器對伺服器的路由（Telegram webhook）上線時，要以路由宣告例外（framework/07 §5）。
 - 做了哪些小型決定（已寫進文件）：不預先建立 webhook 例外機制；Origin 檢查在 session 解析之前，被拒絕的請求不查資料庫。
 - 下一步：輕量處理「帶 cookie 的請求在限流前查資料庫」（token 格式檢查、session 解析移到路由比對之後）。
+
+## 2026-12-04 — 減少 session 解析在限流前的資料庫查詢
+- 分支／PR：`feat/1.4-session-middleware`（併入 1.4 的 PR，獨立 commit），尚未開 PR。
+- 完成：
+  - `platform/crypto.ValidToken`：只接受 `NewToken` 的格式（43 字元 base64url、解碼後 32 bytes）；identity 的 `Resolve`、`Logout` 遇到格式不合的 token 不查資料庫。
+  - session 解析從全域中介層改由 `httpx.Mount` 放進每個路由的處理鏈（session → 權限等級 → 限流 → handler），`MountOptions.Resolver` 必填；404、405 不再解析 session。`httpx.Session` 改為不匯出。
+  - 沒有 API 欄位變更，不影響前端契約。
+- 測試結果：golangci-lint、archcheck、`go test ./...`、`go test -tags integration ./...` 全數通過。
+- 未完成／已知限制：格式正確的隨機 token 打已存在的路由仍會在限流前查一次唯一索引（design/02 §3）。
+- 做了哪些小型決定（已寫進文件）：處理順序寫進 framework/07 §6 與 design/01 §7。
+- 下一步：開 1.4 的 PR（含 catalog 列舉、CORS、本項三個額外 commit），之後進行 1.5 快速登入。

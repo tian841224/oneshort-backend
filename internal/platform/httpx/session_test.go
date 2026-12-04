@@ -1,5 +1,6 @@
-// 用途：Session 中介層的單元測試：解析出的登入者放進 context、延展時以同一個 token 重設 cookie、
-// 延展失敗不影響請求、解析失敗回 500，以及清除 cookie 的屬性與移除同一回應中先前寫入的 session cookie。
+// 用途：Mount 內 session 解析的單元測試：解析出的登入者放進 context、延展時以同一個 token 重設 cookie、
+// 延展失敗不影響請求、解析失敗回 500、不存在的路徑與方法不解析 session，
+// 以及清除 cookie 的屬性與移除同一回應中先前寫入的 session cookie。
 
 package httpx_test
 
@@ -20,16 +21,18 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
 
-// fakeResolver 是 principal.Resolver 的手寫 fake：只認得 token "valid"。
+// fakeResolver 是 principal.Resolver 的手寫 fake：只認得 token "valid"，並記錄 Resolve 被呼叫的次數。
 type fakeResolver struct {
 	p          principal.Principal
 	resolveErr error
 	ext        principal.Extension
 	touchErr   error
+	resolved   int
 	touched    []uuid.UUID
 }
 
 func (f *fakeResolver) Resolve(_ context.Context, token string) (principal.Principal, error) {
+	f.resolved++
 	if f.resolveErr != nil {
 		return principal.Principal{}, f.resolveErr
 	}
@@ -44,21 +47,37 @@ func (f *fakeResolver) Touch(_ context.Context, id uuid.UUID) (principal.Extensi
 	return f.ext, f.touchErr
 }
 
-// whoAmI 回傳 context 中登入者的帳號種類。
-func whoAmI(c *gin.Context) {
-	c.String(http.StatusOK, string(principal.From(c.Request.Context()).Kind))
+// sessionServer 用 Mount 掛上 GET /api/v3/things（public），回傳 context 中登入者的帳號種類。
+func sessionServer(t *testing.T, r *fakeResolver) http.Handler {
+	t.Helper()
+	ew := httpx.ErrorWriter{Logger: quiet}
+	opts := mountOpts(ew)
+	opts.Resolver = r
+	e := httpx.NewEngine(ew)
+	require.NoError(t, httpx.Mount(e.Group("/api/v3"), opts, []httpx.Route{{
+		Method: http.MethodGet, Path: "/things", Access: httpx.AccessPublic,
+		Handler: func(c *gin.Context) error {
+			c.String(http.StatusOK, string(principal.From(c.Request.Context()).Kind))
+			return nil
+		},
+	}}))
+	return e
 }
 
-func sessionRequest(t *testing.T, r *fakeResolver, token string) *httptest.ResponseRecorder {
+func sessionRequestTo(t *testing.T, r *fakeResolver, method, path, token string) *httptest.ResponseRecorder {
 	t.Helper()
-	h := withRoute(httpx.Session(r, httpx.ErrorWriter{Logger: quiet}), whoAmI)
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v3/things", nil)
+	req := httptest.NewRequestWithContext(t.Context(), method, path, nil)
 	if token != "" {
 		req.AddCookie(&http.Cookie{Name: httpx.SessionCookieName, Value: token})
 	}
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
+	sessionServer(t, r).ServeHTTP(rec, req)
 	return rec
+}
+
+func sessionRequest(t *testing.T, r *fakeResolver, token string) *httptest.ResponseRecorder {
+	t.Helper()
+	return sessionRequestTo(t, r, http.MethodGet, "/api/v3/things", token)
 }
 
 var guest = principal.Principal{AccountID: uuid.New(), Kind: principal.KindGuest, SessionID: uuid.New()}
@@ -113,6 +132,36 @@ func TestSession_AnonymousWithoutCookieOrUnknownToken(t *testing.T) {
 			require.Empty(t, r.touched, "匿名請求不延展")
 		})
 	}
+}
+
+func TestSession_SkipsUnknownPathAndMethod(t *testing.T) {
+	for name, tc := range map[string]struct {
+		method, path string
+		want         int
+	}{
+		"unknown path":       {http.MethodGet, "/api/v3/nope", http.StatusNotFound},
+		"unsupported method": {http.MethodPut, "/api/v3/things", http.StatusMethodNotAllowed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := &fakeResolver{p: guest}
+
+			rec := sessionRequestTo(t, r, tc.method, tc.path, "valid")
+
+			require.Equal(t, tc.want, rec.Code)
+			require.Zero(t, r.resolved, "沒有比對到路由就不解析 session")
+			require.Empty(t, r.touched)
+		})
+	}
+}
+
+func TestSession_ResolvesOncePerMountedRoute(t *testing.T) {
+	r := &fakeResolver{p: guest}
+
+	rec := sessionRequest(t, r, "valid")
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, "GUEST", rec.Body.String())
+	require.Equal(t, 1, r.resolved)
 }
 
 func TestSession_ResolveErrorIsInternal(t *testing.T) {

@@ -122,9 +122,9 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 
 ```text
 HTTP request
- → Gin 路由比對（沒有路由 404、方法不符 405，都是 problem+json）
- → platform/httpx 中介層：request ID（記錄路由樣板）、log、recover、安全標頭（framework/07 §5.1）、body 上限、CORS + Origin 檢查
- → session 解析（platform 定義的 principal.Resolver，由 identity 實作）→ ctx 內放 principal.Principal（匿名也有值）
+ → platform/httpx 全域中介層：request ID（記錄路由樣板）、log、recover、安全標頭（framework/07 §5.1）、body 上限、CORS + Origin 檢查
+ → Gin 路由比對（沒有路由 404、方法不符 405，都是 problem+json，不解析 session）
+ → session 解析（`httpx.Mount` 放在每個路由的處理鏈；platform 定義的 principal.Resolver，由 identity 實作）→ ctx 內放 principal.Principal（匿名也有值）
  → 存取等級檢查（路由宣告的 httpx.Route.Access，即文件的 x-access）
  → 限流（依路由宣告的限流類別 `httpx.Route.RateLimit`；有 session 以帳號、否則以 IP 為 key；Redis GCRA，失敗退回單機記憶體）
  → 冪等鍵處理（有 Idempotency-Key 時）

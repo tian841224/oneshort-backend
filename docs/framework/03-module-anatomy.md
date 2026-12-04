@@ -261,7 +261,7 @@ func (m *Module) Jobs() []scheduler.Job               // 定義在 jobs.go；沒
 func (m *Module) Rooms() []realtime.RoomAuthorizer    // 需要時才提供
 ```
 
-組裝根（`internal/app/wiring.go`）的順序：建立 platform → 所有模組 `New` → 有雙向依賴的模組 `Wire` → 檢查沒有 nil 依賴（含 `principal.Resolver`：`Container.HTTPHandler` 在沒有解析器時啟動失敗）→ 組 HTTP server（`Container.APIRoutes()` 掛到 Gin）→ 註冊工作、房間、鉤子。
+組裝根（`internal/app/wiring.go`）的順序：建立 platform → 所有模組 `New` → 有雙向依賴的模組 `Wire` → 檢查沒有 nil 依賴（含 `principal.Resolver`：`httpx.Mount` 在沒有解析器時回傳錯誤，`Container.HTTPHandler` 因此啟動失敗）→ 組 HTTP server（`Container.APIRoutes()` 掛到 Gin）→ 註冊工作、房間、鉤子。
 
 ## 3. 新增功能的固定流程
 

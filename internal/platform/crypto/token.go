@@ -24,6 +24,16 @@ func NewToken() (token string, hash []byte, err error) {
 	return token, HashToken(token), nil
 }
 
+// ValidToken 回報 token 是否可能是 NewToken 產生的：base64url（無填充）、解碼後剛好 32 bytes。
+// 格式不合的值一定不是有效 token，呼叫端可以不查資料庫直接拒絕。
+func ValidToken(token string) bool {
+	if len(token) != base64.RawURLEncoding.EncodedLen(tokenBytes) {
+		return false
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(token)
+	return err == nil && len(raw) == tokenBytes
+}
+
 // HashToken 回傳 token 的 SHA-256（32 bytes）。查詢 session 時用它比對資料庫。
 func HashToken(token string) []byte {
 	sum := sha256.Sum256([]byte(token))

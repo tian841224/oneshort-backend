@@ -1,5 +1,5 @@
-// 用途：從 session cookie 解析登入者（Principal），在有活動時延展 session 並重設 cookie 期限；
-// 以及寫入、清除 session cookie 的共用函式，cookie 屬性只在這裡定義。
+// 用途：從 session cookie 解析登入者（Principal），在有活動時延展 session 並重設 cookie 期限
+// （由 Mount 放進每個路由的處理鏈）；以及寫入、清除 session cookie 的共用函式，cookie 屬性只在這裡定義。
 
 package httpx
 
@@ -18,11 +18,11 @@ import (
 // SessionCookieName 是唯一用來識別使用者身分的 cookie。
 const SessionCookieName = "oneshort_session"
 
-// Session 把 session cookie 解析成登入者（Principal），並記錄這次請求是 session 的活動。
-// resolver 必須非 nil（由組裝根檢查）；Resolve 失敗時當成系統內部錯誤。
+// session 把 session cookie 解析成登入者（Principal），並記錄這次請求是 session 的活動。
+// resolver 必須非 nil（由 Mount 檢查）；Resolve 失敗時當成系統內部錯誤。
 // 延展失敗不影響這次請求，只記 log：期限晚一點延展不會讓 session 立即失效。
 // 延展成功時以同一個 token 重設 cookie 期限；token 沒換，所以不加 X-Oneshort-Session。
-func Session(resolver principal.Resolver, ew ErrorWriter) gin.HandlerFunc {
+func session(resolver principal.Resolver, ew ErrorWriter) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		token, err := c.Cookie(SessionCookieName)
 		if err != nil || token == "" {

@@ -38,9 +38,10 @@ type Route struct {
 	Handler   HandlerFunc
 }
 
-// MountOptions 是 Mount 需要的共用元件。
+// MountOptions 是 Mount 需要的共用元件。Resolver 與 Limiter 必填。
 type MountOptions struct {
 	Errors           ErrorWriter
+	Resolver         principal.Resolver // 把 session cookie 解析成登入者
 	Limiter          RateLimiter
 	TrustedProxyHops int // 用來取得來源 IP（環境設定 HTTP.TrustedProxyHops）
 }
@@ -60,9 +61,13 @@ func NewEngine(ew ErrorWriter) *gin.Engine {
 	return e
 }
 
-// Mount 把路由註冊到 group。每個路由依序檢查權限等級、套用限流，再執行 handler，
-// 並輸出 handler 回傳的錯誤。權限等級或限流類別不合法時回傳錯誤（啟動失敗）。
+// Mount 把路由註冊到 group。每個路由依序解析 session、檢查權限等級、套用限流，再執行 handler，
+// 並輸出 handler 回傳的錯誤。session 只在比對到路由後才解析，不存在的路徑與方法不查登入者。
+// 缺少解析器或限流器、權限等級或限流類別不合法時回傳錯誤（啟動失敗）。
 func Mount(group gin.IRoutes, opts MountOptions, routes []Route) error {
+	if opts.Resolver == nil {
+		return fmt.Errorf("httpx: Mount requires a session resolver")
+	}
 	if opts.Limiter == nil {
 		return fmt.Errorf("httpx: Mount requires a rate limiter")
 	}
@@ -79,6 +84,7 @@ func Mount(group gin.IRoutes, opts MountOptions, routes []Route) error {
 			return fmt.Errorf("httpx: %s %s: unknown rate limit class %q", rt.Method, rt.Path, class)
 		}
 		group.Handle(rt.Method, rt.Path,
+			session(opts.Resolver, ew),
 			requireAccess(rt.Access, ew),
 			rateLimit(class, opts),
 			handle(rt.Handler, ew),
