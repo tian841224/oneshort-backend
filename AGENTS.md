@@ -30,6 +30,7 @@ OneShort 遊戲組隊平台的後端：Go 模組化單體，PostgreSQL 是唯一
 | skill | 什麼時候用 |
 |---|---|
 | `oneshort-architecture` | 實作、修改、審查或規劃任何後端程式碼前 |
+| `module-boundaries` | 規劃、實作或審查業務模組時，依 framework/03 檢查職責、封裝與相依方向 |
 | `git-commit` | 建立 commit、決定分支名稱或基底分支時 |
 | `open-pr` | 開 PR、或推送新變更到開著的 PR 之前 |
 | `finish-task` | 完成一個 roadmap 項目或結束工作階段時 |
@@ -60,18 +61,18 @@ OneShort 遊戲組隊平台的後端：Go 模組化單體，PostgreSQL 是唯一
 
 1. **一個寫入用例恰好一個 PostgreSQL 交易**；交易 callback 內不得呼叫 Redis、HTTP 或任何外部服務。即時事件一律經 outbox，唯二例外（系統訊息、聊天快速通道）；撤銷資格的 `subscription.revoked` 經 outbox 之外，commit 後再直接發布一次（撤銷快速通道），見 [framework/06 §2.5](docs/framework/06-events-and-jobs.md#25-commit-後的直接發布realtimepublisherpublishdirect)。
 2. **業務資料只存 PostgreSQL。** 不得把任何需要正確性的狀態放進 Redis 或程序記憶體。
-3. **模組只寫自己的 schema**；跨模組只能呼叫對方根套件的介面，或在 SQL 中 JOIN 對方的 `*_v` view。
-4. **套件相依依 [framework/03 §1](docs/framework/03-module-anatomy.md#1-相依方向ci-會檢查違反即失敗)**：domain 純淨；httpapi 不含業務邏輯、不 import domain；app 不碰 HTTP（`net/http`、Gin、`platform/httpx`）；Gin 只用在 `httpapi`、`platform/httpx` 與組裝根（`scripts/archcheck` 檢查）。
+3. **模組只寫自己的 schema**；跨模組只能呼叫對方公開方法（或透過消費端小介面注入），或在 SQL 中 JOIN 對方的 `*_v` view；嚴禁跨模組 import 對方 `sqlcgen`。
+4. **套件相依依 [framework/03 §1](docs/framework/03-module-anatomy.md#1-相依方向)**：業務模組預設為單一扁平 Go package（`+ sqlcgen/`，見 [ADR-DRAFT-14](docs/adr/ADR-DRAFT-14-flat-go-modules.md)），需要強制封裝聚合不變量時必須拆出純淨的 `domain/` 子套件；HTTP handler 不含業務邏輯、寫入一律經用例單一交易；Gin 只用在業務模組 HTTP 檔案、`platform/httpx` 與組裝根；`platform` 不得 import 業務模組（`scripts/archcheck` 檢查）。
 5. **鎖順序依全域表**（accounts → characters → guilds → guild_members → parties → party 子表）；修改子資料前先鎖聚合根。
-6. **授權在 app 的交易內、以最新資料、透過 domain policy 判斷**；路由的 `Access` 只是第一道粗篩。
+6. **授權在寫入交易內、以最新資料、透過 domain policy 判斷**；路由的 `Access` 只是第一道粗篩。
 7. **Go 程式碼為唯一契約來源**：HTTP 層用 Gin 手寫（[ADR-DRAFT-12](docs/adr/ADR-DRAFT-12-gin-handwritten-http.md)），開發期不維護手寫 YAML 契約檔，接前端時再由 Go 程式碼自動匯出規格或 TypeScript 型別（[ADR-DRAFT-13](docs/adr/ADR-DRAFT-13-code-first-contract-export.md)）。每個路由必填 `Access`，即時事件集中登記在 `internal/events`（`events.All`）。sqlc 產生碼禁止手改。
-8. **隊伍種類差異只能寫在 `PartyPolicy`**；app、handler 不得自行判斷 kind／scope／timing。
+8. **隊伍種類差異只能寫在 `PartyPolicy`**；用例與 HTTP handler 不得自行判斷 kind／scope／timing。
 9. **不複製角色資料**：只存 `character_id`，讀取時 JOIN `identity.character_profiles_v`。
 10. **純文字原樣儲存**，長度以字元數計；只有 `_html` 欄位做白名單清洗。
 11. **能用資料庫約束表達的不變量一定用約束**；約束要明確命名。
 12. **錯誤一律 `apperr`**，不回傳內部錯誤訊息；錯誤碼格式為 `<範圍>_<原因>`（`scripts/archcheck` 檢查）。
 13. **時間只能來自注入的 clock**；「每日／每週」只能透過 `kernel/gamecalendar`（遊戲時區固定 `Asia/Taipei`，是程式常數）。
-14. **不得引入未列於 [framework/01](docs/framework/01-tech-stack.md) 的依賴**；不用 ORM、不在驅動層 mock 資料庫（sqlmock、miniredis、redismock）；單元測試在介面層用手寫 fake，資料庫行為用真的 PostgreSQL 整合測試（由 `ONESHORT_TEST_POSTGRES_URL` 指定）。
+14. **不得引入未列於 [framework/01](docs/framework/01-tech-stack.md) 的依賴**；不用 ORM、不在驅動層 mock 資料庫（sqlmock、miniredis、redismock）；純業務規則寫單元測試，用例與資料庫行為用真的 PostgreSQL 整合測試（由 `ONESHORT_TEST_POSTGRES_URL` 指定）。介面依 framework/03 §2.1 判斷，外部服務與時鐘依需要使用手寫 fake（[ADR-DRAFT-14](docs/adr/ADR-DRAFT-14-flat-go-modules.md)）。
 15. **業務行為與 design 文件的業務規則附錄不同時，必須已列在 design/08 刻意變更清單**；否則照附錄。附錄只記舊系統的業務邏輯，新系統只需業務邏輯一致，**不必沿用舊系統的程式設計**（資料結構、快取、鎖、補償、流程）；實作方式依 design、framework 與 ADR。
 16. **用到再寫（YAGNI）**：只建立目前任務實際會呼叫的套件、型別、函式、錯誤碼與設定；尚未進入對應 Phase 或尚無呼叫端的元件不預先建立空殼或預先宣告。
 17. **程式裡只寫功能本身**：程式碼、設定檔、SQL、log 與字串不記錄開發進度、roadmap 編號、Phase、「之後會加入」或其他與功能無關的說明；這些只寫在 `docs/`（[framework/13 §1](docs/framework/13-conventions.md#1-語言)）。

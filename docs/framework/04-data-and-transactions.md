@@ -64,9 +64,9 @@ func InTx(ctx context.Context) bool
 ### 4.2 規則
 
 1. **一個寫入用例恰好一個交易。** 不巢狀（`Run` 收到已在交易內的 ctx 會回 `db.ErrNestedTx`）、不分段 commit。
-2. **callback 必須可以安全重跑**：只做資料庫操作與純運算。禁止在 callback 內呼叫 Redis、HTTP、Discord、Telegram、寄信，禁止修改 callback 外的變數狀態（回傳值在 callback 最後一步才賦值）。
+2. **callback 必須可以安全重跑**：只做資料庫操作與純運算。禁止在 callback 內呼叫 Redis、HTTP、Discord、Telegram、寄信，禁止修改 callback 外的變數狀態。唯一例外是暫存本次結果，須在 callback 最後一步整份覆寫，不能跨次累加。callback 成功後仍可能提交失敗。最外層寫入用例僅在 Run 成功後回傳有效結果，失敗時回傳結果零值與錯誤。
 3. 需要外部 I/O 的流程拆成：交易（寫業務資料 + outbox）→ commit 後由 worker 或背景工作執行外部呼叫。
-4. 跨模組呼叫把同一個 `tx` 傳下去，被呼叫方不得開新交易。
+4. 交易內跨模組呼叫沿用同一個 `tx`，被呼叫方不得開新交易。寫入與上鎖方法要求 `db.Tx`，可擋下誤傳 Pool。`db.Querier` 包含 Exec，沒有唯讀保證。審查時追到 SQL，確認使用正確交易。
 5. 交易內需要「讀後寫」的資料一律上鎖（`FOR UPDATE`／`FOR SHARE`），不依賴樂觀重試猜測。
 6. 長時間工作（排程掃描）分批，每批或每筆一個交易。**單一交易上限 5 秒**：`TxRunner.Run` 對 callback 套用 5 秒的 context 逾時（pgx 會在逾時時取消並 rollback），連線層另設 `statement_timeout` 與 `idle_in_transaction_session_timeout` 作為後備。唯一例外是 `migrate` 與 `import-legacy` 子指令，它們使用自己的連線與逾時設定。
 

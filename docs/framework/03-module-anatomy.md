@@ -1,206 +1,223 @@
 # 框架 03 — 模組內部結構與相依規則
 
-每個業務模組（identity、catalog、party、guild、guide、messaging、moderation、stats）都**完全相同**的結構。以 party 為例（實際可照抄的參考實作是 `internal/catalog/`，見 [14 參照索引](14-reference-index.md)）：
+每個業務模組（`identity`、`catalog`、`party`、`guild`、`guide`、`messaging`、`moderation`、`stats`）採用 **Go 扁平套件結構**（[ADR-DRAFT-14](../adr/ADR-DRAFT-14-flat-go-modules.md)）：**預設 1 個模組 = 1 個 Go package（加上 `sqlcgen/` 子套件）**，利用 Go 原本的匯出／不匯出（exported／unexported）規則控制封裝，依模組實際複雜度決定檔案切分，不強制所有模組套用同一套多層子套件。
+
+**簡單／唯讀模組**（以 `catalog` 為例）：
+
+```text
+internal/catalog/
+├── catalog.go        # package catalog：Module struct、建構函式、資料型別、對外查詢方法
+├── http.go           # Routes()、Gin handler、請求／回應 struct
+├── seed.go           # Seed 驗證與單一交易 upsert
+├── errors.go         # 本模組全部錯誤（apperr）
+└── sqlcgen/          # sqlc 產物（禁止手改；其他模組禁止 import）
+```
+
+**複雜／有聚合與狀態機的模組**（以 `party` 為例）：
 
 ```text
 internal/party/
-├── api.go            # package party：對外契約（interface + DTO），可 import 的範圍見 §1 表格「根套件」列
-├── module/           # package module：組裝本模組、實作 party.API、提供 HTTP handler／排程工作／房間授權／鉤子
-│   ├── module.go
-│   └── api_impl.go
-├── domain/           # package domain：純業務規則（聚合、值物件、policy、狀態機、錯誤、領域事件）
-├── app/              # package app：用例；一個用例一個檔案
-│   └── ports/        # package ports：app 需要的資料存取介面（Store）與讀取模型；store 實作它
-├── store/            # package store：資料存取；把 sqlcgen 的列轉成 domain 物件或 ports 的讀取模型
-│   └── sqlcgen/      # sqlc 產物（禁止手改）
-├── httpapi/          # package httpapi：Gin handler、request／response struct、Routes() 路由清單
-└── jobs/             # package jobs：本模組的排程工作（沒有工作的模組不建這個目錄）
+├── party.go          # package party：Module struct、建構函式、跨模組消費端小介面、對外方法與型別
+├── domain/           # 聚合、不變量、狀態機、領域事件、policy 與領域錯誤
+├── errors.go         # 用例與模組協調錯誤（有需要才建立）
+├── store.go          # 封裝 sqlcgen（unexported，負責資料列 ↔ 聚合重建）
+├── application.go    # 寫入用例依功能群組分檔（不強制一函式一檔）
+├── membership.go     # 寫入用例（加入、離隊、踢人等）
+├── query.go          # 唯讀查詢（列表／詳情直接轉回應結構，不繞聚合）
+├── events.go         # 領域事件 → 通知與 outbox 即時事件（唯一翻譯處）
+├── http.go           # Routes()、Gin handler、請求／回應 struct
+├── jobs.go           # 本模組的排程工作（沒有工作的模組不建）
+└── sqlcgen/          # sqlc 產物（禁止手改；其他模組禁止 import）
 ```
 
-## 1. 相依方向（CI 會檢查，違反即失敗）
+## 1. 相依方向
 
-檢查的是**直接 import**（每個套件自己的 import 清單），不是遞移相依；例如 httpapi 經由 app 間接用到 store 是正常的。
+下表規範直接 import。套件內呼叫另依 §1.1 檢查。
 
 ```text
-httpapi ──► app ──────► app/ports ──► domain
-   │         │  ╲            ▲
-   │         │   ╲──► domain │（store 實作 ports.Store）
-   │         ▼               │
-   │   其他模組根套件     store ──► domain
-   │  （只有介面）
-   ▼
-Gin、platform/httpx、platform/principal
-
-module 負責組裝：建立 store，以 ports.Store 注入 app
+組裝根（internal/app）──► 各業務模組（internal/<模組>）──► kernel/*、platform/*、events
+                                 │
+                                 ├──► 本模組 sqlcgen/（其他模組嚴禁 import）
+                                 ├──► 本模組 domain/（按需拆出時；domain 不反向 import）
+                                 └──► 單向依賴的其他業務模組（雙向依賴改由消費端定義小介面）
 ```
-
-app 與 store 互不 import：app 只認得 `app/ports` 的介面，store 實作它，由 `module` 注入（依賴反轉）。
 
 | 套件 | 可以 import | 不可以 import |
 |---|---|---|
-| `domain` | 標準庫、`github.com/google/uuid`、`kernel/*`、`platform/apperr`、本模組 `domain/*` 子套件 | `net/http`、Gin、pgx、redis、`events`、`platform/db`、任何其他模組、本模組其他子套件 |
-| `app/ports` | 本模組 `domain`、`platform/db`、`kernel/*`、標準庫、`github.com/google/uuid` | `app`、`store`、`httpapi`、其他模組的子套件 |
-| `store` | 本模組 `domain`、本模組 `app/ports`、本模組 `store/sqlcgen`、`platform/db`、`platform/apperr` | `app`、`httpapi`、`events`、`platform/httpx`、其他模組 |
-| `app` | 本模組 `domain`、`app/ports`；`platform/*`（`platform/httpx` 除外）；`kernel/*`；`events`；**其他模組的根套件** | **本模組 `store`**、其他模組的任何子套件、`net/http`、Gin、`platform/httpx` |
-| `httpapi` | 本模組 `app`；Gin；`platform/httpx`、`platform/principal`、`platform/apperr`；`kernel/*` | `store`、`domain`、`platform/db`、其他模組（錯誤已是 `apperr`，handler 不需要認識 domain） |
-| `jobs` | 本模組 `app`；`platform/scheduler` | `store`、`httpapi` |
-| `module` | 本模組全部子套件；`platform/*`；其他模組根套件 | 其他模組的子套件 |
-| 根套件（`api.go`） | 標準庫、`github.com/google/uuid`、`kernel/*`、`platform/db`、`platform/principal`、`platform/apperr` | 本模組任何子套件（否則會造成 import 循環） |
-| `platform/*` | 標準庫、允許的第三方函式庫、其他 `platform/*`、`kernel/*` | **任何業務模組**。需要業務能力時在 platform 定義介面（如 `principal.Resolver`、`realtime.RoomAuthorizer`、`realtime.PresenceTracker`、`realtime.ClientOpHandler`），由模組實作、組裝根注入 |
+| 業務模組主套件（`internal/<模組>`） | 標準庫、允許的第三方套件（含 Gin，限用於 HTTP 檔案）、`kernel/*`、`platform/*`、`events`、本模組 `sqlcgen` 與 `domain`（若有）、無循環的其他業務模組主套件 | **其他模組的 `sqlcgen` 或其他內部子套件**、`internal/app`、`internal/testkit` |
+| 業務模組 `domain/`（按需建立時） | 標準庫、`github.com/google/uuid`、`kernel/*`、`platform/apperr` | `net/http`、Gin、pgx、redis、`events`、`platform/db`、任何其他模組、本模組主套件與 `sqlcgen` |
+| `platform/*` | 標準庫、允許的第三方函式庫、其他 `platform/*`、`kernel/*` | **任何業務模組**、`internal/app`、`internal/events`。需要業務能力時在 platform 定義介面（如 `principal.Resolver`、`realtime.RoomAuthorizer`），由模組實作、組裝根注入 |
 | `kernel/*` | 標準庫、`github.com/google/uuid` | 其他一切 |
 | `events`（即時事件 payload，手寫） | 標準庫、`github.com/google/uuid`、`kernel/*` | 其他一切（payload 只是資料） |
+| `internal/testkit` | 任何套件（限測試工具用途） | 非 `*_test.go` 程式碼禁止 import `testkit` |
 
-Gin 只有 `httpapi`、`platform/httpx`、組裝根 `internal/app`（與 testkit、scripts）可以 import。
+### 1.1 同套件的職責與檢查方式
 
-## 2. 各層的責任與標準寫法
+依函式的實際行為判斷，包含間接呼叫。以下檔名是範例。簡單模組可合併檔案，不建立空殼或只轉傳參數的層。
 
-### 2.1 根套件：跨模組契約
+| 職責 | 可以做 | 禁止 |
+|---|---|---|
+| 組裝（模組入口、New、Wire） | 建構、注入、檢查依賴 | 執行業務決策或 SQL |
+| HTTP、Jobs | 解析輸入、呼叫用例或查詢、轉換輸出 | 直接操作 store、sqlcgen、交易或替代 policy |
+| 寫入用例 | 協調交易、鎖、重讀、授權、聚合、儲存與事件 | 依賴 Gin、內嵌 SQL、在交易內呼叫外部服務 |
+| 查詢 | 依讀取權限取得資料，可直接使用 sqlcgen | 修改業務資料。上鎖讀取歸寫入流程並沿用交易 |
+| Domain、Policy | 以傳入的時間與事實判斷規則、執行狀態轉換 | I/O、讀取全域狀態、依賴傳輸或儲存型別 |
+| Store | 執行 SQL、還原聚合、轉換資料庫錯誤 | 自行開交易、決定業務資格 |
+| Events | 依 framework/06 將已發生的變更轉為通知與事件 | 重新決定業務結果 |
+
+**拆分條件**：唯讀資料及簡單純規則可留在主套件。遇到複雜狀態機或多個用例共用規則時，檢查哪些操作必須受到限制。若直接修改欄位會繞過必須強制維護的不變量，必須拆出純淨的 `domain/`。同套件內的小寫欄位仍可任意寫入。聚合只公開必要方法，還原資料時也要維持不變量，避免透過可變參照繞過限制。
+
+**如何執行**
+
+1. **Go 編譯器**限制跨套件存取與循環 import。要求 `db.Tx` 的參數不能直接傳入 Pool。`db.Querier` 仍可執行寫入 SQL，編譯器無法確認每次操作都使用呼叫端的交易。
+2. **靜態檢查**聚焦可重現、條件明確的規則。現行檢查與扁平化後的目標見 [framework/08 §5](08-testing-and-quality.md)。不自製跨函式型別分析器。
+3. **人工審查與測試**：同套件內的間接呼叫、交易擁有者、授權時點、資料可見性與業務決策位置，由整合測試與 code review 核對（操作步驟與範例見 [module-boundaries](../../.claude/skills/module-boundaries/SKILL.md)）。
+
+### 1.2 合併、分檔與拆套件原則
+
+判斷是否過度拆分或職責混雜時，用「多顯示一個欄位」與「改一條操作資格」兩條實際路徑推演：
+- 移除中間層後若只需改呼叫名稱、未失去契約保護或錯誤轉換 → 合併純轉傳。
+- 同一功能分散在多個總是一起修改的小檔案 → 同套件內按功能群組合併。
+- 變更原因不同（例如 HTTP 格式 vs 業務規則）→ 分檔保留各自邊界。
+- 同套件可直接賦值而繞過必須強制維護的聚合不變量 → 拆出純淨的 `domain/` 子套件。
+
+詳細判斷表、重構範例（`catalog`、`party`）與驗證清單見 [module-boundaries](../../.claude/skills/module-boundaries/SKILL.md)。
+
+### 1.3 選擇方法的接收者（receiver）
+
+| 行為需要什麼 | 放置方式 |
+|---|---|
+| 協調交易、查詢或已注入的依賴 | Module 方法 |
+| 讀取或改變某個領域物件的狀態 | 該物件的方法，由物件維護不變量 |
+| 純驗證、計算、資料轉換 | 普通函式，或在語意屬於某值型別時使用該型別的方法 |
+| 一組操作長期只用獨立的一小組依賴 | 若能縮小依賴或隔離變更，抽出具體型別 |
+
+例如 `validatePartyName(name)` 若不需要模組狀態，預設用普通函式。實作必要介面時可保留接收者。不要只因方法數量增加就建立 Service。
+
+## 2. 模組內的責任劃分與標準寫法
+
+### 2.1 對外契約與跨模組溝通
+
+Go 的匯出規則決定可見性。呼叫者另依用途限制，不強制建立轉接層。
+
+| 用途 | 呼叫者與限制 |
+|---|---|
+| 組裝能力（New、Wire、Routes、Jobs、Rooms） | 由組裝根使用，其他業務模組不得呼叫 |
+| 跨模組業務能力（FindMap、LockMemberRole） | 只開放 design 公開介面表登記的操作，遵守交易契約 |
+| 模組內部用例、handler、helper | 預設不匯出。因實作介面或跨子套件而匯出的符號仍限原用途 |
+
+預設使用具體型別。需要縮小消費端依賴、控制相依方向、隔離外部服務或替換不可控行為時，由消費端定義最小介面，不以實作數量為門檻。優先維持單向依賴。
+
+- **單向依賴**（例如 `party` 查詢 `catalog`）：可直接呼叫對方模組的匯出方法，或由消費端在自己套件內定義只包含所需方法的小介面，由組裝根注入。
+- **雙向依賴**（例如 `party` ↔ `guild`）：一律由消費端各自在自己套件內定義小介面，由組裝根以兩階段接線（`New` → `Wire`）注入，接線前須核對方法簽章與型別歸屬。Wire 只處理建立順序；若命名型別不同或會形成循環，由組裝根提供轉接。
 
 ```go
-// internal/party/api.go
+// internal/party/party.go
 package party
 
-// API 是 party 模組對其他模組公開的全部能力。新增方法 = 新增跨模組契約，需在 design/03 §5 登記。
-type API interface {
-    // 在呼叫者的交易內執行的方法，第二個參數一律是 db.Tx。
-    CreateGuildParties(ctx context.Context, tx db.Tx, guildID uuid.UUID, plans []GuildPartyPlan) ([]uuid.UUID, error)
-    // 只讀方法接受 db.Querier（pool 或 tx 皆可）。
-    GetMemberCapabilities(ctx context.Context, q db.Querier, partyID uuid.UUID, p principal.Principal) (Capabilities, error)
-    // 「可能不存在」用 Find…，回傳 (值, found, err)；不存在不是錯誤，由呼叫方決定要回哪個錯誤碼。
-    FindPartySummary(ctx context.Context, q db.Querier, partyID uuid.UUID) (PartySummary, bool, error)
+// guildReader 是 party 需要的最小公會能力，簽章一致時由組裝根注入 *guild.Module。
+type guildReader interface {
+    LockMemberRole(ctx context.Context, tx db.Tx, guildID, accountID uuid.UUID) (GuildRole, error)
 }
-
-type GuildPartyPlan struct { /* 只含資料欄位，不含方法 */ }
 ```
 
-規則：
-- DTO 只有資料欄位，不得暴露 domain 型別。
+例如 `party.GuildRole` 與 `guild.Role` 若分別宣告為命名型別，即使底層同為 string，回傳這兩種型別的方法簽章仍不同。單向時可沿用提供者型別。會形成循環時，由組裝根轉換並明確處理未知值。只有語意及演進責任都共用時才考慮中立型別。核對替換前後的找不到資料、錯誤、交易及副作用語意。
+
+跨模組方法命名與參數規則：
 - 會寫入或**會上鎖**的方法，第二個參數必為 `db.Tx`；會上鎖的讀取方法名稱以 `Lock` 開頭（例如 `LockCharacterForAction`、`LockMemberRole`）。
 - 不上鎖的只讀方法第二個參數為 `db.Querier`（pool 或 tx 皆可），名稱用 `Get`／`Find`／`List`／`Count`／`Has`。
   - `Get…`：資源必須存在；不存在或不能用時回 `apperr`，呼叫方原樣往上傳。
   - `Find…`：可能不存在；回傳 `(值, found, err)`，`err` 只代表非預期的失敗。
-  - 參照：`internal/catalog/api.go`。完整命名表見 [13 §3](13-conventions.md#3-方法命名)。
 - 跨模組呼叫**不得**自行開新交易（在別人的交易內呼叫 `TxRunner.Run` 會回 `db.ErrNestedTx`）。
+- 新增跨模組業務方法仍須登記在該模組 design 文件的「對其他模組的公開介面」表。
 
-### 2.2 domain：純業務規則
+只有同一操作同時需要獨立入口和共用交易時，才用 `InTx` 區分。例如 `CreateParty(ctx, in)` 負責開交易，委派給 `createPartyInTx(ctx, tx, in)`。其他模組確有需要時才匯出 `CreatePartyInTx` 並登記。只有交易內版本的 `LockMemberRole` 不必加後綴。交易內結果須等最外層提交成功才能對外使用。
+
+### 2.2 領域規則（主套件 `domain.go` 或獨立 `domain/` 子套件）
+
+簡單規則與唯讀資料留在主套件（`domain.go`、`policy.go`，內部輔助可用不匯出函式如 `canManage`）；需要強制封裝聚合不變量時拆出 `domain/` 子套件並匯出合法操作與 policy（如 `CanManage`）：
 
 ```go
 // internal/party/domain/party.go
+package domain
+
 type Party struct {
-    id       uuid.UUID
-    kind     Kind
-    // …欄位全部不匯出，只能透過方法改變
-    events   []Event
+    id     uuid.UUID
+    kind   Kind
+    // …欄位不匯出，只能透過方法改變
+    events []Event
 }
 
-func NewParty(in NewPartyParams, now time.Time) (*Party, error)  // 建立時驗證所有不變量
-func Rehydrate(s Snapshot) *Party                                  // 只給 store 用：從資料列重建
-func (p *Party) Snapshot() Snapshot                                // 只給 store 用：輸出要存的資料
+func NewParty(in NewPartyParams, now time.Time) (*Party, error) // 建立時驗證所有不變量
 func (p *Party) AcceptApplication(a *Application, c Candidate, now time.Time) error
-func (p *Party) PullEvents() []Event                               // 取出並清空領域事件
+func (p *Party) PullEvents() []Event                            // 取出並清空領域事件
 ```
 
 規則：
-- 欄位不匯出；狀態只能透過方法改變，方法內維持所有不變量。
-- 時間由參數 `now` 傳入，domain 不讀時鐘。
-- 需要的外部事實（角色資料、公會職務）由 app 讀好後以參數傳入（例如 `Candidate`、`Actor`）。
-- 授權寫成 policy 函式：`func CanManage(a Actor, p *Party) error`，回傳 `apperr.Forbidden`。
-- 錯誤一律在 `domain/errors.go` 定義，使用 `apperr`（見 [05 §5](05-api-conventions.md#5-錯誤格式)）。
-- 每次狀態改變都附加一個領域事件（`MemberJoined`、`PartyClosed`…）。
+- 有不變量要保護的聚合，欄位不匯出；狀態只能透過方法改變，且資料還原時也要維持不變量。
+- 時間由參數 `now` 傳入，領域方法不直接讀時鐘。
+- 需要的外部事實（角色資料、公會職務）由用例讀好後以參數傳入。
+- 授權寫成純函式 policy（主套件 `can<動作>`、`domain/` 子套件 `Can<動作>`），回傳已宣告的業務錯誤，例如 Forbidden 或 NotFound 類別。
+- 每個業務套件至多一份 `errors.go`。拆出領域套件時，聚合與 policy 的錯誤放 `domain/errors.go`，用例協調錯誤（例如重讀發現集合改變）放主套件。未拆分時共用主套件檔案。相同語意沿用原宣告，模組內不得重複宣告同一錯誤碼。
+- 領域可使用 `apperr` 表達業務原因。HTTP 狀態碼、header 與 JSON 錯誤格式由 `httpx` 處理。領域不依賴 Gin 或傳輸格式，也不另建一套等價錯誤。
+- 每次狀態改變都附加一個領域事件，由 `events.go` 統一翻譯成通知與 outbox。
 
-### 2.3 store：資料存取
+### 2.3 資料存取（`store.go` 與 `sqlcgen/`）
 
-```go
-// internal/party/store/store.go
-type Store struct{}   // 無狀態，零值即可用
+- 查詢 SQL 放 `db/queries/<模組>/*.sql`，`make generate` 產生到 `internal/<模組>/sqlcgen/`。
+- `store.go`（unexported helper 或 struct）負責封裝需要重用的資料庫讀寫與聚合重建（`sqlcgen` ↔ 聚合），並把資料庫約束違反（`db.IsUniqueViolation` 等）對應到既有業務錯誤。
+- 每個讀取方法接 `q db.Querier`，上鎖或寫入方法接 `tx db.Tx`，實際 SQL 必須使用傳入的交易。
+- **不為資料存取建立假介面（`app/ports.Store`）**；用例的資料存取直接透過真實 PostgreSQL 整合測試驗證（見 [08 §1](08-testing-and-quality.md#1-測試金字塔)）。
 
-func (Store) GetPartyForUpdate(ctx context.Context, tx db.Tx, id uuid.UUID) (*domain.Party, error)
-func (Store) FindParty(ctx context.Context, q db.Querier, id uuid.UUID) (*domain.Party, bool, error)
-func (Store) SaveParty(ctx context.Context, tx db.Tx, p *domain.Party) error
-func (Store) ListPublicParties(ctx context.Context, q db.Querier, f ports.ListFilter) ([]ports.PartyRow, string, error) // 讀取模型
+### 2.4 寫入用例與查詢（輕量讀寫分離）
 
-var _ ports.Store = Store{} // 編譯期確認實作了 app 需要的介面
-```
-
-規則：
-- 每個方法第一個參數 `ctx`；第二個參數：只讀用 `q db.Querier`（由呼叫者決定是 pool 還是 tx），上鎖或寫入用 `tx db.Tx`（型別上保證在交易內）。Store 本身不持有連線、不開交易。
-- 非預期錯誤包上方法名：`fmt.Errorf("party.store.SaveParty: %w", err)`。可預期的約束違反用 `db.IsUniqueViolation(err, "<約束名>")` 等函式判斷，轉成 domain 錯誤。
-- 只做「資料列 ↔ domain 物件／讀取模型」轉換，不含業務判斷。讀取模型與查詢條件型別定義在 `app/ports`，不定義在 store。
-- 找不到資料時回 domain 定義的 NotFound 錯誤（例如 `domain.ErrPartyNotFound`），不回 `pgx.ErrNoRows`。
-- 寫入整個聚合：`SaveParty` 以 `revision` 條件更新根列，並同步席位與成員（聚合很小：最多 6 格）。
-
-### 2.4 app：用例
-
-每個用例一個檔案，固定步驟：
+**寫入用例（Command）**——固定八步驟，整個用例恰好一個 `m.tx.Run`：
 
 ```go
-// internal/party/app/review_application.go
-func (s *Service) ReviewApplication(ctx context.Context, p principal.Principal, in ReviewApplicationInput) (ApplicationView, error) {
-    // 0. 解析與驗證輸入（in 只有基本型別，呼叫 domain.Parse… 轉成 domain 值）
-    var out ApplicationView
-    err := s.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {   // callback 內一律用這個 ctx
+// internal/party/application.go
+func (m *Module) ReviewApplication(ctx context.Context, p principal.Principal, in ReviewApplicationInput) (ApplicationResult, error) {
+    // 0. 解析與驗證業務列舉／領域值（單一真相來源）
+    var out ApplicationResult
+    err := m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error { // callback 內一律用這個 ctx
         // 1. 無鎖讀取，找出要鎖的鍵
         // 2. 依全域鎖順序上鎖（framework/04 §5）
         // 3. 重新讀取，驗證前提沒變
-        // 4. 讀取授權需要的事實（公會職務等），呼叫 domain policy
-        // 5. 呼叫 domain 方法
-        // 6. store.Save…
-        // 7. s.publish(ctx, tx, party.PullEvents())  → 通知 + outbox
-        // 8. 組出回傳的 View，最後一步才賦值給 out（callback 遇到序列化衝突會重跑）
+        // 4. 讀取授權需要的事實（公會職務等），呼叫 policy
+        // 5. 呼叫聚合方法
+        // 6. 存檔
+        // 7. m.publish(ctx, tx, agg.PullEvents()) → 通知 + outbox
+        // 8. 組出回傳結果，最後一步才賦值給 out（callback 遇到衝突可能重跑）
         return nil
     })
-    return out, err
+    if err != nil {
+        return ApplicationResult{}, err
+    }
+    return out, nil
 }
 ```
 
-app 只透過 `app/ports` 定義的介面使用資料存取，不 import store；單元測試換成 fake（見 [08 §2](08-testing-and-quality.md#2-什麼可以用-fake什麼不行)）：
+- callback 成功後仍可能提交失敗。每次重試以當次資料重新建立結果與事件；只有 Run 成功才回傳結果，失敗回傳零值與錯誤。
+- 寫入用例不得巢狀開交易（會回 `db.ErrNestedTx`），callback 內不得呼叫 Redis、HTTP 或任何外部服務。
+- 授權必在寫入交易內、以最新資料、透過 policy 判斷，**不在 HTTP handler 做**。
+- `events.go` 是本模組唯一把領域事件翻譯成「通知 + 即時事件」的地方。
+
+**查詢路徑（Query）**：
+- 唯讀列表與詳情查詢直接使用 `m.pool`（需要同一快照時用 `m.tx.RunReadOnly`）透過 `sqlcgen` 讀出並直接轉成回應結構，不需重建聚合、不重複定義多層 View／DTO。
+- 跨模組唯讀查詢（如 `catalog.FindMap`）直接呼叫 `sqlcgen` 並回傳模組對外型別。
+
+**何時保留 DTO**。逐一比較欄位語意、可見性、空值及演進責任。以 catalog 為例，列表的 `domain.Map → app.MapView → HTTP item` 若只逐欄複製，可由查詢直接建立輸出。另查跨模組 `FindMap` 的消費者，避免連帶改動獨立契約。HTTP 有欄位白名單或不同序列化需求時保留明確轉換。sqlc 產生型別留在模組內部。
+
+### 2.5 HTTP 轉接（`http.go`）
 
 ```go
-// internal/party/app/ports/ports.go
-package ports
-
-type Store interface {
-    GetPartyForUpdate(ctx context.Context, q db.Querier, id uuid.UUID) (*domain.Party, error)
-    SaveParty(ctx context.Context, q db.Querier, p *domain.Party) error
-    ListPublicParties(ctx context.Context, q db.Querier, f ListFilter) ([]PartyRow, string, error)
-    // … 只列 app 用到的方法
-}
-
-type ListFilter struct { /* 查詢條件 */ }
-type PartyRow struct { /* 讀取模型：列表／詳情要顯示的欄位 */ }
-
-// internal/party/app/service.go
-type Service struct {
-    tx    db.TxRunner
-    store ports.Store // 由 module 注入 store.Store{}
-    // …
-}
-```
-
-規則：
-- 寫入用例：**整個用例恰好一個** `s.tx.Run`；不得巢狀（會回 `db.ErrNestedTx`）、不得在 callback 外再寫資料。可照抄的現成範例：`internal/catalog/app/seed_catalog.go`；八步驟的完整範例由 roadmap 項目 1.3 提供。
-- 查詢用例：直接用 pool 呼叫 store 讀取方法；需要多個查詢看到同一快照時用 `s.tx.RunReadOnly`。
-- 輸入型別 `XxxInput`、輸出型別 `XxxView`，定義在同一檔案；不得使用 httpapi 的 request／response 型別。Input 只用基本型別與 `opt.Optional`，由 app 呼叫 domain 的 `Parse…` 轉換（httpapi 不 import domain）。
-- `Service` 在 `app/service.go`，以 `NewService(...)` 建立，依賴全部必填。
-- 授權在 app 的交易內做（讀事實 → domain policy），**不在 httpapi 做**。
-- `app/events.go` 是本模組唯一把領域事件翻成「通知 + 即時事件」的地方。
-
-### 2.5 httpapi：HTTP 轉接
-
-```go
-// internal/party/httpapi/handler.go
-type Handler struct{ svc *app.Service }
-
-func NewHandler(svc *app.Service) *Handler { return &Handler{svc: svc} }
-
-// Routes 是本模組全部的 operation；組裝根掛在 /api/v3 下。
-func (h *Handler) Routes() []httpx.Route {
+// internal/party/http.go
+func (m *Module) Routes() []httpx.Route {
     return []httpx.Route{
-        {Method: http.MethodPatch, Path: "/parties/:partyId/applications/:applicationId", Access: httpx.AccessSession, Handler: h.ReviewApplication},
+        {Method: http.MethodPatch, Path: "/parties/:partyId/applications/:applicationId", Access: httpx.AccessSession, Handler: m.handleReviewApplication},
     }
 }
 
-func (h *Handler) ReviewApplication(c *gin.Context) error {
+func (m *Module) handleReviewApplication(c *gin.Context) error {
     var uri reviewApplicationURI
     if err := httpx.BindURI(c, &uri); err != nil {
         return err
@@ -209,78 +226,52 @@ func (h *Handler) ReviewApplication(c *gin.Context) error {
     if err := httpx.BindJSON(c, &req); err != nil {
         return err
     }
-    // principal.From 沒有登入時回匿名 Principal；需要登入的路由已由 Access 擋下
     ctx := c.Request.Context()
-    out, err := h.svc.ReviewApplication(ctx, principal.From(ctx), reviewApplicationInput(uri, req))
+    out, err := m.ReviewApplication(ctx, principal.From(ctx), toReviewInput(uri, req))
     if err != nil {
         return err // httpx 統一轉成 problem+json
     }
-    c.JSON(http.StatusOK, toApplication(out))
+    c.JSON(http.StatusOK, toApplicationResponse(out))
     return nil
 }
 ```
 
-規則：只做「綁定並驗證請求、取 principal、轉換型別、呼叫 app、寫回應」。不得有 `if` 業務判斷、不得碰資料庫。request／response struct 與轉換函式放同一個 operation 的檔案或 `mapping.go`。寫法細節見 [05 §1.1](05-api-conventions.md#11-handler-寫法)。
+規則：
+- HTTP handler 只做「綁定與格式驗證、取 `principal.From(ctx)`、呼叫用例／查詢、寫回應」，不得包含業務規則判斷或直接寫入資料庫。
+- 路由超過約 300 行時可依資源拆成 `http_<資源>.go`。
+- **驗證單一來源**：`binding` tag 只驗證傳輸格式（必填、UUID、長度上限、基本型別）；業務列舉由領域型別自己的 `Parse`／`Valid` 驗證，不在 `binding:"oneof=..."` 重複寫死列舉值。
 
-### 2.6 module：組裝本模組
+### 2.6 組裝與排程工作（`New`／`Wire`／`jobs.go`）
 
 ```go
-// internal/party/module/module.go
-// New 內建立 store.Store{}，以 ports.Store 注入 app.Service；app 不知道實作是誰。
-type Deps struct {        // 只放 platform 元件
+// internal/party/party.go
+type Deps struct { // platform 元件
     Pool   *db.Pool
     Tx     db.TxRunner
-    Logger *slog.Logger    // New 內加上 slog.String("module", "party") 再交給 app
+    Logger *slog.Logger // New 內加上 slog.String("module", "party")
     Outbox outbox.Writer
     Clock  clock.Clock
     Crypto crypto.Keyring
 }
-type Peers struct {       // 其他模組的介面，第二階段注入
-    Identity  identity.API
-    Catalog   catalog.API
-    Guild     guild.API
-    Messaging messaging.API
-}
 
 func New(d Deps) *Module
-func (m *Module) Wire(p Peers)                        // 組裝根在所有模組 New 完後呼叫
-func (m *Module) API() party.API
-func (m *Module) Routes() []httpx.Route                 // = httpapi.Handler.Routes()
-func (m *Module) Jobs() []scheduler.Job
-func (m *Module) Rooms() []realtime.RoomAuthorizer
-func (m *Module) MergeParticipant() identity.MergeParticipant   // 需要時才提供
-func (m *Module) GuestHook() identity.GuestLifecycleHook         // 需要時才提供
+func (m *Module) Wire(guild guildReader, ...)         // 有雙向依賴時由組裝根在第二階段呼叫
+func (m *Module) Routes() []httpx.Route
+func (m *Module) Jobs() []scheduler.Job               // 定義在 jobs.go；沒有工作的模組不建
+func (m *Module) Rooms() []realtime.RoomAuthorizer    // 需要時才提供
 ```
 
-組裝根（`internal/app/wiring.go`）的順序：建立 platform → 所有模組 `New` → 所有模組 `Wire` → 檢查沒有 nil 依賴 → 組 HTTP server（`Container.APIRoutes()` 串起各模組 `Routes()`，由 `httpx.Mount` 掛到 Gin）→ 註冊工作、房間、鉤子。
-
-### 2.7 jobs
-
-工作定義一律放在 `jobs/` 套件，`module` 只負責回傳：
-
-```go
-// internal/party/jobs/jobs.go
-func All(svc *app.Service) []scheduler.Job {
-    return []scheduler.Job{
-        {Name: "party.lifecycle-sweep", Every: time.Minute, Run: svc.SweepLifecycle},
-    }
-}
-
-// internal/party/module/module.go
-func (m *Module) Jobs() []scheduler.Job { return jobs.All(m.svc) }
-```
-
-工作本體只呼叫 app 的方法；規則見 [06 §4](06-events-and-jobs.md#4-排程工作platformscheduler)。
+組裝根（`internal/app/wiring.go`）的順序：建立 platform → 所有模組 `New` → 有雙向依賴的模組 `Wire` → 檢查沒有 nil 依賴（含 `principal.Resolver`，待 `identity` 上線後強制非 nil）→ 組 HTTP server（`Container.APIRoutes()` 掛到 Gin）→ 註冊工作、房間、鉤子。
 
 ## 3. 新增功能的固定流程
 
 1. 查對應 design 文件的「附錄：業務規則」與 [design/08 刻意變更](../design/08-intentional-changes-and-migration.md)，確認行為。
 2. 若路徑清單有變動，更新 `docs/design/07-api-surface.md`。
 3. 需要新表／欄位：新增 goose migration；需要新查詢：在 `db/queries/<模組>/` 加 SQL → `make generate`。
-4. domain：加方法或 policy＋單元測試。
-5. app：加用例檔案＋單元測試（fake）＋整合測試。
-6. httpapi：手寫 handler、request／response struct（加上 `binding` 規則），加進 `Routes()` 並填寫 `Access`；HTTP 測試驗證狀態碼、header、回應 JSON 與錯誤碼。
-7. 有即時影響：payload struct 加進 `internal/events` 並登記 `events.All` → 在 `app/events.go` 加對應。
+4. 領域規則與錯誤：依 §1.1 在主套件或 `domain/` 實作並補純函式單元測試。
+5. 用例與查詢：寫入用例走單一交易八步驟；補真資料庫整合測試（成功、授權失敗、驗證失敗、並發）。
+6. HTTP：在 `http.go` 加 handler、request／response struct，加進 `Routes()` 並填寫 `Access`；HTTP 整合測試驗證狀態碼、header、回應 JSON 與錯誤碼。
+7. 有即時影響：payload struct 加進 `internal/events` 並登記 `events.All` → 在 `events.go` 加對應。
 8. 更新本模組 design 文件（若改了公開介面、表、事件）。
 
 ## 4. 新增模組的條件

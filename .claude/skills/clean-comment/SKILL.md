@@ -12,7 +12,7 @@ description: 在 OneShort Server repo commit 前清理本次變更的程式碼�
 ## 範圍
 
 - 只處理**本次分支的變更**（`git diff --name-only develop...HEAD` 加上未提交的變更），不順手大改沒動到的檔案。
-- **不碰產生碼**：`internal/*/store/sqlcgen/`、`internal/platform/*/sqlcgen/`。要改就改來源再 `make generate`。
+- **不碰產生碼**：`internal/*/sqlcgen/`、`internal/platform/*/sqlcgen/`。要改就改來源再 `make generate`。
 
 ## 步驟
 

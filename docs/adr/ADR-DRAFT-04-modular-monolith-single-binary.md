@@ -1,6 +1,6 @@
 # ADR-DRAFT-04：模組化單體、單一 binary、每模組一個 schema
 
-- 狀態：草稿
+- 狀態：草稿（決策第 2 點「固定 7 層子套件結構」已被 [ADR-DRAFT-14](ADR-DRAFT-14-flat-go-modules.md) 取代）
 - 日期：2026-12-01
 - 範圍：全系統
 

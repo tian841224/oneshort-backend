@@ -14,7 +14,7 @@
 
 | 用途 | 選擇 | 備註 |
 |---|---|---|
-| HTTP 路由、handler、中介層 | `github.com/gin-gonic/gin`（v1.12.0） | 路由與 handler 手寫，不產生程式碼（[ADR-DRAFT-12](../adr/ADR-DRAFT-12-gin-handwritten-http.md)）；只有 `httpapi`、`platform/httpx` 與組裝根可以 import（archcheck）。不用 Echo、chi、Fiber |
+| HTTP 路由、handler、中介層 | `github.com/gin-gonic/gin`（v1.12.0） | 路由與 handler 手寫，不產生程式碼（[ADR-DRAFT-12](../adr/ADR-DRAFT-12-gin-handwritten-http.md)）；業務模組僅在 HTTP 檔案（`http.go` 等）使用，`platform/httpx` 與組裝根亦可使用；不用 Echo、chi、Fiber |
 | 請求驗證 | `github.com/go-playground/validator/v10`（Gin 內建的 `binding` tag） | request struct 用 `binding` tag 寫規則，經 `httpx.BindJSON`／`BindQuery`／`BindURI` 驗證；PATCH 三態欄位用 `kernel/opt.Optional[T]` |
 | PostgreSQL 驅動 | `github.com/jackc/pgx/v5`（`pgxpool`） | 不用 `database/sql`、`lib/pq`、`sqlx` |
 | SQL 產生 | `sqlc`（`sqlc.yaml`，engine postgresql，`sql_package: pgx/v5`） | 所有查詢都寫成 `.sql` 由 sqlc 產生；**不用 ORM** |

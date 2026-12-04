@@ -16,16 +16,17 @@
 | [ADR-DRAFT-01](ADR-DRAFT-01-postgresql-single-source-of-truth.md) | 所有隊伍資料統一由 PostgreSQL 管理 | party、guide、messaging |
 | [ADR-DRAFT-02](ADR-DRAFT-02-disposable-guest-accounts.md) | 訪客改為拋棄式訪客帳號 | identity、party |
 | [ADR-DRAFT-03](ADR-DRAFT-03-sliding-server-side-sessions.md) | 伺服器端不透明 session 與滑動到期 | identity、platform |
-| [ADR-DRAFT-04](ADR-DRAFT-04-modular-monolith-single-binary.md) | 模組化單體、單一 binary、每模組一個 schema | 全系統 |
+| [ADR-DRAFT-04](ADR-DRAFT-04-modular-monolith-single-binary.md) | 模組化單體、單一 binary、每模組一個 schema（決策第 2 點已被 ADR-DRAFT-14 取代） | 全系統 |
 | [ADR-DRAFT-05](ADR-DRAFT-05-simplified-realtime-pipeline.md) | 簡化即時管線：outbox → Redis Pub/Sub，通知同步寫入 | platform、messaging |
 | [ADR-DRAFT-06](ADR-DRAFT-06-contract-first-openapi.md) | OpenAPI 契約優先與 problem+json（已被 ADR-DRAFT-12／13 部分取代；保留 problem+json 與錯誤碼規則） | 全 API |
 | [ADR-DRAFT-07](ADR-DRAFT-07-read-time-join-and-raw-text.md) | 不複製角色資料、純文字原樣儲存 | 全系統 |
 | [ADR-DRAFT-08](ADR-DRAFT-08-deployment-environments.md) | Demo 與正式環境的部署平台 | 部署、設定 |
-| [ADR-DRAFT-09](ADR-DRAFT-09-two-tier-testing.md) | 測試分兩層：介面層 fake 單元測試 + 真資料庫整合測試 | 全系統測試 |
+| [ADR-DRAFT-09](ADR-DRAFT-09-two-tier-testing.md) | 測試分兩層：介面層 fake 單元測試 + 真資料庫整合測試（已被 ADR-DRAFT-14 取代；保留兩層標籤與禁止驅動層 mock） | 全系統測試 |
 | [ADR-DRAFT-10](ADR-DRAFT-10-observability-grafana-cloud.md) | 監控集中到 Grafana Cloud，告警送 Telegram | platform/observability、部署 |
 | [ADR-DRAFT-11](ADR-DRAFT-11-security-testing-pipeline.md) | 合併前資安測試分層，決定性檢查必過、AI 檢查輔助 | CI、全系統測試 |
-| [ADR-DRAFT-12](ADR-DRAFT-12-gin-handwritten-http.md) | HTTP 層改用 Gin 手寫路由與 handler，不用 oapi-codegen（第 6 點已被 ADR-DRAFT-13 取代） | 全 API、platform/httpx、即時事件型別 |
+| [ADR-DRAFT-12](ADR-DRAFT-12-gin-handwritten-http.md) | HTTP 層改用 Gin 手寫路由與 handler，不用 oapi-codegen（第 6 點已被 ADR-DRAFT-13 取代；`httpapi` 套件限制已被 ADR-DRAFT-14 放寬） | 全 API、platform/httpx、即時事件型別 |
 | [ADR-DRAFT-13](ADR-DRAFT-13-code-first-contract-export.md) | 改以 Go 程式碼為唯一來源，移除開發期 YAML 契約強一致性 | 全 API、即時事件、測試、CI |
+| [ADR-DRAFT-14](ADR-DRAFT-14-flat-go-modules.md) | 業務模組改為 Go 扁平套件結構、輕量讀寫分離與真資料庫用例測試 | 全系統 |
 
 ## 新增 ADR 的時機
 

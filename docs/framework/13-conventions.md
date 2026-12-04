@@ -21,39 +21,43 @@ Go 套件的第一個檔案寫在 `// Package xxx ...` doc comment 裡；同套�
 
 ## 2. 檔案與型別放置
 
+模組預設為單一扁平 Go package（`internal/<模組>`，見 [03 模組結構](03-module-anatomy.md) 與 [ADR-DRAFT-14](../adr/ADR-DRAFT-14-flat-go-modules.md)），依變更原因分檔。下表提供命名範例，合併、分檔及拆套件依 framework/03 §1.2 判斷。
+
 | 東西 | 放哪裡 | 命名 |
 |---|---|---|
-| 用例 | `app/<用例 snake_case>.go`，一個用例一個檔案 | 方法名 = OpenAPI operationId（例如 `ReviewApplication`） |
-| 只給一個用例用的 Input/View | 該用例的檔案 | `<用例>Input`、`<用例>View` 或 `<名詞>View` |
-| 多個用例共用的 View | `app/views.go` | `<名詞>View` |
-| 跨模組查詢的薄包裝 | `app/lookups.go` | 與根套件 API 同名 |
-| 領域事件 → 通知／即時事件 | `app/events.go`（唯一一處） | `publish` |
-| `Service` 定義與建構 | `app/service.go` | `NewService(...)`，依賴全部必填；store 以 `ports.Store` 傳入（module 注入 `store.Store{}`） |
-| 錯誤 | `domain/errors.go`（唯一一處） | `Err<原因>`；碼 `<模組>_<原因>` |
-| 權限 | `domain/policy.go` | `Can<動作>(actor, ...) error` |
-| HTTP handler | `httpapi/handler.go`；超過約 300 行時依資源拆成 `httpapi/<資源>.go` | 方法名 = operationId |
-| HTTP 型別轉換 | `httpapi/mapping.go` | `<用例>InputFrom(req)`、`to<名詞>(view)`、`to<名詞>List(views)` |
-| sqlc 查詢 | `db/queries/<模組>/<主題>.sql`（主題 = 表或功能，例如 `read.sql`、`seed.sql`、`applications.sql`） | 見 §3 |
-| 外部服務轉接（Telegram、Discord） | `internal/<模組>/<服務名>/`，假實作放同目錄 `fake.go` | 依 app 的相依規則 |
+| 模組入口、建構函式、跨模組消費端小介面、對外方法 | `<模組>.go` | `New(Deps)`、`Wire(...)`（有雙向依賴時） |
+| 領域聚合、不變量、領域事件 | `domain.go`（需要強制封裝時必須拆為 `domain/` 子套件） | 聚合欄位不匯出；純函式／方法 |
+| 權限與種類差異規則 | `policy.go`（或 `domain/policy.go`） | 主套件用 `can<動作>`，拆出 `domain/` 時匯出為 `Can<動作>`、`PartyPolicy` |
+| 錯誤 | 每個業務套件至多一份 `errors.go`，依 [framework/03 §2.2](03-module-anatomy.md) 歸屬 | `Err<原因>`；碼 `<模組>_<原因>` |
+| 寫入用例 | 依功能群組分檔（例如 `application.go`、`membership.go`、`seed.go`） | 動詞開頭 PascalCase（例如 `ReviewApplication`） |
+| 唯讀查詢 | `query.go`（簡單模組可直接寫在 `<模組>.go` 或 `http.go` 呼叫） | `Get`／`Find`／`List`／`Count`／`Has` |
+| 資料存取封裝（聚合重建、約束錯誤轉換） | `store.go`（unexported helper） | 見 §3 |
+| 領域事件 → 通知／即時事件 | `events.go`（唯一一處） | `publish` |
+| HTTP 路由、handler、request／response struct | `http.go`；超過約 300 行時依資源拆成 `http_<資源>.go` | `Routes()`、`handle<動作>` |
+| 排程工作 | `jobs.go`（沒有工作的模組不建） | `Jobs()` |
+| sqlc 查詢 | `db/queries/<模組>/<主題>.sql`（產生到 `internal/<模組>/sqlcgen/`） | 見 §3 |
+| 外部服務轉接（Telegram、Discord） | `internal/<模組>/<服務名>/`（或同模組檔案），假實作放 `fake.go` | 介面 + 正式實作 + 手寫 fake |
 
-**Input 只用基本型別與 `opt.Optional`**，由 app 呼叫 domain 的 `Parse…` 解析成 domain 值。httpapi 永遠不 import domain（archcheck 檢查）。
+**驗證單一來源**：HTTP `binding` tag 只驗證傳輸格式（必填、型別、UUID、長度上限）；業務列舉由領域型別的 `Parse`／`Valid` 驗證，不在 `binding:"oneof=..."` 重複寫死列舉值。
 
 ## 3. 方法命名
+
+接收者、公開方法的呼叫者與選用 `InTx` 後綴的條件，依 framework/03 §1.3、§2.1。
 
 | 層 | 讀取 | 上鎖讀取 | 寫入 |
 |---|---|---|---|
 | sqlc 查詢、store | `Get<X>`（必須存在，不在就回 domain 的 NotFound）、`Find<X>`（可能不在，回 `(值, found, err)`）、`List<X>`、`Count<X>`、`Has<X>` | `Get<X>ForUpdate`、`Get<X>ForShare` | `Insert<X>`、`Update<X>`、`Upsert<X>`、`Delete<X>`；整個聚合用 `Save<聚合>` |
-| 跨模組 API（`internal/<模組>/api.go`） | `Get…`（不能用時回 apperr，呼叫方原樣傳遞）、`Find…`（`(值, found, err)`，呼叫方自己決定錯誤）、`List…`、`Count…`、`Has…`；參數 `db.Querier` | `Lock…`；參數 `db.Tx` | 任意動詞；參數 `db.Tx` |
+| 跨模組方法（模組匯出方法／消費端介面） | `Get…`（不能用時回 apperr，呼叫方原樣傳遞）、`Find…`（`(值, found, err)`，呼叫方自己決定錯誤）、`List…`、`Count…`、`Has…`；參數 `db.Querier` | `Lock…`；參數 `db.Tx` | 任意動詞；參數 `db.Tx` |
 
 ## 4. 錯誤
 
-- 範本見 `internal/catalog/domain/errors.go`：用套件層級變數宣告，`var ErrX = apperr.<Kind>("<模組>_<原因>", "中文訊息")`。
+- 宣告寫法見現有 `internal/catalog/domain/errors.go`：用套件層級變數宣告，`var ErrX = apperr.<Kind>("<模組>_<原因>", "中文訊息")`。
 - **403 還是 404**：
   - 「看得到這個資源嗎」的檢查回 `NotFound`。例如非成員看公會隊伍，就是要隱藏它的存在。
   - 「看得到，但不能做這件事」回 `Forbidden`。
   - 業務規則附錄明確要求 403 的情況照附錄。
 - 要補充內部原因用 `ErrX.WithCause(err)`，要補欄位用 `ErrX.WithFields(...)`。不要建立新的 `apperr.Error`。
-- 錯誤碼格式必須符合 `<範圍>_<原因>`，且模組錯誤只能宣告在 `domain/errors.go`（`scripts/archcheck` 檢查）。
+- 錯誤碼格式為 `<範圍>_<原因>`。同一模組內每個碼只宣告一次，跨套件沿用原錯誤。現行 archcheck 限制與遷移目標見 framework/08 §5。
 - **用到再寫（YAGNI）**：新的錯誤分類（`apperr.Kind`）、建構函式與平台錯誤碼，等第一個實際呼叫端出現時再新增，不預先宣告。
 
 ## 5. API 與事件
@@ -72,7 +76,7 @@ Go 套件的第一個檔案寫在 `// Package xxx ...` doc comment 裡；同套�
 
 ## 7. 日誌
 
-- 每個模組的 logger 由 `module.New` 加上 `slog.String("module", "<名稱>")` 後交給 app。
+- 每個模組的 logger 由 `New(Deps)` 加上 `slog.String("module", "<名稱>")` 後存於 `Module`。
 - 固定欄位名：`request_id`、`account_id`、`module`、`job`、`scheduled_for`、`duration_ms`、`error`。
 - 層級規則見 [09 §2](09-operations.md#2-日誌slog-json)。用例成功不記 log（access log 已記）；只記「業務上值得留紀錄的事」，例如 seed 完成、合併完成。
 
@@ -85,7 +89,7 @@ Go 套件的第一個檔案寫在 `// Package xxx ...` doc comment 裡；同套�
 - 函式名：`Test<用例或函式>_<情境>`。情境用英文動詞片語，例如 `TestReviewApplication_RejectsInactiveApplicant`。
 - 斷言：
   - 只用 `require`。
-  - 錯誤一律用 `testkit.RequireCode(t, err, domain.ErrX.Code)` 比對錯誤碼，不比對訊息。
+  - 錯誤一律用 `testkit.RequireCode(t, err, ErrX.Code)` 比對錯誤碼，不比對訊息。
   - HTTP 測試驗證狀態碼、header、回應 JSON 結構與 `problem+json` 錯誤碼。
 - 表格測試：`cases := map[string]…` 或 `[]struct{…}`，並用 `t.Run` 執行。
 - 並發：用 `testkit.RunConcurrently(n, fn)`，斷言成功的數量與資料庫最終狀態。

@@ -239,7 +239,7 @@ compose 起臨時環境 → securityseed 建 persona 與資源
         │
         ▼
 AI agent（本機 Claude Code）
-  輸入：各模組 httpapi 路由與 struct、internal/events、design 文件、威脅清單、persona cookie、（針對 PR 執行時）PR diff
+  輸入：各模組 HTTP 路由與 struct（`http.go`）、internal/events、design 文件、威脅清單、persona cookie、（針對 PR 執行時）PR diff
   工具：只允許「對 http://localhost:8080 送 HTTP／WebSocket 請求」的受限工具 + 唯讀原始碼
   輸出：findings.json（每項含：類別、步驟化的請求序列、預期 vs. 實際、嚴重度）
         │

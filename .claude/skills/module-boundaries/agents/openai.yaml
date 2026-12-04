@@ -1,0 +1,4 @@
+interface:
+  display_name: "OneShort 模組職責"
+  short_description: "追蹤讀寫路徑，檢查領域封裝、交易責任與跨模組相依"
+  default_prompt: "使用 $module-boundaries 檢查本次變更的模組職責與相依方向。"

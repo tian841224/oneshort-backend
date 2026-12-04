@@ -4,32 +4,32 @@
 
 HTTP 層用 Gin 手寫，**不產生後端程式碼**（[ADR-DRAFT-12](../adr/ADR-DRAFT-12-gin-handwritten-http.md)），開發期亦不手寫維護 `api/openapi.yaml`、`api/events.yaml`（[ADR-DRAFT-13](../adr/ADR-DRAFT-13-code-first-contract-export.md)）：
 
-- **唯一來源**：路由與權限在各模組 `httpapi.Routes()`、請求與回應結構在 `httpapi` 的 Go struct、錯誤碼在 `apperr`／`domain/errors.go`、即時事件在 `internal/events` 的 `events.All`。
+- **回應型別**依 [framework/03 §2.4](03-module-anatomy.md) 決定是否共用。合併 DTO 或移動驗證前，核對可見欄位、JSON 名稱、空陣列、null、欄位省略、HTTP 狀態與錯誤碼。新增內部欄位不得自動擴大公開內容。
+- **唯一來源**：路由與權限在各模組 `Routes()`（`http.go`）、請求與回應結構在各模組的 Go struct、錯誤碼在 `apperr`／各業務套件的 `errors.go`、即時事件在 `internal/events` 的 `events.All`。
 - **前端串接**：等後端階段完成要接 `oneshort-frontend` 時，再由 Go 程式碼自動匯出規格或 TypeScript 型別（讀取型別／反射，不用容易漂移的手寫 Swagger 註解）。
 - **未開放路由**：後端已完成但前端尚未串接的端點，先不放進組裝根的 `APIRoutes()`。
 
 ### 1.1 handler 寫法
 
 ```go
-// internal/party/httpapi/routes.go
-func (h *Handler) Routes() []httpx.Route {
+// internal/party/http.go
+func (m *Module) Routes() []httpx.Route {
     return []httpx.Route{
-        {Method: http.MethodPatch, Path: "/parties/:partyId/applications/:applicationId", Access: httpx.AccessSession, Handler: h.ReviewApplication},
+        {Method: http.MethodPatch, Path: "/parties/:partyId/applications/:applicationId", Access: httpx.AccessSession, Handler: m.handleReviewApplication},
     }
 }
 
-// internal/party/httpapi/review_application.go
 type reviewApplicationURI struct {
     PartyID       string `uri:"partyId" binding:"required,uuid"`
     ApplicationID string `uri:"applicationId" binding:"required,uuid"`
 }
 
 type reviewApplicationRequest struct {
-    Action string               `json:"action" binding:"required,oneof=ACCEPT REJECT"`
+    Action string               `json:"action" binding:"required"`
     Note   opt.Optional[string] `json:"note"` // 三態欄位的寫法示意：沒給／null／值
 }
 
-func (h *Handler) ReviewApplication(c *gin.Context) error {
+func (m *Module) handleReviewApplication(c *gin.Context) error {
     var uri reviewApplicationURI
     if err := httpx.BindURI(c, &uri); err != nil {
         return err
@@ -39,17 +39,17 @@ func (h *Handler) ReviewApplication(c *gin.Context) error {
         return err
     }
     ctx := c.Request.Context()
-    out, err := h.svc.ReviewApplication(ctx, principal.From(ctx), reviewApplicationInput(uri, req))
+    out, err := m.ReviewApplication(ctx, principal.From(ctx), toReviewInput(uri, req))
     if err != nil {
         return err // httpx 轉成 problem+json
     }
-    c.JSON(http.StatusOK, toApplication(out))
+    c.JSON(http.StatusOK, out)
     return nil
 }
 ```
 
 - 路徑參數用 Gin 語法 `:partyId`（設計文件寫 `{partyId}`）。
-- request／response struct 定義在 httpapi，欄位名用 `json`／`form`／`uri` tag（snake_case），規則用 `binding` tag；字串長度（`max`）以字元數計。可省略的數字查詢參數用指標（`*int` + `omitempty`），否則 0 會被當成沒給。
+- request／response struct 定義在模組的 `http.go`（或 `http_<資源>.go`），欄位名用 `json`／`form`／`uri` tag（snake_case）；`binding` tag 只驗證傳輸格式（必填、型別、UUID、長度上限），業務列舉統一交由領域型別的 `Parse`／`Valid` 驗證，不在 `binding:"oneof=..."` 重複寫死列舉值（[ADR-DRAFT-14](../adr/ADR-DRAFT-14-flat-go-modules.md)）。字串長度（`max`）以字元數計；可省略的數字查詢參數用指標（`*int` + `omitempty`），否則 0 會被當成沒給。
 - `BindJSON` 要求 `Content-Type: application/json`；body 超過上限回 413 `REQUEST_BODY_TOO_LARGE`；其他解碼或驗證錯誤回 400 `REQUEST_VALIDATION_FAILED`，`errors[].field` 是 JSON 欄位名。
 - handler 回傳錯誤即可，不要自己寫錯誤回應；成功回應用 `c.JSON`／`c.Status`。
 
@@ -77,7 +77,7 @@ func (h *Handler) ReviewApplication(c *gin.Context) error {
 | 欄位名 | snake_case |
 | 時間 | RFC 3339 UTC 字串（`2026-12-01T08:00:00Z`） |
 | ID | UUID 字串 |
-| 列舉 | 全大寫 snake 字串，request struct 用 `oneof` 驗證 |
+| 列舉 | 全大寫 snake 字串，由領域型別的 `Parse`／`Valid` 驗證（單一真相來源） |
 | 空值 | 可選欄位沒有值時省略或為 `null`；不用空字串代表「沒有」 |
 | 純文字 | 原樣回傳，不做 HTML 跳脫（前端以文字渲染） |
 | 富文字 | 欄位名以 `_html` 結尾，內容已依白名單清洗 |
@@ -131,7 +131,7 @@ type Error struct {
 ```
 
 規則：
-- domain 與 app 回傳的業務錯誤一律是 `*apperr.Error`，在 `domain/errors.go` 集中定義成變數或建構函式。
+- 業務錯誤一律是 `*apperr.Error`，依錯誤歸屬在各套件的 `errors.go`集中定義成變數或建構函式。
 - 不是 `*apperr.Error` 的錯誤一律視為 500：回應只有 `SYSTEM_INTERNAL_ERROR`，完整錯誤寫日誌（含 request ID）。**絕不**把內部錯誤訊息回給客戶端。
 - 錯誤碼格式為 `<範圍>_<原因>`（由 `scripts/archcheck` 檢查），前端據此判斷。命名規則見 [02 §3](02-project-layout.md#3-命名規則)。
 - 平台層固定錯誤碼定義在 `internal/platform/apperr/codes.go`，依 YAGNI 原則隨對應功能用到時新增；目前常用錯誤碼包含 `ACCESS_SESSION_REQUIRED`、`ACCESS_MEMBER_REQUIRED`、`ACCESS_ADMIN_REQUIRED`、`ACCESS_ORIGIN_REJECTED`、`REQUEST_VALIDATION_FAILED`、`REQUEST_NOT_FOUND`、`REQUEST_METHOD_NOT_ALLOWED`、`REQUEST_BODY_TOO_LARGE`、`SYSTEM_INTERNAL_ERROR`（限流、冪等、外部服務不可用等錯誤碼待對應功能實作時補上）。

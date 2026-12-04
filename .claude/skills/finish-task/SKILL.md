@@ -15,7 +15,7 @@ description: 在 OneShort Server repo 完成一個 roadmap 項目（或結束一
    - OpenAPI／events spec 已更新並重新產生
    - domain 單元 + app 單元（授權失敗、驗證失敗）+ app 整合（成功、並發）
    - 新表有約束、新列表查詢有索引並附 `EXPLAIN`
-   - 即時事件與通知已在 `app/events.go` 對應，GUILD 資料不送公開房間
+   - 即時事件與通知已在 `events.go` 對應，GUILD 資料不送公開房間
    - 相關文件已同步（跑 skill `doc-sync`）
    - 有方案取捨就有 ADR（見 skill `write-adr`）
    程式碼變更也對照 skill `oneshort-architecture` §4 的審查清單。

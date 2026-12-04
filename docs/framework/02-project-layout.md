@@ -74,7 +74,7 @@ oneshort-backend/
 │   │   ├── crypto/                # AEAD keyring、token 產生與雜湊
 │   │   └── sanitize/              # bluemonday policy、純文字正規化與字元數
 │   ├── testkit/                   # ★ 只給測試用：模板資料庫、clock、錯誤碼與並發測試工具（archcheck 禁止非測試程式 import）
-│   ├── catalog/                   # ★ 業務模組（參考實作；內部結構見 framework/03）
+│   ├── catalog/                   # ★ 業務模組（參考實作；扁平套件結構見 framework/03）
 │   ├── identity/
 │   ├── party/
 │   ├── guild/
@@ -83,8 +83,7 @@ oneshort-backend/
 │   ├── moderation/
 │   └── stats/
 └── scripts/
-    ├── archcheck/                 # ★ 架構檢查（相依、跨 schema、錯誤碼、命名、migration）
-    └── local-postgres.sh          # ★ 沒有 Docker 時在本機啟動 PostgreSQL
+    └── archcheck/                 # ★ 架構檢查（跨模組與 platform／kernel 邊界、跨 schema、錯誤碼、migration）
 ```
 
 ## 2. 子指令
@@ -103,11 +102,9 @@ oneshort-backend/
 
 | 對象 | 規則 | 例 |
 |---|---|---|
-| Go 套件 | 小寫單字，與目錄同名；不用底線 | `httpapi`、`gamecalendar` |
-| 模組根套件 | 模組名 | `party`、`guild` |
-| 模組內子套件 | 固定名稱：`domain`、`app`、`store`、`httpapi`、`jobs`、`module` | `internal/party/app` |
-| 組裝根引用多個模組子套件時的別名 | `<模組><子套件>` | `partymodule`、`guildmodule` |
-| 檔案 | snake_case；用例一檔一個，以用例命名 | `review_application.go` |
+| Go 套件 | 小寫單字，與目錄同名；不用底線 | `catalog`、`gamecalendar` |
+| 業務模組套件 | 模組名本身即主套件（扁平結構，見 [ADR-DRAFT-14](../adr/ADR-DRAFT-14-flat-go-modules.md)）；保留產生碼 `sqlcgen/`，需要強制封裝時依 [framework/03](03-module-anatomy.md) 拆出 `domain/`。外部服務轉接見 framework/13 | `internal/party`、`internal/party/sqlcgen` |
+| 檔案 | snake_case；依功能群組分檔，不強制一函式一檔 | `catalog.go`、`http.go`、`application.go`、`policy.go` |
 | 測試檔 | 單元測試同名 + `_test.go`；整合測試 `<主題>_integration_test.go` 並加 `//go:build integration` | `review_application_test.go`、`app_integration_test.go` |
 | 用例方法 | 動詞開頭的 PascalCase | `ReviewApplication` |
 | 查詢方法 | `Get`（單筆、找不到回錯誤）、`Find`（單筆、回 `(值, found, err)`）、`List`（多筆）、`Count`、`Has`；細節見 [13 §3](13-conventions.md#3-方法命名) | `ListOpenPartiesByGuild` |
@@ -129,9 +126,9 @@ oneshort-backend/
 
 | 產物 | 來源 | 位置 | 指令 |
 |---|---|---|---|
-| 查詢程式碼 | `db/queries/<模組>/*.sql` + `db/migrations` | `internal/<模組>/store/sqlcgen/` | `make generate` |
+| 查詢程式碼 | `db/queries/<模組>/*.sql` + `db/migrations` | `internal/<模組>/sqlcgen/` | `make generate` |
 | platform 元件的查詢 | `db/queries/platform/*.sql` | `internal/platform/<元件>/sqlcgen/` | `make generate` |
 
 - 產生碼一律提交進 repo，CI 會重新產生並檢查沒有差異。
 - 禁止手改產生碼；要改就改來源。
-- HTTP 與即時事件型別是**手寫**的，不產生（[ADR-DRAFT-12](../adr/ADR-DRAFT-12-gin-handwritten-http.md)）；`api/*.yaml` 是文件，由測試比對（[05 §1](05-api-conventions.md#1-gin-手寫-handler--api-文件)）。
+- HTTP 與即時事件型別是**手寫**的，不產生（[ADR-DRAFT-12](../adr/ADR-DRAFT-12-gin-handwritten-http.md)）；以 Go 程式碼為唯一契約來源（[ADR-DRAFT-13](../adr/ADR-DRAFT-13-code-first-contract-export.md)）。

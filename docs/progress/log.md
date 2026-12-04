@@ -250,3 +250,24 @@
 - **未完成／已知限制**：地圖沒有停用欄位，遊戲第一次移除地圖時再加（docs/catalog/README §6）；`seed-catalog` 和 `migrate` 一樣要求設定 `REDIS_URL`，雖然不會連線。
 - **做了哪些小型決定（已寫進文件）**：沒有其他模組依賴、沒有排程工作的模組不建 `Peers`／`Wire`／`Jobs`（framework/14）；app 單元測試的 fake 嵌入 `ports.Store` 介面、只實作用到的方法（framework/14）。
 - **下一步**：0.9 Demo 剩餘驗證；1.2 identity schema（會用到 `catalog.API.HasJobClass`）。
+
+## 2026-12-04 — 業務模組職責規範
+- 分支／PR：develop，未開 PR。
+- 完成：新增 module-boundaries，從 AGENTS.md 與 oneshort-architecture 引用，同步 ADR-DRAFT-14 與 framework。
+- 未完成／已知限制：archcheck 仍採舊結構，同套件呼叫須人工審查。本機找不到 make，未執行完整檢查。
+- 做了哪些小型決定：framework/03 §1.1 依不變量決定封裝邊界，允許簡單模組合併檔案。§2.1 依消費端需求決定介面。module-boundaries 補上 catalog、party 的判斷與驗證範例。
+- 下一步：遷移 catalog 與 archcheck 時補允許及拒絕案例。本次未完成新的 roadmap 項目。
+
+## 2026-12-04 — 同步模組設計與審查判準
+- 分支／PR：develop，未開 PR。
+- 完成：同步系統相依、模組結構、HTTP 契約、測試與 ADR。參照索引改列實際檔案。
+- 未完成／已知限制：僅修改文件，未變更 CI 或執行階段。本機缺少 make。
+- 做了哪些小型決定：framework/03 §1.2 以變更原因與必要封裝決定拆分，framework/08 §5 列出驗證方式。
+- 下一步：遷移 catalog 與 archcheck 時核對契約及更新參照索引。
+
+## 2026-12-04 — 補充交易結果、方法用途與錯誤歸屬
+- 分支／PR：develop，未開 PR。
+- 完成：同步架構、交易、HTTP、品質規範與專案 Skill，區分現行檢查和遷移目標。
+- 未完成／已知限制：文件草案，尚未修改 Go 或 archcheck。本機缺少 make。
+- 做了哪些小型決定：framework/03、04、13 規範接收者、組裝方法、選用 InTx、提交失敗回傳零值。ADR-DRAFT-14 改採各套件集中宣告錯誤，模組內禁止重碼。
+- 下一步：遷移檢查器與 catalog，驗證交易結果及錯誤碼。

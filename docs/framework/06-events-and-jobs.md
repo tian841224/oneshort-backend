@@ -6,11 +6,11 @@
 
 | 名稱 | 在哪裡 | 用途 | 持久性 |
 |---|---|---|---|
-| 領域事件（domain event） | `internal/<模組>/domain/events.go`，Go struct | 聚合方法回報「發生了什麼」，供 app 翻譯 | 不持久，只在記憶體 |
+| 領域事件（domain event） | 模組內 `domain.go`（或 `events.go`），Go struct | 聚合方法回報「發生了什麼」，供 `events.go` 翻譯 | 不持久，只在記憶體 |
 | 即時事件（realtime event） | `platform/realtime.Event`；payload 型別手寫在 `internal/events`（登記在 `events.All`） | 推給 WebSocket 客戶端 | 寫進 outbox，發布後保留 3 天供除錯。**例外**（commit 後直接發布）：系統訊息、聊天快速通道不經 outbox；撤銷快速通道是 outbox 之外的額外發布，見 §2.5 |
 | 通知（notification） | `messaging.notifications` | 使用者的個人通知列表 | 存 PostgreSQL，建立後保留 7 天（`messaging.notification-retention` 清除）；使用者可提早刪除，帳號清除時一併刪除 |
 
-翻譯只發生在各模組的 `app/events.go`：
+翻譯只發生在各模組的 `events.go`：
 
 ```go
 func (s *Service) publish(ctx context.Context, tx db.Tx, evs []domain.Event) error {
@@ -102,7 +102,7 @@ type ClientOpHandler interface {
 
 - 目前只有 messaging 註冊 `chat.send`。新增客戶端寫入操作需 ADR（預設所有寫入走 HTTP）。
 - gateway 流程：解析 → 需要 session 則檢查 → 依 `RateLimitClass` 限流 → `Handle` → 回 `ack`／`error`（`code` 使用契約中同一份 `ErrorCode`）。
-- `Handle` 只做轉換，業務邏輯在 app 用例（例如 `SendChatMessage`）；與 httpapi 一樣不得含業務判斷。
+- `Handle` 只做轉換，業務邏輯在用例（例如 `SendChatMessage`）；與 HTTP handler 一樣不得含業務判斷。
 
 ### 3.2 連線規則
 

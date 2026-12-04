@@ -64,7 +64,7 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 
 ## 4. 模組相依規則
 
-允許的呼叫方向（「呼叫」= import 對方根套件的介面，由組裝根注入實作）：
+下表列出業務能力的呼叫方向。Go 套件的 import 方向另依 [模組結構 §2.1](../framework/03-module-anatomy.md) 判斷。
 
 | 呼叫方 | 可以呼叫 | 用途 |
 |---|---|---|
@@ -78,10 +78,10 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 | 所有模組 | `platform/*`、`kernel` | 技術元件與共用值型別 |
 | `platform` | **不得 import 任何業務模組** | 需要業務能力時（解析 session、在線租約、房間授權），由 platform 定義介面、模組實作、組裝根注入，例如 `principal.Resolver`（identity 實作）、`realtime.PresenceTracker`（stats 實作）、`realtime.RoomAuthorizer`（各模組實作）、`realtime.ClientOpHandler`（messaging 實作 `chat.send`） |
 
-`party` ↔ `guild`、`messaging` ↔ `party` 這類雙向呼叫是允許的，因為雙方都只依賴對方的純介面套件。
+優先維持單向呼叫。遇到雙向需求，先檢查能否由既有用例負責協調。確實需要雙向呼叫時，分別檢查型別相依與執行時呼叫路徑。
 
-- **只能依賴對方的公開契約**：`internal/<module>`（根套件，只有介面與 DTO）。不得 import 對方的 `domain`、`app`、`store`、`httpapi`。
-- **禁止循環**：party 需要 guild 的會員資格，但 guild 也要呼叫 party 建立公會隊伍——兩者都只 import 對方的根套件（純介面），由組裝根注入實作，所以沒有 import 循環。
+- **只能依賴對方的公開方法或消費端小介面**：單向依賴可直接呼叫對方模組（`internal/<module>`）的匯出方法，雙向依賴由消費端各自定義小介面並由組裝根注入。嚴禁跨模組 import 對方的 `sqlcgen/` 或其他內部子套件（[ADR-DRAFT-14](../adr/ADR-DRAFT-14-flat-go-modules.md)）。
+- **禁止循環**：`New → Wire` 只處理物件建立順序。逐一核對方法參數與回傳型別，必要時由組裝根轉換。另須確認雙方不會互相遞迴或重開交易。
 - **資料表所有權**：只有擁有者模組能寫自己的 schema。跨模組讀取只能 JOIN 對方公開的 `*_v` view（見 §5）。
 - **跨模組外鍵**：允許，只能指向對方主鍵；`ON DELETE` 行為由引用方決定並寫在該模組的設計文件。
 - **操作者欄位**（記錄「誰做的」，例如 `party_applications.decided_by`、`guild_join_requests.decided_by`、`guild_announcements.author_account_id`、`guild_match_runs.created_by`、`guilds.created_by`、`identity.bans.banned_by`、`moderation.*.created_by`、`guide_templates.updated_by`）一律可為 NULL，外鍵 → `identity.accounts(id)` `ON DELETE SET NULL`。訪客也能當隊長審核申請，訪客清除時這些紀錄保留、只移除操作者，清除不會因外鍵失敗。新增這類欄位時照此規則。
@@ -128,8 +128,8 @@ HTTP request
  → 存取等級檢查（路由宣告的 httpx.Route.Access，即文件的 x-access）
  → 限流（依路由宣告的限流類別 `httpx.Route.RateLimit`；有 session 以帳號、否則以 IP 為 key；Redis GCRA，失敗退回單機記憶體）
  → 冪等鍵處理（有 Idempotency-Key 時）
- → httpapi handler：綁定並驗證請求（binding tag）、request ↔ app 輸入轉換，不含業務邏輯
- → app 用例：tx.Run { 鎖 → 讀 → 授權 → domain 運算 → 存 → 通知 → outbox }
+ → HTTP handler（`http.go`）：綁定並驗證傳輸格式（binding tag），不含業務邏輯
+ → 寫入用例：tx.Run { 鎖 → 讀 → 授權（policy）→ 領域運算 → 存 → 通知 → outbox }（唯讀查詢直接查 sqlcgen 轉回應，不繞聚合）
  → 回應（成功 DTO 或 problem+json）
 commit 後：worker 派送 outbox → Redis Pub/Sub → 各 api 的 gateway → 已授權的 WebSocket 連線
 ```
