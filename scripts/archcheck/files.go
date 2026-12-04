@@ -1,10 +1,12 @@
 // 用途：檢查 SQL、錯誤碼與 migration 相關的規則：模組查詢只能讀自己 schema（別的模組要透過 *_v view）、
-// 錯誤碼格式與宣告位置合規、migration 的命名與約束命名。
+// 錯誤碼格式、宣告位置與模組內不重碼、業務模組只有 http*.go 可以用 Gin、migration 的命名與約束命名。
 
 package main
 
 import (
 	"fmt"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -75,30 +77,39 @@ var (
 	codeShape = regexp.MustCompile(`^(IDENTITY|CATALOG|PARTY|GUILD|GUIDE|MESSAGING|MODERATION|STATS|ACCESS|REQUEST|IDEMPOTENCY|SYSTEM)_[A-Z0-9_]+$`)
 )
 
-// checkErrorCodes 檢查：錯誤碼格式是 <範圍>_<原因>；模組錯誤只能宣告在 domain/errors.go。
+// checkErrorCodes 檢查：錯誤碼格式是 <範圍>_<原因>；業務模組的錯誤只能宣告在主套件或 domain 子套件的
+// errors.go；同一模組內同一個錯誤碼只能宣告一次。
 func checkErrorCodes(root string) ([]string, error) {
 	inGo := map[string]string{}
+	decls := map[string]map[string][]string{} // 模組 → 錯誤碼 → 宣告所在檔案（每次宣告一筆）
 	var v []string
 	err := filepath.WalkDir(filepath.Join(root, "internal"), func(path string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return err
 		}
 		rel, _ := filepath.Rel(root, path)
+		rel = filepath.ToSlash(rel)
 		b, err := os.ReadFile(path)
 		if err != nil {
 			return err
 		}
 		src := string(b)
-		sep := string(filepath.Separator)
-		isPlatform := strings.HasPrefix(rel, filepath.Join("internal", "platform")+sep)
-		isDomainErrors := filepath.Base(path) == "errors.go" && strings.Contains(rel, sep+"domain"+sep)
-		if !isPlatform && !isDomainErrors && ctorAny.MatchString(src) {
-			v = append(v, rel+": declare errors only in the module's domain/errors.go")
+		if ctorAny.MatchString(src) {
+			if msg := errorDeclViolation(rel); msg != "" {
+				v = append(v, rel+": "+msg)
+			}
 		}
+		module := errorModule(rel)
 		for _, m := range ctorCall.FindAllStringSubmatch(src, -1) {
 			inGo[m[2]] = rel
+			if module != "" {
+				if decls[module] == nil {
+					decls[module] = map[string][]string{}
+				}
+				decls[module][m[2]] = append(decls[module][m[2]], rel)
+			}
 		}
-		if rel == filepath.Join("internal", "platform", "apperr", "codes.go") {
+		if rel == "internal/platform/apperr/codes.go" {
 			for _, m := range codeConst.FindAllStringSubmatch(src, -1) {
 				inGo[m[1]] = rel
 			}
@@ -108,8 +119,83 @@ func checkErrorCodes(root string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-
+	v = append(v, duplicateCodeViolations(decls)...)
 	return append(v, errorCodeViolations(inGo)...), nil
+}
+
+// errorModule 回傳 rel（斜線分隔、相對 repo 根目錄）所屬的業務模組；不是業務模組時回傳空字串。
+func errorModule(rel string) string {
+	parts := strings.Split(rel, "/")
+	if len(parts) < 3 || parts[0] != "internal" || infra[parts[1]] {
+		return ""
+	}
+	return parts[1]
+}
+
+// errorDeclViolation 回傳在 rel 宣告錯誤違反的規則；允許時回傳空字串。
+// platform 可以在任何檔案宣告；業務模組只能在 internal/<模組>/errors.go 或 internal/<模組>/domain/errors.go。
+func errorDeclViolation(rel string) string {
+	if strings.HasPrefix(rel, "internal/platform/") {
+		return ""
+	}
+	parts := strings.Split(rel, "/")
+	if errorModule(rel) != "" && parts[len(parts)-1] == "errors.go" &&
+		(len(parts) == 3 || (len(parts) == 4 && parts[2] == "domain")) {
+		return ""
+	}
+	return "declare errors only in the module's errors.go or domain/errors.go"
+}
+
+// duplicateCodeViolations 回報同一模組內宣告超過一次的錯誤碼（含主套件與 domain 各宣告一次）。
+func duplicateCodeViolations(decls map[string]map[string][]string) []string {
+	var v []string
+	for module, codes := range decls {
+		for code, files := range codes {
+			if len(files) > 1 {
+				v = append(v, fmt.Sprintf("error code %s is declared %d times in module %s (%s); reuse the existing declaration",
+					code, len(files), module, strings.Join(files, ", ")))
+			}
+		}
+	}
+	return v
+}
+
+// httpFile 是業務模組主套件中可以 import Gin 的檔名：http.go 或 http_<資源>.go。
+var httpFile = regexp.MustCompile(`^http(_[a-z0-9_]+)?\.go$`)
+
+// checkGinFiles 檢查業務模組主套件內只有 http*.go 可以 import Gin（測試檔除外）。
+// 子套件由 checkImports 以套件為單位擋下。
+func checkGinFiles(root string) ([]string, error) {
+	dirs, err := os.ReadDir(filepath.Join(root, "internal"))
+	if err != nil {
+		return nil, err
+	}
+	var v []string
+	fset := token.NewFileSet()
+	for _, d := range dirs {
+		if !d.IsDir() || infra[d.Name()] {
+			continue
+		}
+		files, err := filepath.Glob(filepath.Join(root, "internal", d.Name(), "*.go"))
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range files {
+			if strings.HasSuffix(f, "_test.go") {
+				continue
+			}
+			parsed, err := parser.ParseFile(fset, f, nil, parser.ImportsOnly)
+			if err != nil {
+				return nil, err
+			}
+			for _, imp := range parsed.Imports {
+				if path := strings.Trim(imp.Path.Value, `"`); isGin(path) && !httpFile.MatchString(filepath.Base(f)) {
+					v = append(v, fmt.Sprintf("internal/%s/%s imports %s: only http.go or http_<resource>.go may use Gin", d.Name(), filepath.Base(f), path))
+				}
+			}
+		}
+	}
+	return v, nil
 }
 
 // errorCodeViolations 檢查 Go 中的錯誤碼格式是否為 <SCOPE>_<REASON>。

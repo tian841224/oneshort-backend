@@ -287,3 +287,16 @@
 - 未完成／已知限制：文件草案，尚未修改 Go 或 archcheck。本機缺少 make。
 - 做了哪些小型決定：framework/03、04、13 規範接收者、組裝方法、選用 InTx、提交失敗回傳零值。ADR-DRAFT-14 改採各套件集中宣告錯誤，模組內禁止重碼。
 - 下一步：遷移檢查器與 catalog，驗證交易結果及錯誤碼。
+
+## 2026-12-04 — 依 ADR-DRAFT-14 重構 catalog、config、組裝根與 archcheck
+- 分支／PR：develop，未 commit、未開 PR。
+- 完成：
+  - `internal/catalog` 改為單一套件：`catalog.go`（Module、型別、列表與跨模組查詢）、`seed.go`、`errors.go`、`http.go`、`sqlcgen/`；刪除 `api.go`、`module/`、`app/`、`app/ports/`、`domain/`、`store/`、`httpapi/` 與 `fakeStore`。每種參照資料只剩一個型別，HTTP 回應欄位仍在 `http.go` 另外定義。
+  - JSON 讀取與解析移到 `db/catalog/seed.go`（`catalogdata.Load`），`SeedCatalog` 只接收 `catalog.Seed`。
+  - `platform/config` 新增 `DBConfig`／`LoadDB`：`migrate`、`seed-catalog` 只需要 `APP_ENV`、`DB_URL`；`deploy-demo.yml` 移除 `REDIS_URL` 佔位值與 `METRICS_BEARER_TOKEN`。
+  - `scripts/archcheck` 改為扁平規則：跨模組只能 import 主套件、`domain/` 純淨、業務模組只有 `http*.go` 可用 Gin（新增檔案級檢查）、錯誤只能宣告在 `errors.go`／`domain/errors.go` 且同模組不重碼；每條規則有允許與拒絕案例。`.golangci.yml` 的 `time.Now` 規則改套用到業務模組路徑。
+  - **影響前端契約**：`GET /catalog/raid-targets?kind=<不合法值>` 由 400 `REQUEST_VALIDATION_FAILED`（`errors[].field=kind`）改為 400 `CATALOG_RAID_TARGET_KIND_INVALID`（Tian 2026-12-04 同意）。成功回應不變。
+- 測試結果：sqlc 重新產生無差異；golangci-lint v2.15.0、archcheck、`go test ./...`、`go test -tags integration ./...`（Docker PostgreSQL 16 + Redis）全數通過；以刻意違規的暫存檔確認 archcheck 擋下 Gin、錯放錯誤宣告與重碼，forbidigo 擋下業務模組的 `time.Now`。空資料庫只設 `APP_ENV`、`DB_URL` 實跑 `migrate up` → `seed-catalog` 兩次，第二次變動 0 列；`api` 仍要求 `REDIS_URL`。
+- 未完成／已知限制：本機沒有 cgo，整合測試未加 `-race`，由 CI 補跑；本機沒有 make，指令逐一執行。
+- 做了哪些小型決定（已寫進文件）：跨模組查詢與列表共用同一組型別（`Map` 含 `GameMapID`、`SortOrder`），尚無消費端，design/06 §1 已更新；JSON 解析的錯誤是一般錯誤（CLI 邊界），資料內容錯誤仍是 `CATALOG_SEED_INVALID`。
+- 下一步：1.3 建立訪客 `POST /guest-sessions`，以扁平結構建立 identity 模組。

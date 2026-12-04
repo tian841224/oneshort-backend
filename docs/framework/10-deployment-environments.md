@@ -69,7 +69,7 @@ Demo 也使用自訂網域，規則見 [§5](#5-網域與-cookie)。
 
 **流程**（`.github/workflows/deploy-demo.yml`，push 到 `demo` 時觸發，也可以手動重跑）：
 
-1. GitHub Actions 以 `APP_ENV=demo` 執行 `go run ./cmd/oneshort migrate up`，接著執行 `seed-catalog` 寫入參照資料，都連線到 Supabase 的 session pooler。migration 一定要在新版程式上線前跑：`/readyz` 會比對資料庫版本與程式預期版本，不一致就回 503。這兩個指令不連 Redis，但設定驗證要求 `REDIS_URL`，workflow 給一個不會用到的佔位值。
+1. GitHub Actions 以 `APP_ENV=demo` 執行 `go run ./cmd/oneshort migrate up`，接著執行 `seed-catalog` 寫入參照資料，都連線到 Supabase 的 session pooler。migration 一定要在新版程式上線前跑：`/readyz` 會比對資料庫版本與程式預期版本，不一致就回 503。這兩個指令只載入資料庫設定，workflow 只需要提供 `APP_ENV` 與 `DB_URL`。
 2. 呼叫 Render deploy hook，加上 `ref=<commit SHA>` 指定部署這次的 commit。Render 的 Auto-Deploy 要關掉，只由這個 workflow 觸發，才能保證 migration 先跑。
 3. 每 15 秒打一次 `<DEMO_BACKEND_URL>/readyz`，15 分鐘內回 200 就算成功。
 

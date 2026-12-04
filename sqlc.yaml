@@ -1,7 +1,7 @@
 # 用途：sqlc 的設定。sqlc 會讀 db/migrations（資料表結構）與 db/queries（手寫 SQL），
 # 產生對應的 Go 函式與型別，讓程式用型別安全的方式查資料庫。改完 SQL 後執行 `make generate`。
 #
-# 每個模組一個 sql 區塊：queries 只能放該模組的查詢，輸出到該模組的 store/sqlcgen。
+# 每個模組一個 sql 區塊：queries 只能放該模組的查詢，輸出到該模組的 sqlcgen。
 # 新增模組時複製一個區塊並改三個地方：queries、out、註解。
 # platform 元件需要 SQL 時，輸出到該元件的 sqlcgen（目前只有 scheduler）。
 version: "2"
@@ -41,7 +41,7 @@ sql:
     gen:
       go:
         package: sqlcgen
-        out: internal/catalog/store/sqlcgen
+        out: internal/catalog/sqlcgen
         sql_package: pgx/v5
         emit_empty_slices: true
         emit_pointers_for_null_types: true

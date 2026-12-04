@@ -1,7 +1,7 @@
 // Command archcheck 檢查編譯器與 golangci-lint 無法表達的架構規則（docs/framework/08 §5）。
 //
-// 用途：防止程式碼放錯層或違反專案慣例，例如 domain 層 import 資料庫套件、
-// 模組直接讀別的模組的資料表、錯誤碼命名或宣告位置不合規、migration 命名不合規。
+// 用途：防止程式碼放錯位置或違反專案慣例，例如模組 import 別的模組的 sqlcgen、domain 子套件 import 資料庫套件、
+// 模組直接讀別的模組的資料表、非 http*.go 檔案使用 Gin、錯誤碼命名、宣告位置或重碼不合規、migration 命名不合規。
 // `make lint` 與 CI 都會執行。在 repo 根目錄執行：
 //
 //	go run ./scripts/archcheck
@@ -38,6 +38,11 @@ func main() {
 		fail(err)
 	}
 	violations = append(violations, codeV...)
+	ginV, err := checkGinFiles(root)
+	if err != nil {
+		fail(err)
+	}
+	violations = append(violations, ginV...)
 	migV, err := checkMigrations(root)
 	if err != nil {
 		fail(err)

@@ -15,14 +15,16 @@ import (
 	"github.com/stretchr/testify/require"
 
 	catalogdata "github.com/tian841224/oneshort-backend/db/catalog"
-	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
+	"github.com/tian841224/oneshort-backend/internal/catalog"
 )
 
 // newSeededServer 啟動伺服器並先寫入參照資料。
 func newSeededServer(t *testing.T) func(path string) result {
 	t.Helper()
 	c := newContainer(t)
-	_, err := c.Catalog.SeedCatalog(context.Background(), catalogdata.FS)
+	seed, err := catalogdata.Load()
+	require.NoError(t, err)
+	_, err = c.Catalog.SeedCatalog(context.Background(), seed)
 	require.NoError(t, err)
 	h, _, err := c.HTTPHandler()
 	require.NoError(t, err)
@@ -85,7 +87,5 @@ func TestCatalogAPI_RejectsUnknownKind(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, r.status)
 	require.Equal(t, "no-store", r.header.Get("Cache-Control"), "錯誤回應不能被快取")
 	p := problem(t, r)
-	require.Equal(t, apperr.CodeRequestValidationFailed, p.Code)
-	require.Len(t, p.Errors, 1)
-	require.Equal(t, "kind", p.Errors[0].Field)
+	require.Equal(t, catalog.ErrRaidTargetKindInvalid.Code, p.Code, "kind 的合法值只由 catalog.ParseRaidTargetKind 驗證")
 }

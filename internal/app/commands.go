@@ -1,4 +1,4 @@
-// 用途：命令列入口。解析 `oneshort <子指令>`，載入設定與 logger 後，
+// 用途：命令列入口。解析 `oneshort <子指令>`，載入該子指令需要的設定與 logger 後，
 // 依子指令啟動 API 伺服器、排程 worker、執行資料庫 migration，或寫入參照資料（seed-catalog）。
 
 package app
@@ -14,7 +14,7 @@ import (
 	"syscall"
 
 	catalogdata "github.com/tian841224/oneshort-backend/db/catalog"
-	catalogmodule "github.com/tian841224/oneshort-backend/internal/catalog/module"
+	"github.com/tian841224/oneshort-backend/internal/catalog"
 	"github.com/tian841224/oneshort-backend/internal/platform/clock"
 	"github.com/tian841224/oneshort-backend/internal/platform/config"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
@@ -54,30 +54,41 @@ func Main(args []string, stdout, stderr io.Writer) int {
 
 var errUsage = errors.New("invalid command")
 
-// run 載入設定與 logger，再依第一個參數分派到對應的子指令。
+// run 依第一個參數分派到對應的子指令；每個子指令只載入並驗證自己需要的設定。
 func run(ctx context.Context, args []string, stdout io.Writer) error {
-	cfg, err := config.Load()
-	if err != nil {
-		return err
-	}
-	logger := observability.NewLogger(os.Stdout, string(cfg.AppEnv), cfg.SlogLevel())
-
 	switch args[0] {
 	case "api", "worker", "all":
-		return runServer(ctx, cfg, logger, args[0])
+		cfg, err := config.Load()
+		if err != nil {
+			return err
+		}
+		return runServer(ctx, cfg, newLogger(cfg.DBConfig), args[0])
 	case "migrate":
 		if len(args) != 2 {
 			return errUsage
+		}
+		cfg, err := config.LoadDB()
+		if err != nil {
+			return err
 		}
 		return runMigrate(ctx, cfg, args[1], stdout)
 	case "seed-catalog":
 		if len(args) != 1 {
 			return errUsage
 		}
-		return runSeedCatalog(ctx, cfg, logger, stdout)
+		cfg, err := config.LoadDB()
+		if err != nil {
+			return err
+		}
+		return runSeedCatalog(ctx, cfg, newLogger(cfg), stdout)
 	default:
 		return errUsage
 	}
+}
+
+// newLogger 依環境與 log 等級建立寫到 stdout 的 logger。
+func newLogger(cfg config.DBConfig) *slog.Logger {
+	return observability.NewLogger(os.Stdout, string(cfg.AppEnv), cfg.SlogLevel())
 }
 
 // runServer 啟動長時間執行的服務（api、worker 或 all）。
@@ -123,7 +134,7 @@ func withContainer(ctx context.Context, cfg config.Config, logger *slog.Logger, 
 }
 
 // runMigrate 執行 `oneshort migrate up|down|status`。
-func runMigrate(ctx context.Context, cfg config.Config, action string, stdout io.Writer) error {
+func runMigrate(ctx context.Context, cfg config.DBConfig, action string, stdout io.Writer) error {
 	pool, err := db.Open(ctx, cfg.DBURL, 2, "oneshort-migrate")
 	if err != nil {
 		return err
@@ -171,14 +182,18 @@ func runMigrate(ctx context.Context, cfg config.Config, action string, stdout io
 
 // runSeedCatalog 執行 `oneshort seed-catalog`：把執行檔內嵌的 db/catalog/*.json 寫進資料庫。
 // 冪等，部署流程在 migrate up 之後每次執行（docs/framework/04 §3）。
-func runSeedCatalog(ctx context.Context, cfg config.Config, logger *slog.Logger, stdout io.Writer) error {
+func runSeedCatalog(ctx context.Context, cfg config.DBConfig, logger *slog.Logger, stdout io.Writer) error {
+	seed, err := catalogdata.Load()
+	if err != nil {
+		return err
+	}
 	pool, err := db.Open(ctx, cfg.DBURL, 2, "oneshort-seed-catalog")
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
-	m := catalogmodule.New(catalogmodule.Deps{Pool: pool, Tx: db.NewRunner(pool, db.Hooks{}), Logger: logger})
-	n, err := m.SeedCatalog(ctx, catalogdata.FS)
+	m := catalog.New(catalog.Deps{Pool: pool, Tx: db.NewRunner(pool, db.Hooks{}), Logger: logger})
+	n, err := m.SeedCatalog(ctx, seed)
 	if err != nil {
 		return err
 	}

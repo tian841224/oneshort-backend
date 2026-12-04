@@ -28,7 +28,7 @@ oneshort-backend/
 │   └── oneshort/
 │       └── main.go                # ★ 只呼叫 app.Main；不得有其他邏輯
 ├── db/
-│   ├── catalog/                   # ★ 參照資料 JSON + embed.go，由 seed-catalog 寫入
+│   ├── catalog/                   # ★ 參照資料 JSON + embed.go + seed.go（解析成 catalog.Seed），由 seed-catalog 寫入
 │   ├── migrations/                # ★ goose SQL（<YYYYMMDDHHMMSS>_<名稱>.sql）+ embed.go
 │   └── queries/
 │       ├── platform/*.sql         # ★ platform 元件的 sqlc 查詢（目前只有 scheduler 的 job_runs）

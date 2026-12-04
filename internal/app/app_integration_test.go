@@ -35,14 +35,16 @@ const metricsToken = "test-metrics-token"
 func newContainer(t *testing.T) *app.Container {
 	t.Helper()
 	cfg := config.Config{
-		AppEnv:             config.EnvDemo,
-		DBURL:              "postgres://unused@localhost/x",
+		DBConfig: config.DBConfig{
+			AppEnv: config.EnvDemo,
+			DBURL:  "postgres://unused@localhost/x",
+			Environment: config.Environment{
+				DB:   config.DBSettings{MaxConns: 4},
+				HTTP: config.HTTPSettings{AllowedOrigins: []string{frontend}, TrustedProxyHops: 1},
+			},
+		},
 		RedisURL:           "redis://unused@localhost/0",
 		MetricsBearerToken: metricsToken,
-		Environment: config.Environment{
-			DB:   config.DBSettings{MaxConns: 4},
-			HTTP: config.HTTPSettings{AllowedOrigins: []string{frontend}, TrustedProxyHops: 1},
-		},
 	}
 	require.NoError(t, cfg.Validate())
 	c, err := app.Build(context.Background(), app.Platform{

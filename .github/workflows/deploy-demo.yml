@@ -40,14 +40,11 @@ jobs:
         with:
           go-version-file: go.mod
 
-      # demo 環境的設定驗證要求 METRICS_BEARER_TOKEN 與 REDIS_URL，所以這裡也要帶。
-      # migrate 與 seed-catalog 不會連 Redis，REDIS_URL 只是通過驗證用的佔位值。
+      # migrate 與 seed-catalog 只載入資料庫設定，只需要 APP_ENV 與 DB_URL。
       - name: 1a. Migrate database (oneshort migrate up)
         env:
           APP_ENV: demo
           DB_URL: ${{ secrets.DB_URL }}
-          REDIS_URL: redis://unused.invalid:6379/0
-          METRICS_BEARER_TOKEN: ${{ secrets.METRICS_BEARER_TOKEN }}
         run: go run ./cmd/oneshort migrate up
 
       # 參照資料（地圖、BOSS／組隊任務、職業）每次部署都寫一次，冪等
@@ -55,8 +52,6 @@ jobs:
         env:
           APP_ENV: demo
           DB_URL: ${{ secrets.DB_URL }}
-          REDIS_URL: redis://unused.invalid:6379/0
-          METRICS_BEARER_TOKEN: ${{ secrets.METRICS_BEARER_TOKEN }}
         run: go run ./cmd/oneshort seed-catalog
 
       # deploy hook 網址本身含金鑰，只能放在 secret；加上 ref 指定部署這次的 commit

@@ -81,17 +81,16 @@ export ONESHORT_TEST_POSTGRES_URL=postgres://oneshort:oneshort@localhost:54329/p
 
 | 規則 | 工具 |
 |---|---|
-| 現行套件相依與 Gin 限制（業務模組限舊版 httpapi 子套件） | `scripts/archcheck` |
+| 跨模組只能 import 對方主套件（不得 import 對方 `sqlcgen` 或其他子套件）；`domain/` 子套件維持純淨；業務模組不 import 組裝根 | `scripts/archcheck` |
+| Gin 只能用在業務模組主套件的 `http.go`／`http_<資源>.go`、`platform/httpx` 與組裝根（測試檔除外） | `scripts/archcheck` |
 | `platform/*` 不 import 業務模組；`kernel/*` 與 `events` 維持純淨；`testkit` 只給測試用 | `scripts/archcheck` |
 | 掃描 db/queries 下可辨識的跨 schema 引用，檢查名稱的 `_v` 後綴。仍須人工確認為公開 view 且只讀 | `scripts/archcheck` |
-| 檢查可辨識的錯誤碼格式，現行業務模組建構函式限 `domain/errors.go` | `scripts/archcheck` |
+| 檢查可辨識的錯誤碼格式；業務模組只能在 `errors.go` 或 `domain/errors.go` 宣告錯誤，同模組內同一個錯誤碼只能宣告一次 | `scripts/archcheck` |
 | migration 檔名格式、Up／Down 區段、約束與索引的命名後綴 | `scripts/archcheck` |
 | 禁止的函式庫（[framework/01 §4](01-tech-stack.md#4-明確禁止)） | `depguard` |
-| 禁止 `time.Now()` 出現在業務模組（改用注入的 clock） | `forbidigo` |
+| 禁止 `time.Now()` 出現在業務模組（改用注入的 clock；測試檔除外，新增模組時把模組名加進 `.golangci.yml` 的路徑清單） | `forbidigo` |
 | 禁止 `fmt.Print*`、`log.*`（用 slog）、`uuid.New`（用 `uuid.NewV7`）、`context.Background`（組裝根、測試除外） | `forbidigo` |
 | HTTP handler 不含業務判斷、寫入一律經用例單一交易、交易 callback 內禁止呼叫 Redis／HTTP client | code review 檢查清單（詳見 [module-boundaries](../../.claude/skills/module-boundaries/SKILL.md)） |
-
-**待遷移**。配合扁平化，同步更新相依規則、測試與 `.golangci.yml` 的 `forbidigo`（`time.Now` 路徑規則）。業務模組只允許 `http*.go` 匯入 Gin。錯誤宣告允許主套件及領域套件各自的 `errors.go`，檢查同模組代碼重複。補上合法分檔、錯放宣告、跨套件重碼的案例。在檢查器更新前，主套件直接採用新規範可能被舊規則拒絕。
 
 **人工審查與整合測試**。依 [framework/03](03-module-anatomy.md) 核對組裝方法的呼叫者、實際 SQL 使用的交易及授權時點。交易測試涵蓋 callback 成功但提交失敗、重試成功與重試耗盡。確認失敗回傳零值，成功只回傳最後一次結果。共用交易測試可集中驗證重試機制，用例另驗證結果處理。
 

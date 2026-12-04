@@ -1,5 +1,5 @@
-// 用途：檢查套件之間的 import 規則（docs/framework/03 §1），例如 domain 不能 import 資料庫、
-// app 不能依賴 HTTP、模組之間只能透過對方的根套件溝通、只有特定層可以用 Gin。
+// 用途：檢查套件之間的 import 規則（docs/framework/03 §1），例如模組之間只能透過對方的主套件溝通、
+// 不能 import 對方的 sqlcgen；domain 子套件維持純淨；platform 不 import 業務模組；只有特定位置可以用 Gin。
 
 package main
 
@@ -48,9 +48,9 @@ func listPackages(root string) ([]pkg, error) {
 // infra 是 internal/ 底下不是業務模組的目錄。
 var infra = map[string]bool{"app": true, "events": true, "platform": true, "kernel": true, "testkit": true}
 
-// classify 回傳 internal/<模組>[/<層>[/...]] 套件的（模組, 層）。
-// 模組根套件的層是 ""，app/ports 的層是 "ports"（它有自己的規則）。不是業務模組時 ok 為 false。
-func classify(path string) (module, layer string, ok bool) {
+// classify 回傳 internal/<模組>[/<子套件>[/...]] 套件的（模組, 子套件）。
+// 模組主套件的子套件是 ""；不是業務模組時 ok 為 false。
+func classify(path string) (module, sub string, ok bool) {
 	rest, found := strings.CutPrefix(path, modulePath+"/internal/")
 	if !found {
 		return "", "", false
@@ -61,9 +61,6 @@ func classify(path string) (module, layer string, ok bool) {
 	}
 	if len(parts) == 1 {
 		return parts[0], "", true
-	}
-	if parts[1] == "app" && len(parts) > 2 && parts[2] == "ports" {
-		return parts[0], "ports", true
 	}
 	return parts[0], parts[1], true
 }
@@ -99,7 +96,7 @@ func importViolation(from, imp string) string {
 		return "testkit is for *_test.go files only"
 	}
 	if isGin(imp) && !mayUseGin(from) {
-		return "only httpapi, platform/httpx and the composition root may use Gin"
+		return "only a business module's http*.go, platform/httpx and the composition root may use Gin"
 	}
 	if strings.HasPrefix(from, modulePath+"/scripts/") || strings.HasPrefix(from, modulePath+"/cmd/") ||
 		internalPkg(from, "app") || internalPkg(from, "testkit") {
@@ -124,98 +121,34 @@ func importViolation(from, imp string) string {
 		return ""
 	}
 
-	mod, layer, ok := classify(from)
+	mod, sub, ok := classify(from)
 	if !ok {
 		return ""
 	}
-	impMod, impLayer, impIsModule := classify(imp)
-	own := impIsModule && impMod == mod
-	other := impIsModule && impMod != mod
-
-	// 除了 module 層以外的共同規則：其他模組只能透過它的根套件使用。
-	if other && impLayer != "" && layer != "module" {
-		return "other modules may only be imported through their root package (" + impMod + ")"
+	impMod, impSub, impIsModule := classify(imp)
+	if impIsModule && impMod != mod && impSub != "" {
+		return "other modules may only be imported through their main package (" + impMod + "), never sqlcgen or other sub-packages"
 	}
-	if other && impLayer != "" && layer == "module" {
-		return "module may import other modules' root packages only"
+	if internalPkg(imp, "app") {
+		return "business modules must not import the composition root"
 	}
 
-	switch layer {
-	case "": // 模組根套件（對外公開的介面）
-		if own {
-			return "the module root package must not import its own sub-packages (import cycle)"
-		}
-		if other {
-			return "the module root package must not import other modules"
-		}
-		return allowOnly(imp, "github.com/google/uuid", "kernel", "platform/db", "platform/principal", "platform/apperr")
+	switch sub {
 	case "domain":
-		if own && impLayer != "domain" {
-			return "domain may import only its own domain sub-packages"
-		}
-		if other {
+		if impIsModule && impMod != mod {
 			return "domain must not import other modules"
 		}
-		if own {
+		if impIsModule && impSub != "domain" {
+			return "domain must not import its module's main package or sqlcgen"
+		}
+		if impIsModule {
 			return ""
 		}
 		return allowOnly(imp, "github.com/google/uuid", "kernel", "platform/apperr")
-	case "ports":
-		if own && impLayer != "domain" && impLayer != "ports" {
-			return "app/ports may import only its own domain"
-		}
-		if other {
-			return "app/ports must not import other modules"
-		}
-		if own {
-			return ""
-		}
-		return allowOnly(imp, "github.com/google/uuid", "kernel", "platform/db")
-	case "store":
-		if own && impLayer != "domain" && impLayer != "store" && impLayer != "ports" {
-			return "store may import only its own domain, app/ports and sqlcgen"
-		}
-		if other {
-			return "store must not import other modules"
-		}
-		if internalPkg(imp, "events") || internalPkg(imp, "app") || internalPkg(imp, "platform/httpx") {
-			return "store must not import event payloads, HTTP code or the composition root"
-		}
-		return ""
-	case "app":
-		if own && impLayer != "domain" && impLayer != "ports" && impLayer != "app" {
-			return "app may import only its own domain and app/ports (never its store)"
-		}
-		if imp == "net/http" || internalPkg(imp, "platform/httpx") {
-			return "app must not depend on HTTP (net/http, platform/httpx, Gin)"
-		}
-		return ""
-	case "httpapi":
-		if own && impLayer != "app" && impLayer != "httpapi" {
-			return "httpapi may import only its own app (no domain, no store)"
-		}
-		if other {
-			return "httpapi must not import other modules"
-		}
-		if internalPkg(imp, "platform/db") {
-			return "httpapi must not access the database"
-		}
-		return ""
-	case "jobs":
-		if own && impLayer != "app" {
-			return "jobs may import only its own app"
-		}
-		if other {
-			return "jobs must not import other modules"
-		}
-		return ""
-	case "module":
-		return ""
+	case "sqlcgen":
+		return "" // 產生碼，由 sqlc 決定 import
 	default:
-		// 其他子套件（例如 adapters）在另有規定前比照 app 的規則。
-		if other {
-			return "other modules may only be imported through their root package"
-		}
+		// 主套件（與其他按需建立的子套件）可以 import 本模組子套件、其他模組主套件、kernel、platform、events。
 		return ""
 	}
 }
@@ -244,12 +177,13 @@ func isGin(path string) bool {
 	return path == "github.com/gin-gonic/gin" || strings.HasPrefix(path, "github.com/gin-gonic/gin/")
 }
 
-// mayUseGin 回報 from 是否可以使用 Gin（httpapi、platform/httpx、組裝層、scripts）。
+// mayUseGin 回報 from 是否可以 import Gin：platform/httpx、組裝層、scripts，以及業務模組主套件。
+// 業務模組主套件內只有 http*.go 可以 import Gin，由 checkGinFiles 逐檔檢查。
 func mayUseGin(from string) bool {
 	if internalPkg(from, "app") || internalPkg(from, "testkit") || internalPkg(from, "platform/httpx") ||
 		strings.HasPrefix(from, modulePath+"/scripts/") {
 		return true
 	}
-	_, layer, ok := classify(from)
-	return ok && layer == "httpapi"
+	_, sub, ok := classify(from)
+	return ok && sub == ""
 }
