@@ -1,5 +1,5 @@
 // 用途：寫入用例 SeedCatalog，`oneshort seed-catalog` 用來把參照資料 upsert 進資料庫。
-// 冪等：重跑同一份資料不會改變任何列。也是「先驗證、再開一個交易」寫法的參照範例。
+// 冪等：重跑同一份資料不會改變任何列，寫入前會先驗證整份資料。
 // 檔案讀取與 JSON 解析在資料來源端（db/catalog），這裡只接收已解析的 Seed。
 
 package catalog
