@@ -34,7 +34,7 @@ func From(ctx context.Context) Principal
 ```
 
 - 只有 session 中介層可以把 Principal 放進 context。
-- app 層不得信任客戶端傳來的 account ID 或 character ID 作為身分；客戶端指定的角色必須用 `identity.API.GetCharacterForAction`（或寫入用例中的 `LockCharacterForAction`）驗證屬於 Principal 的帳號且未刪除。
+- 用例與查詢不得信任客戶端傳來的 account ID 或 character ID 作為身分；客戶端指定的角色必須透過 `identity` 的公開方法 `GetCharacterForAction`（或寫入用例中的 `LockCharacterForAction`）驗證屬於 Principal 的帳號且未刪除。
 
 ## 3. 輸入處理
 

@@ -82,7 +82,7 @@ rules:
 
 - 位置：`internal/app/abuse/`（組裝根之下，因為要測真的 HTTP handler、中介層與多個模組的組合）。檔名 `<主題>_integration_test.go`，加 `//go:build integration`。
 - 環境：`testkit.App(t)` 組出完整應用，`httptest.Server` 包真的路由與中介層，真的 PostgreSQL、Redis（`internal/testkit`，見 [08 §3](08-testing-and-quality.md#3-internaltestkit)）。不 mock 任何模組。
-- 身分：`abuse.Personas(t)` 一次建好固定角色，全部透過 app 用例建立（遵守 [08 §3](08-testing-and-quality.md#3-internaltestkit) 的 fixture 規則）：
+- 身分：`abuse.Personas(t)` 一次建好固定角色，全部透過模組用例建立（遵守 [08 §3](08-testing-and-quality.md#3-internaltestkit) 的 fixture 規則）：
 
 | Persona | 說明 |
 |---|---|
