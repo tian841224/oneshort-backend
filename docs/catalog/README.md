@@ -52,8 +52,8 @@
 
 ## 4. BOSS／組隊任務 ID 規則
 
-- `id` 是 UUID。舊資料已有的目標**沿用舊 UUID**，名稱改成現行名稱（例如「普通拉圖斯」改成「拉圖斯」）；新增的目標用 [raid-targets.md](raid-targets.md) 裡寫定的 UUID。兩者上線後都不能改。
-- 之後新增目標時，在 raid-targets.md 新增一列並產生新的 UUID，不重複使用已移除項目的 UUID。
+- `id` 是 UUIDv7，一律用 [raid-targets.md](raid-targets.md) 裡寫定的新 UUID，上線後不能改。舊系統的 UUID **不沿用**（Tian 2026-12-04 決定），只列在「舊 id」欄位當搬遷對照；名稱也改成現行名稱（例如「普通拉圖斯」改成「拉圖斯」）。
+- 之後新增目標時，在 raid-targets.md 新增一列並用 `uuid.NewV7()` 產生新的 UUID，不重複使用已移除項目的 UUID。
 - `sort_order` 照 BOSS、組隊任務各自的列表順序，新項目接在最後。
 
 ## 5. 舊資料搬遷
