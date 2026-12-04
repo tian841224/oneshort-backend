@@ -84,7 +84,7 @@ guild **不得**直接寫 `party` schema（舊系統 `INSERT INTO parties` 的�
 
 ## 6. 行事曆與配對歷史
 
-- `GET /guilds/{id}/me/calendar`：查詢範圍與內容同附錄；資料來源是 party 的公開 API（`party.API` 提供依帳號、公會、時間範圍的指派查詢）。
+- `GET /guilds/{id}/me/calendar`：查詢範圍與內容同附錄；資料來源是 `party` 的公開方法（由消費端定義小介面，提供依帳號、公會、時間範圍的指派查詢）。
 - 舊 `GET /guilds/:id/me/match-history` 實際回傳整個公會的 GENERATED 紀錄，路徑有誤導性。新路徑改為 `GET /guilds/{id}/match-runs?status=GENERATED`，內容不變。
 
 ## 7. 內容過濾

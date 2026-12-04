@@ -12,8 +12,7 @@ description: 在 OneShort Server repo 完成一個 roadmap 項目（或結束一
 1. **跑檢查**：`make check`（產生碼沒有差異、lint、archcheck、單元與整合測試）全部通過。Phase 0 項目 0.1 建立 Makefile 之前，只改文件的工作免跑。失敗時只重跑失敗的部分直到通過。
 2. **對照 Definition of Done**（framework/08 §7）逐項確認：
    - 行為符合 design 附錄的業務規則，或已列入 design/08 刻意變更
-   - OpenAPI／events spec 已更新並重新產生
-   - domain 單元 + app 單元（授權失敗、驗證失敗）+ app 整合（成功、並發）
+   - 領域規則單元測試 + 用例整合測試（成功、授權失敗、驗證失敗、並發）
    - 新表有約束、新列表查詢有索引並附 `EXPLAIN`
    - 即時事件與通知已在 `events.go` 對應，GUILD 資料不送公開房間
    - 相關文件已同步（跑 skill `doc-sync`）
