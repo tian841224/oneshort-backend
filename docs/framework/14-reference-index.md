@@ -26,6 +26,7 @@
 | 用例整合測試（成功、資格失敗、驗證失敗、失敗不留資料、並發互不影響）（1.3） | `internal/identity/guest_integration_test.go` | `testkit.RunConcurrently` |
 | HTTP 寫入端點測試（cookie 屬性、回應標頭、IP 限流）（1.3） | `internal/app/identity_integration_test.go` | 每次請求用不同 `X-Forwarded-For` |
 | token 產生與雜湊（1.3） | `internal/platform/crypto/token.go` | 資料庫只存 SHA-256 |
+| 讀 `Container.APIRoutes()` 自動涵蓋所有路由的資安測試 | `internal/app/app_integration_test.go` 的 `TestUnsafeMethodsRequireOrigin` | 路徑參數以正規表示式換成 UUID；新增路由不用改測試 |
 | HTTP 端到端測試（完整組裝） | `internal/app/app_integration_test.go`；模組 API 的範例：`internal/app/catalog_integration_test.go` | 驗證狀態碼、header、回應 JSON、錯誤碼 |
 | 交易行為的測試 | `internal/platform/db/tx_integration_test.go` | |
 | Gin 中介層、路由存取等級、請求綁定的測試 | `internal/platform/httpx/httpx_test.go` | |

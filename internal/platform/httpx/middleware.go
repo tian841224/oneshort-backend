@@ -160,8 +160,8 @@ func IsBodyTooLarge(err error) bool {
 	return errors.As(err, &mbe)
 }
 
-// CORS 回應允許來源的預檢請求（preflight），並拒絕帶有不允許 Origin 的寫入請求
-// （防 CSRF）。沒有 Origin 標頭的請求（伺服器對伺服器，例如 webhook）直接放行。
+// CORS 回應允許來源的預檢請求（preflight），並拒絕 Origin 不在白名單內的寫入請求（防 CSRF）；
+// 沒有 Origin 標頭的寫入也一樣拒絕。GET、HEAD 不檢查 Origin。
 func CORS(allowed []string, ew ErrorWriter) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		origin := c.GetHeader("Origin")
@@ -184,7 +184,7 @@ func CORS(allowed []string, ew ErrorWriter) gin.HandlerFunc {
 			c.AbortWithStatus(http.StatusNoContent)
 			return
 		}
-		if origin != "" && !ok && !isSafeMethod(c.Request.Method) {
+		if !ok && !isSafeMethod(c.Request.Method) {
 			ew.Abort(c, apperr.ErrOriginRejected)
 			return
 		}

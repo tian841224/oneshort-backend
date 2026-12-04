@@ -60,7 +60,8 @@ func From(ctx context.Context) Principal
 
 ## 5. CSRF 與 CORS
 
-- 非安全方法（POST／PUT／PATCH／DELETE）必須帶白名單內的 `Origin`，否則 403 `ACCESS_ORIGIN_REJECTED`。
+- 非安全方法（POST／PUT／PATCH／DELETE）必須帶白名單內的 `Origin`，否則 403 `ACCESS_ORIGIN_REJECTED`；沒帶 `Origin` 也一樣拒絕（`httpx.CORS`，在 session 解析之前執行，被拒絕的請求不會查資料庫）。
+- 伺服器對伺服器的寫入路由（例如 Telegram webhook）上線時，以路由宣告例外並改用該路由自己的驗證（secret header），不全域放行沒有 `Origin` 的請求。
 - WebSocket 握手同樣檢查 Origin。
 - CORS 只允許設定中的 origin，`Allow-Credentials: true`。
 

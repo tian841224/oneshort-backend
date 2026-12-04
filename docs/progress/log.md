@@ -330,3 +330,12 @@
 - 複審：第一輪找到登出與並行請求的快取競態（已撤銷的 session 可能在清除後被寫回快取），改用快取版本（只在撤銷時遞增，`Touch` 沒延展到只移除該項目，避免連鎖作廢）修正並補測試；同輪修正登出時重複的 `Set-Cookie`、廣播改用不會被取消的 context、帳號已刪除時登出回 204，並在 framework/05 註明時間可能帶小數秒。
 - 做了哪些小型決定（已寫進文件）：`/me` 的欄位結構（design/07）；只快取有效 session；登出以 cookie token 查找，已過期的 session 也撤銷，重複登出不再廣播（design/02 §3）；新增參照範例（framework/14）。
 - 下一步：1.5 快速登入（註冊、登入、原地升級、PIN 節流、封禁檢查）。
+
+## 2026-12-04 — CORS 拒絕沒有 Origin 的寫入請求
+- 分支／PR：`feat/1.4-session-middleware`（併入 1.4 的 PR，獨立 commit），尚未開 PR。
+- 完成：`httpx.CORS` 對沒有 `Origin` 的 POST／PUT／PATCH／DELETE 改回 403 `ACCESS_ORIGIN_REJECTED`，與 framework/05 §6、framework/07 §5 一致；新增 `TestUnsafeMethodsRequireOrigin`，讀 `APIRoutes()` 自動涵蓋所有寫入路由。
+  - **影響前端契約**：沒有 `Origin` 的寫入請求由放行改為 403；瀏覽器前端的請求都帶 `Origin`，不受影響。
+- 測試結果：golangci-lint、archcheck、`go test ./...`、`go test -tags integration ./...` 全數通過。
+- 未完成／已知限制：伺服器對伺服器的路由（Telegram webhook）上線時，要以路由宣告例外（framework/07 §5）。
+- 做了哪些小型決定（已寫進文件）：不預先建立 webhook 例外機制；Origin 檢查在 session 解析之前，被拒絕的請求不查資料庫。
+- 下一步：輕量處理「帶 cookie 的請求在限流前查資料庫」（token 格式檢查、session 解析移到路由比對之後）。
