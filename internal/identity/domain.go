@@ -12,7 +12,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 )
 
-// maxCharacterName 是角色名稱與訪客暱稱的上限（字元數），與 characters_name_ck 約束一致（docs/design/01 附錄 §2）。
+// maxCharacterName 是角色名稱與訪客暱稱的上限（字元數），與 characters_name_ck 約束一致。
 const maxCharacterName = 20
 
 // profile 是檢查過的角色顯示資料。
@@ -22,8 +22,8 @@ type profile struct {
 	level      int16
 }
 
-// newProfile 檢查並正規化角色顯示資料：長度以原始輸入的字元數計，通過後去除前後空白原樣保存
-// （docs/framework/07 §3）；去除空白後不能是空字串；等級 1–200；職業代碼不能是負數。
+// newProfile 檢查並正規化角色顯示資料：長度以原始輸入的字元數計，通過後去除前後空白原樣保存；
+// 去除空白後不能是空字串；等級 1–200；職業代碼不能是負數。
 func newProfile(name string, jobClassID int16, lvl int) (profile, error) {
 	var fields []apperr.FieldError
 	bad := func(field, format string, args ...any) {

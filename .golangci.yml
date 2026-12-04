@@ -1,7 +1,7 @@
 # 用途：golangci-lint（Go 程式碼靜態檢查工具）的設定。
 # 檢查常見錯誤（沒處理 error、HTTP body 沒關）、資安問題（gosec）、
 # 禁用套件（depguard）、禁用寫法（forbidigo），並統一程式碼格式（gofumpt、goimports）。
-# 什麼時候會用到：`make lint` 與 CI 都會執行。規則來源：docs/framework/01 §4、docs/framework/08 §5。
+# 什麼時候會用到：`make lint` 與 CI 都會執行。
 # 各層之間「誰可以 import 誰」的規則不在這裡，在 scripts/archcheck（同樣由 `make lint` 執行）。
 version: "2"
 
@@ -27,13 +27,13 @@ linters:
         banned:
           deny:
             - pkg: github.com/oapi-codegen
-              desc: the HTTP layer is hand-written with Gin (ADR-DRAFT-12)
+              desc: the HTTP layer is hand-written with Gin
             - pkg: github.com/labstack/echo
-              desc: the HTTP framework is Gin (ADR-DRAFT-12)
+              desc: the HTTP framework is Gin
             - pkg: github.com/go-chi/chi
-              desc: the HTTP framework is Gin (ADR-DRAFT-12)
+              desc: the HTTP framework is Gin
             - pkg: github.com/gofiber/fiber
-              desc: the HTTP framework is Gin (ADR-DRAFT-12)
+              desc: the HTTP framework is Gin
             - pkg: gorm.io
               desc: no ORM; write SQL and generate with sqlc
             - pkg: github.com/jmoiron/sqlx
@@ -55,7 +55,7 @@ linters:
             - pkg: github.com/stretchr/testify/assert
               desc: use require (fail fast)
             - pkg: github.com/swaggo
-              desc: avoid comment-based swagger annotations; export specs from Go types when needed (ADR-DRAFT-13)
+              desc: avoid comment-based swagger annotations; export specs from Go types when needed
     # 禁止呼叫的函式，msg 是違規時顯示的替代做法
     forbidigo:
       analyze-types: true

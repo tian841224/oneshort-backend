@@ -1,6 +1,5 @@
-// 用途：寫入用例 CreateGuest，`POST /guest-sessions` 用來建立拋棄式訪客（docs/design/02 §4.1）。
-// 一個交易內建立訪客帳號、主角色（沒有角色代碼）與 session；也是寫入用例的參照範例
-// （docs/framework/03 §2.4 八步驟）。建立訪客沒有既有資料要上鎖，也不發即時事件。
+// 用途：寫入用例 CreateGuest，`POST /guest-sessions` 用來建立拋棄式訪客，
+// 在單一交易內建立訪客帳號、主角色（沒有角色代碼）與 session。
 
 package identity
 
@@ -19,7 +18,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
 
-// 訪客 session 的期限（docs/design/02 §3）。
+// 訪客 session 的期限。
 const (
 	// guestSessionWindow 是滑動期限：最後活動 + 24 小時，沒有絕對上限。
 	guestSessionWindow = 24 * time.Hour
@@ -52,11 +51,11 @@ type GuestSession struct {
 // CreateGuest 建立訪客帳號、主角色與 session。p 是目前的呼叫者，已有 session 時回 ErrAlreadyAuthenticated。
 // 只有交易提交成功才回傳結果；失敗時回傳零值與錯誤。
 func (m *Module) CreateGuest(ctx context.Context, p principal.Principal, in CreateGuestInput) (GuestSession, error) {
-	// 0. 驗證輸入，並在交易外準備好 ID 與 token（callback 重跑時沿用同一組值）
 	prof, err := newProfile(in.Name, in.JobClassID, in.Level)
 	if err != nil {
 		return GuestSession{}, err
 	}
+	// 在交易外先產生 ID 與 token，確保交易衝突重試時沿用同一組值
 	token, tokenHash, err := crypto.NewToken()
 	if err != nil {
 		return GuestSession{}, err
@@ -69,12 +68,9 @@ func (m *Module) CreateGuest(ctx context.Context, p principal.Principal, in Crea
 
 	var out GuestSession
 	err = m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
-		// 1–3. 只新增資料，沒有既有資料要找、上鎖或重讀
-		// 4. 資格判斷
 		if err := canCreateGuest(p); err != nil {
 			return err
 		}
-		// 5–6. 寫入；訪客的規則（沒有 PIN、不是管理員、恰好一個主角色、沒有角色代碼）由資料庫約束保證
 		now := m.clock.Now()
 		expiresAt := now.Add(guestSessionWindow)
 		q := sqlcgen.New(tx)
@@ -97,8 +93,7 @@ func (m *Module) CreateGuest(ctx context.Context, p principal.Principal, in Crea
 		}); err != nil {
 			return fmt.Errorf("identity.CreateGuest session: %w", err)
 		}
-		// 7. 建立訪客不發即時事件
-		// 8. 最後一步才整份賦值：callback 遇到衝突可能重跑
+		// 最後一步才整份賦值，避免交易重試時留下部分寫入的結果
 		out = GuestSession{
 			AccountID: accountID, CharacterID: characterID, Name: prof.name,
 			JobClassID: prof.jobClassID, Level: prof.level, Token: token, ExpiresAt: expiresAt,

@@ -5,7 +5,7 @@
 #   3. Dockerfile 的基底映像（deploy/Dockerfile）
 #   4. docker compose 用到的映像（deploy/compose*.yaml）
 # 什麼時候會用到：不用手動執行，GitHub 會自己排程；收到 Dependabot 的 PR 時
-# 照一般 PR 審查即可，它一樣要通過 CI 所有檢查才能合併（docs/framework/12 §2.1、AGENTS.md §9）。
+# 照一般 PR 審查即可，它一樣要通過 CI 所有檢查才能合併。
 version: 2
 updates:
   - package-ecosystem: gomod

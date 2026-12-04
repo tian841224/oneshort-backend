@@ -25,11 +25,11 @@ const (
 )
 
 // HandlerFunc 是回傳 error 而不自己寫錯誤回應的 Gin handler，
-// 這樣所有失敗都由 ErrorWriter 統一輸出成 problem+json（AGENTS.md 規則 12）。
+// 這樣所有失敗都由 ErrorWriter 統一輸出成 problem+json。
 type HandlerFunc func(c *gin.Context) error
 
 // Route 是一個 API。Path 用 Gin 的寫法、相對於 API 前綴，例如 "/parties/:partyId"。
-// RateLimit 是限流類別（docs/framework/07 §6）；不填時 GET、HEAD 用 query，其他用 write。
+// RateLimit 是限流類別；不填時 GET、HEAD 用 query，其他用 write。
 type Route struct {
 	Method    string
 	Path      string
@@ -53,7 +53,7 @@ func NewEngine(ew ErrorWriter) *gin.Engine {
 	e.HandleMethodNotAllowed = true
 	e.RedirectTrailingSlash = false
 	e.RedirectFixedPath = false
-	// 使用者 IP 一律由 ClientIP 取得（docs/framework/07 §6），不用 Gin 內建的。
+	// 使用者 IP 一律由 ClientIP 取得，不用 Gin 內建的。
 	_ = e.SetTrustedProxies(nil)
 	e.NoRoute(func(c *gin.Context) { ew.Abort(c, apperr.ErrRouteNotFound) })
 	e.NoMethod(func(c *gin.Context) { ew.Abort(c, apperr.ErrMethodNotAllowed) })
@@ -118,7 +118,7 @@ func handle(h HandlerFunc, ew ErrorWriter) gin.HandlerFunc {
 }
 
 // CheckAccess 檢查粗略權限等級。「能不能操作某一筆資料」這種細部授權
-// 由各模組的 domain policy 判斷（docs/framework/07 §1）。
+// 由各模組的 domain policy 判斷。
 func CheckAccess(a Access, p principal.Principal) error {
 	switch a {
 	case AccessPublic:

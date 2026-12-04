@@ -13,7 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// 交易的上限：每次最多 5 秒、最多嘗試 3 次（docs/framework/04 §4.2）。
+// 交易的上限：每次最多 5 秒、最多嘗試 3 次。
 const (
 	TxTimeout     = 5 * time.Second
 	TxMaxAttempts = 3
@@ -41,8 +41,7 @@ type TxRunner interface {
 // 用來放必須共用同一個交易的橫切工作。
 type BeginHook func(ctx context.Context, tx Tx) error
 
-// BeforeCommitHook 在 fn 成功後、commit 之前，於同一個交易中執行
-// （例如儲存冪等請求的結果，docs/framework/05 §8）。
+// BeforeCommitHook 在 fn 成功後、commit 之前，於同一個交易中執行（例如儲存冪等請求的結果）。
 type BeforeCommitHook func(ctx context.Context, tx Tx) error
 
 // Hooks 是每個讀寫交易都會執行的共用擴充點。

@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// ClientIP 回傳發出請求 r 的使用者 IP（docs/framework/07 §6）。
+// ClientIP 回傳發出請求 r 的使用者 IP。
 //
 // trustedProxyHops 是程式前面有幾層代理會在 X-Forwarded-For 加上位址（環境設定
 // HTTP.TrustedProxyHops）。0 時直接用 TCP 連線位址，忽略 X-Forwarded-For。
@@ -39,7 +39,7 @@ func ClientIP(r *http.Request, trustedProxyHops int) netip.Addr {
 }
 
 // ClientKey 把使用者 IP 轉成限流用的 key：IPv4 直接用，IPv6 用前 64 位元（/64），
-// 因為同一個使用者通常擁有整個 /64 網段，換位址就能繞過限流（docs/framework/07 §6）。
+// 因為同一個使用者通常擁有整個 /64 網段，換位址就能繞過限流。
 func ClientKey(addr netip.Addr) string {
 	if !addr.IsValid() {
 		return "unknown"

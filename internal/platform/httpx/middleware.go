@@ -124,9 +124,9 @@ func Recover(ew ErrorWriter) gin.HandlerFunc {
 	}
 }
 
-// SecurityHeaders 在每個回應加上 docs/framework/07 §5.1 規定的安全性標頭。
+// SecurityHeaders 在每個回應加上安全性標頭。
 // hsts 為 true 時加上 Strict-Transport-Security（demo 與 production 走 HTTPS）。
-// API 文件有宣告時，handler 可以覆寫 Cache-Control。
+// handler 可依端點需求覆寫 Cache-Control。
 func SecurityHeaders(hsts bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		h := c.Writer.Header()
@@ -161,7 +161,7 @@ func IsBodyTooLarge(err error) bool {
 }
 
 // CORS 回應允許來源的預檢請求（preflight），並拒絕帶有不允許 Origin 的寫入請求
-// （防 CSRF；docs/framework/07 §5）。沒有 Origin 標頭的請求（伺服器對伺服器，例如 webhook）直接放行。
+// （防 CSRF）。沒有 Origin 標頭的請求（伺服器對伺服器，例如 webhook）直接放行。
 func CORS(allowed []string, ew ErrorWriter) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		origin := c.GetHeader("Origin")
@@ -197,7 +197,7 @@ func isSafeMethod(m string) bool {
 	return m == http.MethodGet || m == http.MethodHead || m == http.MethodOptions
 }
 
-// SessionCookieName 是唯一用來識別使用者身分的 cookie（docs/design/02 §3）。
+// SessionCookieName 是唯一用來識別使用者身分的 cookie。
 const SessionCookieName = "oneshort_session"
 
 // Session 把 session cookie 解析成登入者（Principal）。resolver 為 nil 時

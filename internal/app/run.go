@@ -17,7 +17,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/scheduler"
 )
 
-// 關閉時等待進行中請求的時間上限（docs/framework/09 §5）；部署平台給的寬限期必須 >= 30 秒。
+// 關閉時等待進行中請求的時間上限；部署平台給的寬限期必須 >= 30 秒。
 const shutdownTimeout = 15 * time.Second
 
 // RunAPI 提供 HTTP 服務直到 ctx 被取消，接著停止接新請求並優雅關閉。

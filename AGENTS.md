@@ -75,7 +75,7 @@ OneShort 遊戲組隊平台的後端：Go 模組化單體，PostgreSQL 是唯一
 14. **不得引入未列於 [framework/01](docs/framework/01-tech-stack.md) 的依賴**；不用 ORM、不在驅動層 mock 資料庫（sqlmock、miniredis、redismock）；純業務規則寫單元測試，用例與資料庫行為用真的 PostgreSQL 整合測試（由 `ONESHORT_TEST_POSTGRES_URL` 指定）。介面依 framework/03 §2.1 判斷，外部服務與時鐘依需要使用手寫 fake（[ADR-DRAFT-14](docs/adr/ADR-DRAFT-14-flat-go-modules.md)）。
 15. **業務行為與 design 文件的業務規則附錄不同時，必須已列在 design/08 刻意變更清單**；否則照附錄。附錄只記舊系統的業務邏輯，新系統只需業務邏輯一致，**不必沿用舊系統的程式設計**（資料結構、快取、鎖、補償、流程）；實作方式依 design、framework 與 ADR。
 16. **用到再寫（YAGNI）**：只建立目前任務實際會呼叫的套件、型別、函式、錯誤碼與設定；尚未進入對應 Phase 或尚無呼叫端的元件不預先建立空殼或預先宣告。
-17. **程式裡只寫功能本身**：程式碼、設定檔、SQL、log 與字串不記錄開發進度、roadmap 編號、Phase、「之後會加入」或其他與功能無關的說明；這些只寫在 `docs/`（[framework/13 §1](docs/framework/13-conventions.md#1-語言)）。
+17. **程式裡只寫功能本身**：程式碼、設定檔、SQL、log 與字串不記錄開發進度、roadmap 編號、Phase、「之後會加入」、參考文件路徑或章節（如 `docs/...`、`§2.4`、ADR／刻意變更編號），以及規範流程的步驟編號或用詞（如 `// 1–3.`、`// 4.`、「八步驟」）；所有註解只能與該段程式碼本身的功能、約束或業務行為有關（[framework/13 §1](docs/framework/13-conventions.md#1-語言)）。
 
 ## 5. 方案評估準則
 

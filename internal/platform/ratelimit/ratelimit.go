@@ -1,4 +1,4 @@
-// Package ratelimit 是請求限流（docs/framework/07 §6）：GCRA 演算法，平常在 Redis 上計算
+// Package ratelimit 是請求限流：GCRA 演算法，平常在 Redis 上計算
 // 讓所有實例共用額度；Redis 出錯時退回單機記憶體計算並記指標，服務不會因為 Redis 掛掉而停擺。
 //
 // 用途：本檔案提供 Limiter.Allow，給 HTTP 中介層判斷要不要放行。

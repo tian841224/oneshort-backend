@@ -1,6 +1,5 @@
 # 用途：常用開發指令的捷徑，在專案根目錄執行 `make <指令>`。
 # 最常用：make db-start（啟動本機資料庫）→ make migrate → make run；送 PR 前跑 make check。
-# 詳細說明見 docs/framework/08、docs/framework/09。
 
 .PHONY: generate lint test test-integration build run migrate db-start db-stop check
 
@@ -17,7 +16,7 @@ lint:
 test:
 	go test ./...
 
-## 整合測試（需要 ONESHORT_TEST_POSTGRES_URL，見 docs/framework/08 §3）
+## 整合測試（需要 ONESHORT_TEST_POSTGRES_URL）
 test-integration:
 	go test -race -tags integration ./...
 

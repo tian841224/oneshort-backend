@@ -4,7 +4,7 @@
 # 使用 security-extended 規則集（比預設更完整）。
 # 什麼時候會用到：開 PR、推送到 develop／master 時自動執行，另外每週一定時掃一次
 # （即使程式沒改，CodeQL 規則更新後也可能找到新問題）。結果顯示在 GitHub 的
-# Security → Code scanning；嚴重度 high 以上會讓檢查失敗、擋住 PR（docs/framework/12 §2.1）。
+# Security → Code scanning；嚴重度 high 以上會讓檢查失敗、擋住 PR。
 name: CodeQL
 
 on:

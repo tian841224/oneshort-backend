@@ -15,7 +15,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/ratelimit"
 )
 
-// sessionChangedHeader 告訴前端 session token 換了，要重建 WebSocket（docs/framework/05 §6）。
+// sessionChangedHeader 告訴前端 session token 換了，要重建 WebSocket。
 const sessionChangedHeader = "X-Oneshort-Session"
 
 // Routes 是 identity 的全部路由，組裝根掛在 /api/v3 下。
@@ -76,8 +76,7 @@ func (m *Module) handleCreateGuest(c *gin.Context) error {
 	return nil
 }
 
-// setSessionCookie 寫入 session cookie（docs/design/02 §3、docs/framework/07 §4）：HttpOnly、Secure、Path=/、
-// SameSite=Lax（各環境前後端同站，docs/framework/09 §1.3）。
+// setSessionCookie 寫入 session cookie：HttpOnly、Secure、Path=/、SameSite=Lax（各環境前後端同站）。
 func setSessionCookie(c *gin.Context, token string, maxAge time.Duration) {
 	http.SetCookie(c.Writer, &http.Cookie{
 		Name:     httpx.SessionCookieName,

@@ -1,8 +1,8 @@
 -- 用途：建立 catalog schema，放地圖、BOSS／組隊任務目標、職業三張參照資料表。
 -- 什麼時候會用到：`oneshort migrate up` 建表；資料由 `oneshort seed-catalog` 從 db/catalog/*.json 寫入，
--- migration 本身不放資料。編號規則與資料來源見 docs/catalog/README.md。
+-- migration 本身不放資料。
 -- 不另建索引：三張表都只有幾百列、列表一次回傳整張表，循序掃描就夠快。
--- 約束命名規則：<資料表>_<欄位>_<pk|fk|uq|ck|ex|idx>（docs/framework/04 §5.4）。
+-- 約束命名規則：<資料表>_<欄位>_<pk|fk|uq|ck|ex|idx>。
 
 -- +goose Up
 CREATE SCHEMA catalog;
@@ -49,7 +49,7 @@ CREATE TABLE catalog.raid_targets (
     CONSTRAINT raid_targets_name_ck CHECK (char_length(name) BETWEEN 1 AND 64)
 );
 
--- 公開 view：其他模組只能 JOIN 這三個 view，不能直接讀上面的表（AGENTS.md 鐵則 3）。
+-- 公開 view：其他模組只能 JOIN 這三個 view，不能直接讀上面的表。
 CREATE VIEW catalog.job_classes_v AS
     SELECT id, name FROM catalog.job_classes;
 CREATE VIEW catalog.maps_v AS

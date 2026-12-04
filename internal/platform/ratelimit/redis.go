@@ -1,4 +1,4 @@
-// 用途：以 Redis Lua 腳本執行 GCRA，讓所有實例共用同一份額度（docs/framework/07 §6）。
+// 用途：以 Redis Lua 腳本執行 GCRA，讓所有實例共用同一份額度。
 // 腳本在 Redis 內一次執行完，同一個 key 的並發請求不會互相覆蓋。
 
 package ratelimit
