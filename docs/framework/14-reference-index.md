@@ -14,7 +14,8 @@
 | sqlc 讀取與寫入查詢（0.4） | `db/queries/catalog/read.sql`、`seed.sql` | 可選篩選用 `sqlc.narg`；批次寫入每欄一個 `unnest()`，`ON CONFLICT … DO UPDATE … WHERE … IS DISTINCT FROM` 讓沒變的列不算進筆數 |
 | 寫入用例（一個交易、callback 可重跑）（0.4） | `internal/catalog/seed.go` | 先驗證再開交易；結果在 callback 最後一步才賦值；JSON 檔讀取留在 CLI／資料來源邊界 |
 | HTTP handler、`Routes()`（0.4） | `internal/catalog/http.go` | Gin handler 回傳 error；列表外層用泛型 `list[T]`（`{items, next_cursor}`）；`binding` 只驗傳輸格式、列舉由領域 `Parse` 驗證 |
-| migration（schema、具名約束、CHECK、Down） | `db/migrations/20261202120000_platform_baseline.sql`；公開 view：`db/migrations/20261203170000_catalog.sql` | |
+| migration（schema、具名約束、CHECK、Down） | `db/migrations/20261202120000_platform_baseline.sql`；公開 view：`db/migrations/20261203170000_catalog.sql`；外鍵、部分唯一索引、跨 schema 外鍵：`db/migrations/20261204030000_identity.sql`（1.2） | |
+| schema 約束的整合測試（1.2） | `db/migrations/identity_integration_test.go` | 每個情境一個 rollback 的交易，以約束名比對擋下的原因 |
 | platform 元件的 sqlc 查詢（`ON CONFLICT … DO UPDATE … WHERE`） | `db/queries/platform/job_runs.sql` | 產生到 `internal/platform/scheduler/sqlcgen` |
 | 排程工作的定義與測試 | `internal/platform/scheduler/scheduler_test.go`、`scheduler_integration_test.go` | 真正的業務工作從 Phase 1 開始放在 `internal/<模組>/jobs.go` |
 | 單元測試（表格驅動、錯誤碼比對） | `internal/platform/config/config_test.go`、`internal/platform/httpx/clientip_test.go`；領域規則：`internal/catalog/catalog_test.go` | 純函式與驗證測試，不需資料庫 |
@@ -36,7 +37,7 @@
 | 並發測試（`RunConcurrently` + 唯一約束） | Phase 1 項目 1.3 |
 | PATCH 三態（`opt.Optional` + `httpx.OptionalFrom`） | Phase 1 項目 1.6 |
 | keyset 分頁（`page.Request` / `page.Build`） | Phase 2 項目 2.4（通知列表） |
-| 帶 `db.Tx` 的跨模組 `Lock…` 方法 | Phase 1 項目 1.2 至 1.3（`identity.LockCharacterForAction`） |
+| 帶 `db.Tx` 的跨模組 `Lock…` 方法 | Phase 1 項目 1.3 起（`identity.LockCharacterForAction`） |
 | 模組的 `jobs.go` 與分批 `FOR UPDATE SKIP LOCKED` | Phase 1 項目 1.9 |
 | 外部服務轉接與 `fake.go` | Phase 1 項目 1.7（Discord） |
 | 即時事件與 `subscription.revoked` | Phase 2 |

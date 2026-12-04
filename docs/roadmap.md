@@ -1,6 +1,6 @@
 # Roadmap — 開發順序
 
-**目前狀態（2026-12-03）**：Phase 0 除 0.9 Demo 的剩餘驗證外都已完成（0.4 catalog 與 0.7 於 2026-12-03 完成）；Phase 1 的 1.1 已完成，下一步是 1.2 identity schema。舊的 Phase 0 程式碼可從 commit `07b7012`（已關閉的 PR #1）取回，只供參考。
+**目前狀態（2026-12-04）**：Phase 0 除 0.9 Demo 的剩餘驗證外都已完成（0.4 catalog 與 0.7 於 2026-12-03 完成）；Phase 1 的 1.1、1.2 已完成，下一步是 1.3 建立訪客。舊的 Phase 0 程式碼可從 commit `07b7012`（已關閉的 PR #1）取回，只供參考。
 
 ## 使用規則
 
@@ -57,8 +57,8 @@
 **先讀**：[design/02](design/02-identity-and-session.md)（含附錄的業務規則）、[ADR-02](adr/ADR-DRAFT-02-disposable-guest-accounts.md)、[ADR-03](adr/ADR-DRAFT-03-sliding-server-side-sessions.md)。
 
 - [x] 1.1 platform：`redisx`（連線、健康狀態）、`ratelimit`（GCRA + 記憶體退回，限流類別表）、把限流類別（`httpx.Route.RateLimit`）接上中介層
-- [ ] 1.2 identity schema migration：accounts、auth_identities、characters、sessions、bans、auth_throttles、merge_intents，以及 `character_profiles_v`；`kernel/level`
-- [ ] 1.3 **建立訪客 `POST /guest-sessions`**（含 `platform/crypto` 的 token 產生與雜湊）。這是**寫入路徑的黃金範例**，必須示範：
+- [x] 1.2 identity schema migration：accounts、auth_identities、characters、sessions、bans、auth_throttles、merge_intents，以及 `character_profiles_v`（`kernel/level` 移到 1.3，2026-12-04 Tian 確認：1.2 沒有呼叫端）
+- [ ] 1.3 **建立訪客 `POST /guest-sessions`**（含 `platform/crypto` 的 token 產生與雜湊、`kernel/level`）。這是**寫入路徑的黃金範例**，必須示範：
   - 八步驟用例、`domain/policy.go` 與它的表格測試、`domain/errors.go`、`app/events.go`
   - 具名約束、並發測試
   - 完成後把它登記進 [framework/14 參照索引](framework/14-reference-index.md)
