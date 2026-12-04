@@ -4,7 +4,7 @@
 
 - 表（schema `catalog`）：`maps`、`raid_targets`（`kind` = BOSS／GROUP，取代舊 `raid_boss_options`）、`job_classes`。
 - `maps` 的主鍵 `id` 是目錄自己指派的穩定 ID（地區代碼 × 1000 + 地區內流水號，規則見 [catalog/README §2](../catalog/README.md#2-地圖-id-規則)），**不是**遊戲內的地圖 ID。遊戲地圖 ID 另存在 `game_map_id`，可為空、不唯一。其他模組一律存 `maps.id`。`code`（`id` 補零成 5 碼）唯一。
-- `job_classes.id` 用遊戲職業代碼，`raid_targets.id` 是 UUID（舊目標沿用舊 UUID），規則見 [catalog/README §3、§4](../catalog/README.md#3-職業-id-規則)。
+- `job_classes.id` 用遊戲職業代碼，`raid_targets.id` 是寫定在清單裡的 UUIDv7（不沿用舊系統的 UUID），規則見 [catalog/README §3、§4](../catalog/README.md#3-職業-id-規則)。
 - 資料清單、來源（楓情報 kafuffu20.com）與維護流程見 [docs/catalog/](../catalog/README.md)。
 - 唯讀，不提供寫入 API。**migration 只建表；資料**來自 repo 內的 `db/catalog/*.json`（依 [docs/catalog/](../catalog/README.md) 的清單產生），由冪等的 `oneshort seed-catalog`（upsert）寫入，部署流程每次執行。
 - 公開 view：`maps_v`、`raid_targets_v`、`job_classes_v`。
