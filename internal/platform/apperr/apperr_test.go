@@ -24,6 +24,7 @@ func TestKindHTTPStatus(t *testing.T) {
 		{apperr.KindForbidden, http.StatusForbidden},
 		{apperr.KindNotFound, http.StatusNotFound},
 		{apperr.KindMethodNotAllowed, http.StatusMethodNotAllowed},
+		{apperr.KindConflict, http.StatusConflict},
 		{apperr.KindTooLarge, http.StatusRequestEntityTooLarge},
 		{apperr.KindRateLimited, http.StatusTooManyRequests},
 	}

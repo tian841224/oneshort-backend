@@ -300,3 +300,18 @@
 - 未完成／已知限制：本機沒有 cgo，整合測試未加 `-race`，由 CI 補跑；本機沒有 make，指令逐一執行。
 - 做了哪些小型決定（已寫進文件）：跨模組查詢與列表共用同一組型別（`Map` 含 `GameMapID`、`SortOrder`），尚無消費端，design/06 §1 已更新；JSON 解析的錯誤是一般錯誤（CLI 邊界），資料內容錯誤仍是 `CATALOG_SEED_INVALID`。
 - 下一步：1.3 建立訪客 `POST /guest-sessions`，以扁平結構建立 identity 模組。
+
+## 2026-12-04 — 1.3 建立訪客 `POST /guest-sessions`
+- 分支／PR：`feat/1.3-guest-sessions` → `develop`，尚未開 PR。
+- 完成：
+  - `internal/kernel/level`（1–200）、`internal/platform/crypto`（32 bytes token、SHA-256）、`apperr.Conflict`（409）。
+  - `internal/identity` 扁平套件：`guest.go`（八步驟寫入用例，一個交易建立訪客帳號、主角色、session）、`policy.go`（`canCreateGuest`）、`domain.go`（暱稱、職業、等級檢查）、`errors.go`、`http.go`、`sqlcgen/`、`db/queries/identity/guest.sql`。
+  - `POST /api/v3/guest-sessions`：public、限流 `guest_create`（IP）；成功回 201 `{account, character}`、session cookie（HttpOnly、Secure、SameSite=Lax、30 天）、`X-Oneshort-Session: changed`。已掛進 `APIRoutes()`（Tian 決定）。
+  - **影響前端契約**：新增 `POST /guest-sessions`（request `{name, job_class_id, level}` 三欄必填；錯誤碼 `IDENTITY_PROFILE_INVALID`、`IDENTITY_ALREADY_AUTHENTICATED`）。
+- 測試結果：golangci-lint v2.15.0、archcheck、`go test ./...`、`go test -tags integration ./...`（Docker PostgreSQL 16 + Redis）全數通過；sqlc 重新產生無差異。本機沒有 cgo，未加 `-race`。
+- 未完成／已知限制：session 中介層（1.4）還沒有，所有請求都是匿名，HTTP 層的 409 等 1.4 再補測試（用例層已測）。
+- 做了哪些小型決定（已寫進文件）：
+  - Tian 確認：大廳訪客也必須填職業與等級（刻意變更 C50）；identity 採扁平套件、不建 `domain/` 與 `events.go`；並發測試只驗證同時建立互不影響，「唯一約束擋下競爭」延到 1.5。
+  - 職業是否存在改由外鍵 `characters_job_class_id_fk` 判斷並轉成欄位錯誤，identity 不呼叫 catalog（design/01 §4、design/06 §1）。
+  - 暱稱長度以原始輸入計，trim 後保存（framework/07 §3）。HTTP 測試打 IP 限流路由時，每次用不同的 `X-Forwarded-For`（framework/08 §3）。
+- 下一步：1.4 session 中介層（`principal.Resolver`、`GET /me`、`POST /auth/logout`）。

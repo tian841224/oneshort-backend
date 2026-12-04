@@ -28,7 +28,7 @@
 
 時間欄位不設資料庫預設值，一律由程式以注入的 clock 寫入。索引只建外鍵連帶刪除與已知查詢需要的（`characters.account_id`、`sessions.account_id`、`bans(provider, subject)`、`accounts.merged_into`），其他索引在寫對應查詢時再加。
 
-**角色代碼正規化**（全系統唯一定義，`internal/identity/domain` 的 `NormalizeCode`）：去除前後空白 → 轉大寫（沿用舊系統「不分大小寫」的規則，不做全形半形轉換）。寫入、唯一索引、快速登入查詢、`/auth/quick-login/status`、PIN 節流的 key、舊資料匯入都只能用這個函式；正規化後只能是大寫英數字、1–8 碼（2026-12-04 Tian 確認），其他字元或超過長度回驗證錯誤；資料庫另以 `CHECK (code ~ '^[A-Z0-9]{1,8}$')` 防止未正規化或不合規的值寫入。匯入前先以此規則檢查舊資料是否有撞號，有的話停下來問使用者。
+**角色代碼正規化**（全系統唯一定義，`internal/identity` 的 `NormalizeCode`）：去除前後空白 → 轉大寫（沿用舊系統「不分大小寫」的規則，不做全形半形轉換）。寫入、唯一索引、快速登入查詢、`/auth/quick-login/status`、PIN 節流的 key、舊資料匯入都只能用這個函式；正規化後只能是大寫英數字、1–8 碼（2026-12-04 Tian 確認），其他字元或超過長度回驗證錯誤；資料庫另以 `CHECK (code ~ '^[A-Z0-9]{1,8}$')` 防止未正規化或不合規的值寫入。匯入前先以此規則檢查舊資料是否有撞號，有的話停下來問使用者。
 
 ## 3. Session
 
@@ -55,9 +55,10 @@
 
 ### 4.1 建立訪客（`POST /api/v3/guest-sessions`）
 
-- 只有在沒有有效 session 時允許；已登入回 409 `IDENTITY_ALREADY_AUTHENTICATED`。
-- 輸入：暱稱、職業、等級（規則沿用舊系統訪客 profile）。
-- 同一交易：建立 `accounts(kind=GUEST)` + 主角色（無代碼）+ session，回 cookie。
+- 只有在沒有有效 session 時允許；已登入回 409 `IDENTITY_ALREADY_AUTHENTICATED`（在寫入交易內由 `policy.go` 的 `canCreateGuest` 判斷）。
+- 輸入：`{name, job_class_id, level}`，三個欄位都必填（大廳訪客也一樣，刻意變更 C50）。暱稱以原始輸入計 1–20 字元，去除前後空白後保存、不能是空白；等級 1–200；職業不存在時由外鍵 `characters_job_class_id_fk` 擋下。不合法回 400 `IDENTITY_PROFILE_INVALID`，`errors[].field` 指出欄位。
+- 同一交易：建立 `accounts(kind=GUEST)` + 主角色（無代碼）+ session（滑動 24 小時、記錄 user agent 與來源 IP）。
+- 成功回 201 `{account: {id, kind}, character: {id, name, job_class_id, level}}`，設定 session cookie（期限 30 天）並加上 `X-Oneshort-Session: changed`；token 不出現在 body。
 - 依 IP 限流：限流類別 `guest_create`（每小時 20 個、每 10 秒 1 個；數值是程式常數，見 [framework/07 §6](../framework/07-security.md#6-限流platformratelimit)）。
 - **前端規則**：只在使用者要做需要身分的操作時呼叫（建隊、申請、加入、發言），單純瀏覽不建立。
 
@@ -89,7 +90,7 @@ PIN：bcrypt + pepper（`PIN_PEPPER`），沿用舊系統雜湊格式以便資�
 - 被鎖時回 429「嘗試次數過多」（`IDENTITY_TOO_MANY_ATTEMPTS`），附 `Retry-After`；不透露是哪一層。
 - 登入成功清除「來源 × 帳號」的計數；「來源」層不清除（避免攻擊者夾雜自己的帳號重置計數）。
 - 計數存 `auth_throttles`（PostgreSQL，Redis 清空也不會重置），`key` 格式 `src_acct:{ip}:{account_id}`、`src:{ip}`、`global`；鎖定與計數在登入交易內以 `FOR UPDATE` 更新。
-- 門檻是程式常數（`internal/identity/domain`）。PIN 位數與常見 PIN 不另外限制（Tian 確認）。
+- 門檻是程式常數（`internal/identity`）。PIN 位數與常見 PIN 不另外限制（Tian 確認）。
 - 來源 IP 的取得規則見 [framework/07 §6](../framework/07-security.md#6-限流platformratelimit)；HTTP 層的 `login` 限流照常生效，與本節是兩道獨立的關卡。
 
 ### 4.3 Discord
@@ -184,7 +185,9 @@ PIN：bcrypt + pepper（`PIN_PEPPER`），沿用舊系統雜湊格式以便資�
 
 刪除前呼叫 `GuestLifecycleHook.OnGuestPurging` 讓各模組做非 cascade 的清理。
 
-## 6. 對其他模組的公開介面（`internal/identity` 根套件）
+## 6. 對其他模組的公開介面（`internal/identity` 主套件）
+
+`identity.API` 指 `*identity.Module` 的匯出方法（[ADR-DRAFT-14](../adr/ADR-DRAFT-14-flat-go-modules.md)），消費端可直接呼叫或定義只含所需方法的小介面。
 
 | 介面 | 方法（摘要） | 誰用 |
 |---|---|---|

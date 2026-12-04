@@ -47,7 +47,7 @@
 | `testkit.NewClock()` | Phase 0 | 可手動推進的時鐘：`Set`、`Advance`；起點固定 `DefaultNow`（單元測試也用它取代 clock） |
 | `testkit.RequireCode(t, err, code)` | Phase 0 | 比對 `apperr` 錯誤碼 |
 | `testkit.RunConcurrently(n, fn)` | Phase 0 | 同時啟動 n 個 goroutine，回傳每個的錯誤 |
-| `testkit.NewRedis(t)` | Phase 1（1.1） | 用 `ONESHORT_TEST_REDIS_URL`；所有測試共用同一個 Redis，每個測試的 key 要帶隨機值（例如 UUID），不得清空整個 Redis |
+| `testkit.NewRedis(t)` | Phase 1（1.1） | 用 `ONESHORT_TEST_REDIS_URL`；所有測試共用同一個 Redis，每個測試的 key 要帶隨機值（例如 UUID），不得清空整個 Redis。HTTP 測試打有 IP 限流的路由（例如 `POST /guest-sessions`）時，每次用不同的 `X-Forwarded-For`（測試設定 `TrustedProxyHops=1`），範例見 `internal/app/identity_integration_test.go` |
 | `testkit.App(t)` | Phase 1 | 用測試資料庫組好所有模組，回傳各模組實例（`*Module`） |
 | fixture 建構器 | Phase 1 起 | `fx.Member(t)`、`fx.Guest(t)`、`fx.Party(t, fx.WithKind(QUICK))`、`fx.Guild(t)`…；**只能**透過模組用例建立資料，不直接寫 SQL，確保 fixture 一定合法 |
 

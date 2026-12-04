@@ -20,7 +20,7 @@ catalog 對其他模組的公開介面（`internal/catalog` 主套件的 `*catal
 |---|---|---|
 | `FindRaidTarget(ctx, q, id)`、`FindRaidTargetByName(ctx, q, name)` | party、guild | 解析 BOSS／GROUP 目標（名稱回查規則同舊系統）；回傳 `(值, found, err)`，查不到時由呼叫方回自己的錯誤碼 |
 | `FindMap(ctx, q, id)`、`FindMapByName(ctx, q, name)` | party、guide | 解析地圖；名稱重複時取 `sort_order` 最小的一筆 |
-| `HasJobClass(ctx, q, id)` | identity、party、guild | 驗證職業 ID |
+| `HasJobClass(ctx, q, id)` | party、guild | 驗證職業 ID（identity 的角色以外鍵 `characters_job_class_id_fk` 驗證，不呼叫） |
 
 實作位置：`internal/catalog/catalog.go`（扁平模組結構的參照範本，[ADR-DRAFT-14](../adr/ADR-DRAFT-14-flat-go-modules.md)）。消費端可以直接呼叫，或在自己的套件定義只含所需方法的小介面，由組裝根注入（[framework/03 §2.1](../framework/03-module-anatomy.md#21-對外契約與跨模組溝通)）。
 

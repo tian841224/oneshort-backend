@@ -74,7 +74,7 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 | `moderation` | identity、party、guild、messaging | 封禁、強制關團、強制解散公會、廣播 |
 | `messaging` | identity、party、guild | 聊天權限判斷（隊伍成員、公會成員） |
 | `stats` | identity | 會員總數 |
-| `identity` | catalog；其他模組只透過「帳號生命週期鉤子」回呼 | 驗證職業 ID；合併、訪客過期、訪客清除 |
+| `identity` | 不呼叫其他模組（角色職業以外鍵指向 `catalog.job_classes`）；其他模組只透過「帳號生命週期鉤子」回呼 | 合併、訪客過期、訪客清除 |
 | 所有模組 | `platform/*`、`kernel` | 技術元件與共用值型別 |
 | `platform` | **不得 import 任何業務模組** | 需要業務能力時（解析 session、在線租約、房間授權），由 platform 定義介面、模組實作、組裝根注入，例如 `principal.Resolver`（identity 實作）、`realtime.PresenceTracker`（stats 實作）、`realtime.RoomAuthorizer`（各模組實作）、`realtime.ClientOpHandler`（messaging 實作 `chat.send`） |
 

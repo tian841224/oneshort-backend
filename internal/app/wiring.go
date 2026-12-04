@@ -13,6 +13,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/tian841224/oneshort-backend/internal/catalog"
+	"github.com/tian841224/oneshort-backend/internal/identity"
 	"github.com/tian841224/oneshort-backend/internal/platform/clock"
 	"github.com/tian841224/oneshort-backend/internal/platform/config"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
@@ -34,7 +35,8 @@ type Container struct {
 	Redis    *redis.Client
 	Limiter  *ratelimit.Limiter
 
-	Catalog *catalog.Module
+	Catalog  *catalog.Module
+	Identity *identity.Module
 
 	// Resolver 把 session cookie 轉成登入者（principal）；nil 時所有請求都是匿名。
 	Resolver principal.Resolver
@@ -74,6 +76,7 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		}),
 	}
 	c.Catalog = catalog.New(catalog.Deps{Pool: p.Pool, Tx: c.Tx, Logger: p.Logger})
+	c.Identity = identity.New(identity.Deps{Tx: c.Tx, Clock: p.Clock, TrustedProxyHops: p.Config.Environment.HTTP.TrustedProxyHops})
 	return c, nil
 }
 
