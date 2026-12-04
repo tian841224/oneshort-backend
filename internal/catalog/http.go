@@ -1,7 +1,7 @@
 // 用途：catalog 的三個公開參照資料 API：路由、Gin handler 與回應 JSON 結構。
 // handler 只做「綁定請求、呼叫查詢、轉換輸出、寫回應」，不做業務判斷。
 // 回應欄位在這裡另外定義，只輸出前端需要的欄位（例如不輸出地圖的 game_map_id）。
-// 列表一律包成 {items, next_cursor}；參照資料一次回完，next_cursor 永遠是 null（docs/framework/05 §4）。
+// 列表一律包成 {items, next_cursor}；參照資料一次回完，next_cursor 永遠是 null。
 
 package catalog
 
@@ -14,7 +14,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
 )
 
-// cacheControl 只有 catalog 使用：參照資料可以公開快取 5 分鐘（docs/framework/05 §9）。
+// cacheControl 只有 catalog 使用：參照資料可以公開快取 5 分鐘。
 const cacheControl = "public, max-age=300"
 
 // Routes 是 catalog 的全部路由，組裝根掛在 /api/v3 下。

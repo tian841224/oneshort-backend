@@ -270,7 +270,7 @@ func TestIdentitySchema_DeletingCharacterClearsCurrentCharacter(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// TestCharacterProfilesView_ExposesContractColumns：view 的欄位與順序是對其他模組的契約（design/01 §5）。
+// TestCharacterProfilesView_ExposesContractColumns 確認 view 的欄位與順序符合對外契約。
 func TestCharacterProfilesView_ExposesContractColumns(t *testing.T) {
 	pool := identityDB(t)
 	err := inTx(t, pool, func(tx pgx.Tx, f fixture) error {

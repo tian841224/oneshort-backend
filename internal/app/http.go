@@ -19,7 +19,7 @@ import (
 // APIPrefix 是所有 HTTP API 的路徑前綴。
 const APIPrefix = "/api/v3"
 
-// MaxBodyBytes 是請求 body 的預設大小上限（資安常數，docs/framework/07 §3）。
+// MaxBodyBytes 是請求 body 的預設大小上限。
 const MaxBodyBytes = 1 << 20
 
 // APIRoutes 回傳要掛載到 APIPrefix 下的所有 HTTP 路由。

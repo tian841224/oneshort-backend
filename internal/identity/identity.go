@@ -1,4 +1,4 @@
-// Package identity 是身分模組：帳號、角色、登入方式與 session（docs/design/02）。
+// Package identity 是身分模組：帳號、角色、登入方式與 session。
 //
 // 用途：本檔案定義 Module 與建構函式。寫入用例依功能群組分檔（例如 guest.go 建立訪客），
 // 資格判斷在 policy.go，輸入值的業務規則在 domain.go，HTTP 在 http.go。

@@ -1,4 +1,4 @@
-// Package redisx 負責建立 Redis 連線（docs/framework/01、docs/design/01 §2）。
+// Package redisx 負責建立 Redis 連線。
 //
 // 用途：本檔案依 REDIS_URL 開一個 go-redis client，設定較短的逾時，讓 Redis 有問題時
 // 呼叫端（限流）能很快失敗並改走退回方案，而不是卡住請求。
@@ -13,7 +13,7 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-// 連線逾時。Redis 與後端在同一個區域（docs/framework/10），正常延遲在幾毫秒內，
+// 連線逾時。Redis 與後端在同一個區域，正常延遲在幾毫秒內，
 // 超過這些時間就當成 Redis 有問題，交給呼叫端的退回方案處理。
 const (
 	dialTimeout  = time.Second

@@ -1,10 +1,9 @@
 // Package catalog 是唯讀參照資料模組：地圖、BOSS／組隊任務目標、職業。
 //
 // 用途：本檔案定義 Module 與建構函式、參照資料型別，以及查詢——前端列表 API 用的 List…，
-// 和其他模組確認「這個地圖／目標／職業存在嗎」用的 Find…／Has…（登記在 docs/design/06 §1）。
+// 和其他模組確認「這個地圖／目標／職業存在嗎」用的 Find…／Has…。
 // 查詢直接用 sqlcgen 讀出並轉成本檔案的型別，不經過其他中間型別。
-// catalog 是唯讀資料、沒有需要保護的狀態轉換，所以型別欄位公開；
-// 有不變量要維護的聚合要改用不公開欄位（docs/framework/03 §2.2）。
+// catalog 是唯讀資料、沒有需要保護的狀態轉換，所以型別欄位公開。
 package catalog
 
 import (
@@ -116,7 +115,7 @@ func (m *Module) ListJobClasses(ctx context.Context) ([]JobClass, error) {
 	return convert(rows, func(r sqlcgen.CatalogJobClass) JobClass { return JobClass{ID: r.ID, Name: r.Name} }), nil
 }
 
-// 以下是給其他模組用的查詢（docs/framework/13 §3）：Find… 回傳 (值, found, err)，
+// 以下是給其他模組用的查詢：Find… 回傳 (值, found, err)，
 // 查不到是正常結果，由呼叫方決定回哪個錯誤碼；err 只代表非預期的失敗。
 // q 可以是連線池或呼叫方的交易，所以其他模組可以在自己的交易內查。
 

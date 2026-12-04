@@ -1,4 +1,4 @@
-// 用途：參照資料 JSON 的單元測試（不需要資料庫）：repo 內的資料能解析並通過檢查、數量與 docs/catalog/ 一致，
+// 用途：參照資料 JSON 的單元測試（不需要資料庫）：驗證內嵌資料能解析並通過檢查，
 // 缺檔或格式錯誤時回傳錯誤。
 
 package catalogdata_test
@@ -17,7 +17,7 @@ func TestLoad_EmbeddedDataIsValid(t *testing.T) {
 
 	require.NoError(t, err)
 	require.NoError(t, s.Validate())
-	// 數量要和 docs/catalog/ 的清單一致；改清單時一起改這裡
+	// 驗證內嵌參照資料的預期筆數；增補參照資料時同步更新這裡
 	require.Len(t, s.JobClasses, 48)
 	require.Len(t, s.Maps, 828)
 	require.Len(t, s.RaidTargets, 17)

@@ -1,4 +1,4 @@
-// Package observability 負責建立 log 與監控指標（docs/framework/09 §2–§3、docs/framework/11 §2）。
+// Package observability 負責建立 log 與監控指標。
 //
 // 用途：本檔案建立 JSON 格式的 logger，以及 Prometheus 監控指標（HTTP 請求數與延遲、
 // 交易重試、排程工作、資料庫與 Redis 是否可用、限流等），並提供需要 token 才能存取的 /metrics 端點。
@@ -30,8 +30,7 @@ func NewLogger(w io.Writer, env string, level slog.Level) *slog.Logger {
 	return l
 }
 
-// Metrics 持有 Prometheus 註冊表與共用的指標。每個指標都帶有 env 與 service 標籤
-// （docs/framework/11 §2）。
+// Metrics 持有 Prometheus 註冊表與共用的指標。每個指標都帶有 env 與 service 標籤。
 type Metrics struct {
 	gatherer   prometheus.Gatherer
 	registerer prometheus.Registerer
@@ -119,7 +118,7 @@ func (m *Metrics) ObserveJob(job, status string, elapsed time.Duration) {
 // SetLeader 記錄這個程序是否持有排程器的 leader 鎖。
 func (m *Metrics) SetLeader(leader bool) { m.schedulerLeader.Set(boolValue(leader)) }
 
-// PostgresPingInterval、RedisPingInterval 是 WatchPostgres、WatchRedis 的檢查間隔（docs/framework/09 §3）。
+// PostgresPingInterval、RedisPingInterval 是 WatchPostgres、WatchRedis 的檢查間隔。
 const (
 	PostgresPingInterval = 15 * time.Second
 	RedisPingInterval    = 15 * time.Second
@@ -155,7 +154,7 @@ func watch(ctx context.Context, interval time.Duration, ping func(context.Contex
 	}
 }
 
-// ObserveRateLimitRejected 記錄一次被限流擋下的請求（docs/framework/09 §3）。
+// ObserveRateLimitRejected 記錄一次被限流擋下的請求。
 func (m *Metrics) ObserveRateLimitRejected(class string) {
 	m.rateLimitRejected.WithLabelValues(class).Inc()
 }

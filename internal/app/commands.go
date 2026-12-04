@@ -110,7 +110,7 @@ func runServer(ctx context.Context, cfg config.Config, logger *slog.Logger, mode
 }
 
 // withContainer 開資料庫連線池與 Redis client 並組好 Container，執行 fn，結束時釋放資源。
-// Redis 連不上不會讓啟動失敗（限流會退回記憶體計算，docs/framework/09 §4）。
+// Redis 連不上不會讓啟動失敗（限流會退回記憶體計算）。
 func withContainer(ctx context.Context, cfg config.Config, logger *slog.Logger, maxConns int32, fn func(*Container) error) error {
 	pool, err := db.Open(ctx, cfg.DBURL, maxConns, "oneshort")
 	if err != nil {
@@ -181,7 +181,7 @@ func runMigrate(ctx context.Context, cfg config.DBConfig, action string, stdout 
 }
 
 // runSeedCatalog 執行 `oneshort seed-catalog`：把執行檔內嵌的 db/catalog/*.json 寫進資料庫。
-// 冪等，部署流程在 migrate up 之後每次執行（docs/framework/04 §3）。
+// 冪等，部署流程在 migrate up 之後每次執行。
 func runSeedCatalog(ctx context.Context, cfg config.DBConfig, logger *slog.Logger, stdout io.Writer) error {
 	seed, err := catalogdata.Load()
 	if err != nil {

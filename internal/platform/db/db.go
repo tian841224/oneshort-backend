@@ -1,5 +1,4 @@
 // Package db 提供 PostgreSQL 連線池、交易執行器（TxRunner）、migration 與錯誤判斷工具。
-// 規則見 docs/framework/04-data-and-transactions.md。
 //
 // 用途：本檔案負責建立資料庫連線池（Open），並定義查詢用的共用介面。
 package db
@@ -15,7 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// 每條連線的安全上限，避免慢查詢或卡住的交易拖垮資料庫（docs/framework/04 §7）。
+// 每條連線的安全上限，避免慢查詢或卡住的交易拖垮資料庫。
 const (
 	StatementTimeout         = 5 * time.Second
 	IdleInTransactionTimeout = 10 * time.Second

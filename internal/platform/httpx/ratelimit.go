@@ -1,4 +1,4 @@
-// 用途：HTTP 限流中介層。依路由宣告的限流類別（docs/framework/07 §6）判斷要不要放行，
+// 用途：HTTP 限流中介層。依路由宣告的限流類別判斷要不要放行，
 // 超過時回 429 REQUEST_RATE_LIMITED 並附 Retry-After 標頭。
 
 package httpx

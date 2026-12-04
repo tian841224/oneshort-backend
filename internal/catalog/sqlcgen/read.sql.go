@@ -39,7 +39,7 @@ ORDER BY sort_order, id
 LIMIT 1
 `
 
-// 地圖名稱可能重複，取 sort_order 最小的一筆（docs/design/06 §1）。
+// 地圖名稱可能重複，取 sort_order 最小的一筆。
 func (q *Queries) FindMapByName(ctx context.Context, name string) (CatalogMap, error) {
 	row := q.db.QueryRow(ctx, findMapByName, name)
 	var i CatalogMap
@@ -171,7 +171,7 @@ ORDER BY sort_order, id
 `
 
 // 用途：catalog 的讀取查詢（公開 API 的列表與其他模組用的單筆查詢）。
-// 命名：Get（一定存在）／Find（可能不存在）／List（多筆）／Count／Has（是否存在），見 docs/framework/13 §3。
+// 命名：Get（一定存在）／Find（可能不存在）／List（多筆）／Count／Has（是否存在）。
 func (q *Queries) ListMaps(ctx context.Context) ([]CatalogMap, error) {
 	rows, err := q.db.Query(ctx, listMaps)
 	if err != nil {

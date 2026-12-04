@@ -1,5 +1,5 @@
 -- 用途：刪掉 raid_targets 裡沿用舊系統 UUID 的列，讓 seed-catalog 改寫入新的 UUIDv7。
--- 什麼時候會用到：Tian 2026-12-04 決定 BOSS／組隊任務不沿用舊 UUID（docs/catalog/README §4）。
+-- 什麼時候會用到：BOSS／組隊任務改用新 UUIDv7，不再沿用舊 UUID。
 -- Demo 資料庫已用舊 UUID seed 過，而 raid_targets.name 是唯一值，不先刪掉的話新 UUID 會撞名稱導致 seed 失敗。
 -- 目前沒有任何表參照 catalog.raid_targets，刪除不會影響其他資料；接著執行的 seed-catalog 會補回全部目標。
 

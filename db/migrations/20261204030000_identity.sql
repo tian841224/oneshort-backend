@@ -1,8 +1,8 @@
 -- 用途：建立 identity schema，放帳號、登入方式、遊戲角色、登入狀態（session）、封禁、
 -- PIN 錯誤節流與帳號合併確認 token，以及給其他模組顯示角色用的 character_profiles_v。
--- 什麼時候會用到：`oneshort migrate up` 建表；欄位與規則說明見 docs/design/02 §2。
+-- 什麼時候會用到：`oneshort migrate up` 建表。
 -- 時間欄位不設預設值，一律由程式以注入的 clock 寫入。
--- 約束命名規則：<資料表>_<欄位>_<pk|fk|uq|ck|ex|idx>（docs/framework/04 §5.4）。
+-- 約束命名規則：<資料表>_<欄位>_<pk|fk|uq|ck|ex|idx>。
 
 -- +goose Up
 CREATE SCHEMA identity;
@@ -154,7 +154,7 @@ CREATE TABLE identity.merge_intents (
     CONSTRAINT merge_intents_accounts_ck CHECK (source_account_id <> target_account_id)
 );
 
--- 公開 view：其他模組顯示角色時只能 JOIN 這個 view，不能直接讀上面的表（AGENTS.md 鐵則 3、9）。
+-- 公開 view：其他模組顯示角色時只能 JOIN 這個 view，不能直接讀上面的表。
 CREATE VIEW identity.character_profiles_v AS
     SELECT c.id, c.account_id, a.kind AS account_kind, c.name, c.code,
            c.job_class_id, c.level, c.is_primary, c.deleted_at

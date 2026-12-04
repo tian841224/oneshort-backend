@@ -1,7 +1,7 @@
 // Package app 是組裝層（composition root）：唯一知道所有模組的地方，負責把它們組起來。
 //
 // 用途：本檔案建立 Container，把平台元件（設定、log、資料庫、Redis、限流、監控）與各業務模組接在一起。
-// 組裝順序（docs/framework/03 §2.6）：平台元件 → 各模組 New → 各模組 Wire → 檢查 →
+// 組裝順序：平台元件 → 各模組 New → 各模組 Wire → 檢查 →
 // HTTP 伺服器／排程工作。
 package app
 

@@ -1,7 +1,6 @@
 # 用途：正式環境唯一的部署設定，在 AWS EC2 主機上用 docker compose 啟動整個後端。
 # 會啟動：oneshort 後端 + Redis。資料庫用 Supabase（DB_URL 指向它的 session pooler），
 # 所以這裡沒有資料庫容器。
-# 規則來源：docs/framework/09 §6、docs/framework/10 §3。
 #
 # 用法：
 #   ONESHORT_IMAGE=<registry>/oneshort-backend:<tag> \
@@ -51,7 +50,7 @@ services:
     command: ["all"]
     restart: unless-stopped
     # 只開在本機回環位址：由主機上的反向代理處理 HTTPS 後轉進來，
-    # 它是唯一受信任的代理（HTTP.TrustedProxyHops = 1，docs/framework/10 §5.1）。
+    # 它是唯一受信任的代理（HTTP.TrustedProxyHops = 1）。
     ports:
       - "127.0.0.1:8080:8080"
     stop_grace_period: 30s # 關閉時給 30 秒處理完進行中的請求

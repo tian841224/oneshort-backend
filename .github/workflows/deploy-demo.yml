@@ -1,11 +1,11 @@
 # 用途：把 demo 分支部署到 Demo 環境（Render 免費 Web Service + Supabase 免費專案）。
 # 什麼時候會跑：PR 合併進 demo 分支（push 到 demo）時自動跑；也可以在 Actions 頁面手動重跑。
-# 流程（docs/framework/10 §2.5）：
+# 流程：
 #   1. 用 GitHub Actions 對 Supabase 跑 `oneshort migrate up` 與 `oneshort seed-catalog`。Render 免費方案不能跑一次性工作或開 shell，
 #      所以 migration 只能從外面跑；而且要在新版程式上線前跑，否則 /readyz 會因版本不符回 503。
 #   2. 呼叫 Render 的 deploy hook，指定部署這次的 commit（Render 的自動部署要關掉，只靠這裡觸發）。
 #   3. 等 Demo 後端的 /readyz 回 200，確認部署成功。
-# 機密都放在 GitHub 的 `demo` environment，不寫在這個檔案裡（設定方式見 docs/framework/10 §2.5）。
+# 機密都放在 GitHub 的 `demo` environment，不寫在這個檔案裡。
 
 name: Deploy demo
 

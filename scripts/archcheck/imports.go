@@ -1,4 +1,4 @@
-// 用途：檢查套件之間的 import 規則（docs/framework/03 §1），例如模組之間只能透過對方的主套件溝通、
+// 用途：檢查套件之間的 import 規則，例如模組之間只能透過對方的主套件溝通、
 // 不能 import 對方的 sqlcgen；domain 子套件維持純淨；platform 不 import 業務模組；只有特定位置可以用 Gin。
 
 package main
@@ -77,7 +77,7 @@ func internalPkg(path, name string) bool {
 	return path == p || strings.HasPrefix(path, p+"/")
 }
 
-// checkImports 對所有直接 import 套用 docs/framework/03 §1 的依賴規則表。
+// checkImports 對所有直接 import 套用依賴規則表。
 func checkImports(pkgs []pkg) []string {
 	var v []string
 	for _, p := range pkgs {

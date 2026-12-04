@@ -11,12 +11,12 @@ import (
 	"strings"
 )
 
-// siteDomain 是前後端共用的網域（docs/framework/10 §5，2026-12-03 Tian 提供）。
+// siteDomain 是前後端共用的網域。
 // 各環境的子網域都以 oneshort- 開頭：Demo 前端 oneshort-demo、正式前端 oneshort。
 const siteDomain = "tian1224.com"
 
 // Environment 是依環境不同、但很少變動的設定。它放在公開的 repo 裡，
-// 所以絕不能放機密（docs/framework/09 §1.2）。每個欄位在三個環境都要有值。
+// 所以絕不能放機密。每個欄位在三個環境都要有值。
 type Environment struct {
 	DB   DBSettings
 	HTTP HTTPSettings
@@ -25,7 +25,7 @@ type Environment struct {
 
 // DBSettings 是 PostgreSQL 連線池的設定。
 type DBSettings struct {
-	// MaxConns 是每個程序的連線池大小；總連線數預算見 docs/framework/10 §3.4。
+	// MaxConns 是每個程序的連線池大小。
 	MaxConns int32
 }
 
@@ -34,7 +34,7 @@ type HTTPSettings struct {
 	// AllowedOrigins 是 CORS 與 Origin 檢查允許的前端網址（瀏覽器來源）。
 	AllowedOrigins []string
 	// TrustedProxyHops 是程式前面有幾層代理會在 X-Forwarded-For 加上位址；
-	// 0 代表直接連進來的 TCP 位址就是使用者（docs/framework/10 §5.1）。用來正確取得使用者 IP。
+	// 0 代表直接連進來的 TCP 位址就是使用者。用來正確取得使用者 IP。
 	TrustedProxyHops int
 }
 
@@ -62,8 +62,7 @@ var environments = map[Env]Environment{
 		Log: LogSettings{Level: slog.LevelInfo},
 	},
 	EnvProduction: {
-		// 依 Supabase 預設連線池大小 15 估算（docs/framework/10 §3.4）；
-		// 決定正式環境方案後要和該表一起更新。
+		// 依 Supabase 預設連線池大小 15 估算；調整正式環境方案時一併更新。
 		DB: DBSettings{MaxConns: 8},
 		HTTP: HTTPSettings{
 			AllowedOrigins:   []string{"https://oneshort." + siteDomain},

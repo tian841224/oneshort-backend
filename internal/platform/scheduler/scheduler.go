@@ -1,4 +1,4 @@
-// Package scheduler 在 worker 的 leader 上執行背景排程工作（docs/framework/06 §4）。
+// Package scheduler 在 worker 的 leader 上執行背景排程工作。
 //
 // 用途：定時要做的事（例如每天結算、清理過期資料）註冊成 Job，由這裡負責按時執行。
 //
@@ -28,7 +28,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/scheduler/sqlcgen"
 )
 
-// cron 觸發的重試規則（docs/framework/06 §4.2）。
+// cron 觸發的重試規則。
 const (
 	// RetryInterval 是 leader 重試 FAILED 或 PARTIAL 觸發的間隔，
 	// 也是 RUNNING 狀態多久沒動靜就視為被遺棄的時間。
@@ -53,7 +53,7 @@ func Partial(cause error) error { return fmt.Errorf("%w: %w", ErrPartial, cause)
 
 // Job 是一個排程工作。Every 與 Cron 必須剛好設定其中一個。
 type Job struct {
-	// Name 格式是 "<模組>.<kebab-case>"，而且必須列在 docs/framework/06 §4.3。
+	// Name 格式是 "<模組>.<kebab-case>"。
 	Name string
 	// Every 表示每隔固定時間執行一次（成為 leader 後馬上執行第一次）。
 	Every time.Duration

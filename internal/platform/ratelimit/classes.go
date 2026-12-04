@@ -1,4 +1,4 @@
-// 用途：限流類別表，是各類別數值的唯一定義（docs/framework/07 §6）。
+// 用途：限流類別表，是各類別數值的唯一定義。
 // 數值是程式常數，不做成環境變數；要調整就改這裡並走 review。
 
 package ratelimit
@@ -8,7 +8,7 @@ import "time"
 // Class 是限流類別。HTTP 路由在 httpx.Route.RateLimit 宣告；沒宣告時 GET 用 Query、其他用 Write。
 type Class string
 
-// HTTP 路由使用的限流類別（docs/framework/07 §6 的表）。
+// HTTP 路由使用的限流類別。
 const (
 	Query       Class = "query"        // 一般讀取
 	Write       Class = "write"        // 一般寫入

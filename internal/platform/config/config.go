@@ -1,4 +1,4 @@
-// Package config 負責在程式啟動時讀取並驗證所有設定（docs/framework/09 §1）。
+// Package config 負責在程式啟動時讀取並驗證所有設定。
 //
 // 用途：本檔案定義設定結構、從環境變數載入與驗證。依子指令載入不同範圍：
 // 只操作資料庫的指令用 LoadDB（DBConfig），長時間執行的服務用 Load（Config）。
@@ -18,11 +18,10 @@ import (
 	"github.com/caarlos0/env/v11"
 )
 
-// HTTPAddr 是所有程序監聽的位址（固定常數，docs/framework/09 §1.3）。
+// HTTPAddr 是所有程序監聽的位址。
 const HTTPAddr = ":8080"
 
-// Env 是部署環境（local、demo、production），也是每一筆 log 與監控指標的 `env` 標籤
-// （docs/framework/11 §2）。
+// Env 是部署環境（local、demo、production），也是每一筆 log 與監控指標的 `env` 標籤。
 type Env string
 
 // 三種部署環境。
@@ -35,11 +34,10 @@ const (
 // IsLocal 回報是否可以啟用只給開發者用的功能（/dev/* 端點）。
 func (e Env) IsLocal() bool { return e == EnvLocal }
 
-// UsesHTTPS 回報對外服務是否走 HTTPS；是的話會加上 Strict-Transport-Security 標頭
-// （docs/framework/07 §5.1）。
+// UsesHTTPS 回報對外服務是否走 HTTPS；是的話會加上 Strict-Transport-Security 標頭。
 func (e Env) UsesHTTPS() bool { return e != EnvLocal }
 
-// AllowsSeed 回報是否允許執行 `oneshort seed`（寫入示範資料，docs/framework/09 §1）。
+// AllowsSeed 回報是否允許執行 `oneshort seed`（寫入示範資料）。
 func (e Env) AllowsSeed() bool { return e == EnvLocal || e == EnvDemo }
 
 // DBConfig 是只操作資料庫的子指令（migrate、seed-catalog）需要的設定：
@@ -56,7 +54,7 @@ type DBConfig struct {
 type Config struct {
 	DBConfig
 
-	// 連線字串與機密（docs/framework/09 §1.1）。
+	// 連線字串與機密。
 	RedisURL           string `env:"REDIS_URL,required"`
 	MetricsBearerToken string `env:"METRICS_BEARER_TOKEN"`
 }
@@ -163,7 +161,7 @@ func validateRedisURL(raw string) error {
 // SlogLevel 回傳設定的 log 等級。
 func (c DBConfig) SlogLevel() slog.Level { return c.Environment.Log.Level }
 
-// LogValue 讓資料庫設定被寫進 log 時遮蔽連線字串（docs/framework/07 §7）。
+// LogValue 讓資料庫設定被寫進 log 時遮蔽連線字串。
 func (c DBConfig) LogValue() slog.Value {
 	return slog.GroupValue(
 		slog.String("app_env", string(c.AppEnv)),
@@ -179,7 +177,7 @@ func (c DBConfig) String() string { return c.LogValue().String() }
 // GoString 避免 %#v 印出連線字串。
 func (c DBConfig) GoString() string { return c.String() }
 
-// LogValue 讓設定被寫進 log 時遮蔽所有機密（docs/framework/07 §7）。
+// LogValue 讓設定被寫進 log 時遮蔽所有機密。
 func (c Config) LogValue() slog.Value {
 	return slog.GroupValue(
 		slog.String("app_env", string(c.AppEnv)),

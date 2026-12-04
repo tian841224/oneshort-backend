@@ -1,6 +1,6 @@
 -- 用途：`oneshort seed-catalog` 寫入參照資料用的 upsert，每張表一條批次 SQL。
 -- 每個欄位一個陣列參數再 unnest（sqlc 不支援多參數的 unnest）。
--- seed 只新增或更新、從不刪除（docs/catalog/README §6）。
+-- seed 只新增或更新、從不刪除。
 
 -- name: UpsertJobClasses :execrows
 INSERT INTO catalog.job_classes (id, name)

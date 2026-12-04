@@ -31,7 +31,7 @@ import (
 const EnvPostgresURL = "ONESHORT_TEST_POSTGRES_URL"
 
 // DefaultPostgresURL 是沒設 EnvPostgresURL 時的預設值：`make db-start` 或
-// deploy/compose.local.yaml 啟動的資料庫（docs/framework/08 §3）。
+// deploy/compose.local.yaml 啟動的資料庫。
 const DefaultPostgresURL = "postgres://oneshort:oneshort@localhost:54329/postgres?sslmode=disable"
 
 // NewDB 回傳一個全新資料庫的連線池，該資料庫已套用所有 migration。
@@ -80,7 +80,7 @@ func adminURL(t testing.TB) string {
 	defer cancel()
 	conn, err := pgx.Connect(ctx, u)
 	if err != nil {
-		t.Fatalf("testkit：連不上 PostgreSQL（%s 或本機預設值）；請執行 `make db-start`，見 docs/framework/08 §3：%v", EnvPostgresURL, err)
+		t.Fatalf("testkit：連不上 PostgreSQL（%s 或本機預設值）；請執行 `make db-start`：%v", EnvPostgresURL, err)
 	}
 	_ = conn.Close(ctx)
 	return u

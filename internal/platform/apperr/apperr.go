@@ -2,8 +2,8 @@
 //
 // 用途：本檔案定義 Error 型別與錯誤分類（Kind），Kind 決定回給前端的 HTTP 狀態碼。
 //
-// 規則（docs/framework/05 §5）：
-//   - 業務錯誤是 *Error，在各模組的 domain/errors.go 宣告一次後重複使用。
+// 規則：
+//   - 業務錯誤是 *Error，在各模組的 errors.go 宣告一次後重複使用。
 //   - 不是 *Error 的錯誤一律當成系統內部錯誤：前端只會看到 SYSTEM_INTERNAL_ERROR，
 //     真正原因只寫進 log。
 //   - 錯誤碼格式是「<範圍>_<原因>」（由 scripts/archcheck 檢查）。
