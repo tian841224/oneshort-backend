@@ -52,13 +52,13 @@
 
 ## 4. BOSS／組隊任務 ID 規則
 
-- `id` 是 UUIDv7，一律用 [raid-targets.md](raid-targets.md) 裡寫定的新 UUID，上線後不能改。舊系統的 UUID **不沿用**（Tian 2026-12-04 決定），只列在「舊 id」欄位當搬遷對照；名稱也改成現行名稱（例如「普通拉圖斯」改成「拉圖斯」）。
+- `id` 是 UUIDv7，一律用 [raid-targets.md](raid-targets.md) 裡寫定的新 UUID，上線後不能改。舊系統的 UUID **不沿用**（Tian 2026-12-04 決定），也不保留在文件裡；名稱也改成現行名稱（例如「普通拉圖斯」改成「拉圖斯」）。
 - 之後新增目標時，在 raid-targets.md 新增一列並用 `uuid.NewV7()` 產生新的 UUID，不重複使用已移除項目的 UUID。
 - `sort_order` 照 BOSS、組隊任務各自的列表順序，新項目接在最後。
 
 ## 5. 舊資料搬遷
 
-- 地圖、職業、目標的舊 id → 新 id 對照，都在各清單的「舊 id」欄位。舊隊伍、角色資料搬遷時依此轉換（[design/08](../design/08-intentional-changes-and-migration.md) 的 catalog 列）。
+- 地圖、職業的舊 id → 新 id 對照在各清單的「舊 id」欄位；BOSS／組隊任務不留舊 UUID，用 raid-targets.md 的「舊名稱」（沒有就用名稱）對照。舊隊伍、角色資料搬遷時依此轉換（[design/08](../design/08-intentional-changes-and-migration.md) 的 catalog 列）。
 - 舊資料指到**已移除**的地圖或目標（[maps-removed.md](maps-removed.md)、[raid-targets.md](raid-targets.md#舊資料有這次移除的項目)）時怎麼處理（清空目標、改成相近的新項目，或不搬遷該筆）**還沒決定**，做搬遷工具前要先跟 Tian 確認。
 
 ## 6. 維護流程
