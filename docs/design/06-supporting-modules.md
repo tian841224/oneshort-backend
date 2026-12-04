@@ -50,7 +50,7 @@ catalog 對其他模組的公開介面（`internal/catalog` 根套件）：
 | 問題回報 | `bug_reports(id, title, description, contact, status, developer_reply, reporter_account_id, created_at, updated_at)` | 公開提交（不需登入、限流）；公開列表最新 50 筆並遮蔽 reporter 與 contact；管理員更新狀態與回覆 |
 | Telegram 去重 | `telegram_updates(update_id, received_at)` | 取代 Redis 去重；保留 7 天 |
 
-- **封禁**：資料在 identity（`identity.bans`），moderation 透過 `identity.Bans` 介面操作；封禁生效時撤銷該帳號所有 session。
+- **封禁**：資料在 identity（`identity.bans`），moderation 透過 `identity.Bans` 介面操作；封禁生效時撤銷該帳號所有 session。解除封禁不刪資料，記錄解除時間與解除者（`lifted_at`、`lifted_by`）。
 - **強制關團／解散公會**：呼叫 `party.ForceClose`、`guild.ForceDisband`（傳入管理員帳號 ID），不自己寫別人的表。
 - **管理員判斷**：`Principal.IsAdmin` 來自 session 快取的帳號資料（每 30 秒內反映 DB 變更，權限變更時主動失效），不再相信 token 內容。
 - **管理儀表板統計**：`total_users` = `identity.CountMembers`（不含訪客）；`active_parties` = `party.CountActiveParties`（RECRUITING＋ACTIVE）。

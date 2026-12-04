@@ -250,3 +250,19 @@
 - **未完成／已知限制**：地圖沒有停用欄位，遊戲第一次移除地圖時再加（docs/catalog/README §6）；`seed-catalog` 和 `migrate` 一樣要求設定 `REDIS_URL`，雖然不會連線。
 - **做了哪些小型決定（已寫進文件）**：沒有其他模組依賴、沒有排程工作的模組不建 `Peers`／`Wire`／`Jobs`（framework/14）；app 單元測試的 fake 嵌入 `ports.Store` 介面、只實作用到的方法（framework/14）。
 - **下一步**：0.9 Demo 剩餘驗證；1.2 identity schema（會用到 `catalog.API.HasJobClass`）。
+
+## 2026-12-04 — 1.2 identity schema migration
+
+- **分支／PR**：`claude/project-thread-pvow74` → `develop`
+- **完成**：
+  - migration `20261204030000_identity.sql`：`identity` schema 的 `accounts`、`auth_identities`、`characters`、`sessions`、`bans`、`auth_throttles`、`merge_intents` 與公開 view `character_profiles_v`。帳號種類相關的規則（訪客沒有 PIN、不能是管理員等）、角色代碼格式與唯一、每帳號一個未刪除主角色、等級與名稱範圍、token 雜湊長度、session 到期不超過絕對上限，都寫成具名約束。
+  - `characters.job_class_id` 外鍵到 `catalog.job_classes`（`ON DELETE RESTRICT`）。
+  - `db/migrations/identity_integration_test.go`：27 個情境逐條確認約束會擋、邊界值能寫入、刪帳號的 cascade／SET NULL、view 欄位順序。
+  - sqlc 重新產生後，各模組的 `sqlcgen/models.go` 多了 identity 的型別（sqlc 依整個 schema 產生 models，屬正常）。
+- **測試結果**：`go run ./scripts/archcheck`、golangci-lint v2.15.0、`go test ./...`、`go test -race -tags integration ./...`（本機 PostgreSQL 16 + Redis）、`go build ./cmd/oneshort` 全數通過。
+- **未完成／已知限制**：「同一登入方式最多一筆有效封禁」依現在時間判斷，無法寫成約束，要在封禁的寫入用例中上鎖後檢查；`bans.reason` 的長度上限尚未規定，做封禁功能時再定。
+- **做了哪些小型決定（已寫進文件）**：
+  - Tian 確認（design/02 §2、design/01 附錄、design/06）：角色代碼只能大寫英數字 1–8 碼；角色名稱與訪客暱稱都是 1–20 字元；解除封禁保留紀錄（`lifted_at`、`lifted_by`）；職業用外鍵綁 catalog；`kernel/level` 移到 1.3。
+  - 一個帳號只能綁一個 Discord（`auth_identities_account_provider_uq`）；時間欄位不設資料庫預設值；只建外鍵與已知查詢需要的索引（design/02 §2）。
+  - 尚無 store 的 schema，約束測試放 `db/migrations/<schema>_integration_test.go`（framework/13 §6、framework/14）。
+- **下一步**：1.3 建立訪客 `POST /guest-sessions`（含 `platform/crypto`、`kernel/level`）。
