@@ -16,17 +16,19 @@
 
 | 表 | 主要欄位 | 約束 |
 |---|---|---|
-| `accounts` | `id`, `kind`, `is_admin`, `pin_hash`, `created_at`, `upgraded_at`, `guest_expired_at`, `merged_into` | `kind IN ('MEMBER','GUEST')`；訪客 `pin_hash` 必為 NULL |
-| `auth_identities` | `id`, `account_id`, `provider`, `subject`, `created_at` | `UNIQUE(provider, subject)` |
-| `characters` | `id`, `account_id`, `code`, `name`, `job_class_id`, `level`, `is_primary`, `created_at`, `updated_at`, `deleted_at` | `code` 一律存正規化後的值（見下方），部分唯一（`WHERE code IS NOT NULL`）；每帳號最多一個未刪除的主角色；`level` 1–200 |
-| `sessions` | `id`, `token_hash`, `account_id`, `current_character_id`, `created_at`, `last_seen_at`, `expires_at`, `absolute_expires_at`, `revoked_at`, `user_agent`, `ip` | `UNIQUE(token_hash)`；`account_id` `ON DELETE CASCADE` |
-| `bans` | `id`, `provider`, `subject`, `reason`, `banned_by`, `banned_until`, `created_at` | 一個 identity 最多一筆有效封禁；`banned_until` NULL = 永久 |
-| `auth_throttles` | `key`, `failures`, `window_started_at`, `locked_until` | PIN 錯誤節流（存 PostgreSQL，避免 Redis 清空就重置暴力破解計數） |
-| `merge_intents` | `token_hash`, `source_account_id`, `target_account_id`, `expires_at` | Discord 綁定衝突時的一次性合併確認 token |
+| `accounts` | `id`, `kind`, `is_admin`, `pin_hash`, `created_at`, `upgraded_at`, `guest_expired_at`, `merged_into` | `kind IN ('MEMBER','GUEST')`；訪客 `pin_hash` 必為 NULL、不能是管理員、沒有 `upgraded_at`；`guest_expired_at` 只有訪客有；`merged_into` 只有會員有、不能指向自己（被指向的帳號刪除時設 NULL） |
+| `auth_identities` | `id`, `account_id`, `provider`, `subject`, `created_at` | `UNIQUE(provider, subject)`；`UNIQUE(account_id, provider)`（一個帳號只綁一個 Discord）；`provider IN ('DISCORD')`；帳號刪除時 cascade |
+| `characters` | `id`, `account_id`, `code`, `name`, `job_class_id`, `level`, `is_primary`, `created_at`, `updated_at`, `deleted_at` | `code` 一律存正規化後的值（見下方），只能是大寫英數字 1–8 碼，部分唯一（`WHERE code IS NOT NULL`，含已刪除的角色）；`name` 1–20 字元（會員角色與訪客暱稱相同）；`job_class_id` 外鍵到 `catalog.job_classes`（`ON DELETE RESTRICT`）；每帳號最多一個未刪除的主角色；`level` 1–200；帳號刪除時 cascade |
+| `sessions` | `id`, `token_hash`, `account_id`, `current_character_id`, `created_at`, `last_seen_at`, `expires_at`, `absolute_expires_at`, `revoked_at`, `user_agent`, `ip` | `UNIQUE(token_hash)`，`token_hash` 固定 32 bytes；`account_id` `ON DELETE CASCADE`；`current_character_id` `ON DELETE SET NULL`；`expires_at <= absolute_expires_at`（訪客 `absolute_expires_at` 為 NULL）；`user_agent` 最多 512 字元（超過由程式截斷） |
+| `bans` | `id`, `provider`, `subject`, `reason`, `banned_by`, `banned_until`, `created_at`, `lifted_at`, `lifted_by` | 一個 identity 最多一筆有效封禁（「有效」取決於現在時間，無法寫成約束，由封禁交易上鎖後檢查）；`banned_until` NULL = 永久、有值時要晚於 `created_at`；解除封禁保留紀錄，寫入 `lifted_at`／`lifted_by`（2026-12-04 Tian 確認）；`banned_by`、`lifted_by` 指向的帳號刪除時設 NULL |
+| `auth_throttles` | `key`, `failures`, `window_started_at`, `locked_until` | PIN 錯誤節流（存 PostgreSQL，避免 Redis 清空就重置暴力破解計數）；`failures >= 0` |
+| `merge_intents` | `token_hash`, `source_account_id`, `target_account_id`, `expires_at` | Discord 綁定衝突時的一次性合併確認 token；`token_hash` 固定 32 bytes；來源與目標不能相同；任一方帳號刪除時 cascade |
 
 公開 view：`identity.character_profiles_v`（見 [01 §5](01-system-architecture.md#5-公開的唯讀-view跨模組讀取契約)）。
 
-**角色代碼正規化**（全系統唯一定義，`internal/identity/domain` 的 `NormalizeCode`）：去除前後空白 → 轉大寫（沿用舊系統「不分大小寫」的規則，不做全形半形轉換）。寫入、唯一索引、快速登入查詢、`/auth/quick-login/status`、PIN 節流的 key、舊資料匯入都只能用這個函式；資料庫另以 `CHECK (code = upper(btrim(code)))` 防止未正規化的值寫入。匯入前先以此規則檢查舊資料是否有撞號，有的話停下來問使用者。
+時間欄位不設資料庫預設值，一律由程式以注入的 clock 寫入。索引只建外鍵連帶刪除與已知查詢需要的（`characters.account_id`、`sessions.account_id`、`bans(provider, subject)`、`accounts.merged_into`），其他索引在寫對應查詢時再加。
+
+**角色代碼正規化**（全系統唯一定義，`internal/identity/domain` 的 `NormalizeCode`）：去除前後空白 → 轉大寫（沿用舊系統「不分大小寫」的規則，不做全形半形轉換）。寫入、唯一索引、快速登入查詢、`/auth/quick-login/status`、PIN 節流的 key、舊資料匯入都只能用這個函式；正規化後只能是大寫英數字、1–8 碼（2026-12-04 Tian 確認），其他字元或超過長度回驗證錯誤；資料庫另以 `CHECK (code ~ '^[A-Z0-9]{1,8}$')` 防止未正規化或不合規的值寫入。匯入前先以此規則檢查舊資料是否有撞號，有的話停下來問使用者。
 
 ## 3. Session
 

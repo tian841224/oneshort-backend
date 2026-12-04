@@ -69,6 +69,7 @@ Go 套件的第一個檔案寫在 `// Package xxx ...` doc comment 裡；同套�
 - 約束與索引命名：`<表>_<欄位或用途>_<後綴>`，後綴表與範例見 [04 §5.4](04-data-and-transactions.md#54-用約束取代程式檢查)。每個約束都要具名（archcheck 檢查）。
 - 一個 Phase 新增的 schema 放在該 Phase 自己的 migration，**不修改**已合併的 baseline。
 - platform 元件需要 SQL 時也用 sqlc：查詢放 `db/queries/platform/<主題>.sql`，`sqlc.yaml` 加一個區塊輸出到 `internal/platform/<元件>/sqlcgen`（範例：scheduler 的 `job_runs.sql`）。不在 platform 程式中寫 SQL 字串，`internal/testkit` 與 migration 測試除外。
+- 只建資料表、還沒有 store 的 schema，約束的整合測試放 `db/migrations/<schema>_integration_test.go`：每個情境在一個最後 rollback 的交易內寫入違規資料，用 `db.Is…Violation(err, "約束名")` 確認是被哪個約束擋下（參照 `db/migrations/identity_integration_test.go`）。
 
 ## 7. 日誌
 
