@@ -20,6 +20,12 @@
 | 排程工作的定義與測試 | `internal/platform/scheduler/scheduler_test.go`、`scheduler_integration_test.go` | 真正的業務工作從 Phase 1 開始放在 `internal/<模組>/jobs.go` |
 | 單元測試（表格驅動、錯誤碼比對） | `internal/platform/config/config_test.go`、`internal/platform/httpx/clientip_test.go`；領域規則：`internal/catalog/catalog_test.go` | 純函式與驗證測試，不需資料庫 |
 | 整合測試（真資料庫、用例層）（0.4） | `internal/catalog/catalog_integration_test.go` | `testkit.NewDB(t)` |
+| 寫入用例（八步驟、交易外準備 ID 與 token、約束違反轉成業務錯誤）（1.3） | `internal/identity/guest.go` | 沒有既有資料要上鎖時第 1–3 步省略；外鍵違反轉成欄位錯誤；不發事件時省略第 7 步 |
+| `policy.go` 與角色表格測試（1.3） | `internal/identity/policy.go`、`domain_test.go` 的 `TestCanCreateGuest` | 匿名、訪客、會員、管理員 |
+| 輸入值的業務規則（純函式、欄位錯誤）（1.3） | `internal/identity/domain.go` | 長度以原始輸入計、trim 後保存 |
+| 用例整合測試（成功、資格失敗、驗證失敗、失敗不留資料、並發互不影響）（1.3） | `internal/identity/guest_integration_test.go` | `testkit.RunConcurrently` |
+| HTTP 寫入端點測試（cookie 屬性、回應標頭、IP 限流）（1.3） | `internal/app/identity_integration_test.go` | 每次請求用不同 `X-Forwarded-For` |
+| token 產生與雜湊（1.3） | `internal/platform/crypto/token.go` | 資料庫只存 SHA-256 |
 | HTTP 端到端測試（完整組裝） | `internal/app/app_integration_test.go`；模組 API 的範例：`internal/app/catalog_integration_test.go` | 驗證狀態碼、header、回應 JSON、錯誤碼 |
 | 交易行為的測試 | `internal/platform/db/tx_integration_test.go` | |
 | Gin 中介層、路由存取等級、請求綁定的測試 | `internal/platform/httpx/httpx_test.go` | |
@@ -31,13 +37,13 @@
 
 | 模式 | 由哪個項目提供 |
 |---|---|
-| 寫入用例的八步驟（上鎖、重讀、policy、domain 方法、`events.go`、outbox） | Phase 1 項目 1.3 |
-| 有不變量的聚合（不匯出欄位、`Rehydrate`、`Snapshot`、`PullEvents`） | Phase 1 項目 1.3 |
-| `policy.go` 與角色表格測試 | Phase 1 項目 1.3 |
-| 並發測試（`RunConcurrently` + 唯一約束） | Phase 1 項目 1.3 |
+| 寫入用例的上鎖與重讀（第 1–3 步） | Phase 1 項目 1.5（原地升級） |
+| `events.go` 與 outbox（第 7 步） | Phase 2 第一個發事件的項目 |
+| 有不變量的聚合（不匯出欄位、`Rehydrate`、`Snapshot`、`PullEvents`；依 framework/03 §1.1 判斷是否拆 `domain/`） | 第一個有狀態轉換的項目（預計 1.5） |
+| 並發測試（`RunConcurrently` + 唯一約束擋下競爭） | Phase 1 項目 1.5（角色代碼註冊） |
 | PATCH 三態（`opt.Optional` + `httpx.OptionalFrom`） | Phase 1 項目 1.6 |
 | keyset 分頁（`page.Request` / `page.Build`） | Phase 2 項目 2.4（通知列表） |
-| 帶 `db.Tx` 的跨模組 `Lock…` 方法 | Phase 1 項目 1.3 起（`identity.LockCharacterForAction`） |
+| 帶 `db.Tx` 的跨模組 `Lock…` 方法 | 第一個呼叫端出現時（`identity.LockCharacterForAction`） |
 | 模組的 `jobs.go` 與分批 `FOR UPDATE SKIP LOCKED` | Phase 1 項目 1.9 |
 | 外部服務轉接與 `fake.go` | Phase 1 項目 1.7（Discord） |
 | 即時事件與 `subscription.revoked` | Phase 2 |

@@ -25,6 +25,7 @@ const (
 	KindUnauthenticated
 	KindForbidden
 	KindNotFound
+	KindConflict
 	KindMethodNotAllowed
 	KindTooLarge
 	KindRateLimited
@@ -41,6 +42,8 @@ func (k Kind) HTTPStatus() int {
 		return http.StatusForbidden
 	case KindNotFound:
 		return http.StatusNotFound
+	case KindConflict:
+		return http.StatusConflict
 	case KindMethodNotAllowed:
 		return http.StatusMethodNotAllowed
 	case KindTooLarge:
@@ -105,12 +108,13 @@ func (e *Error) WithFields(fields ...FieldError) *Error {
 // newErr 建立指定分類、錯誤碼與訊息的 *Error。
 func newErr(kind Kind, code, msg string) *Error { return &Error{Kind: kind, Code: code, Message: msg} }
 
-// 建構函式，依分類建立錯誤。只能在 domain/errors.go 與 platform 套件中使用。
+// 建構函式，依分類建立錯誤。只能在業務模組的 errors.go、domain/errors.go 與 platform 套件中使用。
 
 func Invalid(code, msg string) *Error         { return newErr(KindInvalid, code, msg) }
 func Unauthenticated(code, msg string) *Error { return newErr(KindUnauthenticated, code, msg) }
 func Forbidden(code, msg string) *Error       { return newErr(KindForbidden, code, msg) }
 func NotFound(code, msg string) *Error        { return newErr(KindNotFound, code, msg) }
+func Conflict(code, msg string) *Error        { return newErr(KindConflict, code, msg) }
 func TooLarge(code, msg string) *Error        { return newErr(KindTooLarge, code, msg) }
 
 // As 從錯誤鏈中取出 *Error。

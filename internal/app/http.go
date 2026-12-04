@@ -7,6 +7,7 @@ package app
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -23,7 +24,7 @@ const MaxBodyBytes = 1 << 20
 
 // APIRoutes 回傳要掛載到 APIPrefix 下的所有 HTTP 路由。
 func (c *Container) APIRoutes() []httpx.Route {
-	return c.Catalog.Routes()
+	return slices.Concat(c.Catalog.Routes(), c.Identity.Routes())
 }
 
 // HTTPHandler 組出 Gin engine：middleware、API 路由與基礎設施路由。
