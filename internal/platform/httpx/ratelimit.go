@@ -5,9 +5,7 @@ package httpx
 
 import (
 	"context"
-	"math"
 	"net/http"
-	"strconv"
 
 	"github.com/gin-gonic/gin"
 
@@ -42,8 +40,7 @@ func rateLimit(class ratelimit.Class, opts MountOptions) gin.HandlerFunc {
 			return
 		}
 		if !d.Allowed {
-			c.Header("Retry-After", strconv.Itoa(retryAfterSeconds(d)))
-			opts.Errors.Abort(c, apperr.ErrRateLimited)
+			opts.Errors.Abort(c, apperr.ErrRateLimited.WithRetryAfter(d.RetryAfter))
 			return
 		}
 		c.Next()
@@ -56,9 +53,4 @@ func rateLimitSubject(r *http.Request, class ratelimit.Class, trustedProxyHops i
 		return "a:" + p.AccountID.String()
 	}
 	return "ip:" + ClientKey(ClientIP(r, trustedProxyHops))
-}
-
-// retryAfterSeconds 把等待時間無條件進位成整數秒，至少 1 秒。
-func retryAfterSeconds(d ratelimit.Decision) int {
-	return max(1, int(math.Ceil(d.RetryAfter.Seconds())))
 }

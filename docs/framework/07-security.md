@@ -113,7 +113,7 @@ func From(ctx context.Context) Principal
 
 | 機密 | 來源 | 用途 |
 |---|---|---|
-| `PIN_PEPPER` | 環境變數／secret manager | PIN bcrypt pepper（與舊系統相同以便搬遷） |
+| `PIN_PEPPER` | 環境變數／secret manager | PIN HMAC-SHA256 + bcrypt 的伺服器端 pepper |
 | `PARTY_PASSWORD_KEYS` | 同上，`<keyId>:<base64>` 逗號分隔，第一把用於加密 | 隊伍密碼 AES-GCM；支援輪替 |
 | `DISCORD_CLIENT_SECRET` | 同上 | OAuth |
 | `TELEGRAM_BOT_TOKEN`、`TELEGRAM_WEBHOOK_SECRET` | 同上 | Telegram |

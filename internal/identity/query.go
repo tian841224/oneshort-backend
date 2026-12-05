@@ -1,5 +1,5 @@
 // 用途：identity 的唯讀查詢。GetMe 給 `GET /me` 使用，從資料庫即時讀取（不經 session 快取），
-// 讓角色、登入方式與期限的變更立即反映。
+// 讓角色、登入方式與期限的變更立即反映；GetQuickLoginStatus 查詢角色代碼的快速登入狀態。
 
 package identity
 
@@ -70,4 +70,31 @@ func (m *Module) GetMe(ctx context.Context, p principal.Principal) (Me, error) {
 		}
 	}
 	return me, nil
+}
+
+// QuickLoginStatusResult 是角色代碼的快速登入狀態查詢結果。
+type QuickLoginStatusResult struct {
+	Code   string
+	Status QuickLoginStatus
+}
+
+// GetQuickLoginStatus 正規化 rawCode 後查詢代碼狀態：
+// 未被使用回 AVAILABLE、所屬帳號有設定 PIN 回 REQUIRES_PIN、僅綁定 Discord 回 DISCORD_ONLY。
+// 不揭露該角色是否已被軟刪除。
+func (m *Module) GetQuickLoginStatus(ctx context.Context, rawCode string) (QuickLoginStatusResult, error) {
+	code, err := NormalizeCode(rawCode)
+	if err != nil {
+		return QuickLoginStatusResult{}, err
+	}
+	hasPIN, err := sqlcgen.New(m.pool).FindQuickLoginStatus(ctx, &code)
+	if db.IsNoRows(err) {
+		return QuickLoginStatusResult{Code: code, Status: QuickLoginStatusAvailable}, nil
+	}
+	if err != nil {
+		return QuickLoginStatusResult{}, fmt.Errorf("identity.GetQuickLoginStatus: %w", err)
+	}
+	if hasPIN {
+		return QuickLoginStatusResult{Code: code, Status: QuickLoginStatusRequiresPIN}, nil
+	}
+	return QuickLoginStatusResult{Code: code, Status: QuickLoginStatusDiscordOnly}, nil
 }

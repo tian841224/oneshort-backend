@@ -94,3 +94,95 @@ func TestTruncateUserAgent(t *testing.T) {
 	long := strings.Repeat("瀏", maxUserAgent+10)
 	require.Equal(t, maxUserAgent, len([]rune(*truncateUserAgent(long))))
 }
+
+func TestNormalizeCode_AcceptsAndNormalizes(t *testing.T) {
+	cases := map[string]string{
+		"1":          "1",
+		"a":          "A",
+		"ab12":       "AB12",
+		"  ab12cd  ": "AB12CD",
+		"AbCdEf12":   "ABCDEF12",
+	}
+	for raw, want := range cases {
+		t.Run(raw, func(t *testing.T) {
+			got, err := NormalizeCode(raw)
+			require.NoError(t, err)
+			require.Equal(t, want, got)
+		})
+	}
+}
+
+func TestNormalizeCode_RejectsInvalid(t *testing.T) {
+	for name, raw := range map[string]string{
+		"empty":           "",
+		"blank":           "   ",
+		"too long":        "ABCDEFGHI",
+		"fullwidth latin": "ＡＢＣＤ",
+		"fullwidth digit": "１２３４",
+		"hyphen":          "AB-12",
+		"inner space":     "AB 12",
+		"long s":          "ſ123",
+		"kelvin sign":     "K123",
+		"non ascii":       "阿明",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := NormalizeCode(raw)
+			testkit.RequireCode(t, err, ErrCodeInvalid.Code)
+			ae, _ := apperr.As(err)
+			require.Len(t, ae.Fields, 1)
+			require.Equal(t, "code", ae.Fields[0].Field)
+		})
+	}
+}
+
+func TestValidatePIN(t *testing.T) {
+	for _, valid := range []string{"0000", "1234", "12345", "999999"} {
+		require.NoError(t, validatePIN(valid), valid)
+	}
+	for name, bad := range map[string]string{
+		"empty":     "",
+		"too short": "123",
+		"too long":  "1234567",
+		"spaces":    " 1234",
+		"letters":   "12ab",
+		"fullwidth": "１２３４",
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := validatePIN(bad)
+			testkit.RequireCode(t, err, ErrPINInvalid.Code)
+			ae, _ := apperr.As(err)
+			require.Len(t, ae.Fields, 1)
+			require.Equal(t, "pin", ae.Fields[0].Field)
+		})
+	}
+}
+
+func TestValidateRequiredProfile_CollectsMissingAndInvalidFields(t *testing.T) {
+	_, err := validateRequiredProfile(nil, nil, nil)
+	testkit.RequireCode(t, err, ErrProfileInvalid.Code)
+	ae, _ := apperr.As(err)
+	require.Len(t, ae.Fields, 3)
+
+	name := "阿明"
+	job := int16(-1)
+	lvl := 201
+	_, err = validateRequiredProfile(&name, &job, &lvl)
+	testkit.RequireCode(t, err, ErrProfileInvalid.Code)
+	ae, _ = apperr.As(err)
+	require.Len(t, ae.Fields, 2)
+}
+
+func TestQuickLoginPolicies(t *testing.T) {
+	require.NoError(t, canLoginWithPIN(true))
+	testkit.RequireCode(t, canLoginWithPIN(false), ErrDiscordOnly.Code)
+
+	require.NoError(t, canUseAccountForLogin(false))
+	testkit.RequireCode(t, canUseAccountForLogin(true), ErrAccountBanned.Code)
+
+	require.NoError(t, canLoginWithCharacter(false))
+	testkit.RequireCode(t, canLoginWithCharacter(true), ErrCharacterUnavailable.Code)
+
+	require.True(t, canUpgradeGuestAccount(principal.KindGuest, false))
+	require.False(t, canUpgradeGuestAccount(principal.KindGuest, true))
+	require.False(t, canUpgradeGuestAccount(principal.KindMember, false))
+}

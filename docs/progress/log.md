@@ -350,3 +350,19 @@
 - 未完成／已知限制：格式正確的隨機 token 打已存在的路由仍會在限流前查一次唯一索引（design/02 §3）。
 - 做了哪些小型決定（已寫進文件）：處理順序寫進 framework/07 §6 與 design/01 §7。
 - 下一步：開 1.4 的 PR（含 catalog 列舉、CORS、本項三個額外 commit），之後進行 1.5 快速登入。
+
+## 2026-12-06 — 1.5 快速登入
+
+- **分支／PR**：`feat/1.5-quick-login` → `develop`，尚未開 PR。
+- **完成**：
+  - 平台元件：`platform/apperr` 新增 `RateLimited`、`RetryAfter`／`WithRetryAfter`；`platform/httpx` 由 `ErrorWriter` 統一輸出 `Retry-After`，並修正 `SetSessionCookie` 覆寫同一回應先前延展的 `oneshort_session` cookie 避免重複 `Set-Cookie`；`platform/crypto` 新增 `HashPIN`／`VerifyPIN`（`HMAC-SHA256(pepper, pin)` 轉 base64url 後接 `bcrypt`）；`platform/config` 新增必填 `PIN_PEPPER`（僅限完整服務 `Config`）與遮蔽輸出；`platform/observability` 新增 `identity_pin_failures_total` 與 `identity_pin_throttled_total{layer}`。
+  - `internal/identity` 與 `db/queries/identity/quick_login.sql`：實作 `NormalizeCode`、`validatePIN`、`GetQuickLoginStatus`（`GET /api/v3/auth/quick-login/status`）與單一交易寫入用例 `QuickLogin`（`POST /api/v3/auth/quick-login`），涵蓋註冊、訪客原地升級（覆蓋資料、補代碼、撤銷舊訪客 session 防 session fixation）、登入／切換帳號、訪客合併（先刪除訪客帳號與撤銷訪客 session）、封禁檢查（命中時撤銷該帳號全部 session 並留存安全 warn log），以及 `auth_throttles` 三層 PIN 錯誤節流（`src_acct`、`src`、`global` 警戒）。
+  - 補齊平台與 `identity` 單元測試（PIN 雜湊、正規化、policy、三層節流純函式）、整合測試（`internal/identity/quick_login_integration_test.go`）與 HTTP 端到端測試（`internal/app/identity_integration_test.go`）；同步更新 `design/02`、`design/08`、`framework/07`、`09`、`14`、`.env.example` 與 `roadmap`。
+  - **影響前端契約**：新增 `GET /api/v3/auth/quick-login/status?code=`（200 `{code, status}`，其中 `status` 為 `AVAILABLE`｜`REQUIRES_PIN`｜`DISCORD_ONLY`）與 `POST /api/v3/auth/quick-login`（request `{code, pin, name?, job_class_id?, level?}`；200 `{account{id,kind,is_admin}, character{id,code,name,job_class_id,level}, guest_merge: null | {claimed,skipped,warnings}}`、設定 90 天會員 session cookie 與 `X-Oneshort-Session: changed`；錯誤碼 `IDENTITY_CODE_INVALID`、`IDENTITY_PIN_INVALID`、`IDENTITY_PROFILE_INVALID`、`IDENTITY_CODE_TAKEN`、`IDENTITY_DISCORD_ONLY`、`IDENTITY_INVALID_CREDENTIALS`、`IDENTITY_TOO_MANY_ATTEMPTS`、`IDENTITY_ACCOUNT_BANNED`、`IDENTITY_CHARACTER_UNAVAILABLE`）。
+- **測試結果**：`go test -count=1 ./...` 單元測試全數通過、`go test -run=^$ -tags integration ./...` 與 `go vet -tags integration ./...` 編譯／檢查通過、`go run ./scripts/archcheck` 通過、`go build ./cmd/oneshort` 通過；`golangci-lint`（v2.15.0，以 `GOTOOLCHAIN=go1.27.4` 執行）除 Windows CRLF 既有檔 `1:1` 格式差異外 0 項程式碼 lint 問題，新增檔案通過 `gofumpt -d`。本機未啟動 Docker／PostgreSQL／Redis（且 `CGO_ENABLED=0`），實際資料庫與 Redis 整合測試（含 `-race`）與 `make check` 須於有資料庫／Docker 的本機環境或 CI 補跑。
+- **未完成／已知限制**：
+  - `QuickLogin` 訪客合併目前僅處理 `identity` 本身資料（刪除訪客帳號與撤銷 session，`guest_merge` 回傳空陣列）；`party`、`messaging`、`moderation` 的合併鉤子於對應階段補上。
+  - Windows 本機無 `make`、Docker Desktop 未啟動，整合測試尚未實跑。
+- **做了哪些小型決定（已寫進文件）**：
+  - 2026-12-06 Tian 確認：PIN 雜湊不需沿用舊系統格式（改採 `HMAC-SHA256(PIN_PEPPER, pin)` + `bcrypt`）；`/auth/quick-login/status` 的 `status` 採全大寫（`AVAILABLE`／`REQUIRES_PIN`／`DISCORD_ONLY`），且不揭露角色是否已軟刪除，實際登入驗證 PIN 通過後才回 `IDENTITY_CHARACTER_UNAVAILABLE`（design/02 §4.2、design/08 §2）。
+- **下一步**：開 1.5 的 PR（CI 驗證整合測試與 `-race`），之後進行 1.6 角色（`/me/characters`、`PATCH /me/session`、`PUT /me/pin`）。

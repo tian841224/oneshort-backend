@@ -25,6 +25,8 @@ const (
 	guestSessionWindow = 24 * time.Hour
 	// memberSessionWindow 是會員的滑動期限：最後活動 + 30 天，不超過 absolute_expires_at。
 	memberSessionWindow = 30 * 24 * time.Hour
+	// memberSessionAbsoluteMax 是會員 session 的絕對上限：建立後 90 天。
+	memberSessionAbsoluteMax = 90 * 24 * time.Hour
 	// guestCookieMaxAge 是訪客 cookie 的期限；會員 cookie 設到 absolute_expires_at。
 	guestCookieMaxAge = 30 * 24 * time.Hour
 	// touchInterval：last_seen_at 距今超過這個時間才寫入資料庫，實際到期最多比理論值早這麼久。
@@ -160,13 +162,24 @@ func (m *Module) Logout(ctx context.Context, token string) error {
 		return err
 	}
 	if revoked != uuid.Nil {
-		m.ForgetSession(revoked)
+		m.forgetAndBroadcastRevoked(ctx, []uuid.UUID{revoked})
+	}
+	return nil
+}
+
+// forgetAndBroadcastRevoked 清掉本實例對指定 session 的快取並廣播給其他實例；
+// 廣播失敗只記 log，其他實例最晚在快取 TTL 後拒絕舊 token。
+func (m *Module) forgetAndBroadcastRevoked(ctx context.Context, sessionIDs []uuid.UUID) {
+	for _, id := range sessionIDs {
+		m.ForgetSession(id)
+		if m.broadcaster == nil {
+			continue
+		}
 		// 客戶端在 commit 後斷線不該讓廣播失敗
-		if err := m.broadcaster.PublishSessionRevoked(context.WithoutCancel(ctx), revoked); err != nil {
+		if err := m.broadcaster.PublishSessionRevoked(context.WithoutCancel(ctx), id); err != nil {
 			m.logger.WarnContext(ctx, "廣播 session 撤銷失敗，其他實例將在快取過期後生效", slog.Any("error", err))
 		}
 	}
-	return nil
 }
 
 // ForgetSession 丟掉本實例對 sessionID 的快取，下一次請求會重新讀取資料庫。

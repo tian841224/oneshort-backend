@@ -86,6 +86,8 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		Clock:            p.Clock,
 		Logger:           p.Logger,
 		Sessions:         c.Control,
+		PINMetrics:       p.Metrics,
+		PINPepper:        p.Config.PINPepper,
 		TrustedProxyHops: p.Config.Environment.HTTP.TrustedProxyHops,
 	})
 	c.Resolver = c.Identity

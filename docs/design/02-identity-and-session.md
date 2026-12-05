@@ -73,6 +73,8 @@
 
 ### 4.2 快速登入（`POST /api/v3/auth/quick-login`：角色代碼 + PIN）
 
+- `GET /api/v3/auth/quick-login/status?code=...`：正規化角色代碼後回傳 `{code, status}`，其中 `status` 為全大寫列舉 `AVAILABLE`、`REQUIRES_PIN` 或 `DISCORD_ONLY`。查詢**不揭露**角色是否已軟刪除（照所屬帳號是否設定 PIN 回傳 `REQUIRES_PIN`／`DISCORD_ONLY`，實際登入驗證 PIN 通過後才回 `IDENTITY_CHARACTER_UNAVAILABLE`）。
+
 | 代碼狀態 | 呼叫者目前是訪客 | 呼叫者沒有 session |
 |---|---|---|
 | 代碼不存在 | **原地升級**（§5.2） | 建立新會員帳號 + 主角色 |
@@ -82,9 +84,10 @@
 補充規則：
 - **已登入的會員再走快速登入**（已確認 Q7）：視為切換帳號。撤銷目前的會員 session，再照上表「呼叫者沒有 session」那一欄處理；兩個帳號的資料不合併（要合併走 §4.5 的綁定流程）。Discord 登入同樣適用。
 - **代碼不存在時的角色資料**：請求必須帶暱稱、職業、等級（沿用[附錄](#附錄帳號與登入業務規則) §2 的驗證）。建立新帳號時用這些值建立主角色；**原地升級時用這些值覆蓋訪客角色**，再補上角色代碼（訪客在建立時填的值不保留）。
-- **代碼存在時的目前角色**（已確認）：目前角色 = 該代碼對應的角色，**帳號的主角色不變**。該角色已軟刪除時回 `IDENTITY_CHARACTER_UNAVAILABLE`。
+- **代碼存在時的目前角色**（已確認）：目前角色 = 該代碼對應的角色，**帳號的主角色不變**。該角色已軟刪除時，於 PIN 驗證通過且未被封禁後回 `IDENTITY_CHARACTER_UNAVAILABLE`。
+- **錯誤碼**：代碼不合法回 `IDENTITY_CODE_INVALID`；PIN 格式不正確回 `IDENTITY_PIN_INVALID`；並發註冊撞號回 `IDENTITY_CODE_TAKEN`；帳號僅綁定 Discord 回 `IDENTITY_DISCORD_ONLY`；PIN 不正確回 `IDENTITY_INVALID_CREDENTIALS`；被封禁回 `IDENTITY_ACCOUNT_BANNED`；觸發節流回 `IDENTITY_TOO_MANY_ATTEMPTS`。
 
-PIN：bcrypt + pepper（`PIN_PEPPER`），沿用舊系統雜湊格式以便資料搬遷。PIN 規則（4～6 位數字）沿用[附錄](#附錄帳號與登入業務規則)。
+PIN：先以伺服器端 pepper（`PIN_PEPPER`）計算 `HMAC-SHA256(pepper, pin)` 轉成 base64url（無填充），再以 `bcrypt`（`DefaultCost`）雜湊儲存（2026-12-06 Tian 確認不需要沿用舊系統雜湊格式）。PIN 規則（4～6 位數字）沿用[附錄](#附錄帳號與登入業務規則)。
 
 #### PIN 錯誤節流（刻意變更 C48，2026-12-02 Tian 確認）
 

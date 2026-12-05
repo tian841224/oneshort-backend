@@ -12,6 +12,7 @@ package apperr
 import (
 	"errors"
 	"net/http"
+	"time"
 )
 
 // Kind 是錯誤的分類，決定 HTTP 狀態碼。
@@ -64,11 +65,12 @@ type FieldError struct {
 
 // Error 是應用程式錯誤。值建立後不要修改：With* 方法都會回傳新的副本。
 type Error struct {
-	Kind    Kind
-	Code    string
-	Message string // 給使用者看的訊息，台灣繁體中文；不能包含內部細節
-	Fields  []FieldError
-	Cause   error // 內部原因；只寫進 log，絕不回傳給前端
+	Kind       Kind
+	Code       string
+	Message    string // 給使用者看的訊息，台灣繁體中文；不能包含內部細節
+	Fields     []FieldError
+	RetryAfter time.Duration // 429 或 503 時寫進 Retry-After 標頭的等待時間
+	Cause      error         // 內部原因；只寫進 log，絕不回傳給前端
 }
 
 // Error 實作 error 介面，回傳「錯誤碼: 訊息[: 原因]」。
@@ -105,6 +107,13 @@ func (e *Error) WithFields(fields ...FieldError) *Error {
 	return &c
 }
 
+// WithRetryAfter 回傳帶有 Retry-After 等待時間的副本。
+func (e *Error) WithRetryAfter(d time.Duration) *Error {
+	c := *e
+	c.RetryAfter = d
+	return &c
+}
+
 // newErr 建立指定分類、錯誤碼與訊息的 *Error。
 func newErr(kind Kind, code, msg string) *Error { return &Error{Kind: kind, Code: code, Message: msg} }
 
@@ -116,6 +125,7 @@ func Forbidden(code, msg string) *Error       { return newErr(KindForbidden, cod
 func NotFound(code, msg string) *Error        { return newErr(KindNotFound, code, msg) }
 func Conflict(code, msg string) *Error        { return newErr(KindConflict, code, msg) }
 func TooLarge(code, msg string) *Error        { return newErr(KindTooLarge, code, msg) }
+func RateLimited(code, msg string) *Error     { return newErr(KindRateLimited, code, msg) }
 
 // As 從錯誤鏈中取出 *Error。
 func As(err error) (*Error, bool) {

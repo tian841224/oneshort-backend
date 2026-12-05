@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -258,6 +259,17 @@ func TestErrorWriter_HidesInternalErrors(t *testing.T) {
 	require.Equal(t, http.StatusInternalServerError, rec.Code)
 	require.Equal(t, apperr.CodeSystemInternalError, p.Code)
 	require.NotContains(t, rec.Body.String(), "secret")
+}
+
+func TestErrorWriter_WritesRetryAfterHeader(t *testing.T) {
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/x", nil)
+
+	httpx.ErrorWriter{Logger: quiet}.Write(rec, req, apperr.RateLimited("IDENTITY_TOO_MANY_ATTEMPTS", "嘗試次數過多").WithRetryAfter(1250*time.Millisecond))
+
+	require.Equal(t, http.StatusTooManyRequests, rec.Code)
+	require.Equal(t, "2", rec.Header().Get("Retry-After"))
+	require.Equal(t, "IDENTITY_TOO_MANY_ATTEMPTS", decodeProblem(t, rec).Code)
 }
 
 func TestRecover_ReturnsProblemOnPanic(t *testing.T) {

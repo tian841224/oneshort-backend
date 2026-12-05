@@ -21,13 +21,22 @@ type SessionBroadcaster interface {
 	PublishSessionRevoked(ctx context.Context, sessionID uuid.UUID) error
 }
 
-// Deps 是 identity 需要的平台元件，全部必填。
+// PINObserver 記錄快速登入 PIN 驗證失敗與節流事件的監控指標。
+type PINObserver interface {
+	ObservePINFailure()
+	ObservePINThrottled(layer string)
+}
+
+// Deps 是 identity 需要的平台元件，全部必填（PINMetrics 可省略）。
 type Deps struct {
-	Pool     db.Querier
-	Tx       db.TxRunner
-	Clock    clock.Clock
-	Logger   *slog.Logger
-	Sessions SessionBroadcaster
+	Pool       db.Querier
+	Tx         db.TxRunner
+	Clock      clock.Clock
+	Logger     *slog.Logger
+	Sessions   SessionBroadcaster
+	PINMetrics PINObserver
+	// PINPepper 是快速登入 PIN 雜湊用的伺服器端 pepper。
+	PINPepper string
 	// TrustedProxyHops 用來取得來源 IP 記在 session 上（環境設定 HTTP.TrustedProxyHops）。
 	TrustedProxyHops int
 }
@@ -39,6 +48,8 @@ type Module struct {
 	clock            clock.Clock
 	logger           *slog.Logger
 	broadcaster      SessionBroadcaster
+	pinMetrics       PINObserver
+	pinPepper        string
 	sessions         *sessionCache
 	trustedProxyHops int
 }
@@ -51,6 +62,8 @@ func New(d Deps) *Module {
 		clock:            d.Clock,
 		logger:           d.Logger.With(slog.String("module", "identity")),
 		broadcaster:      d.Sessions,
+		pinMetrics:       d.PINMetrics,
+		pinPepper:        d.PINPepper,
 		sessions:         newSessionCache(sessionCacheCapacity, sessionCacheTTL),
 		trustedProxyHops: d.TrustedProxyHops,
 	}

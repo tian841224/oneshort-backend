@@ -46,6 +46,7 @@ func newContainer(t *testing.T) *app.Container {
 			},
 		},
 		RedisURL:           "redis://unused@localhost/0",
+		PINPepper:          "test-pin-pepper",
 		MetricsBearerToken: metricsToken,
 	}
 	require.NoError(t, cfg.Validate())

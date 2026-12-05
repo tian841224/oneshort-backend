@@ -306,3 +306,144 @@ func TestLogoutAPI_ClearsCookieEvenWhenSessionIsExtended(t *testing.T) {
 	me, _ := s.send(t, http.MethodGet, "/me", randomIP(), token, "")
 	require.Equal(t, http.StatusUnauthorized, me.status)
 }
+
+func TestQuickLoginAPI_StatusAndFullLifecycle(t *testing.T) {
+	s := newIdentityServer(t)
+
+	// 1. 查詢未使用代碼與驗證錯誤
+	st, _ := s.send(t, http.MethodGet, "/auth/quick-login/status?code=hero1", randomIP(), "", "")
+	require.Equal(t, http.StatusOK, st.status)
+	var stBody map[string]string
+	st.decode(t, &stBody)
+	require.Equal(t, map[string]string{"code": "HERO1", "status": "AVAILABLE"}, stBody)
+
+	badQ, _ := s.send(t, http.MethodGet, "/auth/quick-login/status", randomIP(), "", "")
+	require.Equal(t, http.StatusBadRequest, badQ.status)
+	require.Equal(t, apperr.CodeRequestValidationFailed, problem(t, badQ).Code)
+
+	badCode, _ := s.send(t, http.MethodGet, "/auth/quick-login/status?code=bad-1", randomIP(), "", "")
+	require.Equal(t, http.StatusBadRequest, badCode.status)
+	require.Equal(t, identity.ErrCodeInvalid.Code, problem(t, badCode).Code)
+
+	// 2. 建立訪客並推進 11 分鐘（觸發中介層延展），再走快速登入原地升級，確認只送出單一新 cookie
+	guestToken := s.guest(t)
+	s.clk.Advance(11 * time.Minute)
+	upg, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guestToken,
+		`{"code":"  hero1  ","pin":"1234","name":"小勇","job_class_id":112,"level":50}`)
+
+	require.Equal(t, http.StatusOK, upg.status, string(upg.body))
+	require.Equal(t, "changed", upg.header.Get("X-Oneshort-Session"))
+	require.Len(t, cookies, 1, "中介層延展的 cookie 必須被新 cookie 取代，不能有兩個 Set-Cookie")
+	ck := cookies[0]
+	require.Equal(t, httpx.SessionCookieName, ck.Name)
+	require.NotEqual(t, guestToken, ck.Value)
+	require.Equal(t, 90*24*60*60, ck.MaxAge)
+	require.True(t, ck.HttpOnly)
+	require.True(t, ck.Secure)
+	require.Equal(t, http.SameSiteLaxMode, ck.SameSite)
+	require.NotContains(t, string(upg.body), ck.Value, "token 只能放在 cookie")
+
+	var loginBody struct {
+		Account struct {
+			ID      string `json:"id"`
+			Kind    string `json:"kind"`
+			IsAdmin bool   `json:"is_admin"`
+		} `json:"account"`
+		Character struct {
+			ID         string `json:"id"`
+			Code       string `json:"code"`
+			Name       string `json:"name"`
+			JobClassID int16  `json:"job_class_id"`
+			Level      int16  `json:"level"`
+		} `json:"character"`
+		GuestMerge any `json:"guest_merge"`
+	}
+	upg.decode(t, &loginBody)
+	require.Equal(t, "MEMBER", loginBody.Account.Kind)
+	require.Equal(t, "HERO1", loginBody.Character.Code)
+	require.Equal(t, "小勇", loginBody.Character.Name)
+	require.Nil(t, loginBody.GuestMerge)
+
+	// 舊訪客 token 立即失效
+	oldMe, _ := s.send(t, http.MethodGet, "/me", randomIP(), guestToken, "")
+	require.Equal(t, http.StatusUnauthorized, oldMe.status)
+
+	// 新會員 token 查 /me 與代碼狀態
+	memberToken := ck.Value
+	me, _ := s.send(t, http.MethodGet, "/me", randomIP(), memberToken, "")
+	require.Equal(t, http.StatusOK, me.status)
+	var meBody map[string]any
+	me.decode(t, &meBody)
+	require.Equal(t, map[string]any{"pin": true, "discord": false}, meBody["login_methods"])
+	require.NotNil(t, meBody["session"].(map[string]any)["absolute_expires_at"])
+
+	st2, _ := s.send(t, http.MethodGet, "/auth/quick-login/status?code=hero1", randomIP(), "", "")
+	st2.decode(t, &stBody)
+	require.Equal(t, "REQUIRES_PIN", stBody["status"])
+
+	// 3. 登出後以新訪客登入既有帳號，確認合併結果與舊訪客 token 失效
+	outResp, _ := s.send(t, http.MethodPost, "/auth/logout", randomIP(), memberToken, "")
+	require.Equal(t, http.StatusNoContent, outResp.status)
+
+	guestToken2 := s.guest(t)
+	merged, mergedCookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guestToken2,
+		`{"code":"HERO1","pin":"1234"}`)
+	require.Equal(t, http.StatusOK, merged.status, string(merged.body))
+	require.Equal(t, "changed", merged.header.Get("X-Oneshort-Session"))
+	require.Len(t, mergedCookies, 1)
+	var mergeBody struct {
+		GuestMerge *struct {
+			Claimed  []any `json:"claimed"`
+			Skipped  []any `json:"skipped"`
+			Warnings []any `json:"warnings"`
+		} `json:"guest_merge"`
+	}
+	merged.decode(t, &mergeBody)
+	require.NotNil(t, mergeBody.GuestMerge)
+	require.Empty(t, mergeBody.GuestMerge.Claimed)
+	require.Empty(t, mergeBody.GuestMerge.Skipped)
+	require.Empty(t, mergeBody.GuestMerge.Warnings)
+
+	oldGuest2, _ := s.send(t, http.MethodGet, "/me", randomIP(), guestToken2, "")
+	require.Equal(t, http.StatusUnauthorized, oldGuest2.status)
+}
+
+func TestQuickLoginAPI_LoginRateLimitedByIPDespiteGuestRotation(t *testing.T) {
+	s := newIdentityServer(t)
+	ip := randomIP()
+
+	for range 5 {
+		tok := s.guest(t)
+		r, _ := s.send(t, http.MethodPost, "/auth/quick-login", ip, tok, `{"code":"MISS1","pin":"1234"}`)
+		require.Equal(t, http.StatusBadRequest, r.status, "前 5 次通過 IP 限流進入業務驗證")
+	}
+	tok6 := s.guest(t)
+	r6, _ := s.send(t, http.MethodPost, "/auth/quick-login", ip, tok6, `{"code":"MISS1","pin":"1234"}`)
+	require.Equal(t, http.StatusTooManyRequests, r6.status)
+	require.NotEmpty(t, r6.header.Get("Retry-After"))
+	require.Equal(t, apperr.CodeRequestRateLimited, problem(t, r6).Code)
+}
+
+func TestQuickLoginAPI_PINThrottleReturns429AndUpdatesMetrics(t *testing.T) {
+	s := newIdentityServer(t)
+	reg, _ := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
+		`{"code":"LOCK1","pin":"1234","name":"小鎖","job_class_id":0,"level":10}`)
+	require.Equal(t, http.StatusOK, reg.status)
+
+	ip := randomIP()
+	for range 4 {
+		r, _ := s.send(t, http.MethodPost, "/auth/quick-login", ip, "", `{"code":"LOCK1","pin":"0000"}`)
+		require.Equal(t, http.StatusUnauthorized, r.status)
+		require.Equal(t, identity.ErrInvalidCredentials.Code, problem(t, r).Code)
+	}
+	r5, _ := s.send(t, http.MethodPost, "/auth/quick-login", ip, "", `{"code":"LOCK1","pin":"0000"}`)
+	require.Equal(t, http.StatusTooManyRequests, r5.status)
+	require.Equal(t, "900", r5.header.Get("Retry-After"))
+	require.Equal(t, identity.ErrTooManyAttempts.Code, problem(t, r5).Code)
+
+	mResp := do(t, s.srv, http.MethodGet, "/metrics", http.Header{"Authorization": []string{"Bearer " + metricsToken}})
+	require.Equal(t, http.StatusOK, mResp.status)
+	metricsBody := string(mResp.body)
+	require.Contains(t, metricsBody, `identity_pin_failures_total{env="demo",service="backend"} 5`)
+	require.Contains(t, metricsBody, `identity_pin_throttled_total{env="demo",layer="source_account",service="backend"} 1`)
+}
