@@ -101,17 +101,6 @@ func (q *Queries) CreateMemberSession(ctx context.Context, arg CreateMemberSessi
 	return err
 }
 
-const deleteAuthThrottle = `-- name: DeleteAuthThrottle :exec
-DELETE FROM identity.auth_throttles
-WHERE key = $1
-`
-
-// 登入成功時清除來源×帳號層的錯誤計數。
-func (q *Queries) DeleteAuthThrottle(ctx context.Context, key string) error {
-	_, err := q.db.Exec(ctx, deleteAuthThrottle, key)
-	return err
-}
-
 const deleteGuestAccount = `-- name: DeleteGuestAccount :execrows
 DELETE FROM identity.accounts
 WHERE id = $1
@@ -125,23 +114,6 @@ func (q *Queries) DeleteGuestAccount(ctx context.Context, id uuid.UUID) (int64, 
 		return 0, err
 	}
 	return result.RowsAffected(), nil
-}
-
-const ensureAuthThrottle = `-- name: EnsureAuthThrottle :exec
-INSERT INTO identity.auth_throttles (key, failures, window_started_at)
-VALUES ($1, 0, $2)
-ON CONFLICT ON CONSTRAINT auth_throttles_pk DO NOTHING
-`
-
-type EnsureAuthThrottleParams struct {
-	Key string
-	Now time.Time
-}
-
-// 確保節流列存在，不存在時以 0 次失敗初始化。
-func (q *Queries) EnsureAuthThrottle(ctx context.Context, arg EnsureAuthThrottleParams) error {
-	_, err := q.db.Exec(ctx, ensureAuthThrottle, arg.Key, arg.Now)
-	return err
 }
 
 const findActiveSessionByID = `-- name: FindActiveSessionByID :one
@@ -167,44 +139,6 @@ func (q *Queries) FindActiveSessionByID(ctx context.Context, arg FindActiveSessi
 	return id, err
 }
 
-const findAuthThrottle = `-- name: FindAuthThrottle :one
-SELECT key, failures, window_started_at, locked_until
-FROM identity.auth_throttles
-WHERE key = $1
-`
-
-// 無鎖讀取節流列（用於判斷全站警戒狀態）。
-func (q *Queries) FindAuthThrottle(ctx context.Context, key string) (IdentityAuthThrottle, error) {
-	row := q.db.QueryRow(ctx, findAuthThrottle, key)
-	var i IdentityAuthThrottle
-	err := row.Scan(
-		&i.Key,
-		&i.Failures,
-		&i.WindowStartedAt,
-		&i.LockedUntil,
-	)
-	return i, err
-}
-
-const findCharacterByCode = `-- name: FindCharacterByCode :one
-SELECT id, account_id
-FROM identity.characters
-WHERE code = $1
-`
-
-type FindCharacterByCodeRow struct {
-	ID        uuid.UUID
-	AccountID uuid.UUID
-}
-
-// 無鎖查詢角色代碼是否存在，找出要鎖定的帳號鍵。
-func (q *Queries) FindCharacterByCode(ctx context.Context, code *string) (FindCharacterByCodeRow, error) {
-	row := q.db.QueryRow(ctx, findCharacterByCode, code)
-	var i FindCharacterByCodeRow
-	err := row.Scan(&i.ID, &i.AccountID)
-	return i, err
-}
-
 const findQuickLoginStatus = `-- name: FindQuickLoginStatus :one
 
 SELECT (a.pin_hash IS NOT NULL)::boolean AS has_pin
@@ -214,7 +148,7 @@ WHERE c.code = $1
 `
 
 // 用途：快速登入的查詢與寫入：代碼狀態查詢、會員註冊、訪客原地升級、登入與切換帳號、
-// 訪客帳號刪除、封禁檢查，以及 PostgreSQL 三層 PIN 錯誤節流。
+// 訪客帳號刪除、封禁檢查。
 // 依已正規化的角色代碼查詢帳號是否已設定 PIN；不過濾軟刪除角色，避免洩漏角色狀態。
 func (q *Queries) FindQuickLoginStatus(ctx context.Context, code *string) (bool, error) {
 	row := q.db.QueryRow(ctx, findQuickLoginStatus, code)
@@ -223,22 +157,24 @@ func (q *Queries) FindQuickLoginStatus(ctx context.Context, code *string) (bool,
 	return has_pin, err
 }
 
-const getAuthThrottleForUpdate = `-- name: GetAuthThrottleForUpdate :one
-SELECT key, failures, window_started_at, locked_until
-FROM identity.auth_throttles
-WHERE key = $1
-FOR UPDATE
+const findQuickLoginTarget = `-- name: FindQuickLoginTarget :one
+SELECT c.id AS character_id, a.id AS account_id, a.pin_hash
+FROM identity.characters AS c
+JOIN identity.accounts AS a ON a.id = c.account_id
+WHERE c.code = $1
 `
 
-func (q *Queries) GetAuthThrottleForUpdate(ctx context.Context, key string) (IdentityAuthThrottle, error) {
-	row := q.db.QueryRow(ctx, getAuthThrottleForUpdate, key)
-	var i IdentityAuthThrottle
-	err := row.Scan(
-		&i.Key,
-		&i.Failures,
-		&i.WindowStartedAt,
-		&i.LockedUntil,
-	)
+type FindQuickLoginTargetRow struct {
+	CharacterID uuid.UUID
+	AccountID   uuid.UUID
+	PinHash     *string
+}
+
+// 無鎖查詢角色代碼是否存在，以及目標帳號與 PIN 雜湊（於交易外驗證 PIN 與節流檢查使用）。
+func (q *Queries) FindQuickLoginTarget(ctx context.Context, code *string) (FindQuickLoginTargetRow, error) {
+	row := q.db.QueryRow(ctx, findQuickLoginTarget, code)
+	var i FindQuickLoginTargetRow
+	err := row.Scan(&i.CharacterID, &i.AccountID, &i.PinHash)
 	return i, err
 }
 
@@ -411,40 +347,6 @@ func (q *Queries) LockAccountsForUpdate(ctx context.Context, ids []uuid.UUID) ([
 	return items, nil
 }
 
-const lockAuthThrottles = `-- name: LockAuthThrottles :many
-SELECT key, failures, window_started_at, locked_until
-FROM identity.auth_throttles
-WHERE key = ANY($1::text[])
-ORDER BY key
-FOR UPDATE
-`
-
-// 依鍵升序上鎖（來源 IP 與來源×帳號兩層）以檢查目前是否處於鎖定狀態。
-func (q *Queries) LockAuthThrottles(ctx context.Context, keys []string) ([]IdentityAuthThrottle, error) {
-	rows, err := q.db.Query(ctx, lockAuthThrottles, keys)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []IdentityAuthThrottle{}
-	for rows.Next() {
-		var i IdentityAuthThrottle
-		if err := rows.Scan(
-			&i.Key,
-			&i.Failures,
-			&i.WindowStartedAt,
-			&i.LockedUntil,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const revokeAllAccountSessions = `-- name: RevokeAllAccountSessions :many
 UPDATE identity.sessions
 SET revoked_at = $1
@@ -477,31 +379,6 @@ func (q *Queries) RevokeAllAccountSessions(ctx context.Context, arg RevokeAllAcc
 		return nil, err
 	}
 	return items, nil
-}
-
-const updateAuthThrottle = `-- name: UpdateAuthThrottle :exec
-UPDATE identity.auth_throttles
-SET failures = $1,
-    window_started_at = $2,
-    locked_until = $3
-WHERE key = $4
-`
-
-type UpdateAuthThrottleParams struct {
-	Failures        int32
-	WindowStartedAt time.Time
-	LockedUntil     *time.Time
-	Key             string
-}
-
-func (q *Queries) UpdateAuthThrottle(ctx context.Context, arg UpdateAuthThrottleParams) error {
-	_, err := q.db.Exec(ctx, updateAuthThrottle,
-		arg.Failures,
-		arg.WindowStartedAt,
-		arg.LockedUntil,
-		arg.Key,
-	)
-	return err
 }
 
 const upgradeGuestAccount = `-- name: UpgradeGuestAccount :execrows

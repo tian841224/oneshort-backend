@@ -1,14 +1,20 @@
-// 用途：PIN 三層節流純函式的單元測試：IPv6 /64 正規化、鎖定檢查、視窗重置、
-// 門檻計算與全站警戒模式切換。
+// 用途：PIN 三層節流純函式與單機記憶體模式的單元測試：IPv6 /64 正規化、鎖定檢查、
+// 視窗重置、門檻計算、全站警戒模式切換與過期清理。
 
 package identity
 
 import (
+	"fmt"
+	"io"
+	"log/slog"
 	"net/netip"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tian841224/oneshort-backend/internal/platform/clock"
 )
 
 func TestThrottleIPKey(t *testing.T) {
@@ -101,4 +107,57 @@ func TestRecordGlobalFailure_EntersAndKeepsAlert(t *testing.T) {
 	// 警戒期滿後解除（第 102 次於 t0+2m 把警戒延展到 t0+32m）。
 	require.True(t, isGlobalAlertActive(&st, t0.Add(31*time.Minute)))
 	require.False(t, isGlobalAlertActive(&st, t0.Add(32*time.Minute)))
+}
+
+type fakeClock struct{ now time.Time }
+
+func (c *fakeClock) Now() time.Time          { return c.now }
+func (c *fakeClock) Advance(d time.Duration) { c.now = c.now.Add(d) }
+
+var _ clock.Clock = (*fakeClock)(nil)
+
+func TestPINThrottleMemory_ThreeLayersResetAndSweep(t *testing.T) {
+	clk := &fakeClock{now: time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)}
+	th := newPINThrottle(nil, clk, slog.New(slog.NewTextHandler(io.Discard, nil)), "")
+	ctx := t.Context()
+	acctA := uuid.Must(uuid.NewV7())
+	acctB := uuid.Must(uuid.NewV7())
+	ip := "203.0.113.7"
+
+	// 前 4 次失敗不鎖定，第 5 次鎖定來源×帳號 15 分鐘
+	for range 4 {
+		_, layer, _ := th.recordFailure(ctx, ip, acctA)
+		require.Empty(t, layer)
+	}
+	wait, layer, _ := th.recordFailure(ctx, ip, acctA)
+	require.Equal(t, throttleLayerSourceAccount, layer)
+	require.Equal(t, 15*time.Minute, wait)
+
+	_, _, locked := th.check(ctx, ip, acctA)
+	require.True(t, locked)
+	_, _, otherLocked := th.check(ctx, ip, acctB)
+	require.False(t, otherLocked)
+
+	// 清除 acctA 的來源×帳號計數後，來源層失敗次數仍保留（5 + 14 + 1 = 20 次鎖定來源 1 小時）
+	th.resetSourceAccount(ctx, ip, acctA)
+	_, _, locked = th.check(ctx, ip, acctA)
+	require.False(t, locked)
+
+	for i := range 14 {
+		acct := uuid.MustParse(fmt.Sprintf("01938a4e-0000-7000-8000-00000000000%d", i/4))
+		_, l, _ := th.recordFailure(ctx, ip, acct)
+		require.Empty(t, l)
+	}
+	wait, layer, _ = th.recordFailure(ctx, ip, acctB)
+	require.Equal(t, throttleLayerSource, layer)
+	require.Equal(t, time.Hour, wait)
+
+	// 推進超過所有視窗與鎖定期限後，記憶體清理應刪掉過期項目
+	clk.Advance(2 * time.Hour)
+	_, _, locked = th.check(ctx, ip, acctB)
+	require.False(t, locked)
+	th.mu.Lock()
+	remaining := len(th.mem)
+	th.mu.Unlock()
+	require.Zero(t, remaining)
 }

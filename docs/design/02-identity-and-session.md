@@ -21,8 +21,9 @@
 | `characters` | `id`, `account_id`, `code`, `name`, `job_class_id`, `level`, `is_primary`, `created_at`, `updated_at`, `deleted_at` | `code` 一律存正規化後的值（見下方），只能是大寫英數字 1–8 碼，部分唯一（`WHERE code IS NOT NULL`，含已刪除的角色）；`name` 1–20 字元（會員角色與訪客暱稱相同）；`job_class_id` 外鍵到 `catalog.job_classes`（`ON DELETE RESTRICT`）；每帳號最多一個未刪除的主角色；`level` 1–200；帳號刪除時 cascade |
 | `sessions` | `id`, `token_hash`, `account_id`, `current_character_id`, `created_at`, `last_seen_at`, `expires_at`, `absolute_expires_at`, `revoked_at`, `user_agent`, `ip` | `UNIQUE(token_hash)`，`token_hash` 固定 32 bytes；`account_id` `ON DELETE CASCADE`；`current_character_id` `ON DELETE SET NULL`；`expires_at <= absolute_expires_at`（訪客 `absolute_expires_at` 為 NULL）；`user_agent` 最多 512 字元（超過由程式截斷） |
 | `bans` | `id`, `provider`, `subject`, `reason`, `banned_by`, `banned_until`, `created_at`, `lifted_at`, `lifted_by` | 一個 identity 最多一筆有效封禁（「有效」取決於現在時間，無法寫成約束，由封禁交易上鎖後檢查）；`banned_until` NULL = 永久、有值時要晚於 `created_at`；解除封禁保留紀錄，寫入 `lifted_at`／`lifted_by`（2026-12-04 Tian 確認）；`banned_by`、`lifted_by` 指向的帳號刪除時設 NULL |
-| `auth_throttles` | `key`, `failures`, `window_started_at`, `locked_until` | PIN 錯誤節流（存 PostgreSQL，避免 Redis 清空就重置暴力破解計數）；`failures >= 0` |
 | `merge_intents` | `token_hash`, `source_account_id`, `target_account_id`, `expires_at` | Discord 綁定衝突時的一次性合併確認 token；`token_hash` 固定 32 bytes；來源與目標不能相同；任一方帳號刪除時 cascade |
+
+（`auth_throttles` 已於 2026-12-06 移除；PIN 錯誤節流改存 Redis，見 [ADR-DRAFT-15](../adr/ADR-DRAFT-15-redis-pin-throttling.md)。）
 
 公開 view：`identity.character_profiles_v`（見 [01 §5](01-system-architecture.md#5-公開的唯讀-view跨模組讀取契約)）。
 
@@ -101,7 +102,7 @@ PIN：先以伺服器端 pepper（`PIN_PEPPER`）計算 `HMAC-SHA256(pepper, pin
 
 - 被鎖時回 429「嘗試次數過多」（`IDENTITY_TOO_MANY_ATTEMPTS`），附 `Retry-After`；不透露是哪一層。
 - 登入成功清除「來源 × 帳號」的計數；「來源」層不清除（避免攻擊者夾雜自己的帳號重置計數）。
-- 計數存 `auth_throttles`（PostgreSQL，Redis 清空也不會重置），`key` 格式 `src_acct:{ip}:{account_id}`、`src:{ip}`、`global`；鎖定與計數在登入交易內以 `FOR UPDATE` 更新。
+- 計數與鎖定存於 Redis（key 格式 `pin_throttle:src_acct:{ip}:{account_id}`、`pin_throttle:src:{ip}`、`pin_throttle:global`），以單一 Lua 腳本搭配注入的 clock 更新並設定 TTL 自動過期；Redis 不可用時退回單機記憶體計算（2026-12-06 Tian 確認，見 [ADR-DRAFT-15](../adr/ADR-DRAFT-15-redis-pin-throttling.md)）。檢查與失敗計數皆於資料庫交易外執行，錯誤嘗試不開啟寫入交易。
 - 門檻是程式常數（`internal/identity`）。PIN 位數與常見 PIN 不另外限制（Tian 確認）。
 - 來源 IP 的取得規則見 [framework/07 §6](../framework/07-security.md#6-限流platformratelimit)；HTTP 層的 `login` 限流照常生效，與本節是兩道獨立的關卡。
 

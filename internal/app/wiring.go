@@ -83,6 +83,7 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 	c.Identity = identity.New(identity.Deps{
 		Pool:             p.Pool,
 		Tx:               c.Tx,
+		Redis:            p.Redis,
 		Clock:            p.Clock,
 		Logger:           p.Logger,
 		Sessions:         c.Control,

@@ -1,6 +1,6 @@
 // 用途：快速登入寫入用例 QuickLogin（POST /auth/quick-login）：
 // 依角色代碼是否存在與呼叫者身分，在單一交易內處理註冊、訪客原地升級、登入／切換帳號或訪客合併，
-// 並執行 PostgreSQL 三層 PIN 錯誤節流與封禁檢查。
+// 並於交易外執行 Redis 三層 PIN 錯誤節流（出錯時退回單機記憶體）與交易內封禁檢查。
 
 package identity
 
@@ -63,6 +63,38 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 	if err := validatePIN(in.PIN); err != nil {
 		return QuickLoginResult{}, err
 	}
+
+	ipKey := throttleIPKey(in.IP)
+	var verifiedPINHash string
+
+	// 若代碼已存在，於交易外先檢查 PIN 錯誤節流並驗證 PIN，避免錯誤嘗試消耗資料庫寫入交易與連線。
+	preTarget, err := sqlcgen.New(m.pool).FindQuickLoginTarget(ctx, &code)
+	if err != nil && !db.IsNoRows(err) {
+		return QuickLoginResult{}, fmt.Errorf("identity.QuickLogin precheck code: %w", err)
+	}
+	if err == nil {
+		if err := canLoginWithPIN(preTarget.PinHash != nil); err != nil {
+			return QuickLoginResult{}, err
+		}
+		if wait, layer, locked := m.pinThrottle.check(ctx, ipKey, preTarget.AccountID); locked {
+			m.observePINThrottled(layer)
+			m.logger.WarnContext(ctx, "快速登入因 PIN 錯誤節流被拒絕",
+				slog.String("account_id", preTarget.AccountID.String()),
+				slog.String("ip", ipKey),
+				slog.String("throttled_layer", layer),
+			)
+			return QuickLoginResult{}, ErrTooManyAttempts.WithRetryAfter(wait)
+		}
+		matched, err := crypto.VerifyPIN(in.PIN, m.pinPepper, *preTarget.PinHash)
+		if err != nil {
+			return QuickLoginResult{}, err
+		}
+		if !matched {
+			return QuickLoginResult{}, m.recordFailedPINAttempt(ctx, ipKey, preTarget.AccountID)
+		}
+		verifiedPINHash = *preTarget.PinHash
+	}
+
 	token, tokenHash, err := crypto.NewToken()
 	if err != nil {
 		return QuickLoginResult{}, err
@@ -73,20 +105,16 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 	}
 	newAccountID, newCharID, newSessionID := ids[0], ids[1], ids[2]
 
-	ipKey := throttleIPKey(in.IP)
-	srcKey := sourceThrottleKey(ipKey)
 	var cachedPINHash string
-
 	var (
-		out                QuickLoginResult
-		revokedSessions    []uuid.UUID
-		staleCallerSession uuid.UUID
-		bizErr             error
-		pinFailed          bool
-		throttledLayer     string
-		enteredGlobalAlert bool
-		targetAccountLogID uuid.UUID
-		mergedGuestID      uuid.UUID
+		out                     QuickLoginResult
+		revokedSessions         []uuid.UUID
+		staleCallerSession      uuid.UUID
+		bizErr                  error
+		recheckPINFailed        bool
+		targetAccountLogID      uuid.UUID
+		loggedInExistingAccount uuid.UUID
+		mergedGuestID           uuid.UUID
 	)
 
 	err = m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
@@ -94,16 +122,15 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 		revokedSessions = nil
 		staleCallerSession = uuid.Nil
 		bizErr = nil
-		pinFailed = false
-		throttledLayer = ""
-		enteredGlobalAlert = false
+		recheckPINFailed = false
 		targetAccountLogID = uuid.Nil
+		loggedInExistingAccount = uuid.Nil
 		mergedGuestID = uuid.Nil
 
 		now := m.clock.Now()
 		q := sqlcgen.New(tx)
 
-		existing, err := q.FindCharacterByCode(ctx, &code)
+		existing, err := q.FindQuickLoginTarget(ctx, &code)
 		if err != nil && !db.IsNoRows(err) {
 			return fmt.Errorf("identity.QuickLogin find code: %w", err)
 		}
@@ -248,7 +275,7 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 			return nil
 		}
 
-		// 代碼已存在：依鎖順序鎖定目標帳號（與呼叫者帳號），重讀角色並驗證 PIN 與資格。
+		// 代碼已存在：依鎖順序鎖定目標帳號（與呼叫者帳號），重讀角色、PIN 雜湊與資格。
 		lockIDs := []uuid.UUID{existing.AccountID}
 		if p.HasSession() && p.AccountID != existing.AccountID {
 			lockIDs = append(lockIDs, p.AccountID)
@@ -278,6 +305,18 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 			return err
 		}
 
+		// 若尚未驗證或並發期間帳號 PIN 已被變更，於交易內以最新雜湊重驗（交易外再更新節流）。
+		if verifiedPINHash == "" || *targetAcc.PinHash != verifiedPINHash {
+			matched, err := crypto.VerifyPIN(in.PIN, m.pinPepper, *targetAcc.PinHash)
+			if err != nil {
+				return err
+			}
+			if !matched {
+				recheckPINFailed = true
+				return ErrInvalidCredentials
+			}
+		}
+
 		var callerAcc sqlcgen.LockAccountsForUpdateRow
 		if p.HasSession() {
 			var callerOK bool
@@ -292,41 +331,6 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 			if sessErr != nil {
 				return fmt.Errorf("identity.QuickLogin check caller session: %w", sessErr)
 			}
-		}
-
-		srcAcctKey := sourceAccountThrottleKey(ipKey, targetAcc.ID)
-		wait, layer, locked, err := lockPINThrottles(ctx, tx, srcKey, srcAcctKey, now)
-		if err != nil {
-			return err
-		}
-		if locked {
-			throttledLayer = layer
-			bizErr = ErrTooManyAttempts.WithRetryAfter(wait)
-			return nil
-		}
-
-		matched, err := crypto.VerifyPIN(in.PIN, m.pinPepper, *targetAcc.PinHash)
-		if err != nil {
-			return err
-		}
-		if !matched {
-			wait, lockedLayer, entered, err := recordPINFailure(ctx, tx, srcKey, srcAcctKey, now)
-			if err != nil {
-				return err
-			}
-			pinFailed = true
-			enteredGlobalAlert = entered
-			if lockedLayer != "" {
-				throttledLayer = lockedLayer
-				bizErr = ErrTooManyAttempts.WithRetryAfter(wait)
-			} else {
-				bizErr = ErrInvalidCredentials
-			}
-			return nil
-		}
-
-		if err := q.DeleteAuthThrottle(ctx, srcAcctKey); err != nil {
-			return fmt.Errorf("identity.QuickLogin clear src_acct throttle: %w", err)
 		}
 
 		banned, err := q.HasActiveBanForAccount(ctx, sqlcgen.HasActiveBanForAccountParams{
@@ -397,6 +401,7 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 			return fmt.Errorf("identity.QuickLogin create session: %w", err)
 		}
 
+		loggedInExistingAccount = targetAcc.ID
 		out = QuickLoginResult{
 			AccountID: targetAcc.ID, Kind: principal.Kind(targetAcc.Kind), IsAdmin: targetAcc.IsAdmin,
 			Character: QuickLoginCharacter{
@@ -413,29 +418,13 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 		if staleCallerSession != uuid.Nil {
 			m.ForgetSession(staleCallerSession)
 		}
+		if recheckPINFailed {
+			return QuickLoginResult{}, m.recordFailedPINAttempt(ctx, ipKey, targetAccountLogID)
+		}
 		return QuickLoginResult{}, err
 	}
 
 	m.forgetAndBroadcastRevoked(ctx, revokedSessions)
-	if pinFailed {
-		m.observePINFailure()
-		m.logger.WarnContext(ctx, "快速登入 PIN 驗證失敗",
-			slog.String("account_id", targetAccountLogID.String()),
-			slog.String("ip", ipKey),
-			slog.String("throttled_layer", throttledLayer),
-			slog.Bool("global_alert", enteredGlobalAlert),
-		)
-	}
-	if throttledLayer != "" {
-		m.observePINThrottled(throttledLayer)
-		if !pinFailed {
-			m.logger.WarnContext(ctx, "快速登入因 PIN 錯誤節流被拒絕",
-				slog.String("account_id", targetAccountLogID.String()),
-				slog.String("ip", ipKey),
-				slog.String("throttled_layer", throttledLayer),
-			)
-		}
-	}
 	if bizErr != nil {
 		if errors.Is(bizErr, ErrAccountBanned) {
 			m.logger.WarnContext(ctx, "快速登入因帳號封禁被拒絕",
@@ -445,6 +434,9 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 		}
 		return QuickLoginResult{}, bizErr
 	}
+	if loggedInExistingAccount != uuid.Nil {
+		m.pinThrottle.resetSourceAccount(context.WithoutCancel(ctx), ipKey, loggedInExistingAccount)
+	}
 	if mergedGuestID != uuid.Nil {
 		m.logger.InfoContext(ctx, "快速登入完成訪客帳號合併",
 			slog.String("account_id", out.AccountID.String()),
@@ -452,6 +444,22 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 		)
 	}
 	return out, nil
+}
+
+func (m *Module) recordFailedPINAttempt(ctx context.Context, ipKey string, accountID uuid.UUID) error {
+	wait, layer, enteredGlobalAlert := m.pinThrottle.recordFailure(context.WithoutCancel(ctx), ipKey, accountID)
+	m.observePINFailure()
+	m.logger.WarnContext(ctx, "快速登入 PIN 驗證失敗",
+		slog.String("account_id", accountID.String()),
+		slog.String("ip", ipKey),
+		slog.String("throttled_layer", layer),
+		slog.Bool("global_alert", enteredGlobalAlert),
+	)
+	if layer != "" {
+		m.observePINThrottled(layer)
+		return ErrTooManyAttempts.WithRetryAfter(wait)
+	}
+	return ErrInvalidCredentials
 }
 
 func lockAccountsMap(ctx context.Context, q *sqlcgen.Queries, ids ...uuid.UUID) (map[uuid.UUID]sqlcgen.LockAccountsForUpdateRow, error) {

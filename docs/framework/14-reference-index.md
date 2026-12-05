@@ -34,7 +34,8 @@
 | 唯讀查詢（直接 sqlcgen 轉回應、LEFT JOIN 可為 NULL 的欄位、session 失效時回平台錯誤）（1.4、1.5） | `internal/identity/query.go`、`db/queries/identity/me.sql`、`quick_login.sql` | 不經快取，從資料庫即時讀取 |
 | 每實例記憶體快取（LRU + TTL、雙索引）與單元測試（1.4） | `internal/identity/session_cache.go`、`session_cache_test.go` | 只放可在 TTL 內容忍過期的資料；正確性仍以資料庫為準 |
 | 先上鎖聚合根再改子資料、commit 後才做 Redis 廣播（1.4） | `internal/identity/session.go` 的 `Logout` | 交易內只寫資料庫；廣播失敗只記 log；`:execrows` 判斷這次是否真的撤銷 |
-| 寫入用例的上鎖與重讀、錯誤結果仍須 commit 的交易控制（1.5） | `internal/identity/quick_login.go` | 鎖帳號與角色、重讀驗證；PIN 錯誤計數與封禁撤銷在交易內 commit 後才由用例回傳業務錯誤 |
+| 寫入用例的上鎖與重讀、錯誤結果仍須 commit 的交易控制（1.5） | `internal/identity/quick_login.go` | 交易外檢查 PIN 節流與驗證 PIN；交易內鎖帳號與角色、重讀驗證；封禁命中時撤銷全部 session 並於 commit 後回業務錯誤 |
+| Redis Lua 節流與單機記憶體退回（1.5） | `internal/identity/throttle.go`、`throttle_integration_test.go` | 以注入的 clock 與 PX TTL 自動過期；Redis 連不上時退回單機記憶體，不阻擋服務 |
 | 並發測試（唯一約束擋下競爭）（1.5） | `internal/identity/quick_login_integration_test.go` 的 `TestQuickLogin_ConcurrentCodeRegistrationAndGuestUpgrade` | `testkit.RunConcurrently` |
 | 條件式 `UPDATE … FROM … RETURNING`（節流寫入，沒更新時查不到列）（1.4） | `db/queries/identity/session.sql` 的 `ExtendSession` | |
 | platform 介面的手寫 fake 與中介層測試（1.4） | `internal/platform/httpx/session_test.go` 的 `fakeResolver` | |

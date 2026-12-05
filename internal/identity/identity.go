@@ -10,6 +10,7 @@ import (
 	"log/slog"
 
 	"github.com/google/uuid"
+	"github.com/redis/go-redis/v9"
 
 	"github.com/tian841224/oneshort-backend/internal/platform/clock"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
@@ -27,10 +28,12 @@ type PINObserver interface {
 	ObservePINThrottled(layer string)
 }
 
-// Deps 是 identity 需要的平台元件，全部必填（PINMetrics 可省略）。
+// Deps 是 identity 需要的平台元件，Pool、Tx、Clock、Logger、Sessions、PINPepper 必填；
+// Redis 與 PINMetrics 可省略（Redis 為 nil 時 PIN 錯誤節流僅使用單機記憶體）。
 type Deps struct {
 	Pool       db.Querier
 	Tx         db.TxRunner
+	Redis      redis.Cmdable
 	Clock      clock.Clock
 	Logger     *slog.Logger
 	Sessions   SessionBroadcaster
@@ -49,6 +52,7 @@ type Module struct {
 	logger           *slog.Logger
 	broadcaster      SessionBroadcaster
 	pinMetrics       PINObserver
+	pinThrottle      *pinThrottle
 	pinPepper        string
 	sessions         *sessionCache
 	trustedProxyHops int
@@ -56,13 +60,15 @@ type Module struct {
 
 // New 建立模組。
 func New(d Deps) *Module {
+	logger := d.Logger.With(slog.String("module", "identity"))
 	return &Module{
 		pool:             d.Pool,
 		tx:               d.Tx,
 		clock:            d.Clock,
-		logger:           d.Logger.With(slog.String("module", "identity")),
+		logger:           logger,
 		broadcaster:      d.Sessions,
 		pinMetrics:       d.PINMetrics,
+		pinThrottle:      newPINThrottle(d.Redis, d.Clock, logger, throttleDefaultPrefix),
 		pinPepper:        d.PINPepper,
 		sessions:         newSessionCache(sessionCacheCapacity, sessionCacheTTL),
 		trustedProxyHops: d.TrustedProxyHops,

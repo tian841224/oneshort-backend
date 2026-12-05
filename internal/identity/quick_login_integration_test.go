@@ -329,6 +329,7 @@ func TestQuickLogin_DiscordOnlyAndSoftDeletedCharacter(t *testing.T) {
 		Code: "DEL1", PIN: "0000", IP: netip.MustParseAddr("203.0.113.14"),
 	})
 	testkit.RequireCode(t, err, identity.ErrInvalidCredentials.Code)
+	require.Equal(t, 1, count(t, pool, "sessions"), "錯 PIN 不得寫入新 session")
 
 	_, err = m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{
 		Code: "DEL1", PIN: "4321", IP: netip.MustParseAddr("203.0.113.14"),

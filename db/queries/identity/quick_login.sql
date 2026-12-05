@@ -1,5 +1,5 @@
 -- 用途：快速登入的查詢與寫入：代碼狀態查詢、會員註冊、訪客原地升級、登入與切換帳號、
--- 訪客帳號刪除、封禁檢查，以及 PostgreSQL 三層 PIN 錯誤節流。
+-- 訪客帳號刪除、封禁檢查。
 
 -- name: FindQuickLoginStatus :one
 -- 依已正規化的角色代碼查詢帳號是否已設定 PIN；不過濾軟刪除角色，避免洩漏角色狀態。
@@ -8,11 +8,12 @@ FROM identity.characters AS c
 JOIN identity.accounts AS a ON a.id = c.account_id
 WHERE c.code = sqlc.arg(code);
 
--- name: FindCharacterByCode :one
--- 無鎖查詢角色代碼是否存在，找出要鎖定的帳號鍵。
-SELECT id, account_id
-FROM identity.characters
-WHERE code = sqlc.arg(code);
+-- name: FindQuickLoginTarget :one
+-- 無鎖查詢角色代碼是否存在，以及目標帳號與 PIN 雜湊（於交易外驗證 PIN 與節流檢查使用）。
+SELECT c.id AS character_id, a.id AS account_id, a.pin_hash
+FROM identity.characters AS c
+JOIN identity.accounts AS a ON a.id = c.account_id
+WHERE c.code = sqlc.arg(code);
 
 -- name: LockAccountsForUpdate :many
 -- 依帳號 ID 升序一次鎖定多個帳號，避免多帳號操作死結。
@@ -125,41 +126,3 @@ SET revoked_at = sqlc.arg(revoked_at)
 WHERE account_id = sqlc.arg(account_id)
   AND revoked_at IS NULL
 RETURNING id;
-
--- name: LockAuthThrottles :many
--- 依鍵升序上鎖（來源 IP 與來源×帳號兩層）以檢查目前是否處於鎖定狀態。
-SELECT key, failures, window_started_at, locked_until
-FROM identity.auth_throttles
-WHERE key = ANY(sqlc.arg(keys)::text[])
-ORDER BY key
-FOR UPDATE;
-
--- name: FindAuthThrottle :one
--- 無鎖讀取節流列（用於判斷全站警戒狀態）。
-SELECT key, failures, window_started_at, locked_until
-FROM identity.auth_throttles
-WHERE key = sqlc.arg(key);
-
--- name: EnsureAuthThrottle :exec
--- 確保節流列存在，不存在時以 0 次失敗初始化。
-INSERT INTO identity.auth_throttles (key, failures, window_started_at)
-VALUES (sqlc.arg(key), 0, sqlc.arg(now))
-ON CONFLICT ON CONSTRAINT auth_throttles_pk DO NOTHING;
-
--- name: GetAuthThrottleForUpdate :one
-SELECT key, failures, window_started_at, locked_until
-FROM identity.auth_throttles
-WHERE key = sqlc.arg(key)
-FOR UPDATE;
-
--- name: UpdateAuthThrottle :exec
-UPDATE identity.auth_throttles
-SET failures = sqlc.arg(failures),
-    window_started_at = sqlc.arg(window_started_at),
-    locked_until = sqlc.narg(locked_until)
-WHERE key = sqlc.arg(key);
-
--- name: DeleteAuthThrottle :exec
--- 登入成功時清除來源×帳號層的錯誤計數。
-DELETE FROM identity.auth_throttles
-WHERE key = sqlc.arg(key);

@@ -74,13 +74,6 @@ type IdentityAuthIdentity struct {
 	CreatedAt time.Time
 }
 
-type IdentityAuthThrottle struct {
-	Key             string
-	Failures        int32
-	WindowStartedAt time.Time
-	LockedUntil     *time.Time
-}
-
 type IdentityBan struct {
 	ID          uuid.UUID
 	Provider    string

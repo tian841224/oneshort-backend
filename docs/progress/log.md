@@ -366,3 +366,16 @@
 - **做了哪些小型決定（已寫進文件）**：
   - 2026-12-06 Tian 確認：PIN 雜湊不需沿用舊系統格式（改採 `HMAC-SHA256(PIN_PEPPER, pin)` + `bcrypt`）；`/auth/quick-login/status` 的 `status` 採全大寫（`AVAILABLE`／`REQUIRES_PIN`／`DISCORD_ONLY`），且不揭露角色是否已軟刪除，實際登入驗證 PIN 通過後才回 `IDENTITY_CHARACTER_UNAVAILABLE`（design/02 §4.2、design/08 §2）。
 - **下一步**：開 1.5 的 PR（CI 驗證整合測試與 `-race`），之後進行 1.6 角色（`/me/characters`、`PATCH /me/session`、`PUT /me/pin`）。
+
+## 2026-12-06 — 將 PIN 錯誤節流改為 Redis（ADR-DRAFT-15）
+
+- **分支／PR**：`feat/1.5-quick-login` → `develop`（加在 1.5 的獨立 commit），尚未開 PR。
+- **完成**：
+  - 依 Tian 決定，將快速登入三層 PIN 錯誤節流由 PostgreSQL `identity.auth_throttles` 改為 Redis Lua + TTL（Redis 不可用時退回單機記憶體），並將設計取捨記錄為 [ADR-DRAFT-15](../adr/ADR-DRAFT-15-redis-pin-throttling.md)。
+  - 新增 migration `20261206030000_drop_identity_auth_throttles.sql` 移除 `identity.auth_throttles`（附完整 Up／Down），更新 `db/migrations/identity_integration_test.go` 與 `db/queries/identity/quick_login.sql` 並重跑 `sqlc generate`。
+  - 重寫 `internal/identity/throttle.go`（`pinThrottle`：Redis `MGET`／`pinFailureScript` Lua／`DEL`，失敗退回單機記憶體並定期清理）；更新 `identity.go`、`wiring.go` 與 `quick_login.go`（節流檢查與 PIN 驗證移到交易外，錯誤嘗試不開資料庫寫入交易；交易內僅在並發變更 PIN 時重驗）。
+  - 補齊 `throttle_test.go` 單機記憶體測試與 `throttle_integration_test.go`（Redis TTL、成功只清除 `src_acct`、清空僅重置計數、Redis 斷線退回記憶體、多實例並發）；同步更新 `design/02`、`framework/06`、`07`、`12`、`14`、`adr/README.md` 與 `ratelimit.go` 註解。
+- **測試結果**：`go test -count=1 ./...` 單元測試全數通過、`go test -run=^$ -tags integration ./...` 與 `go vet -tags integration ./...` 通過、`go run ./scripts/archcheck` 通過、`go build ./cmd/oneshort` 通過；`golangci-lint`（v2.15.0，以 `GOTOOLCHAIN=go1.27.4` 執行）除 Windows CRLF 既有檔 `1:1` 格式差異外 0 項程式碼 lint 問題，異動與新增檔案通過 `gofumpt -d`。本機未啟動 Docker／PostgreSQL／Redis（且 `CGO_ENABLED=0`），實際資料庫與 Redis 整合測試（含 `-race`）須於有服務環境或 CI 補跑。
+- **未完成／已知限制**：本機未啟動 Docker／PostgreSQL／Redis（且 `CGO_ENABLED=0`），整合測試與 `-race` 須於有資料庫／Redis 的本機環境或 CI 補跑。
+- **做了哪些小型決定（已寫進文件）**：Redis key 前綴採 `pin_throttle:`（`src:`、`src_acct:`、`global`），以注入的 `clock.Now().UnixMilli()` 計算 TTL 與鎖定到期，不使用 Redis `TIME`（ADR-DRAFT-15、design/02 §4.2）。
+- **下一步**：開 1.5 的 PR，之後進行 1.6 角色。
