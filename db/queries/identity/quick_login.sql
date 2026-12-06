@@ -17,7 +17,7 @@ WHERE c.code = sqlc.arg(code);
 
 -- name: LockAccountsForUpdate :many
 -- 依帳號 ID 升序一次鎖定多個帳號，避免多帳號操作死結。
-SELECT id, kind, is_admin, pin_hash, guest_expired_at
+SELECT id, kind, is_admin, pin_hash, guest_expired_at, merged_into
 FROM identity.accounts
 WHERE id = ANY(sqlc.arg(ids)::uuid[])
 ORDER BY id

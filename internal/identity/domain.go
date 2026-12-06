@@ -25,7 +25,36 @@ const (
 	// minPINLen 與 maxPINLen 是快速登入 PIN 的數字位數範圍。
 	minPINLen = 4
 	maxPINLen = 6
+	// providerDiscord 是 auth_identities 與 bans 資料表的 Discord 提供者識別。
+	providerDiscord = "DISCORD"
 )
+
+// DiscordIntent 是 Discord OAuth 授權請求的用途。
+type DiscordIntent string
+
+// Discord OAuth 授權用途列舉。
+const (
+	DiscordIntentLogin DiscordIntent = "login"
+	DiscordIntentLink  DiscordIntent = "link"
+)
+
+// Valid 回報 DiscordIntent 是否為允許的值。
+func (i DiscordIntent) Valid() bool {
+	return i == DiscordIntentLogin || i == DiscordIntentLink
+}
+
+// ParseDiscordIntent 驗證並轉換 Discord OAuth 授權用途。
+func ParseDiscordIntent(raw string) (DiscordIntent, error) {
+	i := DiscordIntent(raw)
+	if !i.Valid() {
+		return "", ErrOAuthIntentInvalid.WithFields(apperr.FieldError{
+			Field:   "intent",
+			Code:    ErrOAuthIntentInvalid.Code,
+			Message: "must be login or link",
+		})
+	}
+	return i, nil
+}
 
 // QuickLoginStatus 是查詢角色代碼狀態的回應值。
 type QuickLoginStatus string

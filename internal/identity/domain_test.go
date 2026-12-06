@@ -300,3 +300,78 @@ func TestCharacterAndPINPolicies(t *testing.T) {
 	require.NoError(t, canSelectCharacter(false))
 	testkit.RequireCode(t, canSelectCharacter(true), ErrCharacterUnavailable.Code)
 }
+
+func TestParseDiscordIntent(t *testing.T) {
+	got, err := ParseDiscordIntent("login")
+	require.NoError(t, err)
+	require.Equal(t, DiscordIntentLogin, got)
+	require.True(t, got.Valid())
+
+	got, err = ParseDiscordIntent("link")
+	require.NoError(t, err)
+	require.Equal(t, DiscordIntentLink, got)
+	require.True(t, got.Valid())
+
+	for _, bad := range []string{"", "LOGIN", "register"} {
+		_, err := ParseDiscordIntent(bad)
+		testkit.RequireCode(t, err, ErrOAuthIntentInvalid.Code)
+		ae, _ := apperr.As(err)
+		require.Len(t, ae.Fields, 1)
+		require.Equal(t, "intent", ae.Fields[0].Field)
+	}
+}
+
+func TestDiscordAndMergePolicies(t *testing.T) {
+	id := uuid.MustParse("01938a4e-0000-7000-8000-000000000001")
+	roles := map[string]struct {
+		p          principal.Principal
+		allowLink  bool
+		linkCode   string
+		allowMerge bool
+	}{
+		"anonymous": {p: principal.Principal{}, allowLink: false, linkCode: apperr.CodeAccessSessionRequired, allowMerge: false},
+		"guest":     {p: principal.Principal{AccountID: id, Kind: principal.KindGuest, SessionID: id}, allowLink: false, linkCode: apperr.CodeAccessMemberRequired, allowMerge: false},
+		"member":    {p: principal.Principal{AccountID: id, Kind: principal.KindMember, SessionID: id}, allowLink: true, allowMerge: true},
+		"admin":     {p: principal.Principal{AccountID: id, Kind: principal.KindMember, IsAdmin: true, SessionID: id}, allowLink: true, allowMerge: true},
+	}
+	for name, tc := range roles {
+		t.Run("authorize_login/"+name, func(t *testing.T) {
+			require.NoError(t, canStartDiscordAuthorize(tc.p, DiscordIntentLogin))
+		})
+		t.Run("authorize_link/"+name, func(t *testing.T) {
+			err := canStartDiscordAuthorize(tc.p, DiscordIntentLink)
+			if tc.allowLink {
+				require.NoError(t, err)
+			} else {
+				testkit.RequireCode(t, err, tc.linkCode)
+			}
+		})
+		t.Run("link/"+name, func(t *testing.T) {
+			err := canLinkDiscord(tc.p.Kind)
+			if tc.allowLink {
+				require.NoError(t, err)
+			} else {
+				testkit.RequireCode(t, err, apperr.ErrMemberRequired.Code)
+			}
+		})
+		t.Run("confirm_merge/"+name, func(t *testing.T) {
+			err := canConfirmAccountMerge(tc.p.Kind)
+			if tc.allowMerge {
+				require.NoError(t, err)
+			} else {
+				testkit.RequireCode(t, err, apperr.ErrMemberRequired.Code)
+			}
+		})
+	}
+
+	require.NoError(t, canUnlinkDiscord(principal.KindMember, true, 1))
+	testkit.RequireCode(t, canUnlinkDiscord(principal.KindGuest, true, 1), apperr.ErrMemberRequired.Code)
+	testkit.RequireCode(t, canUnlinkDiscord(principal.KindMember, false, 1), ErrLastLoginMethod.Code)
+	testkit.RequireCode(t, canUnlinkDiscord(principal.KindMember, true, 0), ErrLastLoginMethod.Code)
+
+	require.NoError(t, canMergeAccounts(principal.KindMember, principal.KindMember, false, false))
+	testkit.RequireCode(t, canMergeAccounts(principal.KindGuest, principal.KindMember, false, false), ErrMergeTokenInvalid.Code)
+	testkit.RequireCode(t, canMergeAccounts(principal.KindMember, principal.KindGuest, false, false), ErrMergeTokenInvalid.Code)
+	testkit.RequireCode(t, canMergeAccounts(principal.KindMember, principal.KindMember, true, false), ErrMergeTokenInvalid.Code)
+	testkit.RequireCode(t, canMergeAccounts(principal.KindMember, principal.KindMember, false, true), ErrMergeTokenInvalid.Code)
+}

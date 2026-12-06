@@ -28,6 +28,7 @@ func TestKindHTTPStatus(t *testing.T) {
 		{apperr.KindConflict, http.StatusConflict},
 		{apperr.KindTooLarge, http.StatusRequestEntityTooLarge},
 		{apperr.KindRateLimited, http.StatusTooManyRequests},
+		{apperr.KindUnavailable, http.StatusServiceUnavailable},
 	}
 	for _, tc := range cases {
 		require.Equal(t, tc.want, tc.kind.HTTPStatus())
@@ -48,8 +49,10 @@ func TestWithCopies_DoNotMutateOriginal(t *testing.T) {
 	_ = base.WithFields(apperr.FieldError{Field: "name", Code: "X_RATE_LIMITED"})
 	_ = base.WithCause(errors.New("cause"))
 	withRetry := base.WithRetryAfter(15 * time.Second)
+	unavail := apperr.Unavailable("X_UNAVAILABLE", "unavailable")
 
 	require.Equal(t, http.StatusTooManyRequests, base.Kind.HTTPStatus())
+	require.Equal(t, http.StatusServiceUnavailable, unavail.Kind.HTTPStatus())
 	require.Empty(t, base.Fields)
 	require.NoError(t, base.Cause)
 	require.Zero(t, base.RetryAfter)

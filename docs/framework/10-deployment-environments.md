@@ -96,7 +96,7 @@ Demo 也使用自訂網域，規則見 [§5](#5-網域與-cookie)。
 | Language／Runtime | Docker；Dockerfile Path `deploy/Dockerfile`，Docker Build Context `.` |
 | Auto-Deploy | Off |
 | Health Check Path | `/livez`（Supabase 暫停時 `/readyz` 會回 503，用 `/readyz` 會讓 Render 判定服務不健康；資料庫狀態由 Synthetic Monitoring 打 `/readyz` 監看） |
-| 環境變數 | `APP_ENV=demo`、`DB_URL`（同上）、`REDIS_URL`（同一個 region 的 Render Key Value 內部連線字串，1.1 起必填）、`PIN_PEPPER`（Secret，缺少時服務啟動失敗；更換後既有 PIN 全部無法驗證）、`METRICS_BEARER_TOKEN`、`PORT=8080`（程式固定聽 8080） |
+| 環境變數 | `APP_ENV=demo`、`DB_URL`（同上）、`REDIS_URL`（同一個 region 的 Render Key Value 內部連線字串，1.1 起必填）、`PIN_PEPPER`（Secret，缺少時服務啟動失敗；更換後既有 PIN 全部無法驗證）、`DISCORD_CLIENT_ID`、`DISCORD_CLIENT_SECRET`（1.7 起必填）、`METRICS_BEARER_TOKEN`、`PORT=8080`（程式固定聽 8080） |
 | Custom Domain | `oneshort-demo-api.tian1224.com` |
 
 ## 3. 正式環境
@@ -199,7 +199,7 @@ Demo 也使用自訂網域，規則見 [§5](#5-網域與-cookie)。
 - Session cookie **不設 `Domain` 屬性**（host-only），只送回發出它的後端主機，Demo 與正式的 cookie 不會互相混用。
 - Demo 與正式同屬一個 site，`SameSite` 擋不住兩者之間的請求；CSRF 防線是 Origin 白名單（[07 §5](07-security.md#5-csrf-與-cors)），每個環境只列自己的前端網域。
 - Vercel 的 preview 網域不列入白名單；需要預覽時接 Demo 後端並在 preview 環境變數改用 Demo 網域，或接受 preview 無法登入。
-- 兩個環境共用同一個 Discord app（`Discord.ClientID` 相同，`Discord.RedirectURL` 寫在各環境設定）；開發者後台的 redirect URI 要分別登記兩個環境的後端網域（`https://oneshort-demo-api.tian1224.com/api/v3/auth/discord/callback`、`https://oneshort-api.tian1224.com/api/v3/auth/discord/callback`）。
+- 兩個環境的 Discord app `DISCORD_CLIENT_ID`／`DISCORD_CLIENT_SECRET` 由環境變數注入，`Discord.RedirectURL` 寫在各環境設定；Discord 開發者後台的 redirect URI 要分別登記兩個環境的**前端**回呼網址（`https://oneshort-demo.tian1224.com/auth/discord/callback`、`https://oneshort.tian1224.com/auth/discord/callback`）。
 - 前端以 `https://<後端網域>/api/v3` 與 `wss://<後端網域>/ws` 連線，`fetch` 帶 `credentials: 'include'`。
 - 本機開發：前後端都用 `localhost`（不同 port 仍是同站），`SameSite=Lax`。
 

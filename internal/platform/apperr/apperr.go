@@ -30,6 +30,7 @@ const (
 	KindMethodNotAllowed
 	KindTooLarge
 	KindRateLimited
+	KindUnavailable
 )
 
 // HTTPStatus 回傳 Kind 對應的 HTTP 狀態碼。
@@ -51,6 +52,8 @@ func (k Kind) HTTPStatus() int {
 		return http.StatusRequestEntityTooLarge
 	case KindRateLimited:
 		return http.StatusTooManyRequests
+	case KindUnavailable:
+		return http.StatusServiceUnavailable
 	default:
 		return http.StatusInternalServerError
 	}
@@ -126,6 +129,7 @@ func NotFound(code, msg string) *Error        { return newErr(KindNotFound, code
 func Conflict(code, msg string) *Error        { return newErr(KindConflict, code, msg) }
 func TooLarge(code, msg string) *Error        { return newErr(KindTooLarge, code, msg) }
 func RateLimited(code, msg string) *Error     { return newErr(KindRateLimited, code, msg) }
+func Unavailable(code, msg string) *Error     { return newErr(KindUnavailable, code, msg) }
 
 // As 從錯誤鏈中取出 *Error。
 func As(err error) (*Error, bool) {

@@ -305,7 +305,7 @@ func (q *Queries) ListActiveSessionIDsByAccount(ctx context.Context, arg ListAct
 }
 
 const lockAccountsForUpdate = `-- name: LockAccountsForUpdate :many
-SELECT id, kind, is_admin, pin_hash, guest_expired_at
+SELECT id, kind, is_admin, pin_hash, guest_expired_at, merged_into
 FROM identity.accounts
 WHERE id = ANY($1::uuid[])
 ORDER BY id
@@ -318,6 +318,7 @@ type LockAccountsForUpdateRow struct {
 	IsAdmin        bool
 	PinHash        *string
 	GuestExpiredAt *time.Time
+	MergedInto     *uuid.UUID
 }
 
 // 依帳號 ID 升序一次鎖定多個帳號，避免多帳號操作死結。
@@ -336,6 +337,7 @@ func (q *Queries) LockAccountsForUpdate(ctx context.Context, ids []uuid.UUID) ([
 			&i.IsAdmin,
 			&i.PinHash,
 			&i.GuestExpiredAt,
+			&i.MergedInto,
 		); err != nil {
 			return nil, err
 		}

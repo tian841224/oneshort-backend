@@ -21,6 +21,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tian841224/oneshort-backend/internal/app"
+	"github.com/tian841224/oneshort-backend/internal/identity"
+	"github.com/tian841224/oneshort-backend/internal/identity/discord"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/config"
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
@@ -36,18 +38,26 @@ const metricsToken = "test-metrics-token"
 // （HTTPS 標頭、metrics token），但允許測試用的前端來源。
 func newContainer(t *testing.T) *app.Container {
 	t.Helper()
+	return newContainerWithDiscord(t, discord.NewFake(frontend+"/auth/discord/callback"))
+}
+
+func newContainerWithDiscord(t *testing.T, dc identity.DiscordClient) *app.Container {
+	t.Helper()
 	cfg := config.Config{
 		DBConfig: config.DBConfig{
 			AppEnv: config.EnvDemo,
 			DBURL:  "postgres://unused@localhost/x",
 			Environment: config.Environment{
-				DB:   config.DBSettings{MaxConns: 4},
-				HTTP: config.HTTPSettings{AllowedOrigins: []string{frontend}, TrustedProxyHops: 1},
+				DB:      config.DBSettings{MaxConns: 4},
+				HTTP:    config.HTTPSettings{AllowedOrigins: []string{frontend}, TrustedProxyHops: 1},
+				Discord: config.DiscordSettings{RedirectURL: frontend + "/auth/discord/callback"},
 			},
 		},
-		RedisURL:           "redis://unused@localhost/0",
-		PINPepper:          "test-pin-pepper",
-		MetricsBearerToken: metricsToken,
+		RedisURL:            "redis://unused@localhost/0",
+		PINPepper:           "test-pin-pepper",
+		DiscordClientID:     "test-discord-client-id",
+		DiscordClientSecret: "test-discord-client-secret",
+		MetricsBearerToken:  metricsToken,
 	}
 	require.NoError(t, cfg.Validate())
 	c, err := app.Build(context.Background(), app.Platform{
@@ -57,6 +67,7 @@ func newContainer(t *testing.T) *app.Container {
 		Pool:    testkit.NewDB(t),
 		Redis:   testkit.NewRedis(t),
 		Metrics: observability.NewMetrics(string(cfg.AppEnv)),
+		Discord: dc,
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = c.Close() })

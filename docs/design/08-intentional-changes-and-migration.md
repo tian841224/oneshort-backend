@@ -88,7 +88,7 @@
 1. **準備**：新系統以匯入資料跑完整回歸；前端新版接 `/api/v3`。演練環境用**尚未開放的正式環境**（EC2 + 正式的 Supabase 專案），演練完清空資料再正式匯入；不得把真實使用者資料放進公開的 Demo 環境。
 2. **公告**：切換前 24 小時以跑馬燈與系統公告通知，切換後所有人需重新登入。
 3. **凍結**（切換前 2 小時）：舊系統停止建立即時／快速隊伍（以設定或維護公告）；既有即時隊伍最長閒置 2 小時會自然關閉。
-4. **切換**：舊系統設為唯讀 → 執行 `import-legacy` → 驗證筆數與抽樣 → 前端與 API 同時切到新版 → 開放。切到新版時一併更新：Discord 開發者後台的 redirect URI（新的後端網域與 `/api/v3/auth/discord/callback`）、Telegram 的 webhook URL（`setWebhook` 指到 `/api/v3/webhooks/telegram` 並設定 secret token）、DNS（[framework/10 §5](../framework/10-deployment-environments.md#5-網域與-cookie)）。
+4. **切換**：舊系統設為唯讀 → 執行 `import-legacy` → 驗證筆數與抽樣 → 前端與 API 同時切到新版 → 開放。切到新版時一併更新：Discord 開發者後台的 redirect URI（新的前端網域與 `/auth/discord/callback`）、Telegram 的 webhook URL（`setWebhook` 指到 `/api/v3/webhooks/telegram` 並設定 secret token）、DNS（[framework/10 §5](../framework/10-deployment-environments.md#5-網域與-cookie)）。
 5. **驗收**：登入、建隊、申請、審核、聊天、公會配對、管理後台的 smoke test。
 6. **回滾條件**：切換後 1 小時內出現無法修復的阻斷問題 → 前端切回舊版，舊系統解除唯讀。新系統在這段期間的寫入不搬回（事先公告）。
 7. 舊 DB 保留唯讀至少 30 天。

@@ -14,6 +14,7 @@ import (
 
 	"github.com/tian841224/oneshort-backend/internal/catalog"
 	"github.com/tian841224/oneshort-backend/internal/identity"
+	"github.com/tian841224/oneshort-backend/internal/identity/discord"
 	"github.com/tian841224/oneshort-backend/internal/platform/clock"
 	"github.com/tian841224/oneshort-backend/internal/platform/config"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
@@ -53,6 +54,7 @@ type Platform struct {
 	Pool    *db.Pool
 	Redis   *redis.Client
 	Metrics *observability.Metrics
+	Discord identity.DiscordClient
 }
 
 // Build 建立所有模組並把它們接在一起。
@@ -80,16 +82,26 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		Control: realtime.NewControl(p.Redis, p.Logger),
 	}
 	c.Catalog = catalog.New(catalog.Deps{Pool: p.Pool, Tx: c.Tx, Logger: p.Logger})
+	discordClient := p.Discord
+	if discordClient == nil {
+		discordClient = discord.NewHTTPClient(discord.ClientConfig{
+			ClientID:     p.Config.DiscordClientID,
+			ClientSecret: p.Config.DiscordClientSecret,
+			RedirectURL:  p.Config.Environment.Discord.RedirectURL,
+		})
+	}
 	c.Identity = identity.New(identity.Deps{
-		Pool:             p.Pool,
-		Tx:               c.Tx,
-		Redis:            p.Redis,
-		Clock:            p.Clock,
-		Logger:           p.Logger,
-		Sessions:         c.Control,
-		PINMetrics:       p.Metrics,
-		PINPepper:        p.Config.PINPepper,
-		TrustedProxyHops: p.Config.Environment.HTTP.TrustedProxyHops,
+		Pool:                p.Pool,
+		Tx:                  c.Tx,
+		Redis:               p.Redis,
+		Clock:               p.Clock,
+		Logger:              p.Logger,
+		Sessions:            c.Control,
+		PINMetrics:          p.Metrics,
+		PINPepper:           p.Config.PINPepper,
+		Discord:             discordClient,
+		DiscordClientSecret: p.Config.DiscordClientSecret,
+		TrustedProxyHops:    p.Config.Environment.HTTP.TrustedProxyHops,
 	})
 	c.Resolver = c.Identity
 	return c, nil

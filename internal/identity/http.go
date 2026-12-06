@@ -24,6 +24,8 @@ const sessionChangedHeader = "X-Oneshort-Session"
 func (m *Module) Routes() []httpx.Route {
 	return []httpx.Route{
 		{Method: http.MethodPost, Path: "/guest-sessions", Access: httpx.AccessPublic, RateLimit: ratelimit.GuestCreate, Handler: m.handleCreateGuest},
+		{Method: http.MethodGet, Path: "/auth/discord/authorize", Access: httpx.AccessPublic, RateLimit: ratelimit.Query, Handler: m.handleDiscordAuthorize},
+		{Method: http.MethodGet, Path: "/auth/discord/callback", Access: httpx.AccessPublic, RateLimit: ratelimit.Login, Handler: m.handleDiscordCallback},
 		{Method: http.MethodGet, Path: "/auth/quick-login/status", Access: httpx.AccessPublic, RateLimit: ratelimit.Query, Handler: m.handleQuickLoginStatus},
 		{Method: http.MethodPost, Path: "/auth/quick-login", Access: httpx.AccessPublic, RateLimit: ratelimit.Login, Handler: m.handleQuickLogin},
 		{Method: http.MethodPost, Path: "/auth/logout", Access: httpx.AccessPublic, Handler: m.handleLogout},
@@ -34,6 +36,9 @@ func (m *Module) Routes() []httpx.Route {
 		{Method: http.MethodPost, Path: "/me/characters", Access: httpx.AccessMember, Handler: m.handleCreateCharacter},
 		{Method: http.MethodPatch, Path: "/me/characters/:characterId", Access: httpx.AccessSession, Handler: m.handleUpdateCharacter},
 		{Method: http.MethodDelete, Path: "/me/characters/:characterId", Access: httpx.AccessMember, Handler: m.handleDeleteCharacter},
+		{Method: http.MethodPost, Path: "/me/identities/discord", Access: httpx.AccessMember, Handler: m.handleLinkDiscord},
+		{Method: http.MethodDelete, Path: "/me/identities/discord", Access: httpx.AccessMember, Handler: m.handleUnlinkDiscord},
+		{Method: http.MethodPost, Path: "/me/account-merges", Access: httpx.AccessMember, Handler: m.handleConfirmAccountMerge},
 	}
 }
 

@@ -12,9 +12,16 @@ import (
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 
+	"github.com/tian841224/oneshort-backend/internal/identity/discord"
 	"github.com/tian841224/oneshort-backend/internal/platform/clock"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 )
+
+// DiscordClient 定義 identity 對 Discord OAuth 外部服務所需的最小介面。
+type DiscordClient interface {
+	AuthorizeURL(state, codeChallenge string) string
+	ExchangeAndIdentify(ctx context.Context, code, codeVerifier string) (discord.User, error)
+}
 
 // SessionBroadcaster 通知所有 api 實例某個 session 已撤銷或帳號快取已失效，讓各實例丟掉自己的 session 快取。
 // 只在交易 commit 之後呼叫；失敗時其他實例最多在快取 TTL 後才得知。
@@ -30,7 +37,7 @@ type PINObserver interface {
 }
 
 // Deps 是 identity 需要的平台元件，Pool、Tx、Clock、Logger、Sessions、PINPepper 必填；
-// Redis、PINMetrics 與 PINThrottlePrefix 可省略（Redis 為 nil 時 PIN 錯誤節流僅使用單機記憶體）。
+// Redis、PINMetrics、PINThrottlePrefix、Discord、DiscordClientSecret 與 OAuthStatePrefix 可依情境設定。
 type Deps struct {
 	Pool       db.Querier
 	Tx         db.TxRunner
@@ -43,6 +50,12 @@ type Deps struct {
 	PINThrottlePrefix string
 	// PINPepper 是快速登入 PIN 雜湊用的伺服器端 pepper。
 	PINPepper string
+	// Discord 是 Discord OAuth 轉接客戶端。
+	Discord DiscordClient
+	// DiscordClientSecret 用於簽章保護 Discord OAuth state cookie，避免使用者竄改 state 與 PKCE 資訊。
+	DiscordClientSecret string
+	// OAuthStatePrefix 是 Discord OAuth state 防重放的 Redis key 前綴，空字串時使用預設值。
+	OAuthStatePrefix string
 	// TrustedProxyHops 用來取得來源 IP 記在 session 上（環境設定 HTTP.TrustedProxyHops）。
 	TrustedProxyHops int
 }
@@ -57,6 +70,9 @@ type Module struct {
 	pinMetrics       PINObserver
 	pinThrottle      *pinThrottle
 	pinPepper        string
+	discord          DiscordClient
+	oauthState       oauthStateCodec
+	oauthStateGuard  *oauthStateGuard
 	sessions         *sessionCache
 	trustedProxyHops int
 }
@@ -73,6 +89,9 @@ func New(d Deps) *Module {
 		pinMetrics:       d.PINMetrics,
 		pinThrottle:      newPINThrottle(d.Redis, d.Clock, logger, d.PINThrottlePrefix),
 		pinPepper:        d.PINPepper,
+		discord:          d.Discord,
+		oauthState:       newOAuthStateCodec(d.DiscordClientSecret),
+		oauthStateGuard:  newOAuthStateGuard(d.Redis, d.Clock, d.OAuthStatePrefix),
 		sessions:         newSessionCache(sessionCacheCapacity, sessionCacheTTL),
 		trustedProxyHops: d.TrustedProxyHops,
 	}

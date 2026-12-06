@@ -18,9 +18,10 @@ const siteDomain = "tian1224.com"
 // Environment 是依環境不同、但很少變動的設定。它放在公開的 repo 裡，
 // 所以絕不能放機密。每個欄位在三個環境都要有值。
 type Environment struct {
-	DB   DBSettings
-	HTTP HTTPSettings
-	Log  LogSettings
+	DB      DBSettings
+	HTTP    HTTPSettings
+	Discord DiscordSettings
+	Log     LogSettings
 }
 
 // DBSettings 是 PostgreSQL 連線池的設定。
@@ -43,6 +44,11 @@ type LogSettings struct {
 	Level slog.Level
 }
 
+// DiscordSettings 是 Discord OAuth 的設定（不含機密）。
+type DiscordSettings struct {
+	RedirectURL string
+}
+
 // environments 是各環境的設定表。
 var environments = map[Env]Environment{
 	EnvLocal: {
@@ -50,6 +56,9 @@ var environments = map[Env]Environment{
 		HTTP: HTTPSettings{
 			AllowedOrigins:   []string{"http://localhost:3000"},
 			TrustedProxyHops: 0,
+		},
+		Discord: DiscordSettings{
+			RedirectURL: "http://localhost:3000/auth/discord/callback",
 		},
 		Log: LogSettings{Level: slog.LevelDebug},
 	},
@@ -59,6 +68,9 @@ var environments = map[Env]Environment{
 			AllowedOrigins:   []string{"https://oneshort-demo." + siteDomain},
 			TrustedProxyHops: 1,
 		},
+		Discord: DiscordSettings{
+			RedirectURL: "https://oneshort-demo." + siteDomain + "/auth/discord/callback",
+		},
 		Log: LogSettings{Level: slog.LevelInfo},
 	},
 	EnvProduction: {
@@ -67,6 +79,9 @@ var environments = map[Env]Environment{
 		HTTP: HTTPSettings{
 			AllowedOrigins:   []string{"https://oneshort." + siteDomain},
 			TrustedProxyHops: 1,
+		},
+		Discord: DiscordSettings{
+			RedirectURL: "https://oneshort." + siteDomain + "/auth/discord/callback",
 		},
 		Log: LogSettings{Level: slog.LevelInfo},
 	},
@@ -89,6 +104,9 @@ func (e Environment) Validate(name Env) error {
 	if e.HTTP.TrustedProxyHops < 0 || e.HTTP.TrustedProxyHops > 3 {
 		errs = append(errs, errors.New("HTTP.TrustedProxyHops must be between 0 and 3"))
 	}
+	if err := validateRedirectURL(e.Discord.RedirectURL, name); err != nil {
+		errs = append(errs, err)
+	}
 	if len(errs) > 0 {
 		return fmt.Errorf("environment %s: %w", name, errors.Join(errs...))
 	}
@@ -106,6 +124,21 @@ func validateOrigin(o string, name Env) error {
 	case u.Scheme == "http" && name == EnvLocal:
 	default:
 		return fmt.Errorf("HTTP.AllowedOrigins: %q must use https", o)
+	}
+	return nil
+}
+
+// validateRedirectURL 檢查 Discord.RedirectURL 是否為合法的回呼網址（含路徑、不含 query 或 fragment）；非 local 必須用 https。
+func validateRedirectURL(raw string, name Env) error {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || u.Path == "" || u.Path == "/" || u.RawQuery != "" || u.Fragment != "" {
+		return fmt.Errorf("Discord.RedirectURL: %q must be a full callback URL with path", raw)
+	}
+	switch {
+	case u.Scheme == "https":
+	case u.Scheme == "http" && name == EnvLocal:
+	default:
+		return fmt.Errorf("Discord.RedirectURL: %q must use https", raw)
 	}
 	return nil
 }

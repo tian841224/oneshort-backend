@@ -110,17 +110,17 @@ PIN：先以伺服器端 pepper（`PIN_PEPPER`）計算 `HMAC-SHA256(pepper, pin
 
 ### 4.3 Discord
 
-- `GET /api/v3/auth/discord/authorize?intent=login|link`：產生 state 與 PKCE verifier（放短效 HttpOnly cookie），回授權 URL。`link` 只允許會員呼叫。
-- **state 綁定用途**：`intent` 與發起者（`link` 時是帳號 ID）跟 state 一起存在 HttpOnly cookie 中，用完即清除。用途不符就拒絕：
-  - `GET /auth/discord/callback` 只接受 `intent=login` 的 state。
+- `GET /api/v3/auth/discord/authorize?intent=login|link`：產生 state 與 PKCE（S256）verifier，以 HMAC-SHA256 簽章放進短效 HttpOnly cookie（5 分鐘，`Path=/api/v3`），回傳授權 URL（`redirect_uri` 指向前端 `/auth/discord/callback`）。`link` 只允許會員呼叫。
+- **state 綁定用途與防重放**：`intent` 與發起者（`link` 時是帳號 ID）跟 state 一起簽章存在 HttpOnly cookie 中，callback 與綁定入口會驗證簽章、時效、用途、帳號並立即清除 cookie，同時在 Redis（不可用時退回單機記憶體）以一次性消費紀錄防止重放：
+  - `GET /auth/discord/callback` 只接受 `intent=login` 的 state，成功後回傳 `{account, character, guest_merge}` JSON、設定會員 session cookie 與 `X-Oneshort-Session: changed`。
   - `POST /me/identities/discord`（§4.5）只接受 `intent=link` 的 state，而且目前 session 的帳號必須是發起者。
   - 這可以避免把登入用的授權碼拿去綁定，或反過來。
-- `GET /api/v3/auth/discord/callback`：驗 state、交換 token、取得 Discord user，依下表處理。
+- `GET /api/v3/auth/discord/callback`：驗 state、向 Discord 交換 token 並讀取 `/users/@me`（無效授權碼回 400 `IDENTITY_OAUTH_FAILED`、Discord 服務失敗回 503 `IDENTITY_DISCORD_UNAVAILABLE`），依下表處理（已登入會員再登入同樣視為切換帳號，撤銷舊 session、不合併資料）。
 
 | Discord 帳號狀態 | 呼叫者目前是訪客 | 呼叫者沒有 session |
 |---|---|---|
-| 從未綁定 | **原地升級**：把 Discord identity 綁到訪客帳號 | 建立新會員帳號（沒有角色） |
-| 已綁定帳號 X | 登入 X + **合併訪客** | 登入 X |
+| 從未綁定 | **原地升級**：把 Discord identity 綁到訪客帳號（沿用訪客角色，代碼仍為空） | 建立新會員帳號（沒有角色，`character` 為 `null`） |
+| 已綁定帳號 X | 登入 X + **合併訪客**（X 沒有啟用角色時收養訪客角色為主角色） | 登入 X |
 
 **不做**舊系統「Discord 回傳資料中的角色代碼命中快速登入帳號時，自動綁定並登入」的分支（已確認 Q8，刻意變更 C32）。原因：Discord 官方 `/users/@me` 不會回傳角色代碼，這個分支在舊系統的正式環境從未執行；而且一旦執行，就能不用 PIN 接管別人的帳號。要讓 Discord 與快速登入帳號共用，先用 PIN 登入，再走 §4.5 的綁定流程。
 
@@ -139,9 +139,9 @@ PIN：先以伺服器端 pepper（`PIN_PEPPER`）計算 `HMAC-SHA256(pepper, pin
 
 ### 4.5 綁定與帳號合併（會員對會員）
 
-- `POST /me/identities/discord`（帶 Discord 回傳的 `code` 與 `state`，state 必須是 `intent=link`）：綁定。Discord 已屬於另一個帳號時，回 409 + 合併預覽（blockers 清單）+ 一次性 token（5 分鐘）。
-- `POST /me/account-merges`：以 token 確認合併。交易內重新檢查 blockers。
-- `DELETE /me/identities/discord`：解除綁定；不能移除最後一個可用登入方式（PIN 或 Discord）。
+- `POST /me/identities/discord`（帶 Discord 回傳的 `code` 與 `state`，state 必須是 `intent=link`）：綁定。已綁在同一帳號上直接成功（200 `{login_methods}`）；目前帳號已綁其他 Discord 回 409 `IDENTITY_DISCORD_ALREADY_LINKED`；該 Discord 已屬於另一個帳號時，回 409 RFC 9457 `application/problem+json` 擴充 `merge_preview`（含雙方帳號與角色摘要、`blockers`、`warnings`）：沒有 blocker 時回 `IDENTITY_MERGE_REQUIRED` 並發一次性 `merge_token`（5 分鐘，以 SHA-256 存於 `identity.merge_intents`）；有 blocker（例如任一方遭封禁）時回 `IDENTITY_MERGE_BLOCKED` 且 `merge_token` 為 `null`（封禁時一併撤銷該帳號所有 session）。
+- `POST /me/account-merges`：以 `merge_token` 確認合併。交易內一次性消費憑證、鎖定雙方帳號與角色、重驗封禁與 blockers（確認失敗仍先提交封禁 session 撤銷；此時僅處理 `identity` 本身資料，其餘模組 `MergeParticipant` 於對應階段補上），搬移角色（一律設為非主角色，僅在目標帳號原本沒有啟用角色時推舉來源主角色）與 Discord 綁定、標記來源帳號 `merged_into` 並清除 PIN、撤銷來源帳號全部 session 及目前裝置的舊 session，並換發新會員 session cookie 與 `X-Oneshort-Session: changed`。
+- `DELETE /me/identities/discord`：解除綁定（已無綁定時具冪等性，回 204）；不能移除最後一個可用登入方式（帳號必須同時有 PIN 與至少一個未停用且有角色代碼的角色，否則回 409 `IDENTITY_LAST_LOGIN_METHOD`）。
 - Blocker 規則沿用[附錄](#附錄帳號與登入業務規則)；各模組透過 `MergeParticipant.MergeBlockers` 提供自己的 blocker。
 
 ## 5. 訪客生命週期
