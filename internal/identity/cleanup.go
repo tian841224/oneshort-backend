@@ -42,7 +42,7 @@ func (m *Module) ExpireInactiveGuests(ctx context.Context) (int, error) {
 		},
 		m.expireGuestAccountIfInactive,
 	)
-	if expired > 0 {
+	if err == nil && expired > 0 {
 		m.logger.InfoContext(ctx, "訪客過期清理完成", slog.Int("expired_count", expired))
 	}
 	return expired, err
@@ -59,16 +59,23 @@ func (m *Module) expireGuestAccountIfInactive(ctx context.Context, id uuid.UUID)
 			}
 			return fmt.Errorf("鎖定過期訪客帳號失敗: %w", err)
 		}
-		now := m.clock.Now()
-		hasActive, err := q.HasActiveSessionForAccount(ctx, sqlcgen.HasActiveSessionForAccountParams{
-			AccountID: id,
-			Now:       now,
-		})
+		sessions, err := q.ListUnrevokedSessionsByAccountForUpdate(ctx, id)
 		if err != nil {
-			return fmt.Errorf("重驗訪客有效 session 失敗: %w", err)
+			return fmt.Errorf("鎖定訪客未撤銷 session 失敗: %w", err)
 		}
-		if hasActive {
-			return nil
+		now := m.clock.Now()
+		for _, s := range sessions {
+			if s.ExpiresAt.After(now) {
+				return nil
+			}
+		}
+		if len(sessions) > 0 {
+			if _, err := q.RevokeAllAccountSessions(ctx, sqlcgen.RevokeAllAccountSessionsParams{
+				AccountID: id,
+				RevokedAt: &now,
+			}); err != nil {
+				return fmt.Errorf("撤銷過期訪客 session 失敗: %w", err)
+			}
 		}
 		if err := q.ExpireGuestAccount(ctx, sqlcgen.ExpireGuestAccountParams{
 			ID:        id,
@@ -99,7 +106,7 @@ func (m *Module) PurgeExpiredGuests(ctx context.Context) (int, error) {
 		},
 		m.purgeExpiredGuestAccount,
 	)
-	if purged > 0 {
+	if err == nil && purged > 0 {
 		m.logger.InfoContext(ctx, "已過期訪客帳號清除完成", slog.Int("purged_count", purged))
 	}
 	return purged, err
@@ -161,6 +168,10 @@ func (m *Module) runAccountCleanup(
 			}
 			done, err := handleFn(ctx, id)
 			if err != nil {
+				if ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+					errs = append(errs, err)
+					return succeeded, summarizeCleanupErrors(succeeded, errs)
+				}
 				m.logger.ErrorContext(ctx, "清理訪客帳號失敗", slog.String("operation", op), slog.String("account_id", id.String()), slog.Any("error", err))
 				errs = append(errs, err)
 				continue
@@ -211,10 +222,7 @@ func (m *Module) PurgeInactiveSessions(ctx context.Context) (int64, error) {
 	})
 	total := expiredDeleted + revokedDeleted
 	if err != nil {
-		if total > 0 && !errors.Is(err, scheduler.ErrPartial) {
-			return total, scheduler.Partial(err)
-		}
-		return total, err
+		return total, combineDeleteError(total, err)
 	}
 	if total > 0 {
 		m.logger.InfoContext(ctx, "失效 session 清除完成", slog.Int64("deleted_count", total))
@@ -224,9 +232,10 @@ func (m *Module) PurgeInactiveSessions(ctx context.Context) (int64, error) {
 
 // CleanupExpiredMergeIntents 分批刪除已過期的一次性帳號合併憑證，回傳實際刪除筆數。
 func (m *Module) CleanupExpiredMergeIntents(ctx context.Context) (int64, error) {
+	now := m.clock.Now()
 	deleted, err := m.deleteInBatches(ctx, "刪除過期合併憑證", func(ctx context.Context, tx db.Tx) (int64, error) {
 		return sqlcgen.New(tx).DeleteExpiredMergeIntentsBatch(ctx, sqlcgen.DeleteExpiredMergeIntentsBatchParams{
-			Now:        m.clock.Now(),
+			Now:        now,
 			BatchLimit: cleanupDeleteBatchSize,
 		})
 	})
@@ -240,14 +249,7 @@ func (m *Module) CleanupExpiredMergeIntents(ctx context.Context) (int64, error) 
 }
 
 func (m *Module) deleteInBatches(ctx context.Context, op string, deleteBatch func(context.Context, db.Tx) (int64, error)) (int64, error) {
-	var total int64
-	for {
-		if err := ctx.Err(); err != nil {
-			if total > 0 {
-				return total, scheduler.Partial(err)
-			}
-			return 0, err
-		}
+	return runDeleteBatches(ctx, int64(cleanupDeleteBatchSize), func(ctx context.Context) (int64, error) {
 		var deleted int64
 		err := m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
 			deleted = 0
@@ -259,15 +261,36 @@ func (m *Module) deleteInBatches(ctx context.Context, op string, deleteBatch fun
 			return nil
 		})
 		if err != nil {
-			if total > 0 {
-				return total, scheduler.Partial(err)
-			}
 			return 0, err
 		}
+		return deleted, nil
+	})
+}
+
+func runDeleteBatches(ctx context.Context, batchSize int64, runBatch func(context.Context) (int64, error)) (int64, error) {
+	var total int64
+	for {
+		if err := ctx.Err(); err != nil {
+			return total, combineDeleteError(total, err)
+		}
+		deleted, err := runBatch(ctx)
+		if err != nil {
+			return total, combineDeleteError(total, err)
+		}
 		total += deleted
-		if deleted < int64(cleanupDeleteBatchSize) {
+		if deleted < batchSize {
 			break
 		}
 	}
 	return total, nil
+}
+
+func combineDeleteError(total int64, err error) error {
+	if err == nil {
+		return nil
+	}
+	if total > 0 && !errors.Is(err, scheduler.ErrPartial) {
+		return scheduler.Partial(err)
+	}
+	return err
 }

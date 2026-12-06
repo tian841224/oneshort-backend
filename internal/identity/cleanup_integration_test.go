@@ -90,6 +90,9 @@ func TestExpireInactiveGuests_LifecycleAndBoundary(t *testing.T) {
 		require.NoError(t, pool.QueryRow(ctx, `SELECT guest_expired_at FROM identity.accounts WHERE id = $1`, id).Scan(&got))
 		require.NotNil(t, got, "訪客 %s 應已標記過期", id)
 	}
+	var expiredSessionRevokedAt *time.Time
+	require.NoError(t, pool.QueryRow(ctx, `SELECT revoked_at FROM identity.sessions WHERE account_id = $1`, expiredGuest.AccountID).Scan(&expiredSessionRevokedAt))
+	require.NotNil(t, expiredSessionRevokedAt, "訪客標記過期時必須一併撤銷其過期 session")
 	for _, id := range []uuid.UUID{mixedGuestID, activeGuest.AccountID} {
 		var got *time.Time
 		require.NoError(t, pool.QueryRow(ctx, `SELECT guest_expired_at FROM identity.accounts WHERE id = $1`, id).Scan(&got))
@@ -297,4 +300,150 @@ func TestCleanupExpiredMergeIntents_DeletesExpiredAndSkipsLocked(t *testing.T) {
 	deleted3, err := m.CleanupExpiredMergeIntents(ctx)
 	require.NoError(t, err)
 	require.Zero(t, deleted3)
+}
+
+func TestExpireInactiveGuests_ConcurrentTouchPreventsFalseExpiry(t *testing.T) {
+	m, pool, clk := newModule(t)
+	ctx := context.Background()
+	g := newGuest(t, m)
+
+	// 推進至 session 剛到期且超過延展節流間隔，使掃描階段會挑出此訪客。
+	clk.Advance(24 * time.Hour)
+	now := clk.Now()
+
+	// 模擬另一條 API 交易先鎖住 session 列並延長效期，尚未提交。
+	touchTx, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = touchTx.Rollback(ctx) }()
+	extendedAt := now.Add(24 * time.Hour)
+	tag, err := touchTx.Exec(ctx, `
+		UPDATE identity.sessions
+		SET last_seen_at = $1, expires_at = $2
+		WHERE account_id = $3 AND revoked_at IS NULL`,
+		now, extendedAt, g.AccountID,
+	)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, tag.RowsAffected())
+
+	type result struct {
+		n   int
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		n, err := m.ExpireInactiveGuests(ctx)
+		done <- result{n: n, err: err}
+	}()
+
+	// 等待清理交易取得 accounts 列鎖並阻塞在 sessions 列鎖，確保雙方交易確實重疊。
+	require.Eventually(t, func() bool {
+		var waiting bool
+		err := pool.QueryRow(ctx, `
+			SELECT EXISTS (
+				SELECT 1 FROM pg_stat_activity
+				WHERE datname = current_database() AND wait_event_type = 'Lock'
+			)`).Scan(&waiting)
+		return err == nil && waiting
+	}, 3*time.Second, 10*time.Millisecond)
+
+	require.NoError(t, touchTx.Commit(ctx))
+
+	res := <-done
+	require.NoError(t, res.err)
+	require.Zero(t, res.n)
+
+	var expiredAt *time.Time
+	require.NoError(t, pool.QueryRow(ctx, `SELECT guest_expired_at FROM identity.accounts WHERE id = $1`, g.AccountID).Scan(&expiredAt))
+	require.Nil(t, expiredAt, "並發續期成功的訪客不得被誤標為過期")
+}
+
+func TestTouch_DoesNotExtendExpiredGuestSession(t *testing.T) {
+	m, pool, clk := newModule(t)
+	ctx := context.Background()
+	g := newGuest(t, m)
+
+	p, err := m.Resolve(ctx, g.Token)
+	require.NoError(t, err)
+	require.True(t, p.HasSession())
+
+	clk.Advance(15 * time.Minute)
+	now := clk.Now()
+	_, err = pool.Exec(ctx, `UPDATE identity.accounts SET guest_expired_at = $1 WHERE id = $2`, now, g.AccountID)
+	require.NoError(t, err)
+
+	before := readSession(t, pool, p.SessionID)
+
+	ext, err := m.Touch(ctx, p.SessionID)
+	require.NoError(t, err)
+	require.False(t, ext.Extended)
+
+	after := readSession(t, pool, p.SessionID)
+	require.Equal(t, before.expiresAt, after.expiresAt)
+}
+
+func TestPurgeInactiveSessions_DeletesAcrossMultipleBatches(t *testing.T) {
+	m, pool, clk := newModule(t)
+	ctx := context.Background()
+	now := clk.Now()
+	cutoff := now.Add(-7 * 24 * time.Hour)
+
+	accountID := uuid.Must(uuid.NewV7())
+	_, err := pool.Exec(ctx, `INSERT INTO identity.accounts (id, kind, created_at) VALUES ($1, 'MEMBER', $2)`, accountID, now.Add(-30*24*time.Hour))
+	require.NoError(t, err)
+	abs := now.Add(60 * 24 * time.Hour)
+
+	_, err = pool.Exec(ctx, `
+		INSERT INTO identity.sessions (id, token_hash, account_id, created_at, last_seen_at, expires_at, absolute_expires_at)
+		SELECT gen_random_uuid(), decode(md5(g::text) || md5((g + 10000)::text), 'hex'), $1, $2, $2, $3, $4
+		FROM generate_series(1, 505) AS g`,
+		accountID, cutoff.Add(-time.Hour), cutoff.Add(-time.Minute), abs,
+	)
+	require.NoError(t, err)
+	active1 := insertSessionRow(t, pool, accountID, now, now.Add(30*24*time.Hour), &abs, nil)
+	active2 := insertSessionRow(t, pool, accountID, now, now.Add(30*24*time.Hour), &abs, nil)
+
+	deleted, err := m.PurgeInactiveSessions(ctx)
+	require.NoError(t, err)
+	require.EqualValues(t, 505, deleted)
+
+	require.Equal(t, 2, count(t, pool, "sessions"))
+	for _, id := range []uuid.UUID{active1, active2} {
+		var exists bool
+		require.NoError(t, pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM identity.sessions WHERE id = $1)`, id).Scan(&exists))
+		require.True(t, exists)
+	}
+}
+
+func TestCleanupExpiredMergeIntents_DeletesAcrossMultipleBatches(t *testing.T) {
+	m, pool, clk := newModule(t)
+	ctx := context.Background()
+	now := clk.Now()
+
+	sourceID := uuid.Must(uuid.NewV7())
+	targetID := uuid.Must(uuid.NewV7())
+	for _, id := range []uuid.UUID{sourceID, targetID} {
+		_, err := pool.Exec(ctx, `INSERT INTO identity.accounts (id, kind, created_at) VALUES ($1, 'MEMBER', $2)`, id, now)
+		require.NoError(t, err)
+	}
+
+	_, err := pool.Exec(ctx, `
+		INSERT INTO identity.merge_intents (token_hash, source_account_id, target_account_id, expires_at)
+		SELECT decode(md5(g::text) || md5((g + 20000)::text), 'hex'), $1, $2, $3
+		FROM generate_series(1, 505) AS g`,
+		sourceID, targetID, now.Add(-time.Minute),
+	)
+	require.NoError(t, err)
+	valid1 := insertMergeIntentRow(t, pool, sourceID, targetID, now.Add(time.Minute))
+	valid2 := insertMergeIntentRow(t, pool, sourceID, targetID, now.Add(2*time.Minute))
+
+	deleted, err := m.CleanupExpiredMergeIntents(ctx)
+	require.NoError(t, err)
+	require.EqualValues(t, 505, deleted)
+
+	require.Equal(t, 2, count(t, pool, "merge_intents"))
+	for _, hash := range [][]byte{valid1, valid2} {
+		var exists bool
+		require.NoError(t, pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM identity.merge_intents WHERE token_hash = $1)`, hash).Scan(&exists))
+		require.True(t, exists)
+	}
 }

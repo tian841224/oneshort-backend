@@ -113,29 +113,6 @@ func (q *Queries) DeleteRevokedSessionsBatch(ctx context.Context, arg DeleteRevo
 	return result.RowsAffected(), nil
 }
 
-const hasActiveSessionForAccount = `-- name: HasActiveSessionForAccount :one
-SELECT EXISTS (
-    SELECT 1
-    FROM identity.sessions
-    WHERE account_id = $1
-      AND revoked_at IS NULL
-      AND expires_at > $2
-)::boolean
-`
-
-type HasActiveSessionForAccountParams struct {
-	AccountID uuid.UUID
-	Now       time.Time
-}
-
-// 在交易內重驗指定帳號是否仍有尚未過期且未撤銷的 session。
-func (q *Queries) HasActiveSessionForAccount(ctx context.Context, arg HasActiveSessionForAccountParams) (bool, error) {
-	row := q.db.QueryRow(ctx, hasActiveSessionForAccount, arg.AccountID, arg.Now)
-	var column_1 bool
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
 const listGuestExpiryCandidates = `-- name: ListGuestExpiryCandidates :many
 
 SELECT a.id
@@ -212,6 +189,41 @@ func (q *Queries) ListGuestPurgeCandidates(ctx context.Context, arg ListGuestPur
 			return nil, err
 		}
 		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnrevokedSessionsByAccountForUpdate = `-- name: ListUnrevokedSessionsByAccountForUpdate :many
+SELECT id, expires_at
+FROM identity.sessions
+WHERE account_id = $1
+  AND revoked_at IS NULL
+ORDER BY id ASC
+FOR UPDATE
+`
+
+type ListUnrevokedSessionsByAccountForUpdateRow struct {
+	ID        uuid.UUID
+	ExpiresAt time.Time
+}
+
+// 依主鍵升序鎖定指定帳號尚未撤銷的 session，避免與延長效期的並發交易產生寫入偏斜。
+func (q *Queries) ListUnrevokedSessionsByAccountForUpdate(ctx context.Context, accountID uuid.UUID) ([]ListUnrevokedSessionsByAccountForUpdateRow, error) {
+	rows, err := q.db.Query(ctx, listUnrevokedSessionsByAccountForUpdate, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUnrevokedSessionsByAccountForUpdateRow{}
+	for rows.Next() {
+		var i ListUnrevokedSessionsByAccountForUpdateRow
+		if err := rows.Scan(&i.ID, &i.ExpiresAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

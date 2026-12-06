@@ -27,15 +27,14 @@ WHERE id = sqlc.arg(id)
   AND guest_expired_at IS NULL
 FOR UPDATE SKIP LOCKED;
 
--- name: HasActiveSessionForAccount :one
--- 在交易內重驗指定帳號是否仍有尚未過期且未撤銷的 session。
-SELECT EXISTS (
-    SELECT 1
-    FROM identity.sessions
-    WHERE account_id = sqlc.arg(account_id)
-      AND revoked_at IS NULL
-      AND expires_at > sqlc.arg(now)
-)::boolean;
+-- name: ListUnrevokedSessionsByAccountForUpdate :many
+-- 依主鍵升序鎖定指定帳號尚未撤銷的 session，避免與延長效期的並發交易產生寫入偏斜。
+SELECT id, expires_at
+FROM identity.sessions
+WHERE account_id = sqlc.arg(account_id)
+  AND revoked_at IS NULL
+ORDER BY id ASC
+FOR UPDATE;
 
 -- name: ListGuestPurgeCandidates :many
 -- 依主鍵游標分批查出已標記過期的訪客帳號。

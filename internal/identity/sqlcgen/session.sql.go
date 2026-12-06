@@ -44,6 +44,7 @@ SET last_seen_at = $1,
 FROM identity.accounts AS a
 WHERE s.id = $4
   AND a.id = s.account_id
+  AND a.guest_expired_at IS NULL
   AND s.revoked_at IS NULL
   AND s.expires_at > $1
   AND s.last_seen_at < $5
@@ -64,7 +65,7 @@ type ExtendSessionRow struct {
 	AbsoluteExpiresAt *time.Time
 }
 
-// 滑動延展：只延展仍有效、且上次活動早於 stale_before 的 session；
+// 滑動延展：只延展仍有效、未標記訪客過期，且上次活動早於 stale_before 的 session；
 // 新期限 = 依帳號種類的視窗，但不超過絕對上限（訪客沒有上限）。沒有更新時查不到列。
 func (q *Queries) ExtendSession(ctx context.Context, arg ExtendSessionParams) (ExtendSessionRow, error) {
 	row := q.db.QueryRow(ctx, extendSession,

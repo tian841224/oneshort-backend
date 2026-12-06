@@ -11,7 +11,7 @@ WHERE s.token_hash = sqlc.arg(token_hash)
   AND s.expires_at > sqlc.arg(now);
 
 -- name: ExtendSession :one
--- 滑動延展：只延展仍有效、且上次活動早於 stale_before 的 session；
+-- 滑動延展：只延展仍有效、未標記訪客過期，且上次活動早於 stale_before 的 session；
 -- 新期限 = 依帳號種類的視窗，但不超過絕對上限（訪客沒有上限）。沒有更新時查不到列。
 UPDATE identity.sessions AS s
 SET last_seen_at = sqlc.arg(seen_at),
@@ -25,6 +25,7 @@ SET last_seen_at = sqlc.arg(seen_at),
 FROM identity.accounts AS a
 WHERE s.id = sqlc.arg(id)
   AND a.id = s.account_id
+  AND a.guest_expired_at IS NULL
   AND s.revoked_at IS NULL
   AND s.expires_at > sqlc.arg(seen_at)
   AND s.last_seen_at < sqlc.arg(stale_before)
