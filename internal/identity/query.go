@@ -1,5 +1,6 @@
 // 用途：identity 的唯讀查詢。GetMe 給 `GET /me` 使用，從資料庫即時讀取（不經 session 快取），
-// 讓角色、登入方式與期限的變更立即反映；GetQuickLoginStatus 查詢角色代碼的快速登入狀態。
+// 讓角色、登入方式與期限的變更立即反映；GetQuickLoginStatus 查詢角色代碼的快速登入狀態；
+// ListMyCharacters 列出目前帳號的全部角色。
 
 package identity
 
@@ -97,4 +98,62 @@ func (m *Module) GetQuickLoginStatus(ctx context.Context, rawCode string) (Quick
 		return QuickLoginStatusResult{Code: code, Status: QuickLoginStatusRequiresPIN}, nil
 	}
 	return QuickLoginStatusResult{Code: code, Status: QuickLoginStatusDiscordOnly}, nil
+}
+
+// Character 是帳號擁有的遊戲角色完整資料。
+type Character struct {
+	ID         uuid.UUID
+	AccountID  uuid.UUID
+	Code       *string
+	Name       string
+	JobClassID int16
+	Level      int16
+	IsPrimary  bool
+	IsActive   bool
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+	DeletedAt  *time.Time
+}
+
+// ListMyCharacters 依建立時間升序回傳目前帳號的全部角色（含已停用角色）。
+func (m *Module) ListMyCharacters(ctx context.Context, p principal.Principal) ([]Character, error) {
+	if !p.HasSession() {
+		return nil, apperr.ErrSessionRequired
+	}
+	q := sqlcgen.New(m.pool)
+	_, err := q.FindActiveSessionByID(ctx, sqlcgen.FindActiveSessionByIDParams{
+		ID: p.SessionID, AccountID: p.AccountID, Now: m.clock.Now(),
+	})
+	if db.IsNoRows(err) {
+		m.ForgetSession(p.SessionID)
+		return nil, apperr.ErrSessionRequired
+	}
+	if err != nil {
+		return nil, fmt.Errorf("identity.ListMyCharacters check session: %w", err)
+	}
+	rows, err := q.ListCharactersByAccount(ctx, p.AccountID)
+	if err != nil {
+		return nil, fmt.Errorf("identity.ListMyCharacters: %w", err)
+	}
+	chars := make([]Character, len(rows))
+	for i, r := range rows {
+		chars[i] = characterFromRow(r)
+	}
+	return chars, nil
+}
+
+func characterFromRow(r sqlcgen.IdentityCharacter) Character {
+	return Character{
+		ID:         r.ID,
+		AccountID:  r.AccountID,
+		Code:       r.Code,
+		Name:       r.Name,
+		JobClassID: r.JobClassID,
+		Level:      r.Level,
+		IsPrimary:  r.IsPrimary,
+		IsActive:   r.DeletedAt == nil,
+		CreatedAt:  r.CreatedAt,
+		UpdatedAt:  r.UpdatedAt,
+		DeletedAt:  r.DeletedAt,
+	}
 }

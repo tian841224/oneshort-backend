@@ -137,3 +137,27 @@ func TestSessionCache_DropDoesNotInvalidatePendingPut(t *testing.T) {
 	_, ok = c.get("a", cacheNow)
 	require.True(t, ok, "移除過時項目不是撤銷，進行中的寫入照常生效")
 }
+
+func TestSessionCache_ForgetAccountRemovesOnlyAccountSessionsAndBlocksPendingPut(t *testing.T) {
+	c := newSessionCache(10, time.Minute)
+	accA, accB := uuid.New(), uuid.New()
+	a1, a2, b1 := cacheEntry("a1"), cacheEntry("a2"), cacheEntry("b1")
+	a1.principal.AccountID, a2.principal.AccountID, b1.principal.AccountID = accA, accA, accB
+	c.put(a1, c.generation())
+	c.put(a2, c.generation())
+	c.put(b1, c.generation())
+
+	pending := cacheEntry("a3")
+	pending.principal.AccountID = accA
+	gen := c.generation()
+
+	c.forgetAccount(accA)
+	c.put(pending, gen)
+
+	for _, tok := range []string{"a1", "a2", "a3"} {
+		_, ok := c.get(tok, cacheNow)
+		require.False(t, ok, "帳號 %s 的快取項目應已清除或阻擋寫回", tok)
+	}
+	_, ok := c.get("b1", cacheNow)
+	require.True(t, ok, "其他帳號的快取不受影響")
+}

@@ -27,16 +27,22 @@ type ControlType string
 // ControlSessionRevoked：session 已撤銷，各實例要丟掉這個 session 的快取。
 const ControlSessionRevoked ControlType = "session.revoked"
 
+// ControlAccountSessionsInvalidated：帳號資料或目前角色變更，各實例要清掉該帳號的全部 session 快取。
+const ControlAccountSessionsInvalidated ControlType = "account.sessions_invalidated"
+
 // ControlMessage 是 rt:control 上的一則訊息。
 type ControlMessage struct {
 	Type      ControlType `json:"type"`
-	SessionID uuid.UUID   `json:"session_id"`
+	SessionID uuid.UUID   `json:"session_id,omitzero"`
+	AccountID uuid.UUID   `json:"account_id,omitzero"`
 }
 
 // ControlHandlers 是訂閱端收到訊息時的處理方式。
 type ControlHandlers struct {
 	// SessionRevoked 在收到 session.revoked 時呼叫。
 	SessionRevoked func(sessionID uuid.UUID)
+	// AccountSessionsInvalidated 在收到 account.sessions_invalidated 時呼叫。
+	AccountSessionsInvalidated func(accountID uuid.UUID)
 	// Reset 在每次訂閱建立（含斷線重連）後呼叫：斷線期間的訊息可能已漏掉，依賴訊息維持的快取要整個清空。
 	Reset func()
 }
@@ -62,6 +68,11 @@ func NewControl(rdb *redis.Client, logger *slog.Logger) *Control {
 // PublishSessionRevoked 通知所有實例 sessionID 已撤銷。只能在交易 commit 之後呼叫。
 func (c *Control) PublishSessionRevoked(ctx context.Context, sessionID uuid.UUID) error {
 	return c.publish(ctx, ControlMessage{Type: ControlSessionRevoked, SessionID: sessionID})
+}
+
+// PublishAccountSessionsInvalidated 通知所有實例清掉 accountID 的全部 session 快取。只能在交易 commit 之後呼叫。
+func (c *Control) PublishAccountSessionsInvalidated(ctx context.Context, accountID uuid.UUID) error {
+	return c.publish(ctx, ControlMessage{Type: ControlAccountSessionsInvalidated, AccountID: accountID})
 }
 
 func (c *Control) publish(ctx context.Context, msg ControlMessage) error {
@@ -160,6 +171,10 @@ func (c *Control) dispatch(ctx context.Context, payload string, h ControlHandler
 	case ControlSessionRevoked:
 		if h.SessionRevoked != nil && msg.SessionID != uuid.Nil {
 			h.SessionRevoked(msg.SessionID)
+		}
+	case ControlAccountSessionsInvalidated:
+		if h.AccountSessionsInvalidated != nil && msg.AccountID != uuid.Nil {
+			h.AccountSessionsInvalidated(msg.AccountID)
 		}
 	default:
 		c.logger.WarnContext(ctx, "rt:control 收到未知的訊息種類", slog.String("type", string(msg.Type)))

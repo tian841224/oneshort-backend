@@ -486,3 +486,198 @@ func TestQuickLoginAPI_BanReturns403WithoutSessionCookie(t *testing.T) {
 	guest, _ := s.send(t, http.MethodGet, "/me", randomIP(), guestToken, "")
 	require.Equal(t, http.StatusOK, guest.status)
 }
+
+func TestCharactersAPI_MemberLifecycleAndSessionSwitch(t *testing.T) {
+	s := newIdentityServer(t)
+
+	reg, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
+		`{"code":"CH1","pin":"1234","name":"主角","job_class_id":100,"level":50}`)
+	require.Equal(t, http.StatusOK, reg.status, string(reg.body))
+	tok := cookies[0].Value
+
+	// 列表包含剛註冊的主角與 next_cursor=null
+	listResp, _ := s.send(t, http.MethodGet, "/me/characters", randomIP(), tok, "")
+	require.Equal(t, http.StatusOK, listResp.status, string(listResp.body))
+	var listed struct {
+		Items []struct {
+			ID        string  `json:"id"`
+			Code      *string `json:"code"`
+			Name      string  `json:"name"`
+			IsPrimary bool    `json:"is_primary"`
+			IsActive  bool    `json:"is_active"`
+		} `json:"items"`
+		NextCursor *string `json:"next_cursor"`
+	}
+	listResp.decode(t, &listed)
+	require.Nil(t, listed.NextCursor)
+	require.Len(t, listed.Items, 1)
+	primaryID := listed.Items[0].ID
+	require.True(t, listed.Items[0].IsPrimary)
+	require.True(t, listed.Items[0].IsActive)
+
+	// 新增第二個角色（職業 0 初心者合法）
+	created, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), tok,
+		`{"code":" ch2 ","name":"  分身  ","job_class_id":0,"level":1}`)
+	require.Equal(t, http.StatusCreated, created.status, string(created.body))
+	var ch2 struct {
+		ID         string  `json:"id"`
+		Code       *string `json:"code"`
+		Name       string  `json:"name"`
+		JobClassID int16   `json:"job_class_id"`
+		Level      int16   `json:"level"`
+		IsPrimary  bool    `json:"is_primary"`
+		IsActive   bool    `json:"is_active"`
+	}
+	created.decode(t, &ch2)
+	require.Equal(t, "CH2", *ch2.Code)
+	require.Equal(t, "分身", ch2.Name)
+	require.Equal(t, int16(0), ch2.JobClassID)
+	require.Equal(t, int16(1), ch2.Level)
+	require.False(t, ch2.IsPrimary)
+	require.True(t, ch2.IsActive)
+
+	// 傳 null 給 code 與缺少欄位給 POST 都應回 400；空物件 PATCH 應回 200
+	nullCode, _ := s.send(t, http.MethodPatch, "/me/characters/"+ch2.ID, randomIP(), tok, `{"code":null}`)
+	require.Equal(t, http.StatusBadRequest, nullCode.status)
+	require.Equal(t, identity.ErrCodeInvalid.Code, problem(t, nullCode).Code)
+
+	emptyPatch, _ := s.send(t, http.MethodPatch, "/me/characters/"+ch2.ID, randomIP(), tok, `{}`)
+	require.Equal(t, http.StatusOK, emptyPatch.status, string(emptyPatch.body))
+
+	missingBody, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), tok, `{}`)
+	require.Equal(t, http.StatusBadRequest, missingBody.status)
+	require.Equal(t, apperr.CodeRequestValidationFailed, problem(t, missingBody).Code)
+
+	// 修改代碼撞到自己另一個角色應回 409
+	conflictCode, _ := s.send(t, http.MethodPatch, "/me/characters/"+ch2.ID, randomIP(), tok, `{"code":"CH1"}`)
+	require.Equal(t, http.StatusConflict, conflictCode.status)
+	require.Equal(t, identity.ErrCodeTaken.Code, problem(t, conflictCode).Code)
+
+	// 有其他啟用角色時不能停用主角色
+	protResp, _ := s.send(t, http.MethodPatch, "/me/characters/"+primaryID, randomIP(), tok, `{"is_active":false}`)
+	require.Equal(t, http.StatusConflict, protResp.status)
+	require.Equal(t, identity.ErrPrimaryCharacterProtected.Code, problem(t, protResp).Code)
+
+	// 切換目前角色：不重設 cookie、不送 X-Oneshort-Session，/me 立即更新
+	sw, swCookies := s.send(t, http.MethodPatch, "/me/session", randomIP(), tok,
+		fmt.Sprintf(`{"current_character_id":%q}`, ch2.ID))
+	require.Equal(t, http.StatusOK, sw.status, string(sw.body))
+	require.Empty(t, sw.header.Get("X-Oneshort-Session"))
+	require.Empty(t, swCookies)
+	var swBody struct {
+		Character struct {
+			ID        string `json:"id"`
+			IsPrimary bool   `json:"is_primary"`
+		} `json:"character"`
+	}
+	sw.decode(t, &swBody)
+	require.Equal(t, ch2.ID, swBody.Character.ID)
+	require.True(t, swBody.Character.IsPrimary)
+
+	meAfterSwitch, _ := s.send(t, http.MethodGet, "/me", randomIP(), tok, "")
+	require.Equal(t, http.StatusOK, meAfterSwitch.status)
+	var meBody map[string]any
+	meAfterSwitch.decode(t, &meBody)
+	require.Equal(t, ch2.ID, meBody["character"].(map[string]any)["id"])
+
+	// 軟刪除原本的 primaryID（現在已非主角色）
+	delResp, _ := s.send(t, http.MethodDelete, "/me/characters/"+primaryID, randomIP(), tok, "")
+	require.Equal(t, http.StatusNoContent, delResp.status)
+
+	// 停用最後一個角色後，/me 的 character 變為 null
+	delLast, _ := s.send(t, http.MethodDelete, "/me/characters/"+ch2.ID, randomIP(), tok, "")
+	require.Equal(t, http.StatusNoContent, delLast.status)
+	meNoChar, _ := s.send(t, http.MethodGet, "/me", randomIP(), tok, "")
+	require.Equal(t, http.StatusOK, meNoChar.status)
+	meNoChar.decode(t, &meBody)
+	require.Nil(t, meBody["character"])
+
+	// 另一個會員操作別人的角色回 404
+	_, otherCookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
+		`{"code":"OTH1","pin":"1234","name":"路人","job_class_id":100,"level":10}`)
+	otherTok := otherCookies[0].Value
+	crossPatch, _ := s.send(t, http.MethodPatch, "/me/characters/"+ch2.ID, randomIP(), otherTok, `{"name":"偷改"}`)
+	require.Equal(t, http.StatusNotFound, crossPatch.status)
+	require.Equal(t, identity.ErrCharacterNotFound.Code, problem(t, crossPatch).Code)
+}
+
+func TestCharactersAPI_GuestRestrictionsAndAnonymousAuth(t *testing.T) {
+	s := newIdentityServer(t)
+	guestToken := s.guest(t)
+
+	// 匿名呼叫都回 401
+	for _, tc := range []struct{ method, path, body string }{
+		{http.MethodGet, "/me/characters", ""},
+		{http.MethodPost, "/me/characters", `{"code":"A1","name":"a","job_class_id":0,"level":1}`},
+		{http.MethodPatch, "/me/characters/" + uuid.NewString(), `{"name":"a"}`},
+		{http.MethodDelete, "/me/characters/" + uuid.NewString(), ""},
+		{http.MethodPatch, "/me/session", fmt.Sprintf(`{"current_character_id":%q}`, uuid.NewString())},
+		{http.MethodPut, "/me/pin", `{"pin":"1234"}`},
+	} {
+		r, _ := s.send(t, tc.method, tc.path, randomIP(), "", tc.body)
+		require.Equal(t, http.StatusUnauthorized, r.status, tc.method+" "+tc.path)
+		require.Equal(t, apperr.CodeAccessSessionRequired, problem(t, r).Code)
+	}
+
+	// 訪客可以列與改自己角色的顯示資料，但不能新建／刪除角色、設代碼／停用、或設 PIN
+	listResp, _ := s.send(t, http.MethodGet, "/me/characters", randomIP(), guestToken, "")
+	require.Equal(t, http.StatusOK, listResp.status)
+	var listed struct {
+		Items []struct {
+			ID string `json:"id"`
+		} `json:"items"`
+	}
+	listResp.decode(t, &listed)
+	require.Len(t, listed.Items, 1)
+	guestCharID := listed.Items[0].ID
+
+	okPatch, _ := s.send(t, http.MethodPatch, "/me/characters/"+guestCharID, randomIP(), guestToken, `{"name":"新訪客","level":33}`)
+	require.Equal(t, http.StatusOK, okPatch.status, string(okPatch.body))
+
+	okSwitch, _ := s.send(t, http.MethodPatch, "/me/session", randomIP(), guestToken,
+		fmt.Sprintf(`{"current_character_id":%q}`, guestCharID))
+	require.Equal(t, http.StatusOK, okSwitch.status, string(okSwitch.body))
+
+	notFoundSwitch, _ := s.send(t, http.MethodPatch, "/me/session", randomIP(), guestToken,
+		fmt.Sprintf(`{"current_character_id":%q}`, uuid.NewString()))
+	require.Equal(t, http.StatusNotFound, notFoundSwitch.status)
+	require.Equal(t, identity.ErrCharacterNotFound.Code, problem(t, notFoundSwitch).Code)
+
+	for _, tc := range []struct{ method, path, body string }{
+		{http.MethodPost, "/me/characters", `{"code":"G1","name":"a","job_class_id":0,"level":1}`},
+		{http.MethodPatch, "/me/characters/" + guestCharID, `{"code":"G1"}`},
+		{http.MethodPatch, "/me/characters/" + guestCharID, `{"is_active":false}`},
+		{http.MethodDelete, "/me/characters/" + guestCharID, ""},
+		{http.MethodPut, "/me/pin", `{"pin":"1234"}`},
+	} {
+		r, _ := s.send(t, tc.method, tc.path, randomIP(), guestToken, tc.body)
+		require.Equal(t, http.StatusForbidden, r.status, tc.method+" "+tc.path)
+		require.Equal(t, apperr.CodeAccessMemberRequired, problem(t, r).Code)
+	}
+}
+
+func TestPINAPI_UpdatesPINAndKeepsSession(t *testing.T) {
+	s := newIdentityServer(t)
+	reg, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
+		`{"code":"PINHTTP","pin":"1234","name":"小改","job_class_id":100,"level":10}`)
+	require.Equal(t, http.StatusOK, reg.status)
+	tok := cookies[0].Value
+
+	badFormat, _ := s.send(t, http.MethodPut, "/me/pin", randomIP(), tok, `{"pin":"12"}`)
+	require.Equal(t, http.StatusBadRequest, badFormat.status)
+	require.Equal(t, identity.ErrPINInvalid.Code, problem(t, badFormat).Code)
+
+	okResp, okCookies := s.send(t, http.MethodPut, "/me/pin", randomIP(), tok, `{"pin":"5678"}`)
+	require.Equal(t, http.StatusNoContent, okResp.status)
+	require.Empty(t, okResp.header.Get("X-Oneshort-Session"))
+	require.Empty(t, okCookies)
+
+	me, _ := s.send(t, http.MethodGet, "/me", randomIP(), tok, "")
+	require.Equal(t, http.StatusOK, me.status)
+
+	oldLogin, _ := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "", `{"code":"PINHTTP","pin":"1234"}`)
+	require.Equal(t, http.StatusUnauthorized, oldLogin.status)
+
+	newLogin, _ := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "", `{"code":"PINHTTP","pin":"5678"}`)
+	require.Equal(t, http.StatusOK, newLogin.status)
+}

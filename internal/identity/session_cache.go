@@ -36,6 +36,7 @@ type sessionCache struct {
 	order     *list.List // 前端是最近使用的項目，元素值是 *cachedSession
 	byToken   map[string]*list.Element
 	bySession map[uuid.UUID]*list.Element
+	byAccount map[uuid.UUID]map[uuid.UUID]*list.Element
 }
 
 func newSessionCache(capacity int, ttl time.Duration) *sessionCache {
@@ -45,6 +46,7 @@ func newSessionCache(capacity int, ttl time.Duration) *sessionCache {
 		order:     list.New(),
 		byToken:   make(map[string]*list.Element),
 		bySession: make(map[uuid.UUID]*list.Element),
+		byAccount: make(map[uuid.UUID]map[uuid.UUID]*list.Element),
 	}
 }
 
@@ -89,6 +91,12 @@ func (c *sessionCache) put(e cachedSession, gen uint64) {
 	el := c.order.PushFront(&e)
 	c.byToken[e.tokenHash] = el
 	c.bySession[e.principal.SessionID] = el
+	acctMap := c.byAccount[e.principal.AccountID]
+	if acctMap == nil {
+		acctMap = make(map[uuid.UUID]*list.Element)
+		c.byAccount[e.principal.AccountID] = acctMap
+	}
+	acctMap[e.principal.SessionID] = el
 	for c.order.Len() > c.capacity {
 		c.remove(c.order.Back())
 	}
@@ -134,6 +142,18 @@ func (c *sessionCache) forget(sessionID uuid.UUID) {
 	}
 }
 
+// forgetAccount 在帳號資料或目前角色變更時呼叫：移除該帳號所有快取項目，並讓進行中的 put 作廢。
+func (c *sessionCache) forgetAccount(accountID uuid.UUID) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.gen++
+	entries := c.byAccount[accountID]
+	delete(c.byAccount, accountID)
+	for _, el := range entries {
+		c.remove(el)
+	}
+}
+
 // clear 移除所有項目，並讓進行中的 put 作廢。
 func (c *sessionCache) clear() {
 	c.mu.Lock()
@@ -142,6 +162,7 @@ func (c *sessionCache) clear() {
 	c.order.Init()
 	clear(c.byToken)
 	clear(c.bySession)
+	clear(c.byAccount)
 }
 
 // remove 移除一個元素；呼叫端必須持有鎖。
@@ -149,4 +170,10 @@ func (c *sessionCache) remove(el *list.Element) {
 	e := c.order.Remove(el).(*cachedSession)
 	delete(c.byToken, e.tokenHash)
 	delete(c.bySession, e.principal.SessionID)
+	if acctMap := c.byAccount[e.principal.AccountID]; acctMap != nil {
+		delete(acctMap, e.principal.SessionID)
+		if len(acctMap) == 0 {
+			delete(c.byAccount, e.principal.AccountID)
+		}
+	}
 }

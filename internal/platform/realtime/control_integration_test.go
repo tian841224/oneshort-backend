@@ -84,3 +84,43 @@ func TestControl_StopsWhileRedisIsUnreachable(t *testing.T) {
 		t.Fatal("ctx 取消後 Run 沒有結束")
 	}
 }
+
+func TestControl_DeliversAccountSessionsInvalidatedToSubscriber(t *testing.T) {
+	sub := realtime.NewControl(testkit.NewRedis(t), quiet)
+	pub := realtime.NewControl(testkit.NewRedis(t), quiet)
+	want := uuid.New()
+	reset := make(chan struct{}, 10)
+	got := make(chan uuid.UUID, 100)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- sub.Run(ctx, realtime.ControlHandlers{
+			AccountSessionsInvalidated: func(id uuid.UUID) { got <- id },
+			Reset:                      func() { reset <- struct{}{} },
+		})
+	}()
+	select {
+	case <-reset:
+	case <-time.After(5 * time.Second):
+		t.Fatal("訂閱建立後沒有呼叫 Reset")
+	}
+
+	require.NoError(t, pub.PublishAccountSessionsInvalidated(context.Background(), want))
+
+	deadline := time.After(5 * time.Second)
+	for received := false; !received; {
+		select {
+		case id := <-got:
+			received = id == want
+		case <-deadline:
+			t.Fatal("沒有收到 account.sessions_invalidated")
+		}
+	}
+	cancel()
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("ctx 取消後 Run 沒有結束")
+	}
+}

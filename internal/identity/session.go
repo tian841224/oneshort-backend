@@ -179,8 +179,20 @@ func (m *Module) forgetAndBroadcastRevoked(ctx context.Context, sessionIDs []uui
 	}
 }
 
+// forgetAndBroadcastAccountInvalidated 清掉本實例對指定帳號的全部 session 快取並廣播給其他實例；
+// 廣播失敗只記 log，其他實例最晚在快取 TTL 後重新讀取資料庫。
+func (m *Module) forgetAndBroadcastAccountInvalidated(ctx context.Context, accountID uuid.UUID) {
+	m.ForgetAccountSessions(accountID)
+	if err := m.broadcaster.PublishAccountSessionsInvalidated(context.WithoutCancel(ctx), accountID); err != nil {
+		m.logger.WarnContext(ctx, "廣播帳號 session 快取失效失敗，其他實例將在快取過期後生效", slog.Any("error", err))
+	}
+}
+
 // ForgetSession 丟掉本實例對 sessionID 的快取，下一次請求會重新讀取資料庫。
 func (m *Module) ForgetSession(sessionID uuid.UUID) { m.sessions.forget(sessionID) }
+
+// ForgetAccountSessions 丟掉本實例對 accountID 全部 session 的快取，下一次請求會重新讀取資料庫。
+func (m *Module) ForgetAccountSessions(accountID uuid.UUID) { m.sessions.forgetAccount(accountID) }
 
 // ForgetAllSessions 清空本實例的 session 快取（撤銷廣播可能漏掉時使用）。
 func (m *Module) ForgetAllSessions() { m.sessions.clear() }

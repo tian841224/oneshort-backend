@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tian841224/oneshort-backend/internal/kernel/opt"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 	"github.com/tian841224/oneshort-backend/internal/testkit"
@@ -190,4 +191,112 @@ func TestQuickLoginPolicies(t *testing.T) {
 // newProfile 讓表格測試以值傳入三個必填欄位。
 func newProfile(name string, jobClassID int16, lvl int) (profile, error) {
 	return validateRequiredProfile(&name, &jobClassID, &lvl)
+}
+
+func TestValidateCharacterPatch_AcceptsOmittedAndValidFields(t *testing.T) {
+	empty, err := validateCharacterPatch(
+		opt.Absent[string](), opt.Absent[string](), opt.Absent[int16](), opt.Absent[int](), opt.Absent[bool](),
+	)
+	require.NoError(t, err)
+	require.False(t, empty.name.IsSet())
+	require.False(t, empty.code.IsSet())
+	require.False(t, empty.jobClassID.IsSet())
+	require.False(t, empty.level.IsSet())
+	require.False(t, empty.isActive.IsSet())
+
+	full, err := validateCharacterPatch(
+		opt.Of("  新名字  "), opt.Of(" ab12 "), opt.Of[int16](0), opt.Of(200), opt.Of(false),
+	)
+	require.NoError(t, err)
+	name, ok := full.name.Value()
+	require.True(t, ok)
+	require.Equal(t, "新名字", name)
+	code, ok := full.code.Value()
+	require.True(t, ok)
+	require.Equal(t, "AB12", code)
+	job, ok := full.jobClassID.Value()
+	require.True(t, ok)
+	require.Equal(t, int16(0), job)
+	lvl, ok := full.level.Value()
+	require.True(t, ok)
+	require.Equal(t, int16(200), lvl)
+	active, ok := full.isActive.Value()
+	require.True(t, ok)
+	require.False(t, active)
+}
+
+func TestValidateCharacterPatch_RejectsNullAndInvalidValues(t *testing.T) {
+	cases := map[string]struct {
+		name     opt.Optional[string]
+		code     opt.Optional[string]
+		job      opt.Optional[int16]
+		level    opt.Optional[int]
+		isActive opt.Optional[bool]
+		wantCode string
+		field    string
+	}{
+		"null name":      {name: opt.Null[string](), wantCode: ErrProfileInvalid.Code, field: "name"},
+		"blank name":     {name: opt.Of("   "), wantCode: ErrProfileInvalid.Code, field: "name"},
+		"long name":      {name: opt.Of(strings.Repeat("名", 21)), wantCode: ErrProfileInvalid.Code, field: "name"},
+		"null job":       {job: opt.Null[int16](), wantCode: ErrProfileInvalid.Code, field: "job_class_id"},
+		"negative job":   {job: opt.Of[int16](-1), wantCode: ErrProfileInvalid.Code, field: "job_class_id"},
+		"null level":     {level: opt.Null[int](), wantCode: ErrProfileInvalid.Code, field: "level"},
+		"level 0":        {level: opt.Of(0), wantCode: ErrProfileInvalid.Code, field: "level"},
+		"level 201":      {level: opt.Of(201), wantCode: ErrProfileInvalid.Code, field: "level"},
+		"null is_active": {isActive: opt.Null[bool](), wantCode: ErrProfileInvalid.Code, field: "is_active"},
+		"null code":      {code: opt.Null[string](), wantCode: ErrCodeInvalid.Code, field: "code"},
+		"invalid code":   {code: opt.Of("AB-1"), wantCode: ErrCodeInvalid.Code, field: "code"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, err := validateCharacterPatch(tc.name, tc.code, tc.job, tc.level, tc.isActive)
+			testkit.RequireCode(t, err, tc.wantCode)
+			ae, _ := apperr.As(err)
+			require.Len(t, ae.Fields, 1)
+			require.Equal(t, tc.field, ae.Fields[0].Field)
+		})
+	}
+}
+
+func TestCharacterAndPINPolicies(t *testing.T) {
+	roles := map[string]struct {
+		kind    principal.Kind
+		isAdmin bool
+		allowed bool
+	}{
+		"anonymous": {kind: principal.KindAnonymous, allowed: false},
+		"guest":     {kind: principal.KindGuest, allowed: false},
+		"member":    {kind: principal.KindMember, allowed: true},
+		"admin":     {kind: principal.KindMember, isAdmin: true, allowed: true},
+	}
+	for name, tc := range roles {
+		t.Run("manage/"+name, func(t *testing.T) {
+			err := canManageMemberCharacters(tc.kind)
+			if tc.allowed {
+				require.NoError(t, err)
+			} else {
+				testkit.RequireCode(t, err, apperr.ErrMemberRequired.Code)
+			}
+		})
+		t.Run("pin/"+name, func(t *testing.T) {
+			err := canUpdatePIN(tc.kind)
+			if tc.allowed {
+				require.NoError(t, err)
+			} else {
+				testkit.RequireCode(t, err, apperr.ErrMemberRequired.Code)
+			}
+		})
+	}
+
+	require.NoError(t, canUpdateCharacterFields(principal.KindGuest, false, false))
+	testkit.RequireCode(t, canUpdateCharacterFields(principal.KindGuest, true, false), apperr.ErrMemberRequired.Code)
+	testkit.RequireCode(t, canUpdateCharacterFields(principal.KindGuest, false, true), apperr.ErrMemberRequired.Code)
+	require.NoError(t, canUpdateCharacterFields(principal.KindMember, true, true))
+
+	require.NoError(t, canDeactivateCharacter(false, 2))
+	require.NoError(t, canDeactivateCharacter(true, 0))
+	testkit.RequireCode(t, canDeactivateCharacter(true, 1), ErrPrimaryCharacterProtected.Code)
+
+	require.NoError(t, canSelectCharacter(false))
+	testkit.RequireCode(t, canSelectCharacter(true), ErrCharacterUnavailable.Code)
 }
