@@ -1,6 +1,6 @@
 # Roadmap — 開發順序
 
-**目前狀態（2026-12-06）**：Phase 0 除 0.9 Demo 的剩餘驗證外都已完成（0.4 catalog 與 0.7 於 2026-12-03 完成）；Phase 1 的 1.1–1.7 已完成，下一步是 1.8 排程清理。舊的 Phase 0 程式碼可從 commit `07b7012`（已關閉的 PR #1）取回，只供參考。
+**目前狀態（2026-12-07）**：Phase 0 除 0.9 Demo 的剩餘驗證外都已完成（0.4 catalog 與 0.7 於 2026-12-03 完成）；Phase 1 的 1.1–1.8 已完成，下一步是 1.9 開發端點與示範資料。舊的 Phase 0 程式碼可從 commit `07b7012`（已關閉的 PR #1）取回，只供參考。
 
 ## 使用規則
 
@@ -35,7 +35,7 @@
 | `page`（keyset 分頁）、`outbox`、`realtime`（gateway、`rt:control` 整合）、scheduler 的常駐工作 | Phase 2 |
 | `idempotency`（中介層 + `db.BeginHook`）、`crypto` 的 AEAD keyring（隊伍密碼）、`kernel/jobclass` | Phase 3 |
 | `sanitize`（bluemonday，攻略與公會共用） | Phase 4 |
-| `kernel/gamecalendar` | Phase 5 |
+| `kernel/gamecalendar` | Phase 1（1.8 先建立含 `Location` 的最小版），Phase 5（5.4 補齊週期與 336 時段） |
 | OpenTelemetry | Phase 7 |
 
 ---
@@ -66,7 +66,7 @@
 - [x] 1.5 快速登入：註冊、登入、原地升級、PIN 三層節流（design/02 §4.2，C48）、封禁查詢檢查；`GET /auth/quick-login/status`
 - [x] 1.6 角色：`/me/characters` 系列、`PATCH /me/session`、`PUT /me/pin`（`character.updated` 即時事件留待 2.6 補接）
 - [x] 1.7 Discord：authorize／callback（含 state 的 `intent=login|link`）、綁定與解除綁定、合併 intent、`POST /me/account-merges`（此時只處理 `identity` 本身資料）
-- [ ] 1.8 排程清理：`identity.guest-expiry`、`identity.guest-purge`、`identity.session-purge`（只處理 `identity` 本身資料；不先建空的生命週期鉤子註冊機制，待 2.6 與 3.9 有外部掛鉤模組時再建立）
+- [x] 1.8 排程清理：`identity.guest-expiry`、`identity.guest-purge`、`identity.session-purge`（7 天保留期、每日 04:00 遊戲時區）、`identity.auth-cleanup`（清除過期 `merge_intents`），以及最小版 `kernel/gamecalendar`（只含 `Timezone`／`Location`，週期與時段留待 5.4）。只處理 `identity` 本身資料；不先建空的生命週期鉤子註冊機制，待 2.6 與 3.9 有外部掛鉤模組時再建立
 - [ ] 1.9 `POST /dev/sessions`（只在 local 掛載）、`oneshort seed`（示範資料，只在 local 與 Demo 允許，見 framework/09 §1；本階段只建 identity 示範帳號與角色，後續 Phase 3／5／6 增量補上）
 
 **完成標準**：以整合測試走完「建立訪客 → 升級 → 登出 → 登入 → 合併」全流程；撤銷在 30 秒內讓所有實例生效；限流在 Redis 停掉時退回單機。
@@ -143,7 +143,7 @@
 - [ ] 5.1 guild schema、建立、列表、詳情、更新、解散（沿用 4.1 的 `platform/sanitize`）；補上 `party.parties.guild_id → guild.guilds(id)` 外鍵 migration
 - [ ] 5.2 加入、入會申請、成員、職務、轉讓；補齊 `party` 的 `scope=GUILD`（建立、授權呼叫 `guild.LockMemberRole`、`GET /parties?guild_id=` 列表模式）；離會時從所有未關閉的公會隊伍移出（design/03 §5）
 - [ ] 5.3 公告、公會聊天（`body_html`）
-- [ ] 5.4 `kernel/gamecalendar`（遊戲時區、週期、336 時段）；偏好、每週確認、BOSS 設定
+- [ ] 5.4 `kernel/gamecalendar`（補齊週期與 336 時段；`Location` 已於 1.8 建立）；偏好、每週確認、BOSS 設定
 - [ ] 5.5 配對演算法：從舊系統匯出黃金測試資料，新實作輸出必須完全一致
 - [ ] 5.6 配對紀錄：草案、生成（`party.CreateGuildParties`，屬性見 design/03 §5）、`guild.weekly-match`、行事曆；`oneshort seed` 補示範公會
 
