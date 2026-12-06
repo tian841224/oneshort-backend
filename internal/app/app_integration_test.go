@@ -9,6 +9,7 @@ package app_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -16,8 +17,10 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tian841224/oneshort-backend/internal/app"
@@ -25,8 +28,10 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/identity/discord"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/config"
+	"github.com/tian841224/oneshort-backend/internal/platform/crypto"
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
 	"github.com/tian841224/oneshort-backend/internal/platform/observability"
+	"github.com/tian841224/oneshort-backend/internal/platform/scheduler"
 	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
@@ -219,4 +224,100 @@ func TestMetrics_RequiresBearerTokenAndCarriesLabels(t *testing.T) {
 	body := string(r.body)
 	require.True(t, strings.Contains(body, `http_requests_total{env="demo",method="GET",route="unmatched",service="backend",status="404"} 1`), body)
 	require.True(t, strings.Contains(body, `go_goroutines{env="demo",service="backend"}`))
+}
+
+func TestContainer_JobsRegisterAndExecuteInScheduler(t *testing.T) {
+	c := newContainer(t)
+	jobs := c.Jobs()
+	names := make([]string, 0, len(jobs))
+	for _, j := range jobs {
+		names = append(names, j.Name)
+	}
+	require.ElementsMatch(t, []string{
+		"identity.guest-expiry",
+		"identity.guest-purge",
+		"identity.session-purge",
+		"identity.auth-cleanup",
+	}, names)
+
+	ctx := context.Background()
+	clk := c.Clock.(*testkit.Clock)
+	now := clk.Now()
+
+	guestID := uuid.Must(uuid.NewV7())
+	_, err := c.Pool.Exec(ctx, `INSERT INTO identity.accounts (id, kind, created_at) VALUES ($1, 'GUEST', $2)`, guestID, now)
+	require.NoError(t, err)
+
+	alreadyExpiredGuestID := uuid.Must(uuid.NewV7())
+	_, err = c.Pool.Exec(ctx, `INSERT INTO identity.accounts (id, kind, created_at, guest_expired_at) VALUES ($1, 'GUEST', $2, $3)`,
+		alreadyExpiredGuestID, now.Add(-2*time.Hour), now.Add(-time.Minute))
+	require.NoError(t, err)
+
+	srcID, dstID := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	for _, id := range []uuid.UUID{srcID, dstID} {
+		_, err := c.Pool.Exec(ctx, `INSERT INTO identity.accounts (id, kind, created_at) VALUES ($1, 'MEMBER', $2)`, id, now)
+		require.NoError(t, err)
+	}
+	oldSessionID := uuid.Must(uuid.NewV7())
+	_, oldSessHash, err := crypto.NewToken()
+	require.NoError(t, err)
+	_, err = c.Pool.Exec(ctx, `
+		INSERT INTO identity.sessions (id, token_hash, account_id, created_at, last_seen_at, expires_at, absolute_expires_at)
+		VALUES ($1, $2, $3, $4, $4, $5, $6)`,
+		oldSessionID, oldSessHash, srcID, now.Add(-40*24*time.Hour), now.Add(-8*24*time.Hour), now.Add(50*24*time.Hour),
+	)
+	require.NoError(t, err)
+
+	_, tokenHash, err := crypto.NewToken()
+	require.NoError(t, err)
+	_, err = c.Pool.Exec(ctx, `
+		INSERT INTO identity.merge_intents (token_hash, source_account_id, target_account_id, expires_at)
+		VALUES ($1, $2, $3, $4)`,
+		tokenHash, srcID, dstID, now.Add(-time.Minute),
+	)
+	require.NoError(t, err)
+
+	s, err := scheduler.New(
+		c.Pool, c.Clock, c.Logger, c.Metrics, jobs,
+		scheduler.WithLockKey(time.Now().UnixNano()),
+		scheduler.WithRetryInterval(20*time.Millisecond),
+	)
+	require.NoError(t, err)
+
+	runCtx, stop := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() { done <- s.Run(runCtx) }()
+
+	require.Eventually(t, func() bool {
+		var expiredAt *time.Time
+		err := c.Pool.QueryRow(ctx, `SELECT guest_expired_at FROM identity.accounts WHERE id = $1`, guestID).Scan(&expiredAt)
+		if err != nil {
+			if !errors.Is(err, pgx.ErrNoRows) {
+				return false
+			}
+			// guest-expiry 標記過期後，guest-purge 可能在同一次啟動週期內緊接著將它刪除。
+		} else if expiredAt == nil {
+			return false
+		}
+		var alreadyExpiredExists bool
+		if err := c.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM identity.accounts WHERE id = $1)`, alreadyExpiredGuestID).Scan(&alreadyExpiredExists); err != nil || alreadyExpiredExists {
+			return false
+		}
+		var oldSessExists bool
+		if err := c.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM identity.sessions WHERE id = $1)`, oldSessionID).Scan(&oldSessExists); err != nil || oldSessExists {
+			return false
+		}
+		var jobSucceeded bool
+		if err := c.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM platform.job_runs WHERE job = 'identity.session-purge' AND status = 'SUCCEEDED')`).Scan(&jobSucceeded); err != nil || !jobSucceeded {
+			return false
+		}
+		var intentExists bool
+		if err := c.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM identity.merge_intents WHERE token_hash = $1)`, tokenHash).Scan(&intentExists); err != nil {
+			return false
+		}
+		return !intentExists
+	}, 5*time.Second, 20*time.Millisecond)
+
+	stop()
+	require.NoError(t, <-done)
 }

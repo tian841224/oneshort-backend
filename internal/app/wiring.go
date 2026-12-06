@@ -109,7 +109,7 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 
 // Jobs 收集所有模組的排程工作。
 func (c *Container) Jobs() []scheduler.Job {
-	return nil
+	return c.Identity.Jobs()
 }
 
 // Close 釋放 Container 自己持有的資源（不含資料庫連線池與 Redis client，由呼叫端負責關閉）。

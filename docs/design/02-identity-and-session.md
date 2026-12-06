@@ -27,7 +27,7 @@
 
 公開 view：`identity.character_profiles_v`（見 [01 §5](01-system-architecture.md#5-公開的唯讀-view跨模組讀取契約)）。
 
-時間欄位不設資料庫預設值，一律由程式以注入的 clock 寫入。索引只建外鍵連帶刪除與已知查詢需要的（`characters.account_id`、`sessions.account_id`、`bans(provider, subject)`、`accounts.merged_into`），其他索引在寫對應查詢時再加。
+時間欄位不設資料庫預設值，一律由程式以注入的 clock 寫入。索引只建外鍵連帶刪除與已知查詢需要的（`characters.account_id`、`sessions.account_id`、`bans(provider, subject)`、`accounts.merged_into`、以及清理排程用的部分與到期索引：`accounts_active_guests_idx`、`accounts_expired_guests_idx`、`sessions_expires_at_idx`、`sessions_revoked_at_idx`、`merge_intents_expires_at_idx`），其他索引在寫對應查詢時再加。
 
 **角色代碼正規化**（全系統唯一定義，`internal/identity` 的 `NormalizeCode`）：去除前後空白 → 轉大寫（沿用舊系統「不分大小寫」的規則，不做全形半形轉換）。寫入、唯一索引、快速登入查詢、`/auth/quick-login/status`、PIN 節流的 key、舊資料匯入都只能用這個函式；正規化後只能是大寫英數字、1–8 碼（2026-12-04 Tian 確認），其他字元或超過長度回驗證錯誤；資料庫另以 `CHECK (code ~ '^[A-Z0-9]{1,8}$')` 防止未正規化或不合規的值寫入。匯入前先以此規則檢查舊資料是否有撞號，有的話停下來問使用者。
 
@@ -47,8 +47,9 @@
 | 快取 | 每個 api 實例的記憶體 LRU（上限 10,000 筆），TTL 30 秒；只快取有效的 session，不快取不認得的 token。`rt:control` 訂閱建立或重新連上時整個清空（斷線期間可能漏掉撤銷） |
 | 管理員權限、封禁變更（他人觸發） | 不換 token：管理員權限變更或本人切換／停用目前角色 → 廣播 `account.sessions_invalidated` 清該帳號快取，下一個請求讀到新資料；封禁 → 撤銷該帳號所有 session |
 | 登出 | 撤銷目前 session（以 cookie 的 token 查找，已過期的 session 也撤銷）、清 cookie；沒有 cookie 或 token 不認得也回 204。**訪客登出**：在同一個交易內直接執行 §5.4 的過期與移出流程（不等排程）；`GuestLifecycleHook` 建立（3.9）之前只寫入 `guest_expired_at` |
+| 排程清除 | worker 工作 `identity.session-purge` 每日 04:00（遊戲時區 `Asia/Taipei`，未滿 24 小時重啟或失敗可補跑／重試）分批刪除已過期或已撤銷超過 7 天的 session，避免與訪客過期或登出流程競態並保留短期除錯紀錄 |
 
-**延展的 SQL 語意**（實作必須等價）：只在 `revoked_at IS NULL AND expires_at > now() AND last_seen_at < now() - 10 分鐘` 時更新；新 `expires_at = LEAST(now() + 視窗, COALESCE(absolute_expires_at, 'infinity'))`。
+**延展的 SQL 語意**（實作必須等價）：只在 `a.guest_expired_at IS NULL AND revoked_at IS NULL AND expires_at > now() AND last_seen_at < now() - 10 分鐘` 時更新；新 `expires_at = LEAST(now() + 視窗, COALESCE(absolute_expires_at, 'infinity'))`。
 
 **解析與延展的實作**（`internal/identity/session.go`）：
 - `Resolve`：token 的 SHA-256 先查快取；沒命中、快取超過 TTL 或快取中的 `expires_at` 已過才查資料庫（`revoked_at IS NULL AND expires_at > now`）。查不到回匿名 Principal，不回錯誤。
@@ -143,6 +144,7 @@ PIN：先以伺服器端 pepper（`PIN_PEPPER`）計算 `HMAC-SHA256(pepper, pin
 - `POST /me/account-merges`：以 `merge_token` 確認合併。交易內一次性消費憑證、鎖定雙方帳號與角色、重驗封禁與 blockers（確認失敗仍先提交封禁 session 撤銷；此時僅處理 `identity` 本身資料，其餘模組 `MergeParticipant` 於對應階段補上），搬移角色（一律設為非主角色，僅在目標帳號原本沒有啟用角色時推舉來源主角色）與 Discord 綁定、標記來源帳號 `merged_into` 並清除 PIN、撤銷來源帳號全部 session 及目前裝置的舊 session，並換發新會員 session cookie 與 `X-Oneshort-Session: changed`。
 - `DELETE /me/identities/discord`：解除綁定（已無綁定時具冪等性，回 204）；不能移除最後一個可用登入方式（帳號必須同時有 PIN 與至少一個未停用且有角色代碼的角色，否則回 409 `IDENTITY_LAST_LOGIN_METHOD`）。
 - Blocker 規則沿用[附錄](#附錄帳號與登入業務規則)；各模組透過 `MergeParticipant.MergeBlockers` 提供自己的 blocker。
+- worker 工作 `identity.auth-cleanup` 每小時分批刪除 `expires_at <= now` 的過期 `identity.merge_intents`。
 
 ## 5. 訪客生命週期
 
@@ -186,9 +188,10 @@ PIN：先以伺服器端 pepper（`PIN_PEPPER`）計算 `HMAC-SHA256(pepper, pin
 
 挑出 `kind=GUEST`、`guest_expired_at IS NULL`、且所有 session 都已過期或撤銷的帳號，逐一在獨立交易內（訪客登出時則在登出交易內，對該帳號立即執行）：
 
-1. 呼叫 `GuestLifecycleHook.OnGuestExpired(ctx, tx, accountID)`：
+1. 鎖定訪客帳號與其尚未撤銷的 session（依 `accounts → sessions` 鎖順序，不用 `SKIP LOCKED`），確認沒有仍有效的 session，若有尚未撤銷的過期 session 則一併撤銷，避免與滑動延展產生寫入偏斜。
+2. 呼叫 `GuestLifecycleHook.OnGuestExpired(ctx, tx, accountID)`：
    - **party**：該訪客在每個進行中隊伍——是隊長 → 關閉隊伍（`close_reason=LEADER_EXPIRED`）；否則移出（`leave_reason=GUEST_EXPIRED`）。取消所有待審申請、移除快速隊伍訪客紀錄。發事件通知隊長與隊伍房間。
-2. 設 `guest_expired_at = now()`。
+3. 設 `guest_expired_at = now()`。
 
 因為 WebSocket 心跳算活動，還連著的訪客不會過期，所以這裡不需要關閉連線。
 

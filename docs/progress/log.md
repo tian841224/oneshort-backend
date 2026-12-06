@@ -444,3 +444,22 @@
 - **做了哪些小型決定（已寫進文件）**：
   - 2026-12-06 Tian 確認：採方案 A，Discord OAuth `RedirectURL` 指向前端 `/auth/discord/callback`，由前端以 `fetch` 呼叫後端 `GET /auth/discord/callback`（登入）或 `POST /me/identities/discord`（綁定）取得 JSON；`DISCORD_CLIENT_ID` 與 `DISCORD_CLIENT_SECRET` 皆為必填環境變數；綁定衝突 409 沿用 RFC 9457 `application/problem+json` 並擴充 `merge_preview`（`design/02`、`design/08`、`framework/09`、`10`、`14`）。
 - **下一步**：開 1.7 的 PR（由 CI 驗證整合測試與 `-race`），之後進行 1.8 排程清理。
+
+
+## 2026-12-07 — 1.8 排程清理
+
+- **分支／PR**：`feat/1.8-cleanup-jobs` → `develop`。
+- **完成**：
+  - `internal/kernel/gamecalendar`：依 YAGNI 建立最小版遊戲時區套件，提供固定 `Asia/Taipei` 的 `Timezone`、`Location`（內嵌 `time/tzdata` 確保 Windows 與 distroless 容器皆可載入）與單元測試；週期與 336 時段留待 5.4。
+  - migration `20261206163000_identity_cleanup_indexes.sql`（含完整 `Down`）：建立清理查詢所需的 5 個索引（`accounts_active_guests_idx`、`accounts_expired_guests_idx`、`sessions_expires_at_idx`、`sessions_revoked_at_idx`、`merge_intents_expires_at_idx`）。
+  - `db/queries/identity/cleanup.sql` 與 `sqlcgen`、`internal/identity/cleanup.go` 與 `jobs.go`：實作 `ExpireInactiveGuests`（`identity.guest-expiry`，每 5 分鐘以主鍵游標分批、每筆獨立交易 `FOR UPDATE SKIP LOCKED` 鎖定並重驗無有效 session 後標記過期）、`PurgeExpiredGuests`（`identity.guest-purge`，每小時刪除已標記過期的訪客帳號）、`PurgeInactiveSessions`（`identity.session-purge`，每日 04:00 遊戲時區、24 小時內補跑／重試，分批刪除已過期或已撤銷超過 7 天的 session）與 `CleanupExpiredMergeIntents`（`identity.auth-cleanup`，每小時分批刪除 `expires_at <= now` 的過期合併憑證）；並於 `internal/app/wiring.go` 的 `Container.Jobs()` 註冊 `c.Identity.Jobs()`。
+  - 測試與文件：新增 `jobs_test.go`、`cleanup_integration_test.go`（涵蓋邊界條件、跨 100 筆游標分頁、冪等性與 `FOR UPDATE SKIP LOCKED`）與 `app_integration_test.go` 的 `TestContainer_JobsRegisterAndExecuteInScheduler`；同步更新 `design/02`、`framework/14` 與 `roadmap`。
+  - **不影響前端契約**：本次無新增或修改 HTTP 端點、請求／回應欄位、錯誤碼或即時事件。
+- **測試結果**：`sqlc generate` 無額外差異、`go run ./scripts/archcheck`（`ok`）、`golangci-lint run --new-from-rev=develop ./...`（`0 issues`）、`go vet -tags integration ./...`、`go test -count=1 ./...` 單元測試與 `go build ./cmd/oneshort` 全數通過。透過 Kiri Docker 建立一次性 PostgreSQL 16 與 Redis 7 環境實跑整合測試：`db/migrations`（含 `TestMigrator_DownAndUpAgain`）、`internal/identity`、`internal/identity/discord`、`internal/platform/scheduler`、`db/catalog`、`internal/catalog` 與 `internal/platform/*` 全數通過；`internal/app` 除既有環境干擾的 `TestSecurityHeadersOnEveryResponse`（本機 AdGuard 改寫 CSP）外其餘測試（含 `TestContainer_JobsRegisterAndExecuteInScheduler`）全數通過；於 5,000 筆資料對 5 條清理 SQL 執行 `EXPLAIN (COSTS OFF)` 確認皆命中對應索引；測試後已清除容器與網路。本機 `CGO_ENABLED=0` 無 `gcc`，`-race` 待 CI 補跑驗證。
+- **未完成／已知限制**：
+  - `guest-expiry` 與 `guest-purge` 目前僅處理 `identity` 本身資料；隊伍過期移出、關閉與 72 小時清除條件的 `GuestLifecycleHook` 依 roadmap 留待 3.9 補接。
+  - 本機 `CGO_ENABLED=0` 無 `gcc`，`-race` 與未經 AdGuard 干擾的 `TestSecurityHeadersOnEveryResponse` 待 CI 驗證。
+- **做了哪些小型決定（已寫進文件）**：
+  - 將 `framework/06 §4.3` 已登記的 `identity.auth-cleanup` 一併納入 1.8 實作，並於 1.8 先建立只含 `Timezone`/`Location` 的最小版 `kernel/gamecalendar`（`roadmap.md`、`framework/14`）。
+  - `identity.session-purge` 刪除已過期或已撤銷超過 7 天的 session，避免與訪客過期／登出競態並保留短期除錯紀錄；`CatchUp` 設為 24 小時內補跑（`design/02 §3`）。
+- **下一步**：開 1.8 的 PR（由 CI 驗證整合測試與 `-race`），之後進行 1.9（`POST /dev/sessions` 與 `oneshort seed`）。
