@@ -52,7 +52,7 @@ func sqlSchemaViolations(module, file, sql string) []string {
 	var v []string
 	for _, m := range schemaRef.FindAllStringSubmatch(sql, -1) {
 		if m[1] != module && !strings.HasSuffix(m[2], "_v") {
-			v = append(v, fmt.Sprintf("db/queries/%s/%s references %s.%s: other modules' data only via published *_v views", module, file, m[1], m[2]))
+			v = append(v, fmt.Sprintf("db/queries/%s/%s 參照了 %s.%s：讀取其他模組資料只能透過公開的 *_v view", module, file, m[1], m[2]))
 		}
 	}
 	return v
@@ -184,7 +184,7 @@ func errorDeclViolation(rel string) string {
 		(len(parts) == 3 || (len(parts) == 4 && parts[2] == "domain")) {
 		return ""
 	}
-	return "declare errors only in the module's errors.go or domain/errors.go"
+	return "業務模組的錯誤只能宣告在主套件的 errors.go 或 domain/errors.go"
 }
 
 // duplicateCodeViolations 回報同一模組內宣告超過一次的錯誤碼（含主套件與 domain 各宣告一次）。
@@ -193,8 +193,8 @@ func duplicateCodeViolations(decls map[string]map[string][]string) []string {
 	for module, codes := range decls {
 		for code, files := range codes {
 			if len(files) > 1 {
-				v = append(v, fmt.Sprintf("error code %s is declared %d times in module %s (%s); reuse the existing declaration",
-					code, len(files), module, strings.Join(files, ", ")))
+				v = append(v, fmt.Sprintf("錯誤碼 %s 在模組 %s 中重複宣告了 %d 次（%s），請沿用既有宣告",
+					code, module, len(files), strings.Join(files, ", ")))
 			}
 		}
 	}
@@ -233,10 +233,10 @@ func checkGinFiles(root string) ([]string, error) {
 				// import 路徑可以用雙引號或反引號，解碼後再比對
 				path, err := strconv.Unquote(imp.Path.Value)
 				if err != nil {
-					return nil, fmt.Errorf("%s: import %s: %w", f, imp.Path.Value, err)
+					return nil, fmt.Errorf("%s: 解析 import %s 失敗: %w", f, imp.Path.Value, err)
 				}
 				if isGin(path) && !httpFile.MatchString(filepath.Base(f)) {
-					v = append(v, fmt.Sprintf("internal/%s/%s imports %s: only http.go or http_<resource>.go may use Gin", d.Name(), filepath.Base(f), path))
+					v = append(v, fmt.Sprintf("internal/%s/%s 匯入了 %s：只有 http.go 或 http_<資源>.go 可以使用 Gin", d.Name(), filepath.Base(f), path))
 				}
 			}
 		}
@@ -249,7 +249,7 @@ func errorCodeViolations(inGo map[string]string) []string {
 	var v []string
 	for code, file := range inGo {
 		if !codeShape.MatchString(code) {
-			v = append(v, fmt.Sprintf("%s: error code %s must be <SCOPE>_<REASON>", file, code))
+			v = append(v, fmt.Sprintf("%s: 錯誤碼 %s 必須符合 <SCOPE>_<REASON> 格式", file, code))
 		}
 	}
 	return v
@@ -287,26 +287,26 @@ func migrationViolations(name, src string) []string {
 	var v []string
 	at := "db/migrations/" + name
 	if !migrationName.MatchString(name) {
-		v = append(v, at+": name must be <YYYYMMDDHHMMSS>_<snake_case>.sql")
+		v = append(v, at+": 檔名必須符合 <YYYYMMDDHHMMSS>_<snake_case>.sql 格式")
 	}
 	if !strings.Contains(src, "-- +goose Up") || !strings.Contains(src, "-- +goose Down") {
-		v = append(v, at+": needs both -- +goose Up and -- +goose Down")
+		v = append(v, at+": 必須同時包含 -- +goose Up 與 -- +goose Down")
 	}
 	code := stripSQLComments(src)
 	for _, m := range namedObject.FindAllStringSubmatch(code, -1) {
 		if !constraintTail.MatchString(m[1]) {
-			v = append(v, fmt.Sprintf("%s: constraint %s must end with _pk/_fk/_uq/_ck/_ex", at, m[1]))
+			v = append(v, fmt.Sprintf("%s: 約束 %s 結尾必須為 _pk/_fk/_uq/_ck/_ex", at, m[1]))
 		}
 	}
 	for _, m := range namedIndex.FindAllStringSubmatch(code, -1) {
 		if !indexTail.MatchString(m[4]) {
-			v = append(v, fmt.Sprintf("%s: index %s must end with _idx (or _uq)", at, m[4]))
+			v = append(v, fmt.Sprintf("%s: 索引 %s 結尾必須為 _idx（或 _uq）", at, m[4]))
 		}
 	}
 	for i, line := range strings.Split(code, "\n") {
 		if inlineKeyword.MatchString(line) && !strings.Contains(strings.ToUpper(line), "CONSTRAINT") &&
 			!strings.Contains(strings.ToUpper(line), "INDEX") && !strings.Contains(strings.ToUpper(line), "ON CONFLICT") {
-			v = append(v, fmt.Sprintf("%s:%d: name every constraint (CONSTRAINT <table>_<cols>_<suffix> ...)", at, i+1))
+			v = append(v, fmt.Sprintf("%s:%d: 每個約束都必須具名（CONSTRAINT <資料表>_<欄位>_<後綴> ...）", at, i+1))
 		}
 	}
 	return v

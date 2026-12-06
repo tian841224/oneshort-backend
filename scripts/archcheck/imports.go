@@ -29,7 +29,7 @@ func listPackages(root string) ([]pkg, error) {
 	var out, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &stderr
 	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("go list: %w: %s", err, stderr.String())
+		return nil, fmt.Errorf("執行 go list 失敗: %w: %s", err, stderr.String())
 	}
 	var pkgs []pkg
 	dec := json.NewDecoder(&out)
@@ -83,7 +83,7 @@ func checkImports(pkgs []pkg) []string {
 	for _, p := range pkgs {
 		for _, imp := range p.Imports {
 			if msg := importViolation(p.ImportPath, imp); msg != "" {
-				v = append(v, fmt.Sprintf("%s imports %s: %s", strings.TrimPrefix(p.ImportPath, modulePath+"/"), strings.TrimPrefix(imp, modulePath+"/"), msg))
+				v = append(v, fmt.Sprintf("%s 匯入了 %s：%s", strings.TrimPrefix(p.ImportPath, modulePath+"/"), strings.TrimPrefix(imp, modulePath+"/"), msg))
 			}
 		}
 	}
@@ -93,10 +93,10 @@ func checkImports(pkgs []pkg) []string {
 // importViolation 回傳 from import imp 違反的規則；沒違反時回傳空字串。
 func importViolation(from, imp string) string {
 	if internalPkg(imp, "testkit") && !internalPkg(from, "testkit") {
-		return "testkit is for *_test.go files only"
+		return "testkit 僅供 *_test.go 測試檔使用"
 	}
 	if isGin(imp) && !mayUseGin(from) {
-		return "only a business module's http*.go, platform/httpx and the composition root may use Gin"
+		return "只有業務模組的 http*.go、platform/httpx 與組裝根可以使用 Gin"
 	}
 	if strings.HasPrefix(from, modulePath+"/scripts/") || strings.HasPrefix(from, modulePath+"/cmd/") ||
 		internalPkg(from, "app") || internalPkg(from, "testkit") {
@@ -109,14 +109,14 @@ func importViolation(from, imp string) string {
 		if isStd(imp) || imp == "github.com/google/uuid" || internalPkg(imp, "kernel") {
 			return ""
 		}
-		return "kernel may import only the standard library, google/uuid and kernel"
+		return "kernel 只能匯入標準函式庫、google/uuid 與 kernel"
 	}
 	if internalPkg(from, "platform") {
 		if m, _, ok := classify(imp); ok {
-			return "platform must not import business module " + m + " (define an interface in platform instead)"
+			return "platform 不能匯入業務模組 " + m + "（請改在 platform 定義介面）"
 		}
 		if internalPkg(imp, "app") || internalPkg(imp, "events") {
-			return "platform must not import the composition root or event payloads"
+			return "platform 不能匯入組裝根或事件結構"
 		}
 		return ""
 	}
@@ -127,19 +127,19 @@ func importViolation(from, imp string) string {
 	}
 	impMod, impSub, impIsModule := classify(imp)
 	if impIsModule && impMod != mod && impSub != "" {
-		return "other modules may only be imported through their main package (" + impMod + "), never sqlcgen or other sub-packages"
+		return "其他模組只能透過其主套件（" + impMod + "）匯入，禁止匯入 sqlcgen 或其他子套件"
 	}
 	if internalPkg(imp, "app") {
-		return "business modules must not import the composition root"
+		return "業務模組不能匯入組裝根"
 	}
 
 	switch sub {
 	case "domain":
 		if impIsModule && impMod != mod {
-			return "domain must not import other modules"
+			return "domain 不能匯入其他模組"
 		}
 		if impIsModule && impSub != "domain" {
-			return "domain must not import its module's main package or sqlcgen"
+			return "domain 不能匯入所屬模組的主套件或 sqlcgen"
 		}
 		if impIsModule {
 			return ""
@@ -169,7 +169,7 @@ func allowOnly(imp string, allowed ...string) string {
 			return ""
 		}
 	}
-	return "not in the allowed import list"
+	return "不在允許的匯入清單內"
 }
 
 // isGin 回報是否為 Gin 套件。

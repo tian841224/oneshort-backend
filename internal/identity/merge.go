@@ -90,7 +90,7 @@ func (m *Module) ConfirmAccountMerge(ctx context.Context, p principal.Principal,
 			return ErrMergeTokenInvalid
 		}
 		if err != nil {
-			return fmt.Errorf("identity.ConfirmAccountMerge find intent: %w", err)
+			return fmt.Errorf("identity.ConfirmAccountMerge: 查詢合併確認憑證失敗: %w", err)
 		}
 		if intent.TargetAccountID != p.AccountID || !intent.ExpiresAt.After(now) {
 			return ErrMergeTokenInvalid
@@ -112,7 +112,7 @@ func (m *Module) ConfirmAccountMerge(ctx context.Context, p principal.Principal,
 			return apperr.ErrSessionRequired
 		}
 		if sessErr != nil {
-			return fmt.Errorf("identity.ConfirmAccountMerge check session: %w", sessErr)
+			return fmt.Errorf("identity.ConfirmAccountMerge: 檢查 session 失敗: %w", sessErr)
 		}
 		if err := canConfirmAccountMerge(principal.Kind(targetAcc.Kind)); err != nil {
 			return err
@@ -137,7 +137,7 @@ func (m *Module) ConfirmAccountMerge(ctx context.Context, p principal.Principal,
 			Now:             now,
 		})
 		if err != nil {
-			return fmt.Errorf("identity.ConfirmAccountMerge consume intent: %w", err)
+			return fmt.Errorf("identity.ConfirmAccountMerge: 消費合併確認憑證失敗: %w", err)
 		}
 		if consumed != 1 {
 			return ErrMergeTokenInvalid
@@ -145,7 +145,7 @@ func (m *Module) ConfirmAccountMerge(ctx context.Context, p principal.Principal,
 
 		chars, err := q.ListCharactersByAccountsForUpdate(ctx, []uuid.UUID{sourceAcc.ID, targetAcc.ID})
 		if err != nil {
-			return fmt.Errorf("identity.ConfirmAccountMerge lock characters: %w", err)
+			return fmt.Errorf("identity.ConfirmAccountMerge: 鎖定角色失敗: %w", err)
 		}
 
 		sourceBanned, err := q.HasActiveBanForAccount(ctx, sqlcgen.HasActiveBanForAccountParams{
@@ -153,14 +153,14 @@ func (m *Module) ConfirmAccountMerge(ctx context.Context, p principal.Principal,
 			Now:       &now,
 		})
 		if err != nil {
-			return fmt.Errorf("identity.ConfirmAccountMerge check source ban: %w", err)
+			return fmt.Errorf("identity.ConfirmAccountMerge: 檢查來源帳號封禁狀態失敗: %w", err)
 		}
 		targetBanned, err := q.HasActiveBanForAccount(ctx, sqlcgen.HasActiveBanForAccountParams{
 			AccountID: targetAcc.ID,
 			Now:       &now,
 		})
 		if err != nil {
-			return fmt.Errorf("identity.ConfirmAccountMerge check target ban: %w", err)
+			return fmt.Errorf("identity.ConfirmAccountMerge: 檢查目標帳號封禁狀態失敗: %w", err)
 		}
 		if sourceBanned || targetBanned {
 			if sourceBanned {
@@ -169,7 +169,7 @@ func (m *Module) ConfirmAccountMerge(ctx context.Context, p principal.Principal,
 					RevokedAt: &now,
 				})
 				if err != nil {
-					return fmt.Errorf("identity.ConfirmAccountMerge revoke banned source sessions: %w", err)
+					return fmt.Errorf("identity.ConfirmAccountMerge: 撤銷遭封禁來源帳號的 session 失敗: %w", err)
 				}
 				revokedSessions = append(revokedSessions, ids...)
 				bannedAccountID = sourceAcc.ID
@@ -180,7 +180,7 @@ func (m *Module) ConfirmAccountMerge(ctx context.Context, p principal.Principal,
 					RevokedAt: &now,
 				})
 				if err != nil {
-					return fmt.Errorf("identity.ConfirmAccountMerge revoke banned target sessions: %w", err)
+					return fmt.Errorf("identity.ConfirmAccountMerge: 撤銷遭封禁目標帳號的 session 失敗: %w", err)
 				}
 				revokedSessions = append(revokedSessions, ids...)
 				bannedAccountID = targetAcc.ID
@@ -195,7 +195,7 @@ func (m *Module) ConfirmAccountMerge(ctx context.Context, p principal.Principal,
 		}); db.IsNoRows(err) {
 			return ErrMergeTokenInvalid
 		} else if err != nil {
-			return fmt.Errorf("identity.ConfirmAccountMerge check source identity: %w", err)
+			return fmt.Errorf("identity.ConfirmAccountMerge: 檢查來源帳號登入身分失敗: %w", err)
 		}
 
 		if _, err := q.FindAuthIdentityByAccountProvider(ctx, sqlcgen.FindAuthIdentityByAccountProviderParams{
@@ -204,7 +204,7 @@ func (m *Module) ConfirmAccountMerge(ctx context.Context, p principal.Principal,
 		}); err == nil {
 			return ErrDiscordAlreadyLinked
 		} else if !db.IsNoRows(err) {
-			return fmt.Errorf("identity.ConfirmAccountMerge check target identity: %w", err)
+			return fmt.Errorf("identity.ConfirmAccountMerge: 檢查目標帳號登入身分失敗: %w", err)
 		}
 
 		targetActiveCurrent := findActiveCharacterByID(chars, targetAcc.ID, p.CharacterID)
@@ -216,7 +216,7 @@ func (m *Module) ConfirmAccountMerge(ctx context.Context, p principal.Principal,
 			UpdatedAt:       now,
 			SourceAccountID: sourceAcc.ID,
 		}); err != nil {
-			return fmt.Errorf("identity.ConfirmAccountMerge move characters: %w", err)
+			return fmt.Errorf("identity.ConfirmAccountMerge: 搬移角色失敗: %w", err)
 		}
 
 		var (
@@ -240,7 +240,7 @@ func (m *Module) ConfirmAccountMerge(ctx context.Context, p principal.Principal,
 				AccountID: targetAcc.ID,
 			})
 			if err != nil {
-				return fmt.Errorf("identity.ConfirmAccountMerge promote primary character: %w", err)
+				return fmt.Errorf("identity.ConfirmAccountMerge: 推舉來源帳號主角色失敗: %w", err)
 			}
 			id := promoted.ID
 			currentCharID = &id
@@ -252,10 +252,10 @@ func (m *Module) ConfirmAccountMerge(ctx context.Context, p principal.Principal,
 			SourceAccountID: sourceAcc.ID,
 		})
 		if err != nil {
-			return fmt.Errorf("identity.ConfirmAccountMerge move auth identities: %w", err)
+			return fmt.Errorf("identity.ConfirmAccountMerge: 搬移登入身分失敗: %w", err)
 		}
 		if movedIdentities != 1 {
-			return fmt.Errorf("identity.ConfirmAccountMerge move auth identities: expected 1 row, got %d", movedIdentities)
+			return fmt.Errorf("identity.ConfirmAccountMerge: 搬移登入身分預期影響 1 筆，實際為 %d 筆", movedIdentities)
 		}
 
 		marked, err := q.MarkAccountMerged(ctx, sqlcgen.MarkAccountMergedParams{
@@ -263,14 +263,14 @@ func (m *Module) ConfirmAccountMerge(ctx context.Context, p principal.Principal,
 			SourceAccountID: sourceAcc.ID,
 		})
 		if err != nil {
-			return fmt.Errorf("identity.ConfirmAccountMerge mark source merged: %w", err)
+			return fmt.Errorf("identity.ConfirmAccountMerge: 標記來源帳號已合併失敗: %w", err)
 		}
 		if marked != 1 {
-			return fmt.Errorf("identity.ConfirmAccountMerge mark source merged: expected 1 row, got %d", marked)
+			return fmt.Errorf("identity.ConfirmAccountMerge: 標記來源帳號已合併預期影響 1 筆，實際為 %d 筆", marked)
 		}
 
 		if err := q.DeleteMergeIntentsForAccount(ctx, sourceAcc.ID); err != nil {
-			return fmt.Errorf("identity.ConfirmAccountMerge cleanup merge intents: %w", err)
+			return fmt.Errorf("identity.ConfirmAccountMerge: 清除合併確認憑證失敗: %w", err)
 		}
 
 		sourceSessions, err := q.RevokeAllAccountSessions(ctx, sqlcgen.RevokeAllAccountSessionsParams{
@@ -278,7 +278,7 @@ func (m *Module) ConfirmAccountMerge(ctx context.Context, p principal.Principal,
 			RevokedAt: &now,
 		})
 		if err != nil {
-			return fmt.Errorf("identity.ConfirmAccountMerge revoke source sessions: %w", err)
+			return fmt.Errorf("identity.ConfirmAccountMerge: 撤銷來源帳號 session 失敗: %w", err)
 		}
 		revokedSessions = append(revokedSessions, sourceSessions...)
 
@@ -289,7 +289,7 @@ func (m *Module) ConfirmAccountMerge(ctx context.Context, p principal.Principal,
 			RevokedAt: &now,
 		})
 		if err != nil {
-			return fmt.Errorf("identity.ConfirmAccountMerge revoke caller session: %w", err)
+			return fmt.Errorf("identity.ConfirmAccountMerge: 撤銷呼叫端 session 失敗: %w", err)
 		}
 		if revokedCaller > 0 {
 			revokedSessions = append(revokedSessions, p.SessionID)
@@ -308,7 +308,7 @@ func (m *Module) ConfirmAccountMerge(ctx context.Context, p principal.Principal,
 			UserAgent:          truncateUserAgent(in.UserAgent),
 			Ip:                 validIP(in.IP),
 		}); err != nil {
-			return fmt.Errorf("identity.ConfirmAccountMerge create session: %w", err)
+			return fmt.Errorf("identity.ConfirmAccountMerge: 建立 session 失敗: %w", err)
 		}
 
 		mergedSourceID = sourceAcc.ID

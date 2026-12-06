@@ -131,12 +131,13 @@ func TestBind_ValidatesQueryAndBody(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, rec.Code)
 	require.Equal(t, apperr.CodeRequestValidationFailed, p.Code)
 	require.Equal(t, "limit", p.Errors[0].Field)
+	require.Equal(t, "數值不能小於 1", p.Errors[0].Message)
 
-	cases := []struct{ name, body, field string }{
-		{"too long (characters, not bytes)", `{"name":"四個字元"}`, "name"},
-		{"missing", `{}`, "name"},
-		{"wrong type", `{"name":1}`, "name"},
-		{"malformed", `{"name":`, "body"},
+	cases := []struct{ name, body, field, wantMsg string }{
+		{"too long (characters, not bytes)", `{"name":"四個字元"}`, "name", "長度不能超過 3 個字元"},
+		{"missing", `{}`, "name", "此欄位為必填"},
+		{"wrong type", `{"name":1}`, "name", "欄位型別必須為 string"},
+		{"malformed", `{"name":`, "body", "請求內容不完整"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -145,6 +146,7 @@ func TestBind_ValidatesQueryAndBody(t *testing.T) {
 			p := decodeProblem(t, rec)
 			require.Equal(t, http.StatusBadRequest, rec.Code)
 			require.Equal(t, tc.field, p.Errors[0].Field)
+			require.Equal(t, tc.wantMsg, p.Errors[0].Message)
 		})
 	}
 
@@ -165,7 +167,9 @@ func TestBind_RequiresJSONContentType(t *testing.T) {
 	newServer(t, member).ServeHTTP(rec, req)
 
 	require.Equal(t, http.StatusBadRequest, rec.Code)
-	require.Equal(t, "Content-Type", decodeProblem(t, rec).Errors[0].Field)
+	p := decodeProblem(t, rec)
+	require.Equal(t, "Content-Type", p.Errors[0].Field)
+	require.Equal(t, "必須為 application/json", p.Errors[0].Message)
 }
 
 func TestBind_ReportsBodyTooLarge(t *testing.T) {
@@ -215,7 +219,7 @@ func TestMount_RejectsInvalidAccess(t *testing.T) {
 		{Method: http.MethodGet, Path: "/x", Handler: func(*gin.Context) error { return nil }},
 	})
 
-	require.ErrorContains(t, err, "invalid access")
+	require.ErrorContains(t, err, "無效的存取等級")
 }
 
 func TestCORS_RejectsUnsafeRequestsFromUnknownOrigins(t *testing.T) {

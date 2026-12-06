@@ -193,7 +193,7 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 			Subject:  discordUser.ID,
 		})
 		if err != nil && !db.IsNoRows(err) {
-			return fmt.Errorf("identity.CompleteDiscordLogin precheck identity: %w", err)
+			return fmt.Errorf("identity.CompleteDiscordLogin: 預先查詢登入身分失敗: %w", err)
 		}
 
 		var lockIDs []uuid.UUID
@@ -224,7 +224,7 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 				return apperr.ErrSessionRequired
 			}
 			if sessErr != nil {
-				return fmt.Errorf("identity.CompleteDiscordLogin check caller session: %w", sessErr)
+				return fmt.Errorf("identity.CompleteDiscordLogin: 檢查呼叫端 session 失敗: %w", sessErr)
 			}
 		}
 
@@ -233,7 +233,7 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 			Subject:  discordUser.ID,
 		})
 		if err != nil && !db.IsNoRows(err) {
-			return fmt.Errorf("identity.CompleteDiscordLogin recheck identity: %w", err)
+			return fmt.Errorf("identity.CompleteDiscordLogin: 重查登入身分失敗: %w", err)
 		}
 		bound := err == nil
 
@@ -250,7 +250,7 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 				Now:       &now,
 			})
 			if err != nil {
-				return fmt.Errorf("identity.CompleteDiscordLogin check account ban: %w", err)
+				return fmt.Errorf("identity.CompleteDiscordLogin: 檢查帳號封禁狀態失敗: %w", err)
 			}
 			if banErr := canUseAccountForLogin(banned); banErr != nil {
 				ids, err := q.RevokeAllAccountSessions(ctx, sqlcgen.RevokeAllAccountSessionsParams{
@@ -258,7 +258,7 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 					RevokedAt: &now,
 				})
 				if err != nil {
-					return fmt.Errorf("identity.CompleteDiscordLogin revoke banned sessions: %w", err)
+					return fmt.Errorf("identity.CompleteDiscordLogin: 撤銷遭封禁帳號的 session 失敗: %w", err)
 				}
 				revokedSessions = append(revokedSessions, ids...)
 				bannedAccountID = targetAcc.ID
@@ -273,7 +273,7 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 			}
 			chars, err := q.ListCharactersByAccountsForUpdate(ctx, charAccountIDs)
 			if err != nil {
-				return fmt.Errorf("identity.CompleteDiscordLogin lock characters: %w", err)
+				return fmt.Errorf("identity.CompleteDiscordLogin: 鎖定角色失敗: %w", err)
 			}
 
 			targetChar := pickPrimaryOrFirstActiveCharacter(chars, targetAcc.ID)
@@ -294,7 +294,7 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 					Now:       now,
 				})
 				if err != nil {
-					return fmt.Errorf("identity.CompleteDiscordLogin list guest sessions: %w", err)
+					return fmt.Errorf("identity.CompleteDiscordLogin: 查詢訪客 session 失敗: %w", err)
 				}
 				revokedSessions = append(revokedSessions, guestSessions...)
 
@@ -308,10 +308,10 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 							GuestAccountID:  callerAcc.ID,
 						})
 						if err != nil {
-							return fmt.Errorf("identity.CompleteDiscordLogin adopt guest character: %w", err)
+							return fmt.Errorf("identity.CompleteDiscordLogin: 收養訪客角色失敗: %w", err)
 						}
 						if adopted != 1 {
-							return fmt.Errorf("identity.CompleteDiscordLogin adopt guest character: expected 1 row, got %d", adopted)
+							return fmt.Errorf("identity.CompleteDiscordLogin: 收養訪客角色預期影響 1 筆，實際為 %d 筆", adopted)
 						}
 						id := guestChar.ID
 						currentCharID = &id
@@ -321,10 +321,10 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 
 				deleted, err := q.DeleteGuestAccount(ctx, callerAcc.ID)
 				if err != nil {
-					return fmt.Errorf("identity.CompleteDiscordLogin delete guest account: %w", err)
+					return fmt.Errorf("identity.CompleteDiscordLogin: 刪除訪客帳號失敗: %w", err)
 				}
 				if deleted != 1 {
-					return fmt.Errorf("identity.CompleteDiscordLogin delete guest account: expected 1 row, got %d", deleted)
+					return fmt.Errorf("identity.CompleteDiscordLogin: 刪除訪客帳號預期影響 1 筆，實際為 %d 筆", deleted)
 				}
 				mergedGuestID = callerAcc.ID
 				guestMerge = &GuestMergeResult{
@@ -339,7 +339,7 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 					RevokedAt: &now,
 				})
 				if err != nil {
-					return fmt.Errorf("identity.CompleteDiscordLogin revoke caller session: %w", err)
+					return fmt.Errorf("identity.CompleteDiscordLogin: 撤銷呼叫端 session 失敗: %w", err)
 				}
 				if revoked > 0 {
 					revokedSessions = append(revokedSessions, p.SessionID)
@@ -357,7 +357,7 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 				UserAgent:          truncateUserAgent(in.UserAgent),
 				Ip:                 validIP(in.IP),
 			}); err != nil {
-				return fmt.Errorf("identity.CompleteDiscordLogin create session: %w", err)
+				return fmt.Errorf("identity.CompleteDiscordLogin: 建立 session 失敗: %w", err)
 			}
 
 			out = DiscordLoginResult{
@@ -381,7 +381,7 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 			Now:      &now,
 		})
 		if err != nil {
-			return fmt.Errorf("identity.CompleteDiscordLogin check identity ban: %w", err)
+			return fmt.Errorf("identity.CompleteDiscordLogin: 檢查登入身分封禁狀態失敗: %w", err)
 		}
 		if banErr := canUseAccountForLogin(banned); banErr != nil {
 			if p.HasSession() && canUpgradeGuestAccount(principal.Kind(callerAcc.Kind), callerAcc.GuestExpiredAt != nil) {
@@ -390,7 +390,7 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 					RevokedAt: &now,
 				})
 				if err != nil {
-					return fmt.Errorf("identity.CompleteDiscordLogin revoke guest banned sessions: %w", err)
+					return fmt.Errorf("identity.CompleteDiscordLogin: 撤銷遭封禁訪客的 session 失敗: %w", err)
 				}
 				revokedSessions = append(revokedSessions, ids...)
 				bannedAccountID = callerAcc.ID
@@ -402,17 +402,17 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 		if p.HasSession() && canUpgradeGuestAccount(principal.Kind(callerAcc.Kind), callerAcc.GuestExpiredAt != nil) {
 			guestChar, err := q.GetPrimaryCharacterForUpdate(ctx, callerAcc.ID)
 			if err != nil {
-				return fmt.Errorf("identity.CompleteDiscordLogin lock guest character: %w", err)
+				return fmt.Errorf("identity.CompleteDiscordLogin: 鎖定訪客角色失敗: %w", err)
 			}
 			n, err := q.UpgradeGuestAccountWithDiscord(ctx, sqlcgen.UpgradeGuestAccountWithDiscordParams{
 				UpgradedAt: &now,
 				ID:         callerAcc.ID,
 			})
 			if err != nil {
-				return fmt.Errorf("identity.CompleteDiscordLogin upgrade guest account: %w", err)
+				return fmt.Errorf("identity.CompleteDiscordLogin: 升級訪客帳號失敗: %w", err)
 			}
 			if n != 1 {
-				return fmt.Errorf("identity.CompleteDiscordLogin upgrade guest account: expected 1 row, got %d", n)
+				return fmt.Errorf("identity.CompleteDiscordLogin: 升級訪客帳號預期影響 1 筆，實際為 %d 筆", n)
 			}
 			err = q.InsertAuthIdentity(ctx, sqlcgen.InsertAuthIdentityParams{
 				ID:        newIdentityID,
@@ -425,7 +425,7 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 				return ErrOAuthFailed
 			}
 			if err != nil {
-				return fmt.Errorf("identity.CompleteDiscordLogin insert upgraded identity: %w", err)
+				return fmt.Errorf("identity.CompleteDiscordLogin: 新增升級後的登入身分失敗: %w", err)
 			}
 			revoked, err := q.RevokeSession(ctx, sqlcgen.RevokeSessionParams{
 				ID:        p.SessionID,
@@ -433,7 +433,7 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 				RevokedAt: &now,
 			})
 			if err != nil {
-				return fmt.Errorf("identity.CompleteDiscordLogin revoke guest session: %w", err)
+				return fmt.Errorf("identity.CompleteDiscordLogin: 撤銷訪客 session 失敗: %w", err)
 			}
 			if revoked > 0 {
 				revokedSessions = append(revokedSessions, p.SessionID)
@@ -449,7 +449,7 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 				UserAgent:          truncateUserAgent(in.UserAgent),
 				Ip:                 validIP(in.IP),
 			}); err != nil {
-				return fmt.Errorf("identity.CompleteDiscordLogin create upgraded session: %w", err)
+				return fmt.Errorf("identity.CompleteDiscordLogin: 建立升級後的 session 失敗: %w", err)
 			}
 			out = DiscordLoginResult{
 				AccountID: callerAcc.ID,
@@ -477,7 +477,7 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 				RevokedAt: &now,
 			})
 			if err != nil {
-				return fmt.Errorf("identity.CompleteDiscordLogin revoke caller session: %w", err)
+				return fmt.Errorf("identity.CompleteDiscordLogin: 撤銷呼叫端 session 失敗: %w", err)
 			}
 			if revoked > 0 {
 				revokedSessions = append(revokedSessions, p.SessionID)
@@ -489,7 +489,7 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 			PinHash:   nil,
 			CreatedAt: now,
 		}); err != nil {
-			return fmt.Errorf("identity.CompleteDiscordLogin create account: %w", err)
+			return fmt.Errorf("identity.CompleteDiscordLogin: 建立帳號失敗: %w", err)
 		}
 		err = q.InsertAuthIdentity(ctx, sqlcgen.InsertAuthIdentityParams{
 			ID:        newIdentityID,
@@ -502,7 +502,7 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 			return ErrOAuthFailed
 		}
 		if err != nil {
-			return fmt.Errorf("identity.CompleteDiscordLogin insert identity: %w", err)
+			return fmt.Errorf("identity.CompleteDiscordLogin: 新增登入身分失敗: %w", err)
 		}
 		if err := q.CreateMemberSession(ctx, sqlcgen.CreateMemberSessionParams{
 			ID:                 newSessionID,
@@ -515,7 +515,7 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 			UserAgent:          truncateUserAgent(in.UserAgent),
 			Ip:                 validIP(in.IP),
 		}); err != nil {
-			return fmt.Errorf("identity.CompleteDiscordLogin create session: %w", err)
+			return fmt.Errorf("identity.CompleteDiscordLogin: 建立 session 失敗: %w", err)
 		}
 		out = DiscordLoginResult{
 			AccountID:         newAccountID,
@@ -620,7 +620,7 @@ func (m *Module) LinkDiscord(ctx context.Context, p principal.Principal, in Link
 			Subject:  discordUser.ID,
 		})
 		if err != nil && !db.IsNoRows(err) {
-			return fmt.Errorf("identity.LinkDiscord precheck subject: %w", err)
+			return fmt.Errorf("identity.LinkDiscord: 預先查詢 Discord 綁定失敗: %w", err)
 		}
 
 		lockIDs := []uuid.UUID{p.AccountID}
@@ -643,7 +643,7 @@ func (m *Module) LinkDiscord(ctx context.Context, p principal.Principal, in Link
 			return apperr.ErrSessionRequired
 		}
 		if sessErr != nil {
-			return fmt.Errorf("identity.LinkDiscord check session: %w", sessErr)
+			return fmt.Errorf("identity.LinkDiscord: 檢查 session 失敗: %w", sessErr)
 		}
 		if err := canLinkDiscord(principal.Kind(callerAcc.Kind)); err != nil {
 			return err
@@ -654,14 +654,14 @@ func (m *Module) LinkDiscord(ctx context.Context, p principal.Principal, in Link
 			Subject:  discordUser.ID,
 		})
 		if subErr != nil && !db.IsNoRows(subErr) {
-			return fmt.Errorf("identity.LinkDiscord recheck subject: %w", subErr)
+			return fmt.Errorf("identity.LinkDiscord: 重查 Discord 綁定失敗: %w", subErr)
 		}
 		_, callerIdentErr := q.FindAuthIdentityByAccountProvider(ctx, sqlcgen.FindAuthIdentityByAccountProviderParams{
 			AccountID: p.AccountID,
 			Provider:  providerDiscord,
 		})
 		if callerIdentErr != nil && !db.IsNoRows(callerIdentErr) {
-			return fmt.Errorf("identity.LinkDiscord recheck caller identity: %w", callerIdentErr)
+			return fmt.Errorf("identity.LinkDiscord: 重查呼叫端綁定狀態失敗: %w", callerIdentErr)
 		}
 
 		// 已綁在自己身上：確認未封禁後直接回傳成功。
@@ -671,7 +671,7 @@ func (m *Module) LinkDiscord(ctx context.Context, p principal.Principal, in Link
 				Now:       &now,
 			})
 			if err != nil {
-				return fmt.Errorf("identity.LinkDiscord check caller ban: %w", err)
+				return fmt.Errorf("identity.LinkDiscord: 檢查呼叫端封禁狀態失敗: %w", err)
 			}
 			if banErr := canUseAccountForLogin(banned); banErr != nil {
 				ids, err := q.RevokeAllAccountSessions(ctx, sqlcgen.RevokeAllAccountSessionsParams{
@@ -679,7 +679,7 @@ func (m *Module) LinkDiscord(ctx context.Context, p principal.Principal, in Link
 					RevokedAt: &now,
 				})
 				if err != nil {
-					return fmt.Errorf("identity.LinkDiscord revoke banned sessions: %w", err)
+					return fmt.Errorf("identity.LinkDiscord: 撤銷遭封禁帳號的 session 失敗: %w", err)
 				}
 				revokedSessions = append(revokedSessions, ids...)
 				bannedAccountID = p.AccountID
@@ -700,7 +700,7 @@ func (m *Module) LinkDiscord(ctx context.Context, p principal.Principal, in Link
 				Now:       &now,
 			})
 			if err != nil {
-				return fmt.Errorf("identity.LinkDiscord check caller ban: %w", err)
+				return fmt.Errorf("identity.LinkDiscord: 檢查呼叫端封禁狀態失敗: %w", err)
 			}
 			identBanned, err := q.HasActiveBanForIdentity(ctx, sqlcgen.HasActiveBanForIdentityParams{
 				Provider: providerDiscord,
@@ -708,7 +708,7 @@ func (m *Module) LinkDiscord(ctx context.Context, p principal.Principal, in Link
 				Now:      &now,
 			})
 			if err != nil {
-				return fmt.Errorf("identity.LinkDiscord check identity ban: %w", err)
+				return fmt.Errorf("identity.LinkDiscord: 檢查登入身分封禁狀態失敗: %w", err)
 			}
 			if callerBanned || identBanned {
 				ids, err := q.RevokeAllAccountSessions(ctx, sqlcgen.RevokeAllAccountSessionsParams{
@@ -716,7 +716,7 @@ func (m *Module) LinkDiscord(ctx context.Context, p principal.Principal, in Link
 					RevokedAt: &now,
 				})
 				if err != nil {
-					return fmt.Errorf("identity.LinkDiscord revoke banned sessions: %w", err)
+					return fmt.Errorf("identity.LinkDiscord: 撤銷遭封禁帳號的 session 失敗: %w", err)
 				}
 				revokedSessions = append(revokedSessions, ids...)
 				bannedAccountID = p.AccountID
@@ -735,7 +735,7 @@ func (m *Module) LinkDiscord(ctx context.Context, p principal.Principal, in Link
 				return ErrDiscordAlreadyLinked
 			}
 			if err != nil {
-				return fmt.Errorf("identity.LinkDiscord insert identity: %w", err)
+				return fmt.Errorf("identity.LinkDiscord: 新增登入身分失敗: %w", err)
 			}
 			out = LinkDiscordResult{Linked: true, HasPIN: callerAcc.PinHash != nil}
 			return nil
@@ -749,7 +749,7 @@ func (m *Module) LinkDiscord(ctx context.Context, p principal.Principal, in Link
 
 		chars, err := q.ListCharactersByAccountsForUpdate(ctx, []uuid.UUID{sourceAcc.ID, callerAcc.ID})
 		if err != nil {
-			return fmt.Errorf("identity.LinkDiscord lock characters: %w", err)
+			return fmt.Errorf("identity.LinkDiscord: 鎖定角色失敗: %w", err)
 		}
 
 		sourceBanned, err := q.HasActiveBanForAccount(ctx, sqlcgen.HasActiveBanForAccountParams{
@@ -757,14 +757,14 @@ func (m *Module) LinkDiscord(ctx context.Context, p principal.Principal, in Link
 			Now:       &now,
 		})
 		if err != nil {
-			return fmt.Errorf("identity.LinkDiscord check source ban: %w", err)
+			return fmt.Errorf("identity.LinkDiscord: 檢查來源帳號封禁狀態失敗: %w", err)
 		}
 		targetBanned, err := q.HasActiveBanForAccount(ctx, sqlcgen.HasActiveBanForAccountParams{
 			AccountID: callerAcc.ID,
 			Now:       &now,
 		})
 		if err != nil {
-			return fmt.Errorf("identity.LinkDiscord check target ban: %w", err)
+			return fmt.Errorf("identity.LinkDiscord: 檢查目標帳號封禁狀態失敗: %w", err)
 		}
 
 		blockers := []MergeBlocker{}
@@ -774,7 +774,7 @@ func (m *Module) LinkDiscord(ctx context.Context, p principal.Principal, in Link
 				RevokedAt: &now,
 			})
 			if err != nil {
-				return fmt.Errorf("identity.LinkDiscord revoke banned source sessions: %w", err)
+				return fmt.Errorf("identity.LinkDiscord: 撤銷遭封禁來源帳號的 session 失敗: %w", err)
 			}
 			revokedSessions = append(revokedSessions, ids...)
 			blockers = append(blockers, MergeBlocker{
@@ -788,7 +788,7 @@ func (m *Module) LinkDiscord(ctx context.Context, p principal.Principal, in Link
 				RevokedAt: &now,
 			})
 			if err != nil {
-				return fmt.Errorf("identity.LinkDiscord revoke banned target sessions: %w", err)
+				return fmt.Errorf("identity.LinkDiscord: 撤銷遭封禁目標帳號的 session 失敗: %w", err)
 			}
 			revokedSessions = append(revokedSessions, ids...)
 			blockers = append(blockers, MergeBlocker{
@@ -825,7 +825,7 @@ func (m *Module) LinkDiscord(ctx context.Context, p principal.Principal, in Link
 				TargetAccountID: callerAcc.ID,
 				ExpiresAt:       expiresAt,
 			}); err != nil {
-				return fmt.Errorf("identity.LinkDiscord insert merge intent: %w", err)
+				return fmt.Errorf("identity.LinkDiscord: 建立合併確認憑證失敗: %w", err)
 			}
 			preview.MergeToken = &mergeToken
 			preview.ExpiresAt = &expiresAt
@@ -883,12 +883,12 @@ func (m *Module) UnlinkDiscord(ctx context.Context, p principal.Principal) error
 			return nil
 		}
 		if identErr != nil {
-			return fmt.Errorf("identity.UnlinkDiscord find identity: %w", identErr)
+			return fmt.Errorf("identity.UnlinkDiscord: 查詢登入身分失敗: %w", identErr)
 		}
 
 		chars, err := q.ListCharactersByAccountForUpdate(ctx, p.AccountID)
 		if err != nil {
-			return fmt.Errorf("identity.UnlinkDiscord lock characters: %w", err)
+			return fmt.Errorf("identity.UnlinkDiscord: 鎖定角色失敗: %w", err)
 		}
 		if err := canUnlinkDiscord(principal.Kind(acc.Kind), acc.PinHash != nil, countUsableQuickLoginCharacters(chars)); err != nil {
 			return err
@@ -897,7 +897,7 @@ func (m *Module) UnlinkDiscord(ctx context.Context, p principal.Principal) error
 			AccountID: p.AccountID,
 			Provider:  providerDiscord,
 		}); err != nil {
-			return fmt.Errorf("identity.UnlinkDiscord delete identity: %w", err)
+			return fmt.Errorf("identity.UnlinkDiscord: 刪除登入身分失敗: %w", err)
 		}
 		return nil
 	})

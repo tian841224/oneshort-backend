@@ -20,9 +20,8 @@ description: 在 OneShort Server repo commit 前清理本次變更的程式碼�
 2. **刪除過時註解**：和目前程式行為不符的說明、指向已不存在的函式／檔案／章節的註解、已完成的 `TODO`。
 2a. **刪除開發進度、文件引用與流程步驟用語**：roadmap 編號、Phase、「之後會加入」「目前尚未」、參考文件路徑／章節（如 `docs/framework/...`、`§2.4`、ADR／刻意變更編號）、以及 `// 1–3.`、`// 4.`、「八步驟」這類流程步驟編號與用語，一律刪除或改寫成只描述該段程式碼本身的功能與業務行為（`docs/framework/13-conventions.md` §1）。
 3. **刪除重複註解**：只是把程式碼逐字換句話說的註解（例如 `// 把 i 加 1`）。保留解釋「做什麼、為什麼、何時用到」的白話說明，以及檔案開頭的用途說明。
-4. **語言**：程式碼與設定檔的註解、log 訊息（slog 的 msg）改成台灣繁體中文。下列**維持英文**：
+4. **語言**：程式碼與設定檔的註解、log 訊息（slog 的 msg）與所有錯誤訊息（`apperr` 的 `Message`、`errors[].message`、`fmt.Errorf`、`errors.New`）皆使用台灣繁體中文。下列**維持英文**：
    - Go 識別字、log 的欄位名（`request_id`、`error` 等）。
-   - Go 的 error 字串（`fmt.Errorf`、`errors.New`）、請求驗證的欄位細節（`errors[].message`）。
 5. **用途說明**：本次新增或大改的檔案，開頭要有白話的用途說明（做什麼、何時用到），寫法見 `docs/framework/13-conventions.md` §1。
 6. **保留必要的註解格式**：
    - 匯出識別字的 Go doc comment（以識別字名稱開頭，後面接中文說明）。

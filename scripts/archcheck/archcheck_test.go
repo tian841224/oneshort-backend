@@ -85,7 +85,7 @@ func TestErrorCodeViolations(t *testing.T) {
 
 	v := strings.Join(errorCodeViolations(inGo), "\n")
 
-	require.Contains(t, v, "partyLower must be <SCOPE>_<REASON>")
+	require.Contains(t, v, "錯誤碼 partyLower 必須符合 <SCOPE>_<REASON>")
 	require.NotContains(t, v, "PARTY_FULL")
 }
 
@@ -119,7 +119,7 @@ func TestDuplicateCodeViolations(t *testing.T) {
 
 	v := strings.Join(duplicateCodeViolations(decls), "\n")
 
-	require.Contains(t, v, "PARTY_FULL is declared 2 times in module party")
+	require.Contains(t, v, "錯誤碼 PARTY_FULL 在模組 party 中重複宣告了 2 次")
 	require.NotContains(t, v, "PARTY_NOT_FOUND")
 	require.NotContains(t, v, "GUILD_FULL")
 }
@@ -186,9 +186,9 @@ func TestMigrationViolations(t *testing.T) {
 
 	bad := "-- +goose Up\nCREATE TABLE t (\n  id uuid PRIMARY KEY,\n  CONSTRAINT t_key UNIQUE (id)\n);\nCREATE INDEX t_status ON t (id);\n"
 	v := strings.Join(migrationViolations("0001_t.sql", bad), "\n")
-	require.Contains(t, v, "name must be")
+	require.Contains(t, v, "檔名必須符合")
 	require.Contains(t, v, "+goose Down")
-	require.Contains(t, v, "constraint t_key")
-	require.Contains(t, v, "index t_status")
-	require.Contains(t, v, "name every constraint")
+	require.Contains(t, v, "約束 t_key")
+	require.Contains(t, v, "索引 t_status")
+	require.Contains(t, v, "每個約束都必須具名")
 }

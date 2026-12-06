@@ -27,7 +27,7 @@ func Open(rawURL, name string) (*redis.Client, error) {
 	opts, err := redis.ParseURL(rawURL)
 	if err != nil {
 		// 錯誤訊息不能帶出網址本身，因為裡面可能有密碼。
-		return nil, fmt.Errorf("redisx: REDIS_URL is not a valid redis:// URL")
+		return nil, fmt.Errorf("redisx: REDIS_URL 不是有效的 redis:// 網址")
 	}
 	opts.ClientName = name
 	opts.DialTimeout = dialTimeout

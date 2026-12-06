@@ -67,7 +67,7 @@ func TestNew_RejectsDuplicateNames(t *testing.T) {
 
 	_, err := scheduler.New(nil, nil, nil, nil, []scheduler.Job{j, j})
 
-	require.ErrorContains(t, err, "duplicate")
+	require.ErrorContains(t, err, "重複")
 }
 
 func TestPartial_IsDetectable(t *testing.T) {

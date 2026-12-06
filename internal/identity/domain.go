@@ -50,7 +50,7 @@ func ParseDiscordIntent(raw string) (DiscordIntent, error) {
 		return "", ErrOAuthIntentInvalid.WithFields(apperr.FieldError{
 			Field:   "intent",
 			Code:    ErrOAuthIntentInvalid.Code,
-			Message: "must be login or link",
+			Message: "必須為 login 或 link",
 		})
 	}
 	return i, nil
@@ -98,22 +98,22 @@ func validateRequiredProfile(name *string, jobClassID *int16, lvl *int) (profile
 	}
 	var trimmed string
 	if name == nil {
-		bad("name", "is required")
+		bad("name", "此欄位為必填")
 	} else {
 		trimmed = strings.TrimSpace(*name)
 		if utf8.RuneCountInString(*name) > maxCharacterName || trimmed == "" {
-			bad("name", "must be 1-%d characters", maxCharacterName)
+			bad("name", "長度必須為 1 到 %d 個字元", maxCharacterName)
 		}
 	}
 	if jobClassID == nil {
-		bad("job_class_id", "is required")
+		bad("job_class_id", "此欄位為必填")
 	} else if *jobClassID < 0 {
-		bad("job_class_id", "must be a known job class")
+		bad("job_class_id", "必須為有效的職業代碼")
 	}
 	if lvl == nil {
-		bad("level", "is required")
+		bad("level", "此欄位為必填")
 	} else if !level.Valid(*lvl) {
-		bad("level", "must be within %d-%d", level.Min, level.Max)
+		bad("level", "必須介於 %d 到 %d 之間", level.Min, level.Max)
 	}
 	if len(fields) > 0 {
 		return profile{}, ErrProfileInvalid.WithFields(fields...)
@@ -128,7 +128,7 @@ func NormalizeCode(raw string) (string, error) {
 	n := utf8.RuneCountInString(trimmed)
 	if n < minCodeLen || n > maxCodeLen {
 		return "", ErrCodeInvalid.WithFields(apperr.FieldError{
-			Field: "code", Code: ErrCodeInvalid.Code, Message: fmt.Sprintf("must be %d-%d ASCII letters or digits", minCodeLen, maxCodeLen),
+			Field: "code", Code: ErrCodeInvalid.Code, Message: fmt.Sprintf("必須為 %d 到 %d 碼半形英數字", minCodeLen, maxCodeLen),
 		})
 	}
 	var b strings.Builder
@@ -141,7 +141,7 @@ func NormalizeCode(raw string) (string, error) {
 			b.WriteRune(r)
 		default:
 			return "", ErrCodeInvalid.WithFields(apperr.FieldError{
-				Field: "code", Code: ErrCodeInvalid.Code, Message: fmt.Sprintf("must be %d-%d ASCII letters or digits", minCodeLen, maxCodeLen),
+				Field: "code", Code: ErrCodeInvalid.Code, Message: fmt.Sprintf("必須為 %d 到 %d 碼半形英數字", minCodeLen, maxCodeLen),
 			})
 		}
 	}
@@ -152,13 +152,13 @@ func NormalizeCode(raw string) (string, error) {
 func validatePIN(pin string) error {
 	if len(pin) < minPINLen || len(pin) > maxPINLen {
 		return ErrPINInvalid.WithFields(apperr.FieldError{
-			Field: "pin", Code: ErrPINInvalid.Code, Message: fmt.Sprintf("must be %d-%d digits", minPINLen, maxPINLen),
+			Field: "pin", Code: ErrPINInvalid.Code, Message: fmt.Sprintf("必須為 %d 到 %d 位半形數字", minPINLen, maxPINLen),
 		})
 	}
 	for i := range len(pin) {
 		if pin[i] < '0' || pin[i] > '9' {
 			return ErrPINInvalid.WithFields(apperr.FieldError{
-				Field: "pin", Code: ErrPINInvalid.Code, Message: fmt.Sprintf("must be %d-%d digits", minPINLen, maxPINLen),
+				Field: "pin", Code: ErrPINInvalid.Code, Message: fmt.Sprintf("必須為 %d 到 %d 位半形數字", minPINLen, maxPINLen),
 			})
 		}
 	}
@@ -167,7 +167,7 @@ func validatePIN(pin string) error {
 
 // errUnknownJobClass 是職業代碼不存在時的錯誤（由外鍵違反轉換而來）。
 func errUnknownJobClass() error {
-	return ErrProfileInvalid.WithFields(apperr.FieldError{Field: "job_class_id", Code: ErrProfileInvalid.Code, Message: "must be a known job class"})
+	return ErrProfileInvalid.WithFields(apperr.FieldError{Field: "job_class_id", Code: ErrProfileInvalid.Code, Message: "必須為有效的職業代碼"})
 }
 
 // characterPatch 是驗證並正規化過的角色部分更新欄位。
@@ -194,35 +194,35 @@ func validateCharacterPatch(
 	}
 	var out characterPatch
 	if name.IsNull() {
-		bad("name", "cannot be null")
+		bad("name", "不能為 null")
 	} else if v, ok := name.Value(); ok {
 		trimmed := strings.TrimSpace(v)
 		if utf8.RuneCountInString(v) > maxCharacterName || trimmed == "" {
-			bad("name", "must be 1-%d characters", maxCharacterName)
+			bad("name", "長度必須為 1 到 %d 個字元", maxCharacterName)
 		} else {
 			out.name = opt.Of(trimmed)
 		}
 	}
 	if jobClassID.IsNull() {
-		bad("job_class_id", "cannot be null")
+		bad("job_class_id", "不能為 null")
 	} else if v, ok := jobClassID.Value(); ok {
 		if v < 0 {
-			bad("job_class_id", "must be a known job class")
+			bad("job_class_id", "必須為有效的職業代碼")
 		} else {
 			out.jobClassID = opt.Of(v)
 		}
 	}
 	if lvl.IsNull() {
-		bad("level", "cannot be null")
+		bad("level", "不能為 null")
 	} else if v, ok := lvl.Value(); ok {
 		if !level.Valid(v) {
-			bad("level", "must be within %d-%d", level.Min, level.Max)
+			bad("level", "必須介於 %d 到 %d 之間", level.Min, level.Max)
 		} else {
 			out.level = opt.Of(int16(v)) //nolint:gosec // level.Valid 已限制在 1–200
 		}
 	}
 	if isActive.IsNull() {
-		bad("is_active", "cannot be null")
+		bad("is_active", "不能為 null")
 	} else if v, ok := isActive.Value(); ok {
 		out.isActive = opt.Of(v)
 	}
@@ -231,7 +231,7 @@ func validateCharacterPatch(
 	}
 	if code.IsNull() {
 		return characterPatch{}, ErrCodeInvalid.WithFields(apperr.FieldError{
-			Field: "code", Code: ErrCodeInvalid.Code, Message: "cannot be null",
+			Field: "code", Code: ErrCodeInvalid.Code, Message: "不能為 null",
 		})
 	}
 	if v, ok := code.Value(); ok {

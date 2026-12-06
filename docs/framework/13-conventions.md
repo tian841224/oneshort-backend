@@ -6,11 +6,10 @@
 
 | 對象 | 語言 |
 |---|---|
-| Go 識別字、log 的欄位名（例如 `request_id`）、Go 的 error 字串（`fmt.Errorf`、`errors.New`） | 英文 |
+| Go 識別字、log 的欄位名（例如 `request_id`）、`problem+json` 的 `title`（標準 HTTP 狀態名稱） | 英文 |
 | 程式碼與設定檔的註解、log 訊息（slog 的 msg） | 台灣繁體中文（2026-12-03 Tian 決定，方便閱讀）；Go doc comment 仍以識別字名稱開頭，例如 `// Build 建立所有模組…` |
 | commit message、PR 標題 | type 與 scope 英文，描述與內文台灣繁體中文（見 §9） |
-| 給使用者看的錯誤訊息（`apperr` 的 Message）、OpenAPI 的 summary/description | 繁體中文（台灣用語） |
-| 請求驗證的欄位細節（`errors[].message`） | 英文技術說明（例如 `failed max=20`），前端不直接顯示 |
+| 所有錯誤訊息（`apperr` 的 `Message`、`errors[].message`、Go 內部 error 字串 `fmt.Errorf`／`errors.New`、`scripts/archcheck` 違規訊息）、OpenAPI 的 summary/description | 繁體中文（台灣用語）；程式識別字與環境變數保留英文名稱 |
 | docs/、ADR、progress log、PR 內文 | 繁體中文 |
 
 每個手寫的程式碼與設定檔開頭都要有一段白話的用途說明：這個檔案做什麼、什麼時候會用到。

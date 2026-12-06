@@ -18,7 +18,7 @@ const tokenBytes = 32
 func NewToken() (token string, hash []byte, err error) {
 	b := make([]byte, tokenBytes)
 	if _, err := rand.Read(b); err != nil {
-		return "", nil, fmt.Errorf("crypto: read random bytes: %w", err)
+		return "", nil, fmt.Errorf("crypto: 產生隨機位元組失敗: %w", err)
 	}
 	token = base64.RawURLEncoding.EncodeToString(b)
 	return token, HashToken(token), nil

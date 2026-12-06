@@ -87,7 +87,7 @@ type JobClass struct {
 func (m *Module) ListMaps(ctx context.Context) ([]Map, error) {
 	rows, err := sqlcgen.New(m.pool).ListMaps(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("catalog.ListMaps: %w", err)
+		return nil, fmt.Errorf("catalog.ListMaps: 查詢地圖列表失敗: %w", err)
 	}
 	return convert(rows, mapFromRow), nil
 }
@@ -104,7 +104,7 @@ func (m *Module) ListRaidTargets(ctx context.Context, kind *RaidTargetKind) ([]R
 	}
 	rows, err := sqlcgen.New(m.pool).ListEnabledRaidTargets(ctx, kindParam)
 	if err != nil {
-		return nil, fmt.Errorf("catalog.ListRaidTargets: %w", err)
+		return nil, fmt.Errorf("catalog.ListRaidTargets: 查詢副本目標列表失敗: %w", err)
 	}
 	return convert(rows, targetFromRow), nil
 }
@@ -113,7 +113,7 @@ func (m *Module) ListRaidTargets(ctx context.Context, kind *RaidTargetKind) ([]R
 func (m *Module) ListJobClasses(ctx context.Context) ([]JobClass, error) {
 	rows, err := sqlcgen.New(m.pool).ListJobClasses(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("catalog.ListJobClasses: %w", err)
+		return nil, fmt.Errorf("catalog.ListJobClasses: 查詢職業列表失敗: %w", err)
 	}
 	return convert(rows, func(r sqlcgen.CatalogJobClass) JobClass { return JobClass{ID: r.ID, Name: r.Name} }), nil
 }
@@ -150,7 +150,7 @@ func (m *Module) FindMapByName(ctx context.Context, q db.Querier, name string) (
 func (m *Module) HasJobClass(ctx context.Context, q db.Querier, id int16) (bool, error) {
 	ok, err := sqlcgen.New(q).HasJobClass(ctx, id)
 	if err != nil {
-		return false, fmt.Errorf("catalog.HasJobClass: %w", err)
+		return false, fmt.Errorf("catalog.HasJobClass: 檢查職業是否存在失敗: %w", err)
 	}
 	return ok, nil
 }
@@ -179,7 +179,7 @@ func found[R, T any](conv func(R) T, row R, err error, op string) (T, bool, erro
 	case db.IsNoRows(err):
 		return zero, false, nil
 	case err != nil:
-		return zero, false, fmt.Errorf("catalog.%s: %w", op, err)
+		return zero, false, fmt.Errorf("catalog.%s: 查詢失敗: %w", op, err)
 	default:
 		return conv(row), true, nil
 	}

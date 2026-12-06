@@ -24,7 +24,7 @@ func pinDigest(pin, pepper string) []byte {
 func HashPIN(pin, pepper string) (string, error) {
 	sum, err := bcrypt.GenerateFromPassword(pinDigest(pin, pepper), bcrypt.DefaultCost)
 	if err != nil {
-		return "", fmt.Errorf("crypto: hash pin: %w", err)
+		return "", fmt.Errorf("crypto: 計算 PIN 雜湊失敗: %w", err)
 	}
 	return string(sum), nil
 }
@@ -36,7 +36,7 @@ func VerifyPIN(pin, pepper, encodedHash string) (bool, error) {
 		return false, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("crypto: verify pin: %w", err)
+		return false, fmt.Errorf("crypto: 驗證 PIN 失敗: %w", err)
 	}
 	return true, nil
 }
