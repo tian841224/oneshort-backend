@@ -88,7 +88,7 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 			return QuickLoginResult{}, err
 		}
 	case err != nil:
-		return QuickLoginResult{}, fmt.Errorf("identity.QuickLogin precheck code: %w", err)
+		return QuickLoginResult{}, fmt.Errorf("identity.QuickLogin: 預先查詢角色代碼失敗: %w", err)
 	default:
 		if err := canLoginWithPIN(preTarget.PinHash != nil); err != nil {
 			return QuickLoginResult{}, err
@@ -158,7 +158,7 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 
 		existing, err := q.FindQuickLoginTarget(ctx, &code)
 		if err != nil && !db.IsNoRows(err) {
-			return fmt.Errorf("identity.QuickLogin find code: %w", err)
+			return fmt.Errorf("identity.QuickLogin: 查詢角色代碼失敗: %w", err)
 		}
 		codeExists := err == nil
 
@@ -188,22 +188,22 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 					return apperr.ErrSessionRequired
 				}
 				if sessErr != nil {
-					return fmt.Errorf("identity.QuickLogin check caller session: %w", sessErr)
+					return fmt.Errorf("identity.QuickLogin: 檢查呼叫端 session 失敗: %w", sessErr)
 				}
 
 				if canUpgradeGuestAccount(principal.Kind(callerAcc.Kind), callerAcc.GuestExpiredAt != nil) {
 					guestChar, err := q.GetPrimaryCharacterForUpdate(ctx, callerAcc.ID)
 					if err != nil {
-						return fmt.Errorf("identity.QuickLogin lock guest character: %w", err)
+						return fmt.Errorf("identity.QuickLogin: 鎖定訪客角色失敗: %w", err)
 					}
 					n, err := q.UpgradeGuestAccount(ctx, sqlcgen.UpgradeGuestAccountParams{
 						ID: callerAcc.ID, PinHash: &newPINHash, UpgradedAt: &now,
 					})
 					if err != nil {
-						return fmt.Errorf("identity.QuickLogin upgrade account: %w", err)
+						return fmt.Errorf("identity.QuickLogin: 升級訪客帳號失敗: %w", err)
 					}
 					if n != 1 {
-						return fmt.Errorf("identity.QuickLogin upgrade account: expected 1 row, got %d", n)
+						return fmt.Errorf("identity.QuickLogin: 升級訪客帳號預期影響 1 筆，實際為 %d 筆", n)
 					}
 					n, err = q.UpgradeGuestCharacter(ctx, sqlcgen.UpgradeGuestCharacterParams{
 						ID: guestChar.ID, AccountID: callerAcc.ID, Code: &code, Name: newProf.name,
@@ -216,16 +216,16 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 						return errUnknownJobClass()
 					}
 					if err != nil {
-						return fmt.Errorf("identity.QuickLogin upgrade character: %w", err)
+						return fmt.Errorf("identity.QuickLogin: 升級訪客角色失敗: %w", err)
 					}
 					if n != 1 {
-						return fmt.Errorf("identity.QuickLogin upgrade character: expected 1 row, got %d", n)
+						return fmt.Errorf("identity.QuickLogin: 升級訪客角色預期影響 1 筆，實際為 %d 筆", n)
 					}
 					revoked, err := q.RevokeSession(ctx, sqlcgen.RevokeSessionParams{
 						ID: p.SessionID, AccountID: callerAcc.ID, RevokedAt: &now,
 					})
 					if err != nil {
-						return fmt.Errorf("identity.QuickLogin revoke guest session: %w", err)
+						return fmt.Errorf("identity.QuickLogin: 撤銷訪客 session 失敗: %w", err)
 					}
 					if revoked > 0 {
 						revokedSessions = append(revokedSessions, p.SessionID)
@@ -235,7 +235,7 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 						CurrentCharacterID: &guestChar.ID, CreatedAt: now, ExpiresAt: expiresAt,
 						AbsoluteExpiresAt: &absExpiresAt, UserAgent: truncateUserAgent(in.UserAgent), Ip: validIP(in.IP),
 					}); err != nil {
-						return fmt.Errorf("identity.QuickLogin create upgraded session: %w", err)
+						return fmt.Errorf("identity.QuickLogin: 建立升級後的 session 失敗: %w", err)
 					}
 					out = QuickLoginResult{
 						AccountID: callerAcc.ID, Kind: principal.KindMember, IsAdmin: false,
@@ -254,7 +254,7 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 					ID: p.SessionID, AccountID: callerAcc.ID, RevokedAt: &now,
 				})
 				if err != nil {
-					return fmt.Errorf("identity.QuickLogin revoke caller session: %w", err)
+					return fmt.Errorf("identity.QuickLogin: 撤銷呼叫端 session 失敗: %w", err)
 				}
 				if revoked > 0 {
 					revokedSessions = append(revokedSessions, p.SessionID)
@@ -264,7 +264,7 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 			if err := q.CreateMemberAccount(ctx, sqlcgen.CreateMemberAccountParams{
 				ID: newAccountID, PinHash: &newPINHash, CreatedAt: now,
 			}); err != nil {
-				return fmt.Errorf("identity.QuickLogin create account: %w", err)
+				return fmt.Errorf("identity.QuickLogin: 建立帳號失敗: %w", err)
 			}
 			err = q.CreateMemberPrimaryCharacter(ctx, sqlcgen.CreateMemberPrimaryCharacterParams{
 				ID: newCharID, AccountID: newAccountID, Code: &code, Name: newProf.name,
@@ -277,14 +277,14 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 				return errUnknownJobClass()
 			}
 			if err != nil {
-				return fmt.Errorf("identity.QuickLogin create character: %w", err)
+				return fmt.Errorf("identity.QuickLogin: 建立角色失敗: %w", err)
 			}
 			if err := q.CreateMemberSession(ctx, sqlcgen.CreateMemberSessionParams{
 				ID: newSessionID, TokenHash: tokenHash, AccountID: newAccountID,
 				CurrentCharacterID: &newCharID, CreatedAt: now, ExpiresAt: expiresAt,
 				AbsoluteExpiresAt: &absExpiresAt, UserAgent: truncateUserAgent(in.UserAgent), Ip: validIP(in.IP),
 			}); err != nil {
-				return fmt.Errorf("identity.QuickLogin create session: %w", err)
+				return fmt.Errorf("identity.QuickLogin: 建立 session 失敗: %w", err)
 			}
 			out = QuickLoginResult{
 				AccountID: newAccountID, Kind: principal.KindMember, IsAdmin: false,
@@ -318,10 +318,10 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 			return ErrInvalidCredentials
 		}
 		if err != nil {
-			return fmt.Errorf("identity.QuickLogin lock character: %w", err)
+			return fmt.Errorf("identity.QuickLogin: 鎖定角色失敗: %w", err)
 		}
 		if targetChar.AccountID != targetAcc.ID {
-			return fmt.Errorf("identity.QuickLogin character owner mismatch")
+			return fmt.Errorf("identity.QuickLogin: 角色所屬帳號不符")
 		}
 
 		if err := canLoginWithPIN(targetAcc.PinHash != nil); err != nil {
@@ -352,7 +352,7 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 				return apperr.ErrSessionRequired
 			}
 			if sessErr != nil {
-				return fmt.Errorf("identity.QuickLogin check caller session: %w", sessErr)
+				return fmt.Errorf("identity.QuickLogin: 檢查呼叫端 session 失敗: %w", sessErr)
 			}
 		}
 
@@ -360,14 +360,14 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 			AccountID: targetAcc.ID, Now: &now,
 		})
 		if err != nil {
-			return fmt.Errorf("identity.QuickLogin check ban: %w", err)
+			return fmt.Errorf("identity.QuickLogin: 檢查封禁狀態失敗: %w", err)
 		}
 		if banErr := canUseAccountForLogin(banned); banErr != nil {
 			ids, err := q.RevokeAllAccountSessions(ctx, sqlcgen.RevokeAllAccountSessionsParams{
 				AccountID: targetAcc.ID, RevokedAt: &now,
 			})
 			if err != nil {
-				return fmt.Errorf("identity.QuickLogin revoke banned sessions: %w", err)
+				return fmt.Errorf("identity.QuickLogin: 撤銷遭封禁帳號的 session 失敗: %w", err)
 			}
 			revokedSessions = append(revokedSessions, ids...)
 			bizErr = banErr
@@ -385,15 +385,15 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 					AccountID: callerAcc.ID, Now: now,
 				})
 				if err != nil {
-					return fmt.Errorf("identity.QuickLogin list guest sessions: %w", err)
+					return fmt.Errorf("identity.QuickLogin: 查詢訪客 session 失敗: %w", err)
 				}
 				revokedSessions = append(revokedSessions, guestSessions...)
 				deleted, err := q.DeleteGuestAccount(ctx, callerAcc.ID)
 				if err != nil {
-					return fmt.Errorf("identity.QuickLogin delete guest account: %w", err)
+					return fmt.Errorf("identity.QuickLogin: 刪除訪客帳號失敗: %w", err)
 				}
 				if deleted != 1 {
-					return fmt.Errorf("identity.QuickLogin delete guest account: expected 1 row, got %d", deleted)
+					return fmt.Errorf("identity.QuickLogin: 刪除訪客帳號預期影響 1 筆，實際為 %d 筆", deleted)
 				}
 				mergedGuestID = callerAcc.ID
 				guestMerge = &GuestMergeResult{
@@ -406,7 +406,7 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 					ID: p.SessionID, AccountID: callerAcc.ID, RevokedAt: &now,
 				})
 				if err != nil {
-					return fmt.Errorf("identity.QuickLogin revoke caller session: %w", err)
+					return fmt.Errorf("identity.QuickLogin: 撤銷呼叫端 session 失敗: %w", err)
 				}
 				if revoked > 0 {
 					revokedSessions = append(revokedSessions, p.SessionID)
@@ -421,7 +421,7 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 			CurrentCharacterID: &targetChar.ID, CreatedAt: now, ExpiresAt: expiresAt,
 			AbsoluteExpiresAt: &absExpiresAt, UserAgent: truncateUserAgent(in.UserAgent), Ip: validIP(in.IP),
 		}); err != nil {
-			return fmt.Errorf("identity.QuickLogin create session: %w", err)
+			return fmt.Errorf("identity.QuickLogin: 建立 session 失敗: %w", err)
 		}
 
 		loggedInExistingAccount = targetAcc.ID
@@ -490,7 +490,7 @@ func (m *Module) recordFailedPINAttempt(ctx context.Context, att pinAttempt, ipK
 func lockAccountsMap(ctx context.Context, q *sqlcgen.Queries, ids ...uuid.UUID) (map[uuid.UUID]sqlcgen.LockAccountsForUpdateRow, error) {
 	rows, err := q.LockAccountsForUpdate(ctx, ids)
 	if err != nil {
-		return nil, fmt.Errorf("identity.lockAccountsMap: %w", err)
+		return nil, fmt.Errorf("identity.lockAccountsMap: 鎖定帳號失敗: %w", err)
 	}
 	res := make(map[uuid.UUID]sqlcgen.LockAccountsForUpdateRow, len(rows))
 	for _, r := range rows {

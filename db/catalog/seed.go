@@ -53,10 +53,10 @@ func Parse(src fs.FS) (catalog.Seed, error) {
 	} {
 		b, err := fs.ReadFile(src, file.name)
 		if err != nil {
-			return catalog.Seed{}, fmt.Errorf("catalogdata: read %s: %w", file.name, err)
+			return catalog.Seed{}, fmt.Errorf("catalogdata: 讀取 %s 失敗: %w", file.name, err)
 		}
 		if err := json.Unmarshal(b, file.dst); err != nil {
-			return catalog.Seed{}, fmt.Errorf("catalogdata: parse %s: %w", file.name, err)
+			return catalog.Seed{}, fmt.Errorf("catalogdata: 解析 %s 失敗: %w", file.name, err)
 		}
 	}
 	var seed catalog.Seed

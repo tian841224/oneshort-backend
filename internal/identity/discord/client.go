@@ -26,9 +26,9 @@ const (
 
 var (
 	// ErrInvalidGrant 表示授權碼、redirect URI 或 PKCE verifier 無效、已過期或已被使用。
-	ErrInvalidGrant = errors.New("discord: invalid authorization grant")
+	ErrInvalidGrant = errors.New("discord: 授權碼無效或已過期")
 	// ErrUnavailable 表示 Discord OAuth 服務暫時無法連線、回應格式異常或伺服器端失敗。
-	ErrUnavailable = errors.New("discord: service unavailable")
+	ErrUnavailable = errors.New("discord: 服務暫時無法使用")
 )
 
 // User 是從 Discord `/users/@me` 取得的使用者識別。
@@ -126,30 +126,30 @@ func (c *HTTPClient) exchangeToken(ctx context.Context, code, codeVerifier strin
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.apiBaseURL+"/oauth2/token", strings.NewReader(form.Encode()))
 	if err != nil {
-		return "", fmt.Errorf("%w: build token request", ErrUnavailable)
+		return "", fmt.Errorf("%w: 建立 token 請求失敗", ErrUnavailable)
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
 
 	resp, err := c.httpClient.Do(req) //nolint:gosec // 目標 URL 為系統設定的 Discord API 端點
 	if err != nil {
-		return "", fmt.Errorf("%w: token request failed", ErrUnavailable)
+		return "", fmt.Errorf("%w: 送出 token 請求失敗", ErrUnavailable)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
 	if err != nil {
-		return "", fmt.Errorf("%w: read token response", ErrUnavailable)
+		return "", fmt.Errorf("%w: 讀取 token 回應失敗", ErrUnavailable)
 	}
 	if resp.StatusCode == http.StatusBadRequest {
 		return "", ErrInvalidGrant
 	}
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("%w: token status %d", ErrUnavailable, resp.StatusCode)
+		return "", fmt.Errorf("%w: token 回應狀態碼異常 %d", ErrUnavailable, resp.StatusCode)
 	}
 	var tr tokenResponse
 	if err := json.Unmarshal(body, &tr); err != nil || tr.AccessToken == "" {
-		return "", fmt.Errorf("%w: decode token response", ErrUnavailable)
+		return "", fmt.Errorf("%w: 解析 token 回應失敗", ErrUnavailable)
 	}
 	return tr.AccessToken, nil
 }
@@ -157,30 +157,30 @@ func (c *HTTPClient) exchangeToken(ctx context.Context, code, codeVerifier strin
 func (c *HTTPClient) fetchCurrentUser(ctx context.Context, accessToken string) (User, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.apiBaseURL+"/users/@me", nil)
 	if err != nil {
-		return User{}, fmt.Errorf("%w: build user request", ErrUnavailable)
+		return User{}, fmt.Errorf("%w: 建立使用者資訊請求失敗", ErrUnavailable)
 	}
 	req.Header.Set("Authorization", "Bearer "+accessToken)
 	req.Header.Set("Accept", "application/json")
 
 	resp, err := c.httpClient.Do(req) //nolint:gosec // 目標 URL 為系統設定的 Discord API 端點
 	if err != nil {
-		return User{}, fmt.Errorf("%w: user request failed", ErrUnavailable)
+		return User{}, fmt.Errorf("%w: 送出使用者資訊請求失敗", ErrUnavailable)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
 	if err != nil {
-		return User{}, fmt.Errorf("%w: read user response", ErrUnavailable)
+		return User{}, fmt.Errorf("%w: 讀取使用者資訊回應失敗", ErrUnavailable)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return User{}, fmt.Errorf("%w: user status %d", ErrUnavailable, resp.StatusCode)
+		return User{}, fmt.Errorf("%w: 使用者資訊回應狀態碼異常 %d", ErrUnavailable, resp.StatusCode)
 	}
 	var ur userResponse
 	if err := json.Unmarshal(body, &ur); err != nil {
-		return User{}, fmt.Errorf("%w: decode user response", ErrUnavailable)
+		return User{}, fmt.Errorf("%w: 解析使用者資訊回應失敗", ErrUnavailable)
 	}
 	if ur.ID == "" || len(ur.ID) > maxSubjectLen {
-		return User{}, fmt.Errorf("%w: invalid user id", ErrUnavailable)
+		return User{}, fmt.Errorf("%w: 使用者 ID 無效", ErrUnavailable)
 	}
 	return User(ur), nil
 }

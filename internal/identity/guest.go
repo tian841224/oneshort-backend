@@ -68,7 +68,7 @@ func (m *Module) CreateGuest(ctx context.Context, p principal.Principal, in Crea
 		expiresAt := now.Add(guestSessionWindow)
 		q := sqlcgen.New(tx)
 		if err := q.CreateGuestAccount(ctx, sqlcgen.CreateGuestAccountParams{ID: accountID, CreatedAt: now}); err != nil {
-			return fmt.Errorf("identity.CreateGuest account: %w", err)
+			return fmt.Errorf("identity.CreateGuest: 建立訪客帳號失敗: %w", err)
 		}
 		err := q.CreatePrimaryCharacter(ctx, sqlcgen.CreatePrimaryCharacterParams{
 			ID: characterID, AccountID: accountID, Name: prof.name,
@@ -78,13 +78,13 @@ func (m *Module) CreateGuest(ctx context.Context, p principal.Principal, in Crea
 			return errUnknownJobClass()
 		}
 		if err != nil {
-			return fmt.Errorf("identity.CreateGuest character: %w", err)
+			return fmt.Errorf("identity.CreateGuest: 建立訪客角色失敗: %w", err)
 		}
 		if err := q.CreateSession(ctx, sqlcgen.CreateSessionParams{
 			ID: sessionID, TokenHash: tokenHash, AccountID: accountID, CurrentCharacterID: &characterID,
 			CreatedAt: now, ExpiresAt: expiresAt, UserAgent: truncateUserAgent(in.UserAgent), Ip: validIP(in.IP),
 		}); err != nil {
-			return fmt.Errorf("identity.CreateGuest session: %w", err)
+			return fmt.Errorf("identity.CreateGuest: 建立訪客 session 失敗: %w", err)
 		}
 		// 最後一步才整份賦值，避免交易重試時留下部分寫入的結果
 		out = GuestSession{
@@ -105,7 +105,7 @@ func newIDs(n int) ([]uuid.UUID, error) {
 	for i := range ids {
 		id, err := uuid.NewV7()
 		if err != nil {
-			return nil, fmt.Errorf("identity: new id: %w", err)
+			return nil, fmt.Errorf("identity: 產生 ID 失敗: %w", err)
 		}
 		ids[i] = id
 	}

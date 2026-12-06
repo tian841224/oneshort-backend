@@ -21,7 +21,7 @@ const (
 
 // ErrNestedTx 表示在已經是交易中的 context 又呼叫 Run／RunReadOnly。
 // 一個寫入用例只能用一個交易。
-var ErrNestedTx = errors.New("db: nested transaction is not allowed")
+var ErrNestedTx = errors.New("db: 不允許巢狀交易")
 
 // TxFunc 是交易裡要做的事。它可能被執行不只一次（遇到序列化衝突或死結會重試），
 // 所以只能操作資料庫與純計算：不能呼叫 Redis、HTTP 或其他外部服務，
@@ -107,7 +107,7 @@ func (r *Runner) once(ctx context.Context, opts pgx.TxOptions, withHooks bool, f
 
 	ptx, err := r.pool.BeginTx(ctx, opts)
 	if err != nil {
-		return fmt.Errorf("db: begin: %w", err)
+		return fmt.Errorf("db: 開始交易失敗: %w", err)
 	}
 	defer func() {
 		if err != nil {
@@ -135,7 +135,7 @@ func (r *Runner) once(ctx context.Context, opts pgx.TxOptions, withHooks bool, f
 		}
 	}
 	if err = ptx.Commit(ctx); err != nil {
-		return fmt.Errorf("db: commit: %w", err)
+		return fmt.Errorf("db: 提交交易失敗: %w", err)
 	}
 	return nil
 }

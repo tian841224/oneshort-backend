@@ -66,10 +66,10 @@ func NewEngine(ew ErrorWriter) *gin.Engine {
 // 缺少解析器或限流器、權限等級或限流類別不合法時回傳錯誤（啟動失敗）。
 func Mount(group gin.IRoutes, opts MountOptions, routes []Route) error {
 	if opts.Resolver == nil {
-		return fmt.Errorf("httpx: Mount requires a session resolver")
+		return fmt.Errorf("httpx: Mount 必須提供 session 解析器")
 	}
 	if opts.Limiter == nil {
-		return fmt.Errorf("httpx: Mount requires a rate limiter")
+		return fmt.Errorf("httpx: Mount 必須提供限流器")
 	}
 	ew := opts.Errors
 	for _, rt := range routes {
@@ -77,11 +77,11 @@ func Mount(group gin.IRoutes, opts MountOptions, routes []Route) error {
 			return fmt.Errorf("httpx: %s %s: %w", rt.Method, rt.Path, err)
 		}
 		if rt.Handler == nil {
-			return fmt.Errorf("httpx: %s %s: nil handler", rt.Method, rt.Path)
+			return fmt.Errorf("httpx: %s %s: handler 不能為 nil", rt.Method, rt.Path)
 		}
 		class := rateLimitClass(rt)
 		if !class.Valid() {
-			return fmt.Errorf("httpx: %s %s: unknown rate limit class %q", rt.Method, rt.Path, class)
+			return fmt.Errorf("httpx: %s %s: 未知的限流類別 %q", rt.Method, rt.Path, class)
 		}
 		group.Handle(rt.Method, rt.Path,
 			session(opts.Resolver, ew),
@@ -99,7 +99,7 @@ func validAccess(a Access) error {
 	case AccessPublic, AccessSession, AccessMember, AccessAdmin:
 		return nil
 	default:
-		return fmt.Errorf("invalid access %q", a)
+		return fmt.Errorf("無效的存取等級 %q", a)
 	}
 }
 
@@ -148,7 +148,7 @@ func CheckAccess(a Access, p principal.Principal) error {
 			return apperr.ErrAdminRequired
 		}
 	default:
-		return apperr.ErrInternal.WithCause(fmt.Errorf("unknown access %q", a))
+		return apperr.ErrInternal.WithCause(fmt.Errorf("未知的存取等級 %q", a))
 	}
 	return nil
 }

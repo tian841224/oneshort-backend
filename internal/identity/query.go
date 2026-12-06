@@ -50,7 +50,7 @@ func (m *Module) GetMe(ctx context.Context, p principal.Principal) (Me, error) {
 		return Me{}, apperr.ErrSessionRequired
 	}
 	if err != nil {
-		return Me{}, fmt.Errorf("identity.GetMe: %w", err)
+		return Me{}, fmt.Errorf("identity.GetMe: 查詢個人資料失敗: %w", err)
 	}
 	me := Me{
 		AccountID:         row.AccountID,
@@ -92,7 +92,7 @@ func (m *Module) GetQuickLoginStatus(ctx context.Context, rawCode string) (Quick
 		return QuickLoginStatusResult{Code: code, Status: QuickLoginStatusAvailable}, nil
 	}
 	if err != nil {
-		return QuickLoginStatusResult{}, fmt.Errorf("identity.GetQuickLoginStatus: %w", err)
+		return QuickLoginStatusResult{}, fmt.Errorf("identity.GetQuickLoginStatus: 查詢快速登入狀態失敗: %w", err)
 	}
 	if hasPIN {
 		return QuickLoginStatusResult{Code: code, Status: QuickLoginStatusRequiresPIN}, nil
@@ -129,11 +129,11 @@ func (m *Module) ListMyCharacters(ctx context.Context, p principal.Principal) ([
 		return nil, apperr.ErrSessionRequired
 	}
 	if err != nil {
-		return nil, fmt.Errorf("identity.ListMyCharacters check session: %w", err)
+		return nil, fmt.Errorf("identity.ListMyCharacters: 檢查 session 失敗: %w", err)
 	}
 	rows, err := q.ListCharactersByAccount(ctx, p.AccountID)
 	if err != nil {
-		return nil, fmt.Errorf("identity.ListMyCharacters: %w", err)
+		return nil, fmt.Errorf("identity.ListMyCharacters: 查詢角色列表失敗: %w", err)
 	}
 	chars := make([]Character, len(rows))
 	for i, r := range rows {

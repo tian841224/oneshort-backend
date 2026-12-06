@@ -60,7 +60,7 @@ type Platform struct {
 // Build 建立所有模組並把它們接在一起。
 func Build(_ context.Context, p Platform) (*Container, error) {
 	if p.Pool == nil || p.Redis == nil || p.Logger == nil || p.Clock == nil || p.Metrics == nil {
-		return nil, errors.New("app: platform is incomplete")
+		return nil, errors.New("app: 平台依賴尚未齊全")
 	}
 	migrator, err := db.NewMigrator(p.Pool)
 	if err != nil {

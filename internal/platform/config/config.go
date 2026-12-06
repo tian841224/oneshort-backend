@@ -97,7 +97,7 @@ func Load() (Config, error) {
 func (c *DBConfig) resolve() error {
 	e, ok := environments[c.AppEnv]
 	if !ok {
-		return fmt.Errorf("config: APP_ENV must be one of local|demo|production, got %q", c.AppEnv)
+		return fmt.Errorf("config: APP_ENV 必須為 local、demo 或 production，實際值為 %q", c.AppEnv)
 	}
 	c.Environment = e
 	return nil
@@ -115,7 +115,7 @@ func (c DBConfig) Validate() error {
 func (c DBConfig) problems() []error {
 	var errs []error
 	if _, ok := environments[c.AppEnv]; !ok {
-		errs = append(errs, fmt.Errorf("APP_ENV must be one of local|demo|production, got %q", c.AppEnv))
+		errs = append(errs, fmt.Errorf("APP_ENV 必須為 local、demo 或 production，實際值為 %q", c.AppEnv))
 	}
 	if err := validateDBURL(c.DBURL); err != nil {
 		errs = append(errs, err)
@@ -133,16 +133,16 @@ func (c Config) Validate() error {
 		errs = append(errs, err)
 	}
 	if c.PINPepper == "" {
-		errs = append(errs, errors.New("PIN_PEPPER is required"))
+		errs = append(errs, errors.New("缺少必填環境變數 PIN_PEPPER"))
 	}
 	if c.DiscordClientID == "" {
-		errs = append(errs, errors.New("DISCORD_CLIENT_ID is required"))
+		errs = append(errs, errors.New("缺少必填環境變數 DISCORD_CLIENT_ID"))
 	}
 	if c.DiscordClientSecret == "" {
-		errs = append(errs, errors.New("DISCORD_CLIENT_SECRET is required"))
+		errs = append(errs, errors.New("缺少必填環境變數 DISCORD_CLIENT_SECRET"))
 	}
 	if !c.AppEnv.IsLocal() && c.MetricsBearerToken == "" {
-		errs = append(errs, errors.New("METRICS_BEARER_TOKEN is required outside local"))
+		errs = append(errs, errors.New("非 local 環境必須設定 METRICS_BEARER_TOKEN"))
 	}
 	if len(errs) > 0 {
 		return fmt.Errorf("config: %w", errors.Join(errs...))
@@ -155,7 +155,7 @@ func validateDBURL(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") || u.Host == "" {
 		// 錯誤訊息不能帶出網址本身，因為裡面有密碼。
-		return errors.New("DB_URL must be a postgres:// URL with a host")
+		return errors.New("DB_URL 必須為包含主機名稱的 postgres:// 網址")
 	}
 	return nil
 }
@@ -165,7 +165,7 @@ func validateRedisURL(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "redis" && u.Scheme != "rediss") || u.Host == "" {
 		// 錯誤訊息不能帶出網址本身，因為裡面可能有密碼。
-		return errors.New("REDIS_URL must be a redis:// or rediss:// URL with a host")
+		return errors.New("REDIS_URL 必須為包含主機名稱的 redis:// 或 rediss:// 網址")
 	}
 	return nil
 }

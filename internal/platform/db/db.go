@@ -41,7 +41,7 @@ type Pool = pgxpool.Pool
 func Open(ctx context.Context, url string, maxConns int32, appName string) (*Pool, error) {
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
-		return nil, fmt.Errorf("db: parse url: %w", err)
+		return nil, fmt.Errorf("db: 解析連線網址失敗: %w", err)
 	}
 	cfg.MaxConns = maxConns
 	rp := cfg.ConnConfig.RuntimeParams
@@ -52,11 +52,11 @@ func Open(ctx context.Context, url string, maxConns int32, appName string) (*Poo
 
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
-		return nil, fmt.Errorf("db: open pool: %w", err)
+		return nil, fmt.Errorf("db: 建立連線池失敗: %w", err)
 	}
 	if err := pool.Ping(ctx); err != nil {
 		pool.Close()
-		return nil, fmt.Errorf("db: ping: %w", err)
+		return nil, fmt.Errorf("db: 測試資料庫連線失敗: %w", err)
 	}
 	return pool, nil
 }

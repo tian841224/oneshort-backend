@@ -46,7 +46,7 @@ const (
 
 // ErrPartial 表示這次執行有部分項目失敗、其餘成功。用 Partial 包裝錯誤，
 // 這次觸發就會被記成 PARTIAL 並重試。
-var ErrPartial = errors.New("scheduler: some items failed")
+var ErrPartial = errors.New("scheduler: 部分項目處理失敗")
 
 // Partial 包裝部分失敗的原因。
 func Partial(cause error) error { return fmt.Errorf("%w: %w", ErrPartial, cause) }
@@ -78,25 +78,25 @@ var cronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month 
 // validate 檢查工作設定是否正確；cron 工作會回傳解析後的排程。
 func (j Job) validate() (cron.Schedule, error) {
 	if !jobName.MatchString(j.Name) {
-		return nil, fmt.Errorf("job name %q must be <module>.<kebab-case>", j.Name)
+		return nil, fmt.Errorf("排程工作名稱 %q 必須符合 <模組>.<kebab-case> 格式", j.Name)
 	}
 	if j.Run == nil {
-		return nil, fmt.Errorf("job %s: Run is required", j.Name)
+		return nil, fmt.Errorf("排程工作 %s: 必須設定 Run", j.Name)
 	}
 	switch {
 	case j.Every > 0 && j.Cron == "":
 		return nil, nil
 	case j.Every == 0 && j.Cron != "":
 		if j.Location == nil {
-			return nil, fmt.Errorf("job %s: cron jobs need a Location (use gamecalendar.Location)", j.Name)
+			return nil, fmt.Errorf("排程工作 %s: cron 工作必須指定 Location（請使用 gamecalendar.Location）", j.Name)
 		}
 		s, err := cronParser.Parse(j.Cron)
 		if err != nil {
-			return nil, fmt.Errorf("job %s: %w", j.Name, err)
+			return nil, fmt.Errorf("排程工作 %s: %w", j.Name, err)
 		}
 		return s, nil
 	default:
-		return nil, fmt.Errorf("job %s: set exactly one of Every and Cron", j.Name)
+		return nil, fmt.Errorf("排程工作 %s: Every 與 Cron 必須擇一設定", j.Name)
 	}
 }
 
@@ -145,7 +145,7 @@ func New(pool *pgxpool.Pool, clk clock.Clock, logger *slog.Logger, metrics *obse
 	seen := map[string]bool{}
 	for _, j := range jobs {
 		if seen[j.Name] {
-			return nil, fmt.Errorf("scheduler: duplicate job %s", j.Name)
+			return nil, fmt.Errorf("scheduler: 排程工作名稱重複 %s", j.Name)
 		}
 		seen[j.Name] = true
 		cs, err := j.validate()
@@ -188,13 +188,13 @@ func (s *Scheduler) Run(ctx context.Context) error {
 func (s *Scheduler) lead(ctx context.Context) error {
 	conn, err := pgx.ConnectConfig(ctx, s.pool.Config().ConnConfig.Copy())
 	if err != nil {
-		return fmt.Errorf("connect: %w", err)
+		return fmt.Errorf("建立資料庫連線失敗: %w", err)
 	}
 	defer func() { _ = conn.Close(context.WithoutCancel(ctx)) }()
 
 	var got bool
 	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, s.lockKey).Scan(&got); err != nil {
-		return fmt.Errorf("try lock: %w", err)
+		return fmt.Errorf("嘗試取得 leader 鎖失敗: %w", err)
 	}
 	if !got {
 		return nil
@@ -226,7 +226,7 @@ func (s *Scheduler) lead(ctx context.Context) error {
 			if err := conn.Ping(ctx); err != nil {
 				cancel()
 				wg.Wait()
-				return fmt.Errorf("lost leader connection: %w", err)
+				return fmt.Errorf("與 leader 連線中斷: %w", err)
 			}
 		}
 	}
@@ -336,7 +336,7 @@ func (s *Scheduler) execute(ctx context.Context, j Job, scheduledFor time.Time, 
 func safeRun(ctx context.Context, j Job, scheduledFor time.Time) (err error) {
 	defer func() {
 		if v := recover(); v != nil {
-			err = fmt.Errorf("panic: %v", v)
+			err = fmt.Errorf("執行時發生 panic: %v", v)
 		}
 	}()
 	return j.Run(ctx, scheduledFor)
@@ -401,7 +401,7 @@ func PrevFire(cs cron.Schedule, loc *time.Location, t time.Time) (time.Time, boo
 func ParseCron(expr string) (cron.Schedule, error) {
 	s, err := cronParser.Parse(expr)
 	if err != nil {
-		return nil, errors.New("scheduler: " + err.Error())
+		return nil, fmt.Errorf("scheduler: 解析 cron 表示式失敗: %w", err)
 	}
 	return s, nil
 }

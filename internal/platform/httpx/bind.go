@@ -7,8 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"mime"
 	"reflect"
+	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -46,7 +48,7 @@ func BindJSON(c *gin.Context, dst any) error {
 	mt, _, err := mime.ParseMediaType(c.GetHeader("Content-Type"))
 	if err != nil || mt != "application/json" {
 		return apperr.ErrValidation.WithFields(apperr.FieldError{
-			Field: "Content-Type", Code: apperr.CodeRequestValidationFailed, Message: "must be application/json",
+			Field: "Content-Type", Code: apperr.CodeRequestValidationFailed, Message: "必須為 application/json",
 		})
 	}
 	if err := c.ShouldBindWith(dst, binding.JSON); err != nil {
@@ -72,7 +74,7 @@ func BindURI(c *gin.Context, dst any) error {
 }
 
 // bindError 把解析與驗證錯誤轉成帶有欄位細節的 REQUEST_VALIDATION_FAILED。
-// 欄位訊息是英文技術說明，前端只依錯誤碼判斷、不直接顯示。
+// 欄位訊息使用台灣繁體中文，前端仍以錯誤碼作為主要判斷依據。
 func bindError(err error, where string) error {
 	if IsBodyTooLarge(err) {
 		return apperr.ErrBodyTooLarge
@@ -95,12 +97,31 @@ func bindError(err error, where string) error {
 			field = where
 		}
 		fields = append(fields, apperr.FieldError{
-			Field: field, Code: apperr.CodeRequestValidationFailed, Message: "must be " + ute.Type.String(),
+			Field: field, Code: apperr.CodeRequestValidationFailed, Message: "欄位型別必須為 " + ute.Type.String(),
 		})
 	default:
-		fields = append(fields, apperr.FieldError{Field: where, Code: apperr.CodeRequestValidationFailed, Message: err.Error()})
+		fields = append(fields, apperr.FieldError{Field: where, Code: apperr.CodeRequestValidationFailed, Message: decodeErrorMessage(err)})
 	}
 	return apperr.ErrValidation.WithCause(err).WithFields(fields...)
+}
+
+// decodeErrorMessage 將底層解碼錯誤轉為不暴露內部細節的台灣繁體中文說明。
+func decodeErrorMessage(err error) string {
+	switch {
+	case errors.Is(err, io.EOF):
+		return "請求內容不能為空"
+	case errors.Is(err, io.ErrUnexpectedEOF):
+		return "請求內容不完整"
+	}
+	var syntaxErr *json.SyntaxError
+	if errors.As(err, &syntaxErr) {
+		return "JSON 格式不正確"
+	}
+	var numErr *strconv.NumError
+	if errors.As(err, &numErr) {
+		return "數值格式不正確"
+	}
+	return "請求格式不正確"
 }
 
 // fieldPath 去掉 struct 型別名稱："CreatePartyRequest.slots[0].role" → "slots[0].role"。
@@ -111,10 +132,35 @@ func fieldPath(ns string) string {
 	return ns
 }
 
-// rule 把驗證失敗的規則寫成像 "failed max=20" 的簡短說明。
+// rule 把驗證失敗的規則轉成台灣繁體中文欄位說明。
 func rule(fe validator.FieldError) string {
-	if fe.Param() == "" {
-		return "failed " + fe.Tag()
+	switch fe.Tag() {
+	case "required":
+		return "此欄位為必填"
+	case "uuid":
+		return "必須為有效的 UUID"
+	case "min":
+		switch fe.Kind() {
+		case reflect.String:
+			return fmt.Sprintf("長度不能少於 %s 個字元", fe.Param())
+		case reflect.Slice, reflect.Array, reflect.Map:
+			return fmt.Sprintf("數量不能少於 %s 筆", fe.Param())
+		default:
+			return fmt.Sprintf("數值不能小於 %s", fe.Param())
+		}
+	case "max":
+		switch fe.Kind() {
+		case reflect.String:
+			return fmt.Sprintf("長度不能超過 %s 個字元", fe.Param())
+		case reflect.Slice, reflect.Array, reflect.Map:
+			return fmt.Sprintf("數量不能超過 %s 筆", fe.Param())
+		default:
+			return fmt.Sprintf("數值不能大於 %s", fe.Param())
+		}
+	default:
+		if fe.Param() == "" {
+			return fmt.Sprintf("不符合驗證規則 %s", fe.Tag())
+		}
+		return fmt.Sprintf("不符合驗證規則 %s=%s", fe.Tag(), fe.Param())
 	}
-	return fmt.Sprintf("failed %s=%s", fe.Tag(), fe.Param())
 }

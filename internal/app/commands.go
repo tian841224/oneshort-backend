@@ -52,7 +52,7 @@ func Main(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-var errUsage = errors.New("invalid command")
+var errUsage = errors.New("無效的指令")
 
 // run 依第一個參數分派到對應的子指令；每個子指令只載入並驗證自己需要的設定。
 func run(ctx context.Context, args []string, stdout io.Writer) error {

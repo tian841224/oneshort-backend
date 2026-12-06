@@ -60,7 +60,7 @@ func New(client redis.Scripter, clk clock.Clock, logger *slog.Logger, hooks Hook
 func (l *Limiter) Allow(ctx context.Context, class Class, subject string) (Decision, error) {
 	sp, ok := classes[class]
 	if !ok {
-		return Decision{}, fmt.Errorf("ratelimit: unknown class %q", class)
+		return Decision{}, fmt.Errorf("ratelimit: 未知的限流類別 %q", class)
 	}
 	keys := make([]string, len(sp.rules))
 	for i := range sp.rules {

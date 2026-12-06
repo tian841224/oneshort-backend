@@ -53,11 +53,11 @@ func (s Seed) Validate() error {
 	for i, j := range s.JobClasses {
 		f := fmt.Sprintf("job_classes[%d]", i)
 		if j.ID < 0 || jobIDs[j.ID] {
-			bad(f, "id %d must be unique and >= 0", j.ID)
+			bad(f, "id %d 不能重複且必須大於等於 0", j.ID)
 		}
 		jobIDs[j.ID] = true
 		if !textOK(j.Name, maxJobClassName) {
-			bad(f, "name must be 1-%d characters", maxJobClassName)
+			bad(f, "名稱長度必須為 1 到 %d 個字元", maxJobClassName)
 		}
 	}
 
@@ -65,17 +65,17 @@ func (s Seed) Validate() error {
 	for i, m := range s.Maps {
 		f := fmt.Sprintf("maps[%d]", i)
 		if m.ID < 1001 || m.ID > 99999 || mapIDs[m.ID] {
-			bad(f, "id %d must be unique and within 1001-99999", m.ID)
+			bad(f, "id %d 不能重複且必須介於 1001 到 99999 之間", m.ID)
 		}
 		mapIDs[m.ID] = true
 		if m.Code != fmt.Sprintf("%05d", m.ID) {
-			bad(f, "code %q must be the id padded to 5 digits", m.Code)
+			bad(f, "代碼 %q 必須為補滿 5 位數的 id", m.Code)
 		}
 		if m.GameMapID != nil && *m.GameMapID <= 0 {
-			bad(f, "game_map_id must be positive or null")
+			bad(f, "game_map_id 必須為正整數或 null")
 		}
 		if !textOK(m.Region, maxMapText) || !textOK(m.Name, maxMapText) {
-			bad(f, "region and name must be 1-%d characters", maxMapText)
+			bad(f, "地區與名稱長度必須為 1 到 %d 個字元", maxMapText)
 		}
 	}
 
@@ -83,18 +83,18 @@ func (s Seed) Validate() error {
 	for i, t := range s.RaidTargets {
 		f := fmt.Sprintf("raid_targets[%d]", i)
 		if t.ID == uuid.Nil || targetIDs[t.ID] {
-			bad(f, "id must be a unique non-nil UUID")
+			bad(f, "id 不能重複且不能為空的 UUID")
 		}
 		targetIDs[t.ID] = true
 		if !t.Kind.Valid() {
-			bad(f, "kind %q must be BOSS or GROUP", t.Kind)
+			bad(f, "類型 %q 必須為 BOSS 或 GROUP", t.Kind)
 		}
 		if names[t.Name] {
-			bad(f, "duplicate name %s", t.Name)
+			bad(f, "名稱 %s 重複", t.Name)
 		}
 		names[t.Name] = true
 		if !textOK(t.Name, maxTargetName) {
-			bad(f, "name must be 1-%d characters", maxTargetName)
+			bad(f, "名稱長度必須為 1 到 %d 個字元", maxTargetName)
 		}
 	}
 
@@ -141,7 +141,7 @@ func upsertSeed(ctx context.Context, tx db.Tx, s Seed) (SeedCounts, error) {
 		jp.Names = append(jp.Names, j.Name)
 	}
 	if c.JobClasses, err = q.UpsertJobClasses(ctx, jp); err != nil {
-		return SeedCounts{}, fmt.Errorf("catalog.upsertSeed job classes: %w", err)
+		return SeedCounts{}, fmt.Errorf("catalog.upsertSeed: 寫入職業資料失敗: %w", err)
 	}
 
 	mp := sqlcgen.UpsertMapsParams{}
@@ -158,7 +158,7 @@ func upsertSeed(ctx context.Context, tx db.Tx, s Seed) (SeedCounts, error) {
 		mp.SortOrders = append(mp.SortOrders, m.SortOrder)
 	}
 	if c.Maps, err = q.UpsertMaps(ctx, mp); err != nil {
-		return SeedCounts{}, fmt.Errorf("catalog.upsertSeed maps: %w", err)
+		return SeedCounts{}, fmt.Errorf("catalog.upsertSeed: 寫入地圖資料失敗: %w", err)
 	}
 
 	tp := sqlcgen.UpsertRaidTargetsParams{}
@@ -170,7 +170,7 @@ func upsertSeed(ctx context.Context, tx db.Tx, s Seed) (SeedCounts, error) {
 		tp.SortOrders = append(tp.SortOrders, t.SortOrder)
 	}
 	if c.RaidTargets, err = q.UpsertRaidTargets(ctx, tp); err != nil {
-		return SeedCounts{}, fmt.Errorf("catalog.upsertSeed raid targets: %w", err)
+		return SeedCounts{}, fmt.Errorf("catalog.upsertSeed: 寫入副本目標資料失敗: %w", err)
 	}
 	return c, nil
 }

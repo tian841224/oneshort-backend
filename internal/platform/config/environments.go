@@ -91,10 +91,10 @@ var environments = map[Env]Environment{
 func (e Environment) Validate(name Env) error {
 	var errs []error
 	if e.DB.MaxConns < 1 {
-		errs = append(errs, errors.New("DB.MaxConns must be >= 1"))
+		errs = append(errs, errors.New("DB.MaxConns 必須大於等於 1"))
 	}
 	if len(e.HTTP.AllowedOrigins) == 0 {
-		errs = append(errs, errors.New("HTTP.AllowedOrigins must not be empty"))
+		errs = append(errs, errors.New("HTTP.AllowedOrigins 不能為空"))
 	}
 	for _, o := range e.HTTP.AllowedOrigins {
 		if err := validateOrigin(o, name); err != nil {
@@ -102,13 +102,13 @@ func (e Environment) Validate(name Env) error {
 		}
 	}
 	if e.HTTP.TrustedProxyHops < 0 || e.HTTP.TrustedProxyHops > 3 {
-		errs = append(errs, errors.New("HTTP.TrustedProxyHops must be between 0 and 3"))
+		errs = append(errs, errors.New("HTTP.TrustedProxyHops 必須介於 0 到 3 之間"))
 	}
 	if err := validateRedirectURL(e.Discord.RedirectURL, name); err != nil {
 		errs = append(errs, err)
 	}
 	if len(errs) > 0 {
-		return fmt.Errorf("environment %s: %w", name, errors.Join(errs...))
+		return fmt.Errorf("環境 %s 設定無效: %w", name, errors.Join(errs...))
 	}
 	return nil
 }
@@ -117,13 +117,13 @@ func (e Environment) Validate(name Env) error {
 func validateOrigin(o string, name Env) error {
 	u, err := url.Parse(o)
 	if err != nil || u.Host == "" || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || strings.HasSuffix(o, "/") {
-		return fmt.Errorf("HTTP.AllowedOrigins: %q is not a bare origin", o)
+		return fmt.Errorf("HTTP.AllowedOrigins: %q 必須是純來源網址（不能包含路徑、查詢參數或結尾斜線）", o)
 	}
 	switch {
 	case u.Scheme == "https":
 	case u.Scheme == "http" && name == EnvLocal:
 	default:
-		return fmt.Errorf("HTTP.AllowedOrigins: %q must use https", o)
+		return fmt.Errorf("HTTP.AllowedOrigins: %q 必須使用 https", o)
 	}
 	return nil
 }
@@ -132,13 +132,13 @@ func validateOrigin(o string, name Env) error {
 func validateRedirectURL(raw string, name Env) error {
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" || u.Path == "" || u.Path == "/" || u.RawQuery != "" || u.Fragment != "" {
-		return fmt.Errorf("Discord.RedirectURL: %q must be a full callback URL with path", raw)
+		return fmt.Errorf("Discord.RedirectURL: %q 必須是包含路徑的完整回呼網址", raw)
 	}
 	switch {
 	case u.Scheme == "https":
 	case u.Scheme == "http" && name == EnvLocal:
 	default:
-		return fmt.Errorf("Discord.RedirectURL: %q must use https", raw)
+		return fmt.Errorf("Discord.RedirectURL: %q 必須使用 https", raw)
 	}
 	return nil
 }

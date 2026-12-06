@@ -131,14 +131,14 @@ func TestMount_RejectsUnknownRateLimitClassAndMissingDependencies(t *testing.T) 
 	}}
 
 	err := httpx.Mount(httpx.NewEngine(httpx.ErrorWriter{}), mountOpts(httpx.ErrorWriter{}), route)
-	require.ErrorContains(t, err, "unknown rate limit class")
+	require.ErrorContains(t, err, "未知的限流類別")
 
 	route[0].RateLimit = ""
 	err = httpx.Mount(httpx.NewEngine(httpx.ErrorWriter{}), httpx.MountOptions{Resolver: &fakeResolver{}}, route)
-	require.ErrorContains(t, err, "rate limiter")
+	require.ErrorContains(t, err, "限流器")
 
 	opts := mountOpts(httpx.ErrorWriter{})
 	opts.Resolver = nil
 	err = httpx.Mount(httpx.NewEngine(httpx.ErrorWriter{}), opts, route)
-	require.ErrorContains(t, err, "session resolver", "沒有解析器時不能靜默把所有請求當成匿名")
+	require.ErrorContains(t, err, "session 解析器", "沒有解析器時不能靜默把所有請求當成匿名")
 }

@@ -88,7 +88,7 @@ func (m *Module) CreateCharacter(ctx context.Context, p principal.Principal, in 
 			return mapped
 		}
 		if err != nil {
-			return fmt.Errorf("identity.CreateCharacter: %w", err)
+			return fmt.Errorf("identity.CreateCharacter: 建立角色失敗: %w", err)
 		}
 		out = Character{
 			ID:         characterID,
@@ -145,7 +145,7 @@ func (m *Module) UpdateCharacter(ctx context.Context, p principal.Principal, in 
 		}
 		chars, err := q.ListCharactersByAccountForUpdate(ctx, p.AccountID)
 		if err != nil {
-			return fmt.Errorf("identity.UpdateCharacter lock characters: %w", err)
+			return fmt.Errorf("identity.UpdateCharacter: 鎖定角色失敗: %w", err)
 		}
 		target, found := findCharacterInSlice(chars, in.CharacterID)
 		if !found {
@@ -205,7 +205,7 @@ func (m *Module) UpdateCharacter(ctx context.Context, p principal.Principal, in 
 			return mapped
 		}
 		if err != nil {
-			return fmt.Errorf("identity.UpdateCharacter: %w", err)
+			return fmt.Errorf("identity.UpdateCharacter: 更新角色失敗: %w", err)
 		}
 		if deactivated {
 			cleared, err := q.ClearSessionsCurrentCharacter(ctx, sqlcgen.ClearSessionsCurrentCharacterParams{
@@ -213,7 +213,7 @@ func (m *Module) UpdateCharacter(ctx context.Context, p principal.Principal, in 
 				CharacterID: &target.ID,
 			})
 			if err != nil {
-				return fmt.Errorf("identity.UpdateCharacter clear session character: %w", err)
+				return fmt.Errorf("identity.UpdateCharacter: 清除 session 目前角色失敗: %w", err)
 			}
 			invalidateSessions = cleared > 0
 		}
@@ -258,7 +258,7 @@ func (m *Module) DeleteCharacter(ctx context.Context, p principal.Principal, cha
 		}
 		chars, err := q.ListCharactersByAccountForUpdate(ctx, p.AccountID)
 		if err != nil {
-			return fmt.Errorf("identity.DeleteCharacter lock characters: %w", err)
+			return fmt.Errorf("identity.DeleteCharacter: 鎖定角色失敗: %w", err)
 		}
 		target, found := findCharacterInSlice(chars, characterID)
 		if !found {
@@ -276,17 +276,17 @@ func (m *Module) DeleteCharacter(ctx context.Context, p principal.Principal, cha
 			AccountID: p.AccountID,
 		})
 		if err != nil {
-			return fmt.Errorf("identity.DeleteCharacter soft delete: %w", err)
+			return fmt.Errorf("identity.DeleteCharacter: 停用角色失敗: %w", err)
 		}
 		if n != 1 {
-			return fmt.Errorf("identity.DeleteCharacter soft delete: expected 1 row, got %d", n)
+			return fmt.Errorf("identity.DeleteCharacter: 停用角色預期影響 1 筆，實際為 %d 筆", n)
 		}
 		cleared, err := q.ClearSessionsCurrentCharacter(ctx, sqlcgen.ClearSessionsCurrentCharacterParams{
 			AccountID:   p.AccountID,
 			CharacterID: &target.ID,
 		})
 		if err != nil {
-			return fmt.Errorf("identity.DeleteCharacter clear session character: %w", err)
+			return fmt.Errorf("identity.DeleteCharacter: 清除 session 目前角色失敗: %w", err)
 		}
 		invalidateSessions = cleared > 0
 		return nil
@@ -326,7 +326,7 @@ func (m *Module) SwitchSessionCharacter(ctx context.Context, p principal.Princip
 		}
 		chars, err := q.ListCharactersByAccountForUpdate(ctx, p.AccountID)
 		if err != nil {
-			return fmt.Errorf("identity.SwitchSessionCharacter lock characters: %w", err)
+			return fmt.Errorf("identity.SwitchSessionCharacter: 鎖定角色失敗: %w", err)
 		}
 		target, found := findCharacterInSlice(chars, characterID)
 		if !found {
@@ -341,7 +341,7 @@ func (m *Module) SwitchSessionCharacter(ctx context.Context, p principal.Princip
 				UpdatedAt: now,
 				AccountID: p.AccountID,
 			}); err != nil {
-				return fmt.Errorf("identity.SwitchSessionCharacter clear primary: %w", err)
+				return fmt.Errorf("identity.SwitchSessionCharacter: 清除主要角色標記失敗: %w", err)
 			}
 			updated, err = q.SetPrimaryCharacter(ctx, sqlcgen.SetPrimaryCharacterParams{
 				UpdatedAt: now,
@@ -352,7 +352,7 @@ func (m *Module) SwitchSessionCharacter(ctx context.Context, p principal.Princip
 				return ErrCharacterUnavailable
 			}
 			if err != nil {
-				return fmt.Errorf("identity.SwitchSessionCharacter set primary: %w", err)
+				return fmt.Errorf("identity.SwitchSessionCharacter: 設定主要角色失敗: %w", err)
 			}
 		}
 		n, err := q.UpdateSessionCurrentCharacter(ctx, sqlcgen.UpdateSessionCurrentCharacterParams{
@@ -362,7 +362,7 @@ func (m *Module) SwitchSessionCharacter(ctx context.Context, p principal.Princip
 			Now:         now,
 		})
 		if err != nil {
-			return fmt.Errorf("identity.SwitchSessionCharacter update session: %w", err)
+			return fmt.Errorf("identity.SwitchSessionCharacter: 更新 session 目前角色失敗: %w", err)
 		}
 		if n != 1 {
 			staleSession = p.SessionID
@@ -413,10 +413,10 @@ func (m *Module) UpdatePIN(ctx context.Context, p principal.Principal, rawPIN st
 			ID:      p.AccountID,
 		})
 		if err != nil {
-			return fmt.Errorf("identity.UpdatePIN: %w", err)
+			return fmt.Errorf("identity.UpdatePIN: 更新 PIN 失敗: %w", err)
 		}
 		if n != 1 {
-			return fmt.Errorf("identity.UpdatePIN: expected 1 row, got %d", n)
+			return fmt.Errorf("identity.UpdatePIN: 預期影響 1 筆，實際為 %d 筆", n)
 		}
 		return nil
 	})
@@ -450,7 +450,7 @@ func lockAccountAndVerifySession(
 		return sqlcgen.LockAccountsForUpdateRow{}, p.SessionID, apperr.ErrSessionRequired
 	}
 	if sessErr != nil {
-		return sqlcgen.LockAccountsForUpdateRow{}, uuid.Nil, fmt.Errorf("identity: check caller session: %w", sessErr)
+		return sqlcgen.LockAccountsForUpdateRow{}, uuid.Nil, fmt.Errorf("identity: 檢查呼叫端 session 失敗: %w", sessErr)
 	}
 	return acc, uuid.Nil, nil
 }

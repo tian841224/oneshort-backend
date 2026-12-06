@@ -78,10 +78,10 @@ func (c *Control) PublishAccountSessionsInvalidated(ctx context.Context, account
 func (c *Control) publish(ctx context.Context, msg ControlMessage) error {
 	b, err := json.Marshal(msg)
 	if err != nil {
-		return fmt.Errorf("realtime: marshal control message: %w", err)
+		return fmt.Errorf("realtime: 序列化控制訊息失敗: %w", err)
 	}
 	if err := c.rdb.Publish(ctx, ControlChannel, b).Err(); err != nil {
-		return fmt.Errorf("realtime: publish %s: %w", msg.Type, err)
+		return fmt.Errorf("realtime: 發布控制訊息 %s 失敗: %w", msg.Type, err)
 	}
 	return nil
 }

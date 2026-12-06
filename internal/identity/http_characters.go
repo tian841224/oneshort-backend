@@ -200,7 +200,7 @@ func parseUUIDParam(field, raw string) (uuid.UUID, error) {
 		return uuid.Nil, apperr.ErrValidation.WithFields(apperr.FieldError{
 			Field:   field,
 			Code:    apperr.CodeRequestValidationFailed,
-			Message: "must be a valid uuid",
+			Message: "必須為有效的 UUID",
 		})
 	}
 	return id, nil

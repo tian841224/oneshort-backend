@@ -57,7 +57,7 @@ func main() {
 	for _, v := range violations {
 		_, _ = fmt.Fprintln(os.Stderr, "archcheck:", v)
 	}
-	_, _ = fmt.Fprintf(os.Stderr, "archcheck: %d violation(s)\n", len(violations))
+	_, _ = fmt.Fprintf(os.Stderr, "archcheck: 發現 %d 項違規\n", len(violations))
 	os.Exit(1)
 }
 

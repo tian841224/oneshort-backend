@@ -56,7 +56,7 @@ func (m *Module) Resolve(ctx context.Context, token string) (principal.Principal
 		return principal.Principal{}, nil
 	}
 	if err != nil {
-		return principal.Principal{}, fmt.Errorf("identity.Resolve: %w", err)
+		return principal.Principal{}, fmt.Errorf("identity.Resolve: 解析 session 失敗: %w", err)
 	}
 	p := principal.Principal{
 		AccountID: row.AccountID,
@@ -92,7 +92,7 @@ func (m *Module) Touch(ctx context.Context, sessionID uuid.UUID) (principal.Exte
 			return nil
 		}
 		if err != nil {
-			return fmt.Errorf("identity.Touch: %w", err)
+			return fmt.Errorf("identity.Touch: 更新 session 有效期失敗: %w", err)
 		}
 		row, found = r, true
 		return nil
@@ -133,7 +133,7 @@ func (m *Module) Logout(ctx context.Context, token string) error {
 			return nil
 		}
 		if err != nil {
-			return fmt.Errorf("identity.Logout find session: %w", err)
+			return fmt.Errorf("identity.Logout: 查詢 session 失敗: %w", err)
 		}
 		kind, err := q.GetAccountKindForUpdate(ctx, s.AccountID)
 		if db.IsNoRows(err) {
@@ -141,16 +141,16 @@ func (m *Module) Logout(ctx context.Context, token string) error {
 			return nil
 		}
 		if err != nil {
-			return fmt.Errorf("identity.Logout lock account: %w", err)
+			return fmt.Errorf("identity.Logout: 鎖定帳號失敗: %w", err)
 		}
 		now := m.clock.Now()
 		n, err := q.RevokeSession(ctx, sqlcgen.RevokeSessionParams{ID: s.ID, AccountID: s.AccountID, RevokedAt: &now})
 		if err != nil {
-			return fmt.Errorf("identity.Logout revoke: %w", err)
+			return fmt.Errorf("identity.Logout: 撤銷 session 失敗: %w", err)
 		}
 		if principal.Kind(kind) == principal.KindGuest {
 			if err := q.ExpireGuestAccount(ctx, sqlcgen.ExpireGuestAccountParams{ID: s.AccountID, ExpiredAt: &now}); err != nil {
-				return fmt.Errorf("identity.Logout expire guest: %w", err)
+				return fmt.Errorf("identity.Logout: 標記訪客過期失敗: %w", err)
 			}
 		}
 		if n > 0 {
