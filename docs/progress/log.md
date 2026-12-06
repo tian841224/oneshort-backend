@@ -463,3 +463,23 @@
   - 將 `framework/06 §4.3` 已登記的 `identity.auth-cleanup` 一併納入 1.8 實作，並於 1.8 先建立只含 `Timezone`/`Location` 的最小版 `kernel/gamecalendar`（`roadmap.md`、`framework/14`）。
   - `identity.session-purge` 刪除已過期或已撤銷超過 7 天的 session，避免與訪客過期／登出競態並保留短期除錯紀錄；`CatchUp` 設為 24 小時內補跑（`design/02 §3`）。
 - **下一步**：開 1.8 的 PR（由 CI 驗證整合測試與 `-race`），之後進行 1.9（`POST /dev/sessions` 與 `oneshort seed`）。
+
+
+## 2026-12-07 — 1.9 開發端點與示範資料（Phase 1 完成）
+
+- **分支／PR**：`feat/1.9-dev-and-seed` → `develop`。
+- **完成**：
+  - `internal/platform/config`：新增 `SeedConfig` 與 `LoadSeed()`，只驗證 `APP_ENV`（限定 `local`／`demo`，`production` 一律拒絕）、`DB_URL` 與 `PIN_PEPPER`，實作機密遮蔽並補齊單元測試。
+  - `internal/identity` 與 `db/queries/identity/dev.sql`、`seed.sql`：
+    - `CreateDevSession`（`dev.go`）與 `DevRoutes`（`http_dev.go`）：實作 `POST /api/v3/dev/sessions`（`AccessPublic`，預設 `write` 限流），免 PIN 登入既有帳號或自動建立新會員與主角色，支援 `is_admin` 設定與切換並廣播 `account.sessions_invalidated`、撤銷呼叫端舊 session（訪客同步標記 `guest_expired_at`）並廣播、檢查封禁與軟刪除，組裝根僅於 `APP_ENV=local` 掛載且 `identity.Module` 內另以 `AllowDevSessions` 防護。
+    - `SeedDemo`（`seed.go`）與 `DefaultDemoAccounts`：在單一交易內冪等建立三種身分示範帳號與角色——管理員（`ADMIN01`，`is_admin=true`，PIN `1234`）、一般會員（雙角色 `DEMO01`／`DEMO01B`，`is_admin=false`，PIN `1234`）與訪客（無 PIN、無角色代碼，僅於首次建立帳號時附帶 24 小時有效 session，避免立刻被 `identity.guest-expiry` 標記過期）；會員代碼已被占用時整組略過、缺少職業時提示先執行 `oneshort seed-catalog`。
+  - `internal/app` 與 `.github/workflows/deploy-demo.yml`：組裝根依 `AppEnv.IsLocal()` 接上 `AllowDevSessions` 與 `DevRoutes()`；`commands.go` 新增 `oneshort seed` 子指令；`deploy-demo.yml` 在 `seed-catalog` 後加入 `1c. Seed demo data (oneshort seed)`。
+  - 測試與文件：補齊 `domain_test.go` 單元測試、`dev_integration_test.go`、`seed_integration_test.go` 與 `internal/app/identity_integration_test.go`（`APP_ENV=demo`/`production` 下 `POST /dev/sessions` 回 404、`local` 端到端與 CORS Origin 檢查、`oneshort seed` CLI 於 `local`/`demo`/`production` 行為）；同步更新 `design/02`、`framework/09`、`10`、`14`、`roadmap.md`。
+  - **影響前端契約**：僅本機（`APP_ENV=local`）新增 `POST /api/v3/dev/sessions`（request `{code, name?, job_class_id?, level?, is_admin?}`，200 `{account{id,kind,is_admin}, character{id,code,name,job_class_id,level}}`，設定會員 session cookie 與 `X-Oneshort-Session: changed`）；`demo` 與 `production` 不掛載此路由（404）。
+- **測試結果**：`sqlc generate` 無額外差異、`go run ./scripts/archcheck`（`ok`）、`golangci-lint run --new-from-rev=develop ./...`（`0 issues`）、`go vet -tags integration ./...`、`go test -count=1 ./...` 單元測試與 `go build ./cmd/oneshort` 全數通過。透過 Kiri Docker 建立一次性 PostgreSQL 16 與 Redis 7 環境以 `-p 1` 實跑 `go test -count=1 -tags integration ./...`：`db/catalog`、`db/migrations`、`internal/catalog`、`internal/identity`、`internal/identity/discord`、`internal/platform/*`、`internal/testkit`、`scripts/archcheck` 全數通過；`internal/app` 除既有環境干擾的 `TestSecurityHeadersOnEveryResponse`（本機 AdGuard 改寫 CSP）外其餘測試（含 `TestDevSessionsAPI_*`、`TestSeedCLI_*`、`TestPhase1Flow_*`）全數通過；測試後已移除所有一次性容器。本機 `CGO_ENABLED=0` 無 `gcc`，`-race` 與未經 AdGuard 干擾的 `TestSecurityHeadersOnEveryResponse` 待 CI 驗證。
+- **未完成／已知限制**：
+  - 合併至 `demo` 前需於 GitHub `demo` environment secrets 補上 `PIN_PEPPER`（與 Render 上的 `PIN_PEPPER` 相同），否則 `deploy-demo.yml` 的 `1c. Seed demo data` 會因缺少 `PIN_PEPPER` 失敗。
+  - 本機 `CGO_ENABLED=0` 無 `gcc`，`-race` 待 CI 補跑驗證。
+- **做了哪些小型決定（已寫進文件）**：
+  - 2026-12-07 Tian 確認：`POST /dev/sessions` 支援不存在時自動建立測試帳號與設定 `is_admin`；`oneshort seed` 於 `local` 與 `demo` 皆建立管理員、一般會員與訪客三種身分（訪客僅首次建立時寫入 24 小時有效 session，取代原 `framework/10 §2.3` 不建管理員規範），並於 `deploy-demo.yml` 自動執行；`LoadSeed` 獨立於 `LoadDB`／`Load`，只驗證 `APP_ENV`、`DB_URL` 與 `PIN_PEPPER`。
+- **下一步**：檢視變更並開 1.9 的 PR（CI 驗證整合測試與 `-race`），之後進入 Phase 2 項目 2.1（`platform/outbox`）。

@@ -231,6 +231,14 @@ PIN：先以伺服器端 pepper（`PIN_PEPPER`）計算 `HMAC-SHA256(pepper, pin
 
 - `PUT /me/pin`（僅限會員；2026-12-06 Tian 確認）：不要求驗證舊 PIN，直接傳 `{ pin }` 設定或覆蓋 `pin_hash`；成功回 204 並保留所有現有 session。
 
+## 8. 開發用端點與示範資料
+
+- **`POST /api/v3/dev/sessions`（僅 `APP_ENV=local` 掛載）**：`public` 存取等級（預設 `write` 限流），請求 `{ code, name?, job_class_id?, level?, is_admin? }`；`identity.Module` 內另有 `AllowDevSessions` 旗標防護，非 `local` 環境一律回 404。
+  - 代碼已存在：免 PIN 登入該帳號並切換目前使用角色，若傳入 `is_admin` 且異於現值（僅會員帳號）則更新管理員權限並廣播 `account.sessions_invalidated`；仍會檢查有效封禁（撤銷該帳號所有 session 並回 `IDENTITY_ACCOUNT_BANNED`）與軟刪除角色（`IDENTITY_CHARACTER_UNAVAILABLE`）。
+  - 代碼不存在：自動建立會員帳號（無 PIN）與主角色（未指定欄位預設 `name=code`、`job_class_id=0` 初心者、`level=100`），依 `is_admin`（預設 `false`）設定管理員權限。
+  - 若呼叫端原本帶有有效 session，交易內會撤銷舊 session 並於 commit 後廣播失效，設定新會員 session cookie 與 `X-Oneshort-Session: changed`。
+- **`oneshort seed`（僅 `APP_ENV=local` 與 `demo` 允許）**：以輕量設定 `config.LoadSeed()`（`APP_ENV`、`DB_URL`、`PIN_PEPPER`）啟動，單一交易冪等寫入預設的三種身分示範帳號（管理員 `ADMIN01`、一般會員含雙角色 `DEMO01`/`DEMO01B`、訪客附帶 24 小時有效 session；會員帳號公開 PIN `1234`）。若示範會員代碼已被既有資料占用則整組略過，外鍵缺少職業時提示先執行 `oneshort seed-catalog`；`APP_ENV=production` 一律拒絕。
+
 ---
 
 ## 附錄：帳號與登入業務規則

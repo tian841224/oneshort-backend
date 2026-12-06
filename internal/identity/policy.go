@@ -131,3 +131,11 @@ func canMergeAccounts(sourceKind, targetKind principal.Kind, sourceMerged, targe
 	}
 	return nil
 }
+
+// canUseDevSessions：開發用免 PIN 登入僅在明確允許的本機環境啟用。
+func canUseDevSessions(allowed bool) error {
+	if !allowed {
+		return apperr.ErrRouteNotFound
+	}
+	return nil
+}

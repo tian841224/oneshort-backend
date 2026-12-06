@@ -7,11 +7,13 @@
 package app_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -23,11 +25,14 @@ import (
 	"github.com/stretchr/testify/require"
 
 	catalogdata "github.com/tian841224/oneshort-backend/db/catalog"
+	"github.com/tian841224/oneshort-backend/internal/app"
 	"github.com/tian841224/oneshort-backend/internal/identity"
 	"github.com/tian841224/oneshort-backend/internal/identity/discord"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
+	"github.com/tian841224/oneshort-backend/internal/platform/config"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
+	"github.com/tian841224/oneshort-backend/internal/platform/observability"
 	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
@@ -946,4 +951,192 @@ func TestPhase1Flow_GuestUpgradeLogoutLoginMergeAndUnlink(t *testing.T) {
 	afterUnlinkMe.decode(t, &meBody)
 	require.True(t, meBody.LoginMethods.PIN)
 	require.False(t, meBody.LoginMethods.Discord)
+}
+
+func newIdentityServerForEnv(t *testing.T, env config.Env) identityServer {
+	t.Helper()
+	cfg := config.Config{
+		DBConfig: config.DBConfig{
+			AppEnv: env,
+			DBURL:  "postgres://unused@localhost/x",
+			Environment: config.Environment{
+				DB:      config.DBSettings{MaxConns: 4},
+				HTTP:    config.HTTPSettings{AllowedOrigins: []string{frontend}, TrustedProxyHops: 1},
+				Discord: config.DiscordSettings{RedirectURL: frontend + "/auth/discord/callback"},
+			},
+		},
+		RedisURL:            "redis://unused@localhost/0",
+		PINPepper:           "test-pin-pepper",
+		DiscordClientID:     "test-discord-client-id",
+		DiscordClientSecret: "test-discord-client-secret",
+		MetricsBearerToken:  metricsToken,
+	}
+	require.NoError(t, cfg.Validate())
+	c, err := app.Build(context.Background(), app.Platform{
+		Config:  cfg,
+		Logger:  slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Clock:   testkit.NewClock(),
+		Pool:    testkit.NewDB(t),
+		Redis:   testkit.NewRedis(t),
+		Metrics: observability.NewMetrics(string(cfg.AppEnv)),
+		Discord: discord.NewFake(frontend + "/auth/discord/callback"),
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = c.Close() })
+
+	seed, err := catalogdata.Load()
+	require.NoError(t, err)
+	_, err = c.Catalog.SeedCatalog(context.Background(), seed)
+	require.NoError(t, err)
+
+	h, _, err := c.HTTPHandler()
+	require.NoError(t, err)
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	clk, ok := c.Clock.(*testkit.Clock)
+	require.True(t, ok)
+	return identityServer{srv: srv, clk: clk, pool: c.Pool}
+}
+
+func TestDevSessionsAPI_OnlyMountedInLocal(t *testing.T) {
+	for _, env := range []config.Env{config.EnvDemo, config.EnvProduction} {
+		t.Run(string(env), func(t *testing.T) {
+			s := newIdentityServerForEnv(t, env)
+
+			r, cookies := s.send(t, http.MethodPost, "/dev/sessions", randomIP(), "", `{"code":"DEV1"}`)
+			require.Equal(t, http.StatusNotFound, r.status)
+			require.Equal(t, apperr.CodeRequestNotFound, problem(t, r).Code)
+			require.Empty(t, cookies)
+		})
+	}
+}
+
+func TestDevSessionsAPI_LocalEndToEndAndOriginCheck(t *testing.T) {
+	s := newIdentityServerForEnv(t, config.EnvLocal)
+
+	// 未帶 Origin 與跨站 Origin 皆由 CORS 防護擋下。
+	for name, header := range map[string]http.Header{
+		"no origin":      {"Content-Type": []string{"application/json"}},
+		"foreign origin": {"Content-Type": []string{"application/json"}, "Origin": []string{"https://evil.example"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, s.srv.URL+"/api/v3/dev/sessions", strings.NewReader(`{"code":"DEV1"}`))
+			require.NoError(t, err)
+			req.Header = header
+			resp, err := s.srv.Client().Do(req)
+			require.NoError(t, err)
+			defer func() { _ = resp.Body.Close() }()
+			require.Equal(t, http.StatusForbidden, resp.StatusCode)
+		})
+	}
+
+	// 建立管理員測試帳號與 session cookie，並可透過 GET /me 驗證狀態。
+	r, cookies := s.send(t, http.MethodPost, "/dev/sessions", randomIP(), "",
+		`{"code":"DEVHTTP","name":"本機測試員","job_class_id":112,"level":180,"is_admin":true}`)
+	require.Equal(t, http.StatusOK, r.status, string(r.body))
+	require.Equal(t, "changed", r.header.Get("X-Oneshort-Session"))
+	sessCookie := findCookie(cookies, httpx.SessionCookieName)
+	require.NotNil(t, sessCookie)
+	require.True(t, sessCookie.HttpOnly)
+	require.Equal(t, http.SameSiteLaxMode, sessCookie.SameSite)
+
+	var devBody struct {
+		Account struct {
+			ID      uuid.UUID `json:"id"`
+			Kind    string    `json:"kind"`
+			IsAdmin bool      `json:"is_admin"`
+		} `json:"account"`
+		Character struct {
+			ID         uuid.UUID `json:"id"`
+			Code       string    `json:"code"`
+			Name       string    `json:"name"`
+			JobClassID int16     `json:"job_class_id"`
+			Level      int16     `json:"level"`
+		} `json:"character"`
+	}
+	r.decode(t, &devBody)
+	require.Equal(t, "MEMBER", devBody.Account.Kind)
+	require.True(t, devBody.Account.IsAdmin)
+	require.Equal(t, "DEVHTTP", devBody.Character.Code)
+	require.Equal(t, "本機測試員", devBody.Character.Name)
+
+	meResp, _ := s.send(t, http.MethodGet, "/me", randomIP(), sessCookie.Value, "")
+	require.Equal(t, http.StatusOK, meResp.status)
+	var meBody struct {
+		Account struct {
+			ID      uuid.UUID `json:"id"`
+			IsAdmin bool      `json:"is_admin"`
+		} `json:"account"`
+		Character struct {
+			Code string `json:"code"`
+		} `json:"character"`
+	}
+	meResp.decode(t, &meBody)
+	require.Equal(t, devBody.Account.ID, meBody.Account.ID)
+	require.True(t, meBody.Account.IsAdmin)
+	require.Equal(t, "DEVHTTP", meBody.Character.Code)
+
+	// 驗證格式與代碼檢核失敗時回傳對應 400 錯誤碼。
+	missingCode, _ := s.send(t, http.MethodPost, "/dev/sessions", randomIP(), "", `{}`)
+	require.Equal(t, http.StatusBadRequest, missingCode.status)
+	require.Equal(t, apperr.CodeRequestValidationFailed, problem(t, missingCode).Code)
+
+	badCode, _ := s.send(t, http.MethodPost, "/dev/sessions", randomIP(), "", `{"code":"BAD-1"}`)
+	require.Equal(t, http.StatusBadRequest, badCode.status)
+	require.Equal(t, identity.ErrCodeInvalid.Code, problem(t, badCode).Code)
+
+	// 帶既有 session cookie 切換到另一個帳號：原 cookie 失效、新 cookie 生效。
+	switchResp, switchCookies := s.send(t, http.MethodPost, "/dev/sessions", randomIP(), sessCookie.Value, `{"code":"DEVHTTP2"}`)
+	require.Equal(t, http.StatusOK, switchResp.status, string(switchResp.body))
+	newCookie := findCookie(switchCookies, httpx.SessionCookieName)
+	require.NotNil(t, newCookie)
+
+	oldMe, _ := s.send(t, http.MethodGet, "/me", randomIP(), sessCookie.Value, "")
+	require.Equal(t, http.StatusUnauthorized, oldMe.status)
+
+	newMe, _ := s.send(t, http.MethodGet, "/me", randomIP(), newCookie.Value, "")
+	require.Equal(t, http.StatusOK, newMe.status)
+	newMe.decode(t, &meBody)
+	require.Equal(t, "DEVHTTP2", meBody.Character.Code)
+	require.False(t, meBody.Account.IsAdmin)
+}
+
+func TestSeedCLI_AllowsLocalAndDemoAndRejectsProduction(t *testing.T) {
+	for _, envName := range []string{"local", "demo"} {
+		t.Run(envName, func(t *testing.T) {
+			pool := testkit.NewDB(t)
+			t.Setenv("APP_ENV", envName)
+			t.Setenv("DB_URL", pool.Config().ConnString())
+			t.Setenv("PIN_PEPPER", "cli-seed-pepper")
+			t.Setenv("REDIS_URL", "")
+			t.Setenv("DISCORD_CLIENT_ID", "")
+			t.Setenv("DISCORD_CLIENT_SECRET", "")
+			t.Setenv("METRICS_BEARER_TOKEN", "")
+
+			var catOut, catErr bytes.Buffer
+			require.Equal(t, 0, app.Main([]string{"seed-catalog"}, &catOut, &catErr), catErr.String())
+
+			var out1, err1 bytes.Buffer
+			require.Equal(t, 0, app.Main([]string{"seed"}, &out1, &err1), err1.String())
+			require.Contains(t, out1.String(), "seed: created accounts=3 characters=4")
+
+			var out2, err2 bytes.Buffer
+			require.Equal(t, 0, app.Main([]string{"seed"}, &out2, &err2), err2.String())
+			require.Contains(t, out2.String(), "seed: created accounts=0 characters=0")
+		})
+	}
+
+	t.Run("production rejected", func(t *testing.T) {
+		pool := testkit.NewDB(t)
+		t.Setenv("APP_ENV", "production")
+		t.Setenv("DB_URL", pool.Config().ConnString())
+		t.Setenv("PIN_PEPPER", "cli-seed-pepper")
+
+		var out, errBuf bytes.Buffer
+		require.Equal(t, 1, app.Main([]string{"seed"}, &out, &errBuf))
+
+		var count int
+		require.NoError(t, pool.QueryRow(context.Background(), `SELECT count(*) FROM identity.accounts`).Scan(&count))
+		require.Zero(t, count)
+	})
 }

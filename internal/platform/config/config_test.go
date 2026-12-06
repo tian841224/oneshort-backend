@@ -330,3 +330,54 @@ func TestDBConfig_LogValueRedactsDBURL(t *testing.T) {
 		require.NotContains(t, out, "s3cret")
 	}
 }
+
+func TestLoadSeed_AllowsLocalAndDemoWithoutRedisOrDiscord(t *testing.T) {
+	for _, name := range []string{"local", "demo"} {
+		t.Run(name, func(t *testing.T) {
+			setEnv(t, map[string]string{
+				"APP_ENV":    name,
+				"DB_URL":     localDBURL,
+				"PIN_PEPPER": "seed-pepper",
+			})
+
+			c, err := config.LoadSeed()
+
+			require.NoError(t, err)
+			require.Equal(t, config.Env(name), c.AppEnv)
+			require.Equal(t, "seed-pepper", c.PINPepper)
+			require.Positive(t, c.Environment.DB.MaxConns)
+		})
+	}
+}
+
+func TestLoadSeed_RejectsProductionAndMissingPINPepper(t *testing.T) {
+	setEnv(t, map[string]string{
+		"APP_ENV":    "production",
+		"DB_URL":     localDBURL,
+		"PIN_PEPPER": "seed-pepper",
+	})
+	_, err := config.LoadSeed()
+	require.ErrorContains(t, err, "local")
+
+	setEnv(t, map[string]string{
+		"APP_ENV": "local",
+		"DB_URL":  localDBURL,
+	})
+	_, err = config.LoadSeed()
+	require.ErrorContains(t, err, "PIN_PEPPER")
+}
+
+func TestSeedConfig_LogValueRedactsSecrets(t *testing.T) {
+	setEnv(t, map[string]string{
+		"APP_ENV":    "demo",
+		"DB_URL":     localDBURL,
+		"PIN_PEPPER": "seed-pepper-secret",
+	})
+	c, err := config.LoadSeed()
+	require.NoError(t, err)
+
+	for _, out := range []string{c.LogValue().String(), c.String(), fmt.Sprintf("%v %+v %#v", c, c, c)} {
+		require.NotContains(t, out, "s3cret")
+		require.NotContains(t, out, "seed-pepper-secret")
+	}
+}

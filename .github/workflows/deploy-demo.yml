@@ -1,7 +1,7 @@
 # 用途：把 demo 分支部署到 Demo 環境（Render 免費 Web Service + Supabase 免費專案）。
 # 什麼時候會跑：PR 合併進 demo 分支（push 到 demo）時自動跑；也可以在 Actions 頁面手動重跑。
 # 流程：
-#   1. 用 GitHub Actions 對 Supabase 跑 `oneshort migrate up` 與 `oneshort seed-catalog`。Render 免費方案不能跑一次性工作或開 shell，
+#   1. 用 GitHub Actions 對 Supabase 跑 `oneshort migrate up`、`oneshort seed-catalog` 與 `oneshort seed`。Render 免費方案不能跑一次性工作或開 shell，
 #      所以 migration 只能從外面跑；而且要在新版程式上線前跑，否則 /readyz 會因版本不符回 503。
 #   2. 呼叫 Render 的 deploy hook，指定部署這次的 commit（Render 的自動部署要關掉，只靠這裡觸發）。
 #   3. 等 Demo 後端的 /readyz 回 200，確認部署成功。
@@ -53,6 +53,14 @@ jobs:
           APP_ENV: demo
           DB_URL: ${{ secrets.DB_URL }}
         run: go run ./cmd/oneshort seed-catalog
+
+      # 示範帳號與角色每次部署都冪等寫入（需 PIN_PEPPER 雜湊示範帳號 PIN）
+      - name: 1c. Seed demo data (oneshort seed)
+        env:
+          APP_ENV: demo
+          DB_URL: ${{ secrets.DB_URL }}
+          PIN_PEPPER: ${{ secrets.PIN_PEPPER }}
+        run: go run ./cmd/oneshort seed
 
       # deploy hook 網址本身含金鑰，只能放在 secret；加上 ref 指定部署這次的 commit
       - name: 2. Trigger Render deploy

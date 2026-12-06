@@ -375,3 +375,119 @@ func TestDiscordAndMergePolicies(t *testing.T) {
 	testkit.RequireCode(t, canMergeAccounts(principal.KindMember, principal.KindMember, true, false), ErrMergeTokenInvalid.Code)
 	testkit.RequireCode(t, canMergeAccounts(principal.KindMember, principal.KindMember, false, true), ErrMergeTokenInvalid.Code)
 }
+
+func TestCanUseDevSessions(t *testing.T) {
+	require.NoError(t, canUseDevSessions(true))
+	testkit.RequireCode(t, canUseDevSessions(false), apperr.CodeRequestNotFound)
+}
+
+func TestValidateDevProfile(t *testing.T) {
+	prof, err := validateDevProfile("DEV1", nil, nil, nil)
+	require.NoError(t, err)
+	require.Equal(t, profile{name: "DEV1", jobClassID: devDefaultJobClassID, level: devDefaultLevel}, prof)
+
+	customName := "  測試勇者  "
+	customJob := int16(112)
+	customLevel := 180
+	prof, err = validateDevProfile("DEV1", &customName, &customJob, &customLevel)
+	require.NoError(t, err)
+	require.Equal(t, profile{name: "測試勇者", jobClassID: 112, level: 180}, prof)
+
+	blankName := "   "
+	badJob := int16(-1)
+	badLevel := 201
+	_, err = validateDevProfile("DEV1", &blankName, &badJob, &badLevel)
+	testkit.RequireCode(t, err, ErrProfileInvalid.Code)
+	ae, _ := apperr.As(err)
+	require.Len(t, ae.Fields, 3)
+}
+
+func TestDefaultDemoAccounts_ValidAndCoversAllKinds(t *testing.T) {
+	accounts := DefaultDemoAccounts()
+	validated, err := validateDemoAccounts(accounts)
+	require.NoError(t, err)
+	require.Len(t, validated, 3)
+
+	var admins, members, guests int
+	for _, a := range validated {
+		switch {
+		case a.kind == principal.KindMember && a.isAdmin:
+			admins++
+		case a.kind == principal.KindMember:
+			members++
+		case a.kind == principal.KindGuest:
+			guests++
+		}
+	}
+	require.Equal(t, 1, admins)
+	require.Equal(t, 1, members)
+	require.Equal(t, 1, guests)
+}
+
+func TestValidateDemoAccounts_RejectsInvalidConfigs(t *testing.T) {
+	base := DefaultDemoAccounts()
+
+	cases := map[string]func([]DemoAccount) []DemoAccount{
+		"empty list": func([]DemoAccount) []DemoAccount { return nil },
+		"nil account id": func(in []DemoAccount) []DemoAccount {
+			in[0].ID = uuid.Nil
+			return in
+		},
+		"duplicate account id": func(in []DemoAccount) []DemoAccount {
+			in[1].ID = in[0].ID
+			return in
+		},
+		"invalid kind": func(in []DemoAccount) []DemoAccount {
+			in[0].Kind = principal.KindAnonymous
+			return in
+		},
+		"guest cannot be admin": func(in []DemoAccount) []DemoAccount {
+			in[2].IsAdmin = true
+			return in
+		},
+		"guest cannot have pin": func(in []DemoAccount) []DemoAccount {
+			in[2].PIN = "1234"
+			return in
+		},
+		"guest cannot have code": func(in []DemoAccount) []DemoAccount {
+			in[2].Characters[0].Code = "GUEST1"
+			return in
+		},
+		"guest must have one character": func(in []DemoAccount) []DemoAccount {
+			in[2].Characters = append(in[2].Characters, DemoCharacter{
+				ID: uuid.MustParse("01900000-0000-7000-8000-000000000299"), Name: "第二隻", JobClassID: 0, Level: 1, IsPrimary: false,
+			})
+			return in
+		},
+		"member invalid pin": func(in []DemoAccount) []DemoAccount {
+			in[0].PIN = "12"
+			return in
+		},
+		"member duplicate code": func(in []DemoAccount) []DemoAccount {
+			in[1].Characters[0].Code = " admin01 "
+			return in
+		},
+		"member missing primary": func(in []DemoAccount) []DemoAccount {
+			in[0].Characters[0].IsPrimary = false
+			return in
+		},
+		"duplicate character id": func(in []DemoAccount) []DemoAccount {
+			in[1].Characters[0].ID = in[0].Characters[0].ID
+			return in
+		},
+	}
+
+	for name, mutate := range cases {
+		t.Run(name, func(t *testing.T) {
+			cp := make([]DemoAccount, len(base))
+			for i, a := range base {
+				chars := make([]DemoCharacter, len(a.Characters))
+				copy(chars, a.Characters)
+				a.Characters = chars
+				cp[i] = a
+			}
+			_, err := validateDemoAccounts(mutate(cp))
+			require.Error(t, err)
+		})
+	}
+}

@@ -1,5 +1,5 @@
 // 用途：命令列入口。解析 `oneshort <子指令>`，載入該子指令需要的設定與 logger 後，
-// 依子指令啟動 API 伺服器、排程 worker、執行資料庫 migration，或寫入參照資料（seed-catalog）。
+// 依子指令啟動 API 伺服器、排程 worker、執行資料庫 migration，或寫入參照資料（seed-catalog）與示範資料（seed）。
 
 package app
 
@@ -15,6 +15,7 @@ import (
 
 	catalogdata "github.com/tian841224/oneshort-backend/db/catalog"
 	"github.com/tian841224/oneshort-backend/internal/catalog"
+	"github.com/tian841224/oneshort-backend/internal/identity"
 	"github.com/tian841224/oneshort-backend/internal/platform/clock"
 	"github.com/tian841224/oneshort-backend/internal/platform/config"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
@@ -30,6 +31,7 @@ commands:
   all                 api + worker in one process
   migrate up|down|status
   seed-catalog        upsert reference data (maps, raid targets, job classes)
+  seed                seed demo accounts and characters (local or demo only)
 `
 
 // Main 是整個命令列程式；cmd/oneshort/main.go 只呼叫它。回傳值是程序的結束碼。
@@ -81,6 +83,15 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 			return err
 		}
 		return runSeedCatalog(ctx, cfg, newLogger(cfg), stdout)
+	case "seed":
+		if len(args) != 1 {
+			return errUsage
+		}
+		cfg, err := config.LoadSeed()
+		if err != nil {
+			return err
+		}
+		return runSeed(ctx, cfg, newLogger(cfg.DBConfig), stdout)
 	default:
 		return errUsage
 	}
@@ -198,5 +209,30 @@ func runSeedCatalog(ctx context.Context, cfg config.DBConfig, logger *slog.Logge
 		return err
 	}
 	_, err = fmt.Fprintf(stdout, "seed-catalog: changed job_classes=%d maps=%d raid_targets=%d\n", n.JobClasses, n.Maps, n.RaidTargets)
+	return err
+}
+
+// runSeed 執行 `oneshort seed`：僅在 local 或 demo 環境冪等寫入示範帳號與角色。
+func runSeed(ctx context.Context, cfg config.SeedConfig, logger *slog.Logger, stdout io.Writer) error {
+	if !cfg.AppEnv.AllowsSeed() {
+		return fmt.Errorf("oneshort seed 只允許在 local 或 demo 環境執行，目前為 %s", cfg.AppEnv)
+	}
+	pool, err := db.Open(ctx, cfg.DBURL, 2, "oneshort-seed")
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	m := identity.New(identity.Deps{
+		Pool:      pool,
+		Tx:        db.NewRunner(pool, db.Hooks{}),
+		Clock:     clock.System{},
+		Logger:    logger,
+		PINPepper: cfg.PINPepper,
+	})
+	counts, err := m.SeedDemo(ctx, identity.DefaultDemoAccounts())
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(stdout, "seed: created accounts=%d characters=%d\n", counts.Accounts, counts.Characters)
 	return err
 }

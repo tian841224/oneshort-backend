@@ -58,6 +58,8 @@ type Deps struct {
 	OAuthStatePrefix string
 	// TrustedProxyHops 用來取得來源 IP 記在 session 上（環境設定 HTTP.TrustedProxyHops）。
 	TrustedProxyHops int
+	// AllowDevSessions 控制是否允許呼叫開發用免 PIN 建立／切換 session 用例，僅本機環境可開啟。
+	AllowDevSessions bool
 }
 
 // Module 是 identity 模組。
@@ -75,6 +77,7 @@ type Module struct {
 	oauthStateGuard  *oauthStateGuard
 	sessions         *sessionCache
 	trustedProxyHops int
+	allowDevSessions bool
 }
 
 // New 建立模組。
@@ -94,5 +97,6 @@ func New(d Deps) *Module {
 		oauthStateGuard:  newOAuthStateGuard(d.Redis, d.Clock, d.OAuthStatePrefix),
 		sessions:         newSessionCache(sessionCacheCapacity, sessionCacheTTL),
 		trustedProxyHops: d.TrustedProxyHops,
+		allowDevSessions: d.AllowDevSessions,
 	}
 }
