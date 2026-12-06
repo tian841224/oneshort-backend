@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/tian841224/oneshort-backend/internal/kernel/level"
+	"github.com/tian841224/oneshort-backend/internal/kernel/opt"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 )
 
@@ -138,4 +139,78 @@ func validatePIN(pin string) error {
 // errUnknownJobClass 是職業代碼不存在時的錯誤（由外鍵違反轉換而來）。
 func errUnknownJobClass() error {
 	return ErrProfileInvalid.WithFields(apperr.FieldError{Field: "job_class_id", Code: ErrProfileInvalid.Code, Message: "must be a known job class"})
+}
+
+// characterPatch 是驗證並正規化過的角色部分更新欄位。
+type characterPatch struct {
+	name       opt.Optional[string]
+	code       opt.Optional[string]
+	jobClassID opt.Optional[int16]
+	level      opt.Optional[int16]
+	isActive   opt.Optional[bool]
+}
+
+// validateCharacterPatch 檢查部分更新角色的各欄位：有傳值時皆不得為 null；
+// 名稱長度以原始輸入字元數計並去除前後空白、職業代碼非負數、等級 1–200、代碼正規化且 1–8 碼英數字。
+func validateCharacterPatch(
+	name opt.Optional[string],
+	code opt.Optional[string],
+	jobClassID opt.Optional[int16],
+	lvl opt.Optional[int],
+	isActive opt.Optional[bool],
+) (characterPatch, error) {
+	var fields []apperr.FieldError
+	bad := func(field, format string, args ...any) {
+		fields = append(fields, apperr.FieldError{Field: field, Code: ErrProfileInvalid.Code, Message: fmt.Sprintf(format, args...)})
+	}
+	var out characterPatch
+	if name.IsNull() {
+		bad("name", "cannot be null")
+	} else if v, ok := name.Value(); ok {
+		trimmed := strings.TrimSpace(v)
+		if utf8.RuneCountInString(v) > maxCharacterName || trimmed == "" {
+			bad("name", "must be 1-%d characters", maxCharacterName)
+		} else {
+			out.name = opt.Of(trimmed)
+		}
+	}
+	if jobClassID.IsNull() {
+		bad("job_class_id", "cannot be null")
+	} else if v, ok := jobClassID.Value(); ok {
+		if v < 0 {
+			bad("job_class_id", "must be a known job class")
+		} else {
+			out.jobClassID = opt.Of(v)
+		}
+	}
+	if lvl.IsNull() {
+		bad("level", "cannot be null")
+	} else if v, ok := lvl.Value(); ok {
+		if !level.Valid(v) {
+			bad("level", "must be within %d-%d", level.Min, level.Max)
+		} else {
+			out.level = opt.Of(int16(v)) //nolint:gosec // level.Valid 已限制在 1–200
+		}
+	}
+	if isActive.IsNull() {
+		bad("is_active", "cannot be null")
+	} else if v, ok := isActive.Value(); ok {
+		out.isActive = opt.Of(v)
+	}
+	if len(fields) > 0 {
+		return characterPatch{}, ErrProfileInvalid.WithFields(fields...)
+	}
+	if code.IsNull() {
+		return characterPatch{}, ErrCodeInvalid.WithFields(apperr.FieldError{
+			Field: "code", Code: ErrCodeInvalid.Code, Message: "cannot be null",
+		})
+	}
+	if v, ok := code.Value(); ok {
+		norm, err := NormalizeCode(v)
+		if err != nil {
+			return characterPatch{}, err
+		}
+		out.code = opt.Of(norm)
+	}
+	return out, nil
 }

@@ -16,10 +16,11 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 )
 
-// SessionBroadcaster 通知所有 api 實例某個 session 已撤銷，讓各實例丟掉自己的 session 快取。
+// SessionBroadcaster 通知所有 api 實例某個 session 已撤銷或帳號快取已失效，讓各實例丟掉自己的 session 快取。
 // 只在交易 commit 之後呼叫；失敗時其他實例最多在快取 TTL 後才得知。
 type SessionBroadcaster interface {
 	PublishSessionRevoked(ctx context.Context, sessionID uuid.UUID) error
+	PublishAccountSessionsInvalidated(ctx context.Context, accountID uuid.UUID) error
 }
 
 // PINObserver 記錄快速登入 PIN 驗證失敗與節流事件的監控指標。

@@ -39,7 +39,8 @@
 | 並發測試（唯一約束擋下競爭）（1.5） | `internal/identity/quick_login_integration_test.go` 的 `TestQuickLogin_ConcurrentCodeRegistrationAndGuestUpgrade` | `testkit.RunConcurrently` |
 | 條件式 `UPDATE … FROM … RETURNING`（節流寫入，沒更新時查不到列）（1.4） | `db/queries/identity/session.sql` 的 `ExtendSession` | |
 | platform 介面的手寫 fake 與中介層測試（1.4） | `internal/platform/httpx/session_test.go` 的 `fakeResolver` | |
-| `rt:control` 發布與訂閱、Redis 連不上時能結束（1.4） | `internal/platform/realtime/control.go`、`control_integration_test.go` | |
+| `rt:control` 發布與訂閱、Redis 連不上時能結束（1.4、1.6） | `internal/platform/realtime/control.go`、`control_integration_test.go` | 支援 `session.revoked` 與 `account.sessions_invalidated` |
+| PATCH 三態部分更新與 `opt.Optional` 驗證（1.6） | `internal/identity/http_characters.go`、`character.go`、`domain.go` | 區分省略／`null`／新值；切換主角色先清舊再設新 |
 | 多實例行為的整合測試（同一資料庫上建兩個模組、真的 Redis 廣播）（1.4） | `internal/identity/session_integration_test.go` 的 `TestSessionRevoked_*` | 外部服務（廣播）用手寫 fake `recordingBroadcaster`，只有驗證廣播本身時用真的 Redis |
 | HTTP 測試推進假時鐘（從 `Container.Clock` 取回 `*testkit.Clock`）、帶 cookie 的請求（1.4） | `internal/app/identity_integration_test.go` 的 `identityServer` | |
 | Redis 整合測試（真的 Redis、key 帶隨機值、兩個實例並發）（1.1） | `internal/platform/ratelimit/ratelimit_integration_test.go` | `testkit.NewRedis(t)`；Redis 掛掉的情境用連不上的位址，不用 mock |
@@ -51,7 +52,6 @@
 |---|---|
 | `events.go` 與 outbox | Phase 2 第一個發事件的項目 |
 | 有不變量的聚合（不匯出欄位、`Rehydrate`、`Snapshot`、`PullEvents`；依 framework/03 §1.1 判斷是否拆 `domain/`） | 第一個有狀態轉換的複雜聚合（預計 Phase 3 `party`） |
-| PATCH 三態（`opt.Optional` + `httpx.OptionalFrom`） | Phase 1 項目 1.6 |
 | keyset 分頁（`page.Request` / `page.Build`） | Phase 2 項目 2.4（通知列表） |
 | 帶 `db.Tx` 的跨模組 `Lock…` 方法 | 第一個呼叫端出現時（`identity.LockCharacterForAction`） |
 | 模組的 `jobs.go` 與分批 `FOR UPDATE SKIP LOCKED` | Phase 1 項目 1.9 |

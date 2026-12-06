@@ -1,0 +1,207 @@
+// 用途：角色管理（/me/characters）、切換目前角色（PATCH /me/session）與設定 PIN（PUT /me/pin）的
+// HTTP handler 與請求／回應結構。
+
+package identity
+
+import (
+	"net/http"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+
+	"github.com/tian841224/oneshort-backend/internal/kernel/opt"
+	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
+	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
+	"github.com/tian841224/oneshort-backend/internal/platform/principal"
+)
+
+type characterURI struct {
+	CharacterID string `uri:"characterId" binding:"required,uuid"`
+}
+
+type createCharacterRequest struct {
+	Code       *string `json:"code" binding:"required"`
+	Name       *string `json:"name" binding:"required"`
+	JobClassID *int16  `json:"job_class_id" binding:"required"`
+	Level      *int    `json:"level" binding:"required"`
+}
+
+type updateCharacterRequest struct {
+	Name       opt.Optional[string] `json:"name"`
+	Code       opt.Optional[string] `json:"code"`
+	JobClassID opt.Optional[int16]  `json:"job_class_id"`
+	Level      opt.Optional[int]    `json:"level"`
+	IsActive   opt.Optional[bool]   `json:"is_active"`
+}
+
+type updateSessionRequest struct {
+	CurrentCharacterID string `json:"current_character_id" binding:"required,uuid"`
+}
+
+type updatePINRequest struct {
+	PIN *string `json:"pin" binding:"required"`
+}
+
+type characterResponse struct {
+	ID         uuid.UUID `json:"id"`
+	Code       *string   `json:"code"`
+	Name       string    `json:"name"`
+	JobClassID int16     `json:"job_class_id"`
+	Level      int16     `json:"level"`
+	IsPrimary  bool      `json:"is_primary"`
+	IsActive   bool      `json:"is_active"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
+}
+
+type characterList struct {
+	Items      []characterResponse `json:"items"`
+	NextCursor *string             `json:"next_cursor"`
+}
+
+type updateSessionResponse struct {
+	Character characterResponse `json:"character"`
+}
+
+// handleListCharacters 處理 GET /me/characters。
+func (m *Module) handleListCharacters(c *gin.Context) error {
+	ctx := c.Request.Context()
+	chars, err := m.ListMyCharacters(ctx, principal.From(ctx))
+	if err != nil {
+		return err
+	}
+	items := make([]characterResponse, len(chars))
+	for i, ch := range chars {
+		items[i] = toCharacterResponse(ch)
+	}
+	c.JSON(http.StatusOK, characterList{Items: items})
+	return nil
+}
+
+// handleCreateCharacter 處理 POST /me/characters。
+func (m *Module) handleCreateCharacter(c *gin.Context) error {
+	var req createCharacterRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		return err
+	}
+	ctx := c.Request.Context()
+	ch, err := m.CreateCharacter(ctx, principal.From(ctx), CreateCharacterInput{
+		Code:       *req.Code,
+		Name:       *req.Name,
+		JobClassID: *req.JobClassID,
+		Level:      *req.Level,
+	})
+	if err != nil {
+		return err
+	}
+	c.JSON(http.StatusCreated, toCharacterResponse(ch))
+	return nil
+}
+
+// handleUpdateCharacter 處理 PATCH /me/characters/:characterId。
+func (m *Module) handleUpdateCharacter(c *gin.Context) error {
+	var uri characterURI
+	if err := httpx.BindURI(c, &uri); err != nil {
+		return err
+	}
+	characterID, err := parseUUIDParam("characterId", uri.CharacterID)
+	if err != nil {
+		return err
+	}
+	var req updateCharacterRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		return err
+	}
+	ctx := c.Request.Context()
+	ch, err := m.UpdateCharacter(ctx, principal.From(ctx), UpdateCharacterInput{
+		CharacterID: characterID,
+		Name:        req.Name,
+		Code:        req.Code,
+		JobClassID:  req.JobClassID,
+		Level:       req.Level,
+		IsActive:    req.IsActive,
+	})
+	if err != nil {
+		return err
+	}
+	c.JSON(http.StatusOK, toCharacterResponse(ch))
+	return nil
+}
+
+// handleDeleteCharacter 處理 DELETE /me/characters/:characterId。
+func (m *Module) handleDeleteCharacter(c *gin.Context) error {
+	var uri characterURI
+	if err := httpx.BindURI(c, &uri); err != nil {
+		return err
+	}
+	characterID, err := parseUUIDParam("characterId", uri.CharacterID)
+	if err != nil {
+		return err
+	}
+	ctx := c.Request.Context()
+	if err := m.DeleteCharacter(ctx, principal.From(ctx), characterID); err != nil {
+		return err
+	}
+	c.Status(http.StatusNoContent)
+	return nil
+}
+
+// handleSwitchSessionCharacter 處理 PATCH /me/session：切換目前使用角色並同步設為主角色，不換發 session cookie。
+func (m *Module) handleSwitchSessionCharacter(c *gin.Context) error {
+	var req updateSessionRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		return err
+	}
+	characterID, err := parseUUIDParam("current_character_id", req.CurrentCharacterID)
+	if err != nil {
+		return err
+	}
+	ctx := c.Request.Context()
+	ch, err := m.SwitchSessionCharacter(ctx, principal.From(ctx), characterID)
+	if err != nil {
+		return err
+	}
+	c.JSON(http.StatusOK, updateSessionResponse{Character: toCharacterResponse(ch)})
+	return nil
+}
+
+// handleUpdatePIN 處理 PUT /me/pin。
+func (m *Module) handleUpdatePIN(c *gin.Context) error {
+	var req updatePINRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		return err
+	}
+	ctx := c.Request.Context()
+	if err := m.UpdatePIN(ctx, principal.From(ctx), *req.PIN); err != nil {
+		return err
+	}
+	c.Status(http.StatusNoContent)
+	return nil
+}
+
+func toCharacterResponse(ch Character) characterResponse {
+	return characterResponse{
+		ID:         ch.ID,
+		Code:       ch.Code,
+		Name:       ch.Name,
+		JobClassID: ch.JobClassID,
+		Level:      ch.Level,
+		IsPrimary:  ch.IsPrimary,
+		IsActive:   ch.IsActive,
+		CreatedAt:  ch.CreatedAt.UTC(),
+		UpdatedAt:  ch.UpdatedAt.UTC(),
+	}
+}
+
+func parseUUIDParam(field, raw string) (uuid.UUID, error) {
+	id, err := uuid.Parse(raw)
+	if err != nil {
+		return uuid.Nil, apperr.ErrValidation.WithFields(apperr.FieldError{
+			Field:   field,
+			Code:    apperr.CodeRequestValidationFailed,
+			Message: "must be a valid uuid",
+		})
+	}
+	return id, nil
+}

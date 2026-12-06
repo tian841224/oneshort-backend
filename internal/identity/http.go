@@ -1,4 +1,5 @@
-// 用途：identity 的 HTTP 路由與 handler：建立訪客、快速登入、登出、查詢自己（/me）。handler 只綁定請求、
+// 用途：identity 的 HTTP 路由與 handler：建立訪客、快速登入、登出、查詢自己（/me），
+// 以及角色、切換目前角色與設定 PIN 的路由註冊。handler 只綁定請求、
 // 取得呼叫者、呼叫用例、寫 cookie 與回應，不做資格判斷（在用例的交易內做）。
 // session token 只放在 cookie，不出現在回應 body。
 
@@ -27,6 +28,12 @@ func (m *Module) Routes() []httpx.Route {
 		{Method: http.MethodPost, Path: "/auth/quick-login", Access: httpx.AccessPublic, RateLimit: ratelimit.Login, Handler: m.handleQuickLogin},
 		{Method: http.MethodPost, Path: "/auth/logout", Access: httpx.AccessPublic, Handler: m.handleLogout},
 		{Method: http.MethodGet, Path: "/me", Access: httpx.AccessSession, Handler: m.handleGetMe},
+		{Method: http.MethodPatch, Path: "/me/session", Access: httpx.AccessSession, Handler: m.handleSwitchSessionCharacter},
+		{Method: http.MethodPut, Path: "/me/pin", Access: httpx.AccessMember, Handler: m.handleUpdatePIN},
+		{Method: http.MethodGet, Path: "/me/characters", Access: httpx.AccessSession, Handler: m.handleListCharacters},
+		{Method: http.MethodPost, Path: "/me/characters", Access: httpx.AccessMember, Handler: m.handleCreateCharacter},
+		{Method: http.MethodPatch, Path: "/me/characters/:characterId", Access: httpx.AccessSession, Handler: m.handleUpdateCharacter},
+		{Method: http.MethodDelete, Path: "/me/characters/:characterId", Access: httpx.AccessMember, Handler: m.handleDeleteCharacter},
 	}
 }
 

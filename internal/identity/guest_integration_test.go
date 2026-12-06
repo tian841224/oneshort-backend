@@ -57,10 +57,11 @@ func newInstance(pool *db.Pool, clk *testkit.Clock, b identity.SessionBroadcaste
 	})
 }
 
-// recordingBroadcaster 是 SessionBroadcaster 的手寫 fake：記下廣播的 session，不連 Redis。
+// recordingBroadcaster 是 SessionBroadcaster 的手寫 fake：記下廣播的 session 與帳號，不連 Redis。
 type recordingBroadcaster struct {
-	mu      sync.Mutex
-	revoked []uuid.UUID
+	mu                  sync.Mutex
+	revoked             []uuid.UUID
+	invalidatedAccounts []uuid.UUID
 }
 
 func (b *recordingBroadcaster) PublishSessionRevoked(_ context.Context, sessionID uuid.UUID) error {
@@ -70,10 +71,23 @@ func (b *recordingBroadcaster) PublishSessionRevoked(_ context.Context, sessionI
 	return nil
 }
 
+func (b *recordingBroadcaster) PublishAccountSessionsInvalidated(_ context.Context, accountID uuid.UUID) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.invalidatedAccounts = append(b.invalidatedAccounts, accountID)
+	return nil
+}
+
 func (b *recordingBroadcaster) sessions() []uuid.UUID {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return slices.Clone(b.revoked)
+}
+
+func (b *recordingBroadcaster) accounts() []uuid.UUID {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return slices.Clone(b.invalidatedAccounts)
 }
 
 func validInput() identity.CreateGuestInput {

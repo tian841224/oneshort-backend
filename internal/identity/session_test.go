@@ -28,6 +28,11 @@ func (b noBroadcast) PublishSessionRevoked(context.Context, uuid.UUID) error {
 	return nil
 }
 
+func (b noBroadcast) PublishAccountSessionsInvalidated(context.Context, uuid.UUID) error {
+	b.t.Error("格式不合的 token 不應該觸發帳號快取失效廣播")
+	return nil
+}
+
 // unreachableModule 回傳接上連不上資料庫的 identity 模組；連線池不會在建立時連線。
 func unreachableModule(t *testing.T) *identity.Module {
 	t.Helper()

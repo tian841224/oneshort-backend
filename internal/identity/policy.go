@@ -2,7 +2,10 @@
 
 package identity
 
-import "github.com/tian841224/oneshort-backend/internal/platform/principal"
+import (
+	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
+	"github.com/tian841224/oneshort-backend/internal/platform/principal"
+)
 
 // canCreateGuest：只有沒有有效 session 的呼叫者可以建立訪客；已是訪客或會員回 409。
 func canCreateGuest(p principal.Principal) error {
@@ -39,4 +42,44 @@ func canLoginWithCharacter(deleted bool) error {
 // canUpgradeGuestAccount：只有未過期的訪客帳號可以原地升級為會員。
 func canUpgradeGuestAccount(kind principal.Kind, expired bool) bool {
 	return kind == principal.KindGuest && !expired
+}
+
+// canManageMemberCharacters：只有正式會員可以新增或刪除角色。
+func canManageMemberCharacters(kind principal.Kind) error {
+	if kind != principal.KindMember {
+		return apperr.ErrMemberRequired
+	}
+	return nil
+}
+
+// canUpdateCharacterFields：訪客只能修改自己角色的顯示資料（名稱、職業、等級），不能設定代碼或停用狀態。
+func canUpdateCharacterFields(kind principal.Kind, hasCode, hasIsActive bool) error {
+	if kind != principal.KindMember && (hasCode || hasIsActive) {
+		return apperr.ErrMemberRequired
+	}
+	return nil
+}
+
+// canDeactivateCharacter：停用目前主要角色時，若帳號還有其他啟用角色則拒絕，必須先切換主要角色。
+func canDeactivateCharacter(isPrimary bool, otherActiveCount int) error {
+	if isPrimary && otherActiveCount > 0 {
+		return ErrPrimaryCharacterProtected
+	}
+	return nil
+}
+
+// canSelectCharacter：已停用的角色不能設為目前使用角色。
+func canSelectCharacter(deleted bool) error {
+	if deleted {
+		return ErrCharacterUnavailable
+	}
+	return nil
+}
+
+// canUpdatePIN：只有正式會員可以設定或變更快速登入 PIN。
+func canUpdatePIN(kind principal.Kind) error {
+	if kind != principal.KindMember {
+		return apperr.ErrMemberRequired
+	}
+	return nil
 }

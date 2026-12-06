@@ -45,7 +45,7 @@
 | 換發 token（輪換） | 只在本人的請求中發生：登入、訪客升級、帳號合併時發新 token 並撤銷舊的。切換目前角色不換 token |
 | 撤銷 | 設 `revoked_at`，並在 Redis `rt:control` 廣播 `session.revoked`，所有 api 實例清快取並關閉該 session 的 WebSocket |
 | 快取 | 每個 api 實例的記憶體 LRU（上限 10,000 筆），TTL 30 秒；只快取有效的 session，不快取不認得的 token。`rt:control` 訂閱建立或重新連上時整個清空（斷線期間可能漏掉撤銷） |
-| 管理員權限、封禁變更（他人觸發） | 不換 token：管理員權限變更 → 廣播該帳號的快取失效，下一個請求讀到新權限；封禁 → 撤銷該帳號所有 session |
+| 管理員權限、封禁變更（他人觸發） | 不換 token：管理員權限變更或本人切換／停用目前角色 → 廣播 `account.sessions_invalidated` 清該帳號快取，下一個請求讀到新資料；封禁 → 撤銷該帳號所有 session |
 | 登出 | 撤銷目前 session（以 cookie 的 token 查找，已過期的 session 也撤銷）、清 cookie；沒有 cookie 或 token 不認得也回 204。**訪客登出**：在同一個交易內直接執行 §5.4 的過期與移出流程（不等排程）；`GuestLifecycleHook` 建立（3.9）之前只寫入 `guest_expired_at` |
 
 **延展的 SQL 語意**（實作必須等價）：只在 `revoked_at IS NULL AND expires_at > now() AND last_seen_at < now() - 10 分鐘` 時更新；新 `expires_at = LEAST(now() + 視窗, COALESCE(absolute_expires_at, 'infinity'))`。
@@ -216,10 +216,17 @@ PIN：先以伺服器端 pepper（`PIN_PEPPER`）計算 `HMAC-SHA256(pepper, pin
 ## 7. 角色
 
 - 規則（職業白名單、等級 1–200、主角色、軟刪除、代碼唯一）沿用[附錄](#附錄遊戲角色業務規則)。
+- **建立與修改代碼規則**（2026-12-06 Tian 確認）：`POST /me/characters` 建立會員角色時角色代碼必填（`is_primary=false`）；`PATCH /me/characters/{characterId}` 只允許修改為合法代碼，不允許傳 `null` 清空。重新啟用已停用角色（`is_active=true`）會清除 `deleted_at` 並維持 `is_primary=false`。
+- **訪客限制**：訪客只能呼叫 `GET /me/characters`、`PATCH /me/characters/{characterId}`（僅能修改 `name`、`job_class_id`、`level`，傳 `code` 或 `is_active` 回 403 `ACCESS_MEMBER_REQUIRED`）與 `PATCH /me/session`。
+- **停用目前角色與主要角色保護**：欲停用目前主要角色且帳號仍有其他啟用角色時回 409 `IDENTITY_PRIMARY_CHARACTER_PROTECTED`；沒有其他啟用角色時允許停用，同時清空該帳號未撤銷 session 的 `current_character_id` 並廣播 `account.sessions_invalidated`。
 - **軟刪除的角色與隊伍**（沿用舊規則，不新增自動退隊）：已在隊伍中的成員資格保留；但不能再用它建立隊伍、申請、直接加入，申請在審核通過時也會重驗並拒絕（`identity.LockCharacterForAction` 對已刪除角色回 `IDENTITY_CHARACTER_UNAVAILABLE`）。
 - 角色更新**不再發布投影事件**：其他模組的顯示一律 JOIN `character_profiles_v`，自動拿到最新值。
 - 仍發 `character.updated` 即時事件到 `account:{id}`，讓前端刷新自己的畫面。
-- 切換目前角色：`PATCH /me/session { current_character_id }`，同時設為主角色（沿用舊行為）。
+- 切換目前角色：`PATCH /me/session { current_character_id }`，同時設為主角色（沿用舊行為），透過 `account.sessions_invalidated` 清該帳號 session 快取（不換發 session cookie）。
+
+### 設定／更新 PIN
+
+- `PUT /me/pin`（僅限會員；2026-12-06 Tian 確認）：不要求驗證舊 PIN，直接傳 `{ pin }` 設定或覆蓋 `pin_hash`；成功回 204 並保留所有現有 session。
 
 ---
 

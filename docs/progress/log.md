@@ -396,3 +396,27 @@
   - 合併到 `demo` 前要先在 Render 設定 `PIN_PEPPER`。
 - **做了哪些小型決定（已寫進文件）**：預扣與退回規則（design/02 §4.2、ADR-DRAFT-15）。
 - **下一步**：確認 CI（含 `-race`）後開 1.5 的 PR。
+
+## 2026-12-06 — 1.6 角色
+
+- **分支／PR**：`feat/1.6-characters` → `develop`，尚未開 PR。
+- **完成**：
+  - `platform/realtime`：`rt:control` 新增 `account.sessions_invalidated`（`ControlAccountSessionsInvalidated`、`PublishAccountSessionsInvalidated`、`ControlHandlers.AccountSessionsInvalidated`、`omitzero` 省略零值 UUID），組裝根 `RunAPI` 接上 `Identity.ForgetAccountSessions`。
+  - `internal/identity` 與 `db/queries/identity/character.sql`：新增 `sessionCache.forgetAccount`（依 `byAccount` 移除該帳號全部快取項目並遞增版本號）、`ListMyCharacters`、`CreateCharacter`、`UpdateCharacter`（無實際變更時略過寫入）、`DeleteCharacter`、`SwitchSessionCharacter`、`UpdatePIN`，並新增錯誤碼 `IDENTITY_CHARACTER_NOT_FOUND`、`IDENTITY_PRIMARY_CHARACTER_PROTECTED`；`http.go` 與 `http_characters.go` 註冊並實作 6 條端點。
+  - 補齊單元測試（`domain_test.go` 的 `validateCharacterPatch` 與角色／PIN policy 表格測試、`session_cache_test.go` 的 `forgetAccount`、`control_test.go` 的零值欄位省略）、整合測試（`character_integration_test.go`、`control_integration_test.go`）與 HTTP 端到端測試（`internal/app/identity_integration_test.go`）；同步更新 `design/02`、`framework/14` 與 `roadmap`。
+  - **影響前端契約**：新增 6 條端點（既有 `design/07` 路徑清單一致）：
+    - `GET /api/v3/me/characters`（`session`，200 `{items: [{id, code, name, job_class_id, level, is_primary, is_active, created_at, updated_at}], next_cursor: null}`）
+    - `POST /api/v3/me/characters`（`member`，request `{code, name, job_class_id, level}` 必填，201 角色物件）
+    - `PATCH /api/v3/me/characters/{characterId}`（`session`，request 三態可選 `{name?, code?, job_class_id?, level?, is_active?}`，訪客僅能改 `name`/`job_class_id`/`level`，200 角色物件）
+    - `DELETE /api/v3/me/characters/{characterId}`（`member`，204）
+    - `PATCH /api/v3/me/session`（`session`，request `{current_character_id}`，200 `{character}`，不換發 cookie 與 `X-Oneshort-Session`）
+    - `PUT /api/v3/me/pin`（`member`，request `{pin}`，204，保留現有 session）
+    - 新增錯誤碼：`IDENTITY_CHARACTER_NOT_FOUND`（404）、`IDENTITY_PRIMARY_CHARACTER_PROTECTED`（409）。
+- **測試結果**：`go run ./scripts/archcheck` 通過、`go vet -tags integration ./...` 通過、`go test -count=1 ./...` 單元測試全數通過、`go test -run=^$ -tags integration ./...` 整合測試編譯通過、`golangci-lint run --new-from-rev=develop ./...` 0 issues、`go build` 通過。本機未啟動 Docker／PostgreSQL／Redis（且 `CGO_ENABLED=0`），實際資料庫／Redis 整合測試（含 `-race` 與 `ListCharactersByAccount` 的 `EXPLAIN`）須於有服務環境或 CI 補跑。
+- **未完成／已知限制**：
+  - `character.updated` 即時事件依 roadmap 留待 2.6 補接。
+  - 本機無 PostgreSQL／Redis，整合測試與 `-race` 待 CI 實跑驗證。
+- **做了哪些小型決定（已寫進文件）**：
+  - 2026-12-06 Tian 確認：`PUT /me/pin` 不要求驗證舊 PIN，已登入會員直接設定或覆蓋並保留現有 session；`POST /me/characters` 建立時 `code` 必填、`PATCH /me/characters/{characterId}` 不允許將 `code` 設為 `null`（design/02 §7）。
+  - 重新啟用已停用角色維持 `is_primary=false`，由 `PATCH /me/session` 統一切換主角色；停用最後一個啟用角色會清空該帳號未撤銷 session 的 `current_character_id` 並廣播 `account.sessions_invalidated`（design/02 §3、§7）。
+- **下一步**：檢視變更、commit 並開 1.6 的 PR（由 CI 驗證整合測試與 `-race`），之後進行 1.7 Discord。

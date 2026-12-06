@@ -32,8 +32,9 @@ func (c *Container) RunAPI(ctx context.Context) error {
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		_ = c.Control.Run(controlCtx, realtime.ControlHandlers{
-			SessionRevoked: c.Identity.ForgetSession,
-			Reset:          c.Identity.ForgetAllSessions,
+			SessionRevoked:             c.Identity.ForgetSession,
+			AccountSessionsInvalidated: c.Identity.ForgetAccountSessions,
+			Reset:                      c.Identity.ForgetAllSessions,
 		})
 	})
 	defer func() {
