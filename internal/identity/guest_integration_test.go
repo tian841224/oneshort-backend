@@ -53,6 +53,7 @@ func newInstance(pool *db.Pool, clk *testkit.Clock, b identity.SessionBroadcaste
 	return identity.New(identity.Deps{
 		Pool: pool, Tx: db.NewRunner(pool, db.Hooks{}), Clock: clk,
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Sessions: b,
+		PINPepper: "test-pin-pepper",
 	})
 }
 

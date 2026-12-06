@@ -54,7 +54,9 @@ func session(resolver principal.Resolver, ew ErrorWriter) gin.HandlerFunc {
 }
 
 // SetSessionCookie 寫入 session cookie：HttpOnly、Secure、Path=/、SameSite=Lax（各環境前後端同站）。
+// 若同一回應先前已寫入 session cookie（例如中介層延展時重設的），會先移除再寫入，避免出現兩個 Set-Cookie。
 func SetSessionCookie(c *gin.Context, token string, maxAge time.Duration) {
+	stripSessionCookie(c)
 	http.SetCookie(c.Writer, &http.Cookie{
 		Name:     SessionCookieName,
 		Value:    token,
@@ -67,16 +69,9 @@ func SetSessionCookie(c *gin.Context, token string, maxAge time.Duration) {
 }
 
 // ClearSessionCookie 要求瀏覽器立即刪除 session cookie（Max-Age=0），屬性與寫入時相同。
-// 同一個回應裡先前寫入的 session cookie（例如中介層延展時重設的）會先移除，回應只留下刪除指令。
+// 同一個回應裡先前寫入的 session cookie 會先移除，回應只留下刪除指令。
 func ClearSessionCookie(c *gin.Context) {
-	h := c.Writer.Header()
-	kept := slices.DeleteFunc(slices.Clone(h.Values("Set-Cookie")), func(v string) bool {
-		return strings.HasPrefix(v, SessionCookieName+"=")
-	})
-	h.Del("Set-Cookie")
-	for _, v := range kept {
-		h.Add("Set-Cookie", v)
-	}
+	stripSessionCookie(c)
 	http.SetCookie(c.Writer, &http.Cookie{
 		Name:     SessionCookieName,
 		Value:    "",
@@ -86,4 +81,16 @@ func ClearSessionCookie(c *gin.Context) {
 		Secure:   true,
 		SameSite: http.SameSiteLaxMode,
 	})
+}
+
+// stripSessionCookie 移除回應標頭中既有的 session cookie，保留其他 cookie。
+func stripSessionCookie(c *gin.Context) {
+	h := c.Writer.Header()
+	kept := slices.DeleteFunc(slices.Clone(h.Values("Set-Cookie")), func(v string) bool {
+		return strings.HasPrefix(v, SessionCookieName+"=")
+	})
+	h.Del("Set-Cookie")
+	for _, v := range kept {
+		h.Add("Set-Cookie", v)
+	}
 }

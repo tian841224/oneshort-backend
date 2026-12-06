@@ -10,6 +10,7 @@ import (
 	"log/slog"
 
 	"github.com/google/uuid"
+	"github.com/redis/go-redis/v9"
 
 	"github.com/tian841224/oneshort-backend/internal/platform/clock"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
@@ -21,13 +22,26 @@ type SessionBroadcaster interface {
 	PublishSessionRevoked(ctx context.Context, sessionID uuid.UUID) error
 }
 
-// Deps 是 identity 需要的平台元件，全部必填。
+// PINObserver 記錄快速登入 PIN 驗證失敗與節流事件的監控指標。
+type PINObserver interface {
+	ObservePINFailure()
+	ObservePINThrottled(layer string)
+}
+
+// Deps 是 identity 需要的平台元件，Pool、Tx、Clock、Logger、Sessions、PINPepper 必填；
+// Redis、PINMetrics 與 PINThrottlePrefix 可省略（Redis 為 nil 時 PIN 錯誤節流僅使用單機記憶體）。
 type Deps struct {
-	Pool     db.Querier
-	Tx       db.TxRunner
-	Clock    clock.Clock
-	Logger   *slog.Logger
-	Sessions SessionBroadcaster
+	Pool       db.Querier
+	Tx         db.TxRunner
+	Redis      redis.Cmdable
+	Clock      clock.Clock
+	Logger     *slog.Logger
+	Sessions   SessionBroadcaster
+	PINMetrics PINObserver
+	// PINThrottlePrefix 是 PIN 錯誤節流的 Redis key 前綴，空字串時使用預設值。
+	PINThrottlePrefix string
+	// PINPepper 是快速登入 PIN 雜湊用的伺服器端 pepper。
+	PINPepper string
 	// TrustedProxyHops 用來取得來源 IP 記在 session 上（環境設定 HTTP.TrustedProxyHops）。
 	TrustedProxyHops int
 }
@@ -39,18 +53,25 @@ type Module struct {
 	clock            clock.Clock
 	logger           *slog.Logger
 	broadcaster      SessionBroadcaster
+	pinMetrics       PINObserver
+	pinThrottle      *pinThrottle
+	pinPepper        string
 	sessions         *sessionCache
 	trustedProxyHops int
 }
 
 // New 建立模組。
 func New(d Deps) *Module {
+	logger := d.Logger.With(slog.String("module", "identity"))
 	return &Module{
 		pool:             d.Pool,
 		tx:               d.Tx,
 		clock:            d.Clock,
-		logger:           d.Logger.With(slog.String("module", "identity")),
+		logger:           logger,
 		broadcaster:      d.Sessions,
+		pinMetrics:       d.PINMetrics,
+		pinThrottle:      newPINThrottle(d.Redis, d.Clock, logger, d.PINThrottlePrefix),
+		pinPepper:        d.PINPepper,
 		sessions:         newSessionCache(sessionCacheCapacity, sessionCacheTTL),
 		trustedProxyHops: d.TrustedProxyHops,
 	}

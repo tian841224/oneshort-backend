@@ -25,15 +25,18 @@
 | 輸入值的業務規則（純函式、欄位錯誤）（1.3） | `internal/identity/domain.go` | 長度以原始輸入計、trim 後保存 |
 | 用例整合測試（成功、資格失敗、驗證失敗、失敗不留資料、並發互不影響）（1.3） | `internal/identity/guest_integration_test.go` | `testkit.RunConcurrently` |
 | HTTP 寫入端點測試（cookie 屬性、回應標頭、IP 限流）（1.3） | `internal/app/identity_integration_test.go` | 每次請求用不同 `X-Forwarded-For` |
-| token 產生與雜湊（1.3） | `internal/platform/crypto/token.go` | 資料庫只存 SHA-256 |
+| token 與 PIN 雜湊（1.3、1.5） | `internal/platform/crypto/token.go`、`pin.go` | token 資料庫只存 SHA-256；PIN 先以 HMAC-SHA256(pepper, pin) 轉固定長度再做 bcrypt |
 | 讀 `Container.APIRoutes()` 自動涵蓋所有路由的資安測試 | `internal/app/app_integration_test.go` 的 `TestUnsafeMethodsRequireOrigin` | 路徑參數以正規表示式換成 UUID；新增路由不用改測試 |
 | HTTP 端到端測試（完整組裝） | `internal/app/app_integration_test.go`；模組 API 的範例：`internal/app/catalog_integration_test.go` | 驗證狀態碼、header、回應 JSON、錯誤碼 |
 | 交易行為的測試 | `internal/platform/db/tx_integration_test.go` | |
 | Gin 中介層、路由存取等級、請求綁定的測試 | `internal/platform/httpx/httpx_test.go` | |
 | 設定（環境變數 + 環境設定表、遮蔽機密、依子指令載入） | `internal/platform/config/config.go`、`environments.go` | 只操作資料庫的子指令用 `LoadDB`（`DBConfig`），服務用 `Load`（`Config`） |
-| 唯讀查詢（直接 sqlcgen 轉回應、LEFT JOIN 可為 NULL 的欄位、session 失效時回平台錯誤）（1.4） | `internal/identity/query.go`、`db/queries/identity/me.sql` | 不經快取，從資料庫即時讀取 |
+| 唯讀查詢（直接 sqlcgen 轉回應、LEFT JOIN 可為 NULL 的欄位、session 失效時回平台錯誤）（1.4、1.5） | `internal/identity/query.go`、`db/queries/identity/me.sql`、`quick_login.sql` | 不經快取，從資料庫即時讀取 |
 | 每實例記憶體快取（LRU + TTL、雙索引）與單元測試（1.4） | `internal/identity/session_cache.go`、`session_cache_test.go` | 只放可在 TTL 內容忍過期的資料；正確性仍以資料庫為準 |
 | 先上鎖聚合根再改子資料、commit 後才做 Redis 廣播（1.4） | `internal/identity/session.go` 的 `Logout` | 交易內只寫資料庫；廣播失敗只記 log；`:execrows` 判斷這次是否真的撤銷 |
+| 寫入用例的上鎖與重讀、錯誤結果仍須 commit 的交易控制（1.5） | `internal/identity/quick_login.go` | 交易外檢查 PIN 節流與驗證 PIN；交易內鎖帳號與角色、重讀驗證；封禁命中時撤銷全部 session 並於 commit 後回業務錯誤 |
+| Redis Lua 節流與單機記憶體退回（1.5） | `internal/identity/throttle.go`、`throttle_integration_test.go` | 以注入的 clock 與 PX TTL 自動過期；Redis 連不上時退回單機記憶體，不阻擋服務 |
+| 並發測試（唯一約束擋下競爭）（1.5） | `internal/identity/quick_login_integration_test.go` 的 `TestQuickLogin_ConcurrentCodeRegistrationAndGuestUpgrade` | `testkit.RunConcurrently` |
 | 條件式 `UPDATE … FROM … RETURNING`（節流寫入，沒更新時查不到列）（1.4） | `db/queries/identity/session.sql` 的 `ExtendSession` | |
 | platform 介面的手寫 fake 與中介層測試（1.4） | `internal/platform/httpx/session_test.go` 的 `fakeResolver` | |
 | `rt:control` 發布與訂閱、Redis 連不上時能結束（1.4） | `internal/platform/realtime/control.go`、`control_integration_test.go` | |
@@ -46,10 +49,8 @@
 
 | 模式 | 由哪個項目提供 |
 |---|---|
-| 寫入用例的上鎖與重讀（第 1–3 步） | Phase 1 項目 1.5（原地升級） |
-| `events.go` 與 outbox（第 7 步） | Phase 2 第一個發事件的項目 |
-| 有不變量的聚合（不匯出欄位、`Rehydrate`、`Snapshot`、`PullEvents`；依 framework/03 §1.1 判斷是否拆 `domain/`） | 第一個有狀態轉換的項目（預計 1.5） |
-| 並發測試（`RunConcurrently` + 唯一約束擋下競爭） | Phase 1 項目 1.5（角色代碼註冊） |
+| `events.go` 與 outbox | Phase 2 第一個發事件的項目 |
+| 有不變量的聚合（不匯出欄位、`Rehydrate`、`Snapshot`、`PullEvents`；依 framework/03 §1.1 判斷是否拆 `domain/`） | 第一個有狀態轉換的複雜聚合（預計 Phase 3 `party`） |
 | PATCH 三態（`opt.Optional` + `httpx.OptionalFrom`） | Phase 1 項目 1.6 |
 | keyset 分頁（`page.Request` / `page.Build`） | Phase 2 項目 2.4（通知列表） |
 | 帶 `db.Tx` 的跨模組 `Lock…` 方法 | 第一個呼叫端出現時（`identity.LockCharacterForAction`） |

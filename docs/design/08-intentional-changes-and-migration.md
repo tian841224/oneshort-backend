@@ -66,7 +66,7 @@
 
 | 舊 | 新 | 備註 |
 |---|---|---|
-| `actors` | `identity.accounts(kind=MEMBER)` | `pin_hash` 原樣搬（bcrypt + 相同 pepper） |
+| `actors` | `identity.accounts(kind=MEMBER)` | 新系統改採 HMAC-SHA256 + bcrypt（不沿用舊系統雜湊格式，2026-12-06 Tian 確認；搬遷前需再確認舊帳號處理方式） |
 | `actor_auth_links` | `identity.auth_identities` | |
 | `characters` | `identity.characters` | `is_active=false` → `deleted_at` |
 | `admin_banlist` | `identity.bans(provider=DISCORD)` | |

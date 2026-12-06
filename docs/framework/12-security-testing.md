@@ -139,7 +139,7 @@ rules:
 **限流繞過**
 - 來自非信任來源的請求偽造 `X-Forwarded-For` → 限流 key 仍是真實連線 IP。
 - 輪替建立訪客以繞過帳號限流 → 被 `guest_create` 的 IP 限流擋下。
-- PIN 暴力破解：同一來源超過門檻鎖定；**清空 Redis 後鎖定仍在**（存在 `identity.auth_throttles`，[07 §6](07-security.md#6-限流platformratelimit)）。
+- PIN 暴力破解：同一來源超過門檻鎖定；Redis 連不上時退回單機記憶體仍能擋下、清空 Redis 僅重置計數不出錯（[07 §6](07-security.md#6-限流platformratelimit)、[ADR-DRAFT-15](../adr/ADR-DRAFT-15-redis-pin-throttling.md)）。
 - 角色代碼大小寫、前後空白變化不能取得新的嘗試次數（正規化規則見 design/02 §2）。
 - 帳號鎖定 DoS：攻擊者 IP 對受害者代碼連錯到被鎖之後，受害者從另一個 IP 用正確 PIN 仍能登入。
 - 噴灑：同一 IP 對很多不同代碼各錯一次，超過「來源」層門檻後全部被擋；全站失敗數超過警戒門檻後門檻減半並產生告警指標。

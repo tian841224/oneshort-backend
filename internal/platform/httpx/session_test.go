@@ -195,3 +195,22 @@ func TestClearSessionCookie_ExpiresCookieImmediately(t *testing.T) {
 	require.True(t, ck.Secure)
 	require.Equal(t, "/", ck.Path)
 }
+
+func TestSetSessionCookie_ReplacesPriorSessionCookie(t *testing.T) {
+	h := withRoute(func(c *gin.Context) { c.Next() }, func(c *gin.Context) {
+		httpx.SetSessionCookie(c, "old-token", time.Hour)
+		http.SetCookie(c.Writer, &http.Cookie{Name: "other", Value: "kept"})
+		httpx.SetSessionCookie(c, "new-token", 2*time.Hour)
+		c.Status(http.StatusOK)
+	})
+	rec := httptest.NewRecorder()
+
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v3/things", nil))
+
+	cookies := rec.Result().Cookies()
+	require.Len(t, cookies, 2, "只保留新的 session cookie 與其他 cookie")
+	require.Equal(t, "other", cookies[0].Name)
+	require.Equal(t, httpx.SessionCookieName, cookies[1].Name)
+	require.Equal(t, "new-token", cookies[1].Value)
+	require.Equal(t, 2*60*60, cookies[1].MaxAge)
+}

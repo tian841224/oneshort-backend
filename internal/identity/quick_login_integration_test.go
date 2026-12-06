@@ -1,0 +1,596 @@
+//go:build integration
+
+// 用途：快速登入的整合測試（需要真的 PostgreSQL）：狀態查詢（含不揭露軟刪除）、註冊、
+// 訪客原地升級與防 session fixation、登入與切換帳號、訪客合併、Discord 限定與軟刪除檢查、
+// 封禁撤銷、三層 PIN 錯誤節流濫用情境與並發唯一約束競爭。
+
+package identity_test
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/netip"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+
+	"github.com/tian841224/oneshort-backend/internal/identity"
+	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
+	"github.com/tian841224/oneshort-backend/internal/platform/crypto"
+	"github.com/tian841224/oneshort-backend/internal/platform/db"
+	"github.com/tian841224/oneshort-backend/internal/platform/principal"
+	"github.com/tian841224/oneshort-backend/internal/testkit"
+)
+
+type recordingPINObserver struct {
+	mu        sync.Mutex
+	failures  int
+	throttled []string
+}
+
+func (o *recordingPINObserver) ObservePINFailure() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.failures++
+}
+
+func (o *recordingPINObserver) ObservePINThrottled(layer string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.throttled = append(o.throttled, layer)
+}
+
+func (o *recordingPINObserver) stats() (int, []string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	cp := make([]string, len(o.throttled))
+	copy(cp, o.throttled)
+	return o.failures, cp
+}
+
+func newQuickLoginModule(t *testing.T) (*identity.Module, *db.Pool, *testkit.Clock, *recordingBroadcaster, *recordingPINObserver) {
+	t.Helper()
+	pool := newDB(t)
+	clk := testkit.NewClock()
+	b := &recordingBroadcaster{}
+	obs := &recordingPINObserver{}
+	m := identity.New(identity.Deps{
+		Pool:       pool,
+		Tx:         db.NewRunner(pool, db.Hooks{}),
+		Clock:      clk,
+		Logger:     slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Sessions:   b,
+		PINMetrics: obs,
+		PINPepper:  "test-pin-pepper",
+	})
+	return m, pool, clk, b, obs
+}
+
+func quickRegisterInput(code, pin, name string) identity.QuickLoginInput {
+	job := int16(112)
+	lvl := 120
+	return identity.QuickLoginInput{
+		Code:       code,
+		PIN:        pin,
+		Name:       &name,
+		JobClassID: &job,
+		Level:      &lvl,
+		UserAgent:  "Mozilla/5.0",
+		IP:         netip.MustParseAddr("203.0.113.10"),
+	}
+}
+
+func registerMember(t *testing.T, m *identity.Module, code, pin, name string) identity.QuickLoginResult {
+	t.Helper()
+	res, err := m.QuickLogin(context.Background(), principal.Principal{}, quickRegisterInput(code, pin, name))
+	require.NoError(t, err)
+	return res
+}
+
+func TestGetQuickLoginStatus(t *testing.T) {
+	m, pool, clk, _, _ := newQuickLoginModule(t)
+	ctx := context.Background()
+
+	// 未使用代碼（含前後空白與小寫正規化）
+	st, err := m.GetQuickLoginStatus(ctx, "  ab12  ")
+	require.NoError(t, err)
+	require.Equal(t, "AB12", st.Code)
+	require.Equal(t, identity.QuickLoginStatusAvailable, st.Status)
+
+	// 已設定 PIN 的會員角色
+	reg := registerMember(t, m, "pin1", "1234", "大明")
+	st, err = m.GetQuickLoginStatus(ctx, "PIN1")
+	require.NoError(t, err)
+	require.Equal(t, identity.QuickLoginStatusRequiresPIN, st.Status)
+
+	// 僅綁定 Discord 的會員（沒有 PIN）
+	discordAcct := uuid.Must(uuid.NewV7())
+	discordChar := uuid.Must(uuid.NewV7())
+	_, err = pool.Exec(ctx, `INSERT INTO identity.accounts (id, kind, created_at) VALUES ($1, 'MEMBER', $2)`, discordAcct, clk.Now())
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `INSERT INTO identity.auth_identities (id, account_id, provider, subject, created_at) VALUES ($1, $2, 'DISCORD', 'dc-1', $3)`,
+		uuid.Must(uuid.NewV7()), discordAcct, clk.Now())
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `INSERT INTO identity.characters (id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at) VALUES ($1, $2, 'DC01', '迪斯', 0, 10, true, $3, $3)`,
+		discordChar, discordAcct, clk.Now())
+	require.NoError(t, err)
+
+	st, err = m.GetQuickLoginStatus(ctx, "dc01")
+	require.NoError(t, err)
+	require.Equal(t, identity.QuickLoginStatusDiscordOnly, st.Status)
+
+	// 已軟刪除角色不揭露刪除狀態，仍回傳原本的狀態
+	_, err = pool.Exec(ctx, `UPDATE identity.characters SET deleted_at = $2 WHERE id = $1`, reg.Character.ID, clk.Now())
+	require.NoError(t, err)
+	st, err = m.GetQuickLoginStatus(ctx, "pin1")
+	require.NoError(t, err)
+	require.Equal(t, identity.QuickLoginStatusRequiresPIN, st.Status)
+
+	// 不合法代碼
+	_, err = m.GetQuickLoginStatus(ctx, "BAD-CODE")
+	testkit.RequireCode(t, err, identity.ErrCodeInvalid.Code)
+}
+
+func TestQuickLogin_RegisterCreatesMemberAndSession(t *testing.T) {
+	m, pool, clk, _, _ := newQuickLoginModule(t)
+	ctx := context.Background()
+
+	res, err := m.QuickLogin(ctx, principal.Principal{}, quickRegisterInput("  hero1  ", "1234", "  小勇  "))
+
+	require.NoError(t, err)
+	require.Equal(t, principal.KindMember, res.Kind)
+	require.False(t, res.IsAdmin)
+	require.Equal(t, "HERO1", res.Character.Code)
+	require.Equal(t, "小勇", res.Character.Name)
+	require.Nil(t, res.GuestMerge)
+	require.Equal(t, clk.Now().Add(30*24*time.Hour), res.ExpiresAt)
+	require.Equal(t, clk.Now().Add(90*24*time.Hour), res.AbsoluteExpiresAt)
+	require.Equal(t, 90*24*time.Hour, res.CookieMaxAge)
+	require.NotEmpty(t, res.Token)
+
+	var kind string
+	var pinHash string
+	var upgradedAt *time.Time
+	require.NoError(t, pool.QueryRow(ctx, `SELECT kind, pin_hash, upgraded_at FROM identity.accounts WHERE id = $1`, res.AccountID).Scan(&kind, &pinHash, &upgradedAt))
+	require.Equal(t, "MEMBER", kind)
+	require.Nil(t, upgradedAt)
+	require.NotContains(t, pinHash, "1234")
+	ok, err := crypto.VerifyPIN("1234", "test-pin-pepper", pinHash)
+	require.NoError(t, err)
+	require.True(t, ok)
+
+	var dbCode string
+	var isPrimary bool
+	require.NoError(t, pool.QueryRow(ctx, `SELECT code, is_primary FROM identity.characters WHERE id = $1`, res.Character.ID).Scan(&dbCode, &isPrimary))
+	require.Equal(t, "HERO1", dbCode)
+	require.True(t, isPrimary)
+
+	// 缺資料與未知職業不寫入任何資料
+	_, err = m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: "NEW2", PIN: "1234"})
+	testkit.RequireCode(t, err, identity.ErrProfileInvalid.Code)
+
+	badJob := quickRegisterInput("NEW3", "1234", "阿明")
+	badJobID := int16(101)
+	badJob.JobClassID = &badJobID
+	_, err = m.QuickLogin(ctx, principal.Principal{}, badJob)
+	testkit.RequireCode(t, err, identity.ErrProfileInvalid.Code)
+	require.Equal(t, 1, count(t, pool, "accounts"))
+}
+
+func TestQuickLogin_UpgradesGuestInPlaceAndRotatesSession(t *testing.T) {
+	m, pool, clk, b, _ := newQuickLoginModule(t)
+	ctx := context.Background()
+
+	g := newGuest(t, m)
+	gp, err := m.Resolve(ctx, g.Token)
+	require.NoError(t, err)
+	clk.Advance(time.Hour)
+
+	in := quickRegisterInput("upg01", "5678", "升級後")
+	res, err := m.QuickLogin(ctx, gp, in)
+
+	require.NoError(t, err)
+	require.Equal(t, g.AccountID, res.AccountID, "原地升級沿用原帳號 ID")
+	require.Equal(t, g.CharacterID, res.Character.ID, "原地升級沿用訪客角色 ID")
+	require.Equal(t, "UPG01", res.Character.Code)
+	require.Equal(t, "升級後", res.Character.Name)
+	require.Equal(t, int16(112), res.Character.JobClassID)
+	require.Equal(t, int16(120), res.Character.Level)
+	require.Nil(t, res.GuestMerge)
+	require.NotEqual(t, g.Token, res.Token)
+
+	var kind string
+	var upgradedAt *time.Time
+	require.NoError(t, pool.QueryRow(ctx, `SELECT kind, upgraded_at FROM identity.accounts WHERE id = $1`, g.AccountID).Scan(&kind, &upgradedAt))
+	require.Equal(t, "MEMBER", kind)
+	require.NotNil(t, upgradedAt)
+	require.True(t, clk.Now().Equal(*upgradedAt))
+
+	// 舊訪客 session 必須立即撤銷並廣播，防止 session fixation
+	require.Equal(t, []uuid.UUID{gp.SessionID}, b.sessions())
+	oldP, err := m.Resolve(ctx, g.Token)
+	require.NoError(t, err)
+	require.True(t, oldP.IsAnonymous(), "舊訪客 token 立即失效")
+
+	newP, err := m.Resolve(ctx, res.Token)
+	require.NoError(t, err)
+	require.True(t, newP.IsMember())
+	require.Equal(t, g.AccountID, newP.AccountID)
+	require.Equal(t, g.CharacterID, newP.CharacterID)
+
+	// 若以已撤銷的舊 Principal（模擬快取滯後）再次升級，應回傳 401 且不得建立新帳號
+	_, err = m.QuickLogin(ctx, gp, quickRegisterInput("upg02", "5678", "重試"))
+	testkit.RequireCode(t, err, apperr.CodeAccessSessionRequired)
+	require.Equal(t, 1, count(t, pool, "accounts"))
+}
+
+func TestQuickLogin_LoginSecondaryCharacterAndSwitchAccount(t *testing.T) {
+	m, pool, clk, b, _ := newQuickLoginModule(t)
+	ctx := context.Background()
+
+	// 會員 A 有主角色 HERO1 與副角色 HERO2
+	memberA := registerMember(t, m, "HERO1", "1111", "主角色")
+	subCharID := uuid.Must(uuid.NewV7())
+	_, err := pool.Exec(ctx, `
+		INSERT INTO identity.characters (id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at)
+		VALUES ($1, $2, 'HERO2', '副角色', 0, 50, false, $3, $3)`,
+		subCharID, memberA.AccountID, clk.Now())
+	require.NoError(t, err)
+
+	// 以副角色代碼登入：目前角色為 HERO2，帳號主角色仍為 HERO1
+	loginA, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{
+		Code: " hero2 ", PIN: "1111", IP: netip.MustParseAddr("203.0.113.11"),
+	})
+	require.NoError(t, err)
+	require.Equal(t, memberA.AccountID, loginA.AccountID)
+	require.Equal(t, subCharID, loginA.Character.ID)
+	require.Equal(t, "HERO2", loginA.Character.Code)
+
+	var primaryCode string
+	require.NoError(t, pool.QueryRow(ctx, `SELECT code FROM identity.characters WHERE account_id = $1 AND is_primary = true`, memberA.AccountID).Scan(&primaryCode))
+	require.Equal(t, "HERO1", primaryCode, "登入副角色不得改變主角色")
+
+	// 會員 B 登入並切換到會員 A：撤銷會員 B 的目前 session、不合併資料
+	memberB := registerMember(t, m, "MEMB1", "2222", "會員B")
+	pB, err := m.Resolve(ctx, memberB.Token)
+	require.NoError(t, err)
+
+	switched, err := m.QuickLogin(ctx, pB, identity.QuickLoginInput{
+		Code: "HERO1", PIN: "1111", IP: netip.MustParseAddr("203.0.113.12"),
+	})
+	require.NoError(t, err)
+	require.Equal(t, memberA.AccountID, switched.AccountID)
+	require.Nil(t, switched.GuestMerge, "會員切換帳號不走訪客合併")
+	require.Contains(t, b.sessions(), pB.SessionID)
+
+	resolvedB, err := m.Resolve(ctx, memberB.Token)
+	require.NoError(t, err)
+	require.True(t, resolvedB.IsAnonymous(), "舊會員 session 已撤銷")
+	require.Equal(t, 2, count(t, pool, "accounts"), "兩個會員帳號都保留")
+}
+
+func TestQuickLogin_MergesGuestOnExistingAccountLogin(t *testing.T) {
+	m, pool, _, b, _ := newQuickLoginModule(t)
+	ctx := context.Background()
+
+	member := registerMember(t, m, "TARGET1", "9999", "目標")
+	g := newGuest(t, m)
+	gp, err := m.Resolve(ctx, g.Token)
+	require.NoError(t, err)
+
+	res, err := m.QuickLogin(ctx, gp, identity.QuickLoginInput{
+		Code: "target1", PIN: "9999", IP: netip.MustParseAddr("203.0.113.13"),
+	})
+
+	require.NoError(t, err)
+	require.Equal(t, member.AccountID, res.AccountID)
+	require.NotNil(t, res.GuestMerge)
+	require.Empty(t, res.GuestMerge.Claimed)
+	require.Empty(t, res.GuestMerge.Skipped)
+	require.Empty(t, res.GuestMerge.Warnings)
+
+	var exists int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM identity.accounts WHERE id = $1`, g.AccountID).Scan(&exists))
+	require.Zero(t, exists, "訪客帳號已刪除")
+	require.Contains(t, b.sessions(), gp.SessionID)
+	oldGuest, err := m.Resolve(ctx, g.Token)
+	require.NoError(t, err)
+	require.True(t, oldGuest.IsAnonymous())
+}
+
+func TestQuickLogin_DiscordOnlyAndSoftDeletedCharacter(t *testing.T) {
+	m, pool, clk, _, _ := newQuickLoginModule(t)
+	ctx := context.Background()
+
+	// 僅 Discord 帳號
+	dcAcct := uuid.Must(uuid.NewV7())
+	_, err := pool.Exec(ctx, `INSERT INTO identity.accounts (id, kind, created_at) VALUES ($1, 'MEMBER', $2)`, dcAcct, clk.Now())
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `INSERT INTO identity.characters (id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at) VALUES ($1, $2, 'DC99', '迪斯', 0, 10, true, $3, $3)`,
+		uuid.Must(uuid.NewV7()), dcAcct, clk.Now())
+	require.NoError(t, err)
+
+	_, err = m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{
+		Code: "DC99", PIN: "1234", IP: netip.MustParseAddr("203.0.113.14"),
+	})
+	testkit.RequireCode(t, err, identity.ErrDiscordOnly.Code)
+
+	// 軟刪除角色：先錯 PIN 仍走驗證失敗，PIN 正確才回 IDENTITY_CHARACTER_UNAVAILABLE
+	reg := registerMember(t, m, "DEL1", "4321", "待刪")
+	_, err = pool.Exec(ctx, `UPDATE identity.characters SET deleted_at = $2 WHERE id = $1`, reg.Character.ID, clk.Now())
+	require.NoError(t, err)
+
+	_, err = m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{
+		Code: "DEL1", PIN: "0000", IP: netip.MustParseAddr("203.0.113.14"),
+	})
+	testkit.RequireCode(t, err, identity.ErrInvalidCredentials.Code)
+	require.Equal(t, 1, count(t, pool, "sessions"), "錯 PIN 不得寫入新 session")
+
+	_, err = m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{
+		Code: "DEL1", PIN: "4321", IP: netip.MustParseAddr("203.0.113.14"),
+	})
+	testkit.RequireCode(t, err, identity.ErrCharacterUnavailable.Code)
+}
+
+func TestQuickLogin_BanChecksAndSessionRevocation(t *testing.T) {
+	m, pool, clk, b, _ := newQuickLoginModule(t)
+	ctx := context.Background()
+
+	reg := registerMember(t, m, "BAN1", "1234", "受測")
+	_, err := pool.Exec(ctx, `INSERT INTO identity.auth_identities (id, account_id, provider, subject, created_at) VALUES ($1, $2, 'DISCORD', 'dc-ban-1', $3)`,
+		uuid.Must(uuid.NewV7()), reg.AccountID, clk.Now())
+	require.NoError(t, err)
+	banID := uuid.Must(uuid.NewV7())
+	until := clk.Now().Add(time.Hour)
+	_, err = pool.Exec(ctx, `INSERT INTO identity.bans (id, provider, subject, reason, banned_until, created_at) VALUES ($1, 'DISCORD', 'dc-ban-1', '違規', $2, $3)`,
+		banID, &until, clk.Now())
+	require.NoError(t, err)
+
+	// 訪客帶著被封禁帳號的密碼登入：被拒絕、撤銷目標所有 session，但不得刪除訪客帳號
+	g := newGuest(t, m)
+	gp, err := m.Resolve(ctx, g.Token)
+	require.NoError(t, err)
+
+	_, err = m.QuickLogin(ctx, gp, identity.QuickLoginInput{
+		Code: "BAN1", PIN: "1234", IP: netip.MustParseAddr("203.0.113.15"),
+	})
+	testkit.RequireCode(t, err, identity.ErrAccountBanned.Code)
+
+	existingResolved, err := m.Resolve(ctx, reg.Token)
+	require.NoError(t, err)
+	require.True(t, existingResolved.IsAnonymous(), "命中封禁後原帳號的 session 必須被撤銷")
+	require.NotEmpty(t, b.sessions())
+
+	var guestCount int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM identity.accounts WHERE id = $1`, g.AccountID).Scan(&guestCount))
+	require.Equal(t, 1, guestCount, "被封禁拒絕時不得刪除訪客帳號")
+
+	// 封禁過期後允許登入
+	clk.Advance(time.Hour + time.Second)
+	okRes, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{
+		Code: "BAN1", PIN: "1234", IP: netip.MustParseAddr("203.0.113.15"),
+	})
+	require.NoError(t, err)
+	require.Equal(t, reg.AccountID, okRes.AccountID)
+
+	// 永久封禁，解除（lifted_at）後也允許登入
+	permBanID := uuid.Must(uuid.NewV7())
+	_, err = pool.Exec(ctx, `INSERT INTO identity.bans (id, provider, subject, reason, created_at) VALUES ($1, 'DISCORD', 'dc-ban-1', '永久', $2)`,
+		permBanID, clk.Now())
+	require.NoError(t, err)
+	_, err = m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{
+		Code: "BAN1", PIN: "1234", IP: netip.MustParseAddr("203.0.113.15"),
+	})
+	testkit.RequireCode(t, err, identity.ErrAccountBanned.Code)
+
+	_, err = pool.Exec(ctx, `UPDATE identity.bans SET lifted_at = $2 WHERE id = $1`, permBanID, clk.Now())
+	require.NoError(t, err)
+	_, err = m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{
+		Code: "BAN1", PIN: "1234", IP: netip.MustParseAddr("203.0.113.15"),
+	})
+	require.NoError(t, err)
+}
+
+func TestQuickLogin_PINThrottlingThreeLayers(t *testing.T) {
+	m, _, clk, _, obs := newQuickLoginModule(t)
+	ctx := context.Background()
+
+	target := registerMember(t, m, "VICTIM1", "7777", "本人")
+	otherAcct := registerMember(t, m, "OTHER1", "8888", "其他")
+	attackerIP := netip.MustParseAddr("2001:db8:abcd:0001:0000::1")
+	attackerSame64 := netip.MustParseAddr("2001:db8:abcd:0001:ffff::9")
+	victimIP := netip.MustParseAddr("203.0.113.99")
+
+	// 來源×帳號：前 4 次失敗（穿插大小寫與空白、同一 /64 不同尾碼）回 INVALID_CREDENTIALS，第 5 次觸發鎖定
+	for i := range 4 {
+		code := "victim1"
+		if i%2 == 1 {
+			code = "  VICTIM1  "
+		}
+		ip := attackerIP
+		if i == 2 {
+			ip = attackerSame64
+		}
+		_, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: code, PIN: "0000", IP: ip})
+		testkit.RequireCode(t, err, identity.ErrInvalidCredentials.Code)
+	}
+	_, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: "VICTIM1", PIN: "0000", IP: attackerSame64})
+	testkit.RequireCode(t, err, identity.ErrTooManyAttempts.Code)
+	ae, ok := apperr.As(err)
+	require.True(t, ok)
+	require.Equal(t, 15*time.Minute, ae.RetryAfter)
+
+	// 已被鎖後就算送對 PIN 也會被擋下（且不會額外增加 pinFailures）
+	_, err = m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: "VICTIM1", PIN: "7777", IP: attackerIP})
+	testkit.RequireCode(t, err, identity.ErrTooManyAttempts.Code)
+
+	// 本人從另一個 IP 仍可正常登入
+	res, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: "VICTIM1", PIN: "7777", IP: victimIP})
+	require.NoError(t, err)
+	require.Equal(t, target.AccountID, res.AccountID)
+
+	// 來源層：過 15 分鐘後 src_acct 解鎖；在 1 小時內再對其他帳號與本人噴灑
+	// 先對 OTHER1 錯 4 次 → 成功登入一次（只清除 OTHER1 的 src_acct，不清除 src），累計 src 失敗 5+4=9 次
+	clk.Advance(16 * time.Minute)
+	for range 4 {
+		_, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: "OTHER1", PIN: "0000", IP: attackerIP})
+		testkit.RequireCode(t, err, identity.ErrInvalidCredentials.Code)
+	}
+	res2, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: "OTHER1", PIN: "8888", IP: attackerIP})
+	require.NoError(t, err)
+	require.Equal(t, otherAcct.AccountID, res2.AccountID)
+
+	// 接著再對另外三個帳號各錯 3～4 次，累積到達 src 層第 20 次失敗時直接觸發來源鎖定 1 小時
+	extra1 := registerMember(t, m, "SPRAY1", "1111", "一")
+	extra2 := registerMember(t, m, "SPRAY2", "1111", "二")
+	extra3 := registerMember(t, m, "SPRAY3", "1111", "三")
+	codes := []string{
+		extra1.Character.Code, extra1.Character.Code, extra1.Character.Code, extra1.Character.Code,
+		extra2.Character.Code, extra2.Character.Code, extra2.Character.Code, extra2.Character.Code,
+		extra3.Character.Code, extra3.Character.Code,
+	}
+	for _, c := range codes {
+		_, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: c, PIN: "0000", IP: attackerIP})
+		testkit.RequireCode(t, err, identity.ErrInvalidCredentials.Code)
+	}
+	// 5(VICTIM1) + 4(OTHER1) + 10(SPRAY1..3) = 19；第 20 次應鎖定來源 1 小時
+	_, err = m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: "SPRAY3", PIN: "0000", IP: attackerIP})
+	testkit.RequireCode(t, err, identity.ErrTooManyAttempts.Code)
+	ae, _ = apperr.As(err)
+	require.Equal(t, time.Hour, ae.RetryAfter)
+
+	// 全站警戒：用不同 IP 累積超過 100 次失敗後進入 30 分鐘警戒，之後新 IP 對帳號第 2 次失敗即鎖定
+	clk.Advance(2 * time.Hour)
+	for i := range 101 {
+		ip := netip.MustParseAddr(fmt.Sprintf("198.51.100.%d", (i%200)+1))
+		_, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: "VICTIM1", PIN: "0000", IP: ip})
+		require.Error(t, err)
+	}
+	freshAttacker := netip.MustParseAddr("192.0.2.55")
+	_, err = m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: "VICTIM1", PIN: "0000", IP: freshAttacker})
+	testkit.RequireCode(t, err, identity.ErrInvalidCredentials.Code)
+	_, err = m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: "VICTIM1", PIN: "0000", IP: freshAttacker})
+	testkit.RequireCode(t, err, identity.ErrTooManyAttempts.Code)
+
+	failures, throttled := obs.stats()
+	require.Positive(t, failures)
+	require.Contains(t, throttled, "source_account")
+	require.Contains(t, throttled, "source")
+}
+
+func TestQuickLogin_ConcurrentCodeRegistrationAndGuestUpgrade(t *testing.T) {
+	m, pool, _, _, _ := newQuickLoginModule(t)
+	ctx := context.Background()
+
+	// 10 個並發註冊同一個角色代碼、PIN 各不相同：只建立一個帳號。
+	// 交易前就查到代碼的請求會走登入，因 PIN 不同被拒絕；其餘撞號回 IDENTITY_CODE_TAKEN。
+	const n = 10
+	errs := testkit.RunConcurrently(n, func(i int) error {
+		in := quickRegisterInput("RACE1", fmt.Sprintf("12%02d", i), fmt.Sprintf("玩家%d", i))
+		in.IP = netip.MustParseAddr(fmt.Sprintf("198.51.100.%d", i+1))
+		_, err := m.QuickLogin(ctx, principal.Principal{}, in)
+		return err
+	})
+	var okCount int
+	for _, err := range errs {
+		if err == nil {
+			okCount++
+			continue
+		}
+		require.Contains(t, []string{identity.ErrCodeTaken.Code, identity.ErrInvalidCredentials.Code}, apperr.CodeOf(err))
+	}
+	require.Equal(t, 1, okCount)
+	require.Equal(t, 1, count(t, pool, "accounts"))
+
+	// 5 個並發以同一個訪客 session 升級：恰好 1 個成功，且不會多建立新帳號
+	g := newGuest(t, m)
+	gp, err := m.Resolve(ctx, g.Token)
+	require.NoError(t, err)
+	upErrs := testkit.RunConcurrently(5, func(i int) error {
+		_, err := m.QuickLogin(ctx, gp, quickRegisterInput(fmt.Sprintf("UPG%d", i), "1234", "同時升級"))
+		return err
+	})
+	var upOK, upRejected int
+	for _, err := range upErrs {
+		if err == nil {
+			upOK++
+			continue
+		}
+		testkit.RequireCode(t, err, apperr.CodeAccessSessionRequired)
+		upRejected++
+	}
+	require.Equal(t, 1, upOK)
+	require.Equal(t, 4, upRejected)
+	require.Equal(t, 2, count(t, pool, "accounts"), "只有原註冊帳號與原訪客升級後的帳號")
+}
+
+// beforeTxRunner 在第一個寫入交易開始前執行 before，用來固定「預查之後、交易之前」的時序。
+type beforeTxRunner struct {
+	db.TxRunner
+	before func()
+}
+
+func (r *beforeTxRunner) Run(ctx context.Context, fn db.TxFunc) error {
+	if f := r.before; f != nil {
+		r.before = nil
+		f()
+	}
+	return r.TxRunner.Run(ctx, fn)
+}
+
+func TestQuickLogin_CodeTakenWhenRegisteredBetweenPrecheckAndTx(t *testing.T) {
+	m, pool, clk, _, _ := newQuickLoginModule(t)
+	ctx := context.Background()
+	runner := &beforeTxRunner{TxRunner: db.NewRunner(pool, db.Hooks{})}
+	late := identity.New(identity.Deps{
+		Pool: pool, Tx: runner, Clock: clk, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Sessions: &recordingBroadcaster{}, PINPepper: "test-pin-pepper",
+	})
+	g := newGuest(t, m)
+	gp, err := late.Resolve(ctx, g.Token)
+	require.NoError(t, err)
+	// PIN 相同也不能登入別人剛註冊的帳號
+	runner.before = func() { registerMember(t, m, "SAME1", "1234", "先到") }
+
+	_, err = late.QuickLogin(ctx, gp, quickRegisterInput("SAME1", "1234", "後到"))
+
+	testkit.RequireCode(t, err, identity.ErrCodeTaken.Code)
+	require.Equal(t, 2, count(t, pool, "accounts"), "訪客帳號保留")
+	require.Equal(t, 2, count(t, pool, "sessions"), "只有訪客與先到者的 session")
+	still, err := m.Resolve(ctx, g.Token)
+	require.NoError(t, err)
+	require.True(t, still.IsGuest())
+}
+
+func TestQuickLogin_UpgradeCollisionKeepsGuestAndExpiredGuestGetsNewAccount(t *testing.T) {
+	m, pool, clk, _, _ := newQuickLoginModule(t)
+	ctx := context.Background()
+	g := newGuest(t, m)
+	gp, err := m.Resolve(ctx, g.Token)
+	require.NoError(t, err)
+
+	badJob := quickRegisterInput("BADJOB", "1234", "阿明")
+	badJobID := int16(101)
+	badJob.JobClassID = &badJobID
+	_, err = m.QuickLogin(ctx, gp, badJob)
+	testkit.RequireCode(t, err, identity.ErrProfileInvalid.Code)
+	var kind string
+	require.NoError(t, pool.QueryRow(ctx, `SELECT kind FROM identity.accounts WHERE id = $1`, g.AccountID).Scan(&kind))
+	require.Equal(t, "GUEST", kind, "升級失敗時訪客保持原狀")
+	still, err := m.Resolve(ctx, g.Token)
+	require.NoError(t, err)
+	require.True(t, still.IsGuest())
+
+	_, err = pool.Exec(ctx, `UPDATE identity.accounts SET guest_expired_at = $2 WHERE id = $1`, g.AccountID, clk.Now())
+	require.NoError(t, err)
+	res, err := m.QuickLogin(ctx, gp, quickRegisterInput("FRESH1", "1234", "新帳號"))
+	require.NoError(t, err)
+	require.NotEqual(t, g.AccountID, res.AccountID, "已過期訪客不原地升級")
+	require.NoError(t, pool.QueryRow(ctx, `SELECT kind FROM identity.accounts WHERE id = $1`, g.AccountID).Scan(&kind))
+	require.Equal(t, "GUEST", kind)
+}

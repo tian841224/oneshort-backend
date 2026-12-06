@@ -105,7 +105,7 @@ func From(ctx context.Context) Principal
 | `chat_party`／`chat_guild` | 每秒 1，可突發 5（帳號） | 隊伍、公會聊天（同上） |
 | `ws_anonymous` | 同一 IP 同時 50 條連線 | 沒有 session 的 WebSocket 連線（gateway 在 upgrade 前檢查；這是同時連線數，不是速率） |
 
-- PIN 錯誤節流**不**用這套（要耐 Redis 清空），存在 `identity.auth_throttles`，依來源 IP 與全站失敗次數節流、不鎖本人，規則見 [design/02 §4.2](../design/02-identity-and-session.md#pin-錯誤節流刻意變更-c482026-12-02-tian-確認)。
+- PIN 錯誤節流獨立於 HTTP 限流類別表之外，由 `internal/identity` 以 Redis Lua + TTL（出錯時退回單機記憶體）實作，依來源 IP 與全站失敗次數節流、不鎖本人，規則見 [design/02 §4.2](../design/02-identity-and-session.md#pin-錯誤節流刻意變更-c482026-12-02-tian-確認) 與 [ADR-DRAFT-15](../adr/ADR-DRAFT-15-redis-pin-throttling.md)。
 - 類別由路由在程式碼宣告（`httpx.Route.RateLimit`，值是 `ratelimit.Class`）；沒有宣告的 GET、HEAD 用 `query`，其他方法用 `write`。`httpx.Mount` 遇到不在表中的類別時啟動失敗。中介層在存取等級檢查之後、handler 之前套用，超過限制回 429 `REQUEST_RATE_LIMITED` 並附 `Retry-After`（秒，無條件進位）。
 - 實作（2026-12-03，roadmap 1.1）：Redis Lua 腳本一次判斷一個類別的所有規則，全部通過才扣額度（被擋的請求不消耗額度）；key 是 `rl:{<類別>:<對象>}:<規則序號>`，額度回滿時自動過期。時間來自注入的 clock，不用 Redis 的 `TIME`。Redis 出錯後 5 秒內直接用記憶體計算，不再等 Redis 逾時；切換與恢復各寫一次 log。`party_password`、`chat_*`、`ws_anonymous` 隨各自的階段加入。
 
@@ -113,7 +113,7 @@ func From(ctx context.Context) Principal
 
 | 機密 | 來源 | 用途 |
 |---|---|---|
-| `PIN_PEPPER` | 環境變數／secret manager | PIN bcrypt pepper（與舊系統相同以便搬遷） |
+| `PIN_PEPPER` | 環境變數／secret manager | PIN HMAC-SHA256 + bcrypt 的伺服器端 pepper |
 | `PARTY_PASSWORD_KEYS` | 同上，`<keyId>:<base64>` 逗號分隔，第一把用於加密 | 隊伍密碼 AES-GCM；支援輪替 |
 | `DISCORD_CLIENT_SECRET` | 同上 | OAuth |
 | `TELEGRAM_BOT_TOKEN`、`TELEGRAM_WEBHOOK_SECRET` | 同上 | Telegram |

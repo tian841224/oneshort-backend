@@ -350,3 +350,49 @@
 - 未完成／已知限制：格式正確的隨機 token 打已存在的路由仍會在限流前查一次唯一索引（design/02 §3）。
 - 做了哪些小型決定（已寫進文件）：處理順序寫進 framework/07 §6 與 design/01 §7。
 - 下一步：開 1.4 的 PR（含 catalog 列舉、CORS、本項三個額外 commit），之後進行 1.5 快速登入。
+
+## 2026-12-06 — 1.5 快速登入
+
+- **分支／PR**：`feat/1.5-quick-login` → `develop`，尚未開 PR。
+- **完成**：
+  - 平台元件：`platform/apperr` 新增 `RateLimited`、`RetryAfter`／`WithRetryAfter`；`platform/httpx` 由 `ErrorWriter` 統一輸出 `Retry-After`，並修正 `SetSessionCookie` 覆寫同一回應先前延展的 `oneshort_session` cookie 避免重複 `Set-Cookie`；`platform/crypto` 新增 `HashPIN`／`VerifyPIN`（`HMAC-SHA256(pepper, pin)` 轉 base64url 後接 `bcrypt`）；`platform/config` 新增必填 `PIN_PEPPER`（僅限完整服務 `Config`）與遮蔽輸出；`platform/observability` 新增 `identity_pin_failures_total` 與 `identity_pin_throttled_total{layer}`。
+  - `internal/identity` 與 `db/queries/identity/quick_login.sql`：實作 `NormalizeCode`、`validatePIN`、`GetQuickLoginStatus`（`GET /api/v3/auth/quick-login/status`）與單一交易寫入用例 `QuickLogin`（`POST /api/v3/auth/quick-login`），涵蓋註冊、訪客原地升級（覆蓋資料、補代碼、撤銷舊訪客 session 防 session fixation）、登入／切換帳號、訪客合併（先刪除訪客帳號與撤銷訪客 session）、封禁檢查（命中時撤銷該帳號全部 session 並留存安全 warn log），以及 `auth_throttles` 三層 PIN 錯誤節流（`src_acct`、`src`、`global` 警戒）。
+  - 補齊平台與 `identity` 單元測試（PIN 雜湊、正規化、policy、三層節流純函式）、整合測試（`internal/identity/quick_login_integration_test.go`）與 HTTP 端到端測試（`internal/app/identity_integration_test.go`）；同步更新 `design/02`、`design/08`、`framework/07`、`09`、`14`、`.env.example` 與 `roadmap`。
+  - **影響前端契約**：新增 `GET /api/v3/auth/quick-login/status?code=`（200 `{code, status}`，其中 `status` 為 `AVAILABLE`｜`REQUIRES_PIN`｜`DISCORD_ONLY`）與 `POST /api/v3/auth/quick-login`（request `{code, pin, name?, job_class_id?, level?}`；200 `{account{id,kind,is_admin}, character{id,code,name,job_class_id,level}, guest_merge: null | {claimed,skipped,warnings}}`、設定 90 天會員 session cookie 與 `X-Oneshort-Session: changed`；錯誤碼 `IDENTITY_CODE_INVALID`、`IDENTITY_PIN_INVALID`、`IDENTITY_PROFILE_INVALID`、`IDENTITY_CODE_TAKEN`、`IDENTITY_DISCORD_ONLY`、`IDENTITY_INVALID_CREDENTIALS`、`IDENTITY_TOO_MANY_ATTEMPTS`、`IDENTITY_ACCOUNT_BANNED`、`IDENTITY_CHARACTER_UNAVAILABLE`）。
+- **測試結果**：`go test -count=1 ./...` 單元測試全數通過、`go test -run=^$ -tags integration ./...` 與 `go vet -tags integration ./...` 編譯／檢查通過、`go run ./scripts/archcheck` 通過、`go build ./cmd/oneshort` 通過；`golangci-lint`（v2.15.0，以 `GOTOOLCHAIN=go1.27.4` 執行）除 Windows CRLF 既有檔 `1:1` 格式差異外 0 項程式碼 lint 問題，新增檔案通過 `gofumpt -d`。本機未啟動 Docker／PostgreSQL／Redis（且 `CGO_ENABLED=0`），實際資料庫與 Redis 整合測試（含 `-race`）與 `make check` 須於有資料庫／Docker 的本機環境或 CI 補跑。
+- **未完成／已知限制**：
+  - `QuickLogin` 訪客合併目前僅處理 `identity` 本身資料（刪除訪客帳號與撤銷 session，`guest_merge` 回傳空陣列）；`party`、`messaging`、`moderation` 的合併鉤子於對應階段補上。
+  - Windows 本機無 `make`、Docker Desktop 未啟動，整合測試尚未實跑。
+- **做了哪些小型決定（已寫進文件）**：
+  - 2026-12-06 Tian 確認：PIN 雜湊不需沿用舊系統格式（改採 `HMAC-SHA256(PIN_PEPPER, pin)` + `bcrypt`）；`/auth/quick-login/status` 的 `status` 採全大寫（`AVAILABLE`／`REQUIRES_PIN`／`DISCORD_ONLY`），且不揭露角色是否已軟刪除，實際登入驗證 PIN 通過後才回 `IDENTITY_CHARACTER_UNAVAILABLE`（design/02 §4.2、design/08 §2）。
+- **下一步**：開 1.5 的 PR（CI 驗證整合測試與 `-race`），之後進行 1.6 角色（`/me/characters`、`PATCH /me/session`、`PUT /me/pin`）。
+
+## 2026-12-06 — 將 PIN 錯誤節流改為 Redis（ADR-DRAFT-15）
+
+- **分支／PR**：`feat/1.5-quick-login` → `develop`（加在 1.5 的獨立 commit），尚未開 PR。
+- **完成**：
+  - 依 Tian 決定，將快速登入三層 PIN 錯誤節流由 PostgreSQL `identity.auth_throttles` 改為 Redis Lua + TTL（Redis 不可用時退回單機記憶體），並將設計取捨記錄為 [ADR-DRAFT-15](../adr/ADR-DRAFT-15-redis-pin-throttling.md)。
+  - 新增 migration `20261206030000_drop_identity_auth_throttles.sql` 移除 `identity.auth_throttles`（附完整 Up／Down），更新 `db/migrations/identity_integration_test.go` 與 `db/queries/identity/quick_login.sql` 並重跑 `sqlc generate`。
+  - 重寫 `internal/identity/throttle.go`（`pinThrottle`：Redis `MGET`／`pinFailureScript` Lua／`DEL`，失敗退回單機記憶體並定期清理）；更新 `identity.go`、`wiring.go` 與 `quick_login.go`（節流檢查與 PIN 驗證移到交易外，錯誤嘗試不開資料庫寫入交易；交易內僅在並發變更 PIN 時重驗）。
+  - 補齊 `throttle_test.go` 單機記憶體測試與 `throttle_integration_test.go`（Redis TTL、成功只清除 `src_acct`、清空僅重置計數、Redis 斷線退回記憶體、多實例並發）；同步更新 `design/02`、`framework/06`、`07`、`12`、`14`、`adr/README.md` 與 `ratelimit.go` 註解。
+- **測試結果**：`go test -count=1 ./...` 單元測試全數通過、`go test -run=^$ -tags integration ./...` 與 `go vet -tags integration ./...` 通過、`go run ./scripts/archcheck` 通過、`go build ./cmd/oneshort` 通過；`golangci-lint`（v2.15.0，以 `GOTOOLCHAIN=go1.27.4` 執行）除 Windows CRLF 既有檔 `1:1` 格式差異外 0 項程式碼 lint 問題，異動與新增檔案通過 `gofumpt -d`。本機未啟動 Docker／PostgreSQL／Redis（且 `CGO_ENABLED=0`），實際資料庫與 Redis 整合測試（含 `-race`）須於有服務環境或 CI 補跑。
+- **未完成／已知限制**：本機未啟動 Docker／PostgreSQL／Redis（且 `CGO_ENABLED=0`），整合測試與 `-race` 須於有資料庫／Redis 的本機環境或 CI 補跑。
+- **做了哪些小型決定（已寫進文件）**：Redis key 前綴採 `pin_throttle:`（`src:`、`src_acct:`、`global`），以注入的 `clock.Now().UnixMilli()` 計算 TTL 與鎖定到期，不使用 Redis `TIME`（ADR-DRAFT-15、design/02 §4.2）。
+- **下一步**：開 1.5 的 PR，之後進行 1.6 角色。
+
+## 2026-12-06 — 1.5 快速登入：code review 與資安審查修正
+
+- **分支／PR**：`feat/1.5-quick-login` → `develop`，與 1.5 同一個 PR。
+- **完成**：
+  - 修正封禁帳號登入回 200 空結果（變數遮蔽）。
+  - PIN 節流改為驗證前預扣、通過後退回；記憶體鎖定優先於 Redis；註冊撞號回 `IDENTITY_CODE_TAKEN`；PIN 雜湊與角色資料檢查移到交易外。
+  - `Deps.PINThrottlePrefix` 讓整合測試隔離節流 key；移除未使用的 `GuestMergeReason` 常數、`newProfile`、`throttleIPKey`（改用 `httpx.ClientKey`）。
+  - 同步 `design/01`、`design/02` §4.2、ADR-DRAFT-15、`framework/10`（補 `PIN_PEPPER`）。
+- **測試結果**：本機首次以 Docker 的 PostgreSQL、Redis 實跑整合測試。完整 `go test -tags integration ./...` 最後三輪只有 `TestSecurityHeadersOnEveryResponse` 失敗（本機 AdGuard 改寫 CSP 標頭，修正前就失敗，這次不處理）。其後只改測試檔尾空行與文件，依 Tian 指示不再跑 Redis 測試，重跑單元測試與不需 Redis 的整合測試通過。`archcheck`、golangci-lint v2.15.0（LF 副本）、`go vet` 通過；`sqlc generate` 只有行尾差異。
+- **未完成／已知限制**：
+  - 複審後追加：退回預扣時比對計數視窗、改用 defer 退回、記憶體鎖測試改為在 Redis 恢復後斷言。這批改動已對真的 Redis 重跑：`PINThrottle` 全部通過，完整整合測試連續三輪只有 `TestSecurityHeadersOnEveryResponse` 失敗。Lua 腳本「換視窗不退回」的分支只有記憶體版有測試，Redis 版沒有測試覆蓋。
+  - `-race` 未跑（本機 `CGO_ENABLED=0`）。
+  - `platform/ratelimit`、`platform/realtime` 在本機並行跑完整測試時曾數輪連 Redis 逾時（依序跑與最後三輪通過），原因未確認。
+  - 合併到 `demo` 前要先在 Render 設定 `PIN_PEPPER`。
+- **做了哪些小型決定（已寫進文件）**：預扣與退回規則（design/02 §4.2、ADR-DRAFT-15）。
+- **下一步**：確認 CI（含 `-race`）後開 1.5 的 PR。

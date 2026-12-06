@@ -44,7 +44,7 @@ type GuestSession struct {
 // CreateGuest 建立訪客帳號、主角色與 session。p 是目前的呼叫者，已有 session 時回 ErrAlreadyAuthenticated。
 // 只有交易提交成功才回傳結果；失敗時回傳零值與錯誤。
 func (m *Module) CreateGuest(ctx context.Context, p principal.Principal, in CreateGuestInput) (GuestSession, error) {
-	prof, err := newProfile(in.Name, in.JobClassID, in.Level)
+	prof, err := validateRequiredProfile(&in.Name, &in.JobClassID, &in.Level)
 	if err != nil {
 		return GuestSession{}, err
 	}

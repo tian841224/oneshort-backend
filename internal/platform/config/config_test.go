@@ -19,7 +19,7 @@ const localRedisURL = "redis://:r3dispass@localhost:6379/0"
 // setEnv 先清空相關環境變數，再設定這次測試要用的值（測試結束自動還原）。
 func setEnv(t *testing.T, kv map[string]string) {
 	t.Helper()
-	for _, k := range []string{"APP_ENV", "DB_URL", "REDIS_URL", "METRICS_BEARER_TOKEN"} {
+	for _, k := range []string{"APP_ENV", "DB_URL", "REDIS_URL", "PIN_PEPPER", "METRICS_BEARER_TOKEN"} {
 		t.Setenv(k, "")
 	}
 	for k, v := range kv {
@@ -28,7 +28,7 @@ func setEnv(t *testing.T, kv map[string]string) {
 }
 
 func TestLoad_LocalUsesLocalEnvironment(t *testing.T) {
-	setEnv(t, map[string]string{"APP_ENV": "local", "DB_URL": localDBURL, "REDIS_URL": localRedisURL})
+	setEnv(t, map[string]string{"APP_ENV": "local", "DB_URL": localDBURL, "REDIS_URL": localRedisURL, "PIN_PEPPER": "local-pepper"})
 
 	c, err := config.Load()
 
@@ -44,7 +44,7 @@ func TestLoad_LocalUsesLocalEnvironment(t *testing.T) {
 func TestLoad_EveryEnvironmentIsValid(t *testing.T) {
 	for _, name := range []string{"local", "demo", "production"} {
 		t.Run(name, func(t *testing.T) {
-			setEnv(t, map[string]string{"APP_ENV": name, "DB_URL": localDBURL, "REDIS_URL": localRedisURL, "METRICS_BEARER_TOKEN": "token"})
+			setEnv(t, map[string]string{"APP_ENV": name, "DB_URL": localDBURL, "REDIS_URL": localRedisURL, "PIN_PEPPER": "pepper", "METRICS_BEARER_TOKEN": "token"})
 
 			c, err := config.Load()
 
@@ -57,7 +57,7 @@ func TestLoad_EveryEnvironmentIsValid(t *testing.T) {
 func TestLoad_RejectsUnknownAppEnv(t *testing.T) {
 	for _, name := range []string{"", "staging", "test", "Production"} {
 		t.Run(name, func(t *testing.T) {
-			setEnv(t, map[string]string{"APP_ENV": name, "DB_URL": localDBURL, "REDIS_URL": localRedisURL})
+			setEnv(t, map[string]string{"APP_ENV": name, "DB_URL": localDBURL, "REDIS_URL": localRedisURL, "PIN_PEPPER": "pepper"})
 
 			_, err := config.Load()
 
@@ -67,7 +67,7 @@ func TestLoad_RejectsUnknownAppEnv(t *testing.T) {
 }
 
 func TestLoad_RequiresDBURL(t *testing.T) {
-	setEnv(t, map[string]string{"APP_ENV": "local", "REDIS_URL": localRedisURL})
+	setEnv(t, map[string]string{"APP_ENV": "local", "REDIS_URL": localRedisURL, "PIN_PEPPER": "pepper"})
 
 	_, err := config.Load()
 
@@ -75,7 +75,7 @@ func TestLoad_RequiresDBURL(t *testing.T) {
 }
 
 func TestLoad_RejectsMalformedDBURLWithoutEchoingIt(t *testing.T) {
-	setEnv(t, map[string]string{"APP_ENV": "local", "DB_URL": "mysql://user:hunter2@db/x", "REDIS_URL": localRedisURL})
+	setEnv(t, map[string]string{"APP_ENV": "local", "DB_URL": "mysql://user:hunter2@db/x", "REDIS_URL": localRedisURL, "PIN_PEPPER": "pepper"})
 
 	_, err := config.Load()
 
@@ -84,7 +84,7 @@ func TestLoad_RejectsMalformedDBURLWithoutEchoingIt(t *testing.T) {
 }
 
 func TestLoad_RequiresRedisURL(t *testing.T) {
-	setEnv(t, map[string]string{"APP_ENV": "local", "DB_URL": localDBURL})
+	setEnv(t, map[string]string{"APP_ENV": "local", "DB_URL": localDBURL, "PIN_PEPPER": "pepper"})
 
 	_, err := config.Load()
 
@@ -94,7 +94,7 @@ func TestLoad_RequiresRedisURL(t *testing.T) {
 func TestLoad_RejectsMalformedRedisURLWithoutEchoingIt(t *testing.T) {
 	for _, raw := range []string{"http://:hunter2@cache:6379", "redis://:hunter2@", "hunter2"} {
 		t.Run(raw, func(t *testing.T) {
-			setEnv(t, map[string]string{"APP_ENV": "local", "DB_URL": localDBURL, "REDIS_URL": raw})
+			setEnv(t, map[string]string{"APP_ENV": "local", "DB_URL": localDBURL, "REDIS_URL": raw, "PIN_PEPPER": "pepper"})
 
 			_, err := config.Load()
 
@@ -104,10 +104,18 @@ func TestLoad_RejectsMalformedRedisURLWithoutEchoingIt(t *testing.T) {
 	}
 }
 
+func TestLoad_RequiresPINPepper(t *testing.T) {
+	setEnv(t, map[string]string{"APP_ENV": "local", "DB_URL": localDBURL, "REDIS_URL": localRedisURL})
+
+	_, err := config.Load()
+
+	require.ErrorContains(t, err, "PIN_PEPPER")
+}
+
 func TestLoad_RequiresMetricsTokenOutsideLocal(t *testing.T) {
 	for _, name := range []string{"demo", "production"} {
 		t.Run(name, func(t *testing.T) {
-			setEnv(t, map[string]string{"APP_ENV": name, "DB_URL": localDBURL, "REDIS_URL": localRedisURL})
+			setEnv(t, map[string]string{"APP_ENV": name, "DB_URL": localDBURL, "REDIS_URL": localRedisURL, "PIN_PEPPER": "pepper"})
 
 			_, err := config.Load()
 
@@ -123,13 +131,14 @@ func TestEnv_SeedOnlyInLocalAndDemo(t *testing.T) {
 }
 
 func TestConfig_LogValueRedactsSecrets(t *testing.T) {
-	setEnv(t, map[string]string{"APP_ENV": "demo", "DB_URL": localDBURL, "REDIS_URL": localRedisURL, "METRICS_BEARER_TOKEN": "metrics-secret"})
+	setEnv(t, map[string]string{"APP_ENV": "demo", "DB_URL": localDBURL, "REDIS_URL": localRedisURL, "PIN_PEPPER": "pepper-secret", "METRICS_BEARER_TOKEN": "metrics-secret"})
 	c, err := config.Load()
 	require.NoError(t, err)
 
 	for _, out := range []string{c.LogValue().String(), c.String(), fmt.Sprintf("%v %+v %#v", c, c, c)} {
 		require.NotContains(t, out, "s3cret")
 		require.NotContains(t, out, "r3dispass")
+		require.NotContains(t, out, "pepper-secret")
 		require.NotContains(t, out, "metrics-secret")
 	}
 }

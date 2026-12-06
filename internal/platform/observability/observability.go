@@ -45,6 +45,8 @@ type Metrics struct {
 	redisAvailable    prometheus.Gauge
 	rateLimitRejected *prometheus.CounterVec
 	rateLimitFallback prometheus.Counter
+	pinFailures       prometheus.Counter
+	pinThrottled      *prometheus.CounterVec
 }
 
 // NewMetrics 註冊程序、Go runtime 與應用程式的指標。
@@ -86,13 +88,19 @@ func NewMetrics(env string) *Metrics {
 		rateLimitFallback: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "ratelimit_fallback_total", Help: "Rate limit decisions made by the in-memory fallback because Redis was unavailable.",
 		}),
+		pinFailures: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "identity_pin_failures_total", Help: "Total failed PIN verification attempts.",
+		}),
+		pinThrottled: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "identity_pin_throttled_total", Help: "Total PIN login requests throttled, by layer.",
+		}, []string{"layer"}),
 	}
 	wrapped.MustRegister(
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 		m.httpRequests, m.httpDuration, m.txRetries, m.jobRuns, m.jobDuration,
 		m.schedulerLeader, m.postgresAvailable, m.redisAvailable,
-		m.rateLimitRejected, m.rateLimitFallback,
+		m.rateLimitRejected, m.rateLimitFallback, m.pinFailures, m.pinThrottled,
 	)
 	return m
 }
@@ -161,6 +169,12 @@ func (m *Metrics) ObserveRateLimitRejected(class string) {
 
 // ObserveRateLimitFallback 記錄一次因 Redis 不可用而改用單機記憶體限流的判斷。
 func (m *Metrics) ObserveRateLimitFallback() { m.rateLimitFallback.Inc() }
+
+// ObservePINFailure 記錄一次 PIN 驗證失敗。
+func (m *Metrics) ObservePINFailure() { m.pinFailures.Inc() }
+
+// ObservePINThrottled 記錄一次被 PIN 節流層擋下的請求。
+func (m *Metrics) ObservePINThrottled(layer string) { m.pinThrottled.WithLabelValues(layer).Inc() }
 
 // boolValue 把 bool 轉成指標用的 1 或 0。
 func boolValue(b bool) float64 {

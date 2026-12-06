@@ -165,7 +165,7 @@ type Job struct {
 | `identity.guest-expiry` | 每 5 分鐘 | identity |
 | `identity.guest-purge` | 每 1 小時 | identity |
 | `identity.session-purge` | 每日 04:00（遊戲時區） | identity |
-| `identity.auth-cleanup` | 每 1 小時（刪除過期的 `merge_intents`，以及視窗與鎖定都已結束的 `auth_throttles`） | identity |
+| `identity.auth-cleanup` | 每 1 小時（刪除過期的 `merge_intents`） | identity |
 | `guild.weekly-match` | 週四 08:00（遊戲時區），週期開始前可補跑 | guild |
 | `messaging.chat-retention` | 每 10 分鐘 | messaging |
 | `messaging.notification-retention` | 每 1 小時（刪除建立超過 7 天的通知） | messaging |

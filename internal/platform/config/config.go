@@ -56,6 +56,7 @@ type Config struct {
 
 	// 連線字串與機密。
 	RedisURL           string `env:"REDIS_URL,required"`
+	PINPepper          string `env:"PIN_PEPPER,required"`
 	MetricsBearerToken string `env:"METRICS_BEARER_TOKEN"`
 }
 
@@ -129,6 +130,9 @@ func (c Config) Validate() error {
 	if err := validateRedisURL(c.RedisURL); err != nil {
 		errs = append(errs, err)
 	}
+	if c.PINPepper == "" {
+		errs = append(errs, errors.New("PIN_PEPPER is required"))
+	}
 	if !c.AppEnv.IsLocal() && c.MetricsBearerToken == "" {
 		errs = append(errs, errors.New("METRICS_BEARER_TOKEN is required outside local"))
 	}
@@ -183,6 +187,7 @@ func (c Config) LogValue() slog.Value {
 		slog.String("app_env", string(c.AppEnv)),
 		slog.String("db_url", "[redacted]"),
 		slog.String("redis_url", "[redacted]"),
+		slog.Bool("pin_pepper_set", c.PINPepper != ""),
 		slog.Bool("metrics_token_set", c.MetricsBearerToken != ""),
 		slog.Int("db_max_conns", int(c.Environment.DB.MaxConns)),
 		slog.String("http_allowed_origins", strings.Join(c.Environment.HTTP.AllowedOrigins, ",")),

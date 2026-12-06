@@ -188,9 +188,6 @@ func TestIdentitySchema_RejectsInvalidRows(t *testing.T) {
 			return exec(tx, `INSERT INTO identity.bans (id, provider, subject, created_at, lifted_by)
 				VALUES ($1, 'DISCORD', '1', $2, $3)`, newID(), now, f.member)
 		}},
-		{"PIN 錯誤次數不能是負數", "auth_throttles_failures_ck", db.IsCheckViolation, func(tx pgx.Tx, _ fixture) error {
-			return exec(tx, `INSERT INTO identity.auth_throttles (key, failures, window_started_at) VALUES ('global', -1, $1)`, now)
-		}},
 		{"合併的來源與目標不能是同一個帳號", "merge_intents_accounts_ck", db.IsCheckViolation, func(tx pgx.Tx, f fixture) error {
 			return exec(tx, `INSERT INTO identity.merge_intents VALUES ($1, $2, $2, $3)`, token('d'), f.member, now)
 		}},

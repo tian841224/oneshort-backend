@@ -83,9 +83,12 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 	c.Identity = identity.New(identity.Deps{
 		Pool:             p.Pool,
 		Tx:               c.Tx,
+		Redis:            p.Redis,
 		Clock:            p.Clock,
 		Logger:           p.Logger,
 		Sessions:         c.Control,
+		PINMetrics:       p.Metrics,
+		PINPepper:        p.Config.PINPepper,
 		TrustedProxyHops: p.Config.Environment.HTTP.TrustedProxyHops,
 	})
 	c.Resolver = c.Identity
