@@ -39,14 +39,6 @@ const (
 // GuestMergeReason 是訪客合併時單一隊伍的處理結果原因。
 type GuestMergeReason string
 
-// 訪客合併原因列舉。
-const (
-	GuestMergeActivityConflict        GuestMergeReason = "ACTIVITY_CONFLICT"
-	GuestMergeDuplicate               GuestMergeReason = "DUPLICATE"
-	GuestMergePartyClosed             GuestMergeReason = "PARTY_CLOSED"
-	GuestMergeSlotRequirementMismatch GuestMergeReason = "SLOT_REQUIREMENT_MISMATCH"
-)
-
 // GuestMergeItem 是訪客合併在單一隊伍的處理結果。
 type GuestMergeItem struct {
 	PartyID uuid.UUID
@@ -67,13 +59,8 @@ type profile struct {
 	level      int16
 }
 
-// newProfile 檢查並正規化角色顯示資料：長度以原始輸入的字元數計，通過後去除前後空白原樣保存；
-// 去除空白後不能是空字串；等級 1–200；職業代碼不能是負數。
-func newProfile(name string, jobClassID int16, lvl int) (profile, error) {
-	return validateRequiredProfile(&name, &jobClassID, &lvl)
-}
-
-// validateRequiredProfile 檢查必填的角色顯示資料（允許同時檢查缺漏與不合法的值）。
+// validateRequiredProfile 檢查並正規化角色顯示資料：三個欄位必填；名稱長度以原始輸入的字元數計，
+// 通過後去除前後空白原樣保存，去除空白後不能是空字串；等級 1–200；職業代碼不能是負數。
 func validateRequiredProfile(name *string, jobClassID *int16, lvl *int) (profile, error) {
 	var fields []apperr.FieldError
 	bad := func(field, format string, args ...any) {

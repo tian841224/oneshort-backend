@@ -186,3 +186,8 @@ func TestQuickLoginPolicies(t *testing.T) {
 	require.False(t, canUpgradeGuestAccount(principal.KindGuest, true))
 	require.False(t, canUpgradeGuestAccount(principal.KindMember, false))
 }
+
+// newProfile 讓表格測試以值傳入三個必填欄位。
+func newProfile(name string, jobClassID int16, lvl int) (profile, error) {
+	return validateRequiredProfile(&name, &jobClassID, &lvl)
+}

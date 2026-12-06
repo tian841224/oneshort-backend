@@ -1,14 +1,12 @@
 // 用途：以 Redis Lua 實作快速登入的三層 PIN 錯誤節流（來源 × 帳號、來源、全站警戒），
-// 只擋可疑來源、不鎖本人；Redis 不可用時退回單機記憶體計算，讓登入流程不中斷。
+// 只擋可疑來源、不鎖本人；驗證 PIN 前先預扣一次嘗試，讓並行請求無法超過門檻。Redis 不可用時退回單機記憶體計算，讓登入流程不中斷。
 
 package identity
 
 import (
 	"context"
 	"log/slog"
-	"net/netip"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -59,14 +57,8 @@ type memThrottleEntry struct {
 	expiresAt time.Time
 }
 
-// pinFailureScript 在 Redis 內以單一原子操作更新來源、來源×帳號與全站警戒三層計數。
-//
-//	KEYS[1]  來源層 key
-//	KEYS[2]  來源×帳號層 key
-//	KEYS[3]  全站警戒 key
-//
-// 回傳 {retry_ms, layer, entered_global_alert("0"|"1")}；所有時間皆由程式傳入，不用 Redis TIME。
-var pinFailureScript = redis.NewScript(`
+// 以下三支 Lua 腳本各自原子地更新節流狀態；所有時間皆由程式傳入，不用 Redis TIME。
+const throttleScriptHelpers = `
 local function parse_state(raw)
   if not raw then
     return 0, 0, 0
@@ -92,74 +84,138 @@ local function save_state(key, failures, win_start, locked_until, now, window_ms
 end
 
 local now = tonumber(ARGV[1])
-local gf, gw, gl = parse_state(redis.call('GET', KEYS[3]))
-local alert = (gl > now)
+`
 
-local src_limit = tonumber(ARGV[3])
-local src_acct_limit = tonumber(ARGV[7])
-if alert then
-  src_limit = tonumber(ARGV[4])
-  src_acct_limit = tonumber(ARGV[8])
+// pinReserveScript 檢查兩層來源鎖定，未鎖定時先把這次嘗試記入計數。
+//
+//	KEYS[1] 來源層、KEYS[2] 來源×帳號層、KEYS[3] 全站警戒
+//
+// 回傳 {allowed("0"|"1"), retry_ms, layer, src_locked("0"|"1"), src_acct_locked("0"|"1"),
+// src_window_start_ms, src_acct_window_start_ms}。
+// allowed=0 代表已在鎖定中、計數不變；allowed=1 且 layer 不為空代表本次若失敗即進入鎖定。
+var pinReserveScript = redis.NewScript(throttleScriptHelpers + `
+local function longest(src_wait, sa_wait)
+  local retry_ms = 0
+  local layer = ''
+  if src_wait > 0 then
+    retry_ms = src_wait
+    layer = 'source'
+  end
+  if sa_wait > retry_ms then
+    retry_ms = sa_wait
+    layer = 'source_account'
+  end
+  return string.format('%d', retry_ms), layer
 end
 
-local function update_layer(key, window_ms, limit, lock_ms)
-  local f, w, l = parse_state(redis.call('GET', key))
-  if l > now then
-    return true, l - now
-  end
-  if f == 0 or (l > 0 and l <= now) or (now - w >= window_ms) then
+local sf, sw, sl = parse_state(redis.call('GET', KEYS[1]))
+local af, aw, al = parse_state(redis.call('GET', KEYS[2]))
+if sl > now or al > now then
+  local retry_ms, layer = longest(sl - now, al - now)
+  return { '0', retry_ms, layer, '0', '0', '0', '0' }
+end
+
+local _, _, gl = parse_state(redis.call('GET', KEYS[3]))
+local src_limit = tonumber(ARGV[3])
+local sa_limit = tonumber(ARGV[7])
+if gl > now then
+  src_limit = tonumber(ARGV[4])
+  sa_limit = tonumber(ARGV[8])
+end
+
+local function reserve(key, f, w, l, window_ms, limit, lock_ms)
+  if f == 0 or l > 0 or (now - w >= window_ms) then
     f = 0
     w = now
     l = 0
   end
   f = f + 1
-  local locked_now = false
   local wait_ms = 0
   if f >= limit then
     l = now + lock_ms
-    locked_now = true
     wait_ms = lock_ms
   end
   save_state(key, f, w, l, now, window_ms)
-  return locked_now, wait_ms
+  return wait_ms, w
 end
 
-local src_locked, src_wait = update_layer(KEYS[1], tonumber(ARGV[2]), src_limit, tonumber(ARGV[5]))
-local sa_locked, sa_wait = update_layer(KEYS[2], tonumber(ARGV[6]), src_acct_limit, tonumber(ARGV[9]))
+local src_wait, src_win = reserve(KEYS[1], sf, sw, sl, tonumber(ARGV[2]), src_limit, tonumber(ARGV[5]))
+local sa_wait, sa_win = reserve(KEYS[2], af, aw, al, tonumber(ARGV[6]), sa_limit, tonumber(ARGV[9]))
+local retry_ms, layer = longest(src_wait, sa_wait)
+return { '1', retry_ms, layer, src_wait > 0 and '1' or '0', sa_wait > 0 and '1' or '0',
+  string.format('%d', src_win), string.format('%d', sa_win) }
+`)
 
-local was_alert = (gl > now)
-local active_gl = 0
-if was_alert then
-  active_gl = gl
+// pinReleaseScript 在 PIN 驗證通過後退回預扣的一次嘗試，並解除由該次預扣造成的鎖定；
+// 計數視窗已換新時不退，避免扣掉新視窗的失敗次數。
+//
+//	KEYS[1] 來源層、KEYS[2] 來源×帳號層
+var pinReleaseScript = redis.NewScript(throttleScriptHelpers + `
+local function release(key, window_ms, locked_by_attempt, window_start)
+  local f, w, l = parse_state(redis.call('GET', key))
+  if f <= 0 or w ~= window_start then
+    return
+  end
+  f = f - 1
+  if locked_by_attempt then
+    l = 0
+  end
+  if f == 0 and l <= now then
+    redis.call('DEL', key)
+    return
+  end
+  save_state(key, f, w, l, now, window_ms)
 end
-local global_win = tonumber(ARGV[10])
-if gf == 0 or (now - gw >= global_win) then
-  gf = 0
-  gw = now
+
+release(KEYS[1], tonumber(ARGV[2]), ARGV[3] == '1', tonumber(ARGV[4]))
+release(KEYS[2], tonumber(ARGV[5]), ARGV[6] == '1', tonumber(ARGV[7]))
+return 'OK'
+`)
+
+// pinGlobalScript 記錄一次實際的 PIN 失敗到全站計數，回傳是否新進入警戒（"0"|"1"）。
+//
+//	KEYS[1] 全站警戒
+var pinGlobalScript = redis.NewScript(throttleScriptHelpers + `
+local f, w, l = parse_state(redis.call('GET', KEYS[1]))
+local window_ms = tonumber(ARGV[2])
+local was_alert = (l > now)
+if not was_alert then
+  l = 0
 end
-gf = gf + 1
-local next_gl = active_gl
-local entered_alert = 0
-if gf > tonumber(ARGV[11]) then
-  next_gl = now + tonumber(ARGV[12])
+if f == 0 or (now - w >= window_ms) then
+  f = 0
+  w = now
+end
+f = f + 1
+local entered = '0'
+if f > tonumber(ARGV[3]) then
+  l = now + tonumber(ARGV[4])
   if not was_alert then
-    entered_alert = 1
+    entered = '1'
   end
 end
-save_state(KEYS[3], gf, gw, next_gl, now, global_win)
-
-local retry_ms = 0
-local layer = ''
-if src_locked then
-  retry_ms = src_wait
-  layer = 'source'
-end
-if sa_locked and (retry_ms == 0 or sa_wait > retry_ms) then
-  retry_ms = sa_wait
-  layer = 'source_account'
-end
-return { string.format('%d', retry_ms), layer, tostring(entered_alert) }
+save_state(KEYS[1], f, w, l, now, window_ms)
+return entered
 `)
+
+// pinAttempt 是一次已預扣的 PIN 嘗試。驗證通過要呼叫 release，失敗要呼叫 recordFailure；
+// 兩者都沒呼叫時，這次嘗試維持計入。
+type pinAttempt struct {
+	srcKey     string
+	srcAcctKey string
+	inRedis    bool // 預扣記在 Redis；否則記在單機記憶體
+
+	srcLocked     bool // 這次預扣讓來源層進入鎖定
+	srcAcctLocked bool // 這次預扣讓來源×帳號層進入鎖定
+
+	// 預扣計入的視窗起點；退回時只扣同一個視窗。
+	srcWindow     time.Time
+	srcAcctWindow time.Time
+
+	// 這次嘗試驗證失敗時要回給客戶端的鎖定；layer 為空代表尚未達門檻。
+	retryAfter time.Duration
+	layer      string
+}
 
 // pinThrottle 管理三層 PIN 錯誤節流：優先用 Redis，出錯時退回單機記憶體計算。
 type pinThrottle struct {
@@ -190,59 +246,89 @@ func newPINThrottle(client redis.Cmdable, clk clock.Clock, logger *slog.Logger, 
 
 func (t *pinThrottle) key(name string) string { return t.prefix + name }
 
-// check 檢查來源與來源×帳號兩層目前是否已處於鎖定狀態。
-func (t *pinThrottle) check(ctx context.Context, ipKey string, accountID uuid.UUID) (retryAfter time.Duration, layer string, locked bool) {
+// reserve 在驗證 PIN 之前檢查鎖定並預扣一次嘗試；allowed 為 false 時 retryAfter 與 layer 說明鎖定來源。
+// 記憶體內的鎖永遠優先生效，Redis 寫入失敗期間建立的鎖定不會因讀取恢復而失效。
+func (t *pinThrottle) reserve(ctx context.Context, ipKey string, accountID uuid.UUID) (att pinAttempt, retryAfter time.Duration, layer string, allowed bool) {
 	now := t.clock.Now()
-	srcKey := sourceThrottleKey(ipKey)
-	srcAcctKey := sourceAccountThrottleKey(ipKey, accountID)
+	att = pinAttempt{srcKey: sourceThrottleKey(ipKey), srcAcctKey: sourceAccountThrottleKey(ipKey, accountID)}
 
-	if t.redis != nil && t.shouldTryRedis(now) {
-		rctx, cancel := context.WithTimeout(ctx, throttleRedisTimeout)
-		vals, err := t.redis.MGet(rctx, t.key(srcKey), t.key(srcAcctKey)).Result()
-		cancel()
-		if err == nil && len(vals) == 2 {
-			t.recovered(ctx)
-			src := parseRedisThrottleValue(vals[0])
-			srcAcct := parseRedisThrottleValue(vals[1])
-			return checkThrottleLock(src, srcAcct, now)
-		}
-		if err != nil && ctx.Err() == nil {
-			t.degrade(ctx, now, err)
-		}
+	if wait, l, locked := t.memCheck(att.srcKey, att.srcAcctKey, now); locked {
+		return att, wait, l, false
 	}
-	return t.memCheck(srcKey, srcAcctKey, now)
-}
-
-// recordFailure 記錄一次 PIN 驗證失敗並更新三層節流狀態；觸發鎖定時回傳等待時間與觸發層。
-func (t *pinThrottle) recordFailure(ctx context.Context, ipKey string, accountID uuid.UUID) (retryAfter time.Duration, layer string, enteredGlobalAlert bool) {
-	now := t.clock.Now()
-	srcKey := sourceThrottleKey(ipKey)
-	srcAcctKey := sourceAccountThrottleKey(ipKey, accountID)
-
 	if t.redis != nil && t.shouldTryRedis(now) {
-		rctx, cancel := context.WithTimeout(ctx, throttleRedisTimeout)
-		res, err := pinFailureScript.Run(rctx, t.redis,
-			[]string{t.key(srcKey), t.key(srcAcctKey), t.key(throttleGlobalKey)},
+		// 客戶端中途斷線不能讓節流退回另一份計數
+		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), throttleRedisTimeout)
+		res, err := pinReserveScript.Run(rctx, t.redis,
+			[]string{t.key(att.srcKey), t.key(att.srcAcctKey), t.key(throttleGlobalKey)},
 			now.UnixMilli(),
 			throttleSrcWindow.Milliseconds(), throttleSrcNormalLimit, throttleSrcAlertLimit, throttleSrcLock.Milliseconds(),
 			throttleSrcAcctWindow.Milliseconds(), throttleSrcAcctNormalLimit, throttleSrcAcctAlertLimit, throttleSrcAcctLock.Milliseconds(),
-			throttleGlobalWindow.Milliseconds(), throttleGlobalThreshold, throttleGlobalAlertDuration.Milliseconds(),
 		).StringSlice()
 		cancel()
-		if err == nil && len(res) == 3 {
-			if ms, perr := strconv.ParseInt(res[0], 10, 64); perr == nil {
+		if err == nil && len(res) == 7 {
+			ms, perr := strconv.ParseInt(res[1], 10, 64)
+			srcWin, serr := strconv.ParseInt(res[5], 10, 64)
+			acctWin, aerr := strconv.ParseInt(res[6], 10, 64)
+			if perr == nil && serr == nil && aerr == nil {
 				t.recovered(ctx)
-				return time.Duration(ms) * time.Millisecond, res[1], res[2] == "1"
+				wait := time.Duration(ms) * time.Millisecond
+				if res[0] != "1" {
+					return att, wait, res[2], false
+				}
+				att.inRedis = true
+				att.retryAfter, att.layer = wait, res[2]
+				att.srcLocked, att.srcAcctLocked = res[3] == "1", res[4] == "1"
+				att.srcWindow, att.srcAcctWindow = time.UnixMilli(srcWin).UTC(), time.UnixMilli(acctWin).UTC()
+				return att, 0, "", true
 			}
 		}
-		if err != nil && ctx.Err() == nil {
+		if err != nil {
 			t.degrade(ctx, now, err)
 		}
 	}
-	return t.memRecordFailure(srcKey, srcAcctKey, now)
+	return t.memReserve(att, now)
 }
 
-// resetSourceAccount 在 PIN 驗證並登入成功時清除來源×帳號層計數；來源層與全站警戒不清除。
+// release 在 PIN 驗證通過後退回預扣的嘗試。
+func (t *pinThrottle) release(ctx context.Context, att pinAttempt) {
+	now := t.clock.Now()
+	if !att.inRedis {
+		t.memRelease(att, now)
+		return
+	}
+	// 即使在重試冷卻期間也嘗試，避免恢復後留下多記的次數
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), throttleRedisTimeout)
+	defer cancel()
+	err := pinReleaseScript.Run(rctx, t.redis,
+		[]string{t.key(att.srcKey), t.key(att.srcAcctKey)},
+		now.UnixMilli(),
+		throttleSrcWindow.Milliseconds(), luaBool(att.srcLocked), att.srcWindow.UnixMilli(),
+		throttleSrcAcctWindow.Milliseconds(), luaBool(att.srcAcctLocked), att.srcAcctWindow.UnixMilli(),
+	).Err()
+	if err != nil {
+		t.degrade(ctx, now, err)
+	}
+}
+
+// recordFailure 把一次實際的 PIN 失敗計入全站警戒；來源兩層已在 reserve 時計入。
+func (t *pinThrottle) recordFailure(ctx context.Context) (enteredGlobalAlert bool) {
+	now := t.clock.Now()
+	if t.redis != nil && t.shouldTryRedis(now) {
+		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), throttleRedisTimeout)
+		res, err := pinGlobalScript.Run(rctx, t.redis, []string{t.key(throttleGlobalKey)},
+			now.UnixMilli(), throttleGlobalWindow.Milliseconds(), throttleGlobalThreshold, throttleGlobalAlertDuration.Milliseconds(),
+		).Text()
+		cancel()
+		if err == nil {
+			t.recovered(ctx)
+			return res == "1"
+		}
+		t.degrade(ctx, now, err)
+	}
+	return t.memRecordGlobal(now)
+}
+
+// resetSourceAccount 在登入成功時清除來源×帳號層計數；來源層與全站警戒不清除。
 func (t *pinThrottle) resetSourceAccount(ctx context.Context, ipKey string, accountID uuid.UUID) {
 	now := t.clock.Now()
 	srcAcctKey := sourceAccountThrottleKey(ipKey, accountID)
@@ -251,17 +337,14 @@ func (t *pinThrottle) resetSourceAccount(ctx context.Context, ipKey string, acco
 	delete(t.mem, srcAcctKey)
 	t.mu.Unlock()
 
-	if t.redis != nil && t.shouldTryRedis(now) {
-		rctx, cancel := context.WithTimeout(ctx, throttleRedisTimeout)
-		err := t.redis.Del(rctx, t.key(srcAcctKey)).Err()
-		cancel()
-		if err == nil {
-			t.recovered(ctx)
-			return
-		}
-		if ctx.Err() == nil {
-			t.degrade(ctx, now, err)
-		}
+	if t.redis == nil {
+		return
+	}
+	// 即使在重試冷卻期間也嘗試，避免恢復後舊計數讓本人提早被鎖
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), throttleRedisTimeout)
+	defer cancel()
+	if err := t.redis.Del(rctx, t.key(srcAcctKey)).Err(); err != nil {
+		t.degrade(ctx, now, err)
 	}
 }
 
@@ -270,58 +353,75 @@ func (t *pinThrottle) memCheck(srcKey, srcAcctKey string, now time.Time) (time.D
 	defer t.mu.Unlock()
 	t.sweepLocked(now)
 
-	var src, srcAcct *throttleState
-	if e, ok := t.mem[srcKey]; ok && e.expiresAt.After(now) {
-		st := e.state
-		src = &st
-	}
-	if e, ok := t.mem[srcAcctKey]; ok && e.expiresAt.After(now) {
-		st := e.state
-		srcAcct = &st
-	}
-	return checkThrottleLock(src, srcAcct, now)
+	src, srcAcct := t.memState(srcKey, now), t.memState(srcAcctKey, now)
+	return checkThrottleLock(&src, &srcAcct, now)
 }
 
-func (t *pinThrottle) memRecordFailure(srcKey, srcAcctKey string, now time.Time) (retryAfter time.Duration, layer string, enteredGlobalAlert bool) {
+// memState 回傳尚未過期的記憶體狀態，沒有時回傳零值。呼叫端須持有 t.mu。
+func (t *pinThrottle) memState(key string, now time.Time) throttleState {
+	if e, ok := t.mem[key]; ok && e.expiresAt.After(now) {
+		return e.state
+	}
+	return throttleState{}
+}
+
+// memPut 寫回記憶體狀態。呼叫端須持有 t.mu。
+func (t *pinThrottle) memPut(key string, st throttleState, window time.Duration) {
+	t.mem[key] = memThrottleEntry{state: st, expiresAt: entryExpiry(st, window)}
+}
+
+func (t *pinThrottle) memReserve(att pinAttempt, now time.Time) (pinAttempt, time.Duration, string, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.sweepLocked(now)
 
-	var g throttleState
-	if e, ok := t.mem[throttleGlobalKey]; ok && e.expiresAt.After(now) {
-		g = e.state
+	src, srcAcct := t.memState(att.srcKey, now), t.memState(att.srcAcctKey, now)
+	if wait, layer, locked := checkThrottleLock(&src, &srcAcct, now); locked {
+		return att, wait, layer, false
 	}
-	alert := isGlobalAlertActive(&g, now)
+	g := t.memState(throttleGlobalKey, now)
 	srcLimit, srcAcctLimit := throttleSrcNormalLimit, throttleSrcAcctNormalLimit
-	if alert {
+	if isGlobalAlertActive(&g, now) {
 		srcLimit, srcAcctLimit = throttleSrcAlertLimit, throttleSrcAcctAlertLimit
 	}
 
-	var srcCur, srcAcctCur throttleState
-	if e, ok := t.mem[srcKey]; ok && e.expiresAt.After(now) {
-		srcCur = e.state
-	}
-	if e, ok := t.mem[srcAcctKey]; ok && e.expiresAt.After(now) {
-		srcAcctCur = e.state
-	}
+	srcNext, srcLocked := recordLayerFailure(src, now, throttleSrcWindow, srcLimit, throttleSrcLock)
+	srcAcctNext, srcAcctLocked := recordLayerFailure(srcAcct, now, throttleSrcAcctWindow, srcAcctLimit, throttleSrcAcctLock)
+	t.memPut(att.srcKey, srcNext, throttleSrcWindow)
+	t.memPut(att.srcAcctKey, srcAcctNext, throttleSrcAcctWindow)
 
-	srcNext, srcLocked := recordLayerFailure(srcCur, now, throttleSrcWindow, srcLimit, throttleSrcLock)
-	srcAcctNext, srcAcctLocked := recordLayerFailure(srcAcctCur, now, throttleSrcAcctWindow, srcAcctLimit, throttleSrcAcctLock)
-	gNext, entered := recordGlobalFailure(g, now)
+	att.srcLocked, att.srcAcctLocked = srcLocked, srcAcctLocked
+	att.srcWindow, att.srcAcctWindow = srcNext.windowStartedAt, srcAcctNext.windowStartedAt
+	att.retryAfter, att.layer, _ = checkThrottleLock(&srcNext, &srcAcctNext, now)
+	return att, 0, "", true
+}
 
-	t.mem[srcKey] = memThrottleEntry{state: srcNext, expiresAt: entryExpiry(srcNext, throttleSrcWindow)}
-	t.mem[srcAcctKey] = memThrottleEntry{state: srcAcctNext, expiresAt: entryExpiry(srcAcctNext, throttleSrcAcctWindow)}
-	t.mem[throttleGlobalKey] = memThrottleEntry{state: gNext, expiresAt: entryExpiry(gNext, throttleGlobalWindow)}
+func (t *pinThrottle) memRelease(att pinAttempt, now time.Time) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	release := func(key string, window time.Duration, lockedByAttempt bool, windowStart time.Time) {
+		st := t.memState(key, now)
+		if st.failures <= 0 || !st.windowStartedAt.Equal(windowStart) {
+			return
+		}
+		st = releaseLayerAttempt(st, lockedByAttempt)
+		if st.failures == 0 && st.lockedUntil == nil {
+			delete(t.mem, key)
+			return
+		}
+		t.memPut(key, st, window)
+	}
+	release(att.srcKey, throttleSrcWindow, att.srcLocked, att.srcWindow)
+	release(att.srcAcctKey, throttleSrcAcctWindow, att.srcAcctLocked, att.srcAcctWindow)
+}
 
-	var srcPtr, srcAcctPtr *throttleState
-	if srcLocked {
-		srcPtr = &srcNext
-	}
-	if srcAcctLocked {
-		srcAcctPtr = &srcAcctNext
-	}
-	wait, l, _ := checkThrottleLock(srcPtr, srcAcctPtr, now)
-	return wait, l, entered
+func (t *pinThrottle) memRecordGlobal(now time.Time) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.sweepLocked(now)
+	next, entered := recordGlobalFailure(t.memState(throttleGlobalKey, now), now)
+	t.memPut(throttleGlobalKey, next, throttleGlobalWindow)
+	return entered
 }
 
 func entryExpiry(st throttleState, window time.Duration) time.Time {
@@ -371,63 +471,11 @@ func (t *pinThrottle) recovered(ctx context.Context) {
 	}
 }
 
-func parseRedisThrottleValue(v any) *throttleState {
-	if v == nil {
-		return nil
+func luaBool(b bool) string {
+	if b {
+		return "1"
 	}
-	s, ok := v.(string)
-	if !ok {
-		return nil
-	}
-	st, ok := parseThrottleState(s)
-	if !ok {
-		return nil
-	}
-	return &st
-}
-
-func parseThrottleState(raw string) (throttleState, bool) {
-	parts := strings.Split(raw, ":")
-	if len(parts) != 3 {
-		return throttleState{}, false
-	}
-	f, err := strconv.ParseInt(parts[0], 10, 32)
-	if err != nil {
-		return throttleState{}, false
-	}
-	w, err := strconv.ParseInt(parts[1], 10, 64)
-	if err != nil {
-		return throttleState{}, false
-	}
-	l, err := strconv.ParseInt(parts[2], 10, 64)
-	if err != nil {
-		return throttleState{}, false
-	}
-	st := throttleState{
-		failures:        int32(f),
-		windowStartedAt: time.UnixMilli(w).UTC(),
-	}
-	if l > 0 {
-		lt := time.UnixMilli(l).UTC()
-		st.lockedUntil = &lt
-	}
-	return st, true
-}
-
-// throttleIPKey 把來源 IP 轉成節流鍵：IPv4 直接使用，IPv6 取 /64 前綴，無效時回傳 "unknown"。
-func throttleIPKey(addr netip.Addr) string {
-	if !addr.IsValid() {
-		return "unknown"
-	}
-	addr = addr.Unmap()
-	if addr.Is4() {
-		return addr.String()
-	}
-	p, err := addr.Prefix(64)
-	if err != nil {
-		return addr.String()
-	}
-	return p.String()
+	return "0"
 }
 
 func sourceThrottleKey(ipKey string) string { return "src:" + ipKey }
@@ -476,6 +524,15 @@ func recordLayerFailure(cur throttleState, now time.Time, window time.Duration, 
 		return cur, true
 	}
 	return cur, false
+}
+
+// releaseLayerAttempt 退回單一來源層的一次預扣；lockedByAttempt 表示鎖定是該次預扣造成的。
+func releaseLayerAttempt(cur throttleState, lockedByAttempt bool) throttleState {
+	cur.failures--
+	if lockedByAttempt {
+		cur.lockedUntil = nil
+	}
+	return cur
 }
 
 // recordGlobalFailure 推進全站 PIN 失敗計數，5 分鐘內超過門檻時進入 30 分鐘警戒。

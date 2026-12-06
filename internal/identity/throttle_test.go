@@ -1,4 +1,4 @@
-// 用途：PIN 三層節流純函式與單機記憶體模式的單元測試：IPv6 /64 正規化、鎖定檢查、
+// 用途：PIN 三層節流純函式與單機記憶體模式的單元測試：鎖定檢查、預扣與退回、
 // 視窗重置、門檻計算、全站警戒模式切換與過期清理。
 
 package identity
@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net/netip"
 	"testing"
 	"time"
 
@@ -16,19 +15,6 @@ import (
 
 	"github.com/tian841224/oneshort-backend/internal/platform/clock"
 )
-
-func TestThrottleIPKey(t *testing.T) {
-	require.Equal(t, "unknown", throttleIPKey(netip.Addr{}))
-	require.Equal(t, "203.0.113.7", throttleIPKey(netip.MustParseAddr("203.0.113.7")))
-	require.Equal(t, "203.0.113.7", throttleIPKey(netip.MustParseAddr("::ffff:203.0.113.7")))
-
-	a := throttleIPKey(netip.MustParseAddr("2001:db8:1:2:aaaa::1"))
-	b := throttleIPKey(netip.MustParseAddr("2001:db8:1:2:bbbb::9"))
-	c := throttleIPKey(netip.MustParseAddr("2001:db8:1:3::1"))
-	require.Equal(t, "2001:db8:1:2::/64", a)
-	require.Equal(t, a, b, "同一個 /64 網段共用節流鍵")
-	require.NotEqual(t, a, c)
-}
 
 func TestCheckThrottleLock(t *testing.T) {
 	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
@@ -124,40 +110,77 @@ func TestPINThrottleMemory_ThreeLayersResetAndSweep(t *testing.T) {
 	acctB := uuid.Must(uuid.NewV7())
 	ip := "203.0.113.7"
 
+	fail := func(acct uuid.UUID) pinAttempt {
+		att, _, _, allowed := th.reserve(ctx, ip, acct)
+		require.True(t, allowed)
+		th.recordFailure(ctx)
+		return att
+	}
+	locked := func(acct uuid.UUID) bool {
+		_, _, l := th.memCheck(sourceThrottleKey(ip), sourceAccountThrottleKey(ip, acct), clk.Now())
+		return l
+	}
+
 	// 前 4 次失敗不鎖定，第 5 次鎖定來源×帳號 15 分鐘
 	for range 4 {
-		_, layer, _ := th.recordFailure(ctx, ip, acctA)
-		require.Empty(t, layer)
+		require.Empty(t, fail(acctA).layer)
 	}
-	wait, layer, _ := th.recordFailure(ctx, ip, acctA)
+	att := fail(acctA)
+	require.Equal(t, throttleLayerSourceAccount, att.layer)
+	require.Equal(t, 15*time.Minute, att.retryAfter)
+
+	require.True(t, locked(acctA))
+	require.False(t, locked(acctB))
+	_, wait, layer, allowed := th.reserve(ctx, ip, acctA)
+	require.False(t, allowed)
 	require.Equal(t, throttleLayerSourceAccount, layer)
 	require.Equal(t, 15*time.Minute, wait)
 
-	_, _, locked := th.check(ctx, ip, acctA)
-	require.True(t, locked)
-	_, _, otherLocked := th.check(ctx, ip, acctB)
-	require.False(t, otherLocked)
-
 	// 清除 acctA 的來源×帳號計數後，來源層失敗次數仍保留（5 + 14 + 1 = 20 次鎖定來源 1 小時）
 	th.resetSourceAccount(ctx, ip, acctA)
-	_, _, locked = th.check(ctx, ip, acctA)
-	require.False(t, locked)
+	require.False(t, locked(acctA))
 
 	for i := range 14 {
 		acct := uuid.MustParse(fmt.Sprintf("01938a4e-0000-7000-8000-00000000000%d", i/4))
-		_, l, _ := th.recordFailure(ctx, ip, acct)
-		require.Empty(t, l)
+		require.Empty(t, fail(acct).layer)
 	}
-	wait, layer, _ = th.recordFailure(ctx, ip, acctB)
-	require.Equal(t, throttleLayerSource, layer)
-	require.Equal(t, time.Hour, wait)
+	// 第 20 次驗證通過時退回預扣：來源層解除鎖定，也不累積次數
+	att, _, _, allowed = th.reserve(ctx, ip, acctB)
+	require.True(t, allowed)
+	require.True(t, locked(acctB))
+	th.release(ctx, att)
+	require.False(t, locked(acctB))
+
+	att = fail(acctB)
+	require.Equal(t, throttleLayerSource, att.layer)
+	require.Equal(t, time.Hour, att.retryAfter)
 
 	// 推進超過所有視窗與鎖定期限後，記憶體清理應刪掉過期項目
 	clk.Advance(2 * time.Hour)
-	_, _, locked = th.check(ctx, ip, acctB)
-	require.False(t, locked)
+	require.False(t, locked(acctB))
 	th.mu.Lock()
 	remaining := len(th.mem)
 	th.mu.Unlock()
 	require.Zero(t, remaining)
+}
+
+func TestPINThrottleMemory_ReleaseIgnoresRolledOverWindow(t *testing.T) {
+	clk := &fakeClock{now: time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)}
+	th := newPINThrottle(nil, clk, slog.New(slog.NewTextHandler(io.Discard, nil)), "")
+	ctx := t.Context()
+	acct := uuid.Must(uuid.NewV7())
+	ip := "203.0.113.8"
+	old, _, _, allowed := th.reserve(ctx, ip, acct)
+	require.True(t, allowed)
+
+	// 兩層視窗都換新後記下一次新的失敗，舊視窗的預扣退回時不得扣掉它
+	clk.Advance(throttleSrcWindow)
+	_, _, _, allowed = th.reserve(ctx, ip, acct)
+	require.True(t, allowed)
+	th.release(ctx, old)
+
+	th.mu.Lock()
+	defer th.mu.Unlock()
+	require.EqualValues(t, 1, th.memState(sourceThrottleKey(ip), clk.Now()).failures)
+	require.EqualValues(t, 1, th.memState(sourceAccountThrottleKey(ip, acct), clk.Now()).failures)
 }

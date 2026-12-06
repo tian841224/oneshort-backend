@@ -17,11 +17,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	catalogdata "github.com/tian841224/oneshort-backend/db/catalog"
 	"github.com/tian841224/oneshort-backend/internal/identity"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
+	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
 	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
@@ -36,8 +38,9 @@ func randomIP() string {
 
 // identityServer 是完整組裝（含參照資料）的測試伺服器與它使用的假時鐘。
 type identityServer struct {
-	srv *httptest.Server
-	clk *testkit.Clock
+	srv  *httptest.Server
+	clk  *testkit.Clock
+	pool *db.Pool
 }
 
 func newIdentityServer(t *testing.T) identityServer {
@@ -53,7 +56,7 @@ func newIdentityServer(t *testing.T) identityServer {
 	t.Cleanup(srv.Close)
 	clk, ok := c.Clock.(*testkit.Clock)
 	require.True(t, ok)
-	return identityServer{srv: srv, clk: clk}
+	return identityServer{srv: srv, clk: clk, pool: c.Pool}
 }
 
 // send 以指定來源 IP 送出請求；token 不是空字串時帶上 session cookie，body 不是空字串時以 JSON 送出。
@@ -310,7 +313,7 @@ func TestLogoutAPI_ClearsCookieEvenWhenSessionIsExtended(t *testing.T) {
 func TestQuickLoginAPI_StatusAndFullLifecycle(t *testing.T) {
 	s := newIdentityServer(t)
 
-	// 1. 查詢未使用代碼與驗證錯誤
+	// 查詢未使用代碼與驗證錯誤
 	st, _ := s.send(t, http.MethodGet, "/auth/quick-login/status?code=hero1", randomIP(), "", "")
 	require.Equal(t, http.StatusOK, st.status)
 	var stBody map[string]string
@@ -325,7 +328,7 @@ func TestQuickLoginAPI_StatusAndFullLifecycle(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, badCode.status)
 	require.Equal(t, identity.ErrCodeInvalid.Code, problem(t, badCode).Code)
 
-	// 2. 建立訪客並推進 11 分鐘（觸發中介層延展），再走快速登入原地升級，確認只送出單一新 cookie
+	// 建立訪客並推進 11 分鐘（觸發中介層延展），再走快速登入原地升級，確認只送出單一新 cookie
 	guestToken := s.guest(t)
 	s.clk.Advance(11 * time.Minute)
 	upg, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guestToken,
@@ -381,7 +384,7 @@ func TestQuickLoginAPI_StatusAndFullLifecycle(t *testing.T) {
 	st2.decode(t, &stBody)
 	require.Equal(t, "REQUIRES_PIN", stBody["status"])
 
-	// 3. 登出後以新訪客登入既有帳號，確認合併結果與舊訪客 token 失效
+	// 登出後以新訪客登入既有帳號，確認合併結果與舊訪客 token 失效
 	outResp, _ := s.send(t, http.MethodPost, "/auth/logout", randomIP(), memberToken, "")
 	require.Equal(t, http.StatusNoContent, outResp.status)
 
@@ -426,6 +429,11 @@ func TestQuickLoginAPI_LoginRateLimitedByIPDespiteGuestRotation(t *testing.T) {
 
 func TestQuickLoginAPI_PINThrottleReturns429AndUpdatesMetrics(t *testing.T) {
 	s := newIdentityServer(t)
+	// 全站失敗計數是所有執行共用的 key，前後清掉避免累積到警戒門檻
+	rdb := testkit.NewRedis(t)
+	clearGlobal := func() { require.NoError(t, rdb.Del(context.Background(), "pin_throttle:global").Err()) }
+	clearGlobal()
+	t.Cleanup(clearGlobal)
 	reg, _ := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
 		`{"code":"LOCK1","pin":"1234","name":"小鎖","job_class_id":0,"level":10}`)
 	require.Equal(t, http.StatusOK, reg.status)
@@ -446,4 +454,35 @@ func TestQuickLoginAPI_PINThrottleReturns429AndUpdatesMetrics(t *testing.T) {
 	metricsBody := string(mResp.body)
 	require.Contains(t, metricsBody, `identity_pin_failures_total{env="demo",service="backend"} 5`)
 	require.Contains(t, metricsBody, `identity_pin_throttled_total{env="demo",layer="source_account",service="backend"} 1`)
+}
+
+func TestQuickLoginAPI_BanReturns403WithoutSessionCookie(t *testing.T) {
+	s := newIdentityServer(t)
+	reg, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
+		`{"code":"BANNED1","pin":"1234","name":"受測","job_class_id":0,"level":10}`)
+	require.Equal(t, http.StatusOK, reg.status, string(reg.body))
+	memberToken := cookies[0].Value
+	var body struct {
+		Account struct {
+			ID string `json:"id"`
+		} `json:"account"`
+	}
+	reg.decode(t, &body)
+	_, err := s.pool.Exec(context.Background(), `INSERT INTO identity.auth_identities (id, account_id, provider, subject, created_at) VALUES ($1, $2, 'DISCORD', 'dc-http-ban', $3)`,
+		uuid.Must(uuid.NewV7()), body.Account.ID, s.clk.Now())
+	require.NoError(t, err)
+	_, err = s.pool.Exec(context.Background(), `INSERT INTO identity.bans (id, provider, subject, reason, created_at) VALUES ($1, 'DISCORD', 'dc-http-ban', '違規', $2)`,
+		uuid.Must(uuid.NewV7()), s.clk.Now())
+	require.NoError(t, err)
+	guestToken := s.guest(t)
+
+	r, got := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guestToken, `{"code":"BANNED1","pin":"1234"}`)
+
+	require.Equal(t, http.StatusForbidden, r.status, string(r.body))
+	require.Equal(t, identity.ErrAccountBanned.Code, problem(t, r).Code)
+	require.Empty(t, got, "被拒絕時不得覆寫呼叫者的 cookie")
+	banned, _ := s.send(t, http.MethodGet, "/me", randomIP(), memberToken, "")
+	require.Equal(t, http.StatusUnauthorized, banned.status)
+	guest, _ := s.send(t, http.MethodGet, "/me", randomIP(), guestToken, "")
+	require.Equal(t, http.StatusOK, guest.status)
 }

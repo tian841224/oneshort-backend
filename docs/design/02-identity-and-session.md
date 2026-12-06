@@ -86,6 +86,7 @@
 - **已登入的會員再走快速登入**（已確認 Q7）：視為切換帳號。撤銷目前的會員 session，再照上表「呼叫者沒有 session」那一欄處理；兩個帳號的資料不合併（要合併走 §4.5 的綁定流程）。Discord 登入同樣適用。
 - **代碼不存在時的角色資料**：請求必須帶暱稱、職業、等級（沿用[附錄](#附錄帳號與登入業務規則) §2 的驗證）。建立新帳號時用這些值建立主角色；**原地升級時用這些值覆蓋訪客角色**，再補上角色代碼（訪客在建立時填的值不保留）。
 - **代碼存在時的目前角色**（已確認）：目前角色 = 該代碼對應的角色，**帳號的主角色不變**。該角色已軟刪除時，於 PIN 驗證通過且未被封禁後回 `IDENTITY_CHARACTER_UNAVAILABLE`。
+- **註冊撞號**：開始處理時代碼不存在、寫入交易內卻已被別人註冊時回 `IDENTITY_CODE_TAKEN`，不改走登入。
 - **錯誤碼**：代碼不合法回 `IDENTITY_CODE_INVALID`；PIN 格式不正確回 `IDENTITY_PIN_INVALID`；並發註冊撞號回 `IDENTITY_CODE_TAKEN`；帳號僅綁定 Discord 回 `IDENTITY_DISCORD_ONLY`；PIN 不正確回 `IDENTITY_INVALID_CREDENTIALS`；被封禁回 `IDENTITY_ACCOUNT_BANNED`；觸發節流回 `IDENTITY_TOO_MANY_ATTEMPTS`。
 
 PIN：先以伺服器端 pepper（`PIN_PEPPER`）計算 `HMAC-SHA256(pepper, pin)` 轉成 base64url（無填充），再以 `bcrypt`（`DefaultCost`）雜湊儲存（2026-12-06 Tian 確認不需要沿用舊系統雜湊格式）。PIN 規則（4～6 位數字）沿用[附錄](#附錄帳號與登入業務規則)。
@@ -102,7 +103,8 @@ PIN：先以伺服器端 pepper（`PIN_PEPPER`）計算 `HMAC-SHA256(pepper, pin
 
 - 被鎖時回 429「嘗試次數過多」（`IDENTITY_TOO_MANY_ATTEMPTS`），附 `Retry-After`；不透露是哪一層。
 - 登入成功清除「來源 × 帳號」的計數；「來源」層不清除（避免攻擊者夾雜自己的帳號重置計數）。
-- 計數與鎖定存於 Redis（key 格式 `pin_throttle:src_acct:{ip}:{account_id}`、`pin_throttle:src:{ip}`、`pin_throttle:global`），以單一 Lua 腳本搭配注入的 clock 更新並設定 TTL 自動過期；Redis 不可用時退回單機記憶體計算（2026-12-06 Tian 確認，見 [ADR-DRAFT-15](../adr/ADR-DRAFT-15-redis-pin-throttling.md)）。檢查與失敗計數皆於資料庫交易外執行，錯誤嘗試不開啟寫入交易。
+- **先預扣、再驗證**：驗證 PIN 前原子地檢查鎖定並把這次嘗試記入「來源」與「來源 × 帳號」兩層，已鎖定就直接拒絕；PIN 正確時退回這次預扣（因它造成的鎖定一併解除），錯誤時保留並累加全站計數。並行請求因此拿不到超過門檻的驗證次數；計數視窗已換新時不退回。本人同時送出多個正確 PIN 時可能收到 429，其 `Retry-After` 是完整鎖定時間，實際可能在其他請求驗證通過後就解除。
+- 計數與鎖定存於 Redis（key 格式 `pin_throttle:src_acct:{ip}:{account_id}`、`pin_throttle:src:{ip}`、`pin_throttle:global`），以 Lua 腳本搭配注入的 clock 原子更新並設定 TTL 自動過期；Redis 不可用時退回單機記憶體計算（2026-12-06 Tian 確認，見 [ADR-DRAFT-15](../adr/ADR-DRAFT-15-redis-pin-throttling.md)）。預扣、退回與失敗計數皆於資料庫交易外執行，錯誤嘗試不開啟寫入交易。記憶體內的鎖定優先於 Redis（寫入失敗期間建立的鎖定持續有效）。
 - 門檻是程式常數（`internal/identity`）。PIN 位數與常見 PIN 不另外限制（Tian 確認）。
 - 來源 IP 的取得規則見 [framework/07 §6](../framework/07-security.md#6-限流platformratelimit)；HTTP 層的 `login` 限流照常生效，與本節是兩道獨立的關卡。
 

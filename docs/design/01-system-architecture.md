@@ -42,8 +42,8 @@
 | 儲存 | 存什麼 | 遺失的影響 |
 |---|---|---|
 | PostgreSQL | 全部業務資料：帳號、角色、session、隊伍、申請、公會、通知、聊天、攻略、outbox、排程紀錄、冪等紀錄 | 致命，需備份 |
-| Redis | Pub/Sub 頻道、限流計數、WebSocket 在線租約、即時統計計數 | 不影響資料正確性：推播暫停（客戶端重連後 REST 重抓）、限流退回單機記憶體、在線數暫時歸零 |
-| 程序記憶體 | session 快取（30 秒）、WebSocket 房間訂閱 | 程序重啟即重建 |
+| Redis | Pub/Sub 頻道、限流計數、PIN 錯誤節流計數、WebSocket 在線租約、即時統計計數 | 不影響資料正確性：推播暫停（客戶端重連後 REST 重抓）、限流與 PIN 節流退回單機記憶體、PIN 失敗計數重置、在線數暫時歸零 |
+| 程序記憶體 | session 快取（30 秒）、WebSocket 房間訂閱、Redis 不可用時的限流與 PIN 節流計數 | 程序重啟即重建 |
 
 Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 

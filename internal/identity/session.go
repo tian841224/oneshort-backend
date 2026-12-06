@@ -172,9 +172,6 @@ func (m *Module) Logout(ctx context.Context, token string) error {
 func (m *Module) forgetAndBroadcastRevoked(ctx context.Context, sessionIDs []uuid.UUID) {
 	for _, id := range sessionIDs {
 		m.ForgetSession(id)
-		if m.broadcaster == nil {
-			continue
-		}
 		// 客戶端在 commit 後斷線不該讓廣播失敗
 		if err := m.broadcaster.PublishSessionRevoked(context.WithoutCancel(ctx), id); err != nil {
 			m.logger.WarnContext(ctx, "廣播 session 撤銷失敗，其他實例將在快取過期後生效", slog.Any("error", err))

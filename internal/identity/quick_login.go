@@ -1,6 +1,6 @@
 // 用途：快速登入寫入用例 QuickLogin（POST /auth/quick-login）：
 // 依角色代碼是否存在與呼叫者身分，在單一交易內處理註冊、訪客原地升級、登入／切換帳號或訪客合併，
-// 並於交易外執行 Redis 三層 PIN 錯誤節流（出錯時退回單機記憶體）與交易內封禁檢查。
+// 於交易外執行 PIN 驗證與三層錯誤節流（出錯時退回單機記憶體），封禁檢查在交易內。
 
 package identity
 
@@ -18,6 +18,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/crypto"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
+	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
 
@@ -64,19 +65,36 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 		return QuickLoginResult{}, err
 	}
 
-	ipKey := throttleIPKey(in.IP)
-	var verifiedPINHash string
+	ipKey := httpx.ClientKey(in.IP)
+	// 代碼已存在時走登入（verifiedPINHash 非空），否則走註冊（newPINHash 非空）。
+	var (
+		attempt         pinAttempt
+		keepAttempt     bool // 預扣的嘗試要保留（PIN 錯誤或無法完成驗證）
+		verifiedPINHash string
+		newProf         profile
+		newPINHash      string
+	)
 
-	// 若代碼已存在，於交易外先檢查 PIN 錯誤節流並驗證 PIN，避免錯誤嘗試消耗資料庫寫入交易與連線。
+	// PIN 節流、PIN 驗證與雜湊都在交易外完成，不佔用資料庫寫入交易與連線。
 	preTarget, err := sqlcgen.New(m.pool).FindQuickLoginTarget(ctx, &code)
-	if err != nil && !db.IsNoRows(err) {
+	switch {
+	case db.IsNoRows(err):
+		newProf, err = validateRequiredProfile(in.Name, in.JobClassID, in.Level)
+		if err != nil {
+			return QuickLoginResult{}, err
+		}
+		newPINHash, err = crypto.HashPIN(in.PIN, m.pinPepper)
+		if err != nil {
+			return QuickLoginResult{}, err
+		}
+	case err != nil:
 		return QuickLoginResult{}, fmt.Errorf("identity.QuickLogin precheck code: %w", err)
-	}
-	if err == nil {
+	default:
 		if err := canLoginWithPIN(preTarget.PinHash != nil); err != nil {
 			return QuickLoginResult{}, err
 		}
-		if wait, layer, locked := m.pinThrottle.check(ctx, ipKey, preTarget.AccountID); locked {
+		att, wait, layer, allowed := m.pinThrottle.reserve(ctx, ipKey, preTarget.AccountID)
+		if !allowed {
 			m.observePINThrottled(layer)
 			m.logger.WarnContext(ctx, "快速登入因 PIN 錯誤節流被拒絕",
 				slog.String("account_id", preTarget.AccountID.String()),
@@ -85,14 +103,23 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 			)
 			return QuickLoginResult{}, ErrTooManyAttempts.WithRetryAfter(wait)
 		}
+		attempt = att
+		// PIN 驗證通過後，任何結束方式（含錯誤與 panic）都退回預扣
+		keepAttempt = true
+		defer func() {
+			if !keepAttempt {
+				m.pinThrottle.release(ctx, attempt)
+			}
+		}()
 		matched, err := crypto.VerifyPIN(in.PIN, m.pinPepper, *preTarget.PinHash)
 		if err != nil {
 			return QuickLoginResult{}, err
 		}
 		if !matched {
-			return QuickLoginResult{}, m.recordFailedPINAttempt(ctx, ipKey, preTarget.AccountID)
+			return QuickLoginResult{}, m.recordFailedPINAttempt(ctx, attempt, ipKey, preTarget.AccountID)
 		}
 		verifiedPINHash = *preTarget.PinHash
+		keepAttempt = false
 	}
 
 	token, tokenHash, err := crypto.NewToken()
@@ -105,7 +132,6 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 	}
 	newAccountID, newCharID, newSessionID := ids[0], ids[1], ids[2]
 
-	var cachedPINHash string
 	var (
 		out                     QuickLoginResult
 		revokedSessions         []uuid.UUID
@@ -136,18 +162,15 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 		}
 		codeExists := err == nil
 
-		if !codeExists {
-			prof, err := validateRequiredProfile(in.Name, in.JobClassID, in.Level)
-			if err != nil {
-				return err
-			}
-			if cachedPINHash == "" {
-				cachedPINHash, err = crypto.HashPIN(in.PIN, m.pinPepper)
-				if err != nil {
-					return err
-				}
-			}
+		// 交易外與交易內看到的代碼狀態不同：註冊途中被別人搶先時回撞號，不改走登入。
+		if codeExists && verifiedPINHash == "" {
+			return ErrCodeTaken
+		}
+		if !codeExists && verifiedPINHash != "" {
+			return ErrInvalidCredentials
+		}
 
+		if !codeExists {
 			expiresAt := now.Add(memberSessionWindow)
 			absExpiresAt := now.Add(memberSessionAbsoluteMax)
 
@@ -174,7 +197,7 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 						return fmt.Errorf("identity.QuickLogin lock guest character: %w", err)
 					}
 					n, err := q.UpgradeGuestAccount(ctx, sqlcgen.UpgradeGuestAccountParams{
-						ID: callerAcc.ID, PinHash: &cachedPINHash, UpgradedAt: &now,
+						ID: callerAcc.ID, PinHash: &newPINHash, UpgradedAt: &now,
 					})
 					if err != nil {
 						return fmt.Errorf("identity.QuickLogin upgrade account: %w", err)
@@ -183,8 +206,8 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 						return fmt.Errorf("identity.QuickLogin upgrade account: expected 1 row, got %d", n)
 					}
 					n, err = q.UpgradeGuestCharacter(ctx, sqlcgen.UpgradeGuestCharacterParams{
-						ID: guestChar.ID, AccountID: callerAcc.ID, Code: &code, Name: prof.name,
-						JobClassID: prof.jobClassID, Level: prof.level, UpdatedAt: now,
+						ID: guestChar.ID, AccountID: callerAcc.ID, Code: &code, Name: newProf.name,
+						JobClassID: newProf.jobClassID, Level: newProf.level, UpdatedAt: now,
 					})
 					if db.IsUniqueViolation(err, "characters_code_uq") {
 						return ErrCodeTaken
@@ -217,8 +240,8 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 					out = QuickLoginResult{
 						AccountID: callerAcc.ID, Kind: principal.KindMember, IsAdmin: false,
 						Character: QuickLoginCharacter{
-							ID: guestChar.ID, Code: code, Name: prof.name,
-							JobClassID: prof.jobClassID, Level: prof.level,
+							ID: guestChar.ID, Code: code, Name: newProf.name,
+							JobClassID: newProf.jobClassID, Level: newProf.level,
 						},
 						Token: token, CookieMaxAge: memberSessionAbsoluteMax,
 						ExpiresAt: expiresAt, AbsoluteExpiresAt: absExpiresAt,
@@ -239,13 +262,13 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 			}
 
 			if err := q.CreateMemberAccount(ctx, sqlcgen.CreateMemberAccountParams{
-				ID: newAccountID, PinHash: &cachedPINHash, CreatedAt: now,
+				ID: newAccountID, PinHash: &newPINHash, CreatedAt: now,
 			}); err != nil {
 				return fmt.Errorf("identity.QuickLogin create account: %w", err)
 			}
 			err = q.CreateMemberPrimaryCharacter(ctx, sqlcgen.CreateMemberPrimaryCharacterParams{
-				ID: newCharID, AccountID: newAccountID, Code: &code, Name: prof.name,
-				JobClassID: prof.jobClassID, Level: prof.level, CreatedAt: now,
+				ID: newCharID, AccountID: newAccountID, Code: &code, Name: newProf.name,
+				JobClassID: newProf.jobClassID, Level: newProf.level, CreatedAt: now,
 			})
 			if db.IsUniqueViolation(err, "characters_code_uq") {
 				return ErrCodeTaken
@@ -266,8 +289,8 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 			out = QuickLoginResult{
 				AccountID: newAccountID, Kind: principal.KindMember, IsAdmin: false,
 				Character: QuickLoginCharacter{
-					ID: newCharID, Code: code, Name: prof.name,
-					JobClassID: prof.jobClassID, Level: prof.level,
+					ID: newCharID, Code: code, Name: newProf.name,
+					JobClassID: newProf.jobClassID, Level: newProf.level,
 				},
 				Token: token, CookieMaxAge: memberSessionAbsoluteMax,
 				ExpiresAt: expiresAt, AbsoluteExpiresAt: absExpiresAt,
@@ -305,8 +328,8 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 			return err
 		}
 
-		// 若尚未驗證或並發期間帳號 PIN 已被變更，於交易內以最新雜湊重驗（交易外再更新節流）。
-		if verifiedPINHash == "" || *targetAcc.PinHash != verifiedPINHash {
+		// 並發期間帳號 PIN 已被變更時，以最新雜湊重驗（節流在交易外更新）。
+		if *targetAcc.PinHash != verifiedPINHash {
 			matched, err := crypto.VerifyPIN(in.PIN, m.pinPepper, *targetAcc.PinHash)
 			if err != nil {
 				return err
@@ -339,7 +362,7 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 		if err != nil {
 			return fmt.Errorf("identity.QuickLogin check ban: %w", err)
 		}
-		if err := canUseAccountForLogin(banned); err != nil {
+		if banErr := canUseAccountForLogin(banned); banErr != nil {
 			ids, err := q.RevokeAllAccountSessions(ctx, sqlcgen.RevokeAllAccountSessionsParams{
 				AccountID: targetAcc.ID, RevokedAt: &now,
 			})
@@ -347,7 +370,7 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 				return fmt.Errorf("identity.QuickLogin revoke banned sessions: %w", err)
 			}
 			revokedSessions = append(revokedSessions, ids...)
-			bizErr = err
+			bizErr = banErr
 			return nil
 		}
 
@@ -414,12 +437,13 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 		}
 		return nil
 	})
+	keepAttempt = recheckPINFailed
 	if err != nil {
 		if staleCallerSession != uuid.Nil {
 			m.ForgetSession(staleCallerSession)
 		}
 		if recheckPINFailed {
-			return QuickLoginResult{}, m.recordFailedPINAttempt(ctx, ipKey, targetAccountLogID)
+			return QuickLoginResult{}, m.recordFailedPINAttempt(ctx, attempt, ipKey, targetAccountLogID)
 		}
 		return QuickLoginResult{}, err
 	}
@@ -435,7 +459,7 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 		return QuickLoginResult{}, bizErr
 	}
 	if loggedInExistingAccount != uuid.Nil {
-		m.pinThrottle.resetSourceAccount(context.WithoutCancel(ctx), ipKey, loggedInExistingAccount)
+		m.pinThrottle.resetSourceAccount(ctx, ipKey, loggedInExistingAccount)
 	}
 	if mergedGuestID != uuid.Nil {
 		m.logger.InfoContext(ctx, "快速登入完成訪客帳號合併",
@@ -446,18 +470,19 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 	return out, nil
 }
 
-func (m *Module) recordFailedPINAttempt(ctx context.Context, ipKey string, accountID uuid.UUID) error {
-	wait, layer, enteredGlobalAlert := m.pinThrottle.recordFailure(context.WithoutCancel(ctx), ipKey, accountID)
+// recordFailedPINAttempt 確認一次預扣的嘗試驗證失敗，回傳要給客戶端的錯誤。
+func (m *Module) recordFailedPINAttempt(ctx context.Context, att pinAttempt, ipKey string, accountID uuid.UUID) error {
+	enteredGlobalAlert := m.pinThrottle.recordFailure(ctx)
 	m.observePINFailure()
 	m.logger.WarnContext(ctx, "快速登入 PIN 驗證失敗",
 		slog.String("account_id", accountID.String()),
 		slog.String("ip", ipKey),
-		slog.String("throttled_layer", layer),
+		slog.String("throttled_layer", att.layer),
 		slog.Bool("global_alert", enteredGlobalAlert),
 	)
-	if layer != "" {
-		m.observePINThrottled(layer)
-		return ErrTooManyAttempts.WithRetryAfter(wait)
+	if att.layer != "" {
+		m.observePINThrottled(att.layer)
+		return ErrTooManyAttempts.WithRetryAfter(att.retryAfter)
 	}
 	return ErrInvalidCredentials
 }

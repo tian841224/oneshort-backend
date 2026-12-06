@@ -379,3 +379,20 @@
 - **未完成／已知限制**：本機未啟動 Docker／PostgreSQL／Redis（且 `CGO_ENABLED=0`），整合測試與 `-race` 須於有資料庫／Redis 的本機環境或 CI 補跑。
 - **做了哪些小型決定（已寫進文件）**：Redis key 前綴採 `pin_throttle:`（`src:`、`src_acct:`、`global`），以注入的 `clock.Now().UnixMilli()` 計算 TTL 與鎖定到期，不使用 Redis `TIME`（ADR-DRAFT-15、design/02 §4.2）。
 - **下一步**：開 1.5 的 PR，之後進行 1.6 角色。
+
+## 2026-12-06 — 1.5 快速登入：code review 與資安審查修正
+
+- **分支／PR**：`feat/1.5-quick-login` → `develop`，與 1.5 同一個 PR。
+- **完成**：
+  - 修正封禁帳號登入回 200 空結果（變數遮蔽）。
+  - PIN 節流改為驗證前預扣、通過後退回；記憶體鎖定優先於 Redis；註冊撞號回 `IDENTITY_CODE_TAKEN`；PIN 雜湊與角色資料檢查移到交易外。
+  - `Deps.PINThrottlePrefix` 讓整合測試隔離節流 key；移除未使用的 `GuestMergeReason` 常數、`newProfile`、`throttleIPKey`（改用 `httpx.ClientKey`）。
+  - 同步 `design/01`、`design/02` §4.2、ADR-DRAFT-15、`framework/10`（補 `PIN_PEPPER`）。
+- **測試結果**：本機首次以 Docker 的 PostgreSQL、Redis 實跑整合測試。完整 `go test -tags integration ./...` 最後三輪只有 `TestSecurityHeadersOnEveryResponse` 失敗（本機 AdGuard 改寫 CSP 標頭，修正前就失敗，這次不處理）。其後只改測試檔尾空行與文件，依 Tian 指示不再跑 Redis 測試，重跑單元測試與不需 Redis 的整合測試通過。`archcheck`、golangci-lint v2.15.0（LF 副本）、`go vet` 通過；`sqlc generate` 只有行尾差異。
+- **未完成／已知限制**：
+  - 複審後追加：退回預扣時比對計數視窗、改用 defer 退回、記憶體鎖測試改為在 Redis 恢復後斷言。這批改動已對真的 Redis 重跑：`PINThrottle` 全部通過，完整整合測試連續三輪只有 `TestSecurityHeadersOnEveryResponse` 失敗。Lua 腳本「換視窗不退回」的分支只有記憶體版有測試，Redis 版沒有測試覆蓋。
+  - `-race` 未跑（本機 `CGO_ENABLED=0`）。
+  - `platform/ratelimit`、`platform/realtime` 在本機並行跑完整測試時曾數輪連 Redis 逾時（依序跑與最後三輪通過），原因未確認。
+  - 合併到 `demo` 前要先在 Render 設定 `PIN_PEPPER`。
+- **做了哪些小型決定（已寫進文件）**：預扣與退回規則（design/02 §4.2、ADR-DRAFT-15）。
+- **下一步**：確認 CI（含 `-race`）後開 1.5 的 PR。

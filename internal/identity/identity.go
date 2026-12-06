@@ -29,7 +29,7 @@ type PINObserver interface {
 }
 
 // Deps 是 identity 需要的平台元件，Pool、Tx、Clock、Logger、Sessions、PINPepper 必填；
-// Redis 與 PINMetrics 可省略（Redis 為 nil 時 PIN 錯誤節流僅使用單機記憶體）。
+// Redis、PINMetrics 與 PINThrottlePrefix 可省略（Redis 為 nil 時 PIN 錯誤節流僅使用單機記憶體）。
 type Deps struct {
 	Pool       db.Querier
 	Tx         db.TxRunner
@@ -38,6 +38,8 @@ type Deps struct {
 	Logger     *slog.Logger
 	Sessions   SessionBroadcaster
 	PINMetrics PINObserver
+	// PINThrottlePrefix 是 PIN 錯誤節流的 Redis key 前綴，空字串時使用預設值。
+	PINThrottlePrefix string
 	// PINPepper 是快速登入 PIN 雜湊用的伺服器端 pepper。
 	PINPepper string
 	// TrustedProxyHops 用來取得來源 IP 記在 session 上（環境設定 HTTP.TrustedProxyHops）。
@@ -68,7 +70,7 @@ func New(d Deps) *Module {
 		logger:           logger,
 		broadcaster:      d.Sessions,
 		pinMetrics:       d.PINMetrics,
-		pinThrottle:      newPINThrottle(d.Redis, d.Clock, logger, throttleDefaultPrefix),
+		pinThrottle:      newPINThrottle(d.Redis, d.Clock, logger, d.PINThrottlePrefix),
 		pinPepper:        d.PINPepper,
 		sessions:         newSessionCache(sessionCacheCapacity, sessionCacheTTL),
 		trustedProxyHops: d.TrustedProxyHops,
