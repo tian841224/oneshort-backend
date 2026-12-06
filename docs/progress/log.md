@@ -420,3 +420,27 @@
   - 2026-12-06 Tian 確認：`PUT /me/pin` 不要求驗證舊 PIN，已登入會員直接設定或覆蓋並保留現有 session；`POST /me/characters` 建立時 `code` 必填、`PATCH /me/characters/{characterId}` 不允許將 `code` 設為 `null`（design/02 §7）。
   - 重新啟用已停用角色維持 `is_primary=false`，由 `PATCH /me/session` 統一切換主角色；停用最後一個啟用角色會清空該帳號未撤銷 session 的 `current_character_id` 並廣播 `account.sessions_invalidated`（design/02 §3、§7）。
 - **下一步**：檢視變更、commit 並開 1.6 的 PR（由 CI 驗證整合測試與 `-race`），之後進行 1.7 Discord。
+
+## 2026-12-06 — 1.7 Discord
+
+- **分支／PR**：`feat/1.7-discord` → `develop`。
+- **完成**：
+  - 平台元件：`platform/apperr` 新增 `KindUnavailable`／`Unavailable`（503）；`platform/config` 新增必填環境變數 `DISCORD_CLIENT_ID`、`DISCORD_CLIENT_SECRET`（`LogValue`/`String` 遮蔽機密）與各環境 `Discord.RedirectURL`（`http://localhost:3000/auth/discord/callback`、`https://oneshort-demo.tian1224.com/auth/discord/callback`、`https://oneshort.tian1224.com/auth/discord/callback`）；同步更新 `.env.example`。
+  - `internal/identity/discord`：實作 Discord OAuth2 HTTP 轉接器（`HTTPClient`，`AuthorizeURL` 與 `ExchangeAndIdentify`）、執行緒安全手寫測試替身 `Fake` 與 `httptest.Server` 單元測試（驗證錯誤不洩漏憑證）。
+  - `internal/identity` 與 `db/queries/identity/discord.sql`、`quick_login.sql`：實作簽章 `HttpOnly` OAuth state cookie + PKCE S256 + Redis／記憶體防重放（`oauth_state.go`）、`AuthorizeDiscord`、`CompleteDiscordLogin`（新會員、既存會員登入／切換、未過期訪客原地升級、訪客合併含收養訪客角色）、`LinkDiscord`（直接綁定、冪等重綁、衝突回傳 `MergePreview` 並核發 5 分鐘一次性 `merge_intents` token）、`UnlinkDiscord`（需保留 PIN 與至少一個啟用中的有代碼角色）、`ConfirmAccountMerge`（單一交易消費憑證、重驗封禁、搬移角色與 Discord、標記 `merged_into` 並清除來源 PIN、撤銷來源 session 與目前裝置舊 session 並換發新 cookie），並補齊錯誤碼、`domain.go`／`policy.go` 表格測試、`discord_integration_test.go` 及 `internal/app/identity_integration_test.go`（含 Phase 1 全流程端到端測試）。
+  - 組裝根：`internal/app/wiring.go` 接上 `discord.HTTPClient`（測試可由 `Platform.Discord` 注入 `discord.Fake`）。
+  - **影響前端契約**：新增 5 條端點（既有 `design/07` 路徑清單一致）：
+    - `GET /api/v3/auth/discord/authorize?intent=login|link`（`public`，`link` 需會員，200 `{authorize_url}`，寫入 `oneshort_discord_oauth` 短效 `HttpOnly` cookie）
+    - `GET /api/v3/auth/discord/callback?code=&state=`（`public`，`login` 限流，200 `{account, character, guest_merge}`，設定 `oneshort_session` cookie 與 `X-Oneshort-Session: changed`、清除 OAuth cookie）
+    - `POST /api/v3/me/identities/discord`（`member`，request `{code, state}`；200 `{login_methods: {pin, discord}}`；帳號衝突回 409 RFC 9457 `application/problem+json` 擴充 `merge_preview`，無阻擋為 `IDENTITY_MERGE_REQUIRED` 含 5 分鐘 `merge_token`，有阻擋為 `IDENTITY_MERGE_BLOCKED` 且 `merge_token: null`）
+    - `DELETE /api/v3/me/identities/discord`（`member`，204）
+    - `POST /api/v3/me/account-merges`（`member`，request `{merge_token}`，200 `{account, character, login_methods}`，設定新 `oneshort_session` cookie 與 `X-Oneshort-Session: changed`）
+    - 新增錯誤碼：`IDENTITY_OAUTH_INTENT_INVALID`（400）、`IDENTITY_OAUTH_STATE_INVALID`（400）、`IDENTITY_OAUTH_FAILED`（400）、`IDENTITY_DISCORD_UNAVAILABLE`（503）、`IDENTITY_DISCORD_ALREADY_LINKED`（409）、`IDENTITY_MERGE_REQUIRED`（409）、`IDENTITY_MERGE_BLOCKED`（409）、`IDENTITY_MERGE_TOKEN_INVALID`（400）、`IDENTITY_LAST_LOGIN_METHOD`（409）。
+- **測試結果**：`sqlc generate`、`go run ./scripts/archcheck`（`ok`）、`golangci-lint run --new-from-rev=develop ./...`（`0 issues`）、`go vet -tags integration ./...`、`go test -count=1 ./...` 單元測試與 `go build ./cmd/oneshort` 全數通過。透過本機 Kiri Docker 建立一次性 PostgreSQL 16 與 Redis 7 環境實跑整合測試：`go test -count=1 -tags integration ./...` 中除 `internal/app` 的 `TestSecurityHeadersOnEveryResponse` 因本機 AdGuard 改寫 CSP 標頭失敗外，其餘套件（`db/catalog`、`db/migrations`、`internal/catalog`、`internal/identity`、`internal/identity/discord`、`internal/platform/*` 等）與 `internal/app` 其餘測試（含 `TestUnsafeMethodsRequireOrigin`、`TestDiscordAPI_AuthorizeCallbackAndRateLimit`、`TestPhase1Flow_GuestUpgradeLogoutLoginMergeAndUnlink`）全數通過；測試後已移除所有一次性容器、volume 與網路。本機 `CGO_ENABLED=0` 無 `gcc`，`-race` 待 CI 補跑驗證。
+- **未完成／已知限制**：
+  - `ConfirmAccountMerge` 目前依 roadmap 僅處理 `identity` 本身資料；其餘模組（`party`、`guild`、`messaging`、`moderation`）的 `MergeParticipant` 合併鉤子留待對應 Phase 與 7.1 補齊。
+  - 本機 `CGO_ENABLED=0` 無 `gcc`，`-race` 與未經 AdGuard 干擾的 `TestSecurityHeadersOnEveryResponse` 待 CI 驗證。
+  - 合併至 `demo` 前需於 Render 環境變數設定 `DISCORD_CLIENT_ID` 與 `DISCORD_CLIENT_SECRET`，並於 Discord 開發者後台登記前端 callback URI。
+- **做了哪些小型決定（已寫進文件）**：
+  - 2026-12-06 Tian 確認：採方案 A，Discord OAuth `RedirectURL` 指向前端 `/auth/discord/callback`，由前端以 `fetch` 呼叫後端 `GET /auth/discord/callback`（登入）或 `POST /me/identities/discord`（綁定）取得 JSON；`DISCORD_CLIENT_ID` 與 `DISCORD_CLIENT_SECRET` 皆為必填環境變數；綁定衝突 409 沿用 RFC 9457 `application/problem+json` 並擴充 `merge_preview`（`design/02`、`design/08`、`framework/09`、`10`、`14`）。
+- **下一步**：開 1.7 的 PR（由 CI 驗證整合測試與 `-race`），之後進行 1.8 排程清理。

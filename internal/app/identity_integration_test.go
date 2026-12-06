@@ -9,10 +9,12 @@ package app_test
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +24,7 @@ import (
 
 	catalogdata "github.com/tian841224/oneshort-backend/db/catalog"
 	"github.com/tian841224/oneshort-backend/internal/identity"
+	"github.com/tian841224/oneshort-backend/internal/identity/discord"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
@@ -45,7 +48,14 @@ type identityServer struct {
 
 func newIdentityServer(t *testing.T) identityServer {
 	t.Helper()
-	c := newContainer(t)
+	s, _ := newIdentityServerWithDiscord(t)
+	return s
+}
+
+func newIdentityServerWithDiscord(t *testing.T) (identityServer, *discord.Fake) {
+	t.Helper()
+	dc := discord.NewFake(frontend + "/auth/discord/callback")
+	c := newContainerWithDiscord(t, dc)
 	seed, err := catalogdata.Load()
 	require.NoError(t, err)
 	_, err = c.Catalog.SeedCatalog(context.Background(), seed)
@@ -56,7 +66,7 @@ func newIdentityServer(t *testing.T) identityServer {
 	t.Cleanup(srv.Close)
 	clk, ok := c.Clock.(*testkit.Clock)
 	require.True(t, ok)
-	return identityServer{srv: srv, clk: clk, pool: c.Pool}
+	return identityServer{srv: srv, clk: clk, pool: c.Pool}, dc
 }
 
 // send 以指定來源 IP 送出請求；token 不是空字串時帶上 session cookie，body 不是空字串時以 JSON 送出。
@@ -680,4 +690,260 @@ func TestPINAPI_UpdatesPINAndKeepsSession(t *testing.T) {
 
 	newLogin, _ := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "", `{"code":"PINHTTP","pin":"5678"}`)
 	require.Equal(t, http.StatusOK, newLogin.status)
+}
+
+func (s identityServer) sendWithCookies(t *testing.T, method, path, ip string, cookies []*http.Cookie, body string) (result, []*http.Cookie) {
+	t.Helper()
+	var rd io.Reader
+	if body != "" {
+		rd = strings.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(t.Context(), method, s.srv.URL+"/api/v3"+path, rd)
+	require.NoError(t, err)
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	req.Header.Set("Origin", frontend)
+	req.Header.Set("X-Forwarded-For", ip)
+	for _, ck := range cookies {
+		req.AddCookie(ck)
+	}
+	resp, err := s.srv.Client().Do(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	b, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	return result{req: req, status: resp.StatusCode, header: resp.Header, body: b}, resp.Cookies()
+}
+
+func findCookie(cookies []*http.Cookie, name string) *http.Cookie {
+	for _, c := range cookies {
+		if c.Name == name {
+			return c
+		}
+	}
+	return nil
+}
+
+func TestDiscordAPI_AuthorizeCallbackAndRateLimit(t *testing.T) {
+	s, dc := newIdentityServerWithDiscord(t)
+
+	// 錯誤 intent
+	badIntent, _ := s.send(t, http.MethodGet, "/auth/discord/authorize?intent=bad", randomIP(), "", "")
+	require.Equal(t, http.StatusBadRequest, badIntent.status)
+	require.Equal(t, identity.ErrOAuthIntentInvalid.Code, problem(t, badIntent).Code)
+
+	// link 存取權限：匿名 401、訪客 403
+	anonLink, _ := s.send(t, http.MethodGet, "/auth/discord/authorize?intent=link", randomIP(), "", "")
+	require.Equal(t, http.StatusUnauthorized, anonLink.status)
+	require.Equal(t, apperr.CodeAccessSessionRequired, problem(t, anonLink).Code)
+
+	guestTok := s.guest(t)
+	guestLink, _ := s.send(t, http.MethodGet, "/auth/discord/authorize?intent=link", randomIP(), guestTok, "")
+	require.Equal(t, http.StatusForbidden, guestLink.status)
+	require.Equal(t, apperr.CodeAccessMemberRequired, problem(t, guestLink).Code)
+
+	// 匿名 login authorize + callback 完整流程
+	ip := randomIP()
+	authResp, authCookies := s.sendWithCookies(t, http.MethodGet, "/auth/discord/authorize?intent=login", ip, nil, "")
+	require.Equal(t, http.StatusOK, authResp.status, string(authResp.body))
+	var authBody struct {
+		AuthorizeURL string `json:"authorize_url"`
+	}
+	authResp.decode(t, &authBody)
+	u, err := url.Parse(authBody.AuthorizeURL)
+	require.NoError(t, err)
+	state := u.Query().Get("state")
+	require.NotEmpty(t, state)
+
+	oauthCK := findCookie(authCookies, "oneshort_discord_oauth")
+	require.NotNil(t, oauthCK)
+	require.True(t, oauthCK.HttpOnly)
+	require.True(t, oauthCK.Secure)
+	require.Equal(t, http.SameSiteLaxMode, oauthCK.SameSite)
+	require.Equal(t, "/api/v3", oauthCK.Path)
+
+	dc.SetUser("http-cb-1", discord.User{ID: "dc-http-1"})
+	cbResp, cbCookies := s.sendWithCookies(t, http.MethodGet,
+		"/auth/discord/callback?code=http-cb-1&state="+url.QueryEscape(state), ip, []*http.Cookie{oauthCK}, "")
+	require.Equal(t, http.StatusOK, cbResp.status, string(cbResp.body))
+	require.Equal(t, "changed", cbResp.header.Get("X-Oneshort-Session"))
+
+	clearedOAuth := findCookie(cbCookies, "oneshort_discord_oauth")
+	require.NotNil(t, clearedOAuth)
+	require.Less(t, clearedOAuth.MaxAge, 0)
+	sessCK := findCookie(cbCookies, httpx.SessionCookieName)
+	require.NotNil(t, sessCK)
+	require.NotEmpty(t, sessCK.Value)
+
+	var cbBody struct {
+		Account struct {
+			ID   string `json:"id"`
+			Kind string `json:"kind"`
+		} `json:"account"`
+		Character  any `json:"character"`
+		GuestMerge any `json:"guest_merge"`
+	}
+	cbResp.decode(t, &cbBody)
+	require.Equal(t, "MEMBER", cbBody.Account.Kind)
+	require.Nil(t, cbBody.Character)
+	require.Nil(t, cbBody.GuestMerge)
+
+	// 重放同一個 state 與 cookie 必須拒絕
+	replayResp, _ := s.sendWithCookies(t, http.MethodGet,
+		"/auth/discord/callback?code=http-cb-1&state="+url.QueryEscape(state), randomIP(), []*http.Cookie{oauthCK}, "")
+	require.Equal(t, http.StatusBadRequest, replayResp.status)
+	require.Equal(t, identity.ErrOAuthStateInvalid.Code, problem(t, replayResp).Code)
+
+	// 同 IP 呼叫 callback 觸發 login 限流（每分鐘 5 次，第 6 次回 429）
+	rlIP := randomIP()
+	for range 5 {
+		r, _ := s.sendWithCookies(t, http.MethodGet, "/auth/discord/callback?code=x&state=y", rlIP, nil, "")
+		require.Equal(t, http.StatusBadRequest, r.status)
+	}
+	r6, _ := s.sendWithCookies(t, http.MethodGet, "/auth/discord/callback?code=x&state=y", rlIP, nil, "")
+	require.Equal(t, http.StatusTooManyRequests, r6.status)
+	require.Equal(t, apperr.CodeRequestRateLimited, problem(t, r6).Code)
+	require.NotEmpty(t, r6.header.Get("Retry-After"))
+}
+
+func TestPhase1Flow_GuestUpgradeLogoutLoginMergeAndUnlink(t *testing.T) {
+	s, dc := newIdentityServerWithDiscord(t)
+
+	// 建立訪客
+	guestTok := s.guest(t)
+
+	// 訪客原地升級為快速登入會員
+	upgResp, upgCookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guestTok,
+		`{"code":"FLOW1","pin":"1234","name":"流程勇者","job_class_id":100,"level":50}`)
+	require.Equal(t, http.StatusOK, upgResp.status, string(upgResp.body))
+	require.Equal(t, "changed", upgResp.header.Get("X-Oneshort-Session"))
+	upgTok := upgCookies[0].Value
+
+	// 登出
+	outResp, _ := s.send(t, http.MethodPost, "/auth/logout", randomIP(), upgTok, "")
+	require.Equal(t, http.StatusNoContent, outResp.status)
+
+	// 快速登入回到該會員
+	loginResp, loginCookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
+		`{"code":"FLOW1","pin":"1234"}`)
+	require.Equal(t, http.StatusOK, loginResp.status, string(loginResp.body))
+	targetTok := loginCookies[0].Value
+
+	// 另一個會員透過 Discord 建立並新增一個角色（作為被合併的來源帳號）
+	srcAuth, srcAuthCookies := s.sendWithCookies(t, http.MethodGet, "/auth/discord/authorize?intent=login", randomIP(), nil, "")
+	require.Equal(t, http.StatusOK, srcAuth.status)
+	var srcAuthBody struct {
+		AuthorizeURL string `json:"authorize_url"`
+	}
+	srcAuth.decode(t, &srcAuthBody)
+	srcU, err := url.Parse(srcAuthBody.AuthorizeURL)
+	require.NoError(t, err)
+	dc.SetUser("src-flow-cb", discord.User{ID: "dc-flow-src"})
+	srcCB, srcCBCookies := s.sendWithCookies(t, http.MethodGet,
+		"/auth/discord/callback?code=src-flow-cb&state="+url.QueryEscape(srcU.Query().Get("state")),
+		randomIP(), []*http.Cookie{findCookie(srcAuthCookies, "oneshort_discord_oauth")}, "")
+	require.Equal(t, http.StatusOK, srcCB.status, string(srcCB.body))
+	srcTok := findCookie(srcCBCookies, httpx.SessionCookieName).Value
+
+	srcCharResp, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), srcTok,
+		`{"code":"FLOWS","name":"來源小號","job_class_id":0,"level":20}`)
+	require.Equal(t, http.StatusCreated, srcCharResp.status, string(srcCharResp.body))
+
+	// 目標帳號發起綁定該 Discord -> 409 application/problem+json 含 merge_preview
+	linkAuth, linkAuthCookies := s.sendWithCookies(t, http.MethodGet, "/auth/discord/authorize?intent=link", randomIP(),
+		[]*http.Cookie{{Name: httpx.SessionCookieName, Value: targetTok}}, "")
+	require.Equal(t, http.StatusOK, linkAuth.status, string(linkAuth.body))
+	var linkAuthBody struct {
+		AuthorizeURL string `json:"authorize_url"`
+	}
+	linkAuth.decode(t, &linkAuthBody)
+	linkU, err := url.Parse(linkAuthBody.AuthorizeURL)
+	require.NoError(t, err)
+	dc.SetUser("link-flow-code", discord.User{ID: "dc-flow-src"})
+
+	linkReqBody, err := json.Marshal(map[string]string{
+		"code":  "link-flow-code",
+		"state": linkU.Query().Get("state"),
+	})
+	require.NoError(t, err)
+	conflictResp, conflictCookies := s.sendWithCookies(t, http.MethodPost, "/me/identities/discord", randomIP(),
+		[]*http.Cookie{
+			{Name: httpx.SessionCookieName, Value: targetTok},
+			findCookie(linkAuthCookies, "oneshort_discord_oauth"),
+		}, string(linkReqBody))
+	require.Equal(t, http.StatusConflict, conflictResp.status, string(conflictResp.body))
+	require.Equal(t, "application/problem+json", conflictResp.header.Get("Content-Type"))
+	require.NotNil(t, findCookie(conflictCookies, "oneshort_discord_oauth"))
+	require.Less(t, findCookie(conflictCookies, "oneshort_discord_oauth").MaxAge, 0)
+
+	var conflictBody struct {
+		Code         string `json:"code"`
+		MergePreview struct {
+			MergeToken    *string `json:"merge_token"`
+			ExpiresAt     *string `json:"expires_at"`
+			SourceAccount struct {
+				HasDiscord bool  `json:"has_discord"`
+				Characters []any `json:"characters"`
+			} `json:"source_account"`
+			TargetAccount struct {
+				HasPIN     bool  `json:"has_pin"`
+				Characters []any `json:"characters"`
+			} `json:"target_account"`
+			Blockers []any `json:"blockers"`
+		} `json:"merge_preview"`
+	}
+	conflictResp.decode(t, &conflictBody)
+	require.Equal(t, identity.ErrMergeRequired.Code, conflictBody.Code)
+	require.NotNil(t, conflictBody.MergePreview.MergeToken)
+	require.NotNil(t, conflictBody.MergePreview.ExpiresAt)
+	require.True(t, conflictBody.MergePreview.SourceAccount.HasDiscord)
+	require.True(t, conflictBody.MergePreview.TargetAccount.HasPIN)
+	require.Len(t, conflictBody.MergePreview.SourceAccount.Characters, 1)
+	require.Len(t, conflictBody.MergePreview.TargetAccount.Characters, 1)
+	require.Empty(t, conflictBody.MergePreview.Blockers)
+
+	// 確認合併：換發新 session cookie、舊 session 失效、角色與登入方式完整合併
+	mergeReqBody, err := json.Marshal(map[string]string{
+		"merge_token": *conflictBody.MergePreview.MergeToken,
+	})
+	require.NoError(t, err)
+	mergeResp, mergeCookies := s.send(t, http.MethodPost, "/me/account-merges", randomIP(), targetTok, string(mergeReqBody))
+	require.Equal(t, http.StatusOK, mergeResp.status, string(mergeResp.body))
+	require.Equal(t, "changed", mergeResp.header.Get("X-Oneshort-Session"))
+	mergedTok := findCookie(mergeCookies, httpx.SessionCookieName).Value
+	require.NotEqual(t, targetTok, mergedTok)
+
+	oldMe, _ := s.send(t, http.MethodGet, "/me", randomIP(), targetTok, "")
+	require.Equal(t, http.StatusUnauthorized, oldMe.status)
+
+	newMe, _ := s.send(t, http.MethodGet, "/me", randomIP(), mergedTok, "")
+	require.Equal(t, http.StatusOK, newMe.status)
+	var meBody struct {
+		LoginMethods struct {
+			PIN     bool `json:"pin"`
+			Discord bool `json:"discord"`
+		} `json:"login_methods"`
+	}
+	newMe.decode(t, &meBody)
+	require.True(t, meBody.LoginMethods.PIN)
+	require.True(t, meBody.LoginMethods.Discord)
+
+	charsResp, _ := s.send(t, http.MethodGet, "/me/characters", randomIP(), mergedTok, "")
+	require.Equal(t, http.StatusOK, charsResp.status)
+	var charsBody struct {
+		Items []any `json:"items"`
+	}
+	charsResp.decode(t, &charsBody)
+	require.Len(t, charsBody.Items, 2)
+
+	// 解除 Discord 綁定
+	unlinkResp, _ := s.send(t, http.MethodDelete, "/me/identities/discord", randomIP(), mergedTok, "")
+	require.Equal(t, http.StatusNoContent, unlinkResp.status)
+
+	afterUnlinkMe, _ := s.send(t, http.MethodGet, "/me", randomIP(), mergedTok, "")
+	require.Equal(t, http.StatusOK, afterUnlinkMe.status)
+	afterUnlinkMe.decode(t, &meBody)
+	require.True(t, meBody.LoginMethods.PIN)
+	require.False(t, meBody.LoginMethods.Discord)
 }

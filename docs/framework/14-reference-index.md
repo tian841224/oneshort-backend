@@ -45,6 +45,8 @@
 | HTTP 測試推進假時鐘（從 `Container.Clock` 取回 `*testkit.Clock`）、帶 cookie 的請求（1.4） | `internal/app/identity_integration_test.go` 的 `identityServer` | |
 | Redis 整合測試（真的 Redis、key 帶隨機值、兩個實例並發）（1.1） | `internal/platform/ratelimit/ratelimit_integration_test.go` | `testkit.NewRedis(t)`；Redis 掛掉的情境用連不上的位址，不用 mock |
 | 路由宣告限流類別（1.1） | `internal/platform/httpx/ratelimit_test.go` 的 `limitedServer` | `httpx.Route.RateLimit`；沒宣告時 GET 用 `query`、其他用 `write` |
+| 外部服務轉接與 `fake.go`（1.7） | `internal/identity/discord/client.go`、`fake.go`、`client_test.go` | 由消費端（`internal/identity/identity.go`）定義最小介面 `DiscordClient`；`HTTPClient` 以 `httptest.Server` 測試，業務整合與 HTTP 測試注入 `discord.Fake` |
+| OAuth 簽章 state cookie 與防重放（1.7） | `internal/identity/oauth_state.go`、`http_discord.go` | HMAC-SHA256 簽章綁定 PKCE verifier、`intent` 與發起帳號 ID；Redis `SetNX` 搭配單機記憶體防止重放 |
 
 ## 待補（由指定的 roadmap 項目提供，完成後補進上表）
 
@@ -54,6 +56,5 @@
 | 有不變量的聚合（不匯出欄位、`Rehydrate`、`Snapshot`、`PullEvents`；依 framework/03 §1.1 判斷是否拆 `domain/`） | 第一個有狀態轉換的複雜聚合（預計 Phase 3 `party`） |
 | keyset 分頁（`page.Request` / `page.Build`） | Phase 2 項目 2.4（通知列表） |
 | 帶 `db.Tx` 的跨模組 `Lock…` 方法 | 第一個呼叫端出現時（`identity.LockCharacterForAction`） |
-| 模組的 `jobs.go` 與分批 `FOR UPDATE SKIP LOCKED` | Phase 1 項目 1.9 |
-| 外部服務轉接與 `fake.go` | Phase 1 項目 1.7（Discord） |
+| 模組的 `jobs.go` 與分批 `FOR UPDATE SKIP LOCKED` | Phase 1 項目 1.8 |
 | 即時事件與 `subscription.revoked` | Phase 2 |

@@ -7,7 +7,7 @@
 - 啟動時依子指令模式載入並驗證所需設定（純資料庫指令如 `migrate`、`seed-catalog` 只驗證 `APP_ENV` 與 `DB_URL`，不要求 `REDIS_URL` 或監控 token；伺服器模式 `api`、`worker`、`all` 驗證完整設定，見 [ADR-DRAFT-14](../adr/ADR-DRAFT-14-flat-go-modules.md)）；任何不合法的設定讓程序啟動失敗（不要執行到一半才發現）。
 - `APP_ENV`：`local`、`demo`、`production`，同時是監控標籤 `env` 的值（見 [11 §2](11-observability.md#2-統一標籤所有訊號都必須帶)）。不認得的值一律啟動失敗。只有 `local` 註冊開發端點（`/dev/*`）。`oneshort seed`（示範資料）只允許 `local` 與 `demo`（2026-12-02 Tian 確認），`production` 一律拒絕。
 - 本機用 `.env.local`（不提交）；`.env.example` 列出下表 §1.1 的所有變數與說明。
-- **欄位與變數在第一個讀取它的 roadmap 項目加入** `Config`／`Environment`，不預先加入還用不到的欄位（避免沒有實際值的佔位設定）。目前程式讀取的是 `APP_ENV`、`DB_URL`、`REDIS_URL`（1.1 起）、`PIN_PEPPER`（1.5 起）、`METRICS_BEARER_TOKEN` 與環境設定的 `DB.MaxConns`、`HTTP.AllowedOrigins`、`HTTP.TrustedProxyHops`、`Log.Level`；其他項目標註加入階段。
+- **欄位與變數在第一個讀取它的 roadmap 項目加入** `Config`／`Environment`，不預先加入還用不到的欄位（避免沒有實際值的佔位設定）。目前程式讀取的是 `APP_ENV`、`DB_URL`、`REDIS_URL`（1.1 起）、`PIN_PEPPER`（1.5 起）、`DISCORD_CLIENT_ID`／`DISCORD_CLIENT_SECRET`（1.7 起）、`METRICS_BEARER_TOKEN` 與環境設定的 `DB.MaxConns`、`HTTP.AllowedOrigins`、`HTTP.TrustedProxyHops`、`Discord.RedirectURL`（1.7 起）、`Log.Level`；其他項目標註加入階段。
 
 ### 1.1 環境變數（機密與連線字串）
 
@@ -15,7 +15,7 @@
 |---|---|---|
 | `APP_ENV` | 選擇環境設定（§1.2） | 否 |
 | `DB_URL`、`REDIS_URL` | 連線字串（含密碼）；`REDIS_URL` 由 Phase 1 項目 1.1 加入 | 否 |
-| `PIN_PEPPER`、`PARTY_PASSWORD_KEYS`、`DISCORD_CLIENT_SECRET` | 見 [07 §7](07-security.md#7-機密與加密)；分別由 1.5、3.1、1.7 加入 | 否 |
+| `PIN_PEPPER`、`PARTY_PASSWORD_KEYS`、`DISCORD_CLIENT_ID`、`DISCORD_CLIENT_SECRET` | 見 [07 §7](07-security.md#7-機密與加密)；分別由 1.5、3.1、1.7 加入 | 否 |
 | `TELEGRAM_BOT_TOKEN`、`TELEGRAM_WEBHOOK_SECRET` | 沒設 `TELEGRAM_BOT_TOKEN` 就是停用 Telegram（noop sender，webhook 回 404）；設了 token 時另外兩個 Telegram 變數必填 | 是 |
 | `TELEGRAM_ALLOWED_CHAT_IDS` | 允許下指令的管理員群組 ID，逗號分隔。不是機密，但 repo 公開，不寫進 repo | 是 |
 | `METRICS_BEARER_TOKEN` | 保護 `/metrics`；`demo`、`production` 沒設時啟動失敗 | 是 |
@@ -37,8 +37,7 @@
 | `DB.MaxConns` | 20 | 8 | 依 Supabase 方案的 pool size 計算（[10 §3.4](10-deployment-environments.md)）；預設 pool size 15 時同 Demo 用 8 |
 | `HTTP.AllowedOrigins` | `http://localhost:3000` | `https://oneshort-demo.tian1224.com` | `https://oneshort.tian1224.com` |
 | `HTTP.TrustedProxyHops` | 0 | 1 | 1 |
-| `Discord.ClientID`（1.7 加入） | 同一個 Discord app 的 client ID（公開值） | 同左 | 同左 |
-| `Discord.RedirectURL`（1.7 加入） | `http://localhost:8080/api/v3/auth/discord/callback` | `https://oneshort-demo-api.tian1224.com/api/v3/auth/discord/callback` | `https://oneshort-api.tian1224.com/api/v3/auth/discord/callback` |
+| `Discord.RedirectURL`（1.7 加入） | `http://localhost:3000/auth/discord/callback` | `https://oneshort-demo.tian1224.com/auth/discord/callback` | `https://oneshort.tian1224.com/auth/discord/callback` |
 | `Log.Level` | `debug` | `info` | `info` |
 | `OTel.Endpoint`（7.3 加入） | 空（不送追蹤） | Grafana Cloud OTLP 端點 | 同左 |
 | `OTel.LogsOTLP`（7.3 加入） | false | true（log 也以 OTLP 送出，見 [11](11-observability.md)） | false（由 Alloy 收 stdout） |

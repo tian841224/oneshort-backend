@@ -1,6 +1,6 @@
 # Roadmap — 開發順序
 
-**目前狀態（2026-12-06）**：Phase 0 除 0.9 Demo 的剩餘驗證外都已完成（0.4 catalog 與 0.7 於 2026-12-03 完成）；Phase 1 的 1.1–1.6 已完成，下一步是 1.7 Discord。舊的 Phase 0 程式碼可從 commit `07b7012`（已關閉的 PR #1）取回，只供參考。
+**目前狀態（2026-12-06）**：Phase 0 除 0.9 Demo 的剩餘驗證外都已完成（0.4 catalog 與 0.7 於 2026-12-03 完成）；Phase 1 的 1.1–1.7 已完成，下一步是 1.8 排程清理。舊的 Phase 0 程式碼可從 commit `07b7012`（已關閉的 PR #1）取回，只供參考。
 
 ## 使用規則
 
@@ -65,7 +65,7 @@
 - [x] 1.4 session 中介層：`principal.Resolver`、滑動延展、cookie、`GET /me`、`POST /auth/logout`；`rt:control` 只做 session LRU 快取失效的 Redis pub/sub 廣播（不先寫 WebSocket 介面，2.2 再讓 gateway 訂閱同一頻道）
 - [x] 1.5 快速登入：註冊、登入、原地升級、PIN 三層節流（design/02 §4.2，C48）、封禁查詢檢查；`GET /auth/quick-login/status`
 - [x] 1.6 角色：`/me/characters` 系列、`PATCH /me/session`、`PUT /me/pin`（`character.updated` 即時事件留待 2.6 補接）
-- [ ] 1.7 Discord：authorize／callback（含 state 的 `intent=login|link`）、綁定與解除綁定、合併 intent、`POST /me/account-merges`（此時只處理 `identity` 本身資料）
+- [x] 1.7 Discord：authorize／callback（含 state 的 `intent=login|link`）、綁定與解除綁定、合併 intent、`POST /me/account-merges`（此時只處理 `identity` 本身資料）
 - [ ] 1.8 排程清理：`identity.guest-expiry`、`identity.guest-purge`、`identity.session-purge`（只處理 `identity` 本身資料；不先建空的生命週期鉤子註冊機制，待 2.6 與 3.9 有外部掛鉤模組時再建立）
 - [ ] 1.9 `POST /dev/sessions`（只在 local 掛載）、`oneshort seed`（示範資料，只在 local 與 Demo 允許，見 framework/09 §1；本階段只建 identity 示範帳號與角色，後續 Phase 3／5／6 增量補上）
 

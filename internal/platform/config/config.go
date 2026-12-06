@@ -55,9 +55,11 @@ type Config struct {
 	DBConfig
 
 	// 連線字串與機密。
-	RedisURL           string `env:"REDIS_URL,required"`
-	PINPepper          string `env:"PIN_PEPPER,required"`
-	MetricsBearerToken string `env:"METRICS_BEARER_TOKEN"`
+	RedisURL            string `env:"REDIS_URL,required"`
+	PINPepper           string `env:"PIN_PEPPER,required"`
+	DiscordClientID     string `env:"DISCORD_CLIENT_ID,required"`
+	DiscordClientSecret string `env:"DISCORD_CLIENT_SECRET,required"`
+	MetricsBearerToken  string `env:"METRICS_BEARER_TOKEN"`
 }
 
 // LoadDB 讀取並驗證只操作資料庫的子指令需要的設定。
@@ -133,6 +135,12 @@ func (c Config) Validate() error {
 	if c.PINPepper == "" {
 		errs = append(errs, errors.New("PIN_PEPPER is required"))
 	}
+	if c.DiscordClientID == "" {
+		errs = append(errs, errors.New("DISCORD_CLIENT_ID is required"))
+	}
+	if c.DiscordClientSecret == "" {
+		errs = append(errs, errors.New("DISCORD_CLIENT_SECRET is required"))
+	}
 	if !c.AppEnv.IsLocal() && c.MetricsBearerToken == "" {
 		errs = append(errs, errors.New("METRICS_BEARER_TOKEN is required outside local"))
 	}
@@ -188,6 +196,9 @@ func (c Config) LogValue() slog.Value {
 		slog.String("db_url", "[redacted]"),
 		slog.String("redis_url", "[redacted]"),
 		slog.Bool("pin_pepper_set", c.PINPepper != ""),
+		slog.String("discord_client_id", c.DiscordClientID),
+		slog.Bool("discord_client_secret_set", c.DiscordClientSecret != ""),
+		slog.String("discord_redirect_url", c.Environment.Discord.RedirectURL),
 		slog.Bool("metrics_token_set", c.MetricsBearerToken != ""),
 		slog.Int("db_max_conns", int(c.Environment.DB.MaxConns)),
 		slog.String("http_allowed_origins", strings.Join(c.Environment.HTTP.AllowedOrigins, ",")),

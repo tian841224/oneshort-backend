@@ -19,7 +19,7 @@ const localRedisURL = "redis://:r3dispass@localhost:6379/0"
 // setEnv 先清空相關環境變數，再設定這次測試要用的值（測試結束自動還原）。
 func setEnv(t *testing.T, kv map[string]string) {
 	t.Helper()
-	for _, k := range []string{"APP_ENV", "DB_URL", "REDIS_URL", "PIN_PEPPER", "METRICS_BEARER_TOKEN"} {
+	for _, k := range []string{"APP_ENV", "DB_URL", "REDIS_URL", "PIN_PEPPER", "DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET", "METRICS_BEARER_TOKEN"} {
 		t.Setenv(k, "")
 	}
 	for k, v := range kv {
@@ -28,13 +28,21 @@ func setEnv(t *testing.T, kv map[string]string) {
 }
 
 func TestLoad_LocalUsesLocalEnvironment(t *testing.T) {
-	setEnv(t, map[string]string{"APP_ENV": "local", "DB_URL": localDBURL, "REDIS_URL": localRedisURL, "PIN_PEPPER": "local-pepper"})
+	setEnv(t, map[string]string{
+		"APP_ENV":               "local",
+		"DB_URL":                localDBURL,
+		"REDIS_URL":             localRedisURL,
+		"PIN_PEPPER":            "local-pepper",
+		"DISCORD_CLIENT_ID":     "discord-client-id",
+		"DISCORD_CLIENT_SECRET": "discord-client-secret",
+	})
 
 	c, err := config.Load()
 
 	require.NoError(t, err)
 	require.EqualValues(t, 20, c.Environment.DB.MaxConns)
 	require.Equal(t, []string{"http://localhost:3000"}, c.Environment.HTTP.AllowedOrigins)
+	require.Equal(t, "http://localhost:3000/auth/discord/callback", c.Environment.Discord.RedirectURL)
 	require.Zero(t, c.Environment.HTTP.TrustedProxyHops)
 	require.Equal(t, slog.LevelDebug, c.SlogLevel())
 	require.True(t, c.AppEnv.IsLocal())
@@ -44,7 +52,15 @@ func TestLoad_LocalUsesLocalEnvironment(t *testing.T) {
 func TestLoad_EveryEnvironmentIsValid(t *testing.T) {
 	for _, name := range []string{"local", "demo", "production"} {
 		t.Run(name, func(t *testing.T) {
-			setEnv(t, map[string]string{"APP_ENV": name, "DB_URL": localDBURL, "REDIS_URL": localRedisURL, "PIN_PEPPER": "pepper", "METRICS_BEARER_TOKEN": "token"})
+			setEnv(t, map[string]string{
+				"APP_ENV":               name,
+				"DB_URL":                localDBURL,
+				"REDIS_URL":             localRedisURL,
+				"PIN_PEPPER":            "pepper",
+				"DISCORD_CLIENT_ID":     "discord-client-id",
+				"DISCORD_CLIENT_SECRET": "discord-client-secret",
+				"METRICS_BEARER_TOKEN":  "token",
+			})
 
 			c, err := config.Load()
 
@@ -57,7 +73,14 @@ func TestLoad_EveryEnvironmentIsValid(t *testing.T) {
 func TestLoad_RejectsUnknownAppEnv(t *testing.T) {
 	for _, name := range []string{"", "staging", "test", "Production"} {
 		t.Run(name, func(t *testing.T) {
-			setEnv(t, map[string]string{"APP_ENV": name, "DB_URL": localDBURL, "REDIS_URL": localRedisURL, "PIN_PEPPER": "pepper"})
+			setEnv(t, map[string]string{
+				"APP_ENV":               name,
+				"DB_URL":                localDBURL,
+				"REDIS_URL":             localRedisURL,
+				"PIN_PEPPER":            "pepper",
+				"DISCORD_CLIENT_ID":     "discord-client-id",
+				"DISCORD_CLIENT_SECRET": "discord-client-secret",
+			})
 
 			_, err := config.Load()
 
@@ -67,7 +90,13 @@ func TestLoad_RejectsUnknownAppEnv(t *testing.T) {
 }
 
 func TestLoad_RequiresDBURL(t *testing.T) {
-	setEnv(t, map[string]string{"APP_ENV": "local", "REDIS_URL": localRedisURL, "PIN_PEPPER": "pepper"})
+	setEnv(t, map[string]string{
+		"APP_ENV":               "local",
+		"REDIS_URL":             localRedisURL,
+		"PIN_PEPPER":            "pepper",
+		"DISCORD_CLIENT_ID":     "discord-client-id",
+		"DISCORD_CLIENT_SECRET": "discord-client-secret",
+	})
 
 	_, err := config.Load()
 
@@ -75,7 +104,14 @@ func TestLoad_RequiresDBURL(t *testing.T) {
 }
 
 func TestLoad_RejectsMalformedDBURLWithoutEchoingIt(t *testing.T) {
-	setEnv(t, map[string]string{"APP_ENV": "local", "DB_URL": "mysql://user:hunter2@db/x", "REDIS_URL": localRedisURL, "PIN_PEPPER": "pepper"})
+	setEnv(t, map[string]string{
+		"APP_ENV":               "local",
+		"DB_URL":                "mysql://user:hunter2@db/x",
+		"REDIS_URL":             localRedisURL,
+		"PIN_PEPPER":            "pepper",
+		"DISCORD_CLIENT_ID":     "discord-client-id",
+		"DISCORD_CLIENT_SECRET": "discord-client-secret",
+	})
 
 	_, err := config.Load()
 
@@ -84,7 +120,13 @@ func TestLoad_RejectsMalformedDBURLWithoutEchoingIt(t *testing.T) {
 }
 
 func TestLoad_RequiresRedisURL(t *testing.T) {
-	setEnv(t, map[string]string{"APP_ENV": "local", "DB_URL": localDBURL, "PIN_PEPPER": "pepper"})
+	setEnv(t, map[string]string{
+		"APP_ENV":               "local",
+		"DB_URL":                localDBURL,
+		"PIN_PEPPER":            "pepper",
+		"DISCORD_CLIENT_ID":     "discord-client-id",
+		"DISCORD_CLIENT_SECRET": "discord-client-secret",
+	})
 
 	_, err := config.Load()
 
@@ -94,7 +136,14 @@ func TestLoad_RequiresRedisURL(t *testing.T) {
 func TestLoad_RejectsMalformedRedisURLWithoutEchoingIt(t *testing.T) {
 	for _, raw := range []string{"http://:hunter2@cache:6379", "redis://:hunter2@", "hunter2"} {
 		t.Run(raw, func(t *testing.T) {
-			setEnv(t, map[string]string{"APP_ENV": "local", "DB_URL": localDBURL, "REDIS_URL": raw, "PIN_PEPPER": "pepper"})
+			setEnv(t, map[string]string{
+				"APP_ENV":               "local",
+				"DB_URL":                localDBURL,
+				"REDIS_URL":             raw,
+				"PIN_PEPPER":            "pepper",
+				"DISCORD_CLIENT_ID":     "discord-client-id",
+				"DISCORD_CLIENT_SECRET": "discord-client-secret",
+			})
 
 			_, err := config.Load()
 
@@ -105,17 +154,60 @@ func TestLoad_RejectsMalformedRedisURLWithoutEchoingIt(t *testing.T) {
 }
 
 func TestLoad_RequiresPINPepper(t *testing.T) {
-	setEnv(t, map[string]string{"APP_ENV": "local", "DB_URL": localDBURL, "REDIS_URL": localRedisURL})
+	setEnv(t, map[string]string{
+		"APP_ENV":               "local",
+		"DB_URL":                localDBURL,
+		"REDIS_URL":             localRedisURL,
+		"DISCORD_CLIENT_ID":     "discord-client-id",
+		"DISCORD_CLIENT_SECRET": "discord-client-secret",
+	})
 
 	_, err := config.Load()
 
 	require.ErrorContains(t, err, "PIN_PEPPER")
 }
 
+func TestLoad_RequiresDiscordCredentials(t *testing.T) {
+	t.Run("missing client id", func(t *testing.T) {
+		setEnv(t, map[string]string{
+			"APP_ENV":               "local",
+			"DB_URL":                localDBURL,
+			"REDIS_URL":             localRedisURL,
+			"PIN_PEPPER":            "pepper",
+			"DISCORD_CLIENT_SECRET": "discord-client-secret",
+		})
+
+		_, err := config.Load()
+
+		require.ErrorContains(t, err, "DISCORD_CLIENT_ID")
+	})
+
+	t.Run("missing client secret", func(t *testing.T) {
+		setEnv(t, map[string]string{
+			"APP_ENV":           "local",
+			"DB_URL":            localDBURL,
+			"REDIS_URL":         localRedisURL,
+			"PIN_PEPPER":        "pepper",
+			"DISCORD_CLIENT_ID": "discord-client-id",
+		})
+
+		_, err := config.Load()
+
+		require.ErrorContains(t, err, "DISCORD_CLIENT_SECRET")
+	})
+}
+
 func TestLoad_RequiresMetricsTokenOutsideLocal(t *testing.T) {
 	for _, name := range []string{"demo", "production"} {
 		t.Run(name, func(t *testing.T) {
-			setEnv(t, map[string]string{"APP_ENV": name, "DB_URL": localDBURL, "REDIS_URL": localRedisURL, "PIN_PEPPER": "pepper"})
+			setEnv(t, map[string]string{
+				"APP_ENV":               name,
+				"DB_URL":                localDBURL,
+				"REDIS_URL":             localRedisURL,
+				"PIN_PEPPER":            "pepper",
+				"DISCORD_CLIENT_ID":     "discord-client-id",
+				"DISCORD_CLIENT_SECRET": "discord-client-secret",
+			})
 
 			_, err := config.Load()
 
@@ -131,7 +223,15 @@ func TestEnv_SeedOnlyInLocalAndDemo(t *testing.T) {
 }
 
 func TestConfig_LogValueRedactsSecrets(t *testing.T) {
-	setEnv(t, map[string]string{"APP_ENV": "demo", "DB_URL": localDBURL, "REDIS_URL": localRedisURL, "PIN_PEPPER": "pepper-secret", "METRICS_BEARER_TOKEN": "metrics-secret"})
+	setEnv(t, map[string]string{
+		"APP_ENV":               "demo",
+		"DB_URL":                localDBURL,
+		"REDIS_URL":             localRedisURL,
+		"PIN_PEPPER":            "pepper-secret",
+		"DISCORD_CLIENT_ID":     "discord-client-id",
+		"DISCORD_CLIENT_SECRET": "discord-secret-value",
+		"METRICS_BEARER_TOKEN":  "metrics-secret",
+	})
 	c, err := config.Load()
 	require.NoError(t, err)
 
@@ -139,6 +239,7 @@ func TestConfig_LogValueRedactsSecrets(t *testing.T) {
 		require.NotContains(t, out, "s3cret")
 		require.NotContains(t, out, "r3dispass")
 		require.NotContains(t, out, "pepper-secret")
+		require.NotContains(t, out, "discord-secret-value")
 		require.NotContains(t, out, "metrics-secret")
 	}
 }
@@ -156,8 +257,34 @@ func TestEnvironment_ValidateRejectsBadOrigins(t *testing.T) {
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			e := config.Environment{
-				DB:   config.DBSettings{MaxConns: 1},
-				HTTP: config.HTTPSettings{AllowedOrigins: []string{tc.origin}},
+				DB:      config.DBSettings{MaxConns: 1},
+				HTTP:    config.HTTPSettings{AllowedOrigins: []string{tc.origin}},
+				Discord: config.DiscordSettings{RedirectURL: "https://example.com/auth/discord/callback"},
+			}
+
+			require.Error(t, e.Validate(tc.env))
+		})
+	}
+}
+
+func TestEnvironment_ValidateRejectsBadDiscordRedirectURLs(t *testing.T) {
+	cases := map[string]struct {
+		env         config.Env
+		redirectURL string
+	}{
+		"empty":              {config.EnvLocal, ""},
+		"missing path":       {config.EnvLocal, "http://localhost:3000"},
+		"root path":          {config.EnvLocal, "http://localhost:3000/"},
+		"with query":         {config.EnvDemo, "https://demo.example.com/auth/discord/callback?a=1"},
+		"with fragment":      {config.EnvDemo, "https://demo.example.com/auth/discord/callback#frag"},
+		"plain http in demo": {config.EnvDemo, "http://demo.example.com/auth/discord/callback"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			e := config.Environment{
+				DB:      config.DBSettings{MaxConns: 1},
+				HTTP:    config.HTTPSettings{AllowedOrigins: []string{"https://example.com"}},
+				Discord: config.DiscordSettings{RedirectURL: tc.redirectURL},
 			}
 
 			require.Error(t, e.Validate(tc.env))

@@ -83,3 +83,51 @@ func canUpdatePIN(kind principal.Kind) error {
 	}
 	return nil
 }
+
+// canStartDiscordAuthorize：login 用途任何身分皆可發起；link 用途只允許已登入的正式會員。
+func canStartDiscordAuthorize(p principal.Principal, intent DiscordIntent) error {
+	if intent == DiscordIntentLink {
+		if !p.HasSession() {
+			return apperr.ErrSessionRequired
+		}
+		if p.Kind != principal.KindMember {
+			return apperr.ErrMemberRequired
+		}
+	}
+	return nil
+}
+
+// canLinkDiscord：只有正式會員可以綁定 Discord（訪客必須走登入流程完成原地升級）。
+func canLinkDiscord(kind principal.Kind) error {
+	if kind != principal.KindMember {
+		return apperr.ErrMemberRequired
+	}
+	return nil
+}
+
+// canUnlinkDiscord：只有正式會員可解除綁定，且帳號仍須保留可用的快速登入方式（PIN 與至少一個未停用且有代碼的角色）。
+func canUnlinkDiscord(kind principal.Kind, hasPIN bool, usableQuickLoginChars int) error {
+	if kind != principal.KindMember {
+		return apperr.ErrMemberRequired
+	}
+	if !hasPIN || usableQuickLoginChars == 0 {
+		return ErrLastLoginMethod
+	}
+	return nil
+}
+
+// canConfirmAccountMerge：只有正式會員可以確認帳號合併。
+func canConfirmAccountMerge(kind principal.Kind) error {
+	if kind != principal.KindMember {
+		return apperr.ErrMemberRequired
+	}
+	return nil
+}
+
+// canMergeAccounts：合併雙方都必須是未合併的正式會員帳號。
+func canMergeAccounts(sourceKind, targetKind principal.Kind, sourceMerged, targetMerged bool) error {
+	if sourceKind != principal.KindMember || targetKind != principal.KindMember || sourceMerged || targetMerged {
+		return ErrMergeTokenInvalid
+	}
+	return nil
+}
