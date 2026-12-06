@@ -27,7 +27,12 @@ const (
 	maxPINLen = 6
 	// providerDiscord 是 auth_identities 與 bans 資料表的 Discord 提供者識別。
 	providerDiscord = "DISCORD"
+	// devDefaultLevel 是開發環境自動建立角色時未指定等級的預設值。
+	devDefaultLevel = 100
 )
+
+// devDefaultJobClassID 是開發環境自動建立角色時未指定職業的預設值（初心者）。
+const devDefaultJobClassID int16 = 0
 
 // DiscordIntent 是 Discord OAuth 授權請求的用途。
 type DiscordIntent string
@@ -119,6 +124,23 @@ func validateRequiredProfile(name *string, jobClassID *int16, lvl *int) (profile
 		return profile{}, ErrProfileInvalid.WithFields(fields...)
 	}
 	return profile{name: trimmed, jobClassID: *jobClassID, level: int16(*lvl)}, nil //nolint:gosec // level.Valid 已限制在 1–200
+}
+
+// validateDevProfile 檢查並補齊開發環境建立角色時的顯示資料；未提供的欄位套用預設值。
+func validateDevProfile(code string, name *string, jobClassID *int16, lvl *int) (profile, error) {
+	resolvedName := code
+	if name != nil {
+		resolvedName = *name
+	}
+	resolvedJob := devDefaultJobClassID
+	if jobClassID != nil {
+		resolvedJob = *jobClassID
+	}
+	resolvedLevel := devDefaultLevel
+	if lvl != nil {
+		resolvedLevel = *lvl
+	}
+	return validateRequiredProfile(&resolvedName, &resolvedJob, &resolvedLevel)
 }
 
 // NormalizeCode 正規化角色代碼：去除前後空白後把 ASCII 小寫轉大寫（不做全形半形轉換），

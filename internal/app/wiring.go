@@ -102,6 +102,7 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		Discord:             discordClient,
 		DiscordClientSecret: p.Config.DiscordClientSecret,
 		TrustedProxyHops:    p.Config.Environment.HTTP.TrustedProxyHops,
+		AllowDevSessions:    p.Config.AppEnv.IsLocal(),
 	})
 	c.Resolver = c.Identity
 	return c, nil

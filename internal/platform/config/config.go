@@ -50,6 +50,14 @@ type DBConfig struct {
 	Environment Environment `env:"-"`
 }
 
+// SeedConfig 是 `oneshort seed` 需要的設定：只要求 APP_ENV（local 或 demo）、DB_URL 與 PIN_PEPPER，
+// 不要求 REDIS_URL、Discord 憑證或監控 token。
+type SeedConfig struct {
+	DBConfig
+
+	PINPepper string `env:"PIN_PEPPER,required"`
+}
+
 // Config 是長時間執行的服務（api、worker、all）驗證過的完整設定。
 type Config struct {
 	DBConfig
@@ -73,6 +81,21 @@ func LoadDB() (DBConfig, error) {
 	}
 	if err := c.Validate(); err != nil {
 		return DBConfig{}, err
+	}
+	return c, nil
+}
+
+// LoadSeed 讀取並驗證 `oneshort seed` 需要的設定。
+func LoadSeed() (SeedConfig, error) {
+	var c SeedConfig
+	if err := env.Parse(&c); err != nil {
+		return SeedConfig{}, fmt.Errorf("config: %w", err)
+	}
+	if err := c.resolve(); err != nil {
+		return SeedConfig{}, err
+	}
+	if err := c.Validate(); err != nil {
+		return SeedConfig{}, err
 	}
 	return c, nil
 }
@@ -106,6 +129,21 @@ func (c *DBConfig) resolve() error {
 // Validate 檢查資料庫設定；有任何錯誤時啟動必須失敗。
 func (c DBConfig) Validate() error {
 	if errs := c.problems(); len(errs) > 0 {
+		return fmt.Errorf("config: %w", errors.Join(errs...))
+	}
+	return nil
+}
+
+// Validate 檢查示範資料設定；只允許 local 與 demo 環境且必須提供 PIN_PEPPER。
+func (c SeedConfig) Validate() error {
+	errs := c.problems()
+	if _, ok := environments[c.AppEnv]; ok && !c.AppEnv.AllowsSeed() {
+		errs = append(errs, errors.New("oneshort seed 只允許在 local 或 demo 環境執行"))
+	}
+	if c.PINPepper == "" {
+		errs = append(errs, errors.New("缺少必填環境變數 PIN_PEPPER"))
+	}
+	if len(errs) > 0 {
 		return fmt.Errorf("config: %w", errors.Join(errs...))
 	}
 	return nil
@@ -188,6 +226,23 @@ func (c DBConfig) String() string { return c.LogValue().String() }
 
 // GoString 避免 %#v 印出連線字串。
 func (c DBConfig) GoString() string { return c.String() }
+
+// LogValue 讓示範資料設定被寫進 log 時遮蔽連線字串與 PIN_PEPPER。
+func (c SeedConfig) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("app_env", string(c.AppEnv)),
+		slog.String("db_url", "[redacted]"),
+		slog.Bool("pin_pepper_set", c.PINPepper != ""),
+		slog.Int("db_max_conns", int(c.Environment.DB.MaxConns)),
+		slog.String("log_level", c.Environment.Log.Level.String()),
+	)
+}
+
+// String 避免 fmt 印出機密。
+func (c SeedConfig) String() string { return c.LogValue().String() }
+
+// GoString 避免 %#v 印出機密。
+func (c SeedConfig) GoString() string { return c.String() }
 
 // LogValue 讓設定被寫進 log 時遮蔽所有機密。
 func (c Config) LogValue() slog.Value {
