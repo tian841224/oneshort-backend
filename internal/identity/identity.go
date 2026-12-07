@@ -15,6 +15,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/identity/discord"
 	"github.com/tian841224/oneshort-backend/internal/platform/clock"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
+	"github.com/tian841224/oneshort-backend/internal/platform/outbox"
 )
 
 // DiscordClient 定義 identity 對 Discord OAuth 外部服務所需的最小介面。
@@ -45,6 +46,7 @@ type Deps struct {
 	Clock      clock.Clock
 	Logger     *slog.Logger
 	Sessions   SessionBroadcaster
+	Outbox     *outbox.Writer
 	PINMetrics PINObserver
 	// PINThrottlePrefix 是 PIN 錯誤節流的 Redis key 前綴，空字串時使用預設值。
 	PINThrottlePrefix string
@@ -69,6 +71,7 @@ type Module struct {
 	clock            clock.Clock
 	logger           *slog.Logger
 	broadcaster      SessionBroadcaster
+	outbox           *outbox.Writer
 	pinMetrics       PINObserver
 	pinThrottle      *pinThrottle
 	pinPepper        string
@@ -89,6 +92,7 @@ func New(d Deps) *Module {
 		clock:            d.Clock,
 		logger:           logger,
 		broadcaster:      d.Sessions,
+		outbox:           d.Outbox,
 		pinMetrics:       d.PINMetrics,
 		pinThrottle:      newPINThrottle(d.Redis, d.Clock, logger, d.PINThrottlePrefix),
 		pinPepper:        d.PINPepper,

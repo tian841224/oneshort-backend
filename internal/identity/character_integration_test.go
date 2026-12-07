@@ -6,6 +6,7 @@ package identity_test
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/netip"
@@ -16,10 +17,12 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tian841224/oneshort-backend/internal/events"
 	"github.com/tian841224/oneshort-backend/internal/identity"
 	"github.com/tian841224/oneshort-backend/internal/kernel/opt"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/crypto"
+	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
 	"github.com/tian841224/oneshort-backend/internal/testkit"
@@ -566,4 +569,124 @@ func TestGuest_SwitchSessionCharacter(t *testing.T) {
 
 	_, err = m.SwitchSessionCharacter(ctx, gp1, uuid.New())
 	testkit.RequireCode(t, err, identity.ErrCharacterNotFound.Code)
+}
+
+type outboxRow struct {
+	Room    string
+	Type    string
+	Payload []byte
+}
+
+func listOutboxEvents(t *testing.T, pool *db.Pool) []outboxRow {
+	t.Helper()
+	rows, err := pool.Query(context.Background(), `SELECT room, type, data FROM platform.outbox_events ORDER BY id ASC`)
+	require.NoError(t, err)
+	defer rows.Close()
+
+	var out []outboxRow
+	for rows.Next() {
+		var r outboxRow
+		require.NoError(t, rows.Scan(&r.Room, &r.Type, &r.Payload))
+		out = append(out, r)
+	}
+	require.NoError(t, rows.Err())
+	return out
+}
+
+func TestCharacterEvents_UpdateAndDeleteEnqueueOutbox(t *testing.T) {
+	m, pool, _ := newModule(t)
+	ctx := context.Background()
+
+	// 建立會員與分身，建角與註冊不應寫入 character.updated。
+	res, p := registerMemberPrincipal(t, m, "EVT01", "1234", "主角")
+	sec, err := m.CreateCharacter(ctx, p, identity.CreateCharacterInput{
+		Code: "EVT02", Name: "分身", JobClassID: 112, Level: 70,
+	})
+	require.NoError(t, err)
+	require.Empty(t, listOutboxEvents(t, pool))
+
+	// 無變更的更新不應寫入 outbox。
+	_, err = m.UpdateCharacter(ctx, p, identity.UpdateCharacterInput{
+		CharacterID: sec.ID,
+		Name:        opt.Of("分身"),
+	})
+	require.NoError(t, err)
+	require.Empty(t, listOutboxEvents(t, pool))
+
+	// 驗證失敗或代碼重複衝突回滾時不應殘留 outbox。
+	_, err = m.UpdateCharacter(ctx, p, identity.UpdateCharacterInput{
+		CharacterID: sec.ID,
+		Code:        opt.Of("EVT01"),
+		Name:        opt.Of("應該回滾"),
+	})
+	testkit.RequireCode(t, err, identity.ErrCodeTaken.Code)
+	require.Empty(t, listOutboxEvents(t, pool))
+
+	// 成功更新會員角色資料應在同交易寫入 character.updated。
+	updated, err := m.UpdateCharacter(ctx, p, identity.UpdateCharacterInput{
+		CharacterID: sec.ID,
+		Code:        opt.Of("evt02b"),
+		Name:        opt.Of("  新分身  "),
+		JobClassID:  opt.Of(int16(132)),
+		Level:       opt.Of(155),
+	})
+	require.NoError(t, err)
+	evs := listOutboxEvents(t, pool)
+	require.Len(t, evs, 1)
+	require.Equal(t, realtime.AccountRoom(res.AccountID), evs[0].Room)
+	require.Equal(t, events.TypeCharacterUpdated, evs[0].Type)
+
+	var got events.CharacterUpdated
+	require.NoError(t, json.Unmarshal(evs[0].Payload, &got))
+	require.Equal(t, updated.ID, got.CharacterID)
+	require.NotNil(t, got.Code)
+	require.Equal(t, "EVT02B", *got.Code)
+	require.Equal(t, "新分身", got.Name)
+	require.Equal(t, int16(132), got.JobClassID)
+	require.Equal(t, int16(155), got.Level)
+	require.True(t, got.IsActive)
+
+	// 切換目前角色與主角色不應新增 character.updated 事件。
+	_, err = m.SwitchSessionCharacter(ctx, p, sec.ID)
+	require.NoError(t, err)
+	_, err = m.SwitchSessionCharacter(ctx, p, p.CharacterID)
+	require.NoError(t, err)
+	require.Len(t, listOutboxEvents(t, pool), 1)
+
+	// 軟刪除分身應寫入 is_active=false 的 character.updated；重複刪除具冪等性，不重寫 outbox。
+	require.NoError(t, m.DeleteCharacter(ctx, p, sec.ID))
+	evs = listOutboxEvents(t, pool)
+	require.Len(t, evs, 2)
+	require.Equal(t, realtime.AccountRoom(res.AccountID), evs[1].Room)
+	require.Equal(t, events.TypeCharacterUpdated, evs[1].Type)
+	require.NoError(t, json.Unmarshal(evs[1].Payload, &got))
+	require.Equal(t, sec.ID, got.CharacterID)
+	require.False(t, got.IsActive)
+
+	require.NoError(t, m.DeleteCharacter(ctx, p, sec.ID))
+	require.Len(t, listOutboxEvents(t, pool), 2)
+
+	// 訪客角色更新（code 為 null）也應寫入 character.updated。
+	g := newGuest(t, m)
+	gp, err := m.Resolve(ctx, g.Token)
+	require.NoError(t, err)
+	gUpdated, err := m.UpdateCharacter(ctx, gp, identity.UpdateCharacterInput{
+		CharacterID: g.CharacterID,
+		Name:        opt.Of("訪客改名"),
+		JobClassID:  opt.Of(int16(231)),
+		Level:       opt.Of(88),
+	})
+	require.NoError(t, err)
+
+	evs = listOutboxEvents(t, pool)
+	require.Len(t, evs, 3)
+	require.Equal(t, realtime.AccountRoom(g.AccountID), evs[2].Room)
+	require.Equal(t, events.TypeCharacterUpdated, evs[2].Type)
+	require.NoError(t, json.Unmarshal(evs[2].Payload, &got))
+	require.Equal(t, gUpdated.ID, got.CharacterID)
+	require.Nil(t, got.Code)
+	require.Equal(t, "訪客改名", got.Name)
+	require.Equal(t, int16(231), got.JobClassID)
+	require.Equal(t, int16(88), got.Level)
+	require.True(t, got.IsActive)
 }

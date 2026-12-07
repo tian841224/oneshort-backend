@@ -69,11 +69,11 @@ catalog 對其他模組的公開介面（`internal/catalog` 主套件的 `*catal
 
 ## 4. stats（統計）
 
-- 在線人數：stats 實作 platform 定義的 `realtime.PresenceTracker`；gateway 在連線建立與每次 pong 時呼叫它，在 Redis ZSET 登記或續租租約（score = 到期時間）；在線數 = 未過期租約數（是連線數，不是不重複使用者數，沿用舊定義）。
+- 在線人數：stats 實作 platform 定義的 `realtime.PresenceTracker`；gateway 在連線建立與每次 30 秒心跳 pong 時呼叫它，在 Redis ZSET（`stats:presence:conns`）登記或續租 2 分鐘租約（score = 到期毫秒時間戳；ZSET key TTL 設為 2 分 30 秒，Redis 重啟後由存活連線的心跳自動補回）；在線數 = 未過期租約數（是連線數，不是不重複使用者數，沿用舊定義）。
 - 請求計數與峰值：Redis 計數器（可遺失）。
 - 每日快照：`stats.daily-snapshot` 工作在遊戲時區的 00:00:30 寫入 `stats.daily_stats`（舊系統用程序本地時區，與預熱工作的時區不一致，這裡統一修正）。
-- `stats.online-broadcast` 每 10 秒把在線數 PUBLISH 到 `broadcast`（不經 outbox），**數字和上次送出的一樣就不送**（已確認 Q20，刻意變更 C42）。連線增減時不立即廣播。
-- API：`GET /stats/online`、`GET /stats/summary`。
+- `stats.online-broadcast` 每 10 秒清理已到期租約並取得最新在線數，直接 PUBLISH `system.online_count`（`{"online_count": <int>}`）到 `broadcast`（不經 outbox），**數字和上次送出的一樣就不送**（已確認 Q20，刻意變更 C42）；Redis 失敗時回傳錯誤並保留上次基準、不發布。連線增減時不立即廣播。
+- API：`GET /stats/online`（`public`，唯讀查詢未過期租約數回傳 `{"online_count": <int>}`；Redis 暫時不可用時記錄 warn log 並降級回傳 `200 {"online_count": 0}`）、`GET /stats/summary`。
 
 ## 5. OCR（已移除）
 

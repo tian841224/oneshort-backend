@@ -579,10 +579,30 @@
   - 本機工作區保留與 2.2 無關的既有本機文件修改（`README.md`、`docs/catalog/*`、`docs/design/00`、`docs/framework/01`、`02`），未納入本次 commit 與 PR。
 - **下一步**：推播審查與合併 2.2 PR 後，進入 Phase 2 項目 2.3（stats 最小版：`PresenceTracker`、`GET /stats/online`、`stats.online-broadcast`）。
 
+## 2026-12-07 — 2.3 stats 最小版與即時事件契約（internal/events、character.updated）
+
+- **分支／PR**：`feat/2.3-stats-and-events` → `develop`。
+- **完成**：
+  - `internal/events`：建立即時事件契約唯一來源（`events.All`），定義 `system.online_count`（`{online_count}`）與 `character.updated`（`{character_id, code, name, job_class_id, level, is_active}`），並以反射單元測試驗證事件命名與 `snake_case` JSON tag。
+  - `internal/stats`：實作扁平模組，`realtime.PresenceTracker` 以 Redis ZSET（`stats:presence:conns`，2 分鐘租約、2 分 30 秒保護 TTL）追蹤連線；新增 `GET /api/v3/stats/online`（`public`，唯讀查詢未過期租約數，Redis 異常時記錄 warn log 並降級回傳 `200 {"online_count": 0}`）；新增排程工作 `stats.online-broadcast`（每 10 秒清理過期租約並計數，數字不變不送，變更時直接發布 `system.online_count` 到 `broadcast`；Redis 失敗回傳錯誤且不覆寫先前基準）。
+  - `internal/identity`：於 `Deps` 注入 `*outbox.Writer`，在 `UpdateCharacter`（實際變更時）與 `DeleteCharacter`（首次停用時）同交易內寫入 `character.updated` 至 `account:{id}` 個人房間（失敗回滾或無變更不寫入 outbox）。
+  - `internal/app`：組裝根接線 `Container.Stats`、`GatewayConfig.Presence`、`Identity` `Outbox`、`APIRoutes()` 與 `Jobs()`，補齊 `internal/stats` 單元／整合測試、`internal/identity` outbox 整合測試與 `internal/app` HTTP＋WebSocket 端到端整合測試；同步更新 `design/02`、`05`、`06`、`07`、`framework/14` 與 `roadmap.md`。
+  - **影響前端契約**：
+    - 新增路由：`GET /api/v3/stats/online`（`public`，回傳 `200 {"online_count": <int>}`，`Cache-Control: no-store`）。
+    - 新增即時事件：`system.online_count`（`broadcast` 房間，`data: {"online_count": <int>}`，`id: ""`）與 `character.updated`（`account:{account_id}` 房間，`data: {"character_id", "code", "name", "job_class_id", "level", "is_active"}`，訪客 `code` 為 `null`）。
+- **測試結果**：`go run ./scripts/archcheck`（`ok`）、`golangci-lint run --new-from-rev=develop ./...`（`0 issues`）、`go vet -tags integration ./...`、`go test -count=1 ./...` 單元測試與 `go build ./cmd/oneshort` 全數通過；透過 WSL Docker（`deploy/compose.local.yaml`）啟動真實 PostgreSQL 16 與 Redis 7 執行 `go test -count=1 -p 1 -tags integration ./internal/stats ./internal/identity ./internal/app` 全數通過，測試後已清理容器與 volume。本機 `CGO_ENABLED=0` 無 `gcc`，`-race` 與其餘未變更套件的整合測試待 CI 補跑驗證。
+- **未完成／已知限制**：
+  - `identity.MergeParticipant` 註冊機制、`messaging.MergeGuest` 與 2.4／2.5 通知聊天事件仍留在 2.6（`messaging` 建立後收尾）。
+- **複審修正**：修正 `SwitchSessionCharacter` 誤發 `character.updated`（補上不發事件的整合測試斷言）、`BroadcastOnlineCount` 取得鎖更新基準前檢查 `ctx.Err()`，以及 `stats_integration_test.go` 的 `badRDB` 快速失敗選項與同實例失敗不覆寫基準測試。
+- **做了哪些小型決定（已寫進文件）**：
+  - `GET /stats/online` 與 `system.online_count` 統一使用 `{"online_count": <int>}`；`GET /stats/online` 在 Redis 暫時不可用時記錄 warn log 並降級回傳 `200 {"online_count": 0}`（`design/06 §4`）。
+  - `character.updated` 帶完整顯示欄位 `{character_id, code, name, job_class_id, level, is_active}`，讓前端收到即可更新畫面（`design/02 §7`、`design/05 §5`）。
+- **下一步**：執行 `/security-review` 與開 PR，接著進行 Phase 2 項目 2.4（messaging 通知 + `platform/page`）。
+
 ## 2026-12-07 — 四項審查問題修正
 
 - 分支：codex/fix-review-hardening → develop。
 - 完成：解綁交易清除合併憑證、Redis 非 root 啟動、outbox 派送中更新監控、限制 Redis 測試重試與等待。
 - 前端契約：無變更。
 - 驗證：結果列於 PR；真實服務以一次性容器隔離。
-- 下一步：審查並合併修正，再進行 roadmap 2.3。
+- 下一步：審查並合併修正，再進行 roadmap 2.4。
