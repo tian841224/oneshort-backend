@@ -37,7 +37,7 @@ OneShort 遊戲組隊平台的後端服務，採用 Go 模組化單體架構，�
 | 即時推播、通知、聊天 | [design/05-realtime-notification-chat](docs/design/05-realtime-notification-chat.md) |
 | 攻略、管理後台、統計、參照資料 | [design/06-supporting-modules](docs/design/06-supporting-modules.md) |
 | 完整 API 清單 | [design/07-api-surface](docs/design/07-api-surface.md) |
-| 行為變更清單與規範說明 | [design/08-intentional-changes-and-migration](docs/design/08-intentional-changes-and-migration.md) |
+| 已確認設計決策 | [design/08-confirmed-decisions](docs/design/08-confirmed-decisions.md) |
 | 技術選型 | [framework/01-tech-stack](docs/framework/01-tech-stack.md) |
 | 目錄結構與命名 | [framework/02-project-layout](docs/framework/02-project-layout.md) |
 | 模組內部分層與相依規則 | [framework/03-module-anatomy](docs/framework/03-module-anatomy.md) |

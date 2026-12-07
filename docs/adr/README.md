@@ -1,13 +1,13 @@
 # ADR 草稿索引
 
-這些是新後端（`oneshort-backend`，原名 `oneshort-server`）的架構決策紀錄草稿。依專案規則，ADR 集中存放在父協調 repo（`oneshort/docs/decisions/`）並由其 `index.md` 編號。
+這些是 `oneshort-backend` 的架構決策紀錄草稿，ADR 與索引皆由本 repo 管理。
 
 ## 落地方式
 
-1. 依父 repo 目前最大編號，依序把下表草稿編為 `ADR-NNNN`。
+1. 依本 repo 目前最大編號，依序把下表草稿編為 `ADR-NNNN`。
 2. 把檔名與內文的 `ADR-DRAFT-0X` 改為正式編號；狀態由「草稿」改為「已採納」。
-3. 更新父 repo `docs/decisions/index.md`。
-4. 新 repo 的設計文件仍以相對連結指向本目錄的草稿；落地後改為父 repo 的正式連結，或保留草稿並在開頭註明正式編號（擇一，全 repo 一致）。
+3. 更新本 repo 的 ADR 清單。
+4. 設計文件以相對連結指向本目錄的 ADR；正式編號由本 repo 的 ADR 清單管理。
 
 ## 草稿清單
 

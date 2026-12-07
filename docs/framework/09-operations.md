@@ -116,5 +116,5 @@ worker 的健康檢查：`/livez` 加上「是否為 leader」資訊（不影響
 - 各環境跑在哪個平台（Demo：Vercel + Render 免費方案 + Supabase 免費專案；正式：Vercel + AWS EC2 + Supabase）見 [10 部署環境規劃](10-deployment-environments.md)。Demo 的 Render 設定只描述 Demo，不是正式部署描述。
 - Image：多階段建置，最終 image 只有 `oneshort` 一個執行檔，`ENTRYPOINT ["/app/oneshort"]`，以參數決定子指令（`api`、`worker`、`all`）。
 - 發版流程：CI 全綠 → 建 image → `oneshort migrate up` → `oneshort seed-catalog` → 滾動更新 `worker` → 滾動更新 `api`。
-- 版本號：Conventional Commits + semantic-release（沿用舊專案）。
+- 版本號：Conventional Commits + semantic-release。
 - 資料庫備份：每日全量 + WAL 歸檔；每季做一次還原演練並記錄。

@@ -161,7 +161,7 @@ Demo 也使用自訂網域，規則見 [§5](#5-網域與-cookie)。
 | 連線池 | 環境設定 `DB.MaxConns` |
 | worker 的 advisory lock 選主 | 1（`worker`、`all`） |
 | outbox 派送者的 `LISTEN` | 1（只在 leader） |
-| 手動或 CI 執行 `migrate`、`seed-catalog`、`import-legacy` | 執行期間約 1–2 |
+| 手動或 CI 執行 `migrate`、`seed-catalog` | 執行期間約 1–2 |
 
 規則：所有程序的總和 ≤ pool size × 0.8。
 

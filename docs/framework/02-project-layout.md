@@ -49,7 +49,7 @@ oneshort-backend/
 │   │   ├── wiring.go              # ★ 建立 platform 元件與所有模組，注入跨模組依賴
 │   │   ├── http.go                # ★ 建立 Gin engine、掛中介層、掛載各模組路由（APIRoutes）、健康檢查與指標
 │   │   ├── run.go                 # ★ api / worker / all 的啟動與優雅關機
-│   │   └── commands.go            # ★ 子指令解析：api / worker / all / migrate / seed-catalog / seed（之後加 import-legacy）
+│   │   └── commands.go            # ★ 子指令解析：api / worker / all / migrate / seed-catalog / seed
 │   ├── events/                    # 即時事件 payload 型別與 events.All（Phase 2 用到時建立）
 │   ├── kernel/                    # 跨模組共用的穩定值型別（只能 import 標準庫與 uuid）
 │   │   ├── opt/                   # ★ Optional[T]：PATCH 三態（未給、null、有值）
@@ -96,7 +96,6 @@ oneshort-backend/
 | `oneshort migrate up\|down\|status` | goose migration |
 | `oneshort seed` | 示範資料（`APP_ENV=local`，或 Demo 環境 `APP_ENV=demo` 才允許，見 [09 §1](09-operations.md#1-設定internalplatformconfig)；冪等，可重複執行） |
 | `oneshort seed-catalog` | 參照資料 upsert（部署流程的一部分，冪等） |
-| `oneshort import-legacy --source=…` | 一次性舊資料匯入（Phase 7 加入；見 [design/08](../design/08-intentional-changes-and-migration.md#2-資料搬遷)） |
 
 ## 3. 命名規則
 
