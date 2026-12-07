@@ -1,6 +1,6 @@
 # Roadmap — 開發順序
 
-**目前狀態（2026-12-07）**：Phase 0 除 0.9 Demo 的剩餘驗證外都已完成（0.4 catalog 與 0.7 於 2026-12-03 完成）；Phase 1（1.1–1.9）已全部完成；Phase 2 項目 2.1（`platform/outbox`）與 2.2（`platform/realtime`）已完成，下一步是 2.3（stats 最小版）。舊的 Phase 0 程式碼可從 commit `07b7012`（已關閉的 PR #1）取回，只供參考。
+**目前狀態（2026-12-07）**：Phase 0 除 0.9 Demo 的剩餘驗證外都已完成（0.4 catalog 與 0.7 於 2026-12-03 完成）；Phase 1（1.1–1.9）已全部完成；Phase 2 項目 2.1（`platform/outbox`）、2.2（`platform/realtime`）、2.3（stats 最小版與 `internal/events`、`character.updated`）已完成，下一步是 2.4（messaging 通知 + `platform/page`）。舊的 Phase 0 程式碼可從 commit `07b7012`（已關閉的 PR #1）取回，只供參考。
 
 ## 使用規則
 
@@ -82,10 +82,10 @@
 - [x] 2.2 `platform/realtime`：
   - coder/websocket gateway、房間、`RoomAuthorizer`、心跳與 `Touch`、背壓與 close code
   - 訂閱 `rt:control` 接上 1.4 的 `session.revoked` 關閉連線；`subscription.revoked`（含 design/05 §2.2 的範圍撤銷、撤銷快速通道、resync 時收回私密訂閱）、`ClientOpHandler`
-- [ ] 2.3 stats 最小版：`PresenceTracker`、`GET /stats/online`、`stats.online-broadcast`
+- [x] 2.3 stats 最小版：`PresenceTracker`、`GET /stats/online`、`stats.online-broadcast`（一併建立 `internal/events` 與 `events.All`、定義 `system.online_count`，並為 1.6 的角色更新與軟刪除補接 `character.updated`）
 - [ ] 2.4 messaging 通知 + `platform/page`：建立 `platform/page`（keyset 分頁）、通知資料表、`Notify`（套用偏好，依 design/05 §3 的對照表）、`/me/notifications*`、`/me/notification-preferences`、`messaging.notification-retention`
 - [ ] 2.5 大廳聊天：`chat.send`（WebSocket）、`GET /lobby/messages`、`messaging.chat-retention`
-- [ ] 2.6 事件與跨模組連動收尾：建立 `internal/events`（補齊本階段事件型別與 `events.All`，同步 design/05 §5）；回頭幫 1.6 的角色更新接上 `character.updated` 事件；建立 `identity.MergeParticipant` 註冊機制並由 `messaging` 實作 `MergeGuest`（訪客合併時搬移通知與大廳聊天 sender）
+- [ ] 2.6 事件與跨模組連動收尾：補齊 2.4／2.5 事件型別至 `internal/events`（`events.All`）並同步 design/05 §5；建立 `identity.MergeParticipant` 註冊機制並由 `messaging` 實作 `MergeGuest`（訪客合併時搬移通知與大廳聊天 sender）
 
 **完成標準**：
 - 兩個 WebSocket 客戶端互相收到大廳聊天。

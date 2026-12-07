@@ -218,7 +218,7 @@ func (m *Module) UpdateCharacter(ctx context.Context, p principal.Principal, in 
 			invalidateSessions = cleared > 0
 		}
 		out = characterFromRow(updated)
-		return nil
+		return m.enqueueCharacterUpdated(ctx, tx, out)
 	})
 	if err != nil {
 		if staleSession != uuid.Nil {
@@ -289,7 +289,11 @@ func (m *Module) DeleteCharacter(ctx context.Context, p principal.Principal, cha
 			return fmt.Errorf("identity.DeleteCharacter: 清除 session 目前角色失敗: %w", err)
 		}
 		invalidateSessions = cleared > 0
-		return nil
+		deleted := characterFromRow(target)
+		deleted.IsPrimary = false
+		deleted.IsActive = false
+		deleted.DeletedAt = &now
+		return m.enqueueCharacterUpdated(ctx, tx, deleted)
 	})
 	if err != nil {
 		if staleSession != uuid.Nil {

@@ -1,0 +1,93 @@
+// 用途：驗證 events.All 登記的事件類型名稱、struct tag 格式與 JSON 序列化輸出。
+
+package events
+
+import (
+	"encoding/json"
+	"reflect"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+)
+
+var (
+	eventTypePattern = regexp.MustCompile(`^[a-z]+(\.[a-z0-9_]+)+$`)
+	snakeTagPattern  = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+)
+
+func TestAllEvents_RegistryAndTags(t *testing.T) {
+	require.NotEmpty(t, All)
+
+	for eventType, sample := range All {
+		t.Run(eventType, func(t *testing.T) {
+			require.Regexp(t, eventTypePattern, eventType)
+			require.NotNil(t, sample)
+
+			rt := reflect.TypeOf(sample)
+			require.Equal(t, reflect.Struct, rt.Kind(), "事件 payload 必須為 struct")
+
+			seenTags := make(map[string]struct{}, rt.NumField())
+			for field := range rt.Fields() {
+				require.True(t, field.IsExported(), "事件欄位 %s 必須匯出", field.Name)
+				tag := field.Tag.Get("json")
+				require.NotEmpty(t, tag, "欄位 %s 缺少 json tag", field.Name)
+				name := strings.Split(tag, ",")[0]
+				require.Regexp(t, snakeTagPattern, name, "欄位 %s 的 json tag 必須為 snake_case", field.Name)
+				_, dup := seenTags[name]
+				require.False(t, dup, "重複的 json tag %s", name)
+				seenTags[name] = struct{}{}
+			}
+
+			b, err := json.Marshal(sample)
+			require.NoError(t, err)
+			require.NotEmpty(t, b)
+		})
+	}
+}
+
+func TestEventPayloads_JSONSerialization(t *testing.T) {
+	b, err := json.Marshal(SystemOnlineCount{OnlineCount: 42})
+	require.NoError(t, err)
+	require.JSONEq(t, `{"online_count":42}`, string(b))
+
+	charID := uuid.MustParse("01930000-0000-7000-8000-000000000001")
+	guestPayload, err := json.Marshal(CharacterUpdated{
+		CharacterID: charID,
+		Code:        nil,
+		Name:        "訪客玩家",
+		JobClassID:  0,
+		Level:       10,
+		IsActive:    true,
+	})
+	require.NoError(t, err)
+	require.JSONEq(t, `{
+		"character_id": "01930000-0000-7000-8000-000000000001",
+		"code": null,
+		"name": "訪客玩家",
+		"job_class_id": 0,
+		"level": 10,
+		"is_active": true
+	}`, string(guestPayload))
+
+	code := "HERO01"
+	memberPayload, err := json.Marshal(CharacterUpdated{
+		CharacterID: charID,
+		Code:        &code,
+		Name:        "會員玩家",
+		JobClassID:  132,
+		Level:       150,
+		IsActive:    false,
+	})
+	require.NoError(t, err)
+	require.JSONEq(t, `{
+		"character_id": "01930000-0000-7000-8000-000000000001",
+		"code": "HERO01",
+		"name": "會員玩家",
+		"job_class_id": 132,
+		"level": 150,
+		"is_active": false
+	}`, string(memberPayload))
+}

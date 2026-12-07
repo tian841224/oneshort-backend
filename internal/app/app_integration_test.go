@@ -242,6 +242,7 @@ func TestContainer_JobsRegisterAndExecuteInScheduler(t *testing.T) {
 		"identity.guest-purge",
 		"identity.session-purge",
 		"identity.auth-cleanup",
+		"stats.online-broadcast",
 	}, names)
 
 	ctx := context.Background()

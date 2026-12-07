@@ -26,6 +26,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/ratelimit"
 	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
 	"github.com/tian841224/oneshort-backend/internal/platform/scheduler"
+	"github.com/tian841224/oneshort-backend/internal/stats"
 )
 
 // Container 存放平台元件與所有模組。
@@ -52,6 +53,7 @@ type Container struct {
 
 	Catalog  *catalog.Module
 	Identity *identity.Module
+	Stats    *stats.Module
 
 	// Resolver 把 session cookie 轉成登入者（principal），由 identity 實作。
 	Resolver principal.Resolver
@@ -112,6 +114,7 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		Clock:               p.Clock,
 		Logger:              p.Logger,
 		Sessions:            c.Control,
+		Outbox:              c.Outbox,
 		PINMetrics:          p.Metrics,
 		PINPepper:           p.Config.PINPepper,
 		Discord:             discordClient,
@@ -120,6 +123,12 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		AllowDevSessions:    p.Config.AppEnv.IsLocal(),
 	})
 	c.Resolver = c.Identity
+	c.Stats = stats.New(stats.Deps{
+		Redis:     p.Redis,
+		Clock:     p.Clock,
+		Logger:    p.Logger,
+		Publisher: c.Publisher,
+	})
 	ew := httpx.ErrorWriter{Logger: p.Logger}
 	hops := p.Config.Environment.HTTP.TrustedProxyHops
 	gw, err := realtime.NewGateway(realtime.GatewayConfig{
@@ -132,6 +141,7 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		ClientIPKey:     func(r *http.Request) string { return httpx.ClientKey(httpx.ClientIP(r, hops)) },
 		WriteError:      ew.Write,
 		OnResetSessions: c.Identity.ForgetAllSessions,
+		Presence:        c.Stats,
 		Metrics:         p.Metrics,
 	})
 	if err != nil {
@@ -145,9 +155,11 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 func (c *Container) Jobs() []scheduler.Job {
 	outboxJobs := c.OutboxDispatcher.Jobs()
 	identityJobs := c.Identity.Jobs()
-	jobs := make([]scheduler.Job, 0, len(outboxJobs)+len(identityJobs))
+	statsJobs := c.Stats.Jobs()
+	jobs := make([]scheduler.Job, 0, len(outboxJobs)+len(identityJobs)+len(statsJobs))
 	jobs = append(jobs, outboxJobs...)
 	jobs = append(jobs, identityJobs...)
+	jobs = append(jobs, statsJobs...)
 	return jobs
 }
 
