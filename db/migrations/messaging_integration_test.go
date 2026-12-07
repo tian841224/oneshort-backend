@@ -1,0 +1,95 @@
+//go:build integration
+
+// 用途：messaging schema 的資料庫約束整合測試，確認不合法通知類型、非物件 data 與外鍵級聯／設空行為。
+
+package migrations_test
+
+import (
+	"context"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/stretchr/testify/require"
+
+	"github.com/tian841224/oneshort-backend/internal/platform/db"
+)
+
+func TestMessagingSchema_RejectsInvalidRowsAndCascades(t *testing.T) {
+	pool := identityDB(t)
+
+	type check func(error, string) bool
+	cases := []struct {
+		name       string
+		constraint string
+		is         check
+		run        func(tx pgx.Tx, f fixture) error
+	}{
+		{"通知類型不能是單段名稱", "notifications_type_ck", db.IsCheckViolation, func(tx pgx.Tx, f fixture) error {
+			return exec(tx, `INSERT INTO messaging.notifications (id, account_id, type, data, created_at) VALUES ($1, $2, 'invalid', '{}', $3)`,
+				newID(), f.member, now)
+		}},
+		{"通知類型不能包含兩層點號", "notifications_type_ck", db.IsCheckViolation, func(tx pgx.Tx, f fixture) error {
+			return exec(tx, `INSERT INTO messaging.notifications (id, account_id, type, data, created_at) VALUES ($1, $2, 'guild.join_request.reviewed', '{}', $3)`,
+				newID(), f.member, now)
+		}},
+		{"通知類型不能含大寫字母", "notifications_type_ck", db.IsCheckViolation, func(tx pgx.Tx, f fixture) error {
+			return exec(tx, `INSERT INTO messaging.notifications (id, account_id, type, data, created_at) VALUES ($1, $2, 'party.Closed', '{}', $3)`,
+				newID(), f.member, now)
+		}},
+		{"通知 data 必須為 JSON 物件", "notifications_data_ck", db.IsCheckViolation, func(tx pgx.Tx, f fixture) error {
+			return exec(tx, `INSERT INTO messaging.notifications (id, account_id, type, data, created_at) VALUES ($1, $2, 'party.closed', '[1,2]', $3)`,
+				newID(), f.member, now)
+		}},
+		{"通知收件帳號必須存在", "notifications_account_id_fk", db.IsForeignKeyViolation, func(tx pgx.Tx, _ fixture) error {
+			return exec(tx, `INSERT INTO messaging.notifications (id, account_id, type, data, created_at) VALUES ($1, $2, 'party.closed', '{}', $3)`,
+				newID(), newID(), now)
+		}},
+		{"觸發者角色必須存在", "notifications_actor_character_id_fk", db.IsForeignKeyViolation, func(tx pgx.Tx, f fixture) error {
+			return exec(tx, `INSERT INTO messaging.notifications (id, account_id, type, data, actor_character_id, created_at) VALUES ($1, $2, 'party.member_joined', '{}', $3, $4)`,
+				newID(), f.member, newID(), now)
+		}},
+		{"偏好設定帳號必須存在", "notification_preferences_account_id_fk", db.IsForeignKeyViolation, func(tx pgx.Tx, _ fixture) error {
+			return exec(tx, `INSERT INTO messaging.notification_preferences (account_id, updated_at) VALUES ($1, $2)`,
+				newID(), now)
+		}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := inTx(t, pool, func(tx pgx.Tx, f fixture) error { return tc.run(tx, f) })
+			require.Error(t, err)
+			require.True(t, tc.is(err, tc.constraint), "預期違反約束 %s，實際錯誤: %v", tc.constraint, err)
+		})
+	}
+
+	t.Run("刪除帳號時連帶刪除通知與偏好，刪除觸發者角色時設為 NULL", func(t *testing.T) {
+		ctx := context.Background()
+		err := inTx(t, pool, func(tx pgx.Tx, f fixture) error {
+			notifFromGuest := newID()
+			mustExec(t, tx, `INSERT INTO messaging.notifications (id, account_id, type, data, actor_character_id, created_at) VALUES ($1, $2, 'party.member_joined', '{}', $3, $4)`,
+				notifFromGuest, f.member, f.guestChar, now)
+			mustExec(t, tx, `INSERT INTO messaging.notifications (id, account_id, type, data, created_at) VALUES ($1, $2, 'party.closed', '{}', $3)`,
+				newID(), f.guest, now)
+			mustExec(t, tx, `INSERT INTO messaging.notification_preferences (account_id, updated_at) VALUES ($1, $2)`,
+				f.guest, now)
+
+			// 刪除訪客帳號後，訪客通知與偏好應級聯刪除，會員通知的 actor_character_id 應變 NULL。
+			mustExec(t, tx, `DELETE FROM identity.accounts WHERE id = $1`, f.guest)
+
+			var guestNotifCount int
+			require.NoError(t, tx.QueryRow(ctx, `SELECT COUNT(*) FROM messaging.notifications WHERE account_id = $1`, f.guest).Scan(&guestNotifCount))
+			require.Equal(t, 0, guestNotifCount)
+
+			var guestPrefCount int
+			require.NoError(t, tx.QueryRow(ctx, `SELECT COUNT(*) FROM messaging.notification_preferences WHERE account_id = $1`, f.guest).Scan(&guestPrefCount))
+			require.Equal(t, 0, guestPrefCount)
+
+			var actorID *uuid.UUID
+			require.NoError(t, tx.QueryRow(ctx, `SELECT actor_character_id FROM messaging.notifications WHERE id = $1`, notifFromGuest).Scan(&actorID))
+			require.Nil(t, actorID)
+			return nil
+		})
+		require.NoError(t, err)
+	})
+}

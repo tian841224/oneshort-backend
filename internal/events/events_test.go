@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -18,6 +19,30 @@ var (
 	snakeTagPattern  = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 )
 
+func checkStructTags(t *testing.T, rt reflect.Type) {
+	t.Helper()
+	require.Equal(t, reflect.Struct, rt.Kind(), "事件 payload 必須為 struct")
+	seenTags := make(map[string]struct{}, rt.NumField())
+	for field := range rt.Fields() {
+		require.True(t, field.IsExported(), "事件欄位 %s 必須匯出", field.Name)
+		tag := field.Tag.Get("json")
+		require.NotEmpty(t, tag, "欄位 %s 缺少 json tag", field.Name)
+		name := strings.Split(tag, ",")[0]
+		require.Regexp(t, snakeTagPattern, name, "欄位 %s 的 json tag 必須為 snake_case", field.Name)
+		_, dup := seenTags[name]
+		require.False(t, dup, "重複的 json tag %s", name)
+		seenTags[name] = struct{}{}
+
+		ft := field.Type
+		for ft.Kind() == reflect.Pointer || ft.Kind() == reflect.Slice {
+			ft = ft.Elem()
+		}
+		if ft.Kind() == reflect.Struct && ft != reflect.TypeFor[time.Time]() && ft != reflect.TypeFor[uuid.UUID]() {
+			checkStructTags(t, ft)
+		}
+	}
+}
+
 func TestAllEvents_RegistryAndTags(t *testing.T) {
 	require.NotEmpty(t, All)
 
@@ -26,20 +51,7 @@ func TestAllEvents_RegistryAndTags(t *testing.T) {
 			require.Regexp(t, eventTypePattern, eventType)
 			require.NotNil(t, sample)
 
-			rt := reflect.TypeOf(sample)
-			require.Equal(t, reflect.Struct, rt.Kind(), "事件 payload 必須為 struct")
-
-			seenTags := make(map[string]struct{}, rt.NumField())
-			for field := range rt.Fields() {
-				require.True(t, field.IsExported(), "事件欄位 %s 必須匯出", field.Name)
-				tag := field.Tag.Get("json")
-				require.NotEmpty(t, tag, "欄位 %s 缺少 json tag", field.Name)
-				name := strings.Split(tag, ",")[0]
-				require.Regexp(t, snakeTagPattern, name, "欄位 %s 的 json tag 必須為 snake_case", field.Name)
-				_, dup := seenTags[name]
-				require.False(t, dup, "重複的 json tag %s", name)
-				seenTags[name] = struct{}{}
-			}
+			checkStructTags(t, reflect.TypeOf(sample))
 
 			b, err := json.Marshal(sample)
 			require.NoError(t, err)
@@ -90,4 +102,34 @@ func TestEventPayloads_JSONSerialization(t *testing.T) {
 		"level": 150,
 		"is_active": false
 	}`, string(memberPayload))
+
+	notifID := uuid.MustParse("01930000-0000-7000-8000-000000000002")
+	createdAt := time.Date(2026, 12, 7, 8, 0, 0, 0, time.UTC)
+	notifPayload, err := json.Marshal(NotificationCreated{
+		NotificationID: notifID,
+		Type:           "party.member_joined",
+		Data:           json.RawMessage(`{"party_id":"01930000-0000-7000-8000-000000000003"}`),
+		Actor: &NotificationActor{
+			ID:         charID,
+			Code:       &code,
+			Name:       "會員玩家",
+			JobClassID: 132,
+			Level:      150,
+		},
+		CreatedAt: createdAt,
+	})
+	require.NoError(t, err)
+	require.JSONEq(t, `{
+		"notification_id": "01930000-0000-7000-8000-000000000002",
+		"type": "party.member_joined",
+		"data": {"party_id":"01930000-0000-7000-8000-000000000003"},
+		"actor": {
+			"id": "01930000-0000-7000-8000-000000000001",
+			"code": "HERO01",
+			"name": "會員玩家",
+			"job_class_id": 132,
+			"level": 150
+		},
+		"created_at": "2026-12-07T08:00:00Z"
+	}`, string(notifPayload))
 }

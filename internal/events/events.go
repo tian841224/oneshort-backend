@@ -3,12 +3,18 @@
 // 用途：作為即時事件契約的唯一來源，供發送端組裝事件與後續匯出前端型別時反射讀取。
 package events
 
-import "github.com/google/uuid"
+import (
+	"encoding/json"
+	"time"
+
+	"github.com/google/uuid"
+)
 
 // 即時事件類型常數。
 const (
-	TypeSystemOnlineCount = "system.online_count"
-	TypeCharacterUpdated  = "character.updated"
+	TypeSystemOnlineCount   = "system.online_count"
+	TypeCharacterUpdated    = "character.updated"
+	TypeNotificationCreated = "notification.created"
 )
 
 // SystemOnlineCount 是 system.online_count 的 payload，由排程定期推送至 broadcast 房間。
@@ -26,8 +32,27 @@ type CharacterUpdated struct {
 	IsActive    bool      `json:"is_active"`
 }
 
+// NotificationActor 是 notification.created 中觸發通知的角色顯示資訊。
+type NotificationActor struct {
+	ID         uuid.UUID `json:"id"`
+	Code       *string   `json:"code"`
+	Name       string    `json:"name"`
+	JobClassID int16     `json:"job_class_id"`
+	Level      int16     `json:"level"`
+}
+
+// NotificationCreated 是 notification.created 的 payload，新通知寫入時推送至目標帳號的個人房間。
+type NotificationCreated struct {
+	NotificationID uuid.UUID          `json:"notification_id"`
+	Type           string             `json:"type"`
+	Data           json.RawMessage    `json:"data"`
+	Actor          *NotificationActor `json:"actor"`
+	CreatedAt      time.Time          `json:"created_at"`
+}
+
 // All 登記所有已定義的即時事件類型與其對應的 payload 結構範例。
 var All = map[string]any{
-	TypeSystemOnlineCount: SystemOnlineCount{},
-	TypeCharacterUpdated:  CharacterUpdated{},
+	TypeSystemOnlineCount:   SystemOnlineCount{},
+	TypeCharacterUpdated:    CharacterUpdated{},
+	TypeNotificationCreated: NotificationCreated{},
 }

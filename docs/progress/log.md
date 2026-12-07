@@ -599,3 +599,23 @@
   - `character.updated` 帶完整顯示欄位 `{character_id, code, name, job_class_id, level, is_active}`，讓前端收到即可更新畫面（`design/02 §7`、`design/05 §5`）。
 - **下一步**：執行 `/security-review` 與開 PR，接著進行 Phase 2 項目 2.4（messaging 通知 + `platform/page`）。
 
+## 2026-12-07 — 2.4 messaging 通知 + platform/page
+
+- **分支／PR**：`feat/2.4-messaging-notifications` → `develop`，尚未開 PR。
+- **完成**：
+  - `internal/platform/page`：實作通用 keyset 分頁（`Request[K]`、`NewRequest`、`Page[T]`、`Build`、`Validator`），預設 20 筆、上限 100 筆、`cursor` 限制 512 字元且拒絕未知欄位／多餘內容與無效鍵值，空結果正規化為 `[]`（含單元測試）。
+  - migration `20261207090000_messaging_notifications.sql`（含 `Up`／`Down`）：建立 `messaging` schema、`messaging.notifications`（含可為 NULL 的 `actor_character_id` 外鍵與部分索引、`(account_id, created_at DESC, id DESC)`、未讀部分索引、`(created_at)` 清理索引與單點類型／JSON 物件 CHECK 約束）與 `messaging.notification_preferences`。
+  - `db/queries/messaging/notifications.sql` 與 `sqlc.yaml`：產生 `internal/messaging/sqlcgen`。
+  - `internal/events`：定義並於 `events.All` 登記 `notification.created`（含 `NotificationActor` 欄位）。
+  - `internal/messaging` 扁平模組：實作 `Notify(ctx, tx, []Notification)`（交易內依偏好過濾、批次查 `character_profiles_v` 並同交易寫入 `notification.created` outbox）、8 條通知與偏好 HTTP 端點（`/me/notifications*`、`/me/notification-preferences`）、`messaging.notification-retention` 每小時 7 天分批清理工作，以及單元／整合測試。
+  - `internal/app`：組裝根接線 `Container.Messaging`、路由與排程工作，並補齊 HTTP 與 WebSocket 端到端整合測試。
+  - **影響前端契約**：
+    - 新增 8 條 `/api/v3` 路由（皆為 `session` 權限與 `Cache-Control: no-store`）：`GET /me/notifications`（keyset 分頁 `{items, next_cursor}`）、`GET /me/notifications/unread-count`（`{unread_count}`）、`PATCH /me/notifications/{notificationId}`（`{"read": true}` 回通知物件）、`PATCH /me/notifications`（`{"read": true}` 回 `{"updated_count"}`）、`DELETE /me/notifications/{notificationId}`（`204`）、`DELETE /me/notifications?status=read`（`204`）、`GET /me/notification-preferences`、`PUT /me/notification-preferences`。
+    - 新增即時事件：`notification.created`（`account:{id}` 房間，`{notification_id, type, data, actor, created_at}`）。
+    - 新增錯誤碼：`MESSAGING_NOTIFICATION_NOT_FOUND`（404）、`MESSAGING_NOTIFICATION_STATUS_INVALID`（400）。
+- **測試結果**：`sqlc generate` 無差異、`go run ./scripts/archcheck`（`ok`）、`golangci-lint run --new-from-rev=develop ./...`（`0 issues`）、`go vet -tags integration ./...`、`go build ./cmd/oneshort`、`go test -count=1 ./...` 單元測試全數通過；透過 WSL Docker（`deploy/compose.local.yaml`）啟動真實 PostgreSQL 16 與 Redis 7 執行 `db/migrations`、`internal/messaging`、`internal/platform/outbox`、`internal/platform/realtime`、`internal/stats` 與 `internal/app` 相關整合測試全數通過；`EXPLAIN (COSTS OFF)`（4,000 筆資料）確認 `ListNotificationsFirstPage`／`ListNotificationsAfterCursor` 命中 `notifications_account_created_id_idx`、`CountUnreadNotifications` 命中 `notifications_account_unread_idx`、`DeleteExpiredNotificationsBatch` 命中 `notifications_created_at_idx`。本機 `CGO_ENABLED=0` 無 `gcc`，`-race` 待 CI 補跑驗證。
+- **做了哪些小型決定（已寫進文件）**：
+  - 採讀時 JOIN 方案：`messaging.notifications` 新增可為 NULL 的 `actor_character_id`（`ON DELETE SET NULL`），讀取與 `PATCH` 時 `LEFT JOIN identity.character_profiles_v` 回傳 `actor` 物件（`design/05 §3`）。
+  - 通知類型收斂為 11 個單點 `<聚合>.<過去式動作>` 類型，隊伍關閉統一為 `party.closed`；`discord_dm`／`marketing` 預設 `false`（`design/05 §3`）。
+  - `internal/events` 直接於 2.4 登記 `notification.created`；`2.6` 只需補齊 `MergeGuest` 搬移通知與 `actor_character_id`（`roadmap.md`）。
+- **下一步**：完成 2.4 獨立複審與開 PR，之後進入 Phase 2 項目 2.5（大廳聊天）。

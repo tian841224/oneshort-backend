@@ -3,6 +3,7 @@ doc_type: module
 covers:
   - internal/platform/realtime/
   - internal/platform/outbox/
+  - internal/messaging/
   - internal/app/
 ---
 
@@ -128,23 +129,33 @@ worker（leader）的 outbox 派送者：
 
 ## 3. 通知
 
-- 表：`messaging.notifications(id, account_id, type, data jsonb, read_at, created_at)`、`messaging.notification_preferences(account_id, party_invites, application_status, discord_dm, marketing)`。
-- `messaging.Notify(ctx, tx, []Notification)`：在呼叫者交易內**先查偏好再寫入**（舊系統偏好存了但從未生效，刻意變更 C9）。寫入後同交易 enqueue `notification.created` 到 `account:{id}`。
-- 哪些事件會成為個人通知：沿用[附錄](#附錄通知聊天與即時更新業務規則) §5 中「留存為通知」的情境。
+- 表：
+  - `messaging.notifications(id, account_id, type, data jsonb, actor_character_id, read_at, created_at)`：`actor_character_id`（可為 NULL，外鍵 `identity.characters(id) ON DELETE SET NULL`）記錄觸發通知的角色；索引 `(account_id, created_at DESC, id DESC)`、未讀部分索引 `(account_id) WHERE read_at IS NULL`、清理索引 `(created_at)`、`actor_character_id` 部分索引 `WHERE actor_character_id IS NOT NULL`。
+  - `messaging.notification_preferences(account_id, party_invites, application_status, discord_dm, marketing, updated_at)`：沒有資料列時回傳系統預設值（`party_invites: true`、`application_status: true`、`discord_dm: false`、`marketing: false`），GET 查詢不寫入資料庫。
+- `messaging.Notify(ctx, tx, []Notification)`：在呼叫者交易內**先查偏好再寫入**（C9）。全部被偏好過濾時不寫入資料表也不寫 outbox；有留存通知且帶 `ActorCharacterID` 時同交易批次查詢 `identity.character_profiles_v`，寫入後同交易 enqueue `notification.created` 到 `account:{id}`。
+- 讀取與單筆標記已讀時 `LEFT JOIN identity.character_profiles_v`，回傳最新角色顯示資料 `actor: {id, code, name, job_class_id, level} | null`。
+- 哪些事件會成為個人通知：沿用[附錄](#附錄通知聊天與即時更新業務規則) §5 中「留存為通知」的情境，正式類型名統一為單點 `<聚合>.<過去式動作>`（隊伍關閉統一為 `party.closed`，細節置於 `data.close_reason`／`data.stage`）。
 - **通知類型與偏好的對照**（已確認 Q18）。偏好只決定「要不要寫入通知列表」，隊伍房間的即時事件照常送：
 
-  | 偏好欄位 | 控制的通知（收件者） |
-  |---|---|
-  | `application_status` | 我的申請被接受、被拒絕、被自動取消（申請者）；我的公會加入申請被核准或拒絕（申請者，已確認 Q25，刻意變更 C45） |
-  | `party_invites` | 我的隊伍有新申請、有人加入、有人離隊（隊長） |
-  | 不可關閉 | 被踢出、隊伍解散、隊伍過期、閒置自動關閉、閒置提醒、隊伍狀態變更（滿員開打等） |
-  | `discord_dm`、`marketing` | 目前沒有對應功能，只儲存 |
+  | 偏好欄位 | 預設 | 控制的通知類型（收件者） |
+  |---|---|---|
+  | `application_status` | `true` | `party.application_accepted`、`party.application_rejected`、`party.application_auto_cancelled`（申請者）；`guild.join_request_reviewed`（公會申請者，已確認 Q25，刻意變更 C45） |
+  | `party_invites` | `true` | `party.application_created`、`party.member_joined`、`party.member_left`（隊長） |
+  | 不可關閉 | — | `party.member_kicked`、`party.status_changed`、`party.closed`、`party.idle_warning` |
+  | `discord_dm`、`marketing` | `false` | 目前沒有對應功能，只儲存 |
 
-  兩個可關閉的偏好預設都是開啟（沿用舊系統預設）。新增通知類型時要在這張表登記屬於哪一列。
+  新增通知類型時必須在 `messaging` 註冊表與這張表登記屬於哪一列。
 - **儲存位置（已確認）**：會員與訪客的通知全部存 PostgreSQL。評估過改放 Redis：寫入只快不到 1 毫秒，但只能在 commit 後寫（會因當機漏通知、需補償機制），且 Redis 會變成不能清空，違反 ADR-DRAFT-01，因此不採用。
 - 訪客的通知隨訪客帳號清除一起刪除。
-- **保留期限（已確認，刻意變更 C30）**：每則通知建立後保留 7 天，不論已讀與否，由 `messaging.notification-retention` 工作每小時刪除到期資料。索引 `(created_at)` 支撐刪除。
-- 列表 keyset 分頁；未讀數（部分索引 `(account_id) WHERE read_at IS NULL`）、標記已讀、全部已讀、刪除、刪除所有已讀，行為同舊系統。
+- **保留期限（已確認，刻意變更 C30）**：每則通知建立後保留 7 天，不論已讀與否，由 `messaging.notification-retention` 工作每小時分批刪除到期資料。索引 `(created_at)` 支撐刪除。
+- API 行為細節：
+  - `GET /me/notifications`：keyset 分頁（`platform/page`，`?limit=&cursor=`，預設 20、上限 100）。
+  - `GET /me/notifications/unread-count`：回傳 `{"unread_count": <int>}`。
+  - `PATCH /me/notifications/{notificationId}`：只接受 `{"read": true}`（`false` 回 400），重複呼叫保留原 `read_at`，回傳更新後的通知物件；找不到或屬他人回 `404 MESSAGING_NOTIFICATION_NOT_FOUND`。
+  - `PATCH /me/notifications`：只接受 `{"read": true}`，回傳 `{"updated_count": <int>}`。
+  - `DELETE /me/notifications/{notificationId}`：成功回 `204`；找不到或屬他人回 `404 MESSAGING_NOTIFICATION_NOT_FOUND`。
+  - `DELETE /me/notifications?status=read`：必帶 `status=read`（缺省回 400 `REQUEST_VALIDATION_FAILED`，非 `read` 回 400 `MESSAGING_NOTIFICATION_STATUS_INVALID`），成功回 `204`。
+  - `PUT /me/notification-preferences`：4 個布林欄位必填整包覆寫，回傳更新後的偏好物件。
 
 ## 4. 聊天
 
@@ -180,6 +191,7 @@ worker（leader）的 outbox 派送者：
 |---|---|---|
 | `system.online_count` | `broadcast` | `{ online_count }`（目前在線連線數） |
 | `character.updated` | `account:{id}` | `{ character_id, code, name, job_class_id, level, is_active }`（`code` 訪客為 `null`；供前端直接更新角色顯示） |
+| `notification.created` | `account:{id}` | `{ notification_id, type, data, actor, created_at }`（`actor` 為 `{ id, code, name, job_class_id, level } \| null`） |
 
 ## 6. messaging 對其他模組的公開介面（`internal/messaging` 根套件）
 

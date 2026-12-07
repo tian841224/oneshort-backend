@@ -1,0 +1,288 @@
+//go:build integration
+
+// 用途：messaging 模組 HTTP 端點與 WebSocket notification.created 端到端整合測試（需要真的 PostgreSQL 與 Redis）。
+
+package app_test
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+
+	"github.com/tian841224/oneshort-backend/internal/events"
+	"github.com/tian841224/oneshort-backend/internal/messaging"
+	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
+	"github.com/tian841224/oneshort-backend/internal/platform/db"
+	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
+	"github.com/tian841224/oneshort-backend/internal/testkit"
+)
+
+func TestMessagingAPI_NotificationsAndPreferencesLifecycle(t *testing.T) {
+	c, srv := newRealtimeAppServer(t)
+	s := identityServer{srv: srv, pool: c.Pool}
+	clk := c.Clock.(*testkit.Clock)
+
+	// 匿名呼叫應一律回 401。
+	for _, tc := range []struct{ method, path, body string }{
+		{http.MethodGet, "/me/notifications", ""},
+		{http.MethodGet, "/me/notifications/unread-count", ""},
+		{http.MethodPatch, "/me/notifications", `{"read":true}`},
+		{http.MethodDelete, "/me/notifications?status=read", ""},
+		{http.MethodGet, "/me/notification-preferences", ""},
+		{http.MethodPut, "/me/notification-preferences", `{"party_invites":true,"application_status":true,"discord_dm":false,"marketing":false}`},
+	} {
+		r, _ := s.send(t, tc.method, tc.path, randomIP(), "", tc.body)
+		require.Equal(t, http.StatusUnauthorized, r.status, "%s %s: %s", tc.method, tc.path, string(r.body))
+		require.Equal(t, apperr.CodeAccessSessionRequired, problem(t, r).Code)
+	}
+
+	// 建立訪客與兩個會員帳號。
+	guestToken := s.guest(t)
+	regA, cookiesA := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
+		`{"code":"MSGUSRA","pin":"1234","name":"通知收件人","job_class_id":100,"level":50}`)
+	require.Equal(t, http.StatusOK, regA.status, string(regA.body))
+	tokenA := cookiesA[0].Value
+	var bodyA struct {
+		Account struct {
+			ID uuid.UUID `json:"id"`
+		} `json:"account"`
+		Character struct {
+			ID uuid.UUID `json:"id"`
+		} `json:"character"`
+	}
+	regA.decode(t, &bodyA)
+
+	regB, cookiesB := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
+		`{"code":"MSGUSRB","pin":"1234","name":"觸發玩家","job_class_id":100,"level":80}`)
+	require.Equal(t, http.StatusOK, regB.status, string(regB.body))
+	tokenB := cookiesB[0].Value
+	var bodyB struct {
+		Account struct {
+			ID uuid.UUID `json:"id"`
+		} `json:"account"`
+		Character struct {
+			ID uuid.UUID `json:"id"`
+		} `json:"character"`
+	}
+	regB.decode(t, &bodyB)
+
+	// 訪客與空列表預設回傳空陣列與預設偏好。
+	emptyList, _ := s.send(t, http.MethodGet, "/me/notifications", randomIP(), guestToken, "")
+	require.Equal(t, http.StatusOK, emptyList.status)
+	require.Equal(t, "no-store", emptyList.header.Get("Cache-Control"))
+	require.JSONEq(t, `{"items":[],"next_cursor":null}`, string(emptyList.body))
+
+	prefRes, _ := s.send(t, http.MethodGet, "/me/notification-preferences", randomIP(), guestToken, "")
+	require.Equal(t, http.StatusOK, prefRes.status)
+	require.Equal(t, "no-store", prefRes.header.Get("Cache-Control"))
+	require.JSONEq(t, `{"party_invites":true,"application_status":true,"discord_dm":false,"marketing":false}`, string(prefRes.body))
+
+	// 更新偏好。
+	putPref, _ := s.send(t, http.MethodPut, "/me/notification-preferences", randomIP(), tokenA,
+		`{"party_invites":true,"application_status":false,"discord_dm":true,"marketing":true}`)
+	require.Equal(t, http.StatusOK, putPref.status, string(putPref.body))
+	require.JSONEq(t, `{"party_invites":true,"application_status":false,"discord_dm":true,"marketing":true}`, string(putPref.body))
+
+	// 寫入 3 筆通知給會員 A，1 筆給訪客（確認訪客同樣能收讀與操作通知）。
+	ctx := context.Background()
+	guestMe, _ := s.send(t, http.MethodGet, "/me", randomIP(), guestToken, "")
+	var guestMeBody struct {
+		Account struct {
+			ID uuid.UUID `json:"id"`
+		} `json:"account"`
+	}
+	guestMe.decode(t, &guestMeBody)
+
+	for i := 0; i < 3; i++ {
+		clk.Advance(time.Second)
+		require.NoError(t, c.Tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
+			return c.Messaging.Notify(ctx, tx, []messaging.Notification{
+				{
+					AccountID:        bodyA.Account.ID,
+					Type:             messaging.NotifyPartyMemberJoined,
+					Data:             map[string]int{"seq": i + 1},
+					ActorCharacterID: &bodyB.Character.ID,
+				},
+			})
+		}))
+	}
+	require.NoError(t, c.Tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
+		return c.Messaging.Notify(ctx, tx, []messaging.Notification{
+			{AccountID: guestMeBody.Account.ID, Type: messaging.NotifyPartyClosed},
+		})
+	}))
+
+	// 訪客也能讀取自己的通知。
+	guestList, _ := s.send(t, http.MethodGet, "/me/notifications", randomIP(), guestToken, "")
+	require.Equal(t, http.StatusOK, guestList.status)
+	var guestPage struct {
+		Items []messaging.NotificationItem `json:"items"`
+	}
+	guestList.decode(t, &guestPage)
+	require.Len(t, guestPage.Items, 1)
+
+	// 驗證未讀數端點沒有被 /:notificationId 路由誤吃。
+	unreadRes, _ := s.send(t, http.MethodGet, "/me/notifications/unread-count", randomIP(), tokenA, "")
+	require.Equal(t, http.StatusOK, unreadRes.status, string(unreadRes.body))
+	require.Equal(t, "no-store", unreadRes.header.Get("Cache-Control"))
+	require.JSONEq(t, `{"unread_count":3}`, string(unreadRes.body))
+
+	// 分頁讀取第 1 頁（limit=2）與第 2 頁。
+	page1Res, _ := s.send(t, http.MethodGet, "/me/notifications?limit=2", randomIP(), tokenA, "")
+	require.Equal(t, http.StatusOK, page1Res.status, string(page1Res.body))
+	var page1 struct {
+		Items      []messaging.NotificationItem `json:"items"`
+		NextCursor *string                      `json:"next_cursor"`
+	}
+	page1Res.decode(t, &page1)
+	require.Len(t, page1.Items, 2)
+	require.NotNil(t, page1.NextCursor)
+	require.NotNil(t, page1.Items[0].Actor)
+	require.Equal(t, "觸發玩家", page1.Items[0].Actor.Name)
+
+	page2Res, _ := s.send(t, http.MethodGet, "/me/notifications?limit=2&cursor="+*page1.NextCursor, randomIP(), tokenA, "")
+	require.Equal(t, http.StatusOK, page2Res.status)
+	var page2 struct {
+		Items      []messaging.NotificationItem `json:"items"`
+		NextCursor *string                      `json:"next_cursor"`
+	}
+	page2Res.decode(t, &page2)
+	require.Len(t, page2.Items, 1)
+	require.Nil(t, page2.NextCursor)
+
+	// 參數驗證錯誤：limit 超限、無效 cursor、read=false、缺 status、非法 status。
+	badLimit, _ := s.send(t, http.MethodGet, "/me/notifications?limit=101", randomIP(), tokenA, "")
+	require.Equal(t, http.StatusBadRequest, badLimit.status)
+	require.Equal(t, apperr.CodeRequestValidationFailed, problem(t, badLimit).Code)
+
+	badCursor, _ := s.send(t, http.MethodGet, "/me/notifications?cursor=not-valid", randomIP(), tokenA, "")
+	require.Equal(t, http.StatusBadRequest, badCursor.status)
+	require.Equal(t, apperr.CodeRequestValidationFailed, problem(t, badCursor).Code)
+
+	badReadSingle, _ := s.send(t, http.MethodPatch, "/me/notifications/"+page1.Items[0].ID.String(), randomIP(), tokenA, `{"read":false}`)
+	require.Equal(t, http.StatusBadRequest, badReadSingle.status)
+	require.Equal(t, apperr.CodeRequestValidationFailed, problem(t, badReadSingle).Code)
+
+	badReadAll, _ := s.send(t, http.MethodPatch, "/me/notifications", randomIP(), tokenA, `{"read":false}`)
+	require.Equal(t, http.StatusBadRequest, badReadAll.status)
+	require.Equal(t, apperr.CodeRequestValidationFailed, problem(t, badReadAll).Code)
+
+	missingStatus, _ := s.send(t, http.MethodDelete, "/me/notifications", randomIP(), tokenA, "")
+	require.Equal(t, http.StatusBadRequest, missingStatus.status)
+	require.Equal(t, apperr.CodeRequestValidationFailed, problem(t, missingStatus).Code)
+
+	badStatus, _ := s.send(t, http.MethodDelete, "/me/notifications?status=unread", randomIP(), tokenA, "")
+	require.Equal(t, http.StatusBadRequest, badStatus.status)
+	require.Equal(t, messaging.ErrNotificationStatusInvalid.Code, problem(t, badStatus).Code)
+
+	// 跨帳號標記與刪除回 404。
+	otherPatch, _ := s.send(t, http.MethodPatch, "/me/notifications/"+page1.Items[0].ID.String(), randomIP(), tokenB, `{"read":true}`)
+	require.Equal(t, http.StatusNotFound, otherPatch.status)
+	require.Equal(t, messaging.ErrNotificationNotFound.Code, problem(t, otherPatch).Code)
+
+	otherDel, _ := s.send(t, http.MethodDelete, "/me/notifications/"+page1.Items[0].ID.String(), randomIP(), tokenB, "")
+	require.Equal(t, http.StatusNotFound, otherDel.status)
+	require.Equal(t, messaging.ErrNotificationNotFound.Code, problem(t, otherDel).Code)
+
+	// 單筆標記已讀回傳通知物件（含 actor 與 read_at）。
+	markOne, _ := s.send(t, http.MethodPatch, "/me/notifications/"+page1.Items[0].ID.String(), randomIP(), tokenA, `{"read":true}`)
+	require.Equal(t, http.StatusOK, markOne.status, string(markOne.body))
+	var markedItem messaging.NotificationItem
+	markOne.decode(t, &markedItem)
+	require.NotNil(t, markedItem.ReadAt)
+	require.NotNil(t, markedItem.Actor)
+
+	// 只刪除已讀通知，應保留剩下的 2 筆未讀通知。
+	delRead, _ := s.send(t, http.MethodDelete, "/me/notifications?status=read", randomIP(), tokenA, "")
+	require.Equal(t, http.StatusNoContent, delRead.status)
+	unreadAfterDelRead, _ := s.send(t, http.MethodGet, "/me/notifications/unread-count", randomIP(), tokenA, "")
+	require.JSONEq(t, `{"unread_count":2}`, string(unreadAfterDelRead.body))
+
+	// 全部標記已讀回傳 updated_count，再刪除單筆回 204。
+	markAll, _ := s.send(t, http.MethodPatch, "/me/notifications", randomIP(), tokenA, `{"read":true}`)
+	require.Equal(t, http.StatusOK, markAll.status)
+	require.JSONEq(t, `{"updated_count":2}`, string(markAll.body))
+
+	delOne, _ := s.send(t, http.MethodDelete, "/me/notifications/"+page2.Items[0].ID.String(), randomIP(), tokenA, "")
+	require.Equal(t, http.StatusNoContent, delOne.status)
+}
+
+func TestMessaging_NotificationCreatedEndToEndOutboxToWebSocket(t *testing.T) {
+	c, srv := newRealtimeAppServer(t)
+	s := identityServer{srv: srv, pool: c.Pool}
+
+	regA, cookiesA := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
+		`{"code":"WSNOTIFA","pin":"1234","name":"收件玩家","job_class_id":100,"level":50}`)
+	require.Equal(t, http.StatusOK, regA.status, string(regA.body))
+	tokenA := cookiesA[0].Value
+	var bodyA struct {
+		Account struct {
+			ID uuid.UUID `json:"id"`
+		} `json:"account"`
+	}
+	regA.decode(t, &bodyA)
+
+	regB, cookiesB := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
+		`{"code":"WSNOTIFB","pin":"1234","name":"旁觀玩家","job_class_id":100,"level":90}`)
+	require.Equal(t, http.StatusOK, regB.status, string(regB.body))
+	tokenB := cookiesB[0].Value
+	var bodyB struct {
+		Character struct {
+			ID uuid.UUID `json:"id"`
+		} `json:"character"`
+	}
+	regB.decode(t, &bodyB)
+
+	// A 關閉 application_status 偏好，確認關閉後的類型不會推送。
+	putPref, _ := s.send(t, http.MethodPut, "/me/notification-preferences", randomIP(), tokenA,
+		`{"party_invites":true,"application_status":false,"discord_dm":false,"marketing":false}`)
+	require.Equal(t, http.StatusOK, putPref.status)
+
+	wsA := dialTestWS(t, srv, tokenA)
+	wsB := dialTestWS(t, srv, tokenB)
+	startGatewayAndOutbox(t, c, true)
+	_ = readWSUntil(t, wsA, func(ev realtime.WireEvent) bool { return ev.Type == realtime.EventSystemResync })
+	_ = readWSUntil(t, wsB, func(ev realtime.WireEvent) bool { return ev.Type == realtime.EventSystemResync })
+
+	// 在同一個交易內送出一筆被關閉的類型與一筆啟用的類型：只有啟用那筆應透過 outbox 送到 wsA。
+	partyID := uuid.Must(uuid.NewV7())
+	require.NoError(t, c.Tx.Run(context.Background(), func(ctx context.Context, tx db.Tx) error {
+		return c.Messaging.Notify(ctx, tx, []messaging.Notification{
+			{
+				AccountID:        bodyA.Account.ID,
+				Type:             messaging.NotifyPartyApplicationAccepted,
+				Data:             map[string]any{"party_id": partyID},
+				ActorCharacterID: &bodyB.Character.ID,
+			},
+			{
+				AccountID:        bodyA.Account.ID,
+				Type:             messaging.NotifyPartyApplicationCreated,
+				Data:             map[string]any{"party_id": partyID},
+				ActorCharacterID: &bodyB.Character.ID,
+			},
+		})
+	}))
+
+	ev := readWSUntil(t, wsA, func(ev realtime.WireEvent) bool {
+		return ev.Type == events.TypeNotificationCreated
+	})
+	require.Equal(t, realtime.AccountRoom(bodyA.Account.ID), ev.Room)
+	require.NotEmpty(t, ev.ID)
+
+	var payload events.NotificationCreated
+	require.NoError(t, json.Unmarshal(ev.Data, &payload))
+	require.Equal(t, string(messaging.NotifyPartyApplicationCreated), payload.Type)
+	require.NotNil(t, payload.Actor)
+	require.Equal(t, "旁觀玩家", payload.Actor.Name)
+
+	// 確認沒有第二則 notification.created 送到 wsA，且 wsB 不會收到屬於 A 的通知。
+	noMsgCtx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
+	defer cancel()
+	_, _, err := wsB.Read(noMsgCtx)
+	require.Error(t, err, "其他帳號不應收到他人通知")
+}

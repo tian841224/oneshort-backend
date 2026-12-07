@@ -16,6 +16,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/catalog"
 	"github.com/tian841224/oneshort-backend/internal/identity"
 	"github.com/tian841224/oneshort-backend/internal/identity/discord"
+	"github.com/tian841224/oneshort-backend/internal/messaging"
 	"github.com/tian841224/oneshort-backend/internal/platform/clock"
 	"github.com/tian841224/oneshort-backend/internal/platform/config"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
@@ -51,9 +52,10 @@ type Container struct {
 	// OutboxDispatcher 在 worker leader 上持續派送與清理 outbox 事件。
 	OutboxDispatcher *outbox.Dispatcher
 
-	Catalog  *catalog.Module
-	Identity *identity.Module
-	Stats    *stats.Module
+	Catalog   *catalog.Module
+	Identity  *identity.Module
+	Messaging *messaging.Module
+	Stats     *stats.Module
 
 	// Resolver 把 session cookie 轉成登入者（principal），由 identity 實作。
 	Resolver principal.Resolver
@@ -123,6 +125,13 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		AllowDevSessions:    p.Config.AppEnv.IsLocal(),
 	})
 	c.Resolver = c.Identity
+	c.Messaging = messaging.New(messaging.Deps{
+		Pool:   p.Pool,
+		Tx:     c.Tx,
+		Outbox: c.Outbox,
+		Clock:  p.Clock,
+		Logger: p.Logger,
+	})
 	c.Stats = stats.New(stats.Deps{
 		Redis:     p.Redis,
 		Clock:     p.Clock,
@@ -155,10 +164,12 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 func (c *Container) Jobs() []scheduler.Job {
 	outboxJobs := c.OutboxDispatcher.Jobs()
 	identityJobs := c.Identity.Jobs()
+	messagingJobs := c.Messaging.Jobs()
 	statsJobs := c.Stats.Jobs()
-	jobs := make([]scheduler.Job, 0, len(outboxJobs)+len(identityJobs)+len(statsJobs))
+	jobs := make([]scheduler.Job, 0, len(outboxJobs)+len(identityJobs)+len(messagingJobs)+len(statsJobs))
 	jobs = append(jobs, outboxJobs...)
 	jobs = append(jobs, identityJobs...)
+	jobs = append(jobs, messagingJobs...)
 	jobs = append(jobs, statsJobs...)
 	return jobs
 }
