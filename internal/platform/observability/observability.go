@@ -35,16 +35,16 @@ type Metrics struct {
 	gatherer   prometheus.Gatherer
 	registerer prometheus.Registerer
 
-	httpRequests      *prometheus.CounterVec
-	httpDuration      *prometheus.HistogramVec
-	txRetries         *prometheus.CounterVec
-	jobRuns           *prometheus.CounterVec
-	jobDuration       *prometheus.HistogramVec
-	schedulerLeader   prometheus.Gauge
-	postgresAvailable prometheus.Gauge
-	redisAvailable    prometheus.Gauge
-	rateLimitRejected *prometheus.CounterVec
-	rateLimitFallback prometheus.Counter
+	httpRequests            *prometheus.CounterVec
+	httpDuration            *prometheus.HistogramVec
+	txRetries               *prometheus.CounterVec
+	jobRuns                 *prometheus.CounterVec
+	jobDuration             *prometheus.HistogramVec
+	schedulerLeader         prometheus.Gauge
+	postgresAvailable       prometheus.Gauge
+	redisAvailable          prometheus.Gauge
+	rateLimitRejected       *prometheus.CounterVec
+	rateLimitFallback       prometheus.Counter
 	pinFailures             prometheus.Counter
 	pinThrottled            *prometheus.CounterVec
 	outboxUnpublished       prometheus.Gauge
