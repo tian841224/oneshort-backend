@@ -132,6 +132,17 @@ type IdentitySession struct {
 	Ip                 *netip.Addr
 }
 
+type MessagingChatMessage struct {
+	ID                int64
+	ChannelType       string
+	ChannelID         *uuid.UUID
+	SenderCharacterID uuid.UUID
+	ClientMsgID       uuid.UUID
+	Body              *string
+	BodyHtml          *string
+	CreatedAt         time.Time
+}
+
 type MessagingNotification struct {
 	ID               uuid.UUID
 	AccountID        uuid.UUID

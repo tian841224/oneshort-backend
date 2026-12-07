@@ -51,7 +51,7 @@ func From(ctx context.Context) Principal
 | 格式驗證 | OpenAPI 請求驗證（型別、必填、enum、長度、範圍）在中介層完成 |
 | 業務驗證 | domain 建立／變更方法內 |
 | 長度 | 以 **Unicode 字元數**（rune）計算，在任何轉換之前檢查 |
-| 純文字 | trim 前後空白後原樣儲存；**不做 HTML 跳脫**；輸出時由前端以文字渲染 |
+| 純文字 | 依欄位規格處理前後空白（聊天本文保留原文，去除前後空白後計算字數）；**不做 HTML 跳脫**；前端以文字渲染 |
 | 富文字（`_html` 欄位） | `platform/sanitize` 的 bluemonday 白名單清洗後儲存；清洗後沒有可見文字視為空值 |
 | JSON 內容（攻略模板、widget 狀態） | domain 驗證結構、大小上限、ID 唯一、保留 ID |
 | 上傳 | 目前沒有上傳功能（OCR 已移除，C43）。日後新增時：大小上限、magic bytes 驗證，不信任副檔名與 Content-Type |

@@ -15,6 +15,11 @@ const notificationRetentionInterval = time.Hour
 func (m *Module) Jobs() []scheduler.Job {
 	return []scheduler.Job{
 		{
+			Name:  "messaging.chat-retention",
+			Every: 10 * time.Minute,
+			Run:   func(ctx context.Context, _ time.Time) error { return m.purgeExpiredLobbyMessages(ctx) },
+		},
+		{
 			Name:  "messaging.notification-retention",
 			Every: notificationRetentionInterval,
 			Run: func(ctx context.Context, _ time.Time) error {

@@ -11,24 +11,29 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/clock"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/outbox"
+	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
 )
 
 // Deps 是建立 messaging.Module 所需的平台依賴。
 type Deps struct {
-	Pool   *db.Pool
-	Tx     db.TxRunner
-	Outbox *outbox.Writer
-	Clock  clock.Clock
-	Logger *slog.Logger
+	Pool        *db.Pool
+	Tx          db.TxRunner
+	Outbox      *outbox.Writer
+	Clock       clock.Clock
+	Logger      *slog.Logger
+	LobbySender lobbySenderResolver
+	Publisher   realtime.DirectPublisher
 }
 
 // Module 是 messaging 模組入口，提供個人通知、通知偏好、排程清理與 HTTP 路由。
 type Module struct {
-	pool   *db.Pool
-	tx     db.TxRunner
-	outbox *outbox.Writer
-	clock  clock.Clock
-	logger *slog.Logger
+	pool        *db.Pool
+	tx          db.TxRunner
+	outbox      *outbox.Writer
+	clock       clock.Clock
+	logger      *slog.Logger
+	lobbySender lobbySenderResolver
+	publisher   realtime.DirectPublisher
 }
 
 // New 建立 messaging.Module。
@@ -41,11 +46,13 @@ func New(d Deps) *Module {
 		logger = slog.Default()
 	}
 	return &Module{
-		pool:   d.Pool,
-		tx:     d.Tx,
-		outbox: d.Outbox,
-		clock:  d.Clock,
-		logger: logger.With(slog.String("module", "messaging")),
+		pool:        d.Pool,
+		tx:          d.Tx,
+		outbox:      d.Outbox,
+		clock:       d.Clock,
+		lobbySender: d.LobbySender,
+		publisher:   d.Publisher,
+		logger:      logger.With(slog.String("module", "messaging")),
 	}
 }
 

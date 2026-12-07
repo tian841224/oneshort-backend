@@ -126,11 +126,13 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 	})
 	c.Resolver = c.Identity
 	c.Messaging = messaging.New(messaging.Deps{
-		Pool:   p.Pool,
-		Tx:     c.Tx,
-		Outbox: c.Outbox,
-		Clock:  p.Clock,
-		Logger: p.Logger,
+		LobbySender: c.Identity,
+		Publisher:   c.Publisher,
+		Pool:        p.Pool,
+		Tx:          c.Tx,
+		Outbox:      c.Outbox,
+		Clock:       p.Clock,
+		Logger:      p.Logger,
 	})
 	c.Stats = stats.New(stats.Deps{
 		Redis:     p.Redis,
@@ -151,6 +153,7 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		WriteError:      ew.Write,
 		OnResetSessions: c.Identity.ForgetAllSessions,
 		Presence:        c.Stats,
+		OpHandlers:      c.Messaging.ClientOps(),
 		Metrics:         p.Metrics,
 	})
 	if err != nil {

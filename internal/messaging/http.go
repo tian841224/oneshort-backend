@@ -17,6 +17,7 @@ import (
 // Routes 回傳 messaging 模組的個人通知與偏好設定 HTTP 路由，由組裝根掛在 /api/v3 下。
 func (m *Module) Routes() []httpx.Route {
 	return []httpx.Route{
+		{Method: http.MethodGet, Path: "/lobby/messages", Access: httpx.AccessPublic, Handler: m.handleListLobbyMessages},
 		{Method: http.MethodGet, Path: "/me/notifications", Access: httpx.AccessSession, Handler: m.handleListNotifications},
 		{Method: http.MethodGet, Path: "/me/notifications/unread-count", Access: httpx.AccessSession, Handler: m.handleCountUnreadNotifications},
 		{Method: http.MethodPatch, Path: "/me/notifications/:notificationId", Access: httpx.AccessSession, Handler: m.handleMarkNotificationRead},
@@ -221,5 +222,14 @@ func requireReadTrue(read *bool) error {
 			Message: "read 必須為 true",
 		})
 	}
+	return nil
+}
+
+func (m *Module) handleListLobbyMessages(c *gin.Context) error {
+	res, err := m.listLobbyMessages(c.Request.Context())
+	if err != nil {
+		return err
+	}
+	c.JSON(http.StatusOK, res)
 	return nil
 }

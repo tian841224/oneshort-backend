@@ -15,6 +15,7 @@ const (
 	Login       Class = "login"        // 快速登入、Discord callback（依 IP）
 	GuestCreate Class = "guest_create" // POST /guest-sessions（依 IP）
 	BugReport   Class = "bug_report"   // POST /bug-reports（依 IP）
+	ChatLobby   Class = "chat_lobby"   // WebSocket 大廳發言（依帳號）
 	WSConnect   Class = "ws_connect"   // WebSocket /ws 握手升級（依 IP）
 )
 
@@ -42,6 +43,7 @@ var classes = map[Class]spec{
 	Login:       {rules: []Rule{{Limit: 5, Period: time.Minute, Burst: 5}}, byIP: true},
 	GuestCreate: {rules: []Rule{{Limit: 20, Period: time.Hour, Burst: 20}, {Limit: 1, Period: 10 * time.Second, Burst: 1}}, byIP: true},
 	BugReport:   {rules: []Rule{{Limit: 3, Period: time.Minute, Burst: 3}}, byIP: true},
+	ChatLobby:   {rules: []Rule{{Limit: 1, Period: 5 * time.Second, Burst: 1}}},
 	WSConnect:   {rules: []Rule{{Limit: 120, Period: time.Minute, Burst: 120}}, byIP: true},
 }
 

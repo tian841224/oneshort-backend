@@ -948,10 +948,11 @@ type ackFrame struct {
 }
 
 type errorFrame struct {
-	Op      string `json:"op"`
-	Ref     string `json:"ref,omitempty"`
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	Op         string `json:"op"`
+	Ref        string `json:"ref,omitempty"`
+	Code       string `json:"code"`
+	Message    string `json:"message"`
+	RetryAfter int    `json:"retry_after,omitempty"`
 }
 
 func (g *Gateway) readLoop(c *clientConn) {
@@ -1096,7 +1097,7 @@ func (g *Gateway) handleClientOp(c *clientConn, frame clientFrame, raw json.RawM
 			return
 		}
 		if !dec.Allowed {
-			g.sendError(c, frame.Ref, apperr.ErrRateLimited)
+			g.sendError(c, frame.Ref, apperr.ErrRateLimited.WithRetryAfter(dec.RetryAfter))
 			return
 		}
 	}
@@ -1125,12 +1126,16 @@ func (g *Gateway) sendError(c *clientConn, ref string, err error) {
 		g.logger.ErrorContext(c.ctx, "WebSocket 操作失敗", slog.Any("error", err))
 		ae = apperr.ErrInternal
 	}
-	b, merr := json.Marshal(errorFrame{
+	frame := errorFrame{
 		Op:      "error",
 		Ref:     ref,
 		Code:    ae.Code,
 		Message: ae.Message,
-	})
+	}
+	if ae.RetryAfter > 0 {
+		frame.RetryAfter = max(1, int(math.Ceil(ae.RetryAfter.Seconds())))
+	}
+	b, merr := json.Marshal(frame)
 	if merr != nil {
 		return
 	}

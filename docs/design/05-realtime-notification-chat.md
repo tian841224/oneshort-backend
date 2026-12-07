@@ -5,6 +5,10 @@ covers:
   - internal/platform/outbox/
   - internal/messaging/
   - internal/app/
+  - internal/events/
+  - internal/platform/ratelimit/classes.go
+  - db/queries/messaging/
+  - db/migrations/20261207113000_messaging_chat.sql
 ---
 
 # 05 — 即時推播、通知、聊天
@@ -110,10 +114,10 @@ worker（leader）的 outbox 派送者：
 |---|---|---|
 | `subscribe` | `{"op":"subscribe","ref":"r1","room":"party:…"}` | `{"op":"ack","ref":"r1"}` |
 | `unsubscribe` | `{"op":"unsubscribe","ref":"r2","room":"party:…"}` | `{"op":"ack","ref":"r2"}` |
-| `chat.send` | `{"op":"chat.send","ref":"r3","room":"party:…","client_msg_id":"<uuid>","body":"…"}`；`room` 只能是 `party:{id}:chat`、`guild:{id}`、`lobby`；公會房間改送 `body_html`（見 §4） | `{"op":"ack","ref":"r3","data":{"message_id":"…","created_at":"…"}}` |
+| `chat.send` | `{"op":"chat.send","ref":"r3","room":"lobby","client_msg_id":"<uuid>","body":"…"}`；`room` 只能是 `party:{id}:chat`、`guild:{id}`、`lobby`；公會房間改送 `body_html`（見 §4） | `{"op":"ack","ref":"r3","data":{"message_id":"…","created_at":"…"}}` |
 
 - `ref`：客戶端自訂的請求代號，用來對應回覆。
-- 失敗回覆：`{"op":"error","ref":"r3","code":"<ErrorCode>","message":"…"}`，`code` 使用契約中同一份 `ErrorCode`（例如 `REQUEST_RATE_LIMITED`、`ACCESS_SESSION_REQUIRED`）。
+- 失敗回覆：`{"op":"error","ref":"r3","code":"<ErrorCode>","message":"…"}`，`code` 使用契約中同一份 `ErrorCode`（例如 `REQUEST_RATE_LIMITED`、`ACCESS_SESSION_REQUIRED`）。限流錯誤另帶 `retry_after` 整數秒數。
 - `chat.send` 需要 session，是**唯一**的聊天發送方式（沒有 HTTP 發送端點）。
 - `id`（伺服器 → 客戶端）：經 outbox 的事件是 outbox id（全域遞增）；聊天快速通道的事件是聊天訊息 ID；系統訊息為空。
 - `data` 的內容規則（全系統唯一定義）：識別資料（ID）＋ `revision`，再加上「前端不打 REST 就無法即時顯示」的最少欄位。例如 `chat.message_created` 帶訊息 ID、本文、發送者角色 ID 與發送當下的顯示名稱、時間；`party.member_joined` 只帶 ID 與 revision。**不得**放密碼、token、聯絡方式等敏感資料。
@@ -160,15 +164,15 @@ worker（leader）的 outbox 派送者：
 ## 4. 聊天
 
 - 表：`messaging.chat_messages(id bigint identity, channel_type, channel_id, sender_character_id, client_msg_id, body, body_html, created_at)`；`channel_type` = `PARTY`／`GUILD`／`LOBBY`；`UNIQUE(sender_character_id, client_msg_id)` 讓重送不會重複貼文。
-- sender 只存角色 ID，顯示資料 JOIN `character_profiles_v`。
+- sender 只存角色 ID，外鍵指向 `identity.characters(id) ON DELETE CASCADE`，顯示資料 JOIN `character_profiles_v`。房間歷史索引為 `(channel_type, channel_id, created_at DESC, id DESC)`，清理索引為 `(channel_type, created_at, id)`。大廳的 `channel_id` 為 NULL。
 - **發送**（已確認：只用 WebSocket，不做 HTTP 備援）：
   1. 前端只以 WebSocket `chat.send` 發送，必帶 `client_msg_id`（UUID，由客戶端產生）。WebSocket 斷線期間不能發送：前端應停用輸入框或把待送訊息暫存在本機，重連後用**同一個** `client_msg_id` 重送（伺服器去重，不會重複貼文）。
   2. gateway 依 `chat_lobby`／`chat_party`／`chat_guild` 類別在交易**之前**限流（限流會呼叫 Redis，不得放進交易），再呼叫 messaging 用例 `SendChatMessage`：交易內授權 → 插入訊息（`client_msg_id` 重複時回傳既有訊息，視為成功）→ commit。
-  3. commit 後走**聊天快速通道**直接發布 `chat.message_created`（§1），再回覆 ack。
+  3. 新增成功時，commit 後走**聊天快速通道**直接發布 `chat.message_created`（§1），再回覆 ack。重送回原訊息的 ack。大廳遇到全空白本文時只回 `{op: "ack", ref}`，不計入發言頻率。
   4. 客戶端以訊息 ID 排序顯示；可先樂觀顯示，收到 ack 後以正式 ID 取代。
 - 讀取歷史仍走 HTTP `GET /parties/{id}/messages`、`/lobby/messages`、`/guilds/{id}/messages`（重連、resync 後補資料用）。
-- 權限：隊伍聊天 → `party.GetMemberCapabilities`；公會聊天 → 公會會員；大廳 → 任何有 session 的人（訪客必須先建立訪客 session）。
-- 保留：隊伍與大廳最近 100 則、最多 24 小時；公會最近 100 則、最多 30 天。查詢以條件取最近 100 則；`messaging.chat-retention` 工作每 10 分鐘刪除過期訊息。
+- 權限：隊伍聊天 → `party.GetMemberCapabilities`；公會聊天 → 公會會員；大廳 → 有有效 session 且有目前角色的訪客或會員。沒有目前角色的會員須先建立或選擇角色，發言時回 `IDENTITY_CURRENT_CHARACTER_REQUIRED`。
+- 保留：隊伍與大廳最近 100 則、最多 24 小時；公會最近 100 則、最多 30 天。大廳歷史公開讀取，固定取最新 100 則並由舊到新回傳 `{items, next_cursor: null}`，不提供游標或自訂筆數。每則包含 `{message_id, body, sender, created_at}`，`message_id` 是十進位字串，`sender` 為 `{id, name, job_class_id, level}`。`messaging.chat-retention` 每 10 分鐘分批刪除過期訊息。
 - 隊伍關閉時，party 在同一交易內呼叫 `messaging.DeletePartyChat`。
 - 公開 view `messaging.party_chat_activity_v(party_id, created_at)`：隊伍聊天訊息的時間，給 party 的閒置掃描判斷「聊天也算活動」（design/03 §3）。由索引 `(channel_type, channel_id, created_at DESC)` 支撐，這個索引本來就用於讀取最近 100 則。發聊天時不呼叫 party、不寫隊伍資料。
 - 限流：每帳號每頻道類型，類別與數值見 [framework/07 §6](../framework/07-security.md#6-限流platformratelimit)（大廳 `chat_lobby`、隊伍 `chat_party`、公會 `chat_guild`）。
@@ -176,7 +180,7 @@ worker（leader）的 outbox 派送者：
   - **隊伍、大廳**：純文字，存 `body`，原樣儲存、前端以文字渲染；上限 2000 Unicode 字元。
   - **公會**：允許 HTML，存 `body_html`；寫入時以 `platform/sanitize` 的公會 HTML 白名單清洗（與公會公告同一份 policy），清洗後沒有可見文字視為驗證失敗。前端以 HTML 渲染。
   - **公會長度**（已確認 Q19，C33）：以清洗後**看得到的文字**計，上限 10000 字元；另外清洗後的 HTML 全長上限 20000 字元，防止用大量標籤塞爆。
-  - 資料庫約束：`channel_type='GUILD'` 時 `body_html` 必填、`body` 為空；其他頻道相反。
+  - 資料庫約束：`channel_type='GUILD'` 時 `body_html` 必填、`body` 為空；其他頻道相反，純文字去除前後 Unicode 空白後須為 1～2000 字元。
   - `chat.send`：隊伍、大廳房間送 `body`；公會房間送 `body_html`；送錯欄位回 `REQUEST_VALIDATION_FAILED`。`chat.message_created` 事件依頻道帶 `body` 或 `body_html`。
 
 ## 5. 事件命名與清單
@@ -192,6 +196,7 @@ worker（leader）的 outbox 派送者：
 | `system.online_count` | `broadcast` | `{ online_count }`（目前在線連線數） |
 | `character.updated` | `account:{id}` | `{ character_id, code, name, job_class_id, level, is_active }`（`code` 訪客為 `null`；供前端直接更新角色顯示） |
 | `notification.created` | `account:{id}` | `{ notification_id, type, data, actor, created_at }`（`actor` 為 `{ id, code, name, job_class_id, level } \| null`） |
+| `chat.message_created` | `lobby` | `{ message_id, body, sender: {id, name, job_class_id, level}, created_at }`（角色名稱、職業與等級取發送當下的資料） |
 
 ## 6. messaging 對其他模組的公開介面（`internal/messaging` 根套件）
 
@@ -236,12 +241,12 @@ messaging 也實作 `identity.MergeParticipant`（通知依帳號搬移、聊天
 | | 大廳 | 隊伍 | 公會 |
 |---|---|---|---|
 | 誰能讀 | 任何人 | 成員（快速隊伍見 [隊伍業務規則](03-party.md#附錄隊伍業務規則) §10） | 現任成員 |
-| 誰能發 | 登入者；訪客需有暱稱 | 成員 | 現任成員 |
-| 長度上限 | 2000 字（經 HTTP 發送為 500 字） | 2000 字 | 10000 字（見 [公會業務規則](04-guild.md#附錄公會業務規則) §8） |
+| 誰能發 | 有有效 session 且已有目前角色的訪客或會員 | 成員 | 現任成員 |
+| 長度上限 | 2000 字 | 2000 字 | 10000 字（見 [公會業務規則](04-guild.md#附錄公會業務規則) §8） |
 | 歷史 | 最近 100 則、24 小時 | 最近 100 則、24 小時 | 最近 100 則、30 天 |
 
 - 字數以去除前後空白後的字元數計（中文、emoji 各算 1 字）；超過上限回「訊息過長」。空白訊息直接忽略。
-- 讀取歷史預設最近 100 則，可指定 1～100。
+- 大廳歷史固定讀取最新 100 則。
 - 聊天是即時訊息，不會變成個人通知。
 - 已關閉隊伍不能聊天。
 - 快速隊伍的聊天另外推給可讀聊天的參與者，作為不在房內時的提示；不會重複寫入歷史。
@@ -249,14 +254,12 @@ messaging 也實作 `identity.MergeParticipant`（通知依帳號搬移、聊天
 
 #### 3.1 大廳發言頻率
 
-- 未登入：同一來源 IP 每 10 秒 1 則。
-- 已登入：同一帳號每 5 秒 1 則。
+- 訪客與會員：同一帳號每 5 秒 1 則。
 - 超過時拒絕並告知還要等多久。
 
 #### 3.2 大廳訪客發言（design/08 C19、C50）
 
-- 第一次發言必須提供暱稱（之後在訪客身分有效期間可省略）；職業、等級可選填，驗證規則同隊伍訪客。
-- 訪客訊息是否像登入玩家一樣顯示職業與等級，**只看是否有設定等級**（1～200）：沒設定等級一律顯示通用「遊客」，即使有提供職業。職業 0（初心者）是合法職業，不是「未設定」。
+- 發言前先建立訪客 session。建立時暱稱、職業、等級必填；發言時以 session 目前角色作為作者。
 - 訊息中的訪客資料依角色最新資料顯示，與其他聊天一致（C49）。
 - 只讀不發言不受以上限制。
 - 登入者的訊息附帶目前角色的職業與等級。

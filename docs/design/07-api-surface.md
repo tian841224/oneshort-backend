@@ -90,7 +90,7 @@
 | DELETE | `/me/notifications` | session | `?status=read` 刪除所有已讀 |
 | GET | `/me/notification-preferences` | session | 取得偏好 |
 | PUT | `/me/notification-preferences` | session | 更新偏好 |
-| GET | `/lobby/messages` | public | 大廳聊天歷史（發送只走 WebSocket `chat.send`） |
+| GET | `/lobby/messages` | public | 大廳聊天歷史，最新 100 則、最多 24 小時（發送走 WebSocket `chat.send`） |
 
 ### guild
 

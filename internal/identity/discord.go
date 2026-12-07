@@ -873,7 +873,7 @@ func (m *Module) UnlinkDiscord(ctx context.Context, p principal.Principal) error
 
 		now := m.clock.Now()
 		q := sqlcgen.New(tx)
-		acc, stale, err := lockAccountAndVerifySession(ctx, q, p, now)
+		acc, _, stale, err := lockAccountAndVerifySession(ctx, q, p, now)
 		if err != nil {
 			staleSession = stale
 			return err

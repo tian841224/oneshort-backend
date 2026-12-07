@@ -99,7 +99,7 @@ func (m *Module) CreateDevSession(ctx context.Context, p principal.Principal, in
 
 		if db.IsNoRows(err) {
 			if p.HasSession() {
-				callerAcc, stale, err := lockAccountAndVerifySession(ctx, q, p, now)
+				callerAcc, _, stale, err := lockAccountAndVerifySession(ctx, q, p, now)
 				if err != nil {
 					staleCallerSession = stale
 					return err
