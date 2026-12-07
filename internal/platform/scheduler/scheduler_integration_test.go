@@ -166,3 +166,47 @@ func TestScheduler_TakesOverAbandonedRunningFiring(t *testing.T) {
 		return status == scheduler.StatusSucceeded
 	}, 2*time.Second, 10*time.Millisecond)
 }
+
+func TestScheduler_ContinuousJobRestartsAfterErrorAndStopsOnCancel(t *testing.T) {
+	pool := testkit.NewDB(t)
+	var starts atomic.Int32
+	running := make(chan struct{}, 1)
+	job := scheduler.Job{
+		Name:       "platform.test-continuous",
+		Continuous: true,
+		Run: func(ctx context.Context, _ time.Time) error {
+			n := starts.Add(1)
+			if n == 1 {
+				return errors.New("第一次意外失敗")
+			}
+			select {
+			case running <- struct{}{}:
+			default:
+			}
+			<-ctx.Done()
+			return nil
+		},
+	}
+	s, err := scheduler.New(pool, clock.System{}, quiet, nil, []scheduler.Job{job},
+		scheduler.WithLockKey(time.Now().UnixNano()), scheduler.WithRetryInterval(30*time.Millisecond))
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- s.Run(ctx) }()
+
+	select {
+	case <-running:
+	case <-time.After(3 * time.Second):
+		t.Fatal("常駐工作未在失敗後自動重啟")
+	}
+	require.GreaterOrEqual(t, starts.Load(), int32(2))
+
+	cancel()
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(3 * time.Second):
+		t.Fatal("ctx 取消後 Scheduler.Run 未結束")
+	}
+}

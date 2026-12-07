@@ -46,12 +46,16 @@ func TestPrevFire_FindsLatestFiringBeforeNow(t *testing.T) {
 func TestNew_RejectsInvalidJobs(t *testing.T) {
 	run := func(context.Context, time.Time) error { return nil }
 	cases := map[string]scheduler.Job{
-		"bad name":          {Name: "Party_Sweep", Every: time.Minute, Run: run},
-		"both schedules":    {Name: "party.sweep", Every: time.Minute, Cron: "* * * * *", Location: time.UTC, Run: run},
-		"no schedule":       {Name: "party.sweep", Run: run},
-		"cron without zone": {Name: "party.sweep", Cron: "* * * * *", Run: run},
-		"bad cron":          {Name: "party.sweep", Cron: "every day", Location: time.UTC, Run: run},
-		"no run":            {Name: "party.sweep", Every: time.Minute},
+		"bad name":                 {Name: "Party_Sweep", Every: time.Minute, Run: run},
+		"both schedules":           {Name: "party.sweep", Every: time.Minute, Cron: "* * * * *", Location: time.UTC, Run: run},
+		"continuous with every":    {Name: "platform.outbox-dispatch", Continuous: true, Every: time.Second, Run: run},
+		"continuous with cron":     {Name: "platform.outbox-dispatch", Continuous: true, Cron: "* * * * *", Location: time.UTC, Run: run},
+		"continuous with location": {Name: "platform.outbox-dispatch", Continuous: true, Location: time.UTC, Run: run},
+		"continuous with catchup":  {Name: "platform.outbox-dispatch", Continuous: true, CatchUp: func(time.Time, time.Time) bool { return true }, Run: run},
+		"no schedule":              {Name: "party.sweep", Run: run},
+		"cron without zone":        {Name: "party.sweep", Cron: "* * * * *", Run: run},
+		"bad cron":                 {Name: "party.sweep", Cron: "every day", Location: time.UTC, Run: run},
+		"no run":                   {Name: "party.sweep", Every: time.Minute},
 	}
 	for name, job := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -59,6 +63,14 @@ func TestNew_RejectsInvalidJobs(t *testing.T) {
 			require.Error(t, err)
 		})
 	}
+}
+
+func TestNew_AcceptsContinuousJob(t *testing.T) {
+	run := func(context.Context, time.Time) error { return nil }
+	_, err := scheduler.New(nil, nil, nil, nil, []scheduler.Job{
+		{Name: "platform.outbox-dispatch", Continuous: true, Run: run},
+	})
+	require.NoError(t, err)
 }
 
 func TestNew_RejectsDuplicateNames(t *testing.T) {

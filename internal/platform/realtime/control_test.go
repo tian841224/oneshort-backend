@@ -25,4 +25,10 @@ func TestControlMessage_OmitsZeroUUIDFields(t *testing.T) {
 	var m2 map[string]any
 	require.NoError(t, json.Unmarshal(b2, &m2))
 	require.Equal(t, map[string]any{"type": "account.sessions_invalidated", "account_id": aid.String()}, m2)
+
+	b3, err := MarshalControl(ControlMessage{Type: ControlSystemResync})
+	require.NoError(t, err)
+	var m3 map[string]any
+	require.NoError(t, json.Unmarshal(b3, &m3))
+	require.Equal(t, map[string]any{"type": "system.resync"}, m3)
 }

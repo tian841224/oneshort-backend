@@ -495,3 +495,25 @@
   - **不影響前端契約**：無新增或修改 API 路徑與欄位結構。
 - **測試結果**：`sqlc@v1.31.1 generate` 無差異、`go run ./scripts/archcheck`（`ok`）、`go vet -tags integration ./...`、`go test -count=1 ./...`、`go test -run=^$ -tags integration ./...` 與 `go build ./cmd/oneshort` 全數通過；需真實 PostgreSQL／Redis 的整合測試與 `-race` 由 CI 補跑驗證。
 - **下一步**：合併本 PR 後進入 Phase 2 項目 2.1（`platform/outbox`）。
+
+
+## 2026-12-07 — 2.1 platform/outbox
+
+- **分支／PR**：`feat/2.1-outbox` → `develop`，尚未開 PR。
+- **完成**：
+  - migration `20261207053000_platform_outbox.sql`：建立 `platform.outbox_events`（具名約束 `_pk`／`_ck`，禁止同時設定 `published_at` 與 `failed_at`）、待派送部分索引 `outbox_events_pending_idx` 與保留清除部分索引 `outbox_events_finished_idx`（`COALESCE(published_at, failed_at)`）。
+  - `db/queries/platform/outbox.sql` 與 `sqlc.yaml`：拆分 `platform/scheduler` 與 `platform/outbox` 各自的 sqlc 輸出，產生 `internal/platform/outbox/sqlcgen`。
+  - `internal/platform/scheduler`：新增常駐工作類型 `Job.Continuous`（與 `Every`、`Cron` 三擇一），成為 leader 後持續執行、異常返回或 panic 時記錄錯誤指標並退避重啟、失去 leader 或關機時隨 context 取消安全結束。
+  - `internal/platform/realtime`：新增 `event.go`（`EventsChannel`、`EventSubscriptionRevoked`、`Event`、`WireEvent`）並在 `control.go` 補齊 `ControlSystemResync`（`PublishSystemResync`、`MarshalControl`、`ControlHandlers.SystemResync`）。
+  - `internal/platform/observability`：新增 `outbox_unpublished`、`outbox_oldest_unpublished_seconds`、`outbox_failed_total` 三個 Prometheus 指標與對應更新方法。
+  - `internal/platform/outbox`：實作 `Writer.Enqueue`（交易內批次寫入並 `pg_notify('outbox', '')`）、`Dispatcher`（獨立連線 `LISTEN outbox` + 1 秒輪詢、無鎖批次讀取、交易外 Redis pipeline 依 `id` 順序發布、單一短交易回寫狀態、超過 2 分鐘的一般積壓事件先成功發布 `system.resync` 再標記 `failed_at`、`subscription.revoked` 不受過期丟棄限制、定期更新 pending 指標並於失去 leader 時歸零）與 `Jobs()`（`platform.outbox-dispatch` 常駐工作與 `platform.outbox-retention` 每日 04:15 遊戲時區分批清除 3 天前已完成事件）。
+  - `internal/app/wiring.go`：組裝根建立 `Outbox` 與 `OutboxDispatcher`，並於 `Container.Jobs()` 註冊兩個 outbox 排程工作。
+  - 測試與文件：補齊 `outbox_test.go`、`outbox_integration_test.go`、`scheduler_test.go`、`scheduler_integration_test.go`、`control_test.go`、`control_integration_test.go` 與 `app_integration_test.go`；同步更新 `design/05`（修正為無鎖讀取）、`framework/06`、`framework/14` 與 `roadmap.md`。
+  - **不影響前端契約**：本次僅建立後端平台元件，無新增或修改 HTTP 端點與外部 WebSocket 介面。
+- **測試結果**：`sqlc@v1.31.1 generate` 無差異、`golangci-lint run --new-from-rev=develop ./...`（`0 issues`）、`go run ./scripts/archcheck`（`ok`）、`go test -count=1 ./...` 單元測試全數通過、`go vet -tags integration ./...` 與 `go test -run=^$ -tags integration ./...` 編譯／檢查全數通過。本機未啟動 Docker／PostgreSQL／Redis（且無 `make`），需真實 PostgreSQL／Redis 的整合測試與 `-race` 待有服務環境或 CI 補跑驗證。
+- **未完成／已知限制**：
+  - 本機未啟動 PostgreSQL／Redis，整合測試尚未實跑（待本機啟動資料庫／Redis 或 CI 驗證）。
+- **做了哪些小型決定（已寫進文件）**：
+  - 補上保留清除部分索引 `outbox_events_finished_idx`，讓每日 04:15（遊戲時區，錯開 04:00 `identity.session-purge`）的 `platform.outbox-retention` 分批刪除能命中索引（`framework/06 §2.1、§4.3`）。
+  - 過期積壓事件先確認 `rt:control` 的 `system.resync` 發布成功才標記 `failed_at`；Redis 斷線時保留在 pending 並遞增 `attempts`／`last_error`，避免過早清空 pending 指標與遺漏 `system.resync`。
+- **下一步**：確認整合測試與資安審查後 commit／開 2.1 的 PR，接著進入 Phase 2 項目 2.2（`platform/realtime` WebSocket gateway）。

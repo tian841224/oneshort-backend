@@ -45,8 +45,11 @@ type Metrics struct {
 	redisAvailable    prometheus.Gauge
 	rateLimitRejected *prometheus.CounterVec
 	rateLimitFallback prometheus.Counter
-	pinFailures       prometheus.Counter
-	pinThrottled      *prometheus.CounterVec
+	pinFailures             prometheus.Counter
+	pinThrottled            *prometheus.CounterVec
+	outboxUnpublished       prometheus.Gauge
+	outboxOldestUnpublished prometheus.Gauge
+	outboxFailed            prometheus.Counter
 }
 
 // NewMetrics 註冊程序、Go runtime 與應用程式的指標。
@@ -94,6 +97,15 @@ func NewMetrics(env string) *Metrics {
 		pinThrottled: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "identity_pin_throttled_total", Help: "Total PIN login requests throttled, by layer.",
 		}, []string{"layer"}),
+		outboxUnpublished: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "outbox_unpublished", Help: "Current number of unpublished outbox events.",
+		}),
+		outboxOldestUnpublished: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "outbox_oldest_unpublished_seconds", Help: "Age in seconds of the oldest unpublished outbox event.",
+		}),
+		outboxFailed: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "outbox_failed_total", Help: "Total outbox publish failures and expired events.",
+		}),
 	}
 	wrapped.MustRegister(
 		collectors.NewGoCollector(),
@@ -101,6 +113,7 @@ func NewMetrics(env string) *Metrics {
 		m.httpRequests, m.httpDuration, m.txRetries, m.jobRuns, m.jobDuration,
 		m.schedulerLeader, m.postgresAvailable, m.redisAvailable,
 		m.rateLimitRejected, m.rateLimitFallback, m.pinFailures, m.pinThrottled,
+		m.outboxUnpublished, m.outboxOldestUnpublished, m.outboxFailed,
 	)
 	return m
 }
@@ -175,6 +188,22 @@ func (m *Metrics) ObservePINFailure() { m.pinFailures.Inc() }
 
 // ObservePINThrottled 記錄一次被 PIN 節流層擋下的請求。
 func (m *Metrics) ObservePINThrottled(layer string) { m.pinThrottled.WithLabelValues(layer).Inc() }
+
+// SetOutboxPending 更新目前未發布 outbox 事件數與最舊未發布事件的等待秒數。
+func (m *Metrics) SetOutboxPending(count int64, oldestAge time.Duration) {
+	m.outboxUnpublished.Set(float64(count))
+	if oldestAge < 0 {
+		oldestAge = 0
+	}
+	m.outboxOldestUnpublished.Set(oldestAge.Seconds())
+}
+
+// ObserveOutboxFailed 累加 outbox 發布失敗或過期標記失敗的次數。
+func (m *Metrics) ObserveOutboxFailed(n int) {
+	if n > 0 {
+		m.outboxFailed.Add(float64(n))
+	}
+}
 
 // boolValue 把 bool 轉成指標用的 1 或 0。
 func boolValue(b bool) float64 {

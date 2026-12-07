@@ -19,6 +19,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/config"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/observability"
+	"github.com/tian841224/oneshort-backend/internal/platform/outbox"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 	"github.com/tian841224/oneshort-backend/internal/platform/ratelimit"
 	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
@@ -38,6 +39,10 @@ type Container struct {
 	Limiter  *ratelimit.Limiter
 	// Control 是 api 實例之間的控制頻道 rt:control（例如 session 撤銷）。
 	Control *realtime.Control
+	// Outbox 在業務交易內寫入待派送的即時事件。
+	Outbox *outbox.Writer
+	// OutboxDispatcher 在 worker leader 上持續派送與清理 outbox 事件。
+	OutboxDispatcher *outbox.Dispatcher
 
 	Catalog  *catalog.Module
 	Identity *identity.Module
@@ -66,12 +71,13 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 	if err != nil {
 		return nil, err
 	}
+	tx := db.NewRunner(p.Pool, db.Hooks{OnRetry: p.Metrics.ObserveTxRetry})
 	c := &Container{
 		Config:   p.Config,
 		Logger:   p.Logger,
 		Clock:    p.Clock,
 		Pool:     p.Pool,
-		Tx:       db.NewRunner(p.Pool, db.Hooks{OnRetry: p.Metrics.ObserveTxRetry}),
+		Tx:       tx,
 		Metrics:  p.Metrics,
 		Migrator: migrator,
 		Redis:    p.Redis,
@@ -79,7 +85,9 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 			OnReject:   func(class ratelimit.Class) { p.Metrics.ObserveRateLimitRejected(string(class)) },
 			OnFallback: p.Metrics.ObserveRateLimitFallback,
 		}),
-		Control: realtime.NewControl(p.Redis, p.Logger),
+		Control:          realtime.NewControl(p.Redis, p.Logger),
+		Outbox:           outbox.NewWriter(p.Clock),
+		OutboxDispatcher: outbox.NewDispatcher(p.Pool, tx, p.Redis, p.Clock, p.Logger, p.Metrics),
 	}
 	c.Catalog = catalog.New(catalog.Deps{Pool: p.Pool, Tx: c.Tx, Logger: p.Logger})
 	discordClient := p.Discord
@@ -108,9 +116,14 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 	return c, nil
 }
 
-// Jobs 收集所有模組的排程工作。
+// Jobs 收集所有平台與模組的排程工作。
 func (c *Container) Jobs() []scheduler.Job {
-	return c.Identity.Jobs()
+	outboxJobs := c.OutboxDispatcher.Jobs()
+	identityJobs := c.Identity.Jobs()
+	jobs := make([]scheduler.Job, 0, len(outboxJobs)+len(identityJobs))
+	jobs = append(jobs, outboxJobs...)
+	jobs = append(jobs, identityJobs...)
+	return jobs
 }
 
 // Close 釋放 Container 自己持有的資源（不含資料庫連線池與 Redis client，由呼叫端負責關閉）。

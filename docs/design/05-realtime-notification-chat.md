@@ -13,7 +13,7 @@ commit
 
 worker（leader）的 outbox 派送者：
   被 LISTEN 'outbox' 喚醒，或每 1 秒輪詢
-  SELECT 未發布 ORDER BY id LIMIT 500 FOR UPDATE SKIP LOCKED
+  無鎖 SELECT 未發布 ORDER BY id LIMIT 500（只有 leader 執行，不開讀寫交易）
   依 id 順序 PUBLISH 到 Redis 頻道 rt:events
   UPDATE published_at
   發布失敗 → attempts++，下輪重試

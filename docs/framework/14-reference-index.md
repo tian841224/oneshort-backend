@@ -39,7 +39,7 @@
 | 並發測試（唯一約束擋下競爭）（1.5） | `internal/identity/quick_login_integration_test.go` 的 `TestQuickLogin_ConcurrentCodeRegistrationAndGuestUpgrade` | `testkit.RunConcurrently` |
 | 條件式 `UPDATE … FROM … RETURNING`（節流寫入，沒更新時查不到列）（1.4） | `db/queries/identity/session.sql` 的 `ExtendSession` | |
 | platform 介面的手寫 fake 與中介層測試（1.4） | `internal/platform/httpx/session_test.go` 的 `fakeResolver` | |
-| `rt:control` 發布與訂閱、Redis 連不上時能結束（1.4、1.6） | `internal/platform/realtime/control.go`、`control_integration_test.go` | 支援 `session.revoked` 與 `account.sessions_invalidated` |
+| `rt:control` 發布與訂閱、Redis 連不上時能結束（1.4、1.6、2.1） | `internal/platform/realtime/control.go`、`control_integration_test.go` | 支援 `session.revoked`、`account.sessions_invalidated` 與 `system.resync` |
 | PATCH 三態部分更新與 `opt.Optional` 驗證（1.6） | `internal/identity/http_characters.go`、`character.go`、`domain.go` | 區分省略／`null`／新值；切換主角色先清舊再設新 |
 | 多實例行為的整合測試（同一資料庫上建兩個模組、真的 Redis 廣播）（1.4） | `internal/identity/session_integration_test.go` 的 `TestSessionRevoked_*` | 外部服務（廣播）用手寫 fake `recordingBroadcaster`，只有驗證廣播本身時用真的 Redis |
 | HTTP 測試推進假時鐘（從 `Container.Clock` 取回 `*testkit.Clock`）、帶 cookie 的請求（1.4） | `internal/app/identity_integration_test.go` 的 `identityServer` | |
@@ -51,6 +51,7 @@
 | 遊戲時區與內嵌 `tzdata`（1.8） | `internal/kernel/gamecalendar/gamecalendar.go` | 提供固定 `Asia/Taipei` 的 `Timezone` 與 `Location`，供 cron 排程工作使用 |
 | 僅本機掛載的開發端點（1.9） | `internal/identity/dev.go`、`http_dev.go` | `APP_ENV=local` 才於 `APIRoutes()` 附加 `DevRoutes()`，模組內另有 `AllowDevSessions` 旗標防護 |
 | 示範資料冪等寫入（1.9） | `internal/identity/seed.go`、`db/queries/identity/seed.sql` | `LoadSeed` 限 `local`/`demo`，單一交易寫入三種身分示範帳號與角色，訪客僅首次建立 24 小時有效 session |
+| 交易型 outbox 寫入、常駐派送者與保留清除（2.1） | `internal/platform/outbox/writer.go`、`dispatcher.go`、`jobs.go`、`db/queries/platform/outbox.sql` | 交易內寫入並 `pg_notify`；leader 無鎖批次讀取、交易外 Redis pipeline 發布、超過 2 分鐘一般事件改送 `system.resync`（`subscription.revoked` 例外）；`scheduler.Job.Continuous` 常駐重啟與每日 04:15 保留清除 |
 
 ## 待補（由指定的 roadmap 項目提供，完成後補進上表）
 

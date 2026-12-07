@@ -1,6 +1,6 @@
 # Roadmap — 開發順序
 
-**目前狀態（2026-12-07）**：Phase 0 除 0.9 Demo 的剩餘驗證外都已完成（0.4 catalog 與 0.7 於 2026-12-03 完成）；Phase 1（1.1–1.9）已全部完成，下一步是 Phase 2 項目 2.1（`platform/outbox`）。舊的 Phase 0 程式碼可從 commit `07b7012`（已關閉的 PR #1）取回，只供參考。
+**目前狀態（2026-12-07）**：Phase 0 除 0.9 Demo 的剩餘驗證外都已完成（0.4 catalog 與 0.7 於 2026-12-03 完成）；Phase 1（1.1–1.9）已全部完成；Phase 2 項目 2.1（`platform/outbox`）已完成，下一步是 2.2（`platform/realtime`）。舊的 Phase 0 程式碼可從 commit `07b7012`（已關閉的 PR #1）取回，只供參考。
 
 ## 使用規則
 
@@ -78,7 +78,7 @@
 **需先確認**：無（Q14、Q18、Q19、Q21 已確認，結論在 design/05）。
 **先讀**：[design/05](design/05-realtime-notification-chat.md)、[framework/06](framework/06-events-and-jobs.md)、[ADR-05](adr/ADR-DRAFT-05-simplified-realtime-pipeline.md)（含附錄的業務規則）。
 
-- [ ] 2.1 `platform/outbox`：資料表、`Enqueue`、派送者（scheduler 增加常駐工作類型）、過期積壓與 `system.resync`、保留清除
+- [x] 2.1 `platform/outbox`：資料表、`Enqueue`、派送者（scheduler 增加常駐工作類型）、過期積壓與 `system.resync`、保留清除
 - [ ] 2.2 `platform/realtime`：
   - coder/websocket gateway、房間、`RoomAuthorizer`、心跳與 `Touch`、背壓與 close code
   - 訂閱 `rt:control` 接上 1.4 的 `session.revoked` 關閉連線；`subscription.revoked`（含 design/05 §2.2 的範圍撤銷、撤銷快速通道、resync 時收回私密訂閱）、`ClientOpHandler`
