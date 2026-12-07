@@ -6,7 +6,7 @@
 
 ## 背景
 
-舊系統：access JWT + refresh token 在 protected middleware 內輪換 + session 世代號（Redis CAS）+ 撤銷 jti 清單。每次驗證 access token 仍要查 Redis，付出 JWT 的複雜度卻沒有得到無狀態的好處；平行 refresh 有競態需特別處理（失敗不清 cookie）；`AdminOnly` 只看 token 內的 `is_admin`，權限撤銷要等 token 過期。訪客另有一套固定 24 小時、不續期的 Redis session。
+Session 需要支援撤銷、滑動期限、權限即時生效，以及訪客與會員不同的存續時間。由伺服器端持有 session 狀態，讓每次授權以資料庫中的最新帳號資料為準。
 
 ## 決策
 
@@ -40,7 +40,6 @@
 
 **代價**
 - 每個 api 實例要維護快取與 `rt:control` 訂閱；Redis 中斷時跨實例撤銷最多延遲 30 秒（快取 TTL）。
-- 切換新系統時所有使用者需重新登入（舊 JWT 不相容）。
 - 未來若有行動 app 或第三方 API 需要 bearer token，要另寫 ADR 增加 token 端點。
 
 ## 驗證方式

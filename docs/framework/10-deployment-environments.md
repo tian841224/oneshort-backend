@@ -161,7 +161,7 @@ Demo 也使用自訂網域，規則見 [§5](#5-網域與-cookie)。
 | 連線池 | 環境設定 `DB.MaxConns` |
 | worker 的 advisory lock 選主 | 1（`worker`、`all`） |
 | outbox 派送者的 `LISTEN` | 1（只在 leader） |
-| 手動或 CI 執行 `migrate`、`seed-catalog`、`import-legacy` | 執行期間約 1–2 |
+| 手動或 CI 執行 `migrate`、`seed-catalog` | 執行期間約 1–2 |
 
 規則：所有程序的總和 ≤ pool size × 0.8。
 
@@ -212,3 +212,5 @@ Demo 也使用自訂網域，規則見 [§5](#5-網域與-cookie)。
 |---|---|---|
 | Demo（Render） | `HTTP.TrustedProxyHops = 1` | Render 的負載平衡器把真實 IP 加在 `X-Forwarded-For` 最右邊；部署後以實測確認 |
 | 正式（EC2） | `HTTP.TrustedProxyHops = 1` | 同機反向代理（或 AWS 負載平衡器）加一層；若前面再加 CDN，層數要跟著改 |
+
+Redis 容器明確以 redis 使用者啟動並移除全部 capabilities，避免啟動時切換身分需要額外權限。

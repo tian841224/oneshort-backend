@@ -157,10 +157,13 @@ func (m *fakeMetrics) ObserveWSSendBufferFull() { m.bufFull.Add(1) }
 func newDeadRedis(t *testing.T) *redis.Client {
 	t.Helper()
 	rdb := redis.NewClient(&redis.Options{
-		Addr:        "127.0.0.1:1",
-		DialTimeout: 20 * time.Millisecond,
-		ReadTimeout: 20 * time.Millisecond,
-		MaxRetries:  0,
+		Addr:                  "127.0.0.1:1",
+		DialTimeout:           20 * time.Millisecond,
+		ReadTimeout:           20 * time.Millisecond,
+		MaxRetries:            -1,
+		DialerRetries:         -1,
+		PoolTimeout:           20 * time.Millisecond,
+		ContextTimeoutEnabled: true,
 	})
 	t.Cleanup(func() { _ = rdb.Close() })
 	return rdb

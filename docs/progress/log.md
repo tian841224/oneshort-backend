@@ -599,9 +599,27 @@
   - `character.updated` 帶完整顯示欄位 `{character_id, code, name, job_class_id, level, is_active}`，讓前端收到即可更新畫面（`design/02 §7`、`design/05 §5`）。
 - **下一步**：執行 `/security-review` 與開 PR，接著進行 Phase 2 項目 2.4（messaging 通知 + `platform/page`）。
 
+## 2026-12-07 — 四項審查問題修正
+
+- 分支：codex/fix-review-hardening → develop。
+- 完成：解綁交易清除合併憑證、Redis 非 root 啟動、outbox 派送中更新監控、限制 Redis 測試重試與等待。
+- 前端契約：無變更。
+- 驗證：結果列於 PR；真實服務以一次性容器隔離。
+- 下一步：審查並合併修正，再進行 roadmap 2.4。
+
+## 2026-12-07 — 整理文件與決策來源
+
+- **分支／PR**：文件整理分支 → `develop`。
+- **完成**：將設計、ADR、規範與技能文件改為自足敘述；design/08 改為「已確認的設計決策」，移除 API 對照、資料匯入與切換計畫；同步更新 README、roadmap、ADR 索引與文件連結。
+- **測試結果**：未跑測試（純文件異動）；全文搜尋無外部專案參照命中，`git diff --check` 通過。
+- **前端契約**：不影響。
+- **未完成／已知限制**：無。
+- **做了哪些小型決定（已寫進文件）**：業務行為以 repo 內 design 文件與 design/08 已確認決策為準；ADR 編號與索引由本 repo 管理。
+- **下一步**：Phase 2 項目 2.4（messaging 通知 + `platform/page`）。
+
 ## 2026-12-07 — 2.4 messaging 通知 + platform/page
 
-- **分支／PR**：`feat/2.4-messaging-notifications` → `develop`，尚未開 PR。
+- **分支／PR**：`feat/2.4-messaging-notifications` → #36（`develop`）。
 - **完成**：
   - `internal/platform/page`：實作通用 keyset 分頁（`Request[K]`、`NewRequest`、`Page[T]`、`Build`、`Validator`），預設 20 筆、上限 100 筆、`cursor` 限制 512 字元且拒絕未知欄位／多餘內容與無效鍵值，空結果正規化為 `[]`（含單元測試）。
   - migration `20261207090000_messaging_notifications.sql`（含 `Up`／`Down`）：建立 `messaging` schema、`messaging.notifications`（含可為 NULL 的 `actor_character_id` 外鍵與部分索引、`(account_id, created_at DESC, id DESC)`、未讀部分索引、`(created_at)` 清理索引與單點類型／JSON 物件 CHECK 約束）與 `messaging.notification_preferences`。
@@ -618,14 +636,14 @@
   - 採讀時 JOIN 方案：`messaging.notifications` 新增可為 NULL 的 `actor_character_id`（`ON DELETE SET NULL`），讀取與 `PATCH` 時 `LEFT JOIN identity.character_profiles_v` 回傳 `actor` 物件（`design/05 §3`）。
   - 通知類型收斂為 11 個單點 `<聚合>.<過去式動作>` 類型，隊伍關閉統一為 `party.closed`；`discord_dm`／`marketing` 預設 `false`（`design/05 §3`）。
   - `internal/events` 直接於 2.4 登記 `notification.created`；`2.6` 只需補齊 `MergeGuest` 搬移通知與 `actor_character_id`（`roadmap.md`）。
-- **下一步**：完成 2.4 獨立複審與開 PR，之後進入 Phase 2 項目 2.5（大廳聊天）。
+- **下一步**：完成 PR #36 整合，之後進入 Phase 2 項目 2.5（大廳聊天）。
 
 ## 2026-12-07 — 清理通知設計文件來源參照
 
 - **分支／PR**：`feat/2.4-messaging-notifications` → #36。
-- **完成**：清理通知設計、roadmap 與工作紀錄中不再需要的舊專案來源與識別資料，保留目前設計採用的業務規則。
+- **完成**：清理通知設計、roadmap 與工作紀錄中的來源與識別資料，保留目前採用的業務規則。
 - **測試結果**：未跑測試（純文件異動）；`git diff --check` 通過。
 - **前端契約**：不影響。
-- **未完成／已知限制**：合併 `develop` 並推送 PR #36。
+- **未完成／已知限制**：無。
 - **做了哪些小型決定（已寫進文件）**：以本 repo 的設計文件與已確認決策作為規則來源。
 - **下一步**：完成 PR #36 整合後進入 Phase 2 項目 2.5（大廳聊天）。

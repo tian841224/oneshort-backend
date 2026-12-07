@@ -1,6 +1,6 @@
--- 用途：刪掉 raid_targets 裡沿用舊系統 UUID 的列，讓 seed-catalog 改寫入新的 UUIDv7。
--- 什麼時候會用到：BOSS／組隊任務改用新 UUIDv7，不再沿用舊 UUID。
--- Demo 資料庫已用舊 UUID seed 過，而 raid_targets.name 是唯一值，不先刪掉的話新 UUID 會撞名稱導致 seed 失敗。
+-- 用途：清除先前 seed-catalog 寫入的 raid_targets 列，改用目錄定義的固定 UUIDv7。
+-- 什麼時候會用到：catalog 目標清單改用固定 UUIDv7。
+-- Demo 資料庫已有舊 seed 資料，而 raid_targets.name 是唯一值；先刪除可避免重複名稱造成 seed 失敗。
 -- 目前沒有任何表參照 catalog.raid_targets，刪除不會影響其他資料；接著執行的 seed-catalog 會補回全部目標。
 
 -- +goose Up
@@ -26,5 +26,5 @@ WHERE id IN (
 );
 
 -- +goose Down
--- 不還原：舊 UUID 的列由舊版 db/catalog/raid_targets.json 的 seed-catalog 重新寫入。
+-- 不還原：catalog seed-catalog 會依目錄資料重新寫入目標列。
 SELECT 1;

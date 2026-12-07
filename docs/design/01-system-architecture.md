@@ -10,7 +10,7 @@
 | `oneshort worker` | outbox 派送、排程工作 | 1～2（PostgreSQL advisory lock 選主，其餘熱備） |
 | `oneshort all` | api + worker 同一程序 | 本機開發、單機小規模部署 |
 | `oneshort migrate up\|down\|status` | 套用 schema migration | 部署前執行一次 |
-| 其他工具指令 | `seed`、`seed-catalog`、`import-legacy` | 完整清單見 [framework/02 §2](../framework/02-project-layout.md#2-子指令) |
+| 其他工具指令 | `seed`、`seed-catalog` | 完整清單見 [framework/02 §2](../framework/02-project-layout.md#2-子指令) |
 
 ```text
           瀏覽器（Next.js 前端）
@@ -34,7 +34,7 @@
 
 - 現階段（單機）：`oneshort all` ×1 + PostgreSQL + Redis。
 - 需要擴充時：`api` ×N 放在負載平衡後面 + `worker` ×2（一主一備）。程式碼不變。
-- 只有一份正式部署描述（`deploy/compose.yaml`），CI 部署的就是它。舊系統的 Render 示範部署描述與 k8s 範本不延續；正式環境要換平台需寫 ADR 並取代 compose，不並存。Demo 環境的 Render 設定只描述 Demo，不算正式部署描述（ADR-DRAFT-08 第 4 點）。
+- 只有一份正式部署描述（`deploy/compose.yaml`），CI 部署的就是它。正式環境要換平台需寫 ADR 並取代 compose，不並存。Demo 環境的 Render 設定只描述 Demo，不算正式部署描述（ADR-DRAFT-08 第 4 點）。
 - 環境規劃：Demo 用 Vercel + Render 免費方案（後端、Redis）+ Supabase 免費專案（PostgreSQL），正式用 Vercel（前端）+ AWS EC2（後端、Redis）+ Supabase（PostgreSQL）。見 [framework/10](../framework/10-deployment-environments.md) 與 [ADR-DRAFT-08](../adr/ADR-DRAFT-08-deployment-environments.md)。
 
 ## 2. 儲存角色
@@ -145,8 +145,7 @@ commit 後：worker 派送 outbox → Redis Pub/Sub → 各 api 的 gateway → 
 
 ## 附錄：跨模組欄位範圍
 
-> 跨 user／party／guild 共用的欄位範圍規則。單一模組的規則寫在各自的檔案。只描述使用者可見的範圍；舊系統的驗證程式位置、資料庫欄位寬度與跳脫儲存方式不在此列（新系統純文字原樣儲存，見 design/08 C10）。
-> 來源：舊後端 `oneshort-backend-old` commit `e474c97` 的規格，只保留業務邏輯。本附錄內的「§N」指本附錄的第 N 節。
+> 跨 user／party／guild 共用的欄位範圍規則。單一模組的規則寫在各自的檔案。只描述使用者可見的範圍；純文字原樣儲存，見 design/08 C10。
 
 ### 1. 等級：1～200
 

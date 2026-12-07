@@ -54,6 +54,57 @@ func (f *fakeMetrics) snapshot() (pending int64, oldestAge time.Duration, failed
 	return f.pending, f.oldestAge, f.failedTotal
 }
 
+type drainingMetrics struct {
+	fakeMetrics
+	afterBatch func()
+}
+
+func (m *drainingMetrics) ObserveOutboxFailed(n int) {
+	m.fakeMetrics.ObserveOutboxFailed(n)
+	m.afterBatch()
+}
+
+func TestOutbox_UpdatesMetricsWhileDraining(t *testing.T) {
+	pool := testkit.NewDB(t)
+	rdb := testkit.NewRedis(t)
+	clk := testkit.NewClock()
+	runner := db.NewRunner(pool, db.Hooks{})
+	writer := outbox.NewWriter(clk)
+	require.NoError(t, runner.Run(t.Context(), func(ctx context.Context, tx db.Tx) error {
+		return writer.Enqueue(ctx, tx,
+			realtime.ToRoom("lobby", "system.notice", nil),
+			realtime.ToRoom("lobby", "system.notice", nil),
+			realtime.ToRoom("lobby", "system.notice", nil),
+		)
+	}))
+	clk.Advance(30 * time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	metrics := &drainingMetrics{}
+	var pendingDuringDrain []int64
+	var agesDuringDrain []time.Duration
+	batches := 0
+	metrics.afterBatch = func() {
+		batches++
+		if batches > 1 {
+			pending, age, _ := metrics.snapshot()
+			pendingDuringDrain = append(pendingDuringDrain, pending)
+			agesDuringDrain = append(agesDuringDrain, age)
+		}
+		clk.Advance(time.Second)
+		if batches == 3 {
+			cancel()
+		}
+	}
+	disp := outbox.NewDispatcher(pool, runner, rdb, clk, quiet, metrics,
+		outbox.WithBatchSize(1),
+		outbox.WithChannels("rt:test:events:"+uuid.NewString(), "rt:test:control:"+uuid.NewString()),
+	)
+	require.NoError(t, disp.Run(ctx))
+	require.Equal(t, []int64{2, 1}, pendingDuringDrain)
+	require.Equal(t, []time.Duration{31 * time.Second, 32 * time.Second}, agesDuringDrain)
+}
+
 // subscribeChannel 訂閱測試專用的 Redis 頻道並等待訂閱生效。
 func subscribeChannel(t *testing.T, rdb *redis.Client, channel string) *redis.PubSub {
 	t.Helper()

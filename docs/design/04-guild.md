@@ -4,7 +4,7 @@
 
 ## 1. 子領域
 
-舊 guild 模組是 46／37 個方法的大型模組。新設計在同一個模組內拆成三個子領域，各自有獨立的 domain 套件與用例檔案：
+公會模組分成三個子領域，各自有獨立的 domain 套件與用例檔案：
 
 | 子領域 | 範圍 | domain 套件 |
 |---|---|---|
@@ -16,23 +16,24 @@
 
 | 表 | 主要欄位 | 說明 |
 |---|---|---|
-| `guilds` | `id`, `slug`, `name`, `description_html`, `icon_url`, `join_mode`（OPEN／PASSWORD／APPROVAL）, `password_hash`, `capacity`, `min_level`, `is_active`, `created_by`, `created_at`, `updated_at` | `min_level` 只儲存顯示，不強制（沿用舊行為）；`icon_url` 只接受 `https://` 開頭、最長 512 字元的網址（`CHECK`），其他協定（`javascript:`、`data:`、`http:`）一律驗證失敗；`created_by` → `identity.accounts(id)` `ON DELETE SET NULL`；`slug` 沿用舊資料欄位，目前沒有任何 API 使用，Phase 5 開工前確認要保留還是移除 |
+| `guilds` | `id`, `slug`, `name`, `description_html`, `icon_url`, `join_mode`（OPEN／PASSWORD／APPROVAL）, `password_hash`, `capacity`, `min_level`, `is_active`, `created_by`, `created_at`, `updated_at` | `min_level` 只儲存顯示，不強制；`icon_url` 只接受 `https://` 開頭、最長 512 字元的網址（`CHECK`），其他協定（`javascript:`、`data:`、`http:`）一律驗證失敗；`created_by` → `identity.accounts(id)` `ON DELETE SET NULL`；`slug` 目前沒有 API 使用，Phase 5 開工前確認要保留或移除 |
 | `guild_members` | `guild_id`, `account_id`, `role`, `joined_at` | `PRIMARY KEY(guild_id, account_id)`；`UNIQUE(guild_id) WHERE role='LEADER'` 保證最多一位會長；「至少一位」由改變職務或移除成員的用例在 commit 前查詢確認（不用 trigger）；一個帳號可加入多個公會 |
 | `guild_join_requests` | `id`, `guild_id`, `account_id`, `status`, `reason`, `created_at`, `decided_by`, `decided_at` | |
 | `guild_announcements` | `id`, `guild_id`, `title`, `body_html`, `pinned`, `author_account_id`, `created_at`, `updated_at` | 保留規則同附錄（最多 50 筆、置頂優先） |
 | `guild_member_preferences` | `guild_id`, `character_id`, `boss_ids uuid[]`（依偏好順序）, `time_slots bit(336)`, `auto_schedule`, `updated_at` | 每角色一筆 |
 | `guild_weekly_participations` | `guild_id`, `character_id`, `cycle_start` | 每角色每週期的人工確認 |
 | `guild_boss_configs` | `guild_id`, `raid_target_id`, `max_members`, `min_level`, `job_slots jsonb`, `enabled` | |
-| `guild_match_runs` | `id`, `guild_id`, `cycle_start`, `mode`（MANUAL／SCHEDULED）, `status`（DRAFT／GENERATED／CANCELLED）, `plan jsonb`, `revision int`, `created_by`, `created_at`, `generated_at` | 同一公會同週期最多一個 DRAFT；草案版本改用整數 `revision`（舊系統用 `updated_at` 字串） |
+| `guild_match_runs` | `id`, `guild_id`, `cycle_start`, `mode`（MANUAL／SCHEDULED）, `status`（DRAFT／GENERATED／CANCELLED）, `plan jsonb`, `revision int`, `created_by`, `created_at`, `generated_at` | 同一公會同週期最多一個 DRAFT；草案版本使用整數 `revision` |
 | `guild_match_run_parties` | `run_id`, `party_id` | 生成的隊伍 |
 
-外鍵：`guild_members.account_id` → `identity.accounts`；偏好與確認的 `character_id` → `identity.characters`。偏好在離會後保留，但不在會員時不參與配對；確認隨會員資格刪除（沿用舊行為）。
+外鍵：`guild_members.account_id` → `identity.accounts`；偏好與確認的 `character_id` → `identity.characters`。偏好在離會後保留，但不在會員時不參與配對；確認隨會員資格刪除。
 
 ## 3. 授權與鎖
 
-- 所有需要職務的寫入，**只在交易內授權一次**：鎖 `guilds` 列（`FOR UPDATE`）→ 鎖操作者的 `guild_members` 列（`FOR SHARE`）→ 呼叫 domain policy。舊系統「先無鎖快速檢查、交易內再檢查」的雙重授權取消。
+- 所有需要職務的寫入，**只在交易內授權一次**：鎖 `guilds` 列（`FOR UPDATE`）→ 鎖操作者的 `guild_members` 列（`FOR SHARE`）→ 呼叫 domain policy。
+- 日期與週期計算一律使用 `kernel/gamecalendar` 的 `Asia/Taipei` 遊戲時區。
 - 公會列鎖序列化所有會員異動，與 [01 §6 鎖順序](01-system-architecture.md#6-全域鎖順序防死鎖的唯一規則) 一致：guilds → guild_members → parties。
-- 會長離開：由最早加入的幹部接任，否則最早加入的成員；最後一人離開 → 公會停用（沿用舊規則）。
+- 會長離開：由最早加入的幹部接任，否則最早加入的成員；最後一人離開時公會停用。
 
 ## 4. 與隊伍的互動（只透過 party 公開 API）
 
@@ -46,7 +47,7 @@
 | 公會隊伍列表 | 不在 guild：前端呼叫 `GET /api/v3/parties?guild_id=` | — |
 | 隊伍授權需要公會職務 | party 呼叫 `guild.LockMemberRole(ctx, tx, guildID, accountID)`（`FOR SHARE`） | 是 |
 
-guild **不得**直接寫 `party` schema（舊系統 `INSERT INTO parties` 的做法取消）。
+guild **不得**直接寫 `party` schema。
 
 ## 5. 配對
 
@@ -54,14 +55,13 @@ guild **不得**直接寫 `party` schema（舊系統 `INSERT INTO parties` 的�
 
 - 由 `internal/kernel/gamecalendar`（遊戲時區 `Asia/Taipei`）統一計算：目標週期 = 下一個週一 00:00 起的一週；336 個半小時格，格 0 = 週一 00:00。
 - 生成隊伍的 `scheduled_at = cycle_start + slot × 30 分鐘`，以 UTC 儲存。
-- 舊系統兩處寫死 `Asia/Taipei` 的做法取消。
 
 ### 5.2 演算法（`internal/guild/domain/matching/planner.go`，純函式）
 
 - 輸入：會員角色（有效、屬於該帳號）、偏好、當週確認、BOSS 設定、已指派排除集合、篩選參數（`boss_ids`、`min_members`）。
 - 輸出：`Plan{Parties[], Skipped[], Unmatched[]}`，相同輸入必得相同輸出（確定性）。
-- 演算法本身完整沿用舊系統 `BuildMatchPlan`（時段 → 偏好順位 → BOSS 依 ID 排序 → 候選篩選 → 由大到小嘗試隊伍人數 → 依限制最多的席位優先回溯填位），以及所有限制：同角色每週期一隊、同帳號同日一隊、同隊不放同帳號多角色、職業 OR 條件為硬限制。
-- 以「舊系統輸出 = 新系統輸出」的黃金測試資料鎖住行為（搬遷時從舊系統匯出 fixtures）。
+- `BuildMatchPlan` 依序處理時段、偏好順位、BOSS ID 排序與候選篩選；由大到小嘗試隊伍人數，優先回溯填入限制最多的席位。限制包括同角色每週期一隊、同帳號同日一隊、同隊不放同帳號多角色，以及職業 OR 條件為硬限制。
+- 以固定黃金測試資料驗證配對演算法輸出符合上述規則。
 
 ### 5.3 用例
 
@@ -78,14 +78,14 @@ guild **不得**直接寫 `party` schema（舊系統 `INSERT INTO parties` 的�
 
 - cron：每週四 08:00（遊戲時區）。
 - 用 `platform.job_runs` 的 `(job, scheduled_for)` 唯一鍵確保同一週期不會同時跑兩次。
-- **補跑（刻意變更）**：worker 啟動時若發現本週期尚未執行，且目前時間仍在目標週期開始之前，立即補跑。舊系統沒有補跑。
+- **補跑**：worker 啟動時若發現本週期尚未執行，且目前時間仍在目標週期開始之前，立即補跑。
 - 已有該週期非試算的 DRAFT／GENERATED 時跳過；單一公會失敗記錄後繼續處理其他公會，整次記為 `PARTIAL`。
 - **失敗重試**：`PARTIAL`／`FAILED` 依 [framework/06 §4.2](../framework/06-events-and-jobs.md#42-工作定義) 在週期開始前重試；因為已成功的公會會被「已有 GENERATED」跳過，重試只處理失敗的公會。週期開始後仍失敗的公會不再自動處理，由告警通知人工處理（幹部可手動配對）。
 
 ## 6. 行事曆與配對歷史
 
 - `GET /guilds/{id}/me/calendar`：查詢範圍與內容同附錄；資料來源是 `party` 的公開方法（由消費端定義小介面，提供依帳號、公會、時間範圍的指派查詢）。
-- 舊 `GET /guilds/:id/me/match-history` 實際回傳整個公會的 GENERATED 紀錄，路徑有誤導性。新路徑改為 `GET /guilds/{id}/match-runs?status=GENERATED`，內容不變。
+- `GET /guilds/{id}/match-runs?status=GENERATED` 回傳該公會已產生的配對紀錄。
 
 ## 7. 內容過濾
 
@@ -111,9 +111,7 @@ guild 也實作 `identity.MergeParticipant`：合併 blocker 沿用附錄；**�
 
 ## 附錄：公會業務規則
 
-> 舊系統的公會業務規則：公會、成員與職務、加入方式、公告、聊天、Boss／時段偏好、Boss 自動配對、公會行事曆。只描述使用者看得到的規則；舊系統的資料表、鎖、交易、排程實作不在此列，新系統不必沿用。與新系統不同之處以 [design/08](08-intentional-changes-and-migration.md) 為準。
-> 標記「⚠ 待確認」的條目，是難以判斷屬於業務規則還是舊實作副作用的內容。
-> 來源：舊後端 `oneshort-backend-old` commit `e474c97` 的規格，只保留業務邏輯。本附錄內的「§N」指本附錄的第 N 節。
+> 本附錄定義公會、成員與職務、加入方式、公告、聊天、Boss／時段偏好、自動配對與行事曆的業務規則；已確認的補充決策見 [design/08](08-confirmed-decisions.md)。
 
 ### 1. 公會與成員
 
@@ -170,7 +168,7 @@ guild 也實作 `identity.MergeParticipant`：合併 blocker 沿用附錄；**�
 5. 會長離開或被移出時自動接任：幹部優先，其次加入最早者。最後一位成員離開後公會解散。
 6. 轉讓會長時重新確認轉讓者仍是會長；兩個同時進行的轉讓只會有一個成功，不能出現兩位會長。
 7. 解散：公會停用、移除所有成員、關閉該公會所有未關閉的公會隊伍，並通知受影響的成員。
-8. 「我的公會」列出所有加入的公會；舊介面另附「最近加入的那一個」。
+8. 「我的公會」列出所有加入的公會。
 
 - 離開後偏好設定可保留作為下次的預設值，但非現任成員不會被配對。
 - 每週參與確認在離開時刪除，重新加入不會恢復。
@@ -184,7 +182,7 @@ guild 也實作 `identity.MergeParticipant`：合併 blocker 沿用附錄；**�
 
 - 以**角色**為單位設定：角色（必須是自己的啟用角色）、Boss 偏好順位（第一個是第一順位）、可參加時段、是否自動參加、本週期是否確認參加。
 - 時段：以台灣時間週一 00:00 起算，每 30 分鐘一格，共 336 格（編號 0～335）；超出範圍不合法。
-- 舊格式（所有角色共用一組 Boss／時段／角色清單）仍可使用，寫入時展開成每個角色一份。
+- 所有角色可共用一組 Boss／時段／角色清單，寫入時展開成每個角色一份。
 - 同一角色重複出現時合併：Boss 順位保留第一次出現的順序，時段排序去重，最後一個明確給的確認值為準。
 - 儲存是「整份取代」：沒列在本次設定中的角色，連同其本週期確認一起移除。
 - 幹部的「成員設定總覽」顯示原始設定，所以已選 Boss 但還沒選時段的角色也會出現，方便追人填時段。
@@ -194,7 +192,7 @@ guild 也實作 `identity.MergeParticipant`：合併 blocker 沿用附錄；**�
 - 週期：台灣時間「下一個」週一 00:00 開始（今天就是週一也指下週一），到該週日 23:59:59 結束。
 - 欄位名稱雖然叫 `confirmed_this_week`，實際指的是**下一個配對週期**，不是瀏覽器所在的這一週；畫面應使用伺服器回傳的週期起訖時間。
 - 確認值：`true` 確認、`false` 取消、不給則維持原狀。
-- 換到新週期後，舊確認自然失效（讀到 `false`）。
+- 換到新週期後，先前的確認自然失效（讀到 `false`）。
 - 進入自動配對的條件：有有效的 Boss／時段設定，且「自動參加開啟（或未設定）」或「本週期已確認」。關閉自動參加本身不代表確認。
 
 ### 6. Boss 配對
@@ -236,11 +234,11 @@ guild 也實作 `identity.MergeParticipant`：合併 blocker 沿用附錄；**�
 - 每週四 08:00（台灣時間）自動執行，沒有幹部確認步驟，直接產生隊伍。
 - 該公會該週期已有草案或已產生的配對時跳過（重複執行不會重複產生）。
 - 單一公會失敗不影響其他公會。
-- 錯過或失敗時不補跑、不重試（新系統見 design/08）。
+- 錯過或失敗時不補跑、不重試。
 
 #### 6.6 產生的隊伍
 
-- `BOSS` 類型、公會限定、標記為配對產生、初始 `RECRUITING`（即使已滿員）。新系統改為照一般規則，滿員即 `ACTIVE`（刻意變更 C41）。
+- `BOSS` 類型、公會限定、標記為配對產生；依一般規則設定初始狀態，滿員即 `ACTIVE`（C41）。
 - 開始時間 = 週期開始 + 時段 × 30 分鐘；有效期限 = 開始時間 + 2 小時。
 - 已分配的成員佔席，其餘為空席；不設密碼、不需審核、不允許未綁 Discord 的參與者。
 - 通知公會（新隊伍）與每位被分配的成員。
@@ -257,10 +255,10 @@ guild 也實作 `identity.MergeParticipant`：合併 blocker 沿用附錄；**�
 ### 8. 公告與聊天
 
 - 公告：標題＋內文（允許有限 HTML），可置頂。標題空白或內文清洗後沒有文字要拒絕。
-- 公告列表最多 50 則，置頂優先；新增時刪除較舊的非置頂公告以符合容量。置頂沒有數量上限，所以置頂超過 50 則時列表顯示不完。
+- 公告列表最多 50 則，置頂優先；新增時刪除建立時間最早的非置頂公告以符合容量。置頂沒有數量上限，所以置頂超過 50 則時列表顯示不完。
 - 公會描述、公告內文、聊天內容都經 HTML 清洗；清洗後沒有文字視為空（描述清空，公告與聊天則拒絕）。
 - 公會聊天：只有成員可讀、可發；內容不能空白，最長 10000 字；保留最近 100 則、最長 30 天；可往前翻頁，依時間先後回傳。
-- 聊天長度新系統改以清洗後**看得到的文字**計 10000 字，另限清洗後 HTML 全長 20000 字（已確認 Q19，刻意變更 C33；舊系統以 HTML 全長計，標籤也算字數）。
+- 聊天長度以清洗後**看得到的文字**計 10000 字，另限清洗後 HTML 全長 20000 字（已確認 Q19，C33）。
 
 ### 9. 錯誤情境
 
@@ -278,4 +276,4 @@ guild 也實作 `identity.MergeParticipant`：合併 blocker 沿用附錄；**�
 | 公告標題或內文為空；聊天內容為空或過長 |
 | 人數上限為負數或低於目前人數 |
 
-> 舊系統的 HTTP 狀態碼與錯誤代碼屬於 API 契約，新系統依 design/08 C2 重新定義，不列於此。
+> HTTP 狀態碼與錯誤代碼屬於 API 契約，依 design/08 C2 定義，不列於此。

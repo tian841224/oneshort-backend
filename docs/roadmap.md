@@ -144,7 +144,7 @@
 - [ ] 5.2 加入、入會申請、成員、職務、轉讓；補齊 `party` 的 `scope=GUILD`（建立、授權呼叫 `guild.LockMemberRole`、`GET /parties?guild_id=` 列表模式）；離會時從所有未關閉的公會隊伍移出（design/03 §5）
 - [ ] 5.3 公告、公會聊天（`body_html`）
 - [ ] 5.4 `kernel/gamecalendar`（補齊週期與 336 時段；`Location` 已於 1.8 建立）；偏好、每週確認、BOSS 設定
-- [ ] 5.5 配對演算法：從舊系統匯出黃金測試資料，新實作輸出必須完全一致
+- [ ] 5.5 配對演算法：建立黃金測試資料，新實作輸出固定且符合本專案規則
 - [ ] 5.6 配對紀錄：草案、生成（`party.CreateGuildParties`，屬性見 design/03 §5）、`guild.weekly-match`、行事曆；`oneshort seed` 補示範公會
 
 **完成標準**：配對黃金測試全數一致；草案生成的並發測試通過。
@@ -164,16 +164,16 @@
 
 ---
 
-## Phase 7 — 切換準備
+## Phase 7 — 正式上線準備
 
 **需先確認**：無（Q17、Q22 已確認）。
-**先讀**：[design/08](design/08-intentional-changes-and-migration.md)。
+**先讀**：[design/08](design/08-confirmed-decisions.md)。
 
 - [ ] 7.1 會員對會員的帳號合併收尾（補齊 `party`、`guild`、`messaging`、`moderation` 的 `MergeBlockers`／`MergeAccounts` 與 `moderation` 的 `MergeGuest`，公會會員資格依 design/04 搬移）
 - [ ] 7.3 監控：依 [framework/11](framework/11-observability.md) 實作監控標籤 `env`（取自 `APP_ENV`）、`postgres_available`、OTLP 追蹤與 log；Grafana Cloud 總覽儀表板、Synthetic Monitoring、Telegram 告警規則
-- [ ] 7.4 前端全面切到 `/api/v3`：確認「前端並行」各項都已完成，移除舊 API 呼叫
+- [ ] 7.4 前端全面切到 `/api/v3`：確認「前端並行」各項都已完成，移除未使用的 API 呼叫
 - [ ] 7.5 壓力測試（建隊、申請、審核、聊天的峰值 ×2）
-- [ ] 7.6 切換演練（design/08 §3）：在尚未開放的正式環境以匯入資料演練，完成後清空
+- [ ] 7.6 部署與回滾演練：在尚未開放的正式環境以種子資料驗證完整流程，演練後清空資料
 - [ ] 7.7 Demo 環境完整部署（0.9 已建立基本環境）：Vercel + Render 免費 Web Service + Supabase 免費專案 + Render Key Value（[framework/10 §2](framework/10-deployment-environments.md#2-demo-環境免費)）
 - [ ] 7.8 正式環境部署：EC2 上的 `deploy/compose.yaml`（oneshort、Redis、Grafana Alloy）+ Supabase（[framework/10 §3](framework/10-deployment-environments.md#3-正式環境)）
 

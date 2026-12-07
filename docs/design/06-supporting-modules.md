@@ -2,9 +2,9 @@
 
 ## 1. catalog（參照資料）
 
-- 表（schema `catalog`）：`maps`、`raid_targets`（`kind` = BOSS／GROUP，取代舊 `raid_boss_options`）、`job_classes`。
+- 表（schema `catalog`）：`maps`、`raid_targets`（`kind` = BOSS／GROUP）、`job_classes`。
 - `maps` 的主鍵 `id` 是目錄自己指派的穩定 ID（地區代碼 × 1000 + 地區內流水號，規則見 [catalog/README §2](../catalog/README.md#2-地圖-id-規則)），**不是**遊戲內的地圖 ID。遊戲地圖 ID 另存在 `game_map_id`，可為空、不唯一。其他模組一律存 `maps.id`。`code`（`id` 補零成 5 碼）唯一。
-- `job_classes.id` 用遊戲職業代碼，`raid_targets.id` 是寫定在清單裡的 UUIDv7（不沿用舊系統的 UUID），規則見 [catalog/README §3、§4](../catalog/README.md#3-職業-id-規則)。
+- `job_classes.id` 用遊戲職業代碼，`raid_targets.id` 是寫定在清單裡的 UUIDv7，規則見 [catalog/README §3、§4](../catalog/README.md#3-職業-id-規則)。
 - 資料清單、來源（楓情報 kafuffu20.com）與維護流程見 [docs/catalog/](../catalog/README.md)。
 - 唯讀，不提供寫入 API。**migration 只建表；資料**來自 repo 內的 `db/catalog/*.json`（依 [docs/catalog/](../catalog/README.md) 的清單產生），由冪等的 `oneshort seed-catalog`（upsert）寫入，部署流程每次執行。
 - 公開 view：`maps_v`、`raid_targets_v`、`job_classes_v`。
@@ -18,7 +18,7 @@ catalog 對其他模組的公開介面（`internal/catalog` 主套件的 `*catal
 
 | 方法 | 呼叫者 | 說明 |
 |---|---|---|
-| `FindRaidTarget(ctx, q, id)`、`FindRaidTargetByName(ctx, q, name)` | party、guild | 解析 BOSS／GROUP 目標（名稱回查規則同舊系統）；回傳 `(值, found, err)`，查不到時由呼叫方回自己的錯誤碼 |
+| `FindRaidTarget(ctx, q, id)`、`FindRaidTargetByName(ctx, q, name)` | party、guild | 解析 BOSS／GROUP 目標；回傳 `(值, found, err)`，查不到時由呼叫方回自己的錯誤碼 |
 | `FindMap(ctx, q, id)`、`FindMapByName(ctx, q, name)` | party、guide | 解析地圖；名稱重複時取 `sort_order` 最小的一筆 |
 | `HasJobClass(ctx, q, id)` | party、guild | 驗證職業 ID（identity 的角色以外鍵 `characters_job_class_id_fk` 驗證，不呼叫） |
 
@@ -33,10 +33,10 @@ catalog 對其他模組的公開介面（`internal/catalog` 主套件的 `*catal
 | `guide_templates` | `id`, `raid_target_id` 或 `map_id`（恰好一個）, `content jsonb`, `version`, `published`, `updated_by`, `updated_at`；每個目標最多一份（`ON CONFLICT` 防並行首次建立） |
 | `guide_widget_states` | `party_id`, `widget_id`, `state jsonb`, `revision`；`PRIMARY KEY(party_id, widget_id)` |
 
-- 模板驗證（版本、區塊數、章節深度、20 種 widget 與設定、widget ID 唯一、HTML 白名單）沿用舊 `validator.go` 規則，移到 `internal/guide/domain/template.go`。
+- 模板驗證（版本、區塊數、章節深度、20 種 widget 與設定、widget ID 唯一、HTML 白名單）由 `internal/guide/domain/template.go` 負責。
 - 保留 ID：`party_member_colors`、`widget_sessions` 不能出現在模板中；修改或清空模板時只刪真正失效的 widget 狀態，這兩個保留。
 - 狀態寫入：`PUT /parties/{id}/guide/states/{widgetId}`，帶 `base_revision`。`0` 只允許新增；非 0 只允許更新相同 revision；衝突回 409 並附最新狀態（不存在時為 `null`）。
-- **所有隊伍一律存 PostgreSQL**（舊系統依隊伍存在 Redis 或 SQL 分兩套）。
+- **所有隊伍一律存 PostgreSQL**。
 - 權限：讀寫隊伍攻略需 `party.GetMemberCapabilities().IsMember`；模板管理需管理員。
 - **端點擁有權**：`/parties/{partyId}/guide*`、`/catalog/*/{id}/guide`、`/admin/guides*` 雖然路徑在其他資源下，都由 guide 模組實作（OpenAPI tag `guide`）。
 - guide 沒有對其他模組的公開介面；它呼叫 catalog（目標存在）與 party（成員資格）。
@@ -45,8 +45,8 @@ catalog 對其他模組的公開介面（`internal/catalog` 主套件的 `*catal
 
 | 功能 | 表（schema `moderation`） | 規則來源 |
 |---|---|---|
-| 系統公告 | `announcements(id, content, priority, active, created_by, created_at)` | 舊 `admin.md`：多則有效、`priority DESC, created_at DESC`、Markdown ≤ 4000 字、最新一則給彈窗、「主要公告」= 最新一則 |
-| 跑馬燈 | `notices(id, content, active, created_by, created_at)` | ≤ 240 字；更新 = 停用舊的 + 新增一筆 |
+| 系統公告 | `announcements(id, content, priority, active, created_by, created_at)` | 多則有效；依 `priority DESC, created_at DESC` 排序；Markdown ≤ 4000 字；最新一則給彈窗；「主要公告」= 最新一則 |
+| 跑馬燈 | `notices(id, content, active, created_by, created_at)` | ≤ 240 字；更新時停用現有項目並新增一筆 |
 | 問題回報 | `bug_reports(id, title, description, contact, status, developer_reply, reporter_account_id, created_at, updated_at)` | 公開提交（不需登入、限流）；公開列表最新 50 筆並遮蔽 reporter 與 contact；管理員更新狀態與回覆 |
 | Telegram 去重 | `telegram_updates(update_id, received_at)` | 取代 Redis 去重；保留 7 天 |
 
@@ -57,35 +57,33 @@ catalog 對其他模組的公開介面（`internal/catalog` 主套件的 `*catal
 - **端點擁有權**：`/admin/stats`、`/admin/bans`、`/admin/parties`、`/admin/guilds`、`/admin/announcements*`、`/admin/notice`、`/admin/bug-reports/*` 由 moderation 實作（tag `moderation`），內部呼叫 identity／party／guild 的公開介面。`/admin/guides*` 屬於 guide。
 - **帳號合併與清除**：
   - `bug_reports.reporter_account_id` → `identity.accounts(id)` `ON DELETE SET NULL`：訪客帳號被清除時保留回報內容，只移除回報者。
-  - moderation 實作 `identity.MergeParticipant`（`MergeAccounts`、`MergeGuest`）：把來源帳號的回報改到目標帳號（沿用舊系統合併時搬移 bug_reports 的行為）；沒有 blocker。
+  - moderation 實作 `identity.MergeParticipant`（`MergeAccounts`、`MergeGuest`）：把來源帳號的回報改到目標帳號；沒有 blocker。
 - moderation 沒有給其他模組呼叫的公開介面（只實作 identity 定義的鉤子介面）。
 - **公告與跑馬燈變更**：enqueue 事件到 `broadcast`。
 
 ### 3.1 Telegram 機器人
 
 - `POST /api/v3/webhooks/telegram`：驗 `X-Telegram-Bot-Api-Secret-Token`（常數時間比較）→ 檢查允許的 chat ID → `telegram_updates` 去重 → 解析指令 → 以系統管理員帳號（migration 建立的固定 UUID 帳號，UUID 是程式常數）呼叫 moderation 的用例 → 立即回 200，回覆訊息由背景 goroutine 送出（有逾時）。
-- 指令表沿用舊 `admin.md`。`TELEGRAM_BOT_TOKEN` 未設定時視為停用，用 noop sender，webhook 回 404。
+- 指令表依本節定義。`TELEGRAM_BOT_TOKEN` 未設定時視為停用，用 noop sender，webhook 回 404。
 - 外部 HTTP 呼叫封裝在 `internal/moderation/telegram`（adapter），測試用 fake。
 
 ## 4. stats（統計）
 
-- 在線人數：stats 實作 platform 定義的 `realtime.PresenceTracker`；gateway 在連線建立與每次 30 秒心跳 pong 時呼叫它，在 Redis ZSET（`stats:presence:conns`）登記或續租 2 分鐘租約（score = 到期毫秒時間戳；ZSET key TTL 設為 2 分 30 秒，Redis 重啟後由存活連線的心跳自動補回）；在線數 = 未過期租約數（是連線數，不是不重複使用者數，沿用舊定義）。
+- 在線人數：stats 實作 platform 定義的 `realtime.PresenceTracker`；gateway 在連線建立與每次 30 秒心跳 pong 時呼叫它，在 Redis ZSET（`stats:presence:conns`）登記或續租 2 分鐘租約（score = 到期毫秒時間戳；ZSET key TTL 設為 2 分 30 秒，Redis 重啟後由存活連線的心跳自動補回）；在線數計算未過期租約數，代表連線數而非不重複使用者數。
 - 請求計數與峰值：Redis 計數器（可遺失）。
-- 每日快照：`stats.daily-snapshot` 工作在遊戲時區的 00:00:30 寫入 `stats.daily_stats`（舊系統用程序本地時區，與預熱工作的時區不一致，這裡統一修正）。
+- 每日快照：`stats.daily-snapshot` 工作在遊戲時區的 00:00:30 寫入 `stats.daily_stats`。
 - `stats.online-broadcast` 每 10 秒清理已到期租約並取得最新在線數，直接 PUBLISH `system.online_count`（`{"online_count": <int>}`）到 `broadcast`（不經 outbox），**數字和上次送出的一樣就不送**（已確認 Q20，刻意變更 C42）；Redis 失敗時回傳錯誤並保留上次基準、不發布。連線增減時不立即廣播。
 - API：`GET /stats/online`（`public`，唯讀查詢未過期租約數回傳 `{"online_count": <int>}`；Redis 暫時不可用時記錄 warn log 並降級回傳 `200 {"online_count": 0}`）、`GET /stats/summary`。
 
 ## 5. OCR（已移除）
 
-舊系統的截圖辨識（一律回 503）與上傳預簽 URL **不實作**（已確認 Q20，刻意變更 C43）。因此新系統沒有 `ocr` 模組、`platform/objectstore`、物件儲存設定與 S3 依賴。之後要做截圖辨識時，以新模組重新設計並寫 ADR。
+此版本不提供截圖辨識或上傳預簽 URL（已確認 Q20，C43），因此沒有 `ocr` 模組、`platform/objectstore`、物件儲存設定與 S3 依賴。之後要做截圖辨識時，以新模組設計並寫 ADR。
 
 ---
 
 ## 附錄：攻略業務規則
 
-> 舊系統 BOSS／地圖攻略與隊伍攻略小工具的業務規則。只描述使用者看得到的規則與權限；舊系統的資料表、Redis 結構、交易與重試方式不在此列，新系統不必沿用。
-> 標記「⚠ 待確認」的條目，是難以判斷屬於業務規則還是舊實作副作用的內容。
-> 來源：舊後端 `oneshort-backend-old` commit `e474c97` 的規格，只保留業務邏輯。本附錄內的「§N」指本附錄的第 N 節。
+> 本附錄定義 BOSS／地圖攻略與隊伍攻略工具的業務規則及權限。
 
 ### 1. 攻略模板
 
@@ -115,9 +113,7 @@ catalog 對其他模組的公開介面（`internal/catalog` 主套件的 `*catal
 
 ## 附錄：管理業務規則
 
-> 舊系統的管理員功能、系統公告、跑馬燈、問題回報與 Telegram 管理指令。只描述業務規則；舊系統的中介層、快取與 Telegram 訊息組裝實作不在此列，新系統不必沿用。
-> 標記「⚠ 待確認」的條目，是難以判斷屬於業務規則還是舊實作副作用的內容。
-> 來源：舊後端 `oneshort-backend-old` commit `e474c97` 的規格，只保留業務邏輯。本附錄內的「§N」指本附錄的第 N 節。
+> 本附錄定義管理員功能、系統公告、跑馬燈、問題回報與 Telegram 管理指令的業務規則。
 
 ### 1. 管理員
 
@@ -182,7 +178,7 @@ catalog 對其他模組的公開介面（`internal/catalog` 主套件的 `*catal
 | `/bug-reply <ID> <內容>` | 寫入開發者回覆，可多行 |
 | `/help` | 指令說明 |
 
-- 舊系統 Telegram 回覆中的聯絡方式會被部分遮蔽。新系統改為**完整顯示**：白名單群組只有管理員，需要聯絡方式回覆玩家（已確認 Q26，刻意變更 C47）。公開列表仍遮蔽聯絡方式。
+- Telegram 管理員白名單群組中的問題回報回覆會**完整顯示聯絡方式**（已確認 Q26，C47）；公開列表仍遮蔽聯絡方式。
 
 ### 6. 錯誤情境
 
@@ -195,9 +191,7 @@ catalog 對其他模組的公開介面（`internal/catalog` 主套件的 `*catal
 
 ## 附錄：在線人數與每日統計業務規則
 
-> 舊系統的在線人數與每日流量統計規則。只描述統計的定義與對外行為；舊系統的 Redis 金鑰、計數腳本、排程實作不在此列，新系統不必沿用。
-> 標記「⚠ 待確認」的條目，是難以判斷屬於業務規則還是舊實作副作用的內容。
-> 來源：舊後端 `oneshort-backend-old` commit `e474c97` 的規格，只保留業務邏輯。本附錄內的「§N」指本附錄的第 N 節。
+> 本附錄定義在線人數與每日流量統計的指標及對外行為。
 
 ### 1. 統計定義
 
@@ -214,14 +208,14 @@ catalog 對其他模組的公開介面（`internal/catalog` 主套件的 `*catal
 
 - 公開查詢目前在線人數（頁面初始化用）。
 - 公開查詢總使用者數（約 1 分鐘更新一次）。
-- 在線人數有變動時推送給所有連線（新系統見 design/08）。
+- 在線人數每 10 秒推送一次，數字沒變時不送（design/08）。
 
 ### 3. 每日彙整
 
 - 每天午夜後把前一天的請求數與峰值存成每日紀錄。
-- 舊系統以程式所在主機的時區分日（新系統見 design/08 C16）。
-- 錯過或失敗時沒有補跑（新系統見 design/08 C23）。
-- 舊系統前一天的計數約保留 48 小時，是實作上的保險時間，不是業務承諾。新系統的補跑規則以 design/08 C23 為準（當日內可補跑）。
+- 日期區間依遊戲時區 `Asia/Taipei` 計算（C16）。
+- 每日統計可在當日內補跑（design/08 C23）。
+- 排程可於當日內補跑（C23）；前一天的計數保留時間不是業務承諾。
 
 ### 4. 刻意不做
 

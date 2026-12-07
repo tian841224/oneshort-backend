@@ -265,7 +265,7 @@ func (m *Module) Rooms() []realtime.RoomAuthorizer    // 需要時才提供
 
 ## 3. 新增功能的固定流程
 
-1. 查對應 design 文件的「附錄：業務規則」與 [design/08 刻意變更](../design/08-intentional-changes-and-migration.md)，確認行為。
+1. 查對應 design 文件的「附錄：業務規則」與 [design/08 刻意變更](../design/08-confirmed-decisions.md)，確認行為。
 2. 若路徑清單有變動，更新 `docs/design/07-api-surface.md`。
 3. 需要新表／欄位：新增 goose migration；需要新查詢：在 `db/queries/<模組>/` 加 SQL → `make generate`。
 4. 領域規則與錯誤：依 §1.1 在主套件或 `domain/` 實作並補純函式單元測試。
