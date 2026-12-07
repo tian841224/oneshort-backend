@@ -166,7 +166,7 @@
 
 | Method | Path | 存取 | 說明 |
 |---|---|---|---|
-| GET | `/stats/online` | public | 在線數 |
+| GET | `/stats/online` | public | 目前在線連線數（`{"online_count"}`；Redis 異常時降級回 `0`） |
 | GET | `/stats/summary` | public | 公開統計摘要 |
 | GET | `/livez`、`/readyz` | — | 存活、就緒（不在 `/api/v3` 下） |
 | GET | `/metrics` | — | Prometheus（非本機需 bearer token） |

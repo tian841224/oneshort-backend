@@ -172,7 +172,14 @@ worker（leader）的 outbox 派送者：
 
 - 命名：`<聚合>.<過去式動作>`，snake_case，例如 `party.member_joined`、`party.closed`、`guild.member_left`、`notification.created`、`chat.message_created`。
 - 列表失效事件統一為 `parties.changed { party_id, revision }`：PUBLIC 隊伍送 `parties:public`，GUILD 隊伍送 `guild:{id}`。不確定 scope 時不送。
-- 完整事件清單以舊系統 34 種事件為基準，在 `internal/events` 逐一定義；取消的只有角色投影與 ready-check 相關事件。
+- 完整事件清單以舊系統 34 種事件為基準，集中定義在 `internal/events`（`events.All`）隨各階段逐一補齊；取消的只有角色投影與 ready-check 相關事件。
+
+目前已定義於 `internal/events` 的事件型別：
+
+| 事件類型 | 房間 | Payload 欄位 |
+|---|---|---|
+| `system.online_count` | `broadcast` | `{ online_count }`（目前在線連線數） |
+| `character.updated` | `account:{id}` | `{ character_id, code, name, job_class_id, level, is_active }`（`code` 訪客為 `null`；供前端直接更新角色顯示） |
 
 ## 6. messaging 對其他模組的公開介面（`internal/messaging` 根套件）
 

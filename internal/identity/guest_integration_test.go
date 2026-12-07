@@ -23,6 +23,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/identity"
 	"github.com/tian841224/oneshort-backend/internal/platform/crypto"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
+	"github.com/tian841224/oneshort-backend/internal/platform/outbox"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
@@ -53,6 +54,7 @@ func newInstance(pool *db.Pool, clk *testkit.Clock, b identity.SessionBroadcaste
 	return identity.New(identity.Deps{
 		Pool: pool, Tx: db.NewRunner(pool, db.Hooks{}), Clock: clk,
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Sessions: b,
+		Outbox:    outbox.NewWriter(clk),
 		PINPepper: "test-pin-pepper",
 	})
 }
