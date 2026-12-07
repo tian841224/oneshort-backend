@@ -61,6 +61,7 @@
 | 個人通知與通知偏好扁平模組（2.4） | `internal/messaging/notification.go`、`query.go`、`http.go`、`cleanup.go`、`jobs.go`、`db/queries/messaging/notifications.sql` | 跨模組 `Notify` 依偏好寫入並入 `outbox`、`LEFT JOIN character_profiles_v` 讀時取角色、keyset 分頁、每小時 7 天保留清除 |
 | 大廳聊天（2.5） | `internal/messaging/chat.go`、`chat_ws.go`、`db/queries/messaging/chat.sql`、`internal/app/lobby_chat_integration_test.go` | 交易內重驗 session 與目前角色、全域客戶端識別碼去重並核對角色／房間／原文、提交後直接發布，公開歷史讀時 JOIN 並限最新 100 則與 24 小時 |
 | 無目前角色的會員授權與偏好寫入 | `internal/identity/session.go` 的 `LockSession`、`internal/messaging/notification.go` 的 `UpdatePreferences` | 沿用呼叫端交易鎖帳號、重驗 session，以最新帳號種類經 policy 授權 |
+| 訪客合併的跨模組單一交易（2.6） | `internal/identity/guest_merge.go`、`internal/messaging/merge.go`、`db/queries/messaging/merge.sql`、`internal/app/guest_merge_integration_test.go` | 組裝期 Wire 註冊；登入交易鎖定帳號／角色後搬移通知與聊天，收養保留角色 ID，實測中途失敗與延遲約束提交失敗均完整回滾 |
 | 聊天去重約束遷移與資料保留 | `db/migrations/20261207141529_global_chat_client_id.sql`、`messaging_integration_test.go` 的 `TestChatClientIDMigration` | 往返保留訊息；既有重複鍵使升版回滾並保留原約束 |
 
 ## 待補（由指定的 roadmap 項目提供，完成後補進上表）

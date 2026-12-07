@@ -208,9 +208,12 @@ worker（leader）的 outbox 派送者：
 | 方法 | 呼叫者 | 說明 |
 |---|---|---|
 | `Notify(ctx, tx, []Notification)` | 所有業務模組 | 在呼叫者交易內依偏好寫入通知並 enqueue `notification.created` |
+| `MergeGuest(ctx, tx, identity.GuestMergeInput)` | identity 登入交易 | 搬移通知收件帳號、所有通知的觸發角色及大廳聊天發送者；收養時只搬帳號；保留識別碼、本文、時間與已讀狀態，不重套偏好或發布事件 |
 | `DeletePartyChat(ctx, tx, partyID)` | party | 隊伍關閉時刪除隊伍聊天 |
 
-messaging 也實作 `identity.MergeParticipant`（通知依帳號搬移、聊天 sender 改角色），並向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.ClientOpHandler`，定義在 platform、由 messaging 實作）。聊天權限判斷呼叫 `party.GetMemberCapabilities` 與 `guild.GetMemberRole`。
+messaging 實作 `identity.MergeParticipant`，由組裝根在兩個模組建立後以 `identity.Wire(messaging)` 註冊。快速登入及 Discord 登入均在刪除來源帳號前沿用登入交易呼叫；任一搬移或提交失敗會回滾全部變更，保留訪客帳號與 session。登入／合併後由前端重讀通知與歷史，既有 outbox payload 保持事件發生當下的資料。
+
+messaging 另向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.ClientOpHandler`，定義在 platform、由 messaging 實作）。隊伍與公會聊天的權限於對應模組實作時呼叫 `party.GetMemberCapabilities` 與 `guild.GetMemberRole`。
 
 ---
 

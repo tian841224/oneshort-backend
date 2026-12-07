@@ -135,6 +135,7 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		Clock:       p.Clock,
 		Logger:      p.Logger,
 	})
+	c.Identity.Wire(c.Messaging)
 	c.Stats = stats.New(stats.Deps{
 		Redis:     p.Redis,
 		Clock:     p.Clock,
