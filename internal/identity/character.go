@@ -67,7 +67,7 @@ func (m *Module) CreateCharacter(ctx context.Context, p principal.Principal, in 
 
 		now := m.clock.Now()
 		q := sqlcgen.New(tx)
-		acc, stale, err := lockAccountAndVerifySession(ctx, q, p, now)
+		acc, _, stale, err := lockAccountAndVerifySession(ctx, q, p, now)
 		if err != nil {
 			staleSession = stale
 			return err
@@ -131,7 +131,7 @@ func (m *Module) UpdateCharacter(ctx context.Context, p principal.Principal, in 
 
 		now := m.clock.Now()
 		q := sqlcgen.New(tx)
-		acc, stale, err := lockAccountAndVerifySession(ctx, q, p, now)
+		acc, _, stale, err := lockAccountAndVerifySession(ctx, q, p, now)
 		if err != nil {
 			staleSession = stale
 			return err
@@ -248,7 +248,7 @@ func (m *Module) DeleteCharacter(ctx context.Context, p principal.Principal, cha
 
 		now := m.clock.Now()
 		q := sqlcgen.New(tx)
-		acc, stale, err := lockAccountAndVerifySession(ctx, q, p, now)
+		acc, _, stale, err := lockAccountAndVerifySession(ctx, q, p, now)
 		if err != nil {
 			staleSession = stale
 			return err
@@ -323,7 +323,7 @@ func (m *Module) SwitchSessionCharacter(ctx context.Context, p principal.Princip
 
 		now := m.clock.Now()
 		q := sqlcgen.New(tx)
-		_, stale, err := lockAccountAndVerifySession(ctx, q, p, now)
+		_, _, stale, err := lockAccountAndVerifySession(ctx, q, p, now)
 		if err != nil {
 			staleSession = stale
 			return err
@@ -404,7 +404,7 @@ func (m *Module) UpdatePIN(ctx context.Context, p principal.Principal, rawPIN st
 
 		now := m.clock.Now()
 		q := sqlcgen.New(tx)
-		acc, stale, err := lockAccountAndVerifySession(ctx, q, p, now)
+		acc, _, stale, err := lockAccountAndVerifySession(ctx, q, p, now)
 		if err != nil {
 			staleSession = stale
 			return err
@@ -439,24 +439,24 @@ func lockAccountAndVerifySession(
 	q *sqlcgen.Queries,
 	p principal.Principal,
 	now time.Time,
-) (sqlcgen.LockAccountsForUpdateRow, uuid.UUID, error) {
+) (sqlcgen.LockAccountsForUpdateRow, *uuid.UUID, uuid.UUID, error) {
 	accounts, err := lockAccountsMap(ctx, q, p.AccountID)
 	if err != nil {
-		return sqlcgen.LockAccountsForUpdateRow{}, uuid.Nil, err
+		return sqlcgen.LockAccountsForUpdateRow{}, nil, uuid.Nil, err
 	}
 	acc, ok := accounts[p.AccountID]
-	_, sessErr := q.FindActiveSessionByID(ctx, sqlcgen.FindActiveSessionByIDParams{
+	session, sessErr := q.FindActiveSessionByID(ctx, sqlcgen.FindActiveSessionByIDParams{
 		ID:        p.SessionID,
 		AccountID: p.AccountID,
 		Now:       now,
 	})
 	if !ok || db.IsNoRows(sessErr) {
-		return sqlcgen.LockAccountsForUpdateRow{}, p.SessionID, apperr.ErrSessionRequired
+		return sqlcgen.LockAccountsForUpdateRow{}, nil, p.SessionID, apperr.ErrSessionRequired
 	}
 	if sessErr != nil {
-		return sqlcgen.LockAccountsForUpdateRow{}, uuid.Nil, fmt.Errorf("identity: 檢查呼叫端 session 失敗: %w", sessErr)
+		return sqlcgen.LockAccountsForUpdateRow{}, nil, uuid.Nil, fmt.Errorf("identity: 檢查呼叫端 session 失敗: %w", sessErr)
 	}
-	return acc, uuid.Nil, nil
+	return acc, session.CurrentCharacterID, uuid.Nil, nil
 }
 
 func findCharacterInSlice(chars []sqlcgen.IdentityCharacter, id uuid.UUID) (sqlcgen.IdentityCharacter, bool) {

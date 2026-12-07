@@ -117,12 +117,14 @@ func (q *Queries) DeleteGuestAccount(ctx context.Context, id uuid.UUID) (int64, 
 }
 
 const findActiveSessionByID = `-- name: FindActiveSessionByID :one
-SELECT id
-FROM identity.sessions
-WHERE id = $1
-  AND account_id = $2
-  AND revoked_at IS NULL
-  AND expires_at > $3
+SELECT s.id, c.id AS current_character_id
+FROM identity.sessions AS s
+LEFT JOIN identity.characters AS c
+    ON c.id = s.current_character_id AND c.account_id = s.account_id AND c.deleted_at IS NULL
+WHERE s.id = $1
+  AND s.account_id = $2
+  AND s.revoked_at IS NULL
+  AND s.expires_at > $3
 `
 
 type FindActiveSessionByIDParams struct {
@@ -131,12 +133,17 @@ type FindActiveSessionByIDParams struct {
 	Now       time.Time
 }
 
+type FindActiveSessionByIDRow struct {
+	ID                 uuid.UUID
+	CurrentCharacterID *uuid.UUID
+}
+
 // 在交易內重讀並確認呼叫者的 session 仍有效。
-func (q *Queries) FindActiveSessionByID(ctx context.Context, arg FindActiveSessionByIDParams) (uuid.UUID, error) {
+func (q *Queries) FindActiveSessionByID(ctx context.Context, arg FindActiveSessionByIDParams) (FindActiveSessionByIDRow, error) {
 	row := q.db.QueryRow(ctx, findActiveSessionByID, arg.ID, arg.AccountID, arg.Now)
-	var id uuid.UUID
-	err := row.Scan(&id)
-	return id, err
+	var i FindActiveSessionByIDRow
+	err := row.Scan(&i.ID, &i.CurrentCharacterID)
+	return i, err
 }
 
 const findQuickLoginStatus = `-- name: FindQuickLoginStatus :one

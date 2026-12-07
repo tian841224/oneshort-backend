@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/tian841224/oneshort-backend/internal/identity/sqlcgen"
+	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/crypto"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
@@ -202,3 +203,19 @@ func (m *Module) ForgetAccountSessions(accountID uuid.UUID) { m.sessions.forgetA
 
 // ForgetAllSessions 清空本實例的 session 快取（撤銷廣播可能漏掉時使用）。
 func (m *Module) ForgetAllSessions() { m.sessions.clear() }
+
+// LockCurrentCharacter 在呼叫端的交易中鎖定帳號，並回傳有效 session 的目前角色。
+func (m *Module) LockCurrentCharacter(ctx context.Context, tx db.Tx, p principal.Principal) (uuid.UUID, error) {
+	if !p.HasSession() {
+		return uuid.Nil, apperr.ErrSessionRequired
+	}
+	account, characterID, _, err := lockAccountAndVerifySession(ctx, sqlcgen.New(tx), p, m.clock.Now())
+	if err != nil {
+		return uuid.Nil, err
+	}
+	accountInactive := account.GuestExpiredAt != nil || account.MergedInto != nil
+	if err := canUseCurrentCharacter(accountInactive, characterID != nil); err != nil {
+		return uuid.Nil, err
+	}
+	return *characterID, nil
+}

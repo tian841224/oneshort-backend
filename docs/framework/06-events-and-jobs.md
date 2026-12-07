@@ -170,7 +170,7 @@ type Job struct {
 | `identity.session-purge` | 每日 04:00（遊戲時區） | identity |
 | `identity.auth-cleanup` | 每 1 小時（刪除過期的 `merge_intents`） | identity |
 | `guild.weekly-match` | 週四 08:00（遊戲時區），週期開始前可補跑 | guild |
-| `messaging.chat-retention` | 每 10 分鐘 | messaging |
+| `messaging.chat-retention` | 每 10 分鐘 | messaging（分批刪除建立滿 24 小時的大廳訊息） |
 | `messaging.notification-retention` | 每 1 小時（刪除建立超過 7 天的通知） | messaging |
 | `stats.daily-snapshot` | 每日 00:00:30（遊戲時區），當日可補跑 | stats |
 | `stats.online-broadcast` | 每 10 秒（數字沒變不送） | stats |

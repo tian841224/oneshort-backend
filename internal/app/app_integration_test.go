@@ -243,6 +243,7 @@ func TestContainer_JobsRegisterAndExecuteInScheduler(t *testing.T) {
 		"identity.session-purge",
 		"identity.auth-cleanup",
 		"messaging.notification-retention",
+		"messaging.chat-retention",
 		"stats.online-broadcast",
 	}, names)
 

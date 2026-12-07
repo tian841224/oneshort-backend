@@ -6,6 +6,7 @@ import "github.com/tian841224/oneshort-backend/internal/platform/apperr"
 
 // identity 的錯誤。
 var (
+	ErrCurrentCharacterRequired  = apperr.Conflict("IDENTITY_CURRENT_CHARACTER_REQUIRED", "請先建立或選擇角色")
 	ErrAlreadyAuthenticated      = apperr.Conflict("IDENTITY_ALREADY_AUTHENTICATED", "已經登入，不能再建立訪客")
 	ErrProfileInvalid            = apperr.Invalid("IDENTITY_PROFILE_INVALID", "角色資料不合法")
 	ErrCodeInvalid               = apperr.Invalid("IDENTITY_CODE_INVALID", "角色代碼不合法")

@@ -15,6 +15,7 @@ const (
 	TypeSystemOnlineCount   = "system.online_count"
 	TypeCharacterUpdated    = "character.updated"
 	TypeNotificationCreated = "notification.created"
+	TypeChatMessageCreated  = "chat.message_created"
 )
 
 // SystemOnlineCount 是 system.online_count 的 payload，由排程定期推送至 broadcast 房間。
@@ -50,9 +51,26 @@ type NotificationCreated struct {
 	CreatedAt      time.Time          `json:"created_at"`
 }
 
+// ChatSender 是大廳訊息發送角色的公開顯示資料。
+type ChatSender struct {
+	ID         uuid.UUID `json:"id"`
+	Name       string    `json:"name"`
+	JobClassID int16     `json:"job_class_id"`
+	Level      int16     `json:"level"`
+}
+
+// ChatMessageCreated 是 chat.message_created 的大廳訊息 payload。
+type ChatMessageCreated struct {
+	MessageID string     `json:"message_id"`
+	Body      string     `json:"body"`
+	Sender    ChatSender `json:"sender"`
+	CreatedAt time.Time  `json:"created_at"`
+}
+
 // All 登記所有已定義的即時事件類型與其對應的 payload 結構範例。
 var All = map[string]any{
 	TypeSystemOnlineCount:   SystemOnlineCount{},
 	TypeCharacterUpdated:    CharacterUpdated{},
 	TypeNotificationCreated: NotificationCreated{},
+	TypeChatMessageCreated:  ChatMessageCreated{},
 }

@@ -647,3 +647,12 @@
 - **未完成／已知限制**：無。
 - **做了哪些小型決定（已寫進文件）**：以本 repo 的設計文件與已確認決策作為規則來源。
 - **下一步**：完成 PR #36 整合後進入 Phase 2 項目 2.5（大廳聊天）。
+
+## 2026-12-07 — 2.5 大廳聊天
+
+- **分支／PR**：`feat/2.5-lobby-chat` → `develop`。
+- **完成**：WebSocket `chat.send` 在同一交易內重驗 session 與目前角色，依角色與 `client_msg_id` 去重。提交新訊息後直接發布 `chat.message_created`。公開歷史即時讀取角色資料；`messaging.chat-retention` 每 10 分鐘清理建立滿 24 小時的訊息。
+- **已確認的規則**：會員發言前須建立或選擇目前角色。全空白訊息只回 `ack`，不扣發言額度。歷史固定提供最近 24 小時內最新 100 則。
+- **前端契約**：新增 `GET /api/v3/lobby/messages`、`chat.send` 與 `chat.message_created`。限流錯誤帶 `retry_after` 秒數；歷史回傳 `{items, next_cursor: null}`。
+- **驗證**：大廳 HTTP、WebSocket、PostgreSQL、Redis 及並發重送整合測試於 Linux 通過 `-race`。在 6,000 筆資料執行 `EXPLAIN`，歷史查詢與清理的候選選取均使用 `chat_messages_retention_idx`。
+- **下一步**：2.6 訪客合併時搬移通知、通知觸發角色與大廳聊天發送者。

@@ -1,6 +1,6 @@
 # Roadmap — 開發順序
 
-**目前狀態（2026-12-07）**：Phase 0 除 0.9 Demo 的剩餘驗證外都已完成（0.4 catalog 與 0.7 於 2026-12-03 完成）；Phase 1（1.1–1.9）已全部完成；Phase 2 項目 2.1（`platform/outbox`）、2.2（`platform/realtime`）、2.3（stats 最小版與 `internal/events`、`character.updated`）、2.4（messaging 通知 + `platform/page`）已完成，下一步是 2.5（大廳聊天）。
+**目前狀態（2026-12-07）**：Phase 0 除 0.9 Demo 的剩餘驗證外都已完成（0.4 catalog 與 0.7 於 2026-12-03 完成）；Phase 1（1.1–1.9）已全部完成；Phase 2 項目 2.1（`platform/outbox`）、2.2（`platform/realtime`）、2.3（stats 最小版與 `internal/events`、`character.updated`）、2.4（messaging 通知 + `platform/page`）與 2.5（大廳聊天）已完成，下一步是 2.6（跨模組連動收尾）。
 
 ## 使用規則
 
@@ -64,7 +64,7 @@
   - 建立訪客沒有既有資料要上鎖、不發事件，也沒有狀態轉換；上鎖與重讀、聚合與 `domain/`、`events.go` 的範例改由 1.5 與 Phase 2 提供（2026-12-04 Tian 確認，見 framework/14「待補」）
 - [x] 1.4 session 中介層：`principal.Resolver`、滑動延展、cookie、`GET /me`、`POST /auth/logout`；`rt:control` 只做 session LRU 快取失效的 Redis pub/sub 廣播（不先寫 WebSocket 介面，2.2 再讓 gateway 訂閱同一頻道）
 - [x] 1.5 快速登入：註冊、登入、原地升級、PIN 三層節流（design/02 §4.2，C48）、封禁查詢檢查；`GET /auth/quick-login/status`
-- [x] 1.6 角色：`/me/characters` 系列、`PATCH /me/session`、`PUT /me/pin`（`character.updated` 即時事件留待 2.6 補接）
+- [x] 1.6 角色：`/me/characters` 系列、`PATCH /me/session`、`PUT /me/pin`（`character.updated` 已於 2.3 補接）
 - [x] 1.7 Discord：authorize／callback（含 state 的 `intent=login|link`）、綁定與解除綁定、合併 intent、`POST /me/account-merges`（此時只處理 `identity` 本身資料）
 - [x] 1.8 排程清理：`identity.guest-expiry`、`identity.guest-purge`、`identity.session-purge`（7 天保留期、每日 04:00 遊戲時區）、`identity.auth-cleanup`（清除過期 `merge_intents`），以及最小版 `kernel/gamecalendar`（只含 `Timezone`／`Location`，週期與時段留待 5.4）。只處理 `identity` 本身資料；不先建空的生命週期鉤子註冊機制，待 2.6 與 3.9 有外部掛鉤模組時再建立
 - [x] 1.9 `POST /dev/sessions`（只在 local 掛載）、`oneshort seed`（示範資料，只在 local 與 Demo 允許，見 framework/09 §1；本階段建 identity 三種身分示範帳號與角色，後續 Phase 3／5／6 增量補上）
@@ -84,8 +84,8 @@
   - 訂閱 `rt:control` 接上 1.4 的 `session.revoked` 關閉連線；`subscription.revoked`（含 design/05 §2.2 的範圍撤銷、撤銷快速通道、resync 時收回私密訂閱）、`ClientOpHandler`
 - [x] 2.3 stats 最小版：`PresenceTracker`、`GET /stats/online`、`stats.online-broadcast`（一併建立 `internal/events` 與 `events.All`、定義 `system.online_count`，並為 1.6 的角色更新與軟刪除補接 `character.updated`）
 - [x] 2.4 messaging 通知 + `platform/page`：建立 `platform/page`（keyset 分頁）、通知資料表、`Notify`（套用偏好，依 design/05 §3 的對照表）、`/me/notifications*`、`/me/notification-preferences`、`messaging.notification-retention`（並提前登記 `notification.created` 至 `internal/events`）
-- [ ] 2.5 大廳聊天：`chat.send`（WebSocket）、`GET /lobby/messages`、`messaging.chat-retention`
-- [ ] 2.6 事件與跨模組連動收尾：補齊 2.5 聊天事件型別至 `internal/events`（`events.All`）並同步 design/05 §5；建立 `identity.MergeParticipant` 註冊機制並由 `messaging` 實作 `MergeGuest`（訪客合併時搬移通知與 `actor_character_id`，以及大廳聊天 sender）
+- [x] 2.5 大廳聊天：`chat.send`（WebSocket）、`GET /lobby/messages`、`messaging.chat-retention`
+- [ ] 2.6 跨模組連動收尾：建立 `identity.MergeParticipant` 註冊機制並由 `messaging` 實作 `MergeGuest`（訪客合併時搬移通知與 `actor_character_id`，以及大廳聊天 sender）
 
 **完成標準**：
 - 兩個 WebSocket 客戶端互相收到大廳聊天。

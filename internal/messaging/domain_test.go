@@ -238,7 +238,9 @@ func TestJobs_NotificationRetentionSchedule(t *testing.T) {
 	jobs := m.Jobs()
 	_, err := scheduler.New(nil, nil, nil, nil, jobs)
 	require.NoError(t, err)
-	require.Len(t, jobs, 1)
-	require.Equal(t, "messaging.notification-retention", jobs[0].Name)
-	require.Equal(t, time.Hour, jobs[0].Every)
+	require.Len(t, jobs, 2)
+	require.Equal(t, "messaging.chat-retention", jobs[0].Name)
+	require.Equal(t, 10*time.Minute, jobs[0].Every)
+	require.Equal(t, "messaging.notification-retention", jobs[1].Name)
+	require.Equal(t, time.Hour, jobs[1].Every)
 }

@@ -6,6 +6,7 @@ package migrations_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -92,4 +93,30 @@ func TestMessagingSchema_RejectsInvalidRowsAndCascades(t *testing.T) {
 		})
 		require.NoError(t, err)
 	})
+}
+
+func TestMessagingSchema_ValidatesLobbyBody(t *testing.T) {
+	pool := identityDB(t)
+	const insert = `INSERT INTO messaging.chat_messages
+		(channel_type, sender_character_id, client_msg_id, body, created_at)
+		VALUES ('LOBBY', $1, $2, $3, $4) RETURNING body`
+
+	for _, body := range []string{"", "\t\u00a0\u2003\u3000", strings.Repeat("字", 2001)} {
+		err := inTx(t, pool, func(tx pgx.Tx, f fixture) error {
+			var saved string
+			return tx.QueryRow(t.Context(), insert, f.guestChar, newID(), body, now).Scan(&saved)
+		})
+		require.True(t, db.IsCheckViolation(err, "chat_messages_body_ck"), "實際錯誤：%v", err)
+	}
+
+	valid := "\u3000" + strings.Repeat("字", 2000) + "\u0085"
+	err := inTx(t, pool, func(tx pgx.Tx, f fixture) error {
+		var saved string
+		err := tx.QueryRow(t.Context(), insert, f.guestChar, newID(), valid, now).Scan(&saved)
+		if err == nil {
+			require.Equal(t, valid, saved)
+		}
+		return err
+	})
+	require.NoError(t, err)
 }

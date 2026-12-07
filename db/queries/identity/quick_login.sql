@@ -25,12 +25,14 @@ FOR UPDATE;
 
 -- name: FindActiveSessionByID :one
 -- 在交易內重讀並確認呼叫者的 session 仍有效。
-SELECT id
-FROM identity.sessions
-WHERE id = sqlc.arg(id)
-  AND account_id = sqlc.arg(account_id)
-  AND revoked_at IS NULL
-  AND expires_at > sqlc.arg(now);
+SELECT s.id, c.id AS current_character_id
+FROM identity.sessions AS s
+LEFT JOIN identity.characters AS c
+    ON c.id = s.current_character_id AND c.account_id = s.account_id AND c.deleted_at IS NULL
+WHERE s.id = sqlc.arg(id)
+  AND s.account_id = sqlc.arg(account_id)
+  AND s.revoked_at IS NULL
+  AND s.expires_at > sqlc.arg(now);
 
 -- name: GetCharacterByCodeForUpdate :one
 -- 上鎖並重讀指定角色代碼的完整資料。
