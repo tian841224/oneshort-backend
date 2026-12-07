@@ -190,7 +190,11 @@ func (s *Scheduler) lead(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("建立資料庫連線失敗: %w", err)
 	}
-	defer func() { _ = conn.Close(context.WithoutCancel(ctx)) }()
+	defer func() {
+		closeCtx, closeCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer closeCancel()
+		_ = conn.Close(closeCtx)
+	}()
 
 	var got bool
 	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, s.lockKey).Scan(&got); err != nil {
@@ -223,7 +227,10 @@ func (s *Scheduler) lead(ctx context.Context) error {
 			wg.Wait()
 			return nil
 		case <-ticker.C:
-			if err := conn.Ping(ctx); err != nil {
+			pingCtx, pingCancel := context.WithTimeout(ctx, 5*time.Second)
+			err := conn.Ping(pingCtx)
+			pingCancel()
+			if err != nil {
 				cancel()
 				wg.Wait()
 				return fmt.Errorf("與 leader 連線中斷: %w", err)
@@ -326,7 +333,10 @@ func (s *Scheduler) execute(ctx context.Context, j Job, scheduledFor time.Time, 
 		s.metrics.ObserveJob(j.Name, status, elapsed)
 	}
 	if record {
-		if ferr := s.finish(context.WithoutCancel(ctx), j.Name, scheduledFor, attempt, status, err); ferr != nil {
+		finCtx, finCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		ferr := s.finish(finCtx, j.Name, scheduledFor, attempt, status, err)
+		finCancel()
+		if ferr != nil {
 			s.logger.ErrorContext(ctx, "排程器：記錄執行結果失敗", slog.String("job", j.Name), slog.Any("error", ferr))
 		}
 	}
@@ -390,7 +400,7 @@ func PrevFire(cs cron.Schedule, loc *time.Location, t time.Time) (time.Time, boo
 	found := false
 	for {
 		next := NextFire(cs, loc, cur)
-		if next.After(t) {
+		if next.IsZero() || next.After(t) {
 			return prev, found
 		}
 		prev, found, cur = next, true, next

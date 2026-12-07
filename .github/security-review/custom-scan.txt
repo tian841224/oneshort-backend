@@ -10,3 +10,6 @@ OneShort-specific rules (docs/framework/07, docs/framework/12 §4.1). Report a f
 8. Secrets and personal data (cookies, session tokens, PINs, party passwords, Discord tokens, contact details) must not appear in logs, error responses or realtime event payloads.
 9. The client IP may only be derived by platform/httpx.ClientIP from HTTP.TrustedProxyHops; reading X-Forwarded-For or X-Real-IP anywhere else is a finding.
 10. SQL must come from sqlc-generated queries or constant strings; building SQL with fmt.Sprintf or string concatenation of request data is a finding.
+11. In-memory caches, fallback limiters, and replay-guard maps must enforce a bounded entry capacity and avoid per-request full-map O(N) scans under lock.
+12. Operations that modify, unlink, or merge authentication identities must verify active account bans inside the write transaction (revoking sessions and rejecting with ErrAccountBanned if banned).
+13. Background health checks, transaction/connection cleanup calls (Rollback/Close), and outbound HTTP clients must set explicit timeouts; HTTP clients carrying credentials must disable automatic redirects.

@@ -1,6 +1,6 @@
 # 用途：本機開發用，用 Docker 一次啟動 PostgreSQL 與 Redis。
-# 什麼時候會用到：在自己電腦開發或跑整合測試前。沒有 Docker 時改用 `make db-start`
-# （scripts/local-postgres.sh）。連線字串與 .env.example、測試預設值相同。
+# 什麼時候會用到：在自己電腦開發或跑整合測試前，可直接執行 `make db-start`／`make db-stop`。
+# 連線字串與 .env.example、測試預設值相同。
 #
 # 用法：docker compose -f deploy/compose.local.yaml up -d
 services:

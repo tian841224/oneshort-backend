@@ -188,7 +188,7 @@ PIN：先以伺服器端 pepper（`PIN_PEPPER`）計算 `HMAC-SHA256(pepper, pin
 
 挑出 `kind=GUEST`、`guest_expired_at IS NULL`、且所有 session 都已過期或撤銷的帳號，逐一在獨立交易內（訪客登出時則在登出交易內，對該帳號立即執行）：
 
-1. 鎖定訪客帳號與其尚未撤銷的 session（依 `accounts → sessions` 鎖順序，不用 `SKIP LOCKED`），確認沒有仍有效的 session，若有尚未撤銷的過期 session 則一併撤銷，避免與滑動延展產生寫入偏斜。
+1. 鎖定訪客帳號（`FOR UPDATE SKIP LOCKED`，避免排程阻塞線上交易）與其尚未撤銷的 session（`FOR UPDATE`，依 `accounts → sessions` 鎖順序且不跳鎖），確認沒有仍有效的 session，若有尚未撤銷的過期 session 則一併撤銷，避免與滑動延展產生寫入偏斜。
 2. 呼叫 `GuestLifecycleHook.OnGuestExpired(ctx, tx, accountID)`：
    - **party**：該訪客在每個進行中隊伍——是隊長 → 關閉隊伍（`close_reason=LEADER_EXPIRED`）；否則移出（`leave_reason=GUEST_EXPIRED`）。取消所有待審申請、移除快速隊伍訪客紀錄。發事件通知隊長與隊伍房間。
 3. 設 `guest_expired_at = now()`。

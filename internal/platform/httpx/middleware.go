@@ -167,11 +167,13 @@ func CORS(allowed []string, ew ErrorWriter) gin.HandlerFunc {
 		origin := c.GetHeader("Origin")
 		ok := origin != "" && slices.Contains(allowed, strings.TrimRight(origin, "/"))
 		h := c.Writer.Header()
+		if origin != "" {
+			h.Add("Vary", "Origin")
+		}
 		if ok {
 			h.Set("Access-Control-Allow-Origin", origin)
 			h.Set("Access-Control-Allow-Credentials", "true")
 			h.Set("Access-Control-Expose-Headers", "X-Request-ID, X-Oneshort-Session, Retry-After")
-			h.Add("Vary", "Origin")
 		}
 		if c.Request.Method == http.MethodOptions && c.GetHeader("Access-Control-Request-Method") != "" {
 			if !ok {

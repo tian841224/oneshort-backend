@@ -62,11 +62,22 @@ func (c *Container) RunWorker(ctx context.Context) error {
 	})
 	mux.Handle("GET /metrics", c.Metrics.Handler(c.Config.MetricsBearerToken))
 
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
 	var wg sync.WaitGroup
 	errs := make(chan error, 2)
 	wg.Add(2)
-	go func() { defer wg.Done(); errs <- s.Run(ctx) }()
-	go func() { defer wg.Done(); errs <- c.serve(ctx, mux, func() {}) }()
+	go func() {
+		defer wg.Done()
+		defer cancel()
+		errs <- s.Run(runCtx)
+	}()
+	go func() {
+		defer wg.Done()
+		defer cancel()
+		errs <- c.serve(runCtx, mux, func() {})
+	}()
 	wg.Wait()
 	close(errs)
 	return joinErrs(errs)
@@ -78,24 +89,45 @@ func (c *Container) RunAll(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
 	var wg sync.WaitGroup
 	errs := make(chan error, 2)
 	wg.Add(2)
-	go func() { defer wg.Done(); errs <- s.Run(ctx) }()
-	go func() { defer wg.Done(); errs <- c.RunAPI(ctx) }()
+	go func() {
+		defer wg.Done()
+		defer cancel()
+		errs <- s.Run(runCtx)
+	}()
+	go func() {
+		defer wg.Done()
+		defer cancel()
+		errs <- c.RunAPI(runCtx)
+	}()
 	wg.Wait()
 	close(errs)
 	return joinErrs(errs)
 }
 
-// watchPostgres 在 ctx 存活期間定期更新 postgres_available 指標（資料庫是否連得上）。
-func (c *Container) watchPostgres(ctx context.Context) {
-	go c.Metrics.WatchPostgres(ctx, observability.PostgresPingInterval, c.Pool.Ping)
-}
-
-// watchRedis 在 ctx 存活期間定期更新 redis_available 指標（Redis 是否連得上）。
-func (c *Container) watchRedis(ctx context.Context) {
-	go c.Metrics.WatchRedis(ctx, observability.RedisPingInterval, redisx.Ping(c.Redis))
+// startWatchers 在獨立的取消生命週期內定期更新資料庫與 Redis 可用性指標，
+// 回傳的 stop 函式會取消並等待兩個背景 goroutine 結束，避免與連線關閉競態。
+func (c *Container) startWatchers(ctx context.Context) func() {
+	watchCtx, cancel := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		c.Metrics.WatchPostgres(watchCtx, observability.PostgresPingInterval, c.Pool.Ping)
+	}()
+	go func() {
+		defer wg.Done()
+		c.Metrics.WatchRedis(watchCtx, observability.RedisPingInterval, redisx.Ping(c.Redis))
+	}()
+	return func() {
+		cancel()
+		wg.Wait()
+	}
 }
 
 func (c *Container) newScheduler() (*scheduler.Scheduler, error) {

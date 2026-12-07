@@ -270,7 +270,10 @@ func (m *Module) ConfirmAccountMerge(ctx context.Context, p principal.Principal,
 		}
 
 		if err := q.DeleteMergeIntentsForAccount(ctx, sourceAcc.ID); err != nil {
-			return fmt.Errorf("identity.ConfirmAccountMerge: 清除合併確認憑證失敗: %w", err)
+			return fmt.Errorf("identity.ConfirmAccountMerge: 清除來源帳號合併確認憑證失敗: %w", err)
+		}
+		if err := q.DeleteMergeIntentsForAccount(ctx, targetAcc.ID); err != nil {
+			return fmt.Errorf("identity.ConfirmAccountMerge: 清除目標帳號合併確認憑證失敗: %w", err)
 		}
 
 		sourceSessions, err := q.RevokeAllAccountSessions(ctx, sqlcgen.RevokeAllAccountSessionsParams{

@@ -13,10 +13,11 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// 交易的上限：每次最多 5 秒、最多嘗試 3 次。
+// 交易的上限：每次最多 5 秒、最多嘗試 3 次；回滾收尾最長等 5 秒。
 const (
-	TxTimeout     = 5 * time.Second
-	TxMaxAttempts = 3
+	TxTimeout         = 5 * time.Second
+	TxMaxAttempts     = 3
+	txRollbackTimeout = 5 * time.Second
 )
 
 // ErrNestedTx 表示在已經是交易中的 context 又呼叫 Run／RunReadOnly。
@@ -109,9 +110,12 @@ func (r *Runner) once(ctx context.Context, opts pgx.TxOptions, withHooks bool, f
 	if err != nil {
 		return fmt.Errorf("db: 開始交易失敗: %w", err)
 	}
+	committed := false
 	defer func() {
-		if err != nil {
-			_ = ptx.Rollback(context.WithoutCancel(ctx))
+		if !committed {
+			rbCtx, rbCancel := context.WithTimeout(context.WithoutCancel(ctx), txRollbackTimeout)
+			defer rbCancel()
+			_ = ptx.Rollback(rbCtx)
 		}
 	}()
 
@@ -137,6 +141,7 @@ func (r *Runner) once(ctx context.Context, opts pgx.TxOptions, withHooks bool, f
 	if err = ptx.Commit(ctx); err != nil {
 		return fmt.Errorf("db: 提交交易失敗: %w", err)
 	}
+	committed = true
 	return nil
 }
 

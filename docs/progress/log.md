@@ -483,3 +483,15 @@
 - **做了哪些小型決定（已寫進文件）**：
   - 2026-12-07 Tian 確認：`POST /dev/sessions` 支援不存在時自動建立測試帳號與設定 `is_admin`；`oneshort seed` 於 `local` 與 `demo` 皆建立管理員、一般會員與訪客三種身分（訪客僅首次建立時寫入 24 小時有效 session，取代原 `framework/10 §2.3` 不建管理員規範），並於 `deploy-demo.yml` 自動執行；`LoadSeed` 獨立於 `LoadDB`／`Load`，只驗證 `APP_ENV`、`DB_URL` 與 `PIN_PEPPER`。
 - **下一步**：檢視變更並開 1.9 的 PR（CI 驗證整合測試與 `-race`），之後進入 Phase 2 項目 2.1（`platform/outbox`）。
+
+
+## 2026-12-07 — 全專案 Code Review 補強（資安、交易、記憶體上限與規範同步）
+
+- **分支／PR**：`fix/code-review-hardening` → `develop`。
+- **完成**：
+  - 資安與交易：`UnlinkDiscord` 交易內補上封禁檢查並撤銷遭封禁帳號所有 session（附濫用整合測試）；`db.Runner.once` 改用 `committed` 旗標與 5 秒回滾逾時防止 panic 洩漏交易（附整合測試）；`httpx.Mount` 對 `AccessPublic && ByIP` 路由先限流再解析 session，並以有界 LRU `invalidSessionGuard` 防護隨機無效 cookie 洪水直打資料庫。
+  - 穩定性與工具鏈：`oauthStateGuard`、`ratelimit/memory`、`pinThrottle.mem` 補齊容量上限與節流清理；`RunWorker`／`RunAll` 連動取消與 `startWatchers` 關閉等待；`scheduler` 補齊 leader ping／close／finish 5 秒逾時與 `PrevFire` 零值保護；新增 `20261207034000_identity_merge_intents_indexes.sql`；`Makefile` 釘選 `sqlc@v1.31.1` 並修正 `db-start`/`db-stop`；`deploy/compose.yaml` 補 Redis `cap_drop: [ALL]` 與 healthcheck；強化 `scripts/archcheck` 的 SQL 大小寫／引號／區塊註解、import alias 與業務模組錯誤碼前綴檢查；修正 `GetMe` 快取清除、`ConfirmAccountMerge` 清理目標帳號憑證、`discord.HTTPClient` 禁自動 redirect 與 400 分類、`BindJSON` 中文型別訊息、`CORS` `Vary: Origin`、`catalogdata` `DisallowUnknownFields`、`deploy-demo.yml` curl 逾時。
+  - 規範同步：將重複出現的系統性問題沉澱至 `.github/security-review/custom-scan.txt`、`docs/framework/04`、`docs/framework/13`、`oneshort-architecture` skill，並同步 `docs/design/02` 的 `LockGuestForExpiry` 敘述。
+  - **不影響前端契約**：無新增或修改 API 路徑與欄位結構。
+- **測試結果**：`sqlc@v1.31.1 generate` 無差異、`go run ./scripts/archcheck`（`ok`）、`go vet -tags integration ./...`、`go test -count=1 ./...`、`go test -run=^$ -tags integration ./...` 與 `go build ./cmd/oneshort` 全數通過；需真實 PostgreSQL／Redis 的整合測試與 `-race` 由 CI 補跑驗證。
+- **下一步**：合併本 PR 後進入 Phase 2 項目 2.1（`platform/outbox`）。

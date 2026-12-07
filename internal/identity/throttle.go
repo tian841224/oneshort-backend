@@ -351,7 +351,7 @@ func (t *pinThrottle) resetSourceAccount(ctx context.Context, ipKey string, acco
 func (t *pinThrottle) memCheck(srcKey, srcAcctKey string, now time.Time) (time.Duration, string, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.sweepLocked(now)
+	t.sweepLocked(now, false)
 
 	src, srcAcct := t.memState(srcKey, now), t.memState(srcAcctKey, now)
 	return checkThrottleLock(&src, &srcAcct, now)
@@ -365,15 +365,29 @@ func (t *pinThrottle) memState(key string, now time.Time) throttleState {
 	return throttleState{}
 }
 
-// memPut 寫回記憶體狀態。呼叫端須持有 t.mu。
-func (t *pinThrottle) memPut(key string, st throttleState, window time.Duration) {
+const throttleMemMaxEntries = 100_000
+
+// memPut 寫回記憶體狀態，並在超過上限時先清過期項目、仍滿則淘汰舊項目（保留全站警戒 key）。呼叫端須持有 t.mu。
+func (t *pinThrottle) memPut(key string, st throttleState, window time.Duration, now time.Time) {
+	if _, exists := t.mem[key]; !exists && len(t.mem) >= throttleMemMaxEntries {
+		t.sweepLocked(now, true)
+		for k := range t.mem {
+			if len(t.mem) < throttleMemMaxEntries {
+				break
+			}
+			if k == throttleGlobalKey {
+				continue
+			}
+			delete(t.mem, k)
+		}
+	}
 	t.mem[key] = memThrottleEntry{state: st, expiresAt: entryExpiry(st, window)}
 }
 
 func (t *pinThrottle) memReserve(att pinAttempt, now time.Time) (pinAttempt, time.Duration, string, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.sweepLocked(now)
+	t.sweepLocked(now, false)
 
 	src, srcAcct := t.memState(att.srcKey, now), t.memState(att.srcAcctKey, now)
 	if wait, layer, locked := checkThrottleLock(&src, &srcAcct, now); locked {
@@ -387,8 +401,8 @@ func (t *pinThrottle) memReserve(att pinAttempt, now time.Time) (pinAttempt, tim
 
 	srcNext, srcLocked := recordLayerFailure(src, now, throttleSrcWindow, srcLimit, throttleSrcLock)
 	srcAcctNext, srcAcctLocked := recordLayerFailure(srcAcct, now, throttleSrcAcctWindow, srcAcctLimit, throttleSrcAcctLock)
-	t.memPut(att.srcKey, srcNext, throttleSrcWindow)
-	t.memPut(att.srcAcctKey, srcAcctNext, throttleSrcAcctWindow)
+	t.memPut(att.srcKey, srcNext, throttleSrcWindow, now)
+	t.memPut(att.srcAcctKey, srcAcctNext, throttleSrcAcctWindow, now)
 
 	att.srcLocked, att.srcAcctLocked = srcLocked, srcAcctLocked
 	att.srcWindow, att.srcAcctWindow = srcNext.windowStartedAt, srcAcctNext.windowStartedAt
@@ -409,7 +423,7 @@ func (t *pinThrottle) memRelease(att pinAttempt, now time.Time) {
 			delete(t.mem, key)
 			return
 		}
-		t.memPut(key, st, window)
+		t.memPut(key, st, window, now)
 	}
 	release(att.srcKey, throttleSrcWindow, att.srcLocked, att.srcWindow)
 	release(att.srcAcctKey, throttleSrcAcctWindow, att.srcAcctLocked, att.srcAcctWindow)
@@ -418,9 +432,9 @@ func (t *pinThrottle) memRelease(att pinAttempt, now time.Time) {
 func (t *pinThrottle) memRecordGlobal(now time.Time) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.sweepLocked(now)
+	t.sweepLocked(now, false)
 	next, entered := recordGlobalFailure(t.memState(throttleGlobalKey, now), now)
-	t.memPut(throttleGlobalKey, next, throttleGlobalWindow)
+	t.memPut(throttleGlobalKey, next, throttleGlobalWindow, now)
 	return entered
 }
 
@@ -432,8 +446,8 @@ func entryExpiry(st throttleState, window time.Duration) time.Time {
 	return exp
 }
 
-func (t *pinThrottle) sweepLocked(now time.Time) {
-	if !t.lastSweep.IsZero() && now.Sub(t.lastSweep) < throttleMemSweepInterval {
+func (t *pinThrottle) sweepLocked(now time.Time, force bool) {
+	if !force && !t.lastSweep.IsZero() && now.Sub(t.lastSweep) < throttleMemSweepInterval {
 		return
 	}
 	t.lastSweep = now

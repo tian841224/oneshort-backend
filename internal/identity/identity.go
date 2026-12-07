@@ -94,7 +94,7 @@ func New(d Deps) *Module {
 		pinPepper:        d.PINPepper,
 		discord:          d.Discord,
 		oauthState:       newOAuthStateCodec(d.DiscordClientSecret),
-		oauthStateGuard:  newOAuthStateGuard(d.Redis, d.Clock, d.OAuthStatePrefix),
+		oauthStateGuard:  newOAuthStateGuard(d.Redis, d.Clock, logger, d.OAuthStatePrefix),
 		sessions:         newSessionCache(sessionCacheCapacity, sessionCacheTTL),
 		trustedProxyHops: d.TrustedProxyHops,
 		allowDevSessions: d.AllowDevSessions,

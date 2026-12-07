@@ -12,6 +12,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -27,6 +28,9 @@ const (
 	oauthStateTTL           = 5 * time.Minute
 	defaultOAuthStatePrefix = "oauth_state_used:"
 	oauthStateHMACPurpose   = "oneshort:discord-oauth-state:v1"
+	oauthStateRedisTimeout  = 300 * time.Millisecond
+	oauthStateSweepInterval = time.Minute
+	oauthStateMaxEntries    = 10_000
 )
 
 type oauthStatePayload struct {
@@ -134,25 +138,29 @@ func (c oauthStateCodec) sign(encoded string) []byte {
 type oauthStateGuard struct {
 	redis  redis.Cmdable
 	clock  clock.Clock
+	logger *slog.Logger
 	prefix string
 
-	mu   sync.Mutex
-	used map[string]time.Time
+	mu        sync.Mutex
+	used      map[string]time.Time
+	lastSweep time.Time
 }
 
-func newOAuthStateGuard(rdb redis.Cmdable, clk clock.Clock, prefix string) *oauthStateGuard {
+func newOAuthStateGuard(rdb redis.Cmdable, clk clock.Clock, logger *slog.Logger, prefix string) *oauthStateGuard {
 	if prefix == "" {
 		prefix = defaultOAuthStatePrefix
 	}
 	return &oauthStateGuard{
 		redis:  rdb,
 		clock:  clk,
+		logger: logger,
 		prefix: prefix,
 		used:   make(map[string]time.Time),
 	}
 }
 
 // consume 標記 state 已使用；已被消費過時回傳 false，防止重複利用同一份 state 與 cookie。
+// 有 Redis 且可用時直接以 SetNX 記錄，不重複寫入本機 map；Redis 出錯時記警訊並退回本機防重放表。
 func (g *oauthStateGuard) consume(ctx context.Context, state string, expiresAt time.Time) bool {
 	now := g.clock.Now()
 	ttl := expiresAt.Sub(now)
@@ -160,14 +168,37 @@ func (g *oauthStateGuard) consume(ctx context.Context, state string, expiresAt t
 		return false
 	}
 	key := hex.EncodeToString(crypto.HashToken(state))
-	if !g.consumeLocal(key, now, expiresAt) {
+	if g.redis != nil {
+		rctx, cancel := context.WithTimeout(ctx, oauthStateRedisTimeout)
+		ok, err := g.redis.SetNX(rctx, g.prefix+key, "1", ttl).Result()
+		cancel()
+		if err == nil {
+			if !ok {
+				return false
+			}
+			// 檢查降級期間是否已在本機消費過同一 key
+			if g.seenLocal(key, now) {
+				return false
+			}
+			return true
+		}
+		if g.logger != nil {
+			g.logger.WarnContext(ctx, "OAuth state 防重放寫入 Redis 失敗，改用本機記憶體", slog.Any("error", err))
+		}
+	}
+	return g.consumeLocal(key, now, expiresAt)
+}
+
+func (g *oauthStateGuard) seenLocal(key string, now time.Time) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	exp, exists := g.used[key]
+	if !exists {
 		return false
 	}
-	if g.redis != nil {
-		ok, err := g.redis.SetNX(ctx, g.prefix+key, "1", ttl).Result()
-		if err == nil && !ok {
-			return false
-		}
+	if !now.Before(exp) {
+		delete(g.used, key)
+		return false
 	}
 	return true
 }
@@ -175,14 +206,31 @@ func (g *oauthStateGuard) consume(ctx context.Context, state string, expiresAt t
 func (g *oauthStateGuard) consumeLocal(key string, now, expiresAt time.Time) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	g.sweepLocked(now, false)
+	if exp, exists := g.used[key]; exists && now.Before(exp) {
+		return false
+	}
+	if len(g.used) >= oauthStateMaxEntries {
+		g.sweepLocked(now, true)
+		for k := range g.used {
+			if len(g.used) < oauthStateMaxEntries {
+				break
+			}
+			delete(g.used, k)
+		}
+	}
+	g.used[key] = expiresAt
+	return true
+}
+
+func (g *oauthStateGuard) sweepLocked(now time.Time, force bool) {
+	if !force && !g.lastSweep.IsZero() && now.Sub(g.lastSweep) < oauthStateSweepInterval {
+		return
+	}
+	g.lastSweep = now
 	for k, exp := range g.used {
 		if !now.Before(exp) {
 			delete(g.used, k)
 		}
 	}
-	if exp, exists := g.used[key]; exists && now.Before(exp) {
-		return false
-	}
-	g.used[key] = expiresAt
-	return true
 }

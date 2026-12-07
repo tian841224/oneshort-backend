@@ -68,7 +68,12 @@ func NewHTTPClient(cfg ClientConfig) *HTTPClient {
 	}
 	hc := cfg.HTTPClient
 	if hc == nil {
-		hc = &http.Client{Timeout: defaultHTTPTimeout}
+		hc = &http.Client{
+			Timeout: defaultHTTPTimeout,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		}
 	}
 	return &HTTPClient{
 		clientID:     cfg.ClientID,
@@ -142,7 +147,13 @@ func (c *HTTPClient) exchangeToken(ctx context.Context, code, codeVerifier strin
 		return "", fmt.Errorf("%w: 讀取 token 回應失敗", ErrUnavailable)
 	}
 	if resp.StatusCode == http.StatusBadRequest {
-		return "", ErrInvalidGrant
+		var oauthErr struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(body, &oauthErr) == nil && (oauthErr.Error == "" || oauthErr.Error == "invalid_grant") {
+			return "", ErrInvalidGrant
+		}
+		return "", fmt.Errorf("%w: token 端點回傳 400（非 invalid_grant）", ErrUnavailable)
 	}
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("%w: token 回應狀態碼異常 %d", ErrUnavailable, resp.StatusCode)

@@ -179,3 +179,23 @@ func TestMigrator_DownAndUpAgain(t *testing.T) {
 	require.NoError(t, m.Up(ctx))
 	require.NoError(t, m.CheckUpToDate(ctx))
 }
+
+func TestRunner_RollbackOnPanic(t *testing.T) {
+	pool := testkit.NewDB(t)
+	ctx := context.Background()
+	_, err := pool.Exec(ctx, `CREATE TABLE platform.tx_panic_probe (id int CONSTRAINT tx_panic_probe_pk PRIMARY KEY)`)
+	require.NoError(t, err)
+
+	r := db.NewRunner(pool, db.Hooks{})
+	require.Panics(t, func() {
+		_ = r.Run(ctx, func(ctx context.Context, tx db.Tx) error {
+			_, err := tx.Exec(ctx, `INSERT INTO platform.tx_panic_probe VALUES (1)`)
+			require.NoError(t, err)
+			panic("boom")
+		})
+	})
+
+	var count int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM platform.tx_panic_probe`).Scan(&count))
+	require.Zero(t, count, "交易回呼發生 panic 時必須立即回滾")
+}

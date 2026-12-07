@@ -72,7 +72,7 @@ func TestOAuthStateCodec_RejectsTamperMismatchAndExpiry(t *testing.T) {
 
 func TestOAuthStateGuard_RejectsReplay(t *testing.T) {
 	clk := testkit.NewClock()
-	guard := newOAuthStateGuard(nil, clk, "")
+	guard := newOAuthStateGuard(nil, clk, nil, "")
 	exp := clk.Now().Add(oauthStateTTL)
 
 	require.True(t, guard.consume(t.Context(), "state-1", exp))

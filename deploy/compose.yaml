@@ -29,6 +29,13 @@ services:
     read_only: true
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
 
   # 更新資料庫結構，跑完即結束
   migrate:
@@ -58,4 +65,4 @@ services:
       seed-catalog:
         condition: service_completed_successfully
       redis:
-        condition: service_started
+        condition: service_healthy

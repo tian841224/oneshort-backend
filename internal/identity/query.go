@@ -47,6 +47,7 @@ func (m *Module) GetMe(ctx context.Context, p principal.Principal) (Me, error) {
 	}
 	row, err := sqlcgen.New(m.pool).FindMe(ctx, sqlcgen.FindMeParams{SessionID: p.SessionID, Now: m.clock.Now()})
 	if db.IsNoRows(err) {
+		m.ForgetSession(p.SessionID)
 		return Me{}, apperr.ErrSessionRequired
 	}
 	if err != nil {

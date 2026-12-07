@@ -18,8 +18,11 @@ import (
 // schemas 是各模組擁有的 PostgreSQL schema（加上 platform）。
 var schemas = []string{"identity", "catalog", "party", "guild", "guide", "messaging", "moderation", "stats", "platform"}
 
-// schemaRef 找出 SQL 中的「schema.資料表」參照。
-var schemaRef = regexp.MustCompile(`\b(` + strings.Join(schemas, "|") + `)\.([a-z_][a-z0-9_]*)`)
+// schemaRef 找出 SQL 中的「schema.資料表」參照（不區分大小寫、允許選用雙引號識別字）。
+var (
+	schemaRef       = regexp.MustCompile(`(?i)(?:^|[^a-z0-9_"])"?(` + strings.Join(schemas, "|") + `)"?\."?([a-z_][a-z0-9_]*)"?`)
+	sqlBlockComment = regexp.MustCompile(`(?s)/\*.*?\*/`)
+)
 
 // checkSQLSchemas 檢查 db/queries/<模組>/*.sql 只能透過 *_v view 讀其他模組的 schema。
 func checkSQLSchemas(root string) ([]string, error) {
@@ -51,15 +54,18 @@ func checkSQLSchemas(root string) ([]string, error) {
 func sqlSchemaViolations(module, file, sql string) []string {
 	var v []string
 	for _, m := range schemaRef.FindAllStringSubmatch(sql, -1) {
-		if m[1] != module && !strings.HasSuffix(m[2], "_v") {
-			v = append(v, fmt.Sprintf("db/queries/%s/%s 參照了 %s.%s：讀取其他模組資料只能透過公開的 *_v view", module, file, m[1], m[2]))
+		schema := strings.ToLower(m[1])
+		name := strings.ToLower(m[2])
+		if schema != module && !strings.HasSuffix(name, "_v") {
+			v = append(v, fmt.Sprintf("db/queries/%s/%s 參照了 %s.%s：讀取其他模組資料只能透過公開的 *_v view", module, file, schema, name))
 		}
 	}
 	return v
 }
 
-// stripSQLComments 去掉 SQL 的 -- 註解，避免註解中的文字被誤判。
+// stripSQLComments 去掉 SQL 的 /* ... */ 區塊註解與 -- 單行註解，避免註解中的文字被誤判。
 func stripSQLComments(s string) string {
+	s = sqlBlockComment.ReplaceAllString(s, " ")
 	var b strings.Builder
 	for _, line := range strings.Split(s, "\n") {
 		if i := strings.Index(line, "--"); i >= 0 {
@@ -133,11 +139,29 @@ func checkErrorCodes(root string) ([]string, error) {
 }
 
 // errorConstructors 從語法樹找出實際呼叫 apperr.<Kind>(...) 的次數，以及第一個參數是字串常值時的錯誤碼。
-// 註解與字串內容裡的範例不算，避免把說明文字當成宣告。
+// 支援 import alias，註解與字串內容裡的範例不算，避免把說明文字當成宣告。
 func errorConstructors(name string, src []byte) (calls int, codes []string, err error) {
 	f, err := parser.ParseFile(token.NewFileSet(), name, src, parser.SkipObjectResolution)
 	if err != nil {
 		return 0, nil, err
+	}
+	apperrNames := map[string]bool{}
+	for _, imp := range f.Imports {
+		p, err := strconv.Unquote(imp.Path.Value)
+		if err != nil {
+			continue
+		}
+		if strings.HasSuffix(p, "/internal/platform/apperr") {
+			if imp.Name != nil && imp.Name.Name != "" && imp.Name.Name != "_" && imp.Name.Name != "." {
+				apperrNames[imp.Name.Name] = true
+			} else {
+				apperrNames["apperr"] = true
+			}
+		}
+	}
+	if len(apperrNames) == 0 {
+		// 保留對未匯入路徑的簡短片段測試相容（例如無 import 的單元測試輸入）
+		apperrNames["apperr"] = true
 	}
 	ast.Inspect(f, func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)
@@ -148,7 +172,7 @@ func errorConstructors(name string, src []byte) (calls int, codes []string, err 
 		if !ok || !errorCtors[sel.Sel.Name] {
 			return true
 		}
-		if pkg, ok := sel.X.(*ast.Ident); !ok || pkg.Name != "apperr" {
+		if pkg, ok := sel.X.(*ast.Ident); !ok || !apperrNames[pkg.Name] {
 			return true
 		}
 		calls++
@@ -244,12 +268,20 @@ func checkGinFiles(root string) ([]string, error) {
 	return v, nil
 }
 
-// errorCodeViolations 檢查 Go 中的錯誤碼格式是否為 <SCOPE>_<REASON>。
+// errorCodeViolations 檢查 Go 中的錯誤碼格式是否為 <SCOPE>_<REASON>，
+// 以及業務模組宣告的錯誤碼前綴是否與所屬模組一致。
 func errorCodeViolations(inGo map[string]string) []string {
 	var v []string
 	for code, file := range inGo {
 		if !codeShape.MatchString(code) {
 			v = append(v, fmt.Sprintf("%s: 錯誤碼 %s 必須符合 <SCOPE>_<REASON> 格式", file, code))
+			continue
+		}
+		if mod := errorModule(file); mod != "" {
+			wantPrefix := strings.ToUpper(mod) + "_"
+			if !strings.HasPrefix(code, wantPrefix) {
+				v = append(v, fmt.Sprintf("%s: 業務模組 %s 宣告的錯誤碼 %s 必須以 %s 開頭", file, mod, code, wantPrefix))
+			}
 		}
 	}
 	return v

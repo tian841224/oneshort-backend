@@ -136,7 +136,7 @@ func TestBind_ValidatesQueryAndBody(t *testing.T) {
 	cases := []struct{ name, body, field, wantMsg string }{
 		{"too long (characters, not bytes)", `{"name":"四個字元"}`, "name", "長度不能超過 3 個字元"},
 		{"missing", `{}`, "name", "此欄位為必填"},
-		{"wrong type", `{"name":1}`, "name", "欄位型別必須為 string"},
+		{"wrong type", `{"name":1}`, "name", "欄位型別必須為字串"},
 		{"malformed", `{"name":`, "body", "請求內容不完整"},
 	}
 	for _, tc := range cases {
