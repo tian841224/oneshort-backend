@@ -3,6 +3,7 @@ doc_type: module
 covers:
   - internal/platform/realtime/
   - internal/platform/outbox/
+  - internal/messaging/
   - internal/app/
 ---
 
@@ -128,23 +129,33 @@ worker（leader）的 outbox 派送者：
 
 ## 3. 通知
 
-- 表：`messaging.notifications(id, account_id, type, data jsonb, read_at, created_at)`、`messaging.notification_preferences(account_id, party_invites, application_status, discord_dm, marketing)`。
-- `messaging.Notify(ctx, tx, []Notification)`：在呼叫者交易內**先查偏好再寫入**（C9）。寫入後同交易 enqueue `notification.created` 到 `account:{id}`。
-- 哪些事件會成為個人通知：沿用[附錄](#附錄通知聊天與即時更新業務規則) §5 中「留存為通知」的情境。
+- 表：
+  - `messaging.notifications(id, account_id, type, data jsonb, actor_character_id, read_at, created_at)`：`actor_character_id`（可為 NULL，外鍵 `identity.characters(id) ON DELETE SET NULL`）記錄觸發通知的角色；索引 `(account_id, created_at DESC, id DESC)`、未讀部分索引 `(account_id) WHERE read_at IS NULL`、清理索引 `(created_at)`、`actor_character_id` 部分索引 `WHERE actor_character_id IS NOT NULL`。
+  - `messaging.notification_preferences(account_id, party_invites, application_status, discord_dm, marketing, updated_at)`：沒有資料列時回傳系統預設值（`party_invites: true`、`application_status: true`、`discord_dm: false`、`marketing: false`），GET 查詢不寫入資料庫。
+- `messaging.Notify(ctx, tx, []Notification)`：在呼叫者交易內**先查偏好再寫入**（C9）。全部被偏好過濾時不寫入資料表也不寫 outbox；有留存通知且帶 `ActorCharacterID` 時同交易批次查詢 `identity.character_profiles_v`，寫入後同交易 enqueue `notification.created` 到 `account:{id}`。
+- 讀取與單筆標記已讀時 `LEFT JOIN identity.character_profiles_v`，回傳最新角色顯示資料 `actor: {id, code, name, job_class_id, level} | null`。
+- 哪些事件會成為個人通知：沿用[附錄](#附錄通知聊天與即時更新業務規則) §5 中「留存為通知」的情境，正式類型名統一為單點 `<聚合>.<過去式動作>`（隊伍關閉統一為 `party.closed`，細節置於 `data.close_reason`／`data.stage`）。
 - **通知類型與偏好的對照**（已確認 Q18）。偏好只決定「要不要寫入通知列表」，隊伍房間的即時事件照常送：
 
-  | 偏好欄位 | 控制的通知（收件者） |
-  |---|---|
-  | `application_status` | 我的申請被接受、被拒絕、被自動取消（申請者）；我的公會加入申請被核准或拒絕（申請者，已確認 Q25，刻意變更 C45） |
-  | `party_invites` | 我的隊伍有新申請、有人加入、有人離隊（隊長） |
-  | 不可關閉 | 被踢出、隊伍解散、隊伍過期、閒置自動關閉、閒置提醒、隊伍狀態變更（滿員開打等） |
-  | `discord_dm`、`marketing` | 目前沒有對應功能，只儲存 |
+  | 偏好欄位 | 預設 | 控制的通知類型（收件者） |
+  |---|---|---|
+  | `application_status` | `true` | `party.application_accepted`、`party.application_rejected`、`party.application_auto_cancelled`（申請者）；`guild.join_request_reviewed`（公會申請者，已確認 Q25，刻意變更 C45） |
+  | `party_invites` | `true` | `party.application_created`、`party.member_joined`、`party.member_left`（隊長） |
+  | 不可關閉 | — | `party.member_kicked`、`party.status_changed`、`party.closed`、`party.idle_warning` |
+  | `discord_dm`、`marketing` | `false` | 目前沒有對應功能，只儲存 |
 
-  兩個可關閉的偏好預設都是開啟。新增通知類型時要在這張表登記屬於哪一列。
+  新增通知類型時必須在 `messaging` 註冊表與這張表登記屬於哪一列。
 - **儲存位置（已確認）**：會員與訪客的通知全部存 PostgreSQL。評估過改放 Redis：寫入只快不到 1 毫秒，但只能在 commit 後寫（會因當機漏通知、需補償機制），且 Redis 會變成不能清空，違反 ADR-DRAFT-01，因此不採用。
 - 訪客的通知隨訪客帳號清除一起刪除。
-- **保留期限（已確認，刻意變更 C30）**：每則通知建立後保留 7 天，不論已讀與否，由 `messaging.notification-retention` 工作每小時刪除到期資料。索引 `(created_at)` 支撐刪除。
-- 列表 keyset 分頁；未讀數（部分索引 `(account_id) WHERE read_at IS NULL`）、標記已讀、全部已讀、刪除、刪除所有已讀，行為依本文件定義。
+- **保留期限（已確認，刻意變更 C30）**：每則通知建立後保留 7 天，不論已讀與否，由 `messaging.notification-retention` 工作每小時分批刪除到期資料。索引 `(created_at)` 支撐刪除。
+- API 行為細節：
+  - `GET /me/notifications`：keyset 分頁（`platform/page`，`?limit=&cursor=`，預設 20、上限 100）。
+  - `GET /me/notifications/unread-count`：回傳 `{"unread_count": <int>}`。
+  - `PATCH /me/notifications/{notificationId}`：只接受 `{"read": true}`（`false` 回 400），重複呼叫保留原 `read_at`，回傳更新後的通知物件；找不到或屬他人回 `404 MESSAGING_NOTIFICATION_NOT_FOUND`。
+  - `PATCH /me/notifications`：只接受 `{"read": true}`，回傳 `{"updated_count": <int>}`。
+  - `DELETE /me/notifications/{notificationId}`：成功回 `204`；找不到或屬他人回 `404 MESSAGING_NOTIFICATION_NOT_FOUND`。
+  - `DELETE /me/notifications?status=read`：必帶 `status=read`（缺省回 400 `REQUEST_VALIDATION_FAILED`，非 `read` 回 400 `MESSAGING_NOTIFICATION_STATUS_INVALID`），成功回 `204`。
+  - `PUT /me/notification-preferences`：4 個布林欄位必填整包覆寫，回傳更新後的偏好物件。
 
 ## 4. 聊天
 
@@ -158,13 +169,13 @@ worker（leader）的 outbox 派送者：
 - 讀取歷史仍走 HTTP `GET /parties/{id}/messages`、`/lobby/messages`、`/guilds/{id}/messages`（重連、resync 後補資料用）。
 - 權限：隊伍聊天 → `party.GetMemberCapabilities`；公會聊天 → 公會會員；大廳 → 任何有 session 的人（訪客必須先建立訪客 session）。
 - 保留：隊伍與大廳最近 100 則、最多 24 小時；公會最近 100 則、最多 30 天。查詢以條件取最近 100 則；`messaging.chat-retention` 工作每 10 分鐘刪除過期訊息。
-- 隊伍關閉時，party 在同一交易內呼叫 `messaging.DeletePartyChat`（沿用舊行為）。
+- 隊伍關閉時，party 在同一交易內呼叫 `messaging.DeletePartyChat`。
 - 公開 view `messaging.party_chat_activity_v(party_id, created_at)`：隊伍聊天訊息的時間，給 party 的閒置掃描判斷「聊天也算活動」（design/03 §3）。由索引 `(channel_type, channel_id, created_at DESC)` 支撐，這個索引本來就用於讀取最近 100 則。發聊天時不呼叫 party、不寫隊伍資料。
 - 限流：每帳號每頻道類型，類別與數值見 [framework/07 §6](../framework/07-security.md#6-限流platformratelimit)（大廳 `chat_lobby`、隊伍 `chat_party`、公會 `chat_guild`）。
 - 內容（已確認）：
   - **隊伍、大廳**：純文字，存 `body`，原樣儲存、前端以文字渲染；上限 2000 Unicode 字元。
   - **公會**：允許 HTML，存 `body_html`；寫入時以 `platform/sanitize` 的公會 HTML 白名單清洗（與公會公告同一份 policy），清洗後沒有可見文字視為驗證失敗。前端以 HTML 渲染。
-  - **公會長度**（已確認 Q19，刻意變更 C33）：以清洗後**看得到的文字**計，上限 10000 字元；另外清洗後的 HTML 全長上限 20000 字元，防止用大量標籤塞爆。
+  - **公會長度**（已確認 Q19，C33）：以清洗後**看得到的文字**計，上限 10000 字元；另外清洗後的 HTML 全長上限 20000 字元，防止用大量標籤塞爆。
   - 資料庫約束：`channel_type='GUILD'` 時 `body_html` 必填、`body` 為空；其他頻道相反。
   - `chat.send`：隊伍、大廳房間送 `body`；公會房間送 `body_html`；送錯欄位回 `REQUEST_VALIDATION_FAILED`。`chat.message_created` 事件依頻道帶 `body` 或 `body_html`。
 
@@ -180,6 +191,7 @@ worker（leader）的 outbox 派送者：
 |---|---|---|
 | `system.online_count` | `broadcast` | `{ online_count }`（目前在線連線數） |
 | `character.updated` | `account:{id}` | `{ character_id, code, name, job_class_id, level, is_active }`（`code` 訪客為 `null`；供前端直接更新角色顯示） |
+| `notification.created` | `account:{id}` | `{ notification_id, type, data, actor, created_at }`（`actor` 為 `{ id, code, name, job_class_id, level } \| null`） |
 
 ## 6. messaging 對其他模組的公開介面（`internal/messaging` 根套件）
 
@@ -195,8 +207,6 @@ messaging 也實作 `identity.MergeParticipant`（通知依帳號搬移、聊天
 ## 附錄：通知、聊天與即時更新業務規則
 
 > 本附錄定義個人通知、聊天（大廳、隊伍、公會）與即時更新的接收對象及留存規則。傳遞格式與房間命名依本文和 design/08 定義。
-> 標記「⚠ 待確認」的條目，是難以判斷屬於業務規則還是舊實作副作用的內容。
-> 本附錄內的「§N」指本附錄的第 N 節。
 
 ### 1. 個人通知
 
@@ -262,29 +272,29 @@ messaging 也實作 `identity.MergeParticipant`（通知依帳號搬移、聊天
 
 #### 5.1 隊伍
 
-| 情境（舊事件名） | 收件對象 | 留存為通知 | 更新公開／公會列表 |
+| 情境 | 收件對象 | 留存為通知 | 更新公開／公會列表 |
 |---|---|---|---|
-| 建立隊伍（`party.created`） | 隊伍、隊長；公會隊伍另含公會 | | ✓ |
-| 隊伍內容變更（`party.updated`） | 隊伍、隊長（快速隊伍為參與者） | | ✓ |
-| 收到申請（`party.application_created`） | 隊長（快速隊伍為房主）、隊伍 | ✓ | |
-| 申請被接受（`party.application_accepted`） | 申請人、隊伍 | ✓ | ✓ |
-| 申請被拒絕（`party.application_rejected`） | 申請人 | ✓ | |
-| 申請被自動取消（`party.application_auto_cancelled`） | 申請人 | ✓ | |
-| 申請人取消申請（`party.application_cancelled`） | 隊長（快速隊伍為房主） | | |
-| 成員加入（`party.member_joined`） | 隊伍、隊長 | ✓ | ✓ |
-| 成員離開或被移出（`party.member_left`） | 隊伍、隊長 | ✓ | ✓ |
-| 被踢（`party.member_kicked`） | 被踢者 | ✓ | ✓ |
-| 狀態變更（`party.status_changed`） | 隊伍、相關成員；額滿時含剛被接受的申請人 | ✓ | ✓ |
-| 解散（`party.disbanded`） | 隊伍、成員 | ✓ | ✓ |
-| 閒置關閉（`party.expired`） | 隊伍、成員 | ✓ | |
-| 閒置提醒（`party.idle_warning`） | 隊伍、隊長、成員（快速隊伍只給房主）；分「第一次」與「最後（5 分鐘後關閉）」 | ✓ | |
-| 閒置確認提示（`party.auto_closed_leader_check`／`party.auto_closed_member_check`） | 隊長／成員 | ✓ | |
-| 攻略小工具狀態更新（`party.guide_state.updated`） | 隊伍 | | |
-| 隊伍聊天（`chat`） | 隊伍（快速隊伍另推給參與者） | | |
+| 建立隊伍 | 隊伍、隊長；公會隊伍另含公會 | | ✓ |
+| 隊伍內容變更 | 隊伍、隊長（快速隊伍為參與者） | | ✓ |
+| 收到申請 | 隊長（快速隊伍為房主）、隊伍 | ✓ | |
+| 申請被接受 | 申請人、隊伍 | ✓ | ✓ |
+| 申請被拒絕 | 申請人 | ✓ | |
+| 申請被自動取消 | 申請人 | ✓ | |
+| 申請人取消申請 | 隊長（快速隊伍為房主） | | |
+| 成員加入 | 隊伍、隊長 | ✓ | ✓ |
+| 成員離開或被移出 | 隊伍、隊長 | ✓ | ✓ |
+| 被踢 | 被踢者 | ✓ | ✓ |
+| 狀態變更 | 隊伍、相關成員；額滿時含剛被接受的申請人 | ✓ | ✓ |
+| 解散 | 隊伍、成員 | ✓ | ✓ |
+| 閒置關閉 | 隊伍、成員 | ✓ | |
+| 閒置提醒 | 隊伍、隊長、成員（快速隊伍只給房主）；分「第一次」與「最後（5 分鐘後關閉）」 | ✓ | |
+| 閒置確認提示 | 隊長／成員 | ✓ | |
+| 攻略小工具狀態更新 | 隊伍 | | |
+| 隊伍聊天 | 隊伍（快速隊伍另推給參與者） | | |
 
 #### 5.2 公會
 
-| 情境（舊事件名） | 收件對象 | 留存為通知 |
+| 情境 | 收件對象 | 留存為通知 |
 |---|---|---|
 | 公會建立／更新（`guild.created`／`guild.updated`） | 公會 | |
 | 公會解散（`guild.disbanded`） | 公會、所有成員 | |
@@ -299,7 +309,7 @@ messaging 也實作 `identity.MergeParticipant`（通知依帳號搬移、聊天
 
 #### 5.3 系統
 
-| 情境（舊事件名） | 收件對象 |
+| 情境 | 收件對象 |
 |---|---|
 | 在線人數（`system.online_count`） | 所有連線 |
 | 跑馬燈更新（`system.notice.updated`） | 所有連線 |

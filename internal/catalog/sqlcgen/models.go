@@ -132,6 +132,25 @@ type IdentitySession struct {
 	Ip                 *netip.Addr
 }
 
+type MessagingNotification struct {
+	ID               uuid.UUID
+	AccountID        uuid.UUID
+	Type             string
+	Data             []byte
+	ActorCharacterID *uuid.UUID
+	ReadAt           *time.Time
+	CreatedAt        time.Time
+}
+
+type MessagingNotificationPreference struct {
+	AccountID         uuid.UUID
+	PartyInvites      bool
+	ApplicationStatus bool
+	DiscordDm         bool
+	Marketing         bool
+	UpdatedAt         time.Time
+}
+
 type PlatformJobRun struct {
 	Job          string
 	ScheduledFor time.Time

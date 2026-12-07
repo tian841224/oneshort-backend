@@ -57,11 +57,12 @@
 | 即時事件契約與反射驗證（2.3） | `internal/events/events.go`、`events_test.go` | `events.All` 集中登記事件類型與 struct，測試檢查事件名與 `snake_case` JSON tag |
 | 交易內寫入業務即時事件（2.3） | `internal/identity/events.go` | 在寫入交易內呼叫 `outbox.Enqueue` 送出 `character.updated` 到 `account:{id}` |
 | Redis ZSET 在線追蹤、降級查詢與去重廣播（2.3） | `internal/stats/stats.go`、`http.go`、`jobs.go`、`stats_integration_test.go` | 實作 `realtime.PresenceTracker`、`GET /stats/online` 異常降級回 `0` 與每 10 秒去重廣播 `system.online_count` |
+| keyset 分頁解析與結果組裝（2.4） | `internal/platform/page/page.go`、`page_test.go` | `NewRequest` 驗 `limit`（1–100）與 `cursor`（含 `Validator` 與防多餘內容），`Build` 裁切並將 `nil` 正規化為空陣列 |
+| 個人通知與通知偏好扁平模組（2.4） | `internal/messaging/notification.go`、`query.go`、`http.go`、`cleanup.go`、`jobs.go`、`db/queries/messaging/notifications.sql` | 跨模組 `Notify` 依偏好寫入並入 `outbox`、`LEFT JOIN character_profiles_v` 讀時取角色、keyset 分頁、每小時 7 天保留清除 |
 
 ## 待補（由指定的 roadmap 項目提供，完成後補進上表）
 
 | 模式 | 由哪個項目提供 |
 |---|---|
 | 有不變量的聚合（不匯出欄位、`Rehydrate`、`Snapshot`、`PullEvents`；依 framework/03 §1.1 判斷是否拆 `domain/`） | 第一個有狀態轉換的複雜聚合（預計 Phase 3 `party`） |
-| keyset 分頁（`page.Request` / `page.Build`） | Phase 2 項目 2.4（通知列表） |
 | 帶 `db.Tx` 的跨模組 `Lock…` 方法 | 第一個呼叫端出現時（`identity.LockCharacterForAction`） |
