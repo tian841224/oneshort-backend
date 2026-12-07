@@ -1,6 +1,6 @@
 # Roadmap — 開發順序
 
-**目前狀態（2026-12-07）**：Phase 0 除 0.9 Demo 的剩餘驗證外都已完成（0.4 catalog 與 0.7 於 2026-12-03 完成）；Phase 1（1.1–1.9）已全部完成；Phase 2 項目 2.1（`platform/outbox`）、2.2（`platform/realtime`）、2.3（stats 最小版與 `internal/events`、`character.updated`）已完成，下一步是 2.4（messaging 通知 + `platform/page`）。舊的 Phase 0 程式碼可從 commit `07b7012`（已關閉的 PR #1）取回，只供參考。
+**目前狀態（2026-12-07）**：Phase 0 除 0.9 Demo 的剩餘驗證外都已完成（0.4 catalog 與 0.7 於 2026-12-03 完成）；Phase 1（1.1–1.9）已全部完成；Phase 2 項目 2.1（`platform/outbox`）、2.2（`platform/realtime`）、2.3（stats 最小版與 `internal/events`、`character.updated`）已完成，下一步是 2.4（messaging 通知 + `platform/page`）。
 
 ## 使用規則
 
@@ -18,7 +18,7 @@
 - [x] 0.1 專案骨架與工具鏈：Go 1.27.4、Gin v1.12.0（HTTP 層手寫，2026-12-02 改掉原本的 oapi-codegen，見 ADR-DRAFT-12）、sqlc v1.31.1（鎖在 `tools/go.mod`）、golangci-lint v2.15.0、redocly 2.78.0（2026-12-03 依 [ADR-DRAFT-13](adr/ADR-DRAFT-13-code-first-contract-export.md) 移除）
 - [x] 0.2 platform：`apperr`、`config`、`clock`、`principal`、`db`（交易、遷移）、`httpx`（Gin 中介層、路由與存取等級、請求綁定、錯誤、健康檢查）、`observability`、`scheduler`、`page`（2026-12-03 依 YAGNI 移除，改於 2.4 建立）；`kernel/opt`
 - [x] 0.3 `internal/testkit`：模板資料庫、Clock、`RequireCode`、`RunConcurrently`、`RequireMatchesContract`、`RequireRoutesMatchDoc`（後兩項於 2026-12-03 依 [ADR-DRAFT-13](adr/ADR-DRAFT-13-code-first-contract-export.md) 移除）
-- [x] 0.4 catalog 參考模組：六個子套件（2026-12-04 依 [ADR-DRAFT-14](adr/ADR-DRAFT-14-flat-go-modules.md) 改為扁平套件）、seed 寫入用例、整合與 HTTP 測試；`db/catalog/*.json` 依 [docs/catalog/](catalog/README.md) 的清單與編號規則產生（舊 commit `07b7012` 的 json 只用來對照舊 id）
+- [x] 0.4 catalog 參考模組：六個子套件（2026-12-04 依 [ADR-DRAFT-14](adr/ADR-DRAFT-14-flat-go-modules.md) 改為扁平套件）、seed 寫入用例、整合與 HTTP 測試；`db/catalog/*.json` 依 [docs/catalog/](catalog/README.md) 的清單與編號規則產生
 - [x] 0.5 品質關卡：golangci-lint、`scripts/archcheck`、redocly 規則（2026-12-03 移除）、GitHub Actions CI
 - [x] 0.6 部署：Dockerfile、`deploy/compose.yaml`、`deploy/compose.local.yaml`、`scripts/local-postgres.sh`
 - [x] 0.7 對齊 2026-12-02 的決定（0.1–0.6 實作時一併做到）：catalog 由 `app/ports` 存取資料（app 不 import store）、正式 compose 連 Supabase（不含 PostgreSQL 容器）、測試分兩層（[framework/08](framework/08-testing-and-quality.md)）。已完成：compose 連 Supabase、測試分兩層、archcheck 的 `app/ports` 規則、catalog 的 `app/ports`（隨 0.4）。2026-12-04 起 `app/ports` 由 [ADR-DRAFT-14](adr/ADR-DRAFT-14-flat-go-modules.md) 取代：catalog 改為扁平套件、用例直接以真資料庫整合測試驗證
@@ -144,7 +144,7 @@
 - [ ] 5.2 加入、入會申請、成員、職務、轉讓；補齊 `party` 的 `scope=GUILD`（建立、授權呼叫 `guild.LockMemberRole`、`GET /parties?guild_id=` 列表模式）；離會時從所有未關閉的公會隊伍移出（design/03 §5）
 - [ ] 5.3 公告、公會聊天（`body_html`）
 - [ ] 5.4 `kernel/gamecalendar`（補齊週期與 336 時段；`Location` 已於 1.8 建立）；偏好、每週確認、BOSS 設定
-- [ ] 5.5 配對演算法：從舊系統匯出黃金測試資料，新實作輸出必須完全一致
+- [ ] 5.5 配對演算法：建立黃金測試資料，新實作輸出固定且符合本專案規則
 - [ ] 5.6 配對紀錄：草案、生成（`party.CreateGuildParties`，屬性見 design/03 §5）、`guild.weekly-match`、行事曆；`oneshort seed` 補示範公會
 
 **完成標準**：配對黃金測試全數一致；草案生成的並發測試通過。
@@ -164,17 +164,16 @@
 
 ---
 
-## Phase 7 — 切換準備
+## Phase 7 — 正式上線準備
 
 **需先確認**：無（Q17、Q22 已確認）。
-**先讀**：[design/08](design/08-intentional-changes-and-migration.md)。
+**先讀**：[design/08](design/08-confirmed-decisions.md)。
 
 - [ ] 7.1 會員對會員的帳號合併收尾（補齊 `party`、`guild`、`messaging`、`moderation` 的 `MergeBlockers`／`MergeAccounts` 與 `moderation` 的 `MergeGuest`，公會會員資格依 design/04 搬移）
-- [ ] 7.2 `oneshort import-legacy`：保留舊 UUID、純文字欄位反跳脫、Redis 執行中資料不搬
 - [ ] 7.3 監控：依 [framework/11](framework/11-observability.md) 實作監控標籤 `env`（取自 `APP_ENV`）、`postgres_available`、OTLP 追蹤與 log；Grafana Cloud 總覽儀表板、Synthetic Monitoring、Telegram 告警規則
-- [ ] 7.4 前端全面切到 `/api/v3`：確認「前端並行」各項都已完成，移除舊 API 呼叫
+- [ ] 7.4 前端全面切到 `/api/v3`：確認「前端並行」各項都已完成，移除未使用的 API 呼叫
 - [ ] 7.5 壓力測試（建隊、申請、審核、聊天的峰值 ×2）
-- [ ] 7.6 切換演練（design/08 §3）：在尚未開放的正式環境以匯入資料演練，完成後清空
+- [ ] 7.6 部署與回滾演練：在尚未開放的正式環境以種子資料驗證完整流程，演練後清空資料
 - [ ] 7.7 Demo 環境完整部署（0.9 已建立基本環境）：Vercel + Render 免費 Web Service + Supabase 免費專案 + Render Key Value（[framework/10 §2](framework/10-deployment-environments.md#2-demo-環境免費)）
 - [ ] 7.8 正式環境部署：EC2 上的 `deploy/compose.yaml`（oneshort、Redis、Grafana Alloy）+ Supabase（[framework/10 §3](framework/10-deployment-environments.md#3-正式環境)）
 

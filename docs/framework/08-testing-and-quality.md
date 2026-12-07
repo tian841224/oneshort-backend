@@ -69,7 +69,7 @@ export ONESHORT_TEST_POSTGRES_URL=postgres://oneshort:oneshort@localhost:54329/p
 - 每個寫入用例至少要有：成功路徑、授權失敗、主要驗證失敗（整合測試）；核心聚合與 policy 規則另有純函式單元測試。
 - 涉及排他、名額、版本的用例，必須有並發測試：用多個 goroutine 同時呼叫，斷言只有預期數量成功、資料庫約束沒有被破壞。CI 用 `-race` 執行。
 - 時間相關（閒置、過期、週期）一律用 `clock.Fake`／`testkit.Clock` 推進，不 `time.Sleep`。
-- 配對演算法：搬遷時從舊系統匯出的輸入輸出作為黃金測試（`testdata/matching/*.json`），新實作輸出必須完全相同。
+- 配對演算法：使用固定黃金測試資料（`testdata/matching/*.json`）驗證輸出符合業務規則。
 - 修 bug 先寫會失敗的測試，再修。
 - 斷言用 `require`；錯誤比對用 `apperr` 的 `Code`，不比對訊息字串。
 
@@ -113,7 +113,7 @@ CI 用 PostgreSQL service container（port 54329）提供 `ONESHORT_TEST_POSTGRE
 ## 7. 完成的定義（Definition of Done）
 
 - [ ] 涉及模組邊界時，已依 framework/03 §1 與本文件 §5 核對變更路徑和未自動涵蓋的規則
-- [ ] 行為符合 design 文件的業務規則附錄，或已列入 [design/08](../design/08-intentional-changes-and-migration.md) 的刻意變更
+- [ ] 行為符合 design 文件的業務規則附錄，或已列入 [design/08](../design/08-confirmed-decisions.md) 的已確認決策
 - [ ] 領域規則單元測試 + 用例整合測試（成功、授權失敗、驗證失敗、並發情境）
 - [ ] 新表有約束、新列表查詢有索引並附 `EXPLAIN`
 - [ ] 即時事件與通知已在 `events.go` 對應，GUILD 資料不會送到公開房間

@@ -16,7 +16,7 @@ description: 在 OneShort Server repo 改了業務規則、API、資料表、事
 | 模組公開介面 | 對應 design 文件的「對其他模組的公開介面」表；跨模組相依變動時更新 `docs/design/01-system-architecture.md` §4 相依表 |
 | 事件、房間 | `internal/events` + `docs/design/05-realtime-notification-chat.md` |
 | 排程工作 | `docs/framework/06-events-and-jobs.md` §4.3 工作清單 |
-| 刻意偏離舊行為 | `docs/design/08-intentional-changes-and-migration.md` 刻意變更清單（**需使用者同意**） |
+| 新增或調整業務決策 | `docs/design/08-confirmed-decisions.md` 已確認決策清單（**需使用者同意**） |
 | 業務規則確認或改變 | 對應 design 文件（含附錄）；若是 design/00 §5 的待確認事項，結論寫進設計文件並從 §5 刪除 |
 | 設定、環境變數 | `docs/framework/09-operations.md` §1、`.env.example`、`internal/platform/config` 的環境設定 |
 | 部署、監控 | `docs/framework/10-deployment-environments.md`、`11-observability.md` |

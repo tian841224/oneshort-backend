@@ -33,7 +33,7 @@ worker（leader）的 outbox 派送者：
   SUBSCRIBE rt:events → 依 room 找本機訂閱者 → 寫入各連線的送出緩衝
 ```
 
-| 取消的舊機制 | 原因 |
+| 不採用的傳遞方式 | 原因 |
 |---|---|
 | 兩階段投影收據、`projection_*` 欄位 | 通知在指令交易內同步寫入，不需要事後投影 |
 | Redis Stream、每台 gateway 的 consumer group、收據查詢、去重 key | Pub/Sub 即可；推播本來就只是提示，資料以 REST 為準 |
@@ -59,27 +59,27 @@ worker（leader）的 outbox 派送者：
 - 必須通過 Origin 白名單檢查。
 - 心跳：伺服器每 30 秒 ping；收到 pong 時依 `SessionVerifyInterval`（預設 2 分鐘，避開 30 秒 session 快取週期造成每次 pong 都查資料庫）定期以原 token 呼叫 `principal.Resolver.Resolve` 重驗 session：session 失效或帳號／session ID 改變時以 4401 關閉，暫時性解析失敗則以 1013（`StatusTryAgainLater`）要求重連；有效時更新連線上的角色與權限，再呼叫 `Touch`（identity 實作，節流同 HTTP），**這就是「WebSocket 算活動」的實作點**。不能把 `Touch` 的「未延展」當作 session 仍有效。
 - Session 撤銷：收到 `rt:control` 的 `session.revoked` → 關閉該 session 的所有連線（close code 4401）。
-- **自動訂閱**（沿用舊行為）：連線建立後，伺服器自動訂閱 `broadcast`；有 session 時再自動訂閱 `account:{accountId}`。客戶端不需要、也不能自己訂閱別人的 `account:` 房間。其他房間由客戶端依頁面需要訂閱，斷線重連後要重送。
+- **自動訂閱**：連線建立後，伺服器自動訂閱 `broadcast`；有 session 時再自動訂閱 `account:{accountId}`。客戶端不需要、也不能自己訂閱別人的 `account:` 房間。其他房間由客戶端依頁面需要訂閱，斷線重連後要重送。
 - 每帳號連線上限 10（以 Redis 計數，跨實例；Redis 不可用時退回單機計數），超過時 upgrade 直接回 429 `REQUEST_RATE_LIMITED`。
 - Redis 租約遺失或降級恢復時，升級與心跳先補登記本機存活連線，再原子檢查上限；無法重新取得名額的既有連線以 4429 關閉。單機計數最多保留 10000 個活躍帳號／IP bucket，滿載時拒絕新增 bucket，不能淘汰仍有連線的計數。
 - `/ws` 在解析 session 前以來源 IP 套用獨立的 `ws_connect` 限流（每分鐘 120 次，不與 HTTP `query` 共用 bucket），並經共用的 `principal.SessionParser` 限制同來源每分鐘最多 20 次無效 cookie 解析；普通 GET 與未完成升級的請求也受保護，超過時回 429 與 `Retry-After`，不再查 session。HTTP 與 gateway 各持有長存的 parser，防洪邏輯共用，不逐請求建立計數器。
 - **沒有 session 的匿名連線**以 client IP 計數，同一 IP 最多 50 條（限流類別 `ws_anonymous`，[framework/07 §6](../framework/07-security.md#6-限流platformratelimit)；刻意變更 C31）。50 是考慮網咖、學校、公司共用 IP 的情況。
-- 單一 frame 上限 8 KiB（沿用舊系統）。
+- 單一 frame 上限 8 KiB。
 
 ### 2.2 房間
 
 | 房間 | 訂閱資格（`RoomAuthorizer`，由擁有模組註冊） |
 |---|---|
-| `account:{accountId}` | 本人（取代舊 `actor:{id}`，訪客與會員相同） |
-| `party:{partyId}` | 隊伍狀態（不含聊天）。`party.GetMemberCapabilities`：成員、管理者（公會隊伍含會長、幹部）、QUICK visitor；有待審申請者只能收自己的個人事件，不能訂隊伍房間（沿用舊規則） |
-| `party:{partyId}:chat` | 隊伍聊天。只有成員（隊長與已加入的隊員）；visitor、待審者、只因幹部身分能管理的公會幹部都不行（沿用舊規則：能看隊伍更新不代表能讀聊天） |
-| `parties:public` | 任何人（取代舊 `parties:global`）；只會收到 PUBLIC 隊伍的列表變動 |
+| `account:{accountId}` | 本人（訪客與會員相同） |
+| `party:{partyId}` | 隊伍狀態（不含聊天）。`party.GetMemberCapabilities`：成員、管理者（公會隊伍含會長、幹部）、QUICK visitor；有待審申請者只能收自己的個人事件，不能訂隊伍房間 |
+| `party:{partyId}:chat` | 隊伍聊天。只有成員（隊長與已加入的隊員）；visitor、待審者、只因幹部身分能管理的公會幹部都不行 |
+| `parties:public` | 任何人；只會收到 PUBLIC 隊伍的列表變動 |
 | `guild:{guildId}` | 有效公會成員 |
 | `guild:{guildId}:officers` | 會長、幹部 |
 | `lobby` | 任何人 |
 | `broadcast` | 任何人（系統公告、跑馬燈、在線人數） |
 
-**隊伍聊天的房外提示**（已確認 Q14，刻意變更 C34）：不做舊系統「快速隊伍聊天複製到成員個人房」的鏡射。前端在使用者是某隊成員期間，即使不在隊伍頁面也持續訂閱該隊的 `party:{id}:chat`，就能做房外提示；伺服器每則聊天只發布一次。
+**隊伍聊天的房外提示**（已確認 Q14，C34）：前端在使用者是某隊成員期間，即使不在隊伍頁面也持續訂閱該隊的 `party:{id}:chat`；伺服器每則聊天只發布一次。
 
 授權只在**訂閱時**做一次。資格消失時由事件撤銷，不再每個 frame 重新查資料庫：
 - 擁有模組在資格消失的同一交易內 enqueue 控制事件 `subscription.revoked`，commit 後再經撤銷快速通道直接發布一次（§1）。
@@ -129,7 +129,7 @@ worker（leader）的 outbox 派送者：
 ## 3. 通知
 
 - 表：`messaging.notifications(id, account_id, type, data jsonb, read_at, created_at)`、`messaging.notification_preferences(account_id, party_invites, application_status, discord_dm, marketing)`。
-- `messaging.Notify(ctx, tx, []Notification)`：在呼叫者交易內**先查偏好再寫入**（舊系統偏好存了但從未生效，刻意變更 C9）。寫入後同交易 enqueue `notification.created` 到 `account:{id}`。
+- `messaging.Notify(ctx, tx, []Notification)`：在呼叫者交易內**先查偏好再寫入**（C9）。寫入後同交易 enqueue `notification.created` 到 `account:{id}`。
 - 哪些事件會成為個人通知：沿用[附錄](#附錄通知聊天與即時更新業務規則) §5 中「留存為通知」的情境。
 - **通知類型與偏好的對照**（已確認 Q18）。偏好只決定「要不要寫入通知列表」，隊伍房間的即時事件照常送：
 
@@ -140,11 +140,11 @@ worker（leader）的 outbox 派送者：
   | 不可關閉 | 被踢出、隊伍解散、隊伍過期、閒置自動關閉、閒置提醒、隊伍狀態變更（滿員開打等） |
   | `discord_dm`、`marketing` | 目前沒有對應功能，只儲存 |
 
-  兩個可關閉的偏好預設都是開啟（沿用舊系統預設）。新增通知類型時要在這張表登記屬於哪一列。
+  兩個可關閉的偏好預設都是開啟。新增通知類型時要在這張表登記屬於哪一列。
 - **儲存位置（已確認）**：會員與訪客的通知全部存 PostgreSQL。評估過改放 Redis：寫入只快不到 1 毫秒，但只能在 commit 後寫（會因當機漏通知、需補償機制），且 Redis 會變成不能清空，違反 ADR-DRAFT-01，因此不採用。
 - 訪客的通知隨訪客帳號清除一起刪除。
 - **保留期限（已確認，刻意變更 C30）**：每則通知建立後保留 7 天，不論已讀與否，由 `messaging.notification-retention` 工作每小時刪除到期資料。索引 `(created_at)` 支撐刪除。
-- 列表 keyset 分頁；未讀數（部分索引 `(account_id) WHERE read_at IS NULL`）、標記已讀、全部已讀、刪除、刪除所有已讀，行為同舊系統。
+- 列表 keyset 分頁；未讀數（部分索引 `(account_id) WHERE read_at IS NULL`）、標記已讀、全部已讀、刪除、刪除所有已讀，行為依本文件定義。
 
 ## 4. 聊天
 
@@ -162,9 +162,9 @@ worker（leader）的 outbox 派送者：
 - 公開 view `messaging.party_chat_activity_v(party_id, created_at)`：隊伍聊天訊息的時間，給 party 的閒置掃描判斷「聊天也算活動」（design/03 §3）。由索引 `(channel_type, channel_id, created_at DESC)` 支撐，這個索引本來就用於讀取最近 100 則。發聊天時不呼叫 party、不寫隊伍資料。
 - 限流：每帳號每頻道類型，類別與數值見 [framework/07 §6](../framework/07-security.md#6-限流platformratelimit)（大廳 `chat_lobby`、隊伍 `chat_party`、公會 `chat_guild`）。
 - 內容（已確認）：
-  - **隊伍、大廳**：純文字，存 `body`，原樣儲存、前端以文字渲染；上限 2000 字元（沿用舊系統，以 Unicode 字元計）。
+  - **隊伍、大廳**：純文字，存 `body`，原樣儲存、前端以文字渲染；上限 2000 Unicode 字元。
   - **公會**：允許 HTML，存 `body_html`；寫入時以 `platform/sanitize` 的公會 HTML 白名單清洗（與公會公告同一份 policy），清洗後沒有可見文字視為驗證失敗。前端以 HTML 渲染。
-  - **公會長度**（已確認 Q19，刻意變更 C33）：以清洗後**看得到的文字**計，上限 10000 字元；另外清洗後的 HTML 全長上限 20000 字元，防止用大量標籤塞爆。舊系統是用 HTML 全長計 10000，標籤也算字數。
+  - **公會長度**（已確認 Q19，刻意變更 C33）：以清洗後**看得到的文字**計，上限 10000 字元；另外清洗後的 HTML 全長上限 20000 字元，防止用大量標籤塞爆。
   - 資料庫約束：`channel_type='GUILD'` 時 `body_html` 必填、`body` 為空；其他頻道相反。
   - `chat.send`：隊伍、大廳房間送 `body`；公會房間送 `body_html`；送錯欄位回 `REQUEST_VALIDATION_FAILED`。`chat.message_created` 事件依頻道帶 `body` 或 `body_html`。
 
@@ -172,7 +172,7 @@ worker（leader）的 outbox 派送者：
 
 - 命名：`<聚合>.<過去式動作>`，snake_case，例如 `party.member_joined`、`party.closed`、`guild.member_left`、`notification.created`、`chat.message_created`。
 - 列表失效事件統一為 `parties.changed { party_id, revision }`：PUBLIC 隊伍送 `parties:public`，GUILD 隊伍送 `guild:{id}`。不確定 scope 時不送。
-- 完整事件清單以舊系統 34 種事件為基準，集中定義在 `internal/events`（`events.All`）隨各階段逐一補齊；取消的只有角色投影與 ready-check 相關事件。
+- 即時事件集中定義在 `internal/events`（`events.All`），依 roadmap 階段逐一補齊；不實作角色投影與 ready-check 事件。
 
 目前已定義於 `internal/events` 的事件型別：
 
@@ -194,9 +194,9 @@ messaging 也實作 `identity.MergeParticipant`（通知依帳號搬移、聊天
 
 ## 附錄：通知、聊天與即時更新業務規則
 
-> 舊系統的個人通知、聊天（大廳、隊伍、公會）、即時更新「誰收得到什麼」的規則。只描述業務規則；舊系統的 WebSocket 訊息格式、房間命名、outbox、Redis stream、投影收據等傳遞機制不在此列，新系統不必沿用（新格式見本文前段與 design/08 C11～C13）。
+> 本附錄定義個人通知、聊天（大廳、隊伍、公會）與即時更新的接收對象及留存規則。傳遞格式與房間命名依本文和 design/08 定義。
 > 標記「⚠ 待確認」的條目，是難以判斷屬於業務規則還是舊實作副作用的內容。
-> 來源：舊後端 `oneshort-backend-old` commit `e474c97` 的規格，只保留業務邏輯。本附錄內的「§N」指本附錄的第 N 節。
+> 本附錄內的「§N」指本附錄的第 N 節。
 
 ### 1. 個人通知
 
@@ -205,8 +205,8 @@ messaging 也實作 `identity.MergeParticipant`（通知依帳號搬移、聊天
 - 隊伍相關通知點擊後導向該隊伍頁面；沒有對應隊伍時不帶連結。
 - 哪些事件會留存為通知，見 §5 的「留存」欄。
 - 未登入訪客沒有帳號，事件只即時推送，不留存通知。
-- 通知保留到使用者刪除為止（新系統見 design/08 C30）。
-- 舊系統的「通知偏好」存了但從未生效；新系統在寫通知時套用，對照表見本文 §3（已確認 Q18，刻意變更 C9）。
+- 通知建立後保留 7 天（design/08 C30）。
+- 寫入通知時套用通知偏好，對照表見本文 §3（已確認 Q18，C9）。
 
 ### 2. 即時更新的對象與權限
 
@@ -235,7 +235,7 @@ messaging 也實作 `identity.MergeParticipant`（通知依帳號搬移、聊天
 - 聊天是即時訊息，不會變成個人通知。
 - 已關閉隊伍不能聊天。
 - 快速隊伍的聊天另外推給可讀聊天的參與者，作為不在房內時的提示；不會重複寫入歷史。
-- 舊系統大廳經 HTTP 發送上限 500 字、經即時連線 2000 字。新系統只能經即時連線發送（[design/07](07-api-surface.md) 已移除 HTTP 發送），上限一律 2000 字。
+- 大廳訊息只能經即時連線發送（[design/07](07-api-surface.md)），上限為 2000 字。
 
 #### 3.1 大廳發言頻率
 
@@ -243,11 +243,11 @@ messaging 也實作 `identity.MergeParticipant`（通知依帳號搬移、聊天
 - 已登入：同一帳號每 5 秒 1 則。
 - 超過時拒絕並告知還要等多久。
 
-#### 3.2 大廳訪客發言（新系統見 design/08 C19、C50）
+#### 3.2 大廳訪客發言（design/08 C19、C50）
 
 - 第一次發言必須提供暱稱（之後在訪客身分有效期間可省略）；職業、等級可選填，驗證規則同隊伍訪客。
 - 訪客訊息是否像登入玩家一樣顯示職業與等級，**只看是否有設定等級**（1～200）：沒設定等級一律顯示通用「遊客」，即使有提供職業。職業 0（初心者）是合法職業，不是「未設定」。
-- 訊息中的訪客資料在發送當下固定，之後修改不會改舊訊息。新系統改為顯示最新資料，與其他聊天一致（刻意變更 C49）。
+- 訊息中的訪客資料依角色最新資料顯示，與其他聊天一致（C49）。
 - 只讀不發言不受以上限制。
 - 登入者的訊息附帶目前角色的職業與等級。
 
@@ -258,7 +258,7 @@ messaging 也實作 `identity.MergeParticipant`（通知依帳號搬移、聊天
 
 ### 5. 事件與收件對象
 
-下表列出舊系統中各情境「誰會即時收到」與「是否留存為個人通知」。事件名稱只供對照，新系統的名稱以 `internal/events` 的 `events.All` 為準。
+下表列出各情境的即時收件對象、個人通知留存方式與列表更新範圍。事件名稱依 `internal/events` 的 `events.All` 登記。
 
 #### 5.1 隊伍
 
@@ -305,4 +305,4 @@ messaging 也實作 `identity.MergeParticipant`（通知依帳號搬移、聊天
 | 跑馬燈更新（`system.notice.updated`） | 所有連線 |
 | 角色資料更新（`character.updated`） | 角色擁有者、其參與的隊伍（用於刷新顯示） |
 
-- 公會事件在舊系統都不留存為個人通知。新系統改為：**公會加入申請的審核結果**（核准或拒絕）留存為申請人的個人通知，受 `application_status` 偏好控制；其他公會事件仍只即時推送（已確認 Q25，刻意變更 C45）。
+- **公會加入申請的審核結果**（核准或拒絕）留存為申請人的個人通知，受 `application_status` 偏好控制；其他公會事件只即時推送（已確認 Q25，C45）。

@@ -35,7 +35,7 @@ CREATE TABLE catalog.maps (
     CONSTRAINT maps_name_ck CHECK (char_length(name) BETWEEN 1 AND 64)
 );
 
--- BOSS 與組隊任務（GROUP）目標，取代舊的 raid_boss_options。id 沿用舊 UUID，上線後不能改。
+-- BOSS 與組隊任務（GROUP）目標。id 使用固定 UUID，上線後不能改。
 -- 名稱跨種類唯一，因為隊伍可以用名稱回查目標。
 CREATE TABLE catalog.raid_targets (
     id         uuid     NOT NULL,

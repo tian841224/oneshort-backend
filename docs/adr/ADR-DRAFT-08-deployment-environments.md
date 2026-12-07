@@ -6,14 +6,14 @@
 
 ## 背景
 
-[ADR-DRAFT-04](ADR-DRAFT-04-modular-monolith-single-binary.md) 決定只維護一份正式部署描述（`deploy/compose.yaml`），且舊系統的 Render 示範部署不延續。使用者在 2026-12-02 規劃了兩個環境：一個免費的 Demo 環境（Vercel + Render + Supabase 免費專案），以及正式環境（Vercel + AWS EC2 + Supabase）。Demo 環境需要在不違反「單一正式部署描述」的前提下存在。
+[ADR-DRAFT-04](ADR-DRAFT-04-modular-monolith-single-binary.md) 決定只維護一份正式部署描述（`deploy/compose.yaml`）。使用者在 2026-12-02 規劃了兩個環境：一個免費的 Demo 環境（Vercel + Render + Supabase 免費專案），以及正式環境（Vercel + AWS EC2 + Supabase）。Demo 環境需要在不違反「單一正式部署描述」的前提下存在。
 
 ## 決策
 
 1. **兩個環境，同一個 image**：Demo 與正式環境跑同一個 `oneshort` image，差異只在 `APP_ENV` 選到的環境設定（見 framework/09 §1）與各環境的機密。
 2. **Demo 環境（免費）**：前端 Vercel；後端 Render 免費 Web Service（`oneshort all` ×1）；PostgreSQL 用 Supabase 免費專案（不用 Render 免費 Postgres，因其建立 30 天後到期）；Redis 用 Render 免費 Key Value。資料可拋棄、不承諾可用性。
 3. **正式環境**：前端 Vercel；後端與 Redis 在 AWS EC2，以 `deploy/compose.yaml` 部署；PostgreSQL 用 Supabase（compose 不含資料庫）。
-4. **`deploy/compose.yaml` 仍是唯一的正式部署描述**。Demo 的 Render 設定只描述 Demo，不得被當作正式部署，也不得與 compose 互相矛盾。本條修正 ADR-DRAFT-04 第 5 點「舊系統的 Render 示範部署不延續」的範圍：不延續的是舊系統的部署描述，Demo 用途的 Render 環境允許存在。
+4. **`deploy/compose.yaml` 仍是唯一的正式部署描述**。Demo 的 Render 設定只描述 Demo，不得被當作正式部署，也不得與 compose 互相矛盾。
 5. **Supabase 不使用 transaction pooler**（Demo 與正式都一樣）：worker 以 session 層級 advisory lock 選主，必須使用 session pooler 或直接連線。連線數以 pool size 為上限做預算（framework/10 §3.3）。
 6. **自訂網域、前後端同站**（2026-12-02 Tian 確認）：兩個環境的前後端都放在 Tian 自有網域的子網域下（網域 `tian1224.com`，2026-12-03 改為 `oneshort-` 前綴：Demo `oneshort-demo.`／`oneshort-demo-api.`，正式 `oneshort.`／`oneshort-api.`），session cookie 用 `SameSite=Lax`、host-only。原因：`vercel.app` 與 `onrender.com` 不同 site，Safari／iOS 會封鎖第三方 cookie，登入與 WebSocket 都會失效（framework/10 §5）。
 

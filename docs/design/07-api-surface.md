@@ -1,4 +1,4 @@
-# 07 — API 全覽與舊端點對照
+# 07 — API 全覽
 
 - 前綴：`/api/v3`（下表省略）。WebSocket：`/ws`。
 - 存取等級（每個路由在程式碼宣告 `httpx.Route.Access`，文件中同一個 operation 標相同的 `x-access`，由 `httpx.Mount` 統一檢查）：
@@ -36,7 +36,7 @@
 | POST | `/me/identities/discord` | member | 綁定 Discord；衝突回合併預覽＋token |
 | DELETE | `/me/identities/discord` | member | 解除綁定 |
 | POST | `/me/account-merges` | member | 以 token 確認合併 |
-| POST | `/dev/sessions` | public | 只在 `APP_ENV=local` 掛載；取代舊 demo-login 與 dev token |
+| POST | `/dev/sessions` | public | 只在 `APP_ENV=local` 掛載 |
 
 ### catalog
 
@@ -172,99 +172,8 @@
 | GET | `/metrics` | — | Prometheus（非本機需 bearer token） |
 | GET | `/ws` | — | WebSocket；客戶端操作 `subscribe`、`unsubscribe`、`chat.send`（見 design/05 §2.3）。`chat.send` 是唯一的聊天發送方式 |
 
-## 2. 舊端點對照（功能覆蓋檢查）
+## 2. 不實作
 
-舊路徑省略 `/api/v2`。「刪除」表示功能併入其他端點，不是功能消失。
-
-### 認證與角色
-
-| 舊 | 新 |
+| 項目 | 原因 |
 |---|---|
-| `GET /auth/config` | `GET /auth/discord/authorize` |
-| `POST /auth/quick-login` | `POST /auth/quick-login` |
-| `POST /auth/demo-login`、`POST /dev/token` | `POST /dev/sessions`（本機限定） |
-| `GET /auth/quick-login/check` | `GET /auth/quick-login/status` |
-| `GET /auth/discord/callback` | 同名 |
-| `POST /auth/logout` | 同名 |
-| `GET /auth/me`、`GET /actors/me` | `GET /me` |
-| `POST /auth/discord/link` | `POST /me/identities/discord` |
-| `POST /auth/discord/link/merge` | `POST /me/account-merges` |
-| `DELETE /auth/discord/link` | `DELETE /me/identities/discord` |
-| `PUT /actors/me/pin` | `PUT /me/pin` |
-| `PUT /actors/me/current-character` | 改資料 → `PATCH /me/characters/{id}`；切換 → `PATCH /me/session` |
-| `POST/GET /characters`、`PATCH/DELETE /characters/:id` | `/me/characters` 系列 |
-| `GET /job-classes`、`GET /maps`、`GET /raid-boss-options` | `/catalog/*` |
-
-### 隊伍（一般、快速、訪客三組合併）
-
-| 舊 | 新 |
-|---|---|
-| `GET /parties` | `GET /parties` |
-| `GET /parties?include_closed=true`（我的隊伍） | `GET /parties?mine=true` |
-| `POST /parties`、`POST /parties/quick`、`POST /parties/guest`、`POST /guilds/:id/parties` | `POST /parties` |
-| `GET /parties/:id` | `GET /parties/:id` |
-| `PATCH /parties/:id`、`PATCH /quick-settings`、`PATCH /guest-settings`、`POST /reopen` | `PATCH /parties/:id` |
-| `PUT /parties/:id`、`PUT /quick-settings`、`PUT /guest-settings` | `PUT /parties/:id` |
-| `DELETE /parties/:id`、`POST /quick-close`、`POST /guest-close` | `DELETE /parties/:id` |
-| `POST /liveness`、`POST /quick-liveness`、`POST /guest-liveness` | `POST /parties/:id/liveness` |
-| `POST /verify-password` | `POST /parties/:id/password-checks` |
-| `POST /quick-enter` | `PUT /parties/:id/visitors/me` |
-| `POST /quick-join` | `POST /parties/:id/members` |
-| `DELETE /my-membership`、`POST /quick-leave`、`DELETE /guest-membership` | `DELETE /parties/:id/members/me` |
-| `POST /slots/:slotId/kick`、`POST /quick-slots/:slotId/kick`、`POST /guest-slots/:slotId/kick` | `DELETE /parties/:id/members/:memberId` |
-| `POST/GET /applications`、`POST/GET /guest-applications`、`GET /quick-applications` | `POST/GET /parties/:id/applications` |
-| `PATCH /applications/:appId`、`PATCH /quick-applications/:appId`、`PATCH /guest-applications/:appId` | `PATCH /parties/:id/applications/:appId` |
-| `DELETE /applications/:appId`、`DELETE /quick-applications/me`、`DELETE /guest-applications/me` | `DELETE /parties/:id/applications/:appId` |
-| `GET /parties/:id/my-applications`、`GET /applications/me` | `GET /me/applications` |
-| `POST/PATCH/DELETE /slots` | 同結構 |
-| `GET /parties/:id/chat` | `GET /parties/:id/messages` |
-| `POST /parties/:id/chat` | WebSocket `chat.send`（不再有 HTTP 發送） |
-| `GET /parties/:id/guide`、`POST /guide/state` | `GET /guide`、`PUT /guide/states/:widgetId` |
-| `GET /actors/me/party-history` | `GET /me/party-history` |
-| `GET /activity/recent` | 同名 |
-| `POST /parties/guest-claim` | 併入登入流程（`guest_merge` 回應欄位） |
-| `GET /raid-boss-options/:id/guide`、`GET /maps/:id/guide` | `/catalog/.../guide` |
-
-### 公會
-
-| 舊 | 新 |
-|---|---|
-| `PUT /guilds/:id`、`PATCH /guilds/:id` | `PATCH /guilds/:id` |
-| `POST /guilds/:id/join` | `POST /guilds/:id/join-requests` |
-| `DELETE /guilds/:id/me` | `DELETE /guilds/:id/members/me` |
-| `PATCH /members/:uid/role` | `PATCH /members/:accountId` |
-| `POST /guilds/:id/transfer` | `POST /leadership-transfers` |
-| `GET /guilds/:id/parties` | `GET /parties?guild_id=` |
-| `GET /guilds/:id/chat` | `GET /guilds/:id/messages` |
-| `POST /guilds/:id/chat` | WebSocket `chat.send`（不再有 HTTP 發送） |
-| `PUT /announcements/:aid`、`PATCH /announcements/:aid/pin` | `PATCH /announcements/:aid` |
-| `GET /guilds/:id/me/match-history` | `GET /match-runs?status=GENERATED` |
-| `GET /match/member-settings` | `GET /match-candidates` |
-| `POST /guilds/:id/match` | `POST /match-runs` |
-| `POST /match-runs/:runId/generate` | `POST /match-runs/:runId/generation` |
-| 其餘（列表、詳情、建立、解散、成員、入會申請、行事曆、偏好、BOSS 設定、目前草案） | 結構相同 |
-
-### 通知、管理、其他
-
-| 舊 | 新 |
-|---|---|
-| `/notifications/*` | `/me/notifications/*` |
-| `PATCH /notifications/read-all` | `PATCH /me/notifications`（`{read: true}`） |
-| `DELETE /notifications/read-all` | `DELETE /me/notifications?status=read` |
-| `/actors/me/notification-preferences` | `/me/notification-preferences` |
-| `GET /lobby/chat` | `GET /lobby/messages` |
-| `POST /lobby/chat` | WebSocket `chat.send`（不再有 HTTP 發送） |
-| `GET /announcement` | `GET /announcements/latest` |
-| `GET/POST/DELETE /admin/banlist` | `/admin/bans` |
-| `GET/PUT /admin/announcement`、`DELETE /admin/announcement/:id`、`DELETE /admin/announcement` | `/admin/announcements/primary`、`/admin/announcements/:id`、`DELETE /admin/announcements` |
-| `/admin/guides/by-boss/:id`、`/admin/guides/by-map/:id` | `/admin/guides/raid-targets/:id`、`/admin/guides/maps/:id` |
-| `POST /webhook/telegram` | `POST /webhooks/telegram` |
-| `POST /ocr/parse-screenshot`、`POST /ocr/presign` | 移除（C43） |
-| `/health`、`/healthz` | `/livez` |
-| 其餘 admin、stats、bug-reports、notice | 結構相同 |
-
-### 不實作
-
-| 舊 | 原因 |
-|---|---|
-| blocklist 三個端點、ready-check | 舊系統未掛載、前端沒有使用 |
+| blocklist 三個端點、ready-check | 未納入本專案目前的 API 範圍 |

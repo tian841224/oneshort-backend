@@ -1,6 +1,6 @@
 # OneShort Server — AI Agent 開發規範（唯一規則入口）
 
-> 本檔是新後端 repo 的**唯一規則入口**，自足、不依賴舊 repo 規則。開始任何任務前：讀本檔 → 載入 skill `oneshort-architecture` → 依下方路由讀相關文件。
+> 本檔是 repo 的**唯一規則入口**，規範與架構決策皆以本 repo 文件為準。開始任何任務前：讀本檔 → 載入 skill `oneshort-architecture` → 依下方路由讀相關文件。
 > 規則適用於本 repo 與由本 repo 建立的任何 worktree。
 
 ## 1. 這個 repo
@@ -54,8 +54,8 @@ OneShort 遊戲組隊平台的後端：Go 模組化單體，PostgreSQL 是唯一
 | 測試 | [framework/08](docs/framework/08-testing-and-quality.md) |
 | 設定、部署 | [framework/09](docs/framework/09-operations.md)、[framework/10 部署環境](docs/framework/10-deployment-environments.md)、[framework/11 監控與告警](docs/framework/11-observability.md) |
 | 資安測試、CI 資安關卡、濫用情境測試 | [framework/12](docs/framework/12-security-testing.md) |
-| 業務規則細節 | 各 design 文件末尾的「附錄：…業務規則」（欄位範圍在 design/01），再對照 [design/08 刻意變更清單](docs/design/08-intentional-changes-and-migration.md) |
-| 做設計取捨前 | [docs/adr/README.md](docs/adr/README.md) 與父 repo ADR 索引 |
+| 業務規則細節 | 各 design 文件末尾的「附錄：…業務規則」（欄位範圍在 design/01），再對照 [design/08 已確認決策](docs/design/08-confirmed-decisions.md) |
+| 做設計取捨前 | [docs/adr/README.md](docs/adr/README.md) |
 
 ## 4. 鐵則（違反任何一條都不能合併）
 
@@ -73,7 +73,7 @@ OneShort 遊戲組隊平台的後端：Go 模組化單體，PostgreSQL 是唯一
 12. **錯誤一律 `apperr`**，不回傳內部錯誤訊息；錯誤碼格式為 `<範圍>_<原因>`（`scripts/archcheck` 檢查）。
 13. **時間只能來自注入的 clock**；「每日／每週」只能透過 `kernel/gamecalendar`（遊戲時區固定 `Asia/Taipei`，是程式常數）。
 14. **不得引入未列於 [framework/01](docs/framework/01-tech-stack.md) 的依賴**；不用 ORM、不在驅動層 mock 資料庫（sqlmock、miniredis、redismock）；純業務規則寫單元測試，用例與資料庫行為用真的 PostgreSQL 整合測試（由 `ONESHORT_TEST_POSTGRES_URL` 指定）。介面依 framework/03 §2.1 判斷，外部服務與時鐘依需要使用手寫 fake（[ADR-DRAFT-14](docs/adr/ADR-DRAFT-14-flat-go-modules.md)）。
-15. **業務行為與 design 文件的業務規則附錄不同時，必須已列在 design/08 刻意變更清單**；否則照附錄。附錄只記舊系統的業務邏輯，新系統只需業務邏輯一致，**不必沿用舊系統的程式設計**（資料結構、快取、鎖、補償、流程）；實作方式依 design、framework 與 ADR。
+15. **業務行為以 design 文件與已確認的 design/08 決策為準**；遇到文件未定義的行為先問使用者。實作方式依 design、framework 與 ADR，不從文件以外的系統推導規則。
 16. **用到再寫（YAGNI）**：只建立目前任務實際會呼叫的套件、型別、函式、錯誤碼與設定；尚未進入對應 Phase 或尚無呼叫端的元件不預先建立空殼或預先宣告。
 17. **程式裡只寫功能本身**：程式碼、設定檔、SQL、log 與字串不記錄開發進度、roadmap 編號、Phase、「之後會加入」、參考文件路徑或章節（如 `docs/...`、`§2.4`、ADR／刻意變更編號），以及規範流程的步驟編號或用詞（如 `// 1–3.`、`// 4.`、「八步驟」）；所有註解只能與該段程式碼本身的功能、約束或業務行為有關（[framework/13 §1](docs/framework/13-conventions.md#1-語言)）。
 
@@ -81,7 +81,7 @@ OneShort 遊戲組隊平台的後端：Go 模組化單體，PostgreSQL 是唯一
 
 - **照既有模式或參照索引實作時，不需要比較方案**；需要的情況見 [framework/13 §10](docs/framework/13-conventions.md#10-什麼時候要比較方案寫-adr)。
 - 要偏離既有模式時，禁止以「最小範圍修正」為預設。列出至少兩個方案（就地修補 vs. 重構邊界），依 **安全性 > 維護性 > 效能** 比較，並寫 ADR。
-- ADR 草稿一律放 `docs/adr/`（讓之後的工作階段看得到）；正式編號由使用者放進父協調 repo `oneshort/docs/decisions/`。
+- ADR 草稿一律放 `docs/adr/`（讓之後的工作階段看得到）；正式編號與索引由本 repo 管理。
 - 修改模組前先查該模組相關 ADR 並遵守；要推翻時標記 Superseded 並新增 ADR。
 - 例外：生產緊急事故 hotfix，或使用者明確要求最小修補；仍需建立後續重構任務。
 
@@ -96,7 +96,7 @@ OneShort 遊戲組隊平台的後端：Go 模組化單體，PostgreSQL 是唯一
 | 模組公開介面 | 對應 design 文件的「對其他模組的公開介面」表 |
 | 事件、房間 | `internal/events`（`events.All`）+ design/05 |
 | 排程工作 | framework/06 §4.3 工作清單 |
-| 刻意偏離舊行為 | design/08 刻意變更清單（需使用者同意） |
+| 新增或調整業務決策 | design/08 已確認決策清單（需使用者同意） |
 
 過期內容必須同步修正或刪除，不得留下矛盾敘述。
 

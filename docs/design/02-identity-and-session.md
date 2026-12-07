@@ -29,7 +29,7 @@
 
 時間欄位不設資料庫預設值，一律由程式以注入的 clock 寫入。索引只建外鍵連帶刪除與已知查詢需要的（`characters.account_id`、`sessions.account_id`、`bans(provider, subject)`、`accounts.merged_into`、以及清理排程用的部分與到期索引：`accounts_active_guests_idx`、`accounts_expired_guests_idx`、`sessions_expires_at_idx`、`sessions_revoked_at_idx`、`merge_intents_expires_at_idx`），其他索引在寫對應查詢時再加。
 
-**角色代碼正規化**（全系統唯一定義，`internal/identity` 的 `NormalizeCode`）：去除前後空白 → 轉大寫（沿用舊系統「不分大小寫」的規則，不做全形半形轉換）。寫入、唯一索引、快速登入查詢、`/auth/quick-login/status`、PIN 節流的 key、舊資料匯入都只能用這個函式；正規化後只能是大寫英數字、1–8 碼（2026-12-04 Tian 確認），其他字元或超過長度回驗證錯誤；資料庫另以 `CHECK (code ~ '^[A-Z0-9]{1,8}$')` 防止未正規化或不合規的值寫入。匯入前先以此規則檢查舊資料是否有撞號，有的話停下來問使用者。
+**角色代碼正規化**（全系統唯一定義，`internal/identity` 的 `NormalizeCode`）：去除前後空白 → 轉大寫，不做全形半形轉換。寫入、唯一索引、快速登入查詢、`/auth/quick-login/status` 與 PIN 節流的 key 都使用這個函式；正規化後只能是大寫英數字、1–8 碼（2026-12-04 Tian 確認），其他字元或超過長度回驗證錯誤；資料庫另以 `CHECK (code ~ '^[A-Z0-9]{1,8}$')` 防止未正規化或不合規的值寫入。
 
 ## 3. Session
 
@@ -55,7 +55,7 @@
 - `Resolve`：token 的 SHA-256 先查快取；沒命中、快取超過 TTL 或快取中的 `expires_at` 已過才查資料庫（`revoked_at IS NULL AND expires_at > now`）。查不到回匿名 Principal，不回錯誤。
 - `Touch`：快取中的 `last_seen_at` 距今不到 10 分鐘就不碰資料庫；否則執行上面的延展 SQL。有更新時回傳 cookie 應保留的時間（訪客 30 天、會員到 `absolute_expires_at`），HTTP 中介層以同一個 token 重設 cookie、不加 `X-Oneshort-Session`；沒更新（別的實例剛延展過或已撤銷、過期）就丟掉快取項目，下次重新讀取。延展失敗只記 warn log，不讓請求失敗。
 - 登出 commit 後先清本實例的快取，再在 `rt:control` 發布 `session.revoked`；發布失敗只記 log，其他實例最晚在快取 TTL 後拒絕舊 token。
-- 快取版本（本實例記憶體快取的計數，與舊系統的 session 世代號無關）：每次撤銷（登出、收到撤銷廣播、重新訂閱清空）都讓版本加一；`Resolve` 查資料庫之前記下版本，版本變了就不把查到的結果寫進快取，避免剛撤銷的 session 在清除之後才被寫回。`Touch` 沒延展到時只移除該項目、不改版本，不影響其他請求的快取寫入。
+- 快取版本（本實例記憶體快取的計數）：每次撤銷（登出、收到撤銷廣播、重新訂閱清空）都讓版本加一；`Resolve` 查資料庫之前記下版本，版本變了就不把查到的結果寫進快取，避免剛撤銷的 session 在清除之後才被寫回。`Touch` 沒延展到時只移除該項目、不改版本，不影響其他請求的快取寫入。
 - 登出時中介層可能先延展並重設 cookie；`ClearSessionCookie` 會移除同一回應中先前寫入的 session cookie，回應只留下刪除指令。
 - 減少不必要的資料庫查詢：格式不可能是 session token 的 cookie（不是 `crypto.NewToken` 的 43 字元 base64url）直接當成沒登入，`Resolve`、`Logout` 都不查資料庫；session 解析由 `httpx.Mount` 放在每個路由的處理鏈裡，不存在的路徑（404）與方法（405）不解析；寫入請求的 Origin 檢查在解析之前。
 - 已知限制：格式正確的隨機 token 打已存在的路由，仍會在限流之前查一次 `token_hash` 唯一索引（限流要用解析出的帳號當 key，所以解析必須在限流之前）；不認得的 token 不快取。
@@ -90,11 +90,11 @@
 - **註冊撞號**：開始處理時代碼不存在、寫入交易內卻已被別人註冊時回 `IDENTITY_CODE_TAKEN`，不改走登入。
 - **錯誤碼**：代碼不合法回 `IDENTITY_CODE_INVALID`；PIN 格式不正確回 `IDENTITY_PIN_INVALID`；並發註冊撞號回 `IDENTITY_CODE_TAKEN`；帳號僅綁定 Discord 回 `IDENTITY_DISCORD_ONLY`；PIN 不正確回 `IDENTITY_INVALID_CREDENTIALS`；被封禁回 `IDENTITY_ACCOUNT_BANNED`；觸發節流回 `IDENTITY_TOO_MANY_ATTEMPTS`。
 
-PIN：先以伺服器端 pepper（`PIN_PEPPER`）計算 `HMAC-SHA256(pepper, pin)` 轉成 base64url（無填充），再以 `bcrypt`（`DefaultCost`）雜湊儲存（2026-12-06 Tian 確認不需要沿用舊系統雜湊格式）。PIN 規則（4～6 位數字）沿用[附錄](#附錄帳號與登入業務規則)。
+PIN：先以伺服器端 pepper（`PIN_PEPPER`）計算 `HMAC-SHA256(pepper, pin)` 轉成 base64url（無填充），再以 `bcrypt`（`DefaultCost`）雜湊儲存（2026-12-06 Tian 確認）。PIN 為 4～6 位數字，見[附錄](#附錄帳號與登入業務規則)。
 
 #### PIN 錯誤節流（刻意變更 C48，2026-12-02 Tian 確認）
 
-舊規則「同一帳號 15 分鐘內連錯 5 次就鎖帳號」有兩個問題：角色代碼在席位上是公開的，攻擊者換很多 IP、對每個帳號只試幾個常見 PIN，永遠不會觸發鎖定；反過來，任何人對別人的代碼連錯 5 次就能讓本人登不進去。新規則**依來源 IP 與全站失敗次數節流，只擋可疑來源，不擋本人**：
+PIN 錯誤節流**依來源 IP 與全站失敗次數限制可疑流量，不鎖定帳號**，避免攻擊者透過少量錯誤讓帳號持有人無法登入：
 
 | 層 | key | 門檻（平常） | 結果 |
 |---|---|---|---|
@@ -123,7 +123,7 @@ PIN：先以伺服器端 pepper（`PIN_PEPPER`）計算 `HMAC-SHA256(pepper, pin
 | 從未綁定 | **原地升級**：把 Discord identity 綁到訪客帳號（沿用訪客角色，代碼仍為空） | 建立新會員帳號（沒有角色，`character` 為 `null`） |
 | 已綁定帳號 X | 登入 X + **合併訪客**（X 沒有啟用角色時收養訪客角色為主角色） | 登入 X |
 
-**不做**舊系統「Discord 回傳資料中的角色代碼命中快速登入帳號時，自動綁定並登入」的分支（已確認 Q8，刻意變更 C32）。原因：Discord 官方 `/users/@me` 不會回傳角色代碼，這個分支在舊系統的正式環境從未執行；而且一旦執行，就能不用 PIN 接管別人的帳號。要讓 Discord 與快速登入帳號共用，先用 PIN 登入，再走 §4.5 的綁定流程。
+Discord OAuth 不會提供角色代碼。Discord 與快速登入帳號共用時，先用 PIN 登入，再走 §4.5 的綁定流程；不得依角色代碼自動綁定或登入（已確認 Q8，C32）。
 
 ### 4.4 封禁檢查的範圍
 
@@ -160,7 +160,7 @@ PIN：先以伺服器端 pepper（`PIN_PEPPER`）計算 `HMAC-SHA256(pepper, pin
 | 讀寫隊伍攻略狀態（自己參與的隊伍） | 管理後台 |
 | 讀自己的通知與參與歷史 | 綁定 Discord（要改走 Discord 登入 = 升級） |
 
-`allow_unlinked=false` 的隊伍：訪客與「只有快速登入、沒綁 Discord」的會員都不能加入（沿用舊規則）。
+`allow_unlinked=false` 的隊伍：訪客與「只有快速登入、沒綁 Discord」的會員都不能加入。
 
 ### 5.2 原地升級（訪客 → 會員）
 
@@ -178,7 +178,7 @@ PIN：先以伺服器端 pepper（`PIN_PEPPER`）計算 `HMAC-SHA256(pepper, pin
 - **party**：把訪客角色的進行中成員資格、待審申請、快速隊伍訪客紀錄改到目標帳號的**目前角色**（先依 id 升序鎖住所有受影響隊伍）。
   - 目標角色已在同一隊伍 → 去重，保留目標角色，結果 `DUPLICATE`。訪客是隊長時，由目標角色接任隊長（已確認 Q6）。
   - 目標角色已在另一個即時隊伍（一般或快速；排他規則見 design/03 §1.1）→ 訪客成員移出該隊（`leave_reason=MERGE_CONFLICT`），結果 `ACTIVITY_CONFLICT`（已確認）。訪客是隊長時，隊長交給該隊席位順序（`slot_order`）最前的其他成員，跳過手動佔位；隊裡沒有其他成員時才關閉隊伍（`close_reason=EMPTY`）（已確認 Q6）。
-  - 職業／等級不符席位條件 → 不移出，警告 `SLOT_REQUIREMENT_MISMATCH`（沿用舊規則）。
+  - 職業／等級不符席位條件 → 不移出，警告 `SLOT_REQUIREMENT_MISMATCH`。
   - 隊伍已關閉 → 略過，結果 `PARTY_CLOSED`。
   - 目標帳號沒有任何**未刪除的**角色 → 收養訪客角色為主角色（角色代碼維持空值，之後可自行設定），什麼都不用搬（已確認）。
 - **messaging**：通知以 `account_id` 搬到目標帳號；聊天訊息的 `sender_character_id` 改為目標角色（收養時不變）。
@@ -224,10 +224,10 @@ PIN：先以伺服器端 pepper（`PIN_PEPPER`）計算 `HMAC-SHA256(pepper, pin
 - **建立與修改代碼規則**（2026-12-06 Tian 確認）：`POST /me/characters` 建立會員角色時角色代碼必填（`is_primary=false`）；`PATCH /me/characters/{characterId}` 只允許修改為合法代碼，不允許傳 `null` 清空。重新啟用已停用角色（`is_active=true`）會清除 `deleted_at` 並維持 `is_primary=false`。
 - **訪客限制**：訪客只能呼叫 `GET /me/characters`、`PATCH /me/characters/{characterId}`（僅能修改 `name`、`job_class_id`、`level`，傳 `code` 或 `is_active` 回 403 `ACCESS_MEMBER_REQUIRED`）與 `PATCH /me/session`。
 - **停用目前角色與主要角色保護**：欲停用目前主要角色且帳號仍有其他啟用角色時回 409 `IDENTITY_PRIMARY_CHARACTER_PROTECTED`；沒有其他啟用角色時允許停用，同時清空該帳號未撤銷 session 的 `current_character_id` 並廣播 `account.sessions_invalidated`。
-- **軟刪除的角色與隊伍**（沿用舊規則，不新增自動退隊）：已在隊伍中的成員資格保留；但不能再用它建立隊伍、申請、直接加入，申請在審核通過時也會重驗並拒絕（`identity.LockCharacterForAction` 對已刪除角色回 `IDENTITY_CHARACTER_UNAVAILABLE`）。
+- **軟刪除的角色與隊伍**：已在隊伍中的成員資格保留；但不能再用它建立隊伍、申請、直接加入，申請在審核通過時也會重驗並拒絕（`identity.LockCharacterForAction` 對已刪除角色回 `IDENTITY_CHARACTER_UNAVAILABLE`）。
 - 角色更新**不再發布投影事件**：其他模組的顯示一律 JOIN `character_profiles_v`，自動拿到最新值。
 - 角色更新（`PATCH /me/characters/{characterId}` 有實際異動時）與軟刪除（`DELETE /me/characters/{characterId}` 首次停用時）會在同一個交易內透過 outbox 發送 `character.updated` 即時事件到 `account:{id}`，payload 帶完整顯示欄位 `{character_id, code, name, job_class_id, level, is_active}`（訪客 `code` 為 `null`），讓前端直接刷新自己的畫面（2026-12-07 Tian 確認）。
-- 切換目前角色：`PATCH /me/session { current_character_id }`，同時設為主角色（沿用舊行為），透過 `account.sessions_invalidated` 清該帳號 session 快取（不換發 session cookie）。
+- 切換目前角色：`PATCH /me/session { current_character_id }`，同時設為主角色，透過 `account.sessions_invalidated` 清該帳號 session 快取（不換發 session cookie）。
 
 ### 設定／更新 PIN
 
@@ -245,9 +245,7 @@ PIN：先以伺服器端 pepper（`PIN_PEPPER`）計算 `HMAC-SHA256(pepper, pin
 
 ## 附錄：帳號與登入業務規則
 
-> 舊系統的帳號、登入方式、Discord 綁定與合併、登出、封禁規則。只描述使用者看得到的規則；舊系統的 token 格式（JWT／refresh）、Redis 金鑰、中介層流程不在此列，新系統不必沿用（session 設計見 design/08 C8）。
-> 標記「⚠ 待確認」的條目，是難以判斷屬於業務規則還是舊實作副作用的內容。
-> 來源：舊後端 `oneshort-backend-old` commit `e474c97` 的規格，只保留業務邏輯。本附錄內的「§N」指本附錄的第 N 節。
+> 本附錄定義帳號、登入方式、Discord 綁定與合併、登出及封禁的業務規則。本附錄內的「§N」指本附錄的第 N 節。
 
 ### 1. 帳號與角色
 
@@ -263,7 +261,7 @@ PIN：先以伺服器端 pepper（`PIN_PEPPER`）計算 `HMAC-SHA256(pepper, pin
 - 代碼不存在：驗證顯示名稱、職業、等級後，建立新帳號與其主要角色。
 - 代碼已存在：該帳號必須有設定 PIN，並驗證 PIN。
 - PIN 為 4～6 位數字，只保存雜湊。
-- 防爆破：同一帳號 15 分鐘內連續失敗 5 次即暫時鎖定，回「嘗試次數過多」。新系統改為依來源 IP 與全站失敗次數節流，不鎖本人（刻意變更 C48，規則見本文 §4.2）。
+- 防爆破：依來源 IP 與全站失敗次數節流，不鎖本人（C48，規則見本文 §4.2）。
 - 登入成功回傳帳號與目前角色。
 
 ### 3. Discord 登入
@@ -272,7 +270,7 @@ PIN：先以伺服器端 pepper（`PIN_PEPPER`）計算 `HMAC-SHA256(pepper, pin
 - Discord 帳號已綁定 → 直接登入該帳號。
 - 未綁定 → 建立新帳號。
 - 以 Discord 登入**不需要**已有遊戲角色；沒有角色時「目前角色」為空，仍視為已登入。
-- 舊規格的「Discord 回傳資料中的角色代碼命中快速登入帳號時自動綁定」**不做**（已確認 Q8，刻意變更 C32）：Discord 不回傳角色代碼，這條規則從未生效。要共用帳號，先用 PIN 登入再綁定。
+- Discord OAuth 不會提供角色代碼，因此不得以角色代碼自動綁定（已確認 Q8，C32）。要共用帳號，先用 PIN 登入再綁定。
 
 ### 4. 綁定、解除與合併
 
@@ -304,7 +302,7 @@ PIN：先以伺服器端 pepper（`PIN_PEPPER`）計算 `HMAC-SHA256(pepper, pin
    - 來源帳號保留但無法再用快速登入。
    - 目標帳號的 ID、主要／目前角色、快速登入 PIN 保留。
 4. 目標帳號在其他裝置的登入不受影響；目前裝置的登入身分更新為合併後的狀態。
-- 公會會員資格**搬到目標帳號**，兩邊在同一公會時保留較高的職務（已確認 Q17，刻意變更 C39；舊系統不搬，等於失去公會身分）。
+- 公會會員資格**搬到目標帳號**，兩邊在同一公會時保留較高的職務（已確認 Q17，C39）。
 
 #### 4.3 解除 Discord
 
@@ -341,9 +339,7 @@ PIN：先以伺服器端 pepper（`PIN_PEPPER`）計算 `HMAC-SHA256(pepper, pin
 
 ## 附錄：遊戲角色業務規則
 
-> 舊系統的遊戲角色與職業規則。只描述使用者看得到的規則；舊系統的資料表、投影與同步機制不在此列，新系統不必沿用。
-> 標記「⚠ 待確認」的條目，是難以判斷屬於業務規則還是舊實作副作用的內容。
-> 來源：舊後端 `oneshort-backend-old` commit `e474c97` 的規格，只保留業務邏輯。本附錄內的「§N」指本附錄的第 N 節。
+> 本附錄定義遊戲角色與職業的業務規則。本附錄內的「§N」指本附錄的第 N 節。
 
 ### 1. 角色
 
@@ -368,8 +364,7 @@ PIN：先以伺服器端 pepper（`PIN_PEPPER`）計算 `HMAC-SHA256(pepper, pin
 ### 3. 角色資料變更後的顯示
 
 - 角色名稱、職業、等級、代碼修改後，隊伍詳情、申請、隊伍聊天歷史、通知中顯示的角色資料會**逐步**更新為最新值（不保證立即一致）。
-- 舊系統例外：大廳聊天的訪客訊息保留發送當下的資料。新系統不保留此例外，大廳訪客訊息也顯示最新資料（刻意變更 C49）。
-- 舊聊天與通知中的角色名稱一律顯示最新值。新系統在讀取時查最新的角色資料（[ADR-07](../adr/ADR-DRAFT-07-read-time-join-and-raw-text.md)），改名後立即生效，不再是「逐步」更新。
+- 大廳聊天的訪客訊息與其他聊天相同，顯示角色最新資料（C49）。聊天與通知在讀取時查詢最新角色資料（[ADR-07](../adr/ADR-DRAFT-07-read-time-join-and-raw-text.md)），改名後立即生效。
 
 ### 4. 職業
 
@@ -379,4 +374,4 @@ PIN：先以伺服器端 pepper（`PIN_PEPPER`）計算 `HMAC-SHA256(pepper, pin
 ### 5. 截圖辨識（OCR）
 
 - 預計讓使用者上傳遊戲截圖，辨識成員名稱、職業、等級、Boss 與頻道，協助填表。
-- 舊系統從未接上真正的辨識服務，呼叫一律回「服務無法使用」。
+- 此版本不提供角色辨識服務，相關請求回「服務無法使用」。

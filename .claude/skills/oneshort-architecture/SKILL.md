@@ -1,6 +1,6 @@
 ---
 name: oneshort-architecture
-description: OneShort Server（新後端）的架構與程式框架規範。在本 repo 實作、修改、審查或規劃任何後端程式碼之前都必須載入：新增或修改 API、資料表、SQL 查詢、用例、權限、即時事件、通知、聊天、排程工作、跨模組呼叫，或判斷「這段程式碼該放哪裡」時使用。提供放置位置決策、各類任務的固定步驟、禁止事項與審查清單。
+description: OneShort Server 的架構與程式框架規範。在本 repo 實作、修改、審查或規劃任何後端程式碼之前都必須載入：新增或修改 API、資料表、SQL 查詢、用例、權限、即時事件、通知、聊天、排程工作、跨模組呼叫，或判斷「這段程式碼該放哪裡」時使用。提供放置位置決策、各類任務的固定步驟、禁止事項與審查清單。
 ---
 
 # OneShort Server 架構規範（開發前必讀）
@@ -12,7 +12,7 @@ description: OneShort Server（新後端）的架構與程式框架規範。在�
 1. 照 `AGENTS.md` §2 的工作階段流程：roadmap → progress log 最後 3 筆 → 確認該階段的待確認問題已決定。
 2. 讀 `AGENTS.md` 的鐵則（17 條）、`docs/framework/13-conventions.md`（細部慣例）。
 3. 在 `docs/framework/14-reference-index.md` 找最接近的參照檔案，**照它的結構與寫法做**。
-4. 確認業務行為：對應模組 `docs/design/0X-*.md` 末尾的「附錄：業務規則」 → `docs/design/08-intentional-changes-and-migration.md`（刻意變更清單）→ 同一份 design 文件的本文。三者都沒寫到的行為，**先問使用者**，不要自己發明。
+4. 確認業務行為：對應模組 `docs/design/0X-*.md` 末尾的「附錄：業務規則」 → `docs/design/08-confirmed-decisions.md`（已確認決策）→ 同一份 design 文件的本文。三者都沒寫到的行為，**先問使用者**，不要自己發明。
 5. 查 `docs/adr/` 是否有相關決策。
 
 涉及業務模組時，載入 [module-boundaries](../module-boundaries/SKILL.md)，在設計與送出前檢查職責。
@@ -107,7 +107,7 @@ description: OneShort Server（新後端）的架構與程式框架規範。在�
 - 「存在但無權得知」回 404。
 - 表格測試涵蓋：匿名、訪客、會員、隊長、公會幹部、管理員。
 
-## 3. 禁止事項（舊系統踩過的坑）
+## 3. 禁止事項
 
 | 不要 | 要 |
 |---|---|
@@ -132,7 +132,7 @@ description: OneShort Server（新後端）的架構與程式框架規範。在�
 
 收工流程、commit、開 PR、文件同步、ADR 的步驟分別見 skill `finish-task`、`git-commit`、`open-pr`、`doc-sync`、`write-adr`；本清單只列程式碼審查要確認的項目。
 
-- [ ] 行為有依據（design 文件的業務規則附錄或刻意變更清單），沒有自行發明
+- [ ] 行為有依據（design 文件的業務規則附錄或 design/08 已確認決策），沒有自行發明
 - [ ] 檔案放在正確的模組與層；沒有違反相依表（`make lint` 通過）
 - [ ] 寫入用例只有一個交易；callback 內沒有外部 I/O；鎖順序正確
 - [ ] 授權在交易內、透過 policy；子資源綁定父資源 ID

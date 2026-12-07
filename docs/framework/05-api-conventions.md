@@ -64,7 +64,7 @@ func (m *Module) handleReviewApplication(c *gin.Context) error {
 | 路徑參數 `{實體}Id`（camelCase） | `{partyId}` |
 | 不屬於 CRUD 的動作 → 名詞化的子資源，用 POST 建立 | `POST /parties/{partyId}/liveness`、`POST /parties/{partyId}/password-checks` |
 | 對集合的批次狀態更新 → 對集合 PATCH | `PATCH /me/notifications`（`{read: true}`） |
-| GET 不得有副作用 | 舊系統「讀取順便修資料」的做法禁止 |
+| GET 不得有副作用 | 查詢只讀取資料，不執行修復或回寫 |
 | PATCH = 部分更新，必須區分「沒給」「給 null」「給值」 | request struct 欄位用 `opt.Optional[T]` |
 | PUT = 整包取代，需要版本號時帶 `revision` | `PUT /parties/{partyId}` |
 | DELETE 成功回 204 | |
@@ -154,7 +154,7 @@ type Error struct {
 - 身分只來自 `oneshort_session` cookie。不支援 `Authorization: Bearer`（只有 `/metrics` 用 bearer token）。
 - 所有非 GET／HEAD／OPTIONS 請求必須帶白名單內的 `Origin`，否則 403 `ACCESS_ORIGIN_REJECTED`——這是 CSRF 的主要防線（cookie 可能是 `SameSite=None`）。
 - CORS：`Access-Control-Allow-Credentials: true`，允許的 origin 由環境設定 `HTTP.AllowedOrigins` 決定（見 [09 §1](09-operations.md#1-設定internalplatformconfig)）。
-- `X-Oneshort-Session: changed`（取代舊 `X-Oneshort-Guest-Session`）**只在 session token 換發（登入、建立訪客、升級、合併）或清除（登出）時**加上，前端據此重建 WebSocket。滑動延展時重設 cookie 期限**不**加這個標頭（token 沒變，連線不需要重建）。
+- `X-Oneshort-Session: changed` **只在 session token 換發（登入、建立訪客、升級、合併）或清除（登出）時**加上，前端據此重建 WebSocket。滑動延展時重設 cookie 期限**不**加這個標頭（token 沒變，連線不需要重建）。
 
 ## 7. 存取等級（`httpx.Route.Access`）
 
