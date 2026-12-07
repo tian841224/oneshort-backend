@@ -52,13 +52,14 @@
 | 僅本機掛載的開發端點（1.9） | `internal/identity/dev.go`、`http_dev.go` | `APP_ENV=local` 才於 `APIRoutes()` 附加 `DevRoutes()`，模組內另有 `AllowDevSessions` 旗標防護 |
 | 示範資料冪等寫入（1.9） | `internal/identity/seed.go`、`db/queries/identity/seed.sql` | `LoadSeed` 限 `local`/`demo`，單一交易寫入三種身分示範帳號與角色，訪客僅首次建立 24 小時有效 session |
 | 交易型 outbox 寫入、常駐派送者與保留清除（2.1） | `internal/platform/outbox/writer.go`、`dispatcher.go`、`jobs.go`、`db/queries/platform/outbox.sql` | 交易內寫入並 `pg_notify`；leader 無鎖批次讀取、交易外 Redis pipeline 發布、超過 2 分鐘一般事件改送 `system.resync`（`subscription.revoked` 例外）；`scheduler.Job.Continuous` 常駐重啟與每日 04:15 保留清除 |
+| WebSocket gateway、直接發布與撤銷快速通道（2.2） | `internal/platform/realtime/gateway.go`、`publisher.go`、`conn_limit.go`、`event.go`、`internal/platform/db/tx.go` | `coder/websocket` 升級與 Origin 白名單、跨實例 ZSET 租約連線上限（含單機退回）、`RoomAuthorizer`、`ClientOpHandler`、心跳延展與 `PresenceTracker`、背壓 4429、`session.revoked` 4401、`subscription.revoked` 範圍撤銷、`system.resync` 收回私密訂閱；`db.AfterCommit` 與 `outbox.WithDirectPublisher` 實作撤銷快速通道 |
+| HTTP／WebSocket 共用解析防洪與撤銷競態測試 | `internal/platform/principal/session_parser.go`、`internal/platform/realtime/gateway_security_test.go`、`conn_limit_integration_test.go` | 心跳重驗 session 與更新 Principal、私密訂閱版本、解析前 IP 限流、無效 cookie 共用防護，以及真 Redis 租約恢復／超限 4429 |
 
 ## 待補（由指定的 roadmap 項目提供，完成後補進上表）
 
 | 模式 | 由哪個項目提供 |
 |---|---|
-| `events.go` 與 outbox | Phase 2 第一個發事件的項目 |
+| 業務模組即時事件（`internal/events` 與模組 `events.go`） | Phase 2 項目 2.6 |
 | 有不變量的聚合（不匯出欄位、`Rehydrate`、`Snapshot`、`PullEvents`；依 framework/03 §1.1 判斷是否拆 `domain/`） | 第一個有狀態轉換的複雜聚合（預計 Phase 3 `party`） |
 | keyset 分頁（`page.Request` / `page.Build`） | Phase 2 項目 2.4（通知列表） |
 | 帶 `db.Tx` 的跨模組 `Lock…` 方法 | 第一個呼叫端出現時（`identity.LockCharacterForAction`） |
-| 即時事件與 `subscription.revoked` | Phase 2 |

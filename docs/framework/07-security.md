@@ -1,3 +1,11 @@
+---
+doc_type: module
+covers:
+  - internal/platform/httpx/
+  - internal/platform/principal/
+  - internal/platform/apperr/
+---
+
 # 框架 07 — 安全：授權、輸入、限流、機密
 
 權衡順序：**安全性 > 維護性 > 效能**。
@@ -63,6 +71,7 @@ func From(ctx context.Context) Principal
 - 非安全方法（POST／PUT／PATCH／DELETE）必須帶白名單內的 `Origin`，否則 403 `ACCESS_ORIGIN_REJECTED`；沒帶 `Origin` 也一樣拒絕（`httpx.CORS`，在 session 解析之前執行，被拒絕的請求不會查資料庫）。
 - 伺服器對伺服器的寫入路由（例如 Telegram webhook）上線時，以路由宣告例外並改用該路由自己的驗證（secret header），不全域放行沒有 `Origin` 的請求。
 - WebSocket 握手同樣檢查 Origin。
+- WebSocket 的 session 解析使用與 HTTP 共用的 `principal.SessionParser` 無效 cookie 防洪；同來源每分鐘 20 次無效解析後，在查詢前回 429。升級前另外以來源 IP 套用獨立的 `ws_connect` 請求限流（不與 HTTP `query` 共用額度），同時連線數不能代替請求速率限制。
 - CORS 只允許設定中的 origin，`Allow-Credentials: true`。
 
 ## 5.1 安全標頭與富文字渲染
@@ -87,7 +96,7 @@ func From(ctx context.Context) Principal
 ## 6. 限流（`platform/ratelimit`）
 
 - 演算法：GCRA，Redis Lua 實作；Redis 錯誤時退回單機記憶體限流（每實例各自計算），並記指標。
-- 執行順序：Origin 檢查（全域）→ 路由比對 → session 解析 → 存取等級 → 限流。限流要用解析出的帳號當 key，所以 session 解析在限流之前；格式不合的 cookie 與不存在的路徑不查資料庫（design/02 §3）。
+- 執行順序：Origin 檢查（全域）→ 路由比對 → session 解析防洪 → session 解析 → 存取等級 → 限流。公開且依 IP 限流的路由先限流再解析；`/ws` 先以 IP 套用 `ws_connect` 限流。其餘路由需要解析出的帳號作為限流 key；格式不合的 cookie 與不存在的路徑不查資料庫（design/02 §3）。
 - Key：有 session 用 `account_id`，沒有用 client IP。**例外**：數值欄寫「（IP）」的類別（`login`、`guest_create`、`bug_report`）一律以 client IP 為 key，不論有沒有 session（訪客帳號很便宜，不能讓每個訪客各有一份額度）。
 - Client IP：環境設定 `HTTP.TrustedProxyHops`（前面有幾層會附加 `X-Forwarded-For` 的代理）大於 0 時，取 `X-Forwarded-For` 右數第 N 個位址；為 0 時用 TCP 連線位址。IPv6 一律以 /64 前綴當 key。各環境的設定值見 [10 §5.1](10-deployment-environments.md#51-來源-ip)。
 
@@ -103,6 +112,7 @@ func From(ctx context.Context) Principal
 | `party_password` | 只計密碼錯誤：同帳號對同一隊每 10 分鐘 5 次；同一 IP 每小時 30 次（不分隊伍） | 所有會比對隊伍密碼的操作：`password-checks`、申請、快速隊伍加入與進房（[design/03 §9](../design/03-party.md#9-密碼)） |
 | `chat_lobby` | 每 5 秒 1（帳號） | 大廳（WebSocket `chat.send`，由 gateway 套用） |
 | `chat_party`／`chat_guild` | 每秒 1，可突發 5（帳號） | 隊伍、公會聊天（同上） |
+| `ws_connect` | 每分鐘 120（IP） | `GET /ws` 握手升級前限流（不與 `query` 共用） |
 | `ws_anonymous` | 同一 IP 同時 50 條連線 | 沒有 session 的 WebSocket 連線（gateway 在 upgrade 前檢查；這是同時連線數，不是速率） |
 
 - PIN 錯誤節流獨立於 HTTP 限流類別表之外，由 `internal/identity` 以 Redis Lua + TTL（出錯時退回單機記憶體）實作，依來源 IP 與全站失敗次數節流、不鎖本人，規則見 [design/02 §4.2](../design/02-identity-and-session.md#pin-錯誤節流刻意變更-c482026-12-02-tian-確認) 與 [ADR-DRAFT-15](../adr/ADR-DRAFT-15-redis-pin-throttling.md)。

@@ -150,13 +150,14 @@ func TestAllow_FallsBackToMemoryWhenRedisIsDown(t *testing.T) {
 }
 
 func TestClass_Table(t *testing.T) {
-	for _, c := range []ratelimit.Class{ratelimit.Query, ratelimit.Write, ratelimit.Login, ratelimit.GuestCreate, ratelimit.BugReport} {
+	for _, c := range []ratelimit.Class{ratelimit.Query, ratelimit.Write, ratelimit.Login, ratelimit.GuestCreate, ratelimit.BugReport, ratelimit.WSConnect} {
 		require.True(t, c.Valid(), c)
 	}
 	require.False(t, ratelimit.Class("").Valid())
 	require.True(t, ratelimit.Login.ByIP())
 	require.True(t, ratelimit.GuestCreate.ByIP())
 	require.True(t, ratelimit.BugReport.ByIP())
+	require.True(t, ratelimit.WSConnect.ByIP())
 	require.False(t, ratelimit.Query.ByIP())
 	require.False(t, ratelimit.Write.ByIP())
 }

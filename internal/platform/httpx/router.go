@@ -78,7 +78,7 @@ func Mount(group gin.IRoutes, opts MountOptions, routes []Route) error {
 	if clk == nil {
 		clk = clock.System{}
 	}
-	guard := newInvalidSessionGuard(clk)
+	parser := principal.NewSessionParser(opts.Resolver, clk)
 	for _, rt := range routes {
 		if err := validAccess(rt.Access); err != nil {
 			return fmt.Errorf("httpx: %s %s: %w", rt.Method, rt.Path, err)
@@ -90,7 +90,7 @@ func Mount(group gin.IRoutes, opts MountOptions, routes []Route) error {
 		if !class.Valid() {
 			return fmt.Errorf("httpx: %s %s: 未知的限流類別 %q", rt.Method, rt.Path, class)
 		}
-		sessMW := session(opts.Resolver, ew, guard, opts.TrustedProxyHops)
+		sessMW := session(opts.Resolver, parser, ew, opts.TrustedProxyHops)
 		if rt.Access == AccessPublic && class.ByIP() {
 			group.Handle(rt.Method, rt.Path,
 				rateLimit(class, opts),

@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/tian841224/oneshort-backend/internal/platform/config"
 	"github.com/tian841224/oneshort-backend/internal/platform/observability"
 	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
@@ -21,27 +23,50 @@ import (
 // 關閉時等待進行中請求的時間上限；部署平台給的寬限期必須 >= 30 秒。
 const shutdownTimeout = 15 * time.Second
 
-// RunAPI 提供 HTTP 服務直到 ctx 被取消，接著停止接新請求並優雅關閉。
-// 同時訂閱 rt:control，讓其他實例撤銷的 session 立即從本實例的快取移除。
+// RunAPI 提供 HTTP 與 WebSocket 服務直到 ctx 被取消，接著停止接新請求並優雅關閉。
+// 同時訂閱 rt:control 與 rt:events，即時反映 session 撤銷、私密訂閱撤銷與系統重新同步。
 func (c *Container) RunAPI(ctx context.Context) error {
 	handler, health, err := c.HTTPHandler()
 	if err != nil {
 		return err
 	}
-	controlCtx, stopControl := context.WithCancel(ctx)
+	rtCtx, stopRT := context.WithCancel(ctx)
 	var wg sync.WaitGroup
 	wg.Go(func() {
-		_ = c.Control.Run(controlCtx, realtime.ControlHandlers{
-			SessionRevoked:             c.Identity.ForgetSession,
+		_ = c.Control.Run(rtCtx, realtime.ControlHandlers{
+			SessionRevoked: func(sessionID uuid.UUID) {
+				c.Identity.ForgetSession(sessionID)
+				if c.Gateway != nil {
+					c.Gateway.CloseSession(sessionID)
+				}
+			},
 			AccountSessionsInvalidated: c.Identity.ForgetAccountSessions,
-			Reset:                      c.Identity.ForgetAllSessions,
+			SystemResync: func() {
+				if c.Gateway != nil {
+					c.Gateway.HandleResync(rtCtx)
+				}
+			},
+			Reset: c.Identity.ForgetAllSessions,
 		})
 	})
+	if c.Gateway != nil {
+		wg.Go(func() {
+			_ = c.Gateway.Run(rtCtx)
+		})
+	}
 	defer func() {
-		stopControl()
+		stopRT()
 		wg.Wait()
 	}()
-	return c.serve(ctx, handler, health.StartDraining)
+	drain := func() {
+		health.StartDraining()
+		if c.Gateway != nil {
+			closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+			defer cancel()
+			c.Gateway.Close(closeCtx)
+		}
+	}
+	return c.serve(ctx, handler, drain)
 }
 
 // RunWorker 執行排程器（選出 leader 並執行排程工作）直到 ctx 被取消，

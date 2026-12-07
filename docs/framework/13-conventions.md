@@ -80,6 +80,8 @@ Go 套件的第一個檔案寫在 `// Package xxx ...` doc comment 裡；同套�
 ## 6.1 記憶體上限與連線逾時
 
 - 程序內記憶體快取、限流／節流降級表與防重放表，一律設定明確的項目上限（bounded capacity）與節流清理機制，不得讓 map 隨外部輸入無界成長，也不得在持鎖期間每次請求全表 O(N) 掃描。
+- 計數仍在使用中的連線時，容量滿應拒絕新增，不得淘汰活躍項目而遺忘計數；Redis 降級恢復後必須重新登記存活租約，拒絕分支也要保留 key 的到期時間。
+- 新增 HTTP 或 WebSocket 入口時，共用既有 session 解析防洪；同時連線數不能取代解析前的請求限流。長存連線也必須定期重驗 session，不能只依賴撤銷廣播或活動延展。
 - 背景健康檢查、交易／連線收尾（`Rollback`、`Close`）與外部 HTTP 呼叫一律設定明確的 client 端逾時；攜帶憑證（如 OAuth secret、Bearer token）的 HTTP client 必須關閉自動重導（`CheckRedirect` 回傳 `http.ErrUseLastResponse`）。
 
 ## 7. 日誌
