@@ -50,6 +50,10 @@ type Metrics struct {
 	outboxUnpublished       prometheus.Gauge
 	outboxOldestUnpublished prometheus.Gauge
 	outboxFailed            prometheus.Counter
+	wsConnections           prometheus.Gauge
+	wsClosed                *prometheus.CounterVec
+	wsSendBufferFull        prometheus.Counter
+	realtimeDirectFailed    prometheus.Counter
 }
 
 // NewMetrics 註冊程序、Go runtime 與應用程式的指標。
@@ -106,6 +110,18 @@ func NewMetrics(env string) *Metrics {
 		outboxFailed: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "outbox_failed_total", Help: "Total outbox publish failures and expired events.",
 		}),
+		wsConnections: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "ws_connections", Help: "Current number of active WebSocket connections on this instance.",
+		}),
+		wsClosed: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "ws_closed_total", Help: "Total closed WebSocket connections by close code.",
+		}, []string{"code"}),
+		wsSendBufferFull: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "ws_send_buffer_full_total", Help: "Total WebSocket connections closed because their send buffer was full.",
+		}),
+		realtimeDirectFailed: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "realtime_direct_publish_failed_total", Help: "Total direct realtime publish failures after commit.",
+		}),
 	}
 	wrapped.MustRegister(
 		collectors.NewGoCollector(),
@@ -114,6 +130,7 @@ func NewMetrics(env string) *Metrics {
 		m.schedulerLeader, m.postgresAvailable, m.redisAvailable,
 		m.rateLimitRejected, m.rateLimitFallback, m.pinFailures, m.pinThrottled,
 		m.outboxUnpublished, m.outboxOldestUnpublished, m.outboxFailed,
+		m.wsConnections, m.wsClosed, m.wsSendBufferFull, m.realtimeDirectFailed,
 	)
 	return m
 }
@@ -204,6 +221,23 @@ func (m *Metrics) ObserveOutboxFailed(n int) {
 		m.outboxFailed.Add(float64(n))
 	}
 }
+
+// IncWSConnections 記錄本實例新增一條 WebSocket 連線。
+func (m *Metrics) IncWSConnections() { m.wsConnections.Inc() }
+
+// DecWSConnections 記錄本實例減少一條 WebSocket 連線。
+func (m *Metrics) DecWSConnections() { m.wsConnections.Dec() }
+
+// ObserveWSClosed 記錄一次 WebSocket 連線關閉與對應的 close code。
+func (m *Metrics) ObserveWSClosed(code int) {
+	m.wsClosed.WithLabelValues(strconv.Itoa(code)).Inc()
+}
+
+// ObserveWSSendBufferFull 記錄一次因送出緩衝滿而關閉 WebSocket 連線的事件。
+func (m *Metrics) ObserveWSSendBufferFull() { m.wsSendBufferFull.Inc() }
+
+// ObserveRealtimeDirectPublishFailed 記錄一次 commit 後直接發布即時事件失敗。
+func (m *Metrics) ObserveRealtimeDirectPublishFailed() { m.realtimeDirectFailed.Inc() }
 
 // boolValue 把 bool 轉成指標用的 1 或 0。
 func boolValue(b bool) float64 {

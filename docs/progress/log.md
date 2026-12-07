@@ -517,3 +517,64 @@
   - 補上保留清除部分索引 `outbox_events_finished_idx`，讓每日 04:15（遊戲時區，錯開 04:00 `identity.session-purge`）的 `platform.outbox-retention` 分批刪除能命中索引（`framework/06 §2.1、§4.3`）。
   - 過期積壓事件先確認 `rt:control` 的 `system.resync` 發布成功才標記 `failed_at`；Redis 斷線時保留在 pending 並遞增 `attempts`／`last_error`，避免過早清空 pending 指標與遺漏 `system.resync`。
 - **下一步**：確認整合測試與資安審查後 commit／開 2.1 的 PR，接著進入 Phase 2 項目 2.2（`platform/realtime` WebSocket gateway）。
+
+
+## 2026-12-07 — 2.2 platform/realtime
+
+- **分支／PR**：`feat/2.2-realtime` → `develop`，尚未開 PR。
+- **完成**：
+  - 依賴：新增 `github.com/coder/websocket` v1.8.15（依 `framework/01`）。
+  - `internal/platform/db`：新增 `db.AfterCommit(ctx, fn)`，在讀寫交易 `Commit` 成功後才脫離交易 context 依序執行回呼；交易回滾或重試時自動丟棄，交易外呼叫回傳 `db.ErrNotInTx`。
+  - `internal/platform/observability` 與 `internal/platform/apperr`：新增 `ws_connections`、`ws_closed_total{code}`、`ws_send_buffer_full_total`、`realtime_direct_publish_failed_total` 指標與 `CodeAccessForbidden`／`ErrForbidden`。
+  - `internal/platform/realtime`：
+    - `event.go`：補齊房間名稱輔助函式（`broadcast`、`lobby`、`parties:public`、`account:{id}`、`party:{id}`、`party:{id}:chat`、`guild:{id}`、`guild:{id}:officers`）、`EventSystemResync`、`SubscriptionRevoked`（支援 `room`、`rooms`、`room_prefixes` 單一與範圍撤銷）與 `RevokeSubscriptions`。
+    - `publisher.go`：實作 `Publisher.PublishDirect`（禁止在交易內呼叫，失敗只記 log 與指標），供系統訊息、聊天快速通道與撤銷快速通道使用。
+    - `conn_limit.go`：跨實例同時連線數限制（每帳號上限 10、匿名同 IP 上限 50），採 Redis ZSET 搭配連線租約與心跳續租避免實例異常終止造成計數洩漏，Redis 不可用時自動退回有界單機記憶體計數器。
+    - `gateway.go`：實作 `coder/websocket` Gateway（Origin 白名單、`oneshort_session` 解析、自動訂閱 `broadcast` 與 `account:{id}`、`RoomAuthorizer`、`ClientOpHandler` 含 session 檢查與限流、30 秒 ping / 60 秒 pong 並呼叫 `Resolver.Touch` 與 `PresenceTracker.Renew`、單連線 8 KiB frame 上限與 256 送出緩衝背壓 4429、`CloseSession` 4401、`subscription.revoked` 先同步移除私密訂閱再僅轉送給目標帳號、`HandleResync` 收回私密訂閱／清 session 快取／限流並發重驗 session／送 `system.resync`、`Close` 1001 優雅關閉）。
+  - `internal/platform/outbox` 與 `internal/app`：`outbox.WithDirectPublisher` 在寫入 `subscription.revoked` 時自動透過 `db.AfterCommit` 走撤銷快速通道；組裝根建立 `Publisher` 與 `Gateway`，於 `/ws` 掛載並於 `RunAPI` 串接 `rt:control`（`session.revoked` 關閉連線、`system.resync` 觸發收回私密訂閱）與 `rt:events`，關機時先送 1001 優雅關閉 WebSocket。
+  - 測試與文件：新增 `gateway_test.go`、`gateway_integration_test.go` 並補齊 `tx_integration_test.go`、`outbox_integration_test.go`；同步更新 `framework/06`、`framework/14` 與 `roadmap.md`。
+  - **影響前端契約**：新增 WebSocket 端點 `GET /ws`（驗證 `Origin` 白名單與 `oneshort_session` cookie；自動訂閱 `broadcast` 與 `account:{id}`；客戶端協定 `subscribe`／`unsubscribe`／`ack`／`error`，close code `4401`、`4429`、`1001`，以及 `system.resync` 與 `subscription.revoked`）。
+- **測試結果**：`golangci-lint run --new-from-rev=develop ./...`（`0 issues`）、`go run ./scripts/archcheck`（`ok`）、`go test -count=1 ./...` 單元測試全數通過、`go vet -tags integration ./...` 與 `go test -run=^$ -tags integration ./...` 編譯檢查全數通過、`go build ./cmd/oneshort` 成功。本機未啟動 Docker／PostgreSQL／Redis，需真實資料庫與 Redis 的整合測試與 `-race` 待有服務環境或 CI 補跑驗證。
+- **未完成／已知限制**：
+  - 本機未啟動 PostgreSQL／Redis，整合測試尚未實跑（待本機啟動服務或 CI 驗證）。
+  - 目前尚無業務模組註冊 `RoomAuthorizer`、`ClientOpHandler` 與 `PresenceTracker`（將於 2.3 stats、2.5 messaging 與 Phase 3/5 依序接上）。
+- **做了哪些小型決定（已寫進文件）**：
+  - `ClientOpHandler.RateLimitClass` 改為接收 `req json.RawMessage` 並回傳強型別 `ratelimit.Class`，讓同一 op（如 `chat.send`）能依目標房間套用不同限流類別（`framework/06 §3.1.1`）。
+  - 撤銷快速通道改由 `db.AfterCommit` 搭配 `outbox.WithDirectPublisher` 自動銜接，業務模組只需在交易內 `outbox.Enqueue` 即可同時保證 outbox 持久與 commit 後直接發布（`framework/06 §2.5`）。
+- **下一步**：確認整合測試與 commit／開 2.2 的 PR，之後進入 Phase 2 項目 2.3（stats 最小版：`PresenceTracker`、`GET /stats/online`、`stats.online-broadcast`）。
+
+## 2026-12-07 — 2.2 WebSocket 審查修正
+
+- **分支／PR**：`feat/2.2-realtime`，本次未 commit、push 或開 PR。
+- **完成**：
+  - 心跳先重新解析 session；失效、解析錯誤或帳號／session ID 不符時以 4401 關閉，有效時更新 Principal 再延展活動。
+  - 私密訂閱加入版本檢查，撤銷與 resync 都會使先前開始的授權結果失效；關閉中的連線停止排入事件與接受新操作。
+  - 將 HTTP 原有無效 cookie 防洪集中至 `principal.SessionParser`，HTTP 與 WebSocket 共用同一套實作；`/ws` 在解析前依 IP 套用 query 限流，無效 cookie 超過額度後回 429 與 Retry-After。
+  - Redis 取得／續租時補登記本機存活連線，原子檢查跨實例上限，恢復後超限者以 4429 關閉；本機活躍 bucket 滿載時拒絕新增，保留已有連線計數。補登記被拒絕時仍保留 key TTL。
+  - 新增 session 重驗、Principal 更新、撤銷／resync 與訂閱競態、普通 GET／升級防洪及連線容量測試；新增四個真 Redis 恢復測試。既有跨實例事件測試改為先接收初始 resync，再訂閱私密房間。
+- **測試結果**：session、訂閱競態與 cookie 防洪均先重現失敗後通過；舊租約邏輯經 overlay 重現錯誤接受額外連線，修正後四個真 Redis 恢復案例通過。全專案單元測試、lint（0 issues）、archcheck、含整合測試的 go vet 通過；sqlc v1.31.1 重新產生後 21 個產生檔雜湊一致。使用 Kiri 一次性 PostgreSQL 16、Redis 7 與專案釘選 Go Linux 容器執行 `go test -race -count=1 -tags integration ./...`，全數通過（含 app 安全標頭測試）。
+- **未完成／已知限制**：本機 Windows 缺少 make，`make check` 回 spawn make ENOENT；其各項檢查分別執行，race 整合測試於一次性 Linux 容器補跑。未驗證遠端部署。
+- **前端契約**：路由與訊息欄位不變；429 會在 session 解析前擋下過量請求，4401 用於失效或無法驗證 session，4429 同時涵蓋 Redis 恢復後連線超限，前端沿用既有重連處理。
+- **做了哪些小型決定（已寫進文件）**：共用解析防洪、長存連線重驗、撤銷版本與活躍計數不可淘汰等約束已同步至 design/05、framework/07、13、14。
+- **下一步**：由使用者檢視修正；roadmap 下一項仍為 2.3 stats 最小版。
+- **複審補強**：獨立複審另外確認同一連線生命週期的兩項 P2，均先補會失敗的測試再修正：連線登記與 WaitGroup 計數移至同一把鎖，避免 Close 漏等已登記連線；resync 改為最多四個執行中查詢並保留服務取消，停止排隊查詢，避免拖延 API 關機。`TestGateway_CloseWaitsForRegisteredConnectionCleanup` 與 `TestGateway_ResyncStopsQueuedLookupsOnCancellation` 修正後通過。
+
+
+## 2026-12-07 — 2.2 Code Review 修正與整理
+
+- **分支／PR**：`feat/2.2-realtime` → `develop`。
+- **完成**：
+  - `internal/platform/ratelimit`：新增獨立 WebSocket 握手限流類別 `WSConnect`（每分鐘 120 次／IP，與 HTTP `Query` 隔離，避免共用 IP 下多人重連與 HTTP GET 互相消耗額度），並補上 `TestClass_Table` 驗證。
+  - `internal/platform/realtime/conn_limit.go`：修正 `acquireConnScript` Lua 腳本在補登記本機既有存活租約時只在 `count < limit` 且尚未登記時寫入，避免多實例降級恢復時撐爆 ZSET 而誤踢其他實例連線；`localAdd` 補上防禦性 map 初始化。
+  - `internal/platform/realtime/gateway.go`：
+    - 移除對 `platform/httpx` 的依賴，改用標準庫提供預設 `clientIPKey`（IPv6 `/64`）與 `problem+json`（含 `Retry-After`）錯誤回應，消除 `platform/outbox` 與非 HTTP 層對 Gin 的傳遞依賴。
+    - 將 `GatewayConfig.Limiter` 改為必填，避免組裝漏掛限流指標；`/ws` 握手限流改用 `ratelimit.WSConnect`。
+    - 新增 `closingCh` 與 `finishAfterRead()`，使 `closeWith` 標記關閉後 `writeLoop`/`pingLoop` 立即退出、已撤銷連線不再送出佇列殘留訊息，且正常斷線收尾不等待 5 秒 Close handshake。
+    - 區分暫時性 session 解析錯誤（1013 `StatusTryAgainLater`）、關機取消（留給 `Gateway.Close` 送 1001）與明確失效／身分不符（4401 `CloseSessionRevoked`），並於 `HandleResync` 補上 `AccountID`/`SessionID` 一致性檢查。
+    - 新增 `DefaultSessionVerifyInterval`（2 分鐘，可由 `GatewayConfig.SessionVerifyInterval` 覆寫），將定期重驗與 30 秒心跳解耦，避免每次 pong 因對齊 30 秒快取 TTL 而直打資料庫。
+  - 測試與文件：新增 `internal/platform/principal/session_parser_test.go`，補齊 `TestPublisher_PublishDirectBlocksInsideTxAndCountsFailure`、`TestGateway_HeartbeatSessionVerifyRespectsInterval`、`TestPublisher_BlocksInsideRealTx`，並更新 `gateway_test.go`、`gateway_security_test.go`、`gateway_integration_test.go`、`conn_limit_integration_test.go`、`design/05`、`framework/07`。
+  - **影響前端契約**：`/ws` 握手改用獨立的 `ws_connect` 限流；心跳或 resync 遇到暫時性伺服器無法驗證工作階段時改回 WebSocket close code `1013`（建議重連），明確失效或帳號不符才回 `4401`。
+- **測試結果**：`golangci-lint run --new-from-rev=develop ./...`（`0 issues`）、`go run ./scripts/archcheck`（`ok`）、`go list` 確認 `outbox` 與 `realtime` 無傳遞依賴 `gin`/`httpx`、`go test -count=1 ./...` 全數通過、`go vet -tags integration ./...` 與 `go test -run=^$ -tags integration ./...` 通過、`go build ./cmd/oneshort` 成功。資安複核（對照 `.github/security-review/custom-scan.txt` 13 條規則）無發現。本輪未於本機執行需真實 PostgreSQL／Redis 的整合測試，待 CI 驗證。
+- **未完成／已知限制**：
+  - 本機工作區保留與 2.2 無關的既有本機文件修改（`README.md`、`docs/catalog/*`、`docs/design/00`、`docs/framework/01`、`02`），未納入本次 commit 與 PR。
+- **下一步**：推播審查與合併 2.2 PR 後，進入 Phase 2 項目 2.3（stats 最小版：`PresenceTracker`、`GET /stats/online`、`stats.online-broadcast`）。

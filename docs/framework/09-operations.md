@@ -82,7 +82,7 @@
 | `db_pool_*` | 連線池使用率 |
 | `tx_retries_total{reason}` | 40001／40P01 重試 |
 | `outbox_unpublished`、`outbox_oldest_unpublished_seconds`、`outbox_failed_total` | 即時管線健康度（**主要告警**） |
-| `ws_connections`、`ws_closed_total{code}`、`ws_send_buffer_full_total` | gateway |
+| `ws_connections`、`ws_closed_total{code}`、`ws_send_buffer_full_total`、`realtime_direct_publish_failed_total` | gateway 與直接發布 |
 | `job_runs_total{job,status}`、`job_duration_seconds{job}`、`scheduler_is_leader` | 排程；`scheduler_is_leader` 是 0／1，worker 取得 advisory lock 時為 1 |
 | `identity_pin_failures_total`、`identity_pin_throttled_total{layer}` | PIN 錯誤與各層節流次數（不帶帳號或 IP 標籤） |
 | `ratelimit_rejected_total{class}`、`ratelimit_fallback_total` | 限流 |

@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
 
 	"github.com/redis/go-redis/v9"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/clock"
 	"github.com/tian841224/oneshort-backend/internal/platform/config"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
+	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
 	"github.com/tian841224/oneshort-backend/internal/platform/observability"
 	"github.com/tian841224/oneshort-backend/internal/platform/outbox"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
@@ -39,6 +41,10 @@ type Container struct {
 	Limiter  *ratelimit.Limiter
 	// Control 是 api 實例之間的控制頻道 rt:control（例如 session 撤銷）。
 	Control *realtime.Control
+	// Publisher 負責 commit 後直接發布即時事件到 rt:events（系統訊息、聊天與撤銷快速通道）。
+	Publisher *realtime.Publisher
+	// Gateway 管理本實例的 WebSocket 連線與房間訂閱。
+	Gateway *realtime.Gateway
 	// Outbox 在業務交易內寫入待派送的即時事件。
 	Outbox *outbox.Writer
 	// OutboxDispatcher 在 worker leader 上持續派送與清理 outbox 事件。
@@ -86,9 +92,10 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 			OnFallback: p.Metrics.ObserveRateLimitFallback,
 		}),
 		Control:          realtime.NewControl(p.Redis, p.Logger),
-		Outbox:           outbox.NewWriter(p.Clock),
+		Publisher:        realtime.NewPublisher(p.Redis, p.Clock, p.Logger, p.Metrics),
 		OutboxDispatcher: outbox.NewDispatcher(p.Pool, tx, p.Redis, p.Clock, p.Logger, p.Metrics),
 	}
+	c.Outbox = outbox.NewWriter(p.Clock, outbox.WithDirectPublisher(c.Publisher))
 	c.Catalog = catalog.New(catalog.Deps{Pool: p.Pool, Tx: c.Tx, Logger: p.Logger})
 	discordClient := p.Discord
 	if discordClient == nil {
@@ -113,6 +120,24 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		AllowDevSessions:    p.Config.AppEnv.IsLocal(),
 	})
 	c.Resolver = c.Identity
+	ew := httpx.ErrorWriter{Logger: p.Logger}
+	hops := p.Config.Environment.HTTP.TrustedProxyHops
+	gw, err := realtime.NewGateway(realtime.GatewayConfig{
+		Redis:           p.Redis,
+		Clock:           p.Clock,
+		Logger:          p.Logger,
+		Resolver:        c.Resolver,
+		Limiter:         c.Limiter,
+		AllowedOrigins:  p.Config.Environment.HTTP.AllowedOrigins,
+		ClientIPKey:     func(r *http.Request) string { return httpx.ClientKey(httpx.ClientIP(r, hops)) },
+		WriteError:      ew.Write,
+		OnResetSessions: c.Identity.ForgetAllSessions,
+		Metrics:         p.Metrics,
+	})
+	if err != nil {
+		return nil, err
+	}
+	c.Gateway = gw
 	return c, nil
 }
 

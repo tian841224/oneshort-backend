@@ -199,3 +199,39 @@ func TestRunner_RollbackOnPanic(t *testing.T) {
 	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM platform.tx_panic_probe`).Scan(&count))
 	require.Zero(t, count, "交易回呼發生 panic 時必須立即回滾")
 }
+
+func TestAfterCommit_RunsOnCommitOnlyAndSkipsRollback(t *testing.T) {
+	pool := testkit.NewDB(t)
+	ctx := context.Background()
+	r := db.NewRunner(pool, db.Hooks{})
+
+	// 交易外呼叫必須回傳 ErrNotInTx。
+	require.ErrorIs(t, db.AfterCommit(ctx, func(context.Context) {}), db.ErrNotInTx)
+
+	// 回滾時不可執行 AfterCommit。
+	rolledBackCalled := false
+	err := r.Run(ctx, func(txCtx context.Context, _ db.Tx) error {
+		require.NoError(t, db.AfterCommit(txCtx, func(context.Context) {
+			rolledBackCalled = true
+		}))
+		return errors.New("force rollback")
+	})
+	require.Error(t, err)
+	require.False(t, rolledBackCalled)
+
+	// 提交成功時依序執行，且執行時的 context 不在交易內。
+	var order []int
+	var sawInTx bool
+	require.NoError(t, r.Run(ctx, func(txCtx context.Context, _ db.Tx) error {
+		require.NoError(t, db.AfterCommit(txCtx, func(afterCtx context.Context) {
+			sawInTx = db.InTx(afterCtx)
+			order = append(order, 1)
+		}))
+		require.NoError(t, db.AfterCommit(txCtx, func(context.Context) {
+			order = append(order, 2)
+		}))
+		return nil
+	}))
+	require.False(t, sawInTx)
+	require.Equal(t, []int{1, 2}, order)
+}

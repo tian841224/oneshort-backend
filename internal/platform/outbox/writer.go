@@ -35,17 +35,33 @@ const (
 	maxErrorLen        int   = 500
 )
 
+// WriterOption 調整 Writer 的行為。
+type WriterOption func(*Writer)
+
+// WithDirectPublisher 注入交易 commit 後用於撤銷快速通道的直接發布器。
+func WithDirectPublisher(pub realtime.DirectPublisher) WriterOption {
+	return func(w *Writer) {
+		w.direct = pub
+	}
+}
+
 // Writer 在呼叫端的資料庫交易內寫入待派送事件。
 type Writer struct {
-	clock clock.Clock
+	clock  clock.Clock
+	direct realtime.DirectPublisher
 }
 
 // NewWriter 建立 Writer。
-func NewWriter(clk clock.Clock) *Writer {
-	return &Writer{clock: clk}
+func NewWriter(clk clock.Clock, opts ...WriterOption) *Writer {
+	w := &Writer{clock: clk}
+	for _, opt := range opts {
+		opt(w)
+	}
+	return w
 }
 
 // Enqueue 在 tx 交易內批次寫入 events，並在交易提交時送出 pg_notify('outbox', ”) 喚醒派送者。
+// 若包含 subscription.revoked 且已設定直接發布器，會同時透過 db.AfterCommit 登記撤銷快速通道。
 // events 為空時直接返回 nil，不操作資料庫。
 func (w *Writer) Enqueue(ctx context.Context, tx db.Tx, events ...realtime.Event) error {
 	if len(events) == 0 {
@@ -54,6 +70,8 @@ func (w *Writer) Enqueue(ctx context.Context, tx db.Tx, events ...realtime.Event
 	rooms := make([]string, len(events))
 	types := make([]string, len(events))
 	payloads := make([][]byte, len(events))
+	now := w.clock.Now().UTC()
+	var revocations []realtime.DirectEvent
 	for i, ev := range events {
 		if ev.Room == "" {
 			return errors.New("outbox: 事件的 room 不能為空")
@@ -68,18 +86,32 @@ func (w *Writer) Enqueue(ctx context.Context, tx db.Tx, events ...realtime.Event
 		rooms[i] = ev.Room
 		types[i] = ev.Type
 		payloads[i] = b
+		if w.direct != nil && ev.Type == realtime.EventSubscriptionRevoked {
+			revocations = append(revocations, realtime.DirectEvent{
+				Room: ev.Room,
+				Type: ev.Type,
+				Data: json.RawMessage(b),
+				TS:   now,
+			})
+		}
 	}
 	q := sqlcgen.New(tx)
 	if err := q.InsertOutboxEvents(ctx, sqlcgen.InsertOutboxEventsParams{
 		Rooms:     rooms,
 		Types:     types,
 		Payloads:  payloads,
-		CreatedAt: w.clock.Now().UTC(),
+		CreatedAt: now,
 	}); err != nil {
 		return fmt.Errorf("outbox: 寫入事件失敗: %w", err)
 	}
 	if err := q.NotifyOutbox(ctx); err != nil {
 		return fmt.Errorf("outbox: 送出 outbox 喚醒通知失敗: %w", err)
+	}
+	if len(revocations) > 0 && db.InTx(ctx) {
+		direct := w.direct
+		_ = db.AfterCommit(ctx, func(afterCtx context.Context) {
+			direct.PublishDirect(afterCtx, revocations...)
+		})
 	}
 	return nil
 }

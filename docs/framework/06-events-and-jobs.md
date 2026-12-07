@@ -76,7 +76,7 @@ func (s *Service) publish(ctx context.Context, tx db.Tx, evs []domain.Event) err
 |---|---|---|
 | 系統訊息（在線人數） | stats 排程工作 | 與資料庫無關 |
 | 聊天快速通道（`chat.message_created`） | messaging 的 `SendChatMessage` 用例，**交易 commit 之後** | 只發布已 commit 的訊息；`id` 用聊天訊息 ID；發布失敗只記日誌與指標 `realtime_direct_publish_failed_total`，不重試、不讓發送失敗 |
-| 撤銷快速通道（`subscription.revoked`） | 撤銷資格的用例（離隊、踢人、關隊、離會、降職、解散、合併、訪客過期），**交易 commit 之後** | 同一事件**仍必須**在交易內寫進 outbox；直接發布只是讓撤銷不晚於聊天快速通道。由組裝根提供的 `realtime.AfterCommit` 收集交易內 enqueue 的撤銷，commit 成功後發布；rollback 時不發布 |
+| 撤銷快速通道（`subscription.revoked`） | 撤銷資格的用例（離隊、踢人、關隊、離會、降職、解散、合併、訪客過期），**交易 commit 之後** | 同一事件**仍必須**在交易內寫進 outbox；直接發布只是讓撤銷不晚於聊天快速通道。由 `outbox.Writer`（注入 `outbox.WithDirectPublisher`）在交易內自動透過 `db.AfterCommit` 收集撤銷事件，commit 成功後發布；rollback 或重試時不發布 |
 
 `PublishDirect` 不得在交易 callback 內呼叫（違反交易規則），也不得用於任何其他業務事件。
 
@@ -99,8 +99,8 @@ type RoomAuthorizer interface {
 
 ```go
 type ClientOpHandler interface {
-    Op() string                                              // 例如 "chat.send"
-    RateLimitClass() string                                  // 例如依房間回傳 "chat_party"；gateway 先限流再呼叫
+    Op() string                                                                                  // 例如 "chat.send"
+    RateLimitClass(req json.RawMessage) ratelimit.Class                                          // 依請求內容回傳限流類別（例如 "chat_party"）；空字串表示略過限流
     Handle(ctx context.Context, p principal.Principal, req json.RawMessage) (json.RawMessage, error) // 回傳 ack 的 data；error 為 apperr
 }
 ```

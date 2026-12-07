@@ -364,3 +364,72 @@ func TestOutbox_CanceledContextDoesNotRecordFailureOrFalseSuccess(t *testing.T) 
 	_, err = disp.PurgeExpired(canceledCtx)
 	require.ErrorIs(t, err, context.Canceled)
 }
+
+type recordingDirectPublisher struct {
+	events []realtime.DirectEvent
+}
+
+func (p *recordingDirectPublisher) PublishDirect(_ context.Context, events ...realtime.DirectEvent) {
+	p.events = append(p.events, events...)
+}
+
+func TestWriter_RevocationFastPathRunsAfterCommitOnly(t *testing.T) {
+	pool := testkit.NewDB(t)
+	clk := testkit.NewClock()
+	runner := db.NewRunner(pool, db.Hooks{})
+	direct := &recordingDirectPublisher{}
+	writer := outbox.NewWriter(clk, outbox.WithDirectPublisher(direct))
+
+	acctID := uuid.New()
+	revEv := realtime.RevokeSubscriptions(acctID, realtime.SubscriptionRevoked{
+		Rooms: []string{realtime.PartyRoom(uuid.New())},
+	})
+
+	// 回滾時不觸發撤銷快速通道，也不會寫進 outbox。
+	err := runner.Run(context.Background(), func(ctx context.Context, tx db.Tx) error {
+		require.NoError(t, writer.Enqueue(ctx, tx, revEv))
+		return context.Canceled
+	})
+	require.ErrorIs(t, err, context.Canceled)
+	require.Empty(t, direct.events)
+
+	// 提交成功時：一般事件不走快速通道，subscription.revoked 會同時寫入 outbox 並於 commit 後立即走快速通道。
+	require.NoError(t, runner.Run(context.Background(), func(ctx context.Context, tx db.Tx) error {
+		return writer.Enqueue(ctx, tx,
+			realtime.ToRoom(realtime.RoomLobby, "system.notice", map[string]string{"text": "hi"}),
+			revEv,
+		)
+	}))
+	require.Len(t, direct.events, 1)
+	require.Equal(t, realtime.EventSubscriptionRevoked, direct.events[0].Type)
+	require.Equal(t, realtime.AccountRoom(acctID), direct.events[0].Room)
+
+	var outboxCount int
+	require.NoError(t, pool.QueryRow(context.Background(), `SELECT COUNT(*) FROM platform.outbox_events`).Scan(&outboxCount))
+	require.Equal(t, 2, outboxCount)
+}
+
+type failingDirectMetrics struct {
+	failed int
+}
+
+func (m *failingDirectMetrics) ObserveRealtimeDirectPublishFailed() { m.failed++ }
+
+func TestPublisher_BlocksInsideRealTx(t *testing.T) {
+	pool := testkit.NewDB(t)
+	rdb := testkit.NewRedis(t)
+	clk := testkit.NewClock()
+	runner := db.NewRunner(pool, db.Hooks{})
+	metrics := &failingDirectMetrics{}
+	pub := realtime.NewPublisher(rdb, clk, quiet, metrics)
+
+	require.NoError(t, runner.Run(context.Background(), func(ctx context.Context, _ db.Tx) error {
+		pub.PublishDirect(ctx, realtime.DirectEvent{
+			Room: realtime.RoomLobby,
+			Type: "chat.message_created",
+			Data: map[string]string{"body": "blocked"},
+		})
+		return nil
+	}))
+	require.Equal(t, 1, metrics.failed)
+}

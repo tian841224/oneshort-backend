@@ -56,6 +56,10 @@ func (c *Container) HTTPHandler() (http.Handler, *httpx.Health, error) {
 		return nil, nil, err
 	}
 
+	if c.Gateway != nil {
+		engine.GET("/ws", gin.WrapH(c.Gateway))
+	}
+
 	health := httpx.NewHealth(
 		httpx.Check{Name: "database", Run: func(ctx context.Context) error { return c.Pool.Ping(ctx) }},
 		httpx.Check{Name: "migrations", Run: c.Migrator.CheckUpToDate},
