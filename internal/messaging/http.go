@@ -24,8 +24,8 @@ func (m *Module) Routes() []httpx.Route {
 		{Method: http.MethodPatch, Path: "/me/notifications", Access: httpx.AccessSession, Handler: m.handleMarkAllNotificationsRead},
 		{Method: http.MethodDelete, Path: "/me/notifications/:notificationId", Access: httpx.AccessSession, Handler: m.handleDeleteNotification},
 		{Method: http.MethodDelete, Path: "/me/notifications", Access: httpx.AccessSession, Handler: m.handleDeleteReadNotifications},
-		{Method: http.MethodGet, Path: "/me/notification-preferences", Access: httpx.AccessSession, Handler: m.handleGetPreferences},
-		{Method: http.MethodPut, Path: "/me/notification-preferences", Access: httpx.AccessSession, Handler: m.handleUpdatePreferences},
+		{Method: http.MethodGet, Path: "/me/notification-preferences", Access: httpx.AccessMember, Handler: m.handleGetPreferences},
+		{Method: http.MethodPut, Path: "/me/notification-preferences", Access: httpx.AccessMember, Handler: m.handleUpdatePreferences},
 	}
 }
 

@@ -141,11 +141,18 @@ func canUseDevSessions(allowed bool) error {
 }
 
 func canUseCurrentCharacter(accountInactive, hasCurrentCharacter bool) error {
-	if accountInactive {
-		return apperr.ErrSessionRequired
+	if err := canUseSession(accountInactive); err != nil {
+		return err
 	}
 	if !hasCurrentCharacter {
 		return ErrCurrentCharacterRequired
+	}
+	return nil
+}
+
+func canUseSession(accountInactive bool) error {
+	if accountInactive {
+		return apperr.ErrSessionRequired
 	}
 	return nil
 }

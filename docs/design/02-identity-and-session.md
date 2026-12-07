@@ -220,6 +220,7 @@ Discord OAuth 不會提供角色代碼。Discord 與快速登入帳號共用時�
 |---|---|---|
 | `identity` 公開方法（消費端可定義小介面） | `GetCharacterForAction(ctx, q, accountID, characterID)`：驗證角色屬於帳號、未刪除（不上鎖）；`LockCharacterForAction(ctx, tx, accountID, characterID)`：同上並 `FOR SHARE`；`LockCharacters(ctx, tx, ids)`：依 id 升序 `FOR SHARE` 並回傳資料；`GetAccountKind(ctx, q, accountID)`；`CountMembers(ctx, q)` | party、guild、moderation、stats |
 | `LockCurrentCharacter(ctx, tx, principal)` | 在呼叫端交易鎖定帳號並重驗 session，回傳目前啟用角色 ID | messaging |
+| `LockSession(ctx, tx, principal)` | 在呼叫端交易鎖定帳號、重驗 session 與帳號存續狀態，回傳最新 Principal；允許沒有目前角色 | messaging（通知偏好寫入）、identity（目前角色授權） |
 | `principal.Resolver`（介面定義在 `platform/principal`，identity 實作） | `Resolve(ctx, cookieToken) (Principal, error)`、`Touch(ctx, sessionID) (principal.Extension, error)`（有延展時回傳 cookie 應保留的時間）；供 httpx 中介層與 WebSocket gateway 使用 | 組裝根注入 platform |
 | `rt:control` 訂閱端 | `ForgetSession(sessionID)`、`ForgetAllSessions()`：清本實例的 session 快取 | 組裝根接到 `realtime.Control.Run` |
 | `identity.Bans` | `Ban(ctx, tx, ...)`、`Unban(...)`、`ListBans(...)` | moderation |

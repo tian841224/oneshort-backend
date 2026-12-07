@@ -28,6 +28,7 @@
 | [ADR-DRAFT-13](ADR-DRAFT-13-code-first-contract-export.md) | 改以 Go 程式碼為唯一來源，移除開發期 YAML 契約強一致性 | 全 API、即時事件、測試、CI |
 | [ADR-DRAFT-14](ADR-DRAFT-14-flat-go-modules.md) | 業務模組改為 Go 扁平套件結構、輕量讀寫分離與真資料庫用例測試 | 全系統 |
 | [ADR-DRAFT-15](ADR-DRAFT-15-redis-pin-throttling.md) | PIN 錯誤節流改用 Redis（含單機記憶體退回），移除 `identity.auth_throttles` | identity、資安測試 |
+| [ADR-DRAFT-16](ADR-DRAFT-16-global-chat-client-id.md) | 聊天去重鍵獨立於發送角色，通知偏好限會員 | messaging、identity |
 
 ## 新增 ADR 的時機
 

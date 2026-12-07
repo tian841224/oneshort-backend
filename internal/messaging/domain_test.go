@@ -222,7 +222,11 @@ func TestPolicy_AllRoles(t *testing.T) {
 				return
 			}
 			require.NoError(t, errAccess)
-			require.NoError(t, errPrefs)
+			if tc.p.IsGuest() {
+				testkit.RequireCode(t, errPrefs, apperr.CodeAccessMemberRequired)
+			} else {
+				require.NoError(t, errPrefs)
+			}
 		})
 	}
 }

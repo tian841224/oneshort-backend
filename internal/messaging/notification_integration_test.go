@@ -62,11 +62,12 @@ func newMessagingEnv(t *testing.T) *messagingEnv {
 		AllowDevSessions: true,
 	})
 	msgMod := messaging.New(messaging.Deps{
-		Pool:   pool,
-		Tx:     tx,
-		Outbox: outbox.NewWriter(clk),
-		Clock:  clk,
-		Logger: logger,
+		Sessions: idMod,
+		Pool:     pool,
+		Tx:       tx,
+		Outbox:   outbox.NewWriter(clk),
+		Clock:    clk,
+		Logger:   logger,
 	})
 	return &messagingEnv{pool: pool, tx: tx, clk: clk, id: idMod, msg: msgMod}
 }
@@ -106,6 +107,36 @@ func countOutboxEvents(t *testing.T, pool *db.Pool, room string) int {
 	require.NoError(t, pool.QueryRow(context.Background(),
 		`SELECT COUNT(*) FROM platform.outbox_events WHERE room = $1`, room).Scan(&n))
 	return n
+}
+
+func TestPreferences_RejectGuestAndRevokedSession(t *testing.T) {
+	env := newMessagingEnv(t)
+	guest := env.createGuestPrincipal(t, "訪客", 100, 50)
+	_, err := env.msg.GetPreferences(t.Context(), guest)
+	testkit.RequireCode(t, err, "ACCESS_MEMBER_REQUIRED")
+	_, err = env.msg.UpdatePreferences(t.Context(), guest, messaging.DefaultPreferences())
+	testkit.RequireCode(t, err, "ACCESS_MEMBER_REQUIRED")
+	stale := guest
+	stale.Kind = principal.KindMember
+	_, err = env.msg.UpdatePreferences(t.Context(), stale, messaging.DefaultPreferences())
+	testkit.RequireCode(t, err, "ACCESS_MEMBER_REQUIRED")
+
+	member := env.createMemberPrincipal(t, "PREFMEM", "會員", 100, 50)
+	_, err = env.pool.Exec(t.Context(), `UPDATE identity.sessions SET current_character_id = NULL WHERE id = $1`, member.SessionID)
+	require.NoError(t, err)
+	_, err = env.msg.UpdatePreferences(t.Context(), member, messaging.DefaultPreferences())
+	require.NoError(t, err)
+	_, err = env.pool.Exec(t.Context(), `UPDATE identity.sessions SET revoked_at = $1 WHERE id = $2`, env.clk.Now(), member.SessionID)
+	require.NoError(t, err)
+	_, err = env.msg.UpdatePreferences(t.Context(), member, messaging.Preferences{})
+	testkit.RequireCode(t, err, "ACCESS_SESSION_REQUIRED")
+	got, err := env.msg.GetPreferences(t.Context(), member)
+	require.NoError(t, err)
+	require.Equal(t, messaging.DefaultPreferences(), got)
+
+	var rows int
+	require.NoError(t, env.pool.QueryRow(t.Context(), `SELECT count(*) FROM messaging.notification_preferences WHERE account_id = $1`, guest.AccountID).Scan(&rows))
+	require.Zero(t, rows)
 }
 
 func TestNotify_PreferencesOutboxRollbackAndReadTimeJoin(t *testing.T) {

@@ -15,10 +15,13 @@ func canAccessOwnNotifications(p principal.Principal) error {
 	return nil
 }
 
-// canManageNotificationPreferences：任何具備有效 session 的使用者（訪客與會員）都可管理自己的通知偏好設定。
+// canManageNotificationPreferences：只有會員可管理後端通知偏好設定。
 func canManageNotificationPreferences(p principal.Principal) error {
 	if !p.HasSession() {
 		return apperr.ErrSessionRequired
+	}
+	if !p.IsMember() {
+		return apperr.ErrMemberRequired
 	}
 	return nil
 }

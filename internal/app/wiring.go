@@ -126,6 +126,7 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 	})
 	c.Resolver = c.Identity
 	c.Messaging = messaging.New(messaging.Deps{
+		Sessions:    c.Identity,
 		LobbySender: c.Identity,
 		Publisher:   c.Publisher,
 		Pool:        p.Pool,

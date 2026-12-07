@@ -46,11 +46,13 @@ FROM messaging.chat_messages
 WHERE sender_character_id = $1
   AND client_msg_id = $2
   AND channel_type = 'LOBBY' AND channel_id IS NULL
+  AND body = $3
 `
 
 type FindLobbyMessageByClientIDParams struct {
 	SenderCharacterID uuid.UUID
 	ClientMsgID       uuid.UUID
+	Body              *string
 }
 
 type FindLobbyMessageByClientIDRow struct {
@@ -59,7 +61,7 @@ type FindLobbyMessageByClientIDRow struct {
 }
 
 func (q *Queries) FindLobbyMessageByClientID(ctx context.Context, arg FindLobbyMessageByClientIDParams) (FindLobbyMessageByClientIDRow, error) {
-	row := q.db.QueryRow(ctx, findLobbyMessageByClientID, arg.SenderCharacterID, arg.ClientMsgID)
+	row := q.db.QueryRow(ctx, findLobbyMessageByClientID, arg.SenderCharacterID, arg.ClientMsgID, arg.Body)
 	var i FindLobbyMessageByClientIDRow
 	err := row.Scan(&i.ID, &i.CreatedAt)
 	return i, err
@@ -69,7 +71,7 @@ const insertLobbyMessage = `-- name: InsertLobbyMessage :one
 
 INSERT INTO messaging.chat_messages (channel_type, sender_character_id, client_msg_id, body, created_at)
 VALUES ('LOBBY', $1, $2, $3, $4)
-ON CONFLICT ON CONSTRAINT chat_messages_sender_client_msg_uq DO NOTHING
+ON CONFLICT ON CONSTRAINT chat_messages_client_msg_uq DO NOTHING
 RETURNING id, created_at
 `
 

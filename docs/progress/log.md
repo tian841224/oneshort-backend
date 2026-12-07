@@ -656,3 +656,13 @@
 - **前端契約**：新增 `GET /api/v3/lobby/messages`、`chat.send` 與 `chat.message_created`。限流錯誤帶 `retry_after` 秒數；歷史回傳 `{items, next_cursor: null}`。
 - **驗證**：大廳 HTTP、WebSocket、PostgreSQL、Redis 及並發重送整合測試於 Linux 通過 `-race`。在 6,000 筆資料執行 `EXPLAIN`，歷史查詢與清理的候選選取均使用 `chat_messages_retention_idx`。
 - **下一步**：2.6 訪客合併時搬移通知、通知觸發角色與大廳聊天發送者。
+
+## 2026-12-07 — 通知偏好與全域聊天去重
+
+- **分支／PR**：`codex/fix-messaging-preferences-dedup`，由最新 `develop`（`293f59a`）建立；本次未 commit、push 或開 PR。
+- **完成**：通知偏好 GET／PUT 限會員，寫入交易透過 `identity.LockSession` 重驗 session 與最新身分，允許沒有目前角色的會員設定；訪客偏好由瀏覽器保存，通知仍照常留存。聊天改用全域 `client_msg_id` 唯一約束，只有角色、房間與原文一致的重送回原 ack，其他重用遭拒且不回傳原訊息資料。新增 migration、角色外鍵索引與正反向遷移測試。
+- **前端契約**：偏好 API 訪客改回 403 `ACCESS_MEMBER_REQUIRED`；每則聊天使用新 UUID，合法重送維持鍵與原文，切換帳號清除舊身分待送佇列；重用衝突回 `MESSAGING_CHAT_CLIENT_ID_CONFLICT`。
+- **測試結果**：先以測試重現訪客可讀寫、不同本文仍獲 ack、跨角色並發重複寫入及缺少全域約束，再確認修正後通過；單元、偏好、聊天與 migration 重點整合測試通過。隔離 Linux 容器以真實 PostgreSQL／Redis 執行 `go test -race -count=1 -p 1 -tags integration ./...` 全數通過；完整收尾檢查結果保存於本次任務驗證紀錄。
+- **未完成／已知限制**：Windows 沒有 make，以分項指令執行品質檢查；既有 CRLF 影響全量 formatter 檢查，使用僅正規化換行的驗證快照。Windows 完整整合測試的 CSP 被 AdGuard 改為含 `local.adguard.org`，安全標頭測試失敗；同一測試已於上述 Linux 完整測試通過，未修改測試或防護軟體設定。未部署或操作遠端資料；本次不清除既有訪客偏好列。新舊聊天 SQL 的約束名不相容，部署與回退須暫停寫入並協調版本；重複舊鍵使 migration 原子失敗，不能自動刪訊息。
+- **已確認決定**：design/08 C52、C53 與 ADR-DRAFT-16；同步 design/01、02、05、07 及 framework/14。
+- **下一步**：2.6 訪客合併與跨模組連動；此工作階段未實作該項。

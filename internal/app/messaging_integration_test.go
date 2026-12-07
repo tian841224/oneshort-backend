@@ -71,13 +71,22 @@ func TestMessagingAPI_NotificationsAndPreferencesLifecycle(t *testing.T) {
 	}
 	regB.decode(t, &bodyB)
 
-	// 訪客與空列表預設回傳空陣列與預設偏好。
+	// 訪客可以讀取通知，會員尚未設定偏好時取得預設值。
 	emptyList, _ := s.send(t, http.MethodGet, "/me/notifications", randomIP(), guestToken, "")
 	require.Equal(t, http.StatusOK, emptyList.status)
 	require.Equal(t, "no-store", emptyList.header.Get("Cache-Control"))
 	require.JSONEq(t, `{"items":[],"next_cursor":null}`, string(emptyList.body))
 
-	prefRes, _ := s.send(t, http.MethodGet, "/me/notification-preferences", randomIP(), guestToken, "")
+	for _, method := range []string{http.MethodGet, http.MethodPut} {
+		res, _ := s.send(t, method, "/me/notification-preferences", randomIP(), guestToken,
+			`{"party_invites":false,"application_status":false,"discord_dm":false,"marketing":false}`)
+		require.Equal(t, http.StatusForbidden, res.status, string(res.body))
+		require.Equal(t, apperr.CodeAccessMemberRequired, problem(t, res).Code)
+	}
+	var guestPreferenceCount int
+	require.NoError(t, c.Pool.QueryRow(t.Context(), `SELECT count(*) FROM messaging.notification_preferences`).Scan(&guestPreferenceCount))
+	require.Zero(t, guestPreferenceCount)
+	prefRes, _ := s.send(t, http.MethodGet, "/me/notification-preferences", randomIP(), tokenA, "")
 	require.Equal(t, http.StatusOK, prefRes.status)
 	require.Equal(t, "no-store", prefRes.header.Get("Cache-Control"))
 	require.JSONEq(t, `{"party_invites":true,"application_status":true,"discord_dm":false,"marketing":false}`, string(prefRes.body))

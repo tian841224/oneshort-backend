@@ -388,11 +388,18 @@ func (m *Module) UpdatePreferences(ctx context.Context, p principal.Principal, i
 	if err := canManageNotificationPreferences(p); err != nil {
 		return Preferences{}, err
 	}
+	if m.sessions == nil {
+		return Preferences{}, apperr.ErrInternal
+	}
 
 	var out Preferences
 	err := m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
 		out = Preferences{}
-		if err := canManageNotificationPreferences(p); err != nil {
+		fresh, err := m.sessions.LockSession(ctx, tx, p)
+		if err != nil {
+			return err
+		}
+		if err := canManageNotificationPreferences(fresh); err != nil {
 			return err
 		}
 		row, err := sqlcgen.New(tx).UpsertNotificationPreferences(ctx, sqlcgen.UpsertNotificationPreferencesParams{
