@@ -91,6 +91,20 @@ func TestHTTPClient_ExchangeAndIdentify_ErrorsAndNoSecretLeak(t *testing.T) {
 			},
 			wantErr: discord.ErrInvalidGrant,
 		},
+		"invalid client 400": {
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"error":"invalid_client"}`))
+			},
+			wantErr: discord.ErrUnavailable,
+		},
+		"token redirect blocked": {
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Location", "https://evil.example/steal")
+				w.WriteHeader(http.StatusFound)
+			},
+			wantErr: discord.ErrUnavailable,
+		},
 		"token server 500": {
 			handler: func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(http.StatusInternalServerError)

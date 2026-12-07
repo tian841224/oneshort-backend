@@ -3,9 +3,11 @@
 
 .PHONY: generate lint test test-integration build run migrate db-start db-stop check
 
+SQLC_VERSION := v1.31.1
+
 ## 產生 sqlcgen（修改 db/migrations 或 db/queries 後執行）
 generate:
-	go run github.com/sqlc-dev/sqlc/cmd/sqlc@latest generate
+	go run github.com/sqlc-dev/sqlc/cmd/sqlc@$(SQLC_VERSION) generate
 
 ## golangci-lint（v2.15.0 以上，需以 go.mod 的 Go 版本建置）+ 架構檢查
 lint:
@@ -32,13 +34,13 @@ run:
 migrate:
 	go run ./cmd/oneshort migrate up
 
-## 本機 PostgreSQL：有 Docker 用 deploy/compose.local.yaml；沒有 Docker 用 scripts/local-postgres.sh
+## 啟動本機 PostgreSQL 與 Redis（Docker Compose）
 db-start:
-	scripts/local-postgres.sh start
+	docker compose -f deploy/compose.local.yaml up -d
 
-## 停止本機 PostgreSQL
+## 停止本機 PostgreSQL 與 Redis
 db-stop:
-	scripts/local-postgres.sh stop
+	docker compose -f deploy/compose.local.yaml down
 
 ## 送出前的完整檢查（與 CI 相同順序）
 check: generate lint test test-integration

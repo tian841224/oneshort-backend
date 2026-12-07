@@ -77,6 +77,11 @@ Go 套件的第一個檔案寫在 `// Package xxx ...` doc comment 裡；同套�
 - platform 元件需要 SQL 時也用 sqlc：查詢放 `db/queries/platform/<主題>.sql`，`sqlc.yaml` 加一個區塊輸出到 `internal/platform/<元件>/sqlcgen`（範例：scheduler 的 `job_runs.sql`）。不在 platform 程式中寫 SQL 字串，`internal/testkit` 與 migration 測試除外。
 - 只建資料表、還沒有 store 的 schema，約束的整合測試放 `db/migrations/<schema>_integration_test.go`：每個情境在一個最後 rollback 的交易內寫入違規資料，用 `db.Is…Violation(err, "約束名")` 確認是被哪個約束擋下（參照 `db/migrations/identity_integration_test.go`）。
 
+## 6.1 記憶體上限與連線逾時
+
+- 程序內記憶體快取、限流／節流降級表與防重放表，一律設定明確的項目上限（bounded capacity）與節流清理機制，不得讓 map 隨外部輸入無界成長，也不得在持鎖期間每次請求全表 O(N) 掃描。
+- 背景健康檢查、交易／連線收尾（`Rollback`、`Close`）與外部 HTTP 呼叫一律設定明確的 client 端逾時；攜帶憑證（如 OAuth secret、Bearer token）的 HTTP client 必須關閉自動重導（`CheckRedirect` 回傳 `http.ErrUseLastResponse`）。
+
 ## 7. 日誌
 
 - 每個模組的 logger 由 `New(Deps)` 加上 `slog.String("module", "<名稱>")` 後存於 `Module`。

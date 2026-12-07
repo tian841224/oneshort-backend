@@ -9,6 +9,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
+	"github.com/tian841224/oneshort-backend/internal/platform/clock"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 	"github.com/tian841224/oneshort-backend/internal/platform/ratelimit"
 )
@@ -43,7 +44,8 @@ type MountOptions struct {
 	Errors           ErrorWriter
 	Resolver         principal.Resolver // 把 session cookie 解析成登入者
 	Limiter          RateLimiter
-	TrustedProxyHops int // 用來取得來源 IP（環境設定 HTTP.TrustedProxyHops）
+	Clock            clock.Clock // 可選；未提供時使用系統時鐘
+	TrustedProxyHops int         // 用來取得來源 IP（環境設定 HTTP.TrustedProxyHops）
 }
 
 // NewEngine 回傳設定好的 Gin engine：404／405 也回 problem+json，不輸出除錯訊息。
@@ -72,6 +74,11 @@ func Mount(group gin.IRoutes, opts MountOptions, routes []Route) error {
 		return fmt.Errorf("httpx: Mount 必須提供限流器")
 	}
 	ew := opts.Errors
+	clk := opts.Clock
+	if clk == nil {
+		clk = clock.System{}
+	}
+	guard := newInvalidSessionGuard(clk)
 	for _, rt := range routes {
 		if err := validAccess(rt.Access); err != nil {
 			return fmt.Errorf("httpx: %s %s: %w", rt.Method, rt.Path, err)
@@ -83,8 +90,18 @@ func Mount(group gin.IRoutes, opts MountOptions, routes []Route) error {
 		if !class.Valid() {
 			return fmt.Errorf("httpx: %s %s: 未知的限流類別 %q", rt.Method, rt.Path, class)
 		}
+		sessMW := session(opts.Resolver, ew, guard, opts.TrustedProxyHops)
+		if rt.Access == AccessPublic && class.ByIP() {
+			group.Handle(rt.Method, rt.Path,
+				rateLimit(class, opts),
+				sessMW,
+				requireAccess(rt.Access, ew),
+				handle(rt.Handler, ew),
+			)
+			continue
+		}
 		group.Handle(rt.Method, rt.Path,
-			session(opts.Resolver, ew),
+			sessMW,
 			requireAccess(rt.Access, ew),
 			rateLimit(class, opts),
 			handle(rt.Handler, ew),

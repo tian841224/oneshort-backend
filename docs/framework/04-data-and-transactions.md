@@ -29,6 +29,7 @@
 - 一個 migration 只做一件事。資料回填與 schema 變更分開。
 - 已合併進主幹的 migration 不得修改，只能新增。
 - 大表加索引用 `CREATE INDEX CONCURRENTLY`（該檔加 `-- +goose NO TRANSACTION`）。
+- 凡是 `ON DELETE CASCADE` 外鍵欄位或作為定期清理／批次刪除條件的欄位，都必須建立對應索引，避免刪除父資料或排程清理時觸發全表掃描。
 - 部署順序：`oneshort migrate up` → `oneshort seed-catalog` → 滾動更新 api／worker。新程式碼必須能在舊 schema 尚未移除欄位時運作（先加後刪，兩階段）。
 
 ## 4. 交易

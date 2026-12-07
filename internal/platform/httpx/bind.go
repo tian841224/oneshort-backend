@@ -97,12 +97,35 @@ func bindError(err error, where string) error {
 			field = where
 		}
 		fields = append(fields, apperr.FieldError{
-			Field: field, Code: apperr.CodeRequestValidationFailed, Message: "欄位型別必須為 " + ute.Type.String(),
+			Field: field, Code: apperr.CodeRequestValidationFailed, Message: unmarshalTypeMessage(ute),
 		})
 	default:
 		fields = append(fields, apperr.FieldError{Field: where, Code: apperr.CodeRequestValidationFailed, Message: decodeErrorMessage(err)})
 	}
 	return apperr.ErrValidation.WithCause(err).WithFields(fields...)
+}
+
+// unmarshalTypeMessage 將 JSON 型別錯誤轉為不暴露內部 Go 型別名稱的中文訊息。
+func unmarshalTypeMessage(ute *json.UnmarshalTypeError) string {
+	if ute.Type == nil {
+		return "欄位型別不正確"
+	}
+	switch ute.Type.Kind() {
+	case reflect.String:
+		return "欄位型別必須為字串"
+	case reflect.Bool:
+		return "欄位型別必須為布林值"
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return "欄位型別必須為整數"
+	case reflect.Float32, reflect.Float64:
+		return "欄位型別必須為數字"
+	case reflect.Slice, reflect.Array:
+		if ute.Type.PkgPath() == "" {
+			return "欄位型別必須為陣列"
+		}
+	}
+	return "欄位型別不正確"
 }
 
 // decodeErrorMessage 將底層解碼錯誤轉為不暴露內部細節的台灣繁體中文說明。

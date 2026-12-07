@@ -692,3 +692,43 @@ func TestAccountMerge_BanChecksExpiryAndConcurrency(t *testing.T) {
 	require.EqualValues(t, 1, succeeded.Load())
 	require.EqualValues(t, 3, invalid.Load())
 }
+
+func TestUnlinkDiscord_RejectsBannedAccountAndRevokesSessions(t *testing.T) {
+	ctx := context.Background()
+	m, dc, pool, clk, b := newDiscordModule(t)
+
+	// 建立有 PIN + 有代碼角色 + 已綁定 Discord 的會員帳號（原本符合解除綁定條件）
+	_, p := registerMemberPrincipal(t, m, "BANUNL", "1234", "遭封禁解綁測試")
+	auth, err := m.AuthorizeDiscord(ctx, p, identity.DiscordIntentLink)
+	require.NoError(t, err)
+	dc.SetUser("link-ban-unlink", discord.User{ID: "dc-ban-unlink"})
+	res, err := m.LinkDiscord(ctx, p, identity.LinkDiscordInput{
+		Code:        "link-ban-unlink",
+		State:       extractStateFromAuthURL(t, auth.AuthorizeURL),
+		StateCookie: auth.StateCookie,
+	})
+	require.NoError(t, err)
+	require.True(t, res.Linked)
+
+	// 在持有有效 session 期間寫入 Discord 封禁
+	banID, err := uuid.NewV7()
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx,
+		`INSERT INTO identity.bans (id, provider, subject, reason, created_at) VALUES ($1, 'DISCORD', 'dc-ban-unlink', '封禁測試', $2)`,
+		banID, clk.Now(),
+	)
+	require.NoError(t, err)
+
+	// 嘗試解除綁定以繞過封禁：必須被拒絕、撤銷所有 session 且保留 Discord 綁定
+	err = m.UnlinkDiscord(ctx, p)
+	testkit.RequireCode(t, err, identity.ErrAccountBanned.Code)
+	require.Contains(t, b.sessions(), p.SessionID)
+
+	var identCount int
+	err = pool.QueryRow(ctx,
+		`SELECT count(*) FROM identity.auth_identities WHERE account_id = $1 AND provider = 'DISCORD'`,
+		p.AccountID,
+	).Scan(&identCount)
+	require.NoError(t, err)
+	require.Equal(t, 1, identCount, "封禁帳號不得解除 Discord 綁定")
+}

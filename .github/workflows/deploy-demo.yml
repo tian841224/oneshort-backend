@@ -69,7 +69,7 @@ jobs:
           COMMIT_SHA: ${{ github.sha }}
         run: |
           status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
-            --request POST "${RENDER_DEPLOY_HOOK_URL}&ref=${COMMIT_SHA}")
+            --max-time 30 --request POST "${RENDER_DEPLOY_HOOK_URL}&ref=${COMMIT_SHA}")
           echo "Render deploy hook 回應 HTTP ${status}"
           # 200：已建立部署；202：前一個部署還在跑，Render 會排隊接著部署
           if [ "${status}" != "200" ] && [ "${status}" != "202" ]; then
@@ -88,7 +88,7 @@ jobs:
           # 先等 Render 開始建置，避免一開始就打到舊版本
           sleep 60
           for i in $(seq 1 56); do
-            code=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 10 "${DEMO_BACKEND_URL}/readyz" || true)
+            code=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 10 "${DEMO_BACKEND_URL%/}/readyz" || true)
             echo "第 ${i} 次檢查 /readyz：HTTP ${code}"
             if [ "${code}" = "200" ]; then
               exit 0

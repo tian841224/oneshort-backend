@@ -49,6 +49,7 @@ func (c *Container) HTTPHandler() (http.Handler, *httpx.Health, error) {
 		Errors:           ew,
 		Resolver:         c.Resolver,
 		Limiter:          c.Limiter,
+		Clock:            c.Clock,
 		TrustedProxyHops: c.Config.Environment.HTTP.TrustedProxyHops,
 	}
 	if err := httpx.Mount(engine.Group(APIPrefix), mount, c.APIRoutes()); err != nil {

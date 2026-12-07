@@ -69,7 +69,7 @@ description: OneShort Server（新後端）的架構與程式框架規範。在�
 1. 新的 goose migration（`db/migrations/<YYYYMMDDHHMMSS>_<描述>.sql`，用 `goose create` 產生，有 Up 與 Down），放在擁有者模組的 schema；不修改已合併的 migration。
 2. 列舉用 `text + CHECK`，文字用 `CHECK (char_length(col) <= N)`；每個約束與索引都要具名，後綴 `_pk/_fk/_uq/_ck/_ex/_idx`（archcheck 檢查）。
 3. 不變量能用約束就用約束（部分唯一索引、可延遲約束、外鍵）。
-4. 列表查詢要有索引，PR 附 `EXPLAIN`。
+4. 列表查詢、`ON DELETE CASCADE` 外鍵欄位與定期清理條件要有索引，列表查詢 PR 附 `EXPLAIN`。
 5. 跨模組要讀這張表？發布 `<名稱>_v` view，並在該模組 design 文件登記欄位。
 6. 更新該模組 design 文件的資料表段落。
 

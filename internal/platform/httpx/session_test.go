@@ -19,6 +19,8 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
+	"github.com/tian841224/oneshort-backend/internal/platform/ratelimit"
+	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
 // fakeResolver 是 principal.Resolver 的手寫 fake：只認得 token "valid"，並記錄 Resolve 被呼叫的次數。
@@ -213,4 +215,84 @@ func TestSetSessionCookie_ReplacesPriorSessionCookie(t *testing.T) {
 	require.Equal(t, httpx.SessionCookieName, cookies[1].Name)
 	require.Equal(t, "new-token", cookies[1].Value)
 	require.Equal(t, 2*60*60, cookies[1].MaxAge)
+}
+
+func TestSession_InvalidCookieFloodThrottledBeforeResolve(t *testing.T) {
+	clk := testkit.NewClock()
+	r := &fakeResolver{p: principal.Principal{}}
+	ew := httpx.ErrorWriter{Logger: quiet}
+	e := httpx.NewEngine(ew)
+	e.Use(httpx.RequestID())
+	require.NoError(t, httpx.Mount(e.Group("/api/v3"), httpx.MountOptions{
+		Errors:   ew,
+		Resolver: r,
+		Limiter:  &recordingLimiter{},
+		Clock:    clk,
+	}, []httpx.Route{{
+		Method:  http.MethodGet,
+		Path:    "/me",
+		Access:  httpx.AccessSession,
+		Handler: func(c *gin.Context) error { c.Status(http.StatusOK); return nil },
+	}}))
+
+	sendBad := func(remoteAddr string) *httptest.ResponseRecorder {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v3/me", nil)
+		req.RemoteAddr = remoteAddr
+		req.AddCookie(&http.Cookie{Name: httpx.SessionCookieName, Value: "invalid-token"})
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// 前 20 次查到無效 session 後回 401
+	for range 20 {
+		rec := sendBad("198.51.100.10:1234")
+		require.Equal(t, http.StatusUnauthorized, rec.Code)
+	}
+	require.Equal(t, 20, r.resolved)
+
+	// 第 21 次起必須在呼叫 Resolve 之前就被 429 擋下，不再打資料庫
+	rec := sendBad("198.51.100.10:1234")
+	require.Equal(t, http.StatusTooManyRequests, rec.Code)
+	require.Equal(t, apperr.CodeRequestRateLimited, decodeProblem(t, rec).Code)
+	require.NotEmpty(t, rec.Header().Get("Retry-After"))
+	require.Equal(t, 20, r.resolved, "超過無效 cookie 上限後不得再呼叫 Resolve")
+
+	// 其他來源 IP 不受影響
+	other := sendBad("198.51.100.11:1234")
+	require.Equal(t, http.StatusUnauthorized, other.Code)
+	require.Equal(t, 21, r.resolved)
+
+	// 經過 1 分鐘視窗重置後恢復
+	clk.Advance(time.Minute)
+	recovered := sendBad("198.51.100.10:1234")
+	require.Equal(t, http.StatusUnauthorized, recovered.Code)
+	require.Equal(t, 22, r.resolved)
+}
+
+func TestMount_PublicByIPRateLimitRunsBeforeSessionResolve(t *testing.T) {
+	r := &fakeResolver{p: guest}
+	l := &recordingLimiter{deny: true, wait: 10 * time.Second}
+	ew := httpx.ErrorWriter{Logger: quiet}
+	e := httpx.NewEngine(ew)
+	e.Use(httpx.RequestID())
+	require.NoError(t, httpx.Mount(e.Group("/api/v3"), httpx.MountOptions{
+		Errors:   ew,
+		Resolver: r,
+		Limiter:  l,
+	}, []httpx.Route{{
+		Method:    http.MethodPost,
+		Path:      "/login",
+		Access:    httpx.AccessPublic,
+		RateLimit: ratelimit.Login,
+		Handler:   func(c *gin.Context) error { c.Status(http.StatusNoContent); return nil },
+	}}))
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v3/login", nil)
+	req.AddCookie(&http.Cookie{Name: httpx.SessionCookieName, Value: "some-token"})
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusTooManyRequests, rec.Code)
+	require.Zero(t, r.resolved, "被 IP 限流擋下時不應解析 session")
 }

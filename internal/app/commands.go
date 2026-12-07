@@ -107,8 +107,8 @@ func runServer(ctx context.Context, cfg config.Config, logger *slog.Logger, mode
 	logger.InfoContext(ctx, "服務啟動中", slog.String("mode", mode), slog.Any("config", cfg))
 	return withContainer(ctx, cfg, logger, cfg.Environment.DB.MaxConns, func(c *Container) error {
 		c.Metrics.Register(db.NewPoolCollector(c.Pool))
-		c.watchPostgres(ctx)
-		c.watchRedis(ctx)
+		stopWatchers := c.startWatchers(ctx)
+		defer stopWatchers()
 		switch mode {
 		case "api":
 			return c.RunAPI(ctx)

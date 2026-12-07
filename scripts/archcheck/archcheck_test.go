@@ -192,3 +192,38 @@ func TestMigrationViolations(t *testing.T) {
 	require.Contains(t, v, "索引 t_status")
 	require.Contains(t, v, "每個約束都必須具名")
 }
+
+func TestSQLSchemaViolations_CaseInsensitiveQuotedAndBlockComments(t *testing.T) {
+	sql := `
+/* identity.accounts 在區塊註解中不算違規 */
+SELECT * FROM IDENTITY.accounts;
+SELECT * FROM "identity"."sessions";
+SELECT * FROM "IDENTITY"."character_profiles_v";
+`
+	v := sqlSchemaViolations("party", "q.sql", stripSQLComments(sql))
+	require.Len(t, v, 2)
+	joined := strings.Join(v, "\n")
+	require.Contains(t, joined, "identity.accounts")
+	require.Contains(t, joined, "identity.sessions")
+	require.NotContains(t, joined, "character_profiles_v")
+}
+
+func TestErrorConstructors_SupportsImportAliasAndPrefixCheck(t *testing.T) {
+	src := `package catalog
+
+import ae "github.com/tian841224/oneshort-backend/internal/platform/apperr"
+
+var ErrWrongPrefix = ae.Invalid("IDENTITY_BAD", "錯模組前綴")
+`
+	calls, codes, err := errorConstructors("errors.go", []byte(src))
+	require.NoError(t, err)
+	require.Equal(t, 1, calls)
+	require.Equal(t, []string{"IDENTITY_BAD"}, codes)
+
+	v := errorCodeViolations(map[string]string{
+		"IDENTITY_BAD": "internal/catalog/errors.go",
+		"CATALOG_OK":   "internal/catalog/errors.go",
+	})
+	require.Len(t, v, 1)
+	require.Contains(t, v[0], "必須以 CATALOG_ 開頭")
+}

@@ -4,6 +4,7 @@
 package catalogdata
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io/fs"
@@ -55,7 +56,9 @@ func Parse(src fs.FS) (catalog.Seed, error) {
 		if err != nil {
 			return catalog.Seed{}, fmt.Errorf("catalogdata: 讀取 %s 失敗: %w", file.name, err)
 		}
-		if err := json.Unmarshal(b, file.dst); err != nil {
+		dec := json.NewDecoder(bytes.NewReader(b))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(file.dst); err != nil {
 			return catalog.Seed{}, fmt.Errorf("catalogdata: 解析 %s 失敗: %w", file.name, err)
 		}
 	}
