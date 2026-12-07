@@ -1,6 +1,6 @@
 # Roadmap — 開發順序
 
-**目前狀態（2026-12-07）**：Phase 0 除 0.9 Demo 的剩餘驗證外都已完成（0.4 catalog 與 0.7 於 2026-12-03 完成）；Phase 1（1.1–1.9）已全部完成；Phase 2 項目 2.1（`platform/outbox`）、2.2（`platform/realtime`）、2.3（stats 最小版與 `internal/events`、`character.updated`）、2.4（messaging 通知 + `platform/page`）已完成，下一步是 2.5（大廳聊天）。舊的 Phase 0 程式碼可從 commit `07b7012`（已關閉的 PR #1）取回，只供參考。
+**目前狀態（2026-12-07）**：Phase 0 除 0.9 Demo 的剩餘驗證外都已完成（0.4 catalog 與 0.7 於 2026-12-03 完成）；Phase 1（1.1–1.9）已全部完成；Phase 2 項目 2.1（`platform/outbox`）、2.2（`platform/realtime`）、2.3（stats 最小版與 `internal/events`、`character.updated`）、2.4（messaging 通知 + `platform/page`）已完成，下一步是 2.5（大廳聊天）。
 
 ## 使用規則
 
@@ -18,7 +18,7 @@
 - [x] 0.1 專案骨架與工具鏈：Go 1.27.4、Gin v1.12.0（HTTP 層手寫，2026-12-02 改掉原本的 oapi-codegen，見 ADR-DRAFT-12）、sqlc v1.31.1（鎖在 `tools/go.mod`）、golangci-lint v2.15.0、redocly 2.78.0（2026-12-03 依 [ADR-DRAFT-13](adr/ADR-DRAFT-13-code-first-contract-export.md) 移除）
 - [x] 0.2 platform：`apperr`、`config`、`clock`、`principal`、`db`（交易、遷移）、`httpx`（Gin 中介層、路由與存取等級、請求綁定、錯誤、健康檢查）、`observability`、`scheduler`、`page`（2026-12-03 依 YAGNI 移除，改於 2.4 建立）；`kernel/opt`
 - [x] 0.3 `internal/testkit`：模板資料庫、Clock、`RequireCode`、`RunConcurrently`、`RequireMatchesContract`、`RequireRoutesMatchDoc`（後兩項於 2026-12-03 依 [ADR-DRAFT-13](adr/ADR-DRAFT-13-code-first-contract-export.md) 移除）
-- [x] 0.4 catalog 參考模組：六個子套件（2026-12-04 依 [ADR-DRAFT-14](adr/ADR-DRAFT-14-flat-go-modules.md) 改為扁平套件）、seed 寫入用例、整合與 HTTP 測試；`db/catalog/*.json` 依 [docs/catalog/](catalog/README.md) 的清單與編號規則產生（舊 commit `07b7012` 的 json 只用來對照舊 id）
+- [x] 0.4 catalog 參考模組：六個子套件（2026-12-04 依 [ADR-DRAFT-14](adr/ADR-DRAFT-14-flat-go-modules.md) 改為扁平套件）、seed 寫入用例、整合與 HTTP 測試；`db/catalog/*.json` 依 [docs/catalog/](catalog/README.md) 的清單與編號規則產生
 - [x] 0.5 品質關卡：golangci-lint、`scripts/archcheck`、redocly 規則（2026-12-03 移除）、GitHub Actions CI
 - [x] 0.6 部署：Dockerfile、`deploy/compose.yaml`、`deploy/compose.local.yaml`、`scripts/local-postgres.sh`
 - [x] 0.7 對齊 2026-12-02 的決定（0.1–0.6 實作時一併做到）：catalog 由 `app/ports` 存取資料（app 不 import store）、正式 compose 連 Supabase（不含 PostgreSQL 容器）、測試分兩層（[framework/08](framework/08-testing-and-quality.md)）。已完成：compose 連 Supabase、測試分兩層、archcheck 的 `app/ports` 規則、catalog 的 `app/ports`（隨 0.4）。2026-12-04 起 `app/ports` 由 [ADR-DRAFT-14](adr/ADR-DRAFT-14-flat-go-modules.md) 取代：catalog 改為扁平套件、用例直接以真資料庫整合測試驗證
@@ -170,7 +170,6 @@
 **先讀**：[design/08](design/08-intentional-changes-and-migration.md)。
 
 - [ ] 7.1 會員對會員的帳號合併收尾（補齊 `party`、`guild`、`messaging`、`moderation` 的 `MergeBlockers`／`MergeAccounts` 與 `moderation` 的 `MergeGuest`，公會會員資格依 design/04 搬移）
-- [ ] 7.2 `oneshort import-legacy`：保留舊 UUID、純文字欄位反跳脫、Redis 執行中資料不搬
 - [ ] 7.3 監控：依 [framework/11](framework/11-observability.md) 實作監控標籤 `env`（取自 `APP_ENV`）、`postgres_available`、OTLP 追蹤與 log；Grafana Cloud 總覽儀表板、Synthetic Monitoring、Telegram 告警規則
 - [ ] 7.4 前端全面切到 `/api/v3`：確認「前端並行」各項都已完成，移除舊 API 呼叫
 - [ ] 7.5 壓力測試（建隊、申請、審核、聊天的峰值 ×2）

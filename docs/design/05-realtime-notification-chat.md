@@ -169,13 +169,13 @@ worker（leader）的 outbox 派送者：
 - 讀取歷史仍走 HTTP `GET /parties/{id}/messages`、`/lobby/messages`、`/guilds/{id}/messages`（重連、resync 後補資料用）。
 - 權限：隊伍聊天 → `party.GetMemberCapabilities`；公會聊天 → 公會會員；大廳 → 任何有 session 的人（訪客必須先建立訪客 session）。
 - 保留：隊伍與大廳最近 100 則、最多 24 小時；公會最近 100 則、最多 30 天。查詢以條件取最近 100 則；`messaging.chat-retention` 工作每 10 分鐘刪除過期訊息。
-- 隊伍關閉時，party 在同一交易內呼叫 `messaging.DeletePartyChat`（沿用舊行為）。
+- 隊伍關閉時，party 在同一交易內呼叫 `messaging.DeletePartyChat`。
 - 公開 view `messaging.party_chat_activity_v(party_id, created_at)`：隊伍聊天訊息的時間，給 party 的閒置掃描判斷「聊天也算活動」（design/03 §3）。由索引 `(channel_type, channel_id, created_at DESC)` 支撐，這個索引本來就用於讀取最近 100 則。發聊天時不呼叫 party、不寫隊伍資料。
 - 限流：每帳號每頻道類型，類別與數值見 [framework/07 §6](../framework/07-security.md#6-限流platformratelimit)（大廳 `chat_lobby`、隊伍 `chat_party`、公會 `chat_guild`）。
 - 內容（已確認）：
   - **隊伍、大廳**：純文字，存 `body`，原樣儲存、前端以文字渲染；上限 2000 字元（沿用舊系統，以 Unicode 字元計）。
   - **公會**：允許 HTML，存 `body_html`；寫入時以 `platform/sanitize` 的公會 HTML 白名單清洗（與公會公告同一份 policy），清洗後沒有可見文字視為驗證失敗。前端以 HTML 渲染。
-  - **公會長度**（已確認 Q19，刻意變更 C33）：以清洗後**看得到的文字**計，上限 10000 字元；另外清洗後的 HTML 全長上限 20000 字元，防止用大量標籤塞爆。舊系統是用 HTML 全長計 10000，標籤也算字數。
+  - **公會長度**（已確認 Q19，C33）：以清洗後**看得到的文字**計，上限 10000 字元；另外清洗後的 HTML 全長上限 20000 字元，防止用大量標籤塞爆。
   - 資料庫約束：`channel_type='GUILD'` 時 `body_html` 必填、`body` 為空；其他頻道相反。
   - `chat.send`：隊伍、大廳房間送 `body`；公會房間送 `body_html`；送錯欄位回 `REQUEST_VALIDATION_FAILED`。`chat.message_created` 事件依頻道帶 `body` 或 `body_html`。
 
@@ -207,8 +207,6 @@ messaging 也實作 `identity.MergeParticipant`（通知依帳號搬移、聊天
 ## 附錄：通知、聊天與即時更新業務規則
 
 > 舊系統的個人通知、聊天（大廳、隊伍、公會）、即時更新「誰收得到什麼」的規則。只描述業務規則；舊系統的 WebSocket 訊息格式、房間命名、outbox、Redis stream、投影收據等傳遞機制不在此列，新系統不必沿用（新格式見本文前段與 design/08 C11～C13）。
-> 標記「⚠ 待確認」的條目，是難以判斷屬於業務規則還是舊實作副作用的內容。
-> 來源：舊後端 `oneshort-backend-old` commit `e474c97` 的規格，只保留業務邏輯。本附錄內的「§N」指本附錄的第 N 節。
 
 ### 1. 個人通知
 
@@ -270,33 +268,33 @@ messaging 也實作 `identity.MergeParticipant`（通知依帳號搬移、聊天
 
 ### 5. 事件與收件對象
 
-下表列出舊系統中各情境「誰會即時收到」與「是否留存為個人通知」。事件名稱只供對照，新系統的名稱以 `internal/events` 的 `events.All` 為準。
+下表列出各情境的即時收件對象、個人通知留存方式與列表更新範圍。實際事件名稱以 `internal/events` 的 `events.All` 為準。
 
 #### 5.1 隊伍
 
-| 情境（舊事件名） | 收件對象 | 留存為通知 | 更新公開／公會列表 |
+| 情境 | 收件對象 | 留存為通知 | 更新公開／公會列表 |
 |---|---|---|---|
-| 建立隊伍（`party.created`） | 隊伍、隊長；公會隊伍另含公會 | | ✓ |
-| 隊伍內容變更（`party.updated`） | 隊伍、隊長（快速隊伍為參與者） | | ✓ |
-| 收到申請（`party.application_created`） | 隊長（快速隊伍為房主）、隊伍 | ✓ | |
-| 申請被接受（`party.application_accepted`） | 申請人、隊伍 | ✓ | ✓ |
-| 申請被拒絕（`party.application_rejected`） | 申請人 | ✓ | |
-| 申請被自動取消（`party.application_auto_cancelled`） | 申請人 | ✓ | |
-| 申請人取消申請（`party.application_cancelled`） | 隊長（快速隊伍為房主） | | |
-| 成員加入（`party.member_joined`） | 隊伍、隊長 | ✓ | ✓ |
-| 成員離開或被移出（`party.member_left`） | 隊伍、隊長 | ✓ | ✓ |
-| 被踢（`party.member_kicked`） | 被踢者 | ✓ | ✓ |
-| 狀態變更（`party.status_changed`） | 隊伍、相關成員；額滿時含剛被接受的申請人 | ✓ | ✓ |
-| 解散（`party.disbanded`） | 隊伍、成員 | ✓ | ✓ |
-| 閒置關閉（`party.expired`） | 隊伍、成員 | ✓ | |
-| 閒置提醒（`party.idle_warning`） | 隊伍、隊長、成員（快速隊伍只給房主）；分「第一次」與「最後（5 分鐘後關閉）」 | ✓ | |
-| 閒置確認提示（`party.auto_closed_leader_check`／`party.auto_closed_member_check`） | 隊長／成員 | ✓ | |
-| 攻略小工具狀態更新（`party.guide_state.updated`） | 隊伍 | | |
-| 隊伍聊天（`chat`） | 隊伍（快速隊伍另推給參與者） | | |
+| 建立隊伍 | 隊伍、隊長；公會隊伍另含公會 | | ✓ |
+| 隊伍內容變更 | 隊伍、隊長（快速隊伍為參與者） | | ✓ |
+| 收到申請 | 隊長（快速隊伍為房主）、隊伍 | ✓ | |
+| 申請被接受 | 申請人、隊伍 | ✓ | ✓ |
+| 申請被拒絕 | 申請人 | ✓ | |
+| 申請被自動取消 | 申請人 | ✓ | |
+| 申請人取消申請 | 隊長（快速隊伍為房主） | | |
+| 成員加入 | 隊伍、隊長 | ✓ | ✓ |
+| 成員離開或被移出 | 隊伍、隊長 | ✓ | ✓ |
+| 被踢 | 被踢者 | ✓ | ✓ |
+| 狀態變更 | 隊伍、相關成員；額滿時含剛被接受的申請人 | ✓ | ✓ |
+| 解散 | 隊伍、成員 | ✓ | ✓ |
+| 閒置關閉 | 隊伍、成員 | ✓ | |
+| 閒置提醒 | 隊伍、隊長、成員（快速隊伍只給房主）；分「第一次」與「最後（5 分鐘後關閉）」 | ✓ | |
+| 閒置確認提示 | 隊長／成員 | ✓ | |
+| 攻略小工具狀態更新 | 隊伍 | | |
+| 隊伍聊天 | 隊伍（快速隊伍另推給參與者） | | |
 
 #### 5.2 公會
 
-| 情境（舊事件名） | 收件對象 | 留存為通知 |
+| 情境 | 收件對象 | 留存為通知 |
 |---|---|---|
 | 公會建立／更新（`guild.created`／`guild.updated`） | 公會 | |
 | 公會解散（`guild.disbanded`） | 公會、所有成員 | |
@@ -311,7 +309,7 @@ messaging 也實作 `identity.MergeParticipant`（通知依帳號搬移、聊天
 
 #### 5.3 系統
 
-| 情境（舊事件名） | 收件對象 |
+| 情境 | 收件對象 |
 |---|---|
 | 在線人數（`system.online_count`） | 所有連線 |
 | 跑馬燈更新（`system.notice.updated`） | 所有連線 |

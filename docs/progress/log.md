@@ -31,7 +31,7 @@
   - **交易 callback**：簽名改成 `func(ctx, tx)`，用以偵測巢狀交易（framework/03、04）。
   - **跨模組查詢**：查不到的情況一律用 `Find*` 回傳 `(值, found, err)`，不用錯誤表示（framework/03）。
   - **httpapi 與 domain 分離**：httpapi 不 import domain；app 的 Input 用基本型別，由 app 解析成 domain 值（framework/03、10）。
-  - **地圖主鍵**：catalog 地圖改用目錄自行指派的穩定 `id`，遊戲內的 `game_map_id` 不唯一。原因是舊資料有 7 個遊戲地圖 ID 重複（design/06）。
+  - **地圖主鍵**：catalog 地圖改用目錄自行指派的穩定 `id`，因遊戲內的 `game_map_id` 不保證唯一（design/06）。
   - **地區名稱錯字**：資料中「路德ers湖」的錯字先保留，列為 Q22。
 - **文件審查（同一個工作階段）**：
   - 商業規則缺口整理成 design/00 §5 的 Q6–Q22，每題附預設做法與擋住的階段。
@@ -39,7 +39,7 @@
   - 跨模組方法改成統一動詞（`GetMemberCapabilities`、`ListForAdmin`、`Find*`／`Has*` 等）。
   - 補上設計細節：Discord state 綁定 login／link 用途、快速登入升級用請求內的角色資料、封禁檢查範圍、軟刪除角色在隊伍中的規則、一般隊伍只能走申請、moderation 的合併鉤子、WebSocket 自動訂閱、匯入保留 UUID。
   - 新增的預設值（待使用者確認）：匿名 WebSocket 同 IP 20 條（C31、`ws_anonymous`）；Q7 加上「代碼登入時目前角色同時設為主角色」。
-  - 舊 repo 的 `data_flow.md`、`features.md` 補進 `legacy-specs/`。
+  - 整理資料流與功能規格，作為後續設計文件的業務規則依據。
 - **下一步**：使用者確認 Q6–Q8 後，開始 Phase 1 項目 1.1。
 
 ## 2026-12-02 — 確認待確認事項 Q6–Q22（文件）
@@ -70,22 +70,22 @@
   - 單元測試的時鐘用 `testkit.NewClock()`；`db.FakeTxRunner`、`outbox.Fake` 在第一個需要的用例時建立。
 - **下一步**：roadmap 0.8 或 Phase 1 項目 1.1。
 
-## 2026-12-02 — 改為只保留文件；併入 legacy-specs 業務邏輯整理
+## 2026-12-02 — 改為只保留文件；整理業務規則
 
 - **分支／PR**：`claude/project-thread-aq4ohn` → `develop`（tian841224/oneshort-backend#4，取代 #1 與 #5）
 - **完成**：
-  - 依 Tian 的決定捨棄 Phase 0 程式碼：Go 程式、產生碼、CI workflow、Dockerfile、compose、scripts、`api/*.yaml`、`db/`（migration、查詢、catalog 參照資料）全部移除，本 repo 只剩文件。舊程式碼留在已關閉的 PR #1 分支 `claude/sleepy-fermi-lsjuua`，只供參考。
-  - 併入 PR #5：`legacy-specs` 只保留業務邏輯；舊的 `data_flow.md`、`features.md` 一併移除，攻略規則抽成 `legacy-specs/specs/guide.md`。
+  - 依 Tian 的決定捨棄 Phase 0 程式碼：Go 程式、產生碼、CI workflow、Dockerfile、compose、scripts、`api/*.yaml`、`db/`（migration、查詢、catalog 參照資料）全部移除，本 repo 只剩文件。
+  - 併入 PR #5：保留業務規則，移除資料流與功能說明文件，攻略規則整理至設計文件。
   - roadmap 的 Phase 0 項目 0.1–0.7 改回未完成；framework/02、08、12、14 與 AGENTS 標明 Phase 0 的檔案尚未實作。
 - **未完成／已知限制**：上方 2026-12-01、2026-12-02 兩筆紀錄中「已完成」的程式碼已不存在；文件中的決定（測試資料庫、命名、交易簽名、`app/ports` 等）仍然有效。
 - **做了哪些小型決定（已寫進文件）**：catalog 參照資料（含 Q22 錯字修正）在 Phase 0 項目 0.4 從 PR #1 分支取回（roadmap）。
 - **下一步**：Phase 0 項目 0.1。
 
-## 2026-12-02 — legacy-specs 的業務邏輯搬進 design 文件
+## 2026-12-02 — 業務規則搬進 design 文件
 
 - **分支／PR**：`claude/project-thread-aq4ohn` → `develop`（tian841224/oneshort-backend#4）
-- **完成**：`docs/legacy-specs/` 的業務規則依模組搬到各 design 文件末尾的「附錄：…業務規則」，之後刪除整個目錄：帳號與登入、遊戲角色 → design/02；隊伍 → 03；公會 → 04；通知、聊天與即時更新 → 05；攻略、管理、在線統計 → 06；跨模組欄位範圍 → 01。13 條「⚠ 待確認」原樣保留。AGENTS、README、skill、roadmap、design/08、framework/02、03、07、08、12、13 的引用都改指向附錄。
-- **未完成／已知限制**：上方紀錄提到的 `legacy-specs/` 路徑已不存在。部分「⚠ 待確認」可能已被 Q6–Q22 的結論回答，尚未逐條核對。
+- **完成**：帳號與登入、遊戲角色、隊伍、公會、通知、聊天、即時更新、攻略、管理、在線統計與跨模組欄位範圍的業務規則，依模組整理至 design 文件附錄。13 條「⚠ 待確認」原樣保留。AGENTS、README、skill、roadmap、design/08、framework/02、03、07、08、12、13 的引用都改指向附錄。
+- **未完成／已知限制**：部分「⚠ 待確認」可能已被 Q6–Q22 的結論回答，尚未逐條核對。
 - **做了哪些小型決定（已寫進文件）**：附錄內的「§N」指該附錄的節次；附錄與 design/08 衝突時以 design/08 為準。
 - **下一步**：Phase 0 項目 0.1。
 
@@ -101,7 +101,7 @@
 
 - **分支／PR**：`claude/project-thread-aq4ohn` → `develop`（tian841224/oneshort-backend#4）
 - **完成**：
-  - Q23：預約隊伍可改成「現在」開始（沿用舊行為），即時改預約仍不行。design/03 §1.1、§3 與 `UpdateParty` 步驟已改寫。
+  - Q23：預約隊伍可改成「現在」開始，即時改預約仍不行。design/03 §1.1、§3 與 `UpdateParty` 步驟已改寫。
   - Q25：公會加入申請的審核結果留存為申請人的個人通知，受 `application_status` 控制；新增刻意變更 C45，design/05 對照表已更新。
   - design/00 決策摘要新增 D19，§5 刪除 Q23、Q25；roadmap Phase 3、5 的「需先確認」已更新。
 - **做了哪些小型決定（已寫進文件）**：預約改即時時，任一現任成員已在其他即時隊伍就整次拒絕（409 `PARTY_ACTIVITY_CONFLICT`）；成功時比照被接受進即時隊伍，取消成員在其他即時隊伍的待審申請（design/03 §3）。
@@ -125,7 +125,7 @@
   - 低嚴重度：附錄標註刻意變更、移除不存在的上傳／轉移隊長敘述、AGENTS 章節編號、roadmap 改指向 commit `3cf52d3`、清除工作、leader 告警、Supabase Data API、切換檢查清單、Demo 可跑 `seed`（不建管理員）。
 - **未處理**（未經使用者決定）：M10 訪客帳號放大限流額度、L12 改 PIN 是否要舊 PIN、L14 手動隱藏的隊伍不會自動關閉。
 - **待補**：自訂網域的實際名稱（文件以 `<domain>` 表示）。
-- **repo 改名**：本 repo 由 `oneshort-server` 改名為 `oneshort-backend`，舊後端改名為 `oneshort-backend-old`；文件中的 repo 名稱、module path 與舊後端引用已更新（`go.mod` 在 Phase 0 建立時用新 module path）。
+- **repo 設定**：module path 使用 `github.com/tian841224/oneshort-backend`（`go.mod` 在 Phase 0 建立時設定）。
 - **下一步**：Phase 0 項目 0.1。
 
 ## 2026-12-02 — 新增工作流程 skill
@@ -153,7 +153,7 @@
 
 - **分支／PR**：`claude/project-thread-lvyagc` → `develop`（Tian 指定 0.1、0.2、0.3、0.5、0.6、0.8 放在同一個 PR）
 - **完成**：
-  - 0.1 骨架與工具鏈：以舊 Phase 0 程式碼（commit `07b7012`）為基礎，module path 改為 `github.com/tian841224/oneshort-backend`，移除 catalog（留給 0.4）；`openapi.yaml` 目前沒有 operation，只有 `Problem` 與平台錯誤碼。
+  - 0.1 骨架與工具鏈：設定 module path 為 `github.com/tian841224/oneshort-backend`，catalog 留給 0.4；`openapi.yaml` 目前沒有 operation，只有 `Problem` 與平台錯誤碼。
   - 0.2 platform：`config` 照 framework/09 §1 重寫（`APP_ENV` 只有 local／demo／production、環境設定表 `environments.go`、機密遮蔽）；`db.Hooks`（Begin、BeforeCommit、OnRetry）；安全標頭依 07 §5.1（HSTS 只在非 local）；`httpx.ClientIP`／`ClientKey`（`HTTP.TrustedProxyHops`、IPv6 /64）；指標與 log 帶 `env`、`service="backend"`，新增 `db_pool_*`、`tx_retries_total`、`scheduler_is_leader`、`postgres_available`；scheduler 的 `PARTIAL`、`attempts` 與每 10 分鐘重試（最多 5 次），查詢改用 sqlc。
   - 0.3 testkit：`ONESHORT_TEST_POSTGRES_URL` 沒設時用本機預設、連不上就失敗；`RequireMatchesSpec`／`MatchSpec`；testkit 自己的單元測試。
   - 0.5 品質關卡：golangci-lint v2.15.0、archcheck 加上 `app/ports` 的相依規則、redocly、`ci.yml`。
@@ -364,7 +364,7 @@
   - `QuickLogin` 訪客合併目前僅處理 `identity` 本身資料（刪除訪客帳號與撤銷 session，`guest_merge` 回傳空陣列）；`party`、`messaging`、`moderation` 的合併鉤子於對應階段補上。
   - Windows 本機無 `make`、Docker Desktop 未啟動，整合測試尚未實跑。
 - **做了哪些小型決定（已寫進文件）**：
-  - 2026-12-06 Tian 確認：PIN 雜湊不需沿用舊系統格式（改採 `HMAC-SHA256(PIN_PEPPER, pin)` + `bcrypt`）；`/auth/quick-login/status` 的 `status` 採全大寫（`AVAILABLE`／`REQUIRES_PIN`／`DISCORD_ONLY`），且不揭露角色是否已軟刪除，實際登入驗證 PIN 通過後才回 `IDENTITY_CHARACTER_UNAVAILABLE`（design/02 §4.2、design/08 §2）。
+  - 2026-12-06 Tian 確認：PIN 雜湊採 `HMAC-SHA256(PIN_PEPPER, pin)` + `bcrypt`；`/auth/quick-login/status` 的 `status` 採全大寫（`AVAILABLE`／`REQUIRES_PIN`／`DISCORD_ONLY`），且不揭露角色是否已軟刪除，實際登入驗證 PIN 通過後才回 `IDENTITY_CHARACTER_UNAVAILABLE`（design/02 §4.2、design/08 §2）。
 - **下一步**：開 1.5 的 PR（CI 驗證整合測試與 `-race`），之後進行 1.6 角色（`/me/characters`、`PATCH /me/session`、`PUT /me/pin`）。
 
 ## 2026-12-06 — 將 PIN 錯誤節流改為 Redis（ADR-DRAFT-15）
@@ -619,3 +619,13 @@
   - 通知類型收斂為 11 個單點 `<聚合>.<過去式動作>` 類型，隊伍關閉統一為 `party.closed`；`discord_dm`／`marketing` 預設 `false`（`design/05 §3`）。
   - `internal/events` 直接於 2.4 登記 `notification.created`；`2.6` 只需補齊 `MergeGuest` 搬移通知與 `actor_character_id`（`roadmap.md`）。
 - **下一步**：完成 2.4 獨立複審與開 PR，之後進入 Phase 2 項目 2.5（大廳聊天）。
+
+## 2026-12-07 — 清理通知設計文件來源參照
+
+- **分支／PR**：`feat/2.4-messaging-notifications` → #36。
+- **完成**：清理通知設計、roadmap 與工作紀錄中不再需要的舊專案來源與識別資料，保留目前設計採用的業務規則。
+- **測試結果**：未跑測試（純文件異動）；`git diff --check` 通過。
+- **前端契約**：不影響。
+- **未完成／已知限制**：合併 `develop` 並推送 PR #36。
+- **做了哪些小型決定（已寫進文件）**：以本 repo 的設計文件與已確認決策作為規則來源。
+- **下一步**：完成 PR #36 整合後進入 Phase 2 項目 2.5（大廳聊天）。
