@@ -31,7 +31,7 @@ oneshort-backend/
 │   ├── catalog/                   # ★ 參照資料 JSON + embed.go + seed.go（解析成 catalog.Seed），由 seed-catalog 寫入
 │   ├── migrations/                # ★ goose SQL（<YYYYMMDDHHMMSS>_<名稱>.sql）+ embed.go
 │   └── queries/
-│       ├── platform/*.sql         # ★ platform 元件的 sqlc 查詢（目前只有 scheduler 的 job_runs）
+│       ├── platform/*.sql         # ★ platform 元件的 sqlc 查詢（scheduler 的 job_runs、outbox）
 │       ├── catalog/*.sql          # ★ sqlc 查詢，依模組分目錄
 │       ├── identity/*.sql
 │       └── …
@@ -49,7 +49,7 @@ oneshort-backend/
 │   │   ├── wiring.go              # ★ 建立 platform 元件與所有模組，注入跨模組依賴
 │   │   ├── http.go                # ★ 建立 Gin engine、掛中介層、掛載各模組路由（APIRoutes）、健康檢查與指標
 │   │   ├── run.go                 # ★ api / worker / all 的啟動與優雅關機
-│   │   └── commands.go            # ★ 子指令解析：api / worker / all / migrate / seed-catalog（之後加 seed、import-legacy）
+│   │   └── commands.go            # ★ 子指令解析：api / worker / all / migrate / seed-catalog / seed（之後加 import-legacy）
 │   ├── events/                    # 即時事件 payload 型別與 events.All（Phase 2 用到時建立）
 │   ├── kernel/                    # 跨模組共用的穩定值型別（只能 import 標準庫與 uuid）
 │   │   ├── opt/                   # ★ Optional[T]：PATCH 三態（未給、null、有值）
@@ -67,8 +67,8 @@ oneshort-backend/
 │   │   ├── observability/         # ★ slog、Prometheus（OpenTelemetry 之後加）
 │   │   ├── scheduler/             # ★ leader 選舉、interval/cron 工作、job_runs（查詢產生到 scheduler/sqlcgen）
 │   │   ├── redisx/                # ★ Redis client（連線字串、逾時）
-│   │   ├── outbox/                # Enqueue、派送者
-│   │   ├── realtime/              # rt:control 控制頻道（1.4 起）；Event 型別、Redis pub/sub bus、WebSocket gateway、RoomAuthorizer 註冊
+│   │   ├── outbox/                # Enqueue、派送者、保留清除（查詢產生到 outbox/sqlcgen）
+│   │   ├── realtime/              # rt:control 控制頻道（1.4 起）；Event 型別、Redis pub/sub、WebSocket gateway、連線上限、RoomAuthorizer／ClientOpHandler
 │   │   ├── idempotency/           # Idempotency-Key 中介層與交易內登記
 │   │   ├── ratelimit/             # ★ GCRA（Redis Lua）+ 記憶體退回、限流類別表
 │   │   ├── crypto/                # AEAD keyring、token 產生與雜湊
@@ -94,7 +94,7 @@ oneshort-backend/
 | `oneshort worker` | outbox 派送 + 排程（leader 選舉） |
 | `oneshort all` | 以上兩者，同一程序 |
 | `oneshort migrate up\|down\|status` | goose migration |
-| `oneshort seed` | 示範資料（`APP_ENV=local`，或 Demo 環境 `APP_ENV=demo` 才允許，見 [09 §1](09-operations.md#1-設定internalplatformconfig)；冪等，可重複執行；Phase 1 加入） |
+| `oneshort seed` | 示範資料（`APP_ENV=local`，或 Demo 環境 `APP_ENV=demo` 才允許，見 [09 §1](09-operations.md#1-設定internalplatformconfig)；冪等，可重複執行） |
 | `oneshort seed-catalog` | 參照資料 upsert（部署流程的一部分，冪等） |
 | `oneshort import-legacy --source=…` | 一次性舊資料匯入（Phase 7 加入；見 [design/08](../design/08-intentional-changes-and-migration.md#2-資料搬遷)） |
 

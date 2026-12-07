@@ -33,7 +33,7 @@
 
 **目標**
 
-- 使用者可見功能與舊系統一致（功能基準見 [README](../../README.md#功能基準相同功能的定義)）。
+- 使用者可見功能與舊系統一致（各模組業務規則見對應 design 文件末尾的「附錄：…業務規則」與 [08-intentional-changes-and-migration](08-intentional-changes-and-migration.md)）。
 - 每一個寫入操作都是單一 PostgreSQL 交易，沒有跨儲存補償。
 - 新人或 AI agent 只看文件就能寫出風格一致的程式碼。
 - 以「同時在線數百到數千人」的規模設計，保留水平擴充路徑。

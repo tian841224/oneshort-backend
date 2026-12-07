@@ -39,7 +39,7 @@
 | 工具 | 版本 | 用途 |
 |---|---|---|
 | `golangci-lint` | v2.15.0 以上，且用與 `go.mod` 相同的 Go 版本建置 | lint，設定見 [08 §5](08-testing-and-quality.md#5-lint-與架構檢查) |
-| `sqlc` | `latest`（`Makefile` 以 `go run …@latest` 執行） | 產生查詢程式碼 |
+| `sqlc` | `v1.31.1`（`Makefile` 釘選 `SQLC_VERSION := v1.31.1`） | 產生查詢程式碼 |
 | `goose` CLI | 跟 `go.mod` 的 goose 同版（目前 v3.30.2） | 只用來產生時間戳檔名：`go run github.com/pressly/goose/v3/cmd/goose@v3.30.2 -dir db/migrations create <名稱> sql`；套用 migration 一律用 `oneshort migrate` |
 
 ## 4. 明確禁止
