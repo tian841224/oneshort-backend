@@ -578,3 +578,11 @@
 - **未完成／已知限制**：
   - 本機工作區保留與 2.2 無關的既有本機文件修改（`README.md`、`docs/catalog/*`、`docs/design/00`、`docs/framework/01`、`02`），未納入本次 commit 與 PR。
 - **下一步**：推播審查與合併 2.2 PR 後，進入 Phase 2 項目 2.3（stats 最小版：`PresenceTracker`、`GET /stats/online`、`stats.online-broadcast`）。
+
+## 2026-12-07 — 四項審查問題修正
+
+- 分支：codex/fix-review-hardening → develop。
+- 完成：解綁交易清除合併憑證、Redis 非 root 啟動、outbox 派送中更新監控、限制 Redis 測試重試與等待。
+- 前端契約：無變更。
+- 驗證：結果列於 PR；真實服務以一次性容器隔離。
+- 下一步：審查並合併修正，再進行 roadmap 2.3。

@@ -28,6 +28,7 @@ const (
 	listenWaitTimeout  = 30 * time.Second
 	listenCloseTimeout = 5 * time.Second
 	dbOpTimeout        = 5 * time.Second
+	metricsInterval    = time.Second
 	expiredReason      = "過期未發布，已改送 system.resync"
 )
 
@@ -155,10 +156,11 @@ func (d *Dispatcher) Run(ctx context.Context) error {
 	}
 }
 
-// drain 連續派送所有待處理批次，直到沒有更多可推進的事件或 ctx 取消，最後更新監控指標。
+// drain 連續派送待處理批次，期間定期更新監控指標，直到沒有更多可推進的事件或 ctx 取消。
 func (d *Dispatcher) drain(ctx context.Context) {
 	sawRows := false
 	hadErr := false
+	nextMetrics := d.clock.Now().Add(metricsInterval)
 	for ctx.Err() == nil {
 		fetched, _, more, err := d.dispatchBatch(ctx)
 		if fetched > 0 {
@@ -173,6 +175,10 @@ func (d *Dispatcher) drain(ctx context.Context) {
 		}
 		if !more {
 			break
+		}
+		if !d.clock.Now().Before(nextMetrics) {
+			d.refreshMetrics(ctx)
+			nextMetrics = d.clock.Now().Add(metricsInterval)
 		}
 	}
 	if ctx.Err() != nil {

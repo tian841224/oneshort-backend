@@ -212,3 +212,5 @@ Demo 也使用自訂網域，規則見 [§5](#5-網域與-cookie)。
 |---|---|---|
 | Demo（Render） | `HTTP.TrustedProxyHops = 1` | Render 的負載平衡器把真實 IP 加在 `X-Forwarded-For` 最右邊；部署後以實測確認 |
 | 正式（EC2） | `HTTP.TrustedProxyHops = 1` | 同機反向代理（或 AWS 負載平衡器）加一層；若前面再加 CDN，層數要跟著改 |
+
+Redis 容器明確以 redis 使用者啟動並移除全部 capabilities，避免啟動時切換身分需要額外權限。
