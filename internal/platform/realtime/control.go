@@ -30,6 +30,9 @@ const ControlSessionRevoked ControlType = "session.revoked"
 // ControlAccountSessionsInvalidated：帳號資料或目前角色變更，各實例要清掉該帳號的全部 session 快取。
 const ControlAccountSessionsInvalidated ControlType = "account.sessions_invalidated"
 
+// ControlSystemResync：outbox 跳過過期積壓事件時廣播，各實例收回私密房間訂閱並要求客戶端重新同步。
+const ControlSystemResync ControlType = "system.resync"
+
 // ControlMessage 是 rt:control 上的一則訊息。
 type ControlMessage struct {
 	Type      ControlType `json:"type"`
@@ -43,6 +46,8 @@ type ControlHandlers struct {
 	SessionRevoked func(sessionID uuid.UUID)
 	// AccountSessionsInvalidated 在收到 account.sessions_invalidated 時呼叫。
 	AccountSessionsInvalidated func(accountID uuid.UUID)
+	// SystemResync 在收到 system.resync 時呼叫。
+	SystemResync func()
 	// Reset 在每次訂閱建立（含斷線重連）後呼叫：斷線期間的訊息可能已漏掉，依賴訊息維持的快取要整個清空。
 	Reset func()
 }
@@ -75,10 +80,24 @@ func (c *Control) PublishAccountSessionsInvalidated(ctx context.Context, account
 	return c.publish(ctx, ControlMessage{Type: ControlAccountSessionsInvalidated, AccountID: accountID})
 }
 
-func (c *Control) publish(ctx context.Context, msg ControlMessage) error {
+// PublishSystemResync 通知所有實例收回私密房間訂閱並向客戶端發送 system.resync。只能在交易 commit 之後呼叫。
+func (c *Control) PublishSystemResync(ctx context.Context) error {
+	return c.publish(ctx, ControlMessage{Type: ControlSystemResync})
+}
+
+// MarshalControl 把控制訊息序列化成 rt:control 的 JSON 格式。
+func MarshalControl(msg ControlMessage) ([]byte, error) {
 	b, err := json.Marshal(msg)
 	if err != nil {
-		return fmt.Errorf("realtime: 序列化控制訊息失敗: %w", err)
+		return nil, fmt.Errorf("realtime: 序列化控制訊息失敗: %w", err)
+	}
+	return b, nil
+}
+
+func (c *Control) publish(ctx context.Context, msg ControlMessage) error {
+	b, err := MarshalControl(msg)
+	if err != nil {
+		return err
 	}
 	if err := c.rdb.Publish(ctx, ControlChannel, b).Err(); err != nil {
 		return fmt.Errorf("realtime: 發布控制訊息 %s 失敗: %w", msg.Type, err)
@@ -175,6 +194,10 @@ func (c *Control) dispatch(ctx context.Context, payload string, h ControlHandler
 	case ControlAccountSessionsInvalidated:
 		if h.AccountSessionsInvalidated != nil && msg.AccountID != uuid.Nil {
 			h.AccountSessionsInvalidated(msg.AccountID)
+		}
+	case ControlSystemResync:
+		if h.SystemResync != nil {
+			h.SystemResync()
 		}
 	default:
 		c.logger.WarnContext(ctx, "rt:control 收到未知的訊息種類", slog.String("type", string(msg.Type)))

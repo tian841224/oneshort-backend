@@ -141,3 +141,15 @@ type PlatformJobRun struct {
 	Error        *string
 	Attempts     int32
 }
+
+type PlatformOutboxEvent struct {
+	ID          int64
+	Room        string
+	Type        string
+	Data        []byte
+	CreatedAt   time.Time
+	PublishedAt *time.Time
+	FailedAt    *time.Time
+	Attempts    int32
+	LastError   *string
+}

@@ -29,8 +29,10 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/config"
 	"github.com/tian841224/oneshort-backend/internal/platform/crypto"
+	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
 	"github.com/tian841224/oneshort-backend/internal/platform/observability"
+	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
 	"github.com/tian841224/oneshort-backend/internal/platform/scheduler"
 	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
@@ -234,6 +236,8 @@ func TestContainer_JobsRegisterAndExecuteInScheduler(t *testing.T) {
 		names = append(names, j.Name)
 	}
 	require.ElementsMatch(t, []string{
+		"platform.outbox-dispatch",
+		"platform.outbox-retention",
 		"identity.guest-expiry",
 		"identity.guest-purge",
 		"identity.session-purge",
@@ -277,6 +281,21 @@ func TestContainer_JobsRegisterAndExecuteInScheduler(t *testing.T) {
 	)
 	require.NoError(t, err)
 
+	// 準備一筆待派送 outbox 事件與一筆超過 3 天保留期的歷史事件。
+	require.NoError(t, c.Tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
+		return c.Outbox.Enqueue(ctx, tx, realtime.Event{
+			Room: "lobby",
+			Type: "system.notice",
+			Data: map[string]string{"text": "hello"},
+		})
+	}))
+	_, err = c.Pool.Exec(ctx, `
+		INSERT INTO platform.outbox_events (room, type, data, created_at, published_at)
+		VALUES ('lobby', 'system.old', '{}', $1, $1)`,
+		now.Add(-4*24*time.Hour),
+	)
+	require.NoError(t, err)
+
 	s, err := scheduler.New(
 		c.Pool, c.Clock, c.Logger, c.Metrics, jobs,
 		scheduler.WithLockKey(time.Now().UnixNano()),
@@ -312,10 +331,22 @@ func TestContainer_JobsRegisterAndExecuteInScheduler(t *testing.T) {
 			return false
 		}
 		var intentExists bool
-		if err := c.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM identity.merge_intents WHERE token_hash = $1)`, tokenHash).Scan(&intentExists); err != nil {
+		if err := c.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM identity.merge_intents WHERE token_hash = $1)`, tokenHash).Scan(&intentExists); err != nil || intentExists {
 			return false
 		}
-		return !intentExists
+		var pendingOutbox int64
+		if err := c.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM platform.outbox_events WHERE published_at IS NULL`).Scan(&pendingOutbox); err != nil || pendingOutbox > 0 {
+			return false
+		}
+		var oldOutboxExists bool
+		if err := c.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM platform.outbox_events WHERE type = 'system.old')`).Scan(&oldOutboxExists); err != nil || oldOutboxExists {
+			return false
+		}
+		var outboxRetentionOK bool
+		if err := c.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM platform.job_runs WHERE job = 'platform.outbox-retention' AND status = 'SUCCEEDED')`).Scan(&outboxRetentionOK); err != nil || !outboxRetentionOK {
+			return false
+		}
+		return true
 	}, 5*time.Second, 20*time.Millisecond)
 
 	stop()

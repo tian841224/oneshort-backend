@@ -51,7 +51,7 @@ var ErrPartial = errors.New("scheduler: 部分項目處理失敗")
 // Partial 包裝部分失敗的原因。
 func Partial(cause error) error { return fmt.Errorf("%w: %w", ErrPartial, cause) }
 
-// Job 是一個排程工作。Every 與 Cron 必須剛好設定其中一個。
+// Job 是一個排程工作。Every、Cron 與 Continuous 必須剛好設定其中一個。
 type Job struct {
 	// Name 格式是 "<模組>.<kebab-case>"。
 	Name string
@@ -63,6 +63,8 @@ type Job struct {
 	// CatchUp 決定漏掉的觸發（missed）現在是否還要補跑，也決定失敗的觸發要重試到什麼時候。
 	// nil 表示永遠不補跑。
 	CatchUp func(now, missed time.Time) bool
+	// Continuous 表示常駐工作：成為 leader 後持續執行直到失去 leader 或 ctx 取消。
+	Continuous bool
 	// Run 是實際要做的事。同一個 scheduledFor 重複執行結果必須相同（冪等），
 	// 要分小批處理（每批或每筆一個交易），並在 ctx 被取消時結束。
 	// 只有部分項目失敗時回傳 Partial(err)。
@@ -84,9 +86,14 @@ func (j Job) validate() (cron.Schedule, error) {
 		return nil, fmt.Errorf("排程工作 %s: 必須設定 Run", j.Name)
 	}
 	switch {
-	case j.Every > 0 && j.Cron == "":
+	case j.Continuous && j.Every == 0 && j.Cron == "":
+		if j.Location != nil || j.CatchUp != nil {
+			return nil, fmt.Errorf("排程工作 %s: 常駐工作不得設定 Location 或 CatchUp", j.Name)
+		}
 		return nil, nil
-	case j.Every == 0 && j.Cron != "":
+	case !j.Continuous && j.Every > 0 && j.Cron == "":
+		return nil, nil
+	case !j.Continuous && j.Every == 0 && j.Cron != "":
 		if j.Location == nil {
 			return nil, fmt.Errorf("排程工作 %s: cron 工作必須指定 Location（請使用 gamecalendar.Location）", j.Name)
 		}
@@ -96,7 +103,7 @@ func (j Job) validate() (cron.Schedule, error) {
 		}
 		return s, nil
 	default:
-		return nil, fmt.Errorf("排程工作 %s: Every 與 Cron 必須擇一設定", j.Name)
+		return nil, fmt.Errorf("排程工作 %s: Every、Cron 與 Continuous 必須擇一設定", j.Name)
 	}
 }
 
@@ -239,8 +246,12 @@ func (s *Scheduler) lead(ctx context.Context) error {
 	}
 }
 
-// runJob 執行一個工作：cron 工作交給 runCron，固定間隔工作在這裡迴圈執行。
+// runJob 執行一個工作：常駐工作交給 runContinuous、cron 工作交給 runCron，固定間隔工作在這裡迴圈執行。
 func (s *Scheduler) runJob(ctx context.Context, j Job) {
+	if j.Continuous {
+		s.runContinuous(ctx, j)
+		return
+	}
 	if cs, ok := s.sched[j.Name]; ok {
 		s.runCron(ctx, j, cs)
 		return
@@ -251,6 +262,50 @@ func (s *Scheduler) runJob(ctx context.Context, j Job) {
 		case <-ctx.Done():
 			return
 		case <-time.After(j.Every):
+		}
+	}
+}
+
+// runContinuous 執行常駐工作直到 ctx 取消；若在 ctx 取消前意外結束或發生 panic，
+// 記錄錯誤與失敗指標並在等待後重新啟動。
+func (s *Scheduler) runContinuous(ctx context.Context, j Job) {
+	for {
+		if ctx.Err() != nil {
+			return
+		}
+		startedAt := s.clock.Now()
+		start := time.Now()
+		err := safeRun(ctx, j, startedAt)
+		elapsed := time.Since(start)
+		if ctx.Err() != nil {
+			if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+				s.logger.ErrorContext(ctx, "排程器：常駐工作在停止時發生錯誤",
+					slog.String("job", j.Name),
+					slog.Int64("duration_ms", elapsed.Milliseconds()),
+					slog.Any("error", err),
+				)
+			}
+			return
+		}
+		if err != nil {
+			s.logger.ErrorContext(ctx, "排程器：常駐工作異常結束，稍後重啟",
+				slog.String("job", j.Name),
+				slog.Int64("duration_ms", elapsed.Milliseconds()),
+				slog.Any("error", err),
+			)
+			if s.metrics != nil {
+				s.metrics.ObserveJob(j.Name, StatusFailed, elapsed)
+			}
+		} else {
+			s.logger.WarnContext(ctx, "排程器：常駐工作提前返回，稍後重啟",
+				slog.String("job", j.Name),
+				slog.Int64("duration_ms", elapsed.Milliseconds()),
+			)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(s.retry):
 		}
 	}
 }

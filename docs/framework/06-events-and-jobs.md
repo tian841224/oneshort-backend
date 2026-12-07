@@ -42,7 +42,9 @@ func (s *Service) publish(ctx context.Context, tx db.Tx, evs []domain.Event) err
 | `data jsonb` | payload（對應 `internal/events` 的 struct） |
 | `created_at`, `published_at`, `failed_at`, `attempts`, `last_error` | 派送狀態 |
 
-索引：`(id) WHERE published_at IS NULL AND failed_at IS NULL`。
+索引：
+- `outbox_events_pending_idx`：`(id) WHERE published_at IS NULL AND failed_at IS NULL`（派送者拉取未發布批次與計算待派送統計）。
+- `outbox_events_finished_idx`：`(COALESCE(published_at, failed_at)) WHERE published_at IS NOT NULL OR failed_at IS NOT NULL`（每日保留清除工作刪除 3 天前已完成事件）。
 
 ### 2.2 寫入（`outbox.Writer.Enqueue(ctx, tx, events...)`）
 
@@ -64,7 +66,7 @@ func (s *Service) publish(ctx context.Context, tx db.Tx, evs []domain.Event) err
 不經 outbox、直接發布，用於程序間協調：`session.revoked {session_id}`、`account.sessions_invalidated {account_id}`、`system.resync {}`。所有 api 實例訂閱。
 
 - 實作在 `platform/realtime/control.go`（`realtime.Control`）：訊息是 JSON `{"type": "...", "session_id": "..."}`；`Run` 訂閱到 ctx 取消為止，Redis 斷線時以 100 毫秒到 5 秒的退避重試，閒置 30 秒送 PING 偵測半開連線。每次訂閱建立（含重連）後呼叫 `ControlHandlers.Reset`，依賴訊息維持的快取要整個清空。
-- 目前只有 `session.revoked`（登出時由 identity 在 commit 後發布，`RunAPI` 訂閱並清 session 快取）；另外兩種訊息隨第一個發布端（管理員權限變更、outbox 派送者）加入。
+- 目前已有 `session.revoked`、`account.sessions_invalidated` 與 `system.resync`（outbox 派送者跳過過期積壓事件時廣播）。
 
 ### 2.5 commit 後的直接發布（`realtime.Publisher.PublishDirect`）
 
@@ -136,12 +138,13 @@ type ClientOpHandler interface {
 
 ```go
 type Job struct {
-    Name     string          // "<模組>.<kebab-case>"，scheduler.New 會檢查格式
-    Every    time.Duration   // interval 工作；與 Cron 二擇一
-    Cron     string          // cron 工作，標準 5 欄位，例如 "0 8 * * 4"
-    Location *time.Location  // cron 工作必填；一律傳 gamecalendar.Location（Asia/Taipei 常數）
-    CatchUp  func(now, missed time.Time) bool // cron 工作錯過的時點要不要補跑；nil = 不補跑
-    Run      func(ctx context.Context, scheduledFor time.Time) error
+    Name       string          // "<模組>.<kebab-case>"，scheduler.New 會檢查格式
+    Every      time.Duration   // interval 工作；與 Cron、Continuous 三擇一
+    Cron       string          // cron 工作，標準 5 欄位，例如 "0 8 * * 4"
+    Location   *time.Location  // cron 工作必填；一律傳 gamecalendar.Location（Asia/Taipei 常數）
+    CatchUp    func(now, missed time.Time) bool // cron 工作錯過的時點要不要補跑；nil = 不補跑
+    Continuous bool            // 常駐工作：成為 leader 後持續執行直到失去 leader 或 ctx 取消，異常返回時自動重啟
+    Run        func(ctx context.Context, scheduledFor time.Time) error
 }
 ```
 
@@ -171,7 +174,7 @@ type Job struct {
 | `messaging.notification-retention` | 每 1 小時（刪除建立超過 7 天的通知） | messaging |
 | `stats.daily-snapshot` | 每日 00:00:30（遊戲時區），當日可補跑 | stats |
 | `stats.online-broadcast` | 每 10 秒（數字沒變不送） | stats |
-| `platform.outbox-dispatch` | 持續（LISTEN + 1 秒輪詢）。Phase 0 的 scheduler 只有 interval 與 cron 兩種；常駐工作類型在 Phase 2 項目 2.1 加入 | platform |
-| `platform.outbox-retention` | 每日 | platform |
+| `platform.outbox-dispatch` | 持續（`Continuous: true`，LISTEN + 1 秒輪詢） | platform |
+| `platform.outbox-retention` | 每日 04:15（遊戲時區），24 小時內可補跑 | platform |
 | `platform.idempotency-retention` | 每 1 小時 | platform |
 | `moderation.telegram-update-retention` | 每日 | moderation |
