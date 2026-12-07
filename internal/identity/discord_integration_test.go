@@ -430,6 +430,46 @@ func TestLinkAndUnlinkDiscord_RulesAndIdempotency(t *testing.T) {
 	testkit.RequireCode(t, err, identity.ErrLastLoginMethod.Code)
 }
 
+func TestUnlinkDiscord_InvalidatesMergeIntentsAfterRelink(t *testing.T) {
+	m, dc, _, _, _ := newDiscordModule(t)
+	ctx := t.Context()
+	_, source := registerMemberPrincipal(t, m, "UNLINK1", "1111", "來源角色")
+	_, target := registerMemberPrincipal(t, m, "UNLINK2", "2222", "目標角色")
+	link := func(p principal.Principal, subject string) identity.LinkDiscordResult {
+		t.Helper()
+		auth, err := m.AuthorizeDiscord(ctx, p, identity.DiscordIntentLink)
+		require.NoError(t, err)
+		code := uuid.NewString()
+		dc.SetUser(code, discord.User{ID: subject})
+		result, err := m.LinkDiscord(ctx, p, identity.LinkDiscordInput{
+			Code: code, State: extractStateFromAuthURL(t, auth.AuthorizeURL), StateCookie: auth.StateCookie,
+		})
+		require.NoError(t, err)
+		return result
+	}
+	require.True(t, link(source, "old-discord").Linked)
+	conflict := link(target, "old-discord")
+	require.NotNil(t, conflict.MergePreview)
+	require.NotNil(t, conflict.MergePreview.MergeToken)
+
+	require.NoError(t, m.UnlinkDiscord(ctx, source))
+	require.True(t, link(source, "new-discord").Linked)
+	_, err := m.ConfirmAccountMerge(ctx, target, identity.ConfirmAccountMergeInput{
+		MergeToken: *conflict.MergePreview.MergeToken,
+	})
+	testkit.RequireCode(t, err, identity.ErrMergeTokenInvalid.Code)
+
+	sourceMe, err := m.GetMe(ctx, source)
+	require.NoError(t, err)
+	require.True(t, sourceMe.HasDiscord)
+	sourceChars, err := m.ListMyCharacters(ctx, source)
+	require.NoError(t, err)
+	require.Len(t, sourceChars, 1)
+	targetChars, err := m.ListMyCharacters(ctx, target)
+	require.NoError(t, err)
+	require.Len(t, targetChars, 1)
+}
+
 func TestLinkConflictAndConfirmAccountMerge(t *testing.T) {
 	m, dc, pool, clk, b := newDiscordModule(t)
 	ctx := context.Background()

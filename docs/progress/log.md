@@ -599,3 +599,10 @@
   - `character.updated` 帶完整顯示欄位 `{character_id, code, name, job_class_id, level, is_active}`，讓前端收到即可更新畫面（`design/02 §7`、`design/05 §5`）。
 - **下一步**：執行 `/security-review` 與開 PR，接著進行 Phase 2 項目 2.4（messaging 通知 + `platform/page`）。
 
+## 2026-12-07 — 四項審查問題修正
+
+- 分支：codex/fix-review-hardening → develop。
+- 完成：解綁交易清除合併憑證、Redis 非 root 啟動、outbox 派送中更新監控、限制 Redis 測試重試與等待。
+- 前端契約：無變更。
+- 驗證：結果列於 PR；真實服務以一次性容器隔離。
+- 下一步：審查並合併修正，再進行 roadmap 2.4。

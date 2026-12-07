@@ -924,6 +924,9 @@ func (m *Module) UnlinkDiscord(ctx context.Context, p principal.Principal) error
 		}); err != nil {
 			return fmt.Errorf("identity.UnlinkDiscord: 刪除登入身分失敗: %w", err)
 		}
+		if err := q.DeleteMergeIntentsForAccount(ctx, p.AccountID); err != nil {
+			return fmt.Errorf("identity.UnlinkDiscord: 清除合併確認憑證失敗: %w", err)
+		}
 		return nil
 	})
 	if err != nil {

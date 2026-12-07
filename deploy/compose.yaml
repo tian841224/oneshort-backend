@@ -23,6 +23,7 @@ services:
   # Redis 的資料可以隨時丟掉（不存檔），用於限流。
   # 只在 compose 內部網路可連，外部連不到。
   redis:
+    user: redis
     image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     restart: unless-stopped
     command: ["redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru", "--appendonly", "no", "--save", ""]
