@@ -297,28 +297,36 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 					return fmt.Errorf("identity.CompleteDiscordLogin: 查詢訪客 session 失敗: %w", err)
 				}
 				revokedSessions = append(revokedSessions, guestSessions...)
+				guestChar := pickPrimaryOrFirstActiveCharacter(chars, callerAcc.ID)
+				if guestChar == nil {
+					return ErrCurrentCharacterRequired
+				}
 
 				// 目標帳號沒有任何未刪除角色時，直接收養訪客角色為主角色。
 				if targetChar == nil {
-					if guestChar := pickPrimaryOrFirstActiveCharacter(chars, callerAcc.ID); guestChar != nil {
-						adopted, err := q.AdoptGuestCharacter(ctx, sqlcgen.AdoptGuestCharacterParams{
-							TargetAccountID: targetAcc.ID,
-							UpdatedAt:       now,
-							CharacterID:     guestChar.ID,
-							GuestAccountID:  callerAcc.ID,
-						})
-						if err != nil {
-							return fmt.Errorf("identity.CompleteDiscordLogin: 收養訪客角色失敗: %w", err)
-						}
-						if adopted != 1 {
-							return fmt.Errorf("identity.CompleteDiscordLogin: 收養訪客角色預期影響 1 筆，實際為 %d 筆", adopted)
-						}
-						id := guestChar.ID
-						currentCharID = &id
-						sessionChar = loginCharFromRow(*guestChar)
+					adopted, err := q.AdoptGuestCharacter(ctx, sqlcgen.AdoptGuestCharacterParams{
+						TargetAccountID: targetAcc.ID,
+						UpdatedAt:       now,
+						CharacterID:     guestChar.ID,
+						GuestAccountID:  callerAcc.ID,
+					})
+					if err != nil {
+						return fmt.Errorf("identity.CompleteDiscordLogin: 收養訪客角色失敗: %w", err)
 					}
+					if adopted != 1 {
+						return fmt.Errorf("identity.CompleteDiscordLogin: 收養訪客角色預期影響 1 筆，實際為 %d 筆", adopted)
+					}
+					id := guestChar.ID
+					currentCharID = &id
+					sessionChar = loginCharFromRow(*guestChar)
 				}
 
+				if err := m.mergeGuest(ctx, tx, GuestMergeInput{
+					GuestAccountID: callerAcc.ID, GuestCharacterID: guestChar.ID,
+					TargetAccountID: targetAcc.ID, TargetCharacterID: *currentCharID,
+				}); err != nil {
+					return err
+				}
 				deleted, err := q.DeleteGuestAccount(ctx, callerAcc.ID)
 				if err != nil {
 					return fmt.Errorf("identity.CompleteDiscordLogin: 刪除訪客帳號失敗: %w", err)

@@ -4,6 +4,7 @@
 package messaging
 
 import (
+	"context"
 	"log/slog"
 
 	"github.com/google/uuid"
@@ -11,8 +12,13 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/clock"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/outbox"
+	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
 )
+
+type sessionLocker interface {
+	LockSession(context.Context, db.Tx, principal.Principal) (principal.Principal, error)
+}
 
 // Deps 是建立 messaging.Module 所需的平台依賴。
 type Deps struct {
@@ -22,6 +28,7 @@ type Deps struct {
 	Clock       clock.Clock
 	Logger      *slog.Logger
 	LobbySender lobbySenderResolver
+	Sessions    sessionLocker
 	Publisher   realtime.DirectPublisher
 }
 
@@ -33,6 +40,7 @@ type Module struct {
 	clock       clock.Clock
 	logger      *slog.Logger
 	lobbySender lobbySenderResolver
+	sessions    sessionLocker
 	publisher   realtime.DirectPublisher
 }
 
@@ -51,6 +59,7 @@ func New(d Deps) *Module {
 		outbox:      d.Outbox,
 		clock:       d.Clock,
 		lobbySender: d.LobbySender,
+		sessions:    d.Sessions,
 		publisher:   d.Publisher,
 		logger:      logger.With(slog.String("module", "messaging")),
 	}

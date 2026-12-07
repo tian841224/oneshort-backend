@@ -37,6 +37,19 @@ type PINObserver interface {
 	ObservePINThrottled(layer string)
 }
 
+// GuestMergeInput 是已鎖定並驗證的訪客與登入目標；收養時兩個角色 ID 相同。
+type GuestMergeInput struct {
+	GuestAccountID    uuid.UUID
+	GuestCharacterID  uuid.UUID
+	TargetAccountID   uuid.UUID
+	TargetCharacterID uuid.UUID
+}
+
+// MergeParticipant 在登入交易內搬移自己擁有的訪客資料，不得另開交易或呼叫外部服務。
+type MergeParticipant interface {
+	MergeGuest(context.Context, db.Tx, GuestMergeInput) error
+}
+
 // Deps 是 identity 需要的平台元件，Pool、Tx、Clock、Logger、Sessions、PINPepper 必填；
 // Redis、PINMetrics、PINThrottlePrefix、Discord、DiscordClientSecret 與 OAuthStatePrefix 可依情境設定。
 type Deps struct {
@@ -66,21 +79,32 @@ type Deps struct {
 
 // Module 是 identity 模組。
 type Module struct {
-	pool             db.Querier
-	tx               db.TxRunner
-	clock            clock.Clock
-	logger           *slog.Logger
-	broadcaster      SessionBroadcaster
-	outbox           *outbox.Writer
-	pinMetrics       PINObserver
-	pinThrottle      *pinThrottle
-	pinPepper        string
-	discord          DiscordClient
-	oauthState       oauthStateCodec
-	oauthStateGuard  *oauthStateGuard
-	sessions         *sessionCache
-	trustedProxyHops int
-	allowDevSessions bool
+	pool              db.Querier
+	tx                db.TxRunner
+	clock             clock.Clock
+	logger            *slog.Logger
+	broadcaster       SessionBroadcaster
+	outbox            *outbox.Writer
+	pinMetrics        PINObserver
+	pinThrottle       *pinThrottle
+	pinPepper         string
+	discord           DiscordClient
+	oauthState        oauthStateCodec
+	oauthStateGuard   *oauthStateGuard
+	sessions          *sessionCache
+	trustedProxyHops  int
+	allowDevSessions  bool
+	mergeParticipants []MergeParticipant
+}
+
+// Wire 在開始服務前依全域鎖順序註冊訪客資料搬移的參與者。
+func (m *Module) Wire(participants ...MergeParticipant) {
+	for _, participant := range participants {
+		if participant == nil {
+			panic("identity: 合併參與者不可為 nil")
+		}
+	}
+	m.mergeParticipants = append([]MergeParticipant(nil), participants...)
 }
 
 // New 建立模組。

@@ -656,3 +656,23 @@
 - **前端契約**：新增 `GET /api/v3/lobby/messages`、`chat.send` 與 `chat.message_created`。限流錯誤帶 `retry_after` 秒數；歷史回傳 `{items, next_cursor: null}`。
 - **驗證**：大廳 HTTP、WebSocket、PostgreSQL、Redis 及並發重送整合測試於 Linux 通過 `-race`。在 6,000 筆資料執行 `EXPLAIN`，歷史查詢與清理的候選選取均使用 `chat_messages_retention_idx`。
 - **下一步**：2.6 訪客合併時搬移通知、通知觸發角色與大廳聊天發送者。
+
+## 2026-12-07 — 通知偏好與全域聊天去重
+
+- **分支／PR**：`codex/fix-messaging-preferences-dedup`，由最新 `develop`（`293f59a`）建立；本次未 commit、push 或開 PR。
+- **完成**：通知偏好 GET／PUT 限會員，寫入交易透過 `identity.LockSession` 重驗 session 與最新身分，允許沒有目前角色的會員設定；訪客偏好由瀏覽器保存，通知仍照常留存。聊天改用全域 `client_msg_id` 唯一約束，只有角色、房間與原文一致的重送回原 ack，其他重用遭拒且不回傳原訊息資料。新增 migration、角色外鍵索引與正反向遷移測試。
+- **前端契約**：偏好 API 訪客改回 403 `ACCESS_MEMBER_REQUIRED`；每則聊天使用新 UUID，合法重送維持鍵與原文，切換帳號清除舊身分待送佇列；重用衝突回 `MESSAGING_CHAT_CLIENT_ID_CONFLICT`。
+- **測試結果**：先以測試重現訪客可讀寫、不同本文仍獲 ack、跨角色並發重複寫入及缺少全域約束，再確認修正後通過；單元、偏好、聊天與 migration 重點整合測試通過。隔離 Linux 容器以真實 PostgreSQL／Redis 執行 `go test -race -count=1 -p 1 -tags integration ./...` 全數通過；完整收尾檢查結果保存於本次任務驗證紀錄。
+- **未完成／已知限制**：Windows 沒有 make，以分項指令執行品質檢查；既有 CRLF 影響全量 formatter 檢查，使用僅正規化換行的驗證快照。Windows 完整整合測試的 CSP 被 AdGuard 改為含 `local.adguard.org`，安全標頭測試失敗；同一測試已於上述 Linux 完整測試通過，未修改測試或防護軟體設定。未部署或操作遠端資料；本次不清除既有訪客偏好列。新舊聊天 SQL 的約束名不相容，部署與回退須暫停寫入並協調版本；重複舊鍵使 migration 原子失敗，不能自動刪訊息。
+- **已確認決定**：design/08 C52、C53 與 ADR-DRAFT-16；同步 design/01、02、05、07 及 framework/14。
+- **下一步**：2.6 訪客合併與跨模組連動；此工作階段未實作該項。
+
+## 2026-12-07 — 2.6 訪客合併與 messaging 連動
+
+- **分支／PR**：`codex/fix-messaging-preferences-dedup`／#38，接續前置調整補齊原訂 2.6 範圍。
+- **完成**：建立 `identity.MergeParticipant.MergeGuest` 與組裝期 `Wire` 註冊。快速登入與 Discord 登入依序鎖定雙方帳號及角色，在刪除訪客帳號前於同一交易搬移 messaging 通知收件帳號、所有通知中的觸發角色及大廳聊天發送者；收養時角色 ID 不變，仍搬移通知帳號。保留識別碼、原文、時間、已讀狀態，不重套偏好、不重播事件。
+- **測試結果**：先重現來源帳號刪除造成通知／聊天遺失，再通過 HTTP 快速登入、Discord 有角色／無角色／僅停用角色、並行合併、錯誤 PIN、原地升級，以及真實資料庫觸發器造成中途失敗與提交失敗的回滾測試。完整收尾檢查保存於本次任務驗證紀錄。
+- **前端契約**：未新增路由、事件或欄位；既有快速登入與 Discord 登入成功後會保留訪客通知與聊天，前端登入後重讀即可取得最新角色顯示資料。
+- **未完成／已知限制**：未驗證遠端部署與真實 Discord OAuth；Discord 外部 API 使用既有 fake，登入、資料庫、HTTP 與 messaging 均為真實實作。Windows 缺 make，且安全標頭受 AdGuard 改寫；完整 race 測試於隔離 Linux 環境執行。會員合併與隊伍／公會資料連動依其項目擴充，不預建空方法。
+- **小型決定**：依 YAGNI 僅建立有呼叫者的訪客合併能力；設計與參照同步於 design/02、05、framework/14。
+- **下一步**：Phase 3 項目 3.1；開始隊伍功能前先補 design/03 的事件收件者對照與 PartyPolicy 規則表。

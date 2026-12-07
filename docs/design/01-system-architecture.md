@@ -72,7 +72,7 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 | `guild` | identity、catalog、party、messaging | 角色資格、BOSS 參照、建立／清理公會隊伍、通知 |
 | `guide` | catalog、party | 攻略目標、隊伍成員資格 |
 | `moderation` | identity、party、guild、messaging | 封禁、強制關團、強制解散公會、廣播 |
-| `messaging` | identity、party、guild | 聊天權限判斷（目前角色、隊伍成員、公會成員） |
+| `messaging` | identity、party、guild | 會員偏好寫入的 session 與帳號身分重驗、聊天權限判斷（目前角色、隊伍成員、公會成員） |
 | `stats` | identity | 會員總數 |
 | `identity` | 不呼叫其他模組（角色職業以外鍵指向 `catalog.job_classes`）；其他模組只透過「帳號生命週期鉤子」回呼 | 合併、訪客過期、訪客清除 |
 | 所有模組 | `platform/*`、`kernel` | 技術元件與共用值型別 |

@@ -120,3 +120,66 @@ func TestMessagingSchema_ValidatesLobbyBody(t *testing.T) {
 	})
 	require.NoError(t, err)
 }
+
+func TestMessagingSchema_ChatClientIDIsGlobal(t *testing.T) {
+	pool := identityDB(t)
+	err := inTx(t, pool, func(tx pgx.Tx, f fixture) error {
+		key := newID()
+		const insert = `INSERT INTO messaging.chat_messages
+			(channel_type, sender_character_id, client_msg_id, body, created_at)
+			VALUES ('LOBBY', $1, $2, '訊息', $3)`
+		mustExec(t, tx, insert, f.guestChar, key, now)
+		return exec(tx, insert, f.memberChar, key, now)
+	})
+	require.True(t, db.IsUniqueViolation(err, "chat_messages_client_msg_uq"), "實際錯誤：%v", err)
+}
+
+func TestChatClientIDMigration(t *testing.T) {
+	for _, duplicate := range []bool{false, true} {
+		t.Run(map[bool]string{false: "往返保留訊息", true: "重複鍵原子失敗"}[duplicate], func(t *testing.T) {
+			pool := identityDB(t)
+			ctx := t.Context()
+			migrator, err := db.NewMigrator(pool)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, migrator.Close()) })
+			require.NoError(t, migrator.Down(ctx))
+			previous, err := migrator.CurrentVersion(ctx)
+			require.NoError(t, err)
+			key := newID()
+			var sender uuid.UUID
+			err = inTx(t, pool, func(tx pgx.Tx, f fixture) error {
+				sender = f.memberChar
+				otherKey := newID()
+				if duplicate {
+					otherKey = key
+				}
+				mustExec(t, tx, `INSERT INTO messaging.chat_messages
+					(channel_type, sender_character_id, client_msg_id, body, created_at)
+					VALUES ('LOBBY', $1, $2, '訪客訊息', $3), ('LOBBY', $4, $5, '會員訊息', $3)`,
+					f.guestChar, key, now, f.memberChar, otherKey)
+				return tx.Commit(ctx)
+			})
+			require.NoError(t, err)
+			err = migrator.Up(ctx)
+			if duplicate {
+				require.Error(t, err)
+				current, versionErr := migrator.CurrentVersion(ctx)
+				require.NoError(t, versionErr)
+				require.Equal(t, previous, current)
+				var original bool
+				require.NoError(t, pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_constraint
+					WHERE conrelid = 'messaging.chat_messages'::regclass AND conname = 'chat_messages_sender_client_msg_uq')`).Scan(&original))
+				require.True(t, original)
+			} else {
+				require.NoError(t, err)
+				_, err = pool.Exec(ctx, `UPDATE messaging.chat_messages SET sender_character_id = $1 WHERE client_msg_id = $2`, sender, key)
+				require.NoError(t, err)
+				require.NoError(t, migrator.Down(ctx))
+				require.NoError(t, migrator.Up(ctx))
+			}
+			var count int
+			require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM messaging.chat_messages WHERE body IN ('訪客訊息', '會員訊息') AND created_at = $1`, now).Scan(&count))
+			require.Equal(t, 2, count)
+		})
+	}
+}

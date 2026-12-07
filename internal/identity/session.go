@@ -204,18 +204,34 @@ func (m *Module) ForgetAccountSessions(accountID uuid.UUID) { m.sessions.forgetA
 // ForgetAllSessions 清空本實例的 session 快取（撤銷廣播可能漏掉時使用）。
 func (m *Module) ForgetAllSessions() { m.sessions.clear() }
 
-// LockCurrentCharacter 在呼叫端的交易中鎖定帳號，並回傳有效 session 的目前角色。
-func (m *Module) LockCurrentCharacter(ctx context.Context, tx db.Tx, p principal.Principal) (uuid.UUID, error) {
+// LockSession 在呼叫端交易中鎖定帳號、重驗 session，回傳最新帳號身分及目前角色；允許沒有目前角色。
+func (m *Module) LockSession(ctx context.Context, tx db.Tx, p principal.Principal) (principal.Principal, error) {
 	if !p.HasSession() {
-		return uuid.Nil, apperr.ErrSessionRequired
+		return principal.Principal{}, apperr.ErrSessionRequired
 	}
 	account, characterID, _, err := lockAccountAndVerifySession(ctx, sqlcgen.New(tx), p, m.clock.Now())
 	if err != nil {
-		return uuid.Nil, err
+		return principal.Principal{}, err
 	}
 	accountInactive := account.GuestExpiredAt != nil || account.MergedInto != nil
-	if err := canUseCurrentCharacter(accountInactive, characterID != nil); err != nil {
+	if err := canUseSession(accountInactive); err != nil {
+		return principal.Principal{}, err
+	}
+	fresh := principal.Principal{AccountID: account.ID, Kind: principal.Kind(account.Kind), IsAdmin: account.IsAdmin, SessionID: p.SessionID}
+	if characterID != nil {
+		fresh.CharacterID = *characterID
+	}
+	return fresh, nil
+}
+
+// LockCurrentCharacter 在呼叫端的交易中鎖定帳號，並回傳有效 session 的目前角色。
+func (m *Module) LockCurrentCharacter(ctx context.Context, tx db.Tx, p principal.Principal) (uuid.UUID, error) {
+	fresh, err := m.LockSession(ctx, tx, p)
+	if err != nil {
 		return uuid.Nil, err
 	}
-	return *characterID, nil
+	if err := canUseCurrentCharacter(false, fresh.CharacterID != uuid.Nil); err != nil {
+		return uuid.Nil, err
+	}
+	return fresh.CharacterID, nil
 }

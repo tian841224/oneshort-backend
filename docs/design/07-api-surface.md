@@ -88,8 +88,8 @@
 | PATCH | `/me/notifications` | session | 批次更新：`{read: true}` = 全部標記已讀 |
 | DELETE | `/me/notifications/{notificationId}` | session | 刪除 |
 | DELETE | `/me/notifications` | session | `?status=read` 刪除所有已讀 |
-| GET | `/me/notification-preferences` | session | 取得偏好 |
-| PUT | `/me/notification-preferences` | session | 更新偏好 |
+| GET | `/me/notification-preferences` | member | 取得會員偏好；訪客偏好由瀏覽器保存 |
+| PUT | `/me/notification-preferences` | member | 更新會員偏好 |
 | GET | `/lobby/messages` | public | 大廳聊天歷史，最新 100 則、最多 24 小時（發送走 WebSocket `chat.send`） |
 
 ### guild

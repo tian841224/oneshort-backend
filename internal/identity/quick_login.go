@@ -313,15 +313,19 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 		}
 		targetAccountLogID = targetAcc.ID
 
-		targetChar, err := q.GetCharacterByCodeForUpdate(ctx, &code)
-		if db.IsNoRows(err) {
-			return ErrInvalidCredentials
-		}
+		chars, err := q.ListCharactersByAccountsForUpdate(ctx, lockIDs)
 		if err != nil {
 			return fmt.Errorf("identity.QuickLogin: 鎖定角色失敗: %w", err)
 		}
-		if targetChar.AccountID != targetAcc.ID {
-			return fmt.Errorf("identity.QuickLogin: 角色所屬帳號不符")
+		var targetChar sqlcgen.IdentityCharacter
+		for _, character := range chars {
+			if character.AccountID == targetAcc.ID && character.Code != nil && *character.Code == code {
+				targetChar = character
+				break
+			}
+		}
+		if targetChar.ID == uuid.Nil {
+			return ErrInvalidCredentials
 		}
 
 		if err := canLoginWithPIN(targetAcc.PinHash != nil); err != nil {
@@ -388,6 +392,16 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 					return fmt.Errorf("identity.QuickLogin: 查詢訪客 session 失敗: %w", err)
 				}
 				revokedSessions = append(revokedSessions, guestSessions...)
+				guestChar := pickPrimaryOrFirstActiveCharacter(chars, callerAcc.ID)
+				if guestChar == nil {
+					return ErrCurrentCharacterRequired
+				}
+				if err := m.mergeGuest(ctx, tx, GuestMergeInput{
+					GuestAccountID: callerAcc.ID, GuestCharacterID: guestChar.ID,
+					TargetAccountID: targetAcc.ID, TargetCharacterID: targetChar.ID,
+				}); err != nil {
+					return err
+				}
 				deleted, err := q.DeleteGuestAccount(ctx, callerAcc.ID)
 				if err != nil {
 					return fmt.Errorf("identity.QuickLogin: 刪除訪客帳號失敗: %w", err)

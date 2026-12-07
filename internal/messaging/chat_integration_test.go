@@ -52,6 +52,92 @@ func TestLobbyChatConcurrentRetries(t *testing.T) {
 	require.EqualValues(t, 1, published.count.Load())
 }
 
+func TestLobbyChatGlobalClientID(t *testing.T) {
+	env := newMessagingEnv(t)
+	sender := env.createGuestPrincipal(t, "訪客", 100, 50)
+	other := env.createMemberPrincipal(t, "CHATMEM", "會員", 100, 50)
+	var published chatPublisher
+	module := messaging.New(messaging.Deps{
+		Pool: env.pool, Tx: env.tx, Clock: env.clk, LobbySender: env.id, Publisher: &published,
+	})
+	op := module.ClientOps()[0]
+	key := uuid.Must(uuid.NewV7())
+	request := func(id uuid.UUID, body string) json.RawMessage {
+		raw, err := json.Marshal(map[string]string{"room": "lobby", "client_msg_id": id.String(), "body": body})
+		require.NoError(t, err)
+		return raw
+	}
+	input := request(key, "原文")
+	ack, err := op.Handle(t.Context(), sender, input)
+	require.NoError(t, err)
+
+	for _, body := range []string{"其他內容", " 原文 "} {
+		reply, err := op.Handle(t.Context(), sender, request(key, body))
+		testkit.RequireCode(t, err, "MESSAGING_CHAT_CLIENT_ID_CONFLICT")
+		require.Empty(t, reply)
+	}
+	reply, err := op.Handle(t.Context(), other, input)
+	testkit.RequireCode(t, err, "MESSAGING_CHAT_CLIENT_ID_CONFLICT")
+	require.Empty(t, reply)
+
+	// 模擬合併後的發送者歸屬；訊息與去重鍵維持原值。
+	_, err = env.pool.Exec(t.Context(), `UPDATE messaging.chat_messages SET sender_character_id = $1 WHERE client_msg_id = $2`, other.CharacterID, key)
+	require.NoError(t, err)
+	reply, err = op.Handle(t.Context(), other, input)
+	require.NoError(t, err)
+	require.JSONEq(t, string(ack), string(reply))
+	reply, err = op.Handle(t.Context(), sender, input)
+	testkit.RequireCode(t, err, "MESSAGING_CHAT_CLIENT_ID_CONFLICT")
+	require.Empty(t, reply)
+
+	crossRoom := uuid.Must(uuid.NewV7())
+	_, err = env.pool.Exec(t.Context(), `INSERT INTO messaging.chat_messages
+		(channel_type, channel_id, sender_character_id, client_msg_id, body, created_at)
+		VALUES ('PARTY', $1, $2, $3, '原文', $4)`, uuid.Must(uuid.NewV7()), other.CharacterID, crossRoom, env.clk.Now())
+	require.NoError(t, err)
+	reply, err = op.Handle(t.Context(), other, request(crossRoom, "原文"))
+	testkit.RequireCode(t, err, "MESSAGING_CHAT_CLIENT_ID_CONFLICT")
+	require.Empty(t, reply)
+	require.EqualValues(t, 1, published.count.Load())
+}
+
+func TestLobbyChatConcurrentDifferentSenders(t *testing.T) {
+	env := newMessagingEnv(t)
+	a := env.createGuestPrincipal(t, "訪客A", 100, 50)
+	b := env.createGuestPrincipal(t, "訪客B", 100, 50)
+	var published chatPublisher
+	module := messaging.New(messaging.Deps{
+		Pool: env.pool, Tx: env.tx, Clock: env.clk, LobbySender: env.id, Publisher: &published,
+	})
+	op := module.ClientOps()[0]
+	input, err := json.Marshal(map[string]string{"room": "lobby", "client_msg_id": uuid.Must(uuid.NewV7()).String(), "body": "相同內容"})
+	require.NoError(t, err)
+	const callers = 4
+	replies := make([]json.RawMessage, callers)
+	errs := testkit.RunConcurrently(callers, func(i int) error {
+		sender := a
+		if i%2 != 0 {
+			sender = b
+		}
+		reply, err := op.Handle(t.Context(), sender, input)
+		replies[i] = reply
+		return err
+	})
+	var succeeded, conflicts int
+	for i, err := range errs {
+		if err == nil {
+			succeeded++
+		} else {
+			require.Empty(t, replies[i])
+			testkit.RequireCode(t, err, "MESSAGING_CHAT_CLIENT_ID_CONFLICT")
+			conflicts++
+		}
+	}
+	require.Equal(t, 2, succeeded)
+	require.Equal(t, 2, conflicts)
+	require.EqualValues(t, 1, published.count.Load())
+}
+
 type chatPublisher struct{ count atomic.Int32 }
 
 func (p *chatPublisher) PublishDirect(_ context.Context, _ ...realtime.DirectEvent) {

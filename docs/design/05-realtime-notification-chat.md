@@ -9,6 +9,8 @@ covers:
   - internal/platform/ratelimit/classes.go
   - db/queries/messaging/
   - db/migrations/20261207113000_messaging_chat.sql
+  - db/migrations/20261207141529_global_chat_client_id.sql
+  - db/migrations/messaging_integration_test.go
 ---
 
 # 05 — 即時推播、通知、聊天
@@ -135,7 +137,8 @@ worker（leader）的 outbox 派送者：
 
 - 表：
   - `messaging.notifications(id, account_id, type, data jsonb, actor_character_id, read_at, created_at)`：`actor_character_id`（可為 NULL，外鍵 `identity.characters(id) ON DELETE SET NULL`）記錄觸發通知的角色；索引 `(account_id, created_at DESC, id DESC)`、未讀部分索引 `(account_id) WHERE read_at IS NULL`、清理索引 `(created_at)`、`actor_character_id` 部分索引 `WHERE actor_character_id IS NOT NULL`。
-  - `messaging.notification_preferences(account_id, party_invites, application_status, discord_dm, marketing, updated_at)`：沒有資料列時回傳系統預設值（`party_invites: true`、`application_status: true`、`discord_dm: false`、`marketing: false`），GET 查詢不寫入資料庫。
+  - `messaging.notification_preferences(account_id, party_invites, application_status, discord_dm, marketing, updated_at)`：只供會員帳號儲存偏好。沒有資料列時回傳系統預設值（`party_invites: true`、`application_status: true`、`discord_dm: false`、`marketing: false`），GET 查詢不寫入資料庫。
+- 訪客通知偏好由前端存於 cookie 或 localStorage，不呼叫後端偏好 API；訪客合併至會員時保留會員偏好，不搬移瀏覽器偏好。通知本身仍存 PostgreSQL。本次不清除既有訪客偏好列，仍隨帳號清除，不再接受訪客新增或修改。
 - `messaging.Notify(ctx, tx, []Notification)`：在呼叫者交易內**先查偏好再寫入**（C9）。全部被偏好過濾時不寫入資料表也不寫 outbox；有留存通知且帶 `ActorCharacterID` 時同交易批次查詢 `identity.character_profiles_v`，寫入後同交易 enqueue `notification.created` 到 `account:{id}`。
 - 讀取與單筆標記已讀時 `LEFT JOIN identity.character_profiles_v`，回傳最新角色顯示資料 `actor: {id, code, name, job_class_id, level} | null`。
 - 哪些事件會成為個人通知：沿用[附錄](#附錄通知聊天與即時更新業務規則) §5 中「留存為通知」的情境，正式類型名統一為單點 `<聚合>.<過去式動作>`（隊伍關閉統一為 `party.closed`，細節置於 `data.close_reason`／`data.stage`）。
@@ -159,15 +162,17 @@ worker（leader）的 outbox 派送者：
   - `PATCH /me/notifications`：只接受 `{"read": true}`，回傳 `{"updated_count": <int>}`。
   - `DELETE /me/notifications/{notificationId}`：成功回 `204`；找不到或屬他人回 `404 MESSAGING_NOTIFICATION_NOT_FOUND`。
   - `DELETE /me/notifications?status=read`：必帶 `status=read`（缺省回 400 `REQUEST_VALIDATION_FAILED`，非 `read` 回 400 `MESSAGING_NOTIFICATION_STATUS_INVALID`），成功回 `204`。
-  - `PUT /me/notification-preferences`：4 個布林欄位必填整包覆寫，回傳更新後的偏好物件。
+  - `GET /me/notification-preferences` 與 `PUT /me/notification-preferences` 僅限會員；匿名回 401 `ACCESS_SESSION_REQUIRED`，訪客回 403 `ACCESS_MEMBER_REQUIRED`。PUT 的 4 個布林欄位必填整包覆寫，回傳更新後的偏好物件；在寫入交易內透過 `identity.LockSession` 重驗 session 與最新帳號種類，不要求目前角色。
 
 ## 4. 聊天
 
-- 表：`messaging.chat_messages(id bigint identity, channel_type, channel_id, sender_character_id, client_msg_id, body, body_html, created_at)`；`channel_type` = `PARTY`／`GUILD`／`LOBBY`；`UNIQUE(sender_character_id, client_msg_id)` 讓重送不會重複貼文。
+全域識別碼的方案與 migration 相容性見 [ADR-DRAFT-16](../adr/ADR-DRAFT-16-global-chat-client-id.md)。
+
+- 表：`messaging.chat_messages(id bigint identity, channel_type, channel_id, sender_character_id, client_msg_id, body, body_html, created_at)`；`channel_type` = `PARTY`／`GUILD`／`LOBBY`；`UNIQUE(client_msg_id)`（`chat_messages_client_msg_uq`）在訊息留存期間跨角色、跨頻道去重，發送者合併改寫不改變去重鍵；另以 `chat_messages_sender_character_id_idx` 支援角色外鍵清除。
 - sender 只存角色 ID，外鍵指向 `identity.characters(id) ON DELETE CASCADE`，顯示資料 JOIN `character_profiles_v`。房間歷史索引為 `(channel_type, channel_id, created_at DESC, id DESC)`，清理索引為 `(channel_type, created_at, id)`。大廳的 `channel_id` 為 NULL。
 - **發送**（已確認：只用 WebSocket，不做 HTTP 備援）：
-  1. 前端只以 WebSocket `chat.send` 發送，必帶 `client_msg_id`（UUID，由客戶端產生）。WebSocket 斷線期間不能發送：前端應停用輸入框或把待送訊息暫存在本機，重連後用**同一個** `client_msg_id` 重送（伺服器去重，不會重複貼文）。
-  2. gateway 依 `chat_lobby`／`chat_party`／`chat_guild` 類別在交易**之前**限流（限流會呼叫 Redis，不得放進交易），再呼叫 messaging 用例 `SendChatMessage`：交易內授權 → 插入訊息（`client_msg_id` 重複時回傳既有訊息，視為成功）→ commit。
+  1. 前端只以 WebSocket `chat.send` 發送，必帶 `client_msg_id`（全域唯一 UUID，每則新訊息由客戶端產生）。WebSocket 斷線期間不能發送：前端應停用輸入框或把待送訊息暫存在本機，重連後用**同一個** `client_msg_id` 與原文重送；切換帳號須清除舊身分待送佇列。
+  2. gateway 依 `chat_lobby`／`chat_party`／`chat_guild` 類別在交易**之前**限流（限流會呼叫 Redis，不得放進交易），再呼叫 messaging 用例 `SendChatMessage`：交易內授權 → 插入訊息 → commit。識別碼重複時，只有目前發送角色、房間及原始本文完全一致才回原 ack；其餘回 `MESSAGING_CHAT_CLIENT_ID_CONFLICT`，不回傳既有訊息 ID、時間或內容，不新增訊息或發布事件。空白訊息仍依既有規則忽略。
   3. 新增成功時，commit 後走**聊天快速通道**直接發布 `chat.message_created`（§1），再回覆 ack。重送回原訊息的 ack。大廳遇到全空白本文時只回 `{op: "ack", ref}`，不計入發言頻率。
   4. 客戶端以訊息 ID 排序顯示；可先樂觀顯示，收到 ack 後以正式 ID 取代。
 - 讀取歷史仍走 HTTP `GET /parties/{id}/messages`、`/lobby/messages`、`/guilds/{id}/messages`（重連、resync 後補資料用）。
@@ -203,9 +208,12 @@ worker（leader）的 outbox 派送者：
 | 方法 | 呼叫者 | 說明 |
 |---|---|---|
 | `Notify(ctx, tx, []Notification)` | 所有業務模組 | 在呼叫者交易內依偏好寫入通知並 enqueue `notification.created` |
+| `MergeGuest(ctx, tx, identity.GuestMergeInput)` | identity 登入交易 | 搬移通知收件帳號、所有通知的觸發角色及大廳聊天發送者；收養時只搬帳號；保留識別碼、本文、時間與已讀狀態，不重套偏好或發布事件 |
 | `DeletePartyChat(ctx, tx, partyID)` | party | 隊伍關閉時刪除隊伍聊天 |
 
-messaging 也實作 `identity.MergeParticipant`（通知依帳號搬移、聊天 sender 改角色），並向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.ClientOpHandler`，定義在 platform、由 messaging 實作）。聊天權限判斷呼叫 `party.GetMemberCapabilities` 與 `guild.GetMemberRole`。
+messaging 實作 `identity.MergeParticipant`，由組裝根在兩個模組建立後以 `identity.Wire(messaging)` 註冊。快速登入及 Discord 登入均在刪除來源帳號前沿用登入交易呼叫；任一搬移或提交失敗會回滾全部變更，保留訪客帳號與 session。登入／合併後由前端重讀通知與歷史，既有 outbox payload 保持事件發生當下的資料。
+
+messaging 另向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.ClientOpHandler`，定義在 platform、由 messaging 實作）。隊伍與公會聊天的權限於對應模組實作時呼叫 `party.GetMemberCapabilities` 與 `guild.GetMemberRole`。
 
 ---
 

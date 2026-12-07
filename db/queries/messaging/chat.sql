@@ -3,7 +3,7 @@
 -- name: InsertLobbyMessage :one
 INSERT INTO messaging.chat_messages (channel_type, sender_character_id, client_msg_id, body, created_at)
 VALUES ('LOBBY', sqlc.arg(sender_character_id), sqlc.arg(client_msg_id), sqlc.arg(body), sqlc.arg(created_at))
-ON CONFLICT ON CONSTRAINT chat_messages_sender_client_msg_uq DO NOTHING
+ON CONFLICT ON CONSTRAINT chat_messages_client_msg_uq DO NOTHING
 RETURNING id, created_at;
 
 -- name: FindLobbyMessageByClientID :one
@@ -11,7 +11,8 @@ SELECT id, created_at
 FROM messaging.chat_messages
 WHERE sender_character_id = sqlc.arg(sender_character_id)
   AND client_msg_id = sqlc.arg(client_msg_id)
-  AND channel_type = 'LOBBY' AND channel_id IS NULL;
+  AND channel_type = 'LOBBY' AND channel_id IS NULL
+  AND body = sqlc.arg(body);
 
 -- name: ListRecentLobbyMessages :many
 SELECT m.id, m.body, m.created_at, c.id AS sender_id, c.name AS sender_name,

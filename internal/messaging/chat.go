@@ -70,7 +70,7 @@ func (m *Module) sendLobbyMessage(ctx context.Context, p principal.Principal, cl
 		})
 		if db.IsNoRows(err) {
 			existing, err := q.FindLobbyMessageByClientID(ctx, sqlcgen.FindLobbyMessageByClientIDParams{
-				SenderCharacterID: senderID, ClientMsgID: clientID,
+				SenderCharacterID: senderID, ClientMsgID: clientID, Body: &body,
 			})
 			if db.IsNoRows(err) {
 				return ErrChatClientIDConflict

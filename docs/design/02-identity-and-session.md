@@ -180,7 +180,7 @@ Discord OAuth 不會提供角色代碼。Discord 與快速登入帳號共用時�
 
 ### 5.3 訪客登入既有帳號（合併）
 
-在登入交易內呼叫各模組的 `MergeParticipant.MergeGuest(ctx, tx, guest, target)`，依鎖順序執行：
+在登入交易內呼叫各模組的 `MergeParticipant.MergeGuest(ctx, tx, GuestMergeInput)`，依鎖順序執行。組裝根於模組建立後透過 `identity.Wire(participants...)` 註冊；開始服務後不再變更註冊清單。`GuestMergeInput` 帶來源／目標帳號與角色 ID，由 identity 在帳號與角色依 ID 升序上鎖、session 與封禁重驗後建立，參與者沿用傳入交易，不自行開交易或呼叫外部服務。
 
 - **party**：把訪客角色的進行中成員資格、待審申請、快速隊伍訪客紀錄改到目標帳號的**目前角色**（先依 id 升序鎖住所有受影響隊伍）。
   - 目標角色已在同一隊伍 → 去重，保留目標角色，結果 `DUPLICATE`。訪客是隊長時，由目標角色接任隊長（已確認 Q6）。
@@ -188,7 +188,7 @@ Discord OAuth 不會提供角色代碼。Discord 與快速登入帳號共用時�
   - 職業／等級不符席位條件 → 不移出，警告 `SLOT_REQUIREMENT_MISMATCH`。
   - 隊伍已關閉 → 略過，結果 `PARTY_CLOSED`。
   - 目標帳號沒有任何**未刪除的**角色 → 收養訪客角色為主角色（角色代碼維持空值，之後可自行設定），什麼都不用搬（已確認）。
-- **messaging**：通知以 `account_id` 搬到目標帳號；聊天訊息的 `sender_character_id` 改為目標角色（收養時不變）。
+- **messaging**：通知以 `account_id` 搬到目標帳號；所有收件者通知中指向訪客角色的 `actor_character_id`，以及大廳聊天的 `sender_character_id` 改為目標角色。收養時角色 ID 不變，仍須搬移通知帳號。保留通知與訊息 ID、`client_msg_id`、內容、建立時間及已讀狀態，不重新套用目標偏好，不產生新的通知或即時事件。訪客偏好不搬移，保留目標會員設定。
 - 最後刪除訪客帳號（cascade 清掉剩餘資料），發新 session。
 
 登入回應附 `guest_merge: { claimed[], skipped[], warnings[] }`，每筆含 `party_id` 與 `reason`；`reason` 是契約中的列舉 `GuestMergeReason`（`ACTIVITY_CONFLICT`、`DUPLICATE`、`PARTY_CLOSED`、`SLOT_REQUIREMENT_MISMATCH`），**不是錯誤碼**。整個合併是單一交易：要嘛全部完成，要嘛整個登入失敗、訪客 session 保持不變（可安全重試）。
@@ -220,10 +220,12 @@ Discord OAuth 不會提供角色代碼。Discord 與快速登入帳號共用時�
 |---|---|---|
 | `identity` 公開方法（消費端可定義小介面） | `GetCharacterForAction(ctx, q, accountID, characterID)`：驗證角色屬於帳號、未刪除（不上鎖）；`LockCharacterForAction(ctx, tx, accountID, characterID)`：同上並 `FOR SHARE`；`LockCharacters(ctx, tx, ids)`：依 id 升序 `FOR SHARE` 並回傳資料；`GetAccountKind(ctx, q, accountID)`；`CountMembers(ctx, q)` | party、guild、moderation、stats |
 | `LockCurrentCharacter(ctx, tx, principal)` | 在呼叫端交易鎖定帳號並重驗 session，回傳目前啟用角色 ID | messaging |
+| `LockSession(ctx, tx, principal)` | 在呼叫端交易鎖定帳號、重驗 session 與帳號存續狀態，回傳最新 Principal；允許沒有目前角色 | messaging（通知偏好寫入）、identity（目前角色授權） |
+| `Wire(participants ...MergeParticipant)` | 僅供組裝根於開始服務前依鎖順序註冊訪客合併參與者 | 組裝根 |
 | `principal.Resolver`（介面定義在 `platform/principal`，identity 實作） | `Resolve(ctx, cookieToken) (Principal, error)`、`Touch(ctx, sessionID) (principal.Extension, error)`（有延展時回傳 cookie 應保留的時間）；供 httpx 中介層與 WebSocket gateway 使用 | 組裝根注入 platform |
 | `rt:control` 訂閱端 | `ForgetSession(sessionID)`、`ForgetAllSessions()`：清本實例的 session 快取 | 組裝根接到 `realtime.Control.Run` |
 | `identity.Bans` | `Ban(ctx, tx, ...)`、`Unban(...)`、`ListBans(...)` | moderation |
-| `identity.MergeParticipant`（由其他模組實作） | `MergeBlockers`、`MergeAccounts`、`MergeGuest` | identity 呼叫 |
+| `identity.MergeParticipant`（由其他模組實作） | `MergeGuest(ctx, tx, GuestMergeInput) error`；目前實作訪客合併所需能力，會員合併的 blockers 與搬移介面於有實際參與模組時補齊 | identity 呼叫 |
 | `identity.GuestLifecycleHook`（由其他模組實作） | `OnGuestExpired`、`OnGuestPurging` | identity 呼叫 |
 
 ## 7. 角色

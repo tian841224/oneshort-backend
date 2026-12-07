@@ -126,6 +126,7 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 	})
 	c.Resolver = c.Identity
 	c.Messaging = messaging.New(messaging.Deps{
+		Sessions:    c.Identity,
 		LobbySender: c.Identity,
 		Publisher:   c.Publisher,
 		Pool:        p.Pool,
@@ -134,6 +135,7 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		Clock:       p.Clock,
 		Logger:      p.Logger,
 	})
+	c.Identity.Wire(c.Messaging)
 	c.Stats = stats.New(stats.Deps{
 		Redis:     p.Redis,
 		Clock:     p.Clock,
