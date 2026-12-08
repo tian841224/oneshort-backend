@@ -19,6 +19,8 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
+// controlledWriteContext 在第一次呼叫 Deadline 時暫停，用來卡在版本檢查之後、寫入之前。
+// 依賴 context.WithTimeout 會呼叫父 context 的 Deadline。
 type controlledWriteContext struct {
 	context.Context
 	paused  atomic.Bool

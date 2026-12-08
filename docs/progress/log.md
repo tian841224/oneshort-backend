@@ -696,5 +696,6 @@
 - **測試結果**：`scripts/claudereview` 單元測試與 actionlint 通過；實際留言需看 PR 上的執行結果。
 - **前端契約**：無。
 - **未完成／已知限制**：需先在 repo 設定 secret `ANTHROPIC_API_KEY`；fork 與 Dependabot 的 PR 不執行；每次推送都會消耗 API 費用。
-- **小型決定**：推翻 2026-12-02「CI 不呼叫 Claude API」的部分決定；本機 security-review 仍必做（AGENTS.md §10、framework/12、ADR-DRAFT-11 已同步）。
+- **小型決定**：推翻 2026-12-02「CI 不呼叫 Claude API」的部分決定；本機 security-review 仍必做（AGENTS.md §10、framework/12、ADR-DRAFT-11 已同步；另立 ADR-DRAFT-17）。
+- **前端契約補充**：2026-12-08 的 realtime 修正中，私密房間訂閱等待身分驗證逾時會回 `ACCESS_SESSION_REQUIRED`；是否改用可重試的錯誤碼待決定。
 - **下一步**：Phase 3 項目 3.1。

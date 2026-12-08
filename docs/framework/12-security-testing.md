@@ -206,7 +206,7 @@ rules:
 
 > 2026-12-02 Tian 決定：AI 資安審查只在本機（開 PR 前）用 Claude Code 執行，不使用 `anthropics/claude-code-security-review` action。
 >
-> 2026-12-09 Tian 決定：CI 直接呼叫 Claude API 對 PR 做一般程式審查（`.github/workflows/claude-pr-review.yml` 執行 `scripts/claudereview`，使用 repo secret `ANTHROPIC_API_KEY`；訂閱附贈的 API 額度不含 Claude Code，所以不用 `claude-code-action`）。它不是合併必過關卡，也不取代本節的本機審查；只審查擁有者、成員、協作者開的 PR；fork 與 Dependabot 的 PR 不執行。repo 是公開的，審查留言中的安全性問題只寫位置，不寫攻擊方式；模型沒有任何工具、不讀 PR 留言，只收到差異（不含 sqlc 產生碼與 `go.sum`）與 `AGENTS.md`；差異超過 800 KB 時不呼叫 API。
+> 2026-12-09 Tian 決定：CI 直接呼叫 Claude API 對 PR 做一般程式審查（`.github/workflows/claude-pr-review.yml` 執行 `scripts/claudereview`，使用 repo secret `ANTHROPIC_API_KEY`；訂閱附贈的 API 額度不含 Claude Code，所以不用 `claude-code-action`）。它不是合併必過關卡，也不取代本節的本機審查；只審查擁有者、成員、協作者開的 PR；fork 與 Dependabot 的 PR 不執行。repo 是公開的，審查留言中的安全性問題只寫位置，不寫攻擊方式；模型沒有任何工具、不讀 PR 留言，只收到差異（不含 sqlc 產生碼與 `go.sum`）與 `AGENTS.md`；差異超過 800 KB 時不呼叫 API。殘餘風險與方案比較見 [ADR-DRAFT-17](../adr/ADR-DRAFT-17-ci-claude-pr-review.md)。
 
 ### 4.1 做法
 

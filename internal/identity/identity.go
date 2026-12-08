@@ -112,7 +112,7 @@ func (m *Module) Wire(participants ...MergeParticipant) {
 
 // Validate 檢查完整服務需要的依賴與合併接線；沒有參與者時也必須明確呼叫 Wire。
 func (m *Module) Validate() error {
-	if m.pool == nil || m.tx == nil || m.clock == nil || m.logger == nil ||
+	if m.pool == nil || m.tx == nil || m.clock == nil ||
 		m.broadcaster == nil || m.outbox == nil || m.pinPepper == "" ||
 		m.discord == nil || len(m.oauthState.hmacKey) == 0 {
 		return errors.New("identity: 完整服務依賴尚未齊全")
