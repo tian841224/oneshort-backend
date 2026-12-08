@@ -708,3 +708,11 @@
 - **前端契約**：握手後可能立即收到既有的關閉碼 4401 或 1013；沒有新欄位或事件。
 - **未完成／已知限制**：撤銷訊息遺失且沒有觸發 resync 時，仍靠心跳重驗收斂。
 - **下一步**：Phase 3 項目 3.1。
+
+## 2026-12-09 — 訂閱重驗逾時的錯誤碼與審查觸發時機
+
+- **分支／PR**：`fix/architecture-audit-hardening`／#39
+- **完成**：Tian 決定私密房間訂閱等待重驗逾時改回可重試的 `SYSTEM_SESSION_VERIFYING`；Claude PR 審查改為只在 PR 開啟時執行（ADR-DRAFT-17）。
+- **測試結果**：realtime、apperr 單元測試與 actionlint、archcheck 通過；整合與 race 測試由 CI 驗證。
+- **前端契約**：**本次變更影響前端契約**：WebSocket 訂閱錯誤新增 `SYSTEM_SESSION_VERIFYING`（`retry_after: 1`），取代逾時情境的 `ACCESS_SESSION_REQUIRED`。
+- **下一步**：Phase 3 項目 3.1。

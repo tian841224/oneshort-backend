@@ -118,7 +118,7 @@ worker（leader）的 outbox 派送者：
 授權只在**訂閱時**做一次。資格消失時由事件撤銷，不再每個 frame 重新查資料庫：
 - 擁有模組在資格消失的同一交易內 enqueue 控制事件 `subscription.revoked`，commit 後再經撤銷快速通道直接發布一次（§1）。
 - gateway 收到後，先移除該帳號的相關訂閱，再處理後續事件，所以之後的事件（含聊天快速通道）不會送到已失去資格的連線。
-- 每條連線保留訂閱版本；撤銷與 resync 即使沒有現存私密訂閱也會遞增版本。訂閱授權前擷取版本，加入房間時在同一把鎖內確認未改變；較早開始的授權結果不能恢復已撤銷的訂閱，回 `ACCESS_FORBIDDEN` 後可重新發起訂閱與授權。
+- 每條連線保留訂閱版本；撤銷與 resync 即使沒有現存私密訂閱也會遞增版本。訂閱授權前擷取版本，加入房間時在同一把鎖內確認未改變；較早開始的授權結果不能恢復已撤銷的訂閱：session 仍在重驗時回 `SYSTEM_SESSION_VERIFYING`，否則回 `ACCESS_FORBIDDEN`，兩者都可重新發起訂閱與授權。
 - 私密事件排入送出緩衝時保留房間與該次訂閱版本。每條連線只有一個 writer；它在 `Gateway.mu` 內做最後的版本檢查，作為發送准入點，與撤銷移除訂閱建立一致先後。撤銷先移除訂閱時，舊事件不得寫出；frame 先通過准入時，屬於在途發送。撤銷移除房間索引並使排隊事件失效，再由同一 writer 送出撤銷通知，因此通知之後不會再送出該次舊訂閱的事件，重新訂閱也不能恢復它們。這不是收到 Redis 控制訊息瞬間即可撤回在途 frame 的保證；全域鎖不涵蓋網路寫入。
 - **撤銷可能遺失的情況一律收回私密訂閱**：gateway 與 Redis 的連線恢復、或收到 `system.resync` 時，伺服器**先移除本機所有連線的私密房間訂閱**（只保留 `broadcast`、`lobby`、`parties:public` 與自己的 `account:`），並清除本機 session 快取、對每條連線重新解析 session（已撤銷或過期的以 4401 關閉），再送 `system.resync`。客戶端重新訂閱時重新授權。這樣即使撤銷在 Redis 斷線期間遺失，或客戶端故意不重新訂閱，也不會繼續收到已失去資格的房間。
 - **撤銷範圍**（已確認 Q21）。`subscription.revoked` 可以指定單一房間，或「某公會的所有隊伍房間」這類範圍：
@@ -147,7 +147,7 @@ worker（leader）的 outbox 派送者：
 | `chat.send` | `{"op":"chat.send","ref":"r3","room":"lobby","client_msg_id":"<uuid>","body":"…"}`；`room` 只能是 `party:{id}:chat`、`guild:{id}`、`lobby`；公會房間改送 `body_html`（見 §4） | `{"op":"ack","ref":"r3","data":{"message_id":"…","created_at":"…"}}` |
 
 - `ref`：客戶端自訂的請求代號，用來對應回覆。
-- 失敗回覆：`{"op":"error","ref":"r3","code":"<ErrorCode>","message":"…"}`，`code` 使用契約中同一份 `ErrorCode`（例如 `REQUEST_RATE_LIMITED`、`ACCESS_SESSION_REQUIRED`）。限流錯誤另帶 `retry_after` 整數秒數。
+- 失敗回覆：`{"op":"error","ref":"r3","code":"<ErrorCode>","message":"…"}`，`code` 使用契約中同一份 `ErrorCode`（例如 `REQUEST_RATE_LIMITED`、`ACCESS_SESSION_REQUIRED`）。限流錯誤另帶 `retry_after` 整數秒數。私密房間訂閱等待 session 重驗逾時，或授權完成時 session 正在重驗（含授權期間開始的 resync），回 `SYSTEM_SESSION_VERIFYING`（`retry_after: 1`），連線保留，客戶端稍後重送訂閱，不視為登出。
 - `chat.send` 需要 session，是**唯一**的聊天發送方式（沒有 HTTP 發送端點）。
 - `id`（伺服器 → 客戶端）：經 outbox 的事件是 outbox id（全域遞增）；聊天快速通道的事件是聊天訊息 ID；系統訊息為空。
 - `data` 的內容規則（全系統唯一定義）：識別資料（ID）＋ `revision`，再加上「前端不打 REST 就無法即時顯示」的最少欄位。例如 `chat.message_created` 帶訊息 ID、本文、發送者角色 ID 與發送當下的顯示名稱、時間；`party.member_joined` 只帶 ID 與 revision。**不得**放密碼、token、聯絡方式等敏感資料。

@@ -129,7 +129,7 @@ func (g *Gateway) handleSubscribe(c *clientConn, frame clientFrame) {
 	waitCancel()
 	if !ok {
 		if c.closeCode.Load() == 0 && c.ctx.Err() == nil && !g.isClosing() {
-			g.sendError(c, frame.Ref, apperr.ErrSessionRequired)
+			g.sendError(c, frame.Ref, apperr.ErrSessionVerifying)
 		}
 		return
 	}
@@ -188,7 +188,11 @@ func (g *Gateway) trySubscribe(c *clientConn, room string, epoch uint64) error {
 		c.principalMu.RLock()
 		verifying := c.principalPending != nil
 		c.principalMu.RUnlock()
-		if verifying || c.subscriptionEpoch != epoch {
+		// 身分仍在重驗時結果未知，先回可重試；重驗完成而訂閱版本改變，代表這次授權結果已作廢
+		if verifying {
+			return apperr.ErrSessionVerifying
+		}
+		if c.subscriptionEpoch != epoch {
 			return apperr.ErrForbidden
 		}
 	}

@@ -465,3 +465,74 @@ func TestGateway_PrivateSubscribeWaitsForResyncVerification(t *testing.T) {
 		})
 	}
 }
+
+func TestGateway_PrivateSubscribeVerificationTimeoutIsRetryable(t *testing.T) {
+	gw, server, _ := pausedGatewayConnection(t)
+	server.principalMu.Lock()
+	server.beginPrincipalVerificationLocked()
+	server.principalMu.Unlock()
+
+	gw.handleSubscribe(server, clientFrame{Ref: "sub-1", Room: PartyRoom(uuid.New())})
+
+	select {
+	case frame := <-server.sendCh:
+		require.JSONEq(t, `{"op":"error","ref":"sub-1","code":"SYSTEM_SESSION_VERIFYING","message":"身分驗證尚未完成，請稍後再試","retry_after":1}`, string(frame.payload))
+	default:
+		t.Fatal("逾時後未回覆錯誤")
+	}
+	require.Zero(t, server.closeCode.Load(), "逾時不代表 session 失效，連線應保留")
+}
+
+func TestGateway_SubscribeDuringHeartbeatVerificationIsRetryable(t *testing.T) {
+	gw, server, _ := pausedGatewayConnection(t)
+	room := PartyRoom(uuid.New())
+	// 授權進行中開始心跳重驗：訂閱版本沒變，但身分尚未確認。
+	gw.authorizers["party"] = fakeAuthorizer{prefix: "party", fn: func(context.Context, principal.Principal, string) (bool, error) {
+		server.principalMu.Lock()
+		defer server.principalMu.Unlock()
+		server.beginPrincipalVerificationLocked()
+		return true, nil
+	}}
+
+	gw.handleSubscribe(server, clientFrame{Ref: "sub-1", Room: room})
+
+	select {
+	case frame := <-server.sendCh:
+		require.Contains(t, string(frame.payload), `"code":"SYSTEM_SESSION_VERIFYING"`)
+	default:
+		t.Fatal("未回覆錯誤")
+	}
+	gw.mu.RLock()
+	defer gw.mu.RUnlock()
+	require.NotContains(t, server.rooms, room)
+}
+
+func TestGateway_SubscribeDuringUnfinishedResyncIsRetryable(t *testing.T) {
+	gw, server, _ := pausedGatewayConnection(t)
+	room := PartyRoom(uuid.New())
+	res := &controlledResyncResolver{
+		fakeResolver: newFakeResolver(),
+		started:      make(chan context.Context, 4),
+		result:       make(chan principal.Principal),
+	}
+	gw.resolver = res
+	// 授權進行中開始重新同步，且身分重驗尚未完成。
+	gw.authorizers["party"] = fakeAuthorizer{prefix: "party", fn: func(context.Context, principal.Principal, string) (bool, error) {
+		gw.HandleResync(t.Context())
+		return true, nil
+	}}
+
+	gw.handleSubscribe(server, clientFrame{Ref: "sub-1", Room: room})
+
+	select {
+	case frame := <-server.sendCh:
+		require.Contains(t, string(frame.payload), `"code":"SYSTEM_SESSION_VERIFYING"`)
+	default:
+		t.Fatal("未回覆錯誤")
+	}
+	gw.mu.RLock()
+	_, subscribed := server.rooms[room]
+	gw.mu.RUnlock()
+	require.False(t, subscribed)
+	res.result <- server.getPrincipal()
+}

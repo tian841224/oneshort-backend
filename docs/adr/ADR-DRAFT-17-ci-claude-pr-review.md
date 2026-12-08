@@ -6,11 +6,11 @@
 
 ## 背景
 
-希望 PR 開啟與更新時自動取得 code review 意見。訂閱附贈的 API 額度可用於 Claude API 與 Agent SDK，不含 Claude Code。repo 是公開的。
+希望 PR 自動取得 code review 意見。訂閱附贈的 API 額度可用於 Claude API 與 Agent SDK，不含 Claude Code。repo 是公開的。
 
 ## 決策
 
-1. `claude-pr-review.yml` 執行 `scripts/claudereview`，把 PR 差異與 `AGENTS.md` 送給 Claude API，回覆貼成一則留言。
+1. 只在 PR 開啟時執行（2026-12-09 由「開啟與每次更新」調整：大型 PR 反覆重審花費高，意見多為建議性質）。`claude-pr-review.yml` 執行 `scripts/claudereview`，把 PR 差異與 `AGENTS.md` 送給 Claude API，回覆貼成一則留言。
 2. 屬輔助意見，不是合併必過關卡，也不取代本機 `/security-review`。
 3. 模型沒有任何工具、不讀 PR 留言。只審查擁有者、成員、協作者開的同 repo PR。
 
@@ -27,11 +27,11 @@
 ## 後果
 
 **好處**
-- 每個 PR 自動取得意見，不需要本機操作。
+- 每個 PR 開啟時自動取得意見，不需要本機操作。
 
 **代價與殘餘風險**
 - 沒有行內註解；模型只看得到差異。
-- 每次推送都花費 API 額度。
+- 開啟後的推送不會重審。
 - 持有金鑰的步驟執行 PR 版本的程式與 `AGENTS.md`，workflow 檔本身也取自 PR。能推送分支的人因此能接觸金鑰、改變審查指示；限制方式是控管 repo 寫入權限，並在 Console 設定該金鑰的用量上限。
 
 ## 驗證方式
