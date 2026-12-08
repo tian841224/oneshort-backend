@@ -47,6 +47,8 @@ const (
 	resyncResolveTO   = 5 * time.Second
 	presenceTimeout   = 2 * time.Second
 	touchTimeout      = 2 * time.Second
+	// revokedSessionCapacity 只需涵蓋「解析 session 到登記連線」期間抵達的撤銷，滿了淘汰最舊的。
+	revokedSessionCapacity = 10_000
 )
 
 // RoomAuthorizer 由擁有該房間前綴的業務模組實作，負責在訂閱時檢查權限。
@@ -145,6 +147,10 @@ type Gateway struct {
 	rooms     map[string]map[uuid.UUID]*clientConn
 	byAccount map[uuid.UUID]map[uuid.UUID]*clientConn
 	bySession map[uuid.UUID]map[uuid.UUID]*clientConn
+	// 以下三個欄位由 mu 保護
+	revokedSessions map[uuid.UUID]struct{}
+	revokedOrder    []uuid.UUID
+	revokedNext     int
 
 	resyncVersion uint64
 	resyncPending *resyncRequest
@@ -275,6 +281,7 @@ func NewGateway(cfg GatewayConfig) (*Gateway, error) {
 		rooms:                 make(map[string]map[uuid.UUID]*clientConn),
 		byAccount:             make(map[uuid.UUID]map[uuid.UUID]*clientConn),
 		bySession:             make(map[uuid.UUID]map[uuid.UUID]*clientConn),
+		revokedSessions:       make(map[uuid.UUID]struct{}),
 	}, nil
 }
 
@@ -384,13 +391,14 @@ func (g *Gateway) CloseSession(sessionID uuid.UUID) {
 	if sessionID == uuid.Nil {
 		return
 	}
-	g.mu.RLock()
+	g.mu.Lock()
+	g.rememberRevokedLocked(sessionID)
 	set := g.bySession[sessionID]
 	targets := make([]*clientConn, 0, len(set))
 	for _, c := range set {
 		targets = append(targets, c)
 	}
-	g.mu.RUnlock()
+	g.mu.Unlock()
 
 	for _, c := range targets {
 		c.closeWith(CloseSessionRevoked, "工作階段已失效")
@@ -433,6 +441,23 @@ func (g *Gateway) isClosing() bool {
 	return closing
 }
 
+// rememberRevokedLocked 記住已撤銷的 session，讓握手中、尚未登記的連線也能被關閉。
+func (g *Gateway) rememberRevokedLocked(sessionID uuid.UUID) {
+	if _, known := g.revokedSessions[sessionID]; known {
+		return
+	}
+	if len(g.revokedOrder) < revokedSessionCapacity {
+		g.revokedOrder = append(g.revokedOrder, sessionID)
+	} else {
+		delete(g.revokedSessions, g.revokedOrder[g.revokedNext])
+		g.revokedOrder[g.revokedNext] = sessionID
+		g.revokedNext = (g.revokedNext + 1) % revokedSessionCapacity
+	}
+	g.revokedSessions[sessionID] = struct{}{}
+}
+
+// registerConn 登記連線；Gateway 關閉中回傳 false。
+// 握手期間 session 已撤銷或發生過重新同步時，登記後立即關閉，不處理任何收發。
 func (g *Gateway) registerConn(c *clientConn) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -453,6 +478,11 @@ func (g *Gateway) registerConn(c *clientConn) bool {
 			g.bySession[p.SessionID] = make(map[uuid.UUID]*clientConn)
 		}
 		g.bySession[p.SessionID][c.id] = c
+		if _, revoked := g.revokedSessions[p.SessionID]; revoked {
+			c.closeWith(CloseSessionRevoked, "工作階段已失效")
+		} else if c.resyncSeen != g.resyncVersion {
+			c.closeWith(websocket.StatusTryAgainLater, "暫時無法驗證工作階段，請重新連線")
+		}
 	}
 	return true
 }

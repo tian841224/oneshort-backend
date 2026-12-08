@@ -91,6 +91,7 @@ worker（leader）的 outbox 派送者：
 - 必須通過 Origin 白名單檢查。
 - 心跳：伺服器每 30 秒 ping；收到 pong 時依 `SessionVerifyInterval`（預設 2 分鐘，避開 30 秒 session 快取週期造成每次 pong 都查資料庫）定期以原 token 呼叫 `principal.Resolver.Resolve` 重驗 session：session 失效或帳號／session ID 改變時以 4401 關閉，暫時性解析失敗則以 1013（`StatusTryAgainLater`）要求重連；有效時更新連線上的角色與權限，再呼叫 `Touch`（identity 實作，節流同 HTTP），**這就是「WebSocket 算活動」的實作點**。不能把 `Touch` 的「未延展」當作 session 仍有效。
 - Session 撤銷：收到 `rt:control` 的 `session.revoked` → 關閉該 session 的所有連線（close code 4401）。
+- 握手期間的撤銷：gateway 記住最近 10000 個已撤銷的 session ID，連線登記時比對，命中即以 4401 關閉。解析 session 到登記之間發生過 resync 時，已登入的連線以 1013 要求重連。resync 先清 session 快取、再更新版本與收回訂閱，期間以舊快取建立的連線會列入重驗。
 - 首次 session 驗證時間取自解析完成後、HTTP upgrade 回覆前，避免握手完成與初始化交錯時延後重驗起點。
 - **自動訂閱**：連線建立後，伺服器自動訂閱 `broadcast`；有 session 時再自動訂閱 `account:{accountId}`。客戶端不需要、也不能自己訂閱別人的 `account:` 房間。其他房間由客戶端依頁面需要訂閱，斷線重連後要重送。
 - 每帳號連線上限 10（以 Redis 計數，跨實例；Redis 不可用時退回單機計數），超過時 upgrade 直接回 429 `REQUEST_RATE_LIMITED`。
@@ -157,7 +158,7 @@ worker（leader）的 outbox 派送者：
 - 每連線送出緩衝 256 則。**緩衝滿時直接關閉連線**（close code 4429），客戶端重連後重抓；不再靜默丟訊息。
 - 4429 也表示 Redis 恢復後重新計算的連線數超過上限，客戶端沿用重連處理；連線一旦標記關閉，就停止排入新事件與接受訂閱／操作。
 - 關機停止登記新連線，並等待所有已登記連線完成清理；連線登記與等待計數在同一把鎖內完成。resync 的 session 解析最多同時執行 4 筆，服務取消時中止執行中的查詢並停止排隊，不讓重連同步延長關機。
-- resync 先同步收回私密訂閱並清除 session 快取，再由單一受控工作重驗 session；Redis 事件與控制訊息接收迴圈不等待整批驗證。新的 resync 取消舊批次，舊批次退出後才處理最新批次；過時結果不得更新身分或送出重新同步通知。較新的心跳或恢復查詢必須完成驗證，不能只因已開始就視為有效；目前批次取消時，仍待驗證的連線要求重連，不能留下永久等待，也不能清除後繼批次的狀態。關機取消並等待恢復工作結束。
+- resync 先清除 session 快取並同步收回私密訂閱，再由單一受控工作重驗 session；Redis 事件與控制訊息接收迴圈不等待整批驗證。新的 resync 取消舊批次，舊批次退出後才處理最新批次；過時結果不得更新身分或送出重新同步通知。較新的心跳或恢復查詢必須完成驗證，不能只因已開始就視為有效；目前批次取消時，仍待驗證的連線要求重連，不能留下永久等待，也不能清除後繼批次的狀態。關機取消並等待恢復工作結束。
 - 兩種情況會送 `{"type":"system.resync"}`：gateway 與 Redis 的連線**恢復後**，對本機所有連線送；派送者跳過過期積壓事件時（§1），對所有 gateway 廣播。送出前伺服器已先移除私密房間訂閱（§2.2）。
 - 客戶端規則：重連或收到 `system.resync` → 重新訂閱私密房間並以 REST 重新讀取目前畫面資料。
 

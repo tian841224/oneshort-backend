@@ -1,3 +1,5 @@
+// 用途：以假 API 驗證送出的請求、錯誤處理與輸出內容。
+
 package main
 
 import (

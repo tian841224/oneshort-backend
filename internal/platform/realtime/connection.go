@@ -171,6 +171,7 @@ type clientConn struct {
 	subscriptionEpoch uint64            // 由 Gateway.mu 保護，撤銷後不能沿用先前的授權結果
 	closingCh         chan struct{}
 	lastSessionVerify time.Time // 只由 pingLoop 的單一 goroutine 存取
+	resyncSeen        uint64    // 解析 session 前的重新同步版本，登記時比對
 
 	ctx    context.Context
 	cancel context.CancelFunc

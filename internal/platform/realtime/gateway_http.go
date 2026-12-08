@@ -56,6 +56,9 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p            principal.Principal
 		sessionToken string
 	)
+	g.mu.RLock()
+	resyncSeen := g.resyncVersion
+	g.mu.RUnlock()
 	if cookie, err := r.Cookie(sessionCookieName); err == nil && cookie.Value != "" {
 		resolved, rerr := g.sessionParser.Resolve(ctx, cookie.Value, ipKey)
 		if rerr != nil {
@@ -112,6 +115,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		rooms:             make(map[string]uint64),
 		closingCh:         make(chan struct{}),
 		lastSessionVerify: sessionVerifiedAt,
+		resyncSeen:        resyncSeen,
 		ctx:               connCtx,
 		cancel:            cancel,
 	}

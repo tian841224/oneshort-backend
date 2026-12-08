@@ -699,3 +699,12 @@
 - **小型決定**：推翻 2026-12-02「CI 不呼叫 Claude API」的部分決定；本機 security-review 仍必做（AGENTS.md §10、framework/12、ADR-DRAFT-11 已同步；另立 ADR-DRAFT-17）。
 - **前端契約補充**：2026-12-08 的 realtime 修正中，私密房間訂閱等待身分驗證逾時會回 `ACCESS_SESSION_REQUIRED`；是否改用可重試的錯誤碼待決定。
 - **下一步**：Phase 3 項目 3.1。
+
+## 2026-12-09 — WebSocket 握手期間的撤銷
+
+- **分支／PR**：`fix/architecture-audit-hardening`／#39
+- **完成**：握手期間撤銷 session 或發生 resync 時，連線不再維持有效；resync 改為先清 session 快取再收回訂閱（design/05）。
+- **測試結果**：realtime 單元測試、lint、archcheck 通過；整合與 race 測試未在本機執行，由 CI 驗證。
+- **前端契約**：握手後可能立即收到既有的關閉碼 4401 或 1013；沒有新欄位或事件。
+- **未完成／已知限制**：撤銷訊息遺失且沒有觸發 resync 時，仍靠心跳重驗收斂。
+- **下一步**：Phase 3 項目 3.1。

@@ -648,6 +648,8 @@ func TestGateway_CloseSessionBackpressureResyncAndShutdown(t *testing.T) {
 	gw.CloseSession(sessA)
 	_, _, err = cA.Read(context.Background())
 	require.Equal(t, CloseSessionRevoked, websocket.CloseStatus(err))
+	// 撤銷的 session 不能再用，之後的連線以新的 session 建立。
+	res.Set("tok-a", principal.Principal{AccountID: uuid.New(), Kind: principal.KindMember, SessionID: uuid.New()})
 
 	// 2. HandleResync：收回私密訂閱、清快取、關閉已撤銷 session（4401）、其餘送 system.resync。
 	cA2, _, err := dialWS(t, srv.URL, testOrigin, "tok-a")

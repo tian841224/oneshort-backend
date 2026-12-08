@@ -24,11 +24,19 @@ type resyncTarget struct {
 	principalVersion uint64
 }
 
-// HandleResync 同步收回私密訂閱及清空 session 快取，再排入背景驗證，讓接收迴圈可繼續處理訊息。
+// HandleResync 清空 session 快取並同步收回私密訂閱，再排入背景驗證，讓接收迴圈可繼續處理訊息。
 // 重疊請求取消前批，只保留最新批次；過時的驗證結果不能更新身分或送出 system.resync。
 func (g *Gateway) HandleResync(ctx context.Context) {
+	if g.isClosing() || ctx.Err() != nil {
+		return
+	}
+	// 先清快取再更新版本：還能解析到舊身分的握手，不是列入本批重驗，就是在登記時發現版本改變。
+	if g.onResetSessions != nil {
+		g.onResetSessions()
+	}
+
 	g.mu.Lock()
-	if g.closing || ctx.Err() != nil {
+	if g.closing {
 		g.mu.Unlock()
 		return
 	}
@@ -39,16 +47,6 @@ func (g *Gateway) HandleResync(ctx context.Context) {
 	}
 	g.resyncPending = nil
 	conns := g.stripAllPrivateSubscriptionsLocked()
-	g.mu.Unlock()
-
-	if g.onResetSessions != nil {
-		g.onResetSessions()
-	}
-	g.mu.Lock()
-	if g.closing || version != g.resyncVersion {
-		g.mu.Unlock()
-		return
-	}
 	if ctx.Err() != nil {
 		g.mu.Unlock()
 		g.closeUnverifiedResyncTargets(resyncRequest{version: version, conns: conns})
