@@ -45,7 +45,7 @@ CI、資安掃描與本機審查的入口見本文各層檢查說明。
 | L1 靜態與供應鏈 | SAST、相依弱點、機密外洩、映像掃描、workflow 檢查 | 決定性 | 每個 PR | **是** |
 | L2 濫用情境測試（自動化紅隊的決定性部分） | 以整合測試撰寫的攻擊情境：IDOR、越權、未授權、重放、限流繞過、CSRF、session 攻擊 | 決定性 | 每個 PR（整合測試的一部分） | **是** |
 | L3 動態掃描 | CI 內用 compose 起整套服務，跑契約模糊測試（Schemathesis）與 OWASP ZAP | 大致決定性 | PR 跑輕量版；每週跑完整版 | PR 輕量版**是**；每週版開 issue |
-| L4 AI 審查與 AI 攻擊探測 | 本機 Claude Code `/security-review` 審 PR diff；AI agent 對本機臨時環境做黑箱／白箱探測。**都在本機執行，CI 不呼叫 Claude API**（2026-12-02 Tian 決定） | 不決定 | 審查：每個 PR 開立與更新前；探測：手動、高風險變更時 | 否（但發現必須處理，見 §4.3） |
+| L4 AI 審查與 AI 攻擊探測 | 本機 Claude Code `/security-review` 審 PR diff；AI agent 對本機臨時環境做黑箱／白箱探測。**都在本機執行**（2026-12-02 Tian 決定）；CI 另有不阻擋合併的 Claude PR 審查（§4） | 不決定 | 審查：每個 PR 開立與更新前；探測：手動、高風險變更時 | 否（但發現必須處理，見 §4.3） |
 | L5 真人滲透測試 | 外部或自行進行的完整測試，含部署設定 | — | 上線前、重大改版、每年 | 上線關卡 |
 
 設計原則：
@@ -204,7 +204,9 @@ rules:
 
 ## 4. L4-a：Claude Code security-review（本機，每個 PR）
 
-> 2026-12-02 Tian 決定：AI 資安審查只在本機（開 PR 前）用 Claude Code 執行，**不在 GitHub Actions 串接 Claude API**（不使用 `anthropics/claude-code-security-review` action、repo 不設 `ANTHROPIC_API_KEY`）。
+> 2026-12-02 Tian 決定：AI 資安審查只在本機（開 PR 前）用 Claude Code 執行，不使用 `anthropics/claude-code-security-review` action。
+>
+> 2026-12-09 Tian 決定：CI 以 `anthropics/claude-code-action` 對 PR 做一般程式審查（`.github/workflows/claude-pr-review.yml`，使用 repo secret `ANTHROPIC_API_KEY`）。它不是合併必過關卡，也不取代本節的本機審查；fork 與 Dependabot 的 PR 不執行。repo 是公開的，審查留言中的安全性問題只寫位置，不寫攻擊方式；這個 job 持有金鑰，模型不得執行任何指令、不讀 PR 留言：差異由固定步驟寫成檔案，摘要也由固定步驟留言。
 
 ### 4.1 做法
 
@@ -259,7 +261,7 @@ AI agent 開任何 PR 之前，**必須**先在 Claude Code 執行 `/security-re
 
 ## 6. L4-b：AI agent 攻擊探測（自動化紅隊的探索部分）
 
-> 依 §4 的決定，AI 攻擊探測也**只在本機**用 Claude Code 執行，不做成呼叫 Claude API 的 GitHub Actions workflow。下文的臨時環境指本機用 compose 起的環境（與 §5.1 的 CI 臨時環境相同設定）；重放驗證腳本可以同時放進 CI。
+> 依 §4 的決定，AI 攻擊探測也**只在本機**用 Claude Code 執行，不做成 GitHub Actions workflow。下文的臨時環境指本機用 compose 起的環境（與 §5.1 的 CI 臨時環境相同設定）；重放驗證腳本可以同時放進 CI。
 
 ### 6.1 可行做法
 
@@ -334,6 +336,7 @@ L1–L4 涵蓋不到、必須由真人確認的項目：
 | `.github/workflows/ci.yml`（Phase 0 建立，再擴充） | `pull_request`、push `develop`／`master` | 既有 [08 §6](08-testing-and-quality.md#6-ci-關卡githubworkflowsciyml全部通過才能合併) 關卡 + `govulncheck`、`gitleaks`、Semgrep、`actionlint`／`zizmor`、Trivy image／config（build 之後）；L2 濫用測試隨整合測試執行 |
 | `.github/workflows/codeql.yml` | `pull_request`、push、每週 | CodeQL `go`、`actions` |
 | `.github/workflows/deploy-demo.yml` | push `demo`、`workflow_dispatch` | Demo 部署：`migrate up` → Render deploy hook → 等 `/readyz`（[10 §2.5](10-deployment-environments.md#25-部署流程demo-分支--demo-環境)）；機密放 GitHub `demo` environment |
+| `.github/workflows/claude-pr-review.yml` | `pull_request`（目標 `develop`、`demo`、`master`、`main`） | Claude 一般程式審查並留言；不是 required check |
 | `.github/workflows/security-dast.yml` | `pull_request` | compose 臨時環境 → Schemathesis（PR 版）→ ZAP 被動掃描 → `APP_ENV=demo` 端點檢查 |
 | `.github/workflows/security-weekly.yml` | `schedule` 每週一次、`workflow_dispatch` | ZAP 主動掃描、Schemathesis 深度、Go fuzz、對 `master` 與最新 image 重跑 govulncheck／Trivy、例外到期檢查；失敗開 issue |
 | `.github/dependabot.yml` | — | `gomod`、`github-actions`、`docker` 每週 |
@@ -383,12 +386,13 @@ L1–L4 涵蓋不到、必須由真人確認的項目：
 | `actionlint` | v1.7.12 | `go run github.com/rhysd/actionlint/cmd/actionlint@<版本>` | `ci.yml` `workflows` |
 | `zizmor` | `zizmorcore/zizmor-action` v0.9.2 | action 固定 SHA；`min-severity: high` | `ci.yml` `workflows` |
 | CodeQL | `github/codeql-action` v4.39.5 | `go`（autobuild）、`actions`；`security-extended` | `codeql.yml` |
+| Claude PR 審查 | `anthropics/claude-code-action` v1.0.296 | action 固定 SHA；使用 `GITHUB_TOKEN` 與 secret `ANTHROPIC_API_KEY` | `claude-pr-review.yml` `review` |
 | Dependabot | — | `gomod`（`/`）、`github-actions`、`docker`、`docker-compose`（`/deploy`），每週、目標分支 `develop` | `.github/dependabot.yml` |
 
 - 用 `go run <模組>@<版本>` 執行的 Go 工具由 Go checksum database 驗證內容，等同固定 checksum；升級時改 `ci.yml` 開頭的版本變數。
 - Docker base image（`deploy/Dockerfile`、compose、CI service container）一律固定 digest，由 Dependabot 更新。
 - §8.3 的 branch protection、secret scanning、push protection 是 GitHub repo 設定，由 repo 擁有者在後台完成。
-- Claude security-review 不在 CI（§4），所以 repo 不需要 `ANTHROPIC_API_KEY`。
+- Claude security-review 不在 CI（§4）；`ANTHROPIC_API_KEY` 只供 Claude PR 審查 workflow 使用。
 
 ## 9. 導入順序
 

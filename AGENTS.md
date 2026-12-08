@@ -148,4 +148,4 @@ make run               # 本機跑 oneshort all（需先 make migrate；0.4 起�
 4. **重跑**：開 PR 後若再推送程式碼、契約、SQL、設定或 workflow 的變更，推送前再跑一次並更新該區段；只改文件可以不重跑，但要在區段註明。
 5. **無法執行**時（例如環境沒有 `/security-review`）：不開 PR，在回報中說明原因，由使用者決定。
 
-這是唯一的 Claude security-review 關卡：CI 不呼叫 Claude API，AI 審查只在本機做（2026-12-02 決定）。CI 上的決定性資安檢查見 [framework/12](docs/framework/12-security-testing.md)，與本機審查都要做，不能互相取代。
+這是唯一的 Claude security-review 關卡。CI 另有 Claude PR 審查（`.github/workflows/claude-pr-review.yml`，2026-12-09 決定），屬輔助意見、不作為合併必過條件，也不取代本節的本機審查。CI 上的決定性資安檢查見 [framework/12](docs/framework/12-security-testing.md)，與本機審查都要做，不能互相取代。

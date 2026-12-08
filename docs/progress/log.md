@@ -687,3 +687,13 @@
 - **小型決定**：沿用扁平 package 與現有交易模型；相關設計、品質關卡與參照索引同步。歷史顯示大檔案首次實作時即已形成，現有規範已有責任切分與最新資料授權要求，因此以共用流程、啟動驗證與具體失敗時序測試補防線。
 - **複審收斂**：補上較新驗證尚未完成、取消無後繼批次、重設 session 期間取消恢復、私密房間訂閱等待背景驗證與握手後時鐘推進的受控案例；握手前記錄驗證時間，於重設期間取消 `HandleResync` 時亦釋放未完成驗證連線，私密房間訂閱前等待背景身分驗證完成並於提交點拒絕未完成驗證的訂閱，`UpdatePreferences` 統一改用交易內最新 `fresh.AccountID`，並清理 `testkit` 過時註解。撤銷以最後版本檢查作為發送准入，單一 writer 保證撤銷通知後無舊事件；釐清在途界線，不新增沒有可觀察差異的鎖或 worker。
 - **下一步**：Phase 3 項目 3.1；本次未實作隊伍功能。
+
+## 2026-12-09 — CI 加入 Claude PR 審查
+
+- **分支／PR**：`fix/architecture-audit-hardening`／#39（同一時間只開一個 PR，併入此分支）
+- **完成**：新增 `claude-pr-review.yml`，目標分支為 develop、demo、master、main 的 PR 開啟或更新時由 Claude 審查並留言。
+- **測試結果**：actionlint 通過；實際留言需看 PR 上的執行結果。
+- **前端契約**：無。
+- **未完成／已知限制**：需先在 repo 設定 secret `ANTHROPIC_API_KEY`；fork 與 Dependabot 的 PR 不執行；每次推送都會消耗 API 費用。
+- **小型決定**：推翻 2026-12-02「CI 不呼叫 Claude API」的部分決定；本機 security-review 仍必做（AGENTS.md §10、framework/12、ADR-DRAFT-11 已同步）。
+- **下一步**：Phase 3 項目 3.1。
