@@ -206,7 +206,7 @@ rules:
 
 > 2026-12-02 Tian 決定：AI 資安審查只在本機（開 PR 前）用 Claude Code 執行，不使用 `anthropics/claude-code-security-review` action。
 >
-> 2026-12-09 Tian 決定：CI 以 `anthropics/claude-code-action` 對 PR 做一般程式審查（`.github/workflows/claude-pr-review.yml`，使用 repo secret `ANTHROPIC_API_KEY`）。它不是合併必過關卡，也不取代本節的本機審查；fork 與 Dependabot 的 PR 不執行。repo 是公開的，審查留言中的安全性問題只寫位置，不寫攻擊方式；這個 job 持有金鑰，模型不得執行任何指令、不讀 PR 留言：差異由固定步驟寫成檔案，摘要也由固定步驟留言。
+> 2026-12-09 Tian 決定：CI 直接呼叫 Claude API 對 PR 做一般程式審查（`.github/workflows/claude-pr-review.yml` 執行 `scripts/claudereview`，使用 repo secret `ANTHROPIC_API_KEY`；訂閱附贈的 API 額度不含 Claude Code，所以不用 `claude-code-action`）。它不是合併必過關卡，也不取代本節的本機審查；只審查擁有者、成員、協作者開的 PR；fork 與 Dependabot 的 PR 不執行。repo 是公開的，審查留言中的安全性問題只寫位置，不寫攻擊方式；模型沒有任何工具、不讀 PR 留言，只收到差異（不含 sqlc 產生碼與 `go.sum`）與 `AGENTS.md`；差異超過 800 KB 時不呼叫 API。
 
 ### 4.1 做法
 
@@ -386,7 +386,7 @@ L1–L4 涵蓋不到、必須由真人確認的項目：
 | `actionlint` | v1.7.12 | `go run github.com/rhysd/actionlint/cmd/actionlint@<版本>` | `ci.yml` `workflows` |
 | `zizmor` | `zizmorcore/zizmor-action` v0.9.2 | action 固定 SHA；`min-severity: high` | `ci.yml` `workflows` |
 | CodeQL | `github/codeql-action` v4.39.5 | `go`（autobuild）、`actions`；`security-extended` | `codeql.yml` |
-| Claude PR 審查 | `anthropics/claude-code-action` v1.0.296 | action 固定 SHA；使用 `GITHUB_TOKEN` 與 secret `ANTHROPIC_API_KEY` | `claude-pr-review.yml` `review` |
+| Claude PR 審查 | Claude API（`claude-opus-5-5`） | `go run ./scripts/claudereview`（只用標準函式庫）；secret `ANTHROPIC_API_KEY` | `claude-pr-review.yml` `review` |
 | Dependabot | — | `gomod`（`/`）、`github-actions`、`docker`、`docker-compose`（`/deploy`），每週、目標分支 `develop` | `.github/dependabot.yml` |
 
 - 用 `go run <模組>@<版本>` 執行的 Go 工具由 Go checksum database 驗證內容，等同固定 checksum；升級時改 `ci.yml` 開頭的版本變數。

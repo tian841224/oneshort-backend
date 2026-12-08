@@ -692,7 +692,8 @@
 
 - **分支／PR**：`fix/architecture-audit-hardening`／#39（同一時間只開一個 PR，併入此分支）
 - **完成**：新增 `claude-pr-review.yml`，目標分支為 develop、demo、master、main 的 PR 開啟或更新時由 Claude 審查並留言。
-- **測試結果**：actionlint 通過；實際留言需看 PR 上的執行結果。
+- **做法**：`scripts/claudereview` 直接呼叫 Claude API；`claude-code-action` 屬 Claude Code，無法使用訂閱附贈的 API 額度。
+- **測試結果**：`scripts/claudereview` 單元測試與 actionlint 通過；實際留言需看 PR 上的執行結果。
 - **前端契約**：無。
 - **未完成／已知限制**：需先在 repo 設定 secret `ANTHROPIC_API_KEY`；fork 與 Dependabot 的 PR 不執行；每次推送都會消耗 API 費用。
 - **小型決定**：推翻 2026-12-02「CI 不呼叫 Claude API」的部分決定；本機 security-review 仍必做（AGENTS.md §10、framework/12、ADR-DRAFT-11 已同步）。
