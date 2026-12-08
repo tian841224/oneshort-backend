@@ -129,14 +129,17 @@ func TestGateway_ResyncStopsQueuedLookupsOnCancellation(t *testing.T) {
 	srv := httptest.NewServer(gw)
 	defer srv.Close()
 	var conns []*websocket.Conn
+	var sessions []uuid.UUID
 	for i := range 9 {
 		token := fmt.Sprintf("token-%d", i)
-		res.Set(token, principal.Principal{AccountID: uuid.New(), SessionID: uuid.New(), Kind: principal.KindMember})
+		sessions = append(sessions, uuid.New())
+		res.Set(token, principal.Principal{AccountID: uuid.New(), SessionID: sessions[i], Kind: principal.KindMember})
 		conn, _, err := dialWS(t, srv.URL, testOrigin, token)
 		require.NoError(t, err)
 		conns = append(conns, conn)
 		defer func() { _ = conn.CloseNow() }()
 	}
+	waitRegistered(t, gw, sessions...)
 	res.blocked.Store(true)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
