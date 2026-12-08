@@ -3,10 +3,12 @@
 package realtime
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -24,6 +26,64 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/ratelimit"
 	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
+
+type pausedHandshakeWriter struct {
+	http.ResponseWriter
+	ctx     context.Context
+	flushed chan struct{}
+	release chan struct{}
+}
+
+func (w *pausedHandshakeWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	conn, rw, err := w.ResponseWriter.(http.Hijacker).Hijack()
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := rw.Flush(); err != nil {
+		_ = conn.Close()
+		return nil, nil, err
+	}
+	close(w.flushed)
+	select {
+	case <-w.release:
+	case <-w.ctx.Done():
+	}
+	return conn, rw, nil
+}
+
+func TestGateway_SessionVerificationTimePrecedesHandshakeResponse(t *testing.T) {
+	res := newFakeResolver()
+	res.Set("token", principal.Principal{AccountID: uuid.New(), SessionID: uuid.New(), Kind: principal.KindMember})
+	clk := testkit.NewClock()
+	gw, err := NewGateway(GatewayConfig{
+		Redis: newDeadRedis(t), Clock: clk, Logger: newTestLogger(), Resolver: res,
+		Limiter: newTestLimiter(clk), AllowedOrigins: []string{testOrigin}, PingInterval: 20 * time.Millisecond, PongTimeout: time.Second,
+	})
+	require.NoError(t, err)
+	flushed, release := make(chan struct{}), make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	defer unblock()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gw.ServeHTTP(&pausedHandshakeWriter{ResponseWriter: w, ctx: t.Context(), flushed: flushed, release: release}, r)
+	}))
+	t.Cleanup(srv.Close)
+	conn, _, err := dialWS(t, srv.URL, testOrigin, "token")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.CloseNow() })
+	select {
+	case <-flushed:
+	case <-time.After(time.Second):
+		t.Fatal("升級回應未送出")
+	}
+	res.Revoke("token")
+	clk.Advance(DefaultSessionVerifyInterval)
+	unblock()
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	_, _, err = conn.Read(ctx)
+	require.Equal(t, CloseSessionRevoked, websocket.CloseStatus(err))
+}
 
 type countingSessionResolver struct {
 	*fakeResolver
@@ -140,7 +200,7 @@ func TestGateway_CloseWaitsForRegisteredConnectionCleanup(t *testing.T) {
 	defer func() { _ = client.CloseNow() }()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	c := &clientConn{id: uuid.New(), ws: <-accepted, ctx: ctx, cancel: cancel, rooms: make(map[string]struct{}), closingCh: make(chan struct{})}
+	c := &clientConn{id: uuid.New(), ws: <-accepted, ctx: ctx, cancel: cancel, rooms: make(map[string]uint64), closingCh: make(chan struct{})}
 	require.True(t, gw.registerConn(c))
 	defer gw.unregisterConn(c)
 	closed := make(chan struct{})

@@ -1,4 +1,35 @@
+---
+doc_type: module
+covers:
+  - .github/security-review/
+---
+
 # 框架 12 — 資安測試與合併前關卡
+
+## Responsibility
+
+資安測試與合併前關卡的設計與執行規範；詳細條目保留於下方各節。
+
+## Entrypoints
+
+CI、資安掃描與本機審查的入口見本文各層檢查說明。
+
+## Flow
+
+依決定性檢查、濫用情境測試與本機審查分層執行。
+
+## Shared state
+
+掃描設定與誤判指示由 repo 管理；GitHub 遠端規則另需核對。
+
+## Invariants and gotchas
+
+誤判排除需有具體理由；認證、授權、資訊洩漏與資源限制依本文檢查。
+
+## Unverified
+
+文件中的規劃與檢查清單不代表遠端環境已驗證；實際執行結果與缺口記於工作紀錄及 PR。
+
 
 > 狀態：規劃中（2026-12-02 記錄）。決策紀錄見 [ADR-DRAFT-11](../adr/ADR-DRAFT-11-security-testing-pipeline.md)。
 > 本文件引用的 `.github/workflows/ci.yml`、`deploy/compose*.yaml` 已由 roadmap Phase 0 建立；§9 第 1、2 步已在 0.8 導入（版本與執行方式見 §8.5），其餘依 §9 的順序導入。
@@ -189,7 +220,7 @@ AI agent 開任何 PR 之前，**必須**先在 Claude Code 執行 `/security-re
   - GUILD 資料不得送到公開房間；即時房間授權是否在資格消失時撤銷；
   - 「存在但無權看」應回 404；
   - 機密、個資不得出現在日誌、錯誤、事件 payload。
-- 誤判過濾指示：`.github/security-review/false-positive-filter.txt`，例如：測試檔與 fixture、只影響本機的 `APP_ENV=local` 路徑、純 DoS 類（另由限流處理）。
+- 誤判過濾指示：`.github/security-review/false-positive-filter.txt`，例如：測試檔與 fixture 的本機憑證、只影響本機的 `APP_ENV=local` 路徑。資源耗盡情境只有在相關限流、容量或逾時確實涵蓋該路徑且有證據時才排除；不能因專案有共用限流與 body limit，就排除未受保護的握手、長連線或背景工作。
 
 ### 4.2 限制
 

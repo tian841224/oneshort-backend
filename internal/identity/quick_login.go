@@ -154,6 +154,7 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 		mergedGuestID = uuid.Nil
 
 		now := m.clock.Now()
+		newSession := newMemberSession(newSessionID, tokenHash, in.UserAgent, in.IP, now)
 		q := sqlcgen.New(tx)
 
 		existing, err := q.FindQuickLoginTarget(ctx, &code)
@@ -171,8 +172,8 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 		}
 
 		if !codeExists {
-			expiresAt := now.Add(memberSessionWindow)
-			absExpiresAt := now.Add(memberSessionAbsoluteMax)
+			expiresAt := newSession.expiresAt
+			absExpiresAt := newSession.absoluteExpiresAt
 
 			if p.HasSession() {
 				accounts, err := lockAccountsMap(ctx, q, p.AccountID)
@@ -230,11 +231,7 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 					if revoked > 0 {
 						revokedSessions = append(revokedSessions, p.SessionID)
 					}
-					if err := q.CreateMemberSession(ctx, sqlcgen.CreateMemberSessionParams{
-						ID: newSessionID, TokenHash: tokenHash, AccountID: callerAcc.ID,
-						CurrentCharacterID: &guestChar.ID, CreatedAt: now, ExpiresAt: expiresAt,
-						AbsoluteExpiresAt: &absExpiresAt, UserAgent: truncateUserAgent(in.UserAgent), Ip: validIP(in.IP),
-					}); err != nil {
+					if err := newSession.insert(ctx, q, callerAcc.ID, &guestChar.ID); err != nil {
 						return fmt.Errorf("identity.QuickLogin: 建立升級後的 session 失敗: %w", err)
 					}
 					out = QuickLoginResult{
@@ -279,11 +276,7 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 			if err != nil {
 				return fmt.Errorf("identity.QuickLogin: 建立角色失敗: %w", err)
 			}
-			if err := q.CreateMemberSession(ctx, sqlcgen.CreateMemberSessionParams{
-				ID: newSessionID, TokenHash: tokenHash, AccountID: newAccountID,
-				CurrentCharacterID: &newCharID, CreatedAt: now, ExpiresAt: expiresAt,
-				AbsoluteExpiresAt: &absExpiresAt, UserAgent: truncateUserAgent(in.UserAgent), Ip: validIP(in.IP),
-			}); err != nil {
+			if err := newSession.insert(ctx, q, newAccountID, &newCharID); err != nil {
 				return fmt.Errorf("identity.QuickLogin: 建立 session 失敗: %w", err)
 			}
 			out = QuickLoginResult{
@@ -396,25 +389,14 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 				if guestChar == nil {
 					return ErrCurrentCharacterRequired
 				}
-				if err := m.mergeGuest(ctx, tx, GuestMergeInput{
+				guestMerge, err = m.mergeGuest(ctx, tx, GuestMergeInput{
 					GuestAccountID: callerAcc.ID, GuestCharacterID: guestChar.ID,
 					TargetAccountID: targetAcc.ID, TargetCharacterID: targetChar.ID,
-				}); err != nil {
+				}, "identity.QuickLogin")
+				if err != nil {
 					return err
 				}
-				deleted, err := q.DeleteGuestAccount(ctx, callerAcc.ID)
-				if err != nil {
-					return fmt.Errorf("identity.QuickLogin: 刪除訪客帳號失敗: %w", err)
-				}
-				if deleted != 1 {
-					return fmt.Errorf("identity.QuickLogin: 刪除訪客帳號預期影響 1 筆，實際為 %d 筆", deleted)
-				}
 				mergedGuestID = callerAcc.ID
-				guestMerge = &GuestMergeResult{
-					Claimed:  []GuestMergeItem{},
-					Skipped:  []GuestMergeItem{},
-					Warnings: []GuestMergeItem{},
-				}
 			} else {
 				revoked, err := q.RevokeSession(ctx, sqlcgen.RevokeSessionParams{
 					ID: p.SessionID, AccountID: callerAcc.ID, RevokedAt: &now,
@@ -428,13 +410,9 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 			}
 		}
 
-		expiresAt := now.Add(memberSessionWindow)
-		absExpiresAt := now.Add(memberSessionAbsoluteMax)
-		if err := q.CreateMemberSession(ctx, sqlcgen.CreateMemberSessionParams{
-			ID: newSessionID, TokenHash: tokenHash, AccountID: targetAcc.ID,
-			CurrentCharacterID: &targetChar.ID, CreatedAt: now, ExpiresAt: expiresAt,
-			AbsoluteExpiresAt: &absExpiresAt, UserAgent: truncateUserAgent(in.UserAgent), Ip: validIP(in.IP),
-		}); err != nil {
+		expiresAt := newSession.expiresAt
+		absExpiresAt := newSession.absoluteExpiresAt
+		if err := newSession.insert(ctx, q, targetAcc.ID, &targetChar.ID); err != nil {
 			return fmt.Errorf("identity.QuickLogin: 建立 session 失敗: %w", err)
 		}
 

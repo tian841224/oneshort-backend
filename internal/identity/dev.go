@@ -87,6 +87,7 @@ func (m *Module) CreateDevSession(ctx context.Context, p principal.Principal, in
 		targetAccountLogID = uuid.Nil
 
 		now := m.clock.Now()
+		newSession := newMemberSession(newSessionID, tokenHash, in.UserAgent, in.IP, now)
 		q := sqlcgen.New(tx)
 
 		existing, err := q.FindQuickLoginTarget(ctx, &code)
@@ -94,8 +95,8 @@ func (m *Module) CreateDevSession(ctx context.Context, p principal.Principal, in
 			return fmt.Errorf("identity.CreateDevSession: 查詢角色代碼失敗: %w", err)
 		}
 
-		expiresAt := now.Add(memberSessionWindow)
-		absExpiresAt := now.Add(memberSessionAbsoluteMax)
+		expiresAt := newSession.expiresAt
+		absExpiresAt := newSession.absoluteExpiresAt
 
 		if db.IsNoRows(err) {
 			if p.HasSession() {
@@ -129,11 +130,7 @@ func (m *Module) CreateDevSession(ctx context.Context, p principal.Principal, in
 			if err != nil {
 				return fmt.Errorf("identity.CreateDevSession: 建立開發用角色失敗: %w", err)
 			}
-			if err := q.CreateMemberSession(ctx, sqlcgen.CreateMemberSessionParams{
-				ID: newSessionID, TokenHash: tokenHash, AccountID: newAccountID,
-				CurrentCharacterID: &newCharID, CreatedAt: now, ExpiresAt: expiresAt,
-				AbsoluteExpiresAt: &absExpiresAt, UserAgent: truncateUserAgent(in.UserAgent), Ip: validIP(in.IP),
-			}); err != nil {
+			if err := newSession.insert(ctx, q, newAccountID, &newCharID); err != nil {
 				return fmt.Errorf("identity.CreateDevSession: 建立 session 失敗: %w", err)
 			}
 			out = DevSessionResult{
@@ -236,11 +233,7 @@ func (m *Module) CreateDevSession(ctx context.Context, p principal.Principal, in
 			}
 		}
 
-		if err := q.CreateMemberSession(ctx, sqlcgen.CreateMemberSessionParams{
-			ID: newSessionID, TokenHash: tokenHash, AccountID: targetAcc.ID,
-			CurrentCharacterID: &targetChar.ID, CreatedAt: now, ExpiresAt: expiresAt,
-			AbsoluteExpiresAt: &absExpiresAt, UserAgent: truncateUserAgent(in.UserAgent), Ip: validIP(in.IP),
-		}); err != nil {
+		if err := newSession.insert(ctx, q, targetAcc.ID, &targetChar.ID); err != nil {
 			return fmt.Errorf("identity.CreateDevSession: 建立 session 失敗: %w", err)
 		}
 

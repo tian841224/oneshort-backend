@@ -27,7 +27,7 @@ import (
 )
 
 // EnvPostgresURL 是環境變數名稱，指向一台可以建立資料庫的 PostgreSQL
-// （CI：service container；本機：scripts/local-postgres.sh 或 compose）。
+// （CI：service container；本機：`make db-start` 的 Docker Compose 或自行啟動的 PostgreSQL）。
 const EnvPostgresURL = "ONESHORT_TEST_POSTGRES_URL"
 
 // DefaultPostgresURL 是沒設 EnvPostgresURL 時的預設值：`make db-start` 或

@@ -15,6 +15,31 @@ covers:
 
 # 05 — 即時推播、通知、聊天
 
+## Responsibility
+
+即時推播、通知與聊天的設計與執行規範；詳細條目保留於下方各節。
+
+## Entrypoints
+
+入口為 WebSocket、messaging 公開方法與通知 HTTP 路由，詳見本文第 2–4 節。
+
+## Flow
+
+outbox、Redis、gateway 及聊天快速通道見第 1 節。
+
+## Shared state
+
+房間與連線版本、發送佇列及通知／聊天資料見第 2–4 節。
+
+## Invariants and gotchas
+
+撤銷與重新同步的時序、背壓及授權見第 2 節；通知與聊天交易見第 3–4 節。
+
+## Unverified
+
+文件中的規劃與檢查清單不代表遠端環境已驗證；實際執行結果與缺口記於工作紀錄及 PR。
+
+
 業務規則：見本文[附錄](#附錄通知聊天與即時更新業務規則)（通知、聊天、即時更新的對象與權限、事件收件對象；只含業務邏輯）。新管線的設計理由見 [ADR-05](../adr/ADR-DRAFT-05-simplified-realtime-pipeline.md)。
 
 ## 1. 事件管線
@@ -66,6 +91,7 @@ worker（leader）的 outbox 派送者：
 - 必須通過 Origin 白名單檢查。
 - 心跳：伺服器每 30 秒 ping；收到 pong 時依 `SessionVerifyInterval`（預設 2 分鐘，避開 30 秒 session 快取週期造成每次 pong 都查資料庫）定期以原 token 呼叫 `principal.Resolver.Resolve` 重驗 session：session 失效或帳號／session ID 改變時以 4401 關閉，暫時性解析失敗則以 1013（`StatusTryAgainLater`）要求重連；有效時更新連線上的角色與權限，再呼叫 `Touch`（identity 實作，節流同 HTTP），**這就是「WebSocket 算活動」的實作點**。不能把 `Touch` 的「未延展」當作 session 仍有效。
 - Session 撤銷：收到 `rt:control` 的 `session.revoked` → 關閉該 session 的所有連線（close code 4401）。
+- 首次 session 驗證時間取自解析完成後、HTTP upgrade 回覆前，避免握手完成與初始化交錯時延後重驗起點。
 - **自動訂閱**：連線建立後，伺服器自動訂閱 `broadcast`；有 session 時再自動訂閱 `account:{accountId}`。客戶端不需要、也不能自己訂閱別人的 `account:` 房間。其他房間由客戶端依頁面需要訂閱，斷線重連後要重送。
 - 每帳號連線上限 10（以 Redis 計數，跨實例；Redis 不可用時退回單機計數），超過時 upgrade 直接回 429 `REQUEST_RATE_LIMITED`。
 - Redis 租約遺失或降級恢復時，升級與心跳先補登記本機存活連線，再原子檢查上限；無法重新取得名額的既有連線以 4429 關閉。單機計數最多保留 10000 個活躍帳號／IP bucket，滿載時拒絕新增 bucket，不能淘汰仍有連線的計數。
@@ -92,6 +118,7 @@ worker（leader）的 outbox 派送者：
 - 擁有模組在資格消失的同一交易內 enqueue 控制事件 `subscription.revoked`，commit 後再經撤銷快速通道直接發布一次（§1）。
 - gateway 收到後，先移除該帳號的相關訂閱，再處理後續事件，所以之後的事件（含聊天快速通道）不會送到已失去資格的連線。
 - 每條連線保留訂閱版本；撤銷與 resync 即使沒有現存私密訂閱也會遞增版本。訂閱授權前擷取版本，加入房間時在同一把鎖內確認未改變；較早開始的授權結果不能恢復已撤銷的訂閱，回 `ACCESS_FORBIDDEN` 後可重新發起訂閱與授權。
+- 私密事件排入送出緩衝時保留房間與該次訂閱版本。每條連線只有一個 writer；它在 `Gateway.mu` 內做最後的版本檢查，作為發送准入點，與撤銷移除訂閱建立一致先後。撤銷先移除訂閱時，舊事件不得寫出；frame 先通過准入時，屬於在途發送。撤銷移除房間索引並使排隊事件失效，再由同一 writer 送出撤銷通知，因此通知之後不會再送出該次舊訂閱的事件，重新訂閱也不能恢復它們。這不是收到 Redis 控制訊息瞬間即可撤回在途 frame 的保證；全域鎖不涵蓋網路寫入。
 - **撤銷可能遺失的情況一律收回私密訂閱**：gateway 與 Redis 的連線恢復、或收到 `system.resync` 時，伺服器**先移除本機所有連線的私密房間訂閱**（只保留 `broadcast`、`lobby`、`parties:public` 與自己的 `account:`），並清除本機 session 快取、對每條連線重新解析 session（已撤銷或過期的以 4401 關閉），再送 `system.resync`。客戶端重新訂閱時重新授權。這樣即使撤銷在 Redis 斷線期間遺失，或客戶端故意不重新訂閱，也不會繼續收到已失去資格的房間。
 - **撤銷範圍**（已確認 Q21）。`subscription.revoked` 可以指定單一房間，或「某公會的所有隊伍房間」這類範圍：
 
@@ -130,6 +157,7 @@ worker（leader）的 outbox 派送者：
 - 每連線送出緩衝 256 則。**緩衝滿時直接關閉連線**（close code 4429），客戶端重連後重抓；不再靜默丟訊息。
 - 4429 也表示 Redis 恢復後重新計算的連線數超過上限，客戶端沿用重連處理；連線一旦標記關閉，就停止排入新事件與接受訂閱／操作。
 - 關機停止登記新連線，並等待所有已登記連線完成清理；連線登記與等待計數在同一把鎖內完成。resync 的 session 解析最多同時執行 4 筆，服務取消時中止執行中的查詢並停止排隊，不讓重連同步延長關機。
+- resync 先同步收回私密訂閱並清除 session 快取，再由單一受控工作重驗 session；Redis 事件與控制訊息接收迴圈不等待整批驗證。新的 resync 取消舊批次，舊批次退出後才處理最新批次；過時結果不得更新身分或送出重新同步通知。較新的心跳或恢復查詢必須完成驗證，不能只因已開始就視為有效；目前批次取消時，仍待驗證的連線要求重連，不能留下永久等待，也不能清除後繼批次的狀態。關機取消並等待恢復工作結束。
 - 兩種情況會送 `{"type":"system.resync"}`：gateway 與 Redis 的連線**恢復後**，對本機所有連線送；派送者跳過過期積壓事件時（§1），對所有 gateway 廣播。送出前伺服器已先移除私密房間訂閱（§2.2）。
 - 客戶端規則：重連或收到 `system.resync` → 重新訂閱私密房間並以 REST 重新讀取目前畫面資料。
 
@@ -141,6 +169,7 @@ worker（leader）的 outbox 派送者：
 - 訪客通知偏好由前端存於 cookie 或 localStorage，不呼叫後端偏好 API；訪客合併至會員時保留會員偏好，不搬移瀏覽器偏好。通知本身仍存 PostgreSQL。本次不清除既有訪客偏好列，仍隨帳號清除，不再接受訪客新增或修改。
 - `messaging.Notify(ctx, tx, []Notification)`：在呼叫者交易內**先查偏好再寫入**（C9）。全部被偏好過濾時不寫入資料表也不寫 outbox；有留存通知且帶 `ActorCharacterID` 時同交易批次查詢 `identity.character_profiles_v`，寫入後同交易 enqueue `notification.created` 到 `account:{id}`。
 - 讀取與單筆標記已讀時 `LEFT JOIN identity.character_profiles_v`，回傳最新角色顯示資料 `actor: {id, code, name, job_class_id, level} | null`。
+- 本人的通知異動（單筆／全部已讀、單筆／已讀通知刪除）與偏好寫入，均在原交易內透過 `identity.LockSession` 鎖定帳號、重驗 session，再以最新 Principal 執行 policy；撤銷、過期或帳號不符時拒絕，通知資料維持不變。
 - 哪些事件會成為個人通知：沿用[附錄](#附錄通知聊天與即時更新業務規則) §5 中「留存為通知」的情境，正式類型名統一為單點 `<聚合>.<過去式動作>`（隊伍關閉統一為 `party.closed`，細節置於 `data.close_reason`／`data.stage`）。
 - **通知類型與偏好的對照**（已確認 Q18）。偏好只決定「要不要寫入通知列表」，隊伍房間的即時事件照常送：
 

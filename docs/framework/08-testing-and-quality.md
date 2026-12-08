@@ -1,4 +1,37 @@
+---
+doc_type: module
+covers:
+  - Makefile
+  - scripts/checkgenerate/
+  - .github/workflows/ci.yml
+---
+
 # 框架 08 — 測試與品質關卡
+
+## Responsibility
+
+測試與品質檢查的設計與執行規範；詳細條目保留於下方各節。
+
+## Entrypoints
+
+Makefile、CI 與 scripts/checkgenerate 的入口見第 5–6 節。
+
+## Flow
+
+測試分層、環境、檢查與完成條件依第 1–7 節。
+
+## Shared state
+
+測試資料庫與 Redis 隔離見第 3 節；產生碼比較不修改工作目錄。
+
+## Invariants and gotchas
+
+測試不能略過缺少的服務；產生碼比較涵蓋完整檔案集合，見第 3、6 節。
+
+## Unverified
+
+文件中的規劃與檢查清單不代表遠端環境已驗證；實際執行結果與缺口記於工作紀錄及 PR。
+
 
 ## 1. 測試金字塔
 
@@ -94,19 +127,21 @@ export ONESHORT_TEST_POSTGRES_URL=postgres://oneshort:oneshort@localhost:54329/p
 
 **人工審查與整合測試**。依 [framework/03](03-module-anatomy.md) 核對組裝方法的呼叫者、實際 SQL 使用的交易及授權時點。交易測試涵蓋 callback 成功但提交失敗、重試成功與重試耗盡。確認失敗回傳零值，成功只回傳最後一次結果。共用交易測試可集中驗證重試機制，用例另驗證結果處理。
 
+身分與非同步時序的回歸案例要涵蓋「入口看到的狀態已過時」：通知異動使用撤銷／過期的 Principal，帳號合併使用與資料庫目前角色不同的 Principal；即時撤銷使用尚未送出的私密事件，並驗證重新訂閱不能恢復舊事件。重新同步以受控阻塞的 resolver 驗證接收迴圈仍可處理事件、重疊批次與關機會取消工作，不能只驗證恢復成功後的結果。
+
 archcheck 的規則要改時，同時改 `scripts/archcheck/archcheck_test.go` 與本表。模組邊界重構時的逐項驗證清單見 [module-boundaries §5](../../.claude/skills/module-boundaries/SKILL.md#5-用證據驗證調整)。
 
 ## 6. CI 關卡（`.github/workflows/ci.yml`，全部通過才能合併）
 
 CI 用 PostgreSQL service container（port 54329）提供 `ONESHORT_TEST_POSTGRES_URL`。下列關卡在 `ci.yml` 的 `checks` job；image 建置與 Trivy 在 `image` job，gitleaks、actionlint／zizmor 各自一個 job（[12 §8](12-security-testing.md#8-ci-規劃)）。golangci-lint 在 CI 以 `install-mode: goinstall` 用 `go.mod` 的 Go 版本從原始碼建置。
 
-1. `make generate` 後 `git diff --exit-code`（sqlc 產生碼與 migration、SQL 同步）。
+1. `make check-generated`：以相同版本的 sqlc 在空白暫存目錄產生，逐檔比較工作目錄中的 `sqlcgen` 路徑與內容，涵蓋缺少、修改與多餘檔案；檢查不改動工作目錄，不受非產生碼的未提交修改或 staging 狀態影響。
 2. `golangci-lint`（v2.15.0）＋ `go run ./scripts/archcheck`。
 3. `go test ./...`（單元，不需要資料庫）。
 4. `go test -race -tags integration ./...`（整合，GitHub Actions 以 service container 提供 PostgreSQL；含 migration 往返 `up → down → up`）。
 5. `go build ./cmd/oneshort` ＋ Docker image 建置。
 
-本機用 `make check` 跑同樣的步驟（Docker image 除外）。
+本機用 `make check` 執行產生碼檢查、lint／archcheck、單元與整合測試。需要更新產生碼時執行 `make generate`：先在空白暫存目錄完整產生成功，再同步限定的 `sqlcgen` 目錄，包含移除已不再產生的檔案；產生失敗不改動既有產生碼。編譯與 Docker image 建置另外由 CI 執行。
 
 資安相關的必過關卡（govulncheck、gitleaks、Semgrep、Trivy、CodeQL、動態掃描、濫用情境測試）與 AI 審查見 [12 資安測試與合併前關卡](12-security-testing.md#8-ci-規劃)。
 

@@ -83,6 +83,7 @@ func (m *Module) ConfirmAccountMerge(ctx context.Context, p principal.Principal,
 		mergedSourceID = uuid.Nil
 
 		now := m.clock.Now()
+		newSession := newMemberSession(newSessionID, tokenHash, in.UserAgent, in.IP, now)
 		q := sqlcgen.New(tx)
 
 		intent, err := q.FindMergeIntentByTokenHash(ctx, mergeTokenHash)
@@ -102,7 +103,7 @@ func (m *Module) ConfirmAccountMerge(ctx context.Context, p principal.Principal,
 		}
 
 		targetAcc, targetOK := accounts[p.AccountID]
-		_, sessErr := q.FindActiveSessionByID(ctx, sqlcgen.FindActiveSessionByIDParams{
+		session, sessErr := q.FindActiveSessionByID(ctx, sqlcgen.FindActiveSessionByIDParams{
 			ID:        p.SessionID,
 			AccountID: p.AccountID,
 			Now:       now,
@@ -207,7 +208,10 @@ func (m *Module) ConfirmAccountMerge(ctx context.Context, p principal.Principal,
 			return fmt.Errorf("identity.ConfirmAccountMerge: 檢查目標帳號登入身分失敗: %w", err)
 		}
 
-		targetActiveCurrent := findActiveCharacterByID(chars, targetAcc.ID, p.CharacterID)
+		var targetActiveCurrent *sqlcgen.IdentityCharacter
+		if session.CurrentCharacterID != nil {
+			targetActiveCurrent = findActiveCharacterByID(chars, targetAcc.ID, *session.CurrentCharacterID)
+		}
 		targetActivePrimary := pickPrimaryOrFirstActiveCharacter(chars, targetAcc.ID)
 		sourcePromote := pickPrimaryOrFirstActiveCharacter(chars, sourceAcc.ID)
 
@@ -298,19 +302,9 @@ func (m *Module) ConfirmAccountMerge(ctx context.Context, p principal.Principal,
 			revokedSessions = append(revokedSessions, p.SessionID)
 		}
 
-		expiresAt := now.Add(memberSessionWindow)
-		absExpiresAt := now.Add(memberSessionAbsoluteMax)
-		if err := q.CreateMemberSession(ctx, sqlcgen.CreateMemberSessionParams{
-			ID:                 newSessionID,
-			TokenHash:          tokenHash,
-			AccountID:          targetAcc.ID,
-			CurrentCharacterID: currentCharID,
-			CreatedAt:          now,
-			ExpiresAt:          expiresAt,
-			AbsoluteExpiresAt:  &absExpiresAt,
-			UserAgent:          truncateUserAgent(in.UserAgent),
-			Ip:                 validIP(in.IP),
-		}); err != nil {
+		expiresAt := newSession.expiresAt
+		absExpiresAt := newSession.absoluteExpiresAt
+		if err := newSession.insert(ctx, q, targetAcc.ID, currentCharID); err != nil {
 			return fmt.Errorf("identity.ConfirmAccountMerge: 建立 session 失敗: %w", err)
 		}
 

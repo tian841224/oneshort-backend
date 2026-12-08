@@ -111,16 +111,18 @@ OneShort 遊戲組隊平台的後端：Go 模組化單體，PostgreSQL 是唯一
 以下指令由 Phase 0 建立。
 
 ```bash
-make db-start          # 本機 PostgreSQL（沒有 Docker 時；有 Docker 用 deploy/compose.local.yaml）
-make generate          # 產生 sqlcgen（HTTP 與事件型別是手寫的）
+make db-start          # 透過 deploy/compose.local.yaml 啟動本機 PostgreSQL 與 Redis（需 Docker）
+make generate          # 完整產生成功後同步 sqlcgen 的新增、修改與刪除（HTTP 與事件型別是手寫的）
+make check-generated   # 在隔離空目錄產生並比較 sqlcgen，不修改工作目錄
 make lint              # golangci-lint + scripts/archcheck
 make test              # 單元測試（不需要資料庫，日常開發用）
 make test-integration  # go test -race -tags integration ./...（需要 ONESHORT_TEST_POSTGRES_URL）
-make check             # 以上全部 + 確認產生碼沒有未提交的差異（收工前必跑）
+make check             # 依序檢查完整產生結果、lint、單元與整合測試（收工前必跑）
 make run               # 本機跑 oneshort all（需先 make migrate；0.4 起再 seed-catalog）
 ```
 
 - Go 版本以 `go.mod` 為準（目前 1.27.4）。本機版本較舊時，Go 會自動下載對應的 toolchain。
+- 沒有 Docker 時須自行啟動 PostgreSQL 與 Redis，並設定實際連線字串；`db-start` 不提供原生服務啟動腳本。
 - golangci-lint 要用 v2.15.0 以上、且以同一個 Go 版本建置的版本。
 
 ## 9. Git
