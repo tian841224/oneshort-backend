@@ -1,0 +1,54 @@
+# 用途：目標分支為 develop、demo、master、main 的 PR 開啟時，把變更送給 Claude API 審查並在 PR 留言。
+# 只審查一次，之後的推送不重審，以控制 API 花費。屬輔助審查，結果不作為合併必過條件。
+# 只審查擁有者、成員、協作者開的 PR，避免外人消耗 API 額度；fork 與 Dependabot 的 PR 也略過。
+# 第三方 action 一律固定到完整 commit SHA（後面註解標版本），由 Dependabot 更新。
+name: Claude PR Review
+
+on:
+  pull_request:
+    types: [opened]
+    branches: [develop, demo, master, main]
+
+permissions:
+  contents: read
+
+jobs:
+  review:
+    name: Claude review
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: 產生 PR 的差異檔
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: git diff "${BASE_SHA}...${HEAD_SHA}" -- . ':(exclude,glob)**/sqlcgen/**' ':(exclude)go.sum' > "$RUNNER_TEMP/pr.diff"
+
+      # 只有這一步拿得到 API 金鑰；模型沒有任何工具，只回傳文字
+      - name: Claude 審查
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: go run ./scripts/claudereview "$RUNNER_TEMP/pr.diff" AGENTS.md > "$RUNNER_TEMP/review.md"
+
+      - name: 留下審查意見
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/review.md"

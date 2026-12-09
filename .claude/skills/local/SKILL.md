@@ -7,7 +7,7 @@ description: 在本機啟動 OneShort Server 開發環境時使用：啟動 Post
 
 規則來源：`AGENTS.md` §8、`docs/framework/08-testing-and-quality.md` §3、`docs/framework/09-operations.md` §1、`docs/framework/02-project-layout.md`。
 
-> **前提**：以下指令由 roadmap Phase 0（0.1 Makefile、0.6 `compose.local.yaml`／`scripts/local-postgres.sh`）與 Phase 1 項目 1.10（`oneshort seed`、`POST /dev/sessions`）建立。執行前先確認對應檔案存在；不存在就回報「該項目尚未完成」，不要自己臨時寫替代腳本。實際指令或參數與本 skill 不同時以 Makefile、`.env.example` 為準，並更新本 skill。
+> **前提**：指令與參數以 Makefile、`.env.example` 為準。執行前確認所需工具已安裝，資料庫與 Redis 可連線；不要臨時建立替代啟動腳本。
 
 ## 1. 準備
 
@@ -16,24 +16,24 @@ description: 在本機啟動 OneShort Server 開發環境時使用：啟動 Post
 
 ## 2. 啟動資料庫
 
-- 沒有 Docker：`make db-start`（內部用 `scripts/local-postgres.sh`）。
-- 有 Docker：`docker compose -f deploy/compose.local.yaml up -d`（PostgreSQL + Redis）。
-- 兩種方式的連線字串都和 `.env.example` 一致；整合測試用：
+- 有 Docker：`make db-start`，實際執行 `docker compose -f deploy/compose.local.yaml up -d`（PostgreSQL + Redis）。
+- 沒有 Docker：先自行安裝並啟動 PostgreSQL 與 Redis，建立可用的資料庫與帳號，依實際連線位址設定 `.env.local` 與整合測試連線字串。Makefile 的 `db-start` 只支援 Docker Compose。
+- 使用 Compose 的整合測試連線字串為：
 
   ```bash
   export ONESHORT_TEST_POSTGRES_URL='postgres://oneshort:oneshort@localhost:54329/postgres?sslmode=disable'
   ```
 
-  Redis 測試（Phase 1 起）另外設 `ONESHORT_TEST_REDIS_URL`（預設 `redis://localhost:6379/0`）。沒有 Docker 時可直接跑 `redis-server --port 6379 --save "" --appendonly no --daemonize yes`。
+  Redis 測試另外設 `ONESHORT_TEST_REDIS_URL`（Compose 預設 `redis://localhost:6379/0`）。使用自行啟動的服務時，兩個測試連線變數都要設為該服務的實際位址。
 
 ## 3. 建立資料並啟動服務
 
 依序執行（`APP_ENV=local`）：
 
-1. `make generate`：改過 `db/queries`、`db/migrations` 後要先產生 sqlc 程式碼（`api/*.yaml` 是文件，不產生程式碼）。
+1. `make generate`：改過 `db/queries`、`db/migrations` 或 `sqlc.yaml` 後產生 sqlc 程式碼；完整產生成功後才同步新增、修改及刪除的產生檔。
 2. `make migrate`（`go run ./cmd/oneshort migrate up`）：套用 migration。
-3. `oneshort seed-catalog`：寫入參照資料（冪等；0.4 起）。
-4. `oneshort seed`：本機示範資料（冪等，只在 `APP_ENV=local` 或 Demo 環境允許；1.10 起）。
+3. `go run ./cmd/oneshort seed-catalog`：寫入參照資料（冪等）。
+4. `go run ./cmd/oneshort seed`：本機示範資料（冪等，只在 `APP_ENV=local` 或 Demo 環境允許）。
 5. `make run`：本機跑 `oneshort all`（api + worker）。
 6. 確認：`curl -fsS localhost:8080/readyz`。
 
@@ -45,7 +45,8 @@ description: 在本機啟動 OneShort Server 開發環境時使用：啟動 Post
 |---|---|
 | 日常快速回饋（不需要資料庫） | `make test` |
 | 整合測試（`ONESHORT_TEST_POSTGRES_URL` 沒設時用本機預設連線字串；連不上會失敗，不是略過） | `make test-integration` |
-| lint、archcheck、API 文件 lint | `make lint` |
+| lint、archcheck | `make lint` |
+| 以隔離的完整產生結果比較 sqlcgen（不修改工作目錄） | `make check-generated` |
 | 收工前全部跑一次（含產生碼差異檢查） | `make check` |
 
 測試失敗時只重跑失敗的套件或測試（`go test ./internal/<模組>/... -run '<名稱>'`，整合測試加 `-tags integration`），修好後再跑一次完整的 `make check`。

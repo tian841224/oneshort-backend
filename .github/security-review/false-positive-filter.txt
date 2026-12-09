@@ -2,7 +2,7 @@ Do not report the following for this repository:
 
 1. Test files (*_test.go), internal/testkit and test fixtures: hard-coded local credentials such as postgres://oneshort:oneshort@localhost:54329 are the documented local development database, not secrets.
 2. Code paths that only run when APP_ENV=local (for example /dev/* endpoints, `oneshort seed` in local): they are never registered in demo or production.
-3. Pure denial-of-service or resource-exhaustion concerns: rate limiting (platform/ratelimit, x-rate-limit) and the request body limit handle them.
+3. Denial-of-service or resource-exhaustion claims without a concrete input or workload that exceeds the protection on that exact path. Exclude a claim only after verifying the applicable rate limit, body or frame size limit, capacity bound, and timeout. Report demonstrated bypasses, unbounded state, work that outlives its timeout, and handshake or long-lived-connection paths that lack the claimed protection; the existence of a shared limiter does not establish coverage.
 4. Generated code: every */sqlcgen directory.
 5. SQL strings in scripts/ and internal/testkit that format database names the test helper generated itself.
 6. The missing Authorization header support: sessions are cookie-only by design; only /metrics uses a bearer token.

@@ -1,5 +1,5 @@
 ---
-doc_type: module
+description: 身分、session、登入、角色與訪客合併的設計與業務規則；改動 identity 模組前先讀
 covers:
   - internal/identity/
   - db/queries/identity/
@@ -182,6 +182,8 @@ Discord OAuth 不會提供角色代碼。Discord 與快速登入帳號共用時�
 
 在登入交易內呼叫各模組的 `MergeParticipant.MergeGuest(ctx, tx, GuestMergeInput)`，依鎖順序執行。組裝根於模組建立後透過 `identity.Wire(participants...)` 註冊；開始服務後不再變更註冊清單。`GuestMergeInput` 帶來源／目標帳號與角色 ID，由 identity 在帳號與角色依 ID 升序上鎖、session 與封禁重驗後建立，參與者沿用傳入交易，不自行開交易或呼叫外部服務。
 
+完整服務組裝在 `Wire` 後呼叫 `Validate()`，檢查資料庫、交易、時鐘、撤銷廣播、outbox、PIN pepper、Discord client 與 OAuth 簽章設定；未呼叫 `Wire` 時拒絕啟動。沒有參與者也要明確呼叫 `Wire()`，不能用漏接表示空清單。
+
 - **party**：把訪客角色的進行中成員資格、待審申請、快速隊伍訪客紀錄改到目標帳號的**目前角色**（先依 id 升序鎖住所有受影響隊伍）。
   - 目標角色已在同一隊伍 → 去重，保留目標角色，結果 `DUPLICATE`。訪客是隊長時，由目標角色接任隊長（已確認 Q6）。
   - 目標角色已在另一個即時隊伍（一般或快速；排他規則見 design/03 §1.1）→ 訪客成員移出該隊（`leave_reason=MERGE_CONFLICT`），結果 `ACTIVITY_CONFLICT`（已確認）。訪客是隊長時，隊長交給該隊席位順序（`slot_order`）最前的其他成員，跳過手動佔位；隊裡沒有其他成員時才關閉隊伍（`close_reason=EMPTY`）（已確認 Q6）。
@@ -220,8 +222,10 @@ Discord OAuth 不會提供角色代碼。Discord 與快速登入帳號共用時�
 |---|---|---|
 | `identity` 公開方法（消費端可定義小介面） | `GetCharacterForAction(ctx, q, accountID, characterID)`：驗證角色屬於帳號、未刪除（不上鎖）；`LockCharacterForAction(ctx, tx, accountID, characterID)`：同上並 `FOR SHARE`；`LockCharacters(ctx, tx, ids)`：依 id 升序 `FOR SHARE` 並回傳資料；`GetAccountKind(ctx, q, accountID)`；`CountMembers(ctx, q)` | party、guild、moderation、stats |
 | `LockCurrentCharacter(ctx, tx, principal)` | 在呼叫端交易鎖定帳號並重驗 session，回傳目前啟用角色 ID | messaging |
-| `LockSession(ctx, tx, principal)` | 在呼叫端交易鎖定帳號、重驗 session 與帳號存續狀態，回傳最新 Principal；允許沒有目前角色 | messaging（通知偏好寫入）、identity（目前角色授權） |
+| `LockSession(ctx, tx, principal)` | 在呼叫端交易鎖定帳號、重驗 session 與帳號存續狀態，回傳最新 Principal；允許沒有目前角色 | messaging（通知異動與偏好寫入）、identity（目前角色授權） |
 | `Wire(participants ...MergeParticipant)` | 僅供組裝根於開始服務前依鎖順序註冊訪客合併參與者 | 組裝根 |
+| `Validate()` | 檢查完整服務必要依賴及 `Wire` 是否已明確設定；失敗時不開始服務 | 組裝根 |
+| `NewSeeder(SeederDeps)`／`Seeder.SeedDemo(ctx, accounts)` | 僅依賴交易、時鐘、日誌與 PIN pepper 的示範資料寫入器；不建立完整登入模組 | CLI 組裝根 |
 | `principal.Resolver`（介面定義在 `platform/principal`，identity 實作） | `Resolve(ctx, cookieToken) (Principal, error)`、`Touch(ctx, sessionID) (principal.Extension, error)`（有延展時回傳 cookie 應保留的時間）；供 httpx 中介層與 WebSocket gateway 使用 | 組裝根注入 platform |
 | `rt:control` 訂閱端 | `ForgetSession(sessionID)`、`ForgetAllSessions()`：清本實例的 session 快取 | 組裝根接到 `realtime.Control.Run` |
 | `identity.Bans` | `Ban(ctx, tx, ...)`、`Unban(...)`、`ListBans(...)` | moderation |
@@ -310,7 +314,7 @@ Discord OAuth 不會提供角色代碼。Discord 與快速登入帳號共用時�
    - 通知、問題回報、Discord 綁定移到目標帳號。
    - 隊伍參與歷史合併（同一隊伍保留最早加入時間、最新摘要、隊長身分）。
    - 來源帳號保留但無法再用快速登入。
-   - 目標帳號的 ID、主要／目前角色、快速登入 PIN 保留。
+   - 目標帳號的 ID、主要／目前角色、快速登入 PIN 保留；目前角色以交易內重讀的有效 session 為準，不沿用交易前 Principal 的角色快照。
 4. 目標帳號在其他裝置的登入不受影響；目前裝置的登入身分更新為合併後的狀態。
 - 公會會員資格**搬到目標帳號**，兩邊在同一公會時保留較高的職務（已確認 Q17，C39）。
 

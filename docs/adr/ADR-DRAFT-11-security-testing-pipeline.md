@@ -1,6 +1,6 @@
 # ADR-DRAFT-11：合併前資安測試分層，決定性檢查必過、AI 檢查輔助
 
-- 狀態：草稿
+- 狀態：草稿（決策第 4 點的「CI 不呼叫 Claude API」已被 [ADR-DRAFT-17](ADR-DRAFT-17-ci-claude-pr-review.md) 部分取代）
 - 日期：2026-12-02
 - 範圍：CI、全系統測試（不改業務程式碼）
 

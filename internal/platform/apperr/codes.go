@@ -2,6 +2,8 @@
 
 package apperr
 
+import "time"
+
 // 平台層錯誤碼（範圍 ACCESS、REQUEST、SYSTEM）。
 // 各模組自己的錯誤碼放在該模組的 domain/errors.go（格式由 scripts/archcheck 檢查）。
 const (
@@ -17,7 +19,8 @@ const (
 	CodeRequestBodyTooLarge     = "REQUEST_BODY_TOO_LARGE"
 	CodeRequestRateLimited      = "REQUEST_RATE_LIMITED"
 
-	CodeSystemInternalError = "SYSTEM_INTERNAL_ERROR"
+	CodeSystemInternalError    = "SYSTEM_INTERNAL_ERROR"
+	CodeSystemSessionVerifying = "SYSTEM_SESSION_VERIFYING"
 )
 
 // 平台層共用的錯誤值；訊息是給使用者看的台灣繁體中文。
@@ -35,4 +38,6 @@ var (
 	ErrRateLimited      = newErr(KindRateLimited, CodeRequestRateLimited, "請求太頻繁，請稍後再試")
 
 	ErrInternal = newErr(KindInternal, CodeSystemInternalError, "系統發生錯誤，請稍後再試")
+	// ErrSessionVerifying 表示 session 尚在重驗、結果未知，客戶端稍後重試即可，不代表已登出。
+	ErrSessionVerifying = Unavailable(CodeSystemSessionVerifying, "身分驗證尚未完成，請稍後再試").WithRetryAfter(time.Second)
 )

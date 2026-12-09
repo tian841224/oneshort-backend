@@ -14,14 +14,15 @@ oneshort-backend/
 │   ├── workflows/ci.yml           # ★ sqlc 產生碼差異、golangci-lint、archcheck、測試、build、govulncheck、gitleaks、Trivy、actionlint／zizmor
 │   ├── workflows/codeql.yml       # ★ CodeQL（go、actions）
 │   ├── workflows/deploy-demo.yml  # ★ demo 分支 → Demo 環境（migrate up、Render deploy hook、等 /readyz）
-│   ├── security-review/*.txt      # ★ 本機 /security-review 的自訂掃描與誤判過濾指示（CI 不跑 AI 審查）
+│   ├── workflows/claude-pr-review.yml # ★ PR 的 Claude 一般審查（執行 scripts/claudereview，不阻擋合併）
+│   ├── security-review/*.txt      # ★ 本機 /security-review 的自訂掃描與誤判過濾指示（CI 不跑 AI 資安審查）
 │   ├── dependabot.yml             # ★ gomod、github-actions、docker 每週更新
 │   └── pull_request_template.md   # ★
 ├── .gitleaks.toml                 # ★ gitleaks 規則與 allowlist（每條要寫理由）
 ├── .dockerignore                  # ★
 ├── .golangci.yml                  # ★ lint 設定（depguard、forbidigo 等，見 08 §5）
 ├── .env.example                   # ★ 環境變數範本：只有 APP_ENV、連線字串與機密（說明見 09 §1）
-├── Makefile                       # ★ generate / lint / test / test-integration / check / db-start…
+├── Makefile                       # ★ generate / check-generated / lint / test / test-integration / check / db-start…
 ├── go.mod / go.sum                # ★ 執行期依賴
 ├── sqlc.yaml                      # ★ 每個模組一個 sql 區塊
 ├── cmd/
@@ -83,7 +84,9 @@ oneshort-backend/
 │   ├── moderation/
 │   └── stats/
 └── scripts/
-    └── archcheck/                 # ★ 架構檢查（跨模組與 platform／kernel 邊界、跨 schema、錯誤碼、migration）
+    ├── archcheck/                 # ★ 架構檢查（跨模組與 platform／kernel 邊界、跨 schema、錯誤碼、migration）
+    ├── checkgenerate/             # 隔離產生 sqlc 程式碼，檢查差異或同步限定的 sqlcgen 目錄
+    └── claudereview/              # PR 差異送 Claude API 審查（由 claude-pr-review.yml 執行）
 ```
 
 ## 2. 子指令
@@ -128,6 +131,6 @@ oneshort-backend/
 | 查詢程式碼 | `db/queries/<模組>/*.sql` + `db/migrations` | `internal/<模組>/sqlcgen/` | `make generate` |
 | platform 元件的查詢 | `db/queries/platform/*.sql` | `internal/platform/<元件>/sqlcgen/` | `make generate` |
 
-- 產生碼一律提交進 repo，CI 會重新產生並檢查沒有差異。
+- 產生碼一律提交進 repo，CI 用 `make check-generated` 在空白暫存目錄重新產生，比較完整檔案清單與內容，涵蓋缺少、修改與多餘檔案。更新時用 `make generate`，不手動維護檔案清單。
 - 禁止手改產生碼；要改就改來源。
 - HTTP 與即時事件型別是**手寫**的，不產生（[ADR-DRAFT-12](../adr/ADR-DRAFT-12-gin-handwritten-http.md)）；以 Go 程式碼為唯一契約來源（[ADR-DRAFT-13](../adr/ADR-DRAFT-13-code-first-contract-export.md)）。

@@ -244,6 +244,20 @@ func buildNotificationCreatedEvents(items []preparedNotification, actors map[uui
 	return rtEvents
 }
 
+func (m *Module) lockNotificationSession(ctx context.Context, tx db.Tx, p principal.Principal) (principal.Principal, error) {
+	if m.sessions == nil {
+		return principal.Principal{}, apperr.ErrInternal
+	}
+	fresh, err := m.sessions.LockSession(ctx, tx, p)
+	if err != nil {
+		return principal.Principal{}, err
+	}
+	if err := canAccessOwnNotifications(fresh); err != nil {
+		return principal.Principal{}, err
+	}
+	return fresh, nil
+}
+
 // MarkNotificationRead 將屬於呼叫者的指定通知標記為已讀；已讀通知重呼叫保持原本的 read_at。
 // 找不到通知或屬於他人時回傳 ErrNotificationNotFound（404）。
 func (m *Module) MarkNotificationRead(ctx context.Context, p principal.Principal, notificationID uuid.UUID) (NotificationItem, error) {
@@ -257,7 +271,8 @@ func (m *Module) MarkNotificationRead(ctx context.Context, p principal.Principal
 	var out NotificationItem
 	err := m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
 		out = NotificationItem{}
-		if err := canAccessOwnNotifications(p); err != nil {
+		fresh, err := m.lockNotificationSession(ctx, tx, p)
+		if err != nil {
 			return err
 		}
 		q := sqlcgen.New(tx)
@@ -265,7 +280,7 @@ func (m *Module) MarkNotificationRead(ctx context.Context, p principal.Principal
 		affected, err := q.MarkNotificationRead(ctx, sqlcgen.MarkNotificationReadParams{
 			ReadAt:    &now,
 			ID:        notificationID,
-			AccountID: p.AccountID,
+			AccountID: fresh.AccountID,
 		})
 		if err != nil {
 			return fmt.Errorf("messaging.MarkNotificationRead: 更新通知已讀失敗: %w", err)
@@ -275,7 +290,7 @@ func (m *Module) MarkNotificationRead(ctx context.Context, p principal.Principal
 		}
 		row, err := q.FindNotificationByID(ctx, sqlcgen.FindNotificationByIDParams{
 			ID:        notificationID,
-			AccountID: p.AccountID,
+			AccountID: fresh.AccountID,
 		})
 		if err != nil {
 			if db.IsNoRows(err) {
@@ -312,13 +327,14 @@ func (m *Module) MarkAllNotificationsRead(ctx context.Context, p principal.Princ
 	var updated int64
 	err := m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
 		updated = 0
-		if err := canAccessOwnNotifications(p); err != nil {
+		fresh, err := m.lockNotificationSession(ctx, tx, p)
+		if err != nil {
 			return err
 		}
 		now := m.clock.Now().UTC()
 		n, err := sqlcgen.New(tx).MarkAllNotificationsRead(ctx, sqlcgen.MarkAllNotificationsReadParams{
 			ReadAt:    &now,
-			AccountID: p.AccountID,
+			AccountID: fresh.AccountID,
 		})
 		if err != nil {
 			return fmt.Errorf("messaging.MarkAllNotificationsRead: 批次更新通知已讀失敗: %w", err)
@@ -342,12 +358,13 @@ func (m *Module) DeleteNotification(ctx context.Context, p principal.Principal, 
 	}
 
 	return m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
-		if err := canAccessOwnNotifications(p); err != nil {
+		fresh, err := m.lockNotificationSession(ctx, tx, p)
+		if err != nil {
 			return err
 		}
 		n, err := sqlcgen.New(tx).DeleteNotification(ctx, sqlcgen.DeleteNotificationParams{
 			ID:        notificationID,
-			AccountID: p.AccountID,
+			AccountID: fresh.AccountID,
 		})
 		if err != nil {
 			return fmt.Errorf("messaging.DeleteNotification: 刪除通知失敗: %w", err)
@@ -373,10 +390,11 @@ func (m *Module) DeleteReadNotifications(ctx context.Context, p principal.Princi
 	}
 
 	return m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
-		if err := canAccessOwnNotifications(p); err != nil {
+		fresh, err := m.lockNotificationSession(ctx, tx, p)
+		if err != nil {
 			return err
 		}
-		if _, err := sqlcgen.New(tx).DeleteReadNotifications(ctx, p.AccountID); err != nil {
+		if _, err := sqlcgen.New(tx).DeleteReadNotifications(ctx, fresh.AccountID); err != nil {
 			return fmt.Errorf("messaging.DeleteReadNotifications: 刪除已讀通知失敗: %w", err)
 		}
 		return nil
@@ -403,7 +421,7 @@ func (m *Module) UpdatePreferences(ctx context.Context, p principal.Principal, i
 			return err
 		}
 		row, err := sqlcgen.New(tx).UpsertNotificationPreferences(ctx, sqlcgen.UpsertNotificationPreferencesParams{
-			AccountID:         p.AccountID,
+			AccountID:         fresh.AccountID,
 			PartyInvites:      in.PartyInvites,
 			ApplicationStatus: in.ApplicationStatus,
 			DiscordDm:         in.DiscordDM,
