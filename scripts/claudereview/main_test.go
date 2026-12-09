@@ -58,7 +58,7 @@ func TestRunSendsDiffWithoutToolsAndPrintsOnlyText(t *testing.T) {
 	require.Equal(t, testKey, header.Get("x-api-key"))
 	require.Equal(t, "2026-10-21", header.Get("anthropic-version"))
 	require.Equal(t, "server-side-fallback-2026-07-01", header.Get("anthropic-beta"))
-	require.Equal(t, "claude-opus-5-5", request["model"])
+	require.Equal(t, "claude-sonnet-5-5", request["model"])
 	require.Equal(t, "default", request["fallbacks"])
 	require.Equal(t, map[string]any{"effort": "high"}, request["output_config"])
 	require.NotContains(t, request, "tools")

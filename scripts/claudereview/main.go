@@ -18,7 +18,7 @@ import (
 
 const (
 	endpoint = "https://api.anthropic.com/v1/messages"
-	model    = "claude-opus-5-5"
+	model    = "claude-sonnet-5-5"
 	// maxDiffBytes 控制單次審查的費用；超過時不呼叫 API，也不截斷差異。
 	maxDiffBytes = 800_000
 	maxTokens    = 16_000
