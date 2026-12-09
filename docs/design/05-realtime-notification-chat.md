@@ -1,5 +1,5 @@
 ---
-doc_type: module
+description: 即時推播、通知與大廳聊天的設計、授權撤銷時序與業務規則；改動 realtime 或 messaging 前先讀
 covers:
   - internal/platform/realtime/
   - internal/platform/outbox/
@@ -14,31 +14,6 @@ covers:
 ---
 
 # 05 — 即時推播、通知、聊天
-
-## Responsibility
-
-即時推播、通知與聊天的設計與執行規範；詳細條目保留於下方各節。
-
-## Entrypoints
-
-入口為 WebSocket、messaging 公開方法與通知 HTTP 路由，詳見本文第 2–4 節。
-
-## Flow
-
-outbox、Redis、gateway 及聊天快速通道見第 1 節。
-
-## Shared state
-
-房間與連線版本、發送佇列及通知／聊天資料見第 2–4 節。
-
-## Invariants and gotchas
-
-撤銷與重新同步的時序、背壓及授權見第 2 節；通知與聊天交易見第 3–4 節。
-
-## Unverified
-
-文件中的規劃與檢查清單不代表遠端環境已驗證；實際執行結果與缺口記於工作紀錄及 PR。
-
 
 業務規則：見本文[附錄](#附錄通知聊天與即時更新業務規則)（通知、聊天、即時更新的對象與權限、事件收件對象；只含業務邏輯）。新管線的設計理由見 [ADR-05](../adr/ADR-DRAFT-05-simplified-realtime-pipeline.md)。
 

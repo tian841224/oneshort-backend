@@ -24,6 +24,9 @@ const (
 	maxTokens    = 16_000
 	// maxReviewRunes 讓審查內容加上註記後不超過 GitHub 留言的 65536 字元上限。
 	maxReviewRunes = 65_000
+	// maxResponseBytes 限制讀取單次 API 回應的大小，避免異常回應耗盡記憶體。
+	maxResponseBytes     = 4 << 20
+	maxErrorSnippetRunes = 200
 )
 
 const instructions = `請以台灣繁體中文審查使用者提供的 PR 差異，以 Markdown 回覆，重點：
@@ -133,10 +136,18 @@ func run(ctx context.Context, url, apiKey, diffPath, rulesPath string, out io.Wr
 	}
 	defer func() { _ = res.Body.Close() }()
 
+	raw, err := io.ReadAll(io.LimitReader(res.Body, maxResponseBytes+1))
+	if err != nil {
+		return fmt.Errorf("讀取回應：%w", err)
+	}
+	if len(raw) > maxResponseBytes {
+		return fmt.Errorf("回應超過上限 %d bytes", maxResponseBytes)
+	}
+
 	var parsed response
-	decodeErr := json.NewDecoder(res.Body).Decode(&parsed)
+	decodeErr := json.Unmarshal(raw, &parsed)
 	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("呼叫 Claude API 得到 %d：%s", res.StatusCode, parsed.Error.Message)
+		return fmt.Errorf("呼叫 Claude API 得到 %d：%s", res.StatusCode, apiErrorDetail(res.StatusCode, parsed, raw))
 	}
 	if decodeErr != nil {
 		return fmt.Errorf("解析回應：%w", decodeErr)
@@ -160,6 +171,21 @@ func run(ctx context.Context, url, apiKey, diffPath, rulesPath string, out io.Wr
 		result += "\n\n> 回覆超過長度上限，內容不完整。"
 	}
 	return write(out, result+"\n\n---\n模型："+parsed.Model+"。差異不含 sqlc 產生碼與 go.sum。")
+}
+
+func apiErrorDetail(status int, parsed response, raw []byte) string {
+	if msg := strings.TrimSpace(parsed.Error.Message); msg != "" {
+		return msg
+	}
+	snippet := strings.Join(strings.Fields(string(raw)), " ")
+	if snippet == "" {
+		return http.StatusText(status)
+	}
+	runes := []rune(snippet)
+	if len(runes) > maxErrorSnippetRunes {
+		return string(runes[:maxErrorSnippetRunes]) + "..."
+	}
+	return snippet
 }
 
 func write(out io.Writer, text string) error {

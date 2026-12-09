@@ -716,3 +716,16 @@
 - **測試結果**：realtime、apperr 單元測試與 actionlint、archcheck 通過；整合與 race 測試由 CI 驗證。
 - **前端契約**：**本次變更影響前端契約**：WebSocket 訂閱錯誤新增 `SYSTEM_SESSION_VERIFYING`（`retry_after: 1`），取代逾時情境的 `ACCESS_SESSION_REQUIRED`。
 - **下一步**：Phase 3 項目 3.1。
+
+## 2026-12-09 — 依 PR #39 審查意見調整工具、測試與文件
+
+- **分支／PR**：`fix/architecture-audit-hardening`／#39
+- **完成**：逐項核對 PR #39 兩則 Claude PR 審查留言，修正仍成立的 5 項：
+  - `scripts/checkgenerate`：僅在路徑落於 `sqlcgen` 範圍或其上層時拒絕符號連結，並於同步失敗時標明檔名與重試指令。
+  - `scripts/claudereview`：非 200 且非 JSON 回應時附帶截斷後的可讀狀態摘要（不含金鑰），並限制回應讀取大小。
+  - `realtime`：`HandleResync` 註解寫明呼叫端 `ctx` 須與服務同生命週期，並補上呼叫端取消關閉 1013 的測試。
+  - `identity`：`Validate` 測試移至 `validation_test.go` 作為單元測試。
+  - 文件清理：移除四份設計與框架文件多餘的英文樣板段落與無規範依據的 `doc_type`／frontmatter，補齊設計文件 `description` 欄位。
+- **測試結果**：單元測試、lint、archcheck 與隔離產生碼檢查通過；完整 `-race -tags integration` 由 CI 執行。
+- **前端契約**：無變動。
+- **下一步**：合併 PR #39 後進入 Phase 3 項目 3.1。

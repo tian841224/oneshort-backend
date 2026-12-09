@@ -1,14 +1,14 @@
-//go:build integration
-
 // 用途：驗證完整身分服務的必要依賴與合併接線檢查，並保留明確沒有參與者的組裝方式。
 
 package identity_test
 
 import (
+	"context"
 	"io"
 	"log/slog"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tian841224/oneshort-backend/internal/identity"
@@ -18,15 +18,22 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
+type noopBroadcaster struct{}
+
+func (noopBroadcaster) PublishSessionRevoked(context.Context, uuid.UUID) error { return nil }
+func (noopBroadcaster) PublishAccountSessionsInvalidated(context.Context, uuid.UUID) error {
+	return nil
+}
+
 func TestModuleValidation_RequiresServiceDependenciesAndWiring(t *testing.T) {
-	pool := newDB(t)
+	pool := new(db.Pool)
 	clk := testkit.NewClock()
 	deps := identity.Deps{
 		Pool:                pool,
 		Tx:                  db.NewRunner(pool, db.Hooks{}),
 		Clock:               clk,
 		Logger:              slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Sessions:            &recordingBroadcaster{},
+		Sessions:            noopBroadcaster{},
 		Outbox:              outbox.NewWriter(clk),
 		PINPepper:           "test-pin-pepper",
 		Discord:             discord.NewFake("https://app.example/auth/discord/callback"),

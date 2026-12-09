@@ -85,6 +85,20 @@ func TestRunReportsAPIErrorWithoutKey(t *testing.T) {
 	require.Empty(t, out.String())
 }
 
+func TestRunReportsNonJSONAPIErrorWithoutKey(t *testing.T) {
+	calls := 0
+	server := fakeAPI(t, http.StatusBadGateway, "<html><body>Bad Gateway</body></html>", &calls)
+	diffPath, rulesPath := inputs(t, "+x")
+
+	var out strings.Builder
+	err := run(context.Background(), server.URL, testKey, diffPath, rulesPath, &out)
+
+	require.ErrorContains(t, err, "502")
+	require.ErrorContains(t, err, "Bad Gateway")
+	require.NotContains(t, err.Error(), testKey)
+	require.Empty(t, out.String())
+}
+
 func TestRunFailsOnRefusal(t *testing.T) {
 	calls := 0
 	server := fakeAPI(t, http.StatusOK, `{"stop_reason":"refusal","content":[{"type":"text","text":"拒答前的半段"}]}`, &calls)

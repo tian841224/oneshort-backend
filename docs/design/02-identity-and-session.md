@@ -1,36 +1,11 @@
 ---
-doc_type: module
+description: 身分、session、登入、角色與訪客合併的設計與業務規則；改動 identity 模組前先讀
 covers:
   - internal/identity/
   - db/queries/identity/
 ---
 
 # 02 — 身分與 Session（identity 模組）
-
-## Responsibility
-
-身分、session、登入與角色管理的設計與執行規範；詳細條目保留於下方各節。
-
-## Entrypoints
-
-HTTP 入口與跨模組方法見本文的登入流程及公開介面表。
-
-## Flow
-
-登入、訪客合併與清理流程見本文第 4–6 節。
-
-## Shared state
-
-PostgreSQL identity schema 與 session 快取見第 2–3 節。
-
-## Invariants and gotchas
-
-交易內最新身分、單一交易與合併回滾依本文及 framework/03、04。
-
-## Unverified
-
-文件中的規劃與檢查清單不代表遠端環境已驗證；實際執行結果與缺口記於工作紀錄及 PR。
-
 
 業務規則基準：本文附錄的[帳號與登入](#附錄帳號與登入業務規則)、[遊戲角色](#附錄遊戲角色業務規則)（只含業務邏輯）。本文定義新架構與刻意變更。
 

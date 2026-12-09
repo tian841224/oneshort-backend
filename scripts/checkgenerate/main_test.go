@@ -81,25 +81,72 @@ func TestRun_WriteCreatesMissingGeneratedDirectory(t *testing.T) {
 	require.Equal(t, "package generated\n", readFiles(t, root)["internal/example/sqlcgen/db.go"])
 }
 
+func createDirLink(t *testing.T, link, target string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		script := "$ErrorActionPreference = 'Stop'; New-Item -ItemType Junction -Path '" +
+			strings.ReplaceAll(link, "'", "''") + "' -Target '" + strings.ReplaceAll(target, "'", "''") + "' | Out-Null"
+		result, err := exec.CommandContext(t.Context(), "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script).CombinedOutput()
+		require.NoError(t, err, string(result))
+		return
+	}
+	require.NoError(t, os.Symlink(target, link))
+}
+
 func TestRun_RejectsLinkedGeneratedDirectory(t *testing.T) {
 	for _, write := range []bool{false, true} {
 		t.Run(fmt.Sprintf("write=%t", write), func(t *testing.T) {
 			root := fixture(t, nil)
 			outside := t.TempDir()
 			writeFile(t, filepath.Join(outside, "db.go"), "outside data\n")
-			link := filepath.Join(root, "internal/example/sqlcgen")
-			if runtime.GOOS == "windows" {
-				script := "$ErrorActionPreference = 'Stop'; New-Item -ItemType Junction -Path '" +
-					strings.ReplaceAll(link, "'", "''") + "' -Target '" + strings.ReplaceAll(outside, "'", "''") + "' | Out-Null"
-				result, err := exec.CommandContext(t.Context(), "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script).CombinedOutput()
-				require.NoError(t, err, string(result))
-			} else {
-				require.NoError(t, os.Symlink(outside, link))
-			}
+			createDirLink(t, filepath.Join(root, "internal/example/sqlcgen"), outside)
 			var output bytes.Buffer
 			err := run(context.Background(), root, generator(t, map[string]string{"db.go": "package generated\n"}, false), write, &output)
 			require.Error(t, err)
 			require.Equal(t, map[string]string{"db.go": "outside data\n"}, readFiles(t, outside))
+		})
+	}
+}
+
+func TestRun_AllowsUnrelatedSymlinkUnderInternal(t *testing.T) {
+	for _, write := range []bool{false, true} {
+		t.Run(fmt.Sprintf("write=%t", write), func(t *testing.T) {
+			root := fixture(t, map[string]string{"db.go": "package generated\n"})
+			outsideDir := t.TempDir()
+			writeFile(t, filepath.Join(outsideDir, "sample.json"), "{}\n")
+
+			testdataDir := filepath.Join(root, "internal/example/testdata")
+			require.NoError(t, os.MkdirAll(testdataDir, 0o700))
+			createDirLink(t, filepath.Join(testdataDir, "linked-dir"), outsideDir)
+			brokenTarget := t.TempDir()
+			createDirLink(t, filepath.Join(testdataDir, "broken-link"), brokenTarget)
+			require.NoError(t, os.RemoveAll(brokenTarget))
+			if runtime.GOOS != "windows" {
+				outsideFile := filepath.Join(t.TempDir(), "file.json")
+				writeFile(t, outsideFile, "{}\n")
+				require.NoError(t, os.Symlink(outsideFile, filepath.Join(testdataDir, "linked-file.json")))
+			}
+
+			var output bytes.Buffer
+			err := run(context.Background(), root, generator(t, map[string]string{"db.go": "package generated\n"}, false), write, &output)
+			require.NoError(t, err)
+		})
+	}
+}
+
+func TestRun_RejectsLinkedAncestorOfGeneratedDirectory(t *testing.T) {
+	for _, write := range []bool{false, true} {
+		t.Run(fmt.Sprintf("write=%t", write), func(t *testing.T) {
+			root := fixture(t, nil)
+			outside := t.TempDir()
+			writeFile(t, filepath.Join(outside, "sqlcgen/db.go"), "outside data\n")
+			require.NoError(t, os.RemoveAll(filepath.Join(root, "internal/example")))
+			createDirLink(t, filepath.Join(root, "internal/example"), outside)
+
+			var output bytes.Buffer
+			err := run(context.Background(), root, generator(t, map[string]string{"db.go": "package generated\n"}, false), write, &output)
+			require.Error(t, err)
+			require.Equal(t, "outside data\n", readFiles(t, outside)["sqlcgen/db.go"])
 		})
 	}
 }

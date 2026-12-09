@@ -1,35 +1,4 @@
----
-doc_type: module
-covers:
-  - .github/security-review/
----
-
 # 框架 12 — 資安測試與合併前關卡
-
-## Responsibility
-
-資安測試與合併前關卡的設計與執行規範；詳細條目保留於下方各節。
-
-## Entrypoints
-
-CI、資安掃描與本機審查的入口見本文各層檢查說明。
-
-## Flow
-
-依決定性檢查、濫用情境測試與本機審查分層執行。
-
-## Shared state
-
-掃描設定與誤判指示由 repo 管理；GitHub 遠端規則另需核對。
-
-## Invariants and gotchas
-
-誤判排除需有具體理由；認證、授權、資訊洩漏與資源限制依本文檢查。
-
-## Unverified
-
-文件中的規劃與檢查清單不代表遠端環境已驗證；實際執行結果與缺口記於工作紀錄及 PR。
-
 
 > 狀態：規劃中（2026-12-02 記錄）。決策紀錄見 [ADR-DRAFT-11](../adr/ADR-DRAFT-11-security-testing-pipeline.md)。
 > 本文件引用的 `.github/workflows/ci.yml`、`deploy/compose*.yaml` 已由 roadmap Phase 0 建立；§9 第 1、2 步已在 0.8 導入（版本與執行方式見 §8.5），其餘依 §9 的順序導入。

@@ -4,6 +4,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -104,13 +105,13 @@ func run(ctx context.Context, root string, command []string, write bool, output 
 			}
 			if content, exists := wanted[name]; exists {
 				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-					return err
+					return fmt.Errorf("更新產生碼 %s 失敗（請重新執行 make generate 收斂）：%w", name, err)
 				}
 				if err := os.WriteFile(path, content, 0o600); err != nil {
-					return err
+					return fmt.Errorf("更新產生碼 %s 失敗（請重新執行 make generate 收斂）：%w", name, err)
 				}
 			} else if err := os.Remove(path); err != nil {
-				return err
+				return fmt.Errorf("更新產生碼 %s 失敗（請重新執行 make generate 收斂）：%w", name, err)
 			}
 		}
 		_, _ = fmt.Fprintf(output, "%s %s\n", action, name)
@@ -152,24 +153,54 @@ func copyInput(root, destination, name string) error {
 func generatedFiles(root string) (map[string][]byte, error) {
 	files := map[string][]byte{}
 	base := filepath.Join(root, "internal")
-	if _, err := os.Lstat(base); os.IsNotExist(err) {
+	baseInfo, err := os.Lstat(base)
+	if os.IsNotExist(err) {
 		return files, nil
 	}
-	err := filepath.WalkDir(base, func(path string, entry fs.DirEntry, err error) error {
+	if err != nil {
+		return nil, err
+	}
+	if baseInfo.Mode()&os.ModeSymlink != 0 {
+		return nil, fmt.Errorf("產生碼目錄與其上層不能使用符號連結：%s", base)
+	}
+	err = filepath.WalkDir(base, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
-		}
-		if entry.Type()&os.ModeSymlink != 0 {
-			return fmt.Errorf("產生碼目錄與其上層不能使用符號連結：%s", path)
-		}
-		if entry.IsDir() {
-			return nil
 		}
 		rel, err := filepath.Rel(root, path)
 		if err != nil {
 			return err
 		}
 		rel = filepath.ToSlash(rel)
+		if entry.Type()&os.ModeSymlink != 0 {
+			if isGeneratedScope(rel) {
+				return fmt.Errorf("產生碼目錄與其上層不能使用符號連結：%s", path)
+			}
+			info, statErr := os.Stat(path)
+			if os.IsNotExist(statErr) {
+				return nil
+			}
+			if statErr != nil {
+				return statErr
+			}
+			if info.IsDir() {
+				resolved, resolveErr := filepath.EvalSymlinks(path)
+				if resolveErr != nil {
+					return resolveErr
+				}
+				hasGenerated, walkErr := containsGeneratedDir(resolved)
+				if walkErr != nil {
+					return walkErr
+				}
+				if hasGenerated {
+					return fmt.Errorf("產生碼目錄與其上層不能使用符號連結：%s", path)
+				}
+			}
+			return nil
+		}
+		if entry.IsDir() {
+			return nil
+		}
 		if !strings.Contains(rel, "/sqlcgen/") || filepath.Ext(path) != ".go" {
 			return nil
 		}
@@ -180,6 +211,28 @@ func generatedFiles(root string) (map[string][]byte, error) {
 		return err
 	})
 	return files, err
+}
+
+func isGeneratedScope(rel string) bool {
+	return rel == "internal/sqlcgen" || strings.HasSuffix(rel, "/sqlcgen") || strings.Contains(rel, "/sqlcgen/")
+}
+
+var errFoundGeneratedDir = errors.New("found generated dir")
+
+func containsGeneratedDir(dir string) (bool, error) {
+	err := filepath.WalkDir(dir, func(_ string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.Name() == "sqlcgen" && (entry.IsDir() || entry.Type()&os.ModeSymlink != 0) {
+			return errFoundGeneratedDir
+		}
+		return nil
+	})
+	if errors.Is(err, errFoundGeneratedDir) {
+		return true, nil
+	}
+	return false, err
 }
 
 // outputPath 限制更新位置，並拒絕既有符號連結或 junction 導向 repo 外的路徑。

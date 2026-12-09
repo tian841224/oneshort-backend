@@ -536,3 +536,43 @@ func TestGateway_SubscribeDuringUnfinishedResyncIsRetryable(t *testing.T) {
 	require.False(t, subscribed)
 	res.result <- server.getPrincipal()
 }
+
+func TestGateway_HandleResyncCallerCancelClosesUnverifiedWith1013(t *testing.T) {
+	gw, server, client := pausedGatewayConnection(t)
+	res := &controlledResyncResolver{
+		fakeResolver: newFakeResolver(),
+		started:      make(chan context.Context, 4),
+		result:       make(chan principal.Principal),
+	}
+	gw.resolver = res
+
+	callerCtx, cancelCaller := context.WithCancel(t.Context())
+	gw.HandleResync(callerCtx)
+	select {
+	case <-res.started:
+	case <-time.After(time.Second):
+		t.Fatal("未開始重新同步驗證")
+	}
+
+	writerDone := make(chan struct{})
+	go func() {
+		defer close(writerDone)
+		gw.writeLoop(server)
+	}()
+	t.Cleanup(func() {
+		server.cancel()
+		select {
+		case <-writerDone:
+		case <-time.After(time.Second):
+			t.Error("送出迴圈未結束")
+		}
+	})
+
+	cancelCaller()
+
+	readCtx, readCancel := context.WithTimeout(t.Context(), time.Second)
+	defer readCancel()
+	_, _, err := client.Read(readCtx)
+	require.Equal(t, websocket.StatusTryAgainLater, websocket.CloseStatus(err))
+	require.Equal(t, int64(websocket.StatusTryAgainLater), server.closeCode.Load())
+}

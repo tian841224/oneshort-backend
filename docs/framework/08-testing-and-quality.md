@@ -1,37 +1,4 @@
----
-doc_type: module
-covers:
-  - Makefile
-  - scripts/checkgenerate/
-  - .github/workflows/ci.yml
----
-
 # 框架 08 — 測試與品質關卡
-
-## Responsibility
-
-測試與品質檢查的設計與執行規範；詳細條目保留於下方各節。
-
-## Entrypoints
-
-Makefile、CI 與 scripts/checkgenerate 的入口見第 5–6 節。
-
-## Flow
-
-測試分層、環境、檢查與完成條件依第 1–7 節。
-
-## Shared state
-
-測試資料庫與 Redis 隔離見第 3 節；產生碼比較不修改工作目錄。
-
-## Invariants and gotchas
-
-測試不能略過缺少的服務；產生碼比較涵蓋完整檔案集合，見第 3、6 節。
-
-## Unverified
-
-文件中的規劃與檢查清單不代表遠端環境已驗證；實際執行結果與缺口記於工作紀錄及 PR。
-
 
 ## 1. 測試金字塔
 
