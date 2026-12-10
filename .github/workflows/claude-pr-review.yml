@@ -2,7 +2,7 @@
 # 第一次是 V1；之後的推送是 V2+：只把 github-actions[bot] 留下的上一版報告交給模型驗證與追蹤，其他人的留言一律不讀。
 # 同一個 PR 有新的推送時取消進行中的審查，只審最新的 commit。審查本身不是合併必過檢查。
 # 擁有者開的 PR：每次推送先停用 auto-merge；審查報告對目前的 head commit 回報 pass 後才啟用 auto-merge，
-# 由 GitHub 在分支保護的必過檢查全部通過後合併（ADR-DRAFT-18 階段 1）。
+# 由 GitHub 在分支保護的必過檢查全部通過後合併。
 # 只審查擁有者、成員、協作者開的 PR，避免外人消耗 API 額度；fork 與 Dependabot 的 PR 也略過。
 # 第三方 action 一律固定到完整 commit SHA（後面註解標版本），由 Dependabot 更新。
 name: Claude PR Review
@@ -100,7 +100,7 @@ jobs:
 
   # 擁有者開的 PR 才可能自動合併。這個 job 檢出的是目標分支的程式碼（不是 PR 的），用它的 reviewverdict 讀報告，
   # 所以 PR 無法改動 reviewverdict 的程式；報告必須是 github-actions[bot] 留下的最新一則、而且審查的 commit 就是目前的 head（判斷邏輯與測試在 scripts/reviewverdict）。
-# 注意：這個 workflow 檔本身取自 PR 的合併結果，PR 仍然可以改它；信任邊界依賴「只自動合併擁有者開的 PR」與修正 agent 不得寫入 .github/（ADR-DRAFT-18）。
+  # 注意：這個 workflow 檔本身取自 PR 的合併結果，PR 仍然可以改它；信任邊界依賴「只自動合併擁有者開的 PR」與分支保護的必過檢查。
   automerge:
     name: 通過後啟用 auto-merge
     needs: review

@@ -149,4 +149,4 @@ make run               # 本機跑 oneshort all（需先 make migrate；0.4 起�
 4. **重跑**：開 PR 後若再推送程式碼、契約、SQL、設定或 workflow 的變更，推送前再跑一次並更新該區段；只改文件可以不重跑，但要在區段註明。CI 自動修正的推送（ADR-DRAFT-18，自動修正機制啟用後適用）不在本機執行，改以 CI 的決定性掃描（CodeQL、gosec、gitleaks、dependency review）與 Claude 審查的資安項目取代，PR 描述的區段由自動化在合併前註明這一點。
 5. **無法執行**時（例如環境沒有 `/security-review`）：不開 PR，在回報中說明原因，由使用者決定。
 
-這是唯一的 Claude security-review 關卡。CI 另有 Claude PR 審查（`.github/workflows/claude-pr-review.yml`，2026-12-09 決定；2026-12-10 改為每次推送重審並追蹤上一版報告），屬輔助意見、不作為合併必過條件，也不取代本節的本機審查。報告使用 Critical／High／Medium／Low／Suggestion 五級，與本機 review 的 P1／P2／P3 對應為：Critical、High 視為 P1，Medium 視為 P2，Low 視為 P3，Suggestion 不處理。CI 上的決定性資安檢查見 [framework/12](docs/framework/12-security-testing.md)，與本機審查都要做，不能互相取代。
+這是唯一的 Claude security-review 關卡。CI 另有 Claude PR 審查（`.github/workflows/claude-pr-review.yml`，2026-12-09 決定；2026-12-10 改為每次推送重審並追蹤上一版報告），屬輔助意見，不是 GitHub 的必過檢查，也不取代本節的本機審查；但擁有者開的 PR 的審查 verdict 決定是否啟用 auto-merge（見 ADR-DRAFT-18）。報告使用 Critical／High／Medium／Low／Suggestion 五級，與本機 review 的 P1／P2／P3 對應為：Critical、High 視為 P1，Medium 視為 P2，Low 視為 P3，Suggestion 不處理。CI 上的決定性資安檢查見 [framework/12](docs/framework/12-security-testing.md)，與本機審查都要做，不能互相取代。

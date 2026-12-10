@@ -87,7 +87,7 @@ const severityAndOutput = `嚴重等級（依序由高到低；沒有發現的�
 - **Suggestion（純建議｜不影響合併）**：
   - 非必要的設計替代方案、未來擴充提醒或微調建議
 
-輸出格式：整份回覆以 YAML frontmatter 開頭，接著是人類可讀的報告。frontmatter 欄位：
+輸出格式：報告的頁尾由程式附加（內容是模型與 effort），不要自己寫頁尾，也不要照抄上一版的頁尾。整份回覆以 YAML frontmatter 開頭，接著是人類可讀的報告。frontmatter 欄位：
 ---
 review_version: <版本，V1 為 1，之後每次加一>
 reviewed_commit: <使用者訊息給的 commit>
@@ -112,6 +112,9 @@ var reviewMarker = regexp.MustCompile(`^<!-- claude-pr-review v=([0-9]{1,6}) com
 
 // commitPattern 是 reviewed_commit 的合法格式。
 var commitPattern = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
+
+// footerSeparator 是報告頁尾前的分隔；頁尾內容是模型與 effort。
+const footerSeparator = "\n\n---\n模型："
 
 // maxPreviousBytes 限制上一版報告的大小；超過就當作沒有上一版。
 const maxPreviousBytes = 200_000
@@ -142,6 +145,10 @@ func previousReport(path string) (string, int) {
 	version, err := strconv.Atoi(m[1])
 	if err != nil {
 		return "", 0
+	}
+	// 頁尾由程式附加；不交給模型，避免它照抄而重複。
+	if i := strings.LastIndex(text, footerSeparator); i >= 0 {
+		text = text[:i]
 	}
 	return text, version
 }
@@ -284,12 +291,16 @@ func run(ctx context.Context, url, apiKey string, in reviewInput, out io.Writer)
 	if len(review) > maxReviewRunes {
 		review, truncated = review[:maxReviewRunes], true
 	}
+	// 頁尾由程式附加；模型若自己寫了，先截掉，避免重複。
 	result := string(review)
+	if i := strings.LastIndex(result, footerSeparator); i >= 0 {
+		result = result[:i]
+	}
 	if truncated {
 		result += "\n\n> 回覆超過長度上限，內容不完整。"
 	}
 	marker := fmt.Sprintf("<!-- claude-pr-review v=%d commit=%s -->\n", version, in.Commit)
-	return write(out, marker+result+"\n\n---\n模型："+parsed.Model+"｜effort："+effort)
+	return write(out, marker+result+footerSeparator+parsed.Model+"｜effort："+effort)
 }
 
 func apiErrorDetail(status int, parsed response, raw []byte) string {

@@ -301,3 +301,33 @@ func TestRunDefinesFrontmatterSchemaAndFiveLevelChecks(t *testing.T) {
 		require.Contains(t, system, want)
 	}
 }
+
+func TestRunStripsPreviousFooterAndTellsModelNotToWriteOne(t *testing.T) {
+	var request map[string]any
+	server := capture(t, &request)
+	diffPath, rulesPath := inputs(t, "+x")
+	previous := writePrevious(t, "<!-- claude-pr-review v=1 commit=1111111 -->\n---\nreview_version: 1\n---\n上一版本文\n\n---\n模型：claude-sonnet-5-5｜effort：high\n")
+
+	var out strings.Builder
+	require.NoError(t, run(context.Background(), server.URL, testKey,
+		reviewInput{DiffPath: diffPath, RulesPath: rulesPath, PreviousPath: previous, Commit: testCommit}, &out))
+
+	content := userContent(t, request)
+	require.Contains(t, content, "上一版本文")
+	require.NotContains(t, content, "effort：high")
+	require.Contains(t, request["system"], "頁尾由程式附加")
+	require.Equal(t, 1, strings.Count(out.String(), "effort：high"), out.String())
+}
+
+func TestRunDropsFooterWrittenByModel(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"model":"m","stop_reason":"end_turn","content":[{"type":"text","text":"---\nreview_version: 1\n---\n本文\n\n---\n模型：m｜effort：high"}]}`)
+	}))
+	defer server.Close()
+	diffPath, rulesPath := inputs(t, "+x")
+
+	var out strings.Builder
+	require.NoError(t, run(context.Background(), server.URL, testKey, reviewInput{DiffPath: diffPath, RulesPath: rulesPath, Commit: testCommit}, &out))
+	require.Equal(t, 1, strings.Count(out.String(), "effort：high"), out.String())
+	require.Contains(t, out.String(), "本文")
+}

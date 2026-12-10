@@ -175,7 +175,7 @@ rules:
 
 > 2026-12-02 Tian 決定：AI 資安審查只在本機（開 PR 前）用 Claude Code 執行，不使用 `anthropics/claude-code-security-review` action。
 >
-> 2026-12-09 Tian 決定：CI 直接呼叫 Claude API，在 PR 開啟、重新開啟與每次推送時做一般程式審查（2026-12-10 Tian 決定改為每次推送重審；`.github/workflows/claude-pr-review.yml` 執行 `scripts/claudereview`，使用 repo secret `ANTHROPIC_API_KEY`；訂閱附贈的 API 額度不含 Claude Code，所以不用 `claude-code-action`）。它不是合併必過關卡，也不取代本節的本機審查；只審查擁有者、成員、協作者開的 PR；fork 與 Dependabot 的 PR 不執行。repo 是公開的，審查留言中的安全性問題只寫位置，不寫攻擊方式；模型沒有任何工具，只收到差異（不含 sqlc 產生碼與 `go.sum`）、`AGENTS.md`，以及 `github-actions[bot]` 留下且第一行有版本標記的上一版審查報告，其他人的留言一律不讀；差異超過 800 KB 時不呼叫 API。殘餘風險與方案比較見 [ADR-DRAFT-17](../adr/ADR-DRAFT-17-ci-claude-pr-review.md)。
+> 2026-12-09 Tian 決定：CI 直接呼叫 Claude API，在 PR 開啟、重新開啟與每次推送時做一般程式審查（2026-12-10 Tian 決定改為每次推送重審；`.github/workflows/claude-pr-review.yml` 執行 `scripts/claudereview`，使用 repo secret `ANTHROPIC_API_KEY`；訂閱附贈的 API 額度不含 Claude Code，所以不用 `claude-code-action`）。它不是 GitHub 的必過檢查，也不取代本節的本機審查（擁有者開的 PR 的審查 verdict 決定是否啟用 auto-merge，見 [ADR-DRAFT-18](../adr/ADR-DRAFT-18-ci-auto-fix-and-merge.md)）；只審查擁有者、成員、協作者開的 PR；fork 與 Dependabot 的 PR 不執行。repo 是公開的，審查留言中的安全性問題只寫位置，不寫攻擊方式；模型沒有任何工具，只收到差異（不含 sqlc 產生碼與 `go.sum`）、`AGENTS.md`，以及 `github-actions[bot]` 留下且第一行有版本標記的上一版審查報告，其他人的留言一律不讀；差異超過 800 KB 時不呼叫 API。殘餘風險與方案比較見 [ADR-DRAFT-17](../adr/ADR-DRAFT-17-ci-claude-pr-review.md)。
 
 ### 4.1 做法
 

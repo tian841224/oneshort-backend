@@ -24,8 +24,13 @@ const (
 	verdictUnknown      = "unknown"
 )
 
-// truncatedNote 是審查腳本在回覆被截斷時附上的註記。
-const truncatedNote = "內容不完整"
+// truncatedNote 是審查腳本（scripts/claudereview）在回覆被截斷時附在報告結尾的註記開頭；
+// 只檢查報告最後幾行，避免報告本文引用這個字樣時被誤判。
+const (
+	truncatedNote = "> 回覆超過長度上限"
+	// tailLines 是檢查截斷註記的範圍：註記之後只會接頁尾（分隔線與模型那一行）。
+	tailLines = 6
+)
 
 const (
 	// reportAuthor 是唯一被信任的報告作者；他人留言即使內容完全相同也不採用。
@@ -41,6 +46,8 @@ var (
 	countsPattern = regexp.MustCompile(`^counts:\s*\{([^}]*)\}\s*(#.*)?$`)
 	// blockingLevels 是不能有 open 項目的嚴重等級。
 	blockingLevels = []string{"critical", "high", "medium"}
+	// nonBlockingLevels 是 open 也不擋合併的嚴重等級。
+	nonBlockingLevels = []string{"low", "suggestion"}
 )
 
 // result 是報告解析結果。Commit 只有版本標記合法時才有值。
@@ -127,7 +134,7 @@ func parse(text string) result {
 		return result{Verdict: verdictUnknown}
 	}
 	r := result{Verdict: verdictUnknown, Commit: m[1]}
-	if strings.Contains(text, truncatedNote) {
+	if truncated(lines) {
 		return r
 	}
 	front, ok := frontmatter(lines[1:])
@@ -167,6 +174,22 @@ func parse(text string) result {
 		}
 	}
 	return r
+}
+
+// truncated 回報報告結尾是否有截斷註記。
+func truncated(lines []string) bool {
+	seen := 0
+	for i := len(lines) - 1; i >= 0 && seen < tailLines; i-- {
+		line := strings.TrimSpace(lines[i])
+		if line == "" {
+			continue
+		}
+		seen++
+		if strings.HasPrefix(line, truncatedNote) {
+			return true
+		}
+	}
+	return false
 }
 
 // frontmatter 取出開頭兩條 --- 之間的行；開頭不是 --- 或沒有結尾時回傳 false。
@@ -215,10 +238,14 @@ func openBlocking(counts map[string]int, front []string) int {
 	for _, level := range blockingLevels {
 		fromCounts += counts[level]
 	}
-	fromFindings, severity, status := 0, "", ""
+	fromFindings, severity, status, inItem := 0, "", "", false
 	flush := func() {
+		if !inItem {
+			return
+		}
 		// 只有明確標為 fixed 或 invalid 的項目才不算 open；缺少、大小寫不符或未知的狀態都當作 open。
-		if status != "fixed" && status != "invalid" && contains(blockingLevels, strings.ToLower(severity)) {
+		// 嚴重等級只有 low、suggestion 不擋；缺少或未知的等級（含模型照抄的範本選項）一律當作擋合併。
+		if status != "fixed" && status != "invalid" && !contains(nonBlockingLevels, strings.ToLower(severity)) {
 			fromFindings++
 		}
 		severity, status = "", ""
@@ -228,6 +255,7 @@ func openBlocking(counts map[string]int, front []string) int {
 		switch {
 		case strings.HasPrefix(trimmed, "- id:"):
 			flush()
+			inItem = true
 		case strings.HasPrefix(trimmed, "severity:"):
 			severity = fieldValue(trimmed, "severity:")
 		case strings.HasPrefix(trimmed, "status:"):

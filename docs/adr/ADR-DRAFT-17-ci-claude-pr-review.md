@@ -15,7 +15,7 @@
    - 之後是 V2+：先 Phase A 驗證上一版報告的發現是否成立、Phase B 追蹤是否已修，再做 Phase C 找新問題。
    - 嚴重等級為 Critical／High／Medium／Low／Suggestion，各列具體檢查項目；報告開頭是 YAML frontmatter（`review_version`、`reviewed_commit`、`verdict`、`counts`、`findings`），`verdict` 在沒有 open 的 Critical、High、Medium 時為 `pass`。
    - 上一版報告只取 `github-actions[bot]` 留下、第一行有 `<!-- claude-pr-review v=N commit=SHA -->` 標記的最後一則留言；其他人的留言一律不讀，標記不合法時視為沒有上一版。
-2. 屬輔助意見，不是合併必過關卡，也不取代本機 `/security-review`。
+2. 屬輔助意見，不是 GitHub 的必過檢查，也不取代本機 `/security-review`；但擁有者開的 PR 的審查 verdict 決定是否啟用 auto-merge（[ADR-DRAFT-18](ADR-DRAFT-18-ci-auto-fix-and-merge.md)）。
 3. 模型沒有任何工具；只讀 `github-actions[bot]` 留下且帶合法版本標記的上一版審查報告，其他 PR 留言一律不讀。只審查擁有者、成員、協作者開的同 repo PR。
 
 ## 考慮過的方案
