@@ -51,11 +51,9 @@ type TxRunner interface {
     RunReadOnly(ctx context.Context, fn TxFunc) error
 }
 
-// 每個讀寫交易開始時、callback 之前執行；用於必須共用同一交易的橫切工作（Phase 1 的冪等登記）。
+// 每個讀寫交易開始時、callback 之前執行；用於必須共用同一交易的橫切工作（冪等登記，見 05 §8）。
 type BeginHook func(ctx context.Context, tx Tx) error
-// callback 成功後、commit 之前執行（Phase 1 的冪等結果寫入，見 05 §8）。
-type BeforeCommitHook func(ctx context.Context, tx Tx) error
-type Hooks struct { Begin []BeginHook; BeforeCommit []BeforeCommitHook }
+type Hooks struct { Begin []BeginHook; OnRetry func(sqlstate string) }
 func NewRunner(pool *pgxpool.Pool, hooks Hooks) *Runner
 
 var ErrNestedTx = errors.New("db: nested transaction is not allowed") // 在交易內再呼叫 Run 時回傳

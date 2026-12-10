@@ -46,13 +46,9 @@ type TxRunner interface {
 // 用來放必須共用同一個交易的橫切工作。
 type BeginHook func(ctx context.Context, tx Tx) error
 
-// BeforeCommitHook 在 fn 成功後、commit 之前，於同一個交易中執行（例如儲存冪等請求的結果）。
-type BeforeCommitHook func(ctx context.Context, tx Tx) error
-
 // Hooks 是每個讀寫交易都會執行的共用擴充點。
 type Hooks struct {
-	Begin        []BeginHook
-	BeforeCommit []BeforeCommitHook
+	Begin []BeginHook
 	// OnRetry 在重試前被呼叫，參數是造成重試的 SQLSTATE（用於監控指標）。
 	OnRetry func(sqlstate string)
 }
@@ -142,7 +138,7 @@ func (r *Runner) run(ctx context.Context, opts pgx.TxOptions, withHooks bool, fn
 	}
 }
 
-// once 執行一次交易：開始 → Begin hook → fn → BeforeCommit hook → commit；任一步出錯就回滾。
+// once 執行一次交易：開始 → Begin hook → fn → commit；任一步出錯就回滾。
 func (r *Runner) once(ctx context.Context, opts pgx.TxOptions, withHooks bool, fn TxFunc) (err error) {
 	ctx, cancel := context.WithTimeout(ctx, TxTimeout)
 	defer cancel()
@@ -174,13 +170,6 @@ func (r *Runner) once(ctx context.Context, opts pgx.TxOptions, withHooks bool, f
 	}
 	if err = fn(txCtx, t); err != nil {
 		return err
-	}
-	if withHooks {
-		for _, h := range r.hooks.BeforeCommit {
-			if err = h(txCtx, t); err != nil {
-				return err
-			}
-		}
 	}
 	if err = ptx.Commit(ctx); err != nil {
 		return fmt.Errorf("db: 提交交易失敗: %w", err)

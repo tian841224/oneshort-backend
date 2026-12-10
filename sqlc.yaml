@@ -62,6 +62,34 @@ sql:
             go_type:
               type: time.Time
               pointer: true
+  # platform/idempotency（platform.idempotency_keys）
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries/platform/idempotency.sql
+    gen:
+      go:
+        package: sqlcgen
+        out: internal/platform/idempotency/sqlcgen
+        sql_package: pgx/v5
+        emit_empty_slices: true
+        emit_pointers_for_null_types: true
+        # 資料庫型別對應到的 Go 型別；可為 NULL 的欄位用指標表示
+        overrides:
+          - db_type: uuid
+            go_type: github.com/google/uuid.UUID
+          - db_type: uuid
+            nullable: true
+            go_type:
+              import: github.com/google/uuid
+              type: UUID
+              pointer: true
+          - db_type: timestamptz
+            go_type: time.Time
+          - db_type: timestamptz
+            nullable: true
+            go_type:
+              type: time.Time
+              pointer: true
   # catalog 模組（catalog schema）
   - engine: postgresql
     schema: db/migrations

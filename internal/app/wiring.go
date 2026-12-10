@@ -21,6 +21,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/config"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
+	"github.com/tian841224/oneshort-backend/internal/platform/idempotency"
 	"github.com/tian841224/oneshort-backend/internal/platform/observability"
 	"github.com/tian841224/oneshort-backend/internal/platform/outbox"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
@@ -51,6 +52,8 @@ type Container struct {
 	Outbox *outbox.Writer
 	// OutboxDispatcher 在 worker leader 上持續派送與清理 outbox 事件。
 	OutboxDispatcher *outbox.Dispatcher
+	// Idempotency 讀寫 Idempotency-Key 紀錄；交易開始時的登記由 db.Hooks 的 BeginHook 負責。
+	Idempotency *idempotency.Store
 
 	Catalog   *catalog.Module
 	Identity  *identity.Module
@@ -81,7 +84,10 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 	if err != nil {
 		return nil, err
 	}
-	tx := db.NewRunner(p.Pool, db.Hooks{OnRetry: p.Metrics.ObserveTxRetry})
+	tx := db.NewRunner(p.Pool, db.Hooks{
+		Begin:   []db.BeginHook{idempotency.BeginHook(p.Clock)},
+		OnRetry: p.Metrics.ObserveTxRetry,
+	})
 	c := &Container{
 		Config:   p.Config,
 		Logger:   p.Logger,
@@ -98,6 +104,7 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		Control:          realtime.NewControl(p.Redis, p.Logger),
 		Publisher:        realtime.NewPublisher(p.Redis, p.Clock, p.Logger, p.Metrics),
 		OutboxDispatcher: outbox.NewDispatcher(p.Pool, tx, p.Redis, p.Clock, p.Logger, p.Metrics),
+		Idempotency:      idempotency.NewStore(p.Pool, p.Clock).WithLogger(p.Logger),
 	}
 	c.Outbox = outbox.NewWriter(p.Clock, outbox.WithDirectPublisher(c.Publisher))
 	c.Catalog = catalog.New(catalog.Deps{Pool: p.Pool, Tx: c.Tx, Logger: p.Logger})
@@ -171,8 +178,10 @@ func (c *Container) Jobs() []scheduler.Job {
 	identityJobs := c.Identity.Jobs()
 	messagingJobs := c.Messaging.Jobs()
 	statsJobs := c.Stats.Jobs()
-	jobs := make([]scheduler.Job, 0, len(outboxJobs)+len(identityJobs)+len(messagingJobs)+len(statsJobs))
+	idempotencyJobs := c.Idempotency.Jobs()
+	jobs := make([]scheduler.Job, 0, len(outboxJobs)+len(idempotencyJobs)+len(identityJobs)+len(messagingJobs)+len(statsJobs))
 	jobs = append(jobs, outboxJobs...)
+	jobs = append(jobs, idempotencyJobs...)
 	jobs = append(jobs, identityJobs...)
 	jobs = append(jobs, messagingJobs...)
 	jobs = append(jobs, statsJobs...)

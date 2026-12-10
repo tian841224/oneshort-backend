@@ -72,44 +72,6 @@ func TestRun_RunsBeginHooksInsideTheTransaction(t *testing.T) {
 	require.True(t, sawTx)
 }
 
-func TestRun_BeforeCommitHookWritesInTheSameTransaction(t *testing.T) {
-	pool := testkit.NewDB(t)
-	ctx := context.Background()
-	_, err := pool.Exec(ctx, `CREATE TABLE platform.tx_probe (id int CONSTRAINT tx_probe_pk PRIMARY KEY)`)
-	require.NoError(t, err)
-	r := db.NewRunner(pool, db.Hooks{BeforeCommit: []db.BeforeCommitHook{func(ctx context.Context, tx db.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO platform.tx_probe VALUES (2)`)
-		return err
-	}}})
-
-	require.NoError(t, r.Run(ctx, func(ctx context.Context, tx db.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO platform.tx_probe VALUES (1)`)
-		return err
-	}))
-	var n int
-	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM platform.tx_probe`).Scan(&n))
-	require.Equal(t, 2, n)
-}
-
-func TestRun_BeforeCommitHookErrorRollsBack(t *testing.T) {
-	pool := testkit.NewDB(t)
-	ctx := context.Background()
-	_, err := pool.Exec(ctx, `CREATE TABLE platform.tx_probe (id int CONSTRAINT tx_probe_pk PRIMARY KEY)`)
-	require.NoError(t, err)
-	boom := errors.New("boom")
-	r := db.NewRunner(pool, db.Hooks{BeforeCommit: []db.BeforeCommitHook{func(context.Context, db.Tx) error { return boom }}})
-
-	err = r.Run(ctx, func(ctx context.Context, tx db.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO platform.tx_probe VALUES (1)`)
-		return err
-	})
-
-	require.ErrorIs(t, err, boom)
-	var n int
-	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM platform.tx_probe`).Scan(&n))
-	require.Zero(t, n)
-}
-
 func TestRun_RetriesSerializationFailures(t *testing.T) {
 	pool := testkit.NewDB(t)
 	var reasons []string

@@ -44,8 +44,9 @@ type MountOptions struct {
 	Errors           ErrorWriter
 	Resolver         principal.Resolver // 把 session cookie 解析成登入者
 	Limiter          RateLimiter
-	Clock            clock.Clock // 可選；未提供時使用系統時鐘
-	TrustedProxyHops int         // 用來取得來源 IP（環境設定 HTTP.TrustedProxyHops）
+	Idempotency      IdempotencyStore // 可選；未提供時忽略 Idempotency-Key
+	Clock            clock.Clock      // 可選；未提供時使用系統時鐘
+	TrustedProxyHops int              // 用來取得來源 IP（環境設定 HTTP.TrustedProxyHops）
 }
 
 // NewEngine 回傳設定好的 Gin engine：404／405 也回 problem+json，不輸出除錯訊息。
@@ -63,7 +64,7 @@ func NewEngine(ew ErrorWriter) *gin.Engine {
 	return e
 }
 
-// Mount 把路由註冊到 group。每個路由依序解析 session、檢查權限等級、套用限流，再執行 handler，
+// Mount 把路由註冊到 group。每個路由依序解析 session、檢查權限等級、套用限流、處理冪等鍵，再執行 handler，
 // 並輸出 handler 回傳的錯誤。session 只在比對到路由後才解析，不存在的路徑與方法不查登入者。
 // 缺少解析器或限流器、權限等級或限流類別不合法時回傳錯誤（啟動失敗）。
 func Mount(group gin.IRoutes, opts MountOptions, routes []Route) error {
@@ -100,12 +101,11 @@ func Mount(group gin.IRoutes, opts MountOptions, routes []Route) error {
 			)
 			continue
 		}
-		group.Handle(rt.Method, rt.Path,
-			sessMW,
-			requireAccess(rt.Access, ew),
-			rateLimit(class, opts),
-			handle(rt.Handler, ew),
-		)
+		chain := []gin.HandlerFunc{sessMW, requireAccess(rt.Access, ew), rateLimit(class, opts)}
+		if opts.Idempotency != nil && isWriteMethod(rt.Method) {
+			chain = append(chain, idempotent(opts.Idempotency, ew))
+		}
+		group.Handle(rt.Method, rt.Path, append(chain, handle(rt.Handler, ew))...)
 	}
 	return nil
 }

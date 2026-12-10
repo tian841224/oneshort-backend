@@ -162,6 +162,98 @@ type MessagingNotificationPreference struct {
 	UpdatedAt         time.Time
 }
 
+type PartyParty struct {
+	ID                 uuid.UUID
+	Kind               string
+	Scope              string
+	GuildID            *uuid.UUID
+	Timing             string
+	ScheduledAt        *time.Time
+	Type               string
+	TargetRaidID       *uuid.UUID
+	TargetMapID        *int32
+	TargetCustomName   *string
+	Title              string
+	Note               string
+	Channel            *string
+	RequiresPassword   bool
+	PasswordCiphertext []byte
+	RequiresApproval   bool
+	AllowUnlinked      bool
+	ShowChannelOnCard  bool
+	Status             string
+	HiddenReason       *string
+	IdleStage          *string
+	LastActivityAt     time.Time
+	ActiveUntil        time.Time
+	CloseReason        *string
+	ClosedAt           *time.Time
+	Revision           int64
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+}
+
+type PartyPartyApplication struct {
+	ID              uuid.UUID
+	PartyID         uuid.UUID
+	CharacterID     uuid.UUID
+	PreferredSlotID *uuid.UUID
+	Status          string
+	CancelReason    *string
+	CreatedAt       time.Time
+	DecidedAt       *time.Time
+	DecidedBy       *uuid.UUID
+}
+
+type PartyPartyMember struct {
+	ID               uuid.UUID
+	PartyID          uuid.UUID
+	SlotID           *uuid.UUID
+	CharacterID      *uuid.UUID
+	Role             string
+	Exclusive        bool
+	PlaceholderLabel *string
+	JoinedAt         time.Time
+	LeftAt           *time.Time
+	LeaveReason      *string
+}
+
+type PartyPartyPasswordGrant struct {
+	PartyID   uuid.UUID
+	AccountID uuid.UUID
+	GrantedAt time.Time
+	ExpiresAt time.Time
+}
+
+type PartyPartySlot struct {
+	ID          uuid.UUID
+	PartyID     uuid.UUID
+	SlotOrder   int16
+	JobClassIds []int16
+	MinLevel    *int16
+	MaxLevel    *int16
+	IsRequired  bool
+	Note        string
+}
+
+type PartyPartyVisitor struct {
+	PartyID          uuid.UUID
+	CharacterID      uuid.UUID
+	PasswordVerified bool
+	EnteredAt        time.Time
+}
+
+type PlatformIdempotencyKey struct {
+	AccountID           uuid.UUID
+	IdempotencyKey      uuid.UUID
+	RequestHash         []byte
+	CreatedAt           time.Time
+	ResponseStatus      *int16
+	ResponseContentType *string
+	ResponseBody        []byte
+	CompletedAt         *time.Time
+}
+
 type PlatformJobRun struct {
 	Job          string
 	ScheduledFor time.Time

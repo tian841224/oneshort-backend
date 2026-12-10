@@ -63,6 +63,8 @@
 | 無目前角色的會員授權與偏好寫入 | `internal/identity/session.go` 的 `LockSession`、`internal/messaging/notification.go` 的 `UpdatePreferences` | 沿用呼叫端交易鎖帳號、重驗 session，以最新帳號種類經 policy 授權 |
 | 訪客合併的跨模組單一交易（2.6） | `internal/identity/guest_merge.go`、`internal/messaging/merge.go`、`db/queries/messaging/merge.sql`、`internal/app/guest_merge_integration_test.go` | 組裝期 Wire 註冊；登入交易鎖定帳號／角色後搬移通知與聊天，收養保留角色 ID，實測中途失敗與延遲約束提交失敗均完整回滾 |
 | 聊天去重約束遷移與資料保留 | `db/migrations/20261207141529_global_chat_client_id.sql`、`messaging_integration_test.go` 的 `TestChatClientIDMigration` | 往返保留訊息；既有重複鍵使升版回滾並保留原約束 |
+| 以約束表達的聚合不變量與約束測試（3.1） | `db/migrations/20261210090000_party.sql`、`party_integration_test.go` | 一格一人的可延遲 `EXCLUDE USING btree`、部分唯一索引（活動排他、一位隊長、同隊同角色）、複合外鍵 `ON DELETE SET NULL (欄位)`；逐條約束表格測試，並檢查每個連帶刪除的外鍵都有索引 |
+| 冪等鍵（`Idempotency-Key`）（3.1） | `internal/platform/idempotency/`、`internal/platform/httpx/idempotency.go`、`db/migrations/20261210070000_platform_idempotency.sql`、`internal/app/idempotency_integration_test.go` | `BeginHook` 在業務交易內登記鍵（唯一鍵保證最多執行一次），commit 後由中介層補寫回應並重放；用 `db.AfterCommit` 判斷交易是否 commit；中介層以假 store 單元測試、完整流程以真資料庫與並發請求驗證 |
 
 ## 待補（由指定的 roadmap 項目提供，完成後補進上表）
 

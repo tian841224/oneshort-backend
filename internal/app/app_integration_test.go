@@ -238,6 +238,7 @@ func TestContainer_JobsRegisterAndExecuteInScheduler(t *testing.T) {
 	require.ElementsMatch(t, []string{
 		"platform.outbox-dispatch",
 		"platform.outbox-retention",
+		"platform.idempotency-retention",
 		"identity.guest-expiry",
 		"identity.guest-purge",
 		"identity.session-purge",
