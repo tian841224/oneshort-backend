@@ -1,6 +1,6 @@
 // Command claudefix 依 Claude 審查報告修正 PR 的程式碼。它是一個工具呼叫迴圈：模型只能用四個工具
 // （列目錄、讀檔、搜尋、寫檔）操作 PR 目錄，沒有 shell、沒有網路、不能刪檔；寫檔只限允許的目錄，
-// 且不能弱化測試。驗證（build、test、lint）與推送由 workflow 在沒有金鑰的步驟執行。
+// 且不能弱化測試。驗證（gofmt、build、vet、test、archcheck）與推送由 workflow 在沒有金鑰的步驟執行。
 //
 //	go run ./scripts/claudefix <PR 目錄> <審查報告檔> <變更清單輸出檔>
 package main
