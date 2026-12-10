@@ -140,6 +140,7 @@ make run               # 本機跑 oneshort all（需先 make migrate；0.4 起�
 每一個 PR（含純文件、草稿 PR）在**建立之前**都要做一次資安審查，處理完發現後才能開 PR。
 
 1. **執行**：在 Claude Code 對目前分支執行 `/security-review`，審查範圍是本分支相對 PR 目標分支（通常是 `develop`）的全部變更。審查時一併套用 [`.github/security-review/custom-scan.txt`](docs/framework/12-security-testing.md#41-做法) 列出的 OneShort 專屬檢查（該檔建立前，以 [framework/12 §4.1](docs/framework/12-security-testing.md#41-做法) 的清單為準）。不是 Claude Code 的 agent，依同一份清單做同等審查。
+   - **可引用已通過的審查**：同一份內容（程式、契約、SQL、設定、workflow 自審查後沒有再改過）已有 workflow 的 security review（`security-reviewer`）記錄 `pass`，而且該次審查已套用上述清單時，可引用該結果作為本次審查，不必再跑 `/security-review`。引用時，PR 的 `## Security review` 區段要寫明引用的審查與對應的 commit；審查後內容有變動、沒有 `pass` 紀錄，或無法確認已套用清單時，照常執行。
 2. **處理發現**：
    - 真正的問題：先修正再開 PR；HIGH、MEDIUM 的修正要附濫用情境測試（[framework/12 §3.4](docs/framework/12-security-testing.md#34-規則)）。
    - 判定為誤判或不適用：寫下理由，不得直接略過。
