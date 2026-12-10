@@ -275,7 +275,7 @@ party 也實作 `identity.MergeParticipant` 與 `identity.GuestLifecycleHook`（
 | 列表篩選 | `kind`、`type`、`status`（不分大小寫、忽略前後空白；公開模式只收 `RECRUITING`／`ACTIVE`，`mine=true` 收四種狀態）、`time_scope=now`（即時隊伍未關閉，或預約隊伍已過開始時間且未過 `active_until`）、`target`（顯示名稱完全比對）、`job_class_id` 與 `level`（至少有一格**空位**接受；兩者都給時要同一格同時符合）。篩選值不合法一律回 400，不回空結果 |
 | 我的隊伍 | 帳號底下任一角色目前在隊中的隊伍（含隱藏），加上 72 小時內關閉、且關閉時仍在隊中的隊伍；`guild_id` 篩選隨 5.2 加入 |
 | 事件 | 建立時在同一交易寫入 `parties.changed { party_id, revision }` 到 `parties:public`（design/05 §5） |
-| 回應 | 建立回 201 與詳情；密碼驗證成功回 204。詳情的 `viewer` 是 `{is_member, is_manager, has_pending_application}`；席位的 `member` 為 `null` 表示空位，手動佔位只有 `placeholder_label` |
+| 回應 | 建立回 201 與詳情，但不含明文密碼（帶 `Idempotency-Key` 的回應會原文存進資料庫 24 小時，隊長用 `GET` 詳情查看密碼）；密碼驗證成功回 204。詳情的 `viewer` 是 `{is_member, is_manager, has_pending_application}`；席位的 `member` 為 `null` 表示空位，手動佔位只有 `placeholder_label` |
 
 ---
 

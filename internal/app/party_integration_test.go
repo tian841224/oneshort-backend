@@ -282,9 +282,14 @@ func TestPartyAPI_PasswordFlow(t *testing.T) {
 	created, _ := s.createParty(t, leader, createBody(leader.characterID, raid,
 		`"requires_password":true`, `"password":"s3cr3t"`, `"channel":"77"`), http.StatusCreated)
 
-	// 隊長看得到密碼與頻道；明文不在資料庫裡。
-	require.NotNil(t, created.Password)
-	require.Equal(t, "s3cr3t", *created.Password)
+	// 建立回應不帶明文密碼（帶冪等鍵時回應會被存進資料庫）；隊長用 GET 詳情看得到密碼，明文不在資料庫裡。
+	require.Nil(t, created.Password)
+	r0, _ := s.send(t, http.MethodGet, "/parties/"+created.ID.String(), randomIP(), leader.token, "")
+	require.Equal(t, http.StatusOK, r0.status)
+	var asLeader partyBody
+	r0.decode(t, &asLeader)
+	require.NotNil(t, asLeader.Password)
+	require.Equal(t, "s3cr3t", *asLeader.Password)
 	var cipher []byte
 	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT password_ciphertext FROM party.parties WHERE id = $1`, created.ID).Scan(&cipher))
 	require.NotContains(t, string(cipher), "s3cr3t")
@@ -601,4 +606,39 @@ func TestPartyJobs_PurgeExpiredPasswordGrants(t *testing.T) {
 	n, err = s.container.Party.PurgeExpiredPasswordGrants(t.Context(), s.clk.Now())
 	require.NoError(t, err)
 	require.Zero(t, n, "重複執行沒有東西可刪")
+}
+
+func TestPartyAPI_IdempotentCreateDoesNotStorePlaintextPassword(t *testing.T) {
+	s := newIdentityServer(t)
+	raid := s.firstRaidTargetID(t)
+	leader := s.member(t, "PTYIDEM1", 80)
+	body := createBody(leader.characterID, raid, `"requires_password":true`, `"password":"s3cr3t"`)
+	key := uuid.NewString()
+
+	post := func() (int, string) {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, s.srv.URL+"/api/v3/parties", strings.NewReader(body))
+		require.NoError(t, err)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", frontend)
+		req.Header.Set("X-Forwarded-For", randomIP())
+		req.Header.Set("Idempotency-Key", key)
+		req.AddCookie(&http.Cookie{Name: "oneshort_session", Value: leader.token})
+		resp, err := s.srv.Client().Do(req)
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		return resp.StatusCode, resp.Header.Get("Idempotent-Replayed")
+	}
+	status, _ := post()
+	require.Equal(t, http.StatusCreated, status)
+
+	// 冪等紀錄存下的回應不含明文密碼；重送時回放同一份回應。
+	var stored int
+	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT count(*) FROM platform.idempotency_keys WHERE response_body IS NOT NULL`).Scan(&stored))
+	require.Equal(t, 1, stored, "回應已經存下，下面的檢查才有意義")
+	require.NoError(t, s.pool.QueryRow(t.Context(),
+		`SELECT count(*) FROM platform.idempotency_keys WHERE position('s3cr3t' IN convert_from(response_body, 'UTF8')) > 0`).Scan(&stored))
+	require.Zero(t, stored)
+	status, replayed := post()
+	require.Equal(t, http.StatusCreated, status)
+	require.Equal(t, "true", replayed)
 }

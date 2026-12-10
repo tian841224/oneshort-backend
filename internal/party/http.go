@@ -92,6 +92,8 @@ func (m *Module) handleCreateParty(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
+	// 帶 Idempotency-Key 的回應會原文存進資料庫 24 小時，建立回應不帶明文密碼；隊長用 GET 詳情查看。
+	d.Password = nil
 	c.JSON(http.StatusCreated, toDetailResponse(d))
 	return nil
 }
