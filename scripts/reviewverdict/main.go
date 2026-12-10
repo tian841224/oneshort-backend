@@ -50,8 +50,8 @@ var (
 	nonBlockingLevels = []string{"low", "suggestion"}
 )
 
-// repeatWindow 是判斷「同一個問題一直沒解決」要看的連續報告份數。
-const repeatWindow = 3
+// repeatWindow 是判斷「同一個問題一直沒解決」要看的連續報告份數：四份報告代表同一個問題已經修正三次仍然存在。
+const repeatWindow = 4
 
 // result 是報告解析結果。Commit 只有版本標記合法時才有值；
 // Repeat 表示最近連續 repeatWindow 份報告都有同一個還開著的 Critical、High、Medium 問題。
@@ -86,7 +86,7 @@ func run(commentsPath, head string, out io.Writer) error {
 }
 
 // decide 找出 github-actions[bot] 最後一則帶版本標記的留言，判斷它對 head 是否通過，
-// 並檢查最近連續三份報告是否一直有同一個還開著的阻擋問題。
+// 並檢查最近連續四份報告（同一個問題修正三次仍未解決）是否一直有同一個還開著的阻擋問題。
 // 報告審查的 commit 不是 head、找不到報告或報告不完整時 verdict 是 unknown（也不判定重複）；輸入本身有問題時回傳錯誤。
 func decide(commentsJSON []byte, head string) (result, error) {
 	if !commitPattern.MatchString(head) {

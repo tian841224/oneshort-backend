@@ -328,7 +328,7 @@ jobs:
           echo "::add-mask::$auth"
           git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" push origin "HEAD:refs/heads/$HEAD_REF"
 
-  # 最近連續三份審查報告都有同一個還沒解決的問題時，代表前面的修正沒有解決同一個原因，停止自動修正並 @ 擁有者通知。
+  # 最近連續四份審查報告都有同一個還沒解決的問題時（同一個問題修正三次仍未解決），停止自動修正並 @ 擁有者通知。
   autofix-stuck:
     name: 連續相同問題，停止自動修正
     needs: verdict
@@ -350,7 +350,7 @@ jobs:
         run: |
           gh label create needs-human --repo "$GITHUB_REPOSITORY" --color B60205 --description "自動修正無法完成，需要人工處理" || true
           gh pr edit "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --add-label needs-human
-          gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body "@$OWNER 最近連續三份審查報告都有同一個尚未解決的問題，自動修正沒有解決同一個原因，已停止自動修正並加上 needs-human 標籤，需要你處理。"
+          gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body "@$OWNER 同一個問題已自動修正三次仍未解決（最近連續四份審查報告都有它），已停止自動修正並加上 needs-human 標籤，需要你人工處理。"
 
   # 修正失敗、驗證失敗、推送失敗，或沒有可自動修正的內容時，標示需要人工處理並停止自動化。
   # 被新的推送取消的執行不算失敗。
