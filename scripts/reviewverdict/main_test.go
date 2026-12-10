@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -163,7 +164,93 @@ func TestRunPrintsGithubOutputLines(t *testing.T) {
 
 	var out bytes.Buffer
 	require.NoError(t, run(path, "abc1234", &out))
-	require.Equal(t, "verdict=pass\n", out.String())
+	require.Equal(t, "verdict=pass\nrepeat=false\n", out.String())
+}
+
+// commitFor 回傳指定版本報告審查的 commit：每個版本各自不同，最新一版當作目前的 head。
+func commitFor(version int) string { return fmt.Sprintf("c%06d", version) }
+
+// reportAt 產生版本標記與指定發現的報告，並指定它審查的 commit。
+func reportAt(version int, commit, verdict string, findings ...string) string {
+	r := report(verdict, "{critical: 0, high: 1, medium: 0, low: 0, suggestion: 0}", findings...)
+	r = strings.Replace(r, "v=2 commit=abc1234", fmt.Sprintf("v=%d commit=%s", version, commit), 1)
+	return strings.Replace(r, "reviewed_commit: abc1234", "reviewed_commit: "+commit, 1)
+}
+
+// reportOf 產生每個版本都審查不同 commit 的報告。
+func reportOf(version int, verdict string, findings ...string) string {
+	return reportAt(version, commitFor(version), verdict, findings...)
+}
+
+func findingOn(id, severity, status, file string) string {
+	return "  - id: " + id + "\n    severity: " + severity + "\n    file: " + file + "\n    line: 1\n    status: " + status + "\n"
+}
+
+func TestDecideRepeatedProblem(t *testing.T) {
+	same := func(v int) string {
+		return reportOf(v, "needs_changes", findingOn("F1", "High", "open", "internal/a.go"))
+	}
+	cases := []struct {
+		name     string
+		comments [][]comment
+		head     string
+		repeat   bool
+	}{
+		{"連續四份報告都有同一個 open 的 High（修正三次仍未解決）", [][]comment{{botComment(same(1)), botComment(same(2)), botComment(same(3)), botComment(same(4))}}, commitFor(4), true},
+		{"只有三份報告（只修正過兩次）", [][]comment{{botComment(same(1)), botComment(same(2)), botComment(same(3))}}, commitFor(3), false},
+		{"最新一份已修好", [][]comment{{botComment(same(1)), botComment(same(2)), botComment(same(3)), botComment(reportOf(4, "pass", findingOn("F1", "High", "fixed", "internal/a.go")))}}, commitFor(4), false},
+		{"中間一份沒有這個問題", [][]comment{{botComment(same(1)), botComment(reportOf(2, "pass")), botComment(same(3)), botComment(same(4))}}, commitFor(4), false},
+		{"編號不同代表不是同一個問題", [][]comment{{botComment(same(1)), botComment(reportOf(2, "needs_changes", findingOn("F2", "High", "open", "internal/a.go"))), botComment(same(3)), botComment(same(4))}}, commitFor(4), false},
+		{"檔案不同代表不是同一個問題", [][]comment{{botComment(same(1)), botComment(same(2)), botComment(same(3)), botComment(reportOf(4, "needs_changes", findingOn("F1", "High", "open", "internal/b.go")))}}, commitFor(4), false},
+		{"只看最後四份：更早的不算", [][]comment{{botComment(same(1)), botComment(reportOf(2, "pass")), botComment(same(3)), botComment(same(4)), botComment(same(5)), botComment(same(6))}}, commitFor(6), true},
+		{"Low 與 Suggestion 不算", [][]comment{{
+			botComment(reportOf(1, "pass", findingOn("F1", "Low", "open", "a.go"))),
+			botComment(reportOf(2, "pass", findingOn("F1", "Low", "open", "a.go"))),
+			botComment(reportOf(3, "pass", findingOn("F1", "Low", "open", "a.go"))),
+			botComment(reportOf(4, "pass", findingOn("F1", "Low", "open", "a.go"))),
+		}}, commitFor(4), false},
+		{"他人留言冒充的報告不算", [][]comment{{botComment(same(1)), userComment("attacker", same(2)), botComment(same(3)), botComment(same(4))}}, commitFor(4), false},
+		{"跨頁也算連續", [][]comment{{botComment(same(1))}, {botComment(same(2))}, {botComment(same(3))}, {botComment(same(4))}}, commitFor(4), true},
+		{"四份之中有兩個問題，只要有一個重複就算", [][]comment{{
+			botComment(reportOf(1, "needs_changes", findingOn("F1", "High", "open", "a.go"), findingOn("F2", "Medium", "open", "b.go"))),
+			botComment(reportOf(2, "needs_changes", findingOn("F1", "High", "fixed", "a.go"), findingOn("F2", "Medium", "open", "b.go"))),
+			botComment(reportOf(3, "needs_changes", findingOn("F3", "High", "open", "a.go"), findingOn("F2", "Medium", "open", "b.go"))),
+			botComment(reportOf(4, "needs_changes", findingOn("F3", "High", "open", "a.go"), findingOn("F2", "Medium", "open", "b.go"))),
+		}}, commitFor(4), true},
+		{"同一個 commit 重跑多留的報告只算一次：四份報告只有三個 commit", [][]comment{{
+			botComment(reportAt(1, commitFor(1), "needs_changes", findingOn("F1", "High", "open", "internal/a.go"))),
+			botComment(reportAt(2, commitFor(2), "needs_changes", findingOn("F1", "High", "open", "internal/a.go"))),
+			botComment(reportAt(3, commitFor(3), "needs_changes", findingOn("F1", "High", "open", "internal/a.go"))),
+			botComment(reportAt(4, commitFor(3), "needs_changes", findingOn("F1", "High", "open", "internal/a.go"))),
+		}}, commitFor(3), false},
+		{"同一個 commit 重跑後仍有四個不同 commit 才算", [][]comment{{
+			botComment(reportAt(1, commitFor(1), "needs_changes", findingOn("F1", "High", "open", "internal/a.go"))),
+			botComment(reportAt(2, commitFor(2), "needs_changes", findingOn("F1", "High", "open", "internal/a.go"))),
+			botComment(reportAt(3, commitFor(2), "needs_changes", findingOn("F1", "High", "open", "internal/a.go"))),
+			botComment(reportAt(4, commitFor(3), "needs_changes", findingOn("F1", "High", "open", "internal/a.go"))),
+			botComment(reportAt(5, commitFor(4), "needs_changes", findingOn("F1", "High", "open", "internal/a.go"))),
+		}}, commitFor(4), true},
+		{"重跑的報告以最後一份為準：重跑時問題已修好就不算", [][]comment{{
+			botComment(reportAt(1, commitFor(1), "needs_changes", findingOn("F1", "High", "open", "internal/a.go"))),
+			botComment(reportAt(2, commitFor(2), "needs_changes", findingOn("F1", "High", "open", "internal/a.go"))),
+			botComment(reportAt(3, commitFor(3), "needs_changes", findingOn("F1", "High", "open", "internal/a.go"))),
+			botComment(reportAt(4, commitFor(4), "needs_changes", findingOn("F1", "High", "open", "internal/a.go"))),
+			botComment(reportAt(5, commitFor(4), "pass", findingOn("F1", "High", "fixed", "internal/a.go"))),
+		}}, commitFor(4), false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := decide(pages(t, tc.comments...), tc.head)
+			require.NoError(t, err)
+			require.Equal(t, tc.repeat, got.Repeat)
+		})
+	}
+
+	t.Run("審查的 commit 不是目前 head 時不判定為重複", func(t *testing.T) {
+		got, err := decide(pages(t, []comment{botComment(same(1)), botComment(same(2)), botComment(same(3)), botComment(same(4))}), "def5678")
+		require.NoError(t, err)
+		require.False(t, got.Repeat)
+	})
 }
 
 func TestRunReportsErrorForUnreadableFile(t *testing.T) {

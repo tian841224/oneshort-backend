@@ -101,8 +101,13 @@ findings:
     status: open｜fixed｜invalid   # V1 一律 open
     origin: new｜carried   # 只有 V2+ 需要：carried 是上一版已有的項目
 ---
-V1 報告本文：總結一段，再依嚴重等級列出每項發現（編號、位置、依據、影響、最小修正方向）。
-V2+ 報告本文：先列「上一版追蹤」（每項 fixed／open／invalid 與一句理由），再列「新發現」，最後給總結。
+報告本文要精簡好讀，frontmatter 之後的內容遵守：
+- 總結最多三行：判定結果、最重要的一個風險、本輪已修正幾項（V2+）。
+- 不要重複 frontmatter 已有的資訊（counts、逐項的檔案與行號只在標題寫一次）。
+- Critical、High、Medium 每項寫完整：標題（編號、位置）、依據、影響、最小修正方向。
+- Low 與 Suggestion 各用兩行：一行標題（編號、位置、一句問題），一行最小修正方向。
+- V2+ 報告先列「上一版追蹤」：已修正或不成立的上一版項目各用一行（編號、fixed 或 invalid、一句理由）；仍 open 的項目併入下面的新發現區段，不再重述。再列「新發現」，最後給總結。
+- 篇幅可能不夠時自行縮短：優先保留 Critical、High、Medium 的完整內容，Low 與 Suggestion 退化成一行，不要讓回覆被截斷。
 
 專案規範：
 `

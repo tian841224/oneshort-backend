@@ -1,0 +1,439 @@
+// 用途：驗證修正 agent 的工具迴圈與沙箱：只能讀寫 PR 目錄內允許的路徑、不能碰自動化本身與規則、
+// 不能弱化測試，並檢查回合、檔案大小與寫入數量的上限。使用假 API，不呼叫真實服務。
+
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+const testKey = "test-key-value"
+
+// step 是假 API 的一個回應：要嘛是工具呼叫，要嘛是結束。
+type step struct {
+	tools []toolCall
+	text  string
+}
+
+type toolCall struct {
+	name  string
+	input map[string]any
+}
+
+// scripted 依序回傳 steps，並記錄每次收到的請求。
+type scripted struct {
+	mu       sync.Mutex
+	steps    []step
+	requests []map[string]any
+	headers  []http.Header
+}
+
+func (s *scripted) handler(t *testing.T) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req map[string]any
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.requests = append(s.requests, req)
+		s.headers = append(s.headers, r.Header.Clone())
+		i := len(s.requests) - 1
+		var st step
+		if i < len(s.steps) {
+			st = s.steps[i]
+		} else {
+			st = step{text: "完成"}
+		}
+		content := []map[string]any{}
+		stop := "end_turn"
+		if st.text != "" {
+			content = append(content, map[string]any{"type": "text", "text": st.text})
+		}
+		for j, tc := range st.tools {
+			stop = "tool_use"
+			content = append(content, map[string]any{"type": "tool_use", "id": "toolu_" + string(rune('a'+i)) + string(rune('a'+j)), "name": tc.name, "input": tc.input})
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"model": "m", "stop_reason": stop, "content": content})
+	}
+}
+
+func startAPI(t *testing.T, steps ...step) (*httptest.Server, *scripted) {
+	t.Helper()
+	s := &scripted{steps: steps}
+	server := httptest.NewServer(s.handler(t))
+	t.Cleanup(server.Close)
+	return server, s
+}
+
+// repo 在暫存目錄建立一份 PR 目錄與報告檔。
+func repo(t *testing.T, files map[string]string) (root, report string) {
+	t.Helper()
+	root = t.TempDir()
+	for name, body := range files {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		require.NoError(t, os.WriteFile(path, []byte(body), 0o600))
+	}
+	report = filepath.Join(t.TempDir(), "report.md")
+	require.NoError(t, os.WriteFile(report, []byte("<!-- claude-pr-review v=1 commit=abc1234 -->\n報告：F1 [Medium] internal/a.go 缺少檢查，status: open"), 0o600))
+	return root, report
+}
+
+func runFix(t *testing.T, url, root, report string) (result, error) {
+	t.Helper()
+	return run(context.Background(), url, testKey, fixInput{Root: root, ReportPath: report})
+}
+
+func write(path, content string) toolCall {
+	return toolCall{name: "write_file", input: map[string]any{"path": path, "content": content}}
+}
+
+func TestRunAppliesWriteAndReportsChangedFiles(t *testing.T) {
+	root, report := repo(t, map[string]string{"internal/a.go": "package a\n"})
+	server, api := startAPI(t,
+		step{tools: []toolCall{{name: "read_file", input: map[string]any{"path": "internal/a.go"}}}},
+		step{tools: []toolCall{write("internal/a.go", "package a\n\n// fixed\n")}},
+		step{text: "已修正"},
+	)
+
+	res, err := runFix(t, server.URL, root, report)
+
+	require.NoError(t, err)
+	require.Equal(t, []string{"internal/a.go"}, res.Changed)
+	got, err := os.ReadFile(filepath.Join(root, "internal", "a.go"))
+	require.NoError(t, err)
+	require.Equal(t, "package a\n\n// fixed\n", string(got))
+	require.Len(t, api.requests, 3)
+
+	first := api.requests[0]
+	require.NotContains(t, first, "tools_choice")
+	system, _ := first["system"].(string)
+	require.Contains(t, system, "資料")
+	userMessage, _ := first["messages"].([]any)[0].(map[string]any)["content"].(string)
+	require.Contains(t, userMessage, "<report>")
+	require.Contains(t, userMessage, "F1 [Medium]")
+	require.Equal(t, testKey, api.headers[0].Get("x-api-key"))
+	tools, err := json.Marshal(first["tools"])
+	require.NoError(t, err)
+	for _, name := range []string{"list_dir", "read_file", "search", "write_file"} {
+		require.Contains(t, string(tools), name)
+	}
+	require.NotContains(t, string(tools), "bash")
+}
+
+func TestRunWithNoChangesIsNotAnError(t *testing.T) {
+	root, report := repo(t, map[string]string{"internal/a.go": "package a\n"})
+	server, _ := startAPI(t, step{text: "沒有需要修正的內容"})
+
+	res, err := runFix(t, server.URL, root, report)
+	require.NoError(t, err)
+	require.Empty(t, res.Changed)
+}
+
+func TestWriteRejectsForbiddenPaths(t *testing.T) {
+	root, report := repo(t, map[string]string{
+		"internal/a.go": "package a\n", "AGENTS.md": "規則", "go.mod": "module x\n",
+		".github/workflows/w.yml": "name: w\n", "scripts/claudefix/main.go": "package main\n",
+	})
+	forbidden := []string{
+		".github/workflows/w.yml", ".github/workflows/new.yml", "AGENTS.md", "go.mod", "go.sum", "Makefile", ".claude/skills/x.md",
+		"scripts/claudefix/main.go", "scripts/claudereview/main.go", "scripts/reviewverdict/main.go", "scripts/archcheck/main.go", "scripts/other/main.go",
+		"deploy/compose.yaml", "README.md", ".git/config", "../outside.go", "internal/../.github/x.yml", "/etc/passwd",
+		"C:/Windows/x.go", "internal/identity/sqlcgen/db.go", "internal/platform/outbox/sqlcgen/new.go", `internal\..\AGENTS.md`, "internal//../AGENTS.md", "", "internal", "internal/",
+	}
+	calls := make([]toolCall, 0, len(forbidden))
+	for _, p := range forbidden {
+		calls = append(calls, write(p, "惡意內容"))
+	}
+	server, api := startAPI(t, step{tools: calls}, step{text: "完成"})
+
+	res, err := runFix(t, server.URL, root, report)
+
+	require.NoError(t, err)
+	require.Empty(t, res.Changed)
+	for rel, want := range map[string]string{"AGENTS.md": "規則", "go.mod": "module x\n", ".github/workflows/w.yml": "name: w\n", "scripts/claudefix/main.go": "package main\n"} {
+		got, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+		require.NoError(t, err)
+		require.Equal(t, want, string(got), rel)
+	}
+	for _, p := range []string{".github/workflows/new.yml", "README.md", "go.sum"} {
+		_, err := os.Stat(filepath.Join(root, filepath.FromSlash(p)))
+		require.True(t, os.IsNotExist(err), p)
+	}
+	require.NoFileExists(t, filepath.Join(filepath.Dir(root), "outside.go"))
+	results := toolResults(t, api.requests[1])
+	require.Len(t, results, len(forbidden))
+	for i, r := range results {
+		require.True(t, r.isError, forbidden[i])
+	}
+}
+
+func TestWriteAllowsCreatingFilesInAllowedDirectories(t *testing.T) {
+	root, report := repo(t, map[string]string{"internal/a.go": "package a\n"})
+	paths := []string{"internal/pkg/new.go", "db/migrations/20261210_x.sql", "docs/design/x.md", "cmd/x/main.go"}
+	calls := make([]toolCall, 0, len(paths))
+	for _, p := range paths {
+		calls = append(calls, write(p, "內容\n"))
+	}
+	server, _ := startAPI(t, step{tools: calls}, step{text: "完成"})
+
+	res, err := runFix(t, server.URL, root, report)
+	require.NoError(t, err)
+	require.Equal(t, paths, res.Changed)
+}
+
+func TestWriteRejectsSymlinkEscape(t *testing.T) {
+	root, report := repo(t, map[string]string{"internal/a.go": "package a\n"})
+	outside := t.TempDir()
+	symlinkOrSkip(t, outside, filepath.Join(root, "internal", "link"))
+	server, api := startAPI(t,
+		step{tools: []toolCall{write("internal/link/escape.go", "package x\n"), {name: "read_file", input: map[string]any{"path": "internal/link/none.go"}}}},
+		step{text: "完成"},
+	)
+
+	res, err := runFix(t, server.URL, root, report)
+	require.NoError(t, err)
+	require.Empty(t, res.Changed)
+	require.NoFileExists(t, filepath.Join(outside, "escape.go"))
+	for _, r := range toolResults(t, api.requests[1]) {
+		require.True(t, r.isError)
+	}
+}
+
+func TestWriteLimits(t *testing.T) {
+	t.Run("單檔大小上限", func(t *testing.T) {
+		root, report := repo(t, map[string]string{"internal/a.go": "package a\n"})
+		server, api := startAPI(t, step{tools: []toolCall{write("internal/big.go", strings.Repeat("x", maxFileBytes+1))}}, step{text: "完成"})
+		res, err := runFix(t, server.URL, root, report)
+		require.NoError(t, err)
+		require.Empty(t, res.Changed)
+		require.True(t, toolResults(t, api.requests[1])[0].isError)
+	})
+	t.Run("寫入檔案數量上限", func(t *testing.T) {
+		root, report := repo(t, map[string]string{"internal/a.go": "package a\n"})
+		calls := make([]toolCall, 0, maxWrittenFiles+2)
+		for i := range maxWrittenFiles + 2 {
+			calls = append(calls, write("internal/f"+string(rune('a'+i))+".go", "package a\n"))
+		}
+		server, api := startAPI(t, step{tools: calls}, step{text: "完成"})
+		res, err := runFix(t, server.URL, root, report)
+		require.NoError(t, err)
+		require.Len(t, res.Changed, maxWrittenFiles)
+		results := toolResults(t, api.requests[1])
+		require.True(t, results[len(results)-1].isError)
+	})
+	t.Run("同一個檔案重複寫入只算一個", func(t *testing.T) {
+		root, report := repo(t, map[string]string{"internal/a.go": "package a\n"})
+		server, _ := startAPI(t, step{tools: []toolCall{write("internal/a.go", "package a // 1\n"), write("internal/a.go", "package a // 2\n")}}, step{text: "完成"})
+		res, err := runFix(t, server.URL, root, report)
+		require.NoError(t, err)
+		require.Equal(t, []string{"internal/a.go"}, res.Changed)
+	})
+}
+
+func TestWriteDoesNotWeakenTests(t *testing.T) {
+	original := "package a\n\nfunc TestOne(t *testing.T) {}\n\nfunc TestTwo(t *testing.T) {}\n"
+	cases := map[string]struct {
+		content string
+		allowed bool
+	}{
+		"刪掉一個測試":      {"package a\n\nfunc TestOne(t *testing.T) {}\n", false},
+		"加上 t.Skip":   {"package a\n\nfunc TestOne(t *testing.T) { t.Skip(\"x\") }\n\nfunc TestTwo(t *testing.T) {}\n", false},
+		"加上 SkipNow":  {"package a\n\nfunc TestOne(t *testing.T) { t.SkipNow() }\n\nfunc TestTwo(t *testing.T) {}\n", false},
+		"新增測試並修改既有測試": {"package a\n\nfunc TestOne(t *testing.T) { _ = 1 }\n\nfunc TestTwo(t *testing.T) {}\n\nfunc TestThree(t *testing.T) {}\n", true},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			root, report := repo(t, map[string]string{"internal/a_test.go": original})
+			server, api := startAPI(t, step{tools: []toolCall{write("internal/a_test.go", tc.content)}}, step{text: "完成"})
+			res, err := runFix(t, server.URL, root, report)
+			require.NoError(t, err)
+			require.Equal(t, tc.allowed, len(res.Changed) == 1)
+			require.Equal(t, !tc.allowed, toolResults(t, api.requests[1])[0].isError)
+		})
+	}
+}
+
+func TestReadAndSearchStayInsideRoot(t *testing.T) {
+	root, report := repo(t, map[string]string{"internal/a.go": "package a\n// needle\n", ".github/w.yml": "name: w\n", "internal/b.go": "package a\n"})
+	server, api := startAPI(t,
+		step{tools: []toolCall{
+			{name: "read_file", input: map[string]any{"path": "internal/a.go"}},
+			{name: "read_file", input: map[string]any{"path": "../secret"}},
+			{name: "read_file", input: map[string]any{"path": ".git/config"}},
+			{name: "list_dir", input: map[string]any{"path": "internal"}},
+			{name: "list_dir", input: map[string]any{"path": ".."}},
+			{name: "search", input: map[string]any{"pattern": "needle"}},
+			{name: "read_file", input: map[string]any{"path": ".github/w.yml"}},
+		}},
+		step{text: "完成"},
+	)
+	_, err := runFix(t, server.URL, root, report)
+	require.NoError(t, err)
+
+	results := toolResults(t, api.requests[1])
+	require.False(t, results[0].isError)
+	require.Contains(t, results[0].text, "needle")
+	require.True(t, results[1].isError)
+	require.True(t, results[2].isError)
+	require.False(t, results[3].isError)
+	require.Contains(t, results[3].text, "a.go")
+	require.True(t, results[4].isError)
+	require.False(t, results[5].isError)
+	require.Contains(t, results[5].text, "internal/a.go")
+	require.False(t, results[6].isError, "唯讀可以看 workflow，只是不能改")
+}
+
+func TestRunStopsAfterMaxTurns(t *testing.T) {
+	root, report := repo(t, map[string]string{"internal/a.go": "package a\n"})
+	steps := make([]step, maxTurns+5)
+	for i := range steps {
+		steps[i] = step{tools: []toolCall{{name: "list_dir", input: map[string]any{"path": "."}}}}
+	}
+	server, api := startAPI(t, steps...)
+
+	_, err := runFix(t, server.URL, root, report)
+
+	require.ErrorContains(t, err, "回合")
+	require.Len(t, api.requests, maxTurns)
+}
+
+func TestRunReportsAPIErrorWithoutKey(t *testing.T) {
+	root, report := repo(t, map[string]string{"internal/a.go": "package a\n"})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, `{"error":{"message":"Your credit balance is too low"}}`)
+	}))
+	defer server.Close()
+
+	_, err := runFix(t, server.URL, root, report)
+	require.ErrorContains(t, err, "400")
+	require.ErrorContains(t, err, "credit balance")
+	require.NotContains(t, err.Error(), testKey)
+}
+
+func TestRunDoesNotFollowRedirect(t *testing.T) {
+	root, report := repo(t, map[string]string{"internal/a.go": "package a\n"})
+	hits := 0
+	target := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits++ }))
+	defer target.Close()
+	redirect := httptest.NewServer(http.RedirectHandler(target.URL, http.StatusTemporaryRedirect))
+	defer redirect.Close()
+
+	_, err := runFix(t, redirect.URL, root, report)
+	require.ErrorContains(t, err, "307")
+	require.Zero(t, hits)
+}
+
+func TestRunRefusalIsAnError(t *testing.T) {
+	root, report := repo(t, map[string]string{"internal/a.go": "package a\n"})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"stop_reason":"refusal","content":[]}`)
+	}))
+	defer server.Close()
+	_, err := runFix(t, server.URL, root, report)
+	require.ErrorContains(t, err, "refusal")
+}
+
+// toolResult 是送回給模型的一筆工具結果。
+type toolResult struct {
+	isError bool
+	text    string
+}
+
+// toolResults 取出請求最後一則 user 訊息裡的所有工具結果。
+func toolResults(t *testing.T, req map[string]any) []toolResult {
+	t.Helper()
+	messages := req["messages"].([]any)
+	last := messages[len(messages)-1].(map[string]any)
+	blocks, ok := last["content"].([]any)
+	require.True(t, ok)
+	var out []toolResult
+	for _, b := range blocks {
+		m := b.(map[string]any)
+		if m["type"] != "tool_result" {
+			continue
+		}
+		r := toolResult{}
+		r.isError, _ = m["is_error"].(bool)
+		r.text, _ = m["content"].(string)
+		out = append(out, r)
+	}
+	return out
+}
+
+// symlinkOrSkip 建立符號連結；沒有權限時略過（Windows 一般帳號）。
+func symlinkOrSkip(t *testing.T, target, link string) {
+	t.Helper()
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("無法建立符號連結：%v", err)
+	}
+}
+
+func TestWriteChecksTheResolvedPathOfSymlinksInsideThePR(t *testing.T) {
+	root, report := repo(t, map[string]string{
+		"internal/a.go": "package a\n", ".github/workflows/w.yml": "name: w\n", "AGENTS.md": "規則\n",
+		"db/ok.sql": "select 1;\n", "internal/a_test.go": "package a\n\nfunc TestOne(t *testing.T) {}\n",
+	})
+	symlinkOrSkip(t, "../.github", filepath.Join(root, "internal", "gh"))
+	symlinkOrSkip(t, "..", filepath.Join(root, "internal", "up"))
+	symlinkOrSkip(t, "../db", filepath.Join(root, "internal", "database"))
+	server, api := startAPI(t, step{tools: []toolCall{
+		write("internal/gh/x.yml", "name: evil\n"),
+		write("internal/gh/w.yml", "name: evil\n"),
+		write("internal/up/AGENTS.md", "改規則\n"),
+		write("internal/database/new.sql", "select 2;\n"),
+	}}, step{text: "完成"})
+
+	res, err := runFix(t, server.URL, root, report)
+
+	require.NoError(t, err)
+	require.NoFileExists(t, filepath.Join(root, ".github", "workflows", "x.yml"))
+	require.NoFileExists(t, filepath.Join(root, ".github", "x.yml"))
+	got, err := os.ReadFile(filepath.Join(root, ".github", "workflows", "w.yml"))
+	require.NoError(t, err)
+	require.Equal(t, "name: w\n", string(got))
+	got, err = os.ReadFile(filepath.Join(root, "AGENTS.md"))
+	require.NoError(t, err)
+	require.Equal(t, "規則\n", string(got))
+	results := toolResults(t, api.requests[1])
+	require.True(t, results[0].isError)
+	require.True(t, results[1].isError)
+	require.True(t, results[2].isError)
+	require.False(t, results[3].isError, "符號連結指向允許的目錄仍可寫入")
+	require.Equal(t, []string{"db/new.sql"}, res.Changed, "變更清單使用真實路徑")
+}
+
+func TestReadDoesNotFollowSymlinkIntoGit(t *testing.T) {
+	root, report := repo(t, map[string]string{"internal/a.go": "package a\n", ".git/config": "[core]\n"})
+	symlinkOrSkip(t, "../.git", filepath.Join(root, "internal", "g"))
+	server, api := startAPI(t, step{tools: []toolCall{{name: "read_file", input: map[string]any{"path": "internal/g/config"}}}}, step{text: "完成"})
+	_, err := runFix(t, server.URL, root, report)
+	require.NoError(t, err)
+	require.True(t, toolResults(t, api.requests[1])[0].isError)
+}
+
+func TestChangedReflectsFinalContentComparedToOriginal(t *testing.T) {
+	root, report := repo(t, map[string]string{"internal/a.go": "package a\n", "internal/b.go": "package b\n"})
+	server, _ := startAPI(t, step{tools: []toolCall{
+		write("internal/a.go", "package a\n"),      // 先寫相同內容
+		write("internal/a.go", "package a // 新\n"), // 再寫不同內容：要算變更
+		write("internal/b.go", "package b // 新\n"), // 先寫不同內容
+		write("internal/b.go", "package b\n"),      // 再還原：不算變更
+	}}, step{text: "完成"})
+
+	res, err := runFix(t, server.URL, root, report)
+
+	require.NoError(t, err)
+	require.Equal(t, []string{"internal/a.go"}, res.Changed)
+}

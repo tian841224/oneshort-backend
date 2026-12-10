@@ -331,3 +331,16 @@ func TestRunDropsFooterWrittenByModel(t *testing.T) {
 	require.Equal(t, 1, strings.Count(out.String(), "effort：high"), out.String())
 	require.Contains(t, out.String(), "本文")
 }
+
+func TestRunAsksForCompactReportBody(t *testing.T) {
+	var request map[string]any
+	server := capture(t, &request)
+	diffPath, rulesPath := inputs(t, "+x")
+	var out strings.Builder
+	require.NoError(t, run(context.Background(), server.URL, testKey, reviewInput{DiffPath: diffPath, RulesPath: rulesPath, Commit: testCommit}, &out))
+
+	system := request["system"].(string)
+	for _, want := range []string{"總結最多三行", "已修正或不成立的上一版項目各用一行", "Low 與 Suggestion 各用兩行", "不要重複 frontmatter", "自行縮短", "優先保留 Critical、High、Medium"} {
+		require.Contains(t, system, want)
+	}
+}
