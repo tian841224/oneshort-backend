@@ -153,7 +153,8 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 	passwordKeys, err := crypto.ParseKeyring(p.Config.PartyPasswordKeys)
 	if err != nil {
 		_ = c.Close()
-		return nil, err
+		// 設定載入時已驗證過格式；這裡只可能是組裝錯誤，不回傳由金鑰設定衍生的錯誤內容。
+		return nil, errors.New("app: 無法建立隊伍密碼金鑰環，請檢查 PARTY_PASSWORD_KEYS")
 	}
 	c.Party = party.New(party.Deps{
 		Pool:             p.Pool,

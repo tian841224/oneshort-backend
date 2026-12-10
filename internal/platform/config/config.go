@@ -180,8 +180,8 @@ func (c Config) Validate() error {
 	if c.PartyPasswordKeys == "" {
 		errs = append(errs, errors.New("缺少必填環境變數 PARTY_PASSWORD_KEYS"))
 	} else if _, err := crypto.ParseKeyring(c.PartyPasswordKeys); err != nil {
-		// ParseKeyring 的錯誤訊息不含金鑰內容。
-		errs = append(errs, fmt.Errorf("PARTY_PASSWORD_KEYS 格式不正確: %w", err))
+		// 不把解析錯誤接進訊息：錯誤是由設定值衍生的，一律只回報固定的說明，避免金鑰內容經由錯誤進到 log。
+		errs = append(errs, errors.New("PARTY_PASSWORD_KEYS 格式不正確：必須是 <keyId>:<base64 的 32 位元組>，多把以逗號分隔"))
 	}
 	if c.DiscordClientID == "" {
 		errs = append(errs, errors.New("缺少必填環境變數 DISCORD_CLIENT_ID"))
