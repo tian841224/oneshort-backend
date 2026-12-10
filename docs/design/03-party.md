@@ -12,9 +12,9 @@
 | `type` | `BOSS`／`GROUP`／`TRAINING` | 決定目標參照 |
 | `requires_password`、`requires_approval`、`allow_unlinked` | bool | 加入規則；QUICK 的密碼與審核不可同時為 true |
 
-### 1.1 PartyPolicy（`internal/party/domain/policy.go`，純函式）
+### 1.1 PartyPolicy（`internal/party/policy.go`，純函式）
 
-所有「因種類而異」的規則都只能寫在這裡，app 與 handler 不得自行判斷 `kind`／`scope`／`timing`。
+所有「因種類而異」的規則都只能寫在這裡，用例與 handler 不得自行判斷 `kind`／`scope`／`timing`。是否把聚合拆成 `domain/` 子套件，於 3.2 依 [framework/03 §1.1](../framework/03-module-anatomy.md) 決定；規則本身不受影響。
 
 | 規則 | 推導 |
 |---|---|
@@ -40,14 +40,37 @@
 | 快速隊伍 | `QUICK / PUBLIC / IMMEDIATE` |
 | 訪客建立的隊伍 | 以上兩種之一，隊長是訪客帳號的角色 |
 
+### 1.3 PartyPolicy 規則矩陣
+
+欄位是 §1.2 的分類；「—」表示不適用。`PartyPolicy` 的表格測試以這張表為預期值。
+
+| 規則 | 一般公開即時 | 一般公開預約 | 公會（即時或預約） | 快速 |
+|---|---|---|---|---|
+| 開放訪客參與、訪客可建立 | 是（訪客建立時 `guild_id` 為空） | 否 | 否 | 是 |
+| 席位可設職業、等級、必填 | 是 | 是 | 是 | 否（建立與修改時清除） |
+| 加入佔用活動排他（`exclusive`） | 是 | 否 | 是（即時）／否（預約） | 是 |
+| 入隊方式 | 申請（免審核時同交易自動接受） | 同左 | 同左 | 直接加入（需審核時走申請） |
+| 有 visitor | 否 | 否 | 否 | 是 |
+| 密碼與審核同時為 true | 允許 | 允許 | 允許 | 不允許 |
+| 被踢次數上限 3 | 是 | 是 | 是 | 是（同時禁止進房） |
+| 誰能管理（審核、踢人、改設定、關閉） | 隊長 | 隊長 | 隊長、公會會長與幹部 | 隊長（房主） |
+| 誰能確認仍在 | 任何成員 | 任何成員 | 任何成員 | 只有隊長 |
+| 閒置提醒對象 | 隊長、成員、隊伍房間 | 同左 | 同左 | 只有隊長 |
+| 頻道（`channel`）可見 | 成員與管理者 | 同左 | 同左 | 成員與管理者；開放房的 visitor 進房後可見；`show_channel_on_card` 為 true 時卡片可見 |
+| 預約改即時 | — | 可（§3） | 可（§3） | — |
+| 即時改預約 | 否 | — | 否 | 否 |
+| 出現在公開列表 | 是 | 是 | 否（只出現在公會列表） | 是 |
+
+公會隊伍的 `timing` 兩種都可能：手動建立可選，配對生成固定為 `SCHEDULED`。訪客不能參與任何 `scope=GUILD` 或 `timing=SCHEDULED` 的隊伍。
+
 ## 2. 資料表（schema `party`）
 
 | 表 | 主要欄位 | 約束與說明 |
 |---|---|---|
-| `parties` | `id`, `kind`, `scope`, `guild_id`, `timing`, `scheduled_at`, `type`, `target_raid_id`, `target_map_id`, `target_custom_name`, `title`, `note`, `channel`, `requires_password`, `password_ciphertext`, `requires_approval`, `allow_unlinked`, `show_channel_on_card`, `status`, `hidden_reason`, `idle_stage`, `last_activity_at`, `active_until`, `close_reason`, `closed_at`, `generated_by_match_run_id`, `revision`, `created_at`, `updated_at` | CHECK：種類組合合法、目標欄位與 `type` 一致（三擇一）、`password_ciphertext` 與 `requires_password` 一致；不設 `recruit_until`（已確認 Q10，C35） |
-| `party_slots` | `id`, `party_id`, `slot_order`, `job_class_ids int[]`, `min_level`, `max_level`, `is_required`, `note` | `UNIQUE(party_id, slot_order) DEFERRABLE INITIALLY DEFERRED`；每隊 1–6 格 |
-| `party_members` | `id`, `party_id`, `slot_id`（歷史成員可為 NULL）, `character_id`（NULL = 手動佔位）, `role`（`LEADER`／`MEMBER`）, `exclusive`, `placeholder_label`, `joined_at`, `left_at`, `leave_reason` | 見下方索引；**不刪除，只結束** |
-| `party_applications` | `id`, `party_id`, `character_id`, `preferred_slot_id`, `status`, `cancel_reason`, `message`, `created_at`, `decided_at`, `decided_by` | `UNIQUE(party_id, character_id) WHERE status='PENDING'` |
+| `parties` | `id`, `kind`, `scope`, `guild_id`, `timing`, `scheduled_at`, `type`, `target_raid_id`, `target_map_id`, `target_custom_name`, `title`, `note`, `channel`, `requires_password`, `password_ciphertext`, `requires_approval`, `allow_unlinked`, `show_channel_on_card`, `status`, `hidden_reason`, `idle_stage`, `last_activity_at`, `active_until`, `close_reason`, `closed_at`, `revision`, `created_at`, `updated_at` | CHECK：種類組合合法、目標欄位與 `type` 一致（三擇一）、`password_ciphertext` 與 `requires_password` 一致、狀態與 `hidden_reason`／`idle_stage`／`close_reason` 一致；不設 `recruit_until`（已確認 Q10，C35）。配對生成隊伍的 `generated_by_match_run_id` 與其外鍵於 5.6 補上，`guild_id` 外鍵於 5.1 補上 |
+| `party_slots` | `id`, `party_id`, `slot_order`, `job_class_ids smallint[]`（職業 OR 條件，空陣列代表不限）, `min_level`, `max_level`, `is_required`, `note` | `UNIQUE(party_id, slot_order) DEFERRABLE INITIALLY DEFERRED`；`slot_order` 1–6（每隊最多 6 格）；`UNIQUE(id, party_id)` 讓成員與申請的複合外鍵保證席位屬於同一支隊伍 |
+| `party_members` | `id`, `party_id`, `slot_id`（歷史成員可為 NULL）, `character_id`（NULL = 手動佔位）, `role`（`LEADER`／`MEMBER`）, `exclusive`, `placeholder_label`（1–20 字元，只有手動佔位有）, `joined_at`, `left_at`, `leave_reason` | 見下方索引；**不刪除，只結束**；手動佔位不佔用活動排他、隊長必須是真實角色、在隊的成員一定有席位 |
+| `party_applications` | `id`, `party_id`, `character_id`, `preferred_slot_id`, `status`, `cancel_reason`, `message`, `created_at`, `decided_at`, `decided_by`（審核者的 `character_id`，系統自動接受或取消時為 NULL；外鍵 `ON DELETE SET NULL`） | `UNIQUE(party_id, character_id) WHERE status='PENDING'`；沒有申請訊息欄位（文件未定義申請訊息的規則）；`cancel_reason`：`APPLICANT`、`ACCEPTED_ELSEWHERE`、`NO_COMPATIBLE_SLOT`、`PARTY_CLOSED`、`REMOVED_BY_EDIT`、`GUILD_LEFT`、`GUEST_EXPIRED`，只有 `CANCELLED` 才有 |
 | `party_visitors` | `party_id`, `character_id`, `password_verified`, `entered_at` | 只用於 QUICK；`PRIMARY KEY(party_id, character_id)` |
 | `party_password_grants` | `party_id`, `account_id`, `granted_at`, `expires_at` | 密碼驗證成功後的短效檢視授權（見 §9）；`PRIMARY KEY(party_id, account_id)`；`account_id` → `identity.accounts(id)` `ON DELETE CASCADE` |
 
@@ -59,8 +82,10 @@
 | 同隊角色唯一 | `UNIQUE(party_id, character_id) WHERE left_at IS NULL AND character_id IS NOT NULL` | 同一角色不能佔兩格 |
 | **活動排他** | `UNIQUE(character_id) WHERE left_at IS NULL AND exclusive` | 一個角色同時只能在一個即時隊伍（一般或快速）；違反時回 409 `PARTY_ACTIVITY_CONFLICT` |
 | 每隊一位隊長 | `UNIQUE(party_id) WHERE role='LEADER' AND left_at IS NULL` | |
-| 列表查詢 | `(scope, status, timing, type, created_at DESC)`、`(guild_id, status)` | 公開列表與公會列表 |
-| 閒置掃描 | `(status, last_activity_at) WHERE status IN ('RECRUITING','ACTIVE','HIDDEN')` | worker |
+| 列表查詢 | `(scope, status, timing, type, created_at DESC)`、`(guild_id, status)` | 公開列表與公會列表；隨 3.2、5.2 的查詢與 `EXPLAIN` 一起加入 |
+| 閒置掃描 | `(status, last_activity_at) WHERE status IN ('RECRUITING','ACTIVE','HIDDEN')` | worker；隨 3.8 的掃描查詢加入 |
+| 角色外鍵 | `party_members(character_id)`、`party_applications(character_id)`、`party_visitors(character_id)`、`party_password_grants(account_id)`、`party_applications(decided_by) WHERE decided_by IS NOT NULL` | `ON DELETE CASCADE`／`SET NULL` 外鍵與參與歷史查詢（framework/04 §3） |
+| 席位唯一 | `UNIQUE(party_id, slot_order)` 為可延遲約束；`EXCLUDE USING btree (slot_id WITH =)` | 一格一人的排除約束必須指定 `USING btree`，因為不使用 GiST 擴充 |
 
 外鍵與刪除行為：
 - `party_members.character_id`、`party_applications.character_id`、`party_visitors.character_id` → `identity.characters(id)` `ON DELETE CASCADE`（只有訪客清除會真的刪角色；會員角色是軟刪除）。
@@ -86,7 +111,7 @@
 ```
 
 - `status` 由 domain 在每次變更後以單一函式 `recomputeStatus()` 重算；HIDDEN 與 CLOSED 不會因人數變化而重新公開。
-- `close_reason`：`LEADER_CLOSED`、`IDLE_TIMEOUT`、`EXPIRED`、`LEADER_EXPIRED`（訪客隊長過期）、`ADMIN`、`GUILD_DISBANDED`、`EMPTY`（隊長離開後沒有其他成員可以接任：公會踢人、訪客合併時的活動衝突）。
+- `close_reason`：`LEADER_CLOSED`、`IDLE_TIMEOUT`、`LEADER_EXPIRED`（訪客隊長過期）、`ADMIN`、`GUILD_DISBANDED`、`EMPTY`（隊長離開後沒有其他成員可以接任：公會踢人、訪客合併時的活動衝突）。
 - `leave_reason`：`LEFT`、`KICKED`、`GUEST_EXPIRED`、`GUILD_LEFT`、`PARTY_CLOSED`、`MERGE_CONFLICT`、`REMOVED_BY_EDIT`。
 - 隊伍關閉時，所有仍在的成員一起寫入 `left_at` 與 `leave_reason=PARTY_CLOSED`，排他自動解除；待審申請改為 CANCELLED。
 - **`active_until`**（已確認 Q10）：建立時 = 開始時間（即時隊伍 = 建立時間）+ 24 小時，可用 PATCH 調整。只用於列表的「進行中／即將開始」篩選，**不會**因到期而關閉隊伍。
@@ -118,7 +143,36 @@
 - 被踢次數 = 該帳號所有角色在本隊 `leave_reason=KICKED` 的成員紀錄數（成員紀錄只結束、不刪除，所以不需要新的欄位或表）。訪客清除 cookie 換新身分可以繞過，這是拋棄式訪客的固有限制。
 - 「關閉席位」= 刪除空席位，人數上限由剩下的席位數推導。
 
-## 4. 用例清單（`internal/party/app`，一個用例一個檔案）
+### 3.2 離隊與關閉原因對照：事件與收件者
+
+通知類型與偏好見 [design/05 §3](05-realtime-notification-chat.md#3-通知)。離隊與關閉的同一交易都要寫 `parties.changed`（PUBLIC 送 `parties:public`、GUILD 送 `guild:{id}`），並撤銷離開者的 `party:{id}`、`party:{id}:chat` 訂閱。以下只列各原因特有的事件與通知；標「待確認」的格子是文件尚未定義的行為，實作該用例前先問使用者。
+
+**`leave_reason`**
+
+| 原因 | 事件（房間） | 個人通知 | 備註 |
+|---|---|---|---|
+| `LEFT` | `party.member_left`（隊伍房間） | 隊長：`party.member_left` | QUICK 離隊後回到 visitor |
+| `KICKED` | `party.member_left`（隊伍房間） | 隊長：`party.member_left`；被踢者：`party.member_kicked` | 被踢次數寫入成員紀錄，不另存 |
+| `GUEST_EXPIRED` | `party.member_left`（隊伍房間） | 隊長：`party.member_left`（訪客本人沒有通知） | 訪客隊長走 `LEADER_EXPIRED` 關閉，不走這裡 |
+| `GUILD_LEFT` | `party.member_left`（隊伍房間） | 隊長：`party.member_left`；移出者：公會模組送 `guild.member_left`，party 不另送 | 隊長被移出時由席位順序最前者接任；接任的事件與通知待確認 |
+| `PARTY_CLOSED` | 不送 `party.member_left`，只送 `party.closed` | 見下表 | 所有仍在的成員同交易寫入 |
+| `MERGE_CONFLICT` | `party.member_left`（隊伍房間） | 隊長：`party.member_left`；被移出的使用者：待確認 | 結果也經登入回應的警告回報（附錄 §11） |
+| `REMOVED_BY_EDIT` | `party.member_left`（隊伍房間） | 隊長：`party.member_left`；被移出者：待確認 | 整隊編輯時一次處理，每人各一次事件 |
+
+**`close_reason`**（皆送 `party.closed`，`data.close_reason` 帶原因；同交易取消待審申請並對申請人送 `party.application_auto_cancelled`）
+
+| 原因 | 事件（房間） | 個人通知收件者 | 備註 |
+|---|---|---|---|
+| `LEADER_CLOSED` | `party.closed`（隊伍房間） | 隊長以外的成員 | 隊長是操作者，不通知自己 |
+| `IDLE_TIMEOUT` | `party.closed`（隊伍房間） | 隊長與成員；QUICK 只有隊長 | 閒置提醒本身見 `party.idle_warning` |
+| `LEADER_EXPIRED` | `party.closed`（隊伍房間） | 其餘成員；訪客隊長本人沒有通知 | 訪客過期或找不到房主 |
+| `ADMIN` | `party.closed`（隊伍房間） | 隊長與成員 | 管理員強制關閉 |
+| `GUILD_DISBANDED` | `party.closed`（隊伍房間） | 隊長與成員 | 公會模組同時送 `guild.disbanded` |
+| `EMPTY` | `party.closed`（隊伍房間） | 其餘仍受影響的成員（若有）；沒有成員時不送 | 隊長離開後沒有可接任者 |
+
+`close_reason` 沒有 `EXPIRED`：`active_until` 只用於列表篩選，不會關閉隊伍（§3）。
+
+## 4. 用例清單（`internal/party`，依功能群組分檔）
 
 **上鎖順序（所有寫入用例共用）**，依 [01 §6](01-system-architecture.md#6-全域鎖順序防死鎖的唯一規則)：
 
@@ -182,7 +236,7 @@ party 也實作 `identity.MergeParticipant` 與 `identity.GuestLifecycleHook`（
 
 不再需要 ledger、快照版本表或 trigger。
 
-## 8. 排程工作（`internal/party/jobs`）
+## 8. 排程工作（`internal/party/jobs.go`）
 
 | 工作 | 頻率 | 內容 |
 |---|---|---|
@@ -364,7 +418,7 @@ CLOSED                       唯讀，不能修改、不能重新顯示
 - 訪客以暱稱（最多 20 字）、職業、等級作為顯示資料；身分有效 24 小時，不續期，過期後重新建立會得到新身分。
 - 訪客可以：建立隊伍並擔任隊長、申請或加入隊伍（訪客與登入者互相申請對方的隊伍都可以）、以隊長身分做所有管理（審核、踢人、關閉、確認仍在、修改不涉及排程的設定）、在參與的隊伍聊天。
 - 訪客同樣受活動排他限制；審核制隊伍的待審申請不佔用，接受時才佔用。
-- 訪客的通知只即時推送，不保存。
+- 訪客的通知與會員一樣存 PostgreSQL（見 [design/05 §3](05-realtime-notification-chat.md#3-通知)），隨訪客帳號清除一起刪除。
 - **登入後認領**：訪客登入後，把訪客名下的隊伍身分改成登入帳號：
   - 訪客是隊長 → 隊長改為登入角色。
   - 訪客是成員 → 席位改為登入角色；角色不符合席位條件時**不移出**，只回報警告。

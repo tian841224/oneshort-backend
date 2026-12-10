@@ -174,11 +174,14 @@ type Error struct {
 - 範圍：`(account_id, key)`，並記錄 method、路徑（含 query）、body 雜湊。
 - 流程：
   1. 中介層查 `platform.idempotency_keys`：已完成且雜湊相同 → 重放儲存的狀態碼與 body；雜湊不同 → 409 `IDEMPOTENCY_KEY_MISMATCH`；沒有紀錄 → 往下執行。
-  2. 用例的 `tx.Run` 偵測 ctx 內有冪等鍵 → 在**同一交易**插入紀錄（`BeginHook`）；唯一性衝突代表另一個相同請求正在執行或已完成 → 中止，回 409 `REQUEST_IN_PROGRESS`（客戶端稍後重試會拿到重放結果）。這保證最多執行一次。
-  3. **結果在同一交易內寫入**：用例的回傳值在 commit 之前序列化存進同一筆紀錄（`platform/db` 的 commit 前鉤子，由 `platform/idempotency` 註冊；用例本身不感知冪等）。commit 成功即代表「已完成且可重放」，重放時 handler 以存下的回傳值重新產生同樣的回應。因此不存在「業務已 commit、紀錄卻停在處理中」的狀態：程序在任何時間點當掉，重試不是拿到重放結果，就是整個交易沒發生、可以安全重做。
-  - 用例回傳業務錯誤時交易 rollback、紀錄一起消失，重試會重新執行（錯誤不快取）。
-- 保留 24 小時（排程清除）。重放不還原 `Set-Cookie`。
-- 限制：一個帶冪等鍵的請求只能有一個寫入交易（本來就是「一個用例一個交易」）。
+  2. 用例的 `tx.Run` 偵測 ctx 內有冪等鍵 → 在**同一交易**插入紀錄（`BeginHook`，只存帳號、鍵與請求雜湊）；插入遇到唯一鍵衝突（另一個相同請求正在執行或剛完成）→ 中止，回 409 `REQUEST_IN_PROGRESS`（客戶端稍後重試會拿到重放結果）。這保證最多執行一次；用例本身不感知冪等。
+  3. **回應在 commit 之後存**：handler 結束後，若這次請求的交易確實 commit（`db.AfterCommit` 標記），中介層以單一 `UPDATE` 把狀態碼、`Content-Type` 與 body 存進同一筆紀錄；之後的重送在步驟 1 直接重放。回應超過 1 MiB 時不存（記 warn log），該紀錄維持「處理中」。
+  - 用例回傳錯誤時交易 rollback、紀錄一起消失，重試會重新執行（錯誤不快取）。
+  - 已知時間窗：commit 之後、回應存入之前程序當掉，或回應超過上限時，該鍵的重送會回 409 `REQUEST_IN_PROGRESS`，直到 24 小時後清除；業務**不會**重複執行。使用者可用新的鍵重送，或先查詢資源現況。
+- 錯誤碼：鍵不是 UUID → 400 `IDEMPOTENCY_KEY_INVALID`；同鍵不同請求 → 409 `IDEMPOTENCY_KEY_MISMATCH`；處理中或無法重放 → 409 `REQUEST_IN_PROGRESS`。
+- 請求雜湊 = SHA-256（方法、路徑與 query、body）。重放的回應加 `Idempotent-Replayed: true`，不還原 `Set-Cookie`；重放仍會經過限流。
+- 保留 24 小時（`platform.idempotency-retention` 每小時分批清除）。
+- 限制：一個帶冪等鍵的請求只能有一個寫入交易（本來就是「一個用例一個交易」）；同一請求內第二次 `tx.Run` 會遇到自己插入的紀錄而回 409。沒有 session 的路由與 GET／HEAD 忽略 `Idempotency-Key`。
 
 ## 9. 回應標頭
 

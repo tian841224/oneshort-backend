@@ -68,6 +68,8 @@
 | 帳號合併採用最新 session 角色 | `internal/identity/merge.go`、`merge_session_integration_test.go` | Principal 與資料庫目前角色不同時，以原交易內重讀結果建立新 session |
 | 產生碼完整性與工作目錄保留 | `scripts/checkgenerate/main.go`、`main_test.go`、`Makefile` | 空白暫存產生後比對完整檔案集合；check 唯讀，write 限定 `sqlcgen` Go 檔且產生失敗不更新 |
 | 排隊私密事件撤銷與恢復期間訊息接收 | `internal/platform/realtime/delivery_test.go`、`resync_test.go`、`resync_integration_test.go` | 真 WebSocket 驗證撤銷、取消及重新訂閱不能送出舊事件；受控 resolver 與真 Redis 驗證恢復期間仍能接收事件及 session 撤銷 |
+| 以約束表達的聚合不變量與約束測試（3.1） | `db/migrations/20261210090000_party.sql`、`party_integration_test.go` | 一格一人的可延遲 `EXCLUDE USING btree`、部分唯一索引（活動排他、一位隊長、同隊同角色）、複合外鍵 `ON DELETE SET NULL (欄位)`；逐條約束表格測試，並檢查每個連帶刪除的外鍵都有索引 |
+| 冪等鍵（`Idempotency-Key`）（3.1） | `internal/platform/idempotency/`、`internal/platform/httpx/idempotency.go`、`db/migrations/20261210070000_platform_idempotency.sql`、`internal/app/idempotency_integration_test.go` | `BeginHook` 在業務交易內登記鍵（唯一鍵保證最多執行一次），commit 後由中介層補寫回應並重放；用 `db.AfterCommit` 判斷交易是否 commit；中介層以假 store 單元測試、完整流程以真資料庫與並發請求驗證 |
 
 ## 待補（由指定的 roadmap 項目提供，完成後補進上表）
 

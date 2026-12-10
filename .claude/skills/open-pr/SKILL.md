@@ -23,7 +23,8 @@ description: 在 OneShort Server repo 開 PR、或推送新的變更到已開著
    - 誤判或不適用：寫下理由，不得直接略過。
    - 牽涉業務規則或安全取捨、無法自行判斷：**停下來問使用者**，不推送、不開 PR。
 4. 環境沒有 `/security-review`：不開 PR，回報原因，由使用者決定。不是 Claude Code 的 agent 依同一份清單做同等審查。
-5. PR 開著時再推送程式碼、契約、SQL、設定或 workflow 變更，推送前要重跑並更新 `## Security review` 區段；只改文件可以不重跑，但要在區段註明。
+5. 同一份內容（審查後程式、契約、SQL、設定、workflow 沒有再改過）已有 workflow 的 security review（`security-reviewer`）`pass` 紀錄，且該次審查已套用上述清單時，可引用該結果，不必再跑 `/security-review`；`## Security review` 區段寫明引用的審查與 commit。內容有變動、沒有 `pass` 紀錄或無法確認已套用清單時照常執行（`AGENTS.md` §10）。
+6. PR 開著時再推送程式碼、契約、SQL、設定或 workflow 變更，推送前要重跑並更新 `## Security review` 區段；只改文件可以不重跑，但要在區段註明。
 
 ## 3. 推送
 

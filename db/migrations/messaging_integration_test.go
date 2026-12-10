@@ -134,6 +134,9 @@ func TestMessagingSchema_ChatClientIDIsGlobal(t *testing.T) {
 	require.True(t, db.IsUniqueViolation(err, "chat_messages_client_msg_uq"), "實際錯誤：%v", err)
 }
 
+// chatClientIDPreviousVersion 是全域聊天識別碼 migration（20261207141529）之前的版本。
+const chatClientIDPreviousVersion = 20261207113000
+
 func TestChatClientIDMigration(t *testing.T) {
 	for _, duplicate := range []bool{false, true} {
 		t.Run(map[bool]string{false: "往返保留訊息", true: "重複鍵原子失敗"}[duplicate], func(t *testing.T) {
@@ -142,7 +145,7 @@ func TestChatClientIDMigration(t *testing.T) {
 			migrator, err := db.NewMigrator(pool)
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, migrator.Close()) })
-			require.NoError(t, migrator.Down(ctx))
+			require.NoError(t, migrator.DownTo(ctx, chatClientIDPreviousVersion))
 			previous, err := migrator.CurrentVersion(ctx)
 			require.NoError(t, err)
 			key := newID()
@@ -174,7 +177,7 @@ func TestChatClientIDMigration(t *testing.T) {
 				require.NoError(t, err)
 				_, err = pool.Exec(ctx, `UPDATE messaging.chat_messages SET sender_character_id = $1 WHERE client_msg_id = $2`, sender, key)
 				require.NoError(t, err)
-				require.NoError(t, migrator.Down(ctx))
+				require.NoError(t, migrator.DownTo(ctx, chatClientIDPreviousVersion))
 				require.NoError(t, migrator.Up(ctx))
 			}
 			var count int

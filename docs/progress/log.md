@@ -729,3 +729,23 @@
 - **測試結果**：單元測試、lint、archcheck 與隔離產生碼檢查通過；完整 `-race -tags integration` 由 CI 執行。
 - **前端契約**：無變動。
 - **下一步**：合併 PR #39 後進入 Phase 3 項目 3.1。
+
+## 2026-12-10 — 3.1 party schema 與冪等
+
+- **分支／PR**：`feat/3.1-party-schema-idempotency` → `develop`（尚未 commit、推送或開 PR）。
+- **完成**：
+  - 設計修正（開工前檢查發現）：冪等原設計的 `BeforeCommitHook` 拿不到用例回傳值，且與「重放儲存的回應」矛盾。改成 `BeginHook` 在業務交易內登記 `(account_id, key, 請求雜湊)`，唯一鍵保證最多執行一次；回應在 commit 之後由中介層補寫並重放。framework/04、05 同步改寫，並移除沒有呼叫端的 `db.BeforeCommitHook`。
+  - `db/migrations/20261210090000_party.sql`：`party` schema 的 `parties`、`party_slots`、`party_members`、`party_applications`、`party_visitors`、`party_password_grants`。一格一人是可延遲的 `EXCLUDE USING btree`，活動排他、每隊一位隊長、同隊同角色、待審申請唯一都是部分唯一索引；成員與申請的席位以複合外鍵限制屬於同一支隊伍；所有連帶刪除的外鍵都有索引。`party_integration_test.go` 逐條驗證約束、可延遲行為與外鍵連帶刪除。
+  - `db/migrations/20261210070000_platform_idempotency.sql`、`internal/platform/idempotency`（`BeginHook`、`Store`、`platform.idempotency-retention` 每小時清除）、`internal/platform/httpx/idempotency.go`（中介層，掛在限流之後，只處理有 session 的寫入請求）與組裝根接線。錯誤碼：`IDEMPOTENCY_KEY_INVALID`、`IDEMPOTENCY_KEY_MISMATCH`、`REQUEST_IN_PROGRESS`。
+  - design/03：補 `PartyPolicy` 規則矩陣（§1.3）與離隊／關閉原因對照表（§3.2）；改掉過期的 `internal/party/app`、`domain/policy.go` 路徑；`EXPIRED` 不是任何流程會產生的關閉原因，已移除；§11 訪客通知「不保存」與 design/05 矛盾，改依 design/05。
+  - roadmap：`kernel/jobclass` 與 `platform/crypto` 的 AEAD keyring（含 `PARTY_PASSWORD_KEYS`）依 YAGNI 移到 3.2（2026-12-10 Tian 確認）。
+  - 既有測試 `TestChatClientIDMigration` 假設「最新 migration 就是聊天那一支」，改為明確降到該 migration 之前的版本。
+- **影響前端契約**：新增 `Idempotency-Key` 請求標頭（UUID，有 session 的 POST／PUT／PATCH／DELETE 可帶）與回應標頭 `Idempotent-Replayed: true`；新增錯誤碼 `IDEMPOTENCY_KEY_INVALID`（400）、`IDEMPOTENCY_KEY_MISMATCH`（409）、`REQUEST_IN_PROGRESS`（409）。沒有新增路由或事件。
+- **測試結果**：見 PR；本機以 Docker 一次性 PostgreSQL 16 與 Redis 7 執行。
+- **未完成／已知限制**：
+  - commit 之後、回應存入之前程序當掉，或回應超過 1 MiB 時，該鍵的重送回 `REQUEST_IN_PROGRESS` 直到 24 小時後清除；業務不會重複執行。
+  - 帶鍵的請求只能有一個寫入交易；既有路由是否都符合，待前端開始送鍵時逐一確認。
+  - design/03 §3.2 標「待確認」的格子（接任隊長的事件、`MERGE_CONFLICT`、`REMOVED_BY_EDIT` 的被移出者通知）文件尚未定義，實作對應用例前先問使用者。
+  - `party_applications` 沒有申請訊息欄位、`cancel_reason` 的七個值與 `placeholder_label` 1–20 字元是依文件情境推導，請確認；效能索引（列表、閒置掃描）隨 3.2、3.8 的查詢與 `EXPLAIN` 加入。
+- **做了哪些小型決定（已寫進文件）**：`party_applications.decided_by` 用審核者的 `character_id`；`generated_by_match_run_id` 與 `guild_id` 外鍵留到 5.6、5.1。
+- **下一步**：3.2 建立、詳情、列表（含 `kernel/jobclass`、AEAD keyring 與 `PARTY_PASSWORD_KEYS`、`party_password` 限流）。

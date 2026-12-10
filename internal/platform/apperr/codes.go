@@ -4,7 +4,7 @@ package apperr
 
 import "time"
 
-// 平台層錯誤碼（範圍 ACCESS、REQUEST、SYSTEM）。
+// 平台層錯誤碼（範圍 ACCESS、REQUEST、IDEMPOTENCY、SYSTEM）。
 // 各模組自己的錯誤碼放在該模組的 domain/errors.go（格式由 scripts/archcheck 檢查）。
 const (
 	CodeAccessSessionRequired = "ACCESS_SESSION_REQUIRED"
@@ -18,6 +18,10 @@ const (
 	CodeRequestMethodNotAllowed = "REQUEST_METHOD_NOT_ALLOWED"
 	CodeRequestBodyTooLarge     = "REQUEST_BODY_TOO_LARGE"
 	CodeRequestRateLimited      = "REQUEST_RATE_LIMITED"
+	CodeRequestInProgress       = "REQUEST_IN_PROGRESS"
+
+	CodeIdempotencyKeyInvalid  = "IDEMPOTENCY_KEY_INVALID"
+	CodeIdempotencyKeyMismatch = "IDEMPOTENCY_KEY_MISMATCH"
 
 	CodeSystemInternalError    = "SYSTEM_INTERNAL_ERROR"
 	CodeSystemSessionVerifying = "SYSTEM_SESSION_VERIFYING"
@@ -31,11 +35,15 @@ var (
 	ErrForbidden       = Forbidden(CodeAccessForbidden, "沒有權限存取此資源")
 	ErrOriginRejected  = Forbidden(CodeAccessOriginRejected, "請求來源不被允許")
 
-	ErrValidation       = Invalid(CodeRequestValidationFailed, "請求內容不正確")
-	ErrRouteNotFound    = NotFound(CodeRequestNotFound, "找不到這個 API")
-	ErrMethodNotAllowed = newErr(KindMethodNotAllowed, CodeRequestMethodNotAllowed, "不支援這個 HTTP 方法")
-	ErrBodyTooLarge     = TooLarge(CodeRequestBodyTooLarge, "請求內容過大")
-	ErrRateLimited      = newErr(KindRateLimited, CodeRequestRateLimited, "請求太頻繁，請稍後再試")
+	ErrValidation        = Invalid(CodeRequestValidationFailed, "請求內容不正確")
+	ErrRouteNotFound     = NotFound(CodeRequestNotFound, "找不到這個 API")
+	ErrMethodNotAllowed  = newErr(KindMethodNotAllowed, CodeRequestMethodNotAllowed, "不支援這個 HTTP 方法")
+	ErrBodyTooLarge      = TooLarge(CodeRequestBodyTooLarge, "請求內容過大")
+	ErrRateLimited       = newErr(KindRateLimited, CodeRequestRateLimited, "請求太頻繁，請稍後再試")
+	ErrRequestInProgress = Conflict(CodeRequestInProgress, "相同的請求正在處理中，請稍後再試")
+
+	ErrIdempotencyKeyInvalid  = Invalid(CodeIdempotencyKeyInvalid, "Idempotency-Key 必須是 UUID")
+	ErrIdempotencyKeyMismatch = Conflict(CodeIdempotencyKeyMismatch, "這個 Idempotency-Key 已用於不同的請求")
 
 	ErrInternal = newErr(KindInternal, CodeSystemInternalError, "系統發生錯誤，請稍後再試")
 	// ErrSessionVerifying 表示 session 尚在重驗、結果未知，客戶端稍後重試即可，不代表已登出。

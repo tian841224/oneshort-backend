@@ -15,7 +15,7 @@
 |---|---|---|
 | `APP_ENV` | 選擇環境設定（§1.2） | 否 |
 | `DB_URL`、`REDIS_URL` | 連線字串（含密碼）；`REDIS_URL` 由 Phase 1 項目 1.1 加入 | 否 |
-| `PIN_PEPPER`、`PARTY_PASSWORD_KEYS`、`DISCORD_CLIENT_ID`、`DISCORD_CLIENT_SECRET` | 見 [07 §7](07-security.md#7-機密與加密)；分別由 1.5、3.1、1.7 加入 | 否 |
+| `PIN_PEPPER`、`PARTY_PASSWORD_KEYS`、`DISCORD_CLIENT_ID`、`DISCORD_CLIENT_SECRET` | 見 [07 §7](07-security.md#7-機密與加密)；分別由 1.5、3.2、1.7 加入 | 否 |
 | `TELEGRAM_BOT_TOKEN`、`TELEGRAM_WEBHOOK_SECRET` | 沒設 `TELEGRAM_BOT_TOKEN` 就是停用 Telegram（noop sender，webhook 回 404）；設了 token 時另外兩個 Telegram 變數必填 | 是 |
 | `TELEGRAM_ALLOWED_CHAT_IDS` | 允許下指令的管理員群組 ID，逗號分隔。不是機密，但 repo 公開，不寫進 repo | 是 |
 | `METRICS_BEARER_TOKEN` | 保護 `/metrics`；`demo`、`production` 沒設時啟動失敗 | 是 |

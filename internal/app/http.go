@@ -49,6 +49,7 @@ func (c *Container) HTTPHandler() (http.Handler, *httpx.Health, error) {
 		Errors:           ew,
 		Resolver:         c.Resolver,
 		Limiter:          c.Limiter,
+		Idempotency:      c.Idempotency,
 		Clock:            c.Clock,
 		TrustedProxyHops: c.Config.Environment.HTTP.TrustedProxyHops,
 	}
