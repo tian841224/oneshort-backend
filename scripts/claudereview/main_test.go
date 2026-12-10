@@ -75,7 +75,8 @@ func TestRunSendsDiffWithoutToolsAndPrintsOnlyText(t *testing.T) {
 	require.Contains(t, string(messages), "+新增的一行")
 	require.Contains(t, out.String(), "審查結果")
 	require.NotContains(t, out.String(), "內部推理")
-	require.Contains(t, out.String(), "模型：claude-fallback-model。")
+	require.Contains(t, out.String(), "\n\n---\n模型：claude-fallback-model｜effort：high\n")
+	require.NotContains(t, out.String(), "差異不含")
 }
 
 func TestRunReportsAPIErrorWithoutKey(t *testing.T) {
@@ -152,6 +153,7 @@ func TestRunSkipsAPIForEmptyOrOversizedDiff(t *testing.T) {
 			require.NoError(t, run(context.Background(), server.URL, testKey, reviewInput{DiffPath: diffPath, RulesPath: rulesPath, Commit: testCommit}, &out))
 			require.Zero(t, calls)
 			require.Contains(t, out.String(), tc.want)
+			require.NotContains(t, out.String(), "claude-pr-review v=", "略過審查的訊息不是報告，不能帶版本標記")
 		})
 	}
 }

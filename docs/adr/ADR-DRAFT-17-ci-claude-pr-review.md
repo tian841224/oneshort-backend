@@ -16,7 +16,7 @@
    - 嚴重等級為 Critical／High／Medium／Low／Suggestion，各列具體檢查項目；報告開頭是 YAML frontmatter（`review_version`、`reviewed_commit`、`verdict`、`counts`、`findings`），`verdict` 在沒有 open 的 Critical、High、Medium 時為 `pass`。
    - 上一版報告只取 `github-actions[bot]` 留下、第一行有 `<!-- claude-pr-review v=N commit=SHA -->` 標記的最後一則留言；其他人的留言一律不讀，標記不合法時視為沒有上一版。
 2. 屬輔助意見，不是合併必過關卡，也不取代本機 `/security-review`。
-3. 模型沒有任何工具、不讀 PR 留言。只審查擁有者、成員、協作者開的同 repo PR。
+3. 模型沒有任何工具；只讀 `github-actions[bot]` 留下且帶合法版本標記的上一版審查報告，其他 PR 留言一律不讀。只審查擁有者、成員、協作者開的同 repo PR。
 
 ## 考慮過的方案
 
@@ -31,7 +31,7 @@
 ## 後果
 
 **好處**
-- 每個 PR 開啟時自動取得意見，不需要本機操作。
+- 每個 PR 開啟與每次推送時自動取得意見，不需要本機操作。
 
 **代價與殘餘風險**
 - 沒有行內註解；模型只看得到差異。

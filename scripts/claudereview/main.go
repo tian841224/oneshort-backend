@@ -21,6 +21,8 @@ import (
 const (
 	endpoint = "https://api.anthropic.com/v1/messages"
 	model    = "claude-sonnet-5-5"
+	// effort 是審查的推理強度，同時寫在報告頁尾。
+	effort = "high"
 	// maxDiffBytes 控制單次審查的費用；超過時不呼叫 API，也不截斷差異。
 	maxDiffBytes = 800_000
 	maxTokens    = 16_000
@@ -204,6 +206,7 @@ func run(ctx context.Context, url, apiKey string, in reviewInput, out io.Writer)
 	if err != nil {
 		return fmt.Errorf("讀取差異檔：%w", err)
 	}
+	// 略過審查的訊息不是報告，刻意不帶版本標記：下一次審查會沿用更早的一份報告。
 	if len(bytes.TrimSpace(diff)) == 0 {
 		return write(out, "沒有可審查的差異。")
 	}
@@ -227,7 +230,7 @@ func run(ctx context.Context, url, apiKey string, in reviewInput, out io.Writer)
 		MaxTokens:    maxTokens,
 		System:       commonInstructions + phases + severityAndOutput + string(rules),
 		Messages:     []message{{Role: "user", Content: user}},
-		OutputConfig: map[string]string{"effort": "high"},
+		OutputConfig: map[string]string{"effort": effort},
 		// 安全分類器拒答時由 API 改用備援模型
 		Fallbacks: "default",
 	})
@@ -286,7 +289,7 @@ func run(ctx context.Context, url, apiKey string, in reviewInput, out io.Writer)
 		result += "\n\n> 回覆超過長度上限，內容不完整。"
 	}
 	marker := fmt.Sprintf("<!-- claude-pr-review v=%d commit=%s -->\n", version, in.Commit)
-	return write(out, marker+result+"\n\n---\n模型："+parsed.Model+"。差異不含 sqlc 產生碼與 go.sum。")
+	return write(out, marker+result+"\n\n---\n模型："+parsed.Model+"｜effort："+effort)
 }
 
 func apiErrorDetail(status int, parsed response, raw []byte) string {
