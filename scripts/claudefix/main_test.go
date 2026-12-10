@@ -11,7 +11,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -196,12 +195,7 @@ func TestWriteAllowsCreatingFilesInAllowedDirectories(t *testing.T) {
 func TestWriteRejectsSymlinkEscape(t *testing.T) {
 	root, report := repo(t, map[string]string{"internal/a.go": "package a\n"})
 	outside := t.TempDir()
-	if err := os.Symlink(outside, filepath.Join(root, "internal", "link")); err != nil {
-		t.Skipf("無法建立符號連結：%v", err)
-	}
-	if runtime.GOOS == "windows" {
-		t.Log("Windows 以目錄連結測試")
-	}
+	symlinkOrSkip(t, outside, filepath.Join(root, "internal", "link"))
 	server, api := startAPI(t,
 		step{tools: []toolCall{write("internal/link/escape.go", "package x\n"), {name: "read_file", input: map[string]any{"path": "internal/link/none.go"}}}},
 		step{text: "完成"},
