@@ -1,5 +1,6 @@
 // Command reviewverdict 從 PR 的留言找出 github-actions[bot] 最新的 Claude 審查報告，判斷這份報告
-// 對目前的 head commit 是否通過，印成 GitHub Actions 的輸出格式（verdict=pass|needs_changes|unknown）。
+// 對目前的 head commit 是否通過，並檢查同一個問題是否一直沒解決，印成 GitHub Actions 的輸出格式
+// （verdict=pass|needs_changes|unknown 與 repeat=true|false）。
 // 由 PR 審查的 CI workflow 執行，決定是否啟用 auto-merge；任何不確定的情況都回報 unknown，不會是 pass。
 //
 //	go run ./scripts/reviewverdict <留言 JSON 檔（gh api --paginate 的輸出）> <目前的 head commit>
@@ -109,13 +110,26 @@ func decide(commentsJSON []byte, head string) (result, error) {
 	return r, nil
 }
 
-// repeated 回報最近連續 repeatWindow 份報告是否有同一個（編號、檔案、嚴重等級都相同）還開著的阻擋問題。
+// repeated 回報最近連續 repeatWindow 個 commit 的報告是否有同一個（編號、檔案、嚴重等級都相同）還開著的阻擋問題。
 // 這表示前面的修正沒有解決同一個原因，繼續自動修正沒有意義。
+// 同一個 commit 重跑 workflow 或重新開啟 PR 會多留一份報告，連續審查同一個 commit 的報告只算一份（以最後一份為準），
+// 避免多算「又修正了一次」。
 func repeated(reports []string) bool {
-	if len(reports) < repeatWindow {
+	var distinct []string
+	lastCommit := ""
+	for _, r := range reports {
+		commit := reportCommit(r)
+		if commit != "" && commit == lastCommit {
+			distinct[len(distinct)-1] = r
+			continue
+		}
+		distinct = append(distinct, r)
+		lastCommit = commit
+	}
+	if len(distinct) < repeatWindow {
 		return false
 	}
-	recent := reports[len(reports)-repeatWindow:]
+	recent := distinct[len(distinct)-repeatWindow:]
 	common := openBlockingSignatures(recent[0])
 	for _, r := range recent[1:] {
 		next := openBlockingSignatures(r)
@@ -126,6 +140,16 @@ func repeated(reports []string) bool {
 		}
 	}
 	return len(common) > 0
+}
+
+// reportCommit 回傳報告第一行版本標記裡的 commit；標記不合法時回傳空字串。
+func reportCommit(report string) string {
+	first, _, _ := strings.Cut(strings.ReplaceAll(report, "\r\n", "\n"), "\n")
+	m := markerPattern.FindStringSubmatch(strings.TrimSpace(first))
+	if m == nil {
+		return ""
+	}
+	return m[1]
 }
 
 // openBlockingSignatures 回傳報告中還開著的 Critical、High、Medium 發現的識別字串；格式不合法的報告回傳空集合。
