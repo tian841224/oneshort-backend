@@ -306,6 +306,7 @@ L1–L4 涵蓋不到、必須由真人確認的項目：
 | `.github/workflows/codeql.yml` | `pull_request`、push、每週 | CodeQL `go`、`actions` |
 | `.github/workflows/deploy-demo.yml` | push `demo`、`workflow_dispatch` | Demo 部署：`migrate up` → Render deploy hook → 等 `/readyz`（[10 §2.5](10-deployment-environments.md#25-部署流程demo-分支--demo-環境)）；機密放 GitHub `demo` environment |
 | `.github/workflows/claude-pr-review.yml` | `pull_request` `opened`、`reopened`、`synchronize`（目標 `develop`、`demo`、`master`、`main`） | Claude 一般程式審查並留言（V1，之後每次推送為 V2+，追蹤上一版報告）；擁有者開、目標為 `develop` 的 PR 另有 `reset`（先停用 auto-merge）、`verdict`、`automerge`（報告對目前 head 為 pass 才啟用 auto-merge）與自動修正（`autofix`、`autofix-verify`、`autofix-push`；同一問題修正三次仍未解決或修正失敗時由 `autofix-stuck`、`autofix-failed` 加上 `needs-human` 標籤並 `@` 擁有者；需要 repo 變數 `AUTOFIX_ENABLED` 為 `true`；[ADR-DRAFT-18](../adr/ADR-DRAFT-18-ci-auto-fix-and-merge.md)）；審查本身不是 required check |
+| `.github/workflows/delete-merged-branch.yml` | `pull_request` `closed`（目標 `develop`、`demo`、`master`、`main`） | 已合併且 head 在本 repo 的 PR，刪除還在的 head 分支（長期分支不刪；已不存在視為成功）；只有 `github.token`、不執行 PR 程式碼；auto-merge 的合併若不觸發事件，改為排程掃描 |
 | `.github/workflows/security-dast.yml` | `pull_request` | compose 臨時環境 → Schemathesis（PR 版）→ ZAP 被動掃描 → `APP_ENV=demo` 端點檢查 |
 | `.github/workflows/security-weekly.yml` | `schedule` 每週一次、`workflow_dispatch` | ZAP 主動掃描、Schemathesis 深度、Go fuzz、對 `master` 與最新 image 重跑 govulncheck／Trivy、例外到期檢查；失敗開 issue |
 | `.github/dependabot.yml` | — | `gomod`、`github-actions`、`docker` 每週 |

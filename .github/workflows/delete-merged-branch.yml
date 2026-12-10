@@ -1,0 +1,53 @@
+# 用途：PR 合併後，如果 head 分支還在就刪除。
+# 儲存庫雖然開了「合併後自動刪除 head 分支」，但 auto-merge 合併（claude-pr-review.yml 啟用）後分支仍會留著，
+# 所以補上這個 workflow。只處理已合併、head 在本 repo 的 PR；關閉但未合併的 PR 保留分支，之後可能重開。
+# 不執行 PR 的程式碼、不使用機密，只用 github.token。
+# 注意：由 GITHUB_TOKEN 觸發的事件不會啟動其他 workflow。若 auto-merge 的合併算在內，這個 workflow 不會被觸發，
+# 屆時改成排程掃描已合併 PR 殘留的分支。
+name: Delete merged branch
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [develop, demo, master, main]
+
+permissions:
+  contents: read
+
+jobs:
+  delete:
+    name: 刪除已合併的 head 分支
+    if: >-
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: 刪除 head 分支
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # 分支名稱由 PR 作者決定，只能經由環境變數傳入，不能內插進指令。
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          # develop → master 這類 PR 的 head 是長期分支，不能刪。
+          case "$HEAD_REF" in
+            develop|demo|master|main)
+              echo "$HEAD_REF 是長期分支，不刪除"
+              exit 0
+              ;;
+          esac
+          # 分支名稱可含 # 與 %，直接接進路徑會被截斷或解碼成別的分支；百分比編碼後只還原 /。
+          encoded=$(jq -rn --arg ref "$HEAD_REF" '$ref | @uri' | sed 's|%2F|/|g')
+          if out=$(gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$encoded" 2>&1); then
+            echo "已刪除 $HEAD_REF"
+            exit 0
+          fi
+          # 404 或 422：分支已被 GitHub 內建設定或其他流程刪掉，視為成功。
+          if echo "$out" | grep -qE 'HTTP (404|422)'; then
+            echo "$HEAD_REF 已不存在"
+            exit 0
+          fi
+          echo "$out"
+          exit 1

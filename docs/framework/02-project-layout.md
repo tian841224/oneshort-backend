@@ -15,6 +15,7 @@ oneshort-backend/
 │   ├── workflows/codeql.yml       # ★ CodeQL（go、actions）
 │   ├── workflows/deploy-demo.yml  # ★ demo 分支 → Demo 環境（migrate up、Render deploy hook、等 /readyz）
 │   ├── workflows/claude-pr-review.yml # ★ PR 的 Claude 一般審查（開啟與每次推送執行 scripts/claudereview，不阻擋合併）
+│   ├── workflows/delete-merged-branch.yml # ★ PR 合併後刪除還在的 head 分支（補 auto-merge 不會自動刪分支）
 │   ├── security-review/*.txt      # ★ 本機 /security-review 的自訂掃描與誤判過濾指示（CI 不跑 AI 資安審查）
 │   ├── dependabot.yml             # ★ gomod、github-actions、docker 每週更新
 │   └── pull_request_template.md   # ★
