@@ -1,6 +1,5 @@
 // 用途：PartyPolicy——所有「因隊伍種類而異」的規則唯一放在這裡（純函式，不碰 I/O）。
-// 用例與 handler 不得自行判斷 kind／scope／timing；規則來源是 design/03 §1.3 的矩陣。
-// 只實作目前有呼叫端的規則，其餘規則（入隊方式、visitor、確認仍在等）隨第一個使用它的用例加入。
+// 用例與 handler 不得自行判斷 kind／scope／timing。
 
 package domain
 
@@ -32,4 +31,17 @@ func (p Policy) InPublicList() bool { return p.Scope == ScopePublic }
 // 管理員只能強制關閉，不在這裡判斷。
 func (p Policy) CanManage(isLeader, isGuildOfficer bool) bool {
 	return isLeader || (p.Scope == ScopeGuild && isGuildOfficer)
+}
+
+// Supported 回報目前支援的隊伍範圍：只有公開隊伍；公會隊伍需要公會成員資格的檢查，尚未支援，
+// 因此不能建立，詳情與密碼驗證也一律視為不存在。
+func (p Policy) Supported() bool { return p.Scope == ScopePublic }
+
+// SchedulingAllowed 回報能否預約開始時間：快速隊伍一律即時。
+func (p Policy) SchedulingAllowed() bool { return p.Kind != KindQuick }
+
+// OpenRoomChannelPublic 回報遊戲頻道是否對任何檢視者公開：只有快速隊伍的開放房間（沒有密碼也不需審核）；
+// 其他隊伍的頻道只給成員與管理者。
+func (p Policy) OpenRoomChannelPublic(requiresPassword, requiresApproval bool) bool {
+	return p.Kind == KindQuick && !requiresPassword && !requiresApproval
 }

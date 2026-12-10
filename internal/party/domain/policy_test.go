@@ -1,4 +1,4 @@
-// 用途：PartyPolicy 的表格測試。預期值直接抄自 design/03 §1.3 的規則矩陣，不用正式程式碼的算法算出來。
+// 用途：PartyPolicy 的表格測試。預期值直接抄自規則矩陣，不用正式程式碼的算法算出來。
 
 package domain_test
 
@@ -34,6 +34,47 @@ func TestPolicy_Matrix(t *testing.T) {
 			require.Equal(t, r.exclusive, r.policy.Exclusive(), "加入佔用活動排他")
 			require.Equal(t, r.passwordAndApprov, r.policy.PasswordAndApprovalMayCoexist(), "密碼與審核同時為 true")
 			require.Equal(t, r.inPublicList, r.policy.InPublicList(), "出現在公開列表")
+		})
+	}
+}
+
+func TestPolicy_Supported(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		policy domain.Policy
+		want   bool
+	}{
+		{"公開即時", domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}, true},
+		{"公開預約", domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopePublic, Timing: domain.TimingScheduled}, true},
+		{"快速", domain.Policy{Kind: domain.KindQuick, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}, true},
+		{"公會尚未支援", domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopeGuild, Timing: domain.TimingScheduled}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) { require.Equal(t, tc.want, tc.policy.Supported()) })
+	}
+}
+
+func TestPolicy_SchedulingAllowed(t *testing.T) {
+	require.True(t, domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopePublic}.SchedulingAllowed())
+	require.True(t, domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopeGuild}.SchedulingAllowed())
+	require.False(t, domain.Policy{Kind: domain.KindQuick, Scope: domain.ScopePublic}.SchedulingAllowed(), "快速隊伍不能預約")
+}
+
+func TestPolicy_OpenRoomChannelPublic(t *testing.T) {
+	quick := domain.Policy{Kind: domain.KindQuick, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}
+	standard := domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}
+	for _, tc := range []struct {
+		name               string
+		policy             domain.Policy
+		password, approval bool
+		want               bool
+	}{
+		{"快速開放房", quick, false, false, true},
+		{"快速密碼房", quick, true, false, false},
+		{"快速審核房", quick, false, true, false},
+		{"一般隊伍即使沒有密碼也不公開", standard, false, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.want, tc.policy.OpenRoomChannelPublic(tc.password, tc.approval))
 		})
 	}
 }

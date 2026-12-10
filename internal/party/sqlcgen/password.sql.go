@@ -38,7 +38,7 @@ func (q *Queries) DeleteExpiredPasswordGrants(ctx context.Context, arg DeleteExp
 
 const lockPartyPassword = `-- name: LockPartyPassword :one
 
-SELECT id, scope, status, requires_password, password_ciphertext
+SELECT id, kind, scope, timing, status, requires_password, password_ciphertext
 FROM party.parties
 WHERE id = $1
 FOR UPDATE
@@ -46,7 +46,9 @@ FOR UPDATE
 
 type LockPartyPasswordRow struct {
 	ID                 uuid.UUID
+	Kind               string
 	Scope              string
+	Timing             string
 	Status             string
 	RequiresPassword   bool
 	PasswordCiphertext []byte
@@ -59,7 +61,9 @@ func (q *Queries) LockPartyPassword(ctx context.Context, id uuid.UUID) (LockPart
 	var i LockPartyPasswordRow
 	err := row.Scan(
 		&i.ID,
+		&i.Kind,
 		&i.Scope,
+		&i.Timing,
 		&i.Status,
 		&i.RequiresPassword,
 		&i.PasswordCiphertext,

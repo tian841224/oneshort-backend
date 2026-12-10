@@ -276,3 +276,12 @@ func TestParseEnums(t *testing.T) {
 		require.Equal(t, []string{name}, fieldsOf(t, err))
 	}
 }
+
+func TestCheckSlotCount(t *testing.T) {
+	for _, n := range []int{1, 6} {
+		require.NoError(t, domain.CheckSlotCount(n))
+	}
+	for _, n := range []int{-1, 0, 7, 100000} {
+		require.Equal(t, []string{"slots"}, fieldsOf(t, domain.CheckSlotCount(n)), "n=%d", n)
+	}
+}

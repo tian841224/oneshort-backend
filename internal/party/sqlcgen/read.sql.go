@@ -157,7 +157,7 @@ func (q *Queries) HasPendingApplication(ctx context.Context, arg HasPendingAppli
 	return exists, err
 }
 
-const listParties = `-- name: ListParties :many
+const listMyParties = `-- name: ListMyParties :many
 SELECT
     p.id, p.kind, p.scope, p.timing, p.scheduled_at, p.type,
     COALESCE(rt.name, mp.name, p.target_custom_name)::text AS target_name,
@@ -177,52 +177,48 @@ LEFT JOIN LATERAL (
     LIMIT 1
 ) AS leader ON true
 LEFT JOIN identity.character_profiles_v AS lc ON lc.id = leader.character_id
-WHERE (
-        (NOT $1::boolean AND p.scope = 'PUBLIC' AND p.status IN ('RECRUITING', 'ACTIVE'))
-        OR ($1::boolean AND EXISTS (
-            SELECT 1
-            FROM party.party_members AS mm
-            JOIN identity.character_profiles_v AS mc ON mc.id = mm.character_id
-            WHERE mm.party_id = p.id AND mc.account_id = $2
-              AND (
-                  mm.left_at IS NULL
-                  OR (p.status = 'CLOSED' AND mm.leave_reason = 'PARTY_CLOSED' AND p.closed_at > $3)
-              )
-        ))
+WHERE EXISTS (
+        SELECT 1
+        FROM party.party_members AS mm
+        JOIN identity.character_profiles_v AS mc ON mc.id = mm.character_id
+        WHERE mm.party_id = p.id AND mc.account_id = $1
+          AND (
+              mm.left_at IS NULL
+              OR (p.status = 'CLOSED' AND mm.leave_reason = 'PARTY_CLOSED' AND p.closed_at > $2)
+          )
     )
-  AND ($4::text IS NULL OR p.status = $4::text)
-  AND ($5::text IS NULL OR p.kind = $5::text)
-  AND ($6::text IS NULL OR p.type = $6::text)
-  AND ($7::text IS NULL OR COALESCE(rt.name, mp.name, p.target_custom_name) = $7::text)
+  AND ($3::text IS NULL OR p.status = $3::text)
+  AND ($4::text IS NULL OR p.kind = $4::text)
+  AND ($5::text IS NULL OR p.type = $5::text)
+  AND ($6::text IS NULL OR COALESCE(rt.name, mp.name, p.target_custom_name) = $6::text)
   AND (
-        NOT $8::boolean
+        NOT $7::boolean
         OR (
             p.status <> 'CLOSED'
-            AND (p.timing = 'IMMEDIATE' OR (p.scheduled_at <= $9 AND $9 <= p.active_until))
+            AND (p.timing = 'IMMEDIATE' OR (p.scheduled_at <= $8 AND $8 <= p.active_until))
         )
     )
   AND (
-        ($10::smallint IS NULL AND $11::smallint IS NULL)
+        ($9::smallint IS NULL AND $10::smallint IS NULL)
         OR EXISTS (
             SELECT 1
             FROM party.party_slots AS fs
             WHERE fs.party_id = p.id
               AND NOT EXISTS (SELECT 1 FROM party.party_members AS fm WHERE fm.slot_id = fs.id AND fm.left_at IS NULL)
-              AND ($10::smallint IS NULL OR cardinality(fs.job_class_ids) = 0 OR $10::smallint = ANY (fs.job_class_ids))
-              AND ($11::smallint IS NULL OR (
-                    (fs.min_level IS NULL OR fs.min_level <= $11::smallint)
-                    AND (fs.max_level IS NULL OR $11::smallint <= fs.max_level)
+              AND ($9::smallint IS NULL OR cardinality(fs.job_class_ids) = 0 OR $9::smallint = ANY (fs.job_class_ids))
+              AND ($10::smallint IS NULL OR (
+                    (fs.min_level IS NULL OR fs.min_level <= $10::smallint)
+                    AND (fs.max_level IS NULL OR $10::smallint <= fs.max_level)
               ))
         )
     )
-  AND ($12::timestamptz IS NULL OR (p.created_at, p.id) < ($12::timestamptz, $13::uuid))
+  AND ($11::timestamptz IS NULL OR (p.created_at, p.id) < ($11::timestamptz, $12::uuid))
 ORDER BY p.created_at DESC, p.id DESC
-LIMIT $14::integer
+LIMIT $13::integer
 `
 
-type ListPartiesParams struct {
-	Mine           bool
-	AccountID      *uuid.UUID
+type ListMyPartiesParams struct {
+	AccountID      uuid.UUID
 	ClosedSince    *time.Time
 	Status         *string
 	Kind           *string
@@ -237,7 +233,7 @@ type ListPartiesParams struct {
 	PageLimit      int32
 }
 
-type ListPartiesRow struct {
+type ListMyPartiesRow struct {
 	ID                uuid.UUID
 	Kind              string
 	Scope             string
@@ -263,12 +259,9 @@ type ListPartiesRow struct {
 	LeaderLevel       *int16
 }
 
-// 公開列表（mine 為 false）：公開、招募中或已滿員的隊伍。
-// 我的隊伍（mine 為 true）：帳號底下角色目前在隊中的隊伍，以及 closed_since 之後關閉、關閉時仍在隊中的隊伍。
-// 其餘條件都是可選篩選；職業與等級篩選要求「至少有一格空位符合」。排序與游標：(created_at, id) 降序。
-func (q *Queries) ListParties(ctx context.Context, arg ListPartiesParams) ([]ListPartiesRow, error) {
-	rows, err := q.db.Query(ctx, listParties,
-		arg.Mine,
+// 我的隊伍：帳號底下角色目前在隊中的隊伍，以及 closed_since 之後關閉、關閉時仍在隊中的隊伍。篩選與排序同 ListPublicParties。
+func (q *Queries) ListMyParties(ctx context.Context, arg ListMyPartiesParams) ([]ListMyPartiesRow, error) {
+	rows, err := q.db.Query(ctx, listMyParties,
 		arg.AccountID,
 		arg.ClosedSince,
 		arg.Status,
@@ -287,9 +280,9 @@ func (q *Queries) ListParties(ctx context.Context, arg ListPartiesParams) ([]Lis
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListPartiesRow{}
+	items := []ListMyPartiesRow{}
 	for rows.Next() {
-		var i ListPartiesRow
+		var i ListMyPartiesRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Kind,
@@ -383,6 +376,156 @@ func (q *Queries) ListPartySlots(ctx context.Context, partyID uuid.UUID) ([]List
 			&i.CharacterName,
 			&i.CharacterJobClassID,
 			&i.CharacterLevel,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPublicParties = `-- name: ListPublicParties :many
+SELECT
+    p.id, p.kind, p.scope, p.timing, p.scheduled_at, p.type,
+    COALESCE(rt.name, mp.name, p.target_custom_name)::text AS target_name,
+    p.title, p.channel, p.requires_password, p.requires_approval, p.allow_unlinked, p.show_channel_on_card,
+    p.status, p.active_until, p.revision, p.created_at,
+    (SELECT count(*) FROM party.party_slots AS s WHERE s.party_id = p.id)::integer AS slot_count,
+    (SELECT count(*) FROM party.party_members AS m WHERE m.party_id = p.id AND m.left_at IS NULL)::integer AS member_count,
+    lc.id AS leader_id, lc.name AS leader_name, lc.job_class_id AS leader_job_class_id, lc.level AS leader_level
+FROM party.parties AS p
+LEFT JOIN catalog.raid_targets_v AS rt ON rt.id = p.target_raid_id
+LEFT JOIN catalog.maps_v AS mp ON mp.id = p.target_map_id
+LEFT JOIN LATERAL (
+    SELECT lm.character_id
+    FROM party.party_members AS lm
+    WHERE lm.party_id = p.id AND lm.role = 'LEADER'
+    ORDER BY (lm.left_at IS NULL) DESC, lm.joined_at DESC
+    LIMIT 1
+) AS leader ON true
+LEFT JOIN identity.character_profiles_v AS lc ON lc.id = leader.character_id
+WHERE p.scope = 'PUBLIC' AND p.status IN ('RECRUITING', 'ACTIVE')
+  AND ($1::text IS NULL OR p.status = $1::text)
+  AND ($2::text IS NULL OR p.kind = $2::text)
+  AND ($3::text IS NULL OR p.type = $3::text)
+  AND ($4::text IS NULL OR COALESCE(rt.name, mp.name, p.target_custom_name) = $4::text)
+  AND (
+        NOT $5::boolean
+        OR (
+            p.status <> 'CLOSED'
+            AND (p.timing = 'IMMEDIATE' OR (p.scheduled_at <= $6 AND $6 <= p.active_until))
+        )
+    )
+  AND (
+        ($7::smallint IS NULL AND $8::smallint IS NULL)
+        OR EXISTS (
+            SELECT 1
+            FROM party.party_slots AS fs
+            WHERE fs.party_id = p.id
+              AND NOT EXISTS (SELECT 1 FROM party.party_members AS fm WHERE fm.slot_id = fs.id AND fm.left_at IS NULL)
+              AND ($7::smallint IS NULL OR cardinality(fs.job_class_ids) = 0 OR $7::smallint = ANY (fs.job_class_ids))
+              AND ($8::smallint IS NULL OR (
+                    (fs.min_level IS NULL OR fs.min_level <= $8::smallint)
+                    AND (fs.max_level IS NULL OR $8::smallint <= fs.max_level)
+              ))
+        )
+    )
+  AND ($9::timestamptz IS NULL OR (p.created_at, p.id) < ($9::timestamptz, $10::uuid))
+ORDER BY p.created_at DESC, p.id DESC
+LIMIT $11::integer
+`
+
+type ListPublicPartiesParams struct {
+	Status         *string
+	Kind           *string
+	Type           *string
+	TargetName     *string
+	NowOnly        bool
+	Now            *time.Time
+	JobClassID     *int16
+	Level          *int16
+	AfterCreatedAt *time.Time
+	AfterID        *uuid.UUID
+	PageLimit      int32
+}
+
+type ListPublicPartiesRow struct {
+	ID                uuid.UUID
+	Kind              string
+	Scope             string
+	Timing            string
+	ScheduledAt       *time.Time
+	Type              string
+	TargetName        string
+	Title             string
+	Channel           *string
+	RequiresPassword  bool
+	RequiresApproval  bool
+	AllowUnlinked     bool
+	ShowChannelOnCard bool
+	Status            string
+	ActiveUntil       time.Time
+	Revision          int64
+	CreatedAt         time.Time
+	SlotCount         int32
+	MemberCount       int32
+	LeaderID          *uuid.UUID
+	LeaderName        *string
+	LeaderJobClassID  *int16
+	LeaderLevel       *int16
+}
+
+// 公開列表：公開、招募中或已滿員的隊伍，條件固定，才能使用 parties_public_list_idx；
+// 與 ListMyParties 分成兩個查詢，避免 generic plan 因 OR 條件而無法使用部分索引。
+// 其餘條件都是可選篩選；職業與等級篩選要求「至少有一格空位符合」。排序與游標：(created_at, id) 降序。
+func (q *Queries) ListPublicParties(ctx context.Context, arg ListPublicPartiesParams) ([]ListPublicPartiesRow, error) {
+	rows, err := q.db.Query(ctx, listPublicParties,
+		arg.Status,
+		arg.Kind,
+		arg.Type,
+		arg.TargetName,
+		arg.NowOnly,
+		arg.Now,
+		arg.JobClassID,
+		arg.Level,
+		arg.AfterCreatedAt,
+		arg.AfterID,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPublicPartiesRow{}
+	for rows.Next() {
+		var i ListPublicPartiesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Scope,
+			&i.Timing,
+			&i.ScheduledAt,
+			&i.Type,
+			&i.TargetName,
+			&i.Title,
+			&i.Channel,
+			&i.RequiresPassword,
+			&i.RequiresApproval,
+			&i.AllowUnlinked,
+			&i.ShowChannelOnCard,
+			&i.Status,
+			&i.ActiveUntil,
+			&i.Revision,
+			&i.CreatedAt,
+			&i.SlotCount,
+			&i.MemberCount,
+			&i.LeaderID,
+			&i.LeaderName,
+			&i.LeaderJobClassID,
+			&i.LeaderLevel,
 		); err != nil {
 			return nil, err
 		}

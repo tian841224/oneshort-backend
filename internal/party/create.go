@@ -1,4 +1,4 @@
-// 用途：建立隊伍的寫入用例（design/03 §4 CreateParty）：交易外驗證輸入與準備 ID、密碼密文，
+// 用途：建立隊伍的寫入用例：交易外驗證輸入與準備 ID、密碼密文，
 // 交易內鎖定帳號與隊長角色、授權、寫入隊伍／席位／隊長成員與列表失效事件。
 
 package party
@@ -47,6 +47,10 @@ type CreateInput struct {
 func (m *Module) CreateParty(ctx context.Context, p principal.Principal, in CreateInput) (Detail, error) {
 	if !p.HasSession() {
 		return Detail{}, apperr.ErrSessionRequired
+	}
+	// 先檢查席位數量，再為每個席位產生 ID，避免請求帶大量席位時做無謂的工作。
+	if err := domain.CheckSlotCount(len(in.Slots)); err != nil {
+		return Detail{}, err
 	}
 	// ID 在交易外先產生：交易衝突重試時沿用同一組，輸出才一致。
 	partyID, err := uuid.NewV7()
@@ -150,7 +154,7 @@ func mapTargetViolation(err error, op string) error {
 	return fmt.Errorf("%s: %w", op, err)
 }
 
-// publishListChanged 為公開隊伍登記 parties.changed（列表失效）；公會隊伍的失效事件於 5.x 加入。
+// publishListChanged 為公開隊伍登記 parties.changed（列表失效）；公會隊伍不在公開列表，不送。
 func (m *Module) publishListChanged(ctx context.Context, tx db.Tx, scope domain.Scope, id uuid.UUID, revision int64) error {
 	if scope != domain.ScopePublic {
 		return nil

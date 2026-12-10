@@ -207,6 +207,7 @@ func TestPartyAPI_CreateValidationAndOwnership(t *testing.T) {
 		field string
 	}{
 		"沒有席位":     {[]string{`"slots":[]`}, "slots"},
+		"席位超過上限":   {[]string{`"slots":[{},{},{},{},{},{},{}]`}, "slots"},
 		"標題空白":     {[]string{`"title":"  "`}, "title"},
 		"公會隊伍尚未開放": {[]string{`"scope":"GUILD"`}, "scope"},
 		"職業不存在":    {[]string{`"slots":[{"job_class_ids":[9999]}]`}, "slots[0].job_class_ids"},

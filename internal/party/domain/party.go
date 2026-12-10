@@ -2,7 +2,7 @@
 //
 // 用途：隊伍的狀態與席位有必須強制維護的不變量（狀態由席位佔用推導、隊長永遠佔第一格、
 // 即時隊伍的成員佔用活動排他），聚合欄位不匯出，只能透過 New 與後續方法改變，
-// 避免同套件內直接賦值繞過規則。目前只有「建立」；Rehydrate 與狀態轉換方法隨 3.3 起第一個需要的用例加入。
+// 避免同套件內直接賦值繞過規則。
 package domain
 
 import (
@@ -19,7 +19,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 )
 
-// 欄位長度與數量上限，與 design/01 附錄的欄位範圍與 party schema 的 CHECK 一致（長度以原始輸入的字元數計）。
+// 欄位長度與數量上限，與 party schema 的 CHECK 一致（長度以原始輸入的字元數計）。
 const (
 	MaxSlots       = 6
 	MaxTitleLen    = 64
@@ -32,7 +32,7 @@ const (
 	firstSlotOrder = 1
 )
 
-// GrantTTL 是密碼驗證成功後，檢視隊伍詳情的授權有效時間（design/03 §9）。
+// GrantTTL 是密碼驗證成功後，檢視隊伍詳情的授權有效時間。
 const GrantTTL = 24 * time.Hour
 
 var channelRe = regexp.MustCompile(`^[0-9]{1,4}$`)
@@ -234,7 +234,7 @@ func New(in NewInput) (*Party, error) {
 		policy.Timing = TimingScheduled
 	}
 
-	if in.Scope != ScopePublic {
+	if !policy.Supported() {
 		v.add("scope", "目前只能建立公開隊伍")
 	}
 	title := strings.TrimSpace(in.Title)
@@ -248,7 +248,7 @@ func New(in NewInput) (*Party, error) {
 		v.add("channel", "頻道必須是 1–4 位數字")
 	}
 	v.target(in)
-	v.schedule(in)
+	v.schedule(in, policy)
 	v.password(in, policy)
 	slots := v.slots(in, policy)
 
@@ -293,6 +293,21 @@ func New(in NewInput) (*Party, error) {
 	}
 	s.Status = statusFor(len(slots), 1)
 	return &Party{s: s}, nil
+}
+
+// CheckSlotCount 檢查席位數量是否在 1–MaxSlots；建立用例在產生任何 ID 之前先呼叫，避免為過量的席位做無謂的工作。
+func CheckSlotCount(n int) error {
+	if f, bad := slotCountField(n); bad {
+		return ErrInvalid.WithFields(f)
+	}
+	return nil
+}
+
+func slotCountField(n int) (apperr.FieldError, bool) {
+	if n >= 1 && n <= MaxSlots {
+		return apperr.FieldError{}, false
+	}
+	return apperr.FieldError{Field: "slots", Code: ErrInvalid.Code, Message: fmt.Sprintf("席位必須為 1–%d 格", MaxSlots)}, true
 }
 
 // statusFor 由席位數與已佔用數推導可見狀態（隱藏與關閉不會因人數變化而改變，不在這裡處理）。
@@ -349,11 +364,11 @@ func (v *validator) target(in NewInput) {
 }
 
 // schedule 檢查預約時間：快速隊伍不能預約，預約時間必須晚於現在。
-func (v *validator) schedule(in NewInput) {
+func (v *validator) schedule(in NewInput, policy Policy) {
 	if in.ScheduledAt == nil {
 		return
 	}
-	if in.Kind == KindQuick {
+	if !policy.SchedulingAllowed() {
 		v.add("scheduled_at", "快速隊伍不能預約")
 		return
 	}
@@ -377,8 +392,8 @@ func (v *validator) password(in NewInput, policy Policy) {
 
 // slots 檢查席位數量與各席位條件，回傳正規化後的席位（排序並去重職業，快速隊伍清除加入條件）。
 func (v *validator) slots(in NewInput, policy Policy) []SlotSnapshot {
-	if len(in.Slots) < 1 || len(in.Slots) > MaxSlots {
-		v.add("slots", fmt.Sprintf("席位必須為 1–%d 格", MaxSlots))
+	if f, bad := slotCountField(len(in.Slots)); bad {
+		v.fields = append(v.fields, f)
 		return nil
 	}
 	out := make([]SlotSnapshot, len(in.Slots))

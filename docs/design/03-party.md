@@ -14,7 +14,7 @@
 
 ### 1.1 PartyPolicy（`internal/party/domain/policy.go`，純函式）
 
-所有「因種類而異」的規則都只能寫在這裡，用例與 handler 不得自行判斷 `kind`／`scope`／`timing`。3.2 依 [framework/03 §1.1](../framework/03-module-anatomy.md) 決定拆出 `internal/party/domain/`：隊伍狀態由席位佔用推導、隊長永遠佔第一格、即時隊伍的成員佔用活動排他，聚合欄位因此不匯出，只能透過 `domain.New` 與之後的方法改變，PartyPolicy 也放在這個套件（domain 不能 import 主套件）。目前只實作有呼叫端的規則（開放訪客、席位條件、活動排他、密碼與審核可否並存、公開列表、誰能管理），其餘規則隨第一個使用它的用例加入。
+所有「因種類而異」的規則都只能寫在這裡，用例與 handler 不得自行判斷 `kind`／`scope`／`timing`。3.2 依 [framework/03 §1.1](../framework/03-module-anatomy.md) 決定拆出 `internal/party/domain/`：隊伍狀態由席位佔用推導、隊長永遠佔第一格、即時隊伍的成員佔用活動排他，聚合欄位因此不匯出，只能透過 `domain.New` 與之後的方法改變，PartyPolicy 也放在這個套件（domain 不能 import 主套件）。目前只實作有呼叫端的規則（開放訪客、席位條件、活動排他、密碼與審核可否並存、公開列表、誰能管理、目前支援的範圍、可否預約、開放房間的頻道是否公開），其餘規則隨第一個使用它的用例加入。
 
 | 規則 | 推導 |
 |---|---|
@@ -82,7 +82,7 @@
 | 同隊角色唯一 | `UNIQUE(party_id, character_id) WHERE left_at IS NULL AND character_id IS NOT NULL` | 同一角色不能佔兩格 |
 | **活動排他** | `UNIQUE(character_id) WHERE left_at IS NULL AND exclusive` | 一個角色同時只能在一個即時隊伍（一般或快速）；違反時回 409 `PARTY_ACTIVITY_CONFLICT` |
 | 每隊一位隊長 | `UNIQUE(party_id) WHERE role='LEADER' AND left_at IS NULL` | |
-| 公開列表 | 部分索引 `(created_at DESC, id DESC) WHERE scope = 'PUBLIC' AND status IN ('RECRUITING', 'ACTIVE')`（3.2，`parties_public_list_idx`） | 列表固定依 `(created_at, id)` keyset 分頁；原訂 `(scope, status, timing, type, created_at DESC)` 在 `status` 取兩個值時無法依 `created_at` 排序，改用部分索引。公會列表的 `(guild_id, status)` 隨 5.2 加入 |
+| 公開列表 | 公開列表與我的隊伍是兩個查詢（`ListPublicParties`、`ListMyParties`），公開列表的條件固定才能使用部分索引（generic plan 也確認會用到）；部分索引 `(created_at DESC, id DESC) WHERE scope = 'PUBLIC' AND status IN ('RECRUITING', 'ACTIVE')`（3.2，`parties_public_list_idx`） | 列表固定依 `(created_at, id)` keyset 分頁；原訂 `(scope, status, timing, type, created_at DESC)` 在 `status` 取兩個值時無法依 `created_at` 排序，改用部分索引。公會列表的 `(guild_id, status)` 隨 5.2 加入 |
 | 閒置掃描 | `(status, last_activity_at) WHERE status IN ('RECRUITING','ACTIVE','HIDDEN')` | worker；隨 3.8 的掃描查詢加入 |
 | 角色外鍵 | `party_members(character_id)`、`party_applications(character_id)`、`party_visitors(character_id)`、`party_password_grants(account_id)`、`party_applications(decided_by) WHERE decided_by IS NOT NULL` | `ON DELETE CASCADE`／`SET NULL` 外鍵與參與歷史查詢（framework/04 §3） |
 | 席位唯一 | `UNIQUE(party_id, slot_order)` 為可延遲約束；`EXCLUDE USING btree (slot_id WITH =)` | 一格一人的排除約束必須指定 `USING btree`，因為不使用 GiST 擴充 |

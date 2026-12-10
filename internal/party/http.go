@@ -117,7 +117,7 @@ func (r createPartyRequest) toInput() (CreateInput, error) {
 		TargetMapID: r.TargetMapID, TargetCustomName: r.TargetCustomName,
 		Title: r.Title, Note: r.Note, Channel: r.Channel, ScheduledAt: r.ScheduledAt,
 		RequiresPassword: r.RequiresPassword, Password: r.Password, RequiresApproval: r.RequiresApproval,
-		AllowUnlinked:     r.AllowUnlinked == nil || *r.AllowUnlinked, // 未指定時預設允許（附錄 §4）
+		AllowUnlinked:     r.AllowUnlinked == nil || *r.AllowUnlinked, // 未指定時預設允許
 		ShowChannelOnCard: r.ShowChannelOnCard,
 		Slots:             make([]domain.SlotInput, len(r.Slots)),
 	}
@@ -176,7 +176,7 @@ func (m *Module) handleListParties(c *gin.Context) error {
 func (q listPartiesQuery) toFilter() (ListFilter, error) {
 	f := ListFilter{Mine: q.Mine, JobClassID: q.JobClassID, Level: q.Level}
 	if q.Status != nil {
-		// 狀態篩選不分大小寫、忽略前後空白（附錄 §15）。
+		// 狀態篩選不分大小寫、忽略前後空白。
 		s, err := domain.ParseStatus(strings.ToUpper(strings.TrimSpace(*q.Status)))
 		if err != nil {
 			return ListFilter{}, queryFieldError("status")

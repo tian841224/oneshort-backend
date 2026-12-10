@@ -19,7 +19,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
 
-// closedRetention 是已關閉的隊伍在「我的隊伍」與成員檢視中保留的時間（design/03 附錄 §14）。
+// closedRetention 是已關閉的隊伍在「我的隊伍」與成員檢視中保留的時間。
 const closedRetention = 72 * time.Hour
 
 // Target 是隊伍的目標：清單目標、地圖或自訂名稱三擇一，Name 是顯示名稱。
@@ -117,8 +117,8 @@ func (m *Module) GetParty(ctx context.Context, p principal.Principal, id uuid.UU
 	if err != nil {
 		return Detail{}, fmt.Errorf("party.GetParty: 查詢隊伍失敗: %w", err)
 	}
-	// 公會隊伍的檢視資格（公會成員）於 5.x 加入前，一律視為不存在。
-	if domain.Scope(row.Scope) != domain.ScopePublic {
+	policy := domain.Policy{Kind: domain.Kind(row.Kind), Scope: domain.Scope(row.Scope), Timing: domain.Timing(row.Timing)}
+	if !policy.Supported() {
 		return Detail{}, ErrNotFound
 	}
 	now := m.clock.Now()
@@ -126,7 +126,6 @@ func (m *Module) GetParty(ctx context.Context, p principal.Principal, id uuid.UU
 	if err != nil {
 		return Detail{}, err
 	}
-	policy := domain.Policy{Kind: domain.Kind(row.Kind), Scope: domain.Scope(row.Scope), Timing: domain.Timing(row.Timing)}
 	isManager := policy.CanManage(access.isLeader, false)
 
 	status := domain.Status(row.Status)
@@ -159,7 +158,7 @@ func (m *Module) GetParty(ctx context.Context, p principal.Principal, id uuid.UU
 			IsMember: access.isMember, IsManager: isManager, HasPendingApplication: access.pending,
 		},
 	}
-	if channelVisible(row, access.isMember, isManager) {
+	if access.isMember || isManager || policy.OpenRoomChannelPublic(row.RequiresPassword, row.RequiresApproval) {
 		d.Channel = row.Channel
 	}
 	if isManager && row.RequiresPassword {
@@ -171,14 +170,6 @@ func (m *Module) GetParty(ctx context.Context, p principal.Principal, id uuid.UU
 		d.Password = &s
 	}
 	return d, nil
-}
-
-// channelVisible 回報詳情是否顯示遊戲頻道：成員與管理者；快速隊伍的開放房間（沒有密碼也不需審核）任何人都看得到。
-func channelVisible(row sqlcgen.GetPartyRow, isMember, isManager bool) bool {
-	if isMember || isManager {
-		return true
-	}
-	return domain.Kind(row.Kind) == domain.KindQuick && !row.RequiresPassword && !row.RequiresApproval
 }
 
 // loadViewerAccess 讀出檢視者帳號與這支隊伍的關係；匿名檢視者什麼關係都沒有。
@@ -291,7 +282,7 @@ type ListCursor struct {
 // Valid 讓分頁解析檢查游標欄位是否完整。
 func (c ListCursor) Valid() bool { return !c.CreatedAt.IsZero() && c.ID != uuid.Nil }
 
-// ListParties 依篩選回傳一頁隊伍。公開模式的 status 只接受 RECRUITING 與 ACTIVE（design/03 §6）。
+// ListParties 依篩選回傳一頁隊伍。公開模式的 status 只接受 RECRUITING 與 ACTIVE。
 func (m *Module) ListParties(ctx context.Context, p principal.Principal, f ListFilter, req page.Request[ListCursor]) (page.Page[Summary], error) {
 	if err := validateFilter(f); err != nil {
 		return page.Page[Summary]{}, err
@@ -300,20 +291,7 @@ func (m *Module) ListParties(ctx context.Context, p principal.Principal, f ListF
 		return page.Page[Summary]{}, apperr.ErrSessionRequired
 	}
 	now := m.clock.Now()
-	closedSince := now.Add(-closedRetention)
-	params := sqlcgen.ListPartiesParams{
-		Mine: f.Mine, ClosedSince: &closedSince, NowOnly: f.NowOnly, Now: &now,
-		TargetName: f.TargetName, JobClassID: f.JobClassID, Level: f.Level,
-		Status: ptrString(f.Status), Kind: ptrString(f.Kind), Type: ptrString(f.Type),
-		PageLimit: int32(req.Limit + 1), //nolint:gosec // limit 已由 page.NewRequest 限制在 1–100
-	}
-	if f.Mine {
-		params.AccountID = &p.AccountID
-	}
-	if req.After != nil {
-		params.AfterCreatedAt, params.AfterID = &req.After.CreatedAt, &req.After.ID
-	}
-	rows, err := sqlcgen.New(m.pool).ListParties(ctx, params)
+	rows, err := m.queryParties(ctx, p, f, req, now)
 	if err != nil {
 		return page.Page[Summary]{}, fmt.Errorf("party.ListParties: 查詢列表失敗: %w", err)
 	}
@@ -322,6 +300,36 @@ func (m *Module) ListParties(ctx context.Context, p principal.Principal, f ListF
 		items[i] = summaryFromRow(r)
 	}
 	return page.Build(items, req.Limit, func(s Summary) ListCursor { return ListCursor{CreatedAt: s.CreatedAt, ID: s.ID} })
+}
+
+// queryParties 依模式選擇查詢：公開列表與我的隊伍條件不同，分成兩個查詢才能讓公開列表用上部分索引。
+func (m *Module) queryParties(ctx context.Context, p principal.Principal, f ListFilter, req page.Request[ListCursor], now time.Time) ([]sqlcgen.ListMyPartiesRow, error) {
+	limit := int32(req.Limit + 1) //nolint:gosec // limit 已由 page.NewRequest 限制在 1–100
+	var afterAt *time.Time
+	var afterID *uuid.UUID
+	if req.After != nil {
+		afterAt, afterID = &req.After.CreatedAt, &req.After.ID
+	}
+	q := sqlcgen.New(m.pool)
+	if f.Mine {
+		closedSince := now.Add(-closedRetention)
+		return q.ListMyParties(ctx, sqlcgen.ListMyPartiesParams{
+			AccountID: p.AccountID, ClosedSince: &closedSince,
+			Status: ptrString(f.Status), Kind: ptrString(f.Kind), Type: ptrString(f.Type), TargetName: f.TargetName,
+			NowOnly: f.NowOnly, Now: &now, JobClassID: f.JobClassID, Level: f.Level,
+			AfterCreatedAt: afterAt, AfterID: afterID, PageLimit: limit,
+		})
+	}
+	rows, err := q.ListPublicParties(ctx, sqlcgen.ListPublicPartiesParams{
+		Status: ptrString(f.Status), Kind: ptrString(f.Kind), Type: ptrString(f.Type), TargetName: f.TargetName,
+		NowOnly: f.NowOnly, Now: &now, JobClassID: f.JobClassID, Level: f.Level,
+		AfterCreatedAt: afterAt, AfterID: afterID, PageLimit: limit,
+	})
+	out := make([]sqlcgen.ListMyPartiesRow, len(rows))
+	for i, r := range rows {
+		out[i] = sqlcgen.ListMyPartiesRow(r) // 兩個查詢的欄位相同
+	}
+	return out, err
 }
 
 // validateFilter 檢查篩選值；status 在公開模式只接受招募中與已滿員。
@@ -365,7 +373,7 @@ func ptrString[T ~string](v *T) *string {
 	return &s
 }
 
-func summaryFromRow(r sqlcgen.ListPartiesRow) Summary {
+func summaryFromRow(r sqlcgen.ListMyPartiesRow) Summary {
 	s := Summary{
 		ID: r.ID, Kind: domain.Kind(r.Kind), Scope: domain.Scope(r.Scope), Timing: domain.Timing(r.Timing),
 		ScheduledAt: r.ScheduledAt, Type: domain.Type(r.Type), TargetName: r.TargetName, Title: r.Title,
@@ -373,7 +381,8 @@ func summaryFromRow(r sqlcgen.ListPartiesRow) Summary {
 		Status: domain.Status(r.Status), ActiveUntil: r.ActiveUntil, Revision: r.Revision, CreatedAt: r.CreatedAt,
 		MemberCount: int(r.MemberCount), SlotCount: int(r.SlotCount),
 	}
-	if domain.Kind(r.Kind) == domain.KindQuick && r.ShowChannelOnCard && !r.RequiresPassword && !r.RequiresApproval {
+	policy := domain.Policy{Kind: domain.Kind(r.Kind), Scope: domain.Scope(r.Scope), Timing: domain.Timing(r.Timing)}
+	if r.ShowChannelOnCard && policy.OpenRoomChannelPublic(r.RequiresPassword, r.RequiresApproval) {
 		s.Channel = r.Channel
 	}
 	if r.LeaderID != nil {

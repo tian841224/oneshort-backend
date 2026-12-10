@@ -2,7 +2,7 @@
 
 -- name: LockPartyPassword :one
 -- 鎖住隊伍列並讀出密碼密文，避免驗證到一半密碼被改掉。
-SELECT id, scope, status, requires_password, password_ciphertext
+SELECT id, kind, scope, timing, status, requires_password, password_ciphertext
 FROM party.parties
 WHERE id = sqlc.arg(id)
 FOR UPDATE;

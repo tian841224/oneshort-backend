@@ -1,4 +1,4 @@
-// 用途：隊伍密碼驗證（design/03 §9 VerifyPassword）：驗證成功時記下 24 小時的「檢視詳情」授權，
+// 用途：隊伍密碼驗證：驗證成功時記下 24 小時的「檢視詳情」授權，
 // 授權不代表成員資格。限流類別 party_password 只計密碼錯誤：比對前先扣額度，密碼正確再退還，
 // 這樣平行送出大量猜測也擋得住。限流呼叫 Redis，所以放在交易之外。
 
@@ -54,9 +54,10 @@ func (m *Module) VerifyPassword(ctx context.Context, p principal.Principal, in V
 		if err != nil {
 			return fmt.Errorf("party.VerifyPassword: 鎖定隊伍失敗: %w", err)
 		}
-		// 公會隊伍的資格於 5.x 加入前視為不存在；隱藏與已關閉的隊伍沒有「先驗證再檢視」的需要。
+		// 不支援的隊伍範圍視為不存在；隱藏與已關閉的隊伍沒有「先驗證再檢視」的需要。
 		status := domain.Status(row.Status)
-		if domain.Scope(row.Scope) != domain.ScopePublic || status == domain.StatusHidden || status == domain.StatusClosed {
+		policy := domain.Policy{Kind: domain.Kind(row.Kind), Scope: domain.Scope(row.Scope), Timing: domain.Timing(row.Timing)}
+		if !policy.Supported() || status == domain.StatusHidden || status == domain.StatusClosed {
 			return ErrNotFound
 		}
 		if !row.RequiresPassword {
