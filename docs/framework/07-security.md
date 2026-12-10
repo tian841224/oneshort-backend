@@ -109,7 +109,7 @@ func From(ctx context.Context) Principal
 | `login` | 每分鐘 5（IP） | 快速登入、Discord callback |
 | `guest_create` | 每小時 20、每 10 秒 1（IP） | `POST /guest-sessions` |
 | `bug_report` | 每分鐘 3（IP） | `POST /bug-reports` |
-| `party_password` | 只計密碼錯誤：同帳號對同一隊每 10 分鐘 5 次；同一 IP 每小時 30 次（不分隊伍） | 所有會比對隊伍密碼的操作：`password-checks`、申請、快速隊伍加入與進房（[design/03 §9](../design/03-party.md#9-密碼)） |
+| `party_password`、`party_password_ip` | 只計密碼錯誤：同帳號對同一隊每 10 分鐘 5 次（`party_password`，subject 是 `帳號:隊伍`）；同一 IP 每小時 30 次、不分隊伍（`party_password_ip`）。先扣額度、密碼正確再用 `Limiter.Refund` 退還，不是路由層宣告的類別，由 party 用例呼叫（限流會呼叫 Redis，放在交易之外） | 所有會比對隊伍密碼的操作：`password-checks`、申請、快速隊伍加入與進房（[design/03 §9](../design/03-party.md#9-密碼)） |
 | `chat_lobby` | 每 5 秒 1（帳號） | 大廳（WebSocket `chat.send`，由 gateway 套用） |
 | `chat_party`／`chat_guild` | 每秒 1，可突發 5（帳號） | 隊伍、公會聊天（同上） |
 | `ws_connect` | 每分鐘 120（IP） | `GET /ws` 握手升級前限流（不與 `query` 共用） |
@@ -117,7 +117,7 @@ func From(ctx context.Context) Principal
 
 - PIN 錯誤節流獨立於 HTTP 限流類別表之外，由 `internal/identity` 以 Redis Lua + TTL（出錯時退回單機記憶體）實作，依來源 IP 與全站失敗次數節流、不鎖本人，規則見 [design/02 §4.2](../design/02-identity-and-session.md#pin-錯誤節流刻意變更-c482026-12-02-tian-確認) 與 [ADR-DRAFT-15](../adr/ADR-DRAFT-15-redis-pin-throttling.md)。
 - 類別由路由在程式碼宣告（`httpx.Route.RateLimit`，值是 `ratelimit.Class`）；沒有宣告的 GET、HEAD 用 `query`，其他方法用 `write`。`httpx.Mount` 遇到不在表中的類別時啟動失敗。中介層在存取等級檢查之後、handler 之前套用，超過限制回 429 `REQUEST_RATE_LIMITED` 並附 `Retry-After`（秒，無條件進位）。
-- 實作（2026-12-03，roadmap 1.1）：Redis Lua 腳本一次判斷一個類別的所有規則，全部通過才扣額度（被擋的請求不消耗額度）；key 是 `rl:{<類別>:<對象>}:<規則序號>`，額度回滿時自動過期。時間來自注入的 clock，不用 Redis 的 `TIME`。Redis 出錯後 5 秒內直接用記憶體計算，不再等 Redis 逾時；切換與恢復各寫一次 log。`party_password`、`chat_*`、`ws_anonymous` 隨各自的階段加入。
+- 實作（2026-12-03，roadmap 1.1）：Redis Lua 腳本一次判斷一個類別的所有規則，全部通過才扣額度（被擋的請求不消耗額度）；key 是 `rl:{<類別>:<對象>}:<規則序號>`，額度回滿時自動過期。時間來自注入的 clock，不用 Redis 的 `TIME`。Redis 出錯後 5 秒內直接用記憶體計算，不再等 Redis 逾時；切換與恢復各寫一次 log。`party_password`（含 `Limiter.Refund`：GCRA 的 tat 往回推一個間隔，推回後不晚於現在就刪除紀錄，所以退還不會讓額度超過上限）已於 3.2 加入；`chat_*`、`ws_anonymous` 隨各自的階段加入。
 
 ## 7. 機密與加密
 

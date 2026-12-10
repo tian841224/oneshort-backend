@@ -1,0 +1,209 @@
+// 用途：建立隊伍的寫入用例（design/03 §4 CreateParty）：交易外驗證輸入與準備 ID、密碼密文，
+// 交易內鎖定帳號與隊長角色、授權、寫入隊伍／席位／隊長成員與列表失效事件。
+
+package party
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/tian841224/oneshort-backend/internal/events"
+	"github.com/tian841224/oneshort-backend/internal/party/domain"
+	"github.com/tian841224/oneshort-backend/internal/party/sqlcgen"
+	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
+	"github.com/tian841224/oneshort-backend/internal/platform/db"
+	"github.com/tian841224/oneshort-backend/internal/platform/principal"
+	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
+)
+
+// CreateInput 是建立隊伍的輸入。隊長角色必須是呼叫者名下的角色，隊長永遠佔第一格。
+type CreateInput struct {
+	LeaderCharacterID uuid.UUID
+	Kind              domain.Kind
+	Scope             domain.Scope
+	Type              domain.Type
+
+	TargetRaidID     *uuid.UUID
+	TargetMapID      *int32
+	TargetCustomName *string
+
+	Title             string
+	Note              string
+	Channel           *string
+	ScheduledAt       *time.Time
+	RequiresPassword  bool
+	Password          string
+	RequiresApproval  bool
+	AllowUnlinked     bool
+	ShowChannelOnCard bool
+
+	Slots []domain.SlotInput
+}
+
+// CreateParty 建立隊伍並回傳建立者視角的詳情。
+func (m *Module) CreateParty(ctx context.Context, p principal.Principal, in CreateInput) (Detail, error) {
+	if !p.HasSession() {
+		return Detail{}, apperr.ErrSessionRequired
+	}
+	// ID 在交易外先產生：交易衝突重試時沿用同一組，輸出才一致。
+	partyID, err := uuid.NewV7()
+	if err != nil {
+		return Detail{}, fmt.Errorf("party.CreateParty: 產生隊伍 ID 失敗: %w", err)
+	}
+	slotIDs := make([]uuid.UUID, len(in.Slots))
+	for i := range slotIDs {
+		if slotIDs[i], err = uuid.NewV7(); err != nil {
+			return Detail{}, fmt.Errorf("party.CreateParty: 產生席位 ID 失敗: %w", err)
+		}
+	}
+	memberID, err := uuid.NewV7()
+	if err != nil {
+		return Detail{}, fmt.Errorf("party.CreateParty: 產生成員 ID 失敗: %w", err)
+	}
+
+	agg, err := domain.New(domain.NewInput{
+		ID: partyID, SlotIDs: slotIDs, LeaderMemberID: memberID, LeaderCharacter: in.LeaderCharacterID,
+		Kind: in.Kind, Scope: in.Scope, Type: in.Type,
+		TargetRaidID: in.TargetRaidID, TargetMapID: in.TargetMapID, TargetCustomName: in.TargetCustomName,
+		Title: in.Title, Note: in.Note, Channel: in.Channel, ScheduledAt: in.ScheduledAt,
+		RequiresPassword: in.RequiresPassword, Password: in.Password, RequiresApproval: in.RequiresApproval,
+		AllowUnlinked: in.AllowUnlinked, ShowChannelOnCard: in.ShowChannelOnCard,
+		Slots: in.Slots, Now: m.clock.Now(),
+	})
+	if err != nil {
+		return Detail{}, err
+	}
+	snap := agg.Snapshot()
+	if err := m.checkCatalogReferences(ctx, snap); err != nil {
+		return Detail{}, err
+	}
+	var ciphertext []byte
+	if snap.RequiresPassword {
+		ciphertext, err = m.passwordKeys.Encrypt([]byte(snap.Password), partyID[:])
+		if err != nil {
+			return Detail{}, fmt.Errorf("party.CreateParty: 加密隊伍密碼失敗: %w", err)
+		}
+	}
+
+	err = m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
+		// 鎖定帳號與隊長角色，並用最新的帳號身分授權（訪客只能建立公開即時隊伍）。
+		_, fresh, err := m.identity.LockOwnedCharacter(ctx, tx, p, in.LeaderCharacterID)
+		if err != nil {
+			return err
+		}
+		if fresh.IsGuest() && !agg.Policy().GuestsMayParticipate() {
+			return ErrGuestNotAllowed
+		}
+		return m.insertNewParty(ctx, tx, snap, ciphertext)
+	})
+	if err != nil {
+		return Detail{}, err
+	}
+	return m.GetParty(ctx, p, partyID)
+}
+
+// insertNewParty 寫入隊伍、席位、隊長成員，並在同一交易內登記公開列表失效事件。
+func (m *Module) insertNewParty(ctx context.Context, tx db.Tx, s domain.Snapshot, ciphertext []byte) error {
+	q := sqlcgen.New(tx)
+	if err := q.InsertParty(ctx, sqlcgen.InsertPartyParams{
+		ID: s.ID, Kind: string(s.Kind), Scope: string(s.Scope), Timing: string(s.Timing),
+		ScheduledAt: s.ScheduledAt, Type: string(s.Type),
+		TargetRaidID: s.TargetRaidID, TargetMapID: s.TargetMapID, TargetCustomName: s.TargetCustomName,
+		Title: s.Title, Note: s.Note, Channel: s.Channel,
+		RequiresPassword: s.RequiresPassword, PasswordCiphertext: ciphertext,
+		RequiresApproval: s.RequiresApproval, AllowUnlinked: s.AllowUnlinked, ShowChannelOnCard: s.ShowChannelOnCard,
+		Status: string(s.Status), LastActivityAt: s.LastActivityAt, ActiveUntil: s.ActiveUntil,
+		Revision: s.Revision, CreatedAt: s.CreatedAt,
+	}); err != nil {
+		return mapTargetViolation(err, "party.CreateParty: 寫入隊伍失敗")
+	}
+	for _, sl := range s.Slots {
+		if err := q.InsertSlot(ctx, sqlcgen.InsertSlotParams{
+			ID: sl.ID, PartyID: s.ID, SlotOrder: sl.SlotOrder, JobClassIds: sl.JobClassIDs,
+			MinLevel: sl.MinLevel, MaxLevel: sl.MaxLevel, IsRequired: sl.IsRequired, Note: sl.Note,
+		}); err != nil {
+			return fmt.Errorf("party.CreateParty: 寫入席位失敗: %w", err)
+		}
+	}
+	if err := q.InsertLeaderMember(ctx, sqlcgen.InsertLeaderMemberParams{
+		ID: s.Leader.MemberID, PartyID: s.ID, SlotID: &s.Leader.SlotID, CharacterID: &s.Leader.CharacterID,
+		Exclusive: s.Leader.Exclusive, JoinedAt: s.Leader.JoinedAt,
+	}); err != nil {
+		if db.IsUniqueViolation(err, "party_members_exclusive_uq") {
+			return ErrActivityConflict
+		}
+		return fmt.Errorf("party.CreateParty: 寫入隊長成員失敗: %w", err)
+	}
+	return m.publishListChanged(ctx, tx, s.Scope, s.ID, s.Revision)
+}
+
+// mapTargetViolation 把目標外鍵違反（清單目標或地圖在檢查之後被刪除）轉成欄位錯誤，其餘原樣包裝。
+func mapTargetViolation(err error, op string) error {
+	if db.IsForeignKeyViolation(err, "parties_target_raid_id_fk") || db.IsForeignKeyViolation(err, "parties_target_map_id_fk") {
+		return domain.ErrInvalid.WithFields(apperr.FieldError{
+			Field: "target", Code: domain.ErrInvalid.Code, Message: "找不到指定的目標",
+		})
+	}
+	return fmt.Errorf("%s: %w", op, err)
+}
+
+// publishListChanged 為公開隊伍登記 parties.changed（列表失效）；公會隊伍的失效事件於 5.x 加入。
+func (m *Module) publishListChanged(ctx context.Context, tx db.Tx, scope domain.Scope, id uuid.UUID, revision int64) error {
+	if scope != domain.ScopePublic {
+		return nil
+	}
+	return m.outbox.Enqueue(ctx, tx, realtime.ToRoom(realtime.RoomPartiesPublic, events.TypePartiesChanged,
+		events.PartiesChanged{PartyID: id, Revision: revision}))
+}
+
+// checkCatalogReferences 確認目標與職業條件指向存在的參照資料。參照資料是啟動時載入、少有變動的資料，
+// 在交易外檢查即可；檢查之後才被刪除的情況由外鍵擋下。
+func (m *Module) checkCatalogReferences(ctx context.Context, s domain.Snapshot) error {
+	var fields []apperr.FieldError
+	bad := func(field, msg string) {
+		fields = append(fields, apperr.FieldError{Field: field, Code: domain.ErrInvalid.Code, Message: msg})
+	}
+	if s.TargetRaidID != nil {
+		rt, found, err := m.catalog.FindRaidTarget(ctx, m.pool, *s.TargetRaidID)
+		if err != nil {
+			return err
+		}
+		switch {
+		case !found || !rt.IsEnabled:
+			bad("target", "找不到這個目標")
+		case string(rt.Kind) != string(s.Type):
+			bad("target", "目標類型與隊伍類型不符")
+		}
+	}
+	if s.TargetMapID != nil {
+		_, found, err := m.catalog.FindMap(ctx, m.pool, *s.TargetMapID)
+		if err != nil {
+			return err
+		}
+		if !found {
+			bad("target", "找不到這張地圖")
+		}
+	}
+	jobs, err := m.catalog.ListJobClasses(ctx)
+	if err != nil {
+		return err
+	}
+	known := make(map[int16]bool, len(jobs))
+	for _, j := range jobs {
+		known[j.ID] = true
+	}
+	for i, sl := range s.Slots {
+		for _, id := range sl.JobClassIDs {
+			if !known[id] {
+				bad(fmt.Sprintf("slots[%d].job_class_ids", i), fmt.Sprintf("找不到職業 %d", id))
+			}
+		}
+	}
+	if len(fields) > 0 {
+		return domain.ErrInvalid.WithFields(fields...)
+	}
+	return nil
+}

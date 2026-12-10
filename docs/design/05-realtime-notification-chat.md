@@ -207,6 +207,7 @@ worker（leader）的 outbox 派送者：
 | `character.updated` | `account:{id}` | `{ character_id, code, name, job_class_id, level, is_active }`（`code` 訪客為 `null`；供前端直接更新角色顯示） |
 | `notification.created` | `account:{id}` | `{ notification_id, type, data, actor, created_at }`（`actor` 為 `{ id, code, name, job_class_id, level } \| null`） |
 | `chat.message_created` | `lobby` | `{ message_id, body, sender: {id, name, job_class_id, level}, created_at }`（角色名稱、職業與等級取發送當下的資料） |
+| `parties.changed` | `parties:public` | `{ party_id, revision }`（公開隊伍列表有變動；不帶隊伍內容，內容靠 REST 依權限讀取。3.2 起建立隊伍時寫入） |
 
 ## 6. messaging 對其他模組的公開介面（`internal/messaging` 根套件）
 

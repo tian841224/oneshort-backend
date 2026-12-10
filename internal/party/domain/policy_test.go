@@ -1,0 +1,66 @@
+// 用途：PartyPolicy 的表格測試。預期值直接抄自 design/03 §1.3 的規則矩陣，不用正式程式碼的算法算出來。
+
+package domain_test
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/tian841224/oneshort-backend/internal/party/domain"
+)
+
+func TestPolicy_Matrix(t *testing.T) {
+	type row struct {
+		name              string
+		policy            domain.Policy
+		guestsMayCreate   bool
+		slotConditions    bool
+		exclusive         bool
+		passwordAndApprov bool
+		inPublicList      bool
+	}
+	rows := []row{
+		{"一般公開即時", domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}, true, true, true, true, true},
+		{"一般公開預約", domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopePublic, Timing: domain.TimingScheduled}, false, true, false, true, true},
+		{"公會即時", domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopeGuild, Timing: domain.TimingImmediate}, false, true, true, true, false},
+		{"公會預約", domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopeGuild, Timing: domain.TimingScheduled}, false, true, false, true, false},
+		{"快速", domain.Policy{Kind: domain.KindQuick, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}, true, false, true, false, true},
+	}
+	for _, r := range rows {
+		t.Run(r.name, func(t *testing.T) {
+			require.Equal(t, r.guestsMayCreate, r.policy.GuestsMayParticipate(), "開放訪客參與、訪客可建立")
+			require.Equal(t, r.slotConditions, r.policy.SlotConditionsAllowed(), "席位可設職業、等級、必填")
+			require.Equal(t, r.exclusive, r.policy.Exclusive(), "加入佔用活動排他")
+			require.Equal(t, r.passwordAndApprov, r.policy.PasswordAndApprovalMayCoexist(), "密碼與審核同時為 true")
+			require.Equal(t, r.inPublicList, r.policy.InPublicList(), "出現在公開列表")
+		})
+	}
+}
+
+func TestPolicy_CanManage(t *testing.T) {
+	standardPublic := domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}
+	guild := domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopeGuild, Timing: domain.TimingScheduled}
+	quick := domain.Policy{Kind: domain.KindQuick, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}
+
+	for _, tc := range []struct {
+		name         string
+		policy       domain.Policy
+		leader       bool
+		guildOfficer bool
+		want         bool
+	}{
+		{"公開隊伍的隊長", standardPublic, true, false, true},
+		{"公開隊伍的一般成員", standardPublic, false, false, false},
+		{"公開隊伍的公會幹部不因此有權限", standardPublic, false, true, false},
+		{"公會隊伍的隊長", guild, true, false, true},
+		{"公會隊伍的會長或幹部", guild, false, true, true},
+		{"公會隊伍的一般成員", guild, false, false, false},
+		{"快速隊伍的房主", quick, true, false, true},
+		{"快速隊伍的非房主", quick, false, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.want, tc.policy.CanManage(tc.leader, tc.guildOfficer))
+		})
+	}
+}

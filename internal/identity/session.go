@@ -235,3 +235,27 @@ func (m *Module) LockCurrentCharacter(ctx context.Context, tx db.Tx, p principal
 	}
 	return fresh.CharacterID, nil
 }
+
+// LockOwnedCharacter 在呼叫端的交易中鎖定帳號與其名下指定的角色，回傳鎖定當下的角色資料與最新的帳號身分
+// （呼叫端用最新身分授權，不能用請求開始時解析的舊 Principal）。
+// 別人的角色與不存在的 ID 一律回 IDENTITY_CHARACTER_NOT_FOUND，不透露角色是否存在；已停用的角色回
+// IDENTITY_CHARACTER_UNAVAILABLE。鎖順序是帳號再角色，符合 design/01 §6。
+func (m *Module) LockOwnedCharacter(ctx context.Context, tx db.Tx, p principal.Principal, characterID uuid.UUID) (Character, principal.Principal, error) {
+	fresh, err := m.LockSession(ctx, tx, p)
+	if err != nil {
+		return Character{}, principal.Principal{}, err
+	}
+	row, err := sqlcgen.New(tx).GetOwnedCharacterForUpdate(ctx, sqlcgen.GetOwnedCharacterForUpdateParams{
+		ID: characterID, AccountID: fresh.AccountID,
+	})
+	if db.IsNoRows(err) {
+		return Character{}, principal.Principal{}, ErrCharacterNotFound
+	}
+	if err != nil {
+		return Character{}, principal.Principal{}, fmt.Errorf("identity: 鎖定角色失敗: %w", err)
+	}
+	if row.DeletedAt != nil {
+		return Character{}, principal.Principal{}, ErrCharacterUnavailable
+	}
+	return characterFromRow(row), fresh, nil
+}

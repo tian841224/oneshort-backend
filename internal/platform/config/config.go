@@ -16,6 +16,8 @@ import (
 	"strings"
 
 	"github.com/caarlos0/env/v11"
+
+	"github.com/tian841224/oneshort-backend/internal/platform/crypto"
 )
 
 // HTTPAddr 是所有程序監聽的位址。
@@ -63,8 +65,10 @@ type Config struct {
 	DBConfig
 
 	// 連線字串與機密。
-	RedisURL            string `env:"REDIS_URL,required"`
-	PINPepper           string `env:"PIN_PEPPER,required"`
+	RedisURL  string `env:"REDIS_URL,required"`
+	PINPepper string `env:"PIN_PEPPER,required"`
+	// PartyPasswordKeys 是隊伍密碼的 AES-GCM 金鑰環，格式 `<keyId>:<base64>` 以逗號分隔，第一把用於加密。
+	PartyPasswordKeys   string `env:"PARTY_PASSWORD_KEYS,required"`
 	DiscordClientID     string `env:"DISCORD_CLIENT_ID,required"`
 	DiscordClientSecret string `env:"DISCORD_CLIENT_SECRET,required"`
 	MetricsBearerToken  string `env:"METRICS_BEARER_TOKEN"`
@@ -173,6 +177,12 @@ func (c Config) Validate() error {
 	if c.PINPepper == "" {
 		errs = append(errs, errors.New("缺少必填環境變數 PIN_PEPPER"))
 	}
+	if c.PartyPasswordKeys == "" {
+		errs = append(errs, errors.New("缺少必填環境變數 PARTY_PASSWORD_KEYS"))
+	} else if _, err := crypto.ParseKeyring(c.PartyPasswordKeys); err != nil {
+		// ParseKeyring 的錯誤訊息不含金鑰內容。
+		errs = append(errs, fmt.Errorf("PARTY_PASSWORD_KEYS 格式不正確: %w", err))
+	}
 	if c.DiscordClientID == "" {
 		errs = append(errs, errors.New("缺少必填環境變數 DISCORD_CLIENT_ID"))
 	}
@@ -251,6 +261,7 @@ func (c Config) LogValue() slog.Value {
 		slog.String("db_url", "[redacted]"),
 		slog.String("redis_url", "[redacted]"),
 		slog.Bool("pin_pepper_set", c.PINPepper != ""),
+		slog.Bool("party_password_keys_set", c.PartyPasswordKeys != ""),
 		slog.String("discord_client_id", c.DiscordClientID),
 		slog.Bool("discord_client_secret_set", c.DiscordClientSecret != ""),
 		slog.String("discord_redirect_url", c.Environment.Discord.RedirectURL),

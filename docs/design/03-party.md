@@ -12,9 +12,9 @@
 | `type` | `BOSS`／`GROUP`／`TRAINING` | 決定目標參照 |
 | `requires_password`、`requires_approval`、`allow_unlinked` | bool | 加入規則；QUICK 的密碼與審核不可同時為 true |
 
-### 1.1 PartyPolicy（`internal/party/policy.go`，純函式）
+### 1.1 PartyPolicy（`internal/party/domain/policy.go`，純函式）
 
-所有「因種類而異」的規則都只能寫在這裡，用例與 handler 不得自行判斷 `kind`／`scope`／`timing`。是否把聚合拆成 `domain/` 子套件，於 3.2 依 [framework/03 §1.1](../framework/03-module-anatomy.md) 決定；規則本身不受影響。
+所有「因種類而異」的規則都只能寫在這裡，用例與 handler 不得自行判斷 `kind`／`scope`／`timing`。3.2 依 [framework/03 §1.1](../framework/03-module-anatomy.md) 決定拆出 `internal/party/domain/`：隊伍狀態由席位佔用推導、隊長永遠佔第一格、即時隊伍的成員佔用活動排他，聚合欄位因此不匯出，只能透過 `domain.New` 與之後的方法改變，PartyPolicy 也放在這個套件（domain 不能 import 主套件）。目前只實作有呼叫端的規則（開放訪客、席位條件、活動排他、密碼與審核可否並存、公開列表、誰能管理），其餘規則隨第一個使用它的用例加入。
 
 | 規則 | 推導 |
 |---|---|
@@ -82,7 +82,7 @@
 | 同隊角色唯一 | `UNIQUE(party_id, character_id) WHERE left_at IS NULL AND character_id IS NOT NULL` | 同一角色不能佔兩格 |
 | **活動排他** | `UNIQUE(character_id) WHERE left_at IS NULL AND exclusive` | 一個角色同時只能在一個即時隊伍（一般或快速）；違反時回 409 `PARTY_ACTIVITY_CONFLICT` |
 | 每隊一位隊長 | `UNIQUE(party_id) WHERE role='LEADER' AND left_at IS NULL` | |
-| 列表查詢 | `(scope, status, timing, type, created_at DESC)`、`(guild_id, status)` | 公開列表與公會列表；隨 3.2、5.2 的查詢與 `EXPLAIN` 一起加入 |
+| 公開列表 | 部分索引 `(created_at DESC, id DESC) WHERE scope = 'PUBLIC' AND status IN ('RECRUITING', 'ACTIVE')`（3.2，`parties_public_list_idx`） | 列表固定依 `(created_at, id)` keyset 分頁；原訂 `(scope, status, timing, type, created_at DESC)` 在 `status` 取兩個值時無法依 `created_at` 排序，改用部分索引。公會列表的 `(guild_id, status)` 隨 5.2 加入 |
 | 閒置掃描 | `(status, last_activity_at) WHERE status IN ('RECRUITING','ACTIVE','HIDDEN')` | worker；隨 3.8 的掃描查詢加入 |
 | 角色外鍵 | `party_members(character_id)`、`party_applications(character_id)`、`party_visitors(character_id)`、`party_password_grants(account_id)`、`party_applications(decided_by) WHERE decided_by IS NOT NULL` | `ON DELETE CASCADE`／`SET NULL` 外鍵與參與歷史查詢（framework/04 §3） |
 | 席位唯一 | `UNIQUE(party_id, slot_order)` 為可延遲約束；`EXCLUDE USING btree (slot_id WITH =)` | 一格一人的排除約束必須指定 `USING btree`，因為不使用 GiST 擴充 |
@@ -182,11 +182,11 @@
 4. 鎖隊伍（集合時依 id 升序、單一語句）。
 5. 重讀並驗證第 1 步的前提，再授權與執行。
 
-下表只寫各用例特有的步驟；沒寫出來的鎖一律照上面順序插入。
+下表只寫各用例特有的步驟；沒寫出來的鎖一律照上面順序插入。本文的 `identity.LockCharacterForAction`／`GetCharacterForAction` 是簡稱：3.2 實作為 `identity.LockOwnedCharacter(ctx, tx, principal, characterID)`——鎖帳號並重驗 session、鎖定名下指定的角色，回傳角色資料與**最新的**帳號身分（用最新身分授權）；別人的或不存在的角色回 `IDENTITY_CHARACTER_NOT_FOUND`，已停用的回 `IDENTITY_CHARACTER_UNAVAILABLE`。之後需要「操作者的角色」的用例沿用它。
 
 | 用例 | 交易內步驟摘要 |
 |---|---|
-| `CreateParty` | `identity.LockCharacterForAction`（隊長角色）→ 解析目標（catalog）→ GUILD 時 `guild.LockMemberRole` → domain 建立 → 存 → outbox |
+| `CreateParty` | 交易外：`domain.New` 驗證輸入並建聚合、檢查 catalog 參照（目標、職業）、加密密碼 → 交易內：`identity.LockOwnedCharacter`（隊長角色）→ 用最新身分授權（訪客只能建公開即時隊伍）→ 存隊伍、席位、隊長成員 → outbox（`parties.changed`）。GUILD 的 `guild.LockMemberRole` 隨 5.x 加入 |
 | `UpdateParty`（PATCH） | （GUILD 時 `guild.LockMemberRole`）→ 鎖隊伍 → 授權 → domain 套用部分欄位（時間窗口規則同附錄）→ 存。**預約改即時**時，先無鎖讀出現任成員與他們在其他即時隊伍的 PENDING → `identity.LockCharacters` →（GUILD 時 `guild.LockMemberRole`，必須在角色之後）→ 單一語句依 id 升序鎖住本隊與那些即時隊伍 → 重讀確認成員與集合不變（變了回 409 `PARTY_CONCURRENT_CHANGE`）→ 設 `exclusive` → 取消其他即時隊伍的 PENDING（規則見 §3） |
 | `ReplaceParty`（PUT，帶 `revision`） | 無鎖讀出新舊名單涉及的角色 → `identity.LockCharacters` → 鎖隊伍 → 比對 revision（衝突分類沿用附錄：一般漂移 409 `PARTY_REVISION_CONFLICT` 可自動重送；硬衝突 409 `PARTY_SLOT_CONFLICT` 需隊長確認）→ domain 規劃最終席位與成員（含換格、交換）→ 真正離隊的角色寫 `left_at`、取消其本隊申請 → 存（延遲約束在 commit 檢查）。**只能移動、交換、移除現有成員與改席位定義，不能放入原本不在隊上的角色**（回 409 `PARTY_REPLACE_NEW_MEMBER`，要加人請審核申請；已確認 Q12）；隊長必須仍在名單 |
 | `CloseParty` | 鎖 → 授權 → domain 關閉 → 存 → `messaging.DeletePartyChat` → 通知 |
@@ -254,8 +254,28 @@ party 也實作 `identity.MergeParticipant` 與 `identity.GuestLifecycleHook`（
 - 授權只讓該帳號**檢視隊伍詳情**（附錄 §8）；不代表成為成員，不能聊天，也看不到頻道與密碼本身。申請、加入仍要照規則帶密碼（隊長本人免密碼）。
 - 授權失效的情況：到期、隊長修改或取消密碼（同一交易刪除該隊所有授權）、隊伍關閉（同一交易刪除）。
 - `GetParty` 判斷「非成員看有密碼的隊伍」時，以下任一成立即可看：是成員或管理者；對本隊有待審申請（附錄 §8 的例外）；有未到期的授權；QUICK 的 visitor 已 `password_verified`。都不成立回 403（附錄要求）。
-- 防暴力破解：所有會比對隊伍密碼的操作（`password-checks`、申請、快速隊伍加入與進房）共用限流類別 `party_password`（[framework/07 §6](../framework/07-security.md#6-限流platformratelimit)），只計失敗次數。
+- 防暴力破解：所有會比對隊伍密碼的操作（`password-checks`、申請、快速隊伍加入與進房）共用兩個限流類別 `party_password`（同帳號對同一隊，subject 是 `帳號:隊伍`）與 `party_password_ip`（同一 IP）（[framework/07 §6](../framework/07-security.md#6-限流platformratelimit)），只計失敗次數。做法是**先扣、成功才退還**：比對前先對兩個類別各扣一次額度（任一層超過就整次拒絕、不比對、並退還已扣的另一層），密碼正確（或隊伍根本沒有密碼）再用 `Limiter.Refund` 退還。這樣平行送出大量猜測也擋得住；若改成「先檢查、失敗才扣」，平行請求會在額度被扣之前全部通過檢查。限流呼叫 Redis，放在交易之外。
 - 過期授權由 `party.password-grant-retention` 每小時刪除。
+
+## 10. 3.2 的 API 契約與決定
+
+3.2 實作建立、詳情、列表與密碼驗證四個端點（`POST /parties`、`GET /parties`、`GET /parties/{id}`、`POST /parties/{id}/password-checks`）。design 與附錄沒寫清楚、於 3.2 定下的決定（2026-12-10）：
+
+| 項目 | 決定 |
+|---|---|
+| 公會隊伍 | 3.2 沒有 guild 模組：`scope=GUILD` 的建立回 400 `PARTY_INVALID`（欄位 `scope`），詳情與密碼驗證把公會隊伍一律視為不存在。公會隊伍的建立、列表與檢視資格整批移到 5.x（Tian 2026-12-10 確認），`PartyPolicy` 的公會規則照寫並有測試 |
+| 隊長席位 | 隊長永遠佔第一格（`slot_order=1`），請求不指定席位，也不檢查隊長是否符合第一格的職業與等級條件（條件是隊長自己設定的）。隊長角色必須是呼叫者名下、未停用的角色，請求以 `leader_character_id` 指定 |
+| 席位條件 | 一般隊伍：`job_class_ids`（空陣列＝不限，排序並去除重複，職業必須存在於 catalog）、`min_level`／`max_level`（1–200，最低不高於最高）、`is_required`、`note`。快速隊伍：職業、等級、必填一律清除，只保留備註 |
+| 預約時間 | `scheduled_at` 必須晚於現在；快速隊伍不能預約；沒有 `scheduled_at` 就是即時隊伍。`active_until` = 開始時間 + 24 小時 |
+| 密碼 | `requires_password=true` 時 `password` 必填，1–20 字（design 原本沒定義長度）；沒開密碼卻給密碼回 400。密碼用 AES-GCM 加密，以隊伍 ID 當 AAD，只有管理者（隊長）在詳情看得到明文 |
+| 目標 | `BOSS`／`GROUP` 在 `target_raid_id`（必須存在、已啟用、`kind` 與隊伍 `type` 相同）與 `target_custom_name`（1–64 字）擇一；`TRAINING` 只能給 `target_map_id`。詳情與列表的顯示名稱一律由 catalog 的公開 view 讀出 |
+| `allow_unlinked` | 未指定時預設 `true`（附錄 §4） |
+| 檢視資格 | 隱藏的隊伍只有目前的成員看得到；已關閉的隊伍只有「關閉時仍在隊中」的成員在 72 小時內看得到；其他人（含匿名）回 404。有密碼的隊伍另需通過 §9 的檢視條件，否則 403 `PARTY_PASSWORD_REQUIRED` |
+| 頻道 | 詳情：成員與管理者看得到；快速隊伍的開放房間（沒有密碼也不需審核）任何人看得到（附錄 §10 為準，§1.1 的「訪客進入後可見」於 3.4 的 visitor 用例再對照）。列表卡片：只有快速隊伍、開放房間且 `show_channel_on_card=true` 才顯示 |
+| 列表篩選 | `kind`、`type`、`status`（不分大小寫、忽略前後空白；公開模式只收 `RECRUITING`／`ACTIVE`，`mine=true` 收四種狀態）、`time_scope=now`（即時隊伍未關閉，或預約隊伍已過開始時間且未過 `active_until`）、`target`（顯示名稱完全比對）、`job_class_id` 與 `level`（至少有一格**空位**接受；兩者都給時要同一格同時符合）。篩選值不合法一律回 400，不回空結果 |
+| 我的隊伍 | 帳號底下任一角色目前在隊中的隊伍（含隱藏），加上 72 小時內關閉、且關閉時仍在隊中的隊伍；`guild_id` 篩選隨 5.2 加入 |
+| 事件 | 建立時在同一交易寫入 `parties.changed { party_id, revision }` 到 `parties:public`（design/05 §5） |
+| 回應 | 建立回 201 與詳情；密碼驗證成功回 204。詳情的 `viewer` 是 `{is_member, is_manager, has_pending_application}`；席位的 `member` 為 `null` 表示空位，手動佔位只有 `placeholder_label` |
 
 ---
 

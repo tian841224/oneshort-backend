@@ -749,3 +749,22 @@
   - `party_applications` 沒有申請訊息欄位、`cancel_reason` 的七個值與 `placeholder_label` 1–20 字元是依文件情境推導，請確認；效能索引（列表、閒置掃描）隨 3.2、3.8 的查詢與 `EXPLAIN` 加入。
 - **做了哪些小型決定（已寫進文件）**：`party_applications.decided_by` 用審核者的 `character_id`；`generated_by_match_run_id` 與 `guild_id` 外鍵留到 5.6、5.1。
 - **下一步**：3.2 建立、詳情、列表（含 `kernel/jobclass`、AEAD keyring 與 `PARTY_PASSWORD_KEYS`、`party_password` 限流）。
+
+## 2026-12-10 — 3.2 隊伍建立、詳情、列表與密碼驗證
+
+- **分支／PR**：`feat/3.2-party-create-detail-list` → `develop`（尚未 commit、推送或開 PR）。
+- **完成**：
+  - 設計檢查：開工前找出四個需要決定的缺口並經 Tian 確認——`party_password` 限流改成「先扣、成功退還」（現有 Limiter 只能先扣，改成先檢查會讓平行猜測全部通過）、隊長永遠佔第一格、公會隊伍整批移到 5.x、新增 `identity.LockOwnedCharacter`（design 寫的 `LockCharacterForAction` 並不存在）。`kernel/jobclass` 在 3.2 沒有呼叫端（列表的職業與等級篩選在 SQL 做），依 YAGNI 移到 3.3。
+  - `internal/party/domain`：聚合（欄位不匯出，`New` 驗證並建構、`Snapshot` 深層複本）與 PartyPolicy（只實作有呼叫端的規則，表格測試的預期值抄自 design/03 §1.3）。
+  - `internal/party`：`CreateParty`（交易外驗證與加密、交易內鎖定與授權、寫入、`parties.changed`）、`GetParty`（檢視資格、密碼與頻道遮罩）、`ListParties`（公開／我的隊伍、可選篩選、keyset）、`VerifyPassword`（24 小時檢視授權）、`party.password-grant-retention`。四個端點與回應結構見 design/03 §10。
+  - `platform/crypto` 的 AEAD keyring（輪替、AAD 綁定）、`PARTY_PASSWORD_KEYS` 設定（啟動時驗證）、`ratelimit.Limiter.Refund`（Redis Lua 與記憶體版本）與 `party_password`、`party_password_ip` 兩個類別。
+  - `db/migrations/20261210120000_party_list_index.sql`：公開列表的部分索引；2 萬筆資料的 `EXPLAIN` 顯示 Index Only Scan、4 個 buffer。
+  - `identity.LockOwnedCharacter`、`events.PartiesChanged`。
+- **影響前端契約**：新增 `POST /parties`（201）、`GET /parties`、`GET /parties/{id}`、`POST /parties/{id}/password-checks`（204）；新增事件 `parties.changed { party_id, revision }`（`parties:public`）；新增錯誤碼 `PARTY_INVALID`、`PARTY_NOT_FOUND`、`PARTY_GUEST_NOT_ALLOWED`、`PARTY_ACTIVITY_CONFLICT`、`PARTY_PASSWORD_REQUIRED`、`PARTY_PASSWORD_INCORRECT`、`PARTY_PASSWORD_NOT_REQUIRED`。
+- **需要使用者在真實環境處理**：Render 的 Demo 服務必須先設定 `PARTY_PASSWORD_KEYS`（Secret，`<keyId>:<base64 的 32 位元組>`），否則新版程式啟動失敗；步驟見 framework/10。
+- **測試結果**：單元測試、lint、archcheck、sqlc 產生碼比對通過；`go test -tags integration ./...` 在本機 Docker PostgreSQL 16 與 Redis 7 全數通過（本機沒有 cgo，未加 `-race`，由 CI 執行）。
+- **未完成／已知限制**：
+  - 密碼長度 1–20 字、頻道在快速隊伍開放房間對所有人可見（附錄 §10 與 design §1.1 的「訪客進入後可見」不一致，以附錄為準）、`time_scope` 只有 `now` 是依文件情境推導，請確認。
+  - 公會隊伍的建立、檢視與列表、申請／加入時比對密碼的限流接線，分別隨 5.x 與 3.3、3.4 加入。
+  - 密碼金鑰輪替只有「新金鑰放最前面」，沒有重新加密舊密文的工作。
+- **下一步**：3.3 申請、審核、取消（含 `kernel/jobclass`）。

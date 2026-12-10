@@ -17,8 +17,10 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/identity"
 	"github.com/tian841224/oneshort-backend/internal/identity/discord"
 	"github.com/tian841224/oneshort-backend/internal/messaging"
+	"github.com/tian841224/oneshort-backend/internal/party"
 	"github.com/tian841224/oneshort-backend/internal/platform/clock"
 	"github.com/tian841224/oneshort-backend/internal/platform/config"
+	"github.com/tian841224/oneshort-backend/internal/platform/crypto"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
 	"github.com/tian841224/oneshort-backend/internal/platform/idempotency"
@@ -58,6 +60,7 @@ type Container struct {
 	Catalog   *catalog.Module
 	Identity  *identity.Module
 	Messaging *messaging.Module
+	Party     *party.Module
 	Stats     *stats.Module
 
 	// Resolver 把 session cookie 轉成登入者（principal），由 identity 實作。
@@ -147,6 +150,23 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		_ = c.Close()
 		return nil, err
 	}
+	passwordKeys, err := crypto.ParseKeyring(p.Config.PartyPasswordKeys)
+	if err != nil {
+		_ = c.Close()
+		return nil, err
+	}
+	c.Party = party.New(party.Deps{
+		Pool:             p.Pool,
+		Tx:               c.Tx,
+		Clock:            p.Clock,
+		Logger:           p.Logger,
+		Outbox:           c.Outbox,
+		Identity:         c.Identity,
+		Catalog:          c.Catalog,
+		Limiter:          c.Limiter,
+		PasswordKeys:     passwordKeys,
+		TrustedProxyHops: p.Config.Environment.HTTP.TrustedProxyHops,
+	})
 	c.Stats = stats.New(stats.Deps{
 		Redis:     p.Redis,
 		Clock:     p.Clock,
@@ -181,13 +201,15 @@ func (c *Container) Jobs() []scheduler.Job {
 	outboxJobs := c.OutboxDispatcher.Jobs()
 	identityJobs := c.Identity.Jobs()
 	messagingJobs := c.Messaging.Jobs()
+	partyJobs := c.Party.Jobs()
 	statsJobs := c.Stats.Jobs()
 	idempotencyJobs := c.Idempotency.Jobs()
-	jobs := make([]scheduler.Job, 0, len(outboxJobs)+len(idempotencyJobs)+len(identityJobs)+len(messagingJobs)+len(statsJobs))
+	jobs := make([]scheduler.Job, 0, len(outboxJobs)+len(idempotencyJobs)+len(identityJobs)+len(messagingJobs)+len(partyJobs)+len(statsJobs))
 	jobs = append(jobs, outboxJobs...)
 	jobs = append(jobs, idempotencyJobs...)
 	jobs = append(jobs, identityJobs...)
 	jobs = append(jobs, messagingJobs...)
+	jobs = append(jobs, partyJobs...)
 	jobs = append(jobs, statsJobs...)
 	return jobs
 }

@@ -87,6 +87,37 @@ func (q *Queries) CreateCharacter(ctx context.Context, arg CreateCharacterParams
 	return err
 }
 
+const getOwnedCharacterForUpdate = `-- name: GetOwnedCharacterForUpdate :one
+SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at
+FROM identity.characters
+WHERE id = $1 AND account_id = $2
+FOR UPDATE
+`
+
+type GetOwnedCharacterForUpdateParams struct {
+	ID        uuid.UUID
+	AccountID uuid.UUID
+}
+
+// 鎖定指定帳號名下的一個角色（含已停用）；別人的角色或不存在的 ID 查不到列。
+func (q *Queries) GetOwnedCharacterForUpdate(ctx context.Context, arg GetOwnedCharacterForUpdateParams) (IdentityCharacter, error) {
+	row := q.db.QueryRow(ctx, getOwnedCharacterForUpdate, arg.ID, arg.AccountID)
+	var i IdentityCharacter
+	err := row.Scan(
+		&i.ID,
+		&i.AccountID,
+		&i.Code,
+		&i.Name,
+		&i.JobClassID,
+		&i.Level,
+		&i.IsPrimary,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+	)
+	return i, err
+}
+
 const listCharactersByAccount = `-- name: ListCharactersByAccount :many
 
 SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at
