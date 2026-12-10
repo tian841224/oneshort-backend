@@ -222,8 +222,7 @@ func runSeed(ctx context.Context, cfg config.SeedConfig, logger *slog.Logger, st
 		return err
 	}
 	defer pool.Close()
-	m := identity.New(identity.Deps{
-		Pool:      pool,
+	m := identity.NewSeeder(identity.SeederDeps{
 		Tx:        db.NewRunner(pool, db.Hooks{}),
 		Clock:     clock.System{},
 		Logger:    logger,

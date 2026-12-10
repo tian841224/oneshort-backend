@@ -143,6 +143,10 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		Logger:      p.Logger,
 	})
 	c.Identity.Wire(c.Messaging)
+	if err := c.Identity.Validate(); err != nil {
+		_ = c.Close()
+		return nil, err
+	}
 	c.Stats = stats.New(stats.Deps{
 		Redis:     p.Redis,
 		Clock:     p.Clock,

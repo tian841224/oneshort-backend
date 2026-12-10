@@ -24,9 +24,10 @@ import (
 
 func TestSeedDemo_CreatesThreeIdentitiesAndIsIdempotent(t *testing.T) {
 	m, pool, clk := newModule(t)
+	seeder := newDemoSeeder(pool, clk)
 	ctx := context.Background()
 
-	counts1, err := m.SeedDemo(ctx, identity.DefaultDemoAccounts())
+	counts1, err := seeder.SeedDemo(ctx, identity.DefaultDemoAccounts())
 	require.NoError(t, err)
 	require.Equal(t, identity.SeedCounts{Accounts: 3, Characters: 4}, counts1)
 	require.Equal(t, 3, count(t, pool, "accounts"))
@@ -83,7 +84,7 @@ func TestSeedDemo_CreatesThreeIdentitiesAndIsIdempotent(t *testing.T) {
 	require.Zero(t, expiredCount)
 
 	// 重複執行必須完全冪等：不新增帳號、角色或重複建立訪客 session。
-	counts2, err := m.SeedDemo(ctx, identity.DefaultDemoAccounts())
+	counts2, err := seeder.SeedDemo(ctx, identity.DefaultDemoAccounts())
 	require.NoError(t, err)
 	require.Equal(t, identity.SeedCounts{}, counts2)
 	require.Equal(t, 3, count(t, pool, "accounts"))
@@ -103,7 +104,7 @@ func TestSeedDemo_CreatesThreeIdentitiesAndIsIdempotent(t *testing.T) {
 	require.Equal(t, 2, count(t, pool, "accounts"))
 	require.Equal(t, 3, count(t, pool, "characters"))
 
-	counts3, err := m.SeedDemo(ctx, identity.DefaultDemoAccounts())
+	counts3, err := seeder.SeedDemo(ctx, identity.DefaultDemoAccounts())
 	require.NoError(t, err)
 	require.Equal(t, identity.SeedCounts{Accounts: 1, Characters: 1}, counts3)
 	require.Equal(t, 3, count(t, pool, "accounts"))
@@ -120,7 +121,8 @@ func TestSeedDemo_CreatesThreeIdentitiesAndIsIdempotent(t *testing.T) {
 }
 
 func TestSeedDemo_SkipsAccountWhenCodeAlreadyTaken(t *testing.T) {
-	m, pool, _ := newModule(t)
+	m, pool, clk := newModule(t)
+	seeder := newDemoSeeder(pool, clk)
 	ctx := context.Background()
 
 	// 先讓另一個帳號註冊 DEMO01，模擬資料庫已有手動建立的同代碼帳號。
@@ -130,7 +132,7 @@ func TestSeedDemo_SkipsAccountWhenCodeAlreadyTaken(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	counts, err := m.SeedDemo(ctx, identity.DefaultDemoAccounts())
+	counts, err := seeder.SeedDemo(ctx, identity.DefaultDemoAccounts())
 	require.NoError(t, err)
 	// 管理員（1 角色）與訪客（1 角色）照常寫入，衝突的一般會員整組略過、不留下空帳號。
 	require.Equal(t, identity.SeedCounts{Accounts: 2, Characters: 2}, counts)
@@ -141,8 +143,7 @@ func TestSeedDemo_SkipsAccountWhenCodeAlreadyTaken(t *testing.T) {
 func TestSeedDemo_MissingCatalogReturnsClearError(t *testing.T) {
 	pool := testkit.NewDB(t)
 	clk := testkit.NewClock()
-	m := identity.New(identity.Deps{
-		Pool:      pool,
+	m := identity.NewSeeder(identity.SeederDeps{
 		Tx:        db.NewRunner(pool, db.Hooks{}),
 		Clock:     clk,
 		Logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -152,6 +153,15 @@ func TestSeedDemo_MissingCatalogReturnsClearError(t *testing.T) {
 	_, err := m.SeedDemo(context.Background(), identity.DefaultDemoAccounts())
 	require.ErrorContains(t, err, "seed-catalog")
 	require.Zero(t, count(t, pool, "accounts"))
+}
+
+func newDemoSeeder(pool *db.Pool, clk *testkit.Clock) *identity.Seeder {
+	return identity.NewSeeder(identity.SeederDeps{
+		Tx:        db.NewRunner(pool, db.Hooks{}),
+		Clock:     clk,
+		Logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
+		PINPepper: "test-pin-pepper",
+	})
 }
 
 func ptrStr(v string) *string { return &v }

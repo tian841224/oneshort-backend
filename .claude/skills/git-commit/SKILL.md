@@ -12,12 +12,14 @@ description: 在 OneShort Server repo 建立 commit、決定分支名稱或基�
 - 功能、修復、發版以 `develop` 為基底；hotfix 以 `master` 為基底。`demo` 只用來部署 Demo，以 `develop` → `demo` 的 PR 更新，不在上面開發。
 - 分支名 `feat/<階段>.<項目>-<kebab>`，例如 `feat/1.3-guest-sessions`。工作階段被指定了分支名時照指定的用。
 - 一個 roadmap 項目 = 一個分支 = 一個 PR。
-- 遠端分支被改寫過（強制推送）時，用 `git fetch` 後 `git reset --hard origin/<分支>` 同步，不要用 `git pull`。
+- 遠端分支被改寫過（強制推送）時，先 `git fetch`，再用 `git status --short`、`git diff`、`git diff --cached` 與 `git log origin/<分支>..HEAD` 確認未提交修改、暫存內容、未追蹤檔案及本機獨有 commit。
+- 同步前以備份分支保留目前 HEAD；有未提交資料時先保留完整工作目錄快照。使用 stash 時須包含未追蹤與忽略檔案（`git stash push --all`），記錄 stash 識別碼；還原使用 `git stash apply --index <識別碼>` 保留暫存狀態，確認資料完整後才移除備份。不要在未驗證備份前清理原始資料。
+- `git reset --hard origin/<分支>` 會改動分支位置並覆寫工作目錄。必須先說明實際分支、目標 commit、將覆寫的內容與備份位置，取得使用者對這次操作的明確授權後才能執行；不得只因遠端被改寫就自行重設。不要用 `git pull` 隱藏分歧的處理方式。
 
 ## 2. commit 前
 
 1. `git status` 確認只包含本次要提交的檔案；不提交 `.env.local` 或任何機密。
-2. 有改 `db/queries/**`、`db/migrations/**` 時，先 `make generate`，**產生碼與來源放在同一個 commit**。改 `api/*.yaml` 時，對應的 Go 程式放在同一個 commit。
+2. 有改 `db/queries/**`、`db/migrations/**` 或 `sqlc.yaml` 時，先 `make generate`，**產生碼與來源放在同一個 commit**；它會同步新增、修改與已不再產生的 Go 檔案。提交前以 `make check-generated` 比較完整產生結果，檢查不會修改工作目錄。
 3. 要清理註解時先跑 skill `clean-comment`。
 
 ## 3. 作者身分（必做）

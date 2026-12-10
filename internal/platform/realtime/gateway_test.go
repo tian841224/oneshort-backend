@@ -173,6 +173,22 @@ func newTestLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
 }
 
+// waitRegistered 等伺服器把這些 session 的連線登記完成。
+// 撥號在 101 回應後就返回，登記在之後；直接關閉或重新同步可能漏掉該連線。
+func waitRegistered(t *testing.T, gw *Gateway, sessionIDs ...uuid.UUID) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		gw.mu.RLock()
+		defer gw.mu.RUnlock()
+		for _, id := range sessionIDs {
+			if len(gw.bySession[id]) == 0 {
+				return false
+			}
+		}
+		return true
+	}, 3*time.Second, 5*time.Millisecond)
+}
+
 func dialWS(t *testing.T, baseURL, origin, sessionCookie string) (*websocket.Conn, int, error) {
 	t.Helper()
 	wsURL := "ws" + strings.TrimPrefix(baseURL, "http") + "/ws"
@@ -628,9 +644,12 @@ func TestGateway_CloseSessionBackpressureResyncAndShutdown(t *testing.T) {
 	// 1. CloseSession 以 4401 關閉指定 session。
 	cA, _, err := dialWS(t, srv.URL, testOrigin, "tok-a")
 	require.NoError(t, err)
+	waitRegistered(t, gw, sessA)
 	gw.CloseSession(sessA)
 	_, _, err = cA.Read(context.Background())
 	require.Equal(t, CloseSessionRevoked, websocket.CloseStatus(err))
+	// 撤銷的 session 不能再用，之後的連線以新的 session 建立。
+	res.Set("tok-a", principal.Principal{AccountID: uuid.New(), Kind: principal.KindMember, SessionID: uuid.New()})
 
 	// 2. HandleResync：收回私密訂閱、清快取、關閉已撤銷 session（4401）、其餘送 system.resync。
 	cA2, _, err := dialWS(t, srv.URL, testOrigin, "tok-a")
@@ -648,6 +667,7 @@ func TestGateway_CloseSessionBackpressureResyncAndShutdown(t *testing.T) {
 	require.Equal(t, "ack", ack.Op)
 
 	// 撤銷 tok-b 後執行 HandleResync。
+	waitRegistered(t, gw, sessB)
 	res.Revoke("tok-b")
 	gw.HandleResync(context.Background())
 
@@ -677,13 +697,13 @@ func TestGateway_CloseSessionBackpressureResyncAndShutdown(t *testing.T) {
 	slowRoom := PartyRoom(uuid.New())
 	writeJSON(t, cSlow, map[string]string{"op": "subscribe", "ref": "slow", "room": slowRoom})
 	readJSON(t, cSlow, &ack)
-	slowWire, _ := json.Marshal(WireEvent{ID: "101", Room: slowRoom, Type: "party.updated", Data: json.RawMessage(`{}`), TS: time.Now().UTC()})
-	for range 20 {
+	// 用戶端不讀取；訊息要大到填滿 socket 緩衝、讓寫出端停住，送出緩衝才一定會滿。
+	large := json.RawMessage(`"` + strings.Repeat("x", 64<<10) + `"`)
+	slowWire, _ := json.Marshal(WireEvent{ID: "101", Room: slowRoom, Type: "party.updated", Data: large, TS: time.Now().UTC()})
+	for i := 0; i < 1000 && metrics.bufFull.Load() == 0; i++ {
 		gw.handleRedisEvent(context.Background(), string(slowWire))
 	}
-	require.Eventually(t, func() bool {
-		return metrics.bufFull.Load() >= 1
-	}, 2*time.Second, 10*time.Millisecond)
+	require.Positive(t, metrics.bufFull.Load())
 	_ = cSlow.CloseNow()
 
 	// 4. Close 優雅關閉：現存連線收到 1001，且新連線被拒（503）。

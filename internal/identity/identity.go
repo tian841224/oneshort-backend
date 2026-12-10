@@ -7,6 +7,7 @@ package identity
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 
 	"github.com/google/uuid"
@@ -50,8 +51,8 @@ type MergeParticipant interface {
 	MergeGuest(context.Context, db.Tx, GuestMergeInput) error
 }
 
-// Deps 是 identity 需要的平台元件，Pool、Tx、Clock、Logger、Sessions、PINPepper 必填；
-// Redis、PINMetrics、PINThrottlePrefix、Discord、DiscordClientSecret 與 OAuthStatePrefix 可依情境設定。
+// Deps 是 identity 需要的平台元件；完整服務在 Wire 後透過 Validate 檢查必要依賴。
+// Redis 可降級為單機記憶體；PINMetrics 與 key 前綴可依情境設定。
 type Deps struct {
 	Pool       db.Querier
 	Tx         db.TxRunner
@@ -95,6 +96,7 @@ type Module struct {
 	trustedProxyHops  int
 	allowDevSessions  bool
 	mergeParticipants []MergeParticipant
+	wired             bool
 }
 
 // Wire 在開始服務前依全域鎖順序註冊訪客資料搬移的參與者。
@@ -105,9 +107,23 @@ func (m *Module) Wire(participants ...MergeParticipant) {
 		}
 	}
 	m.mergeParticipants = append([]MergeParticipant(nil), participants...)
+	m.wired = true
 }
 
-// New 建立模組。
+// Validate 檢查完整服務需要的依賴與合併接線；沒有參與者時也必須明確呼叫 Wire。
+func (m *Module) Validate() error {
+	if m.pool == nil || m.tx == nil || m.clock == nil ||
+		m.broadcaster == nil || m.outbox == nil || m.pinPepper == "" ||
+		m.discord == nil || len(m.oauthState.hmacKey) == 0 {
+		return errors.New("identity: 完整服務依賴尚未齊全")
+	}
+	if !m.wired {
+		return errors.New("identity: 尚未設定訪客合併參與者")
+	}
+	return nil
+}
+
+// New 建立可組裝的模組；完整服務在 Wire 後呼叫 Validate，再開始處理請求。
 func New(d Deps) *Module {
 	logger := d.Logger.With(slog.String("module", "identity"))
 	return &Module{

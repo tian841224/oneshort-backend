@@ -14,7 +14,7 @@
 | L1 靜態與供應鏈 | SAST、相依弱點、機密外洩、映像掃描、workflow 檢查 | 決定性 | 每個 PR | **是** |
 | L2 濫用情境測試（自動化紅隊的決定性部分） | 以整合測試撰寫的攻擊情境：IDOR、越權、未授權、重放、限流繞過、CSRF、session 攻擊 | 決定性 | 每個 PR（整合測試的一部分） | **是** |
 | L3 動態掃描 | CI 內用 compose 起整套服務，跑契約模糊測試（Schemathesis）與 OWASP ZAP | 大致決定性 | PR 跑輕量版；每週跑完整版 | PR 輕量版**是**；每週版開 issue |
-| L4 AI 審查與 AI 攻擊探測 | 本機 Claude Code `/security-review` 審 PR diff；AI agent 對本機臨時環境做黑箱／白箱探測。**都在本機執行，CI 不呼叫 Claude API**（2026-12-02 Tian 決定） | 不決定 | 審查：每個 PR 開立與更新前；探測：手動、高風險變更時 | 否（但發現必須處理，見 §4.3） |
+| L4 AI 審查與 AI 攻擊探測 | 本機 Claude Code `/security-review` 審 PR diff；AI agent 對本機臨時環境做黑箱／白箱探測。**都在本機執行**（2026-12-02 Tian 決定）；CI 另有不阻擋合併的 Claude PR 審查（§4） | 不決定 | 審查：每個 PR 開立與更新前；探測：手動、高風險變更時 | 否（但發現必須處理，見 §4.3） |
 | L5 真人滲透測試 | 外部或自行進行的完整測試，含部署設定 | — | 上線前、重大改版、每年 | 上線關卡 |
 
 設計原則：
@@ -173,7 +173,9 @@ rules:
 
 ## 4. L4-a：Claude Code security-review（本機，每個 PR）
 
-> 2026-12-02 Tian 決定：AI 資安審查只在本機（開 PR 前）用 Claude Code 執行，**不在 GitHub Actions 串接 Claude API**（不使用 `anthropics/claude-code-security-review` action、repo 不設 `ANTHROPIC_API_KEY`）。
+> 2026-12-02 Tian 決定：AI 資安審查只在本機（開 PR 前）用 Claude Code 執行，不使用 `anthropics/claude-code-security-review` action。
+>
+> 2026-12-09 Tian 決定：CI 直接呼叫 Claude API，在 PR 開啟時做一次一般程式審查（`.github/workflows/claude-pr-review.yml` 執行 `scripts/claudereview`，使用 repo secret `ANTHROPIC_API_KEY`；訂閱附贈的 API 額度不含 Claude Code，所以不用 `claude-code-action`）。它不是合併必過關卡，也不取代本節的本機審查；只審查擁有者、成員、協作者開的 PR；fork 與 Dependabot 的 PR 不執行。repo 是公開的，審查留言中的安全性問題只寫位置，不寫攻擊方式；模型沒有任何工具、不讀 PR 留言，只收到差異（不含 sqlc 產生碼與 `go.sum`）與 `AGENTS.md`；差異超過 800 KB 時不呼叫 API。殘餘風險與方案比較見 [ADR-DRAFT-17](../adr/ADR-DRAFT-17-ci-claude-pr-review.md)。
 
 ### 4.1 做法
 
@@ -189,7 +191,7 @@ AI agent 開任何 PR 之前，**必須**先在 Claude Code 執行 `/security-re
   - GUILD 資料不得送到公開房間；即時房間授權是否在資格消失時撤銷；
   - 「存在但無權看」應回 404；
   - 機密、個資不得出現在日誌、錯誤、事件 payload。
-- 誤判過濾指示：`.github/security-review/false-positive-filter.txt`，例如：測試檔與 fixture、只影響本機的 `APP_ENV=local` 路徑、純 DoS 類（另由限流處理）。
+- 誤判過濾指示：`.github/security-review/false-positive-filter.txt`，例如：測試檔與 fixture 的本機憑證、只影響本機的 `APP_ENV=local` 路徑。資源耗盡情境只有在相關限流、容量或逾時確實涵蓋該路徑且有證據時才排除；不能因專案有共用限流與 body limit，就排除未受保護的握手、長連線或背景工作。
 
 ### 4.2 限制
 
@@ -228,7 +230,7 @@ AI agent 開任何 PR 之前，**必須**先在 Claude Code 執行 `/security-re
 
 ## 6. L4-b：AI agent 攻擊探測（自動化紅隊的探索部分）
 
-> 依 §4 的決定，AI 攻擊探測也**只在本機**用 Claude Code 執行，不做成呼叫 Claude API 的 GitHub Actions workflow。下文的臨時環境指本機用 compose 起的環境（與 §5.1 的 CI 臨時環境相同設定）；重放驗證腳本可以同時放進 CI。
+> 依 §4 的決定，AI 攻擊探測也**只在本機**用 Claude Code 執行，不做成 GitHub Actions workflow。下文的臨時環境指本機用 compose 起的環境（與 §5.1 的 CI 臨時環境相同設定）；重放驗證腳本可以同時放進 CI。
 
 ### 6.1 可行做法
 
@@ -303,6 +305,7 @@ L1–L4 涵蓋不到、必須由真人確認的項目：
 | `.github/workflows/ci.yml`（Phase 0 建立，再擴充） | `pull_request`、push `develop`／`master` | 既有 [08 §6](08-testing-and-quality.md#6-ci-關卡githubworkflowsciyml全部通過才能合併) 關卡 + `govulncheck`、`gitleaks`、Semgrep、`actionlint`／`zizmor`、Trivy image／config（build 之後）；L2 濫用測試隨整合測試執行 |
 | `.github/workflows/codeql.yml` | `pull_request`、push、每週 | CodeQL `go`、`actions` |
 | `.github/workflows/deploy-demo.yml` | push `demo`、`workflow_dispatch` | Demo 部署：`migrate up` → Render deploy hook → 等 `/readyz`（[10 §2.5](10-deployment-environments.md#25-部署流程demo-分支--demo-環境)）；機密放 GitHub `demo` environment |
+| `.github/workflows/claude-pr-review.yml` | `pull_request` `opened`（目標 `develop`、`demo`、`master`、`main`） | Claude 一般程式審查並留言；不是 required check |
 | `.github/workflows/security-dast.yml` | `pull_request` | compose 臨時環境 → Schemathesis（PR 版）→ ZAP 被動掃描 → `APP_ENV=demo` 端點檢查 |
 | `.github/workflows/security-weekly.yml` | `schedule` 每週一次、`workflow_dispatch` | ZAP 主動掃描、Schemathesis 深度、Go fuzz、對 `master` 與最新 image 重跑 govulncheck／Trivy、例外到期檢查；失敗開 issue |
 | `.github/dependabot.yml` | — | `gomod`、`github-actions`、`docker` 每週 |
@@ -352,12 +355,13 @@ L1–L4 涵蓋不到、必須由真人確認的項目：
 | `actionlint` | v1.7.12 | `go run github.com/rhysd/actionlint/cmd/actionlint@<版本>` | `ci.yml` `workflows` |
 | `zizmor` | `zizmorcore/zizmor-action` v0.9.2 | action 固定 SHA；`min-severity: high` | `ci.yml` `workflows` |
 | CodeQL | `github/codeql-action` v4.39.5 | `go`（autobuild）、`actions`；`security-extended` | `codeql.yml` |
+| Claude PR 審查 | Claude API（`claude-sonnet-5-5`） | `go run ./scripts/claudereview`（只用標準函式庫）；secret `ANTHROPIC_API_KEY` | `claude-pr-review.yml` `review` |
 | Dependabot | — | `gomod`（`/`）、`github-actions`、`docker`、`docker-compose`（`/deploy`），每週、目標分支 `develop` | `.github/dependabot.yml` |
 
 - 用 `go run <模組>@<版本>` 執行的 Go 工具由 Go checksum database 驗證內容，等同固定 checksum；升級時改 `ci.yml` 開頭的版本變數。
 - Docker base image（`deploy/Dockerfile`、compose、CI service container）一律固定 digest，由 Dependabot 更新。
 - §8.3 的 branch protection、secret scanning、push protection 是 GitHub repo 設定，由 repo 擁有者在後台完成。
-- Claude security-review 不在 CI（§4），所以 repo 不需要 `ANTHROPIC_API_KEY`。
+- Claude security-review 不在 CI（§4）；`ANTHROPIC_API_KEY` 只供 Claude PR 審查 workflow 使用。
 
 ## 9. 導入順序
 

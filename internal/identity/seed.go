@@ -12,10 +12,39 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/tian841224/oneshort-backend/internal/identity/sqlcgen"
+	"github.com/tian841224/oneshort-backend/internal/platform/clock"
 	"github.com/tian841224/oneshort-backend/internal/platform/crypto"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
+
+// SeederDeps 是示範資料寫入所需的交易、時鐘、日誌與 PIN pepper。
+type SeederDeps struct {
+	Tx        db.TxRunner
+	Clock     clock.Clock
+	Logger    *slog.Logger
+	PINPepper string
+}
+
+// Seeder 在單一交易內建立示範帳號與角色，不使用登入、即時事件或外部服務。
+type Seeder struct {
+	tx        db.TxRunner
+	clock     clock.Clock
+	logger    *slog.Logger
+	pinPepper string
+}
+
+// NewSeeder 建立示範資料寫入器。
+func NewSeeder(d SeederDeps) *Seeder {
+	if d.Tx == nil || d.Clock == nil {
+		panic("identity: Seeder 的 Tx 與 Clock 不可為 nil")
+	}
+	logger := d.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	return &Seeder{tx: d.Tx, clock: d.Clock, logger: logger.With(slog.String("module", "identity")), pinPepper: d.PINPepper}
+}
 
 // DemoCharacter 是示範帳號底下的一個遊戲角色定義。
 type DemoCharacter struct {
@@ -223,7 +252,7 @@ func validateDemoAccounts(accounts []DemoAccount) ([]validatedDemoAccount, error
 }
 
 // SeedDemo 在單一交易內冪等寫入示範帳號（管理員、一般會員、訪客）與角色，並回傳本次新建的筆數。
-func (m *Module) SeedDemo(ctx context.Context, accounts []DemoAccount) (SeedCounts, error) {
+func (m *Seeder) SeedDemo(ctx context.Context, accounts []DemoAccount) (SeedCounts, error) {
 	if m.pinPepper == "" {
 		return SeedCounts{}, errors.New("identity.SeedDemo: 缺少 PINPepper")
 	}

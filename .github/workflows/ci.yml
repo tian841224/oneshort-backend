@@ -72,9 +72,7 @@ jobs:
           cache-dependency-path: go.sum
 
       - name: 1. Generated sqlc code matches migrations and queries
-        run: |
-          make generate
-          git diff --exit-code
+        run: make check-generated
 
       # 用 go.mod 指定的 Go 版本從原始碼建置 golangci-lint。
       - name: 3a. golangci-lint

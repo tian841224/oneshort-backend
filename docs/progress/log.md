@@ -677,6 +677,59 @@
 - **小型決定**：依 YAGNI 僅建立有呼叫者的訪客合併能力；設計與參照同步於 design/02、05、framework/14。
 - **下一步**：Phase 3 項目 3.1；開始隊伍功能前先補 design/03 的事件收件者對照與 PartyPolicy 規則表。
 
+## 2026-12-08 — 架構審查修正與流程檢查整理
+
+- **分支／PR**：`fix/architecture-audit-hardening` → `develop`
+- **完成**：通知異動交易內重驗 session；帳號合併使用最新目前角色；私密事件佇列以房間訂閱版本阻止撤銷後送出；重新同步由單一可取消工作處理，心跳與恢復查詢使用身分版本防止舊結果覆寫。Gateway 與 Discord 按職責分檔，共用登入 session 與訪客搬移收尾；Seeder 縮小依賴，完整服務檢查必要依賴與 Wire。產生碼以空白暫存輸出比較及同步，包含新增、修改與刪除；修正 Git 備份授權、資安誤判範圍及本機啟動文件。
+- **測試結果**：新增回歸案例先重現再修正。隔離 Linux 環境使用真 PostgreSQL／Redis，完整 `make check`（產生碼、lint、archcheck、單元與 race 整合測試）通過；未弱化既有斷言。
+- **前端契約**：路由、HTTP／WebSocket 欄位、事件與資料表無異動。
+- **未完成／已知限制**：未驗證遠端部署或真實 Discord OAuth；已開始寫入網路的 frame 無法撤回。測試環境僅使用本次建立的一次性容器。
+- **小型決定**：沿用扁平 package 與現有交易模型；相關設計、品質關卡與參照索引同步。歷史顯示大檔案首次實作時即已形成，現有規範已有責任切分與最新資料授權要求，因此以共用流程、啟動驗證與具體失敗時序測試補防線。
+- **複審收斂**：補上較新驗證尚未完成、取消無後繼批次、重設 session 期間取消恢復、私密房間訂閱等待背景驗證與握手後時鐘推進的受控案例；握手前記錄驗證時間，於重設期間取消 `HandleResync` 時亦釋放未完成驗證連線，私密房間訂閱前等待背景身分驗證完成並於提交點拒絕未完成驗證的訂閱，`UpdatePreferences` 統一改用交易內最新 `fresh.AccountID`，並清理 `testkit` 過時註解。撤銷以最後版本檢查作為發送准入，單一 writer 保證撤銷通知後無舊事件；釐清在途界線，不新增沒有可觀察差異的鎖或 worker。
+- **下一步**：Phase 3 項目 3.1；本次未實作隊伍功能。
+
+## 2026-12-09 — CI 加入 Claude PR 審查
+
+- **分支／PR**：`fix/architecture-audit-hardening`／#39（同一時間只開一個 PR，併入此分支）
+- **完成**：新增 `claude-pr-review.yml`，目標分支為 develop、demo、master、main 的 PR 開啟或更新時由 Claude 審查並留言。
+- **做法**：`scripts/claudereview` 直接呼叫 Claude API；`claude-code-action` 屬 Claude Code，無法使用訂閱附贈的 API 額度。
+- **測試結果**：`scripts/claudereview` 單元測試與 actionlint 通過；實際留言需看 PR 上的執行結果。
+- **前端契約**：無。
+- **未完成／已知限制**：需先在 repo 設定 secret `ANTHROPIC_API_KEY`；fork 與 Dependabot 的 PR 不執行；每次推送都會消耗 API 費用。
+- **小型決定**：推翻 2026-12-02「CI 不呼叫 Claude API」的部分決定；本機 security-review 仍必做（AGENTS.md §10、framework/12、ADR-DRAFT-11 已同步；另立 ADR-DRAFT-17）。
+- **前端契約補充**：2026-12-08 的 realtime 修正中，私密房間訂閱等待身分驗證逾時會回 `ACCESS_SESSION_REQUIRED`；是否改用可重試的錯誤碼待決定。
+- **下一步**：Phase 3 項目 3.1。
+
+## 2026-12-09 — WebSocket 握手期間的撤銷
+
+- **分支／PR**：`fix/architecture-audit-hardening`／#39
+- **完成**：握手期間撤銷 session 或發生 resync 時，連線不再維持有效；resync 改為先清 session 快取再收回訂閱（design/05）。
+- **測試結果**：realtime 單元測試、lint、archcheck 通過；整合與 race 測試未在本機執行，由 CI 驗證。
+- **前端契約**：握手後可能立即收到既有的關閉碼 4401 或 1013；沒有新欄位或事件。
+- **未完成／已知限制**：撤銷訊息遺失且沒有觸發 resync 時，仍靠心跳重驗收斂。
+- **下一步**：Phase 3 項目 3.1。
+
+## 2026-12-09 — 訂閱重驗逾時的錯誤碼與審查觸發時機
+
+- **分支／PR**：`fix/architecture-audit-hardening`／#39
+- **完成**：Tian 決定私密房間訂閱等待重驗逾時改回可重試的 `SYSTEM_SESSION_VERIFYING`；Claude PR 審查改為只在 PR 開啟時執行（ADR-DRAFT-17）。
+- **測試結果**：realtime、apperr 單元測試與 actionlint、archcheck 通過；整合與 race 測試由 CI 驗證。
+- **前端契約**：**本次變更影響前端契約**：WebSocket 訂閱錯誤新增 `SYSTEM_SESSION_VERIFYING`（`retry_after: 1`），取代逾時情境的 `ACCESS_SESSION_REQUIRED`。
+- **下一步**：Phase 3 項目 3.1。
+
+## 2026-12-09 — 依 PR #39 審查意見調整工具、測試與文件
+
+- **分支／PR**：`fix/architecture-audit-hardening`／#39
+- **完成**：逐項核對 PR #39 兩則 Claude PR 審查留言，修正仍成立的 5 項：
+  - `scripts/checkgenerate`：僅在路徑落於 `sqlcgen` 範圍或其上層時拒絕符號連結，並於同步失敗時標明檔名與重試指令。
+  - `scripts/claudereview`：非 200 且非 JSON 回應時附帶截斷後的可讀狀態摘要（不含金鑰），並限制回應讀取大小。
+  - `realtime`：`HandleResync` 註解寫明呼叫端 `ctx` 須與服務同生命週期，並補上呼叫端取消關閉 1013 的測試。
+  - `identity`：`Validate` 測試移至 `validation_test.go` 作為單元測試。
+  - 文件清理：移除四份設計與框架文件多餘的英文樣板段落與無規範依據的 `doc_type`／frontmatter，補齊設計文件 `description` 欄位。
+- **測試結果**：單元測試、lint、archcheck 與隔離產生碼檢查通過；完整 `-race -tags integration` 由 CI 執行。
+- **前端契約**：無變動。
+- **下一步**：合併 PR #39 後進入 Phase 3 項目 3.1。
+
 ## 2026-12-10 — 3.1 party schema 與冪等
 
 - **分支／PR**：`feat/3.1-party-schema-idempotency` → `develop`（尚未 commit、推送或開 PR）。

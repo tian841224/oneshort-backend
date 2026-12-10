@@ -50,9 +50,9 @@
 | 模組排程清理工作與 `FOR UPDATE SKIP LOCKED` 分批（1.8） | `internal/identity/jobs.go`、`cleanup.go`、`db/queries/identity/cleanup.sql` | 游標分批掃描、每筆或每批獨立交易、`SKIP LOCKED` 略過鎖定列、部分失敗回傳 `scheduler.Partial`；組裝根 `Container.Jobs()` 註冊 |
 | 遊戲時區與內嵌 `tzdata`（1.8） | `internal/kernel/gamecalendar/gamecalendar.go` | 提供固定 `Asia/Taipei` 的 `Timezone` 與 `Location`，供 cron 排程工作使用 |
 | 僅本機掛載的開發端點（1.9） | `internal/identity/dev.go`、`http_dev.go` | `APP_ENV=local` 才於 `APIRoutes()` 附加 `DevRoutes()`，模組內另有 `AllowDevSessions` 旗標防護 |
-| 示範資料冪等寫入（1.9） | `internal/identity/seed.go`、`db/queries/identity/seed.sql` | `LoadSeed` 限 `local`/`demo`，單一交易寫入三種身分示範帳號與角色，訪客僅首次建立 24 小時有效 session |
+| 示範資料冪等寫入（1.9） | `internal/identity/seed.go`、`db/queries/identity/seed.sql` | `LoadSeed` 限 `local`/`demo`；具體 `Seeder` 只依賴交易、時鐘、日誌與 PIN pepper，單一交易寫入三種身分示範帳號與角色，訪客僅首次建立 24 小時有效 session |
 | 交易型 outbox 寫入、常駐派送者與保留清除（2.1） | `internal/platform/outbox/writer.go`、`dispatcher.go`、`jobs.go`、`db/queries/platform/outbox.sql` | 交易內寫入並 `pg_notify`；leader 無鎖批次讀取、交易外 Redis pipeline 發布、超過 2 分鐘一般事件改送 `system.resync`（`subscription.revoked` 例外）；`scheduler.Job.Continuous` 常駐重啟與每日 04:15 保留清除 |
-| WebSocket gateway、直接發布與撤銷快速通道（2.2） | `internal/platform/realtime/gateway.go`、`publisher.go`、`conn_limit.go`、`event.go`、`internal/platform/db/tx.go` | `coder/websocket` 升級與 Origin 白名單、跨實例 ZSET 租約連線上限（含單機退回）、`RoomAuthorizer`、`ClientOpHandler`、心跳延展與 `PresenceTracker`、背壓 4429、`session.revoked` 4401、`subscription.revoked` 範圍撤銷、`system.resync` 收回私密訂閱；`db.AfterCommit` 與 `outbox.WithDirectPublisher` 實作撤銷快速通道 |
+| WebSocket gateway、直接發布與撤銷快速通道（2.2） | `internal/platform/realtime/gateway.go`、`gateway_http.go`、`connection.go`、`client_protocol.go`、`subscriptions.go`、`resync.go`、`publisher.go`、`internal/platform/db/tx.go` | 握手、連線讀寫、房間訂閱及恢復工作按責任分檔；房間與身分版本阻止過時事件或查詢結果生效；單一可取消 resync 工作不阻塞事件接收，關機等待工作結束；撤銷快速通道沿用 `db.AfterCommit` |
 | HTTP／WebSocket 共用解析防洪與撤銷競態測試 | `internal/platform/principal/session_parser.go`、`internal/platform/realtime/gateway_security_test.go`、`conn_limit_integration_test.go` | 心跳重驗 session 與更新 Principal、私密訂閱版本、解析前 IP 限流、無效 cookie 共用防護，以及真 Redis 租約恢復／超限 4429 |
 | 即時事件契約與反射驗證（2.3） | `internal/events/events.go`、`events_test.go` | `events.All` 集中登記事件類型與 struct，測試檢查事件名與 `snake_case` JSON tag |
 | 交易內寫入業務即時事件（2.3） | `internal/identity/events.go` | 在寫入交易內呼叫 `outbox.Enqueue` 送出 `character.updated` 到 `account:{id}` |
@@ -60,9 +60,14 @@
 | keyset 分頁解析與結果組裝（2.4） | `internal/platform/page/page.go`、`page_test.go` | `NewRequest` 驗 `limit`（1–100）與 `cursor`（含 `Validator` 與防多餘內容），`Build` 裁切並將 `nil` 正規化為空陣列 |
 | 個人通知與通知偏好扁平模組（2.4） | `internal/messaging/notification.go`、`query.go`、`http.go`、`cleanup.go`、`jobs.go`、`db/queries/messaging/notifications.sql` | 跨模組 `Notify` 依偏好寫入並入 `outbox`、`LEFT JOIN character_profiles_v` 讀時取角色、keyset 分頁、每小時 7 天保留清除 |
 | 大廳聊天（2.5） | `internal/messaging/chat.go`、`chat_ws.go`、`db/queries/messaging/chat.sql`、`internal/app/lobby_chat_integration_test.go` | 交易內重驗 session 與目前角色、全域客戶端識別碼去重並核對角色／房間／原文、提交後直接發布，公開歷史讀時 JOIN 並限最新 100 則與 24 小時 |
-| 無目前角色的會員授權與偏好寫入 | `internal/identity/session.go` 的 `LockSession`、`internal/messaging/notification.go` 的 `UpdatePreferences` | 沿用呼叫端交易鎖帳號、重驗 session，以最新帳號種類經 policy 授權 |
+| 通知異動、偏好寫入與無目前角色的會員授權 | `internal/identity/session.go` 的 `LockSession`、`internal/messaging/notification.go`、`notification_auth_integration_test.go` | 沿用呼叫端交易鎖帳號、重驗 session，以最新 Principal 經 policy 授權；撤銷、過期及帳號不符時資料維持不變 |
 | 訪客合併的跨模組單一交易（2.6） | `internal/identity/guest_merge.go`、`internal/messaging/merge.go`、`db/queries/messaging/merge.sql`、`internal/app/guest_merge_integration_test.go` | 組裝期 Wire 註冊；登入交易鎖定帳號／角色後搬移通知與聊天，收養保留角色 ID，實測中途失敗與延遲約束提交失敗均完整回滾 |
 | 聊天去重約束遷移與資料保留 | `db/migrations/20261207141529_global_chat_client_id.sql`、`messaging_integration_test.go` 的 `TestChatClientIDMigration` | 往返保留訊息；既有重複鍵使升版回滾並保留原約束 |
+| 多入口登入的共用收尾 | `internal/identity/login.go`、`guest_merge.go`、`discord_login.go`、`discord_link.go`、`merge_preview.go` | 共用會員 session 期限與連線資訊處理、訪客資料搬移與刪除；入口保留自己的資格、收養與錯誤語意 |
+| 完整服務依賴與 CLI 能力分離 | `internal/identity/identity.go` 的 `Validate`、`seed.go` 的 `Seeder`、`internal/app/identity_build_integration_test.go` | `Wire` 後檢查完整服務依賴，漏接拒絕啟動；seed 不建立完整登入模組 |
+| 帳號合併採用最新 session 角色 | `internal/identity/merge.go`、`merge_session_integration_test.go` | Principal 與資料庫目前角色不同時，以原交易內重讀結果建立新 session |
+| 產生碼完整性與工作目錄保留 | `scripts/checkgenerate/main.go`、`main_test.go`、`Makefile` | 空白暫存產生後比對完整檔案集合；check 唯讀，write 限定 `sqlcgen` Go 檔且產生失敗不更新 |
+| 排隊私密事件撤銷與恢復期間訊息接收 | `internal/platform/realtime/delivery_test.go`、`resync_test.go`、`resync_integration_test.go` | 真 WebSocket 驗證撤銷、取消及重新訂閱不能送出舊事件；受控 resolver 與真 Redis 驗證恢復期間仍能接收事件及 session 撤銷 |
 | 以約束表達的聚合不變量與約束測試（3.1） | `db/migrations/20261210090000_party.sql`、`party_integration_test.go` | 一格一人的可延遲 `EXCLUDE USING btree`、部分唯一索引（活動排他、一位隊長、同隊同角色）、複合外鍵 `ON DELETE SET NULL (欄位)`；逐條約束表格測試，並檢查每個連帶刪除的外鍵都有索引 |
 | 冪等鍵（`Idempotency-Key`）（3.1） | `internal/platform/idempotency/`、`internal/platform/httpx/idempotency.go`、`db/migrations/20261210070000_platform_idempotency.sql`、`internal/app/idempotency_integration_test.go` | `BeginHook` 在業務交易內登記鍵（唯一鍵保證最多執行一次），commit 後由中介層補寫回應並重放；用 `db.AfterCommit` 判斷交易是否 commit；中介層以假 store 單元測試、完整流程以真資料庫與並發請求驗證 |
 

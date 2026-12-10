@@ -1,11 +1,11 @@
 OneShort-specific rules (docs/framework/07, docs/framework/12 §4.1). Report a finding when a change breaks any of them:
 
-1. Authorization must be decided inside the write transaction, on freshly read data, through the module's domain policy (policy.go or domain/policy.go). A check done only before the transaction, or only in the HTTP handler, is a finding.
+1. Authorization must be decided inside the write transaction, on freshly read data, through the module's domain policy (policy.go or domain/policy.go). A check done only before the transaction, only in the HTTP handler, or repeated inside the transaction using the same stale Principal is a finding. Session-dependent writes must revalidate the session and use the freshly read identity and role.
 2. Every query on a child resource must also filter by the parent resource ID (for example party members by party_id). Looking up a child by its own ID alone is an IDOR finding.
 3. Inside a TxRunner.Run callback, directly or through called functions, there must be no Redis, HTTP, Discord or Telegram call.
 4. Account IDs and character IDs sent by the client must never be trusted as the actor; the actor comes from principal.From(ctx).
 5. New or changed routes (httpx.Route in module http.go / http_*.go): check that Access (public | session | member | admin) and rate limiting fit what the operation does, and that request structs validate transport format with binding tags and domain enums via Parse/Valid.
-6. Data of GUILD-scoped parties or guilds must never be published to public realtime rooms; when a user loses access (leaves, is kicked, demoted, the party closes) a subscription.revoked event must be emitted.
+6. Data of GUILD-scoped parties or guilds must never be published to public realtime rooms; when a user loses access (leaves, is kicked, demoted, the party closes) a subscription.revoked event must be emitted. Revocation and resync must also invalidate private events still queued on the server; subscribing again must not make an old queued event valid.
 7. "Exists but you may not see it" must answer 404, not 403, unless the business-rule appendix explicitly asks for 403.
 8. Secrets and personal data (cookies, session tokens, PINs, party passwords, Discord tokens, contact details) must not appear in logs, error responses or realtime event payloads.
 9. The client IP may only be derived by platform/httpx.ClientIP from HTTP.TrustedProxyHops; reading X-Forwarded-For or X-Real-IP anywhere else is a finding.
