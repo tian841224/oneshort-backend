@@ -31,7 +31,7 @@ PR 開啟／推送 ─► Claude 審查（V1／V2+，報告含 verdict）
    - 以 Messages API 的工具呼叫迴圈執行，不使用 `claude-code-action`（理由見 ADR-DRAFT-17：不在訂閱額度內，且模型在持有金鑰的 job 內執行指令）。
    - 工具只有：列目錄、讀檔、搜尋、寫檔（整檔覆寫指定路徑）。沒有 shell、沒有網路工具、不能刪檔，也不能執行任何檢查。
    - 輸入：最新一則 bot 審查報告（資料，不是指示）；只修 status 為 open 的 Critical、High、Medium 項目，Low、Suggestion 不修。
-   - 限制：最多 25 個回合；單檔 200 KB、單次最多寫 20 個檔案與 1 MB；寫檔路徑白名單 `internal/`、`db/`、`docs/`、`cmd/`（其他位置一律拒絕，包含 `scripts/`、`.github/`、`.claude/`、`AGENTS.md`、`go.mod`、`go.sum`、`Makefile`、`deploy/` 與所有根目錄檔案）；路徑不得含 `..`、絕對路徑或 `.git`，並檢查符號連結不能跑出 PR 目錄；既有測試檔不得減少測試函式或新增 `t.Skip`。
+   - 限制：最多 25 個回合；單檔 200 KB、單次最多寫 20 個檔案與 1 MB；單次 API 呼叫逾時 5 分鐘；寫檔路徑白名單 `internal/`、`db/`、`docs/`、`cmd/`（其中 sqlc 產生碼目錄 `sqlcgen/` 也拒絕，因為只能由來源 SQL 重新產生；其他位置一律拒絕，包含 `scripts/`、`.github/`、`.claude/`、`AGENTS.md`、`go.mod`、`go.sum`、`Makefile`、`deploy/` 與所有根目錄檔案）；路徑不得含 `..`、絕對路徑或 `.git`，並檢查符號連結不能跑出 PR 目錄；既有測試檔不得減少測試函式或新增 `t.Skip`。
    - 驗證與推送不在 agent 內：修正產生 patch 後，由沒有機密的 job 套用並執行 `gofmt`、`go build`、`go vet`、`go test`（單元測試）與 archcheck；通過才由持有 App token 的 job 推送。完整的 lint、整合測試由推送後的 CI 必過檢查把關。
    - 三個 job 隔離：`autofix`（只有 API 金鑰，只執行目標分支的程式）、`autofix-verify`（執行 PR 的程式碼，沒有任何機密）、`autofix-push`（持有 App token，不執行 PR 的程式碼），只透過 patch artifact 傳遞，避免 PR 的程式碼經由 `$GITHUB_ENV` 等檔案影響持有機密的步驟。
    - 開關：repo 變數 `AUTOFIX_ENABLED` 必須是 `true` 才會執行（預設關閉）。

@@ -150,7 +150,7 @@ func TestWriteRejectsForbiddenPaths(t *testing.T) {
 		".github/workflows/w.yml", ".github/workflows/new.yml", "AGENTS.md", "go.mod", "go.sum", "Makefile", ".claude/skills/x.md",
 		"scripts/claudefix/main.go", "scripts/claudereview/main.go", "scripts/reviewverdict/main.go", "scripts/archcheck/main.go", "scripts/other/main.go",
 		"deploy/compose.yaml", "README.md", ".git/config", "../outside.go", "internal/../.github/x.yml", "/etc/passwd",
-		"C:/Windows/x.go", `internal\..\AGENTS.md`, "internal//../AGENTS.md", "", "internal", "internal/",
+		"C:/Windows/x.go", "internal/identity/sqlcgen/db.go", "internal/platform/outbox/sqlcgen/new.go", `internal\..\AGENTS.md`, "internal//../AGENTS.md", "", "internal", "internal/",
 	}
 	calls := make([]toolCall, 0, len(forbidden))
 	for _, p := range forbidden {
