@@ -39,10 +39,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --disable-auto || true
-          state=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json autoMergeRequest --jq '.autoMergeRequest')
-          if [ -n "$state" ] && [ "$state" != "null" ]; then
-            echo "auto-merge 仍然啟用，無法確認已停用"
+          # 暫時性的 API 錯誤不能讓上一版啟用的 auto-merge 留著：最多重試 3 次，仍無法確認才失敗。
+          confirmed=0
+          for attempt in 1 2 3; do
+            gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --disable-auto || true
+            if state=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json autoMergeRequest --jq '.autoMergeRequest') \
+              && { [ -z "$state" ] || [ "$state" = "null" ]; }; then
+              confirmed=1
+              break
+            fi
+            sleep $((attempt * 3))
+          done
+          if [ "$confirmed" != "1" ]; then
+            echo "無法確認 auto-merge 已停用"
             exit 1
           fi
 
@@ -81,6 +90,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
+          set -o pipefail
           gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
             | jq -rs '[.[][] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- claude-pr-review v=")))] | last | .body // ""' \
             > "$RUNNER_TEMP/previous.md"
@@ -98,13 +108,15 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/review.md"
 
-  # 擁有者開的 PR 才可能自動合併。這個 job 檢出的是目標分支的程式碼（不是 PR 的），用它的 reviewverdict 讀報告，
+  # 只有擁有者開、目標是 develop 的 PR 才可能自動合併（發版與 Demo 的 PR 不自動合併）。這個 job 檢出的是目標分支的程式碼（不是 PR 的），用它的 reviewverdict 讀報告，
   # 所以 PR 無法改動 reviewverdict 的程式；報告必須是 github-actions[bot] 留下的最新一則、而且審查的 commit 就是目前的 head（判斷邏輯與測試在 scripts/reviewverdict）。
   # 注意：這個 workflow 檔本身取自 PR 的合併結果，PR 仍然可以改它；信任邊界依賴「只自動合併擁有者開的 PR」與分支保護的必過檢查。
   automerge:
     name: 通過後啟用 auto-merge
     needs: review
-    if: github.event.pull_request.user.login == github.repository_owner
+    if: >-
+      github.event.pull_request.user.login == github.repository_owner &&
+      github.event.pull_request.base.ref == 'develop'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

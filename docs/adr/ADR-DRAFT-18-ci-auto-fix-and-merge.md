@@ -26,7 +26,7 @@ PR 開啟／推送 ─► Claude 審查（V1／V2+，報告含 verdict）
         verdict = pass 且 CI 全綠 ──► 啟用 auto-merge ──► GitHub 在必過檢查通過後合併
 ```
 
-1. **審查輸出 verdict**：`claude-pr-review.yml` 從報告的 frontmatter 讀出 `verdict` 與 open 的 Critical、High、Medium 數量，作為 job 輸出。
+1. **審查輸出 verdict**：報告以 frontmatter 開頭，含 `verdict`、`counts` 與逐項發現。`automerge` job 以 `scripts/reviewverdict` 從 PR 留言讀最新的 bot 報告並輸出 `verdict=pass|needs_changes|unknown`（不輸出數量，也不是 `review` job 的輸出）；階段 2 的修正 job 依同樣方式取得 verdict 與 open 的發現。
 2. **修正 agent（`scripts/claudefix`）**：
    - 以 Messages API 的工具呼叫迴圈執行，不使用 `claude-code-action`（理由見 ADR-DRAFT-17：不在訂閱額度內，且模型在持有金鑰的 job 內執行指令）。
    - 工具只有：讀檔、列目錄、搜尋、寫檔（整檔覆寫指定路徑）、執行固定檢查（`build`、`test`、`lint`，對應寫死的指令，不接受任意命令列）。沒有 shell、沒有網路工具、不能刪檔。
@@ -39,6 +39,8 @@ PR 開啟／推送 ─► Claude 審查（V1／V2+，報告含 verdict）
    - `verdict` 由 `scripts/reviewverdict` 讀報告判斷：只認第一行版本標記與緊接的 frontmatter；`verdict`、`counts`、逐項發現任一處不一致、格式不符、回覆被截斷時一律是 `unknown`，不會是 `pass`。`pass` 的條件是沒有 open 的 Critical、High、Medium。
    - `automerge` job 檢出的是目標分支的程式碼（不是 PR 的），用它的 `reviewverdict` 從留言 JSON 找出 `github-actions[bot]` 最後一則帶版本標記的留言（他人留言一律不採用），並確認報告審查的 commit 就是目前的 head（選取與比對邏輯都在 `reviewverdict` 並有單元測試），所以 PR 無法改動 `reviewverdict` 的程式。啟用時加 `--match-head-commit`，讓 GitHub 在 head 已改變時拒絕。
    - 限制：`pull_request` 事件執行的是 PR 合併結果裡的 workflow 檔，所以同一個 PR 仍然可以改 `reset`、`automerge` 的步驟（例如拿掉 verdict 判斷）；`reviewverdict` 取自目標分支只保護了判斷程式本身。信任邊界因此依賴：只自動合併擁有者開的 PR、修正 agent 不得寫入 `.github/`（App token 也沒有 `workflows` 權限）、分支保護的必過檢查。階段 3 評估把 `reset`、`automerge` 拆成 `pull_request_target` workflow（取自目標分支，PR 無法改動；不檢出 PR 程式碼）以消除這個前提，需先確認 zizmor 的 `dangerous-triggers` 規則可以接受。
+   - `reset` 對停用與確認各最多重試 3 次，仍無法確認時 job 失敗、`review` 與 `automerge` 不執行。殘餘風險：連續失敗時上一版啟用的 auto-merge 可能留著，新 commit 會在必過檢查通過後被合併；這是分支保護必過檢查（以及人工發現 `reset` 失敗）要兜底的情況。
+   - 只自動合併目標為 `develop` 的 PR；往 `demo`、`master`、`main` 的 PR（發版、部署 Demo）仍由人合併。
    - 送審的差異不含 `**/sqlcgen/**` 與 `go.sum`，所以這兩類變更不在審查的 `pass` 判斷內；它們依賴分支保護必過檢查中的 `Generate, lint, test`（產生碼與 schema 一致）與依賴相關檢查把關，設定必過檢查時這項不能省略。
    - 首次引入：目標分支尚未有 `scripts/reviewverdict` 時（本機制的第一個 PR），`automerge` 會因 build 失敗而不啟用 auto-merge，這是預期行為，不是設定問題。
 6. **不自動處理的 PR**（直接 `needs-human`，不修正也不合併）：PR 作者不是 repo 擁有者，或來自 fork、Dependabot。
