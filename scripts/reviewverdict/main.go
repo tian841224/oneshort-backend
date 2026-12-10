@@ -50,10 +50,15 @@ var (
 	nonBlockingLevels = []string{"low", "suggestion"}
 )
 
-// result 是報告解析結果。Commit 只有版本標記合法時才有值。
+// repeatWindow 是判斷「同一個問題一直沒解決」要看的連續報告份數。
+const repeatWindow = 3
+
+// result 是報告解析結果。Commit 只有版本標記合法時才有值；
+// Repeat 表示最近連續 repeatWindow 份報告都有同一個還開著的 Critical、High、Medium 問題。
 type result struct {
 	Verdict string
 	Commit  string
+	Repeat  bool
 }
 
 func main() {
@@ -76,29 +81,74 @@ func run(commentsPath, head string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(out, "verdict=%s\n", r.Verdict)
+	_, err = fmt.Fprintf(out, "verdict=%s\nrepeat=%t\n", r.Verdict, r.Repeat)
 	return err
 }
 
-// decide 找出 github-actions[bot] 最後一則帶版本標記的留言，判斷它對 head 是否通過。
-// 報告審查的 commit 不是 head、找不到報告或報告不完整時都是 unknown；輸入本身有問題時回傳錯誤。
+// decide 找出 github-actions[bot] 最後一則帶版本標記的留言，判斷它對 head 是否通過，
+// 並檢查最近連續三份報告是否一直有同一個還開著的阻擋問題。
+// 報告審查的 commit 不是 head、找不到報告或報告不完整時 verdict 是 unknown（也不判定重複）；輸入本身有問題時回傳錯誤。
 func decide(commentsJSON []byte, head string) (result, error) {
 	if !commitPattern.MatchString(head) {
 		return result{}, fmt.Errorf("head commit 不合法：要是 7 到 40 位小寫十六進位")
 	}
-	body, err := latestReport(commentsJSON)
+	reports, err := botReports(commentsJSON)
 	if err != nil {
 		return result{}, err
 	}
-	r := parse(body)
+	latest := ""
+	if len(reports) > 0 {
+		latest = reports[len(reports)-1]
+	}
+	r := parse(latest)
 	if r.Commit != head {
 		r.Verdict = verdictUnknown
+		return r, nil
 	}
+	r.Repeat = repeated(reports)
 	return r, nil
 }
 
-// latestReport 解析 gh api --paginate 串接的多個 JSON 陣列，回傳最後一則 bot 報告；沒有時回傳空字串。
-func latestReport(raw []byte) (string, error) {
+// repeated 回報最近連續 repeatWindow 份報告是否有同一個（編號、檔案、嚴重等級都相同）還開著的阻擋問題。
+// 這表示前面的修正沒有解決同一個原因，繼續自動修正沒有意義。
+func repeated(reports []string) bool {
+	if len(reports) < repeatWindow {
+		return false
+	}
+	recent := reports[len(reports)-repeatWindow:]
+	common := openBlockingSignatures(recent[0])
+	for _, r := range recent[1:] {
+		next := openBlockingSignatures(r)
+		for sig := range common {
+			if !next[sig] {
+				delete(common, sig)
+			}
+		}
+	}
+	return len(common) > 0
+}
+
+// openBlockingSignatures 回傳報告中還開著的 Critical、High、Medium 發現的識別字串；格式不合法的報告回傳空集合。
+func openBlockingSignatures(report string) map[string]bool {
+	sigs := map[string]bool{}
+	lines := strings.Split(strings.ReplaceAll(report, "\r\n", "\n"), "\n")
+	if len(lines) == 0 || markerPattern.FindStringSubmatch(strings.TrimSpace(lines[0])) == nil {
+		return sigs
+	}
+	front, ok := frontmatter(lines[1:])
+	if !ok {
+		return sigs
+	}
+	for _, f := range parseFindings(front) {
+		if f.openBlocking() {
+			sigs[f.ID+"|"+f.File+"|"+strings.ToLower(f.Severity)] = true
+		}
+	}
+	return sigs
+}
+
+// botReports 解析 gh api --paginate 串接的多個 JSON 陣列，依序回傳所有 bot 帶版本標記的報告。
+func botReports(raw []byte) ([]string, error) {
 	type comment struct {
 		User struct {
 			Login string `json:"login"`
@@ -106,18 +156,18 @@ func latestReport(raw []byte) (string, error) {
 		Body string `json:"body"`
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
-	latest := ""
+	var reports []string
 	for {
 		var page []comment
 		if err := dec.Decode(&page); err != nil {
 			if errors.Is(err, io.EOF) {
-				return latest, nil
+				return reports, nil
 			}
-			return "", fmt.Errorf("解析留言 JSON：%w", err)
+			return nil, fmt.Errorf("解析留言 JSON：%w", err)
 		}
 		for _, c := range page {
 			if c.User.Login == reportAuthor && strings.HasPrefix(c.Body, markerPrefix) {
-				latest = c.Body
+				reports = append(reports, c.Body)
 			}
 		}
 	}
@@ -231,38 +281,53 @@ func parseCounts(body string) map[string]int {
 	return counts
 }
 
-// openBlocking 回傳還開著的 Critical、High、Medium 數量：counts 的總和，以及 findings 裡 status 為 open 的項目，
+// reportFinding 是報告 frontmatter 裡的一筆發現。
+type reportFinding struct {
+	ID, Severity, File, Status string
+}
+
+// openBlocking 回報這筆發現是否還開著且會擋合併。
+// 只有明確標為 fixed 或 invalid 的項目才不算 open；缺少、大小寫不符或未知的狀態都當作 open。
+// 嚴重等級只有 low、suggestion 不擋；缺少或未知的等級（含模型照抄的範本選項）一律當作擋合併。
+func (f reportFinding) openBlocking() bool {
+	return f.Status != "fixed" && f.Status != "invalid" && !contains(nonBlockingLevels, strings.ToLower(f.Severity))
+}
+
+// parseFindings 取出 frontmatter 裡每個以 - id: 開頭的項目；第一個 - id: 之前的內容不算。
+func parseFindings(front []string) []reportFinding {
+	var out []reportFinding
+	var cur *reportFinding
+	for _, line := range front {
+		trimmed := strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(trimmed, "- id:"):
+			out = append(out, reportFinding{ID: fieldValue(trimmed, "- id:")})
+			cur = &out[len(out)-1]
+		case cur == nil:
+		case strings.HasPrefix(trimmed, "severity:"):
+			cur.Severity = fieldValue(trimmed, "severity:")
+		case strings.HasPrefix(trimmed, "status:"):
+			cur.Status = fieldValue(trimmed, "status:")
+		case strings.HasPrefix(trimmed, "file:"):
+			cur.File = fieldValue(trimmed, "file:")
+		}
+	}
+	return out
+}
+
+// openBlocking 回傳還開著的 Critical、High、Medium 數量：counts 的總和，以及 findings 裡還開著的阻擋項目，
 // 取較大者，讓 verdict、counts 與逐項發現任一處不一致時都不會被當成 pass。
 func openBlocking(counts map[string]int, front []string) int {
 	fromCounts := 0
 	for _, level := range blockingLevels {
 		fromCounts += counts[level]
 	}
-	fromFindings, severity, status, inItem := 0, "", "", false
-	flush := func() {
-		if !inItem {
-			return
-		}
-		// 只有明確標為 fixed 或 invalid 的項目才不算 open；缺少、大小寫不符或未知的狀態都當作 open。
-		// 嚴重等級只有 low、suggestion 不擋；缺少或未知的等級（含模型照抄的範本選項）一律當作擋合併。
-		if status != "fixed" && status != "invalid" && !contains(nonBlockingLevels, strings.ToLower(severity)) {
+	fromFindings := 0
+	for _, f := range parseFindings(front) {
+		if f.openBlocking() {
 			fromFindings++
 		}
-		severity, status = "", ""
 	}
-	for _, line := range front {
-		trimmed := strings.TrimSpace(line)
-		switch {
-		case strings.HasPrefix(trimmed, "- id:"):
-			flush()
-			inItem = true
-		case strings.HasPrefix(trimmed, "severity:"):
-			severity = fieldValue(trimmed, "severity:")
-		case strings.HasPrefix(trimmed, "status:"):
-			status = fieldValue(trimmed, "status:")
-		}
-	}
-	flush()
 	return max(fromCounts, fromFindings)
 }
 

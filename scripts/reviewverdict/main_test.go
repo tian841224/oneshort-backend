@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -163,7 +164,61 @@ func TestRunPrintsGithubOutputLines(t *testing.T) {
 
 	var out bytes.Buffer
 	require.NoError(t, run(path, "abc1234", &out))
-	require.Equal(t, "verdict=pass\n", out.String())
+	require.Equal(t, "verdict=pass\nrepeat=false\n", out.String())
+}
+
+// reportOf 產生版本標記與指定發現的報告（commit 固定為 abc1234）。
+func reportOf(version int, verdict string, findings ...string) string {
+	r := report(verdict, "{critical: 0, high: 1, medium: 0, low: 0, suggestion: 0}", findings...)
+	return strings.Replace(r, "v=2 commit", fmt.Sprintf("v=%d commit", version), 1)
+}
+
+func findingOn(id, severity, status, file string) string {
+	return "  - id: " + id + "\n    severity: " + severity + "\n    file: " + file + "\n    line: 1\n    status: " + status + "\n"
+}
+
+func TestDecideRepeatedProblem(t *testing.T) {
+	same := func(v int) string {
+		return reportOf(v, "needs_changes", findingOn("F1", "High", "open", "internal/a.go"))
+	}
+	cases := []struct {
+		name     string
+		comments [][]comment
+		repeat   bool
+	}{
+		{"連續三份報告都有同一個 open 的 High", [][]comment{{botComment(same(1)), botComment(same(2)), botComment(same(3))}}, true},
+		{"只有兩份報告", [][]comment{{botComment(same(1)), botComment(same(2))}}, false},
+		{"最新一份已修好", [][]comment{{botComment(same(1)), botComment(same(2)), botComment(reportOf(3, "pass", findingOn("F1", "High", "fixed", "internal/a.go")))}}, false},
+		{"中間一份沒有這個問題", [][]comment{{botComment(same(1)), botComment(reportOf(2, "pass")), botComment(same(3))}}, false},
+		{"編號不同代表不是同一個問題", [][]comment{{botComment(same(1)), botComment(reportOf(2, "needs_changes", findingOn("F2", "High", "open", "internal/a.go"))), botComment(same(3))}}, false},
+		{"檔案不同代表不是同一個問題", [][]comment{{botComment(same(1)), botComment(same(2)), botComment(reportOf(3, "needs_changes", findingOn("F1", "High", "open", "internal/b.go")))}}, false},
+		{"只看最後三份：更早的不算", [][]comment{{botComment(same(1)), botComment(reportOf(2, "pass")), botComment(same(3)), botComment(same(4)), botComment(same(5))}}, true},
+		{"Low 與 Suggestion 不算", [][]comment{{
+			botComment(reportOf(1, "pass", findingOn("F1", "Low", "open", "a.go"))),
+			botComment(reportOf(2, "pass", findingOn("F1", "Low", "open", "a.go"))),
+			botComment(reportOf(3, "pass", findingOn("F1", "Low", "open", "a.go"))),
+		}}, false},
+		{"他人留言冒充的報告不算", [][]comment{{botComment(same(1)), userComment("attacker", same(2)), botComment(same(3))}}, false},
+		{"跨頁也算連續", [][]comment{{botComment(same(1))}, {botComment(same(2))}, {botComment(same(3))}}, true},
+		{"三份之中有兩個問題，只要有一個重複就算", [][]comment{{
+			botComment(reportOf(1, "needs_changes", findingOn("F1", "High", "open", "a.go"), findingOn("F2", "Medium", "open", "b.go"))),
+			botComment(reportOf(2, "needs_changes", findingOn("F1", "High", "fixed", "a.go"), findingOn("F2", "Medium", "open", "b.go"))),
+			botComment(reportOf(3, "needs_changes", findingOn("F3", "High", "open", "a.go"), findingOn("F2", "Medium", "open", "b.go"))),
+		}}, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := decide(pages(t, tc.comments...), "abc1234")
+			require.NoError(t, err)
+			require.Equal(t, tc.repeat, got.Repeat)
+		})
+	}
+
+	t.Run("審查的 commit 不是目前 head 時不判定為重複", func(t *testing.T) {
+		got, err := decide(pages(t, []comment{botComment(same(1)), botComment(same(2)), botComment(same(3))}), "def5678")
+		require.NoError(t, err)
+		require.False(t, got.Repeat)
+	})
 }
 
 func TestRunReportsErrorForUnreadableFile(t *testing.T) {

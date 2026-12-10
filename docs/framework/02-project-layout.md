@@ -87,7 +87,8 @@ oneshort-backend/
     ├── archcheck/                 # ★ 架構檢查（跨模組與 platform／kernel 邊界、跨 schema、錯誤碼、migration）
     ├── checkgenerate/             # 隔離產生 sqlc 程式碼，檢查差異或同步限定的 sqlcgen 目錄
     ├── claudereview/              # PR 差異送 Claude API 審查（由 claude-pr-review.yml 執行）
-    └── reviewverdict/             # 讀審查報告的 verdict（決定是否啟用 auto-merge）
+    ├── reviewverdict/             # 讀審查報告的 verdict（決定是否啟用 auto-merge、是否自動修正）
+    └── claudefix/                 # 依審查報告修正 PR 的程式碼（工具白名單、無 shell；由 claude-pr-review.yml 的 autofix 執行）
 ```
 
 ## 2. 子指令
