@@ -30,6 +30,7 @@
 | [ADR-DRAFT-15](ADR-DRAFT-15-redis-pin-throttling.md) | PIN 錯誤節流改用 Redis（含單機記憶體退回），移除 `identity.auth_throttles` | identity、資安測試 |
 | [ADR-DRAFT-16](ADR-DRAFT-16-global-chat-client-id.md) | 聊天去重鍵獨立於發送角色，通知偏好限會員 | messaging、identity |
 | [ADR-DRAFT-17](ADR-DRAFT-17-ci-claude-pr-review.md) | CI 直接呼叫 Claude API 做 PR 一般審查（部分取代 ADR-DRAFT-11） | CI |
+| [ADR-DRAFT-18](ADR-DRAFT-18-ci-auto-fix-and-merge.md) | CI 自動修正審查發現並自動合併（草稿，方向已確認） | CI |
 
 ## 新增 ADR 的時機
 

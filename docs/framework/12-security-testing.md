@@ -175,7 +175,7 @@ rules:
 
 > 2026-12-02 Tian 決定：AI 資安審查只在本機（開 PR 前）用 Claude Code 執行，不使用 `anthropics/claude-code-security-review` action。
 >
-> 2026-12-09 Tian 決定：CI 直接呼叫 Claude API，在 PR 開啟時做一次一般程式審查（`.github/workflows/claude-pr-review.yml` 執行 `scripts/claudereview`，使用 repo secret `ANTHROPIC_API_KEY`；訂閱附贈的 API 額度不含 Claude Code，所以不用 `claude-code-action`）。它不是合併必過關卡，也不取代本節的本機審查；只審查擁有者、成員、協作者開的 PR；fork 與 Dependabot 的 PR 不執行。repo 是公開的，審查留言中的安全性問題只寫位置，不寫攻擊方式；模型沒有任何工具、不讀 PR 留言，只收到差異（不含 sqlc 產生碼與 `go.sum`）與 `AGENTS.md`；差異超過 800 KB 時不呼叫 API。殘餘風險與方案比較見 [ADR-DRAFT-17](../adr/ADR-DRAFT-17-ci-claude-pr-review.md)。
+> 2026-12-09 Tian 決定：CI 直接呼叫 Claude API，在 PR 開啟、重新開啟與每次推送時做一般程式審查（2026-12-10 Tian 決定改為每次推送重審；`.github/workflows/claude-pr-review.yml` 執行 `scripts/claudereview`，使用 repo secret `ANTHROPIC_API_KEY`；訂閱附贈的 API 額度不含 Claude Code，所以不用 `claude-code-action`）。它不是 GitHub 的必過檢查，也不取代本節的本機審查（擁有者開的 PR 的審查 verdict 決定是否啟用 auto-merge，見 [ADR-DRAFT-18](../adr/ADR-DRAFT-18-ci-auto-fix-and-merge.md)）；只審查擁有者、成員、協作者開的 PR；fork 與 Dependabot 的 PR 不執行。repo 是公開的，審查留言中的安全性問題只寫位置，不寫攻擊方式；模型沒有任何工具，只收到差異（不含 sqlc 產生碼與 `go.sum`）、`AGENTS.md`，以及 `github-actions[bot]` 留下且第一行有版本標記的上一版審查報告，其他人的留言一律不讀；差異超過 800 KB 時不呼叫 API。殘餘風險與方案比較見 [ADR-DRAFT-17](../adr/ADR-DRAFT-17-ci-claude-pr-review.md)。
 
 ### 4.1 做法
 
@@ -305,7 +305,7 @@ L1–L4 涵蓋不到、必須由真人確認的項目：
 | `.github/workflows/ci.yml`（Phase 0 建立，再擴充） | `pull_request`、push `develop`／`master` | 既有 [08 §6](08-testing-and-quality.md#6-ci-關卡githubworkflowsciyml全部通過才能合併) 關卡 + `govulncheck`、`gitleaks`、Semgrep、`actionlint`／`zizmor`、Trivy image／config（build 之後）；L2 濫用測試隨整合測試執行 |
 | `.github/workflows/codeql.yml` | `pull_request`、push、每週 | CodeQL `go`、`actions` |
 | `.github/workflows/deploy-demo.yml` | push `demo`、`workflow_dispatch` | Demo 部署：`migrate up` → Render deploy hook → 等 `/readyz`（[10 §2.5](10-deployment-environments.md#25-部署流程demo-分支--demo-環境)）；機密放 GitHub `demo` environment |
-| `.github/workflows/claude-pr-review.yml` | `pull_request` `opened`（目標 `develop`、`demo`、`master`、`main`） | Claude 一般程式審查並留言；不是 required check |
+| `.github/workflows/claude-pr-review.yml` | `pull_request` `opened`、`reopened`、`synchronize`（目標 `develop`、`demo`、`master`、`main`） | Claude 一般程式審查並留言（V1，之後每次推送為 V2+，追蹤上一版報告）；擁有者開的 PR 另有 `reset`（先停用 auto-merge）與 `automerge`（報告對目前 head 為 pass 才啟用 auto-merge，[ADR-DRAFT-18](../adr/ADR-DRAFT-18-ci-auto-fix-and-merge.md)）；審查本身不是 required check |
 | `.github/workflows/security-dast.yml` | `pull_request` | compose 臨時環境 → Schemathesis（PR 版）→ ZAP 被動掃描 → `APP_ENV=demo` 端點檢查 |
 | `.github/workflows/security-weekly.yml` | `schedule` 每週一次、`workflow_dispatch` | ZAP 主動掃描、Schemathesis 深度、Go fuzz、對 `master` 與最新 image 重跑 govulncheck／Trivy、例外到期檢查；失敗開 issue |
 | `.github/dependabot.yml` | — | `gomod`、`github-actions`、`docker` 每週 |

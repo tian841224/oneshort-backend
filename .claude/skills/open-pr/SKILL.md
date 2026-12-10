@@ -28,6 +28,7 @@ description: 在 OneShort Server repo 開 PR、或推送新的變更到已開著
 
 ## 3. 推送
 
+- **開 PR 前先同步 `develop`**：`git fetch origin refs/heads/develop`，再把 `FETCH_HEAD` 合併進目前分支（不 rebase、不強制推送），解決衝突並重跑受影響的檢查後才開 PR。分支與 `develop` 有衝突時，GitHub 不會執行 `pull_request` 工作流程（CI、CodeQL 與 Claude 審查），而且 `opened` 事件不會補跑，之後的推送才會開始執行。
 - 先照 skill `git-commit` 建立 commit（作者 Tian、英文 type/scope + 繁中描述、無 AI 署名）。
 - `git push -u origin <分支>`；被拒時不要強制推送，先 `git fetch` 了解差異再處理。
 - 代碼變更推送前先跑 `make check`（Phase 0 項目 0.1 建立 Makefile 前，只改文件的 PR 免跑）。

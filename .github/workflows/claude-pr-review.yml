@@ -1,20 +1,63 @@
-# 用途：目標分支為 develop、demo、master、main 的 PR 開啟時，把變更送給 Claude API 審查並在 PR 留言。
-# 只審查一次，之後的推送不重審，以控制 API 花費。屬輔助審查，結果不作為合併必過條件。
+# 用途：目標分支為 develop、demo、master、main 的 PR 開啟、重新開啟與每次推送時，把變更送給 Claude API 審查並在 PR 留言。
+# 第一次是 V1；之後的推送是 V2+：只把 github-actions[bot] 留下的上一版報告交給模型驗證與追蹤，其他人的留言一律不讀。
+# 同一個 PR 有新的推送時取消進行中的審查，只審最新的 commit。審查本身不是合併必過檢查。
+# 擁有者開的 PR：每次推送先停用 auto-merge；審查報告對目前的 head commit 回報 pass 後才啟用 auto-merge，
+# 由 GitHub 在分支保護的必過檢查全部通過後合併。
 # 只審查擁有者、成員、協作者開的 PR，避免外人消耗 API 額度；fork 與 Dependabot 的 PR 也略過。
 # 第三方 action 一律固定到完整 commit SHA（後面註解標版本），由 Dependabot 更新。
 name: Claude PR Review
 
 on:
   pull_request:
-    types: [opened]
+    types: [opened, reopened, synchronize]
     branches: [develop, demo, master, main]
+
+concurrency:
+  group: claude-pr-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
+  # 每次推送先停用 auto-merge，避免上一版審查通過後的新 commit 未經審查就被合併。
+  # 這個 job 不拿金鑰、不執行 PR 的程式碼。
+  reset:
+    name: 重設 auto-merge
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: 停用 auto-merge 並確認
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          # 暫時性的 API 錯誤不能讓上一版啟用的 auto-merge 留著：最多重試 3 次，仍無法確認才失敗。
+          confirmed=0
+          for attempt in 1 2 3; do
+            gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --disable-auto || true
+            if state=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json autoMergeRequest --jq '.autoMergeRequest') \
+              && { [ -z "$state" ] || [ "$state" = "null" ]; }; then
+              confirmed=1
+              break
+            fi
+            sleep $((attempt * 3))
+          done
+          if [ "$confirmed" != "1" ]; then
+            echo "無法確認 auto-merge 已停用"
+            exit 1
+          fi
+
   review:
     name: Claude review
+    needs: reset
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.user.login != 'dependabot[bot]' &&
@@ -41,14 +84,71 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: git diff "${BASE_SHA}...${HEAD_SHA}" -- . ':(exclude,glob)**/sqlcgen/**' ':(exclude)go.sum' > "$RUNNER_TEMP/pr.diff"
 
+      # 上一版報告只取 github-actions[bot] 留下、且開頭有版本標記的最後一則留言；沒有就是空檔案（V1）
+      - name: 取得上一版報告
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -o pipefail
+          gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
+            | jq -rs '[.[][] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- claude-pr-review v=")))] | last | .body // ""' \
+            > "$RUNNER_TEMP/previous.md"
+
       # 只有這一步拿得到 API 金鑰；模型沒有任何工具，只回傳文字
       - name: Claude 審查
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        run: go run ./scripts/claudereview "$RUNNER_TEMP/pr.diff" AGENTS.md > "$RUNNER_TEMP/review.md"
+          REVIEW_COMMIT: ${{ github.event.pull_request.head.sha }}
+        run: go run ./scripts/claudereview "$RUNNER_TEMP/pr.diff" AGENTS.md "$RUNNER_TEMP/previous.md" > "$RUNNER_TEMP/review.md"
 
       - name: 留下審查意見
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/review.md"
+
+  # 只有擁有者開、目標是 develop 的 PR 才可能自動合併（發版與 Demo 的 PR 不自動合併）。這個 job 檢出的是目標分支的程式碼（不是 PR 的），用它的 reviewverdict 讀報告，
+  # 所以 PR 無法改動 reviewverdict 的程式；報告必須是 github-actions[bot] 留下的最新一則、而且審查的 commit 就是目前的 head（判斷邏輯與測試在 scripts/reviewverdict）。
+  # 注意：這個 workflow 檔本身取自 PR 的合併結果，PR 仍然可以改它；信任邊界依賴「只自動合併擁有者開的 PR」與分支保護的必過檢查。
+  automerge:
+    name: 通過後啟用 auto-merge
+    needs: review
+    if: >-
+      github.event.pull_request.user.login == github.repository_owner &&
+      github.event.pull_request.base.ref == 'develop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: 判斷最新審查報告對目前 head 是否通過
+        id: verdict
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          head=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json headRefOid --jq .headRefOid)
+          gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" > "$RUNNER_TEMP/comments.json"
+          go run ./scripts/reviewverdict "$RUNNER_TEMP/comments.json" "$head" >> "$GITHUB_OUTPUT"
+          echo "head=$head" >> "$GITHUB_OUTPUT"
+
+      # --match-head-commit 讓 GitHub 在 head 已經改變時拒絕，避免讀取 head 之後的新推送被一併合併
+      - name: 啟用 auto-merge
+        if: steps.verdict.outputs.verdict == 'pass'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_COMMIT: ${{ steps.verdict.outputs.head }}
+        run: gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --auto --merge --match-head-commit "$HEAD_COMMIT"
