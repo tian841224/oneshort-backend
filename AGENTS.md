@@ -128,7 +128,7 @@ make run               # 本機跑 oneshort all（需先 make migrate；0.4 起�
 ## 9. Git
 
 - Conventional Commits（semantic-release 依此決定版本）：`feat`、`fix`、`refactor`、`docs`、`test`、`chore`；scope 用模組名，例如 `feat(party): 新增鎖順序說明`。type 與 scope 用英文，描述與內文用台灣繁體中文。破壞性變更在內文寫 `BREAKING CHANGE:`。
-- commit 作者與 committer 一律是 `Tian <jacky841224j@gmail.com>`；commit 訊息不加 `Co-Authored-By: Claude`、`Claude-Session:` 等 AI 署名行。
+- commit 作者與 committer 一律是 `Tian <jacky841224j@gmail.com>`；commit 訊息不加 `Co-Authored-By: Claude`、`Claude-Session:` 等 AI 署名行。例外：CI 的自動修正（[ADR-DRAFT-18](docs/adr/ADR-DRAFT-18-ci-auto-fix-and-merge.md)）以 GitHub App 身分推送，訊息以 `fix(auto): ` 開頭並註明「由 Claude 自動修正」與對應的審查版本。
 - PR 標題比照 commit 格式（例如 `docs(party): 新增鎖順序說明`），PR 內文用台灣繁體中文並照 [PR 範本](.github/pull_request_template.md)；不加「Generated with Claude Code」、Claude Code session 連結或其他 AI 產生標記。
 - 功能、修復、發版以 `develop` 為基底；hotfix 以 `master` 為基底。`demo` 分支只用來部署 Demo：以 `develop` → `demo` 的 PR 更新，不直接在上面開發（[framework/10 §2.5](docs/framework/10-deployment-environments.md#25-部署流程demo-分支--demo-環境)）。
 - 一個 roadmap 項目 = 一個分支 = 一個 PR；產生碼與來源放在同一個 commit。
@@ -146,7 +146,7 @@ make run               # 本機跑 oneshort all（需先 make migrate；0.4 起�
    - 判定為誤判或不適用：寫下理由，不得直接略過。
    - 牽涉業務規則或安全取捨、無法自行判斷的：停下來問使用者，不開 PR。
 3. **記錄**：PR 描述必須有 `## Security review` 區段（見 [PR 範本](.github/pull_request_template.md)），寫明審查的 commit、發現數量、每項發現的處理方式（修正的 commit 或誤判理由）；沒有發現就寫「無發現」。
-4. **重跑**：開 PR 後若再推送程式碼、契約、SQL、設定或 workflow 的變更，推送前再跑一次並更新該區段；只改文件可以不重跑，但要在區段註明。
+4. **重跑**：開 PR 後若再推送程式碼、契約、SQL、設定或 workflow 的變更，推送前再跑一次並更新該區段；只改文件可以不重跑，但要在區段註明。CI 自動修正的推送（ADR-DRAFT-18）不在本機執行，改以 CI 的決定性掃描（CodeQL、gosec、gitleaks、dependency review）與 Claude 審查的資安項目取代，PR 描述的區段由自動化在合併前註明這一點。
 5. **無法執行**時（例如環境沒有 `/security-review`）：不開 PR，在回報中說明原因，由使用者決定。
 
 這是唯一的 Claude security-review 關卡。CI 另有 Claude PR 審查（`.github/workflows/claude-pr-review.yml`，2026-12-09 決定；2026-12-10 改為每次推送重審並追蹤上一版報告），屬輔助意見、不作為合併必過條件，也不取代本節的本機審查。報告使用 Critical／High／Medium／Low／Suggestion 五級，與本機 review 的 P1／P2／P3 對應為：Critical、High 視為 P1，Medium 視為 P2，Low 視為 P3，Suggestion 不處理。CI 上的決定性資安檢查見 [framework/12](docs/framework/12-security-testing.md)，與本機審查都要做，不能互相取代。
