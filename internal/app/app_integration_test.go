@@ -62,6 +62,7 @@ func newContainerWithDiscord(t *testing.T, dc identity.DiscordClient) *app.Conta
 		},
 		RedisURL:            "redis://unused@localhost/0",
 		PINPepper:           "test-pin-pepper",
+		PartyPasswordKeys:   "k1:YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=",
 		DiscordClientID:     "test-discord-client-id",
 		DiscordClientSecret: "test-discord-client-secret",
 		MetricsBearerToken:  metricsToken,
@@ -245,6 +246,7 @@ func TestContainer_JobsRegisterAndExecuteInScheduler(t *testing.T) {
 		"identity.auth-cleanup",
 		"messaging.notification-retention",
 		"messaging.chat-retention",
+		"party.password-grant-retention",
 		"stats.online-broadcast",
 	}, names)
 

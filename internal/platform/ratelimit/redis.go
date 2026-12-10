@@ -47,6 +47,34 @@ end
 return '0'
 `)
 
+// refundScript 與 memory.refund 是同一套算法：KEYS 與 ARGV 的排列同 gcraScript，沒有紀錄的 key 不處理。
+var refundScript = redis.NewScript(`
+local now = tonumber(ARGV[1])
+for i = 1, #KEYS do
+  local interval = tonumber(ARGV[2 * i])
+  local stored = redis.call('GET', KEYS[i])
+  if stored then
+    local back = tonumber(stored) - interval
+    if back > now then
+      redis.call('SET', KEYS[i], string.format('%d', back), 'PX', string.format('%d', back - now))
+    else
+      redis.call('DEL', KEYS[i])
+    end
+  end
+end
+return 0
+`)
+
+// redisRefund 在 Redis 上執行 refundScript。
+func redisRefund(ctx context.Context, c redis.Scripter, now int64, keys []string, rules []Rule) error {
+	args := make([]any, 0, 1+2*len(rules))
+	args = append(args, now)
+	for _, r := range rules {
+		args = append(args, r.interval().Milliseconds(), r.Burst)
+	}
+	return refundScript.Run(ctx, c, keys, args...).Err()
+}
+
 // redisAllow 在 Redis 上執行 gcraScript。
 func redisAllow(ctx context.Context, c redis.Scripter, now int64, keys []string, rules []Rule) (time.Duration, error) {
 	args := make([]any, 0, 1+2*len(rules))

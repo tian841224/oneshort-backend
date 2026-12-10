@@ -46,9 +46,10 @@ func randomIP() string {
 
 // identityServer 是完整組裝（含參照資料）的測試伺服器與它使用的假時鐘。
 type identityServer struct {
-	srv  *httptest.Server
-	clk  *testkit.Clock
-	pool *db.Pool
+	srv       *httptest.Server
+	clk       *testkit.Clock
+	pool      *db.Pool
+	container *app.Container
 }
 
 func newIdentityServer(t *testing.T) identityServer {
@@ -71,7 +72,7 @@ func newIdentityServerWithDiscord(t *testing.T) (identityServer, *discord.Fake) 
 	t.Cleanup(srv.Close)
 	clk, ok := c.Clock.(*testkit.Clock)
 	require.True(t, ok)
-	return identityServer{srv: srv, clk: clk, pool: c.Pool}, dc
+	return identityServer{srv: srv, clk: clk, pool: c.Pool, container: c}, dc
 }
 
 // send 以指定來源 IP 送出請求；token 不是空字串時帶上 session cookie，body 不是空字串時以 JSON 送出。
@@ -967,6 +968,7 @@ func newIdentityServerForEnv(t *testing.T, env config.Env) identityServer {
 		},
 		RedisURL:            "redis://unused@localhost/0",
 		PINPepper:           "test-pin-pepper",
+		PartyPasswordKeys:   "k1:YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=",
 		DiscordClientID:     "test-discord-client-id",
 		DiscordClientSecret: "test-discord-client-secret",
 		MetricsBearerToken:  metricsToken,

@@ -16,6 +16,7 @@ const (
 	TypeCharacterUpdated    = "character.updated"
 	TypeNotificationCreated = "notification.created"
 	TypeChatMessageCreated  = "chat.message_created"
+	TypePartiesChanged      = "parties.changed"
 )
 
 // SystemOnlineCount 是 system.online_count 的 payload，由排程定期推送至 broadcast 房間。
@@ -67,10 +68,18 @@ type ChatMessageCreated struct {
 	CreatedAt time.Time  `json:"created_at"`
 }
 
+// PartiesChanged 是 parties.changed 的 payload：公開隊伍列表有變動，客戶端依 revision 判斷要不要重新讀取。
+// 只送 ID 與版本，不帶任何隊伍內容（內容要靠 REST 依權限讀取）。
+type PartiesChanged struct {
+	PartyID  uuid.UUID `json:"party_id"`
+	Revision int64     `json:"revision"`
+}
+
 // All 登記所有已定義的即時事件類型與其對應的 payload 結構範例。
 var All = map[string]any{
 	TypeSystemOnlineCount:   SystemOnlineCount{},
 	TypeCharacterUpdated:    CharacterUpdated{},
 	TypeNotificationCreated: NotificationCreated{},
 	TypeChatMessageCreated:  ChatMessageCreated{},
+	TypePartiesChanged:      PartiesChanged{},
 }

@@ -1,6 +1,6 @@
 # Roadmap — 開發順序
 
-**目前狀態（2026-12-10）**：Phase 0 除 0.9 Demo 的剩餘驗證外都已完成（0.4 catalog 與 0.7 於 2026-12-03 完成）；Phase 1（1.1–1.9）與 Phase 2（2.1–2.6，即時推播、通知、大廳聊天與訪客合併連動）已全部完成，Phase 3 的 3.1（隊伍 schema 與冪等）已完成，下一步是 3.2（建立、詳情、列表）。
+**目前狀態（2026-12-10）**：Phase 0 除 0.9 Demo 的剩餘驗證外都已完成（0.4 catalog 與 0.7 於 2026-12-03 完成）；Phase 1（1.1–1.9）與 Phase 2（2.1–2.6，即時推播、通知、大廳聊天與訪客合併連動）已全部完成，Phase 3 的 3.1（隊伍 schema 與冪等）與 3.2（建立、詳情、列表、密碼驗證）已完成，下一步是 3.3（申請、審核、取消）。
 
 ## 使用規則
 
@@ -34,7 +34,8 @@
 | `redisx`、`ratelimit`、`crypto` 的 token 產生與雜湊（session、合併 intent）、`kernel/level` | Phase 1 |
 | `page`（keyset 分頁）、`outbox`、`realtime`（gateway、`rt:control` 整合）、scheduler 的常駐工作 | Phase 2 |
 | `idempotency`（中介層 + `db.BeginHook`） | Phase 3（3.1） |
-| `crypto` 的 AEAD keyring（隊伍密碼）、`kernel/jobclass` | Phase 3（3.2，第一個呼叫端建立時才加入） |
+| `crypto` 的 AEAD keyring（隊伍密碼） | Phase 3（3.2，已完成） |
+| `kernel/jobclass`（職業 OR 條件比對） | Phase 3（3.3，第一個比對席位條件的用例；3.2 的列表篩選在 SQL 做，沒有呼叫端，依 YAGNI 移到 3.3） |
 | `sanitize`（bluemonday，攻略與公會共用） | Phase 4 |
 | `kernel/gamecalendar` | Phase 1（1.8 先建立含 `Location` 的最小版），Phase 5（5.4 補齊週期與 336 時段） |
 | OpenTelemetry | Phase 7 |
@@ -107,8 +108,8 @@
 **先讀**：[design/03](design/03-party.md)（含附錄的業務規則）、[design/01 附錄：欄位範圍](design/01-system-architecture.md#附錄跨模組欄位範圍)、[ADR-01](adr/ADR-DRAFT-01-postgresql-single-source-of-truth.md)。
 
 - [x] 3.1 party schema migration（含排他部分唯一索引、可延遲排除約束；`guild_id` 外鍵留待 5.1）、`platform/idempotency`（中介層 + `db.BeginHook`，回應在 commit 後存入，見 framework/05 §8）；同時補齊 design/03 的 `PartyPolicy` 規則矩陣與離隊／關閉原因對照表。`kernel/jobclass` 與 `crypto` 的 AEAD keyring（含 `PARTY_PASSWORD_KEYS`）依 YAGNI 移到 3.2（2026-12-10 Tian 確認：3.1 沒有呼叫端）
-- [ ] 3.2 建立、詳情、列表（公開與 `mine=true` 兩種模式；`scope=GUILD` 與 `guild_id` 列表留待 5.2）；密碼檢視授權與 `party_password` 限流（design/03 §9）；`PartyPolicy` 表格測試；建立 `kernel/jobclass`（職業 OR 條件比對）與 `platform/crypto` 的 AEAD keyring（隊伍密碼，設定 `PARTY_PASSWORD_KEYS`）
-- [ ] 3.3 申請、審核、取消（受影響隊伍集合的鎖定、並發測試）
+- [x] 3.2 建立、詳情、列表（公開與 `mine=true` 兩種模式）；密碼檢視授權與 `party_password` 限流（先扣、成功退還，design/03 §9）；`PartyPolicy` 表格測試；`platform/crypto` 的 AEAD keyring（隊伍密碼，設定 `PARTY_PASSWORD_KEYS`）。`scope=GUILD` 的建立、檢視與列表整批移到 5.x（2026-12-10 Tian 確認：沒有 guild 模組）；`kernel/jobclass` 移到 3.3（3.2 沒有呼叫端）
+- [ ] 3.3 申請、審核、取消（受影響隊伍集合的鎖定、並發測試）；建立 `kernel/jobclass`（職業 OR 條件比對，供申請時檢查席位相容）
 - [ ] 3.4 直接加入（快速隊伍）、離隊、踢人；席位 CRUD；`PATCH`
 - [ ] 3.5 `PUT` 整包編輯（換格、交換、離隊清理、兩種 409）
 - [ ] 3.6 快速隊伍 visitor 與被踢上限（design/03 §3.1）

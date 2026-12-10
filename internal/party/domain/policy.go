@@ -1,0 +1,47 @@
+// 用途：PartyPolicy——所有「因隊伍種類而異」的規則唯一放在這裡（純函式，不碰 I/O）。
+// 用例與 handler 不得自行判斷 kind／scope／timing。
+
+package domain
+
+// Policy 是一支隊伍的種類組合，規則都由它推導。
+type Policy struct {
+	Kind   Kind
+	Scope  Scope
+	Timing Timing
+}
+
+// GuestsMayParticipate 回報是否開放訪客參與（也是訪客能否建立）：只有公開且即時的隊伍。
+func (p Policy) GuestsMayParticipate() bool {
+	return p.Scope == ScopePublic && p.Timing == TimingImmediate
+}
+
+// SlotConditionsAllowed 回報席位能否設職業、等級與必填條件：只有一般隊伍；快速隊伍的條件會被清除。
+func (p Policy) SlotConditionsAllowed() bool { return p.Kind == KindStandard }
+
+// Exclusive 回報加入是否佔用活動排他：即時隊伍（含快速）一律佔用，預約隊伍不佔用。
+func (p Policy) Exclusive() bool { return p.Timing == TimingImmediate }
+
+// PasswordAndApprovalMayCoexist 回報密碼與審核能否同時開啟：快速隊伍不行。
+func (p Policy) PasswordAndApprovalMayCoexist() bool { return p.Kind != KindQuick }
+
+// InPublicList 回報是否出現在公開列表：公會隊伍只出現在公會列表。
+func (p Policy) InPublicList() bool { return p.Scope == ScopePublic }
+
+// CanManage 回報操作者能否管理隊伍（審核、踢人、改設定、關閉）：隊長；公會隊伍另加公會會長與幹部。
+// 管理員只能強制關閉，不在這裡判斷。
+func (p Policy) CanManage(isLeader, isGuildOfficer bool) bool {
+	return isLeader || (p.Scope == ScopeGuild && isGuildOfficer)
+}
+
+// Supported 回報目前支援的隊伍範圍：只有公開隊伍；公會隊伍需要公會成員資格的檢查，尚未支援，
+// 因此不能建立，詳情與密碼驗證也一律視為不存在。
+func (p Policy) Supported() bool { return p.Scope == ScopePublic }
+
+// SchedulingAllowed 回報能否預約開始時間：快速隊伍一律即時。
+func (p Policy) SchedulingAllowed() bool { return p.Kind != KindQuick }
+
+// OpenRoomChannelPublic 回報遊戲頻道是否對任何檢視者公開：只有快速隊伍的開放房間（沒有密碼也不需審核）；
+// 其他隊伍的頻道只給成員與管理者。
+func (p Policy) OpenRoomChannelPublic(requiresPassword, requiresApproval bool) bool {
+	return p.Kind == KindQuick && !requiresPassword && !requiresApproval
+}

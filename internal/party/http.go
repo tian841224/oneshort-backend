@@ -1,0 +1,240 @@
+// 用途：party 模組的 HTTP 路由、請求綁定與回應轉換（建立、詳情、列表、密碼驗證）。
+// handler 只做綁定、呼叫模組方法與轉換輸出；列舉值在這裡以領域的 Parse* 轉型，業務規則在 domain 與用例。
+
+package party
+
+import (
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+
+	"github.com/tian841224/oneshort-backend/internal/party/domain"
+	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
+	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
+	"github.com/tian841224/oneshort-backend/internal/platform/page"
+	"github.com/tian841224/oneshort-backend/internal/platform/principal"
+)
+
+// Routes 回傳 party 模組的 HTTP 路由，由組裝根掛在 /api/v3 下。
+func (m *Module) Routes() []httpx.Route {
+	return []httpx.Route{
+		{Method: http.MethodGet, Path: "/parties", Access: httpx.AccessPublic, Handler: m.handleListParties},
+		{Method: http.MethodPost, Path: "/parties", Access: httpx.AccessSession, Handler: m.handleCreateParty},
+		{Method: http.MethodGet, Path: "/parties/:partyId", Access: httpx.AccessPublic, Handler: m.handleGetParty},
+		{Method: http.MethodPost, Path: "/parties/:partyId/password-checks", Access: httpx.AccessSession, Handler: m.handleVerifyPassword},
+	}
+}
+
+type partyURI struct {
+	PartyID string `uri:"partyId" binding:"required,uuid"`
+}
+
+type slotRequest struct {
+	JobClassIDs []int16 `json:"job_class_ids"`
+	MinLevel    *int16  `json:"min_level"`
+	MaxLevel    *int16  `json:"max_level"`
+	IsRequired  bool    `json:"is_required"`
+	Note        string  `json:"note"`
+}
+
+type createPartyRequest struct {
+	LeaderCharacterID string        `json:"leader_character_id" binding:"required,uuid"`
+	Kind              string        `json:"kind" binding:"required"`
+	Scope             string        `json:"scope" binding:"required"`
+	Type              string        `json:"type" binding:"required"`
+	TargetRaidID      *string       `json:"target_raid_id" binding:"omitempty,uuid"`
+	TargetMapID       *int32        `json:"target_map_id"`
+	TargetCustomName  *string       `json:"target_custom_name"`
+	Title             string        `json:"title"`
+	Note              string        `json:"note"`
+	Channel           *string       `json:"channel"`
+	ScheduledAt       *time.Time    `json:"scheduled_at"`
+	RequiresPassword  bool          `json:"requires_password"`
+	Password          string        `json:"password"`
+	RequiresApproval  bool          `json:"requires_approval"`
+	AllowUnlinked     *bool         `json:"allow_unlinked"`
+	ShowChannelOnCard bool          `json:"show_channel_on_card"`
+	Slots             []slotRequest `json:"slots"`
+}
+
+type listPartiesQuery struct {
+	Limit      *int    `form:"limit"`
+	Cursor     *string `form:"cursor"`
+	Mine       bool    `form:"mine"`
+	Status     *string `form:"status"`
+	Kind       *string `form:"kind"`
+	Type       *string `form:"type"`
+	TimeScope  *string `form:"time_scope"`
+	Target     *string `form:"target"`
+	JobClassID *int16  `form:"job_class_id"`
+	Level      *int16  `form:"level"`
+}
+
+type verifyPasswordRequest struct {
+	Password string `json:"password" binding:"required"`
+}
+
+// handleCreateParty 處理 POST /parties。
+func (m *Module) handleCreateParty(c *gin.Context) error {
+	var req createPartyRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		return err
+	}
+	in, err := req.toInput()
+	if err != nil {
+		return err
+	}
+	ctx := c.Request.Context()
+	d, err := m.CreateParty(ctx, principal.From(ctx), in)
+	if err != nil {
+		return err
+	}
+	// 帶 Idempotency-Key 的回應會原文存進資料庫 24 小時，建立回應不帶明文密碼；隊長用 GET 詳情查看。
+	d.Password = nil
+	c.JSON(http.StatusCreated, toDetailResponse(d))
+	return nil
+}
+
+func (r createPartyRequest) toInput() (CreateInput, error) {
+	kind, err := domain.ParseKind(r.Kind)
+	if err != nil {
+		return CreateInput{}, err
+	}
+	scope, err := domain.ParseScope(r.Scope)
+	if err != nil {
+		return CreateInput{}, err
+	}
+	typ, err := domain.ParseType(r.Type)
+	if err != nil {
+		return CreateInput{}, err
+	}
+	in := CreateInput{
+		LeaderCharacterID: uuid.MustParse(r.LeaderCharacterID), // binding 已驗證格式
+		Kind:              kind, Scope: scope, Type: typ,
+		TargetMapID: r.TargetMapID, TargetCustomName: r.TargetCustomName,
+		Title: r.Title, Note: r.Note, Channel: r.Channel, ScheduledAt: r.ScheduledAt,
+		RequiresPassword: r.RequiresPassword, Password: r.Password, RequiresApproval: r.RequiresApproval,
+		AllowUnlinked:     r.AllowUnlinked == nil || *r.AllowUnlinked, // 未指定時預設允許
+		ShowChannelOnCard: r.ShowChannelOnCard,
+		Slots:             make([]domain.SlotInput, len(r.Slots)),
+	}
+	if r.TargetRaidID != nil {
+		id := uuid.MustParse(*r.TargetRaidID)
+		in.TargetRaidID = &id
+	}
+	for i, s := range r.Slots {
+		in.Slots[i] = domain.SlotInput{JobClassIDs: s.JobClassIDs, MinLevel: s.MinLevel, MaxLevel: s.MaxLevel, IsRequired: s.IsRequired, Note: s.Note}
+	}
+	return in, nil
+}
+
+// handleGetParty 處理 GET /parties/:partyId。
+func (m *Module) handleGetParty(c *gin.Context) error {
+	var uri partyURI
+	if err := httpx.BindURI(c, &uri); err != nil {
+		return err
+	}
+	ctx := c.Request.Context()
+	d, err := m.GetParty(ctx, principal.From(ctx), uuid.MustParse(uri.PartyID))
+	if err != nil {
+		return err
+	}
+	c.JSON(http.StatusOK, toDetailResponse(d))
+	return nil
+}
+
+// handleListParties 處理 GET /parties。
+func (m *Module) handleListParties(c *gin.Context) error {
+	var q listPartiesQuery
+	if err := httpx.BindQuery(c, &q); err != nil {
+		return err
+	}
+	req, err := page.NewRequest[ListCursor](q.Limit, q.Cursor)
+	if err != nil {
+		return err
+	}
+	f, err := q.toFilter()
+	if err != nil {
+		return err
+	}
+	ctx := c.Request.Context()
+	res, err := m.ListParties(ctx, principal.From(ctx), f, req)
+	if err != nil {
+		return err
+	}
+	items := make([]summaryResponse, len(res.Items))
+	for i, s := range res.Items {
+		items[i] = toSummaryResponse(s)
+	}
+	c.JSON(http.StatusOK, page.Page[summaryResponse]{Items: items, NextCursor: res.NextCursor})
+	return nil
+}
+
+func (q listPartiesQuery) toFilter() (ListFilter, error) {
+	f := ListFilter{Mine: q.Mine, JobClassID: q.JobClassID, Level: q.Level}
+	if q.Status != nil {
+		// 狀態篩選不分大小寫、忽略前後空白。
+		s, err := domain.ParseStatus(strings.ToUpper(strings.TrimSpace(*q.Status)))
+		if err != nil {
+			return ListFilter{}, queryFieldError("status")
+		}
+		f.Status = &s
+	}
+	if q.Kind != nil {
+		k, err := domain.ParseKind(*q.Kind)
+		if err != nil {
+			return ListFilter{}, queryFieldError("kind")
+		}
+		f.Kind = &k
+	}
+	if q.Type != nil {
+		t, err := domain.ParseType(*q.Type)
+		if err != nil {
+			return ListFilter{}, queryFieldError("type")
+		}
+		f.Type = &t
+	}
+	if q.TimeScope != nil {
+		if *q.TimeScope != "now" {
+			return ListFilter{}, queryFieldError("time_scope")
+		}
+		f.NowOnly = true
+	}
+	if q.Target != nil {
+		name := strings.TrimSpace(*q.Target)
+		f.TargetName = &name
+	}
+	return f, nil
+}
+
+// queryFieldError 回報 query 參數的值不合法（query 參數錯誤統一回 REQUEST_VALIDATION_FAILED）。
+func queryFieldError(field string) error {
+	return apperr.ErrValidation.WithFields(apperr.FieldError{
+		Field: field, Code: apperr.CodeRequestValidationFailed, Message: "篩選值不正確",
+	})
+}
+
+// handleVerifyPassword 處理 POST /parties/:partyId/password-checks。
+func (m *Module) handleVerifyPassword(c *gin.Context) error {
+	var uri partyURI
+	if err := httpx.BindURI(c, &uri); err != nil {
+		return err
+	}
+	var req verifyPasswordRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		return err
+	}
+	ctx := c.Request.Context()
+	if err := m.VerifyPassword(ctx, principal.From(ctx), VerifyPasswordInput{
+		PartyID:  uuid.MustParse(uri.PartyID),
+		Password: req.Password,
+		ClientIP: httpx.ClientKey(httpx.ClientIP(c.Request, m.proxyHops)),
+	}); err != nil {
+		return err
+	}
+	c.Status(http.StatusNoContent)
+	return nil
+}

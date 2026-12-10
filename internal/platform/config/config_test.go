@@ -16,12 +16,17 @@ const localDBURL = "postgres://oneshort:s3cret@localhost:54329/oneshort?sslmode=
 
 const localRedisURL = "redis://:r3dispass@localhost:6379/0"
 
+// testPartyPasswordKeys 是一把 32 位元組全為 'a' 的測試用金鑰。
+const testPartyPasswordKeys = "k1:YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE="
+
 // setEnv 先清空相關環境變數，再設定這次測試要用的值（測試結束自動還原）。
 func setEnv(t *testing.T, kv map[string]string) {
 	t.Helper()
-	for _, k := range []string{"APP_ENV", "DB_URL", "REDIS_URL", "PIN_PEPPER", "DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET", "METRICS_BEARER_TOKEN"} {
+	for _, k := range []string{"APP_ENV", "DB_URL", "REDIS_URL", "PIN_PEPPER", "PARTY_PASSWORD_KEYS", "DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET", "METRICS_BEARER_TOKEN"} {
 		t.Setenv(k, "")
 	}
+	// 多數測試不關心隊伍密碼金鑰，先放一組合法的預設值；要測缺少或錯誤時在 kv 明確覆蓋。
+	t.Setenv("PARTY_PASSWORD_KEYS", testPartyPasswordKeys)
 	for k, v := range kv {
 		t.Setenv(k, v)
 	}
@@ -379,5 +384,49 @@ func TestSeedConfig_LogValueRedactsSecrets(t *testing.T) {
 	for _, out := range []string{c.LogValue().String(), c.String(), fmt.Sprintf("%v %+v %#v", c, c, c)} {
 		require.NotContains(t, out, "s3cret")
 		require.NotContains(t, out, "seed-pepper-secret")
+	}
+}
+
+func TestLoad_RequiresValidPartyPasswordKeys(t *testing.T) {
+	base := map[string]string{
+		"APP_ENV":               "local",
+		"DB_URL":                localDBURL,
+		"REDIS_URL":             localRedisURL,
+		"PIN_PEPPER":            "pepper",
+		"DISCORD_CLIENT_ID":     "discord-client-id",
+		"DISCORD_CLIENT_SECRET": "discord-client-secret",
+	}
+	for name, value := range map[string]string{"missing": "", "malformed": "not-a-keyring-secret-value"} {
+		t.Run(name, func(t *testing.T) {
+			kv := map[string]string{"PARTY_PASSWORD_KEYS": value}
+			for k, v := range base {
+				kv[k] = v
+			}
+			setEnv(t, kv)
+
+			_, err := config.Load()
+
+			require.ErrorContains(t, err, "PARTY_PASSWORD_KEYS")
+			if value != "" {
+				require.NotContains(t, err.Error(), value)
+			}
+		})
+	}
+}
+
+func TestConfig_LogValueDoesNotExposePartyPasswordKeys(t *testing.T) {
+	setEnv(t, map[string]string{
+		"APP_ENV":               "local",
+		"DB_URL":                localDBURL,
+		"REDIS_URL":             localRedisURL,
+		"PIN_PEPPER":            "pepper",
+		"DISCORD_CLIENT_ID":     "discord-client-id",
+		"DISCORD_CLIENT_SECRET": "discord-client-secret",
+	})
+	c, err := config.Load()
+	require.NoError(t, err)
+
+	for _, out := range []string{c.LogValue().String(), c.String(), fmt.Sprintf("%v %+v %#v", c, c, c)} {
+		require.NotContains(t, out, "YWFhYWFh")
 	}
 }

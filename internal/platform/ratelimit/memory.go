@@ -50,6 +50,23 @@ func (m *memory) allow(now int64, keys []string, rules []Rule) time.Duration {
 	return 0
 }
 
+// refund 把每個 key 的 tat 往回推一個間隔；推回後已經不晚於現在就直接刪除紀錄（等於額度全滿）。
+func (m *memory) refund(now int64, keys []string, rules []Rule) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i, k := range keys {
+		tat, ok := m.tats[k]
+		if !ok {
+			continue
+		}
+		if back := tat - rules[i].interval().Milliseconds(); back > now {
+			m.tats[k] = back
+		} else {
+			delete(m.tats, k)
+		}
+	}
+}
+
 // sweep 每隔 memorySweepInterval 刪掉 tat 已經過去的紀錄；force 為 true 時立即掃描。
 func (m *memory) sweep(now int64, force bool) {
 	if !force && now-m.lastSweep < memorySweepInterval.Milliseconds() {

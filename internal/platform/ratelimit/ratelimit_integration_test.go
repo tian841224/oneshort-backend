@@ -101,3 +101,38 @@ func TestRedis_FlushOnlyResetsQuota(t *testing.T) {
 	allowed, _ = allowN(t, l, ratelimit.Login, sub, 6)
 	require.Equal(t, 5, allowed)
 }
+
+func TestRedis_RefundMatchesMemoryImplementation(t *testing.T) {
+	rdb := testkit.NewRedis(t)
+	clk := testkit.NewClock()
+	var c counters
+	viaRedis := ratelimit.New(rdb, clk, quiet, c.hooks())
+	inMemory := ratelimit.New(nil, clk, quiet, ratelimit.Hooks{})
+	sub := subject()
+
+	// 先用掉 4 次，退還 1 次、再退還超過消耗的次數，兩邊每一步結果都要相同，且額度上限仍是 5 次。
+	for range 4 {
+		got, err := viaRedis.Allow(t.Context(), ratelimit.PartyPassword, sub)
+		require.NoError(t, err)
+		want, err := inMemory.Allow(t.Context(), ratelimit.PartyPassword, sub)
+		require.NoError(t, err)
+		require.Equal(t, want, got)
+	}
+	for range 6 {
+		require.NoError(t, viaRedis.Refund(t.Context(), ratelimit.PartyPassword, sub))
+		require.NoError(t, inMemory.Refund(t.Context(), ratelimit.PartyPassword, sub))
+	}
+	allowed := 0
+	for range 7 {
+		got, err := viaRedis.Allow(t.Context(), ratelimit.PartyPassword, sub)
+		require.NoError(t, err)
+		want, err := inMemory.Allow(t.Context(), ratelimit.PartyPassword, sub)
+		require.NoError(t, err)
+		require.Equal(t, want, got)
+		if got.Allowed {
+			allowed++
+		}
+	}
+	require.Equal(t, 5, allowed)
+	require.Zero(t, c.fallback)
+}
