@@ -101,7 +101,7 @@ func (m *Module) CreateParty(ctx context.Context, p principal.Principal, in Crea
 		if fresh.IsGuest() && !agg.Policy().GuestsMayParticipate() {
 			return ErrGuestNotAllowed
 		}
-		return m.insertNewParty(ctx, tx, snap, ciphertext)
+		return m.insertNewParty(ctx, tx, snap, agg.Policy(), ciphertext)
 	})
 	if err != nil {
 		return Detail{}, err
@@ -110,7 +110,7 @@ func (m *Module) CreateParty(ctx context.Context, p principal.Principal, in Crea
 }
 
 // insertNewParty 寫入隊伍、席位、隊長成員，並在同一交易內登記公開列表失效事件。
-func (m *Module) insertNewParty(ctx context.Context, tx db.Tx, s domain.Snapshot, ciphertext []byte) error {
+func (m *Module) insertNewParty(ctx context.Context, tx db.Tx, s domain.Snapshot, policy domain.Policy, ciphertext []byte) error {
 	q := sqlcgen.New(tx)
 	if err := q.InsertParty(ctx, sqlcgen.InsertPartyParams{
 		ID: s.ID, Kind: string(s.Kind), Scope: string(s.Scope), Timing: string(s.Timing),
@@ -141,7 +141,7 @@ func (m *Module) insertNewParty(ctx context.Context, tx db.Tx, s domain.Snapshot
 		}
 		return fmt.Errorf("party.CreateParty: 寫入隊長成員失敗: %w", err)
 	}
-	return m.publishListChanged(ctx, tx, s.Scope, s.ID, s.Revision)
+	return m.publishListChanged(ctx, tx, policy, s.ID, s.Revision)
 }
 
 // mapTargetViolation 把目標外鍵違反（清單目標或地圖在檢查之後被刪除）轉成欄位錯誤，其餘原樣包裝。
@@ -154,9 +154,9 @@ func mapTargetViolation(err error, op string) error {
 	return fmt.Errorf("%s: %w", op, err)
 }
 
-// publishListChanged 為公開隊伍登記 parties.changed（列表失效）；公會隊伍不在公開列表，不送。
-func (m *Module) publishListChanged(ctx context.Context, tx db.Tx, scope domain.Scope, id uuid.UUID, revision int64) error {
-	if scope != domain.ScopePublic {
+// publishListChanged 為出現在公開列表的隊伍登記 parties.changed（列表失效）；是否出現在公開列表由 PartyPolicy 決定。
+func (m *Module) publishListChanged(ctx context.Context, tx db.Tx, policy domain.Policy, id uuid.UUID, revision int64) error {
+	if !policy.InPublicList() {
 		return nil
 	}
 	return m.outbox.Enqueue(ctx, tx, realtime.ToRoom(realtime.RoomPartiesPublic, events.TypePartiesChanged,
