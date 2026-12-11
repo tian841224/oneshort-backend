@@ -20,6 +20,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const (
@@ -65,7 +66,7 @@ const systemPrompt = `你是這個 repo 的程式修正 agent。使用者訊息�
   sqlcgen 產生碼目錄寫入會被拒絕，發現落在這些檔案時不要處理。
 - 程式碼註解與錯誤訊息使用台灣繁體中文。
 - 有修改檔案時，全部完成後的最後一則回答只輸出 commit 訊息，不要有其他文字，也不要用程式碼圍欄包起來。格式：
-  第一行 <類型>(<模組>): <標題>，類型從 feat、fix、modify、refactor、perf、docs、test、style、build、ci、chore、revert 選一個，
+  第一行 <類型>(<模組>): <標題>，類型從 feat、fix、refactor、docs、test、chore 選一個，
   模組用這次修改所屬的功能模組名稱（例如 party），標題一行說明修改帶來的行為變化、結尾不加句號；
   空一行後，每點用「- 」開頭、一句話寫出相對於修改前的一項改動，修正錯誤時寫出成因與修正方式；
   不寫測試或審查過程，不逐項列函式或檔案，不加 Co-Authored-By、Generated with 等署名行，不寫 @ 提及與 # 加數字的 issue 或 PR 參照。使用台灣繁體中文，識別字保留原文。
@@ -233,11 +234,18 @@ func run(ctx context.Context, url, apiKey string, in fixInput) (result, error) {
 }
 
 var (
-	commitTitlePattern = regexp.MustCompile(`^(feat|fix|modify|refactor|perf|docs|test|style|build|ci|chore|revert)(\([^()\s]+\))?: \S`)
+	commitTitlePattern = regexp.MustCompile(`^(feat|fix|refactor|docs|test|chore)(\([^()\s]+\))?: \S`)
 	// 提及與參照在合併後會通知使用者或關聯 issue；字母數字或點後面的 @（例如信箱）不算提及
 	commitMentionPattern = regexp.MustCompile(`(^|[^A-Za-z0-9_.])@[A-Za-z0-9]`)
 	commitIssuePattern   = regexp.MustCompile(`#\d`)
+	// GitHub 看到這些指令會略過 workflow，推上去的修正不會再跑 CI 與審查
+	commitSkipPattern    = regexp.MustCompile(`(?i)\[(skip ci|ci skip|no ci|skip actions|actions skip)\]|skip-checks:\s*true`)
 	commitTrailerPattern = regexp.MustCompile(`(?im)^\s*(co-authored-by|signed-off-by|claude-session)\s*:|^\s*generated with`)
+)
+
+const (
+	maxCommitTitleRunes   = 100
+	maxCommitMessageBytes = 4000
 )
 
 // validateCommitMessage 檢查 commit 訊息是否符合專案的 git-commit 規範：
@@ -255,11 +263,18 @@ func validateCommitMessage(msg string) error {
 		return errors.New("不能包含 @ 提及")
 	case commitIssuePattern.MatchString(msg):
 		return errors.New("不能包含 # 加數字的 issue 或 PR 參照")
+	case commitSkipPattern.MatchString(msg):
+		return errors.New("不能包含 [skip ci] 等會讓 GitHub 略過 workflow 的指令")
+	case len(msg) > maxCommitMessageBytes:
+		return fmt.Errorf("訊息過長，上限 %d 位元組", maxCommitMessageBytes)
 	}
 	lines := strings.Split(msg, "\n")
 	title := strings.TrimRight(lines[0], " \t\r")
 	if !commitTitlePattern.MatchString(title) {
 		return errors.New("標題要寫成「類型(模組): 標題」，類型必須是規範列出的其中一個")
+	}
+	if utf8.RuneCountInString(title) > maxCommitTitleRunes {
+		return fmt.Errorf("標題過長，上限 %d 個字", maxCommitTitleRunes)
 	}
 	if strings.HasSuffix(title, ".") || strings.HasSuffix(title, "。") {
 		return errors.New("標題結尾不加句號")

@@ -514,6 +514,13 @@ func TestValidateCommitMessage(t *testing.T) {
 		{"標題引用 issue", "fix(party): 修正 #45 的檢查\n\n- 修正缺少的檢查", "#"},
 		{"信箱不算提及", "fix(party): 修正檢查\n\n- 寄件人改用 noreply@example.com", ""},
 		{"含程式碼圍欄", "```\n" + validMessage + "\n```", "圍欄"},
+		{"modify 不在 AGENTS.md 的類型清單", "modify(party): 調整檢查\n\n- 調整缺少的檢查", "標題"},
+		{"perf 不在 AGENTS.md 的類型清單", "perf(party): 加快檢查\n\n- 加快缺少的檢查", "標題"},
+		{"標題含 skip ci 指令", "fix(party): 修正檢查 [skip ci]\n\n- 修正缺少的檢查", "skip"},
+		{"內文含 ci skip 指令", "fix(party): 修正檢查\n\n- 修正缺少的檢查 [CI Skip]", "skip"},
+		{"內文含 skip-checks 指令", "fix(party): 修正檢查\n\n- 修正缺少的檢查\n- skip-checks: true", "skip"},
+		{"標題過長", "fix(party): " + strings.Repeat("長", maxCommitTitleRunes) + "\n\n- 修正缺少的檢查", "標題過長"},
+		{"訊息過長", validMessage + strings.Repeat("\n- 補充", maxCommitMessageBytes), "訊息過長"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
