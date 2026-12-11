@@ -1,6 +1,6 @@
 # 用途：設定 GitHub Dependabot 自動幫我們更新相依套件。
 # 每週一次檢查下面四類東西有沒有新版本，有的話自動開 PR 到 develop：
-#   1. Go 套件（根目錄與 tools/ 的 go.mod）
+#   1. Go 套件（根目錄的 go.mod）
 #   2. GitHub Actions（.github/workflows 裡用到的 action 版本）
 #   3. Dockerfile 的基底映像（deploy/Dockerfile）
 #   4. docker compose 用到的映像（deploy/compose*.yaml）

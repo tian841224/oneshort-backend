@@ -2,7 +2,7 @@
 // （列目錄、讀檔、搜尋、寫檔）操作 PR 目錄，沒有 shell、沒有網路、不能刪檔；寫檔只限允許的目錄，
 // 且不能弱化測試。驗證（gofmt、build、vet、test、archcheck）與推送由 workflow 在沒有金鑰的步驟執行。
 //
-//	go run ./scripts/claudefix <PR 目錄> <審查報告檔> <變更清單輸出檔>
+//	go run ./scripts/claudefix <PR 目錄> <審查報告檔> <變更清單輸出檔> <commit 訊息輸出檔>
 package main
 
 import (
@@ -30,6 +30,8 @@ const (
 	// maxTurns 是模型回合數上限，超過視為失敗。
 	maxTurns  = 25
 	maxTokens = 16_000
+	// maxMessageRewrites 是 commit 訊息格式不符時，最多請模型重寫的次數，超過就視為失敗。
+	maxMessageRewrites = 2
 	// maxFileBytes 是單一檔案可讀寫的大小上限。
 	maxFileBytes = 200_000
 	// maxWrittenFiles 與 maxTotalWritten 限制單次修正可寫入的檔案數與總大小。
@@ -61,7 +63,12 @@ const systemPrompt = `你是這個 repo 的程式修正 agent。使用者訊息�
 - 只能寫入 internal/、db/、docs/、cmd/ 底下的檔案；其他位置（.github、.claude、AGENTS.md、scripts、go.mod 等）以及
   sqlcgen 產生碼目錄寫入會被拒絕，發現落在這些檔案時不要處理。
 - 程式碼註解與錯誤訊息使用台灣繁體中文。
-- 全部完成後，用一小段話說明改了什麼；沒有能修的內容就直接說明原因。`
+- 有修改檔案時，全部完成後的最後一則回答只輸出 commit 訊息，不要有其他文字，也不要用程式碼圍欄包起來。格式：
+  第一行 <類型>(<模組>): <標題>，類型從 feat、fix、modify、refactor、perf、docs、test、style、build、ci、chore、revert 選一個，
+  模組用這次修改所屬的功能模組名稱（例如 party），標題一行說明修改帶來的行為變化、結尾不加句號；
+  空一行後，每點用「- 」開頭、一句話寫出相對於修改前的一項改動，修正錯誤時寫出成因與修正方式；
+  不寫測試或審查過程，不逐項列函式或檔案，不加 Co-Authored-By、Generated with 等署名行，不寫 @ 提及與 # 加數字的 issue 或 PR 參照。使用台灣繁體中文，識別字保留原文。
+- 沒有能修的內容時，直接說明原因，不需要 commit 訊息。`
 
 type message struct {
 	Role    string `json:"role"`
@@ -106,10 +113,11 @@ type fixInput struct {
 	ReportPath string // 最新的審查報告
 }
 
-// result 是一次修正的結果：實際改動的檔案（依第一次寫入的順序）與模型的說明。
+// result 是一次修正的結果：實際改動的檔案（依第一次寫入的順序）與 commit 訊息。
+// 沒有改動任何檔案時 Message 是空的。
 type result struct {
 	Changed []string
-	Summary string
+	Message string
 }
 
 func main() {
@@ -120,8 +128,8 @@ func main() {
 }
 
 func cli(args []string) error {
-	if len(args) != 3 {
-		return errors.New("用法：claudefix <PR 目錄> <審查報告檔> <變更清單輸出檔>")
+	if len(args) != 4 {
+		return errors.New("用法：claudefix <PR 目錄> <審查報告檔> <變更清單輸出檔> <commit 訊息輸出檔>")
 	}
 	apiKey := os.Getenv("ANTHROPIC_API_KEY")
 	if apiKey == "" {
@@ -136,7 +144,10 @@ func cli(args []string) error {
 	if err := os.WriteFile(args[2], []byte(strings.Join(res.Changed, "\n")+"\n"), 0o600); err != nil {
 		return fmt.Errorf("寫入變更清單：%w", err)
 	}
-	_, _ = fmt.Println(res.Summary)
+	if err := os.WriteFile(args[3], []byte(res.Message), 0o600); err != nil {
+		return fmt.Errorf("寫入 commit 訊息：%w", err)
+	}
+	_, _ = fmt.Println(res.Message)
 	return nil
 }
 
@@ -154,8 +165,8 @@ func run(ctx context.Context, url, apiKey string, in fixInput) (result, error) {
 		return result{}, err
 	}
 	messages := []message{{Role: "user", Content: "<report>\n" + string(report) + "\n</report>\n\n請修正報告中 status 為 open 的 Critical、High、Medium 發現。"}}
-	summary := ""
 
+	rewrites := 0
 	for turn := 0; turn < maxTurns; turn++ {
 		resp, err := call(ctx, url, apiKey, messages)
 		if err != nil {
@@ -178,11 +189,24 @@ func run(ctx context.Context, url, apiKey string, in fixInput) (result, error) {
 				uses = append(uses, blk)
 			}
 		}
-		if text.Len() > 0 {
-			summary = strings.TrimSpace(text.String())
-		}
 		if resp.StopReason != "tool_use" || len(uses) == 0 {
-			return result{Changed: b.changedFiles(), Summary: summary}, nil
+			changed := b.changedFiles()
+			if len(changed) == 0 {
+				return result{}, nil
+			}
+			commitMsg := strings.TrimSpace(text.String())
+			msgErr := validateCommitMessage(commitMsg)
+			if msgErr == nil {
+				return result{Changed: changed, Message: commitMsg}, nil
+			}
+			// 訊息格式不符時請模型重寫，不丟掉已經完成的修正；重寫次數有上限
+			if rewrites >= maxMessageRewrites {
+				return result{}, fmt.Errorf("commit 訊息重寫 %d 次仍不符規範：%w", rewrites, msgErr)
+			}
+			rewrites++
+			messages = append(messages, message{Role: "assistant", Content: resp.Content},
+				message{Role: "user", Content: "commit 訊息格式不符：" + msgErr.Error() + "。請只輸出符合格式的 commit 訊息。"})
+			continue
 		}
 		results := make([]map[string]any, 0, len(uses))
 		for _, use := range uses {
@@ -197,6 +221,61 @@ func run(ctx context.Context, url, apiKey string, in fixInput) (result, error) {
 		messages = append(messages, message{Role: "assistant", Content: resp.Content}, message{Role: "user", Content: results})
 	}
 	return result{}, fmt.Errorf("超過 %d 個回合仍未完成", maxTurns)
+}
+
+var (
+	commitTitlePattern = regexp.MustCompile(`^(feat|fix|modify|refactor|perf|docs|test|style|build|ci|chore|revert)(\([^()\s]+\))?: \S`)
+	// 提及與參照在合併後會通知使用者或關聯 issue；字母數字或點後面的 @（例如信箱）不算提及
+	commitMentionPattern = regexp.MustCompile(`(^|[^A-Za-z0-9_.])@[A-Za-z0-9]`)
+	commitIssuePattern   = regexp.MustCompile(`#\d`)
+	commitTrailerPattern = regexp.MustCompile(`(?im)^\s*(co-authored-by|signed-off-by|claude-session)\s*:|^\s*generated with`)
+)
+
+// validateCommitMessage 檢查 commit 訊息是否符合專案的 git-commit 規範：
+// 第一行是「類型(模組): 標題」且不以句號結尾，空一行後是以「- 」開頭的條列，沒有署名行與程式碼圍欄。
+func validateCommitMessage(msg string) error {
+	msg = strings.TrimSpace(msg)
+	switch {
+	case msg == "":
+		return errors.New("訊息是空的")
+	case strings.Contains(msg, "```"):
+		return errors.New("不能包含程式碼圍欄")
+	case commitTrailerPattern.MatchString(msg):
+		return errors.New("不能包含 Co-Authored-By、Generated with 等署名行")
+	case commitMentionPattern.MatchString(msg):
+		return errors.New("不能包含 @ 提及")
+	case commitIssuePattern.MatchString(msg):
+		return errors.New("不能包含 # 加數字的 issue 或 PR 參照")
+	}
+	lines := strings.Split(msg, "\n")
+	title := strings.TrimRight(lines[0], " \t\r")
+	if !commitTitlePattern.MatchString(title) {
+		return errors.New("標題要寫成「類型(模組): 標題」，類型必須是規範列出的其中一個")
+	}
+	if strings.HasSuffix(title, ".") || strings.HasSuffix(title, "。") {
+		return errors.New("標題結尾不加句號")
+	}
+	if len(lines) < 2 {
+		return errors.New("缺少內文，至少要有一點條列")
+	}
+	if strings.TrimSpace(lines[1]) != "" {
+		return errors.New("標題與內文之間要空一行")
+	}
+	bullets := 0
+	for _, line := range lines[2:] {
+		line = strings.TrimRight(line, " \t\r")
+		if line == "" {
+			continue
+		}
+		if !strings.HasPrefix(line, "- ") {
+			return fmt.Errorf("內文每點都要以「- 」開頭（條列）：%q", line)
+		}
+		bullets++
+	}
+	if bullets == 0 {
+		return errors.New("缺少內文，至少要有一點條列")
+	}
+	return nil
 }
 
 func call(ctx context.Context, url, apiKey string, messages []message) (response, error) {

@@ -1,4 +1,4 @@
-# 用途：目標分支為 develop、demo、master、main 的 PR 開啟、重新開啟與每次推送時，把變更送給 Claude API 審查並在 PR 留言。
+# 用途：目標分支為 develop、demo、master 的 PR 開啟、重新開啟與每次推送時，把變更送給 Claude API 審查並在 PR 留言。
 # 第一次是 V1；之後的推送是 V2+：只把 github-actions[bot] 留下的上一版報告交給模型驗證與追蹤，其他人的留言一律不讀。
 # 同一個 PR 有新的推送時取消進行中的審查，只審最新的 commit。審查本身不是合併必過檢查。
 # 擁有者開的 PR：每次推送先停用 auto-merge；審查報告對目前的 head commit 回報 pass 後才啟用 auto-merge，
@@ -10,7 +10,7 @@ name: Claude PR Review
 on:
   pull_request:
     types: [opened, reopened, synchronize]
-    branches: [develop, demo, master, main]
+    branches: [develop, demo, master]
 
 concurrency:
   group: claude-pr-review-${{ github.event.pull_request.number }}
@@ -151,19 +151,29 @@ jobs:
 
   # 審查通過才啟用 auto-merge；有 needs-human 標籤時不啟用。
   # --match-head-commit 讓 GitHub 在 head 已經改變時拒絕，避免讀取 head 之後的新推送被一併合併。
+  # 用 GitHub App token 啟用：用預設 GITHUB_TOKEN 啟用的 auto-merge 由它合併，合併產生的事件不會啟動其他 workflow，
+  # develop 上就不會跑 CI 與 CodeQL，PR 的 closed 事件也不會觸發刪除分支。
   automerge:
     name: 通過後啟用 auto-merge
     needs: verdict
     if: needs.verdict.outputs.verdict == 'pass'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions:
-      contents: write
-      pull-requests: write
+    # 全部用 App token 操作，GITHUB_TOKEN 不需要任何權限
+    permissions: {}
     steps:
+      - name: 取得 GitHub App token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.AUTOFIX_APP_ID }}
+          private-key: ${{ secrets.AUTOFIX_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
       - name: 啟用 auto-merge
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_COMMIT: ${{ needs.verdict.outputs.head }}
         run: |
@@ -227,7 +237,7 @@ jobs:
         working-directory: base
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        run: go run ./scripts/claudefix "$GITHUB_WORKSPACE/pr" "$RUNNER_TEMP/report.md" "$RUNNER_TEMP/changed.txt"
+        run: go run ./scripts/claudefix "$GITHUB_WORKSPACE/pr" "$RUNNER_TEMP/report.md" "$RUNNER_TEMP/changed.txt" "$RUNNER_TEMP/commit-message.txt"
 
       - name: 產生 patch
         id: patch
@@ -247,7 +257,9 @@ jobs:
         if: steps.patch.outputs.changed == 'true'
         with:
           name: autofix-patch
-          path: ${{ runner.temp }}/autofix.patch
+          path: |
+            ${{ runner.temp }}/autofix.patch
+            ${{ runner.temp }}/commit-message.txt
           retention-days: 1
 
   # 這個 job 會執行 PR 的程式碼（build、測試），所以不能拿到任何機密：不引用 secrets，檢出時不保留憑證。
@@ -317,13 +329,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           APP_TOKEN: ${{ steps.app.outputs.token }}
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
-          HEAD_COMMIT: ${{ needs.verdict.outputs.head }}
         run: |
           git apply --index "$RUNNER_TEMP/autofix.patch"
           uid=$(gh api "users/oneshort-autofix%5Bbot%5D" --jq .id)
           git config user.name "oneshort-autofix[bot]"
           git config user.email "${uid}+oneshort-autofix[bot]@users.noreply.github.com"
-          git commit -q -m "fix(auto): 修正審查意見（由 Claude 自動修正）" -m "對應審查報告的 commit：$HEAD_COMMIT"
+          # 訊息由 claudefix 依 git-commit 規範產生並驗證過；自動修正的 commit 只靠作者 oneshort-autofix[bot] 辨識
+          git commit -q -F "$RUNNER_TEMP/commit-message.txt"
           auth=$(printf 'x-access-token:%s' "$APP_TOKEN" | base64 -w0)
           echo "::add-mask::$auth"
           git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" push origin "HEAD:refs/heads/$HEAD_REF"

@@ -104,9 +104,8 @@ CI 用 PostgreSQL service container（port 54329）提供 `ONESHORT_TEST_POSTGRE
 
 1. `make check-generated`：以相同版本的 sqlc 在空白暫存目錄產生，逐檔比較工作目錄中的 `sqlcgen` 路徑與內容，涵蓋缺少、修改與多餘檔案；檢查不改動工作目錄，不受非產生碼的未提交修改或 staging 狀態影響。
 2. `golangci-lint`（v2.15.0）＋ `go run ./scripts/archcheck`。
-3. `go test ./...`（單元，不需要資料庫）。
-4. `go test -race -tags integration ./...`（整合，GitHub Actions 以 service container 提供 PostgreSQL；含 migration 往返 `up → down → up`）。
-5. `go build ./cmd/oneshort` ＋ Docker image 建置。
+3. `go test -race -tags integration ./...`（涵蓋沒有 build tag 的單元測試與整合測試；GitHub Actions 以 service container 提供 PostgreSQL；含 migration 往返 `up → down → up`）。
+4. Docker image 建置（`image` job；同時驗證 `./cmd/oneshort` 能編譯）。
 
 本機用 `make check` 執行產生碼檢查、lint／archcheck、單元與整合測試。需要更新產生碼時執行 `make generate`：先在空白暫存目錄完整產生成功，再同步限定的 `sqlcgen` 目錄，包含移除已不再產生的檔案；產生失敗不改動既有產生碼。編譯與 Docker image 建置另外由 CI 執行。
 

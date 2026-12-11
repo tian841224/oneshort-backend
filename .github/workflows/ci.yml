@@ -1,8 +1,8 @@
 # 用途：主要的 CI（持續整合）流程。每次開 PR、或推送到 develop／master 時，
 # GitHub 會自動執行這裡的檢查，全部通過 PR 才能合併。包含四個工作：
-#   checks    ：產生碼是否最新、程式 lint、架構檢查、單元測試、
-#               整合測試（真的 PostgreSQL 與 Redis）、編譯、已知漏洞掃描（govulncheck）
-#   image     ：建置 Docker 映像，再用 Trivy 掃描映像與部署設定的弱點
+#   checks    ：產生碼是否最新、程式 lint、架構檢查、
+#               單元與整合測試（真的 PostgreSQL 與 Redis）、已知漏洞掃描（govulncheck）
+#   image     ：建置 Docker 映像（同時驗證 cmd/oneshort 能編譯），再用 Trivy 掃描映像與部署設定的弱點
 #   secrets   ：用 gitleaks 檢查這次的 commit 有沒有不小心提交密碼或金鑰
 #   workflows ：檢查 .github/workflows 本身的寫法與資安問題（actionlint、zizmor）
 # 什麼時候會用到：自動執行；本機想先跑一次相同的檢查用 `make check`。
@@ -84,14 +84,9 @@ jobs:
       - name: 3b. Architecture check
         run: go run ./scripts/archcheck
 
-      - name: 4. Unit tests
-        run: go test ./...
-
-      - name: 5. Integration tests (race detector, real PostgreSQL and Redis; includes migration up → down → up)
+      # 不加 build tag 的單元測試也會一併執行，所以不另外跑 `go test ./...`
+      - name: 4. Unit and integration tests (race detector, real PostgreSQL and Redis; includes migration up → down → up)
         run: go test -race -tags integration ./...
-
-      - name: 6. Build binary
-        run: go build -o bin/oneshort ./cmd/oneshort
 
       - name: 8. govulncheck (vulnerabilities reachable from our code)
         run: go run "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}" ./...

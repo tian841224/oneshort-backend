@@ -128,7 +128,7 @@ make run               # 本機跑 oneshort all（需先 make migrate；0.4 起�
 ## 9. Git
 
 - Conventional Commits（semantic-release 依此決定版本）：`feat`、`fix`、`refactor`、`docs`、`test`、`chore`；scope 用模組名，例如 `feat(party): 新增鎖順序說明`。type 與 scope 用英文，描述與內文用台灣繁體中文。破壞性變更在內文寫 `BREAKING CHANGE:`。
-- commit 作者與 committer 一律是 `Tian <jacky841224j@gmail.com>`；commit 訊息不加 `Co-Authored-By: Claude`、`Claude-Session:` 等 AI 署名行。例外（自動修正機制啟用後適用，目前 ADR-DRAFT-18 仍是草稿、尚未實作）：CI 的自動修正（[ADR-DRAFT-18](docs/adr/ADR-DRAFT-18-ci-auto-fix-and-merge.md)）以 GitHub App 身分推送，訊息以 `fix(auto): ` 開頭並註明「由 Claude 自動修正」與對應的審查報告 commit。
+- commit 作者與 committer 一律是 `Tian <jacky841224j@gmail.com>`；commit 訊息不加 `Co-Authored-By: Claude`、`Claude-Session:` 等 AI 署名行。例外（自動修正機制啟用後適用，目前 ADR-DRAFT-18 仍是草稿、尚未實作）：CI 的自動修正（[ADR-DRAFT-18](docs/adr/ADR-DRAFT-18-ci-auto-fix-and-merge.md)）以 GitHub App 身分推送，訊息一樣照 git-commit 規範（`類型(模組): 標題` 加條列），由 `scripts/claudefix` 產生並驗證，不加 `fix(auto)` 前綴與 AI 標記，只靠作者 `oneshort-autofix[bot]` 辨識。
 - PR 標題比照 commit 格式（例如 `docs(party): 新增鎖順序說明`），PR 內文用台灣繁體中文並照 [PR 範本](.github/pull_request_template.md)；不加「Generated with Claude Code」、Claude Code session 連結或其他 AI 產生標記。
 - 功能、修復、發版以 `develop` 為基底；hotfix 以 `master` 為基底。`demo` 分支只用來部署 Demo：以 `develop` → `demo` 的 PR 更新，不直接在上面開發（[framework/10 §2.5](docs/framework/10-deployment-environments.md#25-部署流程demo-分支--demo-環境)）。
 - 一個 roadmap 項目 = 一個分支 = 一個 PR；產生碼與來源放在同一個 commit。
