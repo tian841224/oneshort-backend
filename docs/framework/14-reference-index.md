@@ -70,10 +70,15 @@
 | 排隊私密事件撤銷與恢復期間訊息接收 | `internal/platform/realtime/delivery_test.go`、`resync_test.go`、`resync_integration_test.go` | 真 WebSocket 驗證撤銷、取消及重新訂閱不能送出舊事件；受控 resolver 與真 Redis 驗證恢復期間仍能接收事件及 session 撤銷 |
 | 以約束表達的聚合不變量與約束測試（3.1） | `db/migrations/20261210090000_party.sql`、`party_integration_test.go` | 一格一人的可延遲 `EXCLUDE USING btree`、部分唯一索引（活動排他、一位隊長、同隊同角色）、複合外鍵 `ON DELETE SET NULL (欄位)`；逐條約束表格測試，並檢查每個連帶刪除的外鍵都有索引 |
 | 冪等鍵（`Idempotency-Key`）（3.1） | `internal/platform/idempotency/`、`internal/platform/httpx/idempotency.go`、`db/migrations/20261210070000_platform_idempotency.sql`、`internal/app/idempotency_integration_test.go` | `BeginHook` 在業務交易內登記鍵（唯一鍵保證最多執行一次），commit 後由中介層補寫回應並重放；用 `db.AfterCommit` 判斷交易是否 commit；中介層以假 store 單元測試、完整流程以真資料庫與並發請求驗證 |
+| 有不變量的聚合（不匯出欄位、`New` 驗證並建構、`Snapshot` 深層複本）與 PartyPolicy 表格測試（3.2） | `internal/party/domain/party.go`、`policy.go`、`party_test.go`、`policy_test.go` | 狀態由席位佔用推導，欄位不匯出；規則表（design/03 §1.3）直接寫成測試的預期值；`Rehydrate` 與狀態轉換方法隨 3.3 起第一個需要的用例加入 |
+| 帶 `db.Tx` 的跨模組 `Lock…`（鎖帳號與名下角色，回傳最新身分）（3.2） | `internal/identity/session.go` 的 `LockOwnedCharacter`、`lock_owned_character_integration_test.go`、`db/queries/identity/character.sql` | 呼叫端用回傳的最新 Principal 授權，不用請求開始時的舊身分 |
+| 建立聚合的寫入用例：交易外驗證與準備、交易內鎖定與授權（3.2） | `internal/party/create.go`、`internal/app/party_integration_test.go` | ID 與密碼密文在交易外產生；約束違反（`party_members_exclusive_uq`）轉成業務錯誤；同一角色並發建立只成功一次 |
+| 唯讀詳情的檢視資格與遮罩、keyset 列表、可選篩選的單一 SQL（3.2） | `internal/party/query.go`、`db/queries/party/read.sql` | `sqlc.narg` 可選條件；職業／等級篩選以 `EXISTS` 檢查空位；公開列表用部分索引 `parties_public_list_idx` |
+| AEAD keyring（輪替、AAD 綁定）與設定載入驗證（3.2） | `internal/platform/crypto/keyring.go`、`keyring_test.go`、`internal/platform/config/config.go` 的 `PartyPasswordKeys` | 密文格式含金鑰 ID，第一把加密、其餘只解密；設定在啟動時解析驗證，錯誤訊息不含金鑰 |
+| 「只計失敗」的限流：先扣、成功退還（3.2） | `internal/platform/ratelimit/ratelimit.go` 的 `Refund`、`internal/party/password.go`、`ratelimit_integration_test.go` | Redis Lua 與記憶體版本結果一致；兩層額度（帳號×隊伍、IP）任一層被擋時退還已扣的另一層 |
 
 ## 待補（由指定的 roadmap 項目提供，完成後補進上表）
 
 | 模式 | 由哪個項目提供 |
 |---|---|
-| 有不變量的聚合（不匯出欄位、`Rehydrate`、`Snapshot`、`PullEvents`；依 framework/03 §1.1 判斷是否拆 `domain/`） | 第一個有狀態轉換的複雜聚合（預計 Phase 3 `party`） |
-| 帶 `db.Tx` 的跨模組 `Lock…` 方法 | 第一個呼叫端出現時（`identity.LockCharacterForAction`） |
+| 聚合的 `Rehydrate` 與 `PullEvents`、狀態轉換方法 | 3.3 起第一個需要重建聚合並改變狀態的用例（申請接受） |

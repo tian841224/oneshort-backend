@@ -88,7 +88,8 @@ func repo(t *testing.T, files map[string]string) (root, report string) {
 		require.NoError(t, os.WriteFile(path, []byte(body), 0o600))
 	}
 	report = filepath.Join(t.TempDir(), "report.md")
-	require.NoError(t, os.WriteFile(report, []byte("<!-- claude-pr-review v=1 commit=abc1234 -->\n報告：F1 [Medium] internal/a.go 缺少檢查，status: open"), 0o600))
+	body := reportText("F1|Medium|internal/a.go|open") + "\n報告：F1 [Medium] internal/a.go 缺少檢查，status: open"
+	require.NoError(t, os.WriteFile(report, []byte(body), 0o600))
 	return root, report
 }
 

@@ -161,3 +161,68 @@ func TestClass_Table(t *testing.T) {
 	require.False(t, ratelimit.Query.ByIP())
 	require.False(t, ratelimit.Write.ByIP())
 }
+
+func TestRefund_GivesBackOneAllowance(t *testing.T) {
+	clk := testkit.NewClock()
+	l := ratelimit.New(nil, clk, quiet, ratelimit.Hooks{})
+
+	allowed, last := allowN(t, l, ratelimit.PartyPassword, "acct:party", 6)
+	require.Equal(t, 5, allowed)
+	require.False(t, last.Allowed)
+
+	require.NoError(t, l.Refund(t.Context(), ratelimit.PartyPassword, "acct:party"))
+
+	allowed, last = allowN(t, l, ratelimit.PartyPassword, "acct:party", 2)
+	require.Equal(t, 1, allowed, "退還一次只多出一次額度")
+	require.False(t, last.Allowed)
+}
+
+func TestRefund_DoesNotBankExtraAllowance(t *testing.T) {
+	clk := testkit.NewClock()
+	l := ratelimit.New(nil, clk, quiet, ratelimit.Hooks{})
+
+	// 沒有消耗過就退還，或退還次數超過消耗次數，都不能讓額度超過上限。
+	require.NoError(t, l.Refund(t.Context(), ratelimit.PartyPassword, "acct:party"))
+	allowed, _ := allowN(t, l, ratelimit.PartyPassword, "acct:party", 1)
+	require.Equal(t, 1, allowed)
+	for range 3 {
+		require.NoError(t, l.Refund(t.Context(), ratelimit.PartyPassword, "acct:party"))
+	}
+
+	allowed, _ = allowN(t, l, ratelimit.PartyPassword, "acct:party", 7)
+	require.Equal(t, 5, allowed, "上限仍是 5 次")
+}
+
+func TestRefund_OnlyAffectsTheGivenSubject(t *testing.T) {
+	clk := testkit.NewClock()
+	l := ratelimit.New(nil, clk, quiet, ratelimit.Hooks{})
+
+	allowN(t, l, ratelimit.PartyPassword, "a:p", 5)
+	allowN(t, l, ratelimit.PartyPassword, "b:p", 5)
+	require.NoError(t, l.Refund(t.Context(), ratelimit.PartyPassword, "a:p"))
+
+	_, lastB := allowN(t, l, ratelimit.PartyPassword, "b:p", 1)
+	require.False(t, lastB.Allowed)
+	_, lastA := allowN(t, l, ratelimit.PartyPassword, "a:p", 1)
+	require.True(t, lastA.Allowed)
+}
+
+func TestRefund_UnknownClass(t *testing.T) {
+	l := ratelimit.New(nil, testkit.NewClock(), quiet, ratelimit.Hooks{})
+	require.Error(t, l.Refund(t.Context(), ratelimit.Class("nope"), "x"))
+}
+
+func TestPartyPasswordClasses(t *testing.T) {
+	clk := testkit.NewClock()
+	l := ratelimit.New(nil, clk, quiet, ratelimit.Hooks{})
+
+	// 同帳號對同一隊每 10 分鐘 5 次；同一 IP 每小時 30 次。
+	allowed, last := allowN(t, l, ratelimit.PartyPassword, "a:p", 6)
+	require.Equal(t, 5, allowed)
+	require.Equal(t, 2*time.Minute, last.RetryAfter)
+	allowed, last = allowN(t, l, ratelimit.PartyPasswordIP, "203.0.113.1", 31)
+	require.Equal(t, 30, allowed)
+	require.Equal(t, 2*time.Minute, last.RetryAfter)
+	require.True(t, ratelimit.PartyPasswordIP.ByIP())
+	require.False(t, ratelimit.PartyPassword.ByIP())
+}

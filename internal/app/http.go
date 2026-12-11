@@ -24,7 +24,7 @@ const MaxBodyBytes = 1 << 20
 
 // APIRoutes 回傳要掛載到 APIPrefix 下的所有 HTTP 路由。
 func (c *Container) APIRoutes() []httpx.Route {
-	routes := slices.Concat(c.Catalog.Routes(), c.Identity.Routes(), c.Messaging.Routes(), c.Stats.Routes())
+	routes := slices.Concat(c.Catalog.Routes(), c.Identity.Routes(), c.Messaging.Routes(), c.Party.Routes(), c.Stats.Routes())
 	if c.Config.AppEnv.IsLocal() {
 		routes = append(routes, c.Identity.DevRoutes()...)
 	}

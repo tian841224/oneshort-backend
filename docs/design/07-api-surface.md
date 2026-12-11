@@ -53,13 +53,13 @@
 | Method | Path | 存取 | 說明 |
 |---|---|---|---|
 | GET | `/parties` | public | 列表；模式：預設公開／`guild_id`／`mine=true`（見 design/03 §6）；篩選含 `kind`、`type`、`status`、`time_scope`、`target`、`job_class_id`、`level` |
-| POST | `/parties` | session | 建立（一般／快速／預約／公會，由 body 屬性決定） |
+| POST | `/parties` | session | 建立（一般／快速／預約／公會，由 body 屬性決定；3.2 尚不支援公會，請求與回應欄位見 design/03 §10），成功回 201 與詳情 |
 | GET | `/parties/{partyId}` | public | 詳情（依 viewer 遮罩密碼、頻道） |
 | PATCH | `/parties/{partyId}` | session | 部分更新（含隱藏／取消隱藏） |
 | PUT | `/parties/{partyId}` | session | 整包編輯，必帶 `revision` |
 | DELETE | `/parties/{partyId}` | session | 解散 |
 | POST | `/parties/{partyId}/liveness` | session | 確認仍在 |
-| POST | `/parties/{partyId}/password-checks` | session | 驗證密碼；成功時授予 24 小時的詳情檢視權（不是成員資格，見 design/03 §9） |
+| POST | `/parties/{partyId}/password-checks` | session | 驗證密碼；成功回 204，並授予 24 小時的詳情檢視權（不是成員資格，見 design/03 §9）；限流 `party_password`（只計錯誤） |
 | PUT | `/parties/{partyId}/visitors/me` | session | 進入快速隊伍房間 |
 | POST | `/parties/{partyId}/members` | session | 直接加入，只限快速隊伍（OPEN／PASSWORD）；一般隊伍一律走申請 |
 | DELETE | `/parties/{partyId}/members/me` | session | 離開 |

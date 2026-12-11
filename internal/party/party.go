@@ -1,0 +1,71 @@
+// Package party 管理隊伍：建立、詳情、列表與密碼檢視授權（後續階段補上申請、成員管理與生命週期）。
+//
+// 用途：本檔案定義 party 模組的建構參數與 Module。規則在 domain/（聚合與 PartyPolicy），
+// 寫入用例在 create.go、password.go，唯讀查詢在 query.go，HTTP 在 http.go。
+package party
+
+import (
+	"log/slog"
+
+	"github.com/tian841224/oneshort-backend/internal/catalog"
+	"github.com/tian841224/oneshort-backend/internal/identity"
+	"github.com/tian841224/oneshort-backend/internal/platform/clock"
+	"github.com/tian841224/oneshort-backend/internal/platform/crypto"
+	"github.com/tian841224/oneshort-backend/internal/platform/db"
+	"github.com/tian841224/oneshort-backend/internal/platform/outbox"
+	"github.com/tian841224/oneshort-backend/internal/platform/ratelimit"
+)
+
+// Deps 是建立 party.Module 所需的依賴。
+type Deps struct {
+	Pool     *db.Pool
+	Tx       db.TxRunner
+	Clock    clock.Clock
+	Logger   *slog.Logger
+	Outbox   *outbox.Writer
+	Identity *identity.Module
+	Catalog  *catalog.Module
+	Limiter  *ratelimit.Limiter
+	// PasswordKeys 加密隊伍密碼；密文以隊伍 ID 綁定，不能搬到別的隊伍。
+	PasswordKeys *crypto.Keyring
+	// TrustedProxyHops 決定如何從 X-Forwarded-For 取得來源 IP（密碼限流以 IP 計算）。
+	TrustedProxyHops int
+}
+
+// Module 是 party 模組入口。
+type Module struct {
+	pool         *db.Pool
+	tx           db.TxRunner
+	clock        clock.Clock
+	logger       *slog.Logger
+	outbox       *outbox.Writer
+	identity     *identity.Module
+	catalog      *catalog.Module
+	limiter      *ratelimit.Limiter
+	passwordKeys *crypto.Keyring
+	proxyHops    int
+}
+
+// New 建立 party.Module；必要依賴缺少時 panic（組裝錯誤，啟動就該失敗）。
+func New(d Deps) *Module {
+	if d.Pool == nil || d.Tx == nil || d.Clock == nil || d.Outbox == nil || d.Identity == nil ||
+		d.Catalog == nil || d.Limiter == nil || d.PasswordKeys == nil {
+		panic("party: Pool、Tx、Clock、Outbox、Identity、Catalog、Limiter 與 PasswordKeys 不可為 nil")
+	}
+	logger := d.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	return &Module{
+		pool:         d.Pool,
+		tx:           d.Tx,
+		clock:        d.Clock,
+		logger:       logger.With(slog.String("module", "party")),
+		outbox:       d.Outbox,
+		identity:     d.Identity,
+		catalog:      d.Catalog,
+		limiter:      d.Limiter,
+		passwordKeys: d.PasswordKeys,
+		proxyHops:    d.TrustedProxyHops,
+	}
+}

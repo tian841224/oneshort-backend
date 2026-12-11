@@ -91,3 +91,10 @@ UPDATE identity.accounts
 SET pin_hash = sqlc.arg(pin_hash)
 WHERE id = sqlc.arg(id)
   AND kind = 'MEMBER';
+
+-- name: GetOwnedCharacterForUpdate :one
+-- 鎖定指定帳號名下的一個角色（含已停用）；別人的角色或不存在的 ID 查不到列。
+SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at
+FROM identity.characters
+WHERE id = sqlc.arg(id) AND account_id = sqlc.arg(account_id)
+FOR UPDATE;

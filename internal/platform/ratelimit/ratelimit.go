@@ -62,11 +62,7 @@ func (l *Limiter) Allow(ctx context.Context, class Class, subject string) (Decis
 	if !ok {
 		return Decision{}, fmt.Errorf("ratelimit: 未知的限流類別 %q", class)
 	}
-	keys := make([]string, len(sp.rules))
-	for i := range sp.rules {
-		// 大括號是 Redis Cluster 的 hash tag，讓同一個類別與對象的 key 落在同一個 slot。
-		keys[i] = "rl:{" + string(class) + ":" + subject + "}:" + strconv.Itoa(i)
-	}
+	keys := limitKeys(class, subject, len(sp.rules))
 	now := l.clock.Now()
 	wait := l.decide(ctx, now, keys, sp.rules)
 	if wait > 0 {
@@ -76,6 +72,42 @@ func (l *Limiter) Allow(ctx context.Context, class Class, subject string) (Decis
 		return Decision{Allowed: false, RetryAfter: wait}, nil
 	}
 	return Decision{Allowed: true}, nil
+}
+
+// Refund 把 Allow 先前對 subject 扣掉的一次額度退回（用於「先扣、成功才退」的失敗計數）。
+// 沒有紀錄時什麼都不做，退還不會讓額度超過類別上限。只有 class 不在類別表時回傳錯誤；
+// Redis 出錯時退回記憶體處理，不會回傳。
+func (l *Limiter) Refund(ctx context.Context, class Class, subject string) error {
+	sp, ok := classes[class]
+	if !ok {
+		return fmt.Errorf("ratelimit: 未知的限流類別 %q", class)
+	}
+	keys := limitKeys(class, subject, len(sp.rules))
+	now := l.clock.Now()
+	if l.redis != nil && l.shouldTryRedis(now) {
+		rctx, cancel := context.WithTimeout(ctx, redisCallTimeout)
+		err := redisRefund(rctx, l.redis, now.UnixMilli(), keys, sp.rules)
+		cancel()
+		if err == nil {
+			l.recovered(ctx)
+			return nil
+		}
+		if ctx.Err() == nil {
+			l.degrade(ctx, now, err)
+		}
+	}
+	l.mem.refund(now.UnixMilli(), keys, sp.rules)
+	return nil
+}
+
+// limitKeys 組出一個類別與對象每條規則各自的 key。
+func limitKeys(class Class, subject string, rules int) []string {
+	keys := make([]string, rules)
+	for i := range keys {
+		// 大括號是 Redis Cluster 的 hash tag，讓同一個類別與對象的 key 落在同一個 slot。
+		keys[i] = "rl:{" + string(class) + ":" + subject + "}:" + strconv.Itoa(i)
+	}
+	return keys
 }
 
 // decide 優先用 Redis 判斷，失敗或還在冷卻時間內就用記憶體判斷。
