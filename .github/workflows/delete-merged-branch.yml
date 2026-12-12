@@ -2,13 +2,13 @@
 # 儲存庫雖然開了「合併後自動刪除 head 分支」，但 auto-merge 合併後分支仍會留著，所以由這個 workflow 補刪。
 # 只處理已合併、head 在本 repo 的 PR；關閉但未合併的 PR 保留分支，之後可能重開。
 # 不執行 PR 的程式碼、不使用機密，只用 github.token。
-# 限制：由 GITHUB_TOKEN 觸發的事件不會啟動其他 workflow，所以由它合併的 PR 不會觸發這個 workflow。
+# 限制：由 GITHUB_TOKEN 觸發的事件不會啟動其他 workflow，所以 auto-merge 一定要用 GitHub App token 啟用（claude-pr-review.yml 的 automerge），否則這個 workflow 不會執行。
 name: Delete merged branch
 
 on:
   pull_request:
     types: [closed]
-    branches: [develop, demo, master, main]
+    branches: [develop, demo, master]
 
 permissions:
   contents: read
@@ -32,7 +32,7 @@ jobs:
         run: |
           # develop → master 這類 PR 的 head 是長期分支，不能刪。
           case "$HEAD_REF" in
-            develop|demo|master|main)
+            develop|demo|master)
               echo "$HEAD_REF 是長期分支，不刪除"
               exit 0
               ;;
