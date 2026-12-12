@@ -137,6 +137,7 @@ jobs:
       verdict: ${{ steps.verdict.outputs.verdict }}
       head: ${{ steps.verdict.outputs.head }}
       repeat: ${{ steps.verdict.outputs.repeat }}
+      flagged: ${{ steps.verdict.outputs.flagged }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -158,6 +159,9 @@ jobs:
           gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" > "$RUNNER_TEMP/comments.json"
           go run ./scripts/reviewverdict "$RUNNER_TEMP/comments.json" "$head" >> "$GITHUB_OUTPUT"
           echo "head=$head" >> "$GITHUB_OUTPUT"
+          # 讀即時標籤：github.event.pull_request.labels 是事件觸發當下的快照，reset 移除標籤後仍看得到舊的。
+          flagged=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json labels --jq '[.labels[].name] | any(. == "needs-human")')
+          echo "flagged=$flagged" >> "$GITHUB_OUTPUT"
 
   # 審查通過才啟用 auto-merge；有 needs-human 標籤時不啟用。
   # --match-head-commit 讓 GitHub 在 head 已經改變時拒絕，避免讀取 head 之後的新推送被一併合併。
@@ -205,7 +209,7 @@ jobs:
       needs.verdict.outputs.verdict == 'needs_changes' &&
       needs.verdict.outputs.repeat != 'true' &&
       vars.AUTOFIX_ENABLED == 'true' &&
-      !contains(github.event.pull_request.labels.*.name, 'needs-human')
+      needs.verdict.outputs.flagged != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -358,7 +362,7 @@ jobs:
       needs.verdict.outputs.verdict == 'needs_changes' &&
       needs.verdict.outputs.repeat == 'true' &&
       vars.AUTOFIX_ENABLED == 'true' &&
-      !contains(github.event.pull_request.labels.*.name, 'needs-human')
+      needs.verdict.outputs.flagged != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
