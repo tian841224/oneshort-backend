@@ -12,11 +12,15 @@ import (
 
 // 即時事件類型常數。
 const (
-	TypeSystemOnlineCount   = "system.online_count"
-	TypeCharacterUpdated    = "character.updated"
-	TypeNotificationCreated = "notification.created"
-	TypeChatMessageCreated  = "chat.message_created"
-	TypePartiesChanged      = "parties.changed"
+	TypeSystemOnlineCount         = "system.online_count"
+	TypeCharacterUpdated          = "character.updated"
+	TypeNotificationCreated       = "notification.created"
+	TypeChatMessageCreated        = "chat.message_created"
+	TypePartiesChanged            = "parties.changed"
+	TypePartyApplicationCreated   = "party.application_created"
+	TypePartyApplicationCancelled = "party.application_cancelled"
+	TypePartyMemberJoined         = "party.member_joined"
+	TypePartyStatusChanged        = "party.status_changed"
 )
 
 // SystemOnlineCount 是 system.online_count 的 payload，由排程定期推送至 broadcast 房間。
@@ -75,11 +79,40 @@ type PartiesChanged struct {
 	Revision int64     `json:"revision"`
 }
 
+// PartyApplicationCreated 是 party.application_created 的 payload：隊伍收到一筆待審申請（送隊伍房間，供管理者重讀申請列表）。
+type PartyApplicationCreated struct {
+	PartyID       uuid.UUID `json:"party_id"`
+	ApplicationID uuid.UUID `json:"application_id"`
+}
+
+// PartyApplicationCancelled 是 party.application_cancelled 的 payload：申請人取消了待審申請（送隊伍房間）。
+type PartyApplicationCancelled struct {
+	PartyID       uuid.UUID `json:"party_id"`
+	ApplicationID uuid.UUID `json:"application_id"`
+}
+
+// PartyMemberJoined 是 party.member_joined 的 payload：有成員加入隊伍（送隊伍房間），只帶 ID 與版本。
+type PartyMemberJoined struct {
+	PartyID  uuid.UUID `json:"party_id"`
+	Revision int64     `json:"revision"`
+}
+
+// PartyStatusChanged 是 party.status_changed 的 payload：隊伍在招募中與已滿員之間切換（送隊伍房間）。
+type PartyStatusChanged struct {
+	PartyID  uuid.UUID `json:"party_id"`
+	Status   string    `json:"status"`
+	Revision int64     `json:"revision"`
+}
+
 // All 登記所有已定義的即時事件類型與其對應的 payload 結構範例。
 var All = map[string]any{
-	TypeSystemOnlineCount:   SystemOnlineCount{},
-	TypeCharacterUpdated:    CharacterUpdated{},
-	TypeNotificationCreated: NotificationCreated{},
-	TypeChatMessageCreated:  ChatMessageCreated{},
-	TypePartiesChanged:      PartiesChanged{},
+	TypeSystemOnlineCount:         SystemOnlineCount{},
+	TypeCharacterUpdated:          CharacterUpdated{},
+	TypeNotificationCreated:       NotificationCreated{},
+	TypeChatMessageCreated:        ChatMessageCreated{},
+	TypePartiesChanged:            PartiesChanged{},
+	TypePartyApplicationCreated:   PartyApplicationCreated{},
+	TypePartyApplicationCancelled: PartyApplicationCancelled{},
+	TypePartyMemberJoined:         PartyMemberJoined{},
+	TypePartyStatusChanged:        PartyStatusChanged{},
 }

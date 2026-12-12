@@ -45,3 +45,9 @@ func (p Policy) SchedulingAllowed() bool { return p.Kind != KindQuick }
 func (p Policy) OpenRoomChannelPublic(requiresPassword, requiresApproval bool) bool {
 	return p.Kind == KindQuick && !requiresPassword && !requiresApproval
 }
+
+// ApplicationAllowed 回報這種隊伍能否用申請加入：一般隊伍一律走申請（免審核時同一交易內自動接受）；
+// 快速隊伍免審核時只能直接加入，需要審核才走申請。
+func (p Policy) ApplicationAllowed(requiresApproval bool) bool {
+	return p.Kind == KindStandard || requiresApproval
+}

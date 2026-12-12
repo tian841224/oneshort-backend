@@ -73,8 +73,9 @@ type partyBody struct {
 	Password *string `json:"password"`
 	Revision int64   `json:"revision"`
 	Viewer   struct {
-		IsMember  bool `json:"is_member"`
-		IsManager bool `json:"is_manager"`
+		IsMember              bool `json:"is_member"`
+		IsManager             bool `json:"is_manager"`
+		HasPendingApplication bool `json:"has_pending_application"`
 	} `json:"viewer"`
 	Target struct {
 		Name string `json:"name"`

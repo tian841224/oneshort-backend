@@ -223,6 +223,9 @@ Discord OAuth 不會提供角色代碼。Discord 與快速登入帳號共用時�
 | `identity` 公開方法（消費端可定義小介面） | `GetCharacterForAction(ctx, q, accountID, characterID)`：驗證角色屬於帳號、未刪除（不上鎖）；`LockCharacterForAction(ctx, tx, accountID, characterID)`：同上並 `FOR SHARE`；`LockCharacters(ctx, tx, ids)`：依 id 升序 `FOR SHARE` 並回傳資料；`GetAccountKind(ctx, q, accountID)`；`CountMembers(ctx, q)` | party、guild、moderation、stats |
 | `LockCurrentCharacter(ctx, tx, principal)` | 在呼叫端交易鎖定帳號並重驗 session，回傳目前啟用角色 ID | messaging |
 | `LockSession(ctx, tx, principal)` | 在呼叫端交易鎖定帳號、重驗 session 與帳號存續狀態，回傳最新 Principal；允許沒有目前角色 | messaging（通知異動與偏好寫入）、identity（目前角色授權） |
+| `LockOwnedCharacter(ctx, tx, principal, characterID)` | 鎖帳號並重驗 session，鎖定名下指定角色，回傳角色與最新 Principal | party（建立、申請） |
+| `LockCharacterShared(ctx, tx, characterID)` | 以共享鎖鎖定任一帳號名下的角色（含已停用），讓審核期間角色不會被同時修改或刪除；不鎖帳號 | party（審核申請） |
+| `HasDiscordIdentity(ctx, q, accountID)` | 帳號是否綁定 Discord | party（`allow_unlinked` 檢查） |
 | `Wire(participants ...MergeParticipant)` | 僅供組裝根於開始服務前依鎖順序註冊訪客合併參與者 | 組裝根 |
 | `Validate()` | 檢查完整服務必要依賴及 `Wire` 是否已明確設定；失敗時不開始服務 | 組裝根 |
 | `NewSeeder(SeederDeps)`／`Seeder.SeedDemo(ctx, accounts)` | 僅依賴交易、時鐘、日誌與 PIN pepper 的示範資料寫入器；不建立完整登入模組 | CLI 組裝根 |

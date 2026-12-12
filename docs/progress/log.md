@@ -768,3 +768,22 @@
   - 公會隊伍的建立、檢視與列表、申請／加入時比對密碼的限流接線，分別隨 5.x 與 3.3、3.4 加入。
   - 密碼金鑰輪替只有「新金鑰放最前面」，沒有重新加密舊密文的工作。
 - **下一步**：3.3 申請、審核、取消（含 `kernel/jobclass`）。
+
+## 2026-12-12 — 3.3 申請、審核、取消
+
+- **分支／PR**：`feat/3.3-party-applications` → `develop`（尚未 commit、推送或開 PR）。
+- **完成**：
+  - 開工前檢查出七個規格缺口並經 Tian 確認（照建議）：接受時排他衝突回 409 且申請維持待審、接受後對本隊所有待審申請重新判斷、申請與審核的事件與通知對照、待審列表併入 3.3、快速隊伍申請範圍、新錯誤碼與回應、`party_applications.message` 欄位文件矛盾。結論寫在 design/03 §11；`message` 欄位已從文件移除（資料表本來就沒有）。
+  - `kernel/jobclass`；`internal/party/domain/application.go`：席位接受條件、`BestSlot`（明確職業、區間較窄、必要、席位順序）、`StatusAfterOccupancy`、`ReviewAction`；`PartyPolicy.ApplicationAllowed`。
+  - `internal/party/application.go`：`Apply`（免審核時同交易自動接受）、`ReviewApplication`、`CancelApplication`；`application_query.go`：`ListApplications`。受影響隊伍集合先無鎖算出、依 id 升序單一語句鎖住、上鎖後重查（變大回 409 `PARTY_CONCURRENT_CHANGE`）。
+  - `identity.LockCharacterShared`（審核時共享鎖申請角色）與 `identity.HasDiscordIdentity`（`allow_unlinked`）；party 新增 `messaging` 依賴（design/01 §4 原本就列在相依表）。
+  - 事件 `party.application_created`、`party.application_cancelled`、`party.member_joined`、`party.status_changed`；申請與審核 SQL 在 `db/queries/party/application.sql`。
+  - 順手修正 3.2 遺留：`viewer.has_pending_application` 原本只在隊伍有密碼時才查，現在對所有非成員都查。
+- **影響前端契約**：新增 `POST／GET /parties/{id}/applications`、`PATCH／DELETE /parties/{id}/applications/{applicationId}`（欄位見 design/03 §11）；新增事件 `party.application_created`、`party.application_cancelled`、`party.member_joined`、`party.status_changed`；新增錯誤碼 `PARTY_JOIN_METHOD_INVALID`、`PARTY_UNLINKED_NOT_ALLOWED`、`PARTY_ALREADY_MEMBER`、`PARTY_APPLICATION_EXISTS`、`PARTY_NO_COMPATIBLE_SLOT`、`PARTY_APPLICATION_NOT_FOUND`、`PARTY_APPLICATION_NOT_PENDING`、`PARTY_APPLICANT_UNAVAILABLE`、`PARTY_CONCURRENT_CHANGE`；`GET /parties/{id}` 的 `viewer.has_pending_application` 現在對無密碼隊伍也正確。
+- **測試結果**：單元測試（`jobclass`、`domain/application_test.go`）先確認失敗再實作；整合測試在本機 Docker PostgreSQL 16 與 Redis 7 執行，涵蓋申請、接受、拒絕、取消、席位挑選與重新判斷、排他（含免審核）、預約隊伍不佔用、密碼與 Discord 資格、快速隊伍，以及兩個並發情境（六人搶一個空位只成功一人；同一角色被四個即時隊伍同時接受只成功一次）。整合測試是寫在實作之後才第一次執行，過程中測出兩個錯誤（預約隊伍接受時誤判集合變大、`has_pending_application` 的遺漏）並已修正。
+- **未完成／已知限制**：
+  - 本機沒有 cgo，整合測試未加 `-race`，由 CI 執行；Windows 沒有 make，改以分項指令執行。
+  - 被踢次數上限隨 3.6、visitor 狀態回復隨 3.6、額滿時 `party.status_changed` 的留存通知隨 3.4 定義；公會隊伍的申請隨 5.x。
+  - 待審申請列表沒有設上限以外的保護：每頁最多 100 筆，申請總量由「同角色同隊一筆待審」與限流間接約束，沒有另外設單隊申請上限。
+- **做了哪些小型決定**：偏好席位只是紀錄、不參與挑選（附錄 §6.2 的優先順序沒有它）；隊長帳號的其他角色申請自己的隊伍免密碼；`decided_by` 用審核者目前角色（沒有目前角色時為 NULL）。皆寫進 design/03 §11。
+- **下一步**：3.4 直接加入（快速隊伍）、離隊、踢人；席位 CRUD；`PATCH`。

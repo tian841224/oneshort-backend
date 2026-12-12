@@ -98,3 +98,10 @@ SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, 
 FROM identity.characters
 WHERE id = sqlc.arg(id) AND account_id = sqlc.arg(account_id)
 FOR UPDATE;
+
+-- name: GetCharacterForShare :one
+-- 以共享鎖鎖定任一帳號底下的角色（含已停用），讓別人無法同時修改或刪除它；不存在時查不到列。
+SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at
+FROM identity.characters
+WHERE id = sqlc.arg(id)
+FOR SHARE;
