@@ -8,6 +8,7 @@ package app_test
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -684,8 +685,8 @@ func TestPartyApplication_LeaderAccountSkipsPassword(t *testing.T) {
 	r.decode(t, &created)
 	alt := partyActor{token: leader.token, characterID: created.ID}
 
-	app, _ := s.apply(t, alt, pb.ID, "", http.StatusCreated)
-	require.Equal(t, "PENDING", app.Status)
+	app, _ := s.apply(t, alt, pb.ID, `,"password":"wrong"`, http.StatusCreated)
+	require.Equal(t, "PENDING", app.Status, "隊長帳號免密碼，帶錯的密碼也不比對")
 	require.NotContains(t, s.notificationTypes(t, leader), "party.application_created", "隊長自己申請時不通知自己")
 }
 
@@ -772,4 +773,49 @@ func TestPartyApplication_NoApprovalAcceptCancelsOtherPendingImmediateApplicatio
 		require.Equal(t, "ACCEPTED_ELSEWHERE", *reason)
 	}
 	require.Len(t, filter(s.notificationTypes(t, applicant), "party.application_auto_cancelled"), 2)
+}
+
+func TestPartyApplication_PasswordRateLimitCountsOnlyWrongGuesses(t *testing.T) {
+	s := newIdentityServer(t)
+	raid := s.firstRaidTargetID(t)
+	leader := s.member(t, "PRLLEAD1", 80)
+	guesser := s.member(t, "PRLAPPL1", 60)
+	pb := s.approvalParty(t, leader, raid, `"requires_password":true`, `"password":"right"`)
+	path := "/parties/" + pb.ID.String() + "/applications"
+	body := fmt.Sprintf(`{"character_id":%q,"password":%%q}`, guesser.characterID)
+	ip := randomIP()
+	send := func(pw string) result {
+		r, _ := s.send(t, http.MethodPost, path, ip, guesser.token, fmt.Sprintf(body, pw))
+		return r
+	}
+
+	// 密碼正確（含之後因重複申請而失敗）不消耗額度：連續 8 次都不會被限流。
+	require.Equal(t, http.StatusCreated, send("right").status)
+	for range 7 {
+		r := send("right")
+		require.Equal(t, http.StatusConflict, r.status, string(r.body))
+		require.Equal(t, "PARTY_APPLICATION_EXISTS", problem(t, r).Code)
+	}
+	// 密碼錯誤只能 5 次，第 6 次被限流，之後連正確密碼也要等。
+	for range 5 {
+		require.Equal(t, http.StatusForbidden, send("wrong").status)
+	}
+	r := send("wrong")
+	require.Equal(t, http.StatusTooManyRequests, r.status, string(r.body))
+	require.NotEmpty(t, r.header.Get("Retry-After"))
+	require.Equal(t, http.StatusTooManyRequests, send("right").status, "額度用完時不比對密碼")
+}
+
+func TestPartyApplication_PasswordLengthLimit(t *testing.T) {
+	s := newIdentityServer(t)
+	raid := s.firstRaidTargetID(t)
+	pb := s.approvalParty(t, s.member(t, "PLNLEAD1", 80), raid, `"requires_password":true`, `"password":"right"`)
+	applicant := s.member(t, "PLNAPPL1", 60)
+
+	long := strings.Repeat("a", 21)
+	_, r := s.apply(t, applicant, pb.ID, fmt.Sprintf(`,"password":%q`, long), http.StatusBadRequest)
+	require.Equal(t, "REQUEST_VALIDATION_FAILED", problem(t, r).Code)
+	// 剛好 20 個中文字通過格式檢查（以字元數計），只是密碼不正確。
+	_, r = s.apply(t, applicant, pb.ID, fmt.Sprintf(`,"password":%q`, strings.Repeat("字", 20)), http.StatusForbidden)
+	require.Equal(t, "PARTY_PASSWORD_INCORRECT", problem(t, r).Code)
 }

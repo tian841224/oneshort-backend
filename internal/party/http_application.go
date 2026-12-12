@@ -20,6 +20,7 @@ type applicationURI struct {
 	ApplicationID string `uri:"applicationId" binding:"required,uuid"`
 }
 
+// applyRequest 的 Password 上限須與 domain.MaxPasswordLen 一致（struct tag 不能引用常數）。
 type applyRequest struct {
 	CharacterID     string  `json:"character_id" binding:"required,uuid"`
 	PreferredSlotID *string `json:"preferred_slot_id" binding:"omitempty,uuid"`
