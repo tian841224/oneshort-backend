@@ -834,10 +834,13 @@ func (s identityServer) raceOnAccountLock(t *testing.T, a partyActor, send func(
 	done := make(chan result, 1)
 	go func() { done <- send() }()
 	require.Eventually(t, func() bool {
+		// 只看卡在帳號鎖上的其他連線，不受其他等鎖的連線影響；查詢失敗當作還沒等到，下一輪再試。
 		var waiting int
-		require.NoError(t, s.pool.QueryRow(t.Context(),
-			`SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&waiting))
-		return waiting > 0
+		err := s.pool.QueryRow(t.Context(),
+			`SELECT count(*) FROM pg_stat_activity
+			 WHERE datname = current_database() AND pid <> pg_backend_pid()
+			   AND wait_event_type = 'Lock' AND query LIKE '%identity.accounts%'`).Scan(&waiting)
+		return err == nil && waiting > 0
 	}, 10*time.Second, 50*time.Millisecond, "申請應該卡在帳號鎖上")
 
 	during()
