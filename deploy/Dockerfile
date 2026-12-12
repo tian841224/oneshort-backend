@@ -3,7 +3,7 @@
 # 極精簡的 distroless 映像（沒有 shell、沒有套件管理器），映像小、可被攻擊的東西少。
 # 什麼時候會用到：CI 的 image 工作會建置並掃描它；部署時由 deploy/compose.yaml 使用。
 # Go 版本要與 go.mod、CI 一致；基底映像用 digest 固定，由 Dependabot 更新。
-FROM golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS build
+FROM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS build
 WORKDIR /src
 # 先只複製 go.mod／go.sum 下載套件，套件沒變時可沿用快取、加快建置
 COPY go.mod go.sum ./
