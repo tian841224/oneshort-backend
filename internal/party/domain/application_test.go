@@ -112,3 +112,9 @@ func TestStatusAfterOccupancy(t *testing.T) {
 		})
 	}
 }
+
+func TestPolicy_PasswordExempt(t *testing.T) {
+	p := domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}
+	require.True(t, p.PasswordExempt(true), "隊長帳號本人免密碼")
+	require.False(t, p.PasswordExempt(false))
+}

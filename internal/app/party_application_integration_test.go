@@ -1,6 +1,6 @@
 //go:build integration
 
-// 用途：party 模組 3.3 端到端整合測試（需要真的 PostgreSQL 與 Redis）：申請、審核、取消、
+// 用途：party 申請、審核、取消的端到端整合測試（需要真的 PostgreSQL 與 Redis）：申請、審核、取消、
 // 席位挑選與重新判斷、活動排他、密碼與 Discord 資格，以及通知、事件與並發情境。
 
 package app_test
@@ -717,8 +717,8 @@ func TestPartyApplication_CancelAndAcceptRaceSettlesOnce(t *testing.T) {
 		var members int
 		require.NoError(t, s.pool.QueryRow(t.Context(),
 			`SELECT count(*) FROM party.party_members WHERE party_id = $1 AND character_id = $2 AND left_at IS NULL`, pb.ID, applicant.characterID).Scan(&members))
-		switch {
-		case acceptStatus == http.StatusOK:
+		switch acceptStatus {
+		case http.StatusOK:
 			require.Equal(t, http.StatusConflict, cancelStatus)
 			require.Equal(t, "ACCEPTED", status)
 			require.Equal(t, 1, members)

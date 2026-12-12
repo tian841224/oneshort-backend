@@ -120,14 +120,25 @@ func (m *Module) Apply(ctx context.Context, p principal.Principal, in ApplyInput
 			string(locked.Timing) != pre.Timing {
 			return ErrConcurrentChange
 		}
-		if mustCheckPassword {
-			want, err := m.passwordKeys.Decrypt(locked.PasswordCiphertext, locked.ID[:])
+		if locked.RequiresPassword {
+			// 隊長身分以鎖定後的最新資料判斷；交易外預判不是隊長（已扣額度）才比對，預判是隊長但現在不是時請客戶端重送。
+			leaderNow, err := q.IsPartyLeaderAccount(ctx, sqlcgen.IsPartyLeaderAccountParams{PartyID: in.PartyID, AccountID: fresh.AccountID})
 			if err != nil {
-				return fmt.Errorf("party.Apply: 解密隊伍密碼失敗: %w", err)
+				return fmt.Errorf("party.Apply: 查詢隊長失敗: %w", err)
 			}
-			if subtle.ConstantTimeCompare(want, []byte(in.Password)) != 1 {
-				refund = false
-				return ErrPasswordIncorrect
+			switch {
+			case policy.PasswordExempt(leaderNow):
+			case !mustCheckPassword:
+				return ErrConcurrentChange
+			default:
+				want, err := m.passwordKeys.Decrypt(locked.PasswordCiphertext, locked.ID[:])
+				if err != nil {
+					return fmt.Errorf("party.Apply: 解密隊伍密碼失敗: %w", err)
+				}
+				if subtle.ConstantTimeCompare(want, []byte(in.Password)) != 1 {
+					refund = false
+					return ErrPasswordIncorrect
+				}
 			}
 		}
 		if autoAccept && policy.Exclusive() {
@@ -186,7 +197,7 @@ func (m *Module) Apply(ctx context.Context, p principal.Principal, in ApplyInput
 	return out, nil
 }
 
-// spendApplyPasswordAttempt 在隊伍有密碼、而申請人不是隊長帳號時，先扣密碼嘗試額度。
+// spendApplyPasswordAttempt 在隊伍有密碼、而申請人預判不是隊長帳號時，先扣密碼嘗試額度（隊長身分在交易內以最新資料重驗）。
 // 回傳 mustCheck 表示交易內要比對密碼；沒有帶密碼不算猜測，直接回 PARTY_PASSWORD_REQUIRED。
 func (m *Module) spendApplyPasswordAttempt(ctx context.Context, p principal.Principal, requiresPassword bool, in ApplyInput) (passwordSpend, bool, error) {
 	if !requiresPassword {

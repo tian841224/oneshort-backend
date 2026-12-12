@@ -23,7 +23,7 @@ type applicationURI struct {
 type applyRequest struct {
 	CharacterID     string  `json:"character_id" binding:"required,uuid"`
 	PreferredSlotID *string `json:"preferred_slot_id" binding:"omitempty,uuid"`
-	Password        string  `json:"password"`
+	Password        string  `json:"password" binding:"max=20"`
 }
 
 type reviewRequest struct {

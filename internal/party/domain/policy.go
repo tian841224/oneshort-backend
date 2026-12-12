@@ -51,3 +51,6 @@ func (p Policy) OpenRoomChannelPublic(requiresPassword, requiresApproval bool) b
 func (p Policy) ApplicationAllowed(requiresApproval bool) bool {
 	return p.Kind == KindStandard || requiresApproval
 }
+
+// PasswordExempt 回報申請時是否免密碼：隊長帳號本人免密碼。
+func (p Policy) PasswordExempt(isLeader bool) bool { return isLeader }
