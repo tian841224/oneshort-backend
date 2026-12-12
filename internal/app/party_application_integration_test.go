@@ -819,3 +819,139 @@ func TestPartyApplication_PasswordLengthLimit(t *testing.T) {
 	_, r = s.apply(t, applicant, pb.ID, fmt.Sprintf(`,"password":%q`, strings.Repeat("字", 20)), http.StatusForbidden)
 	require.Equal(t, "PARTY_PASSWORD_INCORRECT", problem(t, r).Code)
 }
+
+// raceOnAccountLock 重現「無鎖讀取之後、上鎖之前資料被改」的競態：測試先鎖住申請人的帳號列，
+// 讓申請在交易開頭卡住，待它確實在等鎖後才執行 during 改資料，再放開鎖，回傳申請的回應。
+func (s identityServer) raceOnAccountLock(t *testing.T, a partyActor, send func() result, during func()) result {
+	t.Helper()
+	tx, err := s.pool.Begin(t.Context())
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback(t.Context()) }()
+	_, err = tx.Exec(t.Context(),
+		`SELECT 1 FROM identity.accounts WHERE id = (SELECT account_id FROM identity.characters WHERE id = $1) FOR UPDATE`, a.characterID)
+	require.NoError(t, err)
+
+	done := make(chan result, 1)
+	go func() { done <- send() }()
+	require.Eventually(t, func() bool {
+		var waiting int
+		require.NoError(t, s.pool.QueryRow(t.Context(),
+			`SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&waiting))
+		return waiting > 0
+	}, 10*time.Second, 50*time.Millisecond, "申請應該卡在帳號鎖上")
+
+	during()
+	require.NoError(t, tx.Commit(t.Context()))
+	select {
+	case r := <-done:
+		return r
+	case <-time.After(15 * time.Second):
+		t.Fatal("申請沒有在放開鎖後完成")
+		return result{}
+	}
+}
+
+func TestPartyApplication_AffectedSetGrowsAfterReadReturnsConcurrentChange(t *testing.T) {
+	s := newIdentityServer(t)
+	raid := s.firstRaidTargetID(t)
+	applicant := s.member(t, "CCGAPPL1", 60)
+	leaderA := s.member(t, "CCGLEAD1", 80)
+	partyA, _ := s.createParty(t, leaderA, createBody(leaderA.characterID, raid), http.StatusCreated) // 免審核，申請當下自動接受
+	partyB := s.approvalParty(t, s.member(t, "CCGLEAD2", 80), raid)
+
+	r := s.raceOnAccountLock(t, applicant,
+		func() result {
+			r, _ := s.send(t, http.MethodPost, "/parties/"+partyA.ID.String()+"/applications", randomIP(), applicant.token,
+				fmt.Sprintf(`{"character_id":%q}`, applicant.characterID))
+			return r
+		},
+		func() {
+			// 申請讀完「受影響的隊伍集合」之後，同一個角色才對另一支即時隊伍建立待審申請。
+			_, err := s.pool.Exec(t.Context(),
+				`INSERT INTO party.party_applications (id, party_id, character_id, preferred_slot_id, status, created_at)
+				 VALUES ($1, $2, $3, NULL, 'PENDING', now())`, uuid.New(), partyB.ID, applicant.characterID)
+			require.NoError(t, err)
+		})
+
+	require.Equal(t, http.StatusConflict, r.status, string(r.body))
+	require.Equal(t, "PARTY_CONCURRENT_CHANGE", problem(t, r).Code)
+	var members, apps int
+	require.NoError(t, s.pool.QueryRow(t.Context(),
+		`SELECT count(*) FROM party.party_members WHERE party_id = $1 AND left_at IS NULL`, partyA.ID).Scan(&members))
+	require.NoError(t, s.pool.QueryRow(t.Context(),
+		`SELECT count(*) FROM party.party_applications WHERE party_id = $1`, partyA.ID).Scan(&apps))
+	require.Equal(t, 1, members, "整筆不變：申請人沒有被接受")
+	require.Equal(t, 0, apps)
+	var statusB string
+	require.NoError(t, s.pool.QueryRow(t.Context(),
+		`SELECT status FROM party.party_applications WHERE party_id = $1`, partyB.ID).Scan(&statusB))
+	require.Equal(t, "PENDING", statusB, "另一支隊伍的待審申請不受影響")
+
+	// 客戶端重送一次：這次集合已包含另一支隊伍，申請成功並取消那筆申請。
+	app, _ := s.apply(t, applicant, partyA.ID, "", http.StatusCreated)
+	require.Equal(t, "ACCEPTED", app.Status)
+	require.NoError(t, s.pool.QueryRow(t.Context(),
+		`SELECT status FROM party.party_applications WHERE party_id = $1`, partyB.ID).Scan(&statusB))
+	require.Equal(t, "CANCELLED", statusB)
+}
+
+func TestPartyApplication_LeaderStatusChangesAfterPrecheck(t *testing.T) {
+	s := newIdentityServer(t)
+	raid := s.firstRaidTargetID(t)
+
+	t.Run("預判是隊長、鎖定後已不是隊長：不能略過密碼", func(t *testing.T) {
+		leader := s.member(t, "LSCLEAD1", 80)
+		pb := s.approvalParty(t, leader, raid, `"requires_password":true`, `"password":"right"`)
+		r := s.raceOnAccountLock(t, leader,
+			func() result {
+				r, _ := s.send(t, http.MethodPost, "/parties/"+pb.ID.String()+"/applications", randomIP(), leader.token,
+					fmt.Sprintf(`{"character_id":%q}`, leader.characterID))
+				return r
+			},
+			func() {
+				_, err := s.pool.Exec(t.Context(),
+					`UPDATE party.party_members SET left_at = now(), leave_reason = 'LEFT' WHERE party_id = $1 AND role = 'LEADER'`, pb.ID)
+				require.NoError(t, err)
+			})
+		require.Equal(t, http.StatusConflict, r.status, string(r.body))
+		require.Equal(t, "PARTY_CONCURRENT_CHANGE", problem(t, r).Code)
+		var apps int
+		require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT count(*) FROM party.party_applications WHERE party_id = $1`, pb.ID).Scan(&apps))
+		require.Equal(t, 0, apps)
+	})
+
+	t.Run("預判不是隊長、鎖定後成為隊長：免密碼並退還額度", func(t *testing.T) {
+		leader := s.member(t, "LSCLEAD2", 80)
+		pb := s.approvalParty(t, leader, raid, `"requires_password":true`, `"password":"right"`)
+		applicant := s.member(t, "LSCAPPL1", 60)
+		r, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), applicant.token,
+			`{"code":"LSCAPPL2","name":"小號","job_class_id":100,"level":60}`)
+		require.Equal(t, http.StatusCreated, r.status, string(r.body))
+		var alt struct {
+			ID uuid.UUID `json:"id"`
+		}
+		r.decode(t, &alt)
+
+		ip := randomIP()
+		res := s.raceOnAccountLock(t, applicant,
+			func() result {
+				r, _ := s.send(t, http.MethodPost, "/parties/"+pb.ID.String()+"/applications", ip, applicant.token,
+					fmt.Sprintf(`{"character_id":%q,"password":"wrong"}`, applicant.characterID))
+				return r
+			},
+			func() {
+				// 同一帳號的另一個角色在這之間成為隊長。
+				_, err := s.pool.Exec(t.Context(),
+					`UPDATE party.party_members SET character_id = $2 WHERE party_id = $1 AND role = 'LEADER'`, pb.ID, alt.ID)
+				require.NoError(t, err)
+			})
+		require.Equal(t, http.StatusCreated, res.status, string(res.body))
+
+		// 預判時扣的額度要退還：之後再猜 5 次錯誤密碼仍不會被限流（隊長身分已變，這裡改用新帳號對同一支隊伍驗證）。
+		guesser := s.member(t, "LSCGUES1", 60)
+		for range 5 {
+			rr, _ := s.send(t, http.MethodPost, "/parties/"+pb.ID.String()+"/password-checks", ip, guesser.token, `{"password":"wrong"}`)
+			require.Equal(t, http.StatusForbidden, rr.status, "額度已退還，同一個 IP 的 5 次猜測都還在額度內：%s", string(rr.body))
+		}
+	})
+}
