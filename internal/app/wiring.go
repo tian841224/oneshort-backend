@@ -163,6 +163,7 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		Logger:           p.Logger,
 		Outbox:           c.Outbox,
 		Identity:         c.Identity,
+		Messaging:        c.Messaging,
 		Catalog:          c.Catalog,
 		Limiter:          c.Limiter,
 		PasswordKeys:     passwordKeys,

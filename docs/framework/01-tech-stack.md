@@ -6,7 +6,7 @@
 
 | 項目 | 選擇 | 規則 |
 |---|---|---|
-| Go | 1.27.4（以 `go.mod` 為準） | `go.mod`、CI（`go-version-file: go.mod`）、`deploy/Dockerfile` 三處版本必須一致；升級時三處同一個 PR 改 |
+| Go | 1.27.5（以 `go.mod` 為準） | `go.mod`、CI（`go-version-file: go.mod`）、`deploy/Dockerfile` 三處版本必須一致；升級時三處同一個 PR 改 |
 | PostgreSQL | 16 以上 | |
 | Redis | 7 以上 | `allkeys-lru`，不開 AOF |
 

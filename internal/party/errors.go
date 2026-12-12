@@ -19,3 +19,25 @@ var (
 	// ErrPasswordNotRequired 表示這支隊伍沒有設定密碼，不需要驗證。
 	ErrPasswordNotRequired = apperr.Conflict("PARTY_PASSWORD_NOT_REQUIRED", "這支隊伍沒有設定密碼")
 )
+
+// 申請與審核的錯誤。
+var (
+	// ErrJoinMethodInvalid 表示這支隊伍不能用申請加入（快速隊伍免審核時只能直接加入）。
+	ErrJoinMethodInvalid = apperr.Conflict("PARTY_JOIN_METHOD_INVALID", "這支隊伍不能用申請加入")
+	// ErrUnlinkedNotAllowed 表示隊伍不接受未綁定 Discord 的參與者，而申請人是訪客或只有快速登入。
+	ErrUnlinkedNotAllowed = apperr.Forbidden("PARTY_UNLINKED_NOT_ALLOWED", "這支隊伍只接受已綁定 Discord 的玩家")
+	// ErrAlreadyMember 表示申請的角色已經在這支隊伍裡。
+	ErrAlreadyMember = apperr.Conflict("PARTY_ALREADY_MEMBER", "這個角色已經在這支隊伍裡")
+	// ErrApplicationExists 表示這個角色對這支隊伍已經有待審申請。
+	ErrApplicationExists = apperr.Conflict("PARTY_APPLICATION_EXISTS", "這個角色已經申請過這支隊伍")
+	// ErrNoCompatibleSlot 表示沒有任何空席位符合角色的職業與等級。
+	ErrNoCompatibleSlot = apperr.Conflict("PARTY_NO_COMPATIBLE_SLOT", "目前沒有符合這個角色的空位")
+	// ErrApplicationNotFound 表示申請不存在，或不屬於這支隊伍、也不屬於呼叫者。
+	ErrApplicationNotFound = apperr.NotFound("PARTY_APPLICATION_NOT_FOUND", "找不到這筆申請")
+	// ErrApplicationNotPending 表示申請已經被處理，不能再審核或取消。
+	ErrApplicationNotPending = apperr.Conflict("PARTY_APPLICATION_NOT_PENDING", "這筆申請已經處理過了")
+	// ErrApplicantUnavailable 表示申請人的角色已停用或被刪除，目前不能接受；申請仍是待審。
+	ErrApplicantUnavailable = apperr.Conflict("PARTY_APPLICANT_UNAVAILABLE", "申請人的角色目前無法加入")
+	// ErrConcurrentChange 表示審核期間受影響的隊伍集合變大了，請重新送出。
+	ErrConcurrentChange = apperr.Conflict("PARTY_CONCURRENT_CHANGE", "隊伍剛好有變動，請重新操作一次")
+)

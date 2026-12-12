@@ -14,7 +14,7 @@
 
 ### 1.1 PartyPolicy（`internal/party/domain/policy.go`，純函式）
 
-所有「因種類而異」的規則都只能寫在這裡，用例與 handler 不得自行判斷 `kind`／`scope`／`timing`。3.2 依 [framework/03 §1.1](../framework/03-module-anatomy.md) 決定拆出 `internal/party/domain/`：隊伍狀態由席位佔用推導、隊長永遠佔第一格、即時隊伍的成員佔用活動排他，聚合欄位因此不匯出，只能透過 `domain.New` 與之後的方法改變，PartyPolicy 也放在這個套件（domain 不能 import 主套件）。目前只實作有呼叫端的規則（開放訪客、席位條件、活動排他、密碼與審核可否並存、公開列表、誰能管理、目前支援的範圍、可否預約、開放房間的頻道是否公開），其餘規則隨第一個使用它的用例加入。
+所有「因種類而異」的規則都只能寫在這裡，用例與 handler 不得自行判斷 `kind`／`scope`／`timing`。3.2 依 [framework/03 §1.1](../framework/03-module-anatomy.md) 決定拆出 `internal/party/domain/`：隊伍狀態由席位佔用推導、隊長永遠佔第一格、即時隊伍的成員佔用活動排他，聚合欄位因此不匯出，只能透過 `domain.New` 與之後的方法改變，PartyPolicy 也放在這個套件（domain 不能 import 主套件）。目前只實作有呼叫端的規則（開放訪客、席位條件、活動排他、密碼與審核可否並存、公開列表、誰能管理、目前支援的範圍、可否預約、開放房間的頻道是否公開、可否用申請加入），其餘規則隨第一個使用它的用例加入。
 
 | 規則 | 推導 |
 |---|---|
@@ -70,7 +70,7 @@
 | `parties` | `id`, `kind`, `scope`, `guild_id`, `timing`, `scheduled_at`, `type`, `target_raid_id`, `target_map_id`, `target_custom_name`, `title`, `note`, `channel`, `requires_password`, `password_ciphertext`, `requires_approval`, `allow_unlinked`, `show_channel_on_card`, `status`, `hidden_reason`, `idle_stage`, `last_activity_at`, `active_until`, `close_reason`, `closed_at`, `revision`, `created_at`, `updated_at` | CHECK：種類組合合法、目標欄位與 `type` 一致（三擇一）、`password_ciphertext` 與 `requires_password` 一致、狀態與 `hidden_reason`／`idle_stage`／`close_reason` 一致；不設 `recruit_until`（已確認 Q10，C35）。配對生成隊伍的 `generated_by_match_run_id` 與其外鍵於 5.6 補上，`guild_id` 外鍵於 5.1 補上 |
 | `party_slots` | `id`, `party_id`, `slot_order`, `job_class_ids smallint[]`（職業 OR 條件，空陣列代表不限）, `min_level`, `max_level`, `is_required`, `note` | `UNIQUE(party_id, slot_order) DEFERRABLE INITIALLY DEFERRED`；`slot_order` 1–6（每隊最多 6 格）；`UNIQUE(id, party_id)` 讓成員與申請的複合外鍵保證席位屬於同一支隊伍 |
 | `party_members` | `id`, `party_id`, `slot_id`（歷史成員可為 NULL）, `character_id`（NULL = 手動佔位）, `role`（`LEADER`／`MEMBER`）, `exclusive`, `placeholder_label`（1–20 字元，只有手動佔位有）, `joined_at`, `left_at`, `leave_reason` | 見下方索引；**不刪除，只結束**；手動佔位不佔用活動排他、隊長必須是真實角色、在隊的成員一定有席位 |
-| `party_applications` | `id`, `party_id`, `character_id`, `preferred_slot_id`, `status`, `cancel_reason`, `message`, `created_at`, `decided_at`, `decided_by`（審核者的 `character_id`，系統自動接受或取消時為 NULL；外鍵 `ON DELETE SET NULL`） | `UNIQUE(party_id, character_id) WHERE status='PENDING'`；沒有申請訊息欄位（文件未定義申請訊息的規則）；`cancel_reason`：`APPLICANT`、`ACCEPTED_ELSEWHERE`、`NO_COMPATIBLE_SLOT`、`PARTY_CLOSED`、`REMOVED_BY_EDIT`、`GUILD_LEFT`、`GUEST_EXPIRED`，只有 `CANCELLED` 才有 |
+| `party_applications` | `id`, `party_id`, `character_id`, `preferred_slot_id`, `status`, `cancel_reason`, `created_at`, `decided_at`, `decided_by`（審核者的 `character_id`，系統自動接受或取消時為 NULL；外鍵 `ON DELETE SET NULL`） | `UNIQUE(party_id, character_id) WHERE status='PENDING'`；沒有申請訊息欄位（文件未定義申請訊息的規則）；`cancel_reason`：`APPLICANT`、`ACCEPTED_ELSEWHERE`、`NO_COMPATIBLE_SLOT`、`PARTY_CLOSED`、`REMOVED_BY_EDIT`、`GUILD_LEFT`、`GUEST_EXPIRED`，只有 `CANCELLED` 才有 |
 | `party_visitors` | `party_id`, `character_id`, `password_verified`, `entered_at` | 只用於 QUICK；`PRIMARY KEY(party_id, character_id)` |
 | `party_password_grants` | `party_id`, `account_id`, `granted_at`, `expires_at` | 密碼驗證成功後的短效檢視授權（見 §9）；`PRIMARY KEY(party_id, account_id)`；`account_id` → `identity.accounts(id)` `ON DELETE CASCADE` |
 
@@ -194,9 +194,9 @@
 | `EnterQuickParty`（visitor） | `identity.GetCharacterForAction` → 鎖隊伍 → 檢查被踢次數上限 → 驗密碼（若有）→ upsert visitor（規則見 §3.1） |
 | `LeaveParty` | 鎖 → 隊長不能離隊（409，要結束請解散）→ 結束成員（QUICK 改回 visitor）→ 存 |
 | `KickMember` | 鎖 → 授權（不能踢隊長）→ 結束成員或刪除手動佔位 → 存 |
-| `Apply` | `identity.LockCharacterForAction` → 鎖隊伍 → 驗資格（`allow_unlinked`、密碼、至少一個相容空位、被踢次數上限）→ 建 PENDING（排他不在申請時檢查，接受時才檢查）；不需審核時在同一交易內接著執行下列 accept 步驟（受影響隊伍集合要在鎖隊伍之前算好） |
-| `ReviewApplication` | 無鎖讀申請，算出受影響隊伍集合（本隊；本隊是即時隊伍時，再加上該角色有 PENDING 的其他即時隊伍，一般與快速都算，預約隊伍不算；已確認 Q11）→ `identity.LockCharacterForAction`（申請角色）→（GUILD 時 `guild.LockMemberRole`：審核者與申請人，accept 時申請人必須仍是成員）→ 單一語句依 id 升序鎖住整個集合 → 重讀確認 PENDING 且集合未變（變大回 409 `PARTY_CONCURRENT_CHANGE`）→ accept：選最佳席位（規則同附錄）、建成員、取消其他隊伍的 PENDING、重新安排指向同一格的其他 PENDING；reject：改 REJECTED |
-| `CancelApplication` | 鎖隊伍 → 驗申請人本人 → CANCELLED |
+| `Apply` | 交易外：無鎖讀隊伍、驗入隊方式、免審核且即時時算出受影響隊伍集合、有密碼時先扣限流額度 → 交易內：`identity.LockOwnedCharacter`（申請角色）→ 驗資格（訪客、`allow_unlinked`）→ 單一語句依 id 升序鎖住隊伍集合 → 重驗隊伍設定未變 → 比對密碼 → 驗未在隊、至少一個相容空位 → 建 PENDING（排他不在申請時檢查，接受時才檢查；被踢次數上限隨 3.6 加入）；免審核時在同一交易內接著執行下列 accept 步驟 |
+| `ReviewApplication` | 無鎖讀申請，算出受影響隊伍集合（本隊；本隊是即時隊伍時，再加上該角色有 PENDING 的其他即時隊伍，一般與快速都算，預約隊伍不算；已確認 Q11）→ `identity.LockSession`（審核者）→ `identity.LockCharacterShared`（申請角色，共享鎖）→（GUILD 時 `guild.LockMemberRole`：審核者與申請人，accept 時申請人必須仍是成員）→ 單一語句依 id 升序鎖住整個集合 → 重讀確認 PENDING 且集合未變（變大回 409 `PARTY_CONCURRENT_CHANGE`）→ accept：選最佳席位（規則同附錄）、建成員、取消其他隊伍的 PENDING、重新安排指向同一格的其他 PENDING；reject：改 REJECTED |
+| `CancelApplication` | `identity.LockSession` → 鎖隊伍 → 驗申請屬於本隊且是申請人本人 → CANCELLED（`APPLICANT`） |
 | `AddSlot`／`UpdateSlot`／`DeleteSlot` | 鎖 → 授權 → domain（隊長席不可清空；有人的格子不可直接換人或刪除）→ 存 |
 | `ConfirmLiveness` | 鎖 → 授權 → 清 `idle_stage`、恢復 IDLE 隱藏、更新 `last_activity_at` |
 | `VerifyPassword` | 鎖隊伍 → 比對 → 成功時 upsert `party_password_grants`（只授予檢視詳情，見 §9）；失敗計入 `party_password` 限流 |
@@ -276,6 +276,38 @@ party 也實作 `identity.MergeParticipant` 與 `identity.GuestLifecycleHook`（
 | 我的隊伍 | 帳號底下任一角色目前在隊中的隊伍（含隱藏），加上 72 小時內關閉、且關閉時仍在隊中的隊伍；`guild_id` 篩選隨 5.2 加入 |
 | 事件 | 建立時在同一交易寫入 `parties.changed { party_id, revision }` 到 `parties:public`（design/05 §5） |
 | 回應 | 建立回 201 與詳情，但不含明文密碼（帶 `Idempotency-Key` 的回應會原文存進資料庫 24 小時，隊長用 `GET` 詳情查看密碼）；密碼驗證成功回 204。詳情的 `viewer` 是 `{is_member, is_manager, has_pending_application}`；席位的 `member` 為 `null` 表示空位，手動佔位只有 `placeholder_label` |
+
+## 11. 3.3 的申請、審核與取消契約與決定
+
+3.3 實作四個端點：`POST /parties/{id}/applications`（201）、`GET /parties/{id}/applications`（管理者的待審列表，keyset 分頁，依申請先後升序）、`PATCH /parties/{id}/applications/{applicationId}`（`{action: accept|reject}`，200）、`DELETE /parties/{id}/applications/{applicationId}`（204）。附錄與前文沒寫清楚、於 3.3 定下的決定（2026-12-12，Tian 確認）：
+
+| 項目 | 決定 |
+|---|---|
+| 排他衝突 | 活動排他在接受時才檢查。審核制：接受時申請角色已在另一個即時隊伍 → 409 `PARTY_ACTIVITY_CONFLICT`，整次不變，申請維持 `PENDING`，隊長仍可拒絕。免審核（申請當下自動接受）：整筆失敗，不建立申請 |
+| 接受後重新判斷 | 接受後對本隊**所有**其他待審申請重新判斷：沒有任何相容空位的取消（`NO_COMPATIBLE_SLOT`，通知申請人）；偏好席位剛被佔走的改指向最適合的剩餘空位；沒有指定偏好的申請只在失去全部相容空位時才取消。接受時申請人自己找不到相容空位 → 409 `PARTY_NO_COMPATIBLE_SLOT`，申請維持待審 |
+| 席位挑選 | 附錄 §6.2 的四個優先順序（明確職業、區間較窄、必要席位、席位順序），偏好席位**不**參與挑選，只是顯示用的紀錄；沒設等級下限或上限時以 1 與 200 計算區間寬度。純規則在 `domain.BestSlot` |
+| 入隊方式 | 一般隊伍一律可申請；快速隊伍只有 `requires_approval=true` 才能申請，免審核回 409 `PARTY_JOIN_METHOD_INVALID`（改走直接加入，3.4）。快速隊伍沒有席位條件，visitor 狀態回復與被踢上限隨 3.6 |
+| 可申請的隊伍 | 只有 `RECRUITING`、`ACTIVE` 的公開隊伍；隱藏、已關閉、公會隊伍一律回 404 `PARTY_NOT_FOUND` |
+| 申請資格 | 訪客只能申請公開即時隊伍（`PARTY_GUEST_NOT_ALLOWED`）；`allow_unlinked=false` 時訪客與沒綁 Discord 的會員回 403 `PARTY_UNLINKED_NOT_ALLOWED`；有密碼的隊伍要帶 `password`（隊長帳號免密碼），沒帶 403 `PARTY_PASSWORD_REQUIRED`、錯誤 403 `PARTY_PASSWORD_INCORRECT`，限流沿用 §9 的先扣、成功退還 |
+| 重複與已在隊 | 同角色已在隊上 409 `PARTY_ALREADY_MEMBER`；同角色已有待審申請 409 `PARTY_APPLICATION_EXISTS`；偏好席位不屬於本隊 400 `PARTY_INVALID`（欄位 `preferred_slot_id`） |
+| 回應 | 申請回 201 與 `{id, party_id, character_id, preferred_slot_id, status, created_at, decided_at}`，免審核時 `status=ACCEPTED`；審核回 200 同結構；申請已處理過再審核或取消 409 `PARTY_APPLICATION_NOT_PENDING`；申請不存在、不屬於本隊、取消者不是申請人一律 404 `PARTY_APPLICATION_NOT_FOUND` |
+| 授權 | 審核與待審列表只有 `PartyPolicy.CanManage` 的人（目前是隊長帳號）；其他登入者 403 `ACCESS_FORBIDDEN`。接受時申請角色已停用或被刪除 → 409 `PARTY_APPLICANT_UNAVAILABLE`，申請維持待審 |
+| 版本與活動 | 申請建立更新 `last_activity_at`、不加 `revision`；拒絕與申請人取消都不更新；接受加 `revision`、更新 `last_activity_at` 並重算狀態（隱藏的隊伍不因人數變化改變） |
+| 受影響集合 | 接受進即時隊伍時，一併鎖住該角色有待審申請的其他即時隊伍並取消那些申請（`ACCEPTED_ELSEWHERE`）；上鎖後重查，集合變大回 409 `PARTY_CONCURRENT_CHANGE` 讓客戶端重送 |
+
+事件與通知（收件者依 [design/05 §5.1](05-realtime-notification-chat.md#51-隊伍)）：
+
+| 情境 | 即時事件（房間） | 個人通知 |
+|---|---|---|
+| 收到待審申請 | `party.application_created`（`party:{id}`，`{party_id, application_id}`） | 隊長：`party.application_created`（隊長就是申請人時不送） |
+| 申請被接受 | `party.member_joined`（`party:{id}`，`{party_id, revision}`）、狀態變動時 `party.status_changed`（`{party_id, status, revision}`）、`parties.changed`（`parties:public`） | 申請人：`party.application_accepted`（免審核自動接受時不送）；隊長：`party.member_joined`（隊長自己審核時不送） |
+| 申請被拒絕 | 無 | 申請人：`party.application_rejected` |
+| 申請被自動取消 | 無 | 申請人：`party.application_auto_cancelled`（`data.reason`） |
+| 申請人取消 | `party.application_cancelled`（`party:{id}`，`{party_id, application_id}`） | 無 |
+
+額滿的狀態變動 3.3 只送即時事件，不留存 `party.status_changed` 通知；留存對象（相關成員）隨 3.4 的離隊與踢人一併定義。
+
+**具體例子**：隊伍三格（隊長、限職業 100 的第二格、不限的第三格），需要審核。職業 100 的 60 級玩家 A 申請後被接受，分到第二格（明確職業優先），隊伍變 `RECRUITING`、`revision` 加一；原本偏好第二格的玩家 B 的申請改指向第三格；若第三格也被佔走，B 的申請取消並通知（`NO_COMPATIBLE_SLOT`）。A 同時申請了另一支即時隊伍時，A 被接受的同一交易取消那筆申請（`ACCEPTED_ELSEWHERE`）。
 
 ---
 

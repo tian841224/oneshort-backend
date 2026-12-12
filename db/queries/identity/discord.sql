@@ -110,3 +110,9 @@ WHERE token_hash = sqlc.arg(token_hash)
 DELETE FROM identity.merge_intents
 WHERE source_account_id = sqlc.arg(account_id)
    OR target_account_id = sqlc.arg(account_id);
+
+-- name: HasDiscordIdentity :one
+SELECT EXISTS (
+    SELECT 1 FROM identity.auth_identities
+    WHERE account_id = sqlc.arg(account_id) AND provider = 'DISCORD'
+);

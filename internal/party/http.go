@@ -25,6 +25,10 @@ func (m *Module) Routes() []httpx.Route {
 		{Method: http.MethodPost, Path: "/parties", Access: httpx.AccessSession, Handler: m.handleCreateParty},
 		{Method: http.MethodGet, Path: "/parties/:partyId", Access: httpx.AccessPublic, Handler: m.handleGetParty},
 		{Method: http.MethodPost, Path: "/parties/:partyId/password-checks", Access: httpx.AccessSession, Handler: m.handleVerifyPassword},
+		{Method: http.MethodGet, Path: "/parties/:partyId/applications", Access: httpx.AccessSession, Handler: m.handleListApplications},
+		{Method: http.MethodPost, Path: "/parties/:partyId/applications", Access: httpx.AccessSession, Handler: m.handleApply},
+		{Method: http.MethodPatch, Path: "/parties/:partyId/applications/:applicationId", Access: httpx.AccessSession, Handler: m.handleReviewApplication},
+		{Method: http.MethodDelete, Path: "/parties/:partyId/applications/:applicationId", Access: httpx.AccessSession, Handler: m.handleCancelApplication},
 	}
 }
 

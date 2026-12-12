@@ -191,12 +191,15 @@ func (m *Module) loadViewerAccess(ctx context.Context, q *sqlcgen.Queries, p pri
 			a.wasMemberAtClose = true
 		}
 	}
-	if !row.RequiresPassword || a.isMember {
+	if a.isMember {
 		return a, nil
 	}
-	// 只有需要密碼、而檢視者又不是成員時，才需要查其他放行條件。
 	if a.pending, err = q.HasPendingApplication(ctx, sqlcgen.HasPendingApplicationParams{PartyID: row.ID, AccountID: p.AccountID}); err != nil {
 		return a, fmt.Errorf("party.GetParty: 查詢待審申請失敗: %w", err)
+	}
+	// 有密碼的隊伍才需要查其他放行條件。
+	if !row.RequiresPassword {
+		return a, nil
 	}
 	if a.grant, err = q.HasActivePasswordGrant(ctx, sqlcgen.HasActivePasswordGrantParams{PartyID: row.ID, AccountID: p.AccountID, Now: now}); err != nil {
 		return a, fmt.Errorf("party.GetParty: 查詢密碼授權失敗: %w", err)
