@@ -27,6 +27,8 @@ const validMessage = "fix(party): 隊伍列表變動事件改由 PartyPolicy 判
 type step struct {
 	tools []toolCall
 	text  string
+	// truncated 讓這次回應以 max_tokens 結束，模擬輸出被截斷
+	truncated bool
 }
 
 type toolCall struct {
@@ -66,6 +68,9 @@ func (s *scripted) handler(t *testing.T) http.HandlerFunc {
 			stop = "tool_use"
 			content = append(content, map[string]any{"type": "tool_use", "id": "toolu_" + string(rune('a'+i)) + string(rune('a'+j)), "name": tc.name, "input": tc.input})
 		}
+		if st.truncated {
+			stop = "max_tokens"
+		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"model": "m", "stop_reason": stop, "content": content})
 	}
 }
@@ -96,6 +101,10 @@ func repo(t *testing.T, files map[string]string) (root, report string) {
 func runFix(t *testing.T, url, root, report string) (result, error) {
 	t.Helper()
 	return run(context.Background(), url, testKey, fixInput{Root: root, ReportPath: report})
+}
+
+func edit(path, oldText, newText string) toolCall {
+	return toolCall{name: "edit_file", input: map[string]any{"path": path, "old_text": oldText, "new_text": newText}}
 }
 
 func write(path, content string) toolCall {
@@ -130,7 +139,7 @@ func TestRunAppliesWriteAndReportsChangedFiles(t *testing.T) {
 	require.Equal(t, testKey, api.headers[0].Get("x-api-key"))
 	tools, err := json.Marshal(first["tools"])
 	require.NoError(t, err)
-	for _, name := range []string{"list_dir", "read_file", "search", "write_file"} {
+	for _, name := range []string{"list_dir", "read_file", "search", "write_file", "edit_file"} {
 		require.Contains(t, string(tools), name)
 	}
 	require.NotContains(t, string(tools), "bash")
@@ -532,4 +541,269 @@ func TestValidateCommitMessage(t *testing.T) {
 			require.ErrorContains(t, err, tc.wantErr)
 		})
 	}
+}
+
+func TestEditReplacesExactlyOneOccurrence(t *testing.T) {
+	root, report := repo(t, map[string]string{"internal/a.go": "package a\n\nvar x = 1\nvar y = 2\n"})
+	server, api := startAPI(t,
+		step{tools: []toolCall{edit("internal/a.go", "var x = 1", "var x = 10")}},
+		step{text: validMessage},
+	)
+
+	res, err := runFix(t, server.URL, root, report)
+
+	require.NoError(t, err)
+	require.Equal(t, []string{"internal/a.go"}, res.Changed)
+	got, err := os.ReadFile(filepath.Join(root, "internal", "a.go"))
+	require.NoError(t, err)
+	require.Equal(t, "package a\n\nvar x = 10\nvar y = 2\n", string(got))
+	require.False(t, toolResults(t, api.requests[1])[0].isError)
+}
+
+func TestEditAppliesOnTopOfEarlierWrite(t *testing.T) {
+	root, report := repo(t, map[string]string{"internal/a.go": "package a\n"})
+	server, _ := startAPI(t,
+		step{tools: []toolCall{write("internal/a.go", "package a\n\nvar x = 1\n"), edit("internal/a.go", "var x = 1", "var x = 2")}},
+		step{text: validMessage},
+	)
+
+	res, err := runFix(t, server.URL, root, report)
+
+	require.NoError(t, err)
+	require.Equal(t, []string{"internal/a.go"}, res.Changed)
+	got, err := os.ReadFile(filepath.Join(root, "internal", "a.go"))
+	require.NoError(t, err)
+	require.Equal(t, "package a\n\nvar x = 2\n", string(got))
+}
+
+func TestEditRejectsBadOldText(t *testing.T) {
+	const content = "package a\n\nvar x = 1\nvar x = 1\n"
+	cases := map[string]struct {
+		oldText, newText, wantErr string
+	}{
+		"舊文字不存在":    {"var z = 9", "var z = 8", "找不到"},
+		"舊文字出現多次":   {"var x = 1", "var x = 2", "2 次"},
+		"舊文字是空的":    {"", "var z = 8", "不能是空的"},
+		"新舊文字相同":    {"package a", "package a", "相同"},
+		"舊文字只差一個空白": {"var  x = 1", "var x = 2", "找不到"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			root, report := repo(t, map[string]string{"internal/a.go": content})
+			server, api := startAPI(t, step{tools: []toolCall{edit("internal/a.go", tc.oldText, tc.newText)}}, step{text: validMessage})
+
+			res, err := runFix(t, server.URL, root, report)
+
+			require.NoError(t, err)
+			require.Empty(t, res.Changed)
+			r := toolResults(t, api.requests[1])[0]
+			require.True(t, r.isError)
+			require.Contains(t, r.text, tc.wantErr)
+			got, err := os.ReadFile(filepath.Join(root, "internal", "a.go"))
+			require.NoError(t, err)
+			require.Equal(t, content, string(got))
+		})
+	}
+}
+
+func TestEditRejectsMissingFileAndOutOfBoundsPaths(t *testing.T) {
+	root, report := repo(t, map[string]string{
+		"internal/a.go": "package a\n", "AGENTS.md": "規則 A", "go.mod": "module x\n",
+		".github/w.yml": "name: w\n", "scripts/claudefix/main.go": "package main\n",
+		"internal/db/sqlcgen/q.go": "package sqlcgen\n",
+	})
+	outside := filepath.Join(t.TempDir(), "secret.txt")
+	require.NoError(t, os.WriteFile(outside, []byte("secret"), 0o600))
+	calls := []toolCall{
+		edit("internal/missing.go", "a", "b"),
+		edit("AGENTS.md", "規則", "新規則"),
+		edit("go.mod", "module x", "module y"),
+		edit(".github/w.yml", "name: w", "name: x"),
+		edit("scripts/claudefix/main.go", "package main", "package x"),
+		edit("internal/db/sqlcgen/q.go", "package sqlcgen", "package x"),
+		edit("../secret.txt", "secret", "x"),
+		edit("/etc/passwd", "root", "x"),
+		edit(".git/config", "a", "b"),
+		edit("internal/", "a", "b"),
+	}
+	server, api := startAPI(t, step{tools: calls}, step{text: validMessage})
+
+	res, err := runFix(t, server.URL, root, report)
+
+	require.NoError(t, err)
+	require.Empty(t, res.Changed)
+	for i, r := range toolResults(t, api.requests[1]) {
+		require.True(t, r.isError, "第 %d 個編輯應被拒絕：%s", i, r.text)
+	}
+	for name, want := range map[string]string{"AGENTS.md": "規則 A", "go.mod": "module x\n", ".github/w.yml": "name: w\n"} {
+		got, readErr := os.ReadFile(filepath.Join(root, filepath.FromSlash(name)))
+		require.NoError(t, readErr)
+		require.Equal(t, want, string(got))
+	}
+}
+
+func TestEditRejectsSymlinkEscape(t *testing.T) {
+	root, report := repo(t, map[string]string{".github/w.yml": "name: w\n", "internal/a.go": "package a\n"})
+	symlinkOrSkip(t, filepath.Join(root, ".github"), filepath.Join(root, "internal", "link"))
+	symlinkOrSkip(t, filepath.Join(root, ".github", "w.yml"), filepath.Join(root, "internal", "w.yml"))
+	server, api := startAPI(t, step{tools: []toolCall{
+		edit("internal/link/w.yml", "name: w", "name: x"),
+		edit("internal/w.yml", "name: w", "name: x"),
+	}}, step{text: validMessage})
+
+	res, err := runFix(t, server.URL, root, report)
+
+	require.NoError(t, err)
+	require.Empty(t, res.Changed)
+	for _, r := range toolResults(t, api.requests[1]) {
+		require.True(t, r.isError)
+	}
+	got, err := os.ReadFile(filepath.Join(root, ".github", "w.yml"))
+	require.NoError(t, err)
+	require.Equal(t, "name: w\n", string(got))
+}
+
+func TestEditDoesNotWeakenTests(t *testing.T) {
+	original := "package a\n\nfunc TestOne(t *testing.T) {}\n\nfunc TestTwo(t *testing.T) {}\n"
+	cases := map[string]struct {
+		oldText, newText string
+		allowed          bool
+	}{
+		"刪掉一個測試":    {"\nfunc TestTwo(t *testing.T) {}\n", "", false},
+		"加上 t.Skip": {"func TestOne(t *testing.T) {}", "func TestOne(t *testing.T) { t.Skip(\"x\") }", false},
+		"修改測試內容":    {"func TestOne(t *testing.T) {}", "func TestOne(t *testing.T) { _ = 1 }", true},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			root, report := repo(t, map[string]string{"internal/a_test.go": original})
+			server, api := startAPI(t, step{tools: []toolCall{edit("internal/a_test.go", tc.oldText, tc.newText)}}, step{text: validMessage})
+
+			res, err := runFix(t, server.URL, root, report)
+
+			require.NoError(t, err)
+			require.Equal(t, tc.allowed, len(res.Changed) == 1)
+			require.Equal(t, !tc.allowed, toolResults(t, api.requests[1])[0].isError)
+		})
+	}
+}
+
+func TestEditLimits(t *testing.T) {
+	t.Run("編輯後的檔案超過單檔上限", func(t *testing.T) {
+		root, report := repo(t, map[string]string{"internal/a.go": "package a\n"})
+		server, api := startAPI(t, step{tools: []toolCall{edit("internal/a.go", "package a", strings.Repeat("x", maxFileBytes))}}, step{text: validMessage})
+		res, err := runFix(t, server.URL, root, report)
+		require.NoError(t, err)
+		require.Empty(t, res.Changed)
+		require.True(t, toolResults(t, api.requests[1])[0].isError)
+	})
+	t.Run("寫入總量以新文字計，不以整個檔案計", func(t *testing.T) {
+		const edits = 8
+		var sb strings.Builder
+		for i := range edits {
+			sb.WriteString("MARK" + string(rune('A'+i)) + "\n")
+		}
+		sb.WriteString(strings.Repeat("x", maxFileBytes*3/4))
+		root, report := repo(t, map[string]string{"internal/a.go": sb.String()})
+		calls := make([]toolCall, 0, edits)
+		for i := range edits {
+			calls = append(calls, edit("internal/a.go", "MARK"+string(rune('A'+i)), "DONE"+string(rune('A'+i))))
+		}
+		server, api := startAPI(t, step{tools: calls}, step{text: validMessage})
+		res, err := runFix(t, server.URL, root, report)
+		require.NoError(t, err)
+		require.Equal(t, []string{"internal/a.go"}, res.Changed)
+		for _, r := range toolResults(t, api.requests[1]) {
+			require.False(t, r.isError, r.text)
+		}
+	})
+	t.Run("新文字累計超過寫入總量上限", func(t *testing.T) {
+		files := map[string]string{}
+		var calls []toolCall
+		chunk := maxFileBytes - 1000
+		n := maxTotalWritten/chunk + 1
+		for i := range n {
+			name := "internal/f" + string(rune('a'+i)) + ".go"
+			files[name] = "package a\n"
+			calls = append(calls, edit(name, "package a", strings.Repeat("x", chunk)))
+		}
+		root, report := repo(t, files)
+		server, api := startAPI(t, step{tools: calls}, step{text: validMessage})
+		res, err := runFix(t, server.URL, root, report)
+		require.NoError(t, err)
+		require.Len(t, res.Changed, n-1)
+		results := toolResults(t, api.requests[1])
+		require.True(t, results[len(results)-1].isError)
+		require.Contains(t, results[len(results)-1].text, "總大小")
+	})
+	t.Run("編輯檔案數量上限", func(t *testing.T) {
+		files := map[string]string{}
+		var calls []toolCall
+		for i := range maxWrittenFiles + 1 {
+			name := "internal/f" + string(rune('a'+i)) + ".go"
+			files[name] = "package a\n"
+			calls = append(calls, edit(name, "package a", "package a // 1"))
+		}
+		root, report := repo(t, files)
+		server, api := startAPI(t, step{tools: calls}, step{text: validMessage})
+		res, err := runFix(t, server.URL, root, report)
+		require.NoError(t, err)
+		require.Len(t, res.Changed, maxWrittenFiles)
+		results := toolResults(t, api.requests[1])
+		require.True(t, results[len(results)-1].isError)
+	})
+}
+
+func TestRunRetriesAfterMaxTokensWithoutKeepingTruncatedContent(t *testing.T) {
+	root, report := repo(t, map[string]string{"internal/a.go": "package a\n\nvar x = 1\n"})
+	server, api := startAPI(t,
+		step{truncated: true, text: "TRUNCATED_PARTIAL", tools: []toolCall{write("internal/a.go", "package a // 被截斷的整檔覆寫")}},
+		step{tools: []toolCall{edit("internal/a.go", "var x = 1", "var x = 2")}},
+		step{text: validMessage},
+	)
+
+	res, err := runFix(t, server.URL, root, report)
+
+	require.NoError(t, err)
+	require.Equal(t, []string{"internal/a.go"}, res.Changed)
+	got, err := os.ReadFile(filepath.Join(root, "internal", "a.go"))
+	require.NoError(t, err)
+	require.Equal(t, "package a\n\nvar x = 2\n", string(got), "被截斷回應裡的工具呼叫不能生效")
+	second, err := json.Marshal(api.requests[1])
+	require.NoError(t, err)
+	require.NotContains(t, string(second), "TRUNCATED_PARTIAL")
+	require.Contains(t, string(second), "edit_file")
+	require.Contains(t, string(second), "截斷")
+}
+
+func TestRunFailsAfterTooManyConsecutiveMaxTokens(t *testing.T) {
+	root, report := repo(t, map[string]string{"internal/a.go": "package a\n"})
+	steps := make([]step, maxTruncationRetries+3)
+	for i := range steps {
+		steps[i] = step{truncated: true, text: "x"}
+	}
+	server, api := startAPI(t, steps...)
+
+	_, err := runFix(t, server.URL, root, report)
+
+	require.ErrorContains(t, err, "max_tokens")
+	require.Len(t, api.requests, maxTruncationRetries+1)
+}
+
+func TestRunResetsMaxTokensCountAfterNormalResponse(t *testing.T) {
+	root, report := repo(t, map[string]string{"internal/a.go": "package a\n\nvar x = 1\nvar y = 1\n"})
+	var steps []step
+	for range maxTruncationRetries {
+		steps = append(steps, step{truncated: true, text: "x"})
+	}
+	steps = append(steps, step{tools: []toolCall{edit("internal/a.go", "var x = 1", "var x = 2")}})
+	for range maxTruncationRetries {
+		steps = append(steps, step{truncated: true, text: "x"})
+	}
+	steps = append(steps, step{tools: []toolCall{edit("internal/a.go", "var y = 1", "var y = 2")}}, step{text: validMessage})
+	server, _ := startAPI(t, steps...)
+
+	res, err := runFix(t, server.URL, root, report)
+
+	require.NoError(t, err)
+	require.Equal(t, []string{"internal/a.go"}, res.Changed)
 }
