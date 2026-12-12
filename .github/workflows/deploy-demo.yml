@@ -40,19 +40,25 @@ jobs:
         with:
           go-version-file: go.mod
 
+      # 後面三個指令共用同一個執行檔，只編譯一次（migration 與參照資料都內嵌在執行檔裡）
+      - name: Build oneshort
+        run: go build -o "$RUNNER_TEMP/oneshort" ./cmd/oneshort
+
       # migrate 與 seed-catalog 只載入資料庫設定，只需要 APP_ENV 與 DB_URL。
       - name: 1a. Migrate database (oneshort migrate up)
         env:
           APP_ENV: demo
           DB_URL: ${{ secrets.DB_URL }}
-        run: go run ./cmd/oneshort migrate up
+        run: |
+          "$RUNNER_TEMP/oneshort" migrate up
 
       # 參照資料（地圖、BOSS／組隊任務、職業）每次部署都寫一次，冪等
       - name: 1b. Seed catalog (oneshort seed-catalog)
         env:
           APP_ENV: demo
           DB_URL: ${{ secrets.DB_URL }}
-        run: go run ./cmd/oneshort seed-catalog
+        run: |
+          "$RUNNER_TEMP/oneshort" seed-catalog
 
       # 示範帳號與角色每次部署都冪等寫入（需 PIN_PEPPER 雜湊示範帳號 PIN）
       - name: 1c. Seed demo data (oneshort seed)
@@ -60,7 +66,8 @@ jobs:
           APP_ENV: demo
           DB_URL: ${{ secrets.DB_URL }}
           PIN_PEPPER: ${{ secrets.PIN_PEPPER }}
-        run: go run ./cmd/oneshort seed
+        run: |
+          "$RUNNER_TEMP/oneshort" seed
 
       # deploy hook 網址本身含金鑰，只能放在 secret；加上 ref 指定部署這次的 commit
       - name: 2. Trigger Render deploy

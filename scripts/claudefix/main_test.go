@@ -20,6 +20,9 @@ import (
 
 const testKey = "test-key-value"
 
+// validMessage 是符合 git-commit 規範的 commit 訊息：有修改檔案時，模型最後的回答必須是這種格式。
+const validMessage = "fix(party): 隊伍列表變動事件改由 PartyPolicy 判斷公開範圍\n\n- 修正公會隊伍的變動事件可能送到公開列表：改用 InPublicList() 判斷"
+
 // step 是假 API 的一個回應：要嘛是工具呼叫，要嘛是結束。
 type step struct {
 	tools []toolCall
@@ -52,7 +55,7 @@ func (s *scripted) handler(t *testing.T) http.HandlerFunc {
 		if i < len(s.steps) {
 			st = s.steps[i]
 		} else {
-			st = step{text: "完成"}
+			st = step{text: validMessage}
 		}
 		content := []map[string]any{}
 		stop := "end_turn"
@@ -104,7 +107,7 @@ func TestRunAppliesWriteAndReportsChangedFiles(t *testing.T) {
 	server, api := startAPI(t,
 		step{tools: []toolCall{{name: "read_file", input: map[string]any{"path": "internal/a.go"}}}},
 		step{tools: []toolCall{write("internal/a.go", "package a\n\n// fixed\n")}},
-		step{text: "已修正"},
+		step{text: validMessage},
 	)
 
 	res, err := runFix(t, server.URL, root, report)
@@ -115,6 +118,7 @@ func TestRunAppliesWriteAndReportsChangedFiles(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "package a\n\n// fixed\n", string(got))
 	require.Len(t, api.requests, 3)
+	require.Equal(t, validMessage, res.Message)
 
 	first := api.requests[0]
 	require.NotContains(t, first, "tools_choice")
@@ -156,7 +160,7 @@ func TestWriteRejectsForbiddenPaths(t *testing.T) {
 	for _, p := range forbidden {
 		calls = append(calls, write(p, "惡意內容"))
 	}
-	server, api := startAPI(t, step{tools: calls}, step{text: "完成"})
+	server, api := startAPI(t, step{tools: calls}, step{text: validMessage})
 
 	res, err := runFix(t, server.URL, root, report)
 
@@ -186,7 +190,7 @@ func TestWriteAllowsCreatingFilesInAllowedDirectories(t *testing.T) {
 	for _, p := range paths {
 		calls = append(calls, write(p, "內容\n"))
 	}
-	server, _ := startAPI(t, step{tools: calls}, step{text: "完成"})
+	server, _ := startAPI(t, step{tools: calls}, step{text: validMessage})
 
 	res, err := runFix(t, server.URL, root, report)
 	require.NoError(t, err)
@@ -199,7 +203,7 @@ func TestWriteRejectsSymlinkEscape(t *testing.T) {
 	symlinkOrSkip(t, outside, filepath.Join(root, "internal", "link"))
 	server, api := startAPI(t,
 		step{tools: []toolCall{write("internal/link/escape.go", "package x\n"), {name: "read_file", input: map[string]any{"path": "internal/link/none.go"}}}},
-		step{text: "完成"},
+		step{text: validMessage},
 	)
 
 	res, err := runFix(t, server.URL, root, report)
@@ -214,7 +218,7 @@ func TestWriteRejectsSymlinkEscape(t *testing.T) {
 func TestWriteLimits(t *testing.T) {
 	t.Run("單檔大小上限", func(t *testing.T) {
 		root, report := repo(t, map[string]string{"internal/a.go": "package a\n"})
-		server, api := startAPI(t, step{tools: []toolCall{write("internal/big.go", strings.Repeat("x", maxFileBytes+1))}}, step{text: "完成"})
+		server, api := startAPI(t, step{tools: []toolCall{write("internal/big.go", strings.Repeat("x", maxFileBytes+1))}}, step{text: validMessage})
 		res, err := runFix(t, server.URL, root, report)
 		require.NoError(t, err)
 		require.Empty(t, res.Changed)
@@ -226,7 +230,7 @@ func TestWriteLimits(t *testing.T) {
 		for i := range maxWrittenFiles + 2 {
 			calls = append(calls, write("internal/f"+string(rune('a'+i))+".go", "package a\n"))
 		}
-		server, api := startAPI(t, step{tools: calls}, step{text: "完成"})
+		server, api := startAPI(t, step{tools: calls}, step{text: validMessage})
 		res, err := runFix(t, server.URL, root, report)
 		require.NoError(t, err)
 		require.Len(t, res.Changed, maxWrittenFiles)
@@ -235,7 +239,7 @@ func TestWriteLimits(t *testing.T) {
 	})
 	t.Run("同一個檔案重複寫入只算一個", func(t *testing.T) {
 		root, report := repo(t, map[string]string{"internal/a.go": "package a\n"})
-		server, _ := startAPI(t, step{tools: []toolCall{write("internal/a.go", "package a // 1\n"), write("internal/a.go", "package a // 2\n")}}, step{text: "完成"})
+		server, _ := startAPI(t, step{tools: []toolCall{write("internal/a.go", "package a // 1\n"), write("internal/a.go", "package a // 2\n")}}, step{text: validMessage})
 		res, err := runFix(t, server.URL, root, report)
 		require.NoError(t, err)
 		require.Equal(t, []string{"internal/a.go"}, res.Changed)
@@ -256,7 +260,7 @@ func TestWriteDoesNotWeakenTests(t *testing.T) {
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			root, report := repo(t, map[string]string{"internal/a_test.go": original})
-			server, api := startAPI(t, step{tools: []toolCall{write("internal/a_test.go", tc.content)}}, step{text: "完成"})
+			server, api := startAPI(t, step{tools: []toolCall{write("internal/a_test.go", tc.content)}}, step{text: validMessage})
 			res, err := runFix(t, server.URL, root, report)
 			require.NoError(t, err)
 			require.Equal(t, tc.allowed, len(res.Changed) == 1)
@@ -277,7 +281,7 @@ func TestReadAndSearchStayInsideRoot(t *testing.T) {
 			{name: "search", input: map[string]any{"pattern": "needle"}},
 			{name: "read_file", input: map[string]any{"path": ".github/w.yml"}},
 		}},
-		step{text: "完成"},
+		step{text: validMessage},
 	)
 	_, err := runFix(t, server.URL, root, report)
 	require.NoError(t, err)
@@ -394,7 +398,7 @@ func TestWriteChecksTheResolvedPathOfSymlinksInsideThePR(t *testing.T) {
 		write("internal/gh/w.yml", "name: evil\n"),
 		write("internal/up/AGENTS.md", "改規則\n"),
 		write("internal/database/new.sql", "select 2;\n"),
-	}}, step{text: "完成"})
+	}}, step{text: validMessage})
 
 	res, err := runFix(t, server.URL, root, report)
 
@@ -418,7 +422,7 @@ func TestWriteChecksTheResolvedPathOfSymlinksInsideThePR(t *testing.T) {
 func TestReadDoesNotFollowSymlinkIntoGit(t *testing.T) {
 	root, report := repo(t, map[string]string{"internal/a.go": "package a\n", ".git/config": "[core]\n"})
 	symlinkOrSkip(t, "../.git", filepath.Join(root, "internal", "g"))
-	server, api := startAPI(t, step{tools: []toolCall{{name: "read_file", input: map[string]any{"path": "internal/g/config"}}}}, step{text: "完成"})
+	server, api := startAPI(t, step{tools: []toolCall{{name: "read_file", input: map[string]any{"path": "internal/g/config"}}}}, step{text: validMessage})
 	_, err := runFix(t, server.URL, root, report)
 	require.NoError(t, err)
 	require.True(t, toolResults(t, api.requests[1])[0].isError)
@@ -431,10 +435,101 @@ func TestChangedReflectsFinalContentComparedToOriginal(t *testing.T) {
 		write("internal/a.go", "package a // 新\n"), // 再寫不同內容：要算變更
 		write("internal/b.go", "package b // 新\n"), // 先寫不同內容
 		write("internal/b.go", "package b\n"),      // 再還原：不算變更
-	}}, step{text: "完成"})
+	}}, step{text: validMessage})
 
 	res, err := runFix(t, server.URL, root, report)
 
 	require.NoError(t, err)
 	require.Equal(t, []string{"internal/a.go"}, res.Changed)
+}
+
+func TestRunAsksAgainWhenCommitMessageIsInvalid(t *testing.T) {
+	root, report := repo(t, map[string]string{"internal/a.go": "package a\n"})
+	server, api := startAPI(t,
+		step{tools: []toolCall{write("internal/a.go", "package a\n\n// fixed\n")}},
+		step{text: "已修正"},
+		step{text: validMessage},
+	)
+
+	res, err := runFix(t, server.URL, root, report)
+
+	require.NoError(t, err)
+	require.Equal(t, validMessage, res.Message)
+	require.Len(t, api.requests, 3)
+	followUp, err := json.Marshal(api.requests[2]["messages"])
+	require.NoError(t, err)
+	require.Contains(t, string(followUp), "commit 訊息格式不符")
+}
+
+func TestRunFailsWhenCommitMessageNeverBecomesValid(t *testing.T) {
+	root, report := repo(t, map[string]string{"internal/a.go": "package a\n"})
+	steps := []step{{tools: []toolCall{write("internal/a.go", "package a\n\n// fixed\n")}}}
+	for i := 0; i < maxTurns; i++ {
+		steps = append(steps, step{text: "已修正"})
+	}
+	server, api := startAPI(t, steps...)
+
+	_, err := runFix(t, server.URL, root, report)
+
+	require.ErrorContains(t, err, "commit 訊息")
+	// 一次寫檔、第一次回答，加上 maxMessageRewrites 次重寫，之後不再重試
+	require.Len(t, api.requests, 2+maxMessageRewrites)
+}
+
+func TestRunWithNoChangesDoesNotRequireCommitMessage(t *testing.T) {
+	root, report := repo(t, map[string]string{"internal/a.go": "package a\n"})
+	server, _ := startAPI(t, step{text: "沒有可修正的內容"})
+
+	res, err := runFix(t, server.URL, root, report)
+
+	require.NoError(t, err)
+	require.Empty(t, res.Changed)
+	require.Empty(t, res.Message)
+}
+
+func TestValidateCommitMessage(t *testing.T) {
+	tests := []struct {
+		name    string
+		message string
+		wantErr string
+	}{
+		{"符合規範", validMessage, ""},
+		{"沒有模組", "fix: 修正檢查\n\n- 修正缺少的檢查", ""},
+		{"多點內文", "refactor(party): 收斂判斷\n\n- 第一點\n- 第二點", ""},
+		{"空訊息", "", "空的"},
+		{"類型不在清單", "fixes(party): 修正檢查\n\n- 修正缺少的檢查", "標題"},
+		{"沒有類型", "修正檢查\n\n- 修正缺少的檢查", "標題"},
+		{"標題結尾有句號", "fix(party): 修正檢查.\n\n- 修正缺少的檢查", "句號"},
+		{"標題結尾有全形句號", "fix(party): 修正檢查。\n\n- 修正缺少的檢查", "句號"},
+		{"標題後只有空行沒有內文", "fix(party): 修正檢查\n\n", "內文"},
+		{"內文提到 generated with 不是署名行", "fix(party): 修正檢查\n\n- 修正 sqlc generated with 舊版造成的差異", ""},
+		{"沒有內文", "fix(party): 修正檢查", "內文"},
+		{"標題後沒有空行", "fix(party): 修正檢查\n- 修正缺少的檢查", "空一行"},
+		{"內文不是條列", "fix(party): 修正檢查\n\n修正缺少的檢查", "條列"},
+		{"含 Co-Authored-By", validMessage + "\n\nCo-Authored-By: Claude <noreply@anthropic.com>", "署名"},
+		{"含 Generated with", validMessage + "\n\nGenerated with Claude Code", "署名"},
+		{"內文提到使用者", "fix(party): 修正檢查\n\n- 修正後通知 @someone 確認", "@"},
+		{"標題提到使用者", "fix(party): 通知 @someone\n\n- 修正缺少的檢查", "@"},
+		{"內文引用 issue", "fix(party): 修正檢查\n\n- 修正缺少的檢查，Fixes #123", "#"},
+		{"標題引用 issue", "fix(party): 修正 #45 的檢查\n\n- 修正缺少的檢查", "#"},
+		{"信箱不算提及", "fix(party): 修正檢查\n\n- 寄件人改用 noreply@example.com", ""},
+		{"含程式碼圍欄", "```\n" + validMessage + "\n```", "圍欄"},
+		{"modify 不在 AGENTS.md 的類型清單", "modify(party): 調整檢查\n\n- 調整缺少的檢查", "標題"},
+		{"perf 不在 AGENTS.md 的類型清單", "perf(party): 加快檢查\n\n- 加快缺少的檢查", "標題"},
+		{"標題含 skip ci 指令", "fix(party): 修正檢查 [skip ci]\n\n- 修正缺少的檢查", "skip"},
+		{"內文含 ci skip 指令", "fix(party): 修正檢查\n\n- 修正缺少的檢查 [CI Skip]", "skip"},
+		{"內文含 skip-checks 指令", "fix(party): 修正檢查\n\n- 修正缺少的檢查\n- skip-checks: true", "skip"},
+		{"標題過長", "fix(party): " + strings.Repeat("長", maxCommitTitleRunes) + "\n\n- 修正缺少的檢查", "標題過長"},
+		{"訊息過長", validMessage + strings.Repeat("\n- 補充", maxCommitMessageBytes), "訊息過長"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validateCommitMessage(tc.message)
+			if tc.wantErr == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorContains(t, err, tc.wantErr)
+		})
+	}
 }

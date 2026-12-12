@@ -34,15 +34,16 @@ PR 開啟／推送 ─► Claude 審查（V1／V2+，報告含 verdict）
    - 限制：最多 25 個回合；單檔 200 KB、單次最多寫 20 個檔案與 1 MB；單次 API 呼叫逾時 5 分鐘；寫檔路徑白名單 `internal/`、`db/`、`docs/`、`cmd/`（其中 sqlc 產生碼目錄 `sqlcgen/` 也拒絕，因為只能由來源 SQL 重新產生；其他位置一律拒絕，包含 `scripts/`、`.github/`、`.claude/`、`AGENTS.md`、`go.mod`、`go.sum`、`Makefile`、`deploy/` 與所有根目錄檔案）；路徑不得含 `..`、絕對路徑或 `.git`，並檢查符號連結不能跑出 PR 目錄；既有測試檔不得減少測試函式或新增 `t.Skip`。
    - 驗證與推送不在 agent 內：修正產生 patch 後，由沒有機密的 job 套用並執行 `gofmt`、`go build`、`go vet`、`go test`（單元測試）與 archcheck；通過才由持有 App token 的 job 推送。完整的 lint、整合測試由推送後的 CI 必過檢查把關。
    - 三個 job 隔離：`autofix`（只有 API 金鑰，只執行目標分支的程式）、`autofix-verify`（執行 PR 的程式碼，沒有任何機密）、`autofix-push`（持有 App token，不執行 PR 的程式碼），只透過 patch artifact 傳遞，避免 PR 的程式碼經由 `$GITHUB_ENV` 等檔案影響持有機密的步驟。
+   - commit 訊息：修正 agent 的最後一則回答就是 commit 訊息，`claudefix` 以 git-commit 規範檢查（類型與模組標題、條列內文、不含署名行與程式碼圍欄）；驗證也擋下 `@` 提及與 `#` 加數字的 issue 或 PR 參照（合併後會通知使用者或關聯 issue）；格式不符時最多請模型重寫 2 次，仍不符則整個修正失敗；訊息經 artifact 檔傳給 `autofix-push`，以 `git commit -F` 提交。
    - 開關：repo 變數 `AUTOFIX_ENABLED` 必須是 `true` 才會執行（預設關閉）。
 3. **推送身分**：用 GitHub App 的 installation token 推送到 PR 分支（不用 `GITHUB_TOKEN`，才會觸發新的 workflow）。App 只授予該 repo 的 `contents: write`、`pull-requests: write`（標籤與留言用 workflow 的 `GITHUB_TOKEN`）。
 4. **停止條件與通知**：沒有固定的修正輪數上限（Tian 2026-12-10 決定，取代原先的「最多 3 輪」）。最近連續四份審查報告都有同一個（編號、檔案、嚴重等級相同）還開著的 Critical、High、Medium 問題時（同一個問題已修正三次仍未解決，Tian 2026-12-10 以「修正三次」為準），停止自動修正（由 `reviewverdict` 的 `repeat` 輸出判斷）；修正失敗、驗證失敗、推送失敗或沒有可自動修正的內容時也停止。計算以「審查的 commit」為單位：同一個 commit 因重跑 workflow 或重新開啟 PR 多留的報告只算一份（以最後一份為準）。停止時加上標籤 `needs-human`，並在 PR 留言 `@` 擁有者，由 GitHub 通知；有該標籤的 PR 不再修正，也不啟用 auto-merge；人工處理後移除標籤，自動化才會再處理這個 PR，若最近四個 commit 的報告仍有同一個問題，會再次停止。沒有輪數上限的代價：每一輪都找到不同的新問題時會一直修正下去，花費只受 Anthropic Console 的用量上限約束。
-5. **合併**：`verdict = pass`（針對目前的 head commit）且沒有 `needs-human` 標籤時，workflow 對 PR 啟用 auto-merge（merge commit，沿用 repo 既有的 `Merge pull request #N` 慣例），由 GitHub 在分支保護的必過檢查全部通過後合併。每次 `synchronize` 一開始先由獨立的 `reset` job 停用 auto-merge 並確認，審查通過後才由 `automerge` job 重新啟用（`automerge` 只在 `verdict` 為 `pass` 且沒有 `needs-human` 標籤時執行），避免通過審查後的人工推送未經審查就被合併。
+5. **合併**：`verdict = pass`（針對目前的 head commit）且沒有 `needs-human` 標籤時，workflow 對 PR 啟用 auto-merge（merge commit，沿用 repo 既有的 `Merge pull request #N` 慣例），由 GitHub 在分支保護的必過檢查全部通過後合併。每次 `synchronize` 一開始先由獨立的 `reset` job 停用 auto-merge 並確認，審查通過後才由 `automerge` job 重新啟用（`automerge` 只在 `verdict` 為 `pass` 且沒有 `needs-human` 標籤時執行），避免通過審查後的人工推送未經審查就被合併。`automerge` 以同一個 GitHub App 的 token 啟用 auto-merge，不用 `GITHUB_TOKEN`：用 `GITHUB_TOKEN` 啟用的 auto-merge 由它合併，合併產生的 push 與 closed 事件不會啟動其他 workflow，`develop` 上的 CI、CodeQL 與刪除分支都不會執行（2026-12-10 實際發生於 #43、#44）。
    - `verdict` 由 `scripts/reviewverdict` 讀報告判斷：只認第一行版本標記與緊接的 frontmatter；`verdict`、`counts`、逐項發現任一處不一致、格式不符、回覆被截斷時一律是 `unknown`，不會是 `pass`。`pass` 的條件是沒有 open 的 Critical、High、Medium。
    - `verdict` job 檢出的是目標分支的程式碼（不是 PR 的），用它的 `reviewverdict` 從留言 JSON 找出 `github-actions[bot]` 最後一則帶版本標記的留言（他人留言一律不採用），並確認報告審查的 commit 就是目前的 head（選取與比對邏輯都在 `reviewverdict` 並有單元測試），所以 PR 無法改動 `reviewverdict` 的程式。啟用時加 `--match-head-commit`，讓 GitHub 在 head 已改變時拒絕。
    - 限制：`pull_request` 事件執行的是 PR 合併結果裡的 workflow 檔，所以同一個 PR 仍然可以改 `reset`、`verdict`、`automerge` 的步驟（例如拿掉 verdict 判斷）；`reviewverdict` 取自目標分支只保護了判斷程式本身。信任邊界因此依賴：只自動合併擁有者開的 PR、修正 agent 不得寫入 `.github/`（App token 也沒有 `workflows` 權限）、分支保護的必過檢查。階段 3 評估把 `reset`、`verdict`、`automerge` 拆成 `pull_request_target` workflow（取自目標分支，PR 無法改動；不檢出 PR 程式碼）以消除這個前提，需先確認 zizmor 的 `dangerous-triggers` 規則可以接受。
    - `reset` 對停用與確認各最多重試 3 次，仍無法確認時 job 失敗、`review` 與其後的 `verdict`、`automerge` 都不執行。殘餘風險：連續失敗時上一版啟用的 auto-merge 可能留著，新 commit 會在必過檢查通過後被合併；這是分支保護必過檢查（以及人工發現 `reset` 失敗）要兜底的情況。
-   - 只自動合併目標為 `develop` 的 PR；往 `demo`、`master`、`main` 的 PR（發版、部署 Demo）仍由人合併。
+   - 只自動合併目標為 `develop` 的 PR；往 `demo`、`master` 的 PR（發版、部署 Demo）仍由人合併。
    - 送審的差異不含 `**/sqlcgen/**` 與 `go.sum`，所以這兩類變更不在審查的 `pass` 判斷內；它們依賴分支保護必過檢查中的 `Generate, lint, test`（產生碼與 schema 一致）與依賴相關檢查把關，設定必過檢查時這項不能省略。
    - 首次引入：目標分支尚未有 `scripts/reviewverdict` 時（本機制的第一個 PR），`verdict` 會因 build 失敗而讓 `automerge` 不執行、不啟用 auto-merge，這是預期行為，不是設定問題。
 6. **不處理的 PR**（`verdict` 等 job 不執行，不加標籤也不留言）：PR 作者不是 repo 擁有者、目標不是 `develop`，或來自 fork、Dependabot。
@@ -52,8 +53,8 @@ PR 開啟／推送 ─► Claude 審查（V1／V2+，報告含 verdict）
 
 | 規則 | 調整 |
 |---|---|
-| AGENTS.md §9 commit 作者 | 自動修正的 commit 作者是 GitHub App（`oneshort-autofix[bot]`），訊息以 `fix(auto): ` 開頭並註明對應的審查版本；其餘 commit 仍是 Tian |
-| AGENTS.md §9 不加 AI 署名 | 自動修正的 commit 內文標明「由 Claude 自動修正」，以便追溯；人工 commit 不變 |
+| AGENTS.md §9 commit 作者 | 自動修正的 commit 作者是 GitHub App（`oneshort-autofix[bot]`），訊息照 git-commit 規範；其餘 commit 仍是 Tian |
+| AGENTS.md §9 不加 AI 署名 | 自動修正的 commit 也不加 AI 標記與 `fix(auto)` 前綴（Tian 2026-12-11 決定），只靠作者 `oneshort-autofix[bot]` 辨識；人工 commit 不變 |
 | AGENTS.md §10 推送前本機資安審查 | bot 的修正推送以 CI 的決定性掃描（CodeQL、gosec、gitleaks、dependency review）與 Claude 審查的資安項目取代本機 `/security-review`；人工推送仍照 §10 |
 | ADR-DRAFT-11、17 「AI 審查不是必過關卡」 | AI 審查的 verdict 成為「是否啟用 auto-merge」的條件，但不是 GitHub 的必過檢查；必過檢查仍只有決定性檢查 |
 
