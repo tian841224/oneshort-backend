@@ -1,5 +1,5 @@
-// Command claudefix 依 Claude 審查報告修正 PR 的程式碼。它是一個工具呼叫迴圈：模型只能用四個工具
-// （列目錄、讀檔、搜尋、寫檔）操作 PR 目錄，沒有 shell、沒有網路、不能刪檔；寫檔只限允許的目錄，
+// Command claudefix 依 Claude 審查報告修正 PR 的程式碼。它是一個工具呼叫迴圈：模型只能用五個工具
+// （列目錄、讀檔、搜尋、取代文字、寫檔）操作 PR 目錄，沒有 shell、沒有網路、不能刪檔；寫檔只限允許的目錄，
 // 且不能弱化測試。驗證（gofmt、build、vet、test、archcheck）與推送由 workflow 在沒有金鑰的步驟執行。
 //
 //	go run ./scripts/claudefix <PR 目錄> <審查報告檔> <變更清單輸出檔> <commit 訊息輸出檔>
@@ -30,9 +30,11 @@ const (
 
 	// maxTurns 是模型回合數上限，超過視為失敗。
 	maxTurns  = 25
-	maxTokens = 16_000
+	maxTokens = 32_000
 	// maxMessageRewrites 是 commit 訊息格式不符時，最多請模型重寫的次數，超過就視為失敗。
 	maxMessageRewrites = 2
+	// maxTruncationRetries 是連續因 max_tokens 被截斷時，最多請模型重來的次數。
+	maxTruncationRetries = 2
 	// maxFileBytes 是單一檔案可讀寫的大小上限。
 	maxFileBytes = 200_000
 	// maxWrittenFiles 與 maxTotalWritten 限制單次修正可寫入的檔案數與總大小。
@@ -59,7 +61,10 @@ const systemPrompt = `你是這個 repo 的程式修正 agent。使用者訊息�
 規則：
 - 只做修正這些發現所需的最小變更，不順手重構、不改格式、不碰無關的檔案。
 - 清單裡的 Low 與 Suggestion 若需要判斷取捨、需要看不到的資訊，或修正會大幅擴大改動範圍，就直接略過，不要勉強修，也不要寫進 commit 訊息。
-- 改檔案前先用 read_file 讀完整內容；write_file 要寫入完整的新檔案內容，不是差異。
+- 改檔案前先用 read_file 讀完整內容。修改既有檔案一律優先用 edit_file：old_text 要是檔案中恰好出現一次的原文
+  （含足夠上下文才不會重複），new_text 是取代後的文字；一次只改一小段，改多處就分多次呼叫。write_file 是整檔覆寫，
+  只用在新增檔案；整檔輸出很長，容易超過單次輸出上限而整個失效，不要拿來改既有的大檔案。
+- 單次回應有輸出上限；被截斷的回應裡的工具呼叫不會生效，遇到時改用 edit_file 縮小每次的修改範圍。
 - 你沒有任何執行指令的能力，不能跑測試；修改後的驗證由系統另外執行，所以要小心不要寫出無法編譯的程式。
 - 不得刪除或弱化測試：不能刪測試、不能加 t.Skip；需要時可以新增或修正測試。
 - 只能寫入 internal/、db/、docs/、cmd/ 底下的檔案；其他位置（.github、.claude、AGENTS.md、scripts、go.mod 等）以及
@@ -176,15 +181,25 @@ func run(ctx context.Context, url, apiKey string, in fixInput) (result, error) {
 	}
 	messages := []message{{Role: "user", Content: "<report>\n" + string(report) + "\n</report>\n\n要修的編號：" + joinIDs(targets) + "\n\n請依任務規則只處理這些編號。"}}
 
-	rewrites := 0
+	rewrites, truncations := 0, 0
 	for turn := 0; turn < maxTurns; turn++ {
 		resp, err := call(ctx, url, apiKey, messages)
 		if err != nil {
 			return result{}, err
 		}
-		if resp.StopReason == "refusal" || resp.StopReason == "max_tokens" {
+		if resp.StopReason == "refusal" {
 			return result{}, fmt.Errorf("沒有取得完整的修正內容，stop_reason=%s", resp.StopReason)
 		}
+		if resp.StopReason == "max_tokens" {
+			// 被截斷的回應可能含有殘缺的工具呼叫，整個丟掉、不寫入對話，請模型縮小每次的修改範圍重來
+			truncations++
+			if truncations > maxTruncationRetries {
+				return result{}, fmt.Errorf("沒有取得完整的修正內容，連續 %d 次 stop_reason=max_tokens", truncations)
+			}
+			messages = append(messages, message{Role: "user", Content: "上一次回應超過輸出上限被截斷，沒有任何內容生效。請改用 edit_file 分段修改，每次只改一小段，不要整檔重寫。"})
+			continue
+		}
+		truncations = 0
 		var uses []block
 		var text strings.Builder
 		for _, raw := range resp.Content {
@@ -368,7 +383,8 @@ func tools() []tool {
 		{"list_dir", "列出目錄內容（相對於 repo 根目錄，用 / 分隔；\".\" 是根目錄）。目錄名稱結尾有 /。", obj(map[string]any{"path": str("目錄路徑")}, "path")},
 		{"read_file", "讀取文字檔的完整內容。", obj(map[string]any{"path": str("檔案路徑")}, "path")},
 		{"search", "在目錄或檔案內搜尋包含字串的行（區分大小寫），最多回傳 50 筆。", obj(map[string]any{"pattern": str("要搜尋的字串"), "path": str("目錄或檔案，預設為根目錄")}, "pattern")},
-		{"write_file", "以完整內容覆寫或新增檔案。只能寫入 internal/、db/、docs/、cmd/ 底下。", obj(map[string]any{"path": str("檔案路徑"), "content": str("完整的新檔案內容")}, "path", "content")},
+		{"edit_file", "取代檔案中的一段文字：old_text 必須在檔案中恰好出現一次（出現多次時加上更多上下文），取代為 new_text。修改既有檔案優先用這個。只能寫入 internal/、db/、docs/、cmd/ 底下。", obj(map[string]any{"path": str("檔案路徑"), "old_text": str("要被取代的原文，必須恰好出現一次"), "new_text": str("取代後的文字")}, "path", "old_text", "new_text")},
+		{"write_file", "以完整內容覆寫或新增檔案，用於新增檔案；修改既有檔案請用 edit_file。只能寫入 internal/、db/、docs/、cmd/ 底下。", obj(map[string]any{"path": str("檔案路徑"), "content": str("完整的新檔案內容")}, "path", "content")},
 	}
 }
 
@@ -476,6 +492,8 @@ func (b *box) execute(name string, raw json.RawMessage) (string, error) {
 		Path    string `json:"path"`
 		Pattern string `json:"pattern"`
 		Content string `json:"content"`
+		OldText string `json:"old_text"`
+		NewText string `json:"new_text"`
 	}
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return "", fmt.Errorf("工具參數不是合法的 JSON：%w", err)
@@ -489,6 +507,8 @@ func (b *box) execute(name string, raw json.RawMessage) (string, error) {
 		return b.search(in.Pattern, in.Path)
 	case "write_file":
 		return b.writeFile(in.Path, in.Content)
+	case "edit_file":
+		return b.editFile(in.Path, in.OldText, in.NewText)
 	default:
 		return "", fmt.Errorf("未知的工具：%s", name)
 	}
@@ -612,6 +632,34 @@ func (b *box) search(pattern, rel string) (string, error) {
 }
 
 func (b *box) writeFile(rel, content string) (string, error) {
+	return b.store(rel, func(string, bool) (string, int, error) { return content, len(content), nil })
+}
+
+// editFile 把檔案中恰好出現一次的 oldText 換成 newText；寫入總量以 newText 計，因為模型實際輸出的只有這一段。
+func (b *box) editFile(rel, oldText, newText string) (string, error) {
+	return b.store(rel, func(current string, existed bool) (string, int, error) {
+		switch {
+		case !existed:
+			return "", 0, errors.New("檔案不存在，新增檔案請用 write_file")
+		case oldText == "":
+			return "", 0, errors.New("old_text 不能是空的")
+		case oldText == newText:
+			return "", 0, errors.New("old_text 與 new_text 相同，沒有修改")
+		}
+		switch n := strings.Count(current, oldText); n {
+		case 1:
+			return strings.Replace(current, oldText, newText, 1), len(newText), nil
+		case 0:
+			return "", 0, errors.New("在檔案中找不到 old_text，請先用 read_file 確認內容並逐字複製")
+		default:
+			return "", 0, fmt.Errorf("old_text 在檔案中出現 %d 次，請補上更多上下文使它只出現一次", n)
+		}
+	})
+}
+
+// store 是所有寫入工具共用的關卡：路徑、白名單、大小與數量上限、不弱化測試都在這裡檢查。
+// build 依目前的檔案內容產生要寫入的完整內容與要計入寫入總量的大小。
+func (b *box) store(rel string, build func(current string, existed bool) (content string, counted int, err error)) (string, error) {
 	cleaned, real, abs, err := b.resolve(rel, false)
 	if err != nil {
 		return "", err
@@ -619,21 +667,25 @@ func (b *box) writeFile(rel, content string) (string, error) {
 	if !hasAllowedPrefix(cleaned) || !hasAllowedPrefix(real) {
 		return "", fmt.Errorf("不能寫入 %s：只能寫入 internal/、db/、docs/、cmd/ 底下的檔案", real)
 	}
-	if len(content) > maxFileBytes {
-		return "", fmt.Errorf("內容超過 %d bytes", maxFileBytes)
-	}
-	if _, seen := b.originals[real]; !seen && len(b.originals) >= maxWrittenFiles {
-		return "", fmt.Errorf("單次修正最多寫入 %d 個檔案", maxWrittenFiles)
-	}
-	if b.total+len(content) > maxTotalWritten {
-		return "", fmt.Errorf("單次修正寫入的總大小超過 %d bytes", maxTotalWritten)
-	}
 	if info, statErr := os.Lstat(abs); statErr == nil && info.Mode()&fs.ModeSymlink != 0 {
 		return "", errors.New("不能覆寫符號連結")
 	}
 	old, existed := "", false
 	if data, readErr := os.ReadFile(abs); readErr == nil {
 		old, existed = string(data), true
+	}
+	content, counted, err := build(old, existed)
+	if err != nil {
+		return "", err
+	}
+	if len(content) > maxFileBytes {
+		return "", fmt.Errorf("內容超過 %d bytes", maxFileBytes)
+	}
+	if _, seen := b.originals[real]; !seen && len(b.originals) >= maxWrittenFiles {
+		return "", fmt.Errorf("單次修正最多寫入 %d 個檔案", maxWrittenFiles)
+	}
+	if b.total+counted > maxTotalWritten {
+		return "", fmt.Errorf("單次修正寫入的總大小超過 %d bytes", maxTotalWritten)
 	}
 	if strings.HasSuffix(real, "_test.go") && existed {
 		if len(testFuncPattern.FindAllString(content, -1)) < len(testFuncPattern.FindAllString(old, -1)) {
@@ -649,7 +701,7 @@ func (b *box) writeFile(rel, content string) (string, error) {
 	if err := os.WriteFile(abs, []byte(content), 0o644); err != nil {
 		return "", fmt.Errorf("寫入檔案：%w", err)
 	}
-	b.total += len(content)
+	b.total += counted
 	if _, seen := b.originals[real]; !seen {
 		b.originals[real] = original{existed: existed, content: old}
 		b.order = append(b.order, real)
