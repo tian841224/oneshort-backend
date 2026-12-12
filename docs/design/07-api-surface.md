@@ -64,8 +64,8 @@
 | POST | `/parties/{partyId}/members` | session | 直接加入，只限快速隊伍（OPEN／PASSWORD）；一般隊伍一律走申請 |
 | DELETE | `/parties/{partyId}/members/me` | session | 離開 |
 | DELETE | `/parties/{partyId}/members/{memberId}` | session | 踢出成員或移除手動佔位 |
-| GET | `/parties/{partyId}/applications` | session | 待審申請（管理者） |
-| POST | `/parties/{partyId}/applications` | session | 申請 |
+| GET | `/parties/{partyId}/applications` | session | 待審申請（管理者；`limit`、`cursor`，依申請先後） |
+| POST | `/parties/{partyId}/applications` | session | 申請 `{character_id, preferred_slot_id?, password?}`；免審核時同交易自動接受 |
 | PATCH | `/parties/{partyId}/applications/{applicationId}` | session | 審核 `{action: accept\|reject}` |
 | DELETE | `/parties/{partyId}/applications/{applicationId}` | session | 申請人取消 |
 | POST | `/parties/{partyId}/slots` | session | 新增席位 |

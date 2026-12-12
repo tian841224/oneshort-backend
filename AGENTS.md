@@ -121,7 +121,7 @@ make check             # 依序檢查完整產生結果、lint、單元與整合
 make run               # 本機跑 oneshort all（需先 make migrate；0.4 起再 seed-catalog）
 ```
 
-- Go 版本以 `go.mod` 為準（目前 1.27.4）。本機版本較舊時，Go 會自動下載對應的 toolchain。
+- Go 版本以 `go.mod` 為準（目前 1.27.5）。本機版本較舊時，Go 會自動下載對應的 toolchain。
 - 沒有 Docker 時須自行啟動 PostgreSQL 與 Redis，並設定實際連線字串；`db-start` 不提供原生服務啟動腳本。
 - golangci-lint 要用 v2.15.0 以上、且以同一個 Go 版本建置的版本。
 

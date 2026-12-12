@@ -9,6 +9,7 @@ import (
 
 	"github.com/tian841224/oneshort-backend/internal/catalog"
 	"github.com/tian841224/oneshort-backend/internal/identity"
+	"github.com/tian841224/oneshort-backend/internal/messaging"
 	"github.com/tian841224/oneshort-backend/internal/platform/clock"
 	"github.com/tian841224/oneshort-backend/internal/platform/crypto"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
@@ -18,14 +19,15 @@ import (
 
 // Deps 是建立 party.Module 所需的依賴。
 type Deps struct {
-	Pool     *db.Pool
-	Tx       db.TxRunner
-	Clock    clock.Clock
-	Logger   *slog.Logger
-	Outbox   *outbox.Writer
-	Identity *identity.Module
-	Catalog  *catalog.Module
-	Limiter  *ratelimit.Limiter
+	Pool      *db.Pool
+	Tx        db.TxRunner
+	Clock     clock.Clock
+	Logger    *slog.Logger
+	Outbox    *outbox.Writer
+	Identity  *identity.Module
+	Messaging *messaging.Module
+	Catalog   *catalog.Module
+	Limiter   *ratelimit.Limiter
 	// PasswordKeys 加密隊伍密碼；密文以隊伍 ID 綁定，不能搬到別的隊伍。
 	PasswordKeys *crypto.Keyring
 	// TrustedProxyHops 決定如何從 X-Forwarded-For 取得來源 IP（密碼限流以 IP 計算）。
@@ -40,6 +42,7 @@ type Module struct {
 	logger       *slog.Logger
 	outbox       *outbox.Writer
 	identity     *identity.Module
+	messaging    *messaging.Module
 	catalog      *catalog.Module
 	limiter      *ratelimit.Limiter
 	passwordKeys *crypto.Keyring
@@ -48,9 +51,9 @@ type Module struct {
 
 // New 建立 party.Module；必要依賴缺少時 panic（組裝錯誤，啟動就該失敗）。
 func New(d Deps) *Module {
-	if d.Pool == nil || d.Tx == nil || d.Clock == nil || d.Outbox == nil || d.Identity == nil ||
+	if d.Pool == nil || d.Tx == nil || d.Clock == nil || d.Outbox == nil || d.Identity == nil || d.Messaging == nil ||
 		d.Catalog == nil || d.Limiter == nil || d.PasswordKeys == nil {
-		panic("party: Pool、Tx、Clock、Outbox、Identity、Catalog、Limiter 與 PasswordKeys 不可為 nil")
+		panic("party: Pool、Tx、Clock、Outbox、Identity、Messaging、Catalog、Limiter 與 PasswordKeys 不可為 nil")
 	}
 	logger := d.Logger
 	if logger == nil {
@@ -63,6 +66,7 @@ func New(d Deps) *Module {
 		logger:       logger.With(slog.String("module", "party")),
 		outbox:       d.Outbox,
 		identity:     d.Identity,
+		messaging:    d.Messaging,
 		catalog:      d.Catalog,
 		limiter:      d.Limiter,
 		passwordKeys: d.PasswordKeys,

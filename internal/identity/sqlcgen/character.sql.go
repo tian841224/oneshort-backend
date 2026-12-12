@@ -87,6 +87,32 @@ func (q *Queries) CreateCharacter(ctx context.Context, arg CreateCharacterParams
 	return err
 }
 
+const getCharacterForShare = `-- name: GetCharacterForShare :one
+SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at
+FROM identity.characters
+WHERE id = $1
+FOR SHARE
+`
+
+// 以共享鎖鎖定任一帳號底下的角色（含已停用），讓別人無法同時修改或刪除它；不存在時查不到列。
+func (q *Queries) GetCharacterForShare(ctx context.Context, id uuid.UUID) (IdentityCharacter, error) {
+	row := q.db.QueryRow(ctx, getCharacterForShare, id)
+	var i IdentityCharacter
+	err := row.Scan(
+		&i.ID,
+		&i.AccountID,
+		&i.Code,
+		&i.Name,
+		&i.JobClassID,
+		&i.Level,
+		&i.IsPrimary,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+	)
+	return i, err
+}
+
 const getOwnedCharacterForUpdate = `-- name: GetOwnedCharacterForUpdate :one
 SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at
 FROM identity.characters

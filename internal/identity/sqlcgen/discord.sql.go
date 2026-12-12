@@ -196,6 +196,20 @@ func (q *Queries) HasActiveBanForIdentity(ctx context.Context, arg HasActiveBanF
 	return column_1, err
 }
 
+const hasDiscordIdentity = `-- name: HasDiscordIdentity :one
+SELECT EXISTS (
+    SELECT 1 FROM identity.auth_identities
+    WHERE account_id = $1 AND provider = 'DISCORD'
+)
+`
+
+func (q *Queries) HasDiscordIdentity(ctx context.Context, accountID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, hasDiscordIdentity, accountID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const insertAuthIdentity = `-- name: InsertAuthIdentity :exec
 INSERT INTO identity.auth_identities (id, account_id, provider, subject, created_at)
 VALUES ($1, $2, $3, $4, $5)
