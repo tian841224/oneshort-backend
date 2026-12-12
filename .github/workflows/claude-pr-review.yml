@@ -20,7 +20,7 @@ permissions:
   contents: read
 
 jobs:
-  # 每次推送先停用 auto-merge，避免上一版審查通過後的新 commit 未經審查就被合併。
+  # 每次推送先停用 auto-merge，避免上一版審查通過後的新 commit 未經審查就被合併；人工推送時另外移除 needs-human。
   # 這個 job 不拿金鑰、不執行 PR 的程式碼。
   reset:
     name: 重設 auto-merge
@@ -54,6 +54,16 @@ jobs:
             echo "無法確認 auto-merge 已停用"
             exit 1
           fi
+
+      # 人推送新的 commit 代表已處理過，移除 needs-human 讓審查重新判斷；
+      # 自動修正以 App 身分推送（sender 為 Bot），不能移除，否則「連續相同問題，停止自動修正」的標籤會立刻被清掉而無限循環。
+      # 標籤不存在或移除失敗不影響後續審查。
+      - name: 人工推送時移除 needs-human
+        if: github.event.sender.type == 'User'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: gh pr edit "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --remove-label needs-human || true
 
   review:
     name: Claude review
