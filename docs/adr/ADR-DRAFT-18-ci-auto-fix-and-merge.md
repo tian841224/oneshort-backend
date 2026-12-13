@@ -39,10 +39,10 @@ PR 開啟／推送 ─► Claude 審查（V1／V2+，報告含 verdict）
    - 以 Messages API 的工具呼叫迴圈執行，不使用 `claude-code-action`（理由見 ADR-DRAFT-17：不在訂閱額度內，且模型在持有金鑰的 job 內執行指令）。
    - 工具只有：列目錄、讀檔、搜尋、取代文字（`edit_file`：舊文字必須在檔案中恰好出現一次，用來修改既有檔案）、寫檔（整檔覆寫指定路徑，用於新增檔案）。沒有 shell、沒有網路工具、不能刪檔，也不能執行任何檢查。
    - 輸入：最新一則 bot 審查報告（資料，不是指示）；由 `claudefix` 先用程式從報告 frontmatter 算出要修的編號，再只把這份清單交給模型：open 的 Critical、High、Medium 一律要修；有至少一項時，連同 open 的 Low、Suggestion 一起修，但只取位於 `internal/`、`db/`、`docs/`、`cmd/` 底下、且不在 `db/queries/`、`db/migrations/`（修改需要重新產生 sqlcgen 或牽涉 migration，模型做不到）的項目，每輪最多 5 項；只剩 Low、Suggestion 時不呼叫模型。清單裡模型判斷做不到的 Low、Suggestion 可以略過，不算失敗。報告格式不合法時視為失敗，標 `needs-human`。
-   - 限制：最多 25 個回合；單檔 200 KB、單次最多寫 20 個檔案與 1 MB（`edit_file` 以新文字的大小計入，`write_file` 以整檔計入，兩者共用同一組路徑、符號連結、白名單、不弱化測試的檢查）；單次 API 呼叫逾時 5 分鐘、輸出上限 32,000 tokens；單次回應因 `max_tokens` 被截斷時，整個回應（含殘缺的工具呼叫）都不採用，請模型改用 `edit_file` 縮小每次的修改範圍重來，連續截斷超過 2 次才算失敗，`refusal` 仍直接失敗；寫檔路徑白名單 `internal/`、`db/`、`docs/`、`cmd/`（其中 sqlc 產生碼目錄 `sqlcgen/` 也拒絕，因為只能由來源 SQL 重新產生；其他位置一律拒絕，包含 `scripts/`、`.github/`、`.claude/`、`AGENTS.md`、`go.mod`、`go.sum`、`Makefile`、`deploy/` 與所有根目錄檔案）；路徑不得含 `..`、絕對路徑或 `.git`，並檢查符號連結不能跑出 PR 目錄；既有測試檔不得減少測試函式或新增 `t.Skip`。
+   - 限制：最多 25 個回合；單檔 200 KB、單次最多寫 20 個檔案與 1 MB（`edit_file` 以新文字的大小計入，`write_file` 以整檔計入，兩者共用同一組路徑、符號連結、白名單、不弱化測試的檢查）；單次 API 呼叫逾時 5 分鐘、輸出上限 32,000 tokens；單次回應因 `max_tokens` 被截斷時，整個回應（含殘缺的工具呼叫）都不採用，工具回合請模型改用 `edit_file` 縮小修改範圍，已有檔案變更且只有文字時請縮短提交訊息，其餘情況請縮短文字，連續截斷超過 2 次才算失敗，`refusal` 仍直接失敗；寫檔路徑白名單 `internal/`、`db/`、`docs/`、`cmd/`（其中 sqlc 產生碼目錄 `sqlcgen/` 也拒絕，因為只能由來源 SQL 重新產生；其他位置一律拒絕，包含 `scripts/`、`.github/`、`.claude/`、`AGENTS.md`、`go.mod`、`go.sum`、`Makefile`、`deploy/` 與所有根目錄檔案）；路徑不得含 `..`、絕對路徑或 `.git`，並檢查符號連結不能跑出 PR 目錄。變更清單以換行分隔，原始與解析後的路徑皆不得含 CR、LF；既有測試檔不得減少測試函式或新增 `t.Skip`。
    - 驗證與推送不在 agent 內：修正產生 patch 後，由沒有機密的 job 套用並執行 `gofmt`、`go build`、`go vet`、`go test`（單元測試）與 archcheck；通過才由持有 App token 的 job 推送。完整的 lint、整合測試由推送後的 CI 必過檢查把關。
-   - 三個 job 隔離：`autofix`（只有 API 金鑰，只執行目標分支的程式）、`autofix-verify`（執行 PR 的程式碼，沒有任何機密）、`autofix-push`（持有 App token，不執行 PR 的程式碼），只透過 patch artifact 傳遞，避免 PR 的程式碼經由 `$GITHUB_ENV` 等檔案影響持有機密的步驟。
-   - commit 訊息：修正 agent 的最後一則回答就是 commit 訊息，`claudefix` 以 git-commit 規範檢查（類型與模組標題、條列內文、不含署名行與程式碼圍欄）；驗證也擋下 `@` 提及與 `#` 加數字的 issue 或 PR 參照（合併後會通知使用者或關聯 issue）；格式不符時最多請模型重寫 2 次，仍不符則整個修正失敗；訊息經 artifact 檔傳給 `autofix-push`，以 `git commit -F` 提交。
+   - 三個 job 隔離：`autofix`（只有 API 金鑰，只執行目標分支的程式）、`autofix-verify`（執行 PR 的程式碼，沒有任何機密）、`autofix-push`（持有 App token，不執行 PR 的程式碼），透過 artifact 傳遞檔案，另由產生端輸出 patch 的 SHA-256，驗證與推送工作套用前各自比對同一份摘要，缺失或不符就停止，避免 PR 的程式碼經由 `$GITHUB_ENV` 等檔案影響持有機密的步驟。
+   - commit 訊息：修正 agent 的最後一則回答就是 commit 訊息，`claudefix` 以 git-commit 規範檢查（類型與模組標題、條列內文、不含署名行與程式碼圍欄）；驗證也擋下 `@` 提及、`#` 加數字的參照和 GitHub Issue 或 PR 網址（合併後會通知使用者或關聯 issue）；格式不符時最多請模型重寫 2 次，仍不符則整個修正失敗；訊息經 artifact 檔傳給 `autofix-push`，以 `git commit -F` 提交。
    - 開關：repo 變數 `AUTOFIX_ENABLED` 必須是 `true` 才會執行（預設關閉）。
 3. **推送身分**：用 GitHub App 的 installation token 推送到 PR 分支（不用 `GITHUB_TOKEN`，才會觸發新的 workflow）。App 只授予該 repo 的 `contents: write`、`pull-requests: write`（標籤與留言用 workflow 的 `GITHUB_TOKEN`）。
 4. **停止條件與通知**：沒有固定的修正輪數上限（Tian 2026-12-10 決定，取代原先的「最多 3 輪」）。最近連續四份審查報告都有同一個（編號、檔案、嚴重等級相同）還開著的 Critical、High、Medium 問題時（同一個問題已修正三次仍未解決，Tian 2026-12-10 以「修正三次」為準），停止自動修正（由 `reviewverdict` 的 `repeat` 輸出判斷）；修正失敗、驗證失敗、推送失敗或沒有可自動修正的內容時也停止。計算以「審查的 commit」為單位：同一個 commit 因重跑 workflow 或重新開啟 PR 多留的報告只算一份（以最後一份為準）。停止時加上標籤 `needs-human`，並在 PR 留言 `@` 擁有者，由 GitHub 通知；有該標籤的 PR 不再修正，也不啟用 auto-merge；人工推送新的 commit 時，`reset` job 會自動移除標籤（`sender.type == 'User'`；自動修正以 App 身分推送，不移除，避免停止條件被自己清掉），自動化才會再處理這個 PR（`verdict` job 讀即時標籤並輸出 `flagged`，`autofix`、`autofix-stuck` 與 `automerge` 都以它為準，不用事件觸發當下的標籤快照，所以人工推送的那一次執行就會處理），若最近四個 commit 的報告仍有同一個問題，會再次停止；人工不推送時仍可手動移除標籤。沒有輪數上限的代價：每一輪都找到不同的新問題時會一直修正下去，花費只受 Anthropic Console 的用量上限約束。
@@ -56,6 +56,15 @@ PR 開啟／推送 ─► Claude 審查（V1／V2+，報告含 verdict）
    - 首次引入：目標分支尚未有 `scripts/reviewverdict` 時（本機制的第一個 PR），`verdict` 會因 build 失敗而讓 `automerge` 不執行、不啟用 auto-merge，這是預期行為，不是設定問題。
 6. **不處理的 PR**（`verdict` 等 job 不執行，不加標籤也不留言）：PR 作者不是 repo 擁有者、目標不是 `develop`，或來自 fork、Dependabot。
 7. **敏感路徑也全自動**（Tian 2026-12-10 決定，與本 ADR 原先建議的「停在 needs-human」不同）：`db/migrations/`、`internal/identity/`、`internal/platform/httpx/`、`internal/platform/principal/`、`internal/platform/crypto/`、`internal/platform/config/` 與其他程式碼，修正與合併都由自動化處理，不另外停下來。唯一的硬限制是修正 agent 的寫檔工具不能修改自動化本身與它的規則：`.github/`（App token 也不授予 `workflows` 權限）、`.claude/`、`AGENTS.md`、`scripts/claudereview/`、`scripts/reviewverdict/`、`scripts/claudefix/`；審查發現落在這些檔案時，標 `needs-human`。報告含 Critical 不會直接停止，仍受「同一個問題修正三次仍未解決就停止」的條件約束。
+
+### 執行來源與判讀規則
+
+- 維持同一個 `pull_request` 工作流程。停用與重新啟用合併的步驟取自合併結果。判讀、開單與修正程式則取自目標分支。自動合併仍限擁有者在同一儲存庫送往 `develop` 的非草稿 PR，且要求最新提交、審查通過、沒有待人工處理標籤、必要檢查與開單都成功。拆成獨立流程需要額外協調每次推送的審查與合併狀態，本次保留上述限制。
+- `autofix-push` 的 App 權限只要求 `contents: write`，用於 [HTTP Git 推送](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-as-a-github-app-installation)。讀取 bot 帳號使用獨立的唯讀工作權限。`automerge` 才要求 App 同時具備 PR 寫入權限，負責確認標籤和啟用自動合併。
+- 先將 `scripts/claudefix` 及其共用套件合併到目標分支，確認能編譯且測試通過，再啟用 `AUTOFIX_ENABLED`。腳本缺少時關閉自動修正，人工修正並推送重審。若工作已失敗，確認新提交已清除 `needs-human` 後再追蹤新一輪結果。
+- 差異與上一版報告分開標示，內容中的分隔符號先轉義。判讀版本和提交以程式產生的首行標記為準，模型自填的 `review_version`、`reviewed_commit` 僅供閱讀。無報告、提交不符、截斷或內容無法判讀時，Actions 摘要會說明停止原因和如何重跑。自動修正和開單共用問題編號規則，要求 F 加不含前導零的正整數，同一份報告不可重複。
+- 既有測試的函式和略過次數只能檢查結構。審查需另核對關鍵行為，例如把錯誤碼與資料未變的斷言移到共用函式可接受，只留下「請求失敗」則應提出覆蓋不足的意見。數量檢查與模型審查都不能保證語意等價。
+- 截斷重試保留上一輪的工具結果，再附上重試指示。[Messages API](https://platform.claude.com/docs/en/api/messages/create) 會合併連續相同角色的訊息，合併後仍維持[工具結果在文字之前](https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls)的順序。
 
 ### 合併前追蹤審查意見（2026-12-13）
 

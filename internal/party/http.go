@@ -88,7 +88,7 @@ type listPartiesQuery struct {
 }
 
 type verifyPasswordRequest struct {
-	Password string `json:"password" binding:"required"`
+	Password string `json:"password" binding:"required,max=20"`
 }
 
 // handleCreateParty 處理 POST /parties。

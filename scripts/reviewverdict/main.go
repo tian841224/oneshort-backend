@@ -1,6 +1,6 @@
 // Command reviewverdict 從 PR 的留言找出 github-actions[bot] 最新的 Claude 審查報告，判斷這份報告
 // 對目前的 head commit 是否通過，並檢查同一個問題是否一直沒解決，印成 GitHub Actions 的輸出格式
-// （verdict=pass|needs_changes|unknown 與 repeat=true|false）。
+// （verdict=pass|needs_changes|unknown 與 repeat=true|false，unknown 時附上 reason）。
 // 由 PR 審查的 CI workflow 執行，決定是否啟用 auto-merge；任何不確定的情況都回報 unknown，不會是 pass。
 //
 //	go run ./scripts/reviewverdict <留言 JSON 檔（gh api --paginate 的輸出）> <目前的 head commit>
@@ -61,6 +61,7 @@ const repeatWindow = 4
 // Repeat 表示最近連續 repeatWindow 份報告都有同一個還開著的 Critical、High、Medium 問題。
 type result struct {
 	Verdict   string
+	Reason    string
 	Commit    string
 	Repeat    bool
 	CommentID int64
@@ -100,6 +101,9 @@ func run(commentsPath, head string, out io.Writer) error {
 		return err
 	}
 	_, err = fmt.Fprintf(out, "verdict=%s\nrepeat=%t\n", r.Verdict, r.Repeat)
+	if err == nil && r.Verdict == verdictUnknown {
+		_, err = fmt.Fprintf(out, "reason=%s\n", r.Reason)
+	}
 	return err
 }
 
@@ -114,15 +118,21 @@ func decide(commentsJSON []byte, head string) (result, error) {
 	if err != nil {
 		return result{}, err
 	}
-	latest := ""
-	if len(reports) > 0 {
-		latest = reports[len(reports)-1]
+	if len(reports) == 0 {
+		return result{Verdict: verdictUnknown, Reason: "missing"}, nil
 	}
-	r := parse(latest)
+	r := parse(reports[len(reports)-1])
 	r.CommentID = commentID
+	if r.Commit == "" {
+		return r, nil
+	}
 	if r.Commit != head {
 		r.Verdict = verdictUnknown
+		r.Reason = "stale"
 		return r, nil
+	}
+	if r.Verdict == verdictUnknown && r.Reason == "" {
+		r.Reason = "invalid"
 	}
 	r.Repeat = repeated(reports)
 	return r, nil
@@ -222,14 +232,15 @@ func botReports(raw []byte) ([]string, int64, error) {
 func parse(text string) result {
 	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 	if len(lines) == 0 {
-		return result{Verdict: verdictUnknown}
+		return result{Verdict: verdictUnknown, Reason: "invalid"}
 	}
 	m := markerPattern.FindStringSubmatch(strings.TrimSpace(lines[0]))
 	if m == nil {
-		return result{Verdict: verdictUnknown}
+		return result{Verdict: verdictUnknown, Reason: "invalid"}
 	}
 	r := result{Verdict: verdictUnknown, Commit: m[1]}
 	if truncated(lines) {
+		r.Reason = "truncated"
 		return r
 	}
 	front, ok := frontmatter(lines[1:])

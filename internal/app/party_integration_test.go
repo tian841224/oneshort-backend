@@ -1,6 +1,6 @@
 //go:build integration
 
-// 用途：party 模組 3.2 端到端整合測試（需要真的 PostgreSQL 與 Redis）：建立、詳情遮罩、列表篩選與分頁、
+// 用途：隊伍端到端整合測試（需要真的 PostgreSQL 與 Redis），涵蓋建立、詳情遮罩、列表篩選與分頁、
 // 密碼驗證與限流退還、活動排他、訪客限制，以及 parties.changed 事件寫入 outbox。
 
 package app_test
@@ -8,6 +8,7 @@ package app_test
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -343,6 +344,27 @@ func TestPartyAPI_PasswordFlow(t *testing.T) {
 	require.Equal(t, "PARTY_PASSWORD_NOT_REQUIRED", problem(t, r).Code)
 }
 
+func TestPartyAPI_PasswordCheckLengthLimit(t *testing.T) {
+	s := newIdentityServer(t)
+	leader := s.member(t, "PWDLIMIT", 80)
+	viewer := s.member(t, "PWDVIEW", 60)
+	password := strings.Repeat("字", 20)
+	created, _ := s.createParty(t, leader, createBody(leader.characterID, s.firstRaidTargetID(t),
+		`"requires_password":true`, fmt.Sprintf(`"password":%q`, password)), http.StatusCreated)
+	check := func(value string) result {
+		t.Helper()
+		r, _ := s.send(t, http.MethodPost, "/parties/"+created.ID.String()+"/password-checks",
+			randomIP(), viewer.token, fmt.Sprintf(`{"password":%q}`, value))
+		return r
+	}
+	for _, value := range []string{"", strings.Repeat("a", 21), password + "字"} {
+		r := check(value)
+		require.Equal(t, http.StatusBadRequest, r.status, string(r.body))
+		require.Equal(t, "REQUEST_VALIDATION_FAILED", problem(t, r).Code)
+	}
+	require.Equal(t, http.StatusNoContent, check(password).status)
+}
+
 func TestPartyAPI_PasswordRateLimitCountsOnlyFailures(t *testing.T) {
 	s := newIdentityServer(t)
 	raid := s.firstRaidTargetID(t)
@@ -494,6 +516,52 @@ func TestPartyAPI_ListFiltersAndPagination(t *testing.T) {
 		r, _ := s.send(t, http.MethodGet, "/parties"+q, randomIP(), "", "")
 		require.Equal(t, http.StatusBadRequest, r.status, q+": "+string(r.body))
 	}
+}
+
+func TestPartyAPI_PublicAndMineShareFiltersAndOrdering(t *testing.T) {
+	s := newIdentityServer(t)
+	leader := s.member(t, "LISTBOTH", 80)
+	raid := s.firstRaidTargetID(t)
+	live, _ := s.createParty(t, leader, createBody(leader.characterID, raid,
+		`"kind":"QUICK"`, `"slots":[{},{}]`), http.StatusCreated)
+	s.clk.Advance(time.Second)
+	future := s.clk.Now().Add(72 * time.Hour).UTC().Format(time.RFC3339)
+	scheduled, _ := s.createParty(t, leader, createBody(leader.characterID, raid,
+		`"scheduled_at":"`+future+`"`, `"type":"TRAINING"`, `"target_raid_id":-`, `"target_map_id":1001`), http.StatusCreated)
+
+	// 兩隊都在公開列表，且由同一個帳號建立，兩種查詢應回傳相同的卡片和游標。
+	check := func(query string, want ...uuid.UUID) *string {
+		t.Helper()
+		public, _ := s.send(t, http.MethodGet, "/parties?"+query, randomIP(), "", "")
+		mine, _ := s.send(t, http.MethodGet, "/parties?mine=true&"+query, randomIP(), leader.token, "")
+		require.Equal(t, http.StatusOK, public.status, query)
+		require.Equal(t, http.StatusOK, mine.status, query)
+		require.JSONEq(t, string(public.body), string(mine.body), query)
+		var page struct {
+			Items []struct {
+				ID uuid.UUID `json:"id"`
+			} `json:"items"`
+			Next *string `json:"next_cursor"`
+		}
+		public.decode(t, &page)
+		require.Len(t, page.Items, len(want), query)
+		for i, id := range want {
+			require.Equal(t, id, page.Items[i].ID, query)
+		}
+		return page.Next
+	}
+	check("", scheduled.ID, live.ID)
+	check("kind=STANDARD", scheduled.ID)
+	check("type=BOSS", live.ID)
+	check("status=ACTIVE")
+	check("target="+url.QueryEscape(scheduled.Target.Name), scheduled.ID)
+	check("time_scope=now", live.ID)
+	check("level=40", live.ID)
+	check("job_class_id=5", live.ID)
+	check("level=80&job_class_id=100", scheduled.ID, live.ID)
+	cursor := check("limit=1", scheduled.ID)
+	require.NotNil(t, cursor)
+	require.Nil(t, check("limit=1&cursor="+url.QueryEscape(*cursor), live.ID))
 }
 
 func TestPartyAPI_MineAndHiddenAndClosedVisibility(t *testing.T) {

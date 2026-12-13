@@ -192,6 +192,40 @@ func TestWriteRejectsForbiddenPaths(t *testing.T) {
 	}
 }
 
+func TestWriteKeepsOnePathPerLine(t *testing.T) {
+	root, report := repo(t, nil)
+	server, api := startAPI(t, step{tools: []toolCall{
+		write("docs/a\nb.md", "x"),
+		write("docs/a\rb.md", "x"),
+		write("docs/使用 說明.md", "ok"),
+	}})
+
+	res, err := runFix(t, server.URL, root, report)
+	require.NoError(t, err)
+	require.Equal(t, []string{"docs/使用 說明.md"}, res.Changed)
+	results := toolResults(t, api.requests[1])
+	require.Len(t, results, 3)
+	require.True(t, results[0].isError)
+	require.True(t, results[1].isError)
+	require.False(t, results[2].isError)
+}
+
+func TestWriteRejectsLineBreakInResolvedDirectory(t *testing.T) {
+	root, report := repo(t, nil)
+	dir := filepath.Join(root, "docs", "a\nb")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Skipf("無法建立含換行的目錄：%v", err)
+	}
+	symlinkOrSkip(t, dir, filepath.Join(root, "docs", "alias"))
+	server, api := startAPI(t, step{tools: []toolCall{write("docs/alias/test.md", "x")}})
+
+	res, err := runFix(t, server.URL, root, report)
+	require.NoError(t, err)
+	require.Empty(t, res.Changed)
+	require.True(t, toolResults(t, api.requests[1])[0].isError)
+	require.NoFileExists(t, filepath.Join(dir, "test.md"))
+}
+
 func TestWriteAllowsCreatingFilesInAllowedDirectories(t *testing.T) {
 	root, report := repo(t, map[string]string{"internal/a.go": "package a\n"})
 	paths := []string{"internal/pkg/new.go", "db/migrations/20261210_x.sql", "docs/design/x.md", "cmd/x/main.go"}
@@ -521,6 +555,10 @@ func TestValidateCommitMessage(t *testing.T) {
 		{"標題提到使用者", "fix(party): 通知 @someone\n\n- 修正缺少的檢查", "@"},
 		{"內文引用 issue", "fix(party): 修正檢查\n\n- 修正缺少的檢查，Fixes #123", "#"},
 		{"標題引用 issue", "fix(party): 修正 #45 的檢查\n\n- 修正缺少的檢查", "#"},
+		{"完整 Issue 網址", validMessage + "，Fixes https://github.com/owner/repo/issues/123", "issue"},
+		{"完整 PR 網址", validMessage + " HTTP://GitHub.com/owner/repo/pull/12/files", "PR"},
+		{"一般文件網址", validMessage + " https://docs.github.com/en/issues/1", ""},
+		{"儲存庫內的文件", validMessage + " https://github.com/owner/repo/blob/main/issues/1.md", ""},
 		{"信箱不算提及", "fix(party): 修正檢查\n\n- 寄件人改用 noreply@example.com", ""},
 		{"含程式碼圍欄", "```\n" + validMessage + "\n```", "圍欄"},
 		{"modify 不在 AGENTS.md 的類型清單", "modify(party): 調整檢查\n\n- 調整缺少的檢查", "標題"},
@@ -768,11 +806,39 @@ func TestRunRetriesAfterMaxTokensWithoutKeepingTruncatedContent(t *testing.T) {
 	got, err := os.ReadFile(filepath.Join(root, "internal", "a.go"))
 	require.NoError(t, err)
 	require.Equal(t, "package a\n\nvar x = 2\n", string(got), "被截斷回應裡的工具呼叫不能生效")
-	second, err := json.Marshal(api.requests[1])
+	second, err := json.Marshal(api.requests[1]["messages"])
 	require.NoError(t, err)
 	require.NotContains(t, string(second), "TRUNCATED_PARTIAL")
 	require.Contains(t, string(second), "edit_file")
 	require.Contains(t, string(second), "截斷")
+}
+
+func TestRunRetriesTruncatedCommitAfterToolResults(t *testing.T) {
+	root, report := repo(t, nil)
+	server, api := startAPI(t,
+		step{tools: []toolCall{write("internal/a.go", "package a\n")}},
+		step{truncated: true, text: "TRUNCATED_COMMIT"},
+		step{text: validMessage},
+	)
+
+	res, err := runFix(t, server.URL, root, report)
+	require.NoError(t, err)
+	require.Equal(t, validMessage, res.Message)
+	require.Equal(t, []string{"internal/a.go"}, res.Changed)
+	require.Len(t, api.requests, 3)
+	messages := api.requests[2]["messages"].([]any)
+	require.Len(t, messages, 4)
+	require.Equal(t, api.requests[1]["messages"], messages[:3])
+	require.Equal(t, "user", messages[2].(map[string]any)["role"])
+	results := messages[2].(map[string]any)["content"].([]any)
+	require.Len(t, results, 1)
+	require.Equal(t, "tool_result", results[0].(map[string]any)["type"])
+	retry := messages[3].(map[string]any)
+	require.Equal(t, "user", retry["role"])
+	require.Contains(t, retry["content"], "縮短")
+	require.Contains(t, retry["content"], "commit 訊息")
+	require.NotContains(t, retry["content"], "edit_file")
+	require.NotContains(t, retry["content"], "TRUNCATED_COMMIT")
 }
 
 func TestRunFailsAfterTooManyConsecutiveMaxTokens(t *testing.T) {

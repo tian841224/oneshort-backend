@@ -5,6 +5,7 @@ package realtime
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -19,34 +20,45 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
-// controlledWriteContext 在第一次呼叫 Deadline 時暫停，用來卡在版本檢查之後、寫入之前。
-// 依賴 context.WithTimeout 會呼叫父 context 的 Deadline。
-type controlledWriteContext struct {
-	context.Context
-	paused  atomic.Bool
+// 握手完成後才啟用，讓第一個通過訂閱版本檢查的事件停在實際寫入處。
+type pausedWriteListener struct {
+	net.Listener
+	armed   atomic.Bool
 	entered chan struct{}
-	release chan struct{}
+	release <-chan struct{}
 }
 
-func (c *controlledWriteContext) Deadline() (time.Time, bool) {
-	if c.paused.CompareAndSwap(false, true) {
-		close(c.entered)
-		select {
-		case <-c.release:
-		case <-c.Done():
-		}
+func (l *pausedWriteListener) Accept() (net.Conn, error) {
+	conn, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
 	}
-	return c.Context.Deadline()
+	return &pausedWriteConn{Conn: conn, listener: l}, nil
+}
+
+type pausedWriteConn struct {
+	net.Conn
+	listener *pausedWriteListener
+}
+
+func (c *pausedWriteConn) Write(p []byte) (int, error) {
+	if c.listener.armed.CompareAndSwap(true, false) {
+		close(c.listener.entered)
+		<-c.listener.release
+	}
+	return c.Conn.Write(p)
 }
 
 func TestGateway_AdmittedFramePrecedesRevocationWithoutBlockingReception(t *testing.T) {
-	gw, server, client := pausedGatewayConnection(t)
+	pause, release := context.WithCancel(t.Context())
+	defer release()
+	listener := &pausedWriteListener{entered: make(chan struct{}), release: pause.Done()}
+	gw, server, client := gatewayConnectionWithListener(t, listener)
 	room := PartyRoom(uuid.New())
 	require.NoError(t, gw.trySubscribe(server, room, 0))
 	dispatchTestEvent(t, gw, "in-flight", room, "test.private", nil)
 	dispatchTestEvent(t, gw, "queued-old", room, "test.private", nil)
-	paused := &controlledWriteContext{Context: server.ctx, entered: make(chan struct{}), release: make(chan struct{})}
-	server.ctx = paused
+	listener.armed.Store(true)
 	writerDone := make(chan struct{})
 	go func() {
 		defer close(writerDone)
@@ -61,9 +73,9 @@ func TestGateway_AdmittedFramePrecedesRevocationWithoutBlockingReception(t *test
 		}
 	})
 	select {
-	case <-paused.entered:
+	case <-listener.entered:
 	case <-time.After(time.Second):
-		t.Fatal("送出流程未到達版本檢查後的寫入前間隙")
+		t.Fatal("在途事件未到達連線寫入處")
 	}
 	received := make(chan struct{})
 	go func() {
@@ -74,9 +86,9 @@ func TestGateway_AdmittedFramePrecedesRevocationWithoutBlockingReception(t *test
 	select {
 	case <-received:
 	case <-time.After(time.Second):
-		t.Fatal("單連線尚未開始寫入時，撤銷與其他 Redis 事件接收被阻塞")
+		t.Fatal("單連線寫入暫停時，撤銷與其他 Redis 事件接收被阻塞")
 	}
-	close(paused.release)
+	release()
 	var ids []string
 	for {
 		var ev WireEvent
@@ -91,6 +103,11 @@ func TestGateway_AdmittedFramePrecedesRevocationWithoutBlockingReception(t *test
 
 func pausedGatewayConnection(t *testing.T) (*Gateway, *clientConn, *websocket.Conn) {
 	t.Helper()
+	return gatewayConnectionWithListener(t, nil)
+}
+
+func gatewayConnectionWithListener(t *testing.T, listener *pausedWriteListener) (*Gateway, *clientConn, *websocket.Conn) {
+	t.Helper()
 	res := newFakeResolver()
 	p := principal.Principal{AccountID: uuid.New(), SessionID: uuid.New(), Kind: principal.KindMember}
 	res.Set("token", p)
@@ -103,7 +120,7 @@ func pausedGatewayConnection(t *testing.T) (*Gateway, *clientConn, *websocket.Co
 	require.NoError(t, err)
 	accepted := make(chan *websocket.Conn, 1)
 	release := make(chan struct{})
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ws, acceptErr := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 		if acceptErr != nil {
 			return
@@ -112,6 +129,11 @@ func pausedGatewayConnection(t *testing.T) (*Gateway, *clientConn, *websocket.Co
 		accepted <- ws
 		<-release
 	}))
+	if listener != nil {
+		listener.Listener = srv.Listener
+		srv.Listener = listener
+	}
+	srv.Start()
 	client, _, err := dialWS(t, srv.URL, testOrigin, "")
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(t.Context())
