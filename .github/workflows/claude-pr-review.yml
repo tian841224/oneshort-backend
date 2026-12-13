@@ -165,6 +165,24 @@ jobs:
           flagged=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json labels --jq '[.labels[].name] | any(. == "needs-human")')
           echo "flagged=$flagged" >> "$GITHUB_OUTPUT"
 
+      - name: 說明審查停止原因
+        if: steps.verdict.outputs.verdict == 'unknown'
+        env:
+          REASON: ${{ steps.verdict.outputs.reason }}
+          HEAD_COMMIT: ${{ steps.verdict.outputs.head }}
+        run: |
+          case "$REASON" in
+            missing) message="找不到審查報告，請確認差異未超過大小上限" ;;
+            stale) message="最新報告對應其他提交，請先確認最新一次審查是否仍在執行" ;;
+            truncated) message="審查報告遭截斷，請考慮縮小變更範圍" ;;
+            *) message="審查報告格式不完整或判定與問題清單不一致" ;;
+          esac
+          {
+            echo "### 已暫停自動修正與合併"
+            echo "提交 \`$HEAD_COMMIT\`。$message。"
+            echo "確認後到 Actions 選取最新提交的 Claude PR Review，使用 Re-run all jobs 重新審查。"
+          } >> "$GITHUB_STEP_SUMMARY"
+
   # 只有此工作能寫入 Issues，報告解析程式取自目標分支。任何一張開單失敗都不能啟用自動合併。
   track-issues:
     name: 追蹤未解決的審查意見
@@ -273,6 +291,7 @@ jobs:
       pull-requests: read
     outputs:
       changed: ${{ steps.patch.outputs.changed }}
+      patch_sha: ${{ steps.patch.outputs.patch_sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -321,6 +340,7 @@ jobs:
             [ -n "$file" ] && git add -- "$file"
           done < "$RUNNER_TEMP/changed.txt"
           git diff --cached --binary --no-ext-diff --no-textconv > "$RUNNER_TEMP/autofix.patch"
+          echo "patch_sha=$(sha256sum "$RUNNER_TEMP/autofix.patch" | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "changed=true" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -358,7 +378,11 @@ jobs:
           path: ${{ runner.temp }}
 
       - name: 套用 patch 並驗證
+        env:
+          PATCH_SHA: ${{ needs.autofix.outputs.patch_sha }}
         run: |
+          [[ "$PATCH_SHA" =~ ^[0-9a-f]{64}$ ]] || { echo "缺少有效的 patch 摘要，停止自動修正"; exit 1; }
+          printf '%s  %s\n' "$PATCH_SHA" "$RUNNER_TEMP/autofix.patch" | sha256sum --check -
           git apply --index "$RUNNER_TEMP/autofix.patch"
           test -z "$(gofmt -l cmd internal db scripts)"
           go build ./...
@@ -385,6 +409,13 @@ jobs:
           name: autofix-patch
           path: ${{ runner.temp }}
 
+      - name: 核對待推送的 patch
+        env:
+          PATCH_SHA: ${{ needs.autofix.outputs.patch_sha }}
+        run: |
+          [[ "$PATCH_SHA" =~ ^[0-9a-f]{64}$ ]] || { echo "缺少有效的 patch 摘要，停止自動修正"; exit 1; }
+          printf '%s  %s\n' "$PATCH_SHA" "$RUNNER_TEMP/autofix.patch" | sha256sum --check -
+
       - name: 取得 GitHub App token
         id: app
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -392,7 +423,6 @@ jobs:
           app-id: ${{ secrets.AUTOFIX_APP_ID }}
           private-key: ${{ secrets.AUTOFIX_APP_PRIVATE_KEY }}
           permission-contents: write
-          permission-pull-requests: write
 
       - name: 提交並推送
         env:

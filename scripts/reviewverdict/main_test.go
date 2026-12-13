@@ -158,6 +158,19 @@ func TestDecideRejectsMalformedInput(t *testing.T) {
 	}
 }
 
+func TestRunReportsMissingOrInvalidReview(t *testing.T) {
+	for _, tc := range []struct{ body, reason string }{
+		{"沒有審查報告", "missing"},
+		{marker + "缺少判定欄位", "invalid"},
+	} {
+		path := filepath.Join(t.TempDir(), "comments.json")
+		require.NoError(t, os.WriteFile(path, pages(t, []comment{botComment(tc.body)}), 0o600))
+		var out bytes.Buffer
+		require.NoError(t, run(path, "abc1234", &out))
+		require.Equal(t, "verdict=unknown\nrepeat=false\nreason="+tc.reason+"\n", out.String())
+	}
+}
+
 func TestRunPrintsGithubOutputLines(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "comments.json")
 	require.NoError(t, os.WriteFile(path, pages(t, []comment{botComment(report("pass", zero))}), 0o600))

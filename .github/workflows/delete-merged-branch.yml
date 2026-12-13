@@ -29,6 +29,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           # 分支名稱由 PR 作者決定，只能經由環境變數傳入，不能內插進指令。
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REPO_ID: ${{ github.event.repository.node_id }}
+        shell: bash
         run: |
           # develop → master 這類 PR 的 head 是長期分支，不能刪。
           case "$HEAD_REF" in
@@ -39,14 +42,36 @@ jobs:
           esac
           # 分支名稱可含 # 與 %，直接接進路徑會被截斷或解碼成別的分支；百分比編碼後只還原 /。
           encoded=$(jq -rn --arg ref "$HEAD_REF" '$ref | @uri' | sed 's|%2F|/|g')
-          if out=$(gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$encoded" 2>&1); then
+          read_head() {
+            if current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$encoded" --jq .object.sha 2>&1); then
+              [[ "$current" =~ ^[0-9a-f]{40}$ ]] || { echo "分支提交格式不符，停止清理"; exit 1; }
+            elif [[ "$current" == *"(HTTP 404)"* ]]; then
+              echo "$HEAD_REF 已不存在"
+              exit 0
+            else
+              echo "無法確認 $HEAD_REF 的狀態，停止清理"
+              exit 1
+            fi
+          }
+          read_head
+          if [[ "$current" != "$HEAD_SHA" ]]; then
+            echo "$HEAD_REF 的最新提交已改變，保留分支"
+            exit 0
+          fi
+          # 查詢後仍可能有人推送。由 GitHub 在刪除當下再次比對提交。
+          if gh api graphql -f repo="$REPO_ID" -f ref="refs/heads/$HEAD_REF" -f expected="$HEAD_SHA" -f query='
+            mutation($repo: ID!, $ref: GitRefname!, $expected: GitObjectID!) {
+              updateRefs(input: {repositoryId: $repo, refUpdates: [{
+                name: $ref, beforeOid: $expected, afterOid: "0000000000000000000000000000000000000000"
+              }]}) { clientMutationId }
+            }' --silent; then
             echo "已刪除 $HEAD_REF"
             exit 0
           fi
-          # 404 或 422：分支已被 GitHub 內建設定或其他流程刪掉，視為成功。
-          if echo "$out" | grep -qE 'HTTP (404|422)'; then
-            echo "$HEAD_REF 已不存在"
+          read_head
+          if [[ "$current" != "$HEAD_SHA" ]]; then
+            echo "$HEAD_REF 在清理期間已更新，保留分支"
             exit 0
           fi
-          echo "$out"
+          echo "$HEAD_REF 仍指向原提交，清理失敗"
           exit 1

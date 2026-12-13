@@ -11,9 +11,15 @@ import (
 const Private = "需在本機確認"
 
 var (
+	findingID      = regexp.MustCompile(`^F[1-9][0-9]*$`)
 	quotedText     = regexp.MustCompile(`^(?:"((?:[^"\\]|\\.)*)"|'((?:[^']|'')*)')(?:\s+#.*)?$`)
 	controlOrBreak = regexp.MustCompile(`[\p{Cc}\p{Zl}\p{Zp}]`)
 )
+
+// ValidFindingID 只接受 F 加上不含前導零的正整數。
+func ValidFindingID(id string) bool {
+	return findingID.MatchString(id)
+}
 
 // TextField 只接受單行文字，保留引號內的 #，去掉行尾註解。
 func TextField(line, prefix string) string {

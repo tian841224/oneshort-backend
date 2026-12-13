@@ -18,7 +18,6 @@ import (
 )
 
 var (
-	findingID = regexp.MustCompile(`^F[1-9][0-9]*$`)
 	prNumber  = regexp.MustCompile(`^[1-9][0-9]*$`)
 	wwwPrefix = regexp.MustCompile(`(?i)\b(www)\.`)
 	issueText = strings.NewReplacer("@", "＠", "#", "＃", "<", "＜", ">", "＞", "`", "ˋ", "[", "［", "]", "］")
@@ -42,7 +41,7 @@ func issueRequests(comments []byte, head, pr string, existing io.Reader, out io.
 	var requests bytes.Buffer
 	enc := json.NewEncoder(&requests)
 	for _, f := range r.Findings {
-		if !findingID.MatchString(f.ID) || seen[f.ID] {
+		if !reviewtext.ValidFindingID(f.ID) || seen[f.ID] {
 			return errors.New("審查問題編號不合法或重複")
 		}
 		seen[f.ID] = true

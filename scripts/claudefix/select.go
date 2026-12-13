@@ -4,12 +4,14 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+
+	"github.com/tian841224/oneshort-backend/scripts/internal/reviewtext"
 )
 
 // maxOptionalFindings 是每輪最多順手修的 Low 與 Suggestion 數量，避免一次改動過大而讓驗證失敗、連必修項目的修正一起丟棄。
 const maxOptionalFindings = 5
 
-// markerPattern 是審查報告第一行的版本標記；與 scripts/reviewverdict 的判斷一致。
+// markerPattern 辨識審查報告第一行的版本與提交標記。
 var markerPattern = regexp.MustCompile(`^<!-- claude-pr-review v=[0-9]{1,6} commit=[0-9a-f]{7,40} -->$`)
 
 // optionalExcludedPrefixes 是 Low 與 Suggestion 不處理的目錄：修改它們需要重新產生 sqlcgen 或牽涉 migration，
@@ -25,7 +27,7 @@ func (f finding) open() bool {
 	return f.Status != "fixed" && f.Status != "invalid"
 }
 
-// optional 回報是否為 Low 或 Suggestion；缺少或未知的嚴重等級視為必修，與 reviewverdict 的判斷一致。
+// optional 回報是否為 Low 或 Suggestion；缺少或未知的嚴重等級視為必修。
 func (f finding) optional() bool {
 	level := strings.ToLower(f.Severity)
 	return level == "low" || level == "suggestion"
@@ -46,10 +48,14 @@ func selectTargets(report string) ([]finding, error) {
 	all := parseFindings(front)
 
 	hasRequired := false
+	seen := make(map[string]bool, len(all))
 	for _, f := range all {
+		if !reviewtext.ValidFindingID(f.ID) || seen[f.ID] {
+			return nil, errors.New("審查問題編號不合法或重複")
+		}
+		seen[f.ID] = true
 		if f.open() && !f.optional() {
 			hasRequired = true
-			break
 		}
 	}
 	if !hasRequired {
@@ -114,25 +120,16 @@ func parseFindings(front []string) []finding {
 		trimmed := strings.TrimSpace(line)
 		switch {
 		case strings.HasPrefix(trimmed, "- id:"):
-			out = append(out, finding{ID: fieldValue(trimmed, "- id:")})
+			out = append(out, finding{ID: reviewtext.FieldValue(trimmed, "- id:")})
 			cur = &out[len(out)-1]
 		case cur == nil:
 		case strings.HasPrefix(trimmed, "severity:"):
-			cur.Severity = fieldValue(trimmed, "severity:")
+			cur.Severity = reviewtext.FieldValue(trimmed, "severity:")
 		case strings.HasPrefix(trimmed, "status:"):
-			cur.Status = fieldValue(trimmed, "status:")
+			cur.Status = reviewtext.FieldValue(trimmed, "status:")
 		case strings.HasPrefix(trimmed, "file:"):
-			cur.File = fieldValue(trimmed, "file:")
+			cur.File = reviewtext.FieldValue(trimmed, "file:")
 		}
 	}
 	return out
-}
-
-// fieldValue 回傳欄位的值，去掉前綴、前後空白與行尾的 # 註解（模型可能照抄提示裡的註解）。
-func fieldValue(line, prefix string) string {
-	value := strings.TrimPrefix(line, prefix)
-	if i := strings.Index(value, " #"); i >= 0 {
-		value = value[:i]
-	}
-	return strings.TrimSpace(value)
 }
