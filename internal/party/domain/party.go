@@ -237,17 +237,7 @@ func New(in NewInput) (*Party, error) {
 	if !policy.Supported() {
 		v.add("scope", "目前只能建立公開隊伍")
 	}
-	title := strings.TrimSpace(in.Title)
-	if title == "" || utf8.RuneCountInString(in.Title) > MaxTitleLen {
-		v.add("title", fmt.Sprintf("標題必須為 1–%d 字", MaxTitleLen))
-	}
-	if utf8.RuneCountInString(in.Note) > MaxNoteLen {
-		v.add("note", fmt.Sprintf("備註不能超過 %d 字", MaxNoteLen))
-	}
-	if in.Channel != nil && !channelRe.MatchString(*in.Channel) {
-		v.add("channel", "頻道必須是 1–4 位數字")
-	}
-	v.target(in)
+	title := v.description(in)
 	v.schedule(in, policy)
 	v.password(in, policy)
 	slots := v.slots(in, policy)
@@ -290,6 +280,9 @@ func New(in NewInput) (*Party, error) {
 			Exclusive:   policy.Exclusive(),
 			JoinedAt:    in.Now,
 		},
+	}
+	if err := s.validateTimes(); err != nil {
+		return nil, err
 	}
 	s.Status = statusFor(len(slots), 1)
 	return &Party{s: s}, nil
@@ -338,6 +331,21 @@ func (v *validator) err() error {
 		return nil
 	}
 	return ErrInvalid.WithFields(v.fields...)
+}
+
+func (v *validator) description(in NewInput) string {
+	title := strings.TrimSpace(in.Title)
+	if title == "" || utf8.RuneCountInString(in.Title) > MaxTitleLen {
+		v.add("title", fmt.Sprintf("標題必須為 1–%d 字", MaxTitleLen))
+	}
+	if utf8.RuneCountInString(in.Note) > MaxNoteLen {
+		v.add("note", fmt.Sprintf("備註不能超過 %d 字", MaxNoteLen))
+	}
+	if in.Channel != nil && !channelRe.MatchString(*in.Channel) {
+		v.add("channel", "頻道必須是 1–4 位數字")
+	}
+	v.target(in)
+	return title
 }
 
 // target 檢查目標欄位與類型一致：BOSS／GROUP 在清單目標與自訂名稱中擇一，TRAINING 只能指定地圖。
@@ -399,35 +407,39 @@ func (v *validator) slots(in NewInput, policy Policy) []SlotSnapshot {
 	out := make([]SlotSnapshot, len(in.Slots))
 	for i, sl := range in.Slots {
 		field := fmt.Sprintf("slots[%d]", i)
-		if utf8.RuneCountInString(sl.Note) > MaxSlotNoteLen {
-			v.add(field+".note", fmt.Sprintf("席位備註不能超過 %d 字", MaxSlotNoteLen))
-		}
-		snap := SlotSnapshot{ID: in.SlotIDs[i], SlotOrder: int16(firstSlotOrder + i), Note: sl.Note, JobClassIDs: []int16{}}
-		if policy.SlotConditionsAllowed() {
-			snap.JobClassIDs = normalizeJobs(sl.JobClassIDs)
-			snap.MinLevel, snap.MaxLevel = clonePtr(sl.MinLevel), clonePtr(sl.MaxLevel)
-			snap.IsRequired = sl.IsRequired
-			if len(snap.JobClassIDs) > maxJobClassIDs {
-				v.add(field+".job_class_ids", fmt.Sprintf("職業條件最多 %d 個", maxJobClassIDs))
-			}
-			v.levels(field, snap.MinLevel, snap.MaxLevel)
-		}
-		out[i] = snap
+		out[i] = v.slot(in.SlotIDs[i], int16(firstSlotOrder+i), sl, policy, field+".")
 	}
 	return out
+}
+
+func (v *validator) slot(id uuid.UUID, order int16, sl SlotInput, policy Policy, field string) SlotSnapshot {
+	if utf8.RuneCountInString(sl.Note) > MaxSlotNoteLen {
+		v.add(field+"note", fmt.Sprintf("席位備註不能超過 %d 字", MaxSlotNoteLen))
+	}
+	snap := SlotSnapshot{ID: id, SlotOrder: order, Note: sl.Note, JobClassIDs: []int16{}}
+	if policy.SlotConditionsAllowed() {
+		snap.JobClassIDs = normalizeJobs(sl.JobClassIDs)
+		snap.MinLevel, snap.MaxLevel = clonePtr(sl.MinLevel), clonePtr(sl.MaxLevel)
+		snap.IsRequired = sl.IsRequired
+		if len(snap.JobClassIDs) > maxJobClassIDs {
+			v.add(field+"job_class_ids", fmt.Sprintf("職業條件最多 %d 個", maxJobClassIDs))
+		}
+		v.levels(field, snap.MinLevel, snap.MaxLevel)
+	}
+	return snap
 }
 
 // levels 檢查等級區間：兩端各自在 1–200，且最低不高於最高。
 func (v *validator) levels(field string, lo, hi *int16) {
 	if lo != nil && !level.Valid(int(*lo)) {
-		v.add(field+".min_level", "最低等級必須在 1–200")
+		v.add(field+"min_level", "最低等級必須在 1–200")
 	}
 	if hi != nil && !level.Valid(int(*hi)) {
-		v.add(field+".max_level", "最高等級必須在 1–200")
+		v.add(field+"max_level", "最高等級必須在 1–200")
 		return
 	}
 	if lo != nil && hi != nil && level.Valid(int(*lo)) && *lo > *hi {
-		v.add(field+".max_level", "最高等級不能低於最低等級")
+		v.add(field+"max_level", "最高等級不能低於最低等級")
 	}
 }
 
@@ -439,4 +451,19 @@ func normalizeJobs(ids []int16) []int16 {
 	}
 	slices.Sort(out)
 	return slices.Compact(out)
+}
+
+// PostgreSQL 可儲存超過四位數的年份，須先確認換算成 UTC 後也能輸出 JSON。
+func (s Snapshot) validateTimes() error {
+	var v validator
+	check := func(field string, t time.Time) {
+		if _, err := t.UTC().MarshalJSON(); err != nil {
+			v.add(field, "時間超出可表示的範圍")
+		}
+	}
+	if s.ScheduledAt != nil {
+		check("scheduled_at", *s.ScheduledAt)
+	}
+	check("active_until", s.ActiveUntil)
+	return v.err()
 }

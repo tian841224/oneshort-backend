@@ -55,21 +55,21 @@
 | GET | `/parties` | public | 列表；模式：預設公開／`guild_id`／`mine=true`（見 design/03 §6）；篩選含 `kind`、`type`、`status`、`time_scope`、`target`、`job_class_id`、`level` |
 | POST | `/parties` | session | 建立（一般／快速／預約／公會，由 body 屬性決定；3.2 尚不支援公會，請求與回應欄位見 design/03 §10），成功回 201 與詳情 |
 | GET | `/parties/{partyId}` | public | 詳情（依 viewer 遮罩密碼、頻道） |
-| PATCH | `/parties/{partyId}` | session | 部分更新（含隱藏／取消隱藏） |
+| PATCH | `/parties/{partyId}` | session | 部分更新，回 200 詳情（不含密碼），隱藏／取消隱藏隨 3.8 加入 |
 | PUT | `/parties/{partyId}` | session | 整包編輯，必帶 `revision` |
 | DELETE | `/parties/{partyId}` | session | 解散 |
 | POST | `/parties/{partyId}/liveness` | session | 確認仍在 |
 | POST | `/parties/{partyId}/password-checks` | session | 驗證密碼；成功回 204，並授予 24 小時的詳情檢視權（不是成員資格，見 design/03 §9）；限流 `party_password`（只計錯誤） |
 | PUT | `/parties/{partyId}/visitors/me` | session | 進入快速隊伍房間 |
-| POST | `/parties/{partyId}/members` | session | 直接加入，只限快速隊伍（OPEN／PASSWORD）；一般隊伍一律走申請 |
-| DELETE | `/parties/{partyId}/members/me` | session | 離開 |
+| POST | `/parties/{partyId}/members` | session | 直接加入 `{character_id, password?}`，只限免審核快速隊伍，回 204 |
+| DELETE | `/parties/{partyId}/members/me` | session | `?character_id=角色ID` 或 `?all=true`，保留隊長，回 204 |
 | DELETE | `/parties/{partyId}/members/{memberId}` | session | 踢出成員或移除手動佔位 |
 | GET | `/parties/{partyId}/applications` | session | 待審申請（管理者；`limit`、`cursor`，依申請先後） |
 | POST | `/parties/{partyId}/applications` | session | 申請 `{character_id, preferred_slot_id?, password?}`；免審核時同交易自動接受 |
 | PATCH | `/parties/{partyId}/applications/{applicationId}` | session | 審核 `{action: accept\|reject}` |
 | DELETE | `/parties/{partyId}/applications/{applicationId}` | session | 申請人取消 |
-| POST | `/parties/{partyId}/slots` | session | 新增席位 |
-| PATCH | `/parties/{partyId}/slots/{slotId}` | session | 更新席位 |
+| POST | `/parties/{partyId}/slots` | session | 新增席位，另可放入隊長自己的角色或手動佔位，回 201（design/03 §12） |
+| PATCH | `/parties/{partyId}/slots/{slotId}` | session | 更新席位，回 200（design/03 §12） |
 | DELETE | `/parties/{partyId}/slots/{slotId}` | session | 刪除席位 |
 | GET | `/parties/{partyId}/messages` | session | 隊伍聊天歷史（發送只走 WebSocket `chat.send`） |
 | GET | `/parties/{partyId}/guide` | session | 隊伍攻略與 widget 狀態 |

@@ -70,7 +70,7 @@
 | 排隊私密事件撤銷與恢復期間訊息接收 | `internal/platform/realtime/delivery_test.go`、`resync_test.go`、`resync_integration_test.go` | 真 WebSocket 驗證撤銷、取消及重新訂閱不能送出舊事件；受控 resolver 與真 Redis 驗證恢復期間仍能接收事件及 session 撤銷 |
 | 以約束表達的聚合不變量與約束測試（3.1） | `db/migrations/20261210090000_party.sql`、`party_integration_test.go` | 一格一人的可延遲 `EXCLUDE USING btree`、部分唯一索引（活動排他、一位隊長、同隊同角色）、複合外鍵 `ON DELETE SET NULL (欄位)`；逐條約束表格測試，並檢查每個連帶刪除的外鍵都有索引 |
 | 冪等鍵（`Idempotency-Key`）（3.1） | `internal/platform/idempotency/`、`internal/platform/httpx/idempotency.go`、`db/migrations/20261210070000_platform_idempotency.sql`、`internal/app/idempotency_integration_test.go` | `BeginHook` 在業務交易內登記鍵（唯一鍵保證最多執行一次），commit 後由中介層補寫回應並重放；用 `db.AfterCommit` 判斷交易是否 commit；中介層以假 store 單元測試、完整流程以真資料庫與並發請求驗證 |
-| 有不變量的聚合（不匯出欄位、`New` 驗證並建構、`Snapshot` 深層複本）與 PartyPolicy 表格測試（3.2） | `internal/party/domain/party.go`、`policy.go`、`party_test.go`、`policy_test.go` | 狀態由席位佔用推導，欄位不匯出；規則表（design/03 §1.3）直接寫成測試的預期值；`Rehydrate` 與狀態轉換方法隨 3.4 起第一個需要重建整個聚合的用例加入 |
+| 有不變量的聚合（不匯出欄位、`New` 驗證並建構、`Snapshot` 深層複本）與 PartyPolicy 表格測試（3.2） | `internal/party/domain/party.go`、`policy.go`、`party_test.go`、`policy_test.go` | 狀態由席位佔用推導，欄位不匯出；規則表（design/03 §1.3）直接寫成測試的預期值 |
 | 帶 `db.Tx` 的跨模組 `Lock…`（鎖帳號與名下角色，回傳最新身分）（3.2） | `internal/identity/session.go` 的 `LockOwnedCharacter`、`lock_owned_character_integration_test.go`、`db/queries/identity/character.sql` | 呼叫端用回傳的最新 Principal 授權，不用請求開始時的舊身分 |
 | 建立聚合的寫入用例：交易外驗證與準備、交易內鎖定與授權（3.2） | `internal/party/create.go`、`internal/app/party_integration_test.go` | ID 與密碼密文在交易外產生；約束違反（`party_members_exclusive_uq`）轉成業務錯誤；同一角色並發建立只成功一次 |
 | 唯讀詳情的檢視資格與遮罩、keyset 列表、可選篩選的單一 SQL（3.2） | `internal/party/query.go`、`db/queries/party/read.sql` | `sqlc.narg` 可選條件；職業／等級篩選以 `EXISTS` 檢查空位；公開列表用部分索引 `parties_public_list_idx` |
@@ -79,9 +79,11 @@
 | 申請、審核、取消的寫入用例：受影響集合鎖定、接受後重新判斷、並發測試（3.3） | `internal/party/application.go`、`db/queries/party/application.sql`、`internal/app/party_application_integration_test.go` | 無鎖算出集合 → 依 id 升序單一語句鎖住 → 上鎖後重查集合（變大回 409）；排他衝突時整個交易回滾；純規則（`BestSlot`、`StatusAfterOccupancy`）放 `domain/application.go`，不需要重建整個聚合 |
 | 席位條件比對（職業 OR、等級區間）（3.3） | `internal/kernel/jobclass/jobclass.go`、`internal/party/domain/application.go`、`application_test.go` | 空條件代表不限；挑選優先順序的預期值直接寫在表格測試 |
 | 通知與即時事件在同一交易登記（3.3） | `internal/party/application.go` 的 `acceptApplication`、`internal/events/events.go` | 通知經 `messaging.Notify`（依偏好過濾），房間事件經 outbox；自己審核自己的事不通知自己 |
+| 多角色離隊、單格變動與部分設定（3.4） | `internal/party/domain/leave.go`、`slot.go`、`update.go` 與 `internal/party/mutation.go` | 依帳號判斷最後一個角色是否離隊，席位與設定各自驗證，版本與狀態事件在同一交易寫入 |
+| 預約改即時（3.4） | `internal/party/update.go`、`internal/app/party_update_integration_test.go` | 先鎖角色再鎖受影響隊伍，重讀兩組 ID，任何一組不同都回 409 |
 
 ## 待補（由指定的 roadmap 項目提供，完成後補進上表）
 
 | 模式 | 由哪個項目提供 |
 |---|---|
-| 聚合的 `Rehydrate` 與 `PullEvents`、狀態轉換方法 | 3.4 起第一個需要重建整個聚合並改變多處狀態的用例（離隊、踢人、席位編輯）；3.3 的接受申請只需要席位挑選與狀態重算兩個純函式，沒有重建聚合 |
+| 聚合的 `Rehydrate` 與 `PullEvents`、狀態轉換方法 | 首次需要重建完整聚合的用例（整包編輯時評估）。單格編輯、離隊與設定更新只載入決策需要的資料 |

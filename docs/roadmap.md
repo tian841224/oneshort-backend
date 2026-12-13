@@ -1,6 +1,6 @@
 # Roadmap — 開發順序
 
-**目前狀態（2026-12-12）**：Phase 0 除 0.9 Demo 的剩餘驗證外都已完成（0.4 catalog 與 0.7 於 2026-12-03 完成）；Phase 1（1.1–1.9）與 Phase 2（2.1–2.6，即時推播、通知、大廳聊天與訪客合併連動）已全部完成，Phase 3 的 3.1（隊伍 schema 與冪等）與 3.2（建立、詳情、列表、密碼驗證）與 3.3（申請、審核、取消）已完成，下一步是 3.4（直接加入、離隊、踢人、席位 CRUD）。
+**目前狀態（2026-12-13）**：Phase 0 除 0.9 Demo 的剩餘驗證外都已完成（0.4 catalog 與 0.7 於 2026-12-03 完成）；Phase 1（1.1–1.9）與 Phase 2（2.1–2.6，即時推播、通知、大廳聊天與訪客合併連動）已全部完成，Phase 3 的 3.1（隊伍 schema 與冪等）與 3.2（建立、詳情、列表、密碼驗證）與 3.3（申請、審核、取消）與 3.4（直接加入、離隊、踢人、席位與部分更新）已完成，下一步是 3.5（整包編輯）。
 
 ## 使用規則
 
@@ -110,11 +110,11 @@
 - [x] 3.1 party schema migration（含排他部分唯一索引、可延遲排除約束；`guild_id` 外鍵留待 5.1）、`platform/idempotency`（中介層 + `db.BeginHook`，回應在 commit 後存入，見 framework/05 §8）；同時補齊 design/03 的 `PartyPolicy` 規則矩陣與離隊／關閉原因對照表。`kernel/jobclass` 與 `crypto` 的 AEAD keyring（含 `PARTY_PASSWORD_KEYS`）依 YAGNI 移到 3.2（2026-12-10 Tian 確認：3.1 沒有呼叫端）
 - [x] 3.2 建立、詳情、列表（公開與 `mine=true` 兩種模式）；密碼檢視授權與 `party_password` 限流（先扣、成功退還，design/03 §9）；`PartyPolicy` 表格測試；`platform/crypto` 的 AEAD keyring（隊伍密碼，設定 `PARTY_PASSWORD_KEYS`）。`scope=GUILD` 的建立、檢視與列表整批移到 5.x（2026-12-10 Tian 確認：沒有 guild 模組）；`kernel/jobclass` 移到 3.3（3.2 沒有呼叫端）
 - [x] 3.3 申請、審核、取消（受影響隊伍集合的鎖定、並發測試）；建立 `kernel/jobclass`（職業 OR 條件比對，供申請時檢查席位相容）；一併提供隊長看的待審申請列表 `GET /parties/{id}/applications`（原本不在任何項目內，2026-12-12 Tian 確認併入）
-- [ ] 3.4 直接加入（快速隊伍）、離隊、踢人；席位 CRUD；`PATCH`
+- [x] 3.4 直接加入（快速隊伍）、多角色離隊、踢人、席位 CRUD、`PATCH`；申請、審核接受與直接加入的被踢上限由 3.6 提前實作（design/03 §12）
 - [ ] 3.5 `PUT` 整包編輯（換格、交換、離隊清理、兩種 409）
-- [ ] 3.6 快速隊伍 visitor 與被踢上限（design/03 §3.1）
+- [ ] 3.6 快速隊伍 visitor、離隊後回復 visitor 與進房時的被踢上限（design/03 §3.1）
 - [ ] 3.7 隊伍聊天（`party:{id}:chat`）、建立 `messaging.party_chat_activity_v`、`DeletePartyChat`、參與歷史 `GET /me/party-history`、`GET /me/applications`、`GET /activity/recent`
-- [ ] 3.8 生命週期：`party.lifecycle-sweep`（讀 3.7 的 `messaging.party_chat_activity_v` 判斷聊天活動、關團清除 visitor 與聊天）、liveness、隱藏與取消隱藏
+- [ ] 3.8 隊長主動解散（`DELETE /parties/{partyId}`）與生命週期：`party.lifecycle-sweep`（讀 3.7 的 `messaging.party_chat_activity_v` 判斷聊天活動、關團清除 visitor 與聊天）、liveness、隱藏與取消隱藏
 - [ ] 3.9 帳號生命週期鉤子：建立 `identity.GuestLifecycleHook` 註冊機制，實作 `party` 訪客過期移出與訪客合併（含訪客是隊長的處理，design/02 §5.3）；`oneshort seed` 補示範隊伍
 
 **完成標準**：

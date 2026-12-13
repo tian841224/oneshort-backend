@@ -109,7 +109,20 @@ type viewerAccess struct {
 // GetParty 回傳隊伍詳情。隱藏或已關閉的隊伍只有成員看得到，其餘情況回 PARTY_NOT_FOUND；
 // 有密碼的隊伍要求檢視者是成員、管理者、有待審申請、持有未過期的驗證授權，或已驗證密碼的快速隊伍 visitor。
 func (m *Module) GetParty(ctx context.Context, p principal.Principal, id uuid.UUID) (Detail, error) {
-	q := sqlcgen.New(m.pool)
+	// 授權、版本與席位必須屬於同一個快照，避免離隊後讀到新成員資料。
+	var out Detail
+	err := m.tx.RunReadOnly(ctx, func(ctx context.Context, tx db.Tx) error {
+		d, err := m.getParty(ctx, sqlcgen.New(tx), p, id)
+		out = d
+		return err
+	})
+	if err != nil {
+		return Detail{}, err
+	}
+	return out, nil
+}
+
+func (m *Module) getParty(ctx context.Context, q *sqlcgen.Queries, p principal.Principal, id uuid.UUID) (Detail, error) {
 	row, err := q.GetParty(ctx, id)
 	if db.IsNoRows(err) {
 		return Detail{}, ErrNotFound

@@ -22,8 +22,8 @@ var (
 
 // 申請與審核的錯誤。
 var (
-	// ErrJoinMethodInvalid 表示這支隊伍不能用申請加入（快速隊伍免審核時只能直接加入）。
-	ErrJoinMethodInvalid = apperr.Conflict("PARTY_JOIN_METHOD_INVALID", "這支隊伍不能用申請加入")
+	// ErrJoinMethodInvalid 表示請改用這支隊伍允許的加入方式（快速隊伍免審核時只能直接加入）。
+	ErrJoinMethodInvalid = apperr.Conflict("PARTY_JOIN_METHOD_INVALID", "請改用這支隊伍允許的加入方式")
 	// ErrUnlinkedNotAllowed 表示隊伍不接受未綁定 Discord 的參與者，而申請人是訪客或只有快速登入。
 	ErrUnlinkedNotAllowed = apperr.Forbidden("PARTY_UNLINKED_NOT_ALLOWED", "這支隊伍只接受已綁定 Discord 的玩家")
 	// ErrAlreadyMember 表示申請的角色已經在這支隊伍裡。
@@ -40,4 +40,11 @@ var (
 	ErrApplicantUnavailable = apperr.Conflict("PARTY_APPLICANT_UNAVAILABLE", "申請人的角色目前無法加入")
 	// ErrConcurrentChange 表示審核期間受影響的隊伍集合變大了，請重新送出。
 	ErrConcurrentChange = apperr.Conflict("PARTY_CONCURRENT_CHANGE", "隊伍剛好有變動，請重新操作一次")
+)
+
+var (
+	ErrSlotNotFound     = apperr.NotFound("PARTY_SLOT_NOT_FOUND", "找不到這個席位")
+	ErrSlotOccupied     = apperr.Conflict("PARTY_SLOT_OCCUPIED", "這個席位已有人佔用")
+	ErrSlotLimit        = apperr.Conflict("PARTY_SLOT_LIMIT", "隊伍最多只能有六個席位")
+	ErrKickLimitReached = apperr.Forbidden("PARTY_KICK_LIMIT_REACHED", "此帳號已被這支隊伍踢出三次")
 )

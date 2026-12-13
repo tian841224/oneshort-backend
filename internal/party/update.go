@@ -1,0 +1,229 @@
+// 用途：隊長修改隊伍設定。預約改即時時一併取得所有成員的活動排他，並取消受影響的申請。
+
+package party
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/tian841224/oneshort-backend/internal/identity"
+	"github.com/tian841224/oneshort-backend/internal/messaging"
+	"github.com/tian841224/oneshort-backend/internal/party/domain"
+	"github.com/tian841224/oneshort-backend/internal/party/sqlcgen"
+	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
+	"github.com/tian841224/oneshort-backend/internal/platform/db"
+	"github.com/tian841224/oneshort-backend/internal/platform/principal"
+)
+
+// UpdateParty 在持有隊伍鎖的交易中驗證並套用變更，回傳該次寫入的詳情。
+func (m *Module) UpdateParty(ctx context.Context, p principal.Principal, id uuid.UUID, patch domain.SettingsPatch) (Detail, error) {
+	if !p.HasSession() {
+		return Detail{}, apperr.ErrSessionRequired
+	}
+	var out Detail
+	err := m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
+		q := sqlcgen.New(tx)
+		fresh, err := m.identity.LockSession(ctx, tx, p)
+		if err != nil {
+			return err
+		}
+		now := m.clock.Now()
+		set := startSet{partyIDs: []uuid.UUID{id}}
+		if patch.StartsNow(now) {
+			set, err = m.lockStartingCharacters(ctx, tx, q, id)
+			if err != nil {
+				return err
+			}
+		}
+		locked, err := lockPartySet(ctx, q, set.partyIDs, id)
+		if err != nil {
+			return err
+		}
+		if err := locked.authorizeManagement(ctx, q, fresh.AccountID); err != nil {
+			return err
+		}
+		row, err := q.GetParty(ctx, id)
+		if err != nil {
+			return err
+		}
+		before, err := m.settingsSnapshot(row)
+		if err != nil {
+			return err
+		}
+		after, err := patch.Apply(before, now)
+		if err != nil {
+			return err
+		}
+		if patch.Type.IsSet() || patch.TargetRaidID.IsSet() || patch.TargetMapID.IsSet() || patch.TargetCustomName.IsSet() {
+			if err := m.checkTargetReferences(ctx, tx, after); err != nil {
+				return err
+			}
+		}
+		if before.Timing != after.Timing {
+			if err := m.startParty(ctx, tx, q, id, set, now); err != nil {
+				return err
+			}
+		}
+		if err := m.saveSettings(ctx, tx, q, before, after, row.PasswordCiphertext, now); err != nil {
+			return err
+		}
+		if _, err := m.finishPartyChange(ctx, tx, id, locked.Status, locked.Policy); err != nil {
+			return err
+		}
+		out, err = m.getParty(ctx, q, fresh, id)
+		return err
+	})
+	if err != nil {
+		return Detail{}, err
+	}
+	return out, nil
+}
+
+func (m *Module) settingsSnapshot(r sqlcgen.GetPartyRow) (domain.Snapshot, error) {
+	s := domain.Snapshot{
+		ID: r.ID, Kind: domain.Kind(r.Kind), Scope: domain.Scope(r.Scope), Timing: domain.Timing(r.Timing),
+		ScheduledAt: r.ScheduledAt, ActiveUntil: r.ActiveUntil, Type: domain.Type(r.Type),
+		TargetRaidID: r.TargetRaidID, TargetMapID: r.TargetMapID, TargetCustomName: r.TargetCustomName,
+		Title: r.Title, Note: r.Note, Channel: r.Channel, RequiresPassword: r.RequiresPassword,
+		RequiresApproval: r.RequiresApproval, AllowUnlinked: r.AllowUnlinked, ShowChannelOnCard: r.ShowChannelOnCard,
+	}
+	if r.RequiresPassword {
+		pw, err := m.passwordKeys.Decrypt(r.PasswordCiphertext, r.ID[:])
+		if err != nil {
+			return domain.Snapshot{}, fmt.Errorf("party.UpdateParty: 解密隊伍密碼失敗: %w", err)
+		}
+		s.Password = string(pw)
+	}
+	return s, nil
+}
+
+func (m *Module) saveSettings(ctx context.Context, tx db.Tx, q *sqlcgen.Queries, before, s domain.Snapshot, ciphertext []byte, now time.Time) error {
+	if before.Password != s.Password {
+		ciphertext = nil
+		if s.RequiresPassword {
+			encrypted, err := m.passwordKeys.Encrypt([]byte(s.Password), s.ID[:])
+			if err != nil {
+				return fmt.Errorf("party.UpdateParty: 加密隊伍密碼失敗: %w", err)
+			}
+			ciphertext = encrypted
+		}
+		if err := q.DeletePartyPasswordGrants(ctx, s.ID); err != nil {
+			return err
+		}
+	}
+	err := q.UpdatePartySettings(ctx, sqlcgen.UpdatePartySettingsParams{
+		ID: s.ID, Timing: string(s.Timing), ScheduledAt: s.ScheduledAt, ActiveUntil: s.ActiveUntil,
+		Type: string(s.Type), TargetRaidID: s.TargetRaidID, TargetMapID: s.TargetMapID, TargetCustomName: s.TargetCustomName,
+		Title: s.Title, Note: s.Note, Channel: s.Channel, RequiresPassword: s.RequiresPassword, PasswordCiphertext: ciphertext,
+		RequiresApproval: s.RequiresApproval, AllowUnlinked: s.AllowUnlinked, ShowChannelOnCard: s.ShowChannelOnCard,
+	})
+	if err != nil {
+		return mapTargetViolation(err, "party.UpdateParty: 更新隊伍失敗")
+	}
+	return m.cancelForSettings(ctx, tx, q, s.ID, domain.PendingAfterSettings(before, s), now)
+}
+
+func (m *Module) cancelForSettings(ctx context.Context, tx db.Tx, q *sqlcgen.Queries, id uuid.UUID, rule domain.PendingRule, now time.Time) error {
+	if rule == domain.KeepPending {
+		return nil
+	}
+	rows, err := q.ListPendingApplicants(ctx, id)
+	if err != nil {
+		return err
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	keep := map[uuid.UUID]bool{}
+	if rule == domain.CancelUnlinked {
+		accounts := make([]uuid.UUID, 0, len(rows))
+		for _, a := range rows {
+			accounts = append(accounts, a.AccountID)
+		}
+		linked, err := m.identity.ListDiscordAccountIDs(ctx, tx, accounts)
+		if err != nil {
+			return err
+		}
+		for _, account := range linked {
+			keep[account] = true
+		}
+	}
+	ids := make([]uuid.UUID, 0, len(rows))
+	var notes []messaging.Notification
+	for _, a := range rows {
+		if !keep[a.AccountID] {
+			ids = append(ids, a.ID)
+			notes = append(notes, autoCancelledNote(a.AccountID, id, a.ID, "SETTINGS_CHANGED"))
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	cancelled, err := q.CancelApplicationsForSettings(ctx, sqlcgen.CancelApplicationsForSettingsParams{PartyID: id, Ids: ids, DecidedAt: &now})
+	if err != nil {
+		return err
+	}
+	if len(cancelled) != len(ids) {
+		return ErrConcurrentChange
+	}
+	return m.messaging.Notify(ctx, tx, notes)
+}
+
+type startSet struct {
+	characterIDs, partyIDs []uuid.UUID
+	members                []identity.Character
+}
+
+func loadStartSet(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (startSet, error) {
+	ids, err := q.ListPartyCharacterIDs(ctx, id)
+	if err != nil {
+		return startSet{}, err
+	}
+	parties, err := q.ListStartPartyIDs(ctx, sqlcgen.ListStartPartyIDsParams{PartyID: id, CharacterIds: ids})
+	if err != nil {
+		return startSet{}, err
+	}
+	return startSet{characterIDs: ids, partyIDs: parties}, nil
+}
+
+func (m *Module) lockStartingCharacters(ctx context.Context, tx db.Tx, q *sqlcgen.Queries, id uuid.UUID) (startSet, error) {
+	set, err := loadStartSet(ctx, q, id)
+	if err != nil {
+		return startSet{}, err
+	}
+	set.members, err = m.identity.LockCharacters(ctx, tx, set.characterIDs)
+	if err != nil {
+		return startSet{}, err
+	}
+	return set, nil
+}
+
+// 在隊伍鎖內重讀兩個集合。鎖定以前有人進出或變更其他申請時，不能沿用舊的鎖定範圍。
+func (m *Module) startParty(ctx context.Context, tx db.Tx, q *sqlcgen.Queries, id uuid.UUID, set startSet, now time.Time) error {
+	current, err := loadStartSet(ctx, q, id)
+	if err != nil {
+		return err
+	}
+	if len(set.members) != len(set.characterIDs) || !slices.Equal(current.characterIDs, set.characterIDs) || !slices.Equal(current.partyIDs, set.partyIDs) {
+		return ErrConcurrentChange
+	}
+	if err := q.MakePartyMembersExclusive(ctx, id); err != nil {
+		if db.IsUniqueViolation(err, "party_members_exclusive_uq") {
+			return ErrActivityConflict
+		}
+		return err
+	}
+	var notes []messaging.Notification
+	for _, c := range set.members {
+		cancelled, err := cancelOtherApplications(ctx, q, id, c.ID, c.AccountID, set.partyIDs, now)
+		if err != nil {
+			return err
+		}
+		notes = append(notes, cancelled...)
+	}
+	return m.messaging.Notify(ctx, tx, notes)
+}

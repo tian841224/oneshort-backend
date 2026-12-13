@@ -1,7 +1,7 @@
-// Package party 管理隊伍：建立、詳情、列表與密碼檢視授權（後續階段補上申請、成員管理與生命週期）。
+// Package party 管理隊伍：建立與查詢、申請、成員與席位管理、設定及密碼檢視授權。
 //
 // 用途：本檔案定義 party 模組的建構參數與 Module。規則在 domain/（聚合與 PartyPolicy），
-// 寫入用例在 create.go、password.go，唯讀查詢在 query.go，HTTP 在 http.go。
+// 寫入用例按操作分檔，唯讀查詢在 query.go，HTTP 在 http.go。
 package party
 
 import (

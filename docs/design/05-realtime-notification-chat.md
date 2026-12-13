@@ -153,7 +153,7 @@ worker（leader）的 outbox 派送者：
   |---|---|---|
   | `application_status` | `true` | `party.application_accepted`、`party.application_rejected`、`party.application_auto_cancelled`（申請者）；`guild.join_request_reviewed`（公會申請者，已確認 Q25，刻意變更 C45） |
   | `party_invites` | `true` | `party.application_created`、`party.member_joined`、`party.member_left`（隊長） |
-  | 不可關閉 | — | `party.member_kicked`、`party.status_changed`、`party.closed`、`party.idle_warning` |
+  | 不可關閉 | — | `party.member_kicked`、`party.closed`、`party.idle_warning` |
   | `discord_dm`、`marketing` | `false` | 目前沒有對應功能，只儲存 |
 
   新增通知類型時必須在 `messaging` 註冊表與這張表登記屬於哪一列。
@@ -301,7 +301,7 @@ messaging 另向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.Clie
 | 成員加入 | 隊伍、隊長 | ✓ | ✓ |
 | 成員離開或被移出 | 隊伍、隊長 | ✓ | ✓ |
 | 被踢 | 被踢者 | ✓ | ✓ |
-| 狀態變更 | 隊伍、相關成員；額滿時含剛被接受的申請人 | ✓ | ✓ |
+| 狀態變更 | 隊伍房間 | | ✓ |
 | 解散 | 隊伍、成員 | ✓ | ✓ |
 | 閒置關閉 | 隊伍、成員 | ✓ | |
 | 閒置提醒 | 隊伍、隊長、成員（快速隊伍只給房主）；分「第一次」與「最後（5 分鐘後關閉）」 | ✓ | |
@@ -309,7 +309,9 @@ messaging 另向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.Clie
 | 攻略小工具狀態更新 | 隊伍 | | |
 | 隊伍聊天 | 隊伍（快速隊伍另推給參與者） | | |
 
-申請、審核與取消（3.3）實際送出的事件名稱、payload 與通知對照見 [design/03 §11](03-party.md#11-33-的申請審核與取消契約與決定)；額滿時的 `party.status_changed` 目前只送即時事件，不留存通知。
+申請、審核與取消（3.3）實際送出的事件名稱、payload 與通知對照見 [design/03 §11](03-party.md#11-33-的申請審核與取消契約與決定)。
+
+隊伍設定、席位、離隊與踢人送 `party.updated {party_id, revision}` 到隊伍房間。真實角色離開另送 `party.member_left {party_id, revision}`，同帳號一次離開多個角色只送一次。隊長收到一筆 `party.member_left` 通知（含 `character_ids` 和 `reason`，本人離隊不送），被踢者另收到 `party.member_kicked`。帳號最後一個角色離開才撤銷隊伍與聊天房間。額滿、重開空位的 `party.status_changed` 和設定、席位變動都不留存個人通知。
 
 #### 5.2 公會
 

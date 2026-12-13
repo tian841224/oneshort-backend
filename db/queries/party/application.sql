@@ -68,7 +68,7 @@ SELECT a.id, a.party_id, a.character_id, a.preferred_slot_id, a.status, a.cancel
        c.job_class_id AS character_job_class_id, c.level AS character_level, c.deleted_at AS character_deleted_at
 FROM party.party_applications AS a
 JOIN identity.character_profiles_v AS c ON c.id = a.character_id
-WHERE a.id = sqlc.arg(id);
+WHERE a.party_id = sqlc.arg(party_id) AND a.id = sqlc.arg(id);
 
 -- name: ListPendingApplicants :many
 -- 這支隊伍所有待審申請與申請角色的最新資料，依申請先後排序（接受後重新判斷時使用）。
@@ -95,12 +95,12 @@ LIMIT sqlc.arg(row_limit);
 -- 把待審申請改成已接受或已拒絕；已不是待審時沒有任何列被更新。
 UPDATE party.party_applications
 SET status = sqlc.arg(status), decided_at = sqlc.arg(decided_at), decided_by = sqlc.narg(decided_by)
-WHERE id = sqlc.arg(id) AND status = 'PENDING';
+WHERE party_id = sqlc.arg(party_id) AND id = sqlc.arg(id) AND status = 'PENDING';
 
 -- name: CancelApplication :execrows
 UPDATE party.party_applications
 SET status = 'CANCELLED', cancel_reason = sqlc.arg(cancel_reason), decided_at = sqlc.arg(decided_at)
-WHERE id = sqlc.arg(id) AND status = 'PENDING';
+WHERE party_id = sqlc.arg(party_id) AND id = sqlc.arg(id) AND status = 'PENDING';
 
 -- name: CancelPendingElsewhere :many
 -- 角色被接受進即時隊伍後，取消它在其他即時隊伍的待審申請。
@@ -112,7 +112,7 @@ RETURNING id, party_id;
 -- name: RepointApplication :exec
 UPDATE party.party_applications
 SET preferred_slot_id = sqlc.narg(preferred_slot_id)
-WHERE id = sqlc.arg(id) AND status = 'PENDING';
+WHERE party_id = sqlc.arg(party_id) AND id = sqlc.arg(id) AND status = 'PENDING';
 
 -- name: InsertMember :exec
 INSERT INTO party.party_members (id, party_id, slot_id, character_id, role, exclusive, placeholder_label, joined_at, left_at, leave_reason)
@@ -129,3 +129,13 @@ RETURNING revision;
 UPDATE party.parties
 SET last_activity_at = sqlc.arg(now), updated_at = sqlc.arg(now)
 WHERE id = sqlc.arg(id);
+
+-- name: CountAccountKicks :one
+-- 被踢紀錄按帳號累計，換角色不重設次數。
+SELECT count(*) FROM party.party_members AS m
+JOIN identity.character_profiles_v AS c ON c.id=m.character_id
+WHERE m.party_id=sqlc.arg(party_id) AND c.account_id=sqlc.arg(account_id) AND m.leave_reason='KICKED';
+
+-- name: AcceptPlacedCharacter :exec
+UPDATE party.party_applications SET status='ACCEPTED', decided_at=sqlc.arg(decided_at)
+WHERE party_id=sqlc.arg(party_id) AND character_id=sqlc.arg(character_id) AND status='PENDING';

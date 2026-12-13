@@ -34,3 +34,25 @@ func (m *Module) HasDiscordIdentity(ctx context.Context, q db.Querier, accountID
 	}
 	return linked, nil
 }
+
+// LockCharacters 依主鍵升序以單一語句共享鎖定角色（含停用），未找到的角色不回傳。
+func (m *Module) LockCharacters(ctx context.Context, tx db.Tx, ids []uuid.UUID) ([]Character, error) {
+	rows, err := sqlcgen.New(tx).LockCharacters(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("identity: 批次鎖定角色失敗: %w", err)
+	}
+	out := make([]Character, len(rows))
+	for i, row := range rows {
+		out[i] = characterFromRow(row)
+	}
+	return out, nil
+}
+
+// ListDiscordAccountIDs 回傳指定帳號中有綁定 Discord 的帳號 ID。
+func (m *Module) ListDiscordAccountIDs(ctx context.Context, q db.Querier, ids []uuid.UUID) ([]uuid.UUID, error) {
+	linked, err := sqlcgen.New(q).ListDiscordAccountIDs(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("identity: 批次查詢 Discord 綁定失敗: %w", err)
+	}
+	return linked, nil
+}
