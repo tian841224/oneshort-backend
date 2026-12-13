@@ -61,6 +61,7 @@ func TestPolicy_SchedulingAllowed(t *testing.T) {
 
 func TestPolicy_VisitorsAllowed(t *testing.T) {
 	require.True(t, domain.Policy{Kind: domain.KindQuick, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}.VisitorsAllowed())
+	require.False(t, domain.Policy{Kind: domain.KindQuick, Scope: domain.ScopeGuild, Timing: domain.TimingImmediate}.VisitorsAllowed())
 	require.False(t, domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}.VisitorsAllowed())
 	require.False(t, domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopeGuild, Timing: domain.TimingScheduled}.VisitorsAllowed())
 }
