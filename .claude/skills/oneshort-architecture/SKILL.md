@@ -128,12 +128,12 @@ description: OneShort Server 的架構與程式框架規範。在本 repo 實作
 | 預先建立尚無呼叫端的套件、型別、函式或錯誤碼 | 用到再寫（YAGNI）：在第一個實際呼叫它的任務才建立 |
 | 每次修補寫一份 review 文件放 repo | 決策寫 ADR，驗證紀錄放 PR |
 
-## 4. 送出前審查清單（先跑 `make check`）
+## 4. 送出前審查清單
 
-收工流程、commit、開 PR、文件同步、ADR 的步驟分別見 skill `finish-task`、`git-commit`、`open-pr`、`doc-sync`、`write-adr`；本清單只列程式碼審查要確認的項目。
+本機驗證範圍依 [framework/08 §1.1](../../../docs/framework/08-testing-and-quality.md#11-本機驗證範圍)。收工流程、commit、開 PR、文件同步、ADR 的步驟分別見 skill `finish-task`、`git-commit`、`open-pr`、`doc-sync`、`write-adr`。本清單只列程式碼審查要確認的項目。
 
 - [ ] 行為有依據（design 文件的業務規則附錄或 design/08 已確認決策），沒有自行發明
-- [ ] 檔案放在正確的模組與層；沒有違反相依表（`make lint` 通過）
+- [ ] 檔案放在正確的模組與層，沒有違反相依表
 - [ ] 寫入用例只有一個交易；callback 內沒有外部 I/O；鎖順序正確
 - [ ] 授權在交易內、透過 policy；子資源綁定父資源 ID
 - [ ] 路由都有填 `Access`，request struct 傳輸格式有 `binding` 規則、業務列舉走 `Parse`／`Valid`，新錯誤碼符合 `<範圍>_<原因>` 格式且依責任宣告在各套件的 `errors.go`，模組內無重碼

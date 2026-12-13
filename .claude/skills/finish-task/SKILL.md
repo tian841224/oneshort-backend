@@ -1,6 +1,6 @@
 ---
 name: finish-task
-description: 在 OneShort Server repo 完成一個 roadmap 項目（或結束一個工作階段）時使用。依序跑 make check、對照 Definition of Done、勾選 roadmap、追加 progress log、補 framework/13 與 14，最後照固定格式回報。
+description: 在 OneShort Server repo 完成一個 roadmap 項目（或結束一個工作階段）時使用。依變更範圍驗證、對照 Definition of Done、勾選 roadmap、追加 progress log、補 framework/13 與 14，最後照固定格式回報。
 ---
 
 # finish-task：收工
@@ -9,7 +9,7 @@ description: 在 OneShort Server repo 完成一個 roadmap 項目（或結束一
 
 ## 步驟
 
-1. **跑檢查**：先完成本次修改與文件同步；SQL 或 sqlc 設定有變更時先跑 `make generate`。`make check` 依序執行 `check-generated`、lint、archcheck、單元與整合測試，全部通過。`check-generated` 在隔離空目錄產生並比較 sqlcgen 的新增、修改與刪除，不寫入工作目錄，也不因其他未提交修改失敗；不必為通過檢查先 commit 或暫存檔案。Phase 0 項目 0.1 建立 Makefile 之前，只改文件的工作免跑。失敗時只重跑失敗的部分直到通過。
+1. **跑檢查**。同步文件後依 [framework/08 §1.1](../../../docs/framework/08-testing-and-quality.md#11-本機驗證範圍) 驗證。純文件免跑測試。只改測試或同時改測試與文件時，只跑新增或修改的案例。其他變更須通過 `make check`，SQL 或 sqlc 設定有變更時先跑 `make generate`。`check-generated` 在隔離空目錄產生並比較 sqlcgen，不需要先 commit 或暫存檔案。
 2. **對照 Definition of Done**（framework/08 §7）逐項確認：
    - 行為符合 design 附錄的業務規則，或已列入 design/08 刻意變更
    - 領域規則單元測試 + 用例整合測試（成功、授權失敗、驗證失敗、並發）

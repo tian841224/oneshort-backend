@@ -21,6 +21,18 @@
 | 即時測試 | outbox → Redis → gateway → WebSocket 客戶端；撤銷訂閱 | 真的 PostgreSQL + Redis（`testkit.NewRedis`） | `integration` |
 | E2E | 主要使用者旅程（建訪客 → 建隊 → 申請 → 審核 → 聊天 → 升級會員） | 前端 repo 的 Playwright 對新 API | 前端 repo |
 
+### 1.1 本機驗證範圍
+
+收工與推送前，依本次工作實際改動的內容決定本機驗證範圍。第 6 節的 CI 關卡維持不變。
+
+| 本次變更 | 本機驗證 |
+|---|---|
+| 只有文件 | 免跑測試 |
+| 只有測試，或測試與文件 | 只需確認新增或修改的測試通過。改到整合測試也只跑該案例，免跑完整整合測試與 `make check` |
+| 包含其他變更，例如正式程式、SQL 或執行設定 | 跑完整 `make check` |
+
+用 `-run` 指定案例，搭配 `-v` 確認測試名稱與結果。例如只改到踢人的整合測試時，執行 `go test -v -race -tags integration -count=1 -run '^TestPartyKick_AuthorizationAndNotifications$' ./internal/app`。
+
 ## 2. 什麼可以用 fake、什麼不行
 
 **原則（[ADR-DRAFT-14](../adr/ADR-DRAFT-14-flat-go-modules.md)）**：介面依 framework/03 §2.1 判斷。外部服務或時鐘依需要使用手寫 fake；**不為本模組的資料庫查詢建立假 store（`app/ports.Store`）**，資料庫行為直接由 `testkit.NewDB` 整合測試驗證。
@@ -107,7 +119,7 @@ CI 用 PostgreSQL service container（port 54329）提供 `ONESHORT_TEST_POSTGRE
 3. `go test -race -tags integration ./...`（涵蓋沒有 build tag 的單元測試與整合測試；GitHub Actions 以 service container 提供 PostgreSQL；含 migration 往返 `up → down → up`）。
 4. Docker image 建置（`image` job；同時驗證 `./cmd/oneshort` 能編譯）。
 
-本機用 `make check` 執行產生碼檢查、lint／archcheck、單元與整合測試。需要更新產生碼時執行 `make generate`：先在空白暫存目錄完整產生成功，再同步限定的 `sqlcgen` 目錄，包含移除已不再產生的檔案；產生失敗不改動既有產生碼。編譯與 Docker image 建置另外由 CI 執行。
+本機依 [§1.1](#11-本機驗證範圍) 決定驗證範圍。完整的 `make check` 包含產生碼檢查、lint／archcheck、單元與整合測試。需要更新產生碼時執行 `make generate`，先在空白暫存目錄完整產生成功，再同步限定的 `sqlcgen` 目錄，包含移除已不再產生的檔案。產生失敗不改動既有產生碼。編譯與 Docker image 建置另外由 CI 執行。
 
 資安相關的必過關卡（govulncheck、gitleaks、Semgrep、Trivy、CodeQL、動態掃描、濫用情境測試）與 AI 審查見 [12 資安測試與合併前關卡](12-security-testing.md#8-ci-規劃)。
 

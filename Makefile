@@ -1,11 +1,11 @@
 # 用途：常用開發指令的捷徑，在專案根目錄執行 `make <指令>`。
-# 最常用：make db-start（啟動本機資料庫）→ make migrate → make run；送 PR 前跑 make check。
+# 本機啟動順序為 make db-start → make migrate → make run。需要完整檢查時執行 make check。
 
 .PHONY: generate check-generated lint test test-integration build run migrate db-start db-stop check
 
 SQLC_VERSION := v1.31.1
 
-## 產生 sqlcgen（修改 db/migrations 或 db/queries 後執行）
+## 產生 sqlcgen（修改 db/migrations、db/queries 下的 SQL 來源或 sqlc.yaml 後執行）
 generate:
 	go run ./scripts/checkgenerate -write -- go run github.com/sqlc-dev/sqlc/cmd/sqlc@$(SQLC_VERSION) generate
 
@@ -46,7 +46,7 @@ db-start:
 db-stop:
 	docker compose -f deploy/compose.local.yaml down
 
-## 送出前的完整檢查（與 CI 相同順序）
+## 完整檢查產生碼、lint、單元與整合測試
 check:
 	$(MAKE) check-generated
 	$(MAKE) lint

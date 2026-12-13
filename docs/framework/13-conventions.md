@@ -92,6 +92,7 @@ Go 套件的第一個檔案寫在 `// Package xxx ...` doc comment 裡；同套�
 
 ## 8. 測試
 
+- 本機依 [framework/08 §1.1](08-testing-and-quality.md#11-本機驗證範圍) 驗證。只改測試或同時改測試與文件時，只跑新增或修改的案例。純文件免跑測試。
 - 檔名：
   - 單元測試 `<檔名>_test.go`
   - 整合測試 `<主題>_integration_test.go`，第一行 `//go:build integration`

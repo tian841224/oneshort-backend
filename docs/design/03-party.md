@@ -323,6 +323,8 @@ party 也實作 `identity.MergeParticipant` 與 `identity.GuestLifecycleHook`（
 
 適用公開隊伍。以交易內的最新身分授權，設定及席位只允許隊長帳號修改。詳情以同一個 REPEATABLE READ 快照讀取隊伍、檢視資格與席位。每次成功變動更新活動時間、重算狀態並使 `revision` 加一。隱藏隊伍不因人數變動公開，已關閉隊伍不接受寫入。
 
+自行離隊與被踢都由 `removeMembers` 處理。帳號在隊內的最後一個角色離開時，`m.outbox.Enqueue` 在同一筆交易寫入一筆 `subscription.revoked`，對象為該帳號，範圍含 `party:{id}` 和 `party:{id}:chat`。組裝根以 `outbox.WithDirectPublisher` 設定共用的 `outbox.Writer`，其 `Enqueue` 透過 `db.AfterCommit` 登記快速通道，提交後即呼叫一次 `PublishDirect`，回滾時不發布。隊伍用例不再自行發布，以免重送。背景派送器仍會依 outbox 紀錄派送，詳見 [framework/06 §2.5](../framework/06-events-and-jobs.md#25-commit-後的直接發布realtimepublisherpublishdirect)。
+
 | 操作（以 `/parties/{partyId}` 為基底） | 請求與結果 |
 |---|---|
 | `POST /members` | `{character_id, password?}`，免審核快速隊伍直接加入，回 204。已是成員重送成功且不增加版本、不重送事件。其他入隊方式回 409 `PARTY_JOIN_METHOD_INVALID`。驗證本人角色、Discord、密碼與排他，沿用 §11 的受影響隊伍鎖定與申請清理，不建立申請。 |

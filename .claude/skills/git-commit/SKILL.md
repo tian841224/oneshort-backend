@@ -19,7 +19,7 @@ description: 在 OneShort Server repo 建立 commit、決定分支名稱或基�
 ## 2. commit 前
 
 1. `git status` 確認只包含本次要提交的檔案；不提交 `.env.local` 或任何機密。
-2. 有改 `db/queries/**`、`db/migrations/**` 或 `sqlc.yaml` 時，先 `make generate`，**產生碼與來源放在同一個 commit**；它會同步新增、修改與已不再產生的 Go 檔案。提交前以 `make check-generated` 比較完整產生結果，檢查不會修改工作目錄。
+2. 修改 `db/queries` 或 `db/migrations` 下的 SQL 來源，或調整 `sqlc.yaml` 時，先執行 `make generate`，**產生碼與來源放在同一個 commit**。提交前以 `make check-generated` 比較完整產生結果，檢查不會修改工作目錄。只改這些目錄內的測試或文件時，依 [framework/08 §1.1](../../../docs/framework/08-testing-and-quality.md#11-本機驗證範圍) 驗證。
 3. 要清理註解時先跑 skill `clean-comment`。
 
 ## 3. 作者身分（必做）
