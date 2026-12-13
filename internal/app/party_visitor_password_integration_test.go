@@ -25,6 +25,81 @@ func (s identityServer) visitorCaseJoin(t *testing.T, a partyActor, id uuid.UUID
 	return r
 }
 
+func TestPartyVisitorPassword_ApprovalIsExclusive(t *testing.T) {
+	s := newIdentityServer(t)
+	leader := s.member(t, "VEXHEAD", 80)
+	player := s.member(t, "VEXMAIN", 60)
+	raid := s.firstRaidTargetID(t)
+	rejected := func(r result) {
+		t.Helper()
+		p := problem(t, r)
+		require.Equal(t, "PARTY_INVALID", p.Code)
+		require.Len(t, p.Errors, 1)
+		require.Equal(t, "requires_approval", p.Errors[0].Field)
+	}
+
+	_, invalid := s.createParty(t, leader, createBody(leader.characterID, raid, `"kind":"QUICK"`,
+		`"requires_password":true`, `"password":"room"`, `"requires_approval":true`), http.StatusBadRequest)
+	rejected(invalid)
+
+	// 審核房不能再加密碼。儲存失敗後申請仍待審，取消後可直接回到看房狀態。
+	room := s.approvalParty(t, leader, raid, `"kind":"QUICK"`)
+	app, _ := s.apply(t, player, room.ID, "", http.StatusCreated)
+	rejected(s.patchParty(t, leader, room.ID, `{"requires_password":true,"password":"room"}`, http.StatusBadRequest))
+	require.True(t, s.partyDetail(t, player, room.ID).Viewer.HasPendingApplication)
+	cancel, _ := s.send(t, http.MethodDelete, "/parties/"+room.ID.String()+"/applications/"+app.ID.String(), randomIP(), player.token, "")
+	require.Equal(t, http.StatusNoContent, cancel.status, string(cancel.body))
+	require.True(t, s.partyDetail(t, player, room.ID).Viewer.IsVisitor)
+
+	approved, _ := s.apply(t, player, room.ID, "", http.StatusCreated)
+	s.review(t, leader, room.ID, approved.ID, "accept", http.StatusOK)
+	require.True(t, s.partyDetail(t, player, room.ID).Viewer.IsMember)
+	s.removePartyMember(t, room.ID, player, "me?all=true", http.StatusNoContent)
+	require.True(t, s.partyDetail(t, player, room.ID).Viewer.IsVisitor)
+
+	// 一次切換為密碼房後，單獨開啟審核也必須被拒絕，原本的看房驗證仍有效。
+	s.patchParty(t, leader, room.ID, `{"requires_approval":false,"requires_password":true,"password":"room"}`, http.StatusOK)
+	s.enterQuick(t, player, room.ID, "room", http.StatusNoContent)
+	rejected(s.patchParty(t, leader, room.ID, `{"requires_approval":true}`, http.StatusBadRequest))
+	require.True(t, s.partyDetail(t, player, room.ID).Viewer.IsVisitor)
+	s.visitorCaseJoin(t, player, room.ID, "", http.StatusNoContent)
+	s.removePartyMember(t, room.ID, player, "me?all=true", http.StatusNoContent)
+	require.True(t, s.partyDetail(t, player, room.ID).Viewer.IsVisitor)
+}
+
+func TestPartyVisitorPassword_SwitchFromApproval(t *testing.T) {
+	s := newIdentityServer(t)
+	leader := s.member(t, "VSWHEAD", 80)
+	member := s.member(t, "VSWMEM", 60)
+	applicant := s.member(t, "VSWAPPL", 60)
+	room := s.approvalParty(t, leader, s.firstRaidTargetID(t), `"kind":"QUICK"`, `"slots":[{},{},{}]`)
+	approved, _ := s.apply(t, member, room.ID, "", http.StatusCreated)
+	s.review(t, leader, room.ID, approved.ID, "accept", http.StatusOK)
+	before := s.partyDetail(t, member, room.ID)
+	require.NotNil(t, before.Slots[1].Member)
+	require.Equal(t, member.characterID, before.Slots[1].Member.Character.ID)
+	pending, _ := s.apply(t, applicant, room.ID, "", http.StatusCreated)
+	require.True(t, s.partyDetail(t, applicant, room.ID).Viewer.HasPendingApplication)
+
+	s.patchParty(t, leader, room.ID, `{"requires_approval":false,"requires_password":true,"password":"new"}`, http.StatusOK)
+	status, reason := s.applicationStatus(t, pending.ID)
+	require.Equal(t, "CANCELLED", status)
+	require.NotNil(t, reason)
+	require.Equal(t, "SETTINGS_CHANGED", *reason)
+	require.Contains(t, s.notificationTypes(t, applicant), "party.application_auto_cancelled")
+	after := s.partyDetail(t, member, room.ID)
+	require.True(t, after.Viewer.IsMember)
+	require.Equal(t, before.Slots[1].Member, after.Slots[1].Member)
+
+	s.removePartyMember(t, room.ID, member, "me?all=true", http.StatusNoContent)
+	for _, player := range []partyActor{applicant, member} {
+		r := s.enterQuick(t, player, room.ID, "", http.StatusForbidden)
+		require.Equal(t, "PARTY_PASSWORD_REQUIRED", problem(t, r).Code)
+		s.enterQuick(t, player, room.ID, "new", http.StatusNoContent)
+		require.True(t, s.partyDetail(t, player, room.ID).Viewer.IsVisitor)
+	}
+}
+
 func TestPartyVisitorPassword_SharedWithinAccountAndRoom(t *testing.T) {
 	s := newIdentityServer(t)
 	leader := s.member(t, "VPHEAD", 80)
