@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/tian841224/oneshort-backend/scripts/internal/reviewtext"
 )
 
 const (
@@ -99,9 +101,15 @@ findings:
     file: <路徑>
     line: <起始行號，正整數>
     status: open｜fixed｜invalid   # V1 一律 open
-    summary: "<可公開的單行純文字問題摘要，限 80 字，不含程式碼、機密或提及使用者。只在 open 的 Low、Suggestion 填寫，安全性問題只寫「需在本機確認」>"
+    summary: "<標題，限 80 字>"
+    background: "<相關功能的用途、原本預期行為與必要背景>"
+    impact: "<何時觸發、實際行為與影響。區分已確認的問題與待驗證的推測>"
+    recommendation: "<如何處理、需要保留的行為或待評估的選項>"
+    verification: "<能重現或驗證的具體情境與預期結果>"
     origin: new｜carried   # 只有 V2+ 需要：carried 是上一版已有的項目
 ---
+每個 open 的 Low、Suggestion（含沿用的項目）都必填 summary 到 verification 五欄，其餘項目省略。這五欄會直接成為公開 Issue，必須讓沒讀過 PR 的人也能獨立理解和處理，不可只寫「見報告」。每欄用雙引號包住單行純文字，除標題外每欄最多 300 字，不含原始碼、機密、網址或使用者提及。安全性問題五欄一律只填「需在本機確認」。篇幅不足時縮短文字，保留所有必填欄位。
+
 報告本文要精簡好讀，frontmatter 之後的內容遵守：
 - 總結最多三行：判定結果、最重要的一個風險、本輪已修正幾項（V2+）。
 - 不要重複 frontmatter 已有的資訊（counts、逐項的檔案與行號只在標題寫一次）。
@@ -293,7 +301,11 @@ func run(ctx context.Context, url, apiKey string, in reviewInput, out io.Writer)
 	if parsed.StopReason == "refusal" || text.Len() == 0 {
 		return fmt.Errorf("沒有取得審查內容，stop_reason=%s", parsed.StopReason)
 	}
-	review, truncated := []rune(text.String()), parsed.StopReason == "max_tokens"
+	public, err := publicReport(text.String())
+	if err != nil {
+		return err
+	}
+	review, truncated := []rune(public), parsed.StopReason == "max_tokens"
 	if len(review) > maxReviewRunes {
 		review, truncated = review[:maxReviewRunes], true
 	}
@@ -307,6 +319,33 @@ func run(ctx context.Context, url, apiKey string, in reviewInput, out io.Writer)
 	}
 	marker := fmt.Sprintf("<!-- claude-pr-review v=%d commit=%s -->\n", version, in.Commit)
 	return write(out, marker+result+footerSeparator+parsed.Model+"｜effort："+effort)
+}
+
+// 報告會先於 Issue 公開。任一欄要求保密時，同一項目的公開欄位只能有保密標記。
+func publicReport(report string) (string, error) {
+	lines := strings.Split(report, "\n")
+	var marked, other bool
+	for i, line := range lines {
+		key, value, ok := strings.Cut(strings.TrimSpace(line), ":")
+		if !ok {
+			continue
+		}
+		switch key {
+		case "- id":
+			marked, other = false, false
+		case "summary", "background", "impact", "recommendation", "verification":
+			if reviewtext.TextField(value, "") == reviewtext.Private {
+				marked = true
+				lines[i] = "    " + key + ": " + reviewtext.Private
+			} else {
+				other = true
+			}
+			if marked && other {
+				return "", fmt.Errorf("審查項目的公開欄位與保密標記不一致，停止發布")
+			}
+		}
+	}
+	return strings.Join(lines, "\n"), nil
 }
 
 func apiErrorDetail(status int, parsed response, raw []byte) string {
