@@ -113,8 +113,9 @@ Go 套件的第一個檔案寫在 `// Package xxx ...` doc comment 裡；同套�
 - 分支名：`feat/<階段>.<項目>-<kebab>`，例如 `feat/1.3-guest-sessions`。AI 工作階段若被指定了分支名，照指定的用。
 - commit：Conventional Commits，type 與 scope 用英文（scope 用模組名，不是模組就不加），描述與內文用台灣繁體中文，例如 `docs(party): 新增鎖順序說明`。產生碼與來源放在同一個 commit。
 - 合併 commit 也照此格式，例如 `chore: 合併 #4 整併後的文件`。
-- commit 作者與 committer 一律是 `Tian <jacky841224j@gmail.com>`，不加 `Co-Authored-By: Claude`、`Claude-Session:` 等 AI 署名行。
+- 本機 commit 作者與 committer 一律是 `Tian <jacky841224j@gmail.com>`，不加 `Co-Authored-By: Claude`、`Claude-Session:` 等 AI 署名行。
 - PR 標題：與 commit 同格式。
+- CI 自動修正由 GitHub App `oneshort-autofix[bot]` 提交，沿用相同的訊息格式。共用 PR 流程固定引用已驗證的完整 SHA，升版時一併核對專案分級、寫入範圍與合併條件。
 - PR 內文：繁體中文，照 PR 範本列出完成項目、測試結果、是否影響前端契約、新增的慣例或決定。不加「Generated with Claude Code」、Claude Code session 連結或其他 AI 產生標記。
 
 ## 10. 什麼時候要比較方案、寫 ADR
