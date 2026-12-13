@@ -86,6 +86,10 @@
 | 訪客登入的跨隊衝突 | `internal/party/guest_merge.go`、`domain/guest_merge.go`、`internal/app/party_guest_conflict_integration_test.go` | 由登入交易鎖住帳號與角色，再按隊伍 ID 鎖定並重讀。原會員席位優先，收養仍檢查停用角色，驗證交接、無人接任與提交失敗回滾 |
 | 整隊編輯（3.5） | `internal/party/domain/replace.go`、`replace_conflict.go`、`internal/party/replace.go`、`internal/app/party_replace_integration_test.go` | 先比對原名單和版本，再依最終名單區分換格與離隊。延遲約束支援交換，按帳號合併通知及撤銷訂閱 |
 | 看房與狀態訂閱（3.6） | `internal/party/visitor.go`、`internal/party/access.go`、`db/queries/party/read.sql`、`internal/app/party_visitor_ws_integration_test.go` | 同帳號在同房共用驗證，詳情與房間授權共用資格查詢。看房者失去資格時撤銷狀態訂閱。帳號最後一個在隊角色離開時撤銷狀態與聊天訂閱，恢復看房後須重新訂閱狀態 |
+| 隊聊資格與歷史（3.7） | `internal/party/access.go`、`internal/messaging/chat.go`、`internal/platform/realtime/subscriptions.go`、`internal/app/party_chat_delivery_integration_test.go` | 讀取與訂閱共用帳號連續在隊的訊息起點，發言重驗目前角色。測試同帳號兩條連線共用限額、入隊遇到尚未提交的發言、隊長發言等待入隊通知，以及延遲到達的推播 |
+| 參與歷史（3.7） | `db/queries/party/history.sql`、`leave.sql`、`internal/app/party_history_integration_test.go` | 依帳號合併同隊紀錄，批次記錄離隊前人數，以隊伍版本分辨離隊先後，游標後無資料仍保留總數 |
+| 訪客的組隊紀錄與隊聊（3.7） | `internal/party/guest_merge.go`、`db/queries/party/guest_merge.sql`、`internal/app/party_guest_history_integration_test.go` | 取得帳號鎖後重驗 session，在同一交易鎖定歷史與現有隊伍，移轉已離隊成員，收養後同隊角色共用聊天起點。通知搬移前由 `internal/identity/guest_merge.go` 加強訪客帳號鎖 |
+| 我的申請與最近活動（3.7） | `internal/party/http_personal.go`、`personal.go`、`internal/app/party_personal_integration_test.go` | 保留隱藏房的待審摘要並遮住頻道，最近活動沿用公開列表的資格與卡片 |
 | 撤銷事件的重複投遞（3.6） | `db/queries/platform/outbox.sql`、`internal/platform/outbox/writer.go`、`internal/platform/realtime/subscriptions.go`、`internal/app/party_visitor_ws_integration_test.go` | 批次寫入後使用資料庫回傳的事件 ID，先驗證重新訂閱，再派送延遲的副本與新狀態 |
 
 ## 待補（由指定的 roadmap 項目提供，完成後補進上表）

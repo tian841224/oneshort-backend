@@ -16,6 +16,7 @@ const (
 	GuestCreate Class = "guest_create" // POST /guest-sessions（依 IP）
 	BugReport   Class = "bug_report"   // POST /bug-reports（依 IP）
 	ChatLobby   Class = "chat_lobby"   // WebSocket 大廳發言（依帳號）
+	ChatParty   Class = "chat_party"   // WebSocket 隊伍發言（依帳號）
 	WSConnect   Class = "ws_connect"   // WebSocket /ws 握手升級（依 IP）
 
 	// PartyPassword 與 PartyPasswordIP 是隊伍密碼比對的兩層限流，由 party 在比對前以 Allow 先扣額度、
@@ -49,6 +50,7 @@ var classes = map[Class]spec{
 	GuestCreate: {rules: []Rule{{Limit: 20, Period: time.Hour, Burst: 20}, {Limit: 1, Period: 10 * time.Second, Burst: 1}}, byIP: true},
 	BugReport:   {rules: []Rule{{Limit: 3, Period: time.Minute, Burst: 3}}, byIP: true},
 	ChatLobby:   {rules: []Rule{{Limit: 1, Period: 5 * time.Second, Burst: 1}}},
+	ChatParty:   {rules: []Rule{{Limit: 1, Period: time.Second, Burst: 5}}},
 	WSConnect:   {rules: []Rule{{Limit: 120, Period: time.Minute, Burst: 120}}, byIP: true},
 
 	PartyPassword:   {rules: []Rule{{Limit: 5, Period: 10 * time.Minute, Burst: 5}}},

@@ -1,0 +1,83 @@
+// 用途：驗證聊天房間的限流分類、重送識別碼與純文字請求。
+
+package messaging_test
+
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+
+	"github.com/tian841224/oneshort-backend/internal/messaging"
+	"github.com/tian841224/oneshort-backend/internal/platform/principal"
+	"github.com/tian841224/oneshort-backend/internal/platform/ratelimit"
+	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
+	"github.com/tian841224/oneshort-backend/internal/testkit"
+)
+
+func TestPartyChatRequestValidation(t *testing.T) {
+	op := (&messaging.Module{}).ClientOps()[0]
+	actor := principal.Principal{Kind: principal.KindMember, AccountID: uuid.New(), SessionID: uuid.New()}
+	partyID := uuid.New()
+	room, id := realtime.PartyChatRoom(partyID), uuid.NewString()
+	for _, tc := range []struct {
+		name  string
+		req   map[string]any
+		class ratelimit.Class
+	}{
+		{"隊伍狀態房", map[string]any{"room": realtime.PartyRoom(partyID), "client_msg_id": id, "body": "訊息"}, ratelimit.ChatLobby},
+		{"未知後綴", map[string]any{"room": room + ":chat", "client_msg_id": id, "body": "訊息"}, ratelimit.ChatLobby},
+		{"錯誤隊伍編號", map[string]any{"room": "party:abc:chat", "client_msg_id": id, "body": "訊息"}, ratelimit.ChatLobby},
+		{"空隊伍編號", map[string]any{"room": realtime.PartyChatRoom(uuid.Nil), "client_msg_id": id, "body": "訊息"}, ratelimit.ChatLobby},
+		{"缺少識別碼", map[string]any{"room": room, "body": "訊息"}, ratelimit.ChatParty},
+		{"錯誤識別碼", map[string]any{"room": room, "client_msg_id": "abc", "body": "訊息"}, ratelimit.ChatParty},
+		{"缺少本文", map[string]any{"room": room, "client_msg_id": id}, ratelimit.ChatParty},
+		{"本文型別錯誤", map[string]any{"room": room, "client_msg_id": id, "body": 123}, ratelimit.ChatParty},
+		{"混入 HTML 欄位", map[string]any{"room": room, "client_msg_id": id, "body": "訊息", "body_html": "訊息"}, ratelimit.ChatParty},
+		{"空白本文缺少識別碼", map[string]any{"room": room, "body": " "}, ratelimit.ChatParty},
+		{"空白本文識別碼為零", map[string]any{"room": room, "client_msg_id": uuid.Nil, "body": " "}, ratelimit.ChatParty},
+		{"空白本文混入 HTML 欄位", map[string]any{"room": room, "client_msg_id": id, "body": " ", "body_html": nil}, ratelimit.ChatParty},
+		{"大廳錯誤識別碼", map[string]any{"room": "lobby", "client_msg_id": "abc", "body": "訊息"}, ratelimit.ChatLobby},
+		{"大廳空白本文缺少識別碼", map[string]any{"room": "lobby", "body": " "}, ratelimit.ChatLobby},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw, err := json.Marshal(tc.req)
+			require.NoError(t, err)
+			require.Equal(t, tc.class, op.RateLimitClass(raw))
+			ack, err := op.Handle(t.Context(), actor, raw)
+			testkit.RequireCode(t, err, "REQUEST_VALIDATION_FAILED")
+			require.Empty(t, ack)
+		})
+	}
+	t.Run("房間先於錯誤識別碼", func(t *testing.T) {
+		raw := json.RawMessage(`{"room":"` + room + `","client_msg_id":"abc","body":"訊息"}`)
+		require.Equal(t, ratelimit.ChatParty, op.RateLimitClass(raw))
+		ack, err := op.Handle(t.Context(), actor, raw)
+		testkit.RequireCode(t, err, "REQUEST_VALIDATION_FAILED")
+		require.Empty(t, ack)
+	})
+	for _, tc := range []struct {
+		name  string
+		room  string
+		class ratelimit.Class
+	}{
+		{"隊聊", room, ratelimit.ChatParty},
+		{"大廳", "lobby", ratelimit.ChatLobby},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := map[string]string{"room": tc.room, "client_msg_id": id, "body": "訊息"}
+			raw, err := json.Marshal(req)
+			require.NoError(t, err)
+			require.Equal(t, tc.class, op.RateLimitClass(raw))
+
+			req["body"] = " \t\n "
+			raw, err = json.Marshal(req)
+			require.NoError(t, err)
+			require.Empty(t, op.RateLimitClass(raw))
+			ack, err := op.Handle(t.Context(), actor, raw)
+			require.NoError(t, err)
+			require.Empty(t, ack)
+		})
+	}
+}

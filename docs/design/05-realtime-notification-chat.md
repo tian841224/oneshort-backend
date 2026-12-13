@@ -1,5 +1,5 @@
 ---
-description: 即時推播、通知與大廳聊天的設計、授權撤銷時序與業務規則；改動 realtime 或 messaging 前先讀
+description: 即時推播、通知、大廳與隊伍聊天的設計、授權撤銷時序與業務規則；改動 realtime 或 messaging 前先讀
 covers:
   - internal/platform/realtime/
   - internal/platform/outbox/
@@ -11,6 +11,8 @@ covers:
   - db/migrations/20261207113000_messaging_chat.sql
   - db/migrations/20261207141529_global_chat_client_id.sql
   - db/migrations/messaging_integration_test.go
+  - db/migrations/20261213140921_party_chat_access.sql
+  - db/migrations/party_chat_integration_test.go
 ---
 
 # 05 — 即時推播、通知、聊天
@@ -81,7 +83,7 @@ worker（leader）的 outbox 派送者：
 |---|---|
 | `account:{accountId}` | 本人（訪客與會員相同） |
 | `party:{partyId}` | 隊伍狀態（不含聊天）。`party.GetMemberCapabilities` 允許成員、管理者（公會隊伍含會長、幹部）、QUICK 看房者。同帳號未入隊且有待審申請時只能收自己的個人事件 |
-| `party:{partyId}:chat` | 隊伍聊天。只有成員（隊長與已加入的隊員）；visitor、待審者、只因幹部身分能管理的公會幹部都不行 |
+| `party:{partyId}:chat` | 只有帳號仍有角色在未關閉的隊伍中才能訂閱。看房、待審或管理權限本身都不提供隊聊資格。訂閱帶有本次入隊的訊息起點（C73） |
 | `parties:public` | 任何人；只會收到 PUBLIC 隊伍的列表變動 |
 | `guild:{guildId}` | 有效公會成員 |
 | `guild:{guildId}:officers` | 會長、幹部 |
@@ -180,15 +182,17 @@ worker（leader）的 outbox 派送者：
 - sender 只存角色 ID，外鍵指向 `identity.characters(id) ON DELETE CASCADE`，顯示資料 JOIN `character_profiles_v`。房間歷史索引為 `(channel_type, channel_id, created_at DESC, id DESC)`，清理索引為 `(channel_type, created_at, id)`。大廳的 `channel_id` 為 NULL。
 - **發送**（已確認：只用 WebSocket，不做 HTTP 備援）：
   1. 前端只以 WebSocket `chat.send` 發送，必帶 `client_msg_id`（全域唯一 UUID，每則新訊息由客戶端產生）。WebSocket 斷線期間不能發送：前端應停用輸入框或把待送訊息暫存在本機，重連後用**同一個** `client_msg_id` 與原文重送；切換帳號須清除舊身分待送佇列。
-  2. gateway 依 `chat_lobby`／`chat_party`／`chat_guild` 類別在交易**之前**限流（限流會呼叫 Redis，不得放進交易），再呼叫 messaging 用例 `SendChatMessage`：交易內授權 → 插入訊息 → commit。識別碼重複時，只有目前發送角色、房間及原始本文完全一致才回原 ack；其餘回 `MESSAGING_CHAT_CLIENT_ID_CONFLICT`，不回傳既有訊息 ID、時間或內容，不新增訊息或發布事件。空白訊息仍依既有規則忽略。
-  3. 新增成功時，commit 後走**聊天快速通道**直接發布 `chat.message_created`（§1），再回覆 ack。重送回原訊息的 ack。大廳遇到全空白本文時只回 `{op: "ack", ref}`，不計入發言頻率。
+  2. gateway 依 `chat_lobby`／`chat_party`／`chat_guild` 類別在交易**之前**限流（限流會呼叫 Redis，不得放進交易），再呼叫 messaging 用例 `sendMessage`：交易內授權 → 插入訊息 → commit。識別碼重複時，只有目前發送角色、房間及原始本文完全一致才回原 ack；其餘回 `MESSAGING_CHAT_CLIENT_ID_CONFLICT`，不回傳既有訊息 ID、時間或內容，不新增訊息或發布事件。空白訊息仍依既有規則忽略。
+  3. 新增成功時，commit 後走**聊天快速通道**直接發布 `chat.message_created`（§1），再回覆 ack。重送回原訊息的 ack。大廳與隊伍遇到全空白本文時只回 `{op: "ack", ref}`，不計入發言頻率。
   4. 客戶端以訊息 ID 排序顯示；可先樂觀顯示，收到 ack 後以正式 ID 取代。
 - 讀取歷史仍走 HTTP `GET /parties/{id}/messages`、`/lobby/messages`、`/guilds/{id}/messages`（重連、resync 後補資料用）。
-- 權限：隊伍聊天 → `party.GetMemberCapabilities`；公會聊天 → 公會會員；大廳 → 有有效 session 且有目前角色的訪客或會員。沒有目前角色的會員須先建立或選擇角色，發言時回 `IDENTITY_CURRENT_CHARACTER_REQUIRED`。
-- 保留：隊伍與大廳最近 100 則、最多 24 小時；公會最近 100 則、最多 30 天。大廳歷史公開讀取，固定取最新 100 則並由舊到新回傳 `{items, next_cursor: null}`，不提供游標或自訂筆數。每則包含 `{message_id, body, sender, created_at}`，`message_id` 是十進位字串，`sender` 為 `{id, name, job_class_id, level}`。`messaging.chat-retention` 每 10 分鐘分批刪除過期訊息。
-- 隊伍關閉時，party 在同一交易內呼叫 `messaging.DeletePartyChat`。
-- 公開 view `messaging.party_chat_activity_v(party_id, created_at)`：隊伍聊天訊息的時間，給 party 的閒置掃描判斷「聊天也算活動」（design/03 §3）。由索引 `(channel_type, channel_id, created_at DESC)` 支撐，這個索引本來就用於讀取最近 100 則。發聊天時不呼叫 party、不寫隊伍資料。
-- 限流：每帳號每頻道類型，類別與數值見 [framework/07 §6](../framework/07-security.md#6-限流platformratelimit)（大廳 `chat_lobby`、隊伍 `chat_party`、公會 `chat_guild`）。
+- 大廳與隊聊發言都須有有效 session，訪客與會員都能使用。發言交易先由 `identity.LockCurrentCharacter` 重驗 session 與目前角色。沒有目前角色時回 `IDENTITY_CURRENT_CHARACTER_REQUIRED`。公會聊天限公會會員。
+- 一般與快速隊伍發言（含重送）還須透過 `party.LockChatSender` 確認目前角色仍在隊。切換到未入隊的角色後仍能收訊息，但不能代替隊內的角色發言。發言或訂閱不符資格時回 `ACCESS_FORBIDDEN`。同帳號每秒可發 1 則隊聊，可突發 5 則，與大廳額度分開。只要指向合法隊聊房間，即使識別碼或本文欄位無效，仍使用隊聊額度。合法的純空白訊息不計次。
+- 隊聊歷史在同一份唯讀交易快照中透過 `party.GetChatAfterID` 核對成員資格及入隊起點，非成員或已關團回 404 `PARTY_NOT_FOUND`。同帳號最後一個角色離開前共用起點，再次入隊就重算（C73）。HTTP 與 gateway 均排除編號小於或等於起點的訊息，包含其他實例延遲發布的訊息。
+- 保留：隊伍與大廳最近 100 則、最多 24 小時；公會最近 100 則、最多 30 天。大廳歷史公開讀取。大廳與隊聊皆在可見期間內取最新 100 則，由舊到新回傳 `{items, next_cursor: null}`，不提供游標或自訂筆數。每則包含 `{message_id, body, sender, created_at}`，`message_id` 是十進位字串，`sender` 為 `{id, name, job_class_id, level}`。`messaging.chat-retention` 每 10 分鐘分批刪除過期訊息。
+- 隊伍關閉時，party 在同一交易內結束成員資格並呼叫 `messaging.DeletePartyChat` 清除該隊訊息。若關團回滾，訊息也保留。
+- 公開 view `messaging.party_chat_activity_v(party_id, created_at, message_id)` 只列隊伍聊天。閒置掃描透過房間歷史索引讀取最新時間，入隊時透過 `chat_messages_party_id_idx`（僅 PARTY，`channel_id, id DESC`）讀取最新訊息編號。發言只讀取並鎖定在隊資格，不寫入隊伍資料。見 [ADR-DRAFT-20](../adr/ADR-DRAFT-20-party-chat-visibility.md)。
+- 限流：依帳號和頻道類型計算。同帳號不同 session 或 WebSocket 連線共用隊聊額度，最多可連發 5 則，每秒恢復 1 則。類別與數值見 [framework/07 §6](../framework/07-security.md#6-限流platformratelimit)（大廳 `chat_lobby`、隊伍 `chat_party`、公會 `chat_guild`）。
 - 內容（已確認）：
   - **隊伍、大廳**：純文字，存 `body`，原樣儲存、前端以文字渲染；上限 2000 Unicode 字元。
   - **公會**：允許 HTML，存 `body_html`；寫入時以 `platform/sanitize` 的公會 HTML 白名單清洗（與公會公告同一份 policy），清洗後沒有可見文字視為驗證失敗。前端以 HTML 渲染。
@@ -209,7 +213,7 @@ worker（leader）的 outbox 派送者：
 | `system.online_count` | `broadcast` | `{ online_count }`（目前在線連線數） |
 | `character.updated` | `account:{id}` | `{ character_id, code, name, job_class_id, level, is_active }`（`code` 訪客為 `null`；供前端直接更新角色顯示） |
 | `notification.created` | `account:{id}` | `{ notification_id, type, data, actor, created_at }`（`actor` 為 `{ id, code, name, job_class_id, level } \| null`） |
-| `chat.message_created` | `lobby` | `{ message_id, body, sender: {id, name, job_class_id, level}, created_at }`（角色名稱、職業與等級取發送當下的資料） |
+| `chat.message_created` | `lobby` 或 `party:{id}:chat` | `{ message_id, body, sender: {id, name, job_class_id, level}, created_at }`（角色名稱、職業與等級取發送當下的資料） |
 | `parties.changed` | `parties:public` | `{ party_id, revision }`（公開隊伍列表有變動；不帶隊伍內容，內容靠 REST 依權限讀取。3.2 起建立隊伍時寫入） |
 
 ## 6. messaging 對其他模組的公開介面（`internal/messaging` 根套件）
@@ -217,12 +221,13 @@ worker（leader）的 outbox 派送者：
 | 方法 | 呼叫者 | 說明 |
 |---|---|---|
 | `Notify(ctx, tx, []Notification)` | 所有業務模組 | 在呼叫者交易內依偏好寫入通知並 enqueue `notification.created` |
-| `MergeGuest(ctx, tx, identity.GuestMergeInput)` | identity 登入交易 | 搬移通知收件帳號、所有通知的觸發角色及大廳聊天發送者；收養時只搬帳號；保留識別碼、本文、時間與已讀狀態，不重套偏好或發布事件 |
+| `MergeGuest(ctx, tx, identity.GuestMergeInput)` | identity 登入交易 | 搬移通知收件帳號、所有通知的觸發角色及大廳、隊伍聊天發送者；收養時只搬帳號；保留識別碼、本文、時間與已讀狀態，不重套偏好或發布事件 |
+| `Wire(parties)` | app | 建立 messaging 與 party 後注入隊聊的成員查詢與發言資格檢查 |
 | `DeletePartyChat(ctx, tx, partyID)` | party | 隊伍關閉時刪除隊伍聊天 |
 
 messaging 實作 `identity.MergeParticipant`，由組裝根在模組建立後以 `identity.Wire(party, messaging)` 設定會員合併檢查與訪客資料搬移。快速登入及 Discord 登入均在刪除來源帳號前沿用登入交易呼叫；任一搬移或提交失敗會回滾全部變更，保留訪客帳號與 session。登入／合併後由前端重讀通知與歷史，既有 outbox payload 保持事件發生當下的資料。
 
-messaging 另向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.ClientOpHandler`，定義在 platform、由 messaging 實作）。隊伍與公會聊天的權限於對應模組實作時呼叫 `party.GetMemberCapabilities` 與 `guild.GetMemberRole`。
+messaging 另向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.ClientOpHandler`，定義在 platform、由 messaging 實作）。隊伍聊天以 `partyChat` 介面呼叫 `GetChatAfterID` 和 `LockChatSender`，由組裝根呼叫 `messaging.Wire(party)`。公會聊天由 `guild.GetMemberRole` 判斷資格。
 
 ---
 
@@ -258,15 +263,15 @@ messaging 另向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.Clie
 | | 大廳 | 隊伍 | 公會 |
 |---|---|---|---|
 | 誰能讀 | 任何人 | 成員（快速隊伍見 [隊伍業務規則](03-party.md#附錄隊伍業務規則) §10） | 現任成員 |
-| 誰能發 | 有有效 session 且已有目前角色的訪客或會員 | 成員 | 現任成員 |
+| 誰能發 | 有有效 session 且已有目前角色的訪客或會員 | 目前選取的角色須在隊 | 現任成員 |
 | 長度上限 | 2000 字 | 2000 字 | 10000 字（見 [公會業務規則](04-guild.md#附錄公會業務規則) §8） |
-| 歷史 | 最近 100 則、24 小時 | 最近 100 則、24 小時 | 最近 100 則、30 天 |
+| 歷史 | 最近 100 則、24 小時 | 本次連續在隊期間，最近 100 則、24 小時 | 最近 100 則、30 天 |
 
 - 字數以去除前後空白後的字元數計（中文、emoji 各算 1 字）；超過上限回「訊息過長」。空白訊息直接忽略。
 - 大廳歷史固定讀取最新 100 則。
 - 聊天是即時訊息，不會變成個人通知。
 - 已關閉隊伍不能聊天。
-- 快速隊伍的聊天另外推給可讀聊天的參與者，作為不在房內時的提示；不會重複寫入歷史。
+- 隊伍聊天只發布到聊天房一次。房外提示由前端持續訂閱該房間實現（C34）。
 - 大廳訊息只能經即時連線發送（[design/07](07-api-surface.md)），上限為 2000 字。
 
 #### 3.1 大廳發言頻率
@@ -310,7 +315,7 @@ messaging 另向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.Clie
 | 閒置提醒 | 隊伍、隊長、成員（快速隊伍只給房主）；分「第一次」與「最後（5 分鐘後關閉）」 | ✓ | |
 | 閒置確認提示 | 隊長／成員 | ✓ | |
 | 攻略小工具狀態更新 | 隊伍 | | |
-| 隊伍聊天 | 隊伍（快速隊伍另推給參與者） | | |
+| 隊伍聊天 | 訂閱 `party:{id}:chat` 的在隊帳號 | | |
 
 申請、審核與取消（3.3）實際送出的事件名稱、payload 與通知對照見 [design/03 §11](03-party.md#11-33-的申請審核與取消契約與決定)。
 

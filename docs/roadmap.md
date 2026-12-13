@@ -1,6 +1,6 @@
 # Roadmap — 開發順序
 
-**目前狀態（2026-12-13）**　Phase 0 除 0.9 Demo 的剩餘驗證外都已完成。Phase 1 與 Phase 2 已全部完成。Phase 3 已完成 3.1–3.6a，涵蓋隊伍建立與查詢、申請與審核、成員與席位管理、編輯房間與隊伍、快速隊伍看房、狀態訂閱與同帳號即時隊伍限制。下一步是 3.7 隊伍聊天與參與歷史。
+**目前狀態（2026-12-13）**　Phase 0 除 0.9 Demo 的剩餘驗證外都已完成。Phase 1 與 Phase 2 已全部完成。Phase 3 已完成 3.1–3.7，涵蓋隊伍建立與查詢、申請與審核、成員與席位管理、編輯房間與隊伍、快速隊伍看房、狀態訂閱、同帳號即時隊伍限制、隊伍聊天、參與歷史、我的申請與最近活動。下一步是 3.8 隊伍解散與生命週期。
 
 ## 使用規則
 
@@ -114,7 +114,7 @@
 - [x] 3.5 `PUT` 整隊編輯（換格、交換、手動佔位、離隊清理、兩種 409，design/03 §13）
 - [x] 3.6 快速隊伍 visitor、離隊後回復 visitor 與進房時的被踢上限（design/03 §3.1、§14）
 - [x] 3.6a 同帳號只能在一支即時隊伍佔位，同隊多角色與預約不受限。帳號跨隊的待審申請自動取消。接上會員合併的隊伍阻擋檢查與訪客合併時的跨隊衝突處理，避免搬移角色後跨隊佔用（C71、C72）
-- [ ] 3.7 隊伍聊天（`party:{id}:chat`）、建立 `messaging.party_chat_activity_v`、`DeletePartyChat`、參與歷史 `GET /me/party-history`、`GET /me/applications`、`GET /activity/recent`
+- [x] 3.7 隊伍聊天（`party:{id}:chat`、`GET /parties/{partyId}/messages`）、建立 `messaging.party_chat_activity_v`、`DeletePartyChat`、參與歷史 `GET /me/party-history`、`GET /me/applications`、`GET /activity/recent`
 - [ ] 3.8 隊長主動解散（`DELETE /parties/{partyId}`）與生命週期：`party.lifecycle-sweep`（讀 3.7 的 `messaging.party_chat_activity_v` 判斷聊天活動、關團清除 visitor 與聊天）、liveness、隱藏與取消隱藏
 - [ ] 3.9 帳號生命週期鉤子：建立 `identity.GuestLifecycleHook` 註冊機制，實作 `party` 訪客過期移出與剩餘的訪客合併（同隊去重、席位與待審及看房資格搬移、隊長交接，design/02 §5.3）；`oneshort seed` 補示範隊伍
 

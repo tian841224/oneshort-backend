@@ -17,6 +17,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/page"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
+	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
 )
 
 // closedRetention 是已關閉的隊伍在「我的隊伍」與成員檢視中保留的時間。
@@ -62,6 +63,7 @@ type Slot struct {
 
 // Viewer 是檢視者與這支隊伍的關係。
 type Viewer struct {
+	chat                  realtime.RoomAccess
 	IsMember              bool
 	IsManager             bool
 	IsVisitor             bool

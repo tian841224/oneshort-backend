@@ -102,20 +102,42 @@ func (m *Module) removeMembers(ctx context.Context, p principal.Principal, party
 	})
 }
 
-// 共用 outbox 在交易提交後直接發布撤銷，僅限最後一個角色離開的帳號。
-func (m *Module) endMemberships(ctx context.Context, tx db.Tx, party lockedParty, plan domain.Departure) error {
-	partyID := party.ID
+// 同一次操作移出的所有成員必須在同一筆更新結束，才能保留相同的離隊前人數。
+func (m *Module) endMemberships(ctx context.Context, tx db.Tx, party lockedParty, plans ...domain.Departure) error {
+	if len(plans) == 0 {
+		return nil
+	}
+	reason := plans[0].Reason
+	var ids []uuid.UUID
+	for _, plan := range plans {
+		if plan.Reason != reason {
+			return errors.New("party: 同一次移出的離隊原因必須相同")
+		}
+		ids = append(ids, plan.MemberIDs...)
+	}
 	q := sqlcgen.New(tx)
 	n, err := q.EndPartyMemberships(ctx, sqlcgen.EndPartyMembershipsParams{
-		PartyID: partyID, MemberIds: plan.MemberIDs, LeaveReason: &plan.Reason, LeftAt: ptr(m.clock.Now()),
+		PartyID: party.ID, MemberIds: ids, LeaveReason: &reason, LeftAt: ptr(m.clock.Now()),
 	})
 	if err != nil {
 		return fmt.Errorf("party: 結束成員資格失敗: %w", err)
 	}
-	if n != int64(len(plan.MemberIDs)) {
+	if n != int64(len(ids)) {
 		return ErrConcurrentChange
 	}
+	for _, plan := range plans {
+		if err := m.revokeDepartureAccess(ctx, tx, party, plan); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// 看房資格與訂閱按帳號處理，最後一個角色離開才撤銷訂閱。
+func (m *Module) revokeDepartureAccess(ctx context.Context, tx db.Tx, party lockedParty, plan domain.Departure) error {
+	partyID := party.ID
 	if party.Policy.VisitorsAllowed() && plan.AccountID != uuid.Nil && plan.Reason != "LEFT" {
+		q := sqlcgen.New(tx)
 		clearVisits := plan.Revoke
 		if !clearVisits && plan.Reason == "KICKED" {
 			err := checkKickLimit(ctx, q, partyID, plan.AccountID)

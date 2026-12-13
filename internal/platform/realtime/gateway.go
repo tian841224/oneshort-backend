@@ -51,12 +51,18 @@ const (
 	revocationCapacity = 10_000
 )
 
+// RoomAccess 是一次訂閱的授權結果。AfterID 非零時，只轉送十進位編號更大的事件。
+type RoomAccess struct {
+	Allowed bool
+	AfterID int64
+}
+
 // RoomAuthorizer 由擁有該房間前綴的業務模組實作，負責在訂閱時檢查權限。
 type RoomAuthorizer interface {
 	// Prefix 回傳房間前綴（例如 "party"、"guild"），不含冒號。
 	Prefix() string
 	// Authorize 判斷 p 是否有權訂閱該前綴下的 roomID（已去掉 "<Prefix>:"，例如 "<partyId>" 或 "<partyId>:chat"）。
-	Authorize(ctx context.Context, p principal.Principal, roomID string) (bool, error)
+	Authorize(ctx context.Context, p principal.Principal, roomID string) (RoomAccess, error)
 }
 
 // ClientOpHandler 由業務模組實作，處理透過 WebSocket 送入的客戶端寫入操作（例如 chat.send）。
@@ -380,7 +386,7 @@ func (g *Gateway) handleRedisEvent(ctx context.Context, payload string) {
 		return
 	}
 
-	g.enqueueRoomEvent(ev.Room, raw)
+	g.enqueueRoomEvent(ev.Room, ev.ID, raw)
 }
 
 // CloseSession 關閉本機所有屬於 sessionID 的 WebSocket 連線（close code 4401）。
@@ -474,10 +480,10 @@ func (g *Gateway) registerConn(c *clientConn) bool {
 	}
 	g.wg.Add(1)
 	g.conns[c.id] = c
-	g.subscribeLocked(c, RoomBroadcast)
+	g.subscribeLocked(c, RoomBroadcast, 0)
 	p := c.getPrincipal()
 	if p.HasSession() {
-		g.subscribeLocked(c, AccountRoom(p.AccountID))
+		g.subscribeLocked(c, AccountRoom(p.AccountID), 0)
 		if g.byAccount[p.AccountID] == nil {
 			g.byAccount[p.AccountID] = make(map[uuid.UUID]*clientConn)
 		}

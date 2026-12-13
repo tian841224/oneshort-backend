@@ -59,7 +59,7 @@ type NotificationCreated struct {
 	CreatedAt      time.Time          `json:"created_at"`
 }
 
-// ChatSender 是大廳訊息發送角色的公開顯示資料。
+// ChatSender 是聊天發送角色的顯示資料。
 type ChatSender struct {
 	ID         uuid.UUID `json:"id"`
 	Name       string    `json:"name"`
@@ -67,7 +67,7 @@ type ChatSender struct {
 	Level      int16     `json:"level"`
 }
 
-// ChatMessageCreated 是 chat.message_created 的大廳訊息 payload。
+// ChatMessageCreated 是大廳與隊伍共用的純文字聊天事件內容。
 type ChatMessageCreated struct {
 	MessageID string     `json:"message_id"`
 	Body      string     `json:"body"`

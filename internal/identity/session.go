@@ -230,16 +230,28 @@ func (m *Module) LockSessionWithAccounts(ctx context.Context, tx db.Tx, p princi
 	return fresh, nil
 }
 
-// LockCurrentCharacter 在呼叫端的交易中鎖定帳號，並回傳有效 session 的目前角色。
+// LockCurrentCharacter 在發言交易中鎖定帳號，允許其他交易同時檢查帳號外鍵，並回傳有效 session 的目前角色。
 func (m *Module) LockCurrentCharacter(ctx context.Context, tx db.Tx, p principal.Principal) (uuid.UUID, error) {
-	fresh, err := m.LockSession(ctx, tx, p)
+	if !p.HasSession() {
+		return uuid.Nil, apperr.ErrSessionRequired
+	}
+	q := sqlcgen.New(tx)
+	account, err := q.GetChatAccountForNoKeyUpdate(ctx, p.AccountID)
+	if db.IsNoRows(err) {
+		return uuid.Nil, apperr.ErrSessionRequired
+	}
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("identity: 鎖定發言帳號失敗: %w", err)
+	}
+	characterID, _, err := m.verifySessionAfterAccountLock(ctx, q, p)
 	if err != nil {
 		return uuid.Nil, err
 	}
-	if err := canUseCurrentCharacter(false, fresh.CharacterID != uuid.Nil); err != nil {
+	accountInactive := account.GuestExpiredAt != nil || account.MergedInto != nil
+	if err := canUseCurrentCharacter(accountInactive, characterID != nil && *characterID != uuid.Nil); err != nil {
 		return uuid.Nil, err
 	}
-	return fresh.CharacterID, nil
+	return *characterID, nil
 }
 
 // LockOwnedCharacter 在呼叫端的交易中鎖定帳號與其名下指定的角色，回傳鎖定當下的角色資料與最新的帳號身分

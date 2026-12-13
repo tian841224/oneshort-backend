@@ -21,6 +21,11 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/ratelimit"
 )
 
+type partyMessaging interface {
+	Notify(context.Context, db.Tx, []messaging.Notification) error
+	DeletePartyChat(context.Context, db.Tx, uuid.UUID) error
+}
+
 type partyIdentity interface {
 	LockSession(context.Context, db.Tx, principal.Principal) (principal.Principal, error)
 	LockSessionWithAccounts(context.Context, db.Tx, principal.Principal, []uuid.UUID) (principal.Principal, error)
@@ -39,7 +44,7 @@ type Deps struct {
 	Logger    *slog.Logger
 	Outbox    *outbox.Writer
 	Identity  partyIdentity
-	Messaging *messaging.Module
+	Messaging partyMessaging
 	Catalog   *catalog.Module
 	Limiter   *ratelimit.Limiter
 	// PasswordKeys 加密隊伍密碼；密文以隊伍 ID 綁定，不能搬到別的隊伍。
@@ -56,7 +61,7 @@ type Module struct {
 	logger       *slog.Logger
 	outbox       *outbox.Writer
 	identity     partyIdentity
-	messaging    *messaging.Module
+	messaging    partyMessaging
 	catalog      *catalog.Module
 	limiter      *ratelimit.Limiter
 	passwordKeys *crypto.Keyring

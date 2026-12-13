@@ -15,7 +15,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/tian841224/oneshort-backend/internal/identity/sqlcgen"
-	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/crypto"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
@@ -153,8 +152,6 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 		loggedInExistingAccount = uuid.Nil
 		mergedGuestID = uuid.Nil
 
-		now := m.clock.Now()
-		newSession := newMemberSession(newSessionID, tokenHash, in.UserAgent, in.IP, now)
 		q := sqlcgen.New(tx)
 
 		existing, err := q.FindQuickLoginTarget(ctx, &code)
@@ -172,26 +169,19 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 		}
 
 		if !codeExists {
-			expiresAt := newSession.expiresAt
-			absExpiresAt := newSession.absoluteExpiresAt
-
+			var callerAcc sqlcgen.LockAccountsForUpdateRow
 			if p.HasSession() {
-				accounts, err := lockAccountsMap(ctx, q, p.AccountID)
+				callerAcc, _, staleCallerSession, err = m.lockAccountAndVerifySession(ctx, q, p)
 				if err != nil {
 					return err
 				}
-				callerAcc, ok := accounts[p.AccountID]
-				_, sessErr := q.FindActiveSessionByID(ctx, sqlcgen.FindActiveSessionByIDParams{
-					ID: p.SessionID, AccountID: p.AccountID, Now: now,
-				})
-				if !ok || db.IsNoRows(sessErr) {
-					staleCallerSession = p.SessionID
-					return apperr.ErrSessionRequired
-				}
-				if sessErr != nil {
-					return fmt.Errorf("identity.QuickLogin: 檢查呼叫端 session 失敗: %w", sessErr)
-				}
+			}
 
+			now := m.clock.Now()
+			newSession := newMemberSession(newSessionID, tokenHash, in.UserAgent, in.IP, now)
+			expiresAt := newSession.expiresAt
+			absExpiresAt := newSession.absoluteExpiresAt
+			if p.HasSession() {
 				if canUpgradeGuestAccount(principal.Kind(callerAcc.Kind), callerAcc.GuestExpiredAt != nil) {
 					guestChar, err := q.GetPrimaryCharacterForUpdate(ctx, callerAcc.ID)
 					if err != nil {
@@ -296,7 +286,7 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 		if p.HasSession() && p.AccountID != existing.AccountID {
 			lockIDs = append(lockIDs, p.AccountID)
 		}
-		accounts, err := lockAccountsMap(ctx, q, lockIDs...)
+		accounts, err := lockLoginAccounts(ctx, q, lockIDs)
 		if err != nil {
 			return err
 		}
@@ -339,20 +329,13 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 
 		var callerAcc sqlcgen.LockAccountsForUpdateRow
 		if p.HasSession() {
-			var callerOK bool
-			callerAcc, callerOK = accounts[p.AccountID]
-			_, sessErr := q.FindActiveSessionByID(ctx, sqlcgen.FindActiveSessionByIDParams{
-				ID: p.SessionID, AccountID: p.AccountID, Now: now,
-			})
-			if !callerOK || db.IsNoRows(sessErr) {
-				staleCallerSession = p.SessionID
-				return apperr.ErrSessionRequired
-			}
-			if sessErr != nil {
-				return fmt.Errorf("identity.QuickLogin: 檢查呼叫端 session 失敗: %w", sessErr)
+			callerAcc, _, staleCallerSession, err = m.verifyLockedCaller(ctx, q, p, accounts)
+			if err != nil {
+				return err
 			}
 		}
 
+		now := m.clock.Now()
 		banned, err := q.HasActiveBanForAccount(ctx, sqlcgen.HasActiveBanForAccountParams{
 			AccountID: targetAcc.ID, Now: &now,
 		})
@@ -410,8 +393,7 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 			}
 		}
 
-		expiresAt := newSession.expiresAt
-		absExpiresAt := newSession.absoluteExpiresAt
+		newSession := newMemberSession(newSessionID, tokenHash, in.UserAgent, in.IP, now)
 		if err := newSession.insert(ctx, q, targetAcc.ID, &targetChar.ID); err != nil {
 			return fmt.Errorf("identity.QuickLogin: 建立 session 失敗: %w", err)
 		}
@@ -425,7 +407,7 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 			},
 			GuestMerge: guestMerge,
 			Token:      token, CookieMaxAge: memberSessionAbsoluteMax,
-			ExpiresAt: expiresAt, AbsoluteExpiresAt: absExpiresAt,
+			ExpiresAt: newSession.expiresAt, AbsoluteExpiresAt: newSession.absoluteExpiresAt,
 		}
 		return nil
 	})
@@ -477,6 +459,22 @@ func (m *Module) recordFailedPINAttempt(ctx context.Context, att pinAttempt, ipK
 		return ErrTooManyAttempts.WithRetryAfter(att.retryAfter)
 	}
 	return ErrInvalidCredentials
+}
+
+// 跨帳號登入先按 ID 鎖住雙方，允許持有隊伍鎖的交易完成通知外鍵檢查。
+func lockLoginAccounts(ctx context.Context, q *sqlcgen.Queries, ids []uuid.UUID) (map[uuid.UUID]sqlcgen.LockAccountsForUpdateRow, error) {
+	if len(ids) < 2 {
+		return lockAccountsMap(ctx, q, ids...)
+	}
+	rows, err := q.LockAccountsForLogin(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("identity: 鎖定登入帳號失敗: %w", err)
+	}
+	accounts := make(map[uuid.UUID]sqlcgen.LockAccountsForUpdateRow, len(rows))
+	for _, row := range rows {
+		accounts[row.ID] = sqlcgen.LockAccountsForUpdateRow(row)
+	}
+	return accounts, nil
 }
 
 func lockAccountsMap(ctx context.Context, q *sqlcgen.Queries, ids ...uuid.UUID) (map[uuid.UUID]sqlcgen.LockAccountsForUpdateRow, error) {

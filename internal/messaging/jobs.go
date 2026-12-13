@@ -17,7 +17,7 @@ func (m *Module) Jobs() []scheduler.Job {
 		{
 			Name:  "messaging.chat-retention",
 			Every: 10 * time.Minute,
-			Run:   func(ctx context.Context, _ time.Time) error { return m.purgeExpiredLobbyMessages(ctx) },
+			Run:   func(ctx context.Context, _ time.Time) error { return m.purgeExpiredMessages(ctx) },
 		},
 		{
 			Name:  "messaging.notification-retention",

@@ -5,11 +5,13 @@ package party
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 
 	"github.com/tian841224/oneshort-backend/internal/party/domain"
 	"github.com/tian841224/oneshort-backend/internal/party/sqlcgen"
+	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
@@ -22,6 +24,7 @@ func viewerOf(a sqlcgen.GetPartyAccessRow) Viewer {
 	}
 	// 同帳號有其他角色在隊，仍可依成員身分訂閱。只有待審申請時只能接收個人通知。
 	return Viewer{
+		chat:     realtime.RoomAccess{Allowed: policy.CanChat(domain.Status(a.Status), a.IsMember), AfterID: a.ChatAfterID},
 		IsMember: a.IsMember, IsManager: policy.CanManage(a.IsLeader, false),
 		HasPendingApplication: !a.IsMember && a.Pending,
 		IsVisitor: policy.VisitorsAllowed() && joinable(a.Status) && !a.IsMember && !a.Pending &&
@@ -47,21 +50,67 @@ func (m *Module) GetMemberCapabilities(ctx context.Context, q db.Querier, partyI
 	return viewerOf(access), nil
 }
 
+// GetChatAfterID 回傳本次連續在隊期間可讀的訊息下界，不含該編號。
+func (m *Module) GetChatAfterID(ctx context.Context, q db.Querier, partyID uuid.UUID, p principal.Principal) (int64, error) {
+	v, err := m.GetMemberCapabilities(ctx, q, partyID, p)
+	if err != nil {
+		return 0, err
+	}
+	if !v.chat.Allowed {
+		return 0, ErrNotFound
+	}
+	return v.chat.AfterID, nil
+}
+
+// LockChatSender 在帳號鎖之後核對目前角色，並讓踢人、離隊或關團等到發言交易結束。
+func (m *Module) LockChatSender(ctx context.Context, tx db.Tx, partyID, accountID, characterID uuid.UUID) error {
+	ch, err := m.identity.LockCharacterShared(ctx, tx, characterID)
+	if err != nil {
+		return err
+	}
+	if !ch.IsActive || ch.AccountID != accountID {
+		return apperr.ErrForbidden
+	}
+	row, err := sqlcgen.New(tx).LockPartyChatSender(ctx, sqlcgen.LockPartyChatSenderParams{PartyID: partyID, CharacterID: &characterID})
+	if db.IsNoRows(err) {
+		return apperr.ErrForbidden
+	}
+	if err != nil {
+		return fmt.Errorf("party.LockChatSender: 鎖定發言者失敗: %w", err)
+	}
+	if !policyOf(row.Kind, row.Scope, row.Timing).CanChat(domain.Status(row.Status), true) {
+		return apperr.ErrForbidden
+	}
+	return nil
+}
+
+// 入隊交易已持有隊伍鎖。等已取得成員共享鎖的發言提交後，才讀取起點並新增席位。
+func insertMember(ctx context.Context, q *sqlcgen.Queries, in sqlcgen.InsertMemberParams) error {
+	if err := q.LockPartyChatMembers(ctx, in.PartyID); err != nil {
+		return fmt.Errorf("party: 鎖定聊天成員失敗: %w", err)
+	}
+	return q.InsertMember(ctx, in)
+}
+
 // Rooms 提供由隊伍模組授權的即時房間。
 func (m *Module) Rooms() []realtime.RoomAuthorizer { return []realtime.RoomAuthorizer{m} }
 
 // Prefix 回傳隊伍房間前綴。
 func (m *Module) Prefix() string { return realtime.RoomPrefixParty }
 
-// Authorize 只接受以標準 UUID 命名的隊伍狀態房，其他用途的房間須另行授權。
-func (m *Module) Authorize(ctx context.Context, p principal.Principal, roomID string) (bool, error) {
+// Authorize 只接受標準 UUID。狀態與聊天各自依同一份成員資料判斷。
+func (m *Module) Authorize(ctx context.Context, p principal.Principal, roomID string) (realtime.RoomAccess, error) {
+	roomID, chat := strings.CutSuffix(roomID, ":chat")
 	id, err := uuid.Parse(roomID)
-	if err != nil || id.String() != roomID {
-		return false, nil
+	if err != nil || id == uuid.Nil || id.String() != roomID {
+		return realtime.RoomAccess{}, nil
 	}
 	v, err := m.GetMemberCapabilities(ctx, m.pool, id, p)
 	if err != nil {
-		return false, err
+		return realtime.RoomAccess{}, err
 	}
-	return v.IsMember || v.IsManager || v.IsVisitor, nil
+	if chat {
+		return v.chat, nil
+	}
+	return realtime.RoomAccess{Allowed: v.IsMember || v.IsManager || v.IsVisitor}, nil
 }

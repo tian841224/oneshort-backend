@@ -246,7 +246,7 @@ func (m *Module) fillSlot(ctx context.Context, q *sqlcgen.Queries, in slotChange
 	if exists {
 		return ErrAlreadyMember
 	}
-	err = q.InsertMember(ctx, sqlcgen.InsertMemberParams{ID: memberID, PartyID: in.partyID, SlotID: &in.slotID, CharacterID: &id, Exclusive: policy.Exclusive(), JoinedAt: now})
+	err = insertMember(ctx, q, sqlcgen.InsertMemberParams{ID: memberID, PartyID: in.partyID, SlotID: &in.slotID, CharacterID: &id, Exclusive: policy.Exclusive(), JoinedAt: now})
 	if db.IsUniqueViolation(err, "party_members_exclusive_uq") {
 		return ErrActivityConflict
 	}

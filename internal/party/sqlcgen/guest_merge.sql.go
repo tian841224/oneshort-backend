@@ -128,11 +128,17 @@ func (q *Queries) CloseEmptyParty(ctx context.Context, arg CloseEmptyPartyParams
 }
 
 const endGuestConflict = `-- name: EndGuestConflict :one
-UPDATE party.party_members
+UPDATE party.party_members AS m
 SET left_at = $1, leave_reason = 'MERGE_CONFLICT', quick_password_verified = false,
-    character_id = $2::uuid
-WHERE party_id = $3 AND character_id = $4::uuid AND left_at IS NULL
-RETURNING role
+    character_id = $2::uuid, left_revision = p.revision + 1,
+    member_count_at_leave = (
+        SELECT count(*)::smallint FROM party.party_members AS occupied
+        WHERE occupied.party_id = $3 AND occupied.left_at IS NULL
+    )
+FROM party.parties AS p
+WHERE p.id = m.party_id AND m.party_id = $3
+  AND m.character_id = $4::uuid AND m.left_at IS NULL
+RETURNING m.role
 `
 
 type EndGuestConflictParams struct {
@@ -155,8 +161,36 @@ func (q *Queries) EndGuestConflict(ctx context.Context, arg EndGuestConflictPara
 	return role, err
 }
 
-const listMergeActivities = `-- name: ListMergeActivities :many
+const listGuestMembershipParties = `-- name: ListGuestMembershipParties :many
 
+SELECT DISTINCT party_id
+FROM party.party_members
+WHERE character_id = $1::uuid
+`
+
+// 用途：登入既有會員時，保留參與紀錄並處理即時隊伍的跨隊衝突。帳號與角色均已上鎖。
+// 等待隊伍鎖時成員可能離隊，預查時把尚在隊的席位也列入。
+func (q *Queries) ListGuestMembershipParties(ctx context.Context, guestCharacterID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listGuestMembershipParties, guestCharacterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var party_id uuid.UUID
+		if err := rows.Scan(&party_id); err != nil {
+			return nil, err
+		}
+		items = append(items, party_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMergeActivities = `-- name: ListMergeActivities :many
 SELECT m.party_id, c.id AS character_id
 FROM identity.character_profiles_v AS c
 JOIN party.party_members AS m ON m.character_id = c.id
@@ -169,7 +203,6 @@ type ListMergeActivitiesRow struct {
 	CharacterID uuid.UUID
 }
 
-// 用途：登入既有會員時，依即時隊伍的佔用處理跨隊衝突。帳號與角色均已上鎖。
 // 收養後訪客角色已屬於會員，仍要依角色 ID 區分原來的兩邊。
 func (q *Queries) ListMergeActivities(ctx context.Context, accountIds []uuid.UUID) ([]ListMergeActivitiesRow, error) {
 	rows, err := q.db.Query(ctx, listMergeActivities, accountIds)
@@ -191,6 +224,24 @@ func (q *Queries) ListMergeActivities(ctx context.Context, accountIds []uuid.UUI
 	return items, nil
 }
 
+const moveGuestPartyHistory = `-- name: MoveGuestPartyHistory :exec
+UPDATE party.party_members
+SET character_id = $1::uuid
+WHERE party_id = ANY($2::uuid[])
+  AND character_id = $3::uuid AND left_at IS NOT NULL
+`
+
+type MoveGuestPartyHistoryParams struct {
+	TargetCharacterID uuid.UUID
+	PartyIds          []uuid.UUID
+	GuestCharacterID  uuid.UUID
+}
+
+func (q *Queries) MoveGuestPartyHistory(ctx context.Context, arg MoveGuestPartyHistoryParams) error {
+	_, err := q.db.Exec(ctx, moveGuestPartyHistory, arg.TargetCharacterID, arg.PartyIds, arg.GuestCharacterID)
+	return err
+}
+
 const promoteFirstMember = `-- name: PromoteFirstMember :execrows
 UPDATE party.party_members AS candidate
 SET role = 'LEADER'
@@ -208,4 +259,33 @@ func (q *Queries) PromoteFirstMember(ctx context.Context, partyID uuid.UUID) (in
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const shareAdoptedChatStart = `-- name: ShareAdoptedChatStart :exec
+WITH owned AS (
+    SELECT id FROM identity.character_profiles_v WHERE account_id = $1
+), starts AS (
+    SELECT m.party_id, min(m.chat_after_id) AS after_id
+    FROM party.party_members AS m JOIN owned AS c ON c.id = m.character_id
+    WHERE m.party_id = ANY($2::uuid[]) AND m.left_at IS NULL
+    GROUP BY m.party_id
+    HAVING bool_or(m.character_id = $3::uuid)
+)
+UPDATE party.party_members AS m
+SET chat_after_id = s.after_id
+FROM starts AS s
+WHERE m.party_id = s.party_id AND m.character_id IN (SELECT id FROM owned)
+  AND m.left_at IS NULL AND m.chat_after_id > s.after_id
+`
+
+type ShareAdoptedChatStartParams struct {
+	TargetAccountID  uuid.UUID
+	PartyIds         []uuid.UUID
+	GuestCharacterID uuid.UUID
+}
+
+// 收養後同隊的角色共用最早的訊息起點，先加入的角色離隊後也能延續。
+func (q *Queries) ShareAdoptedChatStart(ctx context.Context, arg ShareAdoptedChatStartParams) error {
+	_, err := q.db.Exec(ctx, shareAdoptedChatStart, arg.TargetAccountID, arg.PartyIds, arg.GuestCharacterID)
+	return err
 }

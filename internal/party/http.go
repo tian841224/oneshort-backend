@@ -22,6 +22,7 @@ import (
 // Routes 回傳 party 模組的 HTTP 路由，由組裝根掛在 /api/v3 下。
 func (m *Module) Routes() []httpx.Route {
 	return []httpx.Route{
+		{Method: http.MethodGet, Path: "/me/party-history", Access: httpx.AccessSession, Handler: m.handlePartyHistory},
 		{Method: http.MethodPut, Path: "/parties/:partyId/visitors/me", Access: httpx.AccessSession, Handler: m.handleAdmission(m.EnterQuickParty)},
 		{Method: http.MethodPost, Path: "/parties/:partyId/members", Access: httpx.AccessSession, Handler: m.handleAdmission(m.JoinParty)},
 		{Method: http.MethodDelete, Path: "/parties/:partyId/members/me", Access: httpx.AccessSession, Handler: m.handleLeaveParty},
@@ -32,6 +33,8 @@ func (m *Module) Routes() []httpx.Route {
 		{Method: http.MethodPatch, Path: "/parties/:partyId", Access: httpx.AccessSession, Handler: m.handleUpdateParty},
 		{Method: http.MethodPut, Path: "/parties/:partyId", Access: httpx.AccessSession, Handler: m.handleReplaceParty},
 		{Method: http.MethodGet, Path: "/parties", Access: httpx.AccessPublic, Handler: m.handleListParties},
+		{Method: http.MethodGet, Path: "/me/applications", Access: httpx.AccessSession, Handler: m.handleListMyApplications},
+		{Method: http.MethodGet, Path: "/activity/recent", Access: httpx.AccessPublic, Handler: m.handleRecentActivity},
 		{Method: http.MethodPost, Path: "/parties", Access: httpx.AccessSession, Handler: m.handleCreateParty},
 		{Method: http.MethodGet, Path: "/parties/:partyId", Access: httpx.AccessPublic, Handler: m.handleGetParty},
 		{Method: http.MethodPost, Path: "/parties/:partyId/password-checks", Access: httpx.AccessSession, Handler: m.handleVerifyPassword},

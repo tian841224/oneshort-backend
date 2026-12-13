@@ -156,6 +156,26 @@ func (q *Queries) GetAccountKindForUpdate(ctx context.Context, id uuid.UUID) (st
 	return kind, err
 }
 
+const getChatAccountForNoKeyUpdate = `-- name: GetChatAccountForNoKeyUpdate :one
+SELECT guest_expired_at, merged_into
+FROM identity.accounts
+WHERE id = $1
+FOR NO KEY UPDATE
+`
+
+type GetChatAccountForNoKeyUpdateRow struct {
+	GuestExpiredAt *time.Time
+	MergedInto     *uuid.UUID
+}
+
+// 發言等候成員鎖時，入隊通知的外鍵檢查仍須能取得收件帳號的 KEY SHARE。
+func (q *Queries) GetChatAccountForNoKeyUpdate(ctx context.Context, id uuid.UUID) (GetChatAccountForNoKeyUpdateRow, error) {
+	row := q.db.QueryRow(ctx, getChatAccountForNoKeyUpdate, id)
+	var i GetChatAccountForNoKeyUpdateRow
+	err := row.Scan(&i.GuestExpiredAt, &i.MergedInto)
+	return i, err
+}
+
 const revokeSession = `-- name: RevokeSession :execrows
 UPDATE identity.sessions
 SET revoked_at = $1

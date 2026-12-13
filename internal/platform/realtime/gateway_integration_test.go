@@ -40,8 +40,8 @@ func (r staticResolver) Touch(context.Context, uuid.UUID) (principal.Extension, 
 type allowAllAuthorizer struct{ prefix string }
 
 func (a allowAllAuthorizer) Prefix() string { return a.prefix }
-func (a allowAllAuthorizer) Authorize(context.Context, principal.Principal, string) (bool, error) {
-	return true, nil
+func (a allowAllAuthorizer) Authorize(context.Context, principal.Principal, string) (realtime.RoomAccess, error) {
+	return realtime.RoomAccess{Allowed: true}, nil
 }
 
 func TestGateway_RedisEventsCrossInstanceAndConnLimit(t *testing.T) {

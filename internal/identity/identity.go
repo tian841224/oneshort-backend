@@ -117,8 +117,8 @@ func (m *Module) Wire(parties PartyMerger, participants ...MergeParticipant) {
 			panic("identity: 合併參與者不可為 nil")
 		}
 	}
-	m.mergeParticipants = append([]MergeParticipant{parties}, participants...)
 	m.partyMerger = parties
+	m.mergeParticipants = append([]MergeParticipant(nil), participants...)
 }
 
 // Validate 檢查完整服務需要的依賴與合併接線。

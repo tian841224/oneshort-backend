@@ -53,6 +53,31 @@ func TestPolicy_Supported(t *testing.T) {
 	}
 }
 
+func TestPolicy_CanChat(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		status       domain.Status
+		member, want bool
+	}{
+		{"匿名或未入隊", domain.StatusRecruiting, false, false},
+		{"訪客隊長", domain.StatusRecruiting, true, true},
+		{"已滿員的會員", domain.StatusActive, true, true},
+		{"隱藏房隊員", domain.StatusHidden, true, true},
+		{"待審或看房", domain.StatusActive, false, false},
+		{"只有管理資格", domain.StatusHidden, false, false},
+		{"已關團", domain.StatusClosed, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, kind := range []domain.Kind{domain.KindStandard, domain.KindQuick} {
+				policy := domain.Policy{Kind: kind, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}
+				require.Equal(t, tc.want, policy.CanChat(tc.status, tc.member))
+				policy.Scope = domain.ScopeGuild
+				require.False(t, policy.CanChat(tc.status, tc.member))
+			}
+		})
+	}
+}
+
 func TestPolicy_SchedulingAllowed(t *testing.T) {
 	require.True(t, domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopePublic}.SchedulingAllowed())
 	require.True(t, domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopeGuild}.SchedulingAllowed())

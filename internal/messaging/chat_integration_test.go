@@ -24,7 +24,7 @@ func TestLobbyChatConcurrentRetries(t *testing.T) {
 	sender := env.createGuestPrincipal(t, "大廳訪客", 100, 50)
 	var published chatPublisher
 	module := messaging.New(messaging.Deps{
-		Pool: env.pool, Tx: env.tx, Clock: env.clk, LobbySender: env.id, Publisher: &published,
+		Pool: env.pool, Tx: env.tx, Clock: env.clk, ChatSender: env.id, Publisher: &published,
 	})
 	op := module.ClientOps()[0]
 	clientID := uuid.Must(uuid.NewV7()).String()
@@ -58,7 +58,7 @@ func TestLobbyChatGlobalClientID(t *testing.T) {
 	other := env.createMemberPrincipal(t, "CHATMEM", "會員", 100, 50)
 	var published chatPublisher
 	module := messaging.New(messaging.Deps{
-		Pool: env.pool, Tx: env.tx, Clock: env.clk, LobbySender: env.id, Publisher: &published,
+		Pool: env.pool, Tx: env.tx, Clock: env.clk, ChatSender: env.id, Publisher: &published,
 	})
 	op := module.ClientOps()[0]
 	key := uuid.Must(uuid.NewV7())
@@ -107,7 +107,7 @@ func TestLobbyChatConcurrentDifferentSenders(t *testing.T) {
 	b := env.createGuestPrincipal(t, "訪客B", 100, 50)
 	var published chatPublisher
 	module := messaging.New(messaging.Deps{
-		Pool: env.pool, Tx: env.tx, Clock: env.clk, LobbySender: env.id, Publisher: &published,
+		Pool: env.pool, Tx: env.tx, Clock: env.clk, ChatSender: env.id, Publisher: &published,
 	})
 	op := module.ClientOps()[0]
 	input, err := json.Marshal(map[string]string{"room": "lobby", "client_msg_id": uuid.Must(uuid.NewV7()).String(), "body": "相同內容"})

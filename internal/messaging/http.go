@@ -1,4 +1,4 @@
-// 用途：messaging 模組的 HTTP 路由、請求參數綁定與回應轉換，涵蓋通知列表、未讀數、已讀、刪除與通知偏好端點。
+// 用途：處理聊天歷史、通知與偏好設定的 HTTP 請求與回應。
 
 package messaging
 
@@ -14,10 +14,11 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
 
-// Routes 回傳 messaging 模組的個人通知與偏好設定 HTTP 路由，由組裝根掛在 /api/v3 下。
+// Routes 回傳 messaging 的 HTTP 路由，由組裝根掛在 /api/v3 下。
 func (m *Module) Routes() []httpx.Route {
 	return []httpx.Route{
 		{Method: http.MethodGet, Path: "/lobby/messages", Access: httpx.AccessPublic, Handler: m.handleListLobbyMessages},
+		{Method: http.MethodGet, Path: "/parties/:partyId/messages", Access: httpx.AccessSession, Handler: m.handleListPartyMessages},
 		{Method: http.MethodGet, Path: "/me/notifications", Access: httpx.AccessSession, Handler: m.handleListNotifications},
 		{Method: http.MethodGet, Path: "/me/notifications/unread-count", Access: httpx.AccessSession, Handler: m.handleCountUnreadNotifications},
 		{Method: http.MethodPatch, Path: "/me/notifications/:notificationId", Access: httpx.AccessSession, Handler: m.handleMarkNotificationRead},
@@ -222,6 +223,24 @@ func requireReadTrue(read *bool) error {
 			Message: "read 必須為 true",
 		})
 	}
+	return nil
+}
+
+type partyChatURI struct {
+	PartyID string `uri:"partyId" binding:"required,uuid"`
+}
+
+func (m *Module) handleListPartyMessages(c *gin.Context) error {
+	var uri partyChatURI
+	if err := httpx.BindURI(c, &uri); err != nil {
+		return err
+	}
+	ctx := c.Request.Context()
+	res, err := m.listPartyMessages(ctx, principal.From(ctx), uuid.MustParse(uri.PartyID))
+	if err != nil {
+		return err
+	}
+	c.JSON(http.StatusOK, res)
 	return nil
 }
 

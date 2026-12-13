@@ -32,7 +32,7 @@ ORDER BY s.slot_order;
 WITH owned AS (
     SELECT c.id FROM identity.character_profiles_v AS c WHERE c.account_id = sqlc.arg(account_id)
 ), members AS (
-    SELECT m.role, m.left_at, m.leave_reason, m.quick_password_verified
+    SELECT m.role, m.left_at, m.leave_reason, m.quick_password_verified, m.chat_after_id
     FROM party.party_members AS m JOIN owned ON owned.id = m.character_id
     WHERE m.party_id = sqlc.arg(party_id) AND (m.left_at IS NULL OR m.leave_reason = 'PARTY_CLOSED')
 ), visits AS (
@@ -41,6 +41,7 @@ WITH owned AS (
 )
 SELECT p.kind, p.scope, p.timing, p.status, p.requires_password,
        EXISTS (SELECT 1 FROM members WHERE left_at IS NULL) AS is_member,
+       COALESCE((SELECT min(chat_after_id) FROM members WHERE left_at IS NULL), 0)::bigint AS chat_after_id,
        EXISTS (SELECT 1 FROM members WHERE left_at IS NULL AND role = 'LEADER') AS is_leader,
        EXISTS (SELECT 1 FROM members WHERE leave_reason = 'PARTY_CLOSED') AS member_at_close,
        EXISTS (SELECT 1 FROM party.party_applications AS a JOIN owned ON owned.id = a.character_id
@@ -49,6 +50,13 @@ SELECT p.kind, p.scope, p.timing, p.status, p.requires_password,
        (EXISTS (SELECT 1 FROM visits WHERE password_verified)
           OR EXISTS (SELECT 1 FROM members WHERE left_at IS NULL AND quick_password_verified))::boolean AS quick_verified
 FROM party.parties AS p WHERE p.id = sqlc.arg(party_id);
+
+-- name: LockPartyChatSender :one
+-- 只鎖發言者仍有效的成員紀錄。結束該席位的交易會等到訊息提交才繼續。
+SELECT p.kind, p.scope, p.timing, p.status
+FROM party.party_members AS m JOIN party.parties AS p ON p.id = m.party_id
+WHERE m.party_id = sqlc.arg(party_id) AND m.character_id = sqlc.arg(character_id) AND m.left_at IS NULL
+FOR SHARE OF m;
 
 -- name: HasActivePasswordGrant :one
 SELECT EXISTS (

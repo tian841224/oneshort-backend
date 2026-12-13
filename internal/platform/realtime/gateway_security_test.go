@@ -203,7 +203,7 @@ func TestGateway_CloseWaitsForRegisteredConnectionCleanup(t *testing.T) {
 	defer func() { _ = client.CloseNow() }()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	c := &clientConn{id: uuid.New(), ws: <-accepted, ctx: ctx, cancel: cancel, rooms: make(map[string]uint64), closingCh: make(chan struct{})}
+	c := &clientConn{id: uuid.New(), ws: <-accepted, ctx: ctx, cancel: cancel, rooms: make(map[string]roomSubscription), closingCh: make(chan struct{})}
 	require.True(t, gw.registerConn(c))
 	defer gw.unregisterConn(c)
 	closed := make(chan struct{})

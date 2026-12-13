@@ -68,7 +68,7 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 
 | 呼叫方 | 可以呼叫 | 用途 |
 |---|---|---|
-| `party` | identity、catalog、guild、messaging | 角色資格、目標解析、公會會員資格、通知 |
+| `party` | identity、catalog、guild、messaging | 角色資格、目標解析、公會會員資格、通知、隊聊起點與關團清除 |
 | `guild` | identity、catalog、party、messaging | 角色資格、BOSS 參照、建立／清理公會隊伍、通知 |
 | `guide` | catalog、party | 攻略目標、隊伍成員資格 |
 | `moderation` | identity、party、guild、messaging | 封禁、強制關團、強制解散公會、廣播 |
@@ -95,7 +95,7 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 | `catalog.maps_v` | catalog | `id, game_map_id, code, region, name, sort_order` | party、guide |
 | `catalog.raid_targets_v` | catalog | `id, kind(BOSS/GROUP), name, is_enabled, sort_order` | party、guild、guide |
 | `catalog.job_classes_v` | catalog | `id, name` | 全部 |
-| `messaging.party_chat_activity_v` | messaging | `party_id, created_at` | party（閒置掃描） |
+| `messaging.party_chat_activity_v` | messaging | `party_id, created_at, message_id` | party（閒置掃描、入隊時的訊息起點） |
 
 新增 view 必須在擁有者模組的設計文件列出欄位，並視為對外契約（改欄位 = 破壞性變更）。
 

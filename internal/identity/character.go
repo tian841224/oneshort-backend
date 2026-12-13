@@ -443,19 +443,41 @@ func (m *Module) lockAccountAndVerifySession(
 	if err != nil {
 		return sqlcgen.LockAccountsForUpdateRow{}, nil, uuid.Nil, err
 	}
+	return m.verifyLockedCaller(ctx, q, p, accounts)
+}
+
+// verifyLockedCaller 從已鎖定的帳號取回呼叫者，帳號已刪除或 session 過期時一併回傳要清除的快取 ID。
+func (m *Module) verifyLockedCaller(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	p principal.Principal,
+	accounts map[uuid.UUID]sqlcgen.LockAccountsForUpdateRow,
+) (sqlcgen.LockAccountsForUpdateRow, *uuid.UUID, uuid.UUID, error) {
 	acc, ok := accounts[p.AccountID]
+	if !ok {
+		return sqlcgen.LockAccountsForUpdateRow{}, nil, p.SessionID, apperr.ErrSessionRequired
+	}
+	characterID, stale, err := m.verifySessionAfterAccountLock(ctx, q, p)
+	if err != nil {
+		return sqlcgen.LockAccountsForUpdateRow{}, nil, stale, err
+	}
+	return acc, characterID, uuid.Nil, nil
+}
+
+// verifySessionAfterAccountLock 取得帳號鎖後才讀取時間，避免接受等候期間到期的 session。
+func (m *Module) verifySessionAfterAccountLock(ctx context.Context, q *sqlcgen.Queries, p principal.Principal) (*uuid.UUID, uuid.UUID, error) {
 	session, sessErr := q.FindActiveSessionByID(ctx, sqlcgen.FindActiveSessionByIDParams{
 		ID:        p.SessionID,
 		AccountID: p.AccountID,
 		Now:       m.clock.Now(),
 	})
-	if !ok || db.IsNoRows(sessErr) {
-		return sqlcgen.LockAccountsForUpdateRow{}, nil, p.SessionID, apperr.ErrSessionRequired
+	if db.IsNoRows(sessErr) {
+		return nil, p.SessionID, apperr.ErrSessionRequired
 	}
 	if sessErr != nil {
-		return sqlcgen.LockAccountsForUpdateRow{}, nil, uuid.Nil, fmt.Errorf("identity: 檢查呼叫端 session 失敗: %w", sessErr)
+		return nil, uuid.Nil, fmt.Errorf("identity: 檢查呼叫端 session 失敗: %w", sessErr)
 	}
-	return acc, session.CurrentCharacterID, uuid.Nil, nil
+	return session.CurrentCharacterID, uuid.Nil, nil
 }
 
 func findCharacterInSlice(chars []sqlcgen.IdentityCharacter, id uuid.UUID) (sqlcgen.IdentityCharacter, bool) {

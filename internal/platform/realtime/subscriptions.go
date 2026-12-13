@@ -4,6 +4,7 @@ package realtime
 
 import (
 	"context"
+	"strconv"
 
 	"github.com/google/uuid"
 
@@ -11,12 +12,14 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
 
-func (g *Gateway) subscribeLocked(c *clientConn, room string) {
-	if _, exists := c.rooms[room]; exists {
-		return
-	}
+type roomSubscription struct {
+	version uint64
+	afterID int64
+}
+
+func (g *Gateway) subscribeLocked(c *clientConn, room string, afterID int64) {
 	c.roomVersion++
-	c.rooms[room] = c.roomVersion
+	c.rooms[room] = roomSubscription{version: c.roomVersion, afterID: afterID}
 	if g.rooms[room] == nil {
 		g.rooms[room] = make(map[uuid.UUID]*clientConn)
 	}
@@ -36,13 +39,19 @@ func (g *Gateway) unsubscribeLocked(c *clientConn, room string) {
 	}
 }
 
-func (g *Gateway) enqueueRoomEvent(room string, payload []byte) {
+func (g *Gateway) enqueueRoomEvent(room, eventID string, payload []byte) {
+	id, err := strconv.ParseInt(eventID, 10, 64)
 	g.mu.RLock()
 	defer g.mu.RUnlock()
 	for _, c := range g.rooms[room] {
 		frame := outboundFrame{payload: payload}
 		if !IsPublicRoom(room) {
-			frame.room, frame.version = room, c.rooms[room]
+			sub := c.rooms[room]
+			// 其他實例可能在新成員已訂閱後，才發布成員加入前送出的訊息。
+			if sub.afterID > 0 && (err != nil || id <= sub.afterID) {
+				continue
+			}
+			frame.room, frame.version = room, sub.version
 		}
 		g.enqueueToConn(c, frame)
 	}
@@ -109,7 +118,7 @@ func (g *Gateway) handleSubscribe(c *clientConn, frame clientFrame) {
 		return
 	}
 	if IsPublicRoom(room) {
-		if err := g.trySubscribe(c, room, 0); err != nil {
+		if err := g.trySubscribe(c, room, 0, 0); err != nil {
 			g.sendError(c, frame.Ref, err)
 			return
 		}
@@ -138,13 +147,13 @@ func (g *Gateway) handleSubscribe(c *clientConn, frame clientFrame) {
 		return
 	}
 	actx, cancel := context.WithTimeout(c.ctx, authorizeTimeout)
-	allowed, err := auth.Authorize(actx, p, roomID)
+	access, err := auth.Authorize(actx, p, roomID)
 	cancel()
 	if err != nil {
 		g.sendError(c, frame.Ref, err)
 		return
 	}
-	if !allowed {
+	if !access.Allowed {
 		if !p.HasSession() {
 			g.sendError(c, frame.Ref, apperr.ErrSessionRequired)
 			return
@@ -153,7 +162,7 @@ func (g *Gateway) handleSubscribe(c *clientConn, frame clientFrame) {
 		return
 	}
 
-	if err := g.trySubscribe(c, room, epoch); err != nil {
+	if err := g.trySubscribe(c, room, epoch, access.AfterID); err != nil {
 		g.sendError(c, frame.Ref, err)
 		return
 	}
@@ -182,7 +191,7 @@ func (g *Gateway) waitVerifiedSubscriptionSnapshot(ctx context.Context, c *clien
 	return 0, principal.Principal{}, false
 }
 
-func (g *Gateway) trySubscribe(c *clientConn, room string, epoch uint64) error {
+func (g *Gateway) trySubscribe(c *clientConn, room string, epoch uint64, afterID int64) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if _, registered := g.conns[c.id]; !registered || c.closeCode.Load() != 0 {
@@ -200,13 +209,16 @@ func (g *Gateway) trySubscribe(c *clientConn, room string, epoch uint64) error {
 			return apperr.ErrForbidden
 		}
 	}
-	if _, already := c.rooms[room]; already {
+	if previous, already := c.rooms[room]; already {
+		if afterID > previous.afterID {
+			g.subscribeLocked(c, room, afterID)
+		}
 		return nil
 	}
 	if len(c.rooms) >= g.maxRoomsPerConn {
 		return apperr.ErrRateLimited
 	}
-	g.subscribeLocked(c, room)
+	g.subscribeLocked(c, room, afterID)
 	return nil
 }
 

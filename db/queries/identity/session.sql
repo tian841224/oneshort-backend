@@ -43,6 +43,13 @@ FROM identity.accounts
 WHERE id = sqlc.arg(id)
 FOR UPDATE;
 
+-- name: GetChatAccountForNoKeyUpdate :one
+-- 發言等候成員鎖時，入隊通知的外鍵檢查仍須能取得收件帳號的 KEY SHARE。
+SELECT guest_expired_at, merged_into
+FROM identity.accounts
+WHERE id = sqlc.arg(id)
+FOR NO KEY UPDATE;
+
 -- name: RevokeSession :execrows
 UPDATE identity.sessions
 SET revoked_at = sqlc.arg(revoked_at)

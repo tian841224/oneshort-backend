@@ -1,4 +1,4 @@
-// 用途：訪客登入時沿用帳號交易，避免收養角色造成跨隊佔位，並處理失效的申請與訪客隊長交接。
+// 用途：訪客登入時沿用帳號交易，保留歷史與隊聊起點，處理跨隊佔位、失效申請及隊長交接。
 
 package party
 
@@ -24,20 +24,31 @@ func (m *Module) MergeGuest(ctx context.Context, tx db.Tx, in identity.GuestMerg
 	}
 	q := sqlcgen.New(tx)
 	accounts := []uuid.UUID{in.GuestAccountID, in.TargetAccountID}
-	seats, err := q.ListMergeActivities(ctx, accounts)
-	if err != nil || len(seats) == 0 {
-		return err
-	}
-	pending, err := q.ListOtherPendingImmediateParties(ctx, sqlcgen.ListOtherPendingImmediatePartiesParams{AccountIds: accounts})
+	guestParties, err := q.ListGuestMembershipParties(ctx, in.GuestCharacterID)
 	if err != nil {
 		return err
 	}
-	ids := make([]uuid.UUID, 0, len(seats)+len(pending))
+	seats, err := q.ListMergeActivities(ctx, accounts)
+	if err != nil || (len(seats) == 0 && len(guestParties) == 0) {
+		return err
+	}
+	var pending []uuid.UUID
+	if len(seats) != 0 {
+		pending, err = q.ListOtherPendingImmediateParties(ctx, sqlcgen.ListOtherPendingImmediatePartiesParams{AccountIds: accounts})
+		if err != nil {
+			return err
+		}
+	}
+	ids := make([]uuid.UUID, 0, len(guestParties)+len(seats)+len(pending))
+	ids = append(ids, guestParties...)
 	for _, seat := range seats {
 		ids = append(ids, seat.PartyID)
 	}
 	parties, err := q.LockParties(ctx, append(ids, pending...))
 	if err != nil {
+		return err
+	}
+	if err := preserveGuestHistory(ctx, q, in, guestParties); err != nil || len(seats) == 0 {
 		return err
 	}
 
@@ -81,6 +92,21 @@ func (m *Module) MergeGuest(ctx context.Context, tx db.Tx, in identity.GuestMerg
 		notes = append(notes, autoCancelledNote(in.TargetAccountID, app.PartyID, app.ID, cancelAcceptedElsewhere))
 	}
 	return m.messaging.Notify(ctx, tx, notes)
+}
+
+// 收養時只需延續在隊起點，其他情形則要在刪除原角色前移轉所有已離隊紀錄。
+func preserveGuestHistory(ctx context.Context, q *sqlcgen.Queries, in identity.GuestMergeInput, parties []uuid.UUID) error {
+	if len(parties) == 0 {
+		return nil
+	}
+	if in.GuestCharacterID == in.TargetCharacterID {
+		return q.ShareAdoptedChatStart(ctx, sqlcgen.ShareAdoptedChatStartParams{
+			PartyIds: parties, GuestCharacterID: in.GuestCharacterID, TargetAccountID: in.TargetAccountID,
+		})
+	}
+	return q.MoveGuestPartyHistory(ctx, sqlcgen.MoveGuestPartyHistoryParams{
+		PartyIds: parties, GuestCharacterID: in.GuestCharacterID, TargetCharacterID: in.TargetCharacterID,
+	})
 }
 
 func (m *Module) removeGuestConflict(ctx context.Context, tx db.Tx, in identity.GuestMergeInput, parties []sqlcgen.LockPartiesRow, id uuid.UUID) error {
@@ -151,6 +177,9 @@ func (m *Module) closeEmptyParty(ctx context.Context, tx db.Tx, party lockedPart
 	id := party.ID
 	rev, err := q.CloseEmptyParty(ctx, sqlcgen.CloseEmptyPartyParams{PartyID: id, Now: &now})
 	if err != nil {
+		return 0, err
+	}
+	if err := m.messaging.DeletePartyChat(ctx, tx, id); err != nil {
 		return 0, err
 	}
 	cancelled, err := q.CancelPendingForClosure(ctx, sqlcgen.CancelPendingForClosureParams{PartyID: id, DecidedAt: &now})
