@@ -30,6 +30,7 @@ type updatePartyRequest struct {
 	RequiresApproval  opt.Optional[bool]        `json:"requires_approval"`
 	AllowUnlinked     opt.Optional[bool]        `json:"allow_unlinked"`
 	ShowChannelOnCard opt.Optional[bool]        `json:"show_channel_on_card"`
+	Hidden            opt.Optional[bool]        `json:"hidden"`
 }
 
 func (m *Module) handleUpdateParty(c *gin.Context) error {
@@ -54,5 +55,18 @@ func (m *Module) handleUpdateParty(c *gin.Context) error {
 	// 寫入回應可能被冪等機制保存，密碼只能透過詳情查詢讀取。
 	d.Password = nil
 	c.JSON(http.StatusOK, toDetailResponse(d))
+	return nil
+}
+
+func (m *Module) handleConfirmLiveness(c *gin.Context) error {
+	var uri partyURI
+	if err := httpx.BindURI(c, &uri); err != nil {
+		return err
+	}
+	ctx := c.Request.Context()
+	if err := m.ConfirmLiveness(ctx, principal.From(ctx), uuid.MustParse(uri.PartyID)); err != nil {
+		return err
+	}
+	c.Status(http.StatusNoContent)
 	return nil
 }

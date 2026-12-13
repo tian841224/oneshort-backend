@@ -69,27 +69,3 @@ WHERE candidate.party_id = sqlc.arg(party_id) AND candidate.id = (
     WHERE m.party_id = sqlc.arg(party_id) AND m.left_at IS NULL AND m.character_id IS NOT NULL
     ORDER BY s.slot_order LIMIT 1
 );
-
--- name: CloseEmptyParty :one
--- 原隊長已離開且沒有玩家可接任，剩餘的手動佔位一併結束。
-WITH ended AS (
-    UPDATE party.party_members AS m
-    SET left_at = sqlc.arg(now)::timestamptz, leave_reason = 'PARTY_CLOSED'
-    WHERE m.party_id = sqlc.arg(party_id) AND m.left_at IS NULL AND m.character_id IS NULL
-)
-UPDATE party.parties AS p
-SET status = 'CLOSED', close_reason = 'EMPTY', closed_at = sqlc.arg(now), updated_at = sqlc.arg(now),
-    revision = revision + 1, hidden_reason = NULL, idle_stage = NULL
-WHERE p.id = sqlc.arg(party_id) AND p.status <> 'CLOSED'
-RETURNING p.revision;
-
--- name: CancelPendingForClosure :many
-WITH cancelled AS (
-    UPDATE party.party_applications AS app
-    SET status = 'CANCELLED', cancel_reason = 'PARTY_CLOSED', decided_at = sqlc.arg(decided_at)
-    WHERE app.party_id = sqlc.arg(party_id) AND app.status = 'PENDING'
-    RETURNING app.id, app.character_id
-)
-SELECT a.id, c.account_id FROM cancelled AS a
-JOIN identity.character_profiles_v AS c ON c.id = a.character_id
-ORDER BY a.id;

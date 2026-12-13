@@ -576,8 +576,14 @@ func (m *Module) acceptApplication(ctx context.Context, tx db.Tx, r acceptReques
 		}
 	}
 	occupied := len(slots) - len(openings) + 1
-	newStatus := domain.StatusAfterOccupancy(domain.Status(r.party.Status), len(slots), occupied)
-	revision, err := q.UpdatePartyAfterJoin(ctx, sqlcgen.UpdatePartyAfterJoinParams{ID: r.party.ID, Status: string(newStatus), Now: now})
+	visibility, err := domain.AfterActivity(domain.Status(r.party.Status), r.party.HiddenReason, nil, len(slots), occupied)
+	if err != nil {
+		return err
+	}
+	newStatus := visibility.Status
+	revision, err := q.UpdatePartyAfterActivity(ctx, sqlcgen.UpdatePartyAfterActivityParams{
+		ID: r.party.ID, Status: string(newStatus), HiddenReason: visibility.HiddenReason, LastActivityAt: now, Now: now,
+	})
 	if err != nil {
 		return fmt.Errorf("party.acceptApplication: 更新隊伍失敗: %w", err)
 	}
@@ -615,7 +621,7 @@ func (m *Module) acceptApplication(ctx context.Context, tx db.Tx, r acceptReques
 		evs = append(evs, realtime.ToRoom(realtime.PartyRoom(r.party.ID), events.TypePartyStatusChanged,
 			events.PartyStatusChanged{PartyID: r.party.ID, Status: string(newStatus), Revision: revision}))
 	}
-	if r.policy.InPublicList() {
+	if r.policy.InPublicList() && newStatus != domain.StatusHidden {
 		evs = append(evs, realtime.ToRoom(realtime.RoomPartiesPublic, events.TypePartiesChanged,
 			events.PartiesChanged{PartyID: r.party.ID, Revision: revision}))
 	}
@@ -687,6 +693,7 @@ type lockedParty struct {
 	ID                 uuid.UUID
 	Revision           int64
 	Status             string
+	HiddenReason       *string
 	Timing             domain.Timing
 	RequiresPassword   bool
 	RequiresApproval   bool
@@ -708,7 +715,7 @@ func lockPartySet(ctx context.Context, q *sqlcgen.Queries, ids []uuid.UUID, main
 			return lockedParty{}, ErrNotFound
 		}
 		return lockedParty{
-			Policy: policyOf(r.Kind, r.Scope, r.Timing), ID: r.ID, Revision: r.Revision, Status: r.Status, Timing: domain.Timing(r.Timing),
+			Policy: policyOf(r.Kind, r.Scope, r.Timing), ID: r.ID, Revision: r.Revision, Status: r.Status, HiddenReason: r.HiddenReason, Timing: domain.Timing(r.Timing),
 			RequiresPassword: r.RequiresPassword, RequiresApproval: r.RequiresApproval, AllowUnlinked: r.AllowUnlinked, PasswordCiphertext: r.PasswordCiphertext,
 		}, nil
 	}

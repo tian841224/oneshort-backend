@@ -147,7 +147,15 @@ func (m *Module) resetVisitPasswords(ctx context.Context, tx db.Tx, id uuid.UUID
 }
 
 func (m *Module) invalidateVisits(ctx context.Context, tx db.Tx, id uuid.UUID) error {
-	accounts, err := sqlcgen.New(tx).InvalidatePartyVisits(ctx, id)
+	if err := m.suspendVisitSubscriptions(ctx, tx, id); err != nil {
+		return err
+	}
+	return sqlcgen.New(tx).DeletePartyVisits(ctx, id)
+}
+
+// 隱藏時只撤銷訂閱。保留看房紀錄與密碼驗證，公開後即可重新訂閱。
+func (m *Module) suspendVisitSubscriptions(ctx context.Context, tx db.Tx, id uuid.UUID) error {
+	accounts, err := sqlcgen.New(tx).ListVisitorOnlyAccounts(ctx, id)
 	if err != nil {
 		return fmt.Errorf("party: 撤銷看房資格失敗: %w", err)
 	}

@@ -74,7 +74,7 @@ func (m *Module) changeSlot(ctx context.Context, p principal.Principal, in slotC
 				return err
 			}
 		}
-		revision, err := m.finishSlotChange(ctx, tx, in.partyID, locked.Status, locked.Policy)
+		revision, err := m.finishSlotChange(ctx, tx, locked)
 		if err != nil {
 			return err
 		}
@@ -291,6 +291,6 @@ func (m *Module) removeSlot(ctx context.Context, tx db.Tx, q *sqlcgen.Queries, l
 	if err := q.CloseSlotGap(ctx, sqlcgen.CloseSlotGapParams{PartyID: locked.ID, SlotOrder: current.SlotOrder}); err != nil {
 		return err
 	}
-	_, err := m.finishPartyChange(ctx, tx, locked.ID, locked.Status, locked.Policy)
+	_, err := m.finishPartyChange(ctx, tx, locked, nil, m.clock.Now())
 	return err
 }

@@ -7,6 +7,12 @@ import "github.com/tian841224/oneshort-backend/internal/platform/apperr"
 // ErrInvalid 是隊伍輸入不符合業務規則；欄位明細放在 apperr.Error.Fields。
 var ErrInvalid = apperr.Invalid("PARTY_INVALID", "隊伍資料不合法")
 
+// ErrVisibilityConflict 表示指定的隱藏操作與隊伍目前狀態不符。
+var ErrVisibilityConflict = apperr.Conflict("PARTY_VISIBILITY_CONFLICT", "隊伍狀態已變更，請重新讀取")
+
+// ErrIdleActionExpired 讓過期的提醒不透露隊伍或成員是否仍存在。
+var ErrIdleActionExpired = apperr.NotFound("PARTY_IDLE_ACTION_EXPIRED", "已無法確認這支隊伍的活動狀態")
+
 // ErrMemberNotFound 表示指定的成員不在隊上，或無權以該角色離隊。
 var ErrMemberNotFound = apperr.NotFound("PARTY_MEMBER_NOT_FOUND", "找不到這名隊伍成員")
 

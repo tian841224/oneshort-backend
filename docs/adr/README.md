@@ -33,6 +33,7 @@
 | [ADR-DRAFT-18](ADR-DRAFT-18-ci-auto-fix-and-merge.md) | CI 自動修正審查發現並自動合併（實作由 ADR-DRAFT-22 取代） | CI |
 | [ADR-DRAFT-19](ADR-DRAFT-19-account-party-exclusivity.md) | 同帳號的角色只能在同一支即時隊伍佔位 | party、identity |
 | [ADR-DRAFT-20](ADR-DRAFT-20-party-chat-visibility.md) | 依連續在隊期間限制隊聊歷史與即時訊息 | party、messaging、realtime |
+| [ADR-DRAFT-21](ADR-DRAFT-21-session-lock-and-party-notifications.md) | 讓隊伍操作等鎖時仍能寫入收件帳號的通知 | identity、party、messaging |
 | [ADR-DRAFT-22](ADR-DRAFT-22-shared-ai-pr-workflow.md) | 以固定版本的共用流程執行 AI PR 自動化 | CI |
 
 ## 新增 ADR 的時機

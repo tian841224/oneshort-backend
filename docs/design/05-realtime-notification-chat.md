@@ -106,6 +106,7 @@ worker（leader）的 outbox 派送者：
   | 事件 | 撤銷 |
   |---|---|
   | 離隊、被踢、隊伍關閉（含合併、過期造成的移出） | 該隊的隊伍房間與聊天房間 |
+  | 快速隊伍隱藏 | 同帳號沒有角色在隊的看房者只撤銷 `party:{id}`。仍可保留進房紀錄，恢復公開後重新訂閱（C81） |
   | 離開公會、被踢出公會、公會解散 | `guild:{id}`、`guild:{id}:officers`，以及該公會中他已無權觀看的公會隊伍房間 |
   | 降職（幹部 → 一般成員） | `guild:{id}:officers`，以及只靠幹部身分才能看的公會隊伍房間 |
   | session 撤銷、帳號清除 | 由 `session.revoked` 直接關閉連線，不另外送 |
@@ -151,7 +152,7 @@ worker（leader）的 outbox 派送者：
 - `messaging.Notify(ctx, tx, []Notification)`：在呼叫者交易內**先查偏好再寫入**（C9）。全部被偏好過濾時不寫入資料表也不寫 outbox；有留存通知且帶 `ActorCharacterID` 時同交易批次查詢 `identity.character_profiles_v`，寫入後同交易 enqueue `notification.created` 到 `account:{id}`。
 - 讀取與單筆標記已讀時 `LEFT JOIN identity.character_profiles_v`，回傳最新角色顯示資料 `actor: {id, code, name, job_class_id, level} | null`。
 - 本人的通知異動（單筆／全部已讀、單筆／已讀通知刪除）與偏好寫入，均在原交易內透過 `identity.LockSession` 鎖定帳號、重驗 session，再以最新 Principal 執行 policy；撤銷、過期或帳號不符時拒絕，通知資料維持不變。
-- 哪些事件會成為個人通知：沿用[附錄](#附錄通知聊天與即時更新業務規則) §5 中「留存為通知」的情境，正式類型名統一為單點 `<聚合>.<過去式動作>`（隊伍關閉統一為 `party.closed`，細節置於 `data.close_reason`／`data.stage`）。
+- 哪些事件會成為個人通知：沿用[附錄](#附錄通知聊天與即時更新業務規則) §5 中「留存為通知」的情境，正式類型名統一為單點 `<聚合>.<過去式動作>`。隊伍關閉用 `party.closed` 和 `data.close_reason`，閒置提醒用 `party.idle_warning` 和 `data.stage`。
 - **通知類型與偏好的對照**（已確認 Q18）。偏好只決定「要不要寫入通知列表」，隊伍房間的即時事件照常送：
 
   | 偏好欄位 | 預設 | 控制的通知類型（收件者） |
@@ -310,12 +311,20 @@ messaging 另向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.Clie
 | 成員離開或被移出 | 隊伍、隊長 | ✓ | ✓ |
 | 被踢 | 被踢者 | ✓ | ✓ |
 | 狀態變更 | 隊伍房間 | | ✓ |
-| 解散 | 隊伍、成員 | ✓ | ✓ |
-| 閒置關閉 | 隊伍、成員 | ✓ | |
-| 閒置提醒 | 隊伍、隊長、成員（快速隊伍只給房主）；分「第一次」與「最後（5 分鐘後關閉）」 | ✓ | |
-| 閒置確認提示 | 隊長／成員 | ✓ | |
+| 解散 | 隊伍房間，個人通知給隊長以外的在隊帳號 | ✓ | ✓ |
+| 閒置關閉 | 隊伍房間，個人通知給一般隊伍全隊、快速隊伍房主 | ✓ | |
+| 閒置提醒 | 一般隊伍的隊伍房間與全隊帳號，快速隊伍只通知房主。第一次與最後一次提醒都提供確認按鈕 | ✓ | |
+| 確認仍在 | 成功後更新隊伍房間，不另送個人通知 | | |
 | 攻略小工具狀態更新 | 隊伍 | | |
 | 隊伍聊天 | 訂閱 `party:{id}:chat` 的在隊帳號 | | |
+
+閒置通知 `party.idle_warning` 的 `data` 包含 `party_id` 和 `stage`。第一次為 `WARNED`，最後一次為 `FINAL_WARNED`。一般隊伍另送同名事件 `{party_id, revision, stage}` 到 `party:{id}`。同帳號只收一則個人通知，手動佔位沒有收件人。快速隊伍只有房主收提醒，其他成員仍可透過聊天恢復閒置隱藏。確認時呼叫 `POST /parties/{partyId}/liveness`，過期回應可靜默處理（C79、C80、C82）。
+
+隱藏、確認及掃描恢復會送 `party.updated {party_id, revision}`。可見狀態有變時另送 `party.status_changed {party_id, revision, status}`。離開或重回公開列表時送 `parties.changed`。維持隱藏的隊伍不推播到公開列表。
+
+關團送 `party.closed {party_id, revision, close_reason}` 到隊伍房間，結束在隊資格並撤銷訂閱。個人通知同名，帶 `party_id, close_reason`，隊長解散以隊長角色為操作者。`PARTY_CLOSED` 不逐人送離隊事件。各原因的收件者見 [design/03 §3.2](03-party.md#32-離隊與關閉原因對照事件與收件者)。
+
+撤銷在交易提交後直接發布，可能先於 outbox 內的 `party.closed` 抵達。訂閱已撤銷的連線可能收不到後續房間事件。收到 `subscription.revoked` 涵蓋目前的隊伍房間時，前端要清除對應的本機狀態，重新取得 `GET /parties/{partyId}`，依 `status, close_reason` 顯示結果。回 404 時離開畫面，若要求密碼則回到驗證流程。快速隊伍因閒置關團時，一般隊員也能以此方式取得結果，不依賴個人通知。
 
 申請、審核與取消（3.3）實際送出的事件名稱、payload 與通知對照見 [design/03 §11](03-party.md#11-33-的申請審核與取消契約與決定)。
 

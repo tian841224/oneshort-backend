@@ -13,6 +13,11 @@ import (
 func (m *Module) Jobs() []scheduler.Job {
 	return []scheduler.Job{
 		{
+			Name:  "party.lifecycle-sweep",
+			Every: time.Minute,
+			Run:   m.sweepLifecycle,
+		},
+		{
 			Name:  "party.password-grant-retention",
 			Every: time.Hour,
 			Run: func(ctx context.Context, now time.Time) error {

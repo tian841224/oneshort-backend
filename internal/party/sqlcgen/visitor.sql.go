@@ -63,40 +63,13 @@ func (q *Queries) DeletePartyVisit(ctx context.Context, arg DeletePartyVisitPara
 	return err
 }
 
-const invalidatePartyVisits = `-- name: InvalidatePartyVisits :many
-WITH removed AS (
-    DELETE FROM party.party_visitors WHERE party_id = $1
-    RETURNING character_id
-)
-SELECT DISTINCT c.account_id
-FROM removed JOIN identity.character_profiles_v AS c ON c.id = removed.character_id
-WHERE NOT EXISTS (
-    SELECT 1 FROM party.party_members AS m
-    JOIN identity.character_profiles_v AS a ON a.id = m.character_id
-    WHERE m.party_id = $1 AND m.left_at IS NULL AND a.account_id = c.account_id
-)
-ORDER BY c.account_id
+const deletePartyVisits = `-- name: DeletePartyVisits :exec
+DELETE FROM party.party_visitors WHERE party_id = $1
 `
 
-// 同帳號仍有成員時能繼續訂閱隊伍狀態，其他看房者每個帳號只需撤銷一次。
-func (q *Queries) InvalidatePartyVisits(ctx context.Context, partyID uuid.UUID) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, invalidatePartyVisits, partyID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []uuid.UUID{}
-	for rows.Next() {
-		var account_id uuid.UUID
-		if err := rows.Scan(&account_id); err != nil {
-			return nil, err
-		}
-		items = append(items, account_id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
+func (q *Queries) DeletePartyVisits(ctx context.Context, partyID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deletePartyVisits, partyID)
+	return err
 }
 
 const listAccountPartyCharacters = `-- name: ListAccountPartyCharacters :many
@@ -126,6 +99,38 @@ func (q *Queries) ListAccountPartyCharacters(ctx context.Context, arg ListAccoun
 			return nil, err
 		}
 		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listVisitorOnlyAccounts = `-- name: ListVisitorOnlyAccounts :many
+SELECT DISTINCT c.account_id
+FROM party.party_visitors AS v JOIN identity.character_profiles_v AS c ON c.id = v.character_id
+WHERE v.party_id = $1 AND NOT EXISTS (
+    SELECT 1 FROM party.party_members AS m
+    JOIN identity.character_profiles_v AS a ON a.id = m.character_id
+    WHERE m.party_id = $1 AND m.left_at IS NULL AND a.account_id = c.account_id
+)
+ORDER BY c.account_id
+`
+
+// 同帳號仍有成員時能繼續訂閱隊伍狀態，其他看房者每個帳號只需撤銷一次。
+func (q *Queries) ListVisitorOnlyAccounts(ctx context.Context, partyID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listVisitorOnlyAccounts, partyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var account_id uuid.UUID
+		if err := rows.Scan(&account_id); err != nil {
+			return nil, err
+		}
+		items = append(items, account_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

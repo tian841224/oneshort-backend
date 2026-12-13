@@ -16,13 +16,15 @@ LEFT JOIN catalog.maps_v AS mp ON mp.id = p.target_map_id
 WHERE p.id = sqlc.arg(id);
 
 -- name: ListPartySlots :many
--- 依席位順序回傳席位與目前的佔用者（空位的成員欄位為 NULL）。
+-- 關團後依席位顯示關閉時的名單，包含手動佔位。先前離隊的紀錄可能仍指向同一格。
 SELECT
     s.id, s.slot_order, s.job_class_ids, s.min_level, s.max_level, s.is_required, s.note,
     m.id AS member_id, m.role AS member_role, m.character_id, m.placeholder_label, m.joined_at,
     c.code AS character_code, c.name AS character_name, c.job_class_id AS character_job_class_id, c.level AS character_level
 FROM party.party_slots AS s
-LEFT JOIN party.party_members AS m ON m.slot_id = s.id AND m.left_at IS NULL
+JOIN party.parties AS p ON p.id = s.party_id
+LEFT JOIN party.party_members AS m ON m.party_id = s.party_id AND m.slot_id = s.id
+    AND CASE WHEN p.status = 'CLOSED' THEN m.leave_reason = 'PARTY_CLOSED' ELSE m.left_at IS NULL END
 LEFT JOIN identity.character_profiles_v AS c ON c.id = m.character_id
 WHERE s.party_id = sqlc.arg(party_id)
 ORDER BY s.slot_order;
@@ -118,35 +120,34 @@ ORDER BY p.created_at DESC, p.id DESC
 LIMIT sqlc.arg(page_limit)::integer;
 
 -- name: ListMyParties :many
--- 我的隊伍：帳號底下角色目前在隊中的隊伍，以及 closed_since 之後關閉、關閉時仍在隊中的隊伍。篩選與排序同 ListPublicParties。
+-- 同帳號多個角色只列一隊。人數、隊長和空位都以 leave_reason 比對名單，
+-- NULL 代表仍在隊，PARTY_CLOSED 代表關閉時仍在隊。
 SELECT
     p.id, p.kind, p.scope, p.timing, p.scheduled_at, p.type,
     COALESCE(rt.name, mp.name, p.target_custom_name)::text AS target_name,
     p.title, p.channel, p.requires_password, p.requires_approval, p.allow_unlinked, p.show_channel_on_card,
     p.status, p.active_until, p.revision, p.created_at,
     (SELECT count(*) FROM party.party_slots AS s WHERE s.party_id = p.id)::integer AS slot_count,
-    (SELECT count(*) FROM party.party_members AS m WHERE m.party_id = p.id AND m.left_at IS NULL)::integer AS member_count,
+    (SELECT count(*) FROM party.party_members AS m
+     WHERE m.party_id = p.id
+       AND m.leave_reason IS NOT DISTINCT FROM mine.leave_reason
+    )::integer AS member_count,
     lc.id AS leader_id, lc.name AS leader_name, lc.job_class_id AS leader_job_class_id, lc.level AS leader_level
-FROM party.parties AS p
+FROM (
+    SELECT DISTINCT mm.party_id, mm.leave_reason
+    FROM party.party_members AS mm
+    JOIN identity.character_profiles_v AS mc ON mc.id = mm.character_id
+    WHERE mc.account_id = sqlc.arg(account_id) AND (mm.leave_reason IS NULL OR mm.leave_reason = 'PARTY_CLOSED')
+) AS mine
+JOIN party.parties AS p ON p.id = mine.party_id
 LEFT JOIN catalog.raid_targets_v AS rt ON rt.id = p.target_raid_id
 LEFT JOIN catalog.maps_v AS mp ON mp.id = p.target_map_id
-LEFT JOIN LATERAL (
-    SELECT lm.character_id
-    FROM party.party_members AS lm
-    WHERE lm.party_id = p.id AND lm.role = 'LEADER'
-    ORDER BY (lm.left_at IS NULL) DESC, lm.joined_at DESC
-    LIMIT 1
-) AS leader ON true
+LEFT JOIN party.party_members AS leader ON leader.party_id = p.id AND leader.role = 'LEADER'
+    AND leader.leave_reason IS NOT DISTINCT FROM mine.leave_reason
 LEFT JOIN identity.character_profiles_v AS lc ON lc.id = leader.character_id
-WHERE EXISTS (
-        SELECT 1
-        FROM party.party_members AS mm
-        JOIN identity.character_profiles_v AS mc ON mc.id = mm.character_id
-        WHERE mm.party_id = p.id AND mc.account_id = sqlc.arg(account_id)
-          AND (
-              mm.left_at IS NULL
-              OR (p.status = 'CLOSED' AND mm.leave_reason = 'PARTY_CLOSED' AND p.closed_at > sqlc.arg(closed_since))
-          )
+WHERE (
+        (p.status <> 'CLOSED' AND mine.leave_reason IS NULL)
+        OR (p.status = 'CLOSED' AND mine.leave_reason = 'PARTY_CLOSED' AND p.closed_at > sqlc.arg(closed_since))
     )
   AND (sqlc.narg(status)::text IS NULL OR p.status = sqlc.narg(status)::text)
   AND (sqlc.narg(kind)::text IS NULL OR p.kind = sqlc.narg(kind)::text)
@@ -165,7 +166,11 @@ WHERE EXISTS (
             SELECT 1
             FROM party.party_slots AS fs
             WHERE fs.party_id = p.id
-              AND NOT EXISTS (SELECT 1 FROM party.party_members AS fm WHERE fm.slot_id = fs.id AND fm.left_at IS NULL)
+              AND NOT EXISTS (
+                  SELECT 1 FROM party.party_members AS fm
+                  WHERE fm.party_id = fs.party_id AND fm.slot_id = fs.id
+                    AND fm.leave_reason IS NOT DISTINCT FROM mine.leave_reason
+              )
               AND (sqlc.narg(job_class_id)::smallint IS NULL OR cardinality(fs.job_class_ids) = 0 OR sqlc.narg(job_class_id)::smallint = ANY (fs.job_class_ids))
               AND (sqlc.narg(level)::smallint IS NULL OR (
                     (fs.min_level IS NULL OR fs.min_level <= sqlc.narg(level)::smallint)

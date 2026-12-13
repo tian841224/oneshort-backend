@@ -13,15 +13,25 @@ import (
 )
 
 const deleteExpiredGuestAccount = `-- name: DeleteExpiredGuestAccount :execrows
-DELETE FROM identity.accounts
-WHERE id = $1
-  AND kind = 'GUEST'
-  AND guest_expired_at IS NOT NULL
+DELETE FROM identity.accounts AS a
+WHERE a.id = $1
+  AND a.kind = 'GUEST'
+  AND a.guest_expired_at IS NOT NULL
+  AND NOT EXISTS (
+      SELECT 1 FROM identity.characters AS c
+      JOIN party.character_participation_v AS p ON p.character_id = c.id
+      WHERE c.account_id = a.id AND (p.closed_at IS NULL OR p.closed_at >= $2::timestamptz)
+  )
 `
 
-// 刪除已過期的訪客帳號，角色與 session 會隨外鍵連帶清除。
-func (q *Queries) DeleteExpiredGuestAccount(ctx context.Context, id uuid.UUID) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteExpiredGuestAccount, id)
+type DeleteExpiredGuestAccountParams struct {
+	ID          uuid.UUID
+	ClosedSince time.Time
+}
+
+// 取得帳號鎖後再次檢查，避免連帶刪除保留中的關團名單。
+func (q *Queries) DeleteExpiredGuestAccount(ctx context.Context, arg DeleteExpiredGuestAccountParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredGuestAccount, arg.ID, arg.ClosedSince)
 	if err != nil {
 		return 0, err
 	}
@@ -161,23 +171,29 @@ func (q *Queries) ListGuestExpiryCandidates(ctx context.Context, arg ListGuestEx
 }
 
 const listGuestPurgeCandidates = `-- name: ListGuestPurgeCandidates :many
-SELECT id
-FROM identity.accounts
-WHERE kind = 'GUEST'
-  AND guest_expired_at IS NOT NULL
-  AND id > $1
-ORDER BY id ASC
-LIMIT $2::integer
+SELECT a.id
+FROM identity.accounts AS a
+WHERE a.kind = 'GUEST'
+  AND a.guest_expired_at IS NOT NULL
+  AND a.id > $1
+  AND NOT EXISTS (
+      SELECT 1 FROM identity.characters AS c
+      JOIN party.character_participation_v AS p ON p.character_id = c.id
+      WHERE c.account_id = a.id AND (p.closed_at IS NULL OR p.closed_at >= $2::timestamptz)
+  )
+ORDER BY a.id ASC
+LIMIT $3::integer
 `
 
 type ListGuestPurgeCandidatesParams struct {
-	AfterID    uuid.UUID
-	BatchLimit int32
+	AfterID     uuid.UUID
+	ClosedSince time.Time
+	BatchLimit  int32
 }
 
-// 依主鍵游標分批查出已標記過期的訪客帳號。
+// 已離隊的訪客也要等所有參與過的隊伍都超過保留期限。
 func (q *Queries) ListGuestPurgeCandidates(ctx context.Context, arg ListGuestPurgeCandidatesParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, listGuestPurgeCandidates, arg.AfterID, arg.BatchLimit)
+	rows, err := q.db.Query(ctx, listGuestPurgeCandidates, arg.AfterID, arg.ClosedSince, arg.BatchLimit)
 	if err != nil {
 		return nil, err
 	}

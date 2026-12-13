@@ -24,6 +24,8 @@ const (
 	cleanupDeleteBatchSize int32 = 500
 	// sessionPurgeRetention 是已過期或已撤銷 session 在清除前保留的時間。
 	sessionPurgeRetention = 7 * 24 * time.Hour
+	// guestPartyRetention 是訪客參與過的隊伍關團後，角色至少須保留的時間。
+	guestPartyRetention = 72 * time.Hour
 )
 
 // ExpireInactiveGuests 掃描所有未標記過期且已無有效 session 的訪客帳號，
@@ -92,19 +94,23 @@ func (m *Module) expireGuestAccountIfInactive(ctx context.Context, id uuid.UUID)
 	return didExpire, nil
 }
 
-// PurgeExpiredGuests 掃描已標記過期的訪客帳號並逐筆在獨立交易內刪除，
+// PurgeExpiredGuests 掃描已過期且不再需要保留隊伍名單的訪客，逐筆在獨立交易內刪除，
 // 回傳本次實際刪除的帳號數。
 func (m *Module) PurgeExpiredGuests(ctx context.Context) (int, error) {
+	closedSince := m.clock.Now().Add(-guestPartyRetention)
 	purged, err := m.runAccountCleanup(
 		ctx,
 		"訪客清除",
 		func(ctx context.Context, afterID uuid.UUID) ([]uuid.UUID, error) {
 			return sqlcgen.New(m.pool).ListGuestPurgeCandidates(ctx, sqlcgen.ListGuestPurgeCandidatesParams{
-				AfterID:    afterID,
-				BatchLimit: cleanupAccountBatchSize,
+				AfterID:     afterID,
+				ClosedSince: closedSince,
+				BatchLimit:  cleanupAccountBatchSize,
 			})
 		},
-		m.purgeExpiredGuestAccount,
+		func(ctx context.Context, id uuid.UUID) (bool, error) {
+			return m.purgeExpiredGuestAccount(ctx, id, closedSince)
+		},
 	)
 	if err == nil && purged > 0 {
 		m.logger.InfoContext(ctx, "已過期訪客帳號清除完成", slog.Int("purged_count", purged))
@@ -112,7 +118,7 @@ func (m *Module) PurgeExpiredGuests(ctx context.Context) (int, error) {
 	return purged, err
 }
 
-func (m *Module) purgeExpiredGuestAccount(ctx context.Context, id uuid.UUID) (bool, error) {
+func (m *Module) purgeExpiredGuestAccount(ctx context.Context, id uuid.UUID, closedSince time.Time) (bool, error) {
 	deleted := false
 	err := m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
 		deleted = false
@@ -123,7 +129,7 @@ func (m *Module) purgeExpiredGuestAccount(ctx context.Context, id uuid.UUID) (bo
 			}
 			return fmt.Errorf("鎖定待清除訪客帳號失敗: %w", err)
 		}
-		n, err := q.DeleteExpiredGuestAccount(ctx, id)
+		n, err := q.DeleteExpiredGuestAccount(ctx, sqlcgen.DeleteExpiredGuestAccountParams{ID: id, ClosedSince: closedSince})
 		if err != nil {
 			return fmt.Errorf("刪除已過期訪客帳號失敗: %w", err)
 		}

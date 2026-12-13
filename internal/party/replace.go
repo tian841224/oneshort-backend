@@ -66,7 +66,7 @@ func (m *Module) ReplaceParty(ctx context.Context, p principal.Principal, id uui
 		if err := m.reconcileSlots(ctx, tx, id, plan.DeletedSlotIDs, removed); err != nil {
 			return err
 		}
-		revision, err := m.finishPartyChange(ctx, tx, id, locked.Status, locked.Policy)
+		revision, err := m.finishPartyChange(ctx, tx, locked, nil, m.clock.Now())
 		if err != nil {
 			return err
 		}

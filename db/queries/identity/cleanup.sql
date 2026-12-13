@@ -37,13 +37,18 @@ ORDER BY id ASC
 FOR UPDATE;
 
 -- name: ListGuestPurgeCandidates :many
--- 依主鍵游標分批查出已標記過期的訪客帳號。
-SELECT id
-FROM identity.accounts
-WHERE kind = 'GUEST'
-  AND guest_expired_at IS NOT NULL
-  AND id > sqlc.arg(after_id)
-ORDER BY id ASC
+-- 已離隊的訪客也要等所有參與過的隊伍都超過保留期限。
+SELECT a.id
+FROM identity.accounts AS a
+WHERE a.kind = 'GUEST'
+  AND a.guest_expired_at IS NOT NULL
+  AND a.id > sqlc.arg(after_id)
+  AND NOT EXISTS (
+      SELECT 1 FROM identity.characters AS c
+      JOIN party.character_participation_v AS p ON p.character_id = c.id
+      WHERE c.account_id = a.id AND (p.closed_at IS NULL OR p.closed_at >= sqlc.arg(closed_since)::timestamptz)
+  )
+ORDER BY a.id ASC
 LIMIT sqlc.arg(batch_limit)::integer;
 
 -- name: LockGuestForPurge :one
@@ -56,11 +61,16 @@ WHERE id = sqlc.arg(id)
 FOR UPDATE SKIP LOCKED;
 
 -- name: DeleteExpiredGuestAccount :execrows
--- 刪除已過期的訪客帳號，角色與 session 會隨外鍵連帶清除。
-DELETE FROM identity.accounts
-WHERE id = sqlc.arg(id)
-  AND kind = 'GUEST'
-  AND guest_expired_at IS NOT NULL;
+-- 取得帳號鎖後再次檢查，避免連帶刪除保留中的關團名單。
+DELETE FROM identity.accounts AS a
+WHERE a.id = sqlc.arg(id)
+  AND a.kind = 'GUEST'
+  AND a.guest_expired_at IS NOT NULL
+  AND NOT EXISTS (
+      SELECT 1 FROM identity.characters AS c
+      JOIN party.character_participation_v AS p ON p.character_id = c.id
+      WHERE c.account_id = a.id AND (p.closed_at IS NULL OR p.closed_at >= sqlc.arg(closed_since)::timestamptz)
+  );
 
 -- name: DeleteExpiredSessionsBatch :execrows
 -- 以 FOR UPDATE SKIP LOCKED 分批刪除已過期超過保留期的 session。

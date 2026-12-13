@@ -247,6 +247,7 @@ func TestContainer_JobsRegisterAndExecuteInScheduler(t *testing.T) {
 		"messaging.notification-retention",
 		"messaging.chat-retention",
 		"party.password-grant-retention",
+		"party.lifecycle-sweep",
 		"stats.online-broadcast",
 	}, names)
 
