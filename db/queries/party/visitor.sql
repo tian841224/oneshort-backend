@@ -25,20 +25,19 @@ WHERE party_id = sqlc.arg(party_id) AND left_at IS NULL AND quick_password_verif
 UPDATE party.party_visitors SET password_verified = false
 WHERE party_id = sqlc.arg(party_id) AND password_verified;
 
--- name: InvalidatePartyVisits :many
+-- name: ListVisitorOnlyAccounts :many
 -- 同帳號仍有成員時能繼續訂閱隊伍狀態，其他看房者每個帳號只需撤銷一次。
-WITH removed AS (
-    DELETE FROM party.party_visitors WHERE party_id = sqlc.arg(party_id)
-    RETURNING character_id
-)
 SELECT DISTINCT c.account_id
-FROM removed JOIN identity.character_profiles_v AS c ON c.id = removed.character_id
-WHERE NOT EXISTS (
+FROM party.party_visitors AS v JOIN identity.character_profiles_v AS c ON c.id = v.character_id
+WHERE v.party_id = sqlc.arg(party_id) AND NOT EXISTS (
     SELECT 1 FROM party.party_members AS m
     JOIN identity.character_profiles_v AS a ON a.id = m.character_id
     WHERE m.party_id = sqlc.arg(party_id) AND m.left_at IS NULL AND a.account_id = c.account_id
 )
 ORDER BY c.account_id;
+
+-- name: DeletePartyVisits :exec
+DELETE FROM party.party_visitors WHERE party_id = sqlc.arg(party_id);
 
 -- name: ListAccountPartyCharacters :many
 -- 自行離隊可能新增看房紀錄，須在鎖隊伍前依序鎖住這些角色。

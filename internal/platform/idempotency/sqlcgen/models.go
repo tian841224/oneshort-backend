@@ -168,6 +168,11 @@ type MessagingPartyChatActivityV struct {
 	MessageID int64
 }
 
+type PartyCharacterParticipationV struct {
+	CharacterID *uuid.UUID
+	ClosedAt    *time.Time
+}
+
 type PartyParty struct {
 	ID                 uuid.UUID
 	Kind               string

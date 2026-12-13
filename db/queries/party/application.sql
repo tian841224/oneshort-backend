@@ -38,7 +38,7 @@ ORDER BY c.account_id;
 
 -- name: LockParties :many
 -- 以單一語句依 id 升序鎖住隊伍集合，鎖順序固定才不會死鎖。
-SELECT id, kind, scope, timing, status, requires_password, password_ciphertext, requires_approval, allow_unlinked, revision
+SELECT id, kind, scope, timing, status, hidden_reason, requires_password, password_ciphertext, requires_approval, allow_unlinked, revision
 FROM party.parties
 WHERE id = ANY(sqlc.arg(ids)::uuid[])
 ORDER BY id
@@ -155,10 +155,11 @@ VALUES (sqlc.arg(id), sqlc.arg(party_id), sqlc.arg(slot_id), sqlc.arg(character_
             WHERE a.party_id = sqlc.arg(party_id) ORDER BY a.message_id DESC LIMIT 1
         ), 0));
 
--- name: UpdatePartyAfterJoin :one
--- 成員加入後重算狀態、版本加一並更新最後活動時間；回傳新版本。
+-- name: UpdatePartyAfterActivity :one
+-- 設定、名單或確認操作共用一個版本，聊天恢復時沿用最後發言的時間。
 UPDATE party.parties
-SET status = sqlc.arg(status), revision = revision + 1, last_activity_at = sqlc.arg(now), updated_at = sqlc.arg(now)
+SET status = sqlc.arg(status), hidden_reason = sqlc.narg(hidden_reason), idle_stage = NULL,
+    revision = revision + 1, last_activity_at = sqlc.arg(last_activity_at), updated_at = sqlc.arg(now)
 WHERE id = sqlc.arg(id)
 RETURNING revision;
 

@@ -25,6 +25,7 @@ type SettingsPatch struct {
 	RequiresApproval  opt.Optional[bool]
 	AllowUnlinked     opt.Optional[bool]
 	ShowChannelOnCard opt.Optional[bool]
+	Hidden            opt.Optional[bool]
 }
 
 // Apply 產生完整設定，驗證失敗時保留原有快照。
@@ -33,6 +34,9 @@ func (p SettingsPatch) Apply(s Snapshot, now time.Time) (Snapshot, error) {
 		return Snapshot{}, ErrInvalid
 	}
 	v := validator{}
+	if p.Hidden.IsNull() {
+		v.add("hidden", "欄位不可清空")
+	}
 	patchRequired(&v, "type", p.Type, &s.Type)
 	patchRequired(&v, "title", p.Title, &s.Title)
 	patchRequired(&v, "requires_password", p.RequiresPassword, &s.RequiresPassword)

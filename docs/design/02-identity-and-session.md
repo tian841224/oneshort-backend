@@ -218,6 +218,8 @@ Discord OAuth 不會提供角色代碼。Discord 與快速登入帳號共用時�
 - `guest_expired_at IS NOT NULL`；
 - 參與過的隊伍都已關閉超過 72 小時（或從未參與）。
 
+候選掃描與鎖住帳號後的刪除都透過 `party.character_participation_v` 檢查帳號底下所有角色。已先離隊的紀錄也要檢查，只有看房或待審不算參與。關團滿 72 小時時詳情不再可見，超過 72 小時後才可清除。
+
 刪除前呼叫 `GuestLifecycleHook.OnGuestPurging` 讓各模組做非 cascade 的清理。
 
 ## 6. 對其他模組的公開介面（`internal/identity` 主套件）
@@ -228,8 +230,8 @@ Discord OAuth 不會提供角色代碼。Discord 與快速登入帳號共用時�
 |---|---|---|
 | `identity` 公開方法（消費端可定義小介面） | `GetCharacterForAction(ctx, q, accountID, characterID)`：驗證角色屬於帳號、未刪除（不上鎖）；`LockCharacterForAction(ctx, tx, accountID, characterID)`：同上並 `FOR SHARE`；`LockCharacters(ctx, tx, ids)`：以單一語句依 id 升序 `FOR SHARE` 鎖定角色（含已停用，找不到的不回傳）並回傳資料，呼叫端為 party（審核申請、離隊、預約改即時、整組取代席位）與 guild，須排在帳號鎖之後、隊伍鎖之前；`GetAccountKind(ctx, q, accountID)`；`CountMembers(ctx, q)` | party、guild、moderation、stats |
 | `LockCurrentCharacter(ctx, tx, principal)` | 發言交易以 `FOR NO KEY UPDATE` 鎖帳號，取得鎖後重驗 session、帳號存續狀態與目前啟用角色。此鎖允許入隊交易檢查通知收件帳號的外鍵 | messaging（大廳與隊聊） |
-| `LockSession(ctx, tx, principal)` | 在呼叫端交易以 `FOR UPDATE` 鎖定帳號，取得鎖後重驗 session 與帳號存續狀態，回傳最新 Principal。允許沒有目前角色 | messaging（通知異動與偏好寫入）、party（隊伍操作）、identity（`LockOwnedCharacter`） |
-| `LockSessionWithAccounts(ctx, tx, principal, related)` | 單一語句依 ID 升序鎖住操作者和相關帳號，再讀取時間驗證操作者的 session，等候期間到期回 401 `ACCESS_SESSION_REQUIRED`。成功時回傳最新 Principal。呼叫端重讀其他帳號的角色歸屬 | party（審核申請、預約改即時） |
+| `LockSession(ctx, tx, principal)` | 在呼叫端交易以 `FOR NO KEY UPDATE` 鎖定帳號，讓取得隊伍鎖的交易仍可完成通知收件帳號的外鍵檢查。取得鎖後重驗 session 與帳號存續狀態，回傳最新 Principal。允許沒有目前角色 | messaging（通知異動與偏好寫入）、party（隊伍操作）、identity（`LockOwnedCharacter`） |
+| `LockSessionWithAccounts(ctx, tx, principal, related)` | 單一語句依 ID 升序用 `FOR NO KEY UPDATE` 鎖住操作者和相關帳號，再讀取時間驗證操作者的 session，等候期間到期回 401 `ACCESS_SESSION_REQUIRED`。成功時回傳最新 Principal。呼叫端重讀其他帳號的角色歸屬。見 [ADR-DRAFT-21](../adr/ADR-DRAFT-21-session-lock-and-party-notifications.md) | party（審核申請、預約改即時） |
 | `LockOwnedCharacter(ctx, tx, principal, characterID)` | 鎖帳號並重驗 session，鎖定名下指定角色，回傳角色與最新 Principal | party（建立、申請） |
 | `LockCharacterShared(ctx, tx, characterID)` | 以共享鎖鎖定任一帳號名下的角色（含已停用），避免申請人取消時角色被同時修改或刪除，找不到時回 `IDENTITY_CHARACTER_NOT_FOUND`。呼叫端先取得帳號鎖 | party（自行取消申請、隊聊發言） |
 | `ListDiscordAccountIDs(ctx, q, ids)` | 批次回傳已綁定 Discord 的帳號 ID | party（修改加入資格） |

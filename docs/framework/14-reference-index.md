@@ -77,7 +77,7 @@
 | 唯讀詳情的檢視資格與遮罩、keyset 列表、可選篩選的單一 SQL（3.2） | `internal/party/query.go`、`db/queries/party/read.sql` | `sqlc.narg` 可選條件；職業／等級篩選以 `EXISTS` 檢查空位；公開列表用部分索引 `parties_public_list_idx` |
 | AEAD keyring（輪替、AAD 綁定）與設定載入驗證（3.2） | `internal/platform/crypto/keyring.go`、`keyring_test.go`、`internal/platform/config/config.go` 的 `PartyPasswordKeys` | 密文格式含金鑰 ID，第一把加密、其餘只解密；設定在啟動時解析驗證，錯誤訊息不含金鑰 |
 | 「只計失敗」的限流：先扣、成功退還（3.2） | `internal/platform/ratelimit/ratelimit.go` 的 `Refund`、`internal/party/password.go`、`ratelimit_integration_test.go` | Redis Lua 與記憶體版本結果一致；兩層額度（帳號×隊伍、IP）任一層被擋時退還已扣的另一層 |
-| 申請、審核、取消的寫入用例：受影響集合鎖定、接受後重新判斷、並發測試（3.3） | `internal/party/application.go`、`db/queries/party/application.sql`、`internal/app/party_application_integration_test.go` | 無鎖算出集合 → 依 id 升序單一語句鎖住 → 上鎖後重查集合（變大回 409）；排他衝突時整個交易回滾；純規則（`BestSlot`、`StatusAfterOccupancy`）放 `domain/application.go`，不需要重建整個聚合 |
+| 申請、審核、取消的寫入用例：受影響集合鎖定、接受後重新判斷、並發測試（3.3） | `internal/party/application.go`、`db/queries/party/application.sql`、`internal/app/party_application_integration_test.go` | 無鎖算出集合 → 依 id 升序單一語句鎖住 → 上鎖後重查集合（變大回 409）；排他衝突時整個交易回滾；席位選擇 `BestSlot` 在 `domain/application.go`，狀態重算 `AfterActivity` 在 `domain/lifecycle.go`，不需要重建整個聚合 |
 | 席位條件比對（職業 OR、等級區間）（3.3） | `internal/kernel/jobclass/jobclass.go`、`internal/party/domain/application.go`、`application_test.go` | 空條件代表不限；挑選優先順序的預期值直接寫在表格測試 |
 | 通知與即時事件在同一交易登記（3.3） | `internal/party/application.go` 的 `acceptApplication`、`internal/events/events.go` | 通知經 `messaging.Notify`（依偏好過濾），房間事件經 outbox；自己審核自己的事不通知自己 |
 | 多角色離隊、單格變動與部分設定（3.4） | `internal/party/domain/leave.go`、`slot.go`、`update.go` 與 `internal/party/mutation.go` | 依帳號判斷最後一個角色是否離隊，席位與設定各自驗證，版本與狀態事件在同一交易寫入 |
@@ -86,6 +86,9 @@
 | 訪客登入的跨隊衝突 | `internal/party/guest_merge.go`、`domain/guest_merge.go`、`internal/app/party_guest_conflict_integration_test.go` | 由登入交易鎖住帳號與角色，再按隊伍 ID 鎖定並重讀。原會員席位優先，收養仍檢查停用角色，驗證交接、無人接任與提交失敗回滾 |
 | 整隊編輯（3.5） | `internal/party/domain/replace.go`、`replace_conflict.go`、`internal/party/replace.go`、`internal/app/party_replace_integration_test.go` | 先比對原名單和版本，再依最終名單區分換格與離隊。延遲約束支援交換，按帳號合併通知及撤銷訂閱 |
 | 看房與狀態訂閱（3.6） | `internal/party/visitor.go`、`internal/party/access.go`、`db/queries/party/read.sql`、`internal/app/party_visitor_ws_integration_test.go` | 同帳號在同房共用驗證，詳情與房間授權共用資格查詢。看房者失去資格時撤銷狀態訂閱。帳號最後一個在隊角色離開時撤銷狀態與聊天訂閱，恢復看房後須重新訂閱狀態 |
+| 隊伍可見狀態與閒置掃描（3.8） | `internal/party/domain/lifecycle.go`、`internal/party/lifecycle.go`、`db/queries/party/lifecycle.sql`、`internal/app/party_lifecycle_integration_test.go` | 候選分頁，逐隊跳過已上鎖的列，等待發言提交後重讀。驗證多批重試、排程延遲與最後提醒寫入耗時 |
+| 隊伍關閉與唯讀名單（3.8） | `internal/party/close.go`、`db/queries/party/close.sql`、`db/queries/party/read.sql`、`internal/app/party_closed_read_integration_test.go` | 同一交易結束成員資格、清隊聊與退訂。依關團離隊原因還原席位，保留 72 小時 |
+| 確認與解散等鎖期間的通知（3.8） | `internal/identity/session.go`、`internal/app/party_lifecycle_lock_integration_test.go`、[ADR-DRAFT-21](../adr/ADR-DRAFT-21-session-lock-and-party-notifications.md) | 先確認實際卡在隊伍鎖，再由持有隊伍鎖的交易寫入同一帳號的通知 |
 | 隊聊資格與歷史（3.7） | `internal/party/access.go`、`internal/messaging/chat.go`、`internal/platform/realtime/subscriptions.go`、`internal/app/party_chat_delivery_integration_test.go` | 讀取與訂閱共用帳號連續在隊的訊息起點，發言重驗目前角色。測試同帳號兩條連線共用限額、入隊遇到尚未提交的發言、隊長發言等待入隊通知，以及延遲到達的推播 |
 | 參與歷史（3.7） | `db/queries/party/history.sql`、`leave.sql`、`internal/app/party_history_integration_test.go` | 依帳號合併同隊紀錄，批次記錄離隊前人數，以隊伍版本分辨離隊先後，游標後無資料仍保留總數 |
 | 訪客的組隊紀錄與隊聊（3.7） | `internal/party/guest_merge.go`、`db/queries/party/guest_merge.sql`、`internal/app/party_guest_history_integration_test.go` | 取得帳號鎖後重驗 session，在同一交易鎖定歷史與現有隊伍，移轉已離隊成員，收養後同隊角色共用聊天起點。通知搬移前由 `internal/identity/guest_merge.go` 加強訪客帳號鎖 |

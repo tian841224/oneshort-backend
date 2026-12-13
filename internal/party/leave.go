@@ -94,7 +94,7 @@ func (m *Module) removeMembers(ctx context.Context, p principal.Principal, party
 		if err := m.endMemberships(ctx, tx, party, plan); err != nil {
 			return err
 		}
-		revision, err := m.finishPartyChange(ctx, tx, partyID, party.Status, party.Policy)
+		revision, err := m.finishPartyChange(ctx, tx, party, nil, m.clock.Now())
 		if err != nil || len(plan.CharacterIDs) == 0 {
 			return err
 		}

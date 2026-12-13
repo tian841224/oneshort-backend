@@ -88,7 +88,7 @@ func (m *Module) UpdateParty(ctx context.Context, p principal.Principal, id uuid
 		if err := m.saveSettings(ctx, tx, q, before, after, row.PasswordCiphertext, now); err != nil {
 			return err
 		}
-		if _, err := m.finishPartyChange(ctx, tx, id, locked.Status, locked.Policy); err != nil {
+		if _, err := m.finishPartyChange(ctx, tx, locked, patch.Hidden.Apply(nil), now); err != nil {
 			return err
 		}
 		out, err = m.getParty(ctx, q, fresh, id)

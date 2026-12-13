@@ -32,6 +32,8 @@ func (m *Module) Routes() []httpx.Route {
 		{Method: http.MethodDelete, Path: "/parties/:partyId/slots/:slotId", Access: httpx.AccessSession, Handler: m.handleDeleteSlot},
 		{Method: http.MethodPatch, Path: "/parties/:partyId", Access: httpx.AccessSession, Handler: m.handleUpdateParty},
 		{Method: http.MethodPut, Path: "/parties/:partyId", Access: httpx.AccessSession, Handler: m.handleReplaceParty},
+		{Method: http.MethodDelete, Path: "/parties/:partyId", Access: httpx.AccessSession, Handler: m.handleCloseParty},
+		{Method: http.MethodPost, Path: "/parties/:partyId/liveness", Access: httpx.AccessSession, Handler: m.handleConfirmLiveness},
 		{Method: http.MethodGet, Path: "/parties", Access: httpx.AccessPublic, Handler: m.handleListParties},
 		{Method: http.MethodGet, Path: "/me/applications", Access: httpx.AccessSession, Handler: m.handleListMyApplications},
 		{Method: http.MethodGet, Path: "/activity/recent", Access: httpx.AccessPublic, Handler: m.handleRecentActivity},

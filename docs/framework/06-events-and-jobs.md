@@ -171,10 +171,10 @@ type Job struct {
 
 | 名稱 | 排程 | 模組 |
 |---|---|---|
-| `party.lifecycle-sweep` | 每 1 分鐘 | party |
+| `party.lifecycle-sweep` | 取得 leader 後立即執行，之後每分鐘。每批讀 200 支候選，每隊獨立交易。閒置 60 分鐘隱藏、115 分鐘最後提醒，至少再留 5 分鐘。見 [隊伍生命週期](../design/03-party.md#3-聚合與狀態機) | party |
 | `party.password-grant-retention` | 每 1 小時（刪除過期的密碼檢視授權） | party |
 | `identity.guest-expiry` | 每 5 分鐘 | identity |
-| `identity.guest-purge` | 每 1 小時 | identity |
+| `identity.guest-purge` | 每 1 小時。過期訪客參與的隊伍都關閉超過 72 小時後才能清除，從未參與者不必等待 | identity |
 | `identity.session-purge` | 每日 04:00（遊戲時區） | identity |
 | `identity.auth-cleanup` | 每 1 小時（刪除過期的 `merge_intents`） | identity |
 | `guild.weekly-match` | 週四 08:00（遊戲時區），週期開始前可補跑 | guild |
