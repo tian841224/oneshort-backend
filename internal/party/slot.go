@@ -141,6 +141,9 @@ func (m *Module) lockSlotChange(ctx context.Context, tx db.Tx, q *sqlcgen.Querie
 	}
 	affected := []uuid.UUID{in.partyID}
 	if place {
+		if err := precheckManagement(ctx, q, in.partyID, fresh.AccountID); err != nil {
+			return lockedParty{}, nil, fresh, err
+		}
 		pre, err := q.GetPartyForApply(ctx, in.partyID)
 		if db.IsNoRows(err) {
 			return lockedParty{}, nil, fresh, ErrNotFound

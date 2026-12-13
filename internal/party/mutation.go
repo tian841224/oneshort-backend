@@ -109,6 +109,33 @@ func (m *Module) saveRevision(ctx context.Context, tx db.Tx, id uuid.UUID, oldSt
 	return rev, m.publishListChanged(ctx, tx, policy, id, rev)
 }
 
+// 進入大範圍鎖定前先用無鎖查詢擋下非管理者，避免任何登入者拖住他人的隊伍與角色鎖；
+// 回應與 authorizeManagement 一致，交易內鎖定後仍會重驗。
+func precheckManagement(ctx context.Context, q *sqlcgen.Queries, partyID, accountID uuid.UUID) error {
+	pre, err := q.GetPartyForApply(ctx, partyID)
+	if db.IsNoRows(err) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("party: 查詢隊伍失敗: %w", err)
+	}
+	policy := policyOf(pre.Kind, pre.Scope, pre.Timing)
+	if !policy.Supported() || pre.Status == string(domain.StatusClosed) {
+		return ErrNotFound
+	}
+	leader, err := q.IsPartyLeaderAccount(ctx, sqlcgen.IsPartyLeaderAccountParams{PartyID: partyID, AccountID: accountID})
+	if err != nil {
+		return fmt.Errorf("party: 查詢隊長失敗: %w", err)
+	}
+	if policy.CanManage(leader, false) {
+		return nil
+	}
+	if pre.Status == string(domain.StatusHidden) {
+		return ErrNotFound
+	}
+	return apperr.ErrForbidden
+}
+
 // 已鎖定隊伍後才檢查管理資格，避免透過寫入結果得知隱藏隊伍存在。
 func (p lockedParty) authorizeManagement(ctx context.Context, q *sqlcgen.Queries, accountID uuid.UUID) error {
 	if p.Status == string(domain.StatusClosed) {

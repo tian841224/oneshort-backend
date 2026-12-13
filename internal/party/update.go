@@ -34,6 +34,9 @@ func (m *Module) UpdateParty(ctx context.Context, p principal.Principal, id uuid
 		now := m.clock.Now()
 		set := startSet{partyIDs: []uuid.UUID{id}}
 		if patch.StartsNow(now) {
+			if err := precheckManagement(ctx, q, id, fresh.AccountID); err != nil {
+				return err
+			}
 			set, err = m.lockStartingCharacters(ctx, tx, q, id)
 			if err != nil {
 				return err
