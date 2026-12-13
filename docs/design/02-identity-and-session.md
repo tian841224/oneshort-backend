@@ -150,9 +150,9 @@ Discord OAuth 不會提供角色代碼。Discord 與快速登入帳號共用時�
 解綁 Discord 時，在同一交易清除帳號作為來源或目標的所有合併憑證；重新綁定後不能使用舊憑證。
 
 - `POST /me/identities/discord`（帶 Discord 回傳的 `code` 與 `state`，state 必須是 `intent=link`）：綁定。已綁在同一帳號上直接成功（200 `{login_methods}`）；目前帳號已綁其他 Discord 回 409 `IDENTITY_DISCORD_ALREADY_LINKED`；該 Discord 已屬於另一個帳號時，回 409 RFC 9457 `application/problem+json` 擴充 `merge_preview`（含雙方帳號與角色摘要、`blockers`、`warnings`）：沒有 blocker 時回 `IDENTITY_MERGE_REQUIRED` 並發一次性 `merge_token`（5 分鐘，以 SHA-256 存於 `identity.merge_intents`）；有 blocker（例如任一方遭封禁）時回 `IDENTITY_MERGE_BLOCKED` 且 `merge_token` 為 `null`（封禁時一併撤銷該帳號所有 session）。
-- `POST /me/account-merges`：以 `merge_token` 確認合併。交易內一次性消費憑證、鎖定雙方帳號與角色、重驗封禁與 blockers（確認失敗仍先提交封禁 session 撤銷；此時僅處理 `identity` 本身資料，其餘模組 `MergeParticipant` 於對應階段補上），搬移角色（一律設為非主角色，僅在目標帳號原本沒有啟用角色時推舉來源主角色）與 Discord 綁定、標記來源帳號 `merged_into` 並清除 PIN、撤銷來源帳號全部 session 及目前裝置的舊 session，並換發新會員 session cookie 與 `X-Oneshort-Session: changed`。
+- `POST /me/account-merges`：以 `merge_token` 確認合併。交易內一次性消費憑證、鎖定雙方帳號與角色、重驗封禁與 blockers（封禁時仍提交 session 撤銷。若預覽後加入隊伍或送出待審申請，確認時回 409 `IDENTITY_MERGE_BLOCKED`，憑證已消耗，保留雙方身分與登入狀態），搬移角色（一律設為非主角色，僅在目標帳號原本沒有啟用角色時推舉來源主角色）與 Discord 綁定、標記來源帳號 `merged_into` 並清除 PIN、撤銷來源帳號全部 session 及目前裝置的舊 session，並換發新會員 session cookie 與 `X-Oneshort-Session: changed`。
 - `DELETE /me/identities/discord`：解除綁定（已無綁定時具冪等性，回 204）；不能移除最後一個可用登入方式（帳號必須同時有 PIN 與至少一個未停用且有角色代碼的角色，否則回 409 `IDENTITY_LAST_LOGIN_METHOD`）。
-- Blocker 規則沿用[附錄](#附錄帳號與登入業務規則)；各模組透過 `MergeParticipant.MergeBlockers` 提供自己的 blocker。
+- Blocker 規則沿用[附錄](#附錄帳號與登入業務規則)；party 透過 `PartyMerger.ListMergeBlockers` 查雙方所有角色，含停用角色。來源與目標分別使用 `SOURCE_` 和 `TARGET_` 前綴。招募中、滿員或佔用即時席位（含隱藏）回 `PARTY_MEMBER`，待審回 `PARTY_APPLICATION_PENDING`。沒有隊伍 ID、名稱或其他房間內容。
 - worker 工作 `identity.auth-cleanup` 每小時分批刪除 `expires_at <= now` 的過期 `identity.merge_intents`。
 
 ## 5. 訪客生命週期
@@ -180,16 +180,18 @@ Discord OAuth 不會提供角色代碼。Discord 與快速登入帳號共用時�
 
 ### 5.3 訪客登入既有帳號（合併）
 
-在登入交易內呼叫各模組的 `MergeParticipant.MergeGuest(ctx, tx, GuestMergeInput)`，依鎖順序執行。組裝根於模組建立後透過 `identity.Wire(participants...)` 註冊；開始服務後不再變更註冊清單。`GuestMergeInput` 帶來源／目標帳號與角色 ID，由 identity 在帳號與角色依 ID 升序上鎖、session 與封禁重驗後建立，參與者沿用傳入交易，不自行開交易或呼叫外部服務。
+在登入交易內呼叫各模組的 `MergeParticipant.MergeGuest(ctx, tx, GuestMergeInput)`，依鎖順序執行。組裝根於模組建立後透過 `identity.Wire(party, messaging)` 註冊；開始服務後不再變更註冊清單。`GuestMergeInput` 帶來源／目標帳號與角色 ID，以及本次交易專用的 `Result` 合併摘要，由 identity 在帳號與角色依 ID 升序上鎖、session 與封禁重驗後建立，參與者沿用傳入交易，不自行開交易或呼叫外部服務。
 
-完整服務組裝在 `Wire` 後呼叫 `Validate()`，檢查資料庫、交易、時鐘、撤銷廣播、outbox、PIN pepper、Discord client 與 OAuth 簽章設定；未呼叫 `Wire` 時拒絕啟動。沒有參與者也要明確呼叫 `Wire()`，不能用漏接表示空清單。
+完整服務組裝在 `Wire` 後呼叫 `Validate()`，檢查資料庫、交易、時鐘、撤銷廣播、outbox、PIN pepper、Discord client 與 OAuth 簽章設定；未呼叫 `Wire` 時拒絕啟動。`PartyMerger` 負責會員合併檢查，也排在訪客合併的第一個。搬移通知和聊天排在隊伍之後。
 
 - **party**：把訪客角色的進行中成員資格、待審申請、快速隊伍訪客紀錄改到目標帳號的**目前角色**（先依 id 升序鎖住所有受影響隊伍）。
   - 目標角色已在同一隊伍 → 去重，保留目標角色，結果 `DUPLICATE`。訪客是隊長時，由目標角色接任隊長（已確認 Q6）。
-  - 目標角色已在另一個即時隊伍（一般或快速；排他規則見 design/03 §1.1）→ 訪客成員移出該隊（`leave_reason=MERGE_CONFLICT`），結果 `ACTIVITY_CONFLICT`（已確認）。訪客是隊長時，隊長交給該隊席位順序（`slot_order`）最前的其他成員，跳過手動佔位；隊裡沒有其他成員時才關閉隊伍（`close_reason=EMPTY`）（已確認 Q6）。
+  - 原會員帳號已有角色在另一支即時隊伍（包含停用角色）→ 保留原會員席位，將訪客角色從衝突隊伍移出（`leave_reason=MERGE_CONFLICT`），結果 `ACTIVITY_CONFLICT`（已確認）。訪客是隊長時，隊長交給該隊席位順序（`slot_order`）最前的其他成員，跳過手動佔位；隊裡沒有其他成員時才關閉隊伍（`close_reason=EMPTY`）（已確認 Q6）。
   - 職業／等級不符席位條件 → 不移出，警告 `SLOT_REQUIREMENT_MISMATCH`。
   - 隊伍已關閉 → 略過，結果 `PARTY_CLOSED`。
-  - 目標帳號沒有任何**未刪除的**角色 → 收養訪客角色為主角色（角色代碼維持空值，之後可自行設定），什麼都不用搬（已確認）。
+  - 目標帳號沒有任何**未刪除的**角色 → 收養訪客角色為主角色（角色代碼維持空值，之後可自行設定）。收養時不用改角色 ID，但仍須按原會員席位判斷衝突。
+  - 登入後只保留會員身分。訪客移出時在 `guest_merge.skipped` 回報 `ACTIVITY_CONFLICT`，另送一筆不可關閉的 `party.member_removed` 給登入的會員。接任者只透過隊伍更新得知，不另發通知。合併後與即時席位衝突的待審申請一律自動取消，逐筆通知會員。同一支隊伍和預約仍適用原規則。見 C71、C72。
+  - 3.6a 先處理跨隊衝突與收養。其他成員、待審和看房資格的搬移與去重屬 3.9。
 - **messaging**：通知以 `account_id` 搬到目標帳號；所有收件者通知中指向訪客角色的 `actor_character_id`，以及大廳聊天的 `sender_character_id` 改為目標角色。收養時角色 ID 不變，仍須搬移通知帳號。保留通知與訊息 ID、`client_msg_id`、內容、建立時間及已讀狀態，不重新套用目標偏好，不產生新的通知或即時事件。訪客偏好不搬移，保留目標會員設定。
 - 最後刪除訪客帳號（cascade 清掉剩餘資料），發新 session。
 
@@ -220,20 +222,22 @@ Discord OAuth 不會提供角色代碼。Discord 與快速登入帳號共用時�
 
 | 介面 | 方法（摘要） | 誰用 |
 |---|---|---|
-| `identity` 公開方法（消費端可定義小介面） | `GetCharacterForAction(ctx, q, accountID, characterID)`：驗證角色屬於帳號、未刪除（不上鎖）；`LockCharacterForAction(ctx, tx, accountID, characterID)`：同上並 `FOR SHARE`；`LockCharacters(ctx, tx, ids)`：以單一語句依 id 升序 `FOR SHARE` 鎖定角色（含已停用，找不到的不回傳）並回傳資料，呼叫端為 party（預約改即時、整組取代席位）與 guild，須排在帳號鎖之後、隊伍鎖之前；`GetAccountKind(ctx, q, accountID)`；`CountMembers(ctx, q)` | party、guild、moderation、stats |
+| `identity` 公開方法（消費端可定義小介面） | `GetCharacterForAction(ctx, q, accountID, characterID)`：驗證角色屬於帳號、未刪除（不上鎖）；`LockCharacterForAction(ctx, tx, accountID, characterID)`：同上並 `FOR SHARE`；`LockCharacters(ctx, tx, ids)`：以單一語句依 id 升序 `FOR SHARE` 鎖定角色（含已停用，找不到的不回傳）並回傳資料，呼叫端為 party（審核申請、離隊、預約改即時、整組取代席位）與 guild，須排在帳號鎖之後、隊伍鎖之前；`GetAccountKind(ctx, q, accountID)`；`CountMembers(ctx, q)` | party、guild、moderation、stats |
 | `LockCurrentCharacter(ctx, tx, principal)` | 在呼叫端交易鎖定帳號並重驗 session，回傳目前啟用角色 ID | messaging |
-| `LockSession(ctx, tx, principal)` | 在呼叫端交易鎖定帳號、重驗 session 與帳號存續狀態，回傳最新 Principal；允許沒有目前角色 | messaging（通知異動與偏好寫入）、identity（目前角色授權） |
+| `LockSession(ctx, tx, principal)` | 在呼叫端交易鎖定帳號，依取得鎖後的時間重驗 session 與帳號存續狀態，回傳最新 Principal；允許沒有目前角色 | messaging（通知異動與偏好寫入）、identity（目前角色授權） |
+| `LockSessionWithAccounts(ctx, tx, principal, related)` | 單一語句依 ID 升序鎖住操作者和相關帳號，再讀取時間驗證操作者的 session，等候期間到期回 401 `ACCESS_SESSION_REQUIRED`。成功時回傳最新 Principal。呼叫端重讀其他帳號的角色歸屬 | party（審核申請、預約改即時） |
 | `LockOwnedCharacter(ctx, tx, principal, characterID)` | 鎖帳號並重驗 session，鎖定名下指定角色，回傳角色與最新 Principal | party（建立、申請） |
-| `LockCharacterShared(ctx, tx, characterID)` | 以共享鎖鎖定任一帳號名下的角色（含已停用），讓審核期間角色不會被同時修改或刪除；不鎖帳號 | party（審核申請） |
+| `LockCharacterShared(ctx, tx, characterID)` | 以共享鎖鎖定任一帳號名下的角色（含已停用），避免申請人取消時角色被同時修改或刪除，找不到時回 `IDENTITY_CHARACTER_NOT_FOUND`。呼叫端先取得帳號鎖 | party（自行取消申請） |
 | `ListDiscordAccountIDs(ctx, q, ids)` | 批次回傳已綁定 Discord 的帳號 ID | party（修改加入資格） |
 | `HasDiscordIdentity(ctx, q, accountID)` | 帳號是否綁定 Discord | party（`allow_unlinked` 檢查） |
-| `Wire(participants ...MergeParticipant)` | 僅供組裝根於開始服務前依鎖順序註冊訪客合併參與者 | 組裝根 |
+| `Wire(parties PartyMerger, participants ...MergeParticipant)` | 開始服務前接上會員合併檢查，依鎖順序註冊訪客合併參與者 | 組裝根 |
 | `Validate()` | 檢查完整服務必要依賴及 `Wire` 是否已明確設定；失敗時不開始服務 | 組裝根 |
 | `NewSeeder(SeederDeps)`／`Seeder.SeedDemo(ctx, accounts)` | 僅依賴交易、時鐘、日誌與 PIN pepper 的示範資料寫入器；不建立完整登入模組 | CLI 組裝根 |
 | `principal.Resolver`（介面定義在 `platform/principal`，identity 實作） | `Resolve(ctx, cookieToken) (Principal, error)`、`Touch(ctx, sessionID) (principal.Extension, error)`（有延展時回傳 cookie 應保留的時間）；供 httpx 中介層與 WebSocket gateway 使用 | 組裝根注入 platform |
 | `rt:control` 訂閱端 | `ForgetSession(sessionID)`、`ForgetAllSessions()`：清本實例的 session 快取 | 組裝根接到 `realtime.Control.Run` |
 | `identity.Bans` | `Ban(ctx, tx, ...)`、`Unban(...)`、`ListBans(...)` | moderation |
-| `identity.MergeParticipant`（由其他模組實作） | `MergeGuest(ctx, tx, GuestMergeInput) error`；目前實作訪客合併所需能力，會員合併的 blockers 與搬移介面於有實際參與模組時補齊 | identity 呼叫 |
+| `identity.PartyMerger`（由 party 實作） | 內含 `MergeParticipant`，另提供 `ListMergeBlockers(ctx, q, sourceID, targetID)`，會員合併預覽和確認共用，沿用呼叫端交易 | identity 呼叫 |
+| `identity.MergeParticipant`（由其他模組實作） | `MergeGuest(ctx, tx, GuestMergeInput) error`，搬移訪客資料 | identity 呼叫 |
 | `identity.GuestLifecycleHook`（由其他模組實作） | `OnGuestExpired`、`OnGuestPurging` | identity 呼叫 |
 
 ## 7. 角色

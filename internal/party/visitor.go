@@ -143,7 +143,11 @@ func (m *Module) resetVisitPasswords(ctx context.Context, tx db.Tx, id uuid.UUID
 	if !requiresPassword {
 		return q.ClearVisitorPasswords(ctx, id)
 	}
-	accounts, err := q.InvalidatePartyVisits(ctx, id)
+	return m.invalidateVisits(ctx, tx, id)
+}
+
+func (m *Module) invalidateVisits(ctx context.Context, tx db.Tx, id uuid.UUID) error {
+	accounts, err := sqlcgen.New(tx).InvalidatePartyVisits(ctx, id)
 	if err != nil {
 		return fmt.Errorf("party: 撤銷看房資格失敗: %w", err)
 	}

@@ -123,7 +123,8 @@ func TestPartyLeave_MultipleCharacters(t *testing.T) {
 	require.Equal(t, 2, s.outboxCount(t, "party.member_left", pb.ID))
 	require.Len(t, s.notificationTypes(t, leader), before+1)
 	s.createParty(t, alt, createBody(alt.characterID, raid), http.StatusCreated)
-	s.createParty(t, player, createBody(player.characterID, raid), http.StatusCreated)
+	_, r := s.createParty(t, player, createBody(player.characterID, raid), http.StatusConflict)
+	require.Equal(t, "PARTY_ACTIVITY_CONFLICT", problem(t, r).Code)
 }
 
 func TestPartyLeave_ProtectLeaderAndOtherAccounts(t *testing.T) {

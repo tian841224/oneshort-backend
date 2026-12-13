@@ -145,11 +145,6 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		Clock:       p.Clock,
 		Logger:      p.Logger,
 	})
-	c.Identity.Wire(c.Messaging)
-	if err := c.Identity.Validate(); err != nil {
-		_ = c.Close()
-		return nil, err
-	}
 	passwordKeys, err := crypto.ParseKeyring(p.Config.PartyPasswordKeys)
 	if err != nil {
 		_ = c.Close()
@@ -169,6 +164,11 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		PasswordKeys:     passwordKeys,
 		TrustedProxyHops: p.Config.Environment.HTTP.TrustedProxyHops,
 	})
+	c.Identity.Wire(c.Party, c.Messaging)
+	if err := c.Identity.Validate(); err != nil {
+		_ = c.Close()
+		return nil, err
+	}
 	c.Stats = stats.New(stats.Deps{
 		Redis:     p.Redis,
 		Clock:     p.Clock,

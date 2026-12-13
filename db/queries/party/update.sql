@@ -5,15 +5,18 @@ FROM party.party_members
 WHERE party_id = sqlc.arg(party_id) AND left_at IS NULL AND character_id IS NOT NULL
 ORDER BY character_id;
 
--- name: ListStartPartyIDs :many
-SELECT sqlc.arg(party_id)::uuid AS id
-UNION
-SELECT a.party_id AS id
-FROM party.party_applications a
-JOIN party.parties p ON p.id = a.party_id
-WHERE a.character_id = ANY(sqlc.arg(character_ids)::uuid[])
-    AND a.status = 'PENDING' AND p.timing = 'IMMEDIATE'
-ORDER BY id;
+-- name: ListStartActors :many
+-- 預約改即時時，成員須取得活動資格，已有其他即時隊伍的待審者則須取消申請。
+SELECT c.id AS character_id, c.account_id, true AS is_member
+FROM party.party_members AS m
+JOIN identity.character_profiles_v AS c ON c.id = m.character_id
+WHERE m.party_id = sqlc.arg(party_id) AND m.left_at IS NULL
+UNION ALL
+SELECT c.id, c.account_id, false
+FROM party.party_applications AS a
+JOIN identity.character_profiles_v AS c ON c.id = a.character_id
+WHERE a.party_id = sqlc.arg(party_id) AND a.status = 'PENDING'
+ORDER BY character_id, is_member;
 
 -- name: MakePartyMembersExclusive :exec
 UPDATE party.party_members SET exclusive = true

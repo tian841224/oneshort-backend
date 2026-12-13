@@ -10,7 +10,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/tian841224/oneshort-backend/internal/identity"
 	"github.com/tian841224/oneshort-backend/internal/messaging"
 	"github.com/tian841224/oneshort-backend/internal/party/domain"
 	"github.com/tian841224/oneshort-backend/internal/party/sqlcgen"
@@ -27,19 +26,29 @@ func (m *Module) UpdateParty(ctx context.Context, p principal.Principal, id uuid
 	var out Detail
 	err := m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
 		q := sqlcgen.New(tx)
-		fresh, err := m.identity.LockSession(ctx, tx, p)
+		prepareStart := patch.StartsNow(m.clock.Now())
+		set := startSet{partyIDs: []uuid.UUID{id}}
+		var err error
+		if prepareStart {
+			if err := precheckManagement(ctx, q, id, p.AccountID); err != nil {
+				return err
+			}
+			set, err = loadStartSet(ctx, q, id)
+			if err != nil {
+				return err
+			}
+		}
+		fresh, err := m.identity.LockSessionWithAccounts(ctx, tx, p, set.accounts)
 		if err != nil {
 			return err
 		}
-		now := m.clock.Now()
-		set := startSet{partyIDs: []uuid.UUID{id}}
-		if patch.StartsNow(now) {
-			if err := precheckManagement(ctx, q, id, fresh.AccountID); err != nil {
-				return err
-			}
-			set, err = m.lockStartingCharacters(ctx, tx, q, id)
+		if len(set.characterIDs) > 0 {
+			chars, err := m.identity.LockCharacters(ctx, tx, set.characterIDs)
 			if err != nil {
 				return err
+			}
+			if len(chars) != len(set.characterIDs) {
+				return ErrConcurrentChange
 			}
 		}
 		locked, err := lockPartySet(ctx, q, set.partyIDs, id)
@@ -57,6 +66,7 @@ func (m *Module) UpdateParty(ctx context.Context, p principal.Principal, id uuid
 		if err != nil {
 			return err
 		}
+		now := m.clock.Now()
 		after, err := patch.Apply(before, now)
 		if err != nil {
 			return err
@@ -67,6 +77,10 @@ func (m *Module) UpdateParty(ctx context.Context, p principal.Principal, id uuid
 			}
 		}
 		if before.Timing != after.Timing {
+			// 若等待期間才到達指定的開始時間，必須重新取得轉即時所需的帳號與隊伍鎖。
+			if !prepareStart {
+				return ErrConcurrentChange
+			}
 			if err := m.startParty(ctx, tx, q, id, set, now); err != nil {
 				return err
 			}
@@ -182,42 +196,45 @@ func (m *Module) cancelForSettings(ctx context.Context, tx db.Tx, q *sqlcgen.Que
 }
 
 type startSet struct {
-	characterIDs, partyIDs []uuid.UUID
-	members                []identity.Character
+	actors                           []sqlcgen.ListStartActorsRow
+	accounts, characterIDs, partyIDs []uuid.UUID
+	members                          []uuid.UUID
 }
 
 func loadStartSet(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (startSet, error) {
-	ids, err := q.ListPartyCharacterIDs(ctx, id)
+	actors, err := q.ListStartActors(ctx, id)
 	if err != nil {
 		return startSet{}, err
 	}
-	parties, err := q.ListStartPartyIDs(ctx, sqlcgen.ListStartPartyIDsParams{PartyID: id, CharacterIds: ids})
-	if err != nil {
-		return startSet{}, err
+	set := startSet{actors: actors}
+	for _, actor := range actors {
+		set.accounts = append(set.accounts, actor.AccountID)
+		if actor.IsMember {
+			set.characterIDs = append(set.characterIDs, actor.CharacterID)
+			set.members = append(set.members, actor.AccountID)
+		}
 	}
-	return startSet{characterIDs: ids, partyIDs: parties}, nil
+	set.partyIDs, err = affectedParties(ctx, q, id, set.members, true)
+	return set, err
 }
 
-func (m *Module) lockStartingCharacters(ctx context.Context, tx db.Tx, q *sqlcgen.Queries, id uuid.UUID) (startSet, error) {
-	set, err := loadStartSet(ctx, q, id)
-	if err != nil {
-		return startSet{}, err
-	}
-	set.members, err = m.identity.LockCharacters(ctx, tx, set.characterIDs)
-	if err != nil {
-		return startSet{}, err
-	}
-	return set, nil
-}
-
-// 在隊伍鎖內重讀兩個集合。鎖定以前有人進出或變更其他申請時，不能沿用舊的鎖定範圍。
+// 帳號、角色與隊伍全部鎖定後才決定哪些申請失效。成員、申請人或角色歸屬變動都要重算鎖定範圍。
 func (m *Module) startParty(ctx context.Context, tx db.Tx, q *sqlcgen.Queries, id uuid.UUID, set startSet, now time.Time) error {
 	current, err := loadStartSet(ctx, q, id)
 	if err != nil {
 		return err
 	}
-	if len(set.members) != len(set.characterIDs) || !slices.Equal(current.characterIDs, set.characterIDs) || !slices.Equal(current.partyIDs, set.partyIDs) {
+	if !slices.Equal(current.actors, set.actors) || !slices.Equal(current.partyIDs, set.partyIDs) {
 		return ErrConcurrentChange
+	}
+	occupied, err := q.ListOccupiedElsewhere(ctx, sqlcgen.ListOccupiedElsewhereParams{PartyID: id, AccountIds: set.accounts})
+	if err != nil {
+		return err
+	}
+	for _, accountID := range set.members {
+		if slices.Contains(occupied, accountID) {
+			return ErrActivityConflict
+		}
 	}
 	if err := q.MakePartyMembersExclusive(ctx, id); err != nil {
 		if db.IsUniqueViolation(err, "party_members_exclusive_uq") {
@@ -225,13 +242,13 @@ func (m *Module) startParty(ctx context.Context, tx db.Tx, q *sqlcgen.Queries, i
 		}
 		return err
 	}
-	var notes []messaging.Notification
-	for _, c := range set.members {
-		cancelled, err := cancelOtherApplications(ctx, q, id, c.ID, c.AccountID, set.partyIDs, now)
-		if err != nil {
-			return err
-		}
-		notes = append(notes, cancelled...)
+	notes, err := cancelOtherApplications(ctx, q, id, set.members, set.partyIDs, now)
+	if err != nil {
+		return err
 	}
-	return m.messaging.Notify(ctx, tx, notes)
+	busy, err := cancelConflictingApplications(ctx, q, occupied, []uuid.UUID{id}, now)
+	if err != nil {
+		return err
+	}
+	return m.messaging.Notify(ctx, tx, append(notes, busy...))
 }

@@ -74,7 +74,7 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 | `moderation` | identity、party、guild、messaging | 封禁、強制關團、強制解散公會、廣播 |
 | `messaging` | identity、party、guild | 會員偏好寫入的 session 與帳號身分重驗、聊天權限判斷（目前角色、隊伍成員、公會成員） |
 | `stats` | identity | 會員總數 |
-| `identity` | 不呼叫其他模組（角色職業以外鍵指向 `catalog.job_classes`）；其他模組只透過「帳號生命週期鉤子」回呼 | 合併、訪客過期、訪客清除 |
+| `identity` | 透過 `PartyMerger`、`MergeParticipant` 和帳號生命週期鉤子回呼，角色職業以外鍵指向 `catalog.job_classes` | 會員合併檢查、訪客合併、過期與清除 |
 | 所有模組 | `platform/*`、`kernel` | 技術元件與共用值型別 |
 | `platform` | **不得 import 任何業務模組** | 需要業務能力時（解析 session、在線租約、房間授權），由 platform 定義介面、模組實作、組裝根注入，例如 `principal.Resolver`（identity 實作）、`realtime.PresenceTracker`（stats 實作）、`realtime.RoomAuthorizer`（各模組實作）、`realtime.ClientOpHandler`（messaging 實作 `chat.send`） |
 
@@ -112,7 +112,7 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 7. 其他葉節點表（攻略狀態、通知、聊天、outbox…，一般不需明確上鎖）
 
 **標準手法**：先無鎖讀取找出要鎖的鍵 → 依順序上鎖 → 重新讀取並驗證前提沒變 → 執行。
-例：接受申請時先無鎖讀 application 得到申請角色 C 與「會受影響的隊伍集合」（本隊 + 本隊是即時隊伍時，C 有待審申請的其他即時隊伍）→ 鎖 C（`FOR SHARE`）→ 以單一語句依 id 升序鎖住整個隊伍集合（`FOR UPDATE`）→ 重讀 application 確認仍是 PENDING、集合沒有變大（變大就回 409 讓客戶端重試）。
+接受申請前先無鎖查出申請人與受影響的隊伍。若本隊是即時隊伍，集合包含該帳號所有角色有待審申請的其他即時隊伍。審核人和申請人的帳號依 id 升序一起鎖定，再鎖申請角色（`FOR SHARE`）與整個隊伍集合（`FOR UPDATE`）。重讀時必須仍是同一個申請人、角色和待審申請。集合變大回 409，客戶端稍後重試。詳見 [ADR-DRAFT-19](../adr/ADR-DRAFT-19-account-party-exclusivity.md)。
 
 **修改子表前一定先鎖它的聚合根**，即使只是改另一個隊伍的申請狀態也一樣。
 

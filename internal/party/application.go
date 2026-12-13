@@ -1,5 +1,5 @@
 // 用途：申請加入、審核與取消的寫入用例。接受申請時一次鎖住受影響的隊伍集合（本隊，以及本隊是即時隊伍時
-// 該角色有待審申請的其他即時隊伍），在同一交易內建立成員、重算狀態、取消失效的申請並登記通知與事件。
+// 該帳號有待審申請的其他即時隊伍），在同一交易內建立成員、重算狀態、取消失效的申請並登記通知與事件。
 
 package party
 
@@ -25,9 +25,10 @@ import (
 
 // 申請狀態。
 const (
-	applicationPending  = "PENDING"
-	applicationAccepted = "ACCEPTED"
-	applicationRejected = "REJECTED"
+	applicationPending   = "PENDING"
+	applicationAccepted  = "ACCEPTED"
+	applicationRejected  = "REJECTED"
+	applicationCancelled = "CANCELLED"
 )
 
 // 申請被取消的原因（寫入 party_applications.cancel_reason）。
@@ -96,7 +97,7 @@ func (m *Module) admit(ctx context.Context, p principal.Principal, in ApplyInput
 		return Application{}, ErrJoinMethodInvalid
 	}
 	autoAccept := !pre.RequiresApproval
-	affected, err := m.affectedParties(ctx, sqlcgen.New(m.pool), in.PartyID, in.CharacterID, autoAccept && policy.Exclusive())
+	affected, err := affectedParties(ctx, sqlcgen.New(m.pool), in.PartyID, []uuid.UUID{p.AccountID}, autoAccept && policy.Exclusive())
 	if err != nil {
 		return Application{}, err
 	}
@@ -171,7 +172,10 @@ func (m *Module) admit(ctx context.Context, p principal.Principal, in ApplyInput
 			return ErrAlreadyMember
 		}
 		if autoAccept && policy.Exclusive() {
-			if err := m.ensureAffectedUnchanged(ctx, q, affected, in.PartyID, in.CharacterID); err != nil {
+			if err := ensureAffectedUnchanged(ctx, q, affected, in.PartyID, fresh.AccountID); err != nil {
+				return err
+			}
+			if err := checkActivity(ctx, q, in.PartyID, fresh.AccountID); err != nil {
 				return err
 			}
 		}
@@ -215,6 +219,11 @@ func (m *Module) admit(ctx context.Context, p principal.Principal, in ApplyInput
 			}
 			out.Status, out.DecidedAt = applicationAccepted, &now
 			return nil
+		}
+		if policy.Exclusive() {
+			if cancelled, err := m.cancelIfOccupied(ctx, tx, &out, fresh.AccountID, now); err != nil || cancelled {
+				return err
+			}
 		}
 		return m.announceApplication(ctx, tx, q, locked.ID, appID, char.ID, fresh.AccountID, now)
 	})
@@ -327,7 +336,7 @@ func (m *Module) ReviewApplication(ctx context.Context, p principal.Principal, i
 		return Application{}, apperr.ErrForbidden
 	}
 	accept := in.Action == domain.ReviewAccept
-	affected, err := m.affectedParties(ctx, q, in.PartyID, app.CharacterID, accept && policy.Exclusive())
+	affected, err := affectedParties(ctx, q, in.PartyID, []uuid.UUID{app.AccountID}, accept && policy.Exclusive())
 	if err != nil {
 		return Application{}, err
 	}
@@ -340,11 +349,16 @@ func (m *Module) ReviewApplication(ctx context.Context, p principal.Principal, i
 	err = m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
 		out = Application{}
 		q := sqlcgen.New(tx)
-		fresh, err := m.identity.LockSession(ctx, tx, p)
+		var related []uuid.UUID
+		if accept {
+			related = []uuid.UUID{app.AccountID}
+		}
+		fresh, err := m.identity.LockSessionWithAccounts(ctx, tx, p, related)
 		if err != nil {
 			return err
 		}
-		applicant, err := m.identity.LockCharacterShared(ctx, tx, app.CharacterID)
+		// 登入合併可能已移除訪客角色。鎖住隊伍並重驗權限後，依最新申請狀態回應。
+		applicants, err := m.identity.LockCharacters(ctx, tx, []uuid.UUID{app.CharacterID})
 		if err != nil {
 			return err
 		}
@@ -363,11 +377,21 @@ func (m *Module) ReviewApplication(ctx context.Context, p principal.Principal, i
 			return apperr.ErrForbidden
 		}
 		cur, err := q.GetApplication(ctx, sqlcgen.GetApplicationParams{PartyID: in.PartyID, ID: in.ApplicationID})
+		if db.IsNoRows(err) {
+			return ErrApplicationNotFound
+		}
 		if err != nil {
 			return fmt.Errorf("party.ReviewApplication: 重讀申請失敗: %w", err)
 		}
 		if cur.Status != applicationPending {
 			return ErrApplicationNotPending
+		}
+		if len(applicants) != 1 {
+			return ErrConcurrentChange
+		}
+		applicant := applicants[0]
+		if cur.CharacterID != applicant.ID || cur.AccountID != app.AccountID || applicant.AccountID != app.AccountID {
+			return ErrConcurrentChange
 		}
 		var decidedBy *uuid.UUID
 		if fresh.CharacterID != uuid.Nil {
@@ -389,7 +413,10 @@ func (m *Module) ReviewApplication(ctx context.Context, p principal.Principal, i
 			return ErrApplicantUnavailable
 		}
 		if policy.Exclusive() {
-			if err := m.ensureAffectedUnchanged(ctx, q, affected, in.PartyID, cur.CharacterID); err != nil {
+			if err := ensureAffectedUnchanged(ctx, q, affected, in.PartyID, cur.AccountID); err != nil {
+				return err
+			}
+			if cancelled, err := m.cancelIfOccupied(ctx, tx, &out, cur.AccountID, now); err != nil || cancelled {
 				return err
 			}
 		}
@@ -557,7 +584,7 @@ func (m *Module) acceptApplication(ctx context.Context, tx db.Tx, r acceptReques
 
 	var notes []messaging.Notification
 	if r.policy.Exclusive() {
-		notes, err = cancelOtherApplications(ctx, q, r.party.ID, r.applicant.CharacterID, r.applicant.AccountID, r.affected, now)
+		notes, err = cancelOtherApplications(ctx, q, r.party.ID, []uuid.UUID{r.applicant.AccountID}, r.affected, now)
 		if err != nil {
 			return err
 		}
@@ -688,11 +715,11 @@ func lockPartySet(ctx context.Context, q *sqlcgen.Queries, ids []uuid.UUID, main
 	return lockedParty{}, ErrNotFound
 }
 
-// affectedParties 回傳要一起鎖定的隊伍集合：本隊，以及需要時該角色有待審申請的其他即時隊伍，依 id 升序。
-func (m *Module) affectedParties(ctx context.Context, q *sqlcgen.Queries, partyID, characterID uuid.UUID, includeOthers bool) ([]uuid.UUID, error) {
+// affectedParties 回傳要一起鎖定的本隊與帳號有待審申請的其他即時隊伍，依 id 升序。
+func affectedParties(ctx context.Context, q *sqlcgen.Queries, partyID uuid.UUID, accountIDs []uuid.UUID, includeOthers bool) ([]uuid.UUID, error) {
 	ids := []uuid.UUID{partyID}
 	if includeOthers {
-		others, err := q.ListOtherPendingImmediateParties(ctx, sqlcgen.ListOtherPendingImmediatePartiesParams{CharacterID: characterID, PartyID: partyID})
+		others, err := q.ListOtherPendingImmediateParties(ctx, sqlcgen.ListOtherPendingImmediatePartiesParams{AccountIds: accountIDs, PartyID: partyID})
 		if err != nil {
 			return nil, fmt.Errorf("party: 查詢其他待審申請失敗: %w", err)
 		}
@@ -703,8 +730,8 @@ func (m *Module) affectedParties(ctx context.Context, q *sqlcgen.Queries, partyI
 }
 
 // ensureAffectedUnchanged 在鎖定後重查受影響的集合；集合變大代表有申請在上鎖前才建立，回 409 讓客戶端重試。
-func (m *Module) ensureAffectedUnchanged(ctx context.Context, q *sqlcgen.Queries, affected []uuid.UUID, partyID, characterID uuid.UUID) error {
-	now, err := m.affectedParties(ctx, q, partyID, characterID, true)
+func ensureAffectedUnchanged(ctx context.Context, q *sqlcgen.Queries, affected []uuid.UUID, partyID, accountID uuid.UUID) error {
+	now, err := affectedParties(ctx, q, partyID, []uuid.UUID{accountID}, true)
 	if err != nil {
 		return err
 	}

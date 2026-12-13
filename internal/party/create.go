@@ -101,12 +101,38 @@ func (m *Module) CreateParty(ctx context.Context, p principal.Principal, in Crea
 		if fresh.IsGuest() && !agg.Policy().GuestsMayParticipate() {
 			return ErrGuestNotAllowed
 		}
+		if agg.Policy().Exclusive() {
+			if err := m.reserveLeaderActivity(ctx, tx, partyID, fresh.AccountID); err != nil {
+				return err
+			}
+		}
 		return m.insertNewParty(ctx, tx, snap, agg.Policy(), ciphertext)
 	})
 	if err != nil {
 		return Detail{}, err
 	}
 	return m.GetParty(ctx, p, partyID)
+}
+
+// 新隊伍尚未寫入，不用鎖自己的列。帳號鎖會讓同帳號的新申請等建隊交易結束。
+func (m *Module) reserveLeaderActivity(ctx context.Context, tx db.Tx, partyID, accountID uuid.UUID) error {
+	q := sqlcgen.New(tx)
+	if err := checkActivity(ctx, q, partyID, accountID); err != nil {
+		return err
+	}
+	accounts := []uuid.UUID{accountID}
+	ids, err := q.ListOtherPendingImmediateParties(ctx, sqlcgen.ListOtherPendingImmediatePartiesParams{AccountIds: accounts, PartyID: partyID})
+	if err != nil || len(ids) == 0 {
+		return err
+	}
+	if _, err := q.LockParties(ctx, ids); err != nil {
+		return err
+	}
+	notes, err := cancelConflictingApplications(ctx, q, accounts, ids, m.clock.Now())
+	if err != nil {
+		return err
+	}
+	return m.messaging.Notify(ctx, tx, notes)
 }
 
 // insertNewParty 寫入隊伍、席位、隊長成員，並在同一交易內登記公開列表失效事件。

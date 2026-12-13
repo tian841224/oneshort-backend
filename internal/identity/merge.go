@@ -1,5 +1,5 @@
 // 用途：確認會員對會員帳號合併的寫入用例 ConfirmAccountMerge（POST /me/account-merges）：
-// 驗證並一次性消費 merge_intents 憑證，在單一交易內鎖定雙方帳號與角色、重驗封禁狀態、
+// 驗證並一次性消費 merge_intents 憑證，在單一交易內鎖定雙方帳號與角色、重驗封禁及其他阻擋項目、
 // 搬移角色與 Discord 綁定、標記來源帳號已合併並撤銷來源帳號 session，同時為目前裝置換發新 session。
 
 package identity
@@ -206,6 +206,16 @@ func (m *Module) ConfirmAccountMerge(ctx context.Context, p principal.Principal,
 			return ErrDiscordAlreadyLinked
 		} else if !db.IsNoRows(err) {
 			return fmt.Errorf("identity.ConfirmAccountMerge: 檢查目標帳號登入身分失敗: %w", err)
+		}
+
+		blockers, err := m.partyMerger.ListMergeBlockers(ctx, tx, sourceAcc.ID, targetAcc.ID)
+		if err != nil {
+			return fmt.Errorf("identity.ConfirmAccountMerge: 查詢合併阻擋項目失敗: %w", err)
+		}
+		if len(blockers) != 0 {
+			// 保留兩個帳號的角色與登入狀態，只提交一次性憑證的消耗。
+			bizErr = ErrMergeBlocked
+			return nil
 		}
 
 		var targetActiveCurrent *sqlcgen.IdentityCharacter

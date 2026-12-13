@@ -220,7 +220,7 @@ worker（leader）的 outbox 派送者：
 | `MergeGuest(ctx, tx, identity.GuestMergeInput)` | identity 登入交易 | 搬移通知收件帳號、所有通知的觸發角色及大廳聊天發送者；收養時只搬帳號；保留識別碼、本文、時間與已讀狀態，不重套偏好或發布事件 |
 | `DeletePartyChat(ctx, tx, partyID)` | party | 隊伍關閉時刪除隊伍聊天 |
 
-messaging 實作 `identity.MergeParticipant`，由組裝根在兩個模組建立後以 `identity.Wire(messaging)` 註冊。快速登入及 Discord 登入均在刪除來源帳號前沿用登入交易呼叫；任一搬移或提交失敗會回滾全部變更，保留訪客帳號與 session。登入／合併後由前端重讀通知與歷史，既有 outbox payload 保持事件發生當下的資料。
+messaging 實作 `identity.MergeParticipant`，由組裝根在模組建立後以 `identity.Wire(party, messaging)` 設定會員合併檢查與訪客資料搬移。快速登入及 Discord 登入均在刪除來源帳號前沿用登入交易呼叫；任一搬移或提交失敗會回滾全部變更，保留訪客帳號與 session。登入／合併後由前端重讀通知與歷史，既有 outbox payload 保持事件發生當下的資料。
 
 messaging 另向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.ClientOpHandler`，定義在 platform、由 messaging 實作）。隊伍與公會聊天的權限於對應模組實作時呼叫 `party.GetMemberCapabilities` 與 `guild.GetMemberRole`。
 
@@ -317,6 +317,8 @@ messaging 另向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.Clie
 隊伍設定、席位、離隊與踢人送 `party.updated {party_id, revision}` 到隊伍房間。真實角色離開另送 `party.member_left {party_id, revision}`，同帳號一次離開多個角色只送一次。隊長收到一筆 `party.member_left` 通知（含 `character_ids` 和 `reason`，本人離隊不送），被踢者另收到 `party.member_kicked`。帳號最後一個角色離開才撤銷隊伍與聊天房間。額滿、重開空位的 `party.status_changed` 和設定、席位變動都不留存個人通知。
 
 整隊編輯移出玩家時，沿用上述離隊事件與隊長通知。被移出者收到不可關閉的個人通知 `party.member_removed`，`data` 包含 `party_id`、該帳號被移出的 `character_ids` 與 `reason="REMOVED_BY_EDIT"`，操作者為隊長角色。同帳號一次只收到一筆，即使仍有其他角色在隊也會通知。隊長移除自己的分身不通知自己。換格與手動佔位的變動都不送離隊事件或個人通知。個人通知沿用 `notification.created` 推播。
+
+訪客登入原帳號而發生跨隊衝突時，登入後的會員必收一次 `party.member_removed`，帶 `party_id`、原訪客的 `character_ids` 與 `reason="MERGE_CONFLICT"`，不帶操作者。原隊長仍在隊時依偏好收到 `party.member_left`。若退出的是訪客隊長，接任者只透過隊伍更新得知，不另發通知。沒有人能接任時，隊伍房間收到 `party.closed {party_id, revision, close_reason:"EMPTY"}`，取消待審申請並通知申請人 `reason="PARTY_CLOSED"`，撤銷訪客與看房者的相關訂閱。見 C72。
 
 #### 5.2 公會
 

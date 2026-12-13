@@ -18,13 +18,23 @@ SELECT EXISTS (
 );
 
 -- name: ListOtherPendingImmediateParties :many
--- 這個角色有待審申請的其他即時隊伍（一般與快速都算，預約隊伍不算）。
+-- 帳號所有角色有待審申請的其他即時隊伍，含停用角色。
 SELECT DISTINCT a.party_id
 FROM party.party_applications AS a
+JOIN identity.character_profiles_v AS c ON c.id = a.character_id
 JOIN party.parties AS p ON p.id = a.party_id
-WHERE a.character_id = sqlc.arg(character_id) AND a.status = 'PENDING'
+WHERE c.account_id = ANY(sqlc.arg(account_ids)::uuid[]) AND a.status = 'PENDING'
   AND a.party_id <> sqlc.arg(party_id) AND p.timing = 'IMMEDIATE'
 ORDER BY a.party_id;
+
+-- name: ListOccupiedElsewhere :many
+-- 持有帳號鎖後才檢查。排除本隊以允許同帳號多個角色一起入隊。
+SELECT DISTINCT c.account_id
+FROM identity.character_profiles_v AS c
+JOIN party.party_members AS m ON m.character_id = c.id
+WHERE c.account_id = ANY(sqlc.arg(account_ids)::uuid[])
+  AND m.party_id <> sqlc.arg(party_id) AND m.left_at IS NULL AND m.exclusive
+ORDER BY c.account_id;
 
 -- name: LockParties :many
 -- 以單一語句依 id 升序鎖住隊伍集合，鎖順序固定才不會死鎖。
@@ -103,11 +113,20 @@ SET status = 'CANCELLED', cancel_reason = sqlc.arg(cancel_reason), decided_at = 
 WHERE party_id = sqlc.arg(party_id) AND id = sqlc.arg(id) AND status = 'PENDING';
 
 -- name: CancelPendingElsewhere :many
--- 角色被接受進即時隊伍後，取消它在其他即時隊伍的待審申請。
-UPDATE party.party_applications
-SET status = 'CANCELLED', cancel_reason = 'ACCEPTED_ELSEWHERE', decided_at = sqlc.arg(decided_at)
-WHERE character_id = sqlc.arg(character_id) AND status = 'PENDING' AND party_id = ANY(sqlc.arg(party_ids)::uuid[])
-RETURNING id, party_id;
+-- 僅傳入已鎖定、與帳號目前佔用的即時隊伍衝突的申請所在隊伍。
+WITH cancelled AS (
+    UPDATE party.party_applications AS a
+    SET status = 'CANCELLED', cancel_reason = 'ACCEPTED_ELSEWHERE', decided_at = sqlc.arg(decided_at)
+    WHERE a.status = 'PENDING' AND a.party_id = ANY(sqlc.arg(party_ids)::uuid[])
+      AND a.character_id IN (
+          SELECT c.id FROM identity.character_profiles_v AS c
+          WHERE c.account_id = ANY(sqlc.arg(account_ids)::uuid[])
+      )
+    RETURNING a.id, a.party_id, a.character_id
+)
+SELECT x.id, x.party_id, c.account_id
+FROM cancelled AS x JOIN identity.character_profiles_v AS c ON c.id = x.character_id
+ORDER BY x.party_id, x.id;
 
 -- name: RepointApplication :exec
 UPDATE party.party_applications

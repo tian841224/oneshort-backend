@@ -30,7 +30,7 @@ covers:
 | 是否允許訪客參與 | `scope=PUBLIC && timing=IMMEDIATE` |
 | 訪客能否建立 | 同上，且 `guild_id` 為空 |
 | 席位可否設職業／等級／必填條件 | `kind=STANDARD` |
-| 加入是否佔用活動排他 | `timing=IMMEDIATE`：一般與快速隊伍都算，同一角色同時只能在一個即時隊伍（已確認 Q11）。預約隊伍一律不佔用、也不受限制 |
+| 加入是否佔用活動排他 | `timing=IMMEDIATE`：一般與快速隊伍都算，同帳號只能佔用一支即時隊伍，同隊可多角色（C71）。預約隊伍一律不佔用、也不受限制 |
 | 是否有 visitor（進入房間但未入隊） | `kind=QUICK` |
 | 被踢次數上限 | 所有種類：同一帳號在同一隊被踢滿 3 次後，不能再申請或加入這一隊；QUICK 也不能再進房（已確認 Q13）。這條規則不因種類而異，列在這裡是為了集中管理 |
 | 入隊方式 | `kind=QUICK`：直接加入（`POST /parties/{id}/members`，依密碼／審核設定；需審核時走申請）。`kind=STANDARD`：一律走申請（`POST /parties/{id}/applications`），`requires_approval=false` 時同一交易內自動接受；對 STANDARD 呼叫直接加入回 409 `PARTY_JOIN_METHOD_INVALID` |
@@ -89,7 +89,7 @@ covers:
 |---|---|---|
 | 席位佔用唯一 | `EXCLUDE (slot_id WITH =) WHERE (left_at IS NULL) DEFERRABLE INITIALLY DEFERRED` | 一格一人；可延遲到 commit，整包編輯的換格／交換不需要暫存順序 |
 | 同隊角色唯一 | `UNIQUE(party_id, character_id) WHERE left_at IS NULL AND character_id IS NOT NULL` | 同一角色不能佔兩格 |
-| **活動排他** | `UNIQUE(character_id) WHERE left_at IS NULL AND exclusive` | 一個角色同時只能在一個即時隊伍（一般或快速）；違反時回 409 `PARTY_ACTIVITY_CONFLICT` |
+| **活動排他** | `UNIQUE(character_id) WHERE left_at IS NULL AND exclusive` | 這個索引限制單一角色。跨角色另以帳號鎖及成員查詢保證同隊，見 [ADR-DRAFT-19](../adr/ADR-DRAFT-19-account-party-exclusivity.md) |
 | 每隊一位隊長 | `UNIQUE(party_id) WHERE role='LEADER' AND left_at IS NULL` | |
 | 公開列表 | 公開列表與我的隊伍是兩個查詢（`ListPublicParties`、`ListMyParties`），公開列表的條件固定才能使用部分索引（generic plan 也確認會用到）；部分索引 `(created_at DESC, id DESC) WHERE scope = 'PUBLIC' AND status IN ('RECRUITING', 'ACTIVE')`（3.2，`parties_public_list_idx`） | 列表固定依 `(created_at, id)` keyset 分頁；原訂 `(scope, status, timing, type, created_at DESC)` 在 `status` 取兩個值時無法依 `created_at` 排序，改用部分索引。公會列表的 `(guild_id, status)` 隨 5.2 加入 |
 | 閒置掃描 | `(status, last_activity_at) WHERE status IN ('RECRUITING','ACTIVE','HIDDEN')` | worker；隨 3.8 的掃描查詢加入 |
@@ -125,8 +125,8 @@ covers:
 - 隊伍關閉時，所有仍在的成員一起寫入 `left_at` 與 `leave_reason=PARTY_CLOSED`，排他自動解除；待審申請改為 CANCELLED。
 - **`active_until`**（已確認 Q10）：建立時 = 開始時間（即時隊伍 = 建立時間）+ 24 小時，可用 PATCH 調整。只用於列表的「進行中／即將開始」篩選，**不會**因到期而關閉隊伍。
 - **`timing` 只能從預約改成即時**（已確認 Q23）：PATCH 把 `scheduled_at` 改成「現在」或清空時，隊伍變成即時隊伍，開始時間 = 修改當下。即時改預約一律拒絕（要改就另建預約隊伍）。
-  - 變成即時後，所有現任成員開始佔用活動排他（`exclusive=true`）。任一成員已在其他即時隊伍時，整次修改回 409 `PARTY_ACTIVITY_CONFLICT`，隊伍不變。
-  - 成功時，比照「被接受進即時隊伍」：取消這些成員在其他即時隊伍的待審申請並通知。
+  - 變成即時後，所有現任成員開始佔用活動排他（`exclusive=true`）。任一成員的帳號已有角色在其他即時隊伍時，整次修改回 409 `PARTY_ACTIVITY_CONFLICT`，隊伍不變。
+  - 成功時，比照「被接受進即時隊伍」：取消這些帳號所有角色在其他即時隊伍的待審申請並通知。本隊待審者中，已佔用其他即時隊伍的帳號也會被自動取消申請。
   - 公開隊伍變成即時後，依 §1.1 推導開放訪客參與；閒置計時從修改當下開始。
 - **閒置計時**（已確認 Q9）：
   - 最後活動時間 = max(`last_activity_at`, 該隊最後一則聊天的時間)。
@@ -154,7 +154,7 @@ covers:
 
 ### 3.2 離隊與關閉原因對照：事件與收件者
 
-通知類型與偏好見 [design/05 §3](05-realtime-notification-chat.md#3-通知)。離隊與關閉的同一交易都要寫 `parties.changed`（PUBLIC 送 `parties:public`、GUILD 送 `guild:{id}`），並在帳號最後一個角色離隊時撤銷該帳號的 `party:{id}`、`party:{id}:chat` 訂閱。以下只列各原因特有的事件與通知；標「待確認」的格子是文件尚未定義的行為，實作該用例前先問使用者。
+通知類型與偏好見 [design/05 §3](05-realtime-notification-chat.md#3-通知)。離隊與關閉使列表變更時，在同一交易寫入 `parties.changed`（PUBLIC 送 `parties:public`、GUILD 送 `guild:{id}`）。已隱藏的隊伍不發布公開列表更新。帳號最後一個角色離隊時撤銷該帳號的 `party:{id}`、`party:{id}:chat` 訂閱。以下只列各原因特有的事件與通知；標「待確認」的格子是文件尚未定義的行為，實作該用例前先問使用者。
 
 **`leave_reason`**
 
@@ -165,7 +165,7 @@ covers:
 | `GUEST_EXPIRED` | `party.member_left`（隊伍房間） | 隊長：`party.member_left`（訪客本人沒有通知） | 訪客隊長走 `LEADER_EXPIRED` 關閉，不走這裡 |
 | `GUILD_LEFT` | `party.member_left`（隊伍房間） | 隊長：`party.member_left`；移出者：公會模組送 `guild.member_left`，party 不另送 | 隊長被移出時由席位順序最前者接任；接任的事件與通知待確認 |
 | `PARTY_CLOSED` | 不送 `party.member_left`，只送 `party.closed` | 見下表 | 所有仍在的成員同交易寫入 |
-| `MERGE_CONFLICT` | `party.member_left`（隊伍房間） | 隊長：`party.member_left`；被移出的使用者：待確認 | 結果也經登入回應的警告回報（附錄 §11） |
+| `MERGE_CONFLICT` | `party.member_left`（隊伍房間） | 原隊長仍在隊時依偏好收到 `party.member_left`，登入會員必收一次 `party.member_removed` | `guest_merge.skipped` 同時回報 `ACTIVITY_CONFLICT`，不計入踢人次數。接任者只收到隊伍更新，無人接任就以 `EMPTY` 關閉（C72） |
 | `REMOVED_BY_EDIT` | `party.member_left`（隊伍房間） | 隊長依偏好收到 `party.member_left`，被移出玩家必收 `party.member_removed` | 同帳號合併一次。隊長移出自己的分身不通知自己，手動佔位不送離隊事件與通知，不計入被踢次數 |
 
 **`close_reason`**（皆送 `party.closed`，`data.close_reason` 帶原因；同交易取消待審申請並對申請人送 `party.application_auto_cancelled`）
@@ -195,23 +195,23 @@ covers:
 
 | 用例 | 交易內步驟摘要 |
 |---|---|
-| `CreateParty` | 交易外：`domain.New` 驗證輸入並建聚合、檢查 catalog 參照（目標、職業）、加密密碼 → 交易內：`identity.LockOwnedCharacter`（隊長角色）→ 用最新身分授權（訪客只能建公開即時隊伍）→ 存隊伍、席位、隊長成員 → outbox（`parties.changed`）。GUILD 的 `guild.LockMemberRole` 隨 5.x 加入 |
-| `UpdateParty`（PATCH） | （GUILD 時 `guild.LockMemberRole`）→ 鎖隊伍 → 授權 → domain 套用部分欄位（時間窗口規則同附錄）→ 存。**預約改即時**時，先無鎖讀出現任成員與他們在其他即時隊伍的 PENDING → `identity.LockCharacters` →（GUILD 時 `guild.LockMemberRole`，必須在角色之後）→ 單一語句依 id 升序鎖住本隊與那些即時隊伍 → 重讀確認成員與集合不變（變了回 409 `PARTY_CONCURRENT_CHANGE`）→ 設 `exclusive` → 取消其他即時隊伍的 PENDING（規則見 §3） |
+| `CreateParty` | 交易外：`domain.New` 驗證輸入並建聚合、檢查 catalog 參照（目標、職業）、加密密碼 → 交易內：`identity.LockOwnedCharacter`（隊長角色）→ 用最新身分授權（訪客只能建公開即時隊伍）→ 即時隊伍先檢查帳號佔用，鎖住其他即時隊伍並取消本帳號的待審申請 → 存隊伍、席位、隊長成員 → outbox（`parties.changed`）。GUILD 的 `guild.LockMemberRole` 隨 5.x 加入 |
+| `UpdateParty`（PATCH） | （GUILD 時 `guild.LockMemberRole`）→ 鎖隊伍 → 授權 → domain 套用部分欄位（時間窗口規則同附錄）→ 存。**預約改即時**時，先無鎖確認管理資格、讀取本隊成員與待審者和成員帳號在其他即時隊伍的 PENDING → `identity.LockSessionWithAccounts` 鎖住所有相關帳號 → `identity.LockCharacters` 鎖住在隊角色 →（GUILD 時 `guild.LockMemberRole`，必須在角色之後）→ 單一語句依 id 升序鎖住本隊與那些即時隊伍 → 重讀確認角色與帳號歸屬、待審人和隊伍集合不變（變了回 409 `PARTY_CONCURRENT_CHANGE`）→ 設 `exclusive` → 取消其他即時隊伍的 PENDING（規則見 §3） |
 | `ReplaceParty`（PUT，編輯隊伍） | 重驗 session、預查管理權 → 讀取在隊角色 ID，依序透過 `identity.LockCharacters` 鎖定 → 鎖隊伍並重驗管理權 → 比對版本與原名單 → domain 規劃席位、成員、手動佔位與離隊 → 寫入並依最終空位重判待審申請 → 刪格、更新版本、通知。詳見本文 §13 |
 | `CloseParty` | 鎖 → 授權 → domain 關閉 → 存 → `messaging.DeletePartyChat` → 通知 |
 | `JoinParty`（只限 QUICK：OPEN／PASSWORD 直接加入；STANDARD 一律走 `Apply`） | `identity.LockOwnedCharacter` → 依 id 鎖定受影響隊伍 → 驗被踢次數上限、密碼、排他、席位相容 → 指派席位 → 存 |
 | `EnterQuickParty`（visitor） | `identity.LockOwnedCharacter` → 鎖隊伍 → 檢查被踢次數上限 → 依同帳號在本房的驗證決定是否驗密碼 → 寫入看房紀錄（§14） |
 | `LeaveParty` | 鎖帳號、角色和隊伍 → 隊長不能離隊（409，要結束請解散）→ QUICK 恢復看房資格並結束成員資格（§14）→ 存 |
 | `KickMember` | 鎖 → 授權（不能踢隊長）→ 結束成員或結束手動佔位 → 存 |
-| `Apply` | 交易外：無鎖讀隊伍、驗入隊方式、免審核且即時時算出受影響隊伍集合、有密碼時先扣限流額度 → 交易內：`identity.LockOwnedCharacter`（申請角色）→ 單一語句依 id 升序鎖住隊伍集合 → 重驗隊伍設定未變與資格（訪客、`allow_unlinked`） → 比對密碼 → 驗未在隊、至少一個相容空位 → 建 PENDING（排他不在申請時檢查，接受時才檢查；申請與接受都檢查帳號的被踢次數）；免審核時在同一交易內接著執行下列 accept 步驟 |
-| `ReviewApplication` | 無鎖讀申請，算出受影響隊伍集合（本隊；本隊是即時隊伍時，再加上該角色有 PENDING 的其他即時隊伍，一般與快速都算，預約隊伍不算；已確認 Q11）→ `identity.LockSession`（審核者）→ `identity.LockCharacterShared`（申請角色，共享鎖）→（GUILD 時 `guild.LockMemberRole`：審核者與申請人，accept 時申請人必須仍是成員）→ 單一語句依 id 升序鎖住整個集合 → 重讀確認 PENDING 且集合未變（變大回 409 `PARTY_CONCURRENT_CHANGE`）→ accept：選最佳席位（規則同附錄）、建成員、取消其他隊伍的 PENDING、重新安排指向同一格的其他 PENDING；reject：改 REJECTED |
-| `CancelApplication` | `identity.LockSession` → 鎖申請角色與隊伍 → 驗申請屬於本隊且是申請人本人 → CANCELLED（`APPLICANT`），QUICK 回到看房狀態 |
+| `Apply` | 交易外：無鎖讀隊伍、驗入隊方式、免審核且即時時算出受影響隊伍集合、有密碼時先扣限流額度 → 交易內：`identity.LockOwnedCharacter`（申請角色）→ 單一語句依 id 升序鎖住隊伍集合 → 重驗隊伍設定未變與資格（訪客、`allow_unlinked`） → 比對密碼 → 驗未在隊、至少一個相容空位 → 建 PENDING（即時隊伍的審核制申請如有帳號佔用衝突，直接改為 CANCELLED。申請與接受都檢查帳號的被踢次數）；免審核時在同一交易內接著執行下列 accept 步驟 |
+| `ReviewApplication` | 無鎖讀申請，算出受影響隊伍集合（本隊；接受進即時隊伍時，加上申請人帳號有 PENDING 的其他即時隊伍）→ `identity.LockSessionWithAccounts`（接受時鎖審核者與申請人，拒絕只鎖審核者）→ `identity.LockCharacters`（共享鎖定申請角色，舊訪客角色已移除時仍繼續重讀申請）→（GUILD 時 `guild.LockMemberRole`：審核者與申請人，accept 時申請人必須仍是成員）→ 單一語句依 id 升序鎖住整個集合 → 重驗管理權 → 重讀確認申請人與角色歸屬、PENDING 及隊伍集合（變大回 409 `PARTY_CONCURRENT_CHANGE`）→ accept：檢查帳號活動衝突，否則選最佳席位（規則同附錄）、建成員、取消其他隊伍的 PENDING、重新安排指向同一格的其他 PENDING；reject：改 REJECTED |
+| `CancelApplication` | `identity.LockSession` → `identity.LockCharacterShared` 鎖申請角色 → 鎖隊伍 → 驗申請屬於本隊且是申請人本人 → CANCELLED（`APPLICANT`），QUICK 回到看房狀態 |
 | `AddSlot`／`UpdateSlot`／`DeleteSlot` | 放入本人角色時先鎖定帳號、角色與受影響的隊伍集合，其他情況鎖定帳號與本隊 → 授權 → 驗證席位條件與佔用 → 存 → 重判待審申請 |
 | `ConfirmLiveness` | 鎖 → 授權 → 清 `idle_stage`、恢復 IDLE 隱藏、更新 `last_activity_at` |
 | `VerifyPassword` | 鎖隊伍 → 比對 → 成功時 upsert `party_password_grants`（只授予檢視詳情，見 §9）；失敗計入 `party_password` 限流 |
 | 查詢：`ListParties`、`GetParty`、`ListApplications`、`ListMyApplications`、`ListMyHistory`、`RecentActivity` | 直接查 store 的讀取查詢（不經 domain），JOIN `character_profiles_v` 與 catalog view |
 
-**踢人、離隊、關閉時**：不再需要「先讀 Redis 再刪」或手動釋放活動鎖——結束成員資格（寫 `left_at`）就自動解除排他。
+**踢人、離隊、關閉時**：不再需要「先讀 Redis 再刪」或手動釋放活動鎖——結束成員資格時寫 `left_at`。帳號在本隊的最後一個角色離開後才解除該帳號的佔用。
 
 ## 5. 對其他模組的公開介面（`internal/party` 根套件）
 
@@ -224,11 +224,13 @@ covers:
 | `CountActiveParties(ctx, q)` | moderation | 儀表板：RECRUITING＋ACTIVE 數量 |
 | `ListGuildBossAssignments(ctx, q, guildID, cycle)` | guild | 配對時排除已指派的角色 |
 | `ListAccountGuildSchedule(ctx, q, accountID, guildID, from, to)` | guild | 公會行事曆：該帳號角色已指派的 BOSS 公會隊伍 |
+| `MergeGuest(ctx, tx, identity.GuestMergeInput)` | identity | 登入交易內鎖住即時隊伍，重讀會員與訪客的佔用，處理衝突與失效申請，在 `Result.Skipped` 登記衝突 |
+| `ListMergeBlockers(ctx, q, sourceID, targetID)` | identity | 雙方帳號與角色已鎖定，依目前成員資格和待審申請回報會員合併阻擋原因，不包含房間或角色資訊 |
 | `GetMemberCapabilities(ctx, q, partyID, principal)` | messaging、guide、realtime 房間授權 | 回傳 `{IsMember, IsManager, IsVisitor, HasPendingApplication}` |
 | `Rooms()` | app、realtime | 提供 `party` 前綴的 `RoomAuthorizer`。狀態訂閱使用 `GetMemberCapabilities` 的即時資格，詳見 §14 |
 | `ListForAdmin(ctx, q, filter)` | moderation | 管理後台列表（不過濾狀態） |
 
-party 的 `identity.MergeParticipant` 與 `identity.GuestLifecycleHook` 隨 3.9 實作（見 [02 §5](02-identity-and-session.md#5-訪客生命週期)）。
+party 透過 `identity.PartyMerger` 參與會員及訪客合併。3.6a 處理跨隊衝突與收養，其他訪客資格搬移與 `identity.GuestLifecycleHook` 隨 3.9 實作（見 [02 §5](02-identity-and-session.md#5-訪客生命週期)）。
 
 ## 6. 列表與詳情
 
@@ -293,7 +295,7 @@ party 的 `identity.MergeParticipant` 與 `identity.GuestLifecycleHook` 隨 3.9 
 
 | 項目 | 決定 |
 |---|---|
-| 排他衝突 | 活動排他在接受時才檢查。審核制：接受時申請角色已在另一個即時隊伍 → 409 `PARTY_ACTIVITY_CONFLICT`，整次不變，申請維持 `PENDING`，隊長仍可拒絕。免審核（申請當下自動接受）：整筆失敗，不建立申請 |
+| 排他衝突 | 同帳號已在另一支即時隊伍時，審核制申請回 201，`status=CANCELLED`、`decided_at` 有值，通知本人，不通知隊長或延長活動時間。接受舊的衝突待審申請時回 200 與取消結果。已取消才送出審核則回 409 `PARTY_APPLICATION_NOT_PENDING`。免審核回 409 `PARTY_ACTIVITY_CONFLICT`，整筆失敗，不建立申請。見 C71 |
 | 接受後重新判斷 | 接受後對本隊**所有**其他待審申請重新判斷：沒有任何相容空位的取消（`NO_COMPATIBLE_SLOT`，通知申請人）；偏好席位剛被佔走的改指向最適合的剩餘空位；沒有指定偏好的申請只在失去全部相容空位時才取消。接受時申請人自己找不到相容空位 → 409 `PARTY_NO_COMPATIBLE_SLOT`，申請維持待審 |
 | 席位挑選 | 附錄 §6.2 的四個優先順序（明確職業、區間較窄、必要席位、席位順序），偏好席位**不**參與挑選，只是顯示用的紀錄；沒設等級下限或上限時以 1 與 200 計算區間寬度。純規則在 `domain.BestSlot` |
 | 入隊方式 | 一般隊伍一律可申請；快速隊伍只有 `requires_approval=true` 才能申請，免審核回 409 `PARTY_JOIN_METHOD_INVALID`（改走直接加入，3.4）。快速隊伍沒有席位條件，看房狀態回復見 §14 |
@@ -301,9 +303,9 @@ party 的 `identity.MergeParticipant` 與 `identity.GuestLifecycleHook` 隨 3.9 
 | 申請資格 | 訪客只能申請公開即時隊伍（`PARTY_GUEST_NOT_ALLOWED`）；`allow_unlinked=false` 時訪客與沒綁 Discord 的會員回 403 `PARTY_UNLINKED_NOT_ALLOWED`；有密碼的隊伍要帶 `password`（隊長帳號免密碼），沒帶 403 `PARTY_PASSWORD_REQUIRED`、錯誤 403 `PARTY_PASSWORD_INCORRECT`，限流沿用 §9 的先扣、成功退還 |
 | 重複與已在隊 | 同角色已在隊上 409 `PARTY_ALREADY_MEMBER`；同角色已有待審申請 409 `PARTY_APPLICATION_EXISTS`；偏好席位不屬於本隊 400 `PARTY_INVALID`（欄位 `preferred_slot_id`） |
 | 回應 | 申請回 201 與 `{id, party_id, character_id, preferred_slot_id, status, created_at, decided_at}`，免審核時 `status=ACCEPTED`；審核回 200 同結構；申請已處理過再審核或取消 409 `PARTY_APPLICATION_NOT_PENDING`；申請不存在、不屬於本隊、取消者不是申請人一律 404 `PARTY_APPLICATION_NOT_FOUND` |
-| 授權 | 審核與待審列表只有 `PartyPolicy.CanManage` 的人（目前是隊長帳號）；其他登入者 403 `ACCESS_FORBIDDEN`。接受時申請角色已停用或被刪除 → 409 `PARTY_APPLICANT_UNAVAILABLE`，申請維持待審 |
-| 版本與活動 | 申請建立更新 `last_activity_at`、不加 `revision`；拒絕與申請人取消都不更新；接受加 `revision`、更新 `last_activity_at` 並重算狀態（隱藏的隊伍不因人數變化改變） |
-| 受影響集合 | 接受進即時隊伍時，一併鎖住該角色有待審申請的其他即時隊伍並取消那些申請（`ACCEPTED_ELSEWHERE`）；上鎖後重查，集合變大回 409 `PARTY_CONCURRENT_CHANGE` 讓客戶端重送 |
+| 授權 | 審核與待審列表只有 `PartyPolicy.CanManage` 的人（目前是隊長帳號）；其他登入者 403 `ACCESS_FORBIDDEN`。接受時申請角色已停用或被刪除 → 409 `PARTY_APPLICANT_UNAVAILABLE`，申請維持待審。若訪客登入時已將申請轉到會員並取消，重讀後回 409 `PARTY_APPLICATION_NOT_PENDING` |
+| 版本與活動 | 有效待審申請建立更新 `last_activity_at`、不加 `revision`；拒絕與申請人取消都不更新；接受加 `revision`、更新 `last_activity_at` 並重算狀態（隱藏的隊伍不因人數變化改變） |
+| 受影響集合 | 接受進即時隊伍時，一併鎖住該帳號任何角色有待審申請的其他即時隊伍並取消那些申請（`ACCEPTED_ELSEWHERE`）；上鎖後重查，集合變大回 409 `PARTY_CONCURRENT_CHANGE` 讓客戶端重送 |
 
 事件與通知（收件者依 [design/05 §5.1](05-realtime-notification-chat.md#51-隊伍)）：
 
@@ -482,7 +484,7 @@ CLOSED                       唯讀，不能修改、不能重新顯示
 3. 有密碼的隊伍需提供正確密碼；隊長帳號本人免密碼。
 4. 可指定偏好席位，但只是偏好，不保證分到該格；指定的席位必須屬於此隊伍。
 5. 角色必須至少符合一個目前**存在且空著**的席位（職業、等級全部符合）。不會因為還有容量就自動多開席位。
-6. 隊伍需要審核時建立待審申請；不需要審核時立即接受（規則同 §6.2）。
+6. 需要審核時建立待審申請，有活動衝突則立即取消。不需要審核時同交易接受，有活動衝突則整筆失敗。
 
 「我的待審申請」列表列出目前帳號所有待審中的申請，每筆附隊伍摘要。
 
@@ -500,12 +502,12 @@ CLOSED                       唯讀，不能修改、不能重新顯示
 
 #### 6.3 活動排他
 
-- 同一角色同時只能在一個「進行中」的活動。加入進行中的隊伍時佔用該角色；衝突時無法加入。
+- 同帳號可用多個角色加入同一支即時隊伍，同時只能在一支即時隊伍佔位。隱藏、角色停用與切換目前角色都不釋放佔用。
 - 加入未來才開始的預約隊伍不佔用，可以同時排多個預約隊伍。
 - 快速隊伍也算即時隊伍，加入多個即時隊伍互相排他（C37）。
-- 進入即時隊伍時，取消該角色在其他即時隊伍的待審申請，逐筆通知。
-- 離隊、被踢、隊伍關閉時釋放佔用。
-- 「被接受後取消其他待審申請」：只有被接受進**即時隊伍**時，才取消該角色在其他即時隊伍（一般與快速都算）的待審申請；預約隊伍的申請不取消（已確認 Q11，刻意變更 C37）。
+- 建立、加入或開始即時隊伍時，取消同帳號所有角色在其他即時隊伍的待審申請（`ACCEPTED_ELSEWHERE`），逐筆通知。仍可申請同一隊伍的其他空位。
+- 帳號的最後一個角色離隊、被移出或隊伍關閉時才釋放佔用。
+- 例如 A 申請甲隊、分身 B 申請乙隊和預約隊丙。甲先接受 A，乙的申請自動取消，丙的申請保留。B 再申請另一支需審核的即時隊伍，申請直接回已取消。兩隊並發審核也只有先入隊的一方能保留席位（C71）。
 - 訪客的隊伍佔用沒有固定期限，直到離隊、被踢、隊伍關閉或訪客身分過期為止（已確認 Q24，C46）。
 
 ### 7. 離隊與踢人
@@ -556,8 +558,9 @@ CLOSED                       唯讀，不能修改、不能重新顯示
   - 訪客是隊長 → 隊長改為登入角色。
   - 訪客是成員 → 席位改為登入角色；角色不符合席位條件時**不移出**，只回報警告。
   - 訪客有待審申請 → 申請人改為登入角色，不需重新申請。
-  - 每個隊伍各自判斷，單一隊伍失敗（沒有角色、活動衝突、隊伍已關閉、暫時忙碌、儲存失敗）不影響其他隊伍；重複執行結果相同。
-  - 有可重試的失敗時保留訪客身分讓使用者重試；全部完成後才清除訪客身分。
+  - 登出會員不代表離隊。之後用訪客加入其他即時隊伍，再登入原會員時保留會員原席位，即使原角色已停用也適用。移出訪客並保留離隊歷史，衝突的待審申請自動取消並保留原編號。同隊與預約不受跨隊規則影響。
+  - 訪客隊長因衝突離開時，交給席位順序最前的其他玩家，略過手動佔位。無人可接就關團並清空看房紀錄。通知見 §3.2。
+  - 會員登入、離隊、交接、取消申請和通知都在同一交易。業務衝突由登入回應說明，寫入或提交失敗則全部回滾，保留原訪客登入狀態。
 
 ### 12. 整隊編輯與衝突
 

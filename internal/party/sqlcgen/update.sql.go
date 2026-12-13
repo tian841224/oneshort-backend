@@ -82,35 +82,39 @@ func (q *Queries) ListPartyCharacterIDs(ctx context.Context, partyID uuid.UUID) 
 	return items, nil
 }
 
-const listStartPartyIDs = `-- name: ListStartPartyIDs :many
-SELECT $1::uuid AS id
-UNION
-SELECT a.party_id AS id
-FROM party.party_applications a
-JOIN party.parties p ON p.id = a.party_id
-WHERE a.character_id = ANY($2::uuid[])
-    AND a.status = 'PENDING' AND p.timing = 'IMMEDIATE'
-ORDER BY id
+const listStartActors = `-- name: ListStartActors :many
+SELECT c.id AS character_id, c.account_id, true AS is_member
+FROM party.party_members AS m
+JOIN identity.character_profiles_v AS c ON c.id = m.character_id
+WHERE m.party_id = $1 AND m.left_at IS NULL
+UNION ALL
+SELECT c.id, c.account_id, false
+FROM party.party_applications AS a
+JOIN identity.character_profiles_v AS c ON c.id = a.character_id
+WHERE a.party_id = $1 AND a.status = 'PENDING'
+ORDER BY character_id, is_member
 `
 
-type ListStartPartyIDsParams struct {
-	PartyID      uuid.UUID
-	CharacterIds []uuid.UUID
+type ListStartActorsRow struct {
+	CharacterID uuid.UUID
+	AccountID   uuid.UUID
+	IsMember    bool
 }
 
-func (q *Queries) ListStartPartyIDs(ctx context.Context, arg ListStartPartyIDsParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, listStartPartyIDs, arg.PartyID, arg.CharacterIds)
+// 預約改即時時，成員須取得活動資格，已有其他即時隊伍的待審者則須取消申請。
+func (q *Queries) ListStartActors(ctx context.Context, partyID uuid.UUID) ([]ListStartActorsRow, error) {
+	rows, err := q.db.Query(ctx, listStartActors, partyID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []uuid.UUID{}
+	items := []ListStartActorsRow{}
 	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
+		var i ListStartActorsRow
+		if err := rows.Scan(&i.CharacterID, &i.AccountID, &i.IsMember); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

@@ -134,8 +134,10 @@ func TestPartyReplace_RemovedAccount(t *testing.T) {
 	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT count(*) FROM party.party_members
 		WHERE party_id=$1 AND left_at IS NOT NULL AND leave_reason='REMOVED_BY_EDIT'`, pb.ID).Scan(&count))
 	require.Equal(t, 2, count)
-	s.createParty(t, player, createBody(player.characterID, raid), 201)
-	s.createParty(t, alt, createBody(alt.characterID, raid), 201)
+	next, _ := s.createParty(t, player, createBody(player.characterID, raid), 201)
+	joined, _ := s.apply(t, alt, next.ID, "", 201)
+	require.Equal(t, "ACCEPTED", joined.Status)
+	require.Equal(t, "ACTIVE", s.partyDetail(t, player, next.ID).Status)
 }
 
 func TestPartyReplace_Conflicts(t *testing.T) {

@@ -44,11 +44,18 @@ type GuestMergeInput struct {
 	GuestCharacterID  uuid.UUID
 	TargetAccountID   uuid.UUID
 	TargetCharacterID uuid.UUID
+	Result            *GuestMergeResult
 }
 
 // MergeParticipant 在登入交易內搬移自己擁有的訪客資料，不得另開交易或呼叫外部服務。
 type MergeParticipant interface {
 	MergeGuest(context.Context, db.Tx, GuestMergeInput) error
+}
+
+// PartyMerger 在帳號與角色已鎖定的交易內處理訪客隊伍，或判斷會員能否合併。
+type PartyMerger interface {
+	MergeParticipant
+	ListMergeBlockers(ctx context.Context, q db.Querier, sourceID, targetID uuid.UUID) ([]MergeBlocker, error)
 }
 
 // Deps 是 identity 需要的平台元件；完整服務在 Wire 後透過 Validate 檢查必要依賴。
@@ -96,29 +103,32 @@ type Module struct {
 	trustedProxyHops  int
 	allowDevSessions  bool
 	mergeParticipants []MergeParticipant
-	wired             bool
+	partyMerger       PartyMerger
 }
 
-// Wire 在開始服務前依全域鎖順序註冊訪客資料搬移的參與者。
-func (m *Module) Wire(participants ...MergeParticipant) {
+// Wire 在開始服務前設定會員合併檢查，並依全域鎖順序註冊訪客資料搬移的參與者。
+func (m *Module) Wire(parties PartyMerger, participants ...MergeParticipant) {
+	if parties == nil {
+		panic("identity: 隊伍合併處理不可為 nil")
+	}
 	for _, participant := range participants {
 		if participant == nil {
 			panic("identity: 合併參與者不可為 nil")
 		}
 	}
-	m.mergeParticipants = append([]MergeParticipant(nil), participants...)
-	m.wired = true
+	m.mergeParticipants = append([]MergeParticipant{parties}, participants...)
+	m.partyMerger = parties
 }
 
-// Validate 檢查完整服務需要的依賴與合併接線；沒有參與者時也必須明確呼叫 Wire。
+// Validate 檢查完整服務需要的依賴與合併接線。
 func (m *Module) Validate() error {
 	if m.pool == nil || m.tx == nil || m.clock == nil ||
 		m.broadcaster == nil || m.outbox == nil || m.pinPepper == "" ||
 		m.discord == nil || len(m.oauthState.hmacKey) == 0 {
 		return errors.New("identity: 完整服務依賴尚未齊全")
 	}
-	if !m.wired {
-		return errors.New("identity: 尚未設定訪客合併參與者")
+	if m.partyMerger == nil {
+		return errors.New("identity: 尚未設定會員合併檢查與訪客合併參與者")
 	}
 	return nil
 }

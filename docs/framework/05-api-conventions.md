@@ -101,8 +101,7 @@ RFC 9457 problem+json，`Content-Type: application/problem+json`：
   "title": "Conflict",
   "status": 409,
   "code": "PARTY_ACTIVITY_CONFLICT",
-  "detail": "這個角色已經在另一個進行中的隊伍",
-  "errors": [{ "field": "character_id", "code": "PARTY_ACTIVITY_CONFLICT" }]
+  "detail": "同帳號已有角色在其他即時隊伍，請先離隊"
 }
 ```
 

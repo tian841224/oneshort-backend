@@ -151,7 +151,7 @@ func (m *Module) lockSlotChange(ctx context.Context, tx db.Tx, q *sqlcgen.Querie
 		if err != nil {
 			return lockedParty{}, nil, fresh, err
 		}
-		affected, err = m.affectedParties(ctx, q, in.partyID, id, policyOf(pre.Kind, pre.Scope, pre.Timing).Exclusive())
+		affected, err = affectedParties(ctx, q, in.partyID, []uuid.UUID{fresh.AccountID}, policyOf(pre.Kind, pre.Scope, pre.Timing).Exclusive())
 		if err != nil {
 			return lockedParty{}, nil, fresh, err
 		}
@@ -164,7 +164,10 @@ func (m *Module) lockSlotChange(ctx context.Context, tx db.Tx, q *sqlcgen.Querie
 		return lockedParty{}, nil, fresh, err
 	}
 	if place && locked.Policy.Exclusive() {
-		if err := m.ensureAffectedUnchanged(ctx, q, affected, in.partyID, id); err != nil {
+		if err := ensureAffectedUnchanged(ctx, q, affected, in.partyID, fresh.AccountID); err != nil {
+			return lockedParty{}, nil, fresh, err
+		}
+		if err := checkActivity(ctx, q, in.partyID, fresh.AccountID); err != nil {
 			return lockedParty{}, nil, fresh, err
 		}
 	}

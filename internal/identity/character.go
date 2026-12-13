@@ -65,9 +65,8 @@ func (m *Module) CreateCharacter(ctx context.Context, p principal.Principal, in 
 		out = Character{}
 		staleSession = uuid.Nil
 
-		now := m.clock.Now()
 		q := sqlcgen.New(tx)
-		acc, _, stale, err := lockAccountAndVerifySession(ctx, q, p, now)
+		acc, _, stale, err := m.lockAccountAndVerifySession(ctx, q, p)
 		if err != nil {
 			staleSession = stale
 			return err
@@ -75,6 +74,7 @@ func (m *Module) CreateCharacter(ctx context.Context, p principal.Principal, in 
 		if err := canManageMemberCharacters(principal.Kind(acc.Kind)); err != nil {
 			return err
 		}
+		now := m.clock.Now()
 		err = q.CreateCharacter(ctx, sqlcgen.CreateCharacterParams{
 			ID:         characterID,
 			AccountID:  p.AccountID,
@@ -129,9 +129,8 @@ func (m *Module) UpdateCharacter(ctx context.Context, p principal.Principal, in 
 		staleSession = uuid.Nil
 		invalidateSessions = false
 
-		now := m.clock.Now()
 		q := sqlcgen.New(tx)
-		acc, _, stale, err := lockAccountAndVerifySession(ctx, q, p, now)
+		acc, _, stale, err := m.lockAccountAndVerifySession(ctx, q, p)
 		if err != nil {
 			staleSession = stale
 			return err
@@ -152,6 +151,7 @@ func (m *Module) UpdateCharacter(ctx context.Context, p principal.Principal, in 
 			return ErrCharacterNotFound
 		}
 
+		now := m.clock.Now()
 		newCode := target.Code
 		if v, ok := patch.code.Value(); ok {
 			newCode = &v
@@ -246,9 +246,8 @@ func (m *Module) DeleteCharacter(ctx context.Context, p principal.Principal, cha
 		staleSession = uuid.Nil
 		invalidateSessions = false
 
-		now := m.clock.Now()
 		q := sqlcgen.New(tx)
-		acc, _, stale, err := lockAccountAndVerifySession(ctx, q, p, now)
+		acc, _, stale, err := m.lockAccountAndVerifySession(ctx, q, p)
 		if err != nil {
 			staleSession = stale
 			return err
@@ -270,6 +269,7 @@ func (m *Module) DeleteCharacter(ctx context.Context, p principal.Principal, cha
 		if err := canDeactivateCharacter(target.IsPrimary, countOtherActiveCharacters(chars, target.ID)); err != nil {
 			return err
 		}
+		now := m.clock.Now()
 		n, err := q.SoftDeleteCharacter(ctx, sqlcgen.SoftDeleteCharacterParams{
 			DeletedAt: &now,
 			ID:        target.ID,
@@ -321,9 +321,8 @@ func (m *Module) SwitchSessionCharacter(ctx context.Context, p principal.Princip
 		out = Character{}
 		staleSession = uuid.Nil
 
-		now := m.clock.Now()
 		q := sqlcgen.New(tx)
-		_, _, stale, err := lockAccountAndVerifySession(ctx, q, p, now)
+		_, _, stale, err := m.lockAccountAndVerifySession(ctx, q, p)
 		if err != nil {
 			staleSession = stale
 			return err
@@ -339,6 +338,7 @@ func (m *Module) SwitchSessionCharacter(ctx context.Context, p principal.Princip
 		if err := canSelectCharacter(target.DeletedAt != nil); err != nil {
 			return err
 		}
+		now := m.clock.Now()
 		updated := target
 		if !target.IsPrimary {
 			if err := q.ClearPrimaryCharacter(ctx, sqlcgen.ClearPrimaryCharacterParams{
@@ -402,9 +402,8 @@ func (m *Module) UpdatePIN(ctx context.Context, p principal.Principal, rawPIN st
 	err = m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
 		staleSession = uuid.Nil
 
-		now := m.clock.Now()
 		q := sqlcgen.New(tx)
-		acc, _, stale, err := lockAccountAndVerifySession(ctx, q, p, now)
+		acc, _, stale, err := m.lockAccountAndVerifySession(ctx, q, p)
 		if err != nil {
 			staleSession = stale
 			return err
@@ -433,14 +432,14 @@ func (m *Module) UpdatePIN(ctx context.Context, p principal.Principal, rawPIN st
 	return nil
 }
 
-// lockAccountAndVerifySession 依鎖順序鎖定呼叫者帳號，並確認 session 在資料庫內仍未撤銷且未過期。
-func lockAccountAndVerifySession(
+// lockAccountAndVerifySession 依主鍵升序鎖定所有相關帳號，以取得鎖後的時間重驗呼叫者的 session。
+func (m *Module) lockAccountAndVerifySession(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	p principal.Principal,
-	now time.Time,
+	related ...uuid.UUID,
 ) (sqlcgen.LockAccountsForUpdateRow, *uuid.UUID, uuid.UUID, error) {
-	accounts, err := lockAccountsMap(ctx, q, p.AccountID)
+	accounts, err := lockAccountsMap(ctx, q, append([]uuid.UUID{p.AccountID}, related...)...)
 	if err != nil {
 		return sqlcgen.LockAccountsForUpdateRow{}, nil, uuid.Nil, err
 	}
@@ -448,7 +447,7 @@ func lockAccountAndVerifySession(
 	session, sessErr := q.FindActiveSessionByID(ctx, sqlcgen.FindActiveSessionByIDParams{
 		ID:        p.SessionID,
 		AccountID: p.AccountID,
-		Now:       now,
+		Now:       m.clock.Now(),
 	})
 	if !ok || db.IsNoRows(sessErr) {
 		return sqlcgen.LockAccountsForUpdateRow{}, nil, p.SessionID, apperr.ErrSessionRequired

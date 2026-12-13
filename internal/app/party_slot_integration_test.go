@@ -109,11 +109,14 @@ func TestPartySlot_LeaderPlacement(t *testing.T) {
 	s.editSlot(t, leader, http.MethodPatch, open, `{"character_id":null}`, 400)
 	s.editSlot(t, leader, http.MethodPost, path, place, 409)
 	require.Len(t, s.partyDetail(t, leader, pb.ID).Slots, 2)
-	busy := s.leaveAlt(t, leader, "PLACECCC")
-	s.createParty(t, leader, createBody(busy.characterID, raid), 201)
-	denied := s.editSlot(t, leader, http.MethodPost, path, fmt.Sprintf(`{"character_id":%q}`, busy.characterID), 409)
+	third := s.leaveAlt(t, leader, "PLACECCC")
+	_, denied := s.createParty(t, leader, createBody(third.characterID, raid), 409)
 	require.Equal(t, "PARTY_ACTIVITY_CONFLICT", problem(t, denied).Code)
-	require.Len(t, s.partyDetail(t, leader, pb.ID).Slots, 2)
+	s.editSlot(t, leader, http.MethodPost, path, fmt.Sprintf(`{"character_id":%q}`, third.characterID), 201)
+	after = s.partyDetail(t, leader, pb.ID)
+	require.Len(t, after.Slots, 3)
+	require.NotNil(t, after.Slots[2].Member)
+	require.Equal(t, third.characterID, after.Slots[2].Member.Character.ID)
 	conflict := s.approvalParty(t, other, raid)
 	rivalPath := "/parties/" + conflict.ID.String() + "/slots"
 	_, errResp := s.createParty(t, leader, createBody(alt.ID, raid), 409)
@@ -135,27 +138,91 @@ func TestPartyHiddenManagement(t *testing.T) {
 	require.Equal(t, "HIDDEN", s.partyDetail(t, leader, pb.ID).Status)
 }
 
+// 同帳號已有即時席位時，新送的其他即時申請會當場取消。直接放入舊的待審資料，才能驗證放入分身的處理。
+func (s identityServer) seedPlacementPending(t *testing.T, partyID uuid.UUID, actor partyActor) uuid.UUID {
+	t.Helper()
+	id := uuid.New()
+	_, err := s.pool.Exec(t.Context(), `INSERT INTO party.party_applications
+		(id, party_id, character_id, status, created_at) VALUES ($1, $2, $3, 'PENDING', $4)`,
+		id, partyID, actor.characterID, s.clk.Now())
+	require.NoError(t, err)
+	status, reason := s.applicationStatus(t, id)
+	require.Equal(t, "PENDING", status)
+	require.Nil(t, reason)
+	return id
+}
+
 func TestPartyLeaderPlacementResolvesApplications(t *testing.T) {
 	s := newIdentityServer(t)
 	leader := s.member(t, "PLACELDR", 80)
 	alt := s.leaveAlt(t, leader, "PLACEALT")
+	another := s.leaveAlt(t, leader, "PLACETWO")
 	other := s.member(t, "PLACEOTH", 80)
 	raid := s.firstRaidTargetID(t)
 	p := s.approvalParty(t, leader, raid)
 	live := s.approvalParty(t, other, raid)
 	scheduled := s.approvalParty(t, other, raid, `"scheduled_at":"2099-01-01T00:00:00Z"`)
 	own, _ := s.apply(t, alt, p.ID, "", 201)
-	competing, _ := s.apply(t, alt, live.ID, "", 201)
 	future, _ := s.apply(t, alt, scheduled.ID, "", 201)
+	competing := s.seedPlacementPending(t, live.ID, another)
+	require.NotContains(t, s.notificationTypes(t, leader), "party.application_auto_cancelled")
 	path := "/parties/" + p.ID.String() + "/slots/" + s.slotIDs(t, p.ID)[1].String()
 	s.editSlot(t, leader, http.MethodPatch, path, fmt.Sprintf(`{"character_id":%q}`, alt.characterID), 200)
 	status, _ := s.applicationStatus(t, own.ID)
 	require.Equal(t, "ACCEPTED", status)
-	status, reason := s.applicationStatus(t, competing.ID)
+	status, reason := s.applicationStatus(t, competing)
 	require.Equal(t, "CANCELLED", status)
+	require.NotNil(t, reason)
 	require.Equal(t, "ACCEPTED_ELSEWHERE", *reason)
+	require.Len(t, filter(s.notificationTypes(t, leader), "party.application_auto_cancelled"), 1)
+	var data string
+	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT n.data::text FROM messaging.notifications n
+		JOIN identity.character_profiles_v c ON c.account_id = n.account_id
+		WHERE c.id = $1 AND n.type = 'party.application_auto_cancelled'`, another.characterID).Scan(&data))
+	require.JSONEq(t, fmt.Sprintf(`{"application_id":%q,"party_id":%q,"reason":"ACCEPTED_ELSEWHERE"}`, competing, live.ID), data)
 	status, _ = s.applicationStatus(t, future.ID)
 	require.Equal(t, "PENDING", status)
+}
+
+func TestPartyLeaderPlacementRejectsExistingAccountConflict(t *testing.T) {
+	s := newIdentityServer(t)
+	leader := s.member(t, "OCCLEADR", 80)
+	busy := s.leaveAlt(t, leader, "OCCBUSY")
+	alt := s.leaveAlt(t, leader, "OCCFREE")
+	other := s.member(t, "OCCOTHER", 80)
+	raid := s.firstRaidTargetID(t)
+	own := s.approvalParty(t, leader, raid)
+	live := s.approvalParty(t, other, raid, `"slots":[{},{},{}]`)
+	app, _ := s.apply(t, alt, own.ID, "", http.StatusCreated)
+	require.Equal(t, "PENDING", app.Status)
+
+	// 帳號既有兩支即時隊伍的席位，兩邊都要保留，但不能再放入第三個角色。
+	_, err := s.pool.Exec(t.Context(), `INSERT INTO party.party_members
+		(id, party_id, slot_id, character_id, role, exclusive, joined_at)
+		VALUES ($1, $2, $3, $4, 'MEMBER', true, $5)`,
+		uuid.New(), live.ID, live.Slots[1].ID, busy.characterID, s.clk.Now())
+	require.NoError(t, err)
+	competing := s.seedPlacementPending(t, live.ID, alt)
+	beforeOwn := s.partyDetail(t, leader, own.ID)
+	beforeLive := s.partyDetail(t, other, live.ID)
+	beforeNotes := s.notificationTypes(t, leader)
+	var beforeEvents int
+	require.NoError(t, s.pool.QueryRow(t.Context(), "SELECT count(*) FROM platform.outbox_events").Scan(&beforeEvents))
+
+	path := fmt.Sprintf("/parties/%s/slots/%s", own.ID, own.Slots[1].ID)
+	denied := s.editSlot(t, leader, http.MethodPatch, path, fmt.Sprintf(`{"character_id":%q,"note":"不可生效"}`, alt.characterID), http.StatusConflict)
+	require.Equal(t, "PARTY_ACTIVITY_CONFLICT", problem(t, denied).Code)
+	require.Equal(t, beforeOwn, s.partyDetail(t, leader, own.ID))
+	require.Equal(t, beforeLive, s.partyDetail(t, other, live.ID))
+	for _, id := range []uuid.UUID{app.ID, competing} {
+		status, reason := s.applicationStatus(t, id)
+		require.Equal(t, "PENDING", status)
+		require.Nil(t, reason)
+	}
+	require.Equal(t, beforeNotes, s.notificationTypes(t, leader))
+	var afterEvents int
+	require.NoError(t, s.pool.QueryRow(t.Context(), "SELECT count(*) FROM platform.outbox_events").Scan(&afterEvents))
+	require.Equal(t, beforeEvents, afterEvents)
 }
 
 func TestPartySlot_RecheckScopedToParty(t *testing.T) {

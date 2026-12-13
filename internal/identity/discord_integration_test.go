@@ -20,6 +20,7 @@ import (
 
 	"github.com/tian841224/oneshort-backend/internal/identity"
 	"github.com/tian841224/oneshort-backend/internal/identity/discord"
+	"github.com/tian841224/oneshort-backend/internal/party"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
@@ -45,6 +46,8 @@ func newDiscordModule(t *testing.T) (*identity.Module, *discord.Fake, *db.Pool, 
 		DiscordClientSecret: "test-discord-client-secret",
 		OAuthStatePrefix:    "test-oauth-" + uuid.NewString() + ":",
 	})
+	// 會員合併查詢只使用呼叫端交易，不需要啟動其他隊伍功能。
+	m.Wire(new(party.Module))
 	return m, dc, pool, clk, b
 }
 

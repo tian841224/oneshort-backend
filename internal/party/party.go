@@ -5,7 +5,10 @@
 package party
 
 import (
+	"context"
 	"log/slog"
+
+	"github.com/google/uuid"
 
 	"github.com/tian841224/oneshort-backend/internal/catalog"
 	"github.com/tian841224/oneshort-backend/internal/identity"
@@ -14,8 +17,19 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/crypto"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/outbox"
+	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 	"github.com/tian841224/oneshort-backend/internal/platform/ratelimit"
 )
+
+type partyIdentity interface {
+	LockSession(context.Context, db.Tx, principal.Principal) (principal.Principal, error)
+	LockSessionWithAccounts(context.Context, db.Tx, principal.Principal, []uuid.UUID) (principal.Principal, error)
+	LockOwnedCharacter(context.Context, db.Tx, principal.Principal, uuid.UUID) (identity.Character, principal.Principal, error)
+	LockCharacterShared(context.Context, db.Tx, uuid.UUID) (identity.Character, error)
+	LockCharacters(context.Context, db.Tx, []uuid.UUID) ([]identity.Character, error)
+	HasDiscordIdentity(context.Context, db.Querier, uuid.UUID) (bool, error)
+	ListDiscordAccountIDs(context.Context, db.Querier, []uuid.UUID) ([]uuid.UUID, error)
+}
 
 // Deps 是建立 party.Module 所需的依賴。
 type Deps struct {
@@ -24,7 +38,7 @@ type Deps struct {
 	Clock     clock.Clock
 	Logger    *slog.Logger
 	Outbox    *outbox.Writer
-	Identity  *identity.Module
+	Identity  partyIdentity
 	Messaging *messaging.Module
 	Catalog   *catalog.Module
 	Limiter   *ratelimit.Limiter
@@ -41,7 +55,7 @@ type Module struct {
 	clock        clock.Clock
 	logger       *slog.Logger
 	outbox       *outbox.Writer
-	identity     *identity.Module
+	identity     partyIdentity
 	messaging    *messaging.Module
 	catalog      *catalog.Module
 	limiter      *ratelimit.Limiter

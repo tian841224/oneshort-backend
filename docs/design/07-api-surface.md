@@ -22,9 +22,9 @@
 |---|---|---|---|
 | POST | `/guest-sessions` | public | 建立拋棄式訪客（暱稱、職業、等級） |
 | GET | `/auth/discord/authorize` | public | 產生 state＋PKCE，回授權 URL |
-| GET | `/auth/discord/callback` | public | 登入／註冊／訪客升級／訪客合併 |
+| GET | `/auth/discord/callback` | public | 登入／註冊／訪客升級／訪客合併。跨即時隊伍時在 `guest_merge.skipped[]` 回報 `party_id` 與 `reason=ACTIVITY_CONFLICT` |
 | GET | `/auth/quick-login/status` | public | `?code=` 角色代碼狀態 |
-| POST | `/auth/quick-login` | public | 代碼＋PIN 登入或註冊；有訪客 session 時升級或合併 |
+| POST | `/auth/quick-login` | public | 代碼＋PIN 登入或註冊。有訪客 session 時升級或合併，跨隊衝突回報同 Discord 登入 |
 | POST | `/auth/logout` | public | 撤銷目前 session（已過期也撤銷）、清 cookie；一律 204 |
 | GET | `/me` | session | `account`（`id`、`kind`、`is_admin`）、`character`（目前角色，含 `code`；沒有時 `null`）、`login_methods`（`pin`、`discord`）、`session`（`expires_at`、`absolute_expires_at`） |
 | PATCH | `/me/session` | session | 切換目前角色（同時設為主角色） |
@@ -33,9 +33,9 @@
 | POST | `/me/characters` | member | 建立角色 |
 | PATCH | `/me/characters/{characterId}` | session | 更新角色（訪客只能改自己的訪客角色） |
 | DELETE | `/me/characters/{characterId}` | member | 軟刪除 |
-| POST | `/me/identities/discord` | member | 綁定 Discord；衝突回合併預覽＋token |
+| POST | `/me/identities/discord` | member | 綁定 Discord，衝突時回合併預覽，有阻擋原因時 `merge_token=null` |
 | DELETE | `/me/identities/discord` | member | 解除綁定 |
-| POST | `/me/account-merges` | member | 以 token 確認合併 |
+| POST | `/me/account-merges` | member | 確認合併時重驗隊伍與待審資格，受阻回 409 `IDENTITY_MERGE_BLOCKED`，該次憑證失效 |
 | POST | `/dev/sessions` | public | 只在 `APP_ENV=local` 掛載 |
 
 ### catalog
@@ -65,8 +65,8 @@
 | DELETE | `/parties/{partyId}/members/me` | session | `?character_id=角色ID` 或 `?all=true`，保留隊長，回 204 |
 | DELETE | `/parties/{partyId}/members/{memberId}` | session | 踢出成員或移除手動佔位 |
 | GET | `/parties/{partyId}/applications` | session | 待審申請（管理者；`limit`、`cursor`，依申請先後） |
-| POST | `/parties/{partyId}/applications` | session | 申請 `{character_id, preferred_slot_id?, password?}`；免審核時同交易自動接受 |
-| PATCH | `/parties/{partyId}/applications/{applicationId}` | session | 審核 `{action: accept\|reject}` |
+| POST | `/parties/{partyId}/applications` | session | 申請 `{character_id, preferred_slot_id?, password?}`；免審核時同交易自動接受。審核制遇同帳號跨即時隊伍衝突，回 201 與 `status=CANCELLED` |
+| PATCH | `/parties/{partyId}/applications/{applicationId}` | session | 審核 `{action: accept\|reject}`，接受時若仍有跨即時隊伍衝突，回 200 與 `status=CANCELLED` |
 | DELETE | `/parties/{partyId}/applications/{applicationId}` | session | 申請人取消 |
 | POST | `/parties/{partyId}/slots` | session | 新增席位，另可放入隊長自己的角色或手動佔位，回 201（design/03 §12） |
 | PATCH | `/parties/{partyId}/slots/{slotId}` | session | 更新席位，回 200（design/03 §12） |
