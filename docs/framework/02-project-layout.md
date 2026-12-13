@@ -14,8 +14,7 @@ oneshort-backend/
 │   ├── workflows/ci.yml           # ★ sqlc 產生碼差異、golangci-lint、archcheck、單元與整合測試、govulncheck、映像建置、gitleaks、Trivy、actionlint／zizmor
 │   ├── workflows/codeql.yml       # ★ CodeQL（go、actions）
 │   ├── workflows/deploy-demo.yml  # ★ demo 分支 → Demo 環境（migrate up、Render deploy hook、等 /readyz）
-│   ├── workflows/claude-pr-review.yml # ★ Claude PR 審查、自動修正、開立 Issue 與自動合併
-│   ├── workflows/delete-merged-branch.yml # ★ PR 合併後核對 head SHA，清理未再前進的短期分支
+│   ├── workflows/ai-pr.yml        # ★ AI 審查、修正、開單、自動合併與清理短期分支
 │   ├── security-review/*.txt      # ★ 本機 /security-review 的自訂掃描與誤判過濾指示（CI 不跑 AI 資安審查）
 │   ├── dependabot.yml             # ★ gomod、github-actions、docker 每週更新
 │   └── pull_request_template.md   # ★
@@ -86,11 +85,7 @@ oneshort-backend/
 │   └── stats/
 └── scripts/
     ├── archcheck/                 # ★ 架構檢查（跨模組與 platform／kernel 邊界、跨 schema、錯誤碼、migration）
-    ├── checkgenerate/             # 隔離產生 sqlc 程式碼，檢查差異或同步限定的 sqlcgen 目錄
-    ├── claudereview/              # PR 差異送 Claude API 審查（由 claude-pr-review.yml 執行）
-    ├── internal/reviewtext/      # 審查留言與開單共用的文字欄位解析
-    ├── reviewverdict/             # 判斷審查結果，為未解決的 Low、Suggestion 產生開單請求
-    └── claudefix/                 # 依審查報告修正 PR 的程式碼（工具白名單、無 shell；由 claude-pr-review.yml 的 autofix 執行）
+    └── checkgenerate/             # 隔離產生 sqlc 程式碼，檢查差異或同步限定的 sqlcgen 目錄
 ```
 
 ## 2. 子指令

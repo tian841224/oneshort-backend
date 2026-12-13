@@ -175,11 +175,11 @@ rules:
 
 > 2026-12-02 Tian 決定：AI 資安審查只在本機（開 PR 前）用 Claude Code 執行，不使用 `anthropics/claude-code-security-review` action。
 >
-> 2026-12-09 Tian 決定：CI 直接呼叫 Claude API，在 PR 開啟、重新開啟與每次推送時做一般程式審查（2026-12-10 Tian 決定改為每次推送重審；`.github/workflows/claude-pr-review.yml` 執行 `scripts/claudereview`，使用 repo secret `ANTHROPIC_API_KEY`；訂閱附贈的 API 額度不含 Claude Code，所以不用 `claude-code-action`）。它不是 GitHub 的必過檢查，也不取代本節的本機審查（擁有者開的 PR 的審查 verdict 決定是否啟用 auto-merge，見 [ADR-DRAFT-18](../adr/ADR-DRAFT-18-ci-auto-fix-and-merge.md)）；只審查擁有者、成員、協作者開的 PR；fork 與 Dependabot 的 PR 不執行。repo 是公開的，審查留言中的安全性問題只寫位置，不寫攻擊方式；模型沒有任何工具，只收到差異（不含 sqlc 產生碼與 `go.sum`）、`AGENTS.md`，以及 `github-actions[bot]` 留下且第一行有版本標記的上一版審查報告，其他人的留言一律不讀；差異超過 800 KB 時不呼叫 API。殘餘風險與方案比較見 [ADR-DRAFT-17](../adr/ADR-DRAFT-17-ci-claude-pr-review.md)。
+> [ai-pr.yml](../../.github/workflows/ai-pr.yml) 呼叫固定版本的共用流程，以 `ANTHROPIC_API_KEY` 做 Claude 一般 PR 審查。只審查同儲存庫的擁有者、成員與協作者，排除 Dependabot。模型在審查時沒有工具，只讀差異（排除 `**/sqlcgen/**` 和根目錄的 `go.sum`）、目標提交的 `AGENTS.md` 與上一版有標記的 `github-actions[bot]` 報告。差異超過 800,000 位元組時跳過 API。公開留言中的資安問題只標位置。這項審查不取代本機審查，也不列為 required check。詳見 [ADR-DRAFT-22](../adr/ADR-DRAFT-22-shared-ai-pr-workflow.md)。
 
 ### 4.1 做法
 
-AI agent 開任何 PR 之前，**必須**先在 Claude Code 執行 `/security-review` 審查本分支相對目標分支的變更，處理完發現，並把結果寫在 PR 描述的 `## Security review` 區段；規則本身定義在 [`AGENTS.md` §10](../../AGENTS.md#10-開-pr-前的資安審查ai-agent-必做)，PR 範本見 [`.github/pull_request_template.md`](../../.github/pull_request_template.md)。人工開發者建議同樣執行。PR 開著時再推送程式碼、契約、SQL、設定或 workflow 的變更，推送前重跑並更新該區段。
+AI agent 開任何 PR 之前，**必須**先在 Claude Code 執行 `/security-review` 審查本分支相對目標分支的變更，處理完發現，並把結果寫在 PR 描述的 `## Security review` 區段；規則本身定義在 [`AGENTS.md` §10](../../AGENTS.md#10-開-pr-前的資安審查ai-agent-必做)，PR 範本見 [`.github/pull_request_template.md`](../../.github/pull_request_template.md)。人工開發者建議同樣執行。PR 開著時人工推送程式碼、契約、SQL、設定或 workflow 的變更，推送前重跑並更新該區段。後續由 `oneshort-autofix[bot]` 推送的自動修正，核對該提交的 CI 檢查與 Claude 重審留言。
 
 - 排除範圍：產生碼（所有 `sqlcgen`）。
 - 自訂掃描指示：`.github/security-review/custom-scan.txt`，把 OneShort 特有、工具抓不到的規則告訴 Claude：
@@ -196,7 +196,7 @@ AI agent 開任何 PR 之前，**必須**先在 Claude Code 執行 `/security-re
 ### 4.2 限制
 
 - **結果不決定性**：同一個 diff 可能每次結果不同，因此只作輔助，合併關卡由 L1–L3 負責。
-- **靠流程保證有跑**：CI 不會替你跑，漏跑時只能從 PR 描述的 `## Security review` 區段發現；review PR 時要確認該區段的 commit 是最新的。
+- **靠流程保證有跑**：CI 不會替你跑，漏跑時只能從 PR 描述的 `## Security review` 區段發現；review PR 時核對該區段列出的最新人工送審提交。後續 bot 提交另查對應的 Actions 紀錄與 PR 留言。
 - **只看 diff**：跨 PR 累積的設計問題看不到，由 AI 探測（§6）與 L5 補足。
 
 ### 4.3 發現的處理
@@ -305,8 +305,8 @@ L1–L4 涵蓋不到、必須由真人確認的項目：
 | `.github/workflows/ci.yml`（Phase 0 建立，再擴充） | `pull_request`、push `develop`／`master` | 既有 [08 §6](08-testing-and-quality.md#6-ci-關卡githubworkflowsciyml全部通過才能合併) 關卡 + `govulncheck`、`gitleaks`、Semgrep、`actionlint`／`zizmor`、Trivy image／config（build 之後）；L2 濫用測試隨整合測試執行 |
 | `.github/workflows/codeql.yml` | `pull_request`、push、每週 | CodeQL `go`、`actions` |
 | `.github/workflows/deploy-demo.yml` | push `demo`、`workflow_dispatch` | Demo 部署：`migrate up` → Render deploy hook → 等 `/readyz`（[10 §2.5](10-deployment-environments.md#25-部署流程demo-分支--demo-環境)）；機密放 GitHub `demo` environment |
-| `.github/workflows/claude-pr-review.yml` | `pull_request` 的 `opened`、`reopened`、`synchronize`（目標 `develop`、`demo`、`master`），以及 `ready_for_review`（只處理擁有者送往 `develop` 的 PR） | Claude 一般程式審查並留言（V1，之後每次推送為 V2+，追蹤上一版報告）；擁有者開、目標為 `develop` 的 PR 在轉為可審查時也重審，另有 `reset`（先停用 auto-merge）、`verdict`（無法判讀時在 Actions 摘要顯示提交、原因和重跑方式）、`track-issues`（非草稿、最新提交審查與必要檢查通過後，為未解決的 Low、Suggestion 各開一張 Issue）、`automerge`（開單工作成功才啟用 auto-merge）與自動修正（`autofix`、`autofix-verify`、`autofix-push`；同一問題修正三次仍未解決或修正失敗時由 `autofix-stuck`、`autofix-failed` 加上 `needs-human` 標籤並 `@` 擁有者；需要 repo 變數 `AUTOFIX_ENABLED` 為 `true`；[ADR-DRAFT-18](../adr/ADR-DRAFT-18-ci-auto-fix-and-merge.md)）；審查本身不是 required check |
-| `.github/workflows/delete-merged-branch.yml` | `pull_request` `closed`（目標 `develop`、`demo`、`master`） | 已合併且 head 在本 repo 的 PR，透過 [updateRefs](https://docs.github.com/en/graphql/reference/git#updaterefs) 要求刪除當下仍指向合併前的 head SHA。長期分支或已有新提交時略過。刪除失敗（含 404、422）時再查詢，已不存在視為成功，已更新則保留，查詢失敗或仍指向原提交時回報失敗；只有 `github.token`、不執行 PR 程式碼；auto-merge 必須用 GitHub App token 啟用，合併事件才會觸發這個 workflow |
+| `.github/workflows/ai-pr.yml` | 目標 `develop`、`demo`、`master` 的 `opened`、`reopened`、`synchronize`，以及擁有者送往 `develop` 的 `ready_for_review` | `reset` 停用舊的自動合併，`review` 審查並留言。僅擁有者送往 `develop` 的 PR 可自動處理。`AUTOFIX_ENABLED=true` 且 `AI_PR_WRITE_FILES` 為空時可執行 `fix`、`verify`、`push`，失敗或同一問題連續四筆提交未解決由 `notify` 標記 `needs-human`。非草稿且審查和必要檢查通過，`issues` 逐項追蹤未解決的 Low、Suggestion，成功後 `merge` 才啟用自動合併。 |
+| `.github/workflows/ai-pr.yml` 的 `cleanup` | `pull_request` `closed`（目標 `develop`、`demo`、`master`） | 已合併且 head 在本 repo 的 PR，透過 [updateRefs](https://docs.github.com/en/graphql/reference/git#updaterefs) 要求刪除當下仍指向合併前的 head SHA。長期分支或已有新提交時略過。刪除失敗（含 404、422）時再查詢，已不存在視為成功，已更新則保留，查詢失敗或仍指向原提交時回報失敗；只有 `github.token`、不執行 PR 程式碼；auto-merge 必須用 GitHub App token 啟用，合併事件才會觸發這個 workflow |
 | `.github/workflows/security-dast.yml` | `pull_request` | compose 臨時環境 → Schemathesis（PR 版）→ ZAP 被動掃描 → `APP_ENV=demo` 端點檢查 |
 | `.github/workflows/security-weekly.yml` | `schedule` 每週一次、`workflow_dispatch` | ZAP 主動掃描、Schemathesis 深度、Go fuzz、對 `master` 與最新 image 重跑 govulncheck／Trivy、例外到期檢查；失敗開 issue |
 | `.github/dependabot.yml` | — | `gomod`、`github-actions`、`docker` 每週 |
@@ -356,7 +356,7 @@ L1–L4 涵蓋不到、必須由真人確認的項目：
 | `actionlint` | v1.7.12 | `go run github.com/rhysd/actionlint/cmd/actionlint@<版本>` | `ci.yml` `workflows` |
 | `zizmor` | `zizmorcore/zizmor-action` v0.9.2 | action 固定 SHA；`min-severity: high` | `ci.yml` `workflows` |
 | CodeQL | `github/codeql-action` v4.39.5 | `go`（autobuild）、`actions`；`security-extended` | `codeql.yml` |
-| Claude PR 審查 | Claude API（`claude-sonnet-5-5`） | `go run ./scripts/claudereview`（只用標準函式庫）；secret `ANTHROPIC_API_KEY` | `claude-pr-review.yml` `review` |
+| Claude PR 審查 | Claude API（`claude-sonnet-5-5`） | 共用流程 `tian841224/ai-pr-workflow`，secret `ANTHROPIC_API_KEY` | `ai-pr.yml` 的 `review` |
 | Dependabot | — | `gomod`（`/`）、`github-actions`、`docker`、`docker-compose`（`/deploy`），每週、目標分支 `develop` | `.github/dependabot.yml` |
 
 - 用 `go run <模組>@<版本>` 執行的 Go 工具由 Go checksum database 驗證內容，等同固定 checksum；升級時改 `ci.yml` 開頭的版本變數。

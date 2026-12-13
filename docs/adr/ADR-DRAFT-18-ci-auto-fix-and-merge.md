@@ -1,14 +1,12 @@
 ---
 description: PR 自動修正、合併前逐項開立 Issue 與自動合併的條件
 covers:
-  - .github/workflows/claude-pr-review.yml
-  - scripts/reviewverdict/
-  - scripts/claudefix/
+  - .github/workflows/ai-pr.yml
 ---
 
 # ADR-DRAFT-18：CI 自動修正審查發現並自動合併
 
-- 狀態：草稿（Tian 於 2026-12-10 要求並確認：敏感路徑也全自動、依本文調整 AGENTS.md §9／§10、授權列出設定後由 agent 以 gh 套用 auto-merge 與分支保護；GitHub App 與私鑰由 Tian 建立）
+- 狀態：實作方式已由 [ADR-DRAFT-22](ADR-DRAFT-22-shared-ai-pr-workflow.md) 取代。以下保留原決策與當時的檔案路徑，現行流程以新紀錄為準。
 - 日期：2026-12-10
 - 範圍：CI；部分取代 [ADR-DRAFT-17](ADR-DRAFT-17-ci-claude-pr-review.md) 的「模型沒有任何工具」與「不是合併條件」，以及 AGENTS.md §9（commit 作者與署名）、§10（每次推送前本機資安審查）對 bot 修正的適用
 

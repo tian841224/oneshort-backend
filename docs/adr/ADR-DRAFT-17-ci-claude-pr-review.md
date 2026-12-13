@@ -1,13 +1,12 @@
 ---
 description: Claude PR 審查的觸發條件、報告格式與追蹤編號
 covers:
-  - scripts/claudereview/
-  - .github/workflows/claude-pr-review.yml
+  - .github/workflows/ai-pr.yml
 ---
 
 # ADR-DRAFT-17：CI 直接呼叫 Claude API 做 PR 一般審查
 
-- 狀態：草稿（Tian 於 2026-12-09 決定）
+- 狀態：實作方式已由 [ADR-DRAFT-22](ADR-DRAFT-22-shared-ai-pr-workflow.md) 取代。以下保留原決策與當時的檔案路徑，現行流程以新紀錄為準。
 - 日期：2026-12-09
 - 範圍：CI；部分取代 [ADR-DRAFT-11](ADR-DRAFT-11-security-testing-pipeline.md) 決策第 4 點的「CI 不呼叫 Claude API、repo 不設 `ANTHROPIC_API_KEY`」
 
