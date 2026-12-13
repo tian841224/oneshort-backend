@@ -2,11 +2,13 @@
 -- 以及過期帳號合併憑證清除。時間一律由程式以注入的 clock 傳入。
 
 -- name: ListGuestExpiryCandidates :many
--- 依主鍵游標分批查出尚未標記過期、且沒有任何有效 session 的訪客帳號。
+-- 無有效 session 才能過期。已標記過期但隊伍資格尚未清除的訪客也要處理。
 SELECT a.id
 FROM identity.accounts AS a
 WHERE a.kind = 'GUEST'
-  AND a.guest_expired_at IS NULL
+  AND (a.guest_expired_at IS NULL OR EXISTS (
+      SELECT 1 FROM party.guest_activity_v AS g WHERE g.account_id = a.id
+  ))
   AND a.id > sqlc.arg(after_id)
   AND NOT EXISTS (
       SELECT 1
@@ -19,13 +21,15 @@ ORDER BY a.id ASC
 LIMIT sqlc.arg(batch_limit)::integer;
 
 -- name: LockGuestForExpiry :one
--- 以 FOR UPDATE SKIP LOCKED 鎖定尚未標記過期的訪客帳號，避免與其他交易互相阻塞。
-SELECT id
-FROM identity.accounts
-WHERE id = sqlc.arg(id)
-  AND kind = 'GUEST'
-  AND guest_expired_at IS NULL
-FOR UPDATE SKIP LOCKED;
+-- 允許持有隊伍鎖的交易完成通知外鍵檢查。
+SELECT a.id
+FROM identity.accounts AS a
+WHERE a.id = sqlc.arg(id)
+  AND a.kind = 'GUEST'
+  AND (a.guest_expired_at IS NULL OR EXISTS (
+      SELECT 1 FROM party.guest_activity_v AS g WHERE g.account_id = a.id
+  ))
+FOR NO KEY UPDATE OF a SKIP LOCKED;
 
 -- name: ListUnrevokedSessionsByAccountForUpdate :many
 -- 依主鍵升序鎖定指定帳號尚未撤銷的 session，避免與延長效期的並發交易產生寫入偏斜。
@@ -42,6 +46,7 @@ SELECT a.id
 FROM identity.accounts AS a
 WHERE a.kind = 'GUEST'
   AND a.guest_expired_at IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM party.guest_activity_v AS g WHERE g.account_id = a.id)
   AND a.id > sqlc.arg(after_id)
   AND NOT EXISTS (
       SELECT 1 FROM identity.characters AS c
@@ -66,6 +71,7 @@ DELETE FROM identity.accounts AS a
 WHERE a.id = sqlc.arg(id)
   AND a.kind = 'GUEST'
   AND a.guest_expired_at IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM party.guest_activity_v AS g WHERE g.account_id = a.id)
   AND NOT EXISTS (
       SELECT 1 FROM identity.characters AS c
       JOIN party.character_participation_v AS p ON p.character_id = c.id

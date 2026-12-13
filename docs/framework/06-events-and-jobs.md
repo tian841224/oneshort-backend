@@ -76,7 +76,7 @@ func (s *Service) publish(ctx context.Context, tx db.Tx, evs []domain.Event) err
 |---|---|---|
 | 系統訊息（在線人數） | stats 排程工作 | 與資料庫無關 |
 | 聊天快速通道（`chat.message_created`） | messaging 的 `sendMessage` 用例，**交易 commit 之後** | 只發布已 commit 的訊息；`id` 用聊天訊息 ID；發布失敗只記日誌與指標 `realtime_direct_publish_failed_total`，不重試、不讓發送失敗 |
-| 撤銷快速通道（`subscription.revoked`） | 撤銷資格的用例（離隊、踢人、關隊、離會、降職、解散、合併、訪客過期），**交易 commit 之後** | 同一事件**仍必須**在交易內寫進 outbox；直接發布只是讓撤銷不晚於聊天快速通道。由 `outbox.Writer`（注入 `outbox.WithDirectPublisher`）在交易內自動透過 `db.AfterCommit` 收集撤銷事件，commit 成功後發布；rollback 或重試時不發布 |
+| 撤銷快速通道（`subscription.revoked`） | 撤銷資格的用例（離隊、踢人、關隊、離會、降職、解散、訪客身分結束），**交易 commit 之後** | 同一事件**仍必須**在交易內寫進 outbox。直接發布只是讓撤銷不晚於聊天快速通道。由 `outbox.Writer`（注入 `outbox.WithDirectPublisher`）在交易內自動透過 `db.AfterCommit` 收集撤銷事件，commit 成功後發布。rollback 或重試時不發布 |
 
 `PublishDirect` 不得在交易 callback 內呼叫（違反交易規則），也不得用於任何其他業務事件。
 
@@ -163,7 +163,7 @@ type Job struct {
 - `FAILED`、`PARTIAL` 計入 `job_runs_total{status}`，觸發「排程工作失敗」告警（[11 §6](11-observability.md#6-告警規則grafana-alerting--telegram)）。
 - **interval 工作**不寫 `job_runs`，只記指標（次數、耗時、失敗）。
 - 工作本體必須**冪等**：重跑同一個 `scheduledFor` 不會造成重複效果。
-- 工作分批處理：每批（或每筆）一個交易，使用 `FOR UPDATE SKIP LOCKED`；處理前重新驗證條件。
+- 工作分批處理，每批或每筆一個交易。使用 `FOR UPDATE SKIP LOCKED` 略過鎖定列，訪客過期時則以 [`FOR NO KEY UPDATE SKIP LOCKED`](04-data-and-transactions.md#53-聚合根鎖) 鎖帳號。取得鎖後重新驗證條件。
 - 單一項目失敗記錄錯誤後繼續處理下一項；整批失敗回傳 error（記指標，下輪再試）。
 - 工作 context 會在關機時取消；收到取消時完成目前這筆後退出。
 
@@ -173,8 +173,8 @@ type Job struct {
 |---|---|---|
 | `party.lifecycle-sweep` | 取得 leader 後立即執行，之後每分鐘。每批讀 200 支候選，每隊獨立交易。閒置 60 分鐘隱藏、115 分鐘最後提醒，至少再留 5 分鐘。見 [隊伍生命週期](../design/03-party.md#3-聚合與狀態機) | party |
 | `party.password-grant-retention` | 每 1 小時（刪除過期的密碼檢視授權） | party |
-| `identity.guest-expiry` | 每 5 分鐘 | identity |
-| `identity.guest-purge` | 每 1 小時。過期訪客參與的隊伍都關閉超過 72 小時後才能清除，從未參與者不必等待 | identity |
+| `identity.guest-expiry` | 每 5 分鐘。訪客已無有效 session 時，沿用登出的離隊、交接、取消申請及清除本人看房資格流程。已標記過期卻仍有隊伍資格者也補處理。每個帳號在交易提交後廣播本次撤銷的 session。單筆交易逾時記為該筆失敗，不影響後續帳號 | identity |
+| `identity.guest-purge` | 每小時。僅清除已過期且無隊伍資格的訪客。若仍有未滿 24 小時的大廳或隊聊訊息，延後清除。曾入隊者還須等所有參與過的隊伍關閉超過 72 小時 | identity |
 | `identity.session-purge` | 每日 04:00（遊戲時區） | identity |
 | `identity.auth-cleanup` | 每 1 小時（刪除過期的 `merge_intents`） | identity |
 | `guild.weekly-match` | 週四 08:00（遊戲時區），週期開始前可補跑 | guild |

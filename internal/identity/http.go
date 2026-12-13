@@ -199,21 +199,22 @@ type quickLoginCharacterItem struct {
 	Code string `json:"code"`
 }
 
-type guestMergeItemResponse struct {
-	PartyID uuid.UUID `json:"party_id"`
-	Reason  string    `json:"reason"`
+type guestEndedResponse struct {
+	LeftParty             bool `json:"left_party"`
+	CancelledApplications int  `json:"cancelled_applications"`
 }
 
-type guestMergeResponse struct {
-	Claimed  []guestMergeItemResponse `json:"claimed"`
-	Skipped  []guestMergeItemResponse `json:"skipped"`
-	Warnings []guestMergeItemResponse `json:"warnings"`
+func toGuestEndedResponse(in *GuestEndResult) *guestEndedResponse {
+	if in == nil {
+		return nil
+	}
+	return &guestEndedResponse{LeftParty: in.LeftParty, CancelledApplications: in.CancelledApplications}
 }
 
 type quickLoginResponse struct {
 	Account    meAccount               `json:"account"`
 	Character  quickLoginCharacterItem `json:"character"`
-	GuestMerge *guestMergeResponse     `json:"guest_merge"`
+	GuestEnded *guestEndedResponse     `json:"guest_ended"`
 }
 
 // handleQuickLogin 處理 POST /auth/quick-login：成功回 200、設定會員 session cookie 並加上 X-Oneshort-Session。
@@ -238,7 +239,8 @@ func (m *Module) handleQuickLogin(c *gin.Context) error {
 	httpx.SetSessionCookie(c, out.Token, out.CookieMaxAge)
 	c.Header(sessionChangedHeader, "changed")
 	resp := quickLoginResponse{
-		Account: meAccount{ID: out.AccountID, Kind: string(out.Kind), IsAdmin: out.IsAdmin},
+		GuestEnded: toGuestEndedResponse(out.GuestEnded),
+		Account:    meAccount{ID: out.AccountID, Kind: string(out.Kind), IsAdmin: out.IsAdmin},
 		Character: quickLoginCharacterItem{
 			characterItem: characterItem{
 				ID: out.Character.ID, Name: out.Character.Name,
@@ -247,21 +249,6 @@ func (m *Module) handleQuickLogin(c *gin.Context) error {
 			Code: out.Character.Code,
 		},
 	}
-	if out.GuestMerge != nil {
-		resp.GuestMerge = &guestMergeResponse{
-			Claimed:  toGuestMergeItems(out.GuestMerge.Claimed),
-			Skipped:  toGuestMergeItems(out.GuestMerge.Skipped),
-			Warnings: toGuestMergeItems(out.GuestMerge.Warnings),
-		}
-	}
 	c.JSON(http.StatusOK, resp)
 	return nil
-}
-
-func toGuestMergeItems(items []GuestMergeItem) []guestMergeItemResponse {
-	out := make([]guestMergeItemResponse, len(items))
-	for i, item := range items {
-		out[i] = guestMergeItemResponse{PartyID: item.PartyID, Reason: string(item.Reason)}
-	}
-	return out
 }

@@ -105,7 +105,7 @@ guild **不得**直接寫 `party` schema。
 | `ForceDisband(ctx, tx, guildID, adminAccountID)` | moderation | 管理員強制解散：在 guild 內部完成停用、移除成員、`party.CloseGuildParties`、事件 |
 | `ListForAdmin(ctx, q, filter)` | moderation | 管理後台公會列表（含成員數） |
 
-guild 也實作 `identity.MergeParticipant`：合併 blocker 沿用附錄；**會員資格搬到目標帳號**，兩邊在同一公會時保留較高的職務（會長 > 幹部 > 成員），來源若是會長而目標也在同公會，目標成為會長，會長唯一的約束不會被破壞；每週確認隨來源會員資格刪除（已確認 Q17，刻意變更 C39）與 `realtime.RoomAuthorizer`（`guild:` 前綴）。
+會員帳號合併時，identity 呼叫 guild 的合併檢查與搬移方法。阻擋條件沿用附錄。**會員資格搬到目標帳號**，兩邊在同一公會時保留較高的職務（會長 > 幹部 > 成員），來源若是會長而目標也在同公會，目標成為會長，會長唯一的約束不會被破壞；每週確認隨來源會員資格刪除（已確認 Q17，刻意變更 C39）。guild 另實作 `realtime.RoomAuthorizer`（`guild:` 前綴）。
 
 ---
 

@@ -32,7 +32,7 @@ func newGuest(t *testing.T, m *identity.Module) identity.GuestSession {
 	return g
 }
 
-// memberSession 直接在資料庫建立一個會員帳號與 session（會員登入的用例尚未存在），回傳 token 與 session ID。
+// memberSession 在資料庫建立指定期限的會員 session，回傳 token 與 session ID。
 func memberSession(t *testing.T, pool *db.Pool, now, expiresAt, absoluteExpiresAt time.Time) (string, uuid.UUID) {
 	t.Helper()
 	ctx := context.Background()
@@ -266,6 +266,48 @@ func TestLogout_RevokesSessionAndExpiresGuest(t *testing.T) {
 	require.Equal(t, []uuid.UUID{id}, b.sessions(), "已撤銷的 session 不再廣播")
 	require.NoError(t, pool.QueryRow(ctx, `SELECT guest_expired_at FROM identity.accounts WHERE id = $1`, g.AccountID).Scan(&expiredAt))
 	require.True(t, clk.Now().Add(-time.Minute).Equal(*expiredAt), "已過期的訪客不重寫時間")
+}
+
+func TestEndGuest_RevokesAllGuestSessionsOnly(t *testing.T) {
+	for _, action := range []string{"logout", "quick", "discord"} {
+		t.Run(action, func(t *testing.T) {
+			ctx := t.Context()
+			m, dc, pool, clk, sent := newDiscordModule(t)
+			var memberToken string
+			if action == "discord" {
+				member, _ := discordLoginAs(t, m, dc, principal.Principal{}, "original-member")
+				memberToken = member.Token
+			} else {
+				memberToken = registerMember(t, m, "ORIGINAL", "1234", "會員").Token
+			}
+			memberSessionID := sessionIDOf(t, m, memberToken)
+			guest := newGuest(t, m)
+			caller, err := m.Resolve(ctx, guest.Token)
+			require.NoError(t, err)
+			second := insertSessionRow(t, pool, guest.AccountID, clk.Now(), clk.Now().Add(time.Hour), nil, nil)
+			clk.Advance(time.Minute)
+
+			switch action {
+			case "logout":
+				require.NoError(t, m.Logout(ctx, guest.Token))
+			case "quick":
+				_, err := m.QuickLogin(ctx, caller, identity.QuickLoginInput{Code: "ORIGINAL", PIN: "1234", IP: validInput().IP})
+				require.NoError(t, err)
+			case "discord":
+				discordLoginAs(t, m, dc, caller, "original-member")
+			}
+
+			ids := []uuid.UUID{caller.SessionID, second}
+			require.ElementsMatch(t, ids, sent.sessions())
+			for _, id := range ids {
+				revokedAt := readSession(t, pool, id).revokedAt
+				require.NotNil(t, revokedAt)
+				require.True(t, revokedAt.Equal(clk.Now()))
+			}
+			require.Nil(t, readSession(t, pool, memberSessionID).revokedAt)
+			require.Equal(t, memberSessionID, sessionIDOf(t, m, memberToken))
+		})
+	}
 }
 
 func TestLogout_RevokesExpiredSession(t *testing.T) {

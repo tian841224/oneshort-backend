@@ -1,5 +1,5 @@
 -- 用途：快速登入的查詢與寫入：代碼狀態查詢、會員註冊、訪客原地升級、登入與切換帳號、
--- 訪客帳號刪除、封禁檢查。
+-- 舊身分失效與封禁檢查。
 
 -- name: FindQuickLoginStatus :one
 -- 依已正規化的角色代碼查詢帳號是否已設定 PIN；不過濾軟刪除角色，避免洩漏角色狀態。
@@ -42,12 +42,12 @@ WHERE s.id = sqlc.arg(id)
   AND s.revoked_at IS NULL
   AND s.expires_at > sqlc.arg(now);
 
--- name: GetCharacterByCodeForUpdate :one
--- 上鎖並重讀指定角色代碼的完整資料。
+-- name: GetCharacterByCodeForLogin :one
+-- 會員角色只需穩定到交易結束，不阻擋隊伍通知對角色的外鍵檢查。
 SELECT id, account_id, code, name, job_class_id, level, is_primary, deleted_at
 FROM identity.characters
 WHERE code = sqlc.arg(code)
-FOR UPDATE;
+FOR SHARE;
 
 -- name: GetPrimaryCharacterForUpdate :one
 -- 上鎖並讀取帳號目前未刪除的主角色（用於訪客原地升級）。
@@ -104,20 +104,6 @@ VALUES (
     sqlc.arg(absolute_expires_at), sqlc.narg(user_agent), sqlc.narg(ip)
 );
 
--- name: ListActiveSessionIDsByAccount :many
--- 合併刪除訪客帳號前先收集有效 session，以便 commit 後廣播撤銷。
-SELECT id
-FROM identity.sessions
-WHERE account_id = sqlc.arg(account_id)
-  AND revoked_at IS NULL
-  AND expires_at > sqlc.arg(now);
-
--- name: DeleteGuestAccount :execrows
--- 合併完成後刪除訪客帳號，角色與 session 會隨外鍵連帶清除。
-DELETE FROM identity.accounts
-WHERE id = sqlc.arg(id)
-  AND kind = 'GUEST';
-
 -- name: HasActiveBanForAccount :one
 -- 檢查帳號綁定的外部登入方式目前是否有效封禁（未解除且未過期）。
 SELECT EXISTS (
@@ -130,7 +116,7 @@ SELECT EXISTS (
 )::boolean;
 
 -- name: RevokeAllAccountSessions :many
--- 命中封禁時撤銷帳號的全部未撤銷 session 並回傳其 ID 以廣播失效。
+-- 訪客身分結束或命中封禁時撤銷帳號的全部未撤銷 session 並回傳其 ID 以廣播失效。
 UPDATE identity.sessions
 SET revoked_at = sqlc.arg(revoked_at)
 WHERE account_id = sqlc.arg(account_id)

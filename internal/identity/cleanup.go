@@ -28,7 +28,7 @@ const (
 	guestPartyRetention = 72 * time.Hour
 )
 
-// ExpireInactiveGuests 掃描所有未標記過期且已無有效 session 的訪客帳號，
+// ExpireInactiveGuests 掃描已無有效 session 的訪客帳號，包含先前遺留的隊伍資格，
 // 逐筆在獨立交易內鎖定並重驗條件後標記過期，回傳本次實際過期的帳號數。
 func (m *Module) ExpireInactiveGuests(ctx context.Context) (int, error) {
 	now := m.clock.Now()
@@ -52,8 +52,10 @@ func (m *Module) ExpireInactiveGuests(ctx context.Context) (int, error) {
 
 func (m *Module) expireGuestAccountIfInactive(ctx context.Context, id uuid.UUID) (bool, error) {
 	didExpire := false
+	var revoked []uuid.UUID
 	err := m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
 		didExpire = false
+		revoked = nil
 		q := sqlcgen.New(tx)
 		if _, err := q.LockGuestForExpiry(ctx, id); err != nil {
 			if db.IsNoRows(err) {
@@ -71,19 +73,9 @@ func (m *Module) expireGuestAccountIfInactive(ctx context.Context, id uuid.UUID)
 				return nil
 			}
 		}
-		if len(sessions) > 0 {
-			if _, err := q.RevokeAllAccountSessions(ctx, sqlcgen.RevokeAllAccountSessionsParams{
-				AccountID: id,
-				RevokedAt: &now,
-			}); err != nil {
-				return fmt.Errorf("撤銷過期訪客 session 失敗: %w", err)
-			}
-		}
-		if err := q.ExpireGuestAccount(ctx, sqlcgen.ExpireGuestAccountParams{
-			ID:        id,
-			ExpiredAt: &now,
-		}); err != nil {
-			return fmt.Errorf("標記訪客過期失敗: %w", err)
+		_, revoked, err = m.endGuest(ctx, tx, id, now)
+		if err != nil {
+			return err
 		}
 		didExpire = true
 		return nil
@@ -91,10 +83,11 @@ func (m *Module) expireGuestAccountIfInactive(ctx context.Context, id uuid.UUID)
 	if err != nil {
 		return false, err
 	}
+	m.forgetAndBroadcastRevoked(ctx, revoked)
 	return didExpire, nil
 }
 
-// PurgeExpiredGuests 掃描已過期且不再需要保留隊伍名單的訪客，逐筆在獨立交易內刪除，
+// PurgeExpiredGuests 掃描已過期且不再需要保留聊天或隊伍名單的訪客，逐筆在獨立交易內刪除，
 // 回傳本次實際刪除的帳號數。
 func (m *Module) PurgeExpiredGuests(ctx context.Context) (int, error) {
 	closedSince := m.clock.Now().Add(-guestPartyRetention)
@@ -128,6 +121,12 @@ func (m *Module) purgeExpiredGuestAccount(ctx context.Context, id uuid.UUID, clo
 				return nil
 			}
 			return fmt.Errorf("鎖定待清除訪客帳號失敗: %w", err)
+		}
+		if m.guestPurge != nil {
+			canPurge, err := m.guestPurge.OnGuestPurging(ctx, tx, id)
+			if err != nil || !canPurge {
+				return err
+			}
 		}
 		n, err := q.DeleteExpiredGuestAccount(ctx, sqlcgen.DeleteExpiredGuestAccountParams{ID: id, ClosedSince: closedSince})
 		if err != nil {
@@ -174,7 +173,7 @@ func (m *Module) runAccountCleanup(
 			}
 			done, err := handleFn(ctx, id)
 			if err != nil {
-				if ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				if ctx.Err() != nil {
 					errs = append(errs, err)
 					return succeeded, summarizeCleanupErrors(succeeded, errs)
 				}

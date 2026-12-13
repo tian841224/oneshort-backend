@@ -12,37 +12,6 @@ import (
 	"github.com/google/uuid"
 )
 
-const adoptGuestCharacter = `-- name: AdoptGuestCharacter :execrows
-UPDATE identity.characters
-SET account_id = $1,
-    is_primary = true,
-    updated_at = $2
-WHERE id = $3
-  AND account_id = $4
-  AND deleted_at IS NULL
-`
-
-type AdoptGuestCharacterParams struct {
-	TargetAccountID uuid.UUID
-	UpdatedAt       time.Time
-	CharacterID     uuid.UUID
-	GuestAccountID  uuid.UUID
-}
-
-// 訪客登入既有會員帳號時，若目標帳號沒有任何未刪除角色，將訪客角色收養為目標帳號的主角色。
-func (q *Queries) AdoptGuestCharacter(ctx context.Context, arg AdoptGuestCharacterParams) (int64, error) {
-	result, err := q.db.Exec(ctx, adoptGuestCharacter,
-		arg.TargetAccountID,
-		arg.UpdatedAt,
-		arg.CharacterID,
-		arg.GuestAccountID,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const consumeMergeIntent = `-- name: ConsumeMergeIntent :execrows
 DELETE FROM identity.merge_intents
 WHERE token_hash = $1
@@ -136,7 +105,7 @@ type FindAuthIdentityByProviderSubjectParams struct {
 	Subject  string
 }
 
-// 用途：Discord OAuth 登入、綁定、解除綁定、訪客收養與會員帳號合併的 SQL 查詢與寫入。
+// 用途：Discord OAuth 登入、綁定、解除綁定、訪客原地升級與會員帳號合併的 SQL 查詢與寫入。
 // 時間一律由程式以注入的 clock 傳入，資料表沒有預設值。
 // 依外部登入提供者與外部識別查詢已綁定的帳號。
 func (q *Queries) FindAuthIdentityByProviderSubject(ctx context.Context, arg FindAuthIdentityByProviderSubjectParams) (IdentityAuthIdentity, error) {
@@ -269,6 +238,46 @@ FOR UPDATE
 // 依主鍵升序一次鎖定多個帳號的全部角色，避免多帳號操作死結。
 func (q *Queries) ListCharactersByAccountsForUpdate(ctx context.Context, accountIds []uuid.UUID) ([]IdentityCharacter, error) {
 	rows, err := q.db.Query(ctx, listCharactersByAccountsForUpdate, accountIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []IdentityCharacter{}
+	for rows.Next() {
+		var i IdentityCharacter
+		if err := rows.Scan(
+			&i.ID,
+			&i.AccountID,
+			&i.Code,
+			&i.Name,
+			&i.JobClassID,
+			&i.Level,
+			&i.IsPrimary,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.DeletedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLoginCharacters = `-- name: ListLoginCharacters :many
+SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at
+FROM identity.characters
+WHERE account_id = $1
+ORDER BY id
+FOR SHARE
+`
+
+// 只鎖登入會員的角色，保留停用資訊以選出目前可用的角色。
+func (q *Queries) ListLoginCharacters(ctx context.Context, accountID uuid.UUID) ([]IdentityCharacter, error) {
+	rows, err := q.db.Query(ctx, listLoginCharacters, accountID)
 	if err != nil {
 		return nil, err
 	}

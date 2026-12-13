@@ -1,6 +1,6 @@
 //go:build integration
 
-// 用途：Discord OAuth（授權、登入、訪客升級與合併、綁定與解除綁定）與會員帳號合併的整合測試
+// 用途：Discord OAuth（授權、登入、訪客升級與離開、綁定與解除綁定）與會員帳號合併的整合測試
 // （需要真的 PostgreSQL 與 Redis）。
 
 package identity_test
@@ -20,6 +20,7 @@ import (
 
 	"github.com/tian841224/oneshort-backend/internal/identity"
 	"github.com/tian841224/oneshort-backend/internal/identity/discord"
+	"github.com/tian841224/oneshort-backend/internal/messaging"
 	"github.com/tian841224/oneshort-backend/internal/party"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
@@ -47,7 +48,7 @@ func newDiscordModule(t *testing.T) (*identity.Module, *discord.Fake, *db.Pool, 
 		OAuthStatePrefix:    "test-oauth-" + uuid.NewString() + ":",
 	})
 	// 會員合併查詢只使用呼叫端交易，不需要啟動其他隊伍功能。
-	m.Wire(new(party.Module))
+	m.Wire(new(party.Module), new(messaging.Module))
 	return m, dc, pool, clk, b
 }
 
@@ -90,7 +91,7 @@ func TestDiscordLogin_NewMemberExistingAndSwitchAccount(t *testing.T) {
 	first, p1 := discordLoginAs(t, m, dc, principal.Principal{}, "dc-user-1")
 	require.Equal(t, principal.KindMember, first.Kind)
 	require.Nil(t, first.Character)
-	require.Nil(t, first.GuestMerge)
+	require.Nil(t, first.GuestEnded)
 
 	me, err := m.GetMe(ctx, p1)
 	require.NoError(t, err)
@@ -132,7 +133,7 @@ func TestDiscordLogin_UpgradesUnexpiredGuest(t *testing.T) {
 	res, memberP := discordLoginAs(t, m, dc, guestP, "dc-guest-upgrade")
 	require.Equal(t, g.AccountID, res.AccountID)
 	require.Equal(t, principal.KindMember, res.Kind)
-	require.Nil(t, res.GuestMerge)
+	require.Nil(t, res.GuestEnded)
 	require.NotNil(t, res.Character)
 	require.Equal(t, g.CharacterID, res.Character.ID)
 	require.Nil(t, res.Character.Code)
@@ -156,63 +157,47 @@ func TestDiscordLogin_UpgradesUnexpiredGuest(t *testing.T) {
 	require.True(t, me.HasDiscord)
 }
 
-func TestDiscordLogin_GuestMergeWithAndWithoutTargetCharacters(t *testing.T) {
+func TestDiscordLogin_EndsGuestWithoutMovingCharacters(t *testing.T) {
 	m, dc, pool, _, b := newDiscordModule(t)
-	ctx := context.Background()
-
-	t.Run("target has active character keeps target primary", func(t *testing.T) {
-		targetRes, targetP := discordLoginAs(t, m, dc, principal.Principal{}, "dc-merge-target-1")
-		targetChar, err := m.CreateCharacter(ctx, targetP, identity.CreateCharacterInput{
-			Code: "TGTM1", Name: "目標主角", JobClassID: 112, Level: 120,
+	ctx := t.Context()
+	for _, mode := range []string{"active", "none"} {
+		t.Run(mode, func(t *testing.T) {
+			subject := "dc-existing-" + mode
+			target, targetP := discordLoginAs(t, m, dc, principal.Principal{}, subject)
+			var original uuid.UUID
+			if mode == "active" {
+				ch, err := m.CreateCharacter(ctx, targetP, identity.CreateCharacterInput{Code: "TGTM1", Name: "目標主角", JobClassID: 112, Level: 120})
+				require.NoError(t, err)
+				original = ch.ID
+			}
+			g := newGuest(t, m)
+			guestP, err := m.Resolve(ctx, g.Token)
+			require.NoError(t, err)
+			login, current := discordLoginAs(t, m, dc, guestP, subject)
+			require.Equal(t, target.AccountID, login.AccountID)
+			require.NotNil(t, login.GuestEnded)
+			require.False(t, login.GuestEnded.LeftParty)
+			require.Zero(t, login.GuestEnded.CancelledApplications)
+			require.Contains(t, b.sessions(), guestP.SessionID)
+			chars, err := m.ListMyCharacters(ctx, current)
+			require.NoError(t, err)
+			if mode == "active" {
+				require.NotNil(t, login.Character)
+				require.Equal(t, original, login.Character.ID)
+				require.Len(t, chars, 1)
+				require.Equal(t, original, chars[0].ID)
+			} else {
+				require.Nil(t, login.Character)
+				require.Empty(t, chars)
+			}
+			var kept bool
+			require.NoError(t, pool.QueryRow(ctx, `SELECT EXISTS (
+				SELECT 1 FROM identity.accounts a JOIN identity.characters c ON c.account_id=a.id
+				WHERE a.id=$1 AND a.kind='GUEST' AND a.guest_expired_at IS NOT NULL AND c.id=$2
+			)`, g.AccountID, g.CharacterID).Scan(&kept))
+			require.True(t, kept)
 		})
-		require.NoError(t, err)
-		_, err = m.SwitchSessionCharacter(ctx, targetP, targetChar.ID)
-		require.NoError(t, err)
-
-		g, err := m.CreateGuest(ctx, principal.Principal{}, identity.CreateGuestInput{
-			Name: "訪客甲", JobClassID: 0, Level: 10, IP: netip.MustParseAddr("203.0.113.31"),
-		})
-		require.NoError(t, err)
-		guestP, err := m.Resolve(ctx, g.Token)
-		require.NoError(t, err)
-
-		merged, _ := discordLoginAs(t, m, dc, guestP, "dc-merge-target-1")
-		require.Equal(t, targetRes.AccountID, merged.AccountID)
-		require.NotNil(t, merged.GuestMerge)
-		require.Empty(t, merged.GuestMerge.Claimed)
-		require.NotNil(t, merged.Character)
-		require.Equal(t, targetChar.ID, merged.Character.ID)
-		require.Contains(t, b.sessions(), guestP.SessionID)
-
-		var guestCount int
-		require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM identity.accounts WHERE id = $1`, g.AccountID).Scan(&guestCount))
-		require.Zero(t, guestCount)
-	})
-
-	t.Run("target has no active character adopts guest character", func(t *testing.T) {
-		targetRes, _ := discordLoginAs(t, m, dc, principal.Principal{}, "dc-merge-target-2")
-		g, err := m.CreateGuest(ctx, principal.Principal{}, identity.CreateGuestInput{
-			Name: "被收養訪客", JobClassID: 200, Level: 75, IP: netip.MustParseAddr("203.0.113.32"),
-		})
-		require.NoError(t, err)
-		guestP, err := m.Resolve(ctx, g.Token)
-		require.NoError(t, err)
-
-		merged, mergedP := discordLoginAs(t, m, dc, guestP, "dc-merge-target-2")
-		require.Equal(t, targetRes.AccountID, merged.AccountID)
-		require.NotNil(t, merged.GuestMerge)
-		require.NotNil(t, merged.Character)
-		require.Equal(t, g.CharacterID, merged.Character.ID)
-		require.Nil(t, merged.Character.Code)
-		require.Equal(t, "被收養訪客", merged.Character.Name)
-
-		chars, err := m.ListMyCharacters(ctx, mergedP)
-		require.NoError(t, err)
-		require.Len(t, chars, 1)
-		require.Equal(t, g.CharacterID, chars[0].ID)
-		require.True(t, chars[0].IsPrimary)
-		require.Nil(t, chars[0].Code)
-	})
+	}
 }
 
 func TestDiscordLogin_BanChecksAndSessionRevocation(t *testing.T) {
@@ -407,7 +392,7 @@ func TestLinkAndUnlinkDiscord_RulesAndIdempotency(t *testing.T) {
 	err = m.UnlinkDiscord(ctx, dcOnlyP)
 	testkit.RequireCode(t, err, identity.ErrLastLoginMethod.Code)
 
-	// 設定 PIN 但沒有啟用中的有代碼角色（例如只有收養來的無代碼角色）仍不能解除綁定
+	// 設定 PIN 但沒有啟用中的有代碼角色仍不能解除綁定
 	require.NoError(t, m.UpdatePIN(ctx, dcOnlyP, "5678"))
 	err = m.UnlinkDiscord(ctx, dcOnlyP)
 	testkit.RequireCode(t, err, identity.ErrLastLoginMethod.Code)

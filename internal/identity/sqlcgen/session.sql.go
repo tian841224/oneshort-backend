@@ -25,7 +25,7 @@ type ExpireGuestAccountParams struct {
 	ID        uuid.UUID
 }
 
-// 訪客登出後立即過期；已過期的不重寫時間。
+// 結束訪客身分時立即過期；已過期的不重寫時間。
 func (q *Queries) ExpireGuestAccount(ctx context.Context, arg ExpireGuestAccountParams) error {
 	_, err := q.db.Exec(ctx, expireGuestAccount, arg.ExpiredAt, arg.ID)
 	return err
@@ -142,15 +142,15 @@ func (q *Queries) FindSessionByTokenHash(ctx context.Context, tokenHash []byte) 
 	return i, err
 }
 
-const getAccountKindForUpdate = `-- name: GetAccountKindForUpdate :one
+const getAccountKindForLogout = `-- name: GetAccountKindForLogout :one
 SELECT kind
 FROM identity.accounts
 WHERE id = $1
-FOR UPDATE
+FOR NO KEY UPDATE
 `
 
-func (q *Queries) GetAccountKindForUpdate(ctx context.Context, id uuid.UUID) (string, error) {
-	row := q.db.QueryRow(ctx, getAccountKindForUpdate, id)
+func (q *Queries) GetAccountKindForLogout(ctx context.Context, id uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, getAccountKindForLogout, id)
 	var kind string
 	err := row.Scan(&kind)
 	return kind, err

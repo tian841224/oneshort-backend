@@ -15,6 +15,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/party/sqlcgen"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
+	"github.com/tian841224/oneshort-backend/internal/platform/outbox"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
 )
@@ -43,40 +44,44 @@ type CreateInput struct {
 	Slots []domain.SlotInput
 }
 
-// CreateParty 建立隊伍並回傳建立者視角的詳情。
-func (m *Module) CreateParty(ctx context.Context, p principal.Principal, in CreateInput) (Detail, error) {
-	if !p.HasSession() {
-		return Detail{}, apperr.ErrSessionRequired
-	}
+// prepareParty 在交易外驗證隊伍並產生 ID，交易重試時沿用同一組。
+func prepareParty(in CreateInput, now time.Time) (*domain.Party, error) {
 	// 先檢查席位數量，再為每個席位產生 ID，避免請求帶大量席位時做無謂的工作。
 	if err := domain.CheckSlotCount(len(in.Slots)); err != nil {
-		return Detail{}, err
+		return nil, err
 	}
-	// ID 在交易外先產生：交易衝突重試時沿用同一組，輸出才一致。
 	partyID, err := uuid.NewV7()
 	if err != nil {
-		return Detail{}, fmt.Errorf("party.CreateParty: 產生隊伍 ID 失敗: %w", err)
+		return nil, fmt.Errorf("party.CreateParty: 產生隊伍 ID 失敗: %w", err)
 	}
 	slotIDs := make([]uuid.UUID, len(in.Slots))
 	for i := range slotIDs {
 		if slotIDs[i], err = uuid.NewV7(); err != nil {
-			return Detail{}, fmt.Errorf("party.CreateParty: 產生席位 ID 失敗: %w", err)
+			return nil, fmt.Errorf("party.CreateParty: 產生席位 ID 失敗: %w", err)
 		}
 	}
 	memberID, err := uuid.NewV7()
 	if err != nil {
-		return Detail{}, fmt.Errorf("party.CreateParty: 產生成員 ID 失敗: %w", err)
+		return nil, fmt.Errorf("party.CreateParty: 產生成員 ID 失敗: %w", err)
 	}
 
-	agg, err := domain.New(domain.NewInput{
+	return domain.New(domain.NewInput{
 		ID: partyID, SlotIDs: slotIDs, LeaderMemberID: memberID, LeaderCharacter: in.LeaderCharacterID,
 		Kind: in.Kind, Scope: in.Scope, Type: in.Type,
 		TargetRaidID: in.TargetRaidID, TargetMapID: in.TargetMapID, TargetCustomName: in.TargetCustomName,
 		Title: in.Title, Note: in.Note, Channel: in.Channel, ScheduledAt: in.ScheduledAt,
 		RequiresPassword: in.RequiresPassword, Password: in.Password, RequiresApproval: in.RequiresApproval,
 		AllowUnlinked: in.AllowUnlinked, ShowChannelOnCard: in.ShowChannelOnCard,
-		Slots: in.Slots, Now: m.clock.Now(),
+		Slots: in.Slots, Now: now,
 	})
+}
+
+// CreateParty 建立隊伍並回傳建立者視角的詳情。
+func (m *Module) CreateParty(ctx context.Context, p principal.Principal, in CreateInput) (Detail, error) {
+	if !p.HasSession() {
+		return Detail{}, apperr.ErrSessionRequired
+	}
+	agg, err := prepareParty(in, m.clock.Now())
 	if err != nil {
 		return Detail{}, err
 	}
@@ -86,7 +91,7 @@ func (m *Module) CreateParty(ctx context.Context, p principal.Principal, in Crea
 	}
 	var ciphertext []byte
 	if snap.RequiresPassword {
-		ciphertext, err = m.passwordKeys.Encrypt([]byte(snap.Password), partyID[:])
+		ciphertext, err = m.passwordKeys.Encrypt([]byte(snap.Password), snap.ID[:])
 		if err != nil {
 			return Detail{}, fmt.Errorf("party.CreateParty: 加密隊伍密碼失敗: %w", err)
 		}
@@ -102,16 +107,16 @@ func (m *Module) CreateParty(ctx context.Context, p principal.Principal, in Crea
 			return ErrGuestNotAllowed
 		}
 		if agg.Policy().Exclusive() {
-			if err := m.reserveLeaderActivity(ctx, tx, partyID, fresh.AccountID); err != nil {
+			if err := m.reserveLeaderActivity(ctx, tx, snap.ID, fresh.AccountID); err != nil {
 				return err
 			}
 		}
-		return m.insertNewParty(ctx, tx, snap, agg.Policy(), ciphertext)
+		return insertNewParty(ctx, tx, m.outbox, snap, agg.Policy(), ciphertext)
 	})
 	if err != nil {
 		return Detail{}, err
 	}
-	return m.GetParty(ctx, p, partyID)
+	return m.GetParty(ctx, p, snap.ID)
 }
 
 // 新隊伍尚未寫入，不用鎖自己的列。帳號鎖會讓同帳號的新申請等建隊交易結束。
@@ -136,7 +141,7 @@ func (m *Module) reserveLeaderActivity(ctx context.Context, tx db.Tx, partyID, a
 }
 
 // insertNewParty 寫入隊伍、席位、隊長成員，並在同一交易內登記公開列表失效事件。
-func (m *Module) insertNewParty(ctx context.Context, tx db.Tx, s domain.Snapshot, policy domain.Policy, ciphertext []byte) error {
+func insertNewParty(ctx context.Context, tx db.Tx, writer *outbox.Writer, s domain.Snapshot, policy domain.Policy, ciphertext []byte) error {
 	q := sqlcgen.New(tx)
 	if err := q.InsertParty(ctx, sqlcgen.InsertPartyParams{
 		ID: s.ID, Kind: string(s.Kind), Scope: string(s.Scope), Timing: string(s.Timing),
@@ -167,7 +172,7 @@ func (m *Module) insertNewParty(ctx context.Context, tx db.Tx, s domain.Snapshot
 		}
 		return fmt.Errorf("party.CreateParty: 寫入隊長成員失敗: %w", err)
 	}
-	return m.publishListChanged(ctx, tx, policy, s.ID, s.Revision)
+	return publishListChanged(ctx, tx, writer, policy, s.ID, s.Revision)
 }
 
 // mapTargetViolation 把目標外鍵違反（清單目標或地圖在檢查之後被刪除）轉成欄位錯誤，其餘原樣包裝。
@@ -181,11 +186,11 @@ func mapTargetViolation(err error, op string) error {
 }
 
 // publishListChanged 為出現在公開列表的隊伍登記 parties.changed（列表失效）；是否出現在公開列表由 PartyPolicy 決定。
-func (m *Module) publishListChanged(ctx context.Context, tx db.Tx, policy domain.Policy, id uuid.UUID, revision int64) error {
+func publishListChanged(ctx context.Context, tx db.Tx, writer *outbox.Writer, policy domain.Policy, id uuid.UUID, revision int64) error {
 	if !policy.InPublicList() {
 		return nil
 	}
-	return m.outbox.Enqueue(ctx, tx, realtime.ToRoom(realtime.RoomPartiesPublic, events.TypePartiesChanged,
+	return writer.Enqueue(ctx, tx, realtime.ToRoom(realtime.RoomPartiesPublic, events.TypePartiesChanged,
 		events.PartiesChanged{PartyID: id, Revision: revision}))
 }
 

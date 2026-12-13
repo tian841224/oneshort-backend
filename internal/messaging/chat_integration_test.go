@@ -1,6 +1,6 @@
 //go:build integration
 
-// 用途：驗證大廳訊息的字數上限與並發重送去重。
+// 用途：驗證大廳訊息、重送去重及清理訪客前的交易條件。
 
 package messaging_test
 
@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tian841224/oneshort-backend/internal/messaging"
+	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
 	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
@@ -142,4 +143,19 @@ type chatPublisher struct{ count atomic.Int32 }
 
 func (p *chatPublisher) PublishDirect(_ context.Context, _ ...realtime.DirectEvent) {
 	p.count.Add(1)
+}
+
+func TestGuestPurge_RequiresTransactionAndAccount(t *testing.T) {
+	env := newMessagingEnv(t)
+	guest := env.createGuestPrincipal(t, "測試訪客", 100, 50)
+	ctx := t.Context()
+	require.NoError(t, env.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
+		allowed, err := env.msg.OnGuestPurging(ctx, tx, uuid.Nil)
+		require.Error(t, err)
+		require.False(t, allowed)
+		return nil
+	}))
+	allowed, err := env.msg.OnGuestPurging(ctx, nil, guest.AccountID)
+	require.Error(t, err)
+	require.False(t, allowed)
 }

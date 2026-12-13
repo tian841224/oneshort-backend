@@ -161,7 +161,7 @@ func (m *Module) revokeDepartureAccess(ctx context.Context, tx db.Tx, party lock
 }
 
 func (m *Module) announceDeparture(ctx context.Context, tx db.Tx, partyID uuid.UUID, revision int64, plan domain.Departure) error {
-	if plan.LeaderID != plan.AccountID {
+	if plan.LeaderID != uuid.Nil && plan.LeaderID != plan.AccountID {
 		notes := []messaging.Notification{{
 			AccountID: plan.LeaderID, Type: messaging.NotifyPartyMemberLeft,
 			Data:             map[string]any{"party_id": partyID, "character_ids": plan.CharacterIDs, "reason": plan.Reason},

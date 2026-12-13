@@ -125,9 +125,9 @@ func (m *Module) Logout(ctx context.Context, token string) error {
 		return nil
 	}
 	hash := crypto.HashToken(token)
-	var revoked uuid.UUID
+	var revoked []uuid.UUID
 	err := m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
-		revoked = uuid.Nil
+		revoked = nil
 		q := sqlcgen.New(tx)
 		s, err := q.FindSessionByTokenHash(ctx, hash)
 		if db.IsNoRows(err) {
@@ -136,7 +136,7 @@ func (m *Module) Logout(ctx context.Context, token string) error {
 		if err != nil {
 			return fmt.Errorf("identity.Logout: 查詢 session 失敗: %w", err)
 		}
-		kind, err := q.GetAccountKindForUpdate(ctx, s.AccountID)
+		kind, err := q.GetAccountKindForLogout(ctx, s.AccountID)
 		if db.IsNoRows(err) {
 			// 帳號在查到 session 之後被刪除，session 也已連帶刪除
 			return nil
@@ -144,27 +144,13 @@ func (m *Module) Logout(ctx context.Context, token string) error {
 		if err != nil {
 			return fmt.Errorf("identity.Logout: 鎖定帳號失敗: %w", err)
 		}
-		now := m.clock.Now()
-		n, err := q.RevokeSession(ctx, sqlcgen.RevokeSessionParams{ID: s.ID, AccountID: s.AccountID, RevokedAt: &now})
-		if err != nil {
-			return fmt.Errorf("identity.Logout: 撤銷 session 失敗: %w", err)
-		}
-		if principal.Kind(kind) == principal.KindGuest {
-			if err := q.ExpireGuestAccount(ctx, sqlcgen.ExpireGuestAccountParams{ID: s.AccountID, ExpiredAt: &now}); err != nil {
-				return fmt.Errorf("identity.Logout: 標記訪客過期失敗: %w", err)
-			}
-		}
-		if n > 0 {
-			revoked = s.ID
-		}
-		return nil
+		_, revoked, err = m.endCaller(ctx, tx, s.ID, s.AccountID, principal.Kind(kind), m.clock.Now())
+		return err
 	})
 	if err != nil {
 		return err
 	}
-	if revoked != uuid.Nil {
-		m.forgetAndBroadcastRevoked(ctx, []uuid.UUID{revoked})
-	}
+	m.forgetAndBroadcastRevoked(ctx, revoked)
 	return nil
 }
 

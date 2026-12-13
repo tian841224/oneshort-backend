@@ -1,4 +1,4 @@
-// 用途：寫入用例 SeedDemo，`oneshort seed` 用來把固定示範帳號（管理員、一般會員、訪客）與角色寫入資料庫。
+// 用途：`oneshort seed` 在同一交易內建立示範帳號、角色及其隊伍。
 // 冪等：重複執行時略過已存在的資料，示範訪客只在首次建立時附帶 24 小時有效 session。
 
 package identity
@@ -18,20 +18,27 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
 
-// SeederDeps 是示範資料寫入所需的交易、時鐘、日誌與 PIN pepper。
+// DemoPartySeeder 在示範帳號及角色已鎖定的交易內，依啟用角色與所屬帳號補建隊伍。
+type DemoPartySeeder interface {
+	SeedDemoParties(ctx context.Context, tx db.Tx, owners map[uuid.UUID]uuid.UUID) (int64, error)
+}
+
+// SeederDeps 是示範資料寫入所需的依賴。只建立身分時可省略 Parties。
 type SeederDeps struct {
 	Tx        db.TxRunner
 	Clock     clock.Clock
 	Logger    *slog.Logger
 	PINPepper string
+	Parties   DemoPartySeeder
 }
 
-// Seeder 在單一交易內建立示範帳號與角色，不使用登入、即時事件或外部服務。
+// Seeder 在單一交易內建立示範資料，不使用登入或外部服務。
 type Seeder struct {
 	tx        db.TxRunner
 	clock     clock.Clock
 	logger    *slog.Logger
 	pinPepper string
+	parties   DemoPartySeeder
 }
 
 // NewSeeder 建立示範資料寫入器。
@@ -43,7 +50,7 @@ func NewSeeder(d SeederDeps) *Seeder {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Seeder{tx: d.Tx, clock: d.Clock, logger: logger.With(slog.String("module", "identity")), pinPepper: d.PINPepper}
+	return &Seeder{tx: d.Tx, clock: d.Clock, logger: logger.With(slog.String("module", "identity")), pinPepper: d.PINPepper, parties: d.Parties}
 }
 
 // DemoCharacter 是示範帳號底下的一個遊戲角色定義。
@@ -65,10 +72,11 @@ type DemoAccount struct {
 	Characters []DemoCharacter
 }
 
-// SeedCounts 是本次 `SeedDemo` 實際新建的帳號與角色筆數。
+// SeedCounts 是本次 `SeedDemo` 實際新建的筆數。
 type SeedCounts struct {
 	Accounts   int64
 	Characters int64
+	Parties    int64
 }
 
 // DefaultDemoAccounts 回傳預設的三種身分示範帳號：管理員、一般會員（雙角色）與訪客。
@@ -251,7 +259,7 @@ func validateDemoAccounts(accounts []DemoAccount) ([]validatedDemoAccount, error
 	return out, nil
 }
 
-// SeedDemo 在單一交易內冪等寫入示範帳號（管理員、一般會員、訪客）與角色，並回傳本次新建的筆數。
+// SeedDemo 在單一交易內冪等寫入示範資料，並回傳本次新建的筆數。
 func (m *Seeder) SeedDemo(ctx context.Context, accounts []DemoAccount) (SeedCounts, error) {
 	if m.pinPepper == "" {
 		return SeedCounts{}, errors.New("identity.SeedDemo: 缺少 PINPepper")
@@ -289,19 +297,30 @@ func (m *Seeder) SeedDemo(ctx context.Context, accounts []DemoAccount) (SeedCoun
 		validated[i].pinHash = &pinHash
 	}
 
+	ids := make([]uuid.UUID, len(validated))
+	for i, acc := range validated {
+		ids[i] = acc.id
+	}
 	var result SeedCounts
 	err = m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
-		result = SeedCounts{}
 		now := m.clock.Now()
 		q := sqlcgen.New(tx)
 		var counts SeedCounts
 
+		locked, err := lockAccountsNoKeyUpdate(ctx, q, ids)
+		if err != nil {
+			return err
+		}
+		type candidate struct {
+			account validatedDemoAccount
+			created bool
+		}
+		candidates := make([]candidate, 0, len(validated))
 		for _, acc := range validated {
-			exists, err := q.ExistsAccountByID(ctx, acc.id)
-			if err != nil {
-				return fmt.Errorf("identity.SeedDemo: 查詢示範帳號失敗: %w", err)
+			row, exists := locked[acc.id]
+			if exists && (row.Kind != string(acc.kind) || row.IsAdmin != acc.isAdmin || row.MergedInto != nil || row.GuestExpiredAt != nil) {
+				continue
 			}
-			createdAccount := false
 			if !exists {
 				if acc.kind == principal.KindMember {
 					codes := make([]string, 0, len(acc.characters))
@@ -328,10 +347,20 @@ func (m *Seeder) SeedDemo(ctx context.Context, accounts []DemoAccount) (SeedCoun
 				if err != nil {
 					return fmt.Errorf("identity.SeedDemo: 寫入示範帳號失敗: %w", err)
 				}
-				counts.Accounts += n
-				createdAccount = n > 0
+				if n == 0 {
+					// 另一個寫入者已取得同一帳號，本次沒有鎖住它。
+					continue
+				}
+				candidates = append(candidates, candidate{account: acc, created: true})
+				continue
 			}
+			candidates = append(candidates, candidate{account: acc})
+		}
 
+		ready := make([]validatedDemoAccount, 0, len(candidates))
+		for _, c := range candidates {
+			acc := c.account
+			var inserted int64
 			for _, ch := range acc.characters {
 				n, err := q.InsertDemoCharacter(ctx, sqlcgen.InsertDemoCharacterParams{
 					ID:         ch.id,
@@ -349,10 +378,22 @@ func (m *Seeder) SeedDemo(ctx context.Context, accounts []DemoAccount) (SeedCoun
 				if err != nil {
 					return fmt.Errorf("identity.SeedDemo: 寫入示範角色失敗: %w", err)
 				}
-				counts.Characters += n
+				inserted += n
 			}
 
-			if acc.kind == principal.KindGuest && createdAccount {
+			// 代碼預查後仍可能有玩家搶先註冊。新帳號必須建齊角色，既有帳號則允許略過重複角色。
+			if c.created && inserted != int64(len(acc.characters)) {
+				n, err := q.DeleteIncompleteDemoAccount(ctx, sqlcgen.DeleteIncompleteDemoAccountParams{ID: acc.id, CreatedAt: now})
+				if err != nil {
+					return fmt.Errorf("identity.SeedDemo: 撤回不完整的示範帳號失敗: %w", err)
+				}
+				if n != 1 {
+					return errors.New("identity.SeedDemo: 未撤回不完整的示範帳號")
+				}
+				continue
+			}
+
+			if c.created && acc.kind == principal.KindGuest {
 				if err := q.CreateSession(ctx, sqlcgen.CreateSessionParams{
 					ID:                 acc.guestSessionID,
 					TokenHash:          acc.guestTokenHash,
@@ -364,8 +405,23 @@ func (m *Seeder) SeedDemo(ctx context.Context, accounts []DemoAccount) (SeedCoun
 					return fmt.Errorf("identity.SeedDemo: 建立示範訪客 session 失敗: %w", err)
 				}
 			}
+			if c.created {
+				counts.Accounts++
+			}
+			counts.Characters += inserted
+			ready = append(ready, acc)
 		}
 
+		if m.parties != nil {
+			owners, err := lockDemoOwners(ctx, q, ready)
+			if err != nil {
+				return err
+			}
+			counts.Parties, err = m.parties.SeedDemoParties(ctx, tx, owners)
+			if err != nil {
+				return fmt.Errorf("identity.SeedDemo: 建立示範隊伍失敗: %w", err)
+			}
+		}
 		result = counts
 		return nil
 	})
@@ -375,6 +431,37 @@ func (m *Seeder) SeedDemo(ctx context.Context, accounts []DemoAccount) (SeedCoun
 	m.logger.InfoContext(ctx, "示範帳號資料已寫入",
 		slog.Int64("accounts", result.Accounts),
 		slog.Int64("characters", result.Characters),
+		slog.Int64("parties", result.Parties),
 	)
 	return result, nil
+}
+
+// lockDemoOwners 排除已停用、轉移或改過代碼的示範角色，避免替其他玩家開團。
+func lockDemoOwners(ctx context.Context, q *sqlcgen.Queries, accounts []validatedDemoAccount) (map[uuid.UUID]uuid.UUID, error) {
+	type owner struct {
+		accountID uuid.UUID
+		code      string
+	}
+	var ids []uuid.UUID
+	expected := make(map[uuid.UUID]owner)
+	for _, acc := range accounts {
+		for _, ch := range acc.characters {
+			if ch.code != nil {
+				ids = append(ids, ch.id)
+				expected[ch.id] = owner{accountID: acc.id, code: *ch.code}
+			}
+		}
+	}
+	chars, err := q.LockCharacters(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("identity.SeedDemo: 鎖定示範角色失敗: %w", err)
+	}
+	active := make(map[uuid.UUID]uuid.UUID, len(chars))
+	for _, ch := range chars {
+		want := expected[ch.ID]
+		if ch.DeletedAt == nil && ch.Code != nil && *ch.Code == want.code && ch.AccountID == want.accountID {
+			active[ch.ID] = ch.AccountID
+		}
+	}
+	return active, nil
 }

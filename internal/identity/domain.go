@@ -9,8 +9,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/google/uuid"
-
 	"github.com/tian841224/oneshort-backend/internal/kernel/level"
 	"github.com/tian841224/oneshort-backend/internal/kernel/opt"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
@@ -70,22 +68,6 @@ const (
 	QuickLoginStatusRequiresPIN QuickLoginStatus = "REQUIRES_PIN"
 	QuickLoginStatusDiscordOnly QuickLoginStatus = "DISCORD_ONLY"
 )
-
-// GuestMergeReason 是訪客合併時單一隊伍的處理結果原因。
-type GuestMergeReason string
-
-// GuestMergeItem 是訪客合併在單一隊伍的處理結果。
-type GuestMergeItem struct {
-	PartyID uuid.UUID
-	Reason  GuestMergeReason
-}
-
-// GuestMergeResult 是訪客登入既有帳號後的合併摘要。
-type GuestMergeResult struct {
-	Claimed  []GuestMergeItem
-	Skipped  []GuestMergeItem
-	Warnings []GuestMergeItem
-}
 
 // profile 是檢查過的角色顯示資料。
 type profile struct {

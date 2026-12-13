@@ -143,6 +143,13 @@ func TestPartyClosed_GuestPurgeRechecksParticipation(t *testing.T) {
 	s.logoutBeforeGuest(t, visitor)
 	s.logoutBeforeGuest(t, applicant)
 	s.logoutBeforeGuest(t, guests[last])
+	status, reason := s.applicationStatus(t, app.ID)
+	require.Equal(t, "CANCELLED", status)
+	require.NotNil(t, reason)
+	require.Equal(t, "GUEST_EXPIRED", *reason)
+	var visits int
+	require.NoError(t, s.pool.QueryRow(ctx, `SELECT count(*) FROM party.party_visitors WHERE party_id=$1`, quick.ID).Scan(&visits))
+	require.Zero(t, visits)
 
 	// 只看房、只申請都可以清除。依排程的帳號順序，在第一筆的連帶刪除暫停。
 	tx, err := s.pool.Begin(ctx)

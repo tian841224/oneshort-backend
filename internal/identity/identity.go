@@ -38,23 +38,19 @@ type PINObserver interface {
 	ObservePINThrottled(layer string)
 }
 
-// GuestMergeInput 是已鎖定並驗證的訪客與登入目標；收養時兩個角色 ID 相同。
-type GuestMergeInput struct {
-	GuestAccountID    uuid.UUID
-	GuestCharacterID  uuid.UUID
-	TargetAccountID   uuid.UUID
-	TargetCharacterID uuid.UUID
-	Result            *GuestMergeResult
+// GuestLifecycleHook 在訪客帳號上鎖後結束隊伍身分，沿用呼叫端交易。
+type GuestLifecycleHook interface {
+	OnGuestExpired(ctx context.Context, tx db.Tx, accountID uuid.UUID) (leftParty bool, cancelledApplications int, err error)
 }
 
-// MergeParticipant 在登入交易內搬移自己擁有的訪客資料，不得另開交易或呼叫外部服務。
-type MergeParticipant interface {
-	MergeGuest(context.Context, db.Tx, GuestMergeInput) error
+// GuestPurgeHook 在刪除過期訪客前確認能否連帶清除其資料。
+type GuestPurgeHook interface {
+	OnGuestPurging(ctx context.Context, tx db.Tx, accountID uuid.UUID) (canPurge bool, err error)
 }
 
-// PartyMerger 在帳號與角色已鎖定的交易內處理訪客隊伍，或判斷會員能否合併。
-type PartyMerger interface {
-	MergeParticipant
+// PartyLifecycle 提供訪客退出與兩個會員帳號合併前的隊伍檢查。
+type PartyLifecycle interface {
+	GuestLifecycleHook
 	ListMergeBlockers(ctx context.Context, q db.Querier, sourceID, targetID uuid.UUID) ([]MergeBlocker, error)
 }
 
@@ -88,48 +84,43 @@ type Deps struct {
 
 // Module 是 identity 模組。
 type Module struct {
-	pool              db.Querier
-	tx                db.TxRunner
-	clock             clock.Clock
-	logger            *slog.Logger
-	broadcaster       SessionBroadcaster
-	outbox            *outbox.Writer
-	pinMetrics        PINObserver
-	pinThrottle       *pinThrottle
-	pinPepper         string
-	discord           DiscordClient
-	oauthState        oauthStateCodec
-	oauthStateGuard   *oauthStateGuard
-	sessions          *sessionCache
-	trustedProxyHops  int
-	allowDevSessions  bool
-	mergeParticipants []MergeParticipant
-	partyMerger       PartyMerger
+	pool             db.Querier
+	tx               db.TxRunner
+	clock            clock.Clock
+	logger           *slog.Logger
+	broadcaster      SessionBroadcaster
+	outbox           *outbox.Writer
+	pinMetrics       PINObserver
+	pinThrottle      *pinThrottle
+	pinPepper        string
+	discord          DiscordClient
+	oauthState       oauthStateCodec
+	oauthStateGuard  *oauthStateGuard
+	sessions         *sessionCache
+	trustedProxyHops int
+	allowDevSessions bool
+	parties          PartyLifecycle
+	guestPurge       GuestPurgeHook
 }
 
-// Wire 在開始服務前設定會員合併檢查，並依全域鎖順序註冊訪客資料搬移的參與者。
-func (m *Module) Wire(parties PartyMerger, participants ...MergeParticipant) {
-	if parties == nil {
-		panic("identity: 隊伍合併處理不可為 nil")
+// Wire 在服務開始前註冊隊伍和聊天的訪客生命週期處理。
+func (m *Module) Wire(parties PartyLifecycle, guestPurge GuestPurgeHook) {
+	if parties == nil || guestPurge == nil {
+		panic("identity: 訪客生命週期處理不可為 nil")
 	}
-	for _, participant := range participants {
-		if participant == nil {
-			panic("identity: 合併參與者不可為 nil")
-		}
-	}
-	m.partyMerger = parties
-	m.mergeParticipants = append([]MergeParticipant(nil), participants...)
+	m.parties = parties
+	m.guestPurge = guestPurge
 }
 
-// Validate 檢查完整服務需要的依賴與合併接線。
+// Validate 檢查完整服務需要的依賴與訪客生命週期接線。
 func (m *Module) Validate() error {
 	if m.pool == nil || m.tx == nil || m.clock == nil ||
 		m.broadcaster == nil || m.outbox == nil || m.pinPepper == "" ||
 		m.discord == nil || len(m.oauthState.hmacKey) == 0 {
 		return errors.New("identity: 完整服務依賴尚未齊全")
 	}
-	if m.partyMerger == nil {
-		return errors.New("identity: 尚未設定會員合併檢查與訪客合併參與者")
+	if m.parties == nil || m.guestPurge == nil {
+		return errors.New("identity: 尚未設定會員合併檢查與訪客生命週期處理")
 	}
 	return nil
 }

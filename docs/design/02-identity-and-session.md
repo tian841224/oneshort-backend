@@ -1,5 +1,5 @@
 ---
-description: 身分、session、登入、角色與訪客合併的設計與業務規則；改動 identity 模組前先讀
+description: 身分、session、登入、角色與訪客生命週期的設計與業務規則；改動 identity 模組前先讀
 covers:
   - internal/identity/
   - db/queries/identity/
@@ -49,12 +49,12 @@ covers:
 | 什麼算活動 | 帶此 session 的任何 HTTP request；WebSocket 心跳（伺服器收到客戶端的 pong） |
 | 延展寫入節流 | `last_seen_at` 距今超過 10 分鐘才寫一次；實際到期最多比理論值早 10 分鐘 |
 | Cookie 期限 | 固定設長（訪客 30 天、會員到 `absolute_expires_at`），在 HTTP 延展時一併重設；**伺服器端 `expires_at` 才是唯一有效性依據**。這樣只靠 WebSocket 延展時，瀏覽器的 cookie 也不會先過期 |
-| 登入時重驗 | 若請求開始時帶有可用的 session，快速登入（含註冊）與 Discord 登入會在取得帳號鎖後，依當下時間重驗 session。等候期間已到期就回 401 `ACCESS_SESSION_REQUIRED`，不升級或刪除訪客，也不搬移組隊紀錄、通知與訊息 |
+| 登入時重驗 | 若請求開始時帶有可用的 session，快速登入（含註冊）與 Discord 登入會在取得帳號鎖後，依當下時間重驗 session。等候期間已到期就回 401 `ACCESS_SESSION_REQUIRED`，登入交易不改訪客資料或席位 |
 | 換發 token（輪換） | 只在本人的請求中發生：登入、訪客升級、帳號合併時發新 token 並撤銷舊的。切換目前角色不換 token |
 | 撤銷 | 設 `revoked_at`，並在 Redis `rt:control` 廣播 `session.revoked`，所有 api 實例清快取並關閉該 session 的 WebSocket |
 | 快取 | 每個 api 實例的記憶體 LRU（上限 10,000 筆），TTL 30 秒；只快取有效的 session，不快取不認得的 token。`rt:control` 訂閱建立或重新連上時整個清空（斷線期間可能漏掉撤銷） |
 | 管理員權限、封禁變更（他人觸發） | 不換 token：管理員權限變更或本人切換／停用目前角色 → 廣播 `account.sessions_invalidated` 清該帳號快取，下一個請求讀到新資料；封禁 → 撤銷該帳號所有 session |
-| 登出 | 撤銷目前 session（以 cookie 的 token 查找，已過期的 session 也撤銷）、清 cookie；沒有 cookie 或 token 不認得也回 204。**訪客登出**：在同一個交易內直接執行 §5.4 的過期與移出流程（不等排程）；`GuestLifecycleHook` 建立（3.9）之前只寫入 `guest_expired_at` |
+| 登出 | 撤銷目前 session（以 cookie 的 token 查找，已過期的 session 也撤銷）、清 cookie；沒有 cookie 或 token 不認得也回 204。訪客登出會在同一交易執行 §5.4，撤銷全部訪客 session 並釋放隊伍資格 |
 | 排程清除 | worker 工作 `identity.session-purge` 每日 04:00（遊戲時區 `Asia/Taipei`，未滿 24 小時重啟或失敗可補跑／重試）分批刪除已過期或已撤銷超過 7 天的 session，避免與訪客過期或登出流程競態並保留短期除錯紀錄 |
 
 **延展的 SQL 語意**（實作必須等價）：只在 `a.guest_expired_at IS NULL AND revoked_at IS NULL AND expires_at > now() AND last_seen_at < now() - 10 分鐘` 時更新；新 `expires_at = LEAST(now() + 視窗, COALESCE(absolute_expires_at, 'infinity'))`。
@@ -88,7 +88,7 @@ covers:
 | 代碼狀態 | 呼叫者目前是訪客 | 呼叫者沒有 session |
 |---|---|---|
 | 代碼不存在 | **原地升級**（§5.2） | 建立新會員帳號 + 主角色 |
-| 代碼存在、PIN 正確 | 登入該帳號 + **合併訪客**（§5.3） | 登入該帳號 |
+| 代碼存在、PIN 正確 | 結束訪客身分，登入原會員（§5.3） | 登入該帳號 |
 | PIN 錯誤 | 回錯誤，訪客 session 不受影響 | 回錯誤 |
 
 補充規則：
@@ -121,7 +121,7 @@ PIN 錯誤節流**依來源 IP 與全站失敗次數限制可疑流量，不鎖�
 
 - `GET /api/v3/auth/discord/authorize?intent=login|link`：產生 state 與 PKCE（S256）verifier，以 HMAC-SHA256 簽章放進短效 HttpOnly cookie（5 分鐘，`Path=/api/v3`），回傳授權 URL（`redirect_uri` 指向前端 `/auth/discord/callback`）。`link` 只允許會員呼叫。
 - **state 綁定用途與防重放**：`intent` 與發起者（`link` 時是帳號 ID）跟 state 一起簽章存在 HttpOnly cookie 中，callback 與綁定入口會驗證簽章、時效、用途、帳號並立即清除 cookie，同時在 Redis（不可用時退回單機記憶體）以一次性消費紀錄防止重放：
-  - `GET /auth/discord/callback` 只接受 `intent=login` 的 state，成功後回傳 `{account, character, guest_merge}` JSON、設定會員 session cookie 與 `X-Oneshort-Session: changed`。
+  - `GET /auth/discord/callback` 只接受 `intent=login` 的 state，成功後回傳 `{account, character, guest_ended}` JSON、設定會員 session cookie 與 `X-Oneshort-Session: changed`。
   - `POST /me/identities/discord`（§4.5）只接受 `intent=link` 的 state，而且目前 session 的帳號必須是發起者。
   - 這可以避免把登入用的授權碼拿去綁定，或反過來。
 - `GET /api/v3/auth/discord/callback`：驗 state、向 Discord 交換 token 並讀取 `/users/@me`（無效授權碼回 400 `IDENTITY_OAUTH_FAILED`、Discord 服務失敗回 503 `IDENTITY_DISCORD_UNAVAILABLE`），依下表處理（已登入會員再登入同樣視為切換帳號，撤銷舊 session、不合併資料）。
@@ -129,7 +129,7 @@ PIN 錯誤節流**依來源 IP 與全站失敗次數限制可疑流量，不鎖�
 | Discord 帳號狀態 | 呼叫者目前是訪客 | 呼叫者沒有 session |
 |---|---|---|
 | 從未綁定 | **原地升級**：把 Discord identity 綁到訪客帳號（沿用訪客角色，代碼仍為空） | 建立新會員帳號（沒有角色，`character` 為 `null`） |
-| 已綁定帳號 X | 登入 X + **合併訪客**（X 沒有啟用角色時收養訪客角色為主角色） | 登入 X |
+| 已綁定帳號 X | 結束訪客身分，登入 X。X 沒有啟用角色時 `character` 為 `null` | 登入 X |
 
 Discord OAuth 不會提供角色代碼。Discord 與快速登入帳號共用時，先用 PIN 登入，再走 §4.5 的綁定流程；不得依角色代碼自動綁定或登入（已確認 Q8，C32）。
 
@@ -141,7 +141,7 @@ Discord OAuth 不會提供角色代碼。Discord 與快速登入帳號共用時�
 |---|---|
 | 快速登入、Discord 登入 | 要登入的帳號 |
 | 原地升級（訪客 → 會員） | 升級後要綁上的登入方式 |
-| 訪客合併（§5.3） | 目標帳號 |
+| 從訪客登入原會員（§5.3） | 目標帳號 |
 | 會員對會員的帳號合併（§4.5） | 來源與目標兩個帳號，確認合併時在交易內重驗 |
 
 命中有效封禁時拒絕整個操作，並撤銷該帳號所有 session。
@@ -153,7 +153,7 @@ Discord OAuth 不會提供角色代碼。Discord 與快速登入帳號共用時�
 - `POST /me/identities/discord`（帶 Discord 回傳的 `code` 與 `state`，state 必須是 `intent=link`）：綁定。已綁在同一帳號上直接成功（200 `{login_methods}`）；目前帳號已綁其他 Discord 回 409 `IDENTITY_DISCORD_ALREADY_LINKED`；該 Discord 已屬於另一個帳號時，回 409 RFC 9457 `application/problem+json` 擴充 `merge_preview`（含雙方帳號與角色摘要、`blockers`、`warnings`）：沒有 blocker 時回 `IDENTITY_MERGE_REQUIRED` 並發一次性 `merge_token`（5 分鐘，以 SHA-256 存於 `identity.merge_intents`）；有 blocker（例如任一方遭封禁）時回 `IDENTITY_MERGE_BLOCKED` 且 `merge_token` 為 `null`（封禁時一併撤銷該帳號所有 session）。
 - `POST /me/account-merges`：以 `merge_token` 確認合併。交易內一次性消費憑證、鎖定雙方帳號與角色、重驗封禁與 blockers（封禁時仍提交 session 撤銷。若預覽後加入隊伍或送出待審申請，確認時回 409 `IDENTITY_MERGE_BLOCKED`，憑證已消耗，保留雙方身分與登入狀態），搬移角色（一律設為非主角色，僅在目標帳號原本沒有啟用角色時推舉來源主角色）與 Discord 綁定、標記來源帳號 `merged_into` 並清除 PIN、撤銷來源帳號全部 session 及目前裝置的舊 session，並換發新會員 session cookie 與 `X-Oneshort-Session: changed`。
 - `DELETE /me/identities/discord`：解除綁定（已無綁定時具冪等性，回 204）；不能移除最後一個可用登入方式（帳號必須同時有 PIN 與至少一個未停用且有角色代碼的角色，否則回 409 `IDENTITY_LAST_LOGIN_METHOD`）。
-- Blocker 規則沿用[附錄](#附錄帳號與登入業務規則)；party 透過 `PartyMerger.ListMergeBlockers` 查雙方所有角色，含停用角色。來源與目標分別使用 `SOURCE_` 和 `TARGET_` 前綴。招募中、滿員或佔用即時席位（含隱藏）回 `PARTY_MEMBER`，待審回 `PARTY_APPLICATION_PENDING`。沒有隊伍 ID、名稱或其他房間內容。
+- Blocker 規則沿用[附錄](#附錄帳號與登入業務規則)；party 透過 `PartyLifecycle.ListMergeBlockers` 查雙方所有角色，含停用角色。來源與目標分別使用 `SOURCE_` 和 `TARGET_` 前綴。招募中、滿員或佔用即時席位（含隱藏）回 `PARTY_MEMBER`，待審回 `PARTY_APPLICATION_PENDING`。沒有隊伍 ID、名稱或其他房間內容。
 - worker 工作 `identity.auth-cleanup` 每小時分批刪除 `expires_at <= now` 的過期 `identity.merge_intents`。
 
 ## 5. 訪客生命週期
@@ -166,7 +166,7 @@ Discord OAuth 不會提供角色代碼。Discord 與快速登入帳號共用時�
 | 在自己參與的隊伍聊天、大廳聊天 | 公會的任何功能 |
 | 編輯自己的訪客角色（暱稱、職業、等級） | 新增第二個角色、設定 PIN |
 | 讀寫隊伍攻略狀態（自己參與的隊伍） | 管理後台 |
-| 讀自己的通知與參與歷史 | 綁定 Discord（要改走 Discord 登入 = 升級） |
+| 讀自己的通知與參與歷史 | 綁定 Discord（改走 Discord 登入，依 §4.3 區分註冊和登入） |
 
 `allow_unlinked=false` 的隊伍：訪客與「只有快速登入、沒綁 Discord」的會員都不能加入。
 
@@ -179,48 +179,35 @@ Discord OAuth 不會提供角色代碼。Discord 與快速登入帳號共用時�
 
 隊伍成員資格、申請、隊長身分、聊天、通知全部原封不動，不需要任何改寫。
 
-### 5.3 訪客登入既有帳號（合併）
+### 5.3 訪客登入既有帳號
 
-在登入交易內呼叫各模組的 `MergeParticipant.MergeGuest(ctx, tx, GuestMergeInput)`，依鎖順序執行。組裝根於模組建立後透過 `identity.Wire(party, messaging)` 註冊；開始服務後不再變更註冊清單。`GuestMergeInput` 帶來源／目標帳號與角色 ID，以及本次交易專用的 `Result` 合併摘要，由 identity 在帳號與角色依 ID 升序上鎖、session 與封禁重驗後建立，參與者沿用傳入交易，不自行開交易或呼叫外部服務。
+快速登入與 Discord 登入依 [C84–C86](08-confirmed-decisions.md#1-已確認決策) 和 [ADR-DRAFT-23](../adr/ADR-DRAFT-23-guest-lifecycle.md) 結束一次性訪客身分。登入既有會員時，會員只使用自己的角色、席位、申請、看房資格、通知與組隊紀錄。即使會員沒有可用角色，也不接收訪客角色。會員間主動合併帳號另依 §4.5。
 
-完整服務組裝在 `Wire` 後呼叫 `Validate()`，檢查資料庫、交易、時鐘、撤銷廣播、outbox、PIN pepper、Discord client 與 OAuth 簽章設定；未呼叫 `Wire` 時拒絕啟動。`PartyMerger` 負責會員合併檢查，也排在訪客合併的第一個。搬移通知和聊天排在隊伍之後。
+登入交易依 ID 升序對雙方帳號取得 `FOR NO KEY UPDATE`，檢查身分、session 和封禁狀態。登入用的會員角色以 `FOR SHARE` 重讀，允許已鎖住隊伍的交易完成通知外鍵檢查。通過檢查後，依 §5.4 結束訪客並換發會員 session。若寫入或提交失敗，整筆交易回滾，保留原訪客的 session、席位與申請。只有提交成功才廣播撤銷。
 
-快速登入與 Discord 登入涉及兩個帳號時，按 ID 升序以 `FOR NO KEY UPDATE` 鎖定雙方，再依序鎖角色與隊伍。若隊長正在取消申請，該交易仍可檢查通知收件帳號的外鍵並提交。完成隊伍處理後，登入交易在搬移通知前只將原本就持有的訪客帳號鎖升為 `FOR UPDATE`，等待已開始的通知寫入完成，並擋住搬移後才要寫給舊訪客的新通知。會員帳號仍可收件。
+`POST /auth/quick-login` 與 `GET /auth/discord/callback` 成功時回傳 `{account, character, guest_ended}`。從訪客登入既有會員時，前端只在這次顯示提示，不新增會員通知。其他登入、註冊及原地升級回傳 `guest_ended: null`。舊欄位 `guest_merge` 已移除。
 
-- **party**：把訪客角色的進行中成員資格、待審申請、快速隊伍訪客紀錄改到目標帳號的**目前角色**（先依 id 升序鎖住所有受影響隊伍）。
-  - 目標角色已在同一隊伍 → 去重，保留目標角色，結果 `DUPLICATE`。訪客是隊長時，由目標角色接任隊長（已確認 Q6）。
-  - 原會員帳號已有角色在另一支即時隊伍（包含停用角色）→ 保留原會員席位，將訪客角色從衝突隊伍移出（`leave_reason=MERGE_CONFLICT`），結果 `ACTIVITY_CONFLICT`（已確認）。訪客是隊長時，隊長交給該隊席位順序（`slot_order`）最前的其他成員，跳過手動佔位；隊裡沒有其他成員時才關閉隊伍（`close_reason=EMPTY`）（已確認 Q6）。
-  - 職業／等級不符席位條件 → 不移出，警告 `SLOT_REQUIREMENT_MISMATCH`。
-  - 隊伍已關閉 → 略過，結果 `PARTY_CLOSED`。
-  - 目標帳號沒有任何**未刪除的**角色 → 收養訪客角色為主角色（角色代碼維持空值，之後可自行設定）。收養時不用改角色 ID，但仍須按原會員席位判斷衝突。
-  - 登入後只保留會員身分。訪客移出時在 `guest_merge.skipped` 回報 `ACTIVITY_CONFLICT`，另送一筆不可關閉的 `party.member_removed` 給登入的會員。接任者只透過隊伍更新得知，不另發通知。合併後與即時席位衝突的待審申請一律自動取消，逐筆通知會員。同一支隊伍和預約仍適用原規則。見 C71、C72。
-  - 刪除訪客帳號前，把已離隊的紀錄改到會員角色，保留原始時間、離隊原因、當時人數與隊伍版本。收養時角色 ID 不變，若停用角色與收養角色仍在同隊，兩者沿用較早的隊聊起點。歷史、在隊與待審涉及的隊伍須一起按 ID 升序鎖定。
-  - 3.6a 先處理跨隊衝突與收養，3.7 加入參與歷史和隊聊起點。其他成員、待審和看房資格的搬移與去重屬 3.9。
-- **messaging**：通知以 `account_id` 搬到目標帳號；所有收件者通知中指向訪客角色的 `actor_character_id`，以及大廳與隊伍聊天的 `sender_character_id` 改為目標角色。搬移訊息不會取得隊聊資格（C74），已關團的訊息隨關團刪除。收養時角色 ID 不變，仍須搬移通知帳號。保留通知與訊息 ID、`client_msg_id`、內容、建立時間及已讀狀態，不重新套用目標偏好，不產生新的通知或即時事件。訪客偏好不搬移，保留目標會員設定。
-- 最後刪除訪客帳號（cascade 清掉剩餘資料），發新 session。
+| `guest_ended` 欄位 | 用途 |
+|---|---|
+| `left_party` | 此次登入是否讓訪客離隊。交接隊長或無人接手而關團都算離隊，只有看房時為 `false` |
+| `cancelled_applications` | 這次因訪客身分結束取消的待審申請數，排除其他申請人和已結案的申請 |
 
-登入回應附 `guest_merge: { claimed[], skipped[], warnings[] }`，每筆含 `party_id` 與 `reason`；`reason` 是契約中的列舉 `GuestMergeReason`（`ACTIVITY_CONFLICT`、`DUPLICATE`、`PARTY_CLOSED`、`SLOT_REQUIREMENT_MISMATCH`），**不是錯誤碼**。整個合併是單一交易：要嘛全部完成，要嘛整個登入失敗、訪客 session 保持不變（可安全重試）。
+例如，會員在等甲隊審核，登出後用訪客加入乙隊。登入原會員時，訪客離開乙隊，會員的甲隊申請仍有效，回傳 `{"left_party":true,"cancelled_applications":0}`。如果訪客只申請乙隊且仍在等審核，登入時會取消訪客的乙隊申請，回傳 `{"left_party":false,"cancelled_applications":1}`。若隊長已先處理申請，則依鎖定隊伍後的實際狀態計算。
 
-### 5.4 過期與自動移出（worker 工作 `identity.guest-expiry`，每 5 分鐘；訪客登出時同步執行）
+### 5.4 過期與自動移出
 
-挑出 `kind=GUEST`、`guest_expired_at IS NULL`、且所有 session 都已過期或撤銷的帳號，逐一在獨立交易內（訪客登出時則在登出交易內，對該帳號立即執行）：
+訪客登出、成功登入既有會員及開發用身分切換會立即執行。排程 `identity.guest-expiry` 每 5 分鐘尋找沒有有效 session 的訪客，每個帳號使用獨立交易。已標記過期卻仍有未釋放資格的舊帳號也會被選入，保留原本的過期時間。單筆交易逾時只影響該帳號，排程本身未取消時繼續下一筆。
 
-1. 鎖定訪客帳號（`FOR UPDATE SKIP LOCKED`，避免排程阻塞線上交易）與其尚未撤銷的 session（`FOR UPDATE`，依 `accounts → sessions` 鎖順序且不跳鎖），確認沒有仍有效的 session，若有尚未撤銷的過期 session 則一併撤銷，避免與滑動延展產生寫入偏斜。
-2. 呼叫 `GuestLifecycleHook.OnGuestExpired(ctx, tx, accountID)`：
-   - **party**：該訪客在每個進行中隊伍——是隊長 → 關閉隊伍（`close_reason=LEADER_EXPIRED`）；否則移出（`leave_reason=GUEST_EXPIRED`）。取消所有待審申請、移除快速隊伍訪客紀錄。發事件通知隊長與隊伍房間。
-3. 設 `guest_expired_at = now()`。
+1. 排程用 `FOR NO KEY UPDATE SKIP LOCKED` 鎖帳號，再按 ID 升序以 `FOR UPDATE` 鎖定所有未撤銷的 session。取得鎖後才讀取目前時間，若任一 session 仍有效就跳過。
+2. identity 撤銷訪客所有 session，首次過期時寫入 `guest_expired_at`。每個入口都只在交易成功後廣播本次撤銷的 session，回滾、重試中的失敗嘗試及已撤銷的 session 不重複廣播。組裝根透過 `identity.Wire(party, messaging)` 註冊處理方法，啟動前以 `Validate` 檢查。party 的 `OnGuestExpired` 沿用原交易，透過 `party.guest_activity_v(account_id, party_id)` 找出受影響隊伍，去重後按 ID 升序鎖定，再查目前資格。
+3. 取消訪客所有待審申請，原因為 `GUEST_EXPIRED`。清除本人的看房紀錄和密碼檢視授權，撤銷失去資格的訂閱。其他帳號的看房資格不受影響。
+4. 隊員以 `GUEST_EXPIRED` 離隊，依偏好通知隊長。訪客隊長離開時，由席位最前的其他玩家接任，跳過手動佔位，不另發接任通知。無人可接才以 `LEADER_EXPIRED` 關團。關團沿用 [隊伍規則](03-party.md#32-離隊與關閉原因對照事件與收件者)，包含取消其他待審申請和清除全房看房資格。
 
-因為 WebSocket 心跳算活動，還連著的訪客不會過期，所以這裡不需要關閉連線。
+### 5.5 清除
 
-### 5.5 清除（worker 工作 `identity.guest-purge`，每小時）
+`identity.guest-purge` 每小時分批清除過期訪客。掃描時和鎖住帳號後都確認 `party.guest_activity_v` 已沒有殘留資格，並透過 `party.character_participation_v` 確認曾參與的隊伍都已關閉**超過** 72 小時。先前離隊也要等，單純看房或申請不算參與。
 
-刪除符合以下全部條件的訪客帳號（cascade 刪除角色、成員紀錄、申請、通知、聊天）：
-- `guest_expired_at IS NOT NULL`；
-- 參與過的隊伍都已關閉超過 72 小時（或從未參與）。
-
-候選掃描與鎖住帳號後的刪除都透過 `party.character_participation_v` 檢查帳號底下所有角色。已先離隊的紀錄也要檢查，只有看房或待審不算參與。關團滿 72 小時時詳情不再可見，超過 72 小時後才可清除。
-
-刪除前呼叫 `GuestLifecycleHook.OnGuestPurging` 讓各模組做非 cascade 的清理。
+刪除前在同一交易呼叫 messaging 的 `OnGuestPurging`。若仍有未滿 24 小時的大廳或隊伍訊息，這次先保留帳號，讓其他玩家仍能看到原訪客名稱。關團仍會立即清除該隊訊息。符合清除條件時才刪除帳號，角色、申請、參與紀錄、通知和訊息隨外鍵一併清除。
 
 ## 6. 對其他模組的公開介面（`internal/identity` 主套件）
 
@@ -236,15 +223,16 @@ Discord OAuth 不會提供角色代碼。Discord 與快速登入帳號共用時�
 | `LockCharacterShared(ctx, tx, characterID)` | 以共享鎖鎖定任一帳號名下的角色（含已停用），避免申請人取消時角色被同時修改或刪除，找不到時回 `IDENTITY_CHARACTER_NOT_FOUND`。呼叫端先取得帳號鎖 | party（自行取消申請、隊聊發言） |
 | `ListDiscordAccountIDs(ctx, q, ids)` | 批次回傳已綁定 Discord 的帳號 ID | party（修改加入資格） |
 | `HasDiscordIdentity(ctx, q, accountID)` | 帳號是否綁定 Discord | party（`allow_unlinked` 檢查） |
-| `Wire(parties PartyMerger, participants ...MergeParticipant)` | 開始服務前接上會員合併檢查，依鎖順序註冊訪客合併參與者 | 組裝根 |
+| `Wire(parties PartyLifecycle, guestPurge GuestPurgeHook)` | 啟動前註冊會員合併檢查、訪客離隊和清除前的訊息期限檢查 | 組裝根 |
 | `Validate()` | 檢查完整服務必要依賴及 `Wire` 是否已明確設定；失敗時不開始服務 | 組裝根 |
-| `NewSeeder(SeederDeps)`／`Seeder.SeedDemo(ctx, accounts)` | 僅依賴交易、時鐘、日誌與 PIN pepper 的示範資料寫入器；不建立完整登入模組 | CLI 組裝根 |
+| `NewSeeder(SeederDeps)`／`Seeder.SeedDemo(ctx, accounts)` | 輕量寫入器，回傳 `SeedCounts` 中的 `Accounts`、`Characters`、`Parties`。僅寫入身分時可省略 `SeederDeps.Parties` | CLI 組裝根 |
+| `DemoPartySeeder` | `SeedDemoParties(ctx, tx, owners)` 接收已鎖定且啟用的示範角色 ID 與帳號 ID 對照，沿用交易回傳新增隊數 | party 實作，identity 呼叫 |
 | `principal.Resolver`（介面定義在 `platform/principal`，identity 實作） | `Resolve(ctx, cookieToken) (Principal, error)`、`Touch(ctx, sessionID) (principal.Extension, error)`（有延展時回傳 cookie 應保留的時間）；供 httpx 中介層與 WebSocket gateway 使用 | 組裝根注入 platform |
 | `rt:control` 訂閱端 | `ForgetSession(sessionID)`、`ForgetAllSessions()`：清本實例的 session 快取 | 組裝根接到 `realtime.Control.Run` |
 | `identity.Bans` | `Ban(ctx, tx, ...)`、`Unban(...)`、`ListBans(...)` | moderation |
-| `identity.PartyMerger`（由 party 實作） | 內含 `MergeParticipant`，另提供 `ListMergeBlockers(ctx, q, sourceID, targetID)`，會員合併預覽和確認共用，沿用呼叫端交易 | identity 呼叫 |
-| `identity.MergeParticipant`（由其他模組實作） | `MergeGuest(ctx, tx, GuestMergeInput) error`，搬移訪客資料 | identity 呼叫 |
-| `identity.GuestLifecycleHook`（由其他模組實作） | `OnGuestExpired`、`OnGuestPurging` | identity 呼叫 |
+| `identity.PartyLifecycle` | 內含 `GuestLifecycleHook` 與 `ListMergeBlockers(ctx, q, sourceID, targetID)`，會員合併預覽和確認共用後者 | party 實作，identity 呼叫 |
+| `identity.GuestLifecycleHook` | `OnGuestExpired(ctx, tx, accountID) (leftParty bool, cancelledApplications int, err error)` | party 實作，identity 呼叫 |
+| `identity.GuestPurgeHook` | `OnGuestPurging(ctx, tx, accountID) (canPurge bool, err error)` | messaging 實作，identity 呼叫 |
 
 ## 7. 角色
 
@@ -266,8 +254,8 @@ Discord OAuth 不會提供角色代碼。Discord 與快速登入帳號共用時�
 - **`POST /api/v3/dev/sessions`（僅 `APP_ENV=local` 掛載）**：`public` 存取等級（預設 `write` 限流），請求 `{ code, name?, job_class_id?, level?, is_admin? }`；`identity.Module` 內另有 `AllowDevSessions` 旗標防護，非 `local` 環境一律回 404。
   - 代碼已存在：免 PIN 登入該帳號並切換目前使用角色，若傳入 `is_admin` 且異於現值（僅會員帳號）則更新管理員權限並廣播 `account.sessions_invalidated`；仍會檢查有效封禁（撤銷該帳號所有 session 並回 `IDENTITY_ACCOUNT_BANNED`）與軟刪除角色（`IDENTITY_CHARACTER_UNAVAILABLE`）。
   - 代碼不存在：自動建立會員帳號（無 PIN）與主角色（未指定欄位預設 `name=code`、`job_class_id=0` 初心者、`level=100`），依 `is_admin`（預設 `false`）設定管理員權限。
-  - 若呼叫端原本帶有有效 session，交易內會撤銷舊 session 並於 commit 後廣播失效，設定新會員 session cookie 與 `X-Oneshort-Session: changed`。
-- **`oneshort seed`（僅 `APP_ENV=local` 與 `demo` 允許）**：以輕量設定 `config.LoadSeed()`（`APP_ENV`、`DB_URL`、`PIN_PEPPER`）啟動，單一交易冪等寫入預設的三種身分示範帳號（管理員 `ADMIN01`、一般會員含雙角色 `DEMO01`/`DEMO01B`、訪客附帶 24 小時有效 session；會員帳號公開 PIN `1234`）。若示範會員代碼已被既有資料占用則整組略過，外鍵缺少職業時提示先執行 `oneshort seed-catalog`；`APP_ENV=production` 一律拒絕。
+  - 若呼叫端原本帶有有效 session，訪客依 §5.4 結束身分，會員只撤銷舊 session 並於 commit 後廣播失效，設定新會員 session cookie 與 `X-Oneshort-Session: changed`。
+- **`oneshort seed`（僅 `APP_ENV=local` 與 `demo` 允許）**：以輕量設定 `config.LoadSeed()`（`APP_ENV`、`DB_URL`、`PIN_PEPPER`）啟動，單一交易冪等寫入預設的三種身分示範帳號（管理員 `ADMIN01`、一般會員含雙角色 `DEMO01`/`DEMO01B`、訪客附帶 24 小時有效 session；會員帳號公開 PIN `1234`）。首次建立示範會員時，任一角色代碼已被使用或同時被其他人註冊，就略過該帳號、所有角色與對應隊伍，既有帳號不受影響。外鍵缺少職業時提示先執行 `oneshort seed-catalog`；`APP_ENV=production` 一律拒絕。示範隊伍在同一交易補建，見 [framework/10 §2.3](../framework/10-deployment-environments.md#23-示範資料)。
 
 ---
 

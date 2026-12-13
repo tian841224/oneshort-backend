@@ -68,13 +68,13 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 
 | 呼叫方 | 可以呼叫 | 用途 |
 |---|---|---|
-| `party` | identity、catalog、guild、messaging | 角色資格、目標解析、公會會員資格、通知、隊聊起點與關團清除 |
+| `party` | identity、catalog、guild、messaging | 角色資格、示範帳號、目標解析、公會會員資格、通知、隊聊起點與關團清除 |
 | `guild` | identity、catalog、party、messaging | 角色資格、BOSS 參照、建立／清理公會隊伍、通知 |
 | `guide` | catalog、party | 攻略目標、隊伍成員資格 |
 | `moderation` | identity、party、guild、messaging | 封禁、強制關團、強制解散公會、廣播 |
 | `messaging` | identity、party、guild | 會員偏好寫入的 session 與帳號身分重驗、聊天權限判斷（目前角色、隊伍成員、公會成員） |
 | `stats` | identity | 會員總數 |
-| `identity` | 透過 `PartyMerger`、`MergeParticipant` 和帳號生命週期鉤子回呼，角色職業以外鍵指向 `catalog.job_classes` | 會員合併檢查、訪客合併、過期與清除 |
+| `identity` | 透過 `PartyLifecycle`、`GuestPurgeHook` 回呼 party、messaging，角色職業以外鍵指向 `catalog.job_classes` | 會員間的合併檢查、結束訪客身分、清除前確認訊息期限。示範資料由 `Seeder` 另透過 `DemoPartySeeder` 建隊 |
 | 所有模組 | `platform/*`、`kernel` | 技術元件與共用值型別 |
 | `platform` | **不得 import 任何業務模組** | 需要業務能力時（解析 session、在線租約、房間授權），由 platform 定義介面、模組實作、組裝根注入，例如 `principal.Resolver`（identity 實作）、`realtime.PresenceTracker`（stats 實作）、`realtime.RoomAuthorizer`（各模組實作）、`realtime.ClientOpHandler`（messaging 實作 `chat.send`） |
 
@@ -85,7 +85,8 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 - **資料表所有權**：只有擁有者模組能寫自己的 schema。跨模組讀取只能 JOIN 對方公開的 `*_v` view（見 §5）。
 - **跨模組外鍵**：允許，只能指向對方主鍵；`ON DELETE` 行為由引用方決定並寫在該模組的設計文件。
 - **操作者欄位**（記錄「誰做的」，例如 `party_applications.decided_by`、`guild_join_requests.decided_by`、`guild_announcements.author_account_id`、`guild_match_runs.created_by`、`guilds.created_by`、`identity.bans.banned_by`、`moderation.*.created_by`、`guide_templates.updated_by`）一律可為 NULL，外鍵 → `identity.accounts(id)` `ON DELETE SET NULL`。訪客也能當隊長審核申請，訪客清除時這些紀錄保留、只移除操作者，清除不會因外鍵失敗。新增這類欄位時照此規則。
-- **帳號生命週期鉤子**：帳號合併、訪客過期、訪客清除由 `identity` 協調，在同一交易內依「鎖順序」呼叫各模組註冊的鉤子（見 §6）。
+- 訪客登出、過期或登入既有會員時，`identity` 在原交易呼叫 `party.OnGuestExpired`，取得是否離隊與取消的申請數。僅在登入回應以 `guest_ended` 提示一次。訪客註冊新會員時原地升級，保留原有資料。
+- 清除過期訪客時，`identity` 在刪除帳號前呼叫 `messaging.OnGuestPurging`。若訊息仍在保留期限內，留待下次清除。
 
 ## 5. 公開的唯讀 view（跨模組讀取契約）
 
@@ -95,6 +96,8 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 | `catalog.maps_v` | catalog | `id, game_map_id, code, region, name, sort_order` | party、guide |
 | `catalog.raid_targets_v` | catalog | `id, kind(BOSS/GROUP), name, is_enabled, sort_order` | party、guild、guide |
 | `catalog.job_classes_v` | catalog | `id, name` | 全部 |
+| `party.guest_activity_v` | party | `account_id, party_id` | identity（補處理仍有在隊席位、待審申請、看房紀錄或密碼檢視授權的過期訪客，清除前重驗） |
+| `party.character_participation_v` | party | `character_id, closed_at` | identity（清除訪客前確認所有參與過的隊伍已關閉超過 72 小時） |
 | `messaging.party_chat_activity_v` | messaging | `party_id, created_at, message_id` | party（閒置掃描、入隊時的訊息起點） |
 
 新增 view 必須在擁有者模組的設計文件列出欄位，並視為對外契約（改欄位 = 破壞性變更）。

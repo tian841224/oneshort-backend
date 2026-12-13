@@ -7,14 +7,17 @@ package identity_test
 
 import (
 	"context"
+	"log/slog"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tian841224/oneshort-backend/internal/identity"
 	"github.com/tian841224/oneshort-backend/internal/platform/crypto"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
+	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
 func insertGuestAccountRow(t *testing.T, pool *db.Pool, id uuid.UUID, createdAt time.Time, expiredAt *time.Time) {
@@ -109,6 +112,55 @@ func TestExpireInactiveGuests_LifecycleAndBoundary(t *testing.T) {
 	n2, err := m.ExpireInactiveGuests(ctx)
 	require.NoError(t, err)
 	require.Zero(t, n2)
+}
+
+func TestExpireInactiveGuests_BroadcastsOnlyCommittedRevocations(t *testing.T) {
+	ctx := t.Context()
+	pool := testkit.NewDB(t)
+	clk := testkit.NewClock()
+	b := &recordingBroadcaster{}
+	m := newInstance(pool, clk, b)
+	now := clk.Now()
+	id := uuid.New()
+	insertGuestAccountRow(t, pool, id, now.Add(-time.Hour), nil)
+	first := insertSessionRow(t, pool, id, now.Add(-time.Hour), now, nil, nil)
+	second := insertSessionRow(t, pool, id, now.Add(-time.Hour), now, nil, nil)
+	insertSessionRow(t, pool, id, now.Add(-time.Hour), now, nil, &now)
+
+	// 延遲到提交才失敗，確保交易內已取得要撤銷的 session ID。
+	_, err := pool.Exec(ctx, `CREATE FUNCTION identity.fail_guest_expiry() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN RAISE EXCEPTION '訪客過期提交失敗' USING ERRCODE = '40001'; END $$;
+		CREATE CONSTRAINT TRIGGER fail_guest_expiry AFTER UPDATE ON identity.accounts
+		DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION identity.fail_guest_expiry()`)
+	require.NoError(t, err)
+	n, err := m.ExpireInactiveGuests(ctx)
+	require.ErrorContains(t, err, "訪客過期提交失敗")
+	require.Zero(t, n)
+	require.Empty(t, b.sessions())
+
+	// 另一個請求在重試前延長效期，最後一次交易略過這個帳號。
+	runner := db.NewRunner(pool, db.Hooks{OnRetry: func(string) {
+		_, err := pool.Exec(ctx, `UPDATE identity.sessions SET expires_at = $1 WHERE id = $2`, now.Add(time.Hour), first)
+		require.NoError(t, err)
+	}})
+	worker := identity.New(identity.Deps{Pool: pool, Tx: runner, Clock: clk, Logger: slog.Default(), Sessions: b})
+	n, err = worker.ExpireInactiveGuests(ctx)
+	require.NoError(t, err)
+	require.Zero(t, n)
+	require.Empty(t, b.sessions())
+
+	_, err = pool.Exec(ctx, `DROP TRIGGER fail_guest_expiry ON identity.accounts`)
+	require.NoError(t, err)
+	clk.Advance(time.Hour)
+	n, err = m.ExpireInactiveGuests(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 1, n)
+	require.ElementsMatch(t, []uuid.UUID{first, second}, b.sessions())
+
+	n, err = m.ExpireInactiveGuests(ctx)
+	require.NoError(t, err)
+	require.Zero(t, n)
+	require.ElementsMatch(t, []uuid.UUID{first, second}, b.sessions())
 }
 
 func TestExpireInactiveGuests_SkipsLockedRowAndPaginates(t *testing.T) {

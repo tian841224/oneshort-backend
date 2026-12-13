@@ -91,7 +91,10 @@ func InTx(ctx context.Context) bool
 - 修改隊伍的任何子資料（席位、成員、申請、visitor）前，必須先 `FOR UPDATE` 鎖住 `party.parties` 該列。修改子表時不得省略隊伍鎖。
 - `identity.LockSession`、`LockSessionWithAccounts` 及 `LockOwnedCharacter` 在呼叫端交易中依 ID 升序對帳號取得 `FOR NO KEY UPDATE`，取得鎖後才核對 session。這能讓等待隊伍鎖的請求與閒置提醒、關團通知的收件帳號外鍵檢查並行。刪除帳號仍須另取 `FOR UPDATE`。見 [ADR-DRAFT-21](../adr/ADR-DRAFT-21-session-lock-and-party-notifications.md)。
 - 大廳與隊聊發言以 `FOR NO KEY UPDATE` 鎖住發言帳號。這能擋住同帳號的角色切換與登入異動，同時允許入隊通知外鍵取得帳號的 `KEY SHARE` 鎖。否則隊長發言可能等著讀取在隊資格，入隊交易卻同時等著寫入隊長通知。
-- 跨帳號登入依 ID 升序對雙方帳號取得 `FOR NO KEY UPDATE`，再鎖角色與隊伍。這樣隊伍異動可先完成收件帳號的外鍵檢查。訪客合併完成隊伍處理後，在搬移通知前只把已持有的來源帳號鎖升為 `FOR UPDATE`，直到刪除訪客並提交為止。
+- 跨帳號登入依 ID 升序對雙方帳號取得 `FOR NO KEY UPDATE`，再以 `FOR SHARE` 鎖住登入會員的角色。快速登入只鎖指定角色，Discord 登入依 ID 升序鎖住該會員的全部角色。訪客註冊新會員時以 `FOR UPDATE` 鎖住自己的主角色，原地升級。
+- [訪客登出、登入既有會員或過期](../design/02-identity-and-session.md#5-訪客生命週期)時，先以 `FOR NO KEY UPDATE` 鎖住訪客帳號，再依 `party.guest_activity_v` 找出受影響的隊伍。以單一語句按 ID 升序 `FOR UPDATE` 鎖住這些隊伍，再依最新名單與資格處理離隊、交接、取消申請及撤銷訂閱。
+- 過期排程先以 `FOR NO KEY UPDATE SKIP LOCKED` 鎖訪客帳號，再按 ID 升序以 `FOR UPDATE` 鎖住尚未撤銷的 session，確認全數失效才結束訪客身分。清除排程另以 `FOR UPDATE SKIP LOCKED` 鎖帳號，重驗隊伍資格、關團名單與聊天保留期限後才能刪除。
+- `oneshort seed` 依序鎖住既有示範帳號（`FOR NO KEY UPDATE`）、示範角色（`FOR SHARE`）與現有示範隊伍（`FOR UPDATE`）。建隊前重驗角色歸屬、代碼與啟用狀態，補快速房前也檢查即時席位及待審申請。
 - 隊聊發言只寫 messaging。在帳號與角色鎖之後，以 `FOR SHARE` 讀取發言者的在隊成員列直到提交，不鎖隊伍列。新增成員仍須先鎖隊伍，再按 ID 升序 `FOR UPDATE` 鎖住在隊的真實成員，等已取得資格的發言提交後，以下一條 SQL 讀取聊天起點。閒置掃描沿用相同鎖定方式，下一條 SQL 讀最後發言時間。關團結束所有席位後才清除隊聊。見 [ADR-DRAFT-20](../adr/ADR-DRAFT-20-party-chat-visibility.md)。
 - 公會同理：修改會員、申請、公告、配對前先鎖 `guild.guilds` 該列。
 

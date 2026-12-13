@@ -173,6 +173,16 @@ type PartyCharacterParticipationV struct {
 	ClosedAt    *time.Time
 }
 
+type PartyDemoParty struct {
+	Sample  string
+	PartyID uuid.UUID
+}
+
+type PartyGuestActivityV struct {
+	AccountID uuid.UUID
+	PartyID   uuid.UUID
+}
+
 type PartyParty struct {
 	ID                 uuid.UUID
 	Kind               string

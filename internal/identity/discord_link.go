@@ -275,7 +275,7 @@ func (m *Module) LinkDiscord(ctx context.Context, p principal.Principal, in Link
 			})
 		}
 
-		related, err := m.partyMerger.ListMergeBlockers(ctx, tx, sourceAcc.ID, callerAcc.ID)
+		related, err := m.parties.ListMergeBlockers(ctx, tx, sourceAcc.ID, callerAcc.ID)
 		if err != nil {
 			return fmt.Errorf("identity.LinkDiscord: 查詢合併阻擋項目失敗: %w", err)
 		}

@@ -135,11 +135,11 @@ func (m *Module) applyIdleDeadline(ctx context.Context, tx db.Tx, party lockedPa
 	}
 	// 房主可能在最後提醒後消失，關團原因會影響其餘成員是否收到通知。
 	if party.Policy.LeaderOnlyIdle() && len(recipients) == 0 {
-		_, err := m.closeLockedParty(ctx, tx, party, domain.CloseLeaderExpired)
+		_, err := m.closeLockedParty(ctx, tx, party, domain.CloseLeaderExpired, uuid.Nil)
 		return err
 	}
 	if action == domain.IdleClose {
-		_, err := m.closeLockedParty(ctx, tx, party, domain.CloseIdleTimeout)
+		_, err := m.closeLockedParty(ctx, tx, party, domain.CloseIdleTimeout, uuid.Nil)
 		return err
 	}
 	stage := domain.StageWarned

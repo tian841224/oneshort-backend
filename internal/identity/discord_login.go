@@ -1,4 +1,4 @@
-// 用途：Discord 登入與註冊的寫入用例，處理訪客升級、收養與合併；外部 OAuth 交換在交易外執行。
+// 用途：Discord 登入與註冊的寫入用例，處理訪客升級與訪客身分結束；外部 OAuth 交換在交易外執行。
 
 package identity
 
@@ -43,7 +43,7 @@ type DiscordLoginResult struct {
 	Kind              principal.Kind
 	IsAdmin           bool
 	Character         *DiscordLoginCharacter
-	GuestMerge        *GuestMergeResult
+	GuestEnded        *GuestEndResult
 	Token             string
 	CookieMaxAge      time.Duration
 	ExpiresAt         time.Time
@@ -51,7 +51,7 @@ type DiscordLoginResult struct {
 }
 
 // CompleteDiscordLogin 驗證 login 用途的 OAuth state 並交換 Discord 身分，
-// 依綁定狀態與呼叫者身分執行新會員註冊、訪客原地升級、登入／切換帳號或訪客合併。
+// 依綁定狀態與呼叫者身分執行新會員註冊、訪客原地升級、登入／切換帳號或結束訪客身分。
 func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal, in DiscordCallbackInput) (DiscordLoginResult, error) {
 	if in.Code == "" {
 		return DiscordLoginResult{}, ErrOAuthFailed
@@ -90,7 +90,6 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 		staleCallerSession uuid.UUID
 		bizErr             error
 		bannedAccountID    uuid.UUID
-		mergedGuestID      uuid.UUID
 	)
 
 	err = m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
@@ -99,7 +98,6 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 		staleCallerSession = uuid.Nil
 		bizErr = nil
 		bannedAccountID = uuid.Nil
-		mergedGuestID = uuid.Nil
 
 		q := sqlcgen.New(tx)
 
@@ -175,12 +173,7 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 				return nil
 			}
 
-			isUnexpiredGuest := p.HasSession() && canUpgradeGuestAccount(principal.Kind(callerAcc.Kind), callerAcc.GuestExpiredAt != nil)
-			charAccountIDs := []uuid.UUID{targetAcc.ID}
-			if isUnexpiredGuest && callerAcc.ID != targetAcc.ID {
-				charAccountIDs = append(charAccountIDs, callerAcc.ID)
-			}
-			chars, err := q.ListCharactersByAccountsForUpdate(ctx, charAccountIDs)
+			chars, err := q.ListLoginCharacters(ctx, targetAcc.ID)
 			if err != nil {
 				return fmt.Errorf("identity.CompleteDiscordLogin: 鎖定角色失敗: %w", err)
 			}
@@ -196,59 +189,11 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 				sessionChar = loginCharFromRow(*targetChar)
 			}
 
-			var guestMerge *GuestMergeResult
-			if isUnexpiredGuest {
-				guestSessions, err := q.ListActiveSessionIDsByAccount(ctx, sqlcgen.ListActiveSessionIDsByAccountParams{
-					AccountID: callerAcc.ID,
-					Now:       now,
-				})
-				if err != nil {
-					return fmt.Errorf("identity.CompleteDiscordLogin: 查詢訪客 session 失敗: %w", err)
-				}
-				revokedSessions = append(revokedSessions, guestSessions...)
-				guestChar := pickPrimaryOrFirstActiveCharacter(chars, callerAcc.ID)
-				if guestChar == nil {
-					return ErrCurrentCharacterRequired
-				}
-
-				// 目標帳號沒有任何未刪除角色時，直接收養訪客角色為主角色。
-				if targetChar == nil {
-					adopted, err := q.AdoptGuestCharacter(ctx, sqlcgen.AdoptGuestCharacterParams{
-						TargetAccountID: targetAcc.ID,
-						UpdatedAt:       now,
-						CharacterID:     guestChar.ID,
-						GuestAccountID:  callerAcc.ID,
-					})
-					if err != nil {
-						return fmt.Errorf("identity.CompleteDiscordLogin: 收養訪客角色失敗: %w", err)
-					}
-					if adopted != 1 {
-						return fmt.Errorf("identity.CompleteDiscordLogin: 收養訪客角色預期影響 1 筆，實際為 %d 筆", adopted)
-					}
-					id := guestChar.ID
-					currentCharID = &id
-					sessionChar = loginCharFromRow(*guestChar)
-				}
-
-				guestMerge, err = m.mergeGuest(ctx, tx, GuestMergeInput{
-					GuestAccountID: callerAcc.ID, GuestCharacterID: guestChar.ID,
-					TargetAccountID: targetAcc.ID, TargetCharacterID: *currentCharID,
-				}, "identity.CompleteDiscordLogin")
+			var ended *GuestEndResult
+			if p.HasSession() {
+				ended, revokedSessions, err = m.endCaller(ctx, tx, p.SessionID, callerAcc.ID, principal.Kind(callerAcc.Kind), now)
 				if err != nil {
 					return err
-				}
-				mergedGuestID = callerAcc.ID
-			} else if p.HasSession() {
-				revoked, err := q.RevokeSession(ctx, sqlcgen.RevokeSessionParams{
-					ID:        p.SessionID,
-					AccountID: callerAcc.ID,
-					RevokedAt: &now,
-				})
-				if err != nil {
-					return fmt.Errorf("identity.CompleteDiscordLogin: 撤銷呼叫端 session 失敗: %w", err)
-				}
-				if revoked > 0 {
-					revokedSessions = append(revokedSessions, p.SessionID)
 				}
 			}
 
@@ -261,7 +206,7 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 				Kind:              principal.Kind(targetAcc.Kind),
 				IsAdmin:           targetAcc.IsAdmin,
 				Character:         sessionChar,
-				GuestMerge:        guestMerge,
+				GuestEnded:        ended,
 				Token:             token,
 				CookieMaxAge:      memberSessionAbsoluteMax,
 				ExpiresAt:         expiresAt,
@@ -424,12 +369,6 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 			}
 		}
 		return DiscordLoginResult{}, bizErr
-	}
-	if mergedGuestID != uuid.Nil {
-		m.logger.InfoContext(ctx, "Discord 登入完成訪客帳號合併",
-			slog.String("account_id", out.AccountID.String()),
-			slog.String("guest_account_id", mergedGuestID.String()),
-		)
 	}
 	return out, nil
 }

@@ -36,7 +36,7 @@ func TestPartyLifecycle_LeaderHandoff(t *testing.T) {
 			s.clk.Advance(time.Minute)
 			before := s.outboxCount(t, "parties.changed", room.ID)
 			res, _ := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token, `{"code":"IDLORIG","pin":"1234"}`)
-			s.checkGuestConflict(t, res, owner, guest, first.ID, room.ID)
+			s.checkGuestExitWithMemberSeat(t, res, owner, guest, first.ID, room.ID)
 			after := s.partyDetail(t, next, room.ID)
 			require.True(t, after.Viewer.IsManager)
 			if reason == "MANUAL" {

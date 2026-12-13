@@ -58,7 +58,7 @@ catalog 對其他模組的公開介面由 `internal/catalog` 的 `*catalog.Modul
 - **端點擁有權**：`/admin/stats`、`/admin/bans`、`/admin/parties`、`/admin/guilds`、`/admin/announcements*`、`/admin/notice`、`/admin/bug-reports/*` 由 moderation 實作（tag `moderation`），內部呼叫 identity／party／guild 的公開介面。`/admin/guides*` 屬於 guide。
 - **帳號合併與清除**：
   - `bug_reports.reporter_account_id` → `identity.accounts(id)` `ON DELETE SET NULL`：訪客帳號被清除時保留回報內容，只移除回報者。
-  - moderation 實作 `identity.MergeParticipant`（`MergeAccounts`、`MergeGuest`）：把來源帳號的回報改到目標帳號；沒有 blocker。
+  - 會員合併時，moderation 把來源會員的回報改到目標會員，沒有阻擋條件。訪客登入既有會員時，回報仍屬於原訪客。
 - moderation 沒有給其他模組呼叫的公開介面（只實作 identity 定義的鉤子介面）。
 - **公告與跑馬燈變更**：enqueue 事件到 `broadcast`。
 

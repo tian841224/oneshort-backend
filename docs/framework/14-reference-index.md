@@ -51,7 +51,8 @@
 | 模組排程清理工作與 `FOR UPDATE SKIP LOCKED` 分批（1.8） | `internal/identity/jobs.go`、`cleanup.go`、`db/queries/identity/cleanup.sql` | 游標分批掃描、每筆或每批獨立交易、`SKIP LOCKED` 略過鎖定列、部分失敗回傳 `scheduler.Partial`；組裝根 `Container.Jobs()` 註冊 |
 | 遊戲時區與內嵌 `tzdata`（1.8） | `internal/kernel/gamecalendar/gamecalendar.go` | 提供固定 `Asia/Taipei` 的 `Timezone` 與 `Location`，供 cron 排程工作使用 |
 | 僅本機掛載的開發端點（1.9） | `internal/identity/dev.go`、`http_dev.go` | `APP_ENV=local` 才於 `APIRoutes()` 附加 `DevRoutes()`，模組內另有 `AllowDevSessions` 旗標防護 |
-| 示範資料冪等寫入（1.9） | `internal/identity/seed.go`、`db/queries/identity/seed.sql` | `LoadSeed` 限 `local`/`demo`；具體 `Seeder` 只依賴交易、時鐘、日誌與 PIN pepper，單一交易寫入三種身分示範帳號與角色，訪客僅首次建立 24 小時有效 session |
+| 示範資料冪等寫入（1.9、3.9） | `internal/identity/seed.go`、`db/queries/identity/seed.sql`、`internal/party/seed.go`、`db/queries/party/seed.sql` | `LoadSeed` 限 `local` 與 `demo`。`Seeder` 在同一交易寫入帳號、角色，再透過 `DemoPartySeeder` 補缺少的示範隊伍。訪客僅首次建立 24 小時有效的 session |
+| 示範隊伍重跑與回滾（3.9） | `internal/app/seed_integration_test.go`、`db/migrations/demo_parties_integration_test.go` | 從 CLI 驗證並行只建一組、關團後只補缺少的種類、保留玩家操作與申請。建隊失敗時帳號及角色一併回滾 |
 | 交易型 outbox 寫入、常駐派送者與保留清除（2.1） | `internal/platform/outbox/writer.go`、`dispatcher.go`、`jobs.go`、`db/queries/platform/outbox.sql` | 交易內寫入並 `pg_notify`；leader 無鎖批次讀取、交易外 Redis pipeline 發布、超過 2 分鐘一般事件改送 `system.resync`（`subscription.revoked` 例外）；`scheduler.Job.Continuous` 常駐重啟與每日 04:15 保留清除 |
 | WebSocket gateway、直接發布與撤銷快速通道（2.2） | `internal/platform/realtime/gateway.go`、`gateway_http.go`、`connection.go`、`client_protocol.go`、`subscriptions.go`、`resync.go`、`publisher.go`、`internal/platform/db/tx.go` | 握手、連線讀寫、房間訂閱及恢復工作按責任分檔；房間與身分版本阻止過時事件或查詢結果生效；單一可取消 resync 工作不阻塞事件接收，關機等待工作結束；撤銷快速通道沿用 `db.AfterCommit` |
 | HTTP／WebSocket 共用解析防洪與撤銷競態測試 | `internal/platform/principal/session_parser.go`、`internal/platform/realtime/gateway_security_test.go`、`conn_limit_integration_test.go` | 心跳重驗 session 與更新 Principal、私密訂閱版本、解析前 IP 限流、無效 cookie 共用防護，以及真 Redis 租約恢復／超限 4429 |
@@ -62,9 +63,10 @@
 | 個人通知與通知偏好扁平模組（2.4） | `internal/messaging/notification.go`、`query.go`、`http.go`、`cleanup.go`、`jobs.go`、`db/queries/messaging/notifications.sql` | 跨模組 `Notify` 依偏好寫入並入 `outbox`、`LEFT JOIN character_profiles_v` 讀時取角色、keyset 分頁、每小時 7 天保留清除 |
 | 大廳聊天（2.5） | `internal/messaging/chat.go`、`chat_ws.go`、`db/queries/messaging/chat.sql`、`internal/app/lobby_chat_integration_test.go` | 交易內重驗 session 與目前角色、全域客戶端識別碼去重並核對角色／房間／原文、提交後直接發布，公開歷史讀時 JOIN 並限最新 100 則與 24 小時 |
 | 通知異動、偏好寫入與無目前角色的會員授權 | `internal/identity/session.go` 的 `LockSession`、`internal/messaging/notification.go`、`notification_auth_integration_test.go` | 沿用呼叫端交易鎖帳號、重驗 session，以最新 Principal 經 policy 授權；撤銷、過期及帳號不符時資料維持不變 |
-| 訪客合併的跨模組單一交易（2.6） | `internal/identity/guest_merge.go`、`internal/messaging/merge.go`、`db/queries/messaging/merge.sql`、`internal/app/guest_merge_integration_test.go` | 組裝期 Wire 註冊；登入交易鎖定帳號／角色後搬移通知與聊天，收養保留角色 ID，實測中途失敗與延遲約束提交失敗均完整回滾 |
+| 訪客身分結束與登入回滾（3.9） | `internal/identity/guest_lifecycle.go`、`internal/app/guest_login_integration_test.go` | 快速登入與 Discord 登入既有會員共用 `endGuest`。驗證中途失敗、提交失敗與重試，確認原訪客 session、通知與聊天歸屬 |
+| 過期訪客補處理與清除（3.9） | `db/queries/identity/cleanup.sql`、`internal/messaging/guest.go`、`internal/app/guest_lifecycle_integration_test.go`、`party_close_timing_integration_test.go` | 取消已過期訪客遺留的待審申請，清除前重驗訊息與關團名單的保留期限 |
 | 聊天去重約束遷移與資料保留 | `db/migrations/20261207141529_global_chat_client_id.sql`、`messaging_integration_test.go` 的 `TestChatClientIDMigration` | 往返保留訊息；既有重複鍵使升版回滾並保留原約束 |
-| 多入口登入的共用收尾 | `internal/identity/login.go`、`guest_merge.go`、`discord_login.go`、`discord_link.go`、`merge_preview.go` | 共用會員 session 期限與連線資訊處理、訪客資料搬移與刪除；入口保留自己的資格、收養與錯誤語意 |
+| 多入口登入的共用收尾 | `internal/identity/login.go`、`guest_lifecycle.go`、`quick_login.go`、`discord_login.go` | 共用會員 session 期限與連線資訊處理。登入既有會員時以 `guest_ended` 回報訪客離隊與取消申請結果，註冊新會員則原地升級 |
 | 完整服務依賴與 CLI 能力分離 | `internal/identity/identity.go` 的 `Validate`、`seed.go` 的 `Seeder`、`internal/app/identity_build_integration_test.go` | `Wire` 後檢查完整服務依賴，漏接拒絕啟動；seed 不建立完整登入模組 |
 | 帳號合併採用最新 session 角色 | `internal/identity/merge.go`、`merge_session_integration_test.go` | Principal 與資料庫目前角色不同時，以原交易內重讀結果建立新 session |
 | 產生碼完整性與工作目錄保留 | `scripts/checkgenerate/main.go`、`main_test.go`、`Makefile` | 空白暫存產生後比對完整檔案集合；check 唯讀，write 限定 `sqlcgen` Go 檔且產生失敗不更新 |
@@ -83,7 +85,8 @@
 | 多角色離隊、單格變動與部分設定（3.4） | `internal/party/domain/leave.go`、`slot.go`、`update.go` 與 `internal/party/mutation.go` | 依帳號判斷最後一個角色是否離隊，席位與設定各自驗證，版本與狀態事件在同一交易寫入 |
 | 預約改即時（3.4） | `internal/party/update.go`、`internal/app/party_update_integration_test.go` | 先鎖隊長、成員與待審者的帳號，再鎖在隊角色與受影響隊伍，重驗帳號歸屬與名單 |
 | 同帳號多角色入隊與會員合併（3.6a） | `internal/identity/session.go`、`internal/party/mutation.go`、`merge_blockers.go`、`internal/app/party_account_exclusive_integration_test.go` | `LockSessionWithAccounts` 依主鍵順序一次鎖帳號。檢查跨角色佔用、取消待審申請，合併預覽與確認使用同一查詢 |
-| 訪客登入的跨隊衝突 | `internal/party/guest_merge.go`、`domain/guest_merge.go`、`internal/app/party_guest_conflict_integration_test.go` | 由登入交易鎖住帳號與角色，再按隊伍 ID 鎖定並重讀。原會員席位優先，收養仍檢查停用角色，驗證交接、無人接任與提交失敗回滾 |
+| 訪客隊長交接與隊伍回滾（3.9） | `internal/party/domain/guest_expiry.go`、`internal/party/guest_expiry.go`、`internal/app/party_guest_conflict_integration_test.go` | 依席位順序略過手動佔位，無人接任才關團。驗證會員原有席位與申請不變，提交失敗時訪客仍是隊長 |
+| 訪客過期的帳號隔離（3.9） | `db/queries/party/guest_expiry.sql`、`internal/party/guest_expiry_integration_test.go`、`internal/app/party_guest_expiry_integration_test.go` | 訪客建隊並接受會員申請，登出或過期後由會員接任。驗證只取消該訪客的待審申請、清除其看房紀錄與密碼授權，重試不會重複發送事件 |
 | 整隊編輯（3.5） | `internal/party/domain/replace.go`、`replace_conflict.go`、`internal/party/replace.go`、`internal/app/party_replace_integration_test.go` | 先比對原名單和版本，再依最終名單區分換格與離隊。延遲約束支援交換，按帳號合併通知及撤銷訂閱 |
 | 看房與狀態訂閱（3.6） | `internal/party/visitor.go`、`internal/party/access.go`、`db/queries/party/read.sql`、`internal/app/party_visitor_ws_integration_test.go` | 同帳號在同房共用驗證，詳情與房間授權共用資格查詢。看房者失去資格時撤銷狀態訂閱。帳號最後一個在隊角色離開時撤銷狀態與聊天訂閱，恢復看房後須重新訂閱狀態 |
 | 隊伍可見狀態與閒置掃描（3.8） | `internal/party/domain/lifecycle.go`、`internal/party/lifecycle.go`、`db/queries/party/lifecycle.sql`、`internal/app/party_lifecycle_integration_test.go` | 候選分頁，逐隊跳過已上鎖的列，等待發言提交後重讀。驗證多批重試、排程延遲與最後提醒寫入耗時 |
@@ -91,7 +94,7 @@
 | 確認與解散等鎖期間的通知（3.8） | `internal/identity/session.go`、`internal/app/party_lifecycle_lock_integration_test.go`、[ADR-DRAFT-21](../adr/ADR-DRAFT-21-session-lock-and-party-notifications.md) | 先確認實際卡在隊伍鎖，再由持有隊伍鎖的交易寫入同一帳號的通知 |
 | 隊聊資格與歷史（3.7） | `internal/party/access.go`、`internal/messaging/chat.go`、`internal/platform/realtime/subscriptions.go`、`internal/app/party_chat_delivery_integration_test.go` | 讀取與訂閱共用帳號連續在隊的訊息起點，發言重驗目前角色。測試同帳號兩條連線共用限額、入隊遇到尚未提交的發言、隊長發言等待入隊通知，以及延遲到達的推播 |
 | 參與歷史（3.7） | `db/queries/party/history.sql`、`leave.sql`、`internal/app/party_history_integration_test.go` | 依帳號合併同隊紀錄，批次記錄離隊前人數，以隊伍版本分辨離隊先後，游標後無資料仍保留總數 |
-| 訪客的組隊紀錄與隊聊（3.7） | `internal/party/guest_merge.go`、`db/queries/party/guest_merge.sql`、`internal/app/party_guest_history_integration_test.go` | 取得帳號鎖後重驗 session，在同一交易鎖定歷史與現有隊伍，移轉已離隊成員，收養後同隊角色共用聊天起點。通知搬移前由 `internal/identity/guest_merge.go` 加強訪客帳號鎖 |
+| 訪客與會員的組隊紀錄、隊聊隔離（3.9） | `internal/app/party_guest_history_integration_test.go` | 登入既有會員只沿用會員自己的隊聊資格、歷史與通知。驗證登入等待帳號鎖時 session 過期，以及隊伍設定同時取消申請 |
 | 我的申請與最近活動（3.7） | `internal/party/http_personal.go`、`personal.go`、`internal/app/party_personal_integration_test.go` | 保留隱藏房的待審摘要並遮住頻道，最近活動沿用公開列表的資格與卡片 |
 | 撤銷事件的重複投遞（3.6） | `db/queries/platform/outbox.sql`、`internal/platform/outbox/writer.go`、`internal/platform/realtime/subscriptions.go`、`internal/app/party_visitor_ws_integration_test.go` | 批次寫入後使用資料庫回傳的事件 ID，先驗證重新訂閱，再派送延遲的副本與新狀態 |
 
