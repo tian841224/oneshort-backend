@@ -59,6 +59,8 @@ jobs:
             exit 0
           fi
           # 查詢後仍可能有人推送。由 GitHub 在刪除當下再次比對提交。
+          # 查詢中的變數由 GraphQL 解析，必須用單引號避免 Bash 展開。
+          # shellcheck disable=SC2016
           if gh api graphql -f repo="$REPO_ID" -f ref="refs/heads/$HEAD_REF" -f expected="$HEAD_SHA" -f query='
             mutation($repo: ID!, $ref: GitRefname!, $expected: GitObjectID!) {
               updateRefs(input: {repositoryId: $repo, refUpdates: [{
