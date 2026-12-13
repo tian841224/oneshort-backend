@@ -17,7 +17,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"unicode/utf8"
+
+	"github.com/tian841224/oneshort-backend/scripts/internal/reviewtext"
 )
 
 // 審查結果。unknown 代表報告不完整、格式不符或前後矛盾，一律不得合併。
@@ -44,11 +45,9 @@ const (
 
 var (
 	// commitPattern 是 commit 的合法格式（小寫十六進位 7 到 40 位）。
-	commitPattern  = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
-	markerPattern  = regexp.MustCompile(`^<!-- claude-pr-review v=[0-9]{1,6} commit=([0-9a-f]{7,40}) -->$`)
-	countsPattern  = regexp.MustCompile(`^counts:\s*\{([^}]*)\}\s*(#.*)?$`)
-	quotedText     = regexp.MustCompile(`^(?:"((?:[^"\\]|\\.)*)"|'((?:[^']|'')*)')(?:\s+#.*)?$`)
-	controlOrBreak = regexp.MustCompile(`[\p{Cc}\p{Zl}\p{Zp}]`)
+	commitPattern = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
+	markerPattern = regexp.MustCompile(`^<!-- claude-pr-review v=[0-9]{1,6} commit=([0-9a-f]{7,40}) -->$`)
+	countsPattern = regexp.MustCompile(`^counts:\s*\{([^}]*)\}\s*(#.*)?$`)
 	// blockingLevels 是不能有 open 項目的嚴重等級。
 	blockingLevels = []string{"critical", "high", "medium"}
 	// nonBlockingLevels 是 open 也不擋合併的嚴重等級。
@@ -247,7 +246,7 @@ func parse(text string) result {
 				return r
 			}
 			seenVerdict = true
-			verdict = fieldValue(line, "verdict:")
+			verdict = reviewtext.FieldValue(line, "verdict:")
 		case strings.HasPrefix(line, "counts:"):
 			if seenCounts {
 				return r
@@ -331,7 +330,8 @@ func parseCounts(body string) map[string]int {
 
 // reportFinding 是報告 frontmatter 裡的一筆發現。
 type reportFinding struct {
-	ID, Severity, File, Line, Status, Summary string
+	ID, Severity, File, Line, Status, Summary        string
+	Background, Impact, Recommendation, Verification string
 }
 
 // openBlocking 回報這筆發現是否還開著且會擋合併。
@@ -349,19 +349,27 @@ func parseFindings(front []string) []reportFinding {
 		trimmed := strings.TrimSpace(line)
 		switch {
 		case strings.HasPrefix(trimmed, "- id:"):
-			out = append(out, reportFinding{ID: fieldValue(trimmed, "- id:")})
+			out = append(out, reportFinding{ID: reviewtext.FieldValue(trimmed, "- id:")})
 			cur = &out[len(out)-1]
 		case cur == nil:
 		case strings.HasPrefix(trimmed, "severity:"):
-			cur.Severity = fieldValue(trimmed, "severity:")
+			cur.Severity = reviewtext.FieldValue(trimmed, "severity:")
 		case strings.HasPrefix(trimmed, "status:"):
-			cur.Status = fieldValue(trimmed, "status:")
+			cur.Status = reviewtext.FieldValue(trimmed, "status:")
 		case strings.HasPrefix(trimmed, "file:"):
-			cur.File = textField(trimmed, "file:")
+			cur.File = reviewtext.TextField(trimmed, "file:")
 		case strings.HasPrefix(trimmed, "line:"):
-			cur.Line = fieldValue(trimmed, "line:")
+			cur.Line = reviewtext.FieldValue(trimmed, "line:")
 		case strings.HasPrefix(trimmed, "summary:"):
-			cur.Summary = textField(trimmed, "summary:")
+			cur.Summary = reviewtext.TextField(trimmed, "summary:")
+		case strings.HasPrefix(trimmed, "background:"):
+			cur.Background = reviewtext.TextField(trimmed, "background:")
+		case strings.HasPrefix(trimmed, "impact:"):
+			cur.Impact = reviewtext.TextField(trimmed, "impact:")
+		case strings.HasPrefix(trimmed, "recommendation:"):
+			cur.Recommendation = reviewtext.TextField(trimmed, "recommendation:")
+		case strings.HasPrefix(trimmed, "verification:"):
+			cur.Verification = reviewtext.TextField(trimmed, "verification:")
 		}
 	}
 	return out
@@ -381,47 +389,6 @@ func openBlocking(counts map[string]int, findings []reportFinding) int {
 		}
 	}
 	return max(fromCounts, fromFindings)
-}
-
-// textField 只接受單行文字，保留引號內的 #，去掉行尾註解。
-func textField(line, prefix string) string {
-	s := strings.TrimSpace(strings.TrimPrefix(line, prefix))
-	if s == "" || s[0] == '#' {
-		return ""
-	}
-	if s[0] == '"' || s[0] == '\'' {
-		match := quotedText.FindStringSubmatch(s)
-		if match == nil {
-			return ""
-		}
-		if s[0] == '\'' {
-			s = strings.ReplaceAll(match[2], "''", "'")
-		} else {
-			decoded, err := strconv.Unquote(`"` + match[1] + `"`)
-			if err != nil {
-				return ""
-			}
-			s = decoded
-		}
-	} else {
-		s = fieldValue(s, "")
-		if strings.IndexAny(s, "|>!&*[{") == 0 || s == "~" || strings.EqualFold(s, "null") {
-			return ""
-		}
-	}
-	if !utf8.ValidString(s) || controlOrBreak.MatchString(s) {
-		return ""
-	}
-	return strings.TrimSpace(s)
-}
-
-// fieldValue 回傳欄位的值，去掉前綴、前後空白與行尾的 # 註解（模型可能照抄提示裡的註解）。
-func fieldValue(line, prefix string) string {
-	value := strings.TrimPrefix(line, prefix)
-	if i := strings.Index(value, " #"); i >= 0 {
-		value = value[:i]
-	}
-	return strings.TrimSpace(value)
 }
 
 func contains(list []string, s string) bool {

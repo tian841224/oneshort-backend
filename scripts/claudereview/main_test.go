@@ -79,6 +79,35 @@ func TestRunSendsDiffWithoutToolsAndPrintsOnlyText(t *testing.T) {
 	require.NotContains(t, out.String(), "差異不含")
 }
 
+func TestRunChecksPrivateFieldsBeforePublishing(t *testing.T) {
+	diffPath, rulesPath := inputs(t, "diff")
+	const private = "需在本機確認"
+	item := "  - id: F1\n    summary: 需在本機確認\n    background: 需在本機確認\n    impact: 需在本機確認\n    recommendation: 需在本機確認\n    verification: 需在本機確認\n"
+	quoted := strings.ReplaceAll(item, private, `"需在本機確認" # 保密`)
+	public := strings.ReplaceAll(item, private, "需在本機確認分支是否已刪除")
+	for _, fields := range []string{item, quoted, public, strings.Replace(item, "impact: "+private, "impact: 不公開的說明", 1), strings.Replace(item, "summary: "+private, "summary: 不公開的標題", 1)} {
+		report := "---\nfindings:\n" + fields + "  - id: F2\n    summary: 公開標題\n---\n"
+		data, err := json.Marshal(report)
+		require.NoError(t, err)
+		var calls int
+		server := fakeAPI(t, http.StatusOK, `{"content":[{"type":"text","text":`+string(data)+`}]}`, &calls)
+		var out strings.Builder
+		err = run(context.Background(), server.URL, testKey, reviewInput{DiffPath: diffPath, RulesPath: rulesPath, Commit: testCommit}, &out)
+		if fields == item || fields == quoted || fields == public {
+			require.NoError(t, err)
+			require.Contains(t, out.String(), "公開標題")
+			require.NotContains(t, out.String(), "# 保密")
+			if fields == quoted {
+				require.Equal(t, 5, strings.Count(out.String(), private))
+			}
+			continue
+		}
+		require.Error(t, err)
+		require.NotContains(t, err.Error(), "不公開")
+		require.Empty(t, out.String())
+	}
+}
+
 func TestRunReportsAPIErrorWithoutKey(t *testing.T) {
 	calls := 0
 	server := fakeAPI(t, http.StatusBadRequest, `{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low"}}`, &calls)
