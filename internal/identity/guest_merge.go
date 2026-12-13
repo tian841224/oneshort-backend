@@ -11,6 +11,11 @@ import (
 )
 
 func (m *Module) mergeGuest(ctx context.Context, tx db.Tx, in GuestMergeInput, operation string) (*GuestMergeResult, error) {
+	in.Result = &GuestMergeResult{
+		Claimed:  []GuestMergeItem{},
+		Skipped:  []GuestMergeItem{},
+		Warnings: []GuestMergeItem{},
+	}
 	for _, participant := range m.mergeParticipants {
 		if err := participant.MergeGuest(ctx, tx, in); err != nil {
 			return nil, fmt.Errorf("identity: 搬移訪客資料失敗: %w", err)
@@ -23,9 +28,5 @@ func (m *Module) mergeGuest(ctx context.Context, tx db.Tx, in GuestMergeInput, o
 	if deleted != 1 {
 		return nil, fmt.Errorf("%s: 刪除訪客帳號預期影響 1 筆，實際為 %d 筆", operation, deleted)
 	}
-	return &GuestMergeResult{
-		Claimed:  []GuestMergeItem{},
-		Skipped:  []GuestMergeItem{},
-		Warnings: []GuestMergeItem{},
-	}, nil
+	return in.Result, nil
 }

@@ -15,6 +15,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
 type applicationBody struct {
@@ -389,27 +391,97 @@ func TestPartyApplication_ActivityExclusive(t *testing.T) {
 	}
 	require.Len(t, filter(s.notificationTypes(t, applicant), "party.application_auto_cancelled"), 2)
 
-	// 已在即時隊伍的角色再被另一個即時隊伍接受：整次 409，申請維持待審。
+	// 已在即時隊伍時，後送的審核制申請立即取消，不再通知另一隊的隊長。
 	leaderD := s.member(t, "EXCLEAD4", 80)
 	partyD := s.approvalParty(t, leaderD, raid)
-	s.apply(t, applicant, partyD.ID, "", http.StatusCreated)
-	var pendingD uuid.UUID
-	require.NoError(t, s.pool.QueryRow(t.Context(),
-		`SELECT id FROM party.party_applications WHERE party_id = $1 AND status = 'PENDING'`, partyD.ID).Scan(&pendingD))
-	_, r := s.review(t, leaderD, partyD.ID, pendingD, "accept", http.StatusConflict)
-	require.Equal(t, "PARTY_ACTIVITY_CONFLICT", problem(t, r).Code)
-	status, _ := s.applicationStatus(t, pendingD)
-	require.Equal(t, "PENDING", status)
+	alt := s.leaveAlt(t, applicant, "EXCALT01")
+	for _, actor := range []partyActor{applicant, alt} {
+		late, r := s.apply(t, actor, partyD.ID, "", http.StatusCreated)
+		require.Equal(t, "CANCELLED", late.Status)
+		var decision struct {
+			DecidedAt *time.Time `json:"decided_at"`
+		}
+		r.decode(t, &decision)
+		require.NotNil(t, decision.DecidedAt)
+		status, reason := s.applicationStatus(t, late.ID)
+		require.Equal(t, "CANCELLED", status)
+		require.NotNil(t, reason)
+		require.Equal(t, "ACCEPTED_ELSEWHERE", *reason)
+		_, r = s.review(t, leaderD, partyD.ID, late.ID, "accept", http.StatusConflict)
+		require.Equal(t, "PARTY_APPLICATION_NOT_PENDING", problem(t, r).Code)
+	}
+	require.Len(t, filter(s.notificationTypes(t, applicant), "party.application_auto_cancelled"), 4)
+	require.NotContains(t, s.notificationTypes(t, leaderD), "party.application_created")
+	require.Zero(t, s.outboxCount(t, "party.application_created", partyD.ID))
 	require.Nil(t, s.partyDetail(t, leaderD, partyD.ID).Slots[1].Member)
 
 	// 免審核隊伍同樣：自動接受遇到排他衝突時整次失敗，不留下申請。
 	leaderE := s.member(t, "EXCLEAD5", 80)
 	partyE, _ := s.createParty(t, leaderE, createBody(leaderE.characterID, raid), http.StatusCreated)
-	_, r = s.apply(t, applicant, partyE.ID, "", http.StatusConflict)
+	_, r := s.apply(t, alt, partyE.ID, "", http.StatusConflict)
 	require.Equal(t, "PARTY_ACTIVITY_CONFLICT", problem(t, r).Code)
 	var n int
 	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT count(*) FROM party.party_applications WHERE party_id = $1`, partyE.ID).Scan(&n))
 	require.Equal(t, 0, n)
+}
+
+func TestPartyApplication_CreateCancelsAccountPendingOnly(t *testing.T) {
+	s := newIdentityServer(t)
+	raid := s.firstRaidTargetID(t)
+	player := s.member(t, "ACCCRE01", 60)
+	alt := s.leaveAlt(t, player, "ACCCRE02")
+	other := s.member(t, "ACCCRE03", 80)
+	outsider := s.member(t, "ACCCRE04", 60)
+	live := s.approvalParty(t, other, raid)
+	future := s.approvalParty(t, other, raid, `"scheduled_at":"2099-01-01T00:00:00Z"`)
+	mainApp, _ := s.apply(t, player, live.ID, "", 201)
+	altApp, _ := s.apply(t, alt, live.ID, "", 201)
+	unrelated, _ := s.apply(t, outsider, live.ID, "", 201)
+	reservation, _ := s.apply(t, alt, future.ID, "", 201)
+
+	s.createParty(t, player, createBody(player.characterID, raid, `"scheduled_at":"2099-01-02T00:00:00Z"`), 201)
+	status, _ := s.applicationStatus(t, altApp.ID)
+	require.Equal(t, "PENDING", status)
+	s.createParty(t, player, createBody(player.characterID, raid), 201)
+	for _, id := range []uuid.UUID{mainApp.ID, altApp.ID} {
+		status, reason := s.applicationStatus(t, id)
+		require.Equal(t, "CANCELLED", status)
+		require.NotNil(t, reason)
+		require.Equal(t, "ACCEPTED_ELSEWHERE", *reason)
+	}
+	require.Len(t, filter(s.notificationTypes(t, player), "party.application_auto_cancelled"), 2)
+	for _, id := range []uuid.UUID{unrelated.ID, reservation.ID} {
+		status, reason := s.applicationStatus(t, id)
+		require.Equal(t, "PENDING", status)
+		require.Nil(t, reason)
+	}
+}
+
+func TestPartyApplication_AcceptExistingAccountConflict(t *testing.T) {
+	s := newIdentityServer(t)
+	raid := s.firstRaidTargetID(t)
+	player := s.member(t, "OCCMAIN", 60)
+	alt := s.leaveAlt(t, player, "OCCALT")
+	leader := s.member(t, "OCCLEAD", 80)
+	current, _ := s.createParty(t, player, createBody(player.characterID, raid), 201)
+	other := s.approvalParty(t, leader, raid)
+
+	// 既有資料可能同時有不同角色的即時席位和其他隊伍的待審申請。
+	old := uuid.New()
+	_, err := s.pool.Exec(t.Context(), `INSERT INTO party.party_applications
+		(id, party_id, character_id, status, created_at) VALUES ($1, $2, $3, 'PENDING', $4)`,
+		old, other.ID, alt.characterID, s.clk.Now())
+	require.NoError(t, err)
+	result, _ := s.review(t, leader, other.ID, old, "accept", 200)
+	require.Equal(t, "CANCELLED", result.Status)
+	status, reason := s.applicationStatus(t, old)
+	require.Equal(t, "CANCELLED", status)
+	require.NotNil(t, reason)
+	require.Equal(t, "ACCEPTED_ELSEWHERE", *reason)
+	require.Equal(t, other, s.partyDetail(t, leader, other.ID))
+	require.Equal(t, current, s.partyDetail(t, player, current.ID))
+	require.Len(t, filter(s.notificationTypes(t, alt), "party.application_auto_cancelled"), 1)
+	require.Zero(t, s.outboxCount(t, "party.member_joined", other.ID))
 }
 
 func TestPartyApplication_ScheduledPartyDoesNotTakeExclusive(t *testing.T) {
@@ -826,7 +898,7 @@ func (s identityServer) raceOnAccountLock(t *testing.T, a partyActor, send func(
 	t.Helper()
 	tx, err := s.pool.Begin(t.Context())
 	require.NoError(t, err)
-	defer func() { _ = tx.Rollback(t.Context()) }()
+	defer func() { _ = testkit.Rollback(tx) }()
 	_, err = tx.Exec(t.Context(),
 		`SELECT 1 FROM identity.accounts WHERE id = (SELECT account_id FROM identity.characters WHERE id = $1) FOR UPDATE`, a.characterID)
 	require.NoError(t, err)
@@ -858,6 +930,7 @@ func TestPartyApplication_AffectedSetGrowsAfterReadReturnsConcurrentChange(t *te
 	s := newIdentityServer(t)
 	raid := s.firstRaidTargetID(t)
 	applicant := s.member(t, "CCGAPPL1", 60)
+	alt := s.leaveAlt(t, applicant, "CCGALT01")
 	leaderA := s.member(t, "CCGLEAD1", 80)
 	partyA, _ := s.createParty(t, leaderA, createBody(leaderA.characterID, raid), http.StatusCreated) // 免審核，申請當下自動接受
 	partyB := s.approvalParty(t, s.member(t, "CCGLEAD2", 80), raid)
@@ -869,10 +942,10 @@ func TestPartyApplication_AffectedSetGrowsAfterReadReturnsConcurrentChange(t *te
 			return r
 		},
 		func() {
-			// 申請讀完「受影響的隊伍集合」之後，同一個角色才對另一支即時隊伍建立待審申請。
+			// 無鎖讀取後，同帳號的另一個角色才在其他即時隊伍留下待審申請。
 			_, err := s.pool.Exec(t.Context(),
 				`INSERT INTO party.party_applications (id, party_id, character_id, preferred_slot_id, status, created_at)
-				 VALUES ($1, $2, $3, NULL, 'PENDING', now())`, uuid.New(), partyB.ID, applicant.characterID)
+				 VALUES ($1, $2, $3, NULL, 'PENDING', now())`, uuid.New(), partyB.ID, alt.characterID)
 			require.NoError(t, err)
 		})
 

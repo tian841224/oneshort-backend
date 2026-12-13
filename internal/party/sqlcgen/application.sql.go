@@ -55,26 +55,36 @@ func (q *Queries) CancelApplication(ctx context.Context, arg CancelApplicationPa
 }
 
 const cancelPendingElsewhere = `-- name: CancelPendingElsewhere :many
-UPDATE party.party_applications
-SET status = 'CANCELLED', cancel_reason = 'ACCEPTED_ELSEWHERE', decided_at = $1
-WHERE character_id = $2 AND status = 'PENDING' AND party_id = ANY($3::uuid[])
-RETURNING id, party_id
+WITH cancelled AS (
+    UPDATE party.party_applications AS a
+    SET status = 'CANCELLED', cancel_reason = 'ACCEPTED_ELSEWHERE', decided_at = $1
+    WHERE a.status = 'PENDING' AND a.party_id = ANY($2::uuid[])
+      AND a.character_id IN (
+          SELECT c.id FROM identity.character_profiles_v AS c
+          WHERE c.account_id = ANY($3::uuid[])
+      )
+    RETURNING a.id, a.party_id, a.character_id
+)
+SELECT x.id, x.party_id, c.account_id
+FROM cancelled AS x JOIN identity.character_profiles_v AS c ON c.id = x.character_id
+ORDER BY x.party_id, x.id
 `
 
 type CancelPendingElsewhereParams struct {
-	DecidedAt   *time.Time
-	CharacterID uuid.UUID
-	PartyIds    []uuid.UUID
+	DecidedAt  *time.Time
+	PartyIds   []uuid.UUID
+	AccountIds []uuid.UUID
 }
 
 type CancelPendingElsewhereRow struct {
-	ID      uuid.UUID
-	PartyID uuid.UUID
+	ID        uuid.UUID
+	PartyID   uuid.UUID
+	AccountID uuid.UUID
 }
 
-// 角色被接受進即時隊伍後，取消它在其他即時隊伍的待審申請。
+// 僅傳入已鎖定、與帳號目前佔用的即時隊伍衝突的申請所在隊伍。
 func (q *Queries) CancelPendingElsewhere(ctx context.Context, arg CancelPendingElsewhereParams) ([]CancelPendingElsewhereRow, error) {
-	rows, err := q.db.Query(ctx, cancelPendingElsewhere, arg.DecidedAt, arg.CharacterID, arg.PartyIds)
+	rows, err := q.db.Query(ctx, cancelPendingElsewhere, arg.DecidedAt, arg.PartyIds, arg.AccountIds)
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +92,7 @@ func (q *Queries) CancelPendingElsewhere(ctx context.Context, arg CancelPendingE
 	items := []CancelPendingElsewhereRow{}
 	for rows.Next() {
 		var i CancelPendingElsewhereRow
-		if err := rows.Scan(&i.ID, &i.PartyID); err != nil {
+		if err := rows.Scan(&i.ID, &i.PartyID, &i.AccountID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -348,23 +358,59 @@ func (q *Queries) IsPartyLeaderAccount(ctx context.Context, arg IsPartyLeaderAcc
 	return exists, err
 }
 
+const listOccupiedElsewhere = `-- name: ListOccupiedElsewhere :many
+SELECT DISTINCT c.account_id
+FROM identity.character_profiles_v AS c
+JOIN party.party_members AS m ON m.character_id = c.id
+WHERE c.account_id = ANY($1::uuid[])
+  AND m.party_id <> $2 AND m.left_at IS NULL AND m.exclusive
+ORDER BY c.account_id
+`
+
+type ListOccupiedElsewhereParams struct {
+	AccountIds []uuid.UUID
+	PartyID    uuid.UUID
+}
+
+// 持有帳號鎖後才檢查。排除本隊以允許同帳號多個角色一起入隊。
+func (q *Queries) ListOccupiedElsewhere(ctx context.Context, arg ListOccupiedElsewhereParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listOccupiedElsewhere, arg.AccountIds, arg.PartyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var account_id uuid.UUID
+		if err := rows.Scan(&account_id); err != nil {
+			return nil, err
+		}
+		items = append(items, account_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOtherPendingImmediateParties = `-- name: ListOtherPendingImmediateParties :many
 SELECT DISTINCT a.party_id
 FROM party.party_applications AS a
+JOIN identity.character_profiles_v AS c ON c.id = a.character_id
 JOIN party.parties AS p ON p.id = a.party_id
-WHERE a.character_id = $1 AND a.status = 'PENDING'
+WHERE c.account_id = ANY($1::uuid[]) AND a.status = 'PENDING'
   AND a.party_id <> $2 AND p.timing = 'IMMEDIATE'
 ORDER BY a.party_id
 `
 
 type ListOtherPendingImmediatePartiesParams struct {
-	CharacterID uuid.UUID
-	PartyID     uuid.UUID
+	AccountIds []uuid.UUID
+	PartyID    uuid.UUID
 }
 
-// 這個角色有待審申請的其他即時隊伍（一般與快速都算，預約隊伍不算）。
+// 帳號所有角色有待審申請的其他即時隊伍，含停用角色。
 func (q *Queries) ListOtherPendingImmediateParties(ctx context.Context, arg ListOtherPendingImmediatePartiesParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, listOtherPendingImmediateParties, arg.CharacterID, arg.PartyID)
+	rows, err := q.db.Query(ctx, listOtherPendingImmediateParties, arg.AccountIds, arg.PartyID)
 	if err != nil {
 		return nil, err
 	}

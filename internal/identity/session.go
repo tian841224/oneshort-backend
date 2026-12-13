@@ -206,10 +206,16 @@ func (m *Module) ForgetAllSessions() { m.sessions.clear() }
 
 // LockSession 在呼叫端交易中鎖定帳號、重驗 session，回傳最新帳號身分及目前角色；允許沒有目前角色。
 func (m *Module) LockSession(ctx context.Context, tx db.Tx, p principal.Principal) (principal.Principal, error) {
+	return m.LockSessionWithAccounts(ctx, tx, p, nil)
+}
+
+// LockSessionWithAccounts 依主鍵升序一起鎖定呼叫者與相關帳號，避免多個帳號各自持有一把鎖再互等。
+// 只驗證呼叫者的 session，其他帳號的角色歸屬與參與資格由呼叫端在上鎖後重讀。
+func (m *Module) LockSessionWithAccounts(ctx context.Context, tx db.Tx, p principal.Principal, related []uuid.UUID) (principal.Principal, error) {
 	if !p.HasSession() {
 		return principal.Principal{}, apperr.ErrSessionRequired
 	}
-	account, characterID, _, err := lockAccountAndVerifySession(ctx, sqlcgen.New(tx), p, m.clock.Now())
+	account, characterID, _, err := m.lockAccountAndVerifySession(ctx, sqlcgen.New(tx), p, related...)
 	if err != nil {
 		return principal.Principal{}, err
 	}

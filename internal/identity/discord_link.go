@@ -36,7 +36,7 @@ type LinkDiscordResult struct {
 	MergePreview *MergePreview
 }
 
-// LinkDiscord 為已登入會員綁定 Discord；若該 Discord 已屬於另一個帳號則回傳合併預覽與一次性確認憑證。
+// LinkDiscord 為已登入會員綁定 Discord。若屬於另一個帳號則回傳合併預覽，沒有阻擋項目才核發一次性憑證。
 func (m *Module) LinkDiscord(ctx context.Context, p principal.Principal, in LinkDiscordInput) (LinkDiscordResult, error) {
 	if !p.HasSession() {
 		return LinkDiscordResult{}, apperr.ErrSessionRequired
@@ -275,6 +275,11 @@ func (m *Module) LinkDiscord(ctx context.Context, p principal.Principal, in Link
 			})
 		}
 
+		related, err := m.partyMerger.ListMergeBlockers(ctx, tx, sourceAcc.ID, callerAcc.ID)
+		if err != nil {
+			return fmt.Errorf("identity.LinkDiscord: 查詢合併阻擋項目失敗: %w", err)
+		}
+		blockers = append(blockers, related...)
 		sourceChars := summarizeCharacters(chars, sourceAcc.ID)
 		targetChars := summarizeCharacters(chars, callerAcc.ID)
 		warnings := buildMergeWarnings(sourceAcc, sourceChars, targetChars)
@@ -349,9 +354,8 @@ func (m *Module) UnlinkDiscord(ctx context.Context, p principal.Principal) error
 		revokedSessions = nil
 		bizErr = nil
 
-		now := m.clock.Now()
 		q := sqlcgen.New(tx)
-		acc, _, stale, err := lockAccountAndVerifySession(ctx, q, p, now)
+		acc, _, stale, err := m.lockAccountAndVerifySession(ctx, q, p)
 		if err != nil {
 			staleSession = stale
 			return err
@@ -359,6 +363,7 @@ func (m *Module) UnlinkDiscord(ctx context.Context, p principal.Principal) error
 		if acc.Kind != string(principal.KindMember) {
 			return apperr.ErrMemberRequired
 		}
+		now := m.clock.Now()
 		banned, err := q.HasActiveBanForAccount(ctx, sqlcgen.HasActiveBanForAccountParams{
 			AccountID: p.AccountID,
 			Now:       &now,

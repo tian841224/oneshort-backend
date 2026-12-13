@@ -4,12 +4,15 @@
 package app_test
 
 import (
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
 func (s identityServer) patchParty(t *testing.T, actor partyActor, id uuid.UUID, body string, want int) result {
@@ -123,6 +126,143 @@ func TestPartyUpdate_StartRejectsChangedMembers(t *testing.T) {
 	testStartChanges(t, false)
 }
 
+func TestPartyUpdate_TimeAfterAccountLock(t *testing.T) {
+	s := newIdentityServer(t)
+	leader := s.member(t, "TIMELDR", 80)
+	scheduled := s.approvalParty(t, leader, s.firstRaidTargetID(t), `"scheduled_at":"2099-01-01T00:00:00Z"`)
+	patchWhileWaiting := func(t *testing.T, body string) result {
+		t.Helper()
+		return s.raceOnAccountLock(t, leader, func() result {
+			r, _ := s.send(t, http.MethodPatch, "/parties/"+scheduled.ID.String(), randomIP(), leader.token, body)
+			return r
+		}, func() { s.clk.Advance(time.Second) })
+	}
+
+	t.Run("放開鎖時預約已過", func(t *testing.T) {
+		at := s.clk.Now().Add(500 * time.Millisecond).Format(time.RFC3339Nano)
+		r := patchWhileWaiting(t, fmt.Sprintf(`{"scheduled_at":%q}`, at))
+		require.Equal(t, http.StatusBadRequest, r.status, string(r.body))
+		p := problem(t, r)
+		require.Equal(t, "PARTY_INVALID", p.Code)
+		require.Len(t, p.Errors, 1)
+		require.Equal(t, "scheduled_at", p.Errors[0].Field)
+		require.Equal(t, scheduled, s.partyDetail(t, leader, scheduled.ID))
+	})
+	t.Run("放開鎖時剛好要轉即時", func(t *testing.T) {
+		at := s.clk.Now().Add(time.Second).Format(time.RFC3339Nano)
+		r := patchWhileWaiting(t, fmt.Sprintf(`{"scheduled_at":%q}`, at))
+		require.Equal(t, http.StatusConflict, r.status, string(r.body))
+		require.Equal(t, "PARTY_CONCURRENT_CHANGE", problem(t, r).Code)
+		require.Equal(t, scheduled, s.partyDetail(t, leader, scheduled.ID))
+	})
+	t.Run("清空預約從取得鎖後算起", func(t *testing.T) {
+		r := patchWhileWaiting(t, `{"scheduled_at":null}`)
+		require.Equal(t, http.StatusOK, r.status, string(r.body))
+		var got struct {
+			Timing      string
+			ActiveUntil time.Time `json:"active_until"`
+		}
+		r.decode(t, &got)
+		require.Equal(t, "IMMEDIATE", got.Timing)
+		require.Equal(t, s.clk.Now().Add(24*time.Hour), got.ActiveUntil)
+	})
+}
+
+func TestPartyUpdate_StartConcurrentWithApplicantJoiningElsewhere(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		startFirst bool
+	}{
+		{"先轉即時", true},
+		{"先加入其他隊伍", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newIdentityServer(t)
+			raid := s.firstRaidTargetID(t)
+			leader := s.member(t, "SYNCLDR", 80)
+			other := s.member(t, "SYNCOTHR", 80)
+			player := s.member(t, "SYNCMAIN", 60)
+			alt := s.leaveAlt(t, player, "SYNCALT")
+			scheduled := s.approvalParty(t, leader, raid, `"scheduled_at":"2099-01-01T00:00:00Z"`)
+			live, _ := s.createParty(t, other, createBody(other.characterID, raid, `"kind":"QUICK"`), http.StatusCreated)
+			app, _ := s.apply(t, player, scheduled.ID, "", http.StatusCreated)
+			require.Equal(t, "PENDING", app.Status)
+
+			start := func() result {
+				r, _ := s.send(t, http.MethodPatch, "/parties/"+scheduled.ID.String(), randomIP(), leader.token, `{"scheduled_at":null}`)
+				return r
+			}
+			join := func() result {
+				r, _ := s.send(t, http.MethodPost, "/parties/"+live.ID.String()+"/members", randomIP(), alt.token, fmt.Sprintf(`{"character_id":%q}`, alt.characterID))
+				return r
+			}
+			// 讓兩筆請求都完成預查，並依序等候同一個待審帳號的鎖。
+			first, second := start, join
+			if !tc.startFirst {
+				first, second = join, start
+			}
+			done := make(chan result, 1)
+			r1 := s.raceOnAccountLock(t, player, first, func() {
+				go func() { done <- second() }()
+				require.Eventually(t, func() bool {
+					var waiting int
+					err := s.pool.QueryRow(t.Context(), `SELECT count(*) FROM pg_stat_activity
+						WHERE datname = current_database() AND wait_event_type = 'Lock'
+						  AND query LIKE '%identity.accounts%'`).Scan(&waiting)
+					return err == nil && waiting == 2
+				}, 3*time.Second, 20*time.Millisecond, "轉即時與加入另一隊都應鎖住待審者的帳號")
+			})
+			var r2 result
+			select {
+			case r2 = <-done:
+			case <-time.After(10 * time.Second):
+				t.Fatal("第二筆請求未在取得帳號鎖後完成")
+			}
+			started, joined := r1, r2
+			if !tc.startFirst {
+				started, joined = joined, started
+			}
+			require.Equal(t, http.StatusOK, started.status, string(started.body))
+			if tc.startFirst {
+				// 新的即時隊伍不在入隊前預查的取消清單，重送才可一併鎖定。
+				require.Equal(t, http.StatusConflict, joined.status, string(joined.body))
+				require.Equal(t, "PARTY_CONCURRENT_CHANGE", problem(t, joined).Code)
+				joined = join()
+			}
+			require.Equal(t, http.StatusNoContent, joined.status, string(joined.body))
+			require.True(t, s.partyDetail(t, player, live.ID).Viewer.IsMember)
+			require.False(t, s.partyDetail(t, player, scheduled.ID).Viewer.HasPendingApplication)
+			status, reason := s.applicationStatus(t, app.ID)
+			require.Equal(t, "CANCELLED", status)
+			require.NotNil(t, reason)
+			require.Equal(t, "ACCEPTED_ELSEWHERE", *reason)
+			require.Len(t, filter(s.notificationTypes(t, player), "party.application_auto_cancelled"), 1)
+		})
+	}
+}
+
+func TestPartyUpdate_StartCancelsBusyApplicantsOnly(t *testing.T) {
+	s := newIdentityServer(t)
+	leader := s.member(t, "NOWLEAD", 80)
+	player := s.member(t, "NOWMAIN", 60)
+	alt := s.leaveAlt(t, player, "NOWALT")
+	free := s.member(t, "NOWFREE", 60)
+	raid := s.firstRaidTargetID(t)
+	future := s.approvalParty(t, leader, raid, `"scheduled_at":"2099-01-01T00:00:00Z"`)
+	s.createParty(t, player, createBody(player.characterID, raid), 201)
+	busyApp, _ := s.apply(t, alt, future.ID, "", 201)
+	freeApp, _ := s.apply(t, free, future.ID, "", 201)
+	require.Equal(t, "PENDING", busyApp.Status)
+	s.patchParty(t, leader, future.ID, `{"scheduled_at":null}`, 200)
+	status, reason := s.applicationStatus(t, busyApp.ID)
+	require.Equal(t, "CANCELLED", status)
+	require.NotNil(t, reason)
+	require.Equal(t, "ACCEPTED_ELSEWHERE", *reason)
+	require.Len(t, filter(s.notificationTypes(t, player), "party.application_auto_cancelled"), 1)
+	status, _ = s.applicationStatus(t, freeApp.ID)
+	require.Equal(t, "PENDING", status)
+}
+
 func TestPartyUpdate_StartRejectsChangedApplications(t *testing.T) {
 	testStartChanges(t, true)
 }
@@ -131,6 +271,14 @@ func testStartChanges(t *testing.T, changeApplications bool) {
 	s := newIdentityServer(t)
 	leader := s.member(t, "SETLEAD5", 80)
 	other := s.member(t, "SETMEMB5", 60)
+	// 將較小的帳號 ID 指派給隊長，讓修改預約的交易在取得申請人帳號鎖之前就停住。
+	var leaderFirst bool
+	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT a.account_id < b.account_id
+		FROM identity.characters a, identity.characters b WHERE a.id=$1 AND b.id=$2`,
+		leader.characterID, other.characterID).Scan(&leaderFirst))
+	if !leaderFirst {
+		leader, other = other, leader
+	}
 	future := `"scheduled_at":"` + s.clk.Now().Add(72*time.Hour).UTC().Format(time.RFC3339) + `"`
 	p := s.approvalParty(t, leader, s.firstRaidTargetID(t), future)
 	app, _ := s.apply(t, other, p.ID, "", http.StatusCreated)
@@ -141,39 +289,20 @@ func testStartChanges(t *testing.T, changeApplications bool) {
 		pending, _ = s.apply(t, other, live.ID, "", 201)
 	}
 	ctx := t.Context()
-	tx, err := s.pool.Begin(ctx)
-	require.NoError(t, err)
-	defer func() { _ = tx.Rollback(ctx) }()
-	_, err = tx.Exec(ctx, `SELECT 1 FROM party.parties WHERE id=$1 FOR UPDATE`, p.ID)
-	require.NoError(t, err)
-	done := make(chan result, 1)
-	go func() {
-		r, _ := s.send(t, http.MethodPatch, "/parties/"+p.ID.String(), randomIP(), leader.token, `{"scheduled_at":null}`)
-		done <- r
-	}()
-	require.Eventually(t, func() bool {
-		var waiting bool
-		err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
-    AND pid<>pg_backend_pid() AND wait_event_type='Lock' AND query LIKE '%party.parties%')`).Scan(&waiting)
-		return err == nil && waiting
-	}, 10*time.Second, 50*time.Millisecond)
-	if changeApplications {
-		// 新申請要先鎖角色；取消既有申請只需鎖該隊伍，能在等待本隊鎖時提交。
-		r, _ := s.send(t, http.MethodDelete, "/parties/"+live.ID.String()+"/applications/"+pending.ID.String(), randomIP(), other.token, "")
-		require.Equal(t, 204, r.status, string(r.body))
-	} else {
-		// 模擬另一個交易先讓成員離隊，預約改即時的操作必須重讀名單。
-		_, err = tx.Exec(ctx, `UPDATE party.party_members SET left_at=now(), leave_reason='LEFT' WHERE party_id=$1 AND character_id=$2`, p.ID, other.characterID)
+	r := s.raceOnAccountLock(t, leader, func() result {
+		response, _ := s.send(t, http.MethodPatch, "/parties/"+p.ID.String(), randomIP(), leader.token, `{"scheduled_at":null}`)
+		return response
+	}, func() {
+		if changeApplications {
+			cancelled, _ := s.send(t, http.MethodDelete, "/parties/"+live.ID.String()+"/applications/"+pending.ID.String(), randomIP(), other.token, "")
+			require.Equal(t, 204, cancelled.status, string(cancelled.body))
+			return
+		}
+		_, err := s.pool.Exec(ctx, `UPDATE party.party_members SET left_at=now(), leave_reason='LEFT' WHERE party_id=$1 AND character_id=$2`, p.ID, other.characterID)
 		require.NoError(t, err)
-	}
-	require.NoError(t, tx.Commit(ctx))
-	select {
-	case r := <-done:
-		require.Equal(t, http.StatusConflict, r.status, string(r.body))
-		require.Equal(t, "PARTY_CONCURRENT_CHANGE", problem(t, r).Code)
-	case <-time.After(15 * time.Second):
-		t.Fatal("隊伍鎖放開後仍未收到回應")
-	}
+	})
+	require.Equal(t, http.StatusConflict, r.status, string(r.body))
+	require.Equal(t, "PARTY_CONCURRENT_CHANGE", problem(t, r).Code)
 	var timing string
 	require.NoError(t, s.pool.QueryRow(ctx, `SELECT timing FROM party.parties WHERE id=$1`, p.ID).Scan(&timing))
 	require.Equal(t, "SCHEDULED", timing)
@@ -196,7 +325,7 @@ func TestPartyDetailConsistentRevision(t *testing.T) {
 	ctx := t.Context()
 	tx, err := s.pool.Begin(ctx)
 	require.NoError(t, err)
-	defer func() { _ = tx.Rollback(ctx) }()
+	defer func() { _ = testkit.Rollback(tx) }()
 	// 暫停在讀取成員資格時，讓另一筆交易先提交新版本的席位。
 	_, err = tx.Exec(ctx, "LOCK TABLE party.party_members IN ACCESS EXCLUSIVE MODE")
 	require.NoError(t, err)

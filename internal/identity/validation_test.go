@@ -1,4 +1,4 @@
-// 用途：驗證完整身分服務的必要依賴與合併接線檢查，並保留明確沒有參與者的組裝方式。
+// 用途：驗證完整身分服務的必要依賴與合併接線檢查。
 
 package identity_test
 
@@ -13,6 +13,7 @@ import (
 
 	"github.com/tian841224/oneshort-backend/internal/identity"
 	"github.com/tian841224/oneshort-backend/internal/identity/discord"
+	"github.com/tian841224/oneshort-backend/internal/party"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/outbox"
 	"github.com/tian841224/oneshort-backend/internal/testkit"
@@ -53,14 +54,15 @@ func TestModuleValidation_RequiresServiceDependenciesAndWiring(t *testing.T) {
 			incomplete := deps
 			remove(&incomplete)
 			m := identity.New(incomplete)
-			m.Wire()
+			m.Wire(new(party.Module))
 			require.Error(t, m.Validate())
 		})
 	}
 
 	m := identity.New(deps)
 	require.Error(t, m.Validate())
-	m.Wire()
+	m.Wire(new(party.Module))
 	require.NoError(t, m.Validate())
 	require.Panics(t, func() { m.Wire(nil) })
+	require.Panics(t, func() { m.Wire(new(party.Module), nil) })
 }

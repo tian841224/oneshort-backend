@@ -27,7 +27,8 @@ const (
 	effort = "high"
 	// maxDiffBytes 控制單次審查的費用；超過時不呼叫 API，也不截斷差異。
 	maxDiffBytes = 800_000
-	maxTokens    = 16_000
+	// Messages API 必填 max_tokens，設為 0 不會產生報告。使用目前模型的單次輸出上限。
+	maxTokens = 128_000
 	// maxReviewRunes 讓審查內容加上註記後不超過 GitHub 留言的 65536 字元上限。
 	maxReviewRunes = 65_000
 	// maxResponseBytes 限制讀取單次 API 回應的大小，避免異常回應耗盡記憶體。

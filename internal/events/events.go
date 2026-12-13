@@ -23,6 +23,7 @@ const (
 	TypePartyMemberLeft           = "party.member_left"
 	TypePartyUpdated              = "party.updated"
 	TypePartyStatusChanged        = "party.status_changed"
+	TypePartyClosed               = "party.closed"
 )
 
 // SystemOnlineCount 是 system.online_count 的 payload，由排程定期推送至 broadcast 房間。
@@ -118,6 +119,13 @@ type PartyStatusChanged struct {
 	Revision int64     `json:"revision"`
 }
 
+// PartyClosed 通知隊伍房間關閉原因及最終版本。
+type PartyClosed struct {
+	PartyID     uuid.UUID `json:"party_id"`
+	Revision    int64     `json:"revision"`
+	CloseReason string    `json:"close_reason"`
+}
+
 // All 登記所有已定義的即時事件類型與其對應的 payload 結構範例。
 var All = map[string]any{
 	TypeSystemOnlineCount:         SystemOnlineCount{},
@@ -131,4 +139,5 @@ var All = map[string]any{
 	TypePartyMemberLeft:           PartyMemberLeft{},
 	TypePartyUpdated:              PartyUpdated{},
 	TypePartyStatusChanged:        PartyStatusChanged{},
+	TypePartyClosed:               PartyClosed{},
 }

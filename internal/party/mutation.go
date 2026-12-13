@@ -4,6 +4,7 @@ package party
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -30,19 +31,52 @@ func checkKickLimit(ctx context.Context, q *sqlcgen.Queries, partyID, accountID 
 	return nil
 }
 
+// 鎖住將取得席位的帳號後，從角色的最新歸屬判斷。既有席位只要仍有一個角色在隊就算佔用。
+func checkActivity(ctx context.Context, q *sqlcgen.Queries, partyID uuid.UUID, accounts ...uuid.UUID) error {
+	occupied, err := q.ListOccupiedElsewhere(ctx, sqlcgen.ListOccupiedElsewhereParams{PartyID: partyID, AccountIds: accounts})
+	if err != nil {
+		return fmt.Errorf("party: 查詢其他即時隊伍失敗: %w", err)
+	}
+	if len(occupied) > 0 {
+		return ErrActivityConflict
+	}
+	return nil
+}
+
+// 同帳號已在其他即時隊伍時，審核制申請直接結案，不讓隊長收到無法接受的新申請。
+func (m *Module) cancelIfOccupied(ctx context.Context, tx db.Tx, app *Application, accountID uuid.UUID, now time.Time) (bool, error) {
+	q := sqlcgen.New(tx)
+	if err := checkActivity(ctx, q, app.PartyID, accountID); !errors.Is(err, ErrActivityConflict) {
+		return false, err
+	}
+	notes, err := cancelConflictingApplications(ctx, q, []uuid.UUID{accountID}, []uuid.UUID{app.PartyID}, now)
+	if err != nil {
+		return false, err
+	}
+	if err := m.messaging.Notify(ctx, tx, notes); err != nil {
+		return false, err
+	}
+	app.Status, app.DecidedAt = applicationCancelled, &now
+	return true, nil
+}
+
 // 呼叫端已鎖定所有受影響的隊伍；本隊的申請由入隊操作自行處理。
-func cancelOtherApplications(ctx context.Context, q *sqlcgen.Queries, partyID, characterID, accountID uuid.UUID, affected []uuid.UUID, now time.Time) ([]messaging.Notification, error) {
+func cancelOtherApplications(ctx context.Context, q *sqlcgen.Queries, partyID uuid.UUID, accounts, affected []uuid.UUID, now time.Time) ([]messaging.Notification, error) {
 	others := slices.DeleteFunc(slices.Clone(affected), func(id uuid.UUID) bool { return id == partyID })
-	if len(others) == 0 {
+	return cancelConflictingApplications(ctx, q, accounts, others, now)
+}
+
+func cancelConflictingApplications(ctx context.Context, q *sqlcgen.Queries, accounts, parties []uuid.UUID, now time.Time) ([]messaging.Notification, error) {
+	if len(parties) == 0 || len(accounts) == 0 {
 		return nil, nil
 	}
-	cancelled, err := q.CancelPendingElsewhere(ctx, sqlcgen.CancelPendingElsewhereParams{CharacterID: characterID, PartyIds: others, DecidedAt: &now})
+	cancelled, err := q.CancelPendingElsewhere(ctx, sqlcgen.CancelPendingElsewhereParams{AccountIds: accounts, PartyIds: parties, DecidedAt: &now})
 	if err != nil {
 		return nil, fmt.Errorf("party: 取消其他申請失敗: %w", err)
 	}
 	notes := make([]messaging.Notification, 0, len(cancelled))
 	for _, c := range cancelled {
-		notes = append(notes, autoCancelledNote(accountID, c.PartyID, c.ID, cancelAcceptedElsewhere))
+		notes = append(notes, autoCancelledNote(c.AccountID, c.PartyID, c.ID, cancelAcceptedElsewhere))
 	}
 	return notes, nil
 }
@@ -61,7 +95,7 @@ func (m *Module) resolveLeaderPlacement(ctx context.Context, tx db.Tx, partyID, 
 	if !policy.Exclusive() {
 		return nil
 	}
-	notes, err := cancelOtherApplications(ctx, q, partyID, characterID, accountID, affected, now)
+	notes, err := cancelOtherApplications(ctx, q, partyID, []uuid.UUID{accountID}, affected, now)
 	if err != nil {
 		return err
 	}

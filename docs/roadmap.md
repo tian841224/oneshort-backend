@@ -1,6 +1,6 @@
 # Roadmap — 開發順序
 
-**目前狀態（2026-12-13）**　Phase 0 除 0.9 Demo 的剩餘驗證外都已完成。Phase 1 與 Phase 2 已全部完成。Phase 3 已完成 3.1–3.6，涵蓋隊伍建立與查詢、申請與審核、成員與席位管理、編輯房間與隊伍、快速隊伍看房與狀態訂閱。下一步是 3.7 隊伍聊天與參與歷史。
+**目前狀態（2026-12-13）**　Phase 0 除 0.9 Demo 的剩餘驗證外都已完成。Phase 1 與 Phase 2 已全部完成。Phase 3 已完成 3.1–3.6a，涵蓋隊伍建立與查詢、申請與審核、成員與席位管理、編輯房間與隊伍、快速隊伍看房、狀態訂閱與同帳號即時隊伍限制。下一步是 3.7 隊伍聊天與參與歷史。
 
 ## 使用規則
 
@@ -113,9 +113,10 @@
 - [x] 3.4 直接加入（快速隊伍）、多角色離隊、踢人、席位 CRUD、`PATCH`；申請、審核接受與直接加入的被踢上限由 3.6 提前實作（design/03 §12）
 - [x] 3.5 `PUT` 整隊編輯（換格、交換、手動佔位、離隊清理、兩種 409，design/03 §13）
 - [x] 3.6 快速隊伍 visitor、離隊後回復 visitor 與進房時的被踢上限（design/03 §3.1、§14）
+- [x] 3.6a 同帳號只能在一支即時隊伍佔位，同隊多角色與預約不受限。帳號跨隊的待審申請自動取消。接上會員合併的隊伍阻擋檢查與訪客合併時的跨隊衝突處理，避免搬移角色後跨隊佔用（C71、C72）
 - [ ] 3.7 隊伍聊天（`party:{id}:chat`）、建立 `messaging.party_chat_activity_v`、`DeletePartyChat`、參與歷史 `GET /me/party-history`、`GET /me/applications`、`GET /activity/recent`
 - [ ] 3.8 隊長主動解散（`DELETE /parties/{partyId}`）與生命週期：`party.lifecycle-sweep`（讀 3.7 的 `messaging.party_chat_activity_v` 判斷聊天活動、關團清除 visitor 與聊天）、liveness、隱藏與取消隱藏
-- [ ] 3.9 帳號生命週期鉤子：建立 `identity.GuestLifecycleHook` 註冊機制，實作 `party` 訪客過期移出與訪客合併（含訪客是隊長的處理，design/02 §5.3）；`oneshort seed` 補示範隊伍
+- [ ] 3.9 帳號生命週期鉤子：建立 `identity.GuestLifecycleHook` 註冊機制，實作 `party` 訪客過期移出與剩餘的訪客合併（同隊去重、席位與待審及看房資格搬移、隊長交接，design/02 §5.3）；`oneshort seed` 補示範隊伍
 
 **完成標準**：
 - design/03 附錄的每個業務規則情境都有對應的整合測試。
@@ -171,7 +172,7 @@
 **需先確認**：無（Q17、Q22 已確認）。
 **先讀**：[design/08](design/08-confirmed-decisions.md)。
 
-- [ ] 7.1 會員對會員的帳號合併收尾（補齊 `party`、`guild`、`messaging`、`moderation` 的 `MergeBlockers`／`MergeAccounts` 與 `moderation` 的 `MergeGuest`，公會會員資格依 design/04 搬移）
+- [ ] 7.1 會員對會員的帳號合併收尾（3.6a 已完成 party 的會員合併阻擋檢查。補齊其餘 `party`、`guild`、`messaging`、`moderation` 的 `MergeBlockers`／`MergeAccounts` 與 `moderation` 的 `MergeGuest`，公會會員資格依 design/04 搬移）
 - [ ] 7.3 監控：依 [framework/11](framework/11-observability.md) 實作監控標籤 `env`（取自 `APP_ENV`）、`postgres_available`、OTLP 追蹤與 log；Grafana Cloud 總覽儀表板、Synthetic Monitoring、Telegram 告警規則
 - [ ] 7.4 前端全面切到 `/api/v3`：確認「前端並行」各項都已完成，移除未使用的 API 呼叫
 - [ ] 7.5 壓力測試（建隊、申請、審核、聊天的峰值 ×2）

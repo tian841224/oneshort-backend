@@ -97,7 +97,7 @@ func InTx(ctx context.Context) bool
 
 | 不變量 | 約束 |
 |---|---|
-| 一個角色同時只在一個即時隊伍（排他） | `party.party_members` 部分唯一索引 |
+| 同一角色同時只在一個即時隊伍 | `party.party_members` 部分唯一索引。同帳號跨角色限制還需跨表判斷，依 [ADR-DRAFT-19](../adr/ADR-DRAFT-19-account-party-exclusivity.md) 鎖定帳號後重讀成員 |
 | 一格一人（允許交換） | `EXCLUDE ... DEFERRABLE INITIALLY DEFERRED` |
 | 同隊一位隊長 | 部分唯一索引 |
 | 同隊同角色只有一筆待審申請 | 部分唯一索引 |

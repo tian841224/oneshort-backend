@@ -13,8 +13,8 @@ import (
 )
 
 // LockCharacterShared 在呼叫端的交易中以共享鎖鎖定任一帳號名下的角色（含已停用），
-// 讓審核期間角色不會被同時修改或刪除；不鎖帳號。不存在回 IDENTITY_CHARACTER_NOT_FOUND。
-// 鎖順序：呼叫端必須已依全域順序鎖定相關帳號，再鎖角色。
+// 供申請人自行取消時使用。呼叫端須先鎖相關帳號，角色不存在時回 IDENTITY_CHARACTER_NOT_FOUND。
+// 審核申請時須在鎖定隊伍後確認申請狀態，即使舊角色已移除也要繼續，故使用 LockCharacters。
 func (m *Module) LockCharacterShared(ctx context.Context, tx db.Tx, characterID uuid.UUID) (Character, error) {
 	row, err := sqlcgen.New(tx).GetCharacterForShare(ctx, characterID)
 	if db.IsNoRows(err) {
