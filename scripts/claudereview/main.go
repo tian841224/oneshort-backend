@@ -94,11 +94,12 @@ reviewed_commit: <使用者訊息給的 commit>
 verdict: pass 或 needs_changes   # 沒有 open 的 Critical、High、Medium 才是 pass
 counts: {critical: <數量>, high: <數量>, medium: <數量>, low: <數量>, suggestion: <數量>}   # 只計 status 為 open 的項目
 findings:
-  - id: F1
+  - id: F1   # F 加正整數。相同問題沿用上一版編號，新問題接續最大編號，不重用已結案的編號
     severity: Critical｜High｜Medium｜Low｜Suggestion
     file: <路徑>
-    line: <行號>
+    line: <起始行號，正整數>
     status: open｜fixed｜invalid   # V1 一律 open
+    summary: "<可公開的單行純文字問題摘要，限 80 字，不含程式碼、機密或提及使用者。只在 open 的 Low、Suggestion 填寫，安全性問題只寫「需在本機確認」>"
     origin: new｜carried   # 只有 V2+ 需要：carried 是上一版已有的項目
 ---
 報告本文要精簡好讀，frontmatter 之後的內容遵守：

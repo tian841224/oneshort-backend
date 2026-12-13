@@ -1,3 +1,10 @@
+---
+description: Claude PR 審查的觸發條件、報告格式與追蹤編號
+covers:
+  - scripts/claudereview/
+  - .github/workflows/claude-pr-review.yml
+---
+
 # ADR-DRAFT-17：CI 直接呼叫 Claude API 做 PR 一般審查
 
 - 狀態：草稿（Tian 於 2026-12-09 決定）
@@ -13,6 +20,7 @@
 1. 在 PR 開啟、重新開啟與每次推送時執行（2026-12-10 Tian 決定，取代 2026-12-09 的「只在開啟時執行」）。`claude-pr-review.yml` 執行 `scripts/claudereview`，把 PR 差異與 `AGENTS.md` 送給 Claude API，每次審查貼成一則新留言；同一個 PR 有新的推送時取消進行中的審查，只審最新的 commit。
    - 第一次是 V1：Phase C，以全新視角審整份差異。
    - 之後是 V2+：先 Phase A 驗證上一版報告的發現是否成立、Phase B 追蹤是否已修，再做 Phase C 找新問題。
+   - 擁有者送往 `develop` 的草稿 PR 轉為可審查時也重審。跨版本沿用同一問題的 `F` 加正整數編號，新問題接續編號。未解決的 Low、Suggestion 提供可公開的單行 `summary` 供開單使用，安全性問題只寫「需在本機確認」。
    - 嚴重等級為 Critical／High／Medium／Low／Suggestion，各列具體檢查項目；報告開頭是 YAML frontmatter（`review_version`、`reviewed_commit`、`verdict`、`counts`、`findings`），`verdict` 在沒有 open 的 Critical、High、Medium 時為 `pass`。
    - 上一版報告只取 `github-actions[bot]` 留下、第一行有 `<!-- claude-pr-review v=N commit=SHA -->` 標記的最後一則留言；其他人的留言一律不讀，標記不合法時視為沒有上一版。
 2. 屬輔助意見，不是 GitHub 的必過檢查，也不取代本機 `/security-review`；但擁有者開的 PR 的審查 verdict 決定是否啟用 auto-merge（[ADR-DRAFT-18](ADR-DRAFT-18-ci-auto-fix-and-merge.md)）。
