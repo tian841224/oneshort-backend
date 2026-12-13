@@ -89,14 +89,6 @@ func boolRank(a, b bool) int {
 	return 1
 }
 
-// StatusAfterOccupancy 依席位總數與已佔用數重算可見狀態；隱藏與已關閉的隊伍不會因人數變化而改變。
-func StatusAfterOccupancy(current Status, slots, occupied int) Status {
-	if current == StatusHidden || current == StatusClosed {
-		return current
-	}
-	return statusFor(slots, occupied)
-}
-
 // ReviewAction 是隊長對待審申請的決定。
 type ReviewAction string
 

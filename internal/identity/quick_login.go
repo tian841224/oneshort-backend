@@ -466,9 +466,13 @@ func lockLoginAccounts(ctx context.Context, q *sqlcgen.Queries, ids []uuid.UUID)
 	if len(ids) < 2 {
 		return lockAccountsMap(ctx, q, ids...)
 	}
-	rows, err := q.LockAccountsForLogin(ctx, ids)
+	return lockAccountsNoKeyUpdate(ctx, q, ids)
+}
+
+func lockAccountsNoKeyUpdate(ctx context.Context, q *sqlcgen.Queries, ids []uuid.UUID) (map[uuid.UUID]sqlcgen.LockAccountsForUpdateRow, error) {
+	rows, err := q.LockAccountsNoKeyUpdate(ctx, ids)
 	if err != nil {
-		return nil, fmt.Errorf("identity: 鎖定登入帳號失敗: %w", err)
+		return nil, fmt.Errorf("identity: 鎖定帳號失敗: %w", err)
 	}
 	accounts := make(map[uuid.UUID]sqlcgen.LockAccountsForUpdateRow, len(rows))
 	for _, row := range rows {

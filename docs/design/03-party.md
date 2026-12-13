@@ -95,7 +95,7 @@ covers:
 | **活動排他** | `UNIQUE(character_id) WHERE left_at IS NULL AND exclusive` | 這個索引限制單一角色。跨角色另以帳號鎖及成員查詢保證同隊，見 [ADR-DRAFT-19](../adr/ADR-DRAFT-19-account-party-exclusivity.md) |
 | 每隊一位隊長 | `UNIQUE(party_id) WHERE role='LEADER' AND left_at IS NULL` | |
 | 公開列表 | 公開列表與我的隊伍是兩個查詢（`ListPublicParties`、`ListMyParties`），公開列表的條件固定才能使用部分索引（generic plan 也確認會用到）；部分索引 `(created_at DESC, id DESC) WHERE scope = 'PUBLIC' AND status IN ('RECRUITING', 'ACTIVE')`（3.2，`parties_public_list_idx`） | 列表固定依 `(created_at, id)` keyset 分頁；原訂 `(scope, status, timing, type, created_at DESC)` 在 `status` 取兩個值時無法依 `created_at` 排序，改用部分索引。公會列表的 `(guild_id, status)` 隨 5.2 加入 |
-| 閒置掃描 | `(status, last_activity_at) WHERE status IN ('RECRUITING','ACTIVE','HIDDEN')` | worker；隨 3.8 的掃描查詢加入 |
+| 閒置掃描 | `parties_lifecycle_idx (status, last_activity_at, id)`，限 PUBLIC 且為公開中或閒置隱藏 | 依狀態、活動時間與 ID 分批讀取，排除手動隱藏及已關閉隊伍 |
 | 角色外鍵 | `party_members(character_id)`、`party_applications(character_id)`、`party_visitors(character_id)`、`party_password_grants(account_id)`、`party_applications(decided_by) WHERE decided_by IS NOT NULL` | `ON DELETE CASCADE`／`SET NULL` 外鍵與參與歷史查詢（framework/04 §3） |
 | 席位唯一 | `UNIQUE(party_id, slot_order)` 為可延遲約束；`EXCLUDE USING btree (slot_id WITH =)` | 一格一人的排除約束必須指定 `USING btree`，因為不使用 GiST 擴充 |
 
@@ -114,18 +114,18 @@ covers:
             └─ 人數已滿 ─► ACTIVE ──────┘
  RECRUITING/ACTIVE ── 隊長手動隱藏 ──► HIDDEN(hidden_reason=MANUAL)
  RECRUITING/ACTIVE ── 閒置 1 小時 ───► HIDDEN(hidden_reason=IDLE, idle_stage=WARNED)
- HIDDEN(IDLE) ── 有權者確認仍在（見 §1.1）──► RECRUITING/ACTIVE
+ HIDDEN(IDLE) ── 有活動或有權者確認仍在（見 §1.1）──► RECRUITING/ACTIVE
  HIDDEN(MANUAL) ── 隊長取消隱藏 ────► RECRUITING/ACTIVE
- HIDDEN(IDLE, WARNED) ── 再 55 分鐘 ─► idle_stage=FINAL_WARNED（最後提醒）
- HIDDEN(IDLE, FINAL_WARNED) ── 再 5 分鐘 ─► CLOSED(IDLE_TIMEOUT)
+ HIDDEN(IDLE, WARNED) ── 總閒置達 115 分鐘 ─► idle_stage=FINAL_WARNED（最後提醒）
+ HIDDEN(IDLE, FINAL_WARNED) ── 總閒置達 120 分鐘且最後提醒至少 5 分鐘 ─► CLOSED(IDLE_TIMEOUT)
  任何非 CLOSED ── 隊長解散／管理員／公會解散／訪客隊長過期 ─► CLOSED
  CLOSED：唯讀，不可恢復
 ```
 
-- `status` 由 domain 在每次變更後以單一函式 `recomputeStatus()` 重算；HIDDEN 與 CLOSED 不會因人數變化而重新公開。
+- 活動後由 `domain.AfterActivity` 依目前席位數和佔用數重算狀態。若因閒置隱藏，名單、席位、隊長或設定變動都會恢復公開並重新計時。手動隱藏須由隊長明確取消。關團後維持唯讀（C77、C78）。
 - `close_reason`：`LEADER_CLOSED`、`IDLE_TIMEOUT`、`LEADER_EXPIRED`（訪客隊長過期）、`ADMIN`、`GUILD_DISBANDED`、`EMPTY`（隊長離開後沒有其他成員可以接任：公會踢人、訪客合併時的活動衝突）。
 - `leave_reason`：`LEFT`、`KICKED`、`GUEST_EXPIRED`、`GUILD_LEFT`、`PARTY_CLOSED`、`MERGE_CONFLICT`、`REMOVED_BY_EDIT`。
-- 隊伍關閉時，所有仍在的成員一起寫入 `left_at` 與 `leave_reason=PARTY_CLOSED`，排他自動解除；待審申請改為 CANCELLED。
+- 隊伍關閉時，仍在的角色和手動佔位一起寫入 `left_at` 與 `leave_reason=PARTY_CLOSED`，保留 `slot_id` 供唯讀查詢。真實角色另記離隊版本與含手動佔位的關團人數。清除密碼驗證、看房紀錄與隊聊，解除活動排他。待審申請改為 `CANCELLED`，原因為 `PARTY_CLOSED`。
 - **`active_until`**（已確認 Q10）：建立時 = 開始時間（即時隊伍 = 建立時間）+ 24 小時，可用 PATCH 調整。只用於列表的「進行中／即將開始」篩選，**不會**因到期而關閉隊伍。
 - **`timing` 只能從預約改成即時**（已確認 Q23）：PATCH 把 `scheduled_at` 改成「現在」或清空時，隊伍變成即時隊伍，開始時間 = 修改當下。即時改預約一律拒絕（要改就另建預約隊伍）。
   - 變成即時後，所有現任成員開始佔用活動排他（`exclusive=true`）。任一成員的帳號已有角色在其他即時隊伍時，整次修改回 409 `PARTY_ACTIVITY_CONFLICT`，隊伍不變。
@@ -134,10 +134,12 @@ covers:
 - **閒置計時**（已確認 Q9）：
   - 最後活動時間 = max(`last_activity_at`, 該隊最後一則聊天的時間)。
   - 計時起點：即時隊伍 = 最後活動時間；預約隊伍 = max(最後活動時間, `scheduled_at`)，開始時間還沒到不計時。
-  - 會更新 `last_activity_at` 的操作：建立、改設定或席位（PATCH、PUT、席位增刪改）、申請、接受、加入、離隊、踢人、確認仍在。不更新：拒絕申請、申請人自行取消、visitor 進房。
-  - **聊天也算活動，但發聊天時不寫隊伍資料**：`party.lifecycle-sweep` 判斷閒置時，從 `messaging.party_chat_activity_v` 讀該隊最後一則聊天的時間。發言只鎖定目前角色和在隊資格，不更新隊伍版本，也不取得隊伍列的鎖；掃描只對「依 `last_activity_at` 已到門檻」的候選隊伍多做一次索引查詢。掃描發現有較新的聊天時，把 `last_activity_at` 補成該訊息時間（每隊每個閒置週期最多寫一次），之後就不會每分鐘重查。
-  - 已進入閒置提醒（自動隱藏）後才有人聊天：掃描時視同確認仍在，恢復顯示並清除提醒階段。
-  - 隊長手動隱藏的隊伍不計時；取消隱藏視同確認仍在。
+  - 會更新 `last_activity_at` 的操作：建立、改設定或席位（PATCH、PUT、席位增刪改）、申請、接受、加入、離隊、踢人、隊長交接、確認仍在。不更新：拒絕申請、申請人自行取消、visitor 進房。
+  - **聊天也算活動，但發聊天時不寫隊伍資料**：`party.lifecycle-sweep` 判斷閒置時，從 `messaging.party_chat_activity_v` 讀該隊最後一則聊天的時間。發言只鎖定目前角色和在隊資格，不更新隊伍版本，也不取得隊伍列的鎖；掃描只對「依 `last_activity_at` 已到門檻」的候選隊伍多做一次索引查詢。掃描發現有較新的聊天時，把 `last_activity_at` 補成該訊息時間（每隊每個閒置週期最多寫一次），公開中的隊伍會等到下一次滿一小時才再查。已隱藏的隊伍每分鐘以索引檢查有無新訊息。
+  - 所有隊員發言都算活動，含快速隊伍的非房主。掃描發現閒置提醒後有新訊息時，清掉舊提醒並按最後發言時間重新計時。若掃描延誤到再次達到提醒時間，直接發出新一輪適用的提醒（C80）。
+  - 手動隱藏暫停計時。取消隱藏視同確認仍在。只有公開中的隊伍能手動隱藏，閒置隱藏時須先恢復公開（C78）。
+  - 閒置 60 分鐘時隱藏、第一次提醒，115 分鐘時最後提醒。延遲到 115 分鐘以上仍未提醒的隊伍直接進最後提醒，不補第一則。即使已超過 2 小時仍要先提醒（C79）。
+  - 送出最後提醒的交易在通知寫入後取得時鐘，將 `updated_at` 作為 5 分鐘起點。`FINAL_WARNED` 期間若有活動就結束該階段，單純重掃不改時間。必須總閒置達 120 分鐘，且最後提醒已滿 5 分鐘，才能關團。
 
 ### 3.1 快速隊伍的參與者（已確認 Q13，並設被踢上限）
 
@@ -157,7 +159,7 @@ covers:
 
 ### 3.2 離隊與關閉原因對照：事件與收件者
 
-通知類型與偏好見 [design/05 §3](05-realtime-notification-chat.md#3-通知)。離隊與關閉使列表變更時，在同一交易寫入 `parties.changed`（PUBLIC 送 `parties:public`、GUILD 送 `guild:{id}`）。已隱藏的隊伍不發布公開列表更新。帳號最後一個角色離隊時撤銷該帳號的 `party:{id}`、`party:{id}:chat` 訂閱。以下只列各原因特有的事件與通知；標「待確認」的格子是文件尚未定義的行為，實作該用例前先問使用者。
+通知類型與偏好見 [design/05 §3](05-realtime-notification-chat.md#3-通知)。離隊與關閉使列表變更時，在同一交易寫入 `parties.changed`（PUBLIC 送 `parties:public`、GUILD 送 `guild:{id}`）。從公開轉隱藏與恢復公開時，公開列表各更新一次。維持隱藏或從隱藏關閉的隊伍不發布公開列表更新。帳號最後一個角色離隊時撤銷該帳號的 `party:{id}`、`party:{id}:chat` 訂閱。以下只列各原因特有的事件與通知；標「待確認」的格子是文件尚未定義的行為，實作該用例前先問使用者。
 
 **`leave_reason`**
 
@@ -201,7 +203,7 @@ covers:
 | `CreateParty` | 交易外：`domain.New` 驗證輸入並建聚合、檢查 catalog 參照（目標、職業）、加密密碼 → 交易內：`identity.LockOwnedCharacter`（隊長角色）→ 用最新身分授權（訪客只能建公開即時隊伍）→ 即時隊伍先檢查帳號佔用，鎖住其他即時隊伍並取消本帳號的待審申請 → 存隊伍、席位、隊長成員 → outbox（`parties.changed`）。GUILD 的 `guild.LockMemberRole` 隨 5.x 加入 |
 | `UpdateParty`（PATCH） | （GUILD 時 `guild.LockMemberRole`）→ 鎖隊伍 → 授權 → domain 套用部分欄位（時間窗口規則同附錄）→ 存。**預約改即時**時，先無鎖確認管理資格、讀取本隊成員與待審者和成員帳號在其他即時隊伍的 PENDING → `identity.LockSessionWithAccounts` 鎖住所有相關帳號 → `identity.LockCharacters` 鎖住在隊角色 →（GUILD 時 `guild.LockMemberRole`，必須在角色之後）→ 單一語句依 id 升序鎖住本隊與那些即時隊伍 → 重讀確認角色與帳號歸屬、待審人和隊伍集合不變（變了回 409 `PARTY_CONCURRENT_CHANGE`）→ 設 `exclusive` → 取消其他即時隊伍的 PENDING（規則見 §3） |
 | `ReplaceParty`（PUT，編輯隊伍） | 重驗 session、預查管理權 → 讀取在隊角色 ID，依序透過 `identity.LockCharacters` 鎖定 → 鎖隊伍並重驗管理權 → 比對版本與原名單 → domain 規劃席位、成員、手動佔位與離隊 → 寫入並依最終空位重判待審申請 → 刪格、更新版本、通知。詳見本文 §13 |
-| `CloseParty` | 鎖 → 授權 → domain 關閉 → 存 → `messaging.DeletePartyChat` → 通知 |
+| `CloseParty` | 重驗 session → 鎖隊伍 → 確認隊長 → `closeLockedParty` 在同一交易變更狀態、清除看房、結束席位、呼叫 `messaging.DeletePartyChat`、刪除檢視授權、取消申請、寫入通知與撤銷事件。閒置、找不到房主與無人接任也共用此流程 |
 | `JoinParty`（只限 QUICK：OPEN／PASSWORD 直接加入；STANDARD 一律走 `Apply`） | `identity.LockOwnedCharacter` → 依 id 鎖定受影響隊伍 → 驗被踢次數上限、密碼、排他、席位相容 → 指派席位 → 存 |
 | `EnterQuickParty`（visitor） | `identity.LockOwnedCharacter` → 鎖隊伍 → 檢查被踢次數上限 → 依同帳號在本房的驗證決定是否驗密碼 → 寫入看房紀錄（§14） |
 | `LeaveParty` | 鎖帳號、角色和隊伍 → 隊長不能離隊（409，要結束請解散）→ QUICK 恢復看房資格並結束成員資格（§14）→ 存 |
@@ -210,7 +212,7 @@ covers:
 | `ReviewApplication` | 無鎖讀申請，算出受影響隊伍集合（本隊；接受進即時隊伍時，加上申請人帳號有 PENDING 的其他即時隊伍）→ `identity.LockSessionWithAccounts`（接受時鎖審核者與申請人，拒絕只鎖審核者）→ `identity.LockCharacters`（共享鎖定申請角色，舊訪客角色已移除時仍繼續重讀申請）→（GUILD 時 `guild.LockMemberRole`：審核者與申請人，accept 時申請人必須仍是成員）→ 單一語句依 id 升序鎖住整個集合 → 重驗管理權 → 重讀確認申請人與角色歸屬、PENDING 及隊伍集合（變大回 409 `PARTY_CONCURRENT_CHANGE`）→ accept：檢查帳號活動衝突，否則選最佳席位（規則同附錄）、建成員、取消其他隊伍的 PENDING、重新安排指向同一格的其他 PENDING；reject：改 REJECTED |
 | `CancelApplication` | `identity.LockSession` → `identity.LockCharacterShared` 鎖申請角色 → 鎖隊伍 → 驗申請屬於本隊且是申請人本人 → CANCELLED（`APPLICANT`），QUICK 回到看房狀態 |
 | `AddSlot`／`UpdateSlot`／`DeleteSlot` | 放入本人角色時先鎖定帳號、角色與受影響的隊伍集合，其他情況鎖定帳號與本隊 → 授權 → 驗證席位條件與佔用 → 存 → 重判待審申請 |
-| `ConfirmLiveness` | 鎖 → 授權 → 清 `idle_stage`、恢復 IDLE 隱藏、更新 `last_activity_at` |
+| `ConfirmLiveness` | 在交易內重驗 session、鎖隊伍，依帳號重驗成員與隊長身分。一般隊伍所有成員、快速隊伍房主可確認。清 `idle_stage`、恢復閒置隱藏、更新 `last_activity_at` 和版本。手動隱藏維持隱藏 |
 | `VerifyPassword` | 鎖隊伍 → 比對 → 成功時 upsert `party_password_grants`（只授予檢視詳情，見 §9）；失敗計入 `party_password` 限流 |
 | 查詢：`ListParties`、`GetParty`、`ListApplications`、`ListMyApplications`、`ListMyHistory`、`RecentActivity` | 直接查 store 的讀取查詢（不經 domain），JOIN `character_profiles_v` 與 catalog view |
 
@@ -234,6 +236,7 @@ covers:
 | `LockChatSender(ctx, tx, partyID, accountID, characterID)` | messaging | 在發言交易中鎖定並確認角色與該隊的在隊資格，已關團或不符資格回 `ACCESS_FORBIDDEN` |
 | `Rooms()` | app、realtime | 提供 `party` 前綴的 `RoomAuthorizer`。狀態與隊聊共用 `GetMemberCapabilities`，隊聊另回傳訊息起點，詳見 §7、§14 |
 | `ListForAdmin(ctx, q, filter)` | moderation | 管理後台列表（不過濾狀態） |
+| `party.character_participation_v` | identity | 供訪客清除查詢角色參與過的隊伍。每筆有角色的成員紀錄提供 `character_id, closed_at`，包含已離隊者，尚未關團時 `closed_at` 為空 |
 
 party 透過 `identity.PartyMerger` 參與會員及訪客合併。3.6a 處理跨隊衝突與收養，其他訪客資格搬移與 `identity.GuestLifecycleHook` 隨 3.9 實作（見 [02 §5](02-identity-and-session.md#5-訪客生命週期)）。
 
@@ -267,9 +270,9 @@ party 透過 `identity.PartyMerger` 參與會員及訪客合併。3.6a 處理跨
 
 | 工作 | 頻率 | 內容 |
 |---|---|---|
-| `party.lifecycle-sweep` | 每 1 分鐘 | 以索引查出到期候選，`FOR UPDATE SKIP LOCKED` 逐筆在獨立交易處理：閒置 1 小時 → 隱藏並提醒；再 55 分鐘 → 最後提醒；再 5 分鐘 → 關閉。最後活動時間的算法（含聊天）見 §3。處理前重驗條件，剛確認仍在或剛有人聊天的隊伍不會被誤關 |
+| `party.lifecycle-sweep` | 每 1 分鐘 | 每批依索引取 200 支候選，每隊一個交易用 `FOR UPDATE SKIP LOCKED` 鎖定。依 ID 鎖定仍在隊的真實成員，等發言提交後另查最新聊天時間，重驗 §3 的門檻。單隊失敗回滾該隊，繼續處理其他候選，最後回報部分失敗。下一輪重試 |
 
-提醒對象：STANDARD 送隊長、成員與隊伍房間；QUICK 只送隊長。
+STANDARD 按帳號通知所有成員並送隊伍房間。QUICK 只通知房主，找不到房主時以 `LEADER_EXPIRED` 關團。直接在提醒內提供確認按鈕，確認後不另發通知（C82）。
 
 ## 9. 密碼
 
@@ -319,7 +322,7 @@ party 透過 `identity.PartyMerger` 參與會員及訪客合併。3.6a 處理跨
 | 重複與已在隊 | 同角色已在隊上 409 `PARTY_ALREADY_MEMBER`；同角色已有待審申請 409 `PARTY_APPLICATION_EXISTS`；偏好席位不屬於本隊 400 `PARTY_INVALID`（欄位 `preferred_slot_id`） |
 | 回應 | 申請回 201 與 `{id, party_id, character_id, preferred_slot_id, status, created_at, decided_at}`，免審核時 `status=ACCEPTED`；審核回 200 同結構；申請已處理過再審核或取消 409 `PARTY_APPLICATION_NOT_PENDING`；申請不存在、不屬於本隊、取消者不是申請人一律 404 `PARTY_APPLICATION_NOT_FOUND` |
 | 授權 | 審核與待審列表只有 `PartyPolicy.CanManage` 的人（目前是隊長帳號）；其他登入者 403 `ACCESS_FORBIDDEN`。接受時申請角色已停用或被刪除 → 409 `PARTY_APPLICANT_UNAVAILABLE`，申請維持待審。若訪客登入時已將申請轉到會員並取消，重讀後回 409 `PARTY_APPLICATION_NOT_PENDING` |
-| 版本與活動 | 有效待審申請建立更新 `last_activity_at`、不加 `revision`；拒絕與申請人取消都不更新；接受加 `revision`、更新 `last_activity_at` 並重算狀態（隱藏的隊伍不因人數變化改變） |
+| 版本與活動 | 有效待審申請建立更新 `last_activity_at`、不加 `revision`；拒絕與申請人取消都不更新；接受加 `revision`、更新 `last_activity_at` 並重算狀態（手動隱藏保持隱藏，閒置隱藏恢復公開） |
 | 受影響集合 | 接受進即時隊伍時，一併鎖住該帳號任何角色有待審申請的其他即時隊伍並取消那些申請（`ACCEPTED_ELSEWHERE`）；上鎖後重查，集合變大回 409 `PARTY_CONCURRENT_CHANGE` 讓客戶端重送 |
 
 事件與通知（收件者依 [design/05 §5.1](05-realtime-notification-chat.md#51-隊伍)）：
@@ -340,7 +343,7 @@ party 透過 `identity.PartyMerger` 參與會員及訪客合併。3.6a 處理跨
 
 ## 12. 成員、席位與部分更新（3.4）
 
-適用公開隊伍。以交易內的最新身分授權，設定及席位只允許隊長帳號修改。詳情以同一個 REPEATABLE READ 快照讀取隊伍、檢視資格與席位。每次成功變動更新活動時間、重算狀態並使 `revision` 加一。隱藏隊伍不因人數變動公開，已關閉隊伍不接受寫入。
+適用公開隊伍。以交易內的最新身分授權，設定及席位只允許隊長帳號修改。詳情以同一個 REPEATABLE READ 快照讀取隊伍、檢視資格與席位。每次成功變動更新活動時間、重算狀態並使 `revision` 加一。人數變動會恢復閒置隱藏，但手動隱藏期間仍不公開。已關閉隊伍不接受寫入。
 
 自行離隊與被踢都由 `removeMembers` 處理。帳號在隊內的最後一個角色離開時，`m.outbox.Enqueue` 在同一筆交易寫入一筆 `subscription.revoked`，對象為該帳號，範圍含 `party:{id}` 和 `party:{id}:chat`。組裝根以 `outbox.WithDirectPublisher` 設定共用的 `outbox.Writer`，其 `Enqueue` 透過 `db.AfterCommit` 登記快速通道，提交後即呼叫一次 `PublishDirect`，回滾時不發布。隊伍用例不再自行發布，以免重送。背景派送器仍會依 outbox 紀錄派送，詳見 [framework/06 §2.5](../framework/06-events-and-jobs.md#25-commit-後的直接發布realtimepublisherpublishdirect)。
 
@@ -351,7 +354,7 @@ party 透過 `identity.PartyMerger` 參與會員及訪客合併。3.6a 處理跨
 | `DELETE /members/{memberId}` | 隊長踢其他帳號的成員或移除手動佔位，回 204。同帳號的分身走自行離隊。手動佔位以 `REMOVED_BY_EDIT` 結束，不計入被踢次數，也不發個人通知。 |
 | `POST /slots`、`PATCH /slots/{slotId}` | 新增在末尾，回 201；部分更新回 200。均回傳席位。欄位為 `job_class_ids`、`min_level`、`max_level`、`is_required`、`note`，另可填 `placeholder_label`（1–20 字，null 清除）或 `character_id`。不得覆蓋角色。超過六格回 409 `PARTY_SLOT_LIMIT`。 |
 | `DELETE /slots/{slotId}` | 限空位，後方席位依序前移，回 204。席位不屬本隊回 404 `PARTY_SLOT_NOT_FOUND`，已佔用回 409 `PARTY_SLOT_OCCUPIED`。 |
-| `PATCH` | 回 200 與不含密碼明文的詳情。可改 `title`、`note`、`type`、三個目標欄位、`channel`、`requires_password`、`password`、`requires_approval`、`allow_unlinked`、`show_channel_on_card`、`scheduled_at`、`active_until`。不改種類、範圍、公會或隊長。隱藏操作隨 3.8 加入。 |
+| `PATCH` | 回 200 與不含密碼明文的詳情。可改 `title`、`note`、`type`、三個目標欄位、`channel`、`requires_password`、`password`、`requires_approval`、`allow_unlinked`、`show_channel_on_card`、`scheduled_at`、`active_until`、`hidden`。不改種類、範圍、公會或隊長。`hidden` 不接受 null。從公開改為隱藏傳 true，取消手動或閒置隱藏傳 false，重複操作或從閒置直接改手動隱藏回 409 `PARTY_VISIBILITY_CONFLICT`。 |
 
 - 隊長直接放入自己的角色時，免職業、等級、密碼、審核、Discord 和被踢次數檢查。本隊若有該角色待審申請則一併接受。已在其他即時隊伍的角色不可再放入即時隊伍，回 409 `PARTY_ACTIVITY_CONFLICT`，整筆回滾。
 - 新增、修改、刪除或佔用席位後重判待審申請。沒有相容空位就取消並通知；原偏好失效則改指向可用席位。新條件不移出既有成員。
@@ -395,6 +398,7 @@ party 透過 `identity.PartyMerger` 參與會員及訪客合併。3.6a 處理跨
 - 只開放 `RECRUITING` 與 `ACTIVE` 的公開快速隊伍。隱藏、關閉或不存在回 404 `PARTY_NOT_FOUND`。一般隊伍回 409 `PARTY_JOIN_METHOD_INVALID`。同帳號在本隊累計被踢三次回 403 `PARTY_KICK_LIMIT_REACHED`。
 - 開放房的詳情向所有人顯示遊戲頻道。大廳卡片仍依 `show_channel_on_card`。密碼房和審核房只有成員與管理者看得到頻道。
 - 詳情的 `viewer.is_visitor` 與狀態訂閱依同一份帳號資格判斷。成員優先，其次是待審申請，再來才是看房者。看房者可訂閱 `party:{id}`，不可訂閱聊天。只有待審資格時不得訂閱任一房間。
+- 手動或閒置隱藏時，按帳號撤銷非成員的 `party:{id}` 訂閱，保留看房紀錄與原本的密碼驗證（C81）。重新公開後可重新訂閱，期間若改密碼仍依 §14.2 重新驗證。
 
 ### 14.2 同帳號共用進房驗證
 
@@ -450,12 +454,12 @@ party 透過 `identity.PartyMerger` 參與會員及訪客合併。3.6a 處理跨
 ```
 RECRUITING ⇄ ACTIVE        依席位是否全滿自動切換
 RECRUITING / ACTIVE → HIDDEN   隊長手動隱藏，或閒置 1 小時自動隱藏
-HIDDEN → RECRUITING / ACTIVE   手動隱藏：隊長重新顯示；自動隱藏：任一成員確認仍在
+HIDDEN → RECRUITING / ACTIVE   手動隱藏由隊長重新顯示，閒置隱藏可因活動或有權成員確認而公開
 任何未關閉狀態 → CLOSED        隊長解散，或閒置流程最終關閉
 CLOSED                       唯讀，不能修改、不能重新顯示
 ```
 
-- 隱藏或已關閉的隊伍不會因席位增減而自動變回可見。
+- 席位增減會恢復閒置隱藏，手動隱藏則維持原狀，已關閉的隊伍不能修改。
 - 建立時的初始狀態只看席位：全滿為 `ACTIVE`，否則 `RECRUITING`；與是否為預約隊伍無關。
 
 ### 4. 建立隊伍
@@ -529,7 +533,7 @@ CLOSED                       唯讀，不能修改、不能重新顯示
 
 - 隊長可以踢其他成員；成員可以自己離開。公會隊伍另允許會長／幹部踢人。
 - 隊長不能踢自己；隊長要結束隊伍只能解散。
-- 移出後重算人數與狀態：可見隊伍有空位就回到 `RECRUITING`；隱藏或已關閉的不會被重新公開。
+- 移出後重算人數與狀態。可見或閒置隱藏的隊伍有空位就回到 `RECRUITING`，手動隱藏的保持隱藏。
 - 通知：成員離開時隊伍房間即時更新，另通知隊長（不通知自己）；被踢時也通知被踢者本人。
 
 ### 8. 檢視、密碼與遊戲頻道
@@ -596,21 +600,23 @@ CLOSED                       唯讀，不能修改、不能重新顯示
 
 | 階段 | 條件 | 結果 |
 |---|---|---|
-| 第一次提醒 | `RECRUITING`／`ACTIVE` 隊伍閒置 1 小時（預約隊伍：開始時間與最後更新都超過 1 小時） | 自動隱藏；通知隊長、成員與隊伍 |
-| 最後提醒 | 自動隱藏後又過 55 分鐘仍無人確認 | 再提醒一次，告知 5 分鐘後關閉 |
-| 關閉 | 最後提醒後 5 分鐘仍無人確認 | 關閉並通知 |
+| 第一次提醒 | 公開中的隊伍閒置滿 60 分鐘但未滿 115 分鐘，預約隊伍從開始及最後活動較晚者起算 | 隱藏並提醒，快速隊伍只提醒房主 |
+| 最後提醒 | 閒置滿 115 分鐘，且尚未發最後提醒 | 隱藏並發最後提醒，保留至少 5 分鐘 |
+| 關閉 | 閒置滿 120 分鐘，最後提醒也已滿 5 分鐘，期間沒有新活動 | 關閉並通知 |
 
-- 系統每分鐘檢查一次；總閒置 2 小時關閉。
-- 任一現有成員都可以「確認仍在」：自動隱藏的恢復為 `RECRUITING`／`ACTIVE`，手動隱藏的維持隱藏；重新計時。
+- 系統每分鐘檢查一次，延遲時依 §3 補發最後提醒。
+- 一般隊伍任一在隊帳號、快速隊伍房主可由提醒呼叫 `POST /parties/{partyId}/liveness`，成功回 204。自動隱藏時恢復公開並重新計時。手動隱藏仍不公開且暫停計時。快速隊伍的其他成員按確認回 403 `ACCESS_FORBIDDEN`，發言則算活動。
 - 關閉前要以當下狀態再確認一次，不能關掉剛確認仍在的隊伍。
 - 重新顯示只能用在隱藏中的隊伍，不能讓已關閉的隊伍復活。
-- 提醒按鈕的過期操作（隊伍已不存在、已關閉、你已不是成員）不算錯誤，前端靜默完成即可。
+- 隊伍已不存在、已關閉或已離隊時，按提醒回 404 `PARTY_IDLE_ACTION_EXPIRED`，前端靜默處理。
 
 ### 14. 解散與關閉
 
 - 隊長可以解散；公會隊伍另允許會長／幹部；管理員可強制關閉任何隊伍。
 - 關閉後：釋放所有成員的活動佔用、取消待審申請、通知隊伍與成員。
-- 已關閉的隊伍在「我的隊伍」保留 72 小時供查看。
+- 隊長呼叫 `DELETE /parties/{partyId}` 成功回 204。關團時仍在隊的帳號可在 72 小時內查看。唯讀詳情依 `PARTY_CLOSED` 還原最後席位，「我的隊伍」以相同名單顯示隊長、人數與可用空位。手動佔位計入，較早離隊者不列入。角色資料仍讀取最新檔案，檢視不恢復管理、訂閱或聊天資格（C83）。
+- 關團、成員離隊和取消待審共用時間，取目前時間、在隊席位最晚加入時間及待審申請最晚建立時間三者的最大值，避免主機時鐘誤差造成時間倒置。訪客清除遵守 [身分與工作階段 §5.5](02-identity-and-session.md#55-清除worker-工作-identityguest-purge每小時) 的保留期限。
+- 隊伍訂閱被撤銷時，先清除本機隊伍與聊天狀態，再以 `GET /parties/{partyId}` 重讀。若回 `CLOSED` 就顯示原因和唯讀名單。不得等待房間事件才更新畫面，見 [即時事件](05-realtime-notification-chat.md)。
 
 ### 15. 列表與搜尋
 

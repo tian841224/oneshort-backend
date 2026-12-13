@@ -23,6 +23,7 @@ const (
 	TypePartyMemberLeft           = "party.member_left"
 	TypePartyUpdated              = "party.updated"
 	TypePartyStatusChanged        = "party.status_changed"
+	TypePartyIdleWarning          = "party.idle_warning"
 	TypePartyClosed               = "party.closed"
 )
 
@@ -112,11 +113,18 @@ type PartyUpdated struct {
 	Revision int64     `json:"revision"`
 }
 
-// PartyStatusChanged 是 party.status_changed 的 payload：隊伍在招募中與已滿員之間切換（送隊伍房間）。
+// PartyStatusChanged 通知隊伍房間招募中、已滿員與隱藏之間的狀態切換。
 type PartyStatusChanged struct {
 	PartyID  uuid.UUID `json:"party_id"`
 	Status   string    `json:"status"`
 	Revision int64     `json:"revision"`
+}
+
+// PartyIdleWarning 提醒一般隊伍的成員可確認仍在。快速隊伍只發房主個人通知。
+type PartyIdleWarning struct {
+	PartyID  uuid.UUID `json:"party_id"`
+	Revision int64     `json:"revision"`
+	Stage    string    `json:"stage"`
 }
 
 // PartyClosed 通知隊伍房間關閉原因及最終版本。
@@ -139,5 +147,6 @@ var All = map[string]any{
 	TypePartyMemberLeft:           PartyMemberLeft{},
 	TypePartyUpdated:              PartyUpdated{},
 	TypePartyStatusChanged:        PartyStatusChanged{},
+	TypePartyIdleWarning:          PartyIdleWarning{},
 	TypePartyClosed:               PartyClosed{},
 }

@@ -111,6 +111,33 @@ func TestPolicy_OpenRoomChannelPublic(t *testing.T) {
 	}
 }
 
+func TestPolicy_CanConfirmLiveness(t *testing.T) {
+	standard := domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}
+	scheduled := domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopePublic, Timing: domain.TimingScheduled}
+	quick := domain.Policy{Kind: domain.KindQuick, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}
+	guild := domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopeGuild, Timing: domain.TimingScheduled}
+	for _, tc := range []struct {
+		name                 string
+		policy               domain.Policy
+		member, leader, want bool
+	}{
+		{"一般隊長", standard, true, true, true},
+		{"一般隊員", standard, true, false, true},
+		{"預約隊員", scheduled, true, false, true},
+		{"一般隊伍非成員", standard, false, false, false},
+		{"快速房主", quick, true, true, true},
+		{"快速隊員", quick, true, false, false},
+		{"快速隊伍看房者", quick, false, false, false},
+		{"房主已無成員資格", quick, false, true, false},
+		{"不支援的公會隊長", guild, true, true, false},
+		{"不支援的公會隊員", guild, true, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.want, tc.policy.CanConfirmLiveness(tc.member, tc.leader))
+		})
+	}
+}
+
 func TestPolicy_CanManage(t *testing.T) {
 	standardPublic := domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}
 	guild := domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopeGuild, Timing: domain.TimingScheduled}

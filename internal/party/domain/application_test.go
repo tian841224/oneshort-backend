@@ -103,12 +103,12 @@ func TestStatusAfterOccupancy(t *testing.T) {
 		{"招募中補滿變已滿員", domain.StatusRecruiting, 2, 2, domain.StatusActive},
 		{"已滿員有空位回招募中", domain.StatusActive, 2, 1, domain.StatusRecruiting},
 		{"招募中未滿維持", domain.StatusRecruiting, 3, 2, domain.StatusRecruiting},
-		{"隱藏不因人數改變", domain.StatusHidden, 2, 2, domain.StatusHidden},
-		{"已關閉不因人數改變", domain.StatusClosed, 2, 1, domain.StatusClosed},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			require.Equal(t, tc.want, domain.StatusAfterOccupancy(tc.current, tc.slots, tc.occupied))
+			got, err := domain.AfterActivity(tc.current, nil, nil, tc.slots, tc.occupied)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got.Status)
 		})
 	}
 }

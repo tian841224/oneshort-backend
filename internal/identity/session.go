@@ -215,7 +215,13 @@ func (m *Module) LockSessionWithAccounts(ctx context.Context, tx db.Tx, p princi
 	if !p.HasSession() {
 		return principal.Principal{}, apperr.ErrSessionRequired
 	}
-	account, characterID, _, err := m.lockAccountAndVerifySession(ctx, sqlcgen.New(tx), p, related...)
+	// 這些用例不刪除帳號。保留帳號異動互斥，讓持有隊伍鎖的交易可以寫入通知。
+	q := sqlcgen.New(tx)
+	accounts, err := lockAccountsNoKeyUpdate(ctx, q, append([]uuid.UUID{p.AccountID}, related...))
+	if err != nil {
+		return principal.Principal{}, err
+	}
+	account, characterID, _, err := m.verifyLockedCaller(ctx, q, p, accounts)
 	if err != nil {
 		return principal.Principal{}, err
 	}

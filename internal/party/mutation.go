@@ -103,7 +103,8 @@ func (m *Module) resolveLeaderPlacement(ctx context.Context, tx db.Tx, partyID, 
 }
 
 // 席位條件或佔用變更後，重新判斷所有待審申請。
-func (m *Module) finishSlotChange(ctx context.Context, tx db.Tx, id uuid.UUID, oldStatus string, policy domain.Policy) (int64, error) {
+func (m *Module) finishSlotChange(ctx context.Context, tx db.Tx, party lockedParty) (int64, error) {
+	id := party.ID
 	q := sqlcgen.New(tx)
 	slots, err := q.ListSlotOpenings(ctx, id)
 	if err != nil {
@@ -116,36 +117,52 @@ func (m *Module) finishSlotChange(ctx context.Context, tx db.Tx, id uuid.UUID, o
 	if err := m.messaging.Notify(ctx, tx, notes); err != nil {
 		return 0, err
 	}
-	return m.saveRevision(ctx, tx, id, oldStatus, policy, slots)
+	return m.saveRevision(ctx, tx, party, slots, nil, m.clock.Now())
 }
 
-func (m *Module) finishPartyChange(ctx context.Context, tx db.Tx, id uuid.UUID, oldStatus string, policy domain.Policy) (int64, error) {
-	slots, err := sqlcgen.New(tx).ListSlotOpenings(ctx, id)
+func (m *Module) finishPartyChange(ctx context.Context, tx db.Tx, party lockedParty, hidden *bool, activity time.Time) (int64, error) {
+	slots, err := sqlcgen.New(tx).ListSlotOpenings(ctx, party.ID)
 	if err != nil {
 		return 0, err
 	}
-	return m.saveRevision(ctx, tx, id, oldStatus, policy, slots)
+	return m.saveRevision(ctx, tx, party, slots, hidden, activity)
 }
 
-func (m *Module) saveRevision(ctx context.Context, tx db.Tx, id uuid.UUID, oldStatus string, policy domain.Policy, slots []sqlcgen.ListSlotOpeningsRow) (int64, error) {
-	status := domain.StatusAfterOccupancy(domain.Status(oldStatus), len(slots), len(slots)-len(openingsOf(slots)))
-	rev, err := sqlcgen.New(tx).UpdatePartyAfterJoin(ctx, sqlcgen.UpdatePartyAfterJoinParams{ID: id, Status: string(status), Now: m.clock.Now()})
+func (m *Module) saveRevision(ctx context.Context, tx db.Tx, party lockedParty, slots []sqlcgen.ListSlotOpeningsRow, hidden *bool, activity time.Time) (int64, error) {
+	visibility, err := domain.AfterActivity(domain.Status(party.Status), party.HiddenReason, hidden, len(slots), len(slots)-len(openingsOf(slots)))
 	if err != nil {
 		return 0, err
+	}
+	rev, err := sqlcgen.New(tx).UpdatePartyAfterActivity(ctx, sqlcgen.UpdatePartyAfterActivityParams{
+		ID: party.ID, Status: string(visibility.Status), HiddenReason: visibility.HiddenReason, LastActivityAt: activity, Now: m.clock.Now(),
+	})
+	if err != nil {
+		return 0, err
+	}
+	return rev, m.announcePartyChange(ctx, tx, party, visibility.Status, rev)
+}
+
+func (m *Module) announcePartyChange(ctx context.Context, tx db.Tx, party lockedParty, status domain.Status, rev int64) error {
+	id := party.ID
+	changed := string(status) != party.Status
+	if changed && status == domain.StatusHidden && party.Policy.VisitorsAllowed() {
+		if err := m.suspendVisitSubscriptions(ctx, tx, id); err != nil {
+			return err
+		}
 	}
 	room := realtime.PartyRoom(id)
 	evs := []realtime.Event{realtime.ToRoom(room, events.TypePartyUpdated, events.PartyUpdated{PartyID: id, Revision: rev})}
-	if string(status) != oldStatus {
+	if changed {
 		evs = append(evs, realtime.ToRoom(room, events.TypePartyStatusChanged, events.PartyStatusChanged{PartyID: id, Revision: rev, Status: string(status)}))
 	}
 	if err := m.outbox.Enqueue(ctx, tx, evs...); err != nil {
-		return 0, err
+		return err
 	}
-	// 隱藏隊伍不在公開列表，不能經公開房間帶出它的 ID 與版本。
-	if status == domain.StatusHidden || status == domain.StatusClosed {
-		return rev, nil
+	// 從大廳移除時更新一次；仍在隱藏期間的異動只通知房內。
+	if !changed && status == domain.StatusHidden {
+		return nil
 	}
-	return rev, m.publishListChanged(ctx, tx, policy, id, rev)
+	return m.publishListChanged(ctx, tx, party.Policy, id, rev)
 }
 
 // 進入大範圍鎖定前先用無鎖查詢擋下非管理者，避免任何登入者拖住他人的隊伍與角色鎖；

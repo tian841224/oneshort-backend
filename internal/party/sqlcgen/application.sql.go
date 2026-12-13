@@ -606,7 +606,7 @@ func (q *Queries) ListSlotOpenings(ctx context.Context, partyID uuid.UUID) ([]Li
 }
 
 const lockParties = `-- name: LockParties :many
-SELECT id, kind, scope, timing, status, requires_password, password_ciphertext, requires_approval, allow_unlinked, revision
+SELECT id, kind, scope, timing, status, hidden_reason, requires_password, password_ciphertext, requires_approval, allow_unlinked, revision
 FROM party.parties
 WHERE id = ANY($1::uuid[])
 ORDER BY id
@@ -619,6 +619,7 @@ type LockPartiesRow struct {
 	Scope              string
 	Timing             string
 	Status             string
+	HiddenReason       *string
 	RequiresPassword   bool
 	PasswordCiphertext []byte
 	RequiresApproval   bool
@@ -642,6 +643,7 @@ func (q *Queries) LockParties(ctx context.Context, ids []uuid.UUID) ([]LockParti
 			&i.Scope,
 			&i.Timing,
 			&i.Status,
+			&i.HiddenReason,
 			&i.RequiresPassword,
 			&i.PasswordCiphertext,
 			&i.RequiresApproval,
@@ -703,22 +705,31 @@ func (q *Queries) TouchPartyActivity(ctx context.Context, arg TouchPartyActivity
 	return err
 }
 
-const updatePartyAfterJoin = `-- name: UpdatePartyAfterJoin :one
+const updatePartyAfterActivity = `-- name: UpdatePartyAfterActivity :one
 UPDATE party.parties
-SET status = $1, revision = revision + 1, last_activity_at = $2, updated_at = $2
-WHERE id = $3
+SET status = $1, hidden_reason = $2, idle_stage = NULL,
+    revision = revision + 1, last_activity_at = $3, updated_at = $4
+WHERE id = $5
 RETURNING revision
 `
 
-type UpdatePartyAfterJoinParams struct {
-	Status string
-	Now    time.Time
-	ID     uuid.UUID
+type UpdatePartyAfterActivityParams struct {
+	Status         string
+	HiddenReason   *string
+	LastActivityAt time.Time
+	Now            time.Time
+	ID             uuid.UUID
 }
 
-// 成員加入後重算狀態、版本加一並更新最後活動時間；回傳新版本。
-func (q *Queries) UpdatePartyAfterJoin(ctx context.Context, arg UpdatePartyAfterJoinParams) (int64, error) {
-	row := q.db.QueryRow(ctx, updatePartyAfterJoin, arg.Status, arg.Now, arg.ID)
+// 設定、名單或確認操作共用一個版本，聊天恢復時沿用最後發言的時間。
+func (q *Queries) UpdatePartyAfterActivity(ctx context.Context, arg UpdatePartyAfterActivityParams) (int64, error) {
+	row := q.db.QueryRow(ctx, updatePartyAfterActivity,
+		arg.Status,
+		arg.HiddenReason,
+		arg.LastActivityAt,
+		arg.Now,
+		arg.ID,
+	)
 	var revision int64
 	err := row.Scan(&revision)
 	return revision, err

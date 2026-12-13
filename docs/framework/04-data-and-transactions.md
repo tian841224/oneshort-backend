@@ -66,7 +66,7 @@ func InTx(ctx context.Context) bool
 2. **callback 必須可以安全重跑**：只做資料庫操作與純運算。禁止在 callback 內呼叫 Redis、HTTP、Discord、Telegram、寄信，禁止修改 callback 外的變數狀態。唯一例外是暫存本次結果，須在 callback 最後一步整份覆寫，不能跨次累加。callback 成功後仍可能提交失敗。最外層寫入用例僅在 Run 成功後回傳有效結果，失敗時回傳結果零值與錯誤。
 3. 需要外部 I/O 的流程拆成：交易（寫業務資料 + outbox）→ commit 後由 worker 或背景工作執行外部呼叫。
 4. 交易內跨模組呼叫沿用同一個 `tx`，被呼叫方不得開新交易。寫入與上鎖方法要求 `db.Tx`，可擋下誤傳 Pool。`db.Querier` 包含 Exec，沒有唯讀保證。審查時追到 SQL，確認使用正確交易。
-5. 交易內需要「讀後寫」的資料一律上鎖（`FOR UPDATE`／`FOR SHARE`，發言與跨帳號登入的帳號鎖見 §5.3），不依賴樂觀重試猜測。
+5. 交易內需要「讀後寫」的資料一律上鎖（`FOR UPDATE`／`FOR SHARE`，跨模組 session 驗證、發言與跨帳號登入的帳號鎖見 §5.3），不依賴樂觀重試猜測。
 6. 長時間工作（排程掃描）分批，每批或每筆一個交易。**單一交易上限 5 秒**：`TxRunner.Run` 對 callback 套用 5 秒的 context 逾時（pgx 會在逾時時取消並 rollback），連線層另設 `statement_timeout` 與 `idle_in_transaction_session_timeout` 作為後備。`migrate` 子指令使用自己的連線與逾時設定。
 
 ## 5. 鎖
@@ -89,9 +89,10 @@ func InTx(ctx context.Context) bool
 ### 5.3 聚合根鎖
 
 - 修改隊伍的任何子資料（席位、成員、申請、visitor）前，必須先 `FOR UPDATE` 鎖住 `party.parties` 該列。修改子表時不得省略隊伍鎖。
+- `identity.LockSession`、`LockSessionWithAccounts` 及 `LockOwnedCharacter` 在呼叫端交易中依 ID 升序對帳號取得 `FOR NO KEY UPDATE`，取得鎖後才核對 session。這能讓等待隊伍鎖的請求與閒置提醒、關團通知的收件帳號外鍵檢查並行。刪除帳號仍須另取 `FOR UPDATE`。見 [ADR-DRAFT-21](../adr/ADR-DRAFT-21-session-lock-and-party-notifications.md)。
 - 大廳與隊聊發言以 `FOR NO KEY UPDATE` 鎖住發言帳號。這能擋住同帳號的角色切換與登入異動，同時允許入隊通知外鍵取得帳號的 `KEY SHARE` 鎖。否則隊長發言可能等著讀取在隊資格，入隊交易卻同時等著寫入隊長通知。
 - 跨帳號登入依 ID 升序對雙方帳號取得 `FOR NO KEY UPDATE`，再鎖角色與隊伍。這樣隊伍異動可先完成收件帳號的外鍵檢查。訪客合併完成隊伍處理後，在搬移通知前只把已持有的來源帳號鎖升為 `FOR UPDATE`，直到刪除訪客並提交為止。
-- 隊聊發言只寫 messaging。在帳號與角色鎖之後，以 `FOR SHARE` 讀取發言者的在隊成員列直到提交，不鎖隊伍列。新增成員仍須先鎖隊伍，再按 ID 升序 `FOR UPDATE` 鎖住在隊的真實成員，等已取得資格的發言提交後，以下一條 SQL 讀取聊天起點。見 [ADR-DRAFT-20](../adr/ADR-DRAFT-20-party-chat-visibility.md)。
+- 隊聊發言只寫 messaging。在帳號與角色鎖之後，以 `FOR SHARE` 讀取發言者的在隊成員列直到提交，不鎖隊伍列。新增成員仍須先鎖隊伍，再按 ID 升序 `FOR UPDATE` 鎖住在隊的真實成員，等已取得資格的發言提交後，以下一條 SQL 讀取聊天起點。閒置掃描沿用相同鎖定方式，下一條 SQL 讀最後發言時間。關團結束所有席位後才清除隊聊。見 [ADR-DRAFT-20](../adr/ADR-DRAFT-20-party-chat-visibility.md)。
 - 公會同理：修改會員、申請、公告、配對前先鎖 `guild.guilds` 該列。
 
 ### 5.4 用約束取代程式檢查

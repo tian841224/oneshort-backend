@@ -40,6 +40,11 @@ func (p Policy) CanManage(isLeader, isGuildOfficer bool) bool {
 // 查詢詳情與驗證密碼也一律視為不存在。
 func (p Policy) Supported() bool { return p.Scope == ScopePublic }
 
+// CanConfirmLiveness 限制快速隊伍僅能由房主確認，一般隊伍則開放給在隊成員。
+func (p Policy) CanConfirmLiveness(member, leader bool) bool {
+	return p.Supported() && member && (!p.LeaderOnlyIdle() || leader)
+}
+
 // CanChat 只依仍在隊的成員資格授權。讀取看整個帳號，發言只看目前角色。
 func (p Policy) CanChat(status Status, member bool) bool {
 	return p.Supported() && member && (status == StatusRecruiting || status == StatusActive || status == StatusHidden)

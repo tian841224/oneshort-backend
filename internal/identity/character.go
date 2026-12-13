@@ -432,14 +432,13 @@ func (m *Module) UpdatePIN(ctx context.Context, p principal.Principal, rawPIN st
 	return nil
 }
 
-// lockAccountAndVerifySession 依主鍵升序鎖定所有相關帳號，以取得鎖後的時間重驗呼叫者的 session。
+// lockAccountAndVerifySession 鎖定呼叫者的帳號，以取得鎖後的時間重驗 session。
 func (m *Module) lockAccountAndVerifySession(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	p principal.Principal,
-	related ...uuid.UUID,
 ) (sqlcgen.LockAccountsForUpdateRow, *uuid.UUID, uuid.UUID, error) {
-	accounts, err := lockAccountsMap(ctx, q, append([]uuid.UUID{p.AccountID}, related...)...)
+	accounts, err := lockAccountsMap(ctx, q, p.AccountID)
 	if err != nil {
 		return sqlcgen.LockAccountsForUpdateRow{}, nil, uuid.Nil, err
 	}
