@@ -1,4 +1,4 @@
--- 用途：Discord OAuth 登入、綁定、解除綁定、訪客收養與會員帳號合併的 SQL 查詢與寫入。
+-- 用途：Discord OAuth 登入、綁定、解除綁定、訪客原地升級與會員帳號合併的 SQL 查詢與寫入。
 -- 時間一律由程式以注入的 clock 傳入，資料表沒有預設值。
 
 -- name: FindAuthIdentityByProviderSubject :one
@@ -52,15 +52,13 @@ WHERE id = sqlc.arg(id)
   AND kind = 'GUEST'
   AND guest_expired_at IS NULL;
 
--- name: AdoptGuestCharacter :execrows
--- 訪客登入既有會員帳號時，若目標帳號沒有任何未刪除角色，將訪客角色收養為目標帳號的主角色。
-UPDATE identity.characters
-SET account_id = sqlc.arg(target_account_id),
-    is_primary = true,
-    updated_at = sqlc.arg(updated_at)
-WHERE id = sqlc.arg(character_id)
-  AND account_id = sqlc.arg(guest_account_id)
-  AND deleted_at IS NULL;
+-- name: ListLoginCharacters :many
+-- 只鎖登入會員的角色，保留停用資訊以選出目前可用的角色。
+SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at
+FROM identity.characters
+WHERE account_id = sqlc.arg(account_id)
+ORDER BY id
+FOR SHARE;
 
 -- name: ListCharactersByAccountsForUpdate :many
 -- 依主鍵升序一次鎖定多個帳號的全部角色，避免多帳號操作死結。

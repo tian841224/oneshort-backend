@@ -4,6 +4,7 @@
 package app_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"testing"
@@ -21,42 +22,46 @@ func (s identityServer) logoutBeforeGuest(t *testing.T, member partyActor) {
 	require.Equal(t, http.StatusNoContent, r.status, string(r.body))
 }
 
-func (s identityServer) checkGuestConflict(t *testing.T, r result, owner, guest partyActor, keep, removed uuid.UUID) {
+func requireGuestExit(t *testing.T, r result, left bool, cancelled int) {
 	t.Helper()
 	require.Equal(t, http.StatusOK, r.status, string(r.body))
-	var response struct {
-		Merge struct {
-			Skipped []struct {
-				PartyID uuid.UUID `json:"party_id"`
-				Reason  string    `json:"reason"`
-			} `json:"skipped"`
-		} `json:"guest_merge"`
-	}
+	var response map[string]json.RawMessage
 	r.decode(t, &response)
-	require.Len(t, response.Merge.Skipped, 1)
-	require.Equal(t, removed, response.Merge.Skipped[0].PartyID)
-	require.Equal(t, "ACTIVITY_CONFLICT", response.Merge.Skipped[0].Reason)
+	_, merged := response["guest_merge"]
+	require.False(t, merged, "登入結果不應包含 guest_merge")
+	end, ok := response["guest_ended"]
+	require.True(t, ok, "登入結果缺少 guest_ended")
+	require.JSONEq(t, fmt.Sprintf(`{"left_party":%t,"cancelled_applications":%d}`, left, cancelled), string(end))
+}
+
+func (s identityServer) checkGuestExitWithMemberSeat(t *testing.T, r result, owner, guest partyActor, keep, removed uuid.UUID) {
+	t.Helper()
+	requireGuestExit(t, r, true, 0)
 	var occupied []uuid.UUID
 	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT array_agg(m.party_id)
         FROM party.party_members m JOIN identity.characters c ON c.id=m.character_id
         WHERE c.account_id=(SELECT account_id FROM identity.characters WHERE id=$1)
         AND m.left_at IS NULL AND m.exclusive`, owner.characterID).Scan(&occupied))
 	require.Equal(t, []uuid.UUID{keep}, occupied)
-	require.Len(t, filter(s.notificationTypes(t, owner), "party.member_removed"), 1)
-	var data string
-	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT n.data::text FROM messaging.notifications n
-        JOIN identity.characters c ON n.account_id=c.account_id
-        WHERE n.type='party.member_removed' AND c.id=$1`, owner.characterID).Scan(&data))
-	require.JSONEq(t, fmt.Sprintf(`{"party_id":%q,"character_ids":[%q],"reason":"MERGE_CONFLICT"}`, removed, guest.characterID), data)
+	var ended bool
+	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT EXISTS (
+		SELECT 1 FROM party.party_members m
+		JOIN identity.characters c ON c.id=m.character_id
+		JOIN identity.accounts a ON a.id=c.account_id
+		WHERE m.party_id=$1 AND m.character_id=$2 AND m.left_at IS NOT NULL
+		  AND a.kind='GUEST' AND a.guest_expired_at IS NOT NULL
+	)`, removed, guest.characterID).Scan(&ended))
+	require.True(t, ended)
+	require.NotContains(t, s.notificationTypes(t, owner), "party.member_removed")
 	require.NotContains(t, s.notificationTypes(t, owner), "party.member_kicked")
 	me, _ := s.send(t, http.MethodGet, "/me", randomIP(), guest.token, "")
 	require.Equal(t, http.StatusUnauthorized, me.status)
 }
 
-func TestPartyGuestConflict_AdoptionKeepsDeactivatedMemberSeat(t *testing.T) {
+func TestPartyGuestConflict_KeepsDeactivatedMemberSeatWithoutAdoptingGuest(t *testing.T) {
 	s, dc := newIdentityServerWithDiscord(t)
 	subject := uuid.NewString()
-	registered, token := guestMergeDiscordLogin(t, s, dc, "", subject)
+	registered, token := guestDiscordLogin(t, s, dc, "", subject)
 	require.Equal(t, http.StatusOK, registered.status)
 	created, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), token, `{"code":"OLDMAIN","name":"原會員","job_class_id":100,"level":60}`)
 	require.Equal(t, http.StatusCreated, created.status, string(created.body))
@@ -72,18 +77,63 @@ func TestPartyGuestConflict_AdoptionKeepsDeactivatedMemberSeat(t *testing.T) {
 	leader := s.member(t, "OLDLEAD", 80)
 	other, _ := s.createParty(t, leader, createBody(leader.characterID, raid, `"kind":"QUICK"`, `"slots":[{},{}]`), 201)
 	s.visitorCaseJoin(t, guest, other.ID, "", 204)
-	res, after := guestMergeDiscordLogin(t, s, dc, guest.token, subject)
-	s.checkGuestConflict(t, res, member, guest, first.ID, other.ID)
+	res, after := guestDiscordLogin(t, s, dc, guest.token, subject)
+	s.checkGuestExitWithMemberSeat(t, res, member, guest, first.ID, other.ID)
 	p, err := s.container.Identity.Resolve(t.Context(), after)
 	require.NoError(t, err)
-	require.Equal(t, guest.characterID, p.CharacterID)
+	require.Equal(t, uuid.Nil, p.CharacterID)
 	require.True(t, s.partyDetail(t, partyActor{token: after, characterID: p.CharacterID}, first.ID).Viewer.IsManager)
 	require.Nil(t, s.partyDetail(t, leader, other.ID).Slots[1].Member)
 	var reason string
 	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT leave_reason FROM party.party_members WHERE party_id=$1 AND character_id=$2 AND left_at IS NOT NULL`, other.ID, guest.characterID).Scan(&reason))
-	require.Equal(t, "MERGE_CONFLICT", reason)
+	require.Equal(t, "GUEST_EXPIRED", reason)
 	require.Equal(t, 1, s.outboxCount(t, "party.member_left", other.ID))
 	require.Len(t, filter(s.notificationTypes(t, leader), "party.member_left"), 1)
+}
+
+func TestPartyGuestConflict_LogsInAsOriginalLeader(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		invites bool
+		want    int
+	}{
+		{"開啟隊伍通知", true, 1},
+		{"關閉隊伍通知", false, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newIdentityServer(t)
+			leader := s.member(t, "OWNROOM", 80)
+			pref, _ := s.send(t, http.MethodPut, "/me/notification-preferences", randomIP(), leader.token,
+				fmt.Sprintf(`{"party_invites":%t,"application_status":true,"discord_dm":false,"marketing":false}`, tc.invites))
+			require.Equal(t, 200, pref.status, string(pref.body))
+			room, _ := s.createParty(t, leader, createBody(leader.characterID, s.firstRaidTargetID(t),
+				`"kind":"QUICK"`, `"slots":[{},{}]`), 201)
+			s.logoutBeforeGuest(t, leader)
+			guest := s.guestActor(t)
+			s.visitorCaseJoin(t, guest, room.ID, "", 204)
+			before := s.notificationTypes(t, leader)
+			res, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token, `{"code":"OWNROOM","pin":"1234"}`)
+			requireGuestExit(t, res, true, 0)
+			leader.token = cookies[0].Value
+			after := s.partyDetail(t, leader, room.ID)
+			require.True(t, after.Viewer.IsManager)
+			require.Nil(t, after.Slots[1].Member)
+			notes := s.notificationTypes(t, leader)
+			require.Len(t, notes, len(before)+tc.want)
+			require.Len(t, filter(notes, "party.member_left"), tc.want)
+			require.NotContains(t, notes, "party.member_removed")
+			var count int
+			require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT count(*) FROM messaging.notifications n
+				JOIN identity.characters c ON c.account_id=n.account_id
+				WHERE c.id=$1 AND n.type='party.member_left' AND n.data->>'party_id'=$2
+				AND n.data->>'reason'='GUEST_EXPIRED' AND n.actor_character_id=$3`,
+				leader.characterID, room.ID.String(), guest.characterID).Scan(&count))
+			require.Equal(t, tc.want, count)
+			require.Equal(t, 1, s.outboxCount(t, "party.member_left", room.ID))
+			require.Equal(t, 1, s.partyRevocations(t, room.ID, guest))
+			require.Zero(t, s.partyRevocations(t, room.ID, leader))
+		})
+	}
 }
 
 func TestPartyGuestConflict_LeaderHandsOffOrCloses(t *testing.T) {
@@ -113,7 +163,7 @@ func TestPartyGuestConflict_LeaderHandsOffOrCloses(t *testing.T) {
 				s.enterQuick(t, last, room.ID, "", 204)
 			}
 			before := s.notificationTypes(t, successor)
-			// 訪客先前的發言須跟著角色搬移。關團時連其他發送者的舊訊息也要刪除。
+			// 有人接任時保留原發言者，關團才刪除整隊訊息。
 			key := uuid.New()
 			var messageID int64
 			require.NoError(t, s.pool.QueryRow(t.Context(), `INSERT INTO messaging.chat_messages
@@ -125,18 +175,22 @@ func TestPartyGuestConflict_LeaderHandsOffOrCloses(t *testing.T) {
 				('PARTY',$4,$5,gen_random_uuid(),'另一支隊伍',$3)`, room.ID, last.characterID, s.clk.Now(), first.ID, owner.characterID)
 			require.NoError(t, err)
 			res, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token, `{"code":"OLDUSER","pin":"1234"}`)
-			s.checkGuestConflict(t, res, owner, guest, first.ID, room.ID)
+			s.checkGuestExitWithMemberSeat(t, res, owner, guest, first.ID, room.ID)
 			var remaining int
 			require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT count(*) FROM messaging.chat_messages WHERE channel_id=$1`, first.ID).Scan(&remaining))
 			require.Equal(t, 1, remaining)
 			h, _ := s.send(t, http.MethodGet, "/parties/"+room.ID.String()+"/messages", randomIP(), cookies[0].Value, "")
 			require.Equal(t, 404, h.status)
+			leaveReason := "PARTY_CLOSED"
+			if handoff {
+				leaveReason = "GUEST_EXPIRED"
+			}
 			var history bool
 			require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT EXISTS (
 				SELECT 1 FROM party.party_members
 				WHERE party_id=$1 AND id=$2 AND character_id=$3 AND role='LEADER'
-				  AND joined_at=$4 AND left_at IS NOT NULL AND leave_reason='MERGE_CONFLICT'
-			)`, room.ID, room.Slots[0].Member.MemberID, owner.characterID, room.Slots[0].Member.JoinedAt).Scan(&history))
+				  AND joined_at=$4 AND left_at IS NOT NULL AND leave_reason=$5
+			)`, room.ID, room.Slots[0].Member.MemberID, guest.characterID, room.Slots[0].Member.JoinedAt, leaveReason).Scan(&history))
 			require.True(t, history)
 			var revoked int
 			require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT count(*) FROM platform.outbox_events
@@ -144,12 +198,12 @@ func TestPartyGuestConflict_LeaderHandsOffOrCloses(t *testing.T) {
 				"account:"+source.AccountID.String(), "party:"+room.ID.String(), "party:"+room.ID.String()+":chat").Scan(&revoked))
 			require.Equal(t, 1, revoked)
 			if handoff {
-				var moved bool
+				var kept bool
 				require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT EXISTS (
 					SELECT 1 FROM messaging.chat_messages WHERE channel_id=$1 AND sender_character_id=$2
 					AND id=$3 AND client_msg_id=$4 AND body=' 訪客原文 ' AND created_at=$5
-				)`, room.ID, owner.characterID, messageID, key, s.clk.Now()).Scan(&moved))
-				require.True(t, moved)
+				)`, room.ID, guest.characterID, messageID, key, s.clk.Now()).Scan(&kept))
+				require.True(t, kept)
 				after := s.partyDetail(t, successor, room.ID)
 				require.True(t, after.Viewer.IsManager)
 				require.Nil(t, after.Slots[0].Member)
@@ -169,7 +223,7 @@ func TestPartyGuestConflict_LeaderHandsOffOrCloses(t *testing.T) {
 			require.Equal(t, "CLOSED", status)
 			require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT count(*) FROM messaging.chat_messages WHERE channel_id=$1`, room.ID).Scan(&remaining))
 			require.Zero(t, remaining)
-			require.Equal(t, "EMPTY", reason)
+			require.Equal(t, "LEADER_EXPIRED", reason)
 			require.Zero(t, active)
 			require.Zero(t, visits)
 			require.Equal(t, 1, s.outboxCount(t, "party.closed", room.ID))
@@ -177,8 +231,8 @@ func TestPartyGuestConflict_LeaderHandsOffOrCloses(t *testing.T) {
 			require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT room,data::text FROM platform.outbox_events
 				WHERE type='party.closed' AND data->>'party_id'=$1`, room.ID.String()).Scan(&target, &data))
 			require.Equal(t, "party:"+room.ID.String(), target)
-			require.JSONEq(t, fmt.Sprintf(`{"party_id":%q,"revision":%d,"close_reason":"EMPTY"}`, room.ID, revision), data)
-			require.Equal(t, 1, s.outboxCount(t, "party.member_left", room.ID))
+			require.JSONEq(t, fmt.Sprintf(`{"party_id":%q,"revision":%d,"close_reason":"LEADER_EXPIRED"}`, room.ID, revision), data)
+			require.Zero(t, s.outboxCount(t, "party.member_left", room.ID))
 			require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT count(*) FROM platform.outbox_events e
 				JOIN identity.characters c ON e.room='account:'||c.account_id::text
 				WHERE c.id=$1 AND e.type='subscription.revoked' AND e.data->>'room'=$2`, last.characterID, "party:"+room.ID.String()).Scan(&revoked))
@@ -192,11 +246,11 @@ func TestPartyGuestConflict_LeaderHandsOffOrCloses(t *testing.T) {
 	}
 }
 
-func TestPartyGuestConflict_AdoptionCancelsPending(t *testing.T) {
+func TestPartyGuestConflict_MemberApplicationsSurviveGuestExit(t *testing.T) {
 	s, dc := newIdentityServerWithDiscord(t)
 	raid := s.firstRaidTargetID(t)
 	subject := uuid.NewString()
-	registered, token := guestMergeDiscordLogin(t, s, dc, "", subject)
+	registered, token := guestDiscordLogin(t, s, dc, "", subject)
 	require.Equal(t, 200, registered.status)
 	created, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), token, `{"code":"WAITMAIN","name":"候補","job_class_id":100,"level":60}`)
 	require.Equal(t, 201, created.status)
@@ -213,16 +267,17 @@ func TestPartyGuestConflict_AdoptionCancelsPending(t *testing.T) {
 	s.logoutBeforeGuest(t, member)
 	guest := s.guestActor(t)
 	room, _ := s.createParty(t, guest, createBody(guest.characterID, raid), 201)
-	res, after := guestMergeDiscordLogin(t, s, dc, guest.token, subject)
-	require.Equal(t, 200, res.status, string(res.body))
-	status, reason := s.applicationStatus(t, pend.ID)
-	require.Equal(t, "CANCELLED", status)
-	require.NotNil(t, reason)
-	require.Equal(t, "ACCEPTED_ELSEWHERE", *reason)
-	require.Len(t, filter(s.notificationTypes(t, member), "party.application_auto_cancelled"), 1)
-	status, _ = s.applicationStatus(t, keep.ID)
-	require.Equal(t, "PENDING", status)
-	require.True(t, s.partyDetail(t, partyActor{token: after, characterID: guest.characterID}, room.ID).Viewer.IsManager)
+	res, after := guestDiscordLogin(t, s, dc, guest.token, subject)
+	requireGuestExit(t, res, true, 0)
+	for _, app := range []applicationBody{pend, keep} {
+		status, reason := s.applicationStatus(t, app.ID)
+		require.Equal(t, "PENDING", status)
+		require.Nil(t, reason)
+	}
+	require.NotContains(t, s.notificationTypes(t, member), "party.application_auto_cancelled")
+	detail, _ := s.send(t, http.MethodGet, "/parties/"+room.ID.String(), randomIP(), after, "")
+	require.Equal(t, http.StatusNotFound, detail.status, string(detail.body))
+	require.Equal(t, 1, s.outboxCount(t, "party.closed", room.ID))
 }
 
 func TestPartyGuestConflict_ExistingMemberCancelsGuestApplication(t *testing.T) {
@@ -248,89 +303,64 @@ func TestPartyGuestConflict_ExistingMemberCancelsGuestApplication(t *testing.T) 
 		return r
 	}, func() {
 		res, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token, `{"code":"OWNWAIT","pin":"1234"}`)
-		require.Equal(t, 200, res.status, string(res.body))
+		requireGuestExit(t, res, false, 1)
 		owner.token = cookies[0].Value
 	})
 	require.Equal(t, http.StatusConflict, review.status, string(review.body))
 	require.Equal(t, "PARTY_APPLICATION_NOT_PENDING", problem(t, review).Code)
 	require.Zero(t, s.outboxCount(t, "party.member_joined", room.ID))
-	require.Len(t, filter(s.notificationTypes(t, owner), "party.application_auto_cancelled"), 1)
+	require.NotContains(t, s.notificationTypes(t, owner), "party.application_auto_cancelled")
+	require.NotContains(t, s.notificationTypes(t, guest), "party.application_auto_cancelled")
 	require.True(t, s.partyDetail(t, owner, first.ID).Viewer.IsManager)
-	var data string
-	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT n.data::text FROM messaging.notifications n
-		JOIN identity.characters c ON n.account_id=c.account_id
-		WHERE n.type='party.application_auto_cancelled' AND c.id=$1`, owner.characterID).Scan(&data))
-	require.JSONEq(t, fmt.Sprintf(`{"party_id":%q,"application_id":%q,"reason":"ACCEPTED_ELSEWHERE"}`, room.ID, pending.ID), data)
 	var kept bool
 	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT EXISTS (
 		SELECT 1 FROM party.party_applications
 		WHERE party_id=$1 AND id=$2 AND character_id=$3 AND status='CANCELLED'
-		  AND cancel_reason='ACCEPTED_ELSEWHERE' AND decided_at IS NOT NULL
-	)`, room.ID, pending.ID, owner.characterID).Scan(&kept))
+		  AND cancel_reason='GUEST_EXPIRED' AND decided_at IS NOT NULL
+	)`, room.ID, pending.ID, guest.characterID).Scan(&kept))
 	require.True(t, kept)
 	require.NotContains(t, s.notificationTypes(t, owner), "party.member_removed")
 }
 
-func TestPartyGuestConflict_LostOriginalSeatWhileAdopting(t *testing.T) {
+func TestPartyGuestConflict_GuestRemovedWhileLoggingIn(t *testing.T) {
 	s, dc := newIdentityServerWithDiscord(t)
 	owner := s.member(t, "FORMMEM", 60)
 	subject := s.bindPartyMergeSource(t, owner)
-	raid := s.firstRaidTargetID(t)
-	leader := s.member(t, "FORMLDR", 80)
-	first, _ := s.createParty(t, leader, createBody(leader.characterID, raid, `"slots":[{},{},{}]`), 201)
-	joined, _ := s.apply(t, owner, first.ID, "", 201)
-	require.Equal(t, "ACCEPTED", joined.Status)
-	deleted, _ := s.send(t, http.MethodDelete, "/me/characters/"+owner.characterID.String(), randomIP(), owner.token, "")
-	require.Equal(t, 204, deleted.status)
 	s.logoutBeforeGuest(t, owner)
+	leader := s.member(t, "FORMLDR", 80)
 	guest := s.guestActor(t)
-	room := s.approvalParty(t, guest, raid)
+	room, _ := s.createParty(t, leader, createBody(leader.characterID, s.firstRaidTargetID(t), `"slots":[{},{},{}]`), 201)
+	joined, _ := s.apply(t, guest, room.ID, "", 201)
+	require.Equal(t, "ACCEPTED", joined.Status)
 
 	ctx := t.Context()
 	tx, err := s.pool.Begin(ctx)
 	require.NoError(t, err)
 	defer func() { _ = testkit.Rollback(tx) }()
 	var blocker int
-	require.NoError(t, tx.QueryRow(ctx, `SELECT pg_backend_pid() FROM party.parties WHERE id=$1 FOR UPDATE`, first.ID).Scan(&blocker))
+	require.NoError(t, tx.QueryRow(ctx, `SELECT pg_backend_pid() FROM party.parties WHERE id=$1 FOR UPDATE`, room.ID).Scan(&blocker))
 	done := make(chan result, 1)
 	go func() {
-		res, _ := guestMergeDiscordLogin(t, s, dc, guest.token, subject)
+		res, _ := guestDiscordLogin(t, s, dc, guest.token, subject)
 		done <- res
 	}()
-	require.Eventually(t, func() bool {
-		var blocked bool
-		err := s.pool.QueryRow(ctx, `SELECT EXISTS (
-			SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'
-			  AND $1::int=ANY(pg_blocking_pids(pid)) AND query LIKE '%party.parties%'
-		)`, blocker).Scan(&blocked)
-		return err == nil && blocked
-	}, 5*time.Second, 20*time.Millisecond)
-	// 模擬已取到隊伍鎖的隊長先移出停用角色。
+	s.waitForPartyQueryLock(t, blocker, "party.parties")
+	// 模擬已取得隊伍鎖的隊長先移出訪客。登入取得鎖後不能重複移出或覆寫原因。
 	tag, err := tx.Exec(ctx, `UPDATE party.party_members SET left_at=$1,leave_reason='KICKED'
-		WHERE party_id=$2 AND character_id=$3 AND left_at IS NULL`, s.clk.Now(), first.ID, owner.characterID)
+		WHERE party_id=$2 AND character_id=$3 AND left_at IS NULL`, s.clk.Now(), room.ID, guest.characterID)
 	require.NoError(t, err)
 	require.EqualValues(t, 1, tag.RowsAffected())
 	require.NoError(t, tx.Commit(ctx))
 	select {
 	case res := <-done:
-		require.Equal(t, http.StatusOK, res.status, string(res.body))
-		var body struct {
-			Merge struct {
-				Skipped []any `json:"skipped"`
-			} `json:"guest_merge"`
-		}
-		res.decode(t, &body)
-		require.Empty(t, body.Merge.Skipped)
+		requireGuestExit(t, res, false, 0)
 	case <-time.After(10 * time.Second):
-		t.Fatal("等待登入合併逾時")
+		t.Fatal("等待登入逾時")
 	}
-	var stillLeader bool
-	require.NoError(t, s.pool.QueryRow(ctx, `SELECT EXISTS (
-		SELECT 1 FROM party.party_members m JOIN identity.characters c ON c.id=m.character_id
-		WHERE m.party_id=$1 AND m.character_id=$2 AND m.left_at IS NULL AND m.role='LEADER'
-		  AND c.account_id=(SELECT account_id FROM identity.characters WHERE id=$3)
-	)`, room.ID, guest.characterID, owner.characterID).Scan(&stillLeader))
-	require.True(t, stillLeader)
+	var reason string
+	require.NoError(t, s.pool.QueryRow(ctx, `SELECT leave_reason FROM party.party_members
+		WHERE party_id=$1 AND character_id=$2`, room.ID, guest.characterID).Scan(&reason))
+	require.Equal(t, "KICKED", reason)
 	require.NotContains(t, s.notificationTypes(t, owner), "party.member_removed")
 	require.Zero(t, s.outboxCount(t, "party.closed", room.ID))
 	require.Zero(t, s.outboxCount(t, "party.member_left", room.ID))
@@ -348,11 +378,11 @@ func TestPartyGuestConflict_RollbackKeepsGuestLeader(t *testing.T) {
 	ctx := t.Context()
 	ws := dialTestWS(t, s.srv, guest.token)
 	require.Equal(t, "ack", sendChat(t, ws, "party:"+room.ID.String()+":chat", uuid.NewString(), "登入前的對話").Op)
-	_, err := s.pool.Exec(ctx, `CREATE FUNCTION identity.reject_party_merge() RETURNS trigger LANGUAGE plpgsql AS $$
+	_, err := s.pool.Exec(ctx, `CREATE FUNCTION identity.reject_guest_exit() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN RAISE EXCEPTION '拒絕登入提交'; END $$`)
 	require.NoError(t, err)
-	_, err = s.pool.Exec(ctx, `CREATE CONSTRAINT TRIGGER reject_party_merge AFTER INSERT ON identity.sessions
-		DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION identity.reject_party_merge()`)
+	_, err = s.pool.Exec(ctx, `CREATE CONSTRAINT TRIGGER reject_guest_exit AFTER INSERT ON identity.sessions
+		DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION identity.reject_guest_exit()`)
 	require.NoError(t, err)
 	login := func() result {
 		res, _ := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token, `{"code":"MERGERB","pin":"1234"}`)
@@ -371,9 +401,9 @@ func TestPartyGuestConflict_RollbackKeepsGuestLeader(t *testing.T) {
 	require.Zero(t, s.outboxCount(t, "party.closed", room.ID))
 	require.Zero(t, s.partyRevocations(t, room.ID, guest))
 	require.NotContains(t, s.notificationTypes(t, owner), "party.member_removed")
-	_, err = s.pool.Exec(ctx, `DROP TRIGGER reject_party_merge ON identity.sessions`)
+	_, err = s.pool.Exec(ctx, `DROP TRIGGER reject_guest_exit ON identity.sessions`)
 	require.NoError(t, err)
-	_, err = s.pool.Exec(ctx, `DROP FUNCTION identity.reject_party_merge()`)
+	_, err = s.pool.Exec(ctx, `DROP FUNCTION identity.reject_guest_exit()`)
 	require.NoError(t, err)
-	s.checkGuestConflict(t, login(), owner, guest, first.ID, room.ID)
+	s.checkGuestExitWithMemberSeat(t, login(), owner, guest, first.ID, room.ID)
 }

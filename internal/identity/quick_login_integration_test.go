@@ -1,7 +1,7 @@
 //go:build integration
 
 // 用途：快速登入的整合測試（需要真的 PostgreSQL）：狀態查詢（含不揭露軟刪除）、註冊、
-// 訪客原地升級與防 session fixation、登入與切換帳號、訪客合併、Discord 限定與軟刪除檢查、
+// 訪客原地升級與防 session fixation、登入與切換帳號、訪客離開、Discord 限定與軟刪除檢查、
 // 封禁撤銷、三層 PIN 錯誤節流濫用情境與並發唯一約束競爭。
 
 package identity_test
@@ -147,7 +147,7 @@ func TestQuickLogin_RegisterCreatesMemberAndSession(t *testing.T) {
 	require.False(t, res.IsAdmin)
 	require.Equal(t, "HERO1", res.Character.Code)
 	require.Equal(t, "小勇", res.Character.Name)
-	require.Nil(t, res.GuestMerge)
+	require.Nil(t, res.GuestEnded)
 	require.Equal(t, clk.Now().Add(30*24*time.Hour), res.ExpiresAt)
 	require.Equal(t, clk.Now().Add(90*24*time.Hour), res.AbsoluteExpiresAt)
 	require.Equal(t, 90*24*time.Hour, res.CookieMaxAge)
@@ -201,7 +201,7 @@ func TestQuickLogin_UpgradesGuestInPlaceAndRotatesSession(t *testing.T) {
 	require.Equal(t, "升級後", res.Character.Name)
 	require.Equal(t, int16(112), res.Character.JobClassID)
 	require.Equal(t, int16(120), res.Character.Level)
-	require.Nil(t, res.GuestMerge)
+	require.Nil(t, res.GuestEnded)
 	require.NotEqual(t, g.Token, res.Token)
 
 	var kind string
@@ -265,7 +265,7 @@ func TestQuickLogin_LoginSecondaryCharacterAndSwitchAccount(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, memberA.AccountID, switched.AccountID)
-	require.Nil(t, switched.GuestMerge, "會員切換帳號不走訪客合併")
+	require.Nil(t, switched.GuestEnded, "會員切換帳號不走訪客離開")
 	require.Contains(t, b.sessions(), pB.SessionID)
 
 	resolvedB, err := m.Resolve(ctx, memberB.Token)
@@ -274,7 +274,7 @@ func TestQuickLogin_LoginSecondaryCharacterAndSwitchAccount(t *testing.T) {
 	require.Equal(t, 2, count(t, pool, "accounts"), "兩個會員帳號都保留")
 }
 
-func TestQuickLogin_MergesGuestOnExistingAccountLogin(t *testing.T) {
+func TestQuickLogin_EndsGuestOnExistingAccountLogin(t *testing.T) {
 	m, pool, _, b, _ := newQuickLoginModule(t)
 	ctx := context.Background()
 
@@ -289,14 +289,12 @@ func TestQuickLogin_MergesGuestOnExistingAccountLogin(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Equal(t, member.AccountID, res.AccountID)
-	require.NotNil(t, res.GuestMerge)
-	require.Empty(t, res.GuestMerge.Claimed)
-	require.Empty(t, res.GuestMerge.Skipped)
-	require.Empty(t, res.GuestMerge.Warnings)
-
-	var exists int
-	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM identity.accounts WHERE id = $1`, g.AccountID).Scan(&exists))
-	require.Zero(t, exists, "訪客帳號已刪除")
+	require.NotNil(t, res.GuestEnded)
+	require.False(t, res.GuestEnded.LeftParty)
+	require.Zero(t, res.GuestEnded.CancelledApplications)
+	var expired bool
+	require.NoError(t, pool.QueryRow(ctx, `SELECT guest_expired_at IS NOT NULL FROM identity.accounts WHERE id=$1 AND kind='GUEST'`, g.AccountID).Scan(&expired))
+	require.True(t, expired)
 	require.Contains(t, b.sessions(), gp.SessionID)
 	oldGuest, err := m.Resolve(ctx, g.Token)
 	require.NoError(t, err)

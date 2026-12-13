@@ -1,6 +1,6 @@
 //go:build integration
 
-// 用途：驗證訪客登入後，原會員與訪客的隊聊起點和離隊紀錄仍隨角色歸屬保留。
+// 用途：驗證會員登入後僅保留自己的隊聊起點、通知和參與紀錄。
 
 package app_test
 
@@ -17,10 +17,10 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
-func TestPartyChat_AdoptionKeepsContinuousMembership(t *testing.T) {
+func TestPartyChat_LoginKeepsOnlyMemberAccess(t *testing.T) {
 	s, dc := newIdentityServerWithDiscord(t)
 	subject := uuid.NewString()
-	registered, token := guestMergeDiscordLogin(t, s, dc, "", subject)
+	registered, token := guestDiscordLogin(t, s, dc, "", subject)
 	require.Equal(t, http.StatusOK, registered.status)
 	created, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), token,
 		`{"code":"CHATOLD","name":"舊角色","job_class_id":100,"level":60}`)
@@ -43,26 +43,32 @@ func TestPartyChat_AdoptionKeepsContinuousMembership(t *testing.T) {
 	guest := s.guestActor(t)
 	s.apply(t, guest, party.ID, "", 201)
 	require.Empty(t, s.partyMessages(t, guest, party.ID))
-	res, after := guestMergeDiscordLogin(t, s, dc, guest.token, subject)
-	require.Equal(t, http.StatusOK, res.status, string(res.body))
-	merged := partyActor{token: after, characterID: guest.characterID}
+	guestWS := dialTestWS(t, s.srv, guest.token)
+	require.Equal(t, "ack", sendChat(t, guestWS, room, uuid.NewString(), "訪客入隊後").Op)
+	res, after := guestDiscordLogin(t, s, dc, guest.token, subject)
+	requireGuestExit(t, res, true, 0)
+	member.token = after
 	p, err := s.container.Identity.Resolve(t.Context(), after)
 	require.NoError(t, err)
-	require.Equal(t, guest.characterID, p.CharacterID)
+	require.Equal(t, uuid.Nil, p.CharacterID)
 	original := s.partyMessages(t, leader, party.ID)
-	require.Len(t, original, 2)
-	check := func() {
-		t.Helper()
-		require.Equal(t, original[1:], s.partyMessages(t, merged, party.ID))
-		access, err := s.container.Party.Authorize(t.Context(), p, party.ID.String()+":chat")
-		require.NoError(t, err)
-		require.True(t, access.Allowed)
-		require.Equal(t, original[0].MessageID, strconv.FormatInt(access.AfterID, 10))
-		require.Equal(t, "ack", subscribeRoom(t, dialTestWS(t, s.srv, after), room).Op)
-	}
-	check()
-	s.removePartyMember(t, party.ID, merged, "me?character_id="+member.characterID.String(), 204)
-	check()
+	require.Len(t, original, 3)
+	require.Equal(t, guest.characterID, original[2].Sender.ID)
+	require.Equal(t, "阿明", original[2].Sender.Name)
+	require.Equal(t, original[1:], s.partyMessages(t, member, party.ID))
+	access, err := s.container.Party.Authorize(t.Context(), p, party.ID.String()+":chat")
+	require.NoError(t, err)
+	require.True(t, access.Allowed)
+	require.Equal(t, original[0].MessageID, strconv.FormatInt(access.AfterID, 10))
+	require.Equal(t, "ack", subscribeRoom(t, dialTestWS(t, s.srv, after), room).Op)
+	s.removePartyMember(t, party.ID, member, "me?character_id="+member.characterID.String(), 204)
+	access, err = s.container.Party.Authorize(t.Context(), p, party.ID.String()+":chat")
+	require.NoError(t, err)
+	require.False(t, access.Allowed)
+	require.Equal(t, "ACCESS_FORBIDDEN", subscribeRoom(t, dialTestWS(t, s.srv, after), room).Code)
+	history, _ := s.send(t, http.MethodGet, "/parties/"+party.ID.String()+"/messages", randomIP(), after, "")
+	require.Equal(t, http.StatusNotFound, history.status)
+	require.Equal(t, "PARTY_NOT_FOUND", problem(t, history).Code)
 }
 
 func TestPartyHistory_LoginWhileSettingsCancelApplications(t *testing.T) {
@@ -110,7 +116,7 @@ func TestPartyHistory_LoginWhileSettingsCancelApplications(t *testing.T) {
 			go func() {
 				var r result
 				if method == "discord" {
-					r, _ = guestMergeDiscordLogin(t, s, dc, guest.token, subject)
+					r, _ = guestDiscordLogin(t, s, dc, guest.token, subject)
 				} else {
 					r, _ = s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token, `{"code":"MERGEHIS","pin":"1234"}`)
 				}
@@ -121,6 +127,9 @@ func TestPartyHistory_LoginWhileSettingsCancelApplications(t *testing.T) {
 			for operation, done := range map[string]chan result{"設定": settings, "登入": login} {
 				select {
 				case r := <-done:
+					if operation == "登入" {
+						requireGuestExit(t, r, false, 0)
+					}
 					if r.status != http.StatusOK {
 						t.Errorf("%s失敗，HTTP %d，%s", operation, r.status, r.body)
 					}
@@ -128,10 +137,17 @@ func TestPartyHistory_LoginWhileSettingsCancelApplications(t *testing.T) {
 					t.Fatal("等待編輯與登入完成逾時")
 				}
 			}
-			require.Len(t, filter(s.notificationTypes(t, owner), "party.application_auto_cancelled"), 2)
+			require.Len(t, filter(s.notificationTypes(t, owner), "party.application_auto_cancelled"), 1)
+			require.Len(t, filter(s.notificationTypes(t, guest), "party.application_auto_cancelled"), 1)
+			for _, a := range []applicationBody{application, pending} {
+				status, reason := s.applicationStatus(t, a.ID)
+				require.Equal(t, "CANCELLED", status)
+				require.NotNil(t, reason)
+				require.Equal(t, "SETTINGS_CHANGED", *reason)
+			}
 			var n int
 			require.NoError(t, s.pool.QueryRow(ctx, `SELECT count(*) FROM party.party_members
-				WHERE party_id=$1 AND character_id=$2 AND left_at IS NOT NULL`, party.ID, owner.characterID).Scan(&n))
+				WHERE party_id=$1 AND character_id=$2 AND left_at IS NOT NULL`, party.ID, guest.characterID).Scan(&n))
 			require.Equal(t, 1, n)
 		})
 	}
@@ -167,7 +183,7 @@ func TestPartyHistory_LoginSessionExpiresWhileWaitingForAccount(t *testing.T) {
 				var r result
 				switch method {
 				case "discord":
-					r, _ = guestMergeDiscordLogin(t, s, dc, guest.token, subject)
+					r, _ = guestDiscordLogin(t, s, dc, guest.token, subject)
 				case "register":
 					r, _ = s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token, `{"code":"WAITNEW","pin":"1234","name":"新會員","job_class_id":100,"level":60}`)
 				default:
@@ -199,43 +215,38 @@ func TestPartyHistory_LoginSessionExpiresWhileWaitingForAccount(t *testing.T) {
 	}
 }
 
-func TestPartyHistory_NotificationTransferLocksOnlySource(t *testing.T) {
+func TestPartyHistory_LoginLeavesGuestNotificationsUntouched(t *testing.T) {
 	s := newIdentityServer(t)
 	member := s.member(t, "MOVEROW", 60)
 	ctx := t.Context()
 	target, err := s.container.Identity.Resolve(ctx, member.token)
 	require.NoError(t, err)
 	guest := s.guestActor(t)
-	fixture := seedGuestMergeMessaging(t, s.container, guest.token, target)
+	fixture := seedGuestMessaging(t, s.container, guest.token, target)
 	tx, err := s.pool.Begin(ctx)
 	require.NoError(t, err)
 	defer func() { _ = testkit.Rollback(tx) }()
-	var blocker int
-	require.NoError(t, tx.QueryRow(ctx, `SELECT pg_backend_pid() FROM messaging.notifications
-		WHERE account_id=$1 FOR UPDATE`, fixture.source.AccountID).Scan(&blocker))
+	// 訪客通知仍在其他交易中，會員登入不需等待或改綁通知。
+	tag, err := tx.Exec(ctx, `SELECT id FROM messaging.notifications
+		WHERE account_id=$1 FOR UPDATE`, fixture.source.AccountID)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, tag.RowsAffected())
 	login := make(chan result, 1)
 	go func() {
 		r, _ := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token, `{"code":"MOVEROW","pin":"1234"}`)
 		login <- r
 	}()
-	s.waitForPartyQueryLock(t, blocker, "messaging.notifications")
-	// 搬移通知期間，新的收件者外鍵只能指向會員，不能再指向即將刪除的訪客。
-	var available []uuid.UUID
-	require.NoError(t, s.pool.QueryRow(ctx, `SELECT array_agg(id) FROM (
-		SELECT id FROM identity.accounts WHERE id=ANY($1::uuid[]) FOR KEY SHARE SKIP LOCKED
-	) AS recipients`, []uuid.UUID{target.AccountID, fixture.source.AccountID}).Scan(&available))
-	require.NoError(t, tx.Commit(ctx))
 	select {
 	case r := <-login:
-		require.Equal(t, http.StatusOK, r.status, string(r.body))
+		requireGuestExit(t, r, false, 0)
 	case <-time.After(8 * time.Second):
-		t.Fatal("等待通知搬移逾時")
+		t.Fatal("登入等待了訪客通知的鎖")
 	}
-	require.Equal(t, []uuid.UUID{target.AccountID}, available)
-	assertGuestMergeMessaging(t, s.container, fixture, target)
+	require.NoError(t, tx.Commit(ctx))
+	assertGuestMessaging(t, s.container, fixture, target)
 }
 
-func TestPartyHistory_GuestPastMembershipsSurviveLogin(t *testing.T) {
+func TestPartyHistory_GuestMembershipsStaySeparateAfterLogin(t *testing.T) {
 	s := newIdentityServer(t)
 	leader := s.member(t, "HISTHEAD", 80)
 	member := s.member(t, "HISTOLD", 60)
@@ -259,16 +270,18 @@ func TestPartyHistory_GuestPastMembershipsSurviveLogin(t *testing.T) {
 	require.Equal(t, 2, s.partyHistory(t, guest, "").Total)
 
 	login, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token, `{"code":"HISTOLD","pin":"1234"}`)
-	require.Equal(t, http.StatusOK, login.status, string(login.body))
+	requireGuestExit(t, login, false, 0)
 	member.token = cookies[0].Value
 	page := s.partyHistory(t, member, "")
-	require.Equal(t, 2, page.Total)
-	require.Len(t, page.Items, 2)
-	require.Equal(t, second.ID, page.Items[0].PartyID)
+	require.Equal(t, 1, page.Total)
+	require.Len(t, page.Items, 1)
+	require.Equal(t, party.ID, page.Items[0].PartyID)
+	require.True(t, page.Items[0].JoinedAt.Equal(first))
 	require.Equal(t, 2, page.Items[0].MemberCount)
-	require.Equal(t, party.ID, page.Items[1].PartyID)
-	require.True(t, page.Items[1].JoinedAt.Equal(first))
-	require.Equal(t, 3, page.Items[1].MemberCount)
+	var guestCounts []int16
+	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT array_agg(member_count_at_leave ORDER BY joined_at)
+		FROM party.party_members WHERE character_id=$1 AND left_at IS NOT NULL`, guest.characterID).Scan(&guestCounts))
+	require.Equal(t, []int16{3, 2}, guestCounts)
 	for _, id := range []uuid.UUID{party.ID, second.ID} {
 		r, _ := s.send(t, http.MethodGet, "/parties/"+id.String()+"/messages", randomIP(), member.token, "")
 		require.Equal(t, http.StatusNotFound, r.status)

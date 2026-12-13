@@ -33,7 +33,7 @@ type discordCallbackQuery struct {
 type discordLoginResponse struct {
 	Account    meAccount           `json:"account"`
 	Character  *meCharacter        `json:"character"`
-	GuestMerge *guestMergeResponse `json:"guest_merge"`
+	GuestEnded *guestEndedResponse `json:"guest_ended"`
 }
 
 type linkDiscordRequest struct {
@@ -139,15 +139,9 @@ func (m *Module) handleDiscordCallback(c *gin.Context) error {
 	httpx.SetSessionCookie(c, out.Token, out.CookieMaxAge)
 	c.Header(sessionChangedHeader, "changed")
 	resp := discordLoginResponse{
-		Account:   meAccount{ID: out.AccountID, Kind: string(out.Kind), IsAdmin: out.IsAdmin},
-		Character: toMECharacter(out.Character),
-	}
-	if out.GuestMerge != nil {
-		resp.GuestMerge = &guestMergeResponse{
-			Claimed:  toGuestMergeItems(out.GuestMerge.Claimed),
-			Skipped:  toGuestMergeItems(out.GuestMerge.Skipped),
-			Warnings: toGuestMergeItems(out.GuestMerge.Warnings),
-		}
+		GuestEnded: toGuestEndedResponse(out.GuestEnded),
+		Account:    meAccount{ID: out.AccountID, Kind: string(out.Kind), IsAdmin: out.IsAdmin},
+		Character:  toMECharacter(out.Character),
 	}
 	c.JSON(http.StatusOK, resp)
 	return nil

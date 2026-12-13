@@ -208,7 +208,7 @@ func (m *Module) ConfirmAccountMerge(ctx context.Context, p principal.Principal,
 			return fmt.Errorf("identity.ConfirmAccountMerge: 檢查目標帳號登入身分失敗: %w", err)
 		}
 
-		blockers, err := m.partyMerger.ListMergeBlockers(ctx, tx, sourceAcc.ID, targetAcc.ID)
+		blockers, err := m.parties.ListMergeBlockers(ctx, tx, sourceAcc.ID, targetAcc.ID)
 		if err != nil {
 			return fmt.Errorf("identity.ConfirmAccountMerge: 查詢合併阻擋項目失敗: %w", err)
 		}

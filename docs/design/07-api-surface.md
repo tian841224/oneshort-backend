@@ -22,10 +22,10 @@
 |---|---|---|---|
 | POST | `/guest-sessions` | public | 建立拋棄式訪客（暱稱、職業、等級） |
 | GET | `/auth/discord/authorize` | public | 產生 state＋PKCE，回授權 URL |
-| GET | `/auth/discord/callback` | public | 登入／註冊／訪客升級／訪客合併。跨即時隊伍時在 `guest_merge.skipped[]` 回報 `party_id` 與 `reason=ACTIVITY_CONFLICT` |
+| GET | `/auth/discord/callback` | public | 訪客註冊時原地升級。從訪客登入既有會員時回傳 `guest_ended: {left_party, cancelled_applications}` 供前端提示一次，其餘情況為 `null` |
 | GET | `/auth/quick-login/status` | public | `?code=` 角色代碼狀態 |
-| POST | `/auth/quick-login` | public | 代碼＋PIN 登入或註冊。有訪客 session 時升級或合併，跨隊衝突回報同 Discord 登入 |
-| POST | `/auth/logout` | public | 撤銷目前 session（已過期也撤銷）、清 cookie；一律 204 |
+| POST | `/auth/quick-login` | public | 以角色代碼和 PIN 登入或註冊。訪客處理及 `guest_ended` 同 Discord 登入 |
+| POST | `/auth/logout` | public | 撤銷目前 session（已過期也撤銷），清除 cookie，回 204。訪客同時結束全部 session、離隊並取消申請 |
 | GET | `/me` | session | `account`（`id`、`kind`、`is_admin`）、`character`（目前角色，含 `code`；沒有時 `null`）、`login_methods`（`pin`、`discord`）、`session`（`expires_at`、`absolute_expires_at`） |
 | PATCH | `/me/session` | session | 切換目前角色（同時設為主角色） |
 | PUT | `/me/pin` | member | 更新 PIN |

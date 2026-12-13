@@ -51,6 +51,35 @@ func TestRunAccountCleanup_ErrorAndCancellationHandling(t *testing.T) {
 		require.Equal(t, 1, strings.Count(logs.String(), "level=ERROR"))
 	})
 
+	for _, cause := range []error{context.DeadlineExceeded, context.Canceled} {
+		t.Run("continues after item "+cause.Error(), func(t *testing.T) {
+			var logs bytes.Buffer
+			m := &Module{logger: slog.New(slog.NewTextHandler(&logs, nil))}
+			var visited []uuid.UUID
+			n, err := m.runAccountCleanup(
+				t.Context(),
+				"訪客過期",
+				func(context.Context, uuid.UUID) ([]uuid.UUID, error) {
+					return []uuid.UUID{id1, id2}, nil
+				},
+				func(_ context.Context, id uuid.UUID) (bool, error) {
+					visited = append(visited, id)
+					if id == id1 {
+						return false, cause
+					}
+					return true, nil
+				},
+			)
+
+			require.Equal(t, 1, n)
+			require.Equal(t, []uuid.UUID{id1, id2}, visited)
+			require.ErrorIs(t, err, scheduler.ErrPartial)
+			require.ErrorIs(t, err, cause)
+			require.Equal(t, 1, strings.Count(logs.String(), "level=ERROR"))
+			require.Contains(t, logs.String(), id1.String())
+		})
+	}
+
 	t.Run("all failed returns non-partial error", func(t *testing.T) {
 		var logs bytes.Buffer
 		m := &Module{logger: slog.New(slog.NewTextHandler(&logs, nil))}

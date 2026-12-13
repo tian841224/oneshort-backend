@@ -101,21 +101,6 @@ func (q *Queries) CreateMemberSession(ctx context.Context, arg CreateMemberSessi
 	return err
 }
 
-const deleteGuestAccount = `-- name: DeleteGuestAccount :execrows
-DELETE FROM identity.accounts
-WHERE id = $1
-  AND kind = 'GUEST'
-`
-
-// 合併完成後刪除訪客帳號，角色與 session 會隨外鍵連帶清除。
-func (q *Queries) DeleteGuestAccount(ctx context.Context, id uuid.UUID) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteGuestAccount, id)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const findActiveSessionByID = `-- name: FindActiveSessionByID :one
 SELECT s.id, c.id AS current_character_id
 FROM identity.sessions AS s
@@ -155,7 +140,7 @@ WHERE c.code = $1
 `
 
 // 用途：快速登入的查詢與寫入：代碼狀態查詢、會員註冊、訪客原地升級、登入與切換帳號、
-// 訪客帳號刪除、封禁檢查。
+// 舊身分失效與封禁檢查。
 // 依已正規化的角色代碼查詢帳號是否已設定 PIN；不過濾軟刪除角色，避免洩漏角色狀態。
 func (q *Queries) FindQuickLoginStatus(ctx context.Context, code *string) (bool, error) {
 	row := q.db.QueryRow(ctx, findQuickLoginStatus, code)
@@ -185,14 +170,14 @@ func (q *Queries) FindQuickLoginTarget(ctx context.Context, code *string) (FindQ
 	return i, err
 }
 
-const getCharacterByCodeForUpdate = `-- name: GetCharacterByCodeForUpdate :one
+const getCharacterByCodeForLogin = `-- name: GetCharacterByCodeForLogin :one
 SELECT id, account_id, code, name, job_class_id, level, is_primary, deleted_at
 FROM identity.characters
 WHERE code = $1
-FOR UPDATE
+FOR SHARE
 `
 
-type GetCharacterByCodeForUpdateRow struct {
+type GetCharacterByCodeForLoginRow struct {
 	ID         uuid.UUID
 	AccountID  uuid.UUID
 	Code       *string
@@ -203,10 +188,10 @@ type GetCharacterByCodeForUpdateRow struct {
 	DeletedAt  *time.Time
 }
 
-// 上鎖並重讀指定角色代碼的完整資料。
-func (q *Queries) GetCharacterByCodeForUpdate(ctx context.Context, code *string) (GetCharacterByCodeForUpdateRow, error) {
-	row := q.db.QueryRow(ctx, getCharacterByCodeForUpdate, code)
-	var i GetCharacterByCodeForUpdateRow
+// 會員角色只需穩定到交易結束，不阻擋隊伍通知對角色的外鍵檢查。
+func (q *Queries) GetCharacterByCodeForLogin(ctx context.Context, code *string) (GetCharacterByCodeForLoginRow, error) {
+	row := q.db.QueryRow(ctx, getCharacterByCodeForLogin, code)
+	var i GetCharacterByCodeForLoginRow
 	err := row.Scan(
 		&i.ID,
 		&i.AccountID,
@@ -275,40 +260,6 @@ func (q *Queries) HasActiveBanForAccount(ctx context.Context, arg HasActiveBanFo
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
-}
-
-const listActiveSessionIDsByAccount = `-- name: ListActiveSessionIDsByAccount :many
-SELECT id
-FROM identity.sessions
-WHERE account_id = $1
-  AND revoked_at IS NULL
-  AND expires_at > $2
-`
-
-type ListActiveSessionIDsByAccountParams struct {
-	AccountID uuid.UUID
-	Now       time.Time
-}
-
-// 合併刪除訪客帳號前先收集有效 session，以便 commit 後廣播撤銷。
-func (q *Queries) ListActiveSessionIDsByAccount(ctx context.Context, arg ListActiveSessionIDsByAccountParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, listActiveSessionIDsByAccount, arg.AccountID, arg.Now)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []uuid.UUID{}
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const lockAccountsForUpdate = `-- name: LockAccountsForUpdate :many
@@ -414,7 +365,7 @@ type RevokeAllAccountSessionsParams struct {
 	AccountID uuid.UUID
 }
 
-// 命中封禁時撤銷帳號的全部未撤銷 session 並回傳其 ID 以廣播失效。
+// 訪客身分結束或命中封禁時撤銷帳號的全部未撤銷 session 並回傳其 ID 以廣播失效。
 func (q *Queries) RevokeAllAccountSessions(ctx context.Context, arg RevokeAllAccountSessionsParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, revokeAllAccountSessions, arg.RevokedAt, arg.AccountID)
 	if err != nil {

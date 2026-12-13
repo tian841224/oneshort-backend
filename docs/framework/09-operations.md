@@ -51,7 +51,7 @@
 | 常數 | 值 | 定義位置 |
 |---|---|---|
 | 訪客／會員 session 視窗、會員絕對上限、延展節流 | 24 小時／30 天、90 天、10 分鐘 | `internal/identity` |
-| 訪客清除等待期 | 隊伍關閉後 72 小時 | `internal/identity` |
+| 訪客清除等待期 | 已無隊伍資格、參與的隊伍都關閉超過 72 小時，且沒有未滿 24 小時的大廳或隊伍訊息 | `internal/identity`、`internal/messaging` |
 | 隊伍閒置提醒、最後提醒、關閉 | 1 小時、再 55 分鐘、再 5 分鐘 | `internal/party` |
 | 聊天保留 | 隊伍／大廳 24 小時、公會 30 天、各 100 則 | `internal/messaging` |
 | 通知保留 | 建立後 7 天 | `internal/messaging` |

@@ -162,7 +162,7 @@ func (m *Module) announcePartyChange(ctx context.Context, tx db.Tx, party locked
 	if !changed && status == domain.StatusHidden {
 		return nil
 	}
-	return m.publishListChanged(ctx, tx, party.Policy, id, rev)
+	return publishListChanged(ctx, tx, m.outbox, party.Policy, id, rev)
 }
 
 // 進入大範圍鎖定前先用無鎖查詢擋下非管理者，避免任何登入者拖住他人的隊伍與角色鎖；

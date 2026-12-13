@@ -96,7 +96,7 @@ oneshort-backend/
 | `oneshort worker` | outbox 派送 + 排程（leader 選舉） |
 | `oneshort all` | 以上兩者，同一程序 |
 | `oneshort migrate up\|down\|status` | goose migration |
-| `oneshort seed` | 示範資料（`APP_ENV=local`，或 Demo 環境 `APP_ENV=demo` 才允許，見 [09 §1](09-operations.md#1-設定internalplatformconfig)；冪等，可重複執行） |
+| `oneshort seed` | 限 [`APP_ENV=local` 或 `demo`](09-operations.md#1-設定internalplatformconfig)。同一交易寫入示範帳號、角色、快速房與隔日預約團。重跑只補缺少或已關團的範例，保留仍開著的隊伍與玩家操作 |
 | `oneshort seed-catalog` | 參照資料 upsert（部署流程的一部分，冪等） |
 
 ## 3. 命名規則
@@ -115,7 +115,7 @@ oneshort-backend/
 | 公開 view | `<名稱>_v` | `identity.character_profiles_v` |
 | 列舉值 | 全大寫 snake（DB、API、Go 常數一致） | `RECRUITING`、`LEADER_EXPIRED` |
 | 錯誤碼 | `<範圍>_<原因>` 全大寫；範圍 = 模組名（`IDENTITY`、`PARTY`、`GUILD`…）或平台範圍（`ACCESS`、`REQUEST`、`IDEMPOTENCY`、`SYSTEM`） | `PARTY_ACTIVITY_CONFLICT`、`ACCESS_MEMBER_REQUIRED` |
-| 回應中的結果列舉（非錯誤） | 全大寫 snake，在契約中有獨立 enum 名稱 | `GuestMergeReason.ACTIVITY_CONFLICT` |
+| 回應中的結果列舉（非錯誤） | 全大寫 snake，在契約中有獨立 enum 名稱 | `QuickLoginStatus.REQUIRES_PIN` |
 | 事件類型 | `<聚合>.<過去式動作>` snake_case | `party.member_joined` |
 | 房間 | `<種類>:<id>` | `party:0193…` |
 | JSON 欄位 | snake_case | `scheduled_at` |

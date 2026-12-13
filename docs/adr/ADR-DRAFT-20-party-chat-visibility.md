@@ -1,6 +1,7 @@
 # ADR-DRAFT-20　依連續在隊期間限制隊聊歷史與即時訊息
 
-- 狀態　草稿
+- 狀態　草稿。第 2 點的訪客角色接收規則、第 5 點的訪客資料搬移及其升鎖流程已取代（by [ADR-DRAFT-23](ADR-DRAFT-23-guest-lifecycle.md)）
+- 訪客登入與通知的原測試已隨舊行為移除，現行測試見 [ADR-DRAFT-23 驗證方式](ADR-DRAFT-23-guest-lifecycle.md#驗證方式)。
 - 日期　2026-12-13
 - 範圍　identity、party、messaging、platform/realtime
 

@@ -37,11 +37,11 @@ SELECT id, account_id
 FROM identity.sessions
 WHERE token_hash = sqlc.arg(token_hash);
 
--- name: GetAccountKindForUpdate :one
+-- name: GetAccountKindForLogout :one
 SELECT kind
 FROM identity.accounts
 WHERE id = sqlc.arg(id)
-FOR UPDATE;
+FOR NO KEY UPDATE;
 
 -- name: GetChatAccountForNoKeyUpdate :one
 -- 發言等候成員鎖時，入隊通知的外鍵檢查仍須能取得收件帳號的 KEY SHARE。
@@ -58,7 +58,7 @@ WHERE id = sqlc.arg(id)
   AND revoked_at IS NULL;
 
 -- name: ExpireGuestAccount :exec
--- 訪客登出後立即過期；已過期的不重寫時間。
+-- 結束訪客身分時立即過期；已過期的不重寫時間。
 UPDATE identity.accounts
 SET guest_expired_at = sqlc.arg(expired_at)
 WHERE id = sqlc.arg(id)

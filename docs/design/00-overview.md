@@ -38,7 +38,7 @@ OneShort 是遊戲組隊平台。本 repo 提供模組化單體後端，使用 G
 | D1 | 所有隊伍（含即時、快速、訪客參與）資料統一存 PostgreSQL | [ADR-01](../adr/ADR-DRAFT-01-postgresql-single-source-of-truth.md)、[03-party](03-party.md) |
 | D2 | 訪客 = 拋棄式訪客帳號（`kind=GUEST`），操作時才建立 | [ADR-02](../adr/ADR-DRAFT-02-disposable-guest-accounts.md)、[02-identity](02-identity-and-session.md) |
 | D3 | 訪客 session 滑動 24 小時；HTTP 與 WebSocket 心跳都算活動 | [ADR-03](../adr/ADR-DRAFT-03-sliding-server-side-sessions.md) |
-| D4 | 訪客過期自動移出進行中隊伍；過期訪客是隊長時關閉隊伍 | [ADR-02](../adr/ADR-DRAFT-02-disposable-guest-accounts.md) |
+| D4 | 訪客登出、到期或登入既有會員時離隊，取消所有訪客申請。隊長交給席位最前的其他玩家，無人接任才關團 | [ADR-23](../adr/ADR-DRAFT-23-guest-lifecycle.md) |
 | D5 | 訪客升級成會員時，訪客角色直接成為主角色 | [ADR-02](../adr/ADR-DRAFT-02-disposable-guest-accounts.md) |
 | D6 | 會員 session 滑動 30 天、絕對上限 90 天；不透明 token、伺服器端儲存 | [ADR-03](../adr/ADR-DRAFT-03-sliding-server-side-sessions.md) |
 | D7 | 模組化單體，單一 binary 兩種角色（`api`／`worker`） | [ADR-04](../adr/ADR-DRAFT-04-modular-monolith-single-binary.md) |
@@ -47,9 +47,9 @@ OneShort 是遊戲組隊平台。本 repo 提供模組化單體後端，使用 G
 | D10 | 不複製角色資料；純文字原樣儲存、輸出時由前端跳脫 | [ADR-07](../adr/ADR-DRAFT-07-read-time-join-and-raw-text.md) |
 | D11 | 聊天只以 WebSocket 發送（不做 HTTP 備援）；聊天事件 commit 後直接發布（聊天快速通道，不經 outbox）；歷史以 HTTP 讀取 | [ADR-05](../adr/ADR-DRAFT-05-simplified-realtime-pipeline.md)、[05 §4](05-realtime-notification-chat.md#4-聊天) |
 | D12 | 通知（會員與訪客）全部存 PostgreSQL，與業務變更同一交易寫入；每則通知建立後保留 7 天 | [ADR-05](../adr/ADR-DRAFT-05-simplified-realtime-pipeline.md)、[05 §3](05-realtime-notification-chat.md#3-通知) |
-| D13 | 訪客登入既有帳號時合併：目標帳號沒有角色 → 收養訪客角色為主角色；目標角色已在另一個進行中的排他隊伍 → 把訪客移出那隊並在 `guest_merge` 回報 | [ADR-02](../adr/ADR-DRAFT-02-disposable-guest-accounts.md)、[02 §5.3](02-identity-and-session.md#53-訪客登入既有帳號合併) |
+| D13 | 訪客註冊新會員時原地升級，登入既有會員時只保留會員自己的資料。登入回應以 `guest_ended` 提示一次 | [02 §5.3](02-identity-and-session.md#53-訪客登入既有帳號)、[08 C84–C86](08-confirmed-decisions.md#1-已確認決策) |
 | D14 | 公會聊天保留 HTML（白名單清洗，欄位 `body_html`）；隊伍與大廳聊天是純文字 | [ADR-07](../adr/ADR-DRAFT-07-read-time-join-and-raw-text.md)、[05 §4](05-realtime-notification-chat.md#4-聊天) |
-| D15 | 訪客合併時訪客是隊長：同隊重複 → 目標角色接任；活動衝突 → 交給席位最前的其他成員，沒人才關隊。已登入會員再登入 = 切換帳號；代碼登入的目前角色 = 代碼的角色，主角色不變。不做 Discord 以角色代碼自動綁定 | [02 §4.2–§5.3](02-identity-and-session.md#42-快速登入post-apiv3authquick-login角色代碼--pin) |
+| D15 | 已登入會員再登入 = 切換帳號；代碼登入的目前角色 = 代碼的角色，主角色不變。不做 Discord 以角色代碼自動綁定 | [02 §4.2–§5.3](02-identity-and-session.md#42-快速登入post-apiv3authquick-login角色代碼--pin) |
 | D16 | 通知偏好生效（對照表）；公會聊天以可見文字計 10000 字；資格消失時依範圍撤銷房間訂閱；隊伍聊天另開 `party:{id}:chat` 只給成員，狀態房開放給 visitor，不做聊天鏡射 | [05 §2.2–§4](05-realtime-notification-chat.md#3-通知) |
 | D17 | 隊伍：聊天也算閒置活動（掃描時讀聊天時間，不加寫入）；移除 `recruit_until`，`active_until` 只做列表篩選；只有即時隊伍（一般與快速）互相排他，預約隊伍不受限；整包編輯不能加入新的人；快速隊伍同一帳號被踢 3 次後不能再進 | [03 §1.1、§3、§4](03-party.md#3-聚合與狀態機) |
 | D18 | 被踢 3 次上限適用所有隊伍；離會從所有未關閉的公會隊伍移出；配對生成隊伍滿員即 ACTIVE；帳號合併時公會會員資格搬到目標帳號；在線人數每 10 秒推播；不提供 OCR；地圖錯字已修正；匿名 WebSocket 同 IP 50 條 | [08 C38–C44](08-confirmed-decisions.md#1-已確認決策) |

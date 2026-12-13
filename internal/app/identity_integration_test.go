@@ -375,13 +375,13 @@ func TestQuickLoginAPI_StatusAndFullLifecycle(t *testing.T) {
 			JobClassID int16  `json:"job_class_id"`
 			Level      int16  `json:"level"`
 		} `json:"character"`
-		GuestMerge any `json:"guest_merge"`
+		GuestEnded any `json:"guest_ended"`
 	}
 	upg.decode(t, &loginBody)
 	require.Equal(t, "MEMBER", loginBody.Account.Kind)
 	require.Equal(t, "HERO1", loginBody.Character.Code)
 	require.Equal(t, "小勇", loginBody.Character.Name)
-	require.Nil(t, loginBody.GuestMerge)
+	require.Nil(t, loginBody.GuestEnded)
 
 	// 舊訪客 token 立即失效
 	oldMe, _ := s.send(t, http.MethodGet, "/me", randomIP(), guestToken, "")
@@ -400,28 +400,17 @@ func TestQuickLoginAPI_StatusAndFullLifecycle(t *testing.T) {
 	st2.decode(t, &stBody)
 	require.Equal(t, "REQUIRES_PIN", stBody["status"])
 
-	// 登出後以新訪客登入既有帳號，確認合併結果與舊訪客 token 失效
+	// 登出後以新訪客登入既有帳號，確認訪客結束提示與舊訪客 token 失效
 	outResp, _ := s.send(t, http.MethodPost, "/auth/logout", randomIP(), memberToken, "")
 	require.Equal(t, http.StatusNoContent, outResp.status)
 
 	guestToken2 := s.guest(t)
-	merged, mergedCookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guestToken2,
+	switched, switchedCookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guestToken2,
 		`{"code":"HERO1","pin":"1234"}`)
-	require.Equal(t, http.StatusOK, merged.status, string(merged.body))
-	require.Equal(t, "changed", merged.header.Get("X-Oneshort-Session"))
-	require.Len(t, mergedCookies, 1)
-	var mergeBody struct {
-		GuestMerge *struct {
-			Claimed  []any `json:"claimed"`
-			Skipped  []any `json:"skipped"`
-			Warnings []any `json:"warnings"`
-		} `json:"guest_merge"`
-	}
-	merged.decode(t, &mergeBody)
-	require.NotNil(t, mergeBody.GuestMerge)
-	require.Empty(t, mergeBody.GuestMerge.Claimed)
-	require.Empty(t, mergeBody.GuestMerge.Skipped)
-	require.Empty(t, mergeBody.GuestMerge.Warnings)
+	require.Equal(t, http.StatusOK, switched.status, string(switched.body))
+	require.Equal(t, "changed", switched.header.Get("X-Oneshort-Session"))
+	require.Len(t, switchedCookies, 1)
+	requireGuestExit(t, switched, false, 0)
 
 	oldGuest2, _ := s.send(t, http.MethodGet, "/me", randomIP(), guestToken2, "")
 	require.Equal(t, http.StatusUnauthorized, oldGuest2.status)
@@ -788,12 +777,12 @@ func TestDiscordAPI_AuthorizeCallbackAndRateLimit(t *testing.T) {
 			Kind string `json:"kind"`
 		} `json:"account"`
 		Character  any `json:"character"`
-		GuestMerge any `json:"guest_merge"`
+		GuestEnded any `json:"guest_ended"`
 	}
 	cbResp.decode(t, &cbBody)
 	require.Equal(t, "MEMBER", cbBody.Account.Kind)
 	require.Nil(t, cbBody.Character)
-	require.Nil(t, cbBody.GuestMerge)
+	require.Nil(t, cbBody.GuestEnded)
 
 	// 重放同一個 state 與 cookie 必須拒絕
 	replayResp, _ := s.sendWithCookies(t, http.MethodGet,

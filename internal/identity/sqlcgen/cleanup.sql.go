@@ -17,6 +17,7 @@ DELETE FROM identity.accounts AS a
 WHERE a.id = $1
   AND a.kind = 'GUEST'
   AND a.guest_expired_at IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM party.guest_activity_v AS g WHERE g.account_id = a.id)
   AND NOT EXISTS (
       SELECT 1 FROM identity.characters AS c
       JOIN party.character_participation_v AS p ON p.character_id = c.id
@@ -128,7 +129,9 @@ const listGuestExpiryCandidates = `-- name: ListGuestExpiryCandidates :many
 SELECT a.id
 FROM identity.accounts AS a
 WHERE a.kind = 'GUEST'
-  AND a.guest_expired_at IS NULL
+  AND (a.guest_expired_at IS NULL OR EXISTS (
+      SELECT 1 FROM party.guest_activity_v AS g WHERE g.account_id = a.id
+  ))
   AND a.id > $1
   AND NOT EXISTS (
       SELECT 1
@@ -149,7 +152,7 @@ type ListGuestExpiryCandidatesParams struct {
 
 // 用途：identity 排程清理的 SQL 查詢與批次刪除，包含訪客過期掃描、訪客清除、過期與撤銷 session 清除，
 // 以及過期帳號合併憑證清除。時間一律由程式以注入的 clock 傳入。
-// 依主鍵游標分批查出尚未標記過期、且沒有任何有效 session 的訪客帳號。
+// 無有效 session 才能過期。已標記過期但隊伍資格尚未清除的訪客也要處理。
 func (q *Queries) ListGuestExpiryCandidates(ctx context.Context, arg ListGuestExpiryCandidatesParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listGuestExpiryCandidates, arg.AfterID, arg.Now, arg.BatchLimit)
 	if err != nil {
@@ -175,6 +178,7 @@ SELECT a.id
 FROM identity.accounts AS a
 WHERE a.kind = 'GUEST'
   AND a.guest_expired_at IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM party.guest_activity_v AS g WHERE g.account_id = a.id)
   AND a.id > $1
   AND NOT EXISTS (
       SELECT 1 FROM identity.characters AS c
@@ -248,15 +252,17 @@ func (q *Queries) ListUnrevokedSessionsByAccountForUpdate(ctx context.Context, a
 }
 
 const lockGuestForExpiry = `-- name: LockGuestForExpiry :one
-SELECT id
-FROM identity.accounts
-WHERE id = $1
-  AND kind = 'GUEST'
-  AND guest_expired_at IS NULL
-FOR UPDATE SKIP LOCKED
+SELECT a.id
+FROM identity.accounts AS a
+WHERE a.id = $1
+  AND a.kind = 'GUEST'
+  AND (a.guest_expired_at IS NULL OR EXISTS (
+      SELECT 1 FROM party.guest_activity_v AS g WHERE g.account_id = a.id
+  ))
+FOR NO KEY UPDATE OF a SKIP LOCKED
 `
 
-// 以 FOR UPDATE SKIP LOCKED 鎖定尚未標記過期的訪客帳號，避免與其他交易互相阻塞。
+// 允許持有隊伍鎖的交易完成通知外鍵檢查。
 func (q *Queries) LockGuestForExpiry(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, lockGuestForExpiry, id)
 	var id_2 uuid.UUID

@@ -31,13 +31,13 @@ func (m *Module) CloseParty(ctx context.Context, p principal.Principal, id uuid.
 		if err := party.authorizeManagement(ctx, q, fresh.AccountID); err != nil {
 			return err
 		}
-		_, err = m.closeLockedParty(ctx, tx, party, domain.CloseByLeader)
+		_, err = m.closeLockedParty(ctx, tx, party, domain.CloseByLeader, uuid.Nil)
 		return err
 	})
 }
 
-// closeLockedParty 沿用呼叫端已鎖定隊伍的交易，回傳關團版本。
-func (m *Module) closeLockedParty(ctx context.Context, tx db.Tx, party lockedParty, reason domain.CloseReason) (int64, error) {
+// closeLockedParty 沿用呼叫端已鎖定隊伍的交易，回傳關團版本。endedGuestID 指定本次結束身分的訪客。
+func (m *Module) closeLockedParty(ctx context.Context, tx db.Tx, party lockedParty, reason domain.CloseReason, endedGuestID uuid.UUID) (int64, error) {
 	q := sqlcgen.New(tx)
 	id := party.ID
 	rev, err := q.CloseParty(ctx, sqlcgen.ClosePartyParams{PartyID: id, Reason: string(reason), Now: m.clock.Now()})
@@ -66,13 +66,13 @@ func (m *Module) closeLockedParty(ctx context.Context, tx db.Tx, party lockedPar
 	if err != nil {
 		return 0, err
 	}
-	if err := m.announceClosure(ctx, tx, party, reason, rev, members, cancelled); err != nil {
+	if err := m.announceClosure(ctx, tx, party, reason, rev, endedGuestID, members, cancelled); err != nil {
 		return 0, err
 	}
 	return rev, nil
 }
 
-func (m *Module) announceClosure(ctx context.Context, tx db.Tx, party lockedParty, reason domain.CloseReason, rev int64,
+func (m *Module) announceClosure(ctx context.Context, tx db.Tx, party lockedParty, reason domain.CloseReason, rev int64, endedGuestID uuid.UUID,
 	members []sqlcgen.EndMembershipsForClosureRow, cancelled []sqlcgen.CancelPendingForClosureRow,
 ) error {
 	id := party.ID
@@ -96,7 +96,7 @@ func (m *Module) announceClosure(ctx context.Context, tx db.Tx, party lockedPart
 		evs = append(evs, realtime.RevokeSubscriptions(member.AccountID, realtime.SubscriptionRevoked{
 			Rooms: []string{room, realtime.PartyChatRoom(id)},
 		}))
-		if party.Policy.NotifyOnClose(reason, member.Role == "LEADER") {
+		if member.AccountID != endedGuestID && party.Policy.NotifyOnClose(reason, member.Role == "LEADER") {
 			notes = append(notes, messaging.Notification{
 				AccountID: member.AccountID, Type: messaging.NotifyPartyClosed, ActorCharacterID: actor,
 				Data: map[string]any{"party_id": id, "close_reason": reason},
@@ -112,5 +112,5 @@ func (m *Module) announceClosure(ctx context.Context, tx db.Tx, party lockedPart
 	if party.Status == string(domain.StatusHidden) {
 		return nil
 	}
-	return m.publishListChanged(ctx, tx, party.Policy, id, rev)
+	return publishListChanged(ctx, tx, m.outbox, party.Policy, id, rev)
 }

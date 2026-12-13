@@ -14,7 +14,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/tian841224/oneshort-backend/internal/identity/sqlcgen"
-	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/crypto"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
@@ -100,17 +99,18 @@ func (m *Module) CreateDevSession(ctx context.Context, p principal.Principal, in
 
 		if db.IsNoRows(err) {
 			if p.HasSession() {
-				callerAcc, _, stale, err := m.lockAccountAndVerifySession(ctx, q, p)
+				accounts, err := lockAccountsNoKeyUpdate(ctx, q, []uuid.UUID{p.AccountID})
+				if err != nil {
+					return err
+				}
+				callerAcc, _, stale, err := m.verifyLockedCaller(ctx, q, p, accounts)
 				if err != nil {
 					staleCallerSession = stale
 					return err
 				}
-				didRevoke, err := revokeCallerSession(ctx, q, p.SessionID, callerAcc.ID, principal.Kind(callerAcc.Kind), now)
+				_, revokedSessions, err = m.endCaller(ctx, tx, p.SessionID, callerAcc.ID, principal.Kind(callerAcc.Kind), m.clock.Now())
 				if err != nil {
 					return err
-				}
-				if didRevoke {
-					revokedSessions = append(revokedSessions, p.SessionID)
 				}
 			}
 
@@ -150,7 +150,7 @@ func (m *Module) CreateDevSession(ctx context.Context, p principal.Principal, in
 		if p.HasSession() && p.AccountID != existing.AccountID {
 			lockIDs = append(lockIDs, p.AccountID)
 		}
-		accounts, err := lockAccountsMap(ctx, q, lockIDs...)
+		accounts, err := lockAccountsNoKeyUpdate(ctx, q, lockIDs)
 		if err != nil {
 			return err
 		}
@@ -160,7 +160,7 @@ func (m *Module) CreateDevSession(ctx context.Context, p principal.Principal, in
 		}
 		targetAccountLogID = targetAcc.ID
 
-		targetChar, err := q.GetCharacterByCodeForUpdate(ctx, &code)
+		targetChar, err := q.GetCharacterByCodeForLogin(ctx, &code)
 		if db.IsNoRows(err) {
 			return ErrCharacterNotFound
 		}
@@ -173,16 +173,10 @@ func (m *Module) CreateDevSession(ctx context.Context, p principal.Principal, in
 
 		var callerKind principal.Kind
 		if p.HasSession() {
-			callerAcc, callerOK := accounts[p.AccountID]
-			_, sessErr := q.FindActiveSessionByID(ctx, sqlcgen.FindActiveSessionByIDParams{
-				ID: p.SessionID, AccountID: p.AccountID, Now: now,
-			})
-			if !callerOK || db.IsNoRows(sessErr) {
-				staleCallerSession = p.SessionID
-				return apperr.ErrSessionRequired
-			}
-			if sessErr != nil {
-				return fmt.Errorf("identity.CreateDevSession: 檢查呼叫端 session 失敗: %w", sessErr)
+			callerAcc, _, stale, err := m.verifyLockedCaller(ctx, q, p, accounts)
+			if err != nil {
+				staleCallerSession = stale
+				return err
 			}
 			callerKind = principal.Kind(callerAcc.Kind)
 		}
@@ -224,12 +218,9 @@ func (m *Module) CreateDevSession(ctx context.Context, p principal.Principal, in
 		}
 
 		if p.HasSession() {
-			didRevoke, err := revokeCallerSession(ctx, q, p.SessionID, p.AccountID, callerKind, now)
+			_, revokedSessions, err = m.endCaller(ctx, tx, p.SessionID, p.AccountID, callerKind, m.clock.Now())
 			if err != nil {
 				return err
-			}
-			if didRevoke {
-				revokedSessions = append(revokedSessions, p.SessionID)
 			}
 		}
 
@@ -269,27 +260,4 @@ func (m *Module) CreateDevSession(ctx context.Context, p principal.Principal, in
 		return DevSessionResult{}, bizErr
 	}
 	return out, nil
-}
-
-func revokeCallerSession(
-	ctx context.Context,
-	q *sqlcgen.Queries,
-	sessionID, accountID uuid.UUID,
-	kind principal.Kind,
-	now time.Time,
-) (bool, error) {
-	revoked, err := q.RevokeSession(ctx, sqlcgen.RevokeSessionParams{
-		ID: sessionID, AccountID: accountID, RevokedAt: &now,
-	})
-	if err != nil {
-		return false, fmt.Errorf("identity.CreateDevSession: 撤銷呼叫端 session 失敗: %w", err)
-	}
-	if kind == principal.KindGuest {
-		if err := q.ExpireGuestAccount(ctx, sqlcgen.ExpireGuestAccountParams{
-			ID: accountID, ExpiredAt: &now,
-		}); err != nil {
-			return false, fmt.Errorf("identity.CreateDevSession: 標記原訪客過期失敗: %w", err)
-		}
-	}
-	return revoked > 0, nil
 }

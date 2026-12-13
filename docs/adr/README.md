@@ -14,7 +14,7 @@
 | 草稿 | 標題 | 範圍 |
 |---|---|---|
 | [ADR-DRAFT-01](ADR-DRAFT-01-postgresql-single-source-of-truth.md) | 所有隊伍資料統一由 PostgreSQL 管理 | party、guide、messaging |
-| [ADR-DRAFT-02](ADR-DRAFT-02-disposable-guest-accounts.md) | 訪客改為拋棄式訪客帳號 | identity、party |
+| [ADR-DRAFT-02](ADR-DRAFT-02-disposable-guest-accounts.md) | 訪客改為拋棄式訪客帳號（訪客生命週期部分由 ADR-DRAFT-23 取代） | identity、party |
 | [ADR-DRAFT-03](ADR-DRAFT-03-sliding-server-side-sessions.md) | 伺服器端不透明 session 與滑動到期 | identity、platform |
 | [ADR-DRAFT-04](ADR-DRAFT-04-modular-monolith-single-binary.md) | 模組化單體、單一 binary、每模組一個 schema（決策第 2 點已被 ADR-DRAFT-14 取代） | 全系統 |
 | [ADR-DRAFT-05](ADR-DRAFT-05-simplified-realtime-pipeline.md) | 簡化即時管線：outbox → Redis Pub/Sub，通知同步寫入 | platform、messaging |
@@ -31,10 +31,11 @@
 | [ADR-DRAFT-16](ADR-DRAFT-16-global-chat-client-id.md) | 聊天去重鍵獨立於發送角色，通知偏好限會員 | messaging、identity |
 | [ADR-DRAFT-17](ADR-DRAFT-17-ci-claude-pr-review.md) | CI 直接呼叫 Claude API 做 PR 一般審查（部分取代 ADR-DRAFT-11，實作由 ADR-DRAFT-22 取代） | CI |
 | [ADR-DRAFT-18](ADR-DRAFT-18-ci-auto-fix-and-merge.md) | CI 自動修正審查發現並自動合併（實作由 ADR-DRAFT-22 取代） | CI |
-| [ADR-DRAFT-19](ADR-DRAFT-19-account-party-exclusivity.md) | 同帳號的角色只能在同一支即時隊伍佔位 | party、identity |
-| [ADR-DRAFT-20](ADR-DRAFT-20-party-chat-visibility.md) | 依連續在隊期間限制隊聊歷史與即時訊息 | party、messaging、realtime |
-| [ADR-DRAFT-21](ADR-DRAFT-21-session-lock-and-party-notifications.md) | 讓隊伍操作等鎖時仍能寫入收件帳號的通知 | identity、party、messaging |
+| [ADR-DRAFT-19](ADR-DRAFT-19-account-party-exclusivity.md) | 同帳號的角色只能在同一支即時隊伍佔位（訪客生命週期部分由 ADR-DRAFT-23 取代） | party、identity |
+| [ADR-DRAFT-20](ADR-DRAFT-20-party-chat-visibility.md) | 依連續在隊期間限制隊聊歷史與即時訊息（訪客生命週期部分由 ADR-DRAFT-23 取代） | party、messaging、realtime |
+| [ADR-DRAFT-21](ADR-DRAFT-21-session-lock-and-party-notifications.md) | 讓隊伍操作等鎖時仍能寫入收件帳號的通知（訪客生命週期部分由 ADR-DRAFT-23 取代） | identity、party、messaging |
 | [ADR-DRAFT-22](ADR-DRAFT-22-shared-ai-pr-workflow.md) | 以固定版本的共用流程執行 AI PR 自動化 | CI |
+| [ADR-DRAFT-23](ADR-DRAFT-23-guest-lifecycle.md) | 分開處理訪客註冊與訪客身分結束 | identity、party、messaging、app |
 
 ## 新增 ADR 的時機
 

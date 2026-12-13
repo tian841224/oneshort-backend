@@ -1,6 +1,6 @@
 # Roadmap — 開發順序
 
-**目前狀態（2026-12-14）**　Phase 0 除 0.9 Demo 的剩餘驗證外都已完成。Phase 1 與 Phase 2 已全部完成。Phase 3 已完成 3.1–3.8，涵蓋隊伍建立與查詢、申請與審核、成員與席位管理、編輯房間與隊伍、快速隊伍看房、狀態訂閱、同帳號即時隊伍限制、隊伍聊天、參與歷史、我的申請、最近活動、隊伍解散與閒置生命週期。下一步是 3.9 帳號生命週期鉤子與示範隊伍。
+**目前狀態（2026-12-14）**　Phase 0 除 0.9 Demo 的剩餘驗證外都已完成。Phase 1 至 Phase 3 已完成，涵蓋隊伍建立與查詢、申請與審核、成員與席位管理、編輯房間與隊伍、快速隊伍看房、狀態訂閱、同帳號即時隊伍限制、隊伍聊天、參與歷史、我的申請、最近活動、隊伍解散與閒置生命週期、訪客離隊與交接、示範隊伍。下一步是 4.1 攻略資料表、HTML 清洗與模板驗證。
 
 ## 使用規則
 
@@ -49,7 +49,7 @@
 | 後端完成 | 前端接上 |
 |---|---|
 | Phase 0 | 自訂網域與 `credentials: 'include'`（型別匯出工具於開始串接前端時建立） |
-| Phase 1 | 訪客 session（需要身分時才建立）、快速登入、Discord、`guest_merge` 顯示、401 導向登入、`X-Oneshort-Session` 重建連線 |
+| Phase 1 | 訪客 session（需要身分時才建立）、快速登入、Discord、`guest_ended` 一次性提示、401 導向登入、`X-Oneshort-Session` 重建連線 |
 | Phase 2 | 新 WebSocket 協定（`{id, room, type, data, ts}`、`ref`／ack）、重連與 `system.resync`、`chat.send` 與 `client_msg_id` 重送、通知列表 |
 | Phase 3 | 隊伍（單一組端點）、`party:{id}:chat` 持續訂閱、移除 HTML 反跳脫（C10）、錯誤碼 |
 | Phase 4–6 | 攻略、公會與配對、管理後台 |
@@ -68,7 +68,7 @@
 - [x] 1.5 快速登入：註冊、登入、原地升級、PIN 三層節流（design/02 §4.2，C48）、封禁查詢檢查；`GET /auth/quick-login/status`
 - [x] 1.6 角色：`/me/characters` 系列、`PATCH /me/session`、`PUT /me/pin`（`character.updated` 已於 2.3 補接）
 - [x] 1.7 Discord：authorize／callback（含 state 的 `intent=login|link`）、綁定與解除綁定、合併 intent、`POST /me/account-merges`（此時只處理 `identity` 本身資料）
-- [x] 1.8 排程清理：`identity.guest-expiry`、`identity.guest-purge`、`identity.session-purge`（7 天保留期、每日 04:00 遊戲時區）、`identity.auth-cleanup`（清除過期 `merge_intents`），以及最小版 `kernel/gamecalendar`（只含 `Timezone`／`Location`，週期與時段留待 5.4）。只處理 `identity` 本身資料；不先建空的生命週期鉤子註冊機制，待 2.6 與 3.9 有外部掛鉤模組時再建立
+- [x] 1.8 排程清理：`identity.guest-expiry`、`identity.guest-purge`、`identity.session-purge`（7 天保留期、每日 04:00 遊戲時區）、`identity.auth-cleanup`（清除過期 `merge_intents`），以及最小版 `kernel/gamecalendar`（只含 `Timezone`／`Location`，週期與時段留待 5.4）。本項處理身分資料，3.9 接上隊伍與聊天清理
 - [x] 1.9 `POST /dev/sessions`（只在 local 掛載）、`oneshort seed`（示範資料，只在 local 與 Demo 允許，見 framework/09 §1；本階段建 identity 三種身分示範帳號與角色，後續 Phase 3／5／6 增量補上）
 
 **完成標準**：以整合測試走完「建立訪客 → 升級 → 登出 → 登入 → 合併」全流程；撤銷在 30 秒內讓所有實例生效；限流在 Redis 停掉時退回單機。
@@ -87,7 +87,7 @@
 - [x] 2.3 stats 最小版：`PresenceTracker`、`GET /stats/online`、`stats.online-broadcast`（一併建立 `internal/events` 與 `events.All`、定義 `system.online_count`，並為 1.6 的角色更新與軟刪除補接 `character.updated`）
 - [x] 2.4 messaging 通知 + `platform/page`：建立 `platform/page`（keyset 分頁）、通知資料表、`Notify`（套用偏好，依 design/05 §3 的對照表）、`/me/notifications*`、`/me/notification-preferences`、`messaging.notification-retention`（並提前登記 `notification.created` 至 `internal/events`）
 - [x] 2.5 大廳聊天：`chat.send`（WebSocket）、`GET /lobby/messages`、`messaging.chat-retention`
-- [x] 2.6 跨模組連動收尾：建立 `identity.MergeParticipant` 註冊機制並由 `messaging` 實作 `MergeGuest`（訪客合併時搬移通知與 `actor_character_id`，以及大廳聊天 sender）
+- [x] 2.6 身分與訊息跨模組連動。3.9 依 C84–C86 移除訪客合併，保留原發言者，清除訪客前確認訊息期限
 
 **完成標準**：
 - 兩個 WebSocket 客戶端互相收到大廳聊天。
@@ -113,15 +113,15 @@
 - [x] 3.4 直接加入（快速隊伍）、多角色離隊、踢人、席位 CRUD、`PATCH`；申請、審核接受與直接加入的被踢上限由 3.6 提前實作（design/03 §12）
 - [x] 3.5 `PUT` 整隊編輯（換格、交換、手動佔位、離隊清理、兩種 409，design/03 §13）
 - [x] 3.6 快速隊伍 visitor、離隊後回復 visitor 與進房時的被踢上限（design/03 §3.1、§14）
-- [x] 3.6a 同帳號只能在一支即時隊伍佔位，同隊多角色與預約不受限。帳號跨隊的待審申請自動取消。接上會員合併的隊伍阻擋檢查與訪客合併時的跨隊衝突處理，避免搬移角色後跨隊佔用（C71、C72）
+- [x] 3.6a 同帳號只能在一支即時隊伍佔位，同隊多角色與預約不受限。帳號跨隊的待審申請自動取消。接上會員合併的隊伍阻擋檢查（C71）。訪客登入原會員的處理改依 3.9（C84–C86）
 - [x] 3.7 隊伍聊天（`party:{id}:chat`、`GET /parties/{partyId}/messages`）、建立 `messaging.party_chat_activity_v`、`DeletePartyChat`、參與歷史 `GET /me/party-history`、`GET /me/applications`、`GET /activity/recent`
 - [x] 3.8 隊長主動解散（`DELETE /parties/{partyId}`）與生命週期：`party.lifecycle-sweep`（讀 3.7 的 `messaging.party_chat_activity_v` 判斷聊天活動、關團清除 visitor 與聊天）、liveness、隱藏與取消隱藏
-- [ ] 3.9 帳號生命週期鉤子：建立 `identity.GuestLifecycleHook` 註冊機制，實作 `party` 訪客過期移出與剩餘的訪客合併（同隊去重、席位與待審及看房資格搬移、隊長交接，design/02 §5.3）；`oneshort seed` 補示範隊伍
+- [x] 3.9 訪客登出、過期與登入既有會員時，透過 `identity.GuestLifecycleHook` 離隊、交接隊長、取消全部訪客申請及清除看房資格。註冊新會員原地升級，原訪客發言保留至原有期限。`oneshort seed` 只補缺少的示範快速房及預約團（C84–C87）
 
 **完成標準**：
 - design/03 附錄的每個業務規則情境都有對應的整合測試。
 - 排他、名額、版本的並發測試在 `-race` 下全綠。
-- 訪客全流程（建隊 → 被申請 → 審核 → 過期移出）可以跑完。
+- 訪客全流程（建隊 → 被申請 → 審核 → 過期離隊）可以跑完。隊長按席位交接，無人接任才關團。
 
 ---
 
@@ -172,7 +172,7 @@
 **需先確認**：無（Q17、Q22 已確認）。
 **先讀**：[design/08](design/08-confirmed-decisions.md)。
 
-- [ ] 7.1 會員對會員的帳號合併收尾（3.6a 已完成 party 的會員合併阻擋檢查。補齊其餘 `party`、`guild`、`messaging`、`moderation` 的 `MergeBlockers`／`MergeAccounts` 與 `moderation` 的 `MergeGuest`，公會會員資格依 design/04 搬移）
+- [ ] 7.1 會員對會員的帳號合併收尾（3.6a 已完成 party 的會員合併阻擋檢查。補齊其餘 `party`、`guild`、`messaging`、`moderation` 的 `MergeBlockers`／`MergeAccounts`，公會會員資格依 design/04 搬移）
 - [ ] 7.3 監控：依 [framework/11](framework/11-observability.md) 實作監控標籤 `env`（取自 `APP_ENV`）、`postgres_available`、OTLP 追蹤與 log；Grafana Cloud 總覽儀表板、Synthetic Monitoring、Telegram 告警規則
 - [ ] 7.4 前端全面切到 `/api/v3`：確認「前端並行」各項都已完成，移除未使用的 API 呼叫
 - [ ] 7.5 壓力測試（建隊、申請、審核、聊天的峰值 ×2）

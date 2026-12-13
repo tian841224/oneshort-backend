@@ -172,11 +172,11 @@ func TestPartyHistory_ReplacementCountsWholeRoster(t *testing.T) {
 	require.Equal(t, 2, s.partyHistory(t, leader, "").Items[0].MemberCount)
 }
 
-func TestPartyHistory_GuestConflictClosesRoom(t *testing.T) {
+func TestPartyHistory_GuestClosureStaysSeparate(t *testing.T) {
 	s := newIdentityServer(t)
 	member := s.member(t, "HISUSER", 60)
 	raid := s.firstRaidTargetID(t)
-	s.createParty(t, member, createBody(member.characterID, raid), 201)
+	original, _ := s.createParty(t, member, createBody(member.characterID, raid), 201)
 	s.logoutBeforeGuest(t, member)
 	s.clk.Advance(time.Minute)
 	guest := s.guestActor(t)
@@ -187,16 +187,16 @@ func TestPartyHistory_GuestConflictClosesRoom(t *testing.T) {
 	require.NotEmpty(t, cookies)
 	member.token = cookies[0].Value
 	got := s.partyHistory(t, member, "")
-	require.Equal(t, 2, got.Total)
-	require.Len(t, got.Items, 2)
-	require.Equal(t, room.ID, got.Items[0].PartyID)
+	require.Equal(t, 1, got.Total)
+	require.Len(t, got.Items, 1)
+	require.Equal(t, original.ID, got.Items[0].PartyID)
 	require.Equal(t, "LEADER", got.Items[0].Role)
-	require.Equal(t, 2, got.Items[0].MemberCount)
+	require.Equal(t, 1, got.Items[0].MemberCount)
 	var count int
 	var leftRevision, closedRevision int64
 	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT m.member_count_at_leave, m.left_revision, p.revision
 		FROM party.party_members m JOIN party.parties p ON p.id=m.party_id
-		WHERE m.party_id=$1 AND m.character_id=$2 AND p.status='CLOSED'`, room.ID, member.characterID).Scan(&count, &leftRevision, &closedRevision))
+		WHERE m.party_id=$1 AND m.character_id=$2 AND p.status='CLOSED' AND p.close_reason='LEADER_EXPIRED' AND m.leave_reason='PARTY_CLOSED'`, room.ID, guest.characterID).Scan(&count, &leftRevision, &closedRevision))
 	require.Equal(t, 2, count)
 	require.Equal(t, closedRevision, leftRevision)
 }

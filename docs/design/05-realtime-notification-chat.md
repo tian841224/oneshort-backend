@@ -1,9 +1,12 @@
 ---
-description: 即時推播、通知、大廳與隊伍聊天的設計、授權撤銷時序與業務規則；改動 realtime 或 messaging 前先讀
+description: 即時推播、通知、訂閱撤銷、大廳與隊伍聊天及訪客訊息保留規則
 covers:
   - internal/platform/realtime/
   - internal/platform/outbox/
   - internal/messaging/
+  - internal/identity/cleanup.go
+  - internal/identity/guest_lifecycle.go
+  - internal/party/guest_expiry.go
   - internal/app/
   - internal/events/
   - internal/platform/ratelimit/classes.go
@@ -105,11 +108,12 @@ worker（leader）的 outbox 派送者：
 
   | 事件 | 撤銷 |
   |---|---|
-  | 離隊、被踢、隊伍關閉（含合併、過期造成的移出） | 該隊的隊伍房間與聊天房間 |
+  | 帳號最後一個在隊角色離隊、被移出，或隊伍關閉 | 撤銷該帳號的隊伍房間與聊天房間，關團時也撤銷所有看房者的狀態訂閱 |
+  | 訪客身分結束 | 在隊者依離隊規則撤銷訂閱，只有看房資格時只撤銷該訪客的 `party:{id}`。房間未關閉時，其他帳號的訂閱與密碼驗證不受影響 |
   | 快速隊伍隱藏 | 同帳號沒有角色在隊的看房者只撤銷 `party:{id}`。仍可保留進房紀錄，恢復公開後重新訂閱（C81） |
   | 離開公會、被踢出公會、公會解散 | `guild:{id}`、`guild:{id}:officers`，以及該公會中他已無權觀看的公會隊伍房間 |
   | 降職（幹部 → 一般成員） | `guild:{id}:officers`，以及只靠幹部身分才能看的公會隊伍房間 |
-  | session 撤銷、帳號清除 | 由 `session.revoked` 直接關閉連線，不另外送 |
+  | session 撤銷、帳號清除 | `session.revoked` 直接關閉對應連線。若同時結束訪客身分，仍依隊伍資格變動送出 `subscription.revoked` |
 
 ### 2.3 訊息格式
 
@@ -148,7 +152,7 @@ worker（leader）的 outbox 派送者：
 - 表：
   - `messaging.notifications(id, account_id, type, data jsonb, actor_character_id, read_at, created_at)`：`actor_character_id`（可為 NULL，外鍵 `identity.characters(id) ON DELETE SET NULL`）記錄觸發通知的角色；索引 `(account_id, created_at DESC, id DESC)`、未讀部分索引 `(account_id) WHERE read_at IS NULL`、清理索引 `(created_at)`、`actor_character_id` 部分索引 `WHERE actor_character_id IS NOT NULL`。
   - `messaging.notification_preferences(account_id, party_invites, application_status, discord_dm, marketing, updated_at)`：只供會員帳號儲存偏好。沒有資料列時回傳系統預設值（`party_invites: true`、`application_status: true`、`discord_dm: false`、`marketing: false`），GET 查詢不寫入資料庫。
-- 訪客通知偏好由前端存於 cookie 或 localStorage，不呼叫後端偏好 API；訪客合併至會員時保留會員偏好，不搬移瀏覽器偏好。通知本身仍存 PostgreSQL。本次不清除既有訪客偏好列，仍隨帳號清除，不再接受訪客新增或修改。
+- 訪客通知偏好由前端存於 cookie 或 localStorage，不呼叫後端偏好 API。登入既有會員時沿用會員偏好，不匯入訪客的瀏覽器偏好或通知。訪客原有的偏好列隨帳號清除，不再接受訪客新增或修改。
 - `messaging.Notify(ctx, tx, []Notification)`：在呼叫者交易內**先查偏好再寫入**（C9）。全部被偏好過濾時不寫入資料表也不寫 outbox；有留存通知且帶 `ActorCharacterID` 時同交易批次查詢 `identity.character_profiles_v`，寫入後同交易 enqueue `notification.created` 到 `account:{id}`。
 - 讀取與單筆標記已讀時 `LEFT JOIN identity.character_profiles_v`，回傳最新角色顯示資料 `actor: {id, code, name, job_class_id, level} | null`。
 - 本人的通知異動（單筆／全部已讀、單筆／已讀通知刪除）與偏好寫入，均在原交易內透過 `identity.LockSession` 鎖定帳號、重驗 session，再以最新 Principal 執行 policy；撤銷、過期或帳號不符時拒絕，通知資料維持不變。
@@ -164,7 +168,7 @@ worker（leader）的 outbox 派送者：
 
   新增通知類型時必須在 `messaging` 註冊表與這張表登記屬於哪一列。
 - **儲存位置（已確認）**：會員與訪客的通知全部存 PostgreSQL。評估過改放 Redis：寫入只快不到 1 毫秒，但只能在 commit 後寫（會因當機漏通知、需補償機制），且 Redis 會變成不能清空，違反 ADR-DRAFT-01，因此不採用。
-- 訪客的通知隨訪客帳號清除一起刪除。
+- 訪客登出、過期或登入既有會員時，既有通知仍屬於訪客，依通知期限或隨帳號清除。其他玩家收到的通知仍指向原訪客角色，角色清除後 `actor` 為 `null`。註冊新會員時原地升級，保留原帳號的通知。
 - **保留期限（已確認，刻意變更 C30）**：每則通知建立後保留 7 天，不論已讀與否，由 `messaging.notification-retention` 工作每小時分批刪除到期資料。索引 `(created_at)` 支撐刪除。
 - API 行為細節：
   - `GET /me/notifications`：keyset 分頁（`platform/page`，`?limit=&cursor=`，預設 20、上限 100）。
@@ -179,7 +183,7 @@ worker（leader）的 outbox 派送者：
 
 全域識別碼的方案與 migration 相容性見 [ADR-DRAFT-16](../adr/ADR-DRAFT-16-global-chat-client-id.md)。
 
-- 表：`messaging.chat_messages(id bigint identity, channel_type, channel_id, sender_character_id, client_msg_id, body, body_html, created_at)`；`channel_type` = `PARTY`／`GUILD`／`LOBBY`；`UNIQUE(client_msg_id)`（`chat_messages_client_msg_uq`）在訊息留存期間跨角色、跨頻道去重，發送者合併改寫不改變去重鍵；另以 `chat_messages_sender_character_id_idx` 支援角色外鍵清除。
+- 表：`messaging.chat_messages(id bigint identity, channel_type, channel_id, sender_character_id, client_msg_id, body, body_html, created_at)`；`channel_type` = `PARTY`／`GUILD`／`LOBBY`；`UNIQUE(client_msg_id)`（`chat_messages_client_msg_uq`）在訊息留存期間跨角色、跨頻道去重；另以 `chat_messages_sender_character_id_idx` 支援角色外鍵清除。
 - sender 只存角色 ID，外鍵指向 `identity.characters(id) ON DELETE CASCADE`，顯示資料 JOIN `character_profiles_v`。房間歷史索引為 `(channel_type, channel_id, created_at DESC, id DESC)`，清理索引為 `(channel_type, created_at, id)`。大廳的 `channel_id` 為 NULL。
 - **發送**（已確認：只用 WebSocket，不做 HTTP 備援）：
   1. 前端只以 WebSocket `chat.send` 發送，必帶 `client_msg_id`（全域唯一 UUID，每則新訊息由客戶端產生）。WebSocket 斷線期間不能發送：前端應停用輸入框或把待送訊息暫存在本機，重連後用**同一個** `client_msg_id` 與原文重送；切換帳號須清除舊身分待送佇列。
@@ -191,6 +195,7 @@ worker（leader）的 outbox 派送者：
 - 一般與快速隊伍發言（含重送）還須透過 `party.LockChatSender` 確認目前角色仍在隊。切換到未入隊的角色後仍能收訊息，但不能代替隊內的角色發言。發言或訂閱不符資格時回 `ACCESS_FORBIDDEN`。同帳號每秒可發 1 則隊聊，可突發 5 則，與大廳額度分開。只要指向合法隊聊房間，即使識別碼或本文欄位無效，仍使用隊聊額度。合法的純空白訊息不計次。
 - 隊聊歷史在同一份唯讀交易快照中透過 `party.GetChatAfterID` 核對成員資格及入隊起點，非成員或已關團回 404 `PARTY_NOT_FOUND`。同帳號最後一個角色離開前共用起點，再次入隊就重算（C73）。HTTP 與 gateway 均排除編號小於或等於起點的訊息，包含其他實例延遲發布的訊息。
 - 保留：隊伍與大廳最近 100 則、最多 24 小時；公會最近 100 則、最多 30 天。大廳歷史公開讀取。大廳與隊聊皆在可見期間內取最新 100 則，由舊到新回傳 `{items, next_cursor: null}`，不提供游標或自訂筆數。每則包含 `{message_id, body, sender, created_at}`，`message_id` 是十進位字串，`sender` 為 `{id, name, job_class_id, level}`。`messaging.chat-retention` 每 10 分鐘分批刪除過期訊息。
+- 訪客登出、過期或登入既有會員後，大廳與隊聊訊息仍以原訪客角色顯示，保留原文與發送時間。登入不會重算期限，也不會讓會員取得訪客的隊聊權限。註冊新會員時沿用同一角色（C74、C86）。
 - 隊伍關閉時，party 在同一交易內結束成員資格並呼叫 `messaging.DeletePartyChat` 清除該隊訊息。若關團回滾，訊息也保留。
 - 公開 view `messaging.party_chat_activity_v(party_id, created_at, message_id)` 只列隊伍聊天。閒置掃描透過房間歷史索引讀取最新時間，入隊時透過 `chat_messages_party_id_idx`（僅 PARTY，`channel_id, id DESC`）讀取最新訊息編號。發言只讀取並鎖定在隊資格，不寫入隊伍資料。見 [ADR-DRAFT-20](../adr/ADR-DRAFT-20-party-chat-visibility.md)。
 - 限流：依帳號和頻道類型計算。同帳號不同 session 或 WebSocket 連線共用隊聊額度，最多可連發 5 則，每秒恢復 1 則。類別與數值見 [framework/07 §6](../framework/07-security.md#6-限流platformratelimit)（大廳 `chat_lobby`、隊伍 `chat_party`、公會 `chat_guild`）。
@@ -216,17 +221,22 @@ worker（leader）的 outbox 派送者：
 | `notification.created` | `account:{id}` | `{ notification_id, type, data, actor, created_at }`（`actor` 為 `{ id, code, name, job_class_id, level } \| null`） |
 | `chat.message_created` | `lobby` 或 `party:{id}:chat` | `{ message_id, body, sender: {id, name, job_class_id, level}, created_at }`（角色名稱、職業與等級取發送當下的資料） |
 | `parties.changed` | `parties:public` | `{ party_id, revision }`（公開隊伍列表有變動；不帶隊伍內容，內容靠 REST 依權限讀取。3.2 起建立隊伍時寫入） |
+| `party.application_created`、`party.application_cancelled` | `party:{id}` | `{ party_id, application_id }`（收到申請或申請人自行取消） |
+| `party.member_joined`、`party.member_left`、`party.updated` | `party:{id}` | `{ party_id, revision }`（成員異動或隊伍更新，含訪客隊長交接） |
+| `party.status_changed` | `party:{id}` | `{ party_id, status, revision }` |
+| `party.idle_warning` | `party:{id}` | `{ party_id, revision, stage }`（限一般隊伍） |
+| `party.closed` | `party:{id}` | `{ party_id, revision, close_reason }` |
 
 ## 6. messaging 對其他模組的公開介面（`internal/messaging` 根套件）
 
 | 方法 | 呼叫者 | 說明 |
 |---|---|---|
 | `Notify(ctx, tx, []Notification)` | 所有業務模組 | 在呼叫者交易內依偏好寫入通知並 enqueue `notification.created` |
-| `MergeGuest(ctx, tx, identity.GuestMergeInput)` | identity 登入交易 | 搬移通知收件帳號、所有通知的觸發角色及大廳、隊伍聊天發送者；收養時只搬帳號；保留識別碼、本文、時間與已讀狀態，不重套偏好或發布事件 |
+| `OnGuestPurging(ctx, tx, accountID) (canPurge bool, err error)` | identity 清除排程 | 在同一交易檢查訪客的大廳與隊伍發言。仍有未滿 24 小時的訊息時回傳 `false, nil`，保留帳號與角色，等待下次清除 |
 | `Wire(parties)` | app | 建立 messaging 與 party 後注入隊聊的成員查詢與發言資格檢查 |
 | `DeletePartyChat(ctx, tx, partyID)` | party | 隊伍關閉時刪除隊伍聊天 |
 
-messaging 實作 `identity.MergeParticipant`，由組裝根在模組建立後以 `identity.Wire(party, messaging)` 設定會員合併檢查與訪客資料搬移。快速登入及 Discord 登入均在刪除來源帳號前沿用登入交易呼叫；任一搬移或提交失敗會回滾全部變更，保留訪客帳號與 session。登入／合併後由前端重讀通知與歷史，既有 outbox payload 保持事件發生當下的資料。
+messaging 實作 `identity.GuestPurgeHook`，由組裝根呼叫 `identity.Wire(party, messaging)` 注入。`identity.guest-purge` 先鎖定已過期的訪客帳號，再呼叫 `OnGuestPurging`。允許清除後，identity 仍須確認隊伍資格已清空且符合關團名單的保留期限，詳見 [身分與工作階段 §5.5](02-identity-and-session.md#55-清除) 與 [ADR-DRAFT-23](../adr/ADR-DRAFT-23-guest-lifecycle.md)。
 
 messaging 另向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.ClientOpHandler`，定義在 platform、由 messaging 實作）。隊伍聊天以 `partyChat` 介面呼叫 `GetChatAfterID` 和 `LockChatSender`，由組裝根呼叫 `messaging.Wire(party)`。公會聊天由 `guild.GetMemberRole` 判斷資格。
 
@@ -242,8 +252,9 @@ messaging 另向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.Clie
 - 新通知預設未讀。可標記單則或全部已讀、刪除。
 - 隊伍相關通知點擊後導向該隊伍頁面；沒有對應隊伍時不帶連結。
 - 哪些事件會留存為通知，見 §5 的「留存」欄。
-- 未登入訪客沒有帳號，事件只即時推送，不留存通知。
-- 通知建立後保留 7 天（design/08 C30）。
+- 匿名連線沒有個人通知。建立訪客 session 後，訪客與會員一樣能讀取自己帳號的通知。
+- 通知建立後保留 7 天，若訪客帳號先被清除，通知隨帳號刪除（C30）。
+- 訪客登入既有會員時，前端只依 `guest_ended` 的 `left_party` 與 `cancelled_applications` 提示一次。欄位為 `null` 時不顯示。登入提示不寫入會員通知列表（C84、C86）。
 - 寫入通知時套用通知偏好，對照表見本文 §3（已確認 Q18，C9）。
 
 ### 2. 即時更新的對象與權限
@@ -271,7 +282,8 @@ messaging 另向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.Clie
 - 字數以去除前後空白後的字元數計（中文、emoji 各算 1 字）；超過上限回「訊息過長」。空白訊息直接忽略。
 - 大廳歷史固定讀取最新 100 則。
 - 聊天是即時訊息，不會變成個人通知。
-- 已關閉隊伍不能聊天。
+- 訪客結束身分後，發言仍以原訪客名字顯示，依上表期限保留（C86）。
+- 已關閉隊伍不能聊天，關團時立即清除該隊訊息。
 - 隊伍聊天只發布到聊天房一次。房外提示由前端持續訂閱該房間實現（C34）。
 - 大廳訊息只能經即時連線發送（[design/07](07-api-surface.md)），上限為 2000 字。
 
@@ -305,10 +317,10 @@ messaging 另向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.Clie
 | 收到申請 | 隊長（快速隊伍為房主）、隊伍 | ✓ | |
 | 申請被接受 | 申請人、隊伍 | ✓ | ✓ |
 | 申請被拒絕 | 申請人 | ✓ | |
-| 申請被自動取消 | 申請人 | ✓ | |
+| 申請被自動取消 | 申請人，訪客結束身分而取消的申請除外 | ✓ | |
 | 申請人取消申請 | 隊長（快速隊伍為房主） | | |
 | 成員加入 | 隊伍、隊長 | ✓ | ✓ |
-| 成員離開或被移出 | 隊伍、隊長 | ✓ | ✓ |
+| 成員離開或被移出 | 隊伍、仍在隊的原隊長。訪客隊長交接時不另發接任通知 | ✓ | ✓ |
 | 被踢 | 被踢者 | ✓ | ✓ |
 | 狀態變更 | 隊伍房間 | | ✓ |
 | 解散 | 隊伍房間，個人通知給隊長以外的在隊帳號 | ✓ | ✓ |
@@ -332,7 +344,11 @@ messaging 另向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.Clie
 
 整隊編輯移出玩家時，沿用上述離隊事件與隊長通知。被移出者收到不可關閉的個人通知 `party.member_removed`，`data` 包含 `party_id`、該帳號被移出的 `character_ids` 與 `reason="REMOVED_BY_EDIT"`，操作者為隊長角色。同帳號一次只收到一筆，即使仍有其他角色在隊也會通知。隊長移除自己的分身不通知自己。換格與手動佔位的變動都不送離隊事件或個人通知。個人通知沿用 `notification.created` 推播。
 
-訪客登入原帳號而發生跨隊衝突時，登入後的會員必收一次 `party.member_removed`，帶 `party_id`、原訪客的 `character_ids` 與 `reason="MERGE_CONFLICT"`，不帶操作者。原隊長仍在隊時依偏好收到 `party.member_left`。若退出的是訪客隊長，接任者只透過隊伍更新得知，不另發通知。沒有人能接任時，隊伍房間收到 `party.closed {party_id, revision, close_reason:"EMPTY"}`，取消待審申請並通知申請人 `reason="PARTY_CLOSED"`，撤銷訪客與看房者的相關訂閱。見 C72。
+訪客登出、過期或登入既有會員時，依 C85、C86 處理。
+
+- 訪客的待審申請以 `GUEST_EXPIRED` 取消，不送自行取消事件或個人通知。訪客與登入的會員都不會因這次身分切換收到 `party.member_removed`。
+- 隊伍未關閉時，訪客離隊沿用 `party.updated` 和 `party.member_left`。原隊長仍在隊時，依 `party_invites` 偏好收到 `reason="GUEST_EXPIRED"` 的離隊通知。即使登入的會員恰好是原隊長，也只依隊長身分收到這則通知。
+- 訪客隊長離開或補辦舊隊伍缺少的交接時，接任者從隊伍更新得知交接。無人可接時直接送 `party.closed`，`close_reason="LEADER_EXPIRED"`，不送 `party.member_left`。其他待審申請人依偏好收到 `party.application_auto_cancelled`，`reason="PARTY_CLOSED"`。
 
 #### 5.2 公會
 

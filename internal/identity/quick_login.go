@@ -1,5 +1,5 @@
 // 用途：快速登入寫入用例 QuickLogin（POST /auth/quick-login）：
-// 依角色代碼是否存在與呼叫者身分，在單一交易內處理註冊、訪客原地升級、登入／切換帳號或訪客合併，
+// 依角色代碼是否存在與呼叫者身分，在單一交易內處理註冊、訪客原地升級、登入／切換帳號或結束訪客身分，
 // 於交易外執行 PIN 驗證與三層錯誤節流（出錯時退回單機記憶體），封禁檢查在交易內。
 
 package identity
@@ -47,14 +47,14 @@ type QuickLoginResult struct {
 	Kind              principal.Kind
 	IsAdmin           bool
 	Character         QuickLoginCharacter
-	GuestMerge        *GuestMergeResult
+	GuestEnded        *GuestEndResult
 	Token             string
 	CookieMaxAge      time.Duration
 	ExpiresAt         time.Time
 	AbsoluteExpiresAt time.Time
 }
 
-// QuickLogin 以角色代碼與 PIN 登入或註冊；呼叫者為訪客時原地升級或合併，為會員時切換帳號並撤銷舊 session。
+// QuickLogin 以角色代碼與 PIN 登入或註冊；呼叫者為訪客時原地升級或結束訪客身分，為會員時切換帳號並撤銷舊 session。
 func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in QuickLoginInput) (QuickLoginResult, error) {
 	code, err := NormalizeCode(in.Code)
 	if err != nil {
@@ -139,7 +139,6 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 		recheckPINFailed        bool
 		targetAccountLogID      uuid.UUID
 		loggedInExistingAccount uuid.UUID
-		mergedGuestID           uuid.UUID
 	)
 
 	err = m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
@@ -150,7 +149,6 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 		recheckPINFailed = false
 		targetAccountLogID = uuid.Nil
 		loggedInExistingAccount = uuid.Nil
-		mergedGuestID = uuid.Nil
 
 		q := sqlcgen.New(tx)
 
@@ -296,19 +294,12 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 		}
 		targetAccountLogID = targetAcc.ID
 
-		chars, err := q.ListCharactersByAccountsForUpdate(ctx, lockIDs)
+		targetChar, err := q.GetCharacterByCodeForLogin(ctx, &code)
+		if db.IsNoRows(err) || (err == nil && targetChar.AccountID != targetAcc.ID) {
+			return ErrInvalidCredentials
+		}
 		if err != nil {
 			return fmt.Errorf("identity.QuickLogin: 鎖定角色失敗: %w", err)
-		}
-		var targetChar sqlcgen.IdentityCharacter
-		for _, character := range chars {
-			if character.AccountID == targetAcc.ID && character.Code != nil && *character.Code == code {
-				targetChar = character
-				break
-			}
-		}
-		if targetChar.ID == uuid.Nil {
-			return ErrInvalidCredentials
 		}
 
 		if err := canLoginWithPIN(targetAcc.PinHash != nil); err != nil {
@@ -358,38 +349,11 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 			return err
 		}
 
-		var guestMerge *GuestMergeResult
+		var ended *GuestEndResult
 		if p.HasSession() {
-			if canUpgradeGuestAccount(principal.Kind(callerAcc.Kind), callerAcc.GuestExpiredAt != nil) {
-				guestSessions, err := q.ListActiveSessionIDsByAccount(ctx, sqlcgen.ListActiveSessionIDsByAccountParams{
-					AccountID: callerAcc.ID, Now: now,
-				})
-				if err != nil {
-					return fmt.Errorf("identity.QuickLogin: 查詢訪客 session 失敗: %w", err)
-				}
-				revokedSessions = append(revokedSessions, guestSessions...)
-				guestChar := pickPrimaryOrFirstActiveCharacter(chars, callerAcc.ID)
-				if guestChar == nil {
-					return ErrCurrentCharacterRequired
-				}
-				guestMerge, err = m.mergeGuest(ctx, tx, GuestMergeInput{
-					GuestAccountID: callerAcc.ID, GuestCharacterID: guestChar.ID,
-					TargetAccountID: targetAcc.ID, TargetCharacterID: targetChar.ID,
-				}, "identity.QuickLogin")
-				if err != nil {
-					return err
-				}
-				mergedGuestID = callerAcc.ID
-			} else {
-				revoked, err := q.RevokeSession(ctx, sqlcgen.RevokeSessionParams{
-					ID: p.SessionID, AccountID: callerAcc.ID, RevokedAt: &now,
-				})
-				if err != nil {
-					return fmt.Errorf("identity.QuickLogin: 撤銷呼叫端 session 失敗: %w", err)
-				}
-				if revoked > 0 {
-					revokedSessions = append(revokedSessions, p.SessionID)
-				}
+			ended, revokedSessions, err = m.endCaller(ctx, tx, p.SessionID, callerAcc.ID, principal.Kind(callerAcc.Kind), now)
+			if err != nil {
+				return err
 			}
 		}
 
@@ -405,7 +369,7 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 				ID: targetChar.ID, Code: code, Name: targetChar.Name,
 				JobClassID: targetChar.JobClassID, Level: targetChar.Level,
 			},
-			GuestMerge: guestMerge,
+			GuestEnded: ended,
 			Token:      token, CookieMaxAge: memberSessionAbsoluteMax,
 			ExpiresAt: newSession.expiresAt, AbsoluteExpiresAt: newSession.absoluteExpiresAt,
 		}
@@ -434,12 +398,6 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 	}
 	if loggedInExistingAccount != uuid.Nil {
 		m.pinThrottle.resetSourceAccount(ctx, ipKey, loggedInExistingAccount)
-	}
-	if mergedGuestID != uuid.Nil {
-		m.logger.InfoContext(ctx, "快速登入完成訪客帳號合併",
-			slog.String("account_id", out.AccountID.String()),
-			slog.String("guest_account_id", mergedGuestID.String()),
-		)
 	}
 	return out, nil
 }

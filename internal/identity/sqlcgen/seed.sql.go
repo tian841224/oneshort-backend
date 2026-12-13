@@ -13,11 +13,14 @@ import (
 )
 
 const countCharactersByCodes = `-- name: CountCharactersByCodes :one
+
 SELECT count(*)
 FROM identity.characters
 WHERE code = ANY($1::text[])
 `
 
+// 用途：寫入示範帳號（管理員、一般會員、訪客）與角色的冪等查詢與寫入。
+// 重複執行時略過已存在的列。
 func (q *Queries) CountCharactersByCodes(ctx context.Context, codes []string) (int64, error) {
 	row := q.db.QueryRow(ctx, countCharactersByCodes, codes)
 	var count int64
@@ -25,24 +28,29 @@ func (q *Queries) CountCharactersByCodes(ctx context.Context, codes []string) (i
 	return count, err
 }
 
-const existsAccountByID = `-- name: ExistsAccountByID :one
-
-SELECT EXISTS (SELECT 1 FROM identity.accounts WHERE id = $1)::boolean
+const deleteIncompleteDemoAccount = `-- name: DeleteIncompleteDemoAccount :execrows
+DELETE FROM identity.accounts
+WHERE id = $1 AND created_at = $2
 `
 
-// 用途：寫入示範帳號（管理員、一般會員、訪客）與角色的冪等查詢與寫入。
-// 重複執行時略過已存在的列。
-func (q *Queries) ExistsAccountByID(ctx context.Context, id uuid.UUID) (bool, error) {
-	row := q.db.QueryRow(ctx, existsAccountByID, id)
-	var column_1 bool
-	err := row.Scan(&column_1)
-	return column_1, err
+type DeleteIncompleteDemoAccountParams struct {
+	ID        uuid.UUID
+	CreatedAt time.Time
+}
+
+// 僅供同一交易內剛建立、卻未能建立全部角色的示範帳號使用，角色隨帳號刪除。
+func (q *Queries) DeleteIncompleteDemoAccount(ctx context.Context, arg DeleteIncompleteDemoAccountParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteIncompleteDemoAccount, arg.ID, arg.CreatedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const insertDemoAccount = `-- name: InsertDemoAccount :execrows
 INSERT INTO identity.accounts (id, kind, is_admin, pin_hash, created_at)
 VALUES ($1, $2, $3, $4, $5)
-ON CONFLICT (id) DO NOTHING
+ON CONFLICT ON CONSTRAINT accounts_pk DO NOTHING
 `
 
 type InsertDemoAccountParams struct {
