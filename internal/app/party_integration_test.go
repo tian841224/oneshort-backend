@@ -81,11 +81,17 @@ type partyBody struct {
 		Name string `json:"name"`
 	} `json:"target"`
 	Slots []struct {
-		SlotOrder   int   `json:"slot_order"`
-		JobClassIDs []int `json:"job_class_ids"`
+		ID          uuid.UUID `json:"id"`
+		SlotOrder   int       `json:"slot_order"`
+		JobClassIDs []int     `json:"job_class_ids"`
+		MinLevel    *int      `json:"min_level"`
+		Note        string    `json:"note"`
 		Member      *struct {
-			Role      string `json:"role"`
-			Character struct {
+			MemberID         uuid.UUID `json:"member_id"`
+			PlaceholderLabel *string   `json:"placeholder_label"`
+			JoinedAt         time.Time `json:"joined_at"`
+			Role             string    `json:"role"`
+			Character        struct {
 				ID uuid.UUID `json:"id"`
 			} `json:"character"`
 		} `json:"member"`
@@ -163,7 +169,7 @@ func TestPartyAPI_CreateAndViewDetail(t *testing.T) {
 	require.True(t, created.Viewer.IsManager)
 	require.NotEmpty(t, created.Target.Name)
 	require.Len(t, created.Slots, 2)
-	require.Equal(t, "LEADER", created.Slots[0].Member.Role, "隊長永遠佔第一格")
+	require.Equal(t, "LEADER", created.Slots[0].Member.Role, "建隊時隊長佔第一格")
 	require.Equal(t, leader.characterID, created.Slots[0].Member.Character.ID)
 	require.Nil(t, created.Slots[1].Member)
 	require.Empty(t, created.Slots[0].JobClassIDs)

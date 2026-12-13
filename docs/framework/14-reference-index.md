@@ -19,7 +19,7 @@
 | platform 元件的 sqlc 查詢（`ON CONFLICT … DO UPDATE … WHERE`） | `db/queries/platform/job_runs.sql` | 產生到 `internal/platform/scheduler/sqlcgen` |
 | 排程工作的定義與測試 | `internal/platform/scheduler/scheduler_test.go`、`scheduler_integration_test.go` | 真正的業務工作從 Phase 1 開始放在 `internal/<模組>/jobs.go` |
 | 單元測試（表格驅動、錯誤碼比對） | `internal/platform/config/config_test.go`、`internal/platform/httpx/clientip_test.go`；領域規則：`internal/catalog/catalog_test.go` | 純函式與驗證測試，不需資料庫 |
-| 整合測試（真資料庫、用例層）（0.4） | `internal/catalog/catalog_integration_test.go` | `testkit.NewDB(t)` |
+| 整合測試（真資料庫、用例層）（0.4） | `internal/catalog/catalog_integration_test.go` | `testkit.NewDB(t)` 建立獨立資料庫。手動開啟的測試交易用 `testkit.Rollback(tx)` 清理，回滾有獨立的五秒期限 |
 | 寫入用例（八步驟、交易外準備 ID 與 token、約束違反轉成業務錯誤）（1.3） | `internal/identity/guest.go` | 沒有既有資料要上鎖時第 1–3 步省略；外鍵違反轉成欄位錯誤；不發事件時省略第 7 步 |
 | `policy.go` 與角色表格測試（1.3） | `internal/identity/policy.go`、`domain_test.go` 的 `TestCanCreateGuest` | 匿名、訪客、會員、管理員 |
 | 輸入值的業務規則（純函式、欄位錯誤）（1.3） | `internal/identity/domain.go` | 長度以原始輸入計、trim 後保存 |
@@ -81,9 +81,10 @@
 | 通知與即時事件在同一交易登記（3.3） | `internal/party/application.go` 的 `acceptApplication`、`internal/events/events.go` | 通知經 `messaging.Notify`（依偏好過濾），房間事件經 outbox；自己審核自己的事不通知自己 |
 | 多角色離隊、單格變動與部分設定（3.4） | `internal/party/domain/leave.go`、`slot.go`、`update.go` 與 `internal/party/mutation.go` | 依帳號判斷最後一個角色是否離隊，席位與設定各自驗證，版本與狀態事件在同一交易寫入 |
 | 預約改即時（3.4） | `internal/party/update.go`、`internal/app/party_update_integration_test.go` | 先鎖角色再鎖受影響隊伍，重讀兩組 ID，任何一組不同都回 409 |
+| 整隊編輯（3.5） | `internal/party/domain/replace.go`、`replace_conflict.go`、`internal/party/replace.go`、`internal/app/party_replace_integration_test.go` | 先比對原名單和版本，再依最終名單區分換格與離隊。延遲約束支援交換，按帳號合併通知及撤銷訂閱 |
 
 ## 待補（由指定的 roadmap 項目提供，完成後補進上表）
 
 | 模式 | 由哪個項目提供 |
 |---|---|
-| 聚合的 `Rehydrate` 與 `PullEvents`、狀態轉換方法 | 首次需要重建完整聚合的用例（整包編輯時評估）。單格編輯、離隊與設定更新只載入決策需要的資料 |
+| 聚合的 `Rehydrate` 與 `PullEvents`、狀態轉換方法 | 首次需要重建完整聚合的用例。整隊編輯只需要席位與成員快照，沿用單格編輯的狀態重算與事件寫入 |

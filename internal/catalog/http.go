@@ -94,7 +94,7 @@ func (m *Module) handleListRaidTargets(c *gin.Context) error {
 
 // handleListJobClasses 處理 GET /catalog/job-classes。
 func (m *Module) handleListJobClasses(c *gin.Context) error {
-	jobs, err := m.ListJobClasses(c.Request.Context())
+	jobs, err := m.ListJobClasses(c.Request.Context(), m.pool)
 	if err != nil {
 		return err
 	}

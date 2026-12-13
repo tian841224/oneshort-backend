@@ -1,9 +1,15 @@
--- 用途：隊長調整單一席位的條件及手動佔位。所有操作先鎖住隊伍。
+-- 用途：隊長調整席位順序、條件、成員位置及手動佔位。所有操作先鎖住隊伍。
 -- name: UpdateSlot :exec
 UPDATE party.party_slots
-SET job_class_ids = sqlc.arg(job_class_ids), min_level = sqlc.narg(min_level),
+SET slot_order = sqlc.arg(slot_order), job_class_ids = sqlc.arg(job_class_ids), min_level = sqlc.narg(min_level),
     max_level = sqlc.narg(max_level), is_required = sqlc.arg(is_required), note = sqlc.arg(note)
 WHERE party_id = sqlc.arg(party_id) AND id = sqlc.arg(id);
+
+-- name: MovePartyMember :execrows
+-- 保留成員身分、入隊時間與活動佔用，手動佔位可同時改名。
+UPDATE party.party_members
+SET slot_id = sqlc.arg(slot_id), placeholder_label = sqlc.narg(placeholder_label)
+WHERE party_id = sqlc.arg(party_id) AND id = sqlc.arg(id) AND left_at IS NULL;
 
 -- name: DeleteSlot :exec
 DELETE FROM party.party_slots WHERE party_id = sqlc.arg(party_id) AND id = sqlc.arg(id);

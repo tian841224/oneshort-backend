@@ -14,12 +14,13 @@
   - `job-classes`：欄位 `id, name`，依 `id` 排序。
 - 職業 ID 與「職業 OR 條件」的比對邏輯放在 `internal/kernel/jobclass`，供 party 與 guild 共用。
 
-catalog 對其他模組的公開介面（`internal/catalog` 主套件的 `*catalog.Module` 匯出方法；回傳 `catalog.RaidTarget`、`catalog.Map`）：
+catalog 對其他模組的公開介面由 `internal/catalog` 的 `*catalog.Module` 提供。呼叫端傳入的 `q` 是 `db.Querier`，可用連線池或目前的交易。
 
 | 方法 | 呼叫者 | 說明 |
 |---|---|---|
 | `FindRaidTarget(ctx, q, id)`、`FindRaidTargetByName(ctx, q, name)` | party、guild | 解析 BOSS／GROUP 目標；回傳 `(值, found, err)`，查不到時由呼叫方回自己的錯誤碼 |
 | `FindMap(ctx, q, id)`、`FindMapByName(ctx, q, name)` | party、guide | 解析地圖；名稱重複時取 `sort_order` 最小的一筆 |
+| `ListJobClasses(ctx, q)` | party | 依職業代碼順序回傳 `[]catalog.JobClass`。建立隊伍或整隊編輯時，在交易外一次讀取職業清單供多格驗證 |
 | `HasJobClass(ctx, q, id)` | party、guild | 驗證職業 ID（identity 的角色以外鍵 `characters_job_class_id_fk` 驗證，不呼叫） |
 
 實作位置：`internal/catalog/catalog.go`（扁平模組結構的參照範本，[ADR-DRAFT-14](../adr/ADR-DRAFT-14-flat-go-modules.md)）。消費端可以直接呼叫，或在自己的套件定義只含所需方法的小介面，由組裝根注入（[framework/03 §2.1](../framework/03-module-anatomy.md#21-對外契約與跨模組溝通)）。

@@ -81,6 +81,33 @@ func (q *Queries) InsertPlaceholder(ctx context.Context, arg InsertPlaceholderPa
 	return err
 }
 
+const movePartyMember = `-- name: MovePartyMember :execrows
+UPDATE party.party_members
+SET slot_id = $1, placeholder_label = $2
+WHERE party_id = $3 AND id = $4 AND left_at IS NULL
+`
+
+type MovePartyMemberParams struct {
+	SlotID           *uuid.UUID
+	PlaceholderLabel *string
+	PartyID          uuid.UUID
+	ID               uuid.UUID
+}
+
+// 保留成員身分、入隊時間與活動佔用，手動佔位可同時改名。
+func (q *Queries) MovePartyMember(ctx context.Context, arg MovePartyMemberParams) (int64, error) {
+	result, err := q.db.Exec(ctx, movePartyMember,
+		arg.SlotID,
+		arg.PlaceholderLabel,
+		arg.PartyID,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const renamePlaceholder = `-- name: RenamePlaceholder :exec
 UPDATE party.party_members SET placeholder_label = $1
 WHERE party_id = $2 AND id = $3 AND character_id IS NULL AND left_at IS NULL
@@ -99,12 +126,13 @@ func (q *Queries) RenamePlaceholder(ctx context.Context, arg RenamePlaceholderPa
 
 const updateSlot = `-- name: UpdateSlot :exec
 UPDATE party.party_slots
-SET job_class_ids = $1, min_level = $2,
-    max_level = $3, is_required = $4, note = $5
-WHERE party_id = $6 AND id = $7
+SET slot_order = $1, job_class_ids = $2, min_level = $3,
+    max_level = $4, is_required = $5, note = $6
+WHERE party_id = $7 AND id = $8
 `
 
 type UpdateSlotParams struct {
+	SlotOrder   int16
 	JobClassIds []int16
 	MinLevel    *int16
 	MaxLevel    *int16
@@ -114,9 +142,10 @@ type UpdateSlotParams struct {
 	ID          uuid.UUID
 }
 
-// 用途：隊長調整單一席位的條件及手動佔位。所有操作先鎖住隊伍。
+// 用途：隊長調整席位順序、條件、成員位置及手動佔位。所有操作先鎖住隊伍。
 func (q *Queries) UpdateSlot(ctx context.Context, arg UpdateSlotParams) error {
 	_, err := q.db.Exec(ctx, updateSlot,
+		arg.SlotOrder,
 		arg.JobClassIds,
 		arg.MinLevel,
 		arg.MaxLevel,

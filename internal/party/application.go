@@ -36,6 +36,7 @@ const (
 	cancelByApplicant       = "APPLICANT"
 	cancelAcceptedElsewhere = "ACCEPTED_ELSEWHERE"
 	cancelNoCompatibleSlot  = "NO_COMPATIBLE_SLOT"
+	cancelRemovedByEdit     = "REMOVED_BY_EDIT"
 )
 
 // Application 是申請的狀態。
@@ -600,9 +601,8 @@ func (m *Module) notifyLeaderOfJoin(ctx context.Context, q *sqlcgen.Queries, r a
 	return nil
 }
 
-// reevaluatePending 在席位變動後，依申請先後重新判斷其他待審申請：沒有任何相容空位的取消，
-// 偏好席位不再適用的改指向最適合的剩餘空位。
-func (m *Module) reevaluatePending(ctx context.Context, q *sqlcgen.Queries, partyID uuid.UUID, remaining []domain.SlotOpening, now time.Time) ([]messaging.Notification, error) {
+// reevaluatePending 先取消整隊編輯移出角色的待審申請，其餘依最終空位取消或調整偏好。
+func (m *Module) reevaluatePending(ctx context.Context, q *sqlcgen.Queries, partyID uuid.UUID, remaining []domain.SlotOpening, now time.Time, removed ...uuid.UUID) ([]messaging.Notification, error) {
 	pending, err := q.ListPendingApplicants(ctx, partyID)
 	if err != nil {
 		return nil, fmt.Errorf("party.acceptApplication: 查詢待審申請失敗: %w", err)
@@ -611,12 +611,17 @@ func (m *Module) reevaluatePending(ctx context.Context, q *sqlcgen.Queries, part
 	for _, a := range pending {
 		candidate := domain.Candidate{JobClassID: a.CharacterJobClassID, Level: a.CharacterLevel}
 		best, ok := domain.BestSlot(remaining, candidate)
+		removedByEdit := slices.Contains(removed, a.CharacterID)
 		switch {
-		case !ok:
-			if _, err := q.CancelApplication(ctx, sqlcgen.CancelApplicationParams{PartyID: partyID, ID: a.ID, CancelReason: ptr(cancelNoCompatibleSlot), DecidedAt: &now}); err != nil {
+		case removedByEdit || !ok:
+			reason := cancelNoCompatibleSlot
+			if removedByEdit {
+				reason = cancelRemovedByEdit
+			}
+			if _, err := q.CancelApplication(ctx, sqlcgen.CancelApplicationParams{PartyID: partyID, ID: a.ID, CancelReason: &reason, DecidedAt: &now}); err != nil {
 				return nil, fmt.Errorf("party.acceptApplication: 取消申請失敗: %w", err)
 			}
-			notes = append(notes, autoCancelledNote(a.AccountID, partyID, a.ID, cancelNoCompatibleSlot))
+			notes = append(notes, autoCancelledNote(a.AccountID, partyID, a.ID, reason))
 		case a.PreferredSlotID != nil && !slices.ContainsFunc(remaining, func(o domain.SlotOpening) bool {
 			return o.ID == *a.PreferredSlotID && o.Accepts(candidate)
 		}):
@@ -639,6 +644,7 @@ func autoCancelledNote(accountID, partyID, appID uuid.UUID, reason string) messa
 type lockedParty struct {
 	Policy             domain.Policy
 	ID                 uuid.UUID
+	Revision           int64
 	Status             string
 	Timing             domain.Timing
 	RequiresPassword   bool
@@ -661,7 +667,7 @@ func lockPartySet(ctx context.Context, q *sqlcgen.Queries, ids []uuid.UUID, main
 			return lockedParty{}, ErrNotFound
 		}
 		return lockedParty{
-			Policy: policyOf(r.Kind, r.Scope, r.Timing), ID: r.ID, Status: r.Status, Timing: domain.Timing(r.Timing),
+			Policy: policyOf(r.Kind, r.Scope, r.Timing), ID: r.ID, Revision: r.Revision, Status: r.Status, Timing: domain.Timing(r.Timing),
 			RequiresPassword: r.RequiresPassword, RequiresApproval: r.RequiresApproval, AllowUnlinked: r.AllowUnlinked, PasswordCiphertext: r.PasswordCiphertext,
 		}, nil
 	}

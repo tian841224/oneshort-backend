@@ -67,22 +67,8 @@ func (m *Module) removeMembers(ctx context.Context, p principal.Principal, party
 		if err != nil {
 			return err
 		}
-		n, err := q.EndPartyMemberships(ctx, sqlcgen.EndPartyMembershipsParams{
-			PartyID: partyID, MemberIds: plan.MemberIDs, LeaveReason: &plan.Reason, LeftAt: ptr(m.clock.Now()),
-		})
-		if err != nil {
-			return fmt.Errorf("party.removeMembers: 結束成員資格失敗: %w", err)
-		}
-		if n != int64(len(plan.MemberIDs)) {
-			return ErrConcurrentChange
-		}
-		if plan.Revoke {
-			rev := realtime.RevokeSubscriptions(plan.AccountID, realtime.SubscriptionRevoked{
-				Rooms: []string{realtime.PartyRoom(partyID), realtime.PartyChatRoom(partyID)},
-			})
-			if err := m.outbox.Enqueue(ctx, tx, rev); err != nil {
-				return err
-			}
+		if err := m.endMemberships(ctx, tx, partyID, plan); err != nil {
+			return err
 		}
 		revision, err := m.finishPartyChange(ctx, tx, partyID, party.Status, party.Policy)
 		if err != nil || len(plan.CharacterIDs) == 0 {
@@ -92,6 +78,25 @@ func (m *Module) removeMembers(ctx context.Context, p principal.Principal, party
 	})
 }
 
+// 共用 outbox 在交易提交後直接發布撤銷，僅限最後一個角色離開的帳號。
+func (m *Module) endMemberships(ctx context.Context, tx db.Tx, partyID uuid.UUID, plan domain.Departure) error {
+	n, err := sqlcgen.New(tx).EndPartyMemberships(ctx, sqlcgen.EndPartyMembershipsParams{
+		PartyID: partyID, MemberIds: plan.MemberIDs, LeaveReason: &plan.Reason, LeftAt: ptr(m.clock.Now()),
+	})
+	if err != nil {
+		return fmt.Errorf("party: 結束成員資格失敗: %w", err)
+	}
+	if n != int64(len(plan.MemberIDs)) {
+		return ErrConcurrentChange
+	}
+	if !plan.Revoke {
+		return nil
+	}
+	return m.outbox.Enqueue(ctx, tx, realtime.RevokeSubscriptions(plan.AccountID, realtime.SubscriptionRevoked{
+		Rooms: []string{realtime.PartyRoom(partyID), realtime.PartyChatRoom(partyID)},
+	}))
+}
+
 func (m *Module) announceDeparture(ctx context.Context, tx db.Tx, partyID uuid.UUID, revision int64, plan domain.Departure) error {
 	if plan.LeaderID != plan.AccountID {
 		notes := []messaging.Notification{{
@@ -99,10 +104,17 @@ func (m *Module) announceDeparture(ctx context.Context, tx db.Tx, partyID uuid.U
 			Data:             map[string]any{"party_id": partyID, "character_ids": plan.CharacterIDs, "reason": plan.Reason},
 			ActorCharacterID: &plan.CharacterIDs[0],
 		}}
-		if plan.Reason == "KICKED" {
+		switch plan.Reason {
+		case "KICKED":
 			notes = append(notes, messaging.Notification{
 				AccountID: plan.AccountID, Type: messaging.NotifyPartyMemberKicked,
 				Data:             map[string]any{"party_id": partyID, "character_id": plan.CharacterIDs[0]},
+				ActorCharacterID: &plan.LeaderCharacterID,
+			})
+		case "REMOVED_BY_EDIT":
+			notes = append(notes, messaging.Notification{
+				AccountID: plan.AccountID, Type: messaging.NotifyPartyMemberRemoved,
+				Data:             map[string]any{"party_id": partyID, "character_ids": plan.CharacterIDs, "reason": plan.Reason},
 				ActorCharacterID: &plan.LeaderCharacterID,
 			})
 		}

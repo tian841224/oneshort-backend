@@ -153,7 +153,7 @@ worker（leader）的 outbox 派送者：
   |---|---|---|
   | `application_status` | `true` | `party.application_accepted`、`party.application_rejected`、`party.application_auto_cancelled`（申請者）；`guild.join_request_reviewed`（公會申請者，已確認 Q25，刻意變更 C45） |
   | `party_invites` | `true` | `party.application_created`、`party.member_joined`、`party.member_left`（隊長） |
-  | 不可關閉 | — | `party.member_kicked`、`party.closed`、`party.idle_warning` |
+  | 不可關閉 | — | `party.member_kicked`、`party.member_removed`、`party.closed`、`party.idle_warning` |
   | `discord_dm`、`marketing` | `false` | 目前沒有對應功能，只儲存 |
 
   新增通知類型時必須在 `messaging` 註冊表與這張表登記屬於哪一列。
@@ -312,6 +312,8 @@ messaging 另向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.Clie
 申請、審核與取消（3.3）實際送出的事件名稱、payload 與通知對照見 [design/03 §11](03-party.md#11-33-的申請審核與取消契約與決定)。
 
 隊伍設定、席位、離隊與踢人送 `party.updated {party_id, revision}` 到隊伍房間。真實角色離開另送 `party.member_left {party_id, revision}`，同帳號一次離開多個角色只送一次。隊長收到一筆 `party.member_left` 通知（含 `character_ids` 和 `reason`，本人離隊不送），被踢者另收到 `party.member_kicked`。帳號最後一個角色離開才撤銷隊伍與聊天房間。額滿、重開空位的 `party.status_changed` 和設定、席位變動都不留存個人通知。
+
+整隊編輯移出玩家時，沿用上述離隊事件與隊長通知。被移出者收到不可關閉的個人通知 `party.member_removed`，`data` 包含 `party_id`、該帳號被移出的 `character_ids` 與 `reason="REMOVED_BY_EDIT"`，操作者為隊長角色。同帳號一次只收到一筆，即使仍有其他角色在隊也會通知。隊長移除自己的分身不通知自己。換格與手動佔位的變動都不送離隊事件或個人通知。個人通知沿用 `notification.created` 推播。
 
 #### 5.2 公會
 

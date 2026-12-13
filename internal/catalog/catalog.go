@@ -1,7 +1,7 @@
 // Package catalog 是唯讀參照資料模組：地圖、BOSS／組隊任務目標、職業。
 //
-// 用途：本檔案定義 Module 與建構函式、參照資料型別，以及查詢——前端列表 API 用的 List…，
-// 和其他模組確認「這個地圖／目標／職業存在嗎」用的 Find…／Has…。
+// 用途：定義 Module、建構函式、參照資料型別與查詢。前端與其他模組共用職業清單，
+// 其他模組也可以查詢單一地圖、目標或職業是否存在。
 // 查詢直接用 sqlcgen 讀出並轉成本檔案的型別，不經過其他中間型別。
 // catalog 是唯讀資料、沒有需要保護的狀態轉換，所以型別欄位公開。
 package catalog
@@ -109,9 +109,9 @@ func (m *Module) ListRaidTargets(ctx context.Context, kind *RaidTargetKind) ([]R
 	return convert(rows, targetFromRow), nil
 }
 
-// ListJobClasses 依職業代碼順序回傳所有職業。
-func (m *Module) ListJobClasses(ctx context.Context) ([]JobClass, error) {
-	rows, err := sqlcgen.New(m.pool).ListJobClasses(ctx)
+// ListJobClasses 透過指定的連線池或交易，依職業代碼順序回傳所有職業。
+func (m *Module) ListJobClasses(ctx context.Context, q db.Querier) ([]JobClass, error) {
+	rows, err := sqlcgen.New(q).ListJobClasses(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("catalog.ListJobClasses: 查詢職業列表失敗: %w", err)
 	}

@@ -23,7 +23,7 @@ type DepartureRequest struct {
 	KickID      *uuid.UUID
 }
 
-// Departure 是一次移出的成員，僅會涉及同一個帳號或一筆手動佔位。
+// Departure 包含同一帳號本次移出的角色，或一批沒有帳號的手動佔位。
 type Departure struct {
 	MemberIDs         []uuid.UUID
 	CharacterIDs      []uuid.UUID
