@@ -63,6 +63,7 @@ func TestRunSendsDiffWithoutToolsAndPrintsOnlyText(t *testing.T) {
 	require.Equal(t, "2026-10-21", header.Get("anthropic-version"))
 	require.Equal(t, "server-side-fallback-2026-07-01", header.Get("anthropic-beta"))
 	require.Equal(t, "claude-sonnet-5-5", request["model"])
+	require.Equal(t, float64(128_000), request["max_tokens"])
 	require.Equal(t, "default", request["fallbacks"])
 	require.Equal(t, map[string]any{"effort": "high"}, request["output_config"])
 	require.NotContains(t, request, "tools")
@@ -144,6 +145,25 @@ func TestRunFailsOnRefusal(t *testing.T) {
 
 	var out strings.Builder
 	require.ErrorContains(t, run(context.Background(), server.URL, testKey, reviewInput{DiffPath: diffPath, RulesPath: rulesPath, Commit: testCommit}, &out), "refusal")
+	require.Empty(t, out.String())
+}
+
+func TestRunReachesModelLimitBeforeReport(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			MaxTokens int `json:"max_tokens"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.MaxTokens != 128_000 {
+			http.Error(w, "未使用模型輸出上限", http.StatusBadRequest)
+			return
+		}
+		_, _ = io.WriteString(w, `{"stop_reason":"max_tokens","content":[{"type":"thinking","thinking":"未產生正文"}]}`)
+	}))
+	defer server.Close()
+	diff, rules := inputs(t, "+x")
+	var out strings.Builder
+	err := run(t.Context(), server.URL, testKey, reviewInput{DiffPath: diff, RulesPath: rules, Commit: testCommit}, &out)
+	require.ErrorContains(t, err, "stop_reason=max_tokens")
 	require.Empty(t, out.String())
 }
 

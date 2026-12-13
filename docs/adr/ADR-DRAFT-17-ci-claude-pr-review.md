@@ -25,6 +25,8 @@ covers:
    - 上一版報告只取 `github-actions[bot]` 留下、第一行有 `<!-- claude-pr-review v=N commit=SHA -->` 標記的最後一則留言；其他人的留言一律不讀，標記不合法時視為沒有上一版。
 2. 屬輔助意見，不是 GitHub 的必過檢查，也不取代本機 `/security-review`；但擁有者開的 PR 的審查 verdict 決定是否啟用 auto-merge（[ADR-DRAFT-18](ADR-DRAFT-18-ci-auto-fix-and-merge.md)）。
 3. 模型沒有任何工具；只讀 `github-actions[bot]` 留下且帶合法版本標記的上一版審查報告，其他 PR 留言一律不讀。只審查擁有者、成員、協作者開的同 repo PR。
+4. PR 審查採用 [Claude Sonnet 5.5 的單次輸出上限](https://platform.claude.com/docs/en/models/sonnet-5-5/overview) 128,000 tokens，移除專案另設的 16,000 tokens 限制。[Messages API](https://platform.claude.com/docs/en/api/messages/create) 要求指定 `max_tokens`，設為 0 只會預填快取。更換模型時須核對新上限並更新送出請求的測試。
+   - 保留單次請求 15 分鐘逾時、4 MiB 回應大小限制與 GitHub 留言的篇幅限制。沒有取得文字時審查失敗。有文字但 API 回報截斷或報告本文超過 65,000 字元時，仍標記內容不完整，禁止自動合併。自動修正的輸出設定另見 [ADR-DRAFT-18](ADR-DRAFT-18-ci-auto-fix-and-merge.md)。
 
 ## 考慮過的方案
 
@@ -43,7 +45,7 @@ covers:
 
 **代價與殘餘風險**
 - 沒有行內註解；模型只看得到差異。
-- 每次推送都會呼叫一次 API，花費隨推送次數增加；以「同一個 PR 取消進行中的審查」與 Console 用量上限控制。上一版報告是模型輸入，雖然只取 bot 留言，仍當作資料而不是指示。
+- 每次推送都會呼叫一次 API。推送次數增加或實際輸出變長都可能增加花費，透過取消同一個 PR 進行中的審查與 Console 用量上限控制。上一版只讀 bot 報告，內容一律當作待審資料。
 - 持有金鑰的步驟執行 PR 版本的程式與 `AGENTS.md`，workflow 檔本身也取自 PR。能推送分支的人因此能接觸金鑰、改變審查指示；限制方式是控管 repo 寫入權限，並在 Console 設定該金鑰的用量上限。
 
 ## 驗證方式
