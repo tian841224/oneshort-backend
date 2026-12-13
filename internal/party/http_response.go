@@ -45,6 +45,7 @@ type slotResponse struct {
 type viewerResponse struct {
 	IsMember              bool `json:"is_member"`
 	IsManager             bool `json:"is_manager"`
+	IsVisitor             bool `json:"is_visitor"`
 	HasPendingApplication bool `json:"has_pending_application"`
 }
 
@@ -105,7 +106,7 @@ func toDetailResponse(d Detail) detailResponse {
 		Status: string(d.Status), HiddenReason: d.HiddenReason, ActiveUntil: d.ActiveUntil,
 		CloseReason: d.CloseReason, ClosedAt: d.ClosedAt, Revision: d.Revision, CreatedAt: d.CreatedAt, UpdatedAt: d.UpdatedAt,
 		Slots:  slots,
-		Viewer: viewerResponse{IsMember: d.Viewer.IsMember, IsManager: d.Viewer.IsManager, HasPendingApplication: d.Viewer.HasPendingApplication},
+		Viewer: viewerResponse{IsMember: d.Viewer.IsMember, IsManager: d.Viewer.IsManager, IsVisitor: d.Viewer.IsVisitor, HasPendingApplication: d.Viewer.HasPendingApplication},
 	}
 }
 

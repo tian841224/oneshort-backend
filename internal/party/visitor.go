@@ -1,0 +1,155 @@
+// 用途：快速隊伍進房、恢復看房資格與撤銷隊伍狀態訂閱。
+
+package party
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/google/uuid"
+
+	"github.com/tian841224/oneshort-backend/internal/party/sqlcgen"
+	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
+	"github.com/tian841224/oneshort-backend/internal/platform/db"
+	"github.com/tian841224/oneshort-backend/internal/platform/principal"
+	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
+)
+
+// EnterQuickParty 記錄看房身分，不占用席位，也不延長隊伍的活動時間。
+func (m *Module) EnterQuickParty(ctx context.Context, p principal.Principal, in JoinInput) error {
+	if !p.HasSession() {
+		return apperr.ErrSessionRequired
+	}
+	pre, err := sqlcgen.New(m.pool).GetPartyForApply(ctx, in.PartyID)
+	if db.IsNoRows(err) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("party.EnterQuickParty: 讀取隊伍失敗: %w", err)
+	}
+	policy := policyOf(pre.Kind, pre.Scope, pre.Timing)
+	if !policy.Supported() || !joinable(pre.Status) {
+		return ErrNotFound
+	}
+	if !policy.VisitorsAllowed() {
+		return ErrJoinMethodInvalid
+	}
+	spent, charged, err := m.spendApplyPasswordAttempt(ctx, p, pre.RequiresPassword && in.Password != "", ApplyInput{
+		PartyID: in.PartyID, Password: in.Password, ClientIP: in.ClientIP,
+	})
+	if err != nil {
+		return err
+	}
+	err = m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
+		_, fresh, err := m.identity.LockOwnedCharacter(ctx, tx, p, in.CharacterID)
+		if err != nil {
+			return err
+		}
+		q := sqlcgen.New(tx)
+		party, err := lockPartySet(ctx, q, []uuid.UUID{in.PartyID}, in.PartyID)
+		if err != nil {
+			return err
+		}
+		if !joinable(party.Status) {
+			return ErrNotFound
+		}
+		if !party.Policy.VisitorsAllowed() {
+			return ErrJoinMethodInvalid
+		}
+		if err := checkKickLimit(ctx, q, party.ID, fresh.AccountID); err != nil {
+			return err
+		}
+		access, err := q.GetPartyAccess(ctx, sqlcgen.GetPartyAccessParams{PartyID: party.ID, AccountID: fresh.AccountID})
+		if err != nil {
+			return fmt.Errorf("party.EnterQuickParty: 讀取帳號資格失敗: %w", err)
+		}
+		if access.Pending {
+			return nil
+		}
+		if access.IsMember {
+			member, err := q.IsCharacterMember(ctx, sqlcgen.IsCharacterMemberParams{PartyID: party.ID, CharacterID: &in.CharacterID})
+			if err != nil || member {
+				return err
+			}
+		}
+		verified, err := m.checkAdmissionPassword(party, access, in.Password, charged)
+		if err != nil {
+			return err
+		}
+		return m.recordVisits(ctx, q, party.ID, []uuid.UUID{in.CharacterID}, verified)
+	})
+	if charged && !errors.Is(err, ErrPasswordIncorrect) {
+		m.refundPasswordAttempt(ctx, spent)
+	}
+	return err
+}
+
+func (m *Module) recordVisits(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, characters []uuid.UUID, verified bool) error {
+	if err := q.RecordPartyVisits(ctx, sqlcgen.RecordPartyVisitsParams{
+		PartyID: id, CharacterIds: characters, PasswordVerified: verified, EnteredAt: m.clock.Now(),
+	}); err != nil {
+		return fmt.Errorf("party: 寫入進房紀錄失敗: %w", err)
+	}
+	return nil
+}
+
+// 主動離隊或取消申請仍可成功，但已達被踢上限的帳號不能藉此回到房間。
+func (m *Module) restoreVisits(ctx context.Context, q *sqlcgen.Queries, party lockedParty, accountID uuid.UUID, characters []uuid.UUID) error {
+	if !party.Policy.VisitorsAllowed() {
+		return nil
+	}
+	if err := checkKickLimit(ctx, q, party.ID, accountID); err != nil {
+		if errors.Is(err, ErrKickLimitReached) {
+			return nil
+		}
+		return err
+	}
+	access, err := q.GetPartyAccess(ctx, sqlcgen.GetPartyAccessParams{PartyID: party.ID, AccountID: accountID})
+	if err != nil {
+		return fmt.Errorf("party: 取得目前看房資格失敗: %w", err)
+	}
+	if access.Pending || (party.RequiresPassword && !access.QuickVerified) {
+		return nil
+	}
+	return m.recordVisits(ctx, q, party.ID, characters, party.RequiresPassword)
+}
+
+// 送出待審申請會失去看房者的訂閱資格；同帳號有成員時不受影響。
+func (m *Module) suspendVisitForApplication(ctx context.Context, tx db.Tx, id uuid.UUID, p principal.Principal) error {
+	before, err := m.GetMemberCapabilities(ctx, tx, id, p)
+	if err != nil {
+		return err
+	}
+	if err := sqlcgen.New(tx).DeleteAccountVisits(ctx, sqlcgen.DeleteAccountVisitsParams{PartyID: id, AccountID: p.AccountID}); err != nil {
+		return fmt.Errorf("party: 移除申請帳號的進房紀錄失敗: %w", err)
+	}
+	if !before.IsVisitor {
+		return nil
+	}
+	return m.outbox.Enqueue(ctx, tx, revokeVisit(id, p.AccountID))
+}
+
+func revokeVisit(id, accountID uuid.UUID) realtime.Event {
+	return realtime.RevokeSubscriptions(accountID, realtime.SubscriptionRevoked{Room: realtime.PartyRoom(id)})
+}
+
+// 新增或改密碼要收回舊看房資格。取消密碼只清除驗證，保留現有看房者。
+func (m *Module) resetVisitPasswords(ctx context.Context, tx db.Tx, id uuid.UUID, requiresPassword bool) error {
+	q := sqlcgen.New(tx)
+	if err := q.ClearQuickMemberPasswords(ctx, id); err != nil {
+		return err
+	}
+	if !requiresPassword {
+		return q.ClearVisitorPasswords(ctx, id)
+	}
+	accounts, err := q.InvalidatePartyVisits(ctx, id)
+	if err != nil {
+		return fmt.Errorf("party: 撤銷看房資格失敗: %w", err)
+	}
+	events := make([]realtime.Event, 0, len(accounts))
+	for _, accountID := range accounts {
+		events = append(events, revokeVisit(id, accountID))
+	}
+	return m.outbox.Enqueue(ctx, tx, events...)
+}

@@ -330,6 +330,12 @@ func TestPartySchema_RejectsInvalidMembers(t *testing.T) {
 			"role": "LEADER", "exclusive": false, "placeholder_label": "佔位",
 		}, false, true},
 		{"手動佔位必須有標籤", "party_members_placeholder_ck", db.IsCheckViolation, map[string]any{"exclusive": false}, false, true},
+		{"手動佔位不能保留快速隊伍的密碼驗證", "party_members_quick_password_ck", db.IsCheckViolation, map[string]any{
+			"exclusive": false, "placeholder_label": "預留", "quick_password_verified": true,
+		}, false, true},
+		{"已離隊的成員不能保留快速隊伍的密碼驗證", "party_members_quick_password_ck", db.IsCheckViolation, map[string]any{
+			"left_at": now, "leave_reason": "LEFT", "quick_password_verified": true,
+		}, false, false},
 		{"角色成員不能有佔位標籤", "party_members_placeholder_ck", db.IsCheckViolation, map[string]any{"placeholder_label": "佔位"}, false, false},
 		{"佔位標籤最多 20 字元", "party_members_placeholder_ck", db.IsCheckViolation, map[string]any{
 			"exclusive": false, "placeholder_label": strings.Repeat("字", 21),

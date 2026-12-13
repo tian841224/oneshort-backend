@@ -14,7 +14,7 @@ import (
 
 const endPartyMemberships = `-- name: EndPartyMemberships :execrows
 UPDATE party.party_members
-SET left_at = $1, leave_reason = $2
+SET left_at = $1, leave_reason = $2, quick_password_verified = false
 WHERE party_id = $3 AND id = ANY($4::uuid[])
   AND role = 'MEMBER' AND left_at IS NULL
 `

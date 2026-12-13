@@ -107,10 +107,10 @@ func TestGateway_RemembersBoundedNumberOfRevokedSessions(t *testing.T) {
 	for range 9_999 {
 		gw.CloseSession(uuid.New())
 	}
-	require.Contains(t, gw.revokedSessions, first)
+	require.Contains(t, gw.revokedSessions.seen, first)
 	gw.CloseSession(last)
 
-	require.Len(t, gw.revokedSessions, 10_000)
-	require.NotContains(t, gw.revokedSessions, first)
-	require.Contains(t, gw.revokedSessions, last)
+	require.Len(t, gw.revokedSessions.seen, 10_000)
+	require.NotContains(t, gw.revokedSessions.seen, first)
+	require.Contains(t, gw.revokedSessions.seen, last)
 }

@@ -80,7 +80,7 @@ worker（leader）的 outbox 派送者：
 | 房間 | 訂閱資格（`RoomAuthorizer`，由擁有模組註冊） |
 |---|---|
 | `account:{accountId}` | 本人（訪客與會員相同） |
-| `party:{partyId}` | 隊伍狀態（不含聊天）。`party.GetMemberCapabilities`：成員、管理者（公會隊伍含會長、幹部）、QUICK visitor；有待審申請者只能收自己的個人事件，不能訂隊伍房間 |
+| `party:{partyId}` | 隊伍狀態（不含聊天）。`party.GetMemberCapabilities` 允許成員、管理者（公會隊伍含會長、幹部）、QUICK 看房者。同帳號未入隊且有待審申請時只能收自己的個人事件 |
 | `party:{partyId}:chat` | 隊伍聊天。只有成員（隊長與已加入的隊員）；visitor、待審者、只因幹部身分能管理的公會幹部都不行 |
 | `parties:public` | 任何人；只會收到 PUBLIC 隊伍的列表變動 |
 | `guild:{guildId}` | 有效公會成員 |
@@ -88,11 +88,14 @@ worker（leader）的 outbox 派送者：
 | `lobby` | 任何人 |
 | `broadcast` | 任何人（系統公告、跑馬燈、在線人數） |
 
+快速隊伍的看房者送出待審申請，或因隊長新增、更換密碼失去資格時，以 `subscription.revoked` 的 `room` 撤銷該帳號的 `party:{id}`。同帳號仍有成員資格時保留訂閱。最後一個角色離隊時會收到 `rooms` 同時撤銷狀態和聊天，回到看房狀態後可重新訂閱狀態房。詳見 [隊伍設計 §14](03-party.md#14-快速隊伍進房與看房資格36)。
+
 **隊伍聊天的房外提示**（已確認 Q14，C34）：前端在使用者是某隊成員期間，即使不在隊伍頁面也持續訂閱該隊的 `party:{id}:chat`；伺服器每則聊天只發布一次。
 
 授權只在**訂閱時**做一次。資格消失時由事件撤銷，不再每個 frame 重新查資料庫：
 - 擁有模組在資格消失的同一交易內 enqueue 控制事件 `subscription.revoked`，commit 後再經撤銷快速通道直接發布一次（§1）。
 - gateway 收到後，先移除該帳號的相關訂閱，再處理後續事件，所以之後的事件（含聊天快速通道）不會送到已失去資格的連線。
+- 直接發布和 outbox 副本共用同一個撤銷 ID。每個 gateway 記住最近 10,000 個已處理的撤銷 ID，重複投遞不再移除訂閱或通知玩家。未帶 ID 的舊版事件、記錄淘汰或 gateway 重啟後無法辨識的事件一律執行撤銷，玩家可重新訂閱。
 - 每條連線保留訂閱版本；撤銷與 resync 即使沒有現存私密訂閱也會遞增版本。訂閱授權前擷取版本，加入房間時在同一把鎖內確認未改變；較早開始的授權結果不能恢復已撤銷的訂閱：session 仍在重驗時回 `SYSTEM_SESSION_VERIFYING`，否則回 `ACCESS_FORBIDDEN`，兩者都可重新發起訂閱與授權。
 - 私密事件排入送出緩衝時保留房間與該次訂閱版本。每條連線只有一個 writer；它在 `Gateway.mu` 內做最後的版本檢查，作為發送准入點，與撤銷移除訂閱建立一致先後。撤銷先移除訂閱時，舊事件不得寫出；frame 先通過准入時，屬於在途發送。撤銷移除房間索引並使排隊事件失效，再由同一 writer 送出撤銷通知，因此通知之後不會再送出該次舊訂閱的事件，重新訂閱也不能恢復它們。這不是收到 Redis 控制訊息瞬間即可撤回在途 frame 的保證；全域鎖不涵蓋網路寫入。
 - **撤銷可能遺失的情況一律收回私密訂閱**：gateway 與 Redis 的連線恢復、或收到 `system.resync` 時，伺服器**先移除本機所有連線的私密房間訂閱**（只保留 `broadcast`、`lobby`、`parties:public` 與自己的 `account:`），並清除本機 session 快取、對每條連線重新解析 session（已撤銷或過期的以 4401 關閉），再送 `system.resync`。客戶端重新訂閱時重新授權。這樣即使撤銷在 Redis 斷線期間遺失，或客戶端故意不重新訂閱，也不會繼續收到已失去資格的房間。
@@ -124,7 +127,7 @@ worker（leader）的 outbox 派送者：
 - `ref`：客戶端自訂的請求代號，用來對應回覆。
 - 失敗回覆：`{"op":"error","ref":"r3","code":"<ErrorCode>","message":"…"}`，`code` 使用契約中同一份 `ErrorCode`（例如 `REQUEST_RATE_LIMITED`、`ACCESS_SESSION_REQUIRED`）。限流錯誤另帶 `retry_after` 整數秒數。私密房間訂閱等待 session 重驗逾時，或授權完成時 session 正在重驗（含授權期間開始的 resync），回 `SYSTEM_SESSION_VERIFYING`（`retry_after: 1`），連線保留，客戶端稍後重送訂閱，不視為登出。
 - `chat.send` 需要 session，是**唯一**的聊天發送方式（沒有 HTTP 發送端點）。
-- `id`（伺服器 → 客戶端）：經 outbox 的事件是 outbox id（全域遞增）；聊天快速通道的事件是聊天訊息 ID；系統訊息為空。
+- `id`（伺服器 → 客戶端）在經過 outbox 的事件使用 outbox ID，包含直接發布的 `subscription.revoked`。聊天快速通道使用聊天訊息 ID，系統訊息為空。
 - `data` 的內容規則（全系統唯一定義）：識別資料（ID）＋ `revision`，再加上「前端不打 REST 就無法即時顯示」的最少欄位。例如 `chat.message_created` 帶訊息 ID、本文、發送者角色 ID 與發送當下的顯示名稱、時間；`party.member_joined` 只帶 ID 與 revision。**不得**放密碼、token、聯絡方式等敏感資料。
 - 事件 payload 型別手寫在 `internal/events`（登記在 `events.All`），為唯一來源；前端串接時再由該套件自動匯出規格或 TypeScript 型別（[ADR-DRAFT-13](../adr/ADR-DRAFT-13-code-first-contract-export.md)）。
 
@@ -241,7 +244,7 @@ messaging 另向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.Clie
 
 - 每個連線自動收到全站廣播與自己的個人更新；不需登入也能連線（匿名）。
 - 只能接收自己的個人更新，不能訂閱別人的。
-- 隊伍更新：公開一般隊伍只給成員；快速隊伍只給可讀聊天的人（房主與已加入成員，不含 visitor 與待審者）；公會隊伍只給該公會現任成員。
+- 公開一般隊伍的狀態更新只給成員。快速隊伍的狀態更新也給看房者，聊天只給隊長與已入隊的成員（C34）。公會隊伍只給該公會具有訂閱資格的現任成員。
 - 公會更新只給現任成員；幹部專屬更新（例如有新的加入申請）只給會長與幹部。
 - 公開隊伍列表的更新**不包含**公會隊伍；公會隊伍的列表更新只給該公會。
 - 離隊、被踢、隊伍關閉、離開公會、被降職、公會解散後，立即停止收到對應的私密更新與聊天，包括已經排隊但還沒送出的。

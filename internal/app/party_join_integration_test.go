@@ -60,6 +60,7 @@ func TestPartyKickLimit(t *testing.T) {
 		return r
 	}
 	for range 3 {
+		s.enterQuick(t, a, pb.ID, "", http.StatusNoContent)
 		r := join()
 		require.Equal(t, 204, r.status, string(r.body))
 		var id string
@@ -67,6 +68,7 @@ func TestPartyKickLimit(t *testing.T) {
 		s.removePartyMember(t, pb.ID, leader, id, 204)
 	}
 	a = s.leaveAlt(t, a, "LIMALT")
+	require.Equal(t, "PARTY_KICK_LIMIT_REACHED", problem(t, s.enterQuick(t, a, pb.ID, "", http.StatusForbidden)).Code)
 	r := join()
 	require.Equal(t, 403, r.status)
 	require.Equal(t, "PARTY_KICK_LIMIT_REACHED", problem(t, r).Code)

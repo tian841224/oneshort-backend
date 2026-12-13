@@ -75,6 +75,7 @@ type partyBody struct {
 	Viewer   struct {
 		IsMember              bool `json:"is_member"`
 		IsManager             bool `json:"is_manager"`
+		IsVisitor             bool `json:"is_visitor"`
 		HasPendingApplication bool `json:"has_pending_application"`
 	} `json:"viewer"`
 	Target struct {

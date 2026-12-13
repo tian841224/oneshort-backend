@@ -5,7 +5,6 @@ package party
 
 import (
 	"context"
-	"crypto/subtle"
 	"errors"
 	"fmt"
 	"slices"
@@ -64,7 +63,7 @@ func (m *Module) Apply(ctx context.Context, p principal.Principal, in ApplyInput
 	return m.admit(ctx, p, in, false)
 }
 
-// JoinInput 是直接加入免審核快速隊伍的輸入。ClientIP 是已正規化的來源 IP key，只用於密碼限流。
+// JoinInput 指定進房或直接加入快速隊伍的角色。ClientIP 是已正規化的來源 IP key，只用於密碼限流。
 type JoinInput struct {
 	PartyID, CharacterID uuid.UUID
 	Password, ClientIP   string
@@ -152,27 +151,20 @@ func (m *Module) admit(ctx context.Context, p principal.Principal, in ApplyInput
 		if err := checkKickLimit(ctx, q, in.PartyID, fresh.AccountID); err != nil {
 			return err
 		}
+		var verified bool
 		if locked.RequiresPassword {
-			// 隊長身分以鎖定後的最新資料判斷；交易外預判不是隊長（已扣額度）才比對，預判是隊長但現在不是時請客戶端重送。
-			leaderNow, err := q.IsPartyLeaderAccount(ctx, sqlcgen.IsPartyLeaderAccountParams{PartyID: in.PartyID, AccountID: fresh.AccountID})
+			access, err := q.GetPartyAccess(ctx, sqlcgen.GetPartyAccessParams{PartyID: in.PartyID, AccountID: fresh.AccountID})
 			if err != nil {
-				return fmt.Errorf("party.Apply: 查詢隊長失敗: %w", err)
+				return fmt.Errorf("party.Apply: 查詢帳號資格失敗: %w", err)
 			}
-			switch {
-			case policy.PasswordExempt(leaderNow):
-			case direct && in.Password == "":
-				return ErrPasswordRequired
-			case !mustCheckPassword:
+			// 申請未附密碼時，只有預判為隊長的帳號會通過交易外的檢查。
+			if !direct && in.Password == "" && !policy.PasswordExempt(access.IsLeader) {
 				return ErrConcurrentChange
-			default:
-				want, err := m.passwordKeys.Decrypt(locked.PasswordCiphertext, locked.ID[:])
-				if err != nil {
-					return fmt.Errorf("party.Apply: 解密隊伍密碼失敗: %w", err)
-				}
-				if subtle.ConstantTimeCompare(want, []byte(in.Password)) != 1 {
-					refund = false
-					return ErrPasswordIncorrect
-				}
+			}
+			verified, err = m.checkAdmissionPassword(locked, access, in.Password, mustCheckPassword)
+			if err != nil {
+				refund = !errors.Is(err, ErrPasswordIncorrect)
+				return err
 			}
 		}
 		if isMember {
@@ -184,7 +176,7 @@ func (m *Module) admit(ctx context.Context, p principal.Principal, in ApplyInput
 			}
 		}
 		if direct {
-			return m.acceptApplication(ctx, tx, acceptRequest{party: locked, policy: policy, affected: affected, memberID: memberID, applicant: applicantOf(char), auto: true})
+			return m.acceptApplication(ctx, tx, acceptRequest{party: locked, policy: policy, affected: affected, memberID: memberID, applicant: applicantOf(char), auto: true, quickVerified: verified})
 		}
 		slots, err := q.ListSlotOpenings(ctx, in.PartyID)
 		if err != nil {
@@ -198,6 +190,11 @@ func (m *Module) admit(ctx context.Context, p principal.Principal, in ApplyInput
 			return ErrNoCompatibleSlot
 		}
 
+		if policy.VisitorsAllowed() {
+			if err := m.suspendVisitForApplication(ctx, tx, locked.ID, fresh); err != nil {
+				return err
+			}
+		}
 		now := m.clock.Now()
 		if err := q.InsertApplication(ctx, sqlcgen.InsertApplicationParams{
 			ID: appID, PartyID: in.PartyID, CharacterID: in.CharacterID, PreferredSlotID: in.PreferredSlotID, CreatedAt: now,
@@ -449,7 +446,12 @@ func (m *Module) CancelApplication(ctx context.Context, p principal.Principal, i
 		if err != nil {
 			return err
 		}
-		if _, err := lockPartySet(ctx, q, []uuid.UUID{in.PartyID}, in.PartyID); err != nil {
+		// 自行取消可能寫入角色的進房紀錄，先依外鍵順序取得角色共享鎖。
+		if _, err := m.identity.LockCharacterShared(ctx, tx, pre.CharacterID); err != nil {
+			return err
+		}
+		party, err := lockPartySet(ctx, q, []uuid.UUID{in.PartyID}, in.PartyID)
+		if err != nil {
 			if errors.Is(err, ErrNotFound) {
 				return ErrApplicationNotFound
 			}
@@ -462,6 +464,9 @@ func (m *Module) CancelApplication(ctx context.Context, p principal.Principal, i
 		if err != nil {
 			return fmt.Errorf("party.CancelApplication: 查詢申請失敗: %w", err)
 		}
+		if app.CharacterID != pre.CharacterID {
+			return ErrConcurrentChange
+		}
 		now := m.clock.Now()
 		n, err := q.CancelApplication(ctx, sqlcgen.CancelApplicationParams{PartyID: app.PartyID, ID: app.ID, CancelReason: ptr(cancelByApplicant), DecidedAt: &now})
 		if err != nil {
@@ -469,6 +474,9 @@ func (m *Module) CancelApplication(ctx context.Context, p principal.Principal, i
 		}
 		if n != 1 {
 			return ErrApplicationNotPending
+		}
+		if err := m.restoreVisits(ctx, q, party, fresh.AccountID, []uuid.UUID{app.CharacterID}); err != nil {
+			return err
 		}
 		return m.outbox.Enqueue(ctx, tx, realtime.ToRoom(realtime.PartyRoom(app.PartyID), events.TypePartyApplicationCancelled,
 			events.PartyApplicationCancelled{PartyID: app.PartyID, ApplicationID: app.ID}))
@@ -497,6 +505,7 @@ type acceptRequest struct {
 	decidedBy        *uuid.UUID
 	deciderAccountID *uuid.UUID
 	auto             bool // 免審核的自動接受：申請人當下就看到結果，不另外通知
+	quickVerified    bool
 }
 
 // acceptApplication 把申請人放進最適合的空席位並收尾：重算狀態、取消失效申請、登記通知與事件。
@@ -514,7 +523,7 @@ func (m *Module) acceptApplication(ctx context.Context, tx db.Tx, r acceptReques
 	}
 	if err := q.InsertMember(ctx, sqlcgen.InsertMemberParams{
 		ID: r.memberID, PartyID: r.party.ID, SlotID: &best.ID, CharacterID: &r.applicant.CharacterID,
-		Exclusive: r.policy.Exclusive(), JoinedAt: now,
+		Exclusive: r.policy.Exclusive(), JoinedAt: now, QuickPasswordVerified: r.quickVerified,
 	}); err != nil {
 		switch {
 		case db.IsUniqueViolation(err, "party_members_exclusive_uq"):
@@ -523,6 +532,11 @@ func (m *Module) acceptApplication(ctx context.Context, tx db.Tx, r acceptReques
 			return ErrAlreadyMember
 		}
 		return fmt.Errorf("party.acceptApplication: 寫入成員失敗: %w", err)
+	}
+	if r.policy.VisitorsAllowed() {
+		if err := q.DeletePartyVisit(ctx, sqlcgen.DeletePartyVisitParams{PartyID: r.party.ID, CharacterID: r.applicant.CharacterID}); err != nil {
+			return err
+		}
 	}
 	// 快速直接加入沒有申請紀錄。
 	if r.appID != uuid.Nil {

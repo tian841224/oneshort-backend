@@ -47,8 +47,8 @@ const (
 	resyncResolveTO   = 5 * time.Second
 	presenceTimeout   = 2 * time.Second
 	touchTimeout      = 2 * time.Second
-	// revokedSessionCapacity 只需涵蓋「解析 session 到登記連線」期間抵達的撤銷，滿了淘汰最舊的。
-	revokedSessionCapacity = 10_000
+	// session 與訂閱撤銷各自保留最近的識別碼，滿了淘汰最舊的。
+	revocationCapacity = 10_000
 )
 
 // RoomAuthorizer 由擁有該房間前綴的業務模組實作，負責在訂閱時檢查權限。
@@ -141,16 +141,14 @@ type Gateway struct {
 	maxAnonConnsPerIP     int
 	maxRoomsPerConn       int
 
-	mu        sync.RWMutex
-	closing   bool
-	conns     map[uuid.UUID]*clientConn
-	rooms     map[string]map[uuid.UUID]*clientConn
-	byAccount map[uuid.UUID]map[uuid.UUID]*clientConn
-	bySession map[uuid.UUID]map[uuid.UUID]*clientConn
-	// 以下三個欄位由 mu 保護
-	revokedSessions map[uuid.UUID]struct{}
-	revokedOrder    []uuid.UUID
-	revokedNext     int
+	mu                      sync.RWMutex
+	closing                 bool
+	conns                   map[uuid.UUID]*clientConn
+	rooms                   map[string]map[uuid.UUID]*clientConn
+	byAccount               map[uuid.UUID]map[uuid.UUID]*clientConn
+	bySession               map[uuid.UUID]map[uuid.UUID]*clientConn
+	revokedSessions         recentRevocations[uuid.UUID]
+	subscriptionRevocations recentRevocations[string]
 
 	resyncVersion uint64
 	resyncPending *resyncRequest
@@ -281,7 +279,6 @@ func NewGateway(cfg GatewayConfig) (*Gateway, error) {
 		rooms:                 make(map[string]map[uuid.UUID]*clientConn),
 		byAccount:             make(map[uuid.UUID]map[uuid.UUID]*clientConn),
 		bySession:             make(map[uuid.UUID]map[uuid.UUID]*clientConn),
-		revokedSessions:       make(map[uuid.UUID]struct{}),
 	}, nil
 }
 
@@ -376,7 +373,7 @@ func (g *Gateway) handleRedisEvent(ctx context.Context, payload string) {
 			g.logger.WarnContext(ctx, "subscription.revoked payload 格式錯誤", slog.Any("error", err))
 			return
 		}
-		targets := g.revokeAccountSubscriptions(accountID, revoked)
+		targets := g.revokeAccountSubscriptions(accountID, ev.ID, revoked)
 		for _, c := range targets {
 			g.enqueueToConn(c, outboundFrame{payload: raw})
 		}
@@ -392,7 +389,7 @@ func (g *Gateway) CloseSession(sessionID uuid.UUID) {
 		return
 	}
 	g.mu.Lock()
-	g.rememberRevokedLocked(sessionID)
+	g.revokedSessions.remember(sessionID)
 	set := g.bySession[sessionID]
 	targets := make([]*clientConn, 0, len(set))
 	for _, c := range set {
@@ -441,19 +438,30 @@ func (g *Gateway) isClosing() bool {
 	return closing
 }
 
-// rememberRevokedLocked 記住已撤銷的 session，讓握手中、尚未登記的連線也能被關閉。
-func (g *Gateway) rememberRevokedLocked(sessionID uuid.UUID) {
-	if _, known := g.revokedSessions[sessionID]; known {
-		return
+// recentRevocations 由 Gateway.mu 保護，用環形佇列依收到的順序淘汰識別碼。
+type recentRevocations[K comparable] struct {
+	seen  map[K]struct{}
+	order []K
+	next  int
+}
+
+// remember 回報是否新記入一筆撤銷，重複收到時不改變淘汰順序。
+func (r *recentRevocations[K]) remember(id K) bool {
+	if _, known := r.seen[id]; known {
+		return false
 	}
-	if len(g.revokedOrder) < revokedSessionCapacity {
-		g.revokedOrder = append(g.revokedOrder, sessionID)
+	if r.seen == nil {
+		r.seen = make(map[K]struct{})
+	}
+	if len(r.order) < revocationCapacity {
+		r.order = append(r.order, id)
 	} else {
-		delete(g.revokedSessions, g.revokedOrder[g.revokedNext])
-		g.revokedOrder[g.revokedNext] = sessionID
-		g.revokedNext = (g.revokedNext + 1) % revokedSessionCapacity
+		delete(r.seen, r.order[r.next])
+		r.order[r.next] = id
+		r.next = (r.next + 1) % revocationCapacity
 	}
-	g.revokedSessions[sessionID] = struct{}{}
+	r.seen[id] = struct{}{}
+	return true
 }
 
 // registerConn 登記連線；Gateway 關閉中回傳 false。
@@ -478,7 +486,7 @@ func (g *Gateway) registerConn(c *clientConn) bool {
 			g.bySession[p.SessionID] = make(map[uuid.UUID]*clientConn)
 		}
 		g.bySession[p.SessionID][c.id] = c
-		if _, revoked := g.revokedSessions[p.SessionID]; revoked {
+		if _, revoked := g.revokedSessions.seen[p.SessionID]; revoked {
 			c.closeWith(CloseSessionRevoked, "工作階段已失效")
 		} else if c.resyncSeen != g.resyncVersion {
 			c.closeWith(websocket.StatusTryAgainLater, "暫時無法驗證工作階段，請重新連線")

@@ -64,6 +64,7 @@ type Slot struct {
 type Viewer struct {
 	IsMember              bool
 	IsManager             bool
+	IsVisitor             bool
 	HasPendingApplication bool
 }
 
@@ -98,12 +99,9 @@ type Detail struct {
 
 // viewerAccess 是檢視者在這支隊伍上的身分，詳情的各種遮罩與資格都由它推導。
 type viewerAccess struct {
-	isMember         bool // 目前在隊中
+	Viewer
 	wasMemberAtClose bool // 關閉時仍在隊中（保留期內可以檢視）
-	isLeader         bool
-	pending          bool
 	grant            bool
-	verifiedVisitor  bool
 }
 
 // GetParty 回傳隊伍詳情。隱藏或已關閉的隊伍只有成員看得到，其餘情況回 PARTY_NOT_FOUND；
@@ -139,16 +137,14 @@ func (m *Module) getParty(ctx context.Context, q *sqlcgen.Queries, p principal.P
 	if err != nil {
 		return Detail{}, err
 	}
-	isManager := policy.CanManage(access.isLeader, false)
-
 	status := domain.Status(row.Status)
-	if status == domain.StatusHidden && !access.isMember {
+	if status == domain.StatusHidden && !access.IsMember {
 		return Detail{}, ErrNotFound
 	}
-	if status == domain.StatusClosed && !access.isMember && !access.wasMemberAtClose {
+	if status == domain.StatusClosed && !access.IsMember && !access.wasMemberAtClose {
 		return Detail{}, ErrNotFound
 	}
-	passwordCleared := access.isMember || access.wasMemberAtClose || isManager || access.pending || access.grant || access.verifiedVisitor
+	passwordCleared := access.IsMember || access.wasMemberAtClose || access.IsManager || access.HasPendingApplication || access.grant || access.IsVisitor
 	if row.RequiresPassword && !passwordCleared {
 		return Detail{}, ErrPasswordRequired
 	}
@@ -166,15 +162,13 @@ func (m *Module) getParty(ctx context.Context, q *sqlcgen.Queries, p principal.P
 		Status: status, HiddenReason: row.HiddenReason, ActiveUntil: row.ActiveUntil,
 		CloseReason: row.CloseReason, ClosedAt: row.ClosedAt, Revision: row.Revision,
 		CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
-		Slots: slotsFromRows(slots),
-		Viewer: Viewer{
-			IsMember: access.isMember, IsManager: isManager, HasPendingApplication: access.pending,
-		},
+		Slots:  slotsFromRows(slots),
+		Viewer: access.Viewer,
 	}
-	if access.isMember || isManager || policy.OpenRoomChannelPublic(row.RequiresPassword, row.RequiresApproval) {
+	if access.IsMember || access.IsManager || policy.OpenRoomChannelPublic(row.RequiresPassword, row.RequiresApproval) {
 		d.Channel = row.Channel
 	}
-	if isManager && row.RequiresPassword {
+	if access.IsManager && row.RequiresPassword {
 		pw, err := m.passwordKeys.Decrypt(row.PasswordCiphertext, row.ID[:])
 		if err != nil {
 			return Detail{}, fmt.Errorf("party.GetParty: 解密隊伍密碼失敗: %w", err)
@@ -191,34 +185,17 @@ func (m *Module) loadViewerAccess(ctx context.Context, q *sqlcgen.Queries, p pri
 	if !p.HasSession() {
 		return a, nil
 	}
-	ms, err := q.ListViewerMemberships(ctx, sqlcgen.ListViewerMembershipsParams{PartyID: row.ID, AccountID: p.AccountID})
+	rowAccess, err := q.GetPartyAccess(ctx, sqlcgen.GetPartyAccessParams{PartyID: row.ID, AccountID: p.AccountID})
 	if err != nil {
-		return a, fmt.Errorf("party.GetParty: 查詢成員關係失敗: %w", err)
+		return a, fmt.Errorf("party.GetParty: 查詢隊伍身分失敗: %w", err)
 	}
-	for _, mm := range ms {
-		switch {
-		case mm.LeftAt == nil:
-			a.isMember = true
-			a.isLeader = a.isLeader || mm.Role == "LEADER"
-		case row.ClosedAt != nil && mm.LeaveReason != nil && *mm.LeaveReason == "PARTY_CLOSED" && row.ClosedAt.After(now.Add(-closedRetention)):
-			a.wasMemberAtClose = true
+	a.Viewer = viewerOf(rowAccess)
+	a.wasMemberAtClose = rowAccess.MemberAtClose && row.ClosedAt != nil && row.ClosedAt.After(now.Add(-closedRetention))
+	if row.RequiresPassword && !a.IsMember && !a.IsVisitor && !a.HasPendingApplication && !a.wasMemberAtClose {
+		a.grant, err = q.HasActivePasswordGrant(ctx, sqlcgen.HasActivePasswordGrantParams{PartyID: row.ID, AccountID: p.AccountID, Now: now})
+		if err != nil {
+			return a, fmt.Errorf("party.GetParty: 查詢密碼授權失敗: %w", err)
 		}
-	}
-	if a.isMember {
-		return a, nil
-	}
-	if a.pending, err = q.HasPendingApplication(ctx, sqlcgen.HasPendingApplicationParams{PartyID: row.ID, AccountID: p.AccountID}); err != nil {
-		return a, fmt.Errorf("party.GetParty: 查詢待審申請失敗: %w", err)
-	}
-	// 有密碼的隊伍才需要查其他放行條件。
-	if !row.RequiresPassword {
-		return a, nil
-	}
-	if a.grant, err = q.HasActivePasswordGrant(ctx, sqlcgen.HasActivePasswordGrantParams{PartyID: row.ID, AccountID: p.AccountID, Now: now}); err != nil {
-		return a, fmt.Errorf("party.GetParty: 查詢密碼授權失敗: %w", err)
-	}
-	if a.verifiedVisitor, err = q.HasPasswordVerifiedVisitor(ctx, sqlcgen.HasPasswordVerifiedVisitorParams{PartyID: row.ID, AccountID: p.AccountID}); err != nil {
-		return a, fmt.Errorf("party.GetParty: 查詢 visitor 失敗: %w", err)
 	}
 	return a, nil
 }

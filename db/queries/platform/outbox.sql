@@ -2,14 +2,21 @@
 -- sqlc 會依這些查詢產生 internal/platform/outbox/sqlcgen 裡的 Go 函式；改完要執行 `make generate`。
 -- 「-- name: 查詢名 :one|:many|:exec|:execrows」是 sqlc 的必要格式，不能改。
 
--- InsertOutboxEvents 在呼叫端交易內批次寫入待派送事件。
--- name: InsertOutboxEvents :exec
-INSERT INTO platform.outbox_events (room, type, data, created_at)
-SELECT
-    unnest(@rooms::text[]),
-    unnest(@types::text[]),
-    unnest(@payloads::jsonb[]),
-    @created_at::timestamptz;
+-- InsertOutboxEvents 批次寫入待派送事件，回傳撤銷快速通道所需的事件與識別碼。
+-- name: InsertOutboxEvents :many
+WITH inserted AS (
+    INSERT INTO platform.outbox_events (room, type, data, created_at)
+    SELECT
+        unnest(@rooms::text[]),
+        unnest(@types::text[]),
+        unnest(@payloads::jsonb[]),
+        @created_at::timestamptz
+    RETURNING id, room, type, data, created_at
+)
+SELECT id, room, data, created_at
+FROM inserted
+WHERE type = @revocation_type::text
+ORDER BY id;
 
 -- NotifyOutbox 在交易提交時送出 outbox 頻道通知，喚醒派送者。
 -- name: NotifyOutbox :exec

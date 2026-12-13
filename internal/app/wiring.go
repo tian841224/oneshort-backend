@@ -188,6 +188,7 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		WriteError:      ew.Write,
 		OnResetSessions: c.Identity.ForgetAllSessions,
 		Presence:        c.Stats,
+		Authorizers:     c.Party.Rooms(),
 		OpHandlers:      c.Messaging.ClientOps(),
 		Metrics:         p.Metrics,
 	})

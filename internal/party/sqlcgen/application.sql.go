@@ -279,17 +279,18 @@ func (q *Queries) InsertApplication(ctx context.Context, arg InsertApplicationPa
 }
 
 const insertMember = `-- name: InsertMember :exec
-INSERT INTO party.party_members (id, party_id, slot_id, character_id, role, exclusive, placeholder_label, joined_at, left_at, leave_reason)
-VALUES ($1, $2, $3, $4, 'MEMBER', $5, NULL, $6, NULL, NULL)
+INSERT INTO party.party_members (id, party_id, slot_id, character_id, role, exclusive, quick_password_verified, joined_at)
+VALUES ($1, $2, $3, $4, 'MEMBER', $5, $6, $7)
 `
 
 type InsertMemberParams struct {
-	ID          uuid.UUID
-	PartyID     uuid.UUID
-	SlotID      *uuid.UUID
-	CharacterID *uuid.UUID
-	Exclusive   bool
-	JoinedAt    time.Time
+	ID                    uuid.UUID
+	PartyID               uuid.UUID
+	SlotID                *uuid.UUID
+	CharacterID           *uuid.UUID
+	Exclusive             bool
+	QuickPasswordVerified bool
+	JoinedAt              time.Time
 }
 
 func (q *Queries) InsertMember(ctx context.Context, arg InsertMemberParams) error {
@@ -299,6 +300,7 @@ func (q *Queries) InsertMember(ctx context.Context, arg InsertMemberParams) erro
 		arg.SlotID,
 		arg.CharacterID,
 		arg.Exclusive,
+		arg.QuickPasswordVerified,
 		arg.JoinedAt,
 	)
 	return err

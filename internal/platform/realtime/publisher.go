@@ -19,7 +19,7 @@ const directPublishTimeout = 2 * time.Second
 
 // DirectEvent 是 commit 後直接發布到 rt:events 的事件內容。
 type DirectEvent struct {
-	// ID 為事件識別碼：聊天快速通道填聊天訊息 ID，系統訊息與撤銷快速通道可留空。
+	// ID 在聊天快速通道填聊天訊息 ID，撤銷快速通道填 outbox ID，系統訊息留空。
 	ID   string
 	Room string
 	Type string
