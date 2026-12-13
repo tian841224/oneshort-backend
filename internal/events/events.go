@@ -99,7 +99,7 @@ type PartyMemberJoined struct {
 	Revision int64     `json:"revision"`
 }
 
-// PartyMemberLeft 表示成員離隊或被移出；同一次移出多個角色只推送一次。
+// PartyMemberLeft 表示成員離隊或被移出，同一操作依離隊帳號各推送一次。
 type PartyMemberLeft struct {
 	PartyID  uuid.UUID `json:"party_id"`
 	Revision int64     `json:"revision"`

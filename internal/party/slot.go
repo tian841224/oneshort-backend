@@ -171,11 +171,15 @@ func (m *Module) lockSlotChange(ctx context.Context, tx db.Tx, q *sqlcgen.Querie
 	return locked, affected, fresh, nil
 }
 
+func (s Slot) snapshot() domain.SlotSnapshot {
+	return domain.SlotSnapshot{
+		ID: s.ID, SlotOrder: s.SlotOrder, Note: s.Note, IsRequired: s.IsRequired,
+		MinLevel: s.MinLevel, MaxLevel: s.MaxLevel, JobClassIDs: s.JobClassIDs,
+	}
+}
+
 func (m *Module) writeSlot(ctx context.Context, tx db.Tx, q *sqlcgen.Queries, in slotChange, current Slot, policy domain.Policy) error {
-	s, err := in.edit.Apply(domain.SlotSnapshot{
-		ID: current.ID, SlotOrder: current.SlotOrder, Note: current.Note, IsRequired: current.IsRequired,
-		MinLevel: current.MinLevel, MaxLevel: current.MaxLevel, JobClassIDs: current.JobClassIDs,
-	}, policy)
+	s, err := in.edit.Apply(current.snapshot(), policy)
 	if err != nil {
 		return err
 	}
@@ -190,15 +194,23 @@ func (m *Module) writeSlot(ctx context.Context, tx db.Tx, q *sqlcgen.Queries, in
 			}
 		}
 	}
-	if in.add {
-		err = q.InsertSlot(ctx, sqlcgen.InsertSlotParams{PartyID: in.partyID, ID: s.ID, SlotOrder: s.SlotOrder, JobClassIds: s.JobClassIDs, MinLevel: s.MinLevel, MaxLevel: s.MaxLevel, IsRequired: s.IsRequired, Note: s.Note})
+	if err := saveSlot(ctx, q, in.partyID, s, in.add); err != nil {
+		return err
+	}
+	return m.fillSlot(ctx, q, in, current.Member, policy)
+}
+
+func saveSlot(ctx context.Context, q *sqlcgen.Queries, partyID uuid.UUID, s domain.SlotSnapshot, add bool) error {
+	var err error
+	if add {
+		err = q.InsertSlot(ctx, sqlcgen.InsertSlotParams{PartyID: partyID, ID: s.ID, SlotOrder: s.SlotOrder, JobClassIds: s.JobClassIDs, MinLevel: s.MinLevel, MaxLevel: s.MaxLevel, IsRequired: s.IsRequired, Note: s.Note})
 	} else {
-		err = q.UpdateSlot(ctx, sqlcgen.UpdateSlotParams{PartyID: in.partyID, ID: s.ID, JobClassIds: s.JobClassIDs, MinLevel: s.MinLevel, MaxLevel: s.MaxLevel, IsRequired: s.IsRequired, Note: s.Note})
+		err = q.UpdateSlot(ctx, sqlcgen.UpdateSlotParams{PartyID: partyID, ID: s.ID, SlotOrder: s.SlotOrder, JobClassIds: s.JobClassIDs, MinLevel: s.MinLevel, MaxLevel: s.MaxLevel, IsRequired: s.IsRequired, Note: s.Note})
 	}
 	if err != nil {
 		return fmt.Errorf("party: 寫入席位失敗: %w", err)
 	}
-	return m.fillSlot(ctx, q, in, current.Member, policy)
+	return nil
 }
 
 func (m *Module) fillSlot(ctx context.Context, q *sqlcgen.Queries, in slotChange, member *SlotMember, policy domain.Policy) error {
@@ -214,15 +226,15 @@ func (m *Module) fillSlot(ctx context.Context, q *sqlcgen.Queries, in slotChange
 		}
 		return q.RenamePlaceholder(ctx, sqlcgen.RenamePlaceholderParams{PartyID: in.partyID, ID: member.MemberID, PlaceholderLabel: label})
 	}
-	if !place && label == nil {
-		return nil
+	if !place {
+		if label == nil {
+			return nil
+		}
+		return m.insertPlaceholder(ctx, q, in.partyID, in.slotID, label)
 	}
 	memberID, err := uuid.NewV7()
 	if err != nil {
 		return fmt.Errorf("party: 產生成員 ID 失敗: %w", err)
-	}
-	if !place {
-		return q.InsertPlaceholder(ctx, sqlcgen.InsertPlaceholderParams{PartyID: in.partyID, ID: memberID, SlotID: &in.slotID, PlaceholderLabel: label, JoinedAt: now})
 	}
 	exists, err := q.IsCharacterMember(ctx, sqlcgen.IsCharacterMemberParams{PartyID: in.partyID, CharacterID: &id})
 	if err != nil {
@@ -238,26 +250,44 @@ func (m *Module) fillSlot(ctx context.Context, q *sqlcgen.Queries, in slotChange
 	return err
 }
 
-func (m *Module) removeSlot(ctx context.Context, tx db.Tx, q *sqlcgen.Queries, locked lockedParty, current Slot) error {
+func (m *Module) insertPlaceholder(ctx context.Context, q *sqlcgen.Queries, partyID, slotID uuid.UUID, label *string) error {
+	id, err := uuid.NewV7()
+	if err != nil {
+		return fmt.Errorf("party: 產生手動佔位 ID 失敗: %w", err)
+	}
+	return q.InsertPlaceholder(ctx, sqlcgen.InsertPlaceholderParams{PartyID: partyID, ID: id, SlotID: &slotID, PlaceholderLabel: label, JoinedAt: m.clock.Now()})
+}
+
+func (m *Module) reconcileSlots(ctx context.Context, tx db.Tx, partyID uuid.UUID, deleted, removedCharacters []uuid.UUID) error {
 	// 刪除會將偏好席位外鍵清空，必須先保留申請人的偏好並改指向可用席位。
-	rows, err := q.ListSlotOpenings(ctx, locked.ID)
+	q := sqlcgen.New(tx)
+	rows, err := q.ListSlotOpenings(ctx, partyID)
 	if err != nil {
 		return err
 	}
-	remaining := slices.DeleteFunc(openingsOf(rows), func(s domain.SlotOpening) bool { return s.ID == current.ID })
-	notes, err := m.reevaluatePending(ctx, q, locked.ID, remaining, m.clock.Now())
+	remaining := slices.DeleteFunc(openingsOf(rows), func(s domain.SlotOpening) bool { return slices.Contains(deleted, s.ID) })
+	notes, err := m.reevaluatePending(ctx, q, partyID, remaining, m.clock.Now(), removedCharacters...)
 	if err != nil {
 		return err
 	}
 	if err := m.messaging.Notify(ctx, tx, notes); err != nil {
 		return err
 	}
-	if err := q.DeleteSlot(ctx, sqlcgen.DeleteSlotParams{PartyID: locked.ID, ID: current.ID}); err != nil {
+	for _, id := range deleted {
+		if err := q.DeleteSlot(ctx, sqlcgen.DeleteSlotParams{PartyID: partyID, ID: id}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (m *Module) removeSlot(ctx context.Context, tx db.Tx, q *sqlcgen.Queries, locked lockedParty, current Slot) error {
+	if err := m.reconcileSlots(ctx, tx, locked.ID, []uuid.UUID{current.ID}, nil); err != nil {
 		return err
 	}
 	if err := q.CloseSlotGap(ctx, sqlcgen.CloseSlotGapParams{PartyID: locked.ID, SlotOrder: current.SlotOrder}); err != nil {
 		return err
 	}
-	_, err = m.finishPartyChange(ctx, tx, locked.ID, locked.Status, locked.Policy)
+	_, err := m.finishPartyChange(ctx, tx, locked.ID, locked.Status, locked.Policy)
 	return err
 }

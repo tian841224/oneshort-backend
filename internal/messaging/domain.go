@@ -17,7 +17,7 @@ import (
 // NotificationType 是系統支援的標準個人通知類型，格式為 <聚合>.<過去式動作>。
 type NotificationType string
 
-// 11 個標準個人通知類型。
+// 標準個人通知類型依偏好分類排列。
 const (
 	NotifyPartyApplicationAccepted      NotificationType = "party.application_accepted"
 	NotifyPartyApplicationRejected      NotificationType = "party.application_rejected"
@@ -29,6 +29,7 @@ const (
 	NotifyPartyMemberLeft         NotificationType = "party.member_left"
 
 	NotifyPartyMemberKicked  NotificationType = "party.member_kicked"
+	NotifyPartyMemberRemoved NotificationType = "party.member_removed"
 	NotifyPartyStatusChanged NotificationType = "party.status_changed"
 	NotifyPartyClosed        NotificationType = "party.closed"
 	NotifyPartyIdleWarning   NotificationType = "party.idle_warning"
@@ -54,6 +55,7 @@ var notificationPreferenceMap = map[NotificationType]preferenceCategory{
 	NotifyPartyMemberLeft:         prefPartyInvites,
 
 	NotifyPartyMemberKicked:  prefAlways,
+	NotifyPartyMemberRemoved: prefAlways,
 	NotifyPartyStatusChanged: prefAlways,
 	NotifyPartyClosed:        prefAlways,
 	NotifyPartyIdleWarning:   prefAlways,

@@ -19,7 +19,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
 )
 
-// CreateInput 是建立隊伍的輸入。隊長角色必須是呼叫者名下的角色，隊長永遠佔第一格。
+// CreateInput 是建立隊伍的輸入。隊長角色必須是呼叫者名下的角色，建立時佔第一格。
 type CreateInput struct {
 	LeaderCharacterID uuid.UUID
 	Kind              domain.Kind
@@ -163,35 +163,47 @@ func (m *Module) publishListChanged(ctx context.Context, tx db.Tx, policy domain
 		events.PartiesChanged{PartyID: id, Revision: revision}))
 }
 
-// checkCatalogReferences 確認目標與職業條件指向存在的參照資料。參照資料是啟動時載入、少有變動的資料，
-// 在交易外檢查即可；檢查之後才被刪除的情況由外鍵擋下。
+// checkCatalogReferences 在交易外檢查目標與職業。參照資料依部署時的清單新增或更新。
 func (m *Module) checkCatalogReferences(ctx context.Context, s domain.Snapshot) error {
-	var fields []apperr.FieldError
-	bad := func(field, msg string) {
-		fields = append(fields, apperr.FieldError{Field: field, Code: domain.ErrInvalid.Code, Message: msg})
-	}
 	if err := m.checkTargetReferences(ctx, m.pool, s); err != nil {
 		return err
 	}
-	jobs, err := m.catalog.ListJobClasses(ctx)
+	known, err := m.loadJobClasses(ctx)
 	if err != nil {
 		return err
 	}
-	known := make(map[int16]bool, len(jobs))
-	for _, j := range jobs {
-		known[j.ID] = true
-	}
+	var fields []apperr.FieldError
 	for i, sl := range s.Slots {
-		for _, id := range sl.JobClassIDs {
-			if !known[id] {
-				bad(fmt.Sprintf("slots[%d].job_class_ids", i), fmt.Sprintf("找不到職業 %d", id))
-			}
-		}
+		fields = append(fields, unknownJobClasses(known, i, sl.JobClassIDs)...)
 	}
 	if len(fields) > 0 {
 		return domain.ErrInvalid.WithFields(fields...)
 	}
 	return nil
+}
+
+func (m *Module) loadJobClasses(ctx context.Context) (map[int16]bool, error) {
+	jobs, err := m.catalog.ListJobClasses(ctx, m.pool)
+	if err != nil {
+		return nil, err
+	}
+	known := make(map[int16]bool, len(jobs))
+	for _, j := range jobs {
+		known[j.ID] = true
+	}
+	return known, nil
+}
+
+func unknownJobClasses(known map[int16]bool, index int, ids []int16) []apperr.FieldError {
+	var fields []apperr.FieldError
+	for _, id := range ids {
+		if !known[id] {
+			fields = append(fields, apperr.FieldError{
+				Field: fmt.Sprintf("slots[%d].job_class_ids", index), Code: domain.ErrInvalid.Code, Message: fmt.Sprintf("找不到職業 %d", id),
+			})
+		}
+	}
+	return fields
 }
 
 func (m *Module) checkTargetReferences(ctx context.Context, q db.Querier, s domain.Snapshot) error {

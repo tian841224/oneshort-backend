@@ -12,3 +12,12 @@ var ErrMemberNotFound = apperr.NotFound("PARTY_MEMBER_NOT_FOUND", "找不到這�
 
 // ErrLeaderCannotLeave 表示隊長只能解散隊伍。
 var ErrLeaderCannotLeave = apperr.Conflict("PARTY_LEADER_CANNOT_LEAVE", "隊長不能離隊或被踢出")
+
+// ErrRevisionConflict 表示編輯開始後隊伍已有變動，需重新讀取。
+var ErrRevisionConflict = apperr.Conflict("PARTY_REVISION_CONFLICT", "隊伍已有變動，請重新讀取隊伍")
+
+// ErrSlotConflict 表示要改動的席位換了佔用者，需隊長重新確認。
+var ErrSlotConflict = apperr.Conflict("PARTY_SLOT_CONFLICT", "要調整的席位已有新成員，請重新確認名單")
+
+// ErrReplaceNewMember 表示整隊編輯指定了不在隊伍內的成員。
+var ErrReplaceNewMember = apperr.Conflict("PARTY_REPLACE_NEW_MEMBER", "整隊編輯只能移動或移出現有成員")

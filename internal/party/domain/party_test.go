@@ -68,7 +68,7 @@ func TestNew_StandardImmediateTwoSlots(t *testing.T) {
 	require.Empty(t, s.Slots[0].JobClassIDs, "空陣列代表不限職業")
 
 	require.Equal(t, uuid.MustParse("00000000-0000-7000-8000-0000000000c1"), s.Leader.CharacterID)
-	require.Equal(t, s.Slots[0].ID, s.Leader.SlotID, "隊長永遠佔第一格")
+	require.Equal(t, s.Slots[0].ID, s.Leader.SlotID, "建立時隊長佔第一格")
 	require.True(t, s.Leader.Exclusive, "即時隊伍的隊長佔用活動排他")
 }
 

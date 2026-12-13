@@ -120,11 +120,31 @@ func TestListQueries_OrderAndFilter(t *testing.T) {
 	_, err = m.ListRaidTargets(ctx, &bad)
 	testkit.RequireCode(t, err, catalog.ErrRaidTargetKindInvalid.Code)
 
-	jobs, err := m.ListJobClasses(ctx)
+	jobs, err := m.ListJobClasses(ctx, pool)
 	require.NoError(t, err)
 	require.Len(t, jobs, 48)
 	require.Equal(t, catalog.JobClass{ID: 0, Name: "初心者"}, jobs[0])
 	require.Equal(t, catalog.JobClass{ID: 1500, Name: "閃雷悍將"}, jobs[len(jobs)-1])
+}
+
+func TestListJobClasses_UsesCallerTransaction(t *testing.T) {
+	m, pool := seeded(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	tx, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = testkit.Rollback(tx) }()
+	_, err = tx.Exec(ctx, `INSERT INTO catalog.job_classes (id, name) VALUES (9999, '交易內職業')`)
+	require.NoError(t, err)
+	extra := catalog.JobClass{ID: 9999, Name: "交易內職業"}
+	inside, err := m.ListJobClasses(ctx, tx)
+	require.NoError(t, err)
+	require.Contains(t, inside, extra)
+	cancel()
+	require.NoError(t, testkit.Rollback(tx))
+	outside, err := m.ListJobClasses(t.Context(), pool)
+	require.NoError(t, err)
+	require.NotContains(t, outside, extra)
 }
 
 func TestLookups_FoundAndNotFound(t *testing.T) {

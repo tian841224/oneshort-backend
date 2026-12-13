@@ -29,6 +29,7 @@ func TestNotificationType_ValidAndPreferenceFiltering(t *testing.T) {
 		NotifyPartyMemberJoined,
 		NotifyPartyMemberLeft,
 		NotifyPartyMemberKicked,
+		NotifyPartyMemberRemoved,
 		NotifyPartyStatusChanged,
 		NotifyPartyClosed,
 		NotifyPartyIdleWarning,
@@ -90,6 +91,11 @@ func TestNotificationType_ValidAndPreferenceFiltering(t *testing.T) {
 		"全部關閉仍送被踢通知": {
 			prefs: Preferences{},
 			typ:   NotifyPartyMemberKicked,
+			want:  true,
+		},
+		"全部關閉仍送整隊編輯移出成員通知": {
+			prefs: Preferences{},
+			typ:   NotificationType("party.member_removed"),
 			want:  true,
 		},
 		"全部關閉仍送隊伍狀態變更通知": {

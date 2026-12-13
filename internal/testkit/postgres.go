@@ -68,6 +68,13 @@ func NewDB(t testing.TB) *db.Pool {
 	return pool
 }
 
+// Rollback 在清理手動開啟的測試交易時，給予獨立的五秒期限，避免沿用已取消的測試 context。
+func Rollback(tx pgx.Tx) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return tx.Rollback(ctx)
+}
+
 // adminURL 回傳資料庫伺服器網址。連不上時直接讓測試失敗（不會略過），
 // 避免整合測試在沒有資料庫的情況下默默通過。
 func adminURL(t testing.TB) string {
