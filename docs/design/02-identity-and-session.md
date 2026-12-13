@@ -220,7 +220,7 @@ Discord OAuth 不會提供角色代碼。Discord 與快速登入帳號共用時�
 
 | 介面 | 方法（摘要） | 誰用 |
 |---|---|---|
-| `identity` 公開方法（消費端可定義小介面） | `GetCharacterForAction(ctx, q, accountID, characterID)`：驗證角色屬於帳號、未刪除（不上鎖）；`LockCharacterForAction(ctx, tx, accountID, characterID)`：同上並 `FOR SHARE`；`LockCharacters(ctx, tx, ids)`：依 id 升序 `FOR SHARE` 並回傳資料；`GetAccountKind(ctx, q, accountID)`；`CountMembers(ctx, q)` | party、guild、moderation、stats |
+| `identity` 公開方法（消費端可定義小介面） | `GetCharacterForAction(ctx, q, accountID, characterID)`：驗證角色屬於帳號、未刪除（不上鎖）；`LockCharacterForAction(ctx, tx, accountID, characterID)`：同上並 `FOR SHARE`；`LockCharacters(ctx, tx, ids)`：以單一語句依 id 升序 `FOR SHARE` 鎖定角色（含已停用，找不到的不回傳）並回傳資料，呼叫端為 party（預約改即時、整組取代席位）與 guild，須排在帳號鎖之後、隊伍鎖之前；`GetAccountKind(ctx, q, accountID)`；`CountMembers(ctx, q)` | party、guild、moderation、stats |
 | `LockCurrentCharacter(ctx, tx, principal)` | 在呼叫端交易鎖定帳號並重驗 session，回傳目前啟用角色 ID | messaging |
 | `LockSession(ctx, tx, principal)` | 在呼叫端交易鎖定帳號、重驗 session 與帳號存續狀態，回傳最新 Principal；允許沒有目前角色 | messaging（通知異動與偏好寫入）、identity（目前角色授權） |
 | `LockOwnedCharacter(ctx, tx, principal, characterID)` | 鎖帳號並重驗 session，鎖定名下指定角色，回傳角色與最新 Principal | party（建立、申請） |

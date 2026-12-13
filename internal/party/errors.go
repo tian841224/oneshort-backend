@@ -43,8 +43,12 @@ var (
 )
 
 var (
-	ErrSlotNotFound     = apperr.NotFound("PARTY_SLOT_NOT_FOUND", "找不到這個席位")
-	ErrSlotOccupied     = apperr.Conflict("PARTY_SLOT_OCCUPIED", "這個席位已有人佔用")
-	ErrSlotLimit        = apperr.Conflict("PARTY_SLOT_LIMIT", "隊伍最多只能有六個席位")
+	// ErrSlotNotFound 表示席位不存在，或不屬於這支隊伍。
+	ErrSlotNotFound = apperr.NotFound("PARTY_SLOT_NOT_FOUND", "找不到這個席位")
+	// ErrSlotOccupied 表示席位已有成員佔用，不能刪除或改動。
+	ErrSlotOccupied = apperr.Conflict("PARTY_SLOT_OCCUPIED", "這個席位已有人佔用")
+	// ErrSlotLimit 表示隊伍的席位數已達上限。
+	ErrSlotLimit = apperr.Conflict("PARTY_SLOT_LIMIT", "隊伍最多只能有六個席位")
+	// ErrKickLimitReached 表示該帳號已被這支隊伍踢出達三次，不能再加入。
 	ErrKickLimitReached = apperr.Forbidden("PARTY_KICK_LIMIT_REACHED", "此帳號已被這支隊伍踢出三次")
 )

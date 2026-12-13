@@ -63,6 +63,7 @@ func (m *Module) Apply(ctx context.Context, p principal.Principal, in ApplyInput
 	return m.admit(ctx, p, in, false)
 }
 
+// JoinInput 是直接加入免審核快速隊伍的輸入。ClientIP 是已正規化的來源 IP key，只用於密碼限流。
 type JoinInput struct {
 	PartyID, CharacterID uuid.UUID
 	Password, ClientIP   string

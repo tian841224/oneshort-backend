@@ -1,3 +1,5 @@
+// 用途：檢查席位部分修改的合併結果、職業排序去重與快速隊伍的條件限制。
+
 package domain_test
 
 import (

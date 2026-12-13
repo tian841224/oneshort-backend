@@ -102,6 +102,10 @@ func (m *Module) saveRevision(ctx context.Context, tx db.Tx, id uuid.UUID, oldSt
 	if err := m.outbox.Enqueue(ctx, tx, evs...); err != nil {
 		return 0, err
 	}
+	// 隱藏隊伍不在公開列表，不能經公開房間帶出它的 ID 與版本。
+	if status == domain.StatusHidden || status == domain.StatusClosed {
+		return rev, nil
+	}
 	return rev, m.publishListChanged(ctx, tx, policy, id, rev)
 }
 
