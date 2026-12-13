@@ -8,7 +8,7 @@
 
 | 要做的事 | 參照檔案 | 備註 |
 |---|---|---|
-| 合併前追蹤審查意見 | `scripts/reviewverdict/issues.go`、`issues_test.go`、`.github/workflows/claude-pr-review.yml` | 依 PR 與問題編號去重，部分失敗後可補開 |
+| 合併前追蹤審查意見 | [ai-pr.yml](../../.github/workflows/ai-pr.yml)、[ADR-DRAFT-22](../adr/ADR-DRAFT-22-shared-ai-pr-workflow.md) | 依 PR 與問題編號去重，部分失敗後可補開 |
 | 模組入口、對外契約與跨模組查詢（0.4） | `internal/catalog/catalog.go` | 主套件匯出方法與型別；跨模組查詢用 `Find…` 回傳 `(值, found, err)` |
 | 領域值型別、驗證、Parse 函式（0.4） | `internal/catalog/catalog.go`、`seed.go` | catalog 是唯讀資料，所以欄位匯出；**有不變量的聚合要用不匯出欄位**（見下方「待補」） |
 | 錯誤宣告（0.4；platform 的範例是 `internal/platform/apperr/codes.go`） | `internal/catalog/errors.go` | 各套件依責任宣告，模組內不可重碼 |

@@ -128,7 +128,7 @@ make run               # 本機跑 oneshort all（需先 make migrate；0.4 起�
 ## 9. Git
 
 - Conventional Commits（semantic-release 依此決定版本）：`feat`、`fix`、`refactor`、`docs`、`test`、`chore`；scope 用模組名，例如 `feat(party): 新增鎖順序說明`。type 與 scope 用英文，描述與內文用台灣繁體中文。破壞性變更在內文寫 `BREAKING CHANGE:`。
-- commit 作者與 committer 一律是 `Tian <jacky841224j@gmail.com>`；commit 訊息不加 `Co-Authored-By: Claude`、`Claude-Session:` 等 AI 署名行。例外（自動修正機制啟用後適用，目前 ADR-DRAFT-18 仍是草稿、尚未實作）：CI 的自動修正（[ADR-DRAFT-18](docs/adr/ADR-DRAFT-18-ci-auto-fix-and-merge.md)）以 GitHub App 身分推送，訊息一樣照 git-commit 規範（`類型(模組): 標題` 加條列），由 `scripts/claudefix` 產生並驗證，不加 `fix(auto)` 前綴與 AI 標記，只靠作者 `oneshort-autofix[bot]` 辨識。
+- commit 作者與 committer 一律是 `Tian <jacky841224j@gmail.com>`；commit 訊息不加 `Co-Authored-By: Claude`、`Claude-Session:` 等 AI 署名行。例外為 CI 自動修正，透過 GitHub App 以 `oneshort-autofix[bot]` 身分推送。共用流程產生並驗證提交訊息，沿用 `類型(模組): 標題` 加條列，不加 `fix(auto)` 前綴或 AI 標記。
 - PR 標題比照 commit 格式（例如 `docs(party): 新增鎖順序說明`），PR 內文用台灣繁體中文並照 [PR 範本](.github/pull_request_template.md)；不加「Generated with Claude Code」、Claude Code session 連結或其他 AI 產生標記。
 - 功能、修復、發版以 `develop` 為基底；hotfix 以 `master` 為基底。`demo` 分支只用來部署 Demo：以 `develop` → `demo` 的 PR 更新，不直接在上面開發（[framework/10 §2.5](docs/framework/10-deployment-environments.md#25-部署流程demo-分支--demo-環境)）。
 - 一個 roadmap 項目 = 一個分支 = 一個 PR；產生碼與來源放在同一個 commit。
@@ -146,7 +146,37 @@ make run               # 本機跑 oneshort all（需先 make migrate；0.4 起�
    - 判定為誤判或不適用：寫下理由，不得直接略過。
    - 牽涉業務規則或安全取捨、無法自行判斷的：停下來問使用者，不開 PR。
 3. **記錄**：PR 描述必須有 `## Security review` 區段（見 [PR 範本](.github/pull_request_template.md)），寫明審查的 commit、發現數量、每項發現的處理方式（修正的 commit 或誤判理由）；沒有發現就寫「無發現」。
-4. **重跑**：開 PR 後若再推送程式碼、契約、SQL、設定或 workflow 的變更，推送前再跑一次並更新該區段；只改文件可以不重跑，但要在區段註明。CI 自動修正的推送（ADR-DRAFT-18，自動修正機制啟用後適用）不在本機執行，改以 CI 的決定性掃描（CodeQL、gosec、gitleaks、dependency review）與 Claude 審查的資安項目取代，PR 描述的區段由自動化在合併前註明這一點。
+4. **重跑**：開 PR 後若再推送程式碼、契約、SQL、設定或 workflow 的變更，推送前再跑一次並更新該區段；只改文件可以不重跑，但要在區段註明。CI 自動修正的推送（[ADR-DRAFT-22](docs/adr/ADR-DRAFT-22-shared-ai-pr-workflow.md)）不在本機執行，改以 CI 的決定性掃描（CodeQL、gosec、gitleaks、govulncheck、Trivy）與 Claude 審查的資安項目取代，PR 範本的 `Security review` 區段須保留這項說明。自動修正提交的審查結果見該提交的 CI 紀錄與 PR 審查留言。
 5. **無法執行**時（例如環境沒有 `/security-review`）：不開 PR，在回報中說明原因，由使用者決定。
 
-這是唯一的 Claude security-review 關卡。CI 另有 Claude PR 審查（`.github/workflows/claude-pr-review.yml`，2026-12-09 決定；2026-12-10 改為每次推送重審並追蹤上一版報告），屬輔助意見，不是 GitHub 的必過檢查，也不取代本節的本機審查；但擁有者開的 PR 的審查 verdict 決定是否啟用 auto-merge（見 ADR-DRAFT-18）。報告使用 Critical／High／Medium／Low／Suggestion 五級，與本機 review 的 P1／P2／P3 對應為：Critical、High 視為 P1，Medium 視為 P2，Low 視為 P3，Suggestion 不列入本機必修項目。擁有者送往 `develop` 的 PR 在啟用自動合併前，CI 會為未解決的 Low、Suggestion 各開一張 Issue，開單失敗就暫停自動合併。CI 上的決定性資安檢查見 [framework/12](docs/framework/12-security-testing.md)，與本機審查都要做，不能互相取代。
+這是唯一的 Claude security-review 關卡。CI 另有 Claude PR 審查（`.github/workflows/ai-pr.yml` 呼叫共用流程，每次推送重審並追蹤上一版報告），屬輔助意見，不是 GitHub 的必過檢查，也不取代本節的本機審查；但擁有者送往 `develop` 的 PR 以審查 verdict 決定是否啟用 auto-merge（見 ADR-DRAFT-22）。報告使用 Critical／High／Medium／Low／Suggestion 五級，與本機 review 的 P1／P2／P3 對應為：Critical、High 視為 P1，Medium 視為 P2，Low 視為 P3，Suggestion 不列入本機必修項目。擁有者送往 `develop` 的 PR 在啟用自動合併前，CI 會為未解決的 Low、Suggestion 各開一張 Issue，開單失敗就暫停自動合併。CI 上的決定性資安檢查見 [framework/12](docs/framework/12-security-testing.md)，與本機審查都要做，不能互相取代。
+
+### CI 審查的專案分級判準
+
+首審與重審均套用以下判準。專案規則與通用範例不同時，以本節為準。未解決的 Critical、High、Medium 會阻擋自動合併。Low、Suggestion 在有必修項目時才順帶處理，依報告順序最多五項，排除 `db/queries/`、`db/migrations/` 及不可寫入的路徑。
+
+嚴重等級（依序由高到低；沒有發現的等級省略，完全沒有問題就直接說明）：
+- **Critical（必修｜資料損壞、安全漏洞、違反核心規範）**：
+  - 路由漏掉 Access 設定，或授權沒有在寫入交易內以最新資料透過 domain policy 判斷
+  - 子資源查詢漏掉父資源 ID 條件（IDOR），或信任客戶端傳入的 account_id／character_id
+  - 跨模組寫入對方 schema，或跨模組匯入 sqlcgen
+  - GUILD 資料送到公開房間，或撤銷權限未發送 subscription.revoked
+  - Log、錯誤回應或事件 payload 洩漏機密、個資、SQL 或內部堆疊
+- **High（應修｜特定條件下結果錯誤或資料風險）**：
+  - 多步寫入沒有包在單一資料庫交易內，或在交易 callback 內呼叫 Redis、HTTP 或外部服務
+  - 鎖順序違反全域表，或修改子表前未先鎖聚合根
+  - migration 非冪等、手寫 SQL 有破壞資料風險，或缺少明確命名的約束
+  - 資料修正腳本沒有試跑（dry-run）模式，或沒有限定影響範圍
+  - 冪等、並發或重試路徑可能重複執行寫入
+- **Medium（建議修｜契約、測試與架構）**：
+  - request struct 缺欄位驗證、錯誤未使用 apperr、新路由缺少對應測試
+  - 修改業務行為卻缺少測試，或以 sqlmock／miniredis 代替真實 PostgreSQL 測試
+  - 測試仍執行卻移除關鍵斷言，例如原本驗證錯誤碼與資料未變，現在只驗證回應失敗。若改用共用函式或表格測試且仍驗證相同行為，視為等價重構
+  - 時間未經注入 clock，或每日／每週計算未使用 kernel/gamecalendar
+  - 程序內快取／限流表未設容量上限，或外部 HTTP client 未設逾時
+  - 隊伍種類差異未收斂在 PartyPolicy，或公開介面、事件、API 異動未同步更新文件與 events.All
+- **Low（可選｜維護性）**：
+  - 註解違反規範（開發進度、參考路徑或步驟編號等禁止內容）
+  - 重複邏輯可抽取共用、命名或可讀性小幅改善
+- **Suggestion（純建議｜不影響合併）**：
+  - 非必要的設計替代方案、未來擴充提醒或微調建議

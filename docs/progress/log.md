@@ -919,6 +919,15 @@
 - **限制**　只在一次性資料庫驗證。實際環境建立索引會短暫阻擋隊伍寫入。先套用 migration，關團功能啟用前需停用舊的訪客清除工作。回滾前先停用依賴檢視表的新版工作。提醒以伺服器寫入時間起算，客戶端離線期間無法保證即時收到。
 - **下一步**　合併後進入 3.9，處理訪客過期、合併與示範隊伍。
 
+## 2026-12-14 — AI PR 自動化改用共用流程
+
+- 分支／PR：`codex/shared-ai-pr-workflow`，基於 `develop`，尚未推送或開 PR。
+- 完成：以 `ai-pr.yml` 呼叫 `ai-pr-workflow` 的 `v1` 對應提交 `3430a56`，移除兩份舊流程及其 Go 工具。五級判準移入 `AGENTS.md`，分支、可寫目錄、SQL 例外及 Go 驗證留在後端。CI、CodeQL、Demo 部署及前端契約不變。
+- 驗證：隔離環境的 `make check`、修正後驗證指令、actionlint、16 組事件與模擬報告檢查通過。可用 Node.js 24 重跑 `.github/tests/ai-pr.mjs`。
+- 未完成／已知限制：尚無實際 PR 的端到端結果。目標分支合併新版 `AGENTS.md` 後才會採用完整的專案分級補充。
+- 決定：共用流程固定引用完整 SHA，專案設定與升版驗證見 [ADR-DRAFT-22](../adr/ADR-DRAFT-22-shared-ai-pr-workflow.md)。
+- 下一步：待本分支進入 PR 階段，確認重審、修正、開單與合併後的分支清理。
+
 ## 2026-12-14 — 3.9 訪客生命週期與示範隊伍
 
 - **分支／PR**　`feat/3.9-party-guest-lifecycle` → `develop`。
