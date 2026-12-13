@@ -60,6 +60,23 @@ type ApplyInput struct {
 
 // Apply 以呼叫者名下的角色申請加入隊伍。隊伍免審核時，同一交易內直接接受並回傳已接受的申請。
 func (m *Module) Apply(ctx context.Context, p principal.Principal, in ApplyInput) (Application, error) {
+	return m.admit(ctx, p, in, false)
+}
+
+// JoinInput 是直接加入免審核快速隊伍的輸入。ClientIP 是已正規化的來源 IP key，只用於密碼限流。
+type JoinInput struct {
+	PartyID, CharacterID uuid.UUID
+	Password, ClientIP   string
+}
+
+// JoinParty 將角色直接加入免審核的快速隊伍，重送不重複建立成員。
+func (m *Module) JoinParty(ctx context.Context, p principal.Principal, in JoinInput) error {
+	_, err := m.admit(ctx, p, ApplyInput{PartyID: in.PartyID, CharacterID: in.CharacterID, Password: in.Password, ClientIP: in.ClientIP}, true)
+	return err
+}
+
+// admit 共用身分、密碼和鎖定流程，直接加入不建立申請。
+func (m *Module) admit(ctx context.Context, p principal.Principal, in ApplyInput, direct bool) (Application, error) {
 	if !p.HasSession() {
 		return Application{}, apperr.ErrSessionRequired
 	}
@@ -74,7 +91,8 @@ func (m *Module) Apply(ctx context.Context, p principal.Principal, in ApplyInput
 	if !policy.Supported() || !joinable(pre.Status) {
 		return Application{}, ErrNotFound
 	}
-	if !policy.ApplicationAllowed(pre.RequiresApproval) {
+	requiresApplication := policy.ApplicationAllowed(pre.RequiresApproval)
+	if direct == requiresApplication {
 		return Application{}, ErrJoinMethodInvalid
 	}
 	autoAccept := !pre.RequiresApproval
@@ -83,13 +101,16 @@ func (m *Module) Apply(ctx context.Context, p principal.Principal, in ApplyInput
 		return Application{}, err
 	}
 
-	spent, mustCheckPassword, err := m.spendApplyPasswordAttempt(ctx, p, pre.RequiresPassword, in)
+	spent, mustCheckPassword, err := m.spendApplyPasswordAttempt(ctx, p, pre.RequiresPassword && (!direct || in.Password != ""), in)
 	if err != nil {
 		return Application{}, err
 	}
-	appID, err := uuid.NewV7()
-	if err != nil {
-		return Application{}, fmt.Errorf("party.Apply: 產生申請 ID 失敗: %w", err)
+	var appID uuid.UUID
+	if !direct {
+		appID, err = uuid.NewV7()
+		if err != nil {
+			return Application{}, fmt.Errorf("party.Apply: 產生申請 ID 失敗: %w", err)
+		}
 	}
 	memberID, err := uuid.NewV7()
 	if err != nil {
@@ -106,9 +127,6 @@ func (m *Module) Apply(ctx context.Context, p principal.Principal, in ApplyInput
 		if err != nil {
 			return err
 		}
-		if err := m.checkApplicantEligibility(ctx, tx, fresh, policy, pre.AllowUnlinked); err != nil {
-			return err
-		}
 		locked, err := lockPartySet(ctx, q, affected, in.PartyID)
 		if err != nil {
 			return err
@@ -120,6 +138,19 @@ func (m *Module) Apply(ctx context.Context, p principal.Principal, in ApplyInput
 			string(locked.Timing) != pre.Timing {
 			return ErrConcurrentChange
 		}
+		isMember, err := q.IsCharacterMember(ctx, sqlcgen.IsCharacterMemberParams{PartyID: in.PartyID, CharacterID: &in.CharacterID})
+		if err != nil {
+			return fmt.Errorf("party.Apply: 查詢成員失敗: %w", err)
+		}
+		if isMember && direct {
+			return nil
+		}
+		if err := m.checkApplicantEligibility(ctx, tx, fresh, policy, pre.AllowUnlinked); err != nil {
+			return err
+		}
+		if err := checkKickLimit(ctx, q, in.PartyID, fresh.AccountID); err != nil {
+			return err
+		}
 		if locked.RequiresPassword {
 			// 隊長身分以鎖定後的最新資料判斷；交易外預判不是隊長（已扣額度）才比對，預判是隊長但現在不是時請客戶端重送。
 			leaderNow, err := q.IsPartyLeaderAccount(ctx, sqlcgen.IsPartyLeaderAccountParams{PartyID: in.PartyID, AccountID: fresh.AccountID})
@@ -128,6 +159,8 @@ func (m *Module) Apply(ctx context.Context, p principal.Principal, in ApplyInput
 			}
 			switch {
 			case policy.PasswordExempt(leaderNow):
+			case direct && in.Password == "":
+				return ErrPasswordRequired
 			case !mustCheckPassword:
 				return ErrConcurrentChange
 			default:
@@ -141,17 +174,16 @@ func (m *Module) Apply(ctx context.Context, p principal.Principal, in ApplyInput
 				}
 			}
 		}
+		if isMember {
+			return ErrAlreadyMember
+		}
 		if autoAccept && policy.Exclusive() {
 			if err := m.ensureAffectedUnchanged(ctx, q, affected, in.PartyID, in.CharacterID); err != nil {
 				return err
 			}
 		}
-		isMember, err := q.IsCharacterMember(ctx, sqlcgen.IsCharacterMemberParams{PartyID: in.PartyID, CharacterID: &in.CharacterID})
-		if err != nil {
-			return fmt.Errorf("party.Apply: 查詢成員失敗: %w", err)
-		}
-		if isMember {
-			return ErrAlreadyMember
+		if direct {
+			return m.acceptApplication(ctx, tx, acceptRequest{party: locked, policy: policy, affected: affected, memberID: memberID, applicant: applicantOf(char), auto: true})
 		}
 		slots, err := q.ListSlotOpenings(ctx, in.PartyID)
 		if err != nil {
@@ -276,8 +308,8 @@ func (m *Module) ReviewApplication(ctx context.Context, p principal.Principal, i
 		return Application{}, apperr.ErrSessionRequired
 	}
 	q := sqlcgen.New(m.pool)
-	app, err := q.GetApplication(ctx, in.ApplicationID)
-	if db.IsNoRows(err) || (err == nil && app.PartyID != in.PartyID) {
+	app, err := q.GetApplication(ctx, sqlcgen.GetApplicationParams{PartyID: in.PartyID, ID: in.ApplicationID})
+	if db.IsNoRows(err) {
 		return Application{}, ErrApplicationNotFound
 	}
 	if err != nil {
@@ -332,7 +364,7 @@ func (m *Module) ReviewApplication(ctx context.Context, p principal.Principal, i
 		if !policy.CanManage(isLeader, false) {
 			return apperr.ErrForbidden
 		}
-		cur, err := q.GetApplication(ctx, in.ApplicationID)
+		cur, err := q.GetApplication(ctx, sqlcgen.GetApplicationParams{PartyID: in.PartyID, ID: in.ApplicationID})
 		if err != nil {
 			return fmt.Errorf("party.ReviewApplication: 重讀申請失敗: %w", err)
 		}
@@ -351,6 +383,9 @@ func (m *Module) ReviewApplication(ctx context.Context, p principal.Principal, i
 		}
 		if locked.Status == string(domain.StatusClosed) {
 			return ErrNotFound
+		}
+		if err := checkKickLimit(ctx, q, in.PartyID, cur.AccountID); err != nil {
+			return err
 		}
 		if applicant.DeletedAt != nil {
 			return ErrApplicantUnavailable
@@ -374,7 +409,7 @@ func (m *Module) ReviewApplication(ctx context.Context, p principal.Principal, i
 }
 
 func (m *Module) rejectApplication(ctx context.Context, tx db.Tx, q *sqlcgen.Queries, app sqlcgen.GetApplicationRow, decidedBy *uuid.UUID, now time.Time) error {
-	n, err := q.DecideApplication(ctx, sqlcgen.DecideApplicationParams{ID: app.ID, Status: applicationRejected, DecidedAt: &now, DecidedBy: decidedBy})
+	n, err := q.DecideApplication(ctx, sqlcgen.DecideApplicationParams{PartyID: app.PartyID, ID: app.ID, Status: applicationRejected, DecidedAt: &now, DecidedBy: decidedBy})
 	if err != nil {
 		return fmt.Errorf("party.ReviewApplication: 拒絕申請失敗: %w", err)
 	}
@@ -400,8 +435,8 @@ func (m *Module) CancelApplication(ctx context.Context, p principal.Principal, i
 		return apperr.ErrSessionRequired
 	}
 	// 鎖定前先用無鎖查詢擋下不屬於呼叫者的申請，避免拿任意申請 ID 就能讓別人的隊伍被鎖住；交易內會重驗。
-	pre, err := sqlcgen.New(m.pool).GetApplication(ctx, in.ApplicationID)
-	if db.IsNoRows(err) || (err == nil && (pre.PartyID != in.PartyID || pre.AccountID != p.AccountID)) {
+	pre, err := sqlcgen.New(m.pool).GetApplication(ctx, sqlcgen.GetApplicationParams{PartyID: in.PartyID, ID: in.ApplicationID})
+	if db.IsNoRows(err) || (err == nil && pre.AccountID != p.AccountID) {
 		return ErrApplicationNotFound
 	}
 	if err != nil {
@@ -419,15 +454,15 @@ func (m *Module) CancelApplication(ctx context.Context, p principal.Principal, i
 			}
 			return err
 		}
-		app, err := q.GetApplication(ctx, in.ApplicationID)
-		if db.IsNoRows(err) || (err == nil && (app.PartyID != in.PartyID || app.AccountID != fresh.AccountID)) {
+		app, err := q.GetApplication(ctx, sqlcgen.GetApplicationParams{PartyID: in.PartyID, ID: in.ApplicationID})
+		if db.IsNoRows(err) || (err == nil && app.AccountID != fresh.AccountID) {
 			return ErrApplicationNotFound
 		}
 		if err != nil {
 			return fmt.Errorf("party.CancelApplication: 查詢申請失敗: %w", err)
 		}
 		now := m.clock.Now()
-		n, err := q.CancelApplication(ctx, sqlcgen.CancelApplicationParams{ID: app.ID, CancelReason: ptr(cancelByApplicant), DecidedAt: &now})
+		n, err := q.CancelApplication(ctx, sqlcgen.CancelApplicationParams{PartyID: app.PartyID, ID: app.ID, CancelReason: ptr(cancelByApplicant), DecidedAt: &now})
 		if err != nil {
 			return fmt.Errorf("party.CancelApplication: 取消申請失敗: %w", err)
 		}
@@ -488,14 +523,16 @@ func (m *Module) acceptApplication(ctx context.Context, tx db.Tx, r acceptReques
 		}
 		return fmt.Errorf("party.acceptApplication: 寫入成員失敗: %w", err)
 	}
-	n, err := q.DecideApplication(ctx, sqlcgen.DecideApplicationParams{ID: r.appID, Status: applicationAccepted, DecidedAt: &now, DecidedBy: r.decidedBy})
-	if err != nil {
-		return fmt.Errorf("party.acceptApplication: 接受申請失敗: %w", err)
+	// 快速直接加入沒有申請紀錄。
+	if r.appID != uuid.Nil {
+		n, err := q.DecideApplication(ctx, sqlcgen.DecideApplicationParams{PartyID: r.party.ID, ID: r.appID, Status: applicationAccepted, DecidedAt: &now, DecidedBy: r.decidedBy})
+		if err != nil {
+			return fmt.Errorf("party.acceptApplication: 接受申請失敗: %w", err)
+		}
+		if n != 1 {
+			return ErrApplicationNotPending
+		}
 	}
-	if n != 1 {
-		return ErrApplicationNotPending
-	}
-
 	occupied := len(slots) - len(openings) + 1
 	newStatus := domain.StatusAfterOccupancy(domain.Status(r.party.Status), len(slots), occupied)
 	revision, err := q.UpdatePartyAfterJoin(ctx, sqlcgen.UpdatePartyAfterJoinParams{ID: r.party.ID, Status: string(newStatus), Now: now})
@@ -505,20 +542,12 @@ func (m *Module) acceptApplication(ctx context.Context, tx db.Tx, r acceptReques
 
 	var notes []messaging.Notification
 	if r.policy.Exclusive() {
-		others := slices.DeleteFunc(slices.Clone(r.affected), func(id uuid.UUID) bool { return id == r.party.ID })
-		if len(others) > 0 {
-			cancelled, err := q.CancelPendingElsewhere(ctx, sqlcgen.CancelPendingElsewhereParams{
-				CharacterID: r.applicant.CharacterID, PartyIds: others, DecidedAt: &now,
-			})
-			if err != nil {
-				return fmt.Errorf("party.acceptApplication: 取消其他申請失敗: %w", err)
-			}
-			for _, c := range cancelled {
-				notes = append(notes, autoCancelledNote(r.applicant.AccountID, c.PartyID, c.ID, cancelAcceptedElsewhere))
-			}
+		notes, err = cancelOtherApplications(ctx, q, r.party.ID, r.applicant.CharacterID, r.applicant.AccountID, r.affected, now)
+		if err != nil {
+			return err
 		}
 	}
-	more, err := m.reevaluatePending(ctx, q, r.party.ID, slices.DeleteFunc(slices.Clone(openings), func(o domain.SlotOpening) bool { return o.ID == best.ID }), best.ID, now)
+	more, err := m.reevaluatePending(ctx, q, r.party.ID, slices.DeleteFunc(slices.Clone(openings), func(o domain.SlotOpening) bool { return o.ID == best.ID }), now)
 	if err != nil {
 		return err
 	}
@@ -571,24 +600,27 @@ func (m *Module) notifyLeaderOfJoin(ctx context.Context, q *sqlcgen.Queries, r a
 	return nil
 }
 
-// reevaluatePending 在一個席位被佔用後，依申請先後重新判斷其他待審申請：沒有任何相容空位的取消，
-// 偏好席位剛被佔走的改指向最適合的剩餘空位。
-func (m *Module) reevaluatePending(ctx context.Context, q *sqlcgen.Queries, partyID uuid.UUID, remaining []domain.SlotOpening, taken uuid.UUID, now time.Time) ([]messaging.Notification, error) {
+// reevaluatePending 在席位變動後，依申請先後重新判斷其他待審申請：沒有任何相容空位的取消，
+// 偏好席位不再適用的改指向最適合的剩餘空位。
+func (m *Module) reevaluatePending(ctx context.Context, q *sqlcgen.Queries, partyID uuid.UUID, remaining []domain.SlotOpening, now time.Time) ([]messaging.Notification, error) {
 	pending, err := q.ListPendingApplicants(ctx, partyID)
 	if err != nil {
 		return nil, fmt.Errorf("party.acceptApplication: 查詢待審申請失敗: %w", err)
 	}
 	var notes []messaging.Notification
 	for _, a := range pending {
-		best, ok := domain.BestSlot(remaining, domain.Candidate{JobClassID: a.CharacterJobClassID, Level: a.CharacterLevel})
+		candidate := domain.Candidate{JobClassID: a.CharacterJobClassID, Level: a.CharacterLevel}
+		best, ok := domain.BestSlot(remaining, candidate)
 		switch {
 		case !ok:
-			if _, err := q.CancelApplication(ctx, sqlcgen.CancelApplicationParams{ID: a.ID, CancelReason: ptr(cancelNoCompatibleSlot), DecidedAt: &now}); err != nil {
+			if _, err := q.CancelApplication(ctx, sqlcgen.CancelApplicationParams{PartyID: partyID, ID: a.ID, CancelReason: ptr(cancelNoCompatibleSlot), DecidedAt: &now}); err != nil {
 				return nil, fmt.Errorf("party.acceptApplication: 取消申請失敗: %w", err)
 			}
 			notes = append(notes, autoCancelledNote(a.AccountID, partyID, a.ID, cancelNoCompatibleSlot))
-		case a.PreferredSlotID != nil && *a.PreferredSlotID == taken:
-			if err := q.RepointApplication(ctx, sqlcgen.RepointApplicationParams{ID: a.ID, PreferredSlotID: &best.ID}); err != nil {
+		case a.PreferredSlotID != nil && !slices.ContainsFunc(remaining, func(o domain.SlotOpening) bool {
+			return o.ID == *a.PreferredSlotID && o.Accepts(candidate)
+		}):
+			if err := q.RepointApplication(ctx, sqlcgen.RepointApplicationParams{PartyID: partyID, ID: a.ID, PreferredSlotID: &best.ID}); err != nil {
 				return nil, fmt.Errorf("party.acceptApplication: 改指向席位失敗: %w", err)
 			}
 		}
@@ -605,6 +637,7 @@ func autoCancelledNote(accountID, partyID, appID uuid.UUID, reason string) messa
 
 // lockedParty 是鎖定後的隊伍列。
 type lockedParty struct {
+	Policy             domain.Policy
 	ID                 uuid.UUID
 	Status             string
 	Timing             domain.Timing
@@ -628,7 +661,7 @@ func lockPartySet(ctx context.Context, q *sqlcgen.Queries, ids []uuid.UUID, main
 			return lockedParty{}, ErrNotFound
 		}
 		return lockedParty{
-			ID: r.ID, Status: r.Status, Timing: domain.Timing(r.Timing),
+			Policy: policyOf(r.Kind, r.Scope, r.Timing), ID: r.ID, Status: r.Status, Timing: domain.Timing(r.Timing),
 			RequiresPassword: r.RequiresPassword, RequiresApproval: r.RequiresApproval, AllowUnlinked: r.AllowUnlinked, PasswordCiphertext: r.PasswordCiphertext,
 		}, nil
 	}

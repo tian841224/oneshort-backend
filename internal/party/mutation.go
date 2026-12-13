@@ -1,0 +1,155 @@
+// 用途：共用入隊限制、申請連動，以及隊伍狀態、版本和即時事件的更新。
+
+package party
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/tian841224/oneshort-backend/internal/events"
+	"github.com/tian841224/oneshort-backend/internal/messaging"
+	"github.com/tian841224/oneshort-backend/internal/party/domain"
+	"github.com/tian841224/oneshort-backend/internal/party/sqlcgen"
+	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
+	"github.com/tian841224/oneshort-backend/internal/platform/db"
+	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
+)
+
+func checkKickLimit(ctx context.Context, q *sqlcgen.Queries, partyID, accountID uuid.UUID) error {
+	count, err := q.CountAccountKicks(ctx, sqlcgen.CountAccountKicksParams{PartyID: partyID, AccountID: accountID})
+	if err != nil {
+		return fmt.Errorf("party: 查詢被踢次數失敗: %w", err)
+	}
+	if count >= 3 {
+		return ErrKickLimitReached
+	}
+	return nil
+}
+
+// 呼叫端已鎖定所有受影響的隊伍；本隊的申請由入隊操作自行處理。
+func cancelOtherApplications(ctx context.Context, q *sqlcgen.Queries, partyID, characterID, accountID uuid.UUID, affected []uuid.UUID, now time.Time) ([]messaging.Notification, error) {
+	others := slices.DeleteFunc(slices.Clone(affected), func(id uuid.UUID) bool { return id == partyID })
+	if len(others) == 0 {
+		return nil, nil
+	}
+	cancelled, err := q.CancelPendingElsewhere(ctx, sqlcgen.CancelPendingElsewhereParams{CharacterID: characterID, PartyIds: others, DecidedAt: &now})
+	if err != nil {
+		return nil, fmt.Errorf("party: 取消其他申請失敗: %w", err)
+	}
+	notes := make([]messaging.Notification, 0, len(cancelled))
+	for _, c := range cancelled {
+		notes = append(notes, autoCancelledNote(accountID, c.PartyID, c.ID, cancelAcceptedElsewhere))
+	}
+	return notes, nil
+}
+
+func (m *Module) resolveLeaderPlacement(ctx context.Context, tx db.Tx, partyID, characterID, accountID uuid.UUID, affected []uuid.UUID, policy domain.Policy) error {
+	q := sqlcgen.New(tx)
+	now := m.clock.Now()
+	if err := q.AcceptPlacedCharacter(ctx, sqlcgen.AcceptPlacedCharacterParams{PartyID: partyID, CharacterID: characterID, DecidedAt: &now}); err != nil {
+		return err
+	}
+	if !policy.Exclusive() {
+		return nil
+	}
+	notes, err := cancelOtherApplications(ctx, q, partyID, characterID, accountID, affected, now)
+	if err != nil {
+		return err
+	}
+	return m.messaging.Notify(ctx, tx, notes)
+}
+
+// 席位條件或佔用變更後，重新判斷所有待審申請。
+func (m *Module) finishSlotChange(ctx context.Context, tx db.Tx, id uuid.UUID, oldStatus string, policy domain.Policy) (int64, error) {
+	q := sqlcgen.New(tx)
+	slots, err := q.ListSlotOpenings(ctx, id)
+	if err != nil {
+		return 0, err
+	}
+	notes, err := m.reevaluatePending(ctx, q, id, openingsOf(slots), m.clock.Now())
+	if err != nil {
+		return 0, err
+	}
+	if err := m.messaging.Notify(ctx, tx, notes); err != nil {
+		return 0, err
+	}
+	return m.saveRevision(ctx, tx, id, oldStatus, policy, slots)
+}
+
+func (m *Module) finishPartyChange(ctx context.Context, tx db.Tx, id uuid.UUID, oldStatus string, policy domain.Policy) (int64, error) {
+	slots, err := sqlcgen.New(tx).ListSlotOpenings(ctx, id)
+	if err != nil {
+		return 0, err
+	}
+	return m.saveRevision(ctx, tx, id, oldStatus, policy, slots)
+}
+
+func (m *Module) saveRevision(ctx context.Context, tx db.Tx, id uuid.UUID, oldStatus string, policy domain.Policy, slots []sqlcgen.ListSlotOpeningsRow) (int64, error) {
+	status := domain.StatusAfterOccupancy(domain.Status(oldStatus), len(slots), len(slots)-len(openingsOf(slots)))
+	rev, err := sqlcgen.New(tx).UpdatePartyAfterJoin(ctx, sqlcgen.UpdatePartyAfterJoinParams{ID: id, Status: string(status), Now: m.clock.Now()})
+	if err != nil {
+		return 0, err
+	}
+	room := realtime.PartyRoom(id)
+	evs := []realtime.Event{realtime.ToRoom(room, events.TypePartyUpdated, events.PartyUpdated{PartyID: id, Revision: rev})}
+	if string(status) != oldStatus {
+		evs = append(evs, realtime.ToRoom(room, events.TypePartyStatusChanged, events.PartyStatusChanged{PartyID: id, Revision: rev, Status: string(status)}))
+	}
+	if err := m.outbox.Enqueue(ctx, tx, evs...); err != nil {
+		return 0, err
+	}
+	// 隱藏隊伍不在公開列表，不能經公開房間帶出它的 ID 與版本。
+	if status == domain.StatusHidden || status == domain.StatusClosed {
+		return rev, nil
+	}
+	return rev, m.publishListChanged(ctx, tx, policy, id, rev)
+}
+
+// 進入大範圍鎖定前先用無鎖查詢擋下非管理者，避免任何登入者拖住他人的隊伍與角色鎖；
+// 回應與 authorizeManagement 一致，交易內鎖定後仍會重驗。
+func precheckManagement(ctx context.Context, q *sqlcgen.Queries, partyID, accountID uuid.UUID) error {
+	pre, err := q.GetPartyForApply(ctx, partyID)
+	if db.IsNoRows(err) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("party: 查詢隊伍失敗: %w", err)
+	}
+	policy := policyOf(pre.Kind, pre.Scope, pre.Timing)
+	if !policy.Supported() || pre.Status == string(domain.StatusClosed) {
+		return ErrNotFound
+	}
+	leader, err := q.IsPartyLeaderAccount(ctx, sqlcgen.IsPartyLeaderAccountParams{PartyID: partyID, AccountID: accountID})
+	if err != nil {
+		return fmt.Errorf("party: 查詢隊長失敗: %w", err)
+	}
+	if policy.CanManage(leader, false) {
+		return nil
+	}
+	if pre.Status == string(domain.StatusHidden) {
+		return ErrNotFound
+	}
+	return apperr.ErrForbidden
+}
+
+// 已鎖定隊伍後才檢查管理資格，避免透過寫入結果得知隱藏隊伍存在。
+func (p lockedParty) authorizeManagement(ctx context.Context, q *sqlcgen.Queries, accountID uuid.UUID) error {
+	if p.Status == string(domain.StatusClosed) {
+		return ErrNotFound
+	}
+	leader, err := q.IsPartyLeaderAccount(ctx, sqlcgen.IsPartyLeaderAccountParams{PartyID: p.ID, AccountID: accountID})
+	if err != nil {
+		return err
+	}
+	if p.Policy.CanManage(leader, false) {
+		return nil
+	}
+	if p.Status == string(domain.StatusHidden) {
+		return ErrNotFound
+	}
+	return apperr.ErrForbidden
+}

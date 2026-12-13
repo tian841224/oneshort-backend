@@ -17,7 +17,7 @@ OneShort 遊戲組隊平台的後端：Go 模組化單體，PostgreSQL 是唯一
 5. 依下方 §3 路由讀文件；找 [framework/14 參照索引](docs/framework/14-reference-index.md) 中最接近的範例，照它的寫法做。
 
 **收工**
-1. `make check` 全部通過（產生碼沒有差異、lint、archcheck、單元與整合測試）。Phase 0 項目 0.1 建立 Makefile 之前，只改文件的 PR 免跑。
+1. 依[本機驗證範圍](docs/framework/08-testing-and-quality.md#11-本機驗證範圍)收工。只改測試或同時改測試與文件時，只需確認新增或修改的案例通過，整合測試也只跑改到的案例。純文件免跑測試。其他變更須通過完整 `make check`。CI 關卡不變。
 2. 對照 [Definition of Done](docs/framework/08-testing-and-quality.md#7-完成的定義definition-of-done)。
 3. 在 roadmap 勾選完成的項目；在 progress log **追加**一筆紀錄（格式見該檔開頭）。
 4. 新的小型慣例寫進 [framework/13](docs/framework/13-conventions.md)；新的參照範例登記進 [framework/14](docs/framework/14-reference-index.md)。
@@ -117,7 +117,7 @@ make check-generated   # 在隔離空目錄產生並比較 sqlcgen，不修改�
 make lint              # golangci-lint + scripts/archcheck
 make test              # 單元測試（不需要資料庫，日常開發用）
 make test-integration  # go test -race -tags integration ./...（需要 ONESHORT_TEST_POSTGRES_URL）
-make check             # 依序檢查完整產生結果、lint、單元與整合測試（收工前必跑）
+make check             # 完整檢查產生碼、lint、單元與整合測試，適用範圍見 §2「收工」
 make run               # 本機跑 oneshort all（需先 make migrate；0.4 起再 seed-catalog）
 ```
 

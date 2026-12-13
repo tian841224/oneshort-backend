@@ -76,21 +76,25 @@ type detailResponse struct {
 	Viewer            viewerResponse `json:"viewer"`
 }
 
+func toSlotResponse(s Slot) slotResponse {
+	sr := slotResponse{
+		ID: s.ID, SlotOrder: s.SlotOrder, JobClassIDs: s.JobClassIDs, MinLevel: s.MinLevel, MaxLevel: s.MaxLevel,
+		IsRequired: s.IsRequired, Note: s.Note,
+	}
+	if s.Member != nil {
+		mr := &slotMemberResponse{MemberID: s.Member.MemberID, Role: s.Member.Role, PlaceholderLabel: s.Member.PlaceholderLabel, JoinedAt: s.Member.JoinedAt}
+		if c := s.Member.Character; c != nil {
+			mr.Character = &memberCharacterResponse{ID: c.ID, Code: c.Code, Name: c.Name, JobClassID: c.JobClassID, Level: c.Level}
+		}
+		sr.Member = mr
+	}
+	return sr
+}
+
 func toDetailResponse(d Detail) detailResponse {
 	slots := make([]slotResponse, len(d.Slots))
 	for i, s := range d.Slots {
-		sr := slotResponse{
-			ID: s.ID, SlotOrder: s.SlotOrder, JobClassIDs: s.JobClassIDs, MinLevel: s.MinLevel, MaxLevel: s.MaxLevel,
-			IsRequired: s.IsRequired, Note: s.Note,
-		}
-		if s.Member != nil {
-			mr := &slotMemberResponse{MemberID: s.Member.MemberID, Role: s.Member.Role, PlaceholderLabel: s.Member.PlaceholderLabel, JoinedAt: s.Member.JoinedAt}
-			if c := s.Member.Character; c != nil {
-				mr.Character = &memberCharacterResponse{ID: c.ID, Code: c.Code, Name: c.Name, JobClassID: c.JobClassID, Level: c.Level}
-			}
-			sr.Member = mr
-		}
-		slots[i] = sr
+		slots[i] = toSlotResponse(s)
 	}
 	return detailResponse{
 		ID: d.ID, Kind: string(d.Kind), Scope: string(d.Scope), Timing: string(d.Timing), ScheduledAt: d.ScheduledAt,

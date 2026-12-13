@@ -1,0 +1,115 @@
+// 用途：在同一交易結束成員資格、重算隊伍狀態、通知與撤銷訂閱。
+
+package party
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/google/uuid"
+
+	"github.com/tian841224/oneshort-backend/internal/events"
+	"github.com/tian841224/oneshort-backend/internal/messaging"
+	"github.com/tian841224/oneshort-backend/internal/party/domain"
+	"github.com/tian841224/oneshort-backend/internal/party/sqlcgen"
+	"github.com/tian841224/oneshort-backend/internal/platform/db"
+	"github.com/tian841224/oneshort-backend/internal/platform/principal"
+	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
+)
+
+// LeavePartyInput 指定自己的單一角色或所有非隊長角色。
+type LeavePartyInput struct {
+	PartyID     uuid.UUID
+	CharacterID *uuid.UUID
+	All         bool
+}
+
+// LeaveParty 讓自己的角色離開隊伍。
+func (m *Module) LeaveParty(ctx context.Context, p principal.Principal, in LeavePartyInput) error {
+	return m.removeMembers(ctx, p, in.PartyID, domain.DepartureRequest{CharacterID: in.CharacterID, All: in.All})
+}
+
+// KickMember 讓隊長踢出成員或移除手動佔位。
+func (m *Module) KickMember(ctx context.Context, p principal.Principal, partyID, memberID uuid.UUID) error {
+	return m.removeMembers(ctx, p, partyID, domain.DepartureRequest{KickID: &memberID})
+}
+
+func (m *Module) removeMembers(ctx context.Context, p principal.Principal, partyID uuid.UUID, req domain.DepartureRequest) error {
+	return m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
+		fresh, err := m.identity.LockSession(ctx, tx, p)
+		if err != nil {
+			return err
+		}
+		q := sqlcgen.New(tx)
+		party, err := lockPartySet(ctx, q, []uuid.UUID{partyID}, partyID)
+		if err != nil {
+			return err
+		}
+		if party.Status == string(domain.StatusClosed) {
+			return ErrNotFound
+		}
+		rows, err := q.ListMembersForDeparture(ctx, partyID)
+		if err != nil {
+			return fmt.Errorf("party.removeMembers: 讀取隊伍成員失敗: %w", err)
+		}
+		roster := make([]domain.DepartureMember, len(rows))
+		member := false
+		for i, row := range rows {
+			roster[i] = domain.DepartureMember{ID: row.ID, Leader: row.Role == "LEADER", CharacterID: row.CharacterID, AccountID: row.AccountID}
+			if row.AccountID != nil && *row.AccountID == fresh.AccountID {
+				member = true
+			}
+		}
+		if !member && party.Status == string(domain.StatusHidden) {
+			return ErrNotFound
+		}
+		plan, err := party.Policy.PlanDeparture(fresh.AccountID, roster, req)
+		if err != nil {
+			return err
+		}
+		n, err := q.EndPartyMemberships(ctx, sqlcgen.EndPartyMembershipsParams{
+			PartyID: partyID, MemberIds: plan.MemberIDs, LeaveReason: &plan.Reason, LeftAt: ptr(m.clock.Now()),
+		})
+		if err != nil {
+			return fmt.Errorf("party.removeMembers: 結束成員資格失敗: %w", err)
+		}
+		if n != int64(len(plan.MemberIDs)) {
+			return ErrConcurrentChange
+		}
+		if plan.Revoke {
+			rev := realtime.RevokeSubscriptions(plan.AccountID, realtime.SubscriptionRevoked{
+				Rooms: []string{realtime.PartyRoom(partyID), realtime.PartyChatRoom(partyID)},
+			})
+			if err := m.outbox.Enqueue(ctx, tx, rev); err != nil {
+				return err
+			}
+		}
+		revision, err := m.finishPartyChange(ctx, tx, partyID, party.Status, party.Policy)
+		if err != nil || len(plan.CharacterIDs) == 0 {
+			return err
+		}
+		return m.announceDeparture(ctx, tx, partyID, revision, plan)
+	})
+}
+
+func (m *Module) announceDeparture(ctx context.Context, tx db.Tx, partyID uuid.UUID, revision int64, plan domain.Departure) error {
+	if plan.LeaderID != plan.AccountID {
+		notes := []messaging.Notification{{
+			AccountID: plan.LeaderID, Type: messaging.NotifyPartyMemberLeft,
+			Data:             map[string]any{"party_id": partyID, "character_ids": plan.CharacterIDs, "reason": plan.Reason},
+			ActorCharacterID: &plan.CharacterIDs[0],
+		}}
+		if plan.Reason == "KICKED" {
+			notes = append(notes, messaging.Notification{
+				AccountID: plan.AccountID, Type: messaging.NotifyPartyMemberKicked,
+				Data:             map[string]any{"party_id": partyID, "character_id": plan.CharacterIDs[0]},
+				ActorCharacterID: &plan.LeaderCharacterID,
+			})
+		}
+		if err := m.messaging.Notify(ctx, tx, notes); err != nil {
+			return err
+		}
+	}
+	return m.outbox.Enqueue(ctx, tx, realtime.ToRoom(realtime.PartyRoom(partyID),
+		events.TypePartyMemberLeft, events.PartyMemberLeft{PartyID: partyID, Revision: revision}))
+}

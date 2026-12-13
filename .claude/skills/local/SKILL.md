@@ -30,7 +30,7 @@ description: 在本機啟動 OneShort Server 開發環境時使用：啟動 Post
 
 依序執行（`APP_ENV=local`）：
 
-1. `make generate`：改過 `db/queries`、`db/migrations` 或 `sqlc.yaml` 後產生 sqlc 程式碼；完整產生成功後才同步新增、修改及刪除的產生檔。
+1. 修改 `db/queries` 或 `db/migrations` 下的 SQL 來源，或調整 `sqlc.yaml` 後，執行 `make generate`。完整產生成功後才同步新增、修改及刪除的產生檔。
 2. `make migrate`（`go run ./cmd/oneshort migrate up`）：套用 migration。
 3. `go run ./cmd/oneshort seed-catalog`：寫入參照資料（冪等）。
 4. `go run ./cmd/oneshort seed`：本機示範資料（冪等，只在 `APP_ENV=local` 或 Demo 環境允許）。
@@ -47,9 +47,9 @@ description: 在本機啟動 OneShort Server 開發環境時使用：啟動 Post
 | 整合測試（`ONESHORT_TEST_POSTGRES_URL` 沒設時用本機預設連線字串；連不上會失敗，不是略過） | `make test-integration` |
 | lint、archcheck | `make lint` |
 | 以隔離的完整產生結果比較 sqlcgen（不修改工作目錄） | `make check-generated` |
-| 收工前全部跑一次（含產生碼差異檢查） | `make check` |
+| 完整檢查（含產生碼差異檢查） | `make check` |
 
-測試失敗時只重跑失敗的套件或測試（`go test ./internal/<模組>/... -run '<名稱>'`，整合測試加 `-tags integration`），修好後再跑一次完整的 `make check`。
+收工前依 [framework/08 §1.1](../../../docs/framework/08-testing-and-quality.md#11-本機驗證範圍) 驗證。純文件免跑測試。只改測試或同時改測試與文件時，執行 `go test -v -count=1 -run '^<測試名稱>$' ./<套件相對路徑>`，整合測試加上 `-race -tags integration`。只需確認新增或修改的案例通過。其他變更須通過完整 `make check`。
 
 ## 5. 禁止
 

@@ -21,6 +21,13 @@ import (
 // Routes 回傳 party 模組的 HTTP 路由，由組裝根掛在 /api/v3 下。
 func (m *Module) Routes() []httpx.Route {
 	return []httpx.Route{
+		{Method: http.MethodPost, Path: "/parties/:partyId/members", Access: httpx.AccessSession, Handler: m.handleJoinParty},
+		{Method: http.MethodDelete, Path: "/parties/:partyId/members/me", Access: httpx.AccessSession, Handler: m.handleLeaveParty},
+		{Method: http.MethodDelete, Path: "/parties/:partyId/members/:memberId", Access: httpx.AccessSession, Handler: m.handleKickMember},
+		{Method: http.MethodPost, Path: "/parties/:partyId/slots", Access: httpx.AccessSession, Handler: m.handleAddSlot},
+		{Method: http.MethodPatch, Path: "/parties/:partyId/slots/:slotId", Access: httpx.AccessSession, Handler: m.handleUpdateSlot},
+		{Method: http.MethodDelete, Path: "/parties/:partyId/slots/:slotId", Access: httpx.AccessSession, Handler: m.handleDeleteSlot},
+		{Method: http.MethodPatch, Path: "/parties/:partyId", Access: httpx.AccessSession, Handler: m.handleUpdateParty},
 		{Method: http.MethodGet, Path: "/parties", Access: httpx.AccessPublic, Handler: m.handleListParties},
 		{Method: http.MethodPost, Path: "/parties", Access: httpx.AccessSession, Handler: m.handleCreateParty},
 		{Method: http.MethodGet, Path: "/parties/:partyId", Access: httpx.AccessPublic, Handler: m.handleGetParty},
@@ -236,6 +243,31 @@ func (m *Module) handleVerifyPassword(c *gin.Context) error {
 		PartyID:  uuid.MustParse(uri.PartyID),
 		Password: req.Password,
 		ClientIP: httpx.ClientKey(httpx.ClientIP(c.Request, m.proxyHops)),
+	}); err != nil {
+		return err
+	}
+	c.Status(http.StatusNoContent)
+	return nil
+}
+
+type joinRequest struct {
+	CharacterID string `json:"character_id" binding:"required,uuid"`
+	Password    string `json:"password" binding:"max=20"`
+}
+
+func (m *Module) handleJoinParty(c *gin.Context) error {
+	var uri partyURI
+	if err := httpx.BindURI(c, &uri); err != nil {
+		return err
+	}
+	var req joinRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		return err
+	}
+	ctx := c.Request.Context()
+	if err := m.JoinParty(ctx, principal.From(ctx), JoinInput{
+		PartyID: uuid.MustParse(uri.PartyID), CharacterID: uuid.MustParse(req.CharacterID),
+		Password: req.Password, ClientIP: httpx.ClientKey(httpx.ClientIP(c.Request, m.proxyHops)),
 	}); err != nil {
 		return err
 	}

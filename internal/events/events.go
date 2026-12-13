@@ -20,6 +20,8 @@ const (
 	TypePartyApplicationCreated   = "party.application_created"
 	TypePartyApplicationCancelled = "party.application_cancelled"
 	TypePartyMemberJoined         = "party.member_joined"
+	TypePartyMemberLeft           = "party.member_left"
+	TypePartyUpdated              = "party.updated"
 	TypePartyStatusChanged        = "party.status_changed"
 )
 
@@ -97,6 +99,18 @@ type PartyMemberJoined struct {
 	Revision int64     `json:"revision"`
 }
 
+// PartyMemberLeft 表示成員離隊或被移出；同一次移出多個角色只推送一次。
+type PartyMemberLeft struct {
+	PartyID  uuid.UUID `json:"party_id"`
+	Revision int64     `json:"revision"`
+}
+
+// PartyUpdated 提醒隊伍房間的訂閱者依版本重新讀取詳情。
+type PartyUpdated struct {
+	PartyID  uuid.UUID `json:"party_id"`
+	Revision int64     `json:"revision"`
+}
+
 // PartyStatusChanged 是 party.status_changed 的 payload：隊伍在招募中與已滿員之間切換（送隊伍房間）。
 type PartyStatusChanged struct {
 	PartyID  uuid.UUID `json:"party_id"`
@@ -114,5 +128,7 @@ var All = map[string]any{
 	TypePartyApplicationCreated:   PartyApplicationCreated{},
 	TypePartyApplicationCancelled: PartyApplicationCancelled{},
 	TypePartyMemberJoined:         PartyMemberJoined{},
+	TypePartyMemberLeft:           PartyMemberLeft{},
+	TypePartyUpdated:              PartyUpdated{},
 	TypePartyStatusChanged:        PartyStatusChanged{},
 }

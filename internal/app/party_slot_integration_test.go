@@ -1,0 +1,177 @@
+//go:build integration
+
+// 用途：從 HTTP 驗證席位條件、佔位、隊長放入自己的角色、待審申請與活動排他。
+package app_test
+
+import (
+	"fmt"
+	"net/http"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+)
+
+func (s identityServer) editSlot(t *testing.T, a partyActor, method, path, body string, want int) result {
+	t.Helper()
+	r, _ := s.send(t, method, path, randomIP(), a.token, body)
+	require.Equal(t, want, r.status, string(r.body))
+	return r
+}
+
+func TestPartySlot_Manage(t *testing.T) {
+	s := newIdentityServer(t)
+	leader := s.member(t, "SLOTLEAD", 80)
+	other := s.member(t, "SLOTUSER", 60)
+	pb := s.approvalParty(t, leader, s.firstRaidTargetID(t))
+	path := "/parties/" + pb.ID.String() + "/slots"
+	ids := s.slotIDs(t, pb.ID)
+	occupied := path + "/" + ids[0].String()
+	open := path + "/" + ids[1].String()
+	s.editSlot(t, other, http.MethodPost, path, "{}", 403)
+	s.editSlot(t, other, http.MethodPatch, open, `{"note":"不可更改"}`, 403)
+	s.editSlot(t, other, http.MethodDelete, open, "", 403)
+	s.editSlot(t, leader, http.MethodPatch, path+"/"+uuid.NewString(), `{"note":"別隊"}`, 404)
+	s.editSlot(t, leader, http.MethodDelete, occupied, "", 409)
+	s.editSlot(t, leader, http.MethodPatch, occupied, `{"placeholder_label":"取代隊長"}`, 409)
+	s.editSlot(t, leader, http.MethodPatch, open, `{"min_level":101}`, 400)
+	s.editSlot(t, leader, http.MethodPatch, open, `{"job_class_ids":[-1]}`, 400)
+	s.editSlot(t, leader, http.MethodPatch, open, `{"placeholder_label":""}`, 400)
+	app, _ := s.apply(t, other, pb.ID, "", 201)
+	s.editSlot(t, leader, http.MethodPatch, open, `{"min_level":70}`, 200)
+	status, reason := s.applicationStatus(t, app.ID)
+	require.Equal(t, "CANCELLED", status)
+	require.Equal(t, "NO_COMPATIBLE_SLOT", *reason)
+	r := s.editSlot(t, leader, http.MethodPatch, open, `{"placeholder_label":"預留","min_level":null}`, 200)
+	var slot struct {
+		ID       uuid.UUID `json:"id"`
+		MinLevel *int      `json:"min_level"`
+		MaxLevel *int      `json:"max_level"`
+		Member   struct {
+			Label string `json:"placeholder_label"`
+		} `json:"member"`
+	}
+	r.decode(t, &slot)
+	require.Equal(t, ids[1], slot.ID)
+	require.Equal(t, "預留", slot.Member.Label)
+	require.Nil(t, slot.MinLevel)
+	require.Equal(t, 100, *slot.MaxLevel)
+	require.Equal(t, "ACTIVE", s.partyDetail(t, leader, pb.ID).Status)
+	s.editSlot(t, leader, http.MethodDelete, open, "", 409)
+	s.editSlot(t, leader, http.MethodPatch, open, `{"placeholder_label":"改名"}`, 200)
+	s.editSlot(t, leader, http.MethodPatch, open, `{"placeholder_label":null}`, 200)
+	require.Equal(t, "RECRUITING", s.partyDetail(t, leader, pb.ID).Status)
+	s.editSlot(t, leader, http.MethodPost, path, `{"note":"新增"}`, 201)
+	app, _ = s.apply(t, other, pb.ID, fmt.Sprintf(`,"preferred_slot_id":%q`, ids[1]), 201)
+	s.editSlot(t, leader, http.MethodDelete, open, "", 204)
+	after := s.partyDetail(t, leader, pb.ID)
+	require.Len(t, after.Slots, 2)
+	require.Equal(t, 2, after.Slots[1].SlotOrder)
+	require.Equal(t, pb.Revision+6, after.Revision)
+	var preferred uuid.UUID
+	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT preferred_slot_id FROM party.party_applications WHERE id=$1 AND status='PENDING'`, app.ID).Scan(&preferred))
+	require.Equal(t, s.slotIDs(t, pb.ID)[1], preferred)
+	for range 4 {
+		s.editSlot(t, leader, http.MethodPost, path, "{}", 201)
+	}
+	s.editSlot(t, leader, http.MethodPost, path, "{}", 409)
+	require.Len(t, s.partyDetail(t, leader, pb.ID).Slots, 6)
+}
+
+func TestPartySlot_LeaderPlacement(t *testing.T) {
+	s := newIdentityServer(t)
+	leader := s.member(t, "PLACEAAA", 80)
+	other := s.member(t, "PLACEXXX", 60)
+	raid := s.firstRaidTargetID(t)
+	pb := s.approvalParty(t, leader, raid, `"allow_unlinked":false`, `"requires_password":true`, `"password":"1234"`)
+	path := "/parties/" + pb.ID.String() + "/slots"
+	r, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), leader.token, `{"code":"PLACEBBB","name":"分身","job_class_id":0,"level":1}`)
+	require.Equal(t, 201, r.status, string(r.body))
+	var alt struct {
+		ID uuid.UUID `json:"id"`
+	}
+	r.decode(t, &alt)
+	r, _ = s.send(t, http.MethodGet, "/parties/"+pb.ID.String(), randomIP(), leader.token, "")
+	var detail struct {
+		Slots []struct {
+			ID uuid.UUID `json:"id"`
+		} `json:"slots"`
+	}
+	r.decode(t, &detail)
+	open := path + "/" + detail.Slots[1].ID.String()
+	s.editSlot(t, leader, http.MethodPatch, open, fmt.Sprintf(`{"character_id":%q}`, other.characterID), 404)
+	place := fmt.Sprintf(`{"character_id":%q}`, alt.ID)
+	s.editSlot(t, leader, http.MethodPatch, open, place, 200)
+	after := s.partyDetail(t, leader, pb.ID)
+	require.Equal(t, "ACTIVE", after.Status)
+	require.Equal(t, alt.ID, after.Slots[1].Member.Character.ID)
+	s.editSlot(t, leader, http.MethodPatch, open, `{"min_level":90}`, 200)
+	s.editSlot(t, leader, http.MethodPatch, open, `{"character_id":null}`, 400)
+	s.editSlot(t, leader, http.MethodPost, path, place, 409)
+	require.Len(t, s.partyDetail(t, leader, pb.ID).Slots, 2)
+	busy := s.leaveAlt(t, leader, "PLACECCC")
+	s.createParty(t, leader, createBody(busy.characterID, raid), 201)
+	denied := s.editSlot(t, leader, http.MethodPost, path, fmt.Sprintf(`{"character_id":%q}`, busy.characterID), 409)
+	require.Equal(t, "PARTY_ACTIVITY_CONFLICT", problem(t, denied).Code)
+	require.Len(t, s.partyDetail(t, leader, pb.ID).Slots, 2)
+	conflict := s.approvalParty(t, other, raid)
+	rivalPath := "/parties/" + conflict.ID.String() + "/slots"
+	_, errResp := s.createParty(t, leader, createBody(alt.ID, raid), 409)
+	require.Equal(t, "PARTY_ACTIVITY_CONFLICT", problem(t, errResp).Code)
+	s.editSlot(t, leader, http.MethodPost, rivalPath, place, 403)
+}
+
+func TestPartyHiddenManagement(t *testing.T) {
+	s := newIdentityServer(t)
+	leader := s.member(t, "HIDLEAD", 80)
+	other := s.member(t, "HIDOTHER", 60)
+	pb := s.approvalParty(t, leader, s.firstRaidTargetID(t))
+	_, err := s.pool.Exec(t.Context(), `UPDATE party.parties SET status='HIDDEN',hidden_reason='MANUAL' WHERE id=$1`, pb.ID)
+	require.NoError(t, err)
+	path := "/parties/" + pb.ID.String()
+	s.editSlot(t, other, http.MethodPost, path+"/slots", "{}", 404)
+	s.patchParty(t, other, pb.ID, `{"title":"看不到"}`, 404)
+	s.editSlot(t, leader, http.MethodPost, path+"/slots", "{}", 201)
+	require.Equal(t, "HIDDEN", s.partyDetail(t, leader, pb.ID).Status)
+}
+
+func TestPartyLeaderPlacementResolvesApplications(t *testing.T) {
+	s := newIdentityServer(t)
+	leader := s.member(t, "PLACELDR", 80)
+	alt := s.leaveAlt(t, leader, "PLACEALT")
+	other := s.member(t, "PLACEOTH", 80)
+	raid := s.firstRaidTargetID(t)
+	p := s.approvalParty(t, leader, raid)
+	live := s.approvalParty(t, other, raid)
+	scheduled := s.approvalParty(t, other, raid, `"scheduled_at":"2099-01-01T00:00:00Z"`)
+	own, _ := s.apply(t, alt, p.ID, "", 201)
+	competing, _ := s.apply(t, alt, live.ID, "", 201)
+	future, _ := s.apply(t, alt, scheduled.ID, "", 201)
+	path := "/parties/" + p.ID.String() + "/slots/" + s.slotIDs(t, p.ID)[1].String()
+	s.editSlot(t, leader, http.MethodPatch, path, fmt.Sprintf(`{"character_id":%q}`, alt.characterID), 200)
+	status, _ := s.applicationStatus(t, own.ID)
+	require.Equal(t, "ACCEPTED", status)
+	status, reason := s.applicationStatus(t, competing.ID)
+	require.Equal(t, "CANCELLED", status)
+	require.Equal(t, "ACCEPTED_ELSEWHERE", *reason)
+	status, _ = s.applicationStatus(t, future.ID)
+	require.Equal(t, "PENDING", status)
+}
+
+func TestPartySlot_RecheckScopedToParty(t *testing.T) {
+	s := newIdentityServer(t)
+	raid := s.firstRaidTargetID(t)
+	leader := s.member(t, "SCOPEA", 80)
+	a := s.approvalParty(t, leader, raid)
+	b := s.approvalParty(t, s.member(t, "SCOPEB", 80), raid)
+	player := s.member(t, "SCOPEC", 60)
+	appA, _ := s.apply(t, player, a.ID, "", 201)
+	pref := s.slotIDs(t, b.ID)[1]
+	appB, _ := s.apply(t, player, b.ID, fmt.Sprintf(`,"preferred_slot_id":%q`, pref), 201)
+	s.editSlot(t, leader, http.MethodPatch, "/parties/"+a.ID.String()+"/slots/"+s.slotIDs(t, a.ID)[1].String(), `{"min_level":80}`, 200)
+	status, _ := s.applicationStatus(t, appA.ID)
+	require.Equal(t, "CANCELLED", status)
+	var actual uuid.UUID
+	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT preferred_slot_id FROM party.party_applications WHERE party_id=$1 AND id=$2 AND status='PENDING'`, b.ID, appB.ID).Scan(&actual))
+	require.Equal(t, pref, actual)
+}

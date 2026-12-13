@@ -30,4 +30,4 @@ description: 在 OneShort Server repo commit 前清理本次變更的程式碼�
    - `//nolint:<linter> // <理由>`：只能針對單行、理由必填；沒有理由的補上或移除該 nolint 並修正問題。
    - 第三方 action 固定到 commit SHA 時標註版本的註解。
 7. **剩下的 `TODO`／`FIXME`**：要有對應的 roadmap 項目或後續任務；沒有的話完成它、刪掉，或在回報中列出請使用者決定。
-8. 改完跑 `make lint`（有程式碼時）確認格式與 lint 都通過，再照 skill `git-commit` 提交。
+8. 依 [framework/08 §1.1](../../../docs/framework/08-testing-and-quality.md#11-本機驗證範圍) 驗證，完整檢查包含 `make lint`。再照 skill `git-commit` 提交。

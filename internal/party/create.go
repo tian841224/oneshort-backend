@@ -170,26 +170,8 @@ func (m *Module) checkCatalogReferences(ctx context.Context, s domain.Snapshot) 
 	bad := func(field, msg string) {
 		fields = append(fields, apperr.FieldError{Field: field, Code: domain.ErrInvalid.Code, Message: msg})
 	}
-	if s.TargetRaidID != nil {
-		rt, found, err := m.catalog.FindRaidTarget(ctx, m.pool, *s.TargetRaidID)
-		if err != nil {
-			return err
-		}
-		switch {
-		case !found || !rt.IsEnabled:
-			bad("target", "找不到這個目標")
-		case string(rt.Kind) != string(s.Type):
-			bad("target", "目標類型與隊伍類型不符")
-		}
-	}
-	if s.TargetMapID != nil {
-		_, found, err := m.catalog.FindMap(ctx, m.pool, *s.TargetMapID)
-		if err != nil {
-			return err
-		}
-		if !found {
-			bad("target", "找不到這張地圖")
-		}
+	if err := m.checkTargetReferences(ctx, m.pool, s); err != nil {
+		return err
 	}
 	jobs, err := m.catalog.ListJobClasses(ctx)
 	if err != nil {
@@ -208,6 +190,34 @@ func (m *Module) checkCatalogReferences(ctx context.Context, s domain.Snapshot) 
 	}
 	if len(fields) > 0 {
 		return domain.ErrInvalid.WithFields(fields...)
+	}
+	return nil
+}
+
+func (m *Module) checkTargetReferences(ctx context.Context, q db.Querier, s domain.Snapshot) error {
+	bad := func(field, msg string) error {
+		return domain.ErrInvalid.WithFields(apperr.FieldError{Field: field, Code: domain.ErrInvalid.Code, Message: msg})
+	}
+	if s.TargetRaidID != nil {
+		rt, found, err := m.catalog.FindRaidTarget(ctx, q, *s.TargetRaidID)
+		if err != nil {
+			return err
+		}
+		switch {
+		case !found || !rt.IsEnabled:
+			return bad("target", "找不到這個目標")
+		case string(rt.Kind) != string(s.Type):
+			return bad("target", "目標類型與隊伍類型不符")
+		}
+	}
+	if s.TargetMapID != nil {
+		_, found, err := m.catalog.FindMap(ctx, q, *s.TargetMapID)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return bad("target", "找不到這張地圖")
+		}
 	}
 	return nil
 }

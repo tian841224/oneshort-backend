@@ -12,20 +12,42 @@ import (
 	"github.com/google/uuid"
 )
 
+const acceptPlacedCharacter = `-- name: AcceptPlacedCharacter :exec
+UPDATE party.party_applications SET status='ACCEPTED', decided_at=$1
+WHERE party_id=$2 AND character_id=$3 AND status='PENDING'
+`
+
+type AcceptPlacedCharacterParams struct {
+	DecidedAt   *time.Time
+	PartyID     uuid.UUID
+	CharacterID uuid.UUID
+}
+
+func (q *Queries) AcceptPlacedCharacter(ctx context.Context, arg AcceptPlacedCharacterParams) error {
+	_, err := q.db.Exec(ctx, acceptPlacedCharacter, arg.DecidedAt, arg.PartyID, arg.CharacterID)
+	return err
+}
+
 const cancelApplication = `-- name: CancelApplication :execrows
 UPDATE party.party_applications
 SET status = 'CANCELLED', cancel_reason = $1, decided_at = $2
-WHERE id = $3 AND status = 'PENDING'
+WHERE party_id = $3 AND id = $4 AND status = 'PENDING'
 `
 
 type CancelApplicationParams struct {
 	CancelReason *string
 	DecidedAt    *time.Time
+	PartyID      uuid.UUID
 	ID           uuid.UUID
 }
 
 func (q *Queries) CancelApplication(ctx context.Context, arg CancelApplicationParams) (int64, error) {
-	result, err := q.db.Exec(ctx, cancelApplication, arg.CancelReason, arg.DecidedAt, arg.ID)
+	result, err := q.db.Exec(ctx, cancelApplication,
+		arg.CancelReason,
+		arg.DecidedAt,
+		arg.PartyID,
+		arg.ID,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -71,16 +93,36 @@ func (q *Queries) CancelPendingElsewhere(ctx context.Context, arg CancelPendingE
 	return items, nil
 }
 
+const countAccountKicks = `-- name: CountAccountKicks :one
+SELECT count(*) FROM party.party_members AS m
+JOIN identity.character_profiles_v AS c ON c.id=m.character_id
+WHERE m.party_id=$1 AND c.account_id=$2 AND m.leave_reason='KICKED'
+`
+
+type CountAccountKicksParams struct {
+	PartyID   uuid.UUID
+	AccountID uuid.UUID
+}
+
+// 被踢紀錄按帳號累計，換角色不重設次數。
+func (q *Queries) CountAccountKicks(ctx context.Context, arg CountAccountKicksParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countAccountKicks, arg.PartyID, arg.AccountID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const decideApplication = `-- name: DecideApplication :execrows
 UPDATE party.party_applications
 SET status = $1, decided_at = $2, decided_by = $3
-WHERE id = $4 AND status = 'PENDING'
+WHERE party_id = $4 AND id = $5 AND status = 'PENDING'
 `
 
 type DecideApplicationParams struct {
 	Status    string
 	DecidedAt *time.Time
 	DecidedBy *uuid.UUID
+	PartyID   uuid.UUID
 	ID        uuid.UUID
 }
 
@@ -90,6 +132,7 @@ func (q *Queries) DecideApplication(ctx context.Context, arg DecideApplicationPa
 		arg.Status,
 		arg.DecidedAt,
 		arg.DecidedBy,
+		arg.PartyID,
 		arg.ID,
 	)
 	if err != nil {
@@ -104,8 +147,13 @@ SELECT a.id, a.party_id, a.character_id, a.preferred_slot_id, a.status, a.cancel
        c.job_class_id AS character_job_class_id, c.level AS character_level, c.deleted_at AS character_deleted_at
 FROM party.party_applications AS a
 JOIN identity.character_profiles_v AS c ON c.id = a.character_id
-WHERE a.id = $1
+WHERE a.party_id = $1 AND a.id = $2
 `
+
+type GetApplicationParams struct {
+	PartyID uuid.UUID
+	ID      uuid.UUID
+}
 
 type GetApplicationRow struct {
 	ID                  uuid.UUID
@@ -126,8 +174,8 @@ type GetApplicationRow struct {
 }
 
 // 申請與申請角色的最新顯示資料（含帳號）。
-func (q *Queries) GetApplication(ctx context.Context, id uuid.UUID) (GetApplicationRow, error) {
-	row := q.db.QueryRow(ctx, getApplication, id)
+func (q *Queries) GetApplication(ctx context.Context, arg GetApplicationParams) (GetApplicationRow, error) {
+	row := q.db.QueryRow(ctx, getApplication, arg.PartyID, arg.ID)
 	var i GetApplicationRow
 	err := row.Scan(
 		&i.ID,
@@ -553,16 +601,17 @@ func (q *Queries) LockParties(ctx context.Context, ids []uuid.UUID) ([]LockParti
 const repointApplication = `-- name: RepointApplication :exec
 UPDATE party.party_applications
 SET preferred_slot_id = $1
-WHERE id = $2 AND status = 'PENDING'
+WHERE party_id = $2 AND id = $3 AND status = 'PENDING'
 `
 
 type RepointApplicationParams struct {
 	PreferredSlotID *uuid.UUID
+	PartyID         uuid.UUID
 	ID              uuid.UUID
 }
 
 func (q *Queries) RepointApplication(ctx context.Context, arg RepointApplicationParams) error {
-	_, err := q.db.Exec(ctx, repointApplication, arg.PreferredSlotID, arg.ID)
+	_, err := q.db.Exec(ctx, repointApplication, arg.PreferredSlotID, arg.PartyID, arg.ID)
 	return err
 }
 
