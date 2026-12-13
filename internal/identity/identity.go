@@ -73,7 +73,8 @@ type Deps struct {
 	PINThrottlePrefix string
 	// PINPepper 是快速登入 PIN 雜湊用的伺服器端 pepper。
 	PINPepper string
-	// Discord 是 Discord OAuth 轉接客戶端。
+	// 完整服務必須提供 Discord 用戶端與 DiscordClientSecret。
+	// 只呼叫 New 的部分組裝可省略用戶端，授權、登入及綁定在需要它時回傳 ErrDiscordUnavailable。
 	Discord DiscordClient
 	// DiscordClientSecret 用於簽章保護 Discord OAuth state cookie，避免使用者竄改 state 與 PKCE 資訊。
 	DiscordClientSecret string

@@ -64,7 +64,7 @@ const systemPrompt = `你是這個 repo 的程式修正 agent。使用者訊息�
 - 改檔案前先用 read_file 讀完整內容。修改既有檔案一律優先用 edit_file：old_text 要是檔案中恰好出現一次的原文
   （含足夠上下文才不會重複），new_text 是取代後的文字；一次只改一小段，改多處就分多次呼叫。write_file 是整檔覆寫，
   只用在新增檔案；整檔輸出很長，容易超過單次輸出上限而整個失效，不要拿來改既有的大檔案。
-- 單次回應有輸出上限；被截斷的回應裡的工具呼叫不會生效，遇到時改用 edit_file 縮小每次的修改範圍。
+- 被截斷的回應不會生效。編輯時請改用 edit_file 縮小每次的修改範圍，撰寫 commit 訊息時請縮短文字。
 - 你沒有任何執行指令的能力，不能跑測試；修改後的驗證由系統另外執行，所以要小心不要寫出無法編譯的程式。
 - 不得刪除或弱化測試：不能刪測試、不能加 t.Skip；需要時可以新增或修正測試。
 - 只能寫入 internal/、db/、docs/、cmd/ 底下的檔案；其他位置（.github、.claude、AGENTS.md、scripts、go.mod 等）以及
@@ -74,7 +74,7 @@ const systemPrompt = `你是這個 repo 的程式修正 agent。使用者訊息�
   第一行 <類型>(<模組>): <標題>，類型從 feat、fix、refactor、docs、test、chore 選一個，
   模組用這次修改所屬的功能模組名稱（例如 party），標題一行說明修改帶來的行為變化、結尾不加句號；
   空一行後，每點用「- 」開頭、一句話寫出相對於修改前的一項改動，修正錯誤時寫出成因與修正方式；
-  不寫測試或審查過程，不逐項列函式或檔案，不加 Co-Authored-By、Generated with 等署名行，不寫 @ 提及與 # 加數字的 issue 或 PR 參照。使用台灣繁體中文，識別字保留原文。
+  不寫測試或審查過程，不逐項列函式或檔案，不加 Co-Authored-By、Generated with 等署名行，不寫 @ 提及、# 加數字或 GitHub issue 與 PR 網址。使用台灣繁體中文，識別字保留原文。
 - 沒有能修的內容時，直接說明原因，不需要 commit 訊息。`
 
 type message struct {
@@ -190,16 +190,6 @@ func run(ctx context.Context, url, apiKey string, in fixInput) (result, error) {
 		if resp.StopReason == "refusal" {
 			return result{}, fmt.Errorf("沒有取得完整的修正內容，stop_reason=%s", resp.StopReason)
 		}
-		if resp.StopReason == "max_tokens" {
-			// 被截斷的回應可能含有殘缺的工具呼叫，整個丟掉、不寫入對話，請模型縮小每次的修改範圍重來
-			truncations++
-			if truncations > maxTruncationRetries {
-				return result{}, fmt.Errorf("沒有取得完整的修正內容，連續 %d 次 stop_reason=max_tokens", truncations)
-			}
-			messages = append(messages, message{Role: "user", Content: "上一次回應超過輸出上限被截斷，沒有任何內容生效。請改用 edit_file 分段修改，每次只改一小段，不要整檔重寫。"})
-			continue
-		}
-		truncations = 0
 		var uses []block
 		var text strings.Builder
 		for _, raw := range resp.Content {
@@ -214,6 +204,22 @@ func run(ctx context.Context, url, apiKey string, in fixInput) (result, error) {
 				uses = append(uses, blk)
 			}
 		}
+		if resp.StopReason == "max_tokens" {
+			// 只依回應類型選擇重試提示，不執行或保留被截斷的內容。
+			truncations++
+			if truncations > maxTruncationRetries {
+				return result{}, fmt.Errorf("沒有取得完整的修正內容，連續 %d 次 stop_reason=max_tokens", truncations)
+			}
+			hint := "請縮短文字後重試。"
+			if len(uses) > 0 {
+				hint = "請改用 edit_file 分段修改，每次只改一小段，不要整檔重寫。"
+			} else if len(b.changedFiles()) > 0 {
+				hint = "請縮短 commit 訊息，只輸出符合格式的標題和條列內文。"
+			}
+			messages = append(messages, message{Role: "user", Content: "上一次回應超過輸出上限被截斷，沒有任何內容生效。" + hint})
+			continue
+		}
+		truncations = 0
 		if resp.StopReason != "tool_use" || len(uses) == 0 {
 			changed := b.changedFiles()
 			if len(changed) == 0 {
@@ -252,7 +258,7 @@ var (
 	commitTitlePattern = regexp.MustCompile(`^(feat|fix|refactor|docs|test|chore)(\([^()\s]+\))?: \S`)
 	// 提及與參照在合併後會通知使用者或關聯 issue；字母數字或點後面的 @（例如信箱）不算提及
 	commitMentionPattern = regexp.MustCompile(`(^|[^A-Za-z0-9_.])@[A-Za-z0-9]`)
-	commitIssuePattern   = regexp.MustCompile(`#\d`)
+	commitIssuePattern   = regexp.MustCompile(`(?i)#\d|https?://(?:www\.)?github\.com/[\w.-]+/[\w.-]+/(?:issues|pull)/\d+`)
 	// GitHub 看到這些指令會略過 workflow，推上去的修正不會再跑 CI 與審查
 	commitSkipPattern    = regexp.MustCompile(`(?i)\[(skip ci|ci skip|no ci|skip actions|actions skip)\]|skip-checks:\s*true`)
 	commitTrailerPattern = regexp.MustCompile(`(?im)^\s*(co-authored-by|signed-off-by|claude-session)\s*:|^\s*generated with`)
@@ -277,7 +283,7 @@ func validateCommitMessage(msg string) error {
 	case commitMentionPattern.MatchString(msg):
 		return errors.New("不能包含 @ 提及")
 	case commitIssuePattern.MatchString(msg):
-		return errors.New("不能包含 # 加數字的 issue 或 PR 參照")
+		return errors.New("不能包含 # 加數字或 GitHub issue 與 PR 網址")
 	case commitSkipPattern.MatchString(msg):
 		return errors.New("不能包含 [skip ci] 等會讓 GitHub 略過 workflow 的指令")
 	case len(msg) > maxCommitMessageBytes:
@@ -663,6 +669,10 @@ func (b *box) store(rel string, build func(current string, existed bool) (conten
 	cleaned, real, abs, err := b.resolve(rel, false)
 	if err != nil {
 		return "", err
+	}
+	// 變更清單每行一個檔名，解析符號連結前後都必須能用一行表示。
+	if strings.ContainsAny(cleaned, "\r\n") || strings.ContainsAny(real, "\r\n") {
+		return "", errors.New("寫入路徑不能包含換行")
 	}
 	if !hasAllowedPrefix(cleaned) || !hasAllowedPrefix(real) {
 		return "", fmt.Errorf("不能寫入 %s：只能寫入 internal/、db/、docs/、cmd/ 底下的檔案", real)

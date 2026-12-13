@@ -699,10 +699,14 @@ func TestGateway_CloseSessionBackpressureResyncAndShutdown(t *testing.T) {
 	readJSON(t, cSlow, &ack)
 	// 用戶端不讀取；訊息要大到填滿 socket 緩衝、讓寫出端停住，送出緩衝才一定會滿。
 	large := json.RawMessage(`"` + strings.Repeat("x", 64<<10) + `"`)
-	slowWire, _ := json.Marshal(WireEvent{ID: "101", Room: slowRoom, Type: "party.updated", Data: large, TS: time.Now().UTC()})
-	for i := 0; i < 1000 && metrics.bufFull.Load() == 0; i++ {
+	slowWire, _ := json.Marshal(WireEvent{ID: "101", Room: slowRoom, Type: "party.updated", Data: large, TS: clk.Now()})
+	start := time.Now()
+	sent := 0
+	for sent < 1000 && metrics.bufFull.Load() == 0 {
 		gw.handleRedisEvent(context.Background(), string(slowWire))
+		sent++
 	}
+	t.Logf("背壓測試送入 %d 則事件，耗時 %s，緩衝滿次數 %d", sent, time.Since(start), metrics.bufFull.Load())
 	require.Positive(t, metrics.bufFull.Load())
 	_ = cSlow.CloseNow()
 

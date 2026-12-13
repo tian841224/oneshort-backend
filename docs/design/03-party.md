@@ -262,7 +262,7 @@ party 透過 `identity.PartyMerger` 參與會員及訪客合併。3.6a 處理跨
 
 **驗證後的檢視授權**（2026-12-02 Tian 確認：驗證成功後記住一段時間）：
 
-- `POST /parties/{id}/password-checks` 驗證成功時，寫入一筆 `party_password_grants`（帳號 × 隊伍），有效 24 小時（程式常數，`internal/party/domain`）。
+- `POST /parties/{id}/password-checks` 的 `password` 必填，限 1～20 字。超出範圍回 400 `REQUEST_VALIDATION_FAILED`，不進入密碼比對。驗證成功時，寫入一筆 `party_password_grants`（帳號 × 隊伍），有效 24 小時（程式常數，`internal/party/domain`）。
 - 授權只讓該帳號**檢視隊伍詳情**（附錄 §8）；不代表成為成員，不能聊天，也看不到頻道與密碼本身。申請、加入仍要照規則帶密碼（隊長本人免密碼）。
 - 授權失效的情況：到期、隊長修改或取消密碼（同一交易刪除該隊所有授權）、隊伍關閉（同一交易刪除）。
 - `GetParty` 判斷「非成員看有密碼的隊伍」時，以下任一成立即可看：是成員或管理者；對本隊有待審申請（附錄 §8 的例外）；有未到期的授權；QUICK 的 visitor 已 `password_verified`。都不成立回 403（附錄要求）。

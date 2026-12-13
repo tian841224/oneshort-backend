@@ -119,3 +119,24 @@ func TestRunFailsOnMalformedReportWithoutCallingModel(t *testing.T) {
 	require.Error(t, err)
 	require.Empty(t, api.requests)
 }
+
+func TestRunRejectsInvalidFindingIDsBeforeSelectingTargets(t *testing.T) {
+	for name, findings := range map[string][]string{
+		"空白":   {"|Medium|internal/a.go|open"},
+		"非正整數": {"F0|High|internal/a.go|open"},
+		"前導零":  {"F01|Medium|internal/a.go|open"},
+		"只有選修": {"1|Low|internal/a.go|open"},
+		"混合":   {"F1|High|internal/a.go|open", "F2 F3|Low|internal/b.go|open"},
+		"重複":   {"F1|High|internal/a.go|open", "F1|Low|internal/b.go|fixed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, report := repo(t, nil)
+			require.NoError(t, os.WriteFile(report, []byte(reportText(findings...)), 0o600))
+			server, api := startAPI(t)
+
+			_, err := runFix(t, server.URL, root, report)
+			require.ErrorContains(t, err, "問題編號")
+			require.Empty(t, api.requests)
+		})
+	}
+}

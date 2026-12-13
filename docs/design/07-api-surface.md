@@ -59,7 +59,7 @@
 | PUT | `/parties/{partyId}` | session | 編輯隊伍，必帶 `revision`、`base_slots`、`slots`，可用 `removed_member_ids` 明確移出。回 200 詳情（不含密碼），版本或席位衝突回 409（design/03 §13） |
 | DELETE | `/parties/{partyId}` | session | 解散 |
 | POST | `/parties/{partyId}/liveness` | session | 確認仍在 |
-| POST | `/parties/{partyId}/password-checks` | session | 驗證密碼；成功回 204，並授予 24 小時的詳情檢視權（不是成員資格，見 design/03 §9）；限流 `party_password`（只計錯誤） |
+| POST | `/parties/{partyId}/password-checks` | session | 驗證密碼，`password` 必填，限 1～20 字，格式錯誤回 400 `REQUEST_VALIDATION_FAILED`。成功回 204，並授予 24 小時的詳情檢視權（不是成員資格，見 design/03 §9）；限流 `party_password`（只計錯誤） |
 | PUT | `/parties/{partyId}/visitors/me` | session | 進入快速隊伍房間 `{character_id, password?}`，回 204。同帳號在本房已完成進房驗證時，進房與直接加入可省略密碼 |
 | POST | `/parties/{partyId}/members` | session | 直接加入 `{character_id, password?}`，只限免審核快速隊伍，回 204 |
 | DELETE | `/parties/{partyId}/members/me` | session | `?character_id=角色ID` 或 `?all=true`，保留隊長，回 204 |

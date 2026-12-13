@@ -487,7 +487,7 @@ func TestPartyApplication_AcceptExistingAccountConflict(t *testing.T) {
 func TestPartyApplication_ScheduledPartyDoesNotTakeExclusive(t *testing.T) {
 	s := newIdentityServer(t)
 	raid := s.firstRaidTargetID(t)
-	future := s.clk.Now().Add(72 * 3600 * 1e9).UTC().Format("2006-01-02T15:04:05Z07:00")
+	future := s.clk.Now().Add(72 * time.Hour).UTC().Format(time.RFC3339)
 	leaderSched := s.member(t, "SCHLEAD1", 80)
 	leaderLive := s.member(t, "SCHLEAD2", 80)
 	applicant := s.member(t, "SCHAPPL1", 60)

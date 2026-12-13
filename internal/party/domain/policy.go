@@ -36,8 +36,8 @@ func (p Policy) CanManage(isLeader, isGuildOfficer bool) bool {
 	return isLeader || (p.Scope == ScopeGuild && isGuildOfficer)
 }
 
-// Supported 回報目前支援的隊伍範圍：只有公開隊伍；公會隊伍需要公會成員資格的檢查，尚未支援，
-// 因此不能建立，詳情與密碼驗證也一律視為不存在。
+// Supported 只允許公開隊伍。缺少公會成員資格檢查時，禁止建立公會隊伍，
+// 查詢詳情與驗證密碼也一律視為不存在。
 func (p Policy) Supported() bool { return p.Scope == ScopePublic }
 
 // SchedulingAllowed 回報能否預約開始時間：快速隊伍一律即時。
