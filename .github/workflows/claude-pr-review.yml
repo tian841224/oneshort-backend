@@ -1,19 +1,20 @@
 # 用途：目標分支為 develop、demo、master 的 PR 開啟、重新開啟與每次推送時，把變更送給 Claude API 審查並在 PR 留言。
+# 擁有者送往 develop 的草稿 PR 轉為可審查時也會重審。
 # 第一次是 V1；之後的推送是 V2+：只把 github-actions[bot] 留下的上一版報告交給模型驗證與追蹤，其他人的留言一律不讀。
 # 同一個 PR 有新的推送時取消進行中的審查，只審最新的 commit。審查本身不是合併必過檢查。
-# 擁有者開的 PR：每次推送先停用 auto-merge；審查報告對目前的 head commit 回報 pass 後才啟用 auto-merge，
-# 由 GitHub 在分支保護的必過檢查全部通過後合併。
+# 擁有者送往 develop 的 PR：審查與必過檢查通過後，為未解決的 Low 和 Suggestion 逐項開單，再啟用 auto-merge。
 # 只審查擁有者、成員、協作者開的 PR，避免外人消耗 API 額度；fork 與 Dependabot 的 PR 也略過。
 # 第三方 action 一律固定到完整 commit SHA（後面註解標版本），由 Dependabot 更新。
 name: Claude PR Review
 
 on:
   pull_request:
-    types: [opened, reopened, synchronize]
+    types: [opened, reopened, synchronize, ready_for_review]
     branches: [develop, demo, master]
 
 concurrency:
-  group: claude-pr-review-${{ github.event.pull_request.number }}
+  # 被略過的轉換事件不能取消同一個 PR 正在進行的推送審查。
+  group: claude-pr-review-${{ github.event.pull_request.number }}${{ github.event.action == 'ready_for_review' && (github.event.pull_request.user.login != github.repository_owner || github.event.pull_request.base.ref != 'develop') && '-ignored' || '' }}
   cancel-in-progress: true
 
 permissions:
@@ -25,6 +26,7 @@ jobs:
   reset:
     name: 重設 auto-merge
     if: >-
+      (github.event.action != 'ready_for_review' || (github.event.pull_request.user.login == github.repository_owner && github.event.pull_request.base.ref == 'develop')) &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.user.login != 'dependabot[bot]' &&
       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association)
@@ -59,7 +61,7 @@ jobs:
       # 自動修正以 App 身分推送（sender 為 Bot），不能移除，否則「連續相同問題，停止自動修正」的標籤會立刻被清掉而無限循環。
       # 標籤不存在或移除失敗不影響後續審查。
       - name: 人工推送時移除 needs-human
-        if: github.event.sender.type == 'User'
+        if: github.event.sender.type == 'User' && github.event.action != 'ready_for_review'
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -163,14 +165,68 @@ jobs:
           flagged=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json labels --jq '[.labels[].name] | any(. == "needs-human")')
           echo "flagged=$flagged" >> "$GITHUB_OUTPUT"
 
-  # 審查通過才啟用 auto-merge；有 needs-human 標籤時不啟用。
+  # 只有此工作能寫入 Issues，報告解析程式取自目標分支。任何一張開單失敗都不能啟用自動合併。
+  track-issues:
+    name: 追蹤未解決的審查意見
+    needs: verdict
+    if: >-
+      needs.verdict.outputs.verdict == 'pass' &&
+      !github.event.pull_request.draft &&
+      needs.verdict.outputs.flagged == 'false' &&
+      needs.verdict.outputs.head == github.event.pull_request.head.sha
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+      statuses: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: 等待必要檢查並逐項建立 Issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_COMMIT: ${{ needs.verdict.outputs.head }}
+        shell: bash
+        run: |
+          check_pr() {
+            local head
+            head=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json headRefOid,baseRefName,state,isDraft,labels \
+              --jq 'select(.state == "OPEN" and .baseRefName == "develop" and (.isDraft | not) and all(.labels[]; .name != "needs-human")) | .headRefOid')
+            if [[ "$head" != "$HEAD_COMMIT" ]]; then
+              echo "PR 狀態或提交已變更，停止開單與自動合併"
+              exit 1
+            fi
+          }
+          gh pr checks "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --required --watch --fail-fast --interval 15
+          check_pr
+          gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" > "$RUNNER_TEMP/comments.json"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/issues?creator=github-actions%5Bbot%5D&state=all&per_page=100" \
+            | go run ./scripts/reviewverdict -issues "$RUNNER_TEMP/comments.json" "$HEAD_COMMIT" "$PR_NUMBER" > "$RUNNER_TEMP/requests.jsonl"
+          while IFS= read -r request; do
+            check_pr
+            gh api --method POST "repos/$GITHUB_REPOSITORY/issues" --input - --jq .html_url <<< "$request"
+          done < "$RUNNER_TEMP/requests.jsonl"
+
+  # 所有待追蹤的問題都已開單才啟用 auto-merge；有 needs-human 標籤時不啟用。
   # --match-head-commit 讓 GitHub 在 head 已經改變時拒絕，避免讀取 head 之後的新推送被一併合併。
   # 用 GitHub App token 啟用：用預設 GITHUB_TOKEN 啟用的 auto-merge 由它合併，合併產生的事件不會啟動其他 workflow，
   # develop 上就不會跑 CI 與 CodeQL，PR 的 closed 事件也不會觸發刪除分支。
   automerge:
     name: 通過後啟用 auto-merge
-    needs: verdict
-    if: needs.verdict.outputs.verdict == 'pass'
+    needs: [verdict, track-issues]
+    if: needs.verdict.outputs.verdict == 'pass' && needs.track-issues.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # 全部用 App token 操作，GITHUB_TOKEN 不需要任何權限

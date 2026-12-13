@@ -4,6 +4,7 @@
 // 由 PR 審查的 CI workflow 執行，決定是否啟用 auto-merge；任何不確定的情況都回報 unknown，不會是 pass。
 //
 //	go run ./scripts/reviewverdict <留言 JSON 檔（gh api --paginate 的輸出）> <目前的 head commit>
+//	go run ./scripts/reviewverdict -issues <留言 JSON 檔> <目前的 head commit> <PR 編號> < 既有 Issue 清單
 package main
 
 import (
@@ -16,6 +17,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // 審查結果。unknown 代表報告不完整、格式不符或前後矛盾，一律不得合併。
@@ -42,9 +44,11 @@ const (
 
 var (
 	// commitPattern 是 commit 的合法格式（小寫十六進位 7 到 40 位）。
-	commitPattern = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
-	markerPattern = regexp.MustCompile(`^<!-- claude-pr-review v=[0-9]{1,6} commit=([0-9a-f]{7,40}) -->$`)
-	countsPattern = regexp.MustCompile(`^counts:\s*\{([^}]*)\}\s*(#.*)?$`)
+	commitPattern  = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
+	markerPattern  = regexp.MustCompile(`^<!-- claude-pr-review v=[0-9]{1,6} commit=([0-9a-f]{7,40}) -->$`)
+	countsPattern  = regexp.MustCompile(`^counts:\s*\{([^}]*)\}\s*(#.*)?$`)
+	quotedText     = regexp.MustCompile(`^(?:"((?:[^"\\]|\\.)*)"|'((?:[^']|'')*)')(?:\s+#.*)?$`)
+	controlOrBreak = regexp.MustCompile(`[\p{Cc}\p{Zl}\p{Zp}]`)
 	// blockingLevels 是不能有 open 項目的嚴重等級。
 	blockingLevels = []string{"critical", "high", "medium"}
 	// nonBlockingLevels 是 open 也不擋合併的嚴重等級。
@@ -57,12 +61,26 @@ const repeatWindow = 4
 // result 是報告解析結果。Commit 只有版本標記合法時才有值；
 // Repeat 表示最近連續 repeatWindow 份報告都有同一個還開著的 Critical、High、Medium 問題。
 type result struct {
-	Verdict string
-	Commit  string
-	Repeat  bool
+	Verdict   string
+	Commit    string
+	Repeat    bool
+	CommentID int64
+	Findings  []reportFinding
+	Counts    map[string]int
 }
 
 func main() {
+	if len(os.Args) == 5 && os.Args[1] == "-issues" {
+		raw, err := os.ReadFile(os.Args[2])
+		if err == nil {
+			err = issueRequests(raw, os.Args[3], os.Args[4], os.Stdin, os.Stdout)
+		}
+		if err != nil {
+			_, _ = fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) != 3 {
 		_, _ = fmt.Fprintln(os.Stderr, "用法：reviewverdict <留言 JSON 檔> <目前的 head commit>")
 		os.Exit(2)
@@ -93,7 +111,7 @@ func decide(commentsJSON []byte, head string) (result, error) {
 	if !commitPattern.MatchString(head) {
 		return result{}, fmt.Errorf("head commit 不合法：要是 7 到 40 位小寫十六進位")
 	}
-	reports, err := botReports(commentsJSON)
+	reports, commentID, err := botReports(commentsJSON)
 	if err != nil {
 		return result{}, err
 	}
@@ -102,6 +120,7 @@ func decide(commentsJSON []byte, head string) (result, error) {
 		latest = reports[len(reports)-1]
 	}
 	r := parse(latest)
+	r.CommentID = commentID
 	if r.Commit != head {
 		r.Verdict = verdictUnknown
 		return r, nil
@@ -172,8 +191,9 @@ func openBlockingSignatures(report string) map[string]bool {
 }
 
 // botReports 解析 gh api --paginate 串接的多個 JSON 陣列，依序回傳所有 bot 帶版本標記的報告。
-func botReports(raw []byte) ([]string, error) {
+func botReports(raw []byte) ([]string, int64, error) {
 	type comment struct {
+		ID   int64 `json:"id"`
 		User struct {
 			Login string `json:"login"`
 		} `json:"user"`
@@ -181,17 +201,19 @@ func botReports(raw []byte) ([]string, error) {
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	var reports []string
+	var latestID int64
 	for {
 		var page []comment
 		if err := dec.Decode(&page); err != nil {
 			if errors.Is(err, io.EOF) {
-				return reports, nil
+				return reports, latestID, nil
 			}
-			return nil, fmt.Errorf("解析留言 JSON：%w", err)
+			return nil, 0, fmt.Errorf("解析留言 JSON：%w", err)
 		}
 		for _, c := range page {
 			if c.User.Login == reportAuthor && strings.HasPrefix(c.Body, markerPrefix) {
 				reports = append(reports, c.Body)
+				latestID = c.ID
 			}
 		}
 	}
@@ -243,7 +265,9 @@ func parse(text string) result {
 	case verdictNeedsChanges:
 		r.Verdict = verdictNeedsChanges
 	case verdictPass:
-		if openBlocking(counts, front) == 0 {
+		r.Findings = parseFindings(front)
+		r.Counts = counts
+		if openBlocking(counts, r.Findings) == 0 {
 			r.Verdict = verdictPass
 		}
 	}
@@ -307,7 +331,7 @@ func parseCounts(body string) map[string]int {
 
 // reportFinding 是報告 frontmatter 裡的一筆發現。
 type reportFinding struct {
-	ID, Severity, File, Status string
+	ID, Severity, File, Line, Status, Summary string
 }
 
 // openBlocking 回報這筆發現是否還開著且會擋合併。
@@ -333,7 +357,11 @@ func parseFindings(front []string) []reportFinding {
 		case strings.HasPrefix(trimmed, "status:"):
 			cur.Status = fieldValue(trimmed, "status:")
 		case strings.HasPrefix(trimmed, "file:"):
-			cur.File = fieldValue(trimmed, "file:")
+			cur.File = textField(trimmed, "file:")
+		case strings.HasPrefix(trimmed, "line:"):
+			cur.Line = fieldValue(trimmed, "line:")
+		case strings.HasPrefix(trimmed, "summary:"):
+			cur.Summary = textField(trimmed, "summary:")
 		}
 	}
 	return out
@@ -341,18 +369,50 @@ func parseFindings(front []string) []reportFinding {
 
 // openBlocking 回傳還開著的 Critical、High、Medium 數量：counts 的總和，以及 findings 裡還開著的阻擋項目，
 // 取較大者，讓 verdict、counts 與逐項發現任一處不一致時都不會被當成 pass。
-func openBlocking(counts map[string]int, front []string) int {
+func openBlocking(counts map[string]int, findings []reportFinding) int {
 	fromCounts := 0
 	for _, level := range blockingLevels {
 		fromCounts += counts[level]
 	}
 	fromFindings := 0
-	for _, f := range parseFindings(front) {
+	for _, f := range findings {
 		if f.openBlocking() {
 			fromFindings++
 		}
 	}
 	return max(fromCounts, fromFindings)
+}
+
+// textField 只接受單行文字，保留引號內的 #，去掉行尾註解。
+func textField(line, prefix string) string {
+	s := strings.TrimSpace(strings.TrimPrefix(line, prefix))
+	if s == "" || s[0] == '#' {
+		return ""
+	}
+	if s[0] == '"' || s[0] == '\'' {
+		match := quotedText.FindStringSubmatch(s)
+		if match == nil {
+			return ""
+		}
+		if s[0] == '\'' {
+			s = strings.ReplaceAll(match[2], "''", "'")
+		} else {
+			decoded, err := strconv.Unquote(`"` + match[1] + `"`)
+			if err != nil {
+				return ""
+			}
+			s = decoded
+		}
+	} else {
+		s = fieldValue(s, "")
+		if strings.IndexAny(s, "|>!&*[{") == 0 || s == "~" || strings.EqualFold(s, "null") {
+			return ""
+		}
+	}
+	if !utf8.ValidString(s) || controlOrBreak.MatchString(s) {
+		return ""
+	}
+	return strings.TrimSpace(s)
 }
 
 // fieldValue 回傳欄位的值，去掉前綴、前後空白與行尾的 # 註解（模型可能照抄提示裡的註解）。
