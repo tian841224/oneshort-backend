@@ -395,6 +395,23 @@ func TestPartyReplace_SeparateRoomSettings(t *testing.T) {
 	require.Equal(t, pb.Revision+2, after.Revision)
 }
 
+func TestPartyReplace_ClosedPartyIsReadOnly(t *testing.T) {
+	s := newIdentityServer(t)
+	leader := s.member(t, "REPCLOSE", 80)
+	pb, _ := s.createParty(t, leader, createBody(leader.characterID, s.firstRaidTargetID(t)), http.StatusCreated)
+	// 保留隊長資格，確認光是關閉狀態就足以拒絕修改。
+	_, err := s.pool.Exec(t.Context(),
+		`UPDATE party.parties SET status='CLOSED', close_reason='LEADER_CLOSED', closed_at=$2 WHERE id=$1`, pb.ID, s.clk.Now())
+	require.NoError(t, err)
+	before := s.partyDetail(t, leader, pb.ID)
+	require.Equal(t, "CLOSED", before.Status)
+	edit := editRoster(before)
+	edit.Slots[1]["note"] = "新的席位備註"
+	r := s.putRoster(t, leader, pb.ID, edit, http.StatusNotFound)
+	require.Equal(t, "PARTY_NOT_FOUND", problem(t, r).Code)
+	require.Equal(t, before, s.partyDetail(t, leader, pb.ID))
+}
+
 func TestPartyReplace_HiddenPartyCleanup(t *testing.T) {
 	s := newIdentityServer(t)
 	leader := s.member(t, "REPHIDE", 80)

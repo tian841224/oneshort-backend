@@ -619,7 +619,7 @@ func (m *Module) notifyLeaderOfJoin(ctx context.Context, q *sqlcgen.Queries, r a
 func (m *Module) reevaluatePending(ctx context.Context, q *sqlcgen.Queries, partyID uuid.UUID, remaining []domain.SlotOpening, now time.Time, removed ...uuid.UUID) ([]messaging.Notification, error) {
 	pending, err := q.ListPendingApplicants(ctx, partyID)
 	if err != nil {
-		return nil, fmt.Errorf("party.acceptApplication: 查詢待審申請失敗: %w", err)
+		return nil, fmt.Errorf("party.reevaluatePending: 查詢待審申請失敗: %w", err)
 	}
 	var notes []messaging.Notification
 	for _, a := range pending {
@@ -633,14 +633,14 @@ func (m *Module) reevaluatePending(ctx context.Context, q *sqlcgen.Queries, part
 				reason = cancelRemovedByEdit
 			}
 			if _, err := q.CancelApplication(ctx, sqlcgen.CancelApplicationParams{PartyID: partyID, ID: a.ID, CancelReason: &reason, DecidedAt: &now}); err != nil {
-				return nil, fmt.Errorf("party.acceptApplication: 取消申請失敗: %w", err)
+				return nil, fmt.Errorf("party.reevaluatePending: 取消申請失敗: %w", err)
 			}
 			notes = append(notes, autoCancelledNote(a.AccountID, partyID, a.ID, reason))
 		case a.PreferredSlotID != nil && !slices.ContainsFunc(remaining, func(o domain.SlotOpening) bool {
 			return o.ID == *a.PreferredSlotID && o.Accepts(candidate)
 		}):
 			if err := q.RepointApplication(ctx, sqlcgen.RepointApplicationParams{PartyID: partyID, ID: a.ID, PreferredSlotID: &best.ID}); err != nil {
-				return nil, fmt.Errorf("party.acceptApplication: 改指向席位失敗: %w", err)
+				return nil, fmt.Errorf("party.reevaluatePending: 改指向席位失敗: %w", err)
 			}
 		}
 	}
