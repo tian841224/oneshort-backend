@@ -49,6 +49,7 @@ covers:
 | 什麼算活動 | 帶此 session 的任何 HTTP request；WebSocket 心跳（伺服器收到客戶端的 pong） |
 | 延展寫入節流 | `last_seen_at` 距今超過 10 分鐘才寫一次；實際到期最多比理論值早 10 分鐘 |
 | Cookie 期限 | 固定設長（訪客 30 天、會員到 `absolute_expires_at`），在 HTTP 延展時一併重設；**伺服器端 `expires_at` 才是唯一有效性依據**。這樣只靠 WebSocket 延展時，瀏覽器的 cookie 也不會先過期 |
+| 登入時重驗 | 若請求開始時帶有可用的 session，快速登入（含註冊）與 Discord 登入會在取得帳號鎖後，依當下時間重驗 session。等候期間已到期就回 401 `ACCESS_SESSION_REQUIRED`，不升級或刪除訪客，也不搬移組隊紀錄、通知與訊息 |
 | 換發 token（輪換） | 只在本人的請求中發生：登入、訪客升級、帳號合併時發新 token 並撤銷舊的。切換目前角色不換 token |
 | 撤銷 | 設 `revoked_at`，並在 Redis `rt:control` 廣播 `session.revoked`，所有 api 實例清快取並關閉該 session 的 WebSocket |
 | 快取 | 每個 api 實例的記憶體 LRU（上限 10,000 筆），TTL 30 秒；只快取有效的 session，不快取不認得的 token。`rt:control` 訂閱建立或重新連上時整個清空（斷線期間可能漏掉撤銷） |
@@ -184,6 +185,8 @@ Discord OAuth 不會提供角色代碼。Discord 與快速登入帳號共用時�
 
 完整服務組裝在 `Wire` 後呼叫 `Validate()`，檢查資料庫、交易、時鐘、撤銷廣播、outbox、PIN pepper、Discord client 與 OAuth 簽章設定；未呼叫 `Wire` 時拒絕啟動。`PartyMerger` 負責會員合併檢查，也排在訪客合併的第一個。搬移通知和聊天排在隊伍之後。
 
+快速登入與 Discord 登入涉及兩個帳號時，按 ID 升序以 `FOR NO KEY UPDATE` 鎖定雙方，再依序鎖角色與隊伍。若隊長正在取消申請，該交易仍可檢查通知收件帳號的外鍵並提交。完成隊伍處理後，登入交易在搬移通知前只將原本就持有的訪客帳號鎖升為 `FOR UPDATE`，等待已開始的通知寫入完成，並擋住搬移後才要寫給舊訪客的新通知。會員帳號仍可收件。
+
 - **party**：把訪客角色的進行中成員資格、待審申請、快速隊伍訪客紀錄改到目標帳號的**目前角色**（先依 id 升序鎖住所有受影響隊伍）。
   - 目標角色已在同一隊伍 → 去重，保留目標角色，結果 `DUPLICATE`。訪客是隊長時，由目標角色接任隊長（已確認 Q6）。
   - 原會員帳號已有角色在另一支即時隊伍（包含停用角色）→ 保留原會員席位，將訪客角色從衝突隊伍移出（`leave_reason=MERGE_CONFLICT`），結果 `ACTIVITY_CONFLICT`（已確認）。訪客是隊長時，隊長交給該隊席位順序（`slot_order`）最前的其他成員，跳過手動佔位；隊裡沒有其他成員時才關閉隊伍（`close_reason=EMPTY`）（已確認 Q6）。
@@ -191,8 +194,9 @@ Discord OAuth 不會提供角色代碼。Discord 與快速登入帳號共用時�
   - 隊伍已關閉 → 略過，結果 `PARTY_CLOSED`。
   - 目標帳號沒有任何**未刪除的**角色 → 收養訪客角色為主角色（角色代碼維持空值，之後可自行設定）。收養時不用改角色 ID，但仍須按原會員席位判斷衝突。
   - 登入後只保留會員身分。訪客移出時在 `guest_merge.skipped` 回報 `ACTIVITY_CONFLICT`，另送一筆不可關閉的 `party.member_removed` 給登入的會員。接任者只透過隊伍更新得知，不另發通知。合併後與即時席位衝突的待審申請一律自動取消，逐筆通知會員。同一支隊伍和預約仍適用原規則。見 C71、C72。
-  - 3.6a 先處理跨隊衝突與收養。其他成員、待審和看房資格的搬移與去重屬 3.9。
-- **messaging**：通知以 `account_id` 搬到目標帳號；所有收件者通知中指向訪客角色的 `actor_character_id`，以及大廳聊天的 `sender_character_id` 改為目標角色。收養時角色 ID 不變，仍須搬移通知帳號。保留通知與訊息 ID、`client_msg_id`、內容、建立時間及已讀狀態，不重新套用目標偏好，不產生新的通知或即時事件。訪客偏好不搬移，保留目標會員設定。
+  - 刪除訪客帳號前，把已離隊的紀錄改到會員角色，保留原始時間、離隊原因、當時人數與隊伍版本。收養時角色 ID 不變，若停用角色與收養角色仍在同隊，兩者沿用較早的隊聊起點。歷史、在隊與待審涉及的隊伍須一起按 ID 升序鎖定。
+  - 3.6a 先處理跨隊衝突與收養，3.7 加入參與歷史和隊聊起點。其他成員、待審和看房資格的搬移與去重屬 3.9。
+- **messaging**：通知以 `account_id` 搬到目標帳號；所有收件者通知中指向訪客角色的 `actor_character_id`，以及大廳與隊伍聊天的 `sender_character_id` 改為目標角色。搬移訊息不會取得隊聊資格（C74），已關團的訊息隨關團刪除。收養時角色 ID 不變，仍須搬移通知帳號。保留通知與訊息 ID、`client_msg_id`、內容、建立時間及已讀狀態，不重新套用目標偏好，不產生新的通知或即時事件。訪客偏好不搬移，保留目標會員設定。
 - 最後刪除訪客帳號（cascade 清掉剩餘資料），發新 session。
 
 登入回應附 `guest_merge: { claimed[], skipped[], warnings[] }`，每筆含 `party_id` 與 `reason`；`reason` 是契約中的列舉 `GuestMergeReason`（`ACTIVITY_CONFLICT`、`DUPLICATE`、`PARTY_CLOSED`、`SLOT_REQUIREMENT_MISMATCH`），**不是錯誤碼**。整個合併是單一交易：要嘛全部完成，要嘛整個登入失敗、訪客 session 保持不變（可安全重試）。
@@ -223,11 +227,11 @@ Discord OAuth 不會提供角色代碼。Discord 與快速登入帳號共用時�
 | 介面 | 方法（摘要） | 誰用 |
 |---|---|---|
 | `identity` 公開方法（消費端可定義小介面） | `GetCharacterForAction(ctx, q, accountID, characterID)`：驗證角色屬於帳號、未刪除（不上鎖）；`LockCharacterForAction(ctx, tx, accountID, characterID)`：同上並 `FOR SHARE`；`LockCharacters(ctx, tx, ids)`：以單一語句依 id 升序 `FOR SHARE` 鎖定角色（含已停用，找不到的不回傳）並回傳資料，呼叫端為 party（審核申請、離隊、預約改即時、整組取代席位）與 guild，須排在帳號鎖之後、隊伍鎖之前；`GetAccountKind(ctx, q, accountID)`；`CountMembers(ctx, q)` | party、guild、moderation、stats |
-| `LockCurrentCharacter(ctx, tx, principal)` | 在呼叫端交易鎖定帳號並重驗 session，回傳目前啟用角色 ID | messaging |
-| `LockSession(ctx, tx, principal)` | 在呼叫端交易鎖定帳號，依取得鎖後的時間重驗 session 與帳號存續狀態，回傳最新 Principal；允許沒有目前角色 | messaging（通知異動與偏好寫入）、identity（目前角色授權） |
+| `LockCurrentCharacter(ctx, tx, principal)` | 發言交易以 `FOR NO KEY UPDATE` 鎖帳號，取得鎖後重驗 session、帳號存續狀態與目前啟用角色。此鎖允許入隊交易檢查通知收件帳號的外鍵 | messaging（大廳與隊聊） |
+| `LockSession(ctx, tx, principal)` | 在呼叫端交易以 `FOR UPDATE` 鎖定帳號，取得鎖後重驗 session 與帳號存續狀態，回傳最新 Principal。允許沒有目前角色 | messaging（通知異動與偏好寫入）、party（隊伍操作）、identity（`LockOwnedCharacter`） |
 | `LockSessionWithAccounts(ctx, tx, principal, related)` | 單一語句依 ID 升序鎖住操作者和相關帳號，再讀取時間驗證操作者的 session，等候期間到期回 401 `ACCESS_SESSION_REQUIRED`。成功時回傳最新 Principal。呼叫端重讀其他帳號的角色歸屬 | party（審核申請、預約改即時） |
 | `LockOwnedCharacter(ctx, tx, principal, characterID)` | 鎖帳號並重驗 session，鎖定名下指定角色，回傳角色與最新 Principal | party（建立、申請） |
-| `LockCharacterShared(ctx, tx, characterID)` | 以共享鎖鎖定任一帳號名下的角色（含已停用），避免申請人取消時角色被同時修改或刪除，找不到時回 `IDENTITY_CHARACTER_NOT_FOUND`。呼叫端先取得帳號鎖 | party（自行取消申請） |
+| `LockCharacterShared(ctx, tx, characterID)` | 以共享鎖鎖定任一帳號名下的角色（含已停用），避免申請人取消時角色被同時修改或刪除，找不到時回 `IDENTITY_CHARACTER_NOT_FOUND`。呼叫端先取得帳號鎖 | party（自行取消申請、隊聊發言） |
 | `ListDiscordAccountIDs(ctx, q, ids)` | 批次回傳已綁定 Discord 的帳號 ID | party（修改加入資格） |
 | `HasDiscordIdentity(ctx, q, accountID)` | 帳號是否綁定 Discord | party（`allow_unlinked` 檢查） |
 | `Wire(parties PartyMerger, participants ...MergeParticipant)` | 開始服務前接上會員合併檢查，依鎖順序註冊訪客合併參與者 | 組裝根 |
@@ -385,8 +389,8 @@ Discord OAuth 不會提供角色代碼。Discord 與快速登入帳號共用時�
 
 ### 3. 角色資料變更後的顯示
 
-- 角色名稱、職業、等級、代碼修改後，隊伍詳情、申請、隊伍聊天歷史、通知中顯示的角色資料會**逐步**更新為最新值（不保證立即一致）。
-- 大廳聊天的訪客訊息與其他聊天相同，顯示角色最新資料（C49）。聊天與通知在讀取時查詢最新角色資料（[ADR-07](../adr/ADR-DRAFT-07-read-time-join-and-raw-text.md)），改名後立即生效。
+- 角色名稱、職業、等級、代碼修改後，重新讀取隊伍詳情、申請、聊天歷史與通知時顯示最新資料。已送達的事件不會改寫。
+- 大廳與隊伍聊天的訪客訊息與其他聊天相同，顯示角色最新資料（C49）。聊天與通知在讀取時查詢最新角色資料（[ADR-07](../adr/ADR-DRAFT-07-read-time-join-and-raw-text.md)），改名後立即生效。
 
 ### 4. 職業
 

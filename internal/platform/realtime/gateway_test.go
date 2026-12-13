@@ -85,8 +85,9 @@ type fakeAuthorizer struct {
 }
 
 func (a fakeAuthorizer) Prefix() string { return a.prefix }
-func (a fakeAuthorizer) Authorize(ctx context.Context, p principal.Principal, roomID string) (bool, error) {
-	return a.fn(ctx, p, roomID)
+func (a fakeAuthorizer) Authorize(ctx context.Context, p principal.Principal, roomID string) (RoomAccess, error) {
+	ok, err := a.fn(ctx, p, roomID)
+	return RoomAccess{Allowed: ok}, err
 }
 
 type fakeOpHandler struct {

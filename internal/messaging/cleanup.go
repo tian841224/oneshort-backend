@@ -1,4 +1,4 @@
-// 用途：messaging 的排程清理用例，每小時分批刪除建立超過 7 天的通知（不論已讀或未讀）。
+// 用途：分批清除過期的通知與純文字聊天訊息。
 
 package messaging
 
@@ -68,27 +68,30 @@ func wrapPartialCleanupErr(total int64, err error) error {
 	return err
 }
 
-func (m *Module) purgeExpiredLobbyMessages(ctx context.Context) error {
-	cutoff := m.clock.Now().UTC().Add(-lobbyRetention)
+func (m *Module) purgeExpiredMessages(ctx context.Context) error {
+	cutoff := m.clock.Now().UTC().Add(-textRetention)
 	var total int64
-	for {
-		var deleted int64
-		err := m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
-			n, err := sqlcgen.New(tx).DeleteExpiredLobbyMessagesBatch(ctx, sqlcgen.DeleteExpiredLobbyMessagesBatchParams{
-				Cutoff: cutoff, BatchLimit: retentionBatchSize,
+	for _, channel := range []string{channelLobby, channelParty} {
+		for {
+			var deleted int64
+			err := m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
+				n, err := sqlcgen.New(tx).DeleteExpiredChatMessagesBatch(ctx, sqlcgen.DeleteExpiredChatMessagesBatchParams{
+					ChannelType: channel, Cutoff: cutoff, BatchLimit: retentionBatchSize,
+				})
+				if err != nil {
+					return fmt.Errorf("刪除過期聊天訊息: %w", err)
+				}
+				deleted = n
+				return nil
 			})
 			if err != nil {
-				return fmt.Errorf("刪除過期大廳訊息: %w", err)
+				return wrapPartialCleanupErr(total, err)
 			}
-			deleted = n
-			return nil
-		})
-		if err != nil {
-			return wrapPartialCleanupErr(total, err)
-		}
-		total += deleted
-		if deleted < int64(retentionBatchSize) {
-			return nil
+			total += deleted
+			if deleted < int64(retentionBatchSize) {
+				break
+			}
 		}
 	}
+	return nil
 }

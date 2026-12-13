@@ -5,6 +5,9 @@ covers:
   - db/queries/party/
   - db/migrations/20261212165043_party_settings_changed.sql
   - db/migrations/20261213093930_party_quick_member_password.sql
+  - db/migrations/20261213140802_party_leave_count.sql
+  - db/migrations/20261213140921_party_chat_access.sql
+  - db/migrations/party_chat_integration_test.go
 ---
 
 # 03 — 隊伍（party 模組）
@@ -78,7 +81,7 @@ covers:
 |---|---|---|
 | `parties` | `id`, `kind`, `scope`, `guild_id`, `timing`, `scheduled_at`, `type`, `target_raid_id`, `target_map_id`, `target_custom_name`, `title`, `note`, `channel`, `requires_password`, `password_ciphertext`, `requires_approval`, `allow_unlinked`, `show_channel_on_card`, `status`, `hidden_reason`, `idle_stage`, `last_activity_at`, `active_until`, `close_reason`, `closed_at`, `revision`, `created_at`, `updated_at` | CHECK：種類組合合法、目標欄位與 `type` 一致（三擇一）、`password_ciphertext` 與 `requires_password` 一致、狀態與 `hidden_reason`／`idle_stage`／`close_reason` 一致；不設 `recruit_until`（已確認 Q10，C35）。配對生成隊伍的 `generated_by_match_run_id` 與其外鍵於 5.6 補上，`guild_id` 外鍵於 5.1 補上 |
 | `party_slots` | `id`, `party_id`, `slot_order`, `job_class_ids smallint[]`（職業 OR 條件，空陣列代表不限）, `min_level`, `max_level`, `is_required`, `note` | `UNIQUE(party_id, slot_order) DEFERRABLE INITIALLY DEFERRED`；`slot_order` 1–6（每隊最多 6 格）；`UNIQUE(id, party_id)` 讓成員與申請的複合外鍵保證席位屬於同一支隊伍 |
-| `party_members` | `id`, `party_id`, `slot_id`（歷史成員可為 NULL）, `character_id`（NULL = 手動佔位）, `role`（`LEADER`／`MEMBER`）, `exclusive`, `quick_password_verified`（只有在隊角色可以保留快速隊伍密碼驗證）, `placeholder_label`（1–20 字元，只有手動佔位有）, `joined_at`, `left_at`, `leave_reason` | 見下方索引；**不刪除，只結束**；手動佔位不佔用活動排他、隊長必須是真實角色、在隊的成員一定有席位 |
+| `party_members` | `id`, `party_id`, `slot_id`（歷史成員可為 NULL）, `character_id`（NULL = 手動佔位）, `role`（`LEADER`／`MEMBER`）, `exclusive`, `quick_password_verified`（只有在隊角色可以保留快速隊伍密碼驗證）, `placeholder_label`（1–20 字元，只有手動佔位有）, `joined_at`, `chat_after_id`, `left_at`, `leave_reason`, `member_count_at_leave`, `left_revision`（見 §7） | 見下方索引；**不刪除，只結束**；手動佔位不佔用活動排他、隊長必須是真實角色、在隊的成員一定有席位 |
 | `party_applications` | `id`, `party_id`, `character_id`, `preferred_slot_id`, `status`, `cancel_reason`, `created_at`, `decided_at`, `decided_by`（審核者的 `character_id`，系統自動接受或取消時為 NULL；外鍵 `ON DELETE SET NULL`） | `UNIQUE(party_id, character_id) WHERE status='PENDING'`；沒有申請訊息欄位（文件未定義申請訊息的規則）；`cancel_reason`：`APPLICANT`、`ACCEPTED_ELSEWHERE`、`NO_COMPATIBLE_SLOT`、`PARTY_CLOSED`、`REMOVED_BY_EDIT`、`GUILD_LEFT`、`GUEST_EXPIRED`、`SETTINGS_CHANGED`，只有 `CANCELLED` 才有 |
 | `party_visitors` | `party_id`, `character_id`, `password_verified`, `entered_at` | 只用於 QUICK；`PRIMARY KEY(party_id, character_id)` |
 | `party_password_grants` | `party_id`, `account_id`, `granted_at`, `expires_at` | 密碼驗證成功後的短效檢視授權（見 §9）；`PRIMARY KEY(party_id, account_id)`；`account_id` → `identity.accounts(id)` `ON DELETE CASCADE` |
@@ -132,7 +135,7 @@ covers:
   - 最後活動時間 = max(`last_activity_at`, 該隊最後一則聊天的時間)。
   - 計時起點：即時隊伍 = 最後活動時間；預約隊伍 = max(最後活動時間, `scheduled_at`)，開始時間還沒到不計時。
   - 會更新 `last_activity_at` 的操作：建立、改設定或席位（PATCH、PUT、席位增刪改）、申請、接受、加入、離隊、踢人、確認仍在。不更新：拒絕申請、申請人自行取消、visitor 進房。
-  - **聊天也算活動，但發聊天時不寫隊伍資料**：`party.lifecycle-sweep` 判斷閒置時，從 `messaging.party_chat_activity_v` 讀該隊最後一則聊天的時間。這樣聊天路徑沒有任何額外寫入，也不會和隊長編輯搶隊伍列的鎖；掃描只對「依 `last_activity_at` 已到門檻」的候選隊伍多做一次索引查詢。掃描發現有較新的聊天時，把 `last_activity_at` 補成該訊息時間（每隊每個閒置週期最多寫一次），之後就不會每分鐘重查。
+  - **聊天也算活動，但發聊天時不寫隊伍資料**：`party.lifecycle-sweep` 判斷閒置時，從 `messaging.party_chat_activity_v` 讀該隊最後一則聊天的時間。發言只鎖定目前角色和在隊資格，不更新隊伍版本，也不取得隊伍列的鎖；掃描只對「依 `last_activity_at` 已到門檻」的候選隊伍多做一次索引查詢。掃描發現有較新的聊天時，把 `last_activity_at` 補成該訊息時間（每隊每個閒置週期最多寫一次），之後就不會每分鐘重查。
   - 已進入閒置提醒（自動隱藏）後才有人聊天：掃描時視同確認仍在，恢復顯示並清除提醒階段。
   - 隊長手動隱藏的隊伍不計時；取消隱藏視同確認仍在。
 
@@ -224,10 +227,12 @@ covers:
 | `CountActiveParties(ctx, q)` | moderation | 儀表板：RECRUITING＋ACTIVE 數量 |
 | `ListGuildBossAssignments(ctx, q, guildID, cycle)` | guild | 配對時排除已指派的角色 |
 | `ListAccountGuildSchedule(ctx, q, accountID, guildID, from, to)` | guild | 公會行事曆：該帳號角色已指派的 BOSS 公會隊伍 |
-| `MergeGuest(ctx, tx, identity.GuestMergeInput)` | identity | 登入交易內鎖住即時隊伍，重讀會員與訪客的佔用，處理衝突與失效申請，在 `Result.Skipped` 登記衝突 |
+| `MergeGuest(ctx, tx, identity.GuestMergeInput)` | identity | 在登入交易內依 ID 鎖定受影響的隊伍，保留已離隊紀錄與收養後的隊聊起點，重驗佔位並處理衝突、失效申請，於 `Result.Skipped` 登記衝突 |
 | `ListMergeBlockers(ctx, q, sourceID, targetID)` | identity | 雙方帳號與角色已鎖定，依目前成員資格和待審申請回報會員合併阻擋原因，不包含房間或角色資訊 |
 | `GetMemberCapabilities(ctx, q, partyID, principal)` | messaging、guide、realtime 房間授權 | 回傳 `{IsMember, IsManager, IsVisitor, HasPendingApplication}` |
-| `Rooms()` | app、realtime | 提供 `party` 前綴的 `RoomAuthorizer`。狀態訂閱使用 `GetMemberCapabilities` 的即時資格，詳見 §14 |
+| `GetChatAfterID(ctx, q, partyID, principal)` | messaging | 在讀取訊息的同一份快照中確認成員資格，回傳不含在結果內的訊息編號下界。無資格時回 `PARTY_NOT_FOUND` |
+| `LockChatSender(ctx, tx, partyID, accountID, characterID)` | messaging | 在發言交易中鎖定並確認角色與該隊的在隊資格，已關團或不符資格回 `ACCESS_FORBIDDEN` |
+| `Rooms()` | app、realtime | 提供 `party` 前綴的 `RoomAuthorizer`。狀態與隊聊共用 `GetMemberCapabilities`，隊聊另回傳訊息起點，詳見 §7、§14 |
 | `ListForAdmin(ctx, q, filter)` | moderation | 管理後台列表（不過濾狀態） |
 
 party 透過 `identity.PartyMerger` 參與會員及訪客合併。3.6a 處理跨隊衝突與收養，其他訪客資格搬移與 `identity.GuestLifecycleHook` 隨 3.9 實作（見 [02 §5](02-identity-and-session.md#5-訪客生命週期)）。
@@ -239,14 +244,24 @@ party 透過 `identity.PartyMerger` 參與會員及訪客合併。3.6a 處理跨
   - 預設（公開）：`scope=PUBLIC` 且 `status IN (RECRUITING, ACTIVE)`；`status` 篩選只接受這兩個值，其他值回 400。
   - `guild_id=…`：該公會的隊伍，需公會會員資格；`status` 同上限制。
   - `mine=true`：自己參與的 RECRUITING／ACTIVE／HIDDEN 與 72 小時內 CLOSED 的隊伍；需 session。
-- 密碼只回給管理者；頻道依 Policy 遮罩。
+- 密碼只回給管理者，頻道依 Policy 遮罩。
+- `GET /me/applications` 依 session 帳號列出所有角色（含停用）的待審申請。可用 `party_id` 篩選，依 `created_at DESC, id DESC` 排序，支援 `cursor`，`limit` 預設 20、最大 100。每筆有 `id, party_id, character_id, preferred_slot_id, status, created_at, decided_at` 與 `party` 卡片。隱藏房仍回自己的申請與摘要，遮住頻道，不開放詳情。現階段只列 PUBLIC 範圍的一般與快速隊伍。
+- `GET /activity/recent` 使用大廳的公開列表與卡片，依 `created_at DESC, id DESC` 取最新 5 支隊伍，回傳 `{items, next_cursor: null}`。編輯不改變次序，隱藏或關閉後自動由下一支遞補（C76）。
 - **沒有列表快取**。上線後若量測到瓶頸，才對匿名公開列表加 2–5 秒程序內快取（需新 ADR）。
 
-## 7. 參與歷史
+## 7. 參與歷史與隊伍聊天
 
-`GET /me/party-history`：查詢目前帳號所有角色（含合併進來的）的 `party_members`，條件為「仍在隊中」或「`left_at` 在 30 天內」；同一隊伍多個角色合併為一筆，曾為隊長則角色顯示 LEADER；排序 `joined_at DESC, party_id DESC`；`limit` 預設 20、最大 100，回傳 `total`。
+`GET /me/party-history` 依 session 帳號查詢所有角色（含停用、已合併）的 `party_members`。同隊只列一次，仍在隊或最後一次離隊未滿 30 天才顯示。關團後保留，永久刪隊時隨成員紀錄移除。依 `joined_at DESC, party_id DESC` 排序，使用 `cursor`，`limit` 預設 20、最大 100。回應含 `items, next_cursor, total`，總數不受游標影響（C75）。
 
-不再需要 ledger、快照版本表或 trigger。
+- 每筆含 `party_id, title, kind, type, joined_at, role, member_count`。隊名與類型讀最新值，加入時間取首次加入，曾任隊長就顯示 `LEADER`。
+- 還有角色在隊時顯示目前人數。帳號最後一個角色離開後顯示該批離隊前的佔位總數，包含離隊者與手動佔位。同筆編輯移出多人的人數一致。真實角色離隊時一併寫入 `member_count_at_leave`（1–6）與 `left_revision`（該次隊伍版本），依版本取最後一批，避免不同主機的時鐘誤差改變先後順序。兩欄都可空，但須同時存在或同時為空。
+- 只有舊紀錄時依離隊時間取最後一批，以當時的成員在隊區間回推人數。多次變更時間完全相同或成員資料已被永久刪除時只能估算。
+
+隊聊（C73、C74）使用 `party:{id}:chat` 與 `GET /parties/{partyId}/messages`。在隊帳號能讀與訂閱，只能用目前選取且在隊的角色發言。發言、限流與歷史格式見 [design/05 §4](05-realtime-notification-chat.md#4-聊天)。
+
+- `chat_after_id` 是帳號本次連續在隊期間的訊息起點，必須非負。新隊長與手動佔位為 0。入隊先鎖隊伍與仍在隊的真實成員，再讀取該隊已提交的最新訊息編號。同帳號有角色在隊就沿用原起點。A 加入後 B 也加入，A 離開、B 留下時仍從 A 加入時起算。兩人都離開後重新入隊才重算。
+- 訪客登入時保留已離隊的成員紀錄，與會員參與的同隊合併顯示。收養訪客角色時，該角色和同帳號其他仍在隊的角色共用最早起點，包含停用但未離隊的角色。
+- HTTP 歷史與即時訂閱都只接受大於起點的編號。訪客訊息改顯示會員角色不會改變隊聊資格。詳見 [ADR-DRAFT-20](../adr/ADR-DRAFT-20-party-chat-visibility.md)。
 
 ## 8. 排程工作（`internal/party/jobs.go`）
 
@@ -545,7 +560,7 @@ CLOSED                       唯讀，不能修改、不能重新顯示
 - 遊戲頻道：開放房在查看詳情時任何人都看得到；大廳卡片在房主開啟「卡片顯示頻道」時顯示；密碼房與審核房未公開時一律隱藏。
 - 訪客佔位者若同時提供職業與等級，席位顯示比照一般隊伍；只提供其一則只顯示暱稱。這只影響顯示，不影響誰能加入。
 - 閒置提醒只發給房主，確認仍在也由房主進行；找不到房主時不提醒，直接以 `LEADER_EXPIRED` 關閉。
-- 房內聊天訊息另外推送給可讀聊天的參與者，作為不在房內時的提示。
+- 在隊的帳號可持續訂閱聊天房，前端在房外顯示提示。每則訊息只發布一次（C34）。
 
 ### 11. 未登入訪客（設計決策見 design/08 C3～C7、C24）
 
@@ -611,13 +626,13 @@ CLOSED                       唯讀，不能修改、不能重新顯示
 
 - 個人參與歷史以帳號為單位：同一帳號多個角色參加同一隊伍只算一筆；只要曾是隊長，就記為隊長。
 - 只顯示最近 30 天內仍有參與的隊伍；依加入時間新到舊排列。離隊或被踢後紀錄保留，之後別人在該隊的活動不會延長已離隊者的顯示期間。
-- 內容：隊伍名稱、類型、日期、角色（隊長／成員）、當時人數；不含密碼與訪客身分。
-- 隊伍、申請、角色被刪除後歷史仍在；帳號刪除才移除。帳號合併時歷史一起合併（保留最早加入時間、最新摘要、隊長身分）。
+- 顯示隊名、類型、首次加入日期、角色（隊長／成員）、最後一次離隊當下的人數（仍在隊時顯示目前人數）。不含密碼與訪客身分。
+- 關團、取消申請與停用角色不會移除參與歷史。永久刪除隊伍或帳號時移除對應紀錄。帳號合併時歷史一起合併（保留最早加入時間、最新摘要、隊長身分）。
 
 ### 17. 隊伍聊天
 
-- 只有成員能讀、能發（快速隊伍見 §10）；隊伍關閉後不能再聊天。
-- 歷史保留最近 100 則、最長 24 小時。其他聊天規則見 [通知、聊天與即時更新業務規則](05-realtime-notification-chat.md#附錄通知聊天與即時更新業務規則)。
+- 只有成員帳號能讀。發言須選取在隊角色（快速隊伍見 §10）。隊伍關閉後不能再聊天。
+- 只讀取這次帳號連續在隊期間的訊息，最近 100 則、最長 24 小時。其他聊天規則見 [通知、聊天與即時更新業務規則](05-realtime-notification-chat.md#附錄通知聊天與即時更新業務規則)。
 
 ### 18. 已移除或未提供的功能
 

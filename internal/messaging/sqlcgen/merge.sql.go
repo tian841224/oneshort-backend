@@ -11,20 +11,20 @@ import (
 	"github.com/google/uuid"
 )
 
-const moveGuestLobbyMessages = `-- name: MoveGuestLobbyMessages :exec
+const moveGuestChatMessages = `-- name: MoveGuestChatMessages :exec
 UPDATE messaging.chat_messages
 SET sender_character_id = $1
 WHERE sender_character_id = $2
-  AND channel_type = 'LOBBY' AND channel_id IS NULL
+  AND channel_type IN ('LOBBY', 'PARTY')
 `
 
-type MoveGuestLobbyMessagesParams struct {
+type MoveGuestChatMessagesParams struct {
 	TargetCharacterID uuid.UUID
 	GuestCharacterID  uuid.UUID
 }
 
-func (q *Queries) MoveGuestLobbyMessages(ctx context.Context, arg MoveGuestLobbyMessagesParams) error {
-	_, err := q.db.Exec(ctx, moveGuestLobbyMessages, arg.TargetCharacterID, arg.GuestCharacterID)
+func (q *Queries) MoveGuestChatMessages(ctx context.Context, arg MoveGuestChatMessagesParams) error {
+	_, err := q.db.Exec(ctx, moveGuestChatMessages, arg.TargetCharacterID, arg.GuestCharacterID)
 	return err
 }
 
@@ -56,7 +56,7 @@ type MoveGuestNotificationsParams struct {
 	GuestAccountID  uuid.UUID
 }
 
-// 用途：沿用登入交易搬移訪客通知與大廳聊天，保留原有識別碼、內容及時間。
+// 用途：沿用登入交易搬移訪客通知與純文字聊天，保留原有識別碼、內容及時間。
 func (q *Queries) MoveGuestNotifications(ctx context.Context, arg MoveGuestNotificationsParams) error {
 	_, err := q.db.Exec(ctx, moveGuestNotifications, arg.TargetAccountID, arg.GuestAccountID)
 	return err

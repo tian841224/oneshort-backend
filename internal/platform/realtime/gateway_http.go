@@ -112,7 +112,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		sessionToken:      sessionToken,
 		limitBucket:       limitBucket,
 		sendCh:            make(chan outboundFrame, g.sendBufferSize),
-		rooms:             make(map[string]uint64),
+		rooms:             make(map[string]roomSubscription),
 		closingCh:         make(chan struct{}),
 		lastSessionVerify: sessionVerifiedAt,
 		resyncSeen:        resyncSeen,

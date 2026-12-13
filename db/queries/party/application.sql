@@ -133,9 +133,27 @@ UPDATE party.party_applications
 SET preferred_slot_id = sqlc.narg(preferred_slot_id)
 WHERE party_id = sqlc.arg(party_id) AND id = sqlc.arg(id) AND status = 'PENDING';
 
+-- name: LockPartyChatMembers :exec
+-- 先等持有成員共享鎖的發言提交，再由下一道語句讀取聊天起點。
+SELECT id FROM party.party_members
+WHERE party_id = sqlc.arg(party_id) AND left_at IS NULL AND character_id IS NOT NULL
+ORDER BY id FOR UPDATE;
+
 -- name: InsertMember :exec
-INSERT INTO party.party_members (id, party_id, slot_id, character_id, role, exclusive, quick_password_verified, joined_at)
-VALUES (sqlc.arg(id), sqlc.arg(party_id), sqlc.arg(slot_id), sqlc.arg(character_id), 'MEMBER', sqlc.arg(exclusive), sqlc.arg(quick_password_verified), sqlc.arg(joined_at));
+-- 仍有同帳號的角色在隊時延續起點，否則排除本次入隊前已送出的所有訊息。
+INSERT INTO party.party_members (id, party_id, slot_id, character_id, role, exclusive, quick_password_verified, joined_at, chat_after_id)
+VALUES (sqlc.arg(id), sqlc.arg(party_id), sqlc.arg(slot_id), sqlc.arg(character_id), 'MEMBER',
+        sqlc.arg(exclusive), sqlc.arg(quick_password_verified), sqlc.arg(joined_at),
+        COALESCE((
+            SELECT min(m.chat_after_id)
+            FROM party.party_members m
+            JOIN identity.character_profiles_v c ON c.id = m.character_id
+            JOIN identity.character_profiles_v joining ON joining.account_id = c.account_id
+            WHERE m.party_id = sqlc.arg(party_id) AND m.left_at IS NULL AND joining.id = sqlc.arg(character_id)
+        ), (
+            SELECT a.message_id FROM messaging.party_chat_activity_v a
+            WHERE a.party_id = sqlc.arg(party_id) ORDER BY a.message_id DESC LIMIT 1
+        ), 0));
 
 -- name: UpdatePartyAfterJoin :one
 -- 成員加入後重算狀態、版本加一並更新最後活動時間；回傳新版本。

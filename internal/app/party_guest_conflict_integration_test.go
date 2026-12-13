@@ -113,8 +113,24 @@ func TestPartyGuestConflict_LeaderHandsOffOrCloses(t *testing.T) {
 				s.enterQuick(t, last, room.ID, "", 204)
 			}
 			before := s.notificationTypes(t, successor)
-			res, _ := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token, `{"code":"OLDUSER","pin":"1234"}`)
+			// 訪客先前的發言須跟著角色搬移。關團時連其他發送者的舊訊息也要刪除。
+			key := uuid.New()
+			var messageID int64
+			require.NoError(t, s.pool.QueryRow(t.Context(), `INSERT INTO messaging.chat_messages
+				(channel_type,channel_id,sender_character_id,client_msg_id,body,created_at)
+				VALUES ('PARTY',$1,$2,$3,' 訪客原文 ',$4) RETURNING id`, room.ID, guest.characterID, key, s.clk.Now()).Scan(&messageID))
+			_, err = s.pool.Exec(t.Context(), `INSERT INTO messaging.chat_messages
+				(channel_type,channel_id,sender_character_id,client_msg_id,body,created_at)
+				VALUES ('PARTY',$1,$2,gen_random_uuid(),'另一位玩家',$3),
+				('PARTY',$4,$5,gen_random_uuid(),'另一支隊伍',$3)`, room.ID, last.characterID, s.clk.Now(), first.ID, owner.characterID)
+			require.NoError(t, err)
+			res, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token, `{"code":"OLDUSER","pin":"1234"}`)
 			s.checkGuestConflict(t, res, owner, guest, first.ID, room.ID)
+			var remaining int
+			require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT count(*) FROM messaging.chat_messages WHERE channel_id=$1`, first.ID).Scan(&remaining))
+			require.Equal(t, 1, remaining)
+			h, _ := s.send(t, http.MethodGet, "/parties/"+room.ID.String()+"/messages", randomIP(), cookies[0].Value, "")
+			require.Equal(t, 404, h.status)
 			var history bool
 			require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT EXISTS (
 				SELECT 1 FROM party.party_members
@@ -128,6 +144,12 @@ func TestPartyGuestConflict_LeaderHandsOffOrCloses(t *testing.T) {
 				"account:"+source.AccountID.String(), "party:"+room.ID.String(), "party:"+room.ID.String()+":chat").Scan(&revoked))
 			require.Equal(t, 1, revoked)
 			if handoff {
+				var moved bool
+				require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT EXISTS (
+					SELECT 1 FROM messaging.chat_messages WHERE channel_id=$1 AND sender_character_id=$2
+					AND id=$3 AND client_msg_id=$4 AND body=' 訪客原文 ' AND created_at=$5
+				)`, room.ID, owner.characterID, messageID, key, s.clk.Now()).Scan(&moved))
+				require.True(t, moved)
 				after := s.partyDetail(t, successor, room.ID)
 				require.True(t, after.Viewer.IsManager)
 				require.Nil(t, after.Slots[0].Member)
@@ -145,6 +167,8 @@ func TestPartyGuestConflict_LeaderHandsOffOrCloses(t *testing.T) {
                 (SELECT count(*) FROM party.party_visitors WHERE party_id=p.id)
                 FROM party.parties p WHERE id=$1`, room.ID).Scan(&status, &reason, &revision, &active, &visits))
 			require.Equal(t, "CLOSED", status)
+			require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT count(*) FROM messaging.chat_messages WHERE channel_id=$1`, room.ID).Scan(&remaining))
+			require.Zero(t, remaining)
 			require.Equal(t, "EMPTY", reason)
 			require.Zero(t, active)
 			require.Zero(t, visits)
@@ -322,6 +346,8 @@ func TestPartyGuestConflict_RollbackKeepsGuestLeader(t *testing.T) {
 	room := s.approvalParty(t, guest, raid)
 	pending, _ := s.apply(t, s.member(t, "STILLAPP", 70), room.ID, "", 201)
 	ctx := t.Context()
+	ws := dialTestWS(t, s.srv, guest.token)
+	require.Equal(t, "ack", sendChat(t, ws, "party:"+room.ID.String()+":chat", uuid.NewString(), "登入前的對話").Op)
 	_, err := s.pool.Exec(ctx, `CREATE FUNCTION identity.reject_party_merge() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN RAISE EXCEPTION '拒絕登入提交'; END $$`)
 	require.NoError(t, err)
@@ -336,6 +362,10 @@ func TestPartyGuestConflict_RollbackKeepsGuestLeader(t *testing.T) {
 	require.Equal(t, http.StatusInternalServerError, res.status)
 	require.Empty(t, res.header.Get("X-Oneshort-Session"))
 	require.Equal(t, room, s.partyDetail(t, guest, room.ID))
+	history := s.partyMessages(t, guest, room.ID)
+	require.Len(t, history, 1)
+	require.Equal(t, "登入前的對話", history[0].Body)
+	require.Equal(t, guest.characterID, history[0].Sender.ID)
 	st, _ := s.applicationStatus(t, pending.ID)
 	require.Equal(t, "PENDING", st)
 	require.Zero(t, s.outboxCount(t, "party.closed", room.ID))

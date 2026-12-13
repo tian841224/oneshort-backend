@@ -136,14 +136,14 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 	})
 	c.Resolver = c.Identity
 	c.Messaging = messaging.New(messaging.Deps{
-		Sessions:    c.Identity,
-		LobbySender: c.Identity,
-		Publisher:   c.Publisher,
-		Pool:        p.Pool,
-		Tx:          c.Tx,
-		Outbox:      c.Outbox,
-		Clock:       p.Clock,
-		Logger:      p.Logger,
+		Sessions:   c.Identity,
+		ChatSender: c.Identity,
+		Publisher:  c.Publisher,
+		Pool:       p.Pool,
+		Tx:         c.Tx,
+		Outbox:     c.Outbox,
+		Clock:      p.Clock,
+		Logger:     p.Logger,
 	})
 	passwordKeys, err := crypto.ParseKeyring(p.Config.PartyPasswordKeys)
 	if err != nil {
@@ -164,6 +164,7 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		PasswordKeys:     passwordKeys,
 		TrustedProxyHops: p.Config.Environment.HTTP.TrustedProxyHops,
 	})
+	c.Messaging.Wire(c.Party)
 	c.Identity.Wire(c.Party, c.Messaging)
 	if err := c.Identity.Validate(); err != nil {
 		_ = c.Close()

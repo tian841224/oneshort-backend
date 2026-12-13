@@ -75,7 +75,7 @@ func (s *Service) publish(ctx context.Context, tx db.Tx, evs []domain.Event) err
 | 種類 | 呼叫位置 | 規則 |
 |---|---|---|
 | 系統訊息（在線人數） | stats 排程工作 | 與資料庫無關 |
-| 聊天快速通道（`chat.message_created`） | messaging 的 `SendChatMessage` 用例，**交易 commit 之後** | 只發布已 commit 的訊息；`id` 用聊天訊息 ID；發布失敗只記日誌與指標 `realtime_direct_publish_failed_total`，不重試、不讓發送失敗 |
+| 聊天快速通道（`chat.message_created`） | messaging 的 `sendMessage` 用例，**交易 commit 之後** | 只發布已 commit 的訊息；`id` 用聊天訊息 ID；發布失敗只記日誌與指標 `realtime_direct_publish_failed_total`，不重試、不讓發送失敗 |
 | 撤銷快速通道（`subscription.revoked`） | 撤銷資格的用例（離隊、踢人、關隊、離會、降職、解散、合併、訪客過期），**交易 commit 之後** | 同一事件**仍必須**在交易內寫進 outbox；直接發布只是讓撤銷不晚於聊天快速通道。由 `outbox.Writer`（注入 `outbox.WithDirectPublisher`）在交易內自動透過 `db.AfterCommit` 收集撤銷事件，commit 成功後發布；rollback 或重試時不發布 |
 
 `PublishDirect` 不得在交易 callback 內呼叫（違反交易規則），也不得用於任何其他業務事件。
@@ -87,13 +87,19 @@ func (s *Service) publish(ctx context.Context, tx db.Tx, evs []domain.Event) err
 ### 3.1 房間授權
 
 ```go
+type RoomAccess struct {
+    Allowed bool
+    AfterID int64
+}
+
 type RoomAuthorizer interface {
     Prefix() string                                                        // "party"、"guild"…
-    Authorize(ctx context.Context, p principal.Principal, roomID string) (bool, error)
+    Authorize(ctx context.Context, p principal.Principal, roomID string) (RoomAccess, error)
 }
 ```
 
 - 每個房間前綴由擁有模組註冊一個 authorizer（`module.Rooms()`）；`account:`、`lobby`、`broadcast`、`parties:public` 由 platform 內建。
+- `Allowed` 決定可否訂閱。`AfterID` 為 0 時不設訊息下界。大於 0 時，gateway 只轉送 ID 能解析為十進位整數且大於該值的事件。隊聊借此排除其他實例遲送的入隊前訊息。重複訂閱只允許提高下界，同時更換訂閱版本，使原本排隊中的訊息失效。
 - 授權只在 subscribe 時執行。之後資格改變靠 `subscription.revoked` 控制事件（由擁有模組在同一交易 enqueue 到 `account:{id}` 房間，commit 後再經撤銷快速通道直接發布一次；gateway 看到後移除該帳號在 `data.room` 的訂閱，**不轉送給客戶端以外的人**；重複收到時不做任何事）。
 - Redis 重新連上、或收到 `system.resync` 時，gateway 先移除本機所有連線的私密房間訂閱、清 session 快取並重新解析每條連線的 session（已撤銷的以 4401 關閉，補上 Redis 斷線期間遺失的 `session.revoked`），再送 `system.resync`，讓客戶端重新訂閱、重新授權（見 [design/05 §2.2](../design/05-realtime-notification-chat.md#22-房間)）。
 
@@ -109,7 +115,7 @@ type ClientOpHandler interface {
 
 - 目前只有 messaging 註冊 `chat.send`。新增客戶端寫入操作需 ADR（預設所有寫入走 HTTP）。
 - gateway 流程：解析 → 需要 session 則檢查 → 依 `RateLimitClass` 限流 → `Handle` → 回 `ack`／`error`（`code` 使用契約中同一份 `ErrorCode`）。
-- `Handle` 只做轉換，業務邏輯在用例（例如 `SendChatMessage`）；與 HTTP handler 一樣不得含業務判斷。
+- `Handle` 只做轉換，業務邏輯在用例（例如 `sendMessage`）；與 HTTP handler 一樣不得含業務判斷。
 
 ### 3.2 連線規則
 
@@ -172,7 +178,7 @@ type Job struct {
 | `identity.session-purge` | 每日 04:00（遊戲時區） | identity |
 | `identity.auth-cleanup` | 每 1 小時（刪除過期的 `merge_intents`） | identity |
 | `guild.weekly-match` | 週四 08:00（遊戲時區），週期開始前可補跑 | guild |
-| `messaging.chat-retention` | 每 10 分鐘 | messaging（分批刪除建立滿 24 小時的大廳訊息） |
+| `messaging.chat-retention` | 每 10 分鐘 | messaging（按大廳、隊伍分別處理，每批最多刪除 500 則建立滿 24 小時的訊息，略過已鎖定的資料） |
 | `messaging.notification-retention` | 每 1 小時（刪除建立超過 7 天的通知） | messaging |
 | `stats.daily-snapshot` | 每日 00:00:30（遊戲時區），當日可補跑 | stats |
 | `stats.online-broadcast` | 每 10 秒（數字沒變不送） | stats |

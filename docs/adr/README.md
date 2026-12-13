@@ -32,6 +32,7 @@
 | [ADR-DRAFT-17](ADR-DRAFT-17-ci-claude-pr-review.md) | CI 直接呼叫 Claude API 做 PR 一般審查（部分取代 ADR-DRAFT-11） | CI |
 | [ADR-DRAFT-18](ADR-DRAFT-18-ci-auto-fix-and-merge.md) | CI 自動修正審查發現並自動合併（草稿，方向已確認） | CI |
 | [ADR-DRAFT-19](ADR-DRAFT-19-account-party-exclusivity.md) | 同帳號的角色只能在同一支即時隊伍佔位 | party、identity |
+| [ADR-DRAFT-20](ADR-DRAFT-20-party-chat-visibility.md) | 依連續在隊期間限制隊聊歷史與即時訊息 | party、messaging、realtime |
 
 ## 新增 ADR 的時機
 

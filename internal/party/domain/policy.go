@@ -40,6 +40,11 @@ func (p Policy) CanManage(isLeader, isGuildOfficer bool) bool {
 // 查詢詳情與驗證密碼也一律視為不存在。
 func (p Policy) Supported() bool { return p.Scope == ScopePublic }
 
+// CanChat 只依仍在隊的成員資格授權。讀取看整個帳號，發言只看目前角色。
+func (p Policy) CanChat(status Status, member bool) bool {
+	return p.Supported() && member && (status == StatusRecruiting || status == StatusActive || status == StatusHidden)
+}
+
 // SchedulingAllowed 回報能否預約開始時間：快速隊伍一律即時。
 func (p Policy) SchedulingAllowed() bool { return p.Kind != KindQuick }
 

@@ -23,6 +23,14 @@ WHERE id = ANY(sqlc.arg(ids)::uuid[])
 ORDER BY id
 FOR UPDATE;
 
+-- name: LockAccountsForLogin :many
+-- 跨帳號登入可能等待隊伍異動，必須允許該交易檢查通知收件帳號的外鍵。
+SELECT id, kind, is_admin, pin_hash, guest_expired_at, merged_into
+FROM identity.accounts
+WHERE id = ANY(sqlc.arg(ids)::uuid[])
+ORDER BY id
+FOR NO KEY UPDATE;
+
 -- name: FindActiveSessionByID :one
 -- 在交易內重讀並確認呼叫者的 session 仍有效。
 SELECT s.id, c.id AS current_character_id

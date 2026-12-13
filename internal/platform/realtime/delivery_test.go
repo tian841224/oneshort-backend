@@ -55,7 +55,7 @@ func TestGateway_AdmittedFramePrecedesRevocationWithoutBlockingReception(t *test
 	listener := &pausedWriteListener{entered: make(chan struct{}), release: pause.Done()}
 	gw, server, client := gatewayConnectionWithListener(t, listener)
 	room := PartyRoom(uuid.New())
-	require.NoError(t, gw.trySubscribe(server, room, 0))
+	require.NoError(t, gw.trySubscribe(server, room, 0, 0))
 	dispatchTestEvent(t, gw, "in-flight", room, "test.private", nil)
 	dispatchTestEvent(t, gw, "queued-old", room, "test.private", nil)
 	listener.armed.Store(true)
@@ -139,7 +139,7 @@ func gatewayConnectionWithListener(t *testing.T, listener *pausedWriteListener) 
 	ctx, cancel := context.WithCancel(t.Context())
 	c := &clientConn{
 		id: uuid.New(), ws: <-accepted, principal: p, sessionToken: "token", ctx: ctx, cancel: cancel,
-		sendCh: make(chan outboundFrame, 16), rooms: make(map[string]uint64), closingCh: make(chan struct{}),
+		sendCh: make(chan outboundFrame, 16), rooms: make(map[string]roomSubscription), closingCh: make(chan struct{}),
 	}
 	require.True(t, gw.registerConn(c))
 	t.Cleanup(func() {
@@ -163,6 +163,30 @@ func dispatchTestEvent(t *testing.T, gw *Gateway, id, room, typ string, data any
 	gw.handleRedisEvent(t.Context(), string(raw))
 }
 
+func TestGateway_ChatSubscriptionAfterID(t *testing.T) {
+	gw, server, _ := pausedGatewayConnection(t)
+	room := PartyChatRoom(uuid.New())
+	require.NoError(t, gw.trySubscribe(server, room, 0, 100))
+	for _, id := range []string{"", "invalid", "99", "100", "101"} {
+		dispatchTestEvent(t, gw, id, room, "test.private", nil)
+	}
+	require.Len(t, server.sendCh, 1)
+	frame := <-server.sendCh
+	var ev WireEvent
+	require.NoError(t, json.Unmarshal(frame.payload, &ev))
+	require.Equal(t, "101", ev.ID)
+	require.Equal(t, server.rooms[room].version, frame.version)
+
+	// 重新入隊時先前排入佇列的事件失效。較舊的授權結果也不能把讀取起點往前移。
+	require.NoError(t, gw.trySubscribe(server, room, 0, 102))
+	require.NotEqual(t, frame.version, server.rooms[room].version)
+	require.NoError(t, gw.trySubscribe(server, room, 0, 100))
+	dispatchTestEvent(t, gw, "102", room, "test.private", nil)
+	require.Empty(t, server.sendCh)
+	dispatchTestEvent(t, gw, "103", room, "test.private", nil)
+	require.Len(t, server.sendCh, 1)
+}
+
 func TestGateway_DeduplicatesSubscriptionRevocationsByEventID(t *testing.T) {
 	gw, server, _ := pausedGatewayConnection(t)
 	room := PartyRoom(uuid.New())
@@ -180,7 +204,7 @@ func TestGateway_DeduplicatesSubscriptionRevocationsByEventID(t *testing.T) {
 		{"", false},
 		{"", false},
 	} {
-		require.NoError(t, gw.trySubscribe(server, room, server.subscriptionEpoch))
+		require.NoError(t, gw.trySubscribe(server, room, server.subscriptionEpoch, 0))
 		dispatchTestEvent(t, gw, step.id, accountRoom, EventSubscriptionRevoked, SubscriptionRevoked{Room: room})
 		if step.duplicate {
 			require.Contains(t, server.rooms, room, "重複撤銷不能移除新訂閱")
@@ -198,8 +222,8 @@ func TestGateway_QueuedPrivateEventsDoNotSurviveSubscriptionChanges(t *testing.T
 		t.Run(change, func(t *testing.T) {
 			gw, server, client := pausedGatewayConnection(t)
 			room, other := PartyRoom(uuid.New()), PartyRoom(uuid.New())
-			require.NoError(t, gw.trySubscribe(server, room, 0))
-			require.NoError(t, gw.trySubscribe(server, other, 0))
+			require.NoError(t, gw.trySubscribe(server, room, 0, 0))
+			require.NoError(t, gw.trySubscribe(server, other, 0, 0))
 			dispatchTestEvent(t, gw, "old-private", room, "test.private", nil)
 			dispatchTestEvent(t, gw, "other-private", other, "test.private", nil)
 			dispatchTestEvent(t, gw, "public", RoomBroadcast, "test.public", nil)

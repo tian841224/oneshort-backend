@@ -42,9 +42,9 @@ func (g *Gateway) writeLoop(c *clientConn) {
 			}
 			if msg.room != "" {
 				g.mu.RLock()
-				version, subscribed := c.rooms[msg.room]
+				sub, subscribed := c.rooms[msg.room]
 				g.mu.RUnlock()
-				if !subscribed || version != msg.version {
+				if !subscribed || sub.version != msg.version {
 					continue
 				}
 			}
@@ -166,9 +166,9 @@ type clientConn struct {
 	sessionToken      string
 	limitBucket       string
 	sendCh            chan outboundFrame
-	rooms             map[string]uint64 // 由 Gateway.mu 保護，值是該次訂閱版本
-	roomVersion       uint64            // 由 Gateway.mu 保護，重新訂閱會使用新版本
-	subscriptionEpoch uint64            // 由 Gateway.mu 保護，撤銷後不能沿用先前的授權結果
+	rooms             map[string]roomSubscription // 由 Gateway.mu 保護
+	roomVersion       uint64                      // 由 Gateway.mu 保護，重新訂閱會使用新版本
+	subscriptionEpoch uint64                      // 由 Gateway.mu 保護，撤銷後不能沿用先前的授權結果
 	closingCh         chan struct{}
 	lastSessionVerify time.Time // 只由 pingLoop 的單一 goroutine 存取
 	resyncSeen        uint64    // 解析 session 前的重新同步版本，登記時比對

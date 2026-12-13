@@ -548,7 +548,7 @@ func (m *Module) acceptApplication(ctx context.Context, tx db.Tx, r acceptReques
 	if !ok {
 		return ErrNoCompatibleSlot
 	}
-	if err := q.InsertMember(ctx, sqlcgen.InsertMemberParams{
+	if err := insertMember(ctx, q, sqlcgen.InsertMemberParams{
 		ID: r.memberID, PartyID: r.party.ID, SlotID: &best.ID, CharacterID: &r.applicant.CharacterID,
 		Exclusive: r.policy.Exclusive(), JoinedAt: now, QuickPasswordVerified: r.quickVerified,
 	}); err != nil {

@@ -1,4 +1,4 @@
-// 用途：在登入交易內搬移訪客的通知與大廳聊天。
+// 用途：在登入交易內搬移訪客的通知與純文字聊天。
 
 package messaging
 
@@ -28,8 +28,8 @@ func (m *Module) MergeGuest(ctx context.Context, tx db.Tx, in identity.GuestMerg
 	if err := q.MoveGuestNotificationActors(ctx, sqlcgen.MoveGuestNotificationActorsParams{TargetCharacterID: &in.TargetCharacterID, GuestCharacterID: &in.GuestCharacterID}); err != nil {
 		return fmt.Errorf("messaging.MergeGuest: 搬移通知觸發角色失敗: %w", err)
 	}
-	if err := q.MoveGuestLobbyMessages(ctx, sqlcgen.MoveGuestLobbyMessagesParams{TargetCharacterID: in.TargetCharacterID, GuestCharacterID: in.GuestCharacterID}); err != nil {
-		return fmt.Errorf("messaging.MergeGuest: 搬移大廳聊天失敗: %w", err)
+	if err := q.MoveGuestChatMessages(ctx, sqlcgen.MoveGuestChatMessagesParams{TargetCharacterID: in.TargetCharacterID, GuestCharacterID: in.GuestCharacterID}); err != nil {
+		return fmt.Errorf("messaging.MergeGuest: 搬移聊天訊息失敗: %w", err)
 	}
 	return nil
 }

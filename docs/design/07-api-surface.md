@@ -71,12 +71,12 @@
 | POST | `/parties/{partyId}/slots` | session | 新增席位，另可放入隊長自己的角色或手動佔位，回 201（design/03 §12） |
 | PATCH | `/parties/{partyId}/slots/{slotId}` | session | 更新席位，回 200（design/03 §12） |
 | DELETE | `/parties/{partyId}/slots/{slotId}` | session | 刪除席位 |
-| GET | `/parties/{partyId}/messages` | session | 隊伍聊天歷史（發送只走 WebSocket `chat.send`） |
+| GET | `/parties/{partyId}/messages` | session | 未關閉隊伍的成員可讀取本次連續在隊期間的最新 100 則、最多 24 小時。發送只走 WebSocket `chat.send` |
 | GET | `/parties/{partyId}/guide` | session | 隊伍攻略與 widget 狀態 |
 | PUT | `/parties/{partyId}/guide/states/{widgetId}` | session | 更新 widget 狀態（`base_revision`） |
-| GET | `/me/applications` | session | 我的待審申請（可帶 `party_id`），附隊伍摘要 |
-| GET | `/me/party-history` | session | 近 30 天參與歷史 |
-| GET | `/activity/recent` | public | 最近 5 筆公開建立摘要 |
+| GET | `/me/applications` | session | 帳號所有角色的待審申請（可帶 `party_id`），附 `party` 摘要。包含隱藏房，不因此開放詳情 |
+| GET | `/me/party-history` | session | 仍在隊或離隊未滿 30 天的參與歷史，按隊合併。含 `total` 與離隊當時或目前的 `member_count` |
+| GET | `/activity/recent` | public | 依建立時間取大廳仍可見的最新 5 筆公開隊伍摘要 |
 
 ### messaging
 
@@ -170,7 +170,7 @@
 | GET | `/stats/summary` | public | 公開統計摘要 |
 | GET | `/livez`、`/readyz` | — | 存活、就緒（不在 `/api/v3` 下） |
 | GET | `/metrics` | — | Prometheus（非本機需 bearer token） |
-| GET | `/ws` | — | WebSocket；客戶端操作 `subscribe`、`unsubscribe`、`chat.send`（見 design/05 §2.3）。`chat.send` 是唯一的聊天發送方式 |
+| GET | `/ws` | — | WebSocket；客戶端操作 `subscribe`、`unsubscribe`、`chat.send`（見 design/05 §2.3）。`chat.send` 是唯一的聊天發送方式。一般與快速隊伍用 `party:{id}:chat`，以目前選取的在隊角色發言 |
 
 ## 2. 不實作
 

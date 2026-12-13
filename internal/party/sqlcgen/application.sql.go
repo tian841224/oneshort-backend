@@ -289,8 +289,19 @@ func (q *Queries) InsertApplication(ctx context.Context, arg InsertApplicationPa
 }
 
 const insertMember = `-- name: InsertMember :exec
-INSERT INTO party.party_members (id, party_id, slot_id, character_id, role, exclusive, quick_password_verified, joined_at)
-VALUES ($1, $2, $3, $4, 'MEMBER', $5, $6, $7)
+INSERT INTO party.party_members (id, party_id, slot_id, character_id, role, exclusive, quick_password_verified, joined_at, chat_after_id)
+VALUES ($1, $2, $3, $4, 'MEMBER',
+        $5, $6, $7,
+        COALESCE((
+            SELECT min(m.chat_after_id)
+            FROM party.party_members m
+            JOIN identity.character_profiles_v c ON c.id = m.character_id
+            JOIN identity.character_profiles_v joining ON joining.account_id = c.account_id
+            WHERE m.party_id = $2 AND m.left_at IS NULL AND joining.id = $4
+        ), (
+            SELECT a.message_id FROM messaging.party_chat_activity_v a
+            WHERE a.party_id = $2 ORDER BY a.message_id DESC LIMIT 1
+        ), 0))
 `
 
 type InsertMemberParams struct {
@@ -303,6 +314,7 @@ type InsertMemberParams struct {
 	JoinedAt              time.Time
 }
 
+// 仍有同帳號的角色在隊時延續起點，否則排除本次入隊前已送出的所有訊息。
 func (q *Queries) InsertMember(ctx context.Context, arg InsertMemberParams) error {
 	_, err := q.db.Exec(ctx, insertMember,
 		arg.ID,
@@ -644,6 +656,18 @@ func (q *Queries) LockParties(ctx context.Context, ids []uuid.UUID) ([]LockParti
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockPartyChatMembers = `-- name: LockPartyChatMembers :exec
+SELECT id FROM party.party_members
+WHERE party_id = $1 AND left_at IS NULL AND character_id IS NOT NULL
+ORDER BY id FOR UPDATE
+`
+
+// 先等持有成員共享鎖的發言提交，再由下一道語句讀取聊天起點。
+func (q *Queries) LockPartyChatMembers(ctx context.Context, partyID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockPartyChatMembers, partyID)
+	return err
 }
 
 const repointApplication = `-- name: RepointApplication :exec

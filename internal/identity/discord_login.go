@@ -14,7 +14,6 @@ import (
 
 	"github.com/tian841224/oneshort-backend/internal/identity/discord"
 	"github.com/tian841224/oneshort-backend/internal/identity/sqlcgen"
-	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/crypto"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
@@ -102,8 +101,6 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 		bannedAccountID = uuid.Nil
 		mergedGuestID = uuid.Nil
 
-		now := m.clock.Now()
-		newSession := newMemberSession(newSessionID, tokenHash, in.UserAgent, in.IP, now)
 		q := sqlcgen.New(tx)
 
 		preIdentity, err := q.FindAuthIdentityByProviderSubject(ctx, sqlcgen.FindAuthIdentityByProviderSubjectParams{
@@ -124,7 +121,7 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 
 		var accounts map[uuid.UUID]sqlcgen.LockAccountsForUpdateRow
 		if len(lockIDs) > 0 {
-			accounts, err = lockAccountsMap(ctx, q, lockIDs...)
+			accounts, err = lockLoginAccounts(ctx, q, lockIDs)
 			if err != nil {
 				return err
 			}
@@ -132,17 +129,9 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 
 		var callerAcc sqlcgen.LockAccountsForUpdateRow
 		if p.HasSession() {
-			var callerOK bool
-			callerAcc, callerOK = accounts[p.AccountID]
-			_, sessErr := q.FindActiveSessionByID(ctx, sqlcgen.FindActiveSessionByIDParams{
-				ID: p.SessionID, AccountID: p.AccountID, Now: now,
-			})
-			if !callerOK || db.IsNoRows(sessErr) {
-				staleCallerSession = p.SessionID
-				return apperr.ErrSessionRequired
-			}
-			if sessErr != nil {
-				return fmt.Errorf("identity.CompleteDiscordLogin: 檢查呼叫端 session 失敗: %w", sessErr)
+			callerAcc, _, staleCallerSession, err = m.verifyLockedCaller(ctx, q, p, accounts)
+			if err != nil {
+				return err
 			}
 		}
 
@@ -155,6 +144,8 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 		}
 		bound := err == nil
 
+		now := m.clock.Now()
+		newSession := newMemberSession(newSessionID, tokenHash, in.UserAgent, in.IP, now)
 		expiresAt := newSession.expiresAt
 		absExpiresAt := newSession.absoluteExpiresAt
 

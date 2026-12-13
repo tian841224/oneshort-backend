@@ -12,14 +12,14 @@ import (
 	"github.com/google/uuid"
 )
 
-const deleteExpiredLobbyMessagesBatch = `-- name: DeleteExpiredLobbyMessagesBatch :execrows
+const deleteExpiredChatMessagesBatch = `-- name: DeleteExpiredChatMessagesBatch :execrows
 WITH expired AS (
-    SELECT id
-    FROM messaging.chat_messages
-    WHERE channel_type = 'LOBBY'
-      AND created_at <= $1::timestamptz
-    ORDER BY created_at, id
-    LIMIT $2::integer
+    SELECT old.id
+    FROM messaging.chat_messages AS old
+    WHERE old.channel_type = $1
+      AND old.created_at <= $2::timestamptz
+    ORDER BY old.created_at, old.id
+    LIMIT $3::integer
     FOR UPDATE SKIP LOCKED
 )
 DELETE FROM messaging.chat_messages AS m
@@ -27,75 +27,98 @@ USING expired
 WHERE m.id = expired.id
 `
 
-type DeleteExpiredLobbyMessagesBatchParams struct {
-	Cutoff     time.Time
-	BatchLimit int32
+type DeleteExpiredChatMessagesBatchParams struct {
+	ChannelType string
+	Cutoff      time.Time
+	BatchLimit  int32
 }
 
-func (q *Queries) DeleteExpiredLobbyMessagesBatch(ctx context.Context, arg DeleteExpiredLobbyMessagesBatchParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteExpiredLobbyMessagesBatch, arg.Cutoff, arg.BatchLimit)
+func (q *Queries) DeleteExpiredChatMessagesBatch(ctx context.Context, arg DeleteExpiredChatMessagesBatchParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredChatMessagesBatch, arg.ChannelType, arg.Cutoff, arg.BatchLimit)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
 }
 
-const findLobbyMessageByClientID = `-- name: FindLobbyMessageByClientID :one
+const deletePartyChat = `-- name: DeletePartyChat :exec
+DELETE FROM messaging.chat_messages
+WHERE channel_type = 'PARTY' AND channel_id = $1::uuid
+`
+
+func (q *Queries) DeletePartyChat(ctx context.Context, partyID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deletePartyChat, partyID)
+	return err
+}
+
+const findChatMessageByClientID = `-- name: FindChatMessageByClientID :one
 SELECT id, created_at
 FROM messaging.chat_messages
 WHERE sender_character_id = $1
   AND client_msg_id = $2
-  AND channel_type = 'LOBBY' AND channel_id IS NULL
-  AND body = $3
+  AND channel_type = $3 AND channel_id IS NOT DISTINCT FROM $4::uuid
+  AND body = $5
 `
 
-type FindLobbyMessageByClientIDParams struct {
+type FindChatMessageByClientIDParams struct {
 	SenderCharacterID uuid.UUID
 	ClientMsgID       uuid.UUID
+	ChannelType       string
+	ChannelID         *uuid.UUID
 	Body              *string
 }
 
-type FindLobbyMessageByClientIDRow struct {
+type FindChatMessageByClientIDRow struct {
 	ID        int64
 	CreatedAt time.Time
 }
 
-func (q *Queries) FindLobbyMessageByClientID(ctx context.Context, arg FindLobbyMessageByClientIDParams) (FindLobbyMessageByClientIDRow, error) {
-	row := q.db.QueryRow(ctx, findLobbyMessageByClientID, arg.SenderCharacterID, arg.ClientMsgID, arg.Body)
-	var i FindLobbyMessageByClientIDRow
+func (q *Queries) FindChatMessageByClientID(ctx context.Context, arg FindChatMessageByClientIDParams) (FindChatMessageByClientIDRow, error) {
+	row := q.db.QueryRow(ctx, findChatMessageByClientID,
+		arg.SenderCharacterID,
+		arg.ClientMsgID,
+		arg.ChannelType,
+		arg.ChannelID,
+		arg.Body,
+	)
+	var i FindChatMessageByClientIDRow
 	err := row.Scan(&i.ID, &i.CreatedAt)
 	return i, err
 }
 
-const insertLobbyMessage = `-- name: InsertLobbyMessage :one
+const insertChatMessage = `-- name: InsertChatMessage :one
 
-INSERT INTO messaging.chat_messages (channel_type, sender_character_id, client_msg_id, body, created_at)
-VALUES ('LOBBY', $1, $2, $3, $4)
+INSERT INTO messaging.chat_messages (channel_type, channel_id, sender_character_id, client_msg_id, body, created_at)
+VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT ON CONSTRAINT chat_messages_client_msg_uq DO NOTHING
 RETURNING id, created_at
 `
 
-type InsertLobbyMessageParams struct {
+type InsertChatMessageParams struct {
+	ChannelType       string
+	ChannelID         *uuid.UUID
 	SenderCharacterID uuid.UUID
 	ClientMsgID       uuid.UUID
 	Body              *string
 	CreatedAt         time.Time
 }
 
-type InsertLobbyMessageRow struct {
+type InsertChatMessageRow struct {
 	ID        int64
 	CreatedAt time.Time
 }
 
-// 用途：寫入大廳訊息、查詢歷史與分批清理過期資料。
-func (q *Queries) InsertLobbyMessage(ctx context.Context, arg InsertLobbyMessageParams) (InsertLobbyMessageRow, error) {
-	row := q.db.QueryRow(ctx, insertLobbyMessage,
+// 用途：寫入純文字聊天、核對重送、查詢歷史與分批清理過期資料。
+func (q *Queries) InsertChatMessage(ctx context.Context, arg InsertChatMessageParams) (InsertChatMessageRow, error) {
+	row := q.db.QueryRow(ctx, insertChatMessage,
+		arg.ChannelType,
+		arg.ChannelID,
 		arg.SenderCharacterID,
 		arg.ClientMsgID,
 		arg.Body,
 		arg.CreatedAt,
 	)
-	var i InsertLobbyMessageRow
+	var i InsertChatMessageRow
 	err := row.Scan(&i.ID, &i.CreatedAt)
 	return i, err
 }
@@ -130,6 +153,61 @@ func (q *Queries) ListRecentLobbyMessages(ctx context.Context, cutoff time.Time)
 	items := []ListRecentLobbyMessagesRow{}
 	for rows.Next() {
 		var i ListRecentLobbyMessagesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Body,
+			&i.CreatedAt,
+			&i.SenderID,
+			&i.SenderName,
+			&i.JobClassID,
+			&i.Level,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRecentPartyMessages = `-- name: ListRecentPartyMessages :many
+SELECT m.id, m.body, m.created_at, c.id AS sender_id, c.name AS sender_name,
+       c.job_class_id, c.level
+FROM messaging.chat_messages AS m
+JOIN identity.character_profiles_v AS c ON c.id = m.sender_character_id
+WHERE m.channel_type = 'PARTY' AND m.channel_id = $1::uuid
+  AND m.id > $2::bigint AND m.created_at > $3::timestamptz
+ORDER BY m.created_at DESC, m.id DESC
+LIMIT 100
+`
+
+type ListRecentPartyMessagesParams struct {
+	PartyID uuid.UUID
+	AfterID int64
+	Cutoff  time.Time
+}
+
+type ListRecentPartyMessagesRow struct {
+	ID         int64
+	Body       *string
+	CreatedAt  time.Time
+	SenderID   uuid.UUID
+	SenderName string
+	JobClassID int16
+	Level      int16
+}
+
+func (q *Queries) ListRecentPartyMessages(ctx context.Context, arg ListRecentPartyMessagesParams) ([]ListRecentPartyMessagesRow, error) {
+	rows, err := q.db.Query(ctx, listRecentPartyMessages, arg.PartyID, arg.AfterID, arg.Cutoff)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRecentPartyMessagesRow{}
+	for rows.Next() {
+		var i ListRecentPartyMessagesRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Body,

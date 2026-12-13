@@ -1,4 +1,4 @@
-// Package messaging 管理使用者的個人通知、通知偏好設定與跨模組通知寫入。
+// Package messaging 管理個人通知、通知偏好與聊天。
 //
 // 用途：本檔案定義 messaging 模組的建構參數、Module 結構與跨模組公開資料型別。
 package messaging
@@ -20,28 +20,38 @@ type sessionLocker interface {
 	LockSession(context.Context, db.Tx, principal.Principal) (principal.Principal, error)
 }
 
+type chatSenderResolver interface {
+	LockCurrentCharacter(context.Context, db.Tx, principal.Principal) (uuid.UUID, error)
+}
+
+type partyChat interface {
+	GetChatAfterID(context.Context, db.Querier, uuid.UUID, principal.Principal) (int64, error)
+	LockChatSender(context.Context, db.Tx, uuid.UUID, uuid.UUID, uuid.UUID) error
+}
+
 // Deps 是建立 messaging.Module 所需的平台依賴。
 type Deps struct {
-	Pool        *db.Pool
-	Tx          db.TxRunner
-	Outbox      *outbox.Writer
-	Clock       clock.Clock
-	Logger      *slog.Logger
-	LobbySender lobbySenderResolver
-	Sessions    sessionLocker
-	Publisher   realtime.DirectPublisher
+	Pool       *db.Pool
+	Tx         db.TxRunner
+	Outbox     *outbox.Writer
+	Clock      clock.Clock
+	Logger     *slog.Logger
+	ChatSender chatSenderResolver
+	Sessions   sessionLocker
+	Publisher  realtime.DirectPublisher
 }
 
 // Module 是 messaging 模組入口，提供個人通知、通知偏好、排程清理與 HTTP 路由。
 type Module struct {
-	pool        *db.Pool
-	tx          db.TxRunner
-	outbox      *outbox.Writer
-	clock       clock.Clock
-	logger      *slog.Logger
-	lobbySender lobbySenderResolver
-	sessions    sessionLocker
-	publisher   realtime.DirectPublisher
+	pool       *db.Pool
+	tx         db.TxRunner
+	outbox     *outbox.Writer
+	clock      clock.Clock
+	logger     *slog.Logger
+	chatSender chatSenderResolver
+	parties    partyChat
+	sessions   sessionLocker
+	publisher  realtime.DirectPublisher
 }
 
 // New 建立 messaging.Module。
@@ -54,15 +64,23 @@ func New(d Deps) *Module {
 		logger = slog.Default()
 	}
 	return &Module{
-		pool:        d.Pool,
-		tx:          d.Tx,
-		outbox:      d.Outbox,
-		clock:       d.Clock,
-		lobbySender: d.LobbySender,
-		sessions:    d.Sessions,
-		publisher:   d.Publisher,
-		logger:      logger.With(slog.String("module", "messaging")),
+		pool:       d.Pool,
+		tx:         d.Tx,
+		outbox:     d.Outbox,
+		clock:      d.Clock,
+		chatSender: d.ChatSender,
+		sessions:   d.Sessions,
+		publisher:  d.Publisher,
+		logger:     logger.With(slog.String("module", "messaging")),
 	}
+}
+
+// Wire 在兩個模組建立後接上隊伍的聊天資格查詢。
+func (m *Module) Wire(parties partyChat) {
+	if parties == nil || m.chatSender == nil || m.publisher == nil {
+		panic("messaging: 隊伍、發言角色與即時發布不可為 nil")
+	}
+	m.parties = parties
 }
 
 // Notification 是其他模組透過 Notify 在交易內寫入個人通知的輸入項目。

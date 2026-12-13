@@ -162,6 +162,12 @@ type MessagingNotificationPreference struct {
 	UpdatedAt         time.Time
 }
 
+type MessagingPartyChatActivityV struct {
+	PartyID   *uuid.UUID
+	CreatedAt time.Time
+	MessageID int64
+}
+
 type PartyParty struct {
 	ID                 uuid.UUID
 	Kind               string
@@ -217,6 +223,9 @@ type PartyPartyMember struct {
 	LeftAt                *time.Time
 	LeaveReason           *string
 	QuickPasswordVerified bool
+	MemberCountAtLeave    *int16
+	LeftRevision          *int64
+	ChatAfterID           int64
 }
 
 type PartyPartyPasswordGrant struct {

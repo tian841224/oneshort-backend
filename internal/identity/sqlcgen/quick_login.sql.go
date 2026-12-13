@@ -311,6 +311,51 @@ func (q *Queries) ListActiveSessionIDsByAccount(ctx context.Context, arg ListAct
 	return items, nil
 }
 
+const lockAccountsForLogin = `-- name: LockAccountsForLogin :many
+SELECT id, kind, is_admin, pin_hash, guest_expired_at, merged_into
+FROM identity.accounts
+WHERE id = ANY($1::uuid[])
+ORDER BY id
+FOR NO KEY UPDATE
+`
+
+type LockAccountsForLoginRow struct {
+	ID             uuid.UUID
+	Kind           string
+	IsAdmin        bool
+	PinHash        *string
+	GuestExpiredAt *time.Time
+	MergedInto     *uuid.UUID
+}
+
+// 跨帳號登入可能等待隊伍異動，必須允許該交易檢查通知收件帳號的外鍵。
+func (q *Queries) LockAccountsForLogin(ctx context.Context, ids []uuid.UUID) ([]LockAccountsForLoginRow, error) {
+	rows, err := q.db.Query(ctx, lockAccountsForLogin, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LockAccountsForLoginRow{}
+	for rows.Next() {
+		var i LockAccountsForLoginRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.IsAdmin,
+			&i.PinHash,
+			&i.GuestExpiredAt,
+			&i.MergedInto,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockAccountsForUpdate = `-- name: LockAccountsForUpdate :many
 SELECT id, kind, is_admin, pin_hash, guest_expired_at, merged_into
 FROM identity.accounts
