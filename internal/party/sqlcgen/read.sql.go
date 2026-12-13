@@ -95,6 +95,68 @@ func (q *Queries) GetParty(ctx context.Context, id uuid.UUID) (GetPartyRow, erro
 	return i, err
 }
 
+const getPartyAccess = `-- name: GetPartyAccess :one
+WITH owned AS (
+    SELECT c.id FROM identity.character_profiles_v AS c WHERE c.account_id = $2
+), members AS (
+    SELECT m.role, m.left_at, m.leave_reason, m.quick_password_verified
+    FROM party.party_members AS m JOIN owned ON owned.id = m.character_id
+    WHERE m.party_id = $1 AND (m.left_at IS NULL OR m.leave_reason = 'PARTY_CLOSED')
+), visits AS (
+    SELECT v.password_verified FROM party.party_visitors AS v JOIN owned ON owned.id = v.character_id
+    WHERE v.party_id = $1
+)
+SELECT p.kind, p.scope, p.timing, p.status, p.requires_password,
+       EXISTS (SELECT 1 FROM members WHERE left_at IS NULL) AS is_member,
+       EXISTS (SELECT 1 FROM members WHERE left_at IS NULL AND role = 'LEADER') AS is_leader,
+       EXISTS (SELECT 1 FROM members WHERE leave_reason = 'PARTY_CLOSED') AS member_at_close,
+       EXISTS (SELECT 1 FROM party.party_applications AS a JOIN owned ON owned.id = a.character_id
+               WHERE a.party_id = p.id AND a.status = 'PENDING') AS pending,
+       EXISTS (SELECT 1 FROM visits) AS visited,
+       (EXISTS (SELECT 1 FROM visits WHERE password_verified)
+          OR EXISTS (SELECT 1 FROM members WHERE left_at IS NULL AND quick_password_verified))::boolean AS quick_verified
+FROM party.parties AS p WHERE p.id = $1
+`
+
+type GetPartyAccessParams struct {
+	PartyID   uuid.UUID
+	AccountID uuid.UUID
+}
+
+type GetPartyAccessRow struct {
+	Kind             string
+	Scope            string
+	Timing           string
+	Status           string
+	RequiresPassword bool
+	IsMember         bool
+	IsLeader         bool
+	MemberAtClose    bool
+	Pending          bool
+	Visited          bool
+	QuickVerified    bool
+}
+
+// 以單一快照讀取同帳號所有角色。限時檢視授權不影響進房、入隊或訂閱。
+func (q *Queries) GetPartyAccess(ctx context.Context, arg GetPartyAccessParams) (GetPartyAccessRow, error) {
+	row := q.db.QueryRow(ctx, getPartyAccess, arg.PartyID, arg.AccountID)
+	var i GetPartyAccessRow
+	err := row.Scan(
+		&i.Kind,
+		&i.Scope,
+		&i.Timing,
+		&i.Status,
+		&i.RequiresPassword,
+		&i.IsMember,
+		&i.IsLeader,
+		&i.MemberAtClose,
+		&i.Pending,
+		&i.Visited,
+		&i.QuickVerified,
+	)
+	return i, err
+}
+
 const hasActivePasswordGrant = `-- name: HasActivePasswordGrant :one
 SELECT EXISTS (
     SELECT 1 FROM party.party_password_grants
@@ -110,48 +172,6 @@ type HasActivePasswordGrantParams struct {
 
 func (q *Queries) HasActivePasswordGrant(ctx context.Context, arg HasActivePasswordGrantParams) (bool, error) {
 	row := q.db.QueryRow(ctx, hasActivePasswordGrant, arg.PartyID, arg.AccountID, arg.Now)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
-const hasPasswordVerifiedVisitor = `-- name: HasPasswordVerifiedVisitor :one
-SELECT EXISTS (
-    SELECT 1
-    FROM party.party_visitors AS v
-    JOIN identity.character_profiles_v AS c ON c.id = v.character_id
-    WHERE v.party_id = $1 AND c.account_id = $2 AND v.password_verified
-)
-`
-
-type HasPasswordVerifiedVisitorParams struct {
-	PartyID   uuid.UUID
-	AccountID uuid.UUID
-}
-
-func (q *Queries) HasPasswordVerifiedVisitor(ctx context.Context, arg HasPasswordVerifiedVisitorParams) (bool, error) {
-	row := q.db.QueryRow(ctx, hasPasswordVerifiedVisitor, arg.PartyID, arg.AccountID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
-const hasPendingApplication = `-- name: HasPendingApplication :one
-SELECT EXISTS (
-    SELECT 1
-    FROM party.party_applications AS a
-    JOIN identity.character_profiles_v AS c ON c.id = a.character_id
-    WHERE a.party_id = $1 AND c.account_id = $2 AND a.status = 'PENDING'
-)
-`
-
-type HasPendingApplicationParams struct {
-	PartyID   uuid.UUID
-	AccountID uuid.UUID
-}
-
-func (q *Queries) HasPendingApplication(ctx context.Context, arg HasPendingApplicationParams) (bool, error) {
-	row := q.db.QueryRow(ctx, hasPendingApplication, arg.PartyID, arg.AccountID)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
@@ -527,45 +547,6 @@ func (q *Queries) ListPublicParties(ctx context.Context, arg ListPublicPartiesPa
 			&i.LeaderJobClassID,
 			&i.LeaderLevel,
 		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listViewerMemberships = `-- name: ListViewerMemberships :many
-SELECT m.role, m.left_at, m.leave_reason
-FROM party.party_members AS m
-JOIN identity.character_profiles_v AS c ON c.id = m.character_id
-WHERE m.party_id = $1 AND c.account_id = $2
-`
-
-type ListViewerMembershipsParams struct {
-	PartyID   uuid.UUID
-	AccountID uuid.UUID
-}
-
-type ListViewerMembershipsRow struct {
-	Role        string
-	LeftAt      *time.Time
-	LeaveReason *string
-}
-
-// 檢視者帳號底下所有角色在這支隊伍的成員紀錄（含已離開的）。
-func (q *Queries) ListViewerMemberships(ctx context.Context, arg ListViewerMembershipsParams) ([]ListViewerMembershipsRow, error) {
-	rows, err := q.db.Query(ctx, listViewerMemberships, arg.PartyID, arg.AccountID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListViewerMembershipsRow{}
-	for rows.Next() {
-		var i ListViewerMembershipsRow
-		if err := rows.Scan(&i.Role, &i.LeftAt, &i.LeaveReason); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

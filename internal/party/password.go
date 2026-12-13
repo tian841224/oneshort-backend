@@ -87,6 +87,30 @@ func (m *Module) VerifyPassword(ctx context.Context, p principal.Principal, in V
 	return err
 }
 
+// checkAdmissionPassword 使用隊伍鎖內的帳號資格。只有快速隊伍能沿用同帳號的進房驗證。
+// 回傳值表示已通過本次密碼驗證，隊長單純免驗不會產生驗證紀錄。
+func (m *Module) checkAdmissionPassword(party lockedParty, access sqlcgen.GetPartyAccessRow, password string, charged bool) (bool, error) {
+	switch {
+	case !party.RequiresPassword || party.Policy.PasswordExempt(access.IsLeader):
+		return false, nil
+	case party.Policy.VisitorsAllowed() && access.QuickVerified && password == "":
+		return true, nil
+	case password == "":
+		return false, ErrPasswordRequired
+	case !charged:
+		// 交易外預判沒有密碼或本人是隊長，鎖定後資格改變就必須重送。
+		return false, ErrConcurrentChange
+	}
+	want, err := m.passwordKeys.Decrypt(party.PasswordCiphertext, party.ID[:])
+	if err != nil {
+		return false, fmt.Errorf("party: 解密隊伍密碼失敗: %w", err)
+	}
+	if subtle.ConstantTimeCompare(want, []byte(password)) != 1 {
+		return false, ErrPasswordIncorrect
+	}
+	return true, nil
+}
+
 // passwordSpend 記錄這次扣掉了哪些額度，退還時一一還回去。
 type passwordSpend struct {
 	subjects map[ratelimit.Class]string

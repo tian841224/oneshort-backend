@@ -54,13 +54,13 @@
 |---|---|---|---|
 | GET | `/parties` | public | 列表；模式：預設公開／`guild_id`／`mine=true`（見 design/03 §6）；篩選含 `kind`、`type`、`status`、`time_scope`、`target`、`job_class_id`、`level` |
 | POST | `/parties` | session | 建立（一般／快速／預約／公會，由 body 屬性決定；3.2 尚不支援公會，請求與回應欄位見 design/03 §10），成功回 201 與詳情 |
-| GET | `/parties/{partyId}` | public | 詳情（依 viewer 遮罩密碼、頻道） |
+| GET | `/parties/{partyId}` | public | 詳情（依 viewer 遮罩密碼、頻道，`viewer.is_visitor` 表示有快速隊伍看房資格） |
 | PATCH | `/parties/{partyId}` | session | 編輯房間，部分更新設定，回 200 詳情（不含密碼），隱藏／取消隱藏隨 3.8 加入 |
 | PUT | `/parties/{partyId}` | session | 編輯隊伍，必帶 `revision`、`base_slots`、`slots`，可用 `removed_member_ids` 明確移出。回 200 詳情（不含密碼），版本或席位衝突回 409（design/03 §13） |
 | DELETE | `/parties/{partyId}` | session | 解散 |
 | POST | `/parties/{partyId}/liveness` | session | 確認仍在 |
 | POST | `/parties/{partyId}/password-checks` | session | 驗證密碼；成功回 204，並授予 24 小時的詳情檢視權（不是成員資格，見 design/03 §9）；限流 `party_password`（只計錯誤） |
-| PUT | `/parties/{partyId}/visitors/me` | session | 進入快速隊伍房間 |
+| PUT | `/parties/{partyId}/visitors/me` | session | 進入快速隊伍房間 `{character_id, password?}`，回 204。同帳號在本房已完成進房驗證時，進房與直接加入可省略密碼 |
 | POST | `/parties/{partyId}/members` | session | 直接加入 `{character_id, password?}`，只限免審核快速隊伍，回 204 |
 | DELETE | `/parties/{partyId}/members/me` | session | `?character_id=角色ID` 或 `?all=true`，保留隊長，回 204 |
 | DELETE | `/parties/{partyId}/members/{memberId}` | session | 踢出成員或移除手動佔位 |

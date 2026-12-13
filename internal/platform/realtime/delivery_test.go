@@ -141,6 +141,36 @@ func dispatchTestEvent(t *testing.T, gw *Gateway, id, room, typ string, data any
 	gw.handleRedisEvent(t.Context(), string(raw))
 }
 
+func TestGateway_DeduplicatesSubscriptionRevocationsByEventID(t *testing.T) {
+	gw, server, _ := pausedGatewayConnection(t)
+	room := PartyRoom(uuid.New())
+	accountRoom := AccountRoom(server.getPrincipal().AccountID)
+	var count int
+	for _, step := range []struct {
+		id        string
+		duplicate bool
+	}{
+		{"42", false},
+		{"42", true},
+		{"41", false},
+		{"43", false},
+		{"42", true},
+		{"", false},
+		{"", false},
+	} {
+		require.NoError(t, gw.trySubscribe(server, room, server.subscriptionEpoch))
+		dispatchTestEvent(t, gw, step.id, accountRoom, EventSubscriptionRevoked, SubscriptionRevoked{Room: room})
+		if step.duplicate {
+			require.Contains(t, server.rooms, room, "重複撤銷不能移除新訂閱")
+		} else {
+			require.NotContains(t, server.rooms, room)
+			count++
+		}
+		require.Equal(t, uint64(count), server.subscriptionEpoch)
+		require.Len(t, server.sendCh, count, "只有第一次處理撤銷時才能通知本人")
+	}
+}
+
 func TestGateway_QueuedPrivateEventsDoNotSurviveSubscriptionChanges(t *testing.T) {
 	for _, change := range []string{"revoked", "resync", "unsubscribe"} {
 		t.Run(change, func(t *testing.T) {

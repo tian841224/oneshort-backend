@@ -115,8 +115,8 @@ SET preferred_slot_id = sqlc.narg(preferred_slot_id)
 WHERE party_id = sqlc.arg(party_id) AND id = sqlc.arg(id) AND status = 'PENDING';
 
 -- name: InsertMember :exec
-INSERT INTO party.party_members (id, party_id, slot_id, character_id, role, exclusive, placeholder_label, joined_at, left_at, leave_reason)
-VALUES (sqlc.arg(id), sqlc.arg(party_id), sqlc.arg(slot_id), sqlc.arg(character_id), 'MEMBER', sqlc.arg(exclusive), NULL, sqlc.arg(joined_at), NULL, NULL);
+INSERT INTO party.party_members (id, party_id, slot_id, character_id, role, exclusive, quick_password_verified, joined_at)
+VALUES (sqlc.arg(id), sqlc.arg(party_id), sqlc.arg(slot_id), sqlc.arg(character_id), 'MEMBER', sqlc.arg(exclusive), sqlc.arg(quick_password_verified), sqlc.arg(joined_at));
 
 -- name: UpdatePartyAfterJoin :one
 -- 成員加入後重算狀態、版本加一並更新最後活動時間；回傳新版本。

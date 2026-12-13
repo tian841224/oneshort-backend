@@ -59,6 +59,12 @@ func TestPolicy_SchedulingAllowed(t *testing.T) {
 	require.False(t, domain.Policy{Kind: domain.KindQuick, Scope: domain.ScopePublic}.SchedulingAllowed(), "快速隊伍不能預約")
 }
 
+func TestPolicy_VisitorsAllowed(t *testing.T) {
+	require.True(t, domain.Policy{Kind: domain.KindQuick, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}.VisitorsAllowed())
+	require.False(t, domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}.VisitorsAllowed())
+	require.False(t, domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopeGuild, Timing: domain.TimingScheduled}.VisitorsAllowed())
+}
+
 func TestPolicy_OpenRoomChannelPublic(t *testing.T) {
 	quick := domain.Policy{Kind: domain.KindQuick, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}
 	standard := domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}

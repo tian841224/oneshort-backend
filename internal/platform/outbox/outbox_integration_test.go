@@ -460,6 +460,42 @@ func TestWriter_RevocationFastPathRunsAfterCommitOnly(t *testing.T) {
 	require.Equal(t, 2, outboxCount)
 }
 
+func TestWriter_RevocationsUseOutboxIDs(t *testing.T) {
+	pool := testkit.NewDB(t)
+	runner := db.NewRunner(pool, db.Hooks{})
+	direct := &recordingDirectPublisher{}
+	writer := outbox.NewWriter(testkit.NewClock(), outbox.WithDirectPublisher(direct))
+	account := uuid.New()
+	room := realtime.PartyRoom(uuid.New())
+	revocations := []realtime.Event{
+		realtime.RevokeSubscriptions(account, realtime.SubscriptionRevoked{Room: room}),
+		realtime.RevokeSubscriptions(uuid.New(), realtime.SubscriptionRevoked{Room: room}),
+		realtime.RevokeSubscriptions(account, realtime.SubscriptionRevoked{Room: realtime.PartyRoom(uuid.New())}),
+	}
+	notice := realtime.ToRoom(realtime.RoomLobby, "system.notice", nil)
+	require.NoError(t, runner.Run(t.Context(), func(ctx context.Context, tx db.Tx) error {
+		return writer.Enqueue(ctx, tx, notice, revocations[0], revocations[1], notice, revocations[2])
+	}))
+	require.Len(t, direct.events, len(revocations))
+	for i, ev := range revocations {
+		data, err := json.Marshal(ev.Data)
+		require.NoError(t, err)
+		var id string
+		var createdAt time.Time
+		require.NoError(t, pool.QueryRow(t.Context(), `
+			SELECT id::text, created_at FROM platform.outbox_events
+			WHERE room = $1 AND type = $2 AND data = $3::jsonb`, ev.Room, ev.Type, data).Scan(&id, &createdAt))
+		got := direct.events[i]
+		require.Equal(t, id, got.ID)
+		require.Equal(t, ev.Room, got.Room)
+		require.Equal(t, ev.Type, got.Type)
+		require.Equal(t, createdAt.UTC(), got.TS)
+		gotData, err := json.Marshal(got.Data)
+		require.NoError(t, err)
+		require.JSONEq(t, string(data), string(gotData))
+	}
+}
+
 type failingDirectMetrics struct {
 	failed int
 }

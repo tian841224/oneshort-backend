@@ -72,7 +72,11 @@ func (s identityServer) watchPartyRevocations(t *testing.T, partyID uuid.UUID, p
 		got := 0
 		readWSUntil(t, ws, func(ev realtime.WireEvent) bool {
 			if ev.Type == realtime.EventSubscriptionRevoked {
-				require.Empty(t, ev.ID)
+				var eventID string
+				require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT id::text FROM platform.outbox_events
+					WHERE room=$1 AND type='subscription.revoked' AND data->'rooms' @> jsonb_build_array($2::text)
+					ORDER BY id DESC LIMIT 1`, room, realtime.PartyRoom(partyID)).Scan(&eventID))
+				require.Equal(t, eventID, ev.ID)
 				require.Equal(t, room, ev.Room)
 				var revoked realtime.SubscriptionRevoked
 				require.NoError(t, json.Unmarshal(ev.Data, &revoked))

@@ -8,6 +8,6 @@ ORDER BY m.id;
 
 -- name: EndPartyMemberships :execrows
 UPDATE party.party_members
-SET left_at = sqlc.arg(left_at), leave_reason = sqlc.arg(leave_reason)
+SET left_at = sqlc.arg(left_at), leave_reason = sqlc.arg(leave_reason), quick_password_verified = false
 WHERE party_id = sqlc.arg(party_id) AND id = ANY(sqlc.arg(member_ids)::uuid[])
   AND role = 'MEMBER' AND left_at IS NULL;

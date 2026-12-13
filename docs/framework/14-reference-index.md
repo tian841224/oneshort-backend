@@ -82,6 +82,8 @@
 | 多角色離隊、單格變動與部分設定（3.4） | `internal/party/domain/leave.go`、`slot.go`、`update.go` 與 `internal/party/mutation.go` | 依帳號判斷最後一個角色是否離隊，席位與設定各自驗證，版本與狀態事件在同一交易寫入 |
 | 預約改即時（3.4） | `internal/party/update.go`、`internal/app/party_update_integration_test.go` | 先鎖角色再鎖受影響隊伍，重讀兩組 ID，任何一組不同都回 409 |
 | 整隊編輯（3.5） | `internal/party/domain/replace.go`、`replace_conflict.go`、`internal/party/replace.go`、`internal/app/party_replace_integration_test.go` | 先比對原名單和版本，再依最終名單區分換格與離隊。延遲約束支援交換，按帳號合併通知及撤銷訂閱 |
+| 看房與狀態訂閱（3.6） | `internal/party/visitor.go`、`internal/party/access.go`、`db/queries/party/read.sql`、`internal/app/party_visitor_ws_integration_test.go` | 同帳號在同房共用驗證，詳情與房間授權共用資格查詢。看房者失去資格時撤銷狀態訂閱。帳號最後一個在隊角色離開時撤銷狀態與聊天訂閱，恢復看房後須重新訂閱狀態 |
+| 撤銷事件的重複投遞（3.6） | `db/queries/platform/outbox.sql`、`internal/platform/outbox/writer.go`、`internal/platform/realtime/subscriptions.go`、`internal/app/party_visitor_ws_integration_test.go` | 批次寫入後使用資料庫回傳的事件 ID，先驗證重新訂閱，再派送延遲的副本與新狀態 |
 
 ## 待補（由指定的 roadmap 項目提供，完成後補進上表）
 

@@ -49,6 +49,11 @@ func cancelOtherApplications(ctx context.Context, q *sqlcgen.Queries, partyID, c
 
 func (m *Module) resolveLeaderPlacement(ctx context.Context, tx db.Tx, partyID, characterID, accountID uuid.UUID, affected []uuid.UUID, policy domain.Policy) error {
 	q := sqlcgen.New(tx)
+	if policy.VisitorsAllowed() {
+		if err := q.DeletePartyVisit(ctx, sqlcgen.DeletePartyVisitParams{PartyID: partyID, CharacterID: characterID}); err != nil {
+			return err
+		}
+	}
 	now := m.clock.Now()
 	if err := q.AcceptPlacedCharacter(ctx, sqlcgen.AcceptPlacedCharacterParams{PartyID: partyID, CharacterID: characterID, DecidedAt: &now}); err != nil {
 		return err

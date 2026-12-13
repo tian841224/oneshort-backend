@@ -117,6 +117,11 @@ func (m *Module) saveSettings(ctx context.Context, tx db.Tx, q *sqlcgen.Queries,
 		if err := q.DeletePartyPasswordGrants(ctx, s.ID); err != nil {
 			return err
 		}
+		if policyOf(string(s.Kind), string(s.Scope), string(s.Timing)).VisitorsAllowed() {
+			if err := m.resetVisitPasswords(ctx, tx, s.ID, s.RequiresPassword); err != nil {
+				return err
+			}
+		}
 	}
 	err := q.UpdatePartySettings(ctx, sqlcgen.UpdatePartySettingsParams{
 		ID: s.ID, Timing: string(s.Timing), ScheduledAt: s.ScheduledAt, ActiveUntil: s.ActiveUntil,

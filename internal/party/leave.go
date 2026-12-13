@@ -4,7 +4,9 @@ package party
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -41,6 +43,17 @@ func (m *Module) removeMembers(ctx context.Context, p principal.Principal, party
 			return err
 		}
 		q := sqlcgen.New(tx)
+		var locked []uuid.UUID
+		if req.KickID == nil {
+			// 自行離隊可能要為數個角色寫入進房紀錄，新增外鍵前先取得這些角色的共享鎖。
+			locked, err = q.ListAccountPartyCharacters(ctx, sqlcgen.ListAccountPartyCharactersParams{PartyID: partyID, AccountID: fresh.AccountID})
+			if err != nil {
+				return fmt.Errorf("party.removeMembers: 查詢離隊角色失敗: %w", err)
+			}
+			if _, err := m.identity.LockCharacters(ctx, tx, locked); err != nil {
+				return err
+			}
+		}
 		party, err := lockPartySet(ctx, q, []uuid.UUID{partyID}, partyID)
 		if err != nil {
 			return err
@@ -67,7 +80,18 @@ func (m *Module) removeMembers(ctx context.Context, p principal.Principal, party
 		if err != nil {
 			return err
 		}
-		if err := m.endMemberships(ctx, tx, partyID, plan); err != nil {
+		if plan.Reason == "LEFT" && party.Policy.VisitorsAllowed() {
+			for _, id := range plan.CharacterIDs {
+				if !slices.Contains(locked, id) {
+					return ErrConcurrentChange
+				}
+			}
+			// 必須在清除成員的驗證資格前讀取，再由同一筆交易結束成員資格。
+			if err := m.restoreVisits(ctx, q, party, plan.AccountID, plan.CharacterIDs); err != nil {
+				return err
+			}
+		}
+		if err := m.endMemberships(ctx, tx, party, plan); err != nil {
 			return err
 		}
 		revision, err := m.finishPartyChange(ctx, tx, partyID, party.Status, party.Policy)
@@ -79,8 +103,10 @@ func (m *Module) removeMembers(ctx context.Context, p principal.Principal, party
 }
 
 // 共用 outbox 在交易提交後直接發布撤銷，僅限最後一個角色離開的帳號。
-func (m *Module) endMemberships(ctx context.Context, tx db.Tx, partyID uuid.UUID, plan domain.Departure) error {
-	n, err := sqlcgen.New(tx).EndPartyMemberships(ctx, sqlcgen.EndPartyMembershipsParams{
+func (m *Module) endMemberships(ctx context.Context, tx db.Tx, party lockedParty, plan domain.Departure) error {
+	partyID := party.ID
+	q := sqlcgen.New(tx)
+	n, err := q.EndPartyMemberships(ctx, sqlcgen.EndPartyMembershipsParams{
 		PartyID: partyID, MemberIds: plan.MemberIDs, LeaveReason: &plan.Reason, LeftAt: ptr(m.clock.Now()),
 	})
 	if err != nil {
@@ -88,6 +114,21 @@ func (m *Module) endMemberships(ctx context.Context, tx db.Tx, partyID uuid.UUID
 	}
 	if n != int64(len(plan.MemberIDs)) {
 		return ErrConcurrentChange
+	}
+	if party.Policy.VisitorsAllowed() && plan.AccountID != uuid.Nil && plan.Reason != "LEFT" {
+		clearVisits := plan.Revoke
+		if !clearVisits && plan.Reason == "KICKED" {
+			err := checkKickLimit(ctx, q, partyID, plan.AccountID)
+			if err != nil && !errors.Is(err, ErrKickLimitReached) {
+				return err
+			}
+			clearVisits = errors.Is(err, ErrKickLimitReached)
+		}
+		if clearVisits {
+			if err := q.DeleteAccountVisits(ctx, sqlcgen.DeleteAccountVisitsParams{PartyID: partyID, AccountID: plan.AccountID}); err != nil {
+				return fmt.Errorf("party: 清除看房紀錄失敗: %w", err)
+			}
+		}
 	}
 	if !plan.Revoke {
 		return nil

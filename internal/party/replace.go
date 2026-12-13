@@ -48,7 +48,7 @@ func (m *Module) ReplaceParty(ctx context.Context, p principal.Principal, id uui
 		}
 		var removed []uuid.UUID
 		for _, departure := range plan.Departures {
-			if err := m.endMemberships(ctx, tx, id, departure); err != nil {
+			if err := m.endMemberships(ctx, tx, locked, departure); err != nil {
 				return err
 			}
 			removed = append(removed, departure.CharacterIDs...)

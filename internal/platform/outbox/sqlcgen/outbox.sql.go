@@ -65,35 +65,71 @@ func (q *Queries) GetPendingOutboxStats(ctx context.Context) (GetPendingOutboxSt
 	return i, err
 }
 
-const insertOutboxEvents = `-- name: InsertOutboxEvents :exec
+const insertOutboxEvents = `-- name: InsertOutboxEvents :many
 
-INSERT INTO platform.outbox_events (room, type, data, created_at)
-SELECT
-    unnest($1::text[]),
-    unnest($2::text[]),
-    unnest($3::jsonb[]),
-    $4::timestamptz
+WITH inserted AS (
+    INSERT INTO platform.outbox_events (room, type, data, created_at)
+    SELECT
+        unnest($2::text[]),
+        unnest($3::text[]),
+        unnest($4::jsonb[]),
+        $5::timestamptz
+    RETURNING id, room, type, data, created_at
+)
+SELECT id, room, data, created_at
+FROM inserted
+WHERE type = $1::text
+ORDER BY id
 `
 
 type InsertOutboxEventsParams struct {
-	Rooms     []string
-	Types     []string
-	Payloads  [][]byte
+	RevocationType string
+	Rooms          []string
+	Types          []string
+	Payloads       [][]byte
+	CreatedAt      time.Time
+}
+
+type InsertOutboxEventsRow struct {
+	ID        int64
+	Room      string
+	Data      []byte
 	CreatedAt time.Time
 }
 
 // 用途：outbox（internal/platform/outbox）存取 platform.outbox_events 的 SQL。
 // sqlc 會依這些查詢產生 internal/platform/outbox/sqlcgen 裡的 Go 函式；改完要執行 `make generate`。
 // 「-- name: 查詢名 :one|:many|:exec|:execrows」是 sqlc 的必要格式，不能改。
-// InsertOutboxEvents 在呼叫端交易內批次寫入待派送事件。
-func (q *Queries) InsertOutboxEvents(ctx context.Context, arg InsertOutboxEventsParams) error {
-	_, err := q.db.Exec(ctx, insertOutboxEvents,
+// InsertOutboxEvents 批次寫入待派送事件，回傳撤銷快速通道所需的事件與識別碼。
+func (q *Queries) InsertOutboxEvents(ctx context.Context, arg InsertOutboxEventsParams) ([]InsertOutboxEventsRow, error) {
+	rows, err := q.db.Query(ctx, insertOutboxEvents,
+		arg.RevocationType,
 		arg.Rooms,
 		arg.Types,
 		arg.Payloads,
 		arg.CreatedAt,
 	)
-	return err
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []InsertOutboxEventsRow{}
+	for rows.Next() {
+		var i InsertOutboxEventsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Room,
+			&i.Data,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listPendingOutboxEvents = `-- name: ListPendingOutboxEvents :many

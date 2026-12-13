@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/tian841224/oneshort-backend/internal/platform/clock"
@@ -71,7 +72,6 @@ func (w *Writer) Enqueue(ctx context.Context, tx db.Tx, events ...realtime.Event
 	types := make([]string, len(events))
 	payloads := make([][]byte, len(events))
 	now := w.clock.Now().UTC()
-	var revocations []realtime.DirectEvent
 	for i, ev := range events {
 		if ev.Room == "" {
 			return errors.New("outbox: 事件的 room 不能為空")
@@ -86,31 +86,35 @@ func (w *Writer) Enqueue(ctx context.Context, tx db.Tx, events ...realtime.Event
 		rooms[i] = ev.Room
 		types[i] = ev.Type
 		payloads[i] = b
-		if w.direct != nil && ev.Type == realtime.EventSubscriptionRevoked {
-			revocations = append(revocations, realtime.DirectEvent{
-				Room: ev.Room,
-				Type: ev.Type,
-				Data: json.RawMessage(b),
-				TS:   now,
-			})
-		}
 	}
 	q := sqlcgen.New(tx)
-	if err := q.InsertOutboxEvents(ctx, sqlcgen.InsertOutboxEventsParams{
-		Rooms:     rooms,
-		Types:     types,
-		Payloads:  payloads,
-		CreatedAt: now,
-	}); err != nil {
+	revocations, err := q.InsertOutboxEvents(ctx, sqlcgen.InsertOutboxEventsParams{
+		RevocationType: realtime.EventSubscriptionRevoked,
+		Rooms:          rooms,
+		Types:          types,
+		Payloads:       payloads,
+		CreatedAt:      now,
+	})
+	if err != nil {
 		return fmt.Errorf("outbox: 寫入事件失敗: %w", err)
 	}
 	if err := q.NotifyOutbox(ctx); err != nil {
 		return fmt.Errorf("outbox: 送出 outbox 喚醒通知失敗: %w", err)
 	}
-	if len(revocations) > 0 && db.InTx(ctx) {
+	if w.direct != nil && len(revocations) > 0 && db.InTx(ctx) {
 		direct := w.direct
 		_ = db.AfterCommit(ctx, func(afterCtx context.Context) {
-			direct.PublishDirect(afterCtx, revocations...)
+			batch := make([]realtime.DirectEvent, len(revocations))
+			for i, row := range revocations {
+				batch[i] = realtime.DirectEvent{
+					ID:   strconv.FormatInt(row.ID, 10),
+					Room: row.Room,
+					Type: realtime.EventSubscriptionRevoked,
+					Data: json.RawMessage(row.Data),
+					TS:   row.CreatedAt.UTC(),
+				}
+			}
+			direct.PublishDirect(afterCtx, batch...)
 		})
 	}
 	return nil

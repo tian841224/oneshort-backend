@@ -4,6 +4,7 @@
 package party
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"time"
@@ -21,7 +22,8 @@ import (
 // Routes 回傳 party 模組的 HTTP 路由，由組裝根掛在 /api/v3 下。
 func (m *Module) Routes() []httpx.Route {
 	return []httpx.Route{
-		{Method: http.MethodPost, Path: "/parties/:partyId/members", Access: httpx.AccessSession, Handler: m.handleJoinParty},
+		{Method: http.MethodPut, Path: "/parties/:partyId/visitors/me", Access: httpx.AccessSession, Handler: m.handleAdmission(m.EnterQuickParty)},
+		{Method: http.MethodPost, Path: "/parties/:partyId/members", Access: httpx.AccessSession, Handler: m.handleAdmission(m.JoinParty)},
 		{Method: http.MethodDelete, Path: "/parties/:partyId/members/me", Access: httpx.AccessSession, Handler: m.handleLeaveParty},
 		{Method: http.MethodDelete, Path: "/parties/:partyId/members/:memberId", Access: httpx.AccessSession, Handler: m.handleKickMember},
 		{Method: http.MethodPost, Path: "/parties/:partyId/slots", Access: httpx.AccessSession, Handler: m.handleAddSlot},
@@ -256,22 +258,24 @@ type joinRequest struct {
 	Password    string `json:"password" binding:"max=20"`
 }
 
-func (m *Module) handleJoinParty(c *gin.Context) error {
-	var uri partyURI
-	if err := httpx.BindURI(c, &uri); err != nil {
-		return err
+func (m *Module) handleAdmission(action func(context.Context, principal.Principal, JoinInput) error) httpx.HandlerFunc {
+	return func(c *gin.Context) error {
+		var uri partyURI
+		if err := httpx.BindURI(c, &uri); err != nil {
+			return err
+		}
+		var req joinRequest
+		if err := httpx.BindJSON(c, &req); err != nil {
+			return err
+		}
+		ctx := c.Request.Context()
+		if err := action(ctx, principal.From(ctx), JoinInput{
+			PartyID: uuid.MustParse(uri.PartyID), CharacterID: uuid.MustParse(req.CharacterID),
+			Password: req.Password, ClientIP: httpx.ClientKey(httpx.ClientIP(c.Request, m.proxyHops)),
+		}); err != nil {
+			return err
+		}
+		c.Status(http.StatusNoContent)
+		return nil
 	}
-	var req joinRequest
-	if err := httpx.BindJSON(c, &req); err != nil {
-		return err
-	}
-	ctx := c.Request.Context()
-	if err := m.JoinParty(ctx, principal.From(ctx), JoinInput{
-		PartyID: uuid.MustParse(uri.PartyID), CharacterID: uuid.MustParse(req.CharacterID),
-		Password: req.Password, ClientIP: httpx.ClientKey(httpx.ClientIP(c.Request, m.proxyHops)),
-	}); err != nil {
-		return err
-	}
-	c.Status(http.StatusNoContent)
-	return nil
 }

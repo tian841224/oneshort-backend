@@ -206,16 +206,17 @@ type PartyPartyApplication struct {
 }
 
 type PartyPartyMember struct {
-	ID               uuid.UUID
-	PartyID          uuid.UUID
-	SlotID           *uuid.UUID
-	CharacterID      *uuid.UUID
-	Role             string
-	Exclusive        bool
-	PlaceholderLabel *string
-	JoinedAt         time.Time
-	LeftAt           *time.Time
-	LeaveReason      *string
+	ID                    uuid.UUID
+	PartyID               uuid.UUID
+	SlotID                *uuid.UUID
+	CharacterID           *uuid.UUID
+	Role                  string
+	Exclusive             bool
+	PlaceholderLabel      *string
+	JoinedAt              time.Time
+	LeftAt                *time.Time
+	LeaveReason           *string
+	QuickPasswordVerified bool
 }
 
 type PartyPartyPasswordGrant struct {

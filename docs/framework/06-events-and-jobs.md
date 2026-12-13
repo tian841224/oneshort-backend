@@ -80,6 +80,8 @@ func (s *Service) publish(ctx context.Context, tx db.Tx, evs []domain.Event) err
 
 `PublishDirect` 不得在交易 callback 內呼叫（違反交易規則），也不得用於任何其他業務事件。
 
+撤銷事件直接發布時，使用批次寫入當下由 PostgreSQL 回傳的 outbox ID 與事件內容。兩條路徑可能以任一順序抵達。gateway 用同一個 ID 辨識重複投遞，在處理訂閱變更的鎖內忽略重複的撤銷，避免新訂閱被舊事件移除。不同 ID 必須各自處理，不能只保留目前最大的序號。
+
 ## 3. WebSocket gateway（`platform/realtime`）
 
 ### 3.1 房間授權

@@ -49,11 +49,15 @@ func (g *Gateway) enqueueRoomEvent(room string, payload []byte) {
 }
 
 // revokeAccountSubscriptions 移除指定帳號所有連線中命中 revoked 條件的私密訂閱，並回傳該帳號目前連線清單。
-func (g *Gateway) revokeAccountSubscriptions(accountID uuid.UUID, revoked SubscriptionRevoked) []*clientConn {
+func (g *Gateway) revokeAccountSubscriptions(accountID uuid.UUID, eventID string, revoked SubscriptionRevoked) []*clientConn {
 	ownAccountRoom := AccountRoom(accountID)
 
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	// 快速通道與 outbox 可能先後抵達，重複事件不可再收回新訂閱。舊版無 ID 時逐筆處理。
+	if eventID != "" && !g.subscriptionRevocations.remember(eventID) {
+		return nil
+	}
 	set := g.byAccount[accountID]
 	targets := make([]*clientConn, 0, len(set))
 	for _, c := range set {
