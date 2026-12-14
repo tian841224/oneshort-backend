@@ -994,3 +994,11 @@
 - **測試對照**　`TestQuickLoginAPI_StatusAndFullLifecycle` 使用 `BAD-CODE` 驗證 HTTP 400、錯誤碼與欄位。`TestMalformedToken_SkipsDatabase/empty_token` 驗證空字串登出不查資料庫且不廣播。`TestPolicy_NotifyOnClose` 同表驗證隊長過期只通知其他成員，不通知隊長或未占隊長席的離隊訪客。移除上述三個重複檢查，不新增測試檔。
 - **驗證**　修正前夾帶零字元的公告新增與編輯分別回 201、200，聊天也會發布事件。修正後拒絕異動，公告列表、事件數和聊天紀錄不變。六個套件共 20 個相關頂層測試以 `-race` 和隨機順序執行通過。
 - **下一步**　由 GitHub 重審及執行完整 CI，確認合併後再開始 5.4。
+
+## 2026-12-14 — 5.4 遊戲週期、公會 BOSS 設定、角色偏好與候選總覽
+
+- **分支／PR**　`feat/5.4-guild-matching-setup` → `develop`，尚未開 PR。
+- **完成**　擴充 `kernel/gamecalendar`（`NextCycle` 嚴格下週一、`Cycle.DisplayEnd`、`SlotTime`、`Contains`、`EncodeBitString`／`DecodeBitString`）；新增 `guild_boss_configs`、`guild_member_preferences`、`guild_weekly_participations` 資料表與 sqlc 查詢；實作 5 條路由（`GET/PUT /guilds/{guildId}/boss-configs`、`GET/PUT /guilds/{guildId}/me/preferences`、`GET /guilds/{guildId}/match-candidates`），並於離會、被踢與解散同交易清除 `guild_weekly_participations` 且保留角色偏好。
+- **決定**　依 design/08 C99–C102，`PUT /me/preferences` 改以每角色一筆為單位，不允許空 `boss_ids` 或空 `time_slots`；停用角色於 `GET` 與候選總覽隱藏、編輯其他角色時仍保留資料列；`GET /boss-configs` 開放現任成員讀取、`PUT /boss-configs` 限會長與幹部並採整份取代；`GET /match-candidates` 的 `boss_id` 選填並併入 5.4 完成。
+- **驗證**　透過本機 Kiri 啟動一次性 `postgres:16-alpine` 與 `redis:7-alpine` 容器，通過 migration 約束與兩次升降版測試、端到端 HTTP 權限／合併／跨週期／停用角色／離會清理／並發測試，以及 2,500 筆資料的 `EXPLAIN (ANALYZE, BUFFERS)` 查詢計畫驗證（無全表掃描）。另完成 `golangci-lint`、`archcheck`、`check-generated` 與全專案單元測試。本機 Windows 無 cgo 環境，未執行 `-race`。
+- **下一步**　待本分支通過審查與合併至 `develop` 後，進入 5.5 配對演算法與黃金測試資料。

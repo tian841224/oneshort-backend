@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type CatalogJobClass struct {
@@ -87,6 +88,16 @@ type GuildGuildAnnouncement struct {
 	UpdatedAt       time.Time
 }
 
+type GuildGuildBossConfig struct {
+	GuildID      uuid.UUID
+	RaidTargetID uuid.UUID
+	MaxMembers   int16
+	MinLevel     int16
+	JobSlots     []byte
+	Enabled      bool
+	UpdatedAt    time.Time
+}
+
 type GuildGuildJoinRequest struct {
 	ID        uuid.UUID
 	GuildID   uuid.UUID
@@ -103,6 +114,22 @@ type GuildGuildMember struct {
 	AccountID uuid.UUID
 	Role      string
 	JoinedAt  time.Time
+}
+
+type GuildGuildMemberPreference struct {
+	GuildID      uuid.UUID
+	CharacterID  uuid.UUID
+	BossIds      []uuid.UUID
+	TimeSlots    pgtype.Bits
+	AutoSchedule bool
+	UpdatedAt    time.Time
+}
+
+type GuildGuildWeeklyParticipation struct {
+	GuildID     uuid.UUID
+	CharacterID uuid.UUID
+	CycleStart  time.Time
+	ConfirmedAt time.Time
 }
 
 type IdentityAccount struct {

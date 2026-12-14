@@ -116,11 +116,11 @@
 | PATCH | `/guilds/{guildId}/announcements/{announcementId}` | member | 至少提供 `title`、`body_html`、`pinned` 其中一項。會長可修改全部，幹部修改他人公告時只能傳 `pinned`。內文原文含 U+0000 回 400 `GUILD_INVALID`。成功回 200 和公告 |
 | DELETE | `/guilds/{guildId}/announcements/{announcementId}` | member | 會長可刪除任一公告，幹部只能刪除自己的。成功回 204 |
 | GET | `/guilds/{guildId}/me/calendar` | member | 我的公會行事曆 |
-| GET | `/guilds/{guildId}/me/preferences` | member | 我的角色偏好與週確認 |
-| PUT | `/guilds/{guildId}/me/preferences` | member | 更新偏好與週確認 |
-| GET | `/guilds/{guildId}/boss-configs` | member | BOSS 設定（幹部） |
-| PUT | `/guilds/{guildId}/boss-configs` | member | 更新 BOSS 設定（幹部） |
-| GET | `/guilds/{guildId}/match-candidates` | member | `?boss_id=` 成員設定（幹部） |
+| GET | `/guilds/{guildId}/me/preferences` | member | 我的角色偏好與下個配對週期確認（過濾停用角色，附 `cycle_start`、`cycle_end`） |
+| PUT | `/guilds/{guildId}/me/preferences` | member | 整份取代本人啟用角色偏好與週期確認（每角色一筆，空清單全清空） |
+| GET | `/guilds/{guildId}/boss-configs` | member | 公會已儲存的 BOSS 設定（現任成員可讀） |
+| PUT | `/guilds/{guildId}/boss-configs` | member | 整份取代 BOSS 設定（會長與幹部） |
+| GET | `/guilds/{guildId}/match-candidates` | member | `?boss_id=`（選填）成員角色設定總覽（會長與幹部） |
 | POST | `/guilds/{guildId}/match-runs` | member | 執行配對（`dry_run`） |
 | GET | `/guilds/{guildId}/match-runs` | member | `?status=GENERATED` 配對紀錄 |
 | GET | `/guilds/{guildId}/match-runs/current-draft` | member | 目前草案 |

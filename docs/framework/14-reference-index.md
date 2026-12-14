@@ -50,7 +50,7 @@
 | 外部服務轉接與 `fake.go`（1.7） | `internal/identity/discord/client.go`、`fake.go`、`client_test.go` | 由消費端（`internal/identity/identity.go`）定義最小介面 `DiscordClient`；`HTTPClient` 以 `httptest.Server` 測試，業務整合與 HTTP 測試注入 `discord.Fake` |
 | OAuth 簽章 state cookie 與防重放（1.7） | `internal/identity/oauth_state.go`、`http_discord.go` | HMAC-SHA256 簽章綁定 PKCE verifier、`intent` 與發起帳號 ID；Redis `SetNX` 搭配單機記憶體防止重放 |
 | 模組排程清理工作與 `FOR UPDATE SKIP LOCKED` 分批（1.8） | `internal/identity/jobs.go`、`cleanup.go`、`db/queries/identity/cleanup.sql` | 游標分批掃描、每筆或每批獨立交易、`SKIP LOCKED` 略過鎖定列、部分失敗回傳 `scheduler.Partial`；組裝根 `Container.Jobs()` 註冊 |
-| 遊戲時區與內嵌 `tzdata`（1.8） | `internal/kernel/gamecalendar/gamecalendar.go` | 提供固定 `Asia/Taipei` 的 `Timezone` 與 `Location`，供 cron 排程工作使用 |
+| 遊戲時區、配對週期與 336 時段（1.8、5.4） | `internal/kernel/gamecalendar/gamecalendar.go` | 提供固定 `Asia/Taipei` 的 `Location`、`NextCycle` 嚴格下週一計算與 `EncodeBitString`／`DecodeBitString` |
 | 僅本機掛載的開發端點（1.9） | `internal/identity/dev.go`、`http_dev.go` | `APP_ENV=local` 才於 `APIRoutes()` 附加 `DevRoutes()`，模組內另有 `AllowDevSessions` 旗標防護 |
 | 示範資料冪等寫入（1.9、3.9） | `internal/identity/seed.go`、`db/queries/identity/seed.sql`、`internal/party/seed.go`、`db/queries/party/seed.sql` | `LoadSeed` 限 `local` 與 `demo`。`Seeder` 在同一交易寫入帳號、角色，再透過 `DemoPartySeeder` 補缺少的示範隊伍。訪客僅首次建立 24 小時有效的 session |
 | 示範隊伍重跑與回滾（3.9） | `internal/app/seed_integration_test.go`、`db/migrations/demo_parties_integration_test.go` | 從 CLI 驗證並行只建一組、關團後只補缺少的種類、保留玩家操作與申請。建隊失敗時帳號及角色一併回滾 |
@@ -107,6 +107,7 @@
 | 公會與個人列表的資格過濾（5.2） | `db/queries/party/read.sql`、`history.sql`、`internal/party/query.go`、`internal/app/party_guild_read_integration_test.go` | 在分頁與計數前以現任會員資格過濾。公會列表在同一快照批次讀取席位，歷史摘要和唯讀詳情分別授權 |
 | 公會公告（5.3） | `internal/guild/announcement.go`、`domain/announcement.go`、`db/queries/guild/announcements.sql`、`internal/app/guild_announcement_integration_test.go` | 依職務與作者判斷哪些欄位可修改。先取最新 50 則，再將置頂公告排在前面 |
 | 公會聊天（5.3） | `internal/messaging/chat.go`、`chat_ws.go`、`db/queries/messaging/chat.sql`、`internal/app/guild_chat_integration_test.go` | 發言與重送都重驗目前角色及公會資格，依原文雜湊核對重送。歷史先限制時間與總筆數，再套用游標 |
+| 公會配對設定與候選查詢（5.4） | `internal/guild/matching_setup.go`、`http_matching_setup.go`、`domain/matching_setup.go`、`db/queries/guild/matching_setup.sql` | 依全域鎖順序鎖定帳號與交集內的本人啟用角色再取公會鎖；離會、被踢與解散同交易清除每週確認並保留偏好 |
 
 ## 待補（由指定的 roadmap 項目提供，完成後補進上表）
 
