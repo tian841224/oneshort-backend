@@ -129,6 +129,11 @@ func (m *Module) removeGuildMember(ctx context.Context, p principal.Principal, g
 		if n != 1 {
 			return domain.ErrMemberNotFound
 		}
+		if err := q.DeleteMemberWeeklyParticipations(ctx, sqlcgen.DeleteMemberWeeklyParticipationsParams{
+			GuildID: guildID, AccountID: targetID,
+		}); err != nil {
+			return fmt.Errorf("guild: 清除成員每週配對確認失敗: %w", err)
+		}
 		// 隊伍若因無人接任而關閉，不應再把離會者當作公會管理者撤銷一次。
 		if err := m.parties.EvictFromGuildParties(ctx, tx, guildID, targetID); err != nil {
 			return err

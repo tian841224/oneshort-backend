@@ -8,7 +8,10 @@ covers:
   - db/migrations/20261214061821_guild_membership.sql
   - db/migrations/guild_membership_integration_test.go
   - db/migrations/20261214115144_guild_announcements.sql
+  - db/migrations/20261214153000_guild_matching_setup.sql
+  - db/migrations/guild_matching_setup_integration_test.go
   - internal/app/guild_announcement_integration_test.go
+  - internal/app/guild_matching_setup_integration_test.go
   - internal/app/guild_membership_integration_test.go
   - internal/app/guild_membership_review_integration_test.go
   - internal/app/guild_membership_roles_integration_test.go
@@ -28,7 +31,7 @@ covers:
 |---|---|---|---|
 | membership | 公會、成員、職務（LEADER／OFFICER／MEMBER）、入會申請、轉讓會長、解散 | `guild.go`、`membership.go`、`policy.go`、`errors.go` | `create.go`、`update.go`、`disband.go`、`query.go`、`access.go`、`events.go`、`http.go`、`application.go`、`errors.go`、`membership.go`、`store.go`、`query_membership.go`、`http_membership.go` |
 | content | 公告（公會聊天由 messaging 處理） | `announcement.go`、`policy.go`、`errors.go` | `announcement.go`、`http_announcement.go`、`events.go` |
-| matching | 角色偏好、每週人工確認、BOSS 設定、配對演算法、配對紀錄（草案／生成） | 5.4–5.6 配對純演算法（`planner.go`）與規則 | 5.4–5.6 偏好、配對與排程檔案 |
+| matching | 角色偏好、每週人工確認、BOSS 設定、配對演算法、配對紀錄（草案／生成） | `matching_setup.go`（5.4）；`planner.go`（5.5） | `matching_setup.go`、`http_matching_setup.go`（5.4）；配對與排程檔案（5.5–5.6） |
 
 聚合與職務授權錯誤宣告在 `internal/guild/domain/errors.go`。用例協調錯誤（例如取得鎖後發現入會設定改變）宣告在 `internal/guild/errors.go`，同模組不重複宣告錯誤碼。
 
@@ -42,9 +45,9 @@ covers:
 | `guild_members` | `guild_id`, `account_id`, `role`, `joined_at` | `PRIMARY KEY(guild_id, account_id)`；`UNIQUE(guild_id) WHERE role='LEADER'` 保證最多一位會長；「至少一位」由改變職務或移除成員的用例在 commit 前查詢確認（不用 trigger）；一個帳號可加入多個公會。成員以 `(guild_id, joined_at DESC, account_id DESC)` 分頁，個人公會以 `(account_id, joined_at DESC, guild_id DESC)` 分頁 |
 | `guild_join_requests` | `id`, `guild_id`, `account_id`, `status`, `reason`, `created_at`, `decided_by`, `decided_at` | `PENDING`、`ACCEPTED`、`REJECTED`、`CANCELLED`。待審時 `(guild_id, account_id)` 唯一，列表索引為 `(guild_id, created_at DESC, id DESC)`。只有拒絕可附最多 500 字的理由。非待審必填結束時間，不得早於送出時間。審核帳號刪除後 `decided_by` 設為 NULL |
 | `guild_announcements` | `id`, `guild_id`, `title`, `body_html`, `pinned`, `author_account_id`, `created_at`, `updated_at` | 依 `(guild_id, created_at DESC, id DESC)` 取最新 50 則後排序。保留舊公告，作者帳號刪除時 `author_account_id` 設為 NULL，`updated_at` 不得早於 `created_at` |
-| `guild_member_preferences` | `guild_id`, `character_id`, `boss_ids uuid[]`（依偏好順序）, `time_slots bit(336)`, `auto_schedule`, `updated_at` | 每角色一筆 |
-| `guild_weekly_participations` | `guild_id`, `character_id`, `cycle_start` | 每角色每週期的人工確認 |
-| `guild_boss_configs` | `guild_id`, `raid_target_id`, `max_members`, `min_level`, `job_slots jsonb`, `enabled` | |
+| `guild_member_preferences` | `guild_id`, `character_id`, `boss_ids uuid[]`（依偏好順序）, `time_slots bit(336)`, `auto_schedule`, `updated_at` | 每角色一筆；`boss_ids` 至少 1 個、`time_slots` 至少 1 個時段 |
+| `guild_weekly_participations` | `guild_id`, `character_id`, `cycle_start`, `confirmed_at` | 每角色每週期的人工確認；`cycle_start` 限台灣時間週一 00:00:00 |
+| `guild_boss_configs` | `guild_id`, `raid_target_id`, `max_members`, `min_level`, `job_slots jsonb`, `enabled`, `updated_at` | `max_members` 1–6、`min_level` 1–200、`job_slots` 為 JSON 陣列；`raid_target_id` → `catalog.raid_targets(id)` `ON DELETE RESTRICT` |
 | `guild_match_runs` | `id`, `guild_id`, `cycle_start`, `mode`（MANUAL／SCHEDULED）, `status`（DRAFT／GENERATED／CANCELLED）, `plan jsonb`, `revision int`, `created_by`, `created_at`, `generated_at` | 同一公會同週期最多一個 DRAFT；草案版本使用整數 `revision` |
 | `guild_match_run_parties` | `run_id`, `party_id` | 生成的隊伍 |
 
@@ -80,7 +83,8 @@ guild **不得**直接寫 `party` schema。
 
 ### 5.1 遊戲週期
 
-- 由 `internal/kernel/gamecalendar`（遊戲時區 `Asia/Taipei`）統一計算：目標週期 = 下一個週一 00:00 起的一週；336 個半小時格，格 0 = 週一 00:00。
+- 由 `internal/kernel/gamecalendar`（遊戲時區 `Asia/Taipei`）統一計算：目標週期 = 下一個週一 00:00 起的一週（半開區間 `[Start, End)`，即使當天已為週一仍取下週一）；336 個半小時格，格 0 = 週一 00:00。
+- `Cycle.DisplayEnd()` 回傳週日 23:59:59（UTC）；`EncodeBitString`／`DecodeBitString` 負責 336 時段與 `bit(336)` 字串的雙向轉換。
 - 生成隊伍的 `scheduled_at = cycle_start + slot × 30 分鐘`，以 UTC 儲存。
 
 ### 5.2 演算法（`internal/guild/domain/matching/planner.go`，純函式）
@@ -96,8 +100,8 @@ guild **不得**直接寫 `party` schema。
 |---|---|
 | `RunMatch(guild, cycle, mode, params)` | 手動與排程共用。`dry_run` 只回傳試算；手動非試算 → 取代目前 DRAFT（舊草案 CANCELLED）；排程（`mode=SCHEDULED`）→ 直接呼叫生成，不經草案 |
 | `GenerateRun(runID, revision, overrides)` | 無鎖讀草案，收集所有角色 ID → `identity.LockCharacters`（依 id 升序 `FOR SHARE`）→ 鎖公會 → 驗 `revision` → 重新驗證會員、角色、席位條件與已指派排除 → `party.CreateGuildParties` → run 改 GENERATED |
-| `ListMatchCandidates(boss_id)` | 幹部查看選了該 BOSS 的成員設定 |
-| 偏好、確認、BOSS 設定的讀寫 | 規則同附錄（omitted 保留、false 取消確認） |
+| `ListMatchCandidates(boss_id)` | 幹部查看成員角色設定；`boss_id` 選填，排除已離會或停用角色 |
+| 偏好、確認、BOSS 設定的讀寫 | 規則同附錄與 C99–C102（偏好每角色一筆、`boss_ids` 與 `time_slots` 皆不可空、`auto_schedule` 與 `confirmed_this_week` 省略維持／新角預設 `auto_schedule=true`，明確 `null` 拒絕；`PUT /boss-configs` 整份取代，`GET /boss-configs` 開放成員讀取） |
 
 人工覆寫規則（可改成員與隊長、不可改隊伍數量／順序／BOSS／時段／容量／最低人數／職業格形狀）沿用附錄。
 
@@ -179,8 +183,8 @@ guild **不得**直接寫 `party` schema。
 |---|---|
 | 搜尋公會、查看公開資料與幹部名單 | 不需登入 |
 | 建立公會、查看自己的公會、申請加入 | 登入 |
-| 成員列表、公告、聊天、自己的偏好與行事曆、公會隊伍列表、配對紀錄 | 目前成員 |
-| 審核加入、發公告、置頂、Boss 設定、成員設定總覽、配對試算／草案／確認 | 會長或幹部 |
+| 成員列表、公告、聊天、自己的偏好與行事曆、公會隊伍列表、配對紀錄、公會 BOSS 設定 | 目前成員 |
+| 審核加入、發公告、置頂、更新 BOSS 設定、成員設定總覽、配對試算／草案／確認 | 會長或幹部 |
 | 編輯公告標題或內文、刪除公告 | 發文的現任幹部本人，或會長。幹部修改他人公告時只能單獨更新 `pinned`，混送標題或內文會整筆拒絕 |
 | 編輯公會、轉讓會長、變更職務、解散 | 會長 |
 | 踢人 | 會長可踢幹部與成員；幹部只能踢成員；誰都不能踢會長或自己 |
@@ -215,16 +219,17 @@ guild **不得**直接寫 `party` schema。
 
 ### 5. Boss／時段偏好
 
-- 以**角色**為單位設定：角色（必須是自己的啟用角色）、Boss 偏好順位（第一個是第一順位）、可參加時段、是否自動參加、本週期是否確認參加。
+- 以**角色**為單位設定（`PUT /guilds/{id}/me/preferences` 請求每筆對應一個角色）：角色（必須是自己的啟用中角色）、Boss 偏好順位（第一個是第一順位，只能選公會已啟用且目錄啟用的 Boss）、可參加時段、是否自動參加（`auto_schedule`）、本週期是否確認參加（`confirmed_this_week`）。
 - 時段：以台灣時間週一 00:00 起算，每 30 分鐘一格，共 336 格（編號 0～335）；超出範圍不合法。
-- 所有角色可共用一組 Boss／時段／角色清單，寫入時展開成每個角色一份。
-- 同一角色重複出現時合併：Boss 順位保留第一次出現的順序，時段排序去重，最後一個明確給的確認值為準。
-- 儲存是「整份取代」：沒列在本次設定中的角色，連同其本週期確認一起移除。
-- 幹部的「成員設定總覽」顯示原始設定，所以已選 Boss 但還沒選時段的角色也會出現，方便追人填時段。
+- 每個角色項目的 `boss_ids` 與 `time_slots` 皆至少需填 1 筆，不允許儲存缺 Boss 或缺時段的不完整設定（C99）。
+- 同一角色重複出現時合併：Boss 順位保留第一次出現的順序去重，時段升序去重，最後一個明確給的 `auto_schedule` 與 `confirmed_this_week` 為準。
+- `auto_schedule` 省略時，既有角色維持原值、新角色預設 `true`；`confirmed_this_week` 省略維持現狀；兩者明確傳 `null` 一律回 400（C100）。
+- 儲存是「整份取代」：沒列在本次設定中的啟用角色，連同其本週期確認一起移除；送 `{"items": []}` 會清空本帳號在該公會所有啟用角色的偏好與本週期確認。
+- 角色停用（軟刪除）後，`GET /me/preferences` 與幹部「成員設定總覽」皆隱藏該角色，編輯其他角色時仍保留停用角色的偏好資料列；重新啟用後恢復顯示（C99）。
 
 #### 5.1 配對週期與每週確認
 
-- 週期：台灣時間「下一個」週一 00:00 開始（今天就是週一也指下週一），到該週日 23:59:59 結束。
+- 週期：台灣時間「下一個」週一 00:00 開始（今天就是週一也指下週一），到該週日 23:59:59 結束（內部以 `[cycle_start, cycle_start + 7d)` 半開區間計算，API 回傳 `cycle_start` 與對應週日 23:59:59 的 `cycle_end` UTC 時間，見 C102）。
 - 欄位名稱雖然叫 `confirmed_this_week`，實際指的是**下一個配對週期**，不是瀏覽器所在的這一週；畫面應使用伺服器回傳的週期起訖時間。
 - 確認值：`true` 確認、`false` 取消、不給則維持原狀。
 - 換到新週期後，先前的確認自然失效（讀到 `false`）。
@@ -234,9 +239,10 @@ guild **不得**直接寫 `party` schema。
 
 #### 6.1 Boss 設定（公會層級）
 
-- 每個 Boss：是否啟用、人數上限、最低等級（1～200）、職業需求範本。
-- 職業需求：一格可列多個允許職業（符合其一即可）；`count` 為最少人數，`max_count` 為上限（介於 `count` 與人數上限之間，未給時等於 `count`）。不限職業的名額補滿剩餘人數。
-- 需求總人數超過上限等不合理設定要拒絕。
+- `GET /guilds/{id}/boss-configs` 開放現任公會成員讀取（回傳公會已儲存的設定，供偏好頁顯示已啟用 Boss）；`PUT /guilds/{id}/boss-configs` 限會長與幹部，採整份取代（C101）。
+- 每個 Boss（限目錄 `kind=BOSS` 且 `is_enabled=true`）：是否啟用、人數上限（1～6）、最低等級（1～200）、職業需求範本。
+- 職業需求（`job_slots`）：一格可列 1～64 個存在且不重複的允許職業（符合其一即可）；`count` 為最少人數（≥ 1），`max_count` 為上限（介於 `count` 與人數上限之間，未給或 `null` 時等於 `count`）。各格 `count` 總和不可超過人數上限，允許各格 `max_count` 總和超過人數上限。不限職業的名額補滿剩餘人數。
+- 需求總人數超過上限、目標重複或欄位超出範圍時整筆拒絕。
 
 #### 6.2 候選資格
 

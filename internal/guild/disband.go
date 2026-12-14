@@ -78,5 +78,8 @@ func (m *Module) saveDisband(ctx context.Context, tx db.Tx, agg *domain.Guild, m
 	if err := q.DeleteAllGuildMembers(ctx, snap.ID); err != nil {
 		return fmt.Errorf("guild: 移除公會成員失敗: %w", err)
 	}
+	if err := q.DeleteAllGuildWeeklyParticipations(ctx, snap.ID); err != nil {
+		return fmt.Errorf("guild: 清除公會每週配對確認失敗: %w", err)
+	}
 	return m.publish(ctx, tx, agg.PullEvents(), memberIDs)
 }

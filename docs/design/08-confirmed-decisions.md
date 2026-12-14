@@ -104,3 +104,7 @@
 | C96 | 公會聊天歷史與發言 | 現任成員可讀加入前的訊息，限最近 30 天內最新 100 則。以目前角色發言，清洗後無可見文字時拒絕。只向公會房間發送 `chat.message_created`（2026-12-14 Tian 確認） | 預設每頁 20 則，往前翻頁，每頁由舊到新。公會使用 `body_html` |
 | C97 | 公會聊天長度與去重 | 會員傳送公會 `chat.send` 時單則上限 128 KiB，其他操作維持 8 KiB。以原始 HTML 雜湊實作 C53，只儲存清洗後的內容及雜湊（2026-12-14 Tian 確認） | 重送須保留原始 HTML，即使清洗結果相同，改過原文也須使用新的識別碼 |
 | C98 | 公會公告與聊天內文的零字元 | 公告新增、編輯與公會聊天發言的 `body_html` 在 JSON 解碼後若含 U+0000，拒絕整筆異動，不寫入也不推播。公會介紹維持原有清洗方式（2026-12-14 Tian 確認） | 公告回 HTTP 400 `GUILD_INVALID`，聊天回 `REQUEST_VALIDATION_FAILED` |
+| C99 | 公會配對偏好請求格式 | `PUT /guilds/{id}/me/preferences` 改以每角色一筆為單位，重複出現同角色仍合併，且 `boss_ids` 與 `time_slots` 皆不可為空。送空清單清空本人啟用角色的偏好與本週期確認；`GET /me/preferences` 隱藏停用角色，編輯其他角色時仍保留停用角色的設定（2026-12-14 Tian 確認） | 改以角色為單位傳送，不可儲存缺 BOSS 或缺時段的不完整設定 |
+| C100 | 公會配對偏好開關規則 | `auto_schedule` 為每角色獨立設定，省略時既有角色維持原值、新角色預設 `true`；`confirmed_this_week` 省略維持現狀；兩者明確傳 `null` 一律回 400（2026-12-14 Tian 確認） | 省略表示不變更，不應傳 `null` |
+| C101 | 公會 BOSS 設定權限與語意 | `GET /guilds/{id}/boss-configs` 開放現任成員讀取（偏好頁只顯示公會啟用的 BOSS）；`PUT /boss-configs` 限會長與幹部，採整份取代。`max_members` 為 1～6、`min_level` 為 1～200，`job_slots` 允許 `sum(max_count) > max_members`（2026-12-14 Tian 確認） | 一般成員可直接讀公會啟用 BOSS；`PUT` 須送完整清單 |
+| C102 | 配對週期顯示與候選總覽 | 內部以台灣時間下週一 00:00 起的半開區間計算，API 另回傳 `cycle_end`（週日 23:59:59 UTC）。`GET /guilds/{id}/match-candidates` 的 `boss_id` 為選填（2026-12-14 Tian 確認） | 畫面直接顯示 `cycle_start` 與 `cycle_end`；候選總覽可不帶 `boss_id` |

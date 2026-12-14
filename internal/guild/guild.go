@@ -11,6 +11,7 @@ import (
 
 	"github.com/tian841224/oneshort-backend/internal/guild/domain"
 	"github.com/tian841224/oneshort-backend/internal/guild/sqlcgen"
+	"github.com/tian841224/oneshort-backend/internal/identity"
 	"github.com/tian841224/oneshort-backend/internal/messaging"
 	"github.com/tian841224/oneshort-backend/internal/platform/clock"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
@@ -21,6 +22,7 @@ import (
 
 type guildIdentity interface {
 	LockSession(ctx context.Context, tx db.Tx, p principal.Principal) (principal.Principal, error)
+	LockCharacters(ctx context.Context, tx db.Tx, ids []uuid.UUID) ([]identity.Character, error)
 }
 
 type guildParties interface {
