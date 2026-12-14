@@ -102,6 +102,10 @@ func TestGetQuickLoginStatus(t *testing.T) {
 	require.Equal(t, "AB12", st.Code)
 	require.Equal(t, identity.QuickLoginStatusAvailable, st.Status)
 
+	// 不合法的代碼
+	_, err = m.GetQuickLoginStatus(ctx, "BAD-CODE")
+	testkit.RequireCode(t, err, identity.ErrCodeInvalid.Code)
+
 	// 已設定 PIN 的會員角色
 	reg := registerMember(t, m, "pin1", "1234", "大明")
 	st, err = m.GetQuickLoginStatus(ctx, "PIN1")
