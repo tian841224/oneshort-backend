@@ -940,7 +940,7 @@
 ## 2026-12-14 — 5.1 公會核心與 HTML 清洗
 
 - **分支／PR**　`feat/5.1-guild-core` → `develop`。
-- **完成**　建立 `platform/sanitize`（bluemonday 公會富文字白名單、`VisibleRuneCount` 與 Fuzz 測試）與 `platform/crypto` 密碼雜湊（SHA-256 預先雜湊搭配 bcrypt）；新增 `guild` 資料表與 `party.parties.guild_id` 外鍵、sqlc 查詢、`guild.created`/`guild.updated`/`guild.disbanded` 即時事件、`internal/guild`（建立、更新、解散、查詢、房間權限與解散撤銷快速通道）並掛載至應用程式組裝根，同步更新 `design/04`、`design/05`、`framework/07`、`framework/14` 與 `roadmap`。
+- **完成**　建立 `platform/sanitize`（bluemonday 公會富文字白名單、`VisibleRuneCount` 與 Fuzz 測試）與 `platform/crypto` 密碼雜湊（直接使用 `bcrypt` 並由領域層限制 72 位元組上限）；新增 `guild` 資料表與 `party.parties.guild_id` 外鍵、sqlc 查詢、`guild.created`/`guild.updated`/`guild.disbanded` 即時事件、`internal/guild`（建立、更新、解散、查詢、房間權限與解散撤銷快速通道）並掛載至應用程式組裝根，同步更新 `design/04`、`design/05`、`framework/07`、`framework/14` 與 `roadmap`。
 - **決定**　移除 `guilds.slug` 全數改用 UUID 路徑；`guild` 採扁平主套件搭配 `domain/` 子套件保護聚合不變量與授權規則；`5.1` 先建 `guild.guilds`、`guild.guild_members` 與 `party.parties.guild_id` 外鍵，解散連動關閉公會隊伍於 `5.2` 串接。
 - **驗證**　使用一次性 PostgreSQL 與 Redis 容器驗證結構約束與兩次升降版、用例交易回滾與並行衝突、HTTP 建立／更新／解散／搜尋／分頁與 `password_hash` 不外洩、WebSocket 房間授權與解散撤銷資格、以及 5,000 筆公會列表 `EXPLAIN` 查詢計畫；執行產生碼比對、`golangci-lint`、`archcheck`、`go build` 與單元測試。
 - **限制**　僅於本機一次性容器與 `CGO_ENABLED=0` 環境驗證（未啟用 `-race`）。整合測試中既有的 `TestPartyPersonal_ApplicationsByAccount` 與 `TestPartyUpdate_TimeAfterAccountLock/清空預約從取得鎖後算起` 在 Windows 本地時區（`+0800 CST`）下呈現與主分支基準相同的時間物件時區比對差異，非本次變更引入。

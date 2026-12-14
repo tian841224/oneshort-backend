@@ -27,6 +27,7 @@ const (
 	MaxIconURLLen              = 512
 	MaxCapacity                = 500
 	MaxPasswordLen             = 20
+	MaxPasswordBytes           = 72
 )
 
 // JoinMode 是公會的加入方式。
@@ -454,12 +455,17 @@ func ValidateMinLevel(lvl int16) error {
 	return nil
 }
 
-// ValidatePassword 驗證公會加入密碼（1–MaxPasswordLen 字元）。
+// ValidatePassword 驗證公會加入密碼（1–MaxPasswordLen 字元且不超過 MaxPasswordBytes 位元組）。
 func ValidatePassword(password string) error {
 	n := utf8.RuneCountInString(password)
 	if n < 1 || n > MaxPasswordLen {
 		return ErrInvalid.WithFields(apperr.FieldError{
 			Field: "password", Code: ErrInvalid.Code, Message: fmt.Sprintf("公會密碼必須為 1–%d 字", MaxPasswordLen),
+		})
+	}
+	if len(password) > MaxPasswordBytes {
+		return ErrInvalid.WithFields(apperr.FieldError{
+			Field: "password", Code: ErrInvalid.Code, Message: fmt.Sprintf("公會密碼不能超過 %d 位元組", MaxPasswordBytes),
 		})
 	}
 	return nil

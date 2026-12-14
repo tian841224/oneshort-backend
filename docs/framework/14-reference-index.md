@@ -98,7 +98,7 @@
 | 我的申請與最近活動（3.7） | `internal/party/http_personal.go`、`personal.go`、`internal/app/party_personal_integration_test.go` | 保留隱藏房的待審摘要並遮住頻道，最近活動沿用公開列表的資格與卡片 |
 | 撤銷事件的重複投遞（3.6） | `db/queries/platform/outbox.sql`、`internal/platform/outbox/writer.go`、`internal/platform/realtime/subscriptions.go`、`internal/app/party_visitor_ws_integration_test.go` | 批次寫入後使用資料庫回傳的事件 ID，先驗證重新訂閱，再派送延遲的副本與新狀態 |
 | 富文字白名單清洗與可見字元數（5.1） | `internal/platform/sanitize/sanitize.go`、`sanitize_test.go` | 以 `bluemonday` 清洗公會 HTML 並強制 `rel="nofollow noopener noreferrer"`，去除標籤與 HTML entity 後以 rune 計算可見字數 |
-| 一般密碼雜湊（5.1） | `internal/platform/crypto/password.go`、`password_test.go` | 先做 SHA-256 base64url 再做 bcrypt，避免多字元 UTF-8 密碼在 72 位元組截斷 |
+| 一般密碼雜湊（5.1） | `internal/platform/crypto/password.go`、`password_test.go` | 直接使用 bcrypt（不先經 SHA-256），領域層另檢查 72 位元組上限 |
 | 聚合的 `Rehydrate`、`PullEvents` 與房間授權（5.1） | `internal/guild/domain/guild.go`、`internal/guild/update.go`、`disband.go`、`access.go`、`internal/app/guild_integration_test.go` | 欄位不匯出的聚合經 `Rehydrate` 重建、失敗不改寫狀態、成功後由 `PullEvents` 寫入 outbox 與撤銷事件 |
 
 ## 待補（由指定的 roadmap 項目提供，完成後補進上表）

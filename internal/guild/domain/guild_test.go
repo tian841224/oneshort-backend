@@ -136,8 +136,10 @@ func TestFieldValidators(t *testing.T) {
 	t.Run("密碼長度驗證", func(t *testing.T) {
 		require.NoError(t, domain.ValidatePassword("1234"))
 		require.NoError(t, domain.ValidatePassword(strings.Repeat("密", 20)))
+		require.NoError(t, domain.ValidatePassword(strings.Repeat("🔥", 18)))
 		testkit.RequireCode(t, domain.ValidatePassword(""), domain.ErrInvalid.Code)
 		testkit.RequireCode(t, domain.ValidatePassword(strings.Repeat("密", 21)), domain.ErrInvalid.Code)
+		testkit.RequireCode(t, domain.ValidatePassword(strings.Repeat("🔥", 19)), domain.ErrInvalid.Code)
 	})
 }
 

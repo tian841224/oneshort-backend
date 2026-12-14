@@ -289,7 +289,9 @@ func TestGuildWS_RoomAuthorizationAndRevocationOnDisband(t *testing.T) {
 	wsLeader := dialTestWS(t, s.srv, leader.token)
 	wsMember := dialTestWS(t, s.srv, member.token)
 	wsOutsider := dialTestWS(t, s.srv, outsider.token)
-	startGatewayAndOutbox(t, s.container, false)
+	// 只啟動 WebSocket gateway，不啟動 outbox 派送者，驗證解散時由撤銷快速通道立即送達。
+	const withOutboxDispatcher = false
+	startGatewayAndOutbox(t, s.container, withOutboxDispatcher)
 	for _, conn := range []*websocket.Conn{wsLeader, wsMember, wsOutsider} {
 		readWSUntil(t, conn, func(e realtime.WireEvent) bool { return e.Type == realtime.EventSystemResync })
 	}
@@ -329,6 +331,12 @@ func TestGuildWS_RoomAuthorizationAndRevocationOnDisband(t *testing.T) {
 		require.True(t, rev.Matches(guildRoom))
 		require.True(t, rev.Matches(officersRoom))
 	}
+
+	// outbox 派送者未啟動時紀錄仍未標記已發布，確認 WS 是由 commit 後直接發布的撤銷快速通道送達。
+	var pendingRevocations int
+	require.NoError(t, s.pool.QueryRow(t.Context(),
+		`SELECT count(*) FROM platform.outbox_events WHERE type = 'subscription.revoked' AND published_at IS NULL`).Scan(&pendingRevocations))
+	require.Equal(t, 2, pendingRevocations)
 
 	subscribe(wsLeader, guildRoom, false)
 	subscribe(wsMember, guildRoom, false)
