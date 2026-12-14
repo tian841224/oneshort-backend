@@ -78,6 +78,12 @@ func TestGuildHTML_StripsDangerousAndDisallowedContent(t *testing.T) {
 }
 
 func TestGuildHTML_EmptyAndVisibleRunes(t *testing.T) {
+	t.Run("清洗會移除的屬性含零字元", func(t *testing.T) {
+		const raw = "<p class=\"a\x00b\">集合</p>"
+		require.Equal(t, "<p>集合</p>", sanitize.GuildHTML(raw).HTML)
+		require.Zero(t, sanitize.GuildBodyHTML(raw))
+	})
+
 	cases := map[string]struct {
 		raw       string
 		wantEmpty bool

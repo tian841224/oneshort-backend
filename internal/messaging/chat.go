@@ -52,7 +52,7 @@ type chatContent struct {
 
 func prepareChatContent(kind, body string) (*chatContent, error) {
 	if kind == channelGuild {
-		clean := sanitize.GuildHTML(body)
+		clean := sanitize.GuildBodyHTML(body)
 		if clean.VisibleRunes == 0 {
 			return nil, apperr.ErrValidation
 		}

@@ -79,7 +79,7 @@ func lockAnnouncementAuthor(ctx context.Context, q *sqlcgen.Queries, guildID, id
 }
 
 func (m *Module) createAnnouncement(ctx context.Context, p principal.Principal, guildID uuid.UUID, req createAnnouncementRequest) (announcementResponse, error) {
-	body := domain.SanitizedHTML(sanitize.GuildHTML(req.BodyHTML))
+	body := domain.SanitizedHTML(sanitize.GuildBodyHTML(req.BodyHTML))
 	fields := domain.AnnouncementPatch{Title: opt.Of(req.Title), Body: opt.Of(body), Pinned: req.Pinned}
 	var out announcementResponse
 	err := m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
@@ -119,7 +119,7 @@ func (m *Module) updateAnnouncement(ctx context.Context, p principal.Principal, 
 	if req.BodyHTML.IsNull() {
 		patch.Body = opt.Null[domain.SanitizedHTML]()
 	} else if raw, ok := req.BodyHTML.Value(); ok {
-		patch.Body = opt.Of(domain.SanitizedHTML(sanitize.GuildHTML(raw)))
+		patch.Body = opt.Of(domain.SanitizedHTML(sanitize.GuildBodyHTML(raw)))
 	}
 	var out announcementResponse
 	err := m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {

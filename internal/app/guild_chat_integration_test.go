@@ -147,7 +147,7 @@ func TestGuildChat_SendAndRead(t *testing.T) {
 	require.Equal(t, room, after.Room)
 	require.NotEqual(t, ev.ID, after.ID)
 	require.JSONEq(t, fmt.Sprintf(`{"message_id":%q,"created_at":%q}`, after.ID, created), string(next.Data))
-	noChatUntilMarker := func(conn *websocket.Conn, target string) {
+	noChatUntilMarker := func(t *testing.T, conn *websocket.Conn, target string) {
 		t.Helper()
 		marker := uuid.NewString()
 		s.container.Publisher.PublishDirect(t.Context(), realtime.DirectEvent{ID: marker, Room: target, Type: "test.marker"})
@@ -156,7 +156,16 @@ func TestGuildChat_SendAndRead(t *testing.T) {
 			return e.ID == marker
 		})
 	}
-	noChatUntilMarker(leavingReader, realtime.RoomPartiesPublic)
+	noChatUntilMarker(t, leavingReader, realtime.RoomPartiesPublic)
+
+	t.Run("內文含零字元不寫入也不推播", func(t *testing.T) {
+		key := uuid.NewString()
+		reply := sendGuildChat(t, leaderSender, room, key, "<p>明天\x00集合</p>")
+		require.Equal(t, "REQUEST_VALIDATION_FAILED", reply.Code)
+		require.Empty(t, reply.Data)
+		s.requireGuildCount(t, 0, "SELECT count(*) FROM messaging.chat_messages WHERE client_msg_id=$1", key)
+		noChatUntilMarker(t, reader, room)
+	})
 
 	t.Run("發言等候職務鎖期間失去資格", func(t *testing.T) {
 		s.joinGuildAs(t, member, path, "{}", "JOINED")
@@ -180,7 +189,7 @@ func TestGuildChat_SendAndRead(t *testing.T) {
 		require.NoError(t, tx.Commit(ctx))
 		testkit.RequireCode(t, waitForChatResult(t, finished), "ACCESS_FORBIDDEN")
 	})
-	noChatUntilMarker(reader, room)
+	noChatUntilMarker(t, reader, room)
 	s.requireGuildCount(t, 0, "SELECT count(*) FROM platform.outbox_events WHERE type IN ('chat.message_created', 'guild.chat')")
 	s.requireGuildCount(t, 0, "SELECT count(*) FROM messaging.notifications")
 	s.requireGuildCount(t, 2, "SELECT count(*) FROM messaging.chat_messages")

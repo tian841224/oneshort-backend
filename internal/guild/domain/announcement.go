@@ -41,7 +41,7 @@ func (p AnnouncementPatch) validate() error {
 	if p.Body.IsSet() {
 		body, ok := p.Body.Value()
 		if !ok || body.VisibleRunes < 1 || body.VisibleRunes > 10000 || body.HTML == "" || utf8.RuneCountInString(body.HTML) > 20000 {
-			return ErrInvalid.WithFields(apperr.FieldError{Field: "body_html", Code: ErrInvalid.Code, Message: "公告內文須有 1 到 10000 字可見文字，HTML 全長不得超過 20000 字"})
+			return ErrInvalid.WithFields(apperr.FieldError{Field: "body_html", Code: ErrInvalid.Code, Message: "公告內文不可含零字元，清洗後須有 1 到 10000 字可見文字，HTML 全長不得超過 20000 字"})
 		}
 	}
 	if p.Pinned.IsNull() {

@@ -203,7 +203,7 @@ worker（leader）的 outbox 派送者：
 - 同帳號的不同 session 和 WebSocket 連線共用同一頻道類型的額度。隊聊與公會聊天分開計算，各可連發 5 則，每秒恢復 1 則。類別與數值見 [framework/07 §6](../framework/07-security.md#6-限流platformratelimit)（大廳 `chat_lobby`、隊伍 `chat_party`、公會 `chat_guild`）。
 - 內容（已確認）：
   - **隊伍、大廳**：純文字，存 `body`，原樣儲存、前端以文字渲染；上限 2000 Unicode 字元。
-  - **公會**：允許 HTML，只儲存清洗後的 `body_html` 和原文雜湊 `body_html_sha256`；寫入時以 `platform/sanitize` 的公會 HTML 白名單清洗（與公會公告同一份 policy），清洗後沒有可見文字視為驗證失敗。前端以 HTML 渲染。
+  - **公會**：允許 HTML，只儲存清洗後的 `body_html` 和原文雜湊 `body_html_sha256`。發言時以 `platform/sanitize` 的公會 HTML 白名單清洗（與公會公告同一份 policy）。JSON 解碼後的原文含零字元（U+0000），或清洗後沒有可見文字，均回 `REQUEST_VALIDATION_FAILED`，不寫入也不推播。前端以 HTML 渲染。
   - **公會長度**（已確認 Q19，C33）：以清洗後**看得到的文字**計，上限 10000 字元；另外清洗後的 HTML 全長上限 20000 字元，防止用大量標籤塞爆。
   - 新增的公會訊息須有 `body_html` 和 32 位元組的 `body_html_sha256`，`body` 為 NULL。舊資料若無原文雜湊，查詢時重新清洗且不可重送。其他頻道的兩個 HTML 相關欄位均為 NULL，純文字 `body` 去除前後 Unicode 空白後須為 1～2000 字元。
   - `chat.send`：隊伍、大廳房間送 `body`；公會房間送 `body_html`；送錯欄位或混用兩者（含 null）回 `REQUEST_VALIDATION_FAILED`。`chat.message_created` 事件依頻道帶 `body` 或 `body_html`。

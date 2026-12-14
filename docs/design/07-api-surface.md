@@ -112,8 +112,8 @@
 | POST | `/guilds/{guildId}/leadership-transfers` | member | 會長指定其他現任成員的 `account_id`，原會長轉為 `MEMBER`，成功回 204 |
 | GET | `/guilds/{guildId}/messages` | member | 現任成員可讀加入前的公會聊天。限最近 30 天內最新 100 則，`limit` 預設 20（1–100），`cursor` 往前翻，每頁由舊到新。發送走 WebSocket `chat.send` |
 | GET | `/guilds/{guildId}/announcements` | member | 現任成員讀取最新 50 則，僅在這 50 則內置頂優先。回傳 `{items, next_cursor: null}` |
-| POST | `/guilds/{guildId}/announcements` | member | 會長、幹部建立公告。必填 `title`、`body_html`，`pinned` 預設 `false`。成功回 201 和公告 |
-| PATCH | `/guilds/{guildId}/announcements/{announcementId}` | member | 至少提供 `title`、`body_html`、`pinned` 其中一項。會長可修改全部，幹部修改他人公告時只能傳 `pinned`。成功回 200 和公告 |
+| POST | `/guilds/{guildId}/announcements` | member | 會長、幹部建立公告。必填 `title`、`body_html`，`pinned` 預設 `false`。內文原文含 U+0000 回 400 `GUILD_INVALID`。成功回 201 和公告 |
+| PATCH | `/guilds/{guildId}/announcements/{announcementId}` | member | 至少提供 `title`、`body_html`、`pinned` 其中一項。會長可修改全部，幹部修改他人公告時只能傳 `pinned`。內文原文含 U+0000 回 400 `GUILD_INVALID`。成功回 200 和公告 |
 | DELETE | `/guilds/{guildId}/announcements/{announcementId}` | member | 會長可刪除任一公告，幹部只能刪除自己的。成功回 204 |
 | GET | `/guilds/{guildId}/me/calendar` | member | 我的公會行事曆 |
 | GET | `/guilds/{guildId}/me/preferences` | member | 我的角色偏好與週確認 |
@@ -170,7 +170,7 @@
 | GET | `/stats/summary` | public | 公開統計摘要 |
 | GET | `/livez`、`/readyz` | — | 存活、就緒（不在 `/api/v3` 下） |
 | GET | `/metrics` | — | Prometheus（非本機需 bearer token） |
-| GET | `/ws` | — | WebSocket；客戶端操作 `subscribe`、`unsubscribe`、`chat.send`（見 design/05 §2.3）。`chat.send` 是唯一的聊天發送方式。隊伍用 `party:{id}:chat`，以目前選取的在隊角色發言。公會用 `guild:{id}`，限現任成員以目前角色傳送 `body_html` |
+| GET | `/ws` | — | WebSocket 客戶端操作 `subscribe`、`unsubscribe`、`chat.send`（見 design/05 §2.3）。`chat.send` 是唯一的聊天發送方式。隊伍用 `party:{id}:chat`，以目前選取的在隊角色發言。公會用 `guild:{id}`，限現任成員以目前角色傳送 `body_html`，原文含 U+0000 回 `REQUEST_VALIDATION_FAILED` |
 
 ## 2. 不實作
 

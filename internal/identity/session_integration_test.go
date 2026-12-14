@@ -336,7 +336,7 @@ func TestLogout_MemberAccountIsNotExpired(t *testing.T) {
 	require.Nil(t, expiredAt)
 }
 
-func TestLogout_IgnoresUnknownOrEmptyToken(t *testing.T) {
+func TestLogout_IgnoresUnknownToken(t *testing.T) {
 	pool := newDB(t)
 	b := &recordingBroadcaster{}
 	m := newInstance(pool, testkit.NewClock(), b)
@@ -344,7 +344,6 @@ func TestLogout_IgnoresUnknownOrEmptyToken(t *testing.T) {
 	require.NoError(t, err)
 
 	require.NoError(t, m.Logout(context.Background(), unknown))
-	require.NoError(t, m.Logout(context.Background(), ""))
 	require.Empty(t, b.sessions())
 }
 

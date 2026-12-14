@@ -249,11 +249,13 @@ func TestGuildAnnouncement_Validation(t *testing.T) {
 	for _, tc := range []struct{ name, method, url, body, code string }{
 		{"缺少內文", http.MethodPost, path, `{"title":"集合"}`, apperr.CodeRequestValidationFailed},
 		{"空白標題", http.MethodPost, path, `{"title":"　 ","body_html":"集合"}`, "GUILD_INVALID"},
+		{"新增內文含零字元", http.MethodPost, path, `{"title":"通知","body_html":"<p>今晚\u0000集合</p>"}`, "GUILD_INVALID"},
 		{"清洗後為空", http.MethodPost, path, `{"title":"集合","body_html":"<script>忽略</script><p>&nbsp;</p>"}`, "GUILD_INVALID"},
 		{"建立置頂空值", http.MethodPost, path, `{"title":"集合","body_html":"集合","pinned":null}`, "GUILD_INVALID"},
 		{"空物件", http.MethodPatch, target, "{}", "GUILD_INVALID"},
 		{"標題空值", http.MethodPatch, target, `{"title":null}`, "GUILD_INVALID"},
 		{"內文空值", http.MethodPatch, target, `{"body_html":null}`, "GUILD_INVALID"},
+		{"編輯內文含零字元", http.MethodPatch, target, `{"body_html":"<p>明天\u0000集合</p>","pinned":true}`, "GUILD_INVALID"},
 		{"置頂空值", http.MethodPatch, target, `{"pinned":null}`, "GUILD_INVALID"},
 		{"部分欄位無效", http.MethodPatch, target, `{"pinned":true,"body_html":"<p></p>"}`, "GUILD_INVALID"},
 		{"可見文字過長", http.MethodPatch, target, `{"body_html":"` + strings.Repeat("字", 10001) + `"}`, "GUILD_INVALID"},
