@@ -1002,3 +1002,11 @@
 - **決定**　依 design/08 C99–C102，`PUT /me/preferences` 改以每角色一筆為單位，不允許空 `boss_ids` 或空 `time_slots`；停用角色於 `GET` 與候選總覽隱藏、編輯其他角色時仍保留資料列；`GET /boss-configs` 開放現任成員讀取、`PUT /boss-configs` 限會長與幹部並採整份取代；`GET /match-candidates` 的 `boss_id` 選填並併入 5.4 完成。
 - **驗證**　透過本機 Kiri 啟動一次性 `postgres:16-alpine` 與 `redis:7-alpine` 容器，通過 migration 約束與兩次升降版測試、端到端 HTTP 權限／合併／跨週期／停用角色／離會清理／並發測試，以及 2,500 筆資料的 `EXPLAIN (ANALYZE, BUFFERS)` 查詢計畫驗證（無全表掃描）。另完成 `golangci-lint`、`archcheck`、`check-generated` 與全專案單元測試。本機 Windows 無 cgo 環境，未執行 `-race`。
 - **下一步**　待本分支通過審查與合併至 `develop` 後，進入 5.5 配對演算法與黃金測試資料。
+
+## 2026-12-15 — 5.5 公會配對規格確認
+
+- **分支／PR**　`feat/5.5-guild-match-planner`，尚未開 PR。
+- **完成**　同步公會配對規則、隊伍生成條件及 design/08 C103–C108。每週排程附錄改為引用既有 C15 與 design/04 §5.4。
+- **決定**　公會共用 Discord 綁定要求，預設不要求。既有隊伍只排除已佔席角色，同日限制只計本次配對。職業上限只計指定席位。優先滿團，入選與隊長依志願、等級及角色 ID 決定。每個角色只列一次配對結果。
+- **驗證範圍**　僅同步文件，未變更現行 API 或事件契約。
+- **下一步**　5.5 演算法與黃金測試尚未完成。公會配對設定的儲存與建隊留在 5.6。

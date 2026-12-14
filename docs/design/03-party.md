@@ -242,12 +242,12 @@ covers:
 |---|---|---|
 | `Wire(guild)` | app | 接上公會模組的 `LockMemberRole` |
 | `RevokeGuildManagement(ctx, tx, guildID, accountID)` | guild | 在公會交易內撤銷僅憑職務訂閱的隊伍狀態房間，保留本人在隊的房間 |
-| `CreateGuildParties(ctx, tx, guildID, plans)` | guild | 配對生成；回傳 party ID；不另外驗公會權限（呼叫者已在同交易內驗證）。生成隊伍固定為 `BOSS`／`GUILD`／`SCHEDULED`、無密碼、免審核、`allow_unlinked=false`、`active_until = scheduled_at + 2 小時`；狀態照一般規則重算，滿員即 ACTIVE（已確認 Q16） |
+| `CreateGuildParties(ctx, tx, guildID, plans)` | guild | 配對建隊並回傳 party ID，由呼叫者在同一交易內驗證公會權限。隊伍固定為 `BOSS`／`GUILD`／`SCHEDULED`、無密碼、免審核，`active_until = scheduled_at + 2 小時`。依公會配對設定決定 `allow_unlinked`，預設為 `true`，只有公會要求綁定 Discord 時才為 `false`（C103）。狀態照一般規則重算，滿員即 ACTIVE（已確認 Q16） |
 | `EvictFromGuildParties(ctx, tx, guildID, accountID)` | guild | 離會／被踢：從該公會**所有未關閉**的隊伍移出該帳號所有角色（`leave_reason=GUILD_LEFT`），不論是否滿員、是否已開打（已確認 Q15）；他是隊長時由席位順序最前的其他成員接任（跳過手動佔位），沒有其他成員就關閉（`EMPTY`）；同時以 `GUILD_LEFT` 取消該帳號待審申請、清除密碼檢視授權，其他公會不受影響 |
 | `CloseGuildParties(ctx, tx, guildID)` | guild | 停用公會前用 `GUILD_DISBANDED` 關閉所有未關閉的公會隊伍，撤銷成員與公會管理者訂閱 |
 | `ForceClose(ctx, tx, partyID, adminAccountID)` | moderation | 管理員強制關閉 |
 | `CountActiveParties(ctx, q)` | moderation | 儀表板：RECRUITING＋ACTIVE 數量 |
-| `ListGuildBossAssignments(ctx, q, guildID, cycle)` | guild | 配對時排除已指派的角色 |
+| `ListGuildBossAssignments(ctx, q, guildID, cycle)` | guild | 列出同公會同週期招募中或已滿員的預約 BOSS 隊伍已佔席的角色。配對只排除這些角色，既有隊伍不占用本次配對的帳號同日名額（C104） |
 | `ListAccountGuildSchedule(ctx, q, accountID, guildID, from, to)` | guild | 公會行事曆：該帳號角色已指派的 BOSS 公會隊伍 |
 | `OnGuestExpired(ctx, tx, accountID) (leftParty bool, cancelledApplications int, err error)` | identity | 呼叫端已鎖定訪客帳號。沿用同一交易結束隊伍身分，回傳是否實際離隊及這次取消的待審數（C84、C85） |
 | `ListMergeBlockers(ctx, q, sourceID, targetID)` | identity | 雙方帳號與角色已鎖定，依目前成員資格和待審申請回報會員合併阻擋原因，不包含房間或角色資訊 |
