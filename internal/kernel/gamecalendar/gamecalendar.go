@@ -15,7 +15,6 @@ const (
 	SlotsPerDay  = 48
 	DaysPerWeek  = 7
 	SlotsPerWeek = SlotsPerDay * DaysPerWeek
-	SlotDuration = 30 * time.Minute
 )
 
 // Location 是遊戲時區物件（UTC+8），於程式啟動時載入。
@@ -40,19 +39,6 @@ func (c Cycle) DisplayEnd() time.Time {
 	return c.End.Add(-time.Second).UTC()
 }
 
-// SlotTime 回傳指定時段編號在週期內的開始時間（UTC）；編號超出範圍時回傳 false。
-func (c Cycle) SlotTime(slot int) (time.Time, bool) {
-	if !ValidSlot(slot) {
-		return time.Time{}, false
-	}
-	return c.Start.Add(time.Duration(slot) * SlotDuration).UTC(), true
-}
-
-// Contains 回報時間 t 是否落在 [Start, End) 週期內。
-func (c Cycle) Contains(t time.Time) bool {
-	return !t.Before(c.Start) && t.Before(c.End)
-}
-
 // NextCycle 依遊戲時區計算嚴格「下一個」週一 00:00:00 起算的一週週期（回傳 UTC）。
 func NextCycle(now time.Time) Cycle {
 	local := now.In(Location)
@@ -70,11 +56,6 @@ func NextCycle(now time.Time) Cycle {
 // ValidSlot 回報時段編號是否在合法範圍 0～335 內。
 func ValidSlot(slot int) bool {
 	return slot >= 0 && slot < SlotsPerWeek
-}
-
-// SlotDay 回傳時段編號對應的星期幾偏移（0=週一，6=週日）。
-func SlotDay(slot int) int {
-	return slot / SlotsPerDay
 }
 
 // EncodeBitString 將時段編號清單編碼成 336 字元的 '0'/'1' 位元字串（自動去重並容許任意輸入順序）。
