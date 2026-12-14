@@ -945,3 +945,12 @@
 - **驗證**　使用一次性 PostgreSQL 與 Redis 容器驗證結構約束與兩次升降版、用例交易回滾與並行衝突、HTTP 建立／更新／解散／搜尋／分頁與 `password_hash` 不外洩、WebSocket 房間授權與解散撤銷資格、以及 5,000 筆公會列表 `EXPLAIN` 查詢計畫；執行產生碼比對、`golangci-lint`、`archcheck`、`go build` 與單元測試。
 - **限制**　僅於本機一次性容器與 `CGO_ENABLED=0` 環境驗證（未啟用 `-race`）。整合測試中既有的 `TestPartyPersonal_ApplicationsByAccount` 與 `TestPartyUpdate_TimeAfterAccountLock/清空預約從取得鎖後算起` 在 Windows 本地時區（`+0800 CST`）下呈現與主分支基準相同的時間物件時區比對差異，非本次變更引入。
 - **下一步**　進入 `5.2 公會加入、審核、成員管理、交接與配對支援`。
+
+## 2026-12-14 — 5.2 公會加入、審核、成員管理、會長交接與公會隊伍
+
+- **分支／PR**　`feat/5.2-guild-membership`，從 5.1 的 [PR #101](https://github.com/tian841224/oneshort-backend/pull/101) 合併後的 `develop`（`8a21b5e`）開始。
+- **完成**　新增九條公會會員 API、入會申請與審核通知、職務調整與會長轉讓。公會隊伍支援建立、列表、管理、申請、即時訂閱與隊聊資格。離會或被踢時，在同一交易將該帳號的所有角色移出公會內未關閉的隊伍，取消該帳號的待審入隊申請、撤銷其密碼檢視授權，並交接隊長或關團。公會解散時關閉所有未關閉隊伍。
+- **決定**　[design/08 C88–C92](../design/08-confirmed-decisions.md) 記錄轉讓後原會長降為一般成員、改制後保留入會申請、隱藏隊伍依 ID 管理、關團唯讀、離會隱藏個人紀錄與隊長交接通知。公會歷史摘要須明確指定 `status=CLOSED`，詳情仍限關團時在隊且現為公會成員的帳號於 72 小時內查看。
+- **驗證**　一次性 PostgreSQL 與 Redis、Linux Go 1.27.5。程式與資安複審通過。`go build ./...` 和 `GOFLAGS=-timeout=45m make check` 全數通過（產生碼比對、lint、架構檢查、單元與 `-race` 整合測試）。`internal/app` 耗時 700.187 秒，延長的逾時上限僅套用於本機檢查。已驗證幹部在隊與未入隊時代關隱藏隊伍的通知署名、收件人與關團唯讀限制。涵蓋分身、主機時間差、舊席位及 30 天保留期限。另將爭取最後一個名額、同時轉讓、重新驗證職務、保留原有席位與回滾五個案例打亂順序各跑三次。
+- **查詢計畫**　PostgreSQL 16 的 `EXPLAIN (ANALYZE, BUFFERS)` 使用 20 萬筆會員及 20 萬筆待審申請。公會列表、我的公會、成員與待審申請的首頁和次頁分別使用 `guilds_active_list_idx`、`guild_members_mine_idx`、`guild_members_list_idx`、`guild_join_requests_pending_idx`。四個列表的次頁游標都由索引處理，公會人數統計按帳號主鍵查詢，避免逐筆重掃帳號表。另以公開、公會各 2 萬支隊伍驗證預設列表、關團及條件分頁均使用 `parties_guild_status_idx`，個人隊伍與參與歷史使用 `party_members_character_id_idx`，批次席位使用 `party_members_slot_id_idx`。資料含 4,000 筆未結束的舊關團席位。個人歷史缺少人數快照時，從 `party.member_periods_v` 依參與期間計數，使用 `party_members_party_id_idx` 與 `parties_pk`。以在隊、關團、提前離隊共 21 筆驗證人數皆正確。通用與自訂查詢計畫均未循序掃描隊伍或成員大表，各跑八次捨棄首輪後的執行時間中位數分別為 1.17 與 1.22 毫秒。
+- **限制與下一步**　完成本機驗證，尚未開 PR 或執行遠端 CI。待 5.2 合併至 `develop` 後，進入 5.3 公告與公會聊天。

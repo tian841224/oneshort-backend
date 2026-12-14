@@ -271,6 +271,9 @@ func TestIdentitySchema_DeletingCharacterClearsCurrentCharacter(t *testing.T) {
 func TestCharacterProfilesView_ExposesContractColumns(t *testing.T) {
 	pool := identityDB(t)
 	err := inTx(t, pool, func(tx pgx.Tx, f fixture) error {
+		createdAt := now.Add(time.Minute)
+		mustExec(t, tx, `UPDATE identity.characters SET created_at = $1, updated_at = $2 WHERE id = $3`,
+			createdAt, createdAt.Add(time.Minute), f.guestChar)
 		rows, err := tx.Query(context.Background(),
 			`SELECT * FROM identity.character_profiles_v WHERE id = $1`, f.guestChar)
 		require.NoError(t, err)
@@ -282,7 +285,7 @@ func TestCharacterProfilesView_ExposesContractColumns(t *testing.T) {
 		}
 		require.Equal(t, []string{
 			"id", "account_id", "account_kind", "name", "code",
-			"job_class_id", "level", "is_primary", "deleted_at",
+			"job_class_id", "level", "is_primary", "deleted_at", "created_at",
 		}, cols)
 
 		require.True(t, rows.Next())
@@ -291,6 +294,9 @@ func TestCharacterProfilesView_ExposesContractColumns(t *testing.T) {
 		require.Equal(t, "GUEST", vals[2])
 		require.Equal(t, "訪客", vals[3])
 		require.Nil(t, vals[4])
+		got, ok := vals[9].(time.Time)
+		require.True(t, ok)
+		require.Equal(t, createdAt.UTC(), got.UTC())
 		return nil
 	})
 	require.NoError(t, err)

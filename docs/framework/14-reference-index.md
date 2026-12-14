@@ -100,6 +100,9 @@
 | 富文字白名單清洗與可見字元數（5.1） | `internal/platform/sanitize/sanitize.go`、`sanitize_test.go` | 以 `bluemonday` 清洗公會 HTML 並強制 `rel="nofollow noopener noreferrer"`，去除標籤與 HTML entity 後以 rune 計算可見字數 |
 | 一般密碼雜湊（5.1） | `internal/platform/crypto/password.go`、`password_test.go` | 直接使用 bcrypt（不先經 SHA-256），領域層另檢查 72 位元組上限 |
 | 聚合的 `Rehydrate`、`PullEvents` 與房間授權（5.1） | `internal/guild/domain/guild.go`、`internal/guild/update.go`、`disband.go`、`access.go`、`internal/app/guild_integration_test.go` | 欄位不匯出的聚合經 `Rehydrate` 重建、失敗不改寫狀態、成功後由 `PullEvents` 寫入 outbox 與撤銷事件 |
+| 公會職務與審核（5.2） | `internal/guild/application.go`、`membership.go`、`domain/membership.go`、`db/queries/guild/membership.sql`、`internal/app/guild_membership_review_integration_test.go` | 公會鎖內重驗現任職務與容量，搭配部分唯一索引避免重複待審，轉讓時先降後升 |
+| 公會與隊伍的雙向接線（5.2） | `internal/app/wiring.go`、`internal/guild/access.go`、`internal/party/guild_access.go`、`internal/party/guild.go`、`internal/app/party_guild_lifecycle_integration_test.go` | 使用端定義小介面，在同一交易內依序鎖定公會、成員和隊伍。離會依席位交接，降職保留在隊資格，撤銷事件須在提交後才發布 |
+| 公會與個人列表的資格過濾（5.2） | `db/queries/party/read.sql`、`history.sql`、`internal/party/query.go`、`internal/app/party_guild_read_integration_test.go` | 在分頁與計數前以現任會員資格過濾。公會列表在同一快照批次讀取席位，歷史摘要和唯讀詳情分別授權 |
 
 ## 待補（由指定的 roadmap 項目提供，完成後補進上表）
 

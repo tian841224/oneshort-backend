@@ -116,9 +116,10 @@ type NewInput struct {
 	LeaderMemberID  uuid.UUID
 	LeaderCharacter uuid.UUID
 
-	Kind  Kind
-	Scope Scope
-	Type  Type
+	Kind    Kind
+	Scope   Scope
+	GuildID *uuid.UUID
+	Type    Type
 
 	TargetRaidID     *uuid.UUID
 	TargetMapID      *int32
@@ -163,6 +164,7 @@ type Snapshot struct {
 	ID                uuid.UUID
 	Kind              Kind
 	Scope             Scope
+	GuildID           *uuid.UUID
 	Timing            Timing
 	ScheduledAt       *time.Time
 	Type              Type
@@ -206,6 +208,7 @@ func (p *Party) Snapshot() Snapshot {
 		sl.MaxLevel = clonePtr(sl.MaxLevel)
 		out.Slots[i] = sl
 	}
+	out.GuildID = clonePtr(out.GuildID)
 	out.ScheduledAt = clonePtr(out.ScheduledAt)
 	out.TargetRaidID = clonePtr(out.TargetRaidID)
 	out.TargetMapID = clonePtr(out.TargetMapID)
@@ -235,7 +238,9 @@ func New(in NewInput) (*Party, error) {
 	}
 
 	if !policy.Supported() {
-		v.add("scope", "目前只能建立公開隊伍")
+		v.add("scope", "公會限定隊伍只開放一般隊伍")
+	} else if !policy.ValidGuildID(in.GuildID) {
+		v.add("guild_id", "公會隊伍必須指定公會，公開隊伍不可指定公會")
 	}
 	title := v.description(in)
 	v.schedule(in, policy)
@@ -254,6 +259,7 @@ func New(in NewInput) (*Party, error) {
 		ID:                in.ID,
 		Kind:              in.Kind,
 		Scope:             in.Scope,
+		GuildID:           clonePtr(in.GuildID),
 		Timing:            policy.Timing,
 		ScheduledAt:       clonePtr(in.ScheduledAt),
 		Type:              in.Type,

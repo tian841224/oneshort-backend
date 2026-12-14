@@ -5,6 +5,12 @@ covers:
   - db/queries/guild/
   - db/migrations/20261214041112_guild_core.sql
   - db/migrations/guild_integration_test.go
+  - db/migrations/20261214061821_guild_membership.sql
+  - db/migrations/guild_membership_integration_test.go
+  - internal/app/guild_membership_integration_test.go
+  - internal/app/guild_membership_review_integration_test.go
+  - internal/app/guild_membership_roles_integration_test.go
+  - internal/app/party_guild_membership_integration_test.go
 ---
 
 # 04 — 公會與配對（guild 模組）
@@ -17,7 +23,7 @@ covers:
 
 | 子領域 | 範圍 | 領域檔（`internal/guild/domain/`） | 用例／查詢／HTTP（`internal/guild/`） |
 |---|---|---|---|
-| membership | 公會、成員、職務（LEADER／OFFICER／MEMBER）、入會申請、轉讓會長、解散 | `guild.go`、`policy.go`、`errors.go` | `create.go`、`update.go`、`disband.go`、`query.go`、`access.go`、`events.go`、`http.go`（5.2 起補成員／申請／轉讓檔案） |
+| membership | 公會、成員、職務（LEADER／OFFICER／MEMBER）、入會申請、轉讓會長、解散 | `guild.go`、`membership.go`、`policy.go`、`errors.go` | `create.go`、`update.go`、`disband.go`、`query.go`、`access.go`、`events.go`、`http.go`、`application.go`、`membership.go`、`store.go`、`query_membership.go`、`http_membership.go` |
 | content | 公告（聊天改由 messaging 處理） | 同套件純規則與 policy（5.3） | 5.3 公告用例與查詢 |
 | matching | 角色偏好、每週人工確認、BOSS 設定、配對演算法、配對紀錄（草案／生成） | 5.4–5.6 配對純演算法（`planner.go`）與規則 | 5.4–5.6 偏好、配對與排程檔案 |
 
@@ -25,13 +31,13 @@ covers:
 
 ## 2. 資料表（schema `guild`）
 
-> 5.1 先建立核心表 `guilds`、`guild_members` 並補上 `party.parties.guild_id` 外鍵（`ON DELETE RESTRICT`）與部分索引；其餘資料表隨 5.2／5.3／5.4 各自加入。
+> 已建立公會、成員與入會申請三張表。`party.parties.guild_id` 外鍵使用 `ON DELETE RESTRICT`。公告與配對資料表隨對應功能加入。
 
 | 表 | 主要欄位 | 說明 |
 |---|---|---|
 | `guilds` | `id`, `name`, `description_html`, `icon_url`, `join_mode`（OPEN／PASSWORD／APPROVAL）, `password_hash`, `capacity`, `min_level`, `is_active`, `created_by`, `created_at`, `updated_at` | `name` 1–64 字元（trim 後不可空）；`description_html` 經 `platform/sanitize` 清洗（可見文字 ≤ 2000 字元、HTML ≤ 4000 字元，無可見文字正規化為 NULL）；`icon_url` 限 `https://` 開頭且 ≤ 512 字元（空白正規化為 NULL）；`capacity` NULL（無上限）或 1–500；`min_level` 0–200（只儲存顯示，不強制）；`created_by` → `identity.accounts(id)` `ON DELETE SET NULL`；已移除未使用的 `slug` 欄位 |
-| `guild_members` | `guild_id`, `account_id`, `role`, `joined_at` | `PRIMARY KEY(guild_id, account_id)`；`UNIQUE(guild_id) WHERE role='LEADER'` 保證最多一位會長；「至少一位」由改變職務或移除成員的用例在 commit 前查詢確認（不用 trigger）；一個帳號可加入多個公會 |
-| `guild_join_requests` | `id`, `guild_id`, `account_id`, `status`, `reason`, `created_at`, `decided_by`, `decided_at` | |
+| `guild_members` | `guild_id`, `account_id`, `role`, `joined_at` | `PRIMARY KEY(guild_id, account_id)`；`UNIQUE(guild_id) WHERE role='LEADER'` 保證最多一位會長；「至少一位」由改變職務或移除成員的用例在 commit 前查詢確認（不用 trigger）；一個帳號可加入多個公會。成員以 `(guild_id, joined_at DESC, account_id DESC)` 分頁，個人公會以 `(account_id, joined_at DESC, guild_id DESC)` 分頁 |
+| `guild_join_requests` | `id`, `guild_id`, `account_id`, `status`, `reason`, `created_at`, `decided_by`, `decided_at` | `PENDING`、`ACCEPTED`、`REJECTED`、`CANCELLED`。待審時 `(guild_id, account_id)` 唯一，列表索引為 `(guild_id, created_at DESC, id DESC)`。只有拒絕可附最多 500 字的理由。非待審必填結束時間，不得早於送出時間。審核帳號刪除後 `decided_by` 設為 NULL |
 | `guild_announcements` | `id`, `guild_id`, `title`, `body_html`, `pinned`, `author_account_id`, `created_at`, `updated_at` | 保留規則同附錄（最多 50 筆、置頂優先） |
 | `guild_member_preferences` | `guild_id`, `character_id`, `boss_ids uuid[]`（依偏好順序）, `time_slots bit(336)`, `auto_schedule`, `updated_at` | 每角色一筆 |
 | `guild_weekly_participations` | `guild_id`, `character_id`, `cycle_start` | 每角色每週期的人工確認 |
@@ -41,24 +47,28 @@ covers:
 
 外鍵：`guild_members.account_id` → `identity.accounts`；偏好與確認的 `character_id` → `identity.characters`。偏好在離會後保留，但不在會員時不參與配對；確認隨會員資格刪除。
 
+`guild.active_members_v` 提供 `guild_id, account_id, role`，只含有效公會且存在於 `identity.member_accounts_v` 的正式會員。入會申請的公會、申請帳號外鍵使用 `ON DELETE CASCADE`。公會解散時停用公會並結束待審申請，保留已處理紀錄。
+
 ## 3. 授權與鎖
 
-- 所有需要職務的寫入，**只在交易內授權一次**：鎖 `guilds` 列（`FOR UPDATE`）→ 鎖操作者的 `guild_members` 列（`FOR SHARE`）→ 呼叫 domain policy。
+- 公會寫入先在交易內重驗帳號及 session，再鎖公會列 `FOR UPDATE`。只讀職務時用 `FOR SHARE`，改職務或移除成員時對相關會員依帳號 ID 升序取 `FOR UPDATE`，由 domain policy 以最新職務授權。審核時以公會與申請 ID 同時限定待審列。
 - 日期與週期計算一律使用 `kernel/gamecalendar` 的 `Asia/Taipei` 遊戲時區。
 - 公會列鎖序列化所有會員異動，與 [01 §6 鎖順序](01-system-architecture.md#6-全域鎖順序防死鎖的唯一規則) 一致：guilds → guild_members → parties。
-- 會長離開：由最早加入的幹部接任，否則最早加入的成員；最後一人離開時公會停用。
+- 會長離開時由最早加入的幹部接任，否則由最早加入的成員接任。交接、轉讓、職務調整和會長檢查都以 `identity.member_accounts_v` 的正式會員為準。最後一位正式會員離開時公會停用。
+- 容量檢查、各列表與公會詳情的人數、成員和幹部名單只計正式會員。成員與待審名單在同一唯讀快照確認職務與讀取分頁。成員及我的公會依加入時間、待審依送出時間，皆由新到舊，同時以 ID 降序決定順序。
 
 ## 4. 與隊伍的互動（只透過 party 公開 API）
 
 | 公會事件 | 呼叫 | 同一交易內 |
 |---|---|---|
 | 成員離開／被踢 | `party.EvictFromGuildParties(ctx, tx, guildID, accountID)`：從所有未關閉的公會隊伍移出（已確認 Q15，規則見 [03 §5](03-party.md#5-對其他模組的公開介面internalparty-根套件)） | 是 |
-| 公會解散（會長解散，或 moderation 呼叫 `guild.ForceDisband`） | `party.CloseGuildParties(ctx, tx, guildID)` | 是 |
+| 降職、轉讓或管理者離會 | `party.RevokeGuildManagement(ctx, tx, guildID, accountID)` 收回僅憑職務取得的隊伍狀態訂閱 | 是 |
+| 公會解散或最後一人離會 | 先呼叫 `party.CloseGuildParties(ctx, tx, guildID)`，再停用公會與移除成員 | 是 |
 | 配對草案確認、排程直接生成 | `party.CreateGuildParties(ctx, tx, guildID, plans)` | 是 |
 | 配對時排除已指派的角色 | `party.ListGuildBossAssignments(ctx, q, guildID, cycle)` | 讀取 |
 | 公會行事曆 | `party.ListAccountGuildSchedule(ctx, q, accountID, guildID, from, to)` | 讀取 |
 | 公會隊伍列表 | 不在 guild：前端呼叫 `GET /api/v3/parties?guild_id=` | — |
-| 隊伍授權需要公會職務 | party 呼叫 `guild.LockMemberRole(ctx, tx, guildID, accountID)`（`FOR SHARE`） | 是 |
+| 隊伍寫入與隊聊發言 | `guild.LockMemberRole(ctx, tx, guildID, accountIDs...)` 取得最新公會職務 | 是 |
 
 guild **不得**直接寫 `party` schema。
 
@@ -107,17 +117,18 @@ guild **不得**直接寫 `party` schema。
 ## 8. 即時房間
 
 - `guild:{id}`：有效會員；`guild:{id}:officers`：會長與幹部。
-- 離會、被踢、降職、解散時，outbox 寫入 `subscription.revoked` 控制事件，gateway 移除對應訂閱（見 [05 §2](05-realtime-notification-chat.md#2-websocket-gateway)）。
+- 離會、被踢、降職、轉讓或解散時，將 `subscription.revoked` 寫入 outbox 並於提交後直接發布。只撤銷失去資格的房間。仍在隊的卸任幹部保留隊伍狀態與隊聊訂閱，僅離隊但仍是幹部時保留隊伍狀態訂閱。
 
 ## 9. 對其他模組的公開介面（`internal/guild` 根套件）
 
-5.1 已實作 `Rooms()`（`realtime.RoomAuthorizer`，`guild:` 前綴）；下列跨模組方法於對應項目（5.2／6.3／7.1）用到時建立：
+`Rooms`、`Wire`、`LockMemberRole` 已提供。下表標記其他階段的方法隨各自的呼叫端建立。
 
 | 方法 | 呼叫者 | 說明 |
 |---|---|---|
-| `Rooms()` | app、realtime | 5.1 已建立：`guild:{id}` 與 `guild:{id}:officers` 的訂閱授權 |
+| `Rooms()` | app、realtime | `guild:{id}` 與 `guild:{id}:officers` 的訂閱授權 |
+| `Wire(parties, notifier)` | app | 接上隊伍的離會、撤銷及關團操作與 messaging 通知 |
 | `GetMemberRole(ctx, q, guildID, accountID)` | messaging（5.3） | 回傳職務或「非會員」，不上鎖 |
-| `LockMemberRole(ctx, tx, guildID, accountID)` | party（5.2） | 同上並對該會員列 `FOR SHARE`；公會已停用視為非會員 |
+| `LockMemberRole(ctx, tx, guildID, accountIDs...)` | party | 先對有效公會取 `FOR SHARE`，再依帳號 ID 升序共用鎖定成員，回傳帳號 ID 到職務字串的對照。未加入、訪客與停用公會不列入 |
 | `ForceDisband(ctx, tx, guildID, adminAccountID)` | moderation（6.3） | 管理員強制解散：在 guild 內部完成停用、移除成員、`party.CloseGuildParties`、事件 |
 | `ListForAdmin(ctx, q, filter)` | moderation（6.3） | 管理後台公會列表（含成員數） |
 
@@ -134,7 +145,7 @@ guild **不得**直接寫 `party` schema。
 - 會員資格屬於**帳號**，不是角色；帳號的啟用角色提供顯示名稱與配對候選。
 - 一個帳號可以同時加入多個公會；同一公會不能重複加入。
 - 公會名稱可以重複。
-- 成員顯示名稱：該帳號啟用角色中，依「主要角色 → 等級高 → 建立早」取第一個角色的名稱。
+- 成員及申請人顯示名稱由啟用角色依主要角色優先、等級降序、建立時間升序、角色 ID 升序決定。沒有啟用角色時回傳 `null`。
 
 #### 1.1 公會資料
 
@@ -170,7 +181,7 @@ guild **不得**直接寫 `party` schema。
 
 - 權限一律以**當下**最新的職務判斷；例如被降職的會長不能再解散，正在被轉讓的目標不能被幹部踢。
 - 用 A 公會的身分操作 B 公會的資源（公告、申請、配對等），一律當作找不到。非幹部操作不存在的公告時回「權限不足」，不能藉此探測公告是否存在。
-- 被移出、降職或公會解散後，立刻失去對應的公會、幹部、公會隊伍即時更新權限。
+- 降職或轉讓後立刻失去幹部訂閱及僅依職務取得的隊伍管理權。離會、被踢或解散後，同時失去該公會及其隊伍的檢視與訂閱資格。
 
 ### 3. 建立、加入、離開、解散
 
@@ -178,12 +189,12 @@ guild **不得**直接寫 `party` schema。
 2. 加入方式：
    - `OPEN`：直接加入。
    - `PASSWORD`：密碼正確即加入。
-   - `APPROVAL`：建立加入申請（待審），由會長／幹部審核；拒絕可附理由（最多 500 字）。
-3. 直接加入與審核通過時都檢查人數上限，同時有多人加入也不能超收。
+   - `APPROVAL` 送出待審申請，重送沿用同一筆，不重複通知。會長或幹部可核准或拒絕，拒絕可附原文理由（最多 500 字）。改成公開或密碼加入後，既有待審申請仍可審核。本人直接加入成功或公會解散時才自動取消待審，不另寄審核通知。
+3. 直接加入與審核通過時在公會列鎖內檢查人數上限。滿員回 `409 GUILD_FULL`，申請維持待審。已是成員回 `409 GUILD_ALREADY_MEMBER`。審核結果送申請人，個人通知遵循 `application_status` 偏好。
 4. 離開或被踢：移除會員資格，並從公會隊伍移出（規則見 [隊伍業務規則](03-party.md#附錄隊伍業務規則) §9）。
-5. 會長離開或被移出時自動接任：幹部優先，其次加入最早者。最後一位成員離開後公會解散。
-6. 轉讓會長時重新確認轉讓者仍是會長；兩個同時進行的轉讓只會有一個成功，不能出現兩位會長。
-7. 解散：公會停用、移除所有成員、關閉該公會所有未關閉的公會隊伍，並通知受影響的成員。
+5. 會長自行離開時依幹部優先、加入時間較早、帳號 ID 較小的順序選出接任者。最後一位成員離開則解散公會。
+6. 會長可主動轉讓給另一位現任成員。原會長改為 `MEMBER`，再將目標升為 `LEADER`。轉讓時重新確認操作者仍是會長，同一位會長同時發起的轉讓只能成功一次。
+7. 解散時先用 `GUILD_DISBANDED` 關閉所有未關閉隊伍，取消待審、停用公會並移除成員，在同一交易內登記受影響帳號的通知與撤銷事件。
 8. 「我的公會」列出所有加入的公會。
 
 - 離開後偏好設定可保留作為下次的預設值，但非現任成員不會被配對。
@@ -192,7 +203,8 @@ guild **不得**直接寫 `party` schema。
 ### 4. 公會隊伍
 
 - 公會隊伍的建立、申請、席位、權限規則見 [隊伍業務規則](03-party.md#附錄隊伍業務規則) §9。
-- 公會隊伍列表預設不含已關閉隊伍（可選擇包含歷史），可依類型、狀態篩選；每筆附席位明細、備註、目標名稱、隊長名稱與職業、加入條件。隊長是訪客或角色已不可用時不顯示隊長資訊。
+- `GET /parties?guild_id=…` 限現任成員，不能併用 `mine=true`。預設列出 `RECRUITING` 與 `ACTIVE`，指定 `status=CLOSED` 才列歷史。卡片附席位條件、佔用狀態、備註、目標名稱與可用的隊長資料，不含完整名單。隱藏隊伍不列出，隊長、會長與幹部仍可依 ID 編輯。
+- 關團後一律唯讀。詳情限關團時在隊的現任公會成員於 72 小時內查看。離會、被踢或解散後，個人的隊伍、詳情、申請與參與歷史都不再顯示該公會的紀錄。
 
 ### 5. Boss／時段偏好
 

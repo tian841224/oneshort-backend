@@ -30,12 +30,14 @@ type Departure struct {
 	AccountID         uuid.UUID
 	LeaderID          uuid.UUID
 	LeaderCharacterID uuid.UUID
+	ActorAccountID    uuid.UUID
+	ActorCharacterID  *uuid.UUID
 	Reason            string
 	Revoke            bool
 }
 
 // PlanDeparture 保護隊長角色，只有最後一個角色離開時才撤銷整個帳號的訂閱。
-func (p Policy) PlanDeparture(actor uuid.UUID, roster []DepartureMember, req DepartureRequest) (Departure, error) {
+func (p Policy) PlanDeparture(actor uuid.UUID, guildOfficer bool, roster []DepartureMember, req DepartureRequest) (Departure, error) {
 	var plan Departure
 	if req.KickID != nil {
 		if req.All || req.CharacterID != nil {
@@ -53,7 +55,7 @@ func (p Policy) PlanDeparture(actor uuid.UUID, roster []DepartureMember, req Dep
 	if actor == uuid.Nil || plan.LeaderID == uuid.Nil {
 		return Departure{}, apperr.ErrForbidden
 	}
-	if req.KickID != nil && !p.CanManage(actor == plan.LeaderID, false) {
+	if req.KickID != nil && !p.CanManage(actor == plan.LeaderID, guildOfficer) {
 		return Departure{}, apperr.ErrForbidden
 	}
 	plan.Reason = "LEFT"

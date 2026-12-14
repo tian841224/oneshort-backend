@@ -1,16 +1,17 @@
-// Package guild 管理公會：建立、列表、詳情、設定更新、解散與公會即時房間授權。
+// Package guild 管理公會、入會申請、成員職務與公會即時房間授權。
 //
 // 用途：本檔案定義 guild 模組的依賴、Module 建構函式、跨模組身分介面與共用型別轉換。
-// 領域不變量與授權規則在 domain/；寫入用例按功能分檔（create.go、update.go、disband.go），
-// 唯讀查詢在 query.go，即時授權在 access.go，HTTP 轉接在 http.go。
 package guild
 
 import (
 	"context"
 	"log/slog"
 
+	"github.com/google/uuid"
+
 	"github.com/tian841224/oneshort-backend/internal/guild/domain"
 	"github.com/tian841224/oneshort-backend/internal/guild/sqlcgen"
+	"github.com/tian841224/oneshort-backend/internal/messaging"
 	"github.com/tian841224/oneshort-backend/internal/platform/clock"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/outbox"
@@ -19,6 +20,16 @@ import (
 
 type guildIdentity interface {
 	LockSession(ctx context.Context, tx db.Tx, p principal.Principal) (principal.Principal, error)
+}
+
+type guildParties interface {
+	EvictFromGuildParties(ctx context.Context, tx db.Tx, guildID, accountID uuid.UUID) error
+	RevokeGuildManagement(ctx context.Context, tx db.Tx, guildID, accountID uuid.UUID) error
+	CloseGuildParties(ctx context.Context, tx db.Tx, guildID uuid.UUID) error
+}
+
+type guildNotifier interface {
+	Notify(context.Context, db.Tx, []messaging.Notification) error
 }
 
 // Deps 是建立 guild.Module 所需的依賴。
@@ -39,6 +50,17 @@ type Module struct {
 	logger   *slog.Logger
 	outbox   *outbox.Writer
 	identity guildIdentity
+	parties  guildParties
+	notifier guildNotifier
+}
+
+// Wire 在公會與隊伍模組都建立後接上隊伍管理與個人通知。
+func (m *Module) Wire(parties guildParties, notifier guildNotifier) {
+	if parties == nil || notifier == nil {
+		panic("guild: 隊伍管理與通知不可為 nil")
+	}
+	m.parties = parties
+	m.notifier = notifier
 }
 
 // New 建立 guild.Module；必要依賴缺少時 panic（組裝錯誤，啟動即應失敗）。

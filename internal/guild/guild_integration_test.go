@@ -15,16 +15,20 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tian841224/oneshort-backend/internal/catalog"
 	"github.com/tian841224/oneshort-backend/internal/events"
 	"github.com/tian841224/oneshort-backend/internal/guild"
 	"github.com/tian841224/oneshort-backend/internal/guild/domain"
 	"github.com/tian841224/oneshort-backend/internal/identity"
 	"github.com/tian841224/oneshort-backend/internal/kernel/opt"
+	"github.com/tian841224/oneshort-backend/internal/messaging"
+	"github.com/tian841224/oneshort-backend/internal/party"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/crypto"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/outbox"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
+	"github.com/tian841224/oneshort-backend/internal/platform/ratelimit"
 	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
 	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
@@ -65,6 +69,17 @@ func newGuildEnv(t *testing.T) guildEnv {
 		Outbox:   ob,
 		Identity: idMod,
 	})
+	notifications := messaging.New(messaging.Deps{Pool: pool, Tx: tx, Clock: clk, Outbox: ob, Logger: logger})
+	keys, err := crypto.ParseKeyring("k1:YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=")
+	require.NoError(t, err)
+	parties := party.New(party.Deps{
+		Pool: pool, Tx: tx, Clock: clk, Logger: logger, Outbox: ob,
+		Identity: idMod, Messaging: notifications, PasswordKeys: keys,
+		Catalog: catalog.New(catalog.Deps{Pool: pool, Tx: tx, Logger: logger}),
+		Limiter: ratelimit.New(redisClient, clk, logger, ratelimit.Hooks{}),
+	})
+	parties.Wire(mod)
+	mod.Wire(parties, notifications)
 	return guildEnv{pool: pool, clk: clk, mod: mod}
 }
 

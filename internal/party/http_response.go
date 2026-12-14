@@ -53,6 +53,7 @@ type detailResponse struct {
 	ID                uuid.UUID      `json:"id"`
 	Kind              string         `json:"kind"`
 	Scope             string         `json:"scope"`
+	GuildID           *uuid.UUID     `json:"guild_id,omitempty"`
 	Timing            string         `json:"timing"`
 	ScheduledAt       *time.Time     `json:"scheduled_at"`
 	Type              string         `json:"type"`
@@ -98,7 +99,7 @@ func toDetailResponse(d Detail) detailResponse {
 		slots[i] = toSlotResponse(s)
 	}
 	return detailResponse{
-		ID: d.ID, Kind: string(d.Kind), Scope: string(d.Scope), Timing: string(d.Timing), ScheduledAt: d.ScheduledAt,
+		ID: d.ID, Kind: string(d.Kind), Scope: string(d.Scope), GuildID: d.GuildID, Timing: string(d.Timing), ScheduledAt: d.ScheduledAt,
 		Type:   string(d.Type),
 		Target: targetResponse{RaidTargetID: d.Target.RaidTargetID, MapID: d.Target.MapID, CustomName: d.Target.CustomName, Name: d.Target.Name},
 		Title:  d.Title, Note: d.Note, Channel: d.Channel, RequiresPassword: d.RequiresPassword, Password: d.Password,
@@ -121,11 +122,13 @@ type summaryResponse struct {
 	ID               uuid.UUID       `json:"id"`
 	Kind             string          `json:"kind"`
 	Scope            string          `json:"scope"`
+	GuildID          *uuid.UUID      `json:"guild_id,omitempty"`
 	Timing           string          `json:"timing"`
 	ScheduledAt      *time.Time      `json:"scheduled_at"`
 	Type             string          `json:"type"`
 	TargetName       string          `json:"target_name"`
 	Title            string          `json:"title"`
+	Note             *string         `json:"note,omitempty"`
 	Channel          *string         `json:"channel"`
 	RequiresPassword bool            `json:"requires_password"`
 	RequiresApproval bool            `json:"requires_approval"`
@@ -137,15 +140,16 @@ type summaryResponse struct {
 	MemberCount      int             `json:"member_count"`
 	SlotCount        int             `json:"slot_count"`
 	Leader           *leaderResponse `json:"leader"`
+	Slots            []SlotSummary   `json:"slots,omitempty"`
 }
 
 func toSummaryResponse(s Summary) summaryResponse {
 	r := summaryResponse{
-		ID: s.ID, Kind: string(s.Kind), Scope: string(s.Scope), Timing: string(s.Timing), ScheduledAt: s.ScheduledAt,
-		Type: string(s.Type), TargetName: s.TargetName, Title: s.Title, Channel: s.Channel,
+		ID: s.ID, Kind: string(s.Kind), Scope: string(s.Scope), GuildID: s.GuildID, Timing: string(s.Timing), ScheduledAt: s.ScheduledAt,
+		Type: string(s.Type), TargetName: s.TargetName, Title: s.Title, Note: s.Note, Channel: s.Channel,
 		RequiresPassword: s.RequiresPassword, RequiresApproval: s.RequiresApproval, AllowUnlinked: s.AllowUnlinked,
 		Status: string(s.Status), ActiveUntil: s.ActiveUntil, Revision: s.Revision, CreatedAt: s.CreatedAt,
-		MemberCount: s.MemberCount, SlotCount: s.SlotCount,
+		MemberCount: s.MemberCount, SlotCount: s.SlotCount, Slots: s.Slots,
 	}
 	if s.Leader != nil {
 		r.Leader = &leaderResponse{ID: s.Leader.ID, Name: s.Leader.Name, JobClassID: s.Leader.JobClassID, Level: s.Leader.Level}

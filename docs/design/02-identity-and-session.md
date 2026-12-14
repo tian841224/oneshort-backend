@@ -3,6 +3,7 @@ description: 身分、session、登入、角色與訪客生命週期的設計與
 covers:
   - internal/identity/
   - db/queries/identity/
+  - db/migrations/20261214061821_guild_membership.sql
 ---
 
 # 02 — 身分與 Session（identity 模組）
@@ -32,7 +33,7 @@ covers:
 
 （`auth_throttles` 已於 2026-12-06 移除；PIN 錯誤節流改存 Redis，見 [ADR-DRAFT-15](../adr/ADR-DRAFT-15-redis-pin-throttling.md)。）
 
-公開 view：`identity.character_profiles_v`（見 [01 §5](01-system-architecture.md#5-公開的唯讀-view跨模組讀取契約)）。
+`identity.character_profiles_v` 提供最新角色資料與 `created_at`，供公會以建立時間決定同級角色的顯示順序。`identity.member_accounts_v` 僅列正式會員的 `id`，讓沒有角色的會員也能使用公會功能。欄位見 [01 §5](01-system-architecture.md#5-公開的唯讀-view跨模組讀取契約)。
 
 時間欄位不設資料庫預設值，一律由程式以注入的 clock 寫入。索引只建外鍵連帶刪除與已知查詢需要的（`characters.account_id`、`sessions.account_id`、`bans(provider, subject)`、`accounts.merged_into`、以及清理排程用的部分與到期索引：`accounts_active_guests_idx`、`accounts_expired_guests_idx`、`sessions_expires_at_idx`、`sessions_revoked_at_idx`、`merge_intents_expires_at_idx`），其他索引在寫對應查詢時再加。
 

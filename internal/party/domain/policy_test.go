@@ -47,7 +47,9 @@ func TestPolicy_Supported(t *testing.T) {
 		{"公開即時", domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}, true},
 		{"公開預約", domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopePublic, Timing: domain.TimingScheduled}, true},
 		{"快速", domain.Policy{Kind: domain.KindQuick, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}, true},
-		{"公會隊伍不開放", domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopeGuild, Timing: domain.TimingScheduled}, false},
+		{"公會預約", domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopeGuild, Timing: domain.TimingScheduled}, true},
+		{"公會即時", domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopeGuild, Timing: domain.TimingImmediate}, true},
+		{"公會禁止快速隊伍", domain.Policy{Kind: domain.KindQuick, Scope: domain.ScopeGuild, Timing: domain.TimingImmediate}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) { require.Equal(t, tc.want, tc.policy.Supported()) })
 	}
@@ -72,7 +74,7 @@ func TestPolicy_CanChat(t *testing.T) {
 				policy := domain.Policy{Kind: kind, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}
 				require.Equal(t, tc.want, policy.CanChat(tc.status, tc.member))
 				policy.Scope = domain.ScopeGuild
-				require.False(t, policy.CanChat(tc.status, tc.member))
+				require.Equal(t, kind == domain.KindStandard && tc.want, policy.CanChat(tc.status, tc.member))
 			}
 		})
 	}
@@ -129,8 +131,9 @@ func TestPolicy_CanConfirmLiveness(t *testing.T) {
 		{"快速隊員", quick, true, false, false},
 		{"快速隊伍看房者", quick, false, false, false},
 		{"房主已無成員資格", quick, false, true, false},
-		{"不支援的公會隊長", guild, true, true, false},
-		{"不支援的公會隊員", guild, true, false, false},
+		{"公會隊長", guild, true, true, true},
+		{"公會隊員", guild, true, false, true},
+		{"公會未在隊", guild, false, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			require.Equal(t, tc.want, tc.policy.CanConfirmLiveness(tc.member, tc.leader))

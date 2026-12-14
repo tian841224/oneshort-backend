@@ -81,7 +81,8 @@ func (m *Module) admit(ctx context.Context, p principal.Principal, in ApplyInput
 	if !p.HasSession() {
 		return Application{}, apperr.ErrSessionRequired
 	}
-	pre, err := sqlcgen.New(m.pool).GetPartyForApply(ctx, in.PartyID)
+	q := sqlcgen.New(m.pool)
+	pre, err := q.GetPartyForApply(ctx, in.PartyID)
 	if db.IsNoRows(err) {
 		return Application{}, ErrNotFound
 	}
@@ -92,12 +93,15 @@ func (m *Module) admit(ctx context.Context, p principal.Principal, in ApplyInput
 	if !policy.Supported() || !joinable(pre.Status) {
 		return Application{}, ErrNotFound
 	}
+	if _, err := partyGuildOfficer(ctx, q, policy, pre.GuildID, p.AccountID); err != nil {
+		return Application{}, err
+	}
 	requiresApplication := policy.ApplicationAllowed(pre.RequiresApproval)
 	if direct == requiresApplication {
 		return Application{}, ErrJoinMethodInvalid
 	}
 	autoAccept := !pre.RequiresApproval
-	affected, err := affectedParties(ctx, sqlcgen.New(m.pool), in.PartyID, []uuid.UUID{p.AccountID}, autoAccept && policy.Exclusive())
+	affected, err := affectedParties(ctx, q, in.PartyID, []uuid.UUID{p.AccountID}, autoAccept && policy.Exclusive())
 	if err != nil {
 		return Application{}, err
 	}
@@ -128,7 +132,7 @@ func (m *Module) admit(ctx context.Context, p principal.Principal, in ApplyInput
 		if err != nil {
 			return err
 		}
-		locked, err := lockPartySet(ctx, q, affected, in.PartyID)
+		locked, err := m.lockPartySet(ctx, tx, affected, in.PartyID, fresh.AccountID)
 		if err != nil {
 			return err
 		}
@@ -136,7 +140,7 @@ func (m *Module) admit(ctx context.Context, p principal.Principal, in ApplyInput
 			return ErrNotFound
 		}
 		if locked.RequiresPassword != pre.RequiresPassword || locked.RequiresApproval != pre.RequiresApproval || locked.AllowUnlinked != pre.AllowUnlinked ||
-			string(locked.Timing) != pre.Timing {
+			locked.Policy != policy {
 			return ErrConcurrentChange
 		}
 		isMember, err := q.IsCharacterMember(ctx, sqlcgen.IsCharacterMemberParams{PartyID: in.PartyID, CharacterID: &in.CharacterID})
@@ -309,7 +313,7 @@ type ReviewInput struct {
 	Action        domain.ReviewAction
 }
 
-// ReviewApplication 由隊長接受或拒絕待審申請。接受時申請角色必須仍可用，且受影響的隊伍集合在上鎖後沒有變大。
+// ReviewApplication 由管理者接受或拒絕待審申請。接受時申請角色必須仍可用，且受影響的隊伍集合在上鎖後沒有變大。
 func (m *Module) ReviewApplication(ctx context.Context, p principal.Principal, in ReviewInput) (Application, error) {
 	if !p.HasSession() {
 		return Application{}, apperr.ErrSessionRequired
@@ -322,18 +326,9 @@ func (m *Module) ReviewApplication(ctx context.Context, p principal.Principal, i
 	if err != nil {
 		return Application{}, fmt.Errorf("party.ReviewApplication: 查詢申請失敗: %w", err)
 	}
-	pre, err := q.GetPartyForApply(ctx, in.PartyID)
+	policy, err := precheckManagement(ctx, q, in.PartyID, p, manageApplications)
 	if err != nil {
-		return Application{}, fmt.Errorf("party.ReviewApplication: 查詢隊伍失敗: %w", err)
-	}
-	policy := policyOf(pre.Kind, pre.Scope, pre.Timing)
-	// 鎖定前先用無鎖查詢擋下非管理者，避免任何登入者拿申請 ID 就能讓別人的隊伍被鎖住；交易內會在鎖定後重驗。
-	leaderNow, err := q.IsPartyLeaderAccount(ctx, sqlcgen.IsPartyLeaderAccountParams{PartyID: in.PartyID, AccountID: p.AccountID})
-	if err != nil {
-		return Application{}, fmt.Errorf("party.ReviewApplication: 查詢隊長失敗: %w", err)
-	}
-	if !policy.CanManage(leaderNow, false) {
-		return Application{}, apperr.ErrForbidden
+		return Application{}, err
 	}
 	accept := in.Action == domain.ReviewAccept
 	affected, err := affectedParties(ctx, q, in.PartyID, []uuid.UUID{app.AccountID}, accept && policy.Exclusive())
@@ -362,19 +357,15 @@ func (m *Module) ReviewApplication(ctx context.Context, p principal.Principal, i
 		if err != nil {
 			return err
 		}
-		locked, err := lockPartySet(ctx, q, affected, in.PartyID)
+		locked, err := m.lockPartySet(ctx, tx, affected, in.PartyID, fresh.AccountID, related...)
 		if err != nil {
 			return err
 		}
-		if string(locked.Timing) != pre.Timing {
+		if _, err := locked.authorizeManagement(ctx, q, fresh.AccountID, manageApplications); err != nil {
+			return err
+		}
+		if locked.Policy != policy {
 			return ErrConcurrentChange
-		}
-		isLeader, err := q.IsPartyLeaderAccount(ctx, sqlcgen.IsPartyLeaderAccountParams{PartyID: in.PartyID, AccountID: fresh.AccountID})
-		if err != nil {
-			return fmt.Errorf("party.ReviewApplication: 查詢隊長失敗: %w", err)
-		}
-		if !policy.CanManage(isLeader, false) {
-			return apperr.ErrForbidden
 		}
 		cur, err := q.GetApplication(ctx, sqlcgen.GetApplicationParams{PartyID: in.PartyID, ID: in.ApplicationID})
 		if db.IsNoRows(err) {
@@ -402,9 +393,6 @@ func (m *Module) ReviewApplication(ctx context.Context, p principal.Principal, i
 		if !accept {
 			out.Status = applicationRejected
 			return m.rejectApplication(ctx, tx, q, cur, decidedBy, now)
-		}
-		if locked.Status == string(domain.StatusClosed) {
-			return ErrNotFound
 		}
 		if err := checkKickLimit(ctx, q, in.PartyID, cur.AccountID); err != nil {
 			return err
@@ -477,12 +465,15 @@ func (m *Module) CancelApplication(ctx context.Context, p principal.Principal, i
 		if _, err := m.identity.LockCharacterShared(ctx, tx, pre.CharacterID); err != nil {
 			return err
 		}
-		party, err := lockPartySet(ctx, q, []uuid.UUID{in.PartyID}, in.PartyID)
+		party, err := m.lockPartySet(ctx, tx, []uuid.UUID{in.PartyID}, in.PartyID, fresh.AccountID)
 		if err != nil {
 			if errors.Is(err, ErrNotFound) {
 				return ErrApplicationNotFound
 			}
 			return err
+		}
+		if party.Status == string(domain.StatusClosed) {
+			return ErrApplicationNotFound
 		}
 		app, err := q.GetApplication(ctx, sqlcgen.GetApplicationParams{PartyID: in.PartyID, ID: in.ApplicationID})
 		if db.IsNoRows(err) || (err == nil && app.AccountID != fresh.AccountID) {
@@ -621,11 +612,13 @@ func (m *Module) acceptApplication(ctx context.Context, tx db.Tx, r acceptReques
 		evs = append(evs, realtime.ToRoom(realtime.PartyRoom(r.party.ID), events.TypePartyStatusChanged,
 			events.PartyStatusChanged{PartyID: r.party.ID, Status: string(newStatus), Revision: revision}))
 	}
-	if r.policy.InPublicList() && newStatus != domain.StatusHidden {
-		evs = append(evs, realtime.ToRoom(realtime.RoomPartiesPublic, events.TypePartiesChanged,
-			events.PartiesChanged{PartyID: r.party.ID, Revision: revision}))
+	if err := m.outbox.Enqueue(ctx, tx, evs...); err != nil {
+		return err
 	}
-	return m.outbox.Enqueue(ctx, tx, evs...)
+	if newStatus == domain.StatusHidden {
+		return nil
+	}
+	return publishListChanged(ctx, tx, m.outbox, r.policy, r.party.ID, revision, r.party.GuildID)
 }
 
 // notifyLeaderOfJoin 通知隊長有人加入；隊長自己審核時不通知自己。
@@ -691,19 +684,24 @@ func autoCancelledNote(accountID, partyID, appID uuid.UUID, reason string) messa
 type lockedParty struct {
 	Policy             domain.Policy
 	ID                 uuid.UUID
+	GuildID            *uuid.UUID
+	GuildOfficer       bool
 	Revision           int64
 	Status             string
 	HiddenReason       *string
-	Timing             domain.Timing
 	RequiresPassword   bool
 	RequiresApproval   bool
 	AllowUnlinked      bool
 	PasswordCiphertext []byte
 }
 
-// lockPartySet 以單一語句依 id 升序鎖住隊伍集合，回傳主隊伍；主隊伍不存在或不支援時回 PARTY_NOT_FOUND。
-func lockPartySet(ctx context.Context, q *sqlcgen.Queries, ids []uuid.UUID, main uuid.UUID) (lockedParty, error) {
-	rows, err := q.LockParties(ctx, ids)
+// lockPartySet 先鎖定公會職務，再依 ID 升序鎖住隊伍集合，並重驗主隊伍的公會歸屬。
+func (m *Module) lockPartySet(ctx context.Context, tx db.Tx, ids []uuid.UUID, main, actorID uuid.UUID, others ...uuid.UUID) (lockedParty, error) {
+	guildID, officer, err := m.lockPartyGuild(ctx, tx, main, actorID, others...)
+	if err != nil {
+		return lockedParty{}, err
+	}
+	rows, err := sqlcgen.New(tx).LockParties(ctx, ids)
 	if err != nil {
 		return lockedParty{}, fmt.Errorf("party: 鎖定隊伍失敗: %w", err)
 	}
@@ -711,11 +709,12 @@ func lockPartySet(ctx context.Context, q *sqlcgen.Queries, ids []uuid.UUID, main
 		if r.ID != main {
 			continue
 		}
-		if !policyOf(r.Kind, r.Scope, r.Timing).Supported() {
+		policy := policyOf(r.Kind, r.Scope, r.Timing)
+		if !policy.CanView(r.GuildID, guildID != nil) || (guildID != nil && (r.GuildID == nil || *r.GuildID != *guildID)) {
 			return lockedParty{}, ErrNotFound
 		}
 		return lockedParty{
-			Policy: policyOf(r.Kind, r.Scope, r.Timing), ID: r.ID, Revision: r.Revision, Status: r.Status, HiddenReason: r.HiddenReason, Timing: domain.Timing(r.Timing),
+			Policy: policy, ID: r.ID, GuildID: r.GuildID, GuildOfficer: officer, Revision: r.Revision, Status: r.Status, HiddenReason: r.HiddenReason,
 			RequiresPassword: r.RequiresPassword, RequiresApproval: r.RequiresApproval, AllowUnlinked: r.AllowUnlinked, PasswordCiphertext: r.PasswordCiphertext,
 		}, nil
 	}

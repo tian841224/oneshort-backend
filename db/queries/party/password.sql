@@ -1,12 +1,5 @@
 -- 用途：隊伍密碼驗證與檢視授權的查詢。授權是密碼驗證成功後的短效檢視權，不代表成員資格。
 
--- name: LockPartyPassword :one
--- 鎖住隊伍列並讀出密碼密文，避免驗證到一半密碼被改掉。
-SELECT id, kind, scope, timing, status, requires_password, password_ciphertext
-FROM party.parties
-WHERE id = sqlc.arg(id)
-FOR UPDATE;
-
 -- name: UpsertPasswordGrant :exec
 INSERT INTO party.party_password_grants (party_id, account_id, granted_at, expires_at)
 VALUES (sqlc.arg(party_id), sqlc.arg(account_id), sqlc.arg(granted_at), sqlc.arg(expires_at))

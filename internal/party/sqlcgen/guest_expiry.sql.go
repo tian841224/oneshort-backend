@@ -90,6 +90,62 @@ func (q *Queries) DeleteGuestVisits(ctx context.Context, arg DeleteGuestVisitsPa
 	return items, nil
 }
 
+const listDepartureRosters = `-- name: ListDepartureRosters :many
+SELECT m.party_id, m.id, m.role, m.character_id, c.account_id
+FROM party.party_members AS m
+JOIN party.party_slots AS s ON s.party_id = m.party_id AND s.id = m.slot_id
+LEFT JOIN identity.character_profiles_v AS c ON c.id = m.character_id
+WHERE m.party_id = ANY($1::uuid[]) AND m.left_at IS NULL
+  AND EXISTS (
+      SELECT 1 FROM party.party_members AS departing
+      JOIN identity.character_profiles_v AS owner ON owner.id = departing.character_id
+      WHERE departing.party_id = m.party_id AND departing.left_at IS NULL
+        AND owner.account_id = $2 AND owner.account_kind = $3
+  )
+ORDER BY m.party_id, s.slot_order
+`
+
+type ListDepartureRostersParams struct {
+	PartyIds    []uuid.UUID
+	AccountID   uuid.UUID
+	AccountKind string
+}
+
+type ListDepartureRostersRow struct {
+	PartyID     uuid.UUID
+	ID          uuid.UUID
+	Role        string
+	CharacterID *uuid.UUID
+	AccountID   *uuid.UUID
+}
+
+// 等待隊伍鎖時原成員可能已被移出，只取仍在隊的最新名單。
+func (q *Queries) ListDepartureRosters(ctx context.Context, arg ListDepartureRostersParams) ([]ListDepartureRostersRow, error) {
+	rows, err := q.db.Query(ctx, listDepartureRosters, arg.PartyIds, arg.AccountID, arg.AccountKind)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDepartureRostersRow{}
+	for rows.Next() {
+		var i ListDepartureRostersRow
+		if err := rows.Scan(
+			&i.PartyID,
+			&i.ID,
+			&i.Role,
+			&i.CharacterID,
+			&i.AccountID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listGuestParties = `-- name: ListGuestParties :many
 
 SELECT DISTINCT party_id
@@ -119,75 +175,20 @@ func (q *Queries) ListGuestParties(ctx context.Context, accountID uuid.UUID) ([]
 	return items, nil
 }
 
-const listGuestRosters = `-- name: ListGuestRosters :many
-SELECT m.party_id, m.id, m.role, m.character_id, c.account_id
-FROM party.party_members AS m
-JOIN party.party_slots AS s ON s.party_id = m.party_id AND s.id = m.slot_id
-LEFT JOIN identity.character_profiles_v AS c ON c.id = m.character_id
-WHERE m.party_id = ANY($1::uuid[]) AND m.left_at IS NULL
-  AND EXISTS (
-      SELECT 1 FROM party.party_members AS guest
-      JOIN identity.character_profiles_v AS owner ON owner.id = guest.character_id
-      WHERE guest.party_id = m.party_id AND guest.left_at IS NULL
-        AND owner.account_id = $2 AND owner.account_kind = 'GUEST'
-  )
-ORDER BY m.party_id, s.slot_order
-`
-
-type ListGuestRostersParams struct {
-	PartyIds  []uuid.UUID
-	AccountID uuid.UUID
-}
-
-type ListGuestRostersRow struct {
-	PartyID     uuid.UUID
-	ID          uuid.UUID
-	Role        string
-	CharacterID *uuid.UUID
-	AccountID   *uuid.UUID
-}
-
-// 等待隊伍鎖時訪客可能已被移出，只取仍在隊的最新名單。
-func (q *Queries) ListGuestRosters(ctx context.Context, arg ListGuestRostersParams) ([]ListGuestRostersRow, error) {
-	rows, err := q.db.Query(ctx, listGuestRosters, arg.PartyIds, arg.AccountID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListGuestRostersRow{}
-	for rows.Next() {
-		var i ListGuestRostersRow
-		if err := rows.Scan(
-			&i.PartyID,
-			&i.ID,
-			&i.Role,
-			&i.CharacterID,
-			&i.AccountID,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const promoteGuestSuccessor = `-- name: PromoteGuestSuccessor :execrows
+const promotePartySuccessor = `-- name: PromotePartySuccessor :execrows
 UPDATE party.party_members
 SET role = 'LEADER'
 WHERE party_id = $1 AND id = $2
   AND left_at IS NULL AND role = 'MEMBER' AND character_id IS NOT NULL
 `
 
-type PromoteGuestSuccessorParams struct {
+type PromotePartySuccessorParams struct {
 	PartyID  uuid.UUID
 	MemberID uuid.UUID
 }
 
-func (q *Queries) PromoteGuestSuccessor(ctx context.Context, arg PromoteGuestSuccessorParams) (int64, error) {
-	result, err := q.db.Exec(ctx, promoteGuestSuccessor, arg.PartyID, arg.MemberID)
+func (q *Queries) PromotePartySuccessor(ctx context.Context, arg PromotePartySuccessorParams) (int64, error) {
+	result, err := q.db.Exec(ctx, promotePartySuccessor, arg.PartyID, arg.MemberID)
 	if err != nil {
 		return 0, err
 	}

@@ -148,6 +148,68 @@ func TestPartyHistory_LastDepartureWithClockSkew(t *testing.T) {
 	require.Equal(t, active, s.partyHistory(t, player, ""))
 }
 
+func TestPartyHistory_ClosedRosterWithoutSnapshot(t *testing.T) {
+	s := newIdentityServer(t)
+	leader := s.member(t, "HISLDR", 80)
+	player := s.member(t, "HISMAIN", 60)
+	alt := s.leaveAlt(t, player, "HISALT")
+	other := s.member(t, "HISOTHER", 60)
+	path := s.membershipGuild(t, leader, `{"name":"關團紀錄","join_mode":"OPEN"}`)
+	s.joinGuildAs(t, player, path, "{}", "JOINED")
+	s.joinGuildAs(t, other, path, "{}", "JOINED")
+	room := s.guildParty(t, path, leader, `"slots":[{},{},{},{},{}]`)
+	for _, actor := range []partyActor{player, alt, other} {
+		s.apply(t, actor, room.ID, "", http.StatusCreated)
+	}
+	slot := fmt.Sprintf("/parties/%s/slots/%s", room.ID, room.Slots[4].ID)
+	s.editSlot(t, leader, http.MethodPatch, slot, `{"placeholder_label":"預留"}`, http.StatusOK)
+	s.clk.Advance(time.Minute)
+	s.removePartyMember(t, room.ID, player, "me?character_id="+alt.characterID.String(), http.StatusNoContent)
+	s.clk.Advance(time.Minute)
+	s.removePartyMember(t, room.ID, other, "me?all=true", http.StatusNoContent)
+	// 另一台主機的時鐘稍慢。關團前已離隊的人，離隊時間反而晚於關團時間。
+	s.clk.Advance(-time.Millisecond)
+	s.disbandParty(t, leader, room.ID, http.StatusNoContent)
+	// 還原未記錄關團時間與人數的舊席位，保留較早離隊的快照與手動佔位。
+	tag, err := s.pool.Exec(t.Context(), `UPDATE party.party_members
+		SET left_at=NULL, leave_reason=NULL, left_revision=NULL, member_count_at_leave=NULL
+		WHERE party_id=$1 AND character_id IS NOT NULL AND leave_reason='PARTY_CLOSED'`, room.ID)
+	require.NoError(t, err)
+	require.EqualValues(t, 2, tag.RowsAffected())
+	check := func(t *testing.T, actor partyActor, count int) {
+		t.Helper()
+		history := s.partyHistory(t, actor, "")
+		require.Equal(t, 1, history.Total)
+		require.Len(t, history.Items, 1)
+		require.Equal(t, room.ID, history.Items[0].PartyID)
+		require.Equal(t, count, history.Items[0].MemberCount)
+	}
+	t.Run("舊席位不沿用分身先離隊的快照", func(t *testing.T) { check(t, player, 3) })
+	t.Run("關團名單排除已離隊者", func(t *testing.T) { check(t, leader, 3) })
+	t.Run("已離隊者沿用本人快照", func(t *testing.T) { check(t, other, 4) })
+	t.Run("缺少離隊快照時只算當時已加入的有效席位", func(t *testing.T) {
+		tag, err := s.pool.Exec(t.Context(), `UPDATE party.party_members
+			SET left_revision=NULL, member_count_at_leave=NULL WHERE party_id=$1 AND character_id=$2`,
+			room.ID, other.characterID)
+		require.NoError(t, err)
+		require.EqualValues(t, 1, tag.RowsAffected())
+		check(t, other, 4)
+		// 這筆未結束的舊席位晚於關團才加入，時間卻早於上一台主機記錄的離隊時間。
+		_, err = s.pool.Exec(t.Context(), `INSERT INTO party.party_members
+			(id, party_id, slot_id, role, exclusive, placeholder_label, joined_at)
+			VALUES (gen_random_uuid(), $1, $2, 'MEMBER', false, '關團後', $3)`,
+			room.ID, room.Slots[2].ID, s.clk.Now().Add(time.Microsecond))
+		require.NoError(t, err)
+		check(t, other, 4)
+	})
+	s.clk.Advance(15 * 24 * time.Hour)
+	require.Equal(t, 1, s.partyHistory(t, player, "").Total)
+	s.clk.Advance(15*24*time.Hour - time.Microsecond)
+	t.Run("保留期間從關團時起算", func(t *testing.T) { check(t, player, 3) })
+	s.clk.Advance(time.Microsecond)
+	require.Zero(t, s.partyHistory(t, player, "").Total)
+}
+
 func TestPartyHistory_ReplacementCountsWholeRoster(t *testing.T) {
 	s := newIdentityServer(t)
 	leader := s.member(t, "HISHEAD", 80)
@@ -233,6 +295,9 @@ func TestPartyHistory_InactiveCharacterAndRetention(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, before, s.partyHistory(t, player, ""))
 	s.apply(t, s.member(t, "HISNEW", 60), room.ID, "", 201)
+	require.Equal(t, before, s.partyHistory(t, player, ""))
+	// 後加入的角色留到關團，仍不計入先前的離隊人數。
+	s.disbandParty(t, leader, room.ID, http.StatusNoContent)
 	require.Equal(t, before, s.partyHistory(t, player, ""))
 	s.clk.Advance(time.Microsecond)
 	require.Equal(t, partyHistoryPage{Items: []partyHistoryItem{}}, s.partyHistory(t, player, ""))

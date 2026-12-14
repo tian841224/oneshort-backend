@@ -141,27 +141,25 @@ func (m *Module) lockSlotChange(ctx context.Context, tx db.Tx, q *sqlcgen.Querie
 	}
 	affected := []uuid.UUID{in.partyID}
 	if place {
-		if err := precheckManagement(ctx, q, in.partyID, fresh.AccountID); err != nil {
-			return lockedParty{}, nil, fresh, err
-		}
-		pre, err := q.GetPartyForApply(ctx, in.partyID)
-		if db.IsNoRows(err) {
-			return lockedParty{}, nil, fresh, ErrNotFound
-		}
+		policy, err := precheckManagement(ctx, q, in.partyID, fresh, manageParty)
 		if err != nil {
 			return lockedParty{}, nil, fresh, err
 		}
-		affected, err = affectedParties(ctx, q, in.partyID, []uuid.UUID{fresh.AccountID}, policyOf(pre.Kind, pre.Scope, pre.Timing).Exclusive())
+		affected, err = affectedParties(ctx, q, in.partyID, []uuid.UUID{fresh.AccountID}, policy.Exclusive())
 		if err != nil {
 			return lockedParty{}, nil, fresh, err
 		}
 	}
-	locked, err := lockPartySet(ctx, q, affected, in.partyID)
+	locked, err := m.lockPartySet(ctx, tx, affected, in.partyID, fresh.AccountID)
 	if err != nil {
 		return lockedParty{}, nil, fresh, err
 	}
-	if err := locked.authorizeManagement(ctx, q, fresh.AccountID); err != nil {
+	leader, err := locked.authorizeManagement(ctx, q, fresh.AccountID, manageParty)
+	if err != nil {
 		return lockedParty{}, nil, fresh, err
+	}
+	if place && !locked.Policy.CanPlaceCharacter(leader) {
+		return lockedParty{}, nil, fresh, apperr.ErrForbidden
 	}
 	if place && locked.Policy.Exclusive() {
 		if err := ensureAffectedUnchanged(ctx, q, affected, in.partyID, fresh.AccountID); err != nil {

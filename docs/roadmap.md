@@ -1,6 +1,6 @@
 # Roadmap — 開發順序
 
-**目前狀態（2026-12-14）**　Phase 0 除 0.9 Demo 的剩餘驗證外都已完成。Phase 1 至 Phase 3 及 Phase 5.1（`platform/sanitize`、`guild` 核心表與公會建立／列表／詳情／更新／解散／即時房間授權）已完成。攻略（guide）已移至最後的「後續規劃」，不列入目前開發計畫。下一步是 5.2 公會加入、入會申請、成員職務管理、轉讓與 `scope=GUILD` 隊伍。
+**目前狀態（2026-12-14）**　Phase 0 除 0.9 Demo 的剩餘驗證外都已完成。Phase 1 至 Phase 3、5.1 公會核心與 5.2 公會成員及隊伍已完成實作。攻略（guide）已移至最後的「後續規劃」，不列入目前開發計畫。5.2 合併至 `develop` 後，再進入 5.3 公告與公會聊天。
 
 ## 使用規則
 
@@ -132,7 +132,7 @@
 **先讀**：[design/04](design/04-guild.md)（含附錄的業務規則）。
 
 - [x] 5.1 建立 `platform/sanitize`（bluemonday，公會 HTML 白名單）、guild schema、建立、列表、詳情、更新、解散；補上 `party.parties.guild_id → guild.guilds(id)` 外鍵 migration
-- [ ] 5.2 加入、入會申請、成員、職務、轉讓；補齊 `party` 的 `scope=GUILD`（建立、授權呼叫 `guild.LockMemberRole`、`GET /parties?guild_id=` 列表模式）；離會時從所有未關閉的公會隊伍移出（design/03 §5）
+- [x] 5.2 加入、入會申請、成員、職務、轉讓；補齊 `party` 的 `scope=GUILD`（建立、授權呼叫 `guild.LockMemberRole`、`GET /parties?guild_id=` 列表模式）；離會時從所有未關閉的公會隊伍移出（design/03 §5）
 - [ ] 5.3 公告、公會聊天（`body_html`）
 - [ ] 5.4 `kernel/gamecalendar`（補齊週期與 336 時段；`Location` 已於 1.8 建立）；偏好、每週確認、BOSS 設定
 - [ ] 5.5 配對演算法：建立黃金測試資料，新實作輸出固定且符合本專案規則

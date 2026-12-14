@@ -3,12 +3,14 @@
 -- name: CloseParty :one
 -- 多台主機的時鐘可能有誤差，所有席位和待審申請共用不早於各筆建立時間的關團時間。
 WITH closing AS (
-    SELECT GREATEST(sqlc.arg(now)::timestamptz, max(m.joined_at), (
+    SELECT GREATEST(sqlc.arg(now)::timestamptz, max(m.joined_at), max(m.left_at), (
         SELECT max(app.created_at) FROM party.party_applications AS app
         WHERE app.party_id = sqlc.arg(party_id)::uuid AND app.status = 'PENDING'
     )) AS closed_at
     FROM party.party_members AS m
-    WHERE m.party_id = sqlc.arg(party_id) AND m.left_at IS NULL
+    -- 無人接任時，離會者已結束在隊資格，仍需納入關團時間下界。
+    WHERE m.party_id = sqlc.arg(party_id)
+      AND (m.left_at IS NULL OR (sqlc.arg(reason)::text = 'EMPTY' AND m.leave_reason = 'GUILD_LEFT'))
 )
 UPDATE party.parties AS p
 SET status = 'CLOSED', close_reason = sqlc.arg(reason)::text,

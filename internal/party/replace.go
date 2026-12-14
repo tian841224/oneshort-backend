@@ -38,7 +38,7 @@ func (m *Module) ReplaceParty(ctx context.Context, p principal.Principal, id uui
 			return err
 		}
 		q := sqlcgen.New(tx)
-		locked, current, err := m.lockRoster(ctx, tx, q, id, fresh.AccountID)
+		locked, current, err := m.lockRoster(ctx, tx, q, id, fresh)
 		if err != nil {
 			return err
 		}
@@ -74,6 +74,7 @@ func (m *Module) ReplaceParty(ctx context.Context, p principal.Principal, id uui
 			if len(departure.CharacterIDs) == 0 {
 				continue
 			}
+			setDepartureActor(&departure, fresh)
 			if err := m.announceDeparture(ctx, tx, id, revision, departure); err != nil {
 				return err
 			}
@@ -88,8 +89,8 @@ func (m *Module) ReplaceParty(ctx context.Context, p principal.Principal, id uui
 }
 
 // 只鎖資料庫中的在隊角色，取得隊伍鎖後重新確認管理權和實際名單。
-func (m *Module) lockRoster(ctx context.Context, tx db.Tx, q *sqlcgen.Queries, id, accountID uuid.UUID) (lockedParty, []domain.RosterSlot, error) {
-	if err := precheckManagement(ctx, q, id, accountID); err != nil {
+func (m *Module) lockRoster(ctx context.Context, tx db.Tx, q *sqlcgen.Queries, id uuid.UUID, actor principal.Principal) (lockedParty, []domain.RosterSlot, error) {
+	if _, err := precheckManagement(ctx, q, id, actor, manageParty); err != nil {
 		return lockedParty{}, nil, err
 	}
 	ids, err := q.ListPartyCharacterIDs(ctx, id)
@@ -100,11 +101,11 @@ func (m *Module) lockRoster(ctx context.Context, tx db.Tx, q *sqlcgen.Queries, i
 	if err != nil {
 		return lockedParty{}, nil, err
 	}
-	locked, err := lockPartySet(ctx, q, []uuid.UUID{id}, id)
+	locked, err := m.lockPartySet(ctx, tx, []uuid.UUID{id}, id, actor.AccountID)
 	if err != nil {
 		return lockedParty{}, nil, err
 	}
-	if err := locked.authorizeManagement(ctx, q, accountID); err != nil {
+	if _, err := locked.authorizeManagement(ctx, q, actor.AccountID, manageParty); err != nil {
 		return lockedParty{}, nil, err
 	}
 	rows, err := q.ListPartySlots(ctx, id)

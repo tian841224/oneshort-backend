@@ -45,10 +45,42 @@ func TestPolicy_PlanDeparture(t *testing.T) {
 		{"不能同時指定全部與單一角色", leader, domain.DepartureRequest{CharacterID: &a, All: true}, nil, false, domain.ErrInvalid},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			plan, err := p.PlanDeparture(tc.actor, roster, tc.req)
+			plan, err := p.PlanDeparture(tc.actor, false, roster, tc.req)
 			require.ErrorIs(t, err, tc.err)
 			require.Equal(t, tc.want, plan.MemberIDs)
 			require.Equal(t, tc.revoke, plan.Revoke)
+		})
+	}
+}
+
+func TestPolicy_PlanDepartureForOfficer(t *testing.T) {
+	leader, player, officer := uuid.New(), uuid.New(), uuid.New()
+	l, p := uuid.New(), uuid.New()
+	roster := []domain.DepartureMember{
+		{ID: uuid.New(), CharacterID: &l, AccountID: &leader, Leader: true},
+		{ID: uuid.New(), CharacterID: &p, AccountID: &player},
+	}
+	for _, tc := range []struct {
+		name   string
+		scope  domain.Scope
+		target uuid.UUID
+		err    error
+	}{
+		{"公會幹部能踢隊員", domain.ScopeGuild, roster[1].ID, nil},
+		{"幹部也不能踢隊長", domain.ScopeGuild, roster[0].ID, domain.ErrLeaderCannotLeave},
+		{"公會職務不影響公開隊伍", domain.ScopePublic, roster[1].ID, apperr.ErrForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			policy := domain.Policy{Kind: domain.KindStandard, Timing: domain.TimingImmediate, Scope: tc.scope}
+			plan, err := policy.PlanDeparture(officer, true, roster, domain.DepartureRequest{KickID: &tc.target})
+			require.ErrorIs(t, err, tc.err)
+			if tc.err == nil {
+				require.Equal(t, player, plan.AccountID)
+				require.Equal(t, "KICKED", plan.Reason)
+				require.True(t, plan.Revoke)
+			} else {
+				require.Empty(t, plan.MemberIDs)
+			}
 		})
 	}
 }

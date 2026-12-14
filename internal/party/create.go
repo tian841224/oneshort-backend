@@ -25,6 +25,7 @@ type CreateInput struct {
 	LeaderCharacterID uuid.UUID
 	Kind              domain.Kind
 	Scope             domain.Scope
+	GuildID           *uuid.UUID
 	Type              domain.Type
 
 	TargetRaidID     *uuid.UUID
@@ -67,7 +68,7 @@ func prepareParty(in CreateInput, now time.Time) (*domain.Party, error) {
 
 	return domain.New(domain.NewInput{
 		ID: partyID, SlotIDs: slotIDs, LeaderMemberID: memberID, LeaderCharacter: in.LeaderCharacterID,
-		Kind: in.Kind, Scope: in.Scope, Type: in.Type,
+		Kind: in.Kind, Scope: in.Scope, GuildID: in.GuildID, Type: in.Type,
 		TargetRaidID: in.TargetRaidID, TargetMapID: in.TargetMapID, TargetCustomName: in.TargetCustomName,
 		Title: in.Title, Note: in.Note, Channel: in.Channel, ScheduledAt: in.ScheduledAt,
 		RequiresPassword: in.RequiresPassword, Password: in.Password, RequiresApproval: in.RequiresApproval,
@@ -97,6 +98,7 @@ func (m *Module) CreateParty(ctx context.Context, p principal.Principal, in Crea
 		}
 	}
 
+	var out Detail
 	err = m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
 		// 鎖定帳號與隊長角色，並用最新的帳號身分授權（訪客只能建立公開即時隊伍）。
 		_, fresh, err := m.identity.LockOwnedCharacter(ctx, tx, p, in.LeaderCharacterID)
@@ -106,17 +108,25 @@ func (m *Module) CreateParty(ctx context.Context, p principal.Principal, in Crea
 		if fresh.IsGuest() && !agg.Policy().GuestsMayParticipate() {
 			return ErrGuestNotAllowed
 		}
+		if _, err := m.lockGuildAccess(ctx, tx, agg.Policy(), snap.GuildID, fresh.AccountID); err != nil {
+			return err
+		}
 		if agg.Policy().Exclusive() {
 			if err := m.reserveLeaderActivity(ctx, tx, snap.ID, fresh.AccountID); err != nil {
 				return err
 			}
 		}
-		return insertNewParty(ctx, tx, m.outbox, snap, agg.Policy(), ciphertext)
+		if err := insertNewParty(ctx, tx, m.outbox, snap, agg.Policy(), ciphertext); err != nil {
+			return err
+		}
+		// 在釋放會員與角色鎖前組好回應，避免提交後的資格變動讓已成功的建隊回報失敗。
+		out, err = m.getParty(ctx, sqlcgen.New(tx), fresh, snap.ID)
+		return err
 	})
 	if err != nil {
 		return Detail{}, err
 	}
-	return m.GetParty(ctx, p, snap.ID)
+	return out, nil
 }
 
 // 新隊伍尚未寫入，不用鎖自己的列。帳號鎖會讓同帳號的新申請等建隊交易結束。
@@ -140,11 +150,11 @@ func (m *Module) reserveLeaderActivity(ctx context.Context, tx db.Tx, partyID, a
 	return m.messaging.Notify(ctx, tx, notes)
 }
 
-// insertNewParty 寫入隊伍、席位、隊長成員，並在同一交易內登記公開列表失效事件。
+// insertNewParty 寫入隊伍、席位、隊長成員，並在同一交易內登記列表失效事件。
 func insertNewParty(ctx context.Context, tx db.Tx, writer *outbox.Writer, s domain.Snapshot, policy domain.Policy, ciphertext []byte) error {
 	q := sqlcgen.New(tx)
 	if err := q.InsertParty(ctx, sqlcgen.InsertPartyParams{
-		ID: s.ID, Kind: string(s.Kind), Scope: string(s.Scope), Timing: string(s.Timing),
+		ID: s.ID, Kind: string(s.Kind), Scope: string(s.Scope), GuildID: s.GuildID, Timing: string(s.Timing),
 		ScheduledAt: s.ScheduledAt, Type: string(s.Type),
 		TargetRaidID: s.TargetRaidID, TargetMapID: s.TargetMapID, TargetCustomName: s.TargetCustomName,
 		Title: s.Title, Note: s.Note, Channel: s.Channel,
@@ -172,7 +182,7 @@ func insertNewParty(ctx context.Context, tx db.Tx, writer *outbox.Writer, s doma
 		}
 		return fmt.Errorf("party.CreateParty: 寫入隊長成員失敗: %w", err)
 	}
-	return publishListChanged(ctx, tx, writer, policy, s.ID, s.Revision)
+	return publishListChanged(ctx, tx, writer, policy, s.ID, s.Revision, s.GuildID)
 }
 
 // mapTargetViolation 把目標外鍵違反（清單目標或地圖在檢查之後被刪除）轉成欄位錯誤，其餘原樣包裝。
@@ -185,12 +195,16 @@ func mapTargetViolation(err error, op string) error {
 	return fmt.Errorf("%s: %w", op, err)
 }
 
-// publishListChanged 為出現在公開列表的隊伍登記 parties.changed（列表失效）；是否出現在公開列表由 PartyPolicy 決定。
-func publishListChanged(ctx context.Context, tx db.Tx, writer *outbox.Writer, policy domain.Policy, id uuid.UUID, revision int64) error {
-	if !policy.InPublicList() {
-		return nil
+// publishListChanged 只通知隊伍所屬的列表，公會隊伍不會進入公開房間。
+func publishListChanged(ctx context.Context, tx db.Tx, writer *outbox.Writer, policy domain.Policy, id uuid.UUID, revision int64, guildID *uuid.UUID) error {
+	if !policy.ValidGuildID(guildID) {
+		return domain.ErrInvalid
 	}
-	return writer.Enqueue(ctx, tx, realtime.ToRoom(realtime.RoomPartiesPublic, events.TypePartiesChanged,
+	room := realtime.RoomPartiesPublic
+	if policy.RequiresGuild() {
+		room = realtime.GuildRoom(*guildID)
+	}
+	return writer.Enqueue(ctx, tx, realtime.ToRoom(room, events.TypePartiesChanged,
 		events.PartiesChanged{PartyID: id, Revision: revision}))
 }
 

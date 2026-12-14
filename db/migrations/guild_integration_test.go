@@ -194,7 +194,7 @@ func TestGuildMigration_DownAndUp(t *testing.T) {
 
 	ctx := t.Context()
 	for range 2 {
-		require.NoError(t, m.Down(ctx))
+		require.NoError(t, m.DownTo(ctx, 20261214015000))
 		var exists bool
 		require.NoError(t, pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM information_schema.schemata WHERE schema_name = 'guild')`).Scan(&exists))
 		require.False(t, exists)

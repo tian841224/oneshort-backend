@@ -1,4 +1,4 @@
-// 用途：隊長修改隊伍設定。預約改即時時一併取得所有成員的活動排他，並取消受影響的申請。
+// 用途：管理者修改隊伍設定。預約改即時時一併取得所有成員的活動排他，並取消受影響的申請。
 
 package party
 
@@ -30,7 +30,7 @@ func (m *Module) UpdateParty(ctx context.Context, p principal.Principal, id uuid
 		set := startSet{partyIDs: []uuid.UUID{id}}
 		var err error
 		if prepareStart {
-			if err := precheckManagement(ctx, q, id, p.AccountID); err != nil {
+			if _, err := precheckManagement(ctx, q, id, p, manageParty); err != nil {
 				return err
 			}
 			set, err = loadStartSet(ctx, q, id)
@@ -51,11 +51,11 @@ func (m *Module) UpdateParty(ctx context.Context, p principal.Principal, id uuid
 				return ErrConcurrentChange
 			}
 		}
-		locked, err := lockPartySet(ctx, q, set.partyIDs, id)
+		locked, err := m.lockPartySet(ctx, tx, set.partyIDs, id, fresh.AccountID)
 		if err != nil {
 			return err
 		}
-		if err := locked.authorizeManagement(ctx, q, fresh.AccountID); err != nil {
+		if _, err := locked.authorizeManagement(ctx, q, fresh.AccountID, manageParty); err != nil {
 			return err
 		}
 		row, err := q.GetParty(ctx, id)
@@ -102,7 +102,7 @@ func (m *Module) UpdateParty(ctx context.Context, p principal.Principal, id uuid
 
 func (m *Module) settingsSnapshot(r sqlcgen.GetPartyRow) (domain.Snapshot, error) {
 	s := domain.Snapshot{
-		ID: r.ID, Kind: domain.Kind(r.Kind), Scope: domain.Scope(r.Scope), Timing: domain.Timing(r.Timing),
+		ID: r.ID, Kind: domain.Kind(r.Kind), Scope: domain.Scope(r.Scope), GuildID: r.GuildID, Timing: domain.Timing(r.Timing),
 		ScheduledAt: r.ScheduledAt, ActiveUntil: r.ActiveUntil, Type: domain.Type(r.Type),
 		TargetRaidID: r.TargetRaidID, TargetMapID: r.TargetMapID, TargetCustomName: r.TargetCustomName,
 		Title: r.Title, Note: r.Note, Channel: r.Channel, RequiresPassword: r.RequiresPassword,

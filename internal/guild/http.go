@@ -27,6 +27,15 @@ func (m *Module) Routes() []httpx.Route {
 		{Method: http.MethodGet, Path: "/guilds/:guildId", Access: httpx.AccessPublic, Handler: m.handleGetGuild},
 		{Method: http.MethodPatch, Path: "/guilds/:guildId", Access: httpx.AccessMember, Handler: m.handleUpdateGuild},
 		{Method: http.MethodDelete, Path: "/guilds/:guildId", Access: httpx.AccessMember, Handler: m.handleDisbandGuild},
+		{Method: http.MethodGet, Path: "/me/guilds", Access: httpx.AccessMember, Handler: m.handleListMyGuilds},
+		{Method: http.MethodPost, Path: "/guilds/:guildId/join-requests", Access: httpx.AccessMember, Handler: m.handleJoinGuild},
+		{Method: http.MethodGet, Path: "/guilds/:guildId/join-requests", Access: httpx.AccessMember, Handler: m.handleListJoinRequests},
+		{Method: http.MethodPatch, Path: "/guilds/:guildId/join-requests/:requestId", Access: httpx.AccessMember, Handler: m.handleReviewJoinRequest},
+		{Method: http.MethodGet, Path: "/guilds/:guildId/members", Access: httpx.AccessMember, Handler: m.handleListGuildMembers},
+		{Method: http.MethodPatch, Path: "/guilds/:guildId/members/:accountId", Access: httpx.AccessMember, Handler: m.handleChangeGuildRole},
+		{Method: http.MethodDelete, Path: "/guilds/:guildId/members/:accountId", Access: httpx.AccessMember, Handler: m.handleKickGuildMember},
+		{Method: http.MethodDelete, Path: "/guilds/:guildId/members/me", Access: httpx.AccessMember, Handler: m.handleLeaveGuild},
+		{Method: http.MethodPost, Path: "/guilds/:guildId/leadership-transfers", Access: httpx.AccessMember, Handler: m.handleTransferLeadership},
 	}
 }
 
@@ -61,7 +70,7 @@ type listGuildsQuery struct {
 	JoinMode *string `form:"join_mode"`
 }
 
-type officerResponse struct {
+type memberResponse struct {
 	AccountID   uuid.UUID `json:"account_id"`
 	Role        string    `json:"role"`
 	DisplayName *string   `json:"display_name"`
@@ -69,19 +78,19 @@ type officerResponse struct {
 }
 
 type detailResponse struct {
-	ID              uuid.UUID         `json:"id"`
-	Name            string            `json:"name"`
-	DescriptionHTML *string           `json:"description_html"`
-	IconURL         *string           `json:"icon_url"`
-	JoinMode        string            `json:"join_mode"`
-	Capacity        *int32            `json:"capacity"`
-	MinLevel        int16             `json:"min_level"`
-	MemberCount     int32             `json:"member_count"`
-	CreatedBy       *uuid.UUID        `json:"created_by"`
-	CreatedAt       time.Time         `json:"created_at"`
-	UpdatedAt       time.Time         `json:"updated_at"`
-	Officers        []officerResponse `json:"officers"`
-	MyRole          *string           `json:"my_role"`
+	ID              uuid.UUID        `json:"id"`
+	Name            string           `json:"name"`
+	DescriptionHTML *string          `json:"description_html"`
+	IconURL         *string          `json:"icon_url"`
+	JoinMode        string           `json:"join_mode"`
+	Capacity        *int32           `json:"capacity"`
+	MinLevel        int16            `json:"min_level"`
+	MemberCount     int32            `json:"member_count"`
+	CreatedBy       *uuid.UUID       `json:"created_by"`
+	CreatedAt       time.Time        `json:"created_at"`
+	UpdatedAt       time.Time        `json:"updated_at"`
+	Officers        []memberResponse `json:"officers"`
+	MyRole          *string          `json:"my_role"`
 }
 
 type summaryResponse struct {
@@ -227,9 +236,9 @@ func (q listGuildsQuery) toFilter() (ListFilter, error) {
 }
 
 func toDetailResponse(d Detail) detailResponse {
-	officers := make([]officerResponse, len(d.Officers))
+	officers := make([]memberResponse, len(d.Officers))
 	for i, o := range d.Officers {
-		officers[i] = officerResponse{
+		officers[i] = memberResponse{
 			AccountID:   o.AccountID,
 			Role:        string(o.Role),
 			DisplayName: o.DisplayName,

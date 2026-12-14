@@ -1,4 +1,4 @@
-// 用途：公會領域授權政策（純函式），判斷建立、更新、解散與即時房間訂閱資格。
+// 用途：依最新帳號身分與公會職務判斷公會管理、成員操作與即時房間資格。
 
 package domain
 
@@ -13,6 +13,11 @@ type Actor struct {
 
 // CanCreate 判斷呼叫者能否建立公會（僅限會員帳號）。
 func CanCreate(a Actor) error {
+	return RequireMemberAccount(a)
+}
+
+// RequireMemberAccount 限定登入會員，管理員也必須符合相同的職務條件。
+func RequireMemberAccount(a Actor) error {
 	if !a.HasSession {
 		return apperr.ErrSessionRequired
 	}
@@ -33,16 +38,76 @@ func CanDisband(a Actor, isActive bool, role Role) error {
 }
 
 func canLeaderManage(a Actor, isActive bool, role Role) error {
-	if !a.HasSession {
-		return apperr.ErrSessionRequired
-	}
-	if !a.IsMemberAccount {
-		return apperr.ErrMemberRequired
+	if err := RequireMemberAccount(a); err != nil {
+		return err
 	}
 	if !isActive || !role.Valid() {
 		return ErrNotFound
 	}
 	if role != RoleLeader {
+		return ErrForbidden
+	}
+	return nil
+}
+
+// CanJoin 在申請或直接入會前排除重複加入。
+func CanJoin(a Actor, role Role) error {
+	if err := RequireMemberAccount(a); err != nil {
+		return err
+	}
+	if role.Valid() {
+		return ErrAlreadyMember
+	}
+	return nil
+}
+
+// RequireGuildMember 限定現任公會成員，未加入者無法得知內部資源是否存在。
+func RequireGuildMember(a Actor, role Role) error {
+	if err := RequireMemberAccount(a); err != nil {
+		return err
+	}
+	if !role.Valid() {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// CanReviewJoinRequests 限定會長及幹部查閱與審核申請。
+func CanReviewJoinRequests(a Actor, role Role) error {
+	if err := RequireGuildMember(a, role); err != nil {
+		return err
+	}
+	if !role.IsOfficerOrHigher() {
+		return ErrForbidden
+	}
+	return nil
+}
+
+// CanKick 會長可以移除幹部或成員，幹部僅能移除成員，因此也不能移除自己。
+func CanKick(a Actor, role, target Role) error {
+	if err := RequireGuildMember(a, role); err != nil {
+		return err
+	}
+	if !role.IsOfficerOrHigher() {
+		return ErrForbidden
+	}
+	if !target.Valid() {
+		return ErrMemberNotFound
+	}
+	if target == RoleLeader || (role == RoleOfficer && target == RoleOfficer) {
+		return ErrForbidden
+	}
+	return nil
+}
+
+func canChangeRole(a Actor, active bool, role, target Role) error {
+	if err := canLeaderManage(a, active, role); err != nil {
+		return err
+	}
+	if !target.Valid() {
+		return ErrMemberNotFound
+	}
+	if target == RoleLeader {
 		return ErrForbidden
 	}
 	return nil

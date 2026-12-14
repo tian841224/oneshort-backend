@@ -14,9 +14,8 @@ import (
 
 const findActiveGuildMemberRole = `-- name: FindActiveGuildMemberRole :one
 SELECT gm.role
-FROM guild.guild_members AS gm
-JOIN guild.guilds AS g ON g.id = gm.guild_id
-WHERE gm.guild_id = $1 AND gm.account_id = $2 AND g.is_active
+FROM guild.active_members_v AS gm
+WHERE gm.guild_id = $1 AND gm.account_id = $2
 `
 
 type FindActiveGuildMemberRoleParams struct {
@@ -36,7 +35,7 @@ const getActiveGuild = `-- name: GetActiveGuild :one
 SELECT
     g.id, g.name, g.description_html, g.icon_url, g.join_mode,
     g.capacity, g.min_level, g.created_by, g.created_at, g.updated_at,
-    (SELECT count(*) FROM guild.guild_members AS gm WHERE gm.guild_id = g.id)::integer AS member_count
+    (SELECT count(*) FROM guild.active_members_v AS gm WHERE gm.guild_id = g.id)::integer AS member_count
 FROM guild.guilds AS g
 WHERE g.id = $1 AND g.is_active
 `
@@ -80,7 +79,9 @@ const listActiveGuilds = `-- name: ListActiveGuilds :many
 SELECT
     g.id, g.name, g.description_html, g.icon_url, g.join_mode,
     g.capacity, g.min_level, g.created_at, g.updated_at,
-    (SELECT count(*) FROM guild.guild_members AS gm WHERE gm.guild_id = g.id)::integer AS member_count
+    (SELECT count(*) FILTER (WHERE EXISTS (
+         SELECT 1 FROM identity.member_accounts_v AS a WHERE a.id = m.account_id
+     )) FROM guild.guild_members AS m WHERE m.guild_id = g.id)::integer AS member_count
 FROM guild.guilds AS g
 WHERE g.is_active
   AND ($1::text IS NULL OR g.name ILIKE $1::text ESCAPE '\')
@@ -111,6 +112,7 @@ type ListActiveGuildsRow struct {
 	MemberCount     int32
 }
 
+// 將會員資格放在聚合的 FILTER，避免分頁中每個公會都重新掃描整個帳號表。
 func (q *Queries) ListActiveGuilds(ctx context.Context, arg ListActiveGuildsParams) ([]ListActiveGuildsRow, error) {
 	rows, err := q.db.Query(ctx, listActiveGuilds,
 		arg.Q,
@@ -148,6 +150,67 @@ func (q *Queries) ListActiveGuilds(ctx context.Context, arg ListActiveGuildsPara
 	return items, nil
 }
 
+const listGuildMembers = `-- name: ListGuildMembers :many
+SELECT gm.account_id, gm.role, gm.joined_at, COALESCE(ch.name, '')::text AS display_name
+FROM guild.guild_members AS gm
+JOIN identity.member_accounts_v AS a ON a.id = gm.account_id
+LEFT JOIN LATERAL (
+    SELECT c.name
+    FROM identity.character_profiles_v AS c
+    WHERE c.account_id = gm.account_id AND c.deleted_at IS NULL
+    ORDER BY c.is_primary DESC, c.level DESC, c.created_at, c.id
+    LIMIT 1
+) AS ch ON true
+WHERE gm.guild_id = $1
+  AND ($2::timestamptz IS NULL OR (gm.joined_at, gm.account_id) < ($2::timestamptz, $3::uuid))
+ORDER BY gm.joined_at DESC, gm.account_id DESC
+LIMIT $4::integer
+`
+
+type ListGuildMembersParams struct {
+	GuildID   uuid.UUID
+	AfterAt   *time.Time
+	AfterID   *uuid.UUID
+	PageLimit int32
+}
+
+type ListGuildMembersRow struct {
+	AccountID   uuid.UUID
+	Role        string
+	JoinedAt    time.Time
+	DisplayName string
+}
+
+func (q *Queries) ListGuildMembers(ctx context.Context, arg ListGuildMembersParams) ([]ListGuildMembersRow, error) {
+	rows, err := q.db.Query(ctx, listGuildMembers,
+		arg.GuildID,
+		arg.AfterAt,
+		arg.AfterID,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListGuildMembersRow{}
+	for rows.Next() {
+		var i ListGuildMembersRow
+		if err := rows.Scan(
+			&i.AccountID,
+			&i.Role,
+			&i.JoinedAt,
+			&i.DisplayName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listGuildOfficers = `-- name: ListGuildOfficers :many
 SELECT
     gm.account_id,
@@ -155,11 +218,12 @@ SELECT
     gm.joined_at,
     COALESCE(ch.name, '')::text AS display_name
 FROM guild.guild_members AS gm
+JOIN identity.member_accounts_v AS a ON a.id = gm.account_id
 LEFT JOIN LATERAL (
     SELECT c.name
     FROM identity.character_profiles_v AS c
     WHERE c.account_id = gm.account_id AND c.deleted_at IS NULL
-    ORDER BY c.is_primary DESC, c.level DESC, c.id ASC
+    ORDER BY c.is_primary DESC, c.level DESC, c.created_at, c.id
     LIMIT 1
 ) AS ch ON true
 WHERE gm.guild_id = $1 AND gm.role IN ('LEADER', 'OFFICER')
@@ -186,6 +250,142 @@ func (q *Queries) ListGuildOfficers(ctx context.Context, guildID uuid.UUID) ([]L
 			&i.AccountID,
 			&i.Role,
 			&i.JoinedAt,
+			&i.DisplayName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMyGuilds = `-- name: ListMyGuilds :many
+SELECT
+    g.id, g.name, g.description_html, g.icon_url, g.join_mode,
+    g.capacity, g.min_level, g.created_at, g.updated_at, gm.role, gm.joined_at,
+    (SELECT count(*) FILTER (WHERE EXISTS (
+         SELECT 1 FROM identity.member_accounts_v AS a WHERE a.id = m.account_id
+     )) FROM guild.guild_members AS m WHERE m.guild_id = g.id)::integer AS member_count
+FROM guild.guild_members AS gm
+JOIN guild.guilds AS g ON g.id = gm.guild_id
+JOIN identity.member_accounts_v AS owner ON owner.id = gm.account_id
+WHERE gm.account_id = $1 AND g.is_active
+  AND ($2::timestamptz IS NULL OR (gm.joined_at, gm.guild_id) < ($2::timestamptz, $3::uuid))
+ORDER BY gm.joined_at DESC, gm.guild_id DESC
+LIMIT $4::integer
+`
+
+type ListMyGuildsParams struct {
+	AccountID uuid.UUID
+	AfterAt   *time.Time
+	AfterID   *uuid.UUID
+	PageLimit int32
+}
+
+type ListMyGuildsRow struct {
+	ID              uuid.UUID
+	Name            string
+	DescriptionHtml *string
+	IconUrl         *string
+	JoinMode        string
+	Capacity        *int32
+	MinLevel        int16
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	Role            string
+	JoinedAt        time.Time
+	MemberCount     int32
+}
+
+func (q *Queries) ListMyGuilds(ctx context.Context, arg ListMyGuildsParams) ([]ListMyGuildsRow, error) {
+	rows, err := q.db.Query(ctx, listMyGuilds,
+		arg.AccountID,
+		arg.AfterAt,
+		arg.AfterID,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMyGuildsRow{}
+	for rows.Next() {
+		var i ListMyGuildsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.DescriptionHtml,
+			&i.IconUrl,
+			&i.JoinMode,
+			&i.Capacity,
+			&i.MinLevel,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Role,
+			&i.JoinedAt,
+			&i.MemberCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPendingGuildJoinRequests = `-- name: ListPendingGuildJoinRequests :many
+SELECT r.id, r.account_id, r.created_at, COALESCE(ch.name, '')::text AS display_name
+FROM guild.guild_join_requests AS r
+LEFT JOIN LATERAL (
+    SELECT c.name
+    FROM identity.character_profiles_v AS c
+    WHERE c.account_id = r.account_id AND c.deleted_at IS NULL
+    ORDER BY c.is_primary DESC, c.level DESC, c.created_at, c.id
+    LIMIT 1
+) AS ch ON true
+WHERE r.guild_id = $1 AND r.status = 'PENDING'
+  AND ($2::timestamptz IS NULL OR (r.created_at, r.id) < ($2::timestamptz, $3::uuid))
+ORDER BY r.created_at DESC, r.id DESC
+LIMIT $4::integer
+`
+
+type ListPendingGuildJoinRequestsParams struct {
+	GuildID   uuid.UUID
+	AfterAt   *time.Time
+	AfterID   *uuid.UUID
+	PageLimit int32
+}
+
+type ListPendingGuildJoinRequestsRow struct {
+	ID          uuid.UUID
+	AccountID   uuid.UUID
+	CreatedAt   time.Time
+	DisplayName string
+}
+
+func (q *Queries) ListPendingGuildJoinRequests(ctx context.Context, arg ListPendingGuildJoinRequestsParams) ([]ListPendingGuildJoinRequestsRow, error) {
+	rows, err := q.db.Query(ctx, listPendingGuildJoinRequests,
+		arg.GuildID,
+		arg.AfterAt,
+		arg.AfterID,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPendingGuildJoinRequestsRow{}
+	for rows.Next() {
+		var i ListPendingGuildJoinRequestsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.AccountID,
+			&i.CreatedAt,
 			&i.DisplayName,
 		); err != nil {
 			return nil, err

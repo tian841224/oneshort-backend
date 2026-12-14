@@ -10,6 +10,7 @@ import (
 
 	"github.com/tian841224/oneshort-backend/internal/events"
 	"github.com/tian841224/oneshort-backend/internal/guild/domain"
+	"github.com/tian841224/oneshort-backend/internal/messaging"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
 )
@@ -19,6 +20,7 @@ func (m *Module) publish(ctx context.Context, tx db.Tx, domainEvents []domain.Ev
 		return nil
 	}
 	var outboxEvents []realtime.Event
+	var notifications []messaging.Notification
 	for _, ev := range domainEvents {
 		switch e := ev.(type) {
 		case domain.GuildCreatedEvent:
@@ -33,23 +35,63 @@ func (m *Module) publish(ctx context.Context, tx db.Tx, domainEvents []domain.Ev
 				events.TypeGuildUpdated,
 				events.GuildUpdated{GuildID: e.GuildID},
 			))
+		case domain.JoinRequestCreated:
+			outboxEvents = append(outboxEvents, realtime.ToRoom(
+				realtime.GuildOfficersRoom(e.GuildID), events.TypeGuildJoinRequestCreated,
+				events.GuildJoinRequestCreated{GuildID: e.GuildID, RequestID: e.RequestID},
+			))
+		case domain.JoinRequestReviewed:
+			payload := events.GuildJoinRequestReviewed{GuildID: e.GuildID, RequestID: e.RequestID, Status: e.Status, Reason: e.Reason}
+			// 通知偏好只影響留存的個人通知，申請人仍會收到即時審核結果。
+			notifications = append(notifications, messaging.Notification{
+				AccountID: e.AccountID, Type: messaging.NotifyGuildJoinRequestReviewed, Data: payload,
+			})
+			outboxEvents = append(outboxEvents, realtime.ToRoom(realtime.AccountRoom(e.AccountID), events.TypeGuildJoinRequestReviewed, payload))
+		case domain.MemberJoined:
+			outboxEvents = append(outboxEvents, realtime.ToRoom(realtime.GuildRoom(e.GuildID), events.TypeGuildMemberJoined,
+				events.GuildMemberJoined{GuildID: e.GuildID, AccountID: e.AccountID}))
+		case domain.MemberLeft:
+			payload := events.GuildMemberLeft{GuildID: e.GuildID, AccountID: e.AccountID}
+			outboxEvents = append(outboxEvents,
+				revokeGuildRooms(e.GuildID, e.AccountID),
+				realtime.ToRoom(realtime.GuildRoom(e.GuildID), events.TypeGuildMemberLeft, payload),
+				realtime.ToRoom(realtime.AccountRoom(e.AccountID), events.TypeGuildMemberLeft, payload),
+			)
+		case domain.MemberRoleChanged:
+			if e.LostManagement() {
+				outboxEvents = append(outboxEvents, realtime.RevokeSubscriptions(e.AccountID, realtime.SubscriptionRevoked{
+					Room: realtime.GuildOfficersRoom(e.GuildID),
+				}))
+			}
+			payload := events.GuildMemberRoleChanged{GuildID: e.GuildID, AccountID: e.AccountID, Role: string(e.Role)}
+			outboxEvents = append(outboxEvents,
+				realtime.ToRoom(realtime.GuildRoom(e.GuildID), events.TypeGuildMemberRoleChanged, payload),
+				realtime.ToRoom(realtime.AccountRoom(e.AccountID), events.TypeGuildMemberRoleChanged, payload),
+			)
 		case domain.GuildDisbandedEvent:
 			guildRoom := realtime.GuildRoom(e.GuildID)
-			officersRoom := realtime.GuildOfficersRoom(e.GuildID)
 			payload := events.GuildDisbanded{GuildID: e.GuildID}
 			outboxEvents = append(outboxEvents, realtime.ToRoom(guildRoom, events.TypeGuildDisbanded, payload))
 			for _, accID := range memberAccountIDs {
 				outboxEvents = append(outboxEvents,
 					realtime.ToRoom(realtime.AccountRoom(accID), events.TypeGuildDisbanded, payload),
-					// subscription.revoked 寫入 outbox 時，由注入直接發布器的 outbox.Writer 透過 db.AfterCommit 自動在交易提交後走撤銷快速通道發布。
-					realtime.RevokeSubscriptions(accID, realtime.SubscriptionRevoked{
-						Rooms: []string{guildRoom, officersRoom},
-					}),
+					revokeGuildRooms(e.GuildID, accID),
 				)
 			}
 		default:
 			return fmt.Errorf("guild.publish: 未處理的領域事件 %T", ev)
 		}
 	}
+	if len(notifications) > 0 {
+		if err := m.notifier.Notify(ctx, tx, notifications); err != nil {
+			return err
+		}
+	}
 	return m.outbox.Enqueue(ctx, tx, outboxEvents...)
+}
+
+func revokeGuildRooms(guildID, accountID uuid.UUID) realtime.Event {
+	return realtime.RevokeSubscriptions(accountID, realtime.SubscriptionRevoked{
+		Rooms: []string{realtime.GuildRoom(guildID), realtime.GuildOfficersRoom(guildID)},
+	})
 }

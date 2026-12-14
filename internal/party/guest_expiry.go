@@ -10,6 +10,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/party/domain"
 	"github.com/tian841224/oneshort-backend/internal/party/sqlcgen"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
+	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
 )
 
@@ -35,15 +36,9 @@ func (m *Module) OnGuestExpired(ctx context.Context, tx db.Tx, accountID uuid.UU
 	if err != nil {
 		return false, 0, err
 	}
-	members, err := q.ListGuestRosters(ctx, sqlcgen.ListGuestRostersParams{PartyIds: ids, AccountID: accountID})
+	rosters, err := departureRosters(ctx, q, ids, accountID, principal.KindGuest)
 	if err != nil {
 		return false, 0, err
-	}
-	rosters := make(map[uuid.UUID][]domain.DepartureMember)
-	for _, member := range members {
-		rosters[member.PartyID] = append(rosters[member.PartyID], domain.DepartureMember{
-			ID: member.ID, CharacterID: member.CharacterID, AccountID: member.AccountID, Leader: member.Role == "LEADER",
-		})
 	}
 	for _, p := range parties {
 		roster := rosters[p.ID]
@@ -51,7 +46,16 @@ func (m *Module) OnGuestExpired(ctx context.Context, tx db.Tx, accountID uuid.UU
 			continue
 		}
 		party := lockedParty{ID: p.ID, Policy: policyOf(p.Kind, p.Scope, p.Timing), Status: p.Status, HiddenReason: p.HiddenReason}
-		if err := m.removeExpiredGuest(ctx, tx, party, accountID, roster); err != nil {
+		plan, err := party.Policy.PlanGuestDeparture(accountID, roster)
+		if err != nil {
+			return false, 0, err
+		}
+		if plan.Close {
+			_, err = m.closeLockedParty(ctx, tx, party, domain.CloseLeaderExpired, principal.Principal{AccountID: accountID, Kind: principal.KindGuest})
+		} else {
+			err = m.applyAccountDeparture(ctx, tx, party, plan)
+		}
+		if err != nil {
 			return false, 0, err
 		}
 	}
@@ -73,20 +77,34 @@ func (m *Module) OnGuestExpired(ctx context.Context, tx db.Tx, accountID uuid.UU
 	return len(rosters) > 0, int(count), nil
 }
 
-func (m *Module) removeExpiredGuest(ctx context.Context, tx db.Tx, party lockedParty, accountID uuid.UUID, roster []domain.DepartureMember) error {
-	plan, err := party.Policy.PlanGuestDeparture(accountID, roster)
+func departureRosters(ctx context.Context, q *sqlcgen.Queries, ids []uuid.UUID, accountID uuid.UUID, kind principal.Kind) (map[uuid.UUID][]domain.DepartureMember, error) {
+	members, err := q.ListDepartureRosters(ctx, sqlcgen.ListDepartureRostersParams{PartyIds: ids, AccountID: accountID, AccountKind: string(kind)})
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if plan.Close {
-		_, err := m.closeLockedParty(ctx, tx, party, domain.CloseLeaderExpired, accountID)
-		return err
+	rosters := make(map[uuid.UUID][]domain.DepartureMember)
+	for _, member := range members {
+		rosters[member.PartyID] = append(rosters[member.PartyID], domain.DepartureMember{
+			ID: member.ID, CharacterID: member.CharacterID, AccountID: member.AccountID, Leader: member.Role == "LEADER",
+		})
 	}
+	return rosters, nil
+}
+
+func (m *Module) applyAccountDeparture(ctx context.Context, tx db.Tx, party lockedParty, plan domain.AccountDeparture) error {
 	if err := m.endMemberships(ctx, tx, party, plan.Departure); err != nil {
 		return err
 	}
+	if plan.Close {
+		// 離會者保留 GUILD_LEFT，只有剩下的手動佔位因關團結束。
+		revision, err := m.closeLockedParty(ctx, tx, party, domain.CloseEmpty, principal.Principal{})
+		if err != nil {
+			return err
+		}
+		return m.announceDeparture(ctx, tx, party.ID, revision, plan.Departure)
+	}
 	if plan.SuccessorID != uuid.Nil {
-		n, err := sqlcgen.New(tx).PromoteGuestSuccessor(ctx, sqlcgen.PromoteGuestSuccessorParams{PartyID: party.ID, MemberID: plan.SuccessorID})
+		n, err := sqlcgen.New(tx).PromotePartySuccessor(ctx, sqlcgen.PromotePartySuccessorParams{PartyID: party.ID, MemberID: plan.SuccessorID})
 		if err != nil {
 			return err
 		}

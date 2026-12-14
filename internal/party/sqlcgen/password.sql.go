@@ -36,42 +36,8 @@ func (q *Queries) DeleteExpiredPasswordGrants(ctx context.Context, arg DeleteExp
 	return result.RowsAffected(), nil
 }
 
-const lockPartyPassword = `-- name: LockPartyPassword :one
-
-SELECT id, kind, scope, timing, status, requires_password, password_ciphertext
-FROM party.parties
-WHERE id = $1
-FOR UPDATE
-`
-
-type LockPartyPasswordRow struct {
-	ID                 uuid.UUID
-	Kind               string
-	Scope              string
-	Timing             string
-	Status             string
-	RequiresPassword   bool
-	PasswordCiphertext []byte
-}
-
-// 用途：隊伍密碼驗證與檢視授權的查詢。授權是密碼驗證成功後的短效檢視權，不代表成員資格。
-// 鎖住隊伍列並讀出密碼密文，避免驗證到一半密碼被改掉。
-func (q *Queries) LockPartyPassword(ctx context.Context, id uuid.UUID) (LockPartyPasswordRow, error) {
-	row := q.db.QueryRow(ctx, lockPartyPassword, id)
-	var i LockPartyPasswordRow
-	err := row.Scan(
-		&i.ID,
-		&i.Kind,
-		&i.Scope,
-		&i.Timing,
-		&i.Status,
-		&i.RequiresPassword,
-		&i.PasswordCiphertext,
-	)
-	return i, err
-}
-
 const upsertPasswordGrant = `-- name: UpsertPasswordGrant :exec
+
 INSERT INTO party.party_password_grants (party_id, account_id, granted_at, expires_at)
 VALUES ($1, $2, $3, $4)
 ON CONFLICT (party_id, account_id) DO UPDATE
@@ -85,6 +51,7 @@ type UpsertPasswordGrantParams struct {
 	ExpiresAt time.Time
 }
 
+// 用途：隊伍密碼驗證與檢視授權的查詢。授權是密碼驗證成功後的短效檢視權，不代表成員資格。
 func (q *Queries) UpsertPasswordGrant(ctx context.Context, arg UpsertPasswordGrantParams) error {
 	_, err := q.db.Exec(ctx, upsertPasswordGrant,
 		arg.PartyID,

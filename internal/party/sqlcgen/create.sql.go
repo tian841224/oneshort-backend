@@ -48,12 +48,12 @@ INSERT INTO party.parties (
     status, hidden_reason, idle_stage, last_activity_at, active_until, close_reason, closed_at,
     revision, created_at, updated_at
 ) VALUES (
-    $1, $2, $3, NULL, $4, $5, $6,
-    $7, $8, $9,
-    $10, $11, $12,
-    $13, $14, $15, $16, $17,
-    $18, NULL, NULL, $19, $20, NULL, NULL,
-    $21, $22, $22
+    $1, $2, $3, $4, $5, $6, $7,
+    $8, $9, $10,
+    $11, $12, $13,
+    $14, $15, $16, $17, $18,
+    $19, NULL, NULL, $20, $21, NULL, NULL,
+    $22, $23, $23
 )
 `
 
@@ -61,6 +61,7 @@ type InsertPartyParams struct {
 	ID                 uuid.UUID
 	Kind               string
 	Scope              string
+	GuildID            *uuid.UUID
 	Timing             string
 	ScheduledAt        *time.Time
 	Type               string
@@ -89,6 +90,7 @@ func (q *Queries) InsertParty(ctx context.Context, arg InsertPartyParams) error 
 		arg.ID,
 		arg.Kind,
 		arg.Scope,
+		arg.GuildID,
 		arg.Timing,
 		arg.ScheduledAt,
 		arg.Type,

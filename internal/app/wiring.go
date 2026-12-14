@@ -181,6 +181,8 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		Outbox:   c.Outbox,
 		Identity: c.Identity,
 	})
+	c.Party.Wire(c.Guild)
+	c.Guild.Wire(c.Party, c.Messaging)
 	c.Stats = stats.New(stats.Deps{
 		Redis:     p.Redis,
 		Clock:     p.Clock,
