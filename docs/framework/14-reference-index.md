@@ -21,6 +21,7 @@
 | 排程工作的定義與測試 | `internal/platform/scheduler/scheduler_test.go`、`scheduler_integration_test.go` | 真正的業務工作從 Phase 1 開始放在 `internal/<模組>/jobs.go` |
 | 單元測試（表格驅動、錯誤碼比對） | `internal/platform/config/config_test.go`、`internal/platform/httpx/clientip_test.go`；領域規則：`internal/catalog/catalog_test.go` | 純函式與驗證測試，不需資料庫 |
 | 整合測試（真資料庫、用例層）（0.4） | `internal/catalog/catalog_integration_test.go` | `testkit.NewDB(t)` 建立獨立資料庫。手動開啟的測試交易用 `testkit.Rollback(tx)` 清理，回滾有獨立的五秒期限 |
+| 公會與隊伍的測試會員 | `internal/app/party_integration_test.go` | `member` 用身分模組的 `CreateDevSession` 建立獨立的免 PIN 會員，`quickLoginMember` 透過 HTTP 註冊或登入。參照 `TestMemberFixture_IndependentMembersWithoutQuickLogin` |
 | 寫入用例（八步驟、交易外準備 ID 與 token、約束違反轉成業務錯誤）（1.3） | `internal/identity/guest.go` | 沒有既有資料要上鎖時第 1–3 步省略；外鍵違反轉成欄位錯誤；不發事件時省略第 7 步 |
 | `policy.go` 與角色表格測試（1.3） | `internal/identity/policy.go`、`domain_test.go` 的 `TestCanCreateGuest` | 匿名、訪客、會員、管理員 |
 | 輸入值的業務規則（純函式、欄位錯誤）（1.3） | `internal/identity/domain.go` | 長度以原始輸入計、trim 後保存 |

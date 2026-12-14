@@ -66,7 +66,7 @@ func (s identityServer) partyMergePreview(t *testing.T, dc *discord.Fake, subjec
 func TestPartyMergeBlockers_Preview(t *testing.T) {
 	s, dc := newIdentityServerWithDiscord(t)
 	source := s.member(t, "MRGSRC", 60)
-	target := s.member(t, "MRGTGT", 60)
+	target := s.quickLoginMember(t, "MRGTGT", 60)
 	alt := s.leaveAlt(t, source, "MRGALT")
 	raid := s.firstRaidTargetID(t)
 	hidden := s.approvalParty(t, alt, raid)
@@ -93,7 +93,7 @@ func TestPartyMergeBlockers_Preview(t *testing.T) {
 func TestPartyMergeBlockers_ConfirmRechecksAndConsumesToken(t *testing.T) {
 	s, dc := newIdentityServerWithDiscord(t)
 	source := s.member(t, "MERGESRC", 60)
-	target := s.member(t, "MERGETGT", 60)
+	target := s.quickLoginMember(t, "MERGETGT", 60)
 	preview := s.partyMergePreview(t, dc, s.bindPartyMergeSource(t, source), target)
 	require.Equal(t, "IDENTITY_MERGE_REQUIRED", preview.Code)
 	require.NotNil(t, preview.Preview.Token)
@@ -131,7 +131,7 @@ func TestPartyMergeBlockers_ConfirmRechecksAndConsumesToken(t *testing.T) {
 func TestPartyMergeBlockers_FormerMembersAndCancelledApplicationsKeepHistory(t *testing.T) {
 	s, dc := newIdentityServerWithDiscord(t)
 	source := s.member(t, "PASTSRC", 60)
-	target := s.member(t, "PASTTGT", 60)
+	target := s.quickLoginMember(t, "PASTTGT", 60)
 	var targetAccountID uuid.UUID
 	require.NoError(t, s.pool.QueryRow(t.Context(),
 		"SELECT account_id FROM identity.character_profiles_v WHERE id = $1", target.characterID).Scan(&targetAccountID))

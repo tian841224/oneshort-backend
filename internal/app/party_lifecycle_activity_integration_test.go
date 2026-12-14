@@ -19,7 +19,7 @@ func TestPartyLifecycle_LeaderHandoff(t *testing.T) {
 		t.Run(reason, func(t *testing.T) {
 			s := newIdentityServer(t)
 			raid := s.firstRaidTargetID(t)
-			owner := s.member(t, "IDLORIG", 60)
+			owner := s.quickLoginMember(t, "IDLORIG", 60)
 			first, _ := s.createParty(t, owner, createBody(owner.characterID, raid), 201)
 			s.logoutBeforeGuest(t, owner)
 			guest := s.guestActor(t)

@@ -24,7 +24,7 @@ func newDemoServer(t *testing.T) identityServer {
 	s := newIdentityServer(t)
 	t.Setenv("APP_ENV", "demo")
 	t.Setenv("DB_URL", s.pool.Config().ConnString())
-	t.Setenv("PIN_PEPPER", "test-pin-pepper")
+	t.Setenv("PIN_PEPPER", testPINPepper)
 	return s
 }
 
@@ -51,8 +51,8 @@ func TestSeedCLI_ReplacesOnlyClosedDemoParties(t *testing.T) {
           AND requires_approval AND NOT requires_password AND allow_unlinked`).Scan(&scheduled))
 	// CLI 使用系統時鐘，測試伺服器從建隊時間開始操作。
 	s.clk.Set(started.Add(time.Minute))
-	admin := s.member(t, "ADMIN01", 200)
-	member := s.member(t, "DEMO01", 160)
+	admin := s.quickLoginMember(t, "ADMIN01", 200)
+	member := s.quickLoginMember(t, "DEMO01", 160)
 	for id, leader := range map[uuid.UUID]partyActor{quick: admin, scheduled: member} {
 		room := s.partyDetail(t, leader, id)
 		require.True(t, room.Viewer.IsManager)
@@ -167,16 +167,16 @@ func TestSeedCLI_ConcurrentRegistrationSkipsWholeDemoAccount(t *testing.T) {
 
 func TestSeedCLI_DoesNotUsePlayersOrCancelApplications(t *testing.T) {
 	s := newDemoServer(t)
-	player := s.member(t, "DEMO01", 60)
+	player := s.quickLoginMember(t, "DEMO01", 60)
 	seedDemo(t, 1)
 	var room uuid.UUID
 	var started time.Time
 	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT id, created_at FROM party.parties WHERE kind='QUICK'`).Scan(&room, &started))
 	s.clk.Set(started.Add(time.Minute))
 	originalID := player.characterID
-	player = s.member(t, "DEMO01", 60)
+	player = s.quickLoginMember(t, "DEMO01", 60)
 	require.Equal(t, originalID, player.characterID)
-	admin := s.member(t, "ADMIN01", 200)
+	admin := s.quickLoginMember(t, "ADMIN01", 200)
 	s.disbandParty(t, admin, room, 204)
 
 	own := s.approvalParty(t, player, s.firstRaidTargetID(t), `"slots":[{},{}]`)
@@ -200,15 +200,15 @@ func TestSeedCLI_SkipsUnavailableLeaders(t *testing.T) {
 	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT id, created_at FROM party.parties WHERE kind='QUICK'`).Scan(&quick, &started))
 	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT id FROM party.parties WHERE timing='SCHEDULED'`).Scan(&scheduled))
 	s.clk.Set(started.Add(time.Minute))
-	admin := s.member(t, "ADMIN01", 200)
-	member := s.member(t, "DEMO01", 160)
+	admin := s.quickLoginMember(t, "ADMIN01", 200)
+	member := s.quickLoginMember(t, "DEMO01", 160)
 	s.disbandParty(t, admin, quick, http.StatusNoContent)
 	s.disbandParty(t, member, scheduled, http.StatusNoContent)
 	removed, _ := s.send(t, http.MethodDelete, "/me/characters/"+admin.characterID.String(), randomIP(), admin.token, "")
 	require.Equal(t, http.StatusNoContent, removed.status, string(removed.body))
 	renamed, _ := s.send(t, http.MethodPatch, "/me/characters/"+member.characterID.String(), randomIP(), member.token, `{"code":"RENAME"}`)
 	require.Equal(t, http.StatusOK, renamed.status, string(renamed.body))
-	player := s.member(t, "DEMO01", 60)
+	player := s.quickLoginMember(t, "DEMO01", 60)
 	require.NotEqual(t, member.characterID, player.characterID)
 	seedDemo(t, 0)
 	var count int

@@ -236,7 +236,7 @@ func TestPartyHistory_ReplacementCountsWholeRoster(t *testing.T) {
 
 func TestPartyHistory_GuestClosureStaysSeparate(t *testing.T) {
 	s := newIdentityServer(t)
-	member := s.member(t, "HISUSER", 60)
+	member := s.quickLoginMember(t, "HISUSER", 60)
 	raid := s.firstRaidTargetID(t)
 	original, _ := s.createParty(t, member, createBody(member.characterID, raid), 201)
 	s.logoutBeforeGuest(t, member)

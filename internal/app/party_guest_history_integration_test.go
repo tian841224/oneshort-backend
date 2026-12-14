@@ -81,7 +81,7 @@ func TestPartyHistory_LoginWhileSettingsCancelApplications(t *testing.T) {
 			s.apply(t, guest, party.ID, "", 201)
 			s.removePartyMember(t, party.ID, guest, "me?all=true", 204)
 			s.patchParty(t, leader, party.ID, `{"requires_approval":true}`, 200)
-			owner := s.member(t, "MERGEHIS", 60)
+			owner := s.quickLoginMember(t, "MERGEHIS", 60)
 			subject := s.bindPartyMergeSource(t, owner)
 			application, _ := s.apply(t, owner, party.ID, "", 201)
 			require.Equal(t, "PENDING", application.Status)
@@ -157,7 +157,7 @@ func TestPartyHistory_LoginSessionExpiresWhileWaitingForAccount(t *testing.T) {
 	for _, method := range []string{"quick", "discord", "register"} {
 		t.Run(method, func(t *testing.T) {
 			s, dc := newIdentityServerWithDiscord(t)
-			owner := s.member(t, "HISTWAIT", 60)
+			owner := s.quickLoginMember(t, "HISTWAIT", 60)
 			subject := s.bindPartyMergeSource(t, owner)
 			s.logoutBeforeGuest(t, owner)
 			leader := s.member(t, "WAITHEAD", 80)
@@ -217,7 +217,7 @@ func TestPartyHistory_LoginSessionExpiresWhileWaitingForAccount(t *testing.T) {
 
 func TestPartyHistory_LoginLeavesGuestNotificationsUntouched(t *testing.T) {
 	s := newIdentityServer(t)
-	member := s.member(t, "MOVEROW", 60)
+	member := s.quickLoginMember(t, "MOVEROW", 60)
 	ctx := t.Context()
 	target, err := s.container.Identity.Resolve(ctx, member.token)
 	require.NoError(t, err)
@@ -249,7 +249,7 @@ func TestPartyHistory_LoginLeavesGuestNotificationsUntouched(t *testing.T) {
 func TestPartyHistory_GuestMembershipsStaySeparateAfterLogin(t *testing.T) {
 	s := newIdentityServer(t)
 	leader := s.member(t, "HISTHEAD", 80)
-	member := s.member(t, "HISTOLD", 60)
+	member := s.quickLoginMember(t, "HISTOLD", 60)
 	raid := s.firstRaidTargetID(t)
 	party, _ := s.createParty(t, leader, createBody(leader.characterID, raid, `"slots":[{},{},{}]`), 201)
 	first := s.clk.Now()

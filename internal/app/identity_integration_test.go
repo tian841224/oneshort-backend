@@ -956,7 +956,7 @@ func newIdentityServerForEnv(t *testing.T, env config.Env) identityServer {
 			},
 		},
 		RedisURL:            "redis://unused@localhost/0",
-		PINPepper:           "test-pin-pepper",
+		PINPepper:           testPINPepper,
 		PartyPasswordKeys:   "k1:YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=",
 		DiscordClientID:     "test-discord-client-id",
 		DiscordClientSecret: "test-discord-client-secret",
@@ -986,7 +986,7 @@ func newIdentityServerForEnv(t *testing.T, env config.Env) identityServer {
 	t.Cleanup(srv.Close)
 	clk, ok := c.Clock.(*testkit.Clock)
 	require.True(t, ok)
-	return identityServer{srv: srv, clk: clk, pool: c.Pool}
+	return identityServer{srv: srv, clk: clk, pool: c.Pool, container: c}
 }
 
 func TestDevSessionsAPI_OnlyMountedInLocal(t *testing.T) {
