@@ -97,9 +97,12 @@
 | 訪客與會員的組隊紀錄、隊聊隔離（3.9） | `internal/app/party_guest_history_integration_test.go` | 登入既有會員只沿用會員自己的隊聊資格、歷史與通知。驗證登入等待帳號鎖時 session 過期，以及隊伍設定同時取消申請 |
 | 我的申請與最近活動（3.7） | `internal/party/http_personal.go`、`personal.go`、`internal/app/party_personal_integration_test.go` | 保留隱藏房的待審摘要並遮住頻道，最近活動沿用公開列表的資格與卡片 |
 | 撤銷事件的重複投遞（3.6） | `db/queries/platform/outbox.sql`、`internal/platform/outbox/writer.go`、`internal/platform/realtime/subscriptions.go`、`internal/app/party_visitor_ws_integration_test.go` | 批次寫入後使用資料庫回傳的事件 ID，先驗證重新訂閱，再派送延遲的副本與新狀態 |
+| 富文字白名單清洗與可見字元數（5.1） | `internal/platform/sanitize/sanitize.go`、`sanitize_test.go` | 以 `bluemonday` 清洗公會 HTML 並強制 `rel="nofollow noopener noreferrer"`，去除標籤與 HTML entity 後以 rune 計算可見字數 |
+| 一般密碼雜湊（5.1） | `internal/platform/crypto/password.go`、`password_test.go` | 直接使用 bcrypt（不先經 SHA-256），領域層另檢查 72 位元組上限 |
+| 聚合的 `Rehydrate`、`PullEvents` 與房間授權（5.1） | `internal/guild/domain/guild.go`、`internal/guild/update.go`、`disband.go`、`access.go`、`internal/app/guild_integration_test.go` | 欄位不匯出的聚合經 `Rehydrate` 重建、失敗不改寫狀態、成功後由 `PullEvents` 寫入 outbox 與撤銷事件 |
 
 ## 待補（由指定的 roadmap 項目提供，完成後補進上表）
 
 | 模式 | 由哪個項目提供 |
 |---|---|
-| 聚合的 `Rehydrate` 與 `PullEvents`、狀態轉換方法 | 首次需要重建完整聚合的用例。整隊編輯只需要席位與成員快照，沿用單格編輯的狀態重算與事件寫入 |
+| — | 已無待補項目（聚合的 `Rehydrate` 與 `PullEvents` 已於 5.1 提供） |

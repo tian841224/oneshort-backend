@@ -4,6 +4,8 @@ covers:
   - internal/platform/httpx/
   - internal/platform/principal/
   - internal/platform/apperr/
+  - internal/platform/sanitize/
+  - internal/platform/crypto/
 ---
 
 # 框架 07 — 安全：授權、輸入、限流、機密

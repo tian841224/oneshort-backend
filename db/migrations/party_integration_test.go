@@ -207,22 +207,30 @@ func TestPartySchema_RejectsInvalidParties(t *testing.T) {
 func TestPartySchema_AcceptsValidCombinations(t *testing.T) {
 	pool := partyDB(t)
 	cases := []struct {
-		name string
-		over map[string]any
+		name  string
+		over  map[string]any
+		setup func(tx pgx.Tx) map[string]any
 	}{
-		{"一般公開即時隊伍", nil},
-		{"一般公開預約隊伍", map[string]any{"timing": "SCHEDULED", "scheduled_at": now.Add(time.Hour)}},
-		{"公會預約隊伍", map[string]any{"scope": "GUILD", "guild_id": newID(), "timing": "SCHEDULED", "scheduled_at": now}},
-		{"快速隊伍（只有密碼）", map[string]any{"kind": "QUICK", "requires_password": true, "password_ciphertext": []byte{1, 2}, "channel": "1234"}},
-		{"BOSS 自訂目標名稱", map[string]any{"target_raid_id": nil, "target_custom_name": strings.Repeat("字", 64)}},
-		{"練功隊伍", map[string]any{"type": "TRAINING", "target_raid_id": nil, "target_map_id": partyMapID}},
-		{"閒置隱藏的隊伍", map[string]any{"status": "HIDDEN", "hidden_reason": "IDLE", "idle_stage": "FINAL_WARNED"}},
-		{"已關閉的隊伍", map[string]any{"status": "CLOSED", "close_reason": "LEADER_EXPIRED", "closed_at": now}},
+		{name: "一般公開即時隊伍"},
+		{name: "一般公開預約隊伍", over: map[string]any{"timing": "SCHEDULED", "scheduled_at": now.Add(time.Hour)}},
+		{name: "公會預約隊伍", setup: func(tx pgx.Tx) map[string]any {
+			gid := mustGuild(t, tx, nil)
+			return map[string]any{"scope": "GUILD", "guild_id": gid, "timing": "SCHEDULED", "scheduled_at": now}
+		}},
+		{name: "快速隊伍（只有密碼）", over: map[string]any{"kind": "QUICK", "requires_password": true, "password_ciphertext": []byte{1, 2}, "channel": "1234"}},
+		{name: "BOSS 自訂目標名稱", over: map[string]any{"target_raid_id": nil, "target_custom_name": strings.Repeat("字", 64)}},
+		{name: "練功隊伍", over: map[string]any{"type": "TRAINING", "target_raid_id": nil, "target_map_id": partyMapID}},
+		{name: "閒置隱藏的隊伍", over: map[string]any{"status": "HIDDEN", "hidden_reason": "IDLE", "idle_stage": "FINAL_WARNED"}},
+		{name: "已關閉的隊伍", over: map[string]any{"status": "CLOSED", "close_reason": "LEADER_EXPIRED", "closed_at": now}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			err := inTx(t, pool, func(tx pgx.Tx, _ fixture) error {
-				return insertRow(tx, "party.parties", partyCols(newID(), tc.over))
+				over := tc.over
+				if tc.setup != nil {
+					over = tc.setup(tx)
+				}
+				return insertRow(tx, "party.parties", partyCols(newID(), over))
 			})
 			require.NoError(t, err)
 		})

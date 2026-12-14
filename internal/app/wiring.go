@@ -10,10 +10,12 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 
 	"github.com/redis/go-redis/v9"
 
 	"github.com/tian841224/oneshort-backend/internal/catalog"
+	"github.com/tian841224/oneshort-backend/internal/guild"
 	"github.com/tian841224/oneshort-backend/internal/identity"
 	"github.com/tian841224/oneshort-backend/internal/identity/discord"
 	"github.com/tian841224/oneshort-backend/internal/messaging"
@@ -58,6 +60,7 @@ type Container struct {
 	Idempotency *idempotency.Store
 
 	Catalog   *catalog.Module
+	Guild     *guild.Module
 	Identity  *identity.Module
 	Messaging *messaging.Module
 	Party     *party.Module
@@ -170,6 +173,14 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		_ = c.Close()
 		return nil, err
 	}
+	c.Guild = guild.New(guild.Deps{
+		Pool:     p.Pool,
+		Tx:       c.Tx,
+		Clock:    p.Clock,
+		Logger:   p.Logger,
+		Outbox:   c.Outbox,
+		Identity: c.Identity,
+	})
 	c.Stats = stats.New(stats.Deps{
 		Redis:     p.Redis,
 		Clock:     p.Clock,
@@ -189,7 +200,7 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		WriteError:      ew.Write,
 		OnResetSessions: c.Identity.ForgetAllSessions,
 		Presence:        c.Stats,
-		Authorizers:     c.Party.Rooms(),
+		Authorizers:     slices.Concat(c.Party.Rooms(), c.Guild.Rooms()),
 		OpHandlers:      c.Messaging.ClientOps(),
 		Metrics:         p.Metrics,
 	})

@@ -73,7 +73,12 @@ func TestPartyPersonal_ApplicationsByAccount(t *testing.T) {
 	require.Equal(t, http.StatusNoContent, deleted.status)
 	_, err := s.pool.Exec(t.Context(), `UPDATE party.parties SET status='HIDDEN', hidden_reason='MANUAL' WHERE id=$1`, hidden.ID)
 	require.NoError(t, err)
-	_, err = s.pool.Exec(t.Context(), `UPDATE party.parties SET scope='GUILD', guild_id=$2 WHERE id=$1`, guild.ID, uuid.New())
+	guildID := uuid.New()
+	_, err = s.pool.Exec(t.Context(), `
+		INSERT INTO guild.guilds (id, name, join_mode, min_level, is_active, created_at, updated_at)
+		VALUES ($1, '測試公會', 'OPEN', 0, true, $2, $2)`, guildID, s.clk.Now())
+	require.NoError(t, err)
+	_, err = s.pool.Exec(t.Context(), `UPDATE party.parties SET scope='GUILD', guild_id=$2 WHERE id=$1`, guild.ID, guildID)
 	require.NoError(t, err)
 
 	type applicationPage struct {
@@ -170,7 +175,12 @@ func TestPartyPersonal_RecentPublicCreations(t *testing.T) {
 	require.NoError(t, err)
 	_, err = s.pool.Exec(t.Context(), `UPDATE party.parties SET status='CLOSED', close_reason='LEADER_CLOSED', closed_at=$2 WHERE id=$1`, closed, s.clk.Now())
 	require.NoError(t, err)
-	_, err = s.pool.Exec(t.Context(), `UPDATE party.parties SET scope='GUILD', guild_id=$2 WHERE id=$1`, guild, uuid.New())
+	guildID := uuid.New()
+	_, err = s.pool.Exec(t.Context(), `
+		INSERT INTO guild.guilds (id, name, join_mode, min_level, is_active, created_at, updated_at)
+		VALUES ($1, '測試公會', 'OPEN', 0, true, $2, $2)`, guildID, s.clk.Now())
+	require.NoError(t, err)
+	_, err = s.pool.Exec(t.Context(), `UPDATE party.parties SET scope='GUILD', guild_id=$2 WHERE id=$1`, guild, guildID)
 	require.NoError(t, err)
 	s.patchParty(t, leader, oldest, `{"title":"最後編輯但最早建立"}`, http.StatusOK)
 
