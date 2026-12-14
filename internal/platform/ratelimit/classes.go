@@ -17,6 +17,7 @@ const (
 	BugReport   Class = "bug_report"   // POST /bug-reports（依 IP）
 	ChatLobby   Class = "chat_lobby"   // WebSocket 大廳發言（依帳號）
 	ChatParty   Class = "chat_party"   // WebSocket 隊伍發言（依帳號）
+	ChatGuild   Class = "chat_guild"   // WebSocket 公會發言（依帳號）
 	WSConnect   Class = "ws_connect"   // WebSocket /ws 握手升級（依 IP）
 
 	// PartyPassword 與 PartyPasswordIP 是隊伍密碼比對的兩層限流，由 party 在比對前以 Allow 先扣額度、
@@ -53,6 +54,7 @@ var classes = map[Class]spec{
 	BugReport:   {rules: []Rule{{Limit: 3, Period: time.Minute, Burst: 3}}, byIP: true},
 	ChatLobby:   {rules: []Rule{{Limit: 1, Period: 5 * time.Second, Burst: 1}}},
 	ChatParty:   {rules: []Rule{{Limit: 1, Period: time.Second, Burst: 5}}},
+	ChatGuild:   {rules: []Rule{{Limit: 1, Period: time.Second, Burst: 5}}},
 	WSConnect:   {rules: []Rule{{Limit: 120, Period: time.Minute, Burst: 120}}, byIP: true},
 
 	PartyPassword:   {rules: []Rule{{Limit: 5, Period: 10 * time.Minute, Burst: 5}}},

@@ -33,6 +33,9 @@ const (
 	TypeGuildMemberRoleChanged    = "guild.member_role_changed"
 	TypeGuildJoinRequestCreated   = "guild.join_request.created"
 	TypeGuildJoinRequestReviewed  = "guild.join_request.reviewed"
+	TypeGuildAnnouncementCreated  = "guild.announcement.created"
+	TypeGuildAnnouncementUpdated  = "guild.announcement.updated"
+	TypeGuildAnnouncementDeleted  = "guild.announcement.deleted"
 )
 
 // SystemOnlineCount 是 system.online_count 的 payload，由排程定期推送至 broadcast 房間。
@@ -76,10 +79,11 @@ type ChatSender struct {
 	Level      int16     `json:"level"`
 }
 
-// ChatMessageCreated 是大廳與隊伍共用的純文字聊天事件內容。
+// ChatMessageCreated 在大廳和隊伍傳送純文字，公會則只傳送清洗後的 HTML。
 type ChatMessageCreated struct {
 	MessageID string     `json:"message_id"`
-	Body      string     `json:"body"`
+	Body      string     `json:"body,omitempty"`
+	BodyHTML  string     `json:"body_html,omitempty"`
 	Sender    ChatSender `json:"sender"`
 	CreatedAt time.Time  `json:"created_at"`
 }
@@ -186,6 +190,12 @@ type GuildJoinRequestReviewed struct {
 	Reason    *string   `json:"reason"`
 }
 
+// GuildAnnouncementChanged 通知公會成員重新讀取公告列表。
+type GuildAnnouncementChanged struct {
+	GuildID        uuid.UUID `json:"guild_id"`
+	AnnouncementID uuid.UUID `json:"announcement_id"`
+}
+
 // All 登記所有已定義的即時事件類型與其對應的 payload 結構範例。
 var All = map[string]any{
 	TypeSystemOnlineCount:         SystemOnlineCount{},
@@ -209,4 +219,7 @@ var All = map[string]any{
 	TypeGuildMemberRoleChanged:    GuildMemberRoleChanged{},
 	TypeGuildJoinRequestCreated:   GuildJoinRequestCreated{},
 	TypeGuildJoinRequestReviewed:  GuildJoinRequestReviewed{},
+	TypeGuildAnnouncementCreated:  GuildAnnouncementChanged{},
+	TypeGuildAnnouncementUpdated:  GuildAnnouncementChanged{},
+	TypeGuildAnnouncementDeleted:  GuildAnnouncementChanged{},
 }

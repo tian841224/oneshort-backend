@@ -167,7 +167,6 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		PasswordKeys:     passwordKeys,
 		TrustedProxyHops: p.Config.Environment.HTTP.TrustedProxyHops,
 	})
-	c.Messaging.Wire(c.Party)
 	c.Identity.Wire(c.Party, c.Messaging)
 	if err := c.Identity.Validate(); err != nil {
 		_ = c.Close()
@@ -184,6 +183,7 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		TrustedProxyHops: p.Config.Environment.HTTP.TrustedProxyHops,
 	})
 	c.Party.Wire(c.Guild)
+	c.Messaging.Wire(c.Party, c.Guild)
 	c.Guild.Wire(c.Party, c.Messaging)
 	c.Stats = stats.New(stats.Deps{
 		Redis:     p.Redis,

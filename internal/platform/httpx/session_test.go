@@ -91,6 +91,7 @@ func TestSession_ResolvesPrincipalWithoutRefreshingCookie(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Equal(t, "GUEST", rec.Body.String())
+	require.Equal(t, 1, r.resolved)
 	require.Equal(t, []uuid.UUID{guest.SessionID}, r.touched)
 	require.Empty(t, rec.Result().Cookies(), "沒有延展時不寫 cookie")
 }
@@ -154,16 +155,6 @@ func TestSession_SkipsUnknownPathAndMethod(t *testing.T) {
 			require.Empty(t, r.touched)
 		})
 	}
-}
-
-func TestSession_ResolvesOncePerMountedRoute(t *testing.T) {
-	r := &fakeResolver{p: guest}
-
-	rec := sessionRequest(t, r, "valid")
-
-	require.Equal(t, http.StatusOK, rec.Code)
-	require.Equal(t, "GUEST", rec.Body.String())
-	require.Equal(t, 1, r.resolved)
 }
 
 func TestSession_ResolveErrorIsInternal(t *testing.T) {

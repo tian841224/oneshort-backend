@@ -20,16 +20,16 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
-// noBroadcast 是不應該被呼叫的 SessionBroadcaster。
+// noBroadcast 收到撤銷或帳號快取失效廣播時，直接讓測試失敗。
 type noBroadcast struct{ t *testing.T }
 
 func (b noBroadcast) PublishSessionRevoked(context.Context, uuid.UUID) error {
-	b.t.Error("格式不合的 token 不應該觸發撤銷廣播")
+	b.t.Error("空字串或格式錯誤的 token 不應觸發撤銷廣播")
 	return nil
 }
 
 func (b noBroadcast) PublishAccountSessionsInvalidated(context.Context, uuid.UUID) error {
-	b.t.Error("格式不合的 token 不應該觸發帳號快取失效廣播")
+	b.t.Error("空字串或格式錯誤的 token 不應觸發帳號快取失效廣播")
 	return nil
 }
 
@@ -41,32 +41,32 @@ func unreachableModule(t *testing.T) *identity.Module {
 	t.Cleanup(pool.Close)
 	return identity.New(identity.Deps{
 		Pool: pool, Tx: db.NewRunner(pool, db.Hooks{}), Clock: testkit.NewClock(),
-		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Sessions: noBroadcast{t},
+		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Sessions: noBroadcast{t: t},
 	})
 }
 
 func TestMalformedToken_SkipsDatabase(t *testing.T) {
 	m := unreachableModule(t)
-	ctx := context.Background()
 	valid, _, err := crypto.NewToken()
 	require.NoError(t, err)
 
 	for name, token := range map[string]string{
-		"empty":         "",
+		"empty token":   "",
 		"short":         "not-a-real-token",
 		"too long":      valid + "A",
 		"invalid chars": "+" + valid[1:],
 	} {
 		t.Run(name, func(t *testing.T) {
-			p, err := m.Resolve(ctx, token)
+			p, err := m.Resolve(t.Context(), token)
 			require.NoError(t, err)
 			require.True(t, p.IsAnonymous())
-			require.NoError(t, m.Logout(ctx, token))
+			require.NoError(t, m.Logout(t.Context(), token), "空字串或格式錯誤的 token 登出應直接成功")
 		})
 	}
 
 	t.Run("well-formed token reaches the database", func(t *testing.T) {
-		_, err := m.Resolve(ctx, valid)
+		_, err := m.Resolve(t.Context(), valid)
 		require.Error(t, err, "對照組：格式正確時會查資料庫，連不上就回錯誤")
 	})
 }

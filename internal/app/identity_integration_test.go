@@ -340,9 +340,13 @@ func TestQuickLoginAPI_StatusAndFullLifecycle(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, badQ.status)
 	require.Equal(t, apperr.CodeRequestValidationFailed, problem(t, badQ).Code)
 
-	badCode, _ := s.send(t, http.MethodGet, "/auth/quick-login/status?code=bad-1", randomIP(), "", "")
+	badCode, _ := s.send(t, http.MethodGet, "/auth/quick-login/status?code=BAD-CODE", randomIP(), "", "")
 	require.Equal(t, http.StatusBadRequest, badCode.status)
-	require.Equal(t, identity.ErrCodeInvalid.Code, problem(t, badCode).Code)
+	invalid := problem(t, badCode)
+	require.Equal(t, "IDENTITY_CODE_INVALID", invalid.Code)
+	require.Len(t, invalid.Errors, 1)
+	require.Equal(t, "code", invalid.Errors[0].Field)
+	require.Equal(t, "IDENTITY_CODE_INVALID", invalid.Errors[0].Code)
 
 	// 建立訪客並推進 11 分鐘（觸發中介層延展），再走快速登入原地升級，確認只送出單一新 cookie
 	guestToken := s.guest(t)

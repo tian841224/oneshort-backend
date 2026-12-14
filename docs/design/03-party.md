@@ -20,7 +20,6 @@ covers:
   - internal/app/party_guild_read_integration_test.go
   - internal/app/party_guild_write_integration_test.go
   - internal/app/party_guild_lifecycle_integration_test.go
-  - internal/app/party_guild_membership_integration_test.go
 ---
 
 # 03 — 隊伍（party 模組）

@@ -21,14 +21,17 @@ func TestPolicy_NotifyOnClose(t *testing.T) {
 		{"房主解散仍要通知其他成員", domain.KindQuick, domain.CloseByLeader, false, true},
 		{"一般隊伍閒置通知全隊", domain.KindStandard, domain.CloseIdleTimeout, true, true},
 		{"快速隊伍閒置只通知房主", domain.KindQuick, domain.CloseIdleTimeout, true, false},
-		{"訪客隊長過期", domain.KindStandard, domain.CloseLeaderExpired, false, true},
+		{"訪客隊長過期只通知其他成員", domain.KindStandard, domain.CloseLeaderExpired, false, true},
 		{"快速隊伍找不到房主", domain.KindQuick, domain.CloseLeaderExpired, false, true},
 		{"無人接任仍通知受影響成員", domain.KindStandard, domain.CloseEmpty, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := domain.Policy{Kind: tc.kind, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}
-			require.Equal(t, tc.leader, p.NotifyOnClose(tc.reason, true, tc.reason == domain.CloseByLeader))
-			require.Equal(t, tc.member, p.NotifyOnClose(tc.reason, false, false))
+			require.Equal(t, tc.leader, p.NotifyOnClose(tc.reason, true, tc.reason == domain.CloseByLeader), "隊長")
+			require.Equal(t, tc.member, p.NotifyOnClose(tc.reason, false, false), "其他成員")
+			if tc.reason == domain.CloseLeaderExpired {
+				require.False(t, p.NotifyOnClose(tc.reason, false, true), "未占隊長席的離隊訪客")
+			}
 		})
 	}
 }
@@ -39,10 +42,4 @@ func TestPolicy_NotifyOnGuildClose(t *testing.T) {
 	require.False(t, p.NotifyOnClose(domain.CloseByLeader, false, true))
 	require.True(t, p.NotifyOnClose(domain.CloseGuildDisbanded, true, false))
 	require.True(t, p.NotifyOnClose(domain.CloseGuildDisbanded, false, false))
-}
-
-func TestPolicy_ExpiryExcludesDepartingGuestWithoutLeaderSeat(t *testing.T) {
-	p := domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}
-	require.False(t, p.NotifyOnClose(domain.CloseLeaderExpired, false, true))
-	require.True(t, p.NotifyOnClose(domain.CloseLeaderExpired, false, false))
 }

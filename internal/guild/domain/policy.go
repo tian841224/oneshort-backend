@@ -2,7 +2,11 @@
 
 package domain
 
-import "github.com/tian841224/oneshort-backend/internal/platform/apperr"
+import (
+	"github.com/google/uuid"
+
+	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
+)
 
 // Actor 表示呼叫端在交易內鎖定重讀後的最新身分屬性。
 type Actor struct {
@@ -72,8 +76,8 @@ func RequireGuildMember(a Actor, role Role) error {
 	return nil
 }
 
-// CanReviewJoinRequests 限定會長及幹部查閱與審核申請。
-func CanReviewJoinRequests(a Actor, role Role) error {
+// RequireGuildOfficer 限定會長與幹部，查詢申請或公告是否存在前先檢查職務。
+func RequireGuildOfficer(a Actor, role Role) error {
 	if err := RequireGuildMember(a, role); err != nil {
 		return err
 	}
@@ -83,13 +87,31 @@ func CanReviewJoinRequests(a Actor, role Role) error {
 	return nil
 }
 
+// AnnouncementWriter 是已取得公會鎖後重讀的發文帳號與職務。
+type AnnouncementWriter struct {
+	AccountID uuid.UUID
+	Role      Role
+}
+
+func (w AnnouncementWriter) canUpdateAnnouncement(authorID *uuid.UUID, patch AnnouncementPatch) error {
+	// 只要要求寫入內容就要檢查作者，即使值與原文相同。
+	if w.Role.IsOfficerOrHigher() && !patch.Title.IsSet() && !patch.Body.IsSet() {
+		return nil
+	}
+	return w.canChangeContent(authorID)
+}
+
+func (w AnnouncementWriter) canChangeContent(authorID *uuid.UUID) error {
+	if w.Role == RoleLeader || (w.Role == RoleOfficer && authorID != nil && *authorID == w.AccountID) {
+		return nil
+	}
+	return ErrForbidden
+}
+
 // CanKick 會長可以移除幹部或成員，幹部僅能移除成員，因此也不能移除自己。
 func CanKick(a Actor, role, target Role) error {
-	if err := RequireGuildMember(a, role); err != nil {
+	if err := RequireGuildOfficer(a, role); err != nil {
 		return err
-	}
-	if !role.IsOfficerOrHigher() {
-		return ErrForbidden
 	}
 	if !target.Valid() {
 		return ErrMemberNotFound

@@ -34,6 +34,7 @@ const (
 	DefaultSessionVerifyInterval = 2 * time.Minute
 	DefaultConnLeaseTTL          = 90 * time.Second
 	MaxFrameBytes                = 8 * 1024
+	maxGuildChatFrameBytes       = 128 * 1024
 	DefaultSendBufferSize        = 256
 	MaxConnsPerAccount           = 10
 	MaxAnonymousConnsPerIP       = 50

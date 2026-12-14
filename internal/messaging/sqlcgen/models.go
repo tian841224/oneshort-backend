@@ -76,6 +76,17 @@ type GuildGuild struct {
 	UpdatedAt       time.Time
 }
 
+type GuildGuildAnnouncement struct {
+	ID              uuid.UUID
+	GuildID         uuid.UUID
+	Title           string
+	BodyHtml        string
+	Pinned          bool
+	AuthorAccountID *uuid.UUID
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+}
+
 type GuildGuildJoinRequest struct {
 	ID        uuid.UUID
 	GuildID   uuid.UUID
@@ -185,6 +196,7 @@ type MessagingChatMessage struct {
 	Body              *string
 	BodyHtml          *string
 	CreatedAt         time.Time
+	BodyHtmlSha256    []byte
 }
 
 type MessagingNotification struct {

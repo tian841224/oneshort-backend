@@ -1,0 +1,106 @@
+// 用途：綁定公會公告的路徑與內容，回傳公告列表、單筆公告或刪除結果。
+
+package guild
+
+import (
+	"net/http"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+
+	"github.com/tian841224/oneshort-backend/internal/kernel/opt"
+	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
+	"github.com/tian841224/oneshort-backend/internal/platform/principal"
+)
+
+type announcementURI struct {
+	GuildID        string `uri:"guildId" binding:"required,uuid"`
+	AnnouncementID string `uri:"announcementId" binding:"required,uuid"`
+}
+
+type createAnnouncementRequest struct {
+	Title    string             `json:"title" binding:"required,max=128"`
+	BodyHTML string             `json:"body_html" binding:"required"`
+	Pinned   opt.Optional[bool] `json:"pinned"`
+}
+
+type updateAnnouncementRequest struct {
+	Title    opt.Optional[string] `json:"title"`
+	BodyHTML opt.Optional[string] `json:"body_html"`
+	Pinned   opt.Optional[bool]   `json:"pinned"`
+}
+
+type announcementResponse struct {
+	ID              uuid.UUID  `json:"id"`
+	GuildID         uuid.UUID  `json:"guild_id"`
+	Title           string     `json:"title"`
+	BodyHTML        string     `json:"body_html"`
+	Pinned          bool       `json:"pinned"`
+	AuthorAccountID *uuid.UUID `json:"author_account_id"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+}
+
+func (m *Module) handleListAnnouncements(c *gin.Context) error {
+	var uri guildURI
+	if err := httpx.BindURI(c, &uri); err != nil {
+		return err
+	}
+	ctx := c.Request.Context()
+	out, err := m.listAnnouncements(ctx, principal.From(ctx), uuid.MustParse(uri.GuildID))
+	if err != nil {
+		return err
+	}
+	c.JSON(http.StatusOK, out)
+	return nil
+}
+
+func (m *Module) handleCreateAnnouncement(c *gin.Context) error {
+	var uri guildURI
+	if err := httpx.BindURI(c, &uri); err != nil {
+		return err
+	}
+	var req createAnnouncementRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		return err
+	}
+	ctx := c.Request.Context()
+	out, err := m.createAnnouncement(ctx, principal.From(ctx), uuid.MustParse(uri.GuildID), req)
+	if err != nil {
+		return err
+	}
+	c.JSON(http.StatusCreated, out)
+	return nil
+}
+
+func (m *Module) handleUpdateAnnouncement(c *gin.Context) error {
+	var uri announcementURI
+	if err := httpx.BindURI(c, &uri); err != nil {
+		return err
+	}
+	var req updateAnnouncementRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		return err
+	}
+	ctx := c.Request.Context()
+	out, err := m.updateAnnouncement(ctx, principal.From(ctx), uuid.MustParse(uri.GuildID), uuid.MustParse(uri.AnnouncementID), req)
+	if err != nil {
+		return err
+	}
+	c.JSON(http.StatusOK, out)
+	return nil
+}
+
+func (m *Module) handleDeleteAnnouncement(c *gin.Context) error {
+	var uri announcementURI
+	if err := httpx.BindURI(c, &uri); err != nil {
+		return err
+	}
+	ctx := c.Request.Context()
+	if err := m.deleteAnnouncement(ctx, principal.From(ctx), uuid.MustParse(uri.GuildID), uuid.MustParse(uri.AnnouncementID)); err != nil {
+		return err
+	}
+	c.Status(http.StatusNoContent)
+	return nil
+}

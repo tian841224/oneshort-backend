@@ -1,7 +1,6 @@
 //go:build integration
 
-// 用途：guild 核心 schema 的整合測試（需要真的 PostgreSQL）：逐條確認 guild.guilds、
-// guild.guild_members 與 party.parties.guild_id 外鍵約束、部分唯一索引、連帶刪除與升降版往返。
+// 用途：以 PostgreSQL 驗證公會、成員、公告與公會隊伍的資料約束、索引、連帶刪除和升降版往返。
 
 package migrations_test
 
@@ -9,6 +8,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -186,6 +186,54 @@ func TestGuildSchema_CascadesAndRestrict(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestGuildAnnouncement_Constraints(t *testing.T) {
+	pool := identityDB(t)
+	ctx := t.Context()
+	insert := func(tx pgx.Tx, guildID, authorID uuid.UUID, over map[string]any) error {
+		return insertRow(tx, "guild.guild_announcements", merged(map[string]any{
+			"id": newID(), "guild_id": guildID, "author_account_id": authorID,
+			"title": "活動", "body_html": "集合", "created_at": now, "updated_at": now,
+		}, over))
+	}
+	for _, tc := range []struct {
+		name, constraint string
+		over             map[string]any
+		is               func(error, string) bool
+	}{
+		{"公會不存在", "guild_id_fk", map[string]any{"guild_id": newID()}, db.IsForeignKeyViolation},
+		{"作者不存在", "author_account_id_fk", map[string]any{"author_account_id": newID()}, db.IsForeignKeyViolation},
+		{"空白標題", "title_ck", map[string]any{"title": " \t\u3000"}, db.IsCheckViolation},
+		{"標題過長", "title_ck", map[string]any{"title": strings.Repeat("字", 129)}, db.IsCheckViolation},
+		{"空白內文", "body_html_ck", map[string]any{"body_html": ""}, db.IsCheckViolation},
+		{"內文過長", "body_html_ck", map[string]any{"body_html": strings.Repeat("字", 20001)}, db.IsCheckViolation},
+		{"更新時間早於建立", "updated_at_ck", map[string]any{"updated_at": now.Add(-time.Second)}, db.IsCheckViolation},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := inTx(t, pool, func(tx pgx.Tx, f fixture) error {
+				return insert(tx, mustGuild(t, tx, nil), f.member, tc.over)
+			})
+			require.True(t, tc.is(err, "guild_announcements_"+tc.constraint), "%v", err)
+		})
+	}
+	require.NoError(t, inTx(t, pool, func(tx pgx.Tx, f fixture) error {
+		gid := mustGuild(t, tx, nil)
+		require.NoError(t, insert(tx, gid, f.member, map[string]any{
+			"title": strings.Repeat("字", 128), "body_html": strings.Repeat("<b>字</b>", 2500),
+		}))
+		mustExec(t, tx, "DELETE FROM identity.accounts WHERE id=$1", f.member)
+		var author *uuid.UUID
+		var pinned bool
+		require.NoError(t, tx.QueryRow(ctx, "SELECT author_account_id, pinned FROM guild.guild_announcements WHERE guild_id=$1", gid).Scan(&author, &pinned))
+		require.Nil(t, author)
+		require.False(t, pinned)
+		mustExec(t, tx, "DELETE FROM guild.guilds WHERE id=$1", gid)
+		var count int
+		require.NoError(t, tx.QueryRow(ctx, "SELECT count(*) FROM guild.guild_announcements WHERE guild_id=$1", gid).Scan(&count))
+		require.Zero(t, count)
+		return nil
+	}))
+}
+
 func TestGuildMigration_DownAndUp(t *testing.T) {
 	pool := testkit.NewDB(t)
 	m, err := db.NewMigrator(pool)
@@ -201,6 +249,8 @@ func TestGuildMigration_DownAndUp(t *testing.T) {
 
 		require.NoError(t, m.Up(ctx))
 		require.NoError(t, pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM information_schema.schemata WHERE schema_name = 'guild')`).Scan(&exists))
+		require.True(t, exists)
+		require.NoError(t, pool.QueryRow(ctx, "SELECT to_regclass('guild.guild_announcements') IS NOT NULL").Scan(&exists))
 		require.True(t, exists)
 	}
 }

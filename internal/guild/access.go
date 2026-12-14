@@ -1,4 +1,4 @@
-// 用途：查詢與鎖定公會職務，授權即時房間和跨模組的公會隊伍操作。
+// 用途：查詢與鎖定公會職務，授權即時房間、公會聊天和隊伍操作。
 
 package guild
 
@@ -52,7 +52,19 @@ func activeRole(ctx context.Context, q *sqlcgen.Queries, guildID, accountID uuid
 	return domain.Role(role), nil
 }
 
-// LockMemberRole 在取得隊伍鎖之前，先共用鎖定有效公會及指定成員，未加入或公會已停用的帳號不列入結果。
+// GetMemberRole 查詢現任職務，非成員與已停用的公會都視為找不到。
+func (m *Module) GetMemberRole(ctx context.Context, q db.Querier, guildID, accountID uuid.UUID) (string, error) {
+	role, err := activeRole(ctx, sqlcgen.New(q), guildID, accountID)
+	if err != nil {
+		return "", err
+	}
+	if !role.Valid() {
+		return "", domain.ErrNotFound
+	}
+	return string(role), nil
+}
+
+// LockMemberRole 共用鎖定有效公會及指定成員，未加入或公會已停用的帳號不列入結果。
 func (m *Module) LockMemberRole(ctx context.Context, tx db.Tx, guildID uuid.UUID, accountIDs ...uuid.UUID) (map[uuid.UUID]string, error) {
 	q := sqlcgen.New(tx)
 	roles := make(map[uuid.UUID]string)

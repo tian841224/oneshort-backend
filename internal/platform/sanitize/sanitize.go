@@ -42,6 +42,14 @@ func newGuildPolicy() *bluemonday.Policy {
 	return p
 }
 
+// GuildBodyHTML 清洗公告與聊天內文。原文含零字元時回傳空結果，讓寫入端拒絕整筆異動。
+func GuildBodyHTML(raw string) Result {
+	if strings.ContainsRune(raw, 0) {
+		return Result{}
+	}
+	return GuildHTML(raw)
+}
+
 // GuildHTML 以公會富文字白名單清洗 raw，並計算可見字元數。
 // 清洗後若沒有任何可見文字，回傳空的 Result{HTML: "", VisibleRunes: 0}。
 func GuildHTML(raw string) Result {

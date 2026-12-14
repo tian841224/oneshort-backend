@@ -20,17 +20,13 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
-func TestLobbyChatHistoryStartsEmpty(t *testing.T) {
-	_, srv := newRealtimeAppServer(t)
-	s := identityServer{srv: srv}
-	res, _ := s.send(t, http.MethodGet, "/lobby/messages", randomIP(), "", "")
-	require.Equal(t, http.StatusOK, res.status, string(res.body))
-	require.JSONEq(t, `{"items":[],"next_cursor":null}`, string(res.body))
-}
-
 func TestLobbyChatSendAndRead(t *testing.T) {
 	c, srv := newRealtimeAppServer(t)
 	s := identityServer{srv: srv}
+	empty, _ := s.send(t, http.MethodGet, "/lobby/messages", randomIP(), "", "")
+	require.Equal(t, http.StatusOK, empty.status, string(empty.body))
+	require.JSONEq(t, `{"items":[],"next_cursor":null}`, string(empty.body))
+
 	clk := c.Clock.(*testkit.Clock)
 	startGatewayAndOutbox(t, c, false)
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)

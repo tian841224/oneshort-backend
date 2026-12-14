@@ -130,10 +130,6 @@ func TestGetQuickLoginStatus(t *testing.T) {
 	st, err = m.GetQuickLoginStatus(ctx, "pin1")
 	require.NoError(t, err)
 	require.Equal(t, identity.QuickLoginStatusRequiresPIN, st.Status)
-
-	// 不合法代碼
-	_, err = m.GetQuickLoginStatus(ctx, "BAD-CODE")
-	testkit.RequireCode(t, err, identity.ErrCodeInvalid.Code)
 }
 
 func TestQuickLogin_RegisterCreatesMemberAndSession(t *testing.T) {

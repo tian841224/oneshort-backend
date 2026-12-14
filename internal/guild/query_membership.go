@@ -118,7 +118,7 @@ func (m *Module) listJoinRequests(ctx context.Context, p principal.Principal, gu
 		if err != nil {
 			return err
 		}
-		if err := domain.CanReviewJoinRequests(actorOf(p), role); err != nil {
+		if err := domain.RequireGuildOfficer(actorOf(p), role); err != nil {
 			return err
 		}
 		rows, err := q.ListPendingGuildJoinRequests(ctx, sqlcgen.ListPendingGuildJoinRequestsParams{GuildID: guildID, AfterAt: at, AfterID: id, PageLimit: limit})

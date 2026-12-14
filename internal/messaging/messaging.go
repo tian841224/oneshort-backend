@@ -29,6 +29,11 @@ type partyChat interface {
 	LockChatSender(context.Context, db.Tx, uuid.UUID, uuid.UUID, uuid.UUID) error
 }
 
+type guildChat interface {
+	GetMemberRole(context.Context, db.Querier, uuid.UUID, uuid.UUID) (string, error)
+	LockMemberRole(context.Context, db.Tx, uuid.UUID, ...uuid.UUID) (map[uuid.UUID]string, error)
+}
+
 // Deps 是建立 messaging.Module 所需的平台依賴。
 type Deps struct {
 	Pool       *db.Pool
@@ -50,6 +55,7 @@ type Module struct {
 	logger     *slog.Logger
 	chatSender chatSenderResolver
 	parties    partyChat
+	guilds     guildChat
 	sessions   sessionLocker
 	publisher  realtime.DirectPublisher
 }
@@ -75,12 +81,13 @@ func New(d Deps) *Module {
 	}
 }
 
-// Wire 在兩個模組建立後接上隊伍的聊天資格查詢。
-func (m *Module) Wire(parties partyChat) {
-	if parties == nil || m.chatSender == nil || m.publisher == nil {
-		panic("messaging: 隊伍、發言角色與即時發布不可為 nil")
+// Wire 接上隊伍與公會的聊天資格查詢。
+func (m *Module) Wire(parties partyChat, guilds guildChat) {
+	if parties == nil || guilds == nil || m.chatSender == nil || m.publisher == nil {
+		panic("messaging: 隊伍、公會、發言角色與即時發布不可為 nil")
 	}
 	m.parties = parties
+	m.guilds = guilds
 }
 
 // Notification 是其他模組透過 Notify 在交易內寫入個人通知的輸入項目。

@@ -57,7 +57,8 @@ FROM messaging.chat_messages
 WHERE sender_character_id = $1
   AND client_msg_id = $2
   AND channel_type = $3 AND channel_id IS NOT DISTINCT FROM $4::uuid
-  AND body = $5
+  AND body IS NOT DISTINCT FROM $5::text
+  AND body_html_sha256 IS NOT DISTINCT FROM $6::bytea
 `
 
 type FindChatMessageByClientIDParams struct {
@@ -66,6 +67,7 @@ type FindChatMessageByClientIDParams struct {
 	ChannelType       string
 	ChannelID         *uuid.UUID
 	Body              *string
+	BodyHtmlSha256    []byte
 }
 
 type FindChatMessageByClientIDRow struct {
@@ -80,6 +82,7 @@ func (q *Queries) FindChatMessageByClientID(ctx context.Context, arg FindChatMes
 		arg.ChannelType,
 		arg.ChannelID,
 		arg.Body,
+		arg.BodyHtmlSha256,
 	)
 	var i FindChatMessageByClientIDRow
 	err := row.Scan(&i.ID, &i.CreatedAt)
@@ -88,8 +91,10 @@ func (q *Queries) FindChatMessageByClientID(ctx context.Context, arg FindChatMes
 
 const insertChatMessage = `-- name: InsertChatMessage :one
 
-INSERT INTO messaging.chat_messages (channel_type, channel_id, sender_character_id, client_msg_id, body, created_at)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO messaging.chat_messages
+    (channel_type, channel_id, sender_character_id, client_msg_id, body, body_html, body_html_sha256, created_at)
+VALUES ($1, $2, $3, $4,
+        $5, $6, $7, $8)
 ON CONFLICT ON CONSTRAINT chat_messages_client_msg_uq DO NOTHING
 RETURNING id, created_at
 `
@@ -100,6 +105,8 @@ type InsertChatMessageParams struct {
 	SenderCharacterID uuid.UUID
 	ClientMsgID       uuid.UUID
 	Body              *string
+	BodyHtml          *string
+	BodyHtmlSha256    []byte
 	CreatedAt         time.Time
 }
 
@@ -108,7 +115,7 @@ type InsertChatMessageRow struct {
 	CreatedAt time.Time
 }
 
-// 用途：寫入純文字聊天、核對重送、查詢歷史與分批清理過期資料。
+// 用途：寫入聊天訊息、核對重送、查詢歷史與分批清理過期資料。
 func (q *Queries) InsertChatMessage(ctx context.Context, arg InsertChatMessageParams) (InsertChatMessageRow, error) {
 	row := q.db.QueryRow(ctx, insertChatMessage,
 		arg.ChannelType,
@@ -116,11 +123,86 @@ func (q *Queries) InsertChatMessage(ctx context.Context, arg InsertChatMessagePa
 		arg.SenderCharacterID,
 		arg.ClientMsgID,
 		arg.Body,
+		arg.BodyHtml,
+		arg.BodyHtmlSha256,
 		arg.CreatedAt,
 	)
 	var i InsertChatMessageRow
 	err := row.Scan(&i.ID, &i.CreatedAt)
 	return i, err
+}
+
+const listRecentGuildMessages = `-- name: ListRecentGuildMessages :many
+SELECT m.id, m.body_html, (m.body_html_sha256 IS NULL)::boolean AS needs_sanitizing, m.created_at,
+       c.id AS sender_id, c.name AS sender_name, c.job_class_id, c.level
+FROM (
+    SELECT id, body_html, body_html_sha256, created_at, sender_character_id
+    FROM messaging.chat_messages
+    WHERE channel_type = 'GUILD' AND channel_id = $1::uuid
+      AND created_at > $2::timestamptz
+    ORDER BY created_at DESC, id DESC
+    LIMIT 100
+) AS m
+JOIN identity.character_profiles_v AS c ON c.id = m.sender_character_id
+WHERE $3::timestamptz IS NULL
+   OR (m.created_at, m.id) < ($3::timestamptz, $4::bigint)
+ORDER BY m.created_at DESC, m.id DESC
+LIMIT $5::integer
+`
+
+type ListRecentGuildMessagesParams struct {
+	GuildID         uuid.UUID
+	Cutoff          time.Time
+	CursorCreatedAt *time.Time
+	CursorID        int64
+	PageLimit       int32
+}
+
+type ListRecentGuildMessagesRow struct {
+	ID              int64
+	BodyHtml        *string
+	NeedsSanitizing bool
+	CreatedAt       time.Time
+	SenderID        uuid.UUID
+	SenderName      string
+	JobClassID      int16
+	Level           int16
+}
+
+// 先限定整個公會可讀的最新一百則，再套用分頁游標。
+func (q *Queries) ListRecentGuildMessages(ctx context.Context, arg ListRecentGuildMessagesParams) ([]ListRecentGuildMessagesRow, error) {
+	rows, err := q.db.Query(ctx, listRecentGuildMessages,
+		arg.GuildID,
+		arg.Cutoff,
+		arg.CursorCreatedAt,
+		arg.CursorID,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRecentGuildMessagesRow{}
+	for rows.Next() {
+		var i ListRecentGuildMessagesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.BodyHtml,
+			&i.NeedsSanitizing,
+			&i.CreatedAt,
+			&i.SenderID,
+			&i.SenderName,
+			&i.JobClassID,
+			&i.Level,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listRecentLobbyMessages = `-- name: ListRecentLobbyMessages :many

@@ -149,6 +149,20 @@ func TestAllow_FallsBackToMemoryWhenRedisIsDown(t *testing.T) {
 	require.Equal(t, 1, c.rejected[ratelimit.Login])
 }
 
+func TestAllow_GuildChatUsesSeparateAccountQuota(t *testing.T) {
+	clk := testkit.NewClock()
+	l := ratelimit.New(nil, clk, quiet, ratelimit.Hooks{})
+	require.False(t, ratelimit.ChatGuild.ByIP())
+	for _, class := range []ratelimit.Class{ratelimit.ChatGuild, ratelimit.ChatParty} {
+		n, last := allowN(t, l, class, "a:1", 6)
+		require.Equal(t, 5, n)
+		require.Equal(t, time.Second, last.RetryAfter)
+	}
+	clk.Advance(time.Second)
+	n, _ := allowN(t, l, ratelimit.ChatGuild, "a:1", 2)
+	require.Equal(t, 1, n)
+}
+
 func TestClass_Table(t *testing.T) {
 	for _, c := range []ratelimit.Class{ratelimit.Query, ratelimit.Write, ratelimit.Login, ratelimit.GuestCreate, ratelimit.BugReport, ratelimit.WSConnect} {
 		require.True(t, c.Valid(), c)

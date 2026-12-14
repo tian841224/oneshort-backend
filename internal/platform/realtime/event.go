@@ -56,6 +56,19 @@ func GuildRoom(guildID uuid.UUID) string {
 	return RoomPrefixGuild + ":" + guildID.String()
 }
 
+// ParseGuildRoom 只接受公會成員房間的標準名稱，排除幹部房間。
+func ParseGuildRoom(room string) (uuid.UUID, bool) {
+	raw, ok := strings.CutPrefix(room, RoomPrefixGuild+":")
+	if !ok {
+		return uuid.Nil, false
+	}
+	id, err := uuid.Parse(raw)
+	if err != nil || id == uuid.Nil || id.String() != raw {
+		return uuid.Nil, false
+	}
+	return id, true
+}
+
 // GuildOfficersRoom 回傳公會幹部房間名稱。
 func GuildOfficersRoom(guildID uuid.UUID) string {
 	return RoomPrefixGuild + ":" + guildID.String() + ":officers"

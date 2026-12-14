@@ -123,7 +123,7 @@ type ClientOpHandler interface {
 |---|---|
 | ping 間隔 | 30 秒；pong 逾時 60 秒 |
 | pong 時 | 呼叫 `principal.Resolver.Touch`（identity 實作，節流 10 分鐘）＋ `realtime.PresenceTracker.Renew`（stats 實作，在線租約） |
-| 讀取上限 | 8 KB／訊息（`chat.send` 的本文長度另依聊天規則以字元數檢查） |
+| 讀取上限 | 會員對 `guild:{id}` 的 `chat.send` 每則 128 KiB，其餘每則 8 KiB。超過上限以 1009 關閉連線，本文長度另依聊天規則以字元數檢查 |
 | 每連線送出緩衝 | 256；滿了以 close code 4429 關閉 |
 | 每帳號連線上限 | 10（Redis 計數，Redis 不可用時退回單機計數） |
 | session 撤銷 | close code 4401 |
@@ -178,7 +178,7 @@ type Job struct {
 | `identity.session-purge` | 每日 04:00（遊戲時區） | identity |
 | `identity.auth-cleanup` | 每 1 小時（刪除過期的 `merge_intents`） | identity |
 | `guild.weekly-match` | 週四 08:00（遊戲時區），週期開始前可補跑 | guild |
-| `messaging.chat-retention` | 每 10 分鐘 | messaging（按大廳、隊伍分別處理，每批最多刪除 500 則建立滿 24 小時的訊息，略過已鎖定的資料） |
+| `messaging.chat-retention` | 每 10 分鐘 | messaging 依頻道種類分批清理。大廳與隊伍保留 24 小時，公會保留 30 天。每批最多刪除 500 則，略過已鎖定的資料 |
 | `messaging.notification-retention` | 每 1 小時（刪除建立超過 7 天的通知） | messaging |
 | `stats.daily-snapshot` | 每日 00:00:30（遊戲時區），當日可補跑 | stats |
 | `stats.online-broadcast` | 每 10 秒（數字沒變不送） | stats |
