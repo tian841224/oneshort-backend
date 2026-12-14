@@ -45,7 +45,7 @@ func (m *Module) OnGuestExpired(ctx context.Context, tx db.Tx, accountID uuid.UU
 		if len(roster) == 0 {
 			continue
 		}
-		party := lockedParty{ID: p.ID, Policy: policyOf(p.Kind, p.Scope, p.Timing), Status: p.Status, HiddenReason: p.HiddenReason}
+		party := lockedParty{ID: p.ID, Policy: policyOf(p.Kind, p.Scope, p.Timing), GuildID: p.GuildID, Status: p.Status, HiddenReason: p.HiddenReason}
 		plan, err := party.Policy.PlanGuestDeparture(accountID, roster)
 		if err != nil {
 			return false, 0, err

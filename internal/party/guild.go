@@ -133,6 +133,9 @@ func (m *Module) RevokeGuildManagement(ctx context.Context, tx db.Tx, guildID, a
 
 // 已在隊的幹部由關團流程一次收回兩個房間。未在隊的幹部只有隊伍狀態訂閱。
 func guildClosureRevocations(ctx context.Context, q *sqlcgen.Queries, party lockedParty, members []sqlcgen.EndMembershipsForClosureRow) ([]realtime.Event, error) {
+	if party.GuildID == nil {
+		return nil, ErrConcurrentChange
+	}
 	managers, err := q.ListGuildPartyManagers(ctx, *party.GuildID)
 	if err != nil {
 		return nil, err
