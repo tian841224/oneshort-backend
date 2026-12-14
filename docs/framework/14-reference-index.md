@@ -79,6 +79,7 @@
 | 唯讀詳情的檢視資格與遮罩、keyset 列表、可選篩選的單一 SQL（3.2） | `internal/party/query.go`、`db/queries/party/read.sql` | `sqlc.narg` 可選條件；職業／等級篩選以 `EXISTS` 檢查空位；公開列表用部分索引 `parties_public_list_idx` |
 | AEAD keyring（輪替、AAD 綁定）與設定載入驗證（3.2） | `internal/platform/crypto/keyring.go`、`keyring_test.go`、`internal/platform/config/config.go` 的 `PartyPasswordKeys` | 密文格式含金鑰 ID，第一把加密、其餘只解密；設定在啟動時解析驗證，錯誤訊息不含金鑰 |
 | 「只計失敗」的限流：先扣、成功退還（3.2） | `internal/platform/ratelimit/ratelimit.go` 的 `Refund`、`internal/party/password.go`、`ratelimit_integration_test.go` | Redis Lua 與記憶體版本結果一致；兩層額度（帳號×隊伍、IP）任一層被擋時退還已扣的另一層 |
+| 只計密碼錯誤且需跨 Redis 降級退回原計數的限流（5.2） | `internal/platform/ratelimit/ratelimit.go` 的 `Reserve` 與 `Reservation.Refund`、`internal/guild/application.go`、`internal/app/guild_password_integration_test.go` | 交易外分別預留帳號與公會、來源 IP 的額度。鎖定後重驗資格與設定，只有密碼確實錯誤才計次 |
 | 申請、審核、取消的寫入用例：受影響集合鎖定、接受後重新判斷、並發測試（3.3） | `internal/party/application.go`、`db/queries/party/application.sql`、`internal/app/party_application_integration_test.go` | 無鎖算出集合 → 依 id 升序單一語句鎖住 → 上鎖後重查集合（變大回 409）；排他衝突時整個交易回滾；席位選擇 `BestSlot` 在 `domain/application.go`，狀態重算 `AfterActivity` 在 `domain/lifecycle.go`，不需要重建整個聚合 |
 | 席位條件比對（職業 OR、等級區間）（3.3） | `internal/kernel/jobclass/jobclass.go`、`internal/party/domain/application.go`、`application_test.go` | 空條件代表不限；挑選優先順序的預期值直接寫在表格測試 |
 | 通知與即時事件在同一交易登記（3.3） | `internal/party/application.go` 的 `acceptApplication`、`internal/events/events.go` | 通知經 `messaging.Notify`（依偏好過濾），房間事件經 outbox；自己審核自己的事不通知自己 |

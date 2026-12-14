@@ -4,24 +4,74 @@ package guild
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
 
 	"github.com/tian841224/oneshort-backend/internal/guild/domain"
 	"github.com/tian841224/oneshort-backend/internal/guild/sqlcgen"
+	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/crypto"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
+	"github.com/tian841224/oneshort-backend/internal/platform/ratelimit"
 )
 
 // JoinGuild 加入公會。重送尚未審核的申請只回傳待審狀態。
-func (m *Module) JoinGuild(ctx context.Context, p principal.Principal, guildID uuid.UUID, password string) (domain.JoinStatus, error) {
+func (m *Module) JoinGuild(ctx context.Context, p principal.Principal, guildID uuid.UUID, password, clientIP string) (status domain.JoinStatus, err error) {
+	if err := domain.RequireMemberAccount(actorOf(p)); err != nil {
+		return "", err
+	}
 	if password != "" {
 		if err := domain.ValidatePassword(password); err != nil {
 			return "", err
 		}
 	}
+	settings, err := sqlcgen.New(m.pool).GetGuildJoinSettings(ctx, guildID)
+	if db.IsNoRows(err) {
+		return "", domain.ErrNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("guild: 讀取入會設定失敗: %w", err)
+	}
+
+	// 先預留兩層額度再比對，避免在持有帳號與公會鎖時等待 Redis 或 bcrypt。
+	var verified bool
+	if domain.JoinMode(settings.JoinMode) == domain.JoinModePassword && password != "" && settings.PasswordHash != nil {
+		for _, limit := range []struct {
+			class   ratelimit.Class
+			subject string
+		}{
+			{ratelimit.GuildPassword, p.AccountID.String() + ":" + guildID.String()},
+			{ratelimit.GuildPasswordIP, clientIP},
+		} {
+			d, limitErr := m.limiter.Reserve(ctx, limit.class, limit.subject)
+			if limitErr != nil {
+				return "", fmt.Errorf("guild: 入會限流判斷失敗: %w", limitErr)
+			}
+			if !d.Allowed {
+				return "", apperr.ErrRateLimited.WithRetryAfter(d.RetryAfter)
+			}
+			// 只有鎖內確認的密碼錯誤計次。下一層額度不足或設定改變也要退回。
+			defer func() {
+				if errors.Is(err, domain.ErrPasswordIncorrect) {
+					return
+				}
+				if refundErr := d.Refund(context.WithoutCancel(ctx)); refundErr != nil {
+					m.logger.WarnContext(ctx, "退還公會密碼限流額度失敗", "class", string(limit.class))
+				}
+			}()
+		}
+		verified, err = crypto.VerifyPassword(password, *settings.PasswordHash)
+		if err != nil {
+			return "", err
+		}
+	}
+	return m.applyJoin(ctx, p, guildID, settings, password != "", verified)
+}
+
+func (m *Module) applyJoin(ctx context.Context, p principal.Principal, guildID uuid.UUID, settings sqlcgen.GetGuildJoinSettingsRow, supplied, verified bool) (domain.JoinStatus, error) {
 	var out domain.JoinStatus
 	err := m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
 		row, fresh, err := m.lockGuild(ctx, tx, p, guildID)
@@ -37,20 +87,18 @@ func (m *Module) JoinGuild(ctx context.Context, p principal.Principal, guildID u
 			return err
 		}
 
-		var verified bool
+		if row.JoinMode != settings.JoinMode {
+			return ErrJoinSettingsChanged
+		}
 		var requestID uuid.UUID
 		mode := domain.JoinMode(row.JoinMode)
 		switch mode {
 		case domain.JoinModePassword:
-			if password == "" {
+			if row.PasswordHash == nil || settings.PasswordHash == nil || *row.PasswordHash != *settings.PasswordHash {
+				return ErrJoinSettingsChanged
+			}
+			if !supplied {
 				return domain.ErrPasswordRequired
-			}
-			if row.PasswordHash == nil {
-				return domain.ErrPasswordIncorrect
-			}
-			verified, err = crypto.VerifyPassword(password, *row.PasswordHash)
-			if err != nil {
-				return err
 			}
 		case domain.JoinModeApproval:
 			requestID, err = uuid.NewV7()

@@ -78,19 +78,37 @@ func (q *Queries) FindGuildSuccessor(ctx context.Context, arg FindGuildSuccessor
 }
 
 const getActiveGuildForShare = `-- name: GetActiveGuildForShare :one
-
 SELECT id
 FROM guild.guilds
 WHERE id = $1 AND is_active
 FOR SHARE
 `
 
-// 用途：在公會鎖內管理成員職務、入會申請與交接，並提供隊伍授權所需的共用鎖。
 func (q *Queries) GetActiveGuildForShare(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, getActiveGuildForShare, id)
 	var id_2 uuid.UUID
 	err := row.Scan(&id_2)
 	return id_2, err
+}
+
+const getGuildJoinSettings = `-- name: GetGuildJoinSettings :one
+
+SELECT join_mode, password_hash
+FROM guild.guilds
+WHERE id = $1 AND is_active
+`
+
+type GetGuildJoinSettingsRow struct {
+	JoinMode     string
+	PasswordHash *string
+}
+
+// 用途：讀取入會設定，在公會鎖內管理職務、申請與交接，並提供隊伍授權所需的共用鎖。
+func (q *Queries) GetGuildJoinSettings(ctx context.Context, guildID uuid.UUID) (GetGuildJoinSettingsRow, error) {
+	row := q.db.QueryRow(ctx, getGuildJoinSettings, guildID)
+	var i GetGuildJoinSettingsRow
+	err := row.Scan(&i.JoinMode, &i.PasswordHash)
+	return i, err
 }
 
 const getPendingGuildJoinRequestForUpdate = `-- name: GetPendingGuildJoinRequestForUpdate :one

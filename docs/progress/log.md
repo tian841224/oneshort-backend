@@ -954,3 +954,11 @@
 - **驗證**　一次性 PostgreSQL 與 Redis、Linux Go 1.27.5。程式與資安複審通過。`go build ./...` 和 `GOFLAGS=-timeout=45m make check` 全數通過（產生碼比對、lint、架構檢查、單元與 `-race` 整合測試）。`internal/app` 耗時 700.187 秒，延長的逾時上限僅套用於本機檢查。已驗證幹部在隊與未入隊時代關隱藏隊伍的通知署名、收件人與關團唯讀限制。涵蓋分身、主機時間差、舊席位及 30 天保留期限。另將爭取最後一個名額、同時轉讓、重新驗證職務、保留原有席位與回滾五個案例打亂順序各跑三次。
 - **查詢計畫**　PostgreSQL 16 的 `EXPLAIN (ANALYZE, BUFFERS)` 使用 20 萬筆會員及 20 萬筆待審申請。公會列表、我的公會、成員與待審申請的首頁和次頁分別使用 `guilds_active_list_idx`、`guild_members_mine_idx`、`guild_members_list_idx`、`guild_join_requests_pending_idx`。四個列表的次頁游標都由索引處理，公會人數統計按帳號主鍵查詢，避免逐筆重掃帳號表。另以公開、公會各 2 萬支隊伍驗證預設列表、關團及條件分頁均使用 `parties_guild_status_idx`，個人隊伍與參與歷史使用 `party_members_character_id_idx`，批次席位使用 `party_members_slot_id_idx`。資料含 4,000 筆未結束的舊關團席位。個人歷史缺少人數快照時，從 `party.member_periods_v` 依參與期間計數，使用 `party_members_party_id_idx` 與 `parties_pk`。以在隊、關團、提前離隊共 21 筆驗證人數皆正確。通用與自訂查詢計畫均未循序掃描隊伍或成員大表，各跑八次捨棄首輪後的執行時間中位數分別為 1.17 與 1.22 毫秒。
 - **限制與下一步**　完成本機驗證，尚未開 PR 或執行遠端 CI。待 5.2 合併至 `develop` 後，進入 5.3 公告與公會聊天。
+
+## 2026-12-14 — 5.2 公會密碼入會與審查修正
+
+- **分支／PR**　`feat/5.2-guild-membership` → `develop`，[PR #102](https://github.com/tian841224/oneshort-backend/pull/102)。
+- **完成**　保留 `6200262` 的訪客過期關團修正。密碼入會在交易外預留帳號與公會、來源 IP 兩層額度並比對密碼。取得鎖後重新確認登入狀態、成員資格與入會設定。設定改變時回 409，超過額度時回 429 與 `Retry-After`。
+- **決定**　依 design/08 C93，公會額度獨立於隊伍，只計密碼錯誤。即使 Redis 狀態切換也退還至原始計數。若當時 Redis 無法退還，記錄警告並等額度按時間回補。
+- **驗證**　獨立程式與資安複審通過。一次性 PostgreSQL 及 Redis 上的 `go build ./...`、`GOFLAGS=-timeout=45m make check` 通過，涵蓋設定變更、等待鎖時登入到期、額度回補邊界及 Redis 降級與恢復。
+- **下一步**　待 GitHub 重審、必要檢查通過且 PR 合併到 `develop` 後再進入 5.3。

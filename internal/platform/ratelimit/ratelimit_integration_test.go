@@ -21,6 +21,70 @@ import (
 // subject 回傳這個測試專用的對象，避免和共用 Redis 裡其他測試的 key 衝突。
 func subject() string { return "test:" + uuid.Must(uuid.NewV7()).String() }
 
+func TestRedis_RefundUsesReservationStore(t *testing.T) {
+	ctx, clk, rdb := t.Context(), testkit.NewClock(), testkit.NewRedis(t)
+	var c counters
+	l := ratelimit.New(rdb, clk, quiet, c.hooks())
+	peer := ratelimit.New(rdb, clk, quiet, ratelimit.Hooks{})
+	const class = ratelimit.GuildPassword
+	// 只讓測試專用的 key 讀不到數字，觸發同一個限流器的單機降級。
+	bad := subject()
+	require.NoError(t, rdb.Set(ctx, "rl:{guild_password:"+bad+"}:0", "非數字", time.Minute).Err())
+	fallback := func() {
+		t.Helper()
+		before := c.fallback
+		_, err := l.Allow(ctx, class, bad)
+		require.NoError(t, err)
+		require.Equal(t, before+1, c.fallback)
+	}
+	remote, local := subject(), subject()
+	redisCharge, err := l.Reserve(ctx, class, remote)
+	require.NoError(t, err)
+	require.True(t, redisCharge.Allowed)
+	fallback()
+	memoryCharge, err := l.Reserve(ctx, class, local)
+	require.NoError(t, err)
+	require.True(t, memoryCharge.Allowed)
+	require.NoError(t, redisCharge.Refund(ctx))
+	n, _ := allowN(t, peer, class, remote, 6)
+	require.Equal(t, 5, n, "降級後仍須退回 Redis")
+
+	// 恢復 Redis 後，單機預留的額度不能拿來退還另一個實例的用量。
+	clk.Advance(6 * time.Second)
+	d, err := peer.Allow(ctx, class, local)
+	require.NoError(t, err)
+	require.True(t, d.Allowed)
+	require.NoError(t, memoryCharge.Refund(ctx))
+	n, _ = allowN(t, peer, class, local, 6)
+	require.Equal(t, 4, n)
+	fallback()
+	n, _ = allowN(t, l, class, local, 6)
+	require.Equal(t, 5, n, "恢復後仍須退回原單機計數")
+}
+
+func TestRedis_RefundFailureKeepsLocalQuota(t *testing.T) {
+	ctx, rdb := t.Context(), testkit.NewRedis(t)
+	var c counters
+	l := ratelimit.New(rdb, testkit.NewClock(), quiet, c.hooks())
+	sub := subject()
+	charge, err := l.Reserve(ctx, ratelimit.GuildPassword, sub)
+	require.NoError(t, err)
+	require.True(t, charge.Allowed)
+	require.Zero(t, c.fallback)
+
+	// 只關閉這個測試的連線，讓同一個對象在單機另有一次用量。
+	require.NoError(t, rdb.Close())
+	d, err := l.Allow(ctx, ratelimit.GuildPassword, sub)
+	require.NoError(t, err)
+	require.True(t, d.Allowed)
+	require.Equal(t, 1, c.fallback)
+	require.Error(t, charge.Refund(ctx))
+	n, last := allowN(t, l, ratelimit.GuildPassword, sub, 5)
+	require.Equal(t, 4, n)
+	require.False(t, last.Allowed)
+	require.Equal(t, 2*time.Minute, last.RetryAfter)
+}
+
 func TestRedis_MatchesMemoryImplementation(t *testing.T) {
 	rdb := testkit.NewRedis(t)
 	clk := testkit.NewClock()

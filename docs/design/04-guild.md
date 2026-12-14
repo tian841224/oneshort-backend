@@ -10,6 +10,7 @@ covers:
   - internal/app/guild_membership_integration_test.go
   - internal/app/guild_membership_review_integration_test.go
   - internal/app/guild_membership_roles_integration_test.go
+  - internal/app/guild_password_integration_test.go
   - internal/app/party_guild_membership_integration_test.go
 ---
 
@@ -23,11 +24,11 @@ covers:
 
 | 子領域 | 範圍 | 領域檔（`internal/guild/domain/`） | 用例／查詢／HTTP（`internal/guild/`） |
 |---|---|---|---|
-| membership | 公會、成員、職務（LEADER／OFFICER／MEMBER）、入會申請、轉讓會長、解散 | `guild.go`、`membership.go`、`policy.go`、`errors.go` | `create.go`、`update.go`、`disband.go`、`query.go`、`access.go`、`events.go`、`http.go`、`application.go`、`membership.go`、`store.go`、`query_membership.go`、`http_membership.go` |
+| membership | 公會、成員、職務（LEADER／OFFICER／MEMBER）、入會申請、轉讓會長、解散 | `guild.go`、`membership.go`、`policy.go`、`errors.go` | `create.go`、`update.go`、`disband.go`、`query.go`、`access.go`、`events.go`、`http.go`、`application.go`、`errors.go`、`membership.go`、`store.go`、`query_membership.go`、`http_membership.go` |
 | content | 公告（聊天改由 messaging 處理） | 同套件純規則與 policy（5.3） | 5.3 公告用例與查詢 |
 | matching | 角色偏好、每週人工確認、BOSS 設定、配對演算法、配對紀錄（草案／生成） | 5.4–5.6 配對純演算法（`planner.go`）與規則 | 5.4–5.6 偏好、配對與排程檔案 |
 
-錯誤統一宣告在 `internal/guild/domain/errors.go`（及未來主套件的 `errors.go`），同模組不重碼。
+聚合與職務授權錯誤宣告在 `internal/guild/domain/errors.go`。用例協調錯誤（例如取得鎖後發現入會設定改變）宣告在 `internal/guild/errors.go`，同模組不重複宣告錯誤碼。
 
 ## 2. 資料表（schema `guild`）
 
@@ -52,6 +53,7 @@ covers:
 ## 3. 授權與鎖
 
 - 公會寫入先在交易內重驗帳號及 session，再鎖公會列 `FOR UPDATE`。只讀職務時用 `FOR SHARE`，改職務或移除成員時對相關會員依帳號 ID 升序取 `FOR UPDATE`，由 domain policy 以最新職務授權。審核時以公會與申請 ID 同時限定待審列。
+- 入會前預讀加入方式與密碼雜湊，在交易外預留限流額度並比對密碼。鎖定後重新確認申請人資格，加入方式或密碼雜湊已變更時回 `409 GUILD_JOIN_SETTINGS_CHANGED`，不加入也不送審。人數上限以鎖定後的設定為準。
 - 日期與週期計算一律使用 `kernel/gamecalendar` 的 `Asia/Taipei` 遊戲時區。
 - 公會列鎖序列化所有會員異動，與 [01 §6 鎖順序](01-system-architecture.md#6-全域鎖順序防死鎖的唯一規則) 一致：guilds → guild_members → parties。
 - 會長離開時由最早加入的幹部接任，否則由最早加入的成員接任。交接、轉讓、職務調整和會長檢查都以 `identity.member_accounts_v` 的正式會員為準。最後一位正式會員離開時公會停用。
@@ -188,7 +190,7 @@ guild **不得**直接寫 `party` schema。
 1. 建立公會時建立者成為會長。
 2. 加入方式：
    - `OPEN`：直接加入。
-   - `PASSWORD`：密碼正確即加入。
+   - `PASSWORD` 密碼正確且尚有名額才加入。公會密碼只計錯誤，額度獨立於隊伍，詳見 [限流類別](../framework/07-security.md) 的 `guild_password` 和 `guild_password_ip`。
    - `APPROVAL` 送出待審申請，重送沿用同一筆，不重複通知。會長或幹部可核准或拒絕，拒絕可附原文理由（最多 500 字）。改成公開或密碼加入後，既有待審申請仍可審核。本人直接加入成功或公會解散時才自動取消待審，不另寄審核通知。
 3. 直接加入與審核通過時在公會列鎖內檢查人數上限。滿員回 `409 GUILD_FULL`，申請維持待審。已是成員回 `409 GUILD_ALREADY_MEMBER`。審核結果送申請人，個人通知遵循 `application_status` 偏好。
 4. 離開或被踢：移除會員資格，並從公會隊伍移出（規則見 [隊伍業務規則](03-party.md#附錄隊伍業務規則) §9）。

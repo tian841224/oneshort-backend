@@ -118,7 +118,8 @@ func (m *Module) handleJoinGuild(c *gin.Context) error {
 		return err
 	}
 	ctx := c.Request.Context()
-	status, err := m.JoinGuild(ctx, principal.From(ctx), uuid.MustParse(uri.GuildID), req.Password)
+	clientIP := httpx.ClientKey(httpx.ClientIP(c.Request, m.proxyHops))
+	status, err := m.JoinGuild(ctx, principal.From(ctx), uuid.MustParse(uri.GuildID), req.Password, clientIP)
 	if err != nil {
 		return err
 	}

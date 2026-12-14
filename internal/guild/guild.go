@@ -16,6 +16,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/outbox"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
+	"github.com/tian841224/oneshort-backend/internal/platform/ratelimit"
 )
 
 type guildIdentity interface {
@@ -34,24 +35,28 @@ type guildNotifier interface {
 
 // Deps 是建立 guild.Module 所需的依賴。
 type Deps struct {
-	Pool     *db.Pool
-	Tx       db.TxRunner
-	Clock    clock.Clock
-	Logger   *slog.Logger
-	Outbox   *outbox.Writer
-	Identity guildIdentity
+	Pool             *db.Pool
+	Tx               db.TxRunner
+	Clock            clock.Clock
+	Logger           *slog.Logger
+	Outbox           *outbox.Writer
+	Identity         guildIdentity
+	Limiter          *ratelimit.Limiter
+	TrustedProxyHops int
 }
 
 // Module 是 guild 模組入口。
 type Module struct {
-	pool     *db.Pool
-	tx       db.TxRunner
-	clock    clock.Clock
-	logger   *slog.Logger
-	outbox   *outbox.Writer
-	identity guildIdentity
-	parties  guildParties
-	notifier guildNotifier
+	pool      *db.Pool
+	tx        db.TxRunner
+	clock     clock.Clock
+	logger    *slog.Logger
+	outbox    *outbox.Writer
+	identity  guildIdentity
+	limiter   *ratelimit.Limiter
+	proxyHops int
+	parties   guildParties
+	notifier  guildNotifier
 }
 
 // Wire 在公會與隊伍模組都建立後接上隊伍管理與個人通知。
@@ -65,20 +70,22 @@ func (m *Module) Wire(parties guildParties, notifier guildNotifier) {
 
 // New 建立 guild.Module；必要依賴缺少時 panic（組裝錯誤，啟動即應失敗）。
 func New(d Deps) *Module {
-	if d.Pool == nil || d.Tx == nil || d.Clock == nil || d.Outbox == nil || d.Identity == nil {
-		panic("guild: Pool、Tx、Clock、Outbox 與 Identity 不可為 nil")
+	if d.Pool == nil || d.Tx == nil || d.Clock == nil || d.Outbox == nil || d.Identity == nil || d.Limiter == nil {
+		panic("guild: Pool、Tx、Clock、Outbox、Identity 與 Limiter 不可為 nil")
 	}
 	logger := d.Logger
 	if logger == nil {
 		logger = slog.Default()
 	}
 	return &Module{
-		pool:     d.Pool,
-		tx:       d.Tx,
-		clock:    d.Clock,
-		logger:   logger.With(slog.String("module", "guild")),
-		outbox:   d.Outbox,
-		identity: d.Identity,
+		pool:      d.Pool,
+		tx:        d.Tx,
+		clock:     d.Clock,
+		logger:    logger.With(slog.String("module", "guild")),
+		outbox:    d.Outbox,
+		identity:  d.Identity,
+		limiter:   d.Limiter,
+		proxyHops: d.TrustedProxyHops,
 	}
 }
 

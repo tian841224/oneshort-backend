@@ -61,6 +61,7 @@ func newGuildEnv(t *testing.T) guildEnv {
 		Outbox:    ob,
 		PINPepper: "test-pepper",
 	})
+	limiter := ratelimit.New(redisClient, clk, logger, ratelimit.Hooks{})
 	mod := guild.New(guild.Deps{
 		Pool:     pool,
 		Tx:       tx,
@@ -68,6 +69,7 @@ func newGuildEnv(t *testing.T) guildEnv {
 		Logger:   logger,
 		Outbox:   ob,
 		Identity: idMod,
+		Limiter:  limiter,
 	})
 	notifications := messaging.New(messaging.Deps{Pool: pool, Tx: tx, Clock: clk, Outbox: ob, Logger: logger})
 	keys, err := crypto.ParseKeyring("k1:YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=")
@@ -76,7 +78,7 @@ func newGuildEnv(t *testing.T) guildEnv {
 		Pool: pool, Tx: tx, Clock: clk, Logger: logger, Outbox: ob,
 		Identity: idMod, Messaging: notifications, PasswordKeys: keys,
 		Catalog: catalog.New(catalog.Deps{Pool: pool, Tx: tx, Logger: logger}),
-		Limiter: ratelimit.New(redisClient, clk, logger, ratelimit.Hooks{}),
+		Limiter: limiter,
 	})
 	parties.Wire(mod)
 	mod.Wire(parties, notifications)

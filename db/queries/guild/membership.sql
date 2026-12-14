@@ -1,4 +1,9 @@
--- 用途：在公會鎖內管理成員職務、入會申請與交接，並提供隊伍授權所需的共用鎖。
+-- 用途：讀取入會設定，在公會鎖內管理職務、申請與交接，並提供隊伍授權所需的共用鎖。
+
+-- name: GetGuildJoinSettings :one
+SELECT join_mode, password_hash
+FROM guild.guilds
+WHERE id = sqlc.arg(guild_id) AND is_active;
 
 -- name: GetActiveGuildForShare :one
 SELECT id

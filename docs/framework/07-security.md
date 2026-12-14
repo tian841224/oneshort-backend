@@ -112,6 +112,7 @@ func From(ctx context.Context) Principal
 | `guest_create` | 每小時 20、每 10 秒 1（IP） | `POST /guest-sessions` |
 | `bug_report` | 每分鐘 3（IP） | `POST /bug-reports` |
 | `party_password`、`party_password_ip` | 只計密碼錯誤：同帳號對同一隊每 10 分鐘 5 次（`party_password`，subject 是 `帳號:隊伍`）；同一 IP 每小時 30 次、不分隊伍（`party_password_ip`）。先扣額度、密碼正確再用 `Limiter.Refund` 退還，不是路由層宣告的類別，由 party 用例呼叫（限流會呼叫 Redis，放在交易之外） | 所有會比對隊伍密碼的操作：`password-checks`、申請、快速隊伍加入與進房（[design/03 §9](../design/03-party.md#9-密碼)） |
+| `guild_password`、`guild_password_ip` | 同帳號對同一公會每 10 分鐘 5 次，同一 IP 跨公會每小時 30 次。與隊伍分開計算，交易外預留兩層額度，僅在密碼錯誤時扣次。任一層不足則退還已預留的額度。每層退回原本的 Redis 或單機計數。Redis 當下無法退還時記錄警告，額度隨時間回補 | 密碼入會 `POST /guilds/{guildId}/join-requests` |
 | `chat_lobby` | 每 5 秒 1（帳號） | 大廳（WebSocket `chat.send`，由 gateway 套用） |
 | `chat_party`／`chat_guild` | 每秒 1，可突發 5（帳號） | 隊伍、公會聊天（同上） |
 | `ws_connect` | 每分鐘 120（IP） | `GET /ws` 握手升級前限流（不與 `query` 共用） |
@@ -137,7 +138,7 @@ func From(ctx context.Context) Principal
 
 ## 8. 日誌與個資
 
-- 不記錄：cookie、token、PIN、隊伍密碼、Discord token、聯絡方式。
+- 不記錄 cookie、token、PIN、隊伍及公會密碼、Discord token、聯絡方式。
 - 記錄 account ID 可以；記錄 IP 只在安全相關事件（登入失敗、限流、封禁）。
 - 錯誤回應不含內部錯誤字串、SQL、Redis key。
 

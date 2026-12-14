@@ -102,7 +102,7 @@
 | PATCH | `/guilds/{guildId}` | member | 更新設定（區分 omitted／null／value） |
 | DELETE | `/guilds/{guildId}` | member | 解散 |
 | GET | `/me/guilds` | member | 已加入的有效公會，摘要另含 `my_role`、`joined_at`。依加入時間由新到舊，使用 `limit`、`cursor` |
-| POST | `/guilds/{guildId}/join-requests` | member | `OPEN` 或 `APPROVAL` 送 `{}`，`PASSWORD` 送 `{password}`。回 201 與 `status`，直接加入為 `JOINED`，送審或重送待審為 `PENDING` |
+| POST | `/guilds/{guildId}/join-requests` | member | `OPEN` 或 `APPROVAL` 送 `{}`，`PASSWORD` 送 `{password}`。回 201 與 `status`，直接加入為 `JOINED`，送審或重送待審為 `PENDING`。入會方式或密碼變更回 409 `GUILD_JOIN_SETTINGS_CHANGED`，請重讀設定。密碼錯誤達限額回 429 `REQUEST_RATE_LIMITED` 與 `Retry-After` |
 | GET | `/guilds/{guildId}/join-requests` | member | 會長與幹部查看所有待審申請。以 `limit`、`cursor` 由新到舊分頁，每筆含 `id, account_id, display_name, created_at` |
 | PATCH | `/guilds/{guildId}/join-requests/{requestId}` | member | 會長與幹部審核，`action` 為 `accept` 或 `reject`，拒絕可附 `reason`（最多 500 字）。成功回 204，滿員回 409 `GUILD_FULL` 並保留待審 |
 | GET | `/guilds/{guildId}/members` | member | 現任成員名單，依加入時間由新到舊，以 `limit`、`cursor` 分頁，每筆含 `account_id, role, display_name, joined_at` |
