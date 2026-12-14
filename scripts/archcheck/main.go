@@ -43,6 +43,11 @@ func main() {
 		fail(err)
 	}
 	violations = append(violations, ginV...)
+	memberV, err := checkPartyMemberInserts(root)
+	if err != nil {
+		fail(err)
+	}
+	violations = append(violations, memberV...)
 	migV, err := checkMigrations(root)
 	if err != nil {
 		fail(err)

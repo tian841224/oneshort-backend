@@ -1,5 +1,5 @@
 // 用途：檢查 SQL、錯誤碼與 migration 相關的規則：模組查詢只能讀自己 schema（別的模組要透過 *_v view）、
-// 錯誤碼格式、宣告位置與模組內不重碼、業務模組只有 http*.go 可以用 Gin、migration 的命名與約束命名。
+// 錯誤碼格式、宣告位置與模組內不重碼、Gin 檔名、隊伍成員寫入入口、migration 的命名與約束命名。
 
 package main
 
@@ -266,6 +266,38 @@ func checkGinFiles(root string) ([]string, error) {
 		}
 	}
 	return v, nil
+}
+
+// checkPartyMemberInserts 限制隊伍主套件只在 insertMember 內引用 InsertMember，
+// 避免新增席位時略過成員鎖，讀到過早的隊聊起點。
+func checkPartyMemberInserts(root string) ([]string, error) {
+	dir := filepath.Join(root, "internal", "party")
+	files, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var violations []string
+	fset := token.NewFileSet()
+	for _, entry := range files {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(fset, filepath.Join(dir, name), nil, parser.SkipObjectResolution)
+		if err != nil {
+			return nil, err
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			if fn, ok := n.(*ast.FuncDecl); ok && fn.Recv == nil && fn.Name.Name == "insertMember" {
+				return false
+			}
+			if sel, ok := n.(*ast.SelectorExpr); ok && sel.Sel.Name == "InsertMember" {
+				violations = append(violations, fmt.Sprintf("internal/party/%s:%d: 新增隊伍成員須透過 insertMember 取得成員鎖", name, fset.Position(sel.Sel.Pos()).Line))
+			}
+			return true
+		})
+	}
+	return violations, nil
 }
 
 // errorCodeViolations 檢查 Go 中的錯誤碼格式是否為 <SCOPE>_<REASON>，

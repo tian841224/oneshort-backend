@@ -180,6 +180,39 @@ func TestCheckGinFiles(t *testing.T) {
 	require.Contains(t, joined, "internal/party/policy.go")
 }
 
+func TestCheckPartyMemberInserts(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "repo[local]")
+	files := map[string]string{
+		"party/access.go": `package party
+func insertMember() { q.InsertMember(ctx, in) }
+func join() { insertMember() }
+// q.InsertMember(ctx, in)
+var example = "q.InsertMember"
+`,
+		"party/join.go": `package party
+func joinDirectly() { q.InsertMember(ctx, in) }
+var insert = q.InsertMember
+func (m *Module) insertMember() { m.q.InsertMember(ctx, in) }
+`,
+		"party/seed_test.go":       "package party_test\nfunc seed() { q.InsertMember(ctx, in) }",
+		"party/sqlcgen/queries.go": "package sqlcgen\nvar insert = q.InsertMember",
+		"guild/member.go":          "package guild\nfunc join() { q.InsertMember(ctx, in) }",
+	}
+	for name, src := range files {
+		path := filepath.Join(root, "internal", name)
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o750))
+		require.NoError(t, os.WriteFile(path, []byte(src), 0o600))
+	}
+
+	violations, err := checkPartyMemberInserts(root)
+	require.NoError(t, err)
+	require.Len(t, violations, 3)
+	for i, loc := range []string{"join.go:2", "join.go:3", "join.go:4"} {
+		require.Contains(t, violations[i], "internal/party/"+loc)
+		require.Contains(t, violations[i], "insertMember")
+	}
+}
+
 func TestMigrationViolations(t *testing.T) {
 	good := "-- +goose Up\nCREATE TABLE party.parties (\n  id uuid NOT NULL,\n  CONSTRAINT parties_pk PRIMARY KEY (id)\n);\nCREATE INDEX parties_status_idx ON party.parties (status);\n-- +goose Down\nDROP TABLE party.parties;\n"
 	require.Empty(t, migrationViolations("20261201000000_parties.sql", good))

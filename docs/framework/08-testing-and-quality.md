@@ -95,6 +95,7 @@ export ONESHORT_TEST_POSTGRES_URL=postgres://oneshort:oneshort@localhost:54329/p
 |---|---|
 | 跨模組只能 import 對方主套件（不得 import 對方 `sqlcgen` 或其他子套件）；`domain/` 子套件維持純淨；業務模組不 import 組裝根 | `scripts/archcheck` |
 | Gin 只能用在業務模組主套件的 `http.go`／`http_<資源>.go`、`platform/httpx` 與組裝根（測試檔除外） | `scripts/archcheck` |
+| `internal/party` 主套件的非測試檔只允許套件函式 `insertMember` 引用 `.InsertMember`。以語法樹檢查名稱，成員鎖與隊聊起點另由整合測試驗證 | `scripts/archcheck` |
 | `platform/*` 不 import 業務模組；`kernel/*` 與 `events` 維持純淨；`testkit` 只給測試用 | `scripts/archcheck` |
 | 掃描 db/queries 下可辨識的跨 schema 引用，檢查名稱的 `_v` 後綴。仍須人工確認為公開 view 且只讀 | `scripts/archcheck` |
 | 檢查可辨識的錯誤碼格式；業務模組只能在 `errors.go` 或 `domain/errors.go` 宣告錯誤，同模組內同一個錯誤碼只能宣告一次 | `scripts/archcheck` |

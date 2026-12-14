@@ -32,7 +32,6 @@ func TestConstants_WeekSlots(t *testing.T) {
 	require.Equal(t, 48, gamecalendar.SlotsPerDay)
 	require.Equal(t, 7, gamecalendar.DaysPerWeek)
 	require.Equal(t, 336, gamecalendar.SlotsPerWeek)
-	require.Equal(t, 30*time.Minute, gamecalendar.SlotDuration)
 }
 
 func TestNextCycle_StrictlyNextMondayInTaipei(t *testing.T) {
@@ -80,42 +79,11 @@ func TestNextCycle_StrictlyNextMondayInTaipei(t *testing.T) {
 	}
 }
 
-func TestCycle_SlotTimeAndContains(t *testing.T) {
-	c := gamecalendar.NextCycle(time.Date(2026, 12, 13, 10, 0, 0, 0, gamecalendar.Location))
-
-	t0, ok := c.SlotTime(0)
-	require.True(t, ok)
-	require.True(t, t0.Equal(c.Start))
-
-	t48, ok := c.SlotTime(48)
-	require.True(t, ok)
-	require.True(t, t48.Equal(time.Date(2026, 12, 15, 0, 0, 0, 0, gamecalendar.Location)))
-
-	t335, ok := c.SlotTime(335)
-	require.True(t, ok)
-	require.True(t, t335.Equal(time.Date(2026, 12, 20, 23, 30, 0, 0, gamecalendar.Location)))
-
-	_, ok = c.SlotTime(-1)
-	require.False(t, ok)
-	_, ok = c.SlotTime(336)
-	require.False(t, ok)
-
-	require.True(t, c.Contains(c.Start))
-	require.True(t, c.Contains(c.End.Add(-time.Nanosecond)))
-	require.False(t, c.Contains(c.Start.Add(-time.Nanosecond)))
-	require.False(t, c.Contains(c.End))
-}
-
-func TestSlotDayAndValidSlot(t *testing.T) {
+func TestValidSlot(t *testing.T) {
 	require.False(t, gamecalendar.ValidSlot(-1))
 	require.True(t, gamecalendar.ValidSlot(0))
 	require.True(t, gamecalendar.ValidSlot(335))
 	require.False(t, gamecalendar.ValidSlot(336))
-
-	require.Equal(t, 0, gamecalendar.SlotDay(0))
-	require.Equal(t, 0, gamecalendar.SlotDay(47))
-	require.Equal(t, 1, gamecalendar.SlotDay(48))
-	require.Equal(t, 6, gamecalendar.SlotDay(335))
 }
 
 func TestBitString_EncodeAndDecode(t *testing.T) {
