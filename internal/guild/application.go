@@ -167,7 +167,7 @@ func (m *Module) ReviewJoinRequest(ctx context.Context, p principal.Principal, g
 		if err != nil {
 			return err
 		}
-		if err := domain.CanReviewJoinRequests(actorOf(fresh), role); err != nil {
+		if err := domain.RequireGuildOfficer(actorOf(fresh), role); err != nil {
 			return err
 		}
 		applicant, err := q.GetPendingGuildJoinRequestForUpdate(ctx, sqlcgen.GetPendingGuildJoinRequestForUpdateParams{

@@ -102,7 +102,12 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.connLimiter.Release(ctx, limitBucket, connID.String())
 		return
 	}
-	ws.SetReadLimit(MaxFrameBytes)
+	// 讀完才能辨識操作與房間，會員的其他操作由 readLoop 套用一般上限。
+	if p.IsMember() {
+		ws.SetReadLimit(maxGuildChatFrameBytes)
+	} else {
+		ws.SetReadLimit(MaxFrameBytes)
+	}
 
 	connCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	c := &clientConn{

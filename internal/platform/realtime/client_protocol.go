@@ -43,12 +43,16 @@ func (g *Gateway) readLoop(c *clientConn) {
 		if c.closeCode.Load() != 0 {
 			return
 		}
-		if msgType != websocket.MessageText {
-			g.sendError(c, "", apperr.ErrValidation)
-			continue
-		}
 		var frame clientFrame
-		if err := json.Unmarshal(raw, &frame); err != nil || frame.Op == "" {
+		valid := msgType == websocket.MessageText && json.Unmarshal(raw, &frame) == nil && frame.Op != ""
+		if len(raw) > MaxFrameBytes {
+			_, guildRoom := ParseGuildRoom(frame.Room)
+			if !valid || frame.Op != "chat.send" || !guildRoom || !c.getPrincipal().IsMember() {
+				c.closeWith(websocket.StatusMessageTooBig, "訊息超過長度限制")
+				return
+			}
+		}
+		if !valid {
 			g.sendError(c, frame.Ref, apperr.ErrValidation)
 			continue
 		}

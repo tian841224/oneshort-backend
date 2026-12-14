@@ -546,6 +546,66 @@ func TestGateway_ClientOpHandlerAndRateLimit(t *testing.T) {
 	require.NotContains(t, errMsg.Message, "db password leak")
 }
 
+func TestGateway_GuildChatFrameLimit(t *testing.T) {
+	res := newFakeResolver()
+	res.Set("member", principal.Principal{AccountID: uuid.New(), Kind: principal.KindMember, SessionID: uuid.New()})
+	res.Set("guest", principal.Principal{AccountID: uuid.New(), Kind: principal.KindGuest, SessionID: uuid.New()})
+	clk := testkit.NewClock()
+	gw, err := NewGateway(GatewayConfig{
+		Redis: newDeadRedis(t), Clock: clk, Logger: newTestLogger(), Resolver: res,
+		Limiter: newTestLimiter(clk), AllowedOrigins: []string{testOrigin},
+		OpHandlers: []ClientOpHandler{fakeOpHandler{
+			op: "chat.send",
+			fn: func(context.Context, principal.Principal, json.RawMessage) (json.RawMessage, error) { return nil, nil },
+		}},
+	})
+	require.NoError(t, err)
+	// 逐一連線驗證訊息大小時，使用本機連線額度，避免每次關閉都等待 Redis。
+	gw.connLimiter = newConnLimiter(nil, clk, gw.logger, DefaultConnLeaseTTL, "")
+	srv := httptest.NewServer(gw)
+	t.Cleanup(srv.Close)
+
+	id := uuid.MustParse("01930000-0000-7000-8000-00000000abcd")
+	room := GuildRoom(id)
+	for _, tc := range []struct {
+		name, token, op, room string
+		size                  int
+		accept                bool
+	}{
+		{"公會上限", "member", "chat.send", room, 128 * 1024, true},
+		{"公會超限", "member", "chat.send", room, 128*1024 + 1, false},
+		{"訪客", "guest", "chat.send", room, 8193, false},
+		{"匿名", "", "chat.send", room, 8193, false},
+		{"大廳上限", "member", "chat.send", RoomLobby, 8192, true},
+		{"大廳超限", "member", "chat.send", RoomLobby, 8193, false},
+		{"隊聊", "member", "chat.send", PartyChatRoom(id), 8193, false},
+		{"幹部房", "member", "chat.send", GuildOfficersRoom(id), 8193, false},
+		{"非標準公會編號", "member", "chat.send", GuildRoom(uuid.Nil), 8193, false},
+		{"訂閱", "member", "subscribe", room, 8193, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _, err := dialWS(t, srv.URL, testOrigin, tc.token)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = c.CloseNow() })
+			msg := map[string]string{"op": tc.op, "room": tc.room, "body_html": ""}
+			raw, err := json.Marshal(msg)
+			require.NoError(t, err)
+			msg["body_html"] = strings.Repeat("a", tc.size-len(raw))
+			writeJSON(t, c, msg)
+			if tc.accept {
+				var ack ackFrame
+				readJSON(t, c, &ack)
+				require.Equal(t, "ack", ack.Op)
+				return
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			_, _, err = c.Read(ctx)
+			require.Equal(t, websocket.StatusMessageTooBig, websocket.CloseStatus(err))
+		})
+	}
+}
+
 func TestGateway_HeartbeatTouchAndPresence(t *testing.T) {
 	res := newFakeResolver()
 	sessID := uuid.New()

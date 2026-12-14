@@ -19,6 +19,7 @@ func (m *Module) Routes() []httpx.Route {
 	return []httpx.Route{
 		{Method: http.MethodGet, Path: "/lobby/messages", Access: httpx.AccessPublic, Handler: m.handleListLobbyMessages},
 		{Method: http.MethodGet, Path: "/parties/:partyId/messages", Access: httpx.AccessSession, Handler: m.handleListPartyMessages},
+		{Method: http.MethodGet, Path: "/guilds/:guildId/messages", Access: httpx.AccessMember, Handler: m.handleListGuildMessages},
 		{Method: http.MethodGet, Path: "/me/notifications", Access: httpx.AccessSession, Handler: m.handleListNotifications},
 		{Method: http.MethodGet, Path: "/me/notifications/unread-count", Access: httpx.AccessSession, Handler: m.handleCountUnreadNotifications},
 		{Method: http.MethodPatch, Path: "/me/notifications/:notificationId", Access: httpx.AccessSession, Handler: m.handleMarkNotificationRead},
@@ -30,7 +31,7 @@ func (m *Module) Routes() []httpx.Route {
 	}
 }
 
-type listNotificationsQuery struct {
+type pageQuery struct {
 	Limit  *int    `form:"limit"`
 	Cursor *string `form:"cursor"`
 }
@@ -64,7 +65,7 @@ type markAllReadResponse struct {
 
 // handleListNotifications 處理 GET /me/notifications。
 func (m *Module) handleListNotifications(c *gin.Context) error {
-	var q listNotificationsQuery
+	var q pageQuery
 	if err := httpx.BindQuery(c, &q); err != nil {
 		return err
 	}
@@ -228,6 +229,32 @@ func requireReadTrue(read *bool) error {
 
 type partyChatURI struct {
 	PartyID string `uri:"partyId" binding:"required,uuid"`
+}
+
+type guildChatURI struct {
+	GuildID string `uri:"guildId" binding:"required,uuid"`
+}
+
+func (m *Module) handleListGuildMessages(c *gin.Context) error {
+	var uri guildChatURI
+	if err := httpx.BindURI(c, &uri); err != nil {
+		return err
+	}
+	var q pageQuery
+	if err := httpx.BindQuery(c, &q); err != nil {
+		return err
+	}
+	req, err := page.NewRequest[guildChatCursor](q.Limit, q.Cursor)
+	if err != nil {
+		return err
+	}
+	ctx := c.Request.Context()
+	res, err := m.listGuildMessages(ctx, principal.From(ctx), uuid.MustParse(uri.GuildID), req)
+	if err != nil {
+		return err
+	}
+	c.JSON(http.StatusOK, res)
+	return nil
 }
 
 func (m *Module) handleListPartyMessages(c *gin.Context) error {

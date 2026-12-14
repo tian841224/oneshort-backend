@@ -143,6 +143,78 @@ func TestFieldValidators(t *testing.T) {
 	})
 }
 
+func TestGuildAnnouncement_WriterRoles(t *testing.T) {
+	member := domain.Actor{HasSession: true, IsMemberAccount: true}
+	for _, tc := range []struct {
+		name  string
+		actor domain.Actor
+		role  domain.Role
+		code  string
+	}{
+		{"未登入", domain.Actor{}, domain.RoleLeader, "ACCESS_SESSION_REQUIRED"},
+		{"訪客", domain.Actor{HasSession: true}, domain.RoleOfficer, "ACCESS_MEMBER_REQUIRED"},
+		{"非公會成員", member, "", "GUILD_NOT_FOUND"},
+		{"一般成員", member, domain.RoleMember, "GUILD_FORBIDDEN"},
+		{"管理員仍需職務", domain.Actor{HasSession: true, IsMemberAccount: true, IsAdmin: true}, domain.RoleMember, "GUILD_FORBIDDEN"},
+		{"幹部", member, domain.RoleOfficer, ""},
+		{"會長", member, domain.RoleLeader, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := domain.RequireGuildOfficer(tc.actor, tc.role)
+			if tc.code == "" {
+				require.NoError(t, err)
+				return
+			}
+			testkit.RequireCode(t, err, tc.code)
+		})
+	}
+}
+
+func TestGuildAnnouncement_FieldsAndAuthors(t *testing.T) {
+	id, author, other := uuid.New(), uuid.New(), uuid.New()
+	g := domain.Rehydrate(domain.Snapshot{ID: uuid.New(), IsActive: true})
+	officer := domain.AnnouncementWriter{Role: domain.RoleOfficer, AccountID: author}
+	body := func(html string, visible int) opt.Optional[domain.SanitizedHTML] {
+		return opt.Of(domain.SanitizedHTML{HTML: html, VisibleRunes: visible})
+	}
+	fields := domain.AnnouncementPatch{
+		Title: opt.Of(strings.Repeat("字", 128)),
+	}
+	testkit.RequireCode(t, g.CreateAnnouncement(id, fields), "GUILD_INVALID")
+	require.Empty(t, g.PullEvents())
+	fields.Body = body(strings.Repeat("字", 10000), 10000)
+	require.NoError(t, g.CreateAnnouncement(id, fields))
+	require.Len(t, g.PullEvents(), 1)
+	for name, patch := range map[string]domain.AnnouncementPatch{
+		"沒有修改欄位": {},
+		"空白標題":   {Title: opt.Of(" \t\u3000")},
+		"無效字元":   {Title: opt.Of("a\x00b")},
+		"標題過長":   {Title: opt.Of(strings.Repeat("字", 129))},
+		"無可見文字":  {Body: body("<p></p>", 0)},
+		"可見文字過長": {Body: body(strings.Repeat("文", 10001), 10001)},
+		"內文過長":   {Body: body(strings.Repeat("<b>字</b>", 2500)+"字", 2501)},
+		"置頂空值":   {Pinned: opt.Null[bool]()},
+	} {
+		t.Run(name, func(t *testing.T) {
+			testkit.RequireCode(t, g.UpdateAnnouncement(id, officer, &author, patch), "GUILD_INVALID")
+			require.Empty(t, g.PullEvents())
+		})
+	}
+	for _, owner := range []*uuid.UUID{nil, &other} {
+		testkit.RequireCode(t, g.UpdateAnnouncement(id, officer, owner, fields), "GUILD_FORBIDDEN")
+		testkit.RequireCode(t, g.DeleteAnnouncement(id, officer, owner), "GUILD_FORBIDDEN")
+		require.Empty(t, g.PullEvents())
+		require.NoError(t, g.UpdateAnnouncement(id, officer, owner, domain.AnnouncementPatch{Pinned: opt.Of(false)}))
+		require.Len(t, g.PullEvents(), 1)
+	}
+	leader := domain.AnnouncementWriter{Role: domain.RoleLeader, AccountID: other}
+	member := domain.AnnouncementWriter{Role: domain.RoleMember, AccountID: author}
+	testkit.RequireCode(t, g.UpdateAnnouncement(id, member, &author, domain.AnnouncementPatch{Pinned: opt.Of(true)}), "GUILD_FORBIDDEN")
+	require.Empty(t, g.PullEvents())
+	require.NoError(t, g.DeleteAnnouncement(id, leader, nil))
+	require.Len(t, g.PullEvents(), 1)
+}
+
 func TestNewGuild_And_Disband(t *testing.T) {
 	now := testkit.DefaultNow
 	gid := uuid.New()

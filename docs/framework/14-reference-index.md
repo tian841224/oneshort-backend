@@ -105,6 +105,8 @@
 | 公會職務與審核（5.2） | `internal/guild/application.go`、`membership.go`、`domain/membership.go`、`db/queries/guild/membership.sql`、`internal/app/guild_membership_review_integration_test.go` | 公會鎖內重驗現任職務與容量，搭配部分唯一索引避免重複待審，轉讓時先降後升 |
 | 公會與隊伍的雙向接線（5.2） | `internal/app/wiring.go`、`internal/guild/access.go`、`internal/party/guild_access.go`、`internal/party/guild.go`、`internal/app/party_guild_lifecycle_integration_test.go` | 使用端定義小介面，在同一交易內依序鎖定公會、成員和隊伍。離會依席位交接，降職保留在隊資格，撤銷事件須在提交後才發布 |
 | 公會與個人列表的資格過濾（5.2） | `db/queries/party/read.sql`、`history.sql`、`internal/party/query.go`、`internal/app/party_guild_read_integration_test.go` | 在分頁與計數前以現任會員資格過濾。公會列表在同一快照批次讀取席位，歷史摘要和唯讀詳情分別授權 |
+| 公會公告（5.3） | `internal/guild/announcement.go`、`domain/announcement.go`、`db/queries/guild/announcements.sql`、`internal/app/guild_announcement_integration_test.go` | 依職務與作者判斷哪些欄位可修改。先取最新 50 則，再將置頂公告排在前面 |
+| 公會聊天（5.3） | `internal/messaging/chat.go`、`chat_ws.go`、`db/queries/messaging/chat.sql`、`internal/app/guild_chat_integration_test.go` | 發言與重送都重驗目前角色及公會資格，依原文雜湊核對重送。歷史先限制時間與總筆數，再套用游標 |
 
 ## 待補（由指定的 roadmap 項目提供，完成後補進上表）
 

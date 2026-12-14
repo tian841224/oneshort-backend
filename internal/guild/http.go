@@ -36,6 +36,10 @@ func (m *Module) Routes() []httpx.Route {
 		{Method: http.MethodDelete, Path: "/guilds/:guildId/members/:accountId", Access: httpx.AccessMember, Handler: m.handleKickGuildMember},
 		{Method: http.MethodDelete, Path: "/guilds/:guildId/members/me", Access: httpx.AccessMember, Handler: m.handleLeaveGuild},
 		{Method: http.MethodPost, Path: "/guilds/:guildId/leadership-transfers", Access: httpx.AccessMember, Handler: m.handleTransferLeadership},
+		{Method: http.MethodGet, Path: "/guilds/:guildId/announcements", Access: httpx.AccessMember, Handler: m.handleListAnnouncements},
+		{Method: http.MethodPost, Path: "/guilds/:guildId/announcements", Access: httpx.AccessMember, Handler: m.handleCreateAnnouncement},
+		{Method: http.MethodPatch, Path: "/guilds/:guildId/announcements/:announcementId", Access: httpx.AccessMember, Handler: m.handleUpdateAnnouncement},
+		{Method: http.MethodDelete, Path: "/guilds/:guildId/announcements/:announcementId", Access: httpx.AccessMember, Handler: m.handleDeleteAnnouncement},
 	}
 }
 

@@ -1,6 +1,6 @@
 //go:build integration
 
-// 用途：messaging schema 的資料庫約束整合測試，確認不合法通知類型、非物件 data 與外鍵級聯／設空行為。
+// 用途：驗證通知、聊天的資料庫約束、外鍵行為與升降版的資料保留。
 
 package migrations_test
 
@@ -132,6 +132,59 @@ func TestMessagingSchema_ChatClientIDIsGlobal(t *testing.T) {
 		return exec(tx, insert, f.memberChar, key, now)
 	})
 	require.True(t, db.IsUniqueViolation(err, "chat_messages_client_msg_uq"), "實際錯誤：%v", err)
+}
+
+func TestGuildChatMigration(t *testing.T) {
+	pool := identityDB(t)
+	ctx := t.Context()
+	migrator, err := db.NewMigrator(pool)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, migrator.Close()) })
+	const beforeGuildChat = 20261214115144
+	require.NoError(t, migrator.DownTo(ctx, beforeGuildChat))
+	guildID, key := newID(), newID()
+	var sender uuid.UUID
+	require.NoError(t, inTx(t, pool, func(tx pgx.Tx, f fixture) error {
+		sender = f.memberChar
+		mustExec(t, tx, `INSERT INTO messaging.chat_messages
+			(channel_type, channel_id, sender_character_id, client_msg_id, body_html, created_at)
+			VALUES ('GUILD', $1, $2, $3, '<p class="old">保留舊訊息</p>', $4)`, guildID, sender, key, now)
+		return tx.Commit(ctx)
+	}))
+	require.NoError(t, migrator.Up(ctx))
+	checkLegacy := func() {
+		t.Helper()
+		var body string
+		var hash []byte
+		require.NoError(t, pool.QueryRow(ctx, `SELECT body_html, body_html_sha256 FROM messaging.chat_messages
+			WHERE client_msg_id = $1 AND channel_id = $2 AND sender_character_id = $3 AND created_at = $4`,
+			key, guildID, sender, now).Scan(&body, &hash))
+		require.Equal(t, `<p class="old">保留舊訊息</p>`, body)
+		require.Nil(t, hash)
+	}
+	checkLegacy()
+	insert := func(hash []byte) error {
+		_, err := pool.Exec(ctx, `INSERT INTO messaging.chat_messages
+			(channel_type, channel_id, sender_character_id, client_msg_id, body_html, body_html_sha256, created_at)
+			VALUES ('GUILD', $1, $2, $3, '新訊息', $4, $5)`, guildID, sender, newID(), hash, now)
+		return err
+	}
+	for _, hash := range [][]byte{nil, make([]byte, 31), make([]byte, 33)} {
+		err := insert(hash)
+		require.True(t, db.IsCheckViolation(err, "chat_messages_body_html_sha256_ck"), "%v", err)
+	}
+	_, err = pool.Exec(ctx, `INSERT INTO messaging.chat_messages
+		(channel_type, sender_character_id, client_msg_id, body, body_html_sha256, created_at)
+		VALUES ('LOBBY', $1, $2, '大廳', $3, $4)`, sender, newID(), token(1), now)
+	require.True(t, db.IsCheckViolation(err, "chat_messages_body_html_sha256_ck"), "%v", err)
+	require.NoError(t, insert(token(1)))
+	require.NoError(t, migrator.DownTo(ctx, beforeGuildChat))
+	require.NoError(t, migrator.Up(ctx))
+	checkLegacy()
+	var count int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM messaging.chat_messages
+		WHERE body_html = '新訊息' AND body_html_sha256 IS NULL`).Scan(&count))
+	require.Equal(t, 1, count)
 }
 
 // chatClientIDPreviousVersion 是全域聊天識別碼 migration（20261207141529）之前的版本。

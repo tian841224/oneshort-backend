@@ -60,6 +60,34 @@ func TestAllEvents_RegistryAndTags(t *testing.T) {
 	}
 }
 
+func TestGuildEvents_AnnouncementAndChatPayloads(t *testing.T) {
+	for _, name := range []string{"guild.announcement.created", "guild.announcement.updated", "guild.announcement.deleted"} {
+		t.Run(name, func(t *testing.T) {
+			require.Contains(t, All, name)
+			b, err := json.Marshal(All[name])
+			require.NoError(t, err)
+			require.JSONEq(t, `{"guild_id":"00000000-0000-0000-0000-000000000000","announcement_id":"00000000-0000-0000-0000-000000000000"}`, string(b))
+		})
+	}
+	require.NotContains(t, All, "guild.chat")
+	for _, tc := range []struct {
+		msg         ChatMessageCreated
+		field, omit string
+	}{
+		{ChatMessageCreated{Body: "文字"}, "body", "body_html"},
+		{ChatMessageCreated{BodyHTML: "文字"}, "body_html", "body"},
+	} {
+		t.Run(tc.field, func(t *testing.T) {
+			b, err := json.Marshal(tc.msg)
+			require.NoError(t, err)
+			var payload map[string]any
+			require.NoError(t, json.Unmarshal(b, &payload))
+			require.Equal(t, "文字", payload[tc.field])
+			require.NotContains(t, payload, tc.omit)
+		})
+	}
+}
+
 func TestEventPayloads_JSONSerialization(t *testing.T) {
 	b, err := json.Marshal(SystemOnlineCount{OnlineCount: 42})
 	require.NoError(t, err)

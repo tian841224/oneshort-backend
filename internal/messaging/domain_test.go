@@ -235,6 +235,22 @@ func TestPolicy_AllRoles(t *testing.T) {
 			}
 		})
 	}
+
+	for _, tc := range []struct{ role, wantCode string }{
+		{"", "ACCESS_FORBIDDEN"},
+		{"MEMBER", ""},
+		{"OFFICER", ""},
+		{"LEADER", ""},
+	} {
+		t.Run("公會發言/"+tc.role, func(t *testing.T) {
+			err := canSendGuildChat(tc.role)
+			if tc.wantCode != "" {
+				testkit.RequireCode(t, err, tc.wantCode)
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
 }
 
 func TestJobs_NotificationRetentionSchedule(t *testing.T) {

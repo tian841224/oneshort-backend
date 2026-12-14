@@ -1,4 +1,4 @@
-// 用途：分批清除過期的通知與純文字聊天訊息。
+// 用途：分批清除過期的通知與聊天訊息。
 
 package messaging
 
@@ -69,9 +69,13 @@ func wrapPartialCleanupErr(total int64, err error) error {
 }
 
 func (m *Module) purgeExpiredMessages(ctx context.Context) error {
-	cutoff := m.clock.Now().UTC().Add(-textRetention)
+	now := m.clock.Now().UTC()
 	var total int64
-	for _, channel := range []string{channelLobby, channelParty} {
+	for _, channel := range []string{channelLobby, channelParty, channelGuild} {
+		cutoff := now.Add(-textRetention)
+		if channel == channelGuild {
+			cutoff = now.Add(-guildChatRetention)
+		}
 		for {
 			var deleted int64
 			err := m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {

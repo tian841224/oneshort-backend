@@ -35,6 +35,15 @@ func (m *Module) publish(ctx context.Context, tx db.Tx, domainEvents []domain.Ev
 				events.TypeGuildUpdated,
 				events.GuildUpdated{GuildID: e.GuildID},
 			))
+		case domain.AnnouncementCreated:
+			outboxEvents = append(outboxEvents, realtime.ToRoom(realtime.GuildRoom(e.GuildID),
+				events.TypeGuildAnnouncementCreated, events.GuildAnnouncementChanged(e)))
+		case domain.AnnouncementUpdated:
+			outboxEvents = append(outboxEvents, realtime.ToRoom(realtime.GuildRoom(e.GuildID),
+				events.TypeGuildAnnouncementUpdated, events.GuildAnnouncementChanged(e)))
+		case domain.AnnouncementDeleted:
+			outboxEvents = append(outboxEvents, realtime.ToRoom(realtime.GuildRoom(e.GuildID),
+				events.TypeGuildAnnouncementDeleted, events.GuildAnnouncementChanged(e)))
 		case domain.JoinRequestCreated:
 			outboxEvents = append(outboxEvents, realtime.ToRoom(
 				realtime.GuildOfficersRoom(e.GuildID), events.TypeGuildJoinRequestCreated,

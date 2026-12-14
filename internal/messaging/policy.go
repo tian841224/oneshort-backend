@@ -7,6 +7,14 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
 
+// canSendGuildChat 只允許鎖定後仍有職務的現任成員發言。
+func canSendGuildChat(role string) error {
+	if role == "" {
+		return apperr.ErrForbidden
+	}
+	return nil
+}
+
 // canAccessOwnNotifications：任何具備有效 session 的使用者（訪客與會員）都可讀取與操作自己的通知。
 func canAccessOwnNotifications(p principal.Principal) error {
 	if !p.HasSession() {

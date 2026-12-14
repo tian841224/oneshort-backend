@@ -1,4 +1,4 @@
-// 用途：驗證聊天房間的限流分類、重送識別碼與純文字請求。
+// 用途：驗證聊天房間的限流分類、重送識別碼與各房間的本文格式。
 
 package messaging_test
 
@@ -15,6 +15,43 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
 	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
+
+func TestGuildChatRequestValidation(t *testing.T) {
+	op := (&messaging.Module{}).ClientOps()[0]
+	p := principal.Principal{Kind: principal.KindMember, AccountID: uuid.New(), SessionID: uuid.New()}
+	room, key := realtime.GuildRoom(uuid.New()), uuid.NewString()
+	for _, tc := range []struct {
+		name   string
+		fields map[string]any
+	}{
+		{"缺少識別碼", map[string]any{"body_html": "集合"}},
+		{"錯誤識別碼", map[string]any{"client_msg_id": "abc", "body_html": "集合"}},
+		{"缺少本文", map[string]any{"client_msg_id": key}},
+		{"錯誤型別", map[string]any{"client_msg_id": key, "body_html": 7}},
+		{"空值", map[string]any{"client_msg_id": key, "body_html": nil}},
+		{"無可見文字", map[string]any{"client_msg_id": key, "body_html": "<p>&nbsp;</p>"}},
+		{"純文字空白", map[string]any{"client_msg_id": key, "body": " "}},
+		{"混帶純文字", map[string]any{"client_msg_id": key, "body_html": "集合", "body": "集合"}},
+		{"混帶空值", map[string]any{"client_msg_id": key, "body_html": "集合", "body": nil}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.fields["room"] = room
+			raw, err := json.Marshal(tc.fields)
+			require.NoError(t, err)
+			require.Equal(t, ratelimit.ChatGuild, op.RateLimitClass(raw))
+			ack, err := op.Handle(t.Context(), p, raw)
+			testkit.RequireCode(t, err, "REQUEST_VALIDATION_FAILED")
+			require.Empty(t, ack)
+		})
+	}
+	for _, target := range []string{room + ":officers", realtime.GuildRoom(uuid.Nil), "guild:bad", "lobby", realtime.PartyChatRoom(uuid.New())} {
+		raw, err := json.Marshal(map[string]string{"room": target, "client_msg_id": key, "body_html": "集合"})
+		require.NoError(t, err)
+		ack, err := op.Handle(t.Context(), p, raw)
+		testkit.RequireCode(t, err, "REQUEST_VALIDATION_FAILED")
+		require.Empty(t, ack)
+	}
+}
 
 func TestPartyChatRequestValidation(t *testing.T) {
 	op := (&messaging.Module{}).ClientOps()[0]

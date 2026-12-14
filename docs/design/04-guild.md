@@ -7,6 +7,8 @@ covers:
   - db/migrations/guild_integration_test.go
   - db/migrations/20261214061821_guild_membership.sql
   - db/migrations/guild_membership_integration_test.go
+  - db/migrations/20261214115144_guild_announcements.sql
+  - internal/app/guild_announcement_integration_test.go
   - internal/app/guild_membership_integration_test.go
   - internal/app/guild_membership_review_integration_test.go
   - internal/app/guild_membership_roles_integration_test.go
@@ -25,21 +27,21 @@ covers:
 | 子領域 | 範圍 | 領域檔（`internal/guild/domain/`） | 用例／查詢／HTTP（`internal/guild/`） |
 |---|---|---|---|
 | membership | 公會、成員、職務（LEADER／OFFICER／MEMBER）、入會申請、轉讓會長、解散 | `guild.go`、`membership.go`、`policy.go`、`errors.go` | `create.go`、`update.go`、`disband.go`、`query.go`、`access.go`、`events.go`、`http.go`、`application.go`、`errors.go`、`membership.go`、`store.go`、`query_membership.go`、`http_membership.go` |
-| content | 公告（聊天改由 messaging 處理） | 同套件純規則與 policy（5.3） | 5.3 公告用例與查詢 |
+| content | 公告（公會聊天由 messaging 處理） | `announcement.go`、`policy.go`、`errors.go` | `announcement.go`、`http_announcement.go`、`events.go` |
 | matching | 角色偏好、每週人工確認、BOSS 設定、配對演算法、配對紀錄（草案／生成） | 5.4–5.6 配對純演算法（`planner.go`）與規則 | 5.4–5.6 偏好、配對與排程檔案 |
 
 聚合與職務授權錯誤宣告在 `internal/guild/domain/errors.go`。用例協調錯誤（例如取得鎖後發現入會設定改變）宣告在 `internal/guild/errors.go`，同模組不重複宣告錯誤碼。
 
 ## 2. 資料表（schema `guild`）
 
-> 已建立公會、成員與入會申請三張表。`party.parties.guild_id` 外鍵使用 `ON DELETE RESTRICT`。公告與配對資料表隨對應功能加入。
+> 公會、成員、入會申請和公告各有獨立資料表。`party.parties.guild_id` 外鍵使用 `ON DELETE RESTRICT`。配對資料表隨對應功能加入。
 
 | 表 | 主要欄位 | 說明 |
 |---|---|---|
 | `guilds` | `id`, `name`, `description_html`, `icon_url`, `join_mode`（OPEN／PASSWORD／APPROVAL）, `password_hash`, `capacity`, `min_level`, `is_active`, `created_by`, `created_at`, `updated_at` | `name` 1–64 字元（trim 後不可空）；`description_html` 經 `platform/sanitize` 清洗（可見文字 ≤ 2000 字元、HTML ≤ 4000 字元，無可見文字正規化為 NULL）；`icon_url` 限 `https://` 開頭且 ≤ 512 字元（空白正規化為 NULL）；`capacity` NULL（無上限）或 1–500；`min_level` 0–200（只儲存顯示，不強制）；`created_by` → `identity.accounts(id)` `ON DELETE SET NULL`；已移除未使用的 `slug` 欄位 |
 | `guild_members` | `guild_id`, `account_id`, `role`, `joined_at` | `PRIMARY KEY(guild_id, account_id)`；`UNIQUE(guild_id) WHERE role='LEADER'` 保證最多一位會長；「至少一位」由改變職務或移除成員的用例在 commit 前查詢確認（不用 trigger）；一個帳號可加入多個公會。成員以 `(guild_id, joined_at DESC, account_id DESC)` 分頁，個人公會以 `(account_id, joined_at DESC, guild_id DESC)` 分頁 |
 | `guild_join_requests` | `id`, `guild_id`, `account_id`, `status`, `reason`, `created_at`, `decided_by`, `decided_at` | `PENDING`、`ACCEPTED`、`REJECTED`、`CANCELLED`。待審時 `(guild_id, account_id)` 唯一，列表索引為 `(guild_id, created_at DESC, id DESC)`。只有拒絕可附最多 500 字的理由。非待審必填結束時間，不得早於送出時間。審核帳號刪除後 `decided_by` 設為 NULL |
-| `guild_announcements` | `id`, `guild_id`, `title`, `body_html`, `pinned`, `author_account_id`, `created_at`, `updated_at` | 保留規則同附錄（最多 50 筆、置頂優先） |
+| `guild_announcements` | `id`, `guild_id`, `title`, `body_html`, `pinned`, `author_account_id`, `created_at`, `updated_at` | 依 `(guild_id, created_at DESC, id DESC)` 取最新 50 則後排序。保留舊公告，作者帳號刪除時 `author_account_id` 設為 NULL，`updated_at` 不得早於 `created_at` |
 | `guild_member_preferences` | `guild_id`, `character_id`, `boss_ids uuid[]`（依偏好順序）, `time_slots bit(336)`, `auto_schedule`, `updated_at` | 每角色一筆 |
 | `guild_weekly_participations` | `guild_id`, `character_id`, `cycle_start` | 每角色每週期的人工確認 |
 | `guild_boss_configs` | `guild_id`, `raid_target_id`, `max_members`, `min_level`, `job_slots jsonb`, `enabled` | |
@@ -116,21 +118,24 @@ guild **不得**直接寫 `party` schema。
 
 公會描述、公告本文與公會聊天（由 messaging 儲存於 `chat_messages.body_html`）是**富文字**：寫入時以同一份公會 HTML 白名單（bluemonday）清洗，清洗後沒有有效文字視為空值（規則同附錄）。標題、理由等純文字欄位原樣儲存（見 [ADR-07](../adr/ADR-DRAFT-07-read-time-join-and-raw-text.md)）。
 
+公告列表與建立、編輯、刪除的路徑見 [API 全覽](07-api-surface.md)。公告回應包含 `id`、`guild_id`、`title`、`body_html`、`pinned`、`author_account_id`、`created_at`、`updated_at`。列表採 `{items, next_cursor: null}`。編輯時省略的欄位保持原值，拒絕空物件及明確的 null。編輯與刪除都用公會 ID 及公告 ID 鎖定目標，確認操作者的現任職務及作者身分。
+
 ## 8. 即時房間
 
 - `guild:{id}`：有效會員；`guild:{id}:officers`：會長與幹部。
+- 公告新增、修改（含置頂）和刪除分別透過 outbox 將 `guild.announcement.created`、`guild.announcement.updated`、`guild.announcement.deleted` 送至 `guild:{id}`。只帶 `guild_id`、`announcement_id` 供前端重讀列表，無個人通知。公會聊天只在同一房間發布 `chat.message_created`，見 [即時推播與聊天](05-realtime-notification-chat.md#4-聊天)。
 - 離會、被踢、降職、轉讓或解散時，將 `subscription.revoked` 寫入 outbox 並於提交後直接發布。只撤銷失去資格的房間。仍在隊的卸任幹部保留隊伍狀態與隊聊訂閱，僅離隊但仍是幹部時保留隊伍狀態訂閱。
 
 ## 9. 對其他模組的公開介面（`internal/guild` 根套件）
 
-`Rooms`、`Wire`、`LockMemberRole` 已提供。下表標記其他階段的方法隨各自的呼叫端建立。
+`Rooms`、`Wire`、`GetMemberRole`、`LockMemberRole` 已提供。下表標記其他階段的方法隨各自的呼叫端建立。
 
 | 方法 | 呼叫者 | 說明 |
 |---|---|---|
 | `Rooms()` | app、realtime | `guild:{id}` 與 `guild:{id}:officers` 的訂閱授權 |
 | `Wire(parties, notifier)` | app | 接上隊伍的離會、撤銷及關團操作與 messaging 通知 |
-| `GetMemberRole(ctx, q, guildID, accountID)` | messaging（5.3） | 回傳職務或「非會員」，不上鎖 |
-| `LockMemberRole(ctx, tx, guildID, accountIDs...)` | party | 先對有效公會取 `FOR SHARE`，再依帳號 ID 升序共用鎖定成員，回傳帳號 ID 到職務字串的對照。未加入、訪客與停用公會不列入 |
+| `GetMemberRole(ctx, q, guildID, accountID)` | messaging | 讀取歷史時查詢有效公會的現任職務，不上鎖。非成員、公會不存在或已停用時一律回 `GUILD_NOT_FOUND` |
+| `LockMemberRole(ctx, tx, guildID, accountIDs...)` | party、messaging | 先對有效公會取 `FOR SHARE`，再依帳號 ID 升序共用鎖定成員，回傳帳號 ID 到職務字串的對照。未加入、訪客與停用公會不列入 |
 | `ForceDisband(ctx, tx, guildID, adminAccountID)` | moderation（6.3） | 管理員強制解散：在 guild 內部完成停用、移除成員、`party.CloseGuildParties`、事件 |
 | `ListForAdmin(ctx, q, filter)` | moderation（6.3） | 管理後台公會列表（含成員數） |
 
@@ -167,7 +172,7 @@ guild **不得**直接寫 `party` schema。
 | 職務 | 權限 |
 |---|---|
 | `LEADER` 會長 | 每個公會恰好一位。編輯公會、解散、轉讓會長、變更他人職務（幹部⇄成員，不能直接指定會長）、審核加入申請、管理公告與 Boss 設定、執行配對 |
-| `OFFICER` 幹部 | 審核加入申請、發公告（只能改／刪自己發的）、管理 Boss 設定、執行配對、查看成員的 Boss／時段設定；不能踢其他幹部或會長、不能變更職務、不能解散或編輯公會 |
+| `OFFICER` 幹部 | 審核加入申請、發公告、編輯或刪除自己的公告、置頂或取消置頂任何公告、管理 Boss 設定、執行配對、查看成員的 Boss／時段設定；不能踢其他幹部或會長、不能變更職務、不能解散或編輯公會 |
 | `MEMBER` 成員 | 查看成員列表、公告、聊天、自己的偏好與行事曆、公會隊伍列表 |
 
 | 操作 | 需要 |
@@ -176,7 +181,7 @@ guild **不得**直接寫 `party` schema。
 | 建立公會、查看自己的公會、申請加入 | 登入 |
 | 成員列表、公告、聊天、自己的偏好與行事曆、公會隊伍列表、配對紀錄 | 目前成員 |
 | 審核加入、發公告、置頂、Boss 設定、成員設定總覽、配對試算／草案／確認 | 會長或幹部 |
-| 修改或刪除公告 | 發文的幹部本人，或會長 |
+| 編輯公告標題或內文、刪除公告 | 發文的現任幹部本人，或會長。幹部修改他人公告時只能單獨更新 `pinned`，混送標題或內文會整筆拒絕 |
 | 編輯公會、轉讓會長、變更職務、解散 | 會長 |
 | 踢人 | 會長可踢幹部與成員；幹部只能踢成員；誰都不能踢會長或自己 |
 | 離開 | 本人 |
@@ -284,10 +289,10 @@ guild **不得**直接寫 `party` schema。
 
 ### 8. 公告與聊天
 
-- 公告：標題＋內文（允許有限 HTML），可置頂。標題空白或內文清洗後沒有文字要拒絕。
-- 公告列表最多 50 則，置頂優先；新增時刪除建立時間最早的非置頂公告以符合容量。置頂沒有數量上限，所以置頂超過 50 則時列表顯示不完。
+- 公告標題為非空白純文字，原樣儲存，最多 128 字。內文須有可見文字，清洗後的可見文字最多 10000 字、HTML 全長最多 20000 字。
+- 先依建立時間由新到舊取 50 則，同時間以 ID 降冪決定先後。只在這 50 則中將置頂公告排在前面，各組沿用原本順序。置頂數量不限，編輯和置頂不會改變建立順序。新增時保留舊公告，手動刪除後下一則會遞補。
 - 公會描述、公告內文、聊天內容都經 HTML 清洗；清洗後沒有文字視為空（描述清空，公告與聊天則拒絕）。
-- 公會聊天：只有成員可讀、可發；內容不能空白，最長 10000 字；保留最近 100 則、最長 30 天；可往前翻頁，依時間先後回傳。
+- 公會聊天限現任成員讀取，發言須有目前角色。可讀取加入前的訊息，限最近 30 天內的最新 100 則，預設每頁 20 則。游標往前翻，每頁由舊到新。
 - 聊天長度以清洗後**看得到的文字**計 10000 字，另限清洗後 HTML 全長 20000 字（已確認 Q19，C33）。
 
 ### 9. 錯誤情境

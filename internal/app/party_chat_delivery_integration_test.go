@@ -286,9 +286,9 @@ func TestPartyChatRetention(t *testing.T) {
 	_, err := s.pool.Exec(t.Context(), `INSERT INTO messaging.chat_messages(channel_type,channel_id,sender_character_id,client_msg_id,body,created_at)
 		SELECT 'PARTY',$1,$2,gen_random_uuid(),i::text,$3::timestamptz - interval '24 hours' FROM generate_series(1,501) i`, party.ID, leader.characterID, now)
 	require.NoError(t, err)
-	_, err = s.pool.Exec(t.Context(), `INSERT INTO messaging.chat_messages(channel_type,channel_id,sender_character_id,client_msg_id,body,body_html,created_at)
-		VALUES ('PARTY',$1,$2,gen_random_uuid(),'保留',NULL,$3),
-		       ('GUILD',$1,$2,gen_random_uuid(),NULL,'公會',$3::timestamptz - interval '2 days')`, party.ID, leader.characterID, now)
+	_, err = s.pool.Exec(t.Context(), `INSERT INTO messaging.chat_messages(channel_type,channel_id,sender_character_id,client_msg_id,body,body_html,body_html_sha256,created_at)
+		VALUES ('PARTY',$1,$2,gen_random_uuid(),'保留',NULL,NULL,$3),
+		       ('GUILD',$1,$2,gen_random_uuid(),NULL,'公會',sha256(convert_to('公會','UTF8')),$3::timestamptz - interval '2 days')`, party.ID, leader.characterID, now)
 	require.NoError(t, err)
 	for _, job := range s.container.Jobs() {
 		if job.Name == "messaging.chat-retention" {
