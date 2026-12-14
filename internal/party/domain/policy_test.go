@@ -29,6 +29,7 @@ func TestPolicy_Matrix(t *testing.T) {
 	}
 	for _, r := range rows {
 		t.Run(r.name, func(t *testing.T) {
+			require.True(t, r.policy.Supported())
 			require.Equal(t, r.guestsMayCreate, r.policy.GuestsMayParticipate(), "開放訪客參與、訪客可建立")
 			require.Equal(t, r.slotConditions, r.policy.SlotConditionsAllowed(), "席位可設職業、等級、必填")
 			require.Equal(t, r.exclusive, r.policy.Exclusive(), "加入佔用活動排他")
@@ -38,21 +39,9 @@ func TestPolicy_Matrix(t *testing.T) {
 	}
 }
 
-func TestPolicy_Supported(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		policy domain.Policy
-		want   bool
-	}{
-		{"公開即時", domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}, true},
-		{"公開預約", domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopePublic, Timing: domain.TimingScheduled}, true},
-		{"快速", domain.Policy{Kind: domain.KindQuick, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}, true},
-		{"公會預約", domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopeGuild, Timing: domain.TimingScheduled}, true},
-		{"公會即時", domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopeGuild, Timing: domain.TimingImmediate}, true},
-		{"公會禁止快速隊伍", domain.Policy{Kind: domain.KindQuick, Scope: domain.ScopeGuild, Timing: domain.TimingImmediate}, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) { require.Equal(t, tc.want, tc.policy.Supported()) })
-	}
+func TestPolicy_QuickGuildUnsupported(t *testing.T) {
+	p := domain.Policy{Kind: domain.KindQuick, Scope: domain.ScopeGuild, Timing: domain.TimingImmediate}
+	require.False(t, p.Supported())
 }
 
 func TestPolicy_CanChat(t *testing.T) {

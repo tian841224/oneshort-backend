@@ -179,10 +179,14 @@ func TestPartyApplication_RejectKeepsPartyUnchanged(t *testing.T) {
 	leader := s.member(t, "REJLEAD1", 80)
 	applicant := s.member(t, "REJAPPL1", 60)
 	pb := s.approvalParty(t, leader, raid)
+	s.clk.Advance(time.Minute)
 	app, _ := s.apply(t, applicant, pb.ID, "", http.StatusCreated)
+	appliedAt := s.clk.Now()
 
+	s.clk.Advance(time.Minute)
 	rejected, _ := s.review(t, leader, pb.ID, app.ID, "reject", http.StatusOK)
 	require.Equal(t, "REJECTED", rejected.Status)
+	s.checkLifecycle(t, pb.ID, "RECRUITING", "", "", appliedAt)
 	require.Contains(t, s.notificationTypes(t, applicant), "party.application_rejected")
 	after := s.partyDetail(t, leader, pb.ID)
 	require.EqualValues(t, 1, after.Revision, "拒絕不改變隊伍內容")
@@ -286,10 +290,13 @@ func TestPartyApplication_CancelByApplicant(t *testing.T) {
 	applicant := s.member(t, "CANAPPL1", 60)
 	stranger := s.member(t, "CANSTRG1", 60)
 	pb := s.approvalParty(t, leader, raid)
+	s.clk.Advance(time.Minute)
 	app, _ := s.apply(t, applicant, pb.ID, "", http.StatusCreated)
+	appliedAt := s.clk.Now()
 	path := fmt.Sprintf("/parties/%s/applications/%s", pb.ID, app.ID)
 
 	// 別人與隊長都不能用申請人的取消端點。
+	s.clk.Advance(time.Minute)
 	r, _ := s.send(t, http.MethodDelete, path, randomIP(), stranger.token, "")
 	require.Equal(t, http.StatusNotFound, r.status)
 	r, _ = s.send(t, http.MethodDelete, path, randomIP(), leader.token, "")
@@ -298,6 +305,7 @@ func TestPartyApplication_CancelByApplicant(t *testing.T) {
 
 	r, _ = s.send(t, http.MethodDelete, path, randomIP(), applicant.token, "")
 	require.Equal(t, http.StatusNoContent, r.status, string(r.body))
+	s.checkLifecycle(t, pb.ID, "RECRUITING", "", "", appliedAt)
 	status, reason := s.applicationStatus(t, app.ID)
 	require.Equal(t, "CANCELLED", status)
 	require.NotNil(t, reason)
@@ -515,6 +523,11 @@ func TestPartyApplication_PasswordAndLinkedRequirements(t *testing.T) {
 
 	_, r := s.apply(t, applicant, pb.ID, "", http.StatusForbidden)
 	require.Equal(t, "PARTY_PASSWORD_REQUIRED", problem(t, r).Code)
+	_, r = s.apply(t, applicant, pb.ID, fmt.Sprintf(`,"password":%q`, strings.Repeat("a", 21)), http.StatusBadRequest)
+	require.Equal(t, "REQUEST_VALIDATION_FAILED", problem(t, r).Code)
+	// 20 個中文字通過長度檢查，進入密碼比對。
+	_, r = s.apply(t, applicant, pb.ID, fmt.Sprintf(`,"password":%q`, strings.Repeat("字", 20)), http.StatusForbidden)
+	require.Equal(t, "PARTY_PASSWORD_INCORRECT", problem(t, r).Code)
 	_, r = s.apply(t, applicant, pb.ID, `,"password":"9999"`, http.StatusForbidden)
 	require.Equal(t, "PARTY_PASSWORD_INCORRECT", problem(t, r).Code)
 	s.apply(t, applicant, pb.ID, `,"password":"1234"`, http.StatusCreated)
@@ -720,28 +733,6 @@ func TestPartyApplication_PendingListPaginatesByApplicationOrder(t *testing.T) {
 	require.Nil(t, second.NextCursor)
 }
 
-func TestPartyApplication_RejectAndCancelDoNotTouchLastActivity(t *testing.T) {
-	s := newIdentityServer(t)
-	raid := s.firstRaidTargetID(t)
-	leader := s.member(t, "ACTLEAD1", 80)
-	rejected := s.member(t, "ACTAPPL1", 60)
-	cancelled := s.member(t, "ACTAPPL2", 60)
-	pb := s.approvalParty(t, leader, raid, `"slots":[{},{},{}]`)
-	a1, _ := s.apply(t, rejected, pb.ID, "", http.StatusCreated)
-	a2, _ := s.apply(t, cancelled, pb.ID, "", http.StatusCreated)
-
-	old := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
-	_, err := s.pool.Exec(t.Context(), `UPDATE party.parties SET last_activity_at = $2 WHERE id = $1`, pb.ID, old)
-	require.NoError(t, err)
-	s.review(t, leader, pb.ID, a1.ID, "reject", http.StatusOK)
-	r, _ := s.send(t, http.MethodDelete, fmt.Sprintf("/parties/%s/applications/%s", pb.ID, a2.ID), randomIP(), cancelled.token, "")
-	require.Equal(t, http.StatusNoContent, r.status)
-
-	var got time.Time
-	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT last_activity_at FROM party.parties WHERE id = $1`, pb.ID).Scan(&got))
-	require.True(t, got.Equal(old), "拒絕與申請人取消不更新最後活動時間")
-}
-
 func TestPartyApplication_LeaderAccountSkipsPassword(t *testing.T) {
 	s := newIdentityServer(t)
 	raid := s.firstRaidTargetID(t)
@@ -876,20 +867,6 @@ func TestPartyApplication_PasswordRateLimitCountsOnlyWrongGuesses(t *testing.T) 
 	require.Equal(t, http.StatusTooManyRequests, r.status, string(r.body))
 	require.NotEmpty(t, r.header.Get("Retry-After"))
 	require.Equal(t, http.StatusTooManyRequests, send("right").status, "額度用完時不比對密碼")
-}
-
-func TestPartyApplication_PasswordLengthLimit(t *testing.T) {
-	s := newIdentityServer(t)
-	raid := s.firstRaidTargetID(t)
-	pb := s.approvalParty(t, s.member(t, "PLNLEAD1", 80), raid, `"requires_password":true`, `"password":"right"`)
-	applicant := s.member(t, "PLNAPPL1", 60)
-
-	long := strings.Repeat("a", 21)
-	_, r := s.apply(t, applicant, pb.ID, fmt.Sprintf(`,"password":%q`, long), http.StatusBadRequest)
-	require.Equal(t, "REQUEST_VALIDATION_FAILED", problem(t, r).Code)
-	// 剛好 20 個中文字通過格式檢查（以字元數計），只是密碼不正確。
-	_, r = s.apply(t, applicant, pb.ID, fmt.Sprintf(`,"password":%q`, strings.Repeat("字", 20)), http.StatusForbidden)
-	require.Equal(t, "PARTY_PASSWORD_INCORRECT", problem(t, r).Code)
 }
 
 // raceOnAccountLock 重現「無鎖讀取之後、上鎖之前資料被改」的競態：測試先鎖住申請人的帳號列，

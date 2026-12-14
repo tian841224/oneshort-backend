@@ -1,7 +1,7 @@
 //go:build integration
 
 // 用途：messaging 模組整合測試（需要真的 PostgreSQL），驗證 Notify 偏好過濾與交易回滾、
-// 觸發者角色讀時 JOIN、keyset 分頁、未讀數、單筆／全部已讀、刪除、偏好更新與 7 天到期分批清理。
+// 觸發者角色讀時 JOIN、keyset 分頁、未讀數、異動時重驗 session、已讀、刪除、偏好更新與 7 天到期分批清理。
 
 package messaging_test
 
@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"testing"
@@ -23,6 +24,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/identity"
 	"github.com/tian841224/oneshort-backend/internal/kernel/opt"
 	"github.com/tian841224/oneshort-backend/internal/messaging"
+	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/clock"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/outbox"
@@ -42,8 +44,12 @@ type messagingEnv struct {
 
 func newMessagingEnv(t *testing.T) *messagingEnv {
 	t.Helper()
+	return messagingEnvOn(newMessagingDB(t))
+}
+
+func newMessagingDB(t *testing.T) (*db.Pool, db.TxRunner, *slog.Logger) {
+	t.Helper()
 	pool := testkit.NewDB(t)
-	clk := testkit.NewClock()
 	tx := db.NewRunner(pool, db.Hooks{})
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 
@@ -52,7 +58,11 @@ func newMessagingEnv(t *testing.T) *messagingEnv {
 	require.NoError(t, err)
 	_, err = cat.SeedCatalog(context.Background(), seed)
 	require.NoError(t, err)
+	return pool, tx, logger
+}
 
+func messagingEnvOn(pool *db.Pool, tx db.TxRunner, logger *slog.Logger) *messagingEnv {
+	clk := testkit.NewClock()
 	idMod := identity.New(identity.Deps{
 		Pool:             pool,
 		Tx:               tx,
@@ -137,6 +147,78 @@ func TestPreferences_RejectGuestAndRevokedSession(t *testing.T) {
 	var rows int
 	require.NoError(t, env.pool.QueryRow(t.Context(), `SELECT count(*) FROM messaging.notification_preferences WHERE account_id = $1`, guest.AccountID).Scan(&rows))
 	require.Zero(t, rows)
+}
+
+func TestNotificationMutations_RejectInactiveSession(t *testing.T) {
+	mutations := map[string]func(context.Context, *messaging.Module, principal.Principal, uuid.UUID) error{
+		"mark-one": func(ctx context.Context, m *messaging.Module, p principal.Principal, id uuid.UUID) error {
+			_, err := m.MarkNotificationRead(ctx, p, id)
+			return err
+		},
+		"mark-all": func(ctx context.Context, m *messaging.Module, p principal.Principal, _ uuid.UUID) error {
+			_, err := m.MarkAllNotificationsRead(ctx, p)
+			return err
+		},
+		"delete-one": func(ctx context.Context, m *messaging.Module, p principal.Principal, id uuid.UUID) error {
+			return m.DeleteNotification(ctx, p, id)
+		},
+		"delete-read": func(ctx context.Context, m *messaging.Module, p principal.Principal, _ uuid.UUID) error {
+			return m.DeleteReadNotifications(ctx, p, messaging.DeleteStatusRead)
+		},
+	}
+	for _, state := range []string{"revoked", "expired", "wrong-account"} {
+		t.Run(state, func(t *testing.T) {
+			pool, tx, logger := newMessagingDB(t)
+			i := 0
+			for name, mutate := range mutations {
+				i++
+				code := fmt.Sprintf("AUTH%d", i)
+				t.Run(name, func(t *testing.T) {
+					env := messagingEnvOn(pool, tx, logger)
+					ctx := t.Context()
+					login, err := env.id.CreateDevSession(ctx, principal.Principal{}, identity.CreateDevSessionInput{Code: code})
+					require.NoError(t, err)
+					stale, err := env.id.Resolve(ctx, login.Token)
+					require.NoError(t, err)
+
+					switch state {
+					case "revoked":
+						require.NoError(t, env.id.Logout(ctx, login.Token))
+					case "expired":
+						env.clk.Advance(31 * 24 * time.Hour)
+					case "wrong-account":
+						other := env.createMemberPrincipal(t, "X"+code, "其他會員"+code, 0, 50)
+						stale.SessionID = other.SessionID
+					}
+					currentLogin, err := env.id.CreateDevSession(ctx, principal.Principal{}, identity.CreateDevSessionInput{Code: code})
+					require.NoError(t, err)
+					current, err := env.id.Resolve(ctx, currentLogin.Token)
+					require.NoError(t, err)
+					require.Equal(t, stale.AccountID, current.AccountID)
+					require.NoError(t, env.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
+						return env.msg.Notify(ctx, tx, []messaging.Notification{
+							{AccountID: current.AccountID, Type: messaging.NotifyPartyClosed, Data: map[string]string{"reason": "EMPTY"}},
+							{AccountID: current.AccountID, Type: messaging.NotifyPartyClosed, Data: map[string]string{"reason": "LEADER_CLOSED"}},
+						})
+					}))
+					listed, err := env.msg.ListNotifications(ctx, current, page.Request[messaging.NotificationCursor]{Limit: 20})
+					require.NoError(t, err)
+					require.Len(t, listed.Items, 2)
+					_, err = env.msg.MarkNotificationRead(ctx, current, listed.Items[1].ID)
+					require.NoError(t, err)
+					before, err := env.msg.ListNotifications(ctx, current, page.Request[messaging.NotificationCursor]{Limit: 20})
+					require.NoError(t, err)
+
+					err = mutate(ctx, env.msg, stale, listed.Items[0].ID)
+					testkit.RequireCode(t, err, apperr.CodeAccessSessionRequired)
+					after, err := env.msg.ListNotifications(ctx, current, page.Request[messaging.NotificationCursor]{Limit: 20})
+					require.NoError(t, err)
+					require.Equal(t, before, after)
+					require.NoError(t, mutate(ctx, env.msg, current, listed.Items[0].ID))
+				})
+			}
+		})
+	}
 }
 
 func TestNotify_PreferencesOutboxRollbackAndReadTimeJoin(t *testing.T) {

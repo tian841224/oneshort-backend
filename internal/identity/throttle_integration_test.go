@@ -77,7 +77,7 @@ func randomIPv6Prefix(t *testing.T) (netip.Addr, string) {
 	return addr, prefix.String()
 }
 
-func TestPINThrottleRedis_EnforcesLockExpiresKeysAndFlushesCleanly(t *testing.T) {
+func TestPINThrottleRedis_SuccessPreservesSourceCountAndResetsAccountCount(t *testing.T) {
 	rdb := testkit.NewRedis(t)
 	prefix := uniqueThrottlePrefix(t, rdb)
 	m, _, _ := newRedisQuickLoginModule(t, rdb, prefix)
@@ -96,15 +96,25 @@ func TestPINThrottleRedis_EnforcesLockExpiresKeysAndFlushesCleanly(t *testing.T)
 	ttl, err := rdb.PTTL(ctx, srcAcctKey).Result()
 	require.NoError(t, err)
 	require.Positive(t, ttl)
+	before, err := rdb.Get(ctx, srcKey).Result()
+	require.NoError(t, err)
 
-	_, err = m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: "RDSTHR1", PIN: "1234", IP: ip})
-	require.NoError(t, err)
-	exists, err := rdb.Exists(ctx, srcAcctKey).Result()
-	require.NoError(t, err)
-	require.Zero(t, exists, "成功登入後應清除來源×帳號計數")
-	srcTTL, err := rdb.PTTL(ctx, srcKey).Result()
-	require.NoError(t, err)
-	require.Positive(t, srcTTL, "成功登入不得清除來源層計數")
+	// 第一次成功就要重設帳號計數，連續成功也不可增加來源計數。
+	for _, times := range []int{1, 24} {
+		for range times {
+			_, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: "RDSTHR1", PIN: "1234", IP: ip})
+			require.NoError(t, err)
+		}
+		exists, err := rdb.Exists(ctx, srcAcctKey).Result()
+		require.NoError(t, err)
+		require.Zero(t, exists, "成功登入後應清除來源×帳號計數")
+		srcTTL, err := rdb.PTTL(ctx, srcKey).Result()
+		require.NoError(t, err)
+		require.Positive(t, srcTTL, "成功登入不得清除來源層計數")
+		after, err := rdb.Get(ctx, srcKey).Result()
+		require.NoError(t, err)
+		require.Equal(t, before, after, "成功登入不得增加來源層計數")
+	}
 
 	// 再錯 5 次鎖定，接著模擬 Redis 重啟清空（只刪測試 key）後可立即重新計數且不出錯
 	for range 4 {
@@ -172,35 +182,6 @@ func TestPINThrottleRedis_ConcurrentInstancesShareCounter(t *testing.T) {
 	require.Equal(t, 6, throttledCount)
 	verified, _ := obs.stats()
 	require.Equal(t, 5, verified, "並行請求實際驗 PIN 的次數不得超過門檻")
-}
-
-func TestPINThrottleRedis_SuccessfulLoginDoesNotCount(t *testing.T) {
-	rdb := testkit.NewRedis(t)
-	prefix := uniqueThrottlePrefix(t, rdb)
-	m, _, _ := newRedisQuickLoginModule(t, rdb, prefix)
-	ctx := context.Background()
-	reg := registerMember(t, m, "OKCNT1", "1234", "玩家")
-	ip, ipKey := randomIPv6Prefix(t)
-	srcKey := prefix + "src:" + ipKey
-	srcAcctKey := prefix + "src_acct:" + ipKey + ":" + reg.AccountID.String()
-	for range 3 {
-		_, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: "OKCNT1", PIN: "0000", IP: ip})
-		testkit.RequireCode(t, err, identity.ErrInvalidCredentials.Code)
-	}
-	before, err := rdb.Get(ctx, srcKey).Result()
-	require.NoError(t, err)
-
-	for range 25 {
-		_, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: "OKCNT1", PIN: "1234", IP: ip})
-		require.NoError(t, err)
-	}
-
-	after, err := rdb.Get(ctx, srcKey).Result()
-	require.NoError(t, err)
-	require.Equal(t, before, after, "成功登入不得增加來源層計數")
-	exists, err := rdb.Exists(ctx, srcAcctKey).Result()
-	require.NoError(t, err)
-	require.Zero(t, exists)
 }
 
 func TestPINThrottleRedis_SourceLayerAndGlobalAlert(t *testing.T) {

@@ -1,8 +1,6 @@
 //go:build integration
 
-// 用途：internal/app 的整合測試（需要真的 PostgreSQL，執行 `make test-integration`）。
-// 把整個應用程式組起來啟動 HTTP 伺服器，驗證找不到路由的錯誤格式、
-// 安全性標頭、CORS（含每個寫入路由都要求白名單 Origin）、健康檢查與 /metrics 權限。
+// 用途：驗證服務組裝、HTTP 回應與安全性標頭、CORS、健康檢查、監控及排程工作。
 
 package app_test
 
@@ -132,26 +130,59 @@ func problem(t *testing.T, r result) httpx.Problem {
 
 func origin(o string) http.Header { return http.Header{"Origin": []string{o}} }
 
-func TestUnknownRoutesReturnContractProblems(t *testing.T) {
-	srv := newServer(t)
-
-	r := do(t, srv, http.MethodGet, "/api/v3/nope", nil)
-
-	require.Equal(t, http.StatusNotFound, r.status)
-	p := problem(t, r)
-	require.Equal(t, apperr.CodeRequestNotFound, p.Code)
-	require.Equal(t, r.header.Get("X-Request-ID"), p.RequestID)
+func TestBuild_RejectsIncompleteIdentityDependencies(t *testing.T) {
+	base := newContainer(t)
+	for name, remove := range map[string]func(*config.Config){
+		"pin-pepper":      func(c *config.Config) { c.PINPepper = "" },
+		"oauth-signature": func(c *config.Config) { c.DiscordClientSecret = "" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := base.Config
+			remove(&cfg)
+			c, err := app.Build(t.Context(), app.Platform{
+				Config:  cfg,
+				Logger:  base.Logger,
+				Clock:   base.Clock,
+				Pool:    base.Pool,
+				Redis:   base.Redis,
+				Metrics: observability.NewMetrics(string(cfg.AppEnv)),
+				Discord: discord.NewFake(frontend + "/auth/discord/callback"),
+			})
+			if c != nil {
+				t.Cleanup(func() { _ = c.Close() })
+			}
+			require.Error(t, err)
+			require.Nil(t, c)
+		})
+	}
 }
 
 func TestSecurityHeadersOnEveryResponse(t *testing.T) {
 	srv := newServer(t)
+	for _, tc := range []struct {
+		path   string
+		status int
+	}{
+		{"/api/v3/nope", http.StatusNotFound},
+		{"/livez", http.StatusOK},
+		{"/readyz", http.StatusOK},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			r := do(t, srv, http.MethodGet, tc.path, nil)
+			require.Equal(t, tc.status, r.status)
+			require.Equal(t, "default-src 'none'; frame-ancestors 'none'", r.header.Get("Content-Security-Policy"))
+			require.Equal(t, "nosniff", r.header.Get("X-Content-Type-Options"))
+			require.Equal(t, "max-age=31536000", r.header.Get("Strict-Transport-Security"))
 
-	for _, path := range []string{"/api/v3/nope", "/livez", "/readyz"} {
-		r := do(t, srv, http.MethodGet, path, nil)
-
-		require.Equal(t, "default-src 'none'; frame-ancestors 'none'", r.header.Get("Content-Security-Policy"), path)
-		require.Equal(t, "nosniff", r.header.Get("X-Content-Type-Options"), path)
-		require.Equal(t, "max-age=31536000", r.header.Get("Strict-Transport-Security"), path)
+			switch tc.path {
+			case "/api/v3/nope":
+				p := problem(t, r)
+				require.Equal(t, apperr.CodeRequestNotFound, p.Code)
+				require.Equal(t, r.header.Get("X-Request-ID"), p.RequestID)
+			case "/readyz":
+				require.Contains(t, string(r.body), `"status":"ok"`)
+			}
+		})
 	}
 }
 
@@ -202,17 +233,6 @@ func TestUnsafeMethodsRequireOrigin(t *testing.T) {
 
 // pathParam 比對 Gin 路由的路徑參數（例如 /:partyId）。
 var pathParam = regexp.MustCompile(`/:[A-Za-z]+`)
-
-func TestHealth_LivezAndReadyz(t *testing.T) {
-	srv := newServer(t)
-
-	r := do(t, srv, http.MethodGet, "/livez", nil)
-	require.Equal(t, http.StatusOK, r.status)
-
-	r = do(t, srv, http.MethodGet, "/readyz", nil)
-	require.Equal(t, http.StatusOK, r.status)
-	require.Contains(t, string(r.body), `"status":"ok"`)
-}
 
 func TestMetrics_RequiresBearerTokenAndCarriesLabels(t *testing.T) {
 	srv := newServer(t)

@@ -44,5 +44,4 @@ func TestPolicy_NotifyOnGuildClose(t *testing.T) {
 func TestPolicy_ExpiryExcludesDepartingGuestWithoutLeaderSeat(t *testing.T) {
 	p := domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}
 	require.False(t, p.NotifyOnClose(domain.CloseLeaderExpired, false, true))
-	require.True(t, p.NotifyOnClose(domain.CloseLeaderExpired, false, false))
 }

@@ -13,7 +13,7 @@ covers:
   - internal/app/guild_membership_review_integration_test.go
   - internal/app/guild_membership_roles_integration_test.go
   - internal/app/guild_password_integration_test.go
-  - internal/app/party_guild_membership_integration_test.go
+  - internal/app/party_guild_lifecycle_integration_test.go
 ---
 
 # 04 — 公會與配對（guild 模組）
