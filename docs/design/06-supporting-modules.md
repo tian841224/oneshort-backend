@@ -27,6 +27,8 @@ catalog 對其他模組的公開介面由 `internal/catalog` 的 `*catalog.Modul
 
 ## 2. guide（攻略）
 
+> 狀態：後續規劃（2026-12-14 移出目前開發計畫，不列入目前上線範圍，詳見 [roadmap](../roadmap.md#後續規劃不在目前開發計畫內)）。待排入時再補齊模板 JSON 結構、widget 清單與相關規格。
+
 業務規則基準：本文[附錄](#附錄攻略業務規則)。
 
 | 表（schema `guide`） | 說明 |

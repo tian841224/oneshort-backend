@@ -1,10 +1,10 @@
 # Roadmap — 開發順序
 
-**目前狀態（2026-12-14）**　Phase 0 除 0.9 Demo 的剩餘驗證外都已完成。Phase 1 至 Phase 3 已完成，涵蓋隊伍建立與查詢、申請與審核、成員與席位管理、編輯房間與隊伍、快速隊伍看房、狀態訂閱、同帳號即時隊伍限制、隊伍聊天、參與歷史、我的申請、最近活動、隊伍解散與閒置生命週期、訪客離隊與交接、示範隊伍。下一步是 4.1 攻略資料表、HTML 清洗與模板驗證。
+**目前狀態（2026-12-14）**　Phase 0 除 0.9 Demo 的剩餘驗證外都已完成。Phase 1 至 Phase 3 已完成，涵蓋隊伍建立與查詢、申請與審核、成員與席位管理、編輯房間與隊伍、快速隊伍看房、狀態訂閱、同帳號即時隊伍限制、隊伍聊天、參與歷史、我的申請、最近活動、隊伍解散與閒置生命週期、訪客離隊與交接、示範隊伍。攻略（guide）已移至最後的「後續規劃」，不列入目前開發計畫。下一步是 5.1 公會 schema、`platform/sanitize` 與公會基本管理。
 
 ## 使用規則
 
-1. **依序做。** 例外：Phase 3 完成、且 4.1 建立 `platform/sanitize` 後，4.2–4.3 與 Phase 5 可以平行。
+1. **依序做。**
 2. **開工前**：該階段「需先確認」的問題都已有結論（記在設計文件，並從 design/00 §5 刪除）。還沒確認就停下來問使用者，不要自己決定。
 3. **一個工作項目 = 一個分支、一個 PR。** 依項目編號做，不跳號；不要把兩個項目塞進同一個 PR。使用者指定合併處理的項目除外（例如 0.1–0.3、0.5、0.6、0.8 放在同一個 PR）。
 4. **完成一個項目**：把 `[ ]` 改成 `[x]`，並在 [progress/log.md](progress/log.md) 追加一筆紀錄。
@@ -36,7 +36,7 @@
 | `idempotency`（中介層 + `db.BeginHook`） | Phase 3（3.1） |
 | `crypto` 的 AEAD keyring（隊伍密碼） | Phase 3（3.2，已完成） |
 | `kernel/jobclass`（職業 OR 條件比對） | Phase 3（3.3，第一個比對席位條件的用例；3.2 的列表篩選在 SQL 做，沒有呼叫端，依 YAGNI 移到 3.3） |
-| `sanitize`（bluemonday，攻略與公會共用） | Phase 4 |
+| `sanitize`（bluemonday，公會富文字用；後續攻略沿用） | Phase 5（5.1） |
 | `kernel/gamecalendar` | Phase 1（1.8 先建立含 `Location` 的最小版），Phase 5（5.4 補齊週期與 336 時段） |
 | OpenTelemetry | Phase 7 |
 
@@ -52,7 +52,8 @@
 | Phase 1 | 訪客 session（需要身分時才建立）、快速登入、Discord、`guest_ended` 一次性提示、401 導向登入、`X-Oneshort-Session` 重建連線 |
 | Phase 2 | 新 WebSocket 協定（`{id, room, type, data, ts}`、`ref`／ack）、重連與 `system.resync`、`chat.send` 與 `client_msg_id` 重送、通知列表 |
 | Phase 3 | 隊伍（單一組端點）、`party:{id}:chat` 持續訂閱、移除 HTML 反跳脫（C10）、錯誤碼 |
-| Phase 4–6 | 攻略、公會與配對、管理後台 |
+| Phase 5–6 | 公會與配對、管理後台 |
+| 後續規劃 | 攻略（不列入目前上線計畫） |
 
 ## Phase 1 — 身分（identity）
 
@@ -125,25 +126,13 @@
 
 ---
 
-## Phase 4 — 攻略（4.1 完成後，4.2–4.3 可與 Phase 5 平行）
-
-**先讀**：[design/06 §2](design/06-supporting-modules.md#2-guide攻略)、[design/06 附錄：攻略](design/06-supporting-modules.md#附錄攻略業務規則)。
-
-- [ ] 4.1 `platform/sanitize`（bluemonday）、guide schema、模板驗證（20 種 widget、保留 ID）
-- [ ] 4.2 管理端攻略 CRUD、`/catalog/*/{id}/guide`
-- [ ] 4.3 隊伍攻略與 widget 狀態（`base_revision` 衝突）
-
-**完成標準**：模板驗證與 revision 衝突的測試覆蓋 design/06 附錄的攻略規則。
-
----
-
-## Phase 5 — 公會與配對（4.1 建立 `platform/sanitize` 後可與 4.2–4.3 平行）
+## Phase 5 — 公會與配對
 
 **需先確認**：無（Q25 已確認，D19；Q15–Q17 已確認，結論在 design/03、design/04）。
 **開工前補文件**：guild 三個子領域（membership／content／matching）在 app、store、errors、events、policy 各層的對應方式（寫進 design/04）。
 **先讀**：[design/04](design/04-guild.md)（含附錄的業務規則）。
 
-- [ ] 5.1 guild schema、建立、列表、詳情、更新、解散（沿用 4.1 的 `platform/sanitize`）；補上 `party.parties.guild_id → guild.guilds(id)` 外鍵 migration
+- [ ] 5.1 建立 `platform/sanitize`（bluemonday，公會 HTML 白名單）、guild schema、建立、列表、詳情、更新、解散；補上 `party.parties.guild_id → guild.guilds(id)` 外鍵 migration
 - [ ] 5.2 加入、入會申請、成員、職務、轉讓；補齊 `party` 的 `scope=GUILD`（建立、授權呼叫 `guild.LockMemberRole`、`GET /parties?guild_id=` 列表模式）；離會時從所有未關閉的公會隊伍移出（design/03 §5）
 - [ ] 5.3 公告、公會聊天（`body_html`）
 - [ ] 5.4 `kernel/gamecalendar`（補齊週期與 336 時段；`Location` 已於 1.8 建立）；偏好、每週確認、BOSS 設定
@@ -181,3 +170,20 @@
 - [ ] 7.8 正式環境部署：EC2 上的 `deploy/compose.yaml`（oneshort、Redis、Grafana Alloy）+ Supabase（[framework/10 §3](framework/10-deployment-environments.md#3-正式環境)）
 
 **完成標準**：以真實資料在尚未開放的正式環境完整演練一次切換與回滾。
+
+---
+
+## 後續規劃（不在目前開發計畫內）
+
+以下項目已移出目前的開發與上線計畫，待未來有需求時再重新確認規格並排入。
+
+### 攻略（guide，原 Phase 4）
+
+**需先確認**：模板 JSON 結構與各項上限、20 種 widget 清單與設定規格、攻略 HTML 白名單、`guide_widget_states` 清理機制。
+**先讀**：[design/06 §2](design/06-supporting-modules.md#2-guide攻略)、[design/06 附錄：攻略](design/06-supporting-modules.md#附錄攻略業務規則)。
+
+- [ ] 4.1 guide schema、模板驗證（20 種 widget、保留 ID；沿用 5.1 建立的 `platform/sanitize`）
+- [ ] 4.2 管理端攻略 CRUD、`/catalog/*/{id}/guide`
+- [ ] 4.3 隊伍攻略與 widget 狀態（`base_revision` 衝突）
+
+**完成標準**：模板驗證與 revision 衝突的測試覆蓋 design/06 附錄的攻略規則。
