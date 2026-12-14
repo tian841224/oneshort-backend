@@ -25,6 +25,9 @@ const (
 	TypePartyStatusChanged        = "party.status_changed"
 	TypePartyIdleWarning          = "party.idle_warning"
 	TypePartyClosed               = "party.closed"
+	TypeGuildCreated              = "guild.created"
+	TypeGuildUpdated              = "guild.updated"
+	TypeGuildDisbanded            = "guild.disbanded"
 )
 
 // SystemOnlineCount 是 system.online_count 的 payload，由排程定期推送至 broadcast 房間。
@@ -134,6 +137,21 @@ type PartyClosed struct {
 	CloseReason string    `json:"close_reason"`
 }
 
+// GuildCreated 是 guild.created 的 payload，通知公會房間已建立。
+type GuildCreated struct {
+	GuildID uuid.UUID `json:"guild_id"`
+}
+
+// GuildUpdated 是 guild.updated 的 payload，通知公會房間資料有變動。
+type GuildUpdated struct {
+	GuildID uuid.UUID `json:"guild_id"`
+}
+
+// GuildDisbanded 是 guild.disbanded 的 payload，通知公會房間與成員公會已解散。
+type GuildDisbanded struct {
+	GuildID uuid.UUID `json:"guild_id"`
+}
+
 // All 登記所有已定義的即時事件類型與其對應的 payload 結構範例。
 var All = map[string]any{
 	TypeSystemOnlineCount:         SystemOnlineCount{},
@@ -149,4 +167,7 @@ var All = map[string]any{
 	TypePartyStatusChanged:        PartyStatusChanged{},
 	TypePartyIdleWarning:          PartyIdleWarning{},
 	TypePartyClosed:               PartyClosed{},
+	TypeGuildCreated:              GuildCreated{},
+	TypeGuildUpdated:              GuildUpdated{},
+	TypeGuildDisbanded:            GuildDisbanded{},
 }

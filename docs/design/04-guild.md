@@ -1,22 +1,35 @@
+---
+description: 公會、成員職務、入會申請、公告、配對偏好與配對規則
+covers:
+  - internal/guild/
+  - db/queries/guild/
+  - db/migrations/20261214041112_guild_core.sql
+  - db/migrations/guild_integration_test.go
+---
+
 # 04 — 公會與配對（guild 模組）
 
 業務規則基準：本文[附錄](#附錄公會業務規則)（只含業務邏輯）。本文定義新架構與刻意變更。
 
-## 1. 子領域
+## 1. 模組結構與子領域
 
-公會模組分成三個子領域，各自有獨立的 domain 套件與用例檔案：
+公會模組採 `internal/guild` 扁平主套件＋單一 `internal/guild/domain` 子套件（對齊 [framework/03](../framework/03-module-anatomy.md) 與 [ADR-DRAFT-14](../adr/ADR-DRAFT-14-flat-go-modules.md)）。三個子領域依職責對應到主套件與 `domain/` 內的檔案：
 
-| 子領域 | 範圍 | domain 套件 |
-|---|---|---|
-| membership | 公會、成員、職務（LEADER／OFFICER／MEMBER）、入會申請、轉讓會長、解散 | `internal/guild/domain/membership` |
-| content | 公告（聊天改由 messaging 處理） | `internal/guild/domain/content` |
-| matching | 角色偏好、每週人工確認、BOSS 設定、配對演算法、配對紀錄（草案／生成） | `internal/guild/domain/matching` |
+| 子領域 | 範圍 | 領域檔（`internal/guild/domain/`） | 用例／查詢／HTTP（`internal/guild/`） |
+|---|---|---|---|
+| membership | 公會、成員、職務（LEADER／OFFICER／MEMBER）、入會申請、轉讓會長、解散 | `guild.go`、`policy.go`、`errors.go` | `create.go`、`update.go`、`disband.go`、`query.go`、`access.go`、`events.go`、`http.go`（5.2 起補成員／申請／轉讓檔案） |
+| content | 公告（聊天改由 messaging 處理） | 同套件純規則與 policy（5.3） | 5.3 公告用例與查詢 |
+| matching | 角色偏好、每週人工確認、BOSS 設定、配對演算法、配對紀錄（草案／生成） | 5.4–5.6 配對純演算法（`planner.go`）與規則 | 5.4–5.6 偏好、配對與排程檔案 |
+
+錯誤統一宣告在 `internal/guild/domain/errors.go`（及未來主套件的 `errors.go`），同模組不重碼。
 
 ## 2. 資料表（schema `guild`）
 
+> 5.1 先建立核心表 `guilds`、`guild_members` 並補上 `party.parties.guild_id` 外鍵（`ON DELETE RESTRICT`）與部分索引；其餘資料表隨 5.2／5.3／5.4 各自加入。
+
 | 表 | 主要欄位 | 說明 |
 |---|---|---|
-| `guilds` | `id`, `slug`, `name`, `description_html`, `icon_url`, `join_mode`（OPEN／PASSWORD／APPROVAL）, `password_hash`, `capacity`, `min_level`, `is_active`, `created_by`, `created_at`, `updated_at` | `min_level` 只儲存顯示，不強制；`icon_url` 只接受 `https://` 開頭、最長 512 字元的網址（`CHECK`），其他協定（`javascript:`、`data:`、`http:`）一律驗證失敗；`created_by` → `identity.accounts(id)` `ON DELETE SET NULL`；`slug` 目前沒有 API 使用，Phase 5 開工前確認要保留或移除 |
+| `guilds` | `id`, `name`, `description_html`, `icon_url`, `join_mode`（OPEN／PASSWORD／APPROVAL）, `password_hash`, `capacity`, `min_level`, `is_active`, `created_by`, `created_at`, `updated_at` | `name` 1–64 字元（trim 後不可空）；`description_html` 經 `platform/sanitize` 清洗（可見文字 ≤ 2000 字元、HTML ≤ 4000 字元，無可見文字正規化為 NULL）；`icon_url` 限 `https://` 開頭且 ≤ 512 字元（空白正規化為 NULL）；`capacity` NULL（無上限）或 1–500；`min_level` 0–200（只儲存顯示，不強制）；`created_by` → `identity.accounts(id)` `ON DELETE SET NULL`；已移除未使用的 `slug` 欄位 |
 | `guild_members` | `guild_id`, `account_id`, `role`, `joined_at` | `PRIMARY KEY(guild_id, account_id)`；`UNIQUE(guild_id) WHERE role='LEADER'` 保證最多一位會長；「至少一位」由改變職務或移除成員的用例在 commit 前查詢確認（不用 trigger）；一個帳號可加入多個公會 |
 | `guild_join_requests` | `id`, `guild_id`, `account_id`, `status`, `reason`, `created_at`, `decided_by`, `decided_at` | |
 | `guild_announcements` | `id`, `guild_id`, `title`, `body_html`, `pinned`, `author_account_id`, `created_at`, `updated_at` | 保留規則同附錄（最多 50 筆、置頂優先） |
@@ -98,12 +111,15 @@ guild **不得**直接寫 `party` schema。
 
 ## 9. 對其他模組的公開介面（`internal/guild` 根套件）
 
+5.1 已實作 `Rooms()`（`realtime.RoomAuthorizer`，`guild:` 前綴）；下列跨模組方法於對應項目（5.2／6.3／7.1）用到時建立：
+
 | 方法 | 呼叫者 | 說明 |
 |---|---|---|
-| `GetMemberRole(ctx, q, guildID, accountID)` | messaging、realtime 房間授權 | 回傳職務或「非會員」，不上鎖 |
-| `LockMemberRole(ctx, tx, guildID, accountID)` | party | 同上並對該會員列 `FOR SHARE`；公會已停用視為非會員 |
-| `ForceDisband(ctx, tx, guildID, adminAccountID)` | moderation | 管理員強制解散：在 guild 內部完成停用、移除成員、`party.CloseGuildParties`、事件 |
-| `ListForAdmin(ctx, q, filter)` | moderation | 管理後台公會列表（含成員數） |
+| `Rooms()` | app、realtime | 5.1 已建立：`guild:{id}` 與 `guild:{id}:officers` 的訂閱授權 |
+| `GetMemberRole(ctx, q, guildID, accountID)` | messaging（5.3） | 回傳職務或「非會員」，不上鎖 |
+| `LockMemberRole(ctx, tx, guildID, accountID)` | party（5.2） | 同上並對該會員列 `FOR SHARE`；公會已停用視為非會員 |
+| `ForceDisband(ctx, tx, guildID, adminAccountID)` | moderation（6.3） | 管理員強制解散：在 guild 內部完成停用、移除成員、`party.CloseGuildParties`、事件 |
+| `ListForAdmin(ctx, q, filter)` | moderation（6.3） | 管理後台公會列表（含成員數） |
 
 會員帳號合併時，identity 呼叫 guild 的合併檢查與搬移方法。阻擋條件沿用附錄。**會員資格搬到目標帳號**，兩邊在同一公會時保留較高的職務（會長 > 幹部 > 成員），來源若是會長而目標也在同公會，目標成為會長，會長唯一的約束不會被破壞；每週確認隨來源會員資格刪除（已確認 Q17，刻意變更 C39）。guild 另實作 `realtime.RoomAuthorizer`（`guild:` 前綴）。
 

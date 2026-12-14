@@ -1,6 +1,6 @@
 # Roadmap — 開發順序
 
-**目前狀態（2026-12-14）**　Phase 0 除 0.9 Demo 的剩餘驗證外都已完成。Phase 1 至 Phase 3 已完成，涵蓋隊伍建立與查詢、申請與審核、成員與席位管理、編輯房間與隊伍、快速隊伍看房、狀態訂閱、同帳號即時隊伍限制、隊伍聊天、參與歷史、我的申請、最近活動、隊伍解散與閒置生命週期、訪客離隊與交接、示範隊伍。攻略（guide）已移至最後的「後續規劃」，不列入目前開發計畫。下一步是 5.1 公會 schema、`platform/sanitize` 與公會基本管理。
+**目前狀態（2026-12-14）**　Phase 0 除 0.9 Demo 的剩餘驗證外都已完成。Phase 1 至 Phase 3 及 Phase 5.1（`platform/sanitize`、`guild` 核心表與公會建立／列表／詳情／更新／解散／即時房間授權）已完成。攻略（guide）已移至最後的「後續規劃」，不列入目前開發計畫。下一步是 5.2 公會加入、入會申請、成員職務管理、轉讓與 `scope=GUILD` 隊伍。
 
 ## 使用規則
 
@@ -128,11 +128,10 @@
 
 ## Phase 5 — 公會與配對
 
-**需先確認**：無（Q25 已確認，D19；Q15–Q17 已確認，結論在 design/03、design/04）。
-**開工前補文件**：guild 三個子領域（membership／content／matching）在 app、store、errors、events、policy 各層的對應方式（寫進 design/04）。
+**需先確認**：無（Q25 已確認，D19；Q15–Q17 已確認，結論在 design/03、design/04）。三個子領域（membership／content／matching）於各層的對應方式已寫進 design/04 §1。
 **先讀**：[design/04](design/04-guild.md)（含附錄的業務規則）。
 
-- [ ] 5.1 建立 `platform/sanitize`（bluemonday，公會 HTML 白名單）、guild schema、建立、列表、詳情、更新、解散；補上 `party.parties.guild_id → guild.guilds(id)` 外鍵 migration
+- [x] 5.1 建立 `platform/sanitize`（bluemonday，公會 HTML 白名單）、guild schema、建立、列表、詳情、更新、解散；補上 `party.parties.guild_id → guild.guilds(id)` 外鍵 migration
 - [ ] 5.2 加入、入會申請、成員、職務、轉讓；補齊 `party` 的 `scope=GUILD`（建立、授權呼叫 `guild.LockMemberRole`、`GET /parties?guild_id=` 列表模式）；離會時從所有未關閉的公會隊伍移出（design/03 §5）
 - [ ] 5.3 公告、公會聊天（`body_html`）
 - [ ] 5.4 `kernel/gamecalendar`（補齊週期與 336 時段；`Location` 已於 1.8 建立）；偏好、每週確認、BOSS 設定

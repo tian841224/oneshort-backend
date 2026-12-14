@@ -55,6 +55,28 @@ type CatalogRaidTargetsV struct {
 	SortOrder int16
 }
 
+type GuildGuild struct {
+	ID              uuid.UUID
+	Name            string
+	DescriptionHtml *string
+	IconUrl         *string
+	JoinMode        string
+	PasswordHash    *string
+	Capacity        *int32
+	MinLevel        int16
+	IsActive        bool
+	CreatedBy       *uuid.UUID
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+}
+
+type GuildGuildMember struct {
+	GuildID   uuid.UUID
+	AccountID uuid.UUID
+	Role      string
+	JoinedAt  time.Time
+}
+
 type IdentityAccount struct {
 	ID             uuid.UUID
 	Kind           string

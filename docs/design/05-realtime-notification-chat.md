@@ -226,6 +226,8 @@ worker（leader）的 outbox 派送者：
 | `party.status_changed` | `party:{id}` | `{ party_id, status, revision }` |
 | `party.idle_warning` | `party:{id}` | `{ party_id, revision, stage }`（限一般隊伍） |
 | `party.closed` | `party:{id}` | `{ party_id, revision, close_reason }` |
+| `guild.created`、`guild.updated` | `guild:{id}` | `{ guild_id }`（公會建立或設定更新） |
+| `guild.disbanded` | `guild:{id}` 與各成員 `account:{id}` | `{ guild_id }`（會長解散公會，同步撤銷所有成員的公會與幹部房間訂閱） |
 
 ## 6. messaging 對其他模組的公開介面（`internal/messaging` 根套件）
 

@@ -936,3 +936,12 @@
 - **驗證**　使用一次性 PostgreSQL、Redis 驗證 PIN 與 Discord 登入和註冊、登出、過期、開發用身分切換、已過期但仍待審的申請、隊長交接、舊隊伍補交接、手動佔位、無人接任、看房與聊天保留、多筆登入撤銷、單筆逾時、交易回滾及並行。驗證兩份 migration 升降版、示範資料重跑、同時建立、角色代碼被並行註冊、只補缺少的隊伍及避免影響玩家。以 1 萬個帳號、5 千支隊伍與 1 萬筆訊息核對查詢計畫。
 - **限制**　只在一次性環境驗證。先套用 migration，切換登入流程前需停用仍會搬移訪客資料的舊程式。過去已完成的資料搬移無法自動還原。回滾示範隊伍對照前須先保存對照，見 [framework/10 §2.3](../framework/10-deployment-environments.md#23-示範資料)。
 - **下一步**　合併後進入 4.1，確認攻略 HTML 清洗、資料表與模板驗證規格。
+
+## 2026-12-14 — 5.1 公會核心與 HTML 清洗
+
+- **分支／PR**　`feat/5.1-guild-core` → `develop`。
+- **完成**　建立 `platform/sanitize`（bluemonday 公會富文字白名單、`VisibleRuneCount` 與 Fuzz 測試）與 `platform/crypto` 密碼雜湊（SHA-256 預先雜湊搭配 bcrypt）；新增 `guild` 資料表與 `party.parties.guild_id` 外鍵、sqlc 查詢、`guild.created`/`guild.updated`/`guild.disbanded` 即時事件、`internal/guild`（建立、更新、解散、查詢、房間權限與解散撤銷快速通道）並掛載至應用程式組裝根，同步更新 `design/04`、`design/05`、`framework/07`、`framework/14` 與 `roadmap`。
+- **決定**　移除 `guilds.slug` 全數改用 UUID 路徑；`guild` 採扁平主套件搭配 `domain/` 子套件保護聚合不變量與授權規則；`5.1` 先建 `guild.guilds`、`guild.guild_members` 與 `party.parties.guild_id` 外鍵，解散連動關閉公會隊伍於 `5.2` 串接。
+- **驗證**　使用一次性 PostgreSQL 與 Redis 容器驗證結構約束與兩次升降版、用例交易回滾與並行衝突、HTTP 建立／更新／解散／搜尋／分頁與 `password_hash` 不外洩、WebSocket 房間授權與解散撤銷資格、以及 5,000 筆公會列表 `EXPLAIN` 查詢計畫；執行產生碼比對、`golangci-lint`、`archcheck`、`go build` 與單元測試。
+- **限制**　僅於本機一次性容器與 `CGO_ENABLED=0` 環境驗證（未啟用 `-race`）。整合測試中既有的 `TestPartyPersonal_ApplicationsByAccount` 與 `TestPartyUpdate_TimeAfterAccountLock/清空預約從取得鎖後算起` 在 Windows 本地時區（`+0800 CST`）下呈現與主分支基準相同的時間物件時區比對差異，非本次變更引入。
+- **下一步**　進入 `5.2 公會加入、審核、成員管理、交接與配對支援`。
