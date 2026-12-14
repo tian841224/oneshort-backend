@@ -115,9 +115,9 @@ Go 的匯出規則決定可見性。呼叫者另依用途限制，不強制建�
 // internal/party/party.go
 package party
 
-// guildReader 是 party 需要的最小公會能力，簽章一致時由組裝根注入 *guild.Module。
-type guildReader interface {
-    LockMemberRole(ctx context.Context, tx db.Tx, guildID, accountID uuid.UUID) (GuildRole, error)
+// partyGuild 是 party 需要的最小公會能力，由組裝根注入 *guild.Module。
+type partyGuild interface {
+    LockMemberRole(context.Context, db.Tx, uuid.UUID, ...uuid.UUID) (map[uuid.UUID]string, error)
 }
 ```
 
@@ -255,7 +255,7 @@ type Deps struct { // platform 元件
 }
 
 func New(d Deps) *Module
-func (m *Module) Wire(guild guildReader, ...)         // 有雙向依賴時由組裝根在第二階段呼叫
+func (m *Module) Wire(guild partyGuild)               // 有雙向依賴時由組裝根在第二階段呼叫
 func (m *Module) Routes() []httpx.Route
 func (m *Module) Jobs() []scheduler.Job               // 定義在 jobs.go；沒有工作的模組不建
 func (m *Module) Rooms() []realtime.RoomAuthorizer    // 需要時才提供

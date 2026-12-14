@@ -524,7 +524,7 @@ func TestPartyApplication_PasswordAndLinkedRequirements(t *testing.T) {
 	linked := s.approvalParty(t, leader2, raid, `"allow_unlinked":false`)
 	_, r = s.apply(t, s.guestActor(t), linked.ID, "", http.StatusForbidden)
 	require.Equal(t, "PARTY_UNLINKED_NOT_ALLOWED", problem(t, r).Code)
-	quick := s.member(t, "LNKAPPL1", 60)
+	quick := s.quickLoginMember(t, "LNKAPPL1", 60)
 	_, r = s.apply(t, quick, linked.ID, "", http.StatusForbidden)
 	require.Equal(t, "PARTY_UNLINKED_NOT_ALLOWED", problem(t, r).Code)
 	_, err := s.pool.Exec(t.Context(),

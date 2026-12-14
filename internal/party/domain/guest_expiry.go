@@ -1,22 +1,34 @@
-// 用途：訪客退出後，依原本席位順序決定是否交接隊長或關團。
+// 用途：帳號失去參與資格後，依原本席位順序決定是否交接隊長或關團。
 
 package domain
 
 import "github.com/google/uuid"
 
-// GuestDeparture 的 SuccessorID 是接手隊長的成員 ID；無人接手時改走全隊關閉流程。
-type GuestDeparture struct {
+// AccountDeparture 的 SuccessorID 是接手隊長的成員 ID；無人接手時改走全隊關閉流程。
+type AccountDeparture struct {
 	Departure
 	SuccessorID uuid.UUID
 	Close       bool
 }
 
 // PlanGuestDeparture 接受依席位順序排列的在隊名單，手動佔位不能接任隊長。
-func (p Policy) PlanGuestDeparture(guest uuid.UUID, roster []DepartureMember) (GuestDeparture, error) {
+func (p Policy) PlanGuestDeparture(guest uuid.UUID, roster []DepartureMember) (AccountDeparture, error) {
 	if guest == uuid.Nil || !p.GuestsMayParticipate() {
-		return GuestDeparture{}, ErrInvalid
+		return AccountDeparture{}, ErrInvalid
 	}
-	var plan GuestDeparture
+	return planAccountDeparture(guest, roster, "GUEST_EXPIRED")
+}
+
+// PlanGuildDeparture 一次移除離會帳號的所有角色，同帳號的其他角色不可接任。
+func (p Policy) PlanGuildDeparture(accountID uuid.UUID, roster []DepartureMember) (AccountDeparture, error) {
+	if accountID == uuid.Nil || !p.RequiresGuild() || !p.Supported() {
+		return AccountDeparture{}, ErrInvalid
+	}
+	return planAccountDeparture(accountID, roster, "GUILD_LEFT")
+}
+
+func planAccountDeparture(accountID uuid.UUID, roster []DepartureMember, reason string) (AccountDeparture, error) {
+	var plan AccountDeparture
 	var firstOther uuid.UUID
 	for _, member := range roster {
 		if member.CharacterID == nil || member.AccountID == nil {
@@ -26,7 +38,7 @@ func (p Policy) PlanGuestDeparture(guest uuid.UUID, roster []DepartureMember) (G
 			plan.LeaderID = *member.AccountID
 			plan.LeaderCharacterID = *member.CharacterID
 		}
-		if *member.AccountID == guest {
+		if *member.AccountID == accountID {
 			plan.MemberIDs = append(plan.MemberIDs, member.ID)
 			plan.CharacterIDs = append(plan.CharacterIDs, *member.CharacterID)
 		} else if firstOther == uuid.Nil {
@@ -34,13 +46,13 @@ func (p Policy) PlanGuestDeparture(guest uuid.UUID, roster []DepartureMember) (G
 		}
 	}
 	if len(plan.MemberIDs) == 0 {
-		return GuestDeparture{}, ErrMemberNotFound
+		return AccountDeparture{}, ErrMemberNotFound
 	}
-	plan.Reason = "GUEST_EXPIRED"
-	plan.AccountID = guest
+	plan.Reason = reason
+	plan.AccountID = accountID
 	plan.Revoke = true
 	// 隊長席位可能已隨帳號刪除，此時也要按席位順序補交接。
-	if plan.LeaderID == guest || plan.LeaderID == uuid.Nil {
+	if plan.LeaderID == accountID || plan.LeaderID == uuid.Nil {
 		plan.SuccessorID = firstOther
 		plan.Close = firstOther == uuid.Nil
 	}

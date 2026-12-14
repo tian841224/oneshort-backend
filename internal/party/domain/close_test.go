@@ -27,8 +27,22 @@ func TestPolicy_NotifyOnClose(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := domain.Policy{Kind: tc.kind, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}
-			require.Equal(t, tc.leader, p.NotifyOnClose(tc.reason, true))
-			require.Equal(t, tc.member, p.NotifyOnClose(tc.reason, false))
+			require.Equal(t, tc.leader, p.NotifyOnClose(tc.reason, true, tc.reason == domain.CloseByLeader))
+			require.Equal(t, tc.member, p.NotifyOnClose(tc.reason, false, false))
 		})
 	}
+}
+
+func TestPolicy_NotifyOnGuildClose(t *testing.T) {
+	p := domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopeGuild}
+	require.True(t, p.NotifyOnClose(domain.CloseByLeader, true, false))
+	require.False(t, p.NotifyOnClose(domain.CloseByLeader, false, true))
+	require.True(t, p.NotifyOnClose(domain.CloseGuildDisbanded, true, false))
+	require.True(t, p.NotifyOnClose(domain.CloseGuildDisbanded, false, false))
+}
+
+func TestPolicy_ExpiryExcludesDepartingGuestWithoutLeaderSeat(t *testing.T) {
+	p := domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}
+	require.False(t, p.NotifyOnClose(domain.CloseLeaderExpired, false, true))
+	require.True(t, p.NotifyOnClose(domain.CloseLeaderExpired, false, false))
 }

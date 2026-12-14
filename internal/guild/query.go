@@ -66,7 +66,7 @@ type ListFilter struct {
 	JoinMode *domain.JoinMode
 }
 
-// ListCursor 是公開公會列表的 keyset 分頁游標。
+// ListCursor 以建立或加入時間搭配唯一識別碼做 keyset 分頁。
 type ListCursor struct {
 	CreatedAt time.Time `json:"created_at"`
 	ID        uuid.UUID `json:"id"`
@@ -108,28 +108,21 @@ func getGuildDetail(ctx context.Context, q *sqlcgen.Queries, p principal.Princip
 	}
 	officers := make([]Officer, len(officerRows))
 	for i, o := range officerRows {
-		var name *string
-		if o.DisplayName != "" {
-			n := o.DisplayName
-			name = &n
-		}
 		officers[i] = Officer{
 			AccountID:   o.AccountID,
 			Role:        domain.Role(o.Role),
-			DisplayName: name,
+			DisplayName: displayName(o.DisplayName),
 			JoinedAt:    o.JoinedAt.UTC(),
 		}
 	}
 	var myRole *domain.Role
 	if p.HasSession() {
-		r, err := q.FindActiveGuildMemberRole(ctx, sqlcgen.FindActiveGuildMemberRoleParams{
-			GuildID: guildID, AccountID: p.AccountID,
-		})
-		if err == nil {
-			role := domain.Role(r)
+		role, err := activeRole(ctx, q, guildID, p.AccountID)
+		if err != nil {
+			return Detail{}, err
+		}
+		if role.Valid() {
 			myRole = &role
-		} else if !db.IsNoRows(err) {
-			return Detail{}, fmt.Errorf("guild.GetGuild: 查詢會員職務失敗: %w", err)
 		}
 	}
 	return Detail{

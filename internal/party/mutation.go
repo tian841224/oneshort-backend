@@ -17,6 +17,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/party/sqlcgen"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
+	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
 )
 
@@ -162,49 +163,43 @@ func (m *Module) announcePartyChange(ctx context.Context, tx db.Tx, party locked
 	if !changed && status == domain.StatusHidden {
 		return nil
 	}
-	return publishListChanged(ctx, tx, m.outbox, party.Policy, id, rev)
+	return publishListChanged(ctx, tx, m.outbox, party.Policy, id, rev, party.GuildID)
 }
 
-// 進入大範圍鎖定前先用無鎖查詢擋下非管理者，避免任何登入者拖住他人的隊伍與角色鎖；
-// 回應與 authorizeManagement 一致，交易內鎖定後仍會重驗。
-func precheckManagement(ctx context.Context, q *sqlcgen.Queries, partyID, accountID uuid.UUID) error {
-	pre, err := q.GetPartyForApply(ctx, partyID)
-	if db.IsNoRows(err) {
-		return ErrNotFound
-	}
+type managementTarget uint8
+
+const (
+	manageParty managementTarget = iota
+	manageApplications
+)
+
+// 待審列表與寫入前的預查共用同一個權限判斷。寫入時在鎖定後仍會重驗。
+func precheckManagement(ctx context.Context, q *sqlcgen.Queries, partyID uuid.UUID, actor principal.Principal, target managementTarget) (domain.Policy, error) {
+	pre, err := partyAccess(ctx, q, partyID, actor)
 	if err != nil {
-		return fmt.Errorf("party: 查詢隊伍失敗: %w", err)
+		return domain.Policy{}, err
 	}
-	policy := policyOf(pre.Kind, pre.Scope, pre.Timing)
-	if !policy.Supported() || pre.Status == string(domain.StatusClosed) {
-		return ErrNotFound
-	}
-	leader, err := q.IsPartyLeaderAccount(ctx, sqlcgen.IsPartyLeaderAccountParams{PartyID: partyID, AccountID: accountID})
-	if err != nil {
-		return fmt.Errorf("party: 查詢隊長失敗: %w", err)
-	}
-	if policy.CanManage(leader, false) {
-		return nil
-	}
-	if pre.Status == string(domain.StatusHidden) {
-		return ErrNotFound
-	}
-	return apperr.ErrForbidden
+	return policyOf(pre.Kind, pre.Scope, pre.Timing), target.check(pre.Status, viewerOf(pre).IsManager, pre.IsMember)
 }
 
-// 已鎖定隊伍後才檢查管理資格，避免透過寫入結果得知隱藏隊伍存在。
-func (p lockedParty) authorizeManagement(ctx context.Context, q *sqlcgen.Queries, accountID uuid.UUID) error {
-	if p.Status == string(domain.StatusClosed) {
+// authorizeManagement 以鎖定後的職務和席位重驗管理權，並回傳操作者是否為隊長。
+func (p lockedParty) authorizeManagement(ctx context.Context, q *sqlcgen.Queries, accountID uuid.UUID, target managementTarget) (bool, error) {
+	access, err := q.GetPartyAccess(ctx, sqlcgen.GetPartyAccessParams{PartyID: p.ID, AccountID: accountID})
+	if err != nil {
+		return false, err
+	}
+	return access.IsLeader, target.check(p.Status, p.Policy.CanManage(access.IsLeader, p.GuildOfficer), access.IsMember)
+}
+
+func (target managementTarget) check(status string, allowed, member bool) error {
+	if status == string(domain.StatusClosed) {
 		return ErrNotFound
 	}
-	leader, err := q.IsPartyLeaderAccount(ctx, sqlcgen.IsPartyLeaderAccountParams{PartyID: p.ID, AccountID: accountID})
-	if err != nil {
-		return err
-	}
-	if p.Policy.CanManage(leader, false) {
+	if allowed {
 		return nil
 	}
-	if p.Status == string(domain.StatusHidden) {
+	// 隱藏隊伍的編輯與關團一律向非管理者隱藏。待審列表與審核則讓在隊者知道自己無管理權。
+	if status == string(domain.StatusHidden) && (target != manageApplications || !member) {
 		return ErrNotFound
 	}
 	return apperr.ErrForbidden

@@ -174,13 +174,17 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		return nil, err
 	}
 	c.Guild = guild.New(guild.Deps{
-		Pool:     p.Pool,
-		Tx:       c.Tx,
-		Clock:    p.Clock,
-		Logger:   p.Logger,
-		Outbox:   c.Outbox,
-		Identity: c.Identity,
+		Pool:             p.Pool,
+		Tx:               c.Tx,
+		Clock:            p.Clock,
+		Logger:           p.Logger,
+		Outbox:           c.Outbox,
+		Identity:         c.Identity,
+		Limiter:          c.Limiter,
+		TrustedProxyHops: p.Config.Environment.HTTP.TrustedProxyHops,
 	})
+	c.Party.Wire(c.Guild)
+	c.Guild.Wire(c.Party, c.Messaging)
 	c.Stats = stats.New(stats.Deps{
 		Redis:     p.Redis,
 		Clock:     p.Clock,

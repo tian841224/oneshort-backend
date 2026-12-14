@@ -39,29 +39,22 @@ func (m *Module) VerifyPassword(ctx context.Context, p principal.Principal, in V
 	if err != nil {
 		return err
 	}
-	var refund bool // 只有密碼正確、或根本不是密碼猜測（隊伍沒有密碼）時才退還額度
+	var refund bool
 	err = m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
-		refund = false
+		refund = true
 		fresh, err := m.identity.LockSession(ctx, tx, p)
 		if err != nil {
 			return err
 		}
 		q := sqlcgen.New(tx)
-		row, err := q.LockPartyPassword(ctx, in.PartyID)
-		if db.IsNoRows(err) {
-			return ErrNotFound
-		}
+		row, err := m.lockPartySet(ctx, tx, []uuid.UUID{in.PartyID}, in.PartyID, fresh.AccountID)
 		if err != nil {
-			return fmt.Errorf("party.VerifyPassword: 鎖定隊伍失敗: %w", err)
+			return err
 		}
-		// 不支援的隊伍範圍視為不存在；隱藏與已關閉的隊伍沒有「先驗證再檢視」的需要。
-		status := domain.Status(row.Status)
-		policy := domain.Policy{Kind: domain.Kind(row.Kind), Scope: domain.Scope(row.Scope), Timing: domain.Timing(row.Timing)}
-		if !policy.Supported() || status == domain.StatusHidden || status == domain.StatusClosed {
+		if !joinable(row.Status) {
 			return ErrNotFound
 		}
 		if !row.RequiresPassword {
-			refund = true
 			return ErrPasswordNotRequired
 		}
 		want, err := m.passwordKeys.Decrypt(row.PasswordCiphertext, row.ID[:])
@@ -69,6 +62,7 @@ func (m *Module) VerifyPassword(ctx context.Context, p principal.Principal, in V
 			return fmt.Errorf("party.VerifyPassword: 解密隊伍密碼失敗: %w", err)
 		}
 		if subtle.ConstantTimeCompare(want, []byte(in.Password)) != 1 {
+			refund = false
 			return ErrPasswordIncorrect
 		}
 		now := m.clock.Now()
@@ -77,7 +71,6 @@ func (m *Module) VerifyPassword(ctx context.Context, p principal.Principal, in V
 		}); err != nil {
 			return fmt.Errorf("party.VerifyPassword: 寫入授權失敗: %w", err)
 		}
-		refund = true
 		return nil
 	})
 	// 交易回滾也要看 refund：隊伍沒有密碼時回傳錯誤，但這不是密碼猜測。

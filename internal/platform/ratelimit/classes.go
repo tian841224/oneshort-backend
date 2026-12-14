@@ -23,6 +23,8 @@ const (
 	// 密碼正確時以 Refund 退還，所以實際只計密碼錯誤。subject 分別是「帳號:隊伍」與來源 IP。
 	PartyPassword   Class = "party_password"    // 同帳號對同一隊
 	PartyPasswordIP Class = "party_password_ip" // 同一 IP（不分隊伍）
+	GuildPassword   Class = "guild_password"    // 同帳號對同一公會的密碼錯誤
+	GuildPasswordIP Class = "guild_password_ip" // 同一 IP 的公會密碼錯誤
 )
 
 // Rule 是一條 GCRA 規則：平均每 Period 允許 Limit 次，連續最多可以一次用掉 Burst 次。
@@ -55,6 +57,8 @@ var classes = map[Class]spec{
 
 	PartyPassword:   {rules: []Rule{{Limit: 5, Period: 10 * time.Minute, Burst: 5}}},
 	PartyPasswordIP: {rules: []Rule{{Limit: 30, Period: time.Hour, Burst: 30}}, byIP: true},
+	GuildPassword:   {rules: []Rule{{Limit: 5, Period: 10 * time.Minute, Burst: 5}}},
+	GuildPasswordIP: {rules: []Rule{{Limit: 30, Period: time.Hour, Burst: 30}}, byIP: true},
 }
 
 // Valid 回報 c 是否是表中的類別。

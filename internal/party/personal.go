@@ -44,8 +44,8 @@ func (m *Module) ListMyApplications(ctx context.Context, p principal.Principal, 
 				ID: r.ID, PartyID: r.PartyID, CharacterID: r.CharacterID, PreferredSlotID: r.PreferredSlotID,
 				Status: r.Status, CreatedAt: r.CreatedAt, DecidedAt: r.DecidedAt,
 			},
-			Party: summaryFromRow(sqlcgen.ListMyPartiesRow{
-				ID: r.PartyID, Kind: r.Kind, Scope: r.Scope, Timing: r.Timing, ScheduledAt: r.ScheduledAt,
+			Party: summaryFromRow(sqlcgen.ListMemberPartiesRow{
+				ID: r.PartyID, Kind: r.Kind, Scope: r.Scope, GuildID: r.GuildID, Timing: r.Timing, ScheduledAt: r.ScheduledAt,
 				Type: r.Type, TargetName: r.TargetName, Title: r.Title, Channel: r.Channel,
 				RequiresPassword: r.RequiresPassword, RequiresApproval: r.RequiresApproval, AllowUnlinked: r.AllowUnlinked,
 				ShowChannelOnCard: r.ShowChannelOnCard && domain.Status(r.PartyStatus) != domain.StatusHidden,

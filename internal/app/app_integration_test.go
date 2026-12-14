@@ -41,6 +41,8 @@ const frontend = "https://app.example"
 
 const metricsToken = "test-metrics-token"
 
+const testPINPepper = "test-pin-pepper"
+
 // newContainer 在全新的測試資料庫上組出真正的應用程式，設定比照 demo 環境
 // （HTTPS 標頭、metrics token），但允許測試用的前端來源。
 func newContainer(t *testing.T) *app.Container {
@@ -61,7 +63,7 @@ func newContainerWithDiscord(t *testing.T, dc identity.DiscordClient) *app.Conta
 			},
 		},
 		RedisURL:            "redis://unused@localhost/0",
-		PINPepper:           "test-pin-pepper",
+		PINPepper:           testPINPepper,
 		PartyPasswordKeys:   "k1:YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=",
 		DiscordClientID:     "test-discord-client-id",
 		DiscordClientSecret: "test-discord-client-secret",

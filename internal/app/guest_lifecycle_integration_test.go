@@ -19,7 +19,7 @@ func TestGuestEnd_LobbyMessageRetention(t *testing.T) {
 		t.Run(method, func(t *testing.T) {
 			s := newIdentityServer(t)
 			ctx := t.Context()
-			member := s.member(t, "OLDUSER", 70)
+			member := s.quickLoginMember(t, "OLDUSER", 70)
 			observer, err := s.container.Identity.Resolve(ctx, member.token)
 			require.NoError(t, err)
 			token := s.guest(t)

@@ -52,12 +52,12 @@
 
 | Method | Path | 存取 | 說明 |
 |---|---|---|---|
-| GET | `/parties` | public | 列表；模式：預設公開／`guild_id`／`mine=true`（見 design/03 §6）；篩選含 `kind`、`type`、`status`、`time_scope`、`target`、`job_class_id`、`level` |
-| POST | `/parties` | session | 建立（一般／快速／預約／公會，由 body 屬性決定；3.2 尚不支援公會，請求與回應欄位見 design/03 §10），成功回 201 與詳情 |
-| GET | `/parties/{partyId}` | public | 詳情（依 viewer 遮罩密碼、頻道，`viewer.is_visitor` 表示有快速隊伍看房資格）。目前隊伍訂閱撤銷時重讀，關團當時在隊的帳號可在 72 小時內讀 `status=CLOSED`、`close_reason` 和唯讀席位 |
-| PATCH | `/parties/{partyId}` | session | 編輯房間，回 200 詳情（不含密碼）。隊長可傳 `hidden: true` 手動隱藏公開中的隊伍，`hidden: false` 重新公開隱藏中的隊伍。狀態不符回 409 `PARTY_VISIBILITY_CONFLICT` |
+| GET | `/parties` | public | 預設公開。`mine=true` 與 `guild_id` 互斥。公會模式限現任會員，預設招募中與已滿員，可指定 `status=CLOSED` 查歷史，卡片另含 `note`、`slots[].occupied` 與席位條件（design/03 §6）。篩選含 `kind`、`type`、`status`、`time_scope`、`target`、`job_class_id`、`level` |
+| POST | `/parties` | session | 建立隊伍，回 201 詳情。`scope=GUILD` 只允許現任會員建立 `STANDARD`，必填 `guild_id`。公開隊伍不得指定公會 |
+| GET | `/parties/{partyId}` | public | 公會隊伍另附 `guild_id`，限現任會員。詳情（依 viewer 遮罩密碼、頻道，`viewer.is_visitor` 表示有快速隊伍看房資格）。目前隊伍訂閱撤銷時重讀，關團當時在隊的帳號可在 72 小時內讀 `status=CLOSED`、`close_reason` 和唯讀席位 |
+| PATCH | `/parties/{partyId}` | session | 編輯房間，回 200 詳情（不含密碼）。隊長與公會管理者可依 ID 編輯隱藏隊伍，傳 `hidden: true` 手動隱藏可見的隊伍，`hidden: false` 恢復顯示。狀態不符回 409 `PARTY_VISIBILITY_CONFLICT` |
 | PUT | `/parties/{partyId}` | session | 編輯隊伍，必帶 `revision`、`base_slots`、`slots`，可用 `removed_member_ids` 明確移出。回 200 詳情（不含密碼），版本或席位衝突回 409（design/03 §13） |
-| DELETE | `/parties/{partyId}` | session | 隊長解散，回 204。關團當下的參與者可再看唯讀名單 72 小時 |
+| DELETE | `/parties/{partyId}` | session | 隊長或該公會會長、幹部可關團，回 204。關團後一律唯讀，詳情限關團時在隊者於 72 小時內查看，公會隊伍需保有會員資格 |
 | POST | `/parties/{partyId}/liveness` | session | 一般隊伍成員或快速隊伍房主確認仍在，回 204。過期提醒回 404 `PARTY_IDLE_ACTION_EXPIRED`，快速隊伍的一般成員回 403 |
 | POST | `/parties/{partyId}/password-checks` | session | 驗證密碼，`password` 必填，限 1～20 字，格式錯誤回 400 `REQUEST_VALIDATION_FAILED`。成功回 204，並授予 24 小時的詳情檢視權（不是成員資格，見 design/03 §9）；限流 `party_password`（只計錯誤） |
 | PUT | `/parties/{partyId}/visitors/me` | session | 進入快速隊伍房間 `{character_id, password?}`，回 204。同帳號在本房已完成進房驗證時，進房與直接加入可省略密碼 |
@@ -74,8 +74,8 @@
 | GET | `/parties/{partyId}/messages` | session | 未關閉隊伍的成員可讀取本次連續在隊期間的最新 100 則、最多 24 小時。發送只走 WebSocket `chat.send` |
 | GET | `/parties/{partyId}/guide` | session | 隊伍攻略與 widget 狀態 |
 | PUT | `/parties/{partyId}/guide/states/{widgetId}` | session | 更新 widget 狀態（`base_revision`） |
-| GET | `/me/applications` | session | 帳號所有角色的待審申請（可帶 `party_id`），附 `party` 摘要。包含隱藏房，不因此開放詳情 |
-| GET | `/me/party-history` | session | 仍在隊或離隊未滿 30 天的參與歷史，按隊合併。含 `total` 與離隊當時或目前的 `member_count` |
+| GET | `/me/applications` | session | 帳號所有角色的待審申請（可帶 `party_id`），附 `party` 摘要。公會隊伍附 `guild_id` 並限現任會員。包含隱藏房，不因此開放詳情 |
+| GET | `/me/party-history` | session | 仍在隊或離隊未滿 30 天的參與歷史，按隊合併。公會資格失效後先排除該公會隊伍，再計算 `total` ，另附離隊當時或目前的 `member_count` |
 | GET | `/activity/recent` | public | 依建立時間取大廳仍可見的最新 5 筆公開隊伍摘要 |
 
 ### messaging
@@ -101,15 +101,15 @@
 | GET | `/guilds/{guildId}` | public | 詳情 |
 | PATCH | `/guilds/{guildId}` | member | 更新設定（區分 omitted／null／value） |
 | DELETE | `/guilds/{guildId}` | member | 解散 |
-| GET | `/me/guilds` | member | 我加入的公會 |
-| POST | `/guilds/{guildId}/join-requests` | member | 加入：OPEN／PASSWORD 直接加入，APPROVAL 建立申請；回 `{status: JOINED\|PENDING}` |
-| GET | `/guilds/{guildId}/join-requests` | member | 入會申請（幹部） |
-| PATCH | `/guilds/{guildId}/join-requests/{requestId}` | member | 審核 |
-| GET | `/guilds/{guildId}/members` | member | 成員 |
-| PATCH | `/guilds/{guildId}/members/{accountId}` | member | 變更職務 |
-| DELETE | `/guilds/{guildId}/members/{accountId}` | member | 踢除 |
-| DELETE | `/guilds/{guildId}/members/me` | member | 離開 |
-| POST | `/guilds/{guildId}/leadership-transfers` | member | 轉讓會長 |
+| GET | `/me/guilds` | member | 已加入的有效公會，摘要另含 `my_role`、`joined_at`。依加入時間由新到舊，使用 `limit`、`cursor` |
+| POST | `/guilds/{guildId}/join-requests` | member | `OPEN` 或 `APPROVAL` 送 `{}`，`PASSWORD` 送 `{password}`。回 201 與 `status`，直接加入為 `JOINED`，送審或重送待審為 `PENDING`。入會方式或密碼變更回 409 `GUILD_JOIN_SETTINGS_CHANGED`，請重讀設定。密碼錯誤達限額回 429 `REQUEST_RATE_LIMITED` 與 `Retry-After` |
+| GET | `/guilds/{guildId}/join-requests` | member | 會長與幹部查看所有待審申請。以 `limit`、`cursor` 由新到舊分頁，每筆含 `id, account_id, display_name, created_at` |
+| PATCH | `/guilds/{guildId}/join-requests/{requestId}` | member | 會長與幹部審核，`action` 為 `accept` 或 `reject`，拒絕可附 `reason`（最多 500 字）。成功回 204，滿員回 409 `GUILD_FULL` 並保留待審 |
+| GET | `/guilds/{guildId}/members` | member | 現任成員名單，依加入時間由新到舊，以 `limit`、`cursor` 分頁，每筆含 `account_id, role, display_name, joined_at` |
+| PATCH | `/guilds/{guildId}/members/{accountId}` | member | 會長變更其他成員職務，`role` 為 `OFFICER` 或 `MEMBER`，回 204 |
+| DELETE | `/guilds/{guildId}/members/{accountId}` | member | 會長可踢幹部或成員，幹部只能踢一般成員，回 204 |
+| DELETE | `/guilds/{guildId}/members/me` | member | 離會，回 204。會長離會時自動交接，最後一人離開時解散 |
+| POST | `/guilds/{guildId}/leadership-transfers` | member | 會長指定其他現任成員的 `account_id`，原會長轉為 `MEMBER`，成功回 204 |
 | GET | `/guilds/{guildId}/messages` | member | 公會聊天歷史（發送只走 WebSocket `chat.send`） |
 | GET | `/guilds/{guildId}/announcements` | member | 公告列表 |
 | POST | `/guilds/{guildId}/announcements` | member | 建立公告 |

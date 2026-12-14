@@ -85,8 +85,8 @@ worker（leader）的 outbox 派送者：
 | 房間 | 訂閱資格（`RoomAuthorizer`，由擁有模組註冊） |
 |---|---|
 | `account:{accountId}` | 本人（訪客與會員相同） |
-| `party:{partyId}` | 隊伍狀態（不含聊天）。`party.GetMemberCapabilities` 允許成員、管理者（公會隊伍含會長、幹部）、QUICK 看房者。同帳號未入隊且有待審申請時只能收自己的個人事件 |
-| `party:{partyId}:chat` | 只有帳號仍有角色在未關閉的隊伍中才能訂閱。看房、待審或管理權限本身都不提供隊聊資格。訂閱帶有本次入隊的訊息起點（C73） |
+| `party:{partyId}` | 未關閉的隊伍狀態。允許在隊者、隊長、所屬公會會長與幹部，以及有資格的 QUICK 看房者。只有待審資格不提供房間訂閱 |
+| `party:{partyId}:chat` | 只有帳號仍有角色在未關閉的隊伍中才能訂閱，公會隊伍還需現任會員資格。看房、待審或管理權限本身都不提供隊聊資格。訂閱帶有本次入隊的訊息起點（C73） |
 | `parties:public` | 任何人；只會收到 PUBLIC 隊伍的列表變動 |
 | `guild:{guildId}` | 有效公會成員 |
 | `guild:{guildId}:officers` | 會長、幹部 |
@@ -108,11 +108,11 @@ worker（leader）的 outbox 派送者：
 
   | 事件 | 撤銷 |
   |---|---|
-  | 帳號最後一個在隊角色離隊、被移出，或隊伍關閉 | 撤銷該帳號的隊伍房間與聊天房間，關團時也撤銷所有看房者的狀態訂閱 |
+  | 帳號最後一個在隊角色離隊、被移出，或隊伍關閉 | 撤銷隊聊及隊伍狀態房間。單純離隊但仍有公會管理權時只撤銷隊聊。關團時另撤銷未在隊的公會管理者及看房者的狀態訂閱 |
   | 訪客身分結束 | 在隊者依離隊規則撤銷訂閱，只有看房資格時只撤銷該訪客的 `party:{id}`。房間未關閉時，其他帳號的訂閱與密碼驗證不受影響 |
   | 快速隊伍隱藏 | 同帳號沒有角色在隊的看房者只撤銷 `party:{id}`。仍可保留進房紀錄，恢復公開後重新訂閱（C81） |
   | 離開公會、被踢出公會、公會解散 | `guild:{id}`、`guild:{id}:officers`，以及該公會中他已無權觀看的公會隊伍房間 |
-  | 降職（幹部 → 一般成員） | `guild:{id}:officers`，以及只靠幹部身分才能看的公會隊伍房間 |
+  | 降職或主動轉讓會長（改為一般成員） | `guild:{id}:officers`，以及只靠幹部身分才能看的公會隊伍房間 |
   | session 撤銷、帳號清除 | `session.revoked` 直接關閉對應連線。若同時結束訪客身分，仍依隊伍資格變動送出 `subscription.revoked` |
 
 ### 2.3 訊息格式
@@ -192,7 +192,7 @@ worker（leader）的 outbox 派送者：
   4. 客戶端以訊息 ID 排序顯示；可先樂觀顯示，收到 ack 後以正式 ID 取代。
 - 讀取歷史仍走 HTTP `GET /parties/{id}/messages`、`/lobby/messages`、`/guilds/{id}/messages`（重連、resync 後補資料用）。
 - 大廳與隊聊發言都須有有效 session，訪客與會員都能使用。發言交易先由 `identity.LockCurrentCharacter` 重驗 session 與目前角色。沒有目前角色時回 `IDENTITY_CURRENT_CHARACTER_REQUIRED`。公會聊天限公會會員。
-- 一般與快速隊伍發言（含重送）還須透過 `party.LockChatSender` 確認目前角色仍在隊。切換到未入隊的角色後仍能收訊息，但不能代替隊內的角色發言。發言或訂閱不符資格時回 `ACCESS_FORBIDDEN`。同帳號每秒可發 1 則隊聊，可突發 5 則，與大廳額度分開。只要指向合法隊聊房間，即使識別碼或本文欄位無效，仍使用隊聊額度。合法的純空白訊息不計次。
+- 一般與快速隊伍發言（含重送）還須透過 `party.LockChatSender` 確認目前角色仍在隊。公會隊伍先鎖公會與成員以核對最新資格，未在隊的會長或幹部不能發言。切換到未入隊的角色後仍能收訊息，但不能代替隊內的角色發言。發言或訂閱不符資格時回 `ACCESS_FORBIDDEN`。同帳號每秒可發 1 則隊聊，可突發 5 則，與大廳額度分開。只要指向合法隊聊房間，即使識別碼或本文欄位無效，仍使用隊聊額度。合法的純空白訊息不計次。
 - 隊聊歷史在同一份唯讀交易快照中透過 `party.GetChatAfterID` 核對成員資格及入隊起點，非成員或已關團回 404 `PARTY_NOT_FOUND`。同帳號最後一個角色離開前共用起點，再次入隊就重算（C73）。HTTP 與 gateway 均排除編號小於或等於起點的訊息，包含其他實例延遲發布的訊息。
 - 保留：隊伍與大廳最近 100 則、最多 24 小時；公會最近 100 則、最多 30 天。大廳歷史公開讀取。大廳與隊聊皆在可見期間內取最新 100 則，由舊到新回傳 `{items, next_cursor: null}`，不提供游標或自訂筆數。每則包含 `{message_id, body, sender, created_at}`，`message_id` 是十進位字串，`sender` 為 `{id, name, job_class_id, level}`。`messaging.chat-retention` 每 10 分鐘分批刪除過期訊息。
 - 訪客登出、過期或登入既有會員後，大廳與隊聊訊息仍以原訪客角色顯示，保留原文與發送時間。登入不會重算期限，也不會讓會員取得訪客的隊聊權限。註冊新會員時沿用同一角色（C74、C86）。
@@ -220,14 +220,19 @@ worker（leader）的 outbox 派送者：
 | `character.updated` | `account:{id}` | `{ character_id, code, name, job_class_id, level, is_active }`（`code` 訪客為 `null`；供前端直接更新角色顯示） |
 | `notification.created` | `account:{id}` | `{ notification_id, type, data, actor, created_at }`（`actor` 為 `{ id, code, name, job_class_id, level } \| null`） |
 | `chat.message_created` | `lobby` 或 `party:{id}:chat` | `{ message_id, body, sender: {id, name, job_class_id, level}, created_at }`（角色名稱、職業與等級取發送當下的資料） |
-| `parties.changed` | `parties:public` | `{ party_id, revision }`（公開隊伍列表有變動；不帶隊伍內容，內容靠 REST 依權限讀取。3.2 起建立隊伍時寫入） |
+| `parties.changed` | `parties:public` 或 `guild:{id}` | `{ party_id, revision }`，公會隊伍只送所屬公會。用戶端依權限重新查詢列表 |
 | `party.application_created`、`party.application_cancelled` | `party:{id}` | `{ party_id, application_id }`（收到申請或申請人自行取消） |
-| `party.member_joined`、`party.member_left`、`party.updated` | `party:{id}` | `{ party_id, revision }`（成員異動或隊伍更新，含訪客隊長交接） |
+| `party.member_joined`、`party.member_left`、`party.updated` | `party:{id}` | `{ party_id, revision }`（成員異動或隊伍更新，含訪客與離會隊長交接） |
 | `party.status_changed` | `party:{id}` | `{ party_id, status, revision }` |
 | `party.idle_warning` | `party:{id}` | `{ party_id, revision, stage }`（限一般隊伍） |
 | `party.closed` | `party:{id}` | `{ party_id, revision, close_reason }` |
 | `guild.created`、`guild.updated` | `guild:{id}` | `{ guild_id }`（公會建立或設定更新） |
-| `guild.disbanded` | `guild:{id}` 與各成員 `account:{id}` | `{ guild_id }`（會長解散公會，同步撤銷所有成員的公會與幹部房間訂閱） |
+| `guild.disbanded` | `guild:{id}` 與各成員 `account:{id}` | `{ guild_id }`（含最後一人離會，撤銷該公會與相關隊伍權限） |
+| `guild.member_joined` | `guild:{id}` | `{ guild_id, account_id }` |
+| `guild.member_left` | `guild:{id}` 與當事人 `account:{id}` | `{ guild_id, account_id }` |
+| `guild.member_role_changed` | `guild:{id}` 與當事人 `account:{id}` | `{ guild_id, account_id, role }`，主動轉讓時兩人各一筆異動 |
+| `guild.join_request.created` | `guild:{id}:officers` | `{ guild_id, request_id }`，重送同一筆待審不再發送 |
+| `guild.join_request.reviewed` | 申請人 `account:{id}` | `{ guild_id, request_id, status, reason }`，`status` 為 `ACCEPTED` 或 `REJECTED`，無理由時 `reason` 為 `null` |
 
 ## 6. messaging 對其他模組的公開介面（`internal/messaging` 根套件）
 
@@ -322,11 +327,11 @@ messaging 另向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.Clie
 | 申請被自動取消 | 申請人，訪客結束身分而取消的申請除外 | ✓ | |
 | 申請人取消申請 | 隊長（快速隊伍為房主） | | |
 | 成員加入 | 隊伍、隊長 | ✓ | ✓ |
-| 成員離開或被移出 | 隊伍、仍在隊的原隊長。訪客隊長交接時不另發接任通知 | ✓ | ✓ |
+| 成員離開或被移出 | 隊伍、仍在隊的原隊長。訪客或公會隊長交接時不另發接任通知 | ✓ | ✓ |
 | 被踢 | 被踢者 | ✓ | ✓ |
 | 狀態變更 | 隊伍房間 | | ✓ |
-| 解散 | 隊伍房間，個人通知給隊長以外的在隊帳號 | ✓ | ✓ |
-| 閒置關閉 | 隊伍房間，個人通知給一般隊伍全隊、快速隊伍房主 | ✓ | |
+| 解散 | 隊伍房間，個人通知送給排除操作者後的在隊帳號。公會解散關團時通知所有在隊帳號 | ✓ | ✓ |
+| 閒置關閉 | 隊伍房間，個人通知給一般隊伍全隊、快速隊伍房主 | ✓ | 公會隊伍送 `parties.changed` 至所屬 `guild:{id}`，更新關團歷史 |
 | 閒置提醒 | 一般隊伍的隊伍房間與全隊帳號，快速隊伍只通知房主。第一次與最後一次提醒都提供確認按鈕 | ✓ | |
 | 確認仍在 | 成功後更新隊伍房間，不另送個人通知 | | |
 | 攻略小工具狀態更新 | 隊伍 | | |
@@ -334,17 +339,17 @@ messaging 另向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.Clie
 
 閒置通知 `party.idle_warning` 的 `data` 包含 `party_id` 和 `stage`。第一次為 `WARNED`，最後一次為 `FINAL_WARNED`。一般隊伍另送同名事件 `{party_id, revision, stage}` 到 `party:{id}`。同帳號只收一則個人通知，手動佔位沒有收件人。快速隊伍只有房主收提醒，其他成員仍可透過聊天恢復閒置隱藏。確認時呼叫 `POST /parties/{partyId}/liveness`，過期回應可靜默處理（C79、C80、C82）。
 
-隱藏、確認及掃描恢復會送 `party.updated {party_id, revision}`。可見狀態有變時另送 `party.status_changed {party_id, revision, status}`。離開或重回公開列表時送 `parties.changed`。維持隱藏的隊伍不推播到公開列表。
+隱藏、確認及掃描恢復會送 `party.updated {party_id, revision}`。可見狀態有變時另送 `party.status_changed {party_id, revision, status}`。離開或重回所屬列表時送 `parties.changed`，維持隱藏期間不通知列表。隱藏的公會隊伍關閉時會出現在歷史列表，因此通知公會房間。
 
-關團送 `party.closed {party_id, revision, close_reason}` 到隊伍房間，結束在隊資格並撤銷訂閱。個人通知同名，帶 `party_id, close_reason`，隊長解散以隊長角色為操作者。`PARTY_CLOSED` 不逐人送離隊事件。各原因的收件者見 [design/03 §3.2](03-party.md#32-離隊與關閉原因對照事件與收件者)。
+關團送 `party.closed {party_id, revision, close_reason}` 到隊伍房間，結束在隊資格並撤銷訂閱。個人通知同名，帶 `party_id, close_reason`，隊長解散以隊長角色為操作者，公會管理者代為關團則帶實際操作者目前的角色，無角色時為 `null`。`PARTY_CLOSED` 不逐人送離隊事件。各原因的收件者見 [design/03 §3.2](03-party.md#32-離隊與關閉原因對照事件與收件者)。
 
 撤銷在交易提交後直接發布，可能先於 outbox 內的 `party.closed` 抵達。訂閱已撤銷的連線可能收不到後續房間事件。收到 `subscription.revoked` 涵蓋目前的隊伍房間時，前端要清除對應的本機狀態，重新取得 `GET /parties/{partyId}`，依 `status, close_reason` 顯示結果。回 404 時離開畫面，若要求密碼則回到驗證流程。快速隊伍因閒置關團時，一般隊員也能以此方式取得結果，不依賴個人通知。
 
 申請、審核與取消（3.3）實際送出的事件名稱、payload 與通知對照見 [design/03 §11](03-party.md#11-33-的申請審核與取消契約與決定)。
 
-隊伍設定、席位、離隊與踢人送 `party.updated {party_id, revision}` 到隊伍房間。真實角色離開另送 `party.member_left {party_id, revision}`，同帳號一次離開多個角色只送一次。隊長收到一筆 `party.member_left` 通知（含 `character_ids` 和 `reason`，本人離隊不送），被踢者另收到 `party.member_kicked`。帳號最後一個角色離開才撤銷隊伍與聊天房間。額滿、重開空位的 `party.status_changed` 和設定、席位變動都不留存個人通知。
+隊伍設定、席位、離隊與踢人送 `party.updated {party_id, revision}` 到隊伍房間。真實角色離開另送 `party.member_left {party_id, revision}`，同帳號一次離開多個角色只送一次。隊長收到一筆 `party.member_left` 通知（含 `character_ids` 和 `reason`，本人離隊不送），被踢者另收到 `party.member_kicked`。帳號最後一個角色離開才撤銷隊聊，保有公會管理權時仍可訂閱狀態。額滿、重開空位的 `party.status_changed` 和設定、席位變動都不留存個人通知。
 
-整隊編輯移出玩家時，沿用上述離隊事件與隊長通知。被移出者收到不可關閉的個人通知 `party.member_removed`，`data` 包含 `party_id`、該帳號被移出的 `character_ids` 與 `reason="REMOVED_BY_EDIT"`，操作者為隊長角色。同帳號一次只收到一筆，即使仍有其他角色在隊也會通知。隊長移除自己的分身不通知自己。換格與手動佔位的變動都不送離隊事件或個人通知。個人通知沿用 `notification.created` 推播。
+整隊編輯移出玩家時，沿用上述離隊事件與隊長通知。被移出者收到不可關閉的個人通知 `party.member_removed`，`data` 包含 `party_id`、該帳號被移出的 `character_ids` 與 `reason="REMOVED_BY_EDIT"`，操作者為隊長角色或代為操作的公會管理者目前角色。同帳號一次只收到一筆，即使仍有其他角色在隊也會通知。操作者移除自己的分身不通知自己。換格與手動佔位的變動都不送離隊事件或個人通知。個人通知沿用 `notification.created` 推播。
 
 訪客登出、過期或登入既有會員時，依 C85、C86 處理。
 
@@ -362,10 +367,12 @@ messaging 另向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.Clie
 | 成員離開或被踢（`guild.member_left`） | 公會、被移出者 | |
 | 職務變更（`guild.member_role_changed`） | 公會、當事人 | |
 | 新的加入申請（`guild.join_request.created`） | 會長與幹部 | |
-| 加入申請審核結果（`guild.join_request.reviewed`） | 申請人 | |
+| 加入申請審核結果（`guild.join_request.reviewed`） | 申請人 | `guild.join_request_reviewed`，依 `application_status` 偏好 |
 | 新公告（`guild.announcement.created`） | 公會 | |
 | 配對完成（`guild.match.completed`） | 公會；被分配的成員另收到分配通知 | |
 | 公會聊天（`guild.chat`） | 公會 | |
+
+入會審核結果的即時事件與個人通知使用相同資料。關閉通知偏好不影響即時事件。切換加入方式不會結束舊申請。本人直接加入或公會解散而自動取消的待審申請不送審核結果。離會引起的隊伍待審取消則沿用 `party.application_auto_cancelled`，`reason` 為 `GUILD_LEFT`。
 
 #### 5.3 系統
 

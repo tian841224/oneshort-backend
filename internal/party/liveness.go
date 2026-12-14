@@ -23,7 +23,7 @@ func (m *Module) ConfirmLiveness(ctx context.Context, p principal.Principal, id 
 			return err
 		}
 		q := sqlcgen.New(tx)
-		party, err := lockPartySet(ctx, q, []uuid.UUID{id}, id)
+		party, err := m.lockPartySet(ctx, tx, []uuid.UUID{id}, id, fresh.AccountID)
 		if errors.Is(err, ErrNotFound) {
 			return domain.ErrIdleActionExpired
 		}

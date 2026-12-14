@@ -24,18 +24,11 @@ func (m *Module) DisbandGuild(ctx context.Context, p principal.Principal, guildI
 		return apperr.ErrMemberRequired
 	}
 	return m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
-		fresh, err := m.identity.LockSession(ctx, tx, p)
+		row, fresh, err := m.lockGuild(ctx, tx, p, guildID)
 		if err != nil {
 			return err
 		}
 		q := sqlcgen.New(tx)
-		row, err := q.GetGuildForUpdate(ctx, guildID)
-		if db.IsNoRows(err) {
-			return domain.ErrNotFound
-		}
-		if err != nil {
-			return fmt.Errorf("guild.DisbandGuild: 鎖定公會失敗: %w", err)
-		}
 		members, err := q.ListGuildMembersForUpdate(ctx, guildID)
 		if err != nil {
 			return fmt.Errorf("guild.DisbandGuild: 鎖定公會成員失敗: %w", err)
@@ -56,20 +49,34 @@ func (m *Module) DisbandGuild(ctx context.Context, p principal.Principal, guildI
 		if err := agg.Disband(m.clock.Now()); err != nil {
 			return err
 		}
-		snap := agg.Snapshot()
-		n, err := q.DeactivateGuild(ctx, sqlcgen.DeactivateGuildParams{
-			UpdatedAt: snap.UpdatedAt,
-			ID:        snap.ID,
-		})
-		if err != nil {
-			return fmt.Errorf("guild.DisbandGuild: 停用公會失敗: %w", err)
-		}
-		if n != 1 {
-			return domain.ErrNotFound
-		}
-		if err := q.DeleteAllGuildMembers(ctx, snap.ID); err != nil {
-			return fmt.Errorf("guild.DisbandGuild: 移除公會成員失敗: %w", err)
-		}
-		return m.publish(ctx, tx, agg.PullEvents(), memberIDs)
+		return m.saveDisband(ctx, tx, agg, memberIDs)
 	})
+}
+
+// 解散和最後一位會長離會共用此流程。先關閉隊伍，讓隊伍模組還能查到受影響的成員。
+func (m *Module) saveDisband(ctx context.Context, tx db.Tx, agg *domain.Guild, memberIDs []uuid.UUID) error {
+	snap := agg.Snapshot()
+	if err := m.parties.CloseGuildParties(ctx, tx, snap.ID); err != nil {
+		return err
+	}
+	q := sqlcgen.New(tx)
+	if err := q.CancelGuildJoinRequests(ctx, sqlcgen.CancelGuildJoinRequestsParams{
+		GuildID: snap.ID, DecidedAt: snap.UpdatedAt,
+	}); err != nil {
+		return fmt.Errorf("guild: 取消公會待審申請失敗: %w", err)
+	}
+	n, err := q.DeactivateGuild(ctx, sqlcgen.DeactivateGuildParams{
+		UpdatedAt: snap.UpdatedAt,
+		ID:        snap.ID,
+	})
+	if err != nil {
+		return fmt.Errorf("guild: 停用公會失敗: %w", err)
+	}
+	if n != 1 {
+		return domain.ErrNotFound
+	}
+	if err := q.DeleteAllGuildMembers(ctx, snap.ID); err != nil {
+		return fmt.Errorf("guild: 移除公會成員失敗: %w", err)
+	}
+	return m.publish(ctx, tx, agg.PullEvents(), memberIDs)
 }

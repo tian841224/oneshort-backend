@@ -16,5 +16,10 @@ var (
 	// ErrPasswordRequired 表示密碼加入方式缺少密碼或設定了空密碼。
 	ErrPasswordRequired = apperr.Invalid("GUILD_PASSWORD_REQUIRED", "密碼加入方式必須設定密碼")
 	// ErrCapacityTooSmall 表示設定的人數上限小於目前公會人數。
-	ErrCapacityTooSmall = apperr.Conflict("GUILD_CAPACITY_TOO_SMALL", "人數上限不能低於目前公會人數")
+	ErrCapacityTooSmall    = apperr.Conflict("GUILD_CAPACITY_TOO_SMALL", "人數上限不能低於目前公會人數")
+	ErrAlreadyMember       = apperr.Conflict("GUILD_ALREADY_MEMBER", "已經是這個公會的成員")
+	ErrFull                = apperr.Conflict("GUILD_FULL", "公會人數已滿")
+	ErrPasswordIncorrect   = apperr.Forbidden("GUILD_PASSWORD_INCORRECT", "公會密碼錯誤")
+	ErrMemberNotFound      = apperr.NotFound("GUILD_MEMBER_NOT_FOUND", "找不到這位公會成員")
+	ErrJoinRequestNotFound = apperr.NotFound("GUILD_JOIN_REQUEST_NOT_FOUND", "找不到這筆待審的入會申請")
 )

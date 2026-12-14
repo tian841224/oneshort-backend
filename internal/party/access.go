@@ -4,6 +4,7 @@ package party
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -17,15 +18,30 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
 )
 
+// partyAccess 讓詳情、待審申請與即時房間以同一份公會資格和隊伍資料判斷權限。
+func partyAccess(ctx context.Context, q *sqlcgen.Queries, partyID uuid.UUID, p principal.Principal) (sqlcgen.GetPartyAccessRow, error) {
+	a, err := q.GetPartyAccess(ctx, sqlcgen.GetPartyAccessParams{PartyID: partyID, AccountID: p.AccountID})
+	if db.IsNoRows(err) {
+		return sqlcgen.GetPartyAccessRow{}, ErrNotFound
+	}
+	if err != nil {
+		return sqlcgen.GetPartyAccessRow{}, fmt.Errorf("party: 查詢隊伍身分失敗: %w", err)
+	}
+	if !policyOf(a.Kind, a.Scope, a.Timing).CanView(a.GuildID, p.IsMember() && a.GuildRole != "") {
+		return sqlcgen.GetPartyAccessRow{}, ErrNotFound
+	}
+	return a, nil
+}
+
 func viewerOf(a sqlcgen.GetPartyAccessRow) Viewer {
-	policy := policyOf(a.Kind, a.Scope, a.Timing)
-	if !policy.Supported() {
+	if domain.Status(a.Status) == domain.StatusClosed {
 		return Viewer{}
 	}
+	policy := policyOf(a.Kind, a.Scope, a.Timing)
 	// 同帳號有其他角色在隊，仍可依成員身分訂閱。只有待審申請時只能接收個人通知。
 	return Viewer{
 		chat:     realtime.RoomAccess{Allowed: policy.CanChat(domain.Status(a.Status), a.IsMember), AfterID: a.ChatAfterID},
-		IsMember: a.IsMember, IsManager: policy.CanManage(a.IsLeader, false),
+		IsMember: a.IsMember, IsManager: policy.CanManage(a.IsLeader, policy.GuildOfficer(a.GuildRole)),
 		HasPendingApplication: !a.IsMember && a.Pending,
 		IsVisitor: policy.VisitorsAllowed() && joinable(a.Status) && !a.IsMember && !a.Pending &&
 			a.Visited && (!a.RequiresPassword || a.QuickVerified),
@@ -37,15 +53,12 @@ func (m *Module) GetMemberCapabilities(ctx context.Context, q db.Querier, partyI
 	if !p.HasSession() {
 		return Viewer{}, nil
 	}
-	access, err := sqlcgen.New(q).GetPartyAccess(ctx, sqlcgen.GetPartyAccessParams{PartyID: partyID, AccountID: p.AccountID})
-	if db.IsNoRows(err) {
+	access, err := partyAccess(ctx, sqlcgen.New(q), partyID, p)
+	if errors.Is(err, ErrNotFound) {
 		return Viewer{}, nil
 	}
 	if err != nil {
-		return Viewer{}, fmt.Errorf("party.GetMemberCapabilities: 查詢隊伍身分失敗: %w", err)
-	}
-	if access.Status == string(domain.StatusClosed) {
-		return Viewer{}, nil
+		return Viewer{}, err
 	}
 	return viewerOf(access), nil
 }
@@ -70,6 +83,12 @@ func (m *Module) LockChatSender(ctx context.Context, tx db.Tx, partyID, accountI
 	}
 	if !ch.IsActive || ch.AccountID != accountID {
 		return apperr.ErrForbidden
+	}
+	if _, _, err := m.lockPartyGuild(ctx, tx, partyID, accountID); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return apperr.ErrForbidden
+		}
+		return err
 	}
 	row, err := sqlcgen.New(tx).LockPartyChatSender(ctx, sqlcgen.LockPartyChatSenderParams{PartyID: partyID, CharacterID: &characterID})
 	if db.IsNoRows(err) {

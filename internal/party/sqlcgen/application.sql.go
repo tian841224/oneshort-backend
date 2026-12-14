@@ -229,7 +229,7 @@ func (q *Queries) GetLeaderCharacter(ctx context.Context, partyID uuid.UUID) (Ge
 
 const getPartyForApply = `-- name: GetPartyForApply :one
 
-SELECT id, kind, scope, timing, status, requires_password, requires_approval, allow_unlinked
+SELECT id, kind, scope, guild_id, timing, status, requires_password, requires_approval, allow_unlinked
 FROM party.parties
 WHERE id = $1
 `
@@ -238,6 +238,7 @@ type GetPartyForApplyRow struct {
 	ID               uuid.UUID
 	Kind             string
 	Scope            string
+	GuildID          *uuid.UUID
 	Timing           string
 	Status           string
 	RequiresPassword bool
@@ -255,6 +256,7 @@ func (q *Queries) GetPartyForApply(ctx context.Context, id uuid.UUID) (GetPartyF
 		&i.ID,
 		&i.Kind,
 		&i.Scope,
+		&i.GuildID,
 		&i.Timing,
 		&i.Status,
 		&i.RequiresPassword,
@@ -495,7 +497,12 @@ SELECT a.id, a.party_id, a.character_id, a.preferred_slot_id, a.created_at,
        c.job_class_id AS character_job_class_id, c.level AS character_level
 FROM party.party_applications AS a
 JOIN identity.character_profiles_v AS c ON c.id = a.character_id
+JOIN party.parties AS p ON p.id = a.party_id
 WHERE a.party_id = $1 AND a.status = 'PENDING'
+  AND (p.scope = 'PUBLIC' OR EXISTS (
+      SELECT 1 FROM guild.active_members_v AS gm
+      WHERE gm.guild_id = p.guild_id AND gm.account_id = c.account_id
+  ))
   AND ($2::timestamptz IS NULL OR (a.created_at, a.id) > ($2::timestamptz, $3::uuid))
 ORDER BY a.created_at, a.id
 LIMIT $4
@@ -606,7 +613,7 @@ func (q *Queries) ListSlotOpenings(ctx context.Context, partyID uuid.UUID) ([]Li
 }
 
 const lockParties = `-- name: LockParties :many
-SELECT id, kind, scope, timing, status, hidden_reason, requires_password, password_ciphertext, requires_approval, allow_unlinked, revision
+SELECT id, kind, scope, guild_id, timing, status, hidden_reason, requires_password, password_ciphertext, requires_approval, allow_unlinked, revision
 FROM party.parties
 WHERE id = ANY($1::uuid[])
 ORDER BY id
@@ -617,6 +624,7 @@ type LockPartiesRow struct {
 	ID                 uuid.UUID
 	Kind               string
 	Scope              string
+	GuildID            *uuid.UUID
 	Timing             string
 	Status             string
 	HiddenReason       *string
@@ -641,6 +649,7 @@ func (q *Queries) LockParties(ctx context.Context, ids []uuid.UUID) ([]LockParti
 			&i.ID,
 			&i.Kind,
 			&i.Scope,
+			&i.GuildID,
 			&i.Timing,
 			&i.Status,
 			&i.HiddenReason,

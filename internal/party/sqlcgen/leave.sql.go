@@ -27,7 +27,8 @@ WHERE p.id = m.party_id AND m.party_id = $3 AND m.id = ANY($4::uuid[])
   AND CASE WHEN $2::text = 'GUEST_EXPIRED' THEN EXISTS (
       SELECT 1 FROM identity.character_profiles_v AS c
       WHERE c.id = m.character_id AND c.account_kind = 'GUEST'
-  ) ELSE m.role = 'MEMBER' END
+  ) WHEN $2::text = 'GUILD_LEFT' THEN p.scope = 'GUILD' AND m.character_id IS NOT NULL
+    ELSE m.role = 'MEMBER' END
 `
 
 type EndPartyMembershipsParams struct {
@@ -38,7 +39,7 @@ type EndPartyMembershipsParams struct {
 }
 
 // 整批移出共用同一個更新前的佔位總數，包含手動佔位。
-// 只有結束訪客身分時能移出隊長，主機時鐘誤差不得使離隊時間早於入隊。
+// 只有結束訪客身分與離開公會時能移出隊長，主機時鐘誤差不得使離隊時間早於入隊。
 func (q *Queries) EndPartyMemberships(ctx context.Context, arg EndPartyMembershipsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, endPartyMemberships,
 		arg.LeftAt,

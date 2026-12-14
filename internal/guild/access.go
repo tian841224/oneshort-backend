@@ -1,4 +1,4 @@
-// 用途：實作即時 gateway 的公會房間授權（guild:{id} 與 guild:{id}:officers）。
+// 用途：查詢與鎖定公會職務，授權即時房間和跨模組的公會隊伍操作。
 
 package guild
 
@@ -32,17 +32,41 @@ func (m *Module) Authorize(ctx context.Context, p principal.Principal, roomID st
 	if err != nil || guildID == uuid.Nil || guildID.String() != rawID {
 		return realtime.RoomAccess{}, nil
 	}
-	roleStr, err := sqlcgen.New(m.pool).FindActiveGuildMemberRole(ctx, sqlcgen.FindActiveGuildMemberRoleParams{
-		GuildID:   guildID,
-		AccountID: p.AccountID,
-	})
-	if db.IsNoRows(err) {
-		return realtime.RoomAccess{}, nil
-	}
+	role, err := activeRole(ctx, sqlcgen.New(m.pool), guildID, p.AccountID)
 	if err != nil {
-		return realtime.RoomAccess{}, fmt.Errorf("guild.Authorize: 查詢公會房間資格失敗: %w", err)
+		return realtime.RoomAccess{}, err
 	}
 	return realtime.RoomAccess{
-		Allowed: domain.CanSubscribeRoom(domain.Role(roleStr), officersOnly),
+		Allowed: domain.CanSubscribeRoom(role, officersOnly),
 	}, nil
+}
+
+func activeRole(ctx context.Context, q *sqlcgen.Queries, guildID, accountID uuid.UUID) (domain.Role, error) {
+	role, err := q.FindActiveGuildMemberRole(ctx, sqlcgen.FindActiveGuildMemberRoleParams{GuildID: guildID, AccountID: accountID})
+	if db.IsNoRows(err) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("guild: 查詢現任職務失敗: %w", err)
+	}
+	return domain.Role(role), nil
+}
+
+// LockMemberRole 在取得隊伍鎖之前，先共用鎖定有效公會及指定成員，未加入或公會已停用的帳號不列入結果。
+func (m *Module) LockMemberRole(ctx context.Context, tx db.Tx, guildID uuid.UUID, accountIDs ...uuid.UUID) (map[uuid.UUID]string, error) {
+	q := sqlcgen.New(tx)
+	roles := make(map[uuid.UUID]string)
+	if _, err := q.GetActiveGuildForShare(ctx, guildID); db.IsNoRows(err) {
+		return roles, nil
+	} else if err != nil {
+		return nil, fmt.Errorf("guild: 鎖定有效公會失敗: %w", err)
+	}
+	rows, err := q.ListMemberRolesForShare(ctx, sqlcgen.ListMemberRolesForShareParams{GuildID: guildID, AccountIds: accountIDs})
+	if err != nil {
+		return nil, fmt.Errorf("guild: 鎖定成員職務失敗: %w", err)
+	}
+	for _, row := range rows {
+		roles[row.AccountID] = row.Role
+	}
+	return roles, nil
 }

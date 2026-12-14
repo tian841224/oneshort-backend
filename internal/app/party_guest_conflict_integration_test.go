@@ -102,7 +102,7 @@ func TestPartyGuestConflict_LogsInAsOriginalLeader(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newIdentityServer(t)
-			leader := s.member(t, "OWNROOM", 80)
+			leader := s.quickLoginMember(t, "OWNROOM", 80)
 			pref, _ := s.send(t, http.MethodPut, "/me/notification-preferences", randomIP(), leader.token,
 				fmt.Sprintf(`{"party_invites":%t,"application_status":true,"discord_dm":false,"marketing":false}`, tc.invites))
 			require.Equal(t, 200, pref.status, string(pref.body))
@@ -141,7 +141,7 @@ func TestPartyGuestConflict_LeaderHandsOffOrCloses(t *testing.T) {
 		t.Run(map[bool]string{true: "依席位接任", false: "無人可接"}[handoff], func(t *testing.T) {
 			s := newIdentityServer(t)
 			raid := s.firstRaidTargetID(t)
-			owner := s.member(t, "OLDUSER", 60)
+			owner := s.quickLoginMember(t, "OLDUSER", 60)
 			first, _ := s.createParty(t, owner, createBody(owner.characterID, raid), 201)
 			s.logoutBeforeGuest(t, owner)
 			guest := s.guestActor(t)
@@ -283,7 +283,7 @@ func TestPartyGuestConflict_MemberApplicationsSurviveGuestExit(t *testing.T) {
 func TestPartyGuestConflict_ExistingMemberCancelsGuestApplication(t *testing.T) {
 	s := newIdentityServer(t)
 	leader := s.member(t, "OTHERAPP", 80)
-	owner := s.member(t, "OWNWAIT", 60)
+	owner := s.quickLoginMember(t, "OWNWAIT", 60)
 	raid := s.firstRaidTargetID(t)
 	first, _ := s.createParty(t, owner, createBody(owner.characterID, raid), 201)
 	s.logoutBeforeGuest(t, owner)
@@ -368,7 +368,7 @@ func TestPartyGuestConflict_GuestRemovedWhileLoggingIn(t *testing.T) {
 
 func TestPartyGuestConflict_RollbackKeepsGuestLeader(t *testing.T) {
 	s := newIdentityServer(t)
-	owner := s.member(t, "MERGERB", 60)
+	owner := s.quickLoginMember(t, "MERGERB", 60)
 	raid := s.firstRaidTargetID(t)
 	first, _ := s.createParty(t, owner, createBody(owner.characterID, raid), 201)
 	s.logoutBeforeGuest(t, owner)

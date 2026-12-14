@@ -16,20 +16,24 @@ const listPartyHistory = `-- name: ListPartyHistory :many
 
 WITH participation AS (
     SELECT DISTINCT ON (m.party_id)
-        m.party_id, m.left_at, m.member_count_at_leave,
+        m.party_id, m.left_at, m.leave_reason, m.member_count_at_leave, c.account_kind,
         (min(m.joined_at) OVER same_party)::timestamptz AS joined_at,
         CASE WHEN bool_or(m.role = 'LEADER') OVER same_party THEN 'LEADER' ELSE 'MEMBER' END::text AS role
     FROM identity.character_profiles_v AS c
-    JOIN party.party_members AS m ON m.character_id = c.id
+    JOIN party.member_periods_v AS m ON m.character_id = c.id
     WHERE c.account_id = $1
     WINDOW same_party AS (PARTITION BY m.party_id)
-    -- 各執行個體的時鐘可能有誤差，離隊先後以隊伍版本為準，舊紀錄才比較離隊時間。
-    ORDER BY m.party_id, (m.left_at IS NULL) DESC, m.left_revision DESC NULLS LAST, m.left_at DESC
+    -- 仍在隊或留到關團的角色優先。其餘離隊先後以隊伍版本為準，舊紀錄才比較離隊時間。
+    ORDER BY m.party_id, CASE WHEN m.left_at IS NULL THEN 0 WHEN m.leave_reason = 'PARTY_CLOSED' THEN 1 ELSE 2 END,
+             m.left_revision DESC NULLS LAST, m.left_at DESC
 ), recent AS (
-    SELECT party_id, left_at, member_count_at_leave, joined_at, role FROM participation AS a
-    WHERE a.left_at IS NULL OR a.left_at > $2::timestamptz
+    SELECT a.party_id, a.left_at, a.leave_reason, a.member_count_at_leave, a.account_kind, a.joined_at, a.role FROM participation AS a
+    JOIN party.parties AS p ON p.id = a.party_id
+    LEFT JOIN guild.active_members_v AS gm ON gm.guild_id = p.guild_id AND gm.account_id = $1
+    WHERE (a.left_at IS NULL OR a.left_at > $2::timestamptz)
+      AND (p.scope = 'PUBLIC' OR (a.account_kind = 'MEMBER' AND gm.account_id IS NOT NULL))
 ), entries AS (
-    SELECT party_id, left_at, member_count_at_leave, joined_at, role FROM recent AS r
+    SELECT party_id, left_at, leave_reason, member_count_at_leave, account_kind, joined_at, role FROM recent AS r
     WHERE $3::timestamptz IS NULL
        OR (r.joined_at, r.party_id) < ($3::timestamptz, $4::uuid)
     ORDER BY r.joined_at DESC, r.party_id DESC
@@ -37,11 +41,14 @@ WITH participation AS (
 )
 SELECT totals.total, p.id AS party_id, p.title, p.kind, p.type, e.joined_at, e.role,
        COALESCE(e.member_count_at_leave, (
-           SELECT count(*) FROM party.party_members AS member
-           WHERE member.party_id = e.party_id AND (
-               (e.left_at IS NULL AND member.left_at IS NULL)
-               OR (member.joined_at <= e.left_at AND (member.left_at IS NULL OR member.left_at >= e.left_at))
-           )
+           SELECT count(*) FROM party.member_periods_v AS member
+           WHERE member.party_id = e.party_id AND CASE
+               WHEN e.left_at IS NULL THEN member.left_at IS NULL
+               WHEN e.leave_reason = 'PARTY_CLOSED' THEN member.leave_reason = 'PARTY_CLOSED'
+               ELSE member.joined_at <= e.left_at AND (
+                   member.left_at IS NULL OR member.leave_reason = 'PARTY_CLOSED' OR member.left_at >= e.left_at
+               )
+           END
        ))::integer AS member_count
 FROM (SELECT count(*) AS total FROM recent) AS totals
 LEFT JOIN entries AS e ON true
@@ -70,7 +77,8 @@ type ListPartyHistoryRow struct {
 
 // 用途：同帳號所有角色各隊只列一筆，保留首次加入時間與曾任隊長的身分。
 // 先彙整所有參與期間，再依最後一次離隊時間判斷是否仍在保留期限內。
-// 游標後已無資料時仍須回傳總數。沒有快照的離隊紀錄依成員在隊的時間區間回推。
+// 游標後已無資料時仍須回傳總數。無快照時依同一份參與期間計數。
+// 已加入且留到關團的席位必然晚於一般離隊者離開，不比較兩台主機的離隊時間。
 func (q *Queries) ListPartyHistory(ctx context.Context, arg ListPartyHistoryParams) ([]ListPartyHistoryRow, error) {
 	rows, err := q.db.Query(ctx, listPartyHistory,
 		arg.AccountID,

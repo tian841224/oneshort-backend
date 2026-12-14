@@ -6,22 +6,22 @@ FROM party.guest_activity_v
 WHERE account_id = sqlc.arg(account_id)
 ORDER BY party_id;
 
--- name: ListGuestRosters :many
--- 等待隊伍鎖時訪客可能已被移出，只取仍在隊的最新名單。
+-- name: ListDepartureRosters :many
+-- 等待隊伍鎖時原成員可能已被移出，只取仍在隊的最新名單。
 SELECT m.party_id, m.id, m.role, m.character_id, c.account_id
 FROM party.party_members AS m
 JOIN party.party_slots AS s ON s.party_id = m.party_id AND s.id = m.slot_id
 LEFT JOIN identity.character_profiles_v AS c ON c.id = m.character_id
 WHERE m.party_id = ANY(sqlc.arg(party_ids)::uuid[]) AND m.left_at IS NULL
   AND EXISTS (
-      SELECT 1 FROM party.party_members AS guest
-      JOIN identity.character_profiles_v AS owner ON owner.id = guest.character_id
-      WHERE guest.party_id = m.party_id AND guest.left_at IS NULL
-        AND owner.account_id = sqlc.arg(account_id) AND owner.account_kind = 'GUEST'
+      SELECT 1 FROM party.party_members AS departing
+      JOIN identity.character_profiles_v AS owner ON owner.id = departing.character_id
+      WHERE departing.party_id = m.party_id AND departing.left_at IS NULL
+        AND owner.account_id = sqlc.arg(account_id) AND owner.account_kind = sqlc.arg(account_kind)
   )
 ORDER BY m.party_id, s.slot_order;
 
--- name: PromoteGuestSuccessor :execrows
+-- name: PromotePartySuccessor :execrows
 UPDATE party.party_members
 SET role = 'LEADER'
 WHERE party_id = sqlc.arg(party_id) AND id = sqlc.arg(member_id)

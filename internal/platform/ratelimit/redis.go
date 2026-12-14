@@ -67,6 +67,8 @@ return 0
 
 // redisRefund 在 Redis 上執行 refundScript。
 func redisRefund(ctx context.Context, c redis.Scripter, now int64, keys []string, rules []Rule) error {
+	ctx, cancel := context.WithTimeout(ctx, redisCallTimeout)
+	defer cancel()
 	args := make([]any, 0, 1+2*len(rules))
 	args = append(args, now)
 	for _, r := range rules {

@@ -64,7 +64,7 @@ const listLifecycleCandidates = `-- name: ListLifecycleCandidates :many
 
 SELECT p.id, p.status, p.last_activity_at
 FROM party.parties AS p
-WHERE p.scope = 'PUBLIC' AND p.status IN ('RECRUITING', 'ACTIVE', 'HIDDEN')
+WHERE p.status IN ('RECRUITING', 'ACTIVE', 'HIDDEN')
   AND (p.hidden_reason IS NULL OR p.hidden_reason = 'IDLE')
   AND (p.status, p.last_activity_at, p.id) >
       ($1::text, $2::timestamptz, $3::uuid)
@@ -129,9 +129,9 @@ func (q *Queries) ListLifecycleCandidates(ctx context.Context, arg ListLifecycle
 }
 
 const lockLifecycleParty = `-- name: LockLifecycleParty :one
-SELECT id, kind, scope, timing, status, hidden_reason, idle_stage, last_activity_at, scheduled_at, updated_at
+SELECT id, kind, scope, guild_id, timing, status, hidden_reason, idle_stage, last_activity_at, scheduled_at, updated_at
 FROM party.parties
-WHERE id = $1 AND scope = 'PUBLIC'
+WHERE id = $1
     AND status IN ('RECRUITING', 'ACTIVE', 'HIDDEN')
     AND (hidden_reason IS NULL OR hidden_reason = 'IDLE')
 FOR UPDATE SKIP LOCKED
@@ -141,6 +141,7 @@ type LockLifecyclePartyRow struct {
 	ID             uuid.UUID
 	Kind           string
 	Scope          string
+	GuildID        *uuid.UUID
 	Timing         string
 	Status         string
 	HiddenReason   *string
@@ -157,6 +158,7 @@ func (q *Queries) LockLifecycleParty(ctx context.Context, id uuid.UUID) (LockLif
 		&i.ID,
 		&i.Kind,
 		&i.Scope,
+		&i.GuildID,
 		&i.Timing,
 		&i.Status,
 		&i.HiddenReason,
@@ -177,7 +179,7 @@ type RecordPartyChatActivityParams struct {
 	ID             uuid.UUID
 }
 
-// 補記公開隊伍的活動不改版本或更新時間。
+// 補記隊伍的活動不改版本或更新時間。
 func (q *Queries) RecordPartyChatActivity(ctx context.Context, arg RecordPartyChatActivityParams) error {
 	_, err := q.db.Exec(ctx, recordPartyChatActivity, arg.LastActivityAt, arg.ID)
 	return err

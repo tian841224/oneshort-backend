@@ -21,6 +21,7 @@
 | 排程工作的定義與測試 | `internal/platform/scheduler/scheduler_test.go`、`scheduler_integration_test.go` | 真正的業務工作從 Phase 1 開始放在 `internal/<模組>/jobs.go` |
 | 單元測試（表格驅動、錯誤碼比對） | `internal/platform/config/config_test.go`、`internal/platform/httpx/clientip_test.go`；領域規則：`internal/catalog/catalog_test.go` | 純函式與驗證測試，不需資料庫 |
 | 整合測試（真資料庫、用例層）（0.4） | `internal/catalog/catalog_integration_test.go` | `testkit.NewDB(t)` 建立獨立資料庫。手動開啟的測試交易用 `testkit.Rollback(tx)` 清理，回滾有獨立的五秒期限 |
+| 公會與隊伍的測試會員 | `internal/app/party_integration_test.go` | `member` 用身分模組的 `CreateDevSession` 建立獨立的免 PIN 會員，`quickLoginMember` 透過 HTTP 註冊或登入。參照 `TestMemberFixture_IndependentMembersWithoutQuickLogin` |
 | 寫入用例（八步驟、交易外準備 ID 與 token、約束違反轉成業務錯誤）（1.3） | `internal/identity/guest.go` | 沒有既有資料要上鎖時第 1–3 步省略；外鍵違反轉成欄位錯誤；不發事件時省略第 7 步 |
 | `policy.go` 與角色表格測試（1.3） | `internal/identity/policy.go`、`domain_test.go` 的 `TestCanCreateGuest` | 匿名、訪客、會員、管理員 |
 | 輸入值的業務規則（純函式、欄位錯誤）（1.3） | `internal/identity/domain.go` | 長度以原始輸入計、trim 後保存 |
@@ -79,6 +80,7 @@
 | 唯讀詳情的檢視資格與遮罩、keyset 列表、可選篩選的單一 SQL（3.2） | `internal/party/query.go`、`db/queries/party/read.sql` | `sqlc.narg` 可選條件；職業／等級篩選以 `EXISTS` 檢查空位；公開列表用部分索引 `parties_public_list_idx` |
 | AEAD keyring（輪替、AAD 綁定）與設定載入驗證（3.2） | `internal/platform/crypto/keyring.go`、`keyring_test.go`、`internal/platform/config/config.go` 的 `PartyPasswordKeys` | 密文格式含金鑰 ID，第一把加密、其餘只解密；設定在啟動時解析驗證，錯誤訊息不含金鑰 |
 | 「只計失敗」的限流：先扣、成功退還（3.2） | `internal/platform/ratelimit/ratelimit.go` 的 `Refund`、`internal/party/password.go`、`ratelimit_integration_test.go` | Redis Lua 與記憶體版本結果一致；兩層額度（帳號×隊伍、IP）任一層被擋時退還已扣的另一層 |
+| 只計密碼錯誤且需跨 Redis 降級退回原計數的限流（5.2） | `internal/platform/ratelimit/ratelimit.go` 的 `Reserve` 與 `Reservation.Refund`、`internal/guild/application.go`、`internal/app/guild_password_integration_test.go` | 交易外分別預留帳號與公會、來源 IP 的額度。鎖定後重驗資格與設定，只有密碼確實錯誤才計次 |
 | 申請、審核、取消的寫入用例：受影響集合鎖定、接受後重新判斷、並發測試（3.3） | `internal/party/application.go`、`db/queries/party/application.sql`、`internal/app/party_application_integration_test.go` | 無鎖算出集合 → 依 id 升序單一語句鎖住 → 上鎖後重查集合（變大回 409）；排他衝突時整個交易回滾；席位選擇 `BestSlot` 在 `domain/application.go`，狀態重算 `AfterActivity` 在 `domain/lifecycle.go`，不需要重建整個聚合 |
 | 席位條件比對（職業 OR、等級區間）（3.3） | `internal/kernel/jobclass/jobclass.go`、`internal/party/domain/application.go`、`application_test.go` | 空條件代表不限；挑選優先順序的預期值直接寫在表格測試 |
 | 通知與即時事件在同一交易登記（3.3） | `internal/party/application.go` 的 `acceptApplication`、`internal/events/events.go` | 通知經 `messaging.Notify`（依偏好過濾），房間事件經 outbox；自己審核自己的事不通知自己 |
@@ -100,6 +102,9 @@
 | 富文字白名單清洗與可見字元數（5.1） | `internal/platform/sanitize/sanitize.go`、`sanitize_test.go` | 以 `bluemonday` 清洗公會 HTML 並強制 `rel="nofollow noopener noreferrer"`，去除標籤與 HTML entity 後以 rune 計算可見字數 |
 | 一般密碼雜湊（5.1） | `internal/platform/crypto/password.go`、`password_test.go` | 直接使用 bcrypt（不先經 SHA-256），領域層另檢查 72 位元組上限 |
 | 聚合的 `Rehydrate`、`PullEvents` 與房間授權（5.1） | `internal/guild/domain/guild.go`、`internal/guild/update.go`、`disband.go`、`access.go`、`internal/app/guild_integration_test.go` | 欄位不匯出的聚合經 `Rehydrate` 重建、失敗不改寫狀態、成功後由 `PullEvents` 寫入 outbox 與撤銷事件 |
+| 公會職務與審核（5.2） | `internal/guild/application.go`、`membership.go`、`domain/membership.go`、`db/queries/guild/membership.sql`、`internal/app/guild_membership_review_integration_test.go` | 公會鎖內重驗現任職務與容量，搭配部分唯一索引避免重複待審，轉讓時先降後升 |
+| 公會與隊伍的雙向接線（5.2） | `internal/app/wiring.go`、`internal/guild/access.go`、`internal/party/guild_access.go`、`internal/party/guild.go`、`internal/app/party_guild_lifecycle_integration_test.go` | 使用端定義小介面，在同一交易內依序鎖定公會、成員和隊伍。離會依席位交接，降職保留在隊資格，撤銷事件須在提交後才發布 |
+| 公會與個人列表的資格過濾（5.2） | `db/queries/party/read.sql`、`history.sql`、`internal/party/query.go`、`internal/app/party_guild_read_integration_test.go` | 在分頁與計數前以現任會員資格過濾。公會列表在同一快照批次讀取席位，歷史摘要和唯讀詳情分別授權 |
 
 ## 待補（由指定的 roadmap 項目提供，完成後補進上表）
 

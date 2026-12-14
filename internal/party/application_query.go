@@ -29,30 +29,20 @@ func (m *Module) ListApplications(ctx context.Context, p principal.Principal, pa
 	if !p.HasSession() {
 		return page.Page[PendingApplication]{}, apperr.ErrSessionRequired
 	}
-	q := sqlcgen.New(m.pool)
-	pre, err := q.GetPartyForApply(ctx, partyID)
-	if db.IsNoRows(err) {
-		return page.Page[PendingApplication]{}, ErrNotFound
-	}
-	if err != nil {
-		return page.Page[PendingApplication]{}, fmt.Errorf("party.ListApplications: 查詢隊伍失敗: %w", err)
-	}
-	policy := policyOf(pre.Kind, pre.Scope, pre.Timing)
-	if !policy.Supported() {
-		return page.Page[PendingApplication]{}, ErrNotFound
-	}
-	isLeader, err := q.IsPartyLeaderAccount(ctx, sqlcgen.IsPartyLeaderAccountParams{PartyID: partyID, AccountID: p.AccountID})
-	if err != nil {
-		return page.Page[PendingApplication]{}, fmt.Errorf("party.ListApplications: 查詢隊長失敗: %w", err)
-	}
-	if !policy.CanManage(isLeader, false) {
-		return page.Page[PendingApplication]{}, apperr.ErrForbidden
-	}
 	params := sqlcgen.ListPendingApplicationsPageParams{PartyID: partyID, RowLimit: int32(req.Limit + 1)} //nolint:gosec // limit 已由 page.NewRequest 限制在 1–100
 	if req.After != nil {
 		params.AfterCreatedAt, params.AfterID = &req.After.CreatedAt, &req.After.ID
 	}
-	rows, err := q.ListPendingApplicationsPage(ctx, params)
+	var rows []sqlcgen.ListPendingApplicationsPageRow
+	err := m.tx.RunReadOnly(ctx, func(ctx context.Context, tx db.Tx) error {
+		q := sqlcgen.New(tx)
+		if _, err := precheckManagement(ctx, q, partyID, p, manageApplications); err != nil {
+			return err
+		}
+		var err error
+		rows, err = q.ListPendingApplicationsPage(ctx, params)
+		return err
+	})
 	if err != nil {
 		return page.Page[PendingApplication]{}, fmt.Errorf("party.ListApplications: 查詢待審申請失敗: %w", err)
 	}

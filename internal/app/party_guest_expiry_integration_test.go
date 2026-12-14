@@ -85,7 +85,7 @@ func TestPartyGuestExpiry_HiddenPartyMissingLeader(t *testing.T) {
 			s := newIdentityServer(t)
 			ctx := t.Context()
 			lead, guest := s.guestActor(t), s.guestActor(t)
-			player := s.member(t, "NEXTREAL", 70)
+			player := s.quickLoginMember(t, "NEXTREAL", 70)
 			room, _ := s.createParty(t, lead, createBody(lead.characterID, s.firstRaidTargetID(t),
 				`"kind":"QUICK"`, `"slots":[{},{},{},{},{}]`), 201)
 			s.editSlot(t, lead, http.MethodPatch, "/parties/"+room.ID.String()+"/slots/"+room.Slots[1].ID.String(),
@@ -152,7 +152,7 @@ func TestPartyGuestExpiry_EndsOnlyGuestApplicationsAndVisits(t *testing.T) {
 		t.Run(method, func(t *testing.T) {
 			s := newIdentityServer(t)
 			raid := s.firstRaidTargetID(t)
-			member := s.member(t, "KEEPPEND", 60)
+			member := s.quickLoginMember(t, "KEEPPEND", 60)
 			first := s.approvalParty(t, s.member(t, "APPFIRST", 80), raid, `"slots":[{},{}]`)
 			second := s.approvalParty(t, s.member(t, "APPNEXT", 80), raid, `"slots":[{},{}]`)
 			original, _ := s.apply(t, member, first.ID, "", 201)

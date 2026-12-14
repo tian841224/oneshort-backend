@@ -3,6 +3,8 @@
 
 package domain
 
+import "github.com/google/uuid"
+
 // Policy 是一支隊伍的種類組合，規則都由它推導。
 type Policy struct {
 	Kind   Kind
@@ -33,12 +35,40 @@ func (p Policy) InPublicList() bool { return p.Scope == ScopePublic }
 // CanManage 回報操作者能否管理隊伍（審核、踢人、改設定、關閉）：隊長；公會隊伍另加公會會長與幹部。
 // 管理員只能強制關閉，不在這裡判斷。
 func (p Policy) CanManage(isLeader, isGuildOfficer bool) bool {
-	return isLeader || (p.Scope == ScopeGuild && isGuildOfficer)
+	return isLeader || (p.RequiresGuild() && isGuildOfficer)
 }
 
-// Supported 只允許公開隊伍。缺少公會成員資格檢查時，禁止建立公會隊伍，
-// 查詢詳情與驗證密碼也一律視為不存在。
-func (p Policy) Supported() bool { return p.Scope == ScopePublic }
+// Supported 公會只開放一般隊伍。
+func (p Policy) Supported() bool {
+	return (p.InPublicList() && p.Kind.Valid()) || (p.RequiresGuild() && p.Kind == KindStandard)
+}
+
+// RequiresGuild 表示參與和管理都需具備現任會員資格。
+func (p Policy) RequiresGuild() bool { return p.Scope == ScopeGuild }
+
+// GuildOfficer 只有所屬公會的會長與幹部具有管理權。
+func (p Policy) GuildOfficer(role string) bool {
+	return p.RequiresGuild() && (role == "LEADER" || role == "OFFICER")
+}
+
+// ValidGuildID 檢查種類、範圍與公會 ID 是否一致。
+func (p Policy) ValidGuildID(guildID *uuid.UUID) bool {
+	if !p.Supported() {
+		return false
+	}
+	if p.RequiresGuild() {
+		return guildID != nil && *guildID != uuid.Nil
+	}
+	return guildID == nil
+}
+
+// CanView 檢查範圍與會員資格。隱藏、密碼與關閉後的限制由檢視規則另行判斷。
+func (p Policy) CanView(guildID *uuid.UUID, isMember bool) bool {
+	return p.ValidGuildID(guildID) && (!p.RequiresGuild() || isMember)
+}
+
+// CanPlaceCharacter 直接放入自己的角色是隊長專屬權限。
+func (p Policy) CanPlaceCharacter(isLeader bool) bool { return isLeader }
 
 // CanConfirmLiveness 限制快速隊伍僅能由房主確認，一般隊伍則開放給在隊成員。
 func (p Policy) CanConfirmLiveness(member, leader bool) bool {

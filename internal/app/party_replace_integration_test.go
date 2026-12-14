@@ -400,18 +400,34 @@ func TestPartyReplace_SeparateRoomSettings(t *testing.T) {
 func TestPartyReplace_ClosedPartyIsReadOnly(t *testing.T) {
 	s := newIdentityServer(t)
 	leader := s.member(t, "REPCLOSE", 80)
+	late := s.member(t, "REPLATE", 80)
 	pb, _ := s.createParty(t, leader, createBody(leader.characterID, s.firstRaidTargetID(t)), http.StatusCreated)
-	// 保留隊長資格，確認光是關閉狀態就足以拒絕修改。
+	s.apply(t, late, pb.ID, "", http.StatusCreated)
+	// 保留隊長席位，另一席位的加入時間晚於關團，不得列入關團名單或取得檢視權。
 	_, err := s.pool.Exec(t.Context(),
+		`UPDATE party.party_members SET joined_at=$3 WHERE party_id=$1 AND character_id=$2`,
+		pb.ID, late.characterID, s.clk.Now().Add(time.Microsecond))
+	require.NoError(t, err)
+	_, err = s.pool.Exec(t.Context(),
 		`UPDATE party.parties SET status='CLOSED', close_reason='LEADER_CLOSED', closed_at=$2 WHERE id=$1`, pb.ID, s.clk.Now())
 	require.NoError(t, err)
 	before := s.partyDetail(t, leader, pb.ID)
 	require.Equal(t, "CLOSED", before.Status)
+	require.False(t, before.Viewer.IsManager)
+	require.False(t, before.Viewer.IsMember)
+	require.NotNil(t, before.Slots[0].Member)
+	require.Equal(t, leader.characterID, before.Slots[0].Member.Character.ID)
+	require.Nil(t, before.Slots[1].Member)
+	path := "/parties/" + pb.ID.String()
+	s.readPartyAs(t, late, path, http.StatusNotFound)
+	s.readPartyAs(t, leader, path+"/messages", http.StatusNotFound)
 	edit := editRoster(before)
 	edit.Slots[1]["note"] = "新的席位備註"
 	r := s.putRoster(t, leader, pb.ID, edit, http.StatusNotFound)
 	require.Equal(t, "PARTY_NOT_FOUND", problem(t, r).Code)
 	require.Equal(t, before, s.partyDetail(t, leader, pb.ID))
+	s.clk.Advance(72 * time.Hour)
+	s.readPartyAs(t, leader, path, http.StatusNotFound)
 }
 
 func TestPartyReplace_HiddenPartyCleanup(t *testing.T) {

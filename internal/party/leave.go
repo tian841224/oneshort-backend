@@ -31,7 +31,7 @@ func (m *Module) LeaveParty(ctx context.Context, p principal.Principal, in Leave
 	return m.removeMembers(ctx, p, in.PartyID, domain.DepartureRequest{CharacterID: in.CharacterID, All: in.All})
 }
 
-// KickMember 讓隊長踢出成員或移除手動佔位。
+// KickMember 讓管理者踢出成員或移除手動佔位。
 func (m *Module) KickMember(ctx context.Context, p principal.Principal, partyID, memberID uuid.UUID) error {
 	return m.removeMembers(ctx, p, partyID, domain.DepartureRequest{KickID: &memberID})
 }
@@ -54,7 +54,7 @@ func (m *Module) removeMembers(ctx context.Context, p principal.Principal, party
 				return err
 			}
 		}
-		party, err := lockPartySet(ctx, q, []uuid.UUID{partyID}, partyID)
+		party, err := m.lockPartySet(ctx, tx, []uuid.UUID{partyID}, partyID, fresh.AccountID)
 		if err != nil {
 			return err
 		}
@@ -73,10 +73,10 @@ func (m *Module) removeMembers(ctx context.Context, p principal.Principal, party
 				member = true
 			}
 		}
-		if !member && party.Status == string(domain.StatusHidden) {
+		if !member && !party.Policy.CanManage(false, party.GuildOfficer) && party.Status == string(domain.StatusHidden) {
 			return ErrNotFound
 		}
-		plan, err := party.Policy.PlanDeparture(fresh.AccountID, roster, req)
+		plan, err := party.Policy.PlanDeparture(fresh.AccountID, party.GuildOfficer, roster, req)
 		if err != nil {
 			return err
 		}
@@ -98,8 +98,19 @@ func (m *Module) removeMembers(ctx context.Context, p principal.Principal, party
 		if err != nil || len(plan.CharacterIDs) == 0 {
 			return err
 		}
+		setDepartureActor(&plan, fresh)
 		return m.announceDeparture(ctx, tx, partyID, revision, plan)
 	})
+}
+
+// 隊長以隊長角色署名。公會管理者代為操作時只使用自己目前的角色，沒有角色則不署名。
+func setDepartureActor(plan *domain.Departure, actor principal.Principal) {
+	plan.ActorAccountID = actor.AccountID
+	if actor.AccountID == plan.LeaderID {
+		plan.ActorCharacterID = &plan.LeaderCharacterID
+	} else if actor.CharacterID != uuid.Nil {
+		plan.ActorCharacterID = &actor.CharacterID
+	}
 }
 
 // 同一次操作移出的所有成員必須在同一筆更新結束，才能保留相同的離隊前人數。
@@ -155,35 +166,47 @@ func (m *Module) revokeDepartureAccess(ctx context.Context, tx db.Tx, party lock
 	if !plan.Revoke {
 		return nil
 	}
-	return m.outbox.Enqueue(ctx, tx, realtime.RevokeSubscriptions(plan.AccountID, realtime.SubscriptionRevoked{
-		Rooms: []string{realtime.PartyRoom(partyID), realtime.PartyChatRoom(partyID)},
-	}))
+	rooms := []string{realtime.PartyRoom(partyID), realtime.PartyChatRoom(partyID)}
+	if party.Policy.RequiresGuild() && plan.Reason != "GUILD_LEFT" {
+		officer, err := partyGuildOfficer(ctx, sqlcgen.New(tx), party.Policy, party.GuildID, plan.AccountID)
+		if err != nil {
+			return err
+		}
+		// 幹部離隊後仍可管理隊伍，但不再有隊聊資格。
+		if party.Policy.CanManage(false, officer) {
+			rooms = rooms[1:]
+		}
+	}
+	return m.outbox.Enqueue(ctx, tx, realtime.RevokeSubscriptions(plan.AccountID, realtime.SubscriptionRevoked{Rooms: rooms}))
 }
 
 func (m *Module) announceDeparture(ctx context.Context, tx db.Tx, partyID uuid.UUID, revision int64, plan domain.Departure) error {
+	var notes []messaging.Notification
 	if plan.LeaderID != uuid.Nil && plan.LeaderID != plan.AccountID {
-		notes := []messaging.Notification{{
+		notes = append(notes, messaging.Notification{
 			AccountID: plan.LeaderID, Type: messaging.NotifyPartyMemberLeft,
 			Data:             map[string]any{"party_id": partyID, "character_ids": plan.CharacterIDs, "reason": plan.Reason},
 			ActorCharacterID: &plan.CharacterIDs[0],
-		}}
+		})
+	}
+	if plan.AccountID != plan.ActorAccountID {
 		switch plan.Reason {
 		case "KICKED":
 			notes = append(notes, messaging.Notification{
 				AccountID: plan.AccountID, Type: messaging.NotifyPartyMemberKicked,
 				Data:             map[string]any{"party_id": partyID, "character_id": plan.CharacterIDs[0]},
-				ActorCharacterID: &plan.LeaderCharacterID,
+				ActorCharacterID: plan.ActorCharacterID,
 			})
 		case "REMOVED_BY_EDIT":
 			notes = append(notes, messaging.Notification{
 				AccountID: plan.AccountID, Type: messaging.NotifyPartyMemberRemoved,
 				Data:             map[string]any{"party_id": partyID, "character_ids": plan.CharacterIDs, "reason": plan.Reason},
-				ActorCharacterID: &plan.LeaderCharacterID,
+				ActorCharacterID: plan.ActorCharacterID,
 			})
 		}
-		if err := m.messaging.Notify(ctx, tx, notes); err != nil {
-			return err
-		}
+	}
+	if err := m.messaging.Notify(ctx, tx, notes); err != nil {
+		return err
 	}
 	return m.outbox.Enqueue(ctx, tx, realtime.ToRoom(realtime.PartyRoom(partyID),
 		events.TypePartyMemberLeft, events.PartyMemberLeft{PartyID: partyID, Revision: revision}))

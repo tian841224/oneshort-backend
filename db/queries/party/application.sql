@@ -3,7 +3,7 @@
 
 -- name: GetPartyForApply :one
 -- 無鎖讀出申請前需要的隊伍資料，用來算出受影響的隊伍集合；交易內會鎖定後重讀。
-SELECT id, kind, scope, timing, status, requires_password, requires_approval, allow_unlinked
+SELECT id, kind, scope, guild_id, timing, status, requires_password, requires_approval, allow_unlinked
 FROM party.parties
 WHERE id = sqlc.arg(id);
 
@@ -38,7 +38,7 @@ ORDER BY c.account_id;
 
 -- name: LockParties :many
 -- 以單一語句依 id 升序鎖住隊伍集合，鎖順序固定才不會死鎖。
-SELECT id, kind, scope, timing, status, hidden_reason, requires_password, password_ciphertext, requires_approval, allow_unlinked, revision
+SELECT id, kind, scope, guild_id, timing, status, hidden_reason, requires_password, password_ciphertext, requires_approval, allow_unlinked, revision
 FROM party.parties
 WHERE id = ANY(sqlc.arg(ids)::uuid[])
 ORDER BY id
@@ -96,7 +96,12 @@ SELECT a.id, a.party_id, a.character_id, a.preferred_slot_id, a.created_at,
        c.job_class_id AS character_job_class_id, c.level AS character_level
 FROM party.party_applications AS a
 JOIN identity.character_profiles_v AS c ON c.id = a.character_id
+JOIN party.parties AS p ON p.id = a.party_id
 WHERE a.party_id = sqlc.arg(party_id) AND a.status = 'PENDING'
+  AND (p.scope = 'PUBLIC' OR EXISTS (
+      SELECT 1 FROM guild.active_members_v AS gm
+      WHERE gm.guild_id = p.guild_id AND gm.account_id = c.account_id
+  ))
   AND (sqlc.narg(after_created_at)::timestamptz IS NULL OR (a.created_at, a.id) > (sqlc.narg(after_created_at)::timestamptz, sqlc.narg(after_id)::uuid))
 ORDER BY a.created_at, a.id
 LIMIT sqlc.arg(row_limit);

@@ -14,6 +14,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/party/domain"
 	"github.com/tian841224/oneshort-backend/internal/party/sqlcgen"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
+	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
 	"github.com/tian841224/oneshort-backend/internal/platform/scheduler"
 )
@@ -83,10 +84,10 @@ func (m *Module) sweepOneParty(ctx context.Context, id uuid.UUID) (bool, error) 
 			return err
 		}
 		policy := policyOf(row.Kind, row.Scope, row.Timing)
-		if !policy.Supported() {
+		if !policy.ValidGuildID(row.GuildID) {
 			return nil
 		}
-		party := lockedParty{ID: id, Policy: policy, Status: row.Status, HiddenReason: row.HiddenReason}
+		party := lockedParty{ID: id, Policy: policy, GuildID: row.GuildID, Status: row.Status, HiddenReason: row.HiddenReason}
 		state := domain.IdleState{Activity: row.LastActivityAt, ScheduledAt: row.ScheduledAt, UpdatedAt: row.UpdatedAt}
 		if row.IdleStage != nil {
 			state.Stage = *row.IdleStage
@@ -135,11 +136,11 @@ func (m *Module) applyIdleDeadline(ctx context.Context, tx db.Tx, party lockedPa
 	}
 	// 房主可能在最後提醒後消失，關團原因會影響其餘成員是否收到通知。
 	if party.Policy.LeaderOnlyIdle() && len(recipients) == 0 {
-		_, err := m.closeLockedParty(ctx, tx, party, domain.CloseLeaderExpired, uuid.Nil)
+		_, err := m.closeLockedParty(ctx, tx, party, domain.CloseLeaderExpired, principal.Principal{})
 		return err
 	}
 	if action == domain.IdleClose {
-		_, err := m.closeLockedParty(ctx, tx, party, domain.CloseIdleTimeout, uuid.Nil)
+		_, err := m.closeLockedParty(ctx, tx, party, domain.CloseIdleTimeout, principal.Principal{})
 		return err
 	}
 	stage := domain.StageWarned

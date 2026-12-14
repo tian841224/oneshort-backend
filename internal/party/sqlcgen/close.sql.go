@@ -54,12 +54,14 @@ func (q *Queries) CancelPendingForClosure(ctx context.Context, partyID uuid.UUID
 const closeParty = `-- name: CloseParty :one
 
 WITH closing AS (
-    SELECT GREATEST($3::timestamptz, max(m.joined_at), (
+    SELECT GREATEST($3::timestamptz, max(m.joined_at), max(m.left_at), (
         SELECT max(app.created_at) FROM party.party_applications AS app
         WHERE app.party_id = $2::uuid AND app.status = 'PENDING'
     )) AS closed_at
     FROM party.party_members AS m
-    WHERE m.party_id = $2 AND m.left_at IS NULL
+    -- 無人接任時，離會者已結束在隊資格，仍需納入關團時間下界。
+    WHERE m.party_id = $2
+      AND (m.left_at IS NULL OR ($1::text = 'EMPTY' AND m.leave_reason = 'GUILD_LEFT'))
 )
 UPDATE party.parties AS p
 SET status = 'CLOSED', close_reason = $1::text,

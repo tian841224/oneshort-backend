@@ -63,6 +63,7 @@ type createPartyRequest struct {
 	LeaderCharacterID string        `json:"leader_character_id" binding:"required,uuid"`
 	Kind              string        `json:"kind" binding:"required"`
 	Scope             string        `json:"scope" binding:"required"`
+	GuildID           *string       `json:"guild_id" binding:"omitempty,uuid"`
 	Type              string        `json:"type" binding:"required"`
 	TargetRaidID      *string       `json:"target_raid_id" binding:"omitempty,uuid"`
 	TargetMapID       *int32        `json:"target_map_id"`
@@ -83,6 +84,7 @@ type listPartiesQuery struct {
 	Limit      *int    `form:"limit"`
 	Cursor     *string `form:"cursor"`
 	Mine       bool    `form:"mine"`
+	GuildID    *string `form:"guild_id" binding:"omitempty,uuid"`
 	Status     *string `form:"status"`
 	Kind       *string `form:"kind"`
 	Type       *string `form:"type"`
@@ -140,6 +142,10 @@ func (r createPartyRequest) toInput() (CreateInput, error) {
 		ShowChannelOnCard: r.ShowChannelOnCard,
 		Slots:             make([]domain.SlotInput, len(r.Slots)),
 	}
+	if r.GuildID != nil {
+		id := uuid.MustParse(*r.GuildID)
+		in.GuildID = &id
+	}
 	if r.TargetRaidID != nil {
 		id := uuid.MustParse(*r.TargetRaidID)
 		in.TargetRaidID = &id
@@ -194,6 +200,10 @@ func (m *Module) handleListParties(c *gin.Context) error {
 
 func (q listPartiesQuery) toFilter() (ListFilter, error) {
 	f := ListFilter{Mine: q.Mine, JobClassID: q.JobClassID, Level: q.Level}
+	if q.GuildID != nil {
+		id := uuid.MustParse(*q.GuildID)
+		f.GuildID = &id
+	}
 	if q.Status != nil {
 		// 狀態篩選不分大小寫、忽略前後空白。
 		s, err := domain.ParseStatus(strings.ToUpper(strings.TrimSpace(*q.Status)))

@@ -55,6 +55,12 @@ type CatalogRaidTargetsV struct {
 	SortOrder int16
 }
 
+type GuildActiveMembersV struct {
+	GuildID   uuid.UUID
+	AccountID uuid.UUID
+	Role      string
+}
+
 type GuildGuild struct {
 	ID              uuid.UUID
 	Name            string
@@ -68,6 +74,17 @@ type GuildGuild struct {
 	CreatedBy       *uuid.UUID
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
+}
+
+type GuildGuildJoinRequest struct {
+	ID        uuid.UUID
+	GuildID   uuid.UUID
+	AccountID uuid.UUID
+	Status    string
+	Reason    *string
+	CreatedAt time.Time
+	DecidedBy *uuid.UUID
+	DecidedAt *time.Time
 }
 
 type GuildGuildMember struct {
@@ -131,6 +148,11 @@ type IdentityCharacterProfilesV struct {
 	Level       int16
 	IsPrimary   bool
 	DeletedAt   *time.Time
+	CreatedAt   time.Time
+}
+
+type IdentityMemberAccountsV struct {
+	ID uuid.UUID
 }
 
 type IdentityMergeIntent struct {
@@ -203,6 +225,22 @@ type PartyDemoParty struct {
 type PartyGuestActivityV struct {
 	AccountID uuid.UUID
 	PartyID   uuid.UUID
+}
+
+type PartyMemberPeriodsV struct {
+	ID                    uuid.UUID
+	PartyID               uuid.UUID
+	SlotID                *uuid.UUID
+	CharacterID           *uuid.UUID
+	Role                  string
+	PlaceholderLabel      *string
+	JoinedAt              time.Time
+	LeftAt                time.Time
+	LeaveReason           string
+	LeftRevision          *int64
+	MemberCountAtLeave    *int16
+	QuickPasswordVerified bool
+	ChatAfterID           int64
 }
 
 type PartyParty struct {

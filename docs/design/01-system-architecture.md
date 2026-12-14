@@ -68,8 +68,8 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 
 | 呼叫方 | 可以呼叫 | 用途 |
 |---|---|---|
-| `party` | identity、catalog、guild、messaging | 角色資格、示範帳號、目標解析、公會會員資格、通知、隊聊起點與關團清除 |
-| `guild` | identity、catalog、party、messaging | 角色資格、BOSS 參照、建立／清理公會隊伍、通知 |
+| `party` | identity、catalog、guild、messaging | 角色資格、示範帳號、目標解析、唯讀會員資格與寫入時的職務鎖、通知、隊聊起點與關團清除 |
+| `guild` | identity、catalog、party、messaging | 帳號與角色資格、BOSS 參照、撤銷隊伍管理權、離會移出與解散關團、入會審核通知、配對建隊 |
 | `guide` | catalog、party | 攻略目標、隊伍成員資格 |
 | `moderation` | identity、party、guild、messaging | 封禁、強制關團、強制解散公會、廣播 |
 | `messaging` | identity、party、guild | 會員偏好寫入的 session 與帳號身分重驗、聊天權限判斷（目前角色、隊伍成員、公會成員） |
@@ -92,7 +92,9 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 
 | View | 擁有者 | 欄位 | 使用者 |
 |---|---|---|---|
-| `identity.character_profiles_v` | identity | `id, account_id, account_kind, name, code, job_class_id, level, is_primary, deleted_at` | party、guild、messaging、moderation 的顯示用 JOIN |
+| `identity.character_profiles_v` | identity | `id, account_id, account_kind, name, code, job_class_id, level, is_primary, deleted_at, created_at` | party、guild、messaging、moderation 的顯示用 JOIN |
+| `identity.member_accounts_v` | identity | `id` | guild 核對正式會員，無須有角色 |
+| `guild.active_members_v` | guild | `guild_id, account_id, role` | party 與 guild 查詢有效公會的現任正式會員及職務 |
 | `catalog.maps_v` | catalog | `id, game_map_id, code, region, name, sort_order` | party、guide |
 | `catalog.raid_targets_v` | catalog | `id, kind(BOSS/GROUP), name, is_enabled, sort_order` | party、guild、guide |
 | `catalog.job_classes_v` | catalog | `id, name` | 全部 |
@@ -115,7 +117,7 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 7. 其他葉節點表（攻略狀態、通知、聊天、outbox…，一般不需明確上鎖）
 
 **標準手法**：先無鎖讀取找出要鎖的鍵 → 依順序上鎖 → 重新讀取並驗證前提沒變 → 執行。
-接受申請前先無鎖查出申請人與受影響的隊伍。若本隊是即時隊伍，集合包含該帳號所有角色有待審申請的其他即時隊伍。審核人和申請人的帳號依 id 升序一起鎖定，再鎖申請角色（`FOR SHARE`）與整個隊伍集合（`FOR UPDATE`）。重讀時必須仍是同一個申請人、角色和待審申請。集合變大回 409，客戶端稍後重試。詳見 [ADR-DRAFT-19](../adr/ADR-DRAFT-19-account-party-exclusivity.md)。
+接受申請前先無鎖查出申請人與受影響的隊伍。若本隊是即時隊伍，集合包含該帳號所有角色有待審申請的其他即時隊伍。審核人和申請人的帳號依 id 升序一起鎖定，再鎖申請角色（`FOR SHARE`）。公會隊伍先對所屬公會及審核人、申請人的會員列取 `FOR SHARE`，最後鎖整個隊伍集合（`FOR UPDATE`）。重讀時必須仍是同一個申請人、角色和待審申請。集合變大回 409，客戶端稍後重試。詳見 [ADR-DRAFT-19](../adr/ADR-DRAFT-19-account-party-exclusivity.md)。
 
 **修改子表前一定先鎖它的聚合根**，即使只是改另一個隊伍的申請狀態也一樣。
 

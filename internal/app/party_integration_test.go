@@ -16,6 +16,9 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tian841224/oneshort-backend/internal/identity"
+	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
 
 // partyActor 是測試用的登入者：session token 與角色 ID。
@@ -24,7 +27,23 @@ type partyActor struct {
 	characterID uuid.UUID
 }
 
+// member 只在測試資料庫呼叫免 PIN 用例，測試伺服器不會因此開放開發路由。
 func (s identityServer) member(t *testing.T, code string, level int) partyActor {
+	t.Helper()
+	m := identity.New(identity.Deps{
+		Pool: s.pool, Tx: s.container.Tx, Clock: s.clk, Logger: s.container.Logger,
+		AllowDevSessions: true,
+	})
+	name, job := "玩家"+code, int16(100)
+	res, err := m.CreateDevSession(t.Context(), principal.Principal{}, identity.CreateDevSessionInput{
+		Code: code, Name: &name, JobClassID: &job, Level: &level,
+	})
+	require.NoError(t, err)
+	return partyActor{token: res.Token, characterID: res.Character.ID}
+}
+
+// quickLoginMember 透過 HTTP 註冊或登入，涵蓋已存在的角色與帳號設定。
+func (s identityServer) quickLoginMember(t *testing.T, code string, level int) partyActor {
 	t.Helper()
 	r, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
 		fmt.Sprintf(`{"code":%q,"pin":"1234","name":"玩家%s","job_class_id":100,"level":%d}`, code, code, level))
@@ -35,7 +54,35 @@ func (s identityServer) member(t *testing.T, code string, level int) partyActor 
 		} `json:"character"`
 	}
 	r.decode(t, &body)
+	require.NotEmpty(t, cookies)
+	require.NotEqual(t, uuid.Nil, body.Character.ID)
 	return partyActor{token: cookies[0].Value, characterID: body.Character.ID}
+}
+
+func TestMemberFixture_IndependentMembersWithoutQuickLogin(t *testing.T) {
+	s := newIdentityServer(t)
+	first := s.member(t, "FXFIRST", 67)
+	second := s.member(t, "FXSECOND", 89)
+	profile := func(actor partyActor, code string, level int16) uuid.UUID {
+		t.Helper()
+		p, err := s.container.Identity.Resolve(t.Context(), actor.token)
+		require.NoError(t, err)
+		me, err := s.container.Identity.GetMe(t.Context(), p)
+		require.NoError(t, err)
+		require.True(t, p.IsMember())
+		require.False(t, me.IsAdmin)
+		require.False(t, me.HasPIN, "一般測試會員不需要計算 PIN 雜湊")
+		require.False(t, me.HasDiscord)
+		require.NotNil(t, me.Character)
+		require.Equal(t, actor.characterID, me.Character.ID)
+		require.Equal(t, &code, me.Character.Code)
+		require.Equal(t, "玩家"+code, me.Character.Name)
+		require.Equal(t, int16(100), me.Character.JobClassID)
+		require.Equal(t, level, me.Character.Level)
+		return me.AccountID
+	}
+	require.NotEqual(t, first.characterID, second.characterID)
+	require.NotEqual(t, profile(first, "FXFIRST", 67), profile(second, "FXSECOND", 89))
 }
 
 func (s identityServer) guestActor(t *testing.T) partyActor {
@@ -218,7 +265,7 @@ func TestPartyAPI_CreateValidationAndOwnership(t *testing.T) {
 		"沒有席位":     {[]string{`"slots":[]`}, "slots"},
 		"席位超過上限":   {[]string{`"slots":[{},{},{},{},{},{},{}]`}, "slots"},
 		"標題空白":     {[]string{`"title":"  "`}, "title"},
-		"公會隊伍尚未開放": {[]string{`"scope":"GUILD"`}, "scope"},
+		"公會隊伍缺少公會": {[]string{`"scope":"GUILD"`}, "guild_id"},
 		"職業不存在":    {[]string{`"slots":[{"job_class_ids":[9999]}]`}, "slots[0].job_class_ids"},
 		"目標類型不符":   {[]string{`"type":"GROUP"`}, "target"},
 	} {

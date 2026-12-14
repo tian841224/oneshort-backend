@@ -105,6 +105,7 @@ Go 套件的第一個檔案寫在 `// Package xxx ...` doc comment 裡；同套�
 - 表格測試：`cases := map[string]…` 或 `[]struct{…}`，並用 `t.Run` 執行。
 - 並發：用 `testkit.RunConcurrently(n, fn)`，斷言成功的數量與資料庫最終狀態。
 - 時間：用 `testkit.NewClock()` 推進時間，不用 `time.Sleep` 等業務時間。
+- 公會與隊伍測試只需要一般會員時，用 `identityServer.member` 透過 `identity.CreateDevSession` 在獨立測試資料庫建立免 PIN 的會員。測試伺服器的路由與環境設定維持原樣。需要 PIN、快速登入或示範帳號時，用 `quickLoginMember` 走真正的 HTTP 路由。
 
 ## 9. Git 與 PR
 

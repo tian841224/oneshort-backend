@@ -97,16 +97,17 @@ func (q *Queries) GetParty(ctx context.Context, id uuid.UUID) (GetPartyRow, erro
 
 const getPartyAccess = `-- name: GetPartyAccess :one
 WITH owned AS (
-    SELECT c.id FROM identity.character_profiles_v AS c WHERE c.account_id = $2
+    SELECT c.id FROM identity.character_profiles_v AS c WHERE c.account_id = $1
 ), members AS (
     SELECT m.role, m.left_at, m.leave_reason, m.quick_password_verified, m.chat_after_id
-    FROM party.party_members AS m JOIN owned ON owned.id = m.character_id
-    WHERE m.party_id = $1 AND (m.left_at IS NULL OR m.leave_reason = 'PARTY_CLOSED')
+    FROM party.member_periods_v AS m JOIN owned ON owned.id = m.character_id
+    WHERE m.party_id = $2 AND (m.left_at IS NULL OR m.leave_reason = 'PARTY_CLOSED')
 ), visits AS (
     SELECT v.password_verified FROM party.party_visitors AS v JOIN owned ON owned.id = v.character_id
-    WHERE v.party_id = $1
+    WHERE v.party_id = $2
 )
-SELECT p.kind, p.scope, p.timing, p.status, p.requires_password,
+SELECT p.kind, p.scope, p.guild_id, p.timing, p.status, p.requires_password,
+       COALESCE(gm.role, '')::text AS guild_role,
        EXISTS (SELECT 1 FROM members WHERE left_at IS NULL) AS is_member,
        COALESCE((SELECT min(chat_after_id) FROM members WHERE left_at IS NULL), 0)::bigint AS chat_after_id,
        EXISTS (SELECT 1 FROM members WHERE left_at IS NULL AND role = 'LEADER') AS is_leader,
@@ -116,20 +117,24 @@ SELECT p.kind, p.scope, p.timing, p.status, p.requires_password,
        EXISTS (SELECT 1 FROM visits) AS visited,
        (EXISTS (SELECT 1 FROM visits WHERE password_verified)
           OR EXISTS (SELECT 1 FROM members WHERE left_at IS NULL AND quick_password_verified))::boolean AS quick_verified
-FROM party.parties AS p WHERE p.id = $1
+FROM party.parties AS p
+LEFT JOIN guild.active_members_v AS gm ON gm.guild_id = p.guild_id AND gm.account_id = $1
+WHERE p.id = $2
 `
 
 type GetPartyAccessParams struct {
-	PartyID   uuid.UUID
 	AccountID uuid.UUID
+	PartyID   uuid.UUID
 }
 
 type GetPartyAccessRow struct {
 	Kind             string
 	Scope            string
+	GuildID          *uuid.UUID
 	Timing           string
 	Status           string
 	RequiresPassword bool
+	GuildRole        string
 	IsMember         bool
 	ChatAfterID      int64
 	IsLeader         bool
@@ -141,14 +146,16 @@ type GetPartyAccessRow struct {
 
 // 以單一快照讀取同帳號所有角色。限時檢視授權不影響進房、入隊或訂閱。
 func (q *Queries) GetPartyAccess(ctx context.Context, arg GetPartyAccessParams) (GetPartyAccessRow, error) {
-	row := q.db.QueryRow(ctx, getPartyAccess, arg.PartyID, arg.AccountID)
+	row := q.db.QueryRow(ctx, getPartyAccess, arg.AccountID, arg.PartyID)
 	var i GetPartyAccessRow
 	err := row.Scan(
 		&i.Kind,
 		&i.Scope,
+		&i.GuildID,
 		&i.Timing,
 		&i.Status,
 		&i.RequiresPassword,
+		&i.GuildRole,
 		&i.IsMember,
 		&i.ChatAfterID,
 		&i.IsLeader,
@@ -180,88 +187,162 @@ func (q *Queries) HasActivePasswordGrant(ctx context.Context, arg HasActivePassw
 	return exists, err
 }
 
-const listMyParties = `-- name: ListMyParties :many
+const listGuildPartySlots = `-- name: ListGuildPartySlots :many
+SELECT p.id AS party_id, p.note AS party_note, s.id, s.slot_order, s.job_class_ids, s.min_level,
+       s.max_level, s.is_required, s.note, (m.id IS NOT NULL)::boolean AS occupied
+FROM party.parties AS p
+JOIN party.party_slots AS s ON s.party_id = p.id
+LEFT JOIN party.member_periods_v AS m ON m.party_id = p.id AND m.slot_id = s.id
+    AND CASE WHEN p.status = 'CLOSED' THEN m.leave_reason = 'PARTY_CLOSED' ELSE m.left_at IS NULL END
+WHERE p.guild_id = $1::uuid AND p.id = ANY($2::uuid[])
+ORDER BY p.id, s.slot_order
+`
+
+type ListGuildPartySlotsParams struct {
+	GuildID  uuid.UUID
+	PartyIds []uuid.UUID
+}
+
+type ListGuildPartySlotsRow struct {
+	PartyID     uuid.UUID
+	PartyNote   string
+	ID          uuid.UUID
+	SlotOrder   int16
+	JobClassIds []int16
+	MinLevel    *int16
+	MaxLevel    *int16
+	IsRequired  bool
+	Note        string
+	Occupied    bool
+}
+
+// 批次讀取同一頁公會隊伍的備註與席位，不傳回佔用者資料。
+func (q *Queries) ListGuildPartySlots(ctx context.Context, arg ListGuildPartySlotsParams) ([]ListGuildPartySlotsRow, error) {
+	rows, err := q.db.Query(ctx, listGuildPartySlots, arg.GuildID, arg.PartyIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListGuildPartySlotsRow{}
+	for rows.Next() {
+		var i ListGuildPartySlotsRow
+		if err := rows.Scan(
+			&i.PartyID,
+			&i.PartyNote,
+			&i.ID,
+			&i.SlotOrder,
+			&i.JobClassIds,
+			&i.MinLevel,
+			&i.MaxLevel,
+			&i.IsRequired,
+			&i.Note,
+			&i.Occupied,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMemberParties = `-- name: ListMemberParties :many
+WITH candidates AS (
+    SELECT owned.id, owned.kind, owned.scope, owned.guild_id, owned.timing, owned.scheduled_at, owned.type, owned.target_raid_id, owned.target_map_id, owned.target_custom_name, owned.title, owned.note, owned.channel, owned.requires_password, owned.password_ciphertext, owned.requires_approval, owned.allow_unlinked, owned.show_channel_on_card, owned.status, owned.hidden_reason, owned.idle_stage, owned.last_activity_at, owned.active_until, owned.close_reason, owned.closed_at, owned.revision, owned.created_at, owned.updated_at, mine.leave_reason, mine.can_read_guild
+    FROM (
+        SELECT DISTINCT mm.party_id, mm.leave_reason, mc.account_kind = 'MEMBER' AS can_read_guild
+        FROM party.member_periods_v AS mm
+        JOIN identity.character_profiles_v AS mc ON mc.id = mm.character_id
+        WHERE $13::uuid IS NULL AND mc.account_id = $1
+          AND (mm.leave_reason IS NULL OR mm.leave_reason = 'PARTY_CLOSED')
+    ) AS mine
+    JOIN party.parties AS owned ON owned.id = mine.party_id
+    WHERE (owned.status <> 'CLOSED' AND mine.leave_reason IS NULL)
+       OR (owned.status = 'CLOSED' AND mine.leave_reason = 'PARTY_CLOSED' AND owned.closed_at > $14)
+    UNION ALL
+    SELECT gp.id, gp.kind, gp.scope, gp.guild_id, gp.timing, gp.scheduled_at, gp.type, gp.target_raid_id, gp.target_map_id, gp.target_custom_name, gp.title, gp.note, gp.channel, gp.requires_password, gp.password_ciphertext, gp.requires_approval, gp.allow_unlinked, gp.show_channel_on_card, gp.status, gp.hidden_reason, gp.idle_stage, gp.last_activity_at, gp.active_until, gp.close_reason, gp.closed_at, gp.revision, gp.created_at, gp.updated_at, CASE WHEN gp.status = 'CLOSED' THEN 'PARTY_CLOSED' END, true
+    FROM party.parties AS gp
+    WHERE gp.guild_id = $13::uuid AND gp.scope = 'GUILD'
+      AND (gp.status IN ('RECRUITING', 'ACTIVE') OR (gp.status = 'CLOSED' AND $2::text = 'CLOSED'))
+)
 SELECT
-    p.id, p.kind, p.scope, p.timing, p.scheduled_at, p.type,
+    p.id, p.kind, p.scope, p.guild_id, p.timing, p.scheduled_at, p.type,
     COALESCE(rt.name, mp.name, p.target_custom_name)::text AS target_name,
     p.title, p.channel, p.requires_password, p.requires_approval, p.allow_unlinked, p.show_channel_on_card,
     p.status, p.active_until, p.revision, p.created_at,
     (SELECT count(*) FROM party.party_slots AS s WHERE s.party_id = p.id)::integer AS slot_count,
-    (SELECT count(*) FROM party.party_members AS m
+    (SELECT count(*) FROM party.member_periods_v AS m
      WHERE m.party_id = p.id
-       AND m.leave_reason IS NOT DISTINCT FROM mine.leave_reason
+       AND m.leave_reason IS NOT DISTINCT FROM p.leave_reason
     )::integer AS member_count,
     lc.id AS leader_id, lc.name AS leader_name, lc.job_class_id AS leader_job_class_id, lc.level AS leader_level
-FROM (
-    SELECT DISTINCT mm.party_id, mm.leave_reason
-    FROM party.party_members AS mm
-    JOIN identity.character_profiles_v AS mc ON mc.id = mm.character_id
-    WHERE mc.account_id = $1 AND (mm.leave_reason IS NULL OR mm.leave_reason = 'PARTY_CLOSED')
-) AS mine
-JOIN party.parties AS p ON p.id = mine.party_id
+FROM candidates AS p
+LEFT JOIN guild.active_members_v AS gm ON gm.guild_id = p.guild_id AND gm.account_id = $1
 LEFT JOIN catalog.raid_targets_v AS rt ON rt.id = p.target_raid_id
 LEFT JOIN catalog.maps_v AS mp ON mp.id = p.target_map_id
-LEFT JOIN party.party_members AS leader ON leader.party_id = p.id AND leader.role = 'LEADER'
-    AND leader.leave_reason IS NOT DISTINCT FROM mine.leave_reason
+LEFT JOIN party.member_periods_v AS leader ON leader.party_id = p.id AND leader.role = 'LEADER'
+    AND leader.leave_reason IS NOT DISTINCT FROM p.leave_reason
 LEFT JOIN identity.character_profiles_v AS lc ON lc.id = leader.character_id
-WHERE (
-        (p.status <> 'CLOSED' AND mine.leave_reason IS NULL)
-        OR (p.status = 'CLOSED' AND mine.leave_reason = 'PARTY_CLOSED' AND p.closed_at > $2)
-    )
-  AND ($3::text IS NULL OR p.status = $3::text)
-  AND ($4::text IS NULL OR p.kind = $4::text)
-  AND ($5::text IS NULL OR p.type = $5::text)
-  AND ($6::text IS NULL OR COALESCE(rt.name, mp.name, p.target_custom_name) = $6::text)
+    AND (p.scope = 'PUBLIC' OR (lc.account_kind = 'MEMBER' AND lc.deleted_at IS NULL))
+WHERE (p.scope = 'PUBLIC' OR (p.can_read_guild AND gm.account_id IS NOT NULL))
+  AND ($2::text IS NULL OR p.status = $2::text)
+  AND ($3::text IS NULL OR p.kind = $3::text)
+  AND ($4::text IS NULL OR p.type = $4::text)
+  AND ($5::text IS NULL OR COALESCE(rt.name, mp.name, p.target_custom_name) = $5::text)
   AND (
-        NOT $7::boolean
+        NOT $6::boolean
         OR (
             p.status <> 'CLOSED'
-            AND (p.timing = 'IMMEDIATE' OR (p.scheduled_at <= $8 AND $8 <= p.active_until))
+            AND (p.timing = 'IMMEDIATE' OR $7::timestamptz BETWEEN p.scheduled_at AND p.active_until)
         )
     )
   AND (
-        ($9::smallint IS NULL AND $10::smallint IS NULL)
+        ($8::smallint IS NULL AND $9::smallint IS NULL)
         OR EXISTS (
             SELECT 1
             FROM party.party_slots AS fs
             WHERE fs.party_id = p.id
               AND NOT EXISTS (
-                  SELECT 1 FROM party.party_members AS fm
+                  SELECT 1 FROM party.member_periods_v AS fm
                   WHERE fm.party_id = fs.party_id AND fm.slot_id = fs.id
-                    AND fm.leave_reason IS NOT DISTINCT FROM mine.leave_reason
+                    AND fm.leave_reason IS NOT DISTINCT FROM p.leave_reason
               )
-              AND ($9::smallint IS NULL OR cardinality(fs.job_class_ids) = 0 OR $9::smallint = ANY (fs.job_class_ids))
-              AND ($10::smallint IS NULL OR (
-                    (fs.min_level IS NULL OR fs.min_level <= $10::smallint)
-                    AND (fs.max_level IS NULL OR $10::smallint <= fs.max_level)
+              AND ($8::smallint IS NULL OR cardinality(fs.job_class_ids) = 0 OR $8::smallint = ANY (fs.job_class_ids))
+              AND ($9::smallint IS NULL OR (
+                    (fs.min_level IS NULL OR fs.min_level <= $9::smallint)
+                    AND (fs.max_level IS NULL OR $9::smallint <= fs.max_level)
               ))
         )
     )
-  AND ($11::timestamptz IS NULL OR (p.created_at, p.id) < ($11::timestamptz, $12::uuid))
+  AND ($10::timestamptz IS NULL OR (p.created_at, p.id) < ($10::timestamptz, $11::uuid))
 ORDER BY p.created_at DESC, p.id DESC
-LIMIT $13::integer
+LIMIT $12::integer
 `
 
-type ListMyPartiesParams struct {
+type ListMemberPartiesParams struct {
 	AccountID      uuid.UUID
-	ClosedSince    *time.Time
 	Status         *string
 	Kind           *string
 	Type           *string
 	TargetName     *string
 	NowOnly        bool
-	Now            *time.Time
+	Now            time.Time
 	JobClassID     *int16
 	Level          *int16
 	AfterCreatedAt *time.Time
 	AfterID        *uuid.UUID
 	PageLimit      int32
+	GuildID        *uuid.UUID
+	ClosedSince    *time.Time
 }
 
-type ListMyPartiesRow struct {
+type ListMemberPartiesRow struct {
 	ID                uuid.UUID
 	Kind              string
 	Scope             string
+	GuildID           *uuid.UUID
 	Timing            string
 	ScheduledAt       *time.Time
 	Type              string
@@ -284,12 +365,11 @@ type ListMyPartiesRow struct {
 	LeaderLevel       *int16
 }
 
-// 同帳號多個角色只列一隊。人數、隊長和空位都以 leave_reason 比對名單，
+// 個人列表依帳號合併角色，公會列表依公會與狀態選隊。人數、隊長和空位都以 leave_reason 比對名單，
 // NULL 代表仍在隊，PARTY_CLOSED 代表關閉時仍在隊。
-func (q *Queries) ListMyParties(ctx context.Context, arg ListMyPartiesParams) ([]ListMyPartiesRow, error) {
-	rows, err := q.db.Query(ctx, listMyParties,
+func (q *Queries) ListMemberParties(ctx context.Context, arg ListMemberPartiesParams) ([]ListMemberPartiesRow, error) {
+	rows, err := q.db.Query(ctx, listMemberParties,
 		arg.AccountID,
-		arg.ClosedSince,
 		arg.Status,
 		arg.Kind,
 		arg.Type,
@@ -301,18 +381,21 @@ func (q *Queries) ListMyParties(ctx context.Context, arg ListMyPartiesParams) ([
 		arg.AfterCreatedAt,
 		arg.AfterID,
 		arg.PageLimit,
+		arg.GuildID,
+		arg.ClosedSince,
 	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListMyPartiesRow{}
+	items := []ListMemberPartiesRow{}
 	for rows.Next() {
-		var i ListMyPartiesRow
+		var i ListMemberPartiesRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Kind,
 			&i.Scope,
+			&i.GuildID,
 			&i.Timing,
 			&i.ScheduledAt,
 			&i.Type,
@@ -351,7 +434,7 @@ SELECT
     c.code AS character_code, c.name AS character_name, c.job_class_id AS character_job_class_id, c.level AS character_level
 FROM party.party_slots AS s
 JOIN party.parties AS p ON p.id = s.party_id
-LEFT JOIN party.party_members AS m ON m.party_id = s.party_id AND m.slot_id = s.id
+LEFT JOIN party.member_periods_v AS m ON m.party_id = s.party_id AND m.slot_id = s.id
     AND CASE WHEN p.status = 'CLOSED' THEN m.leave_reason = 'PARTY_CLOSED' ELSE m.left_at IS NULL END
 LEFT JOIN identity.character_profiles_v AS c ON c.id = m.character_id
 WHERE s.party_id = $1
@@ -377,7 +460,7 @@ type ListPartySlotsRow struct {
 	CharacterLevel      *int16
 }
 
-// 關團後依席位顯示關閉時的名單，包含手動佔位。先前離隊的紀錄可能仍指向同一格。
+// 詳情與列表依同一份參與期間還原關團名單，包含手動佔位。
 func (q *Queries) ListPartySlots(ctx context.Context, partyID uuid.UUID) ([]ListPartySlotsRow, error) {
 	rows, err := q.db.Query(ctx, listPartySlots, partyID)
 	if err != nil {
@@ -417,7 +500,7 @@ func (q *Queries) ListPartySlots(ctx context.Context, partyID uuid.UUID) ([]List
 
 const listPublicParties = `-- name: ListPublicParties :many
 SELECT
-    p.id, p.kind, p.scope, p.timing, p.scheduled_at, p.type,
+    p.id, p.kind, p.scope, p.guild_id, p.timing, p.scheduled_at, p.type,
     COALESCE(rt.name, mp.name, p.target_custom_name)::text AS target_name,
     p.title, p.channel, p.requires_password, p.requires_approval, p.allow_unlinked, p.show_channel_on_card,
     p.status, p.active_until, p.revision, p.created_at,
@@ -484,6 +567,7 @@ type ListPublicPartiesRow struct {
 	ID                uuid.UUID
 	Kind              string
 	Scope             string
+	GuildID           *uuid.UUID
 	Timing            string
 	ScheduledAt       *time.Time
 	Type              string
@@ -507,7 +591,7 @@ type ListPublicPartiesRow struct {
 }
 
 // 公開列表：公開、招募中或已滿員的隊伍，條件固定，才能使用 parties_public_list_idx；
-// 與 ListMyParties 分成兩個查詢，避免 generic plan 因 OR 條件而無法使用部分索引。
+// 與個人、公會列表分開查詢，避免 generic plan 因 OR 條件而無法使用部分索引。
 // 其餘條件都是可選篩選；職業與等級篩選要求「至少有一格空位符合」。排序與游標：(created_at, id) 降序。
 func (q *Queries) ListPublicParties(ctx context.Context, arg ListPublicPartiesParams) ([]ListPublicPartiesRow, error) {
 	rows, err := q.db.Query(ctx, listPublicParties,
@@ -534,6 +618,7 @@ func (q *Queries) ListPublicParties(ctx context.Context, arg ListPublicPartiesPa
 			&i.ID,
 			&i.Kind,
 			&i.Scope,
+			&i.GuildID,
 			&i.Timing,
 			&i.ScheduledAt,
 			&i.Type,

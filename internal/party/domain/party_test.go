@@ -156,7 +156,7 @@ func TestNew_Validation(t *testing.T) {
 		mutate func(*domain.NewInput)
 		fields []string
 	}{
-		{"公會隊伍尚未開放", func(in *domain.NewInput) { in.Scope = domain.ScopeGuild }, []string{"scope"}},
+		{"公會隊伍缺少所屬公會", func(in *domain.NewInput) { in.Scope = domain.ScopeGuild }, []string{"guild_id"}},
 		{"標題為空白", func(in *domain.NewInput) { in.Title = "   " }, []string{"title"}},
 		{"標題 65 字", func(in *domain.NewInput) { in.Title = long(65) }, []string{"title"}},
 		{"備註 501 字", func(in *domain.NewInput) { in.Note = long(501) }, []string{"note"}},

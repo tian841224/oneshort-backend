@@ -21,15 +21,12 @@ func (m *Module) EnterQuickParty(ctx context.Context, p principal.Principal, in 
 	if !p.HasSession() {
 		return apperr.ErrSessionRequired
 	}
-	pre, err := sqlcgen.New(m.pool).GetPartyForApply(ctx, in.PartyID)
-	if db.IsNoRows(err) {
-		return ErrNotFound
-	}
+	pre, err := partyAccess(ctx, sqlcgen.New(m.pool), in.PartyID, p)
 	if err != nil {
-		return fmt.Errorf("party.EnterQuickParty: 讀取隊伍失敗: %w", err)
+		return err
 	}
 	policy := policyOf(pre.Kind, pre.Scope, pre.Timing)
-	if !policy.Supported() || !joinable(pre.Status) {
+	if !joinable(pre.Status) {
 		return ErrNotFound
 	}
 	if !policy.VisitorsAllowed() {
@@ -47,7 +44,7 @@ func (m *Module) EnterQuickParty(ctx context.Context, p principal.Principal, in 
 			return err
 		}
 		q := sqlcgen.New(tx)
-		party, err := lockPartySet(ctx, q, []uuid.UUID{in.PartyID}, in.PartyID)
+		party, err := m.lockPartySet(ctx, tx, []uuid.UUID{in.PartyID}, in.PartyID, fresh.AccountID)
 		if err != nil {
 			return err
 		}

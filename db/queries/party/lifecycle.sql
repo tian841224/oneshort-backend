@@ -4,7 +4,7 @@
 -- 只挑出到達計時門檻的隊伍。已提醒的隊伍也要能在有新聊天時提早恢復。
 SELECT p.id, p.status, p.last_activity_at
 FROM party.parties AS p
-WHERE p.scope = 'PUBLIC' AND p.status IN ('RECRUITING', 'ACTIVE', 'HIDDEN')
+WHERE p.status IN ('RECRUITING', 'ACTIVE', 'HIDDEN')
   AND (p.hidden_reason IS NULL OR p.hidden_reason = 'IDLE')
   AND (p.status, p.last_activity_at, p.id) >
       (sqlc.arg(after_status)::text, sqlc.arg(after_at)::timestamptz, sqlc.arg(after_id)::uuid)
@@ -22,9 +22,9 @@ ORDER BY p.status, p.last_activity_at, p.id
 LIMIT sqlc.arg(batch_size);
 
 -- name: LockLifecycleParty :one
-SELECT id, kind, scope, timing, status, hidden_reason, idle_stage, last_activity_at, scheduled_at, updated_at
+SELECT id, kind, scope, guild_id, timing, status, hidden_reason, idle_stage, last_activity_at, scheduled_at, updated_at
 FROM party.parties
-WHERE id = sqlc.arg(id) AND scope = 'PUBLIC'
+WHERE id = sqlc.arg(id)
     AND status IN ('RECRUITING', 'ACTIVE', 'HIDDEN')
     AND (hidden_reason IS NULL OR hidden_reason = 'IDLE')
 FOR UPDATE SKIP LOCKED;
@@ -36,7 +36,7 @@ ORDER BY created_at DESC, message_id DESC
 LIMIT 1;
 
 -- name: RecordPartyChatActivity :exec
--- 補記公開隊伍的活動不改版本或更新時間。
+-- 補記隊伍的活動不改版本或更新時間。
 UPDATE party.parties SET last_activity_at = sqlc.arg(last_activity_at) WHERE id = sqlc.arg(id);
 
 -- name: WarnIdleParty :one

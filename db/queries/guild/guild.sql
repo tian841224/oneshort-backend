@@ -31,7 +31,7 @@ FOR SHARE;
 
 -- name: CountGuildMembers :one
 SELECT count(*)::integer
-FROM guild.guild_members
+FROM guild.active_members_v
 WHERE guild_id = sqlc.arg(guild_id);
 
 -- name: UpdateGuild :exec

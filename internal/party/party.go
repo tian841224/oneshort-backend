@@ -26,6 +26,10 @@ type partyMessaging interface {
 	DeletePartyChat(context.Context, db.Tx, uuid.UUID) error
 }
 
+type partyGuild interface {
+	LockMemberRole(context.Context, db.Tx, uuid.UUID, ...uuid.UUID) (map[uuid.UUID]string, error)
+}
+
 type partyIdentity interface {
 	LockSession(context.Context, db.Tx, principal.Principal) (principal.Principal, error)
 	LockSessionWithAccounts(context.Context, db.Tx, principal.Principal, []uuid.UUID) (principal.Principal, error)
@@ -61,11 +65,20 @@ type Module struct {
 	logger       *slog.Logger
 	outbox       *outbox.Writer
 	identity     partyIdentity
+	guild        partyGuild
 	messaging    partyMessaging
 	catalog      *catalog.Module
 	limiter      *ratelimit.Limiter
 	passwordKeys *crypto.Keyring
 	proxyHops    int
+}
+
+// Wire 在組裝時接上公會模組，由公會鎖定最新會員資格。
+func (m *Module) Wire(guild partyGuild) {
+	if guild == nil {
+		panic("party: Guild 不可為 nil")
+	}
+	m.guild = guild
 }
 
 // New 建立 party.Module；必要依賴缺少時 panic（組裝錯誤，啟動就該失敗）。
