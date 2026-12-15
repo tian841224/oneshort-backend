@@ -14,6 +14,13 @@ covers:
   - internal/app/bug_reports_integration_test.go
   - internal/app/bug_report_pages_integration_test.go
   - internal/app/bug_reports_security_integration_test.go
+  - db/migrations/20261215133656_admin_lists_and_ban_reason.sql
+  - db/migrations/admin_lists_integration_test.go
+  - internal/app/admin_access_integration_test.go
+  - internal/app/admin_bans_integration_test.go
+  - internal/app/admin_session_integration_test.go
+  - internal/app/admin_parties_integration_test.go
+  - internal/app/admin_guilds_integration_test.go
 ---
 
 # 06 — 其他模組：catalog、guide、moderation、stats
@@ -72,9 +79,9 @@ catalog 對其他模組的公開介面由 `internal/catalog` 的 `*catalog.Modul
 | 問題回報 | `bug_reports(id, title, description, contact, status, developer_reply, reporter_account_id, created_at, updated_at)` | 公開提交與最新 50 筆分頁。管理員可查完整歷史與聯絡資料、改狀態和回覆（C122–C126） |
 | Telegram 去重 | `telegram_updates(update_id, received_at)` | 取代 Redis 去重；保留 7 天 |
 
-- **封禁**：資料在 identity（`identity.bans`），moderation 透過 `identity.Bans` 介面操作；封禁生效時撤銷該帳號所有 session。解除封禁不刪資料，記錄解除時間與解除者（`lifted_at`、`lifted_by`）。
-- **強制關團／解散公會**：呼叫 `party.ForceClose`、`guild.ForceDisband`（傳入管理員帳號 ID），不自己寫別人的表。
-- **管理員判斷**　路由只做初步檢查。公告、跑馬燈與回報的管理查詢在同一個唯讀快照內透過 `identity.GetCurrentPrincipal` 重驗 session、帳號及管理資格。寫入在交易內先用 `identity.LockSession` 鎖帳號並重驗。公告與跑馬燈接著取得對應集合的交易鎖（[ADR-DRAFT-26](../adr/ADR-DRAFT-26-moderation-content.md)）。更新回報只用 `FOR UPDATE` 鎖住該筆回報，依最新資料保留未指定欄位。重放已完成的請求也須重查目前資格，拒絕時不回傳舊回應。
+- **封禁**　moderation 透過 `identity.Bans` 操作 `identity.bans`。新增封禁由 `identity.Ban` 在帳號上鎖前取得 Discord 身分鎖，再一次鎖定操作者和可能的目標帳號，重驗 session、管理資格及綁定。見 [ADR-DRAFT-29](../adr/ADR-DRAFT-29-discord-ban-lock.md)。
+- **全站隊伍與公會管理**　透過各模組的 `ListForAdmin` 取得清單。已重驗的管理員可在同一交易透過 `party.ForceClose`、`guild.ForceDisband` 直接執行操作，沿用原有關團或解散流程。
+- **管理員判斷**　路由只做初步檢查。所有管理查詢在同一個唯讀快照內透過 `identity.GetCurrentPrincipal` 重驗 session、帳號及管理資格。除新增封禁外，管理寫入都在交易內先用 `identity.LockSession` 鎖帳號並重驗。公告與跑馬燈接著取得對應集合的交易鎖（[ADR-DRAFT-26](../adr/ADR-DRAFT-26-moderation-content.md)）。更新回報只用 `FOR UPDATE` 鎖住該筆回報，依最新資料保留未指定欄位。重放已完成的請求也須重查目前資格，拒絕時不回傳舊回應。
 - **管理儀表板統計**：`total_users` = `identity.CountMembers`（不含訪客）；`active_parties` = `party.CountActiveParties`（RECRUITING＋ACTIVE）。
 - **端點擁有權**：`/admin/stats`、`/admin/bans`、`/admin/parties`、`/admin/guilds`、`/admin/announcements*`、`/admin/notice`、`/bug-reports`、`/admin/bug-reports`、`/admin/bug-reports/*` 由 moderation 實作（tag `moderation`），內部呼叫 identity／party／guild 的公開介面。`/admin/guides*` 屬於 guide。
 - **帳號合併與清除**：
@@ -89,6 +96,7 @@ moderation 對其他模組的公開介面如下。
 | `PrepareDemoAnnouncement(clk)` | CLI 組裝根 | 建立 `*moderation.DemoAnnouncement` 並注入 `identity.Seeder` |
 | `SeedDemoAnnouncement(ctx, tx, adminID)` | identity（`DemoAnnouncementSeeder`） | 使用呼叫端已核對的示範管理員，在同一交易首次建立歡迎公告、記錄完成並通知重讀，回傳本次新增筆數 |
 | `BugReportRoutes()` | 組裝根的整合測試 | 回傳回報的兩條公開與三條管理路由。前端接入時才加入 `APIRoutes()`（C127） |
+| `AdminRoutes()` | 組裝根的整合測試 | 回傳封禁、隊伍及公會共七條管理路由。前端接入時才加入 `APIRoutes()`（C127） |
 
 ### 3.1 Telegram 機器人
 
@@ -149,18 +157,20 @@ moderation 對其他模組的公開介面如下。
 - 帳號標記為管理員才能使用所有管理功能；非管理員一律拒絕。
 - 管理功能：
   - 封禁清單（§2）
-  - 列出所有隊伍（不分狀態，含隱藏）、強制關閉問題隊伍
-  - 列出所有公會與成員數、強制解散公會（停用公會、移除成員、關閉該公會隊伍；公會不存在或已停用時視為成功、不做任何事）
+  - 隊伍清單顯示 ID、標題、種類、目標、範圍、公會 ID、狀態、建立與關閉時間及原因。包含隱藏、已關閉和公會隊，可依狀態及公會篩選。管理員可跨公會強制關團，原因為 `ADMIN`。每個在隊帳號都收到一則不署名通知。已關閉或查無回 404（C132、C133）。
+  - 公會清單顯示 ID、名稱、啟用狀態、現有成員數、建立與解散時間。含已解散者，可依名稱片段及啟用狀態篩選（C132）。強制解散會停用公會、移除成員、取消待審入會申請、清除每週配對確認、關閉未結束的公會隊伍，通知並撤銷訂閱。公會不存在或已停用時回 204，不重複處理。
+  - 以上清單僅供管理員查閱，依建立時間及 ID 由大到小分頁。隊伍與公會摘要不含密碼、頻道或成員個資。
   - 儀表板統計：總帳號數、進行中隊伍數（只算 `RECRUITING`／`ACTIVE`）
   - 系統公告、跑馬燈（§3）
   - 問題回報（§4）
 
 ### 2. 封禁
 
-- 以 Discord 帳號為對象，可設定到期時間；未設定為永久。
+- 使用完整 Discord ID，可預先封禁未綁定的身分。已綁定時，撤銷該帳號的全部 session。提交後清快取並廣播撤銷以關閉連線，保留公會、隊伍與申請。禁止封禁本人或其他管理員，違反回 403（C128、C129）。
+- 理由選填，省略、`null` 或全空白都記為 `NULL`，其餘以純文字原樣儲存，最多 500 字。到期時間省略或 `null` 為永久，指定時以微秒精度比較，必須仍晚於建立時間（C130）。
 - 到期即失效（登入與合併時即時判斷）。
 - 對已到期的封禁可以再次封禁（視為新的一輪：新的時間、理由、管理員）；仍有效或永久的封禁不能被覆寫，回「衝突」。
-- 解除舊一輪封禁不會影響新一輪封禁。
+- 保留每輪歷史，可依 Discord ID 精確比對與狀態篩選，顯示建立與解除者的帳號 ID、理由及各時間。已解除優先歸為 `LIFTED`，其餘依期限分為 `ACTIVE` 或 `EXPIRED`。只解除指定的有效紀錄並留下解除者與時間。查無回 404，已到期或已解除回 204 且不更動歷史。重新封禁不受舊紀錄的解除請求影響（C131）。
 - 封禁時若該 Discord 帳號剛好正在合併，要以合併後的帳號為準，不能封到已被合併清空的舊帳號。
 
 ### 3. 系統公告與跑馬燈
@@ -223,7 +233,9 @@ moderation 對其他模組的公開介面如下。
 |---|
 | 請求格式錯誤 |
 | 非管理員 |
-| 目標資料不存在 |
+| 目標資料不存在（強制解散公會例外，視為成功） |
+| 封禁對象是自己或其他管理員 |
+| Discord ID 格式錯誤、理由過長或期限已到 |
 | 重複封禁（仍有效的封禁） |
 
 ## 附錄：在線人數與每日統計業務規則

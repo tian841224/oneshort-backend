@@ -1,4 +1,4 @@
-// 用途：identity 純規則的單元測試（不需要資料庫）：角色顯示資料的檢查與正規化、建立訪客的資格。
+// 用途：驗證角色資料、輸入正規化、建立訪客與封禁資格等不依賴資料庫的規則。
 
 package identity
 
@@ -85,6 +85,32 @@ func TestCanCreateGuest(t *testing.T) {
 				return
 			}
 			testkit.RequireCode(t, err, ErrAlreadyAuthenticated.Code)
+		})
+	}
+}
+
+func TestCanBan(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		actor         principal.Principal
+		targetIsAdmin bool
+		wantCode      string
+	}{
+		{"匿名", principal.Principal{}, false, apperr.ErrAdminRequired.Code},
+		{"訪客", principal.Principal{Kind: principal.KindGuest}, false, apperr.ErrAdminRequired.Code},
+		{"訪客不能只靠管理標記授權", principal.Principal{Kind: principal.KindGuest, IsAdmin: true}, false, apperr.ErrAdminRequired.Code},
+		{"一般會員", principal.Principal{Kind: principal.KindMember}, false, apperr.ErrAdminRequired.Code},
+		{"一般會員無法辨認目標職權", principal.Principal{Kind: principal.KindMember}, true, apperr.ErrAdminRequired.Code},
+		{"管理員", principal.Principal{Kind: principal.KindMember, IsAdmin: true}, false, ""},
+		{"受保護的管理員", principal.Principal{Kind: principal.KindMember, IsAdmin: true}, true, ErrBanAdminProtected.Code},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := canBan(tc.actor, tc.targetIsAdmin)
+			if tc.wantCode == "" {
+				require.NoError(t, err)
+				return
+			}
+			testkit.RequireCode(t, err, tc.wantCode)
 		})
 	}
 }

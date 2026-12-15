@@ -90,8 +90,10 @@ func (m *Module) LinkDiscord(ctx context.Context, p principal.Principal, in Link
 		bizErr = nil
 		bannedAccountID = uuid.Nil
 
-		now := m.clock.Now()
 		q := sqlcgen.New(tx)
+		if err := q.LockDiscordAssignment(ctx, discordUser.ID); err != nil {
+			return fmt.Errorf("identity.LinkDiscord: 鎖定 Discord 身分失敗: %w", err)
+		}
 
 		preBySubject, err := q.FindAuthIdentityByProviderSubject(ctx, sqlcgen.FindAuthIdentityByProviderSubjectParams{
 			Provider: providerDiscord,
@@ -110,6 +112,7 @@ func (m *Module) LinkDiscord(ctx context.Context, p principal.Principal, in Link
 			return err
 		}
 
+		now := m.clock.Now()
 		callerAcc, callerOK := accounts[p.AccountID]
 		_, sessErr := q.FindActiveSessionByID(ctx, sqlcgen.FindActiveSessionByIDParams{
 			ID:        p.SessionID,

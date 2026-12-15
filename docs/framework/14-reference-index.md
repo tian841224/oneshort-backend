@@ -118,6 +118,8 @@
 | 管理員資格與空集合的並行寫入（6.1） | `internal/moderation/moderation.go`、`internal/identity/session.go`、`internal/app/moderation_security_integration_test.go` | 管理讀取和重放重查目前資格，寫入鎖帳號再取交易層級 advisory lock。以不同管理員並行首次寫入驗證結果，公開內容改變才寫入 outbox |
 | 最新 50 筆公開範圍與管理分頁（6.2） | `db/queries/moderation/bug_reports.sql`、`internal/moderation/bug_report_query.go`、`internal/app/bug_report_pages_integration_test.go` | 先限制公開資料範圍再套游標。公開 SQL 排除聯絡資料與回報者，管理端另查所有歷史 |
 | 公開提交的身分、限流與重放（6.2） | `internal/platform/httpx/router.go`、`internal/moderation/bug_report.go`、`internal/app/bug_reports_security_integration_test.go` | IP 限流先於 session 解析，回報路由選用已登入者的冪等處理。測試撤權、重試、重放範圍與並行更新 |
+| 尚未綁定的 Discord 身分與並行封禁（6.3） | `internal/identity/bans.go`、`db/queries/identity/bans.sql`、`discord.sql`、`internal/identity/ban_discord_integration_test.go`、`bans_integration_test.go` | 先鎖外部身分，再依 ID 一次鎖操作者與目標帳號。用 PostgreSQL 實際阻塞驗證首次登入、綁定、合併和解綁 |
+| 跨模組管理端查詢與異動（6.3） | `internal/moderation/admin.go`、`http_admin.go`、`internal/party/admin.go`、`internal/guild/disband.go`、`internal/app/admin_access_integration_test.go` | 讀取共用授權快照，寫入與重放各自重驗。由所屬模組沿用既有關團與解散流程 |
 | 前端接入前的路由測試（6.2） | `internal/app/http_routes_integration_test.go`、`internal/app/bug_reports_integration_test.go` | 用 `HTTPHandlerWithTestRoutes` 在整合測試掛載明確指定的路由，共用完整中介層。驗證正常啟動時各環境設定都不開放 |
 
 ## 待補（由指定的 roadmap 項目提供，完成後補進上表）

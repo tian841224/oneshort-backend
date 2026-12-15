@@ -4,6 +4,8 @@ covers:
   - internal/identity/
   - db/queries/identity/
   - db/migrations/20261214061821_guild_membership.sql
+  - db/migrations/20261215133656_admin_lists_and_ban_reason.sql
+  - db/migrations/admin_lists_integration_test.go
 ---
 
 # 02 — 身分與 Session（identity 模組）
@@ -28,14 +30,14 @@ covers:
 | `auth_identities` | `id`, `account_id`, `provider`, `subject`, `created_at` | `UNIQUE(provider, subject)`；`UNIQUE(account_id, provider)`（一個帳號只綁一個 Discord）；`provider IN ('DISCORD')`；帳號刪除時 cascade |
 | `characters` | `id`, `account_id`, `code`, `name`, `job_class_id`, `level`, `is_primary`, `created_at`, `updated_at`, `deleted_at` | `code` 一律存正規化後的值（見下方），只能是大寫英數字 1–8 碼，部分唯一（`WHERE code IS NOT NULL`，含已刪除的角色）；`name` 1–20 字元（會員角色與訪客暱稱相同）；`job_class_id` 外鍵到 `catalog.job_classes`（`ON DELETE RESTRICT`）；每帳號最多一個未刪除的主角色；`level` 1–200；帳號刪除時 cascade |
 | `sessions` | `id`, `token_hash`, `account_id`, `current_character_id`, `created_at`, `last_seen_at`, `expires_at`, `absolute_expires_at`, `revoked_at`, `user_agent`, `ip` | `UNIQUE(token_hash)`，`token_hash` 固定 32 bytes；`account_id` `ON DELETE CASCADE`；`current_character_id` `ON DELETE SET NULL`；`expires_at <= absolute_expires_at`（訪客 `absolute_expires_at` 為 NULL）；`user_agent` 最多 512 字元（超過由程式截斷） |
-| `bans` | `id`, `provider`, `subject`, `reason`, `banned_by`, `banned_until`, `created_at`, `lifted_at`, `lifted_by` | 一個 identity 最多一筆有效封禁（「有效」取決於現在時間，無法寫成約束，由封禁交易上鎖後檢查）；`banned_until` NULL = 永久、有值時要晚於 `created_at`；解除封禁保留紀錄，寫入 `lifted_at`／`lifted_by`（2026-12-04 Tian 確認）；`banned_by`、`lifted_by` 指向的帳號刪除時設 NULL |
+| `bans` | `id`, `provider`, `subject`, `reason`, `banned_by`, `banned_until`, `created_at`, `lifted_at`, `lifted_by` | `reason` 可為 NULL，有值時不得全空白且最多 500 字，受 `bans_reason_ck` 約束。`bans_created_idx` 支援依建立時間及 ID 由大到小分頁。一個 identity 最多一筆有效封禁（「有效」取決於現在時間，無法寫成約束，由封禁交易上鎖後檢查）；`banned_until` NULL = 永久、有值時要晚於 `created_at`；解除封禁保留紀錄，寫入 `lifted_at`／`lifted_by`（2026-12-04 Tian 確認）；`banned_by`、`lifted_by` 指向的帳號刪除時設 NULL |
 | `merge_intents` | `token_hash`, `source_account_id`, `target_account_id`, `expires_at` | Discord 綁定衝突時的一次性合併確認 token；`token_hash` 固定 32 bytes；來源與目標不能相同；任一方帳號刪除時 cascade |
 
 （`auth_throttles` 已於 2026-12-06 移除；PIN 錯誤節流改存 Redis，見 [ADR-DRAFT-15](../adr/ADR-DRAFT-15-redis-pin-throttling.md)。）
 
 `identity.character_profiles_v` 提供最新角色資料與 `created_at`，供公會以建立時間決定同級角色的顯示順序。`identity.member_accounts_v` 僅列正式會員的 `id`，讓沒有角色的會員也能使用公會功能。欄位見 [01 §5](01-system-architecture.md#5-公開的唯讀-view跨模組讀取契約)。
 
-時間欄位不設資料庫預設值，一律由程式以注入的 clock 寫入。索引只建外鍵連帶刪除與已知查詢需要的（`characters.account_id`、`sessions.account_id`、`bans(provider, subject)`、`accounts.merged_into`、以及清理排程用的部分與到期索引：`accounts_active_guests_idx`、`accounts_expired_guests_idx`、`sessions_expires_at_idx`、`sessions_revoked_at_idx`、`merge_intents_expires_at_idx`），其他索引在寫對應查詢時再加。
+時間欄位不設資料庫預設值，一律由程式以注入的 clock 寫入。索引只建外鍵連帶刪除與已知查詢需要的（`characters.account_id`、`sessions.account_id`、`bans(provider, subject)`、`bans(created_at DESC, id DESC)`、`accounts.merged_into`、以及清理排程用的部分與到期索引：`accounts_active_guests_idx`、`accounts_expired_guests_idx`、`sessions_expires_at_idx`、`sessions_revoked_at_idx`、`merge_intents_expires_at_idx`），其他索引在寫對應查詢時再加。
 
 **角色代碼正規化**（全系統唯一定義，`internal/identity` 的 `NormalizeCode`）：去除前後空白 → 轉大寫，不做全形半形轉換。寫入、唯一索引、快速登入查詢、`/auth/quick-login/status` 與 PIN 節流的 key 都使用這個函式；正規化後只能是大寫英數字、1–8 碼（2026-12-04 Tian 確認），其他字元或超過長度回驗證錯誤；資料庫另以 `CHECK (code ~ '^[A-Z0-9]{1,8}$')` 防止未正規化或不合規的值寫入。
 
@@ -147,6 +149,8 @@ Discord OAuth 不會提供角色代碼。Discord 與快速登入帳號共用時�
 
 命中有效封禁時拒絕整個操作，並撤銷該帳號所有 session。
 
+Discord 登入、綁定和確認合併在帳號鎖之前取該 Discord ID 的共享鎖，封禁取獨占鎖。若合併先完成，新增封禁會重查並撤銷合併後帳號的登入。若封禁先完成，後續交易依最新 session 和封禁結果驗證。解綁在帳號鎖內進行，若它先完成，預先封禁只針對已解除綁定的 Discord ID，不撤銷原帳號的登入。見 [ADR-DRAFT-29](../adr/ADR-DRAFT-29-discord-ban-lock.md)。
+
 ### 4.5 綁定與帳號合併（會員對會員）
 
 解綁 Discord 時，在同一交易清除帳號作為來源或目標的所有合併憑證；重新綁定後不能使用舊憑證。
@@ -236,7 +240,8 @@ Discord OAuth 不會提供角色代碼。Discord 與快速登入帳號共用時�
 | `DemoAnnouncementSeeder` | `SeedDemoAnnouncement(ctx, tx, adminID)` 在示範隊伍之後，以已核對的 `ADMIN01` 帳號建立歡迎公告，沿用同一交易回傳新增公告數 | moderation 實作，identity 呼叫 |
 | `principal.Resolver`（介面定義在 `platform/principal`，identity 實作） | `Resolve(ctx, cookieToken) (Principal, error)`、`Touch(ctx, sessionID) (principal.Extension, error)`（有延展時回傳 cookie 應保留的時間）；供 httpx 中介層與 WebSocket gateway 使用 | 組裝根注入 platform |
 | `rt:control` 訂閱端 | `ForgetSession(sessionID)`、`ForgetAllSessions()`：清本實例的 session 快取 | 組裝根接到 `realtime.Control.Run` |
-| `identity.Bans` | `Ban(ctx, tx, ...)`、`Unban(...)`、`ListBans(...)` | moderation |
+| `identity.Bans` | `Ban(ctx, tx, p, input)` 自行鎖定並核對管理員及目標。`Unban(ctx, tx, banID, adminID)` 由呼叫端先鎖定並重驗管理員。`ListBans(ctx, q, filter, req)` 共用管理查詢的授權快照 | moderation |
+| `ParseBanStatus(raw)` | 解析管理端的 `ACTIVE`、`EXPIRED`、`LIFTED` 篩選條件 | moderation |
 | `identity.PartyLifecycle` | 內含 `GuestLifecycleHook` 與 `ListMergeBlockers(ctx, q, sourceID, targetID)`，會員合併預覽和確認共用後者 | party 實作，identity 呼叫 |
 | `identity.GuestLifecycleHook` | `OnGuestExpired(ctx, tx, accountID) (leftParty bool, cancelledApplications int, err error)` | party 實作，identity 呼叫 |
 | `identity.GuestPurgeHook` | `OnGuestPurging(ctx, tx, accountID) (canPurge bool, err error)` | messaging 實作，identity 呼叫 |
@@ -345,6 +350,7 @@ Discord OAuth 不會提供角色代碼。Discord 與快速登入帳號共用時�
 
 - 封禁有到期時間：未設定為永久；到期後立即失效，不需要等清理。
 - 被封禁的帳號不能登入、不能延續登入、不能合併。Discord 與快速登入共用同一個封禁結果。
+- 管理員可先封禁尚未綁定的 Discord ID，不能封禁自己或另一位管理員。已綁定者的所有 session 均撤銷，提交後先清除這批 session 的本機快取，再逐一廣播撤銷並關閉舊連線。若 Redis 中斷導致漏收通知，重新訂閱時會重驗連線並以 4401 關閉已撤銷的 session。解禁後重新登入，原有公會、隊伍與申請保留。理由及各輪紀錄見 [管理業務規則](06-supporting-modules.md#2-封禁)。
 
 ### 7. 開發用登入
 

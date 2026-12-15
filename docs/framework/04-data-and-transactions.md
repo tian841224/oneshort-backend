@@ -75,6 +75,8 @@ func InTx(ctx context.Context) bool
 
 `identity.accounts` → `identity.characters` → `guild.guilds` → `guild.guild_members` → `party.parties` → party 子表 → 其他葉節點。同一張表多列：主鍵升序、單一語句（`WHERE id = ANY($1) ORDER BY id FOR UPDATE`）。
 
+新增封禁時，帳號鎖之前先用獨立敘述取得 `pg_advisory_xact_lock(1869835589, hashtext(subject))`。Discord 登入、綁定與確認合併對同一個鍵改取 `pg_advisory_xact_lock_shared`。鎖後另以新敘述按完整身分鍵核對綁定及封禁，切勿先持有帳號鎖再要求身分鎖。解除封禁只在管理員帳號之後鎖指定的 `identity.bans` 紀錄。見 [ADR-DRAFT-29](../adr/ADR-DRAFT-29-discord-ban-lock.md)。
+
 系統公告與跑馬燈各自使用一把交易層級的集合鎖。依序取得帳號等必要的上游鎖後，用獨立 SQL 敘述取得 `pg_advisory_xact_lock(1869835588, 1)`（公告）或 `pg_advisory_xact_lock(1869835588, 2)`（跑馬燈）。接著在 `READ COMMITTED` 的下一個敘述讀取最新狀態。空集合的首次寫入、整批清空和示範公告也遵守此順序，見 [ADR-DRAFT-26](../adr/ADR-DRAFT-26-moderation-content.md)。
 
 （完整說明與理由見 [design/01 §6](../design/01-system-architecture.md#6-全域鎖順序防死鎖的唯一規則)。）

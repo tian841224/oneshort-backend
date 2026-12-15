@@ -82,8 +82,6 @@ func (m *Module) ConfirmAccountMerge(ctx context.Context, p principal.Principal,
 		bannedAccountID = uuid.Nil
 		mergedSourceID = uuid.Nil
 
-		now := m.clock.Now()
-		newSession := newMemberSession(newSessionID, tokenHash, in.UserAgent, in.IP, now)
 		q := sqlcgen.New(tx)
 
 		intent, err := q.FindMergeIntentByTokenHash(ctx, mergeTokenHash)
@@ -93,8 +91,11 @@ func (m *Module) ConfirmAccountMerge(ctx context.Context, p principal.Principal,
 		if err != nil {
 			return fmt.Errorf("identity.ConfirmAccountMerge: 查詢合併確認憑證失敗: %w", err)
 		}
-		if intent.TargetAccountID != p.AccountID || !intent.ExpiresAt.After(now) {
+		if intent.TargetAccountID != p.AccountID || !intent.ExpiresAt.After(m.clock.Now()) {
 			return ErrMergeTokenInvalid
+		}
+		if err := q.LockDiscordAssignment(ctx, intent.Subject); err != nil {
+			return fmt.Errorf("identity.ConfirmAccountMerge: 鎖定 Discord 身分失敗: %w", err)
 		}
 
 		accounts, err := lockAccountsMap(ctx, q, intent.SourceAccountID, intent.TargetAccountID)
@@ -102,6 +103,8 @@ func (m *Module) ConfirmAccountMerge(ctx context.Context, p principal.Principal,
 			return err
 		}
 
+		now := m.clock.Now()
+		newSession := newMemberSession(newSessionID, tokenHash, in.UserAgent, in.IP, now)
 		targetAcc, targetOK := accounts[p.AccountID]
 		session, sessErr := q.FindActiveSessionByID(ctx, sqlcgen.FindActiveSessionByIDParams{
 			ID:        p.SessionID,
@@ -190,13 +193,15 @@ func (m *Module) ConfirmAccountMerge(ctx context.Context, p principal.Principal,
 			return nil
 		}
 
-		if _, err := q.FindAuthIdentityByAccountProvider(ctx, sqlcgen.FindAuthIdentityByAccountProviderParams{
+		if sourceIdentity, err := q.FindAuthIdentityByAccountProvider(ctx, sqlcgen.FindAuthIdentityByAccountProviderParams{
 			AccountID: sourceAcc.ID,
 			Provider:  providerDiscord,
 		}); db.IsNoRows(err) {
 			return ErrMergeTokenInvalid
 		} else if err != nil {
 			return fmt.Errorf("identity.ConfirmAccountMerge: 檢查來源帳號登入身分失敗: %w", err)
+		} else if sourceIdentity.Subject != intent.Subject {
+			return ErrMergeTokenInvalid
 		}
 
 		if _, err := q.FindAuthIdentityByAccountProvider(ctx, sqlcgen.FindAuthIdentityByAccountProviderParams{

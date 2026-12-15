@@ -1,4 +1,4 @@
-// Package moderation 管理全站公告、跑馬燈與問題回報。
+// Package moderation 管理全站公告、跑馬燈、問題回報、封禁、隊伍及公會。
 //
 // 用途：組裝模組依賴，讓管理查詢、寫入與重放都依目前帳號及 session 授權。
 package moderation
@@ -8,14 +8,18 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/tian841224/oneshort-backend/internal/guild"
+	"github.com/tian841224/oneshort-backend/internal/identity"
 	"github.com/tian841224/oneshort-backend/internal/moderation/sqlcgen"
+	"github.com/tian841224/oneshort-backend/internal/party"
 	"github.com/tian841224/oneshort-backend/internal/platform/clock"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/outbox"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
 
-type sessionAccess interface {
+type identityAccess interface {
+	identity.Bans
 	GetCurrentPrincipal(context.Context, db.Querier, principal.Principal) (principal.Principal, error)
 	LockSession(context.Context, db.Tx, principal.Principal) (principal.Principal, error)
 }
@@ -24,7 +28,9 @@ type Deps struct {
 	Pool     db.Querier
 	Tx       db.TxRunner
 	Clock    clock.Clock
-	Identity sessionAccess
+	Identity identityAccess
+	Party    *party.Module
+	Guild    *guild.Module
 	Outbox   *outbox.Writer
 }
 
@@ -32,16 +38,21 @@ type Module struct {
 	pool     db.Querier
 	tx       db.TxRunner
 	clock    clock.Clock
-	identity sessionAccess
+	identity identityAccess
+	party    *party.Module
+	guild    *guild.Module
 	outbox   *outbox.Writer
 }
 
 // New 建立管理模組，所有依賴皆為必要。
 func New(d Deps) *Module {
-	if d.Pool == nil || d.Tx == nil || d.Clock == nil || d.Identity == nil || d.Outbox == nil {
+	if d.Pool == nil || d.Tx == nil || d.Clock == nil || d.Identity == nil || d.Party == nil || d.Guild == nil || d.Outbox == nil {
 		panic("moderation: 缺少必要依賴")
 	}
-	return &Module{pool: d.Pool, tx: d.Tx, clock: d.Clock, identity: d.Identity, outbox: d.Outbox}
+	return &Module{
+		pool: d.Pool, tx: d.Tx, clock: d.Clock, identity: d.Identity, outbox: d.Outbox,
+		party: d.Party, guild: d.Guild,
+	}
 }
 
 func (m *Module) checkAdmin(ctx context.Context, q db.Querier, p principal.Principal) error {
@@ -49,7 +60,7 @@ func (m *Module) checkAdmin(ctx context.Context, q db.Querier, p principal.Princ
 	if err != nil {
 		return err
 	}
-	return canManageContent(fresh)
+	return canManageSite(fresh)
 }
 
 func (m *Module) authorizeReplay(ctx context.Context, p principal.Principal) error {
@@ -74,7 +85,7 @@ func (m *Module) writeAdmin(ctx context.Context, p principal.Principal, write ad
 		if err != nil {
 			return err
 		}
-		if err := canManageContent(fresh); err != nil {
+		if err := canManageSite(fresh); err != nil {
 			return err
 		}
 		return write(ctx, tx, fresh.AccountID)

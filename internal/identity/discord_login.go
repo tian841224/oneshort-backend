@@ -100,6 +100,9 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 		bannedAccountID = uuid.Nil
 
 		q := sqlcgen.New(tx)
+		if err := q.LockDiscordAssignment(ctx, discordUser.ID); err != nil {
+			return fmt.Errorf("identity.CompleteDiscordLogin: 鎖定 Discord 身分失敗: %w", err)
+		}
 
 		preIdentity, err := q.FindAuthIdentityByProviderSubject(ctx, sqlcgen.FindAuthIdentityByProviderSubjectParams{
 			Provider: providerDiscord,

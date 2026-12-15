@@ -17,7 +17,7 @@ const (
 	noticeLimit       = 240
 )
 
-func canManageContent(p principal.Principal) error {
+func canManageSite(p principal.Principal) error {
 	if !p.HasSession() {
 		return apperr.ErrSessionRequired
 	}

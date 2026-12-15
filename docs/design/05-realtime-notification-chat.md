@@ -337,7 +337,7 @@ messaging 向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.ClientO
 | 成員離開或被移出 | 隊伍、仍在隊的原隊長。訪客或公會隊長交接時不另發接任通知 | ✓ | ✓ |
 | 被踢 | 被踢者 | ✓ | ✓ |
 | 狀態變更 | 隊伍房間 | | ✓ |
-| 解散 | 隊伍房間，個人通知送給排除操作者後的在隊帳號。公會解散關團時通知所有在隊帳號 | ✓ | ✓ |
+| 解散 | 隊伍房間。`LEADER_CLOSED` 的個人通知排除操作者，`GUILD_DISBANDED` 與 `ADMIN` 通知所有在隊帳號 | ✓ | ✓ |
 | 閒置關閉 | 隊伍房間，個人通知給一般隊伍全隊、快速隊伍房主 | ✓ | 公會隊伍送 `parties.changed` 至所屬 `guild:{id}`，更新關團歷史 |
 | 閒置提醒 | 一般隊伍的隊伍房間與全隊帳號，快速隊伍只通知房主。第一次與最後一次提醒都提供確認按鈕 | ✓ | |
 | 確認仍在 | 成功後更新隊伍房間，不另送個人通知 | | |
@@ -348,7 +348,7 @@ messaging 向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.ClientO
 
 隱藏、確認及掃描恢復會送 `party.updated {party_id, revision}`。可見狀態有變時另送 `party.status_changed {party_id, revision, status}`。離開或重回所屬列表時送 `parties.changed`，維持隱藏期間不通知列表。隱藏的公會隊伍關閉時會出現在歷史列表，因此通知公會房間。
 
-關團送 `party.closed {party_id, revision, close_reason}` 到隊伍房間，結束在隊資格並撤銷訂閱。個人通知同名，帶 `party_id, close_reason`，隊長解散以隊長角色為操作者，公會管理者代為關團則帶實際操作者目前的角色，無角色時為 `null`。`PARTY_CLOSED` 不逐人送離隊事件。各原因的收件者見 [design/03 §3.2](03-party.md#32-離隊與關閉原因對照事件與收件者)。
+關團送 `party.closed {party_id, revision, close_reason}` 到隊伍房間，結束在隊資格並撤銷訂閱。個人通知同名，帶 `party_id, close_reason`，隊長解散以隊長角色為操作者，公會管理者代為關團則帶實際操作者目前的角色，無角色時為 `null`。全站管理員強制關團（`ADMIN`）一律不署名，所有在隊帳號各收到一則通知，包含操作者本人（如也在隊）。`PARTY_CLOSED` 不逐人送離隊事件。各原因的收件者見 [design/03 §3.2](03-party.md#32-離隊與關閉原因對照事件與收件者)。
 
 撤銷在交易提交後直接發布，可能先於 outbox 內的 `party.closed` 抵達。訂閱已撤銷的連線可能收不到後續房間事件。收到 `subscription.revoked` 涵蓋目前的隊伍房間時，前端要清除對應的本機狀態，重新取得 `GET /parties/{partyId}`，依 `status, close_reason` 顯示結果。回 404 時離開畫面，若要求密碼則回到驗證流程。快速隊伍因閒置關團時，一般隊員也能以此方式取得結果，不依賴個人通知。
 

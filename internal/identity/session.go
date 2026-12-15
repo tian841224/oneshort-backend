@@ -154,16 +154,19 @@ func (m *Module) Logout(ctx context.Context, token string) error {
 	return nil
 }
 
-// forgetAndBroadcastRevoked 清掉本實例對指定 session 的快取並廣播給其他實例；
+// forgetAndBroadcastRevoked 先清除本機這一批登入快取，避免等候廣播時仍接受其他已撤銷的 token。
 // 廣播失敗只記 log，其他實例最晚在快取 TTL 後拒絕舊 token。
 func (m *Module) forgetAndBroadcastRevoked(ctx context.Context, sessionIDs []uuid.UUID) {
 	for _, id := range sessionIDs {
 		m.ForgetSession(id)
-		if m.broadcaster == nil {
-			continue
-		}
-		// 客戶端在 commit 後斷線不該讓廣播失敗
-		if err := m.broadcaster.PublishSessionRevoked(context.WithoutCancel(ctx), id); err != nil {
+	}
+	if m.broadcaster == nil {
+		return
+	}
+	// 客戶端在 commit 後斷線不該讓廣播失敗。
+	publishCtx := context.WithoutCancel(ctx)
+	for _, id := range sessionIDs {
+		if err := m.broadcaster.PublishSessionRevoked(publishCtx, id); err != nil {
 			m.logger.WarnContext(ctx, "廣播 session 撤銷失敗，其他實例將在快取過期後生效", slog.Any("error", err))
 		}
 	}
