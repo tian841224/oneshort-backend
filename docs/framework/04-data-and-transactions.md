@@ -13,6 +13,7 @@
 |---|---|
 | 主鍵 | 對外可見的實體：`uuid`，由應用程式 `uuid.NewV7()` 產生。只附加不對外的紀錄（outbox、聊天）：`bigint GENERATED ALWAYS AS IDENTITY` |
 | 時間 | 一律 `timestamptz`；Go 內一律 UTC；「每日／每週」只能透過 `kernel/gamecalendar` 計算 |
+| 統計日期 | `stats.daily_stats.day` 為台北曆日，使用 `date` 作自然主鍵。實際峰值時間仍用 `timestamptz`，見 [ADR-DRAFT-31](../adr/ADR-DRAFT-31-daily-online-peak.md) |
 | 列舉 | `text` + `CHECK (col IN (...))`；**不用** PostgreSQL ENUM 型別（新增值要改 type，migration 麻煩） |
 | 文字 | `text` + `CHECK (char_length(col) <= N)`；N 是業務上限（字元數），因為原樣儲存所以不需要放大倍數 |
 | 布林 | `boolean NOT NULL DEFAULT …` |

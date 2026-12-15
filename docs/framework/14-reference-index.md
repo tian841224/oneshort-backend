@@ -122,6 +122,8 @@
 | 跨模組管理端查詢與異動（6.3） | `internal/moderation/admin.go`、`http_admin.go`、`internal/party/admin.go`、`internal/guild/disband.go`、`internal/app/admin_access_integration_test.go` | 讀取共用授權快照，寫入與重放各自重驗。由所屬模組沿用既有關團與解散流程 |
 | 外部 webhook 驗證與重送（6.4） | `internal/platform/httpx/router.go`、`internal/moderation/http_telegram.go`、`telegram.go`、`internal/app/telegram_delivery_integration_test.go` | 限定路由可省略 Origin。鎖定系統帳號後在同一交易完成去重和寫入，提交後才回覆 |
 | 限時的背景回覆（6.4） | `internal/moderation/telegram_delivery.go`、`internal/moderation/telegram/client.go`、`client_test.go` | 限制並行數，不記錄含憑證的錯誤。純文字分段傳送，失敗不補送 |
+| 公開摘要與管理統計（6.5） | `internal/stats/query.go`、`internal/moderation/admin.go`、`internal/app/stats_summary_integration_test.go` | 公開端只快取一筆。管理端重驗權限並透過同一唯讀交易取得兩個模組的計數 |
+| 跨日在線峰值與定時彙整（6.5） | `internal/stats/peak.go`、`jobs.go`、`daily_integration_test.go`、`internal/platform/scheduler/scheduler_integration_test.go` | 連線異動與峰值一起更新。五欄 cron 加固定秒數，依預定時間取前一日。交易前讀 Redis，以日期主鍵處理並行補跑 |
 | 前端接入前的路由測試（6.2） | `internal/app/http_routes_integration_test.go`、`internal/app/bug_reports_integration_test.go` | 用 `HTTPHandlerWithTestRoutes` 在整合測試掛載明確指定的路由，共用完整中介層。驗證正常啟動時各環境設定都不開放 |
 
 ## 待補（由指定的 roadmap 項目提供，完成後補進上表）

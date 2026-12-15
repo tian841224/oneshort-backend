@@ -21,6 +21,7 @@ import (
 
 type identityAccess interface {
 	identity.Bans
+	CountMembers(context.Context, db.Querier) (int64, error)
 	GetCurrentPrincipal(context.Context, db.Querier, principal.Principal) (principal.Principal, error)
 	LockSession(context.Context, db.Tx, principal.Principal) (principal.Principal, error)
 	LockSystemAdmin(context.Context, db.Tx, uuid.UUID) error

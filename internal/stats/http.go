@@ -1,4 +1,4 @@
-// 用途：stats 模組的 HTTP 路由與 handler，提供公開查詢目前在線連線數的 GET /stats/online 端點。
+// 用途：提供目前在線連線數與公開會員總數查詢。
 
 package stats
 
@@ -10,7 +10,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
 )
 
-// Routes 回傳 stats 模組的全部 HTTP 路由。
+// Routes 回傳在線連線數路由。
 func (m *Module) Routes() []httpx.Route {
 	return []httpx.Route{
 		{Method: http.MethodGet, Path: "/stats/online", Access: httpx.AccessPublic, Handler: m.handleGetOnline},
@@ -19,6 +19,26 @@ func (m *Module) Routes() []httpx.Route {
 
 type onlineCountResponse struct {
 	OnlineCount int64 `json:"online_count"`
+}
+
+// SummaryRoutes 由組裝端另行掛載公開摘要。
+func (m *Module) SummaryRoutes() []httpx.Route {
+	return []httpx.Route{
+		{Method: http.MethodGet, Path: "/stats/summary", Access: httpx.AccessPublic, Handler: m.handleSummary},
+	}
+}
+
+type summaryResponse struct {
+	TotalUsers int64 `json:"total_users"`
+}
+
+func (m *Module) handleSummary(c *gin.Context) error {
+	users, err := m.totalUsers(c.Request.Context())
+	if err != nil {
+		return err
+	}
+	c.JSON(http.StatusOK, summaryResponse{TotalUsers: users})
+	return nil
 }
 
 func (m *Module) handleGetOnline(c *gin.Context) error {

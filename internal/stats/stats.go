@@ -1,4 +1,4 @@
-// Package stats 提供即時在線連線數追蹤、在線人數查詢與定時廣播功能。
+// Package stats 提供會員總數、即時在線連線數與每日在線峰值。
 //
 // 用途：以 Redis ZSET 記錄 WebSocket 連線的在線租約並實作 realtime.PresenceTracker，
 // 支援 GET /stats/online 查詢與定時向 broadcast 房間推送 system.online_count。
@@ -9,8 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -18,6 +18,7 @@ import (
 
 	"github.com/tian841224/oneshort-backend/internal/events"
 	"github.com/tian841224/oneshort-backend/internal/platform/clock"
+	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
 )
 
@@ -33,21 +34,15 @@ const (
 	onlineBroadcastInterval = 10 * time.Second
 )
 
-// upsertPresenceScript 寫入或續租單一連線的在線時間戳，並延長整個 ZSET 的保護性 TTL。
-var upsertPresenceScript = redis.NewScript(`
-redis.call('ZADD', KEYS[1], ARGV[1], ARGV[2])
-redis.call('PEXPIRE', KEYS[1], ARGV[3])
-return 1
-`)
-
-// pruneAndCountScript 清除所有已到期（score <= now）的連線租約後回傳剩餘在線連線數。
-var pruneAndCountScript = redis.NewScript(`
-redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', ARGV[1])
-return redis.call('ZCARD', KEYS[1])
-`)
+type memberCounter interface {
+	CountMembers(context.Context, db.Querier) (int64, error)
+}
 
 // Deps 是 stats 模組需要的依賴與可選設定。
 type Deps struct {
+	Pool      db.Querier
+	Tx        db.TxRunner
+	Identity  memberCounter
 	Redis     *redis.Client
 	Clock     clock.Clock
 	Logger    *slog.Logger
@@ -60,6 +55,11 @@ type Deps struct {
 
 // Module 是 stats 模組，實作 realtime.PresenceTracker 並提供在線數查詢與排程廣播。
 type Module struct {
+	pool             db.Querier
+	tx               db.TxRunner
+	identity         memberCounter
+	summary          summaryCache
+	activityUntil    atomic.Int64 // 下一次可標記活動的 Unix 秒
 	rdb              *redis.Client
 	clock            clock.Clock
 	logger           *slog.Logger
@@ -93,6 +93,9 @@ func New(d Deps) *Module {
 		leaseTTL = DefaultPresenceLeaseTTL
 	}
 	return &Module{
+		pool:             d.Pool,
+		tx:               d.Tx,
+		identity:         d.Identity,
 		rdb:              d.Redis,
 		clock:            clk,
 		logger:           logger.With(slog.String("module", "stats")),
@@ -116,13 +119,7 @@ func (m *Module) upsertPresence(ctx context.Context, connID uuid.UUID) error {
 	if connID == uuid.Nil || m.rdb == nil {
 		return nil
 	}
-	now := m.clock.Now()
-	expMs := now.Add(m.presenceLeaseTTL).UnixMilli()
-	keyTTLMs := (m.presenceLeaseTTL + presenceKeyExtraTTL).Milliseconds()
-
-	rctx, cancel := context.WithTimeout(ctx, redisOpTimeout)
-	defer cancel()
-	if err := upsertPresenceScript.Run(rctx, m.rdb, []string{m.presenceKey}, expMs, connID.String(), keyTTLMs).Err(); err != nil {
+	if _, _, err := m.updatePresence(ctx, "upsert", connID); err != nil {
 		return fmt.Errorf("stats: 更新在線租約失敗: %w", err)
 	}
 	return nil
@@ -133,9 +130,7 @@ func (m *Module) Unregister(ctx context.Context, connID uuid.UUID) error {
 	if connID == uuid.Nil || m.rdb == nil {
 		return nil
 	}
-	rctx, cancel := context.WithTimeout(ctx, redisOpTimeout)
-	defer cancel()
-	if err := m.rdb.ZRem(rctx, m.presenceKey, connID.String()).Err(); err != nil {
+	if _, _, err := m.updatePresence(ctx, "remove", connID); err != nil {
 		return fmt.Errorf("stats: 移除在線租約失敗: %w", err)
 	}
 	return nil
@@ -150,9 +145,10 @@ func (m *Module) GetOnlineCount(ctx context.Context) int64 {
 	rctx, cancel := context.WithTimeout(ctx, redisOpTimeout)
 	defer cancel()
 
-	count, err := m.rdb.ZCount(rctx, m.presenceKey, "("+strconv.FormatInt(nowMs, 10), "+inf").Result()
+	keys := []string{m.presenceKey, m.presenceKey + ":observed"}
+	count, err := countPresenceScript.RunRO(rctx, m.rdb, keys, nowMs).Int64()
 	if err != nil {
-		m.logger.WarnContext(ctx, "讀取在線人數失敗，降級回傳 0", slog.Any("error", err))
+		m.logger.WarnContext(ctx, "讀取在線人數失敗，降級回傳 0")
 		return 0
 	}
 	return count
@@ -163,11 +159,7 @@ func (m *Module) BroadcastOnlineCount(ctx context.Context) error {
 	if m.rdb == nil {
 		return errors.New("stats: 未設定 Redis 用戶端")
 	}
-	now := m.clock.Now()
-	rctx, cancel := context.WithTimeout(ctx, redisOpTimeout)
-	defer cancel()
-
-	count, err := pruneAndCountScript.Run(rctx, m.rdb, []string{m.presenceKey}, now.UnixMilli()).Int64()
+	count, now, err := m.updatePresence(ctx, "prune", uuid.Nil)
 	if err != nil {
 		return fmt.Errorf("stats: 清理並統計在線人數失敗: %w", err)
 	}

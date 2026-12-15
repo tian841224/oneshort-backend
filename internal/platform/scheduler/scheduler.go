@@ -58,8 +58,10 @@ type Job struct {
 	// Every 表示每隔固定時間執行一次（成為 leader 後馬上執行第一次）。
 	Every time.Duration
 	// Cron 是標準 5 欄位的 cron 表示式，以 Location 時區計算。
-	Cron     string
-	Location *time.Location
+	Cron string
+	// CronSecond 是每個排定分鐘的觸發秒數（0 至 59），非 cron 工作必須為零。
+	CronSecond int
+	Location   *time.Location
 	// CatchUp 決定漏掉的觸發（missed）現在是否還要補跑，也決定失敗的觸發要重試到什麼時候。
 	// nil 表示永遠不補跑。
 	CatchUp func(now, missed time.Time) bool
@@ -77,6 +79,20 @@ var jobName = regexp.MustCompile(`^[a-z]+\.[a-z0-9]+(-[a-z0-9]+)*$`)
 // cronParser 解析 5 欄位（分 時 日 月 星期）的 cron 表示式。
 var cronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
 
+// secondSchedule 將查詢起點和觸發時間反向平移，讓當分鐘尚未到達的秒數也能觸發。
+type secondSchedule struct {
+	schedule cron.Schedule
+	offset   time.Duration
+}
+
+func (s secondSchedule) Next(t time.Time) time.Time {
+	next := s.schedule.Next(t.Add(-s.offset))
+	if next.IsZero() {
+		return next
+	}
+	return next.Add(s.offset)
+}
+
 // validate 檢查工作設定是否正確；cron 工作會回傳解析後的排程。
 func (j Job) validate() (cron.Schedule, error) {
 	if !jobName.MatchString(j.Name) {
@@ -84,6 +100,9 @@ func (j Job) validate() (cron.Schedule, error) {
 	}
 	if j.Run == nil {
 		return nil, fmt.Errorf("排程工作 %s: 必須設定 Run", j.Name)
+	}
+	if j.CronSecond < 0 || j.CronSecond > 59 || (j.CronSecond != 0 && j.Cron == "") {
+		return nil, fmt.Errorf("排程工作 %s: CronSecond 限 cron 工作使用，範圍為 0 至 59", j.Name)
 	}
 	switch {
 	case j.Continuous && j.Every == 0 && j.Cron == "":
@@ -100,6 +119,9 @@ func (j Job) validate() (cron.Schedule, error) {
 		s, err := cronParser.Parse(j.Cron)
 		if err != nil {
 			return nil, fmt.Errorf("排程工作 %s: %w", j.Name, err)
+		}
+		if j.CronSecond != 0 {
+			return secondSchedule{schedule: s, offset: time.Duration(j.CronSecond) * time.Second}, nil
 		}
 		return s, nil
 	default:

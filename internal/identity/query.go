@@ -1,6 +1,6 @@
 // 用途：identity 的唯讀查詢。GetMe 給 `GET /me` 使用，從資料庫即時讀取（不經 session 快取），
 // 讓角色、登入方式與期限的變更立即反映；GetQuickLoginStatus 查詢角色代碼的快速登入狀態；
-// ListMyCharacters 列出目前帳號的全部角色。
+// ListMyCharacters 列出目前帳號的全部角色，CountMembers 統計正式會員人數。
 
 package identity
 
@@ -16,6 +16,15 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
+
+// CountMembers 排除訪客、合併來源及系統作者，保留無角色、已封禁及網站管理員的正式會員。
+func (m *Module) CountMembers(ctx context.Context, q db.Querier) (int64, error) {
+	count, err := sqlcgen.New(q).CountMembers(ctx, uuid.MustParse(TelegramAdminID))
+	if err != nil {
+		return 0, fmt.Errorf("identity.CountMembers: 統計會員人數失敗: %w", err)
+	}
+	return count, nil
+}
 
 // Me 是呼叫者自己的帳號、目前角色、登入方式與 session 期限。
 type Me struct {

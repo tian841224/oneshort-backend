@@ -4,6 +4,11 @@ covers:
   - internal/catalog/
   - internal/moderation/
   - internal/stats/
+  - db/queries/stats/
+  - db/migrations/20261215181413_stats_daily_stats.sql
+  - db/migrations/daily_stats_integration_test.go
+  - internal/app/stats_summary_integration_test.go
+  - internal/app/stats_activity_integration_test.go
   - db/queries/moderation/
   - db/migrations/20261215090812_moderation_announcements.sql
   - db/migrations/moderation_announcements_integration_test.go
@@ -88,7 +93,7 @@ catalog 對其他模組的公開介面由 `internal/catalog` 的 `*catalog.Modul
 - **封禁**　moderation 透過 `identity.Bans` 操作 `identity.bans`。新增封禁由 `identity.Ban` 在帳號上鎖前取得 Discord 身分鎖，再一次鎖定操作者和可能的目標帳號，重驗 session、管理資格及綁定。見 [ADR-DRAFT-29](../adr/ADR-DRAFT-29-discord-ban-lock.md)。
 - **全站隊伍與公會管理**　透過各模組的 `ListForAdmin` 取得清單。已重驗的管理員可在同一交易透過 `party.ForceClose`、`guild.ForceDisband` 直接執行操作，沿用原有關團或解散流程。
 - **網站管理員判斷**　路由只做初步檢查。網站管理查詢在同一個唯讀快照內透過 `identity.GetCurrentPrincipal` 重驗 session、帳號及管理資格。除新增封禁外，管理寫入都在交易內先用 `identity.LockSession` 鎖帳號並重驗。公告與跑馬燈接著取得對應集合的交易鎖（[ADR-DRAFT-26](../adr/ADR-DRAFT-26-moderation-content.md)）。更新回報只用 `FOR UPDATE` 鎖住該筆回報，依最新資料保留未指定欄位。重放已完成的請求也須重查目前資格，拒絕時不回傳舊回應。
-- **管理儀表板統計**：`total_users` = `identity.CountMembers`（不含訪客及 Telegram 系統帳號）；`active_parties` = `party.CountActiveParties`（RECRUITING＋ACTIVE）。
+- **管理儀表板統計**　在同一唯讀交易重驗管理員、用 `identity.CountMembers` 查 `total_users`，再用 `party.CountActiveParties` 查 `active_parties`。兩者皆即時讀取。計入所有未關閉的公開與公會隊伍，含兩種隱藏狀態（C140、C141）。
 - **端點擁有權**：`/webhooks/telegram`、`/admin/stats`、`/admin/bans`、`/admin/parties`、`/admin/guilds`、`/admin/announcements*`、`/admin/notice`、`/bug-reports`、`/admin/bug-reports`、`/admin/bug-reports/*` 由 moderation 實作（tag `moderation`），內部呼叫 identity／party／guild 的公開介面。`/admin/guides*` 屬於 guide。
 - **帳號合併與清除**：
   - `bug_reports.reporter_account_id` → `identity.accounts(id)` `ON DELETE SET NULL`：訪客帳號被清除時保留回報內容，只移除回報者。
@@ -102,7 +107,7 @@ moderation 對其他模組的公開介面如下。
 | `PrepareDemoAnnouncement(clk)` | CLI 組裝根 | 建立 `*moderation.DemoAnnouncement` 並注入 `identity.Seeder` |
 | `SeedDemoAnnouncement(ctx, tx, adminID)` | identity（`DemoAnnouncementSeeder`） | 使用呼叫端已核對的示範管理員，在同一交易首次建立歡迎公告、記錄完成並通知重讀，回傳本次新增筆數 |
 | `BugReportRoutes()` | 組裝根的整合測試 | 回傳回報的兩條公開與三條管理路由。前端接入時才加入 `APIRoutes()`（C127） |
-| `AdminRoutes()` | 組裝根的整合測試 | 回傳封禁、隊伍及公會共七條管理路由。前端接入時才加入 `APIRoutes()`（C127） |
+| `AdminRoutes()` | 組裝根的整合測試 | 回傳儀表板、封禁、隊伍及公會共八條管理路由。前端接入時才加入 `APIRoutes()`（C127、C141） |
 | `Routes()` | 組裝根 | 公告、跑馬燈及 Telegram webhook。機器人依設定獨立啟用 |
 | `TelegramSender.Send(ctx, chatID, threadID, text)` | moderation | 由組裝根注入 Telegram 傳送端，測試可改用 `telegram.Fake` |
 | `Jobs()`、`Close()` | 組裝根 | 註冊更新編號清理工作。關閉服務時等待已開始的背景回覆 |
@@ -119,10 +124,21 @@ moderation 對其他模組的公開介面如下。
 ## 4. stats（統計）
 
 - 在線人數：stats 實作 platform 定義的 `realtime.PresenceTracker`；gateway 在連線建立與每次 30 秒心跳 pong 時呼叫它，在 Redis ZSET（`stats:presence:conns`）登記或續租 2 分鐘租約（score = 到期毫秒時間戳；ZSET key TTL 設為 2 分 30 秒，Redis 重啟後由存活連線的心跳自動補回）；在線數計算未過期租約數，代表連線數而非不重複使用者數。
-- 請求計數與峰值：Redis 計數器（可遺失）。
-- 每日快照：`stats.daily-snapshot` 工作在遊戲時區的 00:00:30 寫入 `stats.daily_stats`。
+- **峰值**　同一段 Redis Lua 在登記、續租、移除和定時清理時統計未過期租約並更新台北日期對應的峰值。觀測時間採各實例注入的時鐘，以 Redis 最近一次已處理的時間為下限。午夜前持續更新預計跨日的連線數，期間離線會扣除。午夜仍有效的租約自零時起算，剛好到期者不算。峰值相同保留最早的毫秒時間。公開查詢依相同的時間下限計數，不更動租約、觀測時間或峰值。
+- **活動記號**　組裝根在已掛載的業務 API 完成後呼叫 `ObserveActivity(ctx)`，僅標示當日有活動。以已匹配的路由樣板判斷，含錯誤回應及重送。排除預檢、未匹配路由、健康檢查、監控、WebSocket、開發端點與 Telegram。每個程序按分鐘節流，失敗後下一秒可重試。跨日請求即使反向完成也分別標記。
+- **暫存與快照**　Redis 的 `stats:presence:conns:daily:YYYY-MM-DD` 可保存 `activity=1`、`peak`、`peak_at_ms`，有效期 72 小時。這些暫存值可能因 Redis 重啟而遺失。`stats.daily-snapshot` 於台北時間 00:00:30 讀取前一天的值，再以單一交易寫入 PostgreSQL。詳見 [ADR-DRAFT-31](../adr/ADR-DRAFT-31-daily-online-peak.md)。
+- **資料表**　`stats.daily_stats` 的 `day date` 為台北日期主鍵。`peak_online integer` 須為非負值，零值的 `peak_at timestamptz` 必須為 `NULL`。正值須有落在該日的時間。每個日期只保存第一次成功寫入的結果。
 - `stats.online-broadcast` 每 10 秒清理已到期租約並取得最新在線數，直接 PUBLISH `system.online_count`（`{"online_count": <int>}`）到 `broadcast`（不經 outbox），**數字和上次送出的一樣就不送**（已確認 Q20，刻意變更 C42）；Redis 失敗時回傳錯誤並保留上次基準、不發布。連線增減時不立即廣播。
-- API：`GET /stats/online`（`public`，唯讀查詢未過期租約數回傳 `{"online_count": <int>}`；Redis 暫時不可用時記錄 warn log 並降級回傳 `200 {"online_count": 0}`）、`GET /stats/summary`。
+- **查詢**　`GET /stats/online` 公開回傳 `online_count`，Redis 暫時無法使用時記錄警告並回 200 與零值。`GET /stats/summary` 只回 `total_users`，每個 API 程序最多快取一筆，存活一分鐘。只有成功查詢才更新。
+
+### 對其他模組的公開介面
+
+| 介面 | 使用者 | 行為 |
+|---|---|---|
+| `Routes()`、`SummaryRoutes()` | 組裝根 | 前者掛載 `/stats/online`，後者單獨提供摘要，前端接入前僅在整合測試掛載 |
+| `ObserveActivity(ctx)` | 組裝根 | 業務請求完成時標記該日期有活動。無請求計數或內容 |
+| `Register`、`Renew`、`Unregister` | realtime gateway | 維護在線租約與當日峰值 |
+| `Jobs()` | worker | 註冊在線推播與每日快照 |
 
 ## 5. OCR（已移除）
 
@@ -172,7 +188,7 @@ moderation 對其他模組的公開介面如下。
   - 隊伍清單顯示 ID、標題、種類、目標、範圍、公會 ID、狀態、建立與關閉時間及原因。包含隱藏、已關閉和公會隊，可依狀態及公會篩選。管理員可跨公會強制關團，原因為 `ADMIN`。每個在隊帳號都收到一則不署名通知。已關閉或查無回 404（C132、C133）。
   - 公會清單顯示 ID、名稱、啟用狀態、現有成員數、建立與解散時間。含已解散者，可依名稱片段及啟用狀態篩選（C132）。強制解散會停用公會、移除成員、取消待審入會申請、清除每週配對確認、關閉未結束的公會隊伍，通知並撤銷訂閱。公會不存在或已停用時回 204，不重複處理。
   - 以上清單僅供管理員查閱，依建立時間及 ID 由大到小分頁。隊伍與公會摘要不含密碼、頻道或成員個資。
-  - 儀表板統計：總帳號數、進行中隊伍數（只算 `RECRUITING`／`ACTIVE`）
+  - 儀表板統計只顯示正式會員總數與未關閉的隊伍數（C140、C141）。
   - 系統公告、跑馬燈（§3）
   - 問題回報（§4）
 
@@ -252,31 +268,31 @@ moderation 對其他模組的公開介面如下。
 
 ## 附錄：在線人數與每日統計業務規則
 
-> 本附錄定義在線人數與每日流量統計的指標及對外行為。
+> 本附錄定義在線連線、註冊會員與每日峰值的統計方式。
 
 ### 1. 統計定義
 
 | 項目 | 定義 |
 |---|---|
 | 在線人數 | 目前即時連線的**連線數**，含匿名與登入；同一人開多個分頁各算一次，不是去重後的玩家數 |
-| 每日請求數 | 當日業務 API 請求總數；不含健康檢查、監控、即時連線本身與 CORS 預檢 |
-| 每日峰值 | 當日最高同時在線人數，以及發生的時間 |
-| 總使用者數 | 玩家帳號總數，排除 Telegram 系統作者（C139） |
+| 活動日期 | 當天有業務 API 請求或有效的在線租約。不計算每日流量（C142） |
+| 每日峰值 | 最高同時在線連線數，以及首次達到的時間。兩次推播之間自 20 增至 35 再回到 20，仍記 35（C143） |
+| 總使用者數 | 已註冊且未合併至其他帳號的正式會員。含網站管理員、無角色與封禁中的會員。排除訪客及 Telegram 系統作者（C139、C140） |
 
 - 斷線未正常結束的連線，約 2 分鐘沒有心跳後不再計入。
 
 ### 2. 對外行為
 
 - 公開查詢目前在線人數（頁面初始化用）。
-- 公開查詢總使用者數（約 1 分鐘更新一次）。
+- 公開摘要約每分鐘更新註冊會員總數。摘要與管理儀表板兩條路由在前端接入前只在整合測試掛載。
 - 在線人數每 10 秒推送一次，數字沒變時不送（design/08）。
 
 ### 3. 每日彙整
 
-- 每天午夜後把前一天的請求數與峰值存成每日紀錄。
+- 每天 00:00:30 將前一天的峰值和時間存成一筆紀錄。沒有在線連線但有業務請求時記 0，時間留空。兩者皆無時保留缺日（C144）。
 - 日期區間依遊戲時區 `Asia/Taipei` 計算（C16）。
-- 每日統計可在當日內補跑（design/08 C23）。
-- 排程可於當日內補跑（C23）；前一天的計數保留時間不是業務承諾。
+- 當日可補跑。Redis 讀取失敗、資料不完整或資料庫寫入失敗時，交由排程器依一般規則重試。缺日屬成功略過，已保存的快照不覆寫。
+- 若 Redis 在彙整前遺失暫存值，當日峰值可能較低或缺漏，系統不推估遺失的數字。
 
 ### 4. 刻意不做
 

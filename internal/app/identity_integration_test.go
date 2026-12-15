@@ -13,7 +13,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -32,7 +31,6 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/config"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
-	"github.com/tian841224/oneshort-backend/internal/platform/observability"
 	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
@@ -954,48 +952,11 @@ func TestPhase1Flow_GuestUpgradeLogoutLoginMergeAndUnlink(t *testing.T) {
 
 func newIdentityServerForEnv(t *testing.T, env config.Env) identityServer {
 	t.Helper()
-	cfg := config.Config{
-		DBConfig: config.DBConfig{
-			AppEnv: env,
-			DBURL:  "postgres://unused@localhost/x",
-			Environment: config.Environment{
-				DB:      config.DBSettings{MaxConns: 4},
-				HTTP:    config.HTTPSettings{AllowedOrigins: []string{frontend}, TrustedProxyHops: 1},
-				Discord: config.DiscordSettings{RedirectURL: frontend + "/auth/discord/callback"},
-			},
-		},
-		RedisURL:            "redis://unused@localhost/0",
-		PINPepper:           testPINPepper,
-		PartyPasswordKeys:   "k1:YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=",
-		DiscordClientID:     "test-discord-client-id",
-		DiscordClientSecret: "test-discord-client-secret",
-		MetricsBearerToken:  metricsToken,
-	}
-	require.NoError(t, cfg.Validate())
-	c, err := app.Build(context.Background(), app.Platform{
-		Config:  cfg,
-		Logger:  slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Clock:   testkit.NewClock(),
-		Pool:    testkit.NewDB(t),
-		Redis:   testkit.NewRedis(t),
-		Metrics: observability.NewMetrics(string(cfg.AppEnv)),
-		Discord: discord.NewFake(frontend + "/auth/discord/callback"),
-	})
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = c.Close() })
-
-	seed, err := catalogdata.Load()
-	require.NoError(t, err)
-	_, err = c.Catalog.SeedCatalog(context.Background(), seed)
-	require.NoError(t, err)
-
+	p := testPlatform(t, env, discord.NewFake(frontend+"/auth/discord/callback"), testkit.NewRedis(t))
+	c := buildTestContainer(t, p)
 	h, _, err := c.HTTPHandler()
 	require.NoError(t, err)
-	srv := httptest.NewServer(h)
-	t.Cleanup(srv.Close)
-	clk, ok := c.Clock.(*testkit.Clock)
-	require.True(t, ok)
-	return identityServer{srv: srv, clk: clk, pool: c.Pool, container: c}
+	return startIdentityServer(t, c, h)
 }
 
 func TestDevSessionsAPI_OnlyMountedInLocal(t *testing.T) {

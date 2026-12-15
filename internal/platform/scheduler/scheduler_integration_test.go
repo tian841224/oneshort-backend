@@ -97,6 +97,50 @@ func TestScheduler_CronCatchUpRunsMissedFiringOnce(t *testing.T) {
 	require.Equal(t, "SUCCEEDED", status)
 }
 
+func TestScheduler_CronSecondFiresAndCatchesUpAtTaipeiMidnight(t *testing.T) {
+	pool := testkit.NewDB(t)
+	today := time.Date(2026, 12, 2, 16, 0, 30, 0, time.UTC)
+	yesterday := time.Date(2026, 12, 1, 16, 0, 30, 0, time.UTC)
+	for _, tc := range []struct {
+		name string
+		now  time.Time
+		prev time.Time
+	}{
+		{"before", today.Add(-10 * time.Millisecond), yesterday},
+		{"exact", today, today},
+		{"after", today.Add(time.Hour), today},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clk := testkit.NewClock()
+			clk.Set(tc.now)
+			ctx, stop := context.WithTimeout(t.Context(), 5*time.Second)
+			defer stop()
+			var prev, scheduled time.Time
+			job := scheduler.Job{
+				Name: "test." + tc.name, Cron: "0 0 * * *", CronSecond: 30, Location: taipei(t),
+				CatchUp: func(_, missed time.Time) bool {
+					prev = missed
+					return missed.Equal(today)
+				},
+				Run: func(_ context.Context, at time.Time) error {
+					scheduled = at
+					stop()
+					return nil
+				},
+			}
+			s, err := scheduler.New(pool, clk, quiet, nil, []scheduler.Job{job})
+			require.NoError(t, err)
+			require.NoError(t, s.Run(ctx))
+			require.Equal(t, tc.prev, prev)
+			require.Equal(t, today, scheduled)
+			var status string
+			require.NoError(t, pool.QueryRow(t.Context(),
+				`SELECT status FROM platform.job_runs WHERE job = $1 AND scheduled_for = $2`, job.Name, today).Scan(&status))
+			require.Equal(t, scheduler.StatusSucceeded, status)
+		})
+	}
+}
+
 func TestScheduler_RetriesFailedAndPartialFiringsUntilMaxRetries(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

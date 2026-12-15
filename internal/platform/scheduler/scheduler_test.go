@@ -54,6 +54,11 @@ func TestNew_RejectsInvalidJobs(t *testing.T) {
 		"continuous with catchup":  {Name: "platform.outbox-dispatch", Continuous: true, CatchUp: func(time.Time, time.Time) bool { return true }, Run: run},
 		"no schedule":              {Name: "party.sweep", Run: run},
 		"cron without zone":        {Name: "party.sweep", Cron: "* * * * *", Run: run},
+		"negative second":          {Name: "test.daily", Cron: "0 0 * * *", CronSecond: -1, Location: time.UTC, Run: run},
+		"second beyond minute":     {Name: "test.daily", Cron: "0 0 * * *", CronSecond: 60, Location: time.UTC, Run: run},
+		"second with every":        {Name: "test.tick", Every: time.Minute, CronSecond: 30, Run: run},
+		"second with continuous":   {Name: "test.dispatch", Continuous: true, CronSecond: 30, Run: run},
+		"six field cron":           {Name: "test.daily", Cron: "30 0 0 * * *", Location: time.UTC, Run: run},
 		"bad cron":                 {Name: "party.sweep", Cron: "every day", Location: time.UTC, Run: run},
 		"no run":                   {Name: "party.sweep", Every: time.Minute},
 	}
@@ -63,6 +68,14 @@ func TestNew_RejectsInvalidJobs(t *testing.T) {
 			require.Error(t, err)
 		})
 	}
+}
+
+func TestNew_AcceptsLastSecondOfMinute(t *testing.T) {
+	_, err := scheduler.New(nil, nil, nil, nil, []scheduler.Job{{
+		Name: "test.daily", Cron: "0 0 * * *", CronSecond: 59, Location: taipei(t),
+		Run: func(context.Context, time.Time) error { return nil },
+	}})
+	require.NoError(t, err)
 }
 
 func TestNew_AcceptsContinuousJob(t *testing.T) {

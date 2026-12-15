@@ -458,3 +458,9 @@ type PlatformOutboxEvent struct {
 	Attempts    int32
 	LastError   *string
 }
+
+type StatsDailyStat struct {
+	Day        pgtype.Date
+	PeakOnline int32
+	PeakAt     *time.Time
+}

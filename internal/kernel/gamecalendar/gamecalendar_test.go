@@ -52,6 +52,14 @@ func TestCurrentCycle_SlotsAndCalendar(t *testing.T) {
 	require.Equal(t, time.Date(2026, 12, 15, 16, 0, 0, 0, time.UTC), gamecalendar.DayStart(time.Date(2026, 12, 15, 16, 1, 0, 0, time.UTC)))
 }
 
+func TestDayStartOffset_TaipeiYearAndLeapDay(t *testing.T) {
+	dec31 := time.Date(2026, 12, 31, 15, 59, 59, 0, time.UTC)
+	newYear := time.Date(2026, 12, 31, 16, 0, 0, 0, time.UTC)
+	require.Equal(t, newYear, gamecalendar.DayStartOffset(dec31, 1))
+	require.Equal(t, time.Date(2026, 12, 30, 16, 0, 0, 0, time.UTC), gamecalendar.DayStartOffset(newYear, -1))
+	require.Equal(t, time.Date(2028, 2, 28, 16, 0, 0, 0, time.UTC), gamecalendar.DayStartOffset(time.Date(2028, 3, 1, 9, 0, 0, 0, time.UTC), -1))
+}
+
 func TestNextCycle_StrictlyNextMondayInTaipei(t *testing.T) {
 	cases := map[string]struct {
 		now            time.Time

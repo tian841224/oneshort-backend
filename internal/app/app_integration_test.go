@@ -56,14 +56,14 @@ func newContainerWithDiscord(t *testing.T, dc identity.DiscordClient) *app.Conta
 
 func newContainerWithClients(t *testing.T, dc identity.DiscordClient, rdb *redis.Client) *app.Container {
 	t.Helper()
-	return buildTestContainer(t, testPlatform(t, dc, rdb))
+	return buildTestContainer(t, testPlatform(t, config.EnvDemo, dc, rdb))
 }
 
-func testPlatform(t *testing.T, dc identity.DiscordClient, rdb *redis.Client) app.Platform {
+func testPlatform(t *testing.T, env config.Env, dc identity.DiscordClient, rdb *redis.Client) app.Platform {
 	t.Helper()
 	cfg := config.Config{
 		DBConfig: config.DBConfig{
-			AppEnv: config.EnvDemo,
+			AppEnv: env,
 			DBURL:  "postgres://unused@localhost/x",
 			Environment: config.Environment{
 				DB:      config.DBSettings{MaxConns: 4},
@@ -79,14 +79,28 @@ func testPlatform(t *testing.T, dc identity.DiscordClient, rdb *redis.Client) ap
 		MetricsBearerToken:  metricsToken,
 	}
 	return app.Platform{
-		Config:  cfg,
-		Logger:  slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Clock:   testkit.NewClock(),
-		Pool:    testkit.NewDB(t),
-		Redis:   rdb,
-		Metrics: observability.NewMetrics(string(cfg.AppEnv)),
-		Discord: dc,
+		Config:      cfg,
+		Logger:      slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Clock:       testkit.NewClock(),
+		Pool:        testkit.NewDB(t),
+		Redis:       rdb,
+		Metrics:     observability.NewMetrics(string(cfg.AppEnv)),
+		Discord:     dc,
+		PresenceKey: testPresenceKey(t, rdb),
 	}
+}
+
+func testPresenceKey(t *testing.T, rdb *redis.Client) string {
+	t.Helper()
+	key := "test:app:presence:" + uuid.NewString()
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		keys, err := rdb.Keys(ctx, key+":*").Result()
+		require.NoError(t, err)
+		require.NoError(t, rdb.Del(ctx, append(keys, key)...).Err())
+	})
+	return key
 }
 
 func buildTestContainer(t *testing.T, p app.Platform) *app.Container {
@@ -156,13 +170,14 @@ func TestBuild_RejectsIncompleteIdentityDependencies(t *testing.T) {
 			cfg := base.Config
 			remove(&cfg)
 			c, err := app.Build(t.Context(), app.Platform{
-				Config:  cfg,
-				Logger:  base.Logger,
-				Clock:   base.Clock,
-				Pool:    base.Pool,
-				Redis:   base.Redis,
-				Metrics: observability.NewMetrics(string(cfg.AppEnv)),
-				Discord: discord.NewFake(frontend + "/auth/discord/callback"),
+				Config:      cfg,
+				Logger:      base.Logger,
+				Clock:       base.Clock,
+				Pool:        base.Pool,
+				Redis:       base.Redis,
+				Metrics:     observability.NewMetrics(string(cfg.AppEnv)),
+				Discord:     discord.NewFake(frontend + "/auth/discord/callback"),
+				PresenceKey: testPresenceKey(t, base.Redis),
 			})
 			if c != nil {
 				t.Cleanup(func() { _ = c.Close() })
@@ -294,6 +309,7 @@ func TestContainer_JobsRegisterAndExecuteInScheduler(t *testing.T) {
 		"guild.weekly-match",
 		"moderation.telegram-update-retention",
 		"stats.online-broadcast",
+		"stats.daily-snapshot",
 	}, names)
 
 	ctx := context.Background()

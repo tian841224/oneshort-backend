@@ -1,4 +1,9 @@
--- 用途：列出全站隊伍的管理摘要，包含隱藏隊伍與所有關團歷史。
+-- 用途：統計全站進行中隊伍，列出包含隱藏隊伍與所有關團歷史的管理摘要。
+
+-- name: CountActiveParties :one
+SELECT count(*)
+FROM party.parties
+WHERE status <> 'CLOSED';
 
 -- name: ListAdminParties :many
 SELECT p.id, p.title, p.kind, p.type, COALESCE(rt.name, mp.name, p.target_custom_name)::text AS target_name,

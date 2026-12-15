@@ -149,6 +149,7 @@ type Job struct {
     Name       string          // "<模組>.<kebab-case>"，scheduler.New 會檢查格式
     Every      time.Duration   // interval 工作；與 Cron、Continuous 三擇一
     Cron       string          // cron 工作，標準 5 欄位，例如 "0 8 * * 4"
+    CronSecond int             // cron 工作的固定秒數 0 至 59，預設為 0
     Location   *time.Location  // cron 工作必填；一律傳 gamecalendar.Location（Asia/Taipei 常數）
     CatchUp    func(now, missed time.Time) bool // cron 工作錯過的時點要不要補跑；nil = 不補跑
     Continuous bool            // 常駐工作：成為 leader 後持續執行直到失去 leader 或 ctx 取消，異常返回時自動重啟
@@ -180,7 +181,7 @@ type Job struct {
 | `guild.weekly-match` | 每週四 08:00（Asia/Taipei）配對下週場次。補跑及重試以原排程時點為準，到目標週一 00:00 即停止。每批按 ID 升序讀取最多 100 個公會，每個公會獨立交易。處理與重試規則見下方 | guild |
 | `messaging.chat-retention` | 每 10 分鐘 | messaging 依頻道種類分批清理。大廳與隊伍保留 24 小時，公會保留 30 天。每批最多刪除 500 則，略過已鎖定的資料 |
 | `messaging.notification-retention` | 每 1 小時（刪除建立超過 7 天的通知） | messaging |
-| `stats.daily-snapshot` | 每日 00:00:30（遊戲時區），當日可補跑 | stats |
+| `stats.daily-snapshot` | 每日 00:00:30（遊戲時區），當日可補跑。讀取前一日活動與峰值，沒有任何活動紀錄時跳過，已保存的日期不覆寫（C142–C144） | stats |
 | `stats.online-broadcast` | 每 10 秒（數字沒變不送） | stats |
 | `platform.outbox-dispatch` | 持續（`Continuous: true`，LISTEN + 1 秒輪詢） | platform |
 | `platform.outbox-retention` | 每日 04:15（遊戲時區），24 小時內可補跑 | platform |
