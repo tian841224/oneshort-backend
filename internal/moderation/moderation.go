@@ -1,0 +1,85 @@
+// Package moderation 管理全站公告與跑馬燈。
+//
+// 用途：組裝模組依賴，讓管理查詢、寫入與重放都依目前帳號及 session 授權。
+package moderation
+
+import (
+	"context"
+
+	"github.com/google/uuid"
+
+	"github.com/tian841224/oneshort-backend/internal/moderation/sqlcgen"
+	"github.com/tian841224/oneshort-backend/internal/platform/clock"
+	"github.com/tian841224/oneshort-backend/internal/platform/db"
+	"github.com/tian841224/oneshort-backend/internal/platform/outbox"
+	"github.com/tian841224/oneshort-backend/internal/platform/principal"
+)
+
+type sessionAccess interface {
+	GetCurrentPrincipal(context.Context, db.Querier, principal.Principal) (principal.Principal, error)
+	LockSession(context.Context, db.Tx, principal.Principal) (principal.Principal, error)
+}
+
+type Deps struct {
+	Pool     db.Querier
+	Tx       db.TxRunner
+	Clock    clock.Clock
+	Identity sessionAccess
+	Outbox   *outbox.Writer
+}
+
+type Module struct {
+	pool     db.Querier
+	tx       db.TxRunner
+	clock    clock.Clock
+	identity sessionAccess
+	outbox   *outbox.Writer
+}
+
+// New 建立管理模組，所有依賴皆為必要。
+func New(d Deps) *Module {
+	if d.Pool == nil || d.Tx == nil || d.Clock == nil || d.Identity == nil || d.Outbox == nil {
+		panic("moderation: 缺少必要依賴")
+	}
+	return &Module{pool: d.Pool, tx: d.Tx, clock: d.Clock, identity: d.Identity, outbox: d.Outbox}
+}
+
+func (m *Module) checkAdmin(ctx context.Context, q db.Querier, p principal.Principal) error {
+	fresh, err := m.identity.GetCurrentPrincipal(ctx, q, p)
+	if err != nil {
+		return err
+	}
+	return canManageContent(fresh)
+}
+
+func (m *Module) authorizeReplay(ctx context.Context, p principal.Principal) error {
+	return m.checkAdmin(ctx, m.pool, p)
+}
+
+func (m *Module) readAdmin(ctx context.Context, p principal.Principal, read db.TxFunc) error {
+	return m.tx.RunReadOnly(ctx, func(ctx context.Context, tx db.Tx) error {
+		if err := m.checkAdmin(ctx, tx, p); err != nil {
+			return err
+		}
+		return read(ctx, tx)
+	})
+}
+
+type adminWrite func(context.Context, db.Tx, uuid.UUID) error
+
+// 先鎖管理員帳號並重驗 session，再鎖定要異動的集合。集合空白時仍能序列化第一次寫入。
+func (m *Module) writeContent(ctx context.Context, p principal.Principal, lock func(*sqlcgen.Queries, context.Context) error, write adminWrite) error {
+	return m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
+		fresh, err := m.identity.LockSession(ctx, tx, p)
+		if err != nil {
+			return err
+		}
+		if err := canManageContent(fresh); err != nil {
+			return err
+		}
+		if err := lock(sqlcgen.New(tx), ctx); err != nil {
+			return err
+		}
+		return write(ctx, tx, fresh.AccountID)
+	})
+}

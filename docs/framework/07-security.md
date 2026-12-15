@@ -1,5 +1,5 @@
 ---
-doc_type: module
+description: 跨模組的授權、輸入驗證、限流、機密與資料保護規則
 covers:
   - internal/platform/httpx/
   - internal/platform/principal/
@@ -25,6 +25,7 @@ covers:
 規則：
 - 第 2 層一定在**寫入的同一個交易內**、讀取最新資料後判斷（不用快取、不用交易外的讀取結果）。
 - 當已儲存的冪等回應包含受目前職務保護的資料，重放前也要向業務模組確認現在仍可讀取。配對草案、確認建隊與 BOSS 設定寫入路由使用 `httpx.Route.AuthorizeReplay`，依最新職務判斷。授權失敗或查詢失敗都不回傳舊內容，見 [ADR-DRAFT-24](../adr/ADR-DRAFT-24-idempotent-replay-authorization.md)。
+- 公告與跑馬燈管理路由在 `AccessAdmin` 之外還要重驗 session 和管理員身分。管理查詢在讀取內容的同一份快照使用 `identity.GetCurrentPrincipal`。寫入在交易內使用 `identity.LockSession`，重放前透過 `AuthorizeReplay` 使用 `identity.GetCurrentPrincipal`。即使快取尚未更新，也不能讓已撤權者取得停用內容或作者。
 - 前端按鈕的顯示與否不是授權。
 - 「存在但你無權看」一律回 404（例如非成員查看公會隊伍），避免洩漏存在與否；業務規則附錄明確要求 403 的情況（例如密碼隊伍詳情）照附錄。
 - 任何以路徑參數定位的子資源，都要同時用父資源 ID 篩選（`WHERE party_id = $1 AND id = $2`），不能只用子資源 ID。

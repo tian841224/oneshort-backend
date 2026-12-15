@@ -1,3 +1,16 @@
+---
+description: 參照資料、攻略、管理後台與統計的資料表、公開介面及業務規則
+covers:
+  - internal/catalog/
+  - internal/moderation/
+  - internal/stats/
+  - db/queries/moderation/
+  - db/migrations/20261215090812_moderation_announcements.sql
+  - db/migrations/moderation_announcements_integration_test.go
+  - internal/app/moderation_content_integration_test.go
+  - internal/app/moderation_security_integration_test.go
+---
+
 # 06 — 其他模組：catalog、guide、moderation、stats
 
 ## 1. catalog（參照資料）
@@ -48,21 +61,28 @@ catalog 對其他模組的公開介面由 `internal/catalog` 的 `*catalog.Modul
 
 | 功能 | 表（schema `moderation`） | 規則來源 |
 |---|---|---|
-| 系統公告 | `announcements(id, content, priority, active, created_by, created_at)` | 多則有效；依 `priority DESC, created_at DESC` 排序；Markdown ≤ 4000 字；最新一則給彈窗；「主要公告」= 最新一則 |
-| 跑馬燈 | `notices(id, content, active, created_by, created_at)` | ≤ 240 字；更新時停用現有項目並新增一筆 |
+| 系統公告 | `announcements(id, content, pinned, active, created_by, created_at)` | Markdown 最多 4000 字。列表先取最新三則有效置頂，其餘依建立時間排序。彈窗與主要公告取最新建立的有效公告（C116–C118） |
+| 跑馬燈 | `notices(id, content, active, created_by, created_at)` | 純文字最多 240 字。部分唯一索引 `notices_active_uq` 限制最多一則有效 |
+| 示範公告建立紀錄 | `demo_announcement_seed(singleton)` | 主鍵只能為 `true`。公告刪除後保留此紀錄，重跑不復原公告（C121） |
 | 問題回報 | `bug_reports(id, title, description, contact, status, developer_reply, reporter_account_id, created_at, updated_at)` | 公開提交（不需登入、限流）；公開列表最新 50 筆並遮蔽 reporter 與 contact；管理員更新狀態與回覆 |
 | Telegram 去重 | `telegram_updates(update_id, received_at)` | 取代 Redis 去重；保留 7 天 |
 
 - **封禁**：資料在 identity（`identity.bans`），moderation 透過 `identity.Bans` 介面操作；封禁生效時撤銷該帳號所有 session。解除封禁不刪資料，記錄解除時間與解除者（`lifted_at`、`lifted_by`）。
 - **強制關團／解散公會**：呼叫 `party.ForceClose`、`guild.ForceDisband`（傳入管理員帳號 ID），不自己寫別人的表。
-- **管理員判斷**：`Principal.IsAdmin` 來自 session 快取的帳號資料（每 30 秒內反映 DB 變更，權限變更時主動失效），不再相信 token 內容。
+- **管理員判斷**　路由只做初步檢查。公告與跑馬燈的管理查詢在同一個唯讀快照內透過 `identity.GetCurrentPrincipal` 重驗 session、帳號及管理資格。寫入用 `identity.LockSession` 在交易內鎖帳號並重驗，再取得對應集合的交易鎖。已完成請求的重放也須重查目前資格，拒絕時不回傳舊回應。見 [ADR-DRAFT-26](../adr/ADR-DRAFT-26-moderation-content.md)。
 - **管理儀表板統計**：`total_users` = `identity.CountMembers`（不含訪客）；`active_parties` = `party.CountActiveParties`（RECRUITING＋ACTIVE）。
 - **端點擁有權**：`/admin/stats`、`/admin/bans`、`/admin/parties`、`/admin/guilds`、`/admin/announcements*`、`/admin/notice`、`/admin/bug-reports/*` 由 moderation 實作（tag `moderation`），內部呼叫 identity／party／guild 的公開介面。`/admin/guides*` 屬於 guide。
 - **帳號合併與清除**：
   - `bug_reports.reporter_account_id` → `identity.accounts(id)` `ON DELETE SET NULL`：訪客帳號被清除時保留回報內容，只移除回報者。
   - 會員合併時，moderation 把來源會員的回報改到目標會員，沒有阻擋條件。訪客登入既有會員時，回報仍屬於原訪客。
-- moderation 沒有給其他模組呼叫的公開介面（只實作 identity 定義的鉤子介面）。
-- **公告與跑馬燈變更**：enqueue 事件到 `broadcast`。
+- **公告與跑馬燈**　兩表的 `created_by` 皆以外鍵參照 `identity.accounts(id)`，刪除帳號時設為 NULL。長度和非空白限制由用例與資料庫共同檢查。公告依 `(created_at DESC, id DESC)` 分別為全部、有效及有效置頂建立索引。只有公開資料改變時，才在同一交易寫入 [broadcast 事件](05-realtime-notification-chat.md#53-系統)。
+
+moderation 對其他模組的公開介面如下。
+
+| 方法 | 呼叫者 | 說明 |
+|---|---|---|
+| `PrepareDemoAnnouncement(clk)` | CLI 組裝根 | 建立 `*moderation.DemoAnnouncement` 並注入 `identity.Seeder` |
+| `SeedDemoAnnouncement(ctx, tx, adminID)` | identity（`DemoAnnouncementSeeder`） | 使用呼叫端已核對的示範管理員，在同一交易首次建立歡迎公告、記錄完成並通知重讀，回傳本次新增筆數 |
 
 ### 3.1 Telegram 機器人
 
@@ -141,16 +161,20 @@ catalog 對其他模組的公開介面由 `internal/catalog` 的 `*catalog.Modul
 
 #### 3.1 系統公告
 
-- 可同時有多則有效公告；管理列表依優先度高到低、再依建立時間新到舊排序。
-- 公開端點只回傳**最新的一則**有效公告，供前端公告視窗使用。
-- 內容支援 Markdown，最多 4000 字；只用去除前後空白判斷是否為空，儲存時保留原始空白與縮排。
+- 內容必填，支援 Markdown，原文最多 4000 字，不接受全空白或 U+0000。儲存時保留前後空白與縮排。新增預設 `pinned=false`、`active=true`。編輯至少指定一項內容、置頂或啟用設定，不接受 `null`。停用後保留於管理列表，可再啟用。單筆刪除永久移除，清空包含已停用的公告。
+- 公開列表只列有效公告，管理列表也列出停用的公告。兩者都先取**最新三則有效且置頂的公告**，其餘全部合併排序。兩段各依 `created_at DESC, id DESC` 排列。置頂名額按整份列表計算，跨頁不重算名額。編輯、切換置頂或啟用都保留原建立時間。
+- 例如甲、乙、丙、丁依序建立且都置頂，之後發布一般公告戊。列表依序為丁、丙、乙、戊、甲。甲保留 `pinned=true`。丁停用後，公開列表為丙、乙、甲、戊，管理列表最後另列丁。
+- 彈窗 `/announcements/latest` 與管理端主要公告都取最新建立的有效公告，與是否置頂無關，上例皆為戊。覆寫只改這一則的內容，保留 ID、作者、建立時間及置頂設定。沒有有效公告時建立一則有效的一般公告，其他資料維持原狀。
+- 公開回傳 `id`、`content`、`pinned`、`created_at`。管理端另回 `active`、`created_by`（可為 `null`）。單筆查無回 404，列表為空回 `items: []` 與 `next_cursor: null`。清空時即使沒有公告也回 204。
+- `oneshort seed` 首次以 `ADMIN01` 發布一則未置頂的有效歡迎公告，不建立跑馬燈。身分不符時略過，重跑保留後續編輯、停用或刪除結果。
 
 #### 3.2 跑馬燈（NoticeBar）
 
 - 與系統公告是**不同**的資料，跑馬燈不能拿公告內容替代。
 - 單則最多 240 字；判斷空白與保存規則同公告。
-- 同時只有一則有效；設定新內容會取代舊的；可清除。
-- 跑馬燈變更會即時推送給所有連線。
+- 設定時先停用原跑馬燈，再新增一則有效資料。清除時停用目前的跑馬燈。即使原本為空也回 204。
+- 公開欄位為 `id`、`content`、`created_at`，管理端另回 `active`、`created_by`（可為 `null`）。查無有效資料回 404。
+- 公告與跑馬燈各自通知所有連線重讀，事件不含內容或作者。只異動停用中的公告、重複清空、覆寫相同公告內容都不廣播。替換跑馬燈時會建立新 ID，即使原文相同也會廣播。
 
 ### 4. 問題回報
 

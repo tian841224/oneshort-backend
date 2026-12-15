@@ -128,11 +128,15 @@
 
 ### moderation
 
+系統公告回傳 `id`、`content`、`pinned`、`created_at`。跑馬燈回傳 `id`、`content`、`created_at`。管理端另回 `active` 與 `created_by`（作者帳號已刪除時為 `null`）。公告內容是最多 4000 字的 Markdown，跑馬燈是最多 240 字的純文字。兩者均保留原文，不接受全空白、U+0000 或 `null`。寫入只接受一份 JSON 物件，欄位名區分大小寫。未宣告或重複的欄位、無效 UTF-8、不完整的 Unicode 代理對及尾端多餘資料都回 400。單筆查無回 404（`MODERATION_ANNOUNCEMENT_NOT_FOUND` 或 `MODERATION_NOTICE_NOT_FOUND`）。
+
+兩種公告列表都接受 `limit`、`cursor`，回傳 `items` 和 `next_cursor`，空列表回 `{"items":[],"next_cursor":null}`。最新三則有效置頂排在最前面，其餘依時間排序，兩段都以建立時間及 ID 由大到小排列。第四則起仍保留 `pinned=true`。前端依回傳順序顯示，勿按 `pinned` 重新分組。收到 `system.announcements.changed` 時從第一頁重讀，收到 `system.notice.updated` 時重讀跑馬燈。
+
 | Method | Path | 存取 | 說明 |
 |---|---|---|---|
-| GET | `/announcements` | public | 有效公告列表 |
-| GET | `/announcements/latest` | public | 最新一則有效公告 |
-| GET | `/notice` | public | 跑馬燈 |
+| GET | `/announcements` | public | 分頁列出有效公告 |
+| GET | `/announcements/latest` | public | 彈窗用的最新有效公告，按建立時間取一則，忽略置頂 |
+| GET | `/notice` | public | 目前有效的跑馬燈 |
 | GET | `/bug-reports` | public | 公開回報列表（遮蔽） |
 | POST | `/bug-reports` | public | 提交回報 |
 | POST | `/webhooks/telegram` | public | Telegram webhook（secret header） |
@@ -144,16 +148,16 @@
 | DELETE | `/admin/parties/{partyId}` | admin | 強制關閉 |
 | GET | `/admin/guilds` | admin | 全部公會 |
 | DELETE | `/admin/guilds/{guildId}` | admin | 強制解散 |
-| GET | `/admin/announcements` | admin | 公告管理列表 |
-| POST | `/admin/announcements` | admin | 新增公告 |
-| GET | `/admin/announcements/primary` | admin | 主要公告 |
-| PUT | `/admin/announcements/primary` | admin | 覆寫主要公告 |
-| PATCH | `/admin/announcements/{announcementId}` | admin | 編輯公告 |
-| DELETE | `/admin/announcements/{announcementId}` | admin | 刪除公告 |
-| DELETE | `/admin/announcements` | admin | 清除所有公告 |
-| GET | `/admin/notice` | admin | 跑馬燈管理 |
-| PUT | `/admin/notice` | admin | 覆寫跑馬燈 |
-| DELETE | `/admin/notice` | admin | 清除跑馬燈 |
+| GET | `/admin/announcements` | admin | 分頁列出所有公告。已停用者依時間排序，不佔置頂名額 |
+| POST | `/admin/announcements` | admin | 必填 `content`，可傳 `pinned`（預設 `false`）、`active`（預設 `true`）。成功回 201 與公告 |
+| GET | `/admin/announcements/primary` | admin | 與 `/announcements/latest` 指向同一則 |
+| PUT | `/admin/announcements/primary` | admin | 只傳 `content`。覆寫最新有效公告的內容回 200，沒有有效公告時新增有效的一般公告回 201。兩者都回傳公告 |
+| PATCH | `/admin/announcements/{announcementId}` | admin | 至少指定 `content`、`pinned`、`active` 其中一項。成功回 200 與公告 |
+| DELETE | `/admin/announcements/{announcementId}` | admin | 永久刪除指定公告回 204，查無回 404 |
+| DELETE | `/admin/announcements` | admin | 永久清除所有公告，包含停用者。原本為空也回 204 |
+| GET | `/admin/notice` | admin | 目前有效的跑馬燈及管理欄位 |
+| PUT | `/admin/notice` | admin | 只傳 `content`。停用原跑馬燈並新增一則，回 200 與新跑馬燈 |
+| DELETE | `/admin/notice` | admin | 停用目前跑馬燈，原本為空也回 204 |
 | PATCH | `/admin/bug-reports/{reportId}` | admin | 更新狀態與回覆 |
 | GET | `/admin/guides` | admin | 攻略目標列表 |
 | GET | `/admin/guides/raid-targets/{targetId}` | admin | 讀取 BOSS 攻略 |

@@ -19,6 +19,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/identity"
 	"github.com/tian841224/oneshort-backend/internal/identity/discord"
 	"github.com/tian841224/oneshort-backend/internal/messaging"
+	"github.com/tian841224/oneshort-backend/internal/moderation"
 	"github.com/tian841224/oneshort-backend/internal/party"
 	"github.com/tian841224/oneshort-backend/internal/platform/clock"
 	"github.com/tian841224/oneshort-backend/internal/platform/config"
@@ -59,12 +60,13 @@ type Container struct {
 	// Idempotency 讀寫 Idempotency-Key 紀錄；交易開始時的登記由 db.Hooks 的 BeginHook 負責。
 	Idempotency *idempotency.Store
 
-	Catalog   *catalog.Module
-	Guild     *guild.Module
-	Identity  *identity.Module
-	Messaging *messaging.Module
-	Party     *party.Module
-	Stats     *stats.Module
+	Catalog    *catalog.Module
+	Guild      *guild.Module
+	Identity   *identity.Module
+	Messaging  *messaging.Module
+	Moderation *moderation.Module
+	Party      *party.Module
+	Stats      *stats.Module
 
 	// Resolver 把 session cookie 轉成登入者（principal），由 identity 實作。
 	Resolver principal.Resolver
@@ -185,6 +187,13 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 	c.Party.Wire(c.Guild)
 	c.Messaging.Wire(c.Party, c.Guild)
 	c.Guild.Wire(c.Party, c.Messaging)
+	c.Moderation = moderation.New(moderation.Deps{
+		Pool:     p.Pool,
+		Tx:       c.Tx,
+		Clock:    p.Clock,
+		Identity: c.Identity,
+		Outbox:   c.Outbox,
+	})
 	c.Stats = stats.New(stats.Deps{
 		Redis:     p.Redis,
 		Clock:     p.Clock,

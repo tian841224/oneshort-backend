@@ -1,4 +1,4 @@
-// 用途：`oneshort seed` 在同一交易內建立示範帳號、角色、公會與隊伍。
+// 用途：`oneshort seed` 在同一交易內建立示範帳號、角色、公會、隊伍與公告。
 // 冪等：重複執行時略過已存在的資料，示範訪客只在首次建立時附帶 24 小時有效 session。
 
 package identity
@@ -28,24 +28,31 @@ type DemoPartySeeder interface {
 	SeedDemoParties(ctx context.Context, tx db.Tx, owners map[uuid.UUID]uuid.UUID) (int64, error)
 }
 
-// SeederDeps 是示範資料寫入所需的依賴。只建立身分時可省略 Guild 與 Parties。
+// DemoAnnouncementSeeder 以已鎖定且身分相符的示範管理員建立歡迎公告。
+type DemoAnnouncementSeeder interface {
+	SeedDemoAnnouncement(ctx context.Context, tx db.Tx, adminID uuid.UUID) (int64, error)
+}
+
+// SeederDeps 是示範資料寫入所需的依賴。只建立身分時可省略 Guild、Parties 與 Announcement。
 type SeederDeps struct {
-	Tx        db.TxRunner
-	Clock     clock.Clock
-	Logger    *slog.Logger
-	PINPepper string
-	Guild     DemoGuildSeeder
-	Parties   DemoPartySeeder
+	Tx           db.TxRunner
+	Clock        clock.Clock
+	Logger       *slog.Logger
+	PINPepper    string
+	Guild        DemoGuildSeeder
+	Parties      DemoPartySeeder
+	Announcement DemoAnnouncementSeeder
 }
 
 // Seeder 在單一交易內建立示範資料，不使用登入或外部服務。
 type Seeder struct {
-	tx        db.TxRunner
-	clock     clock.Clock
-	logger    *slog.Logger
-	pinPepper string
-	guild     DemoGuildSeeder
-	parties   DemoPartySeeder
+	tx           db.TxRunner
+	clock        clock.Clock
+	logger       *slog.Logger
+	pinPepper    string
+	guild        DemoGuildSeeder
+	parties      DemoPartySeeder
+	announcement DemoAnnouncementSeeder
 }
 
 // NewSeeder 建立示範資料寫入器。
@@ -59,7 +66,7 @@ func NewSeeder(d SeederDeps) *Seeder {
 	}
 	return &Seeder{
 		tx: d.Tx, clock: d.Clock, logger: logger.With(slog.String("module", "identity")),
-		pinPepper: d.PINPepper, guild: d.Guild, parties: d.Parties,
+		pinPepper: d.PINPepper, guild: d.Guild, parties: d.Parties, announcement: d.Announcement,
 	}
 }
 
@@ -84,24 +91,31 @@ type DemoAccount struct {
 
 // SeedCounts 是本次 `SeedDemo` 實際新建的筆數。
 type SeedCounts struct {
-	Accounts   int64
-	Characters int64
-	Guilds     int64
-	Parties    int64
+	Accounts      int64
+	Characters    int64
+	Guilds        int64
+	Parties       int64
+	Announcements int64
 }
+
+const (
+	demoAdminAccountID   = "01900000-0000-7000-8000-000000000101"
+	demoAdminCharacterID = "01900000-0000-7000-8000-000000000201"
+	demoAdminCode        = "ADMIN01"
+)
 
 // DefaultDemoAccounts 回傳預設的三種身分示範帳號：管理員、一般會員（雙角色）與訪客。
 func DefaultDemoAccounts() []DemoAccount {
 	return []DemoAccount{
 		{
-			ID:      uuid.MustParse("01900000-0000-7000-8000-000000000101"),
+			ID:      uuid.MustParse(demoAdminAccountID),
 			Kind:    principal.KindMember,
 			IsAdmin: true,
 			PIN:     "1234",
 			Characters: []DemoCharacter{
 				{
-					ID:         uuid.MustParse("01900000-0000-7000-8000-000000000201"),
-					Code:       "ADMIN01",
+					ID:         uuid.MustParse(demoAdminCharacterID),
+					Code:       demoAdminCode,
 					Name:       "示範管理員",
 					JobClassID: 112,
 					Level:      200,
@@ -424,7 +438,7 @@ func (m *Seeder) SeedDemo(ctx context.Context, accounts []DemoAccount) (SeedCoun
 		}
 
 		var owners map[uuid.UUID]uuid.UUID
-		if m.guild != nil || m.parties != nil {
+		if m.guild != nil || m.parties != nil || m.announcement != nil {
 			owners, err = lockDemoOwners(ctx, q, ready)
 			if err != nil {
 				return err
@@ -442,6 +456,14 @@ func (m *Seeder) SeedDemo(ctx context.Context, accounts []DemoAccount) (SeedCoun
 				return fmt.Errorf("identity.SeedDemo: 建立示範隊伍失敗: %w", err)
 			}
 		}
+		if m.announcement != nil {
+			if adminID := demoAnnouncementAuthor(ready, owners); adminID != uuid.Nil {
+				counts.Announcements, err = m.announcement.SeedDemoAnnouncement(ctx, tx, adminID)
+				if err != nil {
+					return fmt.Errorf("identity.SeedDemo: 建立示範公告失敗: %w", err)
+				}
+			}
+		}
 		result = counts
 		return nil
 	})
@@ -453,11 +475,31 @@ func (m *Seeder) SeedDemo(ctx context.Context, accounts []DemoAccount) (SeedCoun
 		slog.Int64("characters", result.Characters),
 		slog.Int64("guilds", result.Guilds),
 		slog.Int64("parties", result.Parties),
+		slog.Int64("announcements", result.Announcements),
 	)
 	return result, nil
 }
 
-// lockDemoOwners 排除已停用、轉移或改過代碼的示範角色，避免替其他玩家入會或開團。
+// demoAnnouncementAuthor 只接受預設管理員，即使傳入自訂的示範資料也不能改用其他身分發公告。
+func demoAnnouncementAuthor(accounts []validatedDemoAccount, owners map[uuid.UUID]uuid.UUID) uuid.UUID {
+	accountID, characterID := uuid.MustParse(demoAdminAccountID), uuid.MustParse(demoAdminCharacterID)
+	if owners[characterID] != accountID {
+		return uuid.Nil
+	}
+	for _, acc := range accounts {
+		if acc.id != accountID || !acc.isAdmin {
+			continue
+		}
+		for _, ch := range acc.characters {
+			if ch.id == characterID && ch.code != nil && *ch.code == demoAdminCode {
+				return accountID
+			}
+		}
+	}
+	return uuid.Nil
+}
+
+// lockDemoOwners 排除已停用、轉移或改過代碼的示範角色。
 func lockDemoOwners(ctx context.Context, q *sqlcgen.Queries, accounts []validatedDemoAccount) (map[uuid.UUID]uuid.UUID, error) {
 	type owner struct {
 		accountID uuid.UUID

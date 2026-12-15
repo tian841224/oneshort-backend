@@ -60,6 +60,18 @@ func TestAllEvents_RegistryAndTags(t *testing.T) {
 	}
 }
 
+func TestSystemContentEvents_RequestRefetchOnly(t *testing.T) {
+	for _, name := range []string{"system.announcements.changed", "system.notice.updated"} {
+		t.Run(name, func(t *testing.T) {
+			event, ok := All[name]
+			require.True(t, ok, "缺少廣播事件 %s", name)
+			b, err := json.Marshal(event)
+			require.NoError(t, err)
+			require.JSONEq(t, `{}`, string(b))
+		})
+	}
+}
+
 func TestGuildEvents_AnnouncementAndChatPayloads(t *testing.T) {
 	for _, name := range []string{"guild.announcement.created", "guild.announcement.updated", "guild.announcement.deleted"} {
 		t.Run(name, func(t *testing.T) {

@@ -50,7 +50,8 @@ func (m *Module) handleReviewApplication(c *gin.Context) error {
 
 - 路徑參數用 Gin 語法 `:partyId`（設計文件寫 `{partyId}`）。
 - request／response struct 定義在模組的 `http.go`（或 `http_<資源>.go`），欄位名用 `json`／`form`／`uri` tag（snake_case）；`binding` tag 只驗證傳輸格式（必填、型別、UUID、長度上限），業務列舉在 `http.go` 邊界呼叫領域型別的 `Parse*` 轉成強型別後傳入模組方法（不在 `binding:"oneof=..."` 重複寫死列舉值），模組方法收領域型別並在入口以 `.Valid()` 驗證（[ADR-DRAFT-14](../adr/ADR-DRAFT-14-flat-go-modules.md)）。字串長度（`max`）以字元數計；可省略的數字查詢參數用指標（`*int` + `omitempty`），否則 0 會被當成沒給。
-- `BindJSON` 要求 `Content-Type: application/json`；body 超過上限回 413 `REQUEST_BODY_TOO_LARGE`；其他解碼或驗證錯誤回 400 `REQUEST_VALIDATION_FAILED`，`errors[].field` 是 JSON 欄位名。
+- `BindJSON` 與 `BindStrictJSON` 都要求 `Content-Type: application/json`，body 超過上限回 413 `REQUEST_BODY_TOO_LARGE`。其他解碼或驗證錯誤回 400 `REQUEST_VALIDATION_FAILED`。`errors[].field` 使用已知 JSON 欄位名，無法對應或遇到未宣告的欄位時用 `body`。
+- 公告與跑馬燈用 `BindStrictJSON` 接收完整的一份 JSON。欄位名區分大小寫，拒絕未知欄位、重複鍵、無效 Unicode 與尾端多餘資料。解碼後沿用 Gin 的 `binding` tag 驗證。其他路由保留原有解析行為，見 [ADR-DRAFT-27](../adr/ADR-DRAFT-27-strict-json-binding.md)。
 - 沒有固定筆數上限的配對清單用 `httpx.DecodeJSONItem` 逐筆解碼及驗證，首筆錯誤即停止，保留清單名稱與索引。物件沿用 `binding` 標記，純量傳入驗證規則。內層陣列先檢查數量再做 `dive`，避免累積整批錯誤。
 - handler 回傳錯誤即可，不要自己寫錯誤回應；成功回應用 `c.JSON`／`c.Status`。
 

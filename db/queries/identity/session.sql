@@ -10,6 +10,20 @@ WHERE s.token_hash = sqlc.arg(token_hash)
   AND s.revoked_at IS NULL
   AND s.expires_at > sqlc.arg(now);
 
+-- name: FindCurrentPrincipal :one
+-- 在呼叫端的快照內重驗 session、帳號及權限。未選角或目前角色已不屬於帳號時不回傳角色。
+SELECT s.id, s.account_id, c.id AS current_character_id, a.kind, a.is_admin
+FROM identity.sessions AS s
+JOIN identity.accounts AS a ON a.id = s.account_id
+LEFT JOIN identity.characters AS c
+    ON c.id = s.current_character_id AND c.account_id = s.account_id AND c.deleted_at IS NULL
+WHERE s.id = sqlc.arg(session_id)
+  AND s.account_id = sqlc.arg(account_id)
+  AND s.revoked_at IS NULL
+  AND s.expires_at > sqlc.arg(now)
+  AND a.guest_expired_at IS NULL
+  AND a.merged_into IS NULL;
+
 -- name: ExtendSession :one
 -- 滑動延展：只延展仍有效、未標記訪客過期，且上次活動早於 stale_before 的 session；
 -- 新期限 = 依帳號種類的視窗，但不超過絕對上限（訪客沒有上限）。沒有更新時查不到列。

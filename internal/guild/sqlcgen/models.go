@@ -271,6 +271,27 @@ type MessagingPartyChatActivityV struct {
 	MessageID int64
 }
 
+type ModerationAnnouncement struct {
+	ID        uuid.UUID
+	Content   string
+	Pinned    bool
+	Active    bool
+	CreatedBy *uuid.UUID
+	CreatedAt time.Time
+}
+
+type ModerationDemoAnnouncementSeed struct {
+	Singleton bool
+}
+
+type ModerationNotice struct {
+	ID        uuid.UUID
+	Content   string
+	Active    bool
+	CreatedBy *uuid.UUID
+	CreatedAt time.Time
+}
+
 type PartyCharacterParticipationV struct {
 	CharacterID *uuid.UUID
 	ClosedAt    *time.Time

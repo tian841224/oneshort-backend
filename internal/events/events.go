@@ -12,33 +12,41 @@ import (
 
 // 即時事件類型常數。
 const (
-	TypeSystemOnlineCount         = "system.online_count"
-	TypeCharacterUpdated          = "character.updated"
-	TypeNotificationCreated       = "notification.created"
-	TypeChatMessageCreated        = "chat.message_created"
-	TypePartiesChanged            = "parties.changed"
-	TypePartyApplicationCreated   = "party.application_created"
-	TypePartyApplicationCancelled = "party.application_cancelled"
-	TypePartyMemberJoined         = "party.member_joined"
-	TypePartyMemberLeft           = "party.member_left"
-	TypePartyUpdated              = "party.updated"
-	TypePartyStatusChanged        = "party.status_changed"
-	TypePartyIdleWarning          = "party.idle_warning"
-	TypePartyClosed               = "party.closed"
-	TypeGuildCreated              = "guild.created"
-	TypeGuildUpdated              = "guild.updated"
-	TypeGuildDisbanded            = "guild.disbanded"
-	TypeGuildMemberJoined         = "guild.member_joined"
-	TypeGuildMemberLeft           = "guild.member_left"
-	TypeGuildMemberRoleChanged    = "guild.member_role_changed"
-	TypeGuildJoinRequestCreated   = "guild.join_request.created"
-	TypeGuildJoinRequestReviewed  = "guild.join_request.reviewed"
-	TypeGuildAnnouncementCreated  = "guild.announcement.created"
-	TypeGuildAnnouncementUpdated  = "guild.announcement.updated"
-	TypeGuildAnnouncementDeleted  = "guild.announcement.deleted"
-	TypeGuildMatchCompleted       = "guild.match.completed"
-	TypeGuildMatchAssigned        = "guild.match.assigned"
+	TypeSystemOnlineCount          = "system.online_count"
+	TypeSystemAnnouncementsChanged = "system.announcements.changed"
+	TypeSystemNoticeUpdated        = "system.notice.updated"
+	TypeCharacterUpdated           = "character.updated"
+	TypeNotificationCreated        = "notification.created"
+	TypeChatMessageCreated         = "chat.message_created"
+	TypePartiesChanged             = "parties.changed"
+	TypePartyApplicationCreated    = "party.application_created"
+	TypePartyApplicationCancelled  = "party.application_cancelled"
+	TypePartyMemberJoined          = "party.member_joined"
+	TypePartyMemberLeft            = "party.member_left"
+	TypePartyUpdated               = "party.updated"
+	TypePartyStatusChanged         = "party.status_changed"
+	TypePartyIdleWarning           = "party.idle_warning"
+	TypePartyClosed                = "party.closed"
+	TypeGuildCreated               = "guild.created"
+	TypeGuildUpdated               = "guild.updated"
+	TypeGuildDisbanded             = "guild.disbanded"
+	TypeGuildMemberJoined          = "guild.member_joined"
+	TypeGuildMemberLeft            = "guild.member_left"
+	TypeGuildMemberRoleChanged     = "guild.member_role_changed"
+	TypeGuildJoinRequestCreated    = "guild.join_request.created"
+	TypeGuildJoinRequestReviewed   = "guild.join_request.reviewed"
+	TypeGuildAnnouncementCreated   = "guild.announcement.created"
+	TypeGuildAnnouncementUpdated   = "guild.announcement.updated"
+	TypeGuildAnnouncementDeleted   = "guild.announcement.deleted"
+	TypeGuildMatchCompleted        = "guild.match.completed"
+	TypeGuildMatchAssigned         = "guild.match.assigned"
 )
+
+// SystemAnnouncementsChanged 通知所有連線重讀公開公告，不攜帶內容或管理員身分。
+type SystemAnnouncementsChanged struct{}
+
+// SystemNoticeUpdated 通知所有連線重新取得跑馬燈，包含已清除的情況。
+type SystemNoticeUpdated struct{}
 
 // SystemOnlineCount 是 system.online_count 的 payload，由排程定期推送至 broadcast 房間。
 type SystemOnlineCount struct {
@@ -215,30 +223,32 @@ type GuildMatchAssigned struct {
 
 // All 登記所有已定義的即時事件類型與其對應的 payload 結構範例。
 var All = map[string]any{
-	TypeSystemOnlineCount:         SystemOnlineCount{},
-	TypeCharacterUpdated:          CharacterUpdated{},
-	TypeNotificationCreated:       NotificationCreated{},
-	TypeChatMessageCreated:        ChatMessageCreated{},
-	TypePartiesChanged:            PartiesChanged{},
-	TypePartyApplicationCreated:   PartyApplicationCreated{},
-	TypePartyApplicationCancelled: PartyApplicationCancelled{},
-	TypePartyMemberJoined:         PartyMemberJoined{},
-	TypePartyMemberLeft:           PartyMemberLeft{},
-	TypePartyUpdated:              PartyUpdated{},
-	TypePartyStatusChanged:        PartyStatusChanged{},
-	TypePartyIdleWarning:          PartyIdleWarning{},
-	TypePartyClosed:               PartyClosed{},
-	TypeGuildCreated:              GuildCreated{},
-	TypeGuildUpdated:              GuildUpdated{},
-	TypeGuildDisbanded:            GuildDisbanded{},
-	TypeGuildMemberJoined:         GuildMemberJoined{},
-	TypeGuildMemberLeft:           GuildMemberLeft{},
-	TypeGuildMemberRoleChanged:    GuildMemberRoleChanged{},
-	TypeGuildJoinRequestCreated:   GuildJoinRequestCreated{},
-	TypeGuildJoinRequestReviewed:  GuildJoinRequestReviewed{},
-	TypeGuildAnnouncementCreated:  GuildAnnouncementChanged{},
-	TypeGuildAnnouncementUpdated:  GuildAnnouncementChanged{},
-	TypeGuildAnnouncementDeleted:  GuildAnnouncementChanged{},
-	TypeGuildMatchCompleted:       GuildMatchCompleted{},
-	TypeGuildMatchAssigned:        GuildMatchAssigned{},
+	TypeSystemOnlineCount:          SystemOnlineCount{},
+	TypeSystemAnnouncementsChanged: SystemAnnouncementsChanged{},
+	TypeSystemNoticeUpdated:        SystemNoticeUpdated{},
+	TypeCharacterUpdated:           CharacterUpdated{},
+	TypeNotificationCreated:        NotificationCreated{},
+	TypeChatMessageCreated:         ChatMessageCreated{},
+	TypePartiesChanged:             PartiesChanged{},
+	TypePartyApplicationCreated:    PartyApplicationCreated{},
+	TypePartyApplicationCancelled:  PartyApplicationCancelled{},
+	TypePartyMemberJoined:          PartyMemberJoined{},
+	TypePartyMemberLeft:            PartyMemberLeft{},
+	TypePartyUpdated:               PartyUpdated{},
+	TypePartyStatusChanged:         PartyStatusChanged{},
+	TypePartyIdleWarning:           PartyIdleWarning{},
+	TypePartyClosed:                PartyClosed{},
+	TypeGuildCreated:               GuildCreated{},
+	TypeGuildUpdated:               GuildUpdated{},
+	TypeGuildDisbanded:             GuildDisbanded{},
+	TypeGuildMemberJoined:          GuildMemberJoined{},
+	TypeGuildMemberLeft:            GuildMemberLeft{},
+	TypeGuildMemberRoleChanged:     GuildMemberRoleChanged{},
+	TypeGuildJoinRequestCreated:    GuildJoinRequestCreated{},
+	TypeGuildJoinRequestReviewed:   GuildJoinRequestReviewed{},
+	TypeGuildAnnouncementCreated:   GuildAnnouncementChanged{},
+	TypeGuildAnnouncementUpdated:   GuildAnnouncementChanged{},
+	TypeGuildAnnouncementDeleted:   GuildAnnouncementChanged{},
+	TypeGuildMatchCompleted:        GuildMatchCompleted{},
+	TypeGuildMatchAssigned:         GuildMatchAssigned{},
 }
