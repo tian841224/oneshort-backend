@@ -21,3 +21,4 @@
 ## 驗證
 
 <!-- 跑過的指令與結果，例如 make lint、make test、make test-integration -->
+<!-- 共用流程升版、調整 .github/workflows/ai-pr.yml 設定或修改 .github/tests/ai-pr.mjs 時，須在此附上共用流程的完整提交 SHA、手動執行相容性測試的指令與結果。 -->

@@ -279,7 +279,8 @@ func TestGuildPreferences_LifecycleMergeAndCycleRollover(t *testing.T) {
 	}`, b1, b2, b3), http.StatusOK)
 
 	prefPath := guildPath + "/me/preferences"
-	// 同請求重複 C1 合併：保留 boss 順序、排序去重時段；省略 auto_schedule 時沿用前一次設定，C2 預設 auto_schedule=true。
+	// 同一角色在請求中重複出現時，合併偏好並保留 BOSS 順序，時段去重後排序。
+	// 省略 auto_schedule 時沿用同一角色先前的設定，首次設定的角色預設啟用。
 	r := s.membershipRequest(t, member, http.MethodPut, prefPath, fmt.Sprintf(`{
 		"items":[
 			{"character_id":%q,"boss_ids":[%q,%q],"time_slots":[48,0],"auto_schedule":false,"confirmed_this_week":true},
@@ -350,7 +351,7 @@ func TestGuildPreferences_LifecycleMergeAndCycleRollover(t *testing.T) {
 		require.Equal(t, tc.code, problem(t, r).Code)
 	}
 
-	// 停用 char2：GET 隱藏但資料庫保留；編輯 C1 不會刪掉停用角色 char2；重新啟用後恢復顯示。
+	// 停用角色的偏好暫時隱藏。編輯其他角色時仍須保留，重新啟用後再顯示。
 	s.membershipRequest(t, member, http.MethodDelete, "/me/characters/"+char2.String(), "", http.StatusNoContent)
 	r = s.membershipRequest(t, member, http.MethodGet, prefPath, "", http.StatusOK)
 	r.decode(t, &prefs)

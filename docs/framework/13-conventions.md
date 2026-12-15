@@ -118,6 +118,7 @@ Go 套件的第一個檔案寫在 `// Package xxx ...` doc comment 裡；同套�
 - 本機 commit 作者與 committer 一律是 `Tian <jacky841224j@gmail.com>`，不加 `Co-Authored-By: Claude`、`Claude-Session:` 等 AI 署名行。
 - PR 標題：與 commit 同格式。
 - CI 自動修正由 GitHub App `oneshort-autofix[bot]` 提交，沿用相同的訊息格式。共用 PR 流程固定引用已驗證的完整 SHA，升版時一併核對專案分級、寫入範圍與合併條件。
+- 共用流程升版、調整呼叫端設定或修改相容性測試時，依 [ADR-DRAFT-22](../adr/ADR-DRAFT-22-shared-ai-pr-workflow.md#驗證方式) 手動驗證並在 PR 附上結果。
 - PR 內文：繁體中文，照 PR 範本列出完成項目、測試結果、是否影響前端契約、新增的慣例或決定。不加「Generated with Claude Code」、Claude Code session 連結或其他 AI 產生標記。
 
 ## 10. 什麼時候要比較方案、寫 ADR

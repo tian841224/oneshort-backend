@@ -41,7 +41,13 @@ covers:
 
 ## 驗證方式
 
-以 actionlint 檢查呼叫端，對照固定版本的輸入與事件條件，執行 YAML 的驗證命令和 `make check`。升版時可從後端根目錄執行 `node .github/tests/ai-pr.mjs ../ai-pr-workflow`，使用 Node.js 24、Git、tar 與含指定 SHA 的共用版儲存庫。這項獨立檢查下載並驗證共用版使用的 YAML 解析器，以模擬回覆驗證選修範圍、五項上限與重複判定，不會發送 PR 內容或執行 GitHub 操作。升版時以隔離資料確認以下行為，再於實際 PR 核對留言、合併與分支清理。
+以 actionlint 檢查呼叫端，對照固定版本的輸入與事件條件，執行 YAML 的驗證命令和 `make check`。
+
+共用流程升版、調整 `ai-pr.yml` 設定或修改 `ai-pr.mjs` 時，須手動執行相容性測試，並在 PR 的「驗證」區段列出共用流程的完整提交 SHA、執行指令與結果。這項測試不在 CI 或 `make check` 內。
+
+依[開發工具](../framework/01-tech-stack.md#3-開發工具)準備環境，從後端根目錄執行 `node .github/tests/ai-pr.mjs ../ai-pr-workflow`。最後一個參數指向含指定提交的本機共用流程儲存庫。測試以模擬回覆驗證選修範圍、五項上限與重複判定，不會發送 PR 內容或執行 GitHub 操作。
+
+升版時以隔離資料確認以下行為，再於實際 PR 核對留言、合併與分支清理。
 
 | 情境 | 預期 |
 |---|---|
