@@ -1083,3 +1083,10 @@
 - **查詢計畫**　PostgreSQL 16 各三萬筆合成資料。未完成回報依狀態用 `bug_reports_status_created_idx` 各取十筆，前綴查詢使用主鍵範圍。清理工作先以 `telegram_updates_received_idx` 選五百筆，再以 `telegram_updates_pk` 刪除。以 sqlc 產生的 SQL 驗證共用計畫。
 - **未完成／已知限制**　測試使用替身，未登記正式 webhook，未傳送真實訊息。啟用時須另外設定機器人、密鑰與本人 ID，見 framework/09。
 - **下一步**　6.4 合併後拉取 `develop`，進入 6.5 統計並排除 Telegram 系統作者。
+
+## 2026-12-16 — 6.4 Telegram 機器人的 CI 複查
+
+- **分支／PR**　`feat/6.4-telegram-bot`／[#116](https://github.com/tian841224/oneshort-backend/pull/116)。
+- **完成**　以 gitleaks v8.30.1 重現 `internal/platform/httpx/webhook_test.go` 的 `generic-api-key` 誤判。該 UUID 供本機測試重複傳入 `Idempotency-Key`，不具登入或授權用途。依 framework/12，只有該規則、該路徑與該行固定測試內容同時符合才排除。
+- **驗證**　原測試套用設定後通過。隔離副本分別替換 UUID、路徑及語句，三者各自仍能觸發檢查。未改動執行程式、前端契約或 CI 工作流程。
+- **下一步**　確認 GitHub 重新檢查整個 PR 的提交範圍，合併後繼續 6.5。
