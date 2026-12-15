@@ -1,6 +1,6 @@
 # Roadmap — 開發順序
 
-**目前狀態（2026-12-15）**　Phase 0 除 0.9 Demo 的剩餘驗證外都已完成。Phase 1 至 Phase 3、5.1 公會核心、5.2 公會成員及隊伍、5.3 公告及公會聊天、5.4 配對週期／偏好／BOSS 設定與 5.5 配對演算法及黃金測試已完成實作。攻略（guide）已移至最後的「後續規劃」，不列入目前開發計畫。5.5 合併至 `develop` 後，再進入 5.6 配對紀錄、建隊、排程與行事曆。
+**目前狀態（2026-12-15）**　Phase 0 除 0.9 Demo 的剩餘驗證外都已完成。Phase 1 至 Phase 3 及 Phase 5 公會與配對已完成實作。攻略（guide）已移至最後的「後續規劃」，不列入目前開發計畫。5.6 合併至 `develop` 後進入 6.1 系統公告、跑馬燈與示範公告。
 
 ## 使用規則
 
@@ -136,7 +136,7 @@
 - [x] 5.3 公告、公會聊天（`body_html`）
 - [x] 5.4 `kernel/gamecalendar`（補齊週期與 336 時段；`Location` 已於 1.8 建立）；偏好、每週確認、BOSS 設定（併入 `GET /guilds/{guildId}/match-candidates`）
 - [x] 5.5 配對演算法：建立黃金測試資料，新實作輸出固定且符合本專案規則
-- [ ] 5.6 配對紀錄：草案、生成（`party.CreateGuildParties`，屬性見 design/03 §5）、`guild.weekly-match`、行事曆；`oneshort seed` 補示範公會
+- [x] 5.6 配對紀錄：草案、生成（`party.CreateGuildParties`，屬性見 design/03 §5）、`guild.weekly-match`、行事曆；`oneshort seed` 補示範公會
 
 **完成標準**：配對黃金測試全數一致；草案生成的並發測試通過。
 

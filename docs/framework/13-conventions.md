@@ -66,6 +66,7 @@ Go 套件的第一個檔案寫在 `// Package xxx ...` doc comment 裡；同套�
 
 - 列表回應 struct 名稱 `<名詞>List`，固定 `{items, next_cursor}`；參照資料也一樣，只是 `next_cursor` 永遠是 `null`。
 - Go 路由路徑用 Gin 語法（`:partyId`）；request struct 名稱 `<用例小寫開頭>Request`／`URI`／`Query`，例如 `reviewApplicationRequest`。
+- 需要重新核對資源權限才能重放回應的寫入路由，以 `AuthorizeReplay` 宣告唯讀檢查。沿用模組的 domain policy，只回傳錯誤，不重跑寫入或輸出回應。原請求仍在交易內獨立授權。
 - 即時事件型別放在 `internal/events`（Phase 2 用到時建立），struct 名稱為事件類型的 PascalCase（例如 `party.member_joined` → `PartyMemberJoined`），欄位使用 `snake_case` `json` tag。
 - 不為尚未實作的功能預先建立空殼路由、空殼套件或未使用的型別（YAGNI）。
 

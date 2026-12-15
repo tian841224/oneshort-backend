@@ -27,23 +27,28 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
-func TestGuestExpiry_AccountScopeAndRetries(t *testing.T) {
-	ctx := t.Context()
-	pool := testkit.NewDB(t)
-	runner := db.NewRunner(pool, db.Hooks{})
-	clk := testkit.NewClock()
-	now := clk.Now()
+func newPartyTestModule(t *testing.T, pool *db.Pool, runner db.TxRunner, clk *testkit.Clock) *party.Module {
+	t.Helper()
 	writer := outbox.NewWriter(clk)
 	keys, err := crypto.ParseKeyring("test:" + base64.StdEncoding.EncodeToString(make([]byte, 32)))
 	require.NoError(t, err)
 	logger := slog.Default()
-	m := party.New(party.Deps{
+	return party.New(party.Deps{
 		Pool: pool, Tx: runner, Clock: clk, Outbox: writer, PasswordKeys: keys,
 		Catalog:   catalog.New(catalog.Deps{Pool: pool, Tx: runner, Logger: logger}),
 		Identity:  identity.New(identity.Deps{Pool: pool, Tx: runner, Clock: clk, Logger: logger}),
 		Messaging: messaging.New(messaging.Deps{Pool: pool, Tx: runner, Clock: clk, Outbox: writer}),
 		Limiter:   ratelimit.New(nil, clk, logger, ratelimit.Hooks{}),
 	})
+}
+
+func TestGuestExpiry_AccountScopeAndRetries(t *testing.T) {
+	ctx := t.Context()
+	pool := testkit.NewDB(t)
+	runner := db.NewRunner(pool, db.Hooks{})
+	clk := testkit.NewClock()
+	now := clk.Now()
+	m := newPartyTestModule(t, pool, runner, clk)
 
 	guest, member := uuid.New(), uuid.New()
 	a, b := uuid.New(), uuid.New()

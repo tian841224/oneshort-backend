@@ -90,6 +90,20 @@ func (q *Queries) DeleteMemberWeeklyParticipations(ctx context.Context, arg Dele
 	return err
 }
 
+const getGuildDiscordRequirement = `-- name: GetGuildDiscordRequirement :one
+
+SELECT require_discord FROM guild.guilds WHERE id = $1 AND is_active
+`
+
+// 用途：讀寫公會 BOSS 設定、角色配對偏好、每週參與確認，以及查詢配對候選名單。
+// 跨模組讀取一律透過公開的 *_v view，不直接查詢其他模組的底層資料表。
+func (q *Queries) GetGuildDiscordRequirement(ctx context.Context, guildID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, getGuildDiscordRequirement, guildID)
+	var require_discord bool
+	err := row.Scan(&require_discord)
+	return require_discord, err
+}
+
 const insertGuildBossConfig = `-- name: InsertGuildBossConfig :exec
 INSERT INTO guild.guild_boss_configs (
     guild_id, raid_target_id, max_members, min_level, job_slots, enabled, updated_at
@@ -358,11 +372,11 @@ func (q *Queries) ListEnabledGuildBossIDs(ctx context.Context, guildID uuid.UUID
 }
 
 const listGuildBossConfigs = `-- name: ListGuildBossConfigs :many
-
 SELECT
     bc.guild_id,
     bc.raid_target_id,
     rt.name AS raid_target_name,
+    (rt.kind = 'BOSS' AND rt.is_enabled)::boolean AS catalog_enabled,
     bc.max_members,
     bc.min_level,
     bc.job_slots,
@@ -378,6 +392,7 @@ type ListGuildBossConfigsRow struct {
 	GuildID        uuid.UUID
 	RaidTargetID   uuid.UUID
 	RaidTargetName string
+	CatalogEnabled bool
 	MaxMembers     int16
 	MinLevel       int16
 	JobSlots       []byte
@@ -385,8 +400,6 @@ type ListGuildBossConfigsRow struct {
 	UpdatedAt      time.Time
 }
 
-// 用途：讀寫公會 BOSS 設定、角色配對偏好、每週參與確認，以及查詢配對候選名單。
-// 跨模組讀取一律透過公開的 *_v view，不直接查詢其他模組的底層資料表。
 func (q *Queries) ListGuildBossConfigs(ctx context.Context, guildID uuid.UUID) ([]ListGuildBossConfigsRow, error) {
 	rows, err := q.db.Query(ctx, listGuildBossConfigs, guildID)
 	if err != nil {
@@ -400,6 +413,7 @@ func (q *Queries) ListGuildBossConfigs(ctx context.Context, guildID uuid.UUID) (
 			&i.GuildID,
 			&i.RaidTargetID,
 			&i.RaidTargetName,
+			&i.CatalogEnabled,
 			&i.MaxMembers,
 			&i.MinLevel,
 			&i.JobSlots,
@@ -493,4 +507,20 @@ func (q *Queries) ListGuildMatchCandidates(ctx context.Context, arg ListGuildMat
 		return nil, err
 	}
 	return items, nil
+}
+
+const updateGuildDiscordRequirement = `-- name: UpdateGuildDiscordRequirement :exec
+UPDATE guild.guilds SET require_discord = $1, updated_at = $2
+WHERE id = $3 AND is_active
+`
+
+type UpdateGuildDiscordRequirementParams struct {
+	RequireDiscord bool
+	UpdatedAt      time.Time
+	GuildID        uuid.UUID
+}
+
+func (q *Queries) UpdateGuildDiscordRequirement(ctx context.Context, arg UpdateGuildDiscordRequirementParams) error {
+	_, err := q.db.Exec(ctx, updateGuildDiscordRequirement, arg.RequireDiscord, arg.UpdatedAt, arg.GuildID)
+	return err
 }

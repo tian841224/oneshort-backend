@@ -46,41 +46,42 @@ INSERT INTO party.parties (
     title, note, channel,
     requires_password, password_ciphertext, requires_approval, allow_unlinked, show_channel_on_card,
     status, hidden_reason, idle_stage, last_activity_at, active_until, close_reason, closed_at,
-    revision, created_at, updated_at
+    revision, created_at, updated_at, generated_by_match_run_id
 ) VALUES (
     $1, $2, $3, $4, $5, $6, $7,
     $8, $9, $10,
     $11, $12, $13,
     $14, $15, $16, $17, $18,
     $19, NULL, NULL, $20, $21, NULL, NULL,
-    $22, $23, $23
+    $22, $23, $23, $24
 )
 `
 
 type InsertPartyParams struct {
-	ID                 uuid.UUID
-	Kind               string
-	Scope              string
-	GuildID            *uuid.UUID
-	Timing             string
-	ScheduledAt        *time.Time
-	Type               string
-	TargetRaidID       *uuid.UUID
-	TargetMapID        *int32
-	TargetCustomName   *string
-	Title              string
-	Note               string
-	Channel            *string
-	RequiresPassword   bool
-	PasswordCiphertext []byte
-	RequiresApproval   bool
-	AllowUnlinked      bool
-	ShowChannelOnCard  bool
-	Status             string
-	LastActivityAt     time.Time
-	ActiveUntil        time.Time
-	Revision           int64
-	CreatedAt          time.Time
+	ID                    uuid.UUID
+	Kind                  string
+	Scope                 string
+	GuildID               *uuid.UUID
+	Timing                string
+	ScheduledAt           *time.Time
+	Type                  string
+	TargetRaidID          *uuid.UUID
+	TargetMapID           *int32
+	TargetCustomName      *string
+	Title                 string
+	Note                  string
+	Channel               *string
+	RequiresPassword      bool
+	PasswordCiphertext    []byte
+	RequiresApproval      bool
+	AllowUnlinked         bool
+	ShowChannelOnCard     bool
+	Status                string
+	LastActivityAt        time.Time
+	ActiveUntil           time.Time
+	Revision              int64
+	CreatedAt             time.Time
+	GeneratedByMatchRunID *uuid.UUID
 }
 
 // 用途：party 建立隊伍的寫入查詢：隊伍、席位與隊長成員在同一個交易內寫入。
@@ -110,6 +111,7 @@ func (q *Queries) InsertParty(ctx context.Context, arg InsertPartyParams) error 
 		arg.ActiveUntil,
 		arg.Revision,
 		arg.CreatedAt,
+		arg.GeneratedByMatchRunID,
 	)
 	return err
 }

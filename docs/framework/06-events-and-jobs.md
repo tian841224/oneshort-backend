@@ -177,7 +177,7 @@ type Job struct {
 | `identity.guest-purge` | 每小時。僅清除已過期且無隊伍資格的訪客。若仍有未滿 24 小時的大廳或隊聊訊息，延後清除。曾入隊者還須等所有參與過的隊伍關閉超過 72 小時 | identity |
 | `identity.session-purge` | 每日 04:00（遊戲時區） | identity |
 | `identity.auth-cleanup` | 每 1 小時（刪除過期的 `merge_intents`） | identity |
-| `guild.weekly-match` | 週四 08:00（遊戲時區），週期開始前可補跑 | guild |
+| `guild.weekly-match` | 每週四 08:00（Asia/Taipei）配對下週場次。補跑及重試以原排程時點為準，到目標週一 00:00 即停止。每批按 ID 升序讀取最多 100 個公會，每個公會獨立交易。處理與重試規則見下方 | guild |
 | `messaging.chat-retention` | 每 10 分鐘 | messaging 依頻道種類分批清理。大廳與隊伍保留 24 小時，公會保留 30 天。每批最多刪除 500 則，略過已鎖定的資料 |
 | `messaging.notification-retention` | 每 1 小時（刪除建立超過 7 天的通知） | messaging |
 | `stats.daily-snapshot` | 每日 00:00:30（遊戲時區），當日可補跑 | stats |
@@ -186,3 +186,9 @@ type Job struct {
 | `platform.outbox-retention` | 每日 04:15（遊戲時區），24 小時內可補跑 | platform |
 | `platform.idempotency-retention` | 每 1 小時 | platform |
 | `moderation.telegram-update-retention` | 每日 | moderation |
+
+**每週公會配對（C113）**
+
+- 只掃描原排程時點已建立、目前仍有效且目標週期沒有 `SCHEDULED` 紀錄的公會。以每批最後一個公會 ID 接續查詢，遇到單一公會失敗仍繼續處理後面的公會。
+- [鎖住公會](04-data-and-transactions.md#53-聚合根鎖)後重查狀態。有隊伍生成時寫入 `SCHEDULED`／`GENERATED`。若該週期已有草案或生成紀錄，或此次配不成隊，寫入 `SCHEDULED`／`CANCELLED` 表示排程已處理，不列入生成歷史，也不發通知。重試時即使有人新加入，這些公會也不重算。
+- 公會仍有效但鎖不到，或交易失敗，均不留下處理紀錄。部分公會失敗記為 `PARTIAL`，全部失敗記為 `FAILED`，依 §4.2 重試。週一 00:00 後，幹部仍可針對本週尚未開始的場次手動補配或確認草案。

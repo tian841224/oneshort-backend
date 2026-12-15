@@ -21,6 +21,8 @@ type MatchInput struct {
 	BossIDs              []uuid.UUID
 	AssignedCharacterIDs []uuid.UUID
 	RequireDiscord       bool
+	// FirstSlot 是第一個尚未開打的時段，等於整週時段數時已無可排時段。
+	FirstSlot int
 }
 
 // MatchBoss 使用本次套用覆寫後的設定，MinMembers 為零表示必須滿團。
@@ -40,9 +42,9 @@ type MatchCharacter struct {
 
 // Plan 每個角色只出現一次。跳過與未配對的名單依角色 ID 排序。
 type Plan struct {
-	Parties   []PlannedParty
-	Skipped   []MatchExclusion
-	Unmatched []MatchExclusion
+	Parties   []PlannedParty   `json:"parties"`
+	Skipped   []MatchExclusion `json:"skipped"`
+	Unmatched []MatchExclusion `json:"unmatched"`
 }
 
 type PlannedParty struct {
@@ -79,6 +81,9 @@ const (
 
 // BuildMatchPlan 依時段由早到晚組隊。只使用輸入的名冊與條件，不改動偏好或公會設定。
 func BuildMatchPlan(in MatchInput) (Plan, error) {
+	if in.FirstSlot < 0 || in.FirstSlot > gamecalendar.SlotsPerWeek {
+		return Plan{}, ErrInvalid
+	}
 	bosses := make(map[uuid.UUID]MatchBoss, len(in.Bosses))
 	for _, boss := range in.Bosses {
 		id := boss.RaidTargetID
@@ -112,9 +117,18 @@ func BuildMatchPlan(in MatchInput) (Plan, error) {
 			plan.Skipped = append(plan.Skipped, MatchExclusion{c.CharacterID, reason})
 			continue
 		}
-		remaining[c.CharacterID] = InsufficientCandidates
+		upcoming := false
 		for _, slot := range c.TimeSlots {
+			if slot < in.FirstSlot {
+				continue
+			}
+			upcoming = true
 			slots[slot] = append(slots[slot], c)
+		}
+		if upcoming {
+			remaining[c.CharacterID] = InsufficientCandidates
+		} else {
+			plan.Skipped = append(plan.Skipped, MatchExclusion{c.CharacterID, NoEligibleBoss})
 		}
 	}
 

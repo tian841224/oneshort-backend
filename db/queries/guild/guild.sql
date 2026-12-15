@@ -18,7 +18,7 @@ VALUES (sqlc.arg(guild_id), sqlc.arg(account_id), sqlc.arg(role), sqlc.arg(joine
 -- name: GetGuildForUpdate :one
 SELECT
     id, name, description_html, icon_url, join_mode, password_hash,
-    capacity, min_level, is_active, created_by, created_at, updated_at
+    capacity, min_level, is_active, created_by, created_at, updated_at, require_discord
 FROM guild.guilds
 WHERE id = sqlc.arg(id)
 FOR UPDATE;

@@ -1,5 +1,5 @@
 ---
-description: 隊伍成員、席位、申請、活動排他、訪客離隊與示範隊伍規則
+description: 隊伍成員、席位、申請、活動排他、公會配對建隊與行事曆、訪客離隊及示範隊伍規則
 covers:
   - internal/party/
   - db/queries/party/
@@ -17,6 +17,7 @@ covers:
   - db/migrations/guest_activity_integration_test.go
   - db/migrations/demo_parties_integration_test.go
   - db/migrations/20261214061929_guild_party_indexes.sql
+  - db/migrations/20261215072858_guild_match_runs.sql
   - internal/app/party_guild_read_integration_test.go
   - internal/app/party_guild_write_integration_test.go
   - internal/app/party_guild_lifecycle_integration_test.go
@@ -38,17 +39,18 @@ covers:
 
 ### 1.1 PartyPolicy（`internal/party/domain/policy.go`，純函式）
 
-所有「因種類而異」的規則都只能寫在這裡，用例與 handler 不得自行判斷 `kind`／`scope`／`timing`。3.2 依 [framework/03 §1.1](../framework/03-module-anatomy.md) 決定拆出 `internal/party/domain/`：隊伍狀態由席位佔用推導、建立時隊長佔第一格、即時隊伍的成員佔用活動排他，聚合欄位因此不匯出，只能透過 `domain.New` 與之後的方法改變，PartyPolicy 也放在這個套件（domain 不能 import 主套件）。目前只實作有呼叫端的規則（開放訪客、席位條件、活動排他、密碼與審核可否並存、公開列表、誰能管理、目前支援的範圍、可否預約、開放房間的頻道是否公開、可否用申請加入），其餘規則隨第一個使用它的用例加入。
+所有「因種類而異」的規則都只能寫在這裡，用例與 handler 不得自行判斷 `kind`／`scope`／`timing`。依 [framework/03 §1.1](../framework/03-module-anatomy.md) 將隊伍聚合與 PartyPolicy 放在 `internal/party/domain/`。聚合欄位不匯出，只能透過 `domain.New` 與聚合方法改變。狀態由席位佔用推導，手動建隊時隊長佔第一格，公會配對建隊則保留核定席位。即時隊伍的成員佔用活動排他。
 
 | 規則 | 推導 |
 |---|---|
 | 是否允許訪客參與 | `scope=PUBLIC && timing=IMMEDIATE` |
 | 訪客能否建立 | 同上，且 `guild_id` 為空 |
 | 席位可否設職業／等級／必填條件 | `kind=STANDARD` |
+| 可否依配對名單建隊 | `kind=STANDARD && scope=GUILD && timing=SCHEDULED`，限指定 catalog BOSS，無密碼、免審核 |
 | 加入是否佔用活動排他 | `timing=IMMEDIATE`：一般與快速隊伍都算，同帳號只能佔用一支即時隊伍，同隊可多角色（C71）。預約隊伍一律不佔用、也不受限制 |
 | 是否有 visitor（進入房間但未入隊） | `kind=QUICK` |
 | 被踢次數上限 | 所有種類：同一帳號在同一隊被踢滿 3 次後，不能再申請或加入這一隊；QUICK 也不能再進房（已確認 Q13）。這條規則不因種類而異，列在這裡是為了集中管理 |
-| 入隊方式 | `kind=QUICK`：直接加入（`POST /parties/{id}/members`，依密碼／審核設定；需審核時走申請）。`kind=STANDARD`：一律走申請（`POST /parties/{id}/applications`），`requires_approval=false` 時同一交易內自動接受；對 STANDARD 呼叫直接加入回 409 `PARTY_JOIN_METHOD_INVALID` |
+| 玩家主動加入既有隊伍 | QUICK 可經 `POST /parties/{id}/members` 直接加入，需審核時走申請。STANDARD 一律走申請（`POST /parties/{id}/applications`），`requires_approval=false` 時同一交易內自動接受。對 STANDARD 呼叫直接加入回 409 `PARTY_JOIN_METHOD_INVALID` |
 | 誰能管理（審核、踢人、改設定、關閉） | 隊長；`scope=GUILD` 時加上公會 LEADER／OFFICER；管理員只能強制關閉 |
 | 誰能確認仍在（liveness） | STANDARD：任何成員；QUICK：只有隊長 |
 | 頻道（`channel`）對誰可見 | 成員與管理者；QUICK 開放房間的詳情對任何人可見，`show_channel_on_card` 為 true 時卡片可見 |
@@ -60,7 +62,8 @@ covers:
 |---|---|
 | 一般公開即時隊伍 | `STANDARD / PUBLIC / IMMEDIATE` |
 | 一般公開預約隊伍 | `STANDARD / PUBLIC / SCHEDULED` |
-| 公會隊伍、配對生成隊伍 | `STANDARD / GUILD / SCHEDULED 或 IMMEDIATE` |
+| 手動建立公會隊伍 | `STANDARD / GUILD / SCHEDULED 或 IMMEDIATE` |
+| 公會配對建隊 | `STANDARD / GUILD / SCHEDULED`，`type=BOSS` |
 | 快速隊伍 | `QUICK / PUBLIC / IMMEDIATE` |
 | 訪客建立的隊伍 | 以上兩種之一，隊長是訪客帳號的角色 |
 
@@ -85,13 +88,13 @@ covers:
 | 即時改預約 | 否 | — | 否 | 否 |
 | 出現在公開列表 | 是 | 是 | 否（只出現在公會列表） | 是 |
 
-公會隊伍的 `timing` 兩種都可能：手動建立可選，配對生成固定為 `SCHEDULED`。訪客不能參與任何 `scope=GUILD` 或 `timing=SCHEDULED` 的隊伍。
+手動建立公會隊伍可選即時或預約。配對建隊一律預約，建隊時直接依名單入席，後續加入空席依上表走申請。訪客不能參與任何 `scope=GUILD` 或 `timing=SCHEDULED` 的隊伍。
 
 ## 2. 資料表（schema `party`）
 
 | 表 | 主要欄位 | 約束與說明 |
 |---|---|---|
-| `parties` | `id`, `kind`, `scope`, `guild_id`, `timing`, `scheduled_at`, `type`, `target_raid_id`, `target_map_id`, `target_custom_name`, `title`, `note`, `channel`, `requires_password`, `password_ciphertext`, `requires_approval`, `allow_unlinked`, `show_channel_on_card`, `status`, `hidden_reason`, `idle_stage`, `last_activity_at`, `active_until`, `close_reason`, `closed_at`, `revision`, `created_at`, `updated_at` | CHECK：種類組合合法、目標欄位與 `type` 一致（三擇一）、`password_ciphertext` 與 `requires_password` 一致、狀態與 `hidden_reason`／`idle_stage`／`close_reason` 一致；不設 `recruit_until`（已確認 Q10，C35）。配對生成隊伍的 `generated_by_match_run_id` 與其外鍵於 5.6 補上，`guild_id` 外鍵於 5.1 補上 |
+| `parties` | `id`, `kind`, `scope`, `guild_id`, `generated_by_match_run_id`, `timing`, `scheduled_at`, `type`, `target_raid_id`, `target_map_id`, `target_custom_name`, `title`, `note`, `channel`, `requires_password`, `password_ciphertext`, `requires_approval`, `allow_unlinked`, `show_channel_on_card`, `status`, `hidden_reason`, `idle_stage`, `last_activity_at`, `active_until`, `close_reason`, `closed_at`, `revision`, `created_at`, `updated_at` | CHECK 檢查種類組合、目標欄位與 `type` 一致（三擇一）、`password_ciphertext` 與 `requires_password` 一致、狀態與 `hidden_reason`／`idle_stage`／`close_reason` 一致。`parties_match_scope_ck` 限制只有 `scope=GUILD` 可以記錄配對來源。手動建隊的來源為 NULL。不設 `recruit_until`（已確認 Q10，C35） |
 | `party_slots` | `id`, `party_id`, `slot_order`, `job_class_ids smallint[]`（職業 OR 條件，空陣列代表不限）, `min_level`, `max_level`, `is_required`, `note` | `UNIQUE(party_id, slot_order) DEFERRABLE INITIALLY DEFERRED`；`slot_order` 1–6（每隊最多 6 格）；`UNIQUE(id, party_id)` 讓成員與申請的複合外鍵保證席位屬於同一支隊伍 |
 | `party_members` | `id`, `party_id`, `slot_id`（歷史成員可為 NULL）, `character_id`（NULL = 手動佔位）, `role`（`LEADER`／`MEMBER`）, `exclusive`, `quick_password_verified`（只有在隊角色可以保留快速隊伍密碼驗證）, `placeholder_label`（1–20 字元，只有手動佔位有）, `joined_at`, `chat_after_id`, `left_at`, `leave_reason`, `member_count_at_leave`, `left_revision`（見 §7） | 見下方索引；**不刪除，只結束**；手動佔位不佔用活動排他、隊長必須是真實角色、在隊的成員一定有席位 |
 | `party_applications` | `id`, `party_id`, `character_id`, `preferred_slot_id`, `status`, `cancel_reason`, `created_at`, `decided_at`, `decided_by`（審核者的 `character_id`，系統自動接受或取消時為 NULL；外鍵 `ON DELETE SET NULL`） | `UNIQUE(party_id, character_id) WHERE status='PENDING'`；沒有申請訊息欄位（文件未定義申請訊息的規則）；`cancel_reason`：`APPLICANT`、`ACCEPTED_ELSEWHERE`、`NO_COMPATIBLE_SLOT`、`PARTY_CLOSED`、`REMOVED_BY_EDIT`、`GUILD_LEFT`、`GUEST_EXPIRED`、`SETTINGS_CHANGED`，只有 `CANCELLED` 才有 |
@@ -113,6 +116,8 @@ covers:
 | 每隊一位隊長 | `UNIQUE(party_id) WHERE role='LEADER' AND left_at IS NULL` | |
 | 公開列表 | `ListPublicParties` 使用 `parties_public_list_idx (created_at DESC, id DESC)`，限 `scope='PUBLIC'` 且為招募中或已滿員 | 依 `(created_at, id)` 游標分頁，固定條件可使用部分索引 |
 | 個人與公會列表 | `ListMemberParties` 分別從角色的在隊紀錄、指定公會選出候選隊伍，共用卡片與篩選。公會列表有 `(guild_id, created_at DESC, id DESC)` 與 `(guild_id, status, created_at DESC, id DESC)` 部分索引 | `guild_id` 非空才納入索引。公會卡片另用 `ListGuildPartySlots` 一次批次取得這一頁的席位 |
+| 公會配對與行事曆 | `parties_guild_boss_schedule_idx (guild_id, scheduled_at, id)` | 只索引 `GUILD`、`SCHEDULED`、`BOSS` 且狀態為 `RECRUITING` 或 `ACTIVE` 的隊伍，依公會與開打時間範圍查詢 |
+| 配對來源 | `parties_match_run_id_uq UNIQUE (generated_by_match_run_id, id)` | 供公會的隊伍對照表參照。批次 ID 放在索引首欄，亦支援按來源批次檢查哪些隊伍仍在引用 |
 | 閒置掃描 | `parties_lifecycle_idx (status, last_activity_at, id)`，涵蓋公開、公會的招募中、已滿員與閒置隱藏隊伍 | 依狀態、活動時間與 ID 分批讀取，排除手動隱藏及已關閉隊伍 |
 | 角色外鍵 | `party_members(character_id)`、`party_applications(character_id)`、`party_visitors(character_id)`、`party_password_grants(account_id)`、`party_applications(decided_by) WHERE decided_by IS NOT NULL` | `ON DELETE CASCADE`／`SET NULL` 外鍵與參與歷史查詢（framework/04 §3） |
 | 席位唯一 | `UNIQUE(party_id, slot_order)` 為可延遲約束；`EXCLUDE USING btree (slot_id WITH =)` | 一格一人的排除約束必須指定 `USING btree`，因為不使用 GiST 擴充 |
@@ -120,7 +125,9 @@ covers:
 外鍵與刪除行為：
 - `party_members.character_id`、`party_applications.character_id`、`party_visitors.character_id` → `identity.characters(id)` `ON DELETE CASCADE`（只有訪客清除會真的刪角色；會員角色是軟刪除）。
 - `target_raid_id` → `catalog.raid_targets(id)`、`target_map_id` → `catalog.maps(id)`。
-- `guild_id` → `guild.guilds(id)`（公會只軟刪除）。
+- `guild_id` → `guild.guilds(id)`，`ON DELETE RESTRICT`（公會只軟刪除）。
+- `parties_generated_by_match_run_id_fk` 將 `(guild_id, generated_by_match_run_id)` 對應到 `guild.guild_match_runs(guild_id, id)`，`ON DELETE RESTRICT`。手動隊伍的來源批次為 NULL。配對建隊只能引用同公會的批次。
+- `guild_match_run_parties_party_id_fk` 將 `guild.guild_match_run_parties(party_id, run_id)` 對應到 `party.parties(id, generated_by_match_run_id)`，`ON DELETE RESTRICT`。生成紀錄只能列入該批次實際建立的隊伍，排除手動隊伍和其他批次的隊伍。這兩項跨模組複合外鍵為 ADR-DRAFT-25 核定的例外。
 
 ## 3. 聚合與狀態機
 
@@ -144,7 +151,7 @@ covers:
 - `close_reason` 支援 `LEADER_CLOSED`、`IDLE_TIMEOUT`、`LEADER_EXPIRED`（訪客隊長結束身分且無人接任，或快速隊伍閒置時找不到房主）、`ADMIN`、`GUILD_DISBANDED`、`EMPTY`（公會隊伍移出隊長後無人接任）。
 - `leave_reason` 使用 `LEFT`、`KICKED`、`GUEST_EXPIRED`、`GUILD_LEFT`、`PARTY_CLOSED`、`REMOVED_BY_EDIT`。資料庫保留 `MERGE_CONFLICT` 供讀取歷史紀錄，不再寫入。
 - 隊伍關閉時，仍在的角色和手動佔位一起寫入 `left_at` 與 `leave_reason=PARTY_CLOSED`，保留 `slot_id` 供唯讀查詢。真實角色另記離隊版本與含手動佔位的關團人數。清除密碼驗證、看房紀錄與隊聊，解除活動排他。待審申請改為 `CANCELLED`，原因為 `PARTY_CLOSED`。
-- **`active_until`**（已確認 Q10）：建立時 = 開始時間（即時隊伍 = 建立時間）+ 24 小時，可用 PATCH 調整。只用於列表的「進行中／即將開始」篩選，**不會**因到期而關閉隊伍。
+- **`active_until`** 只用於列表的「進行中／即將開始」篩選，**不會**因到期而關閉隊伍。手動建隊預設為開始時間（即時隊伍為建立時間）加 24 小時，公會配對建隊為 `scheduled_at` 加 2 小時。兩者都能用 PATCH 調整（已確認 Q10、Q16）。
 - **`timing` 只能從預約改成即時**（已確認 Q23）：PATCH 把 `scheduled_at` 改成「現在」或清空時，隊伍變成即時隊伍，開始時間 = 修改當下。即時改預約一律拒絕（要改就另建預約隊伍）。
   - 變成即時後，所有現任成員開始佔用活動排他（`exclusive=true`）。任一成員的帳號已有角色在其他即時隊伍時，整次修改回 409 `PARTY_ACTIVITY_CONFLICT`，隊伍不變。
   - 成功時，比照「被接受進即時隊伍」：取消這些帳號所有角色在其他即時隊伍的待審申請並通知。本隊待審者中，已佔用其他即時隊伍的帳號也會被自動取消申請。
@@ -219,6 +226,7 @@ covers:
 | 用例 | 交易內步驟摘要 |
 |---|---|
 | `CreateParty` | 交易外：`domain.New` 驗證輸入並建聚合、檢查 catalog 參照（目標、職業）、加密密碼 → 交易內：`identity.LockOwnedCharacter`（隊長角色）→ 用最新身分授權（訪客只能建公開即時隊伍）→ 公會隊伍呼叫 `guild.LockMemberRole` → 即時隊伍先檢查帳號佔用，鎖住其他即時隊伍並取消本帳號的待審申請 → 存隊伍、席位、隊長成員 → outbox（`parties.changed`）→ 在同一交易內以建立者最新身分組出詳情，提交成功才回傳 |
+| `CreateGuildParties` | 沿用 `guild` 已鎖定名冊及驗證資格的交易 → `domain.New` 依配對名單驗證隊長、席位與成員 → 逐隊寫入配對來源、席位與初始成員 → 每隊寫一筆 `parties.changed` 到 outbox，只通知所屬公會房間。`guild` 在同一交易記錄生成結果及配對通知，任一步驟失敗一併回滾 |
 | `UpdateParty`（PATCH） | （GUILD 時 `guild.LockMemberRole`）→ 鎖隊伍 → 授權 → domain 套用部分欄位（時間窗口規則同附錄）→ 存。**預約改即時**時，先無鎖確認管理資格、讀取本隊成員與待審者和成員帳號在其他即時隊伍的 PENDING → `identity.LockSessionWithAccounts` 鎖住所有相關帳號 → `identity.LockCharacters` 鎖住在隊角色 →（GUILD 時 `guild.LockMemberRole`，必須在角色之後）→ 單一語句依 id 升序鎖住本隊與那些即時隊伍 → 重讀確認角色與帳號歸屬、待審人和隊伍集合不變（變了回 409 `PARTY_CONCURRENT_CHANGE`）→ 設 `exclusive` → 取消其他即時隊伍的 PENDING（規則見 §3） |
 | `ReplaceParty`（PUT，編輯隊伍） | 重驗 session、預查管理權 → 讀取在隊角色 ID，依序透過 `identity.LockCharacters` 鎖定 → 鎖隊伍並重驗管理權 → 比對版本與原名單 → domain 規劃席位、成員、手動佔位與離隊 → 寫入並依最終空位重判待審申請 → 刪格、更新版本、通知。詳見本文 §13 |
 | `CloseParty` | 重驗 session → 公會隊伍先鎖公會及成員 → 鎖隊伍 → 確認隊長或公會管理權 → `closeLockedParty` 在同一交易變更狀態、清除看房、結束席位、呼叫 `messaging.DeletePartyChat`、刪除檢視授權、取消申請、寫入通知與撤銷事件。閒置、找不到房主、無人接任與公會解散也共用此流程 |
@@ -242,13 +250,13 @@ covers:
 |---|---|---|
 | `Wire(guild)` | app | 接上公會模組的 `LockMemberRole` |
 | `RevokeGuildManagement(ctx, tx, guildID, accountID)` | guild | 在公會交易內撤銷僅憑職務訂閱的隊伍狀態房間，保留本人在隊的房間 |
-| `CreateGuildParties(ctx, tx, guildID, plans)` | guild | 配對建隊並回傳 party ID，由呼叫者在同一交易內驗證公會權限。隊伍固定為 `BOSS`／`GUILD`／`SCHEDULED`、無密碼、免審核，`active_until = scheduled_at + 2 小時`。依公會配對設定決定 `allow_unlinked`，預設為 `true`，只有公會要求綁定 Discord 時才為 `false`（C103）。狀態照一般規則重算，滿員即 ACTIVE（已確認 Q16） |
+| `CreateGuildParties(ctx, tx, guildID, generatedAt, plans) ([]uuid.UUID, error)` | guild | 依 `[]GuildPartyPlan` 生成預約 BOSS 隊伍，按輸入順序回傳隊伍 ID。呼叫端負責鎖定帳號、角色、公會與會員，重驗權限、資格與既有佔席。整批沿用呼叫端檢查週期及場次時的生成時間 `generatedAt`。建隊條件見[附錄 §4.2](#42-公會配對建隊) |
 | `EvictFromGuildParties(ctx, tx, guildID, accountID)` | guild | 離會／被踢：從該公會**所有未關閉**的隊伍移出該帳號所有角色（`leave_reason=GUILD_LEFT`），不論是否滿員、是否已開打（已確認 Q15）；他是隊長時由席位順序最前的其他成員接任（跳過手動佔位），沒有其他成員就關閉（`EMPTY`）；同時以 `GUILD_LEFT` 取消該帳號待審申請、清除密碼檢視授權，其他公會不受影響 |
 | `CloseGuildParties(ctx, tx, guildID)` | guild | 停用公會前用 `GUILD_DISBANDED` 關閉所有未關閉的公會隊伍，撤銷成員與公會管理者訂閱 |
 | `ForceClose(ctx, tx, partyID, adminAccountID)` | moderation | 管理員強制關閉 |
 | `CountActiveParties(ctx, q)` | moderation | 儀表板：RECRUITING＋ACTIVE 數量 |
-| `ListGuildBossAssignments(ctx, q, guildID, cycle)` | guild | 列出同公會同週期招募中或已滿員的預約 BOSS 隊伍已佔席的角色。配對只排除這些角色，既有隊伍不占用本次配對的帳號同日名額（C104） |
-| `ListAccountGuildSchedule(ctx, q, accountID, guildID, from, to)` | guild | 公會行事曆：該帳號角色已指派的 BOSS 公會隊伍 |
+| `ListGuildBossAssignments(ctx, q, guildID, cycle) ([]uuid.UUID, error)` | guild | 查詢指定公會在 `[cycle.Start, cycle.End)` 已佔席的角色，按角色 ID 升序去重。配對只排除這些角色，既有隊伍不佔用本次配對的帳號同日名額（C104） |
+| `ListAccountGuildSchedule(ctx, q, accountID, guildID, from, to) ([]GuildScheduleItem, error)` | guild | 查詢指定公會現任會員在 `[from, to)` 仍佔席的啟用角色，每隊每角色一筆，依開打時間、隊伍 ID、角色 ID 升序排列 |
 | `OnGuestExpired(ctx, tx, accountID) (leftParty bool, cancelledApplications int, err error)` | identity | 呼叫端已鎖定訪客帳號。沿用同一交易結束隊伍身分，回傳是否實際離隊及這次取消的待審數（C84、C85） |
 | `ListMergeBlockers(ctx, q, sourceID, targetID)` | identity | 雙方帳號與角色已鎖定，依目前成員資格和待審申請回報會員合併阻擋原因，不包含房間或角色資訊 |
 | `GetMemberCapabilities(ctx, q, partyID, principal)` | messaging、guide、realtime 房間授權 | 回傳 `{IsMember, IsManager, IsVisitor, HasPendingApplication}` |
@@ -260,6 +268,10 @@ covers:
 | `party.guest_activity_v(account_id, party_id)` | identity、party | 列出仍有訪客資格的隊伍。過期排程據此補處理已過期的舊資料，仍有資格時不得清除帳號 |
 | `PrepareDemoParties(clk) (*DemoParties, error)` | app | 交易外準備公開快速房與隔天的預約團，交易重試沿用同一組 ID 和時間 |
 | `(*DemoParties).SeedDemoParties(ctx, tx, owners) (int64, error)` | identity | 實作 `identity.DemoPartySeeder`，在示範帳號交易內依已鎖定的角色歸屬補建缺少的隊伍，回傳新增數。詳見 [framework/10 §2.3](../framework/10-deployment-environments.md#23-示範資料) |
+
+`GuildPartyPlan` 帶入 `RunID`、`BossID`、`LeaderCharacterID`、`Title`、`ScheduledAt`、`AllowUnlinked`、`MinLevel` 與依席位順序排列的 `Slots []GuildPartySlot`。每格含 `CharacterID`、`JobClassIDs`、`Required`。`CharacterID=uuid.Nil` 代表空席，不能用於必要席位。隊長必須在名單中，且同隊不得重複指派同一角色。
+
+佔席與行事曆查詢都按開打時間篩選，只計入招募中或已滿員的公會預約 BOSS 隊伍，涵蓋配對與手動建隊，排除離隊紀錄與手動佔位。`GuildScheduleItem` 回傳 `party_id`、`character_id`、`boss_id`、`scheduled_at`（UTC）、`target_name`、`character_name`、`character_code`（可為 `null`）。手動自訂 BOSS 時 `boss_id` 為 `null`，`target_name` 顯示自訂名稱。
 
 party 實作 `identity.PartyLifecycle`。`ListMergeBlockers` 供會員帳號合併前檢查，`identity.GuestLifecycleHook.OnGuestExpired` 只處理結束身分的訪客帳號。訪客註冊新會員時原地升級，保留所有隊伍資格，不呼叫此方法。
 
@@ -287,7 +299,7 @@ party 實作 `identity.PartyLifecycle`。`ListMergeBlockers` 供會員帳號合�
 
 隊聊（C73、C74）使用 `party:{id}:chat` 與 `GET /parties/{partyId}/messages`。在隊帳號能讀與訂閱，只能用目前選取且在隊的角色發言。公會隊伍還須保有會員資格，管理權本身不授予隊聊資格。發言、限流與歷史格式見 [design/05 §4](05-realtime-notification-chat.md#4-聊天)。
 
-- `chat_after_id` 是帳號本次連續在隊期間的訊息起點，必須非負。建隊時的隊長與手動佔位為 0。入隊先鎖隊伍與仍在隊的真實成員，再讀取該隊已提交的最新訊息編號。同帳號有角色在隊就沿用原起點。A 加入後 B 也加入，A 離開、B 留下時仍從 A 加入時起算。兩人都離開後重新入隊才重算。
+- `chat_after_id` 是帳號本次連續在隊期間的訊息起點，必須非負。建隊時的全體初始成員與手動佔位為 0。入隊先鎖隊伍與仍在隊的真實成員，再讀取該隊已提交的最新訊息編號。同帳號有角色在隊就沿用原起點。A 加入後 B 也加入，A 離開、B 留下時仍從 A 加入時起算。兩人都離開後重新入隊才重算。
 - 訪客結束身分後，原參與歷史和隊聊起點仍屬訪客。登入既有會員時，只依會員自己的在隊資格和起點讀取。接任隊長的成員保留原起點（C74、C86）。
 - HTTP 歷史與即時訂閱都只接受大於起點的編號。訪客發言保留原作者與時間，依原期限清除，關團時一併清除隊聊。詳見 [ADR-DRAFT-20](../adr/ADR-DRAFT-20-party-chat-visibility.md)。
 
@@ -314,7 +326,7 @@ STANDARD 按帳號通知所有成員並送隊伍房間。QUICK 只通知房主�
 
 ## 10. 3.2 的 API 契約與決定
 
-建立、詳情、列表與密碼驗證分別使用 `POST /parties`、`GET /parties`、`GET /parties/{id}`、`POST /parties/{id}/password-checks`。各端點共用以下規則。
+手動建立、列表、詳情與密碼驗證分別使用 `POST /parties`、`GET /parties`、`GET /parties/{id}`、`POST /parties/{id}/password-checks`。本節的建隊規則適用於 `POST /parties`，公會配對建隊另見附錄 §4.2。
 
 | 項目 | 決定 |
 |---|---|
@@ -470,7 +482,7 @@ STANDARD 按帳號通知所有成員並送隊伍房間。QUICK 只通知房主�
 
 ### 3. 狀態
 
-| 狀態 | 意義 | 公開搜尋可見 |
+| 狀態 | 意義 | 公開隊伍在公開搜尋可見 |
 |---|---|---|
 | `RECRUITING` | 招募中（有空位） | 是 |
 | `ACTIVE` | 已滿員 | 是 |
@@ -490,22 +502,33 @@ CLOSED                       唯讀，不能修改、不能重新顯示
 
 ### 4. 建立隊伍
 
-1. 必須指定隊長角色，且該角色屬於建立者、仍為啟用狀態。
+手動建隊（`POST /parties`）依下列規則處理。
+
+1. 必須指定建立者名下仍啟用的角色當隊長，佔第一格。
 2. 隊伍類型與目標必須相符（§1.1）。
 3. 席位：至少 1 格、最多 6 格；人數上限永遠等於席位數。
-4. 建立時可把建立者自己的角色預先放進空席位；同一角色不能同時佔兩格；隊長必須佔其中一格。
+4. 隊長可把自己的其他角色放進空席位。同一角色不能同時佔兩格。
 5. 設定「加入需要密碼」時必須提供密碼；關閉時清除密碼。
-6. 「允許未綁 Discord 的參與者」（`allow_quick_login_players`）未指定時預設為允許。
+6. 「允許未綁 Discord 的參與者」（`allow_unlinked`）未指定時預設為允許。
 
 #### 4.1 時間欄位
 
 | 欄位 | 預設 |
 |---|---|
 | `scheduled_at` | 空值代表即時隊伍 |
-| `active_until` | 現在（預約隊伍為 `scheduled_at`）＋ 24 小時 |
+| `active_until` | 手動建隊為現在（預約隊伍為 `scheduled_at`）加 24 小時，公會配對建隊為 `scheduled_at` 加 2 小時 |
 
 - 不設 `recruit_until` 欄位；隊伍閒置一小時後自動隱藏（已確認 Q10，C35）。
 - 即時公開隊伍不能改成預約隊伍（要改就另建預約隊伍）；預約隊伍可改成「現在」開始（已確認 Q23，規則見本文 §3）。
+
+#### 4.2 公會配對建隊
+
+- 每週排程或會長、幹部確認草案時，依名單直接建立公會預約 BOSS 隊伍。以 BOSS 名稱作隊名，無密碼、免審核，`allow_unlinked` 取公會最新 `require_discord` 的反值。公會預設不要求綁定，會長與幹部可在 BOSS 設定修改（C103、C111、C114）。
+- 會長與幹部可在確認時換隊長、替換整隊席位人選。手動指派可以納入未填偏好、已撤回參加、未選該 BOSS 或時段的角色。同帳號多角色可同日、同隊，同一角色可跨隊，但在同隊只能佔一格。隊長保留核定席位，可以在第一格以外。
+- 手動覆寫保留草案的 BOSS、時段、等級門檻、人數與職業範本。送出的名單須包含隊長、達到最低人數並填滿必要席位。本週只補配或確認尚未開打的場次（C109、C112）。
+- 確認前只查一次既有佔席。已在同公會、同週期的招募中或已滿員預約 BOSS 隊伍佔席的角色，從名單剔除。確認時重驗 BOSS 啟用狀態及留隊者的會員資格、角色啟用狀態、等級、職業與最新 Discord 要求。資格不符就整筆拒絕並保留草案，供換人或重算（C104、C109）。
+- 若剔除隊長，由調位前席位順序最前的留隊者接任。可在隊內調位補足必要職業，仍缺必要職業或未達最低人數就移除整隊。沒有隊伍留下時取消草案（C110）。
+- 建隊後滿員為 `ACTIVE`，有空席為 `RECRUITING`（C41）。公會收到 `guild.match.completed`，每個入選帳號每隊收到一則 `guild.match.assigned`，只列該帳號在該隊的角色。未生成任何隊伍時不列入生成歷史，也不發配對通知（C113、C114）。
 
 ### 5. 席位
 
@@ -571,7 +594,7 @@ CLOSED                       唯讀，不能修改、不能重新顯示
 
 ### 9. 公會限定隊伍
 
-- 只能由該公會成員建立。
+- 手動建隊限該公會現任成員。公會配對可由每週排程或會長、幹部確認草案後建隊（§4.2）。
 - 讀取、修改、刪除、驗證密碼、申請、審核、席位操作、在待審申請列表中出現、收到即時更新，都需要目前仍是該公會成員。公會資訊缺漏或矛盾時一律拒絕。
 - 隊長、該公會會長與幹部可以管理公會隊伍，包含依 ID 編輯隱藏隊伍。關團後即使有管理職務也只能依關團當時的在隊資格讀取，不能編輯。一般成員可查看及申請可見的隊伍。
 - 公開搜尋及近期活動不列公會隊伍。公會列表與個人列表規則見本文 §6。離會、被踢或公會解散後，保留紀錄但不顯示該公會的隊伍、申請、詳情及參與歷史（C90、C91）。

@@ -53,7 +53,7 @@ func PrepareDemoParties(clk clock.Clock) (*DemoParties, error) {
 				continue
 			}
 			in.TargetCustomName = &target
-			agg, err := prepareParty(in, now)
+			agg, err := prepareParty(in, now, nil)
 			if err != nil {
 				return nil, err
 			}

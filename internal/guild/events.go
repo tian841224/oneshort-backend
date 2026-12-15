@@ -19,10 +19,30 @@ func (m *Module) publish(ctx context.Context, tx db.Tx, domainEvents []domain.Ev
 	if len(domainEvents) == 0 {
 		return nil
 	}
+	outboxEvents, notifications, err := guildEvents(domainEvents, memberAccountIDs)
+	if err != nil {
+		return err
+	}
+	if len(notifications) > 0 {
+		if err := m.notifier.Notify(ctx, tx, notifications); err != nil {
+			return err
+		}
+	}
+	return m.outbox.Enqueue(ctx, tx, outboxEvents...)
+}
+
+func guildEvents(domainEvents []domain.Event, memberAccountIDs []uuid.UUID) ([]realtime.Event, []messaging.Notification, error) {
 	var outboxEvents []realtime.Event
 	var notifications []messaging.Notification
 	for _, ev := range domainEvents {
 		switch e := ev.(type) {
+		case domain.MatchCompleted:
+			outboxEvents = append(outboxEvents, realtime.ToRoom(realtime.GuildRoom(e.GuildID), events.TypeGuildMatchCompleted,
+				events.GuildMatchCompleted{GuildID: e.GuildID, RunID: e.RunID, PartyCount: e.PartyCount}))
+			for _, a := range e.Assignments {
+				outboxEvents = append(outboxEvents, realtime.ToRoom(realtime.AccountRoom(a.AccountID), events.TypeGuildMatchAssigned,
+					events.GuildMatchAssigned{GuildID: e.GuildID, RunID: e.RunID, PartyID: a.PartyID, CharacterIDs: a.CharacterIDs}))
+			}
 		case domain.GuildCreatedEvent:
 			outboxEvents = append(outboxEvents, realtime.ToRoom(
 				realtime.GuildRoom(e.GuildID),
@@ -88,15 +108,10 @@ func (m *Module) publish(ctx context.Context, tx db.Tx, domainEvents []domain.Ev
 				)
 			}
 		default:
-			return fmt.Errorf("guild.publish: 未處理的領域事件 %T", ev)
+			return nil, nil, fmt.Errorf("guild.publish: 未處理的領域事件 %T", ev)
 		}
 	}
-	if len(notifications) > 0 {
-		if err := m.notifier.Notify(ctx, tx, notifications); err != nil {
-			return err
-		}
-	}
-	return m.outbox.Enqueue(ctx, tx, outboxEvents...)
+	return outboxEvents, notifications, nil
 }
 
 func revokeGuildRooms(guildID, accountID uuid.UUID) realtime.Event {

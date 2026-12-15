@@ -5,7 +5,7 @@
 - 每個模組一個 PostgreSQL schema（`identity`、`catalog`、`party`、`guild`、`guide`、`messaging`、`moderation`、`stats`、`platform`）。
 - 只有擁有者模組的 `db/queries/<模組>/*.sql` 可以寫自己的表。
 - 跨模組讀取只能 JOIN 對方的 `*_v` view。CI 的 `scripts/archcheck` 會掃描 `db/queries/<模組>/` 中所有 `<schema>.<name>` 引用：schema 不是自己且名稱不以 `_v` 結尾就失敗。
-- 跨模組外鍵允許，只能指向對方主鍵；`ON DELETE` 由引用方決定並寫進設計文件。
+- 跨模組外鍵只指向對方主鍵。僅 [ADR-DRAFT-25](../adr/ADR-DRAFT-25-match-run-foreign-keys.md) 列出的 `parties_generated_by_match_run_id_fk`、`guild_match_run_parties_party_id_fk` 可在對方完整主鍵之外加上公會或批次 ID，以具名複合唯一約束保證歸屬。`ON DELETE` 由引用方決定並寫進設計文件。
 
 ## 2. 欄位與型別慣例
 
@@ -94,9 +94,12 @@ func InTx(ctx context.Context) bool
 - 跨帳號登入依 ID 升序對雙方帳號取得 `FOR NO KEY UPDATE`，再以 `FOR SHARE` 鎖住登入會員的角色。快速登入只鎖指定角色，Discord 登入依 ID 升序鎖住該會員的全部角色。訪客註冊新會員時以 `FOR UPDATE` 鎖住自己的主角色，原地升級。
 - [訪客登出、登入既有會員或過期](../design/02-identity-and-session.md#5-訪客生命週期)時，先以 `FOR NO KEY UPDATE` 鎖住訪客帳號，再依 `party.guest_activity_v` 找出受影響的隊伍。以單一語句按 ID 升序 `FOR UPDATE` 鎖住這些隊伍，再依最新名單與資格處理離隊、交接、取消申請及撤銷訂閱。
 - 過期排程先以 `FOR NO KEY UPDATE SKIP LOCKED` 鎖訪客帳號，再按 ID 升序以 `FOR UPDATE` 鎖住尚未撤銷的 session，確認全數失效才結束訪客身分。清除排程另以 `FOR UPDATE SKIP LOCKED` 鎖帳號，重驗隊伍資格、關團名單與聊天保留期限後才能刪除。
-- `oneshort seed` 依序鎖住既有示範帳號（`FOR NO KEY UPDATE`）、示範角色（`FOR SHARE`）與現有示範隊伍（`FOR UPDATE`）。建隊前重驗角色歸屬、代碼與啟用狀態，補快速房前也檢查即時席位及待審申請。
+- `oneshort seed` 在單一交易依序鎖住既有示範帳號（`FOR NO KEY UPDATE`）和示範角色（`FOR SHARE`），重驗角色歸屬、代碼與啟用狀態。兩個示範會員都符合時，依固定 ID 以 `FOR UPDATE` 查詢示範公會，僅在查無資料時建立公會與初始成員。已解散的公會仍保留原列。最後以 `FOR UPDATE` 鎖住現有示範隊伍，補快速房前也檢查即時席位及待審申請。
 - 隊聊發言只寫 messaging。在帳號與角色鎖之後，以 `FOR SHARE` 讀取發言者的在隊成員列直到提交，不鎖隊伍列。新增成員仍須先鎖隊伍，再按 ID 升序 `FOR UPDATE` 鎖住在隊的真實成員，等已取得資格的發言提交後，以下一條 SQL 讀取聊天起點。閒置掃描沿用相同鎖定方式，下一條 SQL 讀最後發言時間。關團結束所有席位後才清除隊聊。見 [ADR-DRAFT-20](../adr/ADR-DRAFT-20-party-chat-visibility.md)。
 - 公會同理：修改會員、申請、公告、配對前先鎖 `guild.guilds` 該列。
+- 配對試算使用唯讀快照。建立或取代草案時先鎖操作者帳號、公會與操作者的會員列，重驗幹部權限。候選名冊到確認建隊時才上鎖。
+- 確認草案與每週自動配對都先預讀名冊，再按順序鎖帳號（`FOR NO KEY UPDATE`）、角色（`FOR SHARE`）、公會（`FOR UPDATE`）。人工確認用 `identity.LockSessionWithAccounts` 一起鎖定操作者、原名單和換人涉及的帳號。排程用 `identity.LockAccounts` 鎖定有偏好的候選帳號，鎖公會時加上 `SKIP LOCKED`。仍有效但鎖不到的公會留待重試。
+- 取得公會鎖後，排程先重查該週期是否已處理或已有草案、生成紀錄。需要建隊時，兩條流程都按帳號 ID 升序以 `FOR SHARE` 鎖定會員列，重驗角色歸屬、會員資格和公會設定。人工確認還須重驗幹部權限，以 `FOR UPDATE` 鎖定該公會的草案並核對版本。建立整批隊伍前只查一次該週期已佔席的角色，配對紀錄、`party.CreateGuildParties` 寫入的隊伍、隊伍對照與 outbox 一併提交。
 
 ### 5.4 用約束取代程式檢查
 

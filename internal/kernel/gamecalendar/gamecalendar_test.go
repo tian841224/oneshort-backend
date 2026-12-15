@@ -34,6 +34,24 @@ func TestConstants_WeekSlots(t *testing.T) {
 	require.Equal(t, 336, gamecalendar.SlotsPerWeek)
 }
 
+func TestCurrentCycle_SlotsAndCalendar(t *testing.T) {
+	start := time.Date(2026, 12, 13, 16, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 12, 20, 16, 0, 0, 0, time.UTC)
+	c := gamecalendar.CurrentCycle(start)
+	require.Equal(t, start, c.Start)
+	require.Equal(t, end, c.End)
+	require.Equal(t, c, gamecalendar.CurrentCycle(end.Add(-time.Nanosecond)))
+	require.Equal(t, start, c.SlotTime(0))
+	require.Equal(t, time.Date(2026, 12, 20, 15, 30, 0, 0, time.UTC), c.SlotTime(335))
+	require.Equal(t, 0, c.FirstFutureSlot(start.Add(-time.Nanosecond)))
+	require.Equal(t, 1, c.FirstFutureSlot(start))
+	require.Equal(t, 1, c.FirstFutureSlot(start.Add(30*time.Minute-time.Nanosecond)))
+	require.Equal(t, 2, c.FirstFutureSlot(start.Add(30*time.Minute)))
+	require.Equal(t, 336, c.FirstFutureSlot(end.Add(-30*time.Minute)))
+	require.Equal(t, 336, c.FirstFutureSlot(end.Add(time.Hour)))
+	require.Equal(t, time.Date(2026, 12, 15, 16, 0, 0, 0, time.UTC), gamecalendar.DayStart(time.Date(2026, 12, 15, 16, 1, 0, 0, time.UTC)))
+}
+
 func TestNextCycle_StrictlyNextMondayInTaipei(t *testing.T) {
 	cases := map[string]struct {
 		now            time.Time

@@ -103,36 +103,14 @@ func (m *Module) CreateGuild(ctx context.Context, p principal.Principal, in Crea
 		if err != nil {
 			return err
 		}
-		snap := agg.Snapshot()
 		q := sqlcgen.New(tx)
-		if err := q.InsertGuild(ctx, sqlcgen.InsertGuildParams{
-			ID:              snap.ID,
-			Name:            snap.Name,
-			DescriptionHtml: snap.DescriptionHTML,
-			IconUrl:         snap.IconURL,
-			JoinMode:        string(snap.JoinMode),
-			PasswordHash:    snap.PasswordHash,
-			Capacity:        snap.Capacity,
-			MinLevel:        snap.MinLevel,
-			IsActive:        snap.IsActive,
-			CreatedBy:       snap.CreatedBy,
-			CreatedAt:       snap.CreatedAt,
-			UpdatedAt:       snap.UpdatedAt,
-		}); err != nil {
-			return fmt.Errorf("guild.CreateGuild: 新增公會失敗: %w", err)
-		}
-		if err := q.InsertGuildMember(ctx, sqlcgen.InsertGuildMemberParams{
-			GuildID:   snap.ID,
-			AccountID: fresh.AccountID,
-			Role:      string(domain.RoleLeader),
-			JoinedAt:  snap.CreatedAt,
-		}); err != nil {
-			return fmt.Errorf("guild.CreateGuild: 新增會長成員失敗: %w", err)
+		if err := insertNewGuild(ctx, q, agg.Snapshot()); err != nil {
+			return err
 		}
 		if err := m.publish(ctx, tx, agg.PullEvents(), nil); err != nil {
 			return err
 		}
-		d, err := getGuildDetail(ctx, q, fresh, snap.ID)
+		d, err := getGuildDetail(ctx, q, fresh, guildID)
 		if err != nil {
 			return err
 		}
@@ -143,4 +121,36 @@ func (m *Module) CreateGuild(ctx context.Context, p principal.Principal, in Crea
 		return Detail{}, err
 	}
 	return out, nil
+}
+
+// 新公會的建立者同時是首位會長。
+func insertNewGuild(ctx context.Context, q *sqlcgen.Queries, snap domain.Snapshot) error {
+	if snap.CreatedBy == nil {
+		return domain.ErrInvalid
+	}
+	if err := q.InsertGuild(ctx, sqlcgen.InsertGuildParams{
+		ID:              snap.ID,
+		Name:            snap.Name,
+		DescriptionHtml: snap.DescriptionHTML,
+		IconUrl:         snap.IconURL,
+		JoinMode:        string(snap.JoinMode),
+		PasswordHash:    snap.PasswordHash,
+		Capacity:        snap.Capacity,
+		MinLevel:        snap.MinLevel,
+		IsActive:        snap.IsActive,
+		CreatedBy:       snap.CreatedBy,
+		CreatedAt:       snap.CreatedAt,
+		UpdatedAt:       snap.UpdatedAt,
+	}); err != nil {
+		return fmt.Errorf("guild.CreateGuild: 新增公會失敗: %w", err)
+	}
+	if err := q.InsertGuildMember(ctx, sqlcgen.InsertGuildMemberParams{
+		GuildID:   snap.ID,
+		AccountID: *snap.CreatedBy,
+		Role:      string(domain.RoleLeader),
+		JoinedAt:  snap.CreatedAt,
+	}); err != nil {
+		return fmt.Errorf("guild.CreateGuild: 新增會長成員失敗: %w", err)
+	}
+	return nil
 }

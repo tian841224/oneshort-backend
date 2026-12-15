@@ -37,6 +37,8 @@ type Route struct {
 	Access    Access
 	RateLimit ratelimit.Class
 	Handler   HandlerFunc
+	// AuthorizeReplay 在重放已完成的相同請求前檢查當前權限。只回傳錯誤，不執行寫入或輸出回應。
+	AuthorizeReplay HandlerFunc
 }
 
 // MountOptions 是 Mount 需要的共用元件。Resolver 與 Limiter 必填。
@@ -103,7 +105,7 @@ func Mount(group gin.IRoutes, opts MountOptions, routes []Route) error {
 		}
 		chain := []gin.HandlerFunc{sessMW, requireAccess(rt.Access, ew), rateLimit(class, opts)}
 		if opts.Idempotency != nil && isWriteMethod(rt.Method) {
-			chain = append(chain, idempotent(opts.Idempotency, ew))
+			chain = append(chain, idempotent(opts.Idempotency, ew, rt.AuthorizeReplay))
 		}
 		group.Handle(rt.Method, rt.Path, append(chain, handle(rt.Handler, ew))...)
 	}

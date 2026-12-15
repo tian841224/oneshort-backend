@@ -1,11 +1,19 @@
 -- 用途：讀寫公會 BOSS 設定、角色配對偏好、每週參與確認，以及查詢配對候選名單。
 -- 跨模組讀取一律透過公開的 *_v view，不直接查詢其他模組的底層資料表。
 
+-- name: GetGuildDiscordRequirement :one
+SELECT require_discord FROM guild.guilds WHERE id = sqlc.arg(guild_id) AND is_active;
+
+-- name: UpdateGuildDiscordRequirement :exec
+UPDATE guild.guilds SET require_discord = sqlc.arg(require_discord), updated_at = sqlc.arg(updated_at)
+WHERE id = sqlc.arg(guild_id) AND is_active;
+
 -- name: ListGuildBossConfigs :many
 SELECT
     bc.guild_id,
     bc.raid_target_id,
     rt.name AS raid_target_name,
+    (rt.kind = 'BOSS' AND rt.is_enabled)::boolean AS catalog_enabled,
     bc.max_members,
     bc.min_level,
     bc.job_slots,

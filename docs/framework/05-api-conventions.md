@@ -51,6 +51,7 @@ func (m *Module) handleReviewApplication(c *gin.Context) error {
 - 路徑參數用 Gin 語法 `:partyId`（設計文件寫 `{partyId}`）。
 - request／response struct 定義在模組的 `http.go`（或 `http_<資源>.go`），欄位名用 `json`／`form`／`uri` tag（snake_case）；`binding` tag 只驗證傳輸格式（必填、型別、UUID、長度上限），業務列舉在 `http.go` 邊界呼叫領域型別的 `Parse*` 轉成強型別後傳入模組方法（不在 `binding:"oneof=..."` 重複寫死列舉值），模組方法收領域型別並在入口以 `.Valid()` 驗證（[ADR-DRAFT-14](../adr/ADR-DRAFT-14-flat-go-modules.md)）。字串長度（`max`）以字元數計；可省略的數字查詢參數用指標（`*int` + `omitempty`），否則 0 會被當成沒給。
 - `BindJSON` 要求 `Content-Type: application/json`；body 超過上限回 413 `REQUEST_BODY_TOO_LARGE`；其他解碼或驗證錯誤回 400 `REQUEST_VALIDATION_FAILED`，`errors[].field` 是 JSON 欄位名。
+- 沒有固定筆數上限的配對清單用 `httpx.DecodeJSONItem` 逐筆解碼及驗證，首筆錯誤即停止，保留清單名稱與索引。物件沿用 `binding` 標記，純量傳入驗證規則。內層陣列先檢查數量再做 `dive`，避免累積整批錯誤。
 - handler 回傳錯誤即可，不要自己寫錯誤回應；成功回應用 `c.JSON`／`c.Status`。
 
 ## 2. 路徑與方法
@@ -172,9 +173,9 @@ type Error struct {
 - 適用：有 session 的 POST／PUT／PATCH／DELETE，客戶端可選擇帶 `Idempotency-Key`（UUID）。
 - 範圍：`(account_id, key)`，並記錄 method、路徑（含 query）、body 雜湊。
 - 流程：
-  1. 中介層查 `platform.idempotency_keys`：已完成且雜湊相同 → 重放儲存的狀態碼與 body；雜湊不同 → 409 `IDEMPOTENCY_KEY_MISMATCH`；沒有紀錄 → 往下執行。
+  1. 中介層查 `platform.idempotency_keys`。雜湊不同回 409 `IDEMPOTENCY_KEY_MISMATCH`，沒有紀錄則往下執行。已完成且雜湊相同時，先執行路由宣告的 `AuthorizeReplay`（若有），通過才重放原狀態碼與 body。拒絕時回傳目前的授權錯誤，不執行寫入。
   2. 用例的 `tx.Run` 偵測 ctx 內有冪等鍵 → 在**同一交易**插入紀錄（`BeginHook`，只存帳號、鍵與請求雜湊）；插入遇到唯一鍵衝突（另一個相同請求正在執行或剛完成）→ 中止，回 409 `REQUEST_IN_PROGRESS`（客戶端稍後重試會拿到重放結果）。這保證最多執行一次；用例本身不感知冪等。
-  3. **回應在 commit 之後存**：handler 結束後，若這次請求的交易確實 commit（`db.AfterCommit` 標記），中介層以單一 `UPDATE` 把狀態碼、`Content-Type` 與 body 存進同一筆紀錄；之後的重送在步驟 1 直接重放。回應超過 1 MiB 時不存（記 warn log），該紀錄維持「處理中」。
+  3. **回應在 commit 之後存**　handler 結束後，若這次請求的交易確實 commit（`db.AfterCommit` 標記），中介層以單一 `UPDATE` 把狀態碼、`Content-Type` 與 body 存進同一筆紀錄。之後的重送仍依步驟 1 檢查。回應超過 1 MiB 時不存（記 warn log），該紀錄維持「處理中」。
   - 用例回傳錯誤時交易 rollback、紀錄一起消失，重試會重新執行（錯誤不快取）。
   - 已知時間窗：commit 之後、回應存入之前程序當掉，或回應超過上限時，該鍵的重送會回 409 `REQUEST_IN_PROGRESS`，直到 24 小時後清除；業務**不會**重複執行。使用者可用新的鍵重送，或先查詢資源現況。
 - 錯誤碼：鍵不是 UUID → 400 `IDEMPOTENCY_KEY_INVALID`；同鍵不同請求 → 409 `IDEMPOTENCY_KEY_MISMATCH`；處理中或無法重放 → 409 `REQUEST_IN_PROGRESS`。

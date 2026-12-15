@@ -16,6 +16,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/guild/domain"
 	"github.com/tian841224/oneshort-backend/internal/guild/sqlcgen"
 	"github.com/tian841224/oneshort-backend/internal/kernel/gamecalendar"
+	"github.com/tian841224/oneshort-backend/internal/kernel/opt"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
@@ -77,12 +78,19 @@ type MatchCandidatesResult struct {
 	NextCursor *string          `json:"next_cursor"`
 }
 
+// BossConfigList 在沒有啟用 BOSS 時仍會回傳全公會共用的綁定要求。
+type BossConfigList struct {
+	Items          []BossConfig `json:"items"`
+	RequireDiscord bool         `json:"require_discord"`
+	NextCursor     *string      `json:"next_cursor"`
+}
+
 // ListBossConfigs 查詢公會已儲存的 BOSS 設定，開放現任公會成員讀取。
-func (m *Module) ListBossConfigs(ctx context.Context, p principal.Principal, guildID uuid.UUID) ([]BossConfig, error) {
+func (m *Module) ListBossConfigs(ctx context.Context, p principal.Principal, guildID uuid.UUID) (BossConfigList, error) {
 	if err := domain.RequireMemberAccount(actorOf(p)); err != nil {
-		return nil, err
+		return BossConfigList{}, err
 	}
-	var out []BossConfig
+	var out BossConfigList
 	err := m.tx.RunReadOnly(ctx, func(ctx context.Context, tx db.Tx) error {
 		q := sqlcgen.New(tx)
 		role, err := activeRole(ctx, q, guildID, p.AccountID)
@@ -92,28 +100,31 @@ func (m *Module) ListBossConfigs(ctx context.Context, p principal.Principal, gui
 		if err := domain.RequireGuildMember(actorOf(p), role); err != nil {
 			return err
 		}
-		items, err := readGuildBossConfigs(ctx, q, guildID)
+		required, err := q.GetGuildDiscordRequirement(ctx, guildID)
+		if err != nil {
+			return fmt.Errorf("guild: 查詢公會配對綁定要求失敗: %w", err)
+		}
+		items, err := readGuildBossConfigs(ctx, q, guildID, false)
 		if err != nil {
 			return err
 		}
-		out = items
+		out = BossConfigList{Items: items, RequireDiscord: required}
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return BossConfigList{}, err
 	}
 	return out, nil
 }
 
 // ReplaceBossConfigs 整份取代公會的 BOSS 設定，僅限會長與幹部操作。
-func (m *Module) ReplaceBossConfigs(ctx context.Context, p principal.Principal, guildID uuid.UUID, inputs []domain.BossConfigInput) ([]BossConfig, error) {
+func (m *Module) ReplaceBossConfigs(ctx context.Context, p principal.Principal, guildID uuid.UUID, inputs []domain.BossConfigInput, requireDiscord opt.Optional[bool]) (BossConfigList, error) {
 	if err := domain.RequireMemberAccount(actorOf(p)); err != nil {
-		return nil, err
+		return BossConfigList{}, err
 	}
-	var out []BossConfig
+	var out BossConfigList
 	err := m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
-		out = nil
-		_, fresh, err := m.lockGuild(ctx, tx, p, guildID)
+		guild, fresh, err := m.lockGuild(ctx, tx, p, guildID)
 		if err != nil {
 			return err
 		}
@@ -135,13 +146,9 @@ func (m *Module) ReplaceBossConfigs(ctx context.Context, p principal.Principal, 
 			validBosses[id] = true
 		}
 
-		jobIDs, err := q.ListCatalogJobClassIDs(ctx)
+		validJobs, err := knownJobClasses(ctx, q)
 		if err != nil {
-			return fmt.Errorf("guild: 查詢職業清單失敗: %w", err)
-		}
-		validJobs := make(map[int16]bool, len(jobIDs))
-		for _, id := range jobIDs {
-			validJobs[id] = true
+			return err
 		}
 
 		validated, err := domain.ValidateBossConfigs(inputs, validBosses, validJobs)
@@ -149,10 +156,21 @@ func (m *Module) ReplaceBossConfigs(ctx context.Context, p principal.Principal, 
 			return err
 		}
 
+		if requireDiscord.IsNull() {
+			return domain.ErrInvalid
+		}
+		now := m.clock.Now().UTC()
+		if value, set := requireDiscord.Value(); set && value != guild.RequireDiscord {
+			if err := q.UpdateGuildDiscordRequirement(ctx, sqlcgen.UpdateGuildDiscordRequirementParams{
+				GuildID: guildID, RequireDiscord: value, UpdatedAt: now,
+			}); err != nil {
+				return fmt.Errorf("guild: 更新公會配對綁定要求失敗: %w", err)
+			}
+			guild.RequireDiscord = value
+		}
 		if err := q.DeleteGuildBossConfigs(ctx, guildID); err != nil {
 			return fmt.Errorf("guild: 清除舊公會 BOSS 設定失敗: %w", err)
 		}
-		now := m.clock.Now().UTC()
 		for _, cfg := range validated {
 			rawSlots, err := json.Marshal(cfg.JobSlots)
 			if err != nil {
@@ -171,15 +189,15 @@ func (m *Module) ReplaceBossConfigs(ctx context.Context, p principal.Principal, 
 			}
 		}
 
-		items, err := readGuildBossConfigs(ctx, q, guildID)
+		items, err := readGuildBossConfigs(ctx, q, guildID, false)
 		if err != nil {
 			return err
 		}
-		out = items
+		out = BossConfigList{Items: items, RequireDiscord: guild.RequireDiscord}
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return BossConfigList{}, err
 	}
 	return out, nil
 }
@@ -426,13 +444,29 @@ func (m *Module) ListMatchCandidates(ctx context.Context, p principal.Principal,
 	return out, nil
 }
 
-func readGuildBossConfigs(ctx context.Context, q *sqlcgen.Queries, guildID uuid.UUID) ([]BossConfig, error) {
+func knownJobClasses(ctx context.Context, q *sqlcgen.Queries) (map[int16]bool, error) {
+	jobIDs, err := q.ListCatalogJobClassIDs(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("guild: 查詢職業清單失敗: %w", err)
+	}
+	validJobs := make(map[int16]bool, len(jobIDs))
+	for _, id := range jobIDs {
+		validJobs[id] = true
+	}
+	return validJobs, nil
+}
+
+// readGuildBossConfigs 保留公會儲存的開關。配對只採用公會與目錄皆啟用的 BOSS，名稱也取自同一份查詢快照。
+func readGuildBossConfigs(ctx context.Context, q *sqlcgen.Queries, guildID uuid.UUID, enabledOnly bool) ([]BossConfig, error) {
 	rows, err := q.ListGuildBossConfigs(ctx, guildID)
 	if err != nil {
 		return nil, fmt.Errorf("guild: 查詢公會 BOSS 設定失敗: %w", err)
 	}
 	items := make([]BossConfig, 0, len(rows))
 	for _, r := range rows {
+		if enabledOnly && (!r.Enabled || !r.CatalogEnabled) {
+			continue
+		}
 		var slots []domain.JobSlotRule
 		if err := json.Unmarshal(r.JobSlots, &slots); err != nil {
 			return nil, fmt.Errorf("guild: 解析 BOSS %s 的職業需求失敗: %w", r.RaidTargetID, err)

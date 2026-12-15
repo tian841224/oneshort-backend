@@ -1,5 +1,5 @@
 // 用途：Idempotency-Key 中介層。有 session 的寫入請求帶 Idempotency-Key 時，確保同一個鍵最多執行一次：
-// 已完成的請求直接重放儲存的回應，同鍵不同請求回 409，處理中回 409；其餘放行並把鍵放進 context，
+// 已完成的請求依路由授權重放儲存的回應，同鍵不同請求回 409，處理中回 409；其餘放行並把鍵放進 context，
 // 讓業務交易開始時登記（見 platform/idempotency）。交易 commit 之後才補寫回應。
 
 package httpx
@@ -49,7 +49,7 @@ func isWriteMethod(method string) bool {
 }
 
 // idempotent 回傳冪等鍵中介層。沒有帶鍵或沒有 session 的請求直接放行。
-func idempotent(store IdempotencyStore, ew ErrorWriter) gin.HandlerFunc {
+func idempotent(store IdempotencyStore, ew ErrorWriter, authorizeReplay HandlerFunc) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		raw := c.GetHeader(IdempotencyKeyHeader)
 		p := principal.From(c.Request.Context())
@@ -90,6 +90,12 @@ func idempotent(store IdempotencyStore, ew ErrorWriter) gin.HandlerFunc {
 			case !bytes.Equal(rec.RequestHash, hash):
 				ew.Abort(c, apperr.ErrIdempotencyKeyMismatch)
 			case rec.Completed:
+				if authorizeReplay != nil {
+					if err := authorizeReplay(c); err != nil {
+						ew.Abort(c, err)
+						return
+					}
+				}
 				replay(c, rec.Response)
 			default:
 				ew.Abort(c, apperr.ErrRequestInProgress)

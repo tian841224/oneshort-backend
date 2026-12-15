@@ -15,6 +15,7 @@ const (
 	SlotsPerDay  = 48
 	DaysPerWeek  = 7
 	SlotsPerWeek = SlotsPerDay * DaysPerWeek
+	slotDuration = 30 * time.Minute
 )
 
 // Location 是遊戲時區物件（UTC+8），於程式啟動時載入。
@@ -37,6 +38,31 @@ type Cycle struct {
 // DisplayEnd 回傳供畫面顯示的週日 23:59:59（以 UTC 表示）。
 func (c Cycle) DisplayEnd() time.Time {
 	return c.End.Add(-time.Second).UTC()
+}
+
+// SlotTime 回傳已驗證的半小時時段起點。
+func (c Cycle) SlotTime(slot int) time.Time {
+	return c.Start.Add(time.Duration(slot) * slotDuration).UTC()
+}
+
+// FirstFutureSlot 排除已開始的場次，週內沒有剩餘時段時回傳 SlotsPerWeek。
+func (c Cycle) FirstFutureSlot(now time.Time) int {
+	if now.Before(c.Start) {
+		return 0
+	}
+	return min(SlotsPerWeek, int(now.Sub(c.Start)/slotDuration)+1)
+}
+
+// DayStart 回傳遊戲時區今天零時對應的 UTC 時間。
+func DayStart(now time.Time) time.Time {
+	t := now.In(Location)
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, Location).UTC()
+}
+
+// CurrentCycle 供手動補配本週尚未開打的場次。
+func CurrentCycle(now time.Time) Cycle {
+	end := NextCycle(now).Start
+	return Cycle{Start: end.In(Location).AddDate(0, 0, -DaysPerWeek).UTC(), End: end}
 }
 
 // NextCycle 依遊戲時區計算嚴格「下一個」週一 00:00:00 起算的一週週期（回傳 UTC）。
