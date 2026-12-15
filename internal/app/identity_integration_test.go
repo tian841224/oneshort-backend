@@ -62,17 +62,22 @@ func newIdentityServerWithDiscord(t *testing.T) (identityServer, *discord.Fake) 
 	t.Helper()
 	dc := discord.NewFake(frontend + "/auth/discord/callback")
 	c := newContainerWithDiscord(t, dc)
+	h, _, err := c.HTTPHandler()
+	require.NoError(t, err)
+	return startIdentityServer(t, c, h), dc
+}
+
+func startIdentityServer(t *testing.T, c *app.Container, h http.Handler) identityServer {
+	t.Helper()
 	seed, err := catalogdata.Load()
 	require.NoError(t, err)
 	_, err = c.Catalog.SeedCatalog(context.Background(), seed)
-	require.NoError(t, err)
-	h, _, err := c.HTTPHandler()
 	require.NoError(t, err)
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 	clk, ok := c.Clock.(*testkit.Clock)
 	require.True(t, ok)
-	return identityServer{srv: srv, clk: clk, pool: c.Pool, container: c}, dc
+	return identityServer{srv: srv, clk: clk, pool: c.Pool, container: c}
 }
 
 // send 以指定來源 IP 送出請求；token 不是空字串時帶上 session cookie，body 不是空字串時以 JSON 送出。

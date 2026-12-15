@@ -33,7 +33,7 @@ func (m *Module) Routes() []httpx.Route {
 	}
 }
 
-type listAnnouncementsQuery struct {
+type listQuery struct {
 	Limit  *int    `form:"limit"`
 	Cursor *string `form:"cursor"`
 }
@@ -64,7 +64,7 @@ func (m *Module) handleAuthorizeReplay(c *gin.Context) error {
 }
 
 func bindAnnouncementPage(c *gin.Context) (page.Request[listCursor], error) {
-	var query listAnnouncementsQuery
+	var query listQuery
 	if err := httpx.BindQuery(c, &query); err != nil {
 		return page.Request[listCursor]{}, err
 	}

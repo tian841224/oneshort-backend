@@ -116,6 +116,9 @@
 | 每週配對與個別重試（5.6） | `internal/guild/jobs.go`、`db/queries/guild/match_runs.sql`、`internal/app/guild_matching_jobs_integration_test.go` | 依原排程時點分批選取公會，逐公會提交。透過部分唯一索引記住已生成、零隊與略過的公會，補跑只處理失敗者 |
 | 系統公告兩段分頁（6.1） | `db/queries/moderation/announcements.sql`、`internal/moderation/query.go`、`internal/app/moderation_content_integration_test.go` | 只把全站最新三則有效置頂排在前段。游標記錄所在區段、建立時間和 ID，跨頁保留第四則的置頂設定 |
 | 管理員資格與空集合的並行寫入（6.1） | `internal/moderation/moderation.go`、`internal/identity/session.go`、`internal/app/moderation_security_integration_test.go` | 管理讀取和重放重查目前資格，寫入鎖帳號再取交易層級 advisory lock。以不同管理員並行首次寫入驗證結果，公開內容改變才寫入 outbox |
+| 最新 50 筆公開範圍與管理分頁（6.2） | `db/queries/moderation/bug_reports.sql`、`internal/moderation/bug_report_query.go`、`internal/app/bug_report_pages_integration_test.go` | 先限制公開資料範圍再套游標。公開 SQL 排除聯絡資料與回報者，管理端另查所有歷史 |
+| 公開提交的身分、限流與重放（6.2） | `internal/platform/httpx/router.go`、`internal/moderation/bug_report.go`、`internal/app/bug_reports_security_integration_test.go` | IP 限流先於 session 解析，回報路由選用已登入者的冪等處理。測試撤權、重試、重放範圍與並行更新 |
+| 前端接入前的路由測試（6.2） | `internal/app/http_routes_integration_test.go`、`internal/app/bug_reports_integration_test.go` | 用 `HTTPHandlerWithTestRoutes` 在整合測試掛載明確指定的路由，共用完整中介層。驗證正常啟動時各環境設定都不開放 |
 
 ## 待補（由指定的 roadmap 項目提供，完成後補進上表）
 

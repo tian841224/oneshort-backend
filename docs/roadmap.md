@@ -1,6 +1,6 @@
 # Roadmap — 開發順序
 
-**目前狀態（2026-12-15）**　Phase 0 除 0.9 Demo 的剩餘驗證外都已完成。Phase 1 至 Phase 3 及 Phase 5 公會與配對已完成實作。攻略（guide）已移至最後的「後續規劃」，不列入目前開發計畫。6.1 系統公告與跑馬燈已完成實作，合併至 `develop` 後進入 6.2 問題回報。
+**目前狀態（2026-12-15）**　Phase 0 除 0.9 Demo 的剩餘驗證外都已完成。Phase 1 至 Phase 3 及 Phase 5 公會與配對已完成實作。攻略（guide）已移至最後的「後續規劃」，不列入目前開發計畫。6.1 公告與跑馬燈、6.2 問題回報已完成實作，合併至 `develop` 後進入 6.3 封禁、隊伍與公會管理。
 
 ## 使用規則
 
@@ -52,7 +52,7 @@
 | Phase 1 | 訪客 session（需要身分時才建立）、快速登入、Discord、`guest_ended` 一次性提示、401 導向登入、`X-Oneshort-Session` 重建連線 |
 | Phase 2 | 新 WebSocket 協定（`{id, room, type, data, ts}`、`ref`／ack）、重連與 `system.resync`、`chat.send` 與 `client_msg_id` 重送、通知列表 |
 | Phase 3 | 隊伍（單一組端點）、`party:{id}:chat` 持續訂閱、移除 HTML 反跳脫（C10）、錯誤碼 |
-| Phase 5–6 | 公會與配對、管理後台 |
+| Phase 5–6 | 公會與配對、管理後台。問題回報與後續新管理 API 在前端接入前只於整合測試掛載（C127） |
 | 後續規劃 | 攻略（不列入目前上線計畫） |
 
 ## Phase 1 — 身分（identity）
@@ -148,7 +148,7 @@
 **先讀**：[design/06 §3–§5](design/06-supporting-modules.md#3-moderation管理後台)、design/06 附錄的管理與在線統計業務規則。
 
 - [x] 6.1 系統公告、跑馬燈（公開與管理端）。列表只將最新三則有效置頂排在最前方。`oneshort seed` 補示範公告並保留刪除結果（C116–C121）
-- [ ] 6.2 問題回報（公開提交與列表、管理端）
+- [x] 6.2 問題回報（公開提交與最新 50 筆列表、管理端全歷史分頁、單筆查詢及狀態與回覆更新，前端接入前只在整合測試掛載，C122–C127）
 - [ ] 6.3 封禁管理（於 `identity` 補上 `identity.Bans` 寫入／列表與 `bans.reason` 長度規則）、管理端的隊伍與公會列表、強制關閉、強制解散
 - [ ] 6.4 Telegram 機器人
 - [ ] 6.5 stats：`GET /stats/summary`、`stats.daily-snapshot`、`GET /admin/stats`
@@ -162,7 +162,7 @@
 
 - [ ] 7.1 會員對會員的帳號合併收尾（3.6a 已完成 party 的會員合併阻擋檢查。補齊其餘 `party`、`guild`、`messaging`、`moderation` 的 `MergeBlockers`／`MergeAccounts`，公會會員資格依 design/04 搬移）
 - [ ] 7.3 監控：依 [framework/11](framework/11-observability.md) 實作監控標籤 `env`（取自 `APP_ENV`）、`postgres_available`、OTLP 追蹤與 log；Grafana Cloud 總覽儀表板、Synthetic Monitoring、Telegram 告警規則
-- [ ] 7.4 前端全面切到 `/api/v3`：確認「前端並行」各項都已完成，移除未使用的 API 呼叫
+- [ ] 7.4 前端全面切到 `/api/v3`，確認「前端並行」各項都已完成，移除未使用的 API 呼叫。依 C127 核對回報與新管理路由隨前端接入開放，送出回報前要提醒勿在標題或描述填寫個資
 - [ ] 7.5 壓力測試（建隊、申請、審核、聊天的峰值 ×2）
 - [ ] 7.6 部署與回滾演練：在尚未開放的正式環境以種子資料驗證完整流程，演練後清空資料
 - [ ] 7.7 Demo 環境完整部署（0.9 已建立基本環境）：Vercel + Render 免費 Web Service + Supabase 免費專案 + Render Key Value（[framework/10 §2](framework/10-deployment-environments.md#2-demo-環境免費)）
