@@ -192,6 +192,8 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		Tx:       c.Tx,
 		Clock:    p.Clock,
 		Identity: c.Identity,
+		Party:    c.Party,
+		Guild:    c.Guild,
 		Outbox:   c.Outbox,
 	})
 	c.Stats = stats.New(stats.Deps{

@@ -3,6 +3,8 @@ description: 公會、成員職務、入會申請、公告、配對偏好與配�
 covers:
   - internal/guild/
   - db/queries/guild/
+  - db/migrations/20261215133656_admin_lists_and_ban_reason.sql
+  - internal/app/admin_guilds_integration_test.go
   - db/migrations/20261214041112_guild_core.sql
   - db/migrations/guild_integration_test.go
   - db/migrations/20261214061821_guild_membership.sql
@@ -165,8 +167,8 @@ guild **不得**直接寫 `party` schema。
 | `PrepareDemoGuild(clk)`、`(*DemoGuild).SeedDemoGuild(ctx, tx, owners)` | app、identity | 依示範角色對應帳號，在同一交易首次建立示範公會與職務。`ADMIN01` 為會長、`DEMO01` 為成員，重跑保留後續異動（C115） |
 | `GetMemberRole(ctx, q, guildID, accountID)` | messaging | 讀取歷史時查詢有效公會的現任職務，不上鎖。非成員、公會不存在或已停用時一律回 `GUILD_NOT_FOUND` |
 | `LockMemberRole(ctx, tx, guildID, accountIDs...)` | party、messaging | 先對有效公會取 `FOR SHARE`，再依帳號 ID 升序共用鎖定成員，回傳帳號 ID 到職務字串的對照。未加入、訪客與停用公會不列入 |
-| `ForceDisband(ctx, tx, guildID, adminAccountID)` | moderation（6.3） | 管理員強制解散：在 guild 內部完成停用、移除成員、`party.CloseGuildParties`、事件 |
-| `ListForAdmin(ctx, q, filter)` | moderation（6.3） | 管理後台公會列表（含成員數） |
+| `ForceDisband(ctx, tx, guildID, adminAccountID)` | moderation | 由同一交易中已重驗的全站管理員呼叫，沿用會長解散的停用、取消申請、移除成員、清除每週確認、關團及通知流程。查無或已停用視為成功 |
+| `ListForAdmin(ctx, q, filter, req)` | moderation | 與管理員授權共用快照，依名稱片段和啟用狀態篩選，`guilds_admin_list_idx` 支援全公會建立時間及 ID 倒序分頁。已解散者成員數為 0，`disbanded_at` 取停用時的 `updated_at` |
 
 會員帳號合併時，identity 呼叫 guild 的合併檢查與搬移方法。阻擋條件沿用附錄。**會員資格搬到目標帳號**，兩邊在同一公會時保留較高的職務（會長 > 幹部 > 成員），來源若是會長而目標也在同公會，目標成為會長，會長唯一的約束不會被破壞；每週確認隨來源會員資格刪除（已確認 Q17，刻意變更 C39）。guild 另實作 `realtime.RoomAuthorizer`（`guild:` 前綴）。
 

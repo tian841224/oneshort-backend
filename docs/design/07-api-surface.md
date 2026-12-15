@@ -128,7 +128,7 @@
 
 ### moderation
 
-**尚未開放的端點**　`/bug-reports`、`/admin/bug-reports` 和 `/admin/bug-reports/{reportId}` 的五條路由目前只在整合測試掛載。一般啟動的本機、Demo 和正式環境都沒有這些路由。下列存取等級與回應是前端接入時的契約。後續待串接的新管理 API 同樣在前端接入時才開放（C127）。
+**尚未開放的端點**　問題回報的五條路由，以及 `/admin/bans`、`/admin/parties` 與 `/admin/guilds` 下的七條路由，目前只在整合測試掛載。一般啟動的本機、Demo 和正式環境都沒有這些路由。下列存取等級與回應是前端接入時的契約。後續新管理 API 也等前端接入時才開放（C127）。
 
 系統公告回傳 `id`、`content`、`pinned`、`created_at`。跑馬燈回傳 `id`、`content`、`created_at`。管理端另回 `active` 與 `created_by`（作者帳號已刪除時為 `null`）。公告內容是最多 4000 字的 Markdown，跑馬燈是最多 240 字的純文字。兩者均保留原文，不接受全空白、U+0000 或 `null`。寫入只接受一份 JSON 物件，欄位名區分大小寫。未宣告或重複的欄位、無效 UTF-8、不完整的 Unicode 代理對及尾端多餘資料都回 400。單筆查無回 404（`MODERATION_ANNOUNCEMENT_NOT_FOUND` 或 `MODERATION_NOTICE_NOT_FOUND`）。
 
@@ -140,6 +140,13 @@
 - 已登入訪客和會員提交時可帶 `Idempotency-Key`，重送同樣計入 IP 限流。已辨識的 session 在寫入或重放時失效回 401。匿名忽略冪等鍵。
 - `status` 使用 `OPEN`（初始值）、`IN_PROGRESS` 或 `COMPLETED`。省略欄位時保持原值，`developer_reply` 可多行、最多 2000 字，傳 `null` 清除。相同更新保留 `updated_at`。寫入沿用上方的嚴格 JSON 驗證。業務欄位不合法回 400 `MODERATION_BUG_REPORT_INVALID`，管理查詢或更新單筆查無回 404 `MODERATION_BUG_REPORT_NOT_FOUND`。
 
+封禁、隊伍與公會的管理列表均接受 `limit` 和 `cursor`。預設 20 筆，上限 100 筆。依建立時間與 ID 由大到小排序，回傳 `items`、`next_cursor`。三種列表的篩選條件可合併使用。寫入可帶 `Idempotency-Key`，重放前需重驗現有管理資格。
+
+- 封禁回傳 `id`、`discord_id`、`reason`、`status`、`banned_by`、`banned_until`、`created_at`、`lifted_by`、`lifted_at`。Discord ID 用十進位正整數字串（1 至 64 位，無前導零），避免前端數值精度損失。永久封禁的 `banned_until` 為 `null`，尚未解禁的兩個 `lifted_*` 欄位為 `null`，已刪除的管理員 ID 也可為 `null`。狀態為 `ACTIVE`、`EXPIRED` 或 `LIFTED`。
+- 新增封禁使用嚴格 JSON。理由省略、`null` 或全空白時回 `null`，其餘原樣保存並以純文字呈現，最多 500 字。期限省略或 `null` 為永久，指定時必須晚於目前時間。業務欄位無效回 400 `IDENTITY_BAN_INVALID`。目標為本人或其他管理員回 403 `IDENTITY_BAN_ADMIN_PROTECTED`，已有有效封禁回 409 `IDENTITY_BAN_CONFLICT`。
+- 隊伍摘要含 `id`、`title`、`kind`、`type`、`target_name`、`scope`、`guild_id`、`status`、`created_at`、`closed_at`、`close_reason`。管理員強制關閉時原因為 `ADMIN`，個人通知不顯示管理員身分。
+- 公會摘要含 `id`、`name`、`is_active`、`member_count`、`created_at`、`disbanded_at`。仍啟用的公會解散時間為 `null`。列表包含已解散的公會，成員數為 0。
+
 | Method | Path | 存取 | 說明 |
 |---|---|---|---|
 | GET | `/announcements` | public | 分頁列出有效公告 |
@@ -149,13 +156,13 @@
 | POST | `/bug-reports` | public | 必填 `title`、`description`，可傳 `contact`。回 201 和公開欄位。每個 IP 每分鐘 3 次 |
 | POST | `/webhooks/telegram` | public | Telegram webhook（secret header） |
 | GET | `/admin/stats` | admin | 儀表板統計 |
-| GET | `/admin/bans` | admin | 封禁列表 |
-| POST | `/admin/bans` | admin | 新增封禁 |
-| DELETE | `/admin/bans/{banId}` | admin | 解除封禁 |
-| GET | `/admin/parties` | admin | 全部隊伍 |
-| DELETE | `/admin/parties/{partyId}` | admin | 強制關閉 |
-| GET | `/admin/guilds` | admin | 全部公會 |
-| DELETE | `/admin/guilds/{guildId}` | admin | 強制解散 |
+| GET | `/admin/bans` | admin | 所有歷史，支援 `discord_id` 精確比對和 `status` 篩選 |
+| POST | `/admin/bans` | admin | 必填 `discord_id`，可傳 `reason`、`banned_until`。可預先封禁，成功回 201 與該筆紀錄 |
+| DELETE | `/admin/bans/{banId}` | admin | 只解除指定輪次。成功、已到期或已解除回 204。查無回 404 `IDENTITY_BAN_NOT_FOUND` |
+| GET | `/admin/parties` | admin | 包含隱藏、公會與已關閉隊伍，可依 `status` 和 `guild_id` 篩選 |
+| DELETE | `/admin/parties/{partyId}` | admin | 強制關閉，成功回 204。已關閉或查無回 404 `PARTY_NOT_FOUND` |
+| GET | `/admin/guilds` | admin | 全部公會。可依名稱片段 `q` 和啟用狀態 `is_active` 篩選 |
+| DELETE | `/admin/guilds/{guildId}` | admin | 強制解散。成功、已解散或查無都回 204 |
 | GET | `/admin/announcements` | admin | 分頁列出所有公告。已停用者依時間排序，不佔置頂名額 |
 | POST | `/admin/announcements` | admin | 必填 `content`，可傳 `pinned`（預設 `false`）、`active`（預設 `true`）。成功回 201 與公告 |
 | GET | `/admin/announcements/primary` | admin | 與 `/announcements/latest` 指向同一則 |

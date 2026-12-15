@@ -13,11 +13,11 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
 
-func TestCanManageContent(t *testing.T) {
-	require.ErrorIs(t, canManageContent(principal.Principal{}), apperr.ErrSessionRequired)
-	require.ErrorIs(t, canManageContent(principal.Principal{Kind: principal.KindGuest, IsAdmin: true}), apperr.ErrAdminRequired)
-	require.ErrorIs(t, canManageContent(principal.Principal{Kind: principal.KindMember}), apperr.ErrAdminRequired)
-	require.NoError(t, canManageContent(principal.Principal{Kind: principal.KindMember, IsAdmin: true}))
+func TestCanManageSite(t *testing.T) {
+	require.ErrorIs(t, canManageSite(principal.Principal{}), apperr.ErrSessionRequired)
+	require.ErrorIs(t, canManageSite(principal.Principal{Kind: principal.KindGuest, IsAdmin: true}), apperr.ErrAdminRequired)
+	require.ErrorIs(t, canManageSite(principal.Principal{Kind: principal.KindMember}), apperr.ErrAdminRequired)
+	require.NoError(t, canManageSite(principal.Principal{Kind: principal.KindMember, IsAdmin: true}))
 }
 
 func TestContentBoundaries(t *testing.T) {

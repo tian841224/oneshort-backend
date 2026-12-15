@@ -93,7 +93,6 @@ func (q *Queries) FindAuthIdentityByAccountProvider(ctx context.Context, arg Fin
 }
 
 const findAuthIdentityByProviderSubject = `-- name: FindAuthIdentityByProviderSubject :one
-
 SELECT id, account_id, provider, subject, created_at
 FROM identity.auth_identities
 WHERE provider = $1
@@ -105,8 +104,6 @@ type FindAuthIdentityByProviderSubjectParams struct {
 	Subject  string
 }
 
-// 用途：Discord OAuth 登入、綁定、解除綁定、訪客原地升級與會員帳號合併的 SQL 查詢與寫入。
-// 時間一律由程式以注入的 clock 傳入，資料表沒有預設值。
 // 依外部登入提供者與外部識別查詢已綁定的帳號。
 func (q *Queries) FindAuthIdentityByProviderSubject(ctx context.Context, arg FindAuthIdentityByProviderSubjectParams) (IdentityAuthIdentity, error) {
 	row := q.db.QueryRow(ctx, findAuthIdentityByProviderSubject, arg.Provider, arg.Subject)
@@ -122,20 +119,28 @@ func (q *Queries) FindAuthIdentityByProviderSubject(ctx context.Context, arg Fin
 }
 
 const findMergeIntentByTokenHash = `-- name: FindMergeIntentByTokenHash :one
-SELECT token_hash, source_account_id, target_account_id, expires_at
-FROM identity.merge_intents
-WHERE token_hash = $1
+SELECT m.source_account_id, m.target_account_id, m.expires_at, i.subject
+FROM identity.merge_intents m
+JOIN identity.auth_identities i ON i.account_id = m.source_account_id AND i.provider = 'DISCORD'
+WHERE m.token_hash = $1
 `
 
-// 依 token 雜湊無鎖查詢合併確認憑證，取得來源與目標帳號 ID。
-func (q *Queries) FindMergeIntentByTokenHash(ctx context.Context, tokenHash []byte) (IdentityMergeIntent, error) {
+type FindMergeIntentByTokenHashRow struct {
+	SourceAccountID uuid.UUID
+	TargetAccountID uuid.UUID
+	ExpiresAt       time.Time
+	Subject         string
+}
+
+// 預讀合併帳號及待移轉的 Discord 身分，用來決定鎖定範圍。
+func (q *Queries) FindMergeIntentByTokenHash(ctx context.Context, tokenHash []byte) (FindMergeIntentByTokenHashRow, error) {
 	row := q.db.QueryRow(ctx, findMergeIntentByTokenHash, tokenHash)
-	var i IdentityMergeIntent
+	var i FindMergeIntentByTokenHashRow
 	err := row.Scan(
-		&i.TokenHash,
 		&i.SourceAccountID,
 		&i.TargetAccountID,
 		&i.ExpiresAt,
+		&i.Subject,
 	)
 	return i, err
 }
@@ -305,6 +310,19 @@ func (q *Queries) ListLoginCharacters(ctx context.Context, accountID uuid.UUID) 
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockDiscordAssignment = `-- name: LockDiscordAssignment :exec
+
+SELECT pg_advisory_xact_lock_shared(1869835589, hashtext($1::text))
+`
+
+// 用途：Discord OAuth 登入、綁定、解除綁定、訪客原地升級與會員帳號合併的 SQL 查詢與寫入。
+// 時間一律由程式以注入的 clock 傳入，資料表沒有預設值。
+// 取得帳號鎖前先與同一外部身分的封禁互斥。雜湊碰撞只會增加等候，歸屬仍以完整身分查詢。
+func (q *Queries) LockDiscordAssignment(ctx context.Context, subject string) error {
+	_, err := q.db.Exec(ctx, lockDiscordAssignment, subject)
+	return err
 }
 
 const markAccountMerged = `-- name: MarkAccountMerged :execrows

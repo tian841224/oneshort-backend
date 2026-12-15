@@ -19,6 +19,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tian841224/oneshort-backend/internal/app"
@@ -50,6 +51,11 @@ func newContainer(t *testing.T) *app.Container {
 
 func newContainerWithDiscord(t *testing.T, dc identity.DiscordClient) *app.Container {
 	t.Helper()
+	return newContainerWithClients(t, dc, testkit.NewRedis(t))
+}
+
+func newContainerWithClients(t *testing.T, dc identity.DiscordClient, rdb *redis.Client) *app.Container {
+	t.Helper()
 	cfg := config.Config{
 		DBConfig: config.DBConfig{
 			AppEnv: config.EnvDemo,
@@ -73,7 +79,7 @@ func newContainerWithDiscord(t *testing.T, dc identity.DiscordClient) *app.Conta
 		Logger:  slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Clock:   testkit.NewClock(),
 		Pool:    testkit.NewDB(t),
-		Redis:   testkit.NewRedis(t),
+		Redis:   rdb,
 		Metrics: observability.NewMetrics(string(cfg.AppEnv)),
 		Discord: dc,
 	})

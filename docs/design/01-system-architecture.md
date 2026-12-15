@@ -110,6 +110,8 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 
 一個交易內若要鎖多種資料列，**必須**依下列順序取得；同一張表多列時依主鍵升序、一個語句鎖定。
 
+涉及 Discord 首次指派或移轉的操作在帳號鎖**之前**，依 Discord ID 取得共享交易鎖。新增封禁對同一身分取得獨占交易鎖，再依下列順序鎖定帳號。解除綁定只會移除關聯，封禁在帳號鎖後重讀它。鎖鍵與交錯情境見 [ADR-DRAFT-29](../adr/ADR-DRAFT-29-discord-ban-lock.md)。
+
 1. `identity.accounts`
 2. `identity.characters`
 3. `guild.guilds`
@@ -199,6 +201,7 @@ commit 後：worker 派送 outbox → Redis Pub/Sub → 各 api 的 gateway → 
 | 問題回報描述 | 2000 |
 | 問題回報開發者回覆 | 2000 |
 | 公會加入申請拒絕理由 | 500 |
+| Discord 封禁理由 | 500（省略、`null` 或全空白都視為未填） |
 
 - 遊戲頻道只能是數字，最多 4 位。
 - 聊天、公告的長度見 [通知、聊天與即時更新業務規則](05-realtime-notification-chat.md#附錄通知聊天與即時更新業務規則)、[公會業務規則](04-guild.md#附錄公會業務規則)、[管理業務規則](06-supporting-modules.md#附錄管理業務規則)。

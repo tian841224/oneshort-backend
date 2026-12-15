@@ -41,6 +41,7 @@
 | [ADR-DRAFT-26](ADR-DRAFT-26-moderation-content.md) | 以交易鎖保護系統公告與跑馬燈的首次寫入 | moderation、identity、app |
 | [ADR-DRAFT-27](ADR-DRAFT-27-strict-json-binding.md) | 公告與跑馬燈寫入採用完整請求的嚴格 JSON 驗證 | platform/httpx、moderation |
 | [ADR-DRAFT-28](ADR-DRAFT-28-public-session-idempotency.md) | 依 IP 限流的公開回報可為登入者處理冪等鍵 | platform/httpx、moderation |
+| [ADR-DRAFT-29](ADR-DRAFT-29-discord-ban-lock.md) | 在帳號鎖之前依 Discord 身分協調封禁與登入、綁定及合併 | identity、moderation |
 
 ## 新增 ADR 的時機
 

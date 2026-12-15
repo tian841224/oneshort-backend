@@ -24,6 +24,8 @@ func TestPolicy_NotifyOnClose(t *testing.T) {
 		{"訪客隊長過期只通知其他成員", domain.KindStandard, domain.CloseLeaderExpired, false, true},
 		{"快速隊伍找不到房主", domain.KindQuick, domain.CloseLeaderExpired, false, true},
 		{"無人接任仍通知受影響成員", domain.KindStandard, domain.CloseEmpty, false, true},
+		{"管理員強制關閉一般隊伍", domain.KindStandard, "ADMIN", true, true},
+		{"管理員強制關閉快速隊伍", domain.KindQuick, "ADMIN", true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := domain.Policy{Kind: tc.kind, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}
@@ -42,4 +44,6 @@ func TestPolicy_NotifyOnGuildClose(t *testing.T) {
 	require.False(t, p.NotifyOnClose(domain.CloseByLeader, false, true))
 	require.True(t, p.NotifyOnClose(domain.CloseGuildDisbanded, true, false))
 	require.True(t, p.NotifyOnClose(domain.CloseGuildDisbanded, false, false))
+	require.True(t, p.NotifyOnClose("ADMIN", true, true), "在隊管理員兼任隊長")
+	require.True(t, p.NotifyOnClose("ADMIN", false, true), "在隊管理員為一般成員")
 }

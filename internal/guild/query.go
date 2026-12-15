@@ -1,4 +1,4 @@
-// 用途：公會唯讀查詢：詳情（含幹部名單與查詢者職務）與公開列表（搜尋、加入方式篩選、keyset 分頁）。
+// 用途：查詢公會詳情、公開公會與管理端公會歷史，共用名稱搜尋及分頁條件。
 // 查詢直接透過 sqlcgen，不經聚合；GET 沒有副作用。
 
 package guild
@@ -142,29 +142,37 @@ func getGuildDetail(ctx context.Context, q *sqlcgen.Queries, p principal.Princip
 	}, nil
 }
 
+func guildNamePattern(query *string) (*string, error) {
+	if query == nil {
+		return nil, nil
+	}
+	trimmed := strings.TrimSpace(*query)
+	if trimmed == "" {
+		return nil, nil
+	}
+	if !utf8.ValidString(trimmed) || strings.IndexFunc(trimmed, unicode.IsControl) >= 0 {
+		return nil, apperr.ErrValidation.WithFields(apperr.FieldError{
+			Field:   "q",
+			Code:    apperr.CodeRequestValidationFailed,
+			Message: "搜尋關鍵字包含無效或控制字元",
+		})
+	}
+	if utf8.RuneCountInString(trimmed) > domain.MaxNameLen {
+		return nil, apperr.ErrValidation.WithFields(apperr.FieldError{
+			Field:   "q",
+			Code:    apperr.CodeRequestValidationFailed,
+			Message: fmt.Sprintf("搜尋關鍵字不能超過 %d 字", domain.MaxNameLen),
+		})
+	}
+	pattern := escapeILIKE(trimmed)
+	return &pattern, nil
+}
+
 // ListGuilds 依建立時間新到舊分頁列出啟用中的公會。
 func (m *Module) ListGuilds(ctx context.Context, filter ListFilter, req page.Request[ListCursor]) (page.Page[Summary], error) {
-	var qPattern *string
-	if filter.Query != nil {
-		trimmed := strings.TrimSpace(*filter.Query)
-		if trimmed != "" {
-			if !utf8.ValidString(trimmed) || strings.IndexFunc(trimmed, unicode.IsControl) >= 0 {
-				return page.Page[Summary]{}, apperr.ErrValidation.WithFields(apperr.FieldError{
-					Field:   "q",
-					Code:    apperr.CodeRequestValidationFailed,
-					Message: "搜尋關鍵字包含無效或控制字元",
-				})
-			}
-			if utf8.RuneCountInString(trimmed) > domain.MaxNameLen {
-				return page.Page[Summary]{}, apperr.ErrValidation.WithFields(apperr.FieldError{
-					Field:   "q",
-					Code:    apperr.CodeRequestValidationFailed,
-					Message: fmt.Sprintf("搜尋關鍵字不能超過 %d 字", domain.MaxNameLen),
-				})
-			}
-			pat := escapeILIKE(trimmed)
-			qPattern = &pat
-		}
+	qPattern, err := guildNamePattern(filter.Query)
+	if err != nil {
+		return page.Page[Summary]{}, err
 	}
 	var joinMode *string
 	if filter.JoinMode != nil {
@@ -174,14 +182,10 @@ func (m *Module) ListGuilds(ctx context.Context, filter ListFilter, req page.Req
 		jm := string(*filter.JoinMode)
 		joinMode = &jm
 	}
-	var afterAt *time.Time
-	var afterID *uuid.UUID
-	if req.After != nil {
-		afterAt = &req.After.CreatedAt
-		afterID = &req.After.ID
+	afterAt, afterID, pageLimit, err := membershipPageKeys(req)
+	if err != nil {
+		return page.Page[Summary]{}, err
 	}
-
-	pageLimit := int32(req.Limit + 1) //nolint:gosec // limit 已由 page.NewRequest 限制在 1–100
 	rows, err := sqlcgen.New(m.pool).ListActiveGuilds(ctx, sqlcgen.ListActiveGuildsParams{
 		Q:              qPattern,
 		JoinMode:       joinMode,
@@ -209,6 +213,55 @@ func (m *Module) ListGuilds(ctx context.Context, filter ListFilter, req page.Req
 	}
 	return page.Build(items, req.Limit, func(s Summary) ListCursor {
 		return ListCursor{CreatedAt: s.CreatedAt, ID: s.ID}
+	})
+}
+
+// AdminFilter 以公會名稱片段及啟用狀態篩選管理列表，未指定狀態時包含已解散的公會。
+type AdminFilter struct {
+	Query    *string
+	IsActive *bool
+}
+
+// AdminSummary 僅提供管理列表所需的公會資料，不含密碼與成員身分。
+type AdminSummary struct {
+	ID          uuid.UUID  `json:"id"`
+	Name        string     `json:"name"`
+	IsActive    bool       `json:"is_active"`
+	MemberCount int32      `json:"member_count"`
+	CreatedAt   time.Time  `json:"created_at"`
+	DisbandedAt *time.Time `json:"disbanded_at"`
+}
+
+// ListForAdmin 在呼叫端已核對管理資格的快照中，依建立時間與公會 ID 降冪查詢公會。
+func (m *Module) ListForAdmin(ctx context.Context, q db.Querier, filter AdminFilter, req page.Request[ListCursor]) (page.Page[AdminSummary], error) {
+	pattern, err := guildNamePattern(filter.Query)
+	if err != nil {
+		return page.Page[AdminSummary]{}, err
+	}
+	at, id, limit, err := membershipPageKeys(req)
+	if err != nil {
+		return page.Page[AdminSummary]{}, err
+	}
+	rows, err := sqlcgen.New(q).ListGuildsForAdmin(ctx, sqlcgen.ListGuildsForAdminParams{
+		Q: pattern, IsActive: filter.IsActive, AfterCreatedAt: at, AfterID: id, PageLimit: limit,
+	})
+	if err != nil {
+		return page.Page[AdminSummary]{}, fmt.Errorf("guild.ListForAdmin: 查詢公會列表失敗: %w", err)
+	}
+	items := make([]AdminSummary, len(rows))
+	for i, row := range rows {
+		items[i] = AdminSummary{
+			ID: row.ID, Name: row.Name, IsActive: row.IsActive,
+			MemberCount: row.MemberCount, CreatedAt: row.CreatedAt.UTC(),
+		}
+		if !row.IsActive {
+			// 解散是公會最後一次異動，重複解散保留原時間。
+			disbandedAt := row.UpdatedAt.UTC()
+			items[i].DisbandedAt = &disbandedAt
+		}
+	}
+	return page.Build(items, req.Limit, func(item AdminSummary) ListCursor {
+		return ListCursor{CreatedAt: item.CreatedAt, ID: item.ID}
 	})
 }
 
