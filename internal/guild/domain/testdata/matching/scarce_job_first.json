@@ -1,0 +1,83 @@
+{
+  "Input": {
+    "Bosses": [
+      {
+        "RaidTargetID": "00000000-0000-0000-0000-000000000101",
+        "Enabled": true,
+        "MaxMembers": 2,
+        "MinLevel": 1,
+        "JobSlots": [
+          {
+            "job_class_ids": [112, 122],
+            "count": 1,
+            "max_count": 1
+          },
+          {
+            "job_class_ids": [112],
+            "count": 1,
+            "max_count": 1
+          }
+        ]
+      }
+    ],
+    "Characters": [
+      {
+        "CharacterID": "00000000-0000-0000-0000-000000000001",
+        "AccountID": "00000000-0000-0000-0000-000000001001",
+        "Level": 180,
+        "JobClassID": 112,
+        "BossIDs": ["00000000-0000-0000-0000-000000000101"],
+        "TimeSlots": [0],
+        "AutoSchedule": true
+      },
+      {
+        "CharacterID": "00000000-0000-0000-0000-000000000002",
+        "AccountID": "00000000-0000-0000-0000-000000001002",
+        "Level": 150,
+        "JobClassID": 112,
+        "BossIDs": ["00000000-0000-0000-0000-000000000101"],
+        "TimeSlots": [0],
+        "AutoSchedule": true
+      },
+      {
+        "CharacterID": "00000000-0000-0000-0000-000000000003",
+        "AccountID": "00000000-0000-0000-0000-000000001003",
+        "Level": 100,
+        "JobClassID": 122,
+        "BossIDs": ["00000000-0000-0000-0000-000000000101"],
+        "TimeSlots": [0],
+        "AutoSchedule": true
+      }
+    ]
+  },
+  "Want": {
+    "Parties": [
+      {
+        "BossID": "00000000-0000-0000-0000-000000000101",
+        "TimeSlot": 0,
+        "MinMembers": 2,
+        "MinLevel": 1,
+        "LeaderCharacterID": "00000000-0000-0000-0000-000000000001",
+        "Slots": [
+          {
+            "CharacterID": "00000000-0000-0000-0000-000000000001",
+            "JobClassIDs": [112],
+            "Required": true
+          },
+          {
+            "CharacterID": "00000000-0000-0000-0000-000000000002",
+            "JobClassIDs": [112, 122],
+            "Required": true
+          }
+        ]
+      }
+    ],
+    "Skipped": [],
+    "Unmatched": [
+      {
+        "CharacterID": "00000000-0000-0000-0000-000000000003",
+        "Reason": "INSUFFICIENT_CANDIDATES"
+      }
+    ]
+  }
+}

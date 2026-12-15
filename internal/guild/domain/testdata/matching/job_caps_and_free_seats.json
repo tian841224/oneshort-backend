@@ -1,0 +1,160 @@
+{
+  "Input": {
+    "Bosses": [
+      {
+        "RaidTargetID": "00000000-0000-0000-0000-000000000101",
+        "Enabled": true,
+        "MaxMembers": 4,
+        "MinLevel": 1,
+        "JobSlots": [
+          {
+            "job_class_ids": [232],
+            "count": 1,
+            "max_count": 1
+          }
+        ]
+      },
+      {
+        "RaidTargetID": "00000000-0000-0000-0000-000000000102",
+        "Enabled": true,
+        "MaxMembers": 5,
+        "MinLevel": 1,
+        "MinMembers": 3,
+        "JobSlots": [
+          {
+            "job_class_ids": [112],
+            "count": 1,
+            "max_count": 2
+          },
+          {
+            "job_class_ids": [212],
+            "count": 1,
+            "max_count": 4
+          }
+        ]
+      }
+    ],
+    "Characters": [
+      {
+        "CharacterID": "00000000-0000-0000-0000-000000000001",
+        "AccountID": "00000000-0000-0000-0000-000000001001",
+        "Level": 200,
+        "JobClassID": 232,
+        "BossIDs": ["00000000-0000-0000-0000-000000000101"],
+        "TimeSlots": [10],
+        "AutoSchedule": true
+      },
+      {
+        "CharacterID": "00000000-0000-0000-0000-000000000002",
+        "AccountID": "00000000-0000-0000-0000-000000001002",
+        "Level": 190,
+        "JobClassID": 232,
+        "BossIDs": ["00000000-0000-0000-0000-000000000101"],
+        "TimeSlots": [10],
+        "AutoSchedule": true
+      },
+      {
+        "CharacterID": "00000000-0000-0000-0000-000000000003",
+        "AccountID": "00000000-0000-0000-0000-000000001003",
+        "Level": 120,
+        "JobClassID": 112,
+        "BossIDs": ["00000000-0000-0000-0000-000000000101"],
+        "TimeSlots": [10],
+        "AutoSchedule": true
+      },
+      {
+        "CharacterID": "00000000-0000-0000-0000-000000000004",
+        "AccountID": "00000000-0000-0000-0000-000000001004",
+        "Level": 110,
+        "JobClassID": 122,
+        "BossIDs": ["00000000-0000-0000-0000-000000000101"],
+        "TimeSlots": [10],
+        "AutoSchedule": true
+      },
+      {
+        "CharacterID": "00000000-0000-0000-0000-000000000005",
+        "AccountID": "00000000-0000-0000-0000-000000001005",
+        "Level": 180,
+        "JobClassID": 112,
+        "BossIDs": ["00000000-0000-0000-0000-000000000102"],
+        "TimeSlots": [11],
+        "AutoSchedule": true
+      },
+      {
+        "CharacterID": "00000000-0000-0000-0000-000000000006",
+        "AccountID": "00000000-0000-0000-0000-000000001006",
+        "Level": 170,
+        "JobClassID": 112,
+        "BossIDs": ["00000000-0000-0000-0000-000000000102"],
+        "TimeSlots": [11],
+        "AutoSchedule": true
+      },
+      {
+        "CharacterID": "00000000-0000-0000-0000-000000000007",
+        "AccountID": "00000000-0000-0000-0000-000000001007",
+        "Level": 140,
+        "JobClassID": 112,
+        "BossIDs": ["00000000-0000-0000-0000-000000000102"],
+        "TimeSlots": [11],
+        "AutoSchedule": true
+      },
+      {
+        "CharacterID": "00000000-0000-0000-0000-000000000008",
+        "AccountID": "00000000-0000-0000-0000-000000001008",
+        "Level": 120,
+        "JobClassID": 212,
+        "BossIDs": ["00000000-0000-0000-0000-000000000102"],
+        "TimeSlots": [11],
+        "AutoSchedule": true
+      }
+    ]
+  },
+  "Want": {
+    "Parties": [
+      {
+        "BossID": "00000000-0000-0000-0000-000000000101",
+        "TimeSlot": 10,
+        "MinMembers": 4,
+        "MinLevel": 1,
+        "LeaderCharacterID": "00000000-0000-0000-0000-000000000001",
+        "Slots": [
+          {
+            "CharacterID": "00000000-0000-0000-0000-000000000001",
+            "JobClassIDs": [232],
+            "Required": true
+          },
+          {"CharacterID": "00000000-0000-0000-0000-000000000002"},
+          {"CharacterID": "00000000-0000-0000-0000-000000000003"},
+          {"CharacterID": "00000000-0000-0000-0000-000000000004"}
+        ]
+      },
+      {
+        "BossID": "00000000-0000-0000-0000-000000000102",
+        "TimeSlot": 11,
+        "MinMembers": 3,
+        "MinLevel": 1,
+        "LeaderCharacterID": "00000000-0000-0000-0000-000000000005",
+        "Slots": [
+          {
+            "CharacterID": "00000000-0000-0000-0000-000000000005",
+            "JobClassIDs": [112],
+            "Required": true
+          },
+          {
+            "CharacterID": "00000000-0000-0000-0000-000000000006",
+            "JobClassIDs": [112]
+          },
+          {"CharacterID": "00000000-0000-0000-0000-000000000007"},
+          {
+            "CharacterID": "00000000-0000-0000-0000-000000000008",
+            "JobClassIDs": [212],
+            "Required": true
+          },
+          {}
+        ]
+      }
+    ],
+    "Skipped": [],
+    "Unmatched": []
+  }
+}

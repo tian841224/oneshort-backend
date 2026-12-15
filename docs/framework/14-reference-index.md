@@ -108,6 +108,7 @@
 | 公會公告（5.3） | `internal/guild/announcement.go`、`domain/announcement.go`、`db/queries/guild/announcements.sql`、`internal/app/guild_announcement_integration_test.go` | 依職務與作者判斷哪些欄位可修改。先取最新 50 則，再將置頂公告排在前面 |
 | 公會聊天（5.3） | `internal/messaging/chat.go`、`chat_ws.go`、`db/queries/messaging/chat.sql`、`internal/app/guild_chat_integration_test.go` | 發言與重送都重驗目前角色及公會資格，依原文雜湊核對重送。歷史先限制時間與總筆數，再套用游標 |
 | 公會配對設定與候選查詢（5.4） | `internal/guild/matching_setup.go`、`http_matching_setup.go`、`domain/matching_setup.go`、`db/queries/guild/matching_setup.sql` | 依全域鎖順序鎖定帳號與交集內的本人啟用角色再取公會鎖；離會、被踢與解散同交易清除每週確認並保留偏好 |
+| 公會 BOSS 配對與黃金測試（5.5） | `internal/guild/domain/planner.go`、同目錄的 `planner_test.go` 與 `testdata/matching/*.json` | 純函式依時段與原始志願組隊，回溯比對重疊的職業需求。固定名冊驗證席位、隊長及未入選原因，另以四人名冊窮舉核對選人結果 |
 
 ## 待補（由指定的 roadmap 項目提供，完成後補進上表）
 

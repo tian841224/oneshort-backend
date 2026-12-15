@@ -1,0 +1,119 @@
+{
+  "Input": {
+    "RequireDiscord": true,
+    "Bosses": [
+      {
+        "RaidTargetID": "00000000-0000-0000-0000-000000000101",
+        "Enabled": true,
+        "MaxMembers": 4,
+        "MinLevel": 90,
+        "MinMembers": 2
+      },
+      {
+        "RaidTargetID": "00000000-0000-0000-0000-000000000102",
+        "Enabled": false,
+        "MaxMembers": 1,
+        "MinLevel": 1
+      }
+    ],
+    "Characters": [
+      {
+        "CharacterID": "00000000-0000-0000-0000-000000000001",
+        "AccountID": "00000000-0000-0000-0000-000000001001",
+        "Level": 90,
+        "JobClassID": 112,
+        "BossIDs": ["00000000-0000-0000-0000-000000000101"],
+        "TimeSlots": [50],
+        "AutoSchedule": true,
+        "HasDiscord": true
+      },
+      {
+        "CharacterID": "00000000-0000-0000-0000-000000000002",
+        "AccountID": "00000000-0000-0000-0000-000000001002",
+        "Level": 200,
+        "JobClassID": 112,
+        "BossIDs": ["00000000-0000-0000-0000-000000000101"],
+        "TimeSlots": [50],
+        "AutoSchedule": true,
+        "HasDiscord": false
+      },
+      {
+        "CharacterID": "00000000-0000-0000-0000-000000000003",
+        "AccountID": "00000000-0000-0000-0000-000000001003",
+        "Level": 120,
+        "JobClassID": 112,
+        "BossIDs": ["00000000-0000-0000-0000-000000000101"],
+        "TimeSlots": [50],
+        "AutoSchedule": false,
+        "HasDiscord": true,
+        "ConfirmedThisWeek": true
+      },
+      {
+        "CharacterID": "00000000-0000-0000-0000-000000000004",
+        "AccountID": "00000000-0000-0000-0000-000000001004",
+        "Level": 130,
+        "JobClassID": 112,
+        "BossIDs": ["00000000-0000-0000-0000-000000000101"],
+        "TimeSlots": [50],
+        "AutoSchedule": false,
+        "HasDiscord": true
+      },
+      {
+        "CharacterID": "00000000-0000-0000-0000-000000000005",
+        "AccountID": "00000000-0000-0000-0000-000000001005",
+        "Level": 89,
+        "JobClassID": 112,
+        "BossIDs": ["00000000-0000-0000-0000-000000000101"],
+        "TimeSlots": [50],
+        "AutoSchedule": true,
+        "HasDiscord": true
+      },
+      {
+        "CharacterID": "00000000-0000-0000-0000-000000000006",
+        "AccountID": "00000000-0000-0000-0000-000000001006",
+        "Level": 200,
+        "JobClassID": 112,
+        "BossIDs": ["00000000-0000-0000-0000-000000000102"],
+        "TimeSlots": [50],
+        "AutoSchedule": true,
+        "HasDiscord": true
+      }
+    ]
+  },
+  "Want": {
+    "Parties": [
+      {
+        "BossID": "00000000-0000-0000-0000-000000000101",
+        "TimeSlot": 50,
+        "MinMembers": 2,
+        "MinLevel": 90,
+        "LeaderCharacterID": "00000000-0000-0000-0000-000000000003",
+        "Slots": [
+          {"CharacterID": "00000000-0000-0000-0000-000000000003"},
+          {"CharacterID": "00000000-0000-0000-0000-000000000001"},
+          {},
+          {}
+        ]
+      }
+    ],
+    "Skipped": [
+      {
+        "CharacterID": "00000000-0000-0000-0000-000000000002",
+        "Reason": "DISCORD_REQUIRED"
+      },
+      {
+        "CharacterID": "00000000-0000-0000-0000-000000000004",
+        "Reason": "NOT_PARTICIPATING"
+      },
+      {
+        "CharacterID": "00000000-0000-0000-0000-000000000005",
+        "Reason": "NO_ELIGIBLE_BOSS"
+      },
+      {
+        "CharacterID": "00000000-0000-0000-0000-000000000006",
+        "Reason": "NO_ELIGIBLE_BOSS"
+      }
+    ],
+    "Unmatched": []
+  }
+}

@@ -31,7 +31,7 @@ covers:
 |---|---|---|---|
 | membership | 公會、成員、職務（LEADER／OFFICER／MEMBER）、入會申請、轉讓會長、解散 | `guild.go`、`membership.go`、`policy.go`、`errors.go` | `create.go`、`update.go`、`disband.go`、`query.go`、`access.go`、`events.go`、`http.go`、`application.go`、`errors.go`、`membership.go`、`store.go`、`query_membership.go`、`http_membership.go` |
 | content | 公告（公會聊天由 messaging 處理） | `announcement.go`、`policy.go`、`errors.go` | `announcement.go`、`http_announcement.go`、`events.go` |
-| matching | 角色偏好、每週人工確認、BOSS 設定、配對演算法、配對紀錄（草案／生成） | `matching_setup.go`（5.4）；`planner.go`（5.5） | `matching_setup.go`、`http_matching_setup.go`（5.4）；配對與排程檔案（5.5–5.6） |
+| matching | 角色偏好、每週人工確認、BOSS 設定、配對演算法、配對紀錄（草案／生成） | `matching_setup.go`（5.4）、`planner.go`（5.5） | `matching_setup.go`、`http_matching_setup.go`（5.4）、配對與排程檔案（5.6） |
 
 聚合與職務授權錯誤宣告在 `internal/guild/domain/errors.go`。用例協調錯誤（例如取得鎖後發現入會設定改變）宣告在 `internal/guild/errors.go`，同模組不重複宣告錯誤碼。
 
@@ -89,10 +89,14 @@ guild **不得**直接寫 `party` schema。
 
 ### 5.2 演算法（`internal/guild/domain/planner.go`，純函式）
 
-- `BuildMatchPlan` 接收現任會員的有效角色、帳號的 Discord 綁定狀態、公會共用的綁定要求、角色偏好與目標週期確認、BOSS 設定、同公會同週期已指派的角色 ID，以及本次篩選與覆寫參數（如 `boss_ids`、`min_members`）。
-- 依時段、原始偏好順位及 BOSS ID 決定嘗試順序。處理每個 BOSS 時，從人數上限往下嘗試到最低成團人數，可用後順位候選補滿。先分配限制最多的席位，必要時回溯，確保每個必要席位都有人符合職業條件。
-- 輸出 `Plan{Parties[], Skipped[], Unmatched[]}`。每個輸入角色只列一次，分類、順序與隊長選擇見附錄 §6.1–6.3 及 [已確認決策 C103–C108](08-confirmed-decisions.md#1-已確認決策)。以固定黃金測試資料驗證相同輸入必得相同結果。
-- 5.5 只計算配對結果。公會綁定要求的儲存、讀取及配對建隊留在 5.6。
+`BuildMatchPlan(MatchInput) (Plan, error)` 每次處理一個公會的一個目標週期。呼叫端提供現任會員名下的啟用角色、帳號、職業、等級、Discord 綁定狀態、已合併的角色偏好及目標週期確認，另傳入公會共用的 `RequireDiscord` 與同公會同週期已佔席的角色 ID。每個角色和 BOSS 各一筆。
+
+- **本次設定**　`MatchBoss` 使用驗證並套用本次覆寫後的 BOSS 設定，`MinMembers` 為零代表未指定，預設等於人數上限。`MatchInput.BossIDs` 為空時納入所有啟用的 BOSS，有值時只做篩選，保留角色的原始志願順位。配對不修改傳入的設定或偏好。
+- **組隊順序**　依時段由早到晚。每次分配前先檢查該時段各 BOSS 的可用候選，記錄哪些角色曾經人數足夠卻缺必要職業。能成團的 BOSS 依可用候選的最前志願順位、BOSS ID 升序處理。每組成一隊就移除本日已入選的帳號，再判斷下一隊。同一 BOSS 在同一時段可以組成多隊。
+- **席位分配**　依各必要席位的合格帳號總數由少到多嘗試，同數時沿用職業範本順序。遇到職業重疊時回溯比較整隊排名。必要席位都有合格人選後，其餘帳號可補自由席，因此能成團的最大人數就是可用帳號數與人數上限的較小值，且不得低於最低成團人數。
+- **輸出**　`Plan.Parties` 依成團順序列出 BOSS、時段、最低人數、最低等級、隊長與所有席位，空席以空 UUID 表示。`Skipped` 和 `Unmatched` 各按角色 ID 升序附上原因。每個角色只出現一次，分類及隊長規則見附錄 §6.1–6.3 及 [已確認決策 C103–C108](08-confirmed-decisions.md#1-已確認決策)。
+
+5.5 用 `internal/guild/domain/testdata/matching/*.json` 驗證固定輸出。公會綁定要求的儲存、讀取、配對紀錄及建隊留在 5.6。
 
 ### 5.3 用例
 
