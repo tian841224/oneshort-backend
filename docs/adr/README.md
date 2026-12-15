@@ -38,6 +38,8 @@
 | [ADR-DRAFT-23](ADR-DRAFT-23-guest-lifecycle.md) | 分開處理訪客註冊與訪客身分結束 | identity、party、messaging、app |
 | [ADR-DRAFT-24](ADR-DRAFT-24-idempotent-replay-authorization.md) | 在重放配對回應前重驗目前職務 | platform/httpx、guild |
 | [ADR-DRAFT-25](ADR-DRAFT-25-match-run-foreign-keys.md) | 以兩個複合外鍵約束公會、配對批次與隊伍的歸屬 | guild、party |
+| [ADR-DRAFT-26](ADR-DRAFT-26-moderation-content.md) | 以交易鎖保護系統公告與跑馬燈的首次寫入 | moderation、identity、app |
+| [ADR-DRAFT-27](ADR-DRAFT-27-strict-json-binding.md) | 公告與跑馬燈寫入採用完整請求的嚴格 JSON 驗證 | platform/httpx、moderation |
 
 ## 新增 ADR 的時機
 

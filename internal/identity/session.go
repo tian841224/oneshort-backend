@@ -190,6 +190,27 @@ func (m *Module) ForgetAccountSessions(accountID uuid.UUID) { m.sessions.forgetA
 // ForgetAllSessions 清空本實例的 session 快取（撤銷廣播可能漏掉時使用）。
 func (m *Module) ForgetAllSessions() { m.sessions.clear() }
 
+// GetCurrentPrincipal 在呼叫端的讀取快照內重驗 session 與權限，不讀寫快取。
+func (m *Module) GetCurrentPrincipal(ctx context.Context, q db.Querier, p principal.Principal) (principal.Principal, error) {
+	if !p.HasSession() {
+		return principal.Principal{}, apperr.ErrSessionRequired
+	}
+	row, err := sqlcgen.New(q).FindCurrentPrincipal(ctx, sqlcgen.FindCurrentPrincipalParams{
+		SessionID: p.SessionID, AccountID: p.AccountID, Now: m.clock.Now(),
+	})
+	if db.IsNoRows(err) {
+		return principal.Principal{}, apperr.ErrSessionRequired
+	}
+	if err != nil {
+		return principal.Principal{}, fmt.Errorf("identity.GetCurrentPrincipal: 讀取 session 身分失敗: %w", err)
+	}
+	fresh := principal.Principal{AccountID: row.AccountID, Kind: principal.Kind(row.Kind), IsAdmin: row.IsAdmin, SessionID: row.ID}
+	if row.CurrentCharacterID != nil {
+		fresh.CharacterID = *row.CurrentCharacterID
+	}
+	return fresh, nil
+}
+
 // LockSession 在呼叫端交易中鎖定帳號、重驗 session，回傳最新帳號身分及目前角色；允許沒有目前角色。
 func (m *Module) LockSession(ctx context.Context, tx db.Tx, p principal.Principal) (principal.Principal, error) {
 	return m.LockSessionWithAccounts(ctx, tx, p, nil)

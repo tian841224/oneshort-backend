@@ -219,6 +219,8 @@ worker（leader）的 outbox 派送者：
 | 事件類型 | 房間 | Payload 欄位 |
 |---|---|---|
 | `system.online_count` | `broadcast` | `{ online_count }`（目前在線連線數） |
+| `system.announcements.changed` | `broadcast` | `{}`，重讀公告列表第一頁及最新公告 |
+| `system.notice.updated` | `broadcast` | `{}`，重讀跑馬燈 |
 | `character.updated` | `account:{id}` | `{ character_id, code, name, job_class_id, level, is_active }`（`code` 訪客為 `null`；供前端直接更新角色顯示） |
 | `notification.created` | `account:{id}` | `{ notification_id, type, data, actor, created_at }`（`actor` 為 `{ id, code, name, job_class_id, level } \| null`） |
 | `chat.message_created` | `lobby`、`party:{id}:chat` 或 `guild:{id}` | `{ message_id, body, sender: {id, name, job_class_id, level}, created_at }`。公會只帶 `body_html`，省略 `body`。角色資料取發送當下的值，僅送到該訊息所屬房間 |
@@ -311,10 +313,10 @@ messaging 向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.ClientO
 - 只讀不發言不受以上限制。
 - 登入者的訊息附帶目前角色的職業與等級。
 
-### 4. 在線人數與跑馬燈
+### 4. 在線人數、系統公告與跑馬燈
 
 - 在線人數變動時推送給所有連線（規則見 [在線人數與每日統計業務規則](06-supporting-modules.md#附錄在線人數與每日統計業務規則)）。
-- 跑馬燈變更推送給所有連線（見 [管理業務規則](06-supporting-modules.md#附錄管理業務規則) §3.2）。
+- 公告和跑馬燈各自透過同一交易的 outbox 通知所有連線重讀。兩種事件都只送 `{}`，不含作者或內容。公開公告新增、編輯、切換置頂、上架、下架或刪除時才通知，整批清除有公開公告時只送一次。僅修改停用資料、未改變公告或重複清空時不送。設定跑馬燈會產生新 ID，取代或清除有效跑馬燈時通知（[管理業務規則](06-supporting-modules.md#附錄管理業務規則) §3）。
 
 ### 5. 事件與收件對象
 
@@ -384,6 +386,7 @@ messaging 向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.ClientO
 | 情境 | 收件對象 |
 |---|---|
 | 在線人數（`system.online_count`） | 所有連線 |
+| 公開公告異動（`system.announcements.changed`） | 所有連線 |
 | 跑馬燈更新（`system.notice.updated`） | 所有連線 |
 | 角色資料更新（`character.updated`） | 角色擁有者、其參與的隊伍（用於刷新顯示） |
 

@@ -123,6 +123,48 @@ func (q *Queries) FindActiveSession(ctx context.Context, arg FindActiveSessionPa
 	return i, err
 }
 
+const findCurrentPrincipal = `-- name: FindCurrentPrincipal :one
+SELECT s.id, s.account_id, c.id AS current_character_id, a.kind, a.is_admin
+FROM identity.sessions AS s
+JOIN identity.accounts AS a ON a.id = s.account_id
+LEFT JOIN identity.characters AS c
+    ON c.id = s.current_character_id AND c.account_id = s.account_id AND c.deleted_at IS NULL
+WHERE s.id = $1
+  AND s.account_id = $2
+  AND s.revoked_at IS NULL
+  AND s.expires_at > $3
+  AND a.guest_expired_at IS NULL
+  AND a.merged_into IS NULL
+`
+
+type FindCurrentPrincipalParams struct {
+	SessionID uuid.UUID
+	AccountID uuid.UUID
+	Now       time.Time
+}
+
+type FindCurrentPrincipalRow struct {
+	ID                 uuid.UUID
+	AccountID          uuid.UUID
+	CurrentCharacterID *uuid.UUID
+	Kind               string
+	IsAdmin            bool
+}
+
+// 在呼叫端的快照內重驗 session、帳號及權限。未選角或目前角色已不屬於帳號時不回傳角色。
+func (q *Queries) FindCurrentPrincipal(ctx context.Context, arg FindCurrentPrincipalParams) (FindCurrentPrincipalRow, error) {
+	row := q.db.QueryRow(ctx, findCurrentPrincipal, arg.SessionID, arg.AccountID, arg.Now)
+	var i FindCurrentPrincipalRow
+	err := row.Scan(
+		&i.ID,
+		&i.AccountID,
+		&i.CurrentCharacterID,
+		&i.Kind,
+		&i.IsAdmin,
+	)
+	return i, err
+}
+
 const findSessionByTokenHash = `-- name: FindSessionByTokenHash :one
 SELECT id, account_id
 FROM identity.sessions

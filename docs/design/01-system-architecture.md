@@ -71,10 +71,10 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 | `party` | identity、catalog、guild、messaging | 角色資格、示範帳號、目標解析、唯讀會員資格與寫入時的職務鎖、通知、隊聊起點與關團清除 |
 | `guild` | identity、catalog、party、messaging | 帳號與角色資格、Discord 綁定、BOSS 參照、撤銷隊伍管理權、離會移出與解散關團、入會審核通知、配對佔席查詢與建隊、個人公會行事曆。示範公會讀取 `identity.DefaultDemoAccounts()` 核對角色與帳號歸屬 |
 | `guide` | catalog、party | 攻略目標、隊伍成員資格 |
-| `moderation` | identity、party、guild、messaging | 封禁、強制關團、強制解散公會、廣播 |
+| `moderation` | identity、party、guild | 重驗管理員資格、封禁、強制關團、強制解散公會。公告及跑馬燈直接使用 platform 的 outbox |
 | `messaging` | identity、party、guild | 會員偏好寫入的 session 與帳號身分重驗、聊天權限判斷（目前角色、隊伍成員、公會成員） |
 | `stats` | identity | 會員總數 |
-| `identity` | 透過 `PartyLifecycle`、`GuestPurgeHook` 回呼 party、messaging，示範資料透過 `DemoGuildSeeder`、`DemoPartySeeder` 回呼 guild、party。角色職業以外鍵指向 `catalog.job_classes` | 會員間的合併檢查、結束訪客身分、清除前確認訊息期限、建立示範公會與隊伍 |
+| `identity` | 透過 `PartyLifecycle`、`GuestPurgeHook` 回呼 party、messaging，示範資料透過 `DemoGuildSeeder`、`DemoPartySeeder`、`DemoAnnouncementSeeder` 回呼 guild、party、moderation。角色職業以外鍵指向 `catalog.job_classes` | 會員間的合併檢查、結束訪客身分、清除前確認訊息期限、建立示範公會、隊伍與公告 |
 | 所有模組 | `platform/*`、`kernel` | 技術元件與共用值型別 |
 | `platform` | **不得 import 任何業務模組** | 需要業務能力時（解析 session、在線租約、房間授權），由 platform 定義介面、模組實作、組裝根注入，例如 `principal.Resolver`（identity 實作）、`realtime.PresenceTracker`（stats 實作）、`realtime.RoomAuthorizer`（各模組實作）、`realtime.ClientOpHandler`（messaging 實作 `chat.send`） |
 
@@ -88,7 +88,7 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 - 訪客登出、過期或登入既有會員時，`identity` 在原交易呼叫 `party.OnGuestExpired`，取得是否離隊與取消的申請數。僅在登入回應以 `guest_ended` 提示一次。訪客註冊新會員時原地升級，保留原有資料。
 - 清除過期訪客時，`identity` 在刪除帳號前呼叫 `messaging.OnGuestPurging`。若訊息仍在保留期限內，留待下次清除。
 - 公會配對由 `guild` 協調，透過 `identity` 驗證名冊。`party.ListGuildBossAssignments` 提供同週期已佔席的角色，`party.CreateGuildParties` 只在公會交易內依核定名單建隊，沿用已取得的公會與會員鎖。`guild` 依回傳順序保存批次與隊伍的對應，將配對事件寫入同一交易的 outbox。個人行事曆則在確認現任會員資格的同一份快照中呼叫 `party.ListAccountGuildSchedule`。
-- 示範資料由 `identity.Seeder` 在同一交易內依序處理帳號、角色、公會、會員、隊伍。組裝根注入 `guild.PrepareDemoGuild` 回傳的 `*guild.DemoGuild`。`Seeder` 透過 `identity.DemoGuildSeeder` 介面呼叫 `SeedDemoGuild(ctx, tx, owners)`，依已鎖定的角色歸屬建立示範公會。`ADMIN01` 所屬帳號任會長，`DEMO01` 所屬帳號為會員。重跑時依固定 ID 辨識公會，保留更名、離會與解散結果（C115）。
+- 示範資料由 `identity.Seeder` 在同一交易內依序處理帳號、角色、公會、會員、隊伍與公告。組裝根注入 `guild.PrepareDemoGuild` 回傳的 `*guild.DemoGuild`。`Seeder` 透過 `identity.DemoGuildSeeder` 介面呼叫 `SeedDemoGuild(ctx, tx, owners)`，依已鎖定的角色歸屬建立示範公會。`ADMIN01` 所屬帳號任會長，`DEMO01` 所屬帳號為會員。重跑時依固定 ID 辨識公會，保留更名、離會與解散結果（C115）。最後透過 `DemoAnnouncementSeeder` 以 `ADMIN01` 發布歡迎公告，保留編輯、停用與刪除結果（C121）。
 
 ## 5. 公開的唯讀 view（跨模組讀取契約）
 
@@ -117,6 +117,8 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 5. `party.parties`
 6. `party.party_slots`、`party.party_members`、`party.party_applications`、`party.party_visitors`、`party.party_password_grants`
 7. 其他葉節點表（攻略狀態、通知、聊天、outbox…，一般不需明確上鎖）
+
+系統公告與跑馬燈位於葉節點。修改時先依上述順序鎖定相關資料，再取得對應的交易層級 advisory lock，最後讀寫該集合。兩者各有獨立鎖，空集合也適用，見 [ADR-DRAFT-26](../adr/ADR-DRAFT-26-moderation-content.md)。
 
 **標準手法**：先無鎖讀取找出要鎖的鍵 → 依順序上鎖 → 重新讀取並驗證前提沒變 → 執行。
 接受申請前先無鎖查出申請人與受影響的隊伍。若本隊是即時隊伍，集合包含該帳號所有角色有待審申請的其他即時隊伍。審核人和申請人的帳號依 id 升序一起鎖定，再鎖申請角色（`FOR SHARE`）。公會隊伍先對所屬公會及審核人、申請人的會員列取 `FOR SHARE`，最後鎖整個隊伍集合（`FOR UPDATE`）。重讀時必須仍是同一個申請人、角色和待審申請。集合變大回 409，客戶端稍後重試。詳見 [ADR-DRAFT-19](../adr/ADR-DRAFT-19-account-party-exclusivity.md)。

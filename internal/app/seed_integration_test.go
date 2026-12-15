@@ -1,6 +1,6 @@
 //go:build integration
 
-// 用途：從命令列寫入示範資料，確認重跑只補缺的隊伍，並保留公會與隊伍的後續異動。
+// 用途：從命令列寫入示範資料，確認重跑只補缺的隊伍，並保留公會、隊伍與公告的後續異動。
 
 package app_test
 
@@ -36,6 +36,69 @@ func seedDemo(t *testing.T, created int) string {
 	require.Equal(t, 0, app.Main([]string{"seed"}, &out, &stderr), stderr.String())
 	require.Contains(t, out.String(), fmt.Sprintf("parties=%d", created))
 	return out.String()
+}
+
+func TestSeedCLI_AnnouncementKeepsEditsAndRemoval(t *testing.T) {
+	s := newDemoServer(t)
+	require.Contains(t, seedDemo(t, 2), "announcements=1")
+	const announcementID = "01900000-0000-7000-8000-000000000401"
+	const events = `SELECT count(*) FROM platform.outbox_events
+		WHERE type='system.announcements.changed' AND room='broadcast' AND data='{}'::jsonb`
+	var created time.Time
+	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT created_at FROM moderation.announcements
+		WHERE id=$1 AND created_by='01900000-0000-7000-8000-000000000101'
+		  AND active AND NOT pinned AND content LIKE '%歡迎%'`, announcementID).Scan(&created))
+	s.requireGuildCount(t, 0, "SELECT count(*) FROM moderation.notices")
+	s.requireGuildCount(t, 1, events)
+	s.clk.Set(created.Add(time.Minute))
+	admin := s.quickLoginMember(t, "ADMIN01", 200)
+	path := "/admin/announcements/" + announcementID
+	s.membershipRequest(t, admin, http.MethodPatch, path, `{"content":"管理員已修改","active":false}`, http.StatusOK)
+	require.Contains(t, seedDemo(t, 0), "announcements=0")
+	s.requireGuildCount(t, 1, `SELECT count(*) FROM moderation.announcements
+		WHERE id=$1 AND content='管理員已修改' AND NOT active AND created_at=$2`, announcementID, created)
+	s.requireGuildCount(t, 2, events)
+	s.membershipRequest(t, admin, http.MethodDelete, path, "", http.StatusNoContent)
+	require.Contains(t, seedDemo(t, 0), "announcements=0")
+	s.requireGuildCount(t, 0, "SELECT count(*) FROM moderation.announcements")
+	s.requireGuildCount(t, 2, events)
+}
+
+func TestSeedCLI_SkipsAnnouncementWithoutDemoAdmin(t *testing.T) {
+	for name, change := range map[string]string{
+		"demoted": `UPDATE identity.accounts SET is_admin=false WHERE is_admin`,
+		"renamed": `UPDATE identity.characters SET code='RENAMED' WHERE code='ADMIN01'`,
+		"removed": `UPDATE identity.characters SET deleted_at=created_at, is_primary=false WHERE code='ADMIN01'`,
+		"transferred": `UPDATE identity.characters SET is_primary=false,
+			account_id=(SELECT account_id FROM identity.characters WHERE code='DEMO01') WHERE code='ADMIN01'`,
+		"replaced": `UPDATE identity.characters SET id='01900000-0000-7000-8000-000000000299' WHERE code='ADMIN01'`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newDemoServer(t)
+			seeder := identity.NewSeeder(identity.SeederDeps{Tx: s.container.Tx, Clock: s.clk, PINPepper: testPINPepper})
+			_, err := seeder.SeedDemo(t.Context(), identity.DefaultDemoAccounts())
+			require.NoError(t, err)
+			result, err := s.pool.Exec(t.Context(), change)
+			require.NoError(t, err)
+			require.Equal(t, int64(1), result.RowsAffected())
+			require.Contains(t, seedDemo(t, 1), "announcements=0")
+			s.requireGuildCount(t, 0, "SELECT count(*) FROM moderation.announcements")
+			s.requireGuildCount(t, 0, "SELECT count(*) FROM moderation.demo_announcement_seed")
+			s.requireGuildCount(t, 0, "SELECT count(*) FROM platform.outbox_events WHERE type='system.announcements.changed'")
+		})
+	}
+}
+
+func TestSeedCLI_AnnouncementEventFailureRollsBackAllData(t *testing.T) {
+	s := newDemoServer(t)
+	_, err := s.pool.Exec(t.Context(), `ALTER TABLE platform.outbox_events
+		ADD CONSTRAINT reject_demo_announcement_ck CHECK (type <> 'system.announcements.changed')`)
+	require.NoError(t, err)
+	require.Equal(t, 1, app.Main([]string{"seed"}, io.Discard, io.Discard))
+	s.requireGuildCount(t, 0, `SELECT (SELECT count(*) FROM identity.accounts)
+		+ (SELECT count(*) FROM identity.characters) + (SELECT count(*) FROM guild.guilds)
+		+ (SELECT count(*) FROM party.parties) + (SELECT count(*) FROM moderation.announcements)
+		+ (SELECT count(*) FROM moderation.demo_announcement_seed) + (SELECT count(*) FROM platform.outbox_events)`)
 }
 
 func TestSeedCLI_GuildKeepsMemberChangesAndDisbandment(t *testing.T) {
@@ -90,7 +153,7 @@ func TestSeedCLI_AddsGuildToExistingDemoWithoutUsingPlayerGuild(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, int64(2), counts.Parties)
 
-	require.Contains(t, seedDemo(t, 0), "accounts=0 characters=0 parties=0 guilds=1")
+	require.Contains(t, seedDemo(t, 0), "accounts=0 characters=0 parties=0 guilds=1 announcements=1")
 	s.requireGuildCount(t, 2, "SELECT count(*) FROM guild.guilds WHERE name='示範公會'")
 	var detail guildDetailResp
 	s.membershipRequest(t, player, http.MethodGet, path, "", http.StatusOK).decode(t, &detail)
@@ -175,6 +238,9 @@ func TestSeedCLI_ConcurrentRunsCreateOneSet(t *testing.T) {
 	s.requireGuildCount(t, 1, "SELECT count(*) FROM guild.guilds")
 	s.requireGuildCount(t, 2, "SELECT count(*) FROM guild.guild_members")
 	s.requireGuildCount(t, 1, "SELECT count(*) FROM platform.outbox_events WHERE type='guild.created'")
+	s.requireGuildCount(t, 1, "SELECT count(*) FROM moderation.announcements")
+	s.requireGuildCount(t, 1, "SELECT count(*) FROM moderation.demo_announcement_seed")
+	s.requireGuildCount(t, 1, `SELECT count(*) FROM platform.outbox_events WHERE type='system.announcements.changed' AND room='broadcast'`)
 }
 
 func TestSeedCLI_ConcurrentRegistrationSkipsWholeDemoAccount(t *testing.T) {
@@ -237,7 +303,12 @@ func TestSeedCLI_ConcurrentRegistrationSkipsWholeDemoAccount(t *testing.T) {
 func TestSeedCLI_DoesNotUsePlayersOrCancelApplications(t *testing.T) {
 	s := newDemoServer(t)
 	player := s.quickLoginMember(t, "DEMO01", 60)
-	seedDemo(t, 1)
+	require.Contains(t, seedDemo(t, 1), "announcements=1")
+	const welcome = `SELECT count(*) FROM moderation.announcements
+		WHERE id='01900000-0000-7000-8000-000000000401'
+		AND created_by='01900000-0000-7000-8000-000000000101' AND active AND NOT pinned`
+	s.requireGuildCount(t, 1, welcome)
+	s.requireModerationEvents(t, 1, 0)
 	s.requireGuildCount(t, 0, "SELECT count(*) FROM guild.guilds")
 	var room uuid.UUID
 	var started time.Time
@@ -251,7 +322,10 @@ func TestSeedCLI_DoesNotUsePlayersOrCancelApplications(t *testing.T) {
 
 	own := s.approvalParty(t, player, s.firstRaidTargetID(t), `"slots":[{},{}]`)
 	pending, _ := s.apply(t, admin, own.ID, "", 201)
-	seedDemo(t, 0)
+	require.Contains(t, seedDemo(t, 0), "announcements=0")
+	s.requireGuildCount(t, 1, welcome)
+	s.requireGuildCount(t, 1, "SELECT count(*) FROM moderation.announcements")
+	s.requireModerationEvents(t, 1, 0)
 	state, _ := s.applicationStatus(t, pending.ID)
 	require.Equal(t, "PENDING", state)
 	s.review(t, player, own.ID, pending.ID, "accept", 200)

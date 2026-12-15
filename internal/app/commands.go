@@ -17,6 +17,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/catalog"
 	"github.com/tian841224/oneshort-backend/internal/guild"
 	"github.com/tian841224/oneshort-backend/internal/identity"
+	"github.com/tian841224/oneshort-backend/internal/moderation"
 	"github.com/tian841224/oneshort-backend/internal/party"
 	"github.com/tian841224/oneshort-backend/internal/platform/clock"
 	"github.com/tian841224/oneshort-backend/internal/platform/config"
@@ -33,7 +34,7 @@ commands:
   all                 api + worker in one process
   migrate up|down|status
   seed-catalog        upsert reference data (maps, raid targets, job classes)
-  seed                seed demo accounts, characters, guild and parties (local or demo only)
+  seed                seed demo accounts, characters, guild, parties and announcement (local or demo only)
 `
 
 // Main 是整個命令列程式；cmd/oneshort/main.go 只呼叫它。回傳值是程序的結束碼。
@@ -214,7 +215,7 @@ func runSeedCatalog(ctx context.Context, cfg config.DBConfig, logger *slog.Logge
 	return err
 }
 
-// runSeed 執行 `oneshort seed`：僅在 local 或 demo 環境冪等寫入示範帳號、角色、公會與隊伍。
+// runSeed 執行 `oneshort seed`：僅在 local 或 demo 環境冪等寫入示範帳號、角色、公會、隊伍與公告。
 func runSeed(ctx context.Context, cfg config.SeedConfig, logger *slog.Logger, stdout io.Writer) error {
 	if !cfg.AppEnv.AllowsSeed() {
 		return fmt.Errorf("oneshort seed 只允許在 local 或 demo 環境執行，目前為 %s", cfg.AppEnv)
@@ -230,17 +231,19 @@ func runSeed(ctx context.Context, cfg config.SeedConfig, logger *slog.Logger, st
 		return err
 	}
 	m := identity.NewSeeder(identity.SeederDeps{
-		Tx:        db.NewRunner(pool, db.Hooks{}),
-		Clock:     clk,
-		Logger:    logger,
-		PINPepper: cfg.PINPepper,
-		Guild:     guild.PrepareDemoGuild(clk),
-		Parties:   parties,
+		Tx:           db.NewRunner(pool, db.Hooks{}),
+		Clock:        clk,
+		Logger:       logger,
+		PINPepper:    cfg.PINPepper,
+		Guild:        guild.PrepareDemoGuild(clk),
+		Parties:      parties,
+		Announcement: moderation.PrepareDemoAnnouncement(clk),
 	})
 	counts, err := m.SeedDemo(ctx, identity.DefaultDemoAccounts())
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(stdout, "seed: created accounts=%d characters=%d parties=%d guilds=%d\n", counts.Accounts, counts.Characters, counts.Parties, counts.Guilds)
+	_, err = fmt.Fprintf(stdout, "seed: created accounts=%d characters=%d parties=%d guilds=%d announcements=%d\n",
+		counts.Accounts, counts.Characters, counts.Parties, counts.Guilds, counts.Announcements)
 	return err
 }

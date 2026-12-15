@@ -5,6 +5,7 @@ package httpx
 
 import (
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -43,15 +44,42 @@ func fieldName(f reflect.StructField) string {
 	return f.Name
 }
 
-// BindJSON 解析並驗證 application/json 的 body，放進 dst。
-func BindJSON(c *gin.Context, dst any) error {
+func requireJSON(c *gin.Context) error {
 	mt, _, err := mime.ParseMediaType(c.GetHeader("Content-Type"))
 	if err != nil || mt != "application/json" {
 		return apperr.ErrValidation.WithFields(apperr.FieldError{
 			Field: "Content-Type", Code: apperr.CodeRequestValidationFailed, Message: "必須為 application/json",
 		})
 	}
+	return nil
+}
+
+// BindJSON 解析並驗證 application/json 的 body，放進 dst。
+func BindJSON(c *gin.Context, dst any) error {
+	if err := requireJSON(c); err != nil {
+		return err
+	}
 	if err := c.ShouldBindWith(dst, binding.JSON); err != nil {
+		return bindError(err, "body")
+	}
+	return nil
+}
+
+// BindStrictJSON 驗證完整的單一 JSON 值，精確比對欄位名，拒絕重複鍵和無效 Unicode。
+func BindStrictJSON(c *gin.Context, dst any) error {
+	if err := requireJSON(c); err != nil {
+		return err
+	}
+	if err := jsonv2.UnmarshalRead(c.Request.Body, dst, jsonv2.RejectUnknownMembers(true)); err != nil {
+		field := "body"
+		var sem *jsonv2.SemanticError
+		// 未知鍵來自任意輸入，只對已知欄位的值錯誤回傳欄位名。
+		if errors.As(err, &sem) && !errors.Is(err, jsonv2.ErrUnknownName) && sem.JSONPointer != "" && sem.JSONPointer.Parent() == "" {
+			field = sem.JSONPointer.LastToken()
+		}
+		return bindError(err, field)
+	}
+	if err := binding.Validator.ValidateStruct(dst); err != nil {
 		return bindError(err, "body")
 	}
 	return nil

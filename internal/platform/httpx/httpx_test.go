@@ -191,6 +191,59 @@ func TestBind_ReportsBodyTooLarge(t *testing.T) {
 	require.Equal(t, apperr.CodeRequestBodyTooLarge, decodeProblem(t, rec).Code)
 }
 
+func TestBindStrictJSON_OneObjectAndBodyLimit(t *testing.T) {
+	ew := httpx.ErrorWriter{Logger: quiet}
+	e := httpx.NewEngine(ew)
+	e.Use(httpx.BodyLimit(64, ew))
+	require.NoError(t, httpx.Mount(e.Group("/api/v3"), mountOpts(ew), []httpx.Route{{
+		Method: http.MethodPost, Path: "/things", Access: httpx.AccessPublic,
+		Handler: func(c *gin.Context) error {
+			var in createThing
+			if err := httpx.BindStrictJSON(c, &in); err != nil {
+				return err
+			}
+			c.String(http.StatusOK, "%s", in.Name)
+			return nil
+		},
+	}}))
+
+	for _, tc := range []struct {
+		name, body, field string
+		status            int
+	}{
+		{"valid", `{"name":"有效"}  `, "", 200},
+		{"wrongMediaType", `{"name":"有效"}`, "Content-Type", 400},
+		{"required", `{}`, "name", 400},
+		{"type", `{"name":42}`, "name", 400},
+		{"length", `{"name":"多於三字"}`, "name", 400},
+		{"unknown", `{"name":"好","secret-key":1}`, "body", 400},
+		{"trailing", `{"name":"好"}{}`, "body", 400},
+		{"streamTooLarge", `{"name":"好"}` + strings.Repeat(" ", 64), "", 413},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := postJSON(t, tc.body)
+			req.ContentLength = -1
+			if tc.name == "wrongMediaType" {
+				req.Header.Set("Content-Type", "text/plain")
+			}
+			rec := httptest.NewRecorder()
+			e.ServeHTTP(rec, req)
+			require.Equal(t, tc.status, rec.Code)
+			switch tc.status {
+			case 200:
+				require.Equal(t, "有效", rec.Body.String())
+			case 400:
+				p := decodeProblem(t, rec)
+				require.Equal(t, apperr.CodeRequestValidationFailed, p.Code)
+				require.Equal(t, tc.field, p.Errors[0].Field)
+				require.NotContains(t, rec.Body.String(), "secret-key")
+			case 413:
+				require.Equal(t, apperr.CodeRequestBodyTooLarge, decodeProblem(t, rec).Code)
+			}
+		})
+	}
+}
+
 func TestRouter_AccessLevels(t *testing.T) {
 	cases := []struct {
 		name   string
