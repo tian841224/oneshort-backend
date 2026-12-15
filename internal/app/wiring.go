@@ -217,20 +217,15 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 
 // Jobs 收集所有平台與模組的排程工作。
 func (c *Container) Jobs() []scheduler.Job {
-	outboxJobs := c.OutboxDispatcher.Jobs()
-	identityJobs := c.Identity.Jobs()
-	messagingJobs := c.Messaging.Jobs()
-	partyJobs := c.Party.Jobs()
-	statsJobs := c.Stats.Jobs()
-	idempotencyJobs := c.Idempotency.Jobs()
-	jobs := make([]scheduler.Job, 0, len(outboxJobs)+len(idempotencyJobs)+len(identityJobs)+len(messagingJobs)+len(partyJobs)+len(statsJobs))
-	jobs = append(jobs, outboxJobs...)
-	jobs = append(jobs, idempotencyJobs...)
-	jobs = append(jobs, identityJobs...)
-	jobs = append(jobs, messagingJobs...)
-	jobs = append(jobs, partyJobs...)
-	jobs = append(jobs, statsJobs...)
-	return jobs
+	return slices.Concat(
+		c.OutboxDispatcher.Jobs(),
+		c.Idempotency.Jobs(),
+		c.Identity.Jobs(),
+		c.Messaging.Jobs(),
+		c.Party.Jobs(),
+		c.Guild.Jobs(),
+		c.Stats.Jobs(),
+	)
 }
 
 // Close 釋放 Container 自己持有的資源（不含資料庫連線池與 Redis client，由呼叫端負責關閉）。

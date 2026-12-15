@@ -216,17 +216,21 @@ Discord OAuth 不會提供角色代碼。Discord 與快速登入帳號共用時�
 
 | 介面 | 方法（摘要） | 誰用 |
 |---|---|---|
-| `identity` 公開方法（消費端可定義小介面） | `GetCharacterForAction(ctx, q, accountID, characterID)`：驗證角色屬於帳號、未刪除（不上鎖）；`LockCharacterForAction(ctx, tx, accountID, characterID)`：同上並 `FOR SHARE`；`LockCharacters(ctx, tx, ids)`：以單一語句依 id 升序 `FOR SHARE` 鎖定角色（含已停用，找不到的不回傳）並回傳資料，呼叫端為 party（審核申請、離隊、預約改即時、整組取代席位）與 guild，須排在帳號鎖之後、隊伍鎖之前；`GetAccountKind(ctx, q, accountID)`；`CountMembers(ctx, q)` | party、guild、moderation、stats |
+| `identity` 公開方法（消費端可定義小介面） | `GetCharacterForAction(ctx, q, accountID, characterID)`：驗證角色屬於帳號、未刪除（不上鎖）；`LockCharacterForAction(ctx, tx, accountID, characterID)`：同上並 `FOR SHARE`；`GetAccountKind(ctx, q, accountID)`；`CountMembers(ctx, q)` | party、guild、moderation、stats |
 | `LockCurrentCharacter(ctx, tx, principal)` | 發言交易以 `FOR NO KEY UPDATE` 鎖帳號，取得鎖後重驗 session、帳號存續狀態與目前啟用角色。此鎖允許入隊交易檢查通知收件帳號的外鍵 | messaging（大廳、隊伍與公會聊天的發言及重送） |
-| `LockSession(ctx, tx, principal)` | 在呼叫端交易以 `FOR NO KEY UPDATE` 鎖定帳號，讓取得隊伍鎖的交易仍可完成通知收件帳號的外鍵檢查。取得鎖後重驗 session 與帳號存續狀態，回傳最新 Principal。允許沒有目前角色 | messaging（通知異動與偏好寫入）、guild（公會、成員及公告操作）、party（隊伍操作）、identity（`LockOwnedCharacter`） |
-| `LockSessionWithAccounts(ctx, tx, principal, related)` | 單一語句依 ID 升序用 `FOR NO KEY UPDATE` 鎖住操作者和相關帳號，再讀取時間驗證操作者的 session，等候期間到期回 401 `ACCESS_SESSION_REQUIRED`。成功時回傳最新 Principal。呼叫端重讀其他帳號的角色歸屬。見 [ADR-DRAFT-21](../adr/ADR-DRAFT-21-session-lock-and-party-notifications.md) | party（審核申請、預約改即時） |
+| `LockSession(ctx, tx, principal)` | 在呼叫端交易以 `FOR NO KEY UPDATE` 鎖定帳號，讓取得隊伍鎖的交易仍可完成通知收件帳號的外鍵檢查。取得鎖後重驗 session 與帳號存續狀態，回傳最新 Principal。允許沒有目前角色 | messaging（通知異動與偏好寫入）、guild（公會、成員、公告、配對設定與建立草案）、party（隊伍操作）、identity（`LockOwnedCharacter`） |
+| `LockSessionWithAccounts(ctx, tx, principal, related)` | 單一語句依 ID 升序用 `FOR NO KEY UPDATE` 鎖住操作者和相關帳號，再讀取時間驗證操作者的 session，等候期間到期回 401 `ACCESS_SESSION_REQUIRED`。成功時回傳最新 Principal。呼叫端重讀其他帳號的角色歸屬。見 [ADR-DRAFT-21](../adr/ADR-DRAFT-21-session-lock-and-party-notifications.md) | party（審核申請、預約改即時）、guild（確認配對草案，含幹部換人） |
+| `LockAccounts(ctx, tx, ids)` | 無操作者的排程以單一語句依 ID 升序對現有帳號取得 `FOR NO KEY UPDATE`。呼叫端取得角色與公會鎖後仍須重驗名冊 | guild（每週自動配對） |
+| `LockCharacters(ctx, tx, ids)` | 在帳號鎖之後、公會與隊伍鎖之前，以單一語句依 ID 升序 `FOR SHARE` 鎖定並回傳角色，含已停用角色，找不到的不回傳 | party（審核申請、離隊、預約改即時、整組取代席位）、guild（配對偏好、確認草案、每週自動配對） |
 | `LockOwnedCharacter(ctx, tx, principal, characterID)` | 鎖帳號並重驗 session，鎖定名下指定角色，回傳角色與最新 Principal | party（建立、申請） |
 | `LockCharacterShared(ctx, tx, characterID)` | 以共享鎖鎖定任一帳號名下的角色（含已停用），避免申請人取消時角色被同時修改或刪除，找不到時回 `IDENTITY_CHARACTER_NOT_FOUND`。呼叫端先取得帳號鎖 | party（自行取消申請、隊聊發言） |
-| `ListDiscordAccountIDs(ctx, q, ids)` | 批次回傳已綁定 Discord 的帳號 ID | party（修改加入資格） |
+| `ListDiscordAccountIDs(ctx, q, ids)` | 批次回傳已綁定 Discord 的帳號 ID | party（修改加入資格）、guild（公會要求綁定時，供試算、建立及確認草案、每週自動配對檢查） |
 | `HasDiscordIdentity(ctx, q, accountID)` | 帳號是否綁定 Discord | party（`allow_unlinked` 檢查） |
 | `Wire(parties PartyLifecycle, guestPurge GuestPurgeHook)` | 啟動前註冊會員合併檢查、訪客離隊和清除前的訊息期限檢查 | 組裝根 |
 | `Validate()` | 檢查完整服務必要依賴及 `Wire` 是否已明確設定；失敗時不開始服務 | 組裝根 |
-| `NewSeeder(SeederDeps)`／`Seeder.SeedDemo(ctx, accounts)` | 輕量寫入器，回傳 `SeedCounts` 中的 `Accounts`、`Characters`、`Parties`。僅寫入身分時可省略 `SeederDeps.Parties` | CLI 組裝根 |
+| `DefaultDemoAccounts()` | 回傳三種示範身分的帳號與角色定義，供建立資料及核對固定身分 | CLI 組裝根、guild（示範公會）、party（示範隊伍） |
+| `NewSeeder(SeederDeps)`／`Seeder.SeedDemo(ctx, accounts)` | 輕量寫入器，回傳 `SeedCounts` 中的 `Accounts`、`Characters`、`Guilds`、`Parties`。僅寫入身分時可省略 `SeederDeps.Guild` 和 `SeederDeps.Parties` | CLI 組裝根 |
+| `DemoGuildSeeder` | `SeedDemoGuild(ctx, tx, owners)` 接收已鎖定且啟用的示範角色 ID 與帳號 ID 對照，在建隊前沿用同一交易建立示範公會與初始成員，回傳新增公會數 | guild 實作，identity 呼叫 |
 | `DemoPartySeeder` | `SeedDemoParties(ctx, tx, owners)` 接收已鎖定且啟用的示範角色 ID 與帳號 ID 對照，沿用交易回傳新增隊數 | party 實作，identity 呼叫 |
 | `principal.Resolver`（介面定義在 `platform/principal`，identity 實作） | `Resolve(ctx, cookieToken) (Principal, error)`、`Touch(ctx, sessionID) (principal.Extension, error)`（有延展時回傳 cookie 應保留的時間）；供 httpx 中介層與 WebSocket gateway 使用 | 組裝根注入 platform |
 | `rt:control` 訂閱端 | `ForgetSession(sessionID)`、`ForgetAllSessions()`：清本實例的 session 快取 | 組裝根接到 `realtime.Control.Run` |
@@ -256,7 +260,8 @@ Discord OAuth 不會提供角色代碼。Discord 與快速登入帳號共用時�
   - 代碼已存在：免 PIN 登入該帳號並切換目前使用角色，若傳入 `is_admin` 且異於現值（僅會員帳號）則更新管理員權限並廣播 `account.sessions_invalidated`；仍會檢查有效封禁（撤銷該帳號所有 session 並回 `IDENTITY_ACCOUNT_BANNED`）與軟刪除角色（`IDENTITY_CHARACTER_UNAVAILABLE`）。
   - 代碼不存在：自動建立會員帳號（無 PIN）與主角色（未指定欄位預設 `name=code`、`job_class_id=0` 初心者、`level=100`），依 `is_admin`（預設 `false`）設定管理員權限。
   - 若呼叫端原本帶有有效 session，訪客依 §5.4 結束身分，會員只撤銷舊 session 並於 commit 後廣播失效，設定新會員 session cookie 與 `X-Oneshort-Session: changed`。
-- **`oneshort seed`（僅 `APP_ENV=local` 與 `demo` 允許）**：以輕量設定 `config.LoadSeed()`（`APP_ENV`、`DB_URL`、`PIN_PEPPER`）啟動，單一交易冪等寫入預設的三種身分示範帳號（管理員 `ADMIN01`、一般會員含雙角色 `DEMO01`/`DEMO01B`、訪客附帶 24 小時有效 session；會員帳號公開 PIN `1234`）。首次建立示範會員時，任一角色代碼已被使用或同時被其他人註冊，就略過該帳號、所有角色與對應隊伍，既有帳號不受影響。外鍵缺少職業時提示先執行 `oneshort seed-catalog`；`APP_ENV=production` 一律拒絕。示範隊伍在同一交易補建，見 [framework/10 §2.3](../framework/10-deployment-environments.md#23-示範資料)。
+- **`oneshort seed` 僅允許 `APP_ENV=local` 與 `demo`，一律拒絕 `production`。** 以輕量設定 `config.LoadSeed()`（`APP_ENV`、`DB_URL`、`PIN_PEPPER`）啟動，在同一交易冪等寫入管理員 `ADMIN01`、一般會員（雙角色 `DEMO01`／`DEMO01B`）與訪客。會員帳號公開 PIN 為 `1234`，訪客僅在首次建立時附帶 24 小時有效的 session。外鍵缺少職業時提示先執行 `oneshort seed-catalog`。
+- 首次建立示範會員時，任一角色代碼已被使用或同時被其他人註冊，就略過該帳號與所有角色，既有帳號不受影響。同一交易中，只有兩個示範會員身分都符合時才建立示範公會。即使略過建會，仍依各自的角色資格補建隊伍。重跑規則見 [framework/10 §2.3](../framework/10-deployment-environments.md#23-示範資料)。
 
 ---
 

@@ -52,8 +52,8 @@
 | 模組排程清理工作與 `FOR UPDATE SKIP LOCKED` 分批（1.8） | `internal/identity/jobs.go`、`cleanup.go`、`db/queries/identity/cleanup.sql` | 游標分批掃描、每筆或每批獨立交易、`SKIP LOCKED` 略過鎖定列、部分失敗回傳 `scheduler.Partial`；組裝根 `Container.Jobs()` 註冊 |
 | 遊戲時區、配對週期與 336 時段（1.8、5.4） | `internal/kernel/gamecalendar/gamecalendar.go` | 提供固定 `Asia/Taipei` 的 `Location`、`NextCycle` 嚴格下週一計算與 `EncodeBitString`／`DecodeBitString` |
 | 僅本機掛載的開發端點（1.9） | `internal/identity/dev.go`、`http_dev.go` | `APP_ENV=local` 才於 `APIRoutes()` 附加 `DevRoutes()`，模組內另有 `AllowDevSessions` 旗標防護 |
-| 示範資料冪等寫入（1.9、3.9） | `internal/identity/seed.go`、`db/queries/identity/seed.sql`、`internal/party/seed.go`、`db/queries/party/seed.sql` | `LoadSeed` 限 `local` 與 `demo`。`Seeder` 在同一交易寫入帳號、角色，再透過 `DemoPartySeeder` 補缺少的示範隊伍。訪客僅首次建立 24 小時有效的 session |
-| 示範隊伍重跑與回滾（3.9） | `internal/app/seed_integration_test.go`、`db/migrations/demo_parties_integration_test.go` | 從 CLI 驗證並行只建一組、關團後只補缺少的種類、保留玩家操作與申請。建隊失敗時帳號及角色一併回滾 |
+| 示範資料冪等寫入（1.9、3.9、5.6） | `internal/identity/seed.go`、`db/queries/identity/seed.sql`、`internal/guild/seed.go`、`internal/party/seed.go`、`db/queries/party/seed.sql` | `LoadSeed` 限 `local` 與 `demo`。`Seeder` 在同一交易鎖定帳號與角色，透過 `DemoGuildSeeder` 建示範公會，再透過 `DemoPartySeeder` 補缺少的示範隊伍。訪客僅首次建立 24 小時有效的 session |
+| 示範公會與隊伍重跑及回滾（3.9、5.6） | `internal/app/seed_integration_test.go`、`db/migrations/demo_parties_integration_test.go` | 從 CLI 驗證並行只建一組、重跑保留公會與成員異動，關團後只補缺少的種類。建隊失敗時公會、帳號及角色一併回滾 |
 | 交易型 outbox 寫入、常駐派送者與保留清除（2.1） | `internal/platform/outbox/writer.go`、`dispatcher.go`、`jobs.go`、`db/queries/platform/outbox.sql` | 交易內寫入並 `pg_notify`；leader 無鎖批次讀取、交易外 Redis pipeline 發布、超過 2 分鐘一般事件改送 `system.resync`（`subscription.revoked` 例外）；`scheduler.Job.Continuous` 常駐重啟與每日 04:15 保留清除 |
 | WebSocket gateway、直接發布與撤銷快速通道（2.2） | `internal/platform/realtime/gateway.go`、`gateway_http.go`、`connection.go`、`client_protocol.go`、`subscriptions.go`、`resync.go`、`publisher.go`、`internal/platform/db/tx.go` | 握手、連線讀寫、房間訂閱及恢復工作按責任分檔；房間與身分版本阻止過時事件或查詢結果生效；單一可取消 resync 工作不阻塞事件接收，關機等待工作結束；撤銷快速通道沿用 `db.AfterCommit` |
 | HTTP／WebSocket 共用解析防洪與撤銷競態測試 | `internal/platform/principal/session_parser.go`、`internal/platform/realtime/gateway_security_test.go`、`conn_limit_integration_test.go` | 心跳重驗 session 與更新 Principal、私密訂閱版本、解析前 IP 限流、無效 cookie 共用防護，以及真 Redis 租約恢復／超限 4429 |
@@ -74,6 +74,7 @@
 | 排隊私密事件撤銷與恢復期間訊息接收 | `internal/platform/realtime/delivery_test.go`、`resync_test.go`、`resync_integration_test.go` | 真 WebSocket 驗證撤銷、取消及重新訂閱不能送出舊事件；受控 resolver 與真 Redis 驗證恢復期間仍能接收事件及 session 撤銷 |
 | 以約束表達的聚合不變量與約束測試（3.1） | `db/migrations/20261210090000_party.sql`、`party_integration_test.go` | 一格一人的可延遲 `EXCLUDE USING btree`、部分唯一索引（活動排他、一位隊長、同隊同角色）、複合外鍵 `ON DELETE SET NULL (欄位)`；逐條約束表格測試，並檢查每個連帶刪除的外鍵都有索引 |
 | 冪等鍵（`Idempotency-Key`）（3.1） | `internal/platform/idempotency/`、`internal/platform/httpx/idempotency.go`、`db/migrations/20261210070000_platform_idempotency.sql`、`internal/app/idempotency_integration_test.go` | `BeginHook` 在業務交易內登記鍵（唯一鍵保證最多執行一次），commit 後由中介層補寫回應並重放；用 `db.AfterCommit` 判斷交易是否 commit；中介層以假 store 單元測試、完整流程以真資料庫與並發請求驗證 |
+| 重放前的資源授權（5.6） | `internal/platform/httpx/idempotency.go`、`internal/guild/access.go`、`internal/app/guild_match_replay_integration_test.go` | 只有已完成且雜湊相同的請求執行 `AuthorizeReplay`。以降職、離會與合法重送驗證不洩漏內容也不重複寫入 |
 | 有不變量的聚合（不匯出欄位、`New` 驗證並建構、`Snapshot` 深層複本）與 PartyPolicy 表格測試（3.2） | `internal/party/domain/party.go`、`policy.go`、`party_test.go`、`policy_test.go` | 狀態由席位佔用推導，欄位不匯出；規則表（design/03 §1.3）直接寫成測試的預期值 |
 | 帶 `db.Tx` 的跨模組 `Lock…`（鎖帳號與名下角色，回傳最新身分）（3.2） | `internal/identity/session.go` 的 `LockOwnedCharacter`、`lock_owned_character_integration_test.go`、`db/queries/identity/character.sql` | 呼叫端用回傳的最新 Principal 授權，不用請求開始時的舊身分 |
 | 建立聚合的寫入用例：交易外驗證與準備、交易內鎖定與授權（3.2） | `internal/party/create.go`、`internal/app/party_integration_test.go` | ID 與密碼密文在交易外產生；約束違反（`party_members_exclusive_uq`）轉成業務錯誤；同一角色並發建立只成功一次 |
@@ -109,6 +110,9 @@
 | 公會聊天（5.3） | `internal/messaging/chat.go`、`chat_ws.go`、`db/queries/messaging/chat.sql`、`internal/app/guild_chat_integration_test.go` | 發言與重送都重驗目前角色及公會資格，依原文雜湊核對重送。歷史先限制時間與總筆數，再套用游標 |
 | 公會配對設定與候選查詢（5.4） | `internal/guild/matching_setup.go`、`http_matching_setup.go`、`domain/matching_setup.go`、`db/queries/guild/matching_setup.sql` | 依全域鎖順序鎖定帳號與交集內的本人啟用角色再取公會鎖；離會、被踢與解散同交易清除每週確認並保留偏好 |
 | 公會 BOSS 配對與黃金測試（5.5） | `internal/guild/domain/planner.go`、同目錄的 `planner_test.go` 與 `testdata/matching/*.json` | 純函式依時段與原始志願組隊，回溯比對重疊的職業需求。固定名冊驗證席位、隊長及未入選原因，另以四人名冊窮舉核對選人結果 |
+| 清單逐筆驗證 | `internal/guild/http_match_list.go`、`internal/platform/httpx/bind.go`、`internal/guild/http_matching_test.go`、`internal/app/guild_match_runs_integration_test.go` | 保留批次索引，辨別解碼與欄位驗證錯誤，測試大批合法輸入及錯誤回應大小 |
+| 配對草案與確認（5.6） | `internal/guild/matching.go`、`match_roster.go`、`match_generation.go`、`domain/confirm.go`、`internal/party/guild_match.go`、`internal/app/guild_match_runs_integration_test.go` | 預讀後依序鎖定帳號、角色、公會與成員，重驗身分、版本與席位，在同一交易建隊與送出 outbox。測試涵蓋並行確認與整筆回滾 |
+| 每週配對與個別重試（5.6） | `internal/guild/jobs.go`、`db/queries/guild/match_runs.sql`、`internal/app/guild_matching_jobs_integration_test.go` | 依原排程時點分批選取公會，逐公會提交。透過部分唯一索引記住已生成、零隊與略過的公會，補跑只處理失敗者 |
 
 ## 待補（由指定的 roadmap 項目提供，完成後補進上表）
 

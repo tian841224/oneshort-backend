@@ -1,6 +1,6 @@
 //go:build integration
 
-// 用途：從命令列寫入示範資料，確認重跑只補缺的隊伍，並保留現有操作。
+// 用途：從命令列寫入示範資料，確認重跑只補缺的隊伍，並保留公會與隊伍的後續異動。
 
 package app_test
 
@@ -16,6 +16,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tian841224/oneshort-backend/internal/app"
+	"github.com/tian841224/oneshort-backend/internal/identity"
+	"github.com/tian841224/oneshort-backend/internal/party"
 	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
@@ -28,11 +30,74 @@ func newDemoServer(t *testing.T) identityServer {
 	return s
 }
 
-func seedDemo(t *testing.T, created int) {
+func seedDemo(t *testing.T, created int) string {
 	t.Helper()
 	var out, stderr bytes.Buffer
 	require.Equal(t, 0, app.Main([]string{"seed"}, &out, &stderr), stderr.String())
 	require.Contains(t, out.String(), fmt.Sprintf("parties=%d", created))
+	return out.String()
+}
+
+func TestSeedCLI_GuildKeepsMemberChangesAndDisbandment(t *testing.T) {
+	s := newDemoServer(t)
+	require.Contains(t, seedDemo(t, 2), "guilds=1")
+	var guildID uuid.UUID
+	var created time.Time
+	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT id, created_at FROM guild.guilds WHERE is_active`).Scan(&guildID, &created))
+	s.clk.Set(created.Add(time.Minute))
+	admin := s.quickLoginMember(t, "ADMIN01", 200)
+	member := s.quickLoginMember(t, "DEMO01", 160)
+	path := "/guilds/" + guildID.String()
+	var detail guildDetailResp
+	s.membershipRequest(t, member, http.MethodGet, path, "", http.StatusOK).decode(t, &detail)
+	require.Equal(t, "示範公會", detail.Name)
+	require.Equal(t, "OPEN", detail.JoinMode)
+	require.Equal(t, int32(2), detail.MemberCount)
+	require.NotNil(t, detail.MyRole)
+	require.Equal(t, "MEMBER", *detail.MyRole)
+	require.Len(t, detail.Officers, 1)
+	require.Equal(t, "LEADER", detail.Officers[0].Role)
+	require.Equal(t, s.membershipAccount(t, admin), detail.Officers[0].AccountID)
+	s.requireGuildCount(t, 2, "SELECT count(*) FROM guild.guild_members")
+	s.requireGuildCount(t, 0, "SELECT count(*) FROM guild.guild_member_preferences")
+
+	s.membershipRequest(t, admin, http.MethodPatch, path, `{"name":"改名後的公會"}`, http.StatusOK)
+	s.membershipRequest(t, member, http.MethodDelete, path+"/members/me", "", http.StatusNoContent)
+	require.Contains(t, seedDemo(t, 0), "guilds=0")
+	s.requireGuildCount(t, 1, "SELECT count(*) FROM guild.guilds WHERE id=$1 AND name='改名後的公會'", guildID)
+	s.requireGuildCount(t, 1, "SELECT count(*) FROM guild.guild_members WHERE guild_id=$1", guildID)
+	s.membershipRequest(t, admin, http.MethodDelete, path, "", http.StatusNoContent)
+	require.Contains(t, seedDemo(t, 0), "guilds=0")
+	s.requireGuildCount(t, 1, "SELECT count(*) FROM guild.guilds WHERE id=$1 AND NOT is_active", guildID)
+	s.requireGuildCount(t, 0, "SELECT count(*) FROM guild.guild_members")
+	s.requireGuildCount(t, 0, "SELECT count(*) FROM guild.guilds WHERE is_active")
+	for _, event := range []string{"guild.created", "guild.member_joined"} {
+		s.requireGuildCount(t, 1, `SELECT count(*) FROM platform.outbox_events
+			WHERE type=$1 AND room=$2 AND data->>'guild_id'=$3`, event, "guild:"+guildID.String(), guildID.String())
+	}
+}
+
+func TestSeedCLI_AddsGuildToExistingDemoWithoutUsingPlayerGuild(t *testing.T) {
+	s := newDemoServer(t)
+	player := s.member(t, "SAME01", 90)
+	path := s.membershipGuild(t, player, `{"name":"示範公會","join_mode":"APPROVAL"}`)
+	parties, err := party.PrepareDemoParties(s.clk)
+	require.NoError(t, err)
+	seeder := identity.NewSeeder(identity.SeederDeps{
+		Tx: s.container.Tx, Clock: s.clk, PINPepper: testPINPepper, Parties: parties,
+	})
+	counts, err := seeder.SeedDemo(t.Context(), identity.DefaultDemoAccounts())
+	require.NoError(t, err)
+	require.Equal(t, int64(2), counts.Parties)
+
+	require.Contains(t, seedDemo(t, 0), "accounts=0 characters=0 parties=0 guilds=1")
+	s.requireGuildCount(t, 2, "SELECT count(*) FROM guild.guilds WHERE name='示範公會'")
+	var detail guildDetailResp
+	s.membershipRequest(t, player, http.MethodGet, path, "", http.StatusOK).decode(t, &detail)
+	require.Equal(t, "APPROVAL", detail.JoinMode)
+	require.Equal(t, int32(1), detail.MemberCount)
+	require.NotNil(t, detail.MyRole)
+	require.Equal(t, "LEADER", *detail.MyRole)
 }
 
 func TestSeedCLI_ReplacesOnlyClosedDemoParties(t *testing.T) {
@@ -107,6 +172,9 @@ func TestSeedCLI_ConcurrentRunsCreateOneSet(t *testing.T) {
 	require.Equal(t, 3, accounts)
 	require.Equal(t, 2, parties)
 	require.Equal(t, 2, events)
+	s.requireGuildCount(t, 1, "SELECT count(*) FROM guild.guilds")
+	s.requireGuildCount(t, 2, "SELECT count(*) FROM guild.guild_members")
+	s.requireGuildCount(t, 1, "SELECT count(*) FROM platform.outbox_events WHERE type='guild.created'")
 }
 
 func TestSeedCLI_ConcurrentRegistrationSkipsWholeDemoAccount(t *testing.T) {
@@ -163,12 +231,14 @@ func TestSeedCLI_ConcurrentRegistrationSkipsWholeDemoAccount(t *testing.T) {
 	require.Equal(t, 1, parties)
 	require.Equal(t, 1, quick)
 	require.Equal(t, 1, guests)
+	s.requireGuildCount(t, 0, "SELECT count(*) FROM guild.guilds")
 }
 
 func TestSeedCLI_DoesNotUsePlayersOrCancelApplications(t *testing.T) {
 	s := newDemoServer(t)
 	player := s.quickLoginMember(t, "DEMO01", 60)
 	seedDemo(t, 1)
+	s.requireGuildCount(t, 0, "SELECT count(*) FROM guild.guilds")
 	var room uuid.UUID
 	var started time.Time
 	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT id, created_at FROM party.parties WHERE kind='QUICK'`).Scan(&room, &started))
@@ -230,6 +300,7 @@ func TestSeedCLI_RollsBackAccountsAndPartiesTogether(t *testing.T) {
 	require.Equal(t, 1, app.Main([]string{"seed"}, io.Discard, io.Discard))
 	var rows int
 	require.NoError(t, s.pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM identity.accounts)
+        + (SELECT count(*) FROM guild.guilds) + (SELECT count(*) FROM guild.guild_members)
         + (SELECT count(*) FROM party.parties) + (SELECT count(*) FROM platform.outbox_events)`).Scan(&rows))
 	require.Zero(t, rows)
 }

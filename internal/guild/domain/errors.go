@@ -23,4 +23,5 @@ var (
 	ErrMemberNotFound       = apperr.NotFound("GUILD_MEMBER_NOT_FOUND", "找不到這位公會成員")
 	ErrJoinRequestNotFound  = apperr.NotFound("GUILD_JOIN_REQUEST_NOT_FOUND", "找不到這筆待審的入會申請")
 	ErrAnnouncementNotFound = apperr.NotFound("GUILD_ANNOUNCEMENT_NOT_FOUND", "找不到這則公會公告")
+	ErrMatchIneligible      = apperr.Conflict("GUILD_MATCH_INELIGIBLE", "配對資格不符，請調整名單或重新配對")
 )

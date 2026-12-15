@@ -250,7 +250,7 @@ func (q *Queries) ListGuildPartySlots(ctx context.Context, arg ListGuildPartySlo
 
 const listMemberParties = `-- name: ListMemberParties :many
 WITH candidates AS (
-    SELECT owned.id, owned.kind, owned.scope, owned.guild_id, owned.timing, owned.scheduled_at, owned.type, owned.target_raid_id, owned.target_map_id, owned.target_custom_name, owned.title, owned.note, owned.channel, owned.requires_password, owned.password_ciphertext, owned.requires_approval, owned.allow_unlinked, owned.show_channel_on_card, owned.status, owned.hidden_reason, owned.idle_stage, owned.last_activity_at, owned.active_until, owned.close_reason, owned.closed_at, owned.revision, owned.created_at, owned.updated_at, mine.leave_reason, mine.can_read_guild
+    SELECT owned.id, owned.kind, owned.scope, owned.guild_id, owned.timing, owned.scheduled_at, owned.type, owned.target_raid_id, owned.target_map_id, owned.target_custom_name, owned.title, owned.note, owned.channel, owned.requires_password, owned.password_ciphertext, owned.requires_approval, owned.allow_unlinked, owned.show_channel_on_card, owned.status, owned.hidden_reason, owned.idle_stage, owned.last_activity_at, owned.active_until, owned.close_reason, owned.closed_at, owned.revision, owned.created_at, owned.updated_at, owned.generated_by_match_run_id, mine.leave_reason, mine.can_read_guild
     FROM (
         SELECT DISTINCT mm.party_id, mm.leave_reason, mc.account_kind = 'MEMBER' AS can_read_guild
         FROM party.member_periods_v AS mm
@@ -262,7 +262,7 @@ WITH candidates AS (
     WHERE (owned.status <> 'CLOSED' AND mine.leave_reason IS NULL)
        OR (owned.status = 'CLOSED' AND mine.leave_reason = 'PARTY_CLOSED' AND owned.closed_at > $14)
     UNION ALL
-    SELECT gp.id, gp.kind, gp.scope, gp.guild_id, gp.timing, gp.scheduled_at, gp.type, gp.target_raid_id, gp.target_map_id, gp.target_custom_name, gp.title, gp.note, gp.channel, gp.requires_password, gp.password_ciphertext, gp.requires_approval, gp.allow_unlinked, gp.show_channel_on_card, gp.status, gp.hidden_reason, gp.idle_stage, gp.last_activity_at, gp.active_until, gp.close_reason, gp.closed_at, gp.revision, gp.created_at, gp.updated_at, CASE WHEN gp.status = 'CLOSED' THEN 'PARTY_CLOSED' END, true
+    SELECT gp.id, gp.kind, gp.scope, gp.guild_id, gp.timing, gp.scheduled_at, gp.type, gp.target_raid_id, gp.target_map_id, gp.target_custom_name, gp.title, gp.note, gp.channel, gp.requires_password, gp.password_ciphertext, gp.requires_approval, gp.allow_unlinked, gp.show_channel_on_card, gp.status, gp.hidden_reason, gp.idle_stage, gp.last_activity_at, gp.active_until, gp.close_reason, gp.closed_at, gp.revision, gp.created_at, gp.updated_at, gp.generated_by_match_run_id, CASE WHEN gp.status = 'CLOSED' THEN 'PARTY_CLOSED' END, true
     FROM party.parties AS gp
     WHERE gp.guild_id = $13::uuid AND gp.scope = 'GUILD'
       AND (gp.status IN ('RECRUITING', 'ACTIVE') OR (gp.status = 'CLOSED' AND $2::text = 'CLOSED'))

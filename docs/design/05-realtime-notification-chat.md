@@ -235,6 +235,8 @@ worker（leader）的 outbox 派送者：
 | `guild.member_role_changed` | `guild:{id}` 與當事人 `account:{id}` | `{ guild_id, account_id, role }`，主動轉讓時兩人各一筆異動 |
 | `guild.join_request.created` | `guild:{id}:officers` | `{ guild_id, request_id }`，重送同一筆待審不再發送 |
 | `guild.announcement.created`、`guild.announcement.updated`、`guild.announcement.deleted` | `guild:{id}` | `{ guild_id, announcement_id }`，透過 outbox 通知成員重讀公告列表。置頂異動也使用 `guild.announcement.updated` |
+| `guild.match.completed` | `guild:{id}` | `{ guild_id, run_id, party_count }`，每批生成隊伍後通知公會重讀配對紀錄。每隊另送 `parties.changed` 至該公會 |
+| `guild.match.assigned` | `account:{id}` | `{ guild_id, run_id, party_id, character_ids }`，同帳號同隊合併為一則，只含本人在該隊的角色。僅即時推播，不寫入站內通知（C114） |
 | `guild.join_request.reviewed` | 申請人 `account:{id}` | `{ guild_id, request_id, status, reason }`，`status` 為 `ACCEPTED` 或 `REJECTED`，無理由時 `reason` 為 `null` |
 
 ## 6. messaging 對其他模組的公開介面（`internal/messaging` 根套件）
@@ -372,7 +374,7 @@ messaging 向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.ClientO
 | 新的加入申請（`guild.join_request.created`） | 會長與幹部 | |
 | 加入申請審核結果（`guild.join_request.reviewed`） | 申請人 | `guild.join_request_reviewed`，依 `application_status` 偏好 |
 | 公告建立、修改（含置頂）或刪除 | 公會成員 | |
-| 配對完成（`guild.match.completed`） | 公會；被分配的成員另收到分配通知 | |
+| 配對完成（`guild.match.completed`、`guild.match.assigned`） | 公會收到批次摘要，入隊帳號另按隊收到自己的分配結果 | 試算、存草案與未建隊的批次不通知 |
 | 公會聊天（`chat.message_created`） | 公會成員 | |
 
 入會審核結果的即時事件與個人通知使用相同資料。關閉通知偏好不影響即時事件。切換加入方式不會結束舊申請。本人直接加入或公會解散而自動取消的待審申請不送審核結果。離會引起的隊伍待審取消則沿用 `party.application_auto_cancelled`，`reason` 為 `GUILD_LEFT`。

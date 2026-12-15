@@ -57,6 +57,32 @@ func BindJSON(c *gin.Context, dst any) error {
 	return nil
 }
 
+// DecodeJSONItem 逐筆解碼時保留陣列索引。物件沿用 binding 標記，純量的驗證規則由 rule 提供。
+func DecodeJSONItem(dec *json.Decoder, field string, index int, dst any, rule string) error {
+	err := dec.Decode(dst)
+	if err == nil {
+		if rule == "" {
+			err = binding.Validator.ValidateStruct(dst)
+		} else if v, ok := binding.Validator.Engine().(*validator.Validate); ok {
+			err = v.Var(dst, rule)
+		} else {
+			err = errors.New("無法驗證清單欄位")
+		}
+	}
+	if err == nil {
+		return nil
+	}
+	return &jsonItemError{path: fmt.Sprintf("%s[%d]", field, index), err: err}
+}
+
+type jsonItemError struct {
+	path string
+	err  error
+}
+
+func (e *jsonItemError) Error() string { return e.path + ": " + e.err.Error() }
+func (e *jsonItemError) Unwrap() error { return e.err }
+
 // BindQuery 解析並驗證 query 參數（用 `form` tag），放進 dst。
 func BindQuery(c *gin.Context, dst any) error {
 	if err := c.ShouldBindQuery(dst); err != nil {
@@ -82,22 +108,31 @@ func bindError(err error, where string) error {
 	var fields []apperr.FieldError
 	var ves validator.ValidationErrors
 	var ute *json.UnmarshalTypeError
+	var item *jsonItemError
+	if errors.As(err, &item) {
+		where = item.path
+	}
+	path := func(field string) string {
+		if field == "" {
+			return where
+		}
+		if item != nil {
+			return where + "." + field
+		}
+		return field
+	}
 	switch {
 	case errors.As(err, &ves):
 		for _, fe := range ves {
 			fields = append(fields, apperr.FieldError{
-				Field:   fieldPath(fe.Namespace()),
+				Field:   path(fieldPath(fe.Namespace())),
 				Code:    apperr.CodeRequestValidationFailed,
 				Message: rule(fe),
 			})
 		}
 	case errors.As(err, &ute):
-		field := ute.Field
-		if field == "" {
-			field = where
-		}
 		fields = append(fields, apperr.FieldError{
-			Field: field, Code: apperr.CodeRequestValidationFailed, Message: unmarshalTypeMessage(ute),
+			Field: path(ute.Field), Code: apperr.CodeRequestValidationFailed, Message: unmarshalTypeMessage(ute),
 		})
 	default:
 		fields = append(fields, apperr.FieldError{Field: where, Code: apperr.CodeRequestValidationFailed, Message: decodeErrorMessage(err)})

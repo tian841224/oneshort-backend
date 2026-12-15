@@ -46,6 +46,11 @@ func (p Policy) Supported() bool {
 // RequiresGuild 表示參與和管理都需具備現任會員資格。
 func (p Policy) RequiresGuild() bool { return p.Scope == ScopeGuild }
 
+// 公會配對只能建立預約的一般公會隊伍。
+func (p Policy) canMatch() bool {
+	return p.Kind == KindStandard && p.RequiresGuild() && p.Timing == TimingScheduled
+}
+
 // GuildOfficer 只有所屬公會的會長與幹部具有管理權。
 func (p Policy) GuildOfficer(role string) bool {
 	return p.RequiresGuild() && (role == "LEADER" || role == "OFFICER")

@@ -75,6 +75,7 @@ type GuildGuild struct {
 	CreatedBy       *uuid.UUID
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
+	RequireDiscord  bool
 }
 
 type GuildGuildAnnouncement struct {
@@ -107,6 +108,25 @@ type GuildGuildJoinRequest struct {
 	CreatedAt time.Time
 	DecidedBy *uuid.UUID
 	DecidedAt *time.Time
+}
+
+type GuildGuildMatchRun struct {
+	ID          uuid.UUID
+	GuildID     uuid.UUID
+	CycleStart  time.Time
+	Mode        string
+	Status      string
+	Plan        []byte
+	Revision    int32
+	CreatedBy   *uuid.UUID
+	CreatedAt   time.Time
+	GeneratedAt *time.Time
+}
+
+type GuildGuildMatchRunParty struct {
+	RunID      uuid.UUID
+	PartyIndex int32
+	PartyID    uuid.UUID
 }
 
 type GuildGuildMember struct {
@@ -283,34 +303,35 @@ type PartyMemberPeriodsV struct {
 }
 
 type PartyParty struct {
-	ID                 uuid.UUID
-	Kind               string
-	Scope              string
-	GuildID            *uuid.UUID
-	Timing             string
-	ScheduledAt        *time.Time
-	Type               string
-	TargetRaidID       *uuid.UUID
-	TargetMapID        *int32
-	TargetCustomName   *string
-	Title              string
-	Note               string
-	Channel            *string
-	RequiresPassword   bool
-	PasswordCiphertext []byte
-	RequiresApproval   bool
-	AllowUnlinked      bool
-	ShowChannelOnCard  bool
-	Status             string
-	HiddenReason       *string
-	IdleStage          *string
-	LastActivityAt     time.Time
-	ActiveUntil        time.Time
-	CloseReason        *string
-	ClosedAt           *time.Time
-	Revision           int64
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
+	ID                    uuid.UUID
+	Kind                  string
+	Scope                 string
+	GuildID               *uuid.UUID
+	Timing                string
+	ScheduledAt           *time.Time
+	Type                  string
+	TargetRaidID          *uuid.UUID
+	TargetMapID           *int32
+	TargetCustomName      *string
+	Title                 string
+	Note                  string
+	Channel               *string
+	RequiresPassword      bool
+	PasswordCiphertext    []byte
+	RequiresApproval      bool
+	AllowUnlinked         bool
+	ShowChannelOnCard     bool
+	Status                string
+	HiddenReason          *string
+	IdleStage             *string
+	LastActivityAt        time.Time
+	ActiveUntil           time.Time
+	CloseReason           *string
+	ClosedAt              *time.Time
+	Revision              int64
+	CreatedAt             time.Time
+	UpdatedAt             time.Time
+	GeneratedByMatchRunID *uuid.UUID
 }
 
 type PartyPartyApplication struct {

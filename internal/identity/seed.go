@@ -1,4 +1,4 @@
-// 用途：`oneshort seed` 在同一交易內建立示範帳號、角色及其隊伍。
+// 用途：`oneshort seed` 在同一交易內建立示範帳號、角色、公會與隊伍。
 // 冪等：重複執行時略過已存在的資料，示範訪客只在首次建立時附帶 24 小時有效 session。
 
 package identity
@@ -18,17 +18,23 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
 
+// DemoGuildSeeder 接收已鎖定的啟用角色與所屬帳號，在建立示範隊伍前建立公會。
+type DemoGuildSeeder interface {
+	SeedDemoGuild(ctx context.Context, tx db.Tx, owners map[uuid.UUID]uuid.UUID) (int64, error)
+}
+
 // DemoPartySeeder 在示範帳號及角色已鎖定的交易內，依啟用角色與所屬帳號補建隊伍。
 type DemoPartySeeder interface {
 	SeedDemoParties(ctx context.Context, tx db.Tx, owners map[uuid.UUID]uuid.UUID) (int64, error)
 }
 
-// SeederDeps 是示範資料寫入所需的依賴。只建立身分時可省略 Parties。
+// SeederDeps 是示範資料寫入所需的依賴。只建立身分時可省略 Guild 與 Parties。
 type SeederDeps struct {
 	Tx        db.TxRunner
 	Clock     clock.Clock
 	Logger    *slog.Logger
 	PINPepper string
+	Guild     DemoGuildSeeder
 	Parties   DemoPartySeeder
 }
 
@@ -38,6 +44,7 @@ type Seeder struct {
 	clock     clock.Clock
 	logger    *slog.Logger
 	pinPepper string
+	guild     DemoGuildSeeder
 	parties   DemoPartySeeder
 }
 
@@ -50,7 +57,10 @@ func NewSeeder(d SeederDeps) *Seeder {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Seeder{tx: d.Tx, clock: d.Clock, logger: logger.With(slog.String("module", "identity")), pinPepper: d.PINPepper, parties: d.Parties}
+	return &Seeder{
+		tx: d.Tx, clock: d.Clock, logger: logger.With(slog.String("module", "identity")),
+		pinPepper: d.PINPepper, guild: d.Guild, parties: d.Parties,
+	}
 }
 
 // DemoCharacter 是示範帳號底下的一個遊戲角色定義。
@@ -76,6 +86,7 @@ type DemoAccount struct {
 type SeedCounts struct {
 	Accounts   int64
 	Characters int64
+	Guilds     int64
 	Parties    int64
 }
 
@@ -412,11 +423,20 @@ func (m *Seeder) SeedDemo(ctx context.Context, accounts []DemoAccount) (SeedCoun
 			ready = append(ready, acc)
 		}
 
-		if m.parties != nil {
-			owners, err := lockDemoOwners(ctx, q, ready)
+		var owners map[uuid.UUID]uuid.UUID
+		if m.guild != nil || m.parties != nil {
+			owners, err = lockDemoOwners(ctx, q, ready)
 			if err != nil {
 				return err
 			}
+		}
+		if m.guild != nil {
+			counts.Guilds, err = m.guild.SeedDemoGuild(ctx, tx, owners)
+			if err != nil {
+				return fmt.Errorf("identity.SeedDemo: 建立示範公會失敗: %w", err)
+			}
+		}
+		if m.parties != nil {
 			counts.Parties, err = m.parties.SeedDemoParties(ctx, tx, owners)
 			if err != nil {
 				return fmt.Errorf("identity.SeedDemo: 建立示範隊伍失敗: %w", err)
@@ -431,12 +451,13 @@ func (m *Seeder) SeedDemo(ctx context.Context, accounts []DemoAccount) (SeedCoun
 	m.logger.InfoContext(ctx, "示範帳號資料已寫入",
 		slog.Int64("accounts", result.Accounts),
 		slog.Int64("characters", result.Characters),
+		slog.Int64("guilds", result.Guilds),
 		slog.Int64("parties", result.Parties),
 	)
 	return result, nil
 }
 
-// lockDemoOwners 排除已停用、轉移或改過代碼的示範角色，避免替其他玩家開團。
+// lockDemoOwners 排除已停用、轉移或改過代碼的示範角色，避免替其他玩家入會或開團。
 func lockDemoOwners(ctx context.Context, q *sqlcgen.Queries, accounts []validatedDemoAccount) (map[uuid.UUID]uuid.UUID, error) {
 	type owner struct {
 		accountID uuid.UUID

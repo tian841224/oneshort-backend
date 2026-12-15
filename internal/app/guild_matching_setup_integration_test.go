@@ -156,6 +156,35 @@ func TestGuildMatchingSetup_AccessMatrix(t *testing.T) {
 	}
 }
 
+func TestGuildBossConfigs_DiscordRequirement(t *testing.T) {
+	s := newIdentityServer(t)
+	leader := s.member(t, "MDLEAD", 120)
+	officer := s.member(t, "MDOFF", 100)
+	member := s.member(t, "MDMEM", 100)
+	g := s.membershipGuild(t, leader, `{"name":"綁定測試","join_mode":"OPEN"}`)
+	s.joinGuildAs(t, officer, g, "{}", "JOINED")
+	s.joinGuildAs(t, member, g, "{}", "JOINED")
+	s.membershipRequest(t, leader, http.MethodPatch, g+"/members/"+s.membershipAccount(t, officer).String(), `{"role":"OFFICER"}`, http.StatusNoContent)
+	path := g + "/boss-configs"
+	disabled := `{"require_discord":false,"items":[],"next_cursor":null}`
+	enabled := `{"require_discord":true,"items":[],"next_cursor":null}`
+	read := func(want string) {
+		t.Helper()
+		r := s.membershipRequest(t, member, http.MethodGet, path, "", http.StatusOK)
+		require.JSONEq(t, want, string(r.body))
+	}
+	read(disabled)
+	r := s.membershipRequest(t, officer, http.MethodPut, path, `{"require_discord":true,"items":[]}`, http.StatusOK)
+	require.JSONEq(t, enabled, string(r.body))
+	s.membershipRequest(t, leader, http.MethodPut, path, `{"items":[]}`, http.StatusOK)
+	s.membershipRequest(t, member, http.MethodPut, path, `{"require_discord":false,"items":[]}`, http.StatusForbidden)
+	s.membershipRequest(t, leader, http.MethodPut, path, `{"require_discord":null,"items":[]}`, http.StatusBadRequest)
+	s.membershipRequest(t, leader, http.MethodPut, path, `{"require_discord":false,"items":[{"raid_target_id":"00000000-0000-0000-0000-000000000001","max_members":7,"min_level":30,"enabled":true}]}`, http.StatusBadRequest)
+	read(enabled)
+	s.membershipRequest(t, leader, http.MethodPut, path, `{"require_discord":false,"items":[]}`, http.StatusOK)
+	read(disabled)
+}
+
 func TestGuildBossConfigs_ReplaceAndValidation(t *testing.T) {
 	s := newIdentityServer(t)
 	leader := s.member(t, "GBCLEAD", 120)

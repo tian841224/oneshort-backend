@@ -36,6 +36,8 @@
 | [ADR-DRAFT-21](ADR-DRAFT-21-session-lock-and-party-notifications.md) | 讓隊伍操作等鎖時仍能寫入收件帳號的通知（訪客生命週期部分由 ADR-DRAFT-23 取代） | identity、party、messaging |
 | [ADR-DRAFT-22](ADR-DRAFT-22-shared-ai-pr-workflow.md) | 以固定版本的共用流程執行 AI PR 自動化 | CI |
 | [ADR-DRAFT-23](ADR-DRAFT-23-guest-lifecycle.md) | 分開處理訪客註冊與訪客身分結束 | identity、party、messaging、app |
+| [ADR-DRAFT-24](ADR-DRAFT-24-idempotent-replay-authorization.md) | 在重放配對回應前重驗目前職務 | platform/httpx、guild |
+| [ADR-DRAFT-25](ADR-DRAFT-25-match-run-foreign-keys.md) | 以兩個複合外鍵約束公會、配對批次與隊伍的歸屬 | guild、party |
 
 ## 新增 ADR 的時機
 

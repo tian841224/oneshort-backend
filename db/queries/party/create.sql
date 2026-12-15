@@ -8,14 +8,14 @@ INSERT INTO party.parties (
     title, note, channel,
     requires_password, password_ciphertext, requires_approval, allow_unlinked, show_channel_on_card,
     status, hidden_reason, idle_stage, last_activity_at, active_until, close_reason, closed_at,
-    revision, created_at, updated_at
+    revision, created_at, updated_at, generated_by_match_run_id
 ) VALUES (
     sqlc.arg(id), sqlc.arg(kind), sqlc.arg(scope), sqlc.narg(guild_id), sqlc.arg(timing), sqlc.narg(scheduled_at), sqlc.arg(type),
     sqlc.narg(target_raid_id), sqlc.narg(target_map_id), sqlc.narg(target_custom_name),
     sqlc.arg(title), sqlc.arg(note), sqlc.narg(channel),
     sqlc.arg(requires_password), sqlc.narg(password_ciphertext), sqlc.arg(requires_approval), sqlc.arg(allow_unlinked), sqlc.arg(show_channel_on_card),
     sqlc.arg(status), NULL, NULL, sqlc.arg(last_activity_at), sqlc.arg(active_until), NULL, NULL,
-    sqlc.arg(revision), sqlc.arg(created_at), sqlc.arg(created_at)
+    sqlc.arg(revision), sqlc.arg(created_at), sqlc.arg(created_at), sqlc.narg(generated_by_match_run_id)
 );
 
 -- name: InsertSlot :exec

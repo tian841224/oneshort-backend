@@ -1,4 +1,4 @@
-// 用途：查詢與鎖定公會職務，授權即時房間、公會聊天和隊伍操作。
+// 用途：查詢與鎖定公會職務，授權即時房間、公會聊天、配對回應重放和隊伍操作。
 
 package guild
 
@@ -50,6 +50,14 @@ func activeRole(ctx context.Context, q *sqlcgen.Queries, guildID, accountID uuid
 		return "", fmt.Errorf("guild: 查詢現任職務失敗: %w", err)
 	}
 	return domain.Role(role), nil
+}
+
+func (m *Module) authorizeMatchReplay(ctx context.Context, p principal.Principal, guildID uuid.UUID) error {
+	role, err := activeRole(ctx, sqlcgen.New(m.pool), guildID, p.AccountID)
+	if err != nil {
+		return err
+	}
+	return domain.RequireGuildOfficer(actorOf(p), role)
 }
 
 // GetMemberRole 查詢現任職務，非成員與已停用的公會都視為找不到。

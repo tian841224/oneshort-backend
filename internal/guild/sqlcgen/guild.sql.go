@@ -82,7 +82,7 @@ func (q *Queries) FindGuildMemberForShare(ctx context.Context, arg FindGuildMemb
 const getGuildForUpdate = `-- name: GetGuildForUpdate :one
 SELECT
     id, name, description_html, icon_url, join_mode, password_hash,
-    capacity, min_level, is_active, created_by, created_at, updated_at
+    capacity, min_level, is_active, created_by, created_at, updated_at, require_discord
 FROM guild.guilds
 WHERE id = $1
 FOR UPDATE
@@ -104,6 +104,7 @@ func (q *Queries) GetGuildForUpdate(ctx context.Context, id uuid.UUID) (GuildGui
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RequireDiscord,
 	)
 	return i, err
 }

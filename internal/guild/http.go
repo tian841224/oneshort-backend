@@ -40,11 +40,16 @@ func (m *Module) Routes() []httpx.Route {
 		{Method: http.MethodPost, Path: "/guilds/:guildId/announcements", Access: httpx.AccessMember, Handler: m.handleCreateAnnouncement},
 		{Method: http.MethodPatch, Path: "/guilds/:guildId/announcements/:announcementId", Access: httpx.AccessMember, Handler: m.handleUpdateAnnouncement},
 		{Method: http.MethodDelete, Path: "/guilds/:guildId/announcements/:announcementId", Access: httpx.AccessMember, Handler: m.handleDeleteAnnouncement},
+		{Method: http.MethodGet, Path: "/guilds/:guildId/me/calendar", Access: httpx.AccessMember, Handler: m.handleGetCalendar},
 		{Method: http.MethodGet, Path: "/guilds/:guildId/me/preferences", Access: httpx.AccessMember, Handler: m.handleGetMyPreferences},
 		{Method: http.MethodPut, Path: "/guilds/:guildId/me/preferences", Access: httpx.AccessMember, Handler: m.handleReplaceMyPreferences},
 		{Method: http.MethodGet, Path: "/guilds/:guildId/boss-configs", Access: httpx.AccessMember, Handler: m.handleListBossConfigs},
-		{Method: http.MethodPut, Path: "/guilds/:guildId/boss-configs", Access: httpx.AccessMember, Handler: m.handleReplaceBossConfigs},
+		{Method: http.MethodPut, Path: "/guilds/:guildId/boss-configs", Access: httpx.AccessMember, Handler: m.handleReplaceBossConfigs, AuthorizeReplay: m.handleAuthorizeMatchReplay},
 		{Method: http.MethodGet, Path: "/guilds/:guildId/match-candidates", Access: httpx.AccessMember, Handler: m.handleListMatchCandidates},
+		{Method: http.MethodPost, Path: "/guilds/:guildId/match-runs", Access: httpx.AccessMember, Handler: m.handleRunMatch, AuthorizeReplay: m.handleAuthorizeMatchReplay},
+		{Method: http.MethodGet, Path: "/guilds/:guildId/match-runs", Access: httpx.AccessMember, Handler: m.handleListMatchRuns},
+		{Method: http.MethodGet, Path: "/guilds/:guildId/match-runs/current-draft", Access: httpx.AccessMember, Handler: m.handleGetCurrentDraft},
+		{Method: http.MethodPost, Path: "/guilds/:guildId/match-runs/:runId/generation", Access: httpx.AccessMember, Handler: m.handleGenerateRun, AuthorizeReplay: m.handleAuthorizeMatchReplay},
 	}
 }
 

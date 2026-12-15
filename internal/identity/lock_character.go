@@ -35,6 +35,15 @@ func (m *Module) HasDiscordIdentity(ctx context.Context, q db.Querier, accountID
 	return linked, nil
 }
 
+// LockAccounts 供沒有操作者的排程依主鍵升序鎖定相關帳號。呼叫端仍須在取得角色與公會鎖後重驗名冊。
+func (m *Module) LockAccounts(ctx context.Context, tx db.Tx, ids []uuid.UUID) error {
+	_, err := sqlcgen.New(tx).LockAccountsNoKeyUpdate(ctx, ids)
+	if err != nil {
+		return fmt.Errorf("identity: 批次鎖定帳號失敗: %w", err)
+	}
+	return nil
+}
+
 // LockCharacters 依主鍵升序以單一語句共享鎖定角色（含停用），未找到的角色不回傳。
 func (m *Module) LockCharacters(ctx context.Context, tx db.Tx, ids []uuid.UUID) ([]Character, error) {
 	rows, err := sqlcgen.New(tx).LockCharacters(ctx, ids)

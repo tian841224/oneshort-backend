@@ -1,5 +1,4 @@
-// 用途：建立隊伍的寫入用例：交易外驗證輸入與準備 ID、密碼密文，
-// 交易內鎖定帳號與隊長角色、授權、寫入隊伍／席位／隊長成員與列表失效事件。
+// 用途：建立隊伍時驗證輸入與隊長身分。一般建隊、示範隊伍與公會配對共用席位、成員及事件的寫入流程。
 
 package party
 
@@ -20,7 +19,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
 )
 
-// CreateInput 是建立隊伍的輸入。隊長角色必須是呼叫者名下的角色，建立時佔第一格。
+// CreateInput 是建立隊伍的輸入。透過 CreateParty 手動建隊時，隊長必須是呼叫者名下的角色並佔第一格。
 type CreateInput struct {
 	LeaderCharacterID uuid.UUID
 	Kind              domain.Kind
@@ -45,8 +44,8 @@ type CreateInput struct {
 	Slots []domain.SlotInput
 }
 
-// prepareParty 在交易外驗證隊伍並產生 ID，交易重試時沿用同一組。
-func prepareParty(in CreateInput, now time.Time) (*domain.Party, error) {
+// prepareParty 驗證隊伍並產生 ID。一般建隊在交易外準備，公會配對在交易內依最新名單建立。
+func prepareParty(in CreateInput, now time.Time, match *domain.GuildMatch) (*domain.Party, error) {
 	// 先檢查席位數量，再為每個席位產生 ID，避免請求帶大量席位時做無謂的工作。
 	if err := domain.CheckSlotCount(len(in.Slots)); err != nil {
 		return nil, err
@@ -73,7 +72,7 @@ func prepareParty(in CreateInput, now time.Time) (*domain.Party, error) {
 		Title: in.Title, Note: in.Note, Channel: in.Channel, ScheduledAt: in.ScheduledAt,
 		RequiresPassword: in.RequiresPassword, Password: in.Password, RequiresApproval: in.RequiresApproval,
 		AllowUnlinked: in.AllowUnlinked, ShowChannelOnCard: in.ShowChannelOnCard,
-		Slots: in.Slots, Now: now,
+		Slots: in.Slots, Match: match, Now: now,
 	})
 }
 
@@ -82,7 +81,7 @@ func (m *Module) CreateParty(ctx context.Context, p principal.Principal, in Crea
 	if !p.HasSession() {
 		return Detail{}, apperr.ErrSessionRequired
 	}
-	agg, err := prepareParty(in, m.clock.Now())
+	agg, err := prepareParty(in, m.clock.Now(), nil)
 	if err != nil {
 		return Detail{}, err
 	}
@@ -150,7 +149,7 @@ func (m *Module) reserveLeaderActivity(ctx context.Context, tx db.Tx, partyID, a
 	return m.messaging.Notify(ctx, tx, notes)
 }
 
-// insertNewParty 寫入隊伍、席位、隊長成員，並在同一交易內登記列表失效事件。
+// insertNewParty 寫入隊伍、席位和初始名單，並在同一交易內登記列表失效事件。
 func insertNewParty(ctx context.Context, tx db.Tx, writer *outbox.Writer, s domain.Snapshot, policy domain.Policy, ciphertext []byte) error {
 	q := sqlcgen.New(tx)
 	if err := q.InsertParty(ctx, sqlcgen.InsertPartyParams{
@@ -162,6 +161,7 @@ func insertNewParty(ctx context.Context, tx db.Tx, writer *outbox.Writer, s doma
 		RequiresApproval: s.RequiresApproval, AllowUnlinked: s.AllowUnlinked, ShowChannelOnCard: s.ShowChannelOnCard,
 		Status: string(s.Status), LastActivityAt: s.LastActivityAt, ActiveUntil: s.ActiveUntil,
 		Revision: s.Revision, CreatedAt: s.CreatedAt,
+		GeneratedByMatchRunID: s.GeneratedByMatchRunID,
 	}); err != nil {
 		return mapTargetViolation(err, "party.CreateParty: 寫入隊伍失敗")
 	}
@@ -181,6 +181,18 @@ func insertNewParty(ctx context.Context, tx db.Tx, writer *outbox.Writer, s doma
 			return ErrActivityConflict
 		}
 		return fmt.Errorf("party.CreateParty: 寫入隊長成員失敗: %w", err)
+	}
+	for _, member := range s.AssignedMembers {
+		id, err := uuid.NewV7()
+		if err != nil {
+			return fmt.Errorf("party: 產生配對成員 ID 失敗: %w", err)
+		}
+		if err := insertMember(ctx, q, sqlcgen.InsertMemberParams{
+			ID: id, PartyID: s.ID, SlotID: &member.SlotID, CharacterID: &member.CharacterID,
+			Exclusive: policy.Exclusive(), JoinedAt: s.CreatedAt,
+		}); err != nil {
+			return fmt.Errorf("party: 寫入配對成員失敗: %w", err)
+		}
 	}
 	return publishListChanged(ctx, tx, writer, policy, s.ID, s.Revision, s.GuildID)
 }

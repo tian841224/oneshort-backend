@@ -36,6 +36,8 @@ const (
 	TypeGuildAnnouncementCreated  = "guild.announcement.created"
 	TypeGuildAnnouncementUpdated  = "guild.announcement.updated"
 	TypeGuildAnnouncementDeleted  = "guild.announcement.deleted"
+	TypeGuildMatchCompleted       = "guild.match.completed"
+	TypeGuildMatchAssigned        = "guild.match.assigned"
 )
 
 // SystemOnlineCount 是 system.online_count 的 payload，由排程定期推送至 broadcast 房間。
@@ -196,6 +198,21 @@ type GuildAnnouncementChanged struct {
 	AnnouncementID uuid.UUID `json:"announcement_id"`
 }
 
+// GuildMatchCompleted 讓公會成員更新配對歷史，不包含個人入選資訊。
+type GuildMatchCompleted struct {
+	GuildID    uuid.UUID `json:"guild_id"`
+	RunID      uuid.UUID `json:"run_id"`
+	PartyCount int       `json:"party_count"`
+}
+
+// GuildMatchAssigned 每支隊伍只列出收件帳號自己的角色。
+type GuildMatchAssigned struct {
+	GuildID      uuid.UUID   `json:"guild_id"`
+	RunID        uuid.UUID   `json:"run_id"`
+	PartyID      uuid.UUID   `json:"party_id"`
+	CharacterIDs []uuid.UUID `json:"character_ids"`
+}
+
 // All 登記所有已定義的即時事件類型與其對應的 payload 結構範例。
 var All = map[string]any{
 	TypeSystemOnlineCount:         SystemOnlineCount{},
@@ -222,4 +239,6 @@ var All = map[string]any{
 	TypeGuildAnnouncementCreated:  GuildAnnouncementChanged{},
 	TypeGuildAnnouncementUpdated:  GuildAnnouncementChanged{},
 	TypeGuildAnnouncementDeleted:  GuildAnnouncementChanged{},
+	TypeGuildMatchCompleted:       GuildMatchCompleted{},
+	TypeGuildMatchAssigned:        GuildMatchAssigned{},
 }

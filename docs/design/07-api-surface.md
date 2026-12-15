@@ -115,16 +115,16 @@
 | POST | `/guilds/{guildId}/announcements` | member | 會長、幹部建立公告。必填 `title`、`body_html`，`pinned` 預設 `false`。內文原文含 U+0000 回 400 `GUILD_INVALID`。成功回 201 和公告 |
 | PATCH | `/guilds/{guildId}/announcements/{announcementId}` | member | 至少提供 `title`、`body_html`、`pinned` 其中一項。會長可修改全部，幹部修改他人公告時只能傳 `pinned`。內文原文含 U+0000 回 400 `GUILD_INVALID`。成功回 200 和公告 |
 | DELETE | `/guilds/{guildId}/announcements/{announcementId}` | member | 會長可刪除任一公告，幹部只能刪除自己的。成功回 204 |
-| GET | `/guilds/{guildId}/me/calendar` | member | 我的公會行事曆 |
+| GET | `/guilds/{guildId}/me/calendar` | member | 現任成員查本人所有啟用角色的公會預約 BOSS 場次，從台灣時間今天零時至下週結束 |
 | GET | `/guilds/{guildId}/me/preferences` | member | 我的角色偏好與下個配對週期確認（過濾停用角色，附 `cycle_start`、`cycle_end`） |
 | PUT | `/guilds/{guildId}/me/preferences` | member | 整份取代本人啟用角色偏好與週期確認（每角色一筆，空清單全清空） |
-| GET | `/guilds/{guildId}/boss-configs` | member | 公會已儲存的 BOSS 設定（現任成員可讀） |
-| PUT | `/guilds/{guildId}/boss-configs` | member | 整份取代 BOSS 設定（會長與幹部） |
+| GET | `/guilds/{guildId}/boss-configs` | member | 現任成員讀取公會 BOSS 設定 `items` 及共用的 `require_discord` |
+| PUT | `/guilds/{guildId}/boss-configs` | member | 會長與幹部整份取代 `items`。`require_discord` 省略時保留原值，不接受 `null` |
 | GET | `/guilds/{guildId}/match-candidates` | member | `?boss_id=`（選填）成員角色設定總覽（會長與幹部） |
-| POST | `/guilds/{guildId}/match-runs` | member | 執行配對（`dry_run`） |
-| GET | `/guilds/{guildId}/match-runs` | member | `?status=GENERATED` 配對紀錄 |
-| GET | `/guilds/{guildId}/match-runs/current-draft` | member | 目前草案 |
-| POST | `/guilds/{guildId}/match-runs/{runId}/generation` | member | 確認草案並生成隊伍 |
+| POST | `/guilds/{guildId}/match-runs` | member | 會長與幹部試算或取代草案。必填 `dry_run`，可指定 `cycle`（預設 `NEXT`，補配用 `CURRENT`）、`boss_ids` 與 BOSS `overrides` |
+| GET | `/guilds/{guildId}/match-runs` | member | 現任成員分頁查生成批次及隊伍摘要。`status` 可省略，只接受 `GENERATED` |
+| GET | `/guilds/{guildId}/match-runs/current-draft` | member | 會長與幹部讀取指定週期的草案與版本。`cycle` 預設 `NEXT`，可用 `CURRENT` |
+| POST | `/guilds/{guildId}/match-runs/{runId}/generation` | member | 會長與幹部以 `revision` 確認草案。可在 `overrides` 指定 `party_index`、`leader_character_id` 和完整的 `character_ids` |
 
 ### moderation
 

@@ -92,7 +92,7 @@ Demo 採用「一直保持喚醒」：每 5 分鐘的外部檢查與每分鐘的
   - 即時管線：`outbox_oldest_unpublished_seconds < 30`。
 - **第 2 列：目前觸發中的告警**清單。
 - **第 3 列：API**：每秒請求數、5xx 比例、P95 延遲（依 route）。
-- **第 4 列：即時與排程**：`ws_connections`、outbox 積壓、`job_runs_total{status="failed"}`。
+- **第 4 列：即時與排程**：`ws_connections`、outbox 積壓、`job_runs_total{status=~"FAILED|PARTIAL"}`。
 - **第 5 列：資料庫與 Redis**：連線池使用率、交易重試、Supabase 連線數與容量（有 Supabase 指標時）、Redis 記憶體（正式）。
 - **第 6 列：錯誤 log**：`level=ERROR` 的 log 串流，可依 `request_id` 點到對應追蹤。
 - **第 7 列：前端**：JS 錯誤數、Web Vitals（Faro 接入後）。
@@ -108,7 +108,7 @@ Demo 採用「一直保持喚醒」：每 5 分鐘的外部檢查與每分鐘的
 | Redis 無法連線 | `redis_available == 0` | 5 分鐘 | warning（推播暫停，資料不受影響） |
 | 5xx 比例過高 | 5 分鐘內 5xx 比例：正式 > 1%，Demo > 5% | 5 分鐘 | critical |
 | 即時管線積壓 | `outbox_oldest_unpublished_seconds > 30` | 2 分鐘 | critical |
-| 排程工作失敗 | 15 分鐘內 `job_runs_total{status="failed"}` 增加 | 立即 | warning |
+| 排程工作失敗 | 15 分鐘內 `job_runs_total{status=~"FAILED\|PARTIAL"}` 增加 | 立即 | warning |
 | 資料庫連線池吃緊 | 連線池使用率 > 80% | 5 分鐘 | warning |
 | API 變慢 | P95 延遲 > 1 秒 | 10 分鐘 | warning |
 | 錯誤 log 激增 | 5 分鐘內後端 `level=ERROR` log > 20 筆 | 立即 | warning |

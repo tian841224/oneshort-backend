@@ -1,6 +1,6 @@
 // Package domain 是隊伍聚合與規則（純函式，不碰 I/O、傳輸或儲存型別）。
 //
-// 用途：隊伍的狀態與席位有必須強制維護的不變量（狀態由席位佔用推導、建立時隊長佔第一格、
+// 用途：隊伍的狀態與席位有必須強制維護的不變量（狀態由席位佔用推導、配對保留指定席位、
 // 即時隊伍的成員佔用活動排他），聚合欄位不匯出，只能透過 New 與後續方法改變，
 // 避免同套件內直接賦值繞過規則。
 package domain
@@ -108,8 +108,13 @@ type SlotInput struct {
 	Note        string
 }
 
-// NewInput 是建立隊伍所需的全部資料。ID 由呼叫端在交易外先產生（交易重試時沿用同一組）。
-// 建立時隊長佔第一格，不另外指定席位。
+// GuildMatch 依席位順序保留配對名單，包含隊長。空席的角色 ID 為空 UUID。
+type GuildMatch struct {
+	RunID        uuid.UUID
+	CharacterIDs []uuid.UUID
+}
+
+// NewInput 是建立隊伍所需的全部資料。沒有配對名單時，隊長佔第一格。
 type NewInput struct {
 	ID              uuid.UUID
 	SlotIDs         []uuid.UUID // 與 Slots 一一對應
@@ -136,6 +141,7 @@ type NewInput struct {
 	ShowChannelOnCard bool
 
 	Slots []SlotInput
+	Match *GuildMatch
 	Now   time.Time
 }
 
@@ -157,6 +163,12 @@ type LeaderSnapshot struct {
 	SlotID      uuid.UUID
 	Exclusive   bool
 	JoinedAt    time.Time
+}
+
+// AssignedMember 是配對建隊時，除隊長外已取得席位的角色。
+type AssignedMember struct {
+	SlotID      uuid.UUID
+	CharacterID uuid.UUID
 }
 
 // Snapshot 是聚合的唯讀快照，供儲存層寫入；修改它不會影響聚合。
@@ -186,6 +198,9 @@ type Snapshot struct {
 	CreatedAt         time.Time
 	Slots             []SlotSnapshot
 	Leader            LeaderSnapshot
+
+	GeneratedByMatchRunID *uuid.UUID
+	AssignedMembers       []AssignedMember
 }
 
 // Party 是隊伍聚合。欄位不匯出：狀態由席位佔用推導，不能被外部直接指定。
@@ -214,6 +229,8 @@ func (p *Party) Snapshot() Snapshot {
 	out.TargetMapID = clonePtr(out.TargetMapID)
 	out.TargetCustomName = clonePtr(out.TargetCustomName)
 	out.Channel = clonePtr(out.Channel)
+	out.GeneratedByMatchRunID = clonePtr(out.GeneratedByMatchRunID)
+	out.AssignedMembers = slices.Clone(out.AssignedMembers)
 	return out
 }
 
@@ -225,7 +242,7 @@ func clonePtr[T any](v *T) *T {
 	return &c
 }
 
-// New 驗證輸入並建立隊伍：隊長佔第一格，狀態依席位是否全滿決定。
+// New 驗證輸入並建立隊伍。配對依指定席位入隊，其餘由隊長佔第一格。
 // 輸入不符合規則回 ErrInvalid（附欄位明細）；SlotIDs 與 Slots 長度不一致是呼叫端的程式錯誤，回一般錯誤。
 func New(in NewInput) (*Party, error) {
 	if len(in.SlotIDs) != len(in.Slots) {
@@ -287,11 +304,49 @@ func New(in NewInput) (*Party, error) {
 			JoinedAt:    in.Now,
 		},
 	}
+	if in.Match != nil {
+		if err := s.assignGuildMatch(policy, *in.Match); err != nil {
+			return nil, err
+		}
+	}
 	if err := s.validateTimes(); err != nil {
 		return nil, err
 	}
-	s.Status = statusFor(len(slots), 1)
+	s.Status = statusFor(len(slots), 1+len(s.AssignedMembers))
 	return &Party{s: s}, nil
+}
+
+// 角色資格由公會在同一交易鎖定並驗證。配對保留原席位，隊長也可能在中間或最後一格。
+func (s *Snapshot) assignGuildMatch(policy Policy, match GuildMatch) error {
+	if !policy.canMatch() || s.Type != TypeBoss || s.TargetRaidID == nil || *s.TargetRaidID == uuid.Nil ||
+		s.RequiresPassword || s.RequiresApproval || match.RunID == uuid.Nil || len(match.CharacterIDs) != len(s.Slots) {
+		return ErrInvalid
+	}
+	seen := make(map[uuid.UUID]bool, len(s.Slots))
+	for i, id := range match.CharacterIDs {
+		slot := s.Slots[i]
+		if id == uuid.Nil {
+			if slot.IsRequired {
+				return ErrInvalid
+			}
+			continue
+		}
+		if seen[id] {
+			return ErrInvalid
+		}
+		seen[id] = true
+		if id == s.Leader.CharacterID {
+			s.Leader.SlotID = slot.ID
+		} else {
+			s.AssignedMembers = append(s.AssignedMembers, AssignedMember{SlotID: slot.ID, CharacterID: id})
+		}
+	}
+	if !seen[s.Leader.CharacterID] {
+		return ErrInvalid
+	}
+	s.GeneratedByMatchRunID = &match.RunID
+	s.ActiveUntil = s.ScheduledAt.Add(2 * time.Hour)
+	return nil
 }
 
 // CheckSlotCount 檢查席位數量是否在 1–MaxSlots；建立用例在產生任何 ID 之前先呼叫，避免為過量的席位做無謂的工作。

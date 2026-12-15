@@ -105,6 +105,10 @@ func newIdemEnv(t *testing.T, p principal.Principal, store *memStore, do func(c 
 	routes := []httpx.Route{
 		{Method: http.MethodPost, Path: "/things", Access: httpx.AccessSession, Handler: handler},
 		{Method: http.MethodPost, Path: "/things/other", Access: httpx.AccessSession, Handler: handler},
+		{
+			Method: http.MethodPost, Path: "/things/protected", Access: httpx.AccessSession, Handler: handler,
+			AuthorizeReplay: func(*gin.Context) error { return apperr.ErrForbidden },
+		},
 		{Method: http.MethodPost, Path: "/public", Access: httpx.AccessPublic, Handler: handler},
 		{Method: http.MethodGet, Path: "/things", Access: httpx.AccessSession, Handler: handler},
 	}
@@ -157,6 +161,34 @@ func TestIdempotency_HandlerReceivesTheOriginalBody(t *testing.T) {
 	env := newIdemEnv(t, member, newMemStore(), created)
 	env.do(t, http.MethodPost, "/api/v3/things", idemKey, `{"a":1}`)
 	require.Equal(t, []string{`{"a":1}`}, env.bodies)
+}
+
+func TestIdempotency_AuthorizesOnlyCompletedMatchingReplays(t *testing.T) {
+	const path = "/api/v3/things/protected"
+	store := newMemStore()
+	env := newIdemEnv(t, member, store, created)
+	first := env.do(t, http.MethodPost, path, idemKey, "{}")
+	require.Equal(t, http.StatusCreated, first.Code)
+
+	mismatch := env.do(t, http.MethodPost, path, idemKey, `{"a":1}`)
+	require.Equal(t, http.StatusConflict, mismatch.Code)
+	require.Equal(t, apperr.CodeIdempotencyKeyMismatch, decodeProblem(t, mismatch).Code)
+
+	denied := env.do(t, http.MethodPost, path, idemKey, "{}")
+	require.Equal(t, http.StatusForbidden, denied.Code)
+	require.Equal(t, apperr.CodeAccessForbidden, decodeProblem(t, denied).Code)
+	require.Empty(t, denied.Header().Get("Idempotent-Replayed"))
+	require.NotContains(t, denied.Body.String(), "p1")
+	require.Equal(t, 1, env.calls)
+	require.Equal(t, 1, store.completes)
+
+	store.completeErr = errors.New("db down")
+	key := uuid.NewString()
+	require.Equal(t, http.StatusCreated, env.do(t, http.MethodPost, path, key, "{}").Code)
+	pending := env.do(t, http.MethodPost, path, key, "{}")
+	require.Equal(t, http.StatusConflict, pending.Code)
+	require.Equal(t, apperr.CodeRequestInProgress, decodeProblem(t, pending).Code)
+	require.Equal(t, 2, env.calls)
 }
 
 func TestIdempotency_RejectsTheSameKeyForADifferentRequest(t *testing.T) {

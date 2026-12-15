@@ -270,6 +270,7 @@ func TestContainer_JobsRegisterAndExecuteInScheduler(t *testing.T) {
 		"messaging.chat-retention",
 		"party.password-grant-retention",
 		"party.lifecycle-sweep",
+		"guild.weekly-match",
 		"stats.online-broadcast",
 	}, names)
 

@@ -12,26 +12,38 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/kernel/opt"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
-	"github.com/tian841224/oneshort-backend/internal/platform/page"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
 
 type jobSlotInputRequest struct {
-	JobClassIDs *[]int16            `json:"job_class_ids" binding:"required"`
+	JobClassIDs *[]int16            `json:"job_class_ids" binding:"required,max=64"`
 	Count       *int16              `json:"count" binding:"required"`
 	MaxCount    opt.Optional[int16] `json:"max_count"`
+}
+
+func jobSlotInputs(items []jobSlotInputRequest) []domain.JobSlotInput {
+	slots := make([]domain.JobSlotInput, len(items))
+	for i, item := range items {
+		slots[i] = domain.JobSlotInput{
+			JobClassIDs: *item.JobClassIDs,
+			Count:       *item.Count,
+			MaxCount:    item.MaxCount,
+		}
+	}
+	return slots
 }
 
 type bossConfigItemRequest struct {
 	RaidTargetID string                `json:"raid_target_id" binding:"required,uuid"`
 	MaxMembers   *int16                `json:"max_members" binding:"required"`
 	MinLevel     *int16                `json:"min_level" binding:"required"`
-	JobSlots     []jobSlotInputRequest `json:"job_slots" binding:"dive"`
+	JobSlots     []jobSlotInputRequest `json:"job_slots" binding:"max=6,dive"`
 	Enabled      *bool                 `json:"enabled" binding:"required"`
 }
 
 type replaceBossConfigsRequest struct {
-	Items *[]bossConfigItemRequest `json:"items" binding:"required,dive"`
+	Items          *matchList[bossConfigItemRequest] `json:"items" binding:"required"`
+	RequireDiscord opt.Optional[bool]                `json:"require_discord"`
 }
 
 type preferenceItemRequest struct {
@@ -60,7 +72,7 @@ func (m *Module) handleListBossConfigs(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	c.JSON(http.StatusOK, page.Page[BossConfig]{Items: items})
+	c.JSON(http.StatusOK, items)
 	return nil
 }
 
@@ -75,28 +87,20 @@ func (m *Module) handleReplaceBossConfigs(c *gin.Context) error {
 	}
 	inputs := make([]domain.BossConfigInput, len(*req.Items))
 	for i, item := range *req.Items {
-		slots := make([]domain.JobSlotInput, len(item.JobSlots))
-		for j, s := range item.JobSlots {
-			slots[j] = domain.JobSlotInput{
-				JobClassIDs: *s.JobClassIDs,
-				Count:       *s.Count,
-				MaxCount:    s.MaxCount,
-			}
-		}
 		inputs[i] = domain.BossConfigInput{
 			RaidTargetID: uuid.MustParse(item.RaidTargetID),
 			MaxMembers:   *item.MaxMembers,
 			MinLevel:     *item.MinLevel,
-			JobSlots:     slots,
+			JobSlots:     jobSlotInputs(item.JobSlots),
 			Enabled:      *item.Enabled,
 		}
 	}
 	ctx := c.Request.Context()
-	items, err := m.ReplaceBossConfigs(ctx, principal.From(ctx), uuid.MustParse(uri.GuildID), inputs)
+	items, err := m.ReplaceBossConfigs(ctx, principal.From(ctx), uuid.MustParse(uri.GuildID), inputs, req.RequireDiscord)
 	if err != nil {
 		return err
 	}
-	c.JSON(http.StatusOK, page.Page[BossConfig]{Items: items})
+	c.JSON(http.StatusOK, items)
 	return nil
 }
 
