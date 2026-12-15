@@ -7,7 +7,7 @@
 - 啟動時依子指令模式載入並驗證所需設定（純資料庫指令如 `migrate`、`seed-catalog` 只驗證 `APP_ENV` 與 `DB_URL`；`seed` 使用 `SeedConfig`/`LoadSeed` 驗證 `APP_ENV`、`DB_URL` 與 `PIN_PEPPER`，不要求 `REDIS_URL`、Discord 憑證或監控 token；伺服器模式 `api`、`worker`、`all` 驗證完整設定，見 [ADR-DRAFT-14](../adr/ADR-DRAFT-14-flat-go-modules.md)）；任何不合法的設定讓程序啟動失敗（不要執行到一半才發現）。
 - `APP_ENV`：`local`、`demo`、`production`，同時是監控標籤 `env` 的值（見 [11 §2](11-observability.md#2-統一標籤所有訊號都必須帶)）。不認得的值一律啟動失敗。只有 `local` 註冊開發端點（`/dev/*`）。`oneshort seed`（示範資料）只允許 `local` 與 `demo`（2026-12-02 Tian 確認），`production` 一律拒絕。
 - 本機用 `.env.local`（不提交）；`.env.example` 列出下表 §1.1 的所有變數與說明。
-- **欄位與變數在第一個讀取它的 roadmap 項目加入** `Config`／`Environment`，不預先加入還用不到的欄位（避免沒有實際值的佔位設定）。目前程式讀取的是 `APP_ENV`、`DB_URL`、`REDIS_URL`（1.1 起）、`PIN_PEPPER`（1.5 起）、`PARTY_PASSWORD_KEYS`（3.2 起，伺服器模式必填，啟動時解析並驗證金鑰環格式）、`DISCORD_CLIENT_ID`／`DISCORD_CLIENT_SECRET`（1.7 起）、`METRICS_BEARER_TOKEN` 與環境設定的 `DB.MaxConns`、`HTTP.AllowedOrigins`、`HTTP.TrustedProxyHops`、`Discord.RedirectURL`（1.7 起）、`Log.Level`；其他項目標註加入階段。
+- **欄位與變數在第一個讀取它的 roadmap 項目加入** `Config`／`Environment`，不預先加入還用不到的欄位（避免沒有實際值的佔位設定）。目前程式讀取的是 `APP_ENV`、`DB_URL`、`REDIS_URL`（1.1 起）、`PIN_PEPPER`（1.5 起）、`PARTY_PASSWORD_KEYS`（3.2 起，伺服器模式必填，啟動時解析並驗證金鑰環格式）、`DISCORD_CLIENT_ID`／`DISCORD_CLIENT_SECRET`（1.7 起）、Telegram 四項設定（6.4 起）、`METRICS_BEARER_TOKEN` 與環境設定的 `DB.MaxConns`、`HTTP.AllowedOrigins`、`HTTP.TrustedProxyHops`、`Discord.RedirectURL`（1.7 起）、`Log.Level`；其他項目標註加入階段。
 
 ### 1.1 環境變數（機密與連線字串）
 
@@ -16,12 +16,14 @@
 | `APP_ENV` | 選擇環境設定（§1.2） | 否 |
 | `DB_URL`、`REDIS_URL` | 連線字串（含密碼）；`REDIS_URL` 由 Phase 1 項目 1.1 加入 | 否 |
 | `PIN_PEPPER`、`PARTY_PASSWORD_KEYS`、`DISCORD_CLIENT_ID`、`DISCORD_CLIENT_SECRET` | 見 [07 §7](07-security.md#7-機密與加密)；分別由 1.5、3.2、1.7 加入 | 否 |
-| `TELEGRAM_BOT_TOKEN`、`TELEGRAM_WEBHOOK_SECRET` | 沒設 `TELEGRAM_BOT_TOKEN` 就是停用 Telegram（noop sender，webhook 回 404）；設了 token 時另外兩個 Telegram 變數必填 | 是 |
-| `TELEGRAM_ALLOWED_CHAT_IDS` | 允許下指令的管理員群組 ID，逗號分隔。不是機密，但 repo 公開，不寫進 repo | 是 |
+| `TELEGRAM_BOT_TOKEN`、`TELEGRAM_WEBHOOK_SECRET` | 未設定 token 時停用 Telegram，webhook 回 404。啟用時另外三項都必填。密鑰限 1 至 256 個英數字、底線或連字號 | 是 |
+| `TELEGRAM_BOT_USERNAME`、`TELEGRAM_ADMIN_USER_ID` | 前者為不帶 @ 的機器人名稱，後者為唯一管理員的十進位正整數使用者 ID。指令限本人私訊，不接受群組清單。實際值不寫進 repo | 是 |
 | `METRICS_BEARER_TOKEN` | 保護 `/metrics`；`demo`、`production` 沒設時啟動失敗 | 是 |
 | `OTEL_EXPORTER_OTLP_HEADERS` | Grafana Cloud OTLP 驗證 | 是（沒設時不送 OTLP） |
 
 整合測試另外用 `ONESHORT_TEST_POSTGRES_URL`、`ONESHORT_TEST_REDIS_URL`，見 [08 §3](08-testing-and-quality.md)。
+
+Telegram 管理機器人與監控告警分開設定。先完成 migration，確認所有執行個體都使用相同的機器人與驗證設定，再由管理員在 Telegram 用 [setWebhook](https://core.telegram.org/bots/api#setwebhook) 登記 HTTPS 的 `/api/v3/webhooks/telegram`，`secret_token` 必須符合 `TELEGRAM_WEBHOOK_SECRET`。應用程式不會自動變更 webhook。未設定 token 且要停用時，也要停止 Telegram 端的投遞，以免反覆收到 404。
 
 ### 1.2 環境設定表（依 `APP_ENV`，寫在程式裡）
 
@@ -62,7 +64,7 @@
 | HTTP 監聽位址 | `:8080` | `internal/platform/config` |
 | 遊戲時區（所有「每日／每週」計算） | `Asia/Taipei` | `internal/kernel/gamecalendar` |
 | Session cookie `SameSite` | `Lax`（各環境前後端同站，見 [10 §5](10-deployment-environments.md#5-網域與-cookie)） | `internal/platform/httpx`（`SetSessionCookie`） |
-| Telegram 指令使用的系統管理員帳號 | migration 建立的固定 UUID | `internal/moderation` |
+| Telegram 指令使用的系統管理員帳號 | migration 建立的固定 UUID `01900000-0000-7000-8000-000000000402`，保留作為獨立作者，降版條件見 [ADR-DRAFT-30](../adr/ADR-DRAFT-30-telegram-webhook.md) | `internal/moderation` |
 
 ## 2. 日誌（slog JSON）
 

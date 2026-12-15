@@ -89,6 +89,22 @@ func TestCanCreateGuest(t *testing.T) {
 	}
 }
 
+func TestCanUseSystemAdmin(t *testing.T) {
+	require.NoError(t, canUseSystemAdmin(systemAdminFacts{kind: principal.KindMember, isAdmin: true}))
+	for name, facts := range map[string]systemAdminFacts{
+		"匿名":    {},
+		"訪客":    {kind: principal.KindGuest, isAdmin: true},
+		"一般會員":  {kind: principal.KindMember},
+		"已合併":   {kind: principal.KindMember, isAdmin: true, merged: true},
+		"有 PIN": {kind: principal.KindMember, isAdmin: true, hasPIN: true},
+		"有玩家資料": {kind: principal.KindMember, isAdmin: true, hasPlayerIdentity: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			testkit.RequireCode(t, canUseSystemAdmin(facts), apperr.ErrAdminRequired.Code)
+		})
+	}
+}
+
 func TestCanBan(t *testing.T) {
 	for _, tc := range []struct {
 		name          string

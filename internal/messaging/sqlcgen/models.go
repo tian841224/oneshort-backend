@@ -304,6 +304,11 @@ type ModerationNotice struct {
 	CreatedAt time.Time
 }
 
+type ModerationTelegramUpdate struct {
+	UpdateID   int64
+	ReceivedAt time.Time
+}
+
 type PartyCharacterParticipationV struct {
 	CharacterID *uuid.UUID
 	ClosedAt    *time.Time

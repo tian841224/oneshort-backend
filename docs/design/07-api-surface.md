@@ -2,7 +2,7 @@
 
 - 前綴：`/api/v3`（下表省略）。WebSocket：`/ws`。
 - 存取等級（每個路由在程式碼宣告 `httpx.Route.Access`，文件中同一個 operation 標相同的 `x-access`，由 `httpx.Mount` 統一檢查）：
-  - `public`：不需 session（有 session 時仍會解析 principal）
+  - `public`：不需 session（有 session 時仍會解析 principal。Telegram webhook 獨立驗證，不使用 cookie）
   - `session`：訪客或會員
   - `member`：只限會員
   - `admin`：管理員
@@ -154,7 +154,7 @@
 | GET | `/notice` | public | 目前有效的跑馬燈 |
 | GET | `/bug-reports` | public | 分頁列出最新 50 筆回報，含描述和開發者回覆 |
 | POST | `/bug-reports` | public | 必填 `title`、`description`，可傳 `contact`。回 201 和公開欄位。每個 IP 每分鐘 3 次 |
-| POST | `/webhooks/telegram` | public | Telegram webhook（secret header） |
+| POST | `/webhooks/telegram` | public | Telegram 伺服器專用。未設定 token 回 404，驗證 `X-Telegram-Bot-Api-Secret-Token`，僅處理指定管理員的私訊（[C134–C139](08-confirmed-decisions.md#1-已確認決策)） |
 | GET | `/admin/stats` | admin | 儀表板統計 |
 | GET | `/admin/bans` | admin | 所有歷史，支援 `discord_id` 精確比對和 `status` 篩選 |
 | POST | `/admin/bans` | admin | 必填 `discord_id`，可傳 `reason`、`banned_until`。可預先封禁，成功回 201 與該筆紀錄 |

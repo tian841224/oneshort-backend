@@ -64,6 +64,14 @@ FROM identity.accounts
 WHERE id = sqlc.arg(id)
 FOR NO KEY UPDATE;
 
+-- name: HasPlayerIdentity :one
+-- 系統帳號不應有任何玩家資料，包括已停用的角色與已撤銷的 session。
+SELECT (
+    EXISTS (SELECT 1 FROM identity.auth_identities WHERE account_id = sqlc.arg(account_id)::uuid)
+    OR EXISTS (SELECT 1 FROM identity.characters WHERE account_id = sqlc.arg(account_id)::uuid)
+    OR EXISTS (SELECT 1 FROM identity.sessions WHERE account_id = sqlc.arg(account_id)::uuid)
+)::boolean;
+
 -- name: RevokeSession :execrows
 UPDATE identity.sessions
 SET revoked_at = sqlc.arg(revoked_at)

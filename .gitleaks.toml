@@ -9,3 +9,12 @@ useDefault = true
 [[allowlists]]
 description = "Documented local development and CI database credentials (oneshort:oneshort on localhost), not secrets"
 regexes = ['''postgres://oneshort:oneshort@localhost:54329/''']
+
+# webhook 測試用固定的冪等鍵驗證重送不會存取網站紀錄。此 UUID 沒有登入或授權用途。
+[[allowlists]]
+description = "Fixed idempotency UUID used only in the webhook middleware test"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^internal/platform/httpx/webhook_test\.go$''']
+regexTarget = "line"
+regexes = ['''^\s*req\.Header\.Set\(httpx\.IdempotencyKeyHeader, "8093423e-9946-4f8d-bd67-73ea89888116"\)\s*$''']

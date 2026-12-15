@@ -18,6 +18,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/app"
 	"github.com/tian841224/oneshort-backend/internal/identity"
 	"github.com/tian841224/oneshort-backend/internal/party"
+	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
@@ -36,6 +37,16 @@ func seedDemo(t *testing.T, created int) string {
 	require.Equal(t, 0, app.Main([]string{"seed"}, &out, &stderr), stderr.String())
 	require.Contains(t, out.String(), fmt.Sprintf("parties=%d", created))
 	return out.String()
+}
+
+func requireSeedAccounts(t *testing.T, pool *db.Pool, wantPlayers int) {
+	t.Helper()
+	var players, system int
+	require.NoError(t, pool.QueryRow(t.Context(), `SELECT count(*) FILTER (WHERE id <> $1),
+		count(*) FILTER (WHERE id = $1 AND kind = 'MEMBER' AND is_admin AND pin_hash IS NULL)
+		FROM identity.accounts`, uuid.MustParse("01900000-0000-7000-8000-000000000402")).Scan(&players, &system))
+	require.Equal(t, 1, system, "寫入示範帳號不得影響系統管理員")
+	require.Equal(t, wantPlayers, players)
 }
 
 func TestSeedCLI_AnnouncementKeepsEditsAndRemoval(t *testing.T) {
@@ -66,7 +77,8 @@ func TestSeedCLI_AnnouncementKeepsEditsAndRemoval(t *testing.T) {
 
 func TestSeedCLI_SkipsAnnouncementWithoutDemoAdmin(t *testing.T) {
 	for name, change := range map[string]string{
-		"demoted": `UPDATE identity.accounts SET is_admin=false WHERE is_admin`,
+		"demoted": `UPDATE identity.accounts SET is_admin=false WHERE is_admin
+			AND id=(SELECT account_id FROM identity.characters WHERE code='ADMIN01')`,
 		"renamed": `UPDATE identity.characters SET code='RENAMED' WHERE code='ADMIN01'`,
 		"removed": `UPDATE identity.characters SET deleted_at=created_at, is_primary=false WHERE code='ADMIN01'`,
 		"transferred": `UPDATE identity.characters SET is_primary=false,
@@ -82,6 +94,7 @@ func TestSeedCLI_SkipsAnnouncementWithoutDemoAdmin(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, int64(1), result.RowsAffected())
 			require.Contains(t, seedDemo(t, 1), "announcements=0")
+			requireSeedAccounts(t, s.pool, 3)
 			s.requireGuildCount(t, 0, "SELECT count(*) FROM moderation.announcements")
 			s.requireGuildCount(t, 0, "SELECT count(*) FROM moderation.demo_announcement_seed")
 			s.requireGuildCount(t, 0, "SELECT count(*) FROM platform.outbox_events WHERE type='system.announcements.changed'")
@@ -95,8 +108,8 @@ func TestSeedCLI_AnnouncementEventFailureRollsBackAllData(t *testing.T) {
 		ADD CONSTRAINT reject_demo_announcement_ck CHECK (type <> 'system.announcements.changed')`)
 	require.NoError(t, err)
 	require.Equal(t, 1, app.Main([]string{"seed"}, io.Discard, io.Discard))
-	s.requireGuildCount(t, 0, `SELECT (SELECT count(*) FROM identity.accounts)
-		+ (SELECT count(*) FROM identity.characters) + (SELECT count(*) FROM guild.guilds)
+	requireSeedAccounts(t, s.pool, 0)
+	s.requireGuildCount(t, 0, `SELECT (SELECT count(*) FROM identity.characters) + (SELECT count(*) FROM guild.guilds)
 		+ (SELECT count(*) FROM party.parties) + (SELECT count(*) FROM moderation.announcements)
 		+ (SELECT count(*) FROM moderation.demo_announcement_seed) + (SELECT count(*) FROM platform.outbox_events)`)
 }
@@ -226,13 +239,12 @@ func TestSeedCLI_ConcurrentRunsCreateOneSet(t *testing.T) {
 	for _, err := range errs {
 		require.NoError(t, err)
 	}
-	var accounts, parties, events int
+	requireSeedAccounts(t, s.pool, 3)
+	var parties, events int
 	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT
-        (SELECT count(*) FROM identity.accounts),
         (SELECT count(*) FROM party.parties),
         (SELECT count(*) FROM platform.outbox_events WHERE type='parties.changed' AND room='parties:public')`).
-		Scan(&accounts, &parties, &events))
-	require.Equal(t, 3, accounts)
+		Scan(&parties, &events))
 	require.Equal(t, 2, parties)
 	require.Equal(t, 2, events)
 	s.requireGuildCount(t, 1, "SELECT count(*) FROM guild.guilds")
@@ -282,16 +294,15 @@ func TestSeedCLI_ConcurrentRegistrationSkipsWholeDemoAccount(t *testing.T) {
 		} `json:"character"`
 	}
 	response.decode(t, &player)
-	var accounts, characters, original, parties, quick, guests int
+	requireSeedAccounts(t, s.pool, 3)
+	var characters, original, parties, quick, guests int
 	require.NoError(t, s.pool.QueryRow(ctx, `SELECT
-		(SELECT count(*) FROM identity.accounts),
 		(SELECT count(*) FROM identity.characters),
 		(SELECT count(*) FROM identity.characters WHERE id=$1 AND code='DEMO01B' AND name='玩家本人' AND level=60 AND is_primary),
 		(SELECT count(*) FROM party.parties),
 		(SELECT count(*) FROM party.parties WHERE kind='QUICK'),
 		(SELECT count(*) FROM identity.accounts WHERE kind='GUEST')`, player.Character.ID).
-		Scan(&accounts, &characters, &original, &parties, &quick, &guests))
-	require.Equal(t, 3, accounts)
+		Scan(&characters, &original, &parties, &quick, &guests))
 	require.Equal(t, 3, characters)
 	require.Equal(t, 1, original)
 	require.Equal(t, 1, parties)
@@ -372,9 +383,9 @@ func TestSeedCLI_RollsBackAccountsAndPartiesTogether(t *testing.T) {
 	_, err := s.pool.Exec(ctx, `ALTER TABLE party.parties ADD CONSTRAINT reject_demo_schedule_ck CHECK (scheduled_at IS NULL)`)
 	require.NoError(t, err)
 	require.Equal(t, 1, app.Main([]string{"seed"}, io.Discard, io.Discard))
+	requireSeedAccounts(t, s.pool, 0)
 	var rows int
-	require.NoError(t, s.pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM identity.accounts)
-        + (SELECT count(*) FROM guild.guilds) + (SELECT count(*) FROM guild.guild_members)
+	require.NoError(t, s.pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM guild.guilds) + (SELECT count(*) FROM guild.guild_members)
         + (SELECT count(*) FROM party.parties) + (SELECT count(*) FROM platform.outbox_events)`).Scan(&rows))
 	require.Zero(t, rows)
 }

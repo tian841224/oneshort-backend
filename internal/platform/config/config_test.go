@@ -5,6 +5,7 @@ package config_test
 import (
 	"fmt"
 	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -22,7 +23,11 @@ const testPartyPasswordKeys = "k1:YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE="
 // setEnv 先清空相關環境變數，再設定這次測試要用的值（測試結束自動還原）。
 func setEnv(t *testing.T, kv map[string]string) {
 	t.Helper()
-	for _, k := range []string{"APP_ENV", "DB_URL", "REDIS_URL", "PIN_PEPPER", "PARTY_PASSWORD_KEYS", "DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET", "METRICS_BEARER_TOKEN"} {
+	for _, k := range []string{
+		"APP_ENV", "DB_URL", "REDIS_URL", "PIN_PEPPER", "PARTY_PASSWORD_KEYS",
+		"DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET", "METRICS_BEARER_TOKEN",
+		"TELEGRAM_BOT_TOKEN", "TELEGRAM_WEBHOOK_SECRET", "TELEGRAM_BOT_USERNAME", "TELEGRAM_ADMIN_USER_ID",
+	} {
 		t.Setenv(k, "")
 	}
 	// 多數測試不關心隊伍密碼金鑰，先放一組合法的預設值；要測缺少或錯誤時在 kv 明確覆蓋。
@@ -219,6 +224,51 @@ func TestLoad_RequiresMetricsTokenOutsideLocal(t *testing.T) {
 			require.ErrorContains(t, err, "METRICS_BEARER_TOKEN")
 		})
 	}
+}
+
+func TestLoad_Telegram(t *testing.T) {
+	setEnv(t, map[string]string{
+		"APP_ENV": "local", "DB_URL": localDBURL, "REDIS_URL": localRedisURL, "PIN_PEPPER": "test",
+		"DISCORD_CLIENT_ID": "id", "DISCORD_CLIENT_SECRET": "secret",
+		"TELEGRAM_BOT_TOKEN": "31415:local_example", "TELEGRAM_WEBHOOK_SECRET": "test-secret_7",
+		"TELEGRAM_BOT_USERNAME": "Sample_Bot", "TELEGRAM_ADMIN_USER_ID": "4503599627370495",
+	})
+	cfg, err := config.Load()
+	require.NoError(t, err)
+	for _, out := range []string{cfg.LogValue().String(), cfg.String(), fmt.Sprintf("%v %+v %#v", cfg, cfg, cfg)} {
+		for _, raw := range []string{"local_example", "test-secret_7", "4503599627370495", "Sample_Bot"} {
+			require.NotContains(t, out, raw)
+		}
+	}
+	for _, tc := range []struct{ key, value string }{
+		{"TELEGRAM_BOT_TOKEN", "test/invalid"},
+		{"TELEGRAM_WEBHOOK_SECRET", ""},
+		{"TELEGRAM_WEBHOOK_SECRET", "test-secret_7."},
+		{"TELEGRAM_WEBHOOK_SECRET", strings.Repeat("s", 257)},
+		{"TELEGRAM_BOT_USERNAME", ""},
+		{"TELEGRAM_BOT_USERNAME", "@Sample_Bot"},
+		{"TELEGRAM_ADMIN_USER_ID", ""},
+		{"TELEGRAM_ADMIN_USER_ID", "-321"},
+		{"TELEGRAM_ADMIN_USER_ID", "0"},
+		{"TELEGRAM_ADMIN_USER_ID", "4503599627370496"},
+		{"TELEGRAM_ADMIN_USER_ID", "1234,5678"},
+	} {
+		t.Run(tc.key, func(t *testing.T) {
+			t.Setenv(tc.key, tc.value)
+			_, err := config.Load()
+			require.ErrorContains(t, err, tc.key)
+			if tc.value != "" {
+				require.NotContains(t, err.Error(), tc.value)
+			}
+		})
+	}
+	t.Setenv("TELEGRAM_WEBHOOK_SECRET", strings.Repeat("s", 256))
+	_, err = config.Load()
+	require.NoError(t, err)
+	t.Setenv("TELEGRAM_BOT_TOKEN", "")
+	t.Setenv("TELEGRAM_ADMIN_USER_ID", "")
+	_, err = config.Load()
+	require.NoError(t, err)
 }
 
 func TestEnv_SeedOnlyInLocalAndDemo(t *testing.T) {

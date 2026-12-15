@@ -1,5 +1,5 @@
 // 用途：組出 HTTP 伺服器。設定所有 middleware（request ID、存取紀錄、錯誤復原、
-// 安全性標頭、body 大小限制、CORS），掛上各模組的 API 路由（每個路由解析登入者、套用權限與限流），
+// 安全性標頭、body 大小限制、CORS），掛上各模組的 API 路由並依宣告套用驗證與限流，
 // 以及健康檢查（/livez、/readyz）與監控指標（/metrics）。
 
 package app
@@ -49,7 +49,6 @@ func (c *Container) httpHandler(routes []httpx.Route) (http.Handler, *httpx.Heal
 		httpx.Recover(ew),
 		httpx.SecurityHeaders(c.Config.AppEnv.UsesHTTPS()),
 		httpx.BodyLimit(MaxBodyBytes, ew),
-		httpx.CORS(c.Config.Environment.HTTP.AllowedOrigins, ew),
 	)
 
 	mount := httpx.MountOptions{
@@ -60,7 +59,7 @@ func (c *Container) httpHandler(routes []httpx.Route) (http.Handler, *httpx.Heal
 		Clock:            c.Clock,
 		TrustedProxyHops: c.Config.Environment.HTTP.TrustedProxyHops,
 	}
-	if err := httpx.Mount(engine.Group(APIPrefix), mount, routes); err != nil {
+	if err := httpx.MountWithCORS(engine, APIPrefix, mount, routes, c.Config.Environment.HTTP.AllowedOrigins); err != nil {
 		return nil, nil, err
 	}
 

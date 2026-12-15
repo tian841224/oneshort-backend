@@ -72,8 +72,8 @@ func From(ctx context.Context) Principal
 
 ## 5. CSRF 與 CORS
 
-- 非安全方法（POST／PUT／PATCH／DELETE）必須帶白名單內的 `Origin`，否則 403 `ACCESS_ORIGIN_REJECTED`；沒帶 `Origin` 也一樣拒絕（`httpx.CORS`，在 session 解析之前執行，被拒絕的請求不會查資料庫）。
-- 伺服器對伺服器的寫入路由（例如 Telegram webhook）上線時，以路由宣告例外並改用該路由自己的驗證（secret header），不全域放行沒有 `Origin` 的請求。
+- 除下列例外，一般路由的非安全方法（POST／PUT／PATCH／DELETE）必須帶白名單內的 `Origin`，否則 403 `ACCESS_ORIGIN_REJECTED`；沒帶 `Origin` 也一樣拒絕（`httpx.CORS`，在 session 解析之前執行，被拒絕的請求不會查資料庫）。
+- `httpx.MountWithCORS` 只允許已註冊 `VerifyWebhook` 的 `POST /webhooks/telegram` 省略 `Origin`。若有此標頭必須唯一且在白名單內。停用時回 404。啟用時先驗證唯一的 `X-Telegram-Bot-Api-Secret-Token`，以 SHA-256 摘要做常數時間比對。缺漏、重複或錯誤回 401。忽略 cookie 與 `Idempotency-Key`，只接受指定本人私訊並在交易內重驗系統作者，見 [design/06 §3.1](../design/06-supporting-modules.md#31-telegram-機器人)。
 - WebSocket 握手同樣檢查 Origin。
 - WebSocket 的 session 解析使用與 HTTP 共用的 `principal.SessionParser` 無效 cookie 防洪；同來源每分鐘 20 次無效解析後，在查詢前回 429。升級前另外以來源 IP 套用獨立的 `ws_connect` 請求限流（不與 HTTP `query` 共用額度），同時連線數不能代替請求速率限制。
 - CORS 只允許設定中的 origin，`Allow-Credentials: true`。
@@ -100,7 +100,7 @@ func From(ctx context.Context) Principal
 ## 6. 限流（`platform/ratelimit`）
 
 - 演算法：GCRA，Redis Lua 實作；Redis 錯誤時退回單機記憶體限流（每實例各自計算），並記指標。
-- 全域 Origin 檢查與路由比對完成後，公開且依 IP 限流的路由先限流，再進入 session 解析防洪、解析 session 與檢查存取等級。其餘 API 路由先完成 session 解析防洪、解析及存取等級檢查，再依身分限流。`/ws` 握手先以 IP 套用 `ws_connect`。格式不合的 cookie 與不存在的路徑不查資料庫（design/02 §3）。
+- 全域 Origin 檢查與路由比對完成後，Telegram webhook 先驗證密鑰，再以 IP 套用 `write`，不解析 session。一般公開且依 IP 限流的路由先限流，再進入 session 解析防洪、解析 session 與檢查存取等級。其餘 API 路由先完成 session 解析防洪、解析及存取等級檢查，再依身分限流。`/ws` 握手先以 IP 套用 `ws_connect`。格式不合的 cookie 與不存在的路徑不查資料庫（design/02 §3）。
 - Key：有 session 用 `account_id`，沒有用 client IP。**例外**：數值欄寫「（IP）」的類別（`login`、`guest_create`、`bug_report`）一律以 client IP 為 key，不論有沒有 session（訪客帳號很便宜，不能讓每個訪客各有一份額度）。
 - Client IP：環境設定 `HTTP.TrustedProxyHops`（前面有幾層會附加 `X-Forwarded-For` 的代理）大於 0 時，取 `X-Forwarded-For` 右數第 N 個位址；為 0 時用 TCP 連線位址。IPv6 一律以 /64 前綴當 key。各環境的設定值見 [10 §5.1](10-deployment-environments.md#51-來源-ip)。
 
@@ -132,7 +132,7 @@ func From(ctx context.Context) Principal
 | `PIN_PEPPER` | 環境變數／secret manager | PIN HMAC-SHA256 + bcrypt 的伺服器端 pepper |
 | `PARTY_PASSWORD_KEYS` | 同上，`<keyId>:<base64>` 逗號分隔，第一把用於加密 | 隊伍密碼 AES-GCM；支援輪替 |
 | `DISCORD_CLIENT_SECRET` | 同上 | OAuth |
-| `TELEGRAM_BOT_TOKEN`、`TELEGRAM_WEBHOOK_SECRET` | 同上 | Telegram |
+| `TELEGRAM_BOT_TOKEN`、`TELEGRAM_WEBHOOK_SECRET` | 同上 | Telegram 傳送及收件驗證。禁止記錄含 token 的 URL、回覆或原始 HTTP 錯誤 |
 | `METRICS_BEARER_TOKEN` | 同上 | `/metrics`（Demo 的 Grafana Cloud 代管抓取、正式的 Alloy 使用） |
 | `OTEL_EXPORTER_OTLP_HEADERS` | 同上 | Grafana Cloud OTLP 驗證 |
 

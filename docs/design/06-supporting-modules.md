@@ -21,6 +21,12 @@ covers:
   - internal/app/admin_session_integration_test.go
   - internal/app/admin_parties_integration_test.go
   - internal/app/admin_guilds_integration_test.go
+  - db/migrations/20261215165123_moderation_telegram_updates.sql
+  - db/migrations/telegram_updates_integration_test.go
+  - internal/app/telegram_integration_test.go
+  - internal/app/telegram_commands_integration_test.go
+  - internal/app/telegram_delivery_integration_test.go
+  - internal/app/telegram_retention_integration_test.go
 ---
 
 # 06 — 其他模組：catalog、guide、moderation、stats
@@ -77,13 +83,13 @@ catalog 對其他模組的公開介面由 `internal/catalog` 的 `*catalog.Modul
 | 跑馬燈 | `notices(id, content, active, created_by, created_at)` | 純文字最多 240 字。部分唯一索引 `notices_active_uq` 限制最多一則有效 |
 | 示範公告建立紀錄 | `demo_announcement_seed(singleton)` | 主鍵只能為 `true`。公告刪除後保留此紀錄，重跑不復原公告（C121） |
 | 問題回報 | `bug_reports(id, title, description, contact, status, developer_reply, reporter_account_id, created_at, updated_at)` | 公開提交與最新 50 筆分頁。管理員可查完整歷史與聯絡資料、改狀態和回覆（C122–C126） |
-| Telegram 去重 | `telegram_updates(update_id, received_at)` | 取代 Redis 去重；保留 7 天 |
+| Telegram 去重 | `telegram_updates(update_id, received_at)` | 正數 `update_id` 為主鍵，與指令一同提交。依 `(received_at, update_id)` 索引清除超過七天的編號 |
 
 - **封禁**　moderation 透過 `identity.Bans` 操作 `identity.bans`。新增封禁由 `identity.Ban` 在帳號上鎖前取得 Discord 身分鎖，再一次鎖定操作者和可能的目標帳號，重驗 session、管理資格及綁定。見 [ADR-DRAFT-29](../adr/ADR-DRAFT-29-discord-ban-lock.md)。
 - **全站隊伍與公會管理**　透過各模組的 `ListForAdmin` 取得清單。已重驗的管理員可在同一交易透過 `party.ForceClose`、`guild.ForceDisband` 直接執行操作，沿用原有關團或解散流程。
-- **管理員判斷**　路由只做初步檢查。所有管理查詢在同一個唯讀快照內透過 `identity.GetCurrentPrincipal` 重驗 session、帳號及管理資格。除新增封禁外，管理寫入都在交易內先用 `identity.LockSession` 鎖帳號並重驗。公告與跑馬燈接著取得對應集合的交易鎖（[ADR-DRAFT-26](../adr/ADR-DRAFT-26-moderation-content.md)）。更新回報只用 `FOR UPDATE` 鎖住該筆回報，依最新資料保留未指定欄位。重放已完成的請求也須重查目前資格，拒絕時不回傳舊回應。
-- **管理儀表板統計**：`total_users` = `identity.CountMembers`（不含訪客）；`active_parties` = `party.CountActiveParties`（RECRUITING＋ACTIVE）。
-- **端點擁有權**：`/admin/stats`、`/admin/bans`、`/admin/parties`、`/admin/guilds`、`/admin/announcements*`、`/admin/notice`、`/bug-reports`、`/admin/bug-reports`、`/admin/bug-reports/*` 由 moderation 實作（tag `moderation`），內部呼叫 identity／party／guild 的公開介面。`/admin/guides*` 屬於 guide。
+- **網站管理員判斷**　路由只做初步檢查。網站管理查詢在同一個唯讀快照內透過 `identity.GetCurrentPrincipal` 重驗 session、帳號及管理資格。除新增封禁外，管理寫入都在交易內先用 `identity.LockSession` 鎖帳號並重驗。公告與跑馬燈接著取得對應集合的交易鎖（[ADR-DRAFT-26](../adr/ADR-DRAFT-26-moderation-content.md)）。更新回報只用 `FOR UPDATE` 鎖住該筆回報，依最新資料保留未指定欄位。重放已完成的請求也須重查目前資格，拒絕時不回傳舊回應。
+- **管理儀表板統計**：`total_users` = `identity.CountMembers`（不含訪客及 Telegram 系統帳號）；`active_parties` = `party.CountActiveParties`（RECRUITING＋ACTIVE）。
+- **端點擁有權**：`/webhooks/telegram`、`/admin/stats`、`/admin/bans`、`/admin/parties`、`/admin/guilds`、`/admin/announcements*`、`/admin/notice`、`/bug-reports`、`/admin/bug-reports`、`/admin/bug-reports/*` 由 moderation 實作（tag `moderation`），內部呼叫 identity／party／guild 的公開介面。`/admin/guides*` 屬於 guide。
 - **帳號合併與清除**：
   - `bug_reports.reporter_account_id` → `identity.accounts(id)` `ON DELETE SET NULL`：訪客帳號被清除時保留回報內容，只移除回報者。
   - 會員合併時，moderation 把來源會員的回報改到目標會員，沒有阻擋條件。訪客登入既有會員時，回報仍屬於原訪客。
@@ -97,12 +103,18 @@ moderation 對其他模組的公開介面如下。
 | `SeedDemoAnnouncement(ctx, tx, adminID)` | identity（`DemoAnnouncementSeeder`） | 使用呼叫端已核對的示範管理員，在同一交易首次建立歡迎公告、記錄完成並通知重讀，回傳本次新增筆數 |
 | `BugReportRoutes()` | 組裝根的整合測試 | 回傳回報的兩條公開與三條管理路由。前端接入時才加入 `APIRoutes()`（C127） |
 | `AdminRoutes()` | 組裝根的整合測試 | 回傳封禁、隊伍及公會共七條管理路由。前端接入時才加入 `APIRoutes()`（C127） |
+| `Routes()` | 組裝根 | 公告、跑馬燈及 Telegram webhook。機器人依設定獨立啟用 |
+| `TelegramSender.Send(ctx, chatID, threadID, text)` | moderation | 由組裝根注入 Telegram 傳送端，測試可改用 `telegram.Fake` |
+| `Jobs()`、`Close()` | 組裝根 | 註冊更新編號清理工作。關閉服務時等待已開始的背景回覆 |
 
 ### 3.1 Telegram 機器人
 
-- `POST /api/v3/webhooks/telegram`：驗 `X-Telegram-Bot-Api-Secret-Token`（常數時間比較）→ 檢查允許的 chat ID → `telegram_updates` 去重 → 解析指令 → 以系統管理員帳號（migration 建立的固定 UUID 帳號，UUID 是程式常數）呼叫 moderation 的用例 → 立即回 200，回覆訊息由背景 goroutine 送出（有逾時）。
-- 指令表依本節定義。`TELEGRAM_BOT_TOKEN` 未設定時視為停用，用 noop sender，webhook 回 404。
-- 外部 HTTP 呼叫封裝在 `internal/moderation/telegram`（adapter），測試用 fake。
+- `POST /api/v3/webhooks/telegram` 依 [C134–C139](08-confirmed-decisions.md#1-已確認決策) 獨立啟用。未設定 `TELEGRAM_BOT_TOKEN` 時回 404。啟用時另須設定 `TELEGRAM_WEBHOOK_SECRET`、`TELEGRAM_BOT_USERNAME` 和 `TELEGRAM_ADMIN_USER_ID`。前端回報與管理路由仍依 C127 控制。
+- 可以不帶 `Origin`。有帶時必須是白名單內的單一來源。忽略網站 cookie 及 `Idempotency-Key`。以常數時間比對 `X-Telegram-Bot-Api-Secret-Token` 的固定長度摘要，缺漏、重複或不符回 401。驗證成功後套用一般寫入限流，每 IP 每分鐘 20 次。
+- 只接收一份 JSON，允許新增未知欄位，拒絕重複鍵、無效字元及非正整數 `update_id`。格式錯誤回 400。其他來源、重送及指令使用錯誤都回空白 200。只有通過驗證的本人私訊可收到提示。
+- 每筆指定給本機器人的指令都在單一交易內，先用 `identity.LockSystemAdmin` 鎖定並重驗固定作者，再登記更新編號，最後依指令執行查詢或寫入。已登記的編號不重做、不回覆。作者已撤權時只登記編號，避免恢復後誤執行。交易失敗回 500，資料與編號一併回滾，允許重送。詳見 [ADR-DRAFT-30](../adr/ADR-DRAFT-30-telegram-webhook.md)。
+- 提交後才由 `internal/moderation/telegram` 在背景回覆，HTTP 不等待傳送。每則回覆整體限時十秒，每個程序最多並行二十則。純文字過長時切成每段最多 4096 個字元，依序回到同一私訊及話題。任何一段失敗就停止，只記錄失敗，不記訊息、聯絡方式或底層錯誤，不補送。
+- `moderation.telegram-update-retention` 每天台北時間 04:30 清除超過七天的編號，含停用機器人期間。每批最多五百筆，錯過可在 24 小時內補跑。
 
 ## 4. stats（統計）
 
@@ -204,28 +216,28 @@ moderation 對其他模組的公開介面如下。
 
 ### 5. Telegram 管理指令
 
-- 只接受設定好的群組；其他來源的訊息一律靜默忽略。
-- 白名單群組中，不在指令表內的 `/` 指令回覆「未知指令，請用 /help」；不是指令的一般訊息忽略。
-- 同一則 Telegram 訊息重送時只執行一次。
+- 只處理 `message.chat.type=private`，且 `chat.id` 與 `from.id` 必須都等於設定的唯一管理員 ID、`from.is_bot=false`。忽略所有群組、頻道、其他人、編輯、轉傳、機器人及代發訊息。
+- 指令可加上 `@機器人名稱`，名稱不分大小寫。指定其他機器人或一般文字時忽略。本人傳來未知的 `/` 指令回覆「未知指令，請用 /help」。保留 `/notice-clear`、`/bug-status`、`/bug-reply` 三個舊別名。
+- 以 `update_id` 判斷重送，保留七天。使用錯誤只傳回用法，查無資料只傳回提示。傳送失敗不撤銷已完成的操作。
 - 透過 Telegram 建立的公告與跑馬燈，以「系統管理員」帳號為作者。
 - 回覆中的公告與問題回報 ID 顯示完整 UUID，避免前綴重複無法定位。
 
 | 指令 | 說明 |
 |---|---|
-| `/announce <內容>` | 新增公告，回覆完整公告 ID |
-| `/clear` | 清除所有公告 |
-| `/delete <公告 ID>` | 刪除指定公告 |
+| `/announce <內容>` | 新增啟用的一般公告，內容原樣保留且最多 4000 字，回覆完整公告 ID |
+| `/clear` | 直接清除所有公告，含停用項目 |
+| `/delete <完整公告 UUID>` | 刪除指定公告 |
 | `/notice <內容>` | 更新跑馬燈（最多 240 字） |
-| `/notice-clear` | 清除跑馬燈 |
+| `/notice_clear` | 清除跑馬燈 |
 | `/bugs` | 最新 10 筆未完成（`OPEN` 或 `IN_PROGRESS`）的回報 |
 | `/bugs all` | 最新 10 筆所有狀態的回報 |
 | `/bugs done` | 最新 10 筆已完成的回報 |
 | `/bug <ID 或前綴>` | 回報詳情；前綴至少 4 碼且必須唯一 |
-| `/bug-status <ID> <open\|in_progress\|completed>` | 將小寫指令參數轉成對應的大寫回報狀態 |
-| `/bug-reply <ID> <內容>` | 寫入開發者回覆，可多行 |
+| `/bug_status <完整 UUID> <open\|in_progress\|completed>` | 將小寫指令參數轉成對應的大寫回報狀態 |
+| `/bug_reply <完整 UUID> <內容>` | 寫入開發者回覆，可多行，非空白且最多 2000 字，不改狀態。僅網站管理 API 能清除回覆 |
 | `/help` | 指令說明 |
 
-- Telegram 管理員白名單群組中的問題回報回覆會**完整顯示聯絡方式**（已確認 Q26，C47）；公開列表仍遮蔽聯絡方式。
+- `/bugs` 各種篩選都依建立時間、UUID 由新到舊回傳。每筆顯示完整 UUID、標題、狀態、建立時間和**完整聯絡方式**。`/bug` 增列完整描述、開發者回覆及更新時間。都不顯示回報者帳號。只在本人私訊查詢時回覆，新增回報不主動傳送。公開列表仍隱藏聯絡方式（Q26、C47、C134、C137）。
 
 ### 6. 錯誤情境
 
@@ -249,7 +261,7 @@ moderation 對其他模組的公開介面如下。
 | 在線人數 | 目前即時連線的**連線數**，含匿名與登入；同一人開多個分頁各算一次，不是去重後的玩家數 |
 | 每日請求數 | 當日業務 API 請求總數；不含健康檢查、監控、即時連線本身與 CORS 預檢 |
 | 每日峰值 | 當日最高同時在線人數，以及發生的時間 |
-| 總使用者數 | 帳號總數 |
+| 總使用者數 | 玩家帳號總數，排除 Telegram 系統作者（C139） |
 
 - 斷線未正常結束的連線，約 2 分鐘沒有心跳後不再計入。
 

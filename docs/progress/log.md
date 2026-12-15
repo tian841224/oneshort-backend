@@ -1070,3 +1070,23 @@
 - **查詢計畫**　PostgreSQL 16 每類三萬筆合成資料，使用產生碼的 SQL 執行 `EXPLAIN (ANALYZE, BUFFERS)`。共用計畫測試後段游標取 21 筆，隊伍及公會各以 `Index Scan` 走 `parties_admin_list_idx`、`guilds_admin_list_idx`，游標值是 `Index Cond`。封禁歷史以 `Bitmap Index Scan` 走 `bans_created_idx`，單一 Discord 身分查詢的自訂計畫以 `Index Scan` 走 `bans_provider_subject_idx`。
 - **未完成／已知限制**　管理操作的前端接入在 7.4 處理。封禁不會清除既有參與紀錄，解禁也不會恢復舊登入。
 - **下一步**　6.3 合併後拉取 `develop`，進入 6.4 Telegram 機器人。
+
+## 2026-12-16 — 6.4 Telegram 機器人
+
+- **分支**　`feat/6.4-telegram-bot`，基底 `develop`。
+- **完成**　新增 `POST /api/v3/webhooks/telegram`、獨立系統作者、更新編號及每日清理。支援公告、跑馬燈、回報列表、單筆詳情、更新狀態與開發者回覆。保留三個連字號別名。長訊息回覆至同一個人及話題。
+- **決定**　design/08 C134–C139 以唯一管理員本人私訊取代群組。群組或他人一律不回覆。網站管理員權限不變。只有單筆回報查詢可使用至少四碼的唯一 UUID 前綴。編號保留七天，已提交的操作不因傳送失敗而重做。
+- **架構**　ADR-DRAFT-30 記錄 Origin 的路由例外、驗證、固定系統作者與去重順序。先鎖帳號重驗權限，更新登記、內容異動及公開事件共用同一筆交易。降版若會遺失作者或移除已變更的帳號則中止。
+- **前端契約**　新增伺服器專用 webhook。網站 API 和事件格式不變，6.2、6.3 路由依 C127 繼續只在整合測試掛載。
+- **驗證**　獨立 PostgreSQL、Redis 與本機 HTTP 伺服器覆蓋升降版、權限、私訊來源、重送、回滾、分段及傳送失敗。指令與交易案例以 `-race` 隨機順序重跑五輪。隔離副本改錯收件人判斷、重送條件及保留天數，三組案例都能偵測差異。
+- **複審修正**　補驗提交階段回滾與重試、回報同秒建立時的排序及狀態、已完成回報的回覆、清理時逐交易計數及略過鎖定列、背景回覆與 HTTP 逾時。更新去重明確指定具名主鍵。兩種開關狀態均以獨立測試資料庫啟動實際 API，確認網站回報及管理入口維持關閉。
+- **查詢計畫**　PostgreSQL 16 各三萬筆合成資料。未完成回報依狀態用 `bug_reports_status_created_idx` 各取十筆，前綴查詢使用主鍵範圍。清理工作先以 `telegram_updates_received_idx` 選五百筆，再以 `telegram_updates_pk` 刪除。以 sqlc 產生的 SQL 驗證共用計畫。
+- **未完成／已知限制**　測試使用替身，未登記正式 webhook，未傳送真實訊息。啟用時須另外設定機器人、密鑰與本人 ID，見 framework/09。
+- **下一步**　6.4 合併後拉取 `develop`，進入 6.5 統計並排除 Telegram 系統作者。
+
+## 2026-12-16 — 6.4 Telegram 機器人的 CI 複查
+
+- **分支／PR**　`feat/6.4-telegram-bot`／[#116](https://github.com/tian841224/oneshort-backend/pull/116)。
+- **完成**　以 gitleaks v8.30.1 重現 `internal/platform/httpx/webhook_test.go` 的 `generic-api-key` 誤判。該 UUID 供本機測試重複傳入 `Idempotency-Key`，不具登入或授權用途。依 framework/12，只有該規則、該路徑與該行固定測試內容同時符合才排除。
+- **驗證**　原測試套用設定後通過。隔離副本分別替換 UUID、路徑及語句，三者各自仍能觸發檢查。未改動執行程式、前端契約或 CI 工作流程。
+- **下一步**　確認 GitHub 重新檢查整個 PR 的提交範圍，合併後繼續 6.5。

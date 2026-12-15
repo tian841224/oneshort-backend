@@ -1135,8 +1135,6 @@ func TestSeedCLI_AllowsLocalAndDemoAndRejectsProduction(t *testing.T) {
 		var out, errBuf bytes.Buffer
 		require.Equal(t, 1, app.Main([]string{"seed"}, &out, &errBuf))
 
-		var count int
-		require.NoError(t, pool.QueryRow(context.Background(), `SELECT count(*) FROM identity.accounts`).Scan(&count))
-		require.Zero(t, count)
+		requireSeedAccounts(t, pool, 0)
 	})
 }

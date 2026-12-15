@@ -214,6 +214,28 @@ func (m *Module) GetCurrentPrincipal(ctx context.Context, q db.Querier, p princi
 	return fresh, nil
 }
 
+// LockSystemAdmin 僅供系統指令在呼叫端交易中驗證固定的作者帳號。呼叫端須傳入程式指定的 ID。
+func (m *Module) LockSystemAdmin(ctx context.Context, tx db.Tx, id uuid.UUID) error {
+	q := sqlcgen.New(tx)
+	// FOR UPDATE 也會擋住新的外鍵參照。等鎖後另查登入與角色，才能看見等候期間已提交的資料。
+	accounts, err := lockAccountsMap(ctx, q, id)
+	if err != nil {
+		return err
+	}
+	account, ok := accounts[id]
+	if !ok {
+		return apperr.ErrAdminRequired
+	}
+	hasPlayerIdentity, err := q.HasPlayerIdentity(ctx, id)
+	if err != nil {
+		return fmt.Errorf("identity: 查詢系統帳號的登入與角色資料失敗: %w", err)
+	}
+	return canUseSystemAdmin(systemAdminFacts{
+		kind: principal.Kind(account.Kind), isAdmin: account.IsAdmin, merged: account.MergedInto != nil,
+		hasPIN: account.PinHash != nil, hasPlayerIdentity: hasPlayerIdentity,
+	})
+}
+
 // LockSession 在呼叫端交易中鎖定帳號、重驗 session，回傳最新帳號身分及目前角色；允許沒有目前角色。
 func (m *Module) LockSession(ctx context.Context, tx db.Tx, p principal.Principal) (principal.Principal, error) {
 	return m.LockSessionWithAccounts(ctx, tx, p, nil)

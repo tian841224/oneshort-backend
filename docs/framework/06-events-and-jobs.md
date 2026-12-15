@@ -185,7 +185,7 @@ type Job struct {
 | `platform.outbox-dispatch` | 持續（`Continuous: true`，LISTEN + 1 秒輪詢） | platform |
 | `platform.outbox-retention` | 每日 04:15（遊戲時區），24 小時內可補跑 | platform |
 | `platform.idempotency-retention` | 每 1 小時 | platform |
-| `moderation.telegram-update-retention` | 每日 | moderation |
+| `moderation.telegram-update-retention` | 每日 04:30（台北時間），24 小時內可補跑。每批最多 500 筆，刪除收件已超過七天的更新編號。停用機器人仍執行 | moderation |
 
 **每週公會配對（C113）**
 
