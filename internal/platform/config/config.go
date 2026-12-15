@@ -68,10 +68,14 @@ type Config struct {
 	RedisURL  string `env:"REDIS_URL,required"`
 	PINPepper string `env:"PIN_PEPPER,required"`
 	// PartyPasswordKeys 是隊伍密碼的 AES-GCM 金鑰環，格式 `<keyId>:<base64>` 以逗號分隔，第一把用於加密。
-	PartyPasswordKeys   string `env:"PARTY_PASSWORD_KEYS,required"`
-	DiscordClientID     string `env:"DISCORD_CLIENT_ID,required"`
-	DiscordClientSecret string `env:"DISCORD_CLIENT_SECRET,required"`
-	MetricsBearerToken  string `env:"METRICS_BEARER_TOKEN"`
+	PartyPasswordKeys     string `env:"PARTY_PASSWORD_KEYS,required"`
+	DiscordClientID       string `env:"DISCORD_CLIENT_ID,required"`
+	DiscordClientSecret   string `env:"DISCORD_CLIENT_SECRET,required"`
+	MetricsBearerToken    string `env:"METRICS_BEARER_TOKEN"`
+	TelegramBotToken      string `env:"TELEGRAM_BOT_TOKEN"`
+	TelegramBotUsername   string `env:"TELEGRAM_BOT_USERNAME"`
+	TelegramWebhookSecret string `env:"TELEGRAM_WEBHOOK_SECRET"`
+	TelegramAdminUserID   string `env:"TELEGRAM_ADMIN_USER_ID"`
 }
 
 // LoadDB 讀取並驗證只操作資料庫的子指令需要的設定。
@@ -192,6 +196,9 @@ func (c Config) Validate() error {
 	if !c.AppEnv.IsLocal() && c.MetricsBearerToken == "" {
 		errs = append(errs, errors.New("非 local 環境必須設定 METRICS_BEARER_TOKEN"))
 	}
+	if _, err := c.TelegramAdminID(); err != nil {
+		errs = append(errs, err)
+	}
 	if len(errs) > 0 {
 		return fmt.Errorf("config: %w", errors.Join(errs...))
 	}
@@ -266,6 +273,7 @@ func (c Config) LogValue() slog.Value {
 		slog.Bool("discord_client_secret_set", c.DiscordClientSecret != ""),
 		slog.String("discord_redirect_url", c.Environment.Discord.RedirectURL),
 		slog.Bool("metrics_token_set", c.MetricsBearerToken != ""),
+		slog.Bool("telegram_enabled", c.TelegramBotToken != ""),
 		slog.Int("db_max_conns", int(c.Environment.DB.MaxConns)),
 		slog.String("http_allowed_origins", strings.Join(c.Environment.HTTP.AllowedOrigins, ",")),
 		slog.Int("http_trusted_proxy_hops", c.Environment.HTTP.TrustedProxyHops),

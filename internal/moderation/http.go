@@ -14,9 +14,10 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
 
-// Routes 回傳公開與管理端的公告、跑馬燈路由。
+// Routes 回傳公告、跑馬燈及 Telegram webhook 路由。
 func (m *Module) Routes() []httpx.Route {
 	return []httpx.Route{
+		{Method: http.MethodPost, Path: "/webhooks/telegram", Access: httpx.AccessPublic, VerifyWebhook: m.verifyTelegram, Handler: m.handleTelegram},
 		{Method: http.MethodGet, Path: "/announcements", Access: httpx.AccessPublic, Handler: m.handleListAnnouncements},
 		{Method: http.MethodGet, Path: "/announcements/latest", Access: httpx.AccessPublic, Handler: m.handleGetLatestAnnouncement},
 		{Method: http.MethodGet, Path: "/notice", Access: httpx.AccessPublic, Handler: m.handleGetNotice},

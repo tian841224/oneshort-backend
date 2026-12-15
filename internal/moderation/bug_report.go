@@ -57,33 +57,37 @@ func (m *Module) submitBugReport(ctx context.Context, p principal.Principal, in 
 func (m *Module) updateBugReport(ctx context.Context, p principal.Principal, id uuid.UUID, edit bugReportEdit) (bugReport, error) {
 	var out bugReport
 	err := m.writeAdmin(ctx, p, func(ctx context.Context, tx db.Tx, _ uuid.UUID) error {
-		q := sqlcgen.New(tx)
-		row, err := q.GetBugReportForUpdate(ctx, id)
-		if db.IsNoRows(err) {
-			return ErrBugReportNotFound
-		}
-		if err != nil {
-			return fmt.Errorf("moderation: 鎖定問題回報失敗: %w", err)
-		}
-		next, changed, err := edit.apply(adminBugReportOf(row).bugReport)
-		if err != nil {
-			return err
-		}
-		if !changed {
-			out = next
-			return nil
-		}
-		updated, err := q.UpdateBugReport(ctx, sqlcgen.UpdateBugReportParams{
-			ID: id, Status: string(next.Status), DeveloperReply: next.DeveloperReply, ChangedAt: m.clock.Now().UTC(),
-		})
-		if err != nil {
-			return fmt.Errorf("moderation: 更新問題回報失敗: %w", err)
-		}
-		out = adminBugReportOf(updated).bugReport
-		return nil
+		var err error
+		out, err = m.updateBugReportTx(ctx, tx, id, edit)
+		return err
 	})
 	if err != nil {
 		return bugReport{}, err
 	}
 	return out, nil
+}
+
+func (m *Module) updateBugReportTx(ctx context.Context, tx db.Tx, id uuid.UUID, edit bugReportEdit) (bugReport, error) {
+	q := sqlcgen.New(tx)
+	row, err := q.GetBugReportForUpdate(ctx, id)
+	if db.IsNoRows(err) {
+		return bugReport{}, ErrBugReportNotFound
+	}
+	if err != nil {
+		return bugReport{}, fmt.Errorf("moderation: 鎖定問題回報失敗: %w", err)
+	}
+	next, changed, err := edit.apply(adminBugReportOf(row).bugReport)
+	if err != nil {
+		return bugReport{}, err
+	}
+	if !changed {
+		return next, nil
+	}
+	updated, err := q.UpdateBugReport(ctx, sqlcgen.UpdateBugReportParams{
+		ID: id, Status: string(next.Status), DeveloperReply: next.DeveloperReply, ChangedAt: m.clock.Now().UTC(),
+	})
+	if err != nil {
+		return bugReport{}, fmt.Errorf("moderation: 更新問題回報失敗: %w", err)
+	}
+	return adminBugReportOf(updated).bugReport, nil
 }

@@ -142,8 +142,9 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 HTTP request
  → platform/httpx 全域中介層：request ID（記錄路由樣板）、log、recover、安全標頭（framework/07 §5.1）、body 上限、CORS + Origin 檢查
  → Gin 路由比對（沒有路由 404、方法不符 405，都是 problem+json，不解析 session）
- → httpx.Mount 依 httpx.Route.Access 和 RateLimit 選擇順序
-   • 公開且依 IP 限流的路由先依 IP 限流，再解析 session、檢查存取等級
+ → httpx.Mount 依 httpx.Route.Access、VerifyWebhook 和 RateLimit 選擇順序
+   • 僅 Telegram 公開 POST 可省略 Origin。驗證 webhook 密鑰後依 IP 限流，忽略 cookie 和 Idempotency-Key，以 update_id 去重
+   • 一般公開且依 IP 限流的路由先依 IP 限流，再解析 session、檢查存取等級
    • 其餘路由先解析 session、檢查存取等級，再限流（有身分用帳號，匿名用 IP）
  → 有 session 的寫入若帶 Idempotency-Key，先處理冪等鍵。公開且依 IP 限流的路由須明確啟用 IdempotentWithSession 才處理
  → 重放已完成的請求前，先執行路由宣告的重放授權

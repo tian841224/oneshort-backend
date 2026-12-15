@@ -1,5 +1,5 @@
 // 用途：把 HTTP 請求的內容（JSON body、query 參數、路徑參數）解析進 Go struct 並驗證。
-// 驗證失敗時統一轉成 REQUEST_VALIDATION_FAILED 錯誤，並列出哪個欄位有問題。
+// 驗證失敗時統一轉成 REQUEST_VALIDATION_FAILED 錯誤，僅在可安全辨識時提供欄位資訊。
 
 package httpx
 
@@ -67,10 +67,24 @@ func BindJSON(c *gin.Context, dst any) error {
 
 // BindStrictJSON 驗證完整的單一 JSON 值，精確比對欄位名，拒絕重複鍵和無效 Unicode。
 func BindStrictJSON(c *gin.Context, dst any) error {
+	return bindSingleJSON(c, dst, true)
+}
+
+// BindWebhookJSON 允許外部服務新增未知欄位，仍拒絕重複鍵、無效 Unicode 和多份 JSON。
+// 驗證失敗時省略外部欄位與原始解碼錯誤，避免回顯或記錄未受信任的內容。
+func BindWebhookJSON(c *gin.Context, dst any) error {
+	err := bindSingleJSON(c, dst, false)
+	if errors.Is(err, apperr.ErrValidation) {
+		return apperr.ErrValidation
+	}
+	return err
+}
+
+func bindSingleJSON(c *gin.Context, dst any, rejectUnknown bool) error {
 	if err := requireJSON(c); err != nil {
 		return err
 	}
-	if err := jsonv2.UnmarshalRead(c.Request.Body, dst, jsonv2.RejectUnknownMembers(true)); err != nil {
+	if err := jsonv2.UnmarshalRead(c.Request.Body, dst, jsonv2.RejectUnknownMembers(rejectUnknown)); err != nil {
 		field := "body"
 		var sem *jsonv2.SemanticError
 		// 未知鍵來自任意輸入，只對已知欄位的值錯誤回傳欄位名。

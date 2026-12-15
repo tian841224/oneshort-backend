@@ -218,6 +218,22 @@ func (q *Queries) GetChatAccountForNoKeyUpdate(ctx context.Context, id uuid.UUID
 	return i, err
 }
 
+const hasPlayerIdentity = `-- name: HasPlayerIdentity :one
+SELECT (
+    EXISTS (SELECT 1 FROM identity.auth_identities WHERE account_id = $1::uuid)
+    OR EXISTS (SELECT 1 FROM identity.characters WHERE account_id = $1::uuid)
+    OR EXISTS (SELECT 1 FROM identity.sessions WHERE account_id = $1::uuid)
+)::boolean
+`
+
+// 系統帳號不應有任何玩家資料，包括已停用的角色與已撤銷的 session。
+func (q *Queries) HasPlayerIdentity(ctx context.Context, accountID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, hasPlayerIdentity, accountID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const revokeSession = `-- name: RevokeSession :execrows
 UPDATE identity.sessions
 SET revoked_at = $1

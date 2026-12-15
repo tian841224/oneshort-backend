@@ -56,6 +56,11 @@ func newContainerWithDiscord(t *testing.T, dc identity.DiscordClient) *app.Conta
 
 func newContainerWithClients(t *testing.T, dc identity.DiscordClient, rdb *redis.Client) *app.Container {
 	t.Helper()
+	return buildTestContainer(t, testPlatform(t, dc, rdb))
+}
+
+func testPlatform(t *testing.T, dc identity.DiscordClient, rdb *redis.Client) app.Platform {
+	t.Helper()
 	cfg := config.Config{
 		DBConfig: config.DBConfig{
 			AppEnv: config.EnvDemo,
@@ -73,8 +78,7 @@ func newContainerWithClients(t *testing.T, dc identity.DiscordClient, rdb *redis
 		DiscordClientSecret: "test-discord-client-secret",
 		MetricsBearerToken:  metricsToken,
 	}
-	require.NoError(t, cfg.Validate())
-	c, err := app.Build(context.Background(), app.Platform{
+	return app.Platform{
 		Config:  cfg,
 		Logger:  slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Clock:   testkit.NewClock(),
@@ -82,7 +86,13 @@ func newContainerWithClients(t *testing.T, dc identity.DiscordClient, rdb *redis
 		Redis:   rdb,
 		Metrics: observability.NewMetrics(string(cfg.AppEnv)),
 		Discord: dc,
-	})
+	}
+}
+
+func buildTestContainer(t *testing.T, p app.Platform) *app.Container {
+	t.Helper()
+	require.NoError(t, p.Config.Validate())
+	c, err := app.Build(context.Background(), p)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = c.Close() })
 	return c
@@ -224,6 +234,11 @@ func TestUnsafeMethodsRequireOrigin(t *testing.T) {
 			t.Run(rt.Method+" "+rt.Path+" "+name, func(t *testing.T) {
 				r := do(t, srv, rt.Method, path, header)
 
+				if rt.Method == http.MethodPost && rt.Path == "/webhooks/telegram" && header == nil {
+					require.Equal(t, http.StatusNotFound, r.status)
+					require.Equal(t, "MODERATION_TELEGRAM_DISABLED", problem(t, r).Code)
+					return
+				}
 				require.Equal(t, http.StatusForbidden, r.status)
 				require.Equal(t, apperr.CodeAccessOriginRejected, problem(t, r).Code)
 			})
@@ -277,6 +292,7 @@ func TestContainer_JobsRegisterAndExecuteInScheduler(t *testing.T) {
 		"party.password-grant-retention",
 		"party.lifecycle-sweep",
 		"guild.weekly-match",
+		"moderation.telegram-update-retention",
 		"stats.online-broadcast",
 	}, names)
 

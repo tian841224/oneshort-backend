@@ -19,23 +19,27 @@ func (m *Module) createAnnouncement(ctx context.Context, p principal.Principal, 
 	if err != nil {
 		return adminAnnouncement{}, err
 	}
-	id, err := uuid.NewV7()
-	if err != nil {
-		return adminAnnouncement{}, err
-	}
 	var out adminAnnouncement
-	err = m.writeContent(ctx, p, (*sqlcgen.Queries).LockAnnouncements, func(ctx context.Context, tx db.Tx, adminID uuid.UUID) error {
-		item, err := m.insertAnnouncement(ctx, tx, id, adminID, values)
-		if err != nil {
-			return err
-		}
-		out = item
-		return nil
+	err = m.writeAdmin(ctx, p, func(ctx context.Context, tx db.Tx, adminID uuid.UUID) error {
+		var err error
+		out, err = m.createAnnouncementTx(ctx, tx, adminID, values)
+		return err
 	})
 	if err != nil {
 		return adminAnnouncement{}, err
 	}
 	return out, nil
+}
+
+func (m *Module) createAnnouncementTx(ctx context.Context, tx db.Tx, adminID uuid.UUID, values announcementValues) (adminAnnouncement, error) {
+	id, err := uuid.NewV7()
+	if err != nil {
+		return adminAnnouncement{}, err
+	}
+	if err := sqlcgen.New(tx).LockAnnouncements(ctx); err != nil {
+		return adminAnnouncement{}, err
+	}
+	return m.insertAnnouncement(ctx, tx, id, adminID, values)
 }
 
 func (m *Module) insertAnnouncement(ctx context.Context, tx db.Tx, id, adminID uuid.UUID, values announcementValues) (adminAnnouncement, error) {
@@ -136,30 +140,46 @@ func (m *Module) applyAnnouncement(ctx context.Context, tx db.Tx, current sqlcge
 }
 
 func (m *Module) deleteAnnouncement(ctx context.Context, p principal.Principal, id uuid.UUID) error {
-	return m.writeContent(ctx, p, (*sqlcgen.Queries).LockAnnouncements, func(ctx context.Context, tx db.Tx, _ uuid.UUID) error {
-		active, err := sqlcgen.New(tx).DeleteAnnouncement(ctx, id)
-		if db.IsNoRows(err) {
-			return ErrAnnouncementNotFound
-		}
-		if err != nil {
-			return fmt.Errorf("moderation: 刪除公告失敗: %w", err)
-		}
-		if !active {
-			return nil
-		}
-		return broadcastAnnouncements(ctx, tx, m.outbox)
+	return m.writeAdmin(ctx, p, func(ctx context.Context, tx db.Tx, _ uuid.UUID) error {
+		return m.deleteAnnouncementTx(ctx, tx, id)
 	})
 }
 
+func (m *Module) deleteAnnouncementTx(ctx context.Context, tx db.Tx, id uuid.UUID) error {
+	q := sqlcgen.New(tx)
+	if err := q.LockAnnouncements(ctx); err != nil {
+		return err
+	}
+	active, err := q.DeleteAnnouncement(ctx, id)
+	if db.IsNoRows(err) {
+		return ErrAnnouncementNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("moderation: 刪除公告失敗: %w", err)
+	}
+	if !active {
+		return nil
+	}
+	return broadcastAnnouncements(ctx, tx, m.outbox)
+}
+
 func (m *Module) clearAnnouncements(ctx context.Context, p principal.Principal) error {
-	return m.writeContent(ctx, p, (*sqlcgen.Queries).LockAnnouncements, func(ctx context.Context, tx db.Tx, _ uuid.UUID) error {
-		visible, err := sqlcgen.New(tx).DeleteAllAnnouncements(ctx)
-		if err != nil {
-			return fmt.Errorf("moderation: 清空公告失敗: %w", err)
-		}
-		if !visible {
-			return nil
-		}
-		return broadcastAnnouncements(ctx, tx, m.outbox)
+	return m.writeAdmin(ctx, p, func(ctx context.Context, tx db.Tx, _ uuid.UUID) error {
+		return m.clearAnnouncementsTx(ctx, tx)
 	})
+}
+
+func (m *Module) clearAnnouncementsTx(ctx context.Context, tx db.Tx) error {
+	q := sqlcgen.New(tx)
+	if err := q.LockAnnouncements(ctx); err != nil {
+		return err
+	}
+	visible, err := q.DeleteAllAnnouncements(ctx)
+	if err != nil {
+		return fmt.Errorf("moderation: 清空公告失敗: %w", err)
+	}
+	if !visible {
+		return nil
+	}
+	return broadcastAnnouncements(ctx, tx, m.outbox)
 }

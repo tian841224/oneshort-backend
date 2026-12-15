@@ -5,6 +5,7 @@ package httpx
 
 import (
 	"fmt"
+	"net/http"
 
 	"github.com/gin-gonic/gin"
 
@@ -42,6 +43,9 @@ type Route struct {
 	IdempotentWithSession bool
 	// AuthorizeReplay 在重放已完成的相同請求前檢查當前權限。只回傳錯誤，不執行寫入或輸出回應。
 	AuthorizeReplay HandlerFunc
+	// VerifyWebhook 驗證伺服器送來的公開 POST，只回傳錯誤，不執行業務操作或寫入回應。
+	// 宣告後可省略 Origin，不解析 session 或冪等鍵。驗證通過後才依 IP 限流。
+	VerifyWebhook HandlerFunc
 }
 
 // MountOptions 是 Mount 需要的共用元件。Resolver 與 Limiter 必填。
@@ -69,7 +73,30 @@ func NewEngine(ew ErrorWriter) *gin.Engine {
 	return e
 }
 
-// Mount 把路由註冊到 group。比對到路由後，依 IP 限流的公開路由先限流再解析 session，
+type routeKey struct {
+	method string
+	path   string
+}
+
+// MountWithCORS 在掛載任何路由前設定全域 CORS。只允許已掛載且有驗證的 webhook 省略 Origin。
+func MountWithCORS(engine *gin.Engine, prefix string, opts MountOptions, routes []Route, allowed []string) error {
+	webhooks := make(map[routeKey]bool)
+	engine.Use(cors(allowed, opts.Errors, webhooks))
+	group := engine.Group(prefix)
+	if err := Mount(group, opts, routes); err != nil {
+		return err
+	}
+	for _, rt := range routes {
+		if rt.VerifyWebhook != nil {
+			// 由 Gin 套用註冊路由時的前綴與尾斜線規則，對應請求的 FullPath。
+			webhooks[routeKey{rt.Method, group.Group(rt.Path).BasePath()}] = true
+		}
+	}
+	return nil
+}
+
+// Mount 把路由註冊到 group。Webhook 使用自己的驗證，不採用 session。
+// 一般路由中，依 IP 限流的公開路由先限流再解析 session，
 // 其餘路由在解析 session 並檢查權限後才限流。重放與執行 handler 都須先通過限流與權限檢查。
 // 缺少解析器或限流器、權限等級或限流類別不合法時回傳錯誤（啟動失敗）。
 func Mount(group gin.IRoutes, opts MountOptions, routes []Route) error {
@@ -96,9 +123,19 @@ func Mount(group gin.IRoutes, opts MountOptions, routes []Route) error {
 		if !class.Valid() {
 			return fmt.Errorf("httpx: %s %s: 未知的限流類別 %q", rt.Method, rt.Path, class)
 		}
+		limitMW := rateLimit(class, opts)
+		if rt.VerifyWebhook != nil {
+			if rt.Method != http.MethodPost || rt.Access != AccessPublic || class != ratelimit.Write {
+				return fmt.Errorf("httpx: %s %s: webhook 只允許使用一般寫入限流的公開 POST", rt.Method, rt.Path)
+			}
+			if rt.IdempotentWithSession || rt.AuthorizeReplay != nil {
+				return fmt.Errorf("httpx: %s %s: webhook 不支援 session 冪等鍵或重放授權", rt.Method, rt.Path)
+			}
+			group.Handle(rt.Method, rt.Path, handle(rt.VerifyWebhook, ew), limitMW, handle(rt.Handler, ew))
+			continue
+		}
 		sessMW := session(opts.Resolver, parser, ew, opts.TrustedProxyHops)
 		accessMW := requireAccess(rt.Access, ew)
-		limitMW := rateLimit(class, opts)
 		publicByIP := rt.Access == AccessPublic && class.ByIP()
 		var chain []gin.HandlerFunc
 		if publicByIP {

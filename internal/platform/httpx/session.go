@@ -1,5 +1,5 @@
 // 用途：從 session cookie 解析登入者（Principal），在有活動時延展 session 並重設 cookie 期限
-// （由 Mount 放進每個路由的處理鏈）；以及寫入、清除 session cookie 的共用函式，cookie 屬性只在這裡定義。
+// （webhook 不解析 session），並集中定義寫入、清除 session cookie 的共用函式與 cookie 屬性。
 
 package httpx
 

@@ -105,7 +105,7 @@ rules:
 | **存取矩陣** `TestAccessMatrix` | 讀 `Container.APIRoutes()`，對每個路由依 `Access` 用 `Anon`、`GuestA`、`MemberA`、`Admin` 各打一次（路徑參數用 fixture 建好的資源 ID、body 用最小合法值），斷言：`public` 不檢查；`session` 時 `Anon` 得 401；`member` 時 `GuestA` 得 403 `ACCESS_MEMBER_REQUIRED`；`admin` 時非管理員得 403 `ACCESS_ADMIN_REQUIRED` | 自動涵蓋，不用寫程式 |
 | **文件完整性** `TestEveryOperationDeclaresAccess` | 每個 operation 都有 `x-access`（程式碼端的 `Access` 由 `httpx.Mount` 強制必填）；登入類 operation（`/auth/*`、`/guest-sessions`、`/bug-reports`）都有宣告限流類別（`httpx.Route.RateLimit`） | 漏標即失敗 |
 | **IDOR 登記檢查** `TestEveryResourceOperationHasIDORCase` | 每個帶路徑參數、`x-access` 不是 `public` 的 operation，都必須在 `abuse.IDORCases` 登記一個情境（誰建立資源、誰來存取、預期 404 或 403） | 沒登記即失敗，強迫寫 IDOR 測試 |
-| **Origin 檢查** `TestUnsafeMethodsRequireOrigin`（已實作：`internal/app/app_integration_test.go`） | 對每個 POST／PUT／PATCH／DELETE operation：不帶 `Origin`、帶非白名單 `Origin`，斷言 403 `ACCESS_ORIGIN_REJECTED`，且資料庫沒有新資料 | 自動涵蓋 |
+| **Origin 檢查** `TestUnsafeMethodsRequireOrigin`（已實作：`internal/app/app_integration_test.go`） | 對一般路由的每個 POST／PUT／PATCH／DELETE operation：不帶 `Origin`、帶非白名單 `Origin`，斷言 403 `ACCESS_ORIGIN_REJECTED`，且資料庫沒有新資料。Telegram POST 無 Origin 時由獨立驗證接手，停用時回 404。顯式不允許的來源仍回 403 | 自動涵蓋 |
 
 ### 3.3 情境清單（第一版必備）
 
@@ -134,7 +134,7 @@ rules:
 - 已處理的申請再審核一次、已解散的隊伍再操作 → 409，狀態不變。
 - 帶過期 `revision` 的更新 → 衝突，不覆蓋。
 - Discord OAuth callback：重用 `state`、缺少 PKCE verifier cookie、`state` 與 cookie 不符 → 拒絕；合併確認 token 只能用一次、過期即失效。
-- Telegram webhook：缺少或錯誤的 secret header → 拒絕。
+- Telegram webhook 驗證缺少、重複及錯誤的 secret header，確認任一項均回 401。非本人私訊、群組、編輯、代發及轉傳不執行、不回覆。覆蓋同一更新並行重送、交易回滾後重試、撤權期間更新、回覆失敗與保留期限。
 
 **限流繞過**
 - 來自非信任來源的請求偽造 `X-Forwarded-For` → 限流 key 仍是真實連線 IP。

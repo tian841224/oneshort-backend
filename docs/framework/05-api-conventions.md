@@ -153,8 +153,9 @@ type Error struct {
 
 ## 6. 身分、cookie、CORS
 
-- 身分只來自 `oneshort_session` cookie。不支援 `Authorization: Bearer`（只有 `/metrics` 用 bearer token）。
-- 所有非 GET／HEAD／OPTIONS 請求必須帶白名單內的 `Origin`，否則 403 `ACCESS_ORIGIN_REJECTED`——這是 CSRF 的主要防線（cookie 可能是 `SameSite=None`）。
+- 網站身分只來自 `oneshort_session` cookie。不支援 `Authorization: Bearer`（只有 `/metrics` 用 bearer token）。
+- 一般路由的非 GET／HEAD／OPTIONS 請求必須帶白名單內的 `Origin`，否則回 403 `ACCESS_ORIGIN_REJECTED`。
+- `POST /webhooks/telegram` 是唯一可省略 `Origin` 的寫入路由。有帶時仍限單一白名單來源。`Route.VerifyWebhook` 使用密鑰驗證，略過網站 cookie、session 解析和 `Idempotency-Key`。對應的 `public` 路由只能使用一般寫入限流，驗證成功後按 IP 計算。見 [ADR-DRAFT-30](../adr/ADR-DRAFT-30-telegram-webhook.md)。
 - CORS：`Access-Control-Allow-Credentials: true`，允許的 origin 由環境設定 `HTTP.AllowedOrigins` 決定（見 [09 §1](09-operations.md#1-設定internalplatformconfig)）。
 - `X-Oneshort-Session: changed` **只在 session token 換發（登入、建立訪客、升級、合併）或清除（登出）時**加上，前端據此重建 WebSocket。滑動延展時重設 cookie 期限**不**加這個標頭（token 沒變，連線不需要重建）。
 
@@ -164,6 +165,7 @@ type Error struct {
 
 | 等級 | 不符時 |
 |---|---|
+| `public` | 不要求網站登入。一般路由仍解析 session，Telegram webhook 另驗證密鑰 |
 | `session` | 沒有 session → 401 `ACCESS_SESSION_REQUIRED` |
 | `member` | 沒有 session → 401 `ACCESS_SESSION_REQUIRED`；訪客 → 403 `ACCESS_MEMBER_REQUIRED` |
 | `admin` | 沒有 session → 401 `ACCESS_SESSION_REQUIRED`；非管理員 → 403 `ACCESS_ADMIN_REQUIRED` |
@@ -172,7 +174,7 @@ type Error struct {
 
 ## 8. 冪等（`Idempotency-Key`）
 
-- 有 session 的 POST／PUT／PATCH／DELETE 可帶 `Idempotency-Key`（UUID）。依 IP 限流的公開寫入預設忽略此鍵。只有 `POST /bug-reports` 明確啟用 `Route.IdempotentWithSession`，每次請求先計入 IP 限流，解析到 session 才處理冪等鍵。匿名一律忽略。見 [ADR-DRAFT-28](../adr/ADR-DRAFT-28-public-session-idempotency.md)。
+- 有 session 的 POST／PUT／PATCH／DELETE 可帶 `Idempotency-Key`（UUID）。依 IP 限流的公開寫入預設忽略此鍵。只有 `POST /bug-reports` 明確啟用 `Route.IdempotentWithSession`，每次請求先計入 IP 限流，解析到 session 才處理冪等鍵。匿名一律忽略。見 [ADR-DRAFT-28](../adr/ADR-DRAFT-28-public-session-idempotency.md)。 Telegram webhook 獨立依 `update_id` 去重。
 - 範圍：`(account_id, key)`，並記錄 method、路徑（含 query）、body 雜湊。
 - 流程：
   1. 中介層查 `platform.idempotency_keys`。雜湊不同回 409 `IDEMPOTENCY_KEY_MISMATCH`，沒有紀錄則往下執行。已完成且雜湊相同時，先執行路由宣告的 `AuthorizeReplay`（若有），通過才重放原狀態碼與 body。拒絕時回傳目前的授權錯誤，不執行寫入。
