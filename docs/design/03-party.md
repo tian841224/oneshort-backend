@@ -257,7 +257,7 @@ covers:
 | `EvictFromGuildParties(ctx, tx, guildID, accountID)` | guild | 離會／被踢：從該公會**所有未關閉**的隊伍移出該帳號所有角色（`leave_reason=GUILD_LEFT`），不論是否滿員、是否已開打（已確認 Q15）；他是隊長時由席位順序最前的其他成員接任（跳過手動佔位），沒有其他成員就關閉（`EMPTY`）；同時以 `GUILD_LEFT` 取消該帳號待審申請、清除密碼檢視授權，其他公會不受影響 |
 | `CloseGuildParties(ctx, tx, guildID)` | guild | 停用公會前用 `GUILD_DISBANDED` 關閉所有未關閉的公會隊伍，撤銷成員與公會管理者訂閱 |
 | `ForceClose(ctx, tx, partyID, adminAccountID)` | moderation | 由同一交易中已重驗的全站管理員強制關閉任何未結束隊伍，含隱藏與公會隊。公會隊先鎖定有效公會，再鎖定隊伍並重驗歸屬。已關閉或查無回 404 |
-| `CountActiveParties(ctx, q)` | moderation | 儀表板：RECRUITING＋ACTIVE 數量 |
+| `CountActiveParties(ctx, q)` | moderation | 進行中隊伍只排除 `CLOSED`。公開、公會、手動隱藏與閒置隱藏隊伍都計入（C141） |
 | `ListGuildBossAssignments(ctx, q, guildID, cycle) ([]uuid.UUID, error)` | guild | 查詢指定公會在 `[cycle.Start, cycle.End)` 已佔席的角色，按角色 ID 升序去重。配對只排除這些角色，既有隊伍不佔用本次配對的帳號同日名額（C104） |
 | `ListAccountGuildSchedule(ctx, q, accountID, guildID, from, to) ([]GuildScheduleItem, error)` | guild | 查詢指定公會現任會員在 `[from, to)` 仍佔席的啟用角色，每隊每角色一筆，依開打時間、隊伍 ID、角色 ID 升序排列 |
 | `OnGuestExpired(ctx, tx, accountID) (leftParty bool, cancelledApplications int, err error)` | identity | 呼叫端已鎖定訪客帳號。沿用同一交易結束隊伍身分，回傳是否實際離隊及這次取消的待審數（C84、C85） |

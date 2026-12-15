@@ -43,6 +43,7 @@
 | [ADR-DRAFT-28](ADR-DRAFT-28-public-session-idempotency.md) | 依 IP 限流的公開回報可為登入者處理冪等鍵 | platform/httpx、moderation |
 | [ADR-DRAFT-29](ADR-DRAFT-29-discord-ban-lock.md) | 在帳號鎖之前依 Discord 身分協調封禁與登入、綁定及合併 | identity、moderation |
 | [ADR-DRAFT-30](ADR-DRAFT-30-telegram-webhook.md) | Telegram 私訊的驗證、系統作者及更新去重 | platform/httpx、identity、moderation |
+| [ADR-DRAFT-31](ADR-DRAFT-31-daily-online-peak.md) | 即時在線峰值、活動日期與固定秒數排程 | stats、platform/scheduler、組裝根 |
 
 ## 新增 ADR 的時機
 

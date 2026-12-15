@@ -40,6 +40,7 @@ type adminRequest struct {
 
 func adminRequests() []adminRequest {
 	return []adminRequest{
+		{http.MethodGet, "/admin/stats", ""},
 		{http.MethodGet, "/admin/bans", ""},
 		{http.MethodPost, "/admin/bans", `{"discord_id":"1673319","reason":"管理端測試"}`},
 		{http.MethodDelete, "/admin/bans/" + uuid.NewString(), ""},

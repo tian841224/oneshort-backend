@@ -21,6 +21,9 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
 
+// TelegramAdminID 是 Telegram 指令的固定系統作者，不列入會員人數。
+const TelegramAdminID = "01900000-0000-7000-8000-000000000402"
+
 // Bans 提供管理端的封禁操作。Ban 一起鎖定並核對操作者與目標，其餘方法由呼叫端先核對管理資格。
 type Bans interface {
 	Ban(ctx context.Context, tx db.Tx, p principal.Principal, input BanInput) (Ban, error)

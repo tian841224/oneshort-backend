@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tian841224/oneshort-backend/internal/events"
+	"github.com/tian841224/oneshort-backend/internal/kernel/gamecalendar"
 	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
 	"github.com/tian841224/oneshort-backend/internal/stats"
 	"github.com/tian841224/oneshort-backend/internal/testkit"
@@ -55,12 +56,17 @@ func newTestStats(t *testing.T, rdb *redis.Client, leaseTTL time.Duration) (*sta
 		PresenceKey:      key,
 		PresenceLeaseTTL: leaseTTL,
 	})
-	t.Cleanup(func() {
-		if rdb != nil {
-			_ = rdb.Del(context.Background(), key).Err()
-		}
-	})
+	cleanupPresence(t, rdb, key)
 	return m, clk, pub, key
+}
+
+func cleanupPresence(t *testing.T, rdb *redis.Client, key string) {
+	t.Helper()
+	if rdb == nil {
+		return
+	}
+	date := testkit.DefaultNow.In(gamecalendar.Location).Format(time.DateOnly)
+	t.Cleanup(func() { _ = rdb.Del(context.Background(), key, key+":observed", key+":daily:"+date).Err() })
 }
 
 func TestPresence_RegisterRenewUnregisterAndCount(t *testing.T) {
@@ -242,7 +248,7 @@ func TestBroadcastOnlineCount_ErrorDoesNotOverwriteLastBroadcast(t *testing.T) {
 	clk := testkit.NewClock()
 	pub := &recordingDirectPublisher{}
 	key := "test:stats:presence:" + uuid.NewString()
-	t.Cleanup(func() { _ = rdb.Del(context.Background(), key).Err() })
+	cleanupPresence(t, rdb, key)
 
 	// 用實際可用的 Redis 先登記 1 條連線並成功廣播一次。
 	good := stats.New(stats.Deps{

@@ -55,8 +55,13 @@ func (c Cycle) FirstFutureSlot(now time.Time) int {
 
 // DayStart 回傳遊戲時區今天零時對應的 UTC 時間。
 func DayStart(now time.Time) time.Time {
+	return DayStartOffset(now, 0)
+}
+
+// DayStartOffset 依遊戲時區移動指定的曆日數，回傳該日零時對應的 UTC 時間。
+func DayStartOffset(now time.Time, days int) time.Time {
 	t := now.In(Location)
-	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, Location).UTC()
+	return time.Date(t.Year(), t.Month(), t.Day()+days, 0, 0, 0, 0, Location).UTC()
 }
 
 // CurrentCycle 供手動補配本週尚未開打的場次。

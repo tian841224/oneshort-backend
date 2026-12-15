@@ -20,6 +20,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/moderation"
 	"github.com/tian841224/oneshort-backend/internal/moderation/telegram"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
+	"github.com/tian841224/oneshort-backend/internal/platform/config"
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
 	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
@@ -44,7 +45,7 @@ func newBotServer(t *testing.T) botServer {
 
 func startBotServer(t *testing.T, sender moderation.TelegramSender) identityServer {
 	t.Helper()
-	p := testPlatform(t, discord.NewFake(frontend+"/auth/discord/callback"), testkit.NewRedis(t))
+	p := testPlatform(t, config.EnvDemo, discord.NewFake(frontend+"/auth/discord/callback"), testkit.NewRedis(t))
 	p.Config.TelegramBotUsername = "Demo_Bot"
 	p.Config.TelegramBotToken = "9876:offline_test"
 	p.Config.TelegramWebhookSecret = botSecret

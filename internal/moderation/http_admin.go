@@ -1,4 +1,4 @@
-// 用途：解析管理員對封禁、隊伍及公會清單的查詢與異動請求。
+// 用途：解析管理員對儀表板、封禁、隊伍及公會清單的查詢與異動請求。
 
 package moderation
 
@@ -17,9 +17,10 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
 
-// AdminRoutes 將管理端封禁、隊伍與公會路由分組，由組裝端明確掛載。
+// AdminRoutes 將管理端儀表板、封禁、隊伍與公會路由分組，由組裝端明確掛載。
 func (m *Module) AdminRoutes() []httpx.Route {
 	return []httpx.Route{
+		{Method: http.MethodGet, Path: "/admin/stats", Access: httpx.AccessAdmin, Handler: m.handleGetAdminStats},
 		{Method: http.MethodGet, Path: "/admin/bans", Access: httpx.AccessAdmin, Handler: m.handleListBans},
 		{Method: http.MethodPost, Path: "/admin/bans", Access: httpx.AccessAdmin, Handler: m.handleBan, AuthorizeReplay: m.handleAuthorizeReplay},
 		{Method: http.MethodDelete, Path: "/admin/bans/:banId", Access: httpx.AccessAdmin, Handler: m.handleUnban, AuthorizeReplay: m.handleAuthorizeReplay},
@@ -28,6 +29,21 @@ func (m *Module) AdminRoutes() []httpx.Route {
 		{Method: http.MethodGet, Path: "/admin/guilds", Access: httpx.AccessAdmin, Handler: m.handleListAdminGuilds},
 		{Method: http.MethodDelete, Path: "/admin/guilds/:guildId", Access: httpx.AccessAdmin, Handler: m.handleForceDisband, AuthorizeReplay: m.handleAuthorizeReplay},
 	}
+}
+
+type adminStatsResponse struct {
+	TotalUsers    int64 `json:"total_users"`
+	ActiveParties int64 `json:"active_parties"`
+}
+
+func (m *Module) handleGetAdminStats(c *gin.Context) error {
+	ctx := c.Request.Context()
+	out, err := m.getAdminStats(ctx, principal.From(ctx))
+	if err != nil {
+		return err
+	}
+	c.JSON(http.StatusOK, adminStatsResponse(out))
+	return nil
 }
 
 type banRequest struct {

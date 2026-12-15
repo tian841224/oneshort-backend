@@ -1,6 +1,6 @@
 # Roadmap — 開發順序
 
-**目前狀態（2026-12-16）**　Phase 0 除 0.9 Demo 的剩餘驗證外都已完成。Phase 1 至 Phase 3 及 Phase 5 公會與配對已完成實作。攻略（guide）已移至最後的「後續規劃」，不列入目前開發計畫。6.1 公告與跑馬燈、6.2 問題回報、6.3 封禁與全站管理及 6.4 Telegram 私訊指令已完成實作。6.4 合併至 `develop` 後進入 6.5 統計。
+**目前狀態（2026-12-16）**　Phase 0 除 0.9 Demo 的剩餘驗證外都已完成。Phase 1 至 Phase 3 及 Phase 5 公會與配對已完成實作。攻略（guide）已移至最後的「後續規劃」，不列入目前開發計畫。Phase 6 已完成管理、Telegram 與統計。6.5 合併至 `develop` 後進入 7.1 會員合併收尾。
 
 ## 使用規則
 
@@ -151,7 +151,7 @@
 - [x] 6.2 問題回報（公開提交與最新 50 筆列表、管理端全歷史分頁、單筆查詢及狀態與回覆更新，前端接入前只在整合測試掛載，C122–C127）
 - [x] 6.3 Discord 封禁管理、全站隊伍與公會列表、強制關閉與解散。封禁理由最多 500 字，保留歷史。七條路由前端接入前只在整合測試掛載（C127–C133）
 - [x] 6.4 Telegram 機器人。只接受指定管理員本人私訊，交易內去重、提交後回覆，保留七天更新編號（C134–C139）
-- [ ] 6.5 stats：`GET /stats/summary`、`stats.daily-snapshot`、`GET /admin/stats`
+- [x] 6.5 註冊會員及進行中隊伍統計。`GET /stats/summary`、`GET /admin/stats` 等前端接入後開放。`stats.daily-snapshot` 每日 00:00:30 保存前一日的在線峰值與時間，不統計每日請求數（C140–C144）
 
 ---
 
@@ -162,7 +162,7 @@
 
 - [ ] 7.1 會員對會員的帳號合併收尾（3.6a 已完成 party 的會員合併阻擋檢查。補齊其餘 `party`、`guild`、`messaging`、`moderation` 的 `MergeBlockers`／`MergeAccounts`，公會會員資格依 design/04 搬移）
 - [ ] 7.3 監控：依 [framework/11](framework/11-observability.md) 實作監控標籤 `env`（取自 `APP_ENV`）、`postgres_available`、OTLP 追蹤與 log；Grafana Cloud 總覽儀表板、Synthetic Monitoring、Telegram 告警規則
-- [ ] 7.4 前端全面切到 `/api/v3`，確認「前端並行」各項都已完成，移除未使用的 API 呼叫。依 C127 核對回報與新管理路由隨前端接入開放，送出回報前要提醒勿在標題或描述填寫個資
+- [ ] 7.4 前端全面切到 `/api/v3`，確認「前端並行」各項都已完成，移除未使用的 API 呼叫。依 C127、C141 核對回報、統計摘要與新管理路由隨前端接入開放，送出回報前要提醒勿在標題或描述填寫個資
 - [ ] 7.5 壓力測試（建隊、申請、審核、聊天的峰值 ×2）
 - [ ] 7.6 部署與回滾演練：在尚未開放的正式環境以種子資料驗證完整流程，演練後清空資料
 - [ ] 7.7 Demo 環境完整部署（0.9 已建立基本環境）：Vercel + Render 免費 Web Service + Supabase 免費專案 + Render Key Value（[framework/10 §2](framework/10-deployment-environments.md#2-demo-環境免費)）

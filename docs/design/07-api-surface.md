@@ -128,7 +128,7 @@
 
 ### moderation
 
-**尚未開放的端點**　問題回報的五條路由，以及 `/admin/bans`、`/admin/parties` 與 `/admin/guilds` 下的七條路由，目前只在整合測試掛載。一般啟動的本機、Demo 和正式環境都沒有這些路由。下列存取等級與回應是前端接入時的契約。後續新管理 API 也等前端接入時才開放（C127）。
+**尚未開放的端點**　問題回報的五條路由、 `/admin/bans`、`/admin/parties` 與 `/admin/guilds` 下的七條路由，以及 `/admin/stats` 與 `/stats/summary`，目前只在整合測試掛載。一般啟動的本機、Demo 和正式環境都沒有這些路由。下列存取等級與回應是前端接入時的契約。後續新管理 API 也等前端接入時才開放（C127、C141）。
 
 系統公告回傳 `id`、`content`、`pinned`、`created_at`。跑馬燈回傳 `id`、`content`、`created_at`。管理端另回 `active` 與 `created_by`（作者帳號已刪除時為 `null`）。公告內容是最多 4000 字的 Markdown，跑馬燈是最多 240 字的純文字。兩者均保留原文，不接受全空白、U+0000 或 `null`。寫入只接受一份 JSON 物件，欄位名區分大小寫。未宣告或重複的欄位、無效 UTF-8、不完整的 Unicode 代理對及尾端多餘資料都回 400。單筆查無回 404（`MODERATION_ANNOUNCEMENT_NOT_FOUND` 或 `MODERATION_NOTICE_NOT_FOUND`）。
 
@@ -155,7 +155,7 @@
 | GET | `/bug-reports` | public | 分頁列出最新 50 筆回報，含描述和開發者回覆 |
 | POST | `/bug-reports` | public | 必填 `title`、`description`，可傳 `contact`。回 201 和公開欄位。每個 IP 每分鐘 3 次 |
 | POST | `/webhooks/telegram` | public | Telegram 伺服器專用。未設定 token 回 404，驗證 `X-Telegram-Bot-Api-Secret-Token`，僅處理指定管理員的私訊（[C134–C139](08-confirmed-decisions.md#1-已確認決策)） |
-| GET | `/admin/stats` | admin | 儀表板統計 |
+| GET | `/admin/stats` | admin | 即時回傳 `total_users`、`active_parties`，非關閉隊伍皆計入。僅整合測試掛載 |
 | GET | `/admin/bans` | admin | 所有歷史，支援 `discord_id` 精確比對和 `status` 篩選 |
 | POST | `/admin/bans` | admin | 必填 `discord_id`，可傳 `reason`、`banned_until`。可預先封禁，成功回 201 與該筆紀錄 |
 | DELETE | `/admin/bans/{banId}` | admin | 只解除指定輪次。成功、已到期或已解除回 204。查無回 404 `IDENTITY_BAN_NOT_FOUND` |
@@ -188,7 +188,7 @@
 | Method | Path | 存取 | 說明 |
 |---|---|---|---|
 | GET | `/stats/online` | public | 目前在線連線數（`{"online_count"}`；Redis 異常時降級回 `0`） |
-| GET | `/stats/summary` | public | 公開統計摘要 |
+| GET | `/stats/summary` | public | 僅回 `total_users`，約每分鐘更新。前端接入前僅整合測試掛載 |
 | GET | `/livez`、`/readyz` | — | 存活、就緒（不在 `/api/v3` 下） |
 | GET | `/metrics` | — | Prometheus（非本機需 bearer token） |
 | GET | `/ws` | — | WebSocket 客戶端操作 `subscribe`、`unsubscribe`、`chat.send`（見 design/05 §2.3）。`chat.send` 是唯一的聊天發送方式。隊伍用 `party:{id}:chat`，以目前選取的在隊角色發言。公會用 `guild:{id}`，限現任成員以目前角色傳送 `body_html`，原文含 U+0000 回 `REQUEST_VALIDATION_FAILED` |

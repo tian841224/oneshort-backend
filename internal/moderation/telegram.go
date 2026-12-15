@@ -9,12 +9,11 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/tian841224/oneshort-backend/internal/identity"
 	"github.com/tian841224/oneshort-backend/internal/moderation/sqlcgen"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 )
-
-const telegramAdminID = "01900000-0000-7000-8000-000000000402"
 
 const telegramHelp = `/announce <內容> 新增一般公告
 /delete <公告 UUID> 刪除公告
@@ -38,7 +37,7 @@ func (m *Module) processTelegram(ctx context.Context, update telegramUpdate) err
 	if name == "" {
 		return nil
 	}
-	author := uuid.MustParse(telegramAdminID)
+	author := uuid.MustParse(identity.TelegramAdminID)
 	var reply string
 	err := m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
 		authErr := m.identity.LockSystemAdmin(ctx, tx, author)

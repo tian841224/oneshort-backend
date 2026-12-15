@@ -12,8 +12,22 @@ import (
 	"github.com/google/uuid"
 )
 
-const listAdminParties = `-- name: ListAdminParties :many
+const countActiveParties = `-- name: CountActiveParties :one
 
+SELECT count(*)
+FROM party.parties
+WHERE status <> 'CLOSED'
+`
+
+// 用途：統計全站進行中隊伍，列出包含隱藏隊伍與所有關團歷史的管理摘要。
+func (q *Queries) CountActiveParties(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countActiveParties)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const listAdminParties = `-- name: ListAdminParties :many
 SELECT p.id, p.title, p.kind, p.type, COALESCE(rt.name, mp.name, p.target_custom_name)::text AS target_name,
        p.scope, p.guild_id, p.status, p.created_at, p.closed_at, p.close_reason
 FROM party.parties AS p
@@ -48,7 +62,6 @@ type ListAdminPartiesRow struct {
 	CloseReason *string
 }
 
-// 用途：列出全站隊伍的管理摘要，包含隱藏隊伍與所有關團歷史。
 func (q *Queries) ListAdminParties(ctx context.Context, arg ListAdminPartiesParams) ([]ListAdminPartiesRow, error) {
 	rows, err := q.db.Query(ctx, listAdminParties,
 		arg.Status,

@@ -12,6 +12,19 @@ import (
 	"github.com/google/uuid"
 )
 
+const countMembers = `-- name: CountMembers :one
+SELECT count(*)
+FROM identity.accounts
+WHERE kind = 'MEMBER' AND merged_into IS NULL AND id <> $1::uuid
+`
+
+func (q *Queries) CountMembers(ctx context.Context, telegramAdminID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countMembers, telegramAdminID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const expireGuestAccount = `-- name: ExpireGuestAccount :exec
 UPDATE identity.accounts
 SET guest_expired_at = $1
@@ -106,7 +119,7 @@ type FindActiveSessionRow struct {
 	IsAdmin            bool
 }
 
-// 用途：session 的解析、滑動延展與登出。時間一律由程式以注入的 clock 傳入。
+// 用途：session 的解析、滑動延展與登出，以及帳號查詢。時間一律由程式以注入的 clock 傳入。
 // 依 token 雜湊找出仍有效的 session 與帳號資料；撤銷或過期的 session 查不到。
 func (q *Queries) FindActiveSession(ctx context.Context, arg FindActiveSessionParams) (FindActiveSessionRow, error) {
 	row := q.db.QueryRow(ctx, findActiveSession, arg.TokenHash, arg.Now)

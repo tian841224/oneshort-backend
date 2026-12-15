@@ -96,6 +96,7 @@ func interruptibleAdminRedis(t *testing.T) (*redis.Client, func(bool)) {
 func TestAdminBans_ResyncAfterRedisOutage(t *testing.T) {
 	rdb, setOnline := interruptibleAdminRedis(t)
 	c := newContainerWithClients(t, discord.NewFake(frontend+"/auth/discord/callback"), rdb)
+	t.Cleanup(func() { setOnline(true) })
 	h, err := c.HTTPHandlerWithTestRoutes(c.Moderation.AdminRoutes())
 	require.NoError(t, err)
 	s := startIdentityServer(t, c, h)

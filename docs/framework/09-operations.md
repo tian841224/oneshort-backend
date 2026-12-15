@@ -64,7 +64,7 @@ Telegram 管理機器人與監控告警分開設定。先完成 migration，確�
 | HTTP 監聽位址 | `:8080` | `internal/platform/config` |
 | 遊戲時區（所有「每日／每週」計算） | `Asia/Taipei` | `internal/kernel/gamecalendar` |
 | Session cookie `SameSite` | `Lax`（各環境前後端同站，見 [10 §5](10-deployment-environments.md#5-網域與-cookie)） | `internal/platform/httpx`（`SetSessionCookie`） |
-| Telegram 指令使用的系統管理員帳號 | migration 建立的固定 UUID `01900000-0000-7000-8000-000000000402`，保留作為獨立作者，降版條件見 [ADR-DRAFT-30](../adr/ADR-DRAFT-30-telegram-webhook.md) | `internal/moderation` |
+| Telegram 指令使用的系統管理員帳號 | migration 建立的固定 UUID `01900000-0000-7000-8000-000000000402`，保留作為獨立作者，降版條件見 [ADR-DRAFT-30](../adr/ADR-DRAFT-30-telegram-webhook.md) | `internal/identity` 的 `TelegramAdminID` |
 
 ## 2. 日誌（slog JSON）
 
@@ -99,7 +99,11 @@ Telegram 管理機器人與監控告警分開設定。先完成 migration，確�
 | 端點 | 意義 | 檢查 |
 |---|---|---|
 | `/livez` | 程序活著 | 不檢查依賴 |
-| `/readyz` | 可接流量 | PostgreSQL ping、migration 版本等於程式預期；**不檢查 Redis**（Redis 掛掉時仍可服務，只是推播暫停） |
+| `/readyz` | 可接流量 | PostgreSQL ping、migration 版本等於程式預期；**不檢查 Redis** |
+
+Redis 中斷時仍可服務。推播暫停，在線查詢降級回傳 0。若暫存遺失，尚未彙整的每日在線峰值可能偏低或缺日。已存入 PostgreSQL 的快照不受影響。
+
+保留新表回退功能時，須重新建置內嵌相同 migration 的相容版本。直接部署內嵌版本不同的舊執行檔會使 `/readyz` 回 503。
 
 worker 的健康檢查：`/livez` 加上「是否為 leader」資訊（不影響存活判定）。
 

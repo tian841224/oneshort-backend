@@ -1,4 +1,4 @@
-// 用途：在授權的交易或查詢快照內，委由各模組處理封禁、隊伍與公會管理。
+// 用途：在授權的交易或查詢快照內，委由各模組處理儀表板統計、封禁、隊伍與公會管理。
 
 package moderation
 
@@ -48,6 +48,28 @@ func (m *Module) forceDisband(ctx context.Context, p principal.Principal, id uui
 	return m.writeAdmin(ctx, p, func(ctx context.Context, tx db.Tx, adminID uuid.UUID) error {
 		return m.guild.ForceDisband(ctx, tx, id, adminID)
 	})
+}
+
+type adminStats struct {
+	TotalUsers    int64
+	ActiveParties int64
+}
+
+func (m *Module) getAdminStats(ctx context.Context, p principal.Principal) (adminStats, error) {
+	var out adminStats
+	err := m.readAdmin(ctx, p, func(ctx context.Context, tx db.Tx) error {
+		users, err := m.identity.CountMembers(ctx, tx)
+		if err != nil {
+			return err
+		}
+		parties, err := m.party.CountActiveParties(ctx, tx)
+		if err != nil {
+			return err
+		}
+		out = adminStats{TotalUsers: users, ActiveParties: parties}
+		return nil
+	})
+	return out, err
 }
 
 func (m *Module) listBans(ctx context.Context, p principal.Principal, filter identity.BanFilter, req page.Request[identity.BanCursor]) (page.Page[identity.Ban], error) {

@@ -16,6 +16,15 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
 
+// CountActiveParties 統計全站尚未關閉的隊伍，包含隱藏與公會隊。
+func (m *Module) CountActiveParties(ctx context.Context, q db.Querier) (int64, error) {
+	count, err := sqlcgen.New(q).CountActiveParties(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("party.CountActiveParties: 統計進行中隊伍數失敗: %w", err)
+	}
+	return count, nil
+}
+
 // AdminFilter 的兩個條件均可省略，未指定狀態時包含隱藏與已關閉的隊伍。
 type AdminFilter struct {
 	Status  *domain.Status

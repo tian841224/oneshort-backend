@@ -45,7 +45,7 @@ func (c *Container) httpHandler(routes []httpx.Route) (http.Handler, *httpx.Heal
 	engine := httpx.NewEngine(ew)
 	engine.Use(
 		httpx.RequestID(),
-		httpx.Observe(quietInfra(httpx.AccessLog(c.Logger)), c.Metrics.ObserveHTTP),
+		httpx.Observe(quietInfra(httpx.AccessLog(c.Logger)), c.Metrics.ObserveHTTP, c.observeBusinessActivity),
 		httpx.Recover(ew),
 		httpx.SecurityHeaders(c.Config.AppEnv.UsesHTTPS()),
 		httpx.BodyLimit(MaxBodyBytes, ew),
@@ -75,6 +75,16 @@ func (c *Container) httpHandler(routes []httpx.Route) (http.Handler, *httpx.Heal
 	engine.GET("/readyz", health.Readyz)
 	engine.GET("/metrics", gin.WrapH(c.Metrics.Handler(c.Config.MetricsBearerToken)))
 	return engine, health, nil
+}
+
+// 只看已匹配的業務路由樣板，避免未掛載的路徑、預檢與機器人請求留下活動記號。
+func (c *Container) observeBusinessActivity(r *http.Request, route string, _ int, _ time.Duration) {
+	_, path, _ := strings.Cut(route, " ")
+	relative, api := strings.CutPrefix(path, APIPrefix+"/")
+	if !api || r.Method == http.MethodOptions || strings.HasPrefix(relative, "dev/") || strings.HasPrefix(relative, "webhooks/") {
+		return
+	}
+	c.Stats.ObserveActivity(r.Context())
 }
 
 // quietInfra 讓健康檢查與 metrics 抓取不寫存取紀錄，避免 log 被洗版。

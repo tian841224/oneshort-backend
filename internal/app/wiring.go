@@ -83,6 +83,9 @@ type Platform struct {
 	Metrics  *observability.Metrics
 	Discord  identity.DiscordClient
 	Telegram moderation.TelegramSender
+
+	// PresenceKey 供共用 Redis 的測試隔離在線租約與每日統計，留空時沿用全站預設值。
+	PresenceKey string
 }
 
 // Build 建立所有模組並把它們接在一起。
@@ -213,10 +216,14 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		Outbox:   c.Outbox,
 	})
 	c.Stats = stats.New(stats.Deps{
-		Redis:     p.Redis,
-		Clock:     p.Clock,
-		Logger:    p.Logger,
-		Publisher: c.Publisher,
+		Pool:        p.Pool,
+		Tx:          c.Tx,
+		Identity:    c.Identity,
+		Redis:       p.Redis,
+		Clock:       p.Clock,
+		Logger:      p.Logger,
+		Publisher:   c.Publisher,
+		PresenceKey: p.PresenceKey,
 	})
 	ew := httpx.ErrorWriter{Logger: p.Logger}
 	hops := p.Config.Environment.HTTP.TrustedProxyHops

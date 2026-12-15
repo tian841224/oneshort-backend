@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tian841224/oneshort-backend/internal/kernel/gamecalendar"
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
 	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
@@ -45,10 +46,23 @@ func TestModule_Jobs(t *testing.T) {
 	m := New(Deps{Clock: testkit.NewClock()})
 	jobs := m.Jobs()
 
-	require.Len(t, jobs, 1)
+	require.Len(t, jobs, 2)
 	require.Equal(t, "stats.online-broadcast", jobs[0].Name)
 	require.Equal(t, 10*time.Second, jobs[0].Every)
 	require.Empty(t, jobs[0].Cron)
 	require.False(t, jobs[0].Continuous)
 	require.NotNil(t, jobs[0].Run)
+
+	daily := jobs[1]
+	require.Equal(t, "stats.daily-snapshot", daily.Name)
+	require.Equal(t, "0 0 * * *", daily.Cron)
+	require.Equal(t, 30, daily.CronSecond)
+	require.Equal(t, gamecalendar.Location, daily.Location)
+	require.NotNil(t, daily.Run)
+	require.NotNil(t, daily.CatchUp)
+	fire := time.Date(2026, 12, 31, 16, 0, 30, 0, time.UTC)
+	require.False(t, daily.CatchUp(fire.Add(-time.Second), fire))
+	require.True(t, daily.CatchUp(fire, fire))
+	require.True(t, daily.CatchUp(time.Date(2027, 1, 1, 15, 59, 59, 0, time.UTC), fire))
+	require.False(t, daily.CatchUp(time.Date(2027, 1, 1, 16, 0, 0, 0, time.UTC), fire))
 }

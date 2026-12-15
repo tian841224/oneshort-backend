@@ -8,7 +8,7 @@ HTTP 層用 Gin 手寫，**不產生後端程式碼**（[ADR-DRAFT-12](../adr/AD
 - **唯一來源**：路由與權限在各模組 `Routes()`（`http.go`）、請求與回應結構在各模組的 Go struct、錯誤碼在 `apperr`／各業務套件的 `errors.go`、即時事件在 `internal/events` 的 `events.All`。
 - **前端串接**：等後端階段完成要接 `oneshort-frontend` 時，再由 Go 程式碼自動匯出規格或 TypeScript 型別（讀取型別／反射，不用容易漂移的手寫 Swagger 註解）。
 - **未開放路由**：後端已完成但前端尚未串接的端點，先不放進組裝根的 `APIRoutes()`。
-  - 回報和後續待串接的新管理路由依 C127 獨立分組。僅整合測試可用 `HTTPHandlerWithTestRoutes` 額外掛載，同時驗證一般組裝根不會開放。前端接入時改由 `APIRoutes()` 掛載並同步測試與文件。
+  - 回報、公開統計摘要及後續待串接的新管理路由依 C127、C141 獨立分組。僅整合測試可用 `HTTPHandlerWithTestRoutes` 額外掛載，同時驗證一般組裝根不會開放。前端接入時改由 `APIRoutes()` 掛載並同步測試與文件。
 
 ### 1.1 handler 寫法
 

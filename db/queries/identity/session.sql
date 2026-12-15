@@ -1,4 +1,4 @@
--- 用途：session 的解析、滑動延展與登出。時間一律由程式以注入的 clock 傳入。
+-- 用途：session 的解析、滑動延展與登出，以及帳號查詢。時間一律由程式以注入的 clock 傳入。
 
 -- name: FindActiveSession :one
 -- 依 token 雜湊找出仍有效的 session 與帳號資料；撤銷或過期的 session 查不到。
@@ -63,6 +63,11 @@ SELECT guest_expired_at, merged_into
 FROM identity.accounts
 WHERE id = sqlc.arg(id)
 FOR NO KEY UPDATE;
+
+-- name: CountMembers :one
+SELECT count(*)
+FROM identity.accounts
+WHERE kind = 'MEMBER' AND merged_into IS NULL AND id <> sqlc.arg(telegram_admin_id)::uuid;
 
 -- name: HasPlayerIdentity :one
 -- 系統帳號不應有任何玩家資料，包括已停用的角色與已撤銷的 session。
