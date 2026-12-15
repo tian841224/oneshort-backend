@@ -140,15 +140,20 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 HTTP request
  → platform/httpx 全域中介層：request ID（記錄路由樣板）、log、recover、安全標頭（framework/07 §5.1）、body 上限、CORS + Origin 檢查
  → Gin 路由比對（沒有路由 404、方法不符 405，都是 problem+json，不解析 session）
- → session 解析（`httpx.Mount` 放在每個路由的處理鏈；platform 定義的 principal.Resolver，由 identity 實作）→ ctx 內放 principal.Principal（匿名也有值）
- → 存取等級檢查（路由宣告的 httpx.Route.Access，即文件的 x-access）
- → 限流（依路由宣告的限流類別 `httpx.Route.RateLimit`；有 session 以帳號、否則以 IP 為 key；Redis GCRA，失敗退回單機記憶體）
- → 冪等鍵處理（有 Idempotency-Key 時，命中已完成請求先執行路由宣告的重放授權）
+ → httpx.Mount 依 httpx.Route.Access 和 RateLimit 選擇順序
+   • 公開且依 IP 限流的路由先依 IP 限流，再解析 session、檢查存取等級
+   • 其餘路由先解析 session、檢查存取等級，再限流（有身分用帳號，匿名用 IP）
+ → 有 session 的寫入若帶 Idempotency-Key，先處理冪等鍵。公開且依 IP 限流的路由須明確啟用 IdempotentWithSession 才處理
+ → 重放已完成的請求前，先執行路由宣告的重放授權
  → HTTP handler（`http.go`）：綁定並驗證傳輸格式（binding tag），不含業務邏輯
  → 寫入用例：tx.Run { 鎖 → 讀 → 授權（policy）→ 領域運算 → 存 → 通知 → outbox }（唯讀查詢直接查 sqlcgen 轉回應，不繞聚合）
  → 回應（成功 DTO 或 problem+json）
 commit 後：worker 派送 outbox → Redis Pub/Sub → 各 api 的 gateway → 已授權的 WebSocket 連線
 ```
+
+請求透過 `principal.From(ctx)` 取得身分。缺少 session cookie 或其值為空時，中介層直接放行，context 未設定身分時讀取結果為匿名。提供 token 時由 session 解析器搭配 identity 實作的 `principal.Resolver` 驗證。
+
+限流使用 Redis GCRA，失敗時退回單機記憶體。回報的五條路由中，只有 `POST /bug-reports` 固定依 IP 限流，登入者可防重送。公開列表及管理查詢沿用 `query`，管理更新沿用 `write`（[ADR-DRAFT-28](../adr/ADR-DRAFT-28-public-session-idempotency.md)）。
 
 ## 8. 一致性保證（對前端的承諾）
 

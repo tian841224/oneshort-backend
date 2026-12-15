@@ -1,4 +1,4 @@
-// 用途：宣告系統公告與跑馬燈共用的業務錯誤。
+// 用途：宣告公告、跑馬燈與問題回報的業務錯誤。
 
 package moderation
 
@@ -8,4 +8,6 @@ var (
 	ErrInvalid              = apperr.Invalid("MODERATION_INVALID", "公告或跑馬燈設定不正確")
 	ErrAnnouncementNotFound = apperr.NotFound("MODERATION_ANNOUNCEMENT_NOT_FOUND", "找不到系統公告")
 	ErrNoticeNotFound       = apperr.NotFound("MODERATION_NOTICE_NOT_FOUND", "目前沒有跑馬燈")
+	ErrBugReportInvalid     = apperr.Invalid("MODERATION_BUG_REPORT_INVALID", "問題回報欄位不正確")
+	ErrBugReportNotFound    = apperr.NotFound("MODERATION_BUG_REPORT_NOT_FOUND", "找不到問題回報")
 )

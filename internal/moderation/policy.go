@@ -27,9 +27,13 @@ func canManageContent(p principal.Principal) error {
 	return nil
 }
 
+func validText(text string, limit int) bool {
+	return utf8.ValidString(text) && !strings.ContainsRune(text, '\x00') && utf8.RuneCountInString(text) <= limit
+}
+
 // 只用去除空白後的內容判斷是否為空，長度與儲存都以原文為準。
 func validateContent(content string, limit int) error {
-	if !utf8.ValidString(content) || strings.ContainsRune(content, '\x00') || strings.TrimSpace(content) == "" || utf8.RuneCountInString(content) > limit {
+	if !validText(content, limit) || strings.TrimSpace(content) == "" {
 		return ErrInvalid.WithFields(apperr.FieldError{Field: "content", Code: ErrInvalid.Code, Message: fmt.Sprintf("內容不可空白或含零字元，最多 %d 字", limit)})
 	}
 	return nil

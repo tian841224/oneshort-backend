@@ -9,6 +9,11 @@ covers:
   - db/migrations/moderation_announcements_integration_test.go
   - internal/app/moderation_content_integration_test.go
   - internal/app/moderation_security_integration_test.go
+  - db/migrations/20261215103517_moderation_bug_reports.sql
+  - db/migrations/bug_reports_integration_test.go
+  - internal/app/bug_reports_integration_test.go
+  - internal/app/bug_report_pages_integration_test.go
+  - internal/app/bug_reports_security_integration_test.go
 ---
 
 # 06 — 其他模組：catalog、guide、moderation、stats
@@ -64,14 +69,14 @@ catalog 對其他模組的公開介面由 `internal/catalog` 的 `*catalog.Modul
 | 系統公告 | `announcements(id, content, pinned, active, created_by, created_at)` | Markdown 最多 4000 字。列表先取最新三則有效置頂，其餘依建立時間排序。彈窗與主要公告取最新建立的有效公告（C116–C118） |
 | 跑馬燈 | `notices(id, content, active, created_by, created_at)` | 純文字最多 240 字。部分唯一索引 `notices_active_uq` 限制最多一則有效 |
 | 示範公告建立紀錄 | `demo_announcement_seed(singleton)` | 主鍵只能為 `true`。公告刪除後保留此紀錄，重跑不復原公告（C121） |
-| 問題回報 | `bug_reports(id, title, description, contact, status, developer_reply, reporter_account_id, created_at, updated_at)` | 公開提交（不需登入、限流）；公開列表最新 50 筆並遮蔽 reporter 與 contact；管理員更新狀態與回覆 |
+| 問題回報 | `bug_reports(id, title, description, contact, status, developer_reply, reporter_account_id, created_at, updated_at)` | 公開提交與最新 50 筆分頁。管理員可查完整歷史與聯絡資料、改狀態和回覆（C122–C126） |
 | Telegram 去重 | `telegram_updates(update_id, received_at)` | 取代 Redis 去重；保留 7 天 |
 
 - **封禁**：資料在 identity（`identity.bans`），moderation 透過 `identity.Bans` 介面操作；封禁生效時撤銷該帳號所有 session。解除封禁不刪資料，記錄解除時間與解除者（`lifted_at`、`lifted_by`）。
 - **強制關團／解散公會**：呼叫 `party.ForceClose`、`guild.ForceDisband`（傳入管理員帳號 ID），不自己寫別人的表。
-- **管理員判斷**　路由只做初步檢查。公告與跑馬燈的管理查詢在同一個唯讀快照內透過 `identity.GetCurrentPrincipal` 重驗 session、帳號及管理資格。寫入用 `identity.LockSession` 在交易內鎖帳號並重驗，再取得對應集合的交易鎖。已完成請求的重放也須重查目前資格，拒絕時不回傳舊回應。見 [ADR-DRAFT-26](../adr/ADR-DRAFT-26-moderation-content.md)。
+- **管理員判斷**　路由只做初步檢查。公告、跑馬燈與回報的管理查詢在同一個唯讀快照內透過 `identity.GetCurrentPrincipal` 重驗 session、帳號及管理資格。寫入在交易內先用 `identity.LockSession` 鎖帳號並重驗。公告與跑馬燈接著取得對應集合的交易鎖（[ADR-DRAFT-26](../adr/ADR-DRAFT-26-moderation-content.md)）。更新回報只用 `FOR UPDATE` 鎖住該筆回報，依最新資料保留未指定欄位。重放已完成的請求也須重查目前資格，拒絕時不回傳舊回應。
 - **管理儀表板統計**：`total_users` = `identity.CountMembers`（不含訪客）；`active_parties` = `party.CountActiveParties`（RECRUITING＋ACTIVE）。
-- **端點擁有權**：`/admin/stats`、`/admin/bans`、`/admin/parties`、`/admin/guilds`、`/admin/announcements*`、`/admin/notice`、`/admin/bug-reports/*` 由 moderation 實作（tag `moderation`），內部呼叫 identity／party／guild 的公開介面。`/admin/guides*` 屬於 guide。
+- **端點擁有權**：`/admin/stats`、`/admin/bans`、`/admin/parties`、`/admin/guilds`、`/admin/announcements*`、`/admin/notice`、`/bug-reports`、`/admin/bug-reports`、`/admin/bug-reports/*` 由 moderation 實作（tag `moderation`），內部呼叫 identity／party／guild 的公開介面。`/admin/guides*` 屬於 guide。
 - **帳號合併與清除**：
   - `bug_reports.reporter_account_id` → `identity.accounts(id)` `ON DELETE SET NULL`：訪客帳號被清除時保留回報內容，只移除回報者。
   - 會員合併時，moderation 把來源會員的回報改到目標會員，沒有阻擋條件。訪客登入既有會員時，回報仍屬於原訪客。
@@ -83,6 +88,7 @@ moderation 對其他模組的公開介面如下。
 |---|---|---|
 | `PrepareDemoAnnouncement(clk)` | CLI 組裝根 | 建立 `*moderation.DemoAnnouncement` 並注入 `identity.Seeder` |
 | `SeedDemoAnnouncement(ctx, tx, adminID)` | identity（`DemoAnnouncementSeeder`） | 使用呼叫端已核對的示範管理員，在同一交易首次建立歡迎公告、記錄完成並通知重讀，回傳本次新增筆數 |
+| `BugReportRoutes()` | 組裝根的整合測試 | 回傳回報的兩條公開與三條管理路由。前端接入時才加入 `APIRoutes()`（C127） |
 
 ### 3.1 Telegram 機器人
 
@@ -178,9 +184,13 @@ moderation 對其他模組的公開介面如下。
 
 ### 4. 問題回報
 
-- 任何人（不需登入）都可以送出：標題（必填，最多 128 字）、描述（必填，最多 2000 字）、聯絡方式（選填，最多 128 字）。內容清理後標題或描述為空時拒絕。
-- 狀態：`open`、`in_progress`、`completed`。
-- 管理員可查詢、更新狀態、寫開發者回覆（最多 2000 字，可多行）。
+- 開放前只在整合測試掛載。前端接入並提供個資提醒時，一起開放公開回報及管理路由（C127）。
+- 任何人都能送出回報。標題最多 128 字、描述最多 2000 字，皆必填且不可全空白。聯絡方式最多 128 字，省略、`null` 或全空白視為未填。所有文字均以原文字數計算，保留前後空白與換行，拒絕 U+0000，顯示時一律視為純文字。
+- 每個 IP 每分鐘 3 次，重送也計入額度。匿名不記帳號且忽略 `Idempotency-Key`。訪客及會員可使用冪等鍵，帳號由有效 session 取得。已辨識的登入若在寫入或重放前失效，回 401（[ADR-DRAFT-28](../adr/ADR-DRAFT-28-public-session-idempotency.md)）。
+- 公開列表只開放最新 50 筆，涵蓋所有狀態。先依 `created_at DESC, id DESC` 取 50 筆，再套用游標。標題、描述、狀態、開發者回覆、回報 ID 及建立與更新時間公開。前端送出前須提醒使用者勿在標題或描述填寫個資，聯絡方式請填寫在專用欄位。
+- 管理端依相同順序分頁查詢全部歷史，可依狀態篩選。列表與單筆詳情都包含完整聯絡方式和回報帳號 ID。提交與更新成功只回傳公開欄位。依建立時間與 ID 建立索引，狀態篩選另有以 `status` 開頭的複合索引。帳號索引只涵蓋有回報者的資料列。
+- 初始狀態為 `OPEN`。管理員可自由切換 `OPEN`、`IN_PROGRESS`、`COMPLETED`，包含直接完成或重新開啟。可只寫回覆，狀態不會自動改變。狀態和回覆至少傳一項，省略保留，只有回覆可傳 `null` 清除。回覆最多 2000 字，可多行，不接受全空白。
+- 建立時 `updated_at` 等於 `created_at`。狀態與回覆相同時不寫入，不刷新時間。異動時依注入時鐘更新，避免時鐘回撥令時間倒退。資料庫約束檢查文字、狀態和更新時間不得早於建立時間。
 
 ### 5. Telegram 管理指令
 
@@ -197,11 +207,11 @@ moderation 對其他模組的公開介面如下。
 | `/delete <公告 ID>` | 刪除指定公告 |
 | `/notice <內容>` | 更新跑馬燈（最多 240 字） |
 | `/notice-clear` | 清除跑馬燈 |
-| `/bugs` | 最新 10 筆未完成（open＋in_progress）的回報 |
+| `/bugs` | 最新 10 筆未完成（`OPEN` 或 `IN_PROGRESS`）的回報 |
 | `/bugs all` | 最新 10 筆所有狀態的回報 |
 | `/bugs done` | 最新 10 筆已完成的回報 |
 | `/bug <ID 或前綴>` | 回報詳情；前綴至少 4 碼且必須唯一 |
-| `/bug-status <ID> <open\|in_progress\|completed>` | 更新狀態 |
+| `/bug-status <ID> <open\|in_progress\|completed>` | 將小寫指令參數轉成對應的大寫回報狀態 |
 | `/bug-reply <ID> <內容>` | 寫入開發者回覆，可多行 |
 | `/help` | 指令說明 |
 

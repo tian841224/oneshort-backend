@@ -280,6 +280,18 @@ type ModerationAnnouncement struct {
 	CreatedAt time.Time
 }
 
+type ModerationBugReport struct {
+	ID                uuid.UUID
+	Title             string
+	Description       string
+	Contact           *string
+	Status            string
+	DeveloperReply    *string
+	ReporterAccountID *uuid.UUID
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+}
+
 type ModerationDemoAnnouncementSeed struct {
 	Singleton bool
 }

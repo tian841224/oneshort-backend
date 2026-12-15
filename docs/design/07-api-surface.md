@@ -128,17 +128,25 @@
 
 ### moderation
 
+**尚未開放的端點**　`/bug-reports`、`/admin/bug-reports` 和 `/admin/bug-reports/{reportId}` 的五條路由目前只在整合測試掛載。一般啟動的本機、Demo 和正式環境都沒有這些路由。下列存取等級與回應是前端接入時的契約。後續待串接的新管理 API 同樣在前端接入時才開放（C127）。
+
 系統公告回傳 `id`、`content`、`pinned`、`created_at`。跑馬燈回傳 `id`、`content`、`created_at`。管理端另回 `active` 與 `created_by`（作者帳號已刪除時為 `null`）。公告內容是最多 4000 字的 Markdown，跑馬燈是最多 240 字的純文字。兩者均保留原文，不接受全空白、U+0000 或 `null`。寫入只接受一份 JSON 物件，欄位名區分大小寫。未宣告或重複的欄位、無效 UTF-8、不完整的 Unicode 代理對及尾端多餘資料都回 400。單筆查無回 404（`MODERATION_ANNOUNCEMENT_NOT_FOUND` 或 `MODERATION_NOTICE_NOT_FOUND`）。
 
 兩種公告列表都接受 `limit`、`cursor`，回傳 `items` 和 `next_cursor`，空列表回 `{"items":[],"next_cursor":null}`。最新三則有效置頂排在最前面，其餘依時間排序，兩段都以建立時間及 ID 由大到小排列。第四則起仍保留 `pinned=true`。前端依回傳順序顯示，勿按 `pinned` 重新分組。收到 `system.announcements.changed` 時從第一頁重讀，收到 `system.notice.updated` 時重讀跑馬燈。
+
+回報的公開欄位為 `id`、`title`、`description`、`status`、`developer_reply`（可為 `null`）、`created_at`、`updated_at`。只有管理列表和詳情另含 `contact`、`reporter_account_id`，兩者都可能是 `null`。兩種列表均使用 `limit`、`cursor`，回傳 `items`、`next_cursor`。排序依 `created_at DESC, id DESC`，公開範圍在套用游標前限定為最新 50 筆。
+
+- 提交前提醒「標題與描述會公開，請勿填入個人資料。需要聯絡時，請填在聯絡方式欄位。」全欄位以純文字呈現。標題 128 字、描述 2000 字、聯絡方式 128 字。聯絡方式可省略、為 `null` 或全空白，其他文字不可全空白。
+- 已登入訪客和會員提交時可帶 `Idempotency-Key`，重送同樣計入 IP 限流。已辨識的 session 在寫入或重放時失效回 401。匿名忽略冪等鍵。
+- `status` 使用 `OPEN`（初始值）、`IN_PROGRESS` 或 `COMPLETED`。省略欄位時保持原值，`developer_reply` 可多行、最多 2000 字，傳 `null` 清除。相同更新保留 `updated_at`。寫入沿用上方的嚴格 JSON 驗證。業務欄位不合法回 400 `MODERATION_BUG_REPORT_INVALID`，管理查詢或更新單筆查無回 404 `MODERATION_BUG_REPORT_NOT_FOUND`。
 
 | Method | Path | 存取 | 說明 |
 |---|---|---|---|
 | GET | `/announcements` | public | 分頁列出有效公告 |
 | GET | `/announcements/latest` | public | 彈窗用的最新有效公告，按建立時間取一則，忽略置頂 |
 | GET | `/notice` | public | 目前有效的跑馬燈 |
-| GET | `/bug-reports` | public | 公開回報列表（遮蔽） |
-| POST | `/bug-reports` | public | 提交回報 |
+| GET | `/bug-reports` | public | 分頁列出最新 50 筆回報，含描述和開發者回覆 |
+| POST | `/bug-reports` | public | 必填 `title`、`description`，可傳 `contact`。回 201 和公開欄位。每個 IP 每分鐘 3 次 |
 | POST | `/webhooks/telegram` | public | Telegram webhook（secret header） |
 | GET | `/admin/stats` | admin | 儀表板統計 |
 | GET | `/admin/bans` | admin | 封禁列表 |
@@ -158,7 +166,9 @@
 | GET | `/admin/notice` | admin | 目前有效的跑馬燈及管理欄位 |
 | PUT | `/admin/notice` | admin | 只傳 `content`。停用原跑馬燈並新增一則，回 200 與新跑馬燈 |
 | DELETE | `/admin/notice` | admin | 停用目前跑馬燈，原本為空也回 204 |
-| PATCH | `/admin/bug-reports/{reportId}` | admin | 更新狀態與回覆 |
+| GET | `/admin/bug-reports` | admin | 分頁查詢全部回報，可用 `status` 篩選 |
+| GET | `/admin/bug-reports/{reportId}` | admin | 回報詳情，包含管理欄位 |
+| PATCH | `/admin/bug-reports/{reportId}` | admin | 至少提供 `status` 或 `developer_reply`。回 200 和公開欄位 |
 | GET | `/admin/guides` | admin | 攻略目標列表 |
 | GET | `/admin/guides/raid-targets/{targetId}` | admin | 讀取 BOSS 攻略 |
 | PUT | `/admin/guides/raid-targets/{targetId}` | admin | 覆寫 BOSS 攻略 |

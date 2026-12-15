@@ -37,6 +37,10 @@ func (c *Container) APIRoutes() []httpx.Route {
 // HTTPHandler 組出 Gin engine：middleware、API 路由與基礎設施路由。
 // 沒有 session 解析器時 httpx.Mount 回傳錯誤（啟動失敗），不靜默把所有請求當成匿名。
 func (c *Container) HTTPHandler() (http.Handler, *httpx.Health, error) {
+	return c.httpHandler(c.APIRoutes())
+}
+
+func (c *Container) httpHandler(routes []httpx.Route) (http.Handler, *httpx.Health, error) {
 	ew := httpx.ErrorWriter{Logger: c.Logger}
 	engine := httpx.NewEngine(ew)
 	engine.Use(
@@ -56,7 +60,7 @@ func (c *Container) HTTPHandler() (http.Handler, *httpx.Health, error) {
 		Clock:            c.Clock,
 		TrustedProxyHops: c.Config.Environment.HTTP.TrustedProxyHops,
 	}
-	if err := httpx.Mount(engine.Group(APIPrefix), mount, c.APIRoutes()); err != nil {
+	if err := httpx.Mount(engine.Group(APIPrefix), mount, routes); err != nil {
 		return nil, nil, err
 	}
 

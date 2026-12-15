@@ -1,4 +1,4 @@
-// Package moderation 管理全站公告與跑馬燈。
+// Package moderation 管理全站公告、跑馬燈與問題回報。
 //
 // 用途：組裝模組依賴，讓管理查詢、寫入與重放都依目前帳號及 session 授權。
 package moderation
@@ -67,8 +67,8 @@ func (m *Module) readAdmin(ctx context.Context, p principal.Principal, read db.T
 
 type adminWrite func(context.Context, db.Tx, uuid.UUID) error
 
-// 先鎖管理員帳號並重驗 session，再鎖定要異動的集合。集合空白時仍能序列化第一次寫入。
-func (m *Module) writeContent(ctx context.Context, p principal.Principal, lock func(*sqlcgen.Queries, context.Context) error, write adminWrite) error {
+// 先鎖管理員帳號並重驗 session，才可在同一筆交易中鎖定要異動的資料。
+func (m *Module) writeAdmin(ctx context.Context, p principal.Principal, write adminWrite) error {
 	return m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
 		fresh, err := m.identity.LockSession(ctx, tx, p)
 		if err != nil {
@@ -77,9 +77,16 @@ func (m *Module) writeContent(ctx context.Context, p principal.Principal, lock f
 		if err := canManageContent(fresh); err != nil {
 			return err
 		}
+		return write(ctx, tx, fresh.AccountID)
+	})
+}
+
+// 公告與跑馬燈各自鎖定整個集合，集合空白時仍能序列化第一次寫入。
+func (m *Module) writeContent(ctx context.Context, p principal.Principal, lock func(*sqlcgen.Queries, context.Context) error, write adminWrite) error {
+	return m.writeAdmin(ctx, p, func(ctx context.Context, tx db.Tx, adminID uuid.UUID) error {
 		if err := lock(sqlcgen.New(tx), ctx); err != nil {
 			return err
 		}
-		return write(ctx, tx, fresh.AccountID)
+		return write(ctx, tx, adminID)
 	})
 }

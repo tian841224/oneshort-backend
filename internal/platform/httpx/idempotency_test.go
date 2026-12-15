@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -21,6 +22,8 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
 	"github.com/tian841224/oneshort-backend/internal/platform/idempotency"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
+	"github.com/tian841224/oneshort-backend/internal/platform/ratelimit"
+	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
 type storeKey struct{ account, key uuid.UUID }
@@ -110,6 +113,9 @@ func newIdemEnv(t *testing.T, p principal.Principal, store *memStore, do func(c 
 			AuthorizeReplay: func(*gin.Context) error { return apperr.ErrForbidden },
 		},
 		{Method: http.MethodPost, Path: "/public", Access: httpx.AccessPublic, Handler: handler},
+		{Method: http.MethodPost, Path: "/login", Access: httpx.AccessPublic, RateLimit: ratelimit.Login, Handler: handler},
+		{Method: http.MethodPost, Path: "/guest-sessions", Access: httpx.AccessPublic, RateLimit: ratelimit.GuestCreate, Handler: handler},
+		{Method: http.MethodPost, Path: "/other", Access: httpx.AccessPublic, RateLimit: ratelimit.BugReport, Handler: handler},
 		{Method: http.MethodGet, Path: "/things", Access: httpx.AccessSession, Handler: handler},
 	}
 	require.NoError(t, httpx.Mount(e.Group("/api/v3"), opts, routes))
@@ -137,6 +143,83 @@ func (e *idemEnv) do(t *testing.T, method, path, key, body string) *httptest.Res
 }
 
 const idemKey = "0193e0a0-0000-7000-8000-00000000abcd"
+
+func TestIdempotency_PublicByIPReplaysWithSessionAndCountsEveryRequest(t *testing.T) {
+	for name, p := range map[string]principal.Principal{"訪客": guest, "會員": member} {
+		t.Run(name, func(t *testing.T) {
+			clk := testkit.NewClock()
+			resolver := &fakeResolver{p: p}
+			store := newMemStore()
+			ew := httpx.ErrorWriter{Logger: quiet}
+			e := httpx.NewEngine(ew)
+			var replayErr error
+			route := httpx.Route{
+				Method: http.MethodPost, Path: "/reports", Access: httpx.AccessPublic, RateLimit: ratelimit.BugReport,
+				IdempotentWithSession: true,
+				AuthorizeReplay:       func(*gin.Context) error { return replayErr },
+				Handler: func(c *gin.Context) error {
+					if req, ok := idempotency.RequestFromContext(c.Request.Context()); ok {
+						store.register(req)
+					}
+					c.JSON(http.StatusCreated, gin.H{"id": "p1"})
+					return nil
+				},
+			}
+			require.NoError(t, httpx.Mount(e, httpx.MountOptions{
+				Errors: ew, Resolver: resolver, Clock: clk, Idempotency: store,
+				Limiter: ratelimit.New(nil, clk, quiet, ratelimit.Hooks{}),
+			}, []httpx.Route{route}))
+			post := func(token, key string) *httptest.ResponseRecorder {
+				req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/reports", strings.NewReader("{}"))
+				req.Header.Set("Idempotency-Key", key)
+				if token != "" {
+					req.AddCookie(&http.Cookie{Name: httpx.SessionCookieName, Value: token})
+				}
+				rec := httptest.NewRecorder()
+				e.ServeHTTP(rec, req)
+				return rec
+			}
+
+			require.Equal(t, http.StatusCreated, post("", "invalid").Code)
+			first := post("valid", idemKey)
+			require.Equal(t, http.StatusCreated, first.Code)
+			require.Empty(t, first.Header().Get("Idempotent-Replayed"))
+			second := post("valid", idemKey)
+			require.Equal(t, http.StatusCreated, second.Code)
+			require.Equal(t, "true", second.Header().Get("Idempotent-Replayed"))
+			require.JSONEq(t, `{"id":"p1"}`, second.Body.String())
+
+			resolver.resolveErr = errors.New("不應解析超額請求")
+			limited := post("valid", idemKey)
+			require.Equal(t, http.StatusTooManyRequests, limited.Code)
+			require.Equal(t, apperr.CodeRequestRateLimited, decodeProblem(t, limited).Code)
+			require.NotEmpty(t, limited.Header().Get("Retry-After"))
+
+			clk.Advance(time.Minute)
+			resolver.resolveErr = nil
+			replayErr = apperr.ErrForbidden
+			denied := post("valid", idemKey)
+			require.Equal(t, http.StatusForbidden, denied.Code)
+			require.Equal(t, apperr.CodeAccessForbidden, decodeProblem(t, denied).Code)
+			require.Empty(t, denied.Header().Get("Idempotent-Replayed"))
+			require.NotContains(t, denied.Body.String(), "p1")
+
+			for range 2 {
+				anon := post("", idemKey)
+				require.Equal(t, http.StatusCreated, anon.Code)
+				require.Empty(t, anon.Header().Get("Idempotent-Replayed"))
+			}
+		})
+	}
+}
+
+func TestIdempotency_PublicByIPIgnoresKeysByDefault(t *testing.T) {
+	env := newIdemEnv(t, member, newMemStore(), created)
+	for _, path := range []string{"/login", "/guest-sessions", "/other"} {
+		rec := env.do(t, http.MethodPost, "/api/v3"+path, "invalid", "{}")
+		require.Equal(t, http.StatusCreated, rec.Code, path)
+	}
+}
 
 func TestIdempotency_ReplaysTheStoredResponseWithoutRunningTheHandlerAgain(t *testing.T) {
 	store := newMemStore()

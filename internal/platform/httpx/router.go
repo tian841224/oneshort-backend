@@ -1,5 +1,5 @@
 // 用途：定義 API 路由（Route）、權限等級（public／session／member／admin）與限流類別，
-// 把各模組的路由掛到 Gin 上，並在執行 handler 前依序檢查權限、套用限流。
+// 把各模組的路由掛到 Gin 上，並在執行 handler 前檢查權限、套用限流與處理冪等鍵。
 
 package httpx
 
@@ -37,6 +37,9 @@ type Route struct {
 	Access    Access
 	RateLimit ratelimit.Class
 	Handler   HandlerFunc
+	// IdempotentWithSession 讓依 IP 限流的公開寫入路由在有 session 時處理冪等鍵。
+	// 其他寫入路由不受此欄位影響。
+	IdempotentWithSession bool
 	// AuthorizeReplay 在重放已完成的相同請求前檢查當前權限。只回傳錯誤，不執行寫入或輸出回應。
 	AuthorizeReplay HandlerFunc
 }
@@ -66,8 +69,8 @@ func NewEngine(ew ErrorWriter) *gin.Engine {
 	return e
 }
 
-// Mount 把路由註冊到 group。每個路由依序解析 session、檢查權限等級、套用限流、處理冪等鍵，再執行 handler，
-// 並輸出 handler 回傳的錯誤。session 只在比對到路由後才解析，不存在的路徑與方法不查登入者。
+// Mount 把路由註冊到 group。比對到路由後，依 IP 限流的公開路由先限流再解析 session，
+// 其餘路由在解析 session 並檢查權限後才限流。重放與執行 handler 都須先通過限流與權限檢查。
 // 缺少解析器或限流器、權限等級或限流類別不合法時回傳錯誤（啟動失敗）。
 func Mount(group gin.IRoutes, opts MountOptions, routes []Route) error {
 	if opts.Resolver == nil {
@@ -94,17 +97,16 @@ func Mount(group gin.IRoutes, opts MountOptions, routes []Route) error {
 			return fmt.Errorf("httpx: %s %s: 未知的限流類別 %q", rt.Method, rt.Path, class)
 		}
 		sessMW := session(opts.Resolver, parser, ew, opts.TrustedProxyHops)
-		if rt.Access == AccessPublic && class.ByIP() {
-			group.Handle(rt.Method, rt.Path,
-				rateLimit(class, opts),
-				sessMW,
-				requireAccess(rt.Access, ew),
-				handle(rt.Handler, ew),
-			)
-			continue
+		accessMW := requireAccess(rt.Access, ew)
+		limitMW := rateLimit(class, opts)
+		publicByIP := rt.Access == AccessPublic && class.ByIP()
+		var chain []gin.HandlerFunc
+		if publicByIP {
+			chain = []gin.HandlerFunc{limitMW, sessMW, accessMW}
+		} else {
+			chain = []gin.HandlerFunc{sessMW, accessMW, limitMW}
 		}
-		chain := []gin.HandlerFunc{sessMW, requireAccess(rt.Access, ew), rateLimit(class, opts)}
-		if opts.Idempotency != nil && isWriteMethod(rt.Method) {
+		if opts.Idempotency != nil && isWriteMethod(rt.Method) && (!publicByIP || rt.IdempotentWithSession) {
 			chain = append(chain, idempotent(opts.Idempotency, ew, rt.AuthorizeReplay))
 		}
 		group.Handle(rt.Method, rt.Path, append(chain, handle(rt.Handler, ew))...)
