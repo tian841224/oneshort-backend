@@ -1,3 +1,9 @@
+---
+description: 單元與整合測試、共用測試工具及提交前驗證
+covers:
+  - internal/testkit/
+---
+
 # 框架 08 — 測試與品質關卡
 
 ## 1. 測試金字塔
@@ -57,6 +63,7 @@
 |---|---|---|
 | `testkit.NewDB(t) *db.Pool` | Phase 0 | 從環境變數 `ONESHORT_TEST_POSTGRES_URL`（沒設時用本機預設連線字串）連到 PostgreSQL。第一次套用全部 migration 成為模板資料庫 `tmpl_<migration 雜湊>`；每個測試以 `CREATE DATABASE … TEMPLATE` 取得乾淨資料庫（毫秒級），測試結束自動刪除。連不上資料庫時測試**失敗**（不是略過），避免 CI 誤以為通過 |
 | `testkit.NewClock()` | Phase 0 | 可手動推進的時鐘：`Set`、`Advance`；起點固定 `DefaultNow`（單元測試也用它取代 clock） |
+| `testkit.NewTraceRecorder(t)` | Phase 7（7.3） | 回傳測試專用的 tracer 和記錄器，固定取樣並保留欄位與事件，不外送。驗證實際 OTLP 格式時另用本機接收端 |
 | `testkit.RequireCode(t, err, code)` | Phase 0 | 比對 `apperr` 錯誤碼 |
 | `testkit.RunConcurrently(n, fn)` | Phase 0 | 同時啟動 n 個 goroutine，回傳每個的錯誤 |
 | `testkit.NewRedis(t)` | Phase 1（1.1） | 用 `ONESHORT_TEST_REDIS_URL`；所有測試共用同一個 Redis，每個測試的 key 要帶隨機值（例如 UUID），不得清空整個 Redis。HTTP 測試打有 IP 限流的路由（例如 `POST /guest-sessions`）時，每次用不同的 `X-Forwarded-For`（測試設定 `TrustedProxyHops=1`），範例見 `internal/app/identity_integration_test.go` |

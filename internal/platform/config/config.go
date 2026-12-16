@@ -72,6 +72,8 @@ type Config struct {
 	DiscordClientID       string `env:"DISCORD_CLIENT_ID,required"`
 	DiscordClientSecret   string `env:"DISCORD_CLIENT_SECRET,required"`
 	MetricsBearerToken    string `env:"METRICS_BEARER_TOKEN"`
+	OTLPEndpoint          string `env:"OTEL_EXPORTER_OTLP_ENDPOINT"`
+	OTLPHeaders           string `env:"OTEL_EXPORTER_OTLP_HEADERS"`
 	TelegramBotToken      string `env:"TELEGRAM_BOT_TOKEN"`
 	TelegramBotUsername   string `env:"TELEGRAM_BOT_USERNAME"`
 	TelegramWebhookSecret string `env:"TELEGRAM_WEBHOOK_SECRET"`
@@ -196,6 +198,9 @@ func (c Config) Validate() error {
 	if !c.AppEnv.IsLocal() && c.MetricsBearerToken == "" {
 		errs = append(errs, errors.New("非 local 環境必須設定 METRICS_BEARER_TOKEN"))
 	}
+	if _, err := c.OTLPAuthorization(); err != nil {
+		errs = append(errs, err)
+	}
 	if _, err := c.TelegramAdminID(); err != nil {
 		errs = append(errs, err)
 	}
@@ -273,6 +278,7 @@ func (c Config) LogValue() slog.Value {
 		slog.Bool("discord_client_secret_set", c.DiscordClientSecret != ""),
 		slog.String("discord_redirect_url", c.Environment.Discord.RedirectURL),
 		slog.Bool("metrics_token_set", c.MetricsBearerToken != ""),
+		slog.Bool("otlp_enabled", !c.AppEnv.IsLocal() && c.OTLPEndpoint != "" && c.OTLPHeaders != ""),
 		slog.Bool("telegram_enabled", c.TelegramBotToken != ""),
 		slog.Int("db_max_conns", int(c.Environment.DB.MaxConns)),
 		slog.String("http_allowed_origins", strings.Join(c.Environment.HTTP.AllowedOrigins, ",")),

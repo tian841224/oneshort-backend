@@ -17,6 +17,10 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/tian841224/oneshort-backend/internal/kernel/opt"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
@@ -24,6 +28,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 	"github.com/tian841224/oneshort-backend/internal/platform/ratelimit"
+	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
 // quiet 是丟掉所有輸出的 logger，避免測試輸出雜訊。
@@ -106,6 +111,65 @@ func TestRouter_MatchesRouteAndRecordsTemplate(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Equal(t, "GET /api/v3/things", rec.Body.String())
 	require.NotEmpty(t, rec.Header().Get("X-Request-ID"))
+}
+
+func TestTrace_RecordsOnlyRequestMetadata(t *testing.T) {
+	tracer, spans := testkit.NewTraceRecorder(t)
+	ctx, incoming := tracer.Start(t.Context(), "incoming")
+	defer incoming.End()
+	var observed trace.SpanContext
+	ew := httpx.ErrorWriter{Logger: quiet}
+	e := httpx.NewEngine(ew)
+	e.Use(httpx.RequestID(), httpx.Trace(tracer), httpx.Observe(func(r *http.Request, _ string, _ int, _ time.Duration) {
+		observed = trace.SpanContextFromContext(r.Context())
+	}), httpx.Recover(ew))
+	e.GET("/api/v3/things/:id", func(c *gin.Context) { c.Status(http.StatusOK) })
+	e.POST("/api/v3/things/:id", func(*gin.Context) { panic("private error") })
+
+	for _, tc := range []struct {
+		method, wantMethod, name, route string
+		status                          int
+		code                            codes.Code
+	}{
+		{"GET", "GET", "GET /api/v3/things/:id", "/api/v3/things/:id", 200, codes.Unset},
+		{"POST", "POST", "POST /api/v3/things/:id", "/api/v3/things/:id", 500, codes.Error},
+		{"PRIVATE", "_OTHER", "unmatched", "unmatched", 405, codes.Unset},
+	} {
+		t.Run(tc.method, func(t *testing.T) {
+			spans.Reset()
+			req := httptest.NewRequestWithContext(ctx, tc.method, "/api/v3/things/private-id?name=private", nil)
+			req.Header.Set("X-Request-ID", "request-1234")
+			req.Header.Set("Cookie", "session=private")
+			rec := httptest.NewRecorder()
+			e.ServeHTTP(rec, req)
+			require.Equal(t, tc.status, rec.Code)
+			ended := spans.Ended()
+			require.Len(t, ended, 1)
+			s := ended[0]
+			require.Equal(t, trace.SpanKindServer, s.SpanKind())
+			require.False(t, s.Parent().IsValid())
+			require.NotEqual(t, incoming.SpanContext().TraceID(), s.SpanContext().TraceID())
+			require.True(t, observed.Equal(s.SpanContext()))
+			require.Equal(t, tc.name, s.Name())
+			require.Equal(t, sdktrace.Status{Code: tc.code}, s.Status())
+			require.Empty(t, s.Events())
+			require.ElementsMatch(t, []attribute.KeyValue{
+				attribute.String("http.request.method", tc.wantMethod),
+				attribute.String("http.route", tc.route),
+				attribute.String("request_id", "request-1234"),
+				attribute.Int("http.response.status_code", tc.status),
+			}, s.Attributes())
+		})
+	}
+
+	spans.Reset()
+	for _, path := range []string{"/livez", "/readyz", "/metrics", "/ws"} {
+		e.GET(path, func(c *gin.Context) { c.Status(http.StatusNoContent) })
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
+		require.Equal(t, http.StatusNoContent, rec.Code)
+	}
+	require.Empty(t, spans.Ended())
 }
 
 func TestRouter_UnknownRouteAndMethod(t *testing.T) {

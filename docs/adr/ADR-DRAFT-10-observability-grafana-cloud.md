@@ -4,6 +4,8 @@
 - 日期：2026-12-02
 - 範圍：platform/observability、部署設定、前端（重構時）
 
+後端的連線設定、取樣與外送欄位由 [ADR-DRAFT-33](ADR-DRAFT-33-backend-telemetry.md) 補充。
+
 ## 背景
 
 [framework/09](../framework/09-operations.md) 規定了服務要輸出的 log、指標與健康檢查，但沒有規定送到哪裡、怎麼看、怎麼告警。使用者在 2026-12-02 要求：Demo 與正式環境所有服務（前端、後端、PostgreSQL、Redis）的錯誤與狀態集中到 Grafana Cloud，能清楚分辨哪個環境的哪個服務出問題，告警送 Telegram。兩個環境都以免費或低成本為優先。

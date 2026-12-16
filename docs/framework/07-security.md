@@ -134,7 +134,7 @@ func From(ctx context.Context) Principal
 | `DISCORD_CLIENT_SECRET` | 同上 | OAuth |
 | `TELEGRAM_BOT_TOKEN`、`TELEGRAM_WEBHOOK_SECRET` | 同上 | Telegram 傳送及收件驗證。禁止記錄含 token 的 URL、回覆或原始 HTTP 錯誤 |
 | `METRICS_BEARER_TOKEN` | 同上 | `/metrics`（Demo 的 Grafana Cloud 代管抓取、正式的 Alloy 使用） |
-| `OTEL_EXPORTER_OTLP_HEADERS` | 同上 | Grafana Cloud OTLP 驗證 |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`、`OTEL_EXPORTER_OTLP_HEADERS` | 同上 | OTLP 基底網址與單一驗證標頭。伺服器成對驗證，錯誤與設定日誌不含原值 |
 
 - 機密只從環境變數讀入 `config`，不得寫進程式碼、測試 fixture、日誌、錯誤訊息、事件 payload。
 - `config` 的 `String()`／日誌輸出必須遮蔽機密欄位。
@@ -143,6 +143,7 @@ func From(ctx context.Context) Principal
 
 - 不記錄 cookie、token、PIN、隊伍及公會密碼、Discord token、聯絡方式。
 - 記錄 account ID 可以；記錄 IP 只在安全相關事件（登入失敗、限流、封禁）。
+- 外送 OTLP 使用 [監控欄位清單](11-observability.md#2-統一標籤所有訊號都必須帶)。只保留請求識別碼、路由樣板、狀態和耗時等診斷欄位。禁止帶入帳號、IP、網址原文、標頭、本文、SQL、參數、錯誤原文及堆疊。匯出失敗只記錄訊號類別。
 - 錯誤回應不含內部錯誤字串、SQL、Redis key。
 
 ## 9. 開發用端點

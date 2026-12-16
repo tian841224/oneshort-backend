@@ -45,6 +45,7 @@
 | [ADR-DRAFT-30](ADR-DRAFT-30-telegram-webhook.md) | Telegram 私訊的驗證、系統作者及更新去重 | platform/httpx、identity、moderation |
 | [ADR-DRAFT-31](ADR-DRAFT-31-daily-online-peak.md) | 即時在線峰值、活動日期與固定秒數排程 | stats、platform/scheduler、組裝根 |
 | [ADR-DRAFT-32](ADR-DRAFT-32-member-merge-locks.md) | 會員合併等待公會與隊伍鎖時允許通知檢查帳號和角色外鍵 | identity、guild、party、messaging |
+| [ADR-DRAFT-33](ADR-DRAFT-33-backend-telemetry.md) | 後端 OTLP 連線、追蹤與日誌的外送範圍 | platform/config、observability、httpx、db、組裝根 |
 
 ## 新增 ADR 的時機
 

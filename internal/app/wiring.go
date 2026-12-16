@@ -13,6 +13,7 @@ import (
 	"slices"
 
 	"github.com/redis/go-redis/v9"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/tian841224/oneshort-backend/internal/catalog"
 	"github.com/tian841224/oneshort-backend/internal/guild"
@@ -41,6 +42,7 @@ import (
 type Container struct {
 	Config   config.Config
 	Logger   *slog.Logger
+	Tracer   trace.Tracer
 	Clock    clock.Clock
 	Pool     *db.Pool
 	Tx       db.TxRunner
@@ -77,6 +79,7 @@ type Container struct {
 type Platform struct {
 	Config   config.Config
 	Logger   *slog.Logger
+	Tracer   trace.Tracer
 	Clock    clock.Clock
 	Pool     *db.Pool
 	Redis    *redis.Client
@@ -111,6 +114,7 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 	c := &Container{
 		Config:   p.Config,
 		Logger:   p.Logger,
+		Tracer:   p.Tracer,
 		Clock:    p.Clock,
 		Pool:     p.Pool,
 		Tx:       tx,

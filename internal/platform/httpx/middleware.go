@@ -1,4 +1,4 @@
-// 用途：所有 HTTP 請求都會經過的 middleware（中介層）：產生 request ID、記錄存取 log 與指標、
+// 用途：所有 HTTP 請求都會經過的 middleware（中介層）：產生 request ID、追蹤請求、記錄存取 log 與指標、
 // 攔截 panic、加上安全性標頭、限制 body 大小、CORS 與來源檢查。登入者的解析在 session.go。
 
 package httpx
@@ -16,6 +16,9 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
@@ -69,6 +72,52 @@ func RequestID() gin.HandlerFunc {
 			ri.route = c.Request.Method + " " + p
 		}
 		c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), infoKey{}, ri))
+		c.Next()
+	}
+}
+
+// Trace 接在 RequestID 後，為每次請求建立獨立的追蹤，僅記錄路由樣板與必要欄位。
+// tracer 為 nil、健康檢查、指標抓取及 WebSocket 連線均略過。
+func Trace(tracer trace.Tracer) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if tracer == nil {
+			c.Next()
+			return
+		}
+		switch c.Request.URL.Path {
+		case "/livez", "/readyz", "/metrics", "/ws":
+			c.Next()
+			return
+		}
+
+		ctx := c.Request.Context()
+		route := RouteFrom(ctx)
+		method := c.Request.Method
+		switch method {
+		case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch,
+			http.MethodDelete, http.MethodConnect, http.MethodOptions, http.MethodTrace:
+		default:
+			method = "_OTHER"
+		}
+		_, path, matched := strings.Cut(route, " ")
+		if !matched {
+			path = route
+		}
+		ctx, span := tracer.Start(ctx, route, trace.WithNewRoot(), trace.WithSpanKind(trace.SpanKindServer),
+			trace.WithAttributes(
+				attribute.String("http.request.method", method),
+				attribute.String("http.route", path),
+				attribute.String("request_id", RequestIDFrom(ctx)),
+			))
+		defer func() {
+			status := c.Writer.Status()
+			span.SetAttributes(attribute.Int("http.response.status_code", status))
+			if status >= http.StatusInternalServerError {
+				span.SetStatus(codes.Error, "")
+			}
+			span.End()
+		}()
+		c.Request = c.Request.WithContext(ctx)
 		c.Next()
 	}
 }

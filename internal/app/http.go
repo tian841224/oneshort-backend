@@ -45,6 +45,7 @@ func (c *Container) httpHandler(routes []httpx.Route) (http.Handler, *httpx.Heal
 	engine := httpx.NewEngine(ew)
 	engine.Use(
 		httpx.RequestID(),
+		httpx.Trace(c.Tracer),
 		httpx.Observe(quietInfra(httpx.AccessLog(c.Logger)), c.Metrics.ObserveHTTP, c.observeBusinessActivity),
 		httpx.Recover(ew),
 		httpx.SecurityHeaders(c.Config.AppEnv.UsesHTTPS()),

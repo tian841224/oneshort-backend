@@ -17,6 +17,8 @@
 
 兩個環境使用**同一個 image、同一份程式碼**，差異只在 `APP_ENV` 選到的環境設定，以及各環境自己的連線字串與機密（見 [09 §1](09-operations.md#1-設定internalplatformconfig)）。業務與安全參數是程式常數，不因環境改變。
 
+後端程式已支援選填的 OTLP 連線。Render 與 EC2 分別設定 [兩項連線資料](09-operations.md#11-環境變數機密與連線字串)，不要傳給前端。Demo 送出追蹤與日誌，正式僅送追蹤。以下監控拓樸為部署目標，Alloy、儀表板、外部檢查與告警待另案設定及實測。
+
 ## 2. Demo 環境（免費）
 
 用途：展示與試用。不保證資料保存，不承諾可用性。
@@ -121,7 +123,7 @@ Demo 也使用自訂網域，規則見 [§5](#5-網域與-cookie)。
                               └──► Supabase PostgreSQL（外部服務）
 ```
 
-- EC2 上以 [09 §6](09-operations.md#6-部署) 的 `deploy/compose.yaml` 部署；compose 內包含 `oneshort`、Redis 與 Grafana Alloy（監控，見 [11](11-observability.md)），**不包含 PostgreSQL**，`DB_URL` 指向 Supabase。
+- EC2 上以 [09 §6](09-operations.md#6-部署) 的 `deploy/compose.yaml` 部署；目標配置包含 `oneshort`、Redis 與 Grafana Alloy（監控另案接入，見 [11](11-observability.md)），**不包含 PostgreSQL**，`DB_URL` 指向 Supabase。
 - 現階段跑 `oneshort all` ×1；需要擴充時依 [design/01 §1](../design/01-system-architecture.md#1-執行拓樸) 拆成 `api` ×N + `worker` ×2。
 - 單機單一容器時，[09 §6](09-operations.md#6-部署) 的「滾動更新」實際上是重啟：更新期間 API 中斷數秒、所有 WebSocket 斷線後重連。現階段接受這個中斷，發版選在離峰時段；需要不中斷時再改成兩個容器輪替或拆成多實例。
 - Redis 與後端同機，EC2 重啟時 Redis 也會清空。PostgreSQL 的業務資料和已保存的快照不受影響。尚未彙整的在線峰值可能偏低或缺日，見 [design/01 §2](../design/01-system-architecture.md#2-儲存角色)。

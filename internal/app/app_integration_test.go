@@ -21,6 +21,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/tian841224/oneshort-backend/internal/app"
 	"github.com/tian841224/oneshort-backend/internal/identity"
@@ -285,6 +286,30 @@ func TestMetrics_RequiresBearerTokenAndCarriesLabels(t *testing.T) {
 	body := string(r.body)
 	require.True(t, strings.Contains(body, `http_requests_total{env="demo",method="GET",route="unmatched",service="backend",status="404"} 1`), body)
 	require.True(t, strings.Contains(body, `go_goroutines{env="demo",service="backend"}`))
+}
+
+func TestHTTPHandler_TracksDatabaseTimeOnlyForAPIRequests(t *testing.T) {
+	p := testPlatform(t, config.EnvDemo, discord.NewFake(frontend+"/auth/discord/callback"), testkit.NewRedis(t))
+	tracer, record := testkit.NewTraceRecorder(t)
+	p.Tracer = tracer
+	h, _, err := buildTestContainer(t, p).HTTPHandler()
+	require.NoError(t, err)
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	require.Equal(t, http.StatusOK, do(t, srv, http.MethodGet, "/readyz", nil).status)
+	require.Empty(t, record.Ended())
+
+	require.Equal(t, http.StatusOK, do(t, srv, http.MethodGet, "/api/v3/catalog/maps", nil).status)
+	spans := record.Ended()
+	require.GreaterOrEqual(t, len(spans), 2)
+	root := spans[len(spans)-1]
+	require.Equal(t, trace.SpanKindServer, root.SpanKind())
+	require.Equal(t, "GET /api/v3/catalog/maps", root.Name())
+	for _, s := range spans[:len(spans)-1] {
+		require.Equal(t, trace.SpanKindClient, s.SpanKind())
+		require.Equal(t, "PostgreSQL", s.Name())
+		require.Equal(t, root.SpanContext().SpanID(), s.Parent().SpanID())
+	}
 }
 
 func TestContainer_JobsRegisterAndExecuteInScheduler(t *testing.T) {
