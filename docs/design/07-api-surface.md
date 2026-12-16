@@ -53,7 +53,7 @@
 | Method | Path | 存取 | 說明 |
 |---|---|---|---|
 | GET | `/parties` | public | 預設公開，附 `preview{vacancy_count,vacancies,members}`，密碼房驗證前也能預覽，欄位見 design/03。`mine=true` 與 `guild_id` 互斥。公會模式限現任會員，預設招募中與已滿員，可指定 `status=CLOSED` 查歷史，卡片另含 `note`、`slots[].occupied` 與席位條件（design/03 §6）。篩選含 `kind`、`type`、`status`、`time_scope`、`target`、`job_class_id`、`level` |
-| POST | `/parties` | session | 建立隊伍，回 201 詳情。`scope=GUILD` 只允許現任會員建立 `STANDARD`，必填 `guild_id`。公開隊伍不得指定公會 |
+| POST | `/parties` | session | 建立隊伍，回 201 詳情。`scope=GUILD` 只允許現任會員建立 `STANDARD`，必填 `guild_id`。公開隊伍不得指定公會。`slots[i].character_id`（選填）可在建立時把建立者的其他啟用角色放進第 2 席起的指定席位，細節見 design/03 §4 |
 | GET | `/parties/{partyId}` | public | 公會隊伍另附 `guild_id`，限現任會員。詳情（依 viewer 遮罩密碼、頻道，`viewer.is_visitor` 表示有快速隊伍看房資格）。目前隊伍訂閱撤銷時重讀，關團當時在隊的帳號可在 72 小時內讀 `status=CLOSED`、`close_reason` 和唯讀席位 |
 | PATCH | `/parties/{partyId}` | session | 編輯房間，回 200 詳情（不含密碼）。隊長與公會管理者可依 ID 編輯隱藏隊伍，傳 `hidden: true` 手動隱藏可見的隊伍，`hidden: false` 恢復顯示。狀態不符回 409 `PARTY_VISIBILITY_CONFLICT` |
 | PUT | `/parties/{partyId}` | session | 編輯隊伍，必帶 `revision`、`base_slots`、`slots`，可用 `removed_member_ids` 明確移出。回 200 詳情（不含密碼），版本或席位衝突回 409（design/03 §13） |

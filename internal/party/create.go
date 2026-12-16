@@ -5,6 +5,7 @@ package party
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -19,7 +20,8 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
 )
 
-// CreateInput 是建立隊伍的輸入。透過 CreateParty 手動建隊時，隊長必須是呼叫者名下的角色並佔第一格。
+// CreateInput 是建立隊伍的輸入。透過 CreateParty 手動建隊時，隊長必須是呼叫者名下的角色並佔第一格，
+// 其餘席位可用 SlotInput.CharacterID 放入呼叫者名下的其他角色。
 type CreateInput struct {
 	LeaderCharacterID uuid.UUID
 	Kind              domain.Kind
@@ -107,6 +109,9 @@ func (m *Module) CreateParty(ctx context.Context, p principal.Principal, in Crea
 		if fresh.IsGuest() && !agg.Policy().GuestsMayParticipate() {
 			return ErrGuestNotAllowed
 		}
+		if err := m.lockCompanions(ctx, tx, p, snap.AssignedMembers); err != nil {
+			return err
+		}
 		if _, err := m.lockGuildAccess(ctx, tx, agg.Policy(), snap.GuildID, fresh.AccountID); err != nil {
 			return err
 		}
@@ -126,6 +131,22 @@ func (m *Module) CreateParty(ctx context.Context, p principal.Principal, in Crea
 		return Detail{}, err
 	}
 	return out, nil
+}
+
+// lockCompanions 鎖定隊長指定的其他角色，確認都是呼叫者名下仍啟用的角色。
+// 同帳號的操作已被帳號鎖序列化，這裡依角色 ID 升序上鎖以維持固定順序。
+func (m *Module) lockCompanions(ctx context.Context, tx db.Tx, p principal.Principal, members []domain.AssignedMember) error {
+	ids := make([]uuid.UUID, len(members))
+	for i, member := range members {
+		ids[i] = member.CharacterID
+	}
+	slices.SortFunc(ids, func(a, b uuid.UUID) int { return slices.Compare(a[:], b[:]) })
+	for _, id := range ids {
+		if _, _, err := m.identity.LockOwnedCharacter(ctx, tx, p, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // 新隊伍尚未寫入，不用鎖自己的列。帳號鎖會讓同帳號的新申請等建隊交易結束。
@@ -185,13 +206,16 @@ func insertNewParty(ctx context.Context, tx db.Tx, writer *outbox.Writer, s doma
 	for _, member := range s.AssignedMembers {
 		id, err := uuid.NewV7()
 		if err != nil {
-			return fmt.Errorf("party: 產生配對成員 ID 失敗: %w", err)
+			return fmt.Errorf("party: 產生成員 ID 失敗: %w", err)
 		}
 		if err := insertMember(ctx, q, sqlcgen.InsertMemberParams{
 			ID: id, PartyID: s.ID, SlotID: &member.SlotID, CharacterID: &member.CharacterID,
 			Exclusive: policy.Exclusive(), JoinedAt: s.CreatedAt,
 		}); err != nil {
-			return fmt.Errorf("party: 寫入配對成員失敗: %w", err)
+			if db.IsUniqueViolation(err, "party_members_exclusive_uq") {
+				return ErrActivityConflict
+			}
+			return fmt.Errorf("party: 寫入初始成員失敗: %w", err)
 		}
 	}
 	return publishListChanged(ctx, tx, writer, policy, s.ID, s.Revision, s.GuildID)
