@@ -74,7 +74,7 @@ func InTx(ctx context.Context) bool
 
 ### 5.1 全域順序
 
-`identity.accounts` → `identity.characters` → `guild.guilds` → `guild.guild_members` → `party.parties` → party 子表 → 其他葉節點。同一張表多列：主鍵升序、單一語句（`WHERE id = ANY($1) ORDER BY id FOR UPDATE`）。
+`identity.accounts` → `identity.characters` → `guild.guilds` → `guild.guild_members` → `party.parties` → party 子表 → `messaging.direct_rooms` → 其他葉節點。同一張表多列：主鍵升序、單一語句（`WHERE id = ANY($1) ORDER BY id FOR UPDATE`）。
 
 新增封禁時，帳號鎖之前先用獨立敘述取得 `pg_advisory_xact_lock(1869835589, hashtext(subject))`。Discord 登入、綁定與確認合併對同一個鍵改取 `pg_advisory_xact_lock_shared`。鎖後另以新敘述按完整身分鍵核對綁定及封禁，切勿先持有帳號鎖再要求身分鎖。解除封禁只在管理員帳號之後鎖指定的 `identity.bans` 紀錄。見 [ADR-DRAFT-29](../adr/ADR-DRAFT-29-discord-ban-lock.md)。
 
@@ -103,6 +103,8 @@ Telegram 指令先用 `identity.LockSystemAdmin` 以 `FOR UPDATE` 鎖定固定�
 - [訪客登出、登入既有會員或過期](../design/02-identity-and-session.md#5-訪客生命週期)時，先以 `FOR NO KEY UPDATE` 鎖住訪客帳號，再依 `party.guest_activity_v` 找出受影響的隊伍。以單一語句按 ID 升序 `FOR UPDATE` 鎖住這些隊伍，再依最新名單與資格處理離隊、交接、取消申請及撤銷訂閱。
 - 過期排程先以 `FOR NO KEY UPDATE SKIP LOCKED` 鎖訪客帳號，再按 ID 升序以 `FOR UPDATE` 鎖住尚未撤銷的 session，確認全數失效才結束訪客身分。清除排程另以 `FOR UPDATE SKIP LOCKED` 鎖帳號，重驗隊伍資格、關團名單與聊天保留期限後才能刪除。
 - `oneshort seed` 在單一交易依序鎖住既有示範帳號（`FOR NO KEY UPDATE`）和示範角色（`FOR SHARE`），重驗角色歸屬、代碼與啟用狀態。兩個示範會員都符合時，依固定 ID 以 `FOR UPDATE` 查詢示範公會，僅在查無資料時建立公會與初始成員。已解散的公會仍保留原列。接著以 `FOR UPDATE` 鎖住現有示範隊伍，補快速房前也檢查即時席位及待審申請。最後，若 `ADMIN01` 仍符合示範管理員身分，取得公告交易鎖、檢查首次建立紀錄並視需要新增公告。略過建會或建隊不影響這項檢查。
+- 私訊開聊及發言先鎖雙方帳號並重驗身分，再鎖房間。已讀與離開先鎖自己帳號。合併及結束身分依房間 ID 升序批次鎖定，合併等鎖後重新查詢繼承關係。見 [ADR-DRAFT-34](../adr/ADR-DRAFT-34-direct-rooms.md)。
+- 修改與停用角色時使用帳號 `FOR NO KEY UPDATE`，角色仍依 ID 升序 `FOR UPDATE`。等候私訊鎖期間允許合併帳號外鍵的 `KEY SHARE`。清除已結束訪客時仍採帳號 `FOR UPDATE`，合併透過 `identity.direct_peers_v` 排除這些對象。
 - 隊聊發言只寫 messaging。在帳號與角色鎖之後，以 `FOR SHARE` 讀取發言者的在隊成員列直到提交，不鎖隊伍列。新增成員仍須先鎖隊伍，再按 ID 升序 `FOR UPDATE` 鎖住在隊的真實成員，等已取得資格的發言提交後，以下一條 SQL 讀取聊天起點。閒置掃描沿用相同鎖定方式，下一條 SQL 讀最後發言時間。關團結束所有席位後才清除隊聊。見 [ADR-DRAFT-20](../adr/ADR-DRAFT-20-party-chat-visibility.md)。
 - 公會同理：修改會員、申請、公告、配對前先鎖 `guild.guilds` 該列。
 - 配對試算使用唯讀快照。建立或取代草案時先鎖操作者帳號、公會與操作者的會員列，重驗幹部權限。候選名冊到確認建隊時才上鎖。
