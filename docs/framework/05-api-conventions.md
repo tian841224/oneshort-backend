@@ -174,7 +174,7 @@ type Error struct {
 
 ## 8. 冪等（`Idempotency-Key`）
 
-- 有 session 的 POST／PUT／PATCH／DELETE 可帶 `Idempotency-Key`（UUID）。依 IP 限流的公開寫入預設忽略此鍵。只有 `POST /bug-reports` 明確啟用 `Route.IdempotentWithSession`，每次請求先計入 IP 限流，解析到 session 才處理冪等鍵。匿名一律忽略。見 [ADR-DRAFT-28](../adr/ADR-DRAFT-28-public-session-idempotency.md)。 Telegram webhook 獨立依 `update_id` 去重。
+- 有 session 的 POST／PUT／PATCH／DELETE 可帶 `Idempotency-Key`（UUID）。依 IP 限流的公開寫入預設忽略此鍵。只有 `POST /bug-reports` 明確啟用 `Route.IdempotentWithSession`，每次請求先計入 IP 限流，解析到 session 才處理冪等鍵。匿名一律忽略。若在其他存取等級、非依 IP 限流或非寫入的路由啟用此選項，`Mount` 會回傳錯誤並阻止啟動。見 [ADR-DRAFT-28](../adr/ADR-DRAFT-28-public-session-idempotency.md)。Telegram webhook 獨立依 `update_id` 去重。
 - 範圍：`(account_id, key)`，並記錄 method、路徑（含 query）、body 雜湊。
 - 流程：
   1. 中介層查 `platform.idempotency_keys`。雜湊不同回 409 `IDEMPOTENCY_KEY_MISMATCH`，沒有紀錄則往下執行。已完成且雜湊相同時，先執行路由宣告的 `AuthorizeReplay`（若有），通過才重放原狀態碼與 body。拒絕時回傳目前的授權錯誤，不執行寫入。

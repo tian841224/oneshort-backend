@@ -7,7 +7,9 @@ package app_test
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -43,6 +45,7 @@ func TestTelegram_RollbackAndRetry(t *testing.T) {
 	require.NoError(t, err)
 	r := s.webhook(t, ownerUpdate(1, "/announce 測試公告"), nil)
 	require.Equal(t, 500, r.status)
+	require.Equal(t, 1, strings.Count(s.logs.String(), "Telegram 指令交易失敗"))
 	for _, private := range []string{"test_bot_event_ck", "測試公告", botSecret} {
 		require.NotContains(t, string(r.body), private)
 	}
@@ -52,6 +55,11 @@ func TestTelegram_RollbackAndRetry(t *testing.T) {
 	_, err = s.pool.Exec(ctx, "ALTER TABLE platform.outbox_events DROP CONSTRAINT test_bot_event_ck")
 	require.NoError(t, err)
 	s.command(t, 1, "/announce 測試公告")
+	logs := s.logs.String()
+	require.Equal(t, 1, strings.Count(logs, "Telegram 指令交易失敗"))
+	for _, private := range []string{"test_bot_event_ck", "SQLSTATE", "/announce", "測試公告", "update_id", botSecret} {
+		require.NotContains(t, logs, private)
+	}
 	s.requireGuildCount(t, 1, "SELECT count(*) FROM moderation.announcements")
 	s.requireGuildCount(t, 1, "SELECT count(*) FROM moderation.telegram_updates")
 	s.requireModerationEvents(t, 1, 0)
@@ -152,7 +160,7 @@ func (b *unavailableBot) Send(ctx context.Context, _, _ int64, _ string) error {
 
 func TestTelegram_SendFailureDoesNotUndoOrRetry(t *testing.T) {
 	out := &unavailableBot{started: make(chan struct{}), finish: make(chan struct{})}
-	s := startBotServer(t, out)
+	s := startBotServer(t, out, io.Discard)
 	body := ownerUpdate(31, "/notice 發送失敗")
 	r := s.webhook(t, body, nil)
 	require.Equal(t, 200, r.status)

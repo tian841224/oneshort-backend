@@ -72,6 +72,7 @@ func (m *Module) processTelegram(ctx context.Context, update telegramUpdate) err
 	})
 	if err != nil {
 		// 交易錯誤可能包含輸入內容，不能交給 HTTP 錯誤日誌。
+		m.bot.logger.ErrorContext(ctx, "Telegram 指令交易失敗")
 		return apperr.ErrInternal
 	}
 	if reply != "" {

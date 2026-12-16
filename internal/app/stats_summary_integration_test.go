@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -72,10 +73,14 @@ type summaryMemberCounter struct {
 	*identity.Module
 	calls    atomic.Int64
 	failNext atomic.Bool
+	wait     <-chan struct{}
 }
 
 func (c *summaryMemberCounter) CountMembers(ctx context.Context, q db.Querier) (int64, error) {
 	c.calls.Add(1)
+	if c.wait != nil {
+		<-c.wait
+	}
 	if c.failNext.Swap(false) {
 		return 0, apperr.ErrInternal
 	}
@@ -96,15 +101,19 @@ func TestStatsSummary_ConcurrentRefreshAndRetry(t *testing.T) {
 		require.Equal(t, apperr.CodeSystemInternalError, problem(t, r).Code)
 		require.NotContains(t, string(r.body), "total_users")
 	}
+	get := func(ctx context.Context) *httptest.ResponseRecorder {
+		req := httptest.NewRequestWithContext(ctx, http.MethodGet, app.APIPrefix+"/stats/summary", nil)
+		req.Header.Set("X-Forwarded-For", randomIP())
+		r := httptest.NewRecorder()
+		h.ServeHTTP(r, req)
+		return r
+	}
 	refresh := func(want string) {
 		t.Helper()
 		before := counter.calls.Load()
 		var replies [8]*httptest.ResponseRecorder
 		testkit.RunConcurrently(len(replies), func(i int) error {
-			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, app.APIPrefix+"/stats/summary", nil)
-			req.Header.Set("X-Forwarded-For", randomIP())
-			replies[i] = httptest.NewRecorder()
-			h.ServeHTTP(replies[i], req)
+			replies[i] = get(t.Context())
 			return nil
 		})
 		for _, r := range replies {
@@ -124,4 +133,51 @@ func TestStatsSummary_ConcurrentRefreshAndRetry(t *testing.T) {
 	s.clk.Advance(time.Minute)
 	fail()
 	refresh(`{"total_users":3}`)
+
+	s.clk.Advance(time.Minute)
+	release := make(chan struct{})
+	counter.wait = release
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
+	before := counter.calls.Load()
+	startRequest := func(ctx context.Context) <-chan *httptest.ResponseRecorder {
+		reply := make(chan *httptest.ResponseRecorder, 1)
+		go func() { reply <- get(ctx) }()
+		return reply
+	}
+	refreshing := startRequest(t.Context())
+	require.Eventually(t, func() bool { return counter.calls.Load() == before+1 }, 2*time.Second, time.Millisecond)
+
+	// 一個請求逾時後，再主動取消另一個沒有期限的請求。兩者都不能等到更新結束。
+	checkStopped := func(reply <-chan *httptest.ResponseRecorder) {
+		t.Helper()
+		select {
+		case r := <-reply:
+			require.Equal(t, http.StatusInternalServerError, r.Code)
+			require.NotContains(t, r.Body.String(), "total_users")
+			require.Equal(t, before+1, counter.calls.Load())
+		case <-time.After(2 * time.Second):
+			t.Fatal("請求已取消或逾時，仍在等待會員數更新")
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	waiting := startRequest(ctx)
+	timed, stop := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer stop()
+	checkStopped(startRequest(timed))
+	require.ErrorIs(t, timed.Err(), context.DeadlineExceeded)
+	select {
+	case <-waiting:
+		t.Fatal("請求在取消前提早結束")
+	default:
+	}
+	cancel()
+	checkStopped(waiting)
+	require.ErrorIs(t, ctx.Err(), context.Canceled)
+	unblock()
+	r := <-refreshing
+	require.Equal(t, http.StatusOK, r.Code)
+	require.JSONEq(t, `{"total_users":3}`, r.Body.String())
+	require.Equal(t, before+1, counter.calls.Load())
 }
