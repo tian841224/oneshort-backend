@@ -100,12 +100,14 @@ func (s Status) Valid() bool {
 }
 
 // SlotInput 是建立時單一席位的條件；空的 JobClassIDs 代表不限職業，nil 等級代表不限。
+// CharacterID 是隊長放進此席的自己的其他角色，不受席位條件限制；第一席固定是隊長，不能指定。
 type SlotInput struct {
 	JobClassIDs []int16
 	MinLevel    *int16
 	MaxLevel    *int16
 	IsRequired  bool
 	Note        string
+	CharacterID *uuid.UUID
 }
 
 // GuildMatch 依席位順序保留配對名單，包含隊長。空席的角色 ID 為空 UUID。
@@ -165,7 +167,7 @@ type LeaderSnapshot struct {
 	JoinedAt    time.Time
 }
 
-// AssignedMember 是配對建隊時，除隊長外已取得席位的角色。
+// AssignedMember 是建立時除隊長外已取得席位的角色，來自公會配對或隊長指定自己的其他角色。
 type AssignedMember struct {
 	SlotID      uuid.UUID
 	CharacterID uuid.UUID
@@ -263,6 +265,7 @@ func New(in NewInput) (*Party, error) {
 	v.schedule(in, policy)
 	v.password(in, policy)
 	slots := v.slots(in, policy)
+	companions := v.companions(in, slots)
 
 	if err := v.err(); err != nil {
 		return nil, err
@@ -304,6 +307,7 @@ func New(in NewInput) (*Party, error) {
 			JoinedAt:    in.Now,
 		},
 	}
+	s.AssignedMembers = companions
 	if in.Match != nil {
 		if err := s.assignGuildMatch(policy, *in.Match); err != nil {
 			return nil, err
@@ -469,6 +473,36 @@ func (v *validator) slots(in NewInput, policy Policy) []SlotSnapshot {
 	for i, sl := range in.Slots {
 		field := fmt.Sprintf("slots[%d]", i)
 		out[i] = v.slot(in.SlotIDs[i], int16(firstSlotOrder+i), sl, policy, field+".")
+	}
+	return out
+}
+
+// companions 收集隊長在建立時放進指定席位的其他角色。角色歸屬與停用狀態由呼叫端在交易內鎖定後驗證。
+func (v *validator) companions(in NewInput, slots []SlotSnapshot) []AssignedMember {
+	if len(slots) != len(in.Slots) {
+		return nil
+	}
+	seen := map[uuid.UUID]bool{in.LeaderCharacter: true}
+	var out []AssignedMember
+	for i, sl := range in.Slots {
+		if sl.CharacterID == nil {
+			continue
+		}
+		field := fmt.Sprintf("slots[%d].character_id", i)
+		id := *sl.CharacterID
+		switch {
+		case in.Match != nil:
+			v.add(field, "公會配對建隊不能指定角色")
+		case i == 0:
+			v.add(field, "第一席固定是隊長")
+		case id == uuid.Nil:
+			v.add(field, "請提供有效的角色")
+		case seen[id]:
+			v.add(field, "同一個角色不能佔兩個席位")
+		default:
+			seen[id] = true
+			out = append(out, AssignedMember{SlotID: slots[i].ID, CharacterID: id})
+		}
 	}
 	return out
 }

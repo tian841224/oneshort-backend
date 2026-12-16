@@ -57,6 +57,8 @@ type slotRequest struct {
 	MaxLevel    *int16  `json:"max_level"`
 	IsRequired  bool    `json:"is_required"`
 	Note        string  `json:"note"`
+	// CharacterID 只用於建立隊伍：隊長放進此席的自己的其他角色。
+	CharacterID *string `json:"character_id" binding:"omitempty,uuid"`
 }
 
 type createPartyRequest struct {
@@ -77,7 +79,7 @@ type createPartyRequest struct {
 	RequiresApproval  bool          `json:"requires_approval"`
 	AllowUnlinked     *bool         `json:"allow_unlinked"`
 	ShowChannelOnCard bool          `json:"show_channel_on_card"`
-	Slots             []slotRequest `json:"slots"`
+	Slots             []slotRequest `json:"slots" binding:"dive"`
 }
 
 type listPartiesQuery struct {
@@ -152,6 +154,10 @@ func (r createPartyRequest) toInput() (CreateInput, error) {
 	}
 	for i, s := range r.Slots {
 		in.Slots[i] = domain.SlotInput{JobClassIDs: s.JobClassIDs, MinLevel: s.MinLevel, MaxLevel: s.MaxLevel, IsRequired: s.IsRequired, Note: s.Note}
+		if s.CharacterID != nil {
+			id := uuid.MustParse(*s.CharacterID)
+			in.Slots[i].CharacterID = &id
+		}
 	}
 	return in, nil
 }
