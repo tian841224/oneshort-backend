@@ -245,6 +245,31 @@ type SlotSummary struct {
 	Occupied    bool      `json:"occupied"`
 }
 
+// Vacancy 保留單一空位的全部可選職業，空陣列代表不限職業。
+type Vacancy struct {
+	SlotOrder   int16   `json:"slot_order"`
+	JobClassIDs []int16 `json:"job_class_ids"`
+	MinLevel    *int16  `json:"min_level"`
+	MaxLevel    *int16  `json:"max_level"`
+	IsRequired  bool    `json:"is_required"`
+}
+
+// PreviewMember 是未驗證密碼也能看到的角色資料。
+type PreviewMember struct {
+	SlotOrder  int16  `json:"slot_order"`
+	Name       string `json:"name"`
+	JobClassID int16  `json:"job_class_id"`
+	Level      int16  `json:"level"`
+	IsLeader   bool   `json:"is_leader"`
+}
+
+// PublicPreview 只列空位與在隊角色，兩者都略過手動佔位。
+type PublicPreview struct {
+	VacancyCount int             `json:"vacancy_count"`
+	Vacancies    []Vacancy       `json:"vacancies"`
+	Members      []PreviewMember `json:"members"`
+}
+
 // Summary 是列表中的一支隊伍。Channel 只在快速隊伍的開放房間且隊長開啟「卡片顯示頻道」時有值。
 type Summary struct {
 	ID               uuid.UUID
@@ -269,6 +294,7 @@ type Summary struct {
 	SlotCount        int
 	Leader           *Leader
 	Slots            []SlotSummary
+	Preview          *PublicPreview
 }
 
 // ListFilter 是列表的篩選條件，都是可選的。
@@ -308,26 +334,28 @@ func (m *Module) ListParties(ctx context.Context, p principal.Principal, f ListF
 	now := m.clock.Now()
 	var items []Summary
 	var err error
-	if f.GuildID == nil {
+	if f.Mine {
 		items, err = queryParties(ctx, sqlcgen.New(m.pool), p, f, req, now)
 	} else {
-		// 公會資格、分頁與席位必須在同一份快照，避免離會後取得新資料。
+		// 分頁與席位讀取同一份快照，確保版本、人數、名單和公會資格一致。
 		err = m.tx.RunReadOnly(ctx, func(ctx context.Context, tx db.Tx) error {
 			q := sqlcgen.New(tx)
-			_, err := q.FindPartyGuildRole(ctx, sqlcgen.FindPartyGuildRoleParams{
-				GuildID: *f.GuildID, AccountID: p.AccountID,
-			})
-			if db.IsNoRows(err) {
-				return ErrNotFound
-			}
-			if err != nil {
-				return err
+			if f.GuildID != nil {
+				_, err := q.FindPartyGuildRole(ctx, sqlcgen.FindPartyGuildRoleParams{
+					GuildID: *f.GuildID, AccountID: p.AccountID,
+				})
+				if db.IsNoRows(err) {
+					return ErrNotFound
+				}
+				if err != nil {
+					return err
+				}
 			}
 			cards, err := queryParties(ctx, q, p, f, req, now)
 			if err != nil {
 				return err
 			}
-			if err := includeGuildSlots(ctx, q, *f.GuildID, cards); err != nil {
+			if err := includeListSlots(ctx, q, f.GuildID, cards); err != nil {
 				return err
 			}
 			items = cards
@@ -374,7 +402,7 @@ func queryParties(ctx context.Context, q *sqlcgen.Queries, p principal.Principal
 	return out, err
 }
 
-func includeGuildSlots(ctx context.Context, q *sqlcgen.Queries, guildID uuid.UUID, cards []Summary) error {
+func includeListSlots(ctx context.Context, q *sqlcgen.Queries, guildID *uuid.UUID, cards []Summary) error {
 	if len(cards) == 0 {
 		return nil
 	}
@@ -384,7 +412,10 @@ func includeGuildSlots(ctx context.Context, q *sqlcgen.Queries, guildID uuid.UUI
 		ids[i] = cards[i].ID
 		byID[ids[i]] = &cards[i]
 	}
-	slots, err := q.ListGuildPartySlots(ctx, sqlcgen.ListGuildPartySlotsParams{GuildID: guildID, PartyIds: ids})
+	if guildID == nil {
+		return includePublicPreviews(ctx, q, ids, byID)
+	}
+	slots, err := q.ListGuildPartySlots(ctx, sqlcgen.ListGuildPartySlotsParams{GuildID: *guildID, PartyIds: ids})
 	if err != nil {
 		return err
 	}
@@ -395,6 +426,31 @@ func includeGuildSlots(ctx context.Context, q *sqlcgen.Queries, guildID uuid.UUI
 			ID: s.ID, SlotOrder: s.SlotOrder, JobClassIDs: s.JobClassIds, MinLevel: s.MinLevel, MaxLevel: s.MaxLevel,
 			IsRequired: s.IsRequired, Note: s.Note, Occupied: s.Occupied,
 		})
+	}
+	return nil
+}
+
+func includePublicPreviews(ctx context.Context, q *sqlcgen.Queries, ids []uuid.UUID, byID map[uuid.UUID]*Summary) error {
+	slots, err := q.ListPublicPartySlots(ctx, ids)
+	if err != nil {
+		return err
+	}
+	for _, card := range byID {
+		card.Preview = &PublicPreview{Vacancies: []Vacancy{}, Members: []PreviewMember{}}
+	}
+	for _, s := range slots {
+		preview := byID[s.PartyID].Preview
+		switch {
+		case !s.Occupied:
+			preview.Vacancies = append(preview.Vacancies, Vacancy{
+				SlotOrder: s.SlotOrder, JobClassIDs: s.JobClassIds, MinLevel: s.MinLevel, MaxLevel: s.MaxLevel, IsRequired: s.IsRequired,
+			})
+			preview.VacancyCount++
+		case s.CharacterName != nil:
+			preview.Members = append(preview.Members, PreviewMember{
+				SlotOrder: s.SlotOrder, Name: *s.CharacterName, JobClassID: *s.CharacterJobClassID, Level: *s.CharacterLevel, IsLeader: s.IsLeader,
+			})
+		}
 	}
 	return nil
 }

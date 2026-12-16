@@ -37,7 +37,7 @@ func (m *Module) MergeAccounts(ctx context.Context, tx db.Tx, sourceID, targetID
 	}); err != nil {
 		return fmt.Errorf("messaging.MergeAccounts: 搬移個人通知失敗: %w", err)
 	}
-	return nil
+	return m.mergeDirectRooms(ctx, tx, sourceID, targetID)
 }
 
 // Notify 在呼叫端提供的資料庫交易內依通知偏好過濾後寫入通知，並同交易 enqueue notification.created。

@@ -1,4 +1,4 @@
-// 用途：提供目前在線連線數與公開會員總數查詢。
+// 用途：提供目前在線連線數、線上角色與公開會員總數查詢。
 
 package stats
 
@@ -7,7 +7,9 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/tian841224/oneshort-backend/internal/identity"
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
+	"github.com/tian841224/oneshort-backend/internal/platform/page"
 )
 
 // Routes 回傳在線連線數路由。
@@ -15,6 +17,41 @@ func (m *Module) Routes() []httpx.Route {
 	return []httpx.Route{
 		{Method: http.MethodGet, Path: "/stats/online", Access: httpx.AccessPublic, Handler: m.handleGetOnline},
 	}
+}
+
+// OnlineCharacterRoutes 由組裝端另行掛載公開角色名單。
+func (m *Module) OnlineCharacterRoutes() []httpx.Route {
+	return []httpx.Route{
+		{Method: http.MethodGet, Path: "/stats/online-characters", Access: httpx.AccessPublic, Handler: m.handleOnlineCharacters},
+	}
+}
+
+type onlineCharactersQuery struct {
+	Name       *string `form:"name" binding:"omitempty,max=20"`
+	JobClassID *int16  `form:"job_class_id"`
+	MinLevel   *int16  `form:"min_level"`
+	MaxLevel   *int16  `form:"max_level"`
+	Limit      *int    `form:"limit"`
+	Cursor     *string `form:"cursor"`
+}
+
+func (m *Module) handleOnlineCharacters(c *gin.Context) error {
+	var q onlineCharactersQuery
+	if err := httpx.BindQuery(c, &q); err != nil {
+		return err
+	}
+	req, err := page.NewRequest[onlineCursor](q.Limit, q.Cursor)
+	if err != nil {
+		return err
+	}
+	out, err := m.listOnlineCharacters(c.Request.Context(), identity.OnlineCharacterFilter{
+		Name: q.Name, JobClassID: q.JobClassID, MinLevel: q.MinLevel, MaxLevel: q.MaxLevel,
+	}, req)
+	if err != nil {
+		return err
+	}
+	c.JSON(http.StatusOK, out)
+	return nil
 }
 
 type onlineCountResponse struct {

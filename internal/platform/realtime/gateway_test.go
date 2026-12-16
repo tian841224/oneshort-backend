@@ -120,12 +120,12 @@ func newFakePresence() *fakePresence {
 	return &fakePresence{renewCh: make(chan uuid.UUID, 32)}
 }
 
-func (p *fakePresence) Register(_ context.Context, _ uuid.UUID) error {
+func (p *fakePresence) Register(_ context.Context, _, _ uuid.UUID) error {
 	p.registered.Add(1)
 	return nil
 }
 
-func (p *fakePresence) Renew(_ context.Context, id uuid.UUID) error {
+func (p *fakePresence) Renew(_ context.Context, id, _ uuid.UUID) error {
 	p.renewed.Add(1)
 	select {
 	case p.renewCh <- id:
@@ -134,7 +134,7 @@ func (p *fakePresence) Renew(_ context.Context, id uuid.UUID) error {
 	return nil
 }
 
-func (p *fakePresence) Unregister(_ context.Context, _ uuid.UUID) error {
+func (p *fakePresence) Unregister(_ context.Context, _, _ uuid.UUID) error {
 	p.unregistered.Add(1)
 	return nil
 }

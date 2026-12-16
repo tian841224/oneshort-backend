@@ -23,7 +23,10 @@ func (m *Module) Jobs() []scheduler.Job {
 			Name:  "stats.online-broadcast",
 			Every: onlineBroadcastInterval,
 			Run: func(ctx context.Context, _ time.Time) error {
-				return m.BroadcastOnlineCount(ctx)
+				if err := m.BroadcastOnlineCount(ctx); err != nil {
+					return err
+				}
+				return m.broadcastOnlineCharacters(ctx)
 			},
 		},
 		{

@@ -1,5 +1,5 @@
 ---
-description: 即時推播、通知、訂閱撤銷、大廳、隊伍與公會聊天及訪客訊息保留規則
+description: 即時推播、通知、訂閱撤銷、大廳、隊伍、公會與私訊聊天及訪客訊息保留規則
 covers:
   - internal/platform/realtime/
   - internal/platform/outbox/
@@ -58,7 +58,7 @@ worker（leader）的 outbox 派送者：
 
 | 種類 | 做法 | 為什麼可以不經 outbox |
 |---|---|---|
-| 系統訊息（在線人數） | stats 工作直接 PUBLISH 到 `broadcast` | 與資料庫無關 |
+| 系統訊息（在線人數、線上角色名單變動） | stats 每 10 秒比對，首次取得或變動時直接發布至 `broadcast` | 連線數來自 Redis。名單另查 PostgreSQL 核對有效角色，僅發布重讀提示。重連或收到 `system.resync` 時重讀兩份資料 |
 | **聊天快速通道** `chat.message_created` | messaging 的發送用例在交易 commit **之後**，由收到請求的 api 實例直接 PUBLISH 到 `rt:events` | 聊天訊息本身已存在 `chat_messages`；推播遺失時，客戶端在重連或 `system.resync` 後從聊天歷史補回。省掉派送者一跳與 outbox 的兩次寫入，延遲最低 |
 | **撤銷快速通道** `subscription.revoked` | 撤銷資格的用例在交易 commit **之後**，由收到請求的 api 實例（或執行排程的 worker）**再直接發布一次**；同一事件仍照常寫進 outbox | 聊天走快速通道、不等派送者，撤銷若只走 outbox 會比之後的聊天晚到。直接發布讓撤銷與聊天走同一條路徑、延遲相同；outbox 那一份保證最終一定送達。gateway 對同一筆撤銷重複收到時不做任何事（冪等） |
 
@@ -92,7 +92,8 @@ worker（leader）的 outbox 派送者：
 | `guild:{guildId}` | 有效公會成員 |
 | `guild:{guildId}:officers` | 會長、幹部 |
 | `lobby` | 任何人 |
-| `broadcast` | 任何人（系統公告、跑馬燈、在線人數） |
+| `direct:{roomId}` | 只限仍在聊天室的帳號。對方離開後僅能讀取保留期內的歷史與離開 |
+| `broadcast` | 任何人（系統公告、跑馬燈、在線人數、線上名單更新） |
 
 快速隊伍的看房者送出待審申請，或因隊長新增、更換密碼失去資格時，以 `subscription.revoked` 的 `room` 撤銷該帳號的 `party:{id}`。同帳號仍有成員資格時保留訂閱。最後一個角色離隊時會收到 `rooms` 同時撤銷狀態和聊天，回到看房狀態後可重新訂閱狀態房。詳見 [隊伍設計 §14](03-party.md#14-快速隊伍進房與看房資格36)。
 
@@ -130,7 +131,7 @@ worker（leader）的 outbox 派送者：
 |---|---|---|
 | `subscribe` | `{"op":"subscribe","ref":"r1","room":"party:…"}` | `{"op":"ack","ref":"r1"}` |
 | `unsubscribe` | `{"op":"unsubscribe","ref":"r2","room":"party:…"}` | `{"op":"ack","ref":"r2"}` |
-| `chat.send` | `{"op":"chat.send","ref":"r3","room":"lobby","client_msg_id":"<uuid>","body":"…"}`；`room` 只能是 `party:{id}:chat`、`guild:{id}`、`lobby`；公會房間改送 `body_html`（見 §4） | `{"op":"ack","ref":"r3","data":{"message_id":"…","created_at":"…"}}` |
+| `chat.send` | `{"op":"chat.send","ref":"r3","room":"lobby","client_msg_id":"<uuid>","body":"…"}`；`room` 只能是 `party:{id}:chat`、`guild:{id}`、`direct:{roomId}`、`lobby`；公會房間改送 `body_html`（見 §4） | `{"op":"ack","ref":"r3","data":{"message_id":"…","created_at":"…"}}` |
 
 - `ref`：客戶端自訂的請求代號，用來對應回覆。
 - 失敗回覆：`{"op":"error","ref":"r3","code":"<ErrorCode>","message":"…"}`，`code` 使用契約中同一份 `ErrorCode`（例如 `REQUEST_RATE_LIMITED`、`ACCESS_SESSION_REQUIRED`）。限流錯誤另帶 `retry_after` 整數秒數。私密房間訂閱等待 session 重驗逾時，或授權完成時 session 正在重驗（含授權期間開始的 resync），回 `SYSTEM_SESSION_VERIFYING`（`retry_after: 1`），連線保留，客戶端稍後重送訂閱，不視為登出。
@@ -184,29 +185,39 @@ worker（leader）的 outbox 派送者：
 
 全域識別碼的方案與 migration 相容性見 [ADR-DRAFT-16](../adr/ADR-DRAFT-16-global-chat-client-id.md)。
 
-- 表：`messaging.chat_messages(id bigint identity, channel_type, channel_id, sender_character_id, client_msg_id, body, body_html, body_html_sha256, created_at)`；`channel_type` = `PARTY`／`GUILD`／`LOBBY`；`UNIQUE(client_msg_id)`（`chat_messages_client_msg_uq`）在訊息留存期間跨角色、跨頻道去重；另以 `chat_messages_sender_character_id_idx` 支援角色外鍵清除。
+- 表：`messaging.chat_messages(id bigint identity, channel_type, channel_id, sender_character_id, client_msg_id, body, body_html, body_html_sha256, created_at)`；`channel_type` = `PARTY`／`GUILD`／`LOBBY`／`DIRECT`；`UNIQUE(client_msg_id)`（`chat_messages_client_msg_uq`）在訊息留存期間跨角色、跨頻道去重；另以 `chat_messages_sender_character_id_idx` 支援角色外鍵清除。
 - sender 只存角色 ID，外鍵指向 `identity.characters(id) ON DELETE CASCADE`，顯示資料 JOIN `character_profiles_v`。房間歷史索引為 `(channel_type, channel_id, created_at DESC, id DESC)`，清理索引為 `(channel_type, created_at, id)`。大廳的 `channel_id` 為 NULL。
 - **發送**（已確認：只用 WebSocket，不做 HTTP 備援）：
   1. 前端只以 WebSocket `chat.send` 發送，必帶 `client_msg_id`（全域唯一 UUID，每則新訊息由客戶端產生）。WebSocket 斷線期間不能發送：前端應停用輸入框或把待送訊息暫存在本機，重連後用**同一個** `client_msg_id` 與原文重送；切換帳號須清除舊身分待送佇列。
   2. gateway 依 `chat_lobby`／`chat_party`／`chat_guild` 類別在交易**之前**限流（限流會呼叫 Redis，不得放進交易），再呼叫 messaging 用例 `sendMessage`：交易內授權 → 插入訊息 → commit。識別碼重複時，只有目前發送角色、房間及原始本文完全一致才回原 ack；其餘回 `MESSAGING_CHAT_CLIENT_ID_CONFLICT`，不回傳既有訊息 ID、時間或內容，不新增訊息或發布事件。公會以 JSON 解碼後、清洗前的 `body_html` UTF-8 位元組計算 SHA-256。即使清洗結果相同，原文不同也不能重用同一識別碼。
-  3. 新增成功時，commit 後走**聊天快速通道**直接發布 `chat.message_created`（§1），再回覆 ack。重送回原訊息的 ack。大廳與隊伍遇到全空白本文時只回 `{op: "ack", ref}`，不計入發言頻率。
+  3. 新增成功時，commit 後走**聊天快速通道**直接發布 `chat.message_created`（§1），再回覆 ack。重送回原訊息的 ack。大廳、隊伍與私訊遇到全空白本文時只回 `{op: "ack", ref}`，不計入發言頻率。
   4. 客戶端以訊息 ID 排序顯示；可先樂觀顯示，收到 ack 後以正式 ID 取代。
 - 讀取歷史仍走 HTTP `GET /parties/{id}/messages`、`/lobby/messages`、`/guilds/{id}/messages`（重連、resync 後補資料用）。
 - 大廳與隊聊發言都須有有效 session，訪客與會員都能使用。發言交易先由 `identity.LockCurrentCharacter` 重驗 session 與目前角色。沒有目前角色時回 `IDENTITY_CURRENT_CHARACTER_REQUIRED`。公會聊天限現任成員，發言及重送均須先重驗目前角色，再以 `guild.LockMemberRole` 鎖定有效公會與成員資格。失去資格後重送也會回 `ACCESS_FORBIDDEN`。
 - 一般與快速隊伍發言（含重送）還須透過 `party.LockChatSender` 確認目前角色仍在隊。公會隊伍先鎖公會與成員以核對最新資格，未在隊的會長或幹部不能發言。切換到未入隊的角色後仍能收訊息，但不能代替隊內的角色發言。發言或訂閱不符資格時回 `ACCESS_FORBIDDEN`。同帳號每秒可發 1 則隊聊，可突發 5 則，與大廳額度分開。只要指向合法隊聊房間，即使識別碼或本文欄位無效，仍使用隊聊額度。合法的純空白訊息不計次。
 - 隊聊歷史在同一份唯讀交易快照中透過 `party.GetChatAfterID` 核對成員資格及入隊起點，非成員或已關團回 404 `PARTY_NOT_FOUND`。同帳號最後一個角色離開前共用起點，再次入隊就重算（C73）。HTTP 與 gateway 均排除編號小於或等於起點的訊息，包含其他實例延遲發布的訊息。
-- 保留：隊伍與大廳最近 100 則、最多 24 小時；公會最近 100 則、最多 30 天。大廳歷史公開讀取。大廳與隊聊皆在可見期間內取最新 100 則，由舊到新回傳 `{items, next_cursor: null}`，不提供游標或自訂筆數。每則包含 `{message_id, body, sender, created_at}`，`message_id` 是十進位字串，`sender` 為 `{id, name, job_class_id, level}`。`messaging.chat-retention` 每 10 分鐘分批刪除過期訊息。
+- 保留：隊伍與大廳最近 100 則、最多 24 小時；公會最近 100 則、最多 30 天。私訊保留 7 天，依發送時間逐則到期，不限總則數。大廳歷史公開讀取。大廳與隊聊皆在可見期間內取最新 100 則，由舊到新回傳 `{items, next_cursor: null}`，不提供游標或自訂筆數。每則包含 `{message_id, body, sender, created_at}`，`message_id` 是十進位字串，`sender` 為 `{id, name, job_class_id, level}`。`messaging.chat-retention` 每 10 分鐘分批刪除過期訊息。
 - 公會歷史與資格查詢共用唯讀快照。非成員、已停用或不存在的公會回 404 `GUILD_NOT_FOUND`。現任成員可讀加入前的訊息，先依 `created_at DESC, id DESC` 取未滿 30 天的最新 100 則，再依 `cursor` 往前翻。每頁 `limit` 預設 20，範圍 1–100，回傳順序由舊到新。訊息欄位與隊聊相同，本文改用 `body_html`。沒有更早的訊息時 `next_cursor` 為 null。
 - 訪客登出、過期或登入既有會員後，大廳與隊聊訊息仍以原訪客角色顯示，保留原文與發送時間。登入不會重算期限，也不會讓會員取得訪客的隊聊權限。註冊新會員時沿用同一角色（C74、C86）。
 - 隊伍關閉時，party 在同一交易內結束成員資格並呼叫 `messaging.DeletePartyChat` 清除該隊訊息。若關團回滾，訊息也保留。
 - 公開 view `messaging.party_chat_activity_v(party_id, created_at, message_id)` 只列隊伍聊天。閒置掃描透過房間歷史索引讀取最新時間，入隊時透過 `chat_messages_party_id_idx`（僅 PARTY，`channel_id, id DESC`）讀取最新訊息編號。發言只讀取並鎖定在隊資格，不寫入隊伍資料。見 [ADR-DRAFT-20](../adr/ADR-DRAFT-20-party-chat-visibility.md)。
-- 同帳號的不同 session 和 WebSocket 連線共用同一頻道類型的額度。隊聊與公會聊天分開計算，各可連發 5 則，每秒恢復 1 則。類別與數值見 [framework/07 §6](../framework/07-security.md#6-限流platformratelimit)（大廳 `chat_lobby`、隊伍 `chat_party`、公會 `chat_guild`）。
+- 同帳號的不同 session 和 WebSocket 連線共用同一頻道類型的額度。隊聊與公會聊天分開計算，各可連發 5 則，每秒恢復 1 則。類別與數值見 [framework/07 §6](../framework/07-security.md#6-限流platformratelimit)（大廳 `chat_lobby`、隊伍與私訊共用 `chat_party`、公會 `chat_guild`）。
 - 內容（已確認）：
-  - **隊伍、大廳**：純文字，存 `body`，原樣儲存、前端以文字渲染；上限 2000 Unicode 字元。
+  - **隊伍、大廳、私訊**：純文字，存 `body`，原樣儲存、前端以文字渲染；上限 2000 Unicode 字元。
   - **公會**：允許 HTML，只儲存清洗後的 `body_html` 和原文雜湊 `body_html_sha256`。發言時以 `platform/sanitize` 的公會 HTML 白名單清洗（與公會公告同一份 policy）。JSON 解碼後的原文含零字元（U+0000），或清洗後沒有可見文字，均回 `REQUEST_VALIDATION_FAILED`，不寫入也不推播。前端以 HTML 渲染。
   - **公會長度**（已確認 Q19，C33）：以清洗後**看得到的文字**計，上限 10000 字元；另外清洗後的 HTML 全長上限 20000 字元，防止用大量標籤塞爆。
   - 新增的公會訊息須有 `body_html` 和 32 位元組的 `body_html_sha256`，`body` 為 NULL。舊資料若無原文雜湊，查詢時重新清洗且不可重送。其他頻道的兩個 HTML 相關欄位均為 NULL，純文字 `body` 去除前後 Unicode 空白後須為 1～2000 字元。
-  - `chat.send`：隊伍、大廳房間送 `body`；公會房間送 `body_html`；送錯欄位或混用兩者（含 null）回 `REQUEST_VALIDATION_FAILED`。`chat.message_created` 事件依頻道帶 `body` 或 `body_html`。
+  - `chat.send`：隊伍、大廳、私訊房間送 `body`；公會房間送 `body_html`；送錯欄位或混用兩者（含 null）回 `REQUEST_VALIDATION_FAILED`。`chat.message_created` 事件依頻道帶 `body` 或 `body_html`。
+
+### 4.1 一對一私訊
+
+- 每對帳號共用一筆 `messaging.direct_rooms`。主鍵 `id` 是房間 UUID，`low_account_id < high_account_id` 且組合唯一。兩側各存一組 `character_id`、`left`、`read`，未離開的一側必須有帳號和角色。已讀訊息編號從 0 起算，單調遞增。兩側清單索引按帳號、`updated_at DESC, id DESC` 排序。
+- `DirectRoutes()` 目前僅在整合測試掛載。前端接入時由 `APIRoutes()` 開放。
+- 會員與有效訪客以目前角色和對方的啟用角色開聊，不能跟自己開聊。首次開聊的兩個角色 ID 固定，從 `identity.character_profiles_v` 讀取最新顯示資料。切角、換裝置、離線、停用部分角色都不改署名，也不向對方揭露其他角色。 已有對話時，即使目前工作階段未選角，只要帳號仍有啟用角色就能沿用初次署名。
+- 建立及新訊息更新 `updated_at`。訊息以 `DIRECT` 和房間 ID 區分，`chat_messages_direct_idx` 支援依房間、訊息編號倒序翻頁。每頁由舊到新。只計算尚未到期且超過本人已讀位置的對方訊息。已讀只接受雙方仍在時該房可見的訊息編號。對方已離開時回 409，維持原已讀位置且不發布清單事件。到期即不可見，清理排程只刪本文所在的訊息列。零則訊息的房間仍保留。
+- 建立、發言和離開在交易中通知雙方重讀清單，標記已讀只通知自己。已離開的對方不再接收更新。本文只走原房間的聊天快速通道。離開時向本人送出 `subscription.revoked`，所有裝置移除該房和未讀。另一方看到 `peer_left=true`，顯示「對方已離開」。依房間鎖決定發言與離開順序，離開生效後，重送也不能再發言。
+- 任一側離開即永久禁止兩個帳號再聊。訪客結束、停用最後一個角色或合併來源帳號視同離開。訪客原地註冊保留對話。合併時來源的舊訊息不移轉，禁止關係延續到目標。目標與該對象已有對話時目標也離開，沒有對話時只建立雙方均離開、無角色的禁止紀錄。詳見 [私訊房間與會員合併](../adr/ADR-DRAFT-34-direct-rooms.md)。
+- 訪客帳號清除前檢查整間房最後 7 天的訊息。帳號、角色外鍵均為 `ON DELETE SET NULL`，清除後對方仍能從清單離開，`peer` 為 `null`。
 
 ## 5. 事件命名與清單
 
@@ -219,11 +230,13 @@ worker（leader）的 outbox 派送者：
 | 事件類型 | 房間 | Payload 欄位 |
 |---|---|---|
 | `system.online_count` | `broadcast` | `{ online_count }`（目前在線連線數） |
+| `system.online_characters_changed` | `broadcast` | `{}`，首次比對或線上角色名單、顯示欄位變動時重讀名單 |
+| `direct.room_changed` | `account:{id}` | `{room_id}`，重讀私訊清單，重連時也重新查詢 |
 | `system.announcements.changed` | `broadcast` | `{}`，重讀公告列表第一頁及最新公告 |
 | `system.notice.updated` | `broadcast` | `{}`，重讀跑馬燈 |
 | `character.updated` | `account:{id}` | `{ character_id, code, name, job_class_id, level, is_active }`（`code` 訪客為 `null`；供前端直接更新角色顯示） |
 | `notification.created` | `account:{id}` | `{ notification_id, type, data, actor, created_at }`（`actor` 為 `{ id, code, name, job_class_id, level } \| null`） |
-| `chat.message_created` | `lobby`、`party:{id}:chat` 或 `guild:{id}` | `{ message_id, body, sender: {id, name, job_class_id, level}, created_at }`。公會只帶 `body_html`，省略 `body`。角色資料取發送當下的值，僅送到該訊息所屬房間 |
+| `chat.message_created` | `lobby`、`party:{id}:chat`、`direct:{roomId}` 或 `guild:{id}` | `{ message_id, body, sender: {id, name, job_class_id, level}, created_at }`。公會只帶 `body_html`，省略 `body`。角色資料取發送當下的值，僅送到該訊息所屬房間 |
 | `parties.changed` | `parties:public` 或 `guild:{id}` | `{ party_id, revision }`，公會隊伍只送所屬公會。用戶端依權限重新查詢列表 |
 | `party.application_created`、`party.application_cancelled` | `party:{id}` | `{ party_id, application_id }`（收到申請或申請人自行取消） |
 | `party.member_joined`、`party.member_left`、`party.updated` | `party:{id}` | `{ party_id, revision }`（成員異動或隊伍更新，含訪客與離會隊長交接） |
@@ -248,8 +261,11 @@ worker（leader）的 outbox 派送者：
 | 方法 | 呼叫者 | 說明 |
 |---|---|---|
 | `Notify(ctx, tx, []Notification)` | 所有業務模組 | 在呼叫者交易內依偏好寫入通知並 enqueue `notification.created` |
-| `MergeAccounts(ctx, tx, sourceID, targetID)` | identity | 只修改通知收件帳號，保留 ID、內容、發起角色、已讀狀態及時間，不重發 `notification.created` |
-| `OnGuestPurging(ctx, tx, accountID) (canPurge bool, err error)` | identity 清除排程 | 在同一交易檢查訪客的大廳與隊伍發言。仍有未滿 24 小時的訊息時回傳 `false, nil`，保留帳號與角色，等待下次清除 |
+| `MergeAccounts(ctx, tx, sourceID, targetID)` | identity | 來源退出私訊並讓目標繼承禁止關係。通知只修改收件帳號，保留 ID、內容、發起角色、已讀狀態及時間，不重發 `notification.created` |
+| `Rooms()` | app | 向 Gateway 登記私訊訂閱授權 |
+| `DirectRoutes()` | app | 依工作階段身分處理個人私訊房間與歷史 |
+| `LeaveDirectRooms(ctx, tx, accountID)` | identity | 在原交易退出帳號仍在的私訊聊天室 |
+| `OnGuestPurging(ctx, tx, accountID) (canPurge bool, err error)` | identity 清除排程 | 在同一交易檢查訪客的大廳與隊伍發言（24 小時）及私訊雙方的訊息（7 天）。仍有未到期的訊息時回傳 `false, nil`，保留帳號與角色，等待下次清除 |
 | `Wire(parties, guilds)` | app | 注入隊伍和公會的聊天歷史查詢資格與發言資格檢查 |
 | `DeletePartyChat(ctx, tx, partyID)` | party | 隊伍關閉時刪除隊伍聊天 |
 
@@ -263,7 +279,7 @@ messaging 向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.ClientO
 
 ## 附錄：通知、聊天與即時更新業務規則
 
-> 本附錄定義個人通知、聊天（大廳、隊伍、公會）與即時更新的接收對象及留存規則。傳遞格式與房間命名依本文和 design/08 定義。
+> 本附錄定義個人通知、聊天（大廳、隊伍、公會、私訊）與即時更新的接收對象及留存規則。傳遞格式與房間命名依本文和 design/08 定義。
 
 ### 1. 個人通知
 
@@ -291,14 +307,14 @@ messaging 向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.ClientO
 
 ### 3. 聊天
 
-| | 大廳 | 隊伍 | 公會 |
-|---|---|---|---|
-| 誰能讀 | 任何人 | 成員（快速隊伍見 [隊伍業務規則](03-party.md#附錄隊伍業務規則) §10） | 現任成員 |
-| 誰能發 | 有有效 session 且已有目前角色的訪客或會員 | 目前選取的角色須在隊 | 有目前角色的現任成員 |
-| 長度上限 | 2000 字 | 2000 字 | 10000 字（見 [公會業務規則](04-guild.md#附錄公會業務規則) §8） |
-| 歷史 | 最近 100 則、24 小時 | 本次連續在隊期間，最近 100 則、24 小時 | 最近 100 則、30 天，含加入前的訊息 |
+| | 大廳 | 隊伍 | 公會 | 私訊 |
+|---|---|---|---|---|
+| 誰能讀 | 任何人 | 成員（快速隊伍見 [隊伍業務規則](03-party.md#附錄隊伍業務規則) §10） | 現任成員 | 未離開的參與帳號 |
+| 誰能發 | 有有效 session 且已有目前角色的訪客或會員 | 目前選取的角色須在隊 | 有目前角色的現任成員 | 雙方仍在且有角色的會員或有效訪客 |
+| 長度上限 | 2000 字 | 2000 字 | 10000 字（見 [公會業務規則](04-guild.md#附錄公會業務規則) §8） | 2000 字 |
+| 歷史 | 最近 100 則、24 小時 | 本次連續在隊期間，最近 100 則、24 小時 | 最近 100 則、30 天，含加入前的訊息 | 最近 7 天 |
 
-- 大廳與隊聊去除前後空白後計算字數，全空白訊息直接忽略。公會以清洗後的可見文字計算，另限清洗後 HTML 最多 20000 字，沒有可見文字就拒絕。各頻道超過上限均回「訊息過長」。
+- 大廳、隊聊與私訊去除前後空白後計算字數，全空白訊息直接忽略。公會以清洗後的可見文字計算，另限清洗後 HTML 最多 20000 字，沒有可見文字就拒絕。各頻道超過上限均回「訊息過長」。
 - 大廳歷史固定讀取最新 100 則。
 - 聊天是即時訊息，不會變成個人通知。
 - 訪客結束身分後，發言仍以原訪客名字顯示，依上表期限保留（C86）。
@@ -391,6 +407,7 @@ messaging 向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.ClientO
 | 情境 | 收件對象 |
 |---|---|
 | 在線人數（`system.online_count`） | 所有連線 |
+| 線上角色名單變動（`system.online_characters_changed`） | 所有連線 |
 | 公開公告異動（`system.announcements.changed`） | 所有連線 |
 | 跑馬燈更新（`system.notice.updated`） | 所有連線 |
 | 角色資料更新（`character.updated`） | 角色擁有者、其參與的隊伍（用於刷新顯示） |

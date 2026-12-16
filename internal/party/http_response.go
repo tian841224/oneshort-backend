@@ -141,6 +141,7 @@ type summaryResponse struct {
 	SlotCount        int             `json:"slot_count"`
 	Leader           *leaderResponse `json:"leader"`
 	Slots            []SlotSummary   `json:"slots,omitempty"`
+	Preview          *PublicPreview  `json:"preview,omitempty"`
 }
 
 func toSummaryResponse(s Summary) summaryResponse {
@@ -149,7 +150,7 @@ func toSummaryResponse(s Summary) summaryResponse {
 		Type: string(s.Type), TargetName: s.TargetName, Title: s.Title, Note: s.Note, Channel: s.Channel,
 		RequiresPassword: s.RequiresPassword, RequiresApproval: s.RequiresApproval, AllowUnlinked: s.AllowUnlinked,
 		Status: string(s.Status), ActiveUntil: s.ActiveUntil, Revision: s.Revision, CreatedAt: s.CreatedAt,
-		MemberCount: s.MemberCount, SlotCount: s.SlotCount, Slots: s.Slots,
+		MemberCount: s.MemberCount, SlotCount: s.SlotCount, Slots: s.Slots, Preview: s.Preview,
 	}
 	if s.Leader != nil {
 		r.Leader = &leaderResponse{ID: s.Leader.ID, Name: s.Leader.Name, JobClassID: s.Leader.JobClassID, Level: s.Leader.Level}

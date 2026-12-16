@@ -9,7 +9,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 
 	"github.com/tian841224/oneshort-backend/internal/kernel/gamecalendar"
@@ -78,7 +77,7 @@ end
 return {online, now}
 `)
 
-func (m *Module) updatePresence(ctx context.Context, op string, connID uuid.UUID) (int64, time.Time, error) {
+func (m *Module) updatePresence(ctx context.Context, op, member string) (int64, time.Time, error) {
 	ctx, cancel := context.WithTimeout(ctx, redisOpTimeout)
 	defer cancel()
 	now := m.clock.Now()
@@ -86,7 +85,7 @@ func (m *Module) updatePresence(ctx context.Context, op string, connID uuid.UUID
 		tomorrow := gamecalendar.DayStartOffset(now, 1)
 		keys := []string{m.presenceKey, m.presenceKey + ":observed", m.dailyKey(now), m.dailyKey(tomorrow)}
 		values, err := updatePresenceScript.Run(ctx, m.rdb, keys,
-			now.UnixMilli(), op, connID.String(), tomorrow.UnixMilli(), m.presenceLeaseTTL.Milliseconds(),
+			now.UnixMilli(), op, member, tomorrow.UnixMilli(), m.presenceLeaseTTL.Milliseconds(),
 			(m.presenceLeaseTTL + presenceKeyExtraTTL).Milliseconds(), dailyTTL.Milliseconds()).Int64Slice()
 		if err != nil {
 			return 0, time.Time{}, err
