@@ -72,10 +72,11 @@ type PartyLifecycle interface {
 	ListMergeBlockers(ctx context.Context, q db.Querier, sourceID, targetID uuid.UUID) ([]MergeBlocker, error)
 }
 
-// MessagingLifecycle 處理會員通知移轉及訪客訊息保留。
+// MessagingLifecycle 處理會員通知移轉、私訊離開與訪客訊息保留。
 type MessagingLifecycle interface {
 	GuestPurgeHook
 	AccountMerger
+	LeaveDirectRooms(ctx context.Context, tx db.Tx, accountID uuid.UUID) error
 }
 
 // Deps 是 identity 需要的平台元件；完整服務在 Wire 後透過 Validate 檢查必要依賴。
@@ -129,7 +130,7 @@ type Module struct {
 	moderation       AccountMerger
 }
 
-// Wire 在服務開始前註冊會員合併與訪客生命週期處理。
+// Wire 在服務開始前註冊會員合併、角色停用與訪客生命週期處理。
 func (m *Module) Wire(guilds AccountMerger, parties PartyLifecycle, messaging MessagingLifecycle, moderation AccountMerger) {
 	if guilds == nil || parties == nil || messaging == nil || moderation == nil {
 		panic("identity: 會員合併與訪客生命週期處理不可為 nil")

@@ -196,6 +196,18 @@ WHERE (p.scope = 'PUBLIC' OR (p.can_read_guild AND gm.account_id IS NOT NULL))
 ORDER BY p.created_at DESC, p.id DESC
 LIMIT sqlc.arg(page_limit)::integer;
 
+-- name: ListPublicPartySlots :many
+-- 手動佔位已有人，卻沒有角色。依成員紀錄判斷空位，避免把它算進可招募席位。
+SELECT p.id AS party_id, s.slot_order, s.job_class_ids, s.min_level, s.max_level, s.is_required,
+       (m.id IS NOT NULL)::boolean AS occupied, COALESCE(m.role = 'LEADER', false)::boolean AS is_leader,
+       c.name AS character_name, c.job_class_id AS character_job_class_id, c.level AS character_level
+FROM party.parties AS p
+JOIN party.party_slots AS s ON s.party_id = p.id
+LEFT JOIN party.party_members AS m ON m.party_id = p.id AND m.slot_id = s.id AND m.left_at IS NULL
+LEFT JOIN identity.character_profiles_v AS c ON c.id = m.character_id
+WHERE p.scope = 'PUBLIC' AND p.status IN ('RECRUITING', 'ACTIVE') AND p.id = ANY(sqlc.arg(party_ids)::uuid[])
+ORDER BY p.id, s.slot_order;
+
 -- name: ListGuildPartySlots :many
 -- 批次讀取同一頁公會隊伍的備註與席位，不傳回佔用者資料。
 SELECT p.id AS party_id, p.note AS party_note, s.id, s.slot_order, s.job_class_ids, s.min_level,

@@ -5,6 +5,8 @@ package messaging
 import "github.com/tian841224/oneshort-backend/internal/platform/apperr"
 
 var (
+	ErrDirectNotFound       = apperr.NotFound("MESSAGING_DIRECT_NOT_FOUND", "找不到私訊對象、聊天室或訊息")
+	ErrDirectClosed         = apperr.Conflict("MESSAGING_DIRECT_CLOSED", "已離開聊天室，雙方無法再私訊")
 	ErrChatMessageTooLong   = apperr.Invalid("MESSAGING_CHAT_MESSAGE_TOO_LONG", "訊息過長")
 	ErrChatClientIDConflict = apperr.Conflict("MESSAGING_CHAT_CLIENT_ID_CONFLICT", "訊息識別碼已被使用，無法作為這則訊息重送")
 	// ErrNotificationNotFound 表示找不到指定的通知，或該通知不屬於目前呼叫者。

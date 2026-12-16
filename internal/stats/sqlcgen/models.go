@@ -209,6 +209,10 @@ type IdentityCharacterProfilesV struct {
 	CreatedAt   time.Time
 }
 
+type IdentityDirectPeersV struct {
+	ID uuid.UUID
+}
+
 type IdentityMemberAccountsV struct {
 	ID uuid.UUID
 }
@@ -244,6 +248,19 @@ type MessagingChatMessage struct {
 	BodyHtml          *string
 	CreatedAt         time.Time
 	BodyHtmlSha256    []byte
+}
+
+type MessagingDirectRoom struct {
+	ID              uuid.UUID
+	LowAccountID    *uuid.UUID
+	HighAccountID   *uuid.UUID
+	LowCharacterID  *uuid.UUID
+	HighCharacterID *uuid.UUID
+	LowLeft         bool
+	HighLeft        bool
+	LowRead         int64
+	HighRead        int64
+	UpdatedAt       time.Time
 }
 
 type MessagingNotification struct {

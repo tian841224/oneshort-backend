@@ -650,6 +650,65 @@ func (q *Queries) ListPublicParties(ctx context.Context, arg ListPublicPartiesPa
 	return items, nil
 }
 
+const listPublicPartySlots = `-- name: ListPublicPartySlots :many
+SELECT p.id AS party_id, s.slot_order, s.job_class_ids, s.min_level, s.max_level, s.is_required,
+       (m.id IS NOT NULL)::boolean AS occupied, COALESCE(m.role = 'LEADER', false)::boolean AS is_leader,
+       c.name AS character_name, c.job_class_id AS character_job_class_id, c.level AS character_level
+FROM party.parties AS p
+JOIN party.party_slots AS s ON s.party_id = p.id
+LEFT JOIN party.party_members AS m ON m.party_id = p.id AND m.slot_id = s.id AND m.left_at IS NULL
+LEFT JOIN identity.character_profiles_v AS c ON c.id = m.character_id
+WHERE p.scope = 'PUBLIC' AND p.status IN ('RECRUITING', 'ACTIVE') AND p.id = ANY($1::uuid[])
+ORDER BY p.id, s.slot_order
+`
+
+type ListPublicPartySlotsRow struct {
+	PartyID             uuid.UUID
+	SlotOrder           int16
+	JobClassIds         []int16
+	MinLevel            *int16
+	MaxLevel            *int16
+	IsRequired          bool
+	Occupied            bool
+	IsLeader            bool
+	CharacterName       *string
+	CharacterJobClassID *int16
+	CharacterLevel      *int16
+}
+
+// 手動佔位已有人，卻沒有角色。依成員紀錄判斷空位，避免把它算進可招募席位。
+func (q *Queries) ListPublicPartySlots(ctx context.Context, partyIds []uuid.UUID) ([]ListPublicPartySlotsRow, error) {
+	rows, err := q.db.Query(ctx, listPublicPartySlots, partyIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPublicPartySlotsRow{}
+	for rows.Next() {
+		var i ListPublicPartySlotsRow
+		if err := rows.Scan(
+			&i.PartyID,
+			&i.SlotOrder,
+			&i.JobClassIds,
+			&i.MinLevel,
+			&i.MaxLevel,
+			&i.IsRequired,
+			&i.Occupied,
+			&i.IsLeader,
+			&i.CharacterName,
+			&i.CharacterJobClassID,
+			&i.CharacterLevel,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockPartyChatSender = `-- name: LockPartyChatSender :one
 SELECT p.kind, p.scope, p.timing, p.status
 FROM party.party_members AS m JOIN party.parties AS p ON p.id = m.party_id

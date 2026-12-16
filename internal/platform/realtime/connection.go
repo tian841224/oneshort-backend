@@ -147,7 +147,7 @@ func (g *Gateway) onPong(c *clientConn) {
 
 	if g.presence != nil {
 		pctx, cancel := context.WithTimeout(c.ctx, presenceTimeout)
-		if err := g.presence.Renew(pctx, c.id); err != nil {
+		if err := g.presence.Renew(pctx, c.id, p.SessionID); err != nil {
 			g.logger.WarnContext(c.ctx, "續租在線狀態失敗", slog.Any("error", err))
 		}
 		cancel()

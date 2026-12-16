@@ -51,5 +51,10 @@ func (m *Module) endGuest(ctx context.Context, tx db.Tx, accountID uuid.UUID, no
 			return nil, nil, fmt.Errorf("identity: 結束訪客隊伍身分失敗: %w", err)
 		}
 	}
+	if m.messaging != nil {
+		if err := m.messaging.LeaveDirectRooms(ctx, tx, accountID); err != nil {
+			return nil, nil, fmt.Errorf("identity: 結束訪客私訊失敗: %w", err)
+		}
+	}
 	return &result, revoked, nil
 }

@@ -74,7 +74,7 @@ func (s *Service) publish(ctx context.Context, tx db.Tx, evs []domain.Event) err
 
 | 種類 | 呼叫位置 | 規則 |
 |---|---|---|
-| 系統訊息（在線人數） | stats 排程工作 | 與資料庫無關 |
+| 系統訊息（在線人數、線上角色名單變動） | stats 每 10 秒比對，首次取得或變動時直接發布 | 連線數依 Redis 租約。角色名單用 PostgreSQL 重驗工作階段，事件僅提示重讀。兩者都不隨業務寫入發布，漏收後在重連或 `system.resync` 時重讀 |
 | 聊天快速通道（`chat.message_created`） | messaging 的 `sendMessage` 用例，**交易 commit 之後** | 只發布已 commit 的訊息；`id` 用聊天訊息 ID；發布失敗只記日誌與指標 `realtime_direct_publish_failed_total`，不重試、不讓發送失敗 |
 | 撤銷快速通道（`subscription.revoked`） | 撤銷資格的用例（離隊、踢人、關隊、離會、降職、解散、訪客身分結束），**交易 commit 之後** | 同一事件**仍必須**在交易內寫進 outbox。直接發布只是讓撤銷不晚於聊天快速通道。由 `outbox.Writer`（注入 `outbox.WithDirectPublisher`）在交易內自動透過 `db.AfterCommit` 收集撤銷事件，commit 成功後發布。rollback 或重試時不發布 |
 
@@ -114,6 +114,7 @@ type ClientOpHandler interface {
 ```
 
 - 目前只有 messaging 註冊 `chat.send`。新增客戶端寫入操作需 ADR（預設所有寫入走 HTTP）。
+- `direct:{roomId}` 由 messaging 授權，`chat.send` 的本文只送原房間。`direct.room_changed` 經 outbox 發到當事人的帳號房，離開另送 `subscription.revoked` 並使用撤銷快速通道。
 - gateway 流程：解析 → 需要 session 則檢查 → 依 `RateLimitClass` 限流 → `Handle` → 回 `ack`／`error`（`code` 使用契約中同一份 `ErrorCode`）。
 - `Handle` 只做轉換，業務邏輯在用例（例如 `sendMessage`）；與 HTTP handler 一樣不得含業務判斷。
 
@@ -122,7 +123,7 @@ type ClientOpHandler interface {
 | 項目 | 值 |
 |---|---|
 | ping 間隔 | 30 秒；pong 逾時 60 秒 |
-| pong 時 | 呼叫 `principal.Resolver.Touch`（identity 實作，節流 10 分鐘）＋ `realtime.PresenceTracker.Renew`（stats 實作，在線租約） |
+| pong 時 | 呼叫 `principal.Resolver.Touch`（identity 實作，節流 10 分鐘）＋ `realtime.PresenceTracker.Renew`（stats 實作，連線 ID 與 session ID 一起續租。匿名連線只有連線 ID） |
 | 讀取上限 | 會員對 `guild:{id}` 的 `chat.send` 每則 128 KiB，其餘每則 8 KiB。超過上限以 1009 關閉連線，本文長度另依聊天規則以字元數檢查 |
 | 每連線送出緩衝 | 256；滿了以 close code 4429 關閉 |
 | 每帳號連線上限 | 10（Redis 計數，Redis 不可用時退回單機計數） |
@@ -179,10 +180,10 @@ type Job struct {
 | `identity.session-purge` | 每日 04:00（遊戲時區） | identity |
 | `identity.auth-cleanup` | 每 1 小時（刪除過期的 `merge_intents`） | identity |
 | `guild.weekly-match` | 每週四 08:00（Asia/Taipei）配對下週場次。補跑及重試以原排程時點為準，到目標週一 00:00 即停止。每批按 ID 升序讀取最多 100 個公會，每個公會獨立交易。處理與重試規則見下方 | guild |
-| `messaging.chat-retention` | 每 10 分鐘 | messaging 依頻道種類分批清理。大廳與隊伍保留 24 小時，公會保留 30 天。每批最多刪除 500 則，略過已鎖定的資料 |
+| `messaging.chat-retention` | 每 10 分鐘 | messaging 依頻道種類分批清理。大廳與隊伍保留 24 小時，私訊保留 7 天，公會保留 30 天。每批最多刪除 500 則，略過已鎖定的資料 |
 | `messaging.notification-retention` | 每 1 小時（刪除建立超過 7 天的通知） | messaging |
 | `stats.daily-snapshot` | 每日 00:00:30（遊戲時區），當日可補跑。讀取前一日活動與峰值，沒有任何活動紀錄時跳過，已保存的日期不覆寫（C142–C144） | stats |
-| `stats.online-broadcast` | 每 10 秒（數字沒變不送） | stats |
+| `stats.online-broadcast` | 每 10 秒 | stats 分別比較連線數與線上角色公開欄位摘要。首次取得或變動時各送 `system.online_count`、`system.online_characters_changed` |
 | `platform.outbox-dispatch` | 持續（`Continuous: true`，LISTEN + 1 秒輪詢） | platform |
 | `platform.outbox-retention` | 每日 04:15（遊戲時區），24 小時內可補跑 | platform |
 | `platform.idempotency-retention` | 每 1 小時 | platform |

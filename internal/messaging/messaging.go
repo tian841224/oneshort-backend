@@ -18,6 +18,10 @@ import (
 
 type sessionLocker interface {
 	LockSession(context.Context, db.Tx, principal.Principal) (principal.Principal, error)
+	LockSessionWithAccounts(context.Context, db.Tx, principal.Principal, []uuid.UUID) (principal.Principal, error)
+	GetCurrentPrincipal(context.Context, db.Querier, principal.Principal) (principal.Principal, error)
+	FindDirectPeer(context.Context, db.Querier, uuid.UUID) (uuid.UUID, bool, error)
+	HasDirectCharacter(context.Context, db.Querier, uuid.UUID) (bool, error)
 }
 
 type chatSenderResolver interface {

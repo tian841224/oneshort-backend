@@ -345,6 +345,7 @@ func TestPartyGuildRead_CreateAndList(t *testing.T) {
 		"min_level": float64(50), "max_level": float64(100), "is_required": true, "note": "席位備註",
 	}, card.Slots[1])
 	require.NotContains(t, card.Slots[0], "member")
+	require.NotContains(t, string(r.body), `"preview"`)
 	require.NotContains(t, string(r.body), "隊伍密碼")
 	require.NotContains(t, string(r.body), "member_id")
 

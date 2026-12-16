@@ -14,6 +14,17 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
 
+// DirectRoutes 回傳個人私訊的房間、歷史與已讀路由。
+func (m *Module) DirectRoutes() []httpx.Route {
+	return []httpx.Route{
+		{Method: http.MethodPost, Path: "/me/direct-rooms", Access: httpx.AccessSession, Handler: m.handleOpenDirect, AuthorizeReplay: m.handleDirectReplay},
+		{Method: http.MethodGet, Path: "/me/direct-rooms", Access: httpx.AccessSession, Handler: m.handleListDirect},
+		{Method: http.MethodGet, Path: "/me/direct-rooms/:roomId/messages", Access: httpx.AccessSession, Handler: m.handleDirectHistory},
+		{Method: http.MethodPatch, Path: "/me/direct-rooms/:roomId/read", Access: httpx.AccessSession, Handler: m.handleMarkDirectRead},
+		{Method: http.MethodDelete, Path: "/me/direct-rooms/:roomId", Access: httpx.AccessSession, Handler: m.handleLeaveDirect},
+	}
+}
+
 // Routes 回傳 messaging 的 HTTP 路由，由組裝根掛在 /api/v3 下。
 func (m *Module) Routes() []httpx.Route {
 	return []httpx.Route{

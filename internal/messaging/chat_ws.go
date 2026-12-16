@@ -49,6 +49,13 @@ func (req sendChatRequest) channel() (chatChannel, error) {
 		return chatChannel{kind: channelGuild, room: req.Room, id: &id}, nil
 	}
 	prefix, roomID, ok := realtime.SplitRoom(req.Room)
+	if ok && prefix == directPrefix {
+		id, err := uuid.Parse(roomID)
+		if err != nil || id == uuid.Nil || req.Room != directRoomName(id) {
+			return chatChannel{}, apperr.ErrValidation
+		}
+		return chatChannel{kind: channelDirect, room: req.Room, id: &id}, nil
+	}
 	if !ok || prefix != realtime.RoomPrefixParty {
 		return chatChannel{}, apperr.ErrValidation
 	}
@@ -81,7 +88,7 @@ func (sendChatOp) RateLimitClass(raw json.RawMessage) ratelimit.Class {
 	if body, ok := req.content(channel.kind); ok && req.ClientMsgID != uuid.Nil && strings.TrimSpace(body) == "" {
 		return ""
 	}
-	if channel.kind == channelParty {
+	if channel.kind == channelParty || channel.kind == channelDirect {
 		return ratelimit.ChatParty
 	}
 	return ratelimit.ChatLobby

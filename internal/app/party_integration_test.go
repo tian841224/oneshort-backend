@@ -576,14 +576,22 @@ func TestPartyAPI_PublicAndMineShareFiltersAndOrdering(t *testing.T) {
 	scheduled, _ := s.createParty(t, leader, createBody(leader.characterID, raid,
 		`"scheduled_at":"`+future+`"`, `"type":"TRAINING"`, `"target_raid_id":-`, `"target_map_id":1001`), http.StatusCreated)
 
-	// 兩隊都在公開列表，且由同一個帳號建立，兩種查詢應回傳相同的卡片和游標。
+	// 除了公開卡片的預覽，兩種查詢的每個欄位和游標都應一致。
 	check := func(query string, want ...uuid.UUID) *string {
 		t.Helper()
 		public, _ := s.send(t, http.MethodGet, "/parties?"+query, randomIP(), "", "")
 		mine, _ := s.send(t, http.MethodGet, "/parties?mine=true&"+query, randomIP(), leader.token, "")
 		require.Equal(t, http.StatusOK, public.status, query)
 		require.Equal(t, http.StatusOK, mine.status, query)
-		require.JSONEq(t, string(public.body), string(mine.body), query)
+		var publicPage, minePage map[string]any
+		public.decode(t, &publicPage)
+		mine.decode(t, &minePage)
+		for _, item := range publicPage["items"].([]any) {
+			card := item.(map[string]any)
+			require.NotNil(t, card["preview"], query)
+			delete(card, "preview")
+		}
+		require.Equal(t, publicPage, minePage, query)
 		var page struct {
 			Items []struct {
 				ID uuid.UUID `json:"id"`

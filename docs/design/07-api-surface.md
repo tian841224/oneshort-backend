@@ -9,7 +9,7 @@
 - 資源層級的授權（隊長、公會幹部、本人）一律在 domain policy 檢查，不寫在這張表。
 - 詳細欄位以各模組 `http.go`（及 `http_*.go`）的 Go struct 與 `Routes()` 為準；本表是設計索引，兩者不一致時以程式碼為準並修正本表。
 - 下表依**資源路徑**分組，不等於實作模組。實作模組（= OpenAPI `tags`）的例外：
-  - `/parties/{partyId}/messages`、`/lobby/messages`、`/guilds/{guildId}/messages`、`/me/notifications*`、`/me/notification-preferences` → **messaging**
+  - `/parties/{partyId}/messages`、`/me/direct-rooms*`、`/lobby/messages`、`/guilds/{guildId}/messages`、`/me/notifications*`、`/me/notification-preferences` → **messaging**
   - `/parties/{partyId}/guide*`、`/catalog/*/{id}/guide`、`/admin/guides*` → **guide**（後續規劃，不在目前開發計畫內）
   - `/admin/*`（guides 以外）、`/announcements*`、`/notice`、`/bug-reports`、`/webhooks/telegram` → **moderation**
   - 其餘依路徑第一段對應模組（`/parties`、`/me/applications`、`/me/party-history`、`/activity` → party；`/guilds`、`/me/guilds` → guild；`/guest-sessions`、`/auth`、`/me`、`/me/session`、`/me/pin`、`/me/characters`、`/me/identities`、`/me/account-merges`、`/dev` → identity；`/catalog` → catalog；`/stats` → stats）
@@ -52,7 +52,7 @@
 
 | Method | Path | 存取 | 說明 |
 |---|---|---|---|
-| GET | `/parties` | public | 預設公開。`mine=true` 與 `guild_id` 互斥。公會模式限現任會員，預設招募中與已滿員，可指定 `status=CLOSED` 查歷史，卡片另含 `note`、`slots[].occupied` 與席位條件（design/03 §6）。篩選含 `kind`、`type`、`status`、`time_scope`、`target`、`job_class_id`、`level` |
+| GET | `/parties` | public | 預設公開，附 `preview{vacancy_count,vacancies,members}`，密碼房驗證前也能預覽，欄位見 design/03。`mine=true` 與 `guild_id` 互斥。公會模式限現任會員，預設招募中與已滿員，可指定 `status=CLOSED` 查歷史，卡片另含 `note`、`slots[].occupied` 與席位條件（design/03 §6）。篩選含 `kind`、`type`、`status`、`time_scope`、`target`、`job_class_id`、`level` |
 | POST | `/parties` | session | 建立隊伍，回 201 詳情。`scope=GUILD` 只允許現任會員建立 `STANDARD`，必填 `guild_id`。公開隊伍不得指定公會 |
 | GET | `/parties/{partyId}` | public | 公會隊伍另附 `guild_id`，限現任會員。詳情（依 viewer 遮罩密碼、頻道，`viewer.is_visitor` 表示有快速隊伍看房資格）。目前隊伍訂閱撤銷時重讀，關團當時在隊的帳號可在 72 小時內讀 `status=CLOSED`、`close_reason` 和唯讀席位 |
 | PATCH | `/parties/{partyId}` | session | 編輯房間，回 200 詳情（不含密碼）。隊長與公會管理者可依 ID 編輯隱藏隊伍，傳 `hidden: true` 手動隱藏可見的隊伍，`hidden: false` 恢復顯示。狀態不符回 409 `PARTY_VISIBILITY_CONFLICT` |
@@ -76,9 +76,11 @@
 | PUT | `/parties/{partyId}/guide/states/{widgetId}` | session | 更新 widget 狀態（`base_revision`） |
 | GET | `/me/applications` | session | 帳號所有角色的待審申請（可帶 `party_id`），附 `party` 摘要。公會隊伍附 `guild_id` 並限現任會員。包含隱藏房，不因此開放詳情 |
 | GET | `/me/party-history` | session | 仍在隊或離隊未滿 30 天的參與歷史，按隊合併。公會資格失效後先排除該公會隊伍，再計算 `total` ，另附離隊當時或目前的 `member_count` |
-| GET | `/activity/recent` | public | 依建立時間取大廳仍可見的最新 5 筆公開隊伍摘要 |
+| GET | `/activity/recent` | public | 依建立時間取大廳仍可見的最新 5 筆公開隊伍摘要，附相同的 `preview` |
 
 ### messaging
+
+`/me/direct-rooms` 及其子路由在前端接入前僅整合測試掛載，一般啟動不開放。
 
 | Method | Path | 存取 | 說明 |
 |---|---|---|---|
@@ -91,6 +93,11 @@
 | GET | `/me/notification-preferences` | member | 取得會員偏好；訪客偏好由瀏覽器保存 |
 | PUT | `/me/notification-preferences` | member | 更新會員偏好 |
 | GET | `/lobby/messages` | public | 大廳聊天歷史，最新 100 則、最多 24 小時（發送走 WebSocket `chat.send`） |
+| POST | `/me/direct-rooms` | session | 以對方 `character_id` 建立或取得帳號間唯一聊天室。回 200 與清單單筆，已離開的組合回 409 `MESSAGING_DIRECT_CLOSED` |
+| GET | `/me/direct-rooms` | session | 依 `updated_at, id` 倒序，以 `limit,cursor` 翻頁。`items[]` 含 `id, peer{id,name,job_class_id,level}, peer_left, unread_count, updated_at`。訪客清除後 `peer` 為 null |
+| GET | `/me/direct-rooms/{roomId}/messages` | session | 本人未離開即可往前查 7 天內的 `message_id, sender, body, created_at`。每頁由舊到新。兩種清單皆回 `items, next_cursor` |
+| PATCH | `/me/direct-rooms/{roomId}/read` | session | `message_id` 為正整數的十進位字串，推進本帳號已讀位置，回 204。對方已離開回 409，不更改已讀位置 |
+| DELETE | `/me/direct-rooms/{roomId}` | session | 本人離開，重複操作回 204。雙方永久停止收送，另一方仍能查閱舊訊息及離開 |
 
 ### guild
 
@@ -128,7 +135,7 @@
 
 ### moderation
 
-**尚未開放的端點**　問題回報的五條路由、 `/admin/bans`、`/admin/parties` 與 `/admin/guilds` 下的七條路由，以及 `/admin/stats` 與 `/stats/summary`，目前只在整合測試掛載。一般啟動的本機、Demo 和正式環境都沒有這些路由。下列存取等級與回應是前端接入時的契約。後續新管理 API 也等前端接入時才開放（C127、C141）。
+**尚未開放的端點**　私訊的五條路由、`/stats/online-characters`、問題回報的五條路由、 `/admin/bans`、`/admin/parties` 與 `/admin/guilds` 下的七條路由，以及 `/admin/stats` 與 `/stats/summary`，目前只在整合測試掛載。一般啟動的本機、Demo 和正式環境都沒有這些路由。下列存取等級與回應是前端接入時的契約。後續新管理 API 也等前端接入時才開放（C127、C141）。
 
 系統公告回傳 `id`、`content`、`pinned`、`created_at`。跑馬燈回傳 `id`、`content`、`created_at`。管理端另回 `active` 與 `created_by`（作者帳號已刪除時為 `null`）。公告內容是最多 4000 字的 Markdown，跑馬燈是最多 240 字的純文字。兩者均保留原文，不接受全空白、U+0000 或 `null`。寫入只接受一份 JSON 物件，欄位名區分大小寫。未宣告或重複的欄位、無效 UTF-8、不完整的 Unicode 代理對及尾端多餘資料都回 400。單筆查無回 404（`MODERATION_ANNOUNCEMENT_NOT_FOUND` 或 `MODERATION_NOTICE_NOT_FOUND`）。
 
@@ -188,10 +195,11 @@
 | Method | Path | 存取 | 說明 |
 |---|---|---|---|
 | GET | `/stats/online` | public | 目前在線連線數（`{"online_count"}`；Redis 異常時降級回 `0`） |
+| GET | `/stats/online-characters` | public | 前端接入前僅整合測試掛載。線上角色依 ID 升序，`name, job_class_id, min_level, max_level` 先篩選再以 `limit,cursor` 分頁。`items[]` 只含 `id, name, job_class_id, level`，另有 `next_cursor`。無法讀取回 503 `STATS_PRESENCE_UNAVAILABLE` |
 | GET | `/stats/summary` | public | 僅回 `total_users`，約每分鐘更新。前端接入前僅整合測試掛載 |
 | GET | `/livez`、`/readyz` | — | 存活、就緒（不在 `/api/v3` 下） |
 | GET | `/metrics` | — | Prometheus（非本機需 bearer token） |
-| GET | `/ws` | — | WebSocket 客戶端操作 `subscribe`、`unsubscribe`、`chat.send`（見 design/05 §2.3）。`chat.send` 是唯一的聊天發送方式。隊伍用 `party:{id}:chat`，以目前選取的在隊角色發言。公會用 `guild:{id}`，限現任成員以目前角色傳送 `body_html`，原文含 U+0000 回 `REQUEST_VALIDATION_FAILED` |
+| GET | `/ws` | — | WebSocket 客戶端操作 `subscribe`、`unsubscribe`、`chat.send`（見 design/05 §2.3）。`chat.send` 是唯一的聊天發送方式。私訊用 `direct:{roomId}` 送 `body`，收到 `direct.room_changed` 後重讀清單。隊伍用 `party:{id}:chat`，以目前選取的在隊角色發言。公會用 `guild:{id}`，限現任成員以目前角色傳送 `body_html`，原文含 U+0000 回 `REQUEST_VALIDATION_FAILED` |
 
 ## 2. 不實作
 
