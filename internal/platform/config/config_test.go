@@ -26,6 +26,7 @@ func setEnv(t *testing.T, kv map[string]string) {
 	for _, k := range []string{
 		"APP_ENV", "DB_URL", "REDIS_URL", "PIN_PEPPER", "PARTY_PASSWORD_KEYS",
 		"DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET", "METRICS_BEARER_TOKEN",
+		"OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_HEADERS",
 		"TELEGRAM_BOT_TOKEN", "TELEGRAM_WEBHOOK_SECRET", "TELEGRAM_BOT_USERNAME", "TELEGRAM_ADMIN_USER_ID",
 	} {
 		t.Setenv(k, "")
@@ -76,6 +77,26 @@ func TestLoad_EveryEnvironmentIsValid(t *testing.T) {
 
 			require.NoError(t, err)
 			require.Equal(t, config.Env(name), c.AppEnv)
+			require.Contains(t, c.String(), "otlp_enabled=false")
+			require.Equal(t, name == "demo", c.Environment.OTel.LogsOTLP)
+			auth, err := c.OTLPAuthorization()
+			require.NoError(t, err)
+			require.Empty(t, auth)
+
+			t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "https://collector.example:4318/edge/otlp")
+			t.Setenv("OTEL_EXPORTER_OTLP_HEADERS", "authorization=Basic%20dTp+Pw==")
+			c, err = config.Load()
+			require.NoError(t, err)
+			require.Equal(t, "https://collector.example:4318/edge/otlp", c.OTLPEndpoint)
+			auth, err = c.OTLPAuthorization()
+			require.NoError(t, err)
+			if name == "local" {
+				require.Empty(t, auth)
+				require.Contains(t, c.String(), "otlp_enabled=false")
+			} else {
+				require.Equal(t, "Basic dTp+Pw==", auth)
+				require.Contains(t, c.String(), "otlp_enabled=true")
+			}
 		})
 	}
 }
@@ -226,6 +247,54 @@ func TestLoad_RequiresMetricsTokenOutsideLocal(t *testing.T) {
 	}
 }
 
+func TestLoad_RejectsInvalidOTLPWithoutEchoingIt(t *testing.T) {
+	const endpoint = "https://collector.example/otlp"
+	const header = "Authorization=Bearer%20sample-value"
+	setEnv(t, map[string]string{
+		"APP_ENV": "demo", "DB_URL": localDBURL, "REDIS_URL": localRedisURL, "PIN_PEPPER": "test",
+		"DISCORD_CLIENT_ID": "id", "DISCORD_CLIENT_SECRET": "secret", "METRICS_BEARER_TOKEN": "token",
+		"OTEL_EXPORTER_OTLP_ENDPOINT": endpoint, "OTEL_EXPORTER_OTLP_HEADERS": header,
+	})
+	for _, tc := range []struct{ key, value string }{
+		{"ENDPOINT", ""},
+		{"ENDPOINT", "http://collector.example"},
+		{"ENDPOINT", "https://:443"},
+		{"ENDPOINT", "https://collector.example:abc"},
+		{"ENDPOINT", "https://collector.example:65536"},
+		{"ENDPOINT", "https://sample-value@collector.example"},
+		{"ENDPOINT", endpoint + "?key=sample-value"},
+		{"ENDPOINT", endpoint + "#sample-value"},
+		{"ENDPOINT", endpoint + "/v1/traces"},
+		{"ENDPOINT", endpoint + "/v1/logs/"},
+		{"ENDPOINT", endpoint + "/v1/metrics"},
+		{"HEADERS", ""},
+		{"HEADERS", "Authorization=Bearer%20"},
+		{"HEADERS", "Authorization=Basic%20invalid"},
+		{"HEADERS", "X-Other=sample-value"},
+		{"HEADERS", header + "," + header},
+		{"HEADERS", header + "%2CX-Other=sample-value"},
+		{"HEADERS", header + "%0D%0A"},
+		{"HEADERS", header + "%ZZ"},
+	} {
+		t.Run(tc.key, func(t *testing.T) {
+			key := "OTEL_EXPORTER_OTLP_" + tc.key
+			t.Setenv(key, tc.value)
+			_, err := config.Load()
+			require.ErrorContains(t, err, key)
+			require.NotContains(t, err.Error(), "collector.example")
+			require.NotContains(t, err.Error(), "sample-value")
+		})
+	}
+	t.Setenv("APP_ENV", "local")
+	t.Setenv("OTEL_EXPORTER_OTLP_HEADERS", "")
+	_, err := config.Load()
+	require.ErrorContains(t, err, "OTEL_EXPORTER_OTLP_HEADERS")
+	_, err = config.LoadDB()
+	require.NoError(t, err)
+	_, err = config.LoadSeed()
+	require.NoError(t, err)
+}
+
 func TestLoad_Telegram(t *testing.T) {
 	setEnv(t, map[string]string{
 		"APP_ENV": "local", "DB_URL": localDBURL, "REDIS_URL": localRedisURL, "PIN_PEPPER": "test",
@@ -279,16 +348,21 @@ func TestEnv_SeedOnlyInLocalAndDemo(t *testing.T) {
 
 func TestConfig_LogValueRedactsSecrets(t *testing.T) {
 	setEnv(t, map[string]string{
-		"APP_ENV":               "demo",
-		"DB_URL":                localDBURL,
-		"REDIS_URL":             localRedisURL,
-		"PIN_PEPPER":            "pepper-secret",
-		"DISCORD_CLIENT_ID":     "discord-client-id",
-		"DISCORD_CLIENT_SECRET": "discord-secret-value",
-		"METRICS_BEARER_TOKEN":  "metrics-secret",
+		"APP_ENV":                     "demo",
+		"DB_URL":                      localDBURL,
+		"REDIS_URL":                   localRedisURL,
+		"PIN_PEPPER":                  "pepper-secret",
+		"DISCORD_CLIENT_ID":           "discord-client-id",
+		"DISCORD_CLIENT_SECRET":       "discord-secret-value",
+		"METRICS_BEARER_TOKEN":        "metrics-secret",
+		"OTEL_EXPORTER_OTLP_ENDPOINT": "https://collector.example/otlp",
+		"OTEL_EXPORTER_OTLP_HEADERS":  "Authorization=Bearer sample-value",
 	})
 	c, err := config.Load()
 	require.NoError(t, err)
+	auth, err := c.OTLPAuthorization()
+	require.NoError(t, err)
+	require.Equal(t, "Bearer sample-value", auth)
 
 	for _, out := range []string{c.LogValue().String(), c.String(), fmt.Sprintf("%v %+v %#v", c, c, c)} {
 		require.NotContains(t, out, "s3cret")
@@ -296,6 +370,8 @@ func TestConfig_LogValueRedactsSecrets(t *testing.T) {
 		require.NotContains(t, out, "pepper-secret")
 		require.NotContains(t, out, "discord-secret-value")
 		require.NotContains(t, out, "metrics-secret")
+		require.NotContains(t, out, "collector.example")
+		require.NotContains(t, out, "sample-value")
 	}
 }
 

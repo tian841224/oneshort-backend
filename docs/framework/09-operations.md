@@ -1,3 +1,12 @@
+---
+description: 伺服器與維運指令的設定、監控、健康檢查和關閉順序
+covers:
+  - internal/platform/config/
+  - internal/app/commands.go
+  - internal/app/run.go
+  - .env.example
+---
+
 # 框架 09 — 設定、觀測、部署
 
 ## 1. 設定（`internal/platform/config`）
@@ -7,7 +16,7 @@
 - 啟動時依子指令模式載入並驗證所需設定（純資料庫指令如 `migrate`、`seed-catalog` 只驗證 `APP_ENV` 與 `DB_URL`；`seed` 使用 `SeedConfig`/`LoadSeed` 驗證 `APP_ENV`、`DB_URL` 與 `PIN_PEPPER`，不要求 `REDIS_URL`、Discord 憑證或監控 token；伺服器模式 `api`、`worker`、`all` 驗證完整設定，見 [ADR-DRAFT-14](../adr/ADR-DRAFT-14-flat-go-modules.md)）；任何不合法的設定讓程序啟動失敗（不要執行到一半才發現）。
 - `APP_ENV`：`local`、`demo`、`production`，同時是監控標籤 `env` 的值（見 [11 §2](11-observability.md#2-統一標籤所有訊號都必須帶)）。不認得的值一律啟動失敗。只有 `local` 註冊開發端點（`/dev/*`）。`oneshort seed`（示範資料）只允許 `local` 與 `demo`（2026-12-02 Tian 確認），`production` 一律拒絕。
 - 本機用 `.env.local`（不提交）；`.env.example` 列出下表 §1.1 的所有變數與說明。
-- **欄位與變數在第一個讀取它的 roadmap 項目加入** `Config`／`Environment`，不預先加入還用不到的欄位（避免沒有實際值的佔位設定）。目前程式讀取的是 `APP_ENV`、`DB_URL`、`REDIS_URL`（1.1 起）、`PIN_PEPPER`（1.5 起）、`PARTY_PASSWORD_KEYS`（3.2 起，伺服器模式必填，啟動時解析並驗證金鑰環格式）、`DISCORD_CLIENT_ID`／`DISCORD_CLIENT_SECRET`（1.7 起）、Telegram 四項設定（6.4 起）、`METRICS_BEARER_TOKEN` 與環境設定的 `DB.MaxConns`、`HTTP.AllowedOrigins`、`HTTP.TrustedProxyHops`、`Discord.RedirectURL`（1.7 起）、`Log.Level`；其他項目標註加入階段。
+- **欄位與變數在第一個讀取它的 roadmap 項目加入** `Config`／`Environment`，不預先加入還用不到的欄位（避免沒有實際值的佔位設定）。目前讀取的環境變數列在下表。
 
 ### 1.1 環境變數（機密與連線字串）
 
@@ -19,7 +28,14 @@
 | `TELEGRAM_BOT_TOKEN`、`TELEGRAM_WEBHOOK_SECRET` | 未設定 token 時停用 Telegram，webhook 回 404。啟用時另外三項都必填。密鑰限 1 至 256 個英數字、底線或連字號 | 是 |
 | `TELEGRAM_BOT_USERNAME`、`TELEGRAM_ADMIN_USER_ID` | 前者為不帶 @ 的機器人名稱，後者為唯一管理員的十進位正整數使用者 ID。指令限本人私訊，不接受群組清單。實際值不寫進 repo | 是 |
 | `METRICS_BEARER_TOKEN` | 保護 `/metrics`；`demo`、`production` 沒設時啟動失敗 | 是 |
-| `OTEL_EXPORTER_OTLP_HEADERS` | Grafana Cloud OTLP 驗證 | 是（沒設時不送 OTLP） |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | HTTPS 基底網址，可含路徑，例如 `https://collector.example/otlp` | 是 |
+| `OTEL_EXPORTER_OTLP_HEADERS` | 單一 `Authorization=Basic%20<base64>` 或 `Authorization=Bearer%20<token>` | 是 |
+
+`api`、`worker`、`all` 在所有環境都驗證這兩項。兩者皆空時停用 OTLP，仍提供 stdout 及 Prometheus。只設一項或格式錯誤時拒絕啟動。`local` 即使設定完整也不外送。維運指令不讀取 OTLP。
+
+基底網址不可含帳密、查詢、片段或 `/v1/traces`、`/v1/logs`、`/v1/metrics` 結尾。伺服器自行附加訊號路徑。Basic 的值為 `使用者:密碼` 的標準 Base64，百分比編碼只解碼一次，保留 `+` 與 `=`。啟動只檢查格式，實際權限需在部署環境確認。設定摘要只記錄 `otlp_enabled`。
+
+啟用 OTLP 時建議留空 `OTEL_RESOURCE_ATTRIBUTES`。SDK 會把這些屬性加到每筆資料。服務會覆寫[既定的五個欄位](11-observability.md#2-統一標籤所有訊號都必須帶)，若設定其他欄位就拒絕啟動，避免把環境中的額外資料送出。
 
 整合測試另外用 `ONESHORT_TEST_POSTGRES_URL`、`ONESHORT_TEST_REDIS_URL`，見 [08 §3](08-testing-and-quality.md)。
 
@@ -41,8 +57,7 @@ Telegram 管理機器人與監控告警分開設定。先完成 migration，確�
 | `HTTP.TrustedProxyHops` | 0 | 1 | 1 |
 | `Discord.RedirectURL`（1.7 加入） | `http://localhost:3000/auth/discord/callback` | `https://oneshort-demo.tian1224.com/auth/discord/callback` | `https://oneshort.tian1224.com/auth/discord/callback` |
 | `Log.Level` | `debug` | `info` | `info` |
-| `OTel.Endpoint`（7.3 加入） | 空（不送追蹤） | Grafana Cloud OTLP 端點 | 同左 |
-| `OTel.LogsOTLP`（7.3 加入） | false | true（log 也以 OTLP 送出，見 [11](11-observability.md)） | false（由 Alloy 收 stdout） |
+| `OTel.LogsOTLP` | false | true（OTLP 啟用時另送日誌） | false（保留 stdout，Alloy 另案接入） |
 
 各環境的網域與代理層數為什麼這樣設，見 [10 §5](10-deployment-environments.md#5-網域與-cookie)。
 
@@ -69,6 +84,7 @@ Telegram 管理機器人與監控告警分開設定。先完成 migration，確�
 ## 2. 日誌（slog JSON）
 
 - 根 logger 一律帶 `env`（`APP_ENV`）與 `service="backend"` 欄位。
+- 啟用追蹤後，帶有追蹤的請求日誌在 stdout 補上 `trace_id` 與 `span_id`。Demo 外送欄位另受 [11 §2](11-observability.md#2-統一標籤所有訊號都必須帶) 限制。
 
 - 每個 request 一筆 access log：`request_id`、`method`、`route`（路由樣板，不是實際路徑）、`status`、`duration_ms`、`account_id`（有的話）。
 - 錯誤日誌：`request_id`、`code`、`error`（完整 cause 鏈）。
@@ -113,6 +129,7 @@ worker 的健康檢查：`/livez` 加上「是否為 leader」資訊（不影響
 2. api：停止接受新連線；WebSocket 送 close 1001；等待進行中的 HTTP 請求最多 15 秒。
 3. worker：取消工作 context；目前處理中的那一筆完成後退出；釋放 advisory lock。
 4. 關閉 DB 與 Redis 連線。
+5. 同時送出剩餘追蹤和日誌，共用獨立的 5 秒期限，逾時不再等待。
 
 部署平台的終止寬限期必須 ≥ 30 秒。
 

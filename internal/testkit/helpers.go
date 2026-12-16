@@ -1,13 +1,17 @@
-// 用途：測試共用的小工具：可手動調整的假時鐘、比對錯誤碼、同時啟動多個 goroutine 測試競爭狀況。
+// 用途：測試共用的假時鐘、追蹤記錄器、錯誤碼比對及並行測試工具。
 
 package testkit
 
 import (
+	"context"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 )
@@ -49,6 +53,25 @@ func (c *Clock) Advance(d time.Duration) {
 		c.now = DefaultNow
 	}
 	c.now = c.now.Add(d)
+}
+
+// NewTraceRecorder 保留測試中的追蹤欄位與事件，不受部署環境的取樣或截短設定影響。
+func NewTraceRecorder(t testing.TB) (trace.Tracer, *tracetest.SpanRecorder) {
+	t.Helper()
+	recorder := tracetest.NewSpanRecorder()
+	provider := sdktrace.NewTracerProvider(
+		sdktrace.WithSampler(sdktrace.AlwaysSample()), sdktrace.WithSpanProcessor(recorder),
+		sdktrace.WithRawSpanLimits(sdktrace.SpanLimits{
+			AttributeCountLimit: sdktrace.DefaultAttributeCountLimit, AttributeValueLengthLimit: -1,
+			EventCountLimit: sdktrace.DefaultEventCountLimit, AttributePerEventCountLimit: sdktrace.DefaultAttributePerEventCountLimit,
+		}),
+	)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), time.Second)
+		defer cancel()
+		require.NoError(t, provider.Shutdown(ctx))
+	})
+	return provider.Tracer("test"), recorder
 }
 
 // RequireCode 斷言 err 是帶有指定錯誤碼的 *apperr.Error。

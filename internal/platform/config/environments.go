@@ -22,6 +22,7 @@ type Environment struct {
 	HTTP    HTTPSettings
 	Discord DiscordSettings
 	Log     LogSettings
+	OTel    OTelSettings
 }
 
 // DBSettings 是 PostgreSQL 連線池的設定。
@@ -44,6 +45,11 @@ type LogSettings struct {
 	Level slog.Level
 }
 
+// OTelSettings 決定是否在送出追蹤時一併送出日誌。
+type OTelSettings struct {
+	LogsOTLP bool
+}
+
 // DiscordSettings 是 Discord OAuth 的設定（不含機密）。
 type DiscordSettings struct {
 	RedirectURL string
@@ -60,7 +66,8 @@ var environments = map[Env]Environment{
 		Discord: DiscordSettings{
 			RedirectURL: "http://localhost:3000/auth/discord/callback",
 		},
-		Log: LogSettings{Level: slog.LevelDebug},
+		Log:  LogSettings{Level: slog.LevelDebug},
+		OTel: OTelSettings{LogsOTLP: false},
 	},
 	EnvDemo: {
 		DB: DBSettings{MaxConns: 8},
@@ -71,7 +78,8 @@ var environments = map[Env]Environment{
 		Discord: DiscordSettings{
 			RedirectURL: "https://oneshort-demo." + siteDomain + "/auth/discord/callback",
 		},
-		Log: LogSettings{Level: slog.LevelInfo},
+		Log:  LogSettings{Level: slog.LevelInfo},
+		OTel: OTelSettings{LogsOTLP: true},
 	},
 	EnvProduction: {
 		// 依 Supabase 預設連線池大小 15 估算；調整正式環境方案時一併更新。
@@ -83,7 +91,8 @@ var environments = map[Env]Environment{
 		Discord: DiscordSettings{
 			RedirectURL: "https://oneshort." + siteDomain + "/auth/discord/callback",
 		},
-		Log: LogSettings{Level: slog.LevelInfo},
+		Log:  LogSettings{Level: slog.LevelInfo},
+		OTel: OTelSettings{LogsOTLP: false},
 	},
 }
 

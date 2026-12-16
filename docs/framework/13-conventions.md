@@ -95,6 +95,7 @@ Go 套件的第一個檔案寫在 `// Package xxx ...` doc comment 裡；同套�
 - 每個模組的 logger 由 `New(Deps)` 加上 `slog.String("module", "<名稱>")` 後存於 `Module`。
 - 固定欄位名：`request_id`、`account_id`、`module`、`job`、`scheduled_for`、`duration_ms`、`error`。
 - 層級規則見 [09 §2](09-operations.md#2-日誌slog-json)。用例成功不記 log（access log 已記）；只記「業務上值得留紀錄的事」，例如 seed 完成、合併完成。
+- OTLP 日誌與追蹤只送出 [11 §2](11-observability.md#2-統一標籤所有訊號都必須帶) 列出的欄位。新增外送欄位時，以接收端收到的內容驗證，避免把原始網址、SQL、錯誤原文與個資送出。
 
 ## 8. 測試
 

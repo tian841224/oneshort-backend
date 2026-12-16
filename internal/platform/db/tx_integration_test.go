@@ -10,10 +10,40 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/codes"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
+
+func TestOpen_TracesQueriesWithinRequestWithoutSQLOrArguments(t *testing.T) {
+	pool := testkit.NewDB(t)
+	tracer, recorder := testkit.NewTraceRecorder(t)
+	ctx, request := tracer.Start(t.Context(), "GET /things/:id")
+
+	var value string
+	require.NoError(t, pool.QueryRow(ctx, "SELECT $1::text", "private-value").Scan(&value))
+	require.Equal(t, "private-value", value)
+	_, err := pool.Exec(ctx, "SELECT 'private-value'::integer")
+	require.Error(t, err)
+	require.True(t, request.IsRecording())
+	request.End()
+
+	spans := recorder.Ended()
+	require.Len(t, spans, 3)
+	for i, want := range []codes.Code{codes.Unset, codes.Error} {
+		s := spans[i]
+		require.Equal(t, request.SpanContext().SpanID(), s.Parent().SpanID())
+		require.Equal(t, request.SpanContext().TraceID(), s.SpanContext().TraceID())
+		require.Equal(t, trace.SpanKindClient, s.SpanKind())
+		require.Equal(t, "PostgreSQL", s.Name())
+		require.Equal(t, sdktrace.Status{Code: want}, s.Status())
+		require.Empty(t, s.Attributes())
+		require.Empty(t, s.Events())
+	}
+}
 
 func TestRun_CommitsOnSuccess(t *testing.T) {
 	pool := testkit.NewDB(t)

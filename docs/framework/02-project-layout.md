@@ -65,7 +65,7 @@ oneshort-backend/
 │   │   ├── page/                  # keyset 分頁（第一個分頁端點用到時建立）
 │   │   ├── principal/             # ★ Principal 型別、ctx 存取、Resolver 介面
 │   │   ├── clock/                 # ★ Clock 介面（測試可固定時間）
-│   │   ├── observability/         # ★ slog、Prometheus（OpenTelemetry 之後加）
+│   │   ├── observability/         # ★ slog、Prometheus、OpenTelemetry 追蹤與日誌
 │   │   ├── scheduler/             # ★ leader 選舉、interval/cron 工作、job_runs（查詢產生到 scheduler/sqlcgen）
 │   │   ├── redisx/                # ★ Redis client（連線字串、逾時）
 │   │   ├── outbox/                # Enqueue、派送者、保留清除（查詢產生到 outbox/sqlcgen）
@@ -74,7 +74,7 @@ oneshort-backend/
 │   │   ├── ratelimit/             # ★ GCRA（Redis Lua）+ 記憶體退回、限流類別表
 │   │   ├── crypto/                # AEAD keyring、token 產生與雜湊
 │   │   └── sanitize/              # bluemonday policy、純文字正規化與字元數
-│   ├── testkit/                   # ★ 只給測試用：模板資料庫、clock、錯誤碼與並發測試工具（archcheck 禁止非測試程式 import）
+│   ├── testkit/                   # ★ 測試專用的模板資料庫、clock、追蹤記錄器、錯誤碼與並行測試工具（archcheck 禁止非測試程式 import）
 │   ├── catalog/                   # ★ 業務模組（參考實作；扁平套件結構見 framework/03）
 │   ├── identity/
 │   ├── party/

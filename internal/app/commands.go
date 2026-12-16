@@ -9,9 +9,11 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	catalogdata "github.com/tian841224/oneshort-backend/db/catalog"
 	"github.com/tian841224/oneshort-backend/internal/catalog"
@@ -107,8 +109,19 @@ func newLogger(cfg config.DBConfig) *slog.Logger {
 
 // runServer 啟動長時間執行的服務（api、worker 或 all）。
 func runServer(ctx context.Context, cfg config.Config, logger *slog.Logger, mode string) error {
-	logger.InfoContext(ctx, "服務啟動中", slog.String("mode", mode), slog.Any("config", cfg))
-	return withContainer(ctx, cfg, logger, cfg.Environment.DB.MaxConns, func(c *Container) error {
+	signals, err := observability.NewTelemetry(ctx, cfg, logger, http.DefaultTransport)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if err := signals.Shutdown(stop); err != nil {
+			logger.WarnContext(stop, "監控資料未能完整送出")
+		}
+	}()
+	signals.Logger.InfoContext(ctx, "服務啟動中", slog.String("mode", mode), slog.Any("config", cfg))
+	return withContainer(ctx, cfg, signals, func(c *Container) error {
 		c.Metrics.Register(db.NewPoolCollector(c.Pool))
 		stopWatchers := c.startWatchers(ctx)
 		defer stopWatchers()
@@ -125,8 +138,8 @@ func runServer(ctx context.Context, cfg config.Config, logger *slog.Logger, mode
 
 // withContainer 開資料庫連線池與 Redis client 並組好 Container，執行 fn，結束時釋放資源。
 // Redis 連不上不會讓啟動失敗（限流會退回記憶體計算）。
-func withContainer(ctx context.Context, cfg config.Config, logger *slog.Logger, maxConns int32, fn func(*Container) error) error {
-	pool, err := db.Open(ctx, cfg.DBURL, maxConns, "oneshort")
+func withContainer(ctx context.Context, cfg config.Config, signals *observability.Telemetry, fn func(*Container) error) error {
+	pool, err := db.Open(ctx, cfg.DBURL, cfg.Environment.DB.MaxConns, "oneshort")
 	if err != nil {
 		return err
 	}
@@ -137,7 +150,7 @@ func withContainer(ctx context.Context, cfg config.Config, logger *slog.Logger, 
 	}
 	defer func() { _ = rdb.Close() }()
 	c, err := Build(ctx, Platform{
-		Config: cfg, Logger: logger, Clock: clock.System{}, Pool: pool, Redis: rdb,
+		Config: cfg, Logger: signals.Logger, Tracer: signals.Tracer, Clock: clock.System{}, Pool: pool, Redis: rdb,
 		Metrics: observability.NewMetrics(string(cfg.AppEnv)),
 	})
 	if err != nil {

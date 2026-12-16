@@ -125,6 +125,7 @@
 | 公開摘要與管理統計（6.5） | `internal/stats/query.go`、`internal/moderation/admin.go`、`internal/app/stats_summary_integration_test.go` | 公開端只快取一筆。管理端重驗權限並透過同一唯讀交易取得兩個模組的計數 |
 | 跨日在線峰值與定時彙整（6.5） | `internal/stats/peak.go`、`jobs.go`、`daily_integration_test.go`、`internal/platform/scheduler/scheduler_integration_test.go` | 連線異動與峰值一起更新。五欄 cron 加固定秒數，依預定時間取前一日。交易前讀 Redis，以日期主鍵處理並行補跑 |
 | 會員合併與跨模組移轉（7.1） | `internal/identity/merge.go`、`internal/guild/merge.go`、`internal/party/merge_blockers.go`、`internal/app/identity_integration_test.go` | 先依原角色歸屬處理會籍與隊伍，再移轉通知、回報及角色。以並行審核及交易失敗驗證鎖序與回滾 |
+| 後端監控（7.3） | `internal/platform/observability/otlp.go`、`otlp_test.go`、`internal/platform/httpx/middleware.go`、`internal/platform/db/db.go` | 由組裝根注入追蹤器，查詢沿用請求的追蹤。用 `testkit.NewTraceRecorder(t)` 比對 span，以本機 HTTPS 接收端驗證分批外送的實際內容 |
 | 前端接入前的路由測試（6.2） | `internal/app/http_routes_integration_test.go`、`internal/app/bug_reports_integration_test.go` | 用 `HTTPHandlerWithTestRoutes` 在整合測試掛載明確指定的路由，共用完整中介層。驗證正常啟動時各環境設定都不開放 |
 
 ## 待補（由指定的 roadmap 項目提供，完成後補進上表）

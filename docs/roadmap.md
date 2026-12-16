@@ -1,6 +1,6 @@
 # Roadmap — 開發順序
 
-**目前狀態（2026-12-16）**　Phase 0 除 0.9 Demo 的剩餘驗證外都已完成。Phase 1 至 Phase 3 及 Phase 5 公會與配對已完成實作。攻略（guide）已移至最後的「後續規劃」，不列入目前開發計畫。Phase 6 已完成管理、Telegram 與統計。7.1 已完成會員合併收尾，合併至 `develop` 後接續 7.3 監控。
+**目前狀態（2026-12-16）**　Phase 0 除 0.9 Demo 的剩餘驗證外都已完成。Phase 1 至 Phase 3 及 Phase 5 公會與配對已完成實作。攻略（guide）已移至最後的「後續規劃」，不列入目前開發計畫。Phase 6 已完成管理、Telegram 與統計。7.1 會員合併已合併到 `develop`。7.3 已完成後端監控程式，監控平台設定與部署另案處理。
 
 ## 使用規則
 
@@ -161,7 +161,8 @@
 **先讀**：[design/08](design/08-confirmed-decisions.md)。
 
 - [x] 7.1 會員對會員的帳號合併收尾。沿用 3.6a 的隊伍阻擋檢查，移轉公會資格與待審申請、公告署名、通知、問題回報，撤銷來源隊伍檢視資格（C39、C145–C148）
-- [ ] 7.3 監控：依 [framework/11](framework/11-observability.md) 實作監控標籤 `env`（取自 `APP_ENV`）、`postgres_available`、OTLP 追蹤與 log；Grafana Cloud 總覽儀表板、Synthetic Monitoring、Telegram 告警規則
+- [x] 7.3 後端監控。沿用 `APP_ENV` 標籤、`postgres_available` 與 `redis_available`。Demo 與正式都追蹤全部一般 API 及其 PostgreSQL 查詢，只有 Demo 另送 OTLP 日誌（C149、[framework/11](framework/11-observability.md)）
+- [ ] 7.3a 監控平台另案處理。Grafana Cloud 總覽儀表板、Synthetic Monitoring 四項檢查、Demo 指標抓取、正式環境 Alloy、Telegram 告警與恢復通知。兩個環境先共用聊天室，使用獨立告警機器人
 - [ ] 7.4 前端全面切到 `/api/v3`，確認「前端並行」各項都已完成，移除未使用的 API 呼叫。依 C127、C141 核對回報、統計摘要與新管理路由隨前端接入開放，送出回報前要提醒勿在標題或描述填寫個資
 - [ ] 7.5 壓力測試（建隊、申請、審核、聊天的峰值 ×2）
 - [ ] 7.6 部署與回滾演練：在尚未開放的正式環境以種子資料驗證完整流程，演練後清空資料
