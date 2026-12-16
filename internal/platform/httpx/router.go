@@ -39,7 +39,7 @@ type Route struct {
 	RateLimit ratelimit.Class
 	Handler   HandlerFunc
 	// IdempotentWithSession 讓依 IP 限流的公開寫入路由在有 session 時處理冪等鍵。
-	// 其他寫入路由不受此欄位影響。
+	// 設在其他路由時，Mount 會回傳錯誤。
 	IdempotentWithSession bool
 	// AuthorizeReplay 在重放已完成的相同請求前檢查當前權限。只回傳錯誤，不執行寫入或輸出回應。
 	AuthorizeReplay HandlerFunc
@@ -98,7 +98,7 @@ func MountWithCORS(engine *gin.Engine, prefix string, opts MountOptions, routes 
 // Mount 把路由註冊到 group。Webhook 使用自己的驗證，不採用 session。
 // 一般路由中，依 IP 限流的公開路由先限流再解析 session，
 // 其餘路由在解析 session 並檢查權限後才限流。重放與執行 handler 都須先通過限流與權限檢查。
-// 缺少解析器或限流器、權限等級或限流類別不合法時回傳錯誤（啟動失敗）。
+// 缺少解析器或限流器、路由設定不合法時回傳錯誤（啟動失敗）。
 func Mount(group gin.IRoutes, opts MountOptions, routes []Route) error {
 	if opts.Resolver == nil {
 		return fmt.Errorf("httpx: Mount 必須提供 session 解析器")
@@ -134,16 +134,20 @@ func Mount(group gin.IRoutes, opts MountOptions, routes []Route) error {
 			group.Handle(rt.Method, rt.Path, handle(rt.VerifyWebhook, ew), limitMW, handle(rt.Handler, ew))
 			continue
 		}
+		publicByIP := rt.Access == AccessPublic && class.ByIP()
+		write := isWriteMethod(rt.Method)
+		if rt.IdempotentWithSession && (!publicByIP || !write) {
+			return fmt.Errorf("httpx: %s %s: IdempotentWithSession 只能用於依 IP 限流的公開寫入路由", rt.Method, rt.Path)
+		}
 		sessMW := session(opts.Resolver, parser, ew, opts.TrustedProxyHops)
 		accessMW := requireAccess(rt.Access, ew)
-		publicByIP := rt.Access == AccessPublic && class.ByIP()
 		var chain []gin.HandlerFunc
 		if publicByIP {
 			chain = []gin.HandlerFunc{limitMW, sessMW, accessMW}
 		} else {
 			chain = []gin.HandlerFunc{sessMW, accessMW, limitMW}
 		}
-		if opts.Idempotency != nil && isWriteMethod(rt.Method) && (!publicByIP || rt.IdempotentWithSession) {
+		if opts.Idempotency != nil && write && (!publicByIP || rt.IdempotentWithSession) {
 			chain = append(chain, idempotent(opts.Idempotency, ew, rt.AuthorizeReplay))
 		}
 		group.Handle(rt.Method, rt.Path, append(chain, handle(rt.Handler, ew))...)

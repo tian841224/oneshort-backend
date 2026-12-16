@@ -26,6 +26,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/tian841224/oneshort-backend/internal/platform/config"
+	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
 	"github.com/tian841224/oneshort-backend/internal/platform/observability"
 )
 
@@ -95,6 +96,20 @@ func TestTelemetry_ExportsOnlyEnabledSignals(t *testing.T) {
 				active.SetAttributes(attribute.Int("http.response.status_code", 200))
 				active.End()
 			}
+			if env == config.EnvDemo {
+				// 一次請求經過 Recover、ErrorWriter 與 AccessLog，核對實際送出的三筆日誌。
+				ew := httpx.ErrorWriter{Logger: telemetry.Logger}
+				engine := httpx.NewEngine(ew)
+				engine.Use(httpx.RequestID(), httpx.Observe(httpx.AccessLog(telemetry.Logger)), httpx.Recover(ew))
+				engine.GET("/things/:id", httpx.Observe(func(*http.Request, string, int, time.Duration) {
+					panic("private-panic")
+				}))
+				req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/things/private-id", nil)
+				req.Header.Set("X-Request-ID", requestID)
+				rec := httptest.NewRecorder()
+				engine.ServeHTTP(rec, req)
+				require.Equal(t, http.StatusInternalServerError, rec.Code)
+			}
 			cancel()
 			stop, done := context.WithTimeout(t.Context(), 5*time.Second)
 			defer done()
@@ -144,7 +159,7 @@ func TestTelemetry_ExportsOnlyEnabledSignals(t *testing.T) {
 				require.Len(t, logs.ResourceLogs[0].ScopeLogs, 1)
 				records = append(records, logs.ResourceLogs[0].ScopeLogs[0].LogRecords...)
 			}
-			require.Len(t, records, 2)
+			require.Len(t, records, 5)
 			record := records[0]
 			require.Equal(t, "後端事件", record.Body.GetStringValue())
 			require.Equal(t, "ERROR", record.SeverityText)
@@ -156,6 +171,17 @@ func TestTelemetry_ExportsOnlyEnabledSignals(t *testing.T) {
 			require.Equal(t, map[string]any{
 				"request_id": requestID, "route": route, "status": int64(200), "duration_ms": int64(7),
 			}, receivedFields(access.Attributes))
+			require.Equal(t, "處理請求時發生 panic", records[2].Body.GetStringValue())
+			require.Equal(t, map[string]any{"request_id": requestID}, receivedFields(records[2].Attributes))
+			require.Equal(t, "請求處理失敗", records[3].Body.GetStringValue())
+			require.Equal(t, map[string]any{"request_id": requestID, "route": "GET /things/:id"}, receivedFields(records[3].Attributes))
+			require.Equal(t, "HTTP 請求", records[4].Body.GetStringValue())
+			fields := receivedFields(records[4].Attributes)
+			require.GreaterOrEqual(t, fields["duration_ms"], int64(0))
+			delete(fields, "duration_ms")
+			require.Equal(t, map[string]any{
+				"request_id": requestID, "route": "GET /things/:id", "status": int64(http.StatusInternalServerError),
+			}, fields)
 		})
 	}
 }

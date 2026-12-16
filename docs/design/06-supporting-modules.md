@@ -118,7 +118,7 @@ moderation 對其他模組的公開介面如下。
 - `POST /api/v3/webhooks/telegram` 依 [C134–C139](08-confirmed-decisions.md#1-已確認決策) 獨立啟用。未設定 `TELEGRAM_BOT_TOKEN` 時回 404。啟用時另須設定 `TELEGRAM_WEBHOOK_SECRET`、`TELEGRAM_BOT_USERNAME` 和 `TELEGRAM_ADMIN_USER_ID`。前端回報與管理路由仍依 C127 控制。
 - 可以不帶 `Origin`。有帶時必須是白名單內的單一來源。忽略網站 cookie 及 `Idempotency-Key`。以常數時間比對 `X-Telegram-Bot-Api-Secret-Token` 的固定長度摘要，缺漏、重複或不符回 401。驗證成功後套用一般寫入限流，每 IP 每分鐘 20 次。
 - 只接收一份 JSON，允許新增未知欄位，拒絕重複鍵、無效字元及非正整數 `update_id`。格式錯誤回 400。其他來源、重送及指令使用錯誤都回空白 200。只有通過驗證的本人私訊可收到提示。
-- 每筆指定給本機器人的指令都在單一交易內，先用 `identity.LockSystemAdmin` 鎖定並重驗固定作者，再登記更新編號，最後依指令執行查詢或寫入。已登記的編號不重做、不回覆。作者已撤權時只登記編號，避免恢復後誤執行。交易失敗回 500，資料與編號一併回滾，允許重送。詳見 [ADR-DRAFT-30](../adr/ADR-DRAFT-30-telegram-webhook.md)。
+- 每筆指定給本機器人的指令都在單一交易內，先用 `identity.LockSystemAdmin` 鎖定並重驗固定作者，再登記更新編號，最後依指令執行查詢或寫入。已登記的編號不重做、不回覆。作者已撤權時只登記編號，避免恢復後誤執行。交易失敗回 500，資料與編號一併回滾，允許重送。交易最終失敗時只記錄固定訊息「Telegram 指令交易失敗」，不含指令內容、更新編號或底層錯誤。詳見 [ADR-DRAFT-30](../adr/ADR-DRAFT-30-telegram-webhook.md)。
 - 提交後才由 `internal/moderation/telegram` 在背景回覆，HTTP 不等待傳送。每則回覆整體限時十秒，每個程序最多並行二十則。純文字過長時切成每段最多 4096 個字元，依序回到同一私訊及話題。任何一段失敗就停止，只記錄失敗，不記訊息、聯絡方式或底層錯誤，不補送。
 - `moderation.telegram-update-retention` 每天台北時間 04:30 清除超過七天的編號，含停用機器人期間。每批最多五百筆，錯過可在 24 小時內補跑。
 
@@ -130,7 +130,7 @@ moderation 對其他模組的公開介面如下。
 - **暫存與快照**　Redis 的 `stats:presence:conns:daily:YYYY-MM-DD` 可保存 `activity=1`、`peak`、`peak_at_ms`，有效期 72 小時。這些暫存值可能因 Redis 重啟而遺失。`stats.daily-snapshot` 於台北時間 00:00:30 讀取前一天的值，再以單一交易寫入 PostgreSQL。詳見 [ADR-DRAFT-31](../adr/ADR-DRAFT-31-daily-online-peak.md)。
 - **資料表**　`stats.daily_stats` 的 `day date` 為台北日期主鍵。`peak_online integer` 須為非負值，零值的 `peak_at timestamptz` 必須為 `NULL`。正值須有落在該日的時間。每個日期只保存第一次成功寫入的結果。
 - `stats.online-broadcast` 每 10 秒清理已到期租約並取得最新在線數，直接 PUBLISH `system.online_count`（`{"online_count": <int>}`）到 `broadcast`（不經 outbox），**數字和上次送出的一樣就不送**（已確認 Q20，刻意變更 C42）；Redis 失敗時回傳錯誤並保留上次基準、不發布。連線增減時不立即廣播。
-- **查詢**　`GET /stats/online` 公開回傳 `online_count`，Redis 暫時無法使用時記錄警告並回 200 與零值。`GET /stats/summary` 只回 `total_users`，每個 API 程序最多快取一筆，存活一分鐘。只有成功查詢才更新。
+- **查詢**　`GET /stats/online` 公開回傳 `online_count`，Redis 暫時無法使用時記錄警告並回 200 與零值。`GET /stats/summary` 只回 `total_users`，每個 API 程序最多快取一筆，存活一分鐘。同一時間只讓一個請求重新計算，只有成功查詢才更新快取。其他請求在等待期間可因取消或逾時提前結束，不影響進行中的查詢。
 
 ### 對其他模組的公開介面
 
