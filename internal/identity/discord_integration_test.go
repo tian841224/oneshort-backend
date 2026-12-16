@@ -18,9 +18,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tian841224/oneshort-backend/internal/guild"
 	"github.com/tian841224/oneshort-backend/internal/identity"
 	"github.com/tian841224/oneshort-backend/internal/identity/discord"
 	"github.com/tian841224/oneshort-backend/internal/messaging"
+	"github.com/tian841224/oneshort-backend/internal/moderation"
 	"github.com/tian841224/oneshort-backend/internal/party"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
@@ -47,8 +49,8 @@ func newDiscordModule(t *testing.T) (*identity.Module, *discord.Fake, *db.Pool, 
 		DiscordClientSecret: "test-discord-client-secret",
 		OAuthStatePrefix:    "test-oauth-" + uuid.NewString() + ":",
 	})
-	// 會員合併查詢只使用呼叫端交易，不需要啟動其他隊伍功能。
-	m.Wire(new(party.Module), new(messaging.Module))
+	// 這組資料沒有公會或隊伍，僅使用呼叫端交易。
+	m.Wire(new(guild.Module), new(party.Module), new(messaging.Module), new(moderation.Module))
 	return m, dc, pool, clk, b
 }
 

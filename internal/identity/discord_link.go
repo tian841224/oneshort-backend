@@ -228,7 +228,7 @@ func (m *Module) LinkDiscord(ctx context.Context, p principal.Principal, in Link
 			return ErrDiscordAlreadyLinked
 		}
 
-		chars, err := q.ListCharactersByAccountsForUpdate(ctx, []uuid.UUID{sourceAcc.ID, callerAcc.ID})
+		chars, err := q.LockAccountMergeCharacters(ctx, []uuid.UUID{sourceAcc.ID, callerAcc.ID})
 		if err != nil {
 			return fmt.Errorf("identity.LinkDiscord: 鎖定角色失敗: %w", err)
 		}

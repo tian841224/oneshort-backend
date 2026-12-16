@@ -252,7 +252,7 @@ covers:
 | 方法 | 呼叫者 | 說明 |
 |---|---|---|
 | `Wire(guild)` | app | 接上公會模組的 `LockMemberRole` |
-| `RevokeGuildManagement(ctx, tx, guildID, accountID)` | guild | 在公會交易內撤銷僅憑職務訂閱的隊伍狀態房間，保留本人在隊的房間 |
+| `RevokeGuildManagement(ctx, tx, guildIDs, accountID)` | guild | 在公會交易內批次撤銷僅憑職務訂閱的隊伍狀態房間，保留本人在隊的房間 |
 | `CreateGuildParties(ctx, tx, guildID, generatedAt, plans) ([]uuid.UUID, error)` | guild | 依 `[]GuildPartyPlan` 生成預約 BOSS 隊伍，按輸入順序回傳隊伍 ID。呼叫端負責鎖定帳號、角色、公會與會員，重驗權限、資格與既有佔席。整批沿用呼叫端檢查週期及場次時的生成時間 `generatedAt`。建隊條件見[附錄 §4.2](#42-公會配對建隊) |
 | `EvictFromGuildParties(ctx, tx, guildID, accountID)` | guild | 離會／被踢：從該公會**所有未關閉**的隊伍移出該帳號所有角色（`leave_reason=GUILD_LEFT`），不論是否滿員、是否已開打（已確認 Q15）；他是隊長時由席位順序最前的其他成員接任（跳過手動佔位），沒有其他成員就關閉（`EMPTY`）；同時以 `GUILD_LEFT` 取消該帳號待審申請、清除密碼檢視授權，其他公會不受影響 |
 | `CloseGuildParties(ctx, tx, guildID)` | guild | 停用公會前用 `GUILD_DISBANDED` 關閉所有未關閉的公會隊伍，撤銷成員與公會管理者訂閱 |
@@ -262,6 +262,7 @@ covers:
 | `ListAccountGuildSchedule(ctx, q, accountID, guildID, from, to) ([]GuildScheduleItem, error)` | guild | 查詢指定公會現任會員在 `[from, to)` 仍佔席的啟用角色，每隊每角色一筆，依開打時間、隊伍 ID、角色 ID 升序排列 |
 | `OnGuestExpired(ctx, tx, accountID) (leftParty bool, cancelledApplications int, err error)` | identity | 呼叫端已鎖定訪客帳號。沿用同一交易結束隊伍身分，回傳是否實際離隊及這次取消的待審數（C84、C85） |
 | `ListMergeBlockers(ctx, q, sourceID, targetID)` | identity | 雙方帳號與角色已鎖定，依目前成員資格和待審申請回報會員合併阻擋原因，不包含房間或角色資訊 |
+| `MergeAccounts(ctx, tx, sourceID, targetID)` | identity | 按 ID 鎖定雙方仍在隊或來源有檢視資格的隊伍，重驗阻擋條件並撤銷來源資格 |
 | `GetMemberCapabilities(ctx, q, partyID, principal)` | messaging、guide、realtime 房間授權 | 回傳 `{IsMember, IsManager, IsVisitor, HasPendingApplication}` |
 | `GetChatAfterID(ctx, q, partyID, principal)` | messaging | 在讀取訊息的同一份快照中確認成員資格，回傳不含在結果內的訊息編號下界。無資格時回 `PARTY_NOT_FOUND` |
 | `LockChatSender(ctx, tx, partyID, accountID, characterID)` | messaging | 在發言交易中依序鎖定目前角色、公會資格（如適用）與在隊資格，已關團或不符資格回 `ACCESS_FORBIDDEN` |
@@ -277,7 +278,9 @@ covers:
 
 佔席與行事曆查詢都按開打時間篩選，只計入招募中或已滿員的公會預約 BOSS 隊伍，涵蓋配對與手動建隊，排除離隊紀錄與手動佔位。`GuildScheduleItem` 回傳 `party_id`、`character_id`、`boss_id`、`scheduled_at`（UTC）、`target_name`、`character_name`、`character_code`（可為 `null`）。手動自訂 BOSS 時 `boss_id` 為 `null`，`target_name` 顯示自訂名稱。
 
-party 實作 `identity.PartyLifecycle`。`ListMergeBlockers` 供會員帳號合併前檢查，`identity.GuestLifecycleHook.OnGuestExpired` 只處理結束身分的訪客帳號。訪客註冊新會員時原地升級，保留所有隊伍資格，不呼叫此方法。
+party 實作 `identity.PartyLifecycle`。`ListMergeBlockers` 供會員帳號合併前檢查。`identity.GuestLifecycleHook.OnGuestExpired` 只處理結束身分的訪客帳號。訪客註冊新會員時原地升級，保留所有隊伍資格，不呼叫此方法。
+
+會員合併保留角色的參與歷史、聊天與隱藏中的預約席位。若等鎖期間隊伍重新招募而造成阻擋，回傳 `PARTY_CONCURRENT_CHANGE` 並回滾。成功時清除來源全部角色的快速隊伍看房紀錄及來源帳號的 24 小時密碼檢視授權，撤銷來源的相關房間訂閱。目標原有的資格與其他帳號不受影響（C147）。
 
 `OnGuestExpired` 從 `party.guest_activity_v` 取出不重複的隊伍 ID，依 ID 升序一次鎖定隊伍。只取消仍待審的訪客申請，重讀在隊名單後由 `domain.Policy.PlanGuestDeparture` 決定離隊、交接或關團，最後清除訪客的看房及檢視授權。重跑不會重複通知。若沒有剩餘資格，回傳 `false, 0, nil`。詳見 [身分與工作階段 §5](02-identity-and-session.md#5-訪客生命週期) 與 [ADR-DRAFT-23](../adr/ADR-DRAFT-23-guest-lifecycle.md)。
 

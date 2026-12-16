@@ -33,7 +33,7 @@ type guildIdentity interface {
 
 type guildParties interface {
 	EvictFromGuildParties(ctx context.Context, tx db.Tx, guildID, accountID uuid.UUID) error
-	RevokeGuildManagement(ctx context.Context, tx db.Tx, guildID, accountID uuid.UUID) error
+	RevokeGuildManagement(ctx context.Context, tx db.Tx, guildIDs []uuid.UUID, accountID uuid.UUID) error
 	CloseGuildParties(ctx context.Context, tx db.Tx, guildID uuid.UUID) error
 	CreateGuildParties(context.Context, db.Tx, uuid.UUID, time.Time, []party.GuildPartyPlan) ([]uuid.UUID, error)
 	ListGuildBossAssignments(context.Context, db.Querier, uuid.UUID, gamecalendar.Cycle) ([]uuid.UUID, error)

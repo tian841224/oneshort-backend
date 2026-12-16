@@ -54,24 +54,25 @@ func (q *Queries) DeleteGuestPasswordGrants(ctx context.Context, arg DeleteGuest
 	return err
 }
 
-const deleteGuestVisits = `-- name: DeleteGuestVisits :many
+const deleteVisitsByAccountKind = `-- name: DeleteVisitsByAccountKind :many
 WITH removed AS (
     DELETE FROM party.party_visitors AS v
     USING identity.character_profiles_v AS c
     WHERE v.party_id = ANY($1::uuid[])
-      AND c.id = v.character_id AND c.account_id = $2 AND c.account_kind = 'GUEST'
+      AND c.id = v.character_id AND c.account_id = $2 AND c.account_kind = $3
     RETURNING v.party_id
 )
 SELECT DISTINCT party_id FROM removed ORDER BY party_id
 `
 
-type DeleteGuestVisitsParams struct {
-	PartyIds  []uuid.UUID
-	AccountID uuid.UUID
+type DeleteVisitsByAccountKindParams struct {
+	PartyIds    []uuid.UUID
+	AccountID   uuid.UUID
+	AccountKind string
 }
 
-func (q *Queries) DeleteGuestVisits(ctx context.Context, arg DeleteGuestVisitsParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, deleteGuestVisits, arg.PartyIds, arg.AccountID)
+func (q *Queries) DeleteVisitsByAccountKind(ctx context.Context, arg DeleteVisitsByAccountKindParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, deleteVisitsByAccountKind, arg.PartyIds, arg.AccountID, arg.AccountKind)
 	if err != nil {
 		return nil, err
 	}

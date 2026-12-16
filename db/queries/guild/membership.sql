@@ -51,17 +51,25 @@ WHERE guild_id = sqlc.arg(guild_id) AND account_id = sqlc.arg(account_id);
 DELETE FROM guild.guild_members
 WHERE guild_id = sqlc.arg(guild_id) AND account_id = sqlc.arg(account_id);
 
+-- 同一公會至多有一名會長，逐一確認受影響公會都保有正式會員擔任會長。
 -- name: HasGuildLeader :one
-SELECT EXISTS (
-    SELECT 1 FROM guild.guild_members AS gm
-    WHERE gm.guild_id = sqlc.arg(guild_id) AND gm.role = 'LEADER'
-      AND EXISTS (SELECT 1 FROM identity.member_accounts_v AS a WHERE a.id = gm.account_id)
-);
+SELECT NOT EXISTS (
+    SELECT unnest(sqlc.arg(guild_ids)::uuid[])
+    EXCEPT
+    SELECT gm.guild_id FROM guild.guild_members AS gm
+    JOIN identity.member_accounts_v AS a ON a.id = gm.account_id
+    WHERE gm.guild_id = ANY(sqlc.arg(guild_ids)::uuid[]) AND gm.role = 'LEADER'
+) AS ok;
 
 -- name: InsertGuildJoinRequest :execrows
 INSERT INTO guild.guild_join_requests (id, guild_id, account_id, status, created_at)
 VALUES (sqlc.arg(id), sqlc.arg(guild_id), sqlc.arg(account_id), 'PENDING', sqlc.arg(created_at))
 ON CONFLICT (guild_id, account_id) WHERE status = 'PENDING' DO NOTHING;
+
+-- name: FindPendingGuildApplicant :one
+SELECT account_id
+FROM guild.guild_join_requests
+WHERE guild_id = sqlc.arg(guild_id) AND id = sqlc.arg(id) AND status = 'PENDING';
 
 -- name: GetPendingGuildJoinRequestForUpdate :one
 SELECT account_id

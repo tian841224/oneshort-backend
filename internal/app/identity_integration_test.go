@@ -25,6 +25,7 @@ import (
 
 	catalogdata "github.com/tian841224/oneshort-backend/db/catalog"
 	"github.com/tian841224/oneshort-backend/internal/app"
+	"github.com/tian841224/oneshort-backend/internal/guild/domain"
 	"github.com/tian841224/oneshort-backend/internal/identity"
 	"github.com/tian841224/oneshort-backend/internal/identity/discord"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
@@ -807,6 +808,118 @@ func TestDiscordAPI_AuthorizeCallbackAndRateLimit(t *testing.T) {
 	require.Equal(t, http.StatusTooManyRequests, r6.status)
 	require.Equal(t, apperr.CodeRequestRateLimited, problem(t, r6).Code)
 	require.NotEmpty(t, r6.header.Get("Retry-After"))
+}
+
+func (s identityServer) accountMergeToken(t *testing.T, dc *discord.Fake, source, target partyActor) string {
+	t.Helper()
+	preview := s.partyMergePreview(t, dc, s.bindPartyMergeSource(t, source), target)
+	require.Equal(t, "IDENTITY_MERGE_REQUIRED", preview.Code)
+	require.NotNil(t, preview.Preview.Token)
+	return *preview.Preview.Token
+}
+
+func (s identityServer) confirmAccountMerge(t *testing.T, target partyActor, token string) string {
+	t.Helper()
+	merged, cookies := s.send(t, http.MethodPost, "/me/account-merges", randomIP(), target.token,
+		fmt.Sprintf(`{"merge_token":%q}`, token))
+	require.Equal(t, http.StatusOK, merged.status, string(merged.body))
+	require.Equal(t, "changed", merged.header.Get("X-Oneshort-Session"))
+	cookie := findCookie(cookies, httpx.SessionCookieName)
+	require.NotNil(t, cookie)
+	require.NotEmpty(t, cookie.Value)
+	return cookie.Value
+}
+
+func TestAccountMerge_RollbackAndRetry(t *testing.T) {
+	s, dc := newIdentityServerWithDiscord(t)
+	src, dst := s.member(t, "RETRYSRC", 60), s.member(t, "RETRYDST", 60)
+	srcID, dstID := s.membershipAccount(t, src), s.membershipAccount(t, dst)
+	path := s.membershipGuild(t, src, `{"name":"合併回滾","join_mode":"OPEN"}`)
+	guildID := strings.TrimPrefix(path, "/guilds/")
+	token := s.accountMergeToken(t, dc, src, dst)
+	body := fmt.Sprintf(`{"merge_token":%q}`, token)
+	ctx := t.Context()
+	_, err := s.pool.Exec(ctx, `
+		WITH notice AS (
+			INSERT INTO messaging.notifications (id, account_id, type, data, created_at)
+			VALUES (gen_random_uuid(), $1, 'party.closed', '{}', $2) RETURNING account_id
+		)
+		INSERT INTO moderation.bug_reports (id, title, description, reporter_account_id, created_at, updated_at)
+		SELECT gen_random_uuid(), '回報', '內容', account_id, $2, $2 FROM notice`, srcID, s.clk.Now())
+	require.NoError(t, err)
+	// 保留既有資料，讓搬移回報時的寫入失敗。
+	_, err = s.pool.Exec(ctx, `ALTER TABLE moderation.bug_reports ADD CONSTRAINT test_merge_ck CHECK (reporter_account_id IS NULL) NOT VALID`)
+	require.NoError(t, err)
+	failed, cookies := s.send(t, http.MethodPost, "/me/account-merges", randomIP(), dst.token, body)
+	require.Equal(t, http.StatusInternalServerError, failed.status, string(failed.body))
+	require.NotContains(t, string(failed.body), "test_merge_ck")
+	require.Empty(t, failed.header.Get("X-Oneshort-Session"))
+	require.Empty(t, cookies)
+	for _, actor := range []partyActor{src, dst} {
+		me, _ := s.send(t, http.MethodGet, "/me", randomIP(), actor.token, "")
+		require.Equal(t, http.StatusOK, me.status)
+	}
+	requireOwner := func(owner uuid.UUID) {
+		t.Helper()
+		s.requireGuildCount(t, 1, "SELECT count(*) FROM guild.guild_members WHERE guild_id=$1 AND account_id=$2 AND role='LEADER'", guildID, owner)
+		s.requireGuildCount(t, 1, "SELECT count(*) FROM messaging.notifications WHERE account_id=$1", owner)
+		s.requireGuildCount(t, 1, "SELECT count(*) FROM moderation.bug_reports WHERE reporter_account_id=$1", owner)
+		s.requireGuildCount(t, 1, "SELECT count(*) FROM identity.characters WHERE id=$1 AND account_id=$2", src.characterID, owner)
+		s.requireGuildCount(t, 1, "SELECT count(*) FROM identity.auth_identities WHERE provider='DISCORD' AND account_id=$1", owner)
+	}
+	requireOwner(srcID)
+	s.requireGuildCount(t, 0, "SELECT count(*) FROM platform.outbox_events WHERE type IN ('guild.member_left', 'subscription.revoked')")
+	_, err = s.pool.Exec(ctx, "ALTER TABLE moderation.bug_reports DROP CONSTRAINT test_merge_ck")
+	require.NoError(t, err)
+	s.confirmAccountMerge(t, dst, token)
+	requireOwner(dstID)
+}
+
+func TestAccountMerge_JoinReviewWaitsForCurrentApplicant(t *testing.T) {
+	s, dc := newIdentityServerWithDiscord(t)
+	leader := s.member(t, "WAITOWN", 60)
+	src, dst := s.member(t, "WAITSRC", 60), s.member(t, "WAITDST", 60)
+	path := s.membershipGuild(t, leader, `{"name":"合併與審核","join_mode":"APPROVAL"}`)
+	s.joinGuildAs(t, src, path, "{}", "PENDING")
+	req := s.pendingGuildPage(t, leader, path, "").Items[0]
+	token := s.accountMergeToken(t, dc, src, dst)
+	ctx := t.Context()
+	target, err := s.container.Identity.Resolve(ctx, dst.token)
+	require.NoError(t, err)
+	reviewer, err := s.container.Identity.Resolve(ctx, leader.token)
+	require.NoError(t, err)
+	guildID := uuid.MustParse(strings.TrimPrefix(path, "/guilds/"))
+	tx, err := s.pool.Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = testkit.Rollback(tx) }()
+	var blocker int
+	require.NoError(t, tx.QueryRow(ctx, "SELECT pg_backend_pid() FROM guild.guilds WHERE id=$1 FOR UPDATE", guildID).Scan(&blocker))
+	merged := make(chan error, 1)
+	go func() {
+		_, err := s.container.Identity.ConfirmAccountMerge(ctx, target, identity.ConfirmAccountMergeInput{MergeToken: token})
+		merged <- err
+	}()
+	mergePID := s.waitForPartyQueryLock(t, blocker, "guild.guilds")
+	reviewed := make(chan error, 1)
+	go func() {
+		reviewed <- s.container.Guild.ReviewJoinRequest(ctx, reviewer, guildID, req.ID, domain.ReviewAccept, nil)
+	}()
+	s.waitForPartyQueryLock(t, mergePID, "identity.accounts")
+
+	// 持有公會鎖的交易仍可寫入參照合併雙方的通知，合併須一併接收。
+	_, err = tx.Exec(ctx, "SET LOCAL lock_timeout='500ms'")
+	require.NoError(t, err)
+	_, err = tx.Exec(ctx, `INSERT INTO messaging.notifications (id, account_id, actor_character_id, type, data, created_at)
+		VALUES (gen_random_uuid(), $1, $2, 'party.member_joined', '{}', $3)`, req.AccountID, dst.characterID, s.clk.Now())
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit(ctx))
+	require.NoError(t, <-merged)
+	require.ErrorIs(t, <-reviewed, domain.ErrJoinRequestNotFound)
+	pending := s.pendingGuildPage(t, leader, path, "").Items
+	require.Len(t, pending, 1)
+	require.Equal(t, req.ID, pending[0].ID)
+	require.Equal(t, target.AccountID, pending[0].AccountID)
+	s.requireGuildCount(t, 1, "SELECT count(*) FROM messaging.notifications WHERE account_id=$1 AND actor_character_id=$2", target.AccountID, dst.characterID)
 }
 
 func TestPhase1Flow_GuestUpgradeLogoutLoginMergeAndUnlink(t *testing.T) {

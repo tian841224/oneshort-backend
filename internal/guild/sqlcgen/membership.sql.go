@@ -77,6 +77,24 @@ func (q *Queries) FindGuildSuccessor(ctx context.Context, arg FindGuildSuccessor
 	return account_id, err
 }
 
+const findPendingGuildApplicant = `-- name: FindPendingGuildApplicant :one
+SELECT account_id
+FROM guild.guild_join_requests
+WHERE guild_id = $1 AND id = $2 AND status = 'PENDING'
+`
+
+type FindPendingGuildApplicantParams struct {
+	GuildID uuid.UUID
+	ID      uuid.UUID
+}
+
+func (q *Queries) FindPendingGuildApplicant(ctx context.Context, arg FindPendingGuildApplicantParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, findPendingGuildApplicant, arg.GuildID, arg.ID)
+	var account_id uuid.UUID
+	err := row.Scan(&account_id)
+	return account_id, err
+}
+
 const getActiveGuildForShare = `-- name: GetActiveGuildForShare :one
 SELECT id
 FROM guild.guilds
@@ -131,18 +149,21 @@ func (q *Queries) GetPendingGuildJoinRequestForUpdate(ctx context.Context, arg G
 }
 
 const hasGuildLeader = `-- name: HasGuildLeader :one
-SELECT EXISTS (
-    SELECT 1 FROM guild.guild_members AS gm
-    WHERE gm.guild_id = $1 AND gm.role = 'LEADER'
-      AND EXISTS (SELECT 1 FROM identity.member_accounts_v AS a WHERE a.id = gm.account_id)
-)
+SELECT NOT EXISTS (
+    SELECT unnest($1::uuid[])
+    EXCEPT
+    SELECT gm.guild_id FROM guild.guild_members AS gm
+    JOIN identity.member_accounts_v AS a ON a.id = gm.account_id
+    WHERE gm.guild_id = ANY($1::uuid[]) AND gm.role = 'LEADER'
+) AS ok
 `
 
-func (q *Queries) HasGuildLeader(ctx context.Context, guildID uuid.UUID) (bool, error) {
-	row := q.db.QueryRow(ctx, hasGuildLeader, guildID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
+// 同一公會至多有一名會長，逐一確認受影響公會都保有正式會員擔任會長。
+func (q *Queries) HasGuildLeader(ctx context.Context, guildIds []uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, hasGuildLeader, guildIds)
+	var ok bool
+	err := row.Scan(&ok)
+	return ok, err
 }
 
 const insertGuildJoinRequest = `-- name: InsertGuildJoinRequest :execrows

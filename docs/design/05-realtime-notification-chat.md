@@ -241,16 +241,21 @@ worker（leader）的 outbox 派送者：
 | `guild.match.assigned` | `account:{id}` | `{ guild_id, run_id, party_id, character_ids }`，同帳號同隊合併為一則，只含本人在該隊的角色。僅即時推播，不寫入站內通知（C114） |
 | `guild.join_request.reviewed` | 申請人 `account:{id}` | `{ guild_id, request_id, status, reason }`，`status` 為 `ACCEPTED` 或 `REJECTED`，無理由時 `reason` 為 `null` |
 
+會員合併沿用成員異動事件。來源離開時發 `guild.member_left` 並撤銷公會、幹部及相關隊伍訂閱。目標新取得會籍時發 `guild.member_joined`，既有職務提升時發 `guild.member_role_changed`。有效公會的公告換署名時發 `guild.announcement.updated`。移轉或取消待審入會申請不發審核通知。
+
 ## 6. messaging 對其他模組的公開介面（`internal/messaging` 根套件）
 
 | 方法 | 呼叫者 | 說明 |
 |---|---|---|
 | `Notify(ctx, tx, []Notification)` | 所有業務模組 | 在呼叫者交易內依偏好寫入通知並 enqueue `notification.created` |
+| `MergeAccounts(ctx, tx, sourceID, targetID)` | identity | 只修改通知收件帳號，保留 ID、內容、發起角色、已讀狀態及時間，不重發 `notification.created` |
 | `OnGuestPurging(ctx, tx, accountID) (canPurge bool, err error)` | identity 清除排程 | 在同一交易檢查訪客的大廳與隊伍發言。仍有未滿 24 小時的訊息時回傳 `false, nil`，保留帳號與角色，等待下次清除 |
 | `Wire(parties, guilds)` | app | 注入隊伍和公會的聊天歷史查詢資格與發言資格檢查 |
 | `DeletePartyChat(ctx, tx, partyID)` | party | 隊伍關閉時刪除隊伍聊天 |
 
-messaging 實作 `identity.GuestPurgeHook`，由組裝根呼叫 `identity.Wire(party, messaging)` 注入。`identity.guest-purge` 先鎖定已過期的訪客帳號，再呼叫 `OnGuestPurging`。允許清除後，identity 仍須確認隊伍資格已清空且符合關團名單的保留期限，詳見 [身分與工作階段 §5.5](02-identity-and-session.md#55-清除) 與 [ADR-DRAFT-23](../adr/ADR-DRAFT-23-guest-lifecycle.md)。
+會員合併後只依目標的通知偏好處理新通知。目標沒有設定時採系統預設，來源偏好不覆蓋目標。既有聊天仍參照原發言角色（C147、C148）。
+
+messaging 實作 `identity.MessagingLifecycle`，由組裝根呼叫 `identity.Wire(guild, party, messaging, moderation)` 注入。`identity.guest-purge` 先鎖定已過期的訪客帳號，再呼叫 `OnGuestPurging`。允許清除後，identity 仍須確認隊伍資格已清空且符合關團名單的保留期限，詳見 [身分與工作階段 §5.5](02-identity-and-session.md#55-清除) 與 [ADR-DRAFT-23](../adr/ADR-DRAFT-23-guest-lifecycle.md)。
 
 messaging 向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.ClientOpHandler`）。組裝根呼叫 `messaging.Wire(party, guild)` 注入兩個查詢介面。隊聊透過 `partyChat` 呼叫 `GetChatAfterID` 與 `LockChatSender`。公會聊天透過 `guildChat` 呼叫 `GetMemberRole` 與 `LockMemberRole`。
 

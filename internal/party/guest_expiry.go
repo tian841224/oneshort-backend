@@ -11,7 +11,6 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/party/sqlcgen"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
-	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
 )
 
 // OnGuestExpired 回報訪客是否離隊及取消的待審申請數。呼叫端須已鎖定訪客帳號。
@@ -63,13 +62,9 @@ func (m *Module) OnGuestExpired(ctx context.Context, tx db.Tx, accountID uuid.UU
 	if err := q.DeleteGuestPasswordGrants(ctx, sqlcgen.DeleteGuestPasswordGrantsParams{PartyIds: ids, AccountID: accountID}); err != nil {
 		return false, 0, err
 	}
-	visits, err := q.DeleteGuestVisits(ctx, sqlcgen.DeleteGuestVisitsParams{PartyIds: ids, AccountID: accountID})
+	evs, err := clearAccountVisits(ctx, q, ids, accountID, principal.KindGuest)
 	if err != nil {
 		return false, 0, err
-	}
-	evs := make([]realtime.Event, len(visits))
-	for i, id := range visits {
-		evs[i] = revokeVisit(id, accountID)
 	}
 	if err := m.outbox.Enqueue(ctx, tx, evs...); err != nil {
 		return false, 0, err

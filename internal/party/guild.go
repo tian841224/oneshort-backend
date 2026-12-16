@@ -48,7 +48,7 @@ func (m *Module) EvictFromGuildParties(ctx context.Context, tx db.Tx, guildID, a
 	for _, app := range cancelled {
 		notes = append(notes, autoCancelledNote(accountID, app.PartyID, app.ID, "GUILD_LEFT"))
 	}
-	if err := q.DeleteGuildPartyGrants(ctx, sqlcgen.DeleteGuildPartyGrantsParams{PartyIds: ids, AccountID: accountID}); err != nil {
+	if err := q.DeleteAccountPartyGrants(ctx, sqlcgen.DeleteAccountPartyGrantsParams{PartyIds: ids, AccountID: accountID}); err != nil {
 		return err
 	}
 	rosters, err := departureRosters(ctx, q, ids, accountID, principal.KindMember)
@@ -116,11 +116,14 @@ func lockGuildParties(ctx context.Context, q *sqlcgen.Queries, guildID uuid.UUID
 }
 
 // RevokeGuildManagement 撤銷僅憑職務取得的隊伍狀態訂閱，保留本人的在隊資格。
-func (m *Module) RevokeGuildManagement(ctx context.Context, tx db.Tx, guildID, accountID uuid.UUID) error {
-	if tx == nil || guildID == uuid.Nil || accountID == uuid.Nil {
+func (m *Module) RevokeGuildManagement(ctx context.Context, tx db.Tx, guildIDs []uuid.UUID, accountID uuid.UUID) error {
+	if tx == nil || slices.Contains(guildIDs, uuid.Nil) || accountID == uuid.Nil {
 		return domain.ErrInvalid
 	}
-	ids, err := sqlcgen.New(tx).ListGuildManagementRooms(ctx, sqlcgen.ListGuildManagementRoomsParams{GuildID: guildID, AccountID: accountID})
+	if len(guildIDs) == 0 {
+		return nil
+	}
+	ids, err := sqlcgen.New(tx).ListGuildManagementRooms(ctx, sqlcgen.ListGuildManagementRoomsParams{GuildIds: guildIDs, AccountID: accountID})
 	if err != nil {
 		return err
 	}

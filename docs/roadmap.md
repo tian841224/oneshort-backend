@@ -1,6 +1,6 @@
 # Roadmap — 開發順序
 
-**目前狀態（2026-12-16）**　Phase 0 除 0.9 Demo 的剩餘驗證外都已完成。Phase 1 至 Phase 3 及 Phase 5 公會與配對已完成實作。攻略（guide）已移至最後的「後續規劃」，不列入目前開發計畫。Phase 6 已完成管理、Telegram 與統計。6.5 合併至 `develop` 後進入 7.1 會員合併收尾。
+**目前狀態（2026-12-16）**　Phase 0 除 0.9 Demo 的剩餘驗證外都已完成。Phase 1 至 Phase 3 及 Phase 5 公會與配對已完成實作。攻略（guide）已移至最後的「後續規劃」，不列入目前開發計畫。Phase 6 已完成管理、Telegram 與統計。7.1 已完成會員合併收尾，合併至 `develop` 後接續 7.3 監控。
 
 ## 使用規則
 
@@ -160,7 +160,7 @@
 **需先確認**：無（Q17、Q22 已確認）。
 **先讀**：[design/08](design/08-confirmed-decisions.md)。
 
-- [ ] 7.1 會員對會員的帳號合併收尾（3.6a 已完成 party 的會員合併阻擋檢查。補齊其餘 `party`、`guild`、`messaging`、`moderation` 的 `MergeBlockers`／`MergeAccounts`，公會會員資格依 design/04 搬移）
+- [x] 7.1 會員對會員的帳號合併收尾。沿用 3.6a 的隊伍阻擋檢查，移轉公會資格與待審申請、公告署名、通知、問題回報，撤銷來源隊伍檢視資格（C39、C145–C148）
 - [ ] 7.3 監控：依 [framework/11](framework/11-observability.md) 實作監控標籤 `env`（取自 `APP_ENV`）、`postgres_available`、OTLP 追蹤與 log；Grafana Cloud 總覽儀表板、Synthetic Monitoring、Telegram 告警規則
 - [ ] 7.4 前端全面切到 `/api/v3`，確認「前端並行」各項都已完成，移除未使用的 API 呼叫。依 C127、C141 核對回報、統計摘要與新管理路由隨前端接入開放，送出回報前要提醒勿在標題或描述填寫個資
 - [ ] 7.5 壓力測試（建隊、申請、審核、聊天的峰值 ×2）

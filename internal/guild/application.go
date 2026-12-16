@@ -158,11 +158,19 @@ func (m *Module) ReviewJoinRequest(ctx context.Context, p principal.Principal, g
 		return domain.ErrInvalid
 	}
 	return m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
-		row, fresh, err := m.lockGuild(ctx, tx, p, guildID)
+		// 預讀只用來依序鎖定帳號。取得公會鎖並驗證權限後，還要核對申請是否已隨帳號合併移轉。
+		q := sqlcgen.New(tx)
+		expected, err := q.FindPendingGuildApplicant(ctx, sqlcgen.FindPendingGuildApplicantParams{GuildID: guildID, ID: requestID})
+		var related []uuid.UUID
+		if err == nil {
+			related = []uuid.UUID{expected}
+		} else if !db.IsNoRows(err) {
+			return fmt.Errorf("guild: 預讀入會申請人失敗: %w", err)
+		}
+		row, fresh, err := m.lockGuild(ctx, tx, p, guildID, related...)
 		if err != nil {
 			return err
 		}
-		q := sqlcgen.New(tx)
 		role, err := lockCallerRole(ctx, q, guildID, fresh.AccountID)
 		if err != nil {
 			return err
@@ -173,7 +181,7 @@ func (m *Module) ReviewJoinRequest(ctx context.Context, p principal.Principal, g
 		applicant, err := q.GetPendingGuildJoinRequestForUpdate(ctx, sqlcgen.GetPendingGuildJoinRequestForUpdateParams{
 			GuildID: guildID, ID: requestID,
 		})
-		if db.IsNoRows(err) {
+		if db.IsNoRows(err) || (err == nil && applicant != expected) {
 			return domain.ErrJoinRequestNotFound
 		}
 		if err != nil {

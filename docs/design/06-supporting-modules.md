@@ -97,7 +97,7 @@ catalog 對其他模組的公開介面由 `internal/catalog` 的 `*catalog.Modul
 - **端點擁有權**：`/webhooks/telegram`、`/admin/stats`、`/admin/bans`、`/admin/parties`、`/admin/guilds`、`/admin/announcements*`、`/admin/notice`、`/bug-reports`、`/admin/bug-reports`、`/admin/bug-reports/*` 由 moderation 實作（tag `moderation`），內部呼叫 identity／party／guild 的公開介面。`/admin/guides*` 屬於 guide。
 - **帳號合併與清除**：
   - `bug_reports.reporter_account_id` → `identity.accounts(id)` `ON DELETE SET NULL`：訪客帳號被清除時保留回報內容，只移除回報者。
-  - 會員合併時，moderation 把來源會員的回報改到目標會員，沒有阻擋條件。訪客登入既有會員時，回報仍屬於原訪客。
+  - 會員合併時，moderation 僅將來源會員的 `reporter_account_id` 改為目標帳號。內容、聯絡方式、回覆、狀態與建立及更新時間不變，沒有阻擋條件。訪客登入既有會員時，回報仍屬於原訪客。
 - **公告與跑馬燈**　兩表的 `created_by` 皆以外鍵參照 `identity.accounts(id)`，刪除帳號時設為 NULL。長度和非空白限制由用例與資料庫共同檢查。公告依 `(created_at DESC, id DESC)` 分別為全部、有效及有效置頂建立索引。只有公開資料改變時，才在同一交易寫入 [broadcast 事件](05-realtime-notification-chat.md#53-系統)。
 
 moderation 對其他模組的公開介面如下。
@@ -106,6 +106,7 @@ moderation 對其他模組的公開介面如下。
 |---|---|---|
 | `PrepareDemoAnnouncement(clk)` | CLI 組裝根 | 建立 `*moderation.DemoAnnouncement` 並注入 `identity.Seeder` |
 | `SeedDemoAnnouncement(ctx, tx, adminID)` | identity（`DemoAnnouncementSeeder`） | 使用呼叫端已核對的示範管理員，在同一交易首次建立歡迎公告、記錄完成並通知重讀，回傳本次新增筆數 |
+| `MergeAccounts(ctx, tx, sourceID, targetID)` | identity | 在會員合併交易中移轉來源的問題回報，保留系統公告與跑馬燈的原始作者 |
 | `BugReportRoutes()` | 組裝根的整合測試 | 回傳回報的兩條公開與三條管理路由。前端接入時才加入 `APIRoutes()`（C127） |
 | `AdminRoutes()` | 組裝根的整合測試 | 回傳儀表板、封禁、隊伍及公會共八條管理路由。前端接入時才加入 `APIRoutes()`（C127、C141） |
 | `Routes()` | 組裝根 | 公告、跑馬燈及 Telegram webhook。機器人依設定獨立啟用 |

@@ -55,7 +55,7 @@ func (m *Module) changeRole(ctx context.Context, p principal.Principal, guildID,
 				return fmt.Errorf("guild: 非預期的職務事件 %T", change)
 			}
 			if e.LostManagement() {
-				if err := m.parties.RevokeGuildManagement(ctx, tx, guildID, e.AccountID); err != nil {
+				if err := m.parties.RevokeGuildManagement(ctx, tx, []uuid.UUID{guildID}, e.AccountID); err != nil {
 					return err
 				}
 			}
@@ -118,7 +118,7 @@ func (m *Module) removeGuildMember(ctx context.Context, p principal.Principal, g
 			return m.saveDisband(ctx, tx, agg, []uuid.UUID{fresh.AccountID})
 		}
 		if roles[targetID].IsOfficerOrHigher() {
-			if err := m.parties.RevokeGuildManagement(ctx, tx, guildID, targetID); err != nil {
+			if err := m.parties.RevokeGuildManagement(ctx, tx, []uuid.UUID{guildID}, targetID); err != nil {
 				return err
 			}
 		}
@@ -130,7 +130,7 @@ func (m *Module) removeGuildMember(ctx context.Context, p principal.Principal, g
 			return domain.ErrMemberNotFound
 		}
 		if err := q.DeleteMemberWeeklyParticipations(ctx, sqlcgen.DeleteMemberWeeklyParticipationsParams{
-			GuildID: guildID, AccountID: targetID,
+			GuildIds: []uuid.UUID{guildID}, AccountID: targetID,
 		}); err != nil {
 			return fmt.Errorf("guild: 清除成員每週配對確認失敗: %w", err)
 		}

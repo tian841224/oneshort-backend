@@ -7,6 +7,7 @@ package app_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -219,6 +220,64 @@ func TestMessagingAPI_NotificationsAndPreferencesLifecycle(t *testing.T) {
 
 	delOne, _ := s.send(t, http.MethodDelete, "/me/notifications/"+page2.Items[0].ID.String(), randomIP(), tokenA, "")
 	require.Equal(t, http.StatusNoContent, delOne.status)
+}
+
+func TestAccountMerge_NotificationsAndReports(t *testing.T) {
+	s, dc := newIdentityServerWithDiscord(t)
+	other := s.member(t, "MSGOTHER", 60)
+	otherID := s.membershipAccount(t, other)
+	updated := s.clk.Now().Add(-time.Minute)
+	created := updated.Add(-time.Hour)
+	for i, custom := range []bool{false, true} {
+		source := s.member(t, fmt.Sprintf("MSGSRC%d", i), 60)
+		target := s.member(t, fmt.Sprintf("MSGTGT%d", i), 60)
+		sourceID, targetID := s.membershipAccount(t, source), s.membershipAccount(t, target)
+		_, err := s.pool.Exec(t.Context(), `INSERT INTO messaging.notification_preferences
+			(account_id, party_invites, application_status, discord_dm, marketing, updated_at)
+			VALUES ($1, false, false, true, true, $2)`, sourceID, created)
+		require.NoError(t, err)
+		if custom {
+			_, err = s.pool.Exec(t.Context(), `INSERT INTO messaging.notification_preferences
+				(account_id, party_invites, marketing, updated_at) VALUES ($1, false, true, $2)`, targetID, created)
+			require.NoError(t, err)
+		}
+		read, unread, existing := uuid.New(), uuid.New(), uuid.New()
+		_, err = s.pool.Exec(t.Context(), `INSERT INTO messaging.notifications
+			(id, account_id, type, data, actor_character_id, read_at, created_at) VALUES
+			($1, $4, 'party.member_joined', '{"seq":1}', $6, $7, $8),
+			($2, $4, 'party.closed', '{}', NULL, NULL, $8),
+			($3, $5, 'party.closed', '{}', NULL, NULL, $8)`,
+			read, unread, existing, sourceID, targetID, other.characterID, updated, created)
+		require.NoError(t, err)
+		done, anonymous, third := uuid.New(), uuid.New(), uuid.New()
+		_, err = s.pool.Exec(t.Context(), `INSERT INTO moderation.bug_reports
+			(id, reporter_account_id, title, description, contact, status, developer_reply, created_at, updated_at) VALUES
+			($1, $4, '回報', '說明', '聯絡方式', 'COMPLETED', '已處理', $6, $7),
+			($2, NULL, '匿名', '說明', NULL, 'OPEN', NULL, $6, $6),
+			($3, $5, '其他會員', '說明', NULL, 'OPEN', NULL, $6, $6)`,
+			done, anonymous, third, sourceID, otherID, created, updated)
+		require.NoError(t, err)
+
+		token := s.accountMergeToken(t, dc, source, target)
+		target.token = s.confirmAccountMerge(t, target, token)
+
+		s.requireGuildCount(t, 3, `SELECT count(*) FROM messaging.notifications
+			WHERE account_id=$1 AND created_at=$2 AND (
+				(id=$3 AND read_at=$4 AND actor_character_id=$5 AND type='party.member_joined' AND data='{"seq":1}')
+				OR (id IN ($6,$7) AND read_at IS NULL AND type='party.closed'))`,
+			targetID, created, read, updated, other.characterID, unread, existing)
+		s.requireGuildCount(t, 3, `SELECT count(*) FROM messaging.notifications WHERE account_id IN ($1,$2)`, sourceID, targetID)
+		s.requireGuildCount(t, 0, `SELECT count(*) FROM platform.outbox_events WHERE type='notification.created'`)
+		s.requireGuildCount(t, 3, `SELECT count(*) FROM moderation.bug_reports WHERE
+			(id=$1 AND reporter_account_id=$4 AND status='COMPLETED' AND developer_reply='已處理'
+			 AND title='回報' AND description='說明' AND contact='聯絡方式' AND created_at=$6 AND updated_at=$7)
+			OR (id=$2 AND reporter_account_id IS NULL) OR (id=$3 AND reporter_account_id=$5)`,
+			done, anonymous, third, targetID, otherID, created, updated)
+		prefs, _ := s.send(t, http.MethodGet, "/me/notification-preferences", randomIP(), target.token, "")
+		require.Equal(t, http.StatusOK, prefs.status, string(prefs.body))
+		require.JSONEq(t, fmt.Sprintf(`{"party_invites":%t,"application_status":true,"discord_dm":false,"marketing":%t}`,
+			!custom, custom), string(prefs.body))
+	}
 }
 
 func TestMessaging_NotificationCreatedEndToEndOutboxToWebSocket(t *testing.T) {

@@ -1,6 +1,6 @@
 # ADR-DRAFT-21　讓隊伍操作等鎖時仍能寫入收件帳號的通知
 
-- 狀態　草稿。訪客合併前升鎖及結束訪客身分時的帳號鎖規則已取代（by [ADR-DRAFT-23](ADR-DRAFT-23-guest-lifecycle.md)）
+- 狀態　草稿。訪客合併前升鎖及結束訪客身分時的帳號鎖規則已取代（by [ADR-DRAFT-23](ADR-DRAFT-23-guest-lifecycle.md)）。會員合併的帳號與角色鎖規則由 [ADR-DRAFT-32](ADR-DRAFT-32-member-merge-locks.md) 取代。
 - 日期　2026-12-14
 - 範圍　identity、party、messaging
 

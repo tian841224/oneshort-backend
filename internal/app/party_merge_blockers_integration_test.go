@@ -1,6 +1,6 @@
 //go:build integration
 
-// 用途：驗證會員合併預覽與確認都會檢查雙方角色的隊伍佔用與待審申請。
+// 用途：驗證會員合併的隊伍阻擋條件、歷史保留與來源帳號授權撤銷。
 
 package app_test
 
@@ -14,8 +14,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tian841224/oneshort-backend/internal/identity"
 	"github.com/tian841224/oneshort-backend/internal/identity/discord"
+	"github.com/tian841224/oneshort-backend/internal/party"
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
+	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
 type partyMergeProblem struct {
@@ -178,4 +181,118 @@ func TestPartyMergeBlockers_FormerMembersAndCancelledApplicationsKeepHistory(t *
 		  AND a.id = $6
 	)`, room.ID, source.characterID, targetAccountID, member.MemberID, member.JoinedAt, pending.ID).Scan(&kept))
 	require.True(t, kept)
+}
+
+func (s identityServer) requireMergeBlockedByReopen(t *testing.T, target partyActor, token string, partyID uuid.UUID) {
+	t.Helper()
+	// 另一筆交易在合併等鎖時重新公開隊伍，先前的預覽不能讓合併繼續。
+	ctx := t.Context()
+	p, err := s.container.Identity.Resolve(ctx, target.token)
+	require.NoError(t, err)
+	tx, err := s.pool.Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = testkit.Rollback(tx) }()
+	var blocker int
+	require.NoError(t, tx.QueryRow(ctx, `UPDATE party.parties SET status='RECRUITING', hidden_reason=NULL
+		WHERE id=$1 RETURNING pg_backend_pid()`, partyID).Scan(&blocker))
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.container.Identity.ConfirmAccountMerge(ctx, p, identity.ConfirmAccountMergeInput{MergeToken: token})
+		done <- err
+	}()
+	s.waitForPartyQueryLock(t, blocker, "party.parties")
+	require.NoError(t, tx.Commit(ctx))
+	require.ErrorIs(t, <-done, party.ErrConcurrentChange)
+	_, err = s.pool.Exec(ctx, "UPDATE party.parties SET status='HIDDEN', hidden_reason='MANUAL' WHERE id=$1", partyID)
+	require.NoError(t, err)
+}
+
+func TestAccountMerge_PartyAccess(t *testing.T) {
+	s, dc := newIdentityServerWithDiscord(t)
+	source := s.member(t, "PMSRC", 60)
+	alt := s.leaveAlt(t, source, "PMALT")
+	target := s.member(t, "PMTGT", 60)
+	other := s.member(t, "PMOTHER", 60)
+	sourceID, targetID := s.membershipAccount(t, source), s.membershipAccount(t, target)
+	raid := s.firstRaidTargetID(t)
+	leader := s.member(t, "PMLEAD", 80)
+	quick, _ := s.createParty(t, leader, createBody(leader.characterID, raid,
+		`"kind":"QUICK"`, `"requires_password":true`, `"password":"pass"`), http.StatusCreated)
+	standard, _ := s.createParty(t, leader, createBody(leader.characterID, raid,
+		`"scheduled_at":"2099-01-01T00:00:00Z"`, `"requires_password":true`, `"password":"pass"`), http.StatusCreated)
+	hidden := s.approvalParty(t, source, raid, `"scheduled_at":"2099-01-01T00:00:00Z"`)
+	_, err := s.pool.Exec(t.Context(), `UPDATE party.parties SET status='HIDDEN', hidden_reason='MANUAL' WHERE id=$1`, hidden.ID)
+	require.NoError(t, err)
+	_, err = s.pool.Exec(t.Context(), `INSERT INTO messaging.chat_messages
+		(channel_type, channel_id, sender_character_id, client_msg_id, body, created_at)
+		VALUES ('PARTY', $1, $2, gen_random_uuid(), '原角色發言', $3)`, hidden.ID, source.characterID, s.clk.Now())
+	require.NoError(t, err)
+	messages := s.partyMessages(t, source, hidden.ID)
+	require.Len(t, messages, 1)
+	require.NotEmpty(t, messages[0].MessageID)
+	require.Equal(t, source.characterID, messages[0].Sender.ID)
+	require.Equal(t, "原角色發言", messages[0].Body)
+
+	// 同一帳號的兩個角色都有看房紀錄，只有一份帳號層級的檢視授權。
+	_, err = s.pool.Exec(t.Context(), `WITH visitors AS (
+		INSERT INTO party.party_visitors (party_id, character_id, password_verified, entered_at)
+		SELECT $1, id, true, $2 FROM identity.characters WHERE id = ANY($3::uuid[])
+		RETURNING character_id
+	)
+	INSERT INTO party.party_password_grants (party_id, account_id, granted_at, expires_at)
+	SELECT DISTINCT $4::uuid, c.account_id, $2::timestamptz, $5::timestamptz
+	FROM visitors v JOIN identity.characters c ON c.id = v.character_id`,
+		quick.ID, s.clk.Now(), []uuid.UUID{source.characterID, alt.characterID, target.characterID, other.characterID},
+		standard.ID, s.clk.Now().Add(24*time.Hour))
+	require.NoError(t, err)
+
+	token := s.accountMergeToken(t, dc, source, target)
+	s.requireMergeBlockedByReopen(t, target, token, hidden.ID)
+	require.Equal(t, sourceID, s.membershipAccount(t, source))
+	s.requireGuildCount(t, 2, "SELECT count(*) FROM party.party_visitors WHERE party_id=$1 AND character_id IN ($2,$3)", quick.ID, source.characterID, alt.characterID)
+	target.token = s.confirmAccountMerge(t, target, token)
+	require.Equal(t, messages, s.partyMessages(t, target, hidden.ID))
+
+	for _, actor := range []partyActor{source, alt, target, other} {
+		var visit, verified bool
+		require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT count(*) > 0, COALESCE(bool_and(password_verified), false)
+			FROM party.party_visitors WHERE party_id=$1 AND character_id=$2`, quick.ID, actor.characterID).Scan(&visit, &verified))
+		require.Equal(t, actor == target || actor == other, visit)
+		require.Equal(t, visit, verified)
+	}
+	for _, id := range []uuid.UUID{sourceID, targetID, s.membershipAccount(t, other)} {
+		var grant bool
+		var revokedVisit, revokedMember int
+		require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT
+			EXISTS(SELECT 1 FROM party.party_password_grants WHERE party_id=$1 AND account_id=$2),
+			count(*) FILTER (WHERE data->>'room'=$3),
+			count(*) FILTER (WHERE data->'rooms' @> jsonb_build_array($4::text, $4::text||':chat'))
+			FROM platform.outbox_events WHERE room='account:'||$2::uuid::text AND type='subscription.revoked'`,
+			standard.ID, id, "party:"+quick.ID.String(), "party:"+hidden.ID.String()).Scan(&grant, &revokedVisit, &revokedMember))
+		require.Equal(t, id != sourceID, grant)
+		want := 0
+		if id == sourceID {
+			want = 1
+		}
+		require.Equal(t, want, revokedVisit)
+		require.Equal(t, want, revokedMember)
+	}
+	require.Equal(t, targetID, s.membershipAccount(t, source))
+	var seated bool
+	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT EXISTS (
+		SELECT 1 FROM party.party_members WHERE party_id=$1 AND character_id=$2 AND role='LEADER' AND left_at IS NULL
+	)`, hidden.ID, source.characterID).Scan(&seated))
+	require.True(t, seated)
+
+	t.Run("只有目標帳號佔席", func(t *testing.T) {
+		from, to := s.member(t, "PMEMPTY", 60), s.member(t, "PMSEAT", 60)
+		toID := s.membershipAccount(t, to)
+		room := s.approvalParty(t, to, raid, `"scheduled_at":"2099-01-01T00:00:00Z"`)
+		_, err := s.pool.Exec(t.Context(), "UPDATE party.parties SET status='HIDDEN', hidden_reason='MANUAL' WHERE id=$1", room.ID)
+		require.NoError(t, err)
+		intent := s.accountMergeToken(t, dc, from, to)
+		s.requireMergeBlockedByReopen(t, to, intent, room.ID)
+		s.confirmAccountMerge(t, to, intent)
+		require.Equal(t, toID, s.membershipAccount(t, from))
+	})
 }

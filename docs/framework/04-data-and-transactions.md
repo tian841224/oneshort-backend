@@ -97,6 +97,7 @@ Telegram 指令先用 `identity.LockSystemAdmin` 以 `FOR UPDATE` 鎖定固定�
 
 - 修改隊伍的任何子資料（席位、成員、申請、visitor）前，必須先 `FOR UPDATE` 鎖住 `party.parties` 該列。修改子表時不得省略隊伍鎖。
 - `identity.LockSession`、`LockSessionWithAccounts` 及 `LockOwnedCharacter` 在呼叫端交易中依 ID 升序對帳號取得 `FOR NO KEY UPDATE`，取得鎖後才核對 session。這能讓等待隊伍鎖的請求與閒置提醒、關團通知的收件帳號外鍵檢查並行。刪除帳號仍須另取 `FOR UPDATE`。見 [ADR-DRAFT-21](../adr/ADR-DRAFT-21-session-lock-and-party-notifications.md)。
+- 確認會員合併先取得 Discord 身分共享鎖，再對雙方帳號及角色分別按 ID 升序取 `FOR NO KEY UPDATE`，讓通知外鍵能同時參照收件帳號與發起角色。依序鎖定公會、會員、入會申請與隊伍，鎖後重驗資格。審核入會先預讀申請人，與操作者一起鎖帳號，鎖住公會、核對權限後再確認待審單的申請人未改變。見 [ADR-DRAFT-32](../adr/ADR-DRAFT-32-member-merge-locks.md)。
 - 大廳與隊聊發言以 `FOR NO KEY UPDATE` 鎖住發言帳號。這能擋住同帳號的角色切換與登入異動，同時允許入隊通知外鍵取得帳號的 `KEY SHARE` 鎖。否則隊長發言可能等著讀取在隊資格，入隊交易卻同時等著寫入隊長通知。
 - 跨帳號登入依 ID 升序對雙方帳號取得 `FOR NO KEY UPDATE`，再以 `FOR SHARE` 鎖住登入會員的角色。快速登入只鎖指定角色，Discord 登入依 ID 升序鎖住該會員的全部角色。訪客註冊新會員時以 `FOR UPDATE` 鎖住自己的主角色，原地升級。
 - [訪客登出、登入既有會員或過期](../design/02-identity-and-session.md#5-訪客生命週期)時，先以 `FOR NO KEY UPDATE` 鎖住訪客帳號，再依 `party.guest_activity_v` 找出受影響的隊伍。以單一語句按 ID 升序 `FOR UPDATE` 鎖住這些隊伍，再依最新名單與資格處理離隊、交接、取消申請及撤銷訂閱。

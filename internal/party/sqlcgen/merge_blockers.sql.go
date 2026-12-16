@@ -48,7 +48,7 @@ type ListAccountMergeBlockersRow struct {
 	HasPending bool
 }
 
-// 用途：會員合併前檢查雙方帳號所有角色，含停用角色。隱藏中的即時隊伍仍佔用活動資格。
+// 用途：會員合併前檢查雙方的隊伍資格，並鎖定需要重驗或撤銷授權的隊伍。
 func (q *Queries) ListAccountMergeBlockers(ctx context.Context, arg ListAccountMergeBlockersParams) ([]ListAccountMergeBlockersRow, error) {
 	rows, err := q.db.Query(ctx, listAccountMergeBlockers, arg.SourceID, arg.TargetID)
 	if err != nil {
@@ -62,6 +62,52 @@ func (q *Queries) ListAccountMergeBlockers(ctx context.Context, arg ListAccountM
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockAccountMergeParties = `-- name: LockAccountMergeParties :many
+SELECT p.id
+FROM party.parties AS p
+WHERE p.id IN (
+    SELECT m.party_id
+    FROM party.party_members AS m
+    JOIN identity.character_profiles_v AS c ON c.id = m.character_id
+    WHERE m.left_at IS NULL AND c.account_id IN ($1::uuid, $2::uuid)
+    UNION ALL
+    SELECT v.party_id
+    FROM party.party_visitors AS v
+    JOIN identity.character_profiles_v AS c ON c.id = v.character_id
+    WHERE c.account_id = $1
+    UNION ALL
+    SELECT g.party_id FROM party.party_password_grants AS g WHERE g.account_id = $1
+)
+ORDER BY p.id
+FOR UPDATE OF p
+`
+
+type LockAccountMergePartiesParams struct {
+	SourceID uuid.UUID
+	TargetID uuid.UUID
+}
+
+// 隱藏中的預約隊伍可能重新開放招募，雙方仍在隊的席位都要重驗。只有來源需要清除個人授權。
+func (q *Queries) LockAccountMergeParties(ctx context.Context, arg LockAccountMergePartiesParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, lockAccountMergeParties, arg.SourceID, arg.TargetID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

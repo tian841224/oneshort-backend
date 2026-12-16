@@ -232,17 +232,17 @@ func (q *Queries) InsertMergeIntent(ctx context.Context, arg InsertMergeIntentPa
 	return err
 }
 
-const listCharactersByAccountsForUpdate = `-- name: ListCharactersByAccountsForUpdate :many
+const listLoginCharacters = `-- name: ListLoginCharacters :many
 SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at
 FROM identity.characters
-WHERE account_id = ANY($1::uuid[])
-ORDER BY id ASC
-FOR UPDATE
+WHERE account_id = $1
+ORDER BY id
+FOR SHARE
 `
 
-// 依主鍵升序一次鎖定多個帳號的全部角色，避免多帳號操作死結。
-func (q *Queries) ListCharactersByAccountsForUpdate(ctx context.Context, accountIds []uuid.UUID) ([]IdentityCharacter, error) {
-	rows, err := q.db.Query(ctx, listCharactersByAccountsForUpdate, accountIds)
+// 只鎖登入會員的角色，保留停用資訊以選出目前可用的角色。
+func (q *Queries) ListLoginCharacters(ctx context.Context, accountID uuid.UUID) ([]IdentityCharacter, error) {
+	rows, err := q.db.Query(ctx, listLoginCharacters, accountID)
 	if err != nil {
 		return nil, err
 	}
@@ -272,17 +272,17 @@ func (q *Queries) ListCharactersByAccountsForUpdate(ctx context.Context, account
 	return items, nil
 }
 
-const listLoginCharacters = `-- name: ListLoginCharacters :many
+const lockAccountMergeCharacters = `-- name: LockAccountMergeCharacters :many
 SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at
 FROM identity.characters
-WHERE account_id = $1
-ORDER BY id
-FOR SHARE
+WHERE account_id = ANY($1::uuid[])
+ORDER BY id ASC
+FOR NO KEY UPDATE
 `
 
-// 只鎖登入會員的角色，保留停用資訊以選出目前可用的角色。
-func (q *Queries) ListLoginCharacters(ctx context.Context, accountID uuid.UUID) ([]IdentityCharacter, error) {
-	rows, err := q.db.Query(ctx, listLoginCharacters, accountID)
+// 合併保留角色主鍵，按主鍵升序鎖定所有角色時允許通知參照發起角色。
+func (q *Queries) LockAccountMergeCharacters(ctx context.Context, accountIds []uuid.UUID) ([]IdentityCharacter, error) {
+	rows, err := q.db.Query(ctx, lockAccountMergeCharacters, accountIds)
 	if err != nil {
 		return nil, err
 	}

@@ -493,6 +493,22 @@ func (q *Queries) MarkNotificationRead(ctx context.Context, arg MarkNotification
 	return result.RowsAffected(), nil
 }
 
+const moveNotificationsToAccount = `-- name: MoveNotificationsToAccount :exec
+UPDATE messaging.notifications
+SET account_id = $1
+WHERE account_id = $2
+`
+
+type MoveNotificationsToAccountParams struct {
+	TargetAccountID uuid.UUID
+	SourceAccountID uuid.UUID
+}
+
+func (q *Queries) MoveNotificationsToAccount(ctx context.Context, arg MoveNotificationsToAccountParams) error {
+	_, err := q.db.Exec(ctx, moveNotificationsToAccount, arg.TargetAccountID, arg.SourceAccountID)
+	return err
+}
+
 const upsertNotificationPreferences = `-- name: UpsertNotificationPreferences :one
 INSERT INTO messaging.notification_preferences (
     account_id,
