@@ -24,9 +24,9 @@ func TestModule_DefaultsAndNilGuards(t *testing.T) {
 	require.Equal(t, DefaultPresenceLeaseTTL, m.presenceLeaseTTL)
 
 	ctx := context.Background()
-	require.NoError(t, m.Register(ctx, uuid.Nil))
-	require.NoError(t, m.Renew(ctx, uuid.Nil))
-	require.NoError(t, m.Unregister(ctx, uuid.Nil))
+	require.NoError(t, m.Register(ctx, uuid.Nil, uuid.Nil))
+	require.NoError(t, m.Renew(ctx, uuid.Nil, uuid.Nil))
+	require.NoError(t, m.Unregister(ctx, uuid.Nil, uuid.Nil))
 	require.Equal(t, int64(0), m.GetOnlineCount(ctx))
 	require.Error(t, m.BroadcastOnlineCount(ctx))
 }
@@ -40,6 +40,13 @@ func TestModule_Routes(t *testing.T) {
 	require.Equal(t, "/stats/online", routes[0].Path)
 	require.Equal(t, httpx.AccessPublic, routes[0].Access)
 	require.NotNil(t, routes[0].Handler)
+
+	onlineCharacters := m.OnlineCharacterRoutes()
+	require.Len(t, onlineCharacters, 1)
+	require.Equal(t, http.MethodGet, onlineCharacters[0].Method)
+	require.Equal(t, "/stats/online-characters", onlineCharacters[0].Path)
+	require.Equal(t, httpx.AccessPublic, onlineCharacters[0].Access)
+	require.NotNil(t, onlineCharacters[0].Handler)
 }
 
 func TestModule_Jobs(t *testing.T) {

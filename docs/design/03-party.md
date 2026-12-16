@@ -116,7 +116,7 @@ covers:
 | 同隊角色唯一 | `UNIQUE(party_id, character_id) WHERE left_at IS NULL AND character_id IS NOT NULL` | 同一角色不能佔兩格 |
 | **活動排他** | `UNIQUE(character_id) WHERE left_at IS NULL AND exclusive` | 這個索引限制單一角色。跨角色另以帳號鎖及成員查詢保證同隊，見 [ADR-DRAFT-19](../adr/ADR-DRAFT-19-account-party-exclusivity.md) |
 | 每隊一位隊長 | `UNIQUE(party_id) WHERE role='LEADER' AND left_at IS NULL` | |
-| 公開列表 | `ListPublicParties` 使用 `parties_public_list_idx (created_at DESC, id DESC)`，限 `scope='PUBLIC'` 且為招募中或已滿員 | 依 `(created_at, id)` 游標分頁，固定條件可使用部分索引 |
+| 公開列表 | `ListPublicParties` 使用 `parties_public_list_idx (created_at DESC, id DESC)`，限 `scope='PUBLIC'` 且為招募中或已滿員 | 依 `(created_at, id)` 游標分頁，固定條件可使用部分索引。`ListPublicPartySlots` 批次讀取這一頁的席位和在隊角色，依隊伍及席位順序排列 |
 | 個人與公會列表 | `ListMemberParties` 分別從角色的在隊紀錄、指定公會選出候選隊伍，共用卡片與篩選。公會列表有 `(guild_id, created_at DESC, id DESC)` 與 `(guild_id, status, created_at DESC, id DESC)` 部分索引 | `guild_id` 非空才納入索引。公會卡片另用 `ListGuildPartySlots` 一次批次取得這一頁的席位 |
 | 公會配對與行事曆 | `parties_guild_boss_schedule_idx (guild_id, scheduled_at, id)` | 只索引 `GUILD`、`SCHEDULED`、`BOSS` 且狀態為 `RECRUITING` 或 `ACTIVE` 的隊伍，依公會與開打時間範圍查詢 |
 | 配對來源 | `parties_match_run_id_uq UNIQUE (generated_by_match_run_id, id)` | 供公會的隊伍對照表參照。批次 ID 放在索引首欄，亦支援按來源批次檢查哪些隊伍仍在引用 |
@@ -286,14 +286,17 @@ party 實作 `identity.PartyLifecycle`。`ListMergeBlockers` 供會員帳號合�
 
 ## 6. 列表與詳情
 
-- 列表採游標分頁。目標名稱 JOIN catalog view，角色資料 JOIN `identity.character_profiles_v`。公會列表的授權、卡片與席位摘要在同一唯讀快照讀取。
+- 列表採游標分頁。目標名稱 JOIN catalog view，角色資料 JOIN `identity.character_profiles_v`。公開與公會列表在同一唯讀快照讀取卡片和席位，確保人數、名單及空位符合相同的 `revision`。公會資格也在該快照檢查。
 - 三種列表模式（互斥）：
   - 預設（公開）：`scope=PUBLIC` 且 `status IN (RECRUITING, ACTIVE)`；`status` 篩選只接受這兩個值，其他值回 400。
   - `guild_id=…` 限指定公會現任成員，與 `mine=true` 互斥。預設顯示 `RECRUITING`、`ACTIVE`，指定 `status=CLOSED` 查關團歷史摘要，不列 `HIDDEN`。歷史摘要不受詳情的 72 小時限制。
   - `mine=true` 需 session，列出自己參與的招募中、已滿員、隱藏及 72 小時內關團時仍在隊的隊伍。公會隊伍另需現任會員資格。
+- 公開卡片含 `preview`，匿名與尚未通過密碼驗證者看到相同內容。依職業、等級篩選後仍顯示該隊的全部空位。以下陣列按席位順序排列，沒有資料時回傳 `[]`。
+  - `vacancy_count` 是空位數。`vacancies[]` 每個空位一筆，包含 `slot_order, job_class_ids, min_level, max_level, is_required`。同一格可選多種職業仍只計一席。快速隊伍的職業陣列為空，等級上下限為 `null`，`is_required=false`。
+  - `members[]` 每位在隊角色一筆，只有 `slot_order, name, job_class_id, level, is_leader`。手動佔位計入卡片的 `member_count`，不列為空位或角色，也不顯示佔位文字。
 - 公會隊伍詳情與摘要附 `guild_id`，公開隊伍省略。只有公會列表額外附 `note` 及 `slots[]`，每格有 `id, slot_order, job_class_ids, min_level, max_level, is_required, note, occupied`，不附佔位者名單。密碼只在未關閉的詳情提供給管理者，頻道依 Policy 遮罩。
 - `GET /me/applications` 依 session 帳號列出所有角色（含停用）的待審申請。可用 `party_id` 篩選，依 `created_at DESC, id DESC` 排序，支援 `cursor`，`limit` 預設 20、最大 100。每筆有 `id, party_id, character_id, preferred_slot_id, status, created_at, decided_at` 與 `party` 卡片。隱藏房仍回自己的申請與摘要，遮住頻道，不開放詳情。公會隊伍在分頁前核對現任會員資格。
-- `GET /activity/recent` 使用大廳的公開列表與卡片，依 `created_at DESC, id DESC` 取最新 5 支隊伍，回傳 `{items, next_cursor: null}`。編輯不改變次序，隱藏或關閉後自動由下一支遞補（C76）。
+- `GET /activity/recent` 使用大廳的公開卡片（含 `preview`），依 `created_at DESC, id DESC` 取最新 5 支隊伍，回傳 `{items, next_cursor: null}`。編輯不改變次序，隱藏或關閉後自動由下一支遞補（C76）。
 - **沒有列表快取**。上線後若量測到瓶頸，才對匿名公開列表加 2–5 秒程序內快取（需新 ADR）。
 
 ## 7. 參與歷史與隊伍聊天
@@ -678,6 +681,7 @@ CLOSED                       唯讀，不能修改、不能重新顯示
 ### 15. 列表與搜尋
 
 - 公開搜尋只顯示 `RECRUITING`／`ACTIVE` 的公開隊伍。
+- 公開卡片可直接預覽所有空位的招募條件與在隊角色（§6），密碼房也適用。預覽不公開備註、密碼、受限頻道或聊天內容。不授予詳情、進房或訂閱資格，也不建立看房紀錄或申請。
 - 未指定類型時，搜尋涵蓋所有種類（含快速隊伍），供跨類型以名稱搜尋。
 - 狀態篩選不分大小寫、忽略前後空白。
 - 「現在」範圍只列真正進行中的活動：即時隊伍未關閉者；預約隊伍已過開始時間且未過有效期限者。

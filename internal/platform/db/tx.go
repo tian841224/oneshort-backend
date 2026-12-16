@@ -55,14 +55,25 @@ type Hooks struct {
 
 // Runner 是以連線池實作的 TxRunner。
 type Runner struct {
-	pool  *pgxpool.Pool
-	hooks Hooks
-	sleep func(time.Duration)
+	pool    *pgxpool.Pool
+	hooks   Hooks
+	sleep   func(time.Duration)
+	timeout time.Duration
 }
 
-// NewRunner 建立 Runner。
+// NewRunner 建立 Runner，單次交易逾時為 TxTimeout。
 func NewRunner(pool *pgxpool.Pool, hooks Hooks) *Runner {
-	return &Runner{pool: pool, hooks: hooks, sleep: time.Sleep}
+	return NewRunnerWithTimeout(pool, hooks, TxTimeout)
+}
+
+// NewRunnerWithTimeout 建立自訂單次交易逾時的 Runner，只給一次性維運指令使用。
+// 例如 `oneshort seed` 從 CI 連遠端資料庫，單一交易的往返次數多，5 秒不夠。
+// 連線層的 statement_timeout 不受影響，單一語句仍受限。timeout 不是正數時退回 TxTimeout。
+func NewRunnerWithTimeout(pool *pgxpool.Pool, hooks Hooks, timeout time.Duration) *Runner {
+	if timeout <= 0 {
+		timeout = TxTimeout
+	}
+	return &Runner{pool: pool, hooks: hooks, sleep: time.Sleep, timeout: timeout}
 }
 
 // txMarker 是放在 context 裡的標記，表示目前在交易中。
@@ -140,7 +151,7 @@ func (r *Runner) run(ctx context.Context, opts pgx.TxOptions, withHooks bool, fn
 
 // once 執行一次交易：開始 → Begin hook → fn → commit；任一步出錯就回滾。
 func (r *Runner) once(ctx context.Context, opts pgx.TxOptions, withHooks bool, fn TxFunc) (err error) {
-	ctx, cancel := context.WithTimeout(ctx, TxTimeout)
+	ctx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
 
 	ptx, err := r.pool.BeginTx(ctx, opts)

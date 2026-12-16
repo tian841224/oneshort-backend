@@ -39,11 +39,11 @@ func TestDailySnapshot_TaipeiMidnightAndConcurrentRetries(t *testing.T) {
 	run := snapshotJob(t, pool, rdb, clk, key).Run
 	first := time.Date(2026, 12, 7, 15, 59, 59, 400000000, time.UTC)
 	clk.Set(first)
-	require.NoError(t, api.Register(ctx, uuid.New()))
-	require.NoError(t, api.Register(ctx, uuid.New()))
+	require.NoError(t, api.Register(ctx, uuid.New(), uuid.Nil))
+	require.NoError(t, api.Register(ctx, uuid.New(), uuid.Nil))
 	fire := time.Date(2026, 12, 7, 16, 0, 30, 0, time.UTC)
 	clk.Set(fire)
-	require.NoError(t, api.Register(ctx, uuid.New()))
+	require.NoError(t, api.Register(ctx, uuid.New(), uuid.Nil))
 	for _, err := range testkit.RunConcurrently(6, func(_ int) error { return run(ctx, fire) }) {
 		require.NoError(t, err)
 	}
@@ -67,7 +67,7 @@ func TestDailySnapshot_RollbackAndRetry(t *testing.T) {
 	rdb := testkit.NewRedis(t)
 	api, _, clk, key := peakModules(t, rdb)
 	ctx := t.Context()
-	require.NoError(t, api.Register(ctx, uuid.New()))
+	require.NoError(t, api.Register(ctx, uuid.New(), uuid.Nil))
 	forbidden := db.NewRunner(pool, db.Hooks{Begin: []db.BeginHook{func(ctx context.Context, tx db.Tx) error {
 		_, err := tx.Exec(ctx, "SET TRANSACTION READ ONLY")
 		return err

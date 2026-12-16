@@ -1,4 +1,4 @@
-// Package stats 提供會員總數、即時在線連線數與每日在線峰值。
+// Package stats 提供會員總數、線上角色、即時在線連線數與每日在線峰值。
 //
 // 用途：以 Redis ZSET 記錄 WebSocket 連線的在線租約並實作 realtime.PresenceTracker，
 // 支援 GET /stats/online 查詢與定時向 broadcast 房間推送 system.online_count。
@@ -6,6 +6,7 @@ package stats
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -17,6 +18,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/tian841224/oneshort-backend/internal/events"
+	"github.com/tian841224/oneshort-backend/internal/identity"
 	"github.com/tian841224/oneshort-backend/internal/platform/clock"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
@@ -34,15 +36,16 @@ const (
 	onlineBroadcastInterval = 10 * time.Second
 )
 
-type memberCounter interface {
+type identityReader interface {
 	CountMembers(context.Context, db.Querier) (int64, error)
+	ListOnlineCharacters(context.Context, db.Querier, []uuid.UUID, identity.OnlineCharacterFilter) ([]identity.OnlineCharacter, error)
 }
 
 // Deps 是 stats 模組需要的依賴與可選設定。
 type Deps struct {
 	Pool      db.Querier
 	Tx        db.TxRunner
-	Identity  memberCounter
+	Identity  identityReader
 	Redis     *redis.Client
 	Clock     clock.Clock
 	Logger    *slog.Logger
@@ -57,7 +60,7 @@ type Deps struct {
 type Module struct {
 	pool             db.Querier
 	tx               db.TxRunner
-	identity         memberCounter
+	identity         identityReader
 	summary          summaryCache
 	activityUntil    atomic.Int64 // 下一次可標記活動的 Unix 秒
 	rdb              *redis.Client
@@ -70,6 +73,7 @@ type Module struct {
 	broadcastMu        sync.Mutex
 	hasLastBroadcast   bool
 	lastBroadcastCount int64
+	lastCharacters     [sha256.Size]byte
 }
 
 var _ realtime.PresenceTracker = (*Module)(nil)
@@ -107,31 +111,31 @@ func New(d Deps) *Module {
 }
 
 // Register 登記一條新建立的 WebSocket 連線在線租約。
-func (m *Module) Register(ctx context.Context, connID uuid.UUID) error {
-	return m.upsertPresence(ctx, connID)
+func (m *Module) Register(ctx context.Context, connID, sessionID uuid.UUID) error {
+	return m.upsertPresence(ctx, connID, sessionID)
 }
 
 // Renew 延長指定 WebSocket 連線的在線租約。
-func (m *Module) Renew(ctx context.Context, connID uuid.UUID) error {
-	return m.upsertPresence(ctx, connID)
+func (m *Module) Renew(ctx context.Context, connID, sessionID uuid.UUID) error {
+	return m.upsertPresence(ctx, connID, sessionID)
 }
 
-func (m *Module) upsertPresence(ctx context.Context, connID uuid.UUID) error {
+func (m *Module) upsertPresence(ctx context.Context, connID, sessionID uuid.UUID) error {
 	if connID == uuid.Nil || m.rdb == nil {
 		return nil
 	}
-	if _, _, err := m.updatePresence(ctx, "upsert", connID); err != nil {
+	if _, _, err := m.updatePresence(ctx, "upsert", leaseMember(connID, sessionID)); err != nil {
 		return fmt.Errorf("stats: 更新在線租約失敗: %w", err)
 	}
 	return nil
 }
 
 // Unregister 移除已關閉的 WebSocket 連線在線租約。
-func (m *Module) Unregister(ctx context.Context, connID uuid.UUID) error {
+func (m *Module) Unregister(ctx context.Context, connID, sessionID uuid.UUID) error {
 	if connID == uuid.Nil || m.rdb == nil {
 		return nil
 	}
-	if _, _, err := m.updatePresence(ctx, "remove", connID); err != nil {
+	if _, _, err := m.updatePresence(ctx, "remove", leaseMember(connID, sessionID)); err != nil {
 		return fmt.Errorf("stats: 移除在線租約失敗: %w", err)
 	}
 	return nil
@@ -160,7 +164,7 @@ func (m *Module) BroadcastOnlineCount(ctx context.Context) error {
 	if m.rdb == nil {
 		return errors.New("stats: 未設定 Redis 用戶端")
 	}
-	count, now, err := m.updatePresence(ctx, "prune", uuid.Nil)
+	count, now, err := m.updatePresence(ctx, "prune", "")
 	if err != nil {
 		return fmt.Errorf("stats: 清理並統計在線人數失敗: %w", err)
 	}

@@ -46,7 +46,8 @@ func From(ctx context.Context) Principal
 ```
 
 - 只有 session 中介層可以把 Principal 放進 context。
-- 用例與查詢不得信任客戶端傳來的 account ID 或 character ID 作為身分；客戶端指定的角色必須透過 `identity` 的公開方法 `GetCharacterForAction`（或寫入用例中的 `LockCharacterForAction`）驗證屬於 Principal 的帳號且未刪除。
+- 用例與查詢不得信任客戶端傳來的 account ID 或 character ID 作為身分。客戶端指定操作者角色時，必須透過 `identity` 的公開方法 `GetCharacterForAction`（或寫入用例中的 `LockCharacterForAction`）驗證屬於 Principal 的帳號且未刪除。
+- 開啟私訊時，`character_id` 指向對方。操作者採用工作階段的目前角色。交易內以 `FindDirectPeer` 解析對方帳號，依序鎖定雙方帳號並重驗工作階段，再查一次對方角色的歸屬和資格。拒絕同帳號、已失效或歸屬改變的對象。
 
 ## 3. 輸入處理
 
@@ -116,7 +117,7 @@ func From(ctx context.Context) Principal
 | `party_password`、`party_password_ip` | 只計密碼錯誤：同帳號對同一隊每 10 分鐘 5 次（`party_password`，subject 是 `帳號:隊伍`）；同一 IP 每小時 30 次、不分隊伍（`party_password_ip`）。先扣額度、密碼正確再用 `Limiter.Refund` 退還，不是路由層宣告的類別，由 party 用例呼叫（限流會呼叫 Redis，放在交易之外） | 所有會比對隊伍密碼的操作：`password-checks`、申請、快速隊伍加入與進房（[design/03 §9](../design/03-party.md#9-密碼)） |
 | `guild_password`、`guild_password_ip` | 同帳號對同一公會每 10 分鐘 5 次，同一 IP 跨公會每小時 30 次。與隊伍分開計算，交易外預留兩層額度，僅在密碼錯誤時扣次。任一層不足則退還已預留的額度。每層退回原本的 Redis 或單機計數。Redis 當下無法退還時記錄警告，額度隨時間回補 | 密碼入會 `POST /guilds/{guildId}/join-requests` |
 | `chat_lobby` | 每 5 秒 1（帳號） | 大廳（WebSocket `chat.send`，由 gateway 套用） |
-| `chat_party`／`chat_guild` | 每秒 1，可突發 5（帳號） | 隊伍、公會聊天（同上） |
+| `chat_party`／`chat_guild` | 每秒 1，可突發 5（帳號） | 隊伍與私訊共用 `chat_party`，公會聊天使用 `chat_guild` |
 | `ws_connect` | 每分鐘 120（IP） | `GET /ws` 握手升級前限流（不與 `query` 共用） |
 | `ws_anonymous` | 同一 IP 同時 50 條連線 | 沒有 session 的 WebSocket 連線（gateway 在 upgrade 前檢查；這是同時連線數，不是速率） |
 

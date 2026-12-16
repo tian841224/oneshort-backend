@@ -1,6 +1,6 @@
 // 用途：identity 的唯讀查詢。GetMe 給 `GET /me` 使用，從資料庫即時讀取（不經 session 快取），
 // 讓角色、登入方式與期限的變更立即反映；GetQuickLoginStatus 查詢角色代碼的快速登入狀態；
-// ListMyCharacters 列出目前帳號的全部角色，CountMembers 統計正式會員人數。
+// ListMyCharacters 列出目前帳號的全部角色，CountMembers 統計正式會員人數，私訊依帳號或角色查詢資格。
 
 package identity
 
@@ -24,6 +24,28 @@ func (m *Module) CountMembers(ctx context.Context, q db.Querier) (int64, error) 
 		return 0, fmt.Errorf("identity.CountMembers: 統計會員人數失敗: %w", err)
 	}
 	return count, nil
+}
+
+// FindDirectPeer 取得可開始私訊的啟用角色所屬帳號。寫入時須在鎖住雙方帳號後重查。
+func (m *Module) FindDirectPeer(ctx context.Context, q db.Querier, characterID uuid.UUID) (uuid.UUID, bool, error) {
+	return findDirectAccount(ctx, q, sqlcgen.FindDirectAccountParams{CharacterID: &characterID, Now: m.clock.Now()})
+}
+
+// HasDirectCharacter 確認既有私訊的帳號仍可收送，允許開聊時的角色已停用。
+func (m *Module) HasDirectCharacter(ctx context.Context, q db.Querier, accountID uuid.UUID) (bool, error) {
+	_, found, err := findDirectAccount(ctx, q, sqlcgen.FindDirectAccountParams{AccountID: &accountID, Now: m.clock.Now()})
+	return found, err
+}
+
+func findDirectAccount(ctx context.Context, q db.Querier, params sqlcgen.FindDirectAccountParams) (uuid.UUID, bool, error) {
+	id, err := sqlcgen.New(q).FindDirectAccount(ctx, params)
+	if db.IsNoRows(err) {
+		return uuid.Nil, false, nil
+	}
+	if err != nil {
+		return uuid.Nil, false, fmt.Errorf("identity: 查詢私訊帳號資格失敗: %w", err)
+	}
+	return id, true, nil
 }
 
 // Me 是呼叫者自己的帳號、目前角色、登入方式與 session 期限。

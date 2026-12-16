@@ -61,7 +61,7 @@ func TestAllEvents_RegistryAndTags(t *testing.T) {
 }
 
 func TestSystemContentEvents_RequestRefetchOnly(t *testing.T) {
-	for _, name := range []string{"system.announcements.changed", "system.notice.updated"} {
+	for _, name := range []string{"system.announcements.changed", "system.notice.updated", "system.online_characters_changed"} {
 		t.Run(name, func(t *testing.T) {
 			event, ok := All[name]
 			require.True(t, ok, "缺少廣播事件 %s", name)
@@ -70,6 +70,14 @@ func TestSystemContentEvents_RequestRefetchOnly(t *testing.T) {
 			require.JSONEq(t, `{}`, string(b))
 		})
 	}
+}
+
+func TestDirectRoomChangedHasNoChatContent(t *testing.T) {
+	payload, ok := All["direct.room_changed"]
+	require.True(t, ok)
+	b, err := json.Marshal(payload)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"room_id":"00000000-0000-0000-0000-000000000000"}`, string(b))
 }
 
 func TestGuildEvents_AnnouncementAndChatPayloads(t *testing.T) {

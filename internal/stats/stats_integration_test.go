@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tian841224/oneshort-backend/internal/events"
+	"github.com/tian841224/oneshort-backend/internal/identity"
 	"github.com/tian841224/oneshort-backend/internal/kernel/gamecalendar"
 	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
 	"github.com/tian841224/oneshort-backend/internal/stats"
@@ -77,21 +78,21 @@ func TestPresence_RegisterRenewUnregisterAndCount(t *testing.T) {
 	require.Equal(t, int64(0), m.GetOnlineCount(ctx))
 
 	c1, c2, c3 := uuid.New(), uuid.New(), uuid.New()
-	require.NoError(t, m.Register(ctx, c1))
-	require.NoError(t, m.Register(ctx, c2))
-	require.NoError(t, m.Register(ctx, c3))
+	require.NoError(t, m.Register(ctx, c1, uuid.Nil))
+	require.NoError(t, m.Register(ctx, c2, uuid.Nil))
+	require.NoError(t, m.Register(ctx, c3, uuid.Nil))
 	// 重複登記同一條連線不應重複計數。
-	require.NoError(t, m.Register(ctx, c1))
+	require.NoError(t, m.Register(ctx, c1, uuid.Nil))
 	require.Equal(t, int64(3), m.GetOnlineCount(ctx))
 
-	require.NoError(t, m.Unregister(ctx, c2))
+	require.NoError(t, m.Unregister(ctx, c2, uuid.Nil))
 	require.Equal(t, int64(2), m.GetOnlineCount(ctx))
 
 	// 重複移除或移除 nil ID 皆為冪等。
-	require.NoError(t, m.Unregister(ctx, c2))
-	require.NoError(t, m.Register(ctx, uuid.Nil))
-	require.NoError(t, m.Renew(ctx, uuid.Nil))
-	require.NoError(t, m.Unregister(ctx, uuid.Nil))
+	require.NoError(t, m.Unregister(ctx, c2, uuid.Nil))
+	require.NoError(t, m.Register(ctx, uuid.Nil, uuid.Nil))
+	require.NoError(t, m.Renew(ctx, uuid.Nil, uuid.Nil))
+	require.NoError(t, m.Unregister(ctx, uuid.Nil, uuid.Nil))
 	require.Equal(t, int64(2), m.GetOnlineCount(ctx))
 }
 
@@ -101,13 +102,13 @@ func TestPresence_LeaseExpiryAndRenew(t *testing.T) {
 	ctx := context.Background()
 
 	c1, c2 := uuid.New(), uuid.New()
-	require.NoError(t, m.Register(ctx, c1))
-	require.NoError(t, m.Register(ctx, c2))
+	require.NoError(t, m.Register(ctx, c1, uuid.Nil))
+	require.NoError(t, m.Register(ctx, c2, uuid.Nil))
 	require.Equal(t, int64(2), m.GetOnlineCount(ctx))
 
 	// 推進 90 秒並只續租 c1；兩者均尚未過期。
 	clk.Advance(90 * time.Second)
-	require.NoError(t, m.Renew(ctx, c1))
+	require.NoError(t, m.Renew(ctx, c1, uuid.Nil))
 	require.Equal(t, int64(2), m.GetOnlineCount(ctx))
 
 	// 再推進 30 秒（距 c2 登記恰好滿 2 分鐘，c2 到期；c1 尚餘 90 秒）。
@@ -152,8 +153,8 @@ func TestBroadcastOnlineCount_DeduplicatesUnchangedCount(t *testing.T) {
 
 	// 新增 2 條連線後，人數變為 2，應推播。
 	c1, c2 := uuid.New(), uuid.New()
-	require.NoError(t, m.Register(ctx, c1))
-	require.NoError(t, m.Register(ctx, c2))
+	require.NoError(t, m.Register(ctx, c1, uuid.Nil))
+	require.NoError(t, m.Register(ctx, c2, uuid.Nil))
 	clk.Advance(10 * time.Second)
 	require.NoError(t, m.BroadcastOnlineCount(ctx))
 
@@ -167,10 +168,38 @@ func TestBroadcastOnlineCount_DeduplicatesUnchangedCount(t *testing.T) {
 	require.Len(t, pub.snapshot(), 2)
 
 	// 移除 1 條連線後，人數變為 1，應推播。
-	require.NoError(t, m.Unregister(ctx, c1))
+	require.NoError(t, m.Unregister(ctx, c1, uuid.Nil))
 	clk.Advance(10 * time.Second)
 	require.NoError(t, m.BroadcastOnlineCount(ctx))
 
+	evs = pub.snapshot()
+	require.Len(t, evs, 3)
+	require.Equal(t, events.SystemOnlineCount{OnlineCount: 1}, evs[2].Data)
+}
+
+func TestPresence_OnlyBroadcastListChanges(t *testing.T) {
+	rdb := testkit.NewRedis(t)
+	clk := testkit.NewClock()
+	pub := &recordingDirectPublisher{}
+	key := "test:stats:presence:" + uuid.NewString()
+	cleanupPresence(t, rdb, key)
+	m := stats.New(stats.Deps{
+		Redis: rdb, Clock: clk, Publisher: pub, PresenceKey: key,
+		Pool: testkit.NewDB(t), Identity: identity.New(identity.Deps{Clock: clk, Logger: slog.Default()}),
+	})
+	job := m.Jobs()[0]
+	require.Equal(t, "stats.online-broadcast", job.Name)
+	ctx := t.Context()
+	require.NoError(t, job.Run(ctx, clk.Now()))
+	require.NoError(t, job.Run(ctx, clk.Now()))
+	evs := pub.snapshot()
+	require.Len(t, evs, 2)
+	require.Equal(t, events.TypeSystemOnlineCharactersChanged, evs[1].Type)
+	require.Equal(t, events.SystemOnlineCharactersChanged{}, evs[1].Data)
+
+	// 匿名連線只會變更人數。
+	require.NoError(t, m.Register(ctx, uuid.New(), uuid.Nil))
+	require.NoError(t, job.Run(ctx, clk.Now()))
 	evs = pub.snapshot()
 	require.Len(t, evs, 3)
 	require.Equal(t, events.SystemOnlineCount{OnlineCount: 1}, evs[2].Data)
@@ -188,15 +217,15 @@ func TestPresence_ConcurrentOperations(t *testing.T) {
 	}
 
 	errs := testkit.RunConcurrently(workers, func(i int) error {
-		if err := m.Register(ctx, ids[i]); err != nil {
+		if err := m.Register(ctx, ids[i], uuid.Nil); err != nil {
 			return err
 		}
-		if err := m.Renew(ctx, ids[i]); err != nil {
+		if err := m.Renew(ctx, ids[i], uuid.Nil); err != nil {
 			return err
 		}
 		_ = m.GetOnlineCount(ctx)
 		if i%2 == 0 {
-			return m.Unregister(ctx, ids[i])
+			return m.Unregister(ctx, ids[i], uuid.Nil)
 		}
 		return nil
 	})
@@ -259,7 +288,7 @@ func TestBroadcastOnlineCount_ErrorDoesNotOverwriteLastBroadcast(t *testing.T) {
 		PresenceKey: key,
 	})
 	ctx := context.Background()
-	require.NoError(t, good.Register(ctx, uuid.New()))
+	require.NoError(t, good.Register(ctx, uuid.New(), uuid.Nil))
 	require.NoError(t, good.BroadcastOnlineCount(ctx))
 	require.Len(t, pub.snapshot(), 1)
 
@@ -272,7 +301,7 @@ func TestBroadcastOnlineCount_ErrorDoesNotOverwriteLastBroadcast(t *testing.T) {
 	// 恢復正常呼叫時，人數仍為 1 應被去重略過；變為 2 時才送出。
 	require.NoError(t, good.BroadcastOnlineCount(ctx))
 	require.Len(t, pub.snapshot(), 1)
-	require.NoError(t, good.Register(ctx, uuid.New()))
+	require.NoError(t, good.Register(ctx, uuid.New(), uuid.Nil))
 	require.NoError(t, good.BroadcastOnlineCount(ctx))
 	evs := pub.snapshot()
 	require.Len(t, evs, 2)

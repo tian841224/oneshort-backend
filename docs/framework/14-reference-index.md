@@ -127,6 +127,9 @@
 | 會員合併與跨模組移轉（7.1） | `internal/identity/merge.go`、`internal/guild/merge.go`、`internal/party/merge_blockers.go`、`internal/app/identity_integration_test.go` | 先依原角色歸屬處理會籍與隊伍，再移轉通知、回報及角色。以並行審核及交易失敗驗證鎖序與回滾 |
 | 後端監控（7.3） | `internal/platform/observability/otlp.go`、`otlp_test.go`、`internal/platform/httpx/middleware.go`、`internal/platform/db/db.go` | 由組裝根注入追蹤器，查詢沿用請求的追蹤。用 `testkit.NewTraceRecorder(t)` 比對 span，以本機 HTTPS 接收端驗證分批外送的實際內容 |
 | 前端接入前的路由測試（6.2） | `internal/app/http_routes_integration_test.go`、`internal/app/bug_reports_integration_test.go` | 用 `HTTPHandlerWithTestRoutes` 在整合測試掛載明確指定的路由，共用完整中介層。驗證正常啟動時各環境設定都不開放 |
+| 公開卡片的批次預覽 | `internal/party/query.go`、`db/queries/party/read.sql`、`internal/app/party_preview_integration_test.go` | 在同一快照批次讀取整頁可見隊伍的空席與成員，只組裝允許公開的欄位 |
+| 角色在線狀態 | `internal/stats/online.go`、`internal/identity/online.go`、`internal/app/stats_presence_integration_test.go` | 以連線租約查詢有效角色，清單先篩選再分頁，透過公開欄位摘要判斷是否通知 |
+| 雙方共用聊天室 | `internal/messaging/direct.go`、`direct_lifecycle.go`、`internal/app/direct_sync_integration_test.go` | 依帳號配對與房間鎖處理同時開聊、已讀、離開和禁止關係，個人房更新不帶本文 |
 
 ## 待補（由指定的 roadmap 項目提供，完成後補進上表）
 

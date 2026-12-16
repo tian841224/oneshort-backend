@@ -242,7 +242,7 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		WriteError:      ew.Write,
 		OnResetSessions: c.Identity.ForgetAllSessions,
 		Presence:        c.Stats,
-		Authorizers:     slices.Concat(c.Party.Rooms(), c.Guild.Rooms()),
+		Authorizers:     slices.Concat(c.Party.Rooms(), c.Guild.Rooms(), c.Messaging.Rooms()),
 		OpHandlers:      c.Messaging.ClientOps(),
 		Metrics:         p.Metrics,
 	})
