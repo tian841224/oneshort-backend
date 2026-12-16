@@ -68,8 +68,11 @@ func NewRunner(pool *pgxpool.Pool, hooks Hooks) *Runner {
 
 // NewRunnerWithTimeout 建立自訂單次交易逾時的 Runner，只給一次性維運指令使用。
 // 例如 `oneshort seed` 從 CI 連遠端資料庫，單一交易的往返次數多，5 秒不夠。
-// 連線層的 statement_timeout 不受影響，單一語句仍受限。
+// 連線層的 statement_timeout 不受影響，單一語句仍受限。timeout 不是正數時退回 TxTimeout。
 func NewRunnerWithTimeout(pool *pgxpool.Pool, hooks Hooks, timeout time.Duration) *Runner {
+	if timeout <= 0 {
+		timeout = TxTimeout
+	}
 	return &Runner{pool: pool, hooks: hooks, sleep: time.Sleep, timeout: timeout}
 }
 

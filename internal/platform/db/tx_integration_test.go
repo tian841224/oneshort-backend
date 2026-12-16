@@ -238,7 +238,19 @@ func TestNewRunnerWithTimeout_AppliesCustomTransactionTimeout(t *testing.T) {
 	}
 
 	err := db.NewRunnerWithTimeout(pool, db.Hooks{}, 100*time.Millisecond).Run(ctx, sleep)
-	require.Error(t, err, "超過自訂逾時的交易必須被中止")
+	require.ErrorIs(t, err, context.DeadlineExceeded, "超過自訂逾時的交易必須因逾時被中止")
 
 	require.NoError(t, db.NewRunnerWithTimeout(pool, db.Hooks{}, 3*time.Second).Run(ctx, sleep))
+}
+
+func TestNewRunnerWithTimeout_NonPositiveFallsBackToDefault(t *testing.T) {
+	pool := testkit.NewDB(t)
+
+	for _, timeout := range []time.Duration{0, -time.Second} {
+		err := db.NewRunnerWithTimeout(pool, db.Hooks{}, timeout).Run(context.Background(), func(ctx context.Context, tx db.Tx) error {
+			_, err := tx.Exec(ctx, `SELECT 1`)
+			return err
+		})
+		require.NoError(t, err, "timeout=%s 應退回預設逾時而不是立即逾時", timeout)
+	}
 }
