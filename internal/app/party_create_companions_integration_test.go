@@ -120,15 +120,15 @@ func TestPartyCreateCompanions_RejectsWholeRequestWithoutResidue(t *testing.T) {
 		slots string
 		code  string
 	}{
-		"隊長席指定角色": {fmt.Sprintf(`[{"character_id":%q},{}]`, alt.characterID), "PARTY_INVALID"},
-		"同一角色佔兩席": {companionSlots(alt.characterID.String(), alt.characterID.String()), "PARTY_INVALID"},
-		"重複放入隊長":  {companionSlots(leader.characterID.String()), "PARTY_INVALID"},
-		"空的角色 ID": {companionSlots(uuid.Nil.String()), "PARTY_INVALID"},
-		"別人的角色":   {companionSlots(stranger.characterID.String()), "IDENTITY_CHARACTER_NOT_FOUND"},
-		"不存在的角色":  {companionSlots(uuid.NewString()), "IDENTITY_CHARACTER_NOT_FOUND"},
-		"已停用的角色":  {companionSlots(removed.characterID.String()), "IDENTITY_CHARACTER_UNAVAILABLE"},
+		"隊長席指定角色":    {fmt.Sprintf(`[{"character_id":%q},{}]`, alt.characterID), "PARTY_INVALID"},
+		"同一角色佔兩席":    {companionSlots(alt.characterID.String(), alt.characterID.String()), "PARTY_INVALID"},
+		"重複放入隊長":     {companionSlots(leader.characterID.String()), "PARTY_INVALID"},
+		"空的角色 ID":    {companionSlots(uuid.Nil.String()), "PARTY_INVALID"},
+		"別人的角色":      {companionSlots(stranger.characterID.String()), "IDENTITY_CHARACTER_NOT_FOUND"},
+		"不存在的角色":     {companionSlots(uuid.NewString()), "IDENTITY_CHARACTER_NOT_FOUND"},
+		"已停用的角色":     {companionSlots(removed.characterID.String()), "IDENTITY_CHARACTER_UNAVAILABLE"},
 		"格式錯誤的角色 ID": {`[{},{"character_id":"abc"}]`, "REQUEST_VALIDATION_FAILED"},
-		"席位超過六格":  {companionSlots(alt.characterID.String(), "", "", "", "", alt.characterID.String()), "PARTY_INVALID"},
+		"席位超過六格":     {companionSlots(alt.characterID.String(), "", "", "", "", alt.characterID.String()), "PARTY_INVALID"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, _ := s.send(t, http.MethodPost, "/parties", randomIP(), leader.token, createBody(leader.characterID, raid, `"slots":`+tc.slots))
