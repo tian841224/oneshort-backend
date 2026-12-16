@@ -5,6 +5,7 @@ package party
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -155,7 +156,12 @@ func (r createPartyRequest) toInput() (CreateInput, error) {
 	for i, s := range r.Slots {
 		in.Slots[i] = domain.SlotInput{JobClassIDs: s.JobClassIDs, MinLevel: s.MinLevel, MaxLevel: s.MaxLevel, IsRequired: s.IsRequired, Note: s.Note}
 		if s.CharacterID != nil {
-			id := uuid.MustParse(*s.CharacterID)
+			id, err := uuid.Parse(*s.CharacterID)
+			if err != nil {
+				return CreateInput{}, domain.ErrInvalid.WithFields(apperr.FieldError{
+					Field: fmt.Sprintf("slots[%d].character_id", i), Code: domain.ErrInvalid.Code, Message: "請提供有效的角色",
+				})
+			}
 			in.Slots[i].CharacterID = &id
 		}
 	}
