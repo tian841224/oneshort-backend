@@ -7,8 +7,10 @@ package app_test
 import (
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -34,18 +36,39 @@ const (
 
 type botServer struct {
 	identityServer
-	out *telegram.Fake
+	out  *telegram.Fake
+	logs *botLogs
+}
+
+// HTTP 處理與背景回覆可能同時寫入，測試會在重送前後各讀一次。
+type botLogs struct {
+	mu   sync.Mutex
+	text strings.Builder
+}
+
+func (l *botLogs) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.text.Write(p)
+}
+
+func (l *botLogs) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.text.String()
 }
 
 func newBotServer(t *testing.T) botServer {
 	t.Helper()
 	out := &telegram.Fake{}
-	return botServer{identityServer: startBotServer(t, out), out: out}
+	logs := new(botLogs)
+	return botServer{identityServer: startBotServer(t, out, logs), out: out, logs: logs}
 }
 
-func startBotServer(t *testing.T, sender moderation.TelegramSender) identityServer {
+func startBotServer(t *testing.T, sender moderation.TelegramSender, logs io.Writer) identityServer {
 	t.Helper()
 	p := testPlatform(t, config.EnvDemo, discord.NewFake(frontend+"/auth/discord/callback"), testkit.NewRedis(t))
+	p.Logger = slog.New(slog.NewTextHandler(logs, nil))
 	p.Config.TelegramBotUsername = "Demo_Bot"
 	p.Config.TelegramBotToken = "9876:offline_test"
 	p.Config.TelegramWebhookSecret = botSecret

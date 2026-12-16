@@ -96,6 +96,7 @@ func New(d Deps) *Module {
 		pool:             d.Pool,
 		tx:               d.Tx,
 		identity:         d.Identity,
+		summary:          summaryCache{gate: make(chan struct{}, 1)},
 		rdb:              d.Redis,
 		clock:            clk,
 		logger:           logger.With(slog.String("module", "stats")),

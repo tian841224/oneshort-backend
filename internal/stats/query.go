@@ -4,14 +4,13 @@ package stats
 
 import (
 	"context"
-	"sync"
 	"time"
 
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 )
 
 type summaryCache struct {
-	mu      sync.Mutex
+	gate    chan struct{}
 	users   int64
 	expires time.Time
 }
@@ -20,9 +19,13 @@ func (m *Module) totalUsers(ctx context.Context) (int64, error) {
 	if m.identity == nil || m.pool == nil {
 		return 0, apperr.ErrInternal
 	}
-	// 同一時間只讓一個請求重新計算，查詢失敗時不延長快取。
-	m.summary.mu.Lock()
-	defer m.summary.mu.Unlock()
+	// 只讓一個請求更新快取，等待期間可隨請求取消而離開。
+	select {
+	case m.summary.gate <- struct{}{}:
+		defer func() { <-m.summary.gate }()
+	case <-ctx.Done():
+		return 0, ctx.Err()
+	}
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}

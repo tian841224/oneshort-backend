@@ -339,6 +339,31 @@ func TestMount_RejectsInvalidAccess(t *testing.T) {
 	require.ErrorContains(t, err, "無效的存取等級")
 }
 
+func TestMount_IdempotentWithSessionRequiresPublicWriteByIP(t *testing.T) {
+	ew := httpx.ErrorWriter{Logger: quiet}
+	mount := func(rt httpx.Route) error {
+		return httpx.Mount(httpx.NewEngine(ew), mountOpts(ew), []httpx.Route{rt})
+	}
+	report := httpx.Route{
+		Method: http.MethodPost, Path: "/bug-reports", Access: httpx.AccessPublic, RateLimit: ratelimit.BugReport,
+		IdempotentWithSession: true, Handler: func(*gin.Context) error { return nil },
+	}
+	require.NoError(t, mount(report))
+	for name, change := range map[string]func(*httpx.Route){
+		"session":      func(rt *httpx.Route) { rt.Access = httpx.AccessSession },
+		"read":         func(rt *httpx.Route) { rt.Method = http.MethodGet },
+		"defaultLimit": func(rt *httpx.Route) { rt.RateLimit = "" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			rt := report
+			change(&rt)
+			err := mount(rt)
+			require.ErrorContains(t, err, "IdempotentWithSession")
+			require.ErrorContains(t, err, rt.Method+" "+rt.Path)
+		})
+	}
+}
+
 func TestCORS_RejectsUnsafeRequestsFromUnknownOrigins(t *testing.T) {
 	h := withRoute(httpx.CORS([]string{"https://app.example"}, httpx.ErrorWriter{Logger: quiet}),
 		func(c *gin.Context) { c.Status(http.StatusNoContent) })
