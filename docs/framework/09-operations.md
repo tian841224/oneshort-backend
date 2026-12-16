@@ -74,7 +74,7 @@ Telegram 管理機器人與監控告警分開設定。先完成 migration，確�
 | 通知保留 | 建立後 7 天 | `internal/messaging` |
 | 限流數值 | 見 [07 §6](07-security.md#6-限流platformratelimit) | `internal/platform/ratelimit` |
 | outbox 過期門檻、保留期 | 2 分鐘、3 天 | `internal/platform/outbox` |
-| 交易逾時 | 5 秒 | `internal/platform/db` |
+| 交易逾時 | 5 秒；`oneshort seed` 為 60 秒 | `internal/platform/db`、`internal/app/commands.go` |
 | 請求本文上限 | 1 MiB（`MaxBodyBytes`） | `internal/app/http.go` |
 | HTTP 監聽位址 | `:8080` | `internal/platform/config` |
 | 遊戲時區（所有「每日／每週」計算） | `Asia/Taipei` | `internal/kernel/gamecalendar` |

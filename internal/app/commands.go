@@ -228,6 +228,9 @@ func runSeedCatalog(ctx context.Context, cfg config.DBConfig, logger *slog.Logge
 	return err
 }
 
+// seedTxTimeout 是 `oneshort seed` 單一交易的上限。部署時從 CI 連遠端資料庫，往返延遲高，一般請求的 5 秒不夠。
+const seedTxTimeout = 60 * time.Second
+
 // runSeed 執行 `oneshort seed`：僅在 local 或 demo 環境冪等寫入示範帳號、角色、公會、隊伍與公告。
 func runSeed(ctx context.Context, cfg config.SeedConfig, logger *slog.Logger, stdout io.Writer) error {
 	if !cfg.AppEnv.AllowsSeed() {
@@ -244,7 +247,7 @@ func runSeed(ctx context.Context, cfg config.SeedConfig, logger *slog.Logger, st
 		return err
 	}
 	m := identity.NewSeeder(identity.SeederDeps{
-		Tx:           db.NewRunner(pool, db.Hooks{}),
+		Tx:           db.NewRunnerWithTimeout(pool, db.Hooks{}, seedTxTimeout),
 		Clock:        clk,
 		Logger:       logger,
 		PINPepper:    cfg.PINPepper,
