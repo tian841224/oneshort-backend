@@ -1,5 +1,5 @@
 // 用途：整合測試用的 Redis 連線。連到 ONESHORT_TEST_REDIS_URL（沒設時用本機預設值），
-// 連不上時測試直接失敗、不會略過（docs/framework/08 §3）。
+// 連不上時測試直接失敗、不會略過。
 // 測試之間共用同一個 Redis，所以每個測試要用自己的 key（例如帶隨機 UUID），不要清空整個 Redis。
 
 package testkit

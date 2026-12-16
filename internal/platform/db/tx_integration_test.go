@@ -10,10 +10,40 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/codes"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
+
+func TestOpen_TracesQueriesWithinRequestWithoutSQLOrArguments(t *testing.T) {
+	pool := testkit.NewDB(t)
+	tracer, recorder := testkit.NewTraceRecorder(t)
+	ctx, request := tracer.Start(t.Context(), "GET /things/:id")
+
+	var value string
+	require.NoError(t, pool.QueryRow(ctx, "SELECT $1::text", "private-value").Scan(&value))
+	require.Equal(t, "private-value", value)
+	_, err := pool.Exec(ctx, "SELECT 'private-value'::integer")
+	require.Error(t, err)
+	require.True(t, request.IsRecording())
+	request.End()
+
+	spans := recorder.Ended()
+	require.Len(t, spans, 3)
+	for i, want := range []codes.Code{codes.Unset, codes.Error} {
+		s := spans[i]
+		require.Equal(t, request.SpanContext().SpanID(), s.Parent().SpanID())
+		require.Equal(t, request.SpanContext().TraceID(), s.SpanContext().TraceID())
+		require.Equal(t, trace.SpanKindClient, s.SpanKind())
+		require.Equal(t, "PostgreSQL", s.Name())
+		require.Equal(t, sdktrace.Status{Code: want}, s.Status())
+		require.Empty(t, s.Attributes())
+		require.Empty(t, s.Events())
+	}
+}
 
 func TestRun_CommitsOnSuccess(t *testing.T) {
 	pool := testkit.NewDB(t)
@@ -70,44 +100,6 @@ func TestRun_RunsBeginHooksInsideTheTransaction(t *testing.T) {
 
 	require.NoError(t, r.Run(context.Background(), func(context.Context, db.Tx) error { return nil }))
 	require.True(t, sawTx)
-}
-
-func TestRun_BeforeCommitHookWritesInTheSameTransaction(t *testing.T) {
-	pool := testkit.NewDB(t)
-	ctx := context.Background()
-	_, err := pool.Exec(ctx, `CREATE TABLE platform.tx_probe (id int CONSTRAINT tx_probe_pk PRIMARY KEY)`)
-	require.NoError(t, err)
-	r := db.NewRunner(pool, db.Hooks{BeforeCommit: []db.BeforeCommitHook{func(ctx context.Context, tx db.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO platform.tx_probe VALUES (2)`)
-		return err
-	}}})
-
-	require.NoError(t, r.Run(ctx, func(ctx context.Context, tx db.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO platform.tx_probe VALUES (1)`)
-		return err
-	}))
-	var n int
-	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM platform.tx_probe`).Scan(&n))
-	require.Equal(t, 2, n)
-}
-
-func TestRun_BeforeCommitHookErrorRollsBack(t *testing.T) {
-	pool := testkit.NewDB(t)
-	ctx := context.Background()
-	_, err := pool.Exec(ctx, `CREATE TABLE platform.tx_probe (id int CONSTRAINT tx_probe_pk PRIMARY KEY)`)
-	require.NoError(t, err)
-	boom := errors.New("boom")
-	r := db.NewRunner(pool, db.Hooks{BeforeCommit: []db.BeforeCommitHook{func(context.Context, db.Tx) error { return boom }}})
-
-	err = r.Run(ctx, func(ctx context.Context, tx db.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO platform.tx_probe VALUES (1)`)
-		return err
-	})
-
-	require.ErrorIs(t, err, boom)
-	var n int
-	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM platform.tx_probe`).Scan(&n))
-	require.Zero(t, n)
 }
 
 func TestRun_RetriesSerializationFailures(t *testing.T) {
@@ -178,4 +170,60 @@ func TestMigrator_DownAndUpAgain(t *testing.T) {
 	require.ErrorIs(t, m.CheckUpToDate(ctx), db.ErrSchemaOutdated)
 	require.NoError(t, m.Up(ctx))
 	require.NoError(t, m.CheckUpToDate(ctx))
+}
+
+func TestRunner_RollbackOnPanic(t *testing.T) {
+	pool := testkit.NewDB(t)
+	ctx := context.Background()
+	_, err := pool.Exec(ctx, `CREATE TABLE platform.tx_panic_probe (id int CONSTRAINT tx_panic_probe_pk PRIMARY KEY)`)
+	require.NoError(t, err)
+
+	r := db.NewRunner(pool, db.Hooks{})
+	require.Panics(t, func() {
+		_ = r.Run(ctx, func(ctx context.Context, tx db.Tx) error {
+			_, err := tx.Exec(ctx, `INSERT INTO platform.tx_panic_probe VALUES (1)`)
+			require.NoError(t, err)
+			panic("boom")
+		})
+	})
+
+	var count int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM platform.tx_panic_probe`).Scan(&count))
+	require.Zero(t, count, "交易回呼發生 panic 時必須立即回滾")
+}
+
+func TestAfterCommit_RunsOnCommitOnlyAndSkipsRollback(t *testing.T) {
+	pool := testkit.NewDB(t)
+	ctx := context.Background()
+	r := db.NewRunner(pool, db.Hooks{})
+
+	// 交易外呼叫必須回傳 ErrNotInTx。
+	require.ErrorIs(t, db.AfterCommit(ctx, func(context.Context) {}), db.ErrNotInTx)
+
+	// 回滾時不可執行 AfterCommit。
+	rolledBackCalled := false
+	err := r.Run(ctx, func(txCtx context.Context, _ db.Tx) error {
+		require.NoError(t, db.AfterCommit(txCtx, func(context.Context) {
+			rolledBackCalled = true
+		}))
+		return errors.New("force rollback")
+	})
+	require.Error(t, err)
+	require.False(t, rolledBackCalled)
+
+	// 提交成功時依序執行，且執行時的 context 不在交易內。
+	var order []int
+	var sawInTx bool
+	require.NoError(t, r.Run(ctx, func(txCtx context.Context, _ db.Tx) error {
+		require.NoError(t, db.AfterCommit(txCtx, func(afterCtx context.Context) {
+			sawInTx = db.InTx(afterCtx)
+			order = append(order, 1)
+		}))
+		require.NoError(t, db.AfterCommit(txCtx, func(context.Context) {
+			order = append(order, 2)
+		}))
+		return nil
+	}))
+	require.False(t, sawInTx)
+	require.Equal(t, []int{1, 2}, order)
 }

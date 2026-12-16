@@ -97,6 +97,50 @@ func TestScheduler_CronCatchUpRunsMissedFiringOnce(t *testing.T) {
 	require.Equal(t, "SUCCEEDED", status)
 }
 
+func TestScheduler_CronSecondFiresAndCatchesUpAtTaipeiMidnight(t *testing.T) {
+	pool := testkit.NewDB(t)
+	today := time.Date(2026, 12, 2, 16, 0, 30, 0, time.UTC)
+	yesterday := time.Date(2026, 12, 1, 16, 0, 30, 0, time.UTC)
+	for _, tc := range []struct {
+		name string
+		now  time.Time
+		prev time.Time
+	}{
+		{"before", today.Add(-10 * time.Millisecond), yesterday},
+		{"exact", today, today},
+		{"after", today.Add(time.Hour), today},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clk := testkit.NewClock()
+			clk.Set(tc.now)
+			ctx, stop := context.WithTimeout(t.Context(), 5*time.Second)
+			defer stop()
+			var prev, scheduled time.Time
+			job := scheduler.Job{
+				Name: "test." + tc.name, Cron: "0 0 * * *", CronSecond: 30, Location: taipei(t),
+				CatchUp: func(_, missed time.Time) bool {
+					prev = missed
+					return missed.Equal(today)
+				},
+				Run: func(_ context.Context, at time.Time) error {
+					scheduled = at
+					stop()
+					return nil
+				},
+			}
+			s, err := scheduler.New(pool, clk, quiet, nil, []scheduler.Job{job})
+			require.NoError(t, err)
+			require.NoError(t, s.Run(ctx))
+			require.Equal(t, tc.prev, prev)
+			require.Equal(t, today, scheduled)
+			var status string
+			require.NoError(t, pool.QueryRow(t.Context(),
+				`SELECT status FROM platform.job_runs WHERE job = $1 AND scheduled_for = $2`, job.Name, today).Scan(&status))
+			require.Equal(t, scheduler.StatusSucceeded, status)
+		})
+	}
+}
+
 func TestScheduler_RetriesFailedAndPartialFiringsUntilMaxRetries(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -165,4 +209,48 @@ func TestScheduler_TakesOverAbandonedRunningFiring(t *testing.T) {
 		_ = pool.QueryRow(context.Background(), `SELECT status FROM platform.job_runs WHERE job = 'test.daily'`).Scan(&status)
 		return status == scheduler.StatusSucceeded
 	}, 2*time.Second, 10*time.Millisecond)
+}
+
+func TestScheduler_ContinuousJobRestartsAfterErrorAndStopsOnCancel(t *testing.T) {
+	pool := testkit.NewDB(t)
+	var starts atomic.Int32
+	running := make(chan struct{}, 1)
+	job := scheduler.Job{
+		Name:       "platform.test-continuous",
+		Continuous: true,
+		Run: func(ctx context.Context, _ time.Time) error {
+			n := starts.Add(1)
+			if n == 1 {
+				return errors.New("第一次意外失敗")
+			}
+			select {
+			case running <- struct{}{}:
+			default:
+			}
+			<-ctx.Done()
+			return nil
+		},
+	}
+	s, err := scheduler.New(pool, clock.System{}, quiet, nil, []scheduler.Job{job},
+		scheduler.WithLockKey(time.Now().UnixNano()), scheduler.WithRetryInterval(30*time.Millisecond))
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- s.Run(ctx) }()
+
+	select {
+	case <-running:
+	case <-time.After(3 * time.Second):
+		t.Fatal("常駐工作未在失敗後自動重啟")
+	}
+	require.GreaterOrEqual(t, starts.Load(), int32(2))
+
+	cancel()
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(3 * time.Second):
+		t.Fatal("ctx 取消後 Scheduler.Run 未結束")
+	}
 }

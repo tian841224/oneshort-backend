@@ -1,16 +1,16 @@
-# 07 — API 全覽與舊端點對照
+# 07 — API 全覽
 
 - 前綴：`/api/v3`（下表省略）。WebSocket：`/ws`。
 - 存取等級（每個路由在程式碼宣告 `httpx.Route.Access`，文件中同一個 operation 標相同的 `x-access`，由 `httpx.Mount` 統一檢查）：
-  - `public`：不需 session（有 session 時仍會解析 principal）
+  - `public`：不需 session（有 session 時仍會解析 principal。Telegram webhook 獨立驗證，不使用 cookie）
   - `session`：訪客或會員
   - `member`：只限會員
   - `admin`：管理員
 - 資源層級的授權（隊長、公會幹部、本人）一律在 domain policy 檢查，不寫在這張表。
-- 詳細欄位以各模組 `httpapi` 的 Go struct 與 `Routes()` 為準；本表是設計索引，兩者不一致時以程式碼為準並修正本表。
+- 詳細欄位以各模組 `http.go`（及 `http_*.go`）的 Go struct 與 `Routes()` 為準；本表是設計索引，兩者不一致時以程式碼為準並修正本表。
 - 下表依**資源路徑**分組，不等於實作模組。實作模組（= OpenAPI `tags`）的例外：
   - `/parties/{partyId}/messages`、`/lobby/messages`、`/guilds/{guildId}/messages`、`/me/notifications*`、`/me/notification-preferences` → **messaging**
-  - `/parties/{partyId}/guide*`、`/catalog/*/{id}/guide`、`/admin/guides*` → **guide**
+  - `/parties/{partyId}/guide*`、`/catalog/*/{id}/guide`、`/admin/guides*` → **guide**（後續規劃，不在目前開發計畫內）
   - `/admin/*`（guides 以外）、`/announcements*`、`/notice`、`/bug-reports`、`/webhooks/telegram` → **moderation**
   - 其餘依路徑第一段對應模組（`/parties`、`/me/applications`、`/me/party-history`、`/activity` → party；`/guilds`、`/me/guilds` → guild；`/guest-sessions`、`/auth`、`/me`、`/me/session`、`/me/pin`、`/me/characters`、`/me/identities`、`/me/account-merges`、`/dev` → identity；`/catalog` → catalog；`/stats` → stats）
 
@@ -22,21 +22,21 @@
 |---|---|---|---|
 | POST | `/guest-sessions` | public | 建立拋棄式訪客（暱稱、職業、等級） |
 | GET | `/auth/discord/authorize` | public | 產生 state＋PKCE，回授權 URL |
-| GET | `/auth/discord/callback` | public | 登入／註冊／訪客升級／訪客合併 |
+| GET | `/auth/discord/callback` | public | 訪客註冊時原地升級。從訪客登入既有會員時回傳 `guest_ended: {left_party, cancelled_applications}` 供前端提示一次，其餘情況為 `null` |
 | GET | `/auth/quick-login/status` | public | `?code=` 角色代碼狀態 |
-| POST | `/auth/quick-login` | public | 代碼＋PIN 登入或註冊；有訪客 session 時升級或合併 |
-| POST | `/auth/logout` | public | 撤銷目前 session、清 cookie |
-| GET | `/me` | session | 帳號、目前角色、登入方式、session 期限 |
+| POST | `/auth/quick-login` | public | 以角色代碼和 PIN 登入或註冊。訪客處理及 `guest_ended` 同 Discord 登入 |
+| POST | `/auth/logout` | public | 撤銷目前 session（已過期也撤銷），清除 cookie，回 204。訪客同時結束全部 session、離隊並取消申請 |
+| GET | `/me` | session | `account`（`id`、`kind`、`is_admin`）、`character`（目前角色，含 `code`；沒有時 `null`）、`login_methods`（`pin`、`discord`）、`session`（`expires_at`、`absolute_expires_at`） |
 | PATCH | `/me/session` | session | 切換目前角色（同時設為主角色） |
 | PUT | `/me/pin` | member | 更新 PIN |
 | GET | `/me/characters` | session | 我的角色 |
 | POST | `/me/characters` | member | 建立角色 |
 | PATCH | `/me/characters/{characterId}` | session | 更新角色（訪客只能改自己的訪客角色） |
 | DELETE | `/me/characters/{characterId}` | member | 軟刪除 |
-| POST | `/me/identities/discord` | member | 綁定 Discord；衝突回合併預覽＋token |
+| POST | `/me/identities/discord` | member | 綁定 Discord，衝突時回合併預覽，有阻擋原因時 `merge_token=null` |
 | DELETE | `/me/identities/discord` | member | 解除綁定 |
-| POST | `/me/account-merges` | member | 以 token 確認合併 |
-| POST | `/dev/sessions` | public | 只在 `APP_ENV=local` 掛載；取代舊 demo-login 與 dev token |
+| POST | `/me/account-merges` | member | 確認後一併移轉會籍、通知與回報，清除來源的隊伍檢視資格。重驗隊伍或待審隊伍申請受阻回 409 `IDENTITY_MERGE_BLOCKED` 並消耗憑證。等鎖時隊伍狀態改變造成阻擋回 409 `PARTY_CONCURRENT_CHANGE`，回滾後可在憑證有效期內重試 |
+| POST | `/dev/sessions` | public | 只在 `APP_ENV=local` 掛載 |
 
 ### catalog
 
@@ -52,31 +52,31 @@
 
 | Method | Path | 存取 | 說明 |
 |---|---|---|---|
-| GET | `/parties` | public | 列表；模式：預設公開／`guild_id`／`mine=true`（見 design/03 §6）；篩選含 `kind`、`type`、`status`、`time_scope`、`target`、`job_class_id`、`level` |
-| POST | `/parties` | session | 建立（一般／快速／預約／公會，由 body 屬性決定） |
-| GET | `/parties/{partyId}` | public | 詳情（依 viewer 遮罩密碼、頻道） |
-| PATCH | `/parties/{partyId}` | session | 部分更新（含隱藏／取消隱藏） |
-| PUT | `/parties/{partyId}` | session | 整包編輯，必帶 `revision` |
-| DELETE | `/parties/{partyId}` | session | 解散 |
-| POST | `/parties/{partyId}/liveness` | session | 確認仍在 |
-| POST | `/parties/{partyId}/password-checks` | session | 驗證密碼；成功時授予 24 小時的詳情檢視權（不是成員資格，見 design/03 §9） |
-| PUT | `/parties/{partyId}/visitors/me` | session | 進入快速隊伍房間 |
-| POST | `/parties/{partyId}/members` | session | 直接加入，只限快速隊伍（OPEN／PASSWORD）；一般隊伍一律走申請 |
-| DELETE | `/parties/{partyId}/members/me` | session | 離開 |
+| GET | `/parties` | public | 預設公開。`mine=true` 與 `guild_id` 互斥。公會模式限現任會員，預設招募中與已滿員，可指定 `status=CLOSED` 查歷史，卡片另含 `note`、`slots[].occupied` 與席位條件（design/03 §6）。篩選含 `kind`、`type`、`status`、`time_scope`、`target`、`job_class_id`、`level` |
+| POST | `/parties` | session | 建立隊伍，回 201 詳情。`scope=GUILD` 只允許現任會員建立 `STANDARD`，必填 `guild_id`。公開隊伍不得指定公會 |
+| GET | `/parties/{partyId}` | public | 公會隊伍另附 `guild_id`，限現任會員。詳情（依 viewer 遮罩密碼、頻道，`viewer.is_visitor` 表示有快速隊伍看房資格）。目前隊伍訂閱撤銷時重讀，關團當時在隊的帳號可在 72 小時內讀 `status=CLOSED`、`close_reason` 和唯讀席位 |
+| PATCH | `/parties/{partyId}` | session | 編輯房間，回 200 詳情（不含密碼）。隊長與公會管理者可依 ID 編輯隱藏隊伍，傳 `hidden: true` 手動隱藏可見的隊伍，`hidden: false` 恢復顯示。狀態不符回 409 `PARTY_VISIBILITY_CONFLICT` |
+| PUT | `/parties/{partyId}` | session | 編輯隊伍，必帶 `revision`、`base_slots`、`slots`，可用 `removed_member_ids` 明確移出。回 200 詳情（不含密碼），版本或席位衝突回 409（design/03 §13） |
+| DELETE | `/parties/{partyId}` | session | 隊長或該公會會長、幹部可關團，回 204。關團後一律唯讀，詳情限關團時在隊者於 72 小時內查看，公會隊伍需保有會員資格 |
+| POST | `/parties/{partyId}/liveness` | session | 一般隊伍成員或快速隊伍房主確認仍在，回 204。過期提醒回 404 `PARTY_IDLE_ACTION_EXPIRED`，快速隊伍的一般成員回 403 |
+| POST | `/parties/{partyId}/password-checks` | session | 驗證密碼，`password` 必填，限 1～20 字，格式錯誤回 400 `REQUEST_VALIDATION_FAILED`。成功回 204，並授予 24 小時的詳情檢視權（不是成員資格，見 design/03 §9）；限流 `party_password`（只計錯誤） |
+| PUT | `/parties/{partyId}/visitors/me` | session | 進入快速隊伍房間 `{character_id, password?}`，回 204。同帳號在本房已完成進房驗證時，進房與直接加入可省略密碼 |
+| POST | `/parties/{partyId}/members` | session | 直接加入 `{character_id, password?}`，只限免審核快速隊伍，回 204 |
+| DELETE | `/parties/{partyId}/members/me` | session | `?character_id=角色ID` 或 `?all=true`，保留隊長，回 204 |
 | DELETE | `/parties/{partyId}/members/{memberId}` | session | 踢出成員或移除手動佔位 |
-| GET | `/parties/{partyId}/applications` | session | 待審申請（管理者） |
-| POST | `/parties/{partyId}/applications` | session | 申請 |
-| PATCH | `/parties/{partyId}/applications/{applicationId}` | session | 審核 `{action: accept\|reject}` |
+| GET | `/parties/{partyId}/applications` | session | 待審申請（管理者；`limit`、`cursor`，依申請先後） |
+| POST | `/parties/{partyId}/applications` | session | 申請 `{character_id, preferred_slot_id?, password?}`；免審核時同交易自動接受。審核制遇同帳號跨即時隊伍衝突，回 201 與 `status=CANCELLED` |
+| PATCH | `/parties/{partyId}/applications/{applicationId}` | session | 審核 `{action: accept\|reject}`，接受時若仍有跨即時隊伍衝突，回 200 與 `status=CANCELLED` |
 | DELETE | `/parties/{partyId}/applications/{applicationId}` | session | 申請人取消 |
-| POST | `/parties/{partyId}/slots` | session | 新增席位 |
-| PATCH | `/parties/{partyId}/slots/{slotId}` | session | 更新席位 |
+| POST | `/parties/{partyId}/slots` | session | 新增席位，另可放入隊長自己的角色或手動佔位，回 201（design/03 §12） |
+| PATCH | `/parties/{partyId}/slots/{slotId}` | session | 更新席位，回 200（design/03 §12） |
 | DELETE | `/parties/{partyId}/slots/{slotId}` | session | 刪除席位 |
-| GET | `/parties/{partyId}/messages` | session | 隊伍聊天歷史（發送只走 WebSocket `chat.send`） |
+| GET | `/parties/{partyId}/messages` | session | 未關閉隊伍的成員可讀取本次連續在隊期間的最新 100 則、最多 24 小時。發送只走 WebSocket `chat.send` |
 | GET | `/parties/{partyId}/guide` | session | 隊伍攻略與 widget 狀態 |
 | PUT | `/parties/{partyId}/guide/states/{widgetId}` | session | 更新 widget 狀態（`base_revision`） |
-| GET | `/me/applications` | session | 我的待審申請（可帶 `party_id`），附隊伍摘要 |
-| GET | `/me/party-history` | session | 近 30 天參與歷史 |
-| GET | `/activity/recent` | public | 最近 5 筆公開建立摘要 |
+| GET | `/me/applications` | session | 帳號所有角色的待審申請（可帶 `party_id`），附 `party` 摘要。公會隊伍附 `guild_id` 並限現任會員。包含隱藏房，不因此開放詳情 |
+| GET | `/me/party-history` | session | 仍在隊或離隊未滿 30 天的參與歷史，按隊合併。公會資格失效後先排除該公會隊伍，再計算 `total` ，另附離隊當時或目前的 `member_count` |
+| GET | `/activity/recent` | public | 依建立時間取大廳仍可見的最新 5 筆公開隊伍摘要 |
 
 ### messaging
 
@@ -88,9 +88,9 @@
 | PATCH | `/me/notifications` | session | 批次更新：`{read: true}` = 全部標記已讀 |
 | DELETE | `/me/notifications/{notificationId}` | session | 刪除 |
 | DELETE | `/me/notifications` | session | `?status=read` 刪除所有已讀 |
-| GET | `/me/notification-preferences` | session | 取得偏好 |
-| PUT | `/me/notification-preferences` | session | 更新偏好 |
-| GET | `/lobby/messages` | public | 大廳聊天歷史（發送只走 WebSocket `chat.send`） |
+| GET | `/me/notification-preferences` | member | 取得會員偏好；訪客偏好由瀏覽器保存 |
+| PUT | `/me/notification-preferences` | member | 更新會員偏好 |
+| GET | `/lobby/messages` | public | 大廳聊天歷史，最新 100 則、最多 24 小時（發送走 WebSocket `chat.send`） |
 
 ### guild
 
@@ -101,60 +101,81 @@
 | GET | `/guilds/{guildId}` | public | 詳情 |
 | PATCH | `/guilds/{guildId}` | member | 更新設定（區分 omitted／null／value） |
 | DELETE | `/guilds/{guildId}` | member | 解散 |
-| GET | `/me/guilds` | member | 我加入的公會 |
-| POST | `/guilds/{guildId}/join-requests` | member | 加入：OPEN／PASSWORD 直接加入，APPROVAL 建立申請；回 `{status: JOINED\|PENDING}` |
-| GET | `/guilds/{guildId}/join-requests` | member | 入會申請（幹部） |
-| PATCH | `/guilds/{guildId}/join-requests/{requestId}` | member | 審核 |
-| GET | `/guilds/{guildId}/members` | member | 成員 |
-| PATCH | `/guilds/{guildId}/members/{accountId}` | member | 變更職務 |
-| DELETE | `/guilds/{guildId}/members/{accountId}` | member | 踢除 |
-| DELETE | `/guilds/{guildId}/members/me` | member | 離開 |
-| POST | `/guilds/{guildId}/leadership-transfers` | member | 轉讓會長 |
-| GET | `/guilds/{guildId}/messages` | member | 公會聊天歷史（發送只走 WebSocket `chat.send`） |
-| GET | `/guilds/{guildId}/announcements` | member | 公告列表 |
-| POST | `/guilds/{guildId}/announcements` | member | 建立公告 |
-| PATCH | `/guilds/{guildId}/announcements/{announcementId}` | member | 編輯公告、置頂 |
-| DELETE | `/guilds/{guildId}/announcements/{announcementId}` | member | 刪除公告 |
-| GET | `/guilds/{guildId}/me/calendar` | member | 我的公會行事曆 |
-| GET | `/guilds/{guildId}/me/preferences` | member | 我的角色偏好與週確認 |
-| PUT | `/guilds/{guildId}/me/preferences` | member | 更新偏好與週確認 |
-| GET | `/guilds/{guildId}/boss-configs` | member | BOSS 設定（幹部） |
-| PUT | `/guilds/{guildId}/boss-configs` | member | 更新 BOSS 設定（幹部） |
-| GET | `/guilds/{guildId}/match-candidates` | member | `?boss_id=` 成員設定（幹部） |
-| POST | `/guilds/{guildId}/match-runs` | member | 執行配對（`dry_run`） |
-| GET | `/guilds/{guildId}/match-runs` | member | `?status=GENERATED` 配對紀錄 |
-| GET | `/guilds/{guildId}/match-runs/current-draft` | member | 目前草案 |
-| POST | `/guilds/{guildId}/match-runs/{runId}/generation` | member | 確認草案並生成隊伍 |
+| GET | `/me/guilds` | member | 已加入的有效公會，摘要另含 `my_role`、`joined_at`。依加入時間由新到舊，使用 `limit`、`cursor` |
+| POST | `/guilds/{guildId}/join-requests` | member | `OPEN` 或 `APPROVAL` 送 `{}`，`PASSWORD` 送 `{password}`。回 201 與 `status`，直接加入為 `JOINED`，送審或重送待審為 `PENDING`。入會方式或密碼變更回 409 `GUILD_JOIN_SETTINGS_CHANGED`，請重讀設定。密碼錯誤達限額回 429 `REQUEST_RATE_LIMITED` 與 `Retry-After` |
+| GET | `/guilds/{guildId}/join-requests` | member | 會長與幹部查看所有待審申請。以 `limit`、`cursor` 由新到舊分頁，每筆含 `id, account_id, display_name, created_at` |
+| PATCH | `/guilds/{guildId}/join-requests/{requestId}` | member | 會長與幹部審核，`action` 為 `accept` 或 `reject`，拒絕可附 `reason`（最多 500 字）。成功回 204，滿員回 409 `GUILD_FULL` 並保留待審。等鎖期間申請已移轉時回 404 `GUILD_JOIN_REQUEST_NOT_FOUND`，請重讀待審列表 |
+| GET | `/guilds/{guildId}/members` | member | 現任成員名單，依加入時間由新到舊，以 `limit`、`cursor` 分頁，每筆含 `account_id, role, display_name, joined_at` |
+| PATCH | `/guilds/{guildId}/members/{accountId}` | member | 會長變更其他成員職務，`role` 為 `OFFICER` 或 `MEMBER`，回 204 |
+| DELETE | `/guilds/{guildId}/members/{accountId}` | member | 會長可踢幹部或成員，幹部只能踢一般成員，回 204 |
+| DELETE | `/guilds/{guildId}/members/me` | member | 離會，回 204。會長離會時自動交接，最後一人離開時解散 |
+| POST | `/guilds/{guildId}/leadership-transfers` | member | 會長指定其他現任成員的 `account_id`，原會長轉為 `MEMBER`，成功回 204 |
+| GET | `/guilds/{guildId}/messages` | member | 現任成員可讀加入前的公會聊天。限最近 30 天內最新 100 則，`limit` 預設 20（1–100），`cursor` 往前翻，每頁由舊到新。發送走 WebSocket `chat.send` |
+| GET | `/guilds/{guildId}/announcements` | member | 現任成員讀取最新 50 則，僅在這 50 則內置頂優先。回傳 `{items, next_cursor: null}` |
+| POST | `/guilds/{guildId}/announcements` | member | 會長、幹部建立公告。必填 `title`、`body_html`，`pinned` 預設 `false`。內文原文含 U+0000 回 400 `GUILD_INVALID`。成功回 201 和公告 |
+| PATCH | `/guilds/{guildId}/announcements/{announcementId}` | member | 至少提供 `title`、`body_html`、`pinned` 其中一項。會長可修改全部，幹部修改他人公告時只能傳 `pinned`。內文原文含 U+0000 回 400 `GUILD_INVALID`。成功回 200 和公告 |
+| DELETE | `/guilds/{guildId}/announcements/{announcementId}` | member | 會長可刪除任一公告，幹部只能刪除自己的。成功回 204 |
+| GET | `/guilds/{guildId}/me/calendar` | member | 現任成員查本人所有啟用角色的公會預約 BOSS 場次，從台灣時間今天零時至下週結束 |
+| GET | `/guilds/{guildId}/me/preferences` | member | 我的角色偏好與下個配對週期確認（過濾停用角色，附 `cycle_start`、`cycle_end`） |
+| PUT | `/guilds/{guildId}/me/preferences` | member | 整份取代本人啟用角色偏好與週期確認（每角色一筆，空清單全清空） |
+| GET | `/guilds/{guildId}/boss-configs` | member | 現任成員讀取公會 BOSS 設定 `items` 及共用的 `require_discord` |
+| PUT | `/guilds/{guildId}/boss-configs` | member | 會長與幹部整份取代 `items`。`require_discord` 省略時保留原值，不接受 `null` |
+| GET | `/guilds/{guildId}/match-candidates` | member | `?boss_id=`（選填）成員角色設定總覽（會長與幹部） |
+| POST | `/guilds/{guildId}/match-runs` | member | 會長與幹部試算或取代草案。必填 `dry_run`，可指定 `cycle`（預設 `NEXT`，補配用 `CURRENT`）、`boss_ids` 與 BOSS `overrides` |
+| GET | `/guilds/{guildId}/match-runs` | member | 現任成員分頁查生成批次及隊伍摘要。`status` 可省略，只接受 `GENERATED` |
+| GET | `/guilds/{guildId}/match-runs/current-draft` | member | 會長與幹部讀取指定週期的草案與版本。`cycle` 預設 `NEXT`，可用 `CURRENT` |
+| POST | `/guilds/{guildId}/match-runs/{runId}/generation` | member | 會長與幹部以 `revision` 確認草案。可在 `overrides` 指定 `party_index`、`leader_character_id` 和完整的 `character_ids` |
 
 ### moderation
 
+**尚未開放的端點**　問題回報的五條路由、 `/admin/bans`、`/admin/parties` 與 `/admin/guilds` 下的七條路由，以及 `/admin/stats` 與 `/stats/summary`，目前只在整合測試掛載。一般啟動的本機、Demo 和正式環境都沒有這些路由。下列存取等級與回應是前端接入時的契約。後續新管理 API 也等前端接入時才開放（C127、C141）。
+
+系統公告回傳 `id`、`content`、`pinned`、`created_at`。跑馬燈回傳 `id`、`content`、`created_at`。管理端另回 `active` 與 `created_by`（作者帳號已刪除時為 `null`）。公告內容是最多 4000 字的 Markdown，跑馬燈是最多 240 字的純文字。兩者均保留原文，不接受全空白、U+0000 或 `null`。寫入只接受一份 JSON 物件，欄位名區分大小寫。未宣告或重複的欄位、無效 UTF-8、不完整的 Unicode 代理對及尾端多餘資料都回 400。單筆查無回 404（`MODERATION_ANNOUNCEMENT_NOT_FOUND` 或 `MODERATION_NOTICE_NOT_FOUND`）。
+
+兩種公告列表都接受 `limit`、`cursor`，回傳 `items` 和 `next_cursor`，空列表回 `{"items":[],"next_cursor":null}`。最新三則有效置頂排在最前面，其餘依時間排序，兩段都以建立時間及 ID 由大到小排列。第四則起仍保留 `pinned=true`。前端依回傳順序顯示，勿按 `pinned` 重新分組。收到 `system.announcements.changed` 時從第一頁重讀，收到 `system.notice.updated` 時重讀跑馬燈。
+
+回報的公開欄位為 `id`、`title`、`description`、`status`、`developer_reply`（可為 `null`）、`created_at`、`updated_at`。只有管理列表和詳情另含 `contact`、`reporter_account_id`，兩者都可能是 `null`。兩種列表均使用 `limit`、`cursor`，回傳 `items`、`next_cursor`。排序依 `created_at DESC, id DESC`，公開範圍在套用游標前限定為最新 50 筆。
+
+- 提交前提醒「標題與描述會公開，請勿填入個人資料。需要聯絡時，請填在聯絡方式欄位。」全欄位以純文字呈現。標題 128 字、描述 2000 字、聯絡方式 128 字。聯絡方式可省略、為 `null` 或全空白，其他文字不可全空白。
+- 已登入訪客和會員提交時可帶 `Idempotency-Key`，重送同樣計入 IP 限流。已辨識的 session 在寫入或重放時失效回 401。匿名忽略冪等鍵。
+- `status` 使用 `OPEN`（初始值）、`IN_PROGRESS` 或 `COMPLETED`。省略欄位時保持原值，`developer_reply` 可多行、最多 2000 字，傳 `null` 清除。相同更新保留 `updated_at`。寫入沿用上方的嚴格 JSON 驗證。業務欄位不合法回 400 `MODERATION_BUG_REPORT_INVALID`，管理查詢或更新單筆查無回 404 `MODERATION_BUG_REPORT_NOT_FOUND`。
+
+封禁、隊伍與公會的管理列表均接受 `limit` 和 `cursor`。預設 20 筆，上限 100 筆。依建立時間與 ID 由大到小排序，回傳 `items`、`next_cursor`。三種列表的篩選條件可合併使用。寫入可帶 `Idempotency-Key`，重放前需重驗現有管理資格。
+
+- 封禁回傳 `id`、`discord_id`、`reason`、`status`、`banned_by`、`banned_until`、`created_at`、`lifted_by`、`lifted_at`。Discord ID 用十進位正整數字串（1 至 64 位，無前導零），避免前端數值精度損失。永久封禁的 `banned_until` 為 `null`，尚未解禁的兩個 `lifted_*` 欄位為 `null`，已刪除的管理員 ID 也可為 `null`。狀態為 `ACTIVE`、`EXPIRED` 或 `LIFTED`。
+- 新增封禁使用嚴格 JSON。理由省略、`null` 或全空白時回 `null`，其餘原樣保存並以純文字呈現，最多 500 字。期限省略或 `null` 為永久，指定時必須晚於目前時間。業務欄位無效回 400 `IDENTITY_BAN_INVALID`。目標為本人或其他管理員回 403 `IDENTITY_BAN_ADMIN_PROTECTED`，已有有效封禁回 409 `IDENTITY_BAN_CONFLICT`。
+- 隊伍摘要含 `id`、`title`、`kind`、`type`、`target_name`、`scope`、`guild_id`、`status`、`created_at`、`closed_at`、`close_reason`。管理員強制關閉時原因為 `ADMIN`，個人通知不顯示管理員身分。
+- 公會摘要含 `id`、`name`、`is_active`、`member_count`、`created_at`、`disbanded_at`。仍啟用的公會解散時間為 `null`。列表包含已解散的公會，成員數為 0。
+
 | Method | Path | 存取 | 說明 |
 |---|---|---|---|
-| GET | `/announcements` | public | 有效公告列表 |
-| GET | `/announcements/latest` | public | 最新一則有效公告 |
-| GET | `/notice` | public | 跑馬燈 |
-| GET | `/bug-reports` | public | 公開回報列表（遮蔽） |
-| POST | `/bug-reports` | public | 提交回報 |
-| POST | `/webhooks/telegram` | public | Telegram webhook（secret header） |
-| GET | `/admin/stats` | admin | 儀表板統計 |
-| GET | `/admin/bans` | admin | 封禁列表 |
-| POST | `/admin/bans` | admin | 新增封禁 |
-| DELETE | `/admin/bans/{banId}` | admin | 解除封禁 |
-| GET | `/admin/parties` | admin | 全部隊伍 |
-| DELETE | `/admin/parties/{partyId}` | admin | 強制關閉 |
-| GET | `/admin/guilds` | admin | 全部公會 |
-| DELETE | `/admin/guilds/{guildId}` | admin | 強制解散 |
-| GET | `/admin/announcements` | admin | 公告管理列表 |
-| POST | `/admin/announcements` | admin | 新增公告 |
-| GET | `/admin/announcements/primary` | admin | 主要公告 |
-| PUT | `/admin/announcements/primary` | admin | 覆寫主要公告 |
-| PATCH | `/admin/announcements/{announcementId}` | admin | 編輯公告 |
-| DELETE | `/admin/announcements/{announcementId}` | admin | 刪除公告 |
-| DELETE | `/admin/announcements` | admin | 清除所有公告 |
-| GET | `/admin/notice` | admin | 跑馬燈管理 |
-| PUT | `/admin/notice` | admin | 覆寫跑馬燈 |
-| DELETE | `/admin/notice` | admin | 清除跑馬燈 |
-| PATCH | `/admin/bug-reports/{reportId}` | admin | 更新狀態與回覆 |
+| GET | `/announcements` | public | 分頁列出有效公告 |
+| GET | `/announcements/latest` | public | 彈窗用的最新有效公告，按建立時間取一則，忽略置頂 |
+| GET | `/notice` | public | 目前有效的跑馬燈 |
+| GET | `/bug-reports` | public | 分頁列出最新 50 筆回報，含描述和開發者回覆 |
+| POST | `/bug-reports` | public | 必填 `title`、`description`，可傳 `contact`。回 201 和公開欄位。每個 IP 每分鐘 3 次 |
+| POST | `/webhooks/telegram` | public | Telegram 伺服器專用。未設定 token 回 404，驗證 `X-Telegram-Bot-Api-Secret-Token`，僅處理指定管理員的私訊（[C134–C139](08-confirmed-decisions.md#1-已確認決策)） |
+| GET | `/admin/stats` | admin | 即時回傳 `total_users`、`active_parties`，非關閉隊伍皆計入。僅整合測試掛載 |
+| GET | `/admin/bans` | admin | 所有歷史，支援 `discord_id` 精確比對和 `status` 篩選 |
+| POST | `/admin/bans` | admin | 必填 `discord_id`，可傳 `reason`、`banned_until`。可預先封禁，成功回 201 與該筆紀錄 |
+| DELETE | `/admin/bans/{banId}` | admin | 只解除指定輪次。成功、已到期或已解除回 204。查無回 404 `IDENTITY_BAN_NOT_FOUND` |
+| GET | `/admin/parties` | admin | 包含隱藏、公會與已關閉隊伍，可依 `status` 和 `guild_id` 篩選 |
+| DELETE | `/admin/parties/{partyId}` | admin | 強制關閉，成功回 204。已關閉或查無回 404 `PARTY_NOT_FOUND` |
+| GET | `/admin/guilds` | admin | 全部公會。可依名稱片段 `q` 和啟用狀態 `is_active` 篩選 |
+| DELETE | `/admin/guilds/{guildId}` | admin | 強制解散。成功、已解散或查無都回 204 |
+| GET | `/admin/announcements` | admin | 分頁列出所有公告。已停用者依時間排序，不佔置頂名額 |
+| POST | `/admin/announcements` | admin | 必填 `content`，可傳 `pinned`（預設 `false`）、`active`（預設 `true`）。成功回 201 與公告 |
+| GET | `/admin/announcements/primary` | admin | 與 `/announcements/latest` 指向同一則 |
+| PUT | `/admin/announcements/primary` | admin | 只傳 `content`。覆寫最新有效公告的內容回 200，沒有有效公告時新增有效的一般公告回 201。兩者都回傳公告 |
+| PATCH | `/admin/announcements/{announcementId}` | admin | 至少指定 `content`、`pinned`、`active` 其中一項。成功回 200 與公告 |
+| DELETE | `/admin/announcements/{announcementId}` | admin | 永久刪除指定公告回 204，查無回 404 |
+| DELETE | `/admin/announcements` | admin | 永久清除所有公告，包含停用者。原本為空也回 204 |
+| GET | `/admin/notice` | admin | 目前有效的跑馬燈及管理欄位 |
+| PUT | `/admin/notice` | admin | 只傳 `content`。停用原跑馬燈並新增一則，回 200 與新跑馬燈 |
+| DELETE | `/admin/notice` | admin | 停用目前跑馬燈，原本為空也回 204 |
+| GET | `/admin/bug-reports` | admin | 分頁查詢全部回報，可用 `status` 篩選 |
+| GET | `/admin/bug-reports/{reportId}` | admin | 回報詳情，包含管理欄位 |
+| PATCH | `/admin/bug-reports/{reportId}` | admin | 至少提供 `status` 或 `developer_reply`。回 200 和公開欄位 |
 | GET | `/admin/guides` | admin | 攻略目標列表 |
 | GET | `/admin/guides/raid-targets/{targetId}` | admin | 讀取 BOSS 攻略 |
 | PUT | `/admin/guides/raid-targets/{targetId}` | admin | 覆寫 BOSS 攻略 |
@@ -166,105 +187,14 @@
 
 | Method | Path | 存取 | 說明 |
 |---|---|---|---|
-| GET | `/stats/online` | public | 在線數 |
-| GET | `/stats/summary` | public | 公開統計摘要 |
+| GET | `/stats/online` | public | 目前在線連線數（`{"online_count"}`；Redis 異常時降級回 `0`） |
+| GET | `/stats/summary` | public | 僅回 `total_users`，約每分鐘更新。前端接入前僅整合測試掛載 |
 | GET | `/livez`、`/readyz` | — | 存活、就緒（不在 `/api/v3` 下） |
 | GET | `/metrics` | — | Prometheus（非本機需 bearer token） |
-| GET | `/ws` | — | WebSocket；客戶端操作 `subscribe`、`unsubscribe`、`chat.send`（見 design/05 §2.3）。`chat.send` 是唯一的聊天發送方式 |
+| GET | `/ws` | — | WebSocket 客戶端操作 `subscribe`、`unsubscribe`、`chat.send`（見 design/05 §2.3）。`chat.send` 是唯一的聊天發送方式。隊伍用 `party:{id}:chat`，以目前選取的在隊角色發言。公會用 `guild:{id}`，限現任成員以目前角色傳送 `body_html`，原文含 U+0000 回 `REQUEST_VALIDATION_FAILED` |
 
-## 2. 舊端點對照（功能覆蓋檢查）
+## 2. 不實作
 
-舊路徑省略 `/api/v2`。「刪除」表示功能併入其他端點，不是功能消失。
-
-### 認證與角色
-
-| 舊 | 新 |
+| 項目 | 原因 |
 |---|---|
-| `GET /auth/config` | `GET /auth/discord/authorize` |
-| `POST /auth/quick-login` | `POST /auth/quick-login` |
-| `POST /auth/demo-login`、`POST /dev/token` | `POST /dev/sessions`（本機限定） |
-| `GET /auth/quick-login/check` | `GET /auth/quick-login/status` |
-| `GET /auth/discord/callback` | 同名 |
-| `POST /auth/logout` | 同名 |
-| `GET /auth/me`、`GET /actors/me` | `GET /me` |
-| `POST /auth/discord/link` | `POST /me/identities/discord` |
-| `POST /auth/discord/link/merge` | `POST /me/account-merges` |
-| `DELETE /auth/discord/link` | `DELETE /me/identities/discord` |
-| `PUT /actors/me/pin` | `PUT /me/pin` |
-| `PUT /actors/me/current-character` | 改資料 → `PATCH /me/characters/{id}`；切換 → `PATCH /me/session` |
-| `POST/GET /characters`、`PATCH/DELETE /characters/:id` | `/me/characters` 系列 |
-| `GET /job-classes`、`GET /maps`、`GET /raid-boss-options` | `/catalog/*` |
-
-### 隊伍（一般、快速、訪客三組合併）
-
-| 舊 | 新 |
-|---|---|
-| `GET /parties` | `GET /parties` |
-| `GET /parties?include_closed=true`（我的隊伍） | `GET /parties?mine=true` |
-| `POST /parties`、`POST /parties/quick`、`POST /parties/guest`、`POST /guilds/:id/parties` | `POST /parties` |
-| `GET /parties/:id` | `GET /parties/:id` |
-| `PATCH /parties/:id`、`PATCH /quick-settings`、`PATCH /guest-settings`、`POST /reopen` | `PATCH /parties/:id` |
-| `PUT /parties/:id`、`PUT /quick-settings`、`PUT /guest-settings` | `PUT /parties/:id` |
-| `DELETE /parties/:id`、`POST /quick-close`、`POST /guest-close` | `DELETE /parties/:id` |
-| `POST /liveness`、`POST /quick-liveness`、`POST /guest-liveness` | `POST /parties/:id/liveness` |
-| `POST /verify-password` | `POST /parties/:id/password-checks` |
-| `POST /quick-enter` | `PUT /parties/:id/visitors/me` |
-| `POST /quick-join` | `POST /parties/:id/members` |
-| `DELETE /my-membership`、`POST /quick-leave`、`DELETE /guest-membership` | `DELETE /parties/:id/members/me` |
-| `POST /slots/:slotId/kick`、`POST /quick-slots/:slotId/kick`、`POST /guest-slots/:slotId/kick` | `DELETE /parties/:id/members/:memberId` |
-| `POST/GET /applications`、`POST/GET /guest-applications`、`GET /quick-applications` | `POST/GET /parties/:id/applications` |
-| `PATCH /applications/:appId`、`PATCH /quick-applications/:appId`、`PATCH /guest-applications/:appId` | `PATCH /parties/:id/applications/:appId` |
-| `DELETE /applications/:appId`、`DELETE /quick-applications/me`、`DELETE /guest-applications/me` | `DELETE /parties/:id/applications/:appId` |
-| `GET /parties/:id/my-applications`、`GET /applications/me` | `GET /me/applications` |
-| `POST/PATCH/DELETE /slots` | 同結構 |
-| `GET /parties/:id/chat` | `GET /parties/:id/messages` |
-| `POST /parties/:id/chat` | WebSocket `chat.send`（不再有 HTTP 發送） |
-| `GET /parties/:id/guide`、`POST /guide/state` | `GET /guide`、`PUT /guide/states/:widgetId` |
-| `GET /actors/me/party-history` | `GET /me/party-history` |
-| `GET /activity/recent` | 同名 |
-| `POST /parties/guest-claim` | 併入登入流程（`guest_merge` 回應欄位） |
-| `GET /raid-boss-options/:id/guide`、`GET /maps/:id/guide` | `/catalog/.../guide` |
-
-### 公會
-
-| 舊 | 新 |
-|---|---|
-| `PUT /guilds/:id`、`PATCH /guilds/:id` | `PATCH /guilds/:id` |
-| `POST /guilds/:id/join` | `POST /guilds/:id/join-requests` |
-| `DELETE /guilds/:id/me` | `DELETE /guilds/:id/members/me` |
-| `PATCH /members/:uid/role` | `PATCH /members/:accountId` |
-| `POST /guilds/:id/transfer` | `POST /leadership-transfers` |
-| `GET /guilds/:id/parties` | `GET /parties?guild_id=` |
-| `GET /guilds/:id/chat` | `GET /guilds/:id/messages` |
-| `POST /guilds/:id/chat` | WebSocket `chat.send`（不再有 HTTP 發送） |
-| `PUT /announcements/:aid`、`PATCH /announcements/:aid/pin` | `PATCH /announcements/:aid` |
-| `GET /guilds/:id/me/match-history` | `GET /match-runs?status=GENERATED` |
-| `GET /match/member-settings` | `GET /match-candidates` |
-| `POST /guilds/:id/match` | `POST /match-runs` |
-| `POST /match-runs/:runId/generate` | `POST /match-runs/:runId/generation` |
-| 其餘（列表、詳情、建立、解散、成員、入會申請、行事曆、偏好、BOSS 設定、目前草案） | 結構相同 |
-
-### 通知、管理、其他
-
-| 舊 | 新 |
-|---|---|
-| `/notifications/*` | `/me/notifications/*` |
-| `PATCH /notifications/read-all` | `PATCH /me/notifications`（`{read: true}`） |
-| `DELETE /notifications/read-all` | `DELETE /me/notifications?status=read` |
-| `/actors/me/notification-preferences` | `/me/notification-preferences` |
-| `GET /lobby/chat` | `GET /lobby/messages` |
-| `POST /lobby/chat` | WebSocket `chat.send`（不再有 HTTP 發送） |
-| `GET /announcement` | `GET /announcements/latest` |
-| `GET/POST/DELETE /admin/banlist` | `/admin/bans` |
-| `GET/PUT /admin/announcement`、`DELETE /admin/announcement/:id`、`DELETE /admin/announcement` | `/admin/announcements/primary`、`/admin/announcements/:id`、`DELETE /admin/announcements` |
-| `/admin/guides/by-boss/:id`、`/admin/guides/by-map/:id` | `/admin/guides/raid-targets/:id`、`/admin/guides/maps/:id` |
-| `POST /webhook/telegram` | `POST /webhooks/telegram` |
-| `POST /ocr/parse-screenshot`、`POST /ocr/presign` | 移除（C43） |
-| `/health`、`/healthz` | `/livez` |
-| 其餘 admin、stats、bug-reports、notice | 結構相同 |
-
-### 不實作
-
-| 舊 | 原因 |
-|---|---|
-| blocklist 三個端點、ready-check | 舊系統未掛載、前端沒有使用 |
+| blocklist 三個端點、ready-check | 未納入本專案目前的 API 範圍 |

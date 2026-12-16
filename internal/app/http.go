@@ -1,5 +1,5 @@
 // 用途：組出 HTTP 伺服器。設定所有 middleware（request ID、存取紀錄、錯誤復原、
-// 安全性標頭、body 大小限制、CORS、登入狀態），掛上各模組的 API 路由（每個路由套用權限與限流），
+// 安全性標頭、body 大小限制、CORS），掛上各模組的 API 路由並依宣告套用驗證與限流，
 // 以及健康檢查（/livez、/readyz）與監控指標（/metrics）。
 
 package app
@@ -7,6 +7,7 @@ package app
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,35 +19,53 @@ import (
 // APIPrefix 是所有 HTTP API 的路徑前綴。
 const APIPrefix = "/api/v3"
 
-// MaxBodyBytes 是請求 body 的預設大小上限（資安常數，docs/framework/07 §3）。
+// MaxBodyBytes 是請求 body 的預設大小上限。
 const MaxBodyBytes = 1 << 20
 
 // APIRoutes 回傳要掛載到 APIPrefix 下的所有 HTTP 路由。
 func (c *Container) APIRoutes() []httpx.Route {
-	return c.Catalog.Routes()
+	routes := slices.Concat(
+		c.Catalog.Routes(), c.Identity.Routes(), c.Messaging.Routes(), c.Party.Routes(),
+		c.Guild.Routes(), c.Moderation.Routes(), c.Stats.Routes(),
+	)
+	if c.Config.AppEnv.IsLocal() {
+		routes = append(routes, c.Identity.DevRoutes()...)
+	}
+	return routes
 }
 
 // HTTPHandler 組出 Gin engine：middleware、API 路由與基礎設施路由。
+// 沒有 session 解析器時 httpx.Mount 回傳錯誤（啟動失敗），不靜默把所有請求當成匿名。
 func (c *Container) HTTPHandler() (http.Handler, *httpx.Health, error) {
+	return c.httpHandler(c.APIRoutes())
+}
+
+func (c *Container) httpHandler(routes []httpx.Route) (http.Handler, *httpx.Health, error) {
 	ew := httpx.ErrorWriter{Logger: c.Logger}
 	engine := httpx.NewEngine(ew)
 	engine.Use(
 		httpx.RequestID(),
-		httpx.Observe(quietInfra(httpx.AccessLog(c.Logger)), c.Metrics.ObserveHTTP),
+		httpx.Trace(c.Tracer),
+		httpx.Observe(quietInfra(httpx.AccessLog(c.Logger)), c.Metrics.ObserveHTTP, c.observeBusinessActivity),
 		httpx.Recover(ew),
 		httpx.SecurityHeaders(c.Config.AppEnv.UsesHTTPS()),
 		httpx.BodyLimit(MaxBodyBytes, ew),
-		httpx.CORS(c.Config.Environment.HTTP.AllowedOrigins, ew),
-		httpx.Session(c.Resolver, ew),
 	)
 
 	mount := httpx.MountOptions{
 		Errors:           ew,
+		Resolver:         c.Resolver,
 		Limiter:          c.Limiter,
+		Idempotency:      c.Idempotency,
+		Clock:            c.Clock,
 		TrustedProxyHops: c.Config.Environment.HTTP.TrustedProxyHops,
 	}
-	if err := httpx.Mount(engine.Group(APIPrefix), mount, c.APIRoutes()); err != nil {
+	if err := httpx.MountWithCORS(engine, APIPrefix, mount, routes, c.Config.Environment.HTTP.AllowedOrigins); err != nil {
 		return nil, nil, err
+	}
+
+	if c.Gateway != nil {
+		engine.GET("/ws", gin.WrapH(c.Gateway))
 	}
 
 	health := httpx.NewHealth(
@@ -57,6 +76,16 @@ func (c *Container) HTTPHandler() (http.Handler, *httpx.Health, error) {
 	engine.GET("/readyz", health.Readyz)
 	engine.GET("/metrics", gin.WrapH(c.Metrics.Handler(c.Config.MetricsBearerToken)))
 	return engine, health, nil
+}
+
+// 只看已匹配的業務路由樣板，避免未掛載的路徑、預檢與機器人請求留下活動記號。
+func (c *Container) observeBusinessActivity(r *http.Request, route string, _ int, _ time.Duration) {
+	_, path, _ := strings.Cut(route, " ")
+	relative, api := strings.CutPrefix(path, APIPrefix+"/")
+	if !api || r.Method == http.MethodOptions || strings.HasPrefix(relative, "dev/") || strings.HasPrefix(relative, "webhooks/") {
+		return
+	}
+	c.Stats.ObserveActivity(r.Context())
 }
 
 // quietInfra 讓健康檢查與 metrics 抓取不寫存取紀錄，避免 log 被洗版。

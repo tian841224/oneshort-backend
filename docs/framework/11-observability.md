@@ -1,6 +1,16 @@
+---
+description: 後端 OTLP 追蹤與日誌的外送範圍、監控標籤及 Grafana Cloud 接入規劃
+covers:
+  - internal/platform/observability/
+  - internal/platform/httpx/middleware.go
+  - internal/platform/db/db.go
+  - internal/app/http.go
+  - internal/app/wiring.go
+---
+
 # 框架 11 — 監控、儀表板與告警（Grafana Cloud）
 
-> 狀態：規劃中（2026-12-02 使用者確認方向：集中到 Grafana Cloud，告警送 Telegram）。決策紀錄見 [ADR-DRAFT-10](../adr/ADR-DRAFT-10-observability-grafana-cloud.md)。
+> 後端監控程式已實作。Grafana Cloud 儀表板、Synthetic Monitoring、Alloy、指標抓取與 Telegram 告警另案處理。下列外部服務與部署說明為規劃，尚未在雲端驗證。見 [ADR-DRAFT-10](../adr/ADR-DRAFT-10-observability-grafana-cloud.md)、[ADR-DRAFT-33](../adr/ADR-DRAFT-33-backend-telemetry.md) 及 [C149](../design/08-confirmed-decisions.md)。
 > 服務要輸出什麼（log 欄位、指標名稱、健康檢查）以 [09](09-operations.md) 為準；本文件描述**送到哪裡、怎麼看、怎麼告警**。環境與平台見 [10](10-deployment-environments.md)。
 
 ## 1. 目標
@@ -19,9 +29,24 @@
 - **後端自己加上標籤**，不依賴收集端：
   - 指標：`/metrics` 的 registry 以 `env`、`service="backend"` 包裝，每條序列都帶這兩個標籤。
   - log：slog 的根 logger 帶 `env`、`service` 欄位。
-  - 追蹤與 OTLP log：OpenTelemetry resource 設 `deployment.environment=<env>`、`service.name=oneshort-backend`、`service.namespace=oneshort`。
+  - 追蹤與 OTLP log：OpenTelemetry resource 除 `env` 與 `service` 外，另設 `deployment.environment=<env>`、`service.name=oneshort-backend`、`service.namespace=oneshort`。
 - 收集端（Alloy、Grafana Cloud 代管抓取、Synthetic Monitoring）在各自設定中加上同樣的 `env`、`service`。
 - 儀表板與告警規則一律以 `env`、`service` 篩選與分組。
+
+### 2.1 後端訊號
+
+- 連線設定與驗證見 [09 §1.1](09-operations.md#11-環境變數機密與連線字串)。兩個部署環境啟用 OTLP 後，一般 API 取樣率均為 **100%**。`/livez`、`/readyz`、`/metrics`、`/ws` 排除。外部追蹤標頭不影響後端的取樣與識別碼。
+- 每次請求開始新的追蹤。記錄 `request_id`、HTTP 方法、路由樣板、狀態碼與耗時。未命中路由用 `unmatched`，非標準方法用 `_OTHER`。5xx 標為錯誤。取得指定隊伍只記 `GET /api/v3/parties/:partyId`，不帶實際 ID 或查詢參數。
+- PostgreSQL 查詢只在有請求追蹤時建立 `PostgreSQL` 子 span，記錄耗時，失敗時標示錯誤。省略 SQL、參數、錯誤原文。背景健康檢查與排程查詢不會各自產生追蹤。
+- stdout 保留原有記錄。Demo 另外外送日誌的時間、層級及追蹤識別碼。HTTP 存取與錯誤日誌只帶固定訊息和現有的 `request_id`、`route`、`status`、`duration_ms`。其他日誌的訊息統一為「後端事件」，省略其餘欄位。正式環境不由程式送出日誌。
+- 每筆 HTTP 追蹤與日誌各保留最多四個屬性，每個字串屬性最多 256 字元，足以容納路由樣板與請求識別碼。這兩項上限由服務指定，避免 SDK 的環境預設值截短或漏掉欄位。
+- 兩種訊號各有容量 2,048 筆的記憶體佇列，在背景分批送出。每次傳送最長 3 秒，不重新導向或重試。收集端不可用時業務請求與 Prometheus 仍可運作。**100% 取樣不保證全部送達**，佇列已滿、匯出錯誤或程序中斷時可能遺失資料。
+
+### 2.2 啟用、核對與回復
+
+1. 在部署環境成對填入基底網址及驗證標頭後重新啟動後端。確認啟動記錄中的 `otlp_enabled` 為 `true`、`/readyz` 回 200，並在有權限的指標端點確認 `postgres_available` 為 1。
+2. 呼叫 `GET /api/v3/catalog/maps`，以回應的 `X-Request-ID` 對照 stdout 的 `request_id` 和 `trace_id`。在收集端核對環境、HTTP 與 PostgreSQL 耗時，以及 Demo 日誌的追蹤識別碼。確認正式環境沒有由後端額外送出 OTLP 日誌。
+3. 要停用時，同時清除端點與驗證標頭並重新啟動。核對 `otlp_enabled` 為 `false`，確認健康檢查、指標及 stdout 正常。無須調整資料庫。
 
 ## 3. 各服務如何接入
 
@@ -92,7 +117,7 @@ Demo 採用「一直保持喚醒」：每 5 分鐘的外部檢查與每分鐘的
   - 即時管線：`outbox_oldest_unpublished_seconds < 30`。
 - **第 2 列：目前觸發中的告警**清單。
 - **第 3 列：API**：每秒請求數、5xx 比例、P95 延遲（依 route）。
-- **第 4 列：即時與排程**：`ws_connections`、outbox 積壓、`job_runs_total{status="failed"}`。
+- **第 4 列：即時與排程**：`ws_connections`、outbox 積壓、`job_runs_total{status=~"FAILED|PARTIAL"}`。
 - **第 5 列：資料庫與 Redis**：連線池使用率、交易重試、Supabase 連線數與容量（有 Supabase 指標時）、Redis 記憶體（正式）。
 - **第 6 列：錯誤 log**：`level=ERROR` 的 log 串流，可依 `request_id` 點到對應追蹤。
 - **第 7 列：前端**：JS 錯誤數、Web Vitals（Faro 接入後）。
@@ -105,10 +130,10 @@ Demo 採用「一直保持喚醒」：每 5 分鐘的外部檢查與每分鐘的
 |---|---|---|---|
 | 服務無法連線 | Synthetic Monitoring `probe_success == 0`（frontend、backend） | 正式 4 分鐘；Demo 10 分鐘（連續 2 次檢查失敗） | critical（正式）／warning（Demo） |
 | PostgreSQL 無法連線 | `postgres_available == 0`（含 Supabase 專案暫停） | 2 分鐘 | critical |
-| Redis 無法連線 | `redis_available == 0` | 5 分鐘 | warning（推播暫停，資料不受影響） |
+| Redis 無法連線 | `redis_available == 0` | 5 分鐘 | warning（推播暫停，在線查詢回 0。暫存遺失可能使尚未彙整的峰值偏低或缺日，已保存的快照不受影響） |
 | 5xx 比例過高 | 5 分鐘內 5xx 比例：正式 > 1%，Demo > 5% | 5 分鐘 | critical |
 | 即時管線積壓 | `outbox_oldest_unpublished_seconds > 30` | 2 分鐘 | critical |
-| 排程工作失敗 | 15 分鐘內 `job_runs_total{status="failed"}` 增加 | 立即 | warning |
+| 排程工作失敗 | 15 分鐘內 `job_runs_total{status=~"FAILED\|PARTIAL"}` 增加 | 立即 | warning |
 | 資料庫連線池吃緊 | 連線池使用率 > 80% | 5 分鐘 | warning |
 | API 變慢 | P95 延遲 > 1 秒 | 10 分鐘 | warning |
 | 錯誤 log 激增 | 5 分鐘內後端 `level=ERROR` log > 20 筆 | 立即 | warning |
@@ -120,7 +145,7 @@ Demo 採用「一直保持喚醒」：每 5 分鐘的外部檢查與每分鐘的
 ### 6.1 Telegram 通知
 
 - 建一個**專用的告警 bot**，不與後端的 `TELEGRAM_BOT_TOKEN` 共用，避免後端 bot 出問題時連告警也收不到。bot token 只存在 Grafana Cloud 的 contact point 設定，不進 repo。
-- Contact point：`telegram-production`、`telegram-demo`。可先指向同一個聊天室，日後再拆開。
+- Demo 與正式先共用一個告警聊天室。保留 `telegram-production`、`telegram-demo` 兩個通知目的地，各自套用以下頻率。
 - Notification policy：依 `env` 分流；以 `env`、`service`、`alertname` 分組。
   - 正式：critical 每 1 小時重複提醒，warning 每 4 小時。
   - Demo：每 12 小時重複提醒。
@@ -139,7 +164,7 @@ Demo 採用「一直保持喚醒」：每 5 分鐘的外部檢查與每分鐘的
 |---|---|---|---|
 | Grafana Cloud | 指標 | 每月 10k 活躍序列 | 後端 2 環境 + 正式 Redis，預估數千條；route 標籤用樣板，避免序列爆量 |
 | | log | 每月 50 GB | 小規模，遠低於額度 |
-| | 追蹤 | 每月 50 GB | 需要時以取樣率控制 |
+| | 追蹤 | 每月 50 GB | Demo 與正式均取樣 100%，部署後觀察實際用量 |
 | | 保留期 | 指標、log、追蹤皆 14 天 | 足以排查近期問題 |
 | | Synthetic Monitoring | 每月 100k 次 API 檢查、10k 次瀏覽器檢查 | 約 6 萬次 API 檢查（§4） |
 | | Frontend Observability（Faro） | 每月 50k sessions、10k replay sessions | 視流量 |
@@ -165,6 +190,6 @@ Demo 採用「一直保持喚醒」：每 5 分鐘的外部檢查與每分鐘的
 
 | 項目 | 說明 |
 |---|---|
-| 告警聊天室 | Demo 與正式是否分成兩個 Telegram 聊天室 |
 | 儀表板與規則的部署方式 | 手動匯入，或用 Grafana Terraform provider／API 由 CI 同步 |
-| 追蹤取樣率 | 正式環境的取樣比例 |
+
+Outbox 連續派送滿批次時，每秒於批次之間更新積壓數量與最舊事件年齡；不必等待排空。

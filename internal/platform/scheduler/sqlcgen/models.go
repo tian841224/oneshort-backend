@@ -5,9 +5,11 @@
 package sqlcgen
 
 import (
+	"net/netip"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type CatalogJobClass struct {
@@ -54,6 +56,387 @@ type CatalogRaidTargetsV struct {
 	SortOrder int16
 }
 
+type GuildActiveMembersV struct {
+	GuildID   uuid.UUID
+	AccountID uuid.UUID
+	Role      string
+}
+
+type GuildGuild struct {
+	ID              uuid.UUID
+	Name            string
+	DescriptionHtml *string
+	IconUrl         *string
+	JoinMode        string
+	PasswordHash    *string
+	Capacity        *int32
+	MinLevel        int16
+	IsActive        bool
+	CreatedBy       *uuid.UUID
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	RequireDiscord  bool
+}
+
+type GuildGuildAnnouncement struct {
+	ID              uuid.UUID
+	GuildID         uuid.UUID
+	Title           string
+	BodyHtml        string
+	Pinned          bool
+	AuthorAccountID *uuid.UUID
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+}
+
+type GuildGuildBossConfig struct {
+	GuildID      uuid.UUID
+	RaidTargetID uuid.UUID
+	MaxMembers   int16
+	MinLevel     int16
+	JobSlots     []byte
+	Enabled      bool
+	UpdatedAt    time.Time
+}
+
+type GuildGuildJoinRequest struct {
+	ID        uuid.UUID
+	GuildID   uuid.UUID
+	AccountID uuid.UUID
+	Status    string
+	Reason    *string
+	CreatedAt time.Time
+	DecidedBy *uuid.UUID
+	DecidedAt *time.Time
+}
+
+type GuildGuildMatchRun struct {
+	ID          uuid.UUID
+	GuildID     uuid.UUID
+	CycleStart  time.Time
+	Mode        string
+	Status      string
+	Plan        []byte
+	Revision    int32
+	CreatedBy   *uuid.UUID
+	CreatedAt   time.Time
+	GeneratedAt *time.Time
+}
+
+type GuildGuildMatchRunParty struct {
+	RunID      uuid.UUID
+	PartyIndex int32
+	PartyID    uuid.UUID
+}
+
+type GuildGuildMember struct {
+	GuildID   uuid.UUID
+	AccountID uuid.UUID
+	Role      string
+	JoinedAt  time.Time
+}
+
+type GuildGuildMemberPreference struct {
+	GuildID      uuid.UUID
+	CharacterID  uuid.UUID
+	BossIds      []uuid.UUID
+	TimeSlots    pgtype.Bits
+	AutoSchedule bool
+	UpdatedAt    time.Time
+}
+
+type GuildGuildWeeklyParticipation struct {
+	GuildID     uuid.UUID
+	CharacterID uuid.UUID
+	CycleStart  time.Time
+	ConfirmedAt time.Time
+}
+
+type IdentityAccount struct {
+	ID             uuid.UUID
+	Kind           string
+	IsAdmin        bool
+	PinHash        *string
+	CreatedAt      time.Time
+	UpgradedAt     *time.Time
+	GuestExpiredAt *time.Time
+	MergedInto     *uuid.UUID
+}
+
+type IdentityAuthIdentity struct {
+	ID        uuid.UUID
+	AccountID uuid.UUID
+	Provider  string
+	Subject   string
+	CreatedAt time.Time
+}
+
+type IdentityBan struct {
+	ID          uuid.UUID
+	Provider    string
+	Subject     string
+	Reason      *string
+	BannedBy    *uuid.UUID
+	BannedUntil *time.Time
+	CreatedAt   time.Time
+	LiftedAt    *time.Time
+	LiftedBy    *uuid.UUID
+}
+
+type IdentityCharacter struct {
+	ID         uuid.UUID
+	AccountID  uuid.UUID
+	Code       *string
+	Name       string
+	JobClassID int16
+	Level      int16
+	IsPrimary  bool
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+	DeletedAt  *time.Time
+}
+
+type IdentityCharacterProfilesV struct {
+	ID          uuid.UUID
+	AccountID   uuid.UUID
+	AccountKind string
+	Name        string
+	Code        *string
+	JobClassID  int16
+	Level       int16
+	IsPrimary   bool
+	DeletedAt   *time.Time
+	CreatedAt   time.Time
+}
+
+type IdentityMemberAccountsV struct {
+	ID uuid.UUID
+}
+
+type IdentityMergeIntent struct {
+	TokenHash       []byte
+	SourceAccountID uuid.UUID
+	TargetAccountID uuid.UUID
+	ExpiresAt       time.Time
+}
+
+type IdentitySession struct {
+	ID                 uuid.UUID
+	TokenHash          []byte
+	AccountID          uuid.UUID
+	CurrentCharacterID *uuid.UUID
+	CreatedAt          time.Time
+	LastSeenAt         time.Time
+	ExpiresAt          time.Time
+	AbsoluteExpiresAt  *time.Time
+	RevokedAt          *time.Time
+	UserAgent          *string
+	Ip                 *netip.Addr
+}
+
+type MessagingChatMessage struct {
+	ID                int64
+	ChannelType       string
+	ChannelID         *uuid.UUID
+	SenderCharacterID uuid.UUID
+	ClientMsgID       uuid.UUID
+	Body              *string
+	BodyHtml          *string
+	CreatedAt         time.Time
+	BodyHtmlSha256    []byte
+}
+
+type MessagingNotification struct {
+	ID               uuid.UUID
+	AccountID        uuid.UUID
+	Type             string
+	Data             []byte
+	ActorCharacterID *uuid.UUID
+	ReadAt           *time.Time
+	CreatedAt        time.Time
+}
+
+type MessagingNotificationPreference struct {
+	AccountID         uuid.UUID
+	PartyInvites      bool
+	ApplicationStatus bool
+	DiscordDm         bool
+	Marketing         bool
+	UpdatedAt         time.Time
+}
+
+type MessagingPartyChatActivityV struct {
+	PartyID   *uuid.UUID
+	CreatedAt time.Time
+	MessageID int64
+}
+
+type ModerationAnnouncement struct {
+	ID        uuid.UUID
+	Content   string
+	Pinned    bool
+	Active    bool
+	CreatedBy *uuid.UUID
+	CreatedAt time.Time
+}
+
+type ModerationBugReport struct {
+	ID                uuid.UUID
+	Title             string
+	Description       string
+	Contact           *string
+	Status            string
+	DeveloperReply    *string
+	ReporterAccountID *uuid.UUID
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+}
+
+type ModerationDemoAnnouncementSeed struct {
+	Singleton bool
+}
+
+type ModerationNotice struct {
+	ID        uuid.UUID
+	Content   string
+	Active    bool
+	CreatedBy *uuid.UUID
+	CreatedAt time.Time
+}
+
+type ModerationTelegramUpdate struct {
+	UpdateID   int64
+	ReceivedAt time.Time
+}
+
+type PartyCharacterParticipationV struct {
+	CharacterID *uuid.UUID
+	ClosedAt    *time.Time
+}
+
+type PartyDemoParty struct {
+	Sample  string
+	PartyID uuid.UUID
+}
+
+type PartyGuestActivityV struct {
+	AccountID uuid.UUID
+	PartyID   uuid.UUID
+}
+
+type PartyMemberPeriodsV struct {
+	ID                    uuid.UUID
+	PartyID               uuid.UUID
+	SlotID                *uuid.UUID
+	CharacterID           *uuid.UUID
+	Role                  string
+	PlaceholderLabel      *string
+	JoinedAt              time.Time
+	LeftAt                time.Time
+	LeaveReason           string
+	LeftRevision          *int64
+	MemberCountAtLeave    *int16
+	QuickPasswordVerified bool
+	ChatAfterID           int64
+}
+
+type PartyParty struct {
+	ID                    uuid.UUID
+	Kind                  string
+	Scope                 string
+	GuildID               *uuid.UUID
+	Timing                string
+	ScheduledAt           *time.Time
+	Type                  string
+	TargetRaidID          *uuid.UUID
+	TargetMapID           *int32
+	TargetCustomName      *string
+	Title                 string
+	Note                  string
+	Channel               *string
+	RequiresPassword      bool
+	PasswordCiphertext    []byte
+	RequiresApproval      bool
+	AllowUnlinked         bool
+	ShowChannelOnCard     bool
+	Status                string
+	HiddenReason          *string
+	IdleStage             *string
+	LastActivityAt        time.Time
+	ActiveUntil           time.Time
+	CloseReason           *string
+	ClosedAt              *time.Time
+	Revision              int64
+	CreatedAt             time.Time
+	UpdatedAt             time.Time
+	GeneratedByMatchRunID *uuid.UUID
+}
+
+type PartyPartyApplication struct {
+	ID              uuid.UUID
+	PartyID         uuid.UUID
+	CharacterID     uuid.UUID
+	PreferredSlotID *uuid.UUID
+	Status          string
+	CancelReason    *string
+	CreatedAt       time.Time
+	DecidedAt       *time.Time
+	DecidedBy       *uuid.UUID
+}
+
+type PartyPartyMember struct {
+	ID                    uuid.UUID
+	PartyID               uuid.UUID
+	SlotID                *uuid.UUID
+	CharacterID           *uuid.UUID
+	Role                  string
+	Exclusive             bool
+	PlaceholderLabel      *string
+	JoinedAt              time.Time
+	LeftAt                *time.Time
+	LeaveReason           *string
+	QuickPasswordVerified bool
+	MemberCountAtLeave    *int16
+	LeftRevision          *int64
+	ChatAfterID           int64
+}
+
+type PartyPartyPasswordGrant struct {
+	PartyID   uuid.UUID
+	AccountID uuid.UUID
+	GrantedAt time.Time
+	ExpiresAt time.Time
+}
+
+type PartyPartySlot struct {
+	ID          uuid.UUID
+	PartyID     uuid.UUID
+	SlotOrder   int16
+	JobClassIds []int16
+	MinLevel    *int16
+	MaxLevel    *int16
+	IsRequired  bool
+	Note        string
+}
+
+type PartyPartyVisitor struct {
+	PartyID          uuid.UUID
+	CharacterID      uuid.UUID
+	PasswordVerified bool
+	EnteredAt        time.Time
+}
+
+type PlatformIdempotencyKey struct {
+	AccountID           uuid.UUID
+	IdempotencyKey      uuid.UUID
+	RequestHash         []byte
+	CreatedAt           time.Time
+	ResponseStatus      *int16
+	ResponseContentType *string
+	ResponseBody        []byte
+	CompletedAt         *time.Time
+}
+
 type PlatformJobRun struct {
 	Job          string
 	ScheduledFor time.Time
@@ -62,4 +445,22 @@ type PlatformJobRun struct {
 	Status       string
 	Error        *string
 	Attempts     int32
+}
+
+type PlatformOutboxEvent struct {
+	ID          int64
+	Room        string
+	Type        string
+	Data        []byte
+	CreatedAt   time.Time
+	PublishedAt *time.Time
+	FailedAt    *time.Time
+	Attempts    int32
+	LastError   *string
+}
+
+type StatsDailyStat struct {
+	Day        pgtype.Date
+	PeakOnline int32
+	PeakAt     *time.Time
 }

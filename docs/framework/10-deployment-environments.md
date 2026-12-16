@@ -17,6 +17,8 @@
 
 兩個環境使用**同一個 image、同一份程式碼**，差異只在 `APP_ENV` 選到的環境設定，以及各環境自己的連線字串與機密（見 [09 §1](09-operations.md#1-設定internalplatformconfig)）。業務與安全參數是程式常數，不因環境改變。
 
+後端程式已支援選填的 OTLP 連線。Render 與 EC2 分別設定 [兩項連線資料](09-operations.md#11-環境變數機密與連線字串)，不要傳給前端。Demo 送出追蹤與日誌，正式僅送追蹤。以下監控拓樸為部署目標，Alloy、儀表板、外部檢查與告警待另案設定及實測。
+
 ## 2. Demo 環境（免費）
 
 用途：展示與試用。不保證資料保存，不承諾可用性。
@@ -46,16 +48,22 @@
 | 每個 workspace 每月 750 小時免費時數，用完後所有免費服務停到下個月 | 一直保持喚醒，31 天的月份用掉 744 小時，只剩 6 小時緩衝 | Demo 採一直喚醒（無冷啟動）；workspace 只能放這一個免費服務，見 [11 §4.1](11-observability.md#41-render-免費時數demo-後端一直保持喚醒) |
 | Supabase 免費專案 7 天內活動量低會暫停 | 暫停期間後端連不到資料庫，`/readyz` 回 503；1 年內可在 Supabase 後台恢復，資料與設定保留 | Grafana Cloud Synthetic Monitoring 每 5 分鐘打一次後端 `/readyz`（會 ping PostgreSQL），保持專案活躍，見 [11 §4](11-observability.md#4-synthetic-monitoring取代-uptimerobot) |
 | Supabase 免費專案不含自動備份；每個專案 500 MB、最多 2 個活躍專案 | 資料遺失無法還原 | Demo 資料視為可拋棄；需要時重建並重跑 `migrate up`、`seed-catalog`、`seed`（示範資料） |
-| 免費 Key Value 不持久化、容量小 | 重啟後清空 | 符合 Redis 的定位（可清空，見 [design/01 §2](../design/01-system-architecture.md#2-儲存角色)），不需處理 |
+| 免費 Key Value 不持久化、容量小 | 重啟後清空 | 已保存的 PostgreSQL 快照不受影響。未彙整的在線峰值可能偏低或缺日，見 [design/01 §2](../design/01-system-architecture.md#2-儲存角色) |
 | 免費 Web Service 不能跑一次性工作、不能開 shell；pre-deploy 指令官方免費方案頁面未提及 | 無法在 Render 上跑 `migrate up`、`seed-catalog` | 由 GitHub Actions 以外部連線字串執行，再觸發 Render 部署（§2.5） |
 
 ### 2.3 示範資料
 
-Demo 以 `oneshort seed` 建立示範資料（2026-12-02 Tian 確認；允許條件見 [09 §1](09-operations.md#1-設定internalplatformconfig)）。規則：
+Demo 以 `oneshort seed` 建立示範資料（2026-12-02 Tian 確認；2026-12-07 Tian 調整為包含管理員、一般會員與訪客三種身分；允許條件見 [09 §1](09-operations.md#1-設定internalplatformconfig)）。規則：
 
-- 冪等：重複執行不會產生重複資料。
-- **不建立管理員帳號**，也不把任何帳號設為管理員；repo 是公開的，示範帳號的 PIN 等同公開。
-- 只建立示範用的帳號、角色、隊伍與公會，不含任何真實使用者資料。
+- 帳號、角色、公會、初始成員、隊伍與公告在同一交易寫入，重複執行不會產生重複資料。訪客僅在首次建立時寫入 24 小時有效的 session，避免立刻被清理排程標記過期。
+- 建立三種身分示範帳號：管理員（`ADMIN01`、PIN `1234`）、一般會員（雙角色 `DEMO01`／`DEMO01B`、PIN `1234`）與訪客；Demo 環境資料視為可拋棄，開放示範管理員方便試用管理功能。
+- 「示範公會」採開放加入（`OPEN`），由 `ADMIN01` 所屬帳號擔任會長，`DEMO01` 所屬帳號擔任一般成員（C115）。`seed` 不加入訪客，也不代填成員的配對偏好。兩個指定角色都須啟用，且角色 ID、代碼與所屬帳號須符合示範資料。任一身分不符就略過建會，使用示範代碼的其他玩家也不會被加入。
+- 以固定 ID `01900000-0000-7000-8000-000000000301` 辨識示範公會，同名的玩家公會不受影響。既有環境首次補建後，重跑保留公會設定、職務及成員異動，不加回已離會的成員，也不重建已解散的公會。輸出 `guilds` 是這次新建的公會數（0 或 1）。
+- `ADMIN01` 建立公開快速房，`DEMO01` 建立需審核的公開預約團，開打時間為建立時的隔天同一時間（遊戲時區）。兩隊各六席，允許未綁定 Discord 的角色加入。
+- `party.demo_parties` 記錄兩種示範隊伍的 ID。再次執行只補缺少或已關團的類型。隱藏、改名或更動設定的隊伍都保留，原隊照常走閒置與關團流程。輸出 `parties` 是這次新建的隊數。
+- 示範角色已停用、改代碼或移轉時跳過該隊。管理員帳號若已有即時隊伍或待審中的即時申請，先略過快速房，避免取代玩家的操作。只使用固定示範身分，不依名稱認領其他隊伍。
+- `ADMIN01` 的帳號、管理權、角色 ID、代碼與歸屬符合且角色啟用時，首次建立一則有效且未置頂的歡迎公告（固定 ID `01900000-0000-7000-8000-000000000401`），不建立跑馬燈。`moderation.demo_announcement_seed` 保留首次建立紀錄，重跑不影響編輯、停用或刪除結果。輸出 `announcements` 是本次新增公告數（0 或 1）。
+- 回滾示範隊伍的 migration 前，先保存 `party.demo_parties` 對照。回滾會移除對照表並保留隊伍。重新套用後先還原仍存在的隊伍對照，再執行 `seed`，以免重複建隊。
 
 ### 2.4 網域
 
@@ -69,7 +77,7 @@ Demo 也使用自訂網域，規則見 [§5](#5-網域與-cookie)。
 
 **流程**（`.github/workflows/deploy-demo.yml`，push 到 `demo` 時觸發，也可以手動重跑）：
 
-1. GitHub Actions 以 `APP_ENV=demo` 執行 `go run ./cmd/oneshort migrate up`，接著執行 `seed-catalog` 寫入參照資料，都連線到 Supabase 的 session pooler。migration 一定要在新版程式上線前跑：`/readyz` 會比對資料庫版本與程式預期版本，不一致就回 503。這兩個指令不連 Redis，但設定驗證要求 `REDIS_URL`，workflow 給一個不會用到的佔位值。
+1. GitHub Actions 先編譯一次 `oneshort`，再以 `APP_ENV=demo` 執行 `migrate up`、`seed-catalog` 與 `seed`，都連線到 Supabase 的 session pooler。migration 一定要在新版程式上線前跑：`/readyz` 會比對資料庫版本與程式預期版本，不一致就回 503。`migrate` 與 `seed-catalog` 只載入資料庫設定（`APP_ENV`、`DB_URL`）；`seed` 另需 `PIN_PEPPER`。
 2. 呼叫 Render deploy hook，加上 `ref=<commit SHA>` 指定部署這次的 commit。Render 的 Auto-Deploy 要關掉，只由這個 workflow 觸發，才能保證 migration 先跑。
 3. 每 15 秒打一次 `<DEMO_BACKEND_URL>/readyz`，15 分鐘內回 200 就算成功。
 
@@ -83,6 +91,7 @@ Demo 也使用自訂網域，規則見 [§5](#5-網域與-cookie)。
 | 名稱 | 種類 | 內容 |
 |---|---|---|
 | `DB_URL` | Secret | Supabase Demo 專案的 **Session pooler** 連線字串（port 5432），結尾加 `?sslmode=require` |
+| `PIN_PEPPER` | Secret | 與 Render 上的值相同；`oneshort seed` 雜湊示範帳號 PIN 使用 |
 | `METRICS_BEARER_TOKEN` | Secret | 與 Render 上的值相同；`APP_ENV=demo` 的設定驗證要求它存在 |
 | `RENDER_DEPLOY_HOOK_URL` | Secret | Render 服務 Settings → Deploy Hook 的網址（網址內含金鑰） |
 | `DEMO_BACKEND_URL` | Variable | Demo 後端網址，例如 `https://oneshort-demo-api.tian1224.com`，不加結尾斜線；沒設時略過第 3 步 |
@@ -96,7 +105,7 @@ Demo 也使用自訂網域，規則見 [§5](#5-網域與-cookie)。
 | Language／Runtime | Docker；Dockerfile Path `deploy/Dockerfile`，Docker Build Context `.` |
 | Auto-Deploy | Off |
 | Health Check Path | `/livez`（Supabase 暫停時 `/readyz` 會回 503，用 `/readyz` 會讓 Render 判定服務不健康；資料庫狀態由 Synthetic Monitoring 打 `/readyz` 監看） |
-| 環境變數 | `APP_ENV=demo`、`DB_URL`（同上）、`REDIS_URL`（同一個 region 的 Render Key Value 內部連線字串，1.1 起必填）、`METRICS_BEARER_TOKEN`、`PORT=8080`（程式固定聽 8080） |
+| 環境變數 | `APP_ENV=demo`、`DB_URL`（同上）、`REDIS_URL`（同一個 region 的 Render Key Value 內部連線字串，1.1 起必填）、`PIN_PEPPER`（Secret，缺少時服務啟動失敗；更換後既有 PIN 全部無法驗證）、`PARTY_PASSWORD_KEYS`（Secret，3.2 起必填，缺少或格式不正確時服務啟動失敗；格式 `<keyId>:<base64 的 32 位元組>`，用 `openssl rand -base64 32` 產生；輪替時把新金鑰放在最前面，舊金鑰留在後面，仍可解密用它加密的隊伍密碼）、`DISCORD_CLIENT_ID`、`DISCORD_CLIENT_SECRET`（1.7 起必填）、`METRICS_BEARER_TOKEN`、`PORT=8080`（程式固定聽 8080） |
 | Custom Domain | `oneshort-demo-api.tian1224.com` |
 
 ## 3. 正式環境
@@ -114,10 +123,10 @@ Demo 也使用自訂網域，規則見 [§5](#5-網域與-cookie)。
                               └──► Supabase PostgreSQL（外部服務）
 ```
 
-- EC2 上以 [09 §6](09-operations.md#6-部署) 的 `deploy/compose.yaml` 部署；compose 內包含 `oneshort`、Redis 與 Grafana Alloy（監控，見 [11](11-observability.md)），**不包含 PostgreSQL**，`DB_URL` 指向 Supabase。
+- EC2 上以 [09 §6](09-operations.md#6-部署) 的 `deploy/compose.yaml` 部署；目標配置包含 `oneshort`、Redis 與 Grafana Alloy（監控另案接入，見 [11](11-observability.md)），**不包含 PostgreSQL**，`DB_URL` 指向 Supabase。
 - 現階段跑 `oneshort all` ×1；需要擴充時依 [design/01 §1](../design/01-system-architecture.md#1-執行拓樸) 拆成 `api` ×N + `worker` ×2。
 - 單機單一容器時，[09 §6](09-operations.md#6-部署) 的「滾動更新」實際上是重啟：更新期間 API 中斷數秒、所有 WebSocket 斷線後重連。現階段接受這個中斷，發版選在離峰時段；需要不中斷時再改成兩個容器輪替或拆成多實例。
-- Redis 與後端同機，EC2 重啟時 Redis 一起清空，不影響資料正確性。
+- Redis 與後端同機，EC2 重啟時 Redis 也會清空。PostgreSQL 的業務資料和已保存的快照不受影響。尚未彙整的在線峰值可能偏低或缺日，見 [design/01 §2](../design/01-system-architecture.md#2-儲存角色)。
 
 ### 3.2 Supabase 連線方式
 
@@ -160,7 +169,7 @@ Demo 也使用自訂網域，規則見 [§5](#5-網域與-cookie)。
 | 連線池 | 環境設定 `DB.MaxConns` |
 | worker 的 advisory lock 選主 | 1（`worker`、`all`） |
 | outbox 派送者的 `LISTEN` | 1（只在 leader） |
-| 手動或 CI 執行 `migrate`、`seed-catalog`、`import-legacy` | 執行期間約 1–2 |
+| 手動或 CI 執行 `migrate`、`seed-catalog` | 執行期間約 1–2 |
 
 規則：所有程序的總和 ≤ pool size × 0.8。
 
@@ -199,7 +208,7 @@ Demo 也使用自訂網域，規則見 [§5](#5-網域與-cookie)。
 - Session cookie **不設 `Domain` 屬性**（host-only），只送回發出它的後端主機，Demo 與正式的 cookie 不會互相混用。
 - Demo 與正式同屬一個 site，`SameSite` 擋不住兩者之間的請求；CSRF 防線是 Origin 白名單（[07 §5](07-security.md#5-csrf-與-cors)），每個環境只列自己的前端網域。
 - Vercel 的 preview 網域不列入白名單；需要預覽時接 Demo 後端並在 preview 環境變數改用 Demo 網域，或接受 preview 無法登入。
-- 兩個環境共用同一個 Discord app（`Discord.ClientID` 相同，`Discord.RedirectURL` 寫在各環境設定）；開發者後台的 redirect URI 要分別登記兩個環境的後端網域（`https://oneshort-demo-api.tian1224.com/api/v3/auth/discord/callback`、`https://oneshort-api.tian1224.com/api/v3/auth/discord/callback`）。
+- 兩個環境的 Discord app `DISCORD_CLIENT_ID`／`DISCORD_CLIENT_SECRET` 由環境變數注入，`Discord.RedirectURL` 寫在各環境設定；Discord 開發者後台的 redirect URI 要分別登記兩個環境的**前端**回呼網址（`https://oneshort-demo.tian1224.com/auth/discord/callback`、`https://oneshort.tian1224.com/auth/discord/callback`）。
 - 前端以 `https://<後端網域>/api/v3` 與 `wss://<後端網域>/ws` 連線，`fetch` 帶 `credentials: 'include'`。
 - 本機開發：前後端都用 `localhost`（不同 port 仍是同站），`SameSite=Lax`。
 
@@ -211,3 +220,5 @@ Demo 也使用自訂網域，規則見 [§5](#5-網域與-cookie)。
 |---|---|---|
 | Demo（Render） | `HTTP.TrustedProxyHops = 1` | Render 的負載平衡器把真實 IP 加在 `X-Forwarded-For` 最右邊；部署後以實測確認 |
 | 正式（EC2） | `HTTP.TrustedProxyHops = 1` | 同機反向代理（或 AWS 負載平衡器）加一層；若前面再加 CDN，層數要跟著改 |
+
+Redis 容器明確以 redis 使用者啟動並移除全部 capabilities，避免啟動時切換身分需要額外權限。

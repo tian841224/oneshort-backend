@@ -31,7 +31,7 @@
   - **交易 callback**：簽名改成 `func(ctx, tx)`，用以偵測巢狀交易（framework/03、04）。
   - **跨模組查詢**：查不到的情況一律用 `Find*` 回傳 `(值, found, err)`，不用錯誤表示（framework/03）。
   - **httpapi 與 domain 分離**：httpapi 不 import domain；app 的 Input 用基本型別，由 app 解析成 domain 值（framework/03、10）。
-  - **地圖主鍵**：catalog 地圖改用目錄自行指派的穩定 `id`，遊戲內的 `game_map_id` 不唯一。原因是舊資料有 7 個遊戲地圖 ID 重複（design/06）。
+  - **地圖主鍵**：catalog 地圖改用目錄自行指派的穩定 `id`，因遊戲內的 `game_map_id` 不保證唯一（design/06）。
   - **地區名稱錯字**：資料中「路德ers湖」的錯字先保留，列為 Q22。
 - **文件審查（同一個工作階段）**：
   - 商業規則缺口整理成 design/00 §5 的 Q6–Q22，每題附預設做法與擋住的階段。
@@ -39,7 +39,7 @@
   - 跨模組方法改成統一動詞（`GetMemberCapabilities`、`ListForAdmin`、`Find*`／`Has*` 等）。
   - 補上設計細節：Discord state 綁定 login／link 用途、快速登入升級用請求內的角色資料、封禁檢查範圍、軟刪除角色在隊伍中的規則、一般隊伍只能走申請、moderation 的合併鉤子、WebSocket 自動訂閱、匯入保留 UUID。
   - 新增的預設值（待使用者確認）：匿名 WebSocket 同 IP 20 條（C31、`ws_anonymous`）；Q7 加上「代碼登入時目前角色同時設為主角色」。
-  - 舊 repo 的 `data_flow.md`、`features.md` 補進 `legacy-specs/`。
+  - 整理資料流與功能規格，作為後續設計文件的業務規則依據。
 - **下一步**：使用者確認 Q6–Q8 後，開始 Phase 1 項目 1.1。
 
 ## 2026-12-02 — 確認待確認事項 Q6–Q22（文件）
@@ -70,22 +70,22 @@
   - 單元測試的時鐘用 `testkit.NewClock()`；`db.FakeTxRunner`、`outbox.Fake` 在第一個需要的用例時建立。
 - **下一步**：roadmap 0.8 或 Phase 1 項目 1.1。
 
-## 2026-12-02 — 改為只保留文件；併入 legacy-specs 業務邏輯整理
+## 2026-12-02 — 改為只保留文件；整理業務規則
 
 - **分支／PR**：`claude/project-thread-aq4ohn` → `develop`（tian841224/oneshort-backend#4，取代 #1 與 #5）
 - **完成**：
-  - 依 Tian 的決定捨棄 Phase 0 程式碼：Go 程式、產生碼、CI workflow、Dockerfile、compose、scripts、`api/*.yaml`、`db/`（migration、查詢、catalog 參照資料）全部移除，本 repo 只剩文件。舊程式碼留在已關閉的 PR #1 分支 `claude/sleepy-fermi-lsjuua`，只供參考。
-  - 併入 PR #5：`legacy-specs` 只保留業務邏輯；舊的 `data_flow.md`、`features.md` 一併移除，攻略規則抽成 `legacy-specs/specs/guide.md`。
+  - 依 Tian 的決定捨棄 Phase 0 程式碼：Go 程式、產生碼、CI workflow、Dockerfile、compose、scripts、`api/*.yaml`、`db/`（migration、查詢、catalog 參照資料）全部移除，本 repo 只剩文件。
+  - 併入 PR #5：保留業務規則，移除資料流與功能說明文件，攻略規則整理至設計文件。
   - roadmap 的 Phase 0 項目 0.1–0.7 改回未完成；framework/02、08、12、14 與 AGENTS 標明 Phase 0 的檔案尚未實作。
 - **未完成／已知限制**：上方 2026-12-01、2026-12-02 兩筆紀錄中「已完成」的程式碼已不存在；文件中的決定（測試資料庫、命名、交易簽名、`app/ports` 等）仍然有效。
 - **做了哪些小型決定（已寫進文件）**：catalog 參照資料（含 Q22 錯字修正）在 Phase 0 項目 0.4 從 PR #1 分支取回（roadmap）。
 - **下一步**：Phase 0 項目 0.1。
 
-## 2026-12-02 — legacy-specs 的業務邏輯搬進 design 文件
+## 2026-12-02 — 業務規則搬進 design 文件
 
 - **分支／PR**：`claude/project-thread-aq4ohn` → `develop`（tian841224/oneshort-backend#4）
-- **完成**：`docs/legacy-specs/` 的業務規則依模組搬到各 design 文件末尾的「附錄：…業務規則」，之後刪除整個目錄：帳號與登入、遊戲角色 → design/02；隊伍 → 03；公會 → 04；通知、聊天與即時更新 → 05；攻略、管理、在線統計 → 06；跨模組欄位範圍 → 01。13 條「⚠ 待確認」原樣保留。AGENTS、README、skill、roadmap、design/08、framework/02、03、07、08、12、13 的引用都改指向附錄。
-- **未完成／已知限制**：上方紀錄提到的 `legacy-specs/` 路徑已不存在。部分「⚠ 待確認」可能已被 Q6–Q22 的結論回答，尚未逐條核對。
+- **完成**：帳號與登入、遊戲角色、隊伍、公會、通知、聊天、即時更新、攻略、管理、在線統計與跨模組欄位範圍的業務規則，依模組整理至 design 文件附錄。13 條「⚠ 待確認」原樣保留。AGENTS、README、skill、roadmap、design/08、framework/02、03、07、08、12、13 的引用都改指向附錄。
+- **未完成／已知限制**：部分「⚠ 待確認」可能已被 Q6–Q22 的結論回答，尚未逐條核對。
 - **做了哪些小型決定（已寫進文件）**：附錄內的「§N」指該附錄的節次；附錄與 design/08 衝突時以 design/08 為準。
 - **下一步**：Phase 0 項目 0.1。
 
@@ -101,7 +101,7 @@
 
 - **分支／PR**：`claude/project-thread-aq4ohn` → `develop`（tian841224/oneshort-backend#4）
 - **完成**：
-  - Q23：預約隊伍可改成「現在」開始（沿用舊行為），即時改預約仍不行。design/03 §1.1、§3 與 `UpdateParty` 步驟已改寫。
+  - Q23：預約隊伍可改成「現在」開始，即時改預約仍不行。design/03 §1.1、§3 與 `UpdateParty` 步驟已改寫。
   - Q25：公會加入申請的審核結果留存為申請人的個人通知，受 `application_status` 控制；新增刻意變更 C45，design/05 對照表已更新。
   - design/00 決策摘要新增 D19，§5 刪除 Q23、Q25；roadmap Phase 3、5 的「需先確認」已更新。
 - **做了哪些小型決定（已寫進文件）**：預約改即時時，任一現任成員已在其他即時隊伍就整次拒絕（409 `PARTY_ACTIVITY_CONFLICT`）；成功時比照被接受進即時隊伍，取消成員在其他即時隊伍的待審申請（design/03 §3）。
@@ -125,7 +125,7 @@
   - 低嚴重度：附錄標註刻意變更、移除不存在的上傳／轉移隊長敘述、AGENTS 章節編號、roadmap 改指向 commit `3cf52d3`、清除工作、leader 告警、Supabase Data API、切換檢查清單、Demo 可跑 `seed`（不建管理員）。
 - **未處理**（未經使用者決定）：M10 訪客帳號放大限流額度、L12 改 PIN 是否要舊 PIN、L14 手動隱藏的隊伍不會自動關閉。
 - **待補**：自訂網域的實際名稱（文件以 `<domain>` 表示）。
-- **repo 改名**：本 repo 由 `oneshort-server` 改名為 `oneshort-backend`，舊後端改名為 `oneshort-backend-old`；文件中的 repo 名稱、module path 與舊後端引用已更新（`go.mod` 在 Phase 0 建立時用新 module path）。
+- **repo 設定**：module path 使用 `github.com/tian841224/oneshort-backend`（`go.mod` 在 Phase 0 建立時設定）。
 - **下一步**：Phase 0 項目 0.1。
 
 ## 2026-12-02 — 新增工作流程 skill
@@ -153,7 +153,7 @@
 
 - **分支／PR**：`claude/project-thread-lvyagc` → `develop`（Tian 指定 0.1、0.2、0.3、0.5、0.6、0.8 放在同一個 PR）
 - **完成**：
-  - 0.1 骨架與工具鏈：以舊 Phase 0 程式碼（commit `07b7012`）為基礎，module path 改為 `github.com/tian841224/oneshort-backend`，移除 catalog（留給 0.4）；`openapi.yaml` 目前沒有 operation，只有 `Problem` 與平台錯誤碼。
+  - 0.1 骨架與工具鏈：設定 module path 為 `github.com/tian841224/oneshort-backend`，catalog 留給 0.4；`openapi.yaml` 目前沒有 operation，只有 `Problem` 與平台錯誤碼。
   - 0.2 platform：`config` 照 framework/09 §1 重寫（`APP_ENV` 只有 local／demo／production、環境設定表 `environments.go`、機密遮蔽）；`db.Hooks`（Begin、BeforeCommit、OnRetry）；安全標頭依 07 §5.1（HSTS 只在非 local）；`httpx.ClientIP`／`ClientKey`（`HTTP.TrustedProxyHops`、IPv6 /64）；指標與 log 帶 `env`、`service="backend"`，新增 `db_pool_*`、`tx_retries_total`、`scheduler_is_leader`、`postgres_available`；scheduler 的 `PARTIAL`、`attempts` 與每 10 分鐘重試（最多 5 次），查詢改用 sqlc。
   - 0.3 testkit：`ONESHORT_TEST_POSTGRES_URL` 沒設時用本機預設、連不上就失敗；`RequireMatchesSpec`／`MatchSpec`；testkit 自己的單元測試。
   - 0.5 品質關卡：golangci-lint v2.15.0、archcheck 加上 `app/ports` 的相依規則、redocly、`ci.yml`。
@@ -250,3 +250,885 @@
 - **未完成／已知限制**：地圖沒有停用欄位，遊戲第一次移除地圖時再加（docs/catalog/README §6）；`seed-catalog` 和 `migrate` 一樣要求設定 `REDIS_URL`，雖然不會連線。
 - **做了哪些小型決定（已寫進文件）**：沒有其他模組依賴、沒有排程工作的模組不建 `Peers`／`Wire`／`Jobs`（framework/14）；app 單元測試的 fake 嵌入 `ports.Store` 介面、只實作用到的方法（framework/14）。
 - **下一步**：0.9 Demo 剩餘驗證；1.2 identity schema（會用到 `catalog.API.HasJobClass`）。
+
+## 2026-12-04 — 1.2 identity schema migration
+
+- **分支／PR**：`claude/project-thread-pvow74` → `develop`
+- **完成**：
+  - migration `20261204030000_identity.sql`：`identity` schema 的 `accounts`、`auth_identities`、`characters`、`sessions`、`bans`、`auth_throttles`、`merge_intents` 與公開 view `character_profiles_v`。帳號種類相關的規則（訪客沒有 PIN、不能是管理員等）、角色代碼格式與唯一、每帳號一個未刪除主角色、等級與名稱範圍、token 雜湊長度、session 到期不超過絕對上限，都寫成具名約束。
+  - `characters.job_class_id` 外鍵到 `catalog.job_classes`（`ON DELETE RESTRICT`）。
+  - `db/migrations/identity_integration_test.go`：27 個情境逐條確認約束會擋、邊界值能寫入、刪帳號的 cascade／SET NULL、view 欄位順序。
+  - sqlc 重新產生後，各模組的 `sqlcgen/models.go` 多了 identity 的型別（sqlc 依整個 schema 產生 models，屬正常）。
+- **測試結果**：`go run ./scripts/archcheck`、golangci-lint v2.15.0、`go test ./...`、`go test -race -tags integration ./...`（本機 PostgreSQL 16 + Redis）、`go build ./cmd/oneshort` 全數通過。
+- **未完成／已知限制**：「同一登入方式最多一筆有效封禁」依現在時間判斷，無法寫成約束，要在封禁的寫入用例中上鎖後檢查；`bans.reason` 的長度上限尚未規定，做封禁功能時再定。
+- **做了哪些小型決定（已寫進文件）**：
+  - Tian 確認（design/02 §2、design/01 附錄、design/06）：角色代碼只能大寫英數字 1–8 碼；角色名稱與訪客暱稱都是 1–20 字元；解除封禁保留紀錄（`lifted_at`、`lifted_by`）；職業用外鍵綁 catalog；`kernel/level` 移到 1.3。
+  - 一個帳號只能綁一個 Discord（`auth_identities_account_provider_uq`）；時間欄位不設資料庫預設值；只建外鍵與已知查詢需要的索引（design/02 §2）。
+  - 尚無 store 的 schema，約束測試放 `db/migrations/<schema>_integration_test.go`（framework/13 §6、framework/14）。
+- **下一步**：1.3 建立訪客 `POST /guest-sessions`（含 `platform/crypto`、`kernel/level`）。
+
+## 2026-12-04 — 業務模組職責規範
+- 分支／PR：develop，未開 PR。
+- 完成：新增 module-boundaries，從 AGENTS.md 與 oneshort-architecture 引用，同步 ADR-DRAFT-14 與 framework。
+- 未完成／已知限制：archcheck 仍採舊結構，同套件呼叫須人工審查。本機找不到 make，未執行完整檢查。
+- 做了哪些小型決定：framework/03 §1.1 依不變量決定封裝邊界，允許簡單模組合併檔案。§2.1 依消費端需求決定介面。module-boundaries 補上 catalog、party 的判斷與驗證範例。
+- 下一步：遷移 catalog 與 archcheck 時補允許及拒絕案例。本次未完成新的 roadmap 項目。
+
+## 2026-12-04 — 同步模組設計與審查判準
+- 分支／PR：develop，未開 PR。
+- 完成：同步系統相依、模組結構、HTTP 契約、測試與 ADR。參照索引改列實際檔案。
+- 未完成／已知限制：僅修改文件，未變更 CI 或執行階段。本機缺少 make。
+- 做了哪些小型決定：framework/03 §1.2 以變更原因與必要封裝決定拆分，framework/08 §5 列出驗證方式。
+- 下一步：遷移 catalog 與 archcheck 時核對契約及更新參照索引。
+
+## 2026-12-04 — 補充交易結果、方法用途與錯誤歸屬
+- 分支／PR：develop，未開 PR。
+- 完成：同步架構、交易、HTTP、品質規範與專案 Skill，區分現行檢查和遷移目標。
+- 未完成／已知限制：文件草案，尚未修改 Go 或 archcheck。本機缺少 make。
+- 做了哪些小型決定：framework/03、04、13 規範接收者、組裝方法、選用 InTx、提交失敗回傳零值。ADR-DRAFT-14 改採各套件集中宣告錯誤，模組內禁止重碼。
+- 下一步：遷移檢查器與 catalog，驗證交易結果及錯誤碼。
+
+## 2026-12-04 — 依 ADR-DRAFT-14 重構 catalog、config、組裝根與 archcheck
+- 分支／PR：develop，未 commit、未開 PR。
+- 完成：
+  - `internal/catalog` 改為單一套件：`catalog.go`（Module、型別、列表與跨模組查詢）、`seed.go`、`errors.go`、`http.go`、`sqlcgen/`；刪除 `api.go`、`module/`、`app/`、`app/ports/`、`domain/`、`store/`、`httpapi/` 與 `fakeStore`。每種參照資料只剩一個型別，HTTP 回應欄位仍在 `http.go` 另外定義。
+  - JSON 讀取與解析移到 `db/catalog/seed.go`（`catalogdata.Load`），`SeedCatalog` 只接收 `catalog.Seed`。
+  - `platform/config` 新增 `DBConfig`／`LoadDB`：`migrate`、`seed-catalog` 只需要 `APP_ENV`、`DB_URL`；`deploy-demo.yml` 移除 `REDIS_URL` 佔位值與 `METRICS_BEARER_TOKEN`。
+  - `scripts/archcheck` 改為扁平規則：跨模組只能 import 主套件、`domain/` 純淨、業務模組只有 `http*.go` 可用 Gin（新增檔案級檢查）、錯誤只能宣告在 `errors.go`／`domain/errors.go` 且同模組不重碼；每條規則有允許與拒絕案例。`.golangci.yml` 的 `time.Now` 規則改套用到業務模組路徑。
+  - **影響前端契約**：`GET /catalog/raid-targets?kind=<不合法值>` 由 400 `REQUEST_VALIDATION_FAILED`（`errors[].field=kind`）改為 400 `CATALOG_RAID_TARGET_KIND_INVALID`（Tian 2026-12-04 同意）。成功回應不變。
+- 測試結果：sqlc 重新產生無差異；golangci-lint v2.15.0、archcheck、`go test ./...`、`go test -tags integration ./...`（Docker PostgreSQL 16 + Redis）全數通過；以刻意違規的暫存檔確認 archcheck 擋下 Gin、錯放錯誤宣告與重碼，forbidigo 擋下業務模組的 `time.Now`。空資料庫只設 `APP_ENV`、`DB_URL` 實跑 `migrate up` → `seed-catalog` 兩次，第二次變動 0 列；`api` 仍要求 `REDIS_URL`。
+- 未完成／已知限制：本機沒有 cgo，整合測試未加 `-race`，由 CI 補跑；本機沒有 make，指令逐一執行。
+- 做了哪些小型決定（已寫進文件）：跨模組查詢與列表共用同一組型別（`Map` 含 `GameMapID`、`SortOrder`），尚無消費端，design/06 §1 已更新；JSON 解析的錯誤是一般錯誤（CLI 邊界），資料內容錯誤仍是 `CATALOG_SEED_INVALID`。
+- 下一步：1.3 建立訪客 `POST /guest-sessions`，以扁平結構建立 identity 模組。
+
+## 2026-12-04 — 1.3 建立訪客 `POST /guest-sessions`
+- 分支／PR：`feat/1.3-guest-sessions` → `develop`，尚未開 PR。
+- 完成：
+  - `internal/kernel/level`（1–200）、`internal/platform/crypto`（32 bytes token、SHA-256）、`apperr.Conflict`（409）。
+  - `internal/identity` 扁平套件：`guest.go`（八步驟寫入用例，一個交易建立訪客帳號、主角色、session）、`policy.go`（`canCreateGuest`）、`domain.go`（暱稱、職業、等級檢查）、`errors.go`、`http.go`、`sqlcgen/`、`db/queries/identity/guest.sql`。
+  - `POST /api/v3/guest-sessions`：public、限流 `guest_create`（IP）；成功回 201 `{account, character}`、session cookie（HttpOnly、Secure、SameSite=Lax、30 天）、`X-Oneshort-Session: changed`。已掛進 `APIRoutes()`（Tian 決定）。
+  - **影響前端契約**：新增 `POST /guest-sessions`（request `{name, job_class_id, level}` 三欄必填；錯誤碼 `IDENTITY_PROFILE_INVALID`、`IDENTITY_ALREADY_AUTHENTICATED`）。
+- 測試結果：golangci-lint v2.15.0、archcheck、`go test ./...`、`go test -tags integration ./...`（Docker PostgreSQL 16 + Redis）全數通過；sqlc 重新產生無差異。本機沒有 cgo，未加 `-race`。
+- 未完成／已知限制：session 中介層（1.4）還沒有，所有請求都是匿名，HTTP 層的 409 等 1.4 再補測試（用例層已測）。
+- 做了哪些小型決定（已寫進文件）：
+  - Tian 確認：大廳訪客也必須填職業與等級（刻意變更 C50）；identity 採扁平套件、不建 `domain/` 與 `events.go`；並發測試只驗證同時建立互不影響，「唯一約束擋下競爭」延到 1.5。
+  - 職業是否存在改由外鍵 `characters_job_class_id_fk` 判斷並轉成欄位錯誤，identity 不呼叫 catalog（design/01 §4、design/06 §1）。
+  - 暱稱長度以原始輸入計，trim 後保存（framework/07 §3）。HTTP 測試打 IP 限流路由時，每次用不同的 `X-Forwarded-For`（framework/08 §3）。
+- 下一步：1.4 session 中介層（`principal.Resolver`、`GET /me`、`POST /auth/logout`）。
+
+## 2026-12-04 — 1.4 session 中介層
+- 分支／PR：`feat/1.4-session-middleware` → `develop`，尚未 commit、尚未開 PR。
+- 完成：
+  - `internal/identity/session.go`：實作 `principal.Resolver`（`Resolve`、`Touch`）與 `Logout`；`session_cache.go` 每實例 LRU（10,000 筆、TTL 30 秒）；`query.go` 的 `GetMe`；SQL 在 `db/queries/identity/session.sql`、`me.sql`。
+  - `principal.Resolver.Touch` 改回傳 `principal.Extension`（有沒有延展、cookie 要保留多久）。
+  - `platform/httpx/session.go`：`Session` 中介層解析後延展，延展時以同一個 token 重設 cookie、不加 `X-Oneshort-Session`，延展失敗只記 warn log；cookie 寫入與清除（`SetSessionCookie`／`ClearSessionCookie`）從 identity 搬到這裡，屬性只定義一次。
+  - `platform/realtime/control.go`：`rt:control` 的發布與訂閱，目前只有 `session.revoked`；`RunAPI` 訂閱並清 session 快取，重新訂閱時清空整個快取。
+  - 組裝根：identity 成為 `Resolver`；`HTTPHandler` 沒有解析器時啟動失敗。
+  - **影響前端契約**：新增 `GET /me`（`account{id,kind,is_admin}`、`character{id,code,name,job_class_id,level}|null`、`login_methods{pin,discord}`、`session{expires_at,absolute_expires_at}`）、`POST /auth/logout`（一律 204、清 cookie、`X-Oneshort-Session: changed`）。帶有效 session 呼叫 `POST /guest-sessions` 現在會收到 409 `IDENTITY_ALREADY_AUTHENTICATED`；session 延展時回應多一個 `Set-Cookie`。
+- 測試結果：golangci-lint v2.15.0、archcheck、`go test ./...`、`go test -tags integration ./...`（Docker PostgreSQL 16 + Redis）全數通過；sqlc 重新產生無差異。本機沒有 cgo，未加 `-race`。
+- 未完成／已知限制：訪客登出只寫 `guest_expired_at`，隊伍等模組的過期鉤子在 3.9；`account.sessions_invalidated`、`system.resync` 等有發布端時再加；多實例只在同一程序內用兩個模組模擬；帶 cookie 的請求在路由限流前就會查一次資料庫（design/02 §3）；CORS 對沒有 `Origin` 的寫入請求放行，與 framework/05 §6 不一致（既有行為，未在本次處理）。
+- 複審：第一輪找到登出與並行請求的快取競態（已撤銷的 session 可能在清除後被寫回快取），改用快取版本（只在撤銷時遞增，`Touch` 沒延展到只移除該項目，避免連鎖作廢）修正並補測試；同輪修正登出時重複的 `Set-Cookie`、廣播改用不會被取消的 context、帳號已刪除時登出回 204，並在 framework/05 註明時間可能帶小數秒。
+- 做了哪些小型決定（已寫進文件）：`/me` 的欄位結構（design/07）；只快取有效 session；登出以 cookie token 查找，已過期的 session 也撤銷，重複登出不再廣播（design/02 §3）；新增參照範例（framework/14）。
+- 下一步：1.5 快速登入（註冊、登入、原地升級、PIN 節流、封禁檢查）。
+
+## 2026-12-04 — CORS 拒絕沒有 Origin 的寫入請求
+- 分支／PR：`feat/1.4-session-middleware`（併入 1.4 的 PR，獨立 commit），尚未開 PR。
+- 完成：`httpx.CORS` 對沒有 `Origin` 的 POST／PUT／PATCH／DELETE 改回 403 `ACCESS_ORIGIN_REJECTED`，與 framework/05 §6、framework/07 §5 一致；新增 `TestUnsafeMethodsRequireOrigin`，讀 `APIRoutes()` 自動涵蓋所有寫入路由。
+  - **影響前端契約**：沒有 `Origin` 的寫入請求由放行改為 403；瀏覽器前端的請求都帶 `Origin`，不受影響。
+- 測試結果：golangci-lint、archcheck、`go test ./...`、`go test -tags integration ./...` 全數通過。
+- 未完成／已知限制：伺服器對伺服器的路由（Telegram webhook）上線時，要以路由宣告例外（framework/07 §5）。
+- 做了哪些小型決定（已寫進文件）：不預先建立 webhook 例外機制；Origin 檢查在 session 解析之前，被拒絕的請求不查資料庫。
+- 下一步：輕量處理「帶 cookie 的請求在限流前查資料庫」（token 格式檢查、session 解析移到路由比對之後）。
+
+## 2026-12-04 — 減少 session 解析在限流前的資料庫查詢
+- 分支／PR：`feat/1.4-session-middleware`（併入 1.4 的 PR，獨立 commit），尚未開 PR。
+- 完成：
+  - `platform/crypto.ValidToken`：只接受 `NewToken` 的格式（43 字元 base64url、解碼後 32 bytes）；identity 的 `Resolve`、`Logout` 遇到格式不合的 token 不查資料庫。
+  - session 解析從全域中介層改由 `httpx.Mount` 放進每個路由的處理鏈（session → 權限等級 → 限流 → handler），`MountOptions.Resolver` 必填；404、405 不再解析 session。`httpx.Session` 改為不匯出。
+  - 沒有 API 欄位變更，不影響前端契約。
+- 測試結果：golangci-lint、archcheck、`go test ./...`、`go test -tags integration ./...` 全數通過。
+- 未完成／已知限制：格式正確的隨機 token 打已存在的路由仍會在限流前查一次唯一索引（design/02 §3）。
+- 做了哪些小型決定（已寫進文件）：處理順序寫進 framework/07 §6 與 design/01 §7。
+- 下一步：開 1.4 的 PR（含 catalog 列舉、CORS、本項三個額外 commit），之後進行 1.5 快速登入。
+
+## 2026-12-06 — 1.5 快速登入
+
+- **分支／PR**：`feat/1.5-quick-login` → `develop`，尚未開 PR。
+- **完成**：
+  - 平台元件：`platform/apperr` 新增 `RateLimited`、`RetryAfter`／`WithRetryAfter`；`platform/httpx` 由 `ErrorWriter` 統一輸出 `Retry-After`，並修正 `SetSessionCookie` 覆寫同一回應先前延展的 `oneshort_session` cookie 避免重複 `Set-Cookie`；`platform/crypto` 新增 `HashPIN`／`VerifyPIN`（`HMAC-SHA256(pepper, pin)` 轉 base64url 後接 `bcrypt`）；`platform/config` 新增必填 `PIN_PEPPER`（僅限完整服務 `Config`）與遮蔽輸出；`platform/observability` 新增 `identity_pin_failures_total` 與 `identity_pin_throttled_total{layer}`。
+  - `internal/identity` 與 `db/queries/identity/quick_login.sql`：實作 `NormalizeCode`、`validatePIN`、`GetQuickLoginStatus`（`GET /api/v3/auth/quick-login/status`）與單一交易寫入用例 `QuickLogin`（`POST /api/v3/auth/quick-login`），涵蓋註冊、訪客原地升級（覆蓋資料、補代碼、撤銷舊訪客 session 防 session fixation）、登入／切換帳號、訪客合併（先刪除訪客帳號與撤銷訪客 session）、封禁檢查（命中時撤銷該帳號全部 session 並留存安全 warn log），以及 `auth_throttles` 三層 PIN 錯誤節流（`src_acct`、`src`、`global` 警戒）。
+  - 補齊平台與 `identity` 單元測試（PIN 雜湊、正規化、policy、三層節流純函式）、整合測試（`internal/identity/quick_login_integration_test.go`）與 HTTP 端到端測試（`internal/app/identity_integration_test.go`）；同步更新 `design/02`、`design/08`、`framework/07`、`09`、`14`、`.env.example` 與 `roadmap`。
+  - **影響前端契約**：新增 `GET /api/v3/auth/quick-login/status?code=`（200 `{code, status}`，其中 `status` 為 `AVAILABLE`｜`REQUIRES_PIN`｜`DISCORD_ONLY`）與 `POST /api/v3/auth/quick-login`（request `{code, pin, name?, job_class_id?, level?}`；200 `{account{id,kind,is_admin}, character{id,code,name,job_class_id,level}, guest_merge: null | {claimed,skipped,warnings}}`、設定 90 天會員 session cookie 與 `X-Oneshort-Session: changed`；錯誤碼 `IDENTITY_CODE_INVALID`、`IDENTITY_PIN_INVALID`、`IDENTITY_PROFILE_INVALID`、`IDENTITY_CODE_TAKEN`、`IDENTITY_DISCORD_ONLY`、`IDENTITY_INVALID_CREDENTIALS`、`IDENTITY_TOO_MANY_ATTEMPTS`、`IDENTITY_ACCOUNT_BANNED`、`IDENTITY_CHARACTER_UNAVAILABLE`）。
+- **測試結果**：`go test -count=1 ./...` 單元測試全數通過、`go test -run=^$ -tags integration ./...` 與 `go vet -tags integration ./...` 編譯／檢查通過、`go run ./scripts/archcheck` 通過、`go build ./cmd/oneshort` 通過；`golangci-lint`（v2.15.0，以 `GOTOOLCHAIN=go1.27.4` 執行）除 Windows CRLF 既有檔 `1:1` 格式差異外 0 項程式碼 lint 問題，新增檔案通過 `gofumpt -d`。本機未啟動 Docker／PostgreSQL／Redis（且 `CGO_ENABLED=0`），實際資料庫與 Redis 整合測試（含 `-race`）與 `make check` 須於有資料庫／Docker 的本機環境或 CI 補跑。
+- **未完成／已知限制**：
+  - `QuickLogin` 訪客合併目前僅處理 `identity` 本身資料（刪除訪客帳號與撤銷 session，`guest_merge` 回傳空陣列）；`party`、`messaging`、`moderation` 的合併鉤子於對應階段補上。
+  - Windows 本機無 `make`、Docker Desktop 未啟動，整合測試尚未實跑。
+- **做了哪些小型決定（已寫進文件）**：
+  - 2026-12-06 Tian 確認：PIN 雜湊採 `HMAC-SHA256(PIN_PEPPER, pin)` + `bcrypt`；`/auth/quick-login/status` 的 `status` 採全大寫（`AVAILABLE`／`REQUIRES_PIN`／`DISCORD_ONLY`），且不揭露角色是否已軟刪除，實際登入驗證 PIN 通過後才回 `IDENTITY_CHARACTER_UNAVAILABLE`（design/02 §4.2、design/08 §2）。
+- **下一步**：開 1.5 的 PR（CI 驗證整合測試與 `-race`），之後進行 1.6 角色（`/me/characters`、`PATCH /me/session`、`PUT /me/pin`）。
+
+## 2026-12-06 — 將 PIN 錯誤節流改為 Redis（ADR-DRAFT-15）
+
+- **分支／PR**：`feat/1.5-quick-login` → `develop`（加在 1.5 的獨立 commit），尚未開 PR。
+- **完成**：
+  - 依 Tian 決定，將快速登入三層 PIN 錯誤節流由 PostgreSQL `identity.auth_throttles` 改為 Redis Lua + TTL（Redis 不可用時退回單機記憶體），並將設計取捨記錄為 [ADR-DRAFT-15](../adr/ADR-DRAFT-15-redis-pin-throttling.md)。
+  - 新增 migration `20261206030000_drop_identity_auth_throttles.sql` 移除 `identity.auth_throttles`（附完整 Up／Down），更新 `db/migrations/identity_integration_test.go` 與 `db/queries/identity/quick_login.sql` 並重跑 `sqlc generate`。
+  - 重寫 `internal/identity/throttle.go`（`pinThrottle`：Redis `MGET`／`pinFailureScript` Lua／`DEL`，失敗退回單機記憶體並定期清理）；更新 `identity.go`、`wiring.go` 與 `quick_login.go`（節流檢查與 PIN 驗證移到交易外，錯誤嘗試不開資料庫寫入交易；交易內僅在並發變更 PIN 時重驗）。
+  - 補齊 `throttle_test.go` 單機記憶體測試與 `throttle_integration_test.go`（Redis TTL、成功只清除 `src_acct`、清空僅重置計數、Redis 斷線退回記憶體、多實例並發）；同步更新 `design/02`、`framework/06`、`07`、`12`、`14`、`adr/README.md` 與 `ratelimit.go` 註解。
+- **測試結果**：`go test -count=1 ./...` 單元測試全數通過、`go test -run=^$ -tags integration ./...` 與 `go vet -tags integration ./...` 通過、`go run ./scripts/archcheck` 通過、`go build ./cmd/oneshort` 通過；`golangci-lint`（v2.15.0，以 `GOTOOLCHAIN=go1.27.4` 執行）除 Windows CRLF 既有檔 `1:1` 格式差異外 0 項程式碼 lint 問題，異動與新增檔案通過 `gofumpt -d`。本機未啟動 Docker／PostgreSQL／Redis（且 `CGO_ENABLED=0`），實際資料庫與 Redis 整合測試（含 `-race`）須於有服務環境或 CI 補跑。
+- **未完成／已知限制**：本機未啟動 Docker／PostgreSQL／Redis（且 `CGO_ENABLED=0`），整合測試與 `-race` 須於有資料庫／Redis 的本機環境或 CI 補跑。
+- **做了哪些小型決定（已寫進文件）**：Redis key 前綴採 `pin_throttle:`（`src:`、`src_acct:`、`global`），以注入的 `clock.Now().UnixMilli()` 計算 TTL 與鎖定到期，不使用 Redis `TIME`（ADR-DRAFT-15、design/02 §4.2）。
+- **下一步**：開 1.5 的 PR，之後進行 1.6 角色。
+
+## 2026-12-06 — 1.5 快速登入：code review 與資安審查修正
+
+- **分支／PR**：`feat/1.5-quick-login` → `develop`，與 1.5 同一個 PR。
+- **完成**：
+  - 修正封禁帳號登入回 200 空結果（變數遮蔽）。
+  - PIN 節流改為驗證前預扣、通過後退回；記憶體鎖定優先於 Redis；註冊撞號回 `IDENTITY_CODE_TAKEN`；PIN 雜湊與角色資料檢查移到交易外。
+  - `Deps.PINThrottlePrefix` 讓整合測試隔離節流 key；移除未使用的 `GuestMergeReason` 常數、`newProfile`、`throttleIPKey`（改用 `httpx.ClientKey`）。
+  - 同步 `design/01`、`design/02` §4.2、ADR-DRAFT-15、`framework/10`（補 `PIN_PEPPER`）。
+- **測試結果**：本機首次以 Docker 的 PostgreSQL、Redis 實跑整合測試。完整 `go test -tags integration ./...` 最後三輪只有 `TestSecurityHeadersOnEveryResponse` 失敗（本機 AdGuard 改寫 CSP 標頭，修正前就失敗，這次不處理）。其後只改測試檔尾空行與文件，依 Tian 指示不再跑 Redis 測試，重跑單元測試與不需 Redis 的整合測試通過。`archcheck`、golangci-lint v2.15.0（LF 副本）、`go vet` 通過；`sqlc generate` 只有行尾差異。
+- **未完成／已知限制**：
+  - 複審後追加：退回預扣時比對計數視窗、改用 defer 退回、記憶體鎖測試改為在 Redis 恢復後斷言。這批改動已對真的 Redis 重跑：`PINThrottle` 全部通過，完整整合測試連續三輪只有 `TestSecurityHeadersOnEveryResponse` 失敗。Lua 腳本「換視窗不退回」的分支只有記憶體版有測試，Redis 版沒有測試覆蓋。
+  - `-race` 未跑（本機 `CGO_ENABLED=0`）。
+  - `platform/ratelimit`、`platform/realtime` 在本機並行跑完整測試時曾數輪連 Redis 逾時（依序跑與最後三輪通過），原因未確認。
+  - 合併到 `demo` 前要先在 Render 設定 `PIN_PEPPER`。
+- **做了哪些小型決定（已寫進文件）**：預扣與退回規則（design/02 §4.2、ADR-DRAFT-15）。
+- **下一步**：確認 CI（含 `-race`）後開 1.5 的 PR。
+
+## 2026-12-06 — 1.6 角色
+
+- **分支／PR**：`feat/1.6-characters` → `develop`，尚未開 PR。
+- **完成**：
+  - `platform/realtime`：`rt:control` 新增 `account.sessions_invalidated`（`ControlAccountSessionsInvalidated`、`PublishAccountSessionsInvalidated`、`ControlHandlers.AccountSessionsInvalidated`、`omitzero` 省略零值 UUID），組裝根 `RunAPI` 接上 `Identity.ForgetAccountSessions`。
+  - `internal/identity` 與 `db/queries/identity/character.sql`：新增 `sessionCache.forgetAccount`（依 `byAccount` 移除該帳號全部快取項目並遞增版本號）、`ListMyCharacters`、`CreateCharacter`、`UpdateCharacter`（無實際變更時略過寫入）、`DeleteCharacter`、`SwitchSessionCharacter`、`UpdatePIN`，並新增錯誤碼 `IDENTITY_CHARACTER_NOT_FOUND`、`IDENTITY_PRIMARY_CHARACTER_PROTECTED`；`http.go` 與 `http_characters.go` 註冊並實作 6 條端點。
+  - 補齊單元測試（`domain_test.go` 的 `validateCharacterPatch` 與角色／PIN policy 表格測試、`session_cache_test.go` 的 `forgetAccount`、`control_test.go` 的零值欄位省略）、整合測試（`character_integration_test.go`、`control_integration_test.go`）與 HTTP 端到端測試（`internal/app/identity_integration_test.go`）；同步更新 `design/02`、`framework/14` 與 `roadmap`。
+  - **影響前端契約**：新增 6 條端點（既有 `design/07` 路徑清單一致）：
+    - `GET /api/v3/me/characters`（`session`，200 `{items: [{id, code, name, job_class_id, level, is_primary, is_active, created_at, updated_at}], next_cursor: null}`）
+    - `POST /api/v3/me/characters`（`member`，request `{code, name, job_class_id, level}` 必填，201 角色物件）
+    - `PATCH /api/v3/me/characters/{characterId}`（`session`，request 三態可選 `{name?, code?, job_class_id?, level?, is_active?}`，訪客僅能改 `name`/`job_class_id`/`level`，200 角色物件）
+    - `DELETE /api/v3/me/characters/{characterId}`（`member`，204）
+    - `PATCH /api/v3/me/session`（`session`，request `{current_character_id}`，200 `{character}`，不換發 cookie 與 `X-Oneshort-Session`）
+    - `PUT /api/v3/me/pin`（`member`，request `{pin}`，204，保留現有 session）
+    - 新增錯誤碼：`IDENTITY_CHARACTER_NOT_FOUND`（404）、`IDENTITY_PRIMARY_CHARACTER_PROTECTED`（409）。
+- **測試結果**：`go run ./scripts/archcheck` 通過、`go vet -tags integration ./...` 通過、`go test -count=1 ./...` 單元測試全數通過、`go test -run=^$ -tags integration ./...` 整合測試編譯通過、`golangci-lint run --new-from-rev=develop ./...` 0 issues、`go build` 通過。本機未啟動 Docker／PostgreSQL／Redis（且 `CGO_ENABLED=0`），實際資料庫／Redis 整合測試（含 `-race` 與 `ListCharactersByAccount` 的 `EXPLAIN`）須於有服務環境或 CI 補跑。
+- **未完成／已知限制**：
+  - `character.updated` 即時事件依 roadmap 留待 2.6 補接。
+  - 本機無 PostgreSQL／Redis，整合測試與 `-race` 待 CI 實跑驗證。
+- **做了哪些小型決定（已寫進文件）**：
+  - 2026-12-06 Tian 確認：`PUT /me/pin` 不要求驗證舊 PIN，已登入會員直接設定或覆蓋並保留現有 session；`POST /me/characters` 建立時 `code` 必填、`PATCH /me/characters/{characterId}` 不允許將 `code` 設為 `null`（design/02 §7）。
+  - 重新啟用已停用角色維持 `is_primary=false`，由 `PATCH /me/session` 統一切換主角色；停用最後一個啟用角色會清空該帳號未撤銷 session 的 `current_character_id` 並廣播 `account.sessions_invalidated`（design/02 §3、§7）。
+- **下一步**：檢視變更、commit 並開 1.6 的 PR（由 CI 驗證整合測試與 `-race`），之後進行 1.7 Discord。
+
+## 2026-12-06 — 1.7 Discord
+
+- **分支／PR**：`feat/1.7-discord` → `develop`。
+- **完成**：
+  - 平台元件：`platform/apperr` 新增 `KindUnavailable`／`Unavailable`（503）；`platform/config` 新增必填環境變數 `DISCORD_CLIENT_ID`、`DISCORD_CLIENT_SECRET`（`LogValue`/`String` 遮蔽機密）與各環境 `Discord.RedirectURL`（`http://localhost:3000/auth/discord/callback`、`https://oneshort-demo.tian1224.com/auth/discord/callback`、`https://oneshort.tian1224.com/auth/discord/callback`）；同步更新 `.env.example`。
+  - `internal/identity/discord`：實作 Discord OAuth2 HTTP 轉接器（`HTTPClient`，`AuthorizeURL` 與 `ExchangeAndIdentify`）、執行緒安全手寫測試替身 `Fake` 與 `httptest.Server` 單元測試（驗證錯誤不洩漏憑證）。
+  - `internal/identity` 與 `db/queries/identity/discord.sql`、`quick_login.sql`：實作簽章 `HttpOnly` OAuth state cookie + PKCE S256 + Redis／記憶體防重放（`oauth_state.go`）、`AuthorizeDiscord`、`CompleteDiscordLogin`（新會員、既存會員登入／切換、未過期訪客原地升級、訪客合併含收養訪客角色）、`LinkDiscord`（直接綁定、冪等重綁、衝突回傳 `MergePreview` 並核發 5 分鐘一次性 `merge_intents` token）、`UnlinkDiscord`（需保留 PIN 與至少一個啟用中的有代碼角色）、`ConfirmAccountMerge`（單一交易消費憑證、重驗封禁、搬移角色與 Discord、標記 `merged_into` 並清除來源 PIN、撤銷來源 session 與目前裝置舊 session 並換發新 cookie），並補齊錯誤碼、`domain.go`／`policy.go` 表格測試、`discord_integration_test.go` 及 `internal/app/identity_integration_test.go`（含 Phase 1 全流程端到端測試）。
+  - 組裝根：`internal/app/wiring.go` 接上 `discord.HTTPClient`（測試可由 `Platform.Discord` 注入 `discord.Fake`）。
+  - **影響前端契約**：新增 5 條端點（既有 `design/07` 路徑清單一致）：
+    - `GET /api/v3/auth/discord/authorize?intent=login|link`（`public`，`link` 需會員，200 `{authorize_url}`，寫入 `oneshort_discord_oauth` 短效 `HttpOnly` cookie）
+    - `GET /api/v3/auth/discord/callback?code=&state=`（`public`，`login` 限流，200 `{account, character, guest_merge}`，設定 `oneshort_session` cookie 與 `X-Oneshort-Session: changed`、清除 OAuth cookie）
+    - `POST /api/v3/me/identities/discord`（`member`，request `{code, state}`；200 `{login_methods: {pin, discord}}`；帳號衝突回 409 RFC 9457 `application/problem+json` 擴充 `merge_preview`，無阻擋為 `IDENTITY_MERGE_REQUIRED` 含 5 分鐘 `merge_token`，有阻擋為 `IDENTITY_MERGE_BLOCKED` 且 `merge_token: null`）
+    - `DELETE /api/v3/me/identities/discord`（`member`，204）
+    - `POST /api/v3/me/account-merges`（`member`，request `{merge_token}`，200 `{account, character, login_methods}`，設定新 `oneshort_session` cookie 與 `X-Oneshort-Session: changed`）
+    - 新增錯誤碼：`IDENTITY_OAUTH_INTENT_INVALID`（400）、`IDENTITY_OAUTH_STATE_INVALID`（400）、`IDENTITY_OAUTH_FAILED`（400）、`IDENTITY_DISCORD_UNAVAILABLE`（503）、`IDENTITY_DISCORD_ALREADY_LINKED`（409）、`IDENTITY_MERGE_REQUIRED`（409）、`IDENTITY_MERGE_BLOCKED`（409）、`IDENTITY_MERGE_TOKEN_INVALID`（400）、`IDENTITY_LAST_LOGIN_METHOD`（409）。
+- **測試結果**：`sqlc generate`、`go run ./scripts/archcheck`（`ok`）、`golangci-lint run --new-from-rev=develop ./...`（`0 issues`）、`go vet -tags integration ./...`、`go test -count=1 ./...` 單元測試與 `go build ./cmd/oneshort` 全數通過。透過本機 Kiri Docker 建立一次性 PostgreSQL 16 與 Redis 7 環境實跑整合測試：`go test -count=1 -tags integration ./...` 中除 `internal/app` 的 `TestSecurityHeadersOnEveryResponse` 因本機 AdGuard 改寫 CSP 標頭失敗外，其餘套件（`db/catalog`、`db/migrations`、`internal/catalog`、`internal/identity`、`internal/identity/discord`、`internal/platform/*` 等）與 `internal/app` 其餘測試（含 `TestUnsafeMethodsRequireOrigin`、`TestDiscordAPI_AuthorizeCallbackAndRateLimit`、`TestPhase1Flow_GuestUpgradeLogoutLoginMergeAndUnlink`）全數通過；測試後已移除所有一次性容器、volume 與網路。本機 `CGO_ENABLED=0` 無 `gcc`，`-race` 待 CI 補跑驗證。
+- **未完成／已知限制**：
+  - `ConfirmAccountMerge` 目前依 roadmap 僅處理 `identity` 本身資料；其餘模組（`party`、`guild`、`messaging`、`moderation`）的 `MergeParticipant` 合併鉤子留待對應 Phase 與 7.1 補齊。
+  - 本機 `CGO_ENABLED=0` 無 `gcc`，`-race` 與未經 AdGuard 干擾的 `TestSecurityHeadersOnEveryResponse` 待 CI 驗證。
+  - 合併至 `demo` 前需於 Render 環境變數設定 `DISCORD_CLIENT_ID` 與 `DISCORD_CLIENT_SECRET`，並於 Discord 開發者後台登記前端 callback URI。
+- **做了哪些小型決定（已寫進文件）**：
+  - 2026-12-06 Tian 確認：採方案 A，Discord OAuth `RedirectURL` 指向前端 `/auth/discord/callback`，由前端以 `fetch` 呼叫後端 `GET /auth/discord/callback`（登入）或 `POST /me/identities/discord`（綁定）取得 JSON；`DISCORD_CLIENT_ID` 與 `DISCORD_CLIENT_SECRET` 皆為必填環境變數；綁定衝突 409 沿用 RFC 9457 `application/problem+json` 並擴充 `merge_preview`（`design/02`、`design/08`、`framework/09`、`10`、`14`）。
+- **下一步**：開 1.7 的 PR（由 CI 驗證整合測試與 `-race`），之後進行 1.8 排程清理。
+
+
+## 2026-12-07 — 1.8 排程清理
+
+- **分支／PR**：`feat/1.8-cleanup-jobs` → `develop`。
+- **完成**：
+  - `internal/kernel/gamecalendar`：依 YAGNI 建立最小版遊戲時區套件，提供固定 `Asia/Taipei` 的 `Timezone`、`Location`（內嵌 `time/tzdata` 確保 Windows 與 distroless 容器皆可載入）與單元測試；週期與 336 時段留待 5.4。
+  - migration `20261206163000_identity_cleanup_indexes.sql`（含完整 `Down`）：建立清理查詢所需的 5 個索引（`accounts_active_guests_idx`、`accounts_expired_guests_idx`、`sessions_expires_at_idx`、`sessions_revoked_at_idx`、`merge_intents_expires_at_idx`）。
+  - `db/queries/identity/cleanup.sql` 與 `sqlcgen`、`internal/identity/cleanup.go` 與 `jobs.go`：實作 `ExpireInactiveGuests`（`identity.guest-expiry`，每 5 分鐘以主鍵游標分批、每筆獨立交易 `FOR UPDATE SKIP LOCKED` 鎖定並重驗無有效 session 後標記過期）、`PurgeExpiredGuests`（`identity.guest-purge`，每小時刪除已標記過期的訪客帳號）、`PurgeInactiveSessions`（`identity.session-purge`，每日 04:00 遊戲時區、24 小時內補跑／重試，分批刪除已過期或已撤銷超過 7 天的 session）與 `CleanupExpiredMergeIntents`（`identity.auth-cleanup`，每小時分批刪除 `expires_at <= now` 的過期合併憑證）；並於 `internal/app/wiring.go` 的 `Container.Jobs()` 註冊 `c.Identity.Jobs()`。
+  - 測試與文件：新增 `jobs_test.go`、`cleanup_integration_test.go`（涵蓋邊界條件、跨 100 筆游標分頁、冪等性與 `FOR UPDATE SKIP LOCKED`）與 `app_integration_test.go` 的 `TestContainer_JobsRegisterAndExecuteInScheduler`；同步更新 `design/02`、`framework/14` 與 `roadmap`。
+  - **不影響前端契約**：本次無新增或修改 HTTP 端點、請求／回應欄位、錯誤碼或即時事件。
+- **測試結果**：`sqlc generate` 無額外差異、`go run ./scripts/archcheck`（`ok`）、`golangci-lint run --new-from-rev=develop ./...`（`0 issues`）、`go vet -tags integration ./...`、`go test -count=1 ./...` 單元測試與 `go build ./cmd/oneshort` 全數通過。透過 Kiri Docker 建立一次性 PostgreSQL 16 與 Redis 7 環境實跑整合測試：`db/migrations`（含 `TestMigrator_DownAndUpAgain`）、`internal/identity`、`internal/identity/discord`、`internal/platform/scheduler`、`db/catalog`、`internal/catalog` 與 `internal/platform/*` 全數通過；`internal/app` 除既有環境干擾的 `TestSecurityHeadersOnEveryResponse`（本機 AdGuard 改寫 CSP）外其餘測試（含 `TestContainer_JobsRegisterAndExecuteInScheduler`）全數通過；於 5,000 筆資料對 5 條清理 SQL 執行 `EXPLAIN (COSTS OFF)` 確認皆命中對應索引；測試後已清除容器與網路。本機 `CGO_ENABLED=0` 無 `gcc`，`-race` 待 CI 補跑驗證。
+- **未完成／已知限制**：
+  - `guest-expiry` 與 `guest-purge` 目前僅處理 `identity` 本身資料；隊伍過期移出、關閉與 72 小時清除條件的 `GuestLifecycleHook` 依 roadmap 留待 3.9 補接。
+  - 本機 `CGO_ENABLED=0` 無 `gcc`，`-race` 與未經 AdGuard 干擾的 `TestSecurityHeadersOnEveryResponse` 待 CI 驗證。
+- **做了哪些小型決定（已寫進文件）**：
+  - 將 `framework/06 §4.3` 已登記的 `identity.auth-cleanup` 一併納入 1.8 實作，並於 1.8 先建立只含 `Timezone`/`Location` 的最小版 `kernel/gamecalendar`（`roadmap.md`、`framework/14`）。
+  - `identity.session-purge` 刪除已過期或已撤銷超過 7 天的 session，避免與訪客過期／登出競態並保留短期除錯紀錄；`CatchUp` 設為 24 小時內補跑（`design/02 §3`）。
+- **下一步**：開 1.8 的 PR（由 CI 驗證整合測試與 `-race`），之後進行 1.9（`POST /dev/sessions` 與 `oneshort seed`）。
+
+
+## 2026-12-07 — 1.9 開發端點與示範資料（Phase 1 完成）
+
+- **分支／PR**：`feat/1.9-dev-and-seed` → `develop`。
+- **完成**：
+  - `internal/platform/config`：新增 `SeedConfig` 與 `LoadSeed()`，只驗證 `APP_ENV`（限定 `local`／`demo`，`production` 一律拒絕）、`DB_URL` 與 `PIN_PEPPER`，實作機密遮蔽並補齊單元測試。
+  - `internal/identity` 與 `db/queries/identity/dev.sql`、`seed.sql`：
+    - `CreateDevSession`（`dev.go`）與 `DevRoutes`（`http_dev.go`）：實作 `POST /api/v3/dev/sessions`（`AccessPublic`，預設 `write` 限流），免 PIN 登入既有帳號或自動建立新會員與主角色，支援 `is_admin` 設定與切換並廣播 `account.sessions_invalidated`、撤銷呼叫端舊 session（訪客同步標記 `guest_expired_at`）並廣播、檢查封禁與軟刪除，組裝根僅於 `APP_ENV=local` 掛載且 `identity.Module` 內另以 `AllowDevSessions` 防護。
+    - `SeedDemo`（`seed.go`）與 `DefaultDemoAccounts`：在單一交易內冪等建立三種身分示範帳號與角色——管理員（`ADMIN01`，`is_admin=true`，PIN `1234`）、一般會員（雙角色 `DEMO01`／`DEMO01B`，`is_admin=false`，PIN `1234`）與訪客（無 PIN、無角色代碼，僅於首次建立帳號時附帶 24 小時有效 session，避免立刻被 `identity.guest-expiry` 標記過期）；會員代碼已被占用時整組略過、缺少職業時提示先執行 `oneshort seed-catalog`。
+  - `internal/app` 與 `.github/workflows/deploy-demo.yml`：組裝根依 `AppEnv.IsLocal()` 接上 `AllowDevSessions` 與 `DevRoutes()`；`commands.go` 新增 `oneshort seed` 子指令；`deploy-demo.yml` 在 `seed-catalog` 後加入 `1c. Seed demo data (oneshort seed)`。
+  - 測試與文件：補齊 `domain_test.go` 單元測試、`dev_integration_test.go`、`seed_integration_test.go` 與 `internal/app/identity_integration_test.go`（`APP_ENV=demo`/`production` 下 `POST /dev/sessions` 回 404、`local` 端到端與 CORS Origin 檢查、`oneshort seed` CLI 於 `local`/`demo`/`production` 行為）；同步更新 `design/02`、`framework/09`、`10`、`14`、`roadmap.md`。
+  - **影響前端契約**：僅本機（`APP_ENV=local`）新增 `POST /api/v3/dev/sessions`（request `{code, name?, job_class_id?, level?, is_admin?}`，200 `{account{id,kind,is_admin}, character{id,code,name,job_class_id,level}}`，設定會員 session cookie 與 `X-Oneshort-Session: changed`）；`demo` 與 `production` 不掛載此路由（404）。
+- **測試結果**：`sqlc generate` 無額外差異、`go run ./scripts/archcheck`（`ok`）、`golangci-lint run --new-from-rev=develop ./...`（`0 issues`）、`go vet -tags integration ./...`、`go test -count=1 ./...` 單元測試與 `go build ./cmd/oneshort` 全數通過。透過 Kiri Docker 建立一次性 PostgreSQL 16 與 Redis 7 環境以 `-p 1` 實跑 `go test -count=1 -tags integration ./...`：`db/catalog`、`db/migrations`、`internal/catalog`、`internal/identity`、`internal/identity/discord`、`internal/platform/*`、`internal/testkit`、`scripts/archcheck` 全數通過；`internal/app` 除既有環境干擾的 `TestSecurityHeadersOnEveryResponse`（本機 AdGuard 改寫 CSP）外其餘測試（含 `TestDevSessionsAPI_*`、`TestSeedCLI_*`、`TestPhase1Flow_*`）全數通過；測試後已移除所有一次性容器。本機 `CGO_ENABLED=0` 無 `gcc`，`-race` 與未經 AdGuard 干擾的 `TestSecurityHeadersOnEveryResponse` 待 CI 驗證。
+- **未完成／已知限制**：
+  - 合併至 `demo` 前需於 GitHub `demo` environment secrets 補上 `PIN_PEPPER`（與 Render 上的 `PIN_PEPPER` 相同），否則 `deploy-demo.yml` 的 `1c. Seed demo data` 會因缺少 `PIN_PEPPER` 失敗。
+  - 本機 `CGO_ENABLED=0` 無 `gcc`，`-race` 待 CI 補跑驗證。
+- **做了哪些小型決定（已寫進文件）**：
+  - 2026-12-07 Tian 確認：`POST /dev/sessions` 支援不存在時自動建立測試帳號與設定 `is_admin`；`oneshort seed` 於 `local` 與 `demo` 皆建立管理員、一般會員與訪客三種身分（訪客僅首次建立時寫入 24 小時有效 session，取代原 `framework/10 §2.3` 不建管理員規範），並於 `deploy-demo.yml` 自動執行；`LoadSeed` 獨立於 `LoadDB`／`Load`，只驗證 `APP_ENV`、`DB_URL` 與 `PIN_PEPPER`。
+- **下一步**：檢視變更並開 1.9 的 PR（CI 驗證整合測試與 `-race`），之後進入 Phase 2 項目 2.1（`platform/outbox`）。
+
+
+## 2026-12-07 — 全專案 Code Review 補強（資安、交易、記憶體上限與規範同步）
+
+- **分支／PR**：`fix/code-review-hardening` → `develop`。
+- **完成**：
+  - 資安與交易：`UnlinkDiscord` 交易內補上封禁檢查並撤銷遭封禁帳號所有 session（附濫用整合測試）；`db.Runner.once` 改用 `committed` 旗標與 5 秒回滾逾時防止 panic 洩漏交易（附整合測試）；`httpx.Mount` 對 `AccessPublic && ByIP` 路由先限流再解析 session，並以有界 LRU `invalidSessionGuard` 防護隨機無效 cookie 洪水直打資料庫。
+  - 穩定性與工具鏈：`oauthStateGuard`、`ratelimit/memory`、`pinThrottle.mem` 補齊容量上限與節流清理；`RunWorker`／`RunAll` 連動取消與 `startWatchers` 關閉等待；`scheduler` 補齊 leader ping／close／finish 5 秒逾時與 `PrevFire` 零值保護；新增 `20261207034000_identity_merge_intents_indexes.sql`；`Makefile` 釘選 `sqlc@v1.31.1` 並修正 `db-start`/`db-stop`；`deploy/compose.yaml` 補 Redis `cap_drop: [ALL]` 與 healthcheck；強化 `scripts/archcheck` 的 SQL 大小寫／引號／區塊註解、import alias 與業務模組錯誤碼前綴檢查；修正 `GetMe` 快取清除、`ConfirmAccountMerge` 清理目標帳號憑證、`discord.HTTPClient` 禁自動 redirect 與 400 分類、`BindJSON` 中文型別訊息、`CORS` `Vary: Origin`、`catalogdata` `DisallowUnknownFields`、`deploy-demo.yml` curl 逾時。
+  - 規範同步：將重複出現的系統性問題沉澱至 `.github/security-review/custom-scan.txt`、`docs/framework/04`、`docs/framework/13`、`oneshort-architecture` skill，並同步 `docs/design/02` 的 `LockGuestForExpiry` 敘述。
+  - **不影響前端契約**：無新增或修改 API 路徑與欄位結構。
+- **測試結果**：`sqlc@v1.31.1 generate` 無差異、`go run ./scripts/archcheck`（`ok`）、`go vet -tags integration ./...`、`go test -count=1 ./...`、`go test -run=^$ -tags integration ./...` 與 `go build ./cmd/oneshort` 全數通過；需真實 PostgreSQL／Redis 的整合測試與 `-race` 由 CI 補跑驗證。
+- **下一步**：合併本 PR 後進入 Phase 2 項目 2.1（`platform/outbox`）。
+
+
+## 2026-12-07 — 2.1 platform/outbox
+
+- **分支／PR**：`feat/2.1-outbox` → `develop`，尚未開 PR。
+- **完成**：
+  - migration `20261207053000_platform_outbox.sql`：建立 `platform.outbox_events`（具名約束 `_pk`／`_ck`，禁止同時設定 `published_at` 與 `failed_at`）、待派送部分索引 `outbox_events_pending_idx` 與保留清除部分索引 `outbox_events_finished_idx`（`COALESCE(published_at, failed_at)`）。
+  - `db/queries/platform/outbox.sql` 與 `sqlc.yaml`：拆分 `platform/scheduler` 與 `platform/outbox` 各自的 sqlc 輸出，產生 `internal/platform/outbox/sqlcgen`。
+  - `internal/platform/scheduler`：新增常駐工作類型 `Job.Continuous`（與 `Every`、`Cron` 三擇一），成為 leader 後持續執行、異常返回或 panic 時記錄錯誤指標並退避重啟、失去 leader 或關機時隨 context 取消安全結束。
+  - `internal/platform/realtime`：新增 `event.go`（`EventsChannel`、`EventSubscriptionRevoked`、`Event`、`WireEvent`）並在 `control.go` 補齊 `ControlSystemResync`（`PublishSystemResync`、`MarshalControl`、`ControlHandlers.SystemResync`）。
+  - `internal/platform/observability`：新增 `outbox_unpublished`、`outbox_oldest_unpublished_seconds`、`outbox_failed_total` 三個 Prometheus 指標與對應更新方法。
+  - `internal/platform/outbox`：實作 `Writer.Enqueue`（交易內批次寫入並 `pg_notify('outbox', '')`）、`Dispatcher`（獨立連線 `LISTEN outbox` + 1 秒輪詢、無鎖批次讀取、交易外 Redis pipeline 依 `id` 順序發布、單一短交易回寫狀態、超過 2 分鐘的一般積壓事件先成功發布 `system.resync` 再標記 `failed_at`、`subscription.revoked` 不受過期丟棄限制、定期更新 pending 指標並於失去 leader 時歸零）與 `Jobs()`（`platform.outbox-dispatch` 常駐工作與 `platform.outbox-retention` 每日 04:15 遊戲時區分批清除 3 天前已完成事件）。
+  - `internal/app/wiring.go`：組裝根建立 `Outbox` 與 `OutboxDispatcher`，並於 `Container.Jobs()` 註冊兩個 outbox 排程工作。
+  - 測試與文件：補齊 `outbox_test.go`、`outbox_integration_test.go`、`scheduler_test.go`、`scheduler_integration_test.go`、`control_test.go`、`control_integration_test.go` 與 `app_integration_test.go`；同步更新 `design/05`（修正為無鎖讀取）、`framework/06`、`framework/14` 與 `roadmap.md`。
+  - **不影響前端契約**：本次僅建立後端平台元件，無新增或修改 HTTP 端點與外部 WebSocket 介面。
+- **測試結果**：`sqlc@v1.31.1 generate` 無差異、`golangci-lint run --new-from-rev=develop ./...`（`0 issues`）、`go run ./scripts/archcheck`（`ok`）、`go test -count=1 ./...` 單元測試全數通過、`go vet -tags integration ./...` 與 `go test -run=^$ -tags integration ./...` 編譯／檢查全數通過。本機未啟動 Docker／PostgreSQL／Redis（且無 `make`），需真實 PostgreSQL／Redis 的整合測試與 `-race` 待有服務環境或 CI 補跑驗證。
+- **未完成／已知限制**：
+  - 本機未啟動 PostgreSQL／Redis，整合測試尚未實跑（待本機啟動資料庫／Redis 或 CI 驗證）。
+- **做了哪些小型決定（已寫進文件）**：
+  - 補上保留清除部分索引 `outbox_events_finished_idx`，讓每日 04:15（遊戲時區，錯開 04:00 `identity.session-purge`）的 `platform.outbox-retention` 分批刪除能命中索引（`framework/06 §2.1、§4.3`）。
+  - 過期積壓事件先確認 `rt:control` 的 `system.resync` 發布成功才標記 `failed_at`；Redis 斷線時保留在 pending 並遞增 `attempts`／`last_error`，避免過早清空 pending 指標與遺漏 `system.resync`。
+- **下一步**：確認整合測試與資安審查後 commit／開 2.1 的 PR，接著進入 Phase 2 項目 2.2（`platform/realtime` WebSocket gateway）。
+
+
+## 2026-12-07 — 2.2 platform/realtime
+
+- **分支／PR**：`feat/2.2-realtime` → `develop`，尚未開 PR。
+- **完成**：
+  - 依賴：新增 `github.com/coder/websocket` v1.8.15（依 `framework/01`）。
+  - `internal/platform/db`：新增 `db.AfterCommit(ctx, fn)`，在讀寫交易 `Commit` 成功後才脫離交易 context 依序執行回呼；交易回滾或重試時自動丟棄，交易外呼叫回傳 `db.ErrNotInTx`。
+  - `internal/platform/observability` 與 `internal/platform/apperr`：新增 `ws_connections`、`ws_closed_total{code}`、`ws_send_buffer_full_total`、`realtime_direct_publish_failed_total` 指標與 `CodeAccessForbidden`／`ErrForbidden`。
+  - `internal/platform/realtime`：
+    - `event.go`：補齊房間名稱輔助函式（`broadcast`、`lobby`、`parties:public`、`account:{id}`、`party:{id}`、`party:{id}:chat`、`guild:{id}`、`guild:{id}:officers`）、`EventSystemResync`、`SubscriptionRevoked`（支援 `room`、`rooms`、`room_prefixes` 單一與範圍撤銷）與 `RevokeSubscriptions`。
+    - `publisher.go`：實作 `Publisher.PublishDirect`（禁止在交易內呼叫，失敗只記 log 與指標），供系統訊息、聊天快速通道與撤銷快速通道使用。
+    - `conn_limit.go`：跨實例同時連線數限制（每帳號上限 10、匿名同 IP 上限 50），採 Redis ZSET 搭配連線租約與心跳續租避免實例異常終止造成計數洩漏，Redis 不可用時自動退回有界單機記憶體計數器。
+    - `gateway.go`：實作 `coder/websocket` Gateway（Origin 白名單、`oneshort_session` 解析、自動訂閱 `broadcast` 與 `account:{id}`、`RoomAuthorizer`、`ClientOpHandler` 含 session 檢查與限流、30 秒 ping / 60 秒 pong 並呼叫 `Resolver.Touch` 與 `PresenceTracker.Renew`、單連線 8 KiB frame 上限與 256 送出緩衝背壓 4429、`CloseSession` 4401、`subscription.revoked` 先同步移除私密訂閱再僅轉送給目標帳號、`HandleResync` 收回私密訂閱／清 session 快取／限流並發重驗 session／送 `system.resync`、`Close` 1001 優雅關閉）。
+  - `internal/platform/outbox` 與 `internal/app`：`outbox.WithDirectPublisher` 在寫入 `subscription.revoked` 時自動透過 `db.AfterCommit` 走撤銷快速通道；組裝根建立 `Publisher` 與 `Gateway`，於 `/ws` 掛載並於 `RunAPI` 串接 `rt:control`（`session.revoked` 關閉連線、`system.resync` 觸發收回私密訂閱）與 `rt:events`，關機時先送 1001 優雅關閉 WebSocket。
+  - 測試與文件：新增 `gateway_test.go`、`gateway_integration_test.go` 並補齊 `tx_integration_test.go`、`outbox_integration_test.go`；同步更新 `framework/06`、`framework/14` 與 `roadmap.md`。
+  - **影響前端契約**：新增 WebSocket 端點 `GET /ws`（驗證 `Origin` 白名單與 `oneshort_session` cookie；自動訂閱 `broadcast` 與 `account:{id}`；客戶端協定 `subscribe`／`unsubscribe`／`ack`／`error`，close code `4401`、`4429`、`1001`，以及 `system.resync` 與 `subscription.revoked`）。
+- **測試結果**：`golangci-lint run --new-from-rev=develop ./...`（`0 issues`）、`go run ./scripts/archcheck`（`ok`）、`go test -count=1 ./...` 單元測試全數通過、`go vet -tags integration ./...` 與 `go test -run=^$ -tags integration ./...` 編譯檢查全數通過、`go build ./cmd/oneshort` 成功。本機未啟動 Docker／PostgreSQL／Redis，需真實資料庫與 Redis 的整合測試與 `-race` 待有服務環境或 CI 補跑驗證。
+- **未完成／已知限制**：
+  - 本機未啟動 PostgreSQL／Redis，整合測試尚未實跑（待本機啟動服務或 CI 驗證）。
+  - 目前尚無業務模組註冊 `RoomAuthorizer`、`ClientOpHandler` 與 `PresenceTracker`（將於 2.3 stats、2.5 messaging 與 Phase 3/5 依序接上）。
+- **做了哪些小型決定（已寫進文件）**：
+  - `ClientOpHandler.RateLimitClass` 改為接收 `req json.RawMessage` 並回傳強型別 `ratelimit.Class`，讓同一 op（如 `chat.send`）能依目標房間套用不同限流類別（`framework/06 §3.1.1`）。
+  - 撤銷快速通道改由 `db.AfterCommit` 搭配 `outbox.WithDirectPublisher` 自動銜接，業務模組只需在交易內 `outbox.Enqueue` 即可同時保證 outbox 持久與 commit 後直接發布（`framework/06 §2.5`）。
+- **下一步**：確認整合測試與 commit／開 2.2 的 PR，之後進入 Phase 2 項目 2.3（stats 最小版：`PresenceTracker`、`GET /stats/online`、`stats.online-broadcast`）。
+
+## 2026-12-07 — 2.2 WebSocket 審查修正
+
+- **分支／PR**：`feat/2.2-realtime`，本次未 commit、push 或開 PR。
+- **完成**：
+  - 心跳先重新解析 session；失效、解析錯誤或帳號／session ID 不符時以 4401 關閉，有效時更新 Principal 再延展活動。
+  - 私密訂閱加入版本檢查，撤銷與 resync 都會使先前開始的授權結果失效；關閉中的連線停止排入事件與接受新操作。
+  - 將 HTTP 原有無效 cookie 防洪集中至 `principal.SessionParser`，HTTP 與 WebSocket 共用同一套實作；`/ws` 在解析前依 IP 套用 query 限流，無效 cookie 超過額度後回 429 與 Retry-After。
+  - Redis 取得／續租時補登記本機存活連線，原子檢查跨實例上限，恢復後超限者以 4429 關閉；本機活躍 bucket 滿載時拒絕新增，保留已有連線計數。補登記被拒絕時仍保留 key TTL。
+  - 新增 session 重驗、Principal 更新、撤銷／resync 與訂閱競態、普通 GET／升級防洪及連線容量測試；新增四個真 Redis 恢復測試。既有跨實例事件測試改為先接收初始 resync，再訂閱私密房間。
+- **測試結果**：session、訂閱競態與 cookie 防洪均先重現失敗後通過；舊租約邏輯經 overlay 重現錯誤接受額外連線，修正後四個真 Redis 恢復案例通過。全專案單元測試、lint（0 issues）、archcheck、含整合測試的 go vet 通過；sqlc v1.31.1 重新產生後 21 個產生檔雜湊一致。使用 Kiri 一次性 PostgreSQL 16、Redis 7 與專案釘選 Go Linux 容器執行 `go test -race -count=1 -tags integration ./...`，全數通過（含 app 安全標頭測試）。
+- **未完成／已知限制**：本機 Windows 缺少 make，`make check` 回 spawn make ENOENT；其各項檢查分別執行，race 整合測試於一次性 Linux 容器補跑。未驗證遠端部署。
+- **前端契約**：路由與訊息欄位不變；429 會在 session 解析前擋下過量請求，4401 用於失效或無法驗證 session，4429 同時涵蓋 Redis 恢復後連線超限，前端沿用既有重連處理。
+- **做了哪些小型決定（已寫進文件）**：共用解析防洪、長存連線重驗、撤銷版本與活躍計數不可淘汰等約束已同步至 design/05、framework/07、13、14。
+- **下一步**：由使用者檢視修正；roadmap 下一項仍為 2.3 stats 最小版。
+- **複審補強**：獨立複審另外確認同一連線生命週期的兩項 P2，均先補會失敗的測試再修正：連線登記與 WaitGroup 計數移至同一把鎖，避免 Close 漏等已登記連線；resync 改為最多四個執行中查詢並保留服務取消，停止排隊查詢，避免拖延 API 關機。`TestGateway_CloseWaitsForRegisteredConnectionCleanup` 與 `TestGateway_ResyncStopsQueuedLookupsOnCancellation` 修正後通過。
+
+
+## 2026-12-07 — 2.2 Code Review 修正與整理
+
+- **分支／PR**：`feat/2.2-realtime` → `develop`。
+- **完成**：
+  - `internal/platform/ratelimit`：新增獨立 WebSocket 握手限流類別 `WSConnect`（每分鐘 120 次／IP，與 HTTP `Query` 隔離，避免共用 IP 下多人重連與 HTTP GET 互相消耗額度），並補上 `TestClass_Table` 驗證。
+  - `internal/platform/realtime/conn_limit.go`：修正 `acquireConnScript` Lua 腳本在補登記本機既有存活租約時只在 `count < limit` 且尚未登記時寫入，避免多實例降級恢復時撐爆 ZSET 而誤踢其他實例連線；`localAdd` 補上防禦性 map 初始化。
+  - `internal/platform/realtime/gateway.go`：
+    - 移除對 `platform/httpx` 的依賴，改用標準庫提供預設 `clientIPKey`（IPv6 `/64`）與 `problem+json`（含 `Retry-After`）錯誤回應，消除 `platform/outbox` 與非 HTTP 層對 Gin 的傳遞依賴。
+    - 將 `GatewayConfig.Limiter` 改為必填，避免組裝漏掛限流指標；`/ws` 握手限流改用 `ratelimit.WSConnect`。
+    - 新增 `closingCh` 與 `finishAfterRead()`，使 `closeWith` 標記關閉後 `writeLoop`/`pingLoop` 立即退出、已撤銷連線不再送出佇列殘留訊息，且正常斷線收尾不等待 5 秒 Close handshake。
+    - 區分暫時性 session 解析錯誤（1013 `StatusTryAgainLater`）、關機取消（留給 `Gateway.Close` 送 1001）與明確失效／身分不符（4401 `CloseSessionRevoked`），並於 `HandleResync` 補上 `AccountID`/`SessionID` 一致性檢查。
+    - 新增 `DefaultSessionVerifyInterval`（2 分鐘，可由 `GatewayConfig.SessionVerifyInterval` 覆寫），將定期重驗與 30 秒心跳解耦，避免每次 pong 因對齊 30 秒快取 TTL 而直打資料庫。
+  - 測試與文件：新增 `internal/platform/principal/session_parser_test.go`，補齊 `TestPublisher_PublishDirectBlocksInsideTxAndCountsFailure`、`TestGateway_HeartbeatSessionVerifyRespectsInterval`、`TestPublisher_BlocksInsideRealTx`，並更新 `gateway_test.go`、`gateway_security_test.go`、`gateway_integration_test.go`、`conn_limit_integration_test.go`、`design/05`、`framework/07`。
+  - **影響前端契約**：`/ws` 握手改用獨立的 `ws_connect` 限流；心跳或 resync 遇到暫時性伺服器無法驗證工作階段時改回 WebSocket close code `1013`（建議重連），明確失效或帳號不符才回 `4401`。
+- **測試結果**：`golangci-lint run --new-from-rev=develop ./...`（`0 issues`）、`go run ./scripts/archcheck`（`ok`）、`go list` 確認 `outbox` 與 `realtime` 無傳遞依賴 `gin`/`httpx`、`go test -count=1 ./...` 全數通過、`go vet -tags integration ./...` 與 `go test -run=^$ -tags integration ./...` 通過、`go build ./cmd/oneshort` 成功。資安複核（對照 `.github/security-review/custom-scan.txt` 13 條規則）無發現。本輪未於本機執行需真實 PostgreSQL／Redis 的整合測試，待 CI 驗證。
+- **未完成／已知限制**：
+  - 本機工作區保留與 2.2 無關的既有本機文件修改（`README.md`、`docs/catalog/*`、`docs/design/00`、`docs/framework/01`、`02`），未納入本次 commit 與 PR。
+- **下一步**：推播審查與合併 2.2 PR 後，進入 Phase 2 項目 2.3（stats 最小版：`PresenceTracker`、`GET /stats/online`、`stats.online-broadcast`）。
+
+## 2026-12-07 — 2.3 stats 最小版與即時事件契約（internal/events、character.updated）
+
+- **分支／PR**：`feat/2.3-stats-and-events` → `develop`。
+- **完成**：
+  - `internal/events`：建立即時事件契約唯一來源（`events.All`），定義 `system.online_count`（`{online_count}`）與 `character.updated`（`{character_id, code, name, job_class_id, level, is_active}`），並以反射單元測試驗證事件命名與 `snake_case` JSON tag。
+  - `internal/stats`：實作扁平模組，`realtime.PresenceTracker` 以 Redis ZSET（`stats:presence:conns`，2 分鐘租約、2 分 30 秒保護 TTL）追蹤連線；新增 `GET /api/v3/stats/online`（`public`，唯讀查詢未過期租約數，Redis 異常時記錄 warn log 並降級回傳 `200 {"online_count": 0}`）；新增排程工作 `stats.online-broadcast`（每 10 秒清理過期租約並計數，數字不變不送，變更時直接發布 `system.online_count` 到 `broadcast`；Redis 失敗回傳錯誤且不覆寫先前基準）。
+  - `internal/identity`：於 `Deps` 注入 `*outbox.Writer`，在 `UpdateCharacter`（實際變更時）與 `DeleteCharacter`（首次停用時）同交易內寫入 `character.updated` 至 `account:{id}` 個人房間（失敗回滾或無變更不寫入 outbox）。
+  - `internal/app`：組裝根接線 `Container.Stats`、`GatewayConfig.Presence`、`Identity` `Outbox`、`APIRoutes()` 與 `Jobs()`，補齊 `internal/stats` 單元／整合測試、`internal/identity` outbox 整合測試與 `internal/app` HTTP＋WebSocket 端到端整合測試；同步更新 `design/02`、`05`、`06`、`07`、`framework/14` 與 `roadmap.md`。
+  - **影響前端契約**：
+    - 新增路由：`GET /api/v3/stats/online`（`public`，回傳 `200 {"online_count": <int>}`，`Cache-Control: no-store`）。
+    - 新增即時事件：`system.online_count`（`broadcast` 房間，`data: {"online_count": <int>}`，`id: ""`）與 `character.updated`（`account:{account_id}` 房間，`data: {"character_id", "code", "name", "job_class_id", "level", "is_active"}`，訪客 `code` 為 `null`）。
+- **測試結果**：`go run ./scripts/archcheck`（`ok`）、`golangci-lint run --new-from-rev=develop ./...`（`0 issues`）、`go vet -tags integration ./...`、`go test -count=1 ./...` 單元測試與 `go build ./cmd/oneshort` 全數通過；透過 WSL Docker（`deploy/compose.local.yaml`）啟動真實 PostgreSQL 16 與 Redis 7 執行 `go test -count=1 -p 1 -tags integration ./internal/stats ./internal/identity ./internal/app` 全數通過，測試後已清理容器與 volume。本機 `CGO_ENABLED=0` 無 `gcc`，`-race` 與其餘未變更套件的整合測試待 CI 補跑驗證。
+- **未完成／已知限制**：
+  - `identity.MergeParticipant` 註冊機制、`messaging.MergeGuest` 與 2.4／2.5 通知聊天事件仍留在 2.6（`messaging` 建立後收尾）。
+- **複審修正**：修正 `SwitchSessionCharacter` 誤發 `character.updated`（補上不發事件的整合測試斷言）、`BroadcastOnlineCount` 取得鎖更新基準前檢查 `ctx.Err()`，以及 `stats_integration_test.go` 的 `badRDB` 快速失敗選項與同實例失敗不覆寫基準測試。
+- **做了哪些小型決定（已寫進文件）**：
+  - `GET /stats/online` 與 `system.online_count` 統一使用 `{"online_count": <int>}`；`GET /stats/online` 在 Redis 暫時不可用時記錄 warn log 並降級回傳 `200 {"online_count": 0}`（`design/06 §4`）。
+  - `character.updated` 帶完整顯示欄位 `{character_id, code, name, job_class_id, level, is_active}`，讓前端收到即可更新畫面（`design/02 §7`、`design/05 §5`）。
+- **下一步**：執行 `/security-review` 與開 PR，接著進行 Phase 2 項目 2.4（messaging 通知 + `platform/page`）。
+
+## 2026-12-07 — 四項審查問題修正
+
+- 分支：codex/fix-review-hardening → develop。
+- 完成：解綁交易清除合併憑證、Redis 非 root 啟動、outbox 派送中更新監控、限制 Redis 測試重試與等待。
+- 前端契約：無變更。
+- 驗證：結果列於 PR；真實服務以一次性容器隔離。
+- 下一步：審查並合併修正，再進行 roadmap 2.4。
+
+## 2026-12-07 — 整理文件與決策來源
+
+- **分支／PR**：文件整理分支 → `develop`。
+- **完成**：將設計、ADR、規範與技能文件改為自足敘述；design/08 改為「已確認的設計決策」，移除 API 對照、資料匯入與切換計畫；同步更新 README、roadmap、ADR 索引與文件連結。
+- **測試結果**：未跑測試（純文件異動）；全文搜尋無外部專案參照命中，`git diff --check` 通過。
+- **前端契約**：不影響。
+- **未完成／已知限制**：無。
+- **做了哪些小型決定（已寫進文件）**：業務行為以 repo 內 design 文件與 design/08 已確認決策為準；ADR 編號與索引由本 repo 管理。
+- **下一步**：Phase 2 項目 2.4（messaging 通知 + `platform/page`）。
+
+## 2026-12-07 — 2.4 messaging 通知 + platform/page
+
+- **分支／PR**：`feat/2.4-messaging-notifications` → #36（`develop`）。
+- **完成**：
+  - `internal/platform/page`：實作通用 keyset 分頁（`Request[K]`、`NewRequest`、`Page[T]`、`Build`、`Validator`），預設 20 筆、上限 100 筆、`cursor` 限制 512 字元且拒絕未知欄位／多餘內容與無效鍵值，空結果正規化為 `[]`（含單元測試）。
+  - migration `20261207090000_messaging_notifications.sql`（含 `Up`／`Down`）：建立 `messaging` schema、`messaging.notifications`（含可為 NULL 的 `actor_character_id` 外鍵與部分索引、`(account_id, created_at DESC, id DESC)`、未讀部分索引、`(created_at)` 清理索引與單點類型／JSON 物件 CHECK 約束）與 `messaging.notification_preferences`。
+  - `db/queries/messaging/notifications.sql` 與 `sqlc.yaml`：產生 `internal/messaging/sqlcgen`。
+  - `internal/events`：定義並於 `events.All` 登記 `notification.created`（含 `NotificationActor` 欄位）。
+  - `internal/messaging` 扁平模組：實作 `Notify(ctx, tx, []Notification)`（交易內依偏好過濾、批次查 `character_profiles_v` 並同交易寫入 `notification.created` outbox）、8 條通知與偏好 HTTP 端點（`/me/notifications*`、`/me/notification-preferences`）、`messaging.notification-retention` 每小時 7 天分批清理工作，以及單元／整合測試。
+  - `internal/app`：組裝根接線 `Container.Messaging`、路由與排程工作，並補齊 HTTP 與 WebSocket 端到端整合測試。
+  - **影響前端契約**：
+    - 新增 8 條 `/api/v3` 路由（皆為 `session` 權限與 `Cache-Control: no-store`）：`GET /me/notifications`（keyset 分頁 `{items, next_cursor}`）、`GET /me/notifications/unread-count`（`{unread_count}`）、`PATCH /me/notifications/{notificationId}`（`{"read": true}` 回通知物件）、`PATCH /me/notifications`（`{"read": true}` 回 `{"updated_count"}`）、`DELETE /me/notifications/{notificationId}`（`204`）、`DELETE /me/notifications?status=read`（`204`）、`GET /me/notification-preferences`、`PUT /me/notification-preferences`。
+    - 新增即時事件：`notification.created`（`account:{id}` 房間，`{notification_id, type, data, actor, created_at}`）。
+    - 新增錯誤碼：`MESSAGING_NOTIFICATION_NOT_FOUND`（404）、`MESSAGING_NOTIFICATION_STATUS_INVALID`（400）。
+- **測試結果**：`sqlc generate` 無差異、`go run ./scripts/archcheck`（`ok`）、`golangci-lint run --new-from-rev=develop ./...`（`0 issues`）、`go vet -tags integration ./...`、`go build ./cmd/oneshort`、`go test -count=1 ./...` 單元測試全數通過；透過 WSL Docker（`deploy/compose.local.yaml`）啟動真實 PostgreSQL 16 與 Redis 7 執行 `db/migrations`、`internal/messaging`、`internal/platform/outbox`、`internal/platform/realtime`、`internal/stats` 與 `internal/app` 相關整合測試全數通過；`EXPLAIN (COSTS OFF)`（4,000 筆資料）確認 `ListNotificationsFirstPage`／`ListNotificationsAfterCursor` 命中 `notifications_account_created_id_idx`、`CountUnreadNotifications` 命中 `notifications_account_unread_idx`、`DeleteExpiredNotificationsBatch` 命中 `notifications_created_at_idx`。本機 `CGO_ENABLED=0` 無 `gcc`，`-race` 待 CI 補跑驗證。
+- **做了哪些小型決定（已寫進文件）**：
+  - 採讀時 JOIN 方案：`messaging.notifications` 新增可為 NULL 的 `actor_character_id`（`ON DELETE SET NULL`），讀取與 `PATCH` 時 `LEFT JOIN identity.character_profiles_v` 回傳 `actor` 物件（`design/05 §3`）。
+  - 通知類型收斂為 11 個單點 `<聚合>.<過去式動作>` 類型，隊伍關閉統一為 `party.closed`；`discord_dm`／`marketing` 預設 `false`（`design/05 §3`）。
+  - `internal/events` 直接於 2.4 登記 `notification.created`；`2.6` 只需補齊 `MergeGuest` 搬移通知與 `actor_character_id`（`roadmap.md`）。
+- **下一步**：完成 PR #36 整合，之後進入 Phase 2 項目 2.5（大廳聊天）。
+
+## 2026-12-07 — 清理通知設計文件來源參照
+
+- **分支／PR**：`feat/2.4-messaging-notifications` → #36。
+- **完成**：清理通知設計、roadmap 與工作紀錄中的來源與識別資料，保留目前採用的業務規則。
+- **測試結果**：未跑測試（純文件異動）；`git diff --check` 通過。
+- **前端契約**：不影響。
+- **未完成／已知限制**：無。
+- **做了哪些小型決定（已寫進文件）**：以本 repo 的設計文件與已確認決策作為規則來源。
+- **下一步**：完成 PR #36 整合後進入 Phase 2 項目 2.5（大廳聊天）。
+
+## 2026-12-07 — 2.5 大廳聊天
+
+- **分支／PR**：`feat/2.5-lobby-chat` → `develop`。
+- **完成**：WebSocket `chat.send` 在同一交易內重驗 session 與目前角色，依角色與 `client_msg_id` 去重。提交新訊息後直接發布 `chat.message_created`。公開歷史即時讀取角色資料；`messaging.chat-retention` 每 10 分鐘清理建立滿 24 小時的訊息。
+- **已確認的規則**：會員發言前須建立或選擇目前角色。全空白訊息只回 `ack`，不扣發言額度。歷史固定提供最近 24 小時內最新 100 則。
+- **前端契約**：新增 `GET /api/v3/lobby/messages`、`chat.send` 與 `chat.message_created`。限流錯誤帶 `retry_after` 秒數；歷史回傳 `{items, next_cursor: null}`。
+- **驗證**：大廳 HTTP、WebSocket、PostgreSQL、Redis 及並發重送整合測試於 Linux 通過 `-race`。在 6,000 筆資料執行 `EXPLAIN`，歷史查詢與清理的候選選取均使用 `chat_messages_retention_idx`。
+- **下一步**：2.6 訪客合併時搬移通知、通知觸發角色與大廳聊天發送者。
+
+## 2026-12-07 — 通知偏好與全域聊天去重
+
+- **分支／PR**：`codex/fix-messaging-preferences-dedup`，由最新 `develop`（`293f59a`）建立；本次未 commit、push 或開 PR。
+- **完成**：通知偏好 GET／PUT 限會員，寫入交易透過 `identity.LockSession` 重驗 session 與最新身分，允許沒有目前角色的會員設定；訪客偏好由瀏覽器保存，通知仍照常留存。聊天改用全域 `client_msg_id` 唯一約束，只有角色、房間與原文一致的重送回原 ack，其他重用遭拒且不回傳原訊息資料。新增 migration、角色外鍵索引與正反向遷移測試。
+- **前端契約**：偏好 API 訪客改回 403 `ACCESS_MEMBER_REQUIRED`；每則聊天使用新 UUID，合法重送維持鍵與原文，切換帳號清除舊身分待送佇列；重用衝突回 `MESSAGING_CHAT_CLIENT_ID_CONFLICT`。
+- **測試結果**：先以測試重現訪客可讀寫、不同本文仍獲 ack、跨角色並發重複寫入及缺少全域約束，再確認修正後通過；單元、偏好、聊天與 migration 重點整合測試通過。隔離 Linux 容器以真實 PostgreSQL／Redis 執行 `go test -race -count=1 -p 1 -tags integration ./...` 全數通過；完整收尾檢查結果保存於本次任務驗證紀錄。
+- **未完成／已知限制**：Windows 沒有 make，以分項指令執行品質檢查；既有 CRLF 影響全量 formatter 檢查，使用僅正規化換行的驗證快照。Windows 完整整合測試的 CSP 被 AdGuard 改為含 `local.adguard.org`，安全標頭測試失敗；同一測試已於上述 Linux 完整測試通過，未修改測試或防護軟體設定。未部署或操作遠端資料；本次不清除既有訪客偏好列。新舊聊天 SQL 的約束名不相容，部署與回退須暫停寫入並協調版本；重複舊鍵使 migration 原子失敗，不能自動刪訊息。
+- **已確認決定**：design/08 C52、C53 與 ADR-DRAFT-16；同步 design/01、02、05、07 及 framework/14。
+- **下一步**：2.6 訪客合併與跨模組連動；此工作階段未實作該項。
+
+## 2026-12-07 — 2.6 訪客合併與 messaging 連動
+
+- **分支／PR**：`codex/fix-messaging-preferences-dedup`／#38，接續前置調整補齊原訂 2.6 範圍。
+- **完成**：建立 `identity.MergeParticipant.MergeGuest` 與組裝期 `Wire` 註冊。快速登入與 Discord 登入依序鎖定雙方帳號及角色，在刪除訪客帳號前於同一交易搬移 messaging 通知收件帳號、所有通知中的觸發角色及大廳聊天發送者；收養時角色 ID 不變，仍搬移通知帳號。保留識別碼、原文、時間、已讀狀態，不重套偏好、不重播事件。
+- **測試結果**：先重現來源帳號刪除造成通知／聊天遺失，再通過 HTTP 快速登入、Discord 有角色／無角色／僅停用角色、並行合併、錯誤 PIN、原地升級，以及真實資料庫觸發器造成中途失敗與提交失敗的回滾測試。完整收尾檢查保存於本次任務驗證紀錄。
+- **前端契約**：未新增路由、事件或欄位；既有快速登入與 Discord 登入成功後會保留訪客通知與聊天，前端登入後重讀即可取得最新角色顯示資料。
+- **未完成／已知限制**：未驗證遠端部署與真實 Discord OAuth；Discord 外部 API 使用既有 fake，登入、資料庫、HTTP 與 messaging 均為真實實作。Windows 缺 make，且安全標頭受 AdGuard 改寫；完整 race 測試於隔離 Linux 環境執行。會員合併與隊伍／公會資料連動依其項目擴充，不預建空方法。
+- **小型決定**：依 YAGNI 僅建立有呼叫者的訪客合併能力；設計與參照同步於 design/02、05、framework/14。
+- **下一步**：Phase 3 項目 3.1；開始隊伍功能前先補 design/03 的事件收件者對照與 PartyPolicy 規則表。
+
+## 2026-12-08 — 架構審查修正與流程檢查整理
+
+- **分支／PR**：`fix/architecture-audit-hardening` → `develop`
+- **完成**：通知異動交易內重驗 session；帳號合併使用最新目前角色；私密事件佇列以房間訂閱版本阻止撤銷後送出；重新同步由單一可取消工作處理，心跳與恢復查詢使用身分版本防止舊結果覆寫。Gateway 與 Discord 按職責分檔，共用登入 session 與訪客搬移收尾；Seeder 縮小依賴，完整服務檢查必要依賴與 Wire。產生碼以空白暫存輸出比較及同步，包含新增、修改與刪除；修正 Git 備份授權、資安誤判範圍及本機啟動文件。
+- **測試結果**：新增回歸案例先重現再修正。隔離 Linux 環境使用真 PostgreSQL／Redis，完整 `make check`（產生碼、lint、archcheck、單元與 race 整合測試）通過；未弱化既有斷言。
+- **前端契約**：路由、HTTP／WebSocket 欄位、事件與資料表無異動。
+- **未完成／已知限制**：未驗證遠端部署或真實 Discord OAuth；已開始寫入網路的 frame 無法撤回。測試環境僅使用本次建立的一次性容器。
+- **小型決定**：沿用扁平 package 與現有交易模型；相關設計、品質關卡與參照索引同步。歷史顯示大檔案首次實作時即已形成，現有規範已有責任切分與最新資料授權要求，因此以共用流程、啟動驗證與具體失敗時序測試補防線。
+- **複審收斂**：補上較新驗證尚未完成、取消無後繼批次、重設 session 期間取消恢復、私密房間訂閱等待背景驗證與握手後時鐘推進的受控案例；握手前記錄驗證時間，於重設期間取消 `HandleResync` 時亦釋放未完成驗證連線，私密房間訂閱前等待背景身分驗證完成並於提交點拒絕未完成驗證的訂閱，`UpdatePreferences` 統一改用交易內最新 `fresh.AccountID`，並清理 `testkit` 過時註解。撤銷以最後版本檢查作為發送准入，單一 writer 保證撤銷通知後無舊事件；釐清在途界線，不新增沒有可觀察差異的鎖或 worker。
+- **下一步**：Phase 3 項目 3.1；本次未實作隊伍功能。
+
+## 2026-12-09 — CI 加入 Claude PR 審查
+
+- **分支／PR**：`fix/architecture-audit-hardening`／#39（同一時間只開一個 PR，併入此分支）
+- **完成**：新增 `claude-pr-review.yml`，目標分支為 develop、demo、master、main 的 PR 開啟或更新時由 Claude 審查並留言。
+- **做法**：`scripts/claudereview` 直接呼叫 Claude API；`claude-code-action` 屬 Claude Code，無法使用訂閱附贈的 API 額度。
+- **測試結果**：`scripts/claudereview` 單元測試與 actionlint 通過；實際留言需看 PR 上的執行結果。
+- **前端契約**：無。
+- **未完成／已知限制**：需先在 repo 設定 secret `ANTHROPIC_API_KEY`；fork 與 Dependabot 的 PR 不執行；每次推送都會消耗 API 費用。
+- **小型決定**：推翻 2026-12-02「CI 不呼叫 Claude API」的部分決定；本機 security-review 仍必做（AGENTS.md §10、framework/12、ADR-DRAFT-11 已同步；另立 ADR-DRAFT-17）。
+- **前端契約補充**：2026-12-08 的 realtime 修正中，私密房間訂閱等待身分驗證逾時會回 `ACCESS_SESSION_REQUIRED`；是否改用可重試的錯誤碼待決定。
+- **下一步**：Phase 3 項目 3.1。
+
+## 2026-12-09 — WebSocket 握手期間的撤銷
+
+- **分支／PR**：`fix/architecture-audit-hardening`／#39
+- **完成**：握手期間撤銷 session 或發生 resync 時，連線不再維持有效；resync 改為先清 session 快取再收回訂閱（design/05）。
+- **測試結果**：realtime 單元測試、lint、archcheck 通過；整合與 race 測試未在本機執行，由 CI 驗證。
+- **前端契約**：握手後可能立即收到既有的關閉碼 4401 或 1013；沒有新欄位或事件。
+- **未完成／已知限制**：撤銷訊息遺失且沒有觸發 resync 時，仍靠心跳重驗收斂。
+- **下一步**：Phase 3 項目 3.1。
+
+## 2026-12-09 — 訂閱重驗逾時的錯誤碼與審查觸發時機
+
+- **分支／PR**：`fix/architecture-audit-hardening`／#39
+- **完成**：Tian 決定私密房間訂閱等待重驗逾時改回可重試的 `SYSTEM_SESSION_VERIFYING`；Claude PR 審查改為只在 PR 開啟時執行（ADR-DRAFT-17）。
+- **測試結果**：realtime、apperr 單元測試與 actionlint、archcheck 通過；整合與 race 測試由 CI 驗證。
+- **前端契約**：**本次變更影響前端契約**：WebSocket 訂閱錯誤新增 `SYSTEM_SESSION_VERIFYING`（`retry_after: 1`），取代逾時情境的 `ACCESS_SESSION_REQUIRED`。
+- **下一步**：Phase 3 項目 3.1。
+
+## 2026-12-09 — 依 PR #39 審查意見調整工具、測試與文件
+
+- **分支／PR**：`fix/architecture-audit-hardening`／#39
+- **完成**：逐項核對 PR #39 兩則 Claude PR 審查留言，修正仍成立的 5 項：
+  - `scripts/checkgenerate`：僅在路徑落於 `sqlcgen` 範圍或其上層時拒絕符號連結，並於同步失敗時標明檔名與重試指令。
+  - `scripts/claudereview`：非 200 且非 JSON 回應時附帶截斷後的可讀狀態摘要（不含金鑰），並限制回應讀取大小。
+  - `realtime`：`HandleResync` 註解寫明呼叫端 `ctx` 須與服務同生命週期，並補上呼叫端取消關閉 1013 的測試。
+  - `identity`：`Validate` 測試移至 `validation_test.go` 作為單元測試。
+  - 文件清理：移除四份設計與框架文件多餘的英文樣板段落與無規範依據的 `doc_type`／frontmatter，補齊設計文件 `description` 欄位。
+- **測試結果**：單元測試、lint、archcheck 與隔離產生碼檢查通過；完整 `-race -tags integration` 由 CI 執行。
+- **前端契約**：無變動。
+- **下一步**：合併 PR #39 後進入 Phase 3 項目 3.1。
+
+## 2026-12-10 — 3.1 party schema 與冪等
+
+- **分支／PR**：`feat/3.1-party-schema-idempotency` → `develop`（尚未 commit、推送或開 PR）。
+- **完成**：
+  - 設計修正（開工前檢查發現）：冪等原設計的 `BeforeCommitHook` 拿不到用例回傳值，且與「重放儲存的回應」矛盾。改成 `BeginHook` 在業務交易內登記 `(account_id, key, 請求雜湊)`，唯一鍵保證最多執行一次；回應在 commit 之後由中介層補寫並重放。framework/04、05 同步改寫，並移除沒有呼叫端的 `db.BeforeCommitHook`。
+  - `db/migrations/20261210090000_party.sql`：`party` schema 的 `parties`、`party_slots`、`party_members`、`party_applications`、`party_visitors`、`party_password_grants`。一格一人是可延遲的 `EXCLUDE USING btree`，活動排他、每隊一位隊長、同隊同角色、待審申請唯一都是部分唯一索引；成員與申請的席位以複合外鍵限制屬於同一支隊伍；所有連帶刪除的外鍵都有索引。`party_integration_test.go` 逐條驗證約束、可延遲行為與外鍵連帶刪除。
+  - `db/migrations/20261210070000_platform_idempotency.sql`、`internal/platform/idempotency`（`BeginHook`、`Store`、`platform.idempotency-retention` 每小時清除）、`internal/platform/httpx/idempotency.go`（中介層，掛在限流之後，只處理有 session 的寫入請求）與組裝根接線。錯誤碼：`IDEMPOTENCY_KEY_INVALID`、`IDEMPOTENCY_KEY_MISMATCH`、`REQUEST_IN_PROGRESS`。
+  - design/03：補 `PartyPolicy` 規則矩陣（§1.3）與離隊／關閉原因對照表（§3.2）；改掉過期的 `internal/party/app`、`domain/policy.go` 路徑；`EXPIRED` 不是任何流程會產生的關閉原因，已移除；§11 訪客通知「不保存」與 design/05 矛盾，改依 design/05。
+  - roadmap：`kernel/jobclass` 與 `platform/crypto` 的 AEAD keyring（含 `PARTY_PASSWORD_KEYS`）依 YAGNI 移到 3.2（2026-12-10 Tian 確認）。
+  - 既有測試 `TestChatClientIDMigration` 假設「最新 migration 就是聊天那一支」，改為明確降到該 migration 之前的版本。
+- **影響前端契約**：新增 `Idempotency-Key` 請求標頭（UUID，有 session 的 POST／PUT／PATCH／DELETE 可帶）與回應標頭 `Idempotent-Replayed: true`；新增錯誤碼 `IDEMPOTENCY_KEY_INVALID`（400）、`IDEMPOTENCY_KEY_MISMATCH`（409）、`REQUEST_IN_PROGRESS`（409）。沒有新增路由或事件。
+- **測試結果**：見 PR；本機以 Docker 一次性 PostgreSQL 16 與 Redis 7 執行。
+- **未完成／已知限制**：
+  - commit 之後、回應存入之前程序當掉，或回應超過 1 MiB 時，該鍵的重送回 `REQUEST_IN_PROGRESS` 直到 24 小時後清除；業務不會重複執行。
+  - 帶鍵的請求只能有一個寫入交易；既有路由是否都符合，待前端開始送鍵時逐一確認。
+  - design/03 §3.2 標「待確認」的格子（接任隊長的事件、`MERGE_CONFLICT`、`REMOVED_BY_EDIT` 的被移出者通知）文件尚未定義，實作對應用例前先問使用者。
+  - `party_applications` 沒有申請訊息欄位、`cancel_reason` 的七個值與 `placeholder_label` 1–20 字元是依文件情境推導，請確認；效能索引（列表、閒置掃描）隨 3.2、3.8 的查詢與 `EXPLAIN` 加入。
+- **做了哪些小型決定（已寫進文件）**：`party_applications.decided_by` 用審核者的 `character_id`；`generated_by_match_run_id` 與 `guild_id` 外鍵留到 5.6、5.1。
+- **下一步**：3.2 建立、詳情、列表（含 `kernel/jobclass`、AEAD keyring 與 `PARTY_PASSWORD_KEYS`、`party_password` 限流）。
+
+## 2026-12-10 — 3.2 隊伍建立、詳情、列表與密碼驗證
+
+- **分支／PR**：`feat/3.2-party-create-detail-list` → `develop`（尚未 commit、推送或開 PR）。
+- **完成**：
+  - 設計檢查：開工前找出四個需要決定的缺口並經 Tian 確認——`party_password` 限流改成「先扣、成功退還」（現有 Limiter 只能先扣，改成先檢查會讓平行猜測全部通過）、隊長永遠佔第一格、公會隊伍整批移到 5.x、新增 `identity.LockOwnedCharacter`（design 寫的 `LockCharacterForAction` 並不存在）。`kernel/jobclass` 在 3.2 沒有呼叫端（列表的職業與等級篩選在 SQL 做），依 YAGNI 移到 3.3。
+  - `internal/party/domain`：聚合（欄位不匯出，`New` 驗證並建構、`Snapshot` 深層複本）與 PartyPolicy（只實作有呼叫端的規則，表格測試的預期值抄自 design/03 §1.3）。
+  - `internal/party`：`CreateParty`（交易外驗證與加密、交易內鎖定與授權、寫入、`parties.changed`）、`GetParty`（檢視資格、密碼與頻道遮罩）、`ListParties`（公開／我的隊伍、可選篩選、keyset）、`VerifyPassword`（24 小時檢視授權）、`party.password-grant-retention`。四個端點與回應結構見 design/03 §10。
+  - `platform/crypto` 的 AEAD keyring（輪替、AAD 綁定）、`PARTY_PASSWORD_KEYS` 設定（啟動時驗證）、`ratelimit.Limiter.Refund`（Redis Lua 與記憶體版本）與 `party_password`、`party_password_ip` 兩個類別。
+  - `db/migrations/20261210120000_party_list_index.sql`：公開列表的部分索引；2 萬筆資料的 `EXPLAIN` 顯示 Index Only Scan、4 個 buffer。
+  - `identity.LockOwnedCharacter`、`events.PartiesChanged`。
+- **影響前端契約**：新增 `POST /parties`（201）、`GET /parties`、`GET /parties/{id}`、`POST /parties/{id}/password-checks`（204）；新增事件 `parties.changed { party_id, revision }`（`parties:public`）；新增錯誤碼 `PARTY_INVALID`、`PARTY_NOT_FOUND`、`PARTY_GUEST_NOT_ALLOWED`、`PARTY_ACTIVITY_CONFLICT`、`PARTY_PASSWORD_REQUIRED`、`PARTY_PASSWORD_INCORRECT`、`PARTY_PASSWORD_NOT_REQUIRED`。
+- **需要使用者在真實環境處理**：Render 的 Demo 服務必須先設定 `PARTY_PASSWORD_KEYS`（Secret，`<keyId>:<base64 的 32 位元組>`），否則新版程式啟動失敗；步驟見 framework/10。
+- **測試結果**：單元測試、lint、archcheck、sqlc 產生碼比對通過；`go test -tags integration ./...` 在本機 Docker PostgreSQL 16 與 Redis 7 全數通過（本機沒有 cgo，未加 `-race`，由 CI 執行）。
+- **未完成／已知限制**：
+  - 密碼長度 1–20 字、頻道在快速隊伍開放房間對所有人可見（附錄 §10 與 design §1.1 的「訪客進入後可見」不一致，以附錄為準）、`time_scope` 只有 `now` 是依文件情境推導，請確認。
+  - 公會隊伍的建立、檢視與列表、申請／加入時比對密碼的限流接線，分別隨 5.x 與 3.3、3.4 加入。
+  - 密碼金鑰輪替只有「新金鑰放最前面」，沒有重新加密舊密文的工作。
+- **下一步**：3.3 申請、審核、取消（含 `kernel/jobclass`）。
+
+## 2026-12-12 — claudefix 修正大檔案時被 max_tokens 截斷
+
+- **分支／PR**：`claude/fix-claudefix-max-tokens-90859c` → `develop`（尚未 push 或開 PR；#48 開著，依同時只開一個 PR 的規則等使用者指示）。
+- **完成**：
+  - `scripts/claudefix` 新增 `edit_file`：取代檔案中恰好出現一次的文字，與 `write_file` 共用同一個寫入關卡（路徑與符號連結、白名單、單檔與數量上限、不弱化測試）；寫入總量以新文字計。系統提示要求修改既有檔案優先用它。
+  - 單次回應因 `max_tokens` 被截斷時，丟棄整個回應並請模型改用 `edit_file`，連續超過 2 次才失敗；`maxTokens` 由 16,000 調到 32,000。
+  - 更新 ADR-DRAFT-18 的修正 agent 工具與限制。
+- **起因**：PR 的審查意見落在約 700 行以上的檔案，整檔覆寫加上推理超過單次輸出上限，自動修正整個中止。
+- **測試結果**：`go test ./scripts/...` 通過；新測試先確認失敗再實作。
+- **未完成／已知限制**：實際效果要在下一次 CI 的自動修正才能驗證；模型仍可能選擇 `write_file` 重寫大檔，此時只能靠截斷後的重試修正。
+- **影響前端契約**：無。
+- **下一步**：使用者決定何時 push 與開 PR。
+
+## 2026-12-12 — 3.3 申請、審核、取消
+
+- **分支／PR**：`feat/3.3-party-applications` → `develop`（尚未 commit、推送或開 PR）。
+- **完成**：
+  - 開工前檢查出七個規格缺口並經 Tian 確認（照建議）：接受時排他衝突回 409 且申請維持待審、接受後對本隊所有待審申請重新判斷、申請與審核的事件與通知對照、待審列表併入 3.3、快速隊伍申請範圍、新錯誤碼與回應、`party_applications.message` 欄位文件矛盾。結論寫在 design/03 §11；`message` 欄位已從文件移除（資料表本來就沒有）。
+  - `kernel/jobclass`；`internal/party/domain/application.go`：席位接受條件、`BestSlot`（明確職業、區間較窄、必要、席位順序）、`StatusAfterOccupancy`、`ReviewAction`；`PartyPolicy.ApplicationAllowed`。
+  - `internal/party/application.go`：`Apply`（免審核時同交易自動接受）、`ReviewApplication`、`CancelApplication`；`application_query.go`：`ListApplications`。受影響隊伍集合先無鎖算出、依 id 升序單一語句鎖住、上鎖後重查（變大回 409 `PARTY_CONCURRENT_CHANGE`）。
+  - `identity.LockCharacterShared`（審核時共享鎖申請角色）與 `identity.HasDiscordIdentity`（`allow_unlinked`）；party 新增 `messaging` 依賴（design/01 §4 原本就列在相依表）。
+  - 事件 `party.application_created`、`party.application_cancelled`、`party.member_joined`、`party.status_changed`；申請與審核 SQL 在 `db/queries/party/application.sql`。
+  - 順手修正 3.2 遺留：`viewer.has_pending_application` 原本只在隊伍有密碼時才查，現在對所有非成員都查。
+- **影響前端契約**：新增 `POST／GET /parties/{id}/applications`、`PATCH／DELETE /parties/{id}/applications/{applicationId}`（欄位見 design/03 §11）；新增事件 `party.application_created`、`party.application_cancelled`、`party.member_joined`、`party.status_changed`；新增錯誤碼 `PARTY_JOIN_METHOD_INVALID`、`PARTY_UNLINKED_NOT_ALLOWED`、`PARTY_ALREADY_MEMBER`、`PARTY_APPLICATION_EXISTS`、`PARTY_NO_COMPATIBLE_SLOT`、`PARTY_APPLICATION_NOT_FOUND`、`PARTY_APPLICATION_NOT_PENDING`、`PARTY_APPLICANT_UNAVAILABLE`、`PARTY_CONCURRENT_CHANGE`；`GET /parties/{id}` 的 `viewer.has_pending_application` 現在對無密碼隊伍也正確。
+- **測試結果**：單元測試（`jobclass`、`domain/application_test.go`）先確認失敗再實作；整合測試在本機 Docker PostgreSQL 16 與 Redis 7 執行，涵蓋申請、接受、拒絕、取消、席位挑選與重新判斷、排他（含免審核）、預約隊伍不佔用、密碼與 Discord 資格、快速隊伍，以及兩個並發情境（六人搶一個空位只成功一人；同一角色被四個即時隊伍同時接受只成功一次）。整合測試是寫在實作之後才第一次執行，過程中測出兩個錯誤（預約隊伍接受時誤判集合變大、`has_pending_application` 的遺漏）並已修正。
+- **未完成／已知限制**：
+  - 本機沒有 cgo，整合測試未加 `-race`，由 CI 執行；Windows 沒有 make，改以分項指令執行。
+  - 被踢次數上限隨 3.6、visitor 狀態回復隨 3.6、額滿時 `party.status_changed` 的留存通知隨 3.4 定義；公會隊伍的申請隨 5.x。
+  - 待審申請列表沒有設上限以外的保護：每頁最多 100 筆，申請總量由「同角色同隊一筆待審」與限流間接約束，沒有另外設單隊申請上限。
+- **做了哪些小型決定**：偏好席位只是紀錄、不參與挑選（附錄 §6.2 的優先順序沒有它）；隊長帳號的其他角色申請自己的隊伍免密碼；`decided_by` 用審核者目前角色（沒有目前角色時為 NULL）。皆寫進 design/03 §11。
+- **下一步**：3.4 直接加入（快速隊伍）、離隊、踢人；席位 CRUD；`PATCH`。
+
+## 2026-12-13 — 3.4 成員、席位與隊伍設定
+
+- **分支／PR**：`feat/3.4-party-members-slots`，尚未提交或開 PR。
+- **完成**：公開快速隊伍直接加入、指定角色或全部非隊長角色離隊、踢人與帳號累計三次上限、席位管理、手動佔位、隊長放入自己角色、隊伍設定部分更新。隊長放入角色仍受活動排他約束。額滿與恢復招募僅送即時事件。
+- **影響前端契約**：七個端點與錯誤碼見 design/03 §12，新增 `party.member_left`、`party.updated` 與取消原因 `SETTINGS_CHANGED`。回退 migration 會將該原因歸為 `REMOVED_BY_EDIT`。
+- **測試**：新增領域與 HTTP 整合測試，涵蓋多人搶位、最後一角離隊撤銷、佔位與活動排他回滾、轉即時前成員異動、隱藏隊伍授權、改密碼與申請連動。修正舊申請流程在鎖定後隊長身分改變時須保留 409 的回歸。詳情讀取改用一致快照，補測時間超界、被踢上限阻擋既有申請、其他隊伍申請異動與隊長放入角色的申請連動。
+- **決定**：見 design/08 C57–C60。全部離隊保留隊長，隊長的其他角色走自行離隊。快速加入重送回 204。
+- **未完成／已知限制**：visitor 進房及離隊後回復隨 3.6，隊長主動解散和隱藏隨 3.8，公會隊伍隨 5.x。
+- **下一步**：3.5 整包編輯。
+
+## 2026-12-13 — 3.4 離隊與踢人的訂閱撤銷驗證
+
+- **分支／PR**：`feat/3.4-party-members-slots`，[#51](https://github.com/tian841224/oneshort-backend/pull/51)。
+- **完成**：補上 design/08 C57–C60 的確認日期與 design/03 §12 的撤銷流程說明。只補文件與測試，業務邏輯與前端契約不變。
+- **測試**：不啟動背景派送器，從 HTTP 操作驗證最後一個角色離隊或被踢時，outbox 留存一筆，玩家的 WebSocket 也立即收到一次隊伍與聊天訂閱撤銷。仍有角色在隊或請求被拒時不發送。離隊、踢人與 outbox 提交及回滾測試開啟競態偵測各通過三次。
+- **決定**：沿用共用 `outbox.Writer` 在交易提交後直接發布的機制，隊伍用例只需在交易內寫入撤銷事件。
+- **本機驗證**：Tian 確認只改測試或同時改測試與文件時，只跑新增或修改的案例。純文件免跑測試。已同步至 AGENTS.md、framework/08 §1.1、framework/13 §8 與專案技能，CI 關卡維持不變。
+- **未完成／已知限制**：本次補測範圍限於自行離隊與踢人，PR 待自動合併。
+- **下一步**：合併至 `develop` 後進入 3.5 整包編輯。
+
+## 2026-12-13 — 3.5 編輯隊伍
+
+- **分支**　`feat/3.5-party-replace`，PR 以 `develop` 為目標。
+- **完成**　新增 `PUT /parties/{partyId}`。鎖定角色與隊伍後比對編輯前的版本和名單，一次調整席位、換格、手動佔位與明確移出。房間設定仍由 `PATCH` 儲存。
+- **決定**　design/08 C61–C65 記錄 Tian 確認的通知、編輯範圍、刪格、換格與手動佔位規則。design/03 §13 說明傳入欄位與兩種衝突，design/05 §3 記錄不可關閉的 `party.member_removed` 通知。
+- **測試**　以 PostgreSQL、Redis 與 HTTP 驗證換格、縮編、資格、版本衝突、同時儲存、偏好席位重判及回滾。從 WebSocket 驗證最後一個角色離開後才撤銷訂閱。
+- **未完成／已知限制**　僅支援已開放的公開隊伍。公會管理權隨公會功能實作。
+- **下一步**　自動合併至 `develop` 後進入 3.6 快速隊伍 visitor。
+
+## 2026-12-13 — 3.6 快速隊伍看房
+
+- **分支**　`feat/3.6-party-visitors`，PR 以 `develop` 為目標。
+- **完成**　新增 `PUT /parties/{partyId}/visitors/me`、詳情 `viewer.is_visitor` 與 `party:{id}` 狀態訂閱授權。進房檢查帳號累計被踢次數，自行離隊或取消申請時恢復看房，資格消失時撤銷訂閱。
+- **決定**　Tian 在 design/08 C66–C70 確認開放房頻道、未綁 Discord 看房、同帳號密碼共用，以及離隊和移出後的看房規則。詳見 design/03 §14。
+- **即時事件**　`subscription.revoked` 的直接發布與 outbox 副本共用事件 ID。gateway 依 ID 忽略重複撤銷，讓玩家離隊後以看房者身分取得的新訂閱繼續生效。
+- **測試**　以 PostgreSQL、Redis、HTTP 和 WebSocket 驗證帳號與隊伍隔離、密碼變更、訪客限制、角色轉換、並發進房、交易回滾與訂閱撤銷。進房重送、等待期間改密碼、入隊失敗與撤銷案例開啟競態偵測各通過三次。
+- **未完成／已知限制**　隊伍聊天隨 3.7 啟用。關團清理與訪客帳號生命週期分別隨 3.8、3.9。
+- **下一步**　自動合併至 `develop` 後進入 3.7 隊伍聊天與參與歷史。
+
+## 2026-12-13 — 3.6 快速隊伍加入方式驗證
+
+- **分支／PR**　`feat/3.6-party-visitors`，[#53](https://github.com/tian841224/oneshort-backend/pull/53)。
+- **完成**　補充 design/03 §14 的密碼與審核互斥規則，以及兩種加入方式各自恢復看房的條件。建立與編輯都受領域規則和 `parties_quick_auth_ck` 約束，沿用既有業務邏輯與前端契約。
+- **測試**　以 HTTP 驗證建立時同開密碼與審核、審核房加密碼、密碼房開審核都會失敗。確認自行取消、審核通過後主動離隊與直接加入後主動離隊都能回到看房狀態。
+- **決定**　Tian 確認這輪 Roadmap 的 PR 若被標為 `needs-human`，有明確規格可依循時自行處理並交回自動審查。需要決定規格或商業邏輯才暫停詢問。
+- **下一步**　等 PR 自動合併至 `develop` 後再進入 3.7。
+
+## 2026-12-13 — 合併前追蹤未解決的審查意見
+
+- **分支**　`feat/3.6-party-visitors` 工作樹，尚未提交這次 CI 調整。
+- **完成**　自動合併前等待必要檢查通過，依最新審查報告逐項建立 Issue。重跑略過已開過的單，包含已關閉項目。
+- **決定**　Tian 確認未解決的 Low、Suggestion 每個問題各一張，開單失敗暫停自動合併。流程與導入限制見 ADR-DRAFT-18。
+- **測試**　以 Go 測試和模擬 GitHub CLI 驗證篩選、部分失敗與重跑，未在 GitHub 實際開單。
+- **下一步**　首次導入需人工核對，待目標分支包含新版 `reviewverdict` 後，再由後續 PR 驗證自動開單與合併。
+
+## 2026-12-13 — 提交 CI 開單流程
+
+- **分支**　#53 合併後從最新的 `develop` 建立 `codex/ci-review-issues`，單獨提交審查意見開單流程。
+- **驗證**　程式碼與資安複審通過。Linux 容器內的 `make check`、`actionlint` 和 `zizmor` 均通過。
+- **下一步**　核對首次導入 PR 的必過檢查與最新報告，逐項確認未解決的意見都有對應的 Issue 後再合併。
+
+## 2026-12-13 — PR #54 提交紀錄補正與審查意見追蹤
+
+- **紀錄補正（#57）**　前兩筆分別記錄開發與提交時點。「尚未提交」僅指開發當時。CI 修改最初在 `feat/3.6-party-visitors` 工作樹中撰寫，未隨 #53 提交。#53 合併後才從 `develop` 建立 `codex/ci-review-issues`，以 `b634684` 提交，經 [#54](https://github.com/tian841224/oneshort-backend/pull/54) 合併至 `develop`（`3db5e89`）。
+- **首次導入結果**　#54 的七項必要檢查與審查都通過。當時目標分支尚未支援 `-issues`，開單工作失敗並暫停自動合併。已在合併前手動建立及核對 #55～#58。
+- **本次分支**　`codex/ci-review-followups`。補上 `ready_for_review` 的適用範圍，統一自動合併條件，並讓 Issue 摘要中的裸網址顯示為純文字。
+- **驗證與下一步**　審查報告新增背景、問題與影響、建議作法和驗收條件，讓讀者能直接從 Issue 理解問題。開單請求測試涵蓋必填欄位、整批停止、敏感說明不公開和連結處理。開 PR 後比對最新審查報告、開單工作及 GitHub Issue。
+
+## 2026-12-13 — 核對歷史 PR 的審查意見與修正
+
+- **分支**　`codex/resolve-review-backlog`，從 `47e2015` 開始，核對 #59～#85 與 #87。#86 已實際在合併前開出 #87。
+- **隊伍**　密碼驗證欄位限 1～20 字，超長輸入改回 400。補上兩種清單共用篩選、排序、分頁與已關閉隊伍不可編輯的整合測試，調整共用錯誤訊息與註解。
+- **身分與即時通訊**　說明 Discord 在完整與部分組裝的差異，讓測試直接控制 WebSocket 寫入。#61 於 Linux 隔離容器以 `go test -race -tags integration ./internal/platform/realtime -run '^TestGateway_CloseSessionBackpressureResyncAndShutdown$' -count=10 -v` 量測。十次都在第 45 則 64 KiB 事件遇到緩衝區滿，迴圈耗時約 116～448 毫秒，中位數約 125 毫秒，整個案例每次 2.53～2.88 秒。保留 1,000 則上限，供不同環境的緩衝差異使用。這是本機量測，未取得 GitHub runner 的逐次耗時。
+- **CI**　核對版本標記、報告分隔、測試覆蓋與重試訊息，補上停止原因與逐項解析測試。推送只要求內容寫入，兩次套用前比對 patch 摘要。清理分支前比對提交，刪除失敗時核對分支是否仍存在。#83 的連續訊息符合服務規格，保留原順序並加測。執行來源與首次啟用順序見 ADR-DRAFT-18。
+- **待量測**　#62 以 #40～#54、#86 共 16 支 PR 最後一版的兩個合併父提交，依目前 CI 排除 sqlcgen 與 go.sum 重建差異，範圍為 5,388～200,117 位元組，0 支超過 800,000。未取得各次實際用量與費用。#82 查閱截至 #86 的 14 次 Claude PR Review 執行，5 次執行「Claude 修正」，全數成功，步驟各耗時 16、27、35、35、37 秒。步驟未區分單次請求、長回覆與成功重試，無法推算長回覆逾時比例。兩項均保留目前限制，待取得對應用量與耗時再評估。
+- **驗證與下一步**　以隔離環境驗證隊伍案例、審查與自動修正腳本，並模擬分支清理、摘要比對及停止原因。新流程合併後追蹤第一次實際自動修正推送。
+
+## 2026-12-13 — PR #88 分支清理工作流程檢查
+
+- **原因與處理**　GitHub runner 的 actionlint 會呼叫 ShellCheck，將 GraphQL 變數判成未展開的 Shell 變數。只在該查詢標示 SC2016 例外，保留原查詢、提交比對及刪除條件。
+- **驗證與下一步**　在有 ShellCheck 的環境重跑 actionlint，並核對 PR 最新提交的審查報告與自動建立的 Issue。
+
+## 2026-12-13 — 3.6a 同帳號的即時隊伍限制
+
+- **分支**　`feat/3.6a-party-account-exclusivity`，已同步合併 #88 後的 `develop`。
+- **完成**　建隊、申請、審核、快速加入、隊長放入角色與預約改即時，均按帳號檢查即時席位。先加入的隊伍保留，其他即時隊伍的待審申請自動取消。會員合併預覽和確認也會檢查雙方隊伍與待審狀態。
+- **決定**　Tian 確認同隊可有多個角色，必須全部離開才可佔用另一支即時隊伍。預約隊伍不受限。見 design/08 C71、design/03 §11 與 ADR-DRAFT-19。
+- **登入合併**　Tian 確認會員登出後再以訪客加入別隊，登入原帳號時保留原會員席位。訪客移出後本人必收通知，隊長交接不另發接任通知，無人接任就關團（C72）。其餘訪客資料搬移與去重仍在 3.9。
+- **驗證**　同帳號跨隊並發加入、兩隊長並發接受、預約轉即時期間成員離隊或申請取消，各開啟競態偵測通過三次。另驗證合併預覽後的資格變動與歷史保留。用 1 萬個角色、5 千支隊伍與 5 千筆申請執行 `EXPLAIN`，五條查詢皆使用既有索引。
+- **複審後驗證**　等候帳號鎖時跨過預約時間、待審者同時在另一隊入隊、隊長放入角色時處理舊申請、收養訪客時原席位同時移除、隊長交接與關團事件、登入交易回滾、登入合併與審核交錯、離隊及取消申請歷史等案例均開啟競態偵測通過三次。補查訪客合併、關團取消和接任查詢的執行計畫，皆使用既有索引。
+- **登入到期**　審核申請與預約改即時若在等待帳號鎖期間到期，回 401，名單與申請維持原狀，不增加通知或事件。兩項案例皆先重現問題，再開啟競態偵測通過三次。
+- **限制**　保留既有成員紀錄，未在真實環境執行資料搬移。跨角色限制需要所有入隊寫入端使用新規則。
+- **下一步**　自動合併後進入 3.7，實作隊伍聊天、參與歷史、我的申請和最近活動。
+
+## 2026-12-13 — 調整 PR 自動審查的輸出上限
+
+- **分支／PR**　`feat/3.6a-party-account-exclusivity`，#90。
+- **原因與處理**　第一次審查因 `max_tokens` 沒有產生報告，重跑得到的報告仍被截斷。依 Tian 要求撤掉專案額外設定的 16,000 tokens 限制，改用 Sonnet 5.5 單次 128,000 tokens。保留留言篇幅與截斷判斷。見 ADR-DRAFT-17。
+- **驗證與下一步**　假 API 測試先重現送出 16,000 的舊行為，改為 128,000 後，審查與報告判讀測試通過。推送後確認 #90 取得完整報告並由 GitHub 自動合併。
+
+## 2026-12-13 — 3.7 隊伍聊天、參與歷史、我的申請與最近活動
+
+- **分支／PR**　`feat/3.7-party-chat-history` → `develop`。
+- **完成**　一般與快速隊伍的 `party:{id}:chat` 可訂閱及發言，提供聊天歷史、訪客訊息搬移、關團清除與活動 view。新增 `GET /parties/{partyId}/messages`、`GET /me/party-history`、`GET /me/applications`、`GET /activity/recent`。
+- **決定**　依 Tian 確認的 C73–C76，發言使用目前選取的在隊角色。讀取從帳號本次連續在隊期間算起。離隊人數取整批離隊前的佔位數，隱藏房保留自己的待審摘要。見 [ADR-DRAFT-20](../adr/ADR-DRAFT-20-party-chat-visibility.md)。
+- **驗證**　以一次性 PostgreSQL、Redis 驗證訊息重送、雙連線共用帳號額度、入隊和發言並行、通知外鍵與發言鎖相容、延遲推播、訪客歷史搬移、收養後的隊聊資格、兩種登入與取消申請並行、登入與升級等鎖期間到期時保留訪客原始資料、通知搬移時僅鎖定來源收件者、登入回滾、清理、升降版、分頁與不同主機時鐘偏差下的多批離隊。使用 5,000 支隊伍與 50,000 則聊天訊息確認查詢計畫。
+- **限制**　舊紀錄缺少離隊人數時依在隊區間估算。升版須停用舊版寫入端，回滾不保留起點與人數快照。未在真實環境執行 migration。
+- **下一步**　合併後進入 3.8。實作隊伍解散、閒置掃描、確認仍在、隱藏與取消隱藏。
+
+## 2026-12-14 — 3.8 隊伍解散、隱藏與閒置生命週期
+
+- **分支／PR**　`feat/3.8-party-lifecycle` → `develop`。
+- **完成**　`DELETE /parties/{partyId}`、`POST /parties/{partyId}/liveness`、房間 `PATCH` 的 `hidden`，以及每分鐘的 `party.lifecycle-sweep`。共用關團交易結束席位、取消申請、清除看房、密碼驗證與隊聊、通知及撤銷訂閱，保留關團當下的名單供參與者查看 72 小時。
+- **決定**　依 Tian 確認的 C77–C83，區分手動和閒置隱藏，快速隊伍只有房主能確認，全員聊天都算活動。最後提醒等通知寫入才起算 5 分鐘。看房者隱藏期間停收更新，原驗證有效時可在公開後重新訂閱。帳號驗證鎖與通知外鍵的相容方式見 [ADR-DRAFT-21](../adr/ADR-DRAFT-21-session-lock-and-party-notifications.md)。
+- **驗證**　一次性 PostgreSQL、Redis 驗證 60、115、120 分鐘邊界，模擬排程遲到、通知等鎖、203 隊分批首筆失敗與整批失敗、候選選出後仍有人確認、撤銷先於關團事件送達、等待發言提交、解散與提醒並行、時鐘誤差、關團回滾、訪客過期清除、72 小時名單和 30 天歷史。以 5,000 支隊伍與 50,000 筆聊天檢查索引，另以 20,000 席位資料核對我的隊伍與詳情。新索引與 `party.character_participation_v` 升降版各兩次，隊伍筆數不變。
+- **限制**　只在一次性資料庫驗證。實際環境建立索引會短暫阻擋隊伍寫入。先套用 migration，關團功能啟用前需停用舊的訪客清除工作。回滾前先停用依賴檢視表的新版工作。提醒以伺服器寫入時間起算，客戶端離線期間無法保證即時收到。
+- **下一步**　合併後進入 3.9，處理訪客過期、合併與示範隊伍。
+
+## 2026-12-14 — AI PR 自動化改用共用流程
+
+- 分支／PR：`codex/shared-ai-pr-workflow`，基於 `develop`，尚未推送或開 PR。
+- 完成：以 `ai-pr.yml` 呼叫 `ai-pr-workflow` 的 `v1` 對應提交 `3430a56`，移除兩份舊流程及其 Go 工具。五級判準移入 `AGENTS.md`，分支、可寫目錄、SQL 例外及 Go 驗證留在後端。CI、CodeQL、Demo 部署及前端契約不變。
+- 驗證：隔離環境的 `make check`、修正後驗證指令、actionlint、16 組事件與模擬報告檢查通過。可用 Node.js 24 重跑 `.github/tests/ai-pr.mjs`。
+- 未完成／已知限制：尚無實際 PR 的端到端結果。目標分支合併新版 `AGENTS.md` 後才會採用完整的專案分級補充。
+- 決定：共用流程固定引用完整 SHA，專案設定與升版驗證見 [ADR-DRAFT-22](../adr/ADR-DRAFT-22-shared-ai-pr-workflow.md)。
+- 下一步：待本分支進入 PR 階段，確認重審、修正、開單與合併後的分支清理。
+
+## 2026-12-14 — 3.9 訪客生命週期與示範隊伍
+
+- **分支／PR**　`feat/3.9-party-guest-lifecycle` → `develop`。
+- **完成**　訪客登出、過期或登入既有會員時，在同一交易離隊、交接或關團、取消訪客申請並清除本人的看房資格。保留會員原有資料和其他看房者的驗證。過期排程補處理先前未釋放的資格。`oneshort seed` 依示範隊伍 ID 只補缺少的快速房或隔天的預約團。
+- **決定**　依 Tian 確認的 C84–C87，註冊新會員原地升級，登入既有會員不移轉訪客資料。登入回應以 `guest_ended` 取代 `guest_merge`，只提示一次。訪客發言維持原名和原有期限。交易與清除條件見 [ADR-DRAFT-23](../adr/ADR-DRAFT-23-guest-lifecycle.md)。
+- **驗證**　使用一次性 PostgreSQL、Redis 驗證 PIN 與 Discord 登入和註冊、登出、過期、開發用身分切換、已過期但仍待審的申請、隊長交接、舊隊伍補交接、手動佔位、無人接任、看房與聊天保留、多筆登入撤銷、單筆逾時、交易回滾及並行。驗證兩份 migration 升降版、示範資料重跑、同時建立、角色代碼被並行註冊、只補缺少的隊伍及避免影響玩家。以 1 萬個帳號、5 千支隊伍與 1 萬筆訊息核對查詢計畫。
+- **限制**　只在一次性環境驗證。先套用 migration，切換登入流程前需停用仍會搬移訪客資料的舊程式。過去已完成的資料搬移無法自動還原。回滾示範隊伍對照前須先保存對照，見 [framework/10 §2.3](../framework/10-deployment-environments.md#23-示範資料)。
+- **下一步**　合併後進入 4.1，確認攻略 HTML 清洗、資料表與模板驗證規格。
+
+## 2026-12-14 — 5.1 公會核心與 HTML 清洗
+
+- **分支／PR**　`feat/5.1-guild-core` → `develop`。
+- **完成**　建立 `platform/sanitize`（bluemonday 公會富文字白名單、`VisibleRuneCount` 與 Fuzz 測試）與 `platform/crypto` 密碼雜湊（直接使用 `bcrypt` 並由領域層限制 72 位元組上限）；新增 `guild` 資料表與 `party.parties.guild_id` 外鍵、sqlc 查詢、`guild.created`/`guild.updated`/`guild.disbanded` 即時事件、`internal/guild`（建立、更新、解散、查詢、房間權限與解散撤銷快速通道）並掛載至應用程式組裝根，同步更新 `design/04`、`design/05`、`framework/07`、`framework/14` 與 `roadmap`。
+- **決定**　移除 `guilds.slug` 全數改用 UUID 路徑；`guild` 採扁平主套件搭配 `domain/` 子套件保護聚合不變量與授權規則；`5.1` 先建 `guild.guilds`、`guild.guild_members` 與 `party.parties.guild_id` 外鍵，解散連動關閉公會隊伍於 `5.2` 串接。
+- **驗證**　使用一次性 PostgreSQL 與 Redis 容器驗證結構約束與兩次升降版、用例交易回滾與並行衝突、HTTP 建立／更新／解散／搜尋／分頁與 `password_hash` 不外洩、WebSocket 房間授權與解散撤銷資格、以及 5,000 筆公會列表 `EXPLAIN` 查詢計畫；執行產生碼比對、`golangci-lint`、`archcheck`、`go build` 與單元測試。
+- **限制**　僅於本機一次性容器與 `CGO_ENABLED=0` 環境驗證（未啟用 `-race`）。整合測試中既有的 `TestPartyPersonal_ApplicationsByAccount` 與 `TestPartyUpdate_TimeAfterAccountLock/清空預約從取得鎖後算起` 在 Windows 本地時區（`+0800 CST`）下呈現與主分支基準相同的時間物件時區比對差異，非本次變更引入。
+- **下一步**　進入 `5.2 公會加入、審核、成員管理、交接與配對支援`。
+
+## 2026-12-14 — 5.2 公會加入、審核、成員管理、會長交接與公會隊伍
+
+- **分支／PR**　`feat/5.2-guild-membership`，從 5.1 的 [PR #101](https://github.com/tian841224/oneshort-backend/pull/101) 合併後的 `develop`（`8a21b5e`）開始。
+- **完成**　新增九條公會會員 API、入會申請與審核通知、職務調整與會長轉讓。公會隊伍支援建立、列表、管理、申請、即時訂閱與隊聊資格。離會或被踢時，在同一交易將該帳號的所有角色移出公會內未關閉的隊伍，取消該帳號的待審入隊申請、撤銷其密碼檢視授權，並交接隊長或關團。公會解散時關閉所有未關閉隊伍。
+- **決定**　[design/08 C88–C92](../design/08-confirmed-decisions.md) 記錄轉讓後原會長降為一般成員、改制後保留入會申請、隱藏隊伍依 ID 管理、關團唯讀、離會隱藏個人紀錄與隊長交接通知。公會歷史摘要須明確指定 `status=CLOSED`，詳情仍限關團時在隊且現為公會成員的帳號於 72 小時內查看。
+- **驗證**　一次性 PostgreSQL 與 Redis、Linux Go 1.27.5。程式與資安複審通過。`go build ./...` 和 `GOFLAGS=-timeout=45m make check` 全數通過（產生碼比對、lint、架構檢查、單元與 `-race` 整合測試）。`internal/app` 耗時 700.187 秒，延長的逾時上限僅套用於本機檢查。已驗證幹部在隊與未入隊時代關隱藏隊伍的通知署名、收件人與關團唯讀限制。涵蓋分身、主機時間差、舊席位及 30 天保留期限。另將爭取最後一個名額、同時轉讓、重新驗證職務、保留原有席位與回滾五個案例打亂順序各跑三次。
+- **查詢計畫**　PostgreSQL 16 的 `EXPLAIN (ANALYZE, BUFFERS)` 使用 20 萬筆會員及 20 萬筆待審申請。公會列表、我的公會、成員與待審申請的首頁和次頁分別使用 `guilds_active_list_idx`、`guild_members_mine_idx`、`guild_members_list_idx`、`guild_join_requests_pending_idx`。四個列表的次頁游標都由索引處理，公會人數統計按帳號主鍵查詢，避免逐筆重掃帳號表。另以公開、公會各 2 萬支隊伍驗證預設列表、關團及條件分頁均使用 `parties_guild_status_idx`，個人隊伍與參與歷史使用 `party_members_character_id_idx`，批次席位使用 `party_members_slot_id_idx`。資料含 4,000 筆未結束的舊關團席位。個人歷史缺少人數快照時，從 `party.member_periods_v` 依參與期間計數，使用 `party_members_party_id_idx` 與 `parties_pk`。以在隊、關團、提前離隊共 21 筆驗證人數皆正確。通用與自訂查詢計畫均未循序掃描隊伍或成員大表，各跑八次捨棄首輪後的執行時間中位數分別為 1.17 與 1.22 毫秒。
+- **限制與下一步**　完成本機驗證，尚未開 PR 或執行遠端 CI。待 5.2 合併至 `develop` 後，進入 5.3 公告與公會聊天。
+
+## 2026-12-14 — 5.2 公會密碼入會與審查修正
+
+- **分支／PR**　`feat/5.2-guild-membership` → `develop`，[PR #102](https://github.com/tian841224/oneshort-backend/pull/102)。
+- **完成**　保留 `6200262` 的訪客過期關團修正。密碼入會在交易外預留帳號與公會、來源 IP 兩層額度並比對密碼。取得鎖後重新確認登入狀態、成員資格與入會設定。設定改變時回 409，超過額度時回 429 與 `Retry-After`。
+- **決定**　依 design/08 C93，公會額度獨立於隊伍，只計密碼錯誤。即使 Redis 狀態切換也退還至原始計數。若當時 Redis 無法退還，記錄警告並等額度按時間回補。
+- **驗證**　獨立程式與資安複審通過。一次性 PostgreSQL 及 Redis 上的 `go build ./...`、`GOFLAGS=-timeout=45m make check` 通過，涵蓋設定變更、等待鎖時登入到期、額度回補邊界及 Redis 降級與恢復。
+- **下一步**　待 GitHub 重審、必要檢查通過且 PR 合併到 `develop` 後再進入 5.3。
+
+## 2026-12-14 — 5.2 減少整合測試重複登入
+
+- **分支／PR**　`feat/5.2-guild-membership` → `develop`，[PR #102](https://github.com/tian841224/oneshort-backend/pull/102)。
+- **完成**　公會與隊伍測試改由身分模組在獨立測試資料庫建立免 PIN 會員。登入、PIN、既有角色與示範帳號的驗證仍走 HTTP。保留所有原有案例，新驗證併入既有隊伍測試檔。同步更新 framework/13、14。
+- **決定**　維持 Go 每套件 10 分鐘及 CI 工作 20 分鐘上限，保留 `-race`。不更動正式服務、路由或前端契約。
+- **驗證**　程式與資安複審通過。單獨以 `-race -tags integration -count=1` 執行 `internal/app`，285 個頂層測試全數通過，耗時從 589.084 秒降至 238.794 秒。幹部代關隱藏隊伍仍涵蓋在隊與未在隊兩種情境。
+- **下一步**　依使用者指示直接推送，由 GitHub CI 驗證全專案，合併到 `develop` 後進入 5.3。
+
+## 2026-12-14 — 5.3 公告與公會聊天
+
+- **分支／PR**　`feat/5.3-guild-content` → `develop`。確認 [PR #102](https://github.com/tian841224/oneshort-backend/pull/102) 合併至 `210610e` 後開始。
+- **完成**　新增公會公告的查詢、建立、修改、刪除與三種房間事件。幹部只能修改或刪除自己的內容，能單獨置頂或取消置頂任何公告。公會聊天沿用 `chat.send` 與 `chat.message_created`，送出與重送時重驗目前角色和公會資格。
+- **決定**　依 design/08 C94–C97，公告保留舊資料，先取最新 50 則再置頂排序。現任成員可讀最近 30 天內最新 100 則聊天，含入會前的訊息。只儲存清洗後 HTML 與原文雜湊。會員的公會發言可達 128 KiB。
+- **驗證**　使用一次性 PostgreSQL 和 Redis 驗證公告授權與交易回滾、聊天分頁與去重、保留期限及 migration 升降版。各以 20000 筆測試資料確認公告與聊天歷史使用索引。完整檢查依使用者指示交給 GitHub CI。
+- **下一步**　確認本次 PR 通過檢查並合併至 `develop` 後，檢視 5.4 遊戲週期與配對偏好的設計。
+
+## 2026-12-14 — 5.3 測試精簡
+
+- **分支／PR**　`feat/5.3-guild-content` → `develop`，[PR #103](https://github.com/tian841224/oneshort-backend/pull/103)。
+- **完成**　合併服務組裝、訪客登入、公會隊伍、隊伍活動及通知的測試檔，從 149 份減為 144 份。重複的空字串登出、角色代碼格式和關團通知檢查沿用既有案例。保留各路由的錯誤碼、回應、通知、回滾和活動時間斷言。
+- **決定**　同一用例優先擴充既有測試檔，見 framework/13、14。通知測試依三種登入失效狀態各自建立資料庫，四種異動使用不同帳號、通知及時鐘。正式服務、前端契約、`-race` 與 CI 時限均未變更。
+- **驗證範圍**　針對合併與修改的案例打亂執行順序。全部套件由 GitHub CI 驗證。
+- **下一步**　確認 #103 已合併至 `develop` 後，檢視 5.4 的遊戲週期、配對偏好、每週確認與 BOSS 設定。
+
+## 2026-12-14 — 5.3 補齊內文驗證與精簡後的測試對照
+
+- **分支／PR**　`feat/5.3-guild-content` → `develop`，[PR #103](https://github.com/tian841224/oneshort-backend/pull/103)。
+- **完成**　公會公告新增、編輯和聊天發言都在清洗前檢查內文原文，含零字元時拒絕整筆異動。公會介紹維持既有清洗方式，行為見 design/08 C98。
+- **測試對照**　`TestQuickLoginAPI_StatusAndFullLifecycle` 使用 `BAD-CODE` 驗證 HTTP 400、錯誤碼與欄位。`TestMalformedToken_SkipsDatabase/empty_token` 驗證空字串登出不查資料庫且不廣播。`TestPolicy_NotifyOnClose` 同表驗證隊長過期只通知其他成員，不通知隊長或未占隊長席的離隊訪客。移除上述三個重複檢查，不新增測試檔。
+- **驗證**　修正前夾帶零字元的公告新增與編輯分別回 201、200，聊天也會發布事件。修正後拒絕異動，公告列表、事件數和聊天紀錄不變。六個套件共 20 個相關頂層測試以 `-race` 和隨機順序執行通過。
+- **下一步**　由 GitHub 重審及執行完整 CI，確認合併後再開始 5.4。
+
+## 2026-12-14 — 5.4 遊戲週期、公會 BOSS 設定、角色偏好與候選總覽
+
+- **分支／PR**　`feat/5.4-guild-matching-setup` → `develop`，尚未開 PR。
+- **完成**　擴充 `kernel/gamecalendar`（`NextCycle` 嚴格下週一、`Cycle.DisplayEnd`、`SlotTime`、`Contains`、`EncodeBitString`／`DecodeBitString`）；新增 `guild_boss_configs`、`guild_member_preferences`、`guild_weekly_participations` 資料表與 sqlc 查詢；實作 5 條路由（`GET/PUT /guilds/{guildId}/boss-configs`、`GET/PUT /guilds/{guildId}/me/preferences`、`GET /guilds/{guildId}/match-candidates`），並於離會、被踢與解散同交易清除 `guild_weekly_participations` 且保留角色偏好。
+- **決定**　依 design/08 C99–C102，`PUT /me/preferences` 改以每角色一筆為單位，不允許空 `boss_ids` 或空 `time_slots`；停用角色於 `GET` 與候選總覽隱藏、編輯其他角色時仍保留資料列；`GET /boss-configs` 開放現任成員讀取、`PUT /boss-configs` 限會長與幹部並採整份取代；`GET /match-candidates` 的 `boss_id` 選填並併入 5.4 完成。
+- **驗證**　透過本機 Kiri 啟動一次性 `postgres:16-alpine` 與 `redis:7-alpine` 容器，通過 migration 約束與兩次升降版測試、端到端 HTTP 權限／合併／跨週期／停用角色／離會清理／並發測試，以及 2,500 筆資料的 `EXPLAIN (ANALYZE, BUFFERS)` 查詢計畫驗證（無全表掃描）。另完成 `golangci-lint`、`archcheck`、`check-generated` 與全專案單元測試。本機 Windows 無 cgo 環境，未執行 `-race`。
+- **下一步**　待本分支通過審查與合併至 `develop` 後，進入 5.5 配對演算法與黃金測試資料。
+
+## 2026-12-15 — 隊伍、公會配對與共用 PR 流程的審查追蹤
+
+- **分支／PR**　`codex/review-issues-91-107` → `develop`。
+- **完成**　補上隊伍成員寫入入口的架構檢查（#95）。共用流程升版、調整設定或修改相容性測試時須在 PR 附手動驗證結果，工具需求見 framework/01 與 ADR-DRAFT-22（#98、#99）。移除無正式呼叫端的遊戲週期函式並釐清公會偏好測試註解（#105、#106）。
+- **評估**　訪客登入已改用身分結束流程（#91、#94）。整隊編輯只會以 `REMOVED_BY_EDIT` 移出成員（#93）。保留完整的候選總覽與個人偏好（#107），不變更前端契約。
+- **驗證與限制**　直接呼叫產生碼的範例在新增檢查前通過，新增後被攔下。單一公會 300 人各 5 角、每角選 28 或 336 個時段時，7 次本機 HTTP 請求的中位數分別是 23.7 和 30.6 毫秒，未涵蓋正式網路傳輸。
+- **下一步**　確認審查修正合併，與 5.5 公會配對演算法核對時段換算的使用情形。
+
+## 2026-12-15 — 5.5 公會配對規格確認
+
+- **分支／PR**　`feat/5.5-guild-match-planner`，尚未開 PR。
+- **完成**　同步公會配對規則、隊伍生成條件及 design/08 C103–C108。每週排程附錄改為引用既有 C15 與 design/04 §5.4。
+- **決定**　公會共用 Discord 綁定要求，預設不要求。既有隊伍只排除已佔席角色，同日限制只計本次配對。職業上限只計指定席位。優先滿團，入選與隊長依志願、等級及角色 ID 決定。每個角色只列一次配對結果。
+- **驗證範圍**　僅同步文件，未變更現行 API 或事件契約。
+- **下一步**　5.5 演算法與黃金測試尚未完成。公會配對設定的儲存與建隊留在 5.6。
+
+## 2026-12-15 — 5.5 公會 BOSS 配對演算法與黃金測試
+
+- **分支／PR**　`feat/5.5-guild-match-planner` → `develop`，尚未開 PR。
+- **完成**　新增純函式 `domain.BuildMatchPlan`，依時段與志願分配角色，選出隊長，逐角色列出跳過或未配對原因。未變更 API、資料表或事件。
+- **決定**　依 design/08 C103–C108 實作。職業需求重疊時比較可行的整隊名單，必要席位都滿足後可用自由席補滿。輸入、輸出與組隊順序見 design/04 §5.2。
+- **驗證**　13 組黃金測試正反排列結果一致，涵蓋跨 BOSS 共用候選、職業席位排序、空名冊及清空設定，另驗證無效輸入與四人選三人的 1,792 種職業、帳號組合。公會領域測試通過 `-race` 與隨機順序檢查。
+- **下一步**　5.5 合併後進入 5.6，串接公會 Discord 綁定設定、試算與草案、建隊、每週排程及行事曆。
+
+## 2026-12-15 — 5.6 公會配對紀錄、建隊、每週排程與行事曆
+
+- **分支／PR**　`feat/5.6-guild-match-runs` → `develop`，接續已合併的 5.5（#109）。
+- **完成**　公會共用的 Discord 綁定設定、配對試算、分週草案、確認建隊、每週四自動配對、生成歷史、個人行事曆與示範公會。
+- **決定**　依 design/08 C109–C115 實作。幹部可跨偏好調整名單，確認時重驗資格，已佔席角色剔除後可在隊內調位。開放本週未開打場次補配，排程只重試失敗公會。
+- **架構**　配對回應重放前重新檢查職務（ADR-DRAFT-24）。只有配對來源及隊伍對照的兩個跨模組外鍵，額外核對公會及配對批次歸屬（ADR-DRAFT-25）。
+- **前端契約**　新增配對與行事曆五條路由，BOSS 設定增加 `require_discord`。新增公會 `guild.match.completed` 和帳號 `guild.match.assigned` 即時事件，欄位見 design/04、05、07。
+- **驗證**　並行確認只建隊一次、鎖定後職務與資格異動、降職和離會後重送、同角色跨隊、通知收件範圍、建隊後失敗回滾、跨週補配、時鐘回撥、目錄並行更新、排程重試與示範公會重跑。另驗證整批格式錯誤時的回應大小與欄位位置、1,024 筆合法調整、2,500 筆生成紀錄與隊伍對照的索引，以及一萬支手動隊的升降版。
+- **下一步**　5.6 合併後進入 6.1，實作系統公告、跑馬燈及示範公告。
+
+## 2026-12-15 — 6.1 系統公告、跑馬燈及示範公告
+
+- **分支／PR**　`feat/6.1-system-announcements` → `develop`，接續已合併的 5.6（#110）。
+- **完成**　系統公告分頁、彈窗、管理端新增與編輯、主要公告覆寫、刪除與清空、跑馬燈替換與清除。`oneshort seed` 首次以示範管理員發布歡迎公告。
+- **決定**　依 design/08 C116–C121，列表只把最新三則有效置頂排在最前面，其餘依建立時間排序。主要公告固定取最新有效公告。公開資料改變才通知重讀。
+- **架構**　管理查詢與重放重驗目前資格，寫入在同一交易先鎖帳號、再依集合取交易鎖，首次寫入也適用（ADR-DRAFT-26）。公開內容的寫入採用 `BindStrictJSON` 檢查完整請求，避免歧義欄位造成草稿誤發（ADR-DRAFT-27）。
+- **前端契約**　新增三條公開查詢、十條管理路由及 `system.announcements.changed`、`system.notice.updated` 事件。置頂使用 `pinned`，欄位與重讀時機見 design/05、06、07。
+- **驗證**　跨頁排序、停用遞補、撤權與重放、並行首次覆寫、交易與事件回滾、示範公告重跑不復原、migration 升降版，以及各一萬筆合成資料的查詢計畫。
+- **下一步**　6.1 合併後進入 6.2，核對公開問題回報、列表與管理端回覆規則。
+
+## 2026-12-15 — 6.2 問題回報
+
+- **分支／PR**　`feat/6.2-bug-reports` → `develop`，接續已合併的 6.1（#111）。
+- **完成**　公開提交與最新 50 筆回報分頁。管理員可查全部歷史、依狀態篩選、讀取詳情及獨立更新狀態和回覆。
+- **決定**　依 design/08 C122–C126，標題和描述公開，聯絡方式與回報者欄位只供管理查詢。回覆傳 `null` 清除，重送相同內容不刷新時間。匿名忽略冪等鍵，已登入的回報者可使用同一鍵重送，皆受 IP 限流。
+- **架構**　依 IP 限流的公開寫入由路由選用登入者的冪等處理（ADR-DRAFT-28）。已登入者寫入與重放均重驗身分。管理寫入先鎖帳號再鎖單筆回報，管理讀取在同一份快照檢查權限。
+- **前端契約**　新增兩條公開路由與三條管理路由，見 design/07。依 C127，這五條及後續待串接的新管理路由先只在整合測試掛載，前端接入時再一併開放。前端送出前須提醒勿在標題或描述填入個資，內容以純文字呈現。
+- **驗證**　原文字數、嚴格 JSON、過期與偽造游標、跨身分限流、撤權與重放、失敗重試、同鍵並行提交、時鐘回撥、並行更新、清除帳號、兩次升降版及一萬筆合成資料的查詢計畫。
+- **未完成／已知限制**　Telegram 指令在 6.4 實作。會員合併搬移回報屬 7.1，前端接入屬 7.4。
+- **下一步**　6.2 合併後進入 6.3，核對封禁、隊伍及公會管理規則。
+
+## 2026-12-15 — 6.3 封禁、隊伍與公會管理
+
+- **分支／PR**　`feat/6.3-admin-actions` → `develop`，接續已合併的 6.2（#112）。
+- **完成**　可預先封禁 Discord 身分、列出每輪歷史並解除指定輪次。管理員可查所有隊伍及公會，強制關團或解散。關團、通知、清除聊天及撤銷訂閱沿用既有流程。
+- **決定**　依 design/08 C128–C133，禁止封禁管理員。封禁撤銷已綁定帳號的所有登入，保留公會、席位與申請。強制關團使用 `ADMIN`，通知每個在隊帳號且不署名。已關閉或查無回 404，公會已停用或查無仍回 204。
+- **架構**　ADR-DRAFT-29 記錄 Discord 身分鎖和帳號鎖的順序。查詢與授權使用同一快照，寫入、重放分別重驗。升版新增 `bans_reason_ck` 與三個列表索引，若舊理由超長或全空白會回滾並保留原文。
+- **前端契約**　新增管理路由七條，詳見 design/07。依 C127，只在整合測試掛載。開放前先確認所有 Discord 登入、綁定與合併實例均已支援身分鎖。
+- **驗證**　真實 PostgreSQL 與 Redis 驗證身分綁定競爭、封禁及合併、兩裝置連線關閉、降權與重放、兩名管理員同時關團或解散、交易回滾和兩次升降版。並行重點案例以 `-race` 隨機順序重跑八輪。隔離副本移除管理員保護、撤銷廣播及重放驗權，對應測試均能攔下。
+- **複審修正**　強制關團先鎖公會，確認並行升職的幹部收到撤銷事件。先移除整批已撤銷的本機登入快取，再逐一廣播。兩者均已重現原本的失敗並通過修正後的測試。另以獨立用戶端中斷及恢復 Redis 連線，確認漏收封禁通知時重連會關閉被撤銷的連線，並驗證管理員保護、提前解禁和等鎖期間到期的紀錄。
+- **查詢計畫**　PostgreSQL 16 每類三萬筆合成資料，使用產生碼的 SQL 執行 `EXPLAIN (ANALYZE, BUFFERS)`。共用計畫測試後段游標取 21 筆，隊伍及公會各以 `Index Scan` 走 `parties_admin_list_idx`、`guilds_admin_list_idx`，游標值是 `Index Cond`。封禁歷史以 `Bitmap Index Scan` 走 `bans_created_idx`，單一 Discord 身分查詢的自訂計畫以 `Index Scan` 走 `bans_provider_subject_idx`。
+- **未完成／已知限制**　管理操作的前端接入在 7.4 處理。封禁不會清除既有參與紀錄，解禁也不會恢復舊登入。
+- **下一步**　6.3 合併後拉取 `develop`，進入 6.4 Telegram 機器人。
+
+## 2026-12-16 — 6.4 Telegram 機器人
+
+- **分支**　`feat/6.4-telegram-bot`，基底 `develop`。
+- **完成**　新增 `POST /api/v3/webhooks/telegram`、獨立系統作者、更新編號及每日清理。支援公告、跑馬燈、回報列表、單筆詳情、更新狀態與開發者回覆。保留三個連字號別名。長訊息回覆至同一個人及話題。
+- **決定**　design/08 C134–C139 以唯一管理員本人私訊取代群組。群組或他人一律不回覆。網站管理員權限不變。只有單筆回報查詢可使用至少四碼的唯一 UUID 前綴。編號保留七天，已提交的操作不因傳送失敗而重做。
+- **架構**　ADR-DRAFT-30 記錄 Origin 的路由例外、驗證、固定系統作者與去重順序。先鎖帳號重驗權限，更新登記、內容異動及公開事件共用同一筆交易。降版若會遺失作者或移除已變更的帳號則中止。
+- **前端契約**　新增伺服器專用 webhook。網站 API 和事件格式不變，6.2、6.3 路由依 C127 繼續只在整合測試掛載。
+- **驗證**　獨立 PostgreSQL、Redis 與本機 HTTP 伺服器覆蓋升降版、權限、私訊來源、重送、回滾、分段及傳送失敗。指令與交易案例以 `-race` 隨機順序重跑五輪。隔離副本改錯收件人判斷、重送條件及保留天數，三組案例都能偵測差異。
+- **複審修正**　補驗提交階段回滾與重試、回報同秒建立時的排序及狀態、已完成回報的回覆、清理時逐交易計數及略過鎖定列、背景回覆與 HTTP 逾時。更新去重明確指定具名主鍵。兩種開關狀態均以獨立測試資料庫啟動實際 API，確認網站回報及管理入口維持關閉。
+- **查詢計畫**　PostgreSQL 16 各三萬筆合成資料。未完成回報依狀態用 `bug_reports_status_created_idx` 各取十筆，前綴查詢使用主鍵範圍。清理工作先以 `telegram_updates_received_idx` 選五百筆，再以 `telegram_updates_pk` 刪除。以 sqlc 產生的 SQL 驗證共用計畫。
+- **未完成／已知限制**　測試使用替身，未登記正式 webhook，未傳送真實訊息。啟用時須另外設定機器人、密鑰與本人 ID，見 framework/09。
+- **下一步**　6.4 合併後拉取 `develop`，進入 6.5 統計並排除 Telegram 系統作者。
+
+## 2026-12-16 — 6.4 Telegram 機器人的 CI 複查
+
+- **分支／PR**　`feat/6.4-telegram-bot`／[#116](https://github.com/tian841224/oneshort-backend/pull/116)。
+- **完成**　以 gitleaks v8.30.1 重現 `internal/platform/httpx/webhook_test.go` 的 `generic-api-key` 誤判。該 UUID 供本機測試重複傳入 `Idempotency-Key`，不具登入或授權用途。依 framework/12，只有該規則、該路徑與該行固定測試內容同時符合才排除。
+- **驗證**　原測試套用設定後通過。隔離副本分別替換 UUID、路徑及語句，三者各自仍能觸發檢查。未改動執行程式、前端契約或 CI 工作流程。
+- **下一步**　確認 GitHub 重新檢查整個 PR 的提交範圍，合併後繼續 6.5。
+
+## 2026-12-16 — 6.5 會員統計與每日在線峰值
+
+- **分支／PR**　`feat/6.5-daily-stats` → `develop`。
+- **完成**　公開摘要只計註冊會員，快取一分鐘。後台在唯讀交易內重驗權限並即時查詢會員與所有未關閉隊伍。隱藏及公會隊照算。統計排除 Telegram 系統作者，對應 [#118](https://github.com/tian841224/oneshort-backend/issues/118)。
+- **決策**　C140–C144、[ADR-DRAFT-31](../adr/ADR-DRAFT-31-daily-online-peak.md)。不記每日請求數。Redis 只保留當日活動記號、峰值及其首次時間。每日 00:00:30 彙整前一日，只有請求時保存零峰值，沒有紀錄則保留缺日。兩條新路由僅在整合測試掛載。
+- **驗證**　以 PostgreSQL、Redis 測試短暫高峰、跨午夜續租、會員合併與封禁、權限撤銷、活動記號降級、六個工作並行補跑、快照約束與兩輪升降版。 在一次性資料庫實測，套用統計 migration 後，直接執行功能更新前的版本，`/readyz` 回 503。以相同程式保留統計 migration 重新建置，則回 200。
+- **複審修正**　租約異動、推播與公開唯讀查詢共用 Redis 的最後觀測時間，避免多個實例因時鐘差異重複計入到期租約，保留凌晨租約集合過期前的跨日在線數，補活動記號的跨日競爭。每個整合測試隔離並清理統計鍵。補混合六隊計五隊、八路摘要重新整理、首次與到期後查詢失敗、PostgreSQL 寫入失敗重試。修正 framework/09 的作者常數位置。 補驗同一會員兩個分頁的在線數由 2 降為 1 再降為 0，快照保留峰值 2。同步修正回退指引及 Redis 中斷影響。
+- **查詢計畫**　在獨立交易以 PostgreSQL 16 測試十萬筆合成帳號、十萬支隊伍與四千個日期。快照使用 `daily_stats_pk`。兩個總數以全表掃描取得，約 13 及 6 毫秒。進行中隊伍加部分索引約 0.7 毫秒，考量只有管理員查詢，保留現有索引，避免為此增加建隊與關團的寫入成本。
+- **未完成／已知限制**　Redis 重啟可能遺失暫存資料，首日只涵蓋啟用後的觀測。回退時保留新表與 migration，只回退功能並建置版本相符的程式，避免 `/readyz` 回 503。降版移除統計表前須先停寫、備份並驗證還原。
+- **下一步**　6.5 合併後拉取 `develop`，繼續 7.1 會員帳號合併收尾。
+
+## 2026-12-16 — 7.1 會員帳號合併收尾
+
+- **分支／PR**　`feat/7.1-member-account-merge` → `develop`，基於已合併的 #120。
+- **完成**　沿用 Discord 綁定預覽與確認。以同一交易合併會籍、年資與待審入會申請，移轉公會公告署名、通知與回報。保留角色配對偏好、聊天和組隊歷史，清除來源每週確認、快速隊伍看房紀錄及檢視授權，撤銷相關房間訂閱。
+- **決策**　C145–C148、[ADR-DRAFT-32](../adr/ADR-DRAFT-32-member-merge-locks.md)。審核等鎖期間申請人改變時，幹部須重新讀取待審單。合併等鎖期間隊伍重新開放而形成阻擋，整筆交易回滾，有效憑證可重試。
+- **複審修正**　補齊公會附錄的待審取消規則，會籍寫入指定 `guild_members_pk`。沿用原測試的資料庫，核對聊天發言角色、待審送件時間、已結案的申請及審核人，以及僅目標帳號有隱藏席位時的重新招募與重試。
+- **驗證**　使用 PostgreSQL 16、Redis 與 `-race` 驗證會長唯一、待審衝突、公告權限、通知偏好、回報移轉、隊伍重新招募、入會審核與通知並行。強制在移轉回報時失敗，核對資料、登入、事件與憑證全部回滾。產生碼、lint、架構與相關回歸測試通過，完整檢查由 PR 的 CI 執行。
+- **查詢計畫**　在一次性資料庫各建 2 萬筆合成帳號、角色、公會、會員、待審申請、公告、隊伍、席位、隊員、看房與授權。以 sqlc 查詢執行 `EXPLAIN (ANALYZE, BUFFERS)`。鎖定公會使用 `guild_members_mine_idx`、申請帳號和公告作者索引，單次約 0.17 毫秒。鎖定隊伍使用角色帳號、成員角色、看房角色與授權帳號索引，單次約 0.26 毫秒。測量不含其他合併步驟。
+- **未完成／已知限制**　只適用於新確認的會員合併，不回填過去的合併紀錄。沒有新增路由或事件型別。
+- **下一步**　7.1 合併後拉取 `develop`，接續 7.3 監控。
+
+## 2026-12-16 — 7.3 後端監控
+
+- **分支／PR**　`feat/7.3-backend-observability` → `develop`，基於已合併的 #122。
+- **完成**　伺服器驗證 OTLP 端點與標頭，追蹤一般 API 與 PostgreSQL 耗時。Demo 另送經篩選的日誌，正式保留 stdout。未設定與 local 都不外送。停機時在獨立期限內送出剩餘批次。
+- **決策**　C149、[ADR-DRAFT-33](../adr/ADR-DRAFT-33-backend-telemetry.md)。兩個部署環境取樣 100%，排除健康檢查、指標與 WebSocket。外送路由樣板與追蹤識別碼，省略實際網址、SQL、參數及錯誤原文。
+- **複審修正**　固定必要欄位的數量及長度上限。三個套件共用測試追蹤記錄器，接收端逐批解碼日誌。以虛擬時鐘讓兩個佇列同時滿載，重現追蹤用盡期限後日誌處理器無法關閉的問題。改成同時關閉，兩者仍共用 5 秒期限。
+- **驗證**　用 `-race`、PostgreSQL 16、Redis 和本機 HTTPS 接收端核對設定、HTTP、資料庫與 OTLP 內容。以 `oneshort all` 驗證八種情境，含設定缺項、重新導向、收集端回 503 及回應延遲。Demo 與正式各 10 次一般請求都收到 10 筆追蹤與對應查詢，只有 Demo 收到日誌。完整檢查由 PR 的 CI 執行。
+- **未完成／已知限制**　未接入線上 Grafana Cloud，沒有變更部署、前端 API 或即時事件。取樣率不保證送達率，佇列滿或逾時可能遺失資料。
+- **下一步**　7.3a 另案處理監控平台設定、儀表板、Alloy、外部檢查與 Telegram 告警。
+
+## 2026-12-16 — 處理既有 PR 的審查建議
+
+- **分支／PR**　`codex/review-issues-113-125` → `develop`。
+- **完成**　拒絕不適用的路由冪等設定（#113），記錄 Telegram 指令交易失敗（#117），讓等待統計摘要的請求可提前取消（#121），以實際 HTTP 日誌驗證 Demo 外送欄位（#125）。
+- **無須修改**　分頁轉型的 lint 檢查通過（#115），會員計數已排除系統帳號（#118），Telegram 設定的既有邊界測試通過（#119），回滾測試的資料庫與其他案例隔離（#123）。
+- **決策**　路由設定限制見 framework/05，指令失敗日誌與摘要快取行為見 design/06。前端契約不變。
+- **驗證**　在隔離環境阻塞會員計數、讓 outbox 寫入失敗，確認等待者可逾時、交易可重送且日誌不含指令。另用副本驗證回滾測試中斷後其他測試仍可寫入，並確認改動存取日誌文字會使外送測試失敗。
+- **未完成／已知限制**　#119 未提供具體情境，僅核對所指設定與既有測試。
+- **下一步**　追蹤修正 PR 的檢查結果。Demo 部署仍由 #126 另外決定。

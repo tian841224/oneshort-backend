@@ -1,4 +1,4 @@
-// Package scheduler 在 worker 的 leader 上執行背景排程工作（docs/framework/06 §4）。
+// Package scheduler 在 worker 的 leader 上執行背景排程工作。
 //
 // 用途：定時要做的事（例如每天結算、清理過期資料）註冊成 Job，由這裡負責按時執行。
 //
@@ -28,7 +28,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/scheduler/sqlcgen"
 )
 
-// cron 觸發的重試規則（docs/framework/06 §4.2）。
+// cron 觸發的重試規則。
 const (
 	// RetryInterval 是 leader 重試 FAILED 或 PARTIAL 觸發的間隔，
 	// 也是 RUNNING 狀態多久沒動靜就視為被遺棄的時間。
@@ -46,23 +46,27 @@ const (
 
 // ErrPartial 表示這次執行有部分項目失敗、其餘成功。用 Partial 包裝錯誤，
 // 這次觸發就會被記成 PARTIAL 並重試。
-var ErrPartial = errors.New("scheduler: some items failed")
+var ErrPartial = errors.New("scheduler: 部分項目處理失敗")
 
 // Partial 包裝部分失敗的原因。
 func Partial(cause error) error { return fmt.Errorf("%w: %w", ErrPartial, cause) }
 
-// Job 是一個排程工作。Every 與 Cron 必須剛好設定其中一個。
+// Job 是一個排程工作。Every、Cron 與 Continuous 必須剛好設定其中一個。
 type Job struct {
-	// Name 格式是 "<模組>.<kebab-case>"，而且必須列在 docs/framework/06 §4.3。
+	// Name 格式是 "<模組>.<kebab-case>"。
 	Name string
 	// Every 表示每隔固定時間執行一次（成為 leader 後馬上執行第一次）。
 	Every time.Duration
 	// Cron 是標準 5 欄位的 cron 表示式，以 Location 時區計算。
-	Cron     string
-	Location *time.Location
+	Cron string
+	// CronSecond 是每個排定分鐘的觸發秒數（0 至 59），非 cron 工作必須為零。
+	CronSecond int
+	Location   *time.Location
 	// CatchUp 決定漏掉的觸發（missed）現在是否還要補跑，也決定失敗的觸發要重試到什麼時候。
 	// nil 表示永遠不補跑。
 	CatchUp func(now, missed time.Time) bool
+	// Continuous 表示常駐工作：成為 leader 後持續執行直到失去 leader 或 ctx 取消。
+	Continuous bool
 	// Run 是實際要做的事。同一個 scheduledFor 重複執行結果必須相同（冪等），
 	// 要分小批處理（每批或每筆一個交易），並在 ctx 被取消時結束。
 	// 只有部分項目失敗時回傳 Partial(err)。
@@ -75,28 +79,53 @@ var jobName = regexp.MustCompile(`^[a-z]+\.[a-z0-9]+(-[a-z0-9]+)*$`)
 // cronParser 解析 5 欄位（分 時 日 月 星期）的 cron 表示式。
 var cronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
 
+// secondSchedule 將查詢起點和觸發時間反向平移，讓當分鐘尚未到達的秒數也能觸發。
+type secondSchedule struct {
+	schedule cron.Schedule
+	offset   time.Duration
+}
+
+func (s secondSchedule) Next(t time.Time) time.Time {
+	next := s.schedule.Next(t.Add(-s.offset))
+	if next.IsZero() {
+		return next
+	}
+	return next.Add(s.offset)
+}
+
 // validate 檢查工作設定是否正確；cron 工作會回傳解析後的排程。
 func (j Job) validate() (cron.Schedule, error) {
 	if !jobName.MatchString(j.Name) {
-		return nil, fmt.Errorf("job name %q must be <module>.<kebab-case>", j.Name)
+		return nil, fmt.Errorf("排程工作名稱 %q 必須符合 <模組>.<kebab-case> 格式", j.Name)
 	}
 	if j.Run == nil {
-		return nil, fmt.Errorf("job %s: Run is required", j.Name)
+		return nil, fmt.Errorf("排程工作 %s: 必須設定 Run", j.Name)
+	}
+	if j.CronSecond < 0 || j.CronSecond > 59 || (j.CronSecond != 0 && j.Cron == "") {
+		return nil, fmt.Errorf("排程工作 %s: CronSecond 限 cron 工作使用，範圍為 0 至 59", j.Name)
 	}
 	switch {
-	case j.Every > 0 && j.Cron == "":
+	case j.Continuous && j.Every == 0 && j.Cron == "":
+		if j.Location != nil || j.CatchUp != nil {
+			return nil, fmt.Errorf("排程工作 %s: 常駐工作不得設定 Location 或 CatchUp", j.Name)
+		}
 		return nil, nil
-	case j.Every == 0 && j.Cron != "":
+	case !j.Continuous && j.Every > 0 && j.Cron == "":
+		return nil, nil
+	case !j.Continuous && j.Every == 0 && j.Cron != "":
 		if j.Location == nil {
-			return nil, fmt.Errorf("job %s: cron jobs need a Location (use gamecalendar.Location)", j.Name)
+			return nil, fmt.Errorf("排程工作 %s: cron 工作必須指定 Location（請使用 gamecalendar.Location）", j.Name)
 		}
 		s, err := cronParser.Parse(j.Cron)
 		if err != nil {
-			return nil, fmt.Errorf("job %s: %w", j.Name, err)
+			return nil, fmt.Errorf("排程工作 %s: %w", j.Name, err)
+		}
+		if j.CronSecond != 0 {
+			return secondSchedule{schedule: s, offset: time.Duration(j.CronSecond) * time.Second}, nil
 		}
 		return s, nil
 	default:
-		return nil, fmt.Errorf("job %s: set exactly one of Every and Cron", j.Name)
+		return nil, fmt.Errorf("排程工作 %s: Every、Cron 與 Continuous 必須擇一設定", j.Name)
 	}
 }
 
@@ -145,7 +174,7 @@ func New(pool *pgxpool.Pool, clk clock.Clock, logger *slog.Logger, metrics *obse
 	seen := map[string]bool{}
 	for _, j := range jobs {
 		if seen[j.Name] {
-			return nil, fmt.Errorf("scheduler: duplicate job %s", j.Name)
+			return nil, fmt.Errorf("scheduler: 排程工作名稱重複 %s", j.Name)
 		}
 		seen[j.Name] = true
 		cs, err := j.validate()
@@ -188,13 +217,17 @@ func (s *Scheduler) Run(ctx context.Context) error {
 func (s *Scheduler) lead(ctx context.Context) error {
 	conn, err := pgx.ConnectConfig(ctx, s.pool.Config().ConnConfig.Copy())
 	if err != nil {
-		return fmt.Errorf("connect: %w", err)
+		return fmt.Errorf("建立資料庫連線失敗: %w", err)
 	}
-	defer func() { _ = conn.Close(context.WithoutCancel(ctx)) }()
+	defer func() {
+		closeCtx, closeCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer closeCancel()
+		_ = conn.Close(closeCtx)
+	}()
 
 	var got bool
 	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, s.lockKey).Scan(&got); err != nil {
-		return fmt.Errorf("try lock: %w", err)
+		return fmt.Errorf("嘗試取得 leader 鎖失敗: %w", err)
 	}
 	if !got {
 		return nil
@@ -223,17 +256,24 @@ func (s *Scheduler) lead(ctx context.Context) error {
 			wg.Wait()
 			return nil
 		case <-ticker.C:
-			if err := conn.Ping(ctx); err != nil {
+			pingCtx, pingCancel := context.WithTimeout(ctx, 5*time.Second)
+			err := conn.Ping(pingCtx)
+			pingCancel()
+			if err != nil {
 				cancel()
 				wg.Wait()
-				return fmt.Errorf("lost leader connection: %w", err)
+				return fmt.Errorf("與 leader 連線中斷: %w", err)
 			}
 		}
 	}
 }
 
-// runJob 執行一個工作：cron 工作交給 runCron，固定間隔工作在這裡迴圈執行。
+// runJob 執行一個工作：常駐工作交給 runContinuous、cron 工作交給 runCron，固定間隔工作在這裡迴圈執行。
 func (s *Scheduler) runJob(ctx context.Context, j Job) {
+	if j.Continuous {
+		s.runContinuous(ctx, j)
+		return
+	}
 	if cs, ok := s.sched[j.Name]; ok {
 		s.runCron(ctx, j, cs)
 		return
@@ -244,6 +284,50 @@ func (s *Scheduler) runJob(ctx context.Context, j Job) {
 		case <-ctx.Done():
 			return
 		case <-time.After(j.Every):
+		}
+	}
+}
+
+// runContinuous 執行常駐工作直到 ctx 取消；若在 ctx 取消前意外結束或發生 panic，
+// 記錄錯誤與失敗指標並在等待後重新啟動。
+func (s *Scheduler) runContinuous(ctx context.Context, j Job) {
+	for {
+		if ctx.Err() != nil {
+			return
+		}
+		startedAt := s.clock.Now()
+		start := time.Now()
+		err := safeRun(ctx, j, startedAt)
+		elapsed := time.Since(start)
+		if ctx.Err() != nil {
+			if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+				s.logger.ErrorContext(ctx, "排程器：常駐工作在停止時發生錯誤",
+					slog.String("job", j.Name),
+					slog.Int64("duration_ms", elapsed.Milliseconds()),
+					slog.Any("error", err),
+				)
+			}
+			return
+		}
+		if err != nil {
+			s.logger.ErrorContext(ctx, "排程器：常駐工作異常結束，稍後重啟",
+				slog.String("job", j.Name),
+				slog.Int64("duration_ms", elapsed.Milliseconds()),
+				slog.Any("error", err),
+			)
+			if s.metrics != nil {
+				s.metrics.ObserveJob(j.Name, StatusFailed, elapsed)
+			}
+		} else {
+			s.logger.WarnContext(ctx, "排程器：常駐工作提前返回，稍後重啟",
+				slog.String("job", j.Name),
+				slog.Int64("duration_ms", elapsed.Milliseconds()),
+			)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(s.retry):
 		}
 	}
 }
@@ -326,7 +410,10 @@ func (s *Scheduler) execute(ctx context.Context, j Job, scheduledFor time.Time, 
 		s.metrics.ObserveJob(j.Name, status, elapsed)
 	}
 	if record {
-		if ferr := s.finish(context.WithoutCancel(ctx), j.Name, scheduledFor, attempt, status, err); ferr != nil {
+		finCtx, finCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		ferr := s.finish(finCtx, j.Name, scheduledFor, attempt, status, err)
+		finCancel()
+		if ferr != nil {
 			s.logger.ErrorContext(ctx, "排程器：記錄執行結果失敗", slog.String("job", j.Name), slog.Any("error", ferr))
 		}
 	}
@@ -336,7 +423,7 @@ func (s *Scheduler) execute(ctx context.Context, j Job, scheduledFor time.Time, 
 func safeRun(ctx context.Context, j Job, scheduledFor time.Time) (err error) {
 	defer func() {
 		if v := recover(); v != nil {
-			err = fmt.Errorf("panic: %v", v)
+			err = fmt.Errorf("執行時發生 panic: %v", v)
 		}
 	}()
 	return j.Run(ctx, scheduledFor)
@@ -390,7 +477,7 @@ func PrevFire(cs cron.Schedule, loc *time.Location, t time.Time) (time.Time, boo
 	found := false
 	for {
 		next := NextFire(cs, loc, cur)
-		if next.After(t) {
+		if next.IsZero() || next.After(t) {
 			return prev, found
 		}
 		prev, found, cur = next, true, next
@@ -401,7 +488,7 @@ func PrevFire(cs cron.Schedule, loc *time.Location, t time.Time) (time.Time, boo
 func ParseCron(expr string) (cron.Schedule, error) {
 	s, err := cronParser.Parse(expr)
 	if err != nil {
-		return nil, errors.New("scheduler: " + err.Error())
+		return nil, fmt.Errorf("scheduler: 解析 cron 表示式失敗: %w", err)
 	}
 	return s, nil
 }

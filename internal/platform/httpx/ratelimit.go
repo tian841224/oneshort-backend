@@ -1,13 +1,11 @@
-// 用途：HTTP 限流中介層。依路由宣告的限流類別（docs/framework/07 §6）判斷要不要放行，
+// 用途：HTTP 限流中介層。依路由宣告的限流類別判斷要不要放行，
 // 超過時回 429 REQUEST_RATE_LIMITED 並附 Retry-After 標頭。
 
 package httpx
 
 import (
 	"context"
-	"math"
 	"net/http"
-	"strconv"
 
 	"github.com/gin-gonic/gin"
 
@@ -42,8 +40,7 @@ func rateLimit(class ratelimit.Class, opts MountOptions) gin.HandlerFunc {
 			return
 		}
 		if !d.Allowed {
-			c.Header("Retry-After", strconv.Itoa(retryAfterSeconds(d)))
-			opts.Errors.Abort(c, apperr.ErrRateLimited)
+			opts.Errors.Abort(c, apperr.ErrRateLimited.WithRetryAfter(d.RetryAfter))
 			return
 		}
 		c.Next()
@@ -56,9 +53,4 @@ func rateLimitSubject(r *http.Request, class ratelimit.Class, trustedProxyHops i
 		return "a:" + p.AccountID.String()
 	}
 	return "ip:" + ClientKey(ClientIP(r, trustedProxyHops))
-}
-
-// retryAfterSeconds 把等待時間無條件進位成整數秒，至少 1 秒。
-func retryAfterSeconds(d ratelimit.Decision) int {
-	return max(1, int(math.Ceil(d.RetryAfter.Seconds())))
 }

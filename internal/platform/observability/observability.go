@@ -1,4 +1,4 @@
-// Package observability 負責建立 log 與監控指標（docs/framework/09 §2–§3、docs/framework/11 §2）。
+// Package observability 負責建立 log 與監控指標。
 //
 // 用途：本檔案建立 JSON 格式的 logger，以及 Prometheus 監控指標（HTTP 請求數與延遲、
 // 交易重試、排程工作、資料庫與 Redis 是否可用、限流等），並提供需要 token 才能存取的 /metrics 端點。
@@ -30,22 +30,30 @@ func NewLogger(w io.Writer, env string, level slog.Level) *slog.Logger {
 	return l
 }
 
-// Metrics 持有 Prometheus 註冊表與共用的指標。每個指標都帶有 env 與 service 標籤
-// （docs/framework/11 §2）。
+// Metrics 持有 Prometheus 註冊表與共用的指標。每個指標都帶有 env 與 service 標籤。
 type Metrics struct {
 	gatherer   prometheus.Gatherer
 	registerer prometheus.Registerer
 
-	httpRequests      *prometheus.CounterVec
-	httpDuration      *prometheus.HistogramVec
-	txRetries         *prometheus.CounterVec
-	jobRuns           *prometheus.CounterVec
-	jobDuration       *prometheus.HistogramVec
-	schedulerLeader   prometheus.Gauge
-	postgresAvailable prometheus.Gauge
-	redisAvailable    prometheus.Gauge
-	rateLimitRejected *prometheus.CounterVec
-	rateLimitFallback prometheus.Counter
+	httpRequests            *prometheus.CounterVec
+	httpDuration            *prometheus.HistogramVec
+	txRetries               *prometheus.CounterVec
+	jobRuns                 *prometheus.CounterVec
+	jobDuration             *prometheus.HistogramVec
+	schedulerLeader         prometheus.Gauge
+	postgresAvailable       prometheus.Gauge
+	redisAvailable          prometheus.Gauge
+	rateLimitRejected       *prometheus.CounterVec
+	rateLimitFallback       prometheus.Counter
+	pinFailures             prometheus.Counter
+	pinThrottled            *prometheus.CounterVec
+	outboxUnpublished       prometheus.Gauge
+	outboxOldestUnpublished prometheus.Gauge
+	outboxFailed            prometheus.Counter
+	wsConnections           prometheus.Gauge
+	wsClosed                *prometheus.CounterVec
+	wsSendBufferFull        prometheus.Counter
+	realtimeDirectFailed    prometheus.Counter
 }
 
 // NewMetrics 註冊程序、Go runtime 與應用程式的指標。
@@ -87,13 +95,42 @@ func NewMetrics(env string) *Metrics {
 		rateLimitFallback: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "ratelimit_fallback_total", Help: "Rate limit decisions made by the in-memory fallback because Redis was unavailable.",
 		}),
+		pinFailures: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "identity_pin_failures_total", Help: "Total failed PIN verification attempts.",
+		}),
+		pinThrottled: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "identity_pin_throttled_total", Help: "Total PIN login requests throttled, by layer.",
+		}, []string{"layer"}),
+		outboxUnpublished: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "outbox_unpublished", Help: "Current number of unpublished outbox events.",
+		}),
+		outboxOldestUnpublished: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "outbox_oldest_unpublished_seconds", Help: "Age in seconds of the oldest unpublished outbox event.",
+		}),
+		outboxFailed: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "outbox_failed_total", Help: "Total outbox publish failures and expired events.",
+		}),
+		wsConnections: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "ws_connections", Help: "Current number of active WebSocket connections on this instance.",
+		}),
+		wsClosed: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "ws_closed_total", Help: "Total closed WebSocket connections by close code.",
+		}, []string{"code"}),
+		wsSendBufferFull: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "ws_send_buffer_full_total", Help: "Total WebSocket connections closed because their send buffer was full.",
+		}),
+		realtimeDirectFailed: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "realtime_direct_publish_failed_total", Help: "Total direct realtime publish failures after commit.",
+		}),
 	}
 	wrapped.MustRegister(
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 		m.httpRequests, m.httpDuration, m.txRetries, m.jobRuns, m.jobDuration,
 		m.schedulerLeader, m.postgresAvailable, m.redisAvailable,
-		m.rateLimitRejected, m.rateLimitFallback,
+		m.rateLimitRejected, m.rateLimitFallback, m.pinFailures, m.pinThrottled,
+		m.outboxUnpublished, m.outboxOldestUnpublished, m.outboxFailed,
+		m.wsConnections, m.wsClosed, m.wsSendBufferFull, m.realtimeDirectFailed,
 	)
 	return m
 }
@@ -119,7 +156,7 @@ func (m *Metrics) ObserveJob(job, status string, elapsed time.Duration) {
 // SetLeader 記錄這個程序是否持有排程器的 leader 鎖。
 func (m *Metrics) SetLeader(leader bool) { m.schedulerLeader.Set(boolValue(leader)) }
 
-// PostgresPingInterval、RedisPingInterval 是 WatchPostgres、WatchRedis 的檢查間隔（docs/framework/09 §3）。
+// PostgresPingInterval、RedisPingInterval 是 WatchPostgres、WatchRedis 的檢查間隔。
 const (
 	PostgresPingInterval = 15 * time.Second
 	RedisPingInterval    = 15 * time.Second
@@ -155,13 +192,52 @@ func watch(ctx context.Context, interval time.Duration, ping func(context.Contex
 	}
 }
 
-// ObserveRateLimitRejected 記錄一次被限流擋下的請求（docs/framework/09 §3）。
+// ObserveRateLimitRejected 記錄一次被限流擋下的請求。
 func (m *Metrics) ObserveRateLimitRejected(class string) {
 	m.rateLimitRejected.WithLabelValues(class).Inc()
 }
 
 // ObserveRateLimitFallback 記錄一次因 Redis 不可用而改用單機記憶體限流的判斷。
 func (m *Metrics) ObserveRateLimitFallback() { m.rateLimitFallback.Inc() }
+
+// ObservePINFailure 記錄一次 PIN 驗證失敗。
+func (m *Metrics) ObservePINFailure() { m.pinFailures.Inc() }
+
+// ObservePINThrottled 記錄一次被 PIN 節流層擋下的請求。
+func (m *Metrics) ObservePINThrottled(layer string) { m.pinThrottled.WithLabelValues(layer).Inc() }
+
+// SetOutboxPending 更新目前未發布 outbox 事件數與最舊未發布事件的等待秒數。
+func (m *Metrics) SetOutboxPending(count int64, oldestAge time.Duration) {
+	m.outboxUnpublished.Set(float64(count))
+	if oldestAge < 0 {
+		oldestAge = 0
+	}
+	m.outboxOldestUnpublished.Set(oldestAge.Seconds())
+}
+
+// ObserveOutboxFailed 累加 outbox 發布失敗或過期標記失敗的次數。
+func (m *Metrics) ObserveOutboxFailed(n int) {
+	if n > 0 {
+		m.outboxFailed.Add(float64(n))
+	}
+}
+
+// IncWSConnections 記錄本實例新增一條 WebSocket 連線。
+func (m *Metrics) IncWSConnections() { m.wsConnections.Inc() }
+
+// DecWSConnections 記錄本實例減少一條 WebSocket 連線。
+func (m *Metrics) DecWSConnections() { m.wsConnections.Dec() }
+
+// ObserveWSClosed 記錄一次 WebSocket 連線關閉與對應的 close code。
+func (m *Metrics) ObserveWSClosed(code int) {
+	m.wsClosed.WithLabelValues(strconv.Itoa(code)).Inc()
+}
+
+// ObserveWSSendBufferFull 記錄一次因送出緩衝滿而關閉 WebSocket 連線的事件。
+func (m *Metrics) ObserveWSSendBufferFull() { m.wsSendBufferFull.Inc() }
+
+// ObserveRealtimeDirectPublishFailed 記錄一次 commit 後直接發布即時事件失敗。
+func (m *Metrics) ObserveRealtimeDirectPublishFailed() { m.realtimeDirectFailed.Inc() }
 
 // boolValue 把 bool 轉成指標用的 1 或 0。
 func boolValue(b bool) float64 {

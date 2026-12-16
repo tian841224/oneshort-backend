@@ -12,10 +12,15 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/tian841224/oneshort-backend/internal/kernel/opt"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
@@ -23,14 +28,15 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 	"github.com/tian841224/oneshort-backend/internal/platform/ratelimit"
+	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
 // quiet 是丟掉所有輸出的 logger，避免測試輸出雜訊。
 var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
 
-// mountOpts 回傳只用記憶體計算限流的 MountOptions；額度足夠一般測試使用。
+// mountOpts 回傳只用記憶體計算限流、不認得任何 cookie 的 MountOptions；額度足夠一般測試使用。
 func mountOpts(ew httpx.ErrorWriter) httpx.MountOptions {
-	return httpx.MountOptions{Errors: ew, Limiter: ratelimit.New(nil, clock.System{}, quiet, ratelimit.Hooks{})}
+	return httpx.MountOptions{Errors: ew, Resolver: &fakeResolver{}, Limiter: ratelimit.New(nil, clock.System{}, quiet, ratelimit.Hooks{})}
 }
 
 // createThing 與 listThings 是測試用的 request struct。
@@ -107,6 +113,65 @@ func TestRouter_MatchesRouteAndRecordsTemplate(t *testing.T) {
 	require.NotEmpty(t, rec.Header().Get("X-Request-ID"))
 }
 
+func TestTrace_RecordsOnlyRequestMetadata(t *testing.T) {
+	tracer, spans := testkit.NewTraceRecorder(t)
+	ctx, incoming := tracer.Start(t.Context(), "incoming")
+	defer incoming.End()
+	var observed trace.SpanContext
+	ew := httpx.ErrorWriter{Logger: quiet}
+	e := httpx.NewEngine(ew)
+	e.Use(httpx.RequestID(), httpx.Trace(tracer), httpx.Observe(func(r *http.Request, _ string, _ int, _ time.Duration) {
+		observed = trace.SpanContextFromContext(r.Context())
+	}), httpx.Recover(ew))
+	e.GET("/api/v3/things/:id", func(c *gin.Context) { c.Status(http.StatusOK) })
+	e.POST("/api/v3/things/:id", func(*gin.Context) { panic("private error") })
+
+	for _, tc := range []struct {
+		method, wantMethod, name, route string
+		status                          int
+		code                            codes.Code
+	}{
+		{"GET", "GET", "GET /api/v3/things/:id", "/api/v3/things/:id", 200, codes.Unset},
+		{"POST", "POST", "POST /api/v3/things/:id", "/api/v3/things/:id", 500, codes.Error},
+		{"PRIVATE", "_OTHER", "unmatched", "unmatched", 405, codes.Unset},
+	} {
+		t.Run(tc.method, func(t *testing.T) {
+			spans.Reset()
+			req := httptest.NewRequestWithContext(ctx, tc.method, "/api/v3/things/private-id?name=private", nil)
+			req.Header.Set("X-Request-ID", "request-1234")
+			req.Header.Set("Cookie", "session=private")
+			rec := httptest.NewRecorder()
+			e.ServeHTTP(rec, req)
+			require.Equal(t, tc.status, rec.Code)
+			ended := spans.Ended()
+			require.Len(t, ended, 1)
+			s := ended[0]
+			require.Equal(t, trace.SpanKindServer, s.SpanKind())
+			require.False(t, s.Parent().IsValid())
+			require.NotEqual(t, incoming.SpanContext().TraceID(), s.SpanContext().TraceID())
+			require.True(t, observed.Equal(s.SpanContext()))
+			require.Equal(t, tc.name, s.Name())
+			require.Equal(t, sdktrace.Status{Code: tc.code}, s.Status())
+			require.Empty(t, s.Events())
+			require.ElementsMatch(t, []attribute.KeyValue{
+				attribute.String("http.request.method", tc.wantMethod),
+				attribute.String("http.route", tc.route),
+				attribute.String("request_id", "request-1234"),
+				attribute.Int("http.response.status_code", tc.status),
+			}, s.Attributes())
+		})
+	}
+
+	spans.Reset()
+	for _, path := range []string{"/livez", "/readyz", "/metrics", "/ws"} {
+		e.GET(path, func(c *gin.Context) { c.Status(http.StatusNoContent) })
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
+		require.Equal(t, http.StatusNoContent, rec.Code)
+	}
+	require.Empty(t, spans.Ended())
+}
+
 func TestRouter_UnknownRouteAndMethod(t *testing.T) {
 	srv := newServer(t, principal.Principal{})
 
@@ -130,12 +195,13 @@ func TestBind_ValidatesQueryAndBody(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, rec.Code)
 	require.Equal(t, apperr.CodeRequestValidationFailed, p.Code)
 	require.Equal(t, "limit", p.Errors[0].Field)
+	require.Equal(t, "數值不能小於 1", p.Errors[0].Message)
 
-	cases := []struct{ name, body, field string }{
-		{"too long (characters, not bytes)", `{"name":"四個字元"}`, "name"},
-		{"missing", `{}`, "name"},
-		{"wrong type", `{"name":1}`, "name"},
-		{"malformed", `{"name":`, "body"},
+	cases := []struct{ name, body, field, wantMsg string }{
+		{"too long (characters, not bytes)", `{"name":"四個字元"}`, "name", "長度不能超過 3 個字元"},
+		{"missing", `{}`, "name", "此欄位為必填"},
+		{"wrong type", `{"name":1}`, "name", "欄位型別必須為字串"},
+		{"malformed", `{"name":`, "body", "請求內容不完整"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -144,6 +210,7 @@ func TestBind_ValidatesQueryAndBody(t *testing.T) {
 			p := decodeProblem(t, rec)
 			require.Equal(t, http.StatusBadRequest, rec.Code)
 			require.Equal(t, tc.field, p.Errors[0].Field)
+			require.Equal(t, tc.wantMsg, p.Errors[0].Message)
 		})
 	}
 
@@ -164,7 +231,9 @@ func TestBind_RequiresJSONContentType(t *testing.T) {
 	newServer(t, member).ServeHTTP(rec, req)
 
 	require.Equal(t, http.StatusBadRequest, rec.Code)
-	require.Equal(t, "Content-Type", decodeProblem(t, rec).Errors[0].Field)
+	p := decodeProblem(t, rec)
+	require.Equal(t, "Content-Type", p.Errors[0].Field)
+	require.Equal(t, "必須為 application/json", p.Errors[0].Message)
 }
 
 func TestBind_ReportsBodyTooLarge(t *testing.T) {
@@ -184,6 +253,59 @@ func TestBind_ReportsBodyTooLarge(t *testing.T) {
 
 	require.Equal(t, http.StatusRequestEntityTooLarge, rec.Code)
 	require.Equal(t, apperr.CodeRequestBodyTooLarge, decodeProblem(t, rec).Code)
+}
+
+func TestBindStrictJSON_OneObjectAndBodyLimit(t *testing.T) {
+	ew := httpx.ErrorWriter{Logger: quiet}
+	e := httpx.NewEngine(ew)
+	e.Use(httpx.BodyLimit(64, ew))
+	require.NoError(t, httpx.Mount(e.Group("/api/v3"), mountOpts(ew), []httpx.Route{{
+		Method: http.MethodPost, Path: "/things", Access: httpx.AccessPublic,
+		Handler: func(c *gin.Context) error {
+			var in createThing
+			if err := httpx.BindStrictJSON(c, &in); err != nil {
+				return err
+			}
+			c.String(http.StatusOK, "%s", in.Name)
+			return nil
+		},
+	}}))
+
+	for _, tc := range []struct {
+		name, body, field string
+		status            int
+	}{
+		{"valid", `{"name":"有效"}  `, "", 200},
+		{"wrongMediaType", `{"name":"有效"}`, "Content-Type", 400},
+		{"required", `{}`, "name", 400},
+		{"type", `{"name":42}`, "name", 400},
+		{"length", `{"name":"多於三字"}`, "name", 400},
+		{"unknown", `{"name":"好","secret-key":1}`, "body", 400},
+		{"trailing", `{"name":"好"}{}`, "body", 400},
+		{"streamTooLarge", `{"name":"好"}` + strings.Repeat(" ", 64), "", 413},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := postJSON(t, tc.body)
+			req.ContentLength = -1
+			if tc.name == "wrongMediaType" {
+				req.Header.Set("Content-Type", "text/plain")
+			}
+			rec := httptest.NewRecorder()
+			e.ServeHTTP(rec, req)
+			require.Equal(t, tc.status, rec.Code)
+			switch tc.status {
+			case 200:
+				require.Equal(t, "有效", rec.Body.String())
+			case 400:
+				p := decodeProblem(t, rec)
+				require.Equal(t, apperr.CodeRequestValidationFailed, p.Code)
+				require.Equal(t, tc.field, p.Errors[0].Field)
+				require.NotContains(t, rec.Body.String(), "secret-key")
+			case 413:
+				require.Equal(t, apperr.CodeRequestBodyTooLarge, decodeProblem(t, rec).Code)
+			}
+		})
+	}
 }
 
 func TestRouter_AccessLevels(t *testing.T) {
@@ -214,7 +336,32 @@ func TestMount_RejectsInvalidAccess(t *testing.T) {
 		{Method: http.MethodGet, Path: "/x", Handler: func(*gin.Context) error { return nil }},
 	})
 
-	require.ErrorContains(t, err, "invalid access")
+	require.ErrorContains(t, err, "無效的存取等級")
+}
+
+func TestMount_IdempotentWithSessionRequiresPublicWriteByIP(t *testing.T) {
+	ew := httpx.ErrorWriter{Logger: quiet}
+	mount := func(rt httpx.Route) error {
+		return httpx.Mount(httpx.NewEngine(ew), mountOpts(ew), []httpx.Route{rt})
+	}
+	report := httpx.Route{
+		Method: http.MethodPost, Path: "/bug-reports", Access: httpx.AccessPublic, RateLimit: ratelimit.BugReport,
+		IdempotentWithSession: true, Handler: func(*gin.Context) error { return nil },
+	}
+	require.NoError(t, mount(report))
+	for name, change := range map[string]func(*httpx.Route){
+		"session":      func(rt *httpx.Route) { rt.Access = httpx.AccessSession },
+		"read":         func(rt *httpx.Route) { rt.Method = http.MethodGet },
+		"defaultLimit": func(rt *httpx.Route) { rt.RateLimit = "" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			rt := report
+			change(&rt)
+			err := mount(rt)
+			require.ErrorContains(t, err, "IdempotentWithSession")
+			require.ErrorContains(t, err, rt.Method+" "+rt.Path)
+		})
+	}
 }
 
 func TestCORS_RejectsUnsafeRequestsFromUnknownOrigins(t *testing.T) {
@@ -228,7 +375,9 @@ func TestCORS_RejectsUnsafeRequestsFromUnknownOrigins(t *testing.T) {
 		{"allowed origin", http.MethodPost, "https://app.example", http.StatusNoContent},
 		{"unknown origin unsafe", http.MethodPost, "https://evil.example", http.StatusForbidden},
 		{"unknown origin safe", http.MethodGet, "https://evil.example", http.StatusNoContent},
-		{"no origin (server to server)", http.MethodPost, "", http.StatusNoContent},
+		{"no origin unsafe", http.MethodPost, "", http.StatusForbidden},
+		{"no origin delete", http.MethodDelete, "", http.StatusForbidden},
+		{"no origin safe", http.MethodGet, "", http.StatusNoContent},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -239,6 +388,9 @@ func TestCORS_RejectsUnsafeRequestsFromUnknownOrigins(t *testing.T) {
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, req)
 			require.Equal(t, tc.want, rec.Code)
+			if tc.want == http.StatusForbidden {
+				require.Equal(t, apperr.CodeAccessOriginRejected, decodeProblem(t, rec).Code)
+			}
 		})
 	}
 }
@@ -253,6 +405,17 @@ func TestErrorWriter_HidesInternalErrors(t *testing.T) {
 	require.Equal(t, http.StatusInternalServerError, rec.Code)
 	require.Equal(t, apperr.CodeSystemInternalError, p.Code)
 	require.NotContains(t, rec.Body.String(), "secret")
+}
+
+func TestErrorWriter_WritesRetryAfterHeader(t *testing.T) {
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/x", nil)
+
+	httpx.ErrorWriter{Logger: quiet}.Write(rec, req, apperr.RateLimited("IDENTITY_TOO_MANY_ATTEMPTS", "嘗試次數過多").WithRetryAfter(1250*time.Millisecond))
+
+	require.Equal(t, http.StatusTooManyRequests, rec.Code)
+	require.Equal(t, "2", rec.Header().Get("Retry-After"))
+	require.Equal(t, "IDENTITY_TOO_MANY_ATTEMPTS", decodeProblem(t, rec).Code)
 }
 
 func TestRecover_ReturnsProblemOnPanic(t *testing.T) {

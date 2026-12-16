@@ -24,7 +24,7 @@ description: 在 OneShort Server repo 要偏離既有模式、新增依賴或模
 ## 2. 開始前
 
 1. 讀 `docs/adr/README.md` 草稿清單，找出相關 ADR 並遵守。
-2. 要推翻既有 ADR：舊的狀態改為「已取代（by ADR-DRAFT-XX）」並連到新的，**不直接改寫舊 ADR 的決策內容**。
+2. 要推翻既有 ADR：原 ADR 狀態改為「已取代（by ADR-DRAFT-XX）」並連到新的，**不直接改寫原 ADR 的決策內容**。
 3. 牽涉業務規則、安全取捨或使用者偏好：先問使用者，不自行決定。
 
 ## 3. 比較方案
@@ -35,7 +35,7 @@ description: 在 OneShort Server repo 要偏離既有模式、新增依賴或模
 ## 4. 寫草稿
 
 - 位置：`docs/adr/ADR-DRAFT-<下一個兩位數編號>-<kebab-case 英文主題>.md`，並把它加進 `docs/adr/README.md` 的草稿清單。
-- 正式編號由使用者放進父協調 repo `oneshort/docs/decisions/`，agent 不直接寫父 repo。
+- ADR 編號與索引由本 repo 管理。
 - 內容用台灣繁體中文，格式：
 
   ```markdown

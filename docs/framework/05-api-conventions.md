@@ -4,32 +4,33 @@
 
 HTTP 層用 Gin 手寫，**不產生後端程式碼**（[ADR-DRAFT-12](../adr/ADR-DRAFT-12-gin-handwritten-http.md)），開發期亦不手寫維護 `api/openapi.yaml`、`api/events.yaml`（[ADR-DRAFT-13](../adr/ADR-DRAFT-13-code-first-contract-export.md)）：
 
-- **唯一來源**：路由與權限在各模組 `httpapi.Routes()`、請求與回應結構在 `httpapi` 的 Go struct、錯誤碼在 `apperr`／`domain/errors.go`、即時事件在 `internal/events` 的 `events.All`。
+- **回應型別**依 [framework/03 §2.4](03-module-anatomy.md) 決定是否共用。合併 DTO 或移動驗證前，核對可見欄位、JSON 名稱、空陣列、null、欄位省略、HTTP 狀態與錯誤碼。新增內部欄位不得自動擴大公開內容。
+- **唯一來源**：路由與權限在各模組 `Routes()`（`http.go`）、請求與回應結構在各模組的 Go struct、錯誤碼在 `apperr`／各業務套件的 `errors.go`、即時事件在 `internal/events` 的 `events.All`。
 - **前端串接**：等後端階段完成要接 `oneshort-frontend` 時，再由 Go 程式碼自動匯出規格或 TypeScript 型別（讀取型別／反射，不用容易漂移的手寫 Swagger 註解）。
 - **未開放路由**：後端已完成但前端尚未串接的端點，先不放進組裝根的 `APIRoutes()`。
+  - 回報、公開統計摘要及後續待串接的新管理路由依 C127、C141 獨立分組。僅整合測試可用 `HTTPHandlerWithTestRoutes` 額外掛載，同時驗證一般組裝根不會開放。前端接入時改由 `APIRoutes()` 掛載並同步測試與文件。
 
 ### 1.1 handler 寫法
 
 ```go
-// internal/party/httpapi/routes.go
-func (h *Handler) Routes() []httpx.Route {
+// internal/party/http.go
+func (m *Module) Routes() []httpx.Route {
     return []httpx.Route{
-        {Method: http.MethodPatch, Path: "/parties/:partyId/applications/:applicationId", Access: httpx.AccessSession, Handler: h.ReviewApplication},
+        {Method: http.MethodPatch, Path: "/parties/:partyId/applications/:applicationId", Access: httpx.AccessSession, Handler: m.handleReviewApplication},
     }
 }
 
-// internal/party/httpapi/review_application.go
 type reviewApplicationURI struct {
     PartyID       string `uri:"partyId" binding:"required,uuid"`
     ApplicationID string `uri:"applicationId" binding:"required,uuid"`
 }
 
 type reviewApplicationRequest struct {
-    Action string               `json:"action" binding:"required,oneof=ACCEPT REJECT"`
+    Action string               `json:"action" binding:"required"`
     Note   opt.Optional[string] `json:"note"` // 三態欄位的寫法示意：沒給／null／值
 }
 
-func (h *Handler) ReviewApplication(c *gin.Context) error {
+func (m *Module) handleReviewApplication(c *gin.Context) error {
     var uri reviewApplicationURI
     if err := httpx.BindURI(c, &uri); err != nil {
         return err
@@ -39,18 +40,20 @@ func (h *Handler) ReviewApplication(c *gin.Context) error {
         return err
     }
     ctx := c.Request.Context()
-    out, err := h.svc.ReviewApplication(ctx, principal.From(ctx), reviewApplicationInput(uri, req))
+    out, err := m.ReviewApplication(ctx, principal.From(ctx), toReviewInput(uri, req))
     if err != nil {
         return err // httpx 轉成 problem+json
     }
-    c.JSON(http.StatusOK, toApplication(out))
+    c.JSON(http.StatusOK, out)
     return nil
 }
 ```
 
 - 路徑參數用 Gin 語法 `:partyId`（設計文件寫 `{partyId}`）。
-- request／response struct 定義在 httpapi，欄位名用 `json`／`form`／`uri` tag（snake_case），規則用 `binding` tag；字串長度（`max`）以字元數計。可省略的數字查詢參數用指標（`*int` + `omitempty`），否則 0 會被當成沒給。
-- `BindJSON` 要求 `Content-Type: application/json`；body 超過上限回 413 `REQUEST_BODY_TOO_LARGE`；其他解碼或驗證錯誤回 400 `REQUEST_VALIDATION_FAILED`，`errors[].field` 是 JSON 欄位名。
+- request／response struct 定義在模組的 `http.go`（或 `http_<資源>.go`），欄位名用 `json`／`form`／`uri` tag（snake_case）；`binding` tag 只驗證傳輸格式（必填、型別、UUID、長度上限），業務列舉在 `http.go` 邊界呼叫領域型別的 `Parse*` 轉成強型別後傳入模組方法（不在 `binding:"oneof=..."` 重複寫死列舉值），模組方法收領域型別並在入口以 `.Valid()` 驗證（[ADR-DRAFT-14](../adr/ADR-DRAFT-14-flat-go-modules.md)）。字串長度（`max`）以字元數計；可省略的數字查詢參數用指標（`*int` + `omitempty`），否則 0 會被當成沒給。
+- `BindJSON` 與 `BindStrictJSON` 都要求 `Content-Type: application/json`，body 超過上限回 413 `REQUEST_BODY_TOO_LARGE`。其他解碼或驗證錯誤回 400 `REQUEST_VALIDATION_FAILED`。`errors[].field` 使用已知 JSON 欄位名，無法對應或遇到未宣告的欄位時用 `body`。
+- 公告、跑馬燈、問題回報與新增封禁（`POST /admin/bans`）用 `BindStrictJSON` 接收完整的一份 JSON。欄位名區分大小寫，拒絕未知欄位、重複鍵、無效 Unicode 與尾端多餘資料。解碼後沿用 Gin 的 `binding` tag 驗證。其他路由保留原有解析行為，見 [ADR-DRAFT-27](../adr/ADR-DRAFT-27-strict-json-binding.md)。
+- 沒有固定筆數上限的配對清單用 `httpx.DecodeJSONItem` 逐筆解碼及驗證，首筆錯誤即停止，保留清單名稱與索引。物件沿用 `binding` 標記，純量傳入驗證規則。內層陣列先檢查數量再做 `dive`，避免累積整批錯誤。
 - handler 回傳錯誤即可，不要自己寫錯誤回應；成功回應用 `c.JSON`／`c.Status`。
 
 ## 2. 路徑與方法
@@ -64,7 +67,7 @@ func (h *Handler) ReviewApplication(c *gin.Context) error {
 | 路徑參數 `{實體}Id`（camelCase） | `{partyId}` |
 | 不屬於 CRUD 的動作 → 名詞化的子資源，用 POST 建立 | `POST /parties/{partyId}/liveness`、`POST /parties/{partyId}/password-checks` |
 | 對集合的批次狀態更新 → 對集合 PATCH | `PATCH /me/notifications`（`{read: true}`） |
-| GET 不得有副作用 | 舊系統「讀取順便修資料」的做法禁止 |
+| GET 不得有副作用 | 查詢只讀取資料，不執行修復或回寫 |
 | PATCH = 部分更新，必須區分「沒給」「給 null」「給值」 | request struct 欄位用 `opt.Optional[T]` |
 | PUT = 整包取代，需要版本號時帶 `revision` | `PUT /parties/{partyId}` |
 | DELETE 成功回 204 | |
@@ -75,9 +78,9 @@ func (h *Handler) ReviewApplication(c *gin.Context) error {
 | 項目 | 規則 |
 |---|---|
 | 欄位名 | snake_case |
-| 時間 | RFC 3339 UTC 字串（`2026-12-01T08:00:00Z`） |
+| 時間 | RFC 3339 UTC 字串（`2026-12-01T08:00:00Z`）；可能帶小數秒（PostgreSQL 精度到微秒，例如 `2026-12-01T08:00:00.123456Z`），客戶端以標準 RFC 3339 解析 |
 | ID | UUID 字串 |
-| 列舉 | 全大寫 snake 字串，request struct 用 `oneof` 驗證 |
+| 列舉 | 全大寫 snake 字串，由領域型別的 `Parse`／`Valid` 驗證（單一真相來源） |
 | 空值 | 可選欄位沒有值時省略或為 `null`；不用空字串代表「沒有」 |
 | 純文字 | 原樣回傳，不做 HTML 跳脫（前端以文字渲染） |
 | 富文字 | 欄位名以 `_html` 結尾，內容已依白名單清洗 |
@@ -101,8 +104,7 @@ RFC 9457 problem+json，`Content-Type: application/problem+json`：
   "title": "Conflict",
   "status": 409,
   "code": "PARTY_ACTIVITY_CONFLICT",
-  "detail": "這個角色已經在另一個進行中的隊伍",
-  "errors": [{ "field": "character_id", "code": "PARTY_ACTIVITY_CONFLICT" }]
+  "detail": "同帳號已有角色在其他即時隊伍，請先離隊"
 }
 ```
 
@@ -131,11 +133,11 @@ type Error struct {
 ```
 
 規則：
-- domain 與 app 回傳的業務錯誤一律是 `*apperr.Error`，在 `domain/errors.go` 集中定義成變數或建構函式。
+- 業務錯誤一律是 `*apperr.Error`，依錯誤歸屬在各套件的 `errors.go`集中定義成變數或建構函式。
 - 不是 `*apperr.Error` 的錯誤一律視為 500：回應只有 `SYSTEM_INTERNAL_ERROR`，完整錯誤寫日誌（含 request ID）。**絕不**把內部錯誤訊息回給客戶端。
 - 錯誤碼格式為 `<範圍>_<原因>`（由 `scripts/archcheck` 檢查），前端據此判斷。命名規則見 [02 §3](02-project-layout.md#3-命名規則)。
-- 平台層固定錯誤碼定義在 `internal/platform/apperr/codes.go`，依 YAGNI 原則隨對應功能用到時新增；目前常用錯誤碼包含 `ACCESS_SESSION_REQUIRED`、`ACCESS_MEMBER_REQUIRED`、`ACCESS_ADMIN_REQUIRED`、`ACCESS_ORIGIN_REJECTED`、`REQUEST_VALIDATION_FAILED`、`REQUEST_NOT_FOUND`、`REQUEST_METHOD_NOT_ALLOWED`、`REQUEST_BODY_TOO_LARGE`、`SYSTEM_INTERNAL_ERROR`（限流、冪等、外部服務不可用等錯誤碼待對應功能實作時補上）。
-- 「已經被別人處理」類的閒置提醒操作（舊 `PARTY_IDLE_ACTION_*`）保留同名錯誤碼，前端靜默處理。
+- 平台層固定錯誤碼定義在 `internal/platform/apperr/codes.go`，依 YAGNI 原則隨對應功能用到時新增；目前常用錯誤碼包含 `ACCESS_SESSION_REQUIRED`、`ACCESS_MEMBER_REQUIRED`、`ACCESS_ADMIN_REQUIRED`、`ACCESS_ORIGIN_REJECTED`、`REQUEST_VALIDATION_FAILED`、`REQUEST_NOT_FOUND`、`REQUEST_METHOD_NOT_ALLOWED`、`REQUEST_BODY_TOO_LARGE`、`SYSTEM_INTERNAL_ERROR`、`SYSTEM_SESSION_VERIFYING`（限流、冪等、外部服務不可用等錯誤碼待對應功能實作時補上）。
+- 閒置提醒的隊伍已不存在、已關閉或操作者已離隊時，`POST /parties/{partyId}/liveness` 回 404 `PARTY_IDLE_ACTION_EXPIRED`，前端靜默處理。
 
 ### 5.2 Kind 與 HTTP 狀態對照
 
@@ -151,10 +153,11 @@ type Error struct {
 
 ## 6. 身分、cookie、CORS
 
-- 身分只來自 `oneshort_session` cookie。不支援 `Authorization: Bearer`（只有 `/metrics` 用 bearer token）。
-- 所有非 GET／HEAD／OPTIONS 請求必須帶白名單內的 `Origin`，否則 403 `ACCESS_ORIGIN_REJECTED`——這是 CSRF 的主要防線（cookie 可能是 `SameSite=None`）。
+- 網站身分只來自 `oneshort_session` cookie。不支援 `Authorization: Bearer`（只有 `/metrics` 用 bearer token）。
+- 一般路由的非 GET／HEAD／OPTIONS 請求必須帶白名單內的 `Origin`，否則回 403 `ACCESS_ORIGIN_REJECTED`。
+- `POST /webhooks/telegram` 是唯一可省略 `Origin` 的寫入路由。有帶時仍限單一白名單來源。`Route.VerifyWebhook` 使用密鑰驗證，略過網站 cookie、session 解析和 `Idempotency-Key`。對應的 `public` 路由只能使用一般寫入限流，驗證成功後按 IP 計算。見 [ADR-DRAFT-30](../adr/ADR-DRAFT-30-telegram-webhook.md)。
 - CORS：`Access-Control-Allow-Credentials: true`，允許的 origin 由環境設定 `HTTP.AllowedOrigins` 決定（見 [09 §1](09-operations.md#1-設定internalplatformconfig)）。
-- `X-Oneshort-Session: changed`（取代舊 `X-Oneshort-Guest-Session`）**只在 session token 換發（登入、建立訪客、升級、合併）或清除（登出）時**加上，前端據此重建 WebSocket。滑動延展時重設 cookie 期限**不**加這個標頭（token 沒變，連線不需要重建）。
+- `X-Oneshort-Session: changed` **只在 session token 換發（登入、建立訪客、升級、合併）或清除（登出）時**加上，前端據此重建 WebSocket。滑動延展時重設 cookie 期限**不**加這個標頭（token 沒變，連線不需要重建）。
 
 ## 7. 存取等級（`httpx.Route.Access`）
 
@@ -162,6 +165,7 @@ type Error struct {
 
 | 等級 | 不符時 |
 |---|---|
+| `public` | 不要求網站登入。一般路由仍解析 session，Telegram webhook 另驗證密鑰 |
 | `session` | 沒有 session → 401 `ACCESS_SESSION_REQUIRED` |
 | `member` | 沒有 session → 401 `ACCESS_SESSION_REQUIRED`；訪客 → 403 `ACCESS_MEMBER_REQUIRED` |
 | `admin` | 沒有 session → 401 `ACCESS_SESSION_REQUIRED`；非管理員 → 403 `ACCESS_ADMIN_REQUIRED` |
@@ -170,15 +174,18 @@ type Error struct {
 
 ## 8. 冪等（`Idempotency-Key`）
 
-- 適用：有 session 的 POST／PUT／PATCH／DELETE，客戶端可選擇帶 `Idempotency-Key`（UUID）。
+- 有 session 的 POST／PUT／PATCH／DELETE 可帶 `Idempotency-Key`（UUID）。依 IP 限流的公開寫入預設忽略此鍵。只有 `POST /bug-reports` 明確啟用 `Route.IdempotentWithSession`，每次請求先計入 IP 限流，解析到 session 才處理冪等鍵。匿名一律忽略。若在其他存取等級、非依 IP 限流或非寫入的路由啟用此選項，`Mount` 會回傳錯誤並阻止啟動。見 [ADR-DRAFT-28](../adr/ADR-DRAFT-28-public-session-idempotency.md)。Telegram webhook 獨立依 `update_id` 去重。
 - 範圍：`(account_id, key)`，並記錄 method、路徑（含 query）、body 雜湊。
 - 流程：
-  1. 中介層查 `platform.idempotency_keys`：已完成且雜湊相同 → 重放儲存的狀態碼與 body；雜湊不同 → 409 `IDEMPOTENCY_KEY_MISMATCH`；沒有紀錄 → 往下執行。
-  2. 用例的 `tx.Run` 偵測 ctx 內有冪等鍵 → 在**同一交易**插入紀錄（`BeginHook`）；唯一性衝突代表另一個相同請求正在執行或已完成 → 中止，回 409 `REQUEST_IN_PROGRESS`（客戶端稍後重試會拿到重放結果）。這保證最多執行一次。
-  3. **結果在同一交易內寫入**：用例的回傳值在 commit 之前序列化存進同一筆紀錄（`platform/db` 的 commit 前鉤子，由 `platform/idempotency` 註冊；用例本身不感知冪等）。commit 成功即代表「已完成且可重放」，重放時 handler 以存下的回傳值重新產生同樣的回應。因此不存在「業務已 commit、紀錄卻停在處理中」的狀態：程序在任何時間點當掉，重試不是拿到重放結果，就是整個交易沒發生、可以安全重做。
-  - 用例回傳業務錯誤時交易 rollback、紀錄一起消失，重試會重新執行（錯誤不快取）。
-- 保留 24 小時（排程清除）。重放不還原 `Set-Cookie`。
-- 限制：一個帶冪等鍵的請求只能有一個寫入交易（本來就是「一個用例一個交易」）。
+  1. 中介層查 `platform.idempotency_keys`。雜湊不同回 409 `IDEMPOTENCY_KEY_MISMATCH`，沒有紀錄則往下執行。已完成且雜湊相同時，先執行路由宣告的 `AuthorizeReplay`（若有），通過才重放原狀態碼與 body。拒絕時回傳目前的授權錯誤，不執行寫入。
+  2. 用例的 `tx.Run` 偵測 ctx 內有冪等鍵 → 在**同一交易**插入紀錄（`BeginHook`，只存帳號、鍵與請求雜湊）；插入遇到唯一鍵衝突（另一個相同請求正在執行或剛完成）→ 中止，回 409 `REQUEST_IN_PROGRESS`（客戶端稍後重試會拿到重放結果）。這保證最多執行一次；用例本身不感知冪等。
+  3. **回應在 commit 之後存**　handler 結束後，若這次請求的交易確實 commit（`db.AfterCommit` 標記），中介層以單一 `UPDATE` 把狀態碼、`Content-Type` 與 body 存進同一筆紀錄。之後的重送仍依步驟 1 檢查。回應超過 1 MiB 時不存（記 warn log），該紀錄維持「處理中」。
+  - 用例回傳錯誤時交易 rollback、紀錄一起消失，重試會重新執行（錯誤不快取）。
+  - 已知時間窗：commit 之後、回應存入之前程序當掉，或回應超過上限時，該鍵的重送會回 409 `REQUEST_IN_PROGRESS`，直到 24 小時後清除；業務**不會**重複執行。使用者可用新的鍵重送，或先查詢資源現況。
+- 錯誤碼：鍵不是 UUID → 400 `IDEMPOTENCY_KEY_INVALID`；同鍵不同請求 → 409 `IDEMPOTENCY_KEY_MISMATCH`；處理中或無法重放 → 409 `REQUEST_IN_PROGRESS`。
+- 請求雜湊 = SHA-256（方法、路徑與 query、body）。重放的回應加 `Idempotent-Replayed: true`，不還原 `Set-Cookie`；重放仍會經過限流。
+- 保留 24 小時（`platform.idempotency-retention` 每小時分批清除）。
+- 限制：一個帶冪等鍵的請求只能有一個寫入交易（本來就是「一個用例一個交易」）；同一請求內第二次 `tx.Run` 會遇到自己插入的紀錄而回 409。沒有 session 的路由與 GET／HEAD 忽略 `Idempotency-Key`。
 
 ## 9. 回應標頭
 

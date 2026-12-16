@@ -1,13 +1,22 @@
+---
+description: 伺服器與維運指令的設定、監控、健康檢查和關閉順序
+covers:
+  - internal/platform/config/
+  - internal/app/commands.go
+  - internal/app/run.go
+  - .env.example
+---
+
 # 框架 09 — 設定、觀測、部署
 
 ## 1. 設定（`internal/platform/config`）
 
 設定分三類（2026-12-02 Tian 確認）。原則：**只有機密、連線字串和不能進公開 repo 的值用環境變數**；其他依環境不同但很少改的值寫在 repo 的環境設定表；不因環境改變的值是程式常數。
 
-- 啟動時讀 `APP_ENV` 選出環境設定，再讀環境變數，組成一個型別化 struct 並驗證；任何不合法的設定讓程序啟動失敗（不要執行到一半才發現）。
+- 啟動時依子指令模式載入並驗證所需設定（純資料庫指令如 `migrate`、`seed-catalog` 只驗證 `APP_ENV` 與 `DB_URL`；`seed` 使用 `SeedConfig`/`LoadSeed` 驗證 `APP_ENV`、`DB_URL` 與 `PIN_PEPPER`，不要求 `REDIS_URL`、Discord 憑證或監控 token；伺服器模式 `api`、`worker`、`all` 驗證完整設定，見 [ADR-DRAFT-14](../adr/ADR-DRAFT-14-flat-go-modules.md)）；任何不合法的設定讓程序啟動失敗（不要執行到一半才發現）。
 - `APP_ENV`：`local`、`demo`、`production`，同時是監控標籤 `env` 的值（見 [11 §2](11-observability.md#2-統一標籤所有訊號都必須帶)）。不認得的值一律啟動失敗。只有 `local` 註冊開發端點（`/dev/*`）。`oneshort seed`（示範資料）只允許 `local` 與 `demo`（2026-12-02 Tian 確認），`production` 一律拒絕。
 - 本機用 `.env.local`（不提交）；`.env.example` 列出下表 §1.1 的所有變數與說明。
-- **欄位與變數在第一個讀取它的 roadmap 項目加入** `Config`／`Environment`，不預先加入還用不到的欄位（避免沒有實際值的佔位設定）。目前程式讀取的是 `APP_ENV`、`DB_URL`、`REDIS_URL`（1.1 起）、`METRICS_BEARER_TOKEN` 與環境設定的 `DB.MaxConns`、`HTTP.AllowedOrigins`、`HTTP.TrustedProxyHops`、`Log.Level`；其他項目標註加入階段。
+- **欄位與變數在第一個讀取它的 roadmap 項目加入** `Config`／`Environment`，不預先加入還用不到的欄位（避免沒有實際值的佔位設定）。目前讀取的環境變數列在下表。
 
 ### 1.1 環境變數（機密與連線字串）
 
@@ -15,13 +24,22 @@
 |---|---|---|
 | `APP_ENV` | 選擇環境設定（§1.2） | 否 |
 | `DB_URL`、`REDIS_URL` | 連線字串（含密碼）；`REDIS_URL` 由 Phase 1 項目 1.1 加入 | 否 |
-| `PIN_PEPPER`、`PARTY_PASSWORD_KEYS`、`DISCORD_CLIENT_SECRET` | 見 [07 §7](07-security.md#7-機密與加密)；分別由 1.5、3.1、1.7 加入 | 否 |
-| `TELEGRAM_BOT_TOKEN`、`TELEGRAM_WEBHOOK_SECRET` | 沒設 `TELEGRAM_BOT_TOKEN` 就是停用 Telegram（noop sender，webhook 回 404）；設了 token 時另外兩個 Telegram 變數必填 | 是 |
-| `TELEGRAM_ALLOWED_CHAT_IDS` | 允許下指令的管理員群組 ID，逗號分隔。不是機密，但 repo 公開，不寫進 repo | 是 |
+| `PIN_PEPPER`、`PARTY_PASSWORD_KEYS`、`DISCORD_CLIENT_ID`、`DISCORD_CLIENT_SECRET` | 見 [07 §7](07-security.md#7-機密與加密)；分別由 1.5、3.2、1.7 加入 | 否 |
+| `TELEGRAM_BOT_TOKEN`、`TELEGRAM_WEBHOOK_SECRET` | 未設定 token 時停用 Telegram，webhook 回 404。啟用時另外三項都必填。密鑰限 1 至 256 個英數字、底線或連字號 | 是 |
+| `TELEGRAM_BOT_USERNAME`、`TELEGRAM_ADMIN_USER_ID` | 前者為不帶 @ 的機器人名稱，後者為唯一管理員的十進位正整數使用者 ID。指令限本人私訊，不接受群組清單。實際值不寫進 repo | 是 |
 | `METRICS_BEARER_TOKEN` | 保護 `/metrics`；`demo`、`production` 沒設時啟動失敗 | 是 |
-| `OTEL_EXPORTER_OTLP_HEADERS` | Grafana Cloud OTLP 驗證 | 是（沒設時不送 OTLP） |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | HTTPS 基底網址，可含路徑，例如 `https://collector.example/otlp` | 是 |
+| `OTEL_EXPORTER_OTLP_HEADERS` | 單一 `Authorization=Basic%20<base64>` 或 `Authorization=Bearer%20<token>` | 是 |
+
+`api`、`worker`、`all` 在所有環境都驗證這兩項。兩者皆空時停用 OTLP，仍提供 stdout 及 Prometheus。只設一項或格式錯誤時拒絕啟動。`local` 即使設定完整也不外送。維運指令不讀取 OTLP。
+
+基底網址不可含帳密、查詢、片段或 `/v1/traces`、`/v1/logs`、`/v1/metrics` 結尾。伺服器自行附加訊號路徑。Basic 的值為 `使用者:密碼` 的標準 Base64，百分比編碼只解碼一次，保留 `+` 與 `=`。啟動只檢查格式，實際權限需在部署環境確認。設定摘要只記錄 `otlp_enabled`。
+
+啟用 OTLP 時建議留空 `OTEL_RESOURCE_ATTRIBUTES`。SDK 會把這些屬性加到每筆資料。服務會覆寫[既定的五個欄位](11-observability.md#2-統一標籤所有訊號都必須帶)，若設定其他欄位就拒絕啟動，避免把環境中的額外資料送出。
 
 整合測試另外用 `ONESHORT_TEST_POSTGRES_URL`、`ONESHORT_TEST_REDIS_URL`，見 [08 §3](08-testing-and-quality.md)。
+
+Telegram 管理機器人與監控告警分開設定。先完成 migration，確認所有執行個體都使用相同的機器人與驗證設定，再由管理員在 Telegram 用 [setWebhook](https://core.telegram.org/bots/api#setwebhook) 登記 HTTPS 的 `/api/v3/webhooks/telegram`，`secret_token` 必須符合 `TELEGRAM_WEBHOOK_SECRET`。應用程式不會自動變更 webhook。未設定 token 且要停用時，也要停止 Telegram 端的投遞，以免反覆收到 404。
 
 ### 1.2 環境設定表（依 `APP_ENV`，寫在程式裡）
 
@@ -37,11 +55,9 @@
 | `DB.MaxConns` | 20 | 8 | 依 Supabase 方案的 pool size 計算（[10 §3.4](10-deployment-environments.md)）；預設 pool size 15 時同 Demo 用 8 |
 | `HTTP.AllowedOrigins` | `http://localhost:3000` | `https://oneshort-demo.tian1224.com` | `https://oneshort.tian1224.com` |
 | `HTTP.TrustedProxyHops` | 0 | 1 | 1 |
-| `Discord.ClientID`（1.7 加入） | 同一個 Discord app 的 client ID（公開值） | 同左 | 同左 |
-| `Discord.RedirectURL`（1.7 加入） | `http://localhost:8080/api/v3/auth/discord/callback` | `https://oneshort-demo-api.tian1224.com/api/v3/auth/discord/callback` | `https://oneshort-api.tian1224.com/api/v3/auth/discord/callback` |
+| `Discord.RedirectURL`（1.7 加入） | `http://localhost:3000/auth/discord/callback` | `https://oneshort-demo.tian1224.com/auth/discord/callback` | `https://oneshort.tian1224.com/auth/discord/callback` |
 | `Log.Level` | `debug` | `info` | `info` |
-| `OTel.Endpoint`（7.3 加入） | 空（不送追蹤） | Grafana Cloud OTLP 端點 | 同左 |
-| `OTel.LogsOTLP`（7.3 加入） | false | true（log 也以 OTLP 送出，見 [11](11-observability.md)） | false（由 Alloy 收 stdout） |
+| `OTel.LogsOTLP` | false | true（OTLP 啟用時另送日誌） | false（保留 stdout，Alloy 另案接入） |
 
 各環境的網域與代理層數為什麼這樣設，見 [10 §5](10-deployment-environments.md#5-網域與-cookie)。
 
@@ -51,23 +67,24 @@
 
 | 常數 | 值 | 定義位置 |
 |---|---|---|
-| 訪客／會員 session 視窗、會員絕對上限、延展節流 | 24 小時／30 天、90 天、10 分鐘 | `internal/identity/domain` |
-| 訪客清除等待期 | 隊伍關閉後 72 小時 | `internal/identity/domain` |
-| 隊伍閒置提醒、最後提醒、關閉 | 1 小時、再 55 分鐘、再 5 分鐘 | `internal/party/domain` |
-| 聊天保留 | 隊伍／大廳 24 小時、公會 30 天、各 100 則 | `internal/messaging/domain` |
-| 通知保留 | 建立後 7 天 | `internal/messaging/domain` |
+| 訪客／會員 session 視窗、會員絕對上限、延展節流 | 24 小時／30 天、90 天、10 分鐘 | `internal/identity` |
+| 訪客清除等待期 | 已無隊伍資格、參與的隊伍都關閉超過 72 小時，且沒有未滿 24 小時的大廳或隊伍訊息 | `internal/identity`、`internal/messaging` |
+| 隊伍閒置提醒、最後提醒、關閉 | 1 小時、再 55 分鐘、再 5 分鐘 | `internal/party` |
+| 聊天保留 | 隊伍／大廳 24 小時、公會 30 天、各 100 則 | `internal/messaging` |
+| 通知保留 | 建立後 7 天 | `internal/messaging` |
 | 限流數值 | 見 [07 §6](07-security.md#6-限流platformratelimit) | `internal/platform/ratelimit` |
 | outbox 過期門檻、保留期 | 2 分鐘、3 天 | `internal/platform/outbox` |
 | 交易逾時 | 5 秒 | `internal/platform/db` |
 | 請求本文上限 | 1 MiB（`MaxBodyBytes`） | `internal/app/http.go` |
 | HTTP 監聽位址 | `:8080` | `internal/platform/config` |
 | 遊戲時區（所有「每日／每週」計算） | `Asia/Taipei` | `internal/kernel/gamecalendar` |
-| Session cookie `SameSite` | `Lax`（各環境前後端同站，見 [10 §5](10-deployment-environments.md#5-網域與-cookie)） | `internal/identity` |
-| Telegram 指令使用的系統管理員帳號 | migration 建立的固定 UUID | `internal/moderation` |
+| Session cookie `SameSite` | `Lax`（各環境前後端同站，見 [10 §5](10-deployment-environments.md#5-網域與-cookie)） | `internal/platform/httpx`（`SetSessionCookie`） |
+| Telegram 指令使用的系統管理員帳號 | migration 建立的固定 UUID `01900000-0000-7000-8000-000000000402`，保留作為獨立作者，降版條件見 [ADR-DRAFT-30](../adr/ADR-DRAFT-30-telegram-webhook.md) | `internal/identity` 的 `TelegramAdminID` |
 
 ## 2. 日誌（slog JSON）
 
 - 根 logger 一律帶 `env`（`APP_ENV`）與 `service="backend"` 欄位。
+- 啟用追蹤後，帶有追蹤的請求日誌在 stdout 補上 `trace_id` 與 `span_id`。Demo 外送欄位另受 [11 §2](11-observability.md#2-統一標籤所有訊號都必須帶) 限制。
 
 - 每個 request 一筆 access log：`request_id`、`method`、`route`（路由樣板，不是實際路徑）、`status`、`duration_ms`、`account_id`（有的話）。
 - 錯誤日誌：`request_id`、`code`、`error`（完整 cause 鏈）。
@@ -83,7 +100,7 @@
 | `db_pool_*` | 連線池使用率 |
 | `tx_retries_total{reason}` | 40001／40P01 重試 |
 | `outbox_unpublished`、`outbox_oldest_unpublished_seconds`、`outbox_failed_total` | 即時管線健康度（**主要告警**） |
-| `ws_connections`、`ws_closed_total{code}`、`ws_send_buffer_full_total` | gateway |
+| `ws_connections`、`ws_closed_total{code}`、`ws_send_buffer_full_total`、`realtime_direct_publish_failed_total` | gateway 與直接發布 |
 | `job_runs_total{job,status}`、`job_duration_seconds{job}`、`scheduler_is_leader` | 排程；`scheduler_is_leader` 是 0／1，worker 取得 advisory lock 時為 1 |
 | `identity_pin_failures_total`、`identity_pin_throttled_total{layer}` | PIN 錯誤與各層節流次數（不帶帳號或 IP 標籤） |
 | `ratelimit_rejected_total{class}`、`ratelimit_fallback_total` | 限流 |
@@ -98,7 +115,11 @@
 | 端點 | 意義 | 檢查 |
 |---|---|---|
 | `/livez` | 程序活著 | 不檢查依賴 |
-| `/readyz` | 可接流量 | PostgreSQL ping、migration 版本等於程式預期；**不檢查 Redis**（Redis 掛掉時仍可服務，只是推播暫停） |
+| `/readyz` | 可接流量 | PostgreSQL ping、migration 版本等於程式預期；**不檢查 Redis** |
+
+Redis 中斷時仍可服務。推播暫停，在線查詢降級回傳 0。若暫存遺失，尚未彙整的每日在線峰值可能偏低或缺日。已存入 PostgreSQL 的快照不受影響。
+
+保留新表回退功能時，須重新建置內嵌相同 migration 的相容版本。直接部署內嵌版本不同的舊執行檔會使 `/readyz` 回 503。
 
 worker 的健康檢查：`/livez` 加上「是否為 leader」資訊（不影響存活判定）。
 
@@ -108,6 +129,7 @@ worker 的健康檢查：`/livez` 加上「是否為 leader」資訊（不影響
 2. api：停止接受新連線；WebSocket 送 close 1001；等待進行中的 HTTP 請求最多 15 秒。
 3. worker：取消工作 context；目前處理中的那一筆完成後退出；釋放 advisory lock。
 4. 關閉 DB 與 Redis 連線。
+5. 同時送出剩餘追蹤和日誌，共用獨立的 5 秒期限，逾時不再等待。
 
 部署平台的終止寬限期必須 ≥ 30 秒。
 
@@ -117,5 +139,5 @@ worker 的健康檢查：`/livez` 加上「是否為 leader」資訊（不影響
 - 各環境跑在哪個平台（Demo：Vercel + Render 免費方案 + Supabase 免費專案；正式：Vercel + AWS EC2 + Supabase）見 [10 部署環境規劃](10-deployment-environments.md)。Demo 的 Render 設定只描述 Demo，不是正式部署描述。
 - Image：多階段建置，最終 image 只有 `oneshort` 一個執行檔，`ENTRYPOINT ["/app/oneshort"]`，以參數決定子指令（`api`、`worker`、`all`）。
 - 發版流程：CI 全綠 → 建 image → `oneshort migrate up` → `oneshort seed-catalog` → 滾動更新 `worker` → 滾動更新 `api`。
-- 版本號：Conventional Commits + semantic-release（沿用舊專案）。
+- 版本號：Conventional Commits + semantic-release。
 - 資料庫備份：每日全量 + WAL 歸檔；每季做一次還原演練並記錄。

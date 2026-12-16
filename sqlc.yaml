@@ -1,19 +1,75 @@
 # 用途：sqlc 的設定。sqlc 會讀 db/migrations（資料表結構）與 db/queries（手寫 SQL），
 # 產生對應的 Go 函式與型別，讓程式用型別安全的方式查資料庫。改完 SQL 後執行 `make generate`。
 #
-# 每個模組一個 sql 區塊：queries 只能放該模組的查詢，輸出到該模組的 store/sqlcgen。
+# 每個模組一個 sql 區塊：queries 只能放該模組的查詢，輸出到該模組的 sqlcgen。
 # 新增模組時複製一個區塊並改三個地方：queries、out、註解。
-# platform 元件需要 SQL 時，輸出到該元件的 sqlcgen（目前只有 scheduler）。
+# platform 元件需要 SQL 時，輸出到該元件的 sqlcgen（例如 scheduler、outbox）。
 version: "2"
 sql:
   # platform/scheduler（platform.job_runs）
   - engine: postgresql
     schema: db/migrations
-    queries: db/queries/platform
+    queries: db/queries/platform/job_runs.sql
     gen:
       go:
         package: sqlcgen
         out: internal/platform/scheduler/sqlcgen
+        sql_package: pgx/v5
+        emit_empty_slices: true
+        emit_pointers_for_null_types: true
+        # 資料庫型別對應到的 Go 型別；可為 NULL 的欄位用指標表示
+        overrides:
+          - db_type: uuid
+            go_type: github.com/google/uuid.UUID
+          - db_type: uuid
+            nullable: true
+            go_type:
+              import: github.com/google/uuid
+              type: UUID
+              pointer: true
+          - db_type: timestamptz
+            go_type: time.Time
+          - db_type: timestamptz
+            nullable: true
+            go_type:
+              type: time.Time
+              pointer: true
+  # platform/outbox（platform.outbox_events）
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries/platform/outbox.sql
+    gen:
+      go:
+        package: sqlcgen
+        out: internal/platform/outbox/sqlcgen
+        sql_package: pgx/v5
+        emit_empty_slices: true
+        emit_pointers_for_null_types: true
+        # 資料庫型別對應到的 Go 型別；可為 NULL 的欄位用指標表示
+        overrides:
+          - db_type: uuid
+            go_type: github.com/google/uuid.UUID
+          - db_type: uuid
+            nullable: true
+            go_type:
+              import: github.com/google/uuid
+              type: UUID
+              pointer: true
+          - db_type: timestamptz
+            go_type: time.Time
+          - db_type: timestamptz
+            nullable: true
+            go_type:
+              type: time.Time
+              pointer: true
+  # platform/idempotency（platform.idempotency_keys）
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries/platform/idempotency.sql
+    gen:
+      go:
+        package: sqlcgen
+        out: internal/platform/idempotency/sqlcgen
         sql_package: pgx/v5
         emit_empty_slices: true
         emit_pointers_for_null_types: true
@@ -41,7 +97,175 @@ sql:
     gen:
       go:
         package: sqlcgen
-        out: internal/catalog/store/sqlcgen
+        out: internal/catalog/sqlcgen
+        sql_package: pgx/v5
+        emit_empty_slices: true
+        emit_pointers_for_null_types: true
+        # 資料庫型別對應到的 Go 型別；可為 NULL 的欄位用指標表示
+        overrides:
+          - db_type: uuid
+            go_type: github.com/google/uuid.UUID
+          - db_type: uuid
+            nullable: true
+            go_type:
+              import: github.com/google/uuid
+              type: UUID
+              pointer: true
+          - db_type: timestamptz
+            go_type: time.Time
+          - db_type: timestamptz
+            nullable: true
+            go_type:
+              type: time.Time
+              pointer: true
+  # identity 模組（identity schema）
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries/identity
+    gen:
+      go:
+        package: sqlcgen
+        out: internal/identity/sqlcgen
+        sql_package: pgx/v5
+        emit_empty_slices: true
+        emit_pointers_for_null_types: true
+        # 資料庫型別對應到的 Go 型別；可為 NULL 的欄位用指標表示
+        overrides:
+          - db_type: uuid
+            go_type: github.com/google/uuid.UUID
+          - db_type: uuid
+            nullable: true
+            go_type:
+              import: github.com/google/uuid
+              type: UUID
+              pointer: true
+          - db_type: timestamptz
+            go_type: time.Time
+          - db_type: timestamptz
+            nullable: true
+            go_type:
+              type: time.Time
+              pointer: true
+  # messaging 模組（messaging schema）
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries/messaging
+    gen:
+      go:
+        package: sqlcgen
+        out: internal/messaging/sqlcgen
+        sql_package: pgx/v5
+        emit_empty_slices: true
+        emit_pointers_for_null_types: true
+        # 資料庫型別對應到的 Go 型別；可為 NULL 的欄位用指標表示
+        overrides:
+          - db_type: uuid
+            go_type: github.com/google/uuid.UUID
+          - db_type: uuid
+            nullable: true
+            go_type:
+              import: github.com/google/uuid
+              type: UUID
+              pointer: true
+          - db_type: timestamptz
+            go_type: time.Time
+          - db_type: timestamptz
+            nullable: true
+            go_type:
+              type: time.Time
+              pointer: true
+  # party 模組（party schema）
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries/party
+    gen:
+      go:
+        package: sqlcgen
+        out: internal/party/sqlcgen
+        sql_package: pgx/v5
+        emit_empty_slices: true
+        emit_pointers_for_null_types: true
+        # 資料庫型別對應到的 Go 型別；可為 NULL 的欄位用指標表示
+        overrides:
+          - db_type: uuid
+            go_type: github.com/google/uuid.UUID
+          - db_type: uuid
+            nullable: true
+            go_type:
+              import: github.com/google/uuid
+              type: UUID
+              pointer: true
+          - db_type: timestamptz
+            go_type: time.Time
+          - db_type: timestamptz
+            nullable: true
+            go_type:
+              type: time.Time
+              pointer: true
+  # guild 模組（guild schema）
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries/guild
+    gen:
+      go:
+        package: sqlcgen
+        out: internal/guild/sqlcgen
+        sql_package: pgx/v5
+        emit_empty_slices: true
+        emit_pointers_for_null_types: true
+        # 資料庫型別對應到的 Go 型別；可為 NULL 的欄位用指標表示
+        overrides:
+          - db_type: uuid
+            go_type: github.com/google/uuid.UUID
+          - db_type: uuid
+            nullable: true
+            go_type:
+              import: github.com/google/uuid
+              type: UUID
+              pointer: true
+          - db_type: timestamptz
+            go_type: time.Time
+          - db_type: timestamptz
+            nullable: true
+            go_type:
+              type: time.Time
+              pointer: true
+  # stats 模組（stats schema）
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries/stats
+    gen:
+      go:
+        package: sqlcgen
+        out: internal/stats/sqlcgen
+        sql_package: pgx/v5
+        emit_empty_slices: true
+        emit_pointers_for_null_types: true
+        # 資料庫型別對應到的 Go 型別；可為 NULL 的欄位用指標表示
+        overrides:
+          - db_type: uuid
+            go_type: github.com/google/uuid.UUID
+          - db_type: uuid
+            nullable: true
+            go_type:
+              import: github.com/google/uuid
+              type: UUID
+              pointer: true
+          - db_type: timestamptz
+            go_type: time.Time
+          - db_type: timestamptz
+            nullable: true
+            go_type:
+              type: time.Time
+              pointer: true
+  # moderation 模組（moderation schema）
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries/moderation
+    gen:
+      go:
+        package: sqlcgen
+        out: internal/moderation/sqlcgen
         sql_package: pgx/v5
         emit_empty_slices: true
         emit_pointers_for_null_types: true

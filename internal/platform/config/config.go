@@ -1,6 +1,7 @@
-// Package config 負責在程式啟動時讀取並驗證所有設定（docs/framework/09 §1）。
+// Package config 負責在程式啟動時讀取並驗證所有設定。
 //
-// 用途：本檔案定義 Config 結構、從環境變數載入（Load）與驗證（Validate）。
+// 用途：本檔案定義設定結構、從環境變數載入與驗證。依子指令載入不同範圍：
+// 只操作資料庫的指令用 LoadDB（DBConfig），長時間執行的服務用 Load（Config）。
 // 設定值來自三個地方：
 //   - 環境變數：只放 APP_ENV、連線字串與機密（Config 中有 `env` tag 的欄位）；
 //   - environments.go 的各環境設定表：依 APP_ENV 選擇，不能用環境變數覆寫；
@@ -15,13 +16,14 @@ import (
 	"strings"
 
 	"github.com/caarlos0/env/v11"
+
+	"github.com/tian841224/oneshort-backend/internal/platform/crypto"
 )
 
-// HTTPAddr 是所有程序監聽的位址（固定常數，docs/framework/09 §1.3）。
+// HTTPAddr 是所有程序監聽的位址。
 const HTTPAddr = ":8080"
 
-// Env 是部署環境（local、demo、production），也是每一筆 log 與監控指標的 `env` 標籤
-// （docs/framework/11 §2）。
+// Env 是部署環境（local、demo、production），也是每一筆 log 與監控指標的 `env` 標籤。
 type Env string
 
 // 三種部署環境。
@@ -34,27 +36,81 @@ const (
 // IsLocal 回報是否可以啟用只給開發者用的功能（/dev/* 端點）。
 func (e Env) IsLocal() bool { return e == EnvLocal }
 
-// UsesHTTPS 回報對外服務是否走 HTTPS；是的話會加上 Strict-Transport-Security 標頭
-// （docs/framework/07 §5.1）。
+// UsesHTTPS 回報對外服務是否走 HTTPS；是的話會加上 Strict-Transport-Security 標頭。
 func (e Env) UsesHTTPS() bool { return e != EnvLocal }
 
-// AllowsSeed 回報是否允許執行 `oneshort seed`（寫入示範資料，docs/framework/09 §1）。
+// AllowsSeed 回報是否允許執行 `oneshort seed`（寫入示範資料）。
 func (e Env) AllowsSeed() bool { return e == EnvLocal || e == EnvDemo }
 
-// Config 是一個程序驗證過的完整設定。
-type Config struct {
-	AppEnv Env `env:"APP_ENV,required"`
-
-	// 連線字串與機密（docs/framework/09 §1.1）。
-	DBURL              string `env:"DB_URL,required"`
-	RedisURL           string `env:"REDIS_URL,required"`
-	MetricsBearerToken string `env:"METRICS_BEARER_TOKEN"`
+// DBConfig 是只操作資料庫的子指令（migrate、seed-catalog）需要的設定：
+// 不要求 REDIS_URL 或監控 token，維運指令不必填寫用不到的連線字串與機密。
+type DBConfig struct {
+	AppEnv Env    `env:"APP_ENV,required"`
+	DBURL  string `env:"DB_URL,required"`
 
 	// Environment 是依 APP_ENV 從設定表（environments.go）選出的那一組設定。
 	Environment Environment `env:"-"`
 }
 
-// Load 讀取環境變數、選出對應環境的設定並驗證。
+// SeedConfig 是 `oneshort seed` 需要的設定：只要求 APP_ENV（local 或 demo）、DB_URL 與 PIN_PEPPER，
+// 不要求 REDIS_URL、Discord 憑證或監控 token。
+type SeedConfig struct {
+	DBConfig
+
+	PINPepper string `env:"PIN_PEPPER,required"`
+}
+
+// Config 是長時間執行的服務（api、worker、all）驗證過的完整設定。
+type Config struct {
+	DBConfig
+
+	// 連線字串與機密。
+	RedisURL  string `env:"REDIS_URL,required"`
+	PINPepper string `env:"PIN_PEPPER,required"`
+	// PartyPasswordKeys 是隊伍密碼的 AES-GCM 金鑰環，格式 `<keyId>:<base64>` 以逗號分隔，第一把用於加密。
+	PartyPasswordKeys     string `env:"PARTY_PASSWORD_KEYS,required"`
+	DiscordClientID       string `env:"DISCORD_CLIENT_ID,required"`
+	DiscordClientSecret   string `env:"DISCORD_CLIENT_SECRET,required"`
+	MetricsBearerToken    string `env:"METRICS_BEARER_TOKEN"`
+	OTLPEndpoint          string `env:"OTEL_EXPORTER_OTLP_ENDPOINT"`
+	OTLPHeaders           string `env:"OTEL_EXPORTER_OTLP_HEADERS"`
+	TelegramBotToken      string `env:"TELEGRAM_BOT_TOKEN"`
+	TelegramBotUsername   string `env:"TELEGRAM_BOT_USERNAME"`
+	TelegramWebhookSecret string `env:"TELEGRAM_WEBHOOK_SECRET"`
+	TelegramAdminUserID   string `env:"TELEGRAM_ADMIN_USER_ID"`
+}
+
+// LoadDB 讀取並驗證只操作資料庫的子指令需要的設定。
+func LoadDB() (DBConfig, error) {
+	var c DBConfig
+	if err := env.Parse(&c); err != nil {
+		return DBConfig{}, fmt.Errorf("config: %w", err)
+	}
+	if err := c.resolve(); err != nil {
+		return DBConfig{}, err
+	}
+	if err := c.Validate(); err != nil {
+		return DBConfig{}, err
+	}
+	return c, nil
+}
+
+// LoadSeed 讀取並驗證 `oneshort seed` 需要的設定。
+func LoadSeed() (SeedConfig, error) {
+	var c SeedConfig
+	if err := env.Parse(&c); err != nil {
+		return SeedConfig{}, fmt.Errorf("config: %w", err)
+	}
+	if err := c.resolve(); err != nil {
+		return SeedConfig{}, err
+	}
+	if err := c.Validate(); err != nil {
+		return SeedConfig{}, err
+	}
+	return c, nil
+}
+
+// Load 讀取服務需要的完整設定、選出對應環境的設定並驗證。
 // 只要有任何錯誤，程式就必須在啟動時停止。
 func Load() (Config, error) {
 	var c Config
@@ -64,35 +120,88 @@ func Load() (Config, error) {
 	if err := c.resolve(); err != nil {
 		return Config{}, err
 	}
+	if err := c.Validate(); err != nil {
+		return Config{}, err
+	}
 	return c, nil
 }
 
-// resolve 依 APP_ENV 填入環境設定表的內容，再做驗證。
-func (c *Config) resolve() error {
+// resolve 依 APP_ENV 填入環境設定表的內容。
+func (c *DBConfig) resolve() error {
 	e, ok := environments[c.AppEnv]
 	if !ok {
-		return fmt.Errorf("config: APP_ENV must be one of local|demo|production, got %q", c.AppEnv)
+		return fmt.Errorf("config: APP_ENV 必須為 local、demo 或 production，實際值為 %q", c.AppEnv)
 	}
 	c.Environment = e
-	return c.Validate()
+	return nil
 }
 
-// Validate 檢查每個欄位；有任何錯誤時啟動必須失敗。
-func (c Config) Validate() error {
+// Validate 檢查資料庫設定；有任何錯誤時啟動必須失敗。
+func (c DBConfig) Validate() error {
+	if errs := c.problems(); len(errs) > 0 {
+		return fmt.Errorf("config: %w", errors.Join(errs...))
+	}
+	return nil
+}
+
+// Validate 檢查示範資料設定；只允許 local 與 demo 環境且必須提供 PIN_PEPPER。
+func (c SeedConfig) Validate() error {
+	errs := c.problems()
+	if _, ok := environments[c.AppEnv]; ok && !c.AppEnv.AllowsSeed() {
+		errs = append(errs, errors.New("oneshort seed 只允許在 local 或 demo 環境執行"))
+	}
+	if c.PINPepper == "" {
+		errs = append(errs, errors.New("缺少必填環境變數 PIN_PEPPER"))
+	}
+	if len(errs) > 0 {
+		return fmt.Errorf("config: %w", errors.Join(errs...))
+	}
+	return nil
+}
+
+// problems 回傳資料庫設定的所有錯誤，Config.Validate 也會沿用。
+func (c DBConfig) problems() []error {
 	var errs []error
 	if _, ok := environments[c.AppEnv]; !ok {
-		errs = append(errs, fmt.Errorf("APP_ENV must be one of local|demo|production, got %q", c.AppEnv))
+		errs = append(errs, fmt.Errorf("APP_ENV 必須為 local、demo 或 production，實際值為 %q", c.AppEnv))
 	}
 	if err := validateDBURL(c.DBURL); err != nil {
 		errs = append(errs, err)
 	}
+	if err := c.Environment.Validate(c.AppEnv); err != nil {
+		errs = append(errs, err)
+	}
+	return errs
+}
+
+// Validate 檢查完整設定的每個欄位；有任何錯誤時啟動必須失敗。
+func (c Config) Validate() error {
+	errs := c.problems()
 	if err := validateRedisURL(c.RedisURL); err != nil {
 		errs = append(errs, err)
 	}
-	if !c.AppEnv.IsLocal() && c.MetricsBearerToken == "" {
-		errs = append(errs, errors.New("METRICS_BEARER_TOKEN is required outside local"))
+	if c.PINPepper == "" {
+		errs = append(errs, errors.New("缺少必填環境變數 PIN_PEPPER"))
 	}
-	if err := c.Environment.Validate(c.AppEnv); err != nil {
+	if c.PartyPasswordKeys == "" {
+		errs = append(errs, errors.New("缺少必填環境變數 PARTY_PASSWORD_KEYS"))
+	} else if _, err := crypto.ParseKeyring(c.PartyPasswordKeys); err != nil {
+		// 不把解析錯誤接進訊息：錯誤是由設定值衍生的，一律只回報固定的說明，避免金鑰內容經由錯誤進到 log。
+		errs = append(errs, errors.New("PARTY_PASSWORD_KEYS 格式不正確：必須是 <keyId>:<base64 的 32 位元組>，多把以逗號分隔"))
+	}
+	if c.DiscordClientID == "" {
+		errs = append(errs, errors.New("缺少必填環境變數 DISCORD_CLIENT_ID"))
+	}
+	if c.DiscordClientSecret == "" {
+		errs = append(errs, errors.New("缺少必填環境變數 DISCORD_CLIENT_SECRET"))
+	}
+	if !c.AppEnv.IsLocal() && c.MetricsBearerToken == "" {
+		errs = append(errs, errors.New("非 local 環境必須設定 METRICS_BEARER_TOKEN"))
+	}
+	if _, err := c.OTLPAuthorization(); err != nil {
+		errs = append(errs, err)
+	}
+	if _, err := c.TelegramAdminID(); err != nil {
 		errs = append(errs, err)
 	}
 	if len(errs) > 0 {
@@ -106,7 +215,7 @@ func validateDBURL(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") || u.Host == "" {
 		// 錯誤訊息不能帶出網址本身，因為裡面有密碼。
-		return errors.New("DB_URL must be a postgres:// URL with a host")
+		return errors.New("DB_URL 必須為包含主機名稱的 postgres:// 網址")
 	}
 	return nil
 }
@@ -116,21 +225,61 @@ func validateRedisURL(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "redis" && u.Scheme != "rediss") || u.Host == "" {
 		// 錯誤訊息不能帶出網址本身，因為裡面可能有密碼。
-		return errors.New("REDIS_URL must be a redis:// or rediss:// URL with a host")
+		return errors.New("REDIS_URL 必須為包含主機名稱的 redis:// 或 rediss:// 網址")
 	}
 	return nil
 }
 
 // SlogLevel 回傳設定的 log 等級。
-func (c Config) SlogLevel() slog.Level { return c.Environment.Log.Level }
+func (c DBConfig) SlogLevel() slog.Level { return c.Environment.Log.Level }
 
-// LogValue 讓設定被寫進 log 時遮蔽所有機密（docs/framework/07 §7）。
+// LogValue 讓資料庫設定被寫進 log 時遮蔽連線字串。
+func (c DBConfig) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("app_env", string(c.AppEnv)),
+		slog.String("db_url", "[redacted]"),
+		slog.Int("db_max_conns", int(c.Environment.DB.MaxConns)),
+		slog.String("log_level", c.Environment.Log.Level.String()),
+	)
+}
+
+// String 避免 fmt 印出連線字串。
+func (c DBConfig) String() string { return c.LogValue().String() }
+
+// GoString 避免 %#v 印出連線字串。
+func (c DBConfig) GoString() string { return c.String() }
+
+// LogValue 讓示範資料設定被寫進 log 時遮蔽連線字串與 PIN_PEPPER。
+func (c SeedConfig) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("app_env", string(c.AppEnv)),
+		slog.String("db_url", "[redacted]"),
+		slog.Bool("pin_pepper_set", c.PINPepper != ""),
+		slog.Int("db_max_conns", int(c.Environment.DB.MaxConns)),
+		slog.String("log_level", c.Environment.Log.Level.String()),
+	)
+}
+
+// String 避免 fmt 印出機密。
+func (c SeedConfig) String() string { return c.LogValue().String() }
+
+// GoString 避免 %#v 印出機密。
+func (c SeedConfig) GoString() string { return c.String() }
+
+// LogValue 讓設定被寫進 log 時遮蔽所有機密。
 func (c Config) LogValue() slog.Value {
 	return slog.GroupValue(
 		slog.String("app_env", string(c.AppEnv)),
 		slog.String("db_url", "[redacted]"),
 		slog.String("redis_url", "[redacted]"),
+		slog.Bool("pin_pepper_set", c.PINPepper != ""),
+		slog.Bool("party_password_keys_set", c.PartyPasswordKeys != ""),
+		slog.String("discord_client_id", c.DiscordClientID),
+		slog.Bool("discord_client_secret_set", c.DiscordClientSecret != ""),
+		slog.String("discord_redirect_url", c.Environment.Discord.RedirectURL),
 		slog.Bool("metrics_token_set", c.MetricsBearerToken != ""),
+		slog.Bool("otlp_enabled", !c.AppEnv.IsLocal() && c.OTLPEndpoint != "" && c.OTLPHeaders != ""),
+		slog.Bool("telegram_enabled", c.TelegramBotToken != ""),
 		slog.Int("db_max_conns", int(c.Environment.DB.MaxConns)),
 		slog.String("http_allowed_origins", strings.Join(c.Environment.HTTP.AllowedOrigins, ",")),
 		slog.Int("http_trusted_proxy_hops", c.Environment.HTTP.TrustedProxyHops),

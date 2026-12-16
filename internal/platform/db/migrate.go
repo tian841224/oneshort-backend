@@ -27,7 +27,7 @@ func NewMigrator(pool *pgxpool.Pool) (*Migrator, error) {
 	p, err := goose.NewProvider(goose.DialectPostgres, sqlDB, migrations.FS)
 	if err != nil {
 		_ = sqlDB.Close()
-		return nil, fmt.Errorf("db: migrations: %w", err)
+		return nil, fmt.Errorf("db: 初始化 migration 失敗: %w", err)
 	}
 	return &Migrator{provider: p, close: sqlDB.Close}, nil
 }
@@ -77,7 +77,7 @@ func (m *Migrator) CurrentVersion(ctx context.Context) (int64, error) {
 }
 
 // ErrSchemaOutdated 表示還有 migration 沒套用，由 CheckUpToDate 回傳。
-var ErrSchemaOutdated = errors.New("db: schema is not at the expected migration version")
+var ErrSchemaOutdated = errors.New("db: 資料庫結構版本與程式預期不符")
 
 // CheckUpToDate 在資料庫版本不等於 ExpectedVersion 時回傳錯誤（/readyz 使用）。
 func (m *Migrator) CheckUpToDate(ctx context.Context) error {
@@ -86,7 +86,7 @@ func (m *Migrator) CheckUpToDate(ctx context.Context) error {
 		return err
 	}
 	if cur != m.ExpectedVersion() {
-		return fmt.Errorf("%w: database=%d code=%d", ErrSchemaOutdated, cur, m.ExpectedVersion())
+		return fmt.Errorf("%w（資料庫版本=%d，程式預期=%d）", ErrSchemaOutdated, cur, m.ExpectedVersion())
 	}
 	return nil
 }

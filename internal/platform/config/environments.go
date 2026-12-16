@@ -11,21 +11,23 @@ import (
 	"strings"
 )
 
-// siteDomain 是前後端共用的網域（docs/framework/10 §5，2026-12-03 Tian 提供）。
+// siteDomain 是前後端共用的網域。
 // 各環境的子網域都以 oneshort- 開頭：Demo 前端 oneshort-demo、正式前端 oneshort。
 const siteDomain = "tian1224.com"
 
 // Environment 是依環境不同、但很少變動的設定。它放在公開的 repo 裡，
-// 所以絕不能放機密（docs/framework/09 §1.2）。每個欄位在三個環境都要有值。
+// 所以絕不能放機密。每個欄位在三個環境都要有值。
 type Environment struct {
-	DB   DBSettings
-	HTTP HTTPSettings
-	Log  LogSettings
+	DB      DBSettings
+	HTTP    HTTPSettings
+	Discord DiscordSettings
+	Log     LogSettings
+	OTel    OTelSettings
 }
 
 // DBSettings 是 PostgreSQL 連線池的設定。
 type DBSettings struct {
-	// MaxConns 是每個程序的連線池大小；總連線數預算見 docs/framework/10 §3.4。
+	// MaxConns 是每個程序的連線池大小。
 	MaxConns int32
 }
 
@@ -34,13 +36,23 @@ type HTTPSettings struct {
 	// AllowedOrigins 是 CORS 與 Origin 檢查允許的前端網址（瀏覽器來源）。
 	AllowedOrigins []string
 	// TrustedProxyHops 是程式前面有幾層代理會在 X-Forwarded-For 加上位址；
-	// 0 代表直接連進來的 TCP 位址就是使用者（docs/framework/10 §5.1）。用來正確取得使用者 IP。
+	// 0 代表直接連進來的 TCP 位址就是使用者。用來正確取得使用者 IP。
 	TrustedProxyHops int
 }
 
 // LogSettings 是 log（slog）的設定。
 type LogSettings struct {
 	Level slog.Level
+}
+
+// OTelSettings 決定是否在送出追蹤時一併送出日誌。
+type OTelSettings struct {
+	LogsOTLP bool
+}
+
+// DiscordSettings 是 Discord OAuth 的設定（不含機密）。
+type DiscordSettings struct {
+	RedirectURL string
 }
 
 // environments 是各環境的設定表。
@@ -51,7 +63,11 @@ var environments = map[Env]Environment{
 			AllowedOrigins:   []string{"http://localhost:3000"},
 			TrustedProxyHops: 0,
 		},
-		Log: LogSettings{Level: slog.LevelDebug},
+		Discord: DiscordSettings{
+			RedirectURL: "http://localhost:3000/auth/discord/callback",
+		},
+		Log:  LogSettings{Level: slog.LevelDebug},
+		OTel: OTelSettings{LogsOTLP: false},
 	},
 	EnvDemo: {
 		DB: DBSettings{MaxConns: 8},
@@ -59,17 +75,24 @@ var environments = map[Env]Environment{
 			AllowedOrigins:   []string{"https://oneshort-demo." + siteDomain},
 			TrustedProxyHops: 1,
 		},
-		Log: LogSettings{Level: slog.LevelInfo},
+		Discord: DiscordSettings{
+			RedirectURL: "https://oneshort-demo." + siteDomain + "/auth/discord/callback",
+		},
+		Log:  LogSettings{Level: slog.LevelInfo},
+		OTel: OTelSettings{LogsOTLP: true},
 	},
 	EnvProduction: {
-		// 依 Supabase 預設連線池大小 15 估算（docs/framework/10 §3.4）；
-		// 決定正式環境方案後要和該表一起更新。
+		// 依 Supabase 預設連線池大小 15 估算；調整正式環境方案時一併更新。
 		DB: DBSettings{MaxConns: 8},
 		HTTP: HTTPSettings{
 			AllowedOrigins:   []string{"https://oneshort." + siteDomain},
 			TrustedProxyHops: 1,
 		},
-		Log: LogSettings{Level: slog.LevelInfo},
+		Discord: DiscordSettings{
+			RedirectURL: "https://oneshort." + siteDomain + "/auth/discord/callback",
+		},
+		Log:  LogSettings{Level: slog.LevelInfo},
+		OTel: OTelSettings{LogsOTLP: false},
 	},
 }
 
@@ -77,10 +100,10 @@ var environments = map[Env]Environment{
 func (e Environment) Validate(name Env) error {
 	var errs []error
 	if e.DB.MaxConns < 1 {
-		errs = append(errs, errors.New("DB.MaxConns must be >= 1"))
+		errs = append(errs, errors.New("DB.MaxConns 必須大於等於 1"))
 	}
 	if len(e.HTTP.AllowedOrigins) == 0 {
-		errs = append(errs, errors.New("HTTP.AllowedOrigins must not be empty"))
+		errs = append(errs, errors.New("HTTP.AllowedOrigins 不能為空"))
 	}
 	for _, o := range e.HTTP.AllowedOrigins {
 		if err := validateOrigin(o, name); err != nil {
@@ -88,10 +111,13 @@ func (e Environment) Validate(name Env) error {
 		}
 	}
 	if e.HTTP.TrustedProxyHops < 0 || e.HTTP.TrustedProxyHops > 3 {
-		errs = append(errs, errors.New("HTTP.TrustedProxyHops must be between 0 and 3"))
+		errs = append(errs, errors.New("HTTP.TrustedProxyHops 必須介於 0 到 3 之間"))
+	}
+	if err := validateRedirectURL(e.Discord.RedirectURL, name); err != nil {
+		errs = append(errs, err)
 	}
 	if len(errs) > 0 {
-		return fmt.Errorf("environment %s: %w", name, errors.Join(errs...))
+		return fmt.Errorf("環境 %s 設定無效: %w", name, errors.Join(errs...))
 	}
 	return nil
 }
@@ -100,13 +126,28 @@ func (e Environment) Validate(name Env) error {
 func validateOrigin(o string, name Env) error {
 	u, err := url.Parse(o)
 	if err != nil || u.Host == "" || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || strings.HasSuffix(o, "/") {
-		return fmt.Errorf("HTTP.AllowedOrigins: %q is not a bare origin", o)
+		return fmt.Errorf("HTTP.AllowedOrigins: %q 必須是純來源網址（不能包含路徑、查詢參數或結尾斜線）", o)
 	}
 	switch {
 	case u.Scheme == "https":
 	case u.Scheme == "http" && name == EnvLocal:
 	default:
-		return fmt.Errorf("HTTP.AllowedOrigins: %q must use https", o)
+		return fmt.Errorf("HTTP.AllowedOrigins: %q 必須使用 https", o)
+	}
+	return nil
+}
+
+// validateRedirectURL 檢查 Discord.RedirectURL 是否為合法的回呼網址（含路徑、不含 query 或 fragment）；非 local 必須用 https。
+func validateRedirectURL(raw string, name Env) error {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || u.Path == "" || u.Path == "/" || u.RawQuery != "" || u.Fragment != "" {
+		return fmt.Errorf("Discord.RedirectURL: %q 必須是包含路徑的完整回呼網址", raw)
+	}
+	switch {
+	case u.Scheme == "https":
+	case u.Scheme == "http" && name == EnvLocal:
+	default:
+		return fmt.Errorf("Discord.RedirectURL: %q 必須使用 https", raw)
 	}
 	return nil
 }

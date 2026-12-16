@@ -11,22 +11,62 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/tian841224/oneshort-backend/internal/platform/config"
 	"github.com/tian841224/oneshort-backend/internal/platform/observability"
+	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
 	"github.com/tian841224/oneshort-backend/internal/platform/redisx"
 	"github.com/tian841224/oneshort-backend/internal/platform/scheduler"
 )
 
-// 關閉時等待進行中請求的時間上限（docs/framework/09 §5）；部署平台給的寬限期必須 >= 30 秒。
+// 關閉時等待進行中請求的時間上限；部署平台給的寬限期必須 >= 30 秒。
 const shutdownTimeout = 15 * time.Second
 
-// RunAPI 提供 HTTP 服務直到 ctx 被取消，接著停止接新請求並優雅關閉。
+// RunAPI 提供 HTTP 與 WebSocket 服務直到 ctx 被取消，接著停止接新請求並優雅關閉。
+// 同時訂閱 rt:control 與 rt:events，即時反映 session 撤銷、私密訂閱撤銷與系統重新同步。
 func (c *Container) RunAPI(ctx context.Context) error {
 	handler, health, err := c.HTTPHandler()
 	if err != nil {
 		return err
 	}
-	return c.serve(ctx, handler, health.StartDraining)
+	rtCtx, stopRT := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		_ = c.Control.Run(rtCtx, realtime.ControlHandlers{
+			SessionRevoked: func(sessionID uuid.UUID) {
+				c.Identity.ForgetSession(sessionID)
+				if c.Gateway != nil {
+					c.Gateway.CloseSession(sessionID)
+				}
+			},
+			AccountSessionsInvalidated: c.Identity.ForgetAccountSessions,
+			SystemResync: func() {
+				if c.Gateway != nil {
+					c.Gateway.HandleResync(rtCtx)
+				}
+			},
+			Reset: c.Identity.ForgetAllSessions,
+		})
+	})
+	if c.Gateway != nil {
+		wg.Go(func() {
+			_ = c.Gateway.Run(rtCtx)
+		})
+	}
+	defer func() {
+		stopRT()
+		wg.Wait()
+	}()
+	drain := func() {
+		health.StartDraining()
+		if c.Gateway != nil {
+			closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+			defer cancel()
+			c.Gateway.Close(closeCtx)
+		}
+	}
+	return c.serve(ctx, handler, drain)
 }
 
 // RunWorker 執行排程器（選出 leader 並執行排程工作）直到 ctx 被取消，
@@ -47,11 +87,22 @@ func (c *Container) RunWorker(ctx context.Context) error {
 	})
 	mux.Handle("GET /metrics", c.Metrics.Handler(c.Config.MetricsBearerToken))
 
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
 	var wg sync.WaitGroup
 	errs := make(chan error, 2)
 	wg.Add(2)
-	go func() { defer wg.Done(); errs <- s.Run(ctx) }()
-	go func() { defer wg.Done(); errs <- c.serve(ctx, mux, func() {}) }()
+	go func() {
+		defer wg.Done()
+		defer cancel()
+		errs <- s.Run(runCtx)
+	}()
+	go func() {
+		defer wg.Done()
+		defer cancel()
+		errs <- c.serve(runCtx, mux, func() {})
+	}()
 	wg.Wait()
 	close(errs)
 	return joinErrs(errs)
@@ -63,24 +114,45 @@ func (c *Container) RunAll(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
 	var wg sync.WaitGroup
 	errs := make(chan error, 2)
 	wg.Add(2)
-	go func() { defer wg.Done(); errs <- s.Run(ctx) }()
-	go func() { defer wg.Done(); errs <- c.RunAPI(ctx) }()
+	go func() {
+		defer wg.Done()
+		defer cancel()
+		errs <- s.Run(runCtx)
+	}()
+	go func() {
+		defer wg.Done()
+		defer cancel()
+		errs <- c.RunAPI(runCtx)
+	}()
 	wg.Wait()
 	close(errs)
 	return joinErrs(errs)
 }
 
-// watchPostgres 在 ctx 存活期間定期更新 postgres_available 指標（資料庫是否連得上）。
-func (c *Container) watchPostgres(ctx context.Context) {
-	go c.Metrics.WatchPostgres(ctx, observability.PostgresPingInterval, c.Pool.Ping)
-}
-
-// watchRedis 在 ctx 存活期間定期更新 redis_available 指標（Redis 是否連得上）。
-func (c *Container) watchRedis(ctx context.Context) {
-	go c.Metrics.WatchRedis(ctx, observability.RedisPingInterval, redisx.Ping(c.Redis))
+// startWatchers 在獨立的取消生命週期內定期更新資料庫與 Redis 可用性指標，
+// 回傳的 stop 函式會取消並等待兩個背景 goroutine 結束，避免與連線關閉競態。
+func (c *Container) startWatchers(ctx context.Context) func() {
+	watchCtx, cancel := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		c.Metrics.WatchPostgres(watchCtx, observability.PostgresPingInterval, c.Pool.Ping)
+	}()
+	go func() {
+		defer wg.Done()
+		c.Metrics.WatchRedis(watchCtx, observability.RedisPingInterval, redisx.Ping(c.Redis))
+	}()
+	return func() {
+		cancel()
+		wg.Wait()
+	}
 }
 
 func (c *Container) newScheduler() (*scheduler.Scheduler, error) {

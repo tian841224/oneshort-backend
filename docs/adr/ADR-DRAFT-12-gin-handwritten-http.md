@@ -1,6 +1,6 @@
 # ADR-DRAFT-12：HTTP 層改用 Gin 手寫路由與 handler，不用 oapi-codegen
 
-- 狀態：部分取代（by [ADR-DRAFT-13](ADR-DRAFT-13-code-first-contract-export.md)：決策第 6 點；其餘仍有效）
+- 狀態：部分取代（by [ADR-DRAFT-13](ADR-DRAFT-13-code-first-contract-export.md)：決策第 6 點；by [ADR-DRAFT-14](ADR-DRAFT-14-flat-go-modules.md)：`httpapi` 子套件邊界限制；其餘仍有效）
 - 日期：2026-12-02
 - 範圍：全 API、即時事件 payload 型別、`platform/httpx`、各模組 `httpapi`
 - 取代：[ADR-DRAFT-06](ADR-DRAFT-06-contract-first-openapi.md) 決策第 2 點（後端由契約產生）、第 4 點（中介層依契約驗證請求）與第 7 點（為了 oapi-codegen 選 3.0.3 的理由）
@@ -32,7 +32,7 @@ ADR-DRAFT-06 讓 oapi-codegen 從 `api/openapi.yaml` 產生 `internal/apigen`（
 | A. 維持 oapi-codegen 契約優先（ADR-DRAFT-06） | 拒絕：產生碼與執行期 spec 驗證是理解專案的主要障礙；使用者決定不用 |
 | B. Gin 手寫 + 文件 + 測試比對（本決策） | 採納：寫法常見、程式碼即可看出路由、驗證與權限；漂移靠測試擋下，代價是改 API 時要同時改程式與文件 |
 | C. 標準庫 `net/http`（Go 1.22 路由）手寫 + 文件 + 測試比對 | 拒絕：少一個依賴，但綁定、驗證、錯誤欄位都要自己寫，使用者偏好 Gin 的寫法 |
-| D. 從程式碼產生文件（swaggo 註解） | 拒絕：舊系統已證明註解會漂移（ADR-DRAFT-06 背景），且又回到產生碼 |
+| D. 從程式碼產生文件（swaggo 註解） | 拒絕：路由與註解需分別維護，且又回到產生碼 |
 
 依安全性 > 維護性 > 效能比較：B 與 A 的安全控制相同（存取等級、Origin 檢查、body 上限、輸入驗證都保留，存取等級改為必填欄位、漏填啟動失敗）；維護性上 B 對唯一開發者更好讀；效能差異可忽略。
 

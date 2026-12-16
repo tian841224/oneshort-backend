@@ -1,6 +1,6 @@
 # ADR-DRAFT-09：測試分兩層：介面層 fake 單元測試 + 真資料庫整合測試
 
-- 狀態：草稿
+- 狀態：已取代（by [ADR-DRAFT-14](ADR-DRAFT-14-flat-go-modules.md)；保留兩層測試建置標籤與禁止驅動層 mock）
 - 日期：2026-12-02
 - 範圍：全系統測試（framework/03、framework/08）
 

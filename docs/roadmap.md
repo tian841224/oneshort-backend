@@ -1,29 +1,29 @@
 # Roadmap — 開發順序
 
-**目前狀態（2026-12-03）**：Phase 0 除 0.9 Demo 的剩餘驗證外都已完成（0.4 catalog 與 0.7 於 2026-12-03 完成）；Phase 1 的 1.1 已完成，下一步是 1.2 identity schema。舊的 Phase 0 程式碼可從 commit `07b7012`（已關閉的 PR #1）取回，只供參考。
+**目前狀態（2026-12-16）**　Phase 0 除 0.9 Demo 的剩餘驗證外都已完成。Phase 1 至 Phase 3 及 Phase 5 公會與配對已完成實作。攻略（guide）已移至最後的「後續規劃」，不列入目前開發計畫。Phase 6 已完成管理、Telegram 與統計。7.1 會員合併已合併到 `develop`。7.3 已完成後端監控程式，監控平台設定與部署另案處理。
 
 ## 使用規則
 
-1. **依序做。** 例外：Phase 3 完成後，Phase 4 與 Phase 5 可以平行。
+1. **依序做。**
 2. **開工前**：該階段「需先確認」的問題都已有結論（記在設計文件，並從 design/00 §5 刪除）。還沒確認就停下來問使用者，不要自己決定。
 3. **一個工作項目 = 一個分支、一個 PR。** 依項目編號做，不跳號；不要把兩個項目塞進同一個 PR。使用者指定合併處理的項目除外（例如 0.1–0.3、0.5、0.6、0.8 放在同一個 PR）。
 4. **完成一個項目**：把 `[ ]` 改成 `[x]`，並在 [progress/log.md](progress/log.md) 追加一筆紀錄。
-5. **完成一個階段**：該階段的「完成標準」全部做到，才能進入下一階段。
+5. **完成一個階段**：該階段的「完成標準」全部做到，才能進入下一階段（例外：0.9 Demo 的剩餘人工環境驗證不阻擋 Phase 1 開發）。
 6. 每個項目都要符合 [framework/08 §7 Definition of Done](framework/08-testing-and-quality.md#7-完成的定義definition-of-done)。
 
 ---
 
 ## Phase 0 — 地基
 
-- [x] 0.1 專案骨架與工具鏈：Go 1.27.4、Gin v1.12.0（HTTP 層手寫，2026-12-02 改掉原本的 oapi-codegen，見 ADR-DRAFT-12）、sqlc v1.31.1（鎖在 `tools/go.mod`）、golangci-lint v2.15.0、redocly 2.78.0
-- [x] 0.2 platform：`apperr`、`config`、`clock`、`principal`、`db`（交易、遷移）、`httpx`（Gin 中介層、路由與存取等級、請求綁定、錯誤、健康檢查）、`observability`、`scheduler`、`page`；`kernel/opt`
-- [x] 0.3 `internal/testkit`：模板資料庫、Clock、`RequireCode`、`RunConcurrently`、`RequireMatchesContract`、`RequireRoutesMatchDoc`
-- [x] 0.4 catalog 參考模組：六個子套件、seed 寫入用例、整合與 HTTP 測試；`db/catalog/*.json` 依 [docs/catalog/](catalog/README.md) 的清單與編號規則產生（舊 commit `07b7012` 的 json 只用來對照舊 id）
-- [x] 0.5 品質關卡：golangci-lint、`scripts/archcheck`、redocly 規則、GitHub Actions CI
-- [x] 0.6 部署：Dockerfile、`deploy/compose.yaml`、`deploy/compose.local.yaml`、`scripts/local-postgres.sh`
-- [x] 0.7 對齊 2026-12-02 的決定（0.1–0.6 實作時一併做到）：catalog 由 `app/ports` 存取資料（app 不 import store）、正式 compose 連 Supabase（不含 PostgreSQL 容器）、測試分兩層（[framework/08](framework/08-testing-and-quality.md)）。已完成：compose 連 Supabase、測試分兩層、archcheck 的 `app/ports` 規則、catalog 的 `app/ports`（隨 0.4）
+- [x] 0.1 專案骨架與工具鏈：Go 1.27.4、Gin v1.12.0（HTTP 層手寫，2026-12-02 改掉原本的 oapi-codegen，見 ADR-DRAFT-12）、sqlc v1.31.1（鎖在 `tools/go.mod`）、golangci-lint v2.15.0、redocly 2.78.0（2026-12-03 依 [ADR-DRAFT-13](adr/ADR-DRAFT-13-code-first-contract-export.md) 移除）
+- [x] 0.2 platform：`apperr`、`config`、`clock`、`principal`、`db`（交易、遷移）、`httpx`（Gin 中介層、路由與存取等級、請求綁定、錯誤、健康檢查）、`observability`、`scheduler`、`page`（2026-12-03 依 YAGNI 移除，改於 2.4 建立）；`kernel/opt`
+- [x] 0.3 `internal/testkit`：模板資料庫、Clock、`RequireCode`、`RunConcurrently`、`RequireMatchesContract`、`RequireRoutesMatchDoc`（後兩項於 2026-12-03 依 [ADR-DRAFT-13](adr/ADR-DRAFT-13-code-first-contract-export.md) 移除）
+- [x] 0.4 catalog 參考模組：六個子套件（2026-12-04 依 [ADR-DRAFT-14](adr/ADR-DRAFT-14-flat-go-modules.md) 改為扁平套件）、seed 寫入用例、整合與 HTTP 測試；`db/catalog/*.json` 依 [docs/catalog/](catalog/README.md) 的清單與編號規則產生
+- [x] 0.5 品質關卡：golangci-lint、`scripts/archcheck`、redocly 規則（2026-12-03 移除）、GitHub Actions CI（AI 審查與自動化改用[共用流程](adr/ADR-DRAFT-22-shared-ai-pr-workflow.md)）
+- [x] 0.6 部署：Dockerfile、`deploy/compose.yaml`、`deploy/compose.local.yaml`；本機 `db-start` 使用 Docker Compose，沒有 Docker 時自行準備 PostgreSQL／Redis 並設定連線字串
+- [x] 0.7 對齊 2026-12-02 的決定（0.1–0.6 實作時一併做到）：catalog 由 `app/ports` 存取資料（app 不 import store）、正式 compose 連 Supabase（不含 PostgreSQL 容器）、測試分兩層（[framework/08](framework/08-testing-and-quality.md)）。已完成：compose 連 Supabase、測試分兩層、archcheck 的 `app/ports` 規則、catalog 的 `app/ports`（隨 0.4）。2026-12-04 起 `app/ports` 由 [ADR-DRAFT-14](adr/ADR-DRAFT-14-flat-go-modules.md) 取代：catalog 改為扁平套件、用例直接以真資料庫整合測試驗證
 - [x] 0.8 資安 CI 第一批：[framework/12 §9](framework/12-security-testing.md#9-導入順序) 第 1、2 步（govulncheck、gitleaks、Trivy、actionlint／zizmor、CodeQL、dependency review、Dependabot、branch protection）。workflow 與設定檔已完成；Claude security-review 只在本機做、不進 CI（2026-12-02 決定）；branch protection、secret scanning 是 GitHub repo 設定，由 Tian 在後台完成（[framework/12 §8.3、§8.5](framework/12-security-testing.md#83-branch-protection-設定developmaster)）
-- [ ] 0.9 最小 Demo 部署：在自訂網域（[framework/10 §5](framework/10-deployment-environments.md#5-網域與-cookie)）上部署只有 `/readyz` 與 catalog 的 Demo（Render + Supabase + Render Key Value），部署流程已完成（2026-12-03：`demo` 分支 + `deploy-demo.yml`，見 framework/10 §2.5）；驗證：Render 的 `HTTP.TrustedProxyHops`、Supabase session pooler 的連線預算（framework/10 §3.4）、Synthetic Monitoring 保持喚醒、migrate／seed-catalog 的執行方式。之後每個 Phase 完成就更新 Demo
+- [ ] 0.9 最小 Demo 部署：在自訂網域（[framework/10 §5](framework/10-deployment-environments.md#5-網域與-cookie)）上部署只有 `/readyz` 與 catalog 的 Demo（Render + Supabase + Render Key Value），部署流程已完成（2026-12-03：`demo` 分支 + `deploy-demo.yml`，見 framework/10 §2.5）；驗證：Render 的 `HTTP.TrustedProxyHops`、Supabase session pooler 的連線預算（framework/10 §3.4）、Synthetic Monitoring 保持喚醒、migrate／seed-catalog 的執行方式。剩餘人工環境驗證不阻擋 Phase 1 開發；之後每個 Phase 完成就更新 Demo
 
 **完成標準**：`oneshort all` 可啟動、`/readyz` 回 ok、CI 全綠；Demo 在自訂網域上 `/readyz` 回 ok。
 
@@ -31,10 +31,13 @@
 
 | 元件 | 加入階段 |
 |---|---|
-| `redisx`、`ratelimit`、`idempotency`、`crypto` 的 token 產生與雜湊（session、合併 intent）、`kernel/level` | Phase 1 |
-| `outbox`、`realtime`（gateway、`rt:control`）、scheduler 的常駐工作 | Phase 2 |
-| `crypto` 的 AEAD keyring（隊伍密碼）、`kernel/jobclass` | Phase 3 |
-| `sanitize`（bluemonday）、`kernel/gamecalendar` | Phase 5 |
+| `redisx`、`ratelimit`、`crypto` 的 token 產生與雜湊（session、合併 intent）、`kernel/level` | Phase 1 |
+| `page`（keyset 分頁）、`outbox`、`realtime`（gateway、`rt:control` 整合）、scheduler 的常駐工作 | Phase 2 |
+| `idempotency`（中介層 + `db.BeginHook`） | Phase 3（3.1） |
+| `crypto` 的 AEAD keyring（隊伍密碼） | Phase 3（3.2，已完成） |
+| `kernel/jobclass`（職業 OR 條件比對） | Phase 3（3.3，第一個比對席位條件的用例；3.2 的列表篩選在 SQL 做，沒有呼叫端，依 YAGNI 移到 3.3） |
+| `sanitize`（bluemonday，公會富文字用；後續攻略沿用） | Phase 5（5.1） |
+| `kernel/gamecalendar` | Phase 1（1.8 先建立含 `Location` 的最小版），Phase 5（5.4 補齊週期與 336 時段） |
 | OpenTelemetry | Phase 7 |
 
 ---
@@ -46,10 +49,11 @@
 | 後端完成 | 前端接上 |
 |---|---|
 | Phase 0 | 自訂網域與 `credentials: 'include'`（型別匯出工具於開始串接前端時建立） |
-| Phase 1 | 訪客 session（需要身分時才建立）、快速登入、Discord、`guest_merge` 顯示、401 導向登入、`X-Oneshort-Session` 重建連線 |
+| Phase 1 | 訪客 session（需要身分時才建立）、快速登入、Discord、`guest_ended` 一次性提示、401 導向登入、`X-Oneshort-Session` 重建連線 |
 | Phase 2 | 新 WebSocket 協定（`{id, room, type, data, ts}`、`ref`／ack）、重連與 `system.resync`、`chat.send` 與 `client_msg_id` 重送、通知列表 |
 | Phase 3 | 隊伍（單一組端點）、`party:{id}:chat` 持續訂閱、移除 HTML 反跳脫（C10）、錯誤碼 |
-| Phase 4–6 | 攻略、公會與配對、管理後台 |
+| Phase 5–6 | 公會與配對、管理後台。問題回報與後續新管理 API 在前端接入前只於整合測試掛載（C127） |
+| 後續規劃 | 攻略（不列入目前上線計畫） |
 
 ## Phase 1 — 身分（identity）
 
@@ -57,18 +61,16 @@
 **先讀**：[design/02](design/02-identity-and-session.md)（含附錄的業務規則）、[ADR-02](adr/ADR-DRAFT-02-disposable-guest-accounts.md)、[ADR-03](adr/ADR-DRAFT-03-sliding-server-side-sessions.md)。
 
 - [x] 1.1 platform：`redisx`（連線、健康狀態）、`ratelimit`（GCRA + 記憶體退回，限流類別表）、把限流類別（`httpx.Route.RateLimit`）接上中介層
-- [ ] 1.2 identity schema migration：accounts、auth_identities、characters、sessions、bans、auth_throttles、merge_intents，以及 `character_profiles_v`；`kernel/level`
-- [ ] 1.3 **建立訪客 `POST /guest-sessions`**（含 `platform/crypto` 的 token 產生與雜湊）。這是**寫入路徑的黃金範例**，必須示範：
-  - 八步驟用例、`domain/policy.go` 與它的表格測試、`domain/errors.go`、`app/events.go`
-  - 具名約束、並發測試
-  - 完成後把它登記進 [framework/14 參照索引](framework/14-reference-index.md)
-- [ ] 1.4 session 中介層：`principal.Resolver`、滑動延展、cookie、`GET /me`、`POST /auth/logout`；`rt:control` 撤銷廣播（先用 Redis pub/sub）
-- [ ] 1.5 快速登入：註冊、登入、原地升級、PIN 三層節流（design/02 §4.2，C48）；`GET /auth/quick-login/status`
-- [ ] 1.6 角色：`/me/characters` 系列、`PATCH /me/session`、`PUT /me/pin`
-- [ ] 1.7 Discord：authorize／callback（含 state 的 `intent=login|link`）、綁定與解除綁定、合併 intent、`POST /me/account-merges`
-- [ ] 1.8 冪等：`platform/idempotency`（中介層 + `db.BeginHook`）
-- [ ] 1.9 帳號生命週期鉤子的註冊機制；`identity.guest-expiry`、`identity.guest-purge`、`identity.session-purge` 排程
-- [ ] 1.10 `POST /dev/sessions`（只在 local 掛載）、`oneshort seed`（示範資料，只在 local 與 Demo 允許，見 framework/09 §1）
+- [x] 1.2 identity schema migration：accounts、auth_identities、characters、sessions、bans、auth_throttles、merge_intents，以及 `character_profiles_v`（`kernel/level` 移到 1.3，2026-12-04 Tian 確認：1.2 沒有呼叫端）
+- [x] 1.3 **建立訪客 `POST /guest-sessions`**（含 `platform/crypto` 的 token 產生與雜湊、`kernel/level`）。寫入路徑的參照範例，依 [ADR-DRAFT-14](adr/ADR-DRAFT-14-flat-go-modules.md) 採扁平套件：
+  - 八步驟用例（`guest.go`）、`policy.go` 與角色表格測試、`errors.go`、具名約束轉換、並發測試，已登記進 [framework/14 參照索引](framework/14-reference-index.md)
+  - 建立訪客沒有既有資料要上鎖、不發事件，也沒有狀態轉換；上鎖與重讀、聚合與 `domain/`、`events.go` 的範例改由 1.5 與 Phase 2 提供（2026-12-04 Tian 確認，見 framework/14「待補」）
+- [x] 1.4 session 中介層：`principal.Resolver`、滑動延展、cookie、`GET /me`、`POST /auth/logout`；`rt:control` 只做 session LRU 快取失效的 Redis pub/sub 廣播（不先寫 WebSocket 介面，2.2 再讓 gateway 訂閱同一頻道）
+- [x] 1.5 快速登入：註冊、登入、原地升級、PIN 三層節流（design/02 §4.2，C48）、封禁查詢檢查；`GET /auth/quick-login/status`
+- [x] 1.6 角色：`/me/characters` 系列、`PATCH /me/session`、`PUT /me/pin`（`character.updated` 已於 2.3 補接）
+- [x] 1.7 Discord：authorize／callback（含 state 的 `intent=login|link`）、綁定與解除綁定、合併 intent、`POST /me/account-merges`（此時只處理 `identity` 本身資料）
+- [x] 1.8 排程清理：`identity.guest-expiry`、`identity.guest-purge`、`identity.session-purge`（7 天保留期、每日 04:00 遊戲時區）、`identity.auth-cleanup`（清除過期 `merge_intents`），以及最小版 `kernel/gamecalendar`（只含 `Timezone`／`Location`，週期與時段留待 5.4）。本項處理身分資料，3.9 接上隊伍與聊天清理
+- [x] 1.9 `POST /dev/sessions`（只在 local 掛載）、`oneshort seed`（示範資料，只在 local 與 Demo 允許，見 framework/09 §1；本階段建 identity 三種身分示範帳號與角色，後續 Phase 3／5／6 增量補上）
 
 **完成標準**：以整合測試走完「建立訪客 → 升級 → 登出 → 登入 → 合併」全流程；撤銷在 30 秒內讓所有實例生效；限流在 Redis 停掉時退回單機。
 
@@ -79,14 +81,14 @@
 **需先確認**：無（Q14、Q18、Q19、Q21 已確認，結論在 design/05）。
 **先讀**：[design/05](design/05-realtime-notification-chat.md)、[framework/06](framework/06-events-and-jobs.md)、[ADR-05](adr/ADR-DRAFT-05-simplified-realtime-pipeline.md)（含附錄的業務規則）。
 
-- [ ] 2.1 `platform/outbox`：資料表、`Enqueue`、派送者（scheduler 增加常駐工作類型）、過期積壓與 `system.resync`、保留清除
-- [ ] 2.2 `platform/realtime`：
+- [x] 2.1 `platform/outbox`：資料表、`Enqueue`、派送者（scheduler 增加常駐工作類型）、過期積壓與 `system.resync`、保留清除
+- [x] 2.2 `platform/realtime`：
   - coder/websocket gateway、房間、`RoomAuthorizer`、心跳與 `Touch`、背壓與 close code
-  - `subscription.revoked`（含 design/05 §2.2 的範圍撤銷、撤銷快速通道、resync 時收回私密訂閱）、`ClientOpHandler`
-- [ ] 2.3 stats 最小版：`PresenceTracker`、`GET /stats/online`、`stats.online-broadcast`
-- [ ] 2.4 messaging 通知：資料表、`Notify`（套用偏好，依 design/05 §3 的對照表）、`/me/notifications*`、`/me/notification-preferences`、`messaging.notification-retention`
-- [ ] 2.5 大廳聊天：`chat.send`（WebSocket）、`GET /lobby/messages`、`messaging.chat-retention`
-- [ ] 2.6 `internal/events` 補齊本階段的事件型別與 `events.All`，並在 design/05 §5 補上新舊事件名稱對照
+  - 訂閱 `rt:control` 接上 1.4 的 `session.revoked` 關閉連線；`subscription.revoked`（含 design/05 §2.2 的範圍撤銷、撤銷快速通道、resync 時收回私密訂閱）、`ClientOpHandler`
+- [x] 2.3 stats 最小版：`PresenceTracker`、`GET /stats/online`、`stats.online-broadcast`（一併建立 `internal/events` 與 `events.All`、定義 `system.online_count`，並為 1.6 的角色更新與軟刪除補接 `character.updated`）
+- [x] 2.4 messaging 通知 + `platform/page`：建立 `platform/page`（keyset 分頁）、通知資料表、`Notify`（套用偏好，依 design/05 §3 的對照表）、`/me/notifications*`、`/me/notification-preferences`、`messaging.notification-retention`（並提前登記 `notification.created` 至 `internal/events`）
+- [x] 2.5 大廳聊天：`chat.send`（WebSocket）、`GET /lobby/messages`、`messaging.chat-retention`
+- [x] 2.6 身分與訊息跨模組連動。3.9 依 C84–C86 移除訪客合併，保留原發言者，清除訪客前確認訊息期限
 
 **完成標準**：
 - 兩個 WebSocket 客戶端互相收到大廳聊天。
@@ -106,47 +108,35 @@
 
 **先讀**：[design/03](design/03-party.md)（含附錄的業務規則）、[design/01 附錄：欄位範圍](design/01-system-architecture.md#附錄跨模組欄位範圍)、[ADR-01](adr/ADR-DRAFT-01-postgresql-single-source-of-truth.md)。
 
-- [ ] 3.1 party schema migration（含排他部分唯一索引、可延遲排除約束）、`platform/crypto` 的 AEAD keyring（隊伍密碼）、`kernel/jobclass`
-- [ ] 3.2 建立、詳情、列表三種模式；密碼檢視授權與 `party_password` 限流（design/03 §9）；`PartyPolicy` 表格測試
-- [ ] 3.3 申請、審核、取消（受影響隊伍集合的鎖定、並發測試）
-- [ ] 3.4 直接加入（快速隊伍）、離隊、踢人；席位 CRUD；`PATCH`
-- [ ] 3.5 `PUT` 整包編輯（換格、交換、離隊清理、兩種 409）
-- [ ] 3.6 生命週期：`party.lifecycle-sweep`（含讀 `messaging.party_chat_activity_v` 判斷聊天活動）、liveness、隱藏與取消隱藏
-- [ ] 3.7 快速隊伍 visitor 與被踢上限（design/03 §3.1）
-- [ ] 3.8 隊伍聊天（`party:{id}:chat`）、`DeletePartyChat`、參與歷史 `GET /me/party-history`、`GET /me/applications`、`GET /activity/recent`
-- [ ] 3.9 帳號生命週期鉤子：訪客過期移出、訪客合併（含訪客是隊長的處理，design/02 §5.3）
+- [x] 3.1 party schema migration（含排他部分唯一索引、可延遲排除約束；`guild_id` 外鍵留待 5.1）、`platform/idempotency`（中介層 + `db.BeginHook`，回應在 commit 後存入，見 framework/05 §8）；同時補齊 design/03 的 `PartyPolicy` 規則矩陣與離隊／關閉原因對照表。`kernel/jobclass` 與 `crypto` 的 AEAD keyring（含 `PARTY_PASSWORD_KEYS`）依 YAGNI 移到 3.2（2026-12-10 Tian 確認：3.1 沒有呼叫端）
+- [x] 3.2 建立、詳情、列表（公開與 `mine=true` 兩種模式）；密碼檢視授權與 `party_password` 限流（先扣、成功退還，design/03 §9）；`PartyPolicy` 表格測試；`platform/crypto` 的 AEAD keyring（隊伍密碼，設定 `PARTY_PASSWORD_KEYS`）。`scope=GUILD` 的建立、檢視與列表整批移到 5.x（2026-12-10 Tian 確認：沒有 guild 模組）；`kernel/jobclass` 移到 3.3（3.2 沒有呼叫端）
+- [x] 3.3 申請、審核、取消（受影響隊伍集合的鎖定、並發測試）；建立 `kernel/jobclass`（職業 OR 條件比對，供申請時檢查席位相容）；一併提供隊長看的待審申請列表 `GET /parties/{id}/applications`（原本不在任何項目內，2026-12-12 Tian 確認併入）
+- [x] 3.4 直接加入（快速隊伍）、多角色離隊、踢人、席位 CRUD、`PATCH`；申請、審核接受與直接加入的被踢上限由 3.6 提前實作（design/03 §12）
+- [x] 3.5 `PUT` 整隊編輯（換格、交換、手動佔位、離隊清理、兩種 409，design/03 §13）
+- [x] 3.6 快速隊伍 visitor、離隊後回復 visitor 與進房時的被踢上限（design/03 §3.1、§14）
+- [x] 3.6a 同帳號只能在一支即時隊伍佔位，同隊多角色與預約不受限。帳號跨隊的待審申請自動取消。接上會員合併的隊伍阻擋檢查（C71）。訪客登入原會員的處理改依 3.9（C84–C86）
+- [x] 3.7 隊伍聊天（`party:{id}:chat`、`GET /parties/{partyId}/messages`）、建立 `messaging.party_chat_activity_v`、`DeletePartyChat`、參與歷史 `GET /me/party-history`、`GET /me/applications`、`GET /activity/recent`
+- [x] 3.8 隊長主動解散（`DELETE /parties/{partyId}`）與生命週期：`party.lifecycle-sweep`（讀 3.7 的 `messaging.party_chat_activity_v` 判斷聊天活動、關團清除 visitor 與聊天）、liveness、隱藏與取消隱藏
+- [x] 3.9 訪客登出、過期與登入既有會員時，透過 `identity.GuestLifecycleHook` 離隊、交接隊長、取消全部訪客申請及清除看房資格。註冊新會員原地升級，原訪客發言保留至原有期限。`oneshort seed` 只補缺少的示範快速房及預約團（C84–C87）
 
 **完成標準**：
 - design/03 附錄的每個業務規則情境都有對應的整合測試。
 - 排他、名額、版本的並發測試在 `-race` 下全綠。
-- 訪客全流程（建隊 → 被申請 → 審核 → 過期移出）可以跑完。
+- 訪客全流程（建隊 → 被申請 → 審核 → 過期離隊）可以跑完。隊長按席位交接，無人接任才關團。
 
 ---
 
-## Phase 4 — 攻略（可與 Phase 5 平行）
+## Phase 5 — 公會與配對
 
-**先讀**：[design/06 §2](design/06-supporting-modules.md#2-guide攻略)、[design/06 附錄：攻略](design/06-supporting-modules.md#附錄攻略業務規則)。
-
-- [ ] 4.1 guide schema、模板驗證（20 種 widget、保留 ID）
-- [ ] 4.2 管理端攻略 CRUD、`/catalog/*/{id}/guide`
-- [ ] 4.3 隊伍攻略與 widget 狀態（`base_revision` 衝突）
-
-**完成標準**：模板驗證與 revision 衝突的測試覆蓋 design/06 附錄的攻略規則。
-
----
-
-## Phase 5 — 公會與配對（可與 Phase 4 平行）
-
-**需先確認**：無（Q25 已確認，D19；Q15–Q17 已確認，結論在 design/03、design/04）。
-**開工前補文件**：guild 三個子領域（membership／content／matching）在 app、store、errors、events、policy 各層的對應方式（寫進 design/04）。
+**需先確認**：無（Q25 已確認，D19；Q15–Q17 已確認，結論在 design/03、design/04）。三個子領域（membership／content／matching）於各層的對應方式已寫進 design/04 §1。
 **先讀**：[design/04](design/04-guild.md)（含附錄的業務規則）。
 
-- [ ] 5.1 guild schema、建立、列表、詳情、更新、解散；`platform/sanitize`
-- [ ] 5.2 加入、入會申請、成員、職務、轉讓；離會時從所有未關閉的公會隊伍移出（design/03 §5）
-- [ ] 5.3 公告、公會聊天（`body_html`）
-- [ ] 5.4 `kernel/gamecalendar`（遊戲時區、週期、336 時段）；偏好、每週確認、BOSS 設定
-- [ ] 5.5 配對演算法：從舊系統匯出黃金測試資料，新實作輸出必須完全一致
-- [ ] 5.6 配對紀錄：草案、生成（`party.CreateGuildParties`，屬性見 design/03 §5）、`guild.weekly-match`、行事曆
+- [x] 5.1 建立 `platform/sanitize`（bluemonday，公會 HTML 白名單）、guild schema、建立、列表、詳情、更新、解散；補上 `party.parties.guild_id → guild.guilds(id)` 外鍵 migration
+- [x] 5.2 加入、入會申請、成員、職務、轉讓；補齊 `party` 的 `scope=GUILD`（建立、授權呼叫 `guild.LockMemberRole`、`GET /parties?guild_id=` 列表模式）；離會時從所有未關閉的公會隊伍移出（design/03 §5）
+- [x] 5.3 公告、公會聊天（`body_html`）
+- [x] 5.4 `kernel/gamecalendar`（補齊週期與 336 時段；`Location` 已於 1.8 建立）；偏好、每週確認、BOSS 設定（併入 `GET /guilds/{guildId}/match-candidates`）
+- [x] 5.5 配對演算法：建立黃金測試資料，新實作輸出固定且符合本專案規則
+- [x] 5.6 配對紀錄：草案、生成（`party.CreateGuildParties`，屬性見 design/03 §5）、`guild.weekly-match`、行事曆；`oneshort seed` 補示範公會
 
 **完成標準**：配對黃金測試全數一致；草案生成的並發測試通過。
 
@@ -154,29 +144,46 @@
 
 ## Phase 6 — 管理與周邊
 
-**需先確認**：無（Q20 已確認：在線人數每 10 秒推播、OCR 移除；Q26 已確認：Telegram 回覆完整顯示聯絡方式）。
+**需先確認**：無（Q20 已確認：在線人數每 10 秒推播、OCR 移除；Q26 已確認：Telegram 只在管理員本人私訊回覆完整聯絡方式，見 C134）。
 **先讀**：[design/06 §3–§5](design/06-supporting-modules.md#3-moderation管理後台)、design/06 附錄的管理與在線統計業務規則。
 
-- [ ] 6.1 系統公告、跑馬燈（公開與管理端）
-- [ ] 6.2 問題回報（公開提交與列表、管理端）
-- [ ] 6.3 封禁管理、管理端的隊伍與公會列表、強制關閉、強制解散
-- [ ] 6.4 Telegram 機器人
-- [ ] 6.5 stats：`GET /stats/summary`、`stats.daily-snapshot`、`GET /admin/stats`
+- [x] 6.1 系統公告、跑馬燈（公開與管理端）。列表只將最新三則有效置頂排在最前方。`oneshort seed` 補示範公告並保留刪除結果（C116–C121）
+- [x] 6.2 問題回報（公開提交與最新 50 筆列表、管理端全歷史分頁、單筆查詢及狀態與回覆更新，前端接入前只在整合測試掛載，C122–C127）
+- [x] 6.3 Discord 封禁管理、全站隊伍與公會列表、強制關閉與解散。封禁理由最多 500 字，保留歷史。七條路由前端接入前只在整合測試掛載（C127–C133）
+- [x] 6.4 Telegram 機器人。只接受指定管理員本人私訊，交易內去重、提交後回覆，保留七天更新編號（C134–C139）
+- [x] 6.5 註冊會員及進行中隊伍統計。`GET /stats/summary`、`GET /admin/stats` 等前端接入後開放。`stats.daily-snapshot` 每日 00:00:30 保存前一日的在線峰值與時間，不統計每日請求數（C140–C144）
 
 ---
 
-## Phase 7 — 切換準備
+## Phase 7 — 正式上線準備
 
 **需先確認**：無（Q17、Q22 已確認）。
-**先讀**：[design/08](design/08-intentional-changes-and-migration.md)。
+**先讀**：[design/08](design/08-confirmed-decisions.md)。
 
-- [ ] 7.1 會員對會員的帳號合併收尾（各模組的 `MergeParticipant`，公會會員資格依 design/04 搬移）
-- [ ] 7.2 `oneshort import-legacy`：保留舊 UUID、純文字欄位反跳脫、Redis 執行中資料不搬
-- [ ] 7.3 監控：依 [framework/11](framework/11-observability.md) 實作監控標籤 `env`（取自 `APP_ENV`）、`postgres_available`、OTLP 追蹤與 log；Grafana Cloud 總覽儀表板、Synthetic Monitoring、Telegram 告警規則
-- [ ] 7.4 前端全面切到 `/api/v3`：確認「前端並行」各項都已完成，移除舊 API 呼叫
+- [x] 7.1 會員對會員的帳號合併收尾。沿用 3.6a 的隊伍阻擋檢查，移轉公會資格與待審申請、公告署名、通知、問題回報，撤銷來源隊伍檢視資格（C39、C145–C148）
+- [x] 7.3 後端監控。沿用 `APP_ENV` 標籤、`postgres_available` 與 `redis_available`。Demo 與正式都追蹤全部一般 API 及其 PostgreSQL 查詢，只有 Demo 另送 OTLP 日誌（C149、[framework/11](framework/11-observability.md)）
+- [ ] 7.3a 監控平台另案處理。Grafana Cloud 總覽儀表板、Synthetic Monitoring 四項檢查、Demo 指標抓取、正式環境 Alloy、Telegram 告警與恢復通知。兩個環境先共用聊天室，使用獨立告警機器人
+- [ ] 7.4 前端全面切到 `/api/v3`，確認「前端並行」各項都已完成，移除未使用的 API 呼叫。依 C127、C141 核對回報、統計摘要與新管理路由隨前端接入開放，送出回報前要提醒勿在標題或描述填寫個資
 - [ ] 7.5 壓力測試（建隊、申請、審核、聊天的峰值 ×2）
-- [ ] 7.6 切換演練（design/08 §3）：在尚未開放的正式環境以匯入資料演練，完成後清空
+- [ ] 7.6 部署與回滾演練：在尚未開放的正式環境以種子資料驗證完整流程，演練後清空資料
 - [ ] 7.7 Demo 環境完整部署（0.9 已建立基本環境）：Vercel + Render 免費 Web Service + Supabase 免費專案 + Render Key Value（[framework/10 §2](framework/10-deployment-environments.md#2-demo-環境免費)）
 - [ ] 7.8 正式環境部署：EC2 上的 `deploy/compose.yaml`（oneshort、Redis、Grafana Alloy）+ Supabase（[framework/10 §3](framework/10-deployment-environments.md#3-正式環境)）
 
 **完成標準**：以真實資料在尚未開放的正式環境完整演練一次切換與回滾。
+
+---
+
+## 後續規劃（不在目前開發計畫內）
+
+以下項目已移出目前的開發與上線計畫，待未來有需求時再重新確認規格並排入。
+
+### 攻略（guide，原 Phase 4）
+
+**需先確認**：模板 JSON 結構與各項上限、20 種 widget 清單與設定規格、攻略 HTML 白名單、`guide_widget_states` 清理機制。
+**先讀**：[design/06 §2](design/06-supporting-modules.md#2-guide攻略)、[design/06 附錄：攻略](design/06-supporting-modules.md#附錄攻略業務規則)。
+
+- [ ] 4.1 guide schema、模板驗證（20 種 widget、保留 ID；沿用 5.1 建立的 `platform/sanitize`）
+- [ ] 4.2 管理端攻略 CRUD、`/catalog/*/{id}/guide`
+- [ ] 4.3 隊伍攻略與 widget 狀態（`base_revision` 衝突）
+
+**完成標準**：模板驗證與 revision 衝突的測試覆蓋 design/06 附錄的攻略規則。

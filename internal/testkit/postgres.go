@@ -27,11 +27,11 @@ import (
 )
 
 // EnvPostgresURL 是環境變數名稱，指向一台可以建立資料庫的 PostgreSQL
-// （CI：service container；本機：scripts/local-postgres.sh 或 compose）。
+// （CI：service container；本機：`make db-start` 的 Docker Compose 或自行啟動的 PostgreSQL）。
 const EnvPostgresURL = "ONESHORT_TEST_POSTGRES_URL"
 
 // DefaultPostgresURL 是沒設 EnvPostgresURL 時的預設值：`make db-start` 或
-// deploy/compose.local.yaml 啟動的資料庫（docs/framework/08 §3）。
+// deploy/compose.local.yaml 啟動的資料庫。
 const DefaultPostgresURL = "postgres://oneshort:oneshort@localhost:54329/postgres?sslmode=disable"
 
 // NewDB 回傳一個全新資料庫的連線池，該資料庫已套用所有 migration。
@@ -68,6 +68,13 @@ func NewDB(t testing.TB) *db.Pool {
 	return pool
 }
 
+// Rollback 在清理手動開啟的測試交易時，給予獨立的五秒期限，避免沿用已取消的測試 context。
+func Rollback(tx pgx.Tx) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return tx.Rollback(ctx)
+}
+
 // adminURL 回傳資料庫伺服器網址。連不上時直接讓測試失敗（不會略過），
 // 避免整合測試在沒有資料庫的情況下默默通過。
 func adminURL(t testing.TB) string {
@@ -80,7 +87,7 @@ func adminURL(t testing.TB) string {
 	defer cancel()
 	conn, err := pgx.Connect(ctx, u)
 	if err != nil {
-		t.Fatalf("testkit：連不上 PostgreSQL（%s 或本機預設值）；請執行 `make db-start`，見 docs/framework/08 §3：%v", EnvPostgresURL, err)
+		t.Fatalf("testkit：連不上 PostgreSQL（%s 或本機預設值）；請執行 `make db-start`：%v", EnvPostgresURL, err)
 	}
 	_ = conn.Close(ctx)
 	return u

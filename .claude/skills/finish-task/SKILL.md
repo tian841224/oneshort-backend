@@ -1,6 +1,6 @@
 ---
 name: finish-task
-description: 在 OneShort Server repo 完成一個 roadmap 項目（或結束一個工作階段）時使用。依序跑 make check、對照 Definition of Done、勾選 roadmap、追加 progress log、補 framework/13 與 14，最後照固定格式回報。
+description: 在 OneShort Server repo 完成一個 roadmap 項目（或結束一個工作階段）時使用。依變更範圍驗證、對照 Definition of Done、勾選 roadmap、追加 progress log、補 framework/13 與 14，最後照固定格式回報。
 ---
 
 # finish-task：收工
@@ -9,13 +9,12 @@ description: 在 OneShort Server repo 完成一個 roadmap 項目（或結束一
 
 ## 步驟
 
-1. **跑檢查**：`make check`（產生碼沒有差異、lint、archcheck、單元與整合測試）全部通過。Phase 0 項目 0.1 建立 Makefile 之前，只改文件的工作免跑。失敗時只重跑失敗的部分直到通過。
+1. **跑檢查**。同步文件後依 [framework/08 §1.1](../../../docs/framework/08-testing-and-quality.md#11-本機驗證範圍) 驗證。純文件免跑測試。只改測試或同時改測試與文件時，只跑新增或修改的案例。其他變更須通過 `make check`，SQL 或 sqlc 設定有變更時先跑 `make generate`。`check-generated` 在隔離空目錄產生並比較 sqlcgen，不需要先 commit 或暫存檔案。
 2. **對照 Definition of Done**（framework/08 §7）逐項確認：
    - 行為符合 design 附錄的業務規則，或已列入 design/08 刻意變更
-   - OpenAPI／events spec 已更新並重新產生
-   - domain 單元 + app 單元（授權失敗、驗證失敗）+ app 整合（成功、並發）
+   - 領域規則單元測試 + 用例整合測試（成功、授權失敗、驗證失敗、並發）
    - 新表有約束、新列表查詢有索引並附 `EXPLAIN`
-   - 即時事件與通知已在 `app/events.go` 對應，GUILD 資料不送公開房間
+   - 即時事件與通知已在 `events.go` 對應，GUILD 資料不送公開房間
    - 相關文件已同步（跑 skill `doc-sync`）
    - 有方案取捨就有 ADR（見 skill `write-adr`）
    程式碼變更也對照 skill `oneshort-architecture` §4 的審查清單。

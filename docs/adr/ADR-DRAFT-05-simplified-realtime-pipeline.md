@@ -6,7 +6,7 @@
 
 ## 背景
 
-舊系統一則通知要經過：outbox → relay（lease、fencing、退避）→ 兩階段 projection receipt → Redis Stream → 每台 gateway 一個 consumer group → 每台 gateway 回主庫查 receipt → per-group 去重 key → 3 個死信區 + replay 工具。另有 guide 自製的 Redis outbox、直接 XADD 的 ephemeral 事件。最終保證仍只是 at-least-once，且 WebSocket 緩衝滿時靜默丟棄。gateway 每送一個 frame 都對每個訂閱者回主庫重新授權。通知偏好存了但從未在投影時讀取。
+即時事件需在業務資料提交後可靠派送，通知則必須與觸發它的寫入一同保存。管線需要支援重試、積壓監控、背壓處理與訂閱資格撤銷，同時保持故障模式可理解。
 
 ## 決策
 
@@ -43,7 +43,7 @@
 - 同一聚合的事件依序送達；資格撤銷不晚於之後的聊天（撤銷與聊天都走 commit 後直接發布），撤銷遺失時以「收回私密訂閱 + 重新授權」兜底。
 
 **代價**
-- Pub/Sub 不保留訊息：gateway 與 Redis 斷線期間的事件會遺失，靠 `system.resync` + REST 重抓補齊（與舊系統實際提供的保證相同）。
+- Pub/Sub 不保留訊息：gateway 與 Redis 斷線期間的事件會遺失，靠 `system.resync` + REST 重抓補齊。
 - 所有 gateway 收到所有事件再本機過濾；規模大到單一頻道成為瓶頸時，改為依房間雜湊分頻道（需 ADR）。
 - 單一派送者是吞吐上限（預估每秒數千則以上，遠高於需求）；聊天不經派送者，所以聊天量不會擠壓其他事件。
 - 聊天快速通道是一條額外路徑：不同 api 實例發布的聊天可能以毫秒級差距亂序到達，客戶端須以訊息 ID 排序；發布失敗不重試，依賴重連或 resync 後讀歷史補齊。

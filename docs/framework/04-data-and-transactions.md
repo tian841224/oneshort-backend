@@ -5,7 +5,7 @@
 - 每個模組一個 PostgreSQL schema（`identity`、`catalog`、`party`、`guild`、`guide`、`messaging`、`moderation`、`stats`、`platform`）。
 - 只有擁有者模組的 `db/queries/<模組>/*.sql` 可以寫自己的表。
 - 跨模組讀取只能 JOIN 對方的 `*_v` view。CI 的 `scripts/archcheck` 會掃描 `db/queries/<模組>/` 中所有 `<schema>.<name>` 引用：schema 不是自己且名稱不以 `_v` 結尾就失敗。
-- 跨模組外鍵允許，只能指向對方主鍵；`ON DELETE` 由引用方決定並寫進設計文件。
+- 跨模組外鍵只指向對方主鍵。僅 [ADR-DRAFT-25](../adr/ADR-DRAFT-25-match-run-foreign-keys.md) 列出的 `parties_generated_by_match_run_id_fk`、`guild_match_run_parties_party_id_fk` 可在對方完整主鍵之外加上公會或批次 ID，以具名複合唯一約束保證歸屬。`ON DELETE` 由引用方決定並寫進設計文件。
 
 ## 2. 欄位與型別慣例
 
@@ -13,6 +13,7 @@
 |---|---|
 | 主鍵 | 對外可見的實體：`uuid`，由應用程式 `uuid.NewV7()` 產生。只附加不對外的紀錄（outbox、聊天）：`bigint GENERATED ALWAYS AS IDENTITY` |
 | 時間 | 一律 `timestamptz`；Go 內一律 UTC；「每日／每週」只能透過 `kernel/gamecalendar` 計算 |
+| 統計日期 | `stats.daily_stats.day` 為台北曆日，使用 `date` 作自然主鍵。實際峰值時間仍用 `timestamptz`，見 [ADR-DRAFT-31](../adr/ADR-DRAFT-31-daily-online-peak.md) |
 | 列舉 | `text` + `CHECK (col IN (...))`；**不用** PostgreSQL ENUM 型別（新增值要改 type，migration 麻煩） |
 | 文字 | `text` + `CHECK (char_length(col) <= N)`；N 是業務上限（字元數），因為原樣儲存所以不需要放大倍數 |
 | 布林 | `boolean NOT NULL DEFAULT …` |
@@ -29,6 +30,7 @@
 - 一個 migration 只做一件事。資料回填與 schema 變更分開。
 - 已合併進主幹的 migration 不得修改，只能新增。
 - 大表加索引用 `CREATE INDEX CONCURRENTLY`（該檔加 `-- +goose NO TRANSACTION`）。
+- 凡是 `ON DELETE CASCADE` 外鍵欄位或作為定期清理／批次刪除條件的欄位，都必須建立對應索引，避免刪除父資料或排程清理時觸發全表掃描。
 - 部署順序：`oneshort migrate up` → `oneshort seed-catalog` → 滾動更新 api／worker。新程式碼必須能在舊 schema 尚未移除欄位時運作（先加後刪，兩階段）。
 
 ## 4. 交易
@@ -50,11 +52,9 @@ type TxRunner interface {
     RunReadOnly(ctx context.Context, fn TxFunc) error
 }
 
-// 每個讀寫交易開始時、callback 之前執行；用於必須共用同一交易的橫切工作（Phase 1 的冪等登記）。
+// 每個讀寫交易開始時、callback 之前執行；用於必須共用同一交易的橫切工作（冪等登記，見 05 §8）。
 type BeginHook func(ctx context.Context, tx Tx) error
-// callback 成功後、commit 之前執行（Phase 1 的冪等結果寫入，見 05 §8）。
-type BeforeCommitHook func(ctx context.Context, tx Tx) error
-type Hooks struct { Begin []BeginHook; BeforeCommit []BeforeCommitHook }
+type Hooks struct { Begin []BeginHook; OnRetry func(sqlstate string) }
 func NewRunner(pool *pgxpool.Pool, hooks Hooks) *Runner
 
 var ErrNestedTx = errors.New("db: nested transaction is not allowed") // 在交易內再呼叫 Run 時回傳
@@ -64,17 +64,23 @@ func InTx(ctx context.Context) bool
 ### 4.2 規則
 
 1. **一個寫入用例恰好一個交易。** 不巢狀（`Run` 收到已在交易內的 ctx 會回 `db.ErrNestedTx`）、不分段 commit。
-2. **callback 必須可以安全重跑**：只做資料庫操作與純運算。禁止在 callback 內呼叫 Redis、HTTP、Discord、Telegram、寄信，禁止修改 callback 外的變數狀態（回傳值在 callback 最後一步才賦值）。
+2. **callback 必須可以安全重跑**：只做資料庫操作與純運算。禁止在 callback 內呼叫 Redis、HTTP、Discord、Telegram、寄信，禁止修改 callback 外的變數狀態。唯一例外是暫存本次結果，須在 callback 最後一步整份覆寫，不能跨次累加。callback 成功後仍可能提交失敗。最外層寫入用例僅在 Run 成功後回傳有效結果，失敗時回傳結果零值與錯誤。
 3. 需要外部 I/O 的流程拆成：交易（寫業務資料 + outbox）→ commit 後由 worker 或背景工作執行外部呼叫。
-4. 跨模組呼叫把同一個 `tx` 傳下去，被呼叫方不得開新交易。
-5. 交易內需要「讀後寫」的資料一律上鎖（`FOR UPDATE`／`FOR SHARE`），不依賴樂觀重試猜測。
-6. 長時間工作（排程掃描）分批，每批或每筆一個交易。**單一交易上限 5 秒**：`TxRunner.Run` 對 callback 套用 5 秒的 context 逾時（pgx 會在逾時時取消並 rollback），連線層另設 `statement_timeout` 與 `idle_in_transaction_session_timeout` 作為後備。唯一例外是 `migrate` 與 `import-legacy` 子指令，它們使用自己的連線與逾時設定。
+4. 交易內跨模組呼叫沿用同一個 `tx`，被呼叫方不得開新交易。寫入與上鎖方法要求 `db.Tx`，可擋下誤傳 Pool。`db.Querier` 包含 Exec，沒有唯讀保證。審查時追到 SQL，確認使用正確交易。
+5. 交易內需要「讀後寫」的資料一律上鎖（`FOR UPDATE`／`FOR SHARE`，跨模組 session 驗證、發言與跨帳號登入的帳號鎖見 §5.3），不依賴樂觀重試猜測。
+6. 長時間工作（排程掃描）分批，每批或每筆一個交易。**單一交易上限 5 秒**：`TxRunner.Run` 對 callback 套用 5 秒的 context 逾時（pgx 會在逾時時取消並 rollback），連線層另設 `statement_timeout` 與 `idle_in_transaction_session_timeout` 作為後備。`migrate` 子指令使用自己的連線與逾時設定。
 
 ## 5. 鎖
 
 ### 5.1 全域順序
 
 `identity.accounts` → `identity.characters` → `guild.guilds` → `guild.guild_members` → `party.parties` → party 子表 → 其他葉節點。同一張表多列：主鍵升序、單一語句（`WHERE id = ANY($1) ORDER BY id FOR UPDATE`）。
+
+新增封禁時，帳號鎖之前先用獨立敘述取得 `pg_advisory_xact_lock(1869835589, hashtext(subject))`。Discord 登入、綁定與確認合併對同一個鍵改取 `pg_advisory_xact_lock_shared`。鎖後另以新敘述按完整身分鍵核對綁定及封禁，切勿先持有帳號鎖再要求身分鎖。解除封禁只在管理員帳號之後鎖指定的 `identity.bans` 紀錄。見 [ADR-DRAFT-29](../adr/ADR-DRAFT-29-discord-ban-lock.md)。
+
+系統公告與跑馬燈各自使用一把交易層級的集合鎖。依序取得帳號等必要的上游鎖後，用獨立 SQL 敘述取得 `pg_advisory_xact_lock(1869835588, 1)`（公告）或 `pg_advisory_xact_lock(1869835588, 2)`（跑馬燈）。接著在 `READ COMMITTED` 的下一個敘述讀取最新狀態。空集合的首次寫入、整批清空和示範公告也遵守此順序，見 [ADR-DRAFT-26](../adr/ADR-DRAFT-26-moderation-content.md)。
+
+Telegram 指令先用 `identity.LockSystemAdmin` 以 `FOR UPDATE` 鎖定固定系統帳號，另一次查詢確認無登入、外部身分及角色，再登記 `moderation.telegram_updates`。公告及跑馬燈使用上述集合鎖，回報異動只鎖該筆回報。傳送在交易提交後進行。清理工作只鎖更新編號，依收件時間及編號排序，使用 `SKIP LOCKED` 略過操作中的資料。見 [ADR-DRAFT-30](../adr/ADR-DRAFT-30-telegram-webhook.md)。
 
 （完整說明與理由見 [design/01 §6](../design/01-system-architecture.md#6-全域鎖順序防死鎖的唯一規則)。）
 
@@ -89,8 +95,19 @@ func InTx(ctx context.Context) bool
 
 ### 5.3 聚合根鎖
 
-- 修改隊伍的任何子資料（席位、成員、申請、visitor）前，必須先 `FOR UPDATE` 鎖住 `party.parties` 該列。子表不單獨上鎖。
+- 修改隊伍的任何子資料（席位、成員、申請、visitor）前，必須先 `FOR UPDATE` 鎖住 `party.parties` 該列。修改子表時不得省略隊伍鎖。
+- `identity.LockSession`、`LockSessionWithAccounts` 及 `LockOwnedCharacter` 在呼叫端交易中依 ID 升序對帳號取得 `FOR NO KEY UPDATE`，取得鎖後才核對 session。這能讓等待隊伍鎖的請求與閒置提醒、關團通知的收件帳號外鍵檢查並行。刪除帳號仍須另取 `FOR UPDATE`。見 [ADR-DRAFT-21](../adr/ADR-DRAFT-21-session-lock-and-party-notifications.md)。
+- 確認會員合併先取得 Discord 身分共享鎖，再對雙方帳號及角色分別按 ID 升序取 `FOR NO KEY UPDATE`，讓通知外鍵能同時參照收件帳號與發起角色。依序鎖定公會、會員、入會申請與隊伍，鎖後重驗資格。審核入會先預讀申請人，與操作者一起鎖帳號，鎖住公會、核對權限後再確認待審單的申請人未改變。見 [ADR-DRAFT-32](../adr/ADR-DRAFT-32-member-merge-locks.md)。
+- 大廳與隊聊發言以 `FOR NO KEY UPDATE` 鎖住發言帳號。這能擋住同帳號的角色切換與登入異動，同時允許入隊通知外鍵取得帳號的 `KEY SHARE` 鎖。否則隊長發言可能等著讀取在隊資格，入隊交易卻同時等著寫入隊長通知。
+- 跨帳號登入依 ID 升序對雙方帳號取得 `FOR NO KEY UPDATE`，再以 `FOR SHARE` 鎖住登入會員的角色。快速登入只鎖指定角色，Discord 登入依 ID 升序鎖住該會員的全部角色。訪客註冊新會員時以 `FOR UPDATE` 鎖住自己的主角色，原地升級。
+- [訪客登出、登入既有會員或過期](../design/02-identity-and-session.md#5-訪客生命週期)時，先以 `FOR NO KEY UPDATE` 鎖住訪客帳號，再依 `party.guest_activity_v` 找出受影響的隊伍。以單一語句按 ID 升序 `FOR UPDATE` 鎖住這些隊伍，再依最新名單與資格處理離隊、交接、取消申請及撤銷訂閱。
+- 過期排程先以 `FOR NO KEY UPDATE SKIP LOCKED` 鎖訪客帳號，再按 ID 升序以 `FOR UPDATE` 鎖住尚未撤銷的 session，確認全數失效才結束訪客身分。清除排程另以 `FOR UPDATE SKIP LOCKED` 鎖帳號，重驗隊伍資格、關團名單與聊天保留期限後才能刪除。
+- `oneshort seed` 在單一交易依序鎖住既有示範帳號（`FOR NO KEY UPDATE`）和示範角色（`FOR SHARE`），重驗角色歸屬、代碼與啟用狀態。兩個示範會員都符合時，依固定 ID 以 `FOR UPDATE` 查詢示範公會，僅在查無資料時建立公會與初始成員。已解散的公會仍保留原列。接著以 `FOR UPDATE` 鎖住現有示範隊伍，補快速房前也檢查即時席位及待審申請。最後，若 `ADMIN01` 仍符合示範管理員身分，取得公告交易鎖、檢查首次建立紀錄並視需要新增公告。略過建會或建隊不影響這項檢查。
+- 隊聊發言只寫 messaging。在帳號與角色鎖之後，以 `FOR SHARE` 讀取發言者的在隊成員列直到提交，不鎖隊伍列。新增成員仍須先鎖隊伍，再按 ID 升序 `FOR UPDATE` 鎖住在隊的真實成員，等已取得資格的發言提交後，以下一條 SQL 讀取聊天起點。閒置掃描沿用相同鎖定方式，下一條 SQL 讀最後發言時間。關團結束所有席位後才清除隊聊。見 [ADR-DRAFT-20](../adr/ADR-DRAFT-20-party-chat-visibility.md)。
 - 公會同理：修改會員、申請、公告、配對前先鎖 `guild.guilds` 該列。
+- 配對試算使用唯讀快照。建立或取代草案時先鎖操作者帳號、公會與操作者的會員列，重驗幹部權限。候選名冊到確認建隊時才上鎖。
+- 確認草案與每週自動配對都先預讀名冊，再按順序鎖帳號（`FOR NO KEY UPDATE`）、角色（`FOR SHARE`）、公會（`FOR UPDATE`）。人工確認用 `identity.LockSessionWithAccounts` 一起鎖定操作者、原名單和換人涉及的帳號。排程用 `identity.LockAccounts` 鎖定有偏好的候選帳號，鎖公會時加上 `SKIP LOCKED`。仍有效但鎖不到的公會留待重試。
+- 取得公會鎖後，排程先重查該週期是否已處理或已有草案、生成紀錄。需要建隊時，兩條流程都按帳號 ID 升序以 `FOR SHARE` 鎖定會員列，重驗角色歸屬、會員資格和公會設定。人工確認還須重驗幹部權限，以 `FOR UPDATE` 鎖定該公會的草案並核對版本。建立整批隊伍前只查一次該週期已佔席的角色，配對紀錄、`party.CreateGuildParties` 寫入的隊伍、隊伍對照與 outbox 一併提交。
 
 ### 5.4 用約束取代程式檢查
 
@@ -98,7 +115,7 @@ func InTx(ctx context.Context) bool
 
 | 不變量 | 約束 |
 |---|---|
-| 一個角色同時只在一個即時隊伍（排他） | `party.party_members` 部分唯一索引 |
+| 同一角色同時只在一個即時隊伍 | `party.party_members` 部分唯一索引。同帳號跨角色限制還需跨表判斷，依 [ADR-DRAFT-19](../adr/ADR-DRAFT-19-account-party-exclusivity.md) 鎖定帳號後重讀成員 |
 | 一格一人（允許交換） | `EXCLUDE ... DEFERRABLE INITIALLY DEFERRED` |
 | 同隊一位隊長 | 部分唯一索引 |
 | 同隊同角色只有一筆待審申請 | 部分唯一索引 |

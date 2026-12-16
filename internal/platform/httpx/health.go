@@ -18,7 +18,7 @@ type Check struct {
 	Run  func(ctx context.Context) error
 }
 
-// Health 提供 /livez 與 /readyz（docs/framework/09 §4）。
+// Health 提供 /livez 與 /readyz。
 type Health struct {
 	checks   []Check
 	draining atomic.Bool

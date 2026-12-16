@@ -6,7 +6,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 )
 
-// poolCollector 把 pgxpool 的統計資料匯出成 db_pool_* 指標（docs/framework/09 §3）。
+// poolCollector 把 pgxpool 的統計資料匯出成 db_pool_* 指標。
 type poolCollector struct {
 	pool *Pool
 

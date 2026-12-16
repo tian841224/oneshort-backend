@@ -11,27 +11,28 @@ oneshort-backend/
 ├── README.md                      # ★
 ├── .claude/skills/<skill>/SKILL.md # ★ oneshort-architecture 與工作流程 skill（清單見 AGENTS.md §2）
 ├── .github/
-│   ├── workflows/ci.yml           # ★ sqlc 產生碼差異、golangci-lint、archcheck、測試、build、govulncheck、gitleaks、Trivy、actionlint／zizmor
+│   ├── workflows/ci.yml           # ★ sqlc 產生碼差異、golangci-lint、archcheck、單元與整合測試、govulncheck、映像建置、gitleaks、Trivy、actionlint／zizmor
 │   ├── workflows/codeql.yml       # ★ CodeQL（go、actions）
 │   ├── workflows/deploy-demo.yml  # ★ demo 分支 → Demo 環境（migrate up、Render deploy hook、等 /readyz）
-│   ├── security-review/*.txt      # ★ 本機 /security-review 的自訂掃描與誤判過濾指示（CI 不跑 AI 審查）
+│   ├── workflows/ai-pr.yml        # ★ AI 審查、修正、開單、自動合併與清理短期分支
+│   ├── security-review/*.txt      # ★ 本機 /security-review 的自訂掃描與誤判過濾指示（CI 不跑 AI 資安審查）
 │   ├── dependabot.yml             # ★ gomod、github-actions、docker 每週更新
 │   └── pull_request_template.md   # ★
 ├── .gitleaks.toml                 # ★ gitleaks 規則與 allowlist（每條要寫理由）
 ├── .dockerignore                  # ★
 ├── .golangci.yml                  # ★ lint 設定（depguard、forbidigo 等，見 08 §5）
 ├── .env.example                   # ★ 環境變數範本：只有 APP_ENV、連線字串與機密（說明見 09 §1）
-├── Makefile                       # ★ generate / lint / test / test-integration / check / db-start…
+├── Makefile                       # ★ generate / check-generated / lint / test / test-integration / check / db-start…
 ├── go.mod / go.sum                # ★ 執行期依賴
 ├── sqlc.yaml                      # ★ 每個模組一個 sql 區塊
 ├── cmd/
 │   └── oneshort/
 │       └── main.go                # ★ 只呼叫 app.Main；不得有其他邏輯
 ├── db/
-│   ├── catalog/                   # ★ 參照資料 JSON + embed.go，由 seed-catalog 寫入
+│   ├── catalog/                   # ★ 參照資料 JSON + embed.go + seed.go（解析成 catalog.Seed），由 seed-catalog 寫入
 │   ├── migrations/                # ★ goose SQL（<YYYYMMDDHHMMSS>_<名稱>.sql）+ embed.go
 │   └── queries/
-│       ├── platform/*.sql         # ★ platform 元件的 sqlc 查詢（目前只有 scheduler 的 job_runs）
+│       ├── platform/*.sql         # ★ platform 元件的 sqlc 查詢（scheduler 的 job_runs、outbox）
 │       ├── catalog/*.sql          # ★ sqlc 查詢，依模組分目錄
 │       ├── identity/*.sql
 │       └── …
@@ -49,7 +50,7 @@ oneshort-backend/
 │   │   ├── wiring.go              # ★ 建立 platform 元件與所有模組，注入跨模組依賴
 │   │   ├── http.go                # ★ 建立 Gin engine、掛中介層、掛載各模組路由（APIRoutes）、健康檢查與指標
 │   │   ├── run.go                 # ★ api / worker / all 的啟動與優雅關機
-│   │   └── commands.go            # ★ 子指令解析：api / worker / all / migrate / seed-catalog（之後加 seed、import-legacy）
+│   │   └── commands.go            # ★ 子指令解析：api / worker / all / migrate / seed-catalog / seed
 │   ├── events/                    # 即時事件 payload 型別與 events.All（Phase 2 用到時建立）
 │   ├── kernel/                    # 跨模組共用的穩定值型別（只能 import 標準庫與 uuid）
 │   │   ├── opt/                   # ★ Optional[T]：PATCH 三態（未給、null、有值）
@@ -64,17 +65,17 @@ oneshort-backend/
 │   │   ├── page/                  # keyset 分頁（第一個分頁端點用到時建立）
 │   │   ├── principal/             # ★ Principal 型別、ctx 存取、Resolver 介面
 │   │   ├── clock/                 # ★ Clock 介面（測試可固定時間）
-│   │   ├── observability/         # ★ slog、Prometheus（OpenTelemetry 之後加）
+│   │   ├── observability/         # ★ slog、Prometheus、OpenTelemetry 追蹤與日誌
 │   │   ├── scheduler/             # ★ leader 選舉、interval/cron 工作、job_runs（查詢產生到 scheduler/sqlcgen）
 │   │   ├── redisx/                # ★ Redis client（連線字串、逾時）
-│   │   ├── outbox/                # Enqueue、派送者
-│   │   ├── realtime/              # Event 型別、Redis pub/sub bus、WebSocket gateway、RoomAuthorizer 註冊
+│   │   ├── outbox/                # Enqueue、派送者、保留清除（查詢產生到 outbox/sqlcgen）
+│   │   ├── realtime/              # rt:control 控制頻道（1.4 起）；Event 型別、Redis pub/sub、WebSocket gateway、連線上限、RoomAuthorizer／ClientOpHandler
 │   │   ├── idempotency/           # Idempotency-Key 中介層與交易內登記
 │   │   ├── ratelimit/             # ★ GCRA（Redis Lua）+ 記憶體退回、限流類別表
 │   │   ├── crypto/                # AEAD keyring、token 產生與雜湊
 │   │   └── sanitize/              # bluemonday policy、純文字正規化與字元數
-│   ├── testkit/                   # ★ 只給測試用：模板資料庫、clock、錯誤碼與並發測試工具（archcheck 禁止非測試程式 import）
-│   ├── catalog/                   # ★ 業務模組（參考實作；內部結構見 framework/03）
+│   ├── testkit/                   # ★ 測試專用的模板資料庫、clock、追蹤記錄器、錯誤碼與並行測試工具（archcheck 禁止非測試程式 import）
+│   ├── catalog/                   # ★ 業務模組（參考實作；扁平套件結構見 framework/03）
 │   ├── identity/
 │   ├── party/
 │   ├── guild/
@@ -83,8 +84,8 @@ oneshort-backend/
 │   ├── moderation/
 │   └── stats/
 └── scripts/
-    ├── archcheck/                 # ★ 架構檢查（相依、跨 schema、錯誤碼、命名、migration）
-    └── local-postgres.sh          # ★ 沒有 Docker 時在本機啟動 PostgreSQL
+    ├── archcheck/                 # ★ 架構檢查（跨模組與 platform／kernel 邊界、跨 schema、錯誤碼、migration）
+    └── checkgenerate/             # 隔離產生 sqlc 程式碼，檢查差異或同步限定的 sqlcgen 目錄
 ```
 
 ## 2. 子指令
@@ -95,19 +96,16 @@ oneshort-backend/
 | `oneshort worker` | outbox 派送 + 排程（leader 選舉） |
 | `oneshort all` | 以上兩者，同一程序 |
 | `oneshort migrate up\|down\|status` | goose migration |
-| `oneshort seed` | 示範資料（`APP_ENV=local`，或 Demo 環境 `APP_ENV=demo` 才允許，見 [09 §1](09-operations.md#1-設定internalplatformconfig)；冪等，可重複執行；Phase 1 加入） |
+| `oneshort seed` | 限 [`APP_ENV=local` 或 `demo`](09-operations.md#1-設定internalplatformconfig)。同一交易寫入示範帳號、角色、公會與初始成員、快速房、隔日預約團及歡迎公告。解散公會或刪除公告後不重建。隊伍只補缺少或已關團的類型。見 [示範資料](10-deployment-environments.md#23-示範資料) |
 | `oneshort seed-catalog` | 參照資料 upsert（部署流程的一部分，冪等） |
-| `oneshort import-legacy --source=…` | 一次性舊資料匯入（Phase 7 加入；見 [design/08](../design/08-intentional-changes-and-migration.md#2-資料搬遷)） |
 
 ## 3. 命名規則
 
 | 對象 | 規則 | 例 |
 |---|---|---|
-| Go 套件 | 小寫單字，與目錄同名；不用底線 | `httpapi`、`gamecalendar` |
-| 模組根套件 | 模組名 | `party`、`guild` |
-| 模組內子套件 | 固定名稱：`domain`、`app`、`store`、`httpapi`、`jobs`、`module` | `internal/party/app` |
-| 組裝根引用多個模組子套件時的別名 | `<模組><子套件>` | `partymodule`、`guildmodule` |
-| 檔案 | snake_case；用例一檔一個，以用例命名 | `review_application.go` |
+| Go 套件 | 小寫單字，與目錄同名；不用底線 | `catalog`、`gamecalendar` |
+| 業務模組套件 | 模組名本身即主套件（扁平結構，見 [ADR-DRAFT-14](../adr/ADR-DRAFT-14-flat-go-modules.md)）；保留產生碼 `sqlcgen/`，需要強制封裝時依 [framework/03](03-module-anatomy.md) 拆出 `domain/`。外部服務轉接見 framework/13 | `internal/party`、`internal/party/sqlcgen` |
+| 檔案 | snake_case；依功能群組分檔，不強制一函式一檔 | `catalog.go`、`http.go`、`application.go`、`policy.go` |
 | 測試檔 | 單元測試同名 + `_test.go`；整合測試 `<主題>_integration_test.go` 並加 `//go:build integration` | `review_application_test.go`、`app_integration_test.go` |
 | 用例方法 | 動詞開頭的 PascalCase | `ReviewApplication` |
 | 查詢方法 | `Get`（單筆、找不到回錯誤）、`Find`（單筆、回 `(值, found, err)`）、`List`（多筆）、`Count`、`Has`；細節見 [13 §3](13-conventions.md#3-方法命名) | `ListOpenPartiesByGuild` |
@@ -117,7 +115,7 @@ oneshort-backend/
 | 公開 view | `<名稱>_v` | `identity.character_profiles_v` |
 | 列舉值 | 全大寫 snake（DB、API、Go 常數一致） | `RECRUITING`、`LEADER_EXPIRED` |
 | 錯誤碼 | `<範圍>_<原因>` 全大寫；範圍 = 模組名（`IDENTITY`、`PARTY`、`GUILD`…）或平台範圍（`ACCESS`、`REQUEST`、`IDEMPOTENCY`、`SYSTEM`） | `PARTY_ACTIVITY_CONFLICT`、`ACCESS_MEMBER_REQUIRED` |
-| 回應中的結果列舉（非錯誤） | 全大寫 snake，在契約中有獨立 enum 名稱 | `GuestMergeReason.ACTIVITY_CONFLICT` |
+| 回應中的結果列舉（非錯誤） | 全大寫 snake，在契約中有獨立 enum 名稱 | `QuickLoginStatus.REQUIRES_PIN` |
 | 事件類型 | `<聚合>.<過去式動作>` snake_case | `party.member_joined` |
 | 房間 | `<種類>:<id>` | `party:0193…` |
 | JSON 欄位 | snake_case | `scheduled_at` |
@@ -129,9 +127,9 @@ oneshort-backend/
 
 | 產物 | 來源 | 位置 | 指令 |
 |---|---|---|---|
-| 查詢程式碼 | `db/queries/<模組>/*.sql` + `db/migrations` | `internal/<模組>/store/sqlcgen/` | `make generate` |
+| 查詢程式碼 | `db/queries/<模組>/*.sql` + `db/migrations` | `internal/<模組>/sqlcgen/` | `make generate` |
 | platform 元件的查詢 | `db/queries/platform/*.sql` | `internal/platform/<元件>/sqlcgen/` | `make generate` |
 
-- 產生碼一律提交進 repo，CI 會重新產生並檢查沒有差異。
+- 產生碼一律提交進 repo，CI 用 `make check-generated` 在空白暫存目錄重新產生，比較完整檔案清單與內容，涵蓋缺少、修改與多餘檔案。更新時用 `make generate`，不手動維護檔案清單。
 - 禁止手改產生碼；要改就改來源。
-- HTTP 與即時事件型別是**手寫**的，不產生（[ADR-DRAFT-12](../adr/ADR-DRAFT-12-gin-handwritten-http.md)）；`api/*.yaml` 是文件，由測試比對（[05 §1](05-api-conventions.md#1-gin-手寫-handler--api-文件)）。
+- HTTP 與即時事件型別是**手寫**的，不產生（[ADR-DRAFT-12](../adr/ADR-DRAFT-12-gin-handwritten-http.md)）；以 Go 程式碼為唯一契約來源（[ADR-DRAFT-13](../adr/ADR-DRAFT-13-code-first-contract-export.md)）。

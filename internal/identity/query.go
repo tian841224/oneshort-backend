@@ -1,0 +1,169 @@
+// 用途：identity 的唯讀查詢。GetMe 給 `GET /me` 使用，從資料庫即時讀取（不經 session 快取），
+// 讓角色、登入方式與期限的變更立即反映；GetQuickLoginStatus 查詢角色代碼的快速登入狀態；
+// ListMyCharacters 列出目前帳號的全部角色，CountMembers 統計正式會員人數。
+
+package identity
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/tian841224/oneshort-backend/internal/identity/sqlcgen"
+	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
+	"github.com/tian841224/oneshort-backend/internal/platform/db"
+	"github.com/tian841224/oneshort-backend/internal/platform/principal"
+)
+
+// CountMembers 排除訪客、合併來源及系統作者，保留無角色、已封禁及網站管理員的正式會員。
+func (m *Module) CountMembers(ctx context.Context, q db.Querier) (int64, error) {
+	count, err := sqlcgen.New(q).CountMembers(ctx, uuid.MustParse(TelegramAdminID))
+	if err != nil {
+		return 0, fmt.Errorf("identity.CountMembers: 統計會員人數失敗: %w", err)
+	}
+	return count, nil
+}
+
+// Me 是呼叫者自己的帳號、目前角色、登入方式與 session 期限。
+type Me struct {
+	AccountID uuid.UUID
+	Kind      principal.Kind
+	IsAdmin   bool
+	// Character 是 session 的目前角色；沒有時為 nil。
+	Character  *MeCharacter
+	HasPIN     bool
+	HasDiscord bool
+	ExpiresAt  time.Time
+	// AbsoluteExpiresAt 是會員 session 的絕對上限；訪客為 nil。
+	AbsoluteExpiresAt *time.Time
+}
+
+// MeCharacter 是目前角色。Code 只有會員角色有。
+type MeCharacter struct {
+	ID         uuid.UUID
+	Code       *string
+	Name       string
+	JobClassID int16
+	Level      int16
+}
+
+// GetMe 讀取 p 的 session 資料。session 在讀取時已撤銷或過期，回 ErrSessionRequired。
+func (m *Module) GetMe(ctx context.Context, p principal.Principal) (Me, error) {
+	if !p.HasSession() {
+		return Me{}, apperr.ErrSessionRequired
+	}
+	row, err := sqlcgen.New(m.pool).FindMe(ctx, sqlcgen.FindMeParams{SessionID: p.SessionID, Now: m.clock.Now()})
+	if db.IsNoRows(err) {
+		m.ForgetSession(p.SessionID)
+		return Me{}, apperr.ErrSessionRequired
+	}
+	if err != nil {
+		return Me{}, fmt.Errorf("identity.GetMe: 查詢個人資料失敗: %w", err)
+	}
+	me := Me{
+		AccountID:         row.AccountID,
+		Kind:              principal.Kind(row.Kind),
+		IsAdmin:           row.IsAdmin,
+		HasPIN:            row.HasPin,
+		HasDiscord:        row.HasDiscord,
+		ExpiresAt:         row.ExpiresAt,
+		AbsoluteExpiresAt: row.AbsoluteExpiresAt,
+	}
+	if row.CharacterID != nil {
+		me.Character = &MeCharacter{
+			ID:         *row.CharacterID,
+			Code:       row.CharacterCode,
+			Name:       *row.CharacterName,
+			JobClassID: *row.CharacterJobClassID,
+			Level:      *row.CharacterLevel,
+		}
+	}
+	return me, nil
+}
+
+// QuickLoginStatusResult 是角色代碼的快速登入狀態查詢結果。
+type QuickLoginStatusResult struct {
+	Code   string
+	Status QuickLoginStatus
+}
+
+// GetQuickLoginStatus 正規化 rawCode 後查詢代碼狀態：
+// 未被使用回 AVAILABLE、所屬帳號有設定 PIN 回 REQUIRES_PIN、僅綁定 Discord 回 DISCORD_ONLY。
+// 不揭露該角色是否已被軟刪除。
+func (m *Module) GetQuickLoginStatus(ctx context.Context, rawCode string) (QuickLoginStatusResult, error) {
+	code, err := NormalizeCode(rawCode)
+	if err != nil {
+		return QuickLoginStatusResult{}, err
+	}
+	hasPIN, err := sqlcgen.New(m.pool).FindQuickLoginStatus(ctx, &code)
+	if db.IsNoRows(err) {
+		return QuickLoginStatusResult{Code: code, Status: QuickLoginStatusAvailable}, nil
+	}
+	if err != nil {
+		return QuickLoginStatusResult{}, fmt.Errorf("identity.GetQuickLoginStatus: 查詢快速登入狀態失敗: %w", err)
+	}
+	if hasPIN {
+		return QuickLoginStatusResult{Code: code, Status: QuickLoginStatusRequiresPIN}, nil
+	}
+	return QuickLoginStatusResult{Code: code, Status: QuickLoginStatusDiscordOnly}, nil
+}
+
+// Character 是帳號擁有的遊戲角色完整資料。
+type Character struct {
+	ID         uuid.UUID
+	AccountID  uuid.UUID
+	Code       *string
+	Name       string
+	JobClassID int16
+	Level      int16
+	IsPrimary  bool
+	IsActive   bool
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+	DeletedAt  *time.Time
+}
+
+// ListMyCharacters 依建立時間升序回傳目前帳號的全部角色（含已停用角色）。
+func (m *Module) ListMyCharacters(ctx context.Context, p principal.Principal) ([]Character, error) {
+	if !p.HasSession() {
+		return nil, apperr.ErrSessionRequired
+	}
+	q := sqlcgen.New(m.pool)
+	_, err := q.FindActiveSessionByID(ctx, sqlcgen.FindActiveSessionByIDParams{
+		ID: p.SessionID, AccountID: p.AccountID, Now: m.clock.Now(),
+	})
+	if db.IsNoRows(err) {
+		m.ForgetSession(p.SessionID)
+		return nil, apperr.ErrSessionRequired
+	}
+	if err != nil {
+		return nil, fmt.Errorf("identity.ListMyCharacters: 檢查 session 失敗: %w", err)
+	}
+	rows, err := q.ListCharactersByAccount(ctx, p.AccountID)
+	if err != nil {
+		return nil, fmt.Errorf("identity.ListMyCharacters: 查詢角色列表失敗: %w", err)
+	}
+	chars := make([]Character, len(rows))
+	for i, r := range rows {
+		chars[i] = characterFromRow(r)
+	}
+	return chars, nil
+}
+
+func characterFromRow(r sqlcgen.IdentityCharacter) Character {
+	return Character{
+		ID:         r.ID,
+		AccountID:  r.AccountID,
+		Code:       r.Code,
+		Name:       r.Name,
+		JobClassID: r.JobClassID,
+		Level:      r.Level,
+		IsPrimary:  r.IsPrimary,
+		IsActive:   r.DeletedAt == nil,
+		CreatedAt:  r.CreatedAt,
+		UpdatedAt:  r.UpdatedAt,
+		DeletedAt:  r.DeletedAt,
+	}
+}

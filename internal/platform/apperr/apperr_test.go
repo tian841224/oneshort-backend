@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -24,8 +25,10 @@ func TestKindHTTPStatus(t *testing.T) {
 		{apperr.KindForbidden, http.StatusForbidden},
 		{apperr.KindNotFound, http.StatusNotFound},
 		{apperr.KindMethodNotAllowed, http.StatusMethodNotAllowed},
+		{apperr.KindConflict, http.StatusConflict},
 		{apperr.KindTooLarge, http.StatusRequestEntityTooLarge},
 		{apperr.KindRateLimited, http.StatusTooManyRequests},
+		{apperr.KindUnavailable, http.StatusServiceUnavailable},
 	}
 	for _, tc := range cases {
 		require.Equal(t, tc.want, tc.kind.HTTPStatus())
@@ -42,12 +45,19 @@ func TestErrorIs_MatchesCopiesByCode(t *testing.T) {
 }
 
 func TestWithCopies_DoNotMutateOriginal(t *testing.T) {
-	base := apperr.Invalid("X_INVALID", "bad")
-	_ = base.WithFields(apperr.FieldError{Field: "name", Code: "X_INVALID"})
+	base := apperr.RateLimited("X_RATE_LIMITED", "slow down")
+	_ = base.WithFields(apperr.FieldError{Field: "name", Code: "X_RATE_LIMITED"})
 	_ = base.WithCause(errors.New("cause"))
+	withRetry := base.WithRetryAfter(15 * time.Second)
+	unavail := apperr.Unavailable("X_UNAVAILABLE", "unavailable")
 
+	require.Equal(t, http.StatusTooManyRequests, base.Kind.HTTPStatus())
+	require.Equal(t, http.StatusServiceUnavailable, unavail.Kind.HTTPStatus())
 	require.Empty(t, base.Fields)
 	require.NoError(t, base.Cause)
+	require.Zero(t, base.RetryAfter)
+	require.Equal(t, 15*time.Second, withRetry.RetryAfter)
+	require.ErrorIs(t, withRetry, base)
 }
 
 func TestCodeOf_NonAppErrorIsEmpty(t *testing.T) {

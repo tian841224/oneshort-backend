@@ -1,0 +1,18 @@
+{
+  "Input": {
+    "Bosses": [
+      {
+        "RaidTargetID": "00000000-0000-0000-0000-000000000101",
+        "Enabled": true,
+        "MaxMembers": 2,
+        "MinLevel": 1
+      }
+    ],
+    "Characters": []
+  },
+  "Want": {
+    "Parties": [],
+    "Skipped": [],
+    "Unmatched": []
+  }
+}

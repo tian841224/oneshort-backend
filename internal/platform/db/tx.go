@@ -7,21 +7,26 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// 交易的上限：每次最多 5 秒、最多嘗試 3 次（docs/framework/04 §4.2）。
+// 交易的上限：每次最多 5 秒、最多嘗試 3 次；回滾收尾最長等 5 秒。
 const (
-	TxTimeout     = 5 * time.Second
-	TxMaxAttempts = 3
+	TxTimeout         = 5 * time.Second
+	TxMaxAttempts     = 3
+	txRollbackTimeout = 5 * time.Second
 )
 
 // ErrNestedTx 表示在已經是交易中的 context 又呼叫 Run／RunReadOnly。
 // 一個寫入用例只能用一個交易。
-var ErrNestedTx = errors.New("db: nested transaction is not allowed")
+var ErrNestedTx = errors.New("db: 不允許巢狀交易")
+
+// ErrNotInTx 表示在讀寫交易之外呼叫了只能在交易內註冊的操作（例如 AfterCommit）。
+var ErrNotInTx = errors.New("db: 此操作只能在讀寫交易內呼叫")
 
 // TxFunc 是交易裡要做的事。它可能被執行不只一次（遇到序列化衝突或死結會重試），
 // 所以只能操作資料庫與純計算：不能呼叫 Redis、HTTP 或其他外部服務，
@@ -41,14 +46,9 @@ type TxRunner interface {
 // 用來放必須共用同一個交易的橫切工作。
 type BeginHook func(ctx context.Context, tx Tx) error
 
-// BeforeCommitHook 在 fn 成功後、commit 之前，於同一個交易中執行
-// （例如儲存冪等請求的結果，docs/framework/05 §8）。
-type BeforeCommitHook func(ctx context.Context, tx Tx) error
-
 // Hooks 是每個讀寫交易都會執行的共用擴充點。
 type Hooks struct {
-	Begin        []BeginHook
-	BeforeCommit []BeforeCommitHook
+	Begin []BeginHook
 	// OnRetry 在重試前被呼叫，參數是造成重試的 SQLSTATE（用於監控指標）。
 	OnRetry func(sqlstate string)
 }
@@ -68,10 +68,47 @@ func NewRunner(pool *pgxpool.Pool, hooks Hooks) *Runner {
 // txMarker 是放在 context 裡的標記，表示目前在交易中。
 type txMarker struct{}
 
+// afterCommitKey 是放在讀寫交易 context 裡的 commit 後回呼清單 key。
+type afterCommitKey struct{}
+
+// afterCommitQueue 收集同一次交易嘗試中註冊的 commit 後工作；若該次嘗試回滾或重試，清單會直接丟棄。
+type afterCommitQueue struct {
+	mu  sync.Mutex
+	fns []func(context.Context)
+}
+
+func (q *afterCommitQueue) add(fn func(context.Context)) {
+	q.mu.Lock()
+	q.fns = append(q.fns, fn)
+	q.mu.Unlock()
+}
+
+func (q *afterCommitQueue) drain() []func(context.Context) {
+	q.mu.Lock()
+	fns := q.fns
+	q.fns = nil
+	q.mu.Unlock()
+	return fns
+}
+
 // InTx 回報 ctx 是否屬於一個進行中的交易。
 func InTx(ctx context.Context) bool {
-	_, ok := ctx.Value(txMarker{}).(bool)
-	return ok
+	inTx, _ := ctx.Value(txMarker{}).(bool)
+	return inTx
+}
+
+// AfterCommit 在目前讀寫交易註冊一個 commit 成功後才會執行的工作。
+// 若交易回滾或重試，前一次嘗試註冊的工作不會被執行；工作執行時的 context 已脫離交易與請求取消。
+func AfterCommit(ctx context.Context, fn func(context.Context)) error {
+	if fn == nil {
+		return nil
+	}
+	q, _ := ctx.Value(afterCommitKey{}).(*afterCommitQueue)
+	if q == nil || !InTx(ctx) {
+		return ErrNotInTx
+	}
+	q.add(fn)
+	return nil
 }
 
 // Run 實作 TxRunner。
@@ -101,42 +138,49 @@ func (r *Runner) run(ctx context.Context, opts pgx.TxOptions, withHooks bool, fn
 	}
 }
 
-// once 執行一次交易：開始 → Begin hook → fn → BeforeCommit hook → commit；任一步出錯就回滾。
+// once 執行一次交易：開始 → Begin hook → fn → commit；任一步出錯就回滾。
 func (r *Runner) once(ctx context.Context, opts pgx.TxOptions, withHooks bool, fn TxFunc) (err error) {
 	ctx, cancel := context.WithTimeout(ctx, TxTimeout)
 	defer cancel()
 
 	ptx, err := r.pool.BeginTx(ctx, opts)
 	if err != nil {
-		return fmt.Errorf("db: begin: %w", err)
+		return fmt.Errorf("db: 開始交易失敗: %w", err)
 	}
+	committed := false
 	defer func() {
-		if err != nil {
-			_ = ptx.Rollback(context.WithoutCancel(ctx))
+		if !committed {
+			rbCtx, rbCancel := context.WithTimeout(context.WithoutCancel(ctx), txRollbackTimeout)
+			defer rbCancel()
+			_ = ptx.Rollback(rbCtx)
 		}
 	}()
 
 	t := txImpl{ptx}
-	ctx = context.WithValue(ctx, txMarker{}, true)
+	var afterCommit *afterCommitQueue
+	txCtx := context.WithValue(ctx, txMarker{}, true)
 	if withHooks {
+		afterCommit = &afterCommitQueue{}
+		txCtx = context.WithValue(txCtx, afterCommitKey{}, afterCommit)
 		for _, h := range r.hooks.Begin {
-			if err = h(ctx, t); err != nil {
+			if err = h(txCtx, t); err != nil {
 				return err
 			}
 		}
 	}
-	if err = fn(ctx, t); err != nil {
+	if err = fn(txCtx, t); err != nil {
 		return err
 	}
-	if withHooks {
-		for _, h := range r.hooks.BeforeCommit {
-			if err = h(ctx, t); err != nil {
-				return err
-			}
-		}
-	}
 	if err = ptx.Commit(ctx); err != nil {
-		return fmt.Errorf("db: commit: %w", err)
+		return fmt.Errorf("db: 提交交易失敗: %w", err)
+	}
+	committed = true
+	if afterCommit != nil {
+		postCtx := context.WithValue(context.WithoutCancel(ctx), txMarker{}, false)
+		postCtx = context.WithValue(postCtx, afterCommitKey{}, nil)
+		for _, cb := range afterCommit.drain() {
+			cb(postCtx)
+		}
 	}
 	return nil
 }

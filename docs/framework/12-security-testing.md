@@ -14,7 +14,7 @@
 | L1 靜態與供應鏈 | SAST、相依弱點、機密外洩、映像掃描、workflow 檢查 | 決定性 | 每個 PR | **是** |
 | L2 濫用情境測試（自動化紅隊的決定性部分） | 以整合測試撰寫的攻擊情境：IDOR、越權、未授權、重放、限流繞過、CSRF、session 攻擊 | 決定性 | 每個 PR（整合測試的一部分） | **是** |
 | L3 動態掃描 | CI 內用 compose 起整套服務，跑契約模糊測試（Schemathesis）與 OWASP ZAP | 大致決定性 | PR 跑輕量版；每週跑完整版 | PR 輕量版**是**；每週版開 issue |
-| L4 AI 審查與 AI 攻擊探測 | 本機 Claude Code `/security-review` 審 PR diff；AI agent 對本機臨時環境做黑箱／白箱探測。**都在本機執行，CI 不呼叫 Claude API**（2026-12-02 Tian 決定） | 不決定 | 審查：每個 PR 開立與更新前；探測：手動、高風險變更時 | 否（但發現必須處理，見 §4.3） |
+| L4 AI 審查與 AI 攻擊探測 | 本機 Claude Code `/security-review` 審 PR diff；AI agent 對本機臨時環境做黑箱／白箱探測。**都在本機執行**（2026-12-02 Tian 決定）；CI 另有不阻擋合併的 Claude PR 審查（§4） | 不決定 | 審查：每個 PR 開立與更新前；探測：手動、高風險變更時 | 否（但發現必須處理，見 §4.3） |
 | L5 真人滲透測試 | 外部或自行進行的完整測試，含部署設定 | — | 上線前、重大改版、每年 | 上線關卡 |
 
 設計原則：
@@ -82,7 +82,7 @@ rules:
 
 - 位置：`internal/app/abuse/`（組裝根之下，因為要測真的 HTTP handler、中介層與多個模組的組合）。檔名 `<主題>_integration_test.go`，加 `//go:build integration`。
 - 環境：`testkit.App(t)` 組出完整應用，`httptest.Server` 包真的路由與中介層，真的 PostgreSQL、Redis（`internal/testkit`，見 [08 §3](08-testing-and-quality.md#3-internaltestkit)）。不 mock 任何模組。
-- 身分：`abuse.Personas(t)` 一次建好固定角色，全部透過 app 用例建立（遵守 [08 §3](08-testing-and-quality.md#3-internaltestkit) 的 fixture 規則）：
+- 身分：`abuse.Personas(t)` 一次建好固定角色，全部透過模組用例建立（遵守 [08 §3](08-testing-and-quality.md#3-internaltestkit) 的 fixture 規則）：
 
 | Persona | 說明 |
 |---|---|
@@ -105,7 +105,7 @@ rules:
 | **存取矩陣** `TestAccessMatrix` | 讀 `Container.APIRoutes()`，對每個路由依 `Access` 用 `Anon`、`GuestA`、`MemberA`、`Admin` 各打一次（路徑參數用 fixture 建好的資源 ID、body 用最小合法值），斷言：`public` 不檢查；`session` 時 `Anon` 得 401；`member` 時 `GuestA` 得 403 `ACCESS_MEMBER_REQUIRED`；`admin` 時非管理員得 403 `ACCESS_ADMIN_REQUIRED` | 自動涵蓋，不用寫程式 |
 | **文件完整性** `TestEveryOperationDeclaresAccess` | 每個 operation 都有 `x-access`（程式碼端的 `Access` 由 `httpx.Mount` 強制必填）；登入類 operation（`/auth/*`、`/guest-sessions`、`/bug-reports`）都有宣告限流類別（`httpx.Route.RateLimit`） | 漏標即失敗 |
 | **IDOR 登記檢查** `TestEveryResourceOperationHasIDORCase` | 每個帶路徑參數、`x-access` 不是 `public` 的 operation，都必須在 `abuse.IDORCases` 登記一個情境（誰建立資源、誰來存取、預期 404 或 403） | 沒登記即失敗，強迫寫 IDOR 測試 |
-| **Origin 檢查** `TestUnsafeMethodsRequireOrigin` | 對每個 POST／PUT／PATCH／DELETE operation：不帶 `Origin`、帶非白名單 `Origin`，斷言 403 `ACCESS_ORIGIN_REJECTED` | 自動涵蓋 |
+| **Origin 檢查** `TestUnsafeMethodsRequireOrigin`（已實作：`internal/app/app_integration_test.go`） | 對一般路由的每個 POST／PUT／PATCH／DELETE operation：不帶 `Origin`、帶非白名單 `Origin`，斷言 403 `ACCESS_ORIGIN_REJECTED`，且資料庫沒有新資料。Telegram POST 無 Origin 時由獨立驗證接手，停用時回 404。顯式不允許的來源仍回 403 | 自動涵蓋 |
 
 ### 3.3 情境清單（第一版必備）
 
@@ -134,12 +134,12 @@ rules:
 - 已處理的申請再審核一次、已解散的隊伍再操作 → 409，狀態不變。
 - 帶過期 `revision` 的更新 → 衝突，不覆蓋。
 - Discord OAuth callback：重用 `state`、缺少 PKCE verifier cookie、`state` 與 cookie 不符 → 拒絕；合併確認 token 只能用一次、過期即失效。
-- Telegram webhook：缺少或錯誤的 secret header → 拒絕。
+- Telegram webhook 驗證缺少、重複及錯誤的 secret header，確認任一項均回 401。非本人私訊、群組、編輯、代發及轉傳不執行、不回覆。覆蓋同一更新並行重送、交易回滾後重試、撤權期間更新、回覆失敗與保留期限。
 
 **限流繞過**
 - 來自非信任來源的請求偽造 `X-Forwarded-For` → 限流 key 仍是真實連線 IP。
 - 輪替建立訪客以繞過帳號限流 → 被 `guest_create` 的 IP 限流擋下。
-- PIN 暴力破解：同一來源超過門檻鎖定；**清空 Redis 後鎖定仍在**（存在 `identity.auth_throttles`，[07 §6](07-security.md#6-限流platformratelimit)）。
+- PIN 暴力破解：同一來源超過門檻鎖定；Redis 連不上時退回單機記憶體仍能擋下、清空 Redis 僅重置計數不出錯（[07 §6](07-security.md#6-限流platformratelimit)、[ADR-DRAFT-15](../adr/ADR-DRAFT-15-redis-pin-throttling.md)）。
 - 角色代碼大小寫、前後空白變化不能取得新的嘗試次數（正規化規則見 design/02 §2）。
 - 帳號鎖定 DoS：攻擊者 IP 對受害者代碼連錯到被鎖之後，受害者從另一個 IP 用正確 PIN 仍能登入。
 - 噴灑：同一 IP 對很多不同代碼各錯一次，超過「來源」層門檻後全部被擋；全站失敗數超過警戒門檻後門檻減半並產生告警指標。
@@ -147,7 +147,7 @@ rules:
 - 同一帳號開多條 WebSocket 連線送聊天 → 仍受帳號層級 `chat_*` 限流。
 
 **即時通道**
-- 非成員訂閱 `party:{id}`、`guild:{id}` → 拒絕；只有待審申請者不能訂隊伍房間。
+- 具有效看房資格的玩家可訂閱 `party:{id}`，不能訂閱 `party:{id}:chat`。只有待審申請或無隊伍資格的帳號不能訂閱這兩個房間。非公會成員訂閱 `guild:{id}` 要拒絕。
 - 被踢出、退出公會後，同一連線不再收到該房間事件與聊天（`subscription.revoked` 先於後續事件，含聊天快速通道）。
 - 派送者停擺超過 2 分鐘、或 Redis 重啟期間被踢，之後仍不會收到該房間事件：撤銷事件不被丟棄，且 resync 時伺服器收回私密訂閱；客戶端不重新訂閱也收不到。
 - Redis 停止期間被封禁，Redis 恢復後該 session 的 WebSocket 被關閉。
@@ -173,11 +173,13 @@ rules:
 
 ## 4. L4-a：Claude Code security-review（本機，每個 PR）
 
-> 2026-12-02 Tian 決定：AI 資安審查只在本機（開 PR 前）用 Claude Code 執行，**不在 GitHub Actions 串接 Claude API**（不使用 `anthropics/claude-code-security-review` action、repo 不設 `ANTHROPIC_API_KEY`）。
+> 2026-12-02 Tian 決定：AI 資安審查只在本機（開 PR 前）用 Claude Code 執行，不使用 `anthropics/claude-code-security-review` action。
+>
+> [ai-pr.yml](../../.github/workflows/ai-pr.yml) 呼叫固定版本的共用流程，以 `ANTHROPIC_API_KEY` 做 Claude 一般 PR 審查。只審查同儲存庫的擁有者、成員與協作者，排除 Dependabot。模型在審查時沒有工具，只讀差異（排除 `**/sqlcgen/**` 和根目錄的 `go.sum`）、目標提交的 `AGENTS.md` 與上一版有標記的 `github-actions[bot]` 報告。差異超過 800,000 位元組時跳過 API。公開留言中的資安問題只標位置。這項審查不取代本機審查，也不列為 required check。詳見 [ADR-DRAFT-22](../adr/ADR-DRAFT-22-shared-ai-pr-workflow.md)。
 
 ### 4.1 做法
 
-AI agent 開任何 PR 之前，**必須**先在 Claude Code 執行 `/security-review` 審查本分支相對目標分支的變更，處理完發現，並把結果寫在 PR 描述的 `## Security review` 區段；規則本身定義在 [`AGENTS.md` §10](../../AGENTS.md#10-開-pr-前的資安審查ai-agent-必做)，PR 範本見 [`.github/pull_request_template.md`](../../.github/pull_request_template.md)。人工開發者建議同樣執行。PR 開著時再推送程式碼、契約、SQL、設定或 workflow 的變更，推送前重跑並更新該區段。
+AI agent 開任何 PR 之前，**必須**先在 Claude Code 執行 `/security-review` 審查本分支相對目標分支的變更，處理完發現，並把結果寫在 PR 描述的 `## Security review` 區段；規則本身定義在 [`AGENTS.md` §10](../../AGENTS.md#10-開-pr-前的資安審查ai-agent-必做)，PR 範本見 [`.github/pull_request_template.md`](../../.github/pull_request_template.md)。人工開發者建議同樣執行。PR 開著時人工推送程式碼、契約、SQL、設定或 workflow 的變更，推送前重跑並更新該區段。後續由 `oneshort-autofix[bot]` 推送的自動修正，核對該提交的 CI 檢查與 Claude 重審留言。
 
 - 排除範圍：產生碼（所有 `sqlcgen`）。
 - 自訂掃描指示：`.github/security-review/custom-scan.txt`，把 OneShort 特有、工具抓不到的規則告訴 Claude：
@@ -189,12 +191,12 @@ AI agent 開任何 PR 之前，**必須**先在 Claude Code 執行 `/security-re
   - GUILD 資料不得送到公開房間；即時房間授權是否在資格消失時撤銷；
   - 「存在但無權看」應回 404；
   - 機密、個資不得出現在日誌、錯誤、事件 payload。
-- 誤判過濾指示：`.github/security-review/false-positive-filter.txt`，例如：測試檔與 fixture、只影響本機的 `APP_ENV=local` 路徑、純 DoS 類（另由限流處理）。
+- 誤判過濾指示：`.github/security-review/false-positive-filter.txt`，例如：測試檔與 fixture 的本機憑證、只影響本機的 `APP_ENV=local` 路徑。資源耗盡情境只有在相關限流、容量或逾時確實涵蓋該路徑且有證據時才排除；不能因專案有共用限流與 body limit，就排除未受保護的握手、長連線或背景工作。
 
 ### 4.2 限制
 
 - **結果不決定性**：同一個 diff 可能每次結果不同，因此只作輔助，合併關卡由 L1–L3 負責。
-- **靠流程保證有跑**：CI 不會替你跑，漏跑時只能從 PR 描述的 `## Security review` 區段發現；review PR 時要確認該區段的 commit 是最新的。
+- **靠流程保證有跑**：CI 不會替你跑，漏跑時只能從 PR 描述的 `## Security review` 區段發現；review PR 時核對該區段列出的最新人工送審提交。後續 bot 提交另查對應的 Actions 紀錄與 PR 留言。
 - **只看 diff**：跨 PR 累積的設計問題看不到，由 AI 探測（§6）與 L5 補足。
 
 ### 4.3 發現的處理
@@ -228,7 +230,7 @@ AI agent 開任何 PR 之前，**必須**先在 Claude Code 執行 `/security-re
 
 ## 6. L4-b：AI agent 攻擊探測（自動化紅隊的探索部分）
 
-> 依 §4 的決定，AI 攻擊探測也**只在本機**用 Claude Code 執行，不做成呼叫 Claude API 的 GitHub Actions workflow。下文的臨時環境指本機用 compose 起的環境（與 §5.1 的 CI 臨時環境相同設定）；重放驗證腳本可以同時放進 CI。
+> 依 §4 的決定，AI 攻擊探測也**只在本機**用 Claude Code 執行，不做成 GitHub Actions workflow。下文的臨時環境指本機用 compose 起的環境（與 §5.1 的 CI 臨時環境相同設定）；重放驗證腳本可以同時放進 CI。
 
 ### 6.1 可行做法
 
@@ -239,7 +241,7 @@ compose 起臨時環境 → securityseed 建 persona 與資源
         │
         ▼
 AI agent（本機 Claude Code）
-  輸入：各模組 httpapi 路由與 struct、internal/events、design 文件、威脅清單、persona cookie、（針對 PR 執行時）PR diff
+  輸入：各模組 HTTP 路由與 struct（`http.go`）、internal/events、design 文件、威脅清單、persona cookie、（針對 PR 執行時）PR diff
   工具：只允許「對 http://localhost:8080 送 HTTP／WebSocket 請求」的受限工具 + 唯讀原始碼
   輸出：findings.json（每項含：類別、步驟化的請求序列、預期 vs. 實際、嚴重度）
         │
@@ -303,6 +305,8 @@ L1–L4 涵蓋不到、必須由真人確認的項目：
 | `.github/workflows/ci.yml`（Phase 0 建立，再擴充） | `pull_request`、push `develop`／`master` | 既有 [08 §6](08-testing-and-quality.md#6-ci-關卡githubworkflowsciyml全部通過才能合併) 關卡 + `govulncheck`、`gitleaks`、Semgrep、`actionlint`／`zizmor`、Trivy image／config（build 之後）；L2 濫用測試隨整合測試執行 |
 | `.github/workflows/codeql.yml` | `pull_request`、push、每週 | CodeQL `go`、`actions` |
 | `.github/workflows/deploy-demo.yml` | push `demo`、`workflow_dispatch` | Demo 部署：`migrate up` → Render deploy hook → 等 `/readyz`（[10 §2.5](10-deployment-environments.md#25-部署流程demo-分支--demo-環境)）；機密放 GitHub `demo` environment |
+| `.github/workflows/ai-pr.yml` | 目標 `develop`、`demo`、`master` 的 `opened`、`reopened`、`synchronize`，以及擁有者送往 `develop` 的 `ready_for_review` | `reset` 停用舊的自動合併，`review` 審查並留言。僅擁有者送往 `develop` 的 PR 可自動處理。`AUTOFIX_ENABLED=true` 且 `AI_PR_WRITE_FILES` 為空時可執行 `fix`、`verify`、`push`，失敗或同一問題連續四筆提交未解決由 `notify` 標記 `needs-human`。非草稿且審查和必要檢查通過，`issues` 逐項追蹤未解決的 Low、Suggestion，成功後 `merge` 才啟用自動合併。 |
+| `.github/workflows/ai-pr.yml` 的 `cleanup` | `pull_request` `closed`（目標 `develop`、`demo`、`master`） | 已合併且 head 在本 repo 的 PR，透過 [updateRefs](https://docs.github.com/en/graphql/reference/git#updaterefs) 要求刪除當下仍指向合併前的 head SHA。長期分支或已有新提交時略過。刪除失敗（含 404、422）時再查詢，已不存在視為成功，已更新則保留，查詢失敗或仍指向原提交時回報失敗；只有 `github.token`、不執行 PR 程式碼；auto-merge 必須用 GitHub App token 啟用，合併事件才會觸發這個 workflow |
 | `.github/workflows/security-dast.yml` | `pull_request` | compose 臨時環境 → Schemathesis（PR 版）→ ZAP 被動掃描 → `APP_ENV=demo` 端點檢查 |
 | `.github/workflows/security-weekly.yml` | `schedule` 每週一次、`workflow_dispatch` | ZAP 主動掃描、Schemathesis 深度、Go fuzz、對 `master` 與最新 image 重跑 govulncheck／Trivy、例外到期檢查；失敗開 issue |
 | `.github/dependabot.yml` | — | `gomod`、`github-actions`、`docker` 每週 |
@@ -352,12 +356,13 @@ L1–L4 涵蓋不到、必須由真人確認的項目：
 | `actionlint` | v1.7.12 | `go run github.com/rhysd/actionlint/cmd/actionlint@<版本>` | `ci.yml` `workflows` |
 | `zizmor` | `zizmorcore/zizmor-action` v0.9.2 | action 固定 SHA；`min-severity: high` | `ci.yml` `workflows` |
 | CodeQL | `github/codeql-action` v4.39.5 | `go`（autobuild）、`actions`；`security-extended` | `codeql.yml` |
+| Claude PR 審查 | Claude API（`claude-sonnet-5-5`） | 共用流程 `tian841224/ai-pr-workflow`，secret `ANTHROPIC_API_KEY` | `ai-pr.yml` 的 `review` |
 | Dependabot | — | `gomod`（`/`）、`github-actions`、`docker`、`docker-compose`（`/deploy`），每週、目標分支 `develop` | `.github/dependabot.yml` |
 
 - 用 `go run <模組>@<版本>` 執行的 Go 工具由 Go checksum database 驗證內容，等同固定 checksum；升級時改 `ci.yml` 開頭的版本變數。
 - Docker base image（`deploy/Dockerfile`、compose、CI service container）一律固定 digest，由 Dependabot 更新。
 - §8.3 的 branch protection、secret scanning、push protection 是 GitHub repo 設定，由 repo 擁有者在後台完成。
-- Claude security-review 不在 CI（§4），所以 repo 不需要 `ANTHROPIC_API_KEY`。
+- Claude security-review 不在 CI（§4）；`ANTHROPIC_API_KEY` 只供 Claude PR 審查 workflow 使用。
 
 ## 9. 導入順序
 

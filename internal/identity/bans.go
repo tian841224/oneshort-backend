@@ -1,0 +1,158 @@
+// 用途：在管理員的交易中依 Discord 身分新增或解除封禁，提交後才撤掉登入快取並通知各實例。
+
+package identity
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+
+	"github.com/tian841224/oneshort-backend/internal/identity/sqlcgen"
+	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
+	"github.com/tian841224/oneshort-backend/internal/platform/db"
+	"github.com/tian841224/oneshort-backend/internal/platform/principal"
+)
+
+// BanInput 指定 Discord 使用者 ID。未指定期限代表永久封禁。
+type BanInput struct {
+	DiscordID   string
+	Reason      *string
+	BannedUntil *time.Time
+}
+
+// 字串直接作為外部身分鍵，拒絕同一個 ID 的不同寫法。
+func validBanDiscordID(id string) bool {
+	if len(id) == 0 || len(id) > 64 || id[0] == '0' {
+		return false
+	}
+	for i := range len(id) {
+		if id[i] < '0' || id[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func (in BanInput) normalized(now time.Time) (BanInput, error) {
+	if in.Reason != nil {
+		reason := *in.Reason
+		switch {
+		case strings.TrimSpace(reason) == "":
+			in.Reason = nil
+		case !utf8.ValidString(reason), strings.ContainsRune(reason, '\x00'), utf8.RuneCountInString(reason) > 500:
+			return BanInput{}, ErrBanInvalid
+		}
+	}
+	if in.BannedUntil != nil {
+		// 期限須在資料庫的微秒精度下仍晚於建立時間，且可用 UTC 格式回傳。
+		until := in.BannedUntil.UTC().Truncate(time.Microsecond)
+		if !until.After(now) || until.Year() > 9999 {
+			return BanInput{}, ErrBanInvalid
+		}
+		in.BannedUntil = &until
+	}
+	return in, nil
+}
+
+// Ban 在呼叫端交易尚未鎖帳號時使用。封禁可以早於首次登入，已綁定時一併撤銷全部 session。
+func (m *Module) Ban(ctx context.Context, tx db.Tx, p principal.Principal, in BanInput) (Ban, error) {
+	if !p.HasSession() {
+		return Ban{}, apperr.ErrSessionRequired
+	}
+	if !validBanDiscordID(in.DiscordID) {
+		return Ban{}, ErrBanInvalid
+	}
+	actor, target, err := m.lockBanAccounts(ctx, tx, p, in.DiscordID)
+	if err != nil {
+		return Ban{}, err
+	}
+	now := m.clock.Now().UTC()
+	in, err = in.normalized(now)
+	if err != nil {
+		return Ban{}, err
+	}
+	q := sqlcgen.New(tx)
+	active, err := q.HasActiveBanForIdentity(ctx, sqlcgen.HasActiveBanForIdentityParams{
+		Provider: providerDiscord, Subject: in.DiscordID, Now: &now,
+	})
+	if err != nil {
+		return Ban{}, fmt.Errorf("identity.Ban: 檢查有效封禁失敗: %w", err)
+	}
+	if active {
+		return Ban{}, ErrBanConflict
+	}
+	id, err := uuid.NewV7()
+	if err != nil {
+		return Ban{}, err
+	}
+	row, err := q.InsertBan(ctx, sqlcgen.InsertBanParams{
+		ID: id, Subject: in.DiscordID, Reason: in.Reason,
+		BannedBy: &actor.AccountID, BannedUntil: in.BannedUntil, CreatedAt: now,
+	})
+	if err != nil {
+		return Ban{}, fmt.Errorf("identity.Ban: 新增封禁失敗: %w", err)
+	}
+	if target != nil {
+		ids, err := q.RevokeAllAccountSessions(ctx, sqlcgen.RevokeAllAccountSessionsParams{AccountID: *target, RevokedAt: &now})
+		if err != nil {
+			return Ban{}, fmt.Errorf("identity.Ban: 撤銷帳號登入失敗: %w", err)
+		}
+		if err := db.AfterCommit(ctx, func(ctx context.Context) { m.forgetAndBroadcastRevoked(ctx, ids) }); err != nil {
+			return Ban{}, err
+		}
+	}
+	return banOf(sqlcgen.ListBansRow(row)), nil
+}
+
+// 鎖定外部身分後才查綁定，讓先完成的合併決定要撤銷哪個帳號。
+func (m *Module) lockBanAccounts(ctx context.Context, tx db.Tx, p principal.Principal, subject string) (principal.Principal, *uuid.UUID, error) {
+	q := sqlcgen.New(tx)
+	if err := q.LockDiscordBan(ctx, subject); err != nil {
+		return principal.Principal{}, nil, fmt.Errorf("identity.Ban: 鎖定 Discord 身分失敗: %w", err)
+	}
+	before, err := q.FindDiscordBanTarget(ctx, subject)
+	var related []uuid.UUID
+	if err == nil {
+		related = []uuid.UUID{before.AccountID}
+	} else if !db.IsNoRows(err) {
+		return principal.Principal{}, nil, fmt.Errorf("identity.Ban: 預查綁定失敗: %w", err)
+	}
+	actor, err := m.LockSessionWithAccounts(ctx, tx, p, related)
+	if err != nil {
+		return principal.Principal{}, nil, err
+	}
+
+	// 解綁只需要帳號鎖。等候時若已解除綁定，仍保留外部身分封禁，但不得撤銷原帳號的登入。
+	current, err := q.FindDiscordBanTarget(ctx, subject)
+	var target *uuid.UUID
+	if err == nil {
+		if len(related) == 0 || current.AccountID != before.AccountID {
+			return principal.Principal{}, nil, fmt.Errorf("identity.Ban: Discord 身分已移至未鎖定的帳號")
+		}
+		target = &current.AccountID
+	} else if !db.IsNoRows(err) {
+		return principal.Principal{}, nil, fmt.Errorf("identity.Ban: 重讀綁定失敗: %w", err)
+	}
+	if err := canBan(actor, current.IsAdmin); err != nil {
+		return principal.Principal{}, nil, err
+	}
+	return actor, target, nil
+}
+
+// Unban 在呼叫端已鎖住並驗證管理員的交易內，只解除指定的那一輪封禁。
+func (m *Module) Unban(ctx context.Context, tx db.Tx, banID, adminID uuid.UUID) error {
+	q := sqlcgen.New(tx)
+	if _, err := q.LockBan(ctx, banID); db.IsNoRows(err) {
+		return ErrBanNotFound
+	} else if err != nil {
+		return fmt.Errorf("identity.Unban: 鎖定封禁失敗: %w", err)
+	}
+	if err := q.LiftBan(ctx, sqlcgen.LiftBanParams{ID: banID, LiftedBy: &adminID, Now: m.clock.Now().UTC()}); err != nil {
+		return fmt.Errorf("identity.Unban: 解除封禁失敗: %w", err)
+	}
+	return nil
+}

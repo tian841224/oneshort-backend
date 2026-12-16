@@ -1,0 +1,39 @@
+{
+  "Input": {
+    "Bosses": [],
+    "Characters": [
+      {
+        "CharacterID": "00000000-0000-0000-0000-000000000001",
+        "AccountID": "00000000-0000-0000-0000-000000001001",
+        "Level": 155,
+        "JobClassID": 112,
+        "BossIDs": ["00000000-0000-0000-0000-000000000102", "00000000-0000-0000-0000-000000000101"],
+        "TimeSlots": [0, 48],
+        "AutoSchedule": true
+      },
+      {
+        "CharacterID": "00000000-0000-0000-0000-000000000002",
+        "AccountID": "00000000-0000-0000-0000-000000001002",
+        "Level": 156,
+        "JobClassID": 112,
+        "BossIDs": ["00000000-0000-0000-0000-000000000101"],
+        "TimeSlots": [0],
+        "AutoSchedule": true
+      }
+    ]
+  },
+  "Want": {
+    "Parties": [],
+    "Skipped": [
+      {
+        "CharacterID": "00000000-0000-0000-0000-000000000001",
+        "Reason": "NO_ELIGIBLE_BOSS"
+      },
+      {
+        "CharacterID": "00000000-0000-0000-0000-000000000002",
+        "Reason": "NO_ELIGIBLE_BOSS"
+      }
+    ],
+    "Unmatched": []
+  }
+}

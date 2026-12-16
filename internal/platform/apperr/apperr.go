@@ -2,8 +2,8 @@
 //
 // 用途：本檔案定義 Error 型別與錯誤分類（Kind），Kind 決定回給前端的 HTTP 狀態碼。
 //
-// 規則（docs/framework/05 §5）：
-//   - 業務錯誤是 *Error，在各模組的 domain/errors.go 宣告一次後重複使用。
+// 規則：
+//   - 業務錯誤是 *Error，在各模組的 errors.go 宣告一次後重複使用。
 //   - 不是 *Error 的錯誤一律當成系統內部錯誤：前端只會看到 SYSTEM_INTERNAL_ERROR，
 //     真正原因只寫進 log。
 //   - 錯誤碼格式是「<範圍>_<原因>」（由 scripts/archcheck 檢查）。
@@ -12,6 +12,7 @@ package apperr
 import (
 	"errors"
 	"net/http"
+	"time"
 )
 
 // Kind 是錯誤的分類，決定 HTTP 狀態碼。
@@ -25,9 +26,11 @@ const (
 	KindUnauthenticated
 	KindForbidden
 	KindNotFound
+	KindConflict
 	KindMethodNotAllowed
 	KindTooLarge
 	KindRateLimited
+	KindUnavailable
 )
 
 // HTTPStatus 回傳 Kind 對應的 HTTP 狀態碼。
@@ -41,12 +44,16 @@ func (k Kind) HTTPStatus() int {
 		return http.StatusForbidden
 	case KindNotFound:
 		return http.StatusNotFound
+	case KindConflict:
+		return http.StatusConflict
 	case KindMethodNotAllowed:
 		return http.StatusMethodNotAllowed
 	case KindTooLarge:
 		return http.StatusRequestEntityTooLarge
 	case KindRateLimited:
 		return http.StatusTooManyRequests
+	case KindUnavailable:
+		return http.StatusServiceUnavailable
 	default:
 		return http.StatusInternalServerError
 	}
@@ -61,11 +68,12 @@ type FieldError struct {
 
 // Error 是應用程式錯誤。值建立後不要修改：With* 方法都會回傳新的副本。
 type Error struct {
-	Kind    Kind
-	Code    string
-	Message string // 給使用者看的訊息，台灣繁體中文；不能包含內部細節
-	Fields  []FieldError
-	Cause   error // 內部原因；只寫進 log，絕不回傳給前端
+	Kind       Kind
+	Code       string
+	Message    string // 給使用者看的訊息，台灣繁體中文；不能包含內部細節
+	Fields     []FieldError
+	RetryAfter time.Duration // 429 或 503 時寫進 Retry-After 標頭的等待時間
+	Cause      error         // 內部原因；只寫進 log，絕不回傳給前端
 }
 
 // Error 實作 error 介面，回傳「錯誤碼: 訊息[: 原因]」。
@@ -102,16 +110,26 @@ func (e *Error) WithFields(fields ...FieldError) *Error {
 	return &c
 }
 
+// WithRetryAfter 回傳帶有 Retry-After 等待時間的副本。
+func (e *Error) WithRetryAfter(d time.Duration) *Error {
+	c := *e
+	c.RetryAfter = d
+	return &c
+}
+
 // newErr 建立指定分類、錯誤碼與訊息的 *Error。
 func newErr(kind Kind, code, msg string) *Error { return &Error{Kind: kind, Code: code, Message: msg} }
 
-// 建構函式，依分類建立錯誤。只能在 domain/errors.go 與 platform 套件中使用。
+// 建構函式，依分類建立錯誤。只能在業務模組的 errors.go、domain/errors.go 與 platform 套件中使用。
 
 func Invalid(code, msg string) *Error         { return newErr(KindInvalid, code, msg) }
 func Unauthenticated(code, msg string) *Error { return newErr(KindUnauthenticated, code, msg) }
 func Forbidden(code, msg string) *Error       { return newErr(KindForbidden, code, msg) }
 func NotFound(code, msg string) *Error        { return newErr(KindNotFound, code, msg) }
+func Conflict(code, msg string) *Error        { return newErr(KindConflict, code, msg) }
 func TooLarge(code, msg string) *Error        { return newErr(KindTooLarge, code, msg) }
+func RateLimited(code, msg string) *Error     { return newErr(KindRateLimited, code, msg) }
+func Unavailable(code, msg string) *Error     { return newErr(KindUnavailable, code, msg) }
 
 // As 從錯誤鏈中取出 *Error。
 func As(err error) (*Error, bool) {

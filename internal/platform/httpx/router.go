@@ -1,14 +1,16 @@
 // 用途：定義 API 路由（Route）、權限等級（public／session／member／admin）與限流類別，
-// 把各模組的路由掛到 Gin 上，並在執行 handler 前依序檢查權限、套用限流。
+// 把各模組的路由掛到 Gin 上，並在執行 handler 前檢查權限、套用限流與處理冪等鍵。
 
 package httpx
 
 import (
 	"fmt"
+	"net/http"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
+	"github.com/tian841224/oneshort-backend/internal/platform/clock"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 	"github.com/tian841224/oneshort-backend/internal/platform/ratelimit"
 )
@@ -25,24 +27,35 @@ const (
 )
 
 // HandlerFunc 是回傳 error 而不自己寫錯誤回應的 Gin handler，
-// 這樣所有失敗都由 ErrorWriter 統一輸出成 problem+json（AGENTS.md 規則 12）。
+// 這樣所有失敗都由 ErrorWriter 統一輸出成 problem+json。
 type HandlerFunc func(c *gin.Context) error
 
 // Route 是一個 API。Path 用 Gin 的寫法、相對於 API 前綴，例如 "/parties/:partyId"。
-// RateLimit 是限流類別（docs/framework/07 §6）；不填時 GET、HEAD 用 query，其他用 write。
+// RateLimit 是限流類別；不填時 GET、HEAD 用 query，其他用 write。
 type Route struct {
 	Method    string
 	Path      string
 	Access    Access
 	RateLimit ratelimit.Class
 	Handler   HandlerFunc
+	// IdempotentWithSession 讓依 IP 限流的公開寫入路由在有 session 時處理冪等鍵。
+	// 設在其他路由時，Mount 會回傳錯誤。
+	IdempotentWithSession bool
+	// AuthorizeReplay 在重放已完成的相同請求前檢查當前權限。只回傳錯誤，不執行寫入或輸出回應。
+	AuthorizeReplay HandlerFunc
+	// VerifyWebhook 驗證伺服器送來的公開 POST，只回傳錯誤，不執行業務操作或寫入回應。
+	// 宣告後可省略 Origin，不解析 session 或冪等鍵。驗證通過後才依 IP 限流。
+	VerifyWebhook HandlerFunc
 }
 
-// MountOptions 是 Mount 需要的共用元件。
+// MountOptions 是 Mount 需要的共用元件。Resolver 與 Limiter 必填。
 type MountOptions struct {
 	Errors           ErrorWriter
+	Resolver         principal.Resolver // 把 session cookie 解析成登入者
 	Limiter          RateLimiter
-	TrustedProxyHops int // 用來取得來源 IP（環境設定 HTTP.TrustedProxyHops）
+	Idempotency      IdempotencyStore // 可選；未提供時忽略 Idempotency-Key
+	Clock            clock.Clock      // 可選；未提供時使用系統時鐘
+	TrustedProxyHops int              // 用來取得來源 IP（環境設定 HTTP.TrustedProxyHops）
 }
 
 // NewEngine 回傳設定好的 Gin engine：404／405 也回 problem+json，不輸出除錯訊息。
@@ -53,36 +66,91 @@ func NewEngine(ew ErrorWriter) *gin.Engine {
 	e.HandleMethodNotAllowed = true
 	e.RedirectTrailingSlash = false
 	e.RedirectFixedPath = false
-	// 使用者 IP 一律由 ClientIP 取得（docs/framework/07 §6），不用 Gin 內建的。
+	// 使用者 IP 一律由 ClientIP 取得，不用 Gin 內建的。
 	_ = e.SetTrustedProxies(nil)
 	e.NoRoute(func(c *gin.Context) { ew.Abort(c, apperr.ErrRouteNotFound) })
 	e.NoMethod(func(c *gin.Context) { ew.Abort(c, apperr.ErrMethodNotAllowed) })
 	return e
 }
 
-// Mount 把路由註冊到 group。每個路由依序檢查權限等級、套用限流，再執行 handler，
-// 並輸出 handler 回傳的錯誤。權限等級或限流類別不合法時回傳錯誤（啟動失敗）。
+type routeKey struct {
+	method string
+	path   string
+}
+
+// MountWithCORS 在掛載任何路由前設定全域 CORS。只允許已掛載且有驗證的 webhook 省略 Origin。
+func MountWithCORS(engine *gin.Engine, prefix string, opts MountOptions, routes []Route, allowed []string) error {
+	webhooks := make(map[routeKey]bool)
+	engine.Use(cors(allowed, opts.Errors, webhooks))
+	group := engine.Group(prefix)
+	if err := Mount(group, opts, routes); err != nil {
+		return err
+	}
+	for _, rt := range routes {
+		if rt.VerifyWebhook != nil {
+			// 由 Gin 套用註冊路由時的前綴與尾斜線規則，對應請求的 FullPath。
+			webhooks[routeKey{rt.Method, group.Group(rt.Path).BasePath()}] = true
+		}
+	}
+	return nil
+}
+
+// Mount 把路由註冊到 group。Webhook 使用自己的驗證，不採用 session。
+// 一般路由中，依 IP 限流的公開路由先限流再解析 session，
+// 其餘路由在解析 session 並檢查權限後才限流。重放與執行 handler 都須先通過限流與權限檢查。
+// 缺少解析器或限流器、路由設定不合法時回傳錯誤（啟動失敗）。
 func Mount(group gin.IRoutes, opts MountOptions, routes []Route) error {
+	if opts.Resolver == nil {
+		return fmt.Errorf("httpx: Mount 必須提供 session 解析器")
+	}
 	if opts.Limiter == nil {
-		return fmt.Errorf("httpx: Mount requires a rate limiter")
+		return fmt.Errorf("httpx: Mount 必須提供限流器")
 	}
 	ew := opts.Errors
+	clk := opts.Clock
+	if clk == nil {
+		clk = clock.System{}
+	}
+	parser := principal.NewSessionParser(opts.Resolver, clk)
 	for _, rt := range routes {
 		if err := validAccess(rt.Access); err != nil {
 			return fmt.Errorf("httpx: %s %s: %w", rt.Method, rt.Path, err)
 		}
 		if rt.Handler == nil {
-			return fmt.Errorf("httpx: %s %s: nil handler", rt.Method, rt.Path)
+			return fmt.Errorf("httpx: %s %s: handler 不能為 nil", rt.Method, rt.Path)
 		}
 		class := rateLimitClass(rt)
 		if !class.Valid() {
-			return fmt.Errorf("httpx: %s %s: unknown rate limit class %q", rt.Method, rt.Path, class)
+			return fmt.Errorf("httpx: %s %s: 未知的限流類別 %q", rt.Method, rt.Path, class)
 		}
-		group.Handle(rt.Method, rt.Path,
-			requireAccess(rt.Access, ew),
-			rateLimit(class, opts),
-			handle(rt.Handler, ew),
-		)
+		limitMW := rateLimit(class, opts)
+		if rt.VerifyWebhook != nil {
+			if rt.Method != http.MethodPost || rt.Access != AccessPublic || class != ratelimit.Write {
+				return fmt.Errorf("httpx: %s %s: webhook 只允許使用一般寫入限流的公開 POST", rt.Method, rt.Path)
+			}
+			if rt.IdempotentWithSession || rt.AuthorizeReplay != nil {
+				return fmt.Errorf("httpx: %s %s: webhook 不支援 session 冪等鍵或重放授權", rt.Method, rt.Path)
+			}
+			group.Handle(rt.Method, rt.Path, handle(rt.VerifyWebhook, ew), limitMW, handle(rt.Handler, ew))
+			continue
+		}
+		publicByIP := rt.Access == AccessPublic && class.ByIP()
+		write := isWriteMethod(rt.Method)
+		if rt.IdempotentWithSession && (!publicByIP || !write) {
+			return fmt.Errorf("httpx: %s %s: IdempotentWithSession 只能用於依 IP 限流的公開寫入路由", rt.Method, rt.Path)
+		}
+		sessMW := session(opts.Resolver, parser, ew, opts.TrustedProxyHops)
+		accessMW := requireAccess(rt.Access, ew)
+		var chain []gin.HandlerFunc
+		if publicByIP {
+			chain = []gin.HandlerFunc{limitMW, sessMW, accessMW}
+		} else {
+			chain = []gin.HandlerFunc{sessMW, accessMW, limitMW}
+		}
+		if opts.Idempotency != nil && write && (!publicByIP || rt.IdempotentWithSession) {
+			chain = append(chain, idempotent(opts.Idempotency, ew, rt.AuthorizeReplay))
+		}
+		group.Handle(rt.Method, rt.Path, append(chain, handle(rt.Handler, ew))...)
 	}
 	return nil
 }
@@ -93,7 +161,7 @@ func validAccess(a Access) error {
 	case AccessPublic, AccessSession, AccessMember, AccessAdmin:
 		return nil
 	default:
-		return fmt.Errorf("invalid access %q", a)
+		return fmt.Errorf("無效的存取等級 %q", a)
 	}
 }
 
@@ -118,7 +186,7 @@ func handle(h HandlerFunc, ew ErrorWriter) gin.HandlerFunc {
 }
 
 // CheckAccess 檢查粗略權限等級。「能不能操作某一筆資料」這種細部授權
-// 由各模組的 domain policy 判斷（docs/framework/07 §1）。
+// 由各模組的 domain policy 判斷。
 func CheckAccess(a Access, p principal.Principal) error {
 	switch a {
 	case AccessPublic:
@@ -142,7 +210,7 @@ func CheckAccess(a Access, p principal.Principal) error {
 			return apperr.ErrAdminRequired
 		}
 	default:
-		return apperr.ErrInternal.WithCause(fmt.Errorf("unknown access %q", a))
+		return apperr.ErrInternal.WithCause(fmt.Errorf("未知的存取等級 %q", a))
 	}
 	return nil
 }

@@ -23,13 +23,15 @@ description: 在 OneShort Server repo 開 PR、或推送新的變更到已開著
    - 誤判或不適用：寫下理由，不得直接略過。
    - 牽涉業務規則或安全取捨、無法自行判斷：**停下來問使用者**，不推送、不開 PR。
 4. 環境沒有 `/security-review`：不開 PR，回報原因，由使用者決定。不是 Claude Code 的 agent 依同一份清單做同等審查。
-5. PR 開著時再推送程式碼、契約、SQL、設定或 workflow 變更，推送前要重跑並更新 `## Security review` 區段；只改文件可以不重跑，但要在區段註明。
+5. 同一份內容（審查後程式、契約、SQL、設定、workflow 沒有再改過）已有 workflow 的 security review（`security-reviewer`）`pass` 紀錄，且該次審查已套用上述清單時，可引用該結果，不必再跑 `/security-review`；`## Security review` 區段寫明引用的審查與 commit。內容有變動、沒有 `pass` 紀錄或無法確認已套用清單時照常執行（`AGENTS.md` §10）。
+6. PR 開著時再推送程式碼、契約、SQL、設定或 workflow 變更，推送前要重跑並更新 `## Security review` 區段；只改文件可以不重跑，但要在區段註明。
 
 ## 3. 推送
 
+- **開 PR 前先同步 `develop`**：`git fetch origin refs/heads/develop`，再把 `FETCH_HEAD` 合併進目前分支（不 rebase、不強制推送），解決衝突並重跑受影響的檢查後才開 PR。分支與 `develop` 有衝突時，GitHub 不會執行 `pull_request` 工作流程（CI、CodeQL 與 Claude 審查），而且 `opened` 事件不會補跑，之後的推送才會開始執行。
 - 先照 skill `git-commit` 建立 commit（作者 Tian、英文 type/scope + 繁中描述、無 AI 署名）。
 - `git push -u origin <分支>`；被拒時不要強制推送，先 `git fetch` 了解差異再處理。
-- 代碼變更推送前先跑 `make check`（Phase 0 項目 0.1 建立 Makefile 前，只改文件的 PR 免跑）。
+- 推送前依 [framework/08 §1.1](../../../docs/framework/08-testing-and-quality.md#11-本機驗證範圍) 驗證。只改測試或同時改測試與文件時，只跑新增或修改的案例。純文件免跑測試。其他變更須通過 `make check`。
 
 ## 4. PR 標題與內文
 

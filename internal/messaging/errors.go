@@ -1,0 +1,14 @@
+// 用途：宣告 messaging 模組全部業務錯誤碼與 *apperr.Error 實例。
+
+package messaging
+
+import "github.com/tian841224/oneshort-backend/internal/platform/apperr"
+
+var (
+	ErrChatMessageTooLong   = apperr.Invalid("MESSAGING_CHAT_MESSAGE_TOO_LONG", "訊息過長")
+	ErrChatClientIDConflict = apperr.Conflict("MESSAGING_CHAT_CLIENT_ID_CONFLICT", "訊息識別碼已被使用，無法作為這則訊息重送")
+	// ErrNotificationNotFound 表示找不到指定的通知，或該通知不屬於目前呼叫者。
+	ErrNotificationNotFound = apperr.NotFound("MESSAGING_NOTIFICATION_NOT_FOUND", "找不到這則通知")
+	// ErrNotificationStatusInvalid 表示通知狀態篩選參數不合法。
+	ErrNotificationStatusInvalid = apperr.Invalid("MESSAGING_NOTIFICATION_STATUS_INVALID", "不支援的通知狀態篩選條件")
+)

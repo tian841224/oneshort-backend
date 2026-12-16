@@ -1,0 +1,50 @@
+// 用途：合併席位修改並檢查完整條件，沿用建立隊伍時的席位規則。
+package domain
+
+import (
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+
+	"github.com/tian841224/oneshort-backend/internal/kernel/opt"
+)
+
+// SlotEdit 的零值可用來新增無條件空位，修改時未指定的欄位維持原值。
+type SlotEdit struct {
+	JobClassIDs      opt.Optional[[]int16]
+	MinLevel         opt.Optional[int16]
+	MaxLevel         opt.Optional[int16]
+	IsRequired       opt.Optional[bool]
+	Note             opt.Optional[string]
+	PlaceholderLabel opt.Optional[string]
+	CharacterID      opt.Optional[uuid.UUID]
+}
+
+// Apply 只修改席位條件；既有角色仍留在原位，不需要重新符合新條件。
+func (e SlotEdit) Apply(current SlotSnapshot, policy Policy) (SlotSnapshot, error) {
+	var v validator
+	if e.CharacterID.IsNull() {
+		v.add("character_id", "請使用離隊或踢人移除角色")
+	}
+	if id, ok := e.CharacterID.Value(); ok && (id == uuid.Nil || e.PlaceholderLabel.IsSet()) {
+		v.add("character_id", "請提供有效的角色，且不能同時設定手動佔位")
+	}
+	if label, ok := e.PlaceholderLabel.Value(); ok && (label == "" || utf8.RuneCountInString(label) > 20) {
+		v.add("placeholder_label", "手動佔位名稱必須為 1–20 字")
+	}
+	sl := SlotInput{JobClassIDs: current.JobClassIDs, MinLevel: e.MinLevel.Apply(current.MinLevel), MaxLevel: e.MaxLevel.Apply(current.MaxLevel), IsRequired: current.IsRequired, Note: current.Note}
+	if e.JobClassIDs.IsSet() {
+		sl.JobClassIDs, _ = e.JobClassIDs.Value()
+	}
+	if e.IsRequired.IsSet() {
+		sl.IsRequired, _ = e.IsRequired.Value()
+	}
+	if e.Note.IsSet() {
+		sl.Note, _ = e.Note.Value()
+	}
+	out := v.slot(current.ID, current.SlotOrder, sl, policy, "")
+	if err := v.err(); err != nil {
+		return SlotSnapshot{}, err
+	}
+	return out, nil
+}

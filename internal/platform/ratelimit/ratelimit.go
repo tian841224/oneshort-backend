@@ -1,8 +1,8 @@
-// Package ratelimit 是請求限流（docs/framework/07 §6）：GCRA 演算法，平常在 Redis 上計算
+// Package ratelimit 是請求限流：GCRA 演算法，平常在 Redis 上計算
 // 讓所有實例共用額度；Redis 出錯時退回單機記憶體計算並記指標，服務不會因為 Redis 掛掉而停擺。
 //
 // 用途：本檔案提供 Limiter.Allow，給 HTTP 中介層判斷要不要放行。
-// 限流只是保護系統的機制，不保護業務不變量；需要耐 Redis 清空的節流（PIN）存在 PostgreSQL。
+// 限流只是保護系統的機制，不保護業務不變量；快速登入 PIN 的三層錯誤節流另由 identity 實作。
 package ratelimit
 
 import (
@@ -37,6 +37,15 @@ type Decision struct {
 	RetryAfter time.Duration // 被擋時要等多久才會有額度
 }
 
+// Reservation 記錄限流結果與預留額度的位置，供同一請求結束時退還額度。
+type Reservation struct {
+	Decision
+	limiter *Limiter
+	keys    []string
+	rules   []Rule
+	inRedis bool
+}
+
 // Limiter 判斷請求是否超過限流。可以被多個 goroutine 同時使用。
 type Limiter struct {
 	redis  redis.Scripter // nil 時只用記憶體（測試用）
@@ -58,28 +67,76 @@ func New(client redis.Scripter, clk clock.Clock, logger *slog.Logger, hooks Hook
 // Allow 對 subject（帳號 ID 或來源 IP 的 key）在 class 消耗一次額度。
 // 只有 class 不在類別表時回傳錯誤；Redis 的錯誤會改用記憶體計算，不會回傳。
 func (l *Limiter) Allow(ctx context.Context, class Class, subject string) (Decision, error) {
+	r, err := l.Reserve(ctx, class, subject)
+	return r.Decision, err
+}
+
+// Reserve 與 Allow 使用相同額度。只計失敗的操作可在其他結果時呼叫一次 Reservation.Refund。
+func (l *Limiter) Reserve(ctx context.Context, class Class, subject string) (Reservation, error) {
 	sp, ok := classes[class]
 	if !ok {
-		return Decision{}, fmt.Errorf("ratelimit: unknown class %q", class)
+		return Reservation{}, fmt.Errorf("ratelimit: 未知的限流類別 %q", class)
 	}
-	keys := make([]string, len(sp.rules))
-	for i := range sp.rules {
-		// 大括號是 Redis Cluster 的 hash tag，讓同一個類別與對象的 key 落在同一個 slot。
-		keys[i] = "rl:{" + string(class) + ":" + subject + "}:" + strconv.Itoa(i)
-	}
-	now := l.clock.Now()
-	wait := l.decide(ctx, now, keys, sp.rules)
+	keys := limitKeys(class, subject, len(sp.rules))
+	wait, inRedis := l.decide(ctx, l.clock.Now(), keys, sp.rules)
 	if wait > 0 {
 		if l.hooks.OnReject != nil {
 			l.hooks.OnReject(class)
 		}
-		return Decision{Allowed: false, RetryAfter: wait}, nil
+		return Reservation{Decision: Decision{RetryAfter: wait}}, nil
 	}
-	return Decision{Allowed: true}, nil
+	return Reservation{Decision: Decision{Allowed: true}, limiter: l, keys: keys, rules: sp.rules, inRedis: inRedis}, nil
 }
 
-// decide 優先用 Redis 判斷，失敗或還在冷卻時間內就用記憶體判斷。
-func (l *Limiter) decide(ctx context.Context, now time.Time, keys []string, rules []Rule) time.Duration {
+// Refund 只退回預留時的計數。Redis 無法寫入時回傳錯誤，避免誤退單機額度。
+func (r Reservation) Refund(ctx context.Context) error {
+	if r.limiter == nil {
+		return nil
+	}
+	now := r.limiter.clock.Now().UnixMilli()
+	if r.inRedis {
+		return redisRefund(ctx, r.limiter.redis, now, r.keys, r.rules)
+	}
+	r.limiter.mem.refund(now, r.keys, r.rules)
+	return nil
+}
+
+// Refund 把 Allow 先前對 subject 扣掉的一次額度退回（用於「先扣、成功才退」的失敗計數）。
+// 沒有紀錄時什麼都不做，退還不會讓額度超過類別上限。只有 class 不在類別表時回傳錯誤；
+// Redis 出錯時退回記憶體處理，不會回傳。
+func (l *Limiter) Refund(ctx context.Context, class Class, subject string) error {
+	sp, ok := classes[class]
+	if !ok {
+		return fmt.Errorf("ratelimit: 未知的限流類別 %q", class)
+	}
+	keys := limitKeys(class, subject, len(sp.rules))
+	now := l.clock.Now()
+	if l.redis != nil && l.shouldTryRedis(now) {
+		err := redisRefund(ctx, l.redis, now.UnixMilli(), keys, sp.rules)
+		if err == nil {
+			l.recovered(ctx)
+			return nil
+		}
+		if ctx.Err() == nil {
+			l.degrade(ctx, now, err)
+		}
+	}
+	l.mem.refund(now.UnixMilli(), keys, sp.rules)
+	return nil
+}
+
+// limitKeys 組出一個類別與對象每條規則各自的 key。
+func limitKeys(class Class, subject string, rules int) []string {
+	keys := make([]string, rules)
+	for i := range keys {
+		// 大括號是 Redis Cluster 的 hash tag，讓同一個類別與對象的 key 落在同一個 slot。
+		keys[i] = "rl:{" + string(class) + ":" + subject + "}:" + strconv.Itoa(i)
+	}
+	return keys
+}
+
+// decide 回傳等待時間及是否由 Redis 計算。失敗或還在冷卻時間內就用記憶體判斷。
+func (l *Limiter) decide(ctx context.Context, now time.Time, keys []string, rules []Rule) (time.Duration, bool) {
 	ms := now.UnixMilli()
 	if l.redis != nil && l.shouldTryRedis(now) {
 		rctx, cancel := context.WithTimeout(ctx, redisCallTimeout)
@@ -87,15 +144,15 @@ func (l *Limiter) decide(ctx context.Context, now time.Time, keys []string, rule
 		cancel()
 		if err == nil {
 			l.recovered(ctx)
-			return wait
+			return wait, true
 		}
 		if ctx.Err() != nil {
 			// 請求本身已取消，不是 Redis 的問題；照樣用記憶體判斷，但不進入退化狀態。
-			return l.memAllow(ms, keys, rules)
+			return l.memAllow(ms, keys, rules), false
 		}
 		l.degrade(ctx, now, err)
 	}
-	return l.memAllow(ms, keys, rules)
+	return l.memAllow(ms, keys, rules), false
 }
 
 // memAllow 用記憶體判斷；有設定 Redis 時記一次退回指標。
