@@ -22,5 +22,11 @@ func (m *Module) OnGuestPurging(ctx context.Context, tx db.Tx, accountID uuid.UU
 	if err != nil {
 		return false, fmt.Errorf("messaging: 確認訪客訊息保留期限失敗: %w", err)
 	}
-	return !recent, nil
+	if recent {
+		return false, nil
+	}
+	direct, err := sqlcgen.New(tx).HasRecentDirectMessages(ctx, sqlcgen.HasRecentDirectMessagesParams{
+		AccountID: accountID, Cutoff: m.clock.Now().UTC().Add(-directRetention),
+	})
+	return !direct, err
 }

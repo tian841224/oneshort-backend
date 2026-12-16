@@ -14,6 +14,7 @@ import (
 const (
 	TypeSystemOnlineCount             = "system.online_count"
 	TypeSystemOnlineCharactersChanged = "system.online_characters_changed"
+	TypeDirectRoomChanged             = "direct.room_changed"
 	TypeSystemAnnouncementsChanged    = "system.announcements.changed"
 	TypeSystemNoticeUpdated           = "system.notice.updated"
 	TypeCharacterUpdated              = "character.updated"
@@ -56,6 +57,11 @@ type SystemOnlineCount struct {
 
 // SystemOnlineCharactersChanged 通知大廳重新讀取線上名單，不揭露連線識別。
 type SystemOnlineCharactersChanged struct{}
+
+// DirectRoomChanged 提醒個人房間重讀私訊清單，不在清單通知傳遞原文。
+type DirectRoomChanged struct {
+	RoomID uuid.UUID `json:"room_id"`
+}
 
 // CharacterUpdated 是 character.updated 的 payload，角色更新或停用時推送至對應帳號的個人房間。
 type CharacterUpdated struct {
@@ -229,6 +235,7 @@ type GuildMatchAssigned struct {
 var All = map[string]any{
 	TypeSystemOnlineCount:             SystemOnlineCount{},
 	TypeSystemOnlineCharactersChanged: SystemOnlineCharactersChanged{},
+	TypeDirectRoomChanged:             DirectRoomChanged{},
 	TypeSystemAnnouncementsChanged:    SystemAnnouncementsChanged{},
 	TypeSystemNoticeUpdated:           SystemNoticeUpdated{},
 	TypeCharacterUpdated:              CharacterUpdated{},

@@ -71,8 +71,11 @@ func wrapPartialCleanupErr(total int64, err error) error {
 func (m *Module) purgeExpiredMessages(ctx context.Context) error {
 	now := m.clock.Now().UTC()
 	var total int64
-	for _, channel := range []string{channelLobby, channelParty, channelGuild} {
+	for _, channel := range []string{channelLobby, channelParty, channelGuild, channelDirect} {
 		cutoff := now.Add(-textRetention)
+		if channel == channelDirect {
+			cutoff = now.Add(-directRetention)
+		}
 		if channel == channelGuild {
 			cutoff = now.Add(-guildChatRetention)
 		}

@@ -130,7 +130,7 @@ func (m *Module) UpdateCharacter(ctx context.Context, p principal.Principal, in 
 		invalidateSessions = false
 
 		q := sqlcgen.New(tx)
-		acc, _, stale, err := m.lockAccountAndVerifySession(ctx, q, p)
+		acc, _, stale, err := m.lockCharacterEditor(ctx, q, p)
 		if err != nil {
 			staleSession = stale
 			return err
@@ -171,9 +171,11 @@ func (m *Module) UpdateCharacter(ctx context.Context, p principal.Principal, in 
 		newIsPrimary := target.IsPrimary
 		newDeletedAt := target.DeletedAt
 		deactivated := false
+		var otherActive int
 		if active, ok := patch.isActive.Value(); ok {
 			if !active && target.DeletedAt == nil {
-				if err := canDeactivateCharacter(target.IsPrimary, countOtherActiveCharacters(chars, target.ID)); err != nil {
+				otherActive = countOtherActiveCharacters(chars, target.ID)
+				if err := canDeactivateCharacter(target.IsPrimary, otherActive); err != nil {
 					return err
 				}
 				newDeletedAt = &now
@@ -208,14 +210,10 @@ func (m *Module) UpdateCharacter(ctx context.Context, p principal.Principal, in 
 			return fmt.Errorf("identity.UpdateCharacter: 更新角色失敗: %w", err)
 		}
 		if deactivated {
-			cleared, err := q.ClearSessionsCurrentCharacter(ctx, sqlcgen.ClearSessionsCurrentCharacterParams{
-				AccountID:   p.AccountID,
-				CharacterID: &target.ID,
-			})
+			invalidateSessions, err = m.finishCharacterDeactivation(ctx, tx, target, otherActive)
 			if err != nil {
-				return fmt.Errorf("identity.UpdateCharacter: 清除 session 目前角色失敗: %w", err)
+				return err
 			}
-			invalidateSessions = cleared > 0
 		}
 		out = characterFromRow(updated)
 		return m.enqueueCharacterUpdated(ctx, tx, out)
@@ -247,7 +245,7 @@ func (m *Module) DeleteCharacter(ctx context.Context, p principal.Principal, cha
 		invalidateSessions = false
 
 		q := sqlcgen.New(tx)
-		acc, _, stale, err := m.lockAccountAndVerifySession(ctx, q, p)
+		acc, _, stale, err := m.lockCharacterEditor(ctx, q, p)
 		if err != nil {
 			staleSession = stale
 			return err
@@ -266,7 +264,8 @@ func (m *Module) DeleteCharacter(ctx context.Context, p principal.Principal, cha
 		if target.DeletedAt != nil {
 			return nil
 		}
-		if err := canDeactivateCharacter(target.IsPrimary, countOtherActiveCharacters(chars, target.ID)); err != nil {
+		otherActive := countOtherActiveCharacters(chars, target.ID)
+		if err := canDeactivateCharacter(target.IsPrimary, otherActive); err != nil {
 			return err
 		}
 		now := m.clock.Now()
@@ -281,14 +280,10 @@ func (m *Module) DeleteCharacter(ctx context.Context, p principal.Principal, cha
 		if n != 1 {
 			return fmt.Errorf("identity.DeleteCharacter: 停用角色預期影響 1 筆，實際為 %d 筆", n)
 		}
-		cleared, err := q.ClearSessionsCurrentCharacter(ctx, sqlcgen.ClearSessionsCurrentCharacterParams{
-			AccountID:   p.AccountID,
-			CharacterID: &target.ID,
-		})
+		invalidateSessions, err = m.finishCharacterDeactivation(ctx, tx, target, otherActive)
 		if err != nil {
-			return fmt.Errorf("identity.DeleteCharacter: 清除 session 目前角色失敗: %w", err)
+			return err
 		}
-		invalidateSessions = cleared > 0
 		deleted := characterFromRow(target)
 		deleted.IsPrimary = false
 		deleted.IsActive = false
@@ -305,6 +300,23 @@ func (m *Module) DeleteCharacter(ctx context.Context, p principal.Principal, cha
 		m.forgetAndBroadcastAccountInvalidated(ctx, p.AccountID)
 	}
 	return nil
+}
+
+// 私訊依帳號共用，停用最後一個角色才一起離開，即使沒有 session 選著該角色。
+func (m *Module) finishCharacterDeactivation(ctx context.Context, tx db.Tx, target sqlcgen.IdentityCharacter, otherActive int) (bool, error) {
+	cleared, err := sqlcgen.New(tx).ClearSessionsCurrentCharacter(ctx, sqlcgen.ClearSessionsCurrentCharacterParams{
+		AccountID:   target.AccountID,
+		CharacterID: &target.ID,
+	})
+	if err != nil {
+		return false, fmt.Errorf("identity: 清除 session 目前角色失敗: %w", err)
+	}
+	if otherActive == 0 && m.messaging != nil {
+		if err := m.messaging.LeaveDirectRooms(ctx, tx, target.AccountID); err != nil {
+			return false, fmt.Errorf("identity: 停用最後一個角色時離開私訊失敗: %w", err)
+		}
+	}
+	return cleared > 0, nil
 }
 
 // SwitchSessionCharacter 切換目前 session 使用的角色，並同步設為帳號的主要角色。
@@ -430,6 +442,15 @@ func (m *Module) UpdatePIN(ctx context.Context, p principal.Principal, rawPIN st
 		return err
 	}
 	return nil
+}
+
+// 角色異動不改帳號主鍵。等候私訊房間鎖時，允許會員合併檢查帳號外鍵。
+func (m *Module) lockCharacterEditor(ctx context.Context, q *sqlcgen.Queries, p principal.Principal) (sqlcgen.LockAccountsForUpdateRow, *uuid.UUID, uuid.UUID, error) {
+	accounts, err := lockAccountsNoKeyUpdate(ctx, q, []uuid.UUID{p.AccountID})
+	if err != nil {
+		return sqlcgen.LockAccountsForUpdateRow{}, nil, uuid.Nil, err
+	}
+	return m.verifyLockedCaller(ctx, q, p, accounts)
 }
 
 // lockAccountAndVerifySession 鎖定呼叫者的帳號，以取得鎖後的時間重驗 session。

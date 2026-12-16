@@ -72,6 +72,14 @@ func TestSystemContentEvents_RequestRefetchOnly(t *testing.T) {
 	}
 }
 
+func TestDirectRoomChangedHasNoChatContent(t *testing.T) {
+	payload, ok := All["direct.room_changed"]
+	require.True(t, ok)
+	b, err := json.Marshal(payload)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"room_id":"00000000-0000-0000-0000-000000000000"}`, string(b))
+}
+
 func TestGuildEvents_AnnouncementAndChatPayloads(t *testing.T) {
 	for _, name := range []string{"guild.announcement.created", "guild.announcement.updated", "guild.announcement.deleted"} {
 		t.Run(name, func(t *testing.T) {

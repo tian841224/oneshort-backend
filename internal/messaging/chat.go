@@ -1,4 +1,4 @@
-// 用途：處理大廳、隊伍和公會的聊天發言、訊息重送和歷史查詢。
+// 用途：處理大廳、隊伍、公會和私訊的發言、訊息重送和歷史查詢。
 
 package messaging
 
@@ -27,6 +27,7 @@ const (
 	channelLobby          = "LOBBY"
 	channelParty          = "PARTY"
 	channelGuild          = "GUILD"
+	channelDirect         = "DIRECT"
 	textRetention         = 24 * time.Hour
 	guildChatRetention    = 30 * 24 * time.Hour
 	maxTextMessageLength  = 2000
@@ -117,7 +118,13 @@ func (m *Module) sendMessage(ctx context.Context, p principal.Principal, channel
 	var ack messageAck
 	var event *events.ChatMessageCreated
 	err = m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
-		senderID, err := m.lockChatSender(ctx, tx, p, channel)
+		var senderID, peerID uuid.UUID
+		var err error
+		if channel.kind == channelDirect {
+			senderID, peerID, err = m.lockDirectSender(ctx, tx, p, *channel.id)
+		} else {
+			senderID, err = m.lockChatSender(ctx, tx, p, channel)
+		}
 		if err != nil {
 			return err
 		}
@@ -150,6 +157,14 @@ func (m *Module) sendMessage(ctx context.Context, p principal.Principal, channel
 			return fmt.Errorf("儲存聊天訊息: %w", err)
 		}
 
+		if channel.kind == channelDirect {
+			if err := q.TouchDirectRoom(ctx, sqlcgen.TouchDirectRoomParams{ID: *channel.id, UpdatedAt: inserted.CreatedAt}); err != nil {
+				return err
+			}
+			if err := m.outbox.Enqueue(ctx, tx, roomChanged(p.AccountID, *channel.id), roomChanged(peerID, *channel.id)); err != nil {
+				return err
+			}
+		}
 		senders, err := q.FindActorProfilesByIDs(ctx, []uuid.UUID{senderID})
 		if err != nil {
 			return fmt.Errorf("查詢聊天發送角色: %w", err)

@@ -3,9 +3,42 @@
 package messaging
 
 import (
+	"github.com/google/uuid"
+
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
+
+func canOpenDirect(p principal.Principal, peer uuid.UUID) error {
+	if !p.HasSession() {
+		return apperr.ErrSessionRequired
+	}
+	if p.CharacterID == uuid.Nil || p.AccountID == peer || peer == uuid.Nil {
+		return apperr.ErrValidation
+	}
+	return nil
+}
+
+func canUseDirect(side directSide, participating, writing bool) error {
+	if !participating {
+		return ErrDirectNotFound
+	}
+	if writing && (side.left || side.peerLeft) {
+		return ErrDirectClosed
+	}
+	if side.left {
+		return ErrDirectNotFound
+	}
+	return nil
+}
+
+// canLeaveDirect 回傳是否要更新狀態。另一方已離開仍可退出，本人重複退出不再發布事件。
+func canLeaveDirect(side directSide, participating bool) (bool, error) {
+	if !participating {
+		return false, ErrDirectNotFound
+	}
+	return !side.left, nil
+}
 
 // canSendGuildChat 只允許鎖定後仍有職務的現任成員發言。
 func canSendGuildChat(role string) error {
