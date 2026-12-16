@@ -300,7 +300,7 @@ VALUES ($1, $2, $3, $4, 'MEMBER',
             JOIN identity.character_profiles_v c ON c.id = m.character_id
             JOIN identity.character_profiles_v joining ON joining.account_id = c.account_id
             WHERE m.party_id = $2 AND m.left_at IS NULL AND joining.id = $4
-        ), (
+        ), $8::bigint, (
             SELECT a.message_id FROM messaging.party_chat_activity_v a
             WHERE a.party_id = $2 ORDER BY a.message_id DESC LIMIT 1
         ), 0))
@@ -314,9 +314,10 @@ type InsertMemberParams struct {
 	Exclusive             bool
 	QuickPasswordVerified bool
 	JoinedAt              time.Time
+	VisitChatAfterID      *int64
 }
 
-// 仍有同帳號的角色在隊時延續起點，否則排除本次入隊前已送出的所有訊息。
+// 仍有同帳號的角色在隊時延續起點，其次沿用看房時的起點，否則排除本次入隊前已送出的所有訊息。
 func (q *Queries) InsertMember(ctx context.Context, arg InsertMemberParams) error {
 	_, err := q.db.Exec(ctx, insertMember,
 		arg.ID,
@@ -326,6 +327,7 @@ func (q *Queries) InsertMember(ctx context.Context, arg InsertMemberParams) erro
 		arg.Exclusive,
 		arg.QuickPasswordVerified,
 		arg.JoinedAt,
+		arg.VisitChatAfterID,
 	)
 	return err
 }

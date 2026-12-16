@@ -60,7 +60,8 @@
 | DELETE | `/parties/{partyId}` | session | 隊長或該公會會長、幹部可關團，回 204。關團後一律唯讀，詳情限關團時在隊者於 72 小時內查看，公會隊伍需保有會員資格 |
 | POST | `/parties/{partyId}/liveness` | session | 一般隊伍成員或快速隊伍房主確認仍在，回 204。過期提醒回 404 `PARTY_IDLE_ACTION_EXPIRED`，快速隊伍的一般成員回 403 |
 | POST | `/parties/{partyId}/password-checks` | session | 驗證密碼，`password` 必填，限 1～20 字，格式錯誤回 400 `REQUEST_VALIDATION_FAILED`。成功回 204，並授予 24 小時的詳情檢視權（不是成員資格，見 design/03 §9）；限流 `party_password`（只計錯誤） |
-| PUT | `/parties/{partyId}/visitors/me` | session | 進入快速隊伍房間 `{character_id, password?}`，回 204。同帳號在本房已完成進房驗證時，進房與直接加入可省略密碼 |
+| PUT | `/parties/{partyId}/visitors/me` | session | 進入公開隊伍房間 `{character_id, password?}`，回 204。開放房與已通過密碼的房間同時取得隊聊起點（design/03 §14.3）。同帳號在本房已完成進房驗證時，進房與直接加入可省略密碼 |
+| DELETE | `/parties/{partyId}/visitors/me` | session | 離房，回 204。移除本帳號的看房紀錄並撤銷狀態與隊聊訂閱，沒有看房紀錄也回 204 |
 | POST | `/parties/{partyId}/members` | session | 直接加入 `{character_id, password?}`，只限免審核快速隊伍，回 204 |
 | DELETE | `/parties/{partyId}/members/me` | session | `?character_id=角色ID` 或 `?all=true`，保留隊長，回 204 |
 | DELETE | `/parties/{partyId}/members/{memberId}` | session | 踢出成員或移除手動佔位 |

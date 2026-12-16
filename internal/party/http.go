@@ -25,6 +25,7 @@ func (m *Module) Routes() []httpx.Route {
 	return []httpx.Route{
 		{Method: http.MethodGet, Path: "/me/party-history", Access: httpx.AccessSession, Handler: m.handlePartyHistory},
 		{Method: http.MethodPut, Path: "/parties/:partyId/visitors/me", Access: httpx.AccessSession, Handler: m.handleAdmission(m.EnterQuickParty)},
+		{Method: http.MethodDelete, Path: "/parties/:partyId/visitors/me", Access: httpx.AccessSession, Handler: m.handleLeaveVisit},
 		{Method: http.MethodPost, Path: "/parties/:partyId/members", Access: httpx.AccessSession, Handler: m.handleAdmission(m.JoinParty)},
 		{Method: http.MethodDelete, Path: "/parties/:partyId/members/me", Access: httpx.AccessSession, Handler: m.handleLeaveParty},
 		{Method: http.MethodDelete, Path: "/parties/:partyId/members/:memberId", Access: httpx.AccessSession, Handler: m.handleKickMember},
@@ -283,6 +284,20 @@ func (m *Module) handleVerifyPassword(c *gin.Context) error {
 type joinRequest struct {
 	CharacterID string `json:"character_id" binding:"required,uuid"`
 	Password    string `json:"password" binding:"max=20"`
+}
+
+// handleLeaveVisit 處理 DELETE /parties/:partyId/visitors/me。
+func (m *Module) handleLeaveVisit(c *gin.Context) error {
+	var uri partyURI
+	if err := httpx.BindURI(c, &uri); err != nil {
+		return err
+	}
+	ctx := c.Request.Context()
+	if err := m.LeaveVisit(ctx, principal.From(ctx), uuid.MustParse(uri.PartyID)); err != nil {
+		return err
+	}
+	c.Status(http.StatusNoContent)
+	return nil
 }
 
 func (m *Module) handleAdmission(action func(context.Context, principal.Principal, JoinInput) error) httpx.HandlerFunc {

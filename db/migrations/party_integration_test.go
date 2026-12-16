@@ -607,6 +607,16 @@ func TestPartySchema_VisitorsAndPasswordGrants(t *testing.T) {
 		require.True(t, db.IsUniqueViolation(err, "party_visitors_pk"), "實際錯誤: %v", err)
 	})
 
+	t.Run("看房者的聊天起點可以為空或非負，負數被約束擋下", func(t *testing.T) {
+		err := inTx(t, pool, func(tx pgx.Tx, f fixture) error {
+			p := mustParty(t, tx, map[string]any{"kind": "QUICK"})
+			mustExec(t, tx, `INSERT INTO party.party_visitors (party_id, character_id, password_verified, entered_at, chat_after_id) VALUES ($1, $2, false, $3, NULL)`, p, f.memberChar, now)
+			mustExec(t, tx, `INSERT INTO party.party_visitors (party_id, character_id, password_verified, entered_at, chat_after_id) VALUES ($1, $2, false, $3, 0)`, p, f.guestChar, now)
+			return exec(tx, `UPDATE party.party_visitors SET chat_after_id = -1 WHERE party_id = $1 AND character_id = $2`, p, f.memberChar)
+		})
+		require.True(t, db.IsCheckViolation(err, "party_visitors_chat_after_id_ck"), "實際錯誤: %v", err)
+	})
+
 	t.Run("密碼檢視授權的到期時間必須晚於授權時間", func(t *testing.T) {
 		err := inTx(t, pool, func(tx pgx.Tx, f fixture) error {
 			p := mustParty(t, tx, nil)

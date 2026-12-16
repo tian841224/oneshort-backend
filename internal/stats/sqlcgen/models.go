@@ -441,6 +441,7 @@ type PartyPartyVisitor struct {
 	CharacterID      uuid.UUID
 	PasswordVerified bool
 	EnteredAt        time.Time
+	ChatAfterID      *int64
 }
 
 type PlatformIdempotencyKey struct {

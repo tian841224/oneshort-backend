@@ -72,7 +72,7 @@ func TestPartyVisitor_Entry(t *testing.T) {
 	party, _ := s.createParty(t, leader, createBody(leader.characterID, raid, `"kind":"QUICK"`, `"channel":"125"`, `"slots":[{}]`), 201)
 	require.Equal(t, "ACTIVE", party.Status)
 	other, _ := s.createParty(t, player, createBody(player.characterID, raid), 201)
-	require.Equal(t, "PARTY_JOIN_METHOD_INVALID", problem(t, s.enterQuick(t, player, other.ID, "", 409)).Code)
+	s.enterQuick(t, player, other.ID, "", 204)
 	require.Equal(t, "125", *s.partyDetail(t, partyActor{}, party.ID).Channel)
 	path := "/parties/" + party.ID.String() + "/visitors/me"
 	r, _ := s.send(t, http.MethodPut, path, randomIP(), "", `{}`)

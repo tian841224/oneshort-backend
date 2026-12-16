@@ -41,9 +41,9 @@ WITH removed AS (
     USING identity.character_profiles_v AS c
     WHERE v.party_id = ANY(sqlc.arg(party_ids)::uuid[])
       AND c.id = v.character_id AND c.account_id = sqlc.arg(account_id) AND c.account_kind = sqlc.arg(account_kind)
-    RETURNING v.party_id
+    RETURNING v.party_id, v.chat_after_id IS NOT NULL AS had_chat
 )
-SELECT DISTINCT party_id FROM removed ORDER BY party_id;
+SELECT party_id, bool_or(had_chat)::boolean AS had_chat FROM removed GROUP BY party_id ORDER BY party_id;
 
 -- name: DeleteGuestPasswordGrants :exec
 DELETE FROM party.party_password_grants AS g

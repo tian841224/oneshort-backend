@@ -1,4 +1,4 @@
-// 用途：快速隊伍進房、恢復看房資格與撤銷隊伍狀態訂閱。
+// 用途：看房者進房、離房、恢復看房資格，以及撤銷隊伍狀態與隊聊訂閱。
 
 package party
 
@@ -16,7 +16,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
 )
 
-// EnterQuickParty 記錄看房身分，不占用席位，也不延長隊伍的活動時間。
+// EnterQuickParty 記錄看房身分，不占用席位，也不延長隊伍的活動時間。開放房與已通過密碼的房間同時取得隊聊起點。
 func (m *Module) EnterQuickParty(ctx context.Context, p principal.Principal, in JoinInput) error {
 	if !p.HasSession() {
 		return apperr.ErrSessionRequired
@@ -74,7 +74,13 @@ func (m *Module) EnterQuickParty(ctx context.Context, p principal.Principal, in 
 		if err != nil {
 			return err
 		}
-		return m.recordVisits(ctx, q, party.ID, []uuid.UUID{in.CharacterID}, verified)
+		chat := party.Policy.VisitorChatAllowed(party.RequiresApproval) && (!party.RequiresPassword || verified || access.QuickVerified)
+		if chat {
+			if err := lockChatSenders(ctx, q, party.ID); err != nil {
+				return err
+			}
+		}
+		return m.recordVisits(ctx, q, party.ID, []uuid.UUID{in.CharacterID}, verified, chat)
 	})
 	if charged && !errors.Is(err, ErrPasswordIncorrect) {
 		m.refundPasswordAttempt(ctx, spent)
@@ -82,9 +88,20 @@ func (m *Module) EnterQuickParty(ctx context.Context, p principal.Principal, in 
 	return err
 }
 
-func (m *Module) recordVisits(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, characters []uuid.UUID, verified bool) error {
+// lockChatSenders 先等已取得成員或看房者共享鎖的發言提交，之後讀到的最新訊息編號才不會漏掉尚未提交的訊息。
+func lockChatSenders(ctx context.Context, q *sqlcgen.Queries, partyID uuid.UUID) error {
+	if err := q.LockPartyChatMembers(ctx, partyID); err != nil {
+		return fmt.Errorf("party: 鎖定聊天成員失敗: %w", err)
+	}
+	if err := q.LockPartyChatVisitors(ctx, partyID); err != nil {
+		return fmt.Errorf("party: 鎖定聊天看房者失敗: %w", err)
+	}
+	return nil
+}
+
+func (m *Module) recordVisits(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, characters []uuid.UUID, verified, grantChat bool) error {
 	if err := q.RecordPartyVisits(ctx, sqlcgen.RecordPartyVisitsParams{
-		PartyID: id, CharacterIds: characters, PasswordVerified: verified, EnteredAt: m.clock.Now(),
+		PartyID: id, CharacterIds: characters, PasswordVerified: verified, EnteredAt: m.clock.Now(), GrantChat: grantChat,
 	}); err != nil {
 		return fmt.Errorf("party: 寫入進房紀錄失敗: %w", err)
 	}
@@ -109,7 +126,34 @@ func (m *Module) restoreVisits(ctx context.Context, q *sqlcgen.Queries, party lo
 	if access.Pending || (party.RequiresPassword && !access.QuickVerified) {
 		return nil
 	}
-	return m.recordVisits(ctx, q, party.ID, characters, party.RequiresPassword)
+	return m.recordVisits(ctx, q, party.ID, characters, party.RequiresPassword, false)
+}
+
+// LeaveVisit 離開看房：移除帳號在本房的看房紀錄，撤銷狀態與隊聊訂閱。沒有看房紀錄時也回傳成功。
+func (m *Module) LeaveVisit(ctx context.Context, p principal.Principal, partyID uuid.UUID) error {
+	if !p.HasSession() {
+		return apperr.ErrSessionRequired
+	}
+	return m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
+		fresh, err := m.identity.LockSession(ctx, tx, p)
+		if err != nil {
+			return err
+		}
+		if _, err := m.lockPartySet(ctx, tx, []uuid.UUID{partyID}, partyID, fresh.AccountID); err != nil {
+			return err
+		}
+		before, err := m.GetMemberCapabilities(ctx, tx, partyID, fresh)
+		if err != nil {
+			return err
+		}
+		if err := sqlcgen.New(tx).DeleteAccountVisits(ctx, sqlcgen.DeleteAccountVisitsParams{PartyID: partyID, AccountID: fresh.AccountID}); err != nil {
+			return fmt.Errorf("party: 移除離房帳號的進房紀錄失敗: %w", err)
+		}
+		if before.IsMember || (!before.IsVisitor && !before.chat.Allowed) {
+			return nil
+		}
+		return m.outbox.Enqueue(ctx, tx, revokeVisit(partyID, fresh.AccountID, before.chat.Allowed))
+	})
 }
 
 // 送出待審申請會失去看房者的訂閱資格；同帳號有成員時不受影響。
@@ -124,11 +168,16 @@ func (m *Module) suspendVisitForApplication(ctx context.Context, tx db.Tx, id uu
 	if !before.IsVisitor {
 		return nil
 	}
-	return m.outbox.Enqueue(ctx, tx, revokeVisit(id, p.AccountID))
+	return m.outbox.Enqueue(ctx, tx, revokeVisit(id, p.AccountID, before.chat.Allowed))
 }
 
-func revokeVisit(id, accountID uuid.UUID) realtime.Event {
-	return realtime.RevokeSubscriptions(accountID, realtime.SubscriptionRevoked{Room: realtime.PartyRoom(id)})
+// revokeVisit 撤銷看房者的狀態訂閱；withChat 為真時同時撤銷隊聊訂閱。
+func revokeVisit(id, accountID uuid.UUID, withChat bool) realtime.Event {
+	revoked := realtime.SubscriptionRevoked{Room: realtime.PartyRoom(id)}
+	if withChat {
+		revoked = realtime.SubscriptionRevoked{Rooms: []string{realtime.PartyRoom(id), realtime.PartyChatRoom(id)}}
+	}
+	return realtime.RevokeSubscriptions(accountID, revoked)
 }
 
 // 同帳號多個角色進入同一個房間時，只撤銷一次狀態訂閱。
@@ -140,8 +189,8 @@ func clearAccountVisits(ctx context.Context, q *sqlcgen.Queries, ids []uuid.UUID
 		return nil, err
 	}
 	evs := make([]realtime.Event, len(visits))
-	for i, id := range visits {
-		evs[i] = revokeVisit(id, accountID)
+	for i, v := range visits {
+		evs[i] = revokeVisit(v.PartyID, accountID, v.HadChat)
 	}
 	return evs, nil
 }
@@ -172,8 +221,25 @@ func (m *Module) suspendVisitSubscriptions(ctx context.Context, tx db.Tx, id uui
 		return fmt.Errorf("party: 撤銷看房資格失敗: %w", err)
 	}
 	events := make([]realtime.Event, 0, len(accounts))
+	for _, a := range accounts {
+		events = append(events, revokeVisit(id, a.AccountID, a.HasChat))
+	}
+	return m.outbox.Enqueue(ctx, tx, events...)
+}
+
+// revokeVisitorChat 收回所有看房者的隊聊資格並撤銷訂閱，看房狀態維持不變，需重新進房才會恢復聊天。
+func (m *Module) revokeVisitorChat(ctx context.Context, tx db.Tx, id uuid.UUID) error {
+	q := sqlcgen.New(tx)
+	accounts, err := q.ListVisitorChatOnlyAccounts(ctx, id)
+	if err != nil {
+		return fmt.Errorf("party: 撤銷看房隊聊失敗: %w", err)
+	}
+	if err := q.ClearVisitorChat(ctx, id); err != nil {
+		return fmt.Errorf("party: 清除看房隊聊起點失敗: %w", err)
+	}
+	events := make([]realtime.Event, 0, len(accounts))
 	for _, accountID := range accounts {
-		events = append(events, revokeVisit(id, accountID))
+		events = append(events, realtime.RevokeSubscriptions(accountID, realtime.SubscriptionRevoked{Room: realtime.PartyChatRoom(id)}))
 	}
 	return m.outbox.Enqueue(ctx, tx, events...)
 }

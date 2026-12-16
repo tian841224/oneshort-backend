@@ -60,9 +60,9 @@ WITH removed AS (
     USING identity.character_profiles_v AS c
     WHERE v.party_id = ANY($1::uuid[])
       AND c.id = v.character_id AND c.account_id = $2 AND c.account_kind = $3
-    RETURNING v.party_id
+    RETURNING v.party_id, v.chat_after_id IS NOT NULL AS had_chat
 )
-SELECT DISTINCT party_id FROM removed ORDER BY party_id
+SELECT party_id, bool_or(had_chat)::boolean AS had_chat FROM removed GROUP BY party_id ORDER BY party_id
 `
 
 type DeleteVisitsByAccountKindParams struct {
@@ -71,19 +71,24 @@ type DeleteVisitsByAccountKindParams struct {
 	AccountKind string
 }
 
-func (q *Queries) DeleteVisitsByAccountKind(ctx context.Context, arg DeleteVisitsByAccountKindParams) ([]uuid.UUID, error) {
+type DeleteVisitsByAccountKindRow struct {
+	PartyID uuid.UUID
+	HadChat bool
+}
+
+func (q *Queries) DeleteVisitsByAccountKind(ctx context.Context, arg DeleteVisitsByAccountKindParams) ([]DeleteVisitsByAccountKindRow, error) {
 	rows, err := q.db.Query(ctx, deleteVisitsByAccountKind, arg.PartyIds, arg.AccountID, arg.AccountKind)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []uuid.UUID{}
+	items := []DeleteVisitsByAccountKindRow{}
 	for rows.Next() {
-		var party_id uuid.UUID
-		if err := rows.Scan(&party_id); err != nil {
+		var i DeleteVisitsByAccountKindRow
+		if err := rows.Scan(&i.PartyID, &i.HadChat); err != nil {
 			return nil, err
 		}
-		items = append(items, party_id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

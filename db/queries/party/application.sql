@@ -145,7 +145,7 @@ WHERE party_id = sqlc.arg(party_id) AND left_at IS NULL AND character_id IS NOT 
 ORDER BY id FOR UPDATE;
 
 -- name: InsertMember :exec
--- 仍有同帳號的角色在隊時延續起點，否則排除本次入隊前已送出的所有訊息。
+-- 仍有同帳號的角色在隊時延續起點，其次沿用看房時的起點，否則排除本次入隊前已送出的所有訊息。
 INSERT INTO party.party_members (id, party_id, slot_id, character_id, role, exclusive, quick_password_verified, joined_at, chat_after_id)
 VALUES (sqlc.arg(id), sqlc.arg(party_id), sqlc.arg(slot_id), sqlc.arg(character_id), 'MEMBER',
         sqlc.arg(exclusive), sqlc.arg(quick_password_verified), sqlc.arg(joined_at),
@@ -155,7 +155,7 @@ VALUES (sqlc.arg(id), sqlc.arg(party_id), sqlc.arg(slot_id), sqlc.arg(character_
             JOIN identity.character_profiles_v c ON c.id = m.character_id
             JOIN identity.character_profiles_v joining ON joining.account_id = c.account_id
             WHERE m.party_id = sqlc.arg(party_id) AND m.left_at IS NULL AND joining.id = sqlc.arg(character_id)
-        ), (
+        ), sqlc.narg(visit_chat_after_id)::bigint, (
             SELECT a.message_id FROM messaging.party_chat_activity_v a
             WHERE a.party_id = sqlc.arg(party_id) ORDER BY a.message_id DESC LIMIT 1
         ), 0));

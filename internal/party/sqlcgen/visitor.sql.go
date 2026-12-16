@@ -22,6 +22,16 @@ func (q *Queries) ClearQuickMemberPasswords(ctx context.Context, partyID uuid.UU
 	return err
 }
 
+const clearVisitorChat = `-- name: ClearVisitorChat :exec
+UPDATE party.party_visitors SET chat_after_id = NULL
+WHERE party_id = $1 AND chat_after_id IS NOT NULL
+`
+
+func (q *Queries) ClearVisitorChat(ctx context.Context, partyID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, clearVisitorChat, partyID)
+	return err
+}
+
 const clearVisitorPasswords = `-- name: ClearVisitorPasswords :exec
 UPDATE party.party_visitors SET password_verified = false
 WHERE party_id = $1 AND password_verified
@@ -72,6 +82,26 @@ func (q *Queries) DeletePartyVisits(ctx context.Context, partyID uuid.UUID) erro
 	return err
 }
 
+const getVisitChatAfter = `-- name: GetVisitChatAfter :one
+SELECT v.chat_after_id::bigint AS chat_after_id
+FROM party.party_visitors AS v JOIN identity.character_profiles_v AS c ON c.id = v.character_id
+WHERE v.party_id = $1 AND c.account_id = $2 AND v.chat_after_id IS NOT NULL
+ORDER BY v.chat_after_id LIMIT 1
+`
+
+type GetVisitChatAfterParams struct {
+	PartyID   uuid.UUID
+	AccountID uuid.UUID
+}
+
+// 同帳號看房者最早的聊天起點；沒有聊天資格時查無資料。
+func (q *Queries) GetVisitChatAfter(ctx context.Context, arg GetVisitChatAfterParams) (int64, error) {
+	row := q.db.QueryRow(ctx, getVisitChatAfter, arg.PartyID, arg.AccountID)
+	var chat_after_id int64
+	err := row.Scan(&chat_after_id)
+	return chat_after_id, err
+}
+
 const listAccountPartyCharacters = `-- name: ListAccountPartyCharacters :many
 SELECT c.id FROM party.party_members AS m
 JOIN identity.character_profiles_v AS c ON c.id = m.character_id
@@ -106,10 +136,10 @@ func (q *Queries) ListAccountPartyCharacters(ctx context.Context, arg ListAccoun
 	return items, nil
 }
 
-const listVisitorOnlyAccounts = `-- name: ListVisitorOnlyAccounts :many
+const listVisitorChatOnlyAccounts = `-- name: ListVisitorChatOnlyAccounts :many
 SELECT DISTINCT c.account_id
 FROM party.party_visitors AS v JOIN identity.character_profiles_v AS c ON c.id = v.character_id
-WHERE v.party_id = $1 AND NOT EXISTS (
+WHERE v.party_id = $1 AND v.chat_after_id IS NOT NULL AND NOT EXISTS (
     SELECT 1 FROM party.party_members AS m
     JOIN identity.character_profiles_v AS a ON a.id = m.character_id
     WHERE m.party_id = $1 AND m.left_at IS NULL AND a.account_id = c.account_id
@@ -117,9 +147,9 @@ WHERE v.party_id = $1 AND NOT EXISTS (
 ORDER BY c.account_id
 `
 
-// 同帳號仍有成員時能繼續訂閱隊伍狀態，其他看房者每個帳號只需撤銷一次。
-func (q *Queries) ListVisitorOnlyAccounts(ctx context.Context, partyID uuid.UUID) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, listVisitorOnlyAccounts, partyID)
+// 同帳號仍有成員時隊聊改依成員資格，其他有聊天資格的看房者每個帳號只需撤銷一次。
+func (q *Queries) ListVisitorChatOnlyAccounts(ctx context.Context, partyID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listVisitorChatOnlyAccounts, partyID)
 	if err != nil {
 		return nil, err
 	}
@@ -138,13 +168,107 @@ func (q *Queries) ListVisitorOnlyAccounts(ctx context.Context, partyID uuid.UUID
 	return items, nil
 }
 
+const listVisitorOnlyAccounts = `-- name: ListVisitorOnlyAccounts :many
+SELECT c.account_id, bool_or(v.chat_after_id IS NOT NULL)::boolean AS has_chat
+FROM party.party_visitors AS v JOIN identity.character_profiles_v AS c ON c.id = v.character_id
+WHERE v.party_id = $1 AND NOT EXISTS (
+    SELECT 1 FROM party.party_members AS m
+    JOIN identity.character_profiles_v AS a ON a.id = m.character_id
+    WHERE m.party_id = $1 AND m.left_at IS NULL AND a.account_id = c.account_id
+)
+GROUP BY c.account_id
+ORDER BY c.account_id
+`
+
+type ListVisitorOnlyAccountsRow struct {
+	AccountID uuid.UUID
+	HasChat   bool
+}
+
+// 同帳號仍有成員時能繼續訂閱隊伍狀態，其他看房者每個帳號只需撤銷一次；has_chat 表示同時要撤銷隊聊訂閱。
+func (q *Queries) ListVisitorOnlyAccounts(ctx context.Context, partyID uuid.UUID) ([]ListVisitorOnlyAccountsRow, error) {
+	rows, err := q.db.Query(ctx, listVisitorOnlyAccounts, partyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListVisitorOnlyAccountsRow{}
+	for rows.Next() {
+		var i ListVisitorOnlyAccountsRow
+		if err := rows.Scan(&i.AccountID, &i.HasChat); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockPartyChatVisitors = `-- name: LockPartyChatVisitors :exec
+SELECT character_id FROM party.party_visitors
+WHERE party_id = $1 AND chat_after_id IS NOT NULL
+ORDER BY character_id FOR UPDATE
+`
+
+// 先等持有看房者共享鎖的發言提交，再由下一道語句讀取聊天起點。
+func (q *Queries) LockPartyChatVisitors(ctx context.Context, partyID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockPartyChatVisitors, partyID)
+	return err
+}
+
+const lockPartyVisitorChatSender = `-- name: LockPartyVisitorChatSender :one
+SELECT p.kind, p.scope, p.timing, p.status, p.requires_password, p.requires_approval, v.password_verified
+FROM party.party_visitors AS v JOIN party.parties AS p ON p.id = v.party_id
+WHERE v.party_id = $1 AND v.character_id = $2 AND v.chat_after_id IS NOT NULL
+FOR SHARE OF v
+`
+
+type LockPartyVisitorChatSenderParams struct {
+	PartyID     uuid.UUID
+	CharacterID uuid.UUID
+}
+
+type LockPartyVisitorChatSenderRow struct {
+	Kind             string
+	Scope            string
+	Timing           string
+	Status           string
+	RequiresPassword bool
+	RequiresApproval bool
+	PasswordVerified bool
+}
+
+// 只鎖發言者仍有聊天資格的看房紀錄。移除資格的交易會等到訊息提交才繼續。
+func (q *Queries) LockPartyVisitorChatSender(ctx context.Context, arg LockPartyVisitorChatSenderParams) (LockPartyVisitorChatSenderRow, error) {
+	row := q.db.QueryRow(ctx, lockPartyVisitorChatSender, arg.PartyID, arg.CharacterID)
+	var i LockPartyVisitorChatSenderRow
+	err := row.Scan(
+		&i.Kind,
+		&i.Scope,
+		&i.Timing,
+		&i.Status,
+		&i.RequiresPassword,
+		&i.RequiresApproval,
+		&i.PasswordVerified,
+	)
+	return i, err
+}
+
 const recordPartyVisits = `-- name: RecordPartyVisits :exec
 
-INSERT INTO party.party_visitors (party_id, character_id, password_verified, entered_at)
-SELECT $1, unnest($2::uuid[]), $3, $4
+INSERT INTO party.party_visitors (party_id, character_id, password_verified, entered_at, chat_after_id)
+SELECT $1, unnest($2::uuid[]), $3, $4,
+       CASE WHEN $5::boolean THEN COALESCE((
+           SELECT a.message_id FROM messaging.party_chat_activity_v AS a
+           WHERE a.party_id = $1 ORDER BY a.message_id DESC LIMIT 1
+       ), 0)::bigint END
 ON CONFLICT (party_id, character_id) DO UPDATE
-SET password_verified = EXCLUDED.password_verified, entered_at = EXCLUDED.entered_at
-WHERE EXCLUDED.password_verified AND NOT party.party_visitors.password_verified
+SET password_verified = party.party_visitors.password_verified OR EXCLUDED.password_verified,
+    entered_at = CASE WHEN EXCLUDED.password_verified AND NOT party.party_visitors.password_verified
+                      THEN EXCLUDED.entered_at ELSE party.party_visitors.entered_at END,
+    chat_after_id = COALESCE(party.party_visitors.chat_after_id, EXCLUDED.chat_after_id)
 `
 
 type RecordPartyVisitsParams struct {
@@ -152,16 +276,19 @@ type RecordPartyVisitsParams struct {
 	CharacterIds     []uuid.UUID
 	PasswordVerified bool
 	EnteredAt        time.Time
+	GrantChat        bool
 }
 
-// 用途：快速隊伍在進房、申請、入隊、離隊及變更密碼時調整看房資格。
-// 進房重送保留原進房時間，重新驗證成功才更新。
+// 用途：看房者在進房、申請、入隊、離隊、離房及變更密碼時調整看房資格與隊聊起點。
+// 進房重送保留原進房時間，重新驗證成功才更新。grant_chat 為真時才設定隊聊起點（排除已送出的所有訊息），
+// 已有起點的重送不重算。
 func (q *Queries) RecordPartyVisits(ctx context.Context, arg RecordPartyVisitsParams) error {
 	_, err := q.db.Exec(ctx, recordPartyVisits,
 		arg.PartyID,
 		arg.CharacterIds,
 		arg.PasswordVerified,
 		arg.EnteredAt,
+		arg.GrantChat,
 	)
 	return err
 }

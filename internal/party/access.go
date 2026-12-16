@@ -39,8 +39,13 @@ func viewerOf(a sqlcgen.GetPartyAccessRow) Viewer {
 	}
 	policy := policyOf(a.Kind, a.Scope, a.Timing)
 	// 同帳號有其他角色在隊，仍可依成員身分訂閱。只有待審申請時只能接收個人通知。
+	chat := realtime.RoomAccess{Allowed: policy.CanChat(domain.Status(a.Status), a.IsMember), AfterID: a.ChatAfterID}
+	if !a.IsMember && !a.Pending && a.VisitChat && joinable(a.Status) && policy.VisitorChatAllowed(a.RequiresApproval) &&
+		(!a.RequiresPassword || a.QuickVerified) {
+		chat = realtime.RoomAccess{Allowed: true, AfterID: a.VisitChatAfterID}
+	}
 	return Viewer{
-		chat:     realtime.RoomAccess{Allowed: policy.CanChat(domain.Status(a.Status), a.IsMember), AfterID: a.ChatAfterID},
+		chat:     chat,
 		IsMember: a.IsMember, IsManager: policy.CanManage(a.IsLeader, policy.GuildOfficer(a.GuildRole)),
 		HasPendingApplication: !a.IsMember && a.Pending,
 		IsVisitor: policy.VisitorsAllowed() && joinable(a.Status) && !a.IsMember && !a.Pending &&
@@ -90,14 +95,31 @@ func (m *Module) LockChatSender(ctx context.Context, tx db.Tx, partyID, accountI
 		}
 		return err
 	}
-	row, err := sqlcgen.New(tx).LockPartyChatSender(ctx, sqlcgen.LockPartyChatSenderParams{PartyID: partyID, CharacterID: &characterID})
+	q := sqlcgen.New(tx)
+	row, err := q.LockPartyChatSender(ctx, sqlcgen.LockPartyChatSenderParams{PartyID: partyID, CharacterID: &characterID})
 	if db.IsNoRows(err) {
-		return apperr.ErrForbidden
+		return lockVisitorChatSender(ctx, q, partyID, characterID)
 	}
 	if err != nil {
 		return fmt.Errorf("party.LockChatSender: 鎖定發言者失敗: %w", err)
 	}
 	if !policyOf(row.Kind, row.Scope, row.Timing).CanChat(domain.Status(row.Status), true) {
+		return apperr.ErrForbidden
+	}
+	return nil
+}
+
+// lockVisitorChatSender 讓發言者是看房者時，移除資格的交易等到訊息提交才繼續。
+func lockVisitorChatSender(ctx context.Context, q *sqlcgen.Queries, partyID, characterID uuid.UUID) error {
+	row, err := q.LockPartyVisitorChatSender(ctx, sqlcgen.LockPartyVisitorChatSenderParams{PartyID: partyID, CharacterID: characterID})
+	if db.IsNoRows(err) {
+		return apperr.ErrForbidden
+	}
+	if err != nil {
+		return fmt.Errorf("party.LockChatSender: 鎖定看房發言者失敗: %w", err)
+	}
+	policy := policyOf(row.Kind, row.Scope, row.Timing)
+	if !joinable(row.Status) || !policy.VisitorChatAllowed(row.RequiresApproval) || (row.RequiresPassword && !row.PasswordVerified) {
 		return apperr.ErrForbidden
 	}
 	return nil

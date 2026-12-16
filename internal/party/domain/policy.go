@@ -17,8 +17,13 @@ func (p Policy) GuestsMayParticipate() bool {
 	return p.Scope == ScopePublic && p.Timing == TimingImmediate
 }
 
-// VisitorsAllowed 回報是否能以自己的角色進房看隊伍狀態，不占用席位：只有公開的快速隊伍。
-func (p Policy) VisitorsAllowed() bool { return p.Kind == KindQuick && p.Scope == ScopePublic }
+// VisitorsAllowed 回報是否能以自己的角色進房看隊伍狀態，不占用席位：公開的一般與快速隊伍。
+func (p Policy) VisitorsAllowed() bool { return p.Scope == ScopePublic }
+
+// VisitorChatAllowed 回報看房者能否收發隊聊：只有公開隊伍的開放房與密碼房，審核房只給在隊者。
+func (p Policy) VisitorChatAllowed(requiresApproval bool) bool {
+	return p.VisitorsAllowed() && !requiresApproval
+}
 
 // SlotConditionsAllowed 回報席位能否設職業、等級與必填條件：只有一般隊伍；快速隊伍的條件會被清除。
 func (p Policy) SlotConditionsAllowed() bool { return p.Kind == KindStandard }

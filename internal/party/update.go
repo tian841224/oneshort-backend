@@ -137,6 +137,11 @@ func (m *Module) saveSettings(ctx context.Context, tx db.Tx, q *sqlcgen.Queries,
 			}
 		}
 	}
+	if !before.RequiresApproval && s.RequiresApproval && policyOf(string(s.Kind), string(s.Scope), string(s.Timing)).VisitorsAllowed() {
+		if err := m.revokeVisitorChat(ctx, tx, s.ID); err != nil {
+			return err
+		}
+	}
 	err := q.UpdatePartySettings(ctx, sqlcgen.UpdatePartySettingsParams{
 		ID: s.ID, Timing: string(s.Timing), ScheduledAt: s.ScheduledAt, ActiveUntil: s.ActiveUntil,
 		Type: string(s.Type), TargetRaidID: s.TargetRaidID, TargetMapID: s.TargetMapID, TargetCustomName: s.TargetCustomName,

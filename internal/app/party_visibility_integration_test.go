@@ -102,10 +102,10 @@ func TestPartyVisibility_QuickVisit(t *testing.T) {
 	var data realtime.SubscriptionRevoked
 	require.NoError(t, json.Unmarshal(revoked.Data, &data))
 	require.True(t, data.Matches(room))
-	require.False(t, data.Matches(room+":chat"))
+	require.True(t, data.Matches(room+":chat"), "通過密碼進房的看房者有隊聊資格，隱藏時一併撤銷")
 	var n int
 	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT count(*) FROM platform.outbox_events
-        WHERE type='subscription.revoked' AND data->>'room'=$1`, room).Scan(&n))
+        WHERE type='subscription.revoked' AND (data->>'room'=$1 OR data->'rooms' @> to_jsonb($1::text))`, room).Scan(&n))
 	require.Equal(t, 1, n, "同帳號合併，仍有角色在隊的帳號不撤銷")
 	require.Equal(t, "ACCESS_FORBIDDEN", subscribeRoom(t, ws, room).Code)
 	s.confirmParty(t, visitor, id, 404)

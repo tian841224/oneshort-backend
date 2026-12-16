@@ -198,7 +198,13 @@ func (m *Module) admit(ctx context.Context, p principal.Principal, in ApplyInput
 			return ErrNoCompatibleSlot
 		}
 
+		var visitStart *int64
 		if policy.VisitorsAllowed() {
+			if autoAccept {
+				if visitStart, err = visitChatStart(ctx, q, locked.ID, fresh.AccountID); err != nil {
+					return err
+				}
+			}
 			if err := m.suspendVisitForApplication(ctx, tx, locked.ID, fresh); err != nil {
 				return err
 			}
@@ -217,7 +223,7 @@ func (m *Module) admit(ctx context.Context, p principal.Principal, in ApplyInput
 			if err := m.acceptApplication(ctx, tx, acceptRequest{
 				party: locked, policy: policy, affected: affected,
 				appID: appID, memberID: memberID,
-				applicant: applicantOf(char), auto: true,
+				applicant: applicantOf(char), auto: true, visitChatAfterID: visitStart,
 			}); err != nil {
 				return err
 			}
@@ -524,6 +530,19 @@ type acceptRequest struct {
 	deciderAccountID *uuid.UUID
 	auto             bool // 免審核的自動接受：申請人當下就看到結果，不另外通知
 	quickVerified    bool
+	visitChatAfterID *int64 // 申請人看房時的隊聊起點；空值時由 acceptApplication 讀取
+}
+
+// visitChatStart 讀取帳號看房時的隊聊起點，沒有聊天資格時回傳 nil。
+func visitChatStart(ctx context.Context, q *sqlcgen.Queries, partyID, accountID uuid.UUID) (*int64, error) {
+	start, err := q.GetVisitChatAfter(ctx, sqlcgen.GetVisitChatAfterParams{PartyID: partyID, AccountID: accountID})
+	if db.IsNoRows(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("party: 讀取看房隊聊起點失敗: %w", err)
+	}
+	return &start, nil
 }
 
 // acceptApplication 把申請人放進最適合的空席位並收尾：重算狀態、取消失效申請、登記通知與事件。
@@ -539,9 +558,15 @@ func (m *Module) acceptApplication(ctx context.Context, tx db.Tx, r acceptReques
 	if !ok {
 		return ErrNoCompatibleSlot
 	}
+	chatStart := r.visitChatAfterID
+	if chatStart == nil {
+		if chatStart, err = visitChatStart(ctx, q, r.party.ID, r.applicant.AccountID); err != nil {
+			return err
+		}
+	}
 	if err := insertMember(ctx, q, sqlcgen.InsertMemberParams{
 		ID: r.memberID, PartyID: r.party.ID, SlotID: &best.ID, CharacterID: &r.applicant.CharacterID,
-		Exclusive: r.policy.Exclusive(), JoinedAt: now, QuickPasswordVerified: r.quickVerified,
+		Exclusive: r.policy.Exclusive(), JoinedAt: now, QuickPasswordVerified: r.quickVerified, VisitChatAfterID: chatStart,
 	}); err != nil {
 		switch {
 		case db.IsUniqueViolation(err, "party_members_exclusive_uq"):
@@ -552,7 +577,7 @@ func (m *Module) acceptApplication(ctx context.Context, tx db.Tx, r acceptReques
 		return fmt.Errorf("party.acceptApplication: 寫入成員失敗: %w", err)
 	}
 	if r.policy.VisitorsAllowed() {
-		if err := q.DeletePartyVisit(ctx, sqlcgen.DeletePartyVisitParams{PartyID: r.party.ID, CharacterID: r.applicant.CharacterID}); err != nil {
+		if err := q.DeleteAccountVisits(ctx, sqlcgen.DeleteAccountVisitsParams{PartyID: r.party.ID, AccountID: r.applicant.AccountID}); err != nil {
 			return err
 		}
 	}
