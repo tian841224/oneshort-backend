@@ -76,11 +76,11 @@ type ClientOpHandler interface {
 	Handle(ctx context.Context, p principal.Principal, req json.RawMessage) (json.RawMessage, error)
 }
 
-// PresenceTracker 由 stats 模組實作，追蹤目前在線的 WebSocket 連線租約。
+// PresenceTracker 追蹤每條連線。登入者的工作階段在連線期間固定，匿名連線傳入零值。
 type PresenceTracker interface {
-	Register(ctx context.Context, connID uuid.UUID) error
-	Renew(ctx context.Context, connID uuid.UUID) error
-	Unregister(ctx context.Context, connID uuid.UUID) error
+	Register(ctx context.Context, connID, sessionID uuid.UUID) error
+	Renew(ctx context.Context, connID, sessionID uuid.UUID) error
+	Unregister(ctx context.Context, connID, sessionID uuid.UUID) error
 }
 
 // GatewayMetrics 是 Gateway 回報 WebSocket 監控指標所需的最小介面。

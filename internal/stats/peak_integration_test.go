@@ -39,7 +39,7 @@ func TestDailyPeak_CapturesBurstAcrossInstancesAndKeepsFirstTime(t *testing.T) {
 	api, worker, clk, key := peakModules(t, rdb)
 	ctx := t.Context()
 	for range 20 {
-		require.NoError(t, api.Register(ctx, uuid.New()))
+		require.NoError(t, api.Register(ctx, uuid.New(), uuid.Nil))
 	}
 	require.NoError(t, worker.BroadcastOnlineCount(ctx))
 
@@ -51,15 +51,15 @@ func TestDailyPeak_CapturesBurstAcrossInstancesAndKeepsFirstTime(t *testing.T) {
 	}
 	instances := []*stats.Module{api, worker}
 	for _, err := range testkit.RunConcurrently(len(ids), func(i int) error {
-		return instances[i%len(instances)].Register(ctx, ids[i])
+		return instances[i%len(instances)].Register(ctx, ids[i], uuid.Nil)
 	}) {
 		require.NoError(t, err)
 	}
 	clk.Advance(time.Second)
-	require.NoError(t, api.Unregister(ctx, ids[0]))
-	require.NoError(t, worker.Renew(ctx, ids[0]))
+	require.NoError(t, api.Unregister(ctx, ids[0], uuid.Nil))
+	require.NoError(t, worker.Renew(ctx, ids[0], uuid.Nil))
 	for _, id := range ids {
-		require.NoError(t, worker.Unregister(ctx, id))
+		require.NoError(t, worker.Unregister(ctx, id, uuid.Nil))
 	}
 	clk.Advance(7 * time.Second)
 	require.NoError(t, worker.BroadcastOnlineCount(ctx))
@@ -83,22 +83,22 @@ func TestDailyPeak_OnlyLeasesLiveAtMidnightCarryOver(t *testing.T) {
 			ctx := t.Context()
 			midnight := time.Date(2026, 12, 7, 16, 0, 0, 0, time.UTC)
 			clk.Set(midnight.Add(-2 * time.Minute))
-			require.NoError(t, api.Register(ctx, uuid.New()))
+			require.NoError(t, api.Register(ctx, uuid.New(), uuid.Nil))
 			clk.Advance(time.Second)
-			require.NoError(t, api.Register(ctx, uuid.New()))
+			require.NoError(t, api.Register(ctx, uuid.New(), uuid.Nil))
 			id := uuid.New()
 			clk.Advance(time.Second)
-			require.NoError(t, api.Register(ctx, id))
+			require.NoError(t, api.Register(ctx, id, uuid.Nil))
 
 			// 第一筆在午夜到期，另外兩筆跨過午夜，等到第一次觀測時三筆都已過期。
 			clk.Set(midnight.Add(3 * time.Second))
 			switch op {
 			case "register":
-				require.NoError(t, api.Register(ctx, uuid.New()))
+				require.NoError(t, api.Register(ctx, uuid.New(), uuid.Nil))
 			case "renew":
-				require.NoError(t, api.Renew(ctx, id))
+				require.NoError(t, api.Renew(ctx, id, uuid.Nil))
 			case "unregister":
-				require.NoError(t, api.Unregister(ctx, id))
+				require.NoError(t, api.Unregister(ctx, id, uuid.Nil))
 			case "broadcast":
 				require.NoError(t, worker.BroadcastOnlineCount(ctx))
 			}
@@ -119,10 +119,10 @@ func TestDailyPeak_AbsentActivityOnlyAndRenewedOnline(t *testing.T) {
 	day := time.Date(2026, 12, 7, 16, 0, 0, 0, time.UTC)
 	clk.Set(day.Add(-2 * time.Minute))
 	id := uuid.New()
-	require.NoError(t, api.Register(ctx, id))
+	require.NoError(t, api.Register(ctx, id, uuid.Nil))
 	clk.Set(day)
 	require.NoError(t, worker.BroadcastOnlineCount(ctx))
-	require.NoError(t, api.Unregister(ctx, id))
+	require.NoError(t, api.Unregister(ctx, id, uuid.Nil))
 	missing, err := rdb.Exists(ctx, key+":daily:2026-12-08").Result()
 	require.NoError(t, err)
 	require.Zero(t, missing)
@@ -139,9 +139,9 @@ func TestDailyPeak_AbsentActivityOnlyAndRenewedOnline(t *testing.T) {
 
 	clk.Advance(time.Second)
 	at := clk.Now()
-	require.NoError(t, api.Renew(ctx, id))
+	require.NoError(t, api.Renew(ctx, id, uuid.Nil))
 	clk.Advance(2 * time.Minute)
-	require.NoError(t, api.Register(ctx, uuid.New()))
+	require.NoError(t, api.Register(ctx, uuid.New(), uuid.Nil))
 	got, err := rdb.HGetAll(ctx, key+":daily:2026-12-08").Result()
 	require.NoError(t, err)
 	require.Equal(t, map[string]string{"peak": "1", "peak_at_ms": strconv.FormatInt(at.UnixMilli(), 10), "activity": "1"}, got)
@@ -153,10 +153,10 @@ func TestDailyPeak_ReadUsesLastObservationWithoutMutating(t *testing.T) {
 	api, _, clk, key := peakModules(t, rdb)
 	midnight := time.Date(2026, 12, 7, 16, 0, 0, 0, time.UTC)
 	clk.Set(midnight.Add(-2 * time.Minute))
-	require.NoError(t, api.Register(ctx, uuid.New()))
+	require.NoError(t, api.Register(ctx, uuid.New(), uuid.Nil))
 	registered := midnight.Add(2 * time.Millisecond)
 	clk.Set(registered)
-	require.NoError(t, api.Register(ctx, uuid.New()))
+	require.NoError(t, api.Register(ctx, uuid.New(), uuid.Nil))
 
 	// 舊連線在午夜到期，新連線在午夜後才建立，時鐘較慢的實例也只能看到一條。
 	readerClock := testkit.NewClock()
@@ -194,9 +194,9 @@ func TestDailyPeak_OrdersLateOperationsAcrossInstances(t *testing.T) {
 			first := midnight.Add(2 * time.Millisecond)
 			clk.Set(first)
 			id := uuid.New()
-			require.NoError(t, api.Register(ctx, id))
+			require.NoError(t, api.Register(ctx, id, uuid.Nil))
 			require.NoError(t, worker.BroadcastOnlineCount(ctx))
-			require.NoError(t, worker.Renew(ctx, id))
+			require.NoError(t, worker.Renew(ctx, id, uuid.Nil))
 			n, err := rdb.Exists(ctx, key+":daily:2026-12-07").Result()
 			require.NoError(t, err)
 			require.Zero(t, n)
@@ -220,10 +220,10 @@ func TestDailyPeak_PersistsMidnightLeasesAfterExpiry(t *testing.T) {
 	clk.Set(midnight.Add(-119 * time.Second))
 	departed := uuid.New()
 	for _, id := range []uuid.UUID{uuid.New(), departed} {
-		require.NoError(t, api.Register(ctx, id))
+		require.NoError(t, api.Register(ctx, id, uuid.Nil))
 	}
 	clk.Advance(time.Second)
-	require.NoError(t, api.Unregister(ctx, departed))
+	require.NoError(t, api.Unregister(ctx, departed, uuid.Nil))
 	// 縮短 Redis 實際等待時間，讓租約集合在下一次觀測之前自然過期。
 	require.NoError(t, rdb.PExpire(ctx, key, time.Millisecond).Err())
 	require.Eventually(t, func() bool { n, err := rdb.Exists(ctx, key).Result(); return err == nil && n == 0 }, time.Second, 5*time.Millisecond)
@@ -247,9 +247,9 @@ func TestDailyPeak_DropsMidnightProjectionOnLastDeparture(t *testing.T) {
 	api, _, clk, key := peakModules(t, rdb)
 	clk.Set(time.Date(2026, 12, 7, 15, 59, 58, 0, time.UTC))
 	id := uuid.New()
-	require.NoError(t, api.Register(ctx, id))
+	require.NoError(t, api.Register(ctx, id, uuid.Nil))
 	clk.Advance(time.Second)
-	require.NoError(t, api.Unregister(ctx, id))
+	require.NoError(t, api.Unregister(ctx, id, uuid.Nil))
 	n, err := rdb.Exists(ctx, key+":daily:2026-12-08").Result()
 	require.NoError(t, err)
 	require.Zero(t, n)
@@ -361,7 +361,7 @@ func TestDailyPeak_RejectsInvalidDataAndRedisErrors(t *testing.T) {
 
 	require.NoError(t, rdb.Set(ctx, dailyKey, "invalid", time.Minute).Err())
 	clk.Set(testkit.DefaultNow)
-	require.NoError(t, api.Register(ctx, uuid.New()))
+	require.NoError(t, api.Register(ctx, uuid.New(), uuid.Nil))
 	require.Equal(t, int64(1), worker.GetOnlineCount(ctx))
 	clk.Set(fire)
 	require.Error(t, run(ctx, fire))

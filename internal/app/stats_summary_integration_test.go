@@ -69,7 +69,7 @@ func TestStatsSummary_PublicCacheAndLiveAdminCounts(t *testing.T) {
 
 // 除了指定失敗的那一次，會員數均由身分模組查詢實際資料庫。
 type summaryMemberCounter struct {
-	identity *identity.Module
+	*identity.Module
 	calls    atomic.Int64
 	failNext atomic.Bool
 }
@@ -79,12 +79,12 @@ func (c *summaryMemberCounter) CountMembers(ctx context.Context, q db.Querier) (
 	if c.failNext.Swap(false) {
 		return 0, apperr.ErrInternal
 	}
-	return c.identity.CountMembers(ctx, q)
+	return c.Module.CountMembers(ctx, q)
 }
 
 func TestStatsSummary_ConcurrentRefreshAndRetry(t *testing.T) {
 	c := newContainer(t)
-	counter := &summaryMemberCounter{identity: c.Identity}
+	counter := &summaryMemberCounter{Module: c.Identity}
 	summary := stats.New(stats.Deps{Clock: c.Clock, Pool: c.Pool, Identity: counter})
 	h, err := c.HTTPHandlerWithTestRoutes(summary.SummaryRoutes())
 	require.NoError(t, err)

@@ -9,6 +9,7 @@ covers:
   - db/migrations/daily_stats_integration_test.go
   - internal/app/stats_summary_integration_test.go
   - internal/app/stats_activity_integration_test.go
+  - internal/app/stats_presence_integration_test.go
   - db/queries/moderation/
   - db/migrations/20261215090812_moderation_announcements.sql
   - db/migrations/moderation_announcements_integration_test.go
@@ -125,20 +126,24 @@ moderation 對其他模組的公開介面如下。
 ## 4. stats（統計）
 
 - 在線人數：stats 實作 platform 定義的 `realtime.PresenceTracker`；gateway 在連線建立與每次 30 秒心跳 pong 時呼叫它，在 Redis ZSET（`stats:presence:conns`）登記或續租 2 分鐘租約（score = 到期毫秒時間戳；ZSET key TTL 設為 2 分 30 秒，Redis 重啟後由存活連線的心跳自動補回）；在線數計算未過期租約數，代表連線數而非不重複使用者數。
+- **線上角色**　匿名租約以連線 ID 為成員，登入租約以 `連線 ID:工作階段 ID` 為成員。每條連線只有一筆租約，切角不變更租約。讀取時沿用最後觀測時間下限，列出未過期租約的不重複工作階段 ID，再由 `identity.ListOnlineCharacters` 一次查出仍有效的工作階段所選角色。角色須啟用且仍屬於登入者。角色名稱、職業及等級只從 PostgreSQL 讀取。Redis 不保存角色檔案或登入憑證。
 - **峰值**　同一段 Redis Lua 在登記、續租、移除和定時清理時統計未過期租約並更新台北日期對應的峰值。觀測時間採各實例注入的時鐘，以 Redis 最近一次已處理的時間為下限。午夜前持續更新預計跨日的連線數，期間離線會扣除。午夜仍有效的租約自零時起算，剛好到期者不算。峰值相同保留最早的毫秒時間。公開查詢依相同的時間下限計數，不更動租約、觀測時間或峰值。
 - **活動記號**　組裝根在已掛載的業務 API 完成後呼叫 `ObserveActivity(ctx)`，僅標示當日有活動。以已匹配的路由樣板判斷，含錯誤回應及重送。排除預檢、未匹配路由、健康檢查、監控、WebSocket、開發端點與 Telegram。每個程序按分鐘節流，失敗後下一秒可重試。跨日請求即使反向完成也分別標記。
 - **暫存與快照**　Redis 的 `stats:presence:conns:daily:YYYY-MM-DD` 可保存 `activity=1`、`peak`、`peak_at_ms`，有效期 72 小時。這些暫存值可能因 Redis 重啟而遺失。`stats.daily-snapshot` 於台北時間 00:00:30 讀取前一天的值，再以單一交易寫入 PostgreSQL。詳見 [ADR-DRAFT-31](../adr/ADR-DRAFT-31-daily-online-peak.md)。
 - **資料表**　`stats.daily_stats` 的 `day date` 為台北日期主鍵。`peak_online integer` 須為非負值，零值的 `peak_at timestamptz` 必須為 `NULL`。正值須有落在該日的時間。每個日期只保存第一次成功寫入的結果。
 - `stats.online-broadcast` 每 10 秒清理已到期租約並取得最新在線數，直接 PUBLISH `system.online_count`（`{"online_count": <int>}`）到 `broadcast`（不經 outbox），**數字和上次送出的一樣就不送**（已確認 Q20，刻意變更 C42）；Redis 失敗時回傳錯誤並保留上次基準、不發布。連線增減時不立即廣播。
+- 同一排程另以角色 ID 排序取得全體線上角色，對公開欄位計算 SHA-256。首次取得或摘要不同時，直接發布 `system.online_characters_changed` 至 `broadcast`，內容為 `{}`。只在程序保留前一次成功讀取的摘要供去重。名單取得失敗時不更新摘要，也不影響連線數廣播。
 - **查詢**　`GET /stats/online` 公開回傳 `online_count`，Redis 暫時無法使用時記錄警告並回 200 與零值。`GET /stats/summary` 只回 `total_users`，每個 API 程序最多快取一筆，存活一分鐘。只有成功查詢才更新。
+- **角色查詢**　`GET /stats/online-characters` 允許匿名查詢，前端接入前只在整合測試掛載。回傳 `{items: [{id, name, job_class_id, level}], next_cursor}`。先合併篩選 `name`（最多 20 字元，不分英文字母大小寫的字面子字串）、`job_class_id`（含 0）、`min_level` 和 `max_level`（含兩端，1～200），再按角色 ID 升序分頁。`limit` 預設 20、最多 100，`cursor` 依角色 ID 接續。沒有符合條件的角色時回空陣列。資料來源暫時無法讀取時回 503 `STATS_PRESENCE_UNAVAILABLE`。
 
 ### 對其他模組的公開介面
 
 | 介面 | 使用者 | 行為 |
 |---|---|---|
-| `Routes()`、`SummaryRoutes()` | 組裝根 | 前者掛載 `/stats/online`，後者單獨提供摘要，前端接入前僅在整合測試掛載 |
+| `Routes()` | 組裝根 | 掛載 `/stats/online` |
+| `OnlineCharacterRoutes()`、`SummaryRoutes()` | 組裝根 | 分別提供線上角色名單和公開摘要，前端接入前僅由整合測試的 `HTTPHandlerWithTestRoutes` 掛載 |
 | `ObserveActivity(ctx)` | 組裝根 | 業務請求完成時標記該日期有活動。無請求計數或內容 |
-| `Register`、`Renew`、`Unregister` | realtime gateway | 維護在線租約與當日峰值 |
+| `Register`、`Renew`、`Unregister` | realtime gateway | 以連線 ID 和工作階段 ID 維護在線租約與當日峰值，匿名的工作階段 ID 傳入零值 |
 | `Jobs()` | worker | 註冊在線推播與每日快照 |
 
 ## 5. OCR（已移除）
@@ -276,6 +281,7 @@ moderation 對其他模組的公開介面如下。
 | 項目 | 定義 |
 |---|---|
 | 在線人數 | 目前即時連線的**連線數**，含匿名與登入；同一人開多個分頁各算一次，不是去重後的玩家數 |
+| 線上角色 | 有效會員或訪客工作階段選用的啟用角色。同一角色開多頁或多部裝置只列一次。同帳號同時在不同裝置選用不同角色，分開列出 |
 | 活動日期 | 當天有業務 API 請求或有效的在線租約。不計算每日流量（C142） |
 | 每日峰值 | 最高同時在線連線數，以及首次達到的時間。兩次推播之間自 20 增至 35 再回到 20，仍記 35（C143） |
 | 總使用者數 | 已註冊且未合併至其他帳號的正式會員。含網站管理員、無角色與封禁中的會員。排除訪客及 Telegram 系統作者（C139、C140） |
@@ -285,7 +291,10 @@ moderation 對其他模組的公開介面如下。
 ### 2. 對外行為
 
 - 公開查詢目前在線人數（頁面初始化用）。
-- 公開摘要約每分鐘更新註冊會員總數。摘要與管理儀表板兩條路由在前端接入前只在整合測試掛載。
+- 匿名瀏覽者也能查詢、搜尋線上角色。名單可用角色 ID 指定私訊對象，不提供帳號、角色代碼或工作階段 ID。私訊資格另由訊息模組核對。
+- 最後一條連線正常關閉即移出名單，異常中斷時最遲於最後續租兩分鐘後到期。工作階段已撤銷、逾期、訪客身分結束或帳號合併時，不等租約到期就從下一次查詢排除。切角或角色資料變更依查詢當下的資料顯示。
+- 首次載入、收到 `system.online_characters_changed`、重連或重新同步時，從第一頁重新取得名單。查詢失敗時顯示暫時無法取得，不以大廳發言紀錄代替。
+- 公開摘要約每分鐘更新註冊會員總數。線上角色名單、摘要與管理儀表板路由在前端接入前只在整合測試掛載。
 - 在線人數每 10 秒推送一次，數字沒變時不送（design/08）。
 
 ### 3. 每日彙整

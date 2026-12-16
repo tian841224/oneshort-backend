@@ -139,7 +139,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if g.presence != nil {
 		pctx, pcancel := context.WithTimeout(connCtx, presenceTimeout)
-		if err := g.presence.Register(pctx, c.id); err != nil {
+		if err := g.presence.Register(pctx, c.id, p.SessionID); err != nil {
 			g.logger.WarnContext(connCtx, "登記在線狀態失敗", slog.Any("error", err))
 		}
 		pcancel()
@@ -150,7 +150,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.connLimiter.Release(connCtx, c.limitBucket, c.id.String())
 		if g.presence != nil {
 			pctx, pcancel := context.WithTimeout(context.WithoutCancel(connCtx), presenceTimeout)
-			if err := g.presence.Unregister(pctx, c.id); err != nil {
+			if err := g.presence.Unregister(pctx, c.id, p.SessionID); err != nil {
 				g.logger.WarnContext(connCtx, "移除在線狀態失敗", slog.Any("error", err))
 			}
 			pcancel()
