@@ -85,7 +85,7 @@ func cancelConflictingApplications(ctx context.Context, q *sqlcgen.Queries, acco
 func (m *Module) resolveLeaderPlacement(ctx context.Context, tx db.Tx, partyID, characterID, accountID uuid.UUID, affected []uuid.UUID, policy domain.Policy) error {
 	q := sqlcgen.New(tx)
 	if policy.VisitorsAllowed() {
-		if err := q.DeletePartyVisit(ctx, sqlcgen.DeletePartyVisitParams{PartyID: partyID, CharacterID: characterID}); err != nil {
+		if err := q.DeleteAccountVisits(ctx, sqlcgen.DeleteAccountVisitsParams{PartyID: partyID, AccountID: accountID}); err != nil {
 			return err
 		}
 	}
@@ -149,6 +149,9 @@ func (m *Module) announcePartyChange(ctx context.Context, tx db.Tx, party locked
 	if changed && status == domain.StatusHidden && party.Policy.VisitorsAllowed() {
 		if err := m.suspendVisitSubscriptions(ctx, tx, id); err != nil {
 			return err
+		}
+		if err := sqlcgen.New(tx).ClearVisitorChat(ctx, id); err != nil {
+			return fmt.Errorf("party: 清除看房隊聊起點失敗: %w", err)
 		}
 	}
 	room := realtime.PartyRoom(id)

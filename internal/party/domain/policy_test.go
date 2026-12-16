@@ -75,10 +75,20 @@ func TestPolicy_SchedulingAllowed(t *testing.T) {
 	require.False(t, domain.Policy{Kind: domain.KindQuick, Scope: domain.ScopePublic}.SchedulingAllowed(), "快速隊伍不能預約")
 }
 
+func TestPolicy_VisitorChatAllowed(t *testing.T) {
+	for _, kind := range []domain.Kind{domain.KindQuick, domain.KindStandard} {
+		open := domain.Policy{Kind: kind, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}
+		require.True(t, open.VisitorChatAllowed(false), kind)
+		require.False(t, open.VisitorChatAllowed(true), "審核房只給在隊者")
+		guild := domain.Policy{Kind: kind, Scope: domain.ScopeGuild, Timing: domain.TimingImmediate}
+		require.False(t, guild.VisitorChatAllowed(false), "公會範圍只給在隊者")
+	}
+}
+
 func TestPolicy_VisitorsAllowed(t *testing.T) {
 	require.True(t, domain.Policy{Kind: domain.KindQuick, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}.VisitorsAllowed())
 	require.False(t, domain.Policy{Kind: domain.KindQuick, Scope: domain.ScopeGuild, Timing: domain.TimingImmediate}.VisitorsAllowed())
-	require.False(t, domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}.VisitorsAllowed())
+	require.True(t, domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}.VisitorsAllowed())
 	require.False(t, domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopeGuild, Timing: domain.TimingScheduled}.VisitorsAllowed())
 }
 

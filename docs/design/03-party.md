@@ -100,7 +100,7 @@ covers:
 | `party_slots` | `id`, `party_id`, `slot_order`, `job_class_ids smallint[]`（職業 OR 條件，空陣列代表不限）, `min_level`, `max_level`, `is_required`, `note` | `UNIQUE(party_id, slot_order) DEFERRABLE INITIALLY DEFERRED`；`slot_order` 1–6（每隊最多 6 格）；`UNIQUE(id, party_id)` 讓成員與申請的複合外鍵保證席位屬於同一支隊伍 |
 | `party_members` | `id`, `party_id`, `slot_id`（歷史成員可為 NULL）, `character_id`（NULL = 手動佔位）, `role`（`LEADER`／`MEMBER`）, `exclusive`, `quick_password_verified`（只有在隊角色可以保留快速隊伍密碼驗證）, `placeholder_label`（1–20 字元，只有手動佔位有）, `joined_at`, `chat_after_id`, `left_at`, `leave_reason`, `member_count_at_leave`, `left_revision`（見 §7） | 見下方索引；**不刪除，只結束**；手動佔位不佔用活動排他、隊長必須是真實角色、在隊的成員一定有席位 |
 | `party_applications` | `id`, `party_id`, `character_id`, `preferred_slot_id`, `status`, `cancel_reason`, `created_at`, `decided_at`, `decided_by`（審核者的 `character_id`，系統自動接受或取消時為 NULL；外鍵 `ON DELETE SET NULL`） | `UNIQUE(party_id, character_id) WHERE status='PENDING'`；沒有申請訊息欄位（文件未定義申請訊息的規則）；`cancel_reason`：`APPLICANT`、`ACCEPTED_ELSEWHERE`、`NO_COMPATIBLE_SLOT`、`PARTY_CLOSED`、`REMOVED_BY_EDIT`、`GUILD_LEFT`、`GUEST_EXPIRED`、`SETTINGS_CHANGED`，只有 `CANCELLED` 才有 |
-| `party_visitors` | `party_id`, `character_id`, `password_verified`, `entered_at` | 只用於 QUICK；`PRIMARY KEY(party_id, character_id)` |
+| `party_visitors` | `party_id`, `character_id`, `password_verified`, `entered_at`, `chat_after_id` | 公開隊伍的看房者；`chat_after_id` 為隊聊起點，空值代表沒有隊聊資格（§14.3）；`PRIMARY KEY(party_id, character_id)` |
 | `party_password_grants` | `party_id`, `account_id`, `granted_at`, `expires_at` | 密碼驗證成功後的短效檢視授權（見 §9）；`PRIMARY KEY(party_id, account_id)`；`account_id` → `identity.accounts(id)` `ON DELETE CASCADE` |
 | `demo_parties` | `sample`, `party_id` | `sample` 為主鍵，限 `QUICK`、`SCHEDULED`。`party_id` 唯一，參照 `parties(id) ON DELETE CASCADE`。依記錄辨識示範隊伍，改名或隱藏仍保留 |
 
@@ -435,17 +435,25 @@ STANDARD 按帳號通知所有成員並送隊伍房間。QUICK 只通知房主�
 
 ## 14. 快速隊伍進房與看房資格（3.6）
 
-看房者（visitor）代表已進入快速隊伍房間、尚未入隊的角色。會員與訪客帳號都能看房。看房不佔席位，不受額滿、活動排他或未綁 Discord 限制，也不更新隊伍版本或活動時間。申請與加入仍依 §11、§12 檢查。
+看房者（visitor）代表已進入公開隊伍（一般與快速）房間、尚未入隊的角色。會員與訪客帳號都能看房。看房不佔席位，不受額滿、活動排他或未綁 Discord 限制，也不更新隊伍版本或活動時間。申請與加入仍依 §11、§12 檢查。
 
 快速隊伍只有開放房、密碼房和審核房三種加入方式。**密碼與審核互斥**。建立或編輯房間後若 `requires_password` 和 `requires_approval` 會同時為 true，回 400 `PARTY_INVALID`（欄位 `requires_approval`），不變更既有申請或看房資格。切換方式可在同一個 `PATCH` 關閉原設定、開啟新設定。建立與編輯都依 `Policy.PasswordAndApprovalMayCoexist` 驗證，資料庫另有 `parties_quick_auth_ck` 約束。
 
 ### 14.1 進房與詳情
 
 - `PUT /parties/{partyId}/visitors/me` 需要 session，帶 `{character_id, password?}`，成功回 204。角色必須是帳號本人名下的有效角色。重送保留第一次進房時間，指定已在隊角色不改身分，同帳號仍有待審申請時也不建立額外的看房資格。
-- 只開放 `RECRUITING` 與 `ACTIVE` 的公開快速隊伍。隱藏、關閉或不存在回 404 `PARTY_NOT_FOUND`。一般隊伍回 409 `PARTY_JOIN_METHOD_INVALID`。同帳號在本隊累計被踢三次回 403 `PARTY_KICK_LIMIT_REACHED`。
+- 只開放 `RECRUITING` 與 `ACTIVE` 的公開隊伍。隱藏、關閉或不存在回 404 `PARTY_NOT_FOUND`。公會範圍的隊伍回 409 `PARTY_JOIN_METHOD_INVALID`。同帳號在本隊累計被踢三次回 403 `PARTY_KICK_LIMIT_REACHED`。
+- `DELETE /parties/{partyId}/visitors/me` 離房，需要 session，回 204。移除帳號在本房的看房紀錄並撤銷狀態與隊聊訂閱，沒有看房紀錄也回 204。在隊帳號不受影響。
 - 開放房的詳情向所有人顯示遊戲頻道。大廳卡片仍依 `show_channel_on_card`。密碼房和審核房只有成員與管理者看得到頻道。
-- 詳情的 `viewer.is_visitor` 與狀態訂閱依同一份帳號資格判斷。成員優先，其次是待審申請，再來才是看房者。看房者可訂閱 `party:{id}`，不可訂閱聊天。只有待審資格時不得訂閱任一房間。
+- 詳情的 `viewer.is_visitor` 與狀態訂閱依同一份帳號資格判斷。成員優先，其次是待審申請，再來才是看房者。看房者可訂閱 `party:{id}`；取得隊聊資格的看房者另可讀寫聊天（§14.3）。只有待審資格時不得訂閱任一房間。
 - 手動或閒置隱藏時，按帳號撤銷非成員的 `party:{id}` 訂閱，保留看房紀錄與原本的密碼驗證（C81）。重新公開後可重新訂閱，期間若改密碼仍依 §14.2 重新驗證。
+
+### 14.3 看房者隊聊（C156）
+
+- 資格：公開隊伍（一般與快速）的開放房，以及已用進房（`PUT /visitors/me`）通過密碼驗證的房間。單純 `password-checks`、送出申請都不產生隊聊資格。審核房（含「密碼＋審核」並存的一般房）與公會隊伍只給在隊者。匿名者先建立角色。
+- 起點：進房時記下當下最新訊息編號為 `party_visitors.chat_after_id`，之前的訊息不讀、不顯示。重送進房不重算。空值代表沒有隊聊資格。發言只能用目前選取且有看房紀錄的角色，同帳號多個角色看房時讀取以最早的起點為準。
+- 收回：離房、撤銷或清除看房紀錄（登出、過期、換密碼、關團）、改成需審核、隱藏都收回資格並撤銷隊聊訂閱。改成需審核與隱藏只清除起點，看房狀態維持，需重新進房才恢復聊天。離隊或取消申請回到看房狀態時不自動恢復。重新進房重算起點，離開期間的訊息不補發。
+- 轉為成員：申請自動接受或被接受時，成員起點沿用同帳號的看房起點（同帳號已有成員時仍沿用原成員起點），並清除帳號在本房的看房紀錄。不補發看房前的訊息，也不重複訂閱。
 
 ### 14.2 同帳號共用進房驗證
 
@@ -619,7 +627,7 @@ CLOSED                       唯讀，不能修改、不能重新顯示
 - 加入方式：開放、密碼、審核三種。審核制下申請建立待審；接受時同樣重新確認申請角色仍有效（§6.2）。
 - 已是成員的人再次加入，視為成功、不重複加入。
 - 快速隊伍也受活動排他限制（C37）。
-- 有「看房者（visitor）」狀態：進房但尚未成為成員的人。聊天只有房主與已加入的成員能讀、能發；visitor 與待審者不行。
+- 有「看房者（visitor）」狀態：進房但尚未成為成員的人。聊天只有房主與已加入的成員能讀、能發；看房者只有在公開隊伍的開放房或已通過密碼的房間，主動進房後才有（§14.3，C156）。待審者不行。
 - 遊戲頻道：開放房在查看詳情時任何人都看得到；大廳卡片在房主開啟「卡片顯示頻道」時顯示；密碼房與審核房未公開時一律隱藏。
 - 訪客佔位者若同時提供職業與等級，席位顯示比照一般隊伍；只提供其一則只顯示暱稱。這只影響顯示，不影響誰能加入。
 - 閒置提醒只發給房主，確認仍在也由房主進行；找不到房主時不提醒，直接以 `LEADER_EXPIRED` 關閉。

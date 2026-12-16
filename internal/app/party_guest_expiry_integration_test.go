@@ -198,7 +198,7 @@ func TestPartyGuestExpiry_EndsOnlyGuestApplicationsAndVisits(t *testing.T) {
 					EXISTS(SELECT 1 FROM party.party_visitors v WHERE v.party_id=$1 AND v.character_id=c.id),
 					EXISTS(SELECT 1 FROM party.party_password_grants g WHERE g.party_id=$1 AND g.account_id=c.account_id),
 					EXISTS(SELECT 1 FROM platform.outbox_events e WHERE e.room='account:'||c.account_id::text
-						AND e.type='subscription.revoked' AND e.data->>'room'=$3)
+						AND e.type='subscription.revoked' AND (e.data->>'room'=$3 OR e.data->'rooms' @> to_jsonb($3::text)))
 					FROM identity.characters c WHERE c.id=$2`, quick.ID, actor.characterID, "party:"+quick.ID.String()).Scan(&visit, &grant, &revoked))
 				require.Equal(t, actor == other, visit)
 				require.Equal(t, actor == other, grant)

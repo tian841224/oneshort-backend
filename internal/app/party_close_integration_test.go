@@ -190,7 +190,7 @@ func TestPartyClose_QuickPartyClearsVisitsAndGrants(t *testing.T) {
 	s.disbandParty(t, leader, room.ID, 204)
 	checkAccess(0, 0, 0)
 	require.Equal(t, 1, s.partyRevocations(t, room.ID, player))
-	require.Zero(t, s.partyRevocations(t, room.ID, visitor))
+	require.Equal(t, 1, s.partyRevocations(t, room.ID, visitor), "通過密碼進房的看房者有隊聊資格，關團時一併撤銷狀態與聊天")
 	require.Len(t, filter(s.notificationTypes(t, player), "party.closed"), 1)
 	require.NotContains(t, s.notificationTypes(t, visitor), "party.closed")
 	for _, actor := range []partyActor{visitor, player} {
@@ -199,11 +199,7 @@ func TestPartyClose_QuickPartyClearsVisitsAndGrants(t *testing.T) {
 			JOIN identity.characters c ON e.room='account:'||c.account_id::text
 			WHERE c.id=$1 AND e.type='subscription.revoked' AND e.data->>'room'=$2`,
 			actor.characterID, "party:"+room.ID.String()).Scan(&single))
-		if actor == visitor {
-			require.Equal(t, 1, single)
-		} else {
-			require.Zero(t, single)
-		}
+		require.Zero(t, single, "狀態與聊天的撤銷合併在同一個事件，不另送只撤銷狀態的事件")
 	}
 }
 

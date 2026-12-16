@@ -103,10 +103,10 @@ WITH owned AS (
     FROM party.member_periods_v AS m JOIN owned ON owned.id = m.character_id
     WHERE m.party_id = $2 AND (m.left_at IS NULL OR m.leave_reason = 'PARTY_CLOSED')
 ), visits AS (
-    SELECT v.password_verified FROM party.party_visitors AS v JOIN owned ON owned.id = v.character_id
+    SELECT v.password_verified, v.chat_after_id FROM party.party_visitors AS v JOIN owned ON owned.id = v.character_id
     WHERE v.party_id = $2
 )
-SELECT p.kind, p.scope, p.guild_id, p.timing, p.status, p.requires_password,
+SELECT p.kind, p.scope, p.guild_id, p.timing, p.status, p.requires_password, p.requires_approval,
        COALESCE(gm.role, '')::text AS guild_role,
        EXISTS (SELECT 1 FROM members WHERE left_at IS NULL) AS is_member,
        COALESCE((SELECT min(chat_after_id) FROM members WHERE left_at IS NULL), 0)::bigint AS chat_after_id,
@@ -115,6 +115,8 @@ SELECT p.kind, p.scope, p.guild_id, p.timing, p.status, p.requires_password,
        EXISTS (SELECT 1 FROM party.party_applications AS a JOIN owned ON owned.id = a.character_id
                WHERE a.party_id = p.id AND a.status = 'PENDING') AS pending,
        EXISTS (SELECT 1 FROM visits) AS visited,
+       EXISTS (SELECT 1 FROM visits WHERE chat_after_id IS NOT NULL) AS visit_chat,
+       COALESCE((SELECT min(chat_after_id) FROM visits), 0)::bigint AS visit_chat_after_id,
        (EXISTS (SELECT 1 FROM visits WHERE password_verified)
           OR EXISTS (SELECT 1 FROM members WHERE left_at IS NULL AND quick_password_verified))::boolean AS quick_verified
 FROM party.parties AS p
@@ -134,6 +136,7 @@ type GetPartyAccessRow struct {
 	Timing           string
 	Status           string
 	RequiresPassword bool
+	RequiresApproval bool
 	GuildRole        string
 	IsMember         bool
 	ChatAfterID      int64
@@ -141,6 +144,8 @@ type GetPartyAccessRow struct {
 	MemberAtClose    bool
 	Pending          bool
 	Visited          bool
+	VisitChat        bool
+	VisitChatAfterID int64
 	QuickVerified    bool
 }
 
@@ -155,6 +160,7 @@ func (q *Queries) GetPartyAccess(ctx context.Context, arg GetPartyAccessParams) 
 		&i.Timing,
 		&i.Status,
 		&i.RequiresPassword,
+		&i.RequiresApproval,
 		&i.GuildRole,
 		&i.IsMember,
 		&i.ChatAfterID,
@@ -162,6 +168,8 @@ func (q *Queries) GetPartyAccess(ctx context.Context, arg GetPartyAccessParams) 
 		&i.MemberAtClose,
 		&i.Pending,
 		&i.Visited,
+		&i.VisitChat,
+		&i.VisitChatAfterID,
 		&i.QuickVerified,
 	)
 	return i, err

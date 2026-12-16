@@ -129,7 +129,7 @@ func (m *Module) RevokeGuildManagement(ctx context.Context, tx db.Tx, guildIDs [
 	}
 	evs := make([]realtime.Event, 0, len(ids))
 	for _, id := range ids {
-		evs = append(evs, revokeVisit(id, accountID))
+		evs = append(evs, revokeVisit(id, accountID, false))
 	}
 	return m.outbox.Enqueue(ctx, tx, evs...)
 }
@@ -146,7 +146,7 @@ func guildClosureRevocations(ctx context.Context, q *sqlcgen.Queries, party lock
 	evs := make([]realtime.Event, 0, len(managers))
 	for _, id := range managers {
 		if !slices.ContainsFunc(members, func(member sqlcgen.EndMembershipsForClosureRow) bool { return member.AccountID == id }) {
-			evs = append(evs, revokeVisit(party.ID, id))
+			evs = append(evs, revokeVisit(party.ID, id, false))
 		}
 	}
 	return evs, nil

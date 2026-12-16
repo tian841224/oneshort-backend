@@ -38,16 +38,16 @@ func TestPartyVisitor_StatusSubscription(t *testing.T) {
 	subscribe(realtime.RoomPartiesPublic, true)
 	startGatewayAndOutbox(t, s.container, false)
 	readWSUntil(t, ws, func(e realtime.WireEvent) bool { return e.Type == realtime.EventSystemResync })
-	revoked := func() {
+	revoked := func(withChat bool) {
 		t.Helper()
 		event := readWSUntil(t, ws, func(e realtime.WireEvent) bool { return e.Type == realtime.EventSubscriptionRevoked })
 		var data realtime.SubscriptionRevoked
 		require.NoError(t, json.Unmarshal(event.Data, &data))
 		require.True(t, data.Matches(room))
-		require.False(t, data.Matches(room+":chat"))
+		require.Equal(t, withChat, data.Matches(room+":chat"))
 		var id string
 		require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT id::text FROM platform.outbox_events
-			WHERE room=$1 AND type='subscription.revoked' AND data->>'room'=$2
+			WHERE room=$1 AND type='subscription.revoked' AND (data->>'room'=$2 OR data->'rooms' @> to_jsonb($2::text))
 			ORDER BY id DESC LIMIT 1`, event.Room, room).Scan(&id))
 		require.Equal(t, id, event.ID)
 	}
@@ -57,18 +57,18 @@ func TestPartyVisitor_StatusSubscription(t *testing.T) {
 	subscribe(room+":chat", false)
 	subscribe(room+":other", false)
 	app, _ := s.apply(t, player, party.ID, "", 201)
-	revoked()
+	revoked(false)
 	subscribe(room, false)
 	r, _ := s.send(t, http.MethodDelete, fmt.Sprintf("/parties/%s/applications/%s", party.ID, app.ID), randomIP(), player.token, "")
 	require.Equal(t, 204, r.status, string(r.body))
 	subscribe(room, true)
 	s.patchParty(t, leader, party.ID, `{"requires_approval":false,"requires_password":true,"password":"first"}`, 200)
-	revoked()
+	revoked(false)
 	subscribe(room, false)
 	s.enterQuick(t, player, party.ID, "first", 204)
 	subscribe(room, true)
 	s.patchParty(t, leader, party.ID, `{"password":"second"}`, 200)
-	revoked()
+	revoked(true)
 	subscribe(room, false)
 	s.visitorCaseJoin(t, player, party.ID, "second", 204)
 	subscribe(room, true)
