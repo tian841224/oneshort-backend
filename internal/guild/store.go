@@ -15,8 +15,8 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
 
-func (m *Module) lockGuild(ctx context.Context, tx db.Tx, p principal.Principal, guildID uuid.UUID) (sqlcgen.GuildGuild, principal.Principal, error) {
-	fresh, err := m.identity.LockSession(ctx, tx, p)
+func (m *Module) lockGuild(ctx context.Context, tx db.Tx, p principal.Principal, guildID uuid.UUID, related ...uuid.UUID) (sqlcgen.GuildGuild, principal.Principal, error) {
+	fresh, err := m.identity.LockSessionWithAccounts(ctx, tx, p, related)
 	if err != nil {
 		return sqlcgen.GuildGuild{}, principal.Principal{}, err
 	}
@@ -78,8 +78,8 @@ func setMemberRole(ctx context.Context, q *sqlcgen.Queries, guildID, accountID u
 }
 
 // 資料庫唯一索引限制最多一位會長。移除成員或改職務後，還需確認有效公會有會長。
-func checkLeader(ctx context.Context, q *sqlcgen.Queries, guildID uuid.UUID) error {
-	ok, err := q.HasGuildLeader(ctx, guildID)
+func checkLeader(ctx context.Context, q *sqlcgen.Queries, guildIDs ...uuid.UUID) error {
+	ok, err := q.HasGuildLeader(ctx, guildIDs)
 	if err != nil {
 		return fmt.Errorf("guild: 檢查會長失敗: %w", err)
 	}

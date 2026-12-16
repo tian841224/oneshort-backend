@@ -75,18 +75,18 @@ func (q *Queries) DeleteGuildBossConfigs(ctx context.Context, guildID uuid.UUID)
 const deleteMemberWeeklyParticipations = `-- name: DeleteMemberWeeklyParticipations :exec
 DELETE FROM guild.guild_weekly_participations AS wp
 USING identity.character_profiles_v AS c
-WHERE wp.guild_id = $1
+WHERE wp.guild_id = ANY($1::uuid[])
   AND c.id = wp.character_id
   AND c.account_id = $2
 `
 
 type DeleteMemberWeeklyParticipationsParams struct {
-	GuildID   uuid.UUID
+	GuildIds  []uuid.UUID
 	AccountID uuid.UUID
 }
 
 func (q *Queries) DeleteMemberWeeklyParticipations(ctx context.Context, arg DeleteMemberWeeklyParticipationsParams) error {
-	_, err := q.db.Exec(ctx, deleteMemberWeeklyParticipations, arg.GuildID, arg.AccountID)
+	_, err := q.db.Exec(ctx, deleteMemberWeeklyParticipations, arg.GuildIds, arg.AccountID)
 	return err
 }
 

@@ -56,18 +56,18 @@ func (q *Queries) CancelGuildPartyApplications(ctx context.Context, arg CancelGu
 	return items, nil
 }
 
-const deleteGuildPartyGrants = `-- name: DeleteGuildPartyGrants :exec
+const deleteAccountPartyGrants = `-- name: DeleteAccountPartyGrants :exec
 DELETE FROM party.party_password_grants
 WHERE party_id = ANY($1::uuid[]) AND account_id = $2
 `
 
-type DeleteGuildPartyGrantsParams struct {
+type DeleteAccountPartyGrantsParams struct {
 	PartyIds  []uuid.UUID
 	AccountID uuid.UUID
 }
 
-func (q *Queries) DeleteGuildPartyGrants(ctx context.Context, arg DeleteGuildPartyGrantsParams) error {
-	_, err := q.db.Exec(ctx, deleteGuildPartyGrants, arg.PartyIds, arg.AccountID)
+func (q *Queries) DeleteAccountPartyGrants(ctx context.Context, arg DeleteAccountPartyGrantsParams) error {
+	_, err := q.db.Exec(ctx, deleteAccountPartyGrants, arg.PartyIds, arg.AccountID)
 	return err
 }
 
@@ -136,7 +136,7 @@ func (q *Queries) ListGuildDepartureParties(ctx context.Context, arg ListGuildDe
 
 const listGuildManagementRooms = `-- name: ListGuildManagementRooms :many
 SELECT p.id FROM party.parties AS p
-WHERE p.guild_id = $1::uuid AND p.status <> 'CLOSED'
+WHERE p.guild_id = ANY($1::uuid[]) AND p.status <> 'CLOSED'
   AND NOT EXISTS (
       SELECT 1 FROM party.party_members AS m
       JOIN identity.character_profiles_v AS c ON c.id = m.character_id
@@ -146,13 +146,13 @@ ORDER BY p.id
 `
 
 type ListGuildManagementRoomsParams struct {
-	GuildID   uuid.UUID
+	GuildIds  []uuid.UUID
 	AccountID uuid.UUID
 }
 
 // 在隊的幹部降職後仍可依在隊資格收取更新。
 func (q *Queries) ListGuildManagementRooms(ctx context.Context, arg ListGuildManagementRoomsParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, listGuildManagementRooms, arg.GuildID, arg.AccountID)
+	rows, err := q.db.Query(ctx, listGuildManagementRooms, arg.GuildIds, arg.AccountID)
 	if err != nil {
 		return nil, err
 	}

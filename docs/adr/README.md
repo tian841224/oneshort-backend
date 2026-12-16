@@ -33,7 +33,7 @@
 | [ADR-DRAFT-18](ADR-DRAFT-18-ci-auto-fix-and-merge.md) | CI 自動修正審查發現並自動合併（實作由 ADR-DRAFT-22 取代） | CI |
 | [ADR-DRAFT-19](ADR-DRAFT-19-account-party-exclusivity.md) | 同帳號的角色只能在同一支即時隊伍佔位（訪客生命週期部分由 ADR-DRAFT-23 取代） | party、identity |
 | [ADR-DRAFT-20](ADR-DRAFT-20-party-chat-visibility.md) | 依連續在隊期間限制隊聊歷史與即時訊息（訪客生命週期部分由 ADR-DRAFT-23 取代） | party、messaging、realtime |
-| [ADR-DRAFT-21](ADR-DRAFT-21-session-lock-and-party-notifications.md) | 讓隊伍操作等鎖時仍能寫入收件帳號的通知（訪客生命週期部分由 ADR-DRAFT-23 取代） | identity、party、messaging |
+| [ADR-DRAFT-21](ADR-DRAFT-21-session-lock-and-party-notifications.md) | 讓隊伍操作等鎖時仍能寫入收件帳號的通知（訪客生命週期部分由 ADR-DRAFT-23 取代，會員合併部分由 ADR-DRAFT-32 取代） | identity、party、messaging |
 | [ADR-DRAFT-22](ADR-DRAFT-22-shared-ai-pr-workflow.md) | 以固定版本的共用流程執行 AI PR 自動化 | CI |
 | [ADR-DRAFT-23](ADR-DRAFT-23-guest-lifecycle.md) | 分開處理訪客註冊與訪客身分結束 | identity、party、messaging、app |
 | [ADR-DRAFT-24](ADR-DRAFT-24-idempotent-replay-authorization.md) | 在重放配對回應前重驗目前職務 | platform/httpx、guild |
@@ -44,6 +44,7 @@
 | [ADR-DRAFT-29](ADR-DRAFT-29-discord-ban-lock.md) | 在帳號鎖之前依 Discord 身分協調封禁與登入、綁定及合併 | identity、moderation |
 | [ADR-DRAFT-30](ADR-DRAFT-30-telegram-webhook.md) | Telegram 私訊的驗證、系統作者及更新去重 | platform/httpx、identity、moderation |
 | [ADR-DRAFT-31](ADR-DRAFT-31-daily-online-peak.md) | 即時在線峰值、活動日期與固定秒數排程 | stats、platform/scheduler、組裝根 |
+| [ADR-DRAFT-32](ADR-DRAFT-32-member-merge-locks.md) | 會員合併等待公會與隊伍鎖時允許通知檢查帳號和角色外鍵 | identity、guild、party、messaging |
 
 ## 新增 ADR 的時機
 

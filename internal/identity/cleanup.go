@@ -122,8 +122,8 @@ func (m *Module) purgeExpiredGuestAccount(ctx context.Context, id uuid.UUID, clo
 			}
 			return fmt.Errorf("鎖定待清除訪客帳號失敗: %w", err)
 		}
-		if m.guestPurge != nil {
-			canPurge, err := m.guestPurge.OnGuestPurging(ctx, tx, id)
+		if m.messaging != nil {
+			canPurge, err := m.messaging.OnGuestPurging(ctx, tx, id)
 			if err != nil || !canPurge {
 				return err
 			}

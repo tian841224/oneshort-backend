@@ -12,7 +12,7 @@ ORDER BY account_id;
 -- name: ListGuildManagementRooms :many
 -- 在隊的幹部降職後仍可依在隊資格收取更新。
 SELECT p.id FROM party.parties AS p
-WHERE p.guild_id = sqlc.arg(guild_id)::uuid AND p.status <> 'CLOSED'
+WHERE p.guild_id = ANY(sqlc.arg(guild_ids)::uuid[]) AND p.status <> 'CLOSED'
   AND NOT EXISTS (
       SELECT 1 FROM party.party_members AS m
       JOIN identity.character_profiles_v AS c ON c.id = m.character_id
@@ -55,6 +55,6 @@ WITH cancelled AS (
 )
 SELECT id, party_id FROM cancelled ORDER BY party_id, id;
 
--- name: DeleteGuildPartyGrants :exec
+-- name: DeleteAccountPartyGrants :exec
 DELETE FROM party.party_password_grants
 WHERE party_id = ANY(sqlc.arg(party_ids)::uuid[]) AND account_id = sqlc.arg(account_id);

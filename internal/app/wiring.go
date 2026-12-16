@@ -181,11 +181,6 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		PasswordKeys:     passwordKeys,
 		TrustedProxyHops: p.Config.Environment.HTTP.TrustedProxyHops,
 	})
-	c.Identity.Wire(c.Party, c.Messaging)
-	if err := c.Identity.Validate(); err != nil {
-		_ = c.Close()
-		return nil, err
-	}
 	c.Guild = guild.New(guild.Deps{
 		Pool:             p.Pool,
 		Tx:               c.Tx,
@@ -196,9 +191,6 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		Limiter:          c.Limiter,
 		TrustedProxyHops: p.Config.Environment.HTTP.TrustedProxyHops,
 	})
-	c.Party.Wire(c.Guild)
-	c.Messaging.Wire(c.Party, c.Guild)
-	c.Guild.Wire(c.Party, c.Messaging)
 	c.Moderation = moderation.New(moderation.Deps{
 		Logger: p.Logger,
 		Telegram: moderation.TelegramConfig{
@@ -215,6 +207,14 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		Guild:    c.Guild,
 		Outbox:   c.Outbox,
 	})
+	c.Identity.Wire(c.Guild, c.Party, c.Messaging, c.Moderation)
+	c.Party.Wire(c.Guild)
+	c.Messaging.Wire(c.Party, c.Guild)
+	c.Guild.Wire(c.Party, c.Messaging)
+	if err := c.Identity.Validate(); err != nil {
+		_ = c.Close()
+		return nil, err
+	}
 	c.Stats = stats.New(stats.Deps{
 		Pool:        p.Pool,
 		Tx:          c.Tx,

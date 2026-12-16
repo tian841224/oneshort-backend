@@ -74,7 +74,7 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 | `moderation` | identity、party、guild | 重驗管理員資格、封禁、強制關團、強制解散公會。公告及跑馬燈直接使用 platform 的 outbox |
 | `messaging` | identity、party、guild | 會員偏好寫入的 session 與帳號身分重驗、聊天權限判斷（目前角色、隊伍成員、公會成員） |
 | `stats` | identity | 會員總數 |
-| `identity` | 透過 `PartyLifecycle`、`GuestPurgeHook` 回呼 party、messaging，示範資料透過 `DemoGuildSeeder`、`DemoPartySeeder`、`DemoAnnouncementSeeder` 回呼 guild、party、moderation。角色職業以外鍵指向 `catalog.job_classes` | 會員間的合併檢查、結束訪客身分、清除前確認訊息期限、建立示範公會、隊伍與公告 |
+| `identity` | 透過 `AccountMerger`、`PartyLifecycle`、`MessagingLifecycle` 呼叫 guild、party、messaging、moderation，示範資料透過 `DemoGuildSeeder`、`DemoPartySeeder`、`DemoAnnouncementSeeder` 回呼 guild、party、moderation。角色職業以外鍵指向 `catalog.job_classes` | 會員合併檢查與資料移轉、結束訪客身分、清除前確認訊息期限、建立示範公會、隊伍與公告 |
 | 所有模組 | `platform/*`、`kernel` | 技術元件與共用值型別 |
 | `platform` | **不得 import 任何業務模組** | 需要業務能力時（解析 session、在線租約、房間授權），由 platform 定義介面、模組實作、組裝根注入，例如 `principal.Resolver`（identity 實作）、`realtime.PresenceTracker`（stats 實作）、`realtime.RoomAuthorizer`（各模組實作）、`realtime.ClientOpHandler`（messaging 實作 `chat.send`） |
 

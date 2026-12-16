@@ -247,6 +247,22 @@ func (q *Queries) ListPublicBugReports(ctx context.Context, arg ListPublicBugRep
 	return items, nil
 }
 
+const moveBugReportsToAccount = `-- name: MoveBugReportsToAccount :exec
+UPDATE moderation.bug_reports
+SET reporter_account_id = $1::uuid
+WHERE reporter_account_id = $2::uuid
+`
+
+type MoveBugReportsToAccountParams struct {
+	TargetAccountID uuid.UUID
+	SourceAccountID uuid.UUID
+}
+
+func (q *Queries) MoveBugReportsToAccount(ctx context.Context, arg MoveBugReportsToAccountParams) error {
+	_, err := q.db.Exec(ctx, moveBugReportsToAccount, arg.TargetAccountID, arg.SourceAccountID)
+	return err
+}
+
 const updateBugReport = `-- name: UpdateBugReport :one
 UPDATE moderation.bug_reports
 SET status = $2, developer_reply = $3, updated_at = GREATEST(updated_at, $4::timestamptz)

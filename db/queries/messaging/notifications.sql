@@ -123,6 +123,11 @@ SELECT
     NULLIF(unnest(sqlc.arg(actor_character_ids)::uuid[]), '00000000-0000-0000-0000-000000000000'::uuid),
     unnest(sqlc.arg(created_ats)::timestamptz[]);
 
+-- name: MoveNotificationsToAccount :exec
+UPDATE messaging.notifications
+SET account_id = sqlc.arg(target_account_id)
+WHERE account_id = sqlc.arg(source_account_id);
+
 -- name: FindNotificationPreferencesByAccounts :many
 -- 批次讀取多個帳號的通知偏好設定，供 Notify 過濾待寫入通知。
 SELECT

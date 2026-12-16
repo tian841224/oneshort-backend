@@ -64,13 +64,13 @@ WHERE account_id = sqlc.arg(account_id)
 ORDER BY id
 FOR SHARE;
 
--- name: ListCharactersByAccountsForUpdate :many
--- 依主鍵升序一次鎖定多個帳號的全部角色，避免多帳號操作死結。
+-- name: LockAccountMergeCharacters :many
+-- 合併保留角色主鍵，按主鍵升序鎖定所有角色時允許通知參照發起角色。
 SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at
 FROM identity.characters
 WHERE account_id = ANY(sqlc.arg(account_ids)::uuid[])
 ORDER BY id ASC
-FOR UPDATE;
+FOR NO KEY UPDATE;
 
 -- name: MoveCharactersToAccount :execrows
 -- 帳號合併時將來源帳號的全部角色搬移到目標帳號，且一律不設為主要角色。

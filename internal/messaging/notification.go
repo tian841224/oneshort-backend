@@ -1,5 +1,4 @@
-// 用途：messaging 的通知寫入與狀態異動用例：包含跨模組交易內寫入 Notify、
-// 標記單筆／全部已讀、刪除單筆／已讀通知，以及更新通知偏好設定。
+// 用途：寫入與搬移個人通知、標記已讀、刪除通知及更新通知偏好。
 
 package messaging
 
@@ -26,6 +25,19 @@ type preparedNotification struct {
 	typ       NotificationType
 	data      []byte
 	actorID   *uuid.UUID
+}
+
+// MergeAccounts 在雙方帳號已鎖定的交易內搬移既有通知，保留目標帳號的偏好，不重發事件。
+func (m *Module) MergeAccounts(ctx context.Context, tx db.Tx, sourceID, targetID uuid.UUID) error {
+	if tx == nil || sourceID == uuid.Nil || targetID == uuid.Nil || sourceID == targetID {
+		return errors.New("messaging.MergeAccounts: 必須提供交易與兩個不同的帳號 ID")
+	}
+	if err := sqlcgen.New(tx).MoveNotificationsToAccount(ctx, sqlcgen.MoveNotificationsToAccountParams{
+		SourceAccountID: sourceID, TargetAccountID: targetID,
+	}); err != nil {
+		return fmt.Errorf("messaging.MergeAccounts: 搬移個人通知失敗: %w", err)
+	}
+	return nil
 }
 
 // Notify 在呼叫端提供的資料庫交易內依通知偏好過濾後寫入通知，並同交易 enqueue notification.created。

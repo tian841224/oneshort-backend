@@ -116,7 +116,7 @@ INSERT INTO guild.guild_weekly_participations (
 -- name: DeleteMemberWeeklyParticipations :exec
 DELETE FROM guild.guild_weekly_participations AS wp
 USING identity.character_profiles_v AS c
-WHERE wp.guild_id = sqlc.arg(guild_id)
+WHERE wp.guild_id = ANY(sqlc.arg(guild_ids)::uuid[])
   AND c.id = wp.character_id
   AND c.account_id = sqlc.arg(account_id);
 

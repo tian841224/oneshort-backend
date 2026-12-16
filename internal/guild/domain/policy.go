@@ -76,7 +76,7 @@ func RequireGuildMember(a Actor, role Role) error {
 	return nil
 }
 
-// RequireGuildOfficer 限定會長與幹部，查詢申請或公告是否存在前先檢查職務。
+// RequireGuildOfficer 限定會長與幹部，回覆申請或公告是否存在前先檢查職務。
 func RequireGuildOfficer(a Actor, role Role) error {
 	if err := RequireGuildMember(a, role); err != nil {
 		return err

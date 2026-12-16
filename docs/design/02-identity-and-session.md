@@ -160,9 +160,11 @@ Discord 登入、綁定和確認合併在帳號鎖之前取該 Discord ID 的共
 解綁 Discord 時，在同一交易清除帳號作為來源或目標的所有合併憑證；重新綁定後不能使用舊憑證。
 
 - `POST /me/identities/discord`（帶 Discord 回傳的 `code` 與 `state`，state 必須是 `intent=link`）：綁定。已綁在同一帳號上直接成功（200 `{login_methods}`）；目前帳號已綁其他 Discord 回 409 `IDENTITY_DISCORD_ALREADY_LINKED`；該 Discord 已屬於另一個帳號時，回 409 RFC 9457 `application/problem+json` 擴充 `merge_preview`（含雙方帳號與角色摘要、`blockers`、`warnings`）：沒有 blocker 時回 `IDENTITY_MERGE_REQUIRED` 並發一次性 `merge_token`（5 分鐘，以 SHA-256 存於 `identity.merge_intents`）；有 blocker（例如任一方遭封禁）時回 `IDENTITY_MERGE_BLOCKED` 且 `merge_token` 為 `null`（封禁時一併撤銷該帳號所有 session）。
-- `POST /me/account-merges`：以 `merge_token` 確認合併。交易內一次性消費憑證、鎖定雙方帳號與角色、重驗封禁與 blockers（封禁時仍提交 session 撤銷。若預覽後加入隊伍或送出待審申請，確認時回 409 `IDENTITY_MERGE_BLOCKED`，憑證已消耗，保留雙方身分與登入狀態），搬移角色（一律設為非主角色，僅在目標帳號原本沒有啟用角色時推舉來源主角色）與 Discord 綁定、標記來源帳號 `merged_into` 並清除 PIN、撤銷來源帳號全部 session 及目前裝置的舊 session，並換發新會員 session cookie 與 `X-Oneshort-Session: changed`。
+- `POST /me/account-merges` 以 `merge_token` 確認合併。在同一交易鎖住兩個帳號，重讀目標 session、消耗憑證，鎖定角色並重驗封禁、Discord 歸屬及隊伍條件。遭封禁時仍提交 session 撤銷。預覽後入隊或有待審隊伍申請，確認時回 409 `IDENTITY_MERGE_BLOCKED`，只消耗本次憑證，保留兩邊的資料和登入狀態。
+- 確認通過後，依序由 guild、party、messaging、moderation 處理自己的資料（見附錄 §4.2）。這時角色仍屬於來源，才能正確清除來源的每週確認與看房紀錄。若等隊伍鎖期間隱藏預約隊伍重新開放、形成新的阻擋條件，回 409 `PARTY_CONCURRENT_CHANGE`。這種競爭或任何移轉失敗都會回滾整筆交易，包含事件與憑證消耗，有效期內可重試。
+- 最後移轉角色與 Discord 綁定，標記來源帳號 `merged_into` 並清除 PIN，撤銷來源全部 session 及目前裝置的舊 session，換發會員 session cookie 與 `X-Oneshort-Session: changed`。僅處理這次起成功確認的合併，不回填過去已合併的帳號。
 - `DELETE /me/identities/discord`：解除綁定（已無綁定時具冪等性，回 204）；不能移除最後一個可用登入方式（帳號必須同時有 PIN 與至少一個未停用且有角色代碼的角色，否則回 409 `IDENTITY_LAST_LOGIN_METHOD`）。
-- Blocker 規則沿用[附錄](#附錄帳號與登入業務規則)；party 透過 `PartyLifecycle.ListMergeBlockers` 查雙方所有角色，含停用角色。來源與目標分別使用 `SOURCE_` 和 `TARGET_` 前綴。招募中、滿員或佔用即時席位（含隱藏）回 `PARTY_MEMBER`，待審回 `PARTY_APPLICATION_PENDING`。沒有隊伍 ID、名稱或其他房間內容。
+- Blocker 規則沿用[附錄](#附錄帳號與登入業務規則)；party 透過 `PartyLifecycle.ListMergeBlockers` 查雙方所有角色，含停用角色。來源與目標分別使用 `SOURCE_` 和 `TARGET_` 前綴。招募中、滿員或佔用即時席位（含隱藏）回 `PARTY_MEMBER`，待審隊伍申請回 `PARTY_APPLICATION_PENDING`。不揭露隊伍 ID、名稱或房間內容。待審入會申請、通知與問題回報不阻擋合併。
 - worker 工作 `identity.auth-cleanup` 每小時分批刪除 `expires_at <= now` 的過期 `identity.merge_intents`。
 
 ## 5. 訪客生命週期
@@ -208,7 +210,7 @@ Discord 登入、綁定和確認合併在帳號鎖之前取該 Discord ID 的共
 訪客登出、成功登入既有會員及開發用身分切換會立即執行。排程 `identity.guest-expiry` 每 5 分鐘尋找沒有有效 session 的訪客，每個帳號使用獨立交易。已標記過期卻仍有未釋放資格的舊帳號也會被選入，保留原本的過期時間。單筆交易逾時只影響該帳號，排程本身未取消時繼續下一筆。
 
 1. 排程用 `FOR NO KEY UPDATE SKIP LOCKED` 鎖帳號，再按 ID 升序以 `FOR UPDATE` 鎖定所有未撤銷的 session。取得鎖後才讀取目前時間，若任一 session 仍有效就跳過。
-2. identity 撤銷訪客所有 session，首次過期時寫入 `guest_expired_at`。每個入口都只在交易成功後廣播本次撤銷的 session，回滾、重試中的失敗嘗試及已撤銷的 session 不重複廣播。組裝根透過 `identity.Wire(party, messaging)` 註冊處理方法，啟動前以 `Validate` 檢查。party 的 `OnGuestExpired` 沿用原交易，透過 `party.guest_activity_v(account_id, party_id)` 找出受影響隊伍，去重後按 ID 升序鎖定，再查目前資格。
+2. identity 撤銷訪客所有 session，首次過期時寫入 `guest_expired_at`。每個入口都只在交易成功後廣播本次撤銷的 session，回滾、重試中的失敗嘗試及已撤銷的 session 不重複廣播。組裝根透過 `identity.Wire(guild, party, messaging, moderation)` 註冊處理方法，啟動前以 `Validate` 檢查。party 的 `OnGuestExpired` 沿用原交易，透過 `party.guest_activity_v(account_id, party_id)` 找出受影響隊伍，去重後按 ID 升序鎖定，再查目前資格。
 3. 取消訪客所有待審申請，原因為 `GUEST_EXPIRED`。清除本人的看房紀錄和密碼檢視授權，撤銷失去資格的訂閱。其他帳號的看房資格不受影響。
 4. 隊員以 `GUEST_EXPIRED` 離隊，依偏好通知隊長。訪客隊長離開時，由席位最前的其他玩家接任，跳過手動佔位，不另發接任通知。無人可接才以 `LEADER_EXPIRED` 關團。關團沿用 [隊伍規則](03-party.md#32-離隊與關閉原因對照事件與收件者)，包含取消其他待審申請和清除全房看房資格。
 
@@ -236,7 +238,7 @@ Discord 登入、綁定和確認合併在帳號鎖之前取該 Discord ID 的共
 | `LockCharacterShared(ctx, tx, characterID)` | 以共享鎖鎖定任一帳號名下的角色（含已停用），避免申請人取消時角色被同時修改或刪除，找不到時回 `IDENTITY_CHARACTER_NOT_FOUND`。呼叫端先取得帳號鎖 | party（自行取消申請、隊聊發言） |
 | `ListDiscordAccountIDs(ctx, q, ids)` | 批次回傳已綁定 Discord 的帳號 ID | party（修改加入資格）、guild（公會要求綁定時，供試算、建立及確認草案、每週自動配對檢查） |
 | `HasDiscordIdentity(ctx, q, accountID)` | 帳號是否綁定 Discord | party（`allow_unlinked` 檢查） |
-| `Wire(parties PartyLifecycle, guestPurge GuestPurgeHook)` | 啟動前註冊會員合併檢查、訪客離隊和清除前的訊息期限檢查 | 組裝根 |
+| `Wire(guilds AccountMerger, parties PartyLifecycle, messaging MessagingLifecycle, moderation AccountMerger)` | 註冊會員合併、訪客離隊與清除前的訊息期限檢查 | 組裝根 |
 | `Validate()` | 檢查完整服務必要依賴及 `Wire` 是否已明確設定；失敗時不開始服務 | 組裝根 |
 | `DefaultDemoAccounts()` | 回傳三種示範身分的帳號與角色定義，供建立資料及核對固定身分 | CLI 組裝根、guild（示範公會）、party（示範隊伍） |
 | `NewSeeder(SeederDeps)`／`Seeder.SeedDemo(ctx, accounts)` | 輕量寫入器，回傳 `SeedCounts` 中的 `Accounts`、`Characters`、`Guilds`、`Parties`、`Announcements`。僅寫入身分時可省略 `SeederDeps.Guild`、`SeederDeps.Parties` 和 `SeederDeps.Announcement` | CLI 組裝根 |
@@ -247,7 +249,9 @@ Discord 登入、綁定和確認合併在帳號鎖之前取該 Discord ID 的共
 | `rt:control` 訂閱端 | `ForgetSession(sessionID)`、`ForgetAllSessions()`：清本實例的 session 快取 | 組裝根接到 `realtime.Control.Run` |
 | `identity.Bans` | `Ban(ctx, tx, p, input)` 自行鎖定並核對管理員及目標。`Unban(ctx, tx, banID, adminID)` 由呼叫端先鎖定並重驗管理員。`ListBans(ctx, q, filter, req)` 共用管理查詢的授權快照 | moderation |
 | `ParseBanStatus(raw)` | 解析管理端的 `ACTIVE`、`EXPIRED`、`LIFTED` 篩選條件 | moderation |
-| `identity.PartyLifecycle` | 內含 `GuestLifecycleHook` 與 `ListMergeBlockers(ctx, q, sourceID, targetID)`，會員合併預覽和確認共用後者 | party 實作，identity 呼叫 |
+| `identity.AccountMerger` | `MergeAccounts(ctx, tx, sourceID, targetID) error`，雙方帳號及角色已鎖定，沿用同一交易 | guild、party、messaging、moderation 實作，identity 呼叫 |
+| `identity.PartyLifecycle` | 包含 `AccountMerger`、`GuestLifecycleHook` 與 `ListMergeBlockers(ctx, q, sourceID, targetID)`，會員合併預覽和確認共用後者 | party 實作，identity 呼叫 |
+| `identity.MessagingLifecycle` | 包含 `AccountMerger` 與 `GuestPurgeHook` | messaging 實作，identity 呼叫 |
 | `identity.GuestLifecycleHook` | `OnGuestExpired(ctx, tx, accountID) (leftParty bool, cancelledApplications int, err error)` | party 實作，identity 呼叫 |
 | `identity.GuestPurgeHook` | `OnGuestPurging(ctx, tx, accountID) (canPurge bool, err error)` | messaging 實作，identity 呼叫 |
 
@@ -332,12 +336,13 @@ Discord 登入、綁定和確認合併在帳號鎖之前取該 Discord ID 的共
 2. 重新檢查阻擋條件與封禁狀態，有任何一項就拒絕。
 3. 合併內容（來源 → 目標）：
    - 角色全部移到目標帳號；搬入的角色都不是主要角色，只有目標原本沒有啟用角色時才補選主要角色。
-   - 通知、問題回報、Discord 綁定移到目標帳號。
+   - 同一公會只保留一筆會籍，採較高職務及較早入會時間。來源的待審入會申請及公會公告依 [公會規則](04-guild.md#9-對其他模組的公開介面internalguild-根套件) 處理，保留角色偏好、清除來源每週確認（C39、C145、C146）。
+   - 清除來源快速隊伍看房紀錄與 24 小時檢視授權，保留目標的資格。角色的聊天與組隊紀錄保留（C147）。
+   - Discord 綁定、通知與問題回報移到目標。原通知不重發，使用目標的通知偏好，未設定則用預設值。問題回報只改回報者（C148）。
    - 隊伍參與歷史合併（同一隊伍保留最早加入時間、最新摘要、隊長身分）。
    - 來源帳號保留但無法再用快速登入。
    - 目標帳號的 ID、主要／目前角色、快速登入 PIN 保留；目前角色以交易內重讀的有效 session 為準，不沿用交易前 Principal 的角色快照。
 4. 目標帳號在其他裝置的登入不受影響；目前裝置的登入身分更新為合併後的狀態。
-- 公會會員資格**搬到目標帳號**，兩邊在同一公會時保留較高的職務（已確認 Q17，C39）。
 
 #### 4.3 解除 Discord
 

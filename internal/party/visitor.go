@@ -131,6 +131,21 @@ func revokeVisit(id, accountID uuid.UUID) realtime.Event {
 	return realtime.RevokeSubscriptions(accountID, realtime.SubscriptionRevoked{Room: realtime.PartyRoom(id)})
 }
 
+// 同帳號多個角色進入同一個房間時，只撤銷一次狀態訂閱。
+func clearAccountVisits(ctx context.Context, q *sqlcgen.Queries, ids []uuid.UUID, accountID uuid.UUID, kind principal.Kind) ([]realtime.Event, error) {
+	visits, err := q.DeleteVisitsByAccountKind(ctx, sqlcgen.DeleteVisitsByAccountKindParams{
+		PartyIds: ids, AccountID: accountID, AccountKind: string(kind),
+	})
+	if err != nil {
+		return nil, err
+	}
+	evs := make([]realtime.Event, len(visits))
+	for i, id := range visits {
+		evs[i] = revokeVisit(id, accountID)
+	}
+	return evs, nil
+}
+
 // 新增或改密碼要收回舊看房資格。取消密碼只清除驗證，保留現有看房者。
 func (m *Module) resetVisitPasswords(ctx context.Context, tx db.Tx, id uuid.UUID, requiresPassword bool) error {
 	q := sqlcgen.New(tx)

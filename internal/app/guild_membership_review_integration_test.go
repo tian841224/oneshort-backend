@@ -42,6 +42,68 @@ func (s identityServer) requireGuildCount(t *testing.T, want int, query string, 
 	require.Equal(t, want, got, query)
 }
 
+func TestAccountMerge_GuildJoinRequests(t *testing.T) {
+	s, dc := newIdentityServerWithDiscord(t)
+	source := s.member(t, "GMSRC", 60)
+	target := s.member(t, "GMTGT", 60)
+	leader := s.member(t, "GMOWNER", 90)
+	sourceID, targetID := s.membershipAccount(t, source), s.membershipAccount(t, target)
+	apply := func(name string, applicant partyActor) (string, uuid.UUID) {
+		t.Helper()
+		path := s.membershipGuild(t, leader, `{"name":"`+name+`","join_mode":"APPROVAL"}`)
+		s.joinGuildAs(t, applicant, path, "{}", "PENDING")
+		page := s.pendingGuildPage(t, leader, path, "")
+		require.Len(t, page.Items, 1)
+		return path, page.Items[0].ID
+	}
+	submitted := s.clk.Now()
+	single, singleID := apply("沿用申請", source)
+	both, bothTargetID := apply("保留目標申請", target)
+	s.joinGuildAs(t, source, both, "{}", "PENDING")
+	sourceMember, redundantTargetID := apply("來源已入會", target)
+	targetMember, redundantSourceID := apply("目標已入會", source)
+	for path, member := range map[string]partyActor{sourceMember: source, targetMember: target} {
+		s.membershipRequest(t, leader, http.MethodPatch, path, `{"join_mode":"OPEN"}`, http.StatusOK)
+		s.joinGuildAs(t, member, path, "{}", "JOINED")
+	}
+
+	leaderID := s.membershipAccount(t, leader)
+	oldGuild := strings.TrimPrefix(sourceMember, "/guilds/")
+	accepted, rejected := uuid.New(), uuid.New()
+	_, err := s.pool.Exec(t.Context(), `INSERT INTO guild.guild_join_requests
+		(id, guild_id, account_id, status, reason, created_at, decided_at, decided_by) VALUES
+		($1, $3, $4, 'ACCEPTED', NULL, $7, $8, $6),
+		($2, $3, $5, 'REJECTED', '上次拒絕', $7, $8, $4)`,
+		accepted, rejected, oldGuild, sourceID, targetID, leaderID, submitted.Add(-time.Hour), submitted.Add(-time.Minute))
+	require.NoError(t, err)
+	s.clk.Advance(time.Minute)
+	token := s.accountMergeToken(t, dc, source, target)
+	s.confirmAccountMerge(t, target, token)
+
+	for path, original := range map[string]uuid.UUID{single: singleID, both: bothTargetID} {
+		pending := s.pendingGuildPage(t, leader, path, "").Items
+		require.Len(t, pending, 1)
+		require.Equal(t, targetID, pending[0].AccountID)
+		require.Equal(t, original, pending[0].ID)
+		require.Equal(t, submitted, pending[0].CreatedAt)
+	}
+	s.requireGuildCount(t, 2, `SELECT count(*) FROM guild.guild_join_requests
+		WHERE guild_id=$3 AND created_at=$7 AND decided_at=$8 AND (
+			(id=$1 AND account_id=$4 AND status='ACCEPTED' AND decided_by=$6 AND reason IS NULL)
+			OR (id=$2 AND account_id=$5 AND status='REJECTED' AND decided_by=$4 AND reason='上次拒絕'))`,
+		accepted, rejected, oldGuild, sourceID, targetID, leaderID, submitted.Add(-time.Hour), submitted.Add(-time.Minute))
+	s.requireGuildCount(t, 3, `SELECT count(*) FROM guild.guild_join_requests
+		WHERE ((guild_id=$1 AND account_id=$2) OR id IN ($3, $4))
+		AND status='CANCELLED' AND decided_by IS NULL AND decided_at IS NOT NULL`,
+		strings.TrimPrefix(both, "/guilds/"), sourceID, redundantTargetID, redundantSourceID)
+	s.requireGuildCount(t, 0, "SELECT count(*) FROM guild.guild_members WHERE account_id = $1", sourceID)
+	s.requireGuildCount(t, 2, "SELECT count(*) FROM guild.guild_members WHERE account_id = $1", targetID)
+	s.requireGuildCount(t, 0, "SELECT count(*) FROM platform.outbox_events WHERE type = 'guild.join_request.reviewed'")
+	s.requireGuildCount(t, 0, "SELECT count(*) FROM messaging.notifications WHERE type = 'guild.join_request_reviewed'")
+	s.membershipRequest(t, leader, http.MethodPatch, single+"/join-requests/"+singleID.String(), `{"action":"accept"}`, http.StatusNoContent)
+	s.requireGuildCount(t, 1, "SELECT count(*) FROM guild.guild_members WHERE guild_id = $1 AND account_id = $2", strings.TrimPrefix(single, "/guilds/"), targetID)
+}
+
 func TestGuildMembership_ReviewAndNotifications(t *testing.T) {
 	s := newIdentityServer(t)
 	leader := s.member(t, "GMREV", 100)

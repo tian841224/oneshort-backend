@@ -5,6 +5,7 @@ package domain_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -78,4 +79,33 @@ func TestMembership_TransferAndRoleChanges(t *testing.T) {
 		domain.MemberRoleChanged{GuildID: id, AccountID: leader, Previous: domain.RoleLeader, Role: domain.RoleMember},
 		domain.MemberRoleChanged{GuildID: id, AccountID: target, Previous: domain.RoleOfficer, Role: domain.RoleLeader},
 	}, g.PullEvents())
+}
+
+func TestMembership_MergeAccounts(t *testing.T) {
+	guildID, sourceID, targetID := uuid.New(), uuid.New(), uuid.New()
+	earlier := testkit.DefaultNow
+	later := earlier.Add(time.Hour)
+	left := domain.MemberLeft{GuildID: guildID, AccountID: sourceID}
+	for _, tc := range []struct {
+		source, target, want domain.Role
+		joinedAt             time.Time
+		events               []domain.Event
+	}{
+		{domain.RoleLeader, "", domain.RoleLeader, later, []domain.Event{left, domain.MemberJoined{GuildID: guildID, AccountID: targetID}}},
+		{domain.RoleOfficer, domain.RoleMember, domain.RoleOfficer, earlier, []domain.Event{left, domain.MemberRoleChanged{
+			GuildID: guildID, AccountID: targetID, Previous: domain.RoleMember, Role: domain.RoleOfficer,
+		}}},
+		{domain.RoleOfficer, domain.RoleLeader, domain.RoleLeader, earlier, []domain.Event{left}},
+		{domain.RoleMember, domain.RoleOfficer, domain.RoleOfficer, earlier, []domain.Event{left}},
+		{domain.RoleMember, domain.RoleMember, domain.RoleMember, earlier, []domain.Event{left}},
+	} {
+		t.Run(string(tc.source)+"-"+string(tc.target), func(t *testing.T) {
+			source := domain.AccountMembership{AccountID: sourceID, Role: tc.source, JoinedAt: later}
+			target := domain.AccountMembership{AccountID: targetID, Role: tc.target, JoinedAt: earlier}
+			result := domain.MergeAccounts(guildID, source, target)
+			require.Equal(t, tc.want, result.Role)
+			require.Equal(t, tc.joinedAt, result.JoinedAt)
+			require.Equal(t, tc.events, result.Events)
+		})
+	}
 }

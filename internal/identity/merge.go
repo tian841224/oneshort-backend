@@ -1,6 +1,6 @@
 // 用途：確認會員對會員帳號合併的寫入用例 ConfirmAccountMerge（POST /me/account-merges）：
 // 驗證並一次性消費 merge_intents 憑證，在單一交易內鎖定雙方帳號與角色、重驗封禁及其他阻擋項目、
-// 搬移角色與 Discord 綁定、標記來源帳號已合併並撤銷來源帳號 session，同時為目前裝置換發新 session。
+// 搬移各模組的會員資料、角色與 Discord 綁定，撤銷來源帳號 session 並為目前裝置換發新 session。
 
 package identity
 
@@ -98,7 +98,9 @@ func (m *Module) ConfirmAccountMerge(ctx context.Context, p principal.Principal,
 			return fmt.Errorf("identity.ConfirmAccountMerge: 鎖定 Discord 身分失敗: %w", err)
 		}
 
-		accounts, err := lockAccountsMap(ctx, q, intent.SourceAccountID, intent.TargetAccountID)
+		// 合併保留帳號和角色主鍵。持有公會或隊伍鎖的交易仍須能檢查通知外鍵。
+		accountIDs := []uuid.UUID{intent.SourceAccountID, intent.TargetAccountID}
+		accounts, err := lockAccountsNoKeyUpdate(ctx, q, accountIDs)
 		if err != nil {
 			return err
 		}
@@ -147,7 +149,7 @@ func (m *Module) ConfirmAccountMerge(ctx context.Context, p principal.Principal,
 			return ErrMergeTokenInvalid
 		}
 
-		chars, err := q.ListCharactersByAccountsForUpdate(ctx, []uuid.UUID{sourceAcc.ID, targetAcc.ID})
+		chars, err := q.LockAccountMergeCharacters(ctx, accountIDs)
 		if err != nil {
 			return fmt.Errorf("identity.ConfirmAccountMerge: 鎖定角色失敗: %w", err)
 		}
@@ -221,6 +223,10 @@ func (m *Module) ConfirmAccountMerge(ctx context.Context, p principal.Principal,
 			// 保留兩個帳號的角色與登入狀態，只提交一次性憑證的消耗。
 			bizErr = ErrMergeBlocked
 			return nil
+		}
+
+		if err := m.mergeMemberData(ctx, tx, sourceAcc.ID, targetAcc.ID); err != nil {
+			return err
 		}
 
 		var targetActiveCurrent *sqlcgen.IdentityCharacter
@@ -359,6 +365,23 @@ func (m *Module) ConfirmAccountMerge(ctx context.Context, p principal.Principal,
 		slog.String("source_account_id", mergedSourceID.String()),
 	)
 	return out, nil
+}
+
+// 先鎖公會再鎖隊伍。兩者都需要依原角色歸屬清除資格，因此必須在搬移角色之前完成。
+func (m *Module) mergeMemberData(ctx context.Context, tx db.Tx, sourceID, targetID uuid.UUID) error {
+	if err := m.guilds.MergeAccounts(ctx, tx, sourceID, targetID); err != nil {
+		return fmt.Errorf("identity.ConfirmAccountMerge: 合併公會資料失敗: %w", err)
+	}
+	if err := m.parties.MergeAccounts(ctx, tx, sourceID, targetID); err != nil {
+		return fmt.Errorf("identity.ConfirmAccountMerge: 處理隊伍授權失敗: %w", err)
+	}
+	if err := m.messaging.MergeAccounts(ctx, tx, sourceID, targetID); err != nil {
+		return fmt.Errorf("identity.ConfirmAccountMerge: 移轉通知失敗: %w", err)
+	}
+	if err := m.moderation.MergeAccounts(ctx, tx, sourceID, targetID); err != nil {
+		return fmt.Errorf("identity.ConfirmAccountMerge: 移轉問題回報失敗: %w", err)
+	}
+	return nil
 }
 
 func findActiveCharacterByID(chars []sqlcgen.IdentityCharacter, accountID, id uuid.UUID) *sqlcgen.IdentityCharacter {

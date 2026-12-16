@@ -35,12 +35,12 @@ FROM identity.character_profiles_v AS c
 WHERE a.party_id = ANY(sqlc.arg(party_ids)::uuid[]) AND a.status = 'PENDING'
   AND c.id = a.character_id AND c.account_id = sqlc.arg(account_id) AND c.account_kind = 'GUEST';
 
--- name: DeleteGuestVisits :many
+-- name: DeleteVisitsByAccountKind :many
 WITH removed AS (
     DELETE FROM party.party_visitors AS v
     USING identity.character_profiles_v AS c
     WHERE v.party_id = ANY(sqlc.arg(party_ids)::uuid[])
-      AND c.id = v.character_id AND c.account_id = sqlc.arg(account_id) AND c.account_kind = 'GUEST'
+      AND c.id = v.character_id AND c.account_id = sqlc.arg(account_id) AND c.account_kind = sqlc.arg(account_kind)
     RETURNING v.party_id
 )
 SELECT DISTINCT party_id FROM removed ORDER BY party_id;
