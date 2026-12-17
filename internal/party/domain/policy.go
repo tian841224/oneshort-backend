@@ -31,9 +31,6 @@ func (p Policy) SlotConditionsAllowed() bool { return p.Kind == KindStandard }
 // Exclusive 回報加入是否佔用活動排他：即時隊伍（含快速）一律佔用，預約隊伍不佔用。
 func (p Policy) Exclusive() bool { return p.Timing == TimingImmediate }
 
-// PasswordAndApprovalMayCoexist 回報密碼與審核能否同時開啟：快速隊伍不行。
-func (p Policy) PasswordAndApprovalMayCoexist() bool { return p.Kind != KindQuick }
-
 // InPublicList 回報是否出現在公開列表：公會隊伍只出現在公會列表。
 func (p Policy) InPublicList() bool { return p.Scope == ScopePublic }
 

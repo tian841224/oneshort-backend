@@ -31,19 +31,93 @@ func TestSettingsPatchTime(t *testing.T) {
 }
 
 func TestSettingsPatchExistingPassword(t *testing.T) {
-	in := validInput()
-	in.Kind = domain.KindQuick
-	in.Password = "secret"
-	in.RequiresPassword = true
-	p, err := domain.New(in)
-	require.NoError(t, err)
-	before := p.Snapshot()
-	changed, err := (domain.SettingsPatch{Title: opt.Of("更新")}).Apply(before, now)
-	require.NoError(t, err)
-	require.Equal(t, "secret", changed.Password)
-	_, err = (domain.SettingsPatch{RequiresApproval: opt.Of(true)}).Apply(before, now)
-	require.Contains(t, fieldsOf(t, err), "requires_approval")
-	changed, err = (domain.SettingsPatch{RequiresPassword: opt.Of(false), RequiresApproval: opt.Of(true)}).Apply(before, now)
-	require.NoError(t, err)
-	require.Empty(t, changed.Password)
+	for _, kind := range []domain.Kind{domain.KindStandard, domain.KindQuick} {
+		t.Run(string(kind), func(t *testing.T) {
+			in := validInput()
+			in.Kind = kind
+			in.Password = "secret"
+			in.RequiresPassword = true
+			p, err := domain.New(in)
+			require.NoError(t, err)
+			before := p.Snapshot()
+
+			changed, err := (domain.SettingsPatch{Title: opt.Of("更新")}).Apply(before, now)
+			require.NoError(t, err)
+			require.Equal(t, "secret", changed.Password)
+			require.True(t, changed.RequiresPassword)
+			require.False(t, changed.RequiresApproval)
+
+			_, err = (domain.SettingsPatch{RequiresApproval: opt.Of(true)}).Apply(before, now)
+			require.Contains(t, fieldsOf(t, err), "requires_approval")
+
+			_, err = (domain.SettingsPatch{
+				RequiresPassword: opt.Of(false),
+				Password:         opt.Of("secret"),
+				RequiresApproval: opt.Of(true),
+			}).Apply(before, now)
+			require.Contains(t, fieldsOf(t, err), "password")
+
+			changed, err = (domain.SettingsPatch{RequiresPassword: opt.Of(false), RequiresApproval: opt.Of(true)}).Apply(before, now)
+			require.NoError(t, err)
+			require.False(t, changed.RequiresPassword)
+			require.Empty(t, changed.Password)
+			require.True(t, changed.RequiresApproval)
+
+			changed, err = (domain.SettingsPatch{
+				RequiresPassword: opt.Of(false),
+				Password:         opt.Null[string](),
+				RequiresApproval: opt.Of(true),
+			}).Apply(before, now)
+			require.NoError(t, err)
+			require.Empty(t, changed.Password)
+			require.True(t, changed.RequiresApproval)
+
+			open, err := (domain.SettingsPatch{RequiresPassword: opt.Of(false)}).Apply(before, now)
+			require.NoError(t, err)
+			require.False(t, open.RequiresPassword)
+			require.Empty(t, open.Password)
+			require.False(t, open.RequiresApproval)
+		})
+	}
+}
+
+func TestSettingsPatchJoinModeTransitions(t *testing.T) {
+	for _, kind := range []domain.Kind{domain.KindStandard, domain.KindQuick} {
+		t.Run(string(kind), func(t *testing.T) {
+			// 審核房切密碼房：未明確關閉審核時拒絕，同時關閉審核與設定密碼則一次切換。
+			approvalIn := validInput()
+			approvalIn.Kind = kind
+			approvalIn.RequiresApproval = true
+			approvalParty, err := domain.New(approvalIn)
+			require.NoError(t, err)
+			approvalSnap := approvalParty.Snapshot()
+
+			_, err = (domain.SettingsPatch{RequiresPassword: opt.Of(true), Password: opt.Of("pass1")}).Apply(approvalSnap, now)
+			require.Contains(t, fieldsOf(t, err), "requires_approval")
+
+			toPassword, err := (domain.SettingsPatch{
+				RequiresApproval: opt.Of(false),
+				RequiresPassword: opt.Of(true),
+				Password:         opt.Of("pass1"),
+			}).Apply(approvalSnap, now)
+			require.NoError(t, err)
+			require.False(t, toPassword.RequiresApproval)
+			require.True(t, toPassword.RequiresPassword)
+			require.Equal(t, "pass1", toPassword.Password)
+
+			toOpen, err := (domain.SettingsPatch{RequiresApproval: opt.Of(false)}).Apply(approvalSnap, now)
+			require.NoError(t, err)
+			require.False(t, toOpen.RequiresApproval)
+			require.False(t, toOpen.RequiresPassword)
+			require.Empty(t, toOpen.Password)
+
+			// 開放房不能同時開密碼與審核。
+			_, err = (domain.SettingsPatch{
+				RequiresPassword: opt.Of(true),
+				Password:         opt.Of("pass2"),
+				RequiresApproval: opt.Of(true),
+			}).Apply(toOpen, now)
+			require.Contains(t, fieldsOf(t, err), "requires_approval")
+		})
+	}
 }

@@ -148,7 +148,7 @@ func TestPartyGuildWrite_HiddenApplicationAccess(t *testing.T) {
 }
 
 func TestPartyGuildWrite_AdmissionRequiresMembershipAndPassword(t *testing.T) {
-	f := newGuildWriteFixture(t, `"requires_password":true`, `"password":"2468"`)
+	f := newGuildWriteFixture(t, `"requires_approval":false`, `"requires_password":true`, `"password":"2468"`)
 	id := f.party.ID
 	path := "/parties/" + id.String()
 	outsider := f.identityServer.member(t, "GWOTHER", 60)
@@ -173,8 +173,8 @@ func TestPartyGuildWrite_AdmissionRequiresMembershipAndPassword(t *testing.T) {
 		require.Equal(t, "ACCESS_FORBIDDEN", problem(t, denied).Code)
 	}
 	app, _ := f.apply(t, f.member, id, `,"password":"2468"`, http.StatusCreated)
-	cancelled, _ := f.send(t, http.MethodDelete, path+"/applications/"+app.ID.String(), randomIP(), f.member.token, "")
-	require.Equal(t, http.StatusNoContent, cancelled.status)
+	require.Equal(t, "ACCEPTED", app.Status)
+	f.removePartyMember(t, id, f.member, "me?character_id="+f.member.characterID.String(), http.StatusNoContent)
 	alt := f.leaveAlt(t, f.leader, "GWALT")
 	f.editSlot(t, f.leader, http.MethodPatch, open, fmt.Sprintf(`{"character_id":%q}`, alt.characterID), http.StatusOK)
 	f.removePartyMember(t, id, f.leader, "me?character_id="+alt.characterID.String(), http.StatusNoContent)

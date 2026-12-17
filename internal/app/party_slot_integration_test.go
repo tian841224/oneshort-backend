@@ -83,7 +83,7 @@ func TestPartySlot_LeaderPlacement(t *testing.T) {
 	leader := s.member(t, "PLACEAAA", 80)
 	other := s.member(t, "PLACEXXX", 60)
 	raid := s.firstRaidTargetID(t)
-	pb := s.approvalParty(t, leader, raid, `"allow_unlinked":false`, `"requires_password":true`, `"password":"1234"`)
+	pb, _ := s.createParty(t, leader, createBody(leader.characterID, raid, `"allow_unlinked":false`, `"requires_password":true`, `"password":"1234"`), http.StatusCreated)
 	path := "/parties/" + pb.ID.String() + "/slots"
 	r, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), leader.token, `{"code":"PLACEBBB","name":"分身","job_class_id":0,"level":1}`)
 	require.Equal(t, 201, r.status, string(r.body))

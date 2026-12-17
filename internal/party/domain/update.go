@@ -56,7 +56,7 @@ func (p SettingsPatch) Apply(s Snapshot, now time.Time) (Snapshot, error) {
 	if p.Password.IsSet() || !s.RequiresPassword {
 		s.Password, _ = p.Password.Value()
 	}
-	v.password(NewInput{RequiresPassword: s.RequiresPassword, Password: s.Password, RequiresApproval: s.RequiresApproval}, policy)
+	v.password(NewInput{RequiresPassword: s.RequiresPassword, Password: s.Password, RequiresApproval: s.RequiresApproval})
 	if p.ScheduledAt.IsSet() {
 		at, _ := p.ScheduledAt.Value()
 		switch {
@@ -110,7 +110,7 @@ const (
 	CancelAllPending
 )
 
-// PendingAfterSettings 不溯及既有成員。移除密碼不影響原有申請。
+// PendingAfterSettings 不溯及既有成員。
 func PendingAfterSettings(before, after Snapshot) PendingRule {
 	switch {
 	case after.RequiresPassword && before.Password != after.Password, before.RequiresApproval && !after.RequiresApproval:

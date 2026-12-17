@@ -12,20 +12,19 @@ import (
 
 func TestPolicy_Matrix(t *testing.T) {
 	type row struct {
-		name              string
-		policy            domain.Policy
-		guestsMayCreate   bool
-		slotConditions    bool
-		exclusive         bool
-		passwordAndApprov bool
-		inPublicList      bool
+		name            string
+		policy          domain.Policy
+		guestsMayCreate bool
+		slotConditions  bool
+		exclusive       bool
+		inPublicList    bool
 	}
 	rows := []row{
-		{"一般公開即時", domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}, true, true, true, true, true},
-		{"一般公開預約", domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopePublic, Timing: domain.TimingScheduled}, false, true, false, true, true},
-		{"公會即時", domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopeGuild, Timing: domain.TimingImmediate}, false, true, true, true, false},
-		{"公會預約", domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopeGuild, Timing: domain.TimingScheduled}, false, true, false, true, false},
-		{"快速", domain.Policy{Kind: domain.KindQuick, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}, true, false, true, false, true},
+		{"一般公開即時", domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}, true, true, true, true},
+		{"一般公開預約", domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopePublic, Timing: domain.TimingScheduled}, false, true, false, true},
+		{"公會即時", domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopeGuild, Timing: domain.TimingImmediate}, false, true, true, false},
+		{"公會預約", domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopeGuild, Timing: domain.TimingScheduled}, false, true, false, false},
+		{"快速", domain.Policy{Kind: domain.KindQuick, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}, true, false, true, true},
 	}
 	for _, r := range rows {
 		t.Run(r.name, func(t *testing.T) {
@@ -33,7 +32,6 @@ func TestPolicy_Matrix(t *testing.T) {
 			require.Equal(t, r.guestsMayCreate, r.policy.GuestsMayParticipate(), "開放訪客參與、訪客可建立")
 			require.Equal(t, r.slotConditions, r.policy.SlotConditionsAllowed(), "席位可設職業、等級、必填")
 			require.Equal(t, r.exclusive, r.policy.Exclusive(), "加入佔用活動排他")
-			require.Equal(t, r.passwordAndApprov, r.policy.PasswordAndApprovalMayCoexist(), "密碼與審核同時為 true")
 			require.Equal(t, r.inPublicList, r.policy.InPublicList(), "出現在公開列表")
 		})
 	}

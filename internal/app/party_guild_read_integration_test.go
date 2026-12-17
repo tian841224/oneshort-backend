@@ -64,10 +64,10 @@ func TestPartyGuildRead_RolesAndApplications(t *testing.T) {
 	s.addPartyReadMember(t, guildID, member, "MEMBER")
 	s.addPartyReadMember(t, guildID, officer, "OFFICER")
 	s.partyReadGuild(t, outsider)
-	party := s.approvalParty(t, host, s.firstRaidTargetID(t), `"requires_password":true`, `"password":"私密隊伍"`, `"channel":"3456"`)
-	stale, _ := s.apply(t, outsider, party.ID, `,"password":"私密隊伍"`, http.StatusCreated)
+	party := s.approvalParty(t, host, s.firstRaidTargetID(t), `"channel":"3456"`)
+	stale, _ := s.apply(t, outsider, party.ID, "", http.StatusCreated)
 	s.clk.Advance(time.Second)
-	pending, _ := s.apply(t, applicant, party.ID, `,"password":"私密隊伍"`, http.StatusCreated)
+	pending, _ := s.apply(t, applicant, party.ID, "", http.StatusCreated)
 	s.setReadPartyGuild(t, party.ID, guildID)
 	path := "/parties/" + party.ID.String()
 	room := "party:" + party.ID.String()
@@ -75,8 +75,6 @@ func TestPartyGuildRead_RolesAndApplications(t *testing.T) {
 		s.readPartyAs(t, who, path, http.StatusNotFound)
 	}
 	s.readPartyAs(t, outsider, path+"/applications", http.StatusNotFound)
-	r := s.readPartyAs(t, member, path, http.StatusForbidden)
-	require.Equal(t, "PARTY_PASSWORD_REQUIRED", problem(t, r).Code)
 	s.readPartyAs(t, member, path+"/applications", http.StatusForbidden)
 	detail := s.partyDetail(t, applicant, party.ID)
 	require.True(t, detail.Viewer.HasPendingApplication)
@@ -91,8 +89,8 @@ func TestPartyGuildRead_RolesAndApplications(t *testing.T) {
 		require.True(t, detail.Viewer.IsManager)
 		require.False(t, detail.Viewer.IsMember)
 		require.Equal(t, "3456", *detail.Channel)
-		require.Equal(t, "私密隊伍", *detail.Password)
-		r = s.readPartyAs(t, who, path+"/applications?limit=1", http.StatusOK)
+		require.Nil(t, detail.Password)
+		r := s.readPartyAs(t, who, path+"/applications?limit=1", http.StatusOK)
 		require.Contains(t, string(r.body), pending.ID.String())
 		require.NotContains(t, string(r.body), stale.ID.String())
 		s.readPartyAs(t, who, path+"/messages", http.StatusNotFound)
@@ -103,12 +101,33 @@ func TestPartyGuildRead_RolesAndApplications(t *testing.T) {
 		r = s.readPartyAs(t, who, "/parties?guild_id="+guildID.String(), http.StatusOK)
 		require.JSONEq(t, `{"items":[],"next_cursor":null}`, string(r.body))
 	}
-	r = s.readPartyAs(t, applicant, "/me/applications", http.StatusOK)
+	r := s.readPartyAs(t, applicant, "/me/applications", http.StatusOK)
 	require.Contains(t, string(r.body), pending.ID.String())
 	require.Contains(t, string(r.body), guildID.String())
-	require.NotContains(t, string(r.body), "私密隊伍")
 	r = s.readPartyAs(t, outsider, "/me/applications", http.StatusOK)
 	require.JSONEq(t, `{"items":[],"next_cursor":null}`, string(r.body))
+
+	// 公會密碼房：未驗密碼的一般成員回 403，會長與幹部可見明文密碼。
+	pwdParty, _ := s.createParty(t, host, createBody(host.characterID, s.firstRaidTargetID(t),
+		`"scope":"GUILD"`, fmt.Sprintf(`"guild_id":%q`, guildID), `"scheduled_at":"2099-01-01T00:00:00Z"`,
+		`"requires_password":true`, `"password":"私密隊伍"`, `"channel":"3456"`), http.StatusCreated)
+	denied := s.readPartyAs(t, member, "/parties/"+pwdParty.ID.String(), http.StatusForbidden)
+	require.Equal(t, "PARTY_PASSWORD_REQUIRED", problem(t, denied).Code)
+	for _, who := range []partyActor{owner, officer} {
+		pwdDetail := s.partyDetail(t, who, pwdParty.ID)
+		require.True(t, pwdDetail.Viewer.IsManager)
+		require.Equal(t, "私密隊伍", *pwdDetail.Password)
+	}
+	// 申請者以正確密碼加入密碼房後，申請紀錄、成員詳情與公會列表都不得外洩明文密碼。
+	joined, _ := s.apply(t, applicant, pwdParty.ID, `,"password":"私密隊伍"`, http.StatusCreated)
+	require.Equal(t, "ACCEPTED", joined.Status)
+	r = s.readPartyAs(t, applicant, "/me/applications", http.StatusOK)
+	require.NotContains(t, string(r.body), "私密隊伍")
+	r = s.readPartyAs(t, applicant, "/parties/"+pwdParty.ID.String(), http.StatusOK)
+	require.NotContains(t, string(r.body), "私密隊伍")
+	r = s.readPartyAs(t, member, "/parties?guild_id="+guildID.String(), http.StatusOK)
+	require.Contains(t, string(r.body), pwdParty.ID.String())
+	require.NotContains(t, string(r.body), "私密隊伍")
 	_, err = s.pool.Exec(t.Context(), `UPDATE guild.guild_members SET role='MEMBER' WHERE guild_id=$1 AND role='OFFICER'`, guildID)
 	require.NoError(t, err)
 	s.readPartyAs(t, officer, path, http.StatusNotFound)
@@ -298,7 +317,7 @@ func TestPartyGuildRead_CreateAndList(t *testing.T) {
 	path := "/parties?guild_id=" + guildID.String()
 	guild := fmt.Sprintf(`"guild_id":%q`, guildID)
 	room, reply := s.createParty(t, host, createBody(host.characterID, raid, `"scope":"GUILD"`, guild,
-		`"channel":"6432"`, `"requires_password":true`, `"password":"隊伍密碼"`, `"requires_approval":true`,
+		`"channel":"6432"`, `"requires_password":true`, `"password":"隊伍密碼"`,
 		`"note":"公會備註"`, `"slots":[{},{"job_class_ids":[100],"min_level":50,"max_level":100,"is_required":true,"note":"席位備註"}]`), http.StatusCreated)
 	var detail struct {
 		GuildID uuid.UUID `json:"guild_id"`

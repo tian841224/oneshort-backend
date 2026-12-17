@@ -1167,3 +1167,11 @@
 - **完成**　透過 YouTrack MCP 核對最新 `develop` 與 `OS-A-1` 及各需求單（`OS-25`–`OS-30` 已隨 PR 合併收錄），將尚未實作的 `OS-31`、`OS-32`、`OS-33`、`OS-34`、`OS-37` 設計草稿同步至 `docs/roadmap.md`、`docs/design/00-overview.md`（Q27–Q31）、`02`、`03`、`04`、`05` 與 `07`。
 - **未完成／已知限制**　`OS-31`–`OS-34`、`OS-37` 在 YouTrack 上仍為設計草稿／待討論，需待確認後再寫入 `design/08` 並進入實作。
 - **下一步**　確認 Q27（`OS-31` 加入方式三選一）後開始實作。
+
+## 2026-12-17 — 加入方式三選一（OS-31）
+
+- **分支／PR**　`feat/os-31-join-mode-exclusive` → `develop`，尚未 commit、尚未開 PR。
+- **完成**　一般與快速隊伍皆強制開放、密碼、審核三選一，禁止密碼與審核並存。移除 `Policy.PasswordAndApprovalMayCoexist`，改於領域層統一驗證建立與局部編輯的合併後最終狀態；新增 migration `20261217133000_party_join_mode_exclusive.sql`，將 `parties_quick_auth_ck` 替換為 `parties_join_mode_ck`。同步調整原並用密碼與審核的既有整合測試，並補齊建立、局部編輯衝突、原子切換與隱藏獨立性測試。
+- **決策**　C157。確認 Q27–Q31 方向；OS-31 不轉換開發期舊資料。
+- **影響前端契約**　`POST /parties` 與 `PATCH /parties/{partyId}` 不再接受一般隊伍同時開啟 `requires_password` 與 `requires_approval`（回 400 `PARTY_INVALID`，欄位 `requires_approval`）；由密碼切為審核或由審核切為密碼須於同一 `PATCH` 明確關閉原方式。
+- **下一步**　完成 `OS-31` commit／PR 合併後，依序進入 `OS-33` → `OS-32` → `OS-34` → `OS-37`。
