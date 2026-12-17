@@ -1,9 +1,10 @@
 # ADR-DRAFT-13：改以 Go 程式碼為唯一來源，移除開發期 YAML 契約強一致性
 
-- 狀態：草稿
+- 狀態：部分取代（by [ADR-DRAFT-35](ADR-DRAFT-35-contract-export.md)：決策第 2 點移除回應 schema 驗證 `RequireMatchesContract` 的部分；其餘仍有效）
 - 日期：2026-12-03
 - 範圍：全 API、即時事件 payload 型別、測試工具、archcheck、CI、前端契約交接
 - 取代：[ADR-DRAFT-12](ADR-DRAFT-12-gin-handwritten-http.md) 決策第 6 點（保留手寫 `api/openapi.yaml`、`api/events.yaml` 並由測試強制比對）與 [ADR-DRAFT-06](ADR-DRAFT-06-contract-first-openapi.md) 決策第 1、3 點的雙 YAML 維護方式
+- 延伸：決策第 4、5 點的做法見 [ADR-DRAFT-35](ADR-DRAFT-35-contract-export.md)
 
 ## 背景
 

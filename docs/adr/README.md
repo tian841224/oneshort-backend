@@ -25,7 +25,7 @@
 | [ADR-DRAFT-10](ADR-DRAFT-10-observability-grafana-cloud.md) | 監控集中到 Grafana Cloud，告警送 Telegram | platform/observability、部署 |
 | [ADR-DRAFT-11](ADR-DRAFT-11-security-testing-pipeline.md) | 合併前資安測試分層，決定性檢查必過、AI 檢查輔助 | CI、全系統測試 |
 | [ADR-DRAFT-12](ADR-DRAFT-12-gin-handwritten-http.md) | HTTP 層改用 Gin 手寫路由與 handler，不用 oapi-codegen（第 6 點已被 ADR-DRAFT-13 取代；`httpapi` 套件限制已被 ADR-DRAFT-14 放寬） | 全 API、platform/httpx、即時事件型別 |
-| [ADR-DRAFT-13](ADR-DRAFT-13-code-first-contract-export.md) | 改以 Go 程式碼為唯一來源，移除開發期 YAML 契約強一致性 | 全 API、即時事件、測試、CI |
+| [ADR-DRAFT-13](ADR-DRAFT-13-code-first-contract-export.md) | 改以 Go 程式碼為唯一來源，移除開發期 YAML 契約強一致性（第 4、5 點的做法由 ADR-DRAFT-35 延伸；第 2 點移除回應 schema 驗證的部分已被 ADR-DRAFT-35 取代） | 全 API、即時事件、測試、CI |
 | [ADR-DRAFT-14](ADR-DRAFT-14-flat-go-modules.md) | 業務模組改為 Go 扁平套件結構、輕量讀寫分離與真資料庫用例測試 | 全系統 |
 | [ADR-DRAFT-15](ADR-DRAFT-15-redis-pin-throttling.md) | PIN 錯誤節流改用 Redis（含單機記憶體退回），移除 `identity.auth_throttles` | identity、資安測試 |
 | [ADR-DRAFT-16](ADR-DRAFT-16-global-chat-client-id.md) | 聊天去重鍵獨立於發送角色，通知偏好限會員 | messaging、identity |
@@ -47,6 +47,7 @@
 | [ADR-DRAFT-32](ADR-DRAFT-32-member-merge-locks.md) | 會員合併等待公會與隊伍鎖時允許通知檢查帳號和角色外鍵 | identity、guild、party、messaging |
 | [ADR-DRAFT-33](ADR-DRAFT-33-backend-telemetry.md) | 後端 OTLP 連線、追蹤與日誌的外送範圍 | platform/config、observability、httpx、db、組裝根 |
 | [ADR-DRAFT-34](ADR-DRAFT-34-direct-rooms.md) | 私訊的帳號配對、離開與會員合併鎖定 | identity、messaging |
+| [ADR-DRAFT-35](ADR-DRAFT-35-contract-export.md) | 路由宣告請求與回應型別，以 reflect 匯出 OpenAPI 給前端（延伸 ADR-DRAFT-13 第 4、5 點，部分取代第 2 點） | platform/httpx、全 API、即時事件、錯誤碼、CI |
 
 ## 新增 ADR 的時機
 

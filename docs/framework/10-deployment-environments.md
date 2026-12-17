@@ -1,7 +1,7 @@
 # 框架 10 — 部署環境規劃（Demo 與正式）
 
 > 狀態：規劃中（2026-12-02 記錄使用者規劃）。決策紀錄見 [ADR-DRAFT-08](../adr/ADR-DRAFT-08-deployment-environments.md)。
-> 前端（`oneshort-frontend`）尚未開始重構，本文件的前端欄位是預計使用的平台（Demo 與正式都用 Vercel）。
+> 前端改開新 repo `oneshort-frontend` 重寫（2026-12-17 決定），repo 已建立但尚未開始實作；本文件的前端欄位是預計使用的平台（Demo 與正式都用 Vercel）。
 > 設定變數、健康檢查、關機與發版流程仍以 [09 設定、觀測、部署](09-operations.md) 為準；本文件只描述「每個環境跑在哪裡」。
 
 ## 1. 環境總覽

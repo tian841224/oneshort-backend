@@ -44,11 +44,11 @@
 
 ## 前端並行
 
-前端（`oneshort-frontend`）尚未開始重構。準備接前端時，再由後端 Go 程式碼自動匯出規格或 TypeScript 型別（[ADR-DRAFT-13](adr/ADR-DRAFT-13-code-first-contract-export.md)）。對應關係（前端的細項在前端 repo 的 roadmap 追蹤）：
+前端改開新 repo `oneshort-frontend` 重寫（2026-12-17 Tian 決定），repo 已建立，目前只有架構、決策與 Roadmap 文件，F0 等待 7.2。前端細項見該 repo 的 `docs/roadmap.md`。準備接前端時，再由後端 Go 程式碼自動匯出規格或 TypeScript 型別（[ADR-DRAFT-13](adr/ADR-DRAFT-13-code-first-contract-export.md)，做法見 7.2 與 [ADR-DRAFT-35](adr/ADR-DRAFT-35-contract-export.md)）。對應關係（前端的細項在前端 repo 的 roadmap 追蹤）：
 
 | 後端完成 | 前端接上 |
 |---|---|
-| Phase 0 | 自訂網域與 `credentials: 'include'`（型別匯出工具於開始串接前端時建立） |
+| Phase 0 | 自訂網域與 `credentials: 'include'`（型別匯出工具見 7.2，是前端 F0 的前置） |
 | Phase 1 | 訪客 session（需要身分時才建立）、快速登入、Discord、`guest_ended` 一次性提示、401 導向登入、`X-Oneshort-Session` 重建連線 |
 | Phase 2 | 新 WebSocket 協定（`{id, room, type, data, ts}`、`ref`／ack）、重連與 `system.resync`、`chat.send` 與 `client_msg_id` 重送、通知列表 |
 | Phase 3 | 隊伍（單一組端點）、`party:{id}:chat` 持續訂閱、移除 HTML 反跳脫（C10）、錯誤碼 |
@@ -161,6 +161,7 @@
 **先讀**：[design/08](design/08-confirmed-decisions.md)。
 
 - [x] 7.1 會員對會員的帳號合併收尾。沿用 3.6a 的隊伍阻擋檢查，移轉公會資格與待審申請、公告署名、通知、問題回報，撤銷來源隊伍檢視資格（C39、C145–C148）
+- [ ] 7.2 前端契約匯出（[ADR-DRAFT-35](adr/ADR-DRAFT-35-contract-export.md)，2026-12-17 Tian 確認方案）：`httpx.Route` 補 `Request`、`Query`、`URI`、`Response`、`Status`／`Statuses`、`Errors`，`ClientOpHandler` 宣告請求與 ack 型別，全部補齊並以靜態檢查擋漏填；HTTP 整合測試開啟契約核對，比對實際綁定與回應；`scripts/contractexport` 輸出 `api/openapi.json`（含尚未掛載與開發用的路由、`RealtimeEvent`、WebSocket 協定、`ErrorCode`）；`make contract`、`make check-contract` 納入 `make check` 與 CI
 - [x] 7.3 後端監控。沿用 `APP_ENV` 標籤、`postgres_available` 與 `redis_available`。Demo 與正式都追蹤全部一般 API 及其 PostgreSQL 查詢，只有 Demo 另送 OTLP 日誌（C149、[framework/11](framework/11-observability.md)）
 - [ ] 7.3a 監控平台另案處理。Grafana Cloud 總覽儀表板、Synthetic Monitoring 四項檢查、Demo 指標抓取、正式環境 Alloy、Telegram 告警與恢復通知。兩個環境先共用聊天室，使用獨立告警機器人
 - [x] 大廳後端補充（OS-25～OS-28）公開房間缺額與密碼房預覽、線上角色名單與更新、帳號私訊與七天歷史、永久停止收送及跨裝置同步（C150–C154）。前端接入另驗。
