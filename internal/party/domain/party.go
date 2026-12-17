@@ -263,7 +263,7 @@ func New(in NewInput) (*Party, error) {
 	}
 	title := v.description(in)
 	v.schedule(in, policy)
-	v.password(in, policy)
+	v.password(in)
 	slots := v.slots(in, policy)
 	companions := v.companions(in, slots)
 
@@ -450,16 +450,16 @@ func (v *validator) schedule(in NewInput, policy Policy) {
 	}
 }
 
-// password 檢查密碼設定：開啟密碼才能給密碼；快速隊伍的密碼與審核不能同時開啟。
-func (v *validator) password(in NewInput, policy Policy) {
+// password 檢查密碼與審核設定：開啟密碼才能給密碼；密碼與審核不能同時開啟。
+func (v *validator) password(in NewInput) {
 	switch {
 	case in.RequiresPassword && (in.Password == "" || utf8.RuneCountInString(in.Password) > MaxPasswordLen):
 		v.add("password", fmt.Sprintf("密碼必須為 1–%d 字", MaxPasswordLen))
 	case !in.RequiresPassword && in.Password != "":
 		v.add("password", "沒有開啟密碼時不能提供密碼")
 	}
-	if in.RequiresPassword && in.RequiresApproval && !policy.PasswordAndApprovalMayCoexist() {
-		v.add("requires_approval", "快速隊伍的密碼與審核不能同時開啟")
+	if in.RequiresPassword && in.RequiresApproval {
+		v.add("requires_approval", "密碼與審核不能同時開啟")
 	}
 }
 

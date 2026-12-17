@@ -206,16 +206,19 @@ func TestPartyGuildLifecycle_KickClearsApplicationsOnlyInTargetGuild(t *testing.
 	target := s.membershipGuild(t, owner, `{"name":"甲公會","join_mode":"OPEN"}`)
 	other := s.membershipGuild(t, owner, `{"name":"乙公會","join_mode":"OPEN"}`)
 	playerID := s.membershipAccount(t, player)
-	var rooms []partyBody
+	var rooms, pwdRooms []partyBody
 	var requests []uuid.UUID
 	for _, path := range []string{target, other} {
 		s.joinGuildAs(t, player, path, "{}", "JOINED")
 		room := s.guildParty(t, path, owner, fmt.Sprintf(`"scheduled_at":%q`, s.clk.Now().Add(2*time.Hour).Format(time.RFC3339)),
-			`"requires_approval":true`, `"requires_password":true`, `"password":"7788"`)
+			`"requires_approval":true`)
 		rooms = append(rooms, room)
-		s.membershipRequest(t, player, http.MethodPost, "/parties/"+room.ID.String()+"/password-checks", `{"password":"7788"}`, 204)
+		pwdRoom := s.guildParty(t, path, owner, fmt.Sprintf(`"scheduled_at":%q`, s.clk.Now().Add(3*time.Hour).Format(time.RFC3339)),
+			`"requires_password":true`, `"password":"7788"`)
+		pwdRooms = append(pwdRooms, pwdRoom)
+		s.membershipRequest(t, player, http.MethodPost, "/parties/"+pwdRoom.ID.String()+"/password-checks", `{"password":"7788"}`, 204)
 		for _, who := range []partyActor{player, alt} {
-			app, _ := s.apply(t, who, room.ID, `,"password":"7788"`, 201)
+			app, _ := s.apply(t, who, room.ID, "", 201)
 			require.Equal(t, "PENDING", app.Status)
 			requests = append(requests, app.ID)
 		}
@@ -234,8 +237,8 @@ func TestPartyGuildLifecycle_KickClearsApplicationsOnlyInTargetGuild(t *testing.
 		require.Equal(t, "PENDING", status)
 		require.Nil(t, reason)
 	}
-	s.requireGuildCount(t, 0, `SELECT count(*) FROM party.party_password_grants WHERE account_id=$1 AND party_id=$2`, playerID, rooms[0].ID)
-	s.requireGuildCount(t, 1, `SELECT count(*) FROM party.party_password_grants WHERE account_id=$1 AND party_id=$2`, playerID, rooms[1].ID)
+	s.requireGuildCount(t, 0, `SELECT count(*) FROM party.party_password_grants WHERE account_id=$1 AND party_id=$2`, playerID, pwdRooms[0].ID)
+	s.requireGuildCount(t, 1, `SELECT count(*) FROM party.party_password_grants WHERE account_id=$1 AND party_id=$2`, playerID, pwdRooms[1].ID)
 	s.requireGuildCount(t, 1, `SELECT count(*) FROM party.party_members WHERE party_id=$1 AND character_id=$2 AND leave_reason='GUILD_LEFT'`, active.ID, player.characterID)
 	require.Contains(t, s.notificationTypes(t, owner), "party.member_left")
 	require.Len(t, filter(s.notificationTypes(t, player), "party.application_auto_cancelled"), 2)
@@ -244,7 +247,7 @@ func TestPartyGuildLifecycle_KickClearsApplicationsOnlyInTargetGuild(t *testing.
 	require.Contains(t, string(r.body), rooms[1].ID.String())
 	require.NotContains(t, string(r.body), rooms[0].ID.String())
 	s.joinGuildAs(t, player, target, "{}", "JOINED")
-	s.membershipRequest(t, player, http.MethodGet, "/parties/"+rooms[0].ID.String(), "", 403)
+	s.membershipRequest(t, player, http.MethodGet, "/parties/"+pwdRooms[0].ID.String(), "", 403)
 }
 
 func TestPartyGuildLifecycle_LeaveRollback(t *testing.T) {

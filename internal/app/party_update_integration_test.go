@@ -52,28 +52,35 @@ func TestPartyUpdate_CredentialChanges(t *testing.T) {
 	s := newIdentityServer(t)
 	leader := s.member(t, "SETLEAD2", 80)
 	other := s.member(t, "SETMEMB2", 60)
-	p := s.approvalParty(t, leader, s.firstRaidTargetID(t), `"requires_password":true`, `"password":"old"`)
-	path := "/parties/" + p.ID.String()
-	grant, _ := s.send(t, http.MethodPost, path+"/password-checks", randomIP(), other.token, `{"password":"old"}`)
+	raid := s.firstRaidTargetID(t)
+
+	// 密碼房變更密碼：撤銷既有檢視授權且回應不回傳明文密碼。
+	pwdParty, _ := s.createParty(t, leader, createBody(leader.characterID, raid, `"requires_password":true`, `"password":"old"`), http.StatusCreated)
+	pwdPath := "/parties/" + pwdParty.ID.String()
+	grant, _ := s.send(t, http.MethodPost, pwdPath+"/password-checks", randomIP(), other.token, `{"password":"old"}`)
 	require.Equal(t, http.StatusNoContent, grant.status)
-	a, _ := s.apply(t, other, p.ID, `,"password":"old"`, http.StatusCreated)
-	r := s.patchParty(t, leader, p.ID, `{"password":"newsecret"}`, http.StatusOK)
+	r := s.patchParty(t, leader, pwdParty.ID, `{"password":"newsecret"}`, http.StatusOK)
 	require.NotContains(t, string(r.body), "newsecret")
-	require.Equal(t, "newsecret", *s.partyDetail(t, leader, p.ID).Password)
+	require.Equal(t, "newsecret", *s.partyDetail(t, leader, pwdParty.ID).Password)
+	denied, _ := s.send(t, http.MethodGet, pwdPath, randomIP(), other.token, "")
+	require.Equal(t, http.StatusForbidden, denied.status)
+
+	// 審核房切密碼房與切開放房：皆以 SETTINGS_CHANGED 取消待審並通知。
+	leader2 := s.member(t, "SETLD2B", 80)
+	approvalParty := s.approvalParty(t, leader2, raid)
+	a, _ := s.apply(t, other, approvalParty.ID, "", http.StatusCreated)
+	s.patchParty(t, leader2, approvalParty.ID, `{"requires_approval":false,"requires_password":true,"password":"pass"}`, http.StatusOK)
 	st, reason := s.applicationStatus(t, a.ID)
 	require.Equal(t, "CANCELLED", st)
 	require.Equal(t, "SETTINGS_CHANGED", *reason)
 	require.Contains(t, s.notificationTypes(t, other), "party.application_auto_cancelled")
-	denied, _ := s.send(t, http.MethodGet, path, randomIP(), other.token, "")
-	require.Equal(t, http.StatusForbidden, denied.status)
-	b, _ := s.apply(t, other, p.ID, `,"password":"newsecret"`, http.StatusCreated)
-	s.patchParty(t, leader, p.ID, `{"requires_password":false}`, http.StatusOK)
-	st, _ = s.applicationStatus(t, b.ID)
-	require.Equal(t, "PENDING", st)
-	s.patchParty(t, leader, p.ID, `{"requires_approval":false}`, http.StatusOK)
+
+	s.patchParty(t, leader2, approvalParty.ID, `{"requires_password":false,"requires_approval":true}`, http.StatusOK)
+	b, _ := s.apply(t, other, approvalParty.ID, "", http.StatusCreated)
+	s.patchParty(t, leader2, approvalParty.ID, `{"requires_approval":false}`, http.StatusOK)
 	st, _ = s.applicationStatus(t, b.ID)
 	require.Equal(t, "CANCELLED", st)
-	require.False(t, s.partyDetail(t, other, p.ID).Viewer.IsMember)
+	require.False(t, s.partyDetail(t, other, approvalParty.ID).Viewer.IsMember)
 }
 
 func TestPartyUpdate_LinkRequirement(t *testing.T) {
@@ -321,7 +328,7 @@ func testStartChanges(t *testing.T, changeApplications bool) {
 func TestPartyDetailConsistentRevision(t *testing.T) {
 	s := newIdentityServer(t)
 	leader := s.member(t, "SNAPLEAD", 80)
-	pb := s.approvalParty(t, leader, s.firstRaidTargetID(t), `"requires_password":true`, `"password":"private"`)
+	pb, _ := s.createParty(t, leader, createBody(leader.characterID, s.firstRaidTargetID(t), `"requires_password":true`, `"password":"private"`), http.StatusCreated)
 	ctx := t.Context()
 	tx, err := s.pool.Begin(ctx)
 	require.NoError(t, err)

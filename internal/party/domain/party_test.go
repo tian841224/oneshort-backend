@@ -140,13 +140,28 @@ func TestNew_QuickPartyRules(t *testing.T) {
 	}
 }
 
-func TestNew_StandardAllowsPasswordAndApproval(t *testing.T) {
-	in := validInput()
-	in.RequiresPassword, in.Password, in.RequiresApproval = true, "1234", true
-	p, err := domain.New(in)
-	require.NoError(t, err)
-	require.Equal(t, "1234", p.Snapshot().Password)
-	require.True(t, p.Snapshot().RequiresApproval)
+func TestNew_RejectsPasswordAndApprovalCoexistence(t *testing.T) {
+	guildID := uuid.New()
+	future := now.Add(24 * time.Hour)
+	cases := []struct {
+		name   string
+		mutate func(*domain.NewInput)
+	}{
+		{"一般公開即時", func(*domain.NewInput) {}},
+		{"一般公開預約", func(in *domain.NewInput) { in.ScheduledAt = &future }},
+		{"公會即時", func(in *domain.NewInput) { in.Scope, in.GuildID = domain.ScopeGuild, &guildID }},
+		{"公會預約", func(in *domain.NewInput) { in.Scope, in.GuildID, in.ScheduledAt = domain.ScopeGuild, &guildID, &future }},
+		{"快速", func(in *domain.NewInput) { in.Kind = domain.KindQuick }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			in := validInput()
+			tc.mutate(&in)
+			in.RequiresPassword, in.Password, in.RequiresApproval = true, "1234", true
+			_, err := domain.New(in)
+			require.Equal(t, []string{"requires_approval"}, fieldsOf(t, err))
+		})
+	}
 }
 
 func TestNew_Validation(t *testing.T) {

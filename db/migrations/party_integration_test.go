@@ -146,8 +146,11 @@ func TestPartySchema_RejectsInvalidParties(t *testing.T) {
 		{"IMMEDIATE 隊伍不能有 scheduled_at", "parties_scheduled_at_ck", db.IsCheckViolation, map[string]any{"scheduled_at": now}},
 		{"快速隊伍不能是公會隊伍", "parties_quick_ck", db.IsCheckViolation, map[string]any{"kind": "QUICK", "scope": "GUILD", "guild_id": newID()}},
 		{"快速隊伍不能是預約隊伍", "parties_quick_ck", db.IsCheckViolation, map[string]any{"kind": "QUICK", "timing": "SCHEDULED", "scheduled_at": now}},
-		{"快速隊伍的密碼與審核不能同時開啟", "parties_quick_auth_ck", db.IsCheckViolation, map[string]any{
+		{"快速隊伍的密碼與審核不能同時開啟", "parties_join_mode_ck", db.IsCheckViolation, map[string]any{
 			"kind": "QUICK", "requires_password": true, "password_ciphertext": []byte{1}, "requires_approval": true,
+		}},
+		{"一般隊伍的密碼與審核不能同時開啟", "parties_join_mode_ck", db.IsCheckViolation, map[string]any{
+			"kind": "STANDARD", "requires_password": true, "password_ciphertext": []byte{1}, "requires_approval": true,
 		}},
 		{"BOSS 不能同時有目標與自訂名稱", "parties_target_ck", db.IsCheckViolation, map[string]any{"target_custom_name": "自訂"}},
 		{"BOSS 必須有目標或自訂名稱", "parties_target_ck", db.IsCheckViolation, map[string]any{"target_raid_id": nil}},

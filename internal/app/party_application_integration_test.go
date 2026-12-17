@@ -519,7 +519,7 @@ func TestPartyApplication_PasswordAndLinkedRequirements(t *testing.T) {
 	raid := s.firstRaidTargetID(t)
 	leader := s.member(t, "PWDLEAD1", 80)
 	applicant := s.member(t, "PWDAPPL1", 60)
-	pb := s.approvalParty(t, leader, raid, `"requires_password":true`, `"password":"1234"`)
+	pb, _ := s.createParty(t, leader, createBody(leader.characterID, raid, `"requires_password":true`, `"password":"1234"`), http.StatusCreated)
 
 	_, r := s.apply(t, applicant, pb.ID, "", http.StatusForbidden)
 	require.Equal(t, "PARTY_PASSWORD_REQUIRED", problem(t, r).Code)
@@ -737,7 +737,7 @@ func TestPartyApplication_LeaderAccountSkipsPassword(t *testing.T) {
 	s := newIdentityServer(t)
 	raid := s.firstRaidTargetID(t)
 	leader := s.member(t, "LPWLEAD1", 80)
-	pb := s.approvalParty(t, leader, raid, `"requires_password":true`, `"password":"1234"`)
+	pb, _ := s.createParty(t, leader, createBody(leader.characterID, raid, `"requires_password":true`, `"password":"1234"`), http.StatusCreated)
 
 	r, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), leader.token,
 		`{"code":"LPWLEAD2","name":"隊長小號","job_class_id":100,"level":60}`)
@@ -749,7 +749,7 @@ func TestPartyApplication_LeaderAccountSkipsPassword(t *testing.T) {
 	alt := partyActor{token: leader.token, characterID: created.ID}
 
 	app, _ := s.apply(t, alt, pb.ID, `,"password":"wrong"`, http.StatusCreated)
-	require.Equal(t, "PENDING", app.Status, "隊長帳號免密碼，帶錯的密碼也不比對")
+	require.Equal(t, "ACCEPTED", app.Status, "隊長帳號免密碼，帶錯的密碼也不比對")
 	require.NotContains(t, s.notificationTypes(t, leader), "party.application_created", "隊長自己申請時不通知自己")
 }
 
@@ -843,7 +843,7 @@ func TestPartyApplication_PasswordRateLimitCountsOnlyWrongGuesses(t *testing.T) 
 	raid := s.firstRaidTargetID(t)
 	leader := s.member(t, "PRLLEAD1", 80)
 	guesser := s.member(t, "PRLAPPL1", 60)
-	pb := s.approvalParty(t, leader, raid, `"requires_password":true`, `"password":"right"`)
+	pb, _ := s.createParty(t, leader, createBody(leader.characterID, raid, `"requires_password":true`, `"password":"right"`), http.StatusCreated)
 	path := "/parties/" + pb.ID.String() + "/applications"
 	body := fmt.Sprintf(`{"character_id":%q,"password":%%q}`, guesser.characterID)
 	ip := randomIP()
@@ -852,12 +852,12 @@ func TestPartyApplication_PasswordRateLimitCountsOnlyWrongGuesses(t *testing.T) 
 		return r
 	}
 
-	// 密碼正確（含之後因重複申請而失敗）不消耗額度：連續 8 次都不會被限流。
+	// 密碼正確（含之後因已在隊而失敗）不消耗額度：連續 8 次都不會被限流。
 	require.Equal(t, http.StatusCreated, send("right").status)
 	for range 7 {
 		r := send("right")
 		require.Equal(t, http.StatusConflict, r.status, string(r.body))
-		require.Equal(t, "PARTY_APPLICATION_EXISTS", problem(t, r).Code)
+		require.Equal(t, "PARTY_ALREADY_MEMBER", problem(t, r).Code)
 	}
 	// 密碼錯誤只能 5 次，第 6 次被限流，之後連正確密碼也要等。
 	for range 5 {
@@ -954,7 +954,7 @@ func TestPartyApplication_LeaderStatusChangesAfterPrecheck(t *testing.T) {
 
 	t.Run("預判是隊長、鎖定後已不是隊長：不能略過密碼", func(t *testing.T) {
 		leader := s.member(t, "LSCLEAD1", 80)
-		pb := s.approvalParty(t, leader, raid, `"requires_password":true`, `"password":"right"`)
+		pb, _ := s.createParty(t, leader, createBody(leader.characterID, raid, `"requires_password":true`, `"password":"right"`), http.StatusCreated)
 		r := s.raceOnAccountLock(t, leader,
 			func() result {
 				r, _ := s.send(t, http.MethodPost, "/parties/"+pb.ID.String()+"/applications", randomIP(), leader.token,
@@ -975,7 +975,7 @@ func TestPartyApplication_LeaderStatusChangesAfterPrecheck(t *testing.T) {
 
 	t.Run("預判不是隊長、鎖定後成為隊長：免密碼並退還額度", func(t *testing.T) {
 		leader := s.member(t, "LSCLEAD2", 80)
-		pb := s.approvalParty(t, leader, raid, `"requires_password":true`, `"password":"right"`)
+		pb, _ := s.createParty(t, leader, createBody(leader.characterID, raid, `"requires_password":true`, `"password":"right"`), http.StatusCreated)
 		applicant := s.member(t, "LSCAPPL1", 60)
 		r, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), applicant.token,
 			`{"code":"LSCAPPL2","name":"小號","job_class_id":100,"level":60}`)
