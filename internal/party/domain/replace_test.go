@@ -29,7 +29,7 @@ func originalRoster() ([]domain.RosterSlot, domain.Replacement) {
 	r := domain.Replacement{Revision: 5}
 	for i := range roster {
 		id := uuid.New()
-		roster[i].SlotSnapshot = domain.SlotSnapshot{ID: id, SlotOrder: int16(i + 1)}
+		roster[i].SlotSnapshot = domain.SlotSnapshot{ID: id, SlotOrder: int16(i + 1), IsOpen: true}
 		seen := opt.Null[uuid.UUID]()
 		if m := roster[i].Member; m != nil {
 			seen = opt.Of(m.ID)

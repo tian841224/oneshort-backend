@@ -1175,3 +1175,11 @@
 - **決策**　C157。確認 Q27–Q31 方向；OS-31 不轉換開發期舊資料。
 - **影響前端契約**　`POST /parties` 與 `PATCH /parties/{partyId}` 不再接受一般隊伍同時開啟 `requires_password` 與 `requires_approval`（回 400 `PARTY_INVALID`，欄位 `requires_approval`）；由密碼切為審核或由審核切為密碼須於同一 `PATCH` 明確關閉原方式。
 - **下一步**　完成 `OS-31` commit／PR 合併後，依序進入 `OS-33` → `OS-32` → `OS-34` → `OS-37`。
+
+## 2026-12-17 — 單一位置開關與指定位置直接加入（OS-33）
+
+- **分支／PR**　`feat/os-33-slot-toggle-and-direct-join` → `develop`，尚未 commit、尚未開 PR。
+- **完成**　`party.party_slots` 新增 `is_open` 招募開關（migration `20261217145000_party_slot_is_open.sql`），只有房主可切換未佔用席位，保留順序與條件且全關不解散；已關閉席位不計入公開預覽缺額、列表篩選與可申請位置，切換同步更新版本並重判待審申請。一般房建立、增修席位與整隊編輯不再採用 `is_required`，`BestSlot` 移除 `is_required` 優先權（公會自動配對規則不變）。`POST /parties/{partyId}/members` 擴充支援一般與快速開放房及密碼房（沿用 `party_password_grants` 或進房驗證授權）與選填 `slot_id` 指定席位直入，目標席位不可用時拒絕且不改配其他席位。
+- **決策**　C158。新增錯誤碼 `PARTY_SLOT_CLOSED`（409）。
+- **影響前端契約**　席位與公會席位摘要新增 `is_open`；`POST /parties`、`POST /parties/{partyId}/slots`、`PATCH /parties/{partyId}/slots/{slotId}`、`PUT /parties/{partyId}` 支援 `is_open` 並忽略一般房 `is_required`；`POST /parties/{partyId}/members` 開放一般免審核房使用並新增選填 `slot_id`（目標席位已關閉回 409 `PARTY_SLOT_CLOSED`）。
+- **下一步**　`OS-33` 合併後接續 `OS-32` → `OS-34` → `OS-37`。

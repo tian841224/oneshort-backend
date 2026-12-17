@@ -341,8 +341,8 @@ func TestPartyLifecycle_BatchesAndRetry(t *testing.T) {
 		    false,true,true,false,'RECRUITING',$1,$2,1,$1,$1 FROM generate_series(1,202)
 		RETURNING id
 	), seats AS (
-		INSERT INTO party.party_slots(id,party_id,slot_order,job_class_ids,is_required,note)
-		SELECT gen_random_uuid(),id,1,'{}',false,'' FROM rooms RETURNING id,party_id
+		INSERT INTO party.party_slots(id,party_id,slot_order,job_class_ids,is_required,is_open,note)
+		SELECT gen_random_uuid(),id,1,'{}',false,true,'' FROM rooms RETURNING id,party_id
 	)
 	INSERT INTO party.party_members(id,party_id,slot_id,character_id,role,exclusive,joined_at)
 	SELECT gen_random_uuid(),party_id,id,$3,'LEADER',false,$1 FROM seats`, s.clk.Now(), s.clk.Now().Add(time.Hour), lead.characterID)

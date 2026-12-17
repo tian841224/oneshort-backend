@@ -80,13 +80,14 @@ func (m *Module) VerifyPassword(ctx context.Context, p principal.Principal, in V
 	return err
 }
 
-// checkAdmissionPassword 使用隊伍鎖內的帳號資格。只有快速隊伍能沿用同帳號的進房驗證。
+// checkAdmissionPassword 使用隊伍鎖內的帳號資格。直接加入時，公開房可沿用同帳號進房驗證，
+// 一般與快速密碼房皆可沿用尚未過期的伺服器端密碼檢視授權（hasGrant）。
 // 回傳值表示已通過本次密碼驗證，隊長單純免驗不會產生驗證紀錄。
-func (m *Module) checkAdmissionPassword(party lockedParty, access sqlcgen.GetPartyAccessRow, password string, charged bool) (bool, error) {
+func (m *Module) checkAdmissionPassword(party lockedParty, access sqlcgen.GetPartyAccessRow, hasGrant bool, password string, charged bool) (bool, error) {
 	switch {
 	case !party.RequiresPassword || party.Policy.PasswordExempt(access.IsLeader):
 		return false, nil
-	case party.Policy.VisitorsAllowed() && access.QuickVerified && password == "":
+	case password == "" && ((party.Policy.VisitorsAllowed() && access.QuickVerified) || hasGrant):
 		return true, nil
 	case password == "":
 		return false, ErrPasswordRequired

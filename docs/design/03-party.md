@@ -47,12 +47,12 @@ covers:
 |---|---|
 | 是否允許訪客參與 | `scope=PUBLIC && timing=IMMEDIATE` |
 | 訪客能否建立 | 同上，且 `guild_id` 為空 |
-| 席位可否設職業／等級／必填條件 | `kind=STANDARD` |
+| 席位可否設職業／等級條件 | `kind=STANDARD`（一般房不採用 `is_required`，公會配對另見附錄 §4.2，C158） |
 | 可否依配對名單建隊 | `kind=STANDARD && scope=GUILD && timing=SCHEDULED`，限指定 catalog BOSS，無密碼、免審核 |
 | 加入是否佔用活動排他 | `timing=IMMEDIATE`：一般與快速隊伍都算，同帳號只能佔用一支即時隊伍，同隊可多角色（C71）。預約隊伍一律不佔用、也不受限制 |
 | 是否有 visitor（進入房間但未入隊） | `kind=QUICK` |
 | 被踢次數上限 | 所有種類：同一帳號在同一隊被踢滿 3 次後，不能再申請或加入這一隊；QUICK 也不能再進房（已確認 Q13）。這條規則不因種類而異，列在這裡是為了集中管理 |
-| 玩家主動加入既有隊伍 | QUICK 可經 `POST /parties/{id}/members` 直接加入，需審核時走申請。STANDARD 一律走申請（`POST /parties/{id}/applications`），`requires_approval=false` 時同一交易內自動接受。對 STANDARD 呼叫直接加入回 409 `PARTY_JOIN_METHOD_INVALID` |
+| 玩家主動加入既有隊伍 | 免審核的開放房與密碼房（含 STANDARD 與 QUICK）皆可經 `POST /parties/{id}/members` 直接加入並選填 `slot_id`（C158）；審核房走 `POST /parties/{id}/applications`（對審核房呼叫直接加入回 409 `PARTY_JOIN_METHOD_INVALID`）。STANDARD 免審核時仍保留 `POST /parties/{id}/applications` 同交易自動接受 |
 | 誰能管理（審核、踢人、改設定、關閉） | 隊長；`scope=GUILD` 時加上公會 LEADER／OFFICER；管理員只能強制關閉 |
 | 誰能確認仍在（liveness） | STANDARD：任何成員；QUICK：只有隊長 |
 | 頻道（`channel`）對誰可見 | 成員與管理者；QUICK 開放房間的詳情對任何人可見，`show_channel_on_card` 為 true 時卡片可見 |
@@ -76,9 +76,9 @@ covers:
 | 規則 | 一般公開即時 | 一般公開預約 | 公會（即時或預約） | 快速 |
 |---|---|---|---|---|
 | 開放訪客參與、訪客可建立 | 是（訪客建立時 `guild_id` 為空） | 否 | 否 | 是 |
-| 席位可設職業、等級、必填 | 是 | 是 | 是 | 否（建立與修改時清除） |
+| 席位可設職業、等級 | 是（不採用 `is_required`，C158） | 是（不採用 `is_required`，C158） | 是（配對建隊另保留必要職業） | 否（建立與修改時清除） |
 | 加入佔用活動排他（`exclusive`） | 是 | 否 | 是（即時）／否（預約） | 是 |
-| 入隊方式 | 申請（免審核時同交易自動接受） | 同左 | 同左 | 直接加入（需審核時走申請） |
+| 入隊方式 | 免審核可直接加入或申請自動接受；需審核走申請 | 同左 | 同左 | 免審核直接加入；需審核走申請 |
 | 有 visitor | 否 | 否 | 否 | 是 |
 | 被踢次數上限 3 | 是 | 是 | 是 | 是（同時禁止進房） |
 | 誰能管理（審核、踢人、改設定、關閉） | 隊長 | 隊長 | 隊長、公會會長與幹部 | 隊長（房主） |
@@ -96,7 +96,7 @@ covers:
 | 表 | 主要欄位 | 約束與說明 |
 |---|---|---|
 | `parties` | `id`, `kind`, `scope`, `guild_id`, `generated_by_match_run_id`, `timing`, `scheduled_at`, `type`, `target_raid_id`, `target_map_id`, `target_custom_name`, `title`, `note`, `channel`, `requires_password`, `password_ciphertext`, `requires_approval`, `allow_unlinked`, `show_channel_on_card`, `status`, `hidden_reason`, `idle_stage`, `last_activity_at`, `active_until`, `close_reason`, `closed_at`, `revision`, `created_at`, `updated_at` | CHECK 檢查種類組合、目標欄位與 `type` 一致（三擇一）、`password_ciphertext` 與 `requires_password` 一致、狀態與 `hidden_reason`／`idle_stage`／`close_reason` 一致。`parties_match_scope_ck` 限制只有 `scope=GUILD` 可以記錄配對來源。手動建隊的來源為 NULL。不設 `recruit_until`（已確認 Q10，C35） |
-| `party_slots` | `id`, `party_id`, `slot_order`, `job_class_ids smallint[]`（職業 OR 條件，空陣列代表不限）, `min_level`, `max_level`, `is_required`, `note` | `UNIQUE(party_id, slot_order) DEFERRABLE INITIALLY DEFERRED`；`slot_order` 1–6（每隊最多 6 格）；`UNIQUE(id, party_id)` 讓成員與申請的複合外鍵保證席位屬於同一支隊伍 |
+| `party_slots` | `id`, `party_id`, `slot_order`, `job_class_ids smallint[]`（職業 OR 條件，空陣列代表不限）, `min_level`, `max_level`, `is_required`, `is_open`, `note` | `UNIQUE(party_id, slot_order) DEFERRABLE INITIALLY DEFERRED`；`slot_order` 1–6（每隊最多 6 格）；`is_open` 控制未佔用席位的招募開關（C158）；`UNIQUE(id, party_id)` 讓成員與申請的複合外鍵保證席位屬於同一支隊伍 |
 | `party_members` | `id`, `party_id`, `slot_id`（歷史成員可為 NULL）, `character_id`（NULL = 手動佔位）, `role`（`LEADER`／`MEMBER`）, `exclusive`, `quick_password_verified`（只有在隊角色可以保留快速隊伍密碼驗證）, `placeholder_label`（1–20 字元，只有手動佔位有）, `joined_at`, `chat_after_id`, `left_at`, `leave_reason`, `member_count_at_leave`, `left_revision`（見 §7） | 見下方索引；**不刪除，只結束**；手動佔位不佔用活動排他、隊長必須是真實角色、在隊的成員一定有席位 |
 | `party_applications` | `id`, `party_id`, `character_id`, `preferred_slot_id`, `status`, `cancel_reason`, `created_at`, `decided_at`, `decided_by`（審核者的 `character_id`，系統自動接受或取消時為 NULL；外鍵 `ON DELETE SET NULL`） | `UNIQUE(party_id, character_id) WHERE status='PENDING'`；沒有申請訊息欄位（文件未定義申請訊息的規則）；`cancel_reason`：`APPLICANT`、`ACCEPTED_ELSEWHERE`、`NO_COMPATIBLE_SLOT`、`PARTY_CLOSED`、`REMOVED_BY_EDIT`、`GUILD_LEFT`、`GUEST_EXPIRED`、`SETTINGS_CHANGED`，只有 `CANCELLED` 才有 |
 | `party_visitors` | `party_id`, `character_id`, `password_verified`, `entered_at`, `chat_after_id` | 公開隊伍的看房者；`chat_after_id` 為隊聊起點，空值代表沒有隊聊資格（§14.3）；`PRIMARY KEY(party_id, character_id)` |
@@ -182,7 +182,7 @@ covers:
 
 - 「被拒」不另存狀態：由該角色在本隊最近一筆申請是 `REJECTED`、或最近一筆成員紀錄是 `leave_reason=KICKED` 推導。
 - 被踢次數 = 該帳號所有角色在本隊 `leave_reason=KICKED` 的成員紀錄數（成員紀錄只結束、不刪除，所以不需要新的欄位或表）。訪客清除 cookie 換新身分可以繞過，這是拋棄式訪客的固有限制。
-- 「關閉席位」= 刪除空席位，人數上限由剩下的席位數推導。
+- 「關閉席位招募」= 將未佔用席位的 `is_open` 設為 `false`，保留席位順序與條件而不刪除席位（C158）；若要減少總席位數則另行刪除空席位。
 
 ### 3.2 離隊與關閉原因對照：事件與收件者
 
@@ -232,7 +232,7 @@ covers:
 | `UpdateParty`（PATCH） | （GUILD 時 `guild.LockMemberRole`）→ 鎖隊伍 → 授權 → domain 套用部分欄位（時間窗口規則同附錄）→ 存。**預約改即時**時，先無鎖確認管理資格、讀取本隊成員與待審者和成員帳號在其他即時隊伍的 PENDING → `identity.LockSessionWithAccounts` 鎖住所有相關帳號 → `identity.LockCharacters` 鎖住在隊角色 →（GUILD 時 `guild.LockMemberRole`，必須在角色之後）→ 單一語句依 id 升序鎖住本隊與那些即時隊伍 → 重讀確認角色與帳號歸屬、待審人和隊伍集合不變（變了回 409 `PARTY_CONCURRENT_CHANGE`）→ 設 `exclusive` → 取消其他即時隊伍的 PENDING（規則見 §3） |
 | `ReplaceParty`（PUT，編輯隊伍） | 重驗 session、預查管理權 → 讀取在隊角色 ID，依序透過 `identity.LockCharacters` 鎖定 → 鎖隊伍並重驗管理權 → 比對版本與原名單 → domain 規劃席位、成員、手動佔位與離隊 → 寫入並依最終空位重判待審申請 → 刪格、更新版本、通知。詳見本文 §13 |
 | `CloseParty` | 重驗 session → 公會隊伍先鎖公會及成員 → 鎖隊伍 → 確認隊長或公會管理權 → `closeLockedParty` 在同一交易變更狀態、清除看房、結束席位、呼叫 `messaging.DeletePartyChat`、刪除檢視授權、取消申請、寫入通知與撤銷事件。閒置、找不到房主、無人接任與公會解散也共用此流程 |
-| `JoinParty`（只限 QUICK：OPEN／PASSWORD 直接加入；STANDARD 一律走 `Apply`） | `identity.LockOwnedCharacter` → 依 id 鎖定受影響隊伍 → 驗被踢次數上限、密碼、排他、席位相容 → 指派席位 → 存 |
+| `JoinParty`（OPEN／PASSWORD 直接加入，含 STANDARD 與 QUICK，支援選填 `slot_id`） | `identity.LockOwnedCharacter` → 依 id 鎖定受影響隊伍 → 驗被踢次數上限、密碼（或 `party_password_grants`／進房授權）、排他、目標或自動席位相容 → 指派席位 → 存 |
 | `EnterQuickParty`（visitor） | `identity.LockOwnedCharacter` → 鎖隊伍 → 檢查被踢次數上限 → 依同帳號在本房的驗證決定是否驗密碼 → 寫入看房紀錄（§14） |
 | `LeaveParty` | 鎖帳號、角色和隊伍 → 隊長不能離隊（409，要結束請解散）→ QUICK 恢復看房資格並結束成員資格（§14）→ 存 |
 | `KickMember` | 鎖 → 授權（不能踢隊長）→ 結束成員或結束手動佔位 → 存 |
@@ -291,9 +291,9 @@ party 實作 `identity.PartyLifecycle`。`ListMergeBlockers` 供會員帳號合�
   - `guild_id=…` 限指定公會現任成員，與 `mine=true` 互斥。預設顯示 `RECRUITING`、`ACTIVE`，指定 `status=CLOSED` 查關團歷史摘要，不列 `HIDDEN`。歷史摘要不受詳情的 72 小時限制。
   - `mine=true` 需 session，列出自己參與的招募中、已滿員、隱藏及 72 小時內關團時仍在隊的隊伍。公會隊伍另需現任會員資格。
 - 公開卡片含 `preview`，匿名與尚未通過密碼驗證者看到相同內容。依職業、等級篩選後仍顯示該隊的全部空位。以下陣列按席位順序排列，沒有資料時回傳 `[]`。
-  - `vacancy_count` 是空位數。`vacancies[]` 每個空位一筆，包含 `slot_order, job_class_ids, min_level, max_level, is_required`。同一格可選多種職業仍只計一席。快速隊伍的職業陣列為空，等級上下限為 `null`，`is_required=false`。
+  - `vacancy_count` 是開放招募的空位數（不含 `is_open=false`）。`vacancies[]` 每個開放空位一筆，包含 `slot_order, job_class_ids, min_level, max_level, is_required`。同一格可選多種職業仍只計一席。快速隊伍的職業陣列為空，等級上下限為 `null`，`is_required=false`。
   - `members[]` 每位在隊角色一筆，只有 `slot_order, name, job_class_id, level, is_leader`。手動佔位計入卡片的 `member_count`，不列為空位或角色，也不顯示佔位文字。
-- 公會隊伍詳情與摘要附 `guild_id`，公開隊伍省略。只有公會列表額外附 `note` 及 `slots[]`，每格有 `id, slot_order, job_class_ids, min_level, max_level, is_required, note, occupied`，不附佔位者名單。密碼只在未關閉的詳情提供給管理者，頻道依 Policy 遮罩。
+- 公會隊伍詳情與摘要附 `guild_id`，公開隊伍省略。只有公會列表額外附 `note` 及 `slots[]`，每格有 `id, slot_order, job_class_ids, min_level, max_level, is_required, is_open, note, occupied`，不附佔位者名單。密碼只在未關閉的詳情提供給管理者，頻道依 Policy 遮罩。
 - `GET /me/applications` 依 session 帳號列出所有角色（含停用）的待審申請。可用 `party_id` 篩選，依 `created_at DESC, id DESC` 排序，支援 `cursor`，`limit` 預設 20、最大 100。每筆有 `id, party_id, character_id, preferred_slot_id, status, created_at, decided_at` 與 `party` 卡片。隱藏房仍回自己的申請與摘要，遮住頻道，不開放詳情。公會隊伍在分頁前核對現任會員資格。
 - `GET /activity/recent` 使用大廳的公開卡片（含 `preview`），依 `created_at DESC, id DESC` 取最新 5 支隊伍，回傳 `{items, next_cursor: null}`。編輯不改變次序，隱藏或關閉後自動由下一支遞補（C76）。
 - **沒有列表快取**。上線後若量測到瓶頸，才對匿名公開列表加 2–5 秒程序內快取（需新 ADR）。
@@ -327,7 +327,7 @@ STANDARD 按帳號通知所有成員並送隊伍房間。QUICK 只通知房主�
 **驗證後的檢視授權**（2026-12-02 Tian 確認：驗證成功後記住一段時間）：
 
 - `POST /parties/{id}/password-checks` 的 `password` 必填，限 1～20 字。超出範圍回 400 `REQUEST_VALIDATION_FAILED`，不進入密碼比對。驗證成功時，寫入一筆 `party_password_grants`（帳號 × 隊伍），有效 24 小時（程式常數，`internal/party/domain`）。
-- 授權只讓該帳號**檢視隊伍詳情**（附錄 §8）；不代表成為成員，不能聊天，也看不到頻道與密碼本身。申請、加入仍要照規則帶密碼（隊長本人免密碼）。
+- 授權讓該帳號**檢視隊伍詳情**（附錄 §8）與免重輸密碼直接加入免審核密碼房（`POST /parties/{id}/members`，C158）；不代表成為成員，不能聊天，也看不到頻道與密碼本身。申請（`POST /applications`）仍照規則帶密碼（隊長本人免密碼）。
 - 到期後授權失效。管理者修改、取消密碼或隊伍關閉時，同一交易刪除全隊授權。訪客結束身分時只刪除自己的授權，離會或被踢出公會時只刪除本人在該公會的授權。
 - `GetParty` 判斷「非成員看有密碼的隊伍」時，以下任一成立即可看：是成員或管理者；對本隊有待審申請（附錄 §8 的例外）；有未到期的授權；QUICK 的 visitor 已 `password_verified`。都不成立回 403（附錄要求）。
 - 防暴力破解：所有會比對隊伍密碼的操作（`password-checks`、申請、快速隊伍加入與進房）共用兩個限流類別 `party_password`（同帳號對同一隊，subject 是 `帳號:隊伍`）與 `party_password_ip`（同一 IP）（[framework/07 §6](../framework/07-security.md#6-限流platformratelimit)），只計失敗次數。做法是**先扣、成功才退還**：比對前先對兩個類別各扣一次額度（任一層超過就整次拒絕、不比對、並退還已扣的另一層），密碼正確（或隊伍根本沒有密碼）再用 `Limiter.Refund` 退還。這樣平行送出大量猜測也擋得住；若改成「先檢查、失敗才扣」，平行請求會在額度被扣之前全部通過檢查。限流呼叫 Redis，放在交易之外。
@@ -341,7 +341,7 @@ STANDARD 按帳號通知所有成員並送隊伍房間。QUICK 只通知房主�
 |---|---|
 | 公會隊伍 | 建立時傳 `kind=STANDARD`、`scope=GUILD` 和該公會的 `guild_id`。不合法組合回 400 `PARTY_INVALID`。訪客不能建立公會隊伍，非會員無法讀取、驗證密碼或操作該公會隊伍 |
 | 隊長席位 | 建立時隊長佔第一格（`slot_order=1`），請求不指定席位，也不檢查隊長是否符合第一格的職業與等級條件（條件是隊長自己設定的）。隊長角色必須是呼叫者名下、未停用的角色，請求以 `leader_character_id` 指定 |
-| 席位條件 | 一般隊伍：`job_class_ids`（空陣列＝不限，排序並去除重複，職業必須存在於 catalog）、`min_level`／`max_level`（1–200，最低不高於最高）、`is_required`、`note`。快速隊伍：職業、等級、必填一律清除，只保留備註 |
+| 席位條件 | 一般隊伍：`job_class_ids`（空陣列＝不限，排序並去除重複，職業必須存在於 catalog）、`min_level`／`max_level`（1–200，最低不高於最高）、`is_open`（預設 `true`，已佔用席位不可關閉）、`note`；手動建隊與編輯不再採用 `is_required`（C158）。快速隊伍：職業與等級一律清除，保留 `is_open` 與備註 |
 | 預約時間 | `scheduled_at` 必須晚於現在；快速隊伍不能預約；沒有 `scheduled_at` 就是即時隊伍。`active_until` = 開始時間 + 24 小時 |
 | 密碼 | `requires_password=true` 時 `password` 必填，1–20 字（design 原本沒定義長度）；沒開密碼卻給密碼回 400。密碼用 AES-GCM 加密，以隊伍 ID 當 AAD，只有隊長與公會管理者在未關團的詳情看得到明文 |
 | 目標 | `BOSS`／`GROUP` 在 `target_raid_id`（必須存在、已啟用、`kind` 與隊伍 `type` 相同）與 `target_custom_name`（1–64 字）擇一；`TRAINING` 只能給 `target_map_id`。詳情與列表的顯示名稱一律由 catalog 的公開 view 讀出 |
@@ -361,7 +361,7 @@ STANDARD 按帳號通知所有成員並送隊伍房間。QUICK 只通知房主�
 |---|---|
 | 排他衝突 | 同帳號已在另一支即時隊伍時，審核制申請回 201，`status=CANCELLED`、`decided_at` 有值，通知本人，不通知隊長或延長活動時間。接受舊的衝突待審申請時回 200 與取消結果。已取消才送出審核則回 409 `PARTY_APPLICATION_NOT_PENDING`。免審核回 409 `PARTY_ACTIVITY_CONFLICT`，整筆失敗，不建立申請。見 C71 |
 | 接受後重新判斷 | 接受後對本隊**所有**其他待審申請重新判斷：沒有任何相容空位的取消（`NO_COMPATIBLE_SLOT`，通知申請人）；偏好席位剛被佔走的改指向最適合的剩餘空位；沒有指定偏好的申請只在失去全部相容空位時才取消。接受時申請人自己找不到相容空位 → 409 `PARTY_NO_COMPATIBLE_SLOT`，申請維持待審 |
-| 席位挑選 | 附錄 §6.2 的四個優先順序（明確職業、區間較窄、必要席位、席位順序），偏好席位**不**參與挑選，只是顯示用的紀錄；沒設等級下限或上限時以 1 與 200 計算區間寬度。純規則在 `domain.BestSlot` |
+| 席位挑選 | 附錄 §6.2 的三個優先順序（明確職業、區間較窄、席位順序；C158 移除必要席位優先權），偏好席位**不**參與挑選，只是顯示用的紀錄；沒設等級下限或上限時以 1 與 200 計算區間寬度。純規則在 `domain.BestSlot` |
 | 入隊方式 | 一般隊伍一律可申請；快速隊伍只有 `requires_approval=true` 才能申請，免審核回 409 `PARTY_JOIN_METHOD_INVALID`（改走直接加入，3.4）。快速隊伍沒有席位條件，看房狀態回復見 §14 |
 | 可申請的隊伍 | 招募中或已滿員的公開隊伍與本人所屬公會隊伍。隱藏、已關閉或無公會資格時回 404 `PARTY_NOT_FOUND` |
 | 申請資格 | 訪客只能申請公開即時隊伍（`PARTY_GUEST_NOT_ALLOWED`）；`allow_unlinked=false` 時訪客與沒綁 Discord 的會員回 403 `PARTY_UNLINKED_NOT_ALLOWED`；有密碼的隊伍要帶 `password`（隊長帳號免密碼），沒帶 403 `PARTY_PASSWORD_REQUIRED`、錯誤 403 `PARTY_PASSWORD_INCORRECT`，限流沿用 §9 的先扣、成功退還 |
@@ -395,10 +395,10 @@ STANDARD 按帳號通知所有成員並送隊伍房間。QUICK 只通知房主�
 
 | 操作（以 `/parties/{partyId}` 為基底） | 請求與結果 |
 |---|---|
-| `POST /members` | `{character_id, password?}`，免審核快速隊伍直接加入，回 204。已是成員重送成功且不增加版本、不重送事件。其他入隊方式回 409 `PARTY_JOIN_METHOD_INVALID`。驗證本人角色、Discord、密碼與排他，沿用 §11 的受影響隊伍鎖定與申請清理，不建立申請。 |
+| `POST /members` | `{character_id, slot_id?, password?}`，免審核的開放房與密碼房（含一般與快速房）直接加入，回 204（C158）。指定 `slot_id` 時僅驗證並入該席，位置已佔用回 409 `PARTY_SLOT_OCCUPIED`、已關閉回 409 `PARTY_SLOT_CLOSED`、條件不符回 409 `PARTY_NO_COMPATIBLE_SLOT`、不屬本隊回 404 `PARTY_SLOT_NOT_FOUND`，絕不私自改配其他席位。未指定 `slot_id` 時由系統自動挑選最適開放空席。已通過 `POST /password-checks`（24 小時授權）或進房驗證的帳號可直接入隊而不必重輸密碼。已是成員且未指定不同席位時重送成功且不增加版本、不重送事件。審核房回 409 `PARTY_JOIN_METHOD_INVALID`。驗證本人角色、Discord、密碼與排他，沿用 §11 的受影響隊伍鎖定與申請清理，不建立申請。 |
 | `DELETE /members/me` | `?character_id=角色ID` 或 `?all=true` 二選一，回 204。全部離隊保留隊長角色。指定隊長或只有隊長可離開時回 409 `PARTY_LEADER_CANNOT_LEAVE`。指定他人或不在隊角色回 404 `PARTY_MEMBER_NOT_FOUND`。 |
 | `DELETE /members/{memberId}` | 隊長或公會管理者踢其他帳號的成員或移除手動佔位，回 204。同帳號的分身走自行離隊。手動佔位以 `REMOVED_BY_EDIT` 結束，不計入被踢次數，也不發個人通知。 |
-| `POST /slots`、`PATCH /slots/{slotId}` | 新增在末尾，回 201；部分更新回 200。均回傳席位。欄位為 `job_class_ids`、`min_level`、`max_level`、`is_required`、`note`，另可填 `placeholder_label`（1–20 字，null 清除）或 `character_id`。不得覆蓋角色。超過六格回 409 `PARTY_SLOT_LIMIT`。 |
+| `POST /slots`、`PATCH /slots/{slotId}` | 新增在末尾，回 201；部分更新回 200。均回傳席位（含 `is_open`）。欄位為 `job_class_ids`、`min_level`、`max_level`、`is_open`、`note`，另可填 `placeholder_label`（1–20 字，null 清除）或 `character_id`。一般房不再採用 `is_required`（C158）。只有房主可切換未佔用席位的 `is_open`（保留順序與條件、全關不解散），非房主（含公會會長／幹部）回 403，已佔用席位回 409 `PARTY_SLOT_OCCUPIED`。不得覆蓋角色。超過六格回 409 `PARTY_SLOT_LIMIT`。 |
 | `DELETE /slots/{slotId}` | 限空位，後方席位依序前移，回 204。席位不屬本隊回 404 `PARTY_SLOT_NOT_FOUND`，已佔用回 409 `PARTY_SLOT_OCCUPIED`。 |
 | `PATCH` | 回 200 與不含密碼明文的詳情。可改 `title`、`note`、`type`、三個目標欄位、`channel`、`requires_password`、`password`、`requires_approval`、`allow_unlinked`、`show_channel_on_card`、`scheduled_at`、`active_until`、`hidden`。不改種類、範圍、公會或隊長。`hidden` 不接受 null。從公開改為隱藏傳 true，取消手動或閒置隱藏傳 false，重複操作或從閒置直接改手動隱藏回 409 `PARTY_VISIBILITY_CONFLICT`。 |
 
@@ -468,17 +468,13 @@ STANDARD 按帳號通知所有成員並送隊伍房間。QUICK 只通知房主�
 - 被踢或因編輯移出不恢復看房資格，最後一個在隊角色被移出時清除同帳號在本房的看房紀錄。被踢累計達三次也會清除看房紀錄，即使還有其他角色在隊，之後自行離隊或取消申請也不恢復看房資格。
 - 訪客登出、過期或登入既有會員時不恢復看房。清除該訪客的看房紀錄、成員密碼驗證與 §9 的檢視授權，撤銷其狀態訂閱。若仍在隊，離隊時一併撤銷隊聊訂閱。只有關團才會因此清除全房資格（C85）。
 
-## 15. A.4 設計草稿（YouTrack `OS-32`–`OS-33`）
+## 15. A.4 設計草稿（YouTrack `OS-32`）
 
-以下項目對應 [00 §5 Q28–Q29](00-overview.md#5-待確認事項)：
+以下項目對應 [00 §5 Q28](00-overview.md#5-待確認事項)：
 
 - **開放房公開頻道與跨房快速加入（`OS-32`）**：
   - 符合開放條件（免密碼且免審核）的一般及快速房，均於可見公開房間卡及篩選結果顯示遊戲頻道，不再依賴快速房原有的 `show_channel_on_card` 開關。
   - 新增「跨房快速加入」：大廳使用工作階段目前角色自動加入排序第一的合格公開即時開放房（排除公會、預約、隱藏、已結束、密碼、需審核、已滿及無開放位置）。跨分頁依序比較「在隊人數（多→少）→ 剩餘開放空位（少→多，不含已關閉位置）→ 房間建立時間（早→晚）」，入席前重驗最新角色、房間與席位並一次完成入隊，無相符房間時不建立待審申請。具體 API 路徑與回傳契約待定。
-- **單一位置開關、移除一般房必要位置與指定位置直接加入（`OS-33`）**：
-  - **單一位置開關**：只有房主可切換未占用位置的招募開關（開放／關閉），關閉保留格子順序與已設條件（不與刪除席位混用），不計入缺額、篩選、快速加入或可申請位置；全部關閉不解散房間。
-  - **移除一般房必要位置**：一般房建立、增修席位及整批編輯不再採用 `is_required`（既有值不影響資格、開關或分配）；系統自動分配席位時，優先選擇「有職業限制 → 等級區間較窄 → 席次較前」的合格開放空席。（公會自動配對仍保留必要職業與最低成團人數）。
-  - **指定位置直接加入**：開放房與通過該房密碼驗證的玩家（含一般與快速房），點選可用位置並選角後，通過資格檢查即直接加入該指定席位（不得私自改配其他格，無須再申請或重輸密碼）。一般房密碼驗證後直入須具對應伺服器端授權，不可只依賴前端狀態。
 
 ## 附錄：隊伍業務規則
 
@@ -561,7 +557,7 @@ CLOSED                       唯讀，不能修改、不能重新顯示
 
 ### 5. 席位
 
-- 每格可設職業（`job_class`）、等級區間（`min_level`～`max_level`，範圍見 [跨模組欄位範圍](01-system-architecture.md#附錄跨模組欄位範圍)）、是否必要（`is_required`）、備註。
+- 每格可設職業（`job_class`）、等級區間（`min_level`～`max_level`，範圍見 [跨模組欄位範圍](01-system-architecture.md#附錄跨模組欄位範圍)）、招募開關（`is_open`）、備註；一般房不再採用必要位置（`is_required`，C158）。
 - 隊伍目前人數 = 已佔用的席位數。
 - 隊長必須留在隊內，可以換格。要結束隊伍就解散。
 - 單格刪除只允許空位。整隊編輯可在同一次儲存中先換位或明確移出原成員，再刪格。
@@ -589,11 +585,10 @@ CLOSED                       唯讀，不能修改、不能重新顯示
 
 - 隊長可以審核；公會隊伍另允許會長／幹部。已關閉的隊伍不能審核。
 - 接受前重新確認申請角色仍存在、屬於原申請人、仍為啟用。不符合就不能接受，申請維持待審（隊長仍可拒絕、申請人仍可取消；角色重新啟用後可再接受）。
-- 接受時從「所有空著且符合條件」的席位挑最合適的一格，優先順序：
+- 接受時從「所有開放招募且空著並符合條件」的席位挑最合適的一格，優先順序（C158 移除一般房必要席位優先權）：
   1. 有明確職業要求且符合者，優先於不限職業者
   2. 等級區間較窄者
-  3. 必要席位
-  4. 席位順序較前者
+  3. 席位順序較前者
 - 其他原本指向同一格的待審申請，依申請先後重新判斷：還有其他符合的空位就保留待審並改指向該格；沒有就自動取消並通知申請人。
 - 拒絕：申請改為已拒絕，不延長招募時間。
 

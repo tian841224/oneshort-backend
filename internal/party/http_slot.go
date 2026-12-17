@@ -23,6 +23,7 @@ type slotEditRequest struct {
 	MinLevel         opt.Optional[int16]     `json:"min_level"`
 	MaxLevel         opt.Optional[int16]     `json:"max_level"`
 	IsRequired       opt.Optional[bool]      `json:"is_required"`
+	IsOpen           opt.Optional[bool]      `json:"is_open"`
 	Note             opt.Optional[string]    `json:"note"`
 	PlaceholderLabel opt.Optional[string]    `json:"placeholder_label"`
 	CharacterID      opt.Optional[uuid.UUID] `json:"character_id"`

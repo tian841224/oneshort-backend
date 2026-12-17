@@ -38,6 +38,7 @@ type slotResponse struct {
 	MinLevel    *int16              `json:"min_level"`
 	MaxLevel    *int16              `json:"max_level"`
 	IsRequired  bool                `json:"is_required"`
+	IsOpen      bool                `json:"is_open"`
 	Note        string              `json:"note"`
 	Member      *slotMemberResponse `json:"member"`
 }
@@ -81,7 +82,7 @@ type detailResponse struct {
 func toSlotResponse(s Slot) slotResponse {
 	sr := slotResponse{
 		ID: s.ID, SlotOrder: s.SlotOrder, JobClassIDs: s.JobClassIDs, MinLevel: s.MinLevel, MaxLevel: s.MaxLevel,
-		IsRequired: s.IsRequired, Note: s.Note,
+		IsRequired: s.IsRequired, IsOpen: s.IsOpen, Note: s.Note,
 	}
 	if s.Member != nil {
 		mr := &slotMemberResponse{MemberID: s.Member.MemberID, Role: s.Member.Role, PlaceholderLabel: s.Member.PlaceholderLabel, JoinedAt: s.Member.JoinedAt}

@@ -70,7 +70,7 @@ func (m *Module) EnterQuickParty(ctx context.Context, p principal.Principal, in 
 				return err
 			}
 		}
-		verified, err := m.checkAdmissionPassword(party, access, in.Password, charged)
+		verified, err := m.checkAdmissionPassword(party, access, false, in.Password, charged)
 		if err != nil {
 			return err
 		}

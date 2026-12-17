@@ -45,8 +45,8 @@ ORDER BY id
 FOR UPDATE;
 
 -- name: ListSlotOpenings :many
--- 依席位順序回傳席位與目前是否有人佔用。
-SELECT s.id, s.slot_order, s.job_class_ids, s.min_level, s.max_level, s.is_required,
+-- 依席位順序回傳席位、招募開關與目前是否有人佔用。
+SELECT s.id, s.slot_order, s.job_class_ids, s.min_level, s.max_level, s.is_required, s.is_open,
        EXISTS (
            SELECT 1 FROM party.party_members AS m WHERE m.slot_id = s.id AND m.left_at IS NULL
        )::boolean AS occupied

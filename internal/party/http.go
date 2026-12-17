@@ -58,6 +58,7 @@ type slotRequest struct {
 	MinLevel    *int16  `json:"min_level"`
 	MaxLevel    *int16  `json:"max_level"`
 	IsRequired  bool    `json:"is_required"`
+	IsOpen      *bool   `json:"is_open"`
 	Note        string  `json:"note"`
 	// CharacterID 只用於建立隊伍：隊長放進此席的自己的其他角色。
 	CharacterID *string `json:"character_id" binding:"omitempty,uuid"`
@@ -155,7 +156,7 @@ func (r createPartyRequest) toInput() (CreateInput, error) {
 		in.TargetRaidID = &id
 	}
 	for i, s := range r.Slots {
-		in.Slots[i] = domain.SlotInput{JobClassIDs: s.JobClassIDs, MinLevel: s.MinLevel, MaxLevel: s.MaxLevel, IsRequired: s.IsRequired, Note: s.Note}
+		in.Slots[i] = domain.SlotInput{JobClassIDs: s.JobClassIDs, MinLevel: s.MinLevel, MaxLevel: s.MaxLevel, IsRequired: s.IsRequired, IsOpen: s.IsOpen, Note: s.Note}
 		if s.CharacterID != nil {
 			id, err := uuid.Parse(*s.CharacterID)
 			if err != nil {
@@ -282,8 +283,9 @@ func (m *Module) handleVerifyPassword(c *gin.Context) error {
 }
 
 type joinRequest struct {
-	CharacterID string `json:"character_id" binding:"required,uuid"`
-	Password    string `json:"password" binding:"max=20"`
+	CharacterID string  `json:"character_id" binding:"required,uuid"`
+	SlotID      *string `json:"slot_id" binding:"omitnil,uuid"`
+	Password    string  `json:"password" binding:"max=20"`
 }
 
 // handleLeaveVisit 處理 DELETE /parties/:partyId/visitors/me。
@@ -310,11 +312,21 @@ func (m *Module) handleAdmission(action func(context.Context, principal.Principa
 		if err := httpx.BindJSON(c, &req); err != nil {
 			return err
 		}
-		ctx := c.Request.Context()
-		if err := action(ctx, principal.From(ctx), JoinInput{
+		in := JoinInput{
 			PartyID: uuid.MustParse(uri.PartyID), CharacterID: uuid.MustParse(req.CharacterID),
 			Password: req.Password, ClientIP: httpx.ClientKey(httpx.ClientIP(c.Request, m.proxyHops)),
-		}); err != nil {
+		}
+		if req.SlotID != nil {
+			id, err := uuid.Parse(*req.SlotID)
+			if err != nil {
+				return apperr.ErrValidation.WithFields(apperr.FieldError{
+					Field: "slot_id", Code: apperr.CodeRequestValidationFailed, Message: "格式不正確",
+				})
+			}
+			in.SlotID = &id
+		}
+		ctx := c.Request.Context()
+		if err := action(ctx, principal.From(ctx), in); err != nil {
 			return err
 		}
 		c.Status(http.StatusNoContent)

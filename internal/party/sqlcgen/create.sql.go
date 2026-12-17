@@ -117,10 +117,10 @@ func (q *Queries) InsertParty(ctx context.Context, arg InsertPartyParams) error 
 }
 
 const insertSlot = `-- name: InsertSlot :exec
-INSERT INTO party.party_slots (id, party_id, slot_order, job_class_ids, min_level, max_level, is_required, note)
+INSERT INTO party.party_slots (id, party_id, slot_order, job_class_ids, min_level, max_level, is_required, is_open, note)
 VALUES (
     $1, $2, $3, $4::smallint[],
-    $5, $6, $7, $8
+    $5, $6, $7, $8, $9
 )
 `
 
@@ -132,6 +132,7 @@ type InsertSlotParams struct {
 	MinLevel    *int16
 	MaxLevel    *int16
 	IsRequired  bool
+	IsOpen      bool
 	Note        string
 }
 
@@ -144,6 +145,7 @@ func (q *Queries) InsertSlot(ctx context.Context, arg InsertSlotParams) error {
 		arg.MinLevel,
 		arg.MaxLevel,
 		arg.IsRequired,
+		arg.IsOpen,
 		arg.Note,
 	)
 	return err

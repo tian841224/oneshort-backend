@@ -361,7 +361,7 @@ func TestPartyGuildRead_CreateAndList(t *testing.T) {
 	require.Equal(t, true, card.Slots[0]["occupied"])
 	require.Equal(t, map[string]any{
 		"id": room.Slots[1].ID.String(), "slot_order": float64(2), "occupied": false, "job_class_ids": []any{float64(100)},
-		"min_level": float64(50), "max_level": float64(100), "is_required": true, "note": "席位備註",
+		"min_level": float64(50), "max_level": float64(100), "is_required": false, "is_open": true, "note": "席位備註",
 	}, card.Slots[1])
 	require.NotContains(t, card.Slots[0], "member")
 	require.NotContains(t, string(r.body), `"preview"`)
