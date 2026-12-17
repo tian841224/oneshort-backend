@@ -1,14 +1,14 @@
 # 框架 10 — 部署環境規劃（Demo 與正式）
 
 > 狀態：規劃中（2026-12-02 記錄使用者規劃）。決策紀錄見 [ADR-DRAFT-08](../adr/ADR-DRAFT-08-deployment-environments.md)。
-> 前端改開新 repo `oneshort-frontend` 重寫（2026-12-17 決定），repo 已建立但尚未開始實作；本文件的前端欄位是預計使用的平台（Demo 與正式都用 Vercel）。
+> 本文件的前端欄位只記錄前端站台所在的平台與網域，供規劃後端的網域、cookie 與 Origin 白名單使用；前端本身的部署方式不在本文件範圍。
 > 設定變數、健康檢查、關機與發版流程仍以 [09 設定、觀測、部署](09-operations.md) 為準；本文件只描述「每個環境跑在哪裡」。
 
 ## 1. 環境總覽
 
 | 元件 | Demo 環境（免費） | 正式環境 |
 |---|---|---|
-| 前端（Next.js） | Vercel | Vercel |
+| 前端站台 | Vercel | Vercel |
 | 後端（`oneshort` image） | Render 免費 Web Service | AWS EC2 |
 | PostgreSQL | Supabase 免費專案 | Supabase |
 | Redis | Render 免費 Key Value | AWS EC2（與後端同機） |
@@ -207,7 +207,7 @@ Demo 也使用自訂網域，規則見 [§5](#5-網域與-cookie)。
 
 - Session cookie **不設 `Domain` 屬性**（host-only），只送回發出它的後端主機，Demo 與正式的 cookie 不會互相混用。
 - Demo 與正式同屬一個 site，`SameSite` 擋不住兩者之間的請求；CSRF 防線是 Origin 白名單（[07 §5](07-security.md#5-csrf-與-cors)），每個環境只列自己的前端網域。
-- Vercel 的 preview 網域不列入白名單；需要預覽時接 Demo 後端並在 preview 環境變數改用 Demo 網域，或接受 preview 無法登入。
+- 前端的預覽網域（例如 Vercel preview）不列入白名單。
 - 兩個環境的 Discord app `DISCORD_CLIENT_ID`／`DISCORD_CLIENT_SECRET` 由環境變數注入，`Discord.RedirectURL` 寫在各環境設定；Discord 開發者後台的 redirect URI 要分別登記兩個環境的**前端**回呼網址（`https://oneshort-demo.tian1224.com/auth/discord/callback`、`https://oneshort.tian1224.com/auth/discord/callback`）。
 - 前端以 `https://<後端網域>/api/v3` 與 `wss://<後端網域>/ws` 連線，`fetch` 帶 `credentials: 'include'`。
 - 本機開發：前後端都用 `localhost`（不同 port 仍是同站），`SameSite=Lax`。

@@ -42,19 +42,6 @@
 
 ---
 
-## 前端並行
-
-前端改開新 repo `oneshort-frontend` 重寫（2026-12-17 Tian 決定），repo 已建立，目前只有架構、決策與 Roadmap 文件，F0 等待 7.2。前端細項見該 repo 的 `docs/roadmap.md`。準備接前端時，再由後端 Go 程式碼自動匯出規格或 TypeScript 型別（[ADR-DRAFT-13](adr/ADR-DRAFT-13-code-first-contract-export.md)，做法見 7.2 與 [ADR-DRAFT-35](adr/ADR-DRAFT-35-contract-export.md)）。對應關係（前端的細項在前端 repo 的 roadmap 追蹤）：
-
-| 後端完成 | 前端接上 |
-|---|---|
-| Phase 0 | 自訂網域與 `credentials: 'include'`（型別匯出工具見 7.2，是前端 F0 的前置） |
-| Phase 1 | 訪客 session（需要身分時才建立）、快速登入、Discord、`guest_ended` 一次性提示、401 導向登入、`X-Oneshort-Session` 重建連線 |
-| Phase 2 | 新 WebSocket 協定（`{id, room, type, data, ts}`、`ref`／ack）、重連與 `system.resync`、`chat.send` 與 `client_msg_id` 重送、通知列表 |
-| Phase 3 | 隊伍（單一組端點）、`party:{id}:chat` 持續訂閱、移除 HTML 反跳脫（C10）、錯誤碼 |
-| Phase 5–6 | 公會與配對、管理後台。問題回報與後續新管理 API 在前端接入前只於整合測試掛載（C127） |
-| 後續規劃 | 攻略（不列入目前上線計畫） |
-
 ## Phase 1 — 身分（identity）
 
 **需先確認**：無（Q6–Q8 已確認，結論在 design/02）。
@@ -172,10 +159,10 @@
 - [x] 單一位置開關與指定位置直接加入（OS-33）保留關閉席位條件、移除一般房必要位置（`is_required`）優先權，開放與密碼房支援指定席位直接加入（C158）
 - [ ] 站內通知全部接收（OS-34）停用通知偏好讀寫與送達篩選，確保舊帳號與訪客皆收到所有應收站內通知（待確認 Q30）
 - [ ] 角色頭像與公會圖示驗證（OS-37）角色補上頭像連結契約，角色與公會圖片均驗證實際內容可解碼且原始容量 ≤ 512 KB（待確認 Q31）
-- [ ] 7.4 前端全面切到 `/api/v3`，確認「前端並行」各項都已完成，移除未使用的 API 呼叫。依 C127、C141 核對回報、統計摘要與新管理路由隨前端接入開放，送出回報前要提醒勿在標題或描述填寫個資
+- [ ] 7.4 API 切換收尾：使用端接入時，依 C127、C141 把回報、統計摘要與新管理路由掛進 `APIRoutes()`；移除已沒有使用端的舊 API
 - [ ] 7.5 壓力測試（建隊、申請、審核、聊天的峰值 ×2）
 - [ ] 7.6 部署與回滾演練：在尚未開放的正式環境以種子資料驗證完整流程，演練後清空資料
-- [ ] 7.7 Demo 環境完整部署（0.9 已建立基本環境）：Vercel + Render 免費 Web Service + Supabase 免費專案 + Render Key Value（[framework/10 §2](framework/10-deployment-environments.md#2-demo-環境免費)）
+- [ ] 7.7 Demo 環境完整部署（0.9 已建立基本環境）：Render 免費 Web Service + Supabase 免費專案 + Render Key Value（[framework/10 §2](framework/10-deployment-environments.md#2-demo-環境免費)）
 - [ ] 7.8 正式環境部署：EC2 上的 `deploy/compose.yaml`（oneshort、Redis、Grafana Alloy）+ Supabase（[framework/10 §3](framework/10-deployment-environments.md#3-正式環境)）
 
 **完成標準**：以真實資料在尚未開放的正式環境完整演練一次切換與回滾。

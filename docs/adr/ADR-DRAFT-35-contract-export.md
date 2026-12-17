@@ -8,7 +8,7 @@
 
 ## 背景
 
-ADR-DRAFT-13 決定以 Go 程式碼為唯一契約來源，等前端串接時再從程式碼自動匯出規格或 TypeScript 型別，候選工具為 `tygo` 或自寫 reflect 匯出器。前端（新 repo `oneshort-frontend`）已於 2026-12-17 定案開工，F0 的前置條件就是這份匯出。
+ADR-DRAFT-13 決定以 Go 程式碼為唯一契約來源，等前端串接時再從程式碼自動匯出規格或 TypeScript 型別，候選工具為 `tygo` 或自寫 reflect 匯出器。2026-12-17 前端開始串接，需要這份匯出。
 
 盤點現況後，有三個限制決定了做法：
 
@@ -16,7 +16,7 @@ ADR-DRAFT-13 決定以 Go 程式碼為唯一契約來源，等前端串接時再
 2. 各模組 HTTP 檔案的 request／response struct 全部未匯出，而且跨模組同名，例如 `guild` 與 `party` 都有 `detailResponse`、`summaryResponse`。
 3. 錯誤碼是散在 `internal/platform/apperr/codes.go` 與各模組 `errors.go` 的字串常數，執行期沒有清單；即時事件則已集中在 `events.All`。
 
-前端要的是三件事：每條路由的請求、查詢參數與回應型別；即時事件依 `type` 區分的 payload 型別；全部錯誤碼的清單。前端已決定以 openapi-typescript 產生型別、openapi-fetch 呼叫 API。
+前端要的是三件事：每條路由的請求、查詢參數與回應型別；即時事件依 `type` 區分的 payload 型別；全部錯誤碼的清單。輸出格式採 OpenAPI 3.1，使用端可用通用的 OpenAPI 工具（例如 openapi-typescript）產生型別。
 
 ## 決策
 
@@ -46,7 +46,7 @@ ADR-DRAFT-13 決定以 Go 程式碼為唯一契約來源，等前端串接時再
      - 回應：以已提交的 `api/openapi.json` 驗證實際回應（`httpx` 只提供核對掛點，驗證器放在 `internal/testkit`，測試時載入該檔；檔案是否最新由 `check-contract` 保證。驗證只需涵蓋匯出器會產生的關鍵字，自行實作，不新增依賴），包含必填欄位都在、型別正確、沒有未宣告的欄位。2xx 的狀態碼要在 `Status`／`Statuses` 內；錯誤回應以該狀態碼在契約中的 schema 驗證（見決策第 2 點的 `oneOf`），契約沒有列出的錯誤狀態碼以 `default` 的 `Problem` 驗證。
    - 這項核對只涵蓋測試實際打到的路由；沒有 HTTP 測試的路由只受靜態檢查保護，實作時列出這些路由作為補測清單。
    - `make contract` 寫入 `api/openapi.json`；`make check-contract` 在隔離目錄重新產生並比對，納入 `make check` 與 CI。改了路由、struct、事件或錯誤碼而沒有重新產生，CI 失敗。
-5. **交付給前端**：`api/openapi.json` 提交在本 repo。前端以腳本依指定的後端 commit SHA 下載這個檔案，再執行 openapi-typescript；前端 CI 以唯讀權杖讀取，並檢查本地型別是否與指定版本一致。後端不發佈 npm 套件。
+5. **交付**：`api/openapi.json` 提交在本 repo，以 commit 作為版本；使用端自行取用指定版本。後端不發佈 npm 套件。
 6. **資安測試**：ADR-DRAFT-13 第 5 點留待「產出規格後」執行的 Schemathesis 黑盒掃描，改以 `api/openapi.json` 為輸入，導入時機依 framework/12 另行排定。
 
 ## 考慮過的方案（含被拒理由）

@@ -25,7 +25,7 @@ covers:
 | 用例與查詢整合測試 | 每個用例：成功、授權失敗、驗證失敗、並發情境；鎖、約束、交易隔離、`revision` 衝突、複雜列表查詢 | 真的 PostgreSQL（`testkit.NewDB`），每個測試一個獨立資料庫 | `integration` |
 | HTTP 測試 | handler 轉換、存取等級、限流、錯誤格式 | `httptest` + 真資料庫 + 完整組裝根；驗證狀態碼、header、回應 JSON 與錯誤碼 | `integration` |
 | 即時測試 | outbox → Redis → gateway → WebSocket 客戶端；撤銷訂閱 | 真的 PostgreSQL + Redis（`testkit.NewRedis`） | `integration` |
-| E2E | 主要使用者旅程（建訪客 → 建隊 → 申請 → 審核 → 聊天 → 升級會員） | 前端 repo 的 Playwright 對新 API | 前端 repo |
+| E2E | 主要使用者旅程（建訪客 → 建隊 → 申請 → 審核 → 聊天 → 升級會員） | 不在本 repo，由 API 使用端以瀏覽器測試對新 API 驗證 | — |
 
 ### 1.1 本機驗證範圍
 
