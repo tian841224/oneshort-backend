@@ -12,6 +12,7 @@
 | 模組入口、對外契約與跨模組查詢（0.4） | `internal/catalog/catalog.go` | 主套件匯出方法與型別；跨模組查詢用 `Find…` 回傳 `(值, found, err)` |
 | 領域值型別、驗證、Parse 函式（0.4） | `internal/catalog/catalog.go`、`seed.go` | catalog 是唯讀資料，所以欄位匯出；**有不變量的聚合要用不匯出欄位**（見下方「待補」） |
 | 錯誤宣告（0.4；platform 的範例是 `internal/platform/apperr/codes.go`） | `internal/catalog/errors.go` | 各套件依責任宣告，模組內不可重碼 |
+| 路由的請求與回應型別宣告（7.2a） | `internal/moderation/http.go` 的 `Routes()`（含 `Statuses`）、`internal/identity/http.go`（含 `Errors`）、[ADR-DRAFT-35](../adr/ADR-DRAFT-35-contract-export.md) | 填型別零值；POST、PUT、PATCH 必填 `Request`（不讀 body 填 `httpx.NoBody{}`）、回 204 填 `httpx.NoContent{}`；改完執行 `make contract` |
 | sqlc 讀取與寫入查詢（0.4） | `db/queries/catalog/read.sql`、`seed.sql` | 可選篩選用 `sqlc.narg`；批次寫入每欄一個 `unnest()`，`ON CONFLICT … DO UPDATE … WHERE … IS DISTINCT FROM` 讓沒變的列不算進筆數 |
 | 寫入用例（一個交易、callback 可重跑）（0.4） | `internal/catalog/seed.go` | 先驗證再開交易；結果在 callback 最後一步才賦值；JSON 檔讀取與解析在資料來源端 `db/catalog/seed.go`，模組只接收 `catalog.Seed` |
 | HTTP handler、`Routes()`（0.4） | `internal/catalog/http.go` | Gin handler 回傳 error；列表外層用泛型 `list[T]`（`{items, next_cursor}`）；`binding` 只驗傳輸格式、列舉在 handler 邊界呼叫領域 `Parse*` 轉型後傳入模組方法 |

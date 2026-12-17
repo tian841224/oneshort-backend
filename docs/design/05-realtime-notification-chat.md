@@ -138,7 +138,7 @@ worker（leader）的 outbox 派送者：
 - `chat.send` 需要 session，是**唯一**的聊天發送方式（沒有 HTTP 發送端點）。
 - `id`（伺服器 → 客戶端）在經過 outbox 的事件使用 outbox ID，包含直接發布的 `subscription.revoked`。聊天快速通道使用聊天訊息 ID，系統訊息為空。
 - `data` 的內容規則（全系統唯一定義）：識別資料（ID）＋ `revision`，再加上「前端不打 REST 就無法即時顯示」的最少欄位。例如 `chat.message_created` 帶訊息 ID、本文、發送者角色 ID 與發送當下的顯示名稱、時間；`party.member_joined` 只帶 ID 與 revision。**不得**放密碼、token、聯絡方式等敏感資料。
-- 事件 payload 型別手寫在 `internal/events`（登記在 `events.All`），為唯一來源；前端串接時再由該套件自動匯出規格或 TypeScript 型別（[ADR-DRAFT-13](../adr/ADR-DRAFT-13-code-first-contract-export.md)，做法見 [ADR-DRAFT-35](../adr/ADR-DRAFT-35-contract-export.md)）。
+- 事件 payload 型別手寫在 `internal/events`（登記在 `events.All`），為唯一來源；`make contract` 把它們匯出到 `api/openapi.json` 的 `RealtimeEvent`（[ADR-DRAFT-13](../adr/ADR-DRAFT-13-code-first-contract-export.md)，做法見 [ADR-DRAFT-35](../adr/ADR-DRAFT-35-contract-export.md)）。
 
 ### 2.4 背壓與重新同步
 

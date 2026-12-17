@@ -281,8 +281,8 @@ func TestGateway_ResyncDoesNotOverwriteNewerHeartbeat(t *testing.T) {
 	}
 	gw.onPong(server)
 	go gw.writeLoop(server)
-	gw.handleClientOp(server, clientFrame{Op: "actor"}, nil)
-	var before ackFrame
+	gw.handleClientOp(server, ClientFrame{Op: "actor"}, nil)
+	var before AckFrame
 	readJSON(t, client, &before)
 	var actor principal.Principal
 	require.NoError(t, json.Unmarshal(before.Data, &actor))
@@ -291,8 +291,8 @@ func TestGateway_ResyncDoesNotOverwriteNewerHeartbeat(t *testing.T) {
 	var resync WireEvent
 	readJSON(t, client, &resync)
 	require.Equal(t, EventSystemResync, resync.Type)
-	gw.handleClientOp(server, clientFrame{Op: "actor"}, nil)
-	var after ackFrame
+	gw.handleClientOp(server, ClientFrame{Op: "actor"}, nil)
+	var after AckFrame
 	readJSON(t, client, &after)
 	require.NoError(t, json.Unmarshal(after.Data, &actor))
 	require.Equal(t, fresh, actor, "較早開始的重新同步不能恢復舊角色或權限")
@@ -332,8 +332,8 @@ func TestGateway_HeartbeatDoesNotOverwriteNewerResync(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("心跳驗證未結束")
 	}
-	gw.handleClientOp(server, clientFrame{Op: "actor"}, nil)
-	var ack ackFrame
+	gw.handleClientOp(server, ClientFrame{Op: "actor"}, nil)
+	var ack AckFrame
 	readJSON(t, client, &ack)
 	var actor principal.Principal
 	require.NoError(t, json.Unmarshal(ack.Data, &actor))
@@ -420,7 +420,7 @@ func TestGateway_PrivateSubscribeWaitsForResyncVerification(t *testing.T) {
 
 			subDone := make(chan struct{})
 			go func() {
-				gw.handleSubscribe(server, clientFrame{Ref: "sub-1", Room: room})
+				gw.handleSubscribe(server, ClientFrame{Ref: "sub-1", Room: room})
 				close(subDone)
 			}()
 
@@ -472,7 +472,7 @@ func TestGateway_PrivateSubscribeVerificationTimeoutIsRetryable(t *testing.T) {
 	server.beginPrincipalVerificationLocked()
 	server.principalMu.Unlock()
 
-	gw.handleSubscribe(server, clientFrame{Ref: "sub-1", Room: PartyRoom(uuid.New())})
+	gw.handleSubscribe(server, ClientFrame{Ref: "sub-1", Room: PartyRoom(uuid.New())})
 
 	select {
 	case frame := <-server.sendCh:
@@ -494,7 +494,7 @@ func TestGateway_SubscribeDuringHeartbeatVerificationIsRetryable(t *testing.T) {
 		return true, nil
 	}}
 
-	gw.handleSubscribe(server, clientFrame{Ref: "sub-1", Room: room})
+	gw.handleSubscribe(server, ClientFrame{Ref: "sub-1", Room: room})
 
 	select {
 	case frame := <-server.sendCh:
@@ -522,7 +522,7 @@ func TestGateway_SubscribeDuringUnfinishedResyncIsRetryable(t *testing.T) {
 		return true, nil
 	}}
 
-	gw.handleSubscribe(server, clientFrame{Ref: "sub-1", Room: room})
+	gw.handleSubscribe(server, ClientFrame{Ref: "sub-1", Room: room})
 
 	select {
 	case frame := <-server.sendCh:

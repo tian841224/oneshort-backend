@@ -13,19 +13,23 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 )
 
-type clientFrame struct {
+// ClientFrame 是客戶端操作的外層欄位；subscribe、unsubscribe 只有這些欄位，
+// 其他操作（例如 chat.send）在同一層另帶各自的欄位。
+type ClientFrame struct {
 	Op   string `json:"op"`
 	Ref  string `json:"ref"`
 	Room string `json:"room"`
 }
 
-type ackFrame struct {
+// AckFrame 是操作成功的回覆，以 Ref 對應客戶端的操作；Data 依操作而定。
+type AckFrame struct {
 	Op   string          `json:"op"`
 	Ref  string          `json:"ref,omitempty"`
 	Data json.RawMessage `json:"data,omitempty"`
 }
 
-type errorFrame struct {
+// ErrorFrame 是操作失敗的回覆，Code 是錯誤碼，RetryAfter 是限流時的等待秒數。
+type ErrorFrame struct {
 	Op         string `json:"op"`
 	Ref        string `json:"ref,omitempty"`
 	Code       string `json:"code"`
@@ -43,7 +47,7 @@ func (g *Gateway) readLoop(c *clientConn) {
 		if c.closeCode.Load() != 0 {
 			return
 		}
-		var frame clientFrame
+		var frame ClientFrame
 		valid := msgType == websocket.MessageText && json.Unmarshal(raw, &frame) == nil && frame.Op != ""
 		if len(raw) > MaxFrameBytes {
 			_, guildRoom := ParseGuildRoom(frame.Room)
@@ -67,7 +71,7 @@ func (g *Gateway) readLoop(c *clientConn) {
 	}
 }
 
-func (g *Gateway) handleClientOp(c *clientConn, frame clientFrame, raw json.RawMessage) {
+func (g *Gateway) handleClientOp(c *clientConn, frame ClientFrame, raw json.RawMessage) {
 	handler, ok := g.opHandlers[frame.Op]
 	if !ok {
 		g.sendError(c, frame.Ref, apperr.ErrValidation)
@@ -102,7 +106,7 @@ func (g *Gateway) handleClientOp(c *clientConn, frame clientFrame, raw json.RawM
 }
 
 func (g *Gateway) sendAck(c *clientConn, ref string, data json.RawMessage) {
-	b, err := json.Marshal(ackFrame{Op: "ack", Ref: ref, Data: data})
+	b, err := json.Marshal(AckFrame{Op: "ack", Ref: ref, Data: data})
 	if err != nil {
 		return
 	}
@@ -115,7 +119,7 @@ func (g *Gateway) sendError(c *clientConn, ref string, err error) {
 		g.logger.ErrorContext(c.ctx, "WebSocket 操作失敗", slog.Any("error", err))
 		ae = apperr.ErrInternal
 	}
-	frame := errorFrame{
+	frame := ErrorFrame{
 		Op:      "error",
 		Ref:     ref,
 		Code:    ae.Code,

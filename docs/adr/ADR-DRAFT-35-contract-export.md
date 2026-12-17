@@ -26,7 +26,7 @@ ADR-DRAFT-13 決定以 Go 程式碼為唯一契約來源，等前端串接時再
    - `Errors`（`map[int]any`）宣告在 problem+json 之外多帶欄位的錯誤回應，例如 `POST /me/identities/discord` 的 409 附 `merge_preview`。
 2. **自寫匯出器 `scripts/contractexport`**：只用標準函式庫（`reflect`、`encoding/json`、`go/parser`），不新增依賴。輸出單一檔案 `api/openapi.json`（OpenAPI 3.1），內容：
    - `paths`：以 `app` 提供的路由清單產生，包含目前掛載的路由與「前端接入前只在整合測試掛載」的路由群組（`DirectRoutes`、`AdminRoutes`、`BugReportRoutes`、`OnlineCharacterRoutes`、`SummaryRoutes`），後者標 `x-oneshort-mounted: false`。`DevRoutes` 也輸出並標 `x-oneshort-dev: true`，供前端端對端測試取得測試 session 的型別；它們只在 `APP_ENV=local` 掛載，前端只能在測試中呼叫。不輸出 `POST /webhooks/telegram`（伺服器對伺服器）。每個 operation 帶 `x-access`、`tags`（模組名）。
-   - 錯誤回應：每個 operation 都輸出 `default: Problem`（problem+json），`code` 欄位引用 `ErrorCode` 列舉，涵蓋中介層與 handler 回的所有錯誤狀態碼。在 `Errors` 宣告的狀態碼另外列出，輸出 `oneOf: [Problem, 宣告型別]`，因為同一狀態碼可能有多種形狀：例如 `POST /me/identities/discord` 的 409，合併情境帶 `merge_preview`，`IDENTITY_DISCORD_ALREADY_LINKED` 則是一般 problem。
+   - 錯誤回應：每個 operation 都輸出 `default: Problem`（problem+json），`code` 欄位引用 `ErrorCode` 列舉，涵蓋中介層與 handler 回的所有錯誤狀態碼。在 `Errors` 宣告的狀態碼另外列出，輸出 `anyOf: [Problem, 宣告型別]`（宣告型別多帶欄位，也同時符合 `Problem`，不能用 `oneOf`），因為同一狀態碼可能有多種形狀：例如 `POST /me/identities/discord` 的 409，合併情境帶 `merge_preview`，`IDENTITY_DISCORD_ALREADY_LINKED` 則是一般 problem。
    - `components.schemas.ErrorCode`：重用 `scripts/archcheck` 的錯誤碼掃描，範圍相同：`internal/` 下全部非測試 `.go` 檔中 `apperr.<Kind>("CODE", …)` 的字串參數（`errorConstructors`），加上 `apperr/codes.go` 的常數。平台層任意檔案宣告的錯誤碼（例如 `SYSTEM_SHUTTING_DOWN`）與業務模組 `errors.go`、`domain/errors.go` 的錯誤碼都包含在內。掃描邏輯抽成 `scripts/` 下兩者共用的套件，避免範圍分歧。
    - `components.schemas.RealtimeEvent`：由 `events.All` 加上平台層的 `system.resync`、`subscription.revoked` 產生，`oneOf` 每種事件一個 `{id, room, type, data, ts}` 變體，以 `type` 為 discriminator，openapi-typescript 會轉成可依 `type` 縮小範圍的聯集型別。
    - WebSocket 協定：另輸出客戶端操作（`subscribe`、`unsubscribe`、`chat.send`）與伺服器回覆（`ack`、`error`）的 schema。目前的協定 struct（`clientFrame`、`ackFrame`、`errorFrame`）未匯出，`chat.send` 的欄位定義在 messaging 的 `sendChatRequest`，因此：`realtime` 匯出外層協定型別；`ClientOpHandler` 新增回傳請求與 ack `data` 型別零值的方法（`chat.send` 由 messaging 宣告），匯出器由此組出每個操作的 schema。
@@ -34,7 +34,8 @@ ADR-DRAFT-13 決定以 Go 程式碼為唯一契約來源，等前端串接時再
    - schema 名稱為「宣告該型別的模組目錄名 + 型別名」的 PascalCase，與哪個模組的路由回傳無關：`internal/party` 的 `detailResponse` → `PartyDetailResponse`；`internal/party/domain` 的 `Kind` → `PartyKind`（子套件用所屬模組目錄名，不用 `domain`）；stats 路由回傳的 `identity.OnlineCharacter` 仍為 `IdentityOnlineCharacter`。泛型的外層型別只用型別名、不加套件前綴，再接型別參數的 schema 名稱，例如 `page.Page[summaryResponse]`（party）→ `PagePartySummaryResponse`。`internal/platform/*`、`internal/kernel/*` 與 `internal/events` 不屬於業務模組，以最內層套件名為前綴，例如 `realtime` 的協定型別 → `Realtime…`、`events.ChatSender` → `EventsChatSender`。同一型別只輸出一個 schema；不同型別產生同名時匯出失敗。
    - 具名字串或整數型別（例如 party domain 的 `Kind`、`Status`，guild domain 的 `Role`）：以 `go/parser` 掃描同套件中該型別的具型別常數，輸出為 `enum`；找不到常數時只輸出底層型別，並在匯出時列出警告。直接用 `string` 表示、又沒有 `binding:"oneof=…"` 的列舉性欄位不會變成 `enum`，包括回應（例如隊伍詳情與列表的 `kind`）、請求（例如 `createPartyRequest` 的 `kind`、`scope`、`type`）與查詢參數（例如 `listPartiesQuery` 的 `status`、`kind`、`type`、`time_scope`）；7.2 實作時列出這些欄位，改用具名型別或補上 `oneof` 另案處理。
    - 欄位與參數名：`Request` 與回應用 `json` tag，`Query` 用 `form` tag，`URI` 用 `uri` tag。
-   - required：回應中沒有 `omitempty`／`omitzero` 的欄位列為 required；`Request`、`Query`、`URI` 只有 `binding:"required"` 的欄位列為 required。指標與 `opt.Optional[T]` 為可 null，`opt.Optional[T]` 也不列為 required（PATCH 三態）。
+   - required：回應中沒有 `omitempty`／`omitzero` 的欄位列為 required；`Request`、`Query`、`URI` 只有 `binding:"required"` 的欄位列為 required。
+   - 可 null：回應中的指標、`Request` 中沒有 `binding:"required"` 的指標，以及 `opt.Optional[T]`（不列為 required，PATCH 三態）。`Request` 中有 `binding:"required"` 的指標，以及 `binding:"dive,required"` 的陣列元素不可為 null；查詢與路徑參數無法表達 null，指標也不可為 null，且不能用 `opt.Optional[T]`。匯出器無法得知用例是否接受某個 `opt.Optional[T]` 欄位為 null，所以一律輸出可 null；實際拒絕 null 的欄位列入 roadmap 7.2c 另案標示。
    - `time.Time` → `string`／`date-time`，`uuid.UUID` → `string`／`uuid`，`json.RawMessage` → 任意值。
    - `binding` tag 轉成 `required`、`minLength`／`maxLength`、`minimum`／`maximum`、`enum`（`oneof`）。不認得的規則保留原文於 `x-binding`，不丟棄。
    - 其他實作 `json.Marshaler` 或 `json.Unmarshaler` 的型別（例如 guild 的 `matchList[T]`、會拒絕未知欄位的 `runMatchRequest`）要在匯出器登記對應方式，未登記就讓匯出失敗。
@@ -43,7 +44,7 @@ ADR-DRAFT-13 決定以 Go 程式碼為唯一契約來源，等前端串接時再
    - 執行期核對（只在測試啟用）：`httpx.Mount` 增加測試用的契約核對選項，HTTP 整合測試的組裝一律開啟。開啟時，`httpx.BindJSON`、`BindStrictJSON`、`BindQuery`、`BindURI` 記錄實際綁定的型別，並依下列規則核對，不符就讓該次請求以測試錯誤失敗。正式啟動不開啟，不影響執行期行為。
      - 綁定了路由沒宣告的型別，或型別與宣告不同：不論請求結果都失敗。
      - 宣告了卻沒綁定：只在 handler 有執行、回 2xx、且回應沒有 `Idempotent-Replayed` 標頭時檢查；被中介層擋下（401、403、429）、handler 提早回錯與冪等重放不檢查。
-     - 回應：以已提交的 `api/openapi.json` 驗證實際回應（`httpx` 只提供核對掛點，驗證器放在 `internal/testkit`，測試時載入該檔；檔案是否最新由 `check-contract` 保證。驗證只需涵蓋匯出器會產生的關鍵字，自行實作，不新增依賴），包含必填欄位都在、型別正確、沒有未宣告的欄位。2xx 的狀態碼要在 `Status`／`Statuses` 內；錯誤回應以該狀態碼在契約中的 schema 驗證（見決策第 2 點的 `oneOf`），契約沒有列出的錯誤狀態碼以 `default` 的 `Problem` 驗證。
+     - 回應：以已提交的 `api/openapi.json` 驗證實際回應（`httpx` 只提供核對掛點，驗證器放在 `internal/testkit`，測試時載入該檔；檔案是否最新由 `check-contract` 保證。驗證只需涵蓋匯出器會產生的關鍵字，自行實作，不新增依賴），包含必填欄位都在、型別正確、沒有未宣告的欄位。2xx 的狀態碼要在 `Status`／`Statuses` 內；錯誤回應以該狀態碼在契約中的 schema 驗證（見決策第 2 點的 `anyOf`），契約沒有列出的錯誤狀態碼以 `default` 的 `Problem` 驗證。
    - 這項核對只涵蓋測試實際打到的路由；沒有 HTTP 測試的路由只受靜態檢查保護，實作時列出這些路由作為補測清單。
    - `make contract` 寫入 `api/openapi.json`；`make check-contract` 在隔離目錄重新產生並比對，納入 `make check` 與 CI。改了路由、struct、事件或錯誤碼而沒有重新產生，CI 失敗。
 5. **交付**：`api/openapi.json` 提交在本 repo，以 commit 作為版本；使用端自行取用指定版本。後端不發佈 npm 套件。
@@ -85,7 +86,7 @@ ADR-DRAFT-13 決定以 Go 程式碼為唯一契約來源，等前端串接時再
   - 把某條路由的 `Response` 換成多了必填欄位或少了欄位的型別，先執行 `make contract` 再跑整合測試，對應的測試失敗；沒有重新產生時改由 `check-contract` 失敗。
   - 中介層擋下的 401 與冪等重放的既有測試，開啟核對後仍通過；另補一個 `POST /parties/:partyId/password-checks` 帶不合法 `partyId`、在 `BindURI` 就回 400（沒有走到 `BindJSON`）的整合測試，開啟核對後仍通過。
 - 以 openapi-typescript 轉換 `api/openapi.json` 不出錯，產生的型別中 `PartyDetailResponse` 等名稱沒有衝突，`RealtimeEvent` 可依 `type` 縮小為單一事件。
-- 抽查輸出：`RealtimeEvent` 含 `system.resync` 與 `subscription.revoked`；`ErrorCode` 含 `SYSTEM_SHUTTING_DOWN`；`chat.send` 的請求含 `client_msg_id`、`body`、`body_html`，ack 的 `data` 含 `message_id`、`created_at`；`POST /dev/sessions` 標 `x-oneshort-dev: true`；`internal/party/domain` 的 `Kind` 輸出為 `PartyKind`；`PUT /admin/announcements/primary` 有 200 與 201；`POST /me/identities/discord` 的 409 為 `oneOf`，`IDENTITY_DISCORD_ALREADY_LINKED` 的回應不含 `merge_preview`；`PartyKind` 為 `enum`；WebSocket 協定 schema 以 `Realtime` 為前綴；`GET /parties` 的查詢參數名與 `form` tag 一致；建立隊伍請求中沒有 `binding:"required"` 的欄位不是必填。
+- 抽查輸出：`RealtimeEvent` 含 `system.resync` 與 `subscription.revoked`；`ErrorCode` 含 `SYSTEM_SHUTTING_DOWN`；`chat.send` 的請求含 `client_msg_id`、`body`、`body_html`，ack 的 `data` 含 `message_id`、`created_at`；`POST /dev/sessions` 標 `x-oneshort-dev: true`；`internal/party/domain` 的 `Kind` 輸出為 `PartyKind`；`PUT /admin/announcements/primary` 有 200 與 201；`POST /me/identities/discord` 的 409 為 `anyOf`，`IDENTITY_DISCORD_ALREADY_LINKED` 的回應不含 `merge_preview`；`PartyKind` 為 `enum`；WebSocket 協定 schema 以 `Realtime` 為前綴；`GET /parties` 的查詢參數名與 `form` tag 一致；建立隊伍請求中沒有 `binding:"required"` 的欄位不是必填。
 - `go.mod` 沒有新增依賴。
 
 ## 相關文件

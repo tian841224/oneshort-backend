@@ -243,7 +243,7 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		OnResetSessions: c.Identity.ForgetAllSessions,
 		Presence:        c.Stats,
 		Authorizers:     slices.Concat(c.Party.Rooms(), c.Guild.Rooms(), c.Messaging.Rooms()),
-		OpHandlers:      c.Messaging.ClientOps(),
+		OpHandlers:      c.clientOps(),
 		Metrics:         p.Metrics,
 	})
 	if err != nil {

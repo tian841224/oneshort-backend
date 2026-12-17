@@ -6,7 +6,7 @@ HTTP 層用 Gin 手寫，**不產生後端程式碼**（[ADR-DRAFT-12](../adr/AD
 
 - **回應型別**依 [framework/03 §2.4](03-module-anatomy.md) 決定是否共用。合併 DTO 或移動驗證前，核對可見欄位、JSON 名稱、空陣列、null、欄位省略、HTTP 狀態與錯誤碼。新增內部欄位不得自動擴大公開內容。
 - **唯一來源**：路由與權限在各模組 `Routes()`（`http.go`）、請求與回應結構在各模組的 Go struct、錯誤碼在 `apperr`／各業務套件的 `errors.go`、即時事件在 `internal/events` 的 `events.All`。
-- **前端串接**：API 使用端要串接時，由 Go 程式碼自動匯出規格或 TypeScript 型別（讀取型別／反射，不用容易漂移的手寫 Swagger 註解；做法見 [ADR-DRAFT-35](../adr/ADR-DRAFT-35-contract-export.md)）。
+- **契約匯出**：`make contract` 以反射讀取路由的型別宣告、`events.All` 與錯誤碼，產生 `api/openapi.json`（OpenAPI 3.1）給 API 使用端，不用容易漂移的手寫 Swagger 註解；做法見 [ADR-DRAFT-35](../adr/ADR-DRAFT-35-contract-export.md)。尚未掛載的路由標 `x-oneshort-mounted: false`，開發用路由標 `x-oneshort-dev: true`。
 - **未開放路由**：後端已完成但前端尚未串接的端點，先不放進組裝根的 `APIRoutes()`。
   - 回報、公開統計摘要及後續待串接的新管理路由依 C127、C141 獨立分組。僅整合測試可用 `HTTPHandlerWithTestRoutes` 額外掛載，同時驗證一般組裝根不會開放。前端接入時改由 `APIRoutes()` 掛載並同步測試與文件。
 
@@ -16,7 +16,10 @@ HTTP 層用 Gin 手寫，**不產生後端程式碼**（[ADR-DRAFT-12](../adr/AD
 // internal/party/http.go
 func (m *Module) Routes() []httpx.Route {
     return []httpx.Route{
-        {Method: http.MethodPatch, Path: "/parties/:partyId/applications/:applicationId", Access: httpx.AccessSession, Handler: m.handleReviewApplication},
+        {
+            Method: http.MethodPatch, Path: "/parties/:partyId/applications/:applicationId", Access: httpx.AccessSession, Handler: m.handleReviewApplication,
+            URI: reviewApplicationURI{}, Request: reviewApplicationRequest{}, Response: applicationResponse{},
+        },
     }
 }
 
@@ -50,6 +53,11 @@ func (m *Module) handleReviewApplication(c *gin.Context) error {
 ```
 
 - 路徑參數用 Gin 語法 `:partyId`（設計文件寫 `{partyId}`）。
+- 每條路由在 `Routes()` 宣告 handler 綁定與回應的型別（填型別零值），供 `make contract` 匯出 `api/openapi.json`，規則見 [ADR-DRAFT-35](../adr/ADR-DRAFT-35-contract-export.md) 決策第 1、3 點：
+  - `Request` 是 `BindJSON`／`BindStrictJSON` 的 body 型別，POST、PUT、PATCH 必填，不讀 body 填 `httpx.NoBody{}`；`Query`、`URI` 是 `BindQuery`、`BindURI` 的 struct。
+  - `Response` 是成功時 `c.JSON` 的型別，回 204 填 `httpx.NoContent{}`；非 200 的成功狀態碼填 `Status`，同一型別會回多種成功狀態碼時填 `Statuses`。
+  - problem+json 之外多帶欄位的錯誤回應填 `Errors`（狀態碼 → 型別）。
+  - 漏填或型別無法對應時 `make check-contract` 失敗；改了路由、型別、即時事件或錯誤碼後執行 `make contract` 並提交 `api/openapi.json`。
 - request／response struct 定義在模組的 `http.go`（或 `http_<資源>.go`），欄位名用 `json`／`form`／`uri` tag（snake_case）；`binding` tag 只驗證傳輸格式（必填、型別、UUID、長度上限），業務列舉在 `http.go` 邊界呼叫領域型別的 `Parse*` 轉成強型別後傳入模組方法（不在 `binding:"oneof=..."` 重複寫死列舉值），模組方法收領域型別並在入口以 `.Valid()` 驗證（[ADR-DRAFT-14](../adr/ADR-DRAFT-14-flat-go-modules.md)）。字串長度（`max`）以字元數計；可省略的數字查詢參數用指標（`*int` + `omitempty`），否則 0 會被當成沒給。
 - `BindJSON` 與 `BindStrictJSON` 都要求 `Content-Type: application/json`，body 超過上限回 413 `REQUEST_BODY_TOO_LARGE`。其他解碼或驗證錯誤回 400 `REQUEST_VALIDATION_FAILED`。`errors[].field` 使用已知 JSON 欄位名，無法對應或遇到未宣告的欄位時用 `body`。
 - 公告、跑馬燈、問題回報與新增封禁（`POST /admin/bans`）用 `BindStrictJSON` 接收完整的一份 JSON。欄位名區分大小寫，拒絕未知欄位、重複鍵、無效 Unicode 與尾端多餘資料。解碼後沿用 Gin 的 `binding` tag 驗證。其他路由保留原有解析行為，見 [ADR-DRAFT-27](../adr/ADR-DRAFT-27-strict-json-binding.md)。

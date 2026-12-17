@@ -20,14 +20,38 @@ import (
 // AdminRoutes 將管理端儀表板、封禁、隊伍與公會路由分組，由組裝端明確掛載。
 func (m *Module) AdminRoutes() []httpx.Route {
 	return []httpx.Route{
-		{Method: http.MethodGet, Path: "/admin/stats", Access: httpx.AccessAdmin, Handler: m.handleGetAdminStats},
-		{Method: http.MethodGet, Path: "/admin/bans", Access: httpx.AccessAdmin, Handler: m.handleListBans},
-		{Method: http.MethodPost, Path: "/admin/bans", Access: httpx.AccessAdmin, Handler: m.handleBan, AuthorizeReplay: m.handleAuthorizeReplay},
-		{Method: http.MethodDelete, Path: "/admin/bans/:banId", Access: httpx.AccessAdmin, Handler: m.handleUnban, AuthorizeReplay: m.handleAuthorizeReplay},
-		{Method: http.MethodGet, Path: "/admin/parties", Access: httpx.AccessAdmin, Handler: m.handleListAdminParties},
-		{Method: http.MethodDelete, Path: "/admin/parties/:partyId", Access: httpx.AccessAdmin, Handler: m.handleForceClose, AuthorizeReplay: m.handleAuthorizeReplay},
-		{Method: http.MethodGet, Path: "/admin/guilds", Access: httpx.AccessAdmin, Handler: m.handleListAdminGuilds},
-		{Method: http.MethodDelete, Path: "/admin/guilds/:guildId", Access: httpx.AccessAdmin, Handler: m.handleForceDisband, AuthorizeReplay: m.handleAuthorizeReplay},
+		{
+			Method: http.MethodGet, Path: "/admin/stats", Access: httpx.AccessAdmin, Handler: m.handleGetAdminStats,
+			Response: adminStatsResponse{},
+		},
+		{
+			Method: http.MethodGet, Path: "/admin/bans", Access: httpx.AccessAdmin, Handler: m.handleListBans,
+			Query: banQuery{}, Response: page.Page[identity.Ban]{},
+		},
+		{
+			Method: http.MethodPost, Path: "/admin/bans", Access: httpx.AccessAdmin, Handler: m.handleBan, AuthorizeReplay: m.handleAuthorizeReplay,
+			Request: banRequest{}, Response: identity.Ban{}, Status: http.StatusCreated,
+		},
+		{
+			Method: http.MethodDelete, Path: "/admin/bans/:banId", Access: httpx.AccessAdmin, Handler: m.handleUnban, AuthorizeReplay: m.handleAuthorizeReplay,
+			URI: banURI{}, Response: httpx.NoContent{},
+		},
+		{
+			Method: http.MethodGet, Path: "/admin/parties", Access: httpx.AccessAdmin, Handler: m.handleListAdminParties,
+			Query: adminPartyQuery{}, Response: page.Page[party.AdminSummary]{},
+		},
+		{
+			Method: http.MethodDelete, Path: "/admin/parties/:partyId", Access: httpx.AccessAdmin, Handler: m.handleForceClose, AuthorizeReplay: m.handleAuthorizeReplay,
+			URI: adminPartyURI{}, Response: httpx.NoContent{},
+		},
+		{
+			Method: http.MethodGet, Path: "/admin/guilds", Access: httpx.AccessAdmin, Handler: m.handleListAdminGuilds,
+			Query: adminGuildQuery{}, Response: page.Page[guild.AdminSummary]{},
+		},
+		{
+			Method: http.MethodDelete, Path: "/admin/guilds/:guildId", Access: httpx.AccessAdmin, Handler: m.handleForceDisband, AuthorizeReplay: m.handleAuthorizeReplay,
+			URI: adminGuildURI{}, Response: httpx.NoContent{},
+		},
 	}
 }
 

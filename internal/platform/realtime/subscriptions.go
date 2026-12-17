@@ -111,7 +111,7 @@ func (g *Gateway) stripAllPrivateSubscriptionsLocked() []resyncTarget {
 	return conns
 }
 
-func (g *Gateway) handleSubscribe(c *clientConn, frame clientFrame) {
+func (g *Gateway) handleSubscribe(c *clientConn, frame ClientFrame) {
 	room := frame.Room
 	if room == "" {
 		g.sendError(c, frame.Ref, apperr.ErrValidation)
@@ -222,7 +222,7 @@ func (g *Gateway) trySubscribe(c *clientConn, room string, epoch uint64, afterID
 	return nil
 }
 
-func (g *Gateway) handleUnsubscribe(c *clientConn, frame clientFrame) {
+func (g *Gateway) handleUnsubscribe(c *clientConn, frame ClientFrame) {
 	room := frame.Room
 	if room == "" {
 		g.sendError(c, frame.Ref, apperr.ErrValidation)

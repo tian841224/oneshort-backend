@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/tian841224/oneshort-backend/scripts/internal/errcodes"
 )
 
 // internal 回傳 internal/<p> 的完整 import 路徑。
@@ -136,7 +138,7 @@ var (
 )
 `
 
-	calls, codes, err := errorConstructors("errors.go", []byte(src))
+	calls, codes, err := errcodes.Constructors("errors.go", []byte(src))
 
 	require.NoError(t, err)
 	require.Equal(t, 2, calls, "註解與字串裡的範例不算宣告")
@@ -248,7 +250,7 @@ import ae "github.com/tian841224/oneshort-backend/internal/platform/apperr"
 
 var ErrWrongPrefix = ae.Invalid("IDENTITY_BAD", "錯模組前綴")
 `
-	calls, codes, err := errorConstructors("errors.go", []byte(src))
+	calls, codes, err := errcodes.Constructors("errors.go", []byte(src))
 	require.NoError(t, err)
 	require.Equal(t, 1, calls)
 	require.Equal(t, []string{"IDENTITY_BAD"}, codes)

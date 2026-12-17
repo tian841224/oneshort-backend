@@ -395,10 +395,10 @@ func TestGateway_SessionRefreshesPrincipalOnHeartbeat(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("有效 session 未完成心跳延展")
 	}
-	writeJSON(t, conn, clientFrame{Op: "actor", Ref: "current"})
+	writeJSON(t, conn, ClientFrame{Op: "actor", Ref: "current"})
 	result := <-received
 	require.NoError(t, result.err)
-	var ack ackFrame
+	var ack AckFrame
 	require.NoError(t, json.Unmarshal(result.raw, &ack))
 	require.Equal(t, "ack", ack.Op)
 	var actor principal.Principal
@@ -443,7 +443,7 @@ func TestGateway_SubscribeCannotRestoreRevokedAuthorization(t *testing.T) {
 			require.NoError(t, err)
 			defer func() { _ = conn.CloseNow() }()
 			room := PartyChatRoom(uuid.New())
-			writeJSON(t, conn, clientFrame{Op: "subscribe", Ref: "old", Room: room})
+			writeJSON(t, conn, ClientFrame{Op: "subscribe", Ref: "old", Room: room})
 			select {
 			case <-started:
 			case <-time.After(time.Second):
@@ -461,7 +461,7 @@ func TestGateway_SubscribeCannotRestoreRevokedAuthorization(t *testing.T) {
 			var control WireEvent
 			readJSON(t, conn, &control)
 			unblock()
-			var rejected errorFrame
+			var rejected ErrorFrame
 			readJSON(t, conn, &rejected)
 			require.Equal(t, "error", rejected.Op)
 			require.Equal(t, "old", rejected.Ref)
@@ -477,8 +477,8 @@ func TestGateway_SubscribeCannotRestoreRevokedAuthorization(t *testing.T) {
 			readJSON(t, conn, &received)
 			require.Equal(t, RoomBroadcast, received.Room)
 
-			writeJSON(t, conn, clientFrame{Op: "subscribe", Ref: "fresh", Room: room})
-			var accepted ackFrame
+			writeJSON(t, conn, ClientFrame{Op: "subscribe", Ref: "fresh", Room: room})
+			var accepted AckFrame
 			readJSON(t, conn, &accepted)
 			require.Equal(t, "ack", accepted.Op)
 			require.Equal(t, "fresh", accepted.Ref)

@@ -9,7 +9,7 @@ description: 在 OneShort Server repo 完成一個 roadmap 項目（或結束一
 
 ## 步驟
 
-1. **跑檢查**。同步文件後依 [framework/08 §1.1](../../../docs/framework/08-testing-and-quality.md#11-本機驗證範圍) 驗證。純文件免跑測試。只改測試或同時改測試與文件時，只跑新增或修改的案例。其他變更須通過 `make check`，SQL 或 sqlc 設定有變更時先跑 `make generate`。`check-generated` 在隔離空目錄產生並比較 sqlcgen，不需要先 commit 或暫存檔案。
+1. **跑檢查**。同步文件後依 [framework/08 §1.1](../../../docs/framework/08-testing-and-quality.md#11-本機驗證範圍) 驗證。純文件免跑測試。只改測試或同時改測試與文件時，只跑新增或修改的案例。其他變更須通過 `make check`，SQL 或 sqlc 設定有變更時先跑 `make generate`；路由、請求／回應型別、即時事件或錯誤碼有變更時先跑 `make contract`。`check-generated` 在隔離空目錄產生並比較 sqlcgen，不需要先 commit 或暫存檔案。
 2. **對照 Definition of Done**（framework/08 §7）逐項確認：
    - 行為符合 design 附錄的業務規則，或已列入 design/08 刻意變更
    - 領域規則單元測試 + 用例整合測試（成功、授權失敗、驗證失敗、並發）

@@ -46,7 +46,29 @@ type Route struct {
 	// VerifyWebhook 驗證伺服器送來的公開 POST，只回傳錯誤，不執行業務操作或寫入回應。
 	// 宣告後可省略 Origin，不解析 session 或冪等鍵。驗證通過後才依 IP 限流。
 	VerifyWebhook HandlerFunc
+
+	// 以下欄位宣告請求與回應的型別，值一律填型別的零值（例如 createRequest{}），
+	// 供契約匯出器產生 OpenAPI，不影響執行期行為。
+	// Request 是 JSON body；POST、PUT、PATCH 必填，不讀 body 時填 NoBody{}。
+	Request any
+	// Query 是查詢參數 struct（form tag）；URI 是路徑參數 struct（uri tag）。
+	Query any
+	URI   any
+	// Response 是成功回應的 body；回應無內容時填 NoContent{}。
+	Response any
+	// Status 是成功狀態碼，省略時 NoContent 為 204、其餘為 200。
+	// 同一型別會依情況回不同成功狀態碼時改填 Statuses。
+	Status   int
+	Statuses []int
+	// Errors 宣告在 problem+json 之外多帶欄位的錯誤回應，鍵是 HTTP 狀態碼。
+	Errors map[int]any
 }
+
+// NoBody 宣告寫入路由不讀取請求 body。
+type NoBody struct{}
+
+// NoContent 宣告路由成功時不回傳 body。
+type NoContent struct{}
 
 // MountOptions 是 Mount 需要的共用元件。Resolver 與 Limiter 必填。
 type MountOptions struct {

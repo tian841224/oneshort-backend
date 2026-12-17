@@ -22,8 +22,10 @@ oneshort-backend/
 ├── .dockerignore                  # ★
 ├── .golangci.yml                  # ★ lint 設定（depguard、forbidigo 等，見 08 §5）
 ├── .env.example                   # ★ 環境變數範本：只有 APP_ENV、連線字串與機密（說明見 09 §1）
-├── Makefile                       # ★ generate / check-generated / lint / test / test-integration / check / db-start…
+├── Makefile                       # ★ generate / check-generated / contract / check-contract / lint / test / test-integration / check / db-start…
 ├── go.mod / go.sum                # ★ 執行期依賴
+├── api/
+│   └── openapi.json               # ★ make contract 由 Go 程式碼產生的 API 契約（OpenAPI 3.1），不手動修改
 ├── sqlc.yaml                      # ★ 每個模組一個 sql 區塊
 ├── cmd/
 │   └── oneshort/
@@ -85,7 +87,9 @@ oneshort-backend/
 │   └── stats/
 └── scripts/
     ├── archcheck/                 # ★ 架構檢查（跨模組與 platform／kernel 邊界、跨 schema、錯誤碼、migration）
-    └── checkgenerate/             # 隔離產生 sqlc 程式碼，檢查差異或同步限定的 sqlcgen 目錄
+    ├── checkgenerate/             # 隔離產生 sqlc 程式碼，檢查差異或同步限定的 sqlcgen 目錄
+    ├── contractexport/            # 由路由型別宣告、即時事件與錯誤碼產生 api/openapi.json
+    └── internal/errcodes/         # archcheck 與 contractexport 共用的錯誤碼掃描
 ```
 
 ## 2. 子指令

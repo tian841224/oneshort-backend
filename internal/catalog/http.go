@@ -20,9 +20,18 @@ const cacheControl = "public, max-age=300"
 // Routes 是 catalog 的全部路由，組裝根掛在 /api/v3 下。
 func (m *Module) Routes() []httpx.Route {
 	return []httpx.Route{
-		{Method: http.MethodGet, Path: "/catalog/maps", Access: httpx.AccessPublic, Handler: m.handleListMaps},
-		{Method: http.MethodGet, Path: "/catalog/raid-targets", Access: httpx.AccessPublic, Handler: m.handleListRaidTargets},
-		{Method: http.MethodGet, Path: "/catalog/job-classes", Access: httpx.AccessPublic, Handler: m.handleListJobClasses},
+		{
+			Method: http.MethodGet, Path: "/catalog/maps", Access: httpx.AccessPublic, Handler: m.handleListMaps,
+			Response: list[mapItem]{},
+		},
+		{
+			Method: http.MethodGet, Path: "/catalog/raid-targets", Access: httpx.AccessPublic, Handler: m.handleListRaidTargets,
+			Query: listRaidTargetsQuery{}, Response: list[raidTargetItem]{},
+		},
+		{
+			Method: http.MethodGet, Path: "/catalog/job-classes", Access: httpx.AccessPublic, Handler: m.handleListJobClasses,
+			Response: list[jobClassItem]{},
+		},
 	}
 }
 

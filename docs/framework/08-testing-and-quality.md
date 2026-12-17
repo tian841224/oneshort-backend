@@ -123,11 +123,12 @@ archcheck 的規則要改時，同時改 `scripts/archcheck/archcheck_test.go` �
 CI 用 PostgreSQL service container（port 54329）提供 `ONESHORT_TEST_POSTGRES_URL`。下列關卡在 `ci.yml` 的 `checks` job；image 建置與 Trivy 在 `image` job，gitleaks、actionlint／zizmor 各自一個 job（[12 §8](12-security-testing.md#8-ci-規劃)）。golangci-lint 在 CI 以 `install-mode: goinstall` 用 `go.mod` 的 Go 版本從原始碼建置。
 
 1. `make check-generated`：以相同版本的 sqlc 在空白暫存目錄產生，逐檔比較工作目錄中的 `sqlcgen` 路徑與內容，涵蓋缺少、修改與多餘檔案；檢查不改動工作目錄，不受非產生碼的未提交修改或 staging 狀態影響。
-2. `golangci-lint`（v2.15.0）＋ `go run ./scripts/archcheck`。
-3. `go test -race -tags integration ./...`（涵蓋沒有 build tag 的單元測試與整合測試；GitHub Actions 以 service container 提供 PostgreSQL；含 migration 往返 `up → down → up`）。
-4. Docker image 建置（`image` job；同時驗證 `./cmd/oneshort` 能編譯）。
+2. `make check-contract`：由 Go 程式碼重新產生 API 契約，與已提交的 `api/openapi.json` 逐位元組比較；路由缺少型別宣告或型別無法對應時也在這裡失敗（[ADR-DRAFT-35](../adr/ADR-DRAFT-35-contract-export.md)）。
+3. `golangci-lint`（v2.15.0）＋ `go run ./scripts/archcheck`。
+4. `go test -race -tags integration ./...`（涵蓋沒有 build tag 的單元測試與整合測試；GitHub Actions 以 service container 提供 PostgreSQL；含 migration 往返 `up → down → up`）。
+5. Docker image 建置（`image` job；同時驗證 `./cmd/oneshort` 能編譯）。
 
-本機依 [§1.1](#11-本機驗證範圍) 決定驗證範圍。完整的 `make check` 包含產生碼檢查、lint／archcheck、單元與整合測試。需要更新產生碼時執行 `make generate`，先在空白暫存目錄完整產生成功，再同步限定的 `sqlcgen` 目錄，包含移除已不再產生的檔案。產生失敗不改動既有產生碼。編譯與 Docker image 建置另外由 CI 執行。
+本機依 [§1.1](#11-本機驗證範圍) 決定驗證範圍。完整的 `make check` 包含產生碼檢查、API 契約檢查、lint／archcheck、單元與整合測試。需要更新產生碼時執行 `make generate`，先在空白暫存目錄完整產生成功，再同步限定的 `sqlcgen` 目錄，包含移除已不再產生的檔案。產生失敗不改動既有產生碼。編譯與 Docker image 建置另外由 CI 執行。
 
 資安相關的必過關卡（govulncheck、gitleaks、Semgrep、Trivy、CodeQL、動態掃描、濫用情境測試）與 AI 審查見 [12 資安測試與合併前關卡](12-security-testing.md#8-ci-規劃)。
 

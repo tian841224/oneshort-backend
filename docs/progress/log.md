@@ -1183,3 +1183,12 @@
 - **決策**　C158。新增錯誤碼 `PARTY_SLOT_CLOSED`（409）。
 - **影響前端契約**　席位與公會席位摘要新增 `is_open`；`POST /parties`、`POST /parties/{partyId}/slots`、`PATCH /parties/{partyId}/slots/{slotId}`、`PUT /parties/{partyId}` 支援 `is_open` 並忽略一般房 `is_required`；`POST /parties/{partyId}/members` 開放一般免審核房使用並新增選填 `slot_id`（目標席位已關閉回 409 `PARTY_SLOT_CLOSED`）。
 - **下一步**　`OS-33` 合併後接續 `OS-32` → `OS-34` → `OS-37`。
+
+## 2026-12-17 — 契約匯出（7.2a，ADR-DRAFT-35 第一個 PR）
+
+- **分支／PR**　`feat/contract-export` → `develop`，尚未 commit、尚未開 PR。
+- **完成**　`httpx.Route` 新增 `Request`、`Query`、`URI`、`Response`、`Status`／`Statuses`、`Errors` 與 `httpx.NoBody`、`httpx.NoContent`，117 條路由全部補齊（Telegram webhook 是伺服器對伺服器，不輸出到契約）。`realtime` 匯出 `ClientFrame`、`AckFrame`、`ErrorFrame`，`ClientOpHandler` 新增 `Contract()`。新增 `scripts/contractexport` 以反射輸出 `api/openapi.json`（OpenAPI 3.1），路由缺宣告、型別無法對應或名稱衝突時失敗；錯誤碼掃描抽成 `scripts/internal/errcodes` 與 archcheck 共用。`make contract`、`make check-contract` 納入 `make check` 與 CI。
+- **決策**　使用者確認 ADR-DRAFT-35 分兩個 PR：本 PR 做宣告、匯出與靜態檢查，執行期核對列為 7.2b；列舉性的 `string` 欄位列為 7.2c。使用者另確認兩項規格調整：`Errors` 宣告的錯誤回應改輸出 `anyOf`（多帶欄位的回應也符合 `Problem`，`oneOf` 會判為不合格）；可 null 規則細分為回應的指標、請求中非必填的指標與 `opt.Optional` 可為 null，請求中必填的指標及查詢、路徑參數不可為 null。
+- **驗證**　匯出器單元測試以 fixture 涵蓋命名、必填、可 null、binding、列舉、錯誤回應與即時事件規則，並以專案實際輸出抽查 ADR 驗證方式列出的例子；openapi-typescript 7.13.0 轉換成功，`RealtimeEvent` 可依 `type` 縮小型別。
+- **影響前端契約**　新增 `api/openapi.json` 作為 API 使用端的契約來源；API 行為不變。
+- **下一步**　7.2b 執行期核對。

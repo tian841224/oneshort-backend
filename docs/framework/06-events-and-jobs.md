@@ -110,10 +110,11 @@ type ClientOpHandler interface {
     Op() string                                                                                  // 例如 "chat.send"
     RateLimitClass(req json.RawMessage) ratelimit.Class                                          // 依請求內容回傳限流類別（例如 "chat_party"）；空字串表示略過限流
     Handle(ctx context.Context, p principal.Principal, req json.RawMessage) (json.RawMessage, error) // 回傳 ack 的 data；error 為 apperr
+    Contract() (request, ack any)                                                                // 請求（ClientFrame 之外的欄位）與 ack data 的型別零值，供 make contract 匯出
 }
 ```
 
-- 目前只有 messaging 註冊 `chat.send`。新增客戶端寫入操作需 ADR（預設所有寫入走 HTTP）。
+- 目前只有 messaging 註冊 `chat.send`。新增客戶端寫入操作需 ADR（預設所有寫入走 HTTP）。操作要加進組裝根的 `clientOps()`，請求 struct 的必填欄位標 `binding:"required"`（只供契約標示，不經 Gin 驗證），完成後執行 `make contract`。
 - `direct:{roomId}` 由 messaging 授權，`chat.send` 的本文只送原房間。`direct.room_changed` 經 outbox 發到當事人的帳號房，離開另送 `subscription.revoked` 並使用撤銷快速通道。
 - gateway 流程：解析 → 需要 session 則檢查 → 依 `RateLimitClass` 限流 → `Handle` → 回 `ack`／`error`（`code` 使用契約中同一份 `ErrorCode`）。
 - `Handle` 只做轉換，業務邏輯在用例（例如 `sendMessage`）；與 HTTP handler 一樣不得含業務判斷。
