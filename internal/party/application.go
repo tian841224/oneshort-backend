@@ -55,6 +55,7 @@ type ApplyInput struct {
 	PartyID         uuid.UUID
 	CharacterID     uuid.UUID
 	PreferredSlotID *uuid.UUID
+	TargetSlotID    *uuid.UUID
 	Password        string
 	ClientIP        string
 }
@@ -64,15 +65,16 @@ func (m *Module) Apply(ctx context.Context, p principal.Principal, in ApplyInput
 	return m.admit(ctx, p, in, false)
 }
 
-// JoinInput 指定進房或直接加入快速隊伍的角色。ClientIP 是已正規化的來源 IP key，只用於密碼限流。
+// JoinInput 指定進房或直接加入的角色與目標席位。ClientIP 是已正規化的來源 IP key，只用於密碼限流。
 type JoinInput struct {
 	PartyID, CharacterID uuid.UUID
+	SlotID               *uuid.UUID
 	Password, ClientIP   string
 }
 
-// JoinParty 將角色直接加入免審核的快速隊伍，重送不重複建立成員。
+// JoinParty 將角色直接加入免審核的開放房或密碼房，支援指定目標席位，重送不重複建立成員。
 func (m *Module) JoinParty(ctx context.Context, p principal.Principal, in JoinInput) error {
-	_, err := m.admit(ctx, p, ApplyInput{PartyID: in.PartyID, CharacterID: in.CharacterID, Password: in.Password, ClientIP: in.ClientIP}, true)
+	_, err := m.admit(ctx, p, ApplyInput{PartyID: in.PartyID, CharacterID: in.CharacterID, TargetSlotID: in.SlotID, Password: in.Password, ClientIP: in.ClientIP}, true)
 	return err
 }
 
@@ -96,9 +98,14 @@ func (m *Module) admit(ctx context.Context, p principal.Principal, in ApplyInput
 	if _, err := partyGuildOfficer(ctx, q, policy, pre.GuildID, p.AccountID); err != nil {
 		return Application{}, err
 	}
-	requiresApplication := policy.ApplicationAllowed(pre.RequiresApproval)
-	if direct == requiresApplication {
-		return Application{}, ErrJoinMethodInvalid
+	if direct {
+		if !policy.DirectJoinAllowed(pre.RequiresApproval) {
+			return Application{}, ErrJoinMethodInvalid
+		}
+	} else {
+		if !policy.ApplicationAllowed(pre.RequiresApproval) {
+			return Application{}, ErrJoinMethodInvalid
+		}
 	}
 	autoAccept := !pre.RequiresApproval
 	affected, err := affectedParties(ctx, q, in.PartyID, []uuid.UUID{p.AccountID}, autoAccept && policy.Exclusive())
@@ -148,6 +155,17 @@ func (m *Module) admit(ctx context.Context, p principal.Principal, in ApplyInput
 			return fmt.Errorf("party.Apply: 查詢成員失敗: %w", err)
 		}
 		if isMember && direct {
+			if in.TargetSlotID != nil {
+				rows, err := q.ListPartySlots(ctx, in.PartyID)
+				if err != nil {
+					return fmt.Errorf("party.JoinParty: 查詢席位失敗: %w", err)
+				}
+				for _, r := range rows {
+					if r.CharacterID != nil && *r.CharacterID == in.CharacterID && r.ID != *in.TargetSlotID {
+						return ErrAlreadyMember
+					}
+				}
+			}
 			return nil
 		}
 		if err := m.checkApplicantEligibility(ctx, tx, fresh, policy, pre.AllowUnlinked); err != nil {
@@ -166,7 +184,14 @@ func (m *Module) admit(ctx context.Context, p principal.Principal, in ApplyInput
 			if !direct && in.Password == "" && !policy.PasswordExempt(access.IsLeader) {
 				return ErrConcurrentChange
 			}
-			verified, err = m.checkAdmissionPassword(locked, access, in.Password, mustCheckPassword)
+			var hasGrant bool
+			if direct && in.Password == "" {
+				hasGrant, err = q.HasActivePasswordGrant(ctx, sqlcgen.HasActivePasswordGrantParams{PartyID: in.PartyID, AccountID: fresh.AccountID, Now: m.clock.Now()})
+				if err != nil {
+					return fmt.Errorf("party.JoinParty: 查詢密碼授權失敗: %w", err)
+				}
+			}
+			verified, err = m.checkAdmissionPassword(locked, access, hasGrant, in.Password, mustCheckPassword)
 			if err != nil {
 				refund = !errors.Is(err, ErrPasswordIncorrect)
 				return err
@@ -184,7 +209,7 @@ func (m *Module) admit(ctx context.Context, p principal.Principal, in ApplyInput
 			}
 		}
 		if direct {
-			return m.acceptApplication(ctx, tx, acceptRequest{party: locked, policy: policy, affected: affected, memberID: memberID, applicant: applicantOf(char), auto: true, quickVerified: verified})
+			return m.acceptApplication(ctx, tx, acceptRequest{party: locked, policy: policy, affected: affected, memberID: memberID, targetSlotID: in.TargetSlotID, applicant: applicantOf(char), auto: true, quickVerified: verified})
 		}
 		slots, err := q.ListSlotOpenings(ctx, in.PartyID)
 		if err != nil {
@@ -528,6 +553,7 @@ type acceptRequest struct {
 	applicant        applicant
 	decidedBy        *uuid.UUID
 	deciderAccountID *uuid.UUID
+	targetSlotID     *uuid.UUID
 	auto             bool // 免審核的自動接受：申請人當下就看到結果，不另外通知
 	quickVerified    bool
 	visitChatAfterID *int64 // 申請人看房時的隊聊起點；空值時由 acceptApplication 讀取
@@ -554,9 +580,9 @@ func (m *Module) acceptApplication(ctx context.Context, tx db.Tx, r acceptReques
 		return fmt.Errorf("party.acceptApplication: 查詢席位失敗: %w", err)
 	}
 	openings := openingsOf(slots)
-	best, ok := domain.BestSlot(openings, r.applicant.Candidate)
-	if !ok {
-		return ErrNoCompatibleSlot
+	best, err := selectJoinSlot(slots, openings, r.targetSlotID, r.applicant.Candidate)
+	if err != nil {
+		return err
 	}
 	chatStart := r.visitChatAfterID
 	if chatStart == nil {
@@ -783,15 +809,45 @@ func joinable(status string) bool {
 	return status == string(domain.StatusRecruiting) || status == string(domain.StatusActive)
 }
 
-// openingsOf 取出沒有人佔用的席位。
+// selectJoinSlot 有指定目標席位時只驗證並使用該席位，絕不改配其他席位；未指定時由 BestSlot 自動挑選。
+func selectJoinSlot(slots []sqlcgen.ListSlotOpeningsRow, openings []domain.SlotOpening, targetSlotID *uuid.UUID, cand domain.Candidate) (domain.SlotOpening, error) {
+	if targetSlotID == nil {
+		best, ok := domain.BestSlot(openings, cand)
+		if !ok {
+			return domain.SlotOpening{}, ErrNoCompatibleSlot
+		}
+		return best, nil
+	}
+	for _, s := range slots {
+		if s.ID != *targetSlotID {
+			continue
+		}
+		if s.Occupied {
+			return domain.SlotOpening{}, ErrSlotOccupied
+		}
+		if !s.IsOpen {
+			return domain.SlotOpening{}, ErrSlotClosed
+		}
+		opening := domain.SlotOpening{
+			ID: s.ID, Order: s.SlotOrder, JobClassIDs: s.JobClassIds, MinLevel: s.MinLevel, MaxLevel: s.MaxLevel,
+		}
+		if !opening.Accepts(cand) {
+			return domain.SlotOpening{}, ErrNoCompatibleSlot
+		}
+		return opening, nil
+	}
+	return domain.SlotOpening{}, ErrSlotNotFound
+}
+
+// openingsOf 取出開放招募且沒有人佔用的席位。
 func openingsOf(rows []sqlcgen.ListSlotOpeningsRow) []domain.SlotOpening {
 	out := make([]domain.SlotOpening, 0, len(rows))
 	for _, r := range rows {
-		if r.Occupied {
+		if r.Occupied || !r.IsOpen {
 			continue
 		}
 		out = append(out, domain.SlotOpening{
-			ID: r.ID, Order: r.SlotOrder, JobClassIDs: r.JobClassIds, MinLevel: r.MinLevel, MaxLevel: r.MaxLevel, IsRequired: r.IsRequired,
+			ID: r.ID, Order: r.SlotOrder, JobClassIDs: r.JobClassIds, MinLevel: r.MinLevel, MaxLevel: r.MaxLevel,
 		})
 	}
 	return out

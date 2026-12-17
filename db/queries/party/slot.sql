@@ -2,7 +2,7 @@
 -- name: UpdateSlot :exec
 UPDATE party.party_slots
 SET slot_order = sqlc.arg(slot_order), job_class_ids = sqlc.arg(job_class_ids), min_level = sqlc.narg(min_level),
-    max_level = sqlc.narg(max_level), is_required = sqlc.arg(is_required), note = sqlc.arg(note)
+    max_level = sqlc.narg(max_level), is_required = sqlc.arg(is_required), is_open = sqlc.arg(is_open), note = sqlc.arg(note)
 WHERE party_id = sqlc.arg(party_id) AND id = sqlc.arg(id);
 
 -- name: MovePartyMember :execrows

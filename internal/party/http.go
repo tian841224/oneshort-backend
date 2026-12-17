@@ -4,7 +4,6 @@
 package party
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"strings"
@@ -24,9 +23,9 @@ import (
 func (m *Module) Routes() []httpx.Route {
 	return []httpx.Route{
 		{Method: http.MethodGet, Path: "/me/party-history", Access: httpx.AccessSession, Handler: m.handlePartyHistory},
-		{Method: http.MethodPut, Path: "/parties/:partyId/visitors/me", Access: httpx.AccessSession, Handler: m.handleAdmission(m.EnterQuickParty)},
+		{Method: http.MethodPut, Path: "/parties/:partyId/visitors/me", Access: httpx.AccessSession, Handler: m.handleEnterQuickParty},
 		{Method: http.MethodDelete, Path: "/parties/:partyId/visitors/me", Access: httpx.AccessSession, Handler: m.handleLeaveVisit},
-		{Method: http.MethodPost, Path: "/parties/:partyId/members", Access: httpx.AccessSession, Handler: m.handleAdmission(m.JoinParty)},
+		{Method: http.MethodPost, Path: "/parties/:partyId/members", Access: httpx.AccessSession, Handler: m.handleJoinParty},
 		{Method: http.MethodDelete, Path: "/parties/:partyId/members/me", Access: httpx.AccessSession, Handler: m.handleLeaveParty},
 		{Method: http.MethodDelete, Path: "/parties/:partyId/members/:memberId", Access: httpx.AccessSession, Handler: m.handleKickMember},
 		{Method: http.MethodPost, Path: "/parties/:partyId/slots", Access: httpx.AccessSession, Handler: m.handleAddSlot},
@@ -58,6 +57,7 @@ type slotRequest struct {
 	MinLevel    *int16  `json:"min_level"`
 	MaxLevel    *int16  `json:"max_level"`
 	IsRequired  bool    `json:"is_required"`
+	IsOpen      *bool   `json:"is_open"`
 	Note        string  `json:"note"`
 	// CharacterID 只用於建立隊伍：隊長放進此席的自己的其他角色。
 	CharacterID *string `json:"character_id" binding:"omitempty,uuid"`
@@ -155,7 +155,7 @@ func (r createPartyRequest) toInput() (CreateInput, error) {
 		in.TargetRaidID = &id
 	}
 	for i, s := range r.Slots {
-		in.Slots[i] = domain.SlotInput{JobClassIDs: s.JobClassIDs, MinLevel: s.MinLevel, MaxLevel: s.MaxLevel, IsRequired: s.IsRequired, Note: s.Note}
+		in.Slots[i] = domain.SlotInput{JobClassIDs: s.JobClassIDs, MinLevel: s.MinLevel, MaxLevel: s.MaxLevel, IsRequired: s.IsRequired, IsOpen: s.IsOpen, Note: s.Note}
 		if s.CharacterID != nil {
 			id, err := uuid.Parse(*s.CharacterID)
 			if err != nil {
@@ -281,9 +281,15 @@ func (m *Module) handleVerifyPassword(c *gin.Context) error {
 	return nil
 }
 
-type joinRequest struct {
+type visitRequest struct {
 	CharacterID string `json:"character_id" binding:"required,uuid"`
 	Password    string `json:"password" binding:"max=20"`
+}
+
+type joinRequest struct {
+	CharacterID string  `json:"character_id" binding:"required,uuid"`
+	SlotID      *string `json:"slot_id" binding:"omitnil,uuid"`
+	Password    string  `json:"password" binding:"max=20"`
 }
 
 // handleLeaveVisit 處理 DELETE /parties/:partyId/visitors/me。
@@ -300,24 +306,53 @@ func (m *Module) handleLeaveVisit(c *gin.Context) error {
 	return nil
 }
 
-func (m *Module) handleAdmission(action func(context.Context, principal.Principal, JoinInput) error) httpx.HandlerFunc {
-	return func(c *gin.Context) error {
-		var uri partyURI
-		if err := httpx.BindURI(c, &uri); err != nil {
-			return err
-		}
-		var req joinRequest
-		if err := httpx.BindJSON(c, &req); err != nil {
-			return err
-		}
-		ctx := c.Request.Context()
-		if err := action(ctx, principal.From(ctx), JoinInput{
-			PartyID: uuid.MustParse(uri.PartyID), CharacterID: uuid.MustParse(req.CharacterID),
-			Password: req.Password, ClientIP: httpx.ClientKey(httpx.ClientIP(c.Request, m.proxyHops)),
-		}); err != nil {
-			return err
-		}
-		c.Status(http.StatusNoContent)
-		return nil
+// handleEnterQuickParty 處理 PUT /parties/:partyId/visitors/me。
+func (m *Module) handleEnterQuickParty(c *gin.Context) error {
+	var uri partyURI
+	if err := httpx.BindURI(c, &uri); err != nil {
+		return err
 	}
+	var req visitRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		return err
+	}
+	ctx := c.Request.Context()
+	if err := m.EnterQuickParty(ctx, principal.From(ctx), JoinInput{
+		PartyID:     uuid.MustParse(uri.PartyID),
+		CharacterID: uuid.MustParse(req.CharacterID),
+		Password:    req.Password,
+		ClientIP:    httpx.ClientKey(httpx.ClientIP(c.Request, m.proxyHops)),
+	}); err != nil {
+		return err
+	}
+	c.Status(http.StatusNoContent)
+	return nil
+}
+
+// handleJoinParty 處理 POST /parties/:partyId/members。
+func (m *Module) handleJoinParty(c *gin.Context) error {
+	var uri partyURI
+	if err := httpx.BindURI(c, &uri); err != nil {
+		return err
+	}
+	var req joinRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		return err
+	}
+	in := JoinInput{
+		PartyID:     uuid.MustParse(uri.PartyID),
+		CharacterID: uuid.MustParse(req.CharacterID),
+		Password:    req.Password,
+		ClientIP:    httpx.ClientKey(httpx.ClientIP(c.Request, m.proxyHops)),
+	}
+	if req.SlotID != nil {
+		id := uuid.MustParse(*req.SlotID)
+		in.SlotID = &id
+	}
+	ctx := c.Request.Context()
+	if err := m.JoinParty(ctx, principal.From(ctx), in); err != nil {
+		return err
+	}
+	c.Status(http.StatusNoContent)
+	return nil
 }

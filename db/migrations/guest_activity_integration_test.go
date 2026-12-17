@@ -31,7 +31,10 @@ func TestGuestActivityMigration(t *testing.T) {
 			parties = append(parties, mustParty(t, tx, nil))
 		}
 		for i, player := range []struct{ account, character uuid.UUID }{{guest, f.guestChar}, {f.member, f.memberChar}} {
-			slot := mustSlot(t, tx, parties[0], i+1)
+			slot := newID()
+			cols := slotCols(slot, parties[0], i+1, nil)
+			delete(cols, "is_open")
+			require.NoError(t, insertRow(tx, "party.party_slots", cols))
 			require.NoError(t, insertRow(tx, "party.party_members", memberCols(newID(), parties[0], slot, player.character, nil)))
 			require.NoError(t, insertRow(tx, "party.party_applications", applicationCols(newID(), parties[1], player.character, nil)))
 			mustExec(t, tx, `INSERT INTO party.party_visitors(party_id,character_id,password_verified,entered_at) VALUES ($1,$2,true,$3)`, parties[2], player.character, now)

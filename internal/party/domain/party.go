@@ -106,6 +106,7 @@ type SlotInput struct {
 	MinLevel    *int16
 	MaxLevel    *int16
 	IsRequired  bool
+	IsOpen      *bool
 	Note        string
 	CharacterID *uuid.UUID
 }
@@ -155,6 +156,7 @@ type SlotSnapshot struct {
 	MinLevel    *int16
 	MaxLevel    *int16
 	IsRequired  bool
+	IsOpen      bool
 	Note        string
 }
 
@@ -316,7 +318,17 @@ func New(in NewInput) (*Party, error) {
 	if err := s.validateTimes(); err != nil {
 		return nil, err
 	}
-	s.Status = statusFor(len(slots), 1+len(s.AssignedMembers))
+	occupied := map[uuid.UUID]bool{s.Leader.SlotID: true}
+	for _, m := range s.AssignedMembers {
+		occupied[m.SlotID] = true
+	}
+	openEmpty := 0
+	for _, sl := range s.Slots {
+		if sl.IsOpen && !occupied[sl.ID] {
+			openEmpty++
+		}
+	}
+	s.Status = statusFor(len(slots), len(slots)-openEmpty)
 	return &Party{s: s}, nil
 }
 
@@ -470,9 +482,13 @@ func (v *validator) slots(in NewInput, policy Policy) []SlotSnapshot {
 		return nil
 	}
 	out := make([]SlotSnapshot, len(in.Slots))
+	allowRequired := in.Match != nil
 	for i, sl := range in.Slots {
 		field := fmt.Sprintf("slots[%d]", i)
-		out[i] = v.slot(in.SlotIDs[i], int16(firstSlotOrder+i), sl, policy, field+".")
+		out[i] = v.slot(in.SlotIDs[i], int16(firstSlotOrder+i), sl, policy, allowRequired, field+".")
+		if !out[i].IsOpen && (i == 0 || sl.CharacterID != nil || in.Match != nil) {
+			v.add(field+".is_open", "已安排成員的席位不能關閉招募")
+		}
 	}
 	return out
 }
@@ -507,15 +523,21 @@ func (v *validator) companions(in NewInput, slots []SlotSnapshot) []AssignedMemb
 	return out
 }
 
-func (v *validator) slot(id uuid.UUID, order int16, sl SlotInput, policy Policy, field string) SlotSnapshot {
+func (v *validator) slot(id uuid.UUID, order int16, sl SlotInput, policy Policy, allowRequired bool, field string) SlotSnapshot {
 	if utf8.RuneCountInString(sl.Note) > MaxSlotNoteLen {
 		v.add(field+"note", fmt.Sprintf("席位備註不能超過 %d 字", MaxSlotNoteLen))
 	}
-	snap := SlotSnapshot{ID: id, SlotOrder: order, Note: sl.Note, JobClassIDs: []int16{}}
+	isOpen := true
+	if sl.IsOpen != nil {
+		isOpen = *sl.IsOpen
+	}
+	snap := SlotSnapshot{ID: id, SlotOrder: order, IsOpen: isOpen, Note: sl.Note, JobClassIDs: []int16{}}
 	if policy.SlotConditionsAllowed() {
 		snap.JobClassIDs = normalizeJobs(sl.JobClassIDs)
 		snap.MinLevel, snap.MaxLevel = clonePtr(sl.MinLevel), clonePtr(sl.MaxLevel)
-		snap.IsRequired = sl.IsRequired
+		if allowRequired {
+			snap.IsRequired = sl.IsRequired
+		}
 		if len(snap.JobClassIDs) > maxJobClassIDs {
 			v.add(field+"job_class_ids", fmt.Sprintf("職業條件最多 %d 個", maxJobClassIDs))
 		}

@@ -57,6 +57,7 @@ type Slot struct {
 	MinLevel    *int16
 	MaxLevel    *int16
 	IsRequired  bool
+	IsOpen      bool
 	Note        string
 	Member      *SlotMember
 }
@@ -208,7 +209,7 @@ func slotsFromRows(rows []sqlcgen.ListPartySlotsRow) []Slot {
 	for i, r := range rows {
 		s := Slot{
 			ID: r.ID, SlotOrder: r.SlotOrder, JobClassIDs: r.JobClassIds,
-			MinLevel: r.MinLevel, MaxLevel: r.MaxLevel, IsRequired: r.IsRequired, Note: r.Note,
+			MinLevel: r.MinLevel, MaxLevel: r.MaxLevel, IsRequired: r.IsRequired, IsOpen: r.IsOpen, Note: r.Note,
 		}
 		if r.MemberID != nil {
 			sm := &SlotMember{MemberID: *r.MemberID, Role: *r.MemberRole, PlaceholderLabel: r.PlaceholderLabel, JoinedAt: *r.JoinedAt}
@@ -241,6 +242,7 @@ type SlotSummary struct {
 	MinLevel    *int16    `json:"min_level"`
 	MaxLevel    *int16    `json:"max_level"`
 	IsRequired  bool      `json:"is_required"`
+	IsOpen      bool      `json:"is_open"`
 	Note        string    `json:"note"`
 	Occupied    bool      `json:"occupied"`
 }
@@ -424,7 +426,7 @@ func includeListSlots(ctx context.Context, q *sqlcgen.Queries, guildID *uuid.UUI
 		card.Note = &s.PartyNote
 		card.Slots = append(card.Slots, SlotSummary{
 			ID: s.ID, SlotOrder: s.SlotOrder, JobClassIDs: s.JobClassIds, MinLevel: s.MinLevel, MaxLevel: s.MaxLevel,
-			IsRequired: s.IsRequired, Note: s.Note, Occupied: s.Occupied,
+			IsRequired: s.IsRequired, IsOpen: s.IsOpen, Note: s.Note, Occupied: s.Occupied,
 		})
 	}
 	return nil
@@ -441,12 +443,12 @@ func includePublicPreviews(ctx context.Context, q *sqlcgen.Queries, ids []uuid.U
 	for _, s := range slots {
 		preview := byID[s.PartyID].Preview
 		switch {
-		case !s.Occupied:
+		case !s.Occupied && s.IsOpen:
 			preview.Vacancies = append(preview.Vacancies, Vacancy{
 				SlotOrder: s.SlotOrder, JobClassIDs: s.JobClassIds, MinLevel: s.MinLevel, MaxLevel: s.MaxLevel, IsRequired: s.IsRequired,
 			})
 			preview.VacancyCount++
-		case s.CharacterName != nil:
+		case s.Occupied && s.CharacterName != nil:
 			preview.Members = append(preview.Members, PreviewMember{
 				SlotOrder: s.SlotOrder, Name: *s.CharacterName, JobClassID: *s.CharacterJobClassID, Level: *s.CharacterLevel, IsLeader: s.IsLeader,
 			})

@@ -76,5 +76,5 @@ func (s SlotReplacement) edits(seen uuid.UUID) bool {
 	id, specified := s.MemberID.Value()
 	// 原格即使是空位，明確清空也必須讓隊長確認編輯期間新加入的人。
 	return s.MemberID.IsNull() || (specified && id != seen) || e.PlaceholderLabel.IsSet() || e.CharacterID.IsSet() ||
-		e.JobClassIDs.IsSet() || e.MinLevel.IsSet() || e.MaxLevel.IsSet() || e.IsRequired.IsSet() || e.Note.IsSet()
+		e.JobClassIDs.IsSet() || e.MinLevel.IsSet() || e.MaxLevel.IsSet() || e.IsRequired.IsSet() || e.IsOpen.IsSet() || e.Note.IsSet()
 }
