@@ -1,6 +1,6 @@
 # ADR-DRAFT-10：監控集中到 Grafana Cloud，告警送 Telegram
 
-- 狀態：草稿
+- 狀態：草稿（決策第 5 點的前端監控於 2026-12-17 起改由前端專案自行決定，不再屬於本 ADR 範圍；本 ADR 只管共用的 Grafana Cloud stack 與後端）
 - 日期：2026-12-02
 - 範圍：platform/observability、部署設定、前端（重構時）
 

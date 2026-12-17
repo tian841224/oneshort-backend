@@ -22,7 +22,7 @@
 | [ADR-DRAFT-07](ADR-DRAFT-07-read-time-join-and-raw-text.md) | 不複製角色資料、純文字原樣儲存 | 全系統 |
 | [ADR-DRAFT-08](ADR-DRAFT-08-deployment-environments.md) | Demo 與正式環境的部署平台 | 部署、設定 |
 | [ADR-DRAFT-09](ADR-DRAFT-09-two-tier-testing.md) | 測試分兩層：介面層 fake 單元測試 + 真資料庫整合測試（已被 ADR-DRAFT-14 取代；保留兩層標籤與禁止驅動層 mock） | 全系統測試 |
-| [ADR-DRAFT-10](ADR-DRAFT-10-observability-grafana-cloud.md) | 監控集中到 Grafana Cloud，告警送 Telegram | platform/observability、部署 |
+| [ADR-DRAFT-10](ADR-DRAFT-10-observability-grafana-cloud.md) | 監控集中到 Grafana Cloud，告警送 Telegram（決策第 5 點的前端監控已移出本 ADR 範圍） | platform/observability、部署 |
 | [ADR-DRAFT-11](ADR-DRAFT-11-security-testing-pipeline.md) | 合併前資安測試分層，決定性檢查必過、AI 檢查輔助 | CI、全系統測試 |
 | [ADR-DRAFT-12](ADR-DRAFT-12-gin-handwritten-http.md) | HTTP 層改用 Gin 手寫路由與 handler，不用 oapi-codegen（第 6 點已被 ADR-DRAFT-13 取代；`httpapi` 套件限制已被 ADR-DRAFT-14 放寬） | 全 API、platform/httpx、即時事件型別 |
 | [ADR-DRAFT-13](ADR-DRAFT-13-code-first-contract-export.md) | 改以 Go 程式碼為唯一來源，移除開發期 YAML 契約強一致性（第 4、5 點的做法由 ADR-DRAFT-35 延伸；第 2 點移除回應 schema 驗證的部分已被 ADR-DRAFT-35 取代） | 全 API、即時事件、測試、CI |

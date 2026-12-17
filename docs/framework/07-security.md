@@ -91,12 +91,7 @@ func From(ctx context.Context) Principal
 | `Strict-Transport-Security` | `max-age=31536000`（只在 `demo`、`production`） |
 | `Cross-Origin-Resource-Policy` | `same-site` |
 
-前端（oneshort-frontend）要遵守的規則，後端無法替它保證，列在這裡讓兩邊一致：
-
-- 只有 `_html` 結尾的欄位（公會描述、公會公告、公會聊天、攻略模板內文）可以用 HTML 方式渲染；其他欄位一律以文字渲染。
-- 系統公告的 Markdown 渲染時**關閉原始 HTML**（例如 `react-markdown` 不加 `rehype-raw`），連結只允許 `http:`、`https:`。
-- 前端站台設定 CSP，至少禁止 inline script（`script-src 'self'`）並限制 `connect-src` 為後端網域；`img-src` 允許公會圖示的 `https:` 來源。
-- 使用者提供的網址（公會圖示）只放進 `<img src>`，不放進 `href`。
+回應內容的契約：只有 `_html` 結尾的欄位（公會描述、公會公告、公會聊天、攻略模板內文）是經白名單清洗的 HTML；系統公告是 Markdown 原文；其他欄位都是不做 HTML 跳脫的純文字（空白處理見 §3），使用端必須以純文字呈現；其餘渲染細節不在本文件範圍。
 
 ## 6. 限流（`platform/ratelimit`）
 

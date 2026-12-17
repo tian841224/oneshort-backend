@@ -53,8 +53,7 @@ covers:
 | 服務 | 訊號 | Demo | 正式 |
 |---|---|---|---|
 | 前端（Vercel） | 可用性 | Synthetic Monitoring HTTP 檢查首頁 | 同左 |
-| | 瀏覽器錯誤、Web Vitals | Grafana Faro Web SDK（前端重構時加入） | 同左 |
-| | 伺服器端（Next.js）錯誤與追蹤 | `@vercel/otel` 以 OTLP 送 Grafana Cloud（需確認 Hobby 方案可用） | 同左 |
+| | 瀏覽器錯誤、Web Vitals | 前端以 `service=frontend` 送進同一個 stack | 同左 |
 | 後端 | 可用性 | Synthetic Monitoring 打 `/readyz` | 同左 |
 | | 指標 | Grafana Cloud 代管抓取（Metrics Endpoint）每分鐘以 `METRICS_BEARER_TOKEN` 抓 `https://<demo 後端>/metrics` | EC2 上的 Grafana Alloy 在 compose 內網抓 `/metrics` |
 | | log | 程式以 OTLP 送出（slog → OpenTelemetry log bridge），stdout 照常輸出供 Render 後台查看 | Alloy 讀 Docker 容器 stdout（可收到 panic 與啟動失敗），不啟用 OTLP log |
@@ -65,7 +64,7 @@ covers:
 
 說明：
 
-- **Vercel 的 Drains（log、trace）只有 Pro 以上方案提供**，Hobby 沒有，因此前端不走 Drains，改用 Faro 與 `@vercel/otel`。前端尚未重構，前端的接入在重構時實作。
+- 本文件只管共用的 stack、標籤、外部檢查、儀表板與告警；前端自己怎麼送出訊號不在本文件範圍。
 - Demo 的後端在 Render 上無法跑 Alloy，所以指標改由 Grafana Cloud 從外部抓（bearer token 保護），log 與追蹤由程式主動以 OTLP 推送。
 - Demo 的 log 走 OTLP，程式崩潰前最後幾筆可能沒送出；遇到這種情況到 Render 後台看 stdout。
 - 正式環境在 `deploy/compose.yaml` 加一個 `alloy` 服務，設定檔放 `deploy/alloy/config.alloy`，並以 `external_labels` 補上 `env="production"`。`/metrics` 不對外公開，反向代理不轉送該路徑。
@@ -120,7 +119,7 @@ Demo 採用「一直保持喚醒」：每 5 分鐘的外部檢查與每分鐘的
 - **第 4 列：即時與排程**：`ws_connections`、outbox 積壓、`job_runs_total{status=~"FAILED|PARTIAL"}`。
 - **第 5 列：資料庫與 Redis**：連線池使用率、交易重試、Supabase 連線數與容量（有 Supabase 指標時）、Redis 記憶體（正式）。
 - **第 6 列：錯誤 log**：`level=ERROR` 的 log 串流，可依 `request_id` 點到對應追蹤。
-- **第 7 列：前端**：JS 錯誤數、Web Vitals（Faro 接入後）。
+- **第 7 列：前端**：`service=frontend` 回報的 JS 錯誤數、Web Vitals（前端訊號接入後）。
 
 ## 6. 告警規則（Grafana Alerting → Telegram）
 
@@ -140,7 +139,7 @@ Demo 採用「一直保持喚醒」：每 5 分鐘的外部檢查與每分鐘的
 | PIN 登入失敗激增 | `identity_pin_failures_total` 5 分鐘內增加超過 100（與 [design/02 §4.2](../design/02-identity-and-session.md#pin-錯誤節流刻意變更-c482026-12-02-tian-確認) 的全站警戒門檻相同） | 立即 | critical（正式）／warning（Demo） |
 | 排程沒有 leader | `scheduler_is_leader` 在該環境所有 worker 的總和為 0 | 2 分鐘 | critical（正式）／warning（Demo） |
 | 監控資料中斷 | 後端指標超過 10 分鐘沒有新資料 | 10 分鐘 | critical（正式）／warning（Demo） |
-| 前端錯誤激增 | Faro 回報的 JS 錯誤明顯增加（門檻接入後再定） | 10 分鐘 | warning |
+| 前端錯誤激增 | `service=frontend` 回報的 JS 錯誤明顯增加（門檻接入後再定） | 10 分鐘 | warning |
 
 ### 6.1 Telegram 通知
 
@@ -154,7 +153,7 @@ Demo 採用「一直保持喚醒」：每 5 分鐘的外部檢查與每分鐘的
 ## 7. 機密與個資
 
 - 新增機密（見 [07 §7](07-security.md#7-機密與加密)）：`OTEL_EXPORTER_OTLP_HEADERS`（Grafana Cloud OTLP 驗證）、EC2 上 Alloy 使用的 Grafana Cloud token。
-- log 會送到第三方服務，[07 §8](07-security.md#8-日誌與個資) 的「不記錄」規則更要嚴格遵守；Faro 不送使用者輸入內容與 cookie。
+- log 會送到第三方服務，[07 §8](07-security.md#8-日誌與個資) 的「不記錄」規則更要嚴格遵守。
 
 ## 8. 免費額度（2026-12-02 已對照官方頁面確認）
 
@@ -176,15 +175,12 @@ Demo 採用「一直保持喚醒」：每 5 分鐘的外部檢查與每分鐘的
 | | 容量與數量 | 每個專案 500 MB 資料庫；最多 2 個活躍專案 | Demo 1 個 |
 | | 備份 | 免費方案不含自動備份 | Demo 資料可拋棄 |
 | | 指標端點 | 免費方案不提供 | 只用 `postgres_available` |
-| Vercel | Drains（log、trace） | 只有 Pro、Enterprise；Hobby 沒有 | 不使用 |
-| | Runtime Logs | Hobby 只保留 1 小時 | 前端錯誤改用 Faro |
 
 **仍需確認**：
 
-- Vercel Hobby 方案下，`@vercel/otel` 能否把伺服器端追蹤送到 Grafana Cloud（官方 Drains 頁面未提及，前端重構時實測）。
 - Grafana Cloud 免費方案能否使用 Metrics Endpoint 代管抓取（每分鐘抓 Demo 後端 `/metrics`）；不行時改由程式以 OTLP 推送指標（需新增 Prometheus → OpenTelemetry bridge 依賴，並寫 ADR）。
 
-來源：[Render 免費方案](https://render.com/docs/free)、[Grafana Cloud 價格](https://grafana.com/pricing/)、[Supabase 專案暫停](https://supabase.com/docs/guides/platform/free-project-pausing)、[Supabase 價格](https://supabase.com/pricing)、[Supabase Metrics API](https://supabase.com/docs/guides/telemetry/metrics)、[Vercel Drains](https://vercel.com/docs/drains)、[Vercel Hobby 方案](https://vercel.com/docs/plans/hobby)。
+來源：[Render 免費方案](https://render.com/docs/free)、[Grafana Cloud 價格](https://grafana.com/pricing/)、[Supabase 專案暫停](https://supabase.com/docs/guides/platform/free-project-pausing)、[Supabase 價格](https://supabase.com/pricing)、[Supabase Metrics API](https://supabase.com/docs/guides/telemetry/metrics)。
 
 ## 9. 待決定事項
 
