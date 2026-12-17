@@ -1160,3 +1160,10 @@
 - **驗證**　領域單元測試涵蓋看房範圍與聊天判斷。整合測試涵蓋起點、密碼房、審核房、離房與重新進房、設定變更撤銷、轉為成員。migration 約束測試涵蓋聊天起點欄位。
 - **影響前端契約**　`PUT /parties/{id}/visitors/me` 擴充到一般隊伍；新增 `DELETE /parties/{id}/visitors/me`；`GET /parties/{id}/messages` 與 `party:{id}:chat` 開放給有資格的看房者；撤銷事件在有隊聊資格時用 `rooms` 同時撤銷狀態與聊天。
 - **未完成**　OS-31 的加入方式尚未處理，這次以既有 `requires_password`、`requires_approval` 判斷。
+
+## 2026-12-17 — 同步 YouTrack A.4 後端需求至專案文件（OS-31～OS-34、OS-37）
+
+- **分支／PR**　`develop`（直接更新文件）。
+- **完成**　透過 YouTrack MCP 核對最新 `develop` 與 `OS-A-1` 及各需求單（`OS-25`–`OS-30` 已隨 PR 合併收錄），將尚未實作的 `OS-31`、`OS-32`、`OS-33`、`OS-34`、`OS-37` 設計草稿同步至 `docs/roadmap.md`、`docs/design/00-overview.md`（Q27–Q31）、`02`、`03`、`04`、`05` 與 `07`。
+- **未完成／已知限制**　`OS-31`–`OS-34`、`OS-37` 在 YouTrack 上仍為設計草稿／待討論，需待確認後再寫入 `design/08` 並進入實作。
+- **下一步**　確認 Q27（`OS-31` 加入方式三選一）後開始實作。

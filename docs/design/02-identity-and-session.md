@@ -271,6 +271,7 @@ Discord 登入、綁定和確認合併在帳號鎖之前取該 Discord ID 的共
 - 角色更新**不再發布投影事件**：其他模組的顯示一律 JOIN `character_profiles_v`，自動拿到最新值。
 - 角色更新（`PATCH /me/characters/{characterId}` 有實際異動時）與軟刪除（`DELETE /me/characters/{characterId}` 首次停用時）會在同一個交易內透過 outbox 發送 `character.updated` 即時事件到 `account:{id}`，payload 帶完整顯示欄位 `{character_id, code, name, job_class_id, level, is_active}`（訪客 `code` 為 `null`），讓前端直接刷新自己的畫面（2026-12-07 Tian 確認）。
 - 切換目前角色：`PATCH /me/session { current_character_id }`，同時設為主角色，透過 `account.sessions_invalidated` 清該帳號 session 快取（不換發 session cookie）。
+- **A.4 設計草稿（待確認，YouTrack `OS-37`）**：擬為角色新增可編輯的頭像連結欄位（僅接受公開 HTTPS 圖片直連、上限 512 字元、支援傳 `null` 清除恢復預設圖），並須於伺服器端獨立驗證實際圖片內容可解碼且原始檔案大小不超過 512 KB（524,288 位元組），同時防範存取非公開位址或夾帶憑證；具體欄位名稱與驗證契約待確認（[00 §5 Q31](00-overview.md#5-待確認事項)）。
 
 ### 設定／更新 PIN
 

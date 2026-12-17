@@ -62,7 +62,7 @@
 | POST | `/parties/{partyId}/password-checks` | session | 驗證密碼，`password` 必填，限 1～20 字，格式錯誤回 400 `REQUEST_VALIDATION_FAILED`。成功回 204，並授予 24 小時的詳情檢視權（不是成員資格，見 design/03 §9）；限流 `party_password`（只計錯誤） |
 | PUT | `/parties/{partyId}/visitors/me` | session | 進入公開隊伍房間 `{character_id, password?}`，回 204。開放房與已通過密碼的房間同時取得隊聊起點（design/03 §14.3）。同帳號在本房已完成進房驗證時，進房與直接加入可省略密碼 |
 | DELETE | `/parties/{partyId}/visitors/me` | session | 離房，回 204。移除本帳號的看房紀錄並撤銷狀態與隊聊訂閱，沒有看房紀錄也回 204 |
-| POST | `/parties/{partyId}/members` | session | 直接加入 `{character_id, password?}`，只限免審核快速隊伍，回 204 |
+| POST | `/parties/{partyId}/members` | session | 直接加入 `{character_id, password?}`，只限免審核快速隊伍，回 204；A.4 草案（`OS-32`、`OS-33`）擬支援指定席位直接加入（含一般開放房與密碼驗證後）及大廳跨房快速加入 |
 | DELETE | `/parties/{partyId}/members/me` | session | `?character_id=角色ID` 或 `?all=true`，保留隊長，回 204 |
 | DELETE | `/parties/{partyId}/members/{memberId}` | session | 踢出成員或移除手動佔位 |
 | GET | `/parties/{partyId}/applications` | session | 待審申請（管理者；`limit`、`cursor`，依申請先後） |
@@ -91,8 +91,8 @@
 | PATCH | `/me/notifications` | session | 批次更新：`{read: true}` = 全部標記已讀 |
 | DELETE | `/me/notifications/{notificationId}` | session | 刪除 |
 | DELETE | `/me/notifications` | session | `?status=read` 刪除所有已讀 |
-| GET | `/me/notification-preferences` | member | 取得會員偏好；訪客偏好由瀏覽器保存 |
-| PUT | `/me/notification-preferences` | member | 更新會員偏好 |
+| GET | `/me/notification-preferences` | member | 取得會員偏好；訪客偏好由瀏覽器保存（A.4 草案 `OS-34` 擬停用） |
+| PUT | `/me/notification-preferences` | member | 更新會員偏好（A.4 草案 `OS-34` 擬停用） |
 | GET | `/lobby/messages` | public | 大廳聊天歷史，最新 100 則、最多 24 小時（發送走 WebSocket `chat.send`） |
 | POST | `/me/direct-rooms` | session | 以對方 `character_id` 建立或取得帳號間唯一聊天室。回 200 與清單單筆，已離開的組合回 409 `MESSAGING_DIRECT_CLOSED` |
 | GET | `/me/direct-rooms` | session | 依 `updated_at, id` 倒序，以 `limit,cursor` 翻頁。`items[]` 含 `id, peer{id,name,job_class_id,level}, peer_left, unread_count, updated_at`。訪客清除後 `peer` 為 null |

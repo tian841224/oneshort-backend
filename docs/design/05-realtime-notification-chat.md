@@ -180,6 +180,7 @@ worker（leader）的 outbox 派送者：
   - `DELETE /me/notifications/{notificationId}`：成功回 `204`；找不到或屬他人回 `404 MESSAGING_NOTIFICATION_NOT_FOUND`。
   - `DELETE /me/notifications?status=read`：必帶 `status=read`（缺省回 400 `REQUEST_VALIDATION_FAILED`，非 `read` 回 400 `MESSAGING_NOTIFICATION_STATUS_INVALID`），成功回 `204`。
   - `GET /me/notification-preferences` 與 `PUT /me/notification-preferences` 僅限會員；匿名回 401 `ACCESS_SESSION_REQUIRED`，訪客回 403 `ACCESS_MEMBER_REQUIRED`。PUT 的 4 個布林欄位必填整包覆寫，回傳更新後的偏好物件；在寫入交易內透過 `identity.LockSession` 重驗 session 與最新帳號種類，不要求目前角色。
+- **A.4 設計草稿（待確認，YouTrack `OS-34`）**：擬移除依使用者偏好篩除站內通知的行為，停用 `/me/notification-preferences` 的讀寫與送達篩選，使舊帳號、新會員與訪客一律接收所有應收的站內通知（保留個人通知清單、未讀數、已讀、刪除、去重與閒置提醒，並處理舊客戶端／登入合併相容性；見 [00 §5 Q30](00-overview.md#5-待確認事項)）。
 
 ## 4. 聊天
 
