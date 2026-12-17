@@ -38,6 +38,13 @@ func TestSlotEdit_Apply(t *testing.T) {
 	require.Equal(t, []int16{100, 101}, closed.JobClassIDs)
 	require.Equal(t, "保留", closed.Note)
 
+	// 既有的 is_required=true（如公會自動配對產生的席位）編輯其他欄位時須保留原值。
+	requiredSlot := domain.SlotSnapshot{ID: uuid.New(), SlotOrder: 2, IsRequired: true, IsOpen: true, Note: "原備註"}
+	preserved, err := (domain.SlotEdit{Note: opt.Of("新備註")}).Apply(requiredSlot, policy)
+	require.NoError(t, err)
+	require.True(t, preserved.IsRequired, "編輯席位不應將既有的 is_required 清為 false")
+	require.Equal(t, "新備註", preserved.Note)
+
 	quickClosed, err := (domain.SlotEdit{IsOpen: opt.Of(false)}).Apply(current, domain.Policy{Kind: domain.KindQuick})
 	require.NoError(t, err)
 	require.False(t, quickClosed.IsOpen)

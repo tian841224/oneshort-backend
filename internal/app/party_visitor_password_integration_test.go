@@ -106,17 +106,19 @@ func TestPartyVisitorPassword_SharedWithinAccountAndRoom(t *testing.T) {
 	player := s.member(t, "VPMAIN", 60)
 	alt := s.leaveAlt(t, player, "VPALT")
 	other := s.member(t, "VPOTHER", 65)
+	stranger := s.member(t, "VPSTRG", 65)
 	raid := s.firstRaidTargetID(t)
 	room, _ := s.createParty(t, leader, createBody(leader.characterID, raid,
 		`"kind":"QUICK"`, `"slots":[{},{},{}]`, `"requires_password":true`, `"password":"pass"`, `"channel":"11"`), 201)
 
-	// 限時檢視授權只開放詳情。另一個帳號驗證進房後也不會替這個帳號解鎖。
+	// 限時檢視授權不解鎖看房資格；另一個帳號驗證進房後也不會替其他未驗證帳號解鎖看房或直進。
 	r, _ := s.send(t, http.MethodPost, "/parties/"+room.ID.String()+"/password-checks", randomIP(), other.token, `{"password":"pass"}`)
 	require.Equal(t, 204, r.status, string(r.body))
 	require.False(t, s.partyDetail(t, other, room.ID).Viewer.IsVisitor)
 	s.enterQuick(t, player, room.ID, "pass", 204)
 	require.Equal(t, "PARTY_PASSWORD_REQUIRED", problem(t, s.enterQuick(t, other, room.ID, "", 403)).Code)
-	require.Equal(t, "PARTY_PASSWORD_REQUIRED", problem(t, s.visitorCaseJoin(t, other, room.ID, "", 403)).Code)
+	require.Equal(t, "PARTY_PASSWORD_REQUIRED", problem(t, s.enterQuick(t, stranger, room.ID, "", 403)).Code)
+	require.Equal(t, "PARTY_PASSWORD_REQUIRED", problem(t, s.visitorCaseJoin(t, stranger, room.ID, "", 403)).Code)
 
 	detail := s.partyDetail(t, alt, room.ID)
 	require.True(t, detail.Viewer.IsVisitor)

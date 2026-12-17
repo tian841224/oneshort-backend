@@ -47,6 +47,7 @@ func (e SlotEdit) Apply(current SlotSnapshot, policy Policy) (SlotSnapshot, erro
 		JobClassIDs: current.JobClassIDs,
 		MinLevel:    e.MinLevel.Apply(current.MinLevel),
 		MaxLevel:    e.MaxLevel.Apply(current.MaxLevel),
+		IsRequired:  current.IsRequired,
 		IsOpen:      &isOpen,
 		Note:        current.Note,
 	}
@@ -56,7 +57,7 @@ func (e SlotEdit) Apply(current SlotSnapshot, policy Policy) (SlotSnapshot, erro
 	if e.Note.IsSet() {
 		sl.Note, _ = e.Note.Value()
 	}
-	out := v.slot(current.ID, current.SlotOrder, sl, policy, false, "")
+	out := v.slot(current.ID, current.SlotOrder, sl, policy, true, "")
 	if err := v.err(); err != nil {
 		return SlotSnapshot{}, err
 	}

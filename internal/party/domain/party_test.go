@@ -300,3 +300,32 @@ func TestCheckSlotCount(t *testing.T) {
 		require.Equal(t, []string{"slots"}, fieldsOf(t, domain.CheckSlotCount(n)), "n=%d", n)
 	}
 }
+
+func TestNew_SlotIsOpen(t *testing.T) {
+	t.Run("第一席不可關閉招募", func(t *testing.T) {
+		in := validInput()
+		in.Slots[0].IsOpen = ptr(false)
+		_, err := domain.New(in)
+		require.Equal(t, []string{"slots[0].is_open"}, fieldsOf(t, err))
+	})
+
+	t.Run("已安排分身角色的席位不可關閉招募", func(t *testing.T) {
+		in := validInput()
+		alt := uuid.MustParse("00000000-0000-7000-8000-0000000000c2")
+		in.Slots[1].CharacterID = &alt
+		in.Slots[1].IsOpen = ptr(false)
+		_, err := domain.New(in)
+		require.Equal(t, []string{"slots[1].is_open"}, fieldsOf(t, err))
+	})
+
+	t.Run("關閉全部空位不計入招募中缺額，建立即為 ACTIVE", func(t *testing.T) {
+		in := validInput()
+		in.Slots[1].IsOpen = ptr(false)
+		p, err := domain.New(in)
+		require.NoError(t, err)
+		s := p.Snapshot()
+		require.True(t, s.Slots[0].IsOpen)
+		require.False(t, s.Slots[1].IsOpen)
+		require.Equal(t, domain.StatusActive, s.Status)
+	})
+}

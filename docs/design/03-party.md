@@ -395,7 +395,7 @@ STANDARD 按帳號通知所有成員並送隊伍房間。QUICK 只通知房主�
 
 | 操作（以 `/parties/{partyId}` 為基底） | 請求與結果 |
 |---|---|
-| `POST /members` | `{character_id, slot_id?, password?}`，免審核的開放房與密碼房（含一般與快速房）直接加入，回 204（C158）。指定 `slot_id` 時僅驗證並入該席，位置已佔用回 409 `PARTY_SLOT_OCCUPIED`、已關閉回 409 `PARTY_SLOT_CLOSED`、條件不符回 409 `PARTY_NO_COMPATIBLE_SLOT`、不屬本隊回 404 `PARTY_SLOT_NOT_FOUND`，絕不私自改配其他席位。未指定 `slot_id` 時由系統自動挑選最適開放空席。已通過 `POST /password-checks`（24 小時授權）或進房驗證的帳號可直接入隊而不必重輸密碼。已是成員且未指定不同席位時重送成功且不增加版本、不重送事件。審核房回 409 `PARTY_JOIN_METHOD_INVALID`。驗證本人角色、Discord、密碼與排他，沿用 §11 的受影響隊伍鎖定與申請清理，不建立申請。 |
+| `POST /members` | `{character_id, slot_id?, password?}`，免審核的開放房與密碼房（含一般與快速房）直接加入，回 204（C158）。指定 `slot_id` 時僅驗證並入該席，位置已佔用回 409 `PARTY_SLOT_OCCUPIED`、已關閉回 409 `PARTY_SLOT_CLOSED`、條件不符回 409 `PARTY_NO_COMPATIBLE_SLOT`、不屬本隊回 404 `PARTY_SLOT_NOT_FOUND`，絕不私自改配其他席位。未指定 `slot_id` 時由系統自動挑選最適開放空席。已通過 `POST /password-checks`（24 小時授權）或進房驗證的帳號可直接入隊而不必重輸密碼。已是成員且未指定不同席位時重送成功且不增加版本、不重送事件；若指定了與目前所在席位不同的 `slot_id`，回 409 `PARTY_ALREADY_MEMBER`，不變動席位與版本。審核房回 409 `PARTY_JOIN_METHOD_INVALID`。驗證本人角色、Discord、密碼與排他，沿用 §11 的受影響隊伍鎖定與申請清理，不建立申請。 |
 | `DELETE /members/me` | `?character_id=角色ID` 或 `?all=true` 二選一，回 204。全部離隊保留隊長角色。指定隊長或只有隊長可離開時回 409 `PARTY_LEADER_CANNOT_LEAVE`。指定他人或不在隊角色回 404 `PARTY_MEMBER_NOT_FOUND`。 |
 | `DELETE /members/{memberId}` | 隊長或公會管理者踢其他帳號的成員或移除手動佔位，回 204。同帳號的分身走自行離隊。手動佔位以 `REMOVED_BY_EDIT` 結束，不計入被踢次數，也不發個人通知。 |
 | `POST /slots`、`PATCH /slots/{slotId}` | 新增在末尾，回 201；部分更新回 200。均回傳席位（含 `is_open`）。欄位為 `job_class_ids`、`min_level`、`max_level`、`is_open`、`note`，另可填 `placeholder_label`（1–20 字，null 清除）或 `character_id`。一般房不再採用 `is_required`（C158）。只有房主可切換未佔用席位的 `is_open`（保留順序與條件、全關不解散），非房主（含公會會長／幹部）回 403，已佔用席位回 409 `PARTY_SLOT_OCCUPIED`。不得覆蓋角色。超過六格回 409 `PARTY_SLOT_LIMIT`。 |

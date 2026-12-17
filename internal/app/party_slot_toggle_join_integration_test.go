@@ -23,13 +23,23 @@ func TestPartySlotToggle_LeaderOnlyAndPreservesConditions(t *testing.T) {
 	s.addPartyReadMember(t, guildID, leader, "MEMBER")
 	s.addPartyReadMember(t, guildID, member, "MEMBER")
 
-	// 公會房：會長雖具管理權，但非房主不得切換席位招募開關。
+	// 公會房：會長雖具管理權，但非房主不得切換席位招募開關（單一席位 PATCH 與整隊編輯 PUT 皆拒絕）。
 	guildParty, _ := s.createParty(t, leader, createBody(leader.characterID, raid,
 		`"scope":"GUILD"`, fmt.Sprintf(`"guild_id":%q`, guildID),
 		`"slots":[{},{"job_class_ids":[100],"min_level":50,"max_level":120,"note":"保留條件"}]`), http.StatusCreated)
 	guildSlotPath := "/parties/" + guildParty.ID.String() + "/slots/" + guildParty.Slots[1].ID.String()
 	s.editSlot(t, owner, http.MethodPatch, guildSlotPath, `{"is_open":false}`, http.StatusForbidden)
 	s.editSlot(t, member, http.MethodPatch, guildSlotPath, `{"is_open":false}`, http.StatusForbidden)
+	putBody := fmt.Sprintf(`{"revision":%d,"base_slots":[{"id":%q,"member_id":%q},{"id":%q,"member_id":null}],"slots":[{"id":%q},{"id":%q,"is_open":false}]}`,
+		guildParty.Revision,
+		guildParty.Slots[0].ID, guildParty.Slots[0].Member.MemberID,
+		guildParty.Slots[1].ID,
+		guildParty.Slots[0].ID,
+		guildParty.Slots[1].ID,
+	)
+	putRes, _ := s.send(t, http.MethodPut, "/parties/"+guildParty.ID.String(), randomIP(), owner.token, putBody)
+	require.Equal(t, http.StatusForbidden, putRes.status, string(putRes.body))
+	require.Equal(t, "ACCESS_FORBIDDEN", problem(t, putRes).Code)
 	// 房主不可關閉已佔用席位（第一席）。
 	s.editSlot(t, leader, http.MethodPatch, "/parties/"+guildParty.ID.String()+"/slots/"+guildParty.Slots[0].ID.String(), `{"is_open":false}`, http.StatusConflict)
 
@@ -123,6 +133,18 @@ func TestPartySlotDirectJoin_IgnoresIsRequiredAndTargetsExactSlot(t *testing.T) 
 	res, _ := s.send(t, http.MethodPost, joinPath, randomIP(), p1.token, fmt.Sprintf(`{"character_id":%q}`, p1.characterID))
 	require.Equal(t, http.StatusNoContent, res.status, string(res.body))
 	d := s.partyDetail(t, leader, room.ID)
+	require.NotNil(t, d.Slots[2].Member)
+	require.Equal(t, p1.characterID, d.Slots[2].Member.Character.ID)
+	require.Nil(t, d.Slots[3].Member)
+	revAfterP1 := d.Revision
+
+	// 1.2 已在隊角色指定不同席位（第 4 席）直接加入：回 409 PARTY_ALREADY_MEMBER，不變動席位與版本。
+	res, _ = s.send(t, http.MethodPost, joinPath, randomIP(), p1.token,
+		fmt.Sprintf(`{"character_id":%q,"slot_id":%q}`, p1.characterID, room.Slots[3].ID))
+	require.Equal(t, http.StatusConflict, res.status, string(res.body))
+	require.Equal(t, "PARTY_ALREADY_MEMBER", problem(t, res).Code)
+	d = s.partyDetail(t, leader, room.ID)
+	require.Equal(t, revAfterP1, d.Revision)
 	require.NotNil(t, d.Slots[2].Member)
 	require.Equal(t, p1.characterID, d.Slots[2].Member.Character.ID)
 	require.Nil(t, d.Slots[3].Member)
