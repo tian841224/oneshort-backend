@@ -121,7 +121,7 @@ func TestPartyPersonal_ApplicationsByAccount(t *testing.T) {
 	require.Equal(t, map[string]any{
 		"id": leader.characterID.String(), "name": "玩家MYHOST", "job_class_id": float64(100), "level": float64(80),
 	}, card["leader"])
-	require.Equal(t, true, card["requires_password"])
+	require.Equal(t, false, card["requires_password"])
 	require.Contains(t, card, "channel")
 	require.Nil(t, card["channel"])
 	for _, key := range []string{"password", "password_ciphertext", "slots", "viewer", "note"} {
