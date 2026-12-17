@@ -72,7 +72,7 @@ func TestPartyPreview_PasswordAndSlotConditions(t *testing.T) {
 		require.JSONEq(t, `{
 			"vacancy_count":2,
 			"vacancies":[
-				{"slot_order":4,"job_class_ids":[100,200],"min_level":50,"max_level":100,"is_required":true},
+				{"slot_order":4,"job_class_ids":[100,200],"min_level":50,"max_level":100,"is_required":false},
 				{"slot_order":5,"job_class_ids":[],"min_level":110,"max_level":130,"is_required":false}
 			],
 			"members":[

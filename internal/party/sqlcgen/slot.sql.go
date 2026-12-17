@@ -127,8 +127,8 @@ func (q *Queries) RenamePlaceholder(ctx context.Context, arg RenamePlaceholderPa
 const updateSlot = `-- name: UpdateSlot :exec
 UPDATE party.party_slots
 SET slot_order = $1, job_class_ids = $2, min_level = $3,
-    max_level = $4, is_required = $5, note = $6
-WHERE party_id = $7 AND id = $8
+    max_level = $4, is_required = $5, is_open = $6, note = $7
+WHERE party_id = $8 AND id = $9
 `
 
 type UpdateSlotParams struct {
@@ -137,6 +137,7 @@ type UpdateSlotParams struct {
 	MinLevel    *int16
 	MaxLevel    *int16
 	IsRequired  bool
+	IsOpen      bool
 	Note        string
 	PartyID     uuid.UUID
 	ID          uuid.UUID
@@ -150,6 +151,7 @@ func (q *Queries) UpdateSlot(ctx context.Context, arg UpdateSlotParams) error {
 		arg.MinLevel,
 		arg.MaxLevel,
 		arg.IsRequired,
+		arg.IsOpen,
 		arg.Note,
 		arg.PartyID,
 		arg.ID,

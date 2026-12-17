@@ -197,7 +197,7 @@ func (q *Queries) HasActivePasswordGrant(ctx context.Context, arg HasActivePassw
 
 const listGuildPartySlots = `-- name: ListGuildPartySlots :many
 SELECT p.id AS party_id, p.note AS party_note, s.id, s.slot_order, s.job_class_ids, s.min_level,
-       s.max_level, s.is_required, s.note, (m.id IS NOT NULL)::boolean AS occupied
+       s.max_level, s.is_required, s.is_open, s.note, (m.id IS NOT NULL)::boolean AS occupied
 FROM party.parties AS p
 JOIN party.party_slots AS s ON s.party_id = p.id
 LEFT JOIN party.member_periods_v AS m ON m.party_id = p.id AND m.slot_id = s.id
@@ -220,6 +220,7 @@ type ListGuildPartySlotsRow struct {
 	MinLevel    *int16
 	MaxLevel    *int16
 	IsRequired  bool
+	IsOpen      bool
 	Note        string
 	Occupied    bool
 }
@@ -243,6 +244,7 @@ func (q *Queries) ListGuildPartySlots(ctx context.Context, arg ListGuildPartySlo
 			&i.MinLevel,
 			&i.MaxLevel,
 			&i.IsRequired,
+			&i.IsOpen,
 			&i.Note,
 			&i.Occupied,
 		); err != nil {
@@ -312,6 +314,7 @@ WHERE (p.scope = 'PUBLIC' OR (p.can_read_guild AND gm.account_id IS NOT NULL))
             SELECT 1
             FROM party.party_slots AS fs
             WHERE fs.party_id = p.id
+              AND fs.is_open
               AND NOT EXISTS (
                   SELECT 1 FROM party.member_periods_v AS fm
                   WHERE fm.party_id = fs.party_id AND fm.slot_id = fs.id
@@ -437,7 +440,7 @@ func (q *Queries) ListMemberParties(ctx context.Context, arg ListMemberPartiesPa
 
 const listPartySlots = `-- name: ListPartySlots :many
 SELECT
-    s.id, s.slot_order, s.job_class_ids, s.min_level, s.max_level, s.is_required, s.note,
+    s.id, s.slot_order, s.job_class_ids, s.min_level, s.max_level, s.is_required, s.is_open, s.note,
     m.id AS member_id, m.role AS member_role, m.character_id, m.placeholder_label, m.joined_at,
     c.code AS character_code, c.name AS character_name, c.job_class_id AS character_job_class_id, c.level AS character_level
 FROM party.party_slots AS s
@@ -456,6 +459,7 @@ type ListPartySlotsRow struct {
 	MinLevel            *int16
 	MaxLevel            *int16
 	IsRequired          bool
+	IsOpen              bool
 	Note                string
 	MemberID            *uuid.UUID
 	MemberRole          *string
@@ -485,6 +489,7 @@ func (q *Queries) ListPartySlots(ctx context.Context, partyID uuid.UUID) ([]List
 			&i.MinLevel,
 			&i.MaxLevel,
 			&i.IsRequired,
+			&i.IsOpen,
 			&i.Note,
 			&i.MemberID,
 			&i.MemberRole,
@@ -544,6 +549,7 @@ WHERE p.scope = 'PUBLIC' AND p.status IN ('RECRUITING', 'ACTIVE')
             SELECT 1
             FROM party.party_slots AS fs
             WHERE fs.party_id = p.id
+              AND fs.is_open
               AND NOT EXISTS (SELECT 1 FROM party.party_members AS fm WHERE fm.slot_id = fs.id AND fm.left_at IS NULL)
               AND ($7::smallint IS NULL OR cardinality(fs.job_class_ids) = 0 OR $7::smallint = ANY (fs.job_class_ids))
               AND ($8::smallint IS NULL OR (
@@ -659,7 +665,7 @@ func (q *Queries) ListPublicParties(ctx context.Context, arg ListPublicPartiesPa
 }
 
 const listPublicPartySlots = `-- name: ListPublicPartySlots :many
-SELECT p.id AS party_id, s.slot_order, s.job_class_ids, s.min_level, s.max_level, s.is_required,
+SELECT p.id AS party_id, s.slot_order, s.job_class_ids, s.min_level, s.max_level, s.is_required, s.is_open,
        (m.id IS NOT NULL)::boolean AS occupied, COALESCE(m.role = 'LEADER', false)::boolean AS is_leader,
        c.name AS character_name, c.job_class_id AS character_job_class_id, c.level AS character_level
 FROM party.parties AS p
@@ -677,6 +683,7 @@ type ListPublicPartySlotsRow struct {
 	MinLevel            *int16
 	MaxLevel            *int16
 	IsRequired          bool
+	IsOpen              bool
 	Occupied            bool
 	IsLeader            bool
 	CharacterName       *string
@@ -701,6 +708,7 @@ func (q *Queries) ListPublicPartySlots(ctx context.Context, partyIds []uuid.UUID
 			&i.MinLevel,
 			&i.MaxLevel,
 			&i.IsRequired,
+			&i.IsOpen,
 			&i.Occupied,
 			&i.IsLeader,
 			&i.CharacterName,

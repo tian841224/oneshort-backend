@@ -25,7 +25,10 @@ func TestPartyChatMigration(t *testing.T) {
 	var last int64
 	err = inTx(t, pool, func(tx pgx.Tx, f fixture) error {
 		id = mustParty(t, tx, nil)
-		slot := mustSlot(t, tx, id, 1)
+		slot := newID()
+		cols := slotCols(slot, id, 1, nil)
+		delete(cols, "is_open")
+		require.NoError(t, insertRow(tx, "party.party_slots", cols))
 		require.NoError(t, insertRow(tx, "party.party_members", memberCols(newID(), id, slot, f.memberChar, nil)))
 		require.NoError(t, tx.QueryRow(ctx, `INSERT INTO messaging.chat_messages
      (channel_type,channel_id,sender_character_id,client_msg_id,body,created_at)

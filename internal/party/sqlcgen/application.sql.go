@@ -566,7 +566,7 @@ func (q *Queries) ListPendingApplicationsPage(ctx context.Context, arg ListPendi
 }
 
 const listSlotOpenings = `-- name: ListSlotOpenings :many
-SELECT s.id, s.slot_order, s.job_class_ids, s.min_level, s.max_level, s.is_required,
+SELECT s.id, s.slot_order, s.job_class_ids, s.min_level, s.max_level, s.is_required, s.is_open,
        EXISTS (
            SELECT 1 FROM party.party_members AS m WHERE m.slot_id = s.id AND m.left_at IS NULL
        )::boolean AS occupied
@@ -582,10 +582,11 @@ type ListSlotOpeningsRow struct {
 	MinLevel    *int16
 	MaxLevel    *int16
 	IsRequired  bool
+	IsOpen      bool
 	Occupied    bool
 }
 
-// 依席位順序回傳席位與目前是否有人佔用。
+// 依席位順序回傳席位、招募開關與目前是否有人佔用。
 func (q *Queries) ListSlotOpenings(ctx context.Context, partyID uuid.UUID) ([]ListSlotOpeningsRow, error) {
 	rows, err := q.db.Query(ctx, listSlotOpenings, partyID)
 	if err != nil {
@@ -602,6 +603,7 @@ func (q *Queries) ListSlotOpenings(ctx context.Context, partyID uuid.UUID) ([]Li
 			&i.MinLevel,
 			&i.MaxLevel,
 			&i.IsRequired,
+			&i.IsOpen,
 			&i.Occupied,
 		); err != nil {
 			return nil, err

@@ -15,12 +15,13 @@ type SlotEdit struct {
 	MinLevel         opt.Optional[int16]
 	MaxLevel         opt.Optional[int16]
 	IsRequired       opt.Optional[bool]
+	IsOpen           opt.Optional[bool]
 	Note             opt.Optional[string]
 	PlaceholderLabel opt.Optional[string]
 	CharacterID      opt.Optional[uuid.UUID]
 }
 
-// Apply 只修改席位條件；既有角色仍留在原位，不需要重新符合新條件。
+// Apply 只修改席位條件與招募開關；既有角色仍留在原位，不需要重新符合新條件。
 func (e SlotEdit) Apply(current SlotSnapshot, policy Policy) (SlotSnapshot, error) {
 	var v validator
 	if e.CharacterID.IsNull() {
@@ -32,17 +33,31 @@ func (e SlotEdit) Apply(current SlotSnapshot, policy Policy) (SlotSnapshot, erro
 	if label, ok := e.PlaceholderLabel.Value(); ok && (label == "" || utf8.RuneCountInString(label) > 20) {
 		v.add("placeholder_label", "手動佔位名稱必須為 1–20 字")
 	}
-	sl := SlotInput{JobClassIDs: current.JobClassIDs, MinLevel: e.MinLevel.Apply(current.MinLevel), MaxLevel: e.MaxLevel.Apply(current.MaxLevel), IsRequired: current.IsRequired, Note: current.Note}
+	if e.IsOpen.IsNull() {
+		v.add("is_open", "欄位不可清空")
+	}
+	isOpen := current.IsOpen
+	if val, ok := e.IsOpen.Value(); ok {
+		isOpen = val
+	}
+	if !isOpen && (e.CharacterID.IsSet() || (e.PlaceholderLabel.IsSet() && !e.PlaceholderLabel.IsNull())) {
+		v.add("is_open", "已安排成員或手動佔位的席位不能關閉招募")
+	}
+	sl := SlotInput{
+		JobClassIDs: current.JobClassIDs,
+		MinLevel:    e.MinLevel.Apply(current.MinLevel),
+		MaxLevel:    e.MaxLevel.Apply(current.MaxLevel),
+		IsRequired:  current.IsRequired,
+		IsOpen:      &isOpen,
+		Note:        current.Note,
+	}
 	if e.JobClassIDs.IsSet() {
 		sl.JobClassIDs, _ = e.JobClassIDs.Value()
-	}
-	if e.IsRequired.IsSet() {
-		sl.IsRequired, _ = e.IsRequired.Value()
 	}
 	if e.Note.IsSet() {
 		sl.Note, _ = e.Note.Value()
 	}
-	out := v.slot(current.ID, current.SlotOrder, sl, policy, "")
+	out := v.slot(current.ID, current.SlotOrder, sl, policy, true, "")
 	if err := v.err(); err != nil {
 		return SlotSnapshot{}, err
 	}

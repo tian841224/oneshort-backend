@@ -59,10 +59,10 @@
 | PUT | `/parties/{partyId}` | session | 編輯隊伍，必帶 `revision`、`base_slots`、`slots`，可用 `removed_member_ids` 明確移出。回 200 詳情（不含密碼），版本或席位衝突回 409（design/03 §13） |
 | DELETE | `/parties/{partyId}` | session | 隊長或該公會會長、幹部可關團，回 204。關團後一律唯讀，詳情限關團時在隊者於 72 小時內查看，公會隊伍需保有會員資格 |
 | POST | `/parties/{partyId}/liveness` | session | 一般隊伍成員或快速隊伍房主確認仍在，回 204。過期提醒回 404 `PARTY_IDLE_ACTION_EXPIRED`，快速隊伍的一般成員回 403 |
-| POST | `/parties/{partyId}/password-checks` | session | 驗證密碼，`password` 必填，限 1～20 字，格式錯誤回 400 `REQUEST_VALIDATION_FAILED`。成功回 204，並授予 24 小時的詳情檢視權（不是成員資格，見 design/03 §9）；限流 `party_password`（只計錯誤） |
+| POST | `/parties/{partyId}/password-checks` | session | 驗證密碼，`password` 必填，限 1～20 字，格式錯誤回 400 `REQUEST_VALIDATION_FAILED`。成功回 204，並授予 24 小時的詳情檢視權與密碼房直接加入授權（不是成員資格，見 design/03 §9、C158）；限流 `party_password`（只計錯誤） |
 | PUT | `/parties/{partyId}/visitors/me` | session | 進入公開隊伍房間 `{character_id, password?}`，回 204。開放房與已通過密碼的房間同時取得隊聊起點（design/03 §14.3）。同帳號在本房已完成進房驗證時，進房與直接加入可省略密碼 |
 | DELETE | `/parties/{partyId}/visitors/me` | session | 離房，回 204。移除本帳號的看房紀錄並撤銷狀態與隊聊訂閱，沒有看房紀錄也回 204 |
-| POST | `/parties/{partyId}/members` | session | 直接加入 `{character_id, password?}`，只限免審核快速隊伍，回 204；A.4 草案（`OS-32`、`OS-33`）擬支援指定席位直接加入（含一般開放房與密碼驗證後）及大廳跨房快速加入 |
+| POST | `/parties/{partyId}/members` | session | 直接加入 `{character_id, slot_id?, password?}`，開放房與通過密碼驗證的密碼房（含一般與快速房）皆支援，回 204（C158）；指定 `slot_id` 時僅驗證並入該席，不可用時回 409 且不改配其他格；審核房回 409 `PARTY_JOIN_METHOD_INVALID`。A.4 草案（`OS-32`）另擬支援大廳跨房快速加入 |
 | DELETE | `/parties/{partyId}/members/me` | session | `?character_id=角色ID` 或 `?all=true`，保留隊長，回 204 |
 | DELETE | `/parties/{partyId}/members/{memberId}` | session | 踢出成員或移除手動佔位 |
 | GET | `/parties/{partyId}/applications` | session | 待審申請（管理者；`limit`、`cursor`，依申請先後） |
@@ -70,7 +70,7 @@
 | PATCH | `/parties/{partyId}/applications/{applicationId}` | session | 審核 `{action: accept\|reject}`，接受時若仍有跨即時隊伍衝突，回 200 與 `status=CANCELLED` |
 | DELETE | `/parties/{partyId}/applications/{applicationId}` | session | 申請人取消 |
 | POST | `/parties/{partyId}/slots` | session | 新增席位，另可放入隊長自己的角色或手動佔位，回 201（design/03 §12） |
-| PATCH | `/parties/{partyId}/slots/{slotId}` | session | 更新席位，回 200（design/03 §12） |
+| PATCH | `/parties/{partyId}/slots/{slotId}` | session | 更新席位（含房主專屬的未佔用席位 `is_open` 招募開關），回 200（design/03 §12、C158） |
 | DELETE | `/parties/{partyId}/slots/{slotId}` | session | 刪除席位 |
 | GET | `/parties/{partyId}/messages` | session | 未關閉隊伍的成員可讀取本次連續在隊期間的最新 100 則、最多 24 小時。發送只走 WebSocket `chat.send` |
 | GET | `/parties/{partyId}/guide` | session | 隊伍攻略與 widget 狀態 |

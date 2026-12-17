@@ -434,6 +434,7 @@ type PartyPartySlot struct {
 	MaxLevel    *int16
 	IsRequired  bool
 	Note        string
+	IsOpen      bool
 }
 
 type PartyPartyVisitor struct {

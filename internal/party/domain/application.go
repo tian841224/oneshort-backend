@@ -17,14 +17,13 @@ type Candidate struct {
 	Level      int16
 }
 
-// SlotOpening 是一個空著的席位與它的加入條件。
+// SlotOpening 是一個開放招募且空著的席位與它的加入條件。
 type SlotOpening struct {
 	ID          uuid.UUID
 	Order       int16
 	JobClassIDs []int16
 	MinLevel    *int16
 	MaxLevel    *int16
-	IsRequired  bool
 }
 
 // Accepts 回報這個席位的職業與等級條件是否都符合 c；沒設的條件不限制。
@@ -49,8 +48,8 @@ func (s SlotOpening) maxLevel() int16 {
 	return *s.MaxLevel
 }
 
-// BestSlot 從空席位中挑出最適合 c 的一格；沒有任何符合條件的席位時回報 false。
-// 優先順序：有明確職業要求者、等級區間較窄者、必要席位、席位順序較前者。
+// BestSlot 從開放空席位中挑出最適合 c 的一格；沒有任何符合條件的席位時回報 false。
+// 優先順序：有明確職業要求者、等級區間較窄者、席位順序較前者。
 func BestSlot(openings []SlotOpening, c Candidate) (SlotOpening, bool) {
 	fits := make([]SlotOpening, 0, len(openings))
 	for _, o := range openings {
@@ -71,8 +70,6 @@ func compareOpenings(a, b SlotOpening) int {
 		return boolRank(len(a.JobClassIDs) > 0, len(b.JobClassIDs) > 0)
 	case a.maxLevel()-a.minLevel() != b.maxLevel()-b.minLevel():
 		return int(a.maxLevel()-a.minLevel()) - int(b.maxLevel()-b.minLevel())
-	case a.IsRequired != b.IsRequired:
-		return boolRank(a.IsRequired, b.IsRequired)
 	default:
 		return int(a.Order) - int(b.Order)
 	}

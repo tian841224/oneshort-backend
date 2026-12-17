@@ -29,7 +29,7 @@ func originalRoster() ([]domain.RosterSlot, domain.Replacement) {
 	r := domain.Replacement{Revision: 5}
 	for i := range roster {
 		id := uuid.New()
-		roster[i].SlotSnapshot = domain.SlotSnapshot{ID: id, SlotOrder: int16(i + 1)}
+		roster[i].SlotSnapshot = domain.SlotSnapshot{ID: id, SlotOrder: int16(i + 1), IsOpen: true}
 		seen := opt.Null[uuid.UUID]()
 		if m := roster[i].Member; m != nil {
 			seen = opt.Of(m.ID)
@@ -159,4 +159,73 @@ func TestReplacement_RejectsInvalidRoster(t *testing.T) {
 			require.ErrorIs(t, err, tc.want)
 		})
 	}
+}
+
+func TestReplacement_IsOpen(t *testing.T) {
+	policy := domain.Policy{Kind: domain.KindStandard}
+
+	for _, tc := range []struct {
+		name  string
+		setup func([]domain.RosterSlot, *domain.Replacement)
+		want  error
+	}{
+		{
+			name: "已佔用成員席位不可關閉",
+			setup: func(_ []domain.RosterSlot, r *domain.Replacement) {
+				r.Slots[1].Edit.IsOpen = opt.Of(false)
+			},
+			want: domain.ErrInvalid,
+		},
+		{
+			name: "新增手動佔位的席位不可關閉",
+			setup: func(_ []domain.RosterSlot, r *domain.Replacement) {
+				r.Slots[3].Edit.PlaceholderLabel = opt.Of("朋友保留")
+				r.Slots[3].Edit.IsOpen = opt.Of(false)
+			},
+			want: domain.ErrInvalid,
+		},
+		{
+			name: "既有手動佔位席位不可關閉",
+			setup: func(s []domain.RosterSlot, r *domain.Replacement) {
+				label := "朋友保留"
+				m := &domain.RosterMember{
+					DepartureMember:  domain.DepartureMember{ID: uuid.New()},
+					PlaceholderLabel: &label,
+				}
+				s[3].Member = m
+				r.BaseSlots[3].MemberID = opt.Of(m.ID)
+				r.Slots[3].Edit.IsOpen = opt.Of(false)
+			},
+			want: domain.ErrInvalid,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			current, edit := originalRoster()
+			tc.setup(current, &edit)
+			_, err := policy.PlanReplacement(5, current, edit)
+			require.ErrorIs(t, err, tc.want)
+		})
+	}
+
+	t.Run("新增席位預設開放、關閉空席保留、移入已關閉席位轉為開放且保留既有 is_required", func(t *testing.T) {
+		current, edit := originalRoster()
+		current[3].IsOpen = false
+		current[2].IsRequired = true
+
+		// 第 3 席（原已佔用且 is_required=true）改備註；第 2 席成員移入原本關閉的第 4 席；原第 2 席清空並關閉；新增第 5 席不指定 is_open。
+		edit.Slots[2].Edit.Note = opt.Of("調整備註")
+		edit.Slots[3].MemberID = opt.Of(current[1].Member.ID)
+		edit.Slots[1].MemberID = opt.Null[uuid.UUID]()
+		edit.Slots[1].Edit.IsOpen = opt.Of(false)
+		edit.Slots = append(edit.Slots, domain.SlotReplacement{})
+
+		plan, err := policy.PlanReplacement(5, current, edit)
+		require.NoError(t, err)
+		require.Len(t, plan.Slots, 5)
+		require.False(t, plan.Slots[1].IsOpen, "已清空的原第 2 席應關閉")
+		require.True(t, plan.Slots[2].IsRequired, "整隊編輯不應將既有 is_required 清為 false")
+		require.True(t, plan.Slots[3].IsOpen, "成員移入原本關閉的席位應自動轉為開放")
+		require.Equal(t, current[1].Member.ID, plan.Slots[3].MemberID)
+		require.True(t, plan.Slots[4].IsOpen, "新增席位未指定 is_open 時預設為開放")
+	})
 }

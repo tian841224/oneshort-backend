@@ -18,7 +18,7 @@ WHERE p.id = sqlc.arg(id);
 -- name: ListPartySlots :many
 -- 詳情與列表依同一份參與期間還原關團名單，包含手動佔位。
 SELECT
-    s.id, s.slot_order, s.job_class_ids, s.min_level, s.max_level, s.is_required, s.note,
+    s.id, s.slot_order, s.job_class_ids, s.min_level, s.max_level, s.is_required, s.is_open, s.note,
     m.id AS member_id, m.role AS member_role, m.character_id, m.placeholder_label, m.joined_at,
     c.code AS character_code, c.name AS character_name, c.job_class_id AS character_job_class_id, c.level AS character_level
 FROM party.party_slots AS s
@@ -112,6 +112,7 @@ WHERE p.scope = 'PUBLIC' AND p.status IN ('RECRUITING', 'ACTIVE')
             SELECT 1
             FROM party.party_slots AS fs
             WHERE fs.party_id = p.id
+              AND fs.is_open
               AND NOT EXISTS (SELECT 1 FROM party.party_members AS fm WHERE fm.slot_id = fs.id AND fm.left_at IS NULL)
               AND (sqlc.narg(job_class_id)::smallint IS NULL OR cardinality(fs.job_class_ids) = 0 OR sqlc.narg(job_class_id)::smallint = ANY (fs.job_class_ids))
               AND (sqlc.narg(level)::smallint IS NULL OR (
@@ -182,6 +183,7 @@ WHERE (p.scope = 'PUBLIC' OR (p.can_read_guild AND gm.account_id IS NOT NULL))
             SELECT 1
             FROM party.party_slots AS fs
             WHERE fs.party_id = p.id
+              AND fs.is_open
               AND NOT EXISTS (
                   SELECT 1 FROM party.member_periods_v AS fm
                   WHERE fm.party_id = fs.party_id AND fm.slot_id = fs.id
@@ -200,7 +202,7 @@ LIMIT sqlc.arg(page_limit)::integer;
 
 -- name: ListPublicPartySlots :many
 -- 手動佔位已有人，卻沒有角色。依成員紀錄判斷空位，避免把它算進可招募席位。
-SELECT p.id AS party_id, s.slot_order, s.job_class_ids, s.min_level, s.max_level, s.is_required,
+SELECT p.id AS party_id, s.slot_order, s.job_class_ids, s.min_level, s.max_level, s.is_required, s.is_open,
        (m.id IS NOT NULL)::boolean AS occupied, COALESCE(m.role = 'LEADER', false)::boolean AS is_leader,
        c.name AS character_name, c.job_class_id AS character_job_class_id, c.level AS character_level
 FROM party.parties AS p
@@ -213,7 +215,7 @@ ORDER BY p.id, s.slot_order;
 -- name: ListGuildPartySlots :many
 -- 批次讀取同一頁公會隊伍的備註與席位，不傳回佔用者資料。
 SELECT p.id AS party_id, p.note AS party_note, s.id, s.slot_order, s.job_class_ids, s.min_level,
-       s.max_level, s.is_required, s.note, (m.id IS NOT NULL)::boolean AS occupied
+       s.max_level, s.is_required, s.is_open, s.note, (m.id IS NOT NULL)::boolean AS occupied
 FROM party.parties AS p
 JOIN party.party_slots AS s ON s.party_id = p.id
 LEFT JOIN party.member_periods_v AS m ON m.party_id = p.id AND m.slot_id = s.id

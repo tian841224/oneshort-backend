@@ -84,7 +84,7 @@ func partyCols(id uuid.UUID, over map[string]any) map[string]any {
 func slotCols(id, partyID uuid.UUID, order int, over map[string]any) map[string]any {
 	return merged(map[string]any{
 		"id": id, "party_id": partyID, "slot_order": order, "job_class_ids": []int16{},
-		"min_level": nil, "max_level": nil, "is_required": false, "note": "",
+		"min_level": nil, "max_level": nil, "is_required": false, "is_open": true, "note": "",
 	}, over)
 }
 

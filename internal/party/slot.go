@@ -109,13 +109,13 @@ func (in slotChange) target(slots []Slot) (Slot, error) {
 		if len(slots) == 0 {
 			return Slot{}, ErrConcurrentChange
 		}
-		return Slot{ID: in.slotID, SlotOrder: slots[len(slots)-1].SlotOrder + 1}, nil
+		return Slot{ID: in.slotID, SlotOrder: slots[len(slots)-1].SlotOrder + 1, IsOpen: true}, nil
 	}
 	for _, slot := range slots {
 		if slot.ID != in.slotID {
 			continue
 		}
-		if slot.Member != nil && (in.remove || in.edit.CharacterID.IsSet() || (in.edit.PlaceholderLabel.IsSet() && slot.Member.Character != nil)) {
+		if slot.Member != nil && (in.remove || in.edit.CharacterID.IsSet() || in.edit.IsOpen.IsSet() || (in.edit.PlaceholderLabel.IsSet() && slot.Member.Character != nil)) {
 			if in.edit.CharacterID.IsNull() {
 				return Slot{}, domain.ErrInvalid
 			}
@@ -161,6 +161,9 @@ func (m *Module) lockSlotChange(ctx context.Context, tx db.Tx, q *sqlcgen.Querie
 	if place && !locked.Policy.CanPlaceCharacter(leader) {
 		return lockedParty{}, nil, fresh, apperr.ErrForbidden
 	}
+	if in.edit.IsOpen.IsSet() && !locked.Policy.CanToggleSlotOpen(leader) {
+		return lockedParty{}, nil, fresh, apperr.ErrForbidden
+	}
 	if place && locked.Policy.Exclusive() {
 		if err := ensureAffectedUnchanged(ctx, q, affected, in.partyID, fresh.AccountID); err != nil {
 			return lockedParty{}, nil, fresh, err
@@ -174,7 +177,7 @@ func (m *Module) lockSlotChange(ctx context.Context, tx db.Tx, q *sqlcgen.Querie
 
 func (s Slot) snapshot() domain.SlotSnapshot {
 	return domain.SlotSnapshot{
-		ID: s.ID, SlotOrder: s.SlotOrder, Note: s.Note, IsRequired: s.IsRequired,
+		ID: s.ID, SlotOrder: s.SlotOrder, Note: s.Note, IsRequired: s.IsRequired, IsOpen: s.IsOpen,
 		MinLevel: s.MinLevel, MaxLevel: s.MaxLevel, JobClassIDs: s.JobClassIDs,
 	}
 }
@@ -204,9 +207,9 @@ func (m *Module) writeSlot(ctx context.Context, tx db.Tx, q *sqlcgen.Queries, in
 func saveSlot(ctx context.Context, q *sqlcgen.Queries, partyID uuid.UUID, s domain.SlotSnapshot, add bool) error {
 	var err error
 	if add {
-		err = q.InsertSlot(ctx, sqlcgen.InsertSlotParams{PartyID: partyID, ID: s.ID, SlotOrder: s.SlotOrder, JobClassIds: s.JobClassIDs, MinLevel: s.MinLevel, MaxLevel: s.MaxLevel, IsRequired: s.IsRequired, Note: s.Note})
+		err = q.InsertSlot(ctx, sqlcgen.InsertSlotParams{PartyID: partyID, ID: s.ID, SlotOrder: s.SlotOrder, JobClassIds: s.JobClassIDs, MinLevel: s.MinLevel, MaxLevel: s.MaxLevel, IsRequired: s.IsRequired, IsOpen: s.IsOpen, Note: s.Note})
 	} else {
-		err = q.UpdateSlot(ctx, sqlcgen.UpdateSlotParams{PartyID: partyID, ID: s.ID, SlotOrder: s.SlotOrder, JobClassIds: s.JobClassIDs, MinLevel: s.MinLevel, MaxLevel: s.MaxLevel, IsRequired: s.IsRequired, Note: s.Note})
+		err = q.UpdateSlot(ctx, sqlcgen.UpdateSlotParams{PartyID: partyID, ID: s.ID, SlotOrder: s.SlotOrder, JobClassIds: s.JobClassIDs, MinLevel: s.MinLevel, MaxLevel: s.MaxLevel, IsRequired: s.IsRequired, IsOpen: s.IsOpen, Note: s.Note})
 	}
 	if err != nil {
 		return fmt.Errorf("party: 寫入席位失敗: %w", err)

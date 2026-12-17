@@ -189,7 +189,7 @@ func insertNewParty(ctx context.Context, tx db.Tx, writer *outbox.Writer, s doma
 	for _, sl := range s.Slots {
 		if err := q.InsertSlot(ctx, sqlcgen.InsertSlotParams{
 			ID: sl.ID, PartyID: s.ID, SlotOrder: sl.SlotOrder, JobClassIds: sl.JobClassIDs,
-			MinLevel: sl.MinLevel, MaxLevel: sl.MaxLevel, IsRequired: sl.IsRequired, Note: sl.Note,
+			MinLevel: sl.MinLevel, MaxLevel: sl.MaxLevel, IsRequired: sl.IsRequired, IsOpen: sl.IsOpen, Note: sl.Note,
 		}); err != nil {
 			return fmt.Errorf("party.CreateParty: 寫入席位失敗: %w", err)
 		}

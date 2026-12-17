@@ -19,10 +19,10 @@ INSERT INTO party.parties (
 );
 
 -- name: InsertSlot :exec
-INSERT INTO party.party_slots (id, party_id, slot_order, job_class_ids, min_level, max_level, is_required, note)
+INSERT INTO party.party_slots (id, party_id, slot_order, job_class_ids, min_level, max_level, is_required, is_open, note)
 VALUES (
     sqlc.arg(id), sqlc.arg(party_id), sqlc.arg(slot_order), sqlc.arg(job_class_ids)::smallint[],
-    sqlc.narg(min_level), sqlc.narg(max_level), sqlc.arg(is_required), sqlc.arg(note)
+    sqlc.narg(min_level), sqlc.narg(max_level), sqlc.arg(is_required), sqlc.arg(is_open), sqlc.arg(note)
 );
 
 -- name: InsertLeaderMember :exec

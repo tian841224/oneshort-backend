@@ -77,6 +77,9 @@ func (p Policy) CanView(guildID *uuid.UUID, isMember bool) bool {
 // CanPlaceCharacter 直接放入自己的角色是隊長專屬權限。
 func (p Policy) CanPlaceCharacter(isLeader bool) bool { return isLeader }
 
+// CanToggleSlotOpen 切換未佔用席位的招募開關是房主專屬權限。
+func (p Policy) CanToggleSlotOpen(isLeader bool) bool { return isLeader }
+
 // CanConfirmLiveness 限制快速隊伍僅能由房主確認，一般隊伍則開放給在隊成員。
 func (p Policy) CanConfirmLiveness(member, leader bool) bool {
 	return p.Supported() && member && (!p.LeaderOnlyIdle() || leader)
@@ -96,7 +99,12 @@ func (p Policy) OpenRoomChannelPublic(requiresPassword, requiresApproval bool) b
 	return p.Kind == KindQuick && !requiresPassword && !requiresApproval
 }
 
-// ApplicationAllowed 回報這種隊伍能否用申請加入：一般隊伍一律走申請（免審核時同一交易內自動接受）；
+// DirectJoinAllowed 回報這種隊伍能否直接加入（免申請）：開放房與密碼房（免審核）皆可，審核房不行。
+func (p Policy) DirectJoinAllowed(requiresApproval bool) bool {
+	return !requiresApproval
+}
+
+// ApplicationAllowed 回報這種隊伍能否用申請加入：一般隊伍可走申請（免審核時同一交易內自動接受）；
 // 快速隊伍免審核時只能直接加入，需要審核才走申請。
 func (p Policy) ApplicationAllowed(requiresApproval bool) bool {
 	return p.Kind == KindStandard || requiresApproval
