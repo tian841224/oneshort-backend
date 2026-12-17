@@ -118,6 +118,16 @@ func TestPartyGuildRead_RolesAndApplications(t *testing.T) {
 		require.True(t, pwdDetail.Viewer.IsManager)
 		require.Equal(t, "私密隊伍", *pwdDetail.Password)
 	}
+	// 申請者以正確密碼加入密碼房後，申請紀錄、成員詳情與公會列表都不得外洩明文密碼。
+	joined, _ := s.apply(t, applicant, pwdParty.ID, `,"password":"私密隊伍"`, http.StatusCreated)
+	require.Equal(t, "ACCEPTED", joined.Status)
+	r = s.readPartyAs(t, applicant, "/me/applications", http.StatusOK)
+	require.NotContains(t, string(r.body), "私密隊伍")
+	r = s.readPartyAs(t, applicant, "/parties/"+pwdParty.ID.String(), http.StatusOK)
+	require.NotContains(t, string(r.body), "私密隊伍")
+	r = s.readPartyAs(t, member, "/parties?guild_id="+guildID.String(), http.StatusOK)
+	require.Contains(t, string(r.body), pwdParty.ID.String())
+	require.NotContains(t, string(r.body), "私密隊伍")
 	_, err = s.pool.Exec(t.Context(), `UPDATE guild.guild_members SET role='MEMBER' WHERE guild_id=$1 AND role='OFFICER'`, guildID)
 	require.NoError(t, err)
 	s.readPartyAs(t, officer, path, http.StatusNotFound)
