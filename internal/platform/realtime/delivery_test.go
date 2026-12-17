@@ -233,9 +233,9 @@ func TestGateway_QueuedPrivateEventsDoNotSurviveSubscriptionChanges(t *testing.T
 			case "resync":
 				gw.HandleResync(t.Context())
 			case "unsubscribe":
-				gw.handleUnsubscribe(server, clientFrame{Room: room})
+				gw.handleUnsubscribe(server, ClientFrame{Room: room})
 			}
-			gw.handleSubscribe(server, clientFrame{Room: room})
+			gw.handleSubscribe(server, ClientFrame{Room: room})
 			dispatchTestEvent(t, gw, "new-private", room, "test.private", nil)
 			dispatchTestEvent(t, gw, "end", RoomBroadcast, "test.public", nil)
 			done := make(chan struct{})

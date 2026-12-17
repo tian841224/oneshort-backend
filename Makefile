@@ -1,7 +1,7 @@
 # 用途：常用開發指令的捷徑，在專案根目錄執行 `make <指令>`。
 # 本機啟動順序為 make db-start → make migrate → make run。需要完整檢查時執行 make check。
 
-.PHONY: generate check-generated lint test test-integration build run migrate db-start db-stop check
+.PHONY: generate check-generated contract check-contract lint test test-integration build run migrate db-start db-stop check
 
 SQLC_VERSION := v1.31.1
 
@@ -12,6 +12,14 @@ generate:
 ## 比較完整產生結果；不修改工作目錄，也不受其他未提交修改影響
 check-generated:
 	go run ./scripts/checkgenerate -- go run github.com/sqlc-dev/sqlc/cmd/sqlc@$(SQLC_VERSION) generate
+
+## 由 Go 程式碼產生 API 契約 api/openapi.json（修改路由、請求／回應型別、即時事件或錯誤碼後執行）
+contract:
+	go run ./scripts/contractexport
+
+## 比對 api/openapi.json 與程式碼是否一致；不修改工作目錄
+check-contract:
+	go run ./scripts/contractexport -check
 
 ## golangci-lint（v2.15.0 以上，需以 go.mod 的 Go 版本建置）+ 架構檢查
 lint:
@@ -46,9 +54,10 @@ db-start:
 db-stop:
 	docker compose -f deploy/compose.local.yaml down
 
-## 完整檢查產生碼、lint、單元與整合測試
+## 完整檢查產生碼、API 契約、lint、單元與整合測試
 check:
 	$(MAKE) check-generated
+	$(MAKE) check-contract
 	$(MAKE) lint
 	$(MAKE) test
 	$(MAKE) test-integration

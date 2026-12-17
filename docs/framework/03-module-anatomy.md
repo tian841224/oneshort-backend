@@ -213,7 +213,10 @@ func (m *Module) ReviewApplication(ctx context.Context, p principal.Principal, i
 // internal/party/http.go
 func (m *Module) Routes() []httpx.Route {
     return []httpx.Route{
-        {Method: http.MethodPatch, Path: "/parties/:partyId/applications/:applicationId", Access: httpx.AccessSession, Handler: m.handleReviewApplication},
+        {
+            Method: http.MethodPatch, Path: "/parties/:partyId/applications/:applicationId", Access: httpx.AccessSession, Handler: m.handleReviewApplication,
+            URI: reviewApplicationURI{}, Request: reviewApplicationRequest{}, Response: applicationResponse{},
+        },
     }
 }
 
@@ -272,9 +275,10 @@ func (m *Module) Rooms() []realtime.RoomAuthorizer    // 需要時才提供
 3. 需要新表／欄位：新增 goose migration；需要新查詢：在 `db/queries/<模組>/` 加 SQL → `make generate`。
 4. 領域規則與錯誤：依 §1.1 在主套件或 `domain/` 實作並補純函式單元測試。
 5. 用例與查詢：寫入用例走單一交易八步驟；補真資料庫整合測試（成功、授權失敗、驗證失敗、並發）。
-6. HTTP：在 `http.go` 加 handler、request／response struct，加進 `Routes()` 並填寫 `Access`；HTTP 整合測試驗證狀態碼、header、回應 JSON 與錯誤碼。
+6. HTTP：在 `http.go` 加 handler、request／response struct，加進 `Routes()` 並填寫 `Access` 與型別宣告（`Request`／`Query`／`URI`／`Response`，必要時 `Status`／`Statuses`／`Errors`，見 [05 §1.1](05-api-conventions.md#11-handler-寫法)）；HTTP 整合測試驗證狀態碼、header、回應 JSON 與錯誤碼。
 7. 有即時影響：payload struct 加進 `internal/events` 並登記 `events.All` → 在 `events.go` 加對應。
-8. 更新本模組 design 文件（若改了公開介面、表、事件）。
+8. 第 6、7 步或新增錯誤碼之後執行 `make contract`，連同 `api/openapi.json` 一起提交。
+9. 更新本模組 design 文件（若改了公開介面、表、事件）。
 
 ## 4. 新增模組的條件
 

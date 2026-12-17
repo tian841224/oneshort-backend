@@ -13,6 +13,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/tian841224/oneshort-backend/scripts/internal/errcodes"
 )
 
 // schemas 是各模組擁有的 PostgreSQL schema（加上 platform）。
@@ -77,17 +79,8 @@ func stripSQLComments(s string) string {
 	return b.String()
 }
 
-// errorCtors 是 apperr 建立錯誤的函式名稱。
-var errorCtors = map[string]bool{
-	"Invalid": true, "Unauthenticated": true, "Forbidden": true, "NotFound": true,
-	"Conflict": true, "TooLarge": true, "RateLimited": true, "Unavailable": true,
-}
-
-// 找出 Go 程式中錯誤碼的正規表示式。
-var (
-	codeConst = regexp.MustCompile(`Code[A-Za-z]+\s*=\s*"([A-Z][A-Z0-9_]*)"`)
-	codeShape = regexp.MustCompile(`^(IDENTITY|CATALOG|PARTY|GUILD|GUIDE|MESSAGING|MODERATION|STATS|ACCESS|REQUEST|IDEMPOTENCY|SYSTEM)_[A-Z0-9_]+$`)
-)
+// codeShape 是錯誤碼必須符合的 <範圍>_<原因> 格式。
+var codeShape = regexp.MustCompile(`^(IDENTITY|CATALOG|PARTY|GUILD|GUIDE|MESSAGING|MODERATION|STATS|ACCESS|REQUEST|IDEMPOTENCY|SYSTEM)_[A-Z0-9_]+$`)
 
 // checkErrorCodes 檢查：錯誤碼格式是 <範圍>_<原因>；業務模組的錯誤只能宣告在主套件或 domain 子套件的
 // errors.go；同一模組內同一個錯誤碼只能宣告一次。
@@ -95,17 +88,9 @@ func checkErrorCodes(root string) ([]string, error) {
 	inGo := map[string]string{}
 	decls := map[string]map[string][]string{} // 模組 → 錯誤碼 → 宣告所在檔案（每次宣告一筆）
 	var v []string
-	err := filepath.WalkDir(filepath.Join(root, "internal"), func(path string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-			return err
-		}
-		rel, _ := filepath.Rel(root, path)
-		rel = filepath.ToSlash(rel)
-		b, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		calls, codes, err := errorConstructors(rel, b)
+	err := errcodes.Walk(root, func(f errcodes.File) error {
+		rel := f.Rel
+		calls, codes, err := errcodes.Constructors(rel, f.Src)
 		if err != nil {
 			return err
 		}
@@ -124,9 +109,9 @@ func checkErrorCodes(root string) ([]string, error) {
 				decls[module][code] = append(decls[module][code], rel)
 			}
 		}
-		if rel == "internal/platform/apperr/codes.go" {
-			for _, m := range codeConst.FindAllStringSubmatch(string(b), -1) {
-				inGo[m[1]] = rel
+		if rel == errcodes.CodesFile {
+			for _, code := range errcodes.ConstCodes(f.Src) {
+				inGo[code] = rel
 			}
 		}
 		return nil
@@ -136,56 +121,6 @@ func checkErrorCodes(root string) ([]string, error) {
 	}
 	v = append(v, duplicateCodeViolations(decls)...)
 	return append(v, errorCodeViolations(inGo)...), nil
-}
-
-// errorConstructors 從語法樹找出實際呼叫 apperr.<Kind>(...) 的次數，以及第一個參數是字串常值時的錯誤碼。
-// 支援 import alias，註解與字串內容裡的範例不算，避免把說明文字當成宣告。
-func errorConstructors(name string, src []byte) (calls int, codes []string, err error) {
-	f, err := parser.ParseFile(token.NewFileSet(), name, src, parser.SkipObjectResolution)
-	if err != nil {
-		return 0, nil, err
-	}
-	apperrNames := map[string]bool{}
-	for _, imp := range f.Imports {
-		p, err := strconv.Unquote(imp.Path.Value)
-		if err != nil {
-			continue
-		}
-		if strings.HasSuffix(p, "/internal/platform/apperr") {
-			if imp.Name != nil && imp.Name.Name != "" && imp.Name.Name != "_" && imp.Name.Name != "." {
-				apperrNames[imp.Name.Name] = true
-			} else {
-				apperrNames["apperr"] = true
-			}
-		}
-	}
-	if len(apperrNames) == 0 {
-		// 保留對未匯入路徑的簡短片段測試相容（例如無 import 的單元測試輸入）
-		apperrNames["apperr"] = true
-	}
-	ast.Inspect(f, func(n ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
-		if !ok {
-			return true
-		}
-		sel, ok := call.Fun.(*ast.SelectorExpr)
-		if !ok || !errorCtors[sel.Sel.Name] {
-			return true
-		}
-		if pkg, ok := sel.X.(*ast.Ident); !ok || !apperrNames[pkg.Name] {
-			return true
-		}
-		calls++
-		if len(call.Args) > 0 {
-			if lit, ok := call.Args[0].(*ast.BasicLit); ok && lit.Kind == token.STRING {
-				if code, err := strconv.Unquote(lit.Value); err == nil {
-					codes = append(codes, code)
-				}
-			}
-		}
-		return true
-	})
-	return calls, codes, nil
 }
 
 // errorModule 回傳 rel（斜線分隔、相對 repo 根目錄）所屬的業務模組；不是業務模組時回傳空字串。

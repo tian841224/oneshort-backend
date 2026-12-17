@@ -13,6 +13,7 @@ import (
 
 	"github.com/tian841224/oneshort-backend/internal/guild/domain"
 	"github.com/tian841224/oneshort-backend/internal/kernel/opt"
+	"github.com/tian841224/oneshort-backend/internal/party"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
 	"github.com/tian841224/oneshort-backend/internal/platform/page"
@@ -22,34 +23,118 @@ import (
 // Routes 回傳 guild 模組的 HTTP 路由，由組裝根掛在 /api/v3 下。
 func (m *Module) Routes() []httpx.Route {
 	return []httpx.Route{
-		{Method: http.MethodGet, Path: "/guilds", Access: httpx.AccessPublic, Handler: m.handleListGuilds},
-		{Method: http.MethodPost, Path: "/guilds", Access: httpx.AccessMember, Handler: m.handleCreateGuild},
-		{Method: http.MethodGet, Path: "/guilds/:guildId", Access: httpx.AccessPublic, Handler: m.handleGetGuild},
-		{Method: http.MethodPatch, Path: "/guilds/:guildId", Access: httpx.AccessMember, Handler: m.handleUpdateGuild},
-		{Method: http.MethodDelete, Path: "/guilds/:guildId", Access: httpx.AccessMember, Handler: m.handleDisbandGuild},
-		{Method: http.MethodGet, Path: "/me/guilds", Access: httpx.AccessMember, Handler: m.handleListMyGuilds},
-		{Method: http.MethodPost, Path: "/guilds/:guildId/join-requests", Access: httpx.AccessMember, Handler: m.handleJoinGuild},
-		{Method: http.MethodGet, Path: "/guilds/:guildId/join-requests", Access: httpx.AccessMember, Handler: m.handleListJoinRequests},
-		{Method: http.MethodPatch, Path: "/guilds/:guildId/join-requests/:requestId", Access: httpx.AccessMember, Handler: m.handleReviewJoinRequest},
-		{Method: http.MethodGet, Path: "/guilds/:guildId/members", Access: httpx.AccessMember, Handler: m.handleListGuildMembers},
-		{Method: http.MethodPatch, Path: "/guilds/:guildId/members/:accountId", Access: httpx.AccessMember, Handler: m.handleChangeGuildRole},
-		{Method: http.MethodDelete, Path: "/guilds/:guildId/members/:accountId", Access: httpx.AccessMember, Handler: m.handleKickGuildMember},
-		{Method: http.MethodDelete, Path: "/guilds/:guildId/members/me", Access: httpx.AccessMember, Handler: m.handleLeaveGuild},
-		{Method: http.MethodPost, Path: "/guilds/:guildId/leadership-transfers", Access: httpx.AccessMember, Handler: m.handleTransferLeadership},
-		{Method: http.MethodGet, Path: "/guilds/:guildId/announcements", Access: httpx.AccessMember, Handler: m.handleListAnnouncements},
-		{Method: http.MethodPost, Path: "/guilds/:guildId/announcements", Access: httpx.AccessMember, Handler: m.handleCreateAnnouncement},
-		{Method: http.MethodPatch, Path: "/guilds/:guildId/announcements/:announcementId", Access: httpx.AccessMember, Handler: m.handleUpdateAnnouncement},
-		{Method: http.MethodDelete, Path: "/guilds/:guildId/announcements/:announcementId", Access: httpx.AccessMember, Handler: m.handleDeleteAnnouncement},
-		{Method: http.MethodGet, Path: "/guilds/:guildId/me/calendar", Access: httpx.AccessMember, Handler: m.handleGetCalendar},
-		{Method: http.MethodGet, Path: "/guilds/:guildId/me/preferences", Access: httpx.AccessMember, Handler: m.handleGetMyPreferences},
-		{Method: http.MethodPut, Path: "/guilds/:guildId/me/preferences", Access: httpx.AccessMember, Handler: m.handleReplaceMyPreferences},
-		{Method: http.MethodGet, Path: "/guilds/:guildId/boss-configs", Access: httpx.AccessMember, Handler: m.handleListBossConfigs},
-		{Method: http.MethodPut, Path: "/guilds/:guildId/boss-configs", Access: httpx.AccessMember, Handler: m.handleReplaceBossConfigs, AuthorizeReplay: m.handleAuthorizeMatchReplay},
-		{Method: http.MethodGet, Path: "/guilds/:guildId/match-candidates", Access: httpx.AccessMember, Handler: m.handleListMatchCandidates},
-		{Method: http.MethodPost, Path: "/guilds/:guildId/match-runs", Access: httpx.AccessMember, Handler: m.handleRunMatch, AuthorizeReplay: m.handleAuthorizeMatchReplay},
-		{Method: http.MethodGet, Path: "/guilds/:guildId/match-runs", Access: httpx.AccessMember, Handler: m.handleListMatchRuns},
-		{Method: http.MethodGet, Path: "/guilds/:guildId/match-runs/current-draft", Access: httpx.AccessMember, Handler: m.handleGetCurrentDraft},
-		{Method: http.MethodPost, Path: "/guilds/:guildId/match-runs/:runId/generation", Access: httpx.AccessMember, Handler: m.handleGenerateRun, AuthorizeReplay: m.handleAuthorizeMatchReplay},
+		{
+			Method: http.MethodGet, Path: "/guilds", Access: httpx.AccessPublic, Handler: m.handleListGuilds,
+			Query: listGuildsQuery{}, Response: page.Page[summaryResponse]{},
+		},
+		{
+			Method: http.MethodPost, Path: "/guilds", Access: httpx.AccessMember, Handler: m.handleCreateGuild,
+			Request: createGuildRequest{}, Response: detailResponse{}, Status: http.StatusCreated,
+		},
+		{
+			Method: http.MethodGet, Path: "/guilds/:guildId", Access: httpx.AccessPublic, Handler: m.handleGetGuild,
+			URI: guildURI{}, Response: detailResponse{},
+		},
+		{
+			Method: http.MethodPatch, Path: "/guilds/:guildId", Access: httpx.AccessMember, Handler: m.handleUpdateGuild,
+			URI: guildURI{}, Request: updateGuildRequest{}, Response: detailResponse{},
+		},
+		{
+			Method: http.MethodDelete, Path: "/guilds/:guildId", Access: httpx.AccessMember, Handler: m.handleDisbandGuild,
+			URI: guildURI{}, Response: httpx.NoContent{},
+		},
+		{
+			Method: http.MethodGet, Path: "/me/guilds", Access: httpx.AccessMember, Handler: m.handleListMyGuilds,
+			Query: membershipQuery{}, Response: page.Page[myGuildItem]{},
+		},
+		{
+			Method: http.MethodPost, Path: "/guilds/:guildId/join-requests", Access: httpx.AccessMember, Handler: m.handleJoinGuild,
+			URI: guildURI{}, Request: joinGuildRequest{}, Response: joinGuildResponse{}, Status: http.StatusCreated,
+		},
+		{
+			Method: http.MethodGet, Path: "/guilds/:guildId/join-requests", Access: httpx.AccessMember, Handler: m.handleListJoinRequests,
+			URI: guildURI{}, Query: membershipQuery{}, Response: page.Page[pendingRequestItem]{},
+		},
+		{
+			Method: http.MethodPatch, Path: "/guilds/:guildId/join-requests/:requestId", Access: httpx.AccessMember, Handler: m.handleReviewJoinRequest,
+			URI: joinRequestURI{}, Request: reviewJoinRequest{}, Response: httpx.NoContent{},
+		},
+		{
+			Method: http.MethodGet, Path: "/guilds/:guildId/members", Access: httpx.AccessMember, Handler: m.handleListGuildMembers,
+			URI: guildURI{}, Query: membershipQuery{}, Response: page.Page[memberResponse]{},
+		},
+		{
+			Method: http.MethodPatch, Path: "/guilds/:guildId/members/:accountId", Access: httpx.AccessMember, Handler: m.handleChangeGuildRole,
+			URI: memberURI{}, Request: changeGuildRoleRequest{}, Response: httpx.NoContent{},
+		},
+		{
+			Method: http.MethodDelete, Path: "/guilds/:guildId/members/:accountId", Access: httpx.AccessMember, Handler: m.handleKickGuildMember,
+			URI: memberURI{}, Response: httpx.NoContent{},
+		},
+		{
+			Method: http.MethodDelete, Path: "/guilds/:guildId/members/me", Access: httpx.AccessMember, Handler: m.handleLeaveGuild,
+			URI: guildURI{}, Response: httpx.NoContent{},
+		},
+		{
+			Method: http.MethodPost, Path: "/guilds/:guildId/leadership-transfers", Access: httpx.AccessMember, Handler: m.handleTransferLeadership,
+			URI: guildURI{}, Request: transferLeadershipRequest{}, Response: httpx.NoContent{},
+		},
+		{
+			Method: http.MethodGet, Path: "/guilds/:guildId/announcements", Access: httpx.AccessMember, Handler: m.handleListAnnouncements,
+			URI: guildURI{}, Response: page.Page[announcementResponse]{},
+		},
+		{
+			Method: http.MethodPost, Path: "/guilds/:guildId/announcements", Access: httpx.AccessMember, Handler: m.handleCreateAnnouncement,
+			URI: guildURI{}, Request: createAnnouncementRequest{}, Response: announcementResponse{}, Status: http.StatusCreated,
+		},
+		{
+			Method: http.MethodPatch, Path: "/guilds/:guildId/announcements/:announcementId", Access: httpx.AccessMember, Handler: m.handleUpdateAnnouncement,
+			URI: announcementURI{}, Request: updateAnnouncementRequest{}, Response: announcementResponse{},
+		},
+		{
+			Method: http.MethodDelete, Path: "/guilds/:guildId/announcements/:announcementId", Access: httpx.AccessMember, Handler: m.handleDeleteAnnouncement,
+			URI: announcementURI{}, Response: httpx.NoContent{},
+		},
+		{
+			Method: http.MethodGet, Path: "/guilds/:guildId/me/calendar", Access: httpx.AccessMember, Handler: m.handleGetCalendar,
+			URI: guildURI{}, Response: page.Page[party.GuildScheduleItem]{},
+		},
+		{
+			Method: http.MethodGet, Path: "/guilds/:guildId/me/preferences", Access: httpx.AccessMember, Handler: m.handleGetMyPreferences,
+			URI: guildURI{}, Response: MyPreferencesResult{},
+		},
+		{
+			Method: http.MethodPut, Path: "/guilds/:guildId/me/preferences", Access: httpx.AccessMember, Handler: m.handleReplaceMyPreferences,
+			URI: guildURI{}, Request: replacePreferencesRequest{}, Response: MyPreferencesResult{},
+		},
+		{
+			Method: http.MethodGet, Path: "/guilds/:guildId/boss-configs", Access: httpx.AccessMember, Handler: m.handleListBossConfigs,
+			URI: guildURI{}, Response: BossConfigList{},
+		},
+		{
+			Method: http.MethodPut, Path: "/guilds/:guildId/boss-configs", Access: httpx.AccessMember, Handler: m.handleReplaceBossConfigs, AuthorizeReplay: m.handleAuthorizeMatchReplay,
+			URI: guildURI{}, Request: replaceBossConfigsRequest{}, Response: BossConfigList{},
+		},
+		{
+			Method: http.MethodGet, Path: "/guilds/:guildId/match-candidates", Access: httpx.AccessMember, Handler: m.handleListMatchCandidates,
+			URI: guildURI{}, Query: listMatchCandidatesQuery{}, Response: MatchCandidatesResult{},
+		},
+		{
+			Method: http.MethodPost, Path: "/guilds/:guildId/match-runs", Access: httpx.AccessMember, Handler: m.handleRunMatch, AuthorizeReplay: m.handleAuthorizeMatchReplay,
+			URI: guildURI{}, Request: runMatchRequest{}, Response: MatchResult{},
+		},
+		{
+			Method: http.MethodGet, Path: "/guilds/:guildId/match-runs", Access: httpx.AccessMember, Handler: m.handleListMatchRuns,
+			URI: guildURI{}, Query: listMatchRunsQuery{}, Response: page.Page[MatchHistoryItem]{},
+		},
+		{
+			Method: http.MethodGet, Path: "/guilds/:guildId/match-runs/current-draft", Access: httpx.AccessMember, Handler: m.handleGetCurrentDraft,
+			URI: guildURI{}, Query: getCurrentDraftQuery{}, Response: MatchResult{},
+		},
+		{
+			Method: http.MethodPost, Path: "/guilds/:guildId/match-runs/:runId/generation", Access: httpx.AccessMember, Handler: m.handleGenerateRun, AuthorizeReplay: m.handleAuthorizeMatchReplay,
+			URI: generateRunURI{}, Request: generateRunRequest{}, Response: MatchResult{},
+		},
 	}
 }
 

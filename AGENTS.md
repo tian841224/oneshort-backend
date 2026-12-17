@@ -65,7 +65,7 @@ OneShort 遊戲組隊平台的後端：Go 模組化單體，PostgreSQL 是唯一
 4. **套件相依依 [framework/03 §1](docs/framework/03-module-anatomy.md#1-相依方向)**：業務模組預設為單一扁平 Go package（`+ sqlcgen/`，見 [ADR-DRAFT-14](docs/adr/ADR-DRAFT-14-flat-go-modules.md)），需要強制封裝聚合不變量時必須拆出純淨的 `domain/` 子套件；HTTP handler 不含業務邏輯、寫入一律經用例單一交易；Gin 只用在業務模組 HTTP 檔案、`platform/httpx` 與組裝根；`platform` 不得 import 業務模組（`scripts/archcheck` 檢查）。
 5. **鎖順序依全域表**（accounts → characters → guilds → guild_members → parties → party 子表）；修改子資料前先鎖聚合根。
 6. **授權在寫入交易內、以最新資料、透過 domain policy 判斷**；路由的 `Access` 只是第一道粗篩。
-7. **Go 程式碼為唯一契約來源**：HTTP 層用 Gin 手寫（[ADR-DRAFT-12](docs/adr/ADR-DRAFT-12-gin-handwritten-http.md)），開發期不維護手寫 YAML 契約檔，接前端時再由 Go 程式碼自動匯出規格或 TypeScript 型別（[ADR-DRAFT-13](docs/adr/ADR-DRAFT-13-code-first-contract-export.md)，做法見 [ADR-DRAFT-35](docs/adr/ADR-DRAFT-35-contract-export.md)）。每個路由必填 `Access`，即時事件集中登記在 `internal/events`（`events.All`）。sqlc 產生碼禁止手改。
+7. **Go 程式碼為唯一契約來源**：HTTP 層用 Gin 手寫（[ADR-DRAFT-12](docs/adr/ADR-DRAFT-12-gin-handwritten-http.md)），不維護手寫 YAML 契約檔，`make contract` 由 Go 程式碼匯出 `api/openapi.json`（[ADR-DRAFT-13](docs/adr/ADR-DRAFT-13-code-first-contract-export.md)，做法見 [ADR-DRAFT-35](docs/adr/ADR-DRAFT-35-contract-export.md)）。每個路由必填 `Access`，即時事件集中登記在 `internal/events`（`events.All`）。sqlc 產生碼禁止手改。
 8. **隊伍種類差異只能寫在 `PartyPolicy`**；用例與 HTTP handler 不得自行判斷 kind／scope／timing。
 9. **不複製角色資料**：只存 `character_id`，讀取時 JOIN `identity.character_profiles_v`。
 10. **純文字原樣儲存**，長度以字元數計；只有 `_html` 欄位做白名單清洗。
@@ -103,7 +103,7 @@ OneShort 遊戲組隊平台的後端：Go 模組化單體，PostgreSQL 是唯一
 ## 7. 與前端的契約
 
 - 後端優先：API 或事件變更時，在回報中明確標註「本次變更影響前端契約」，列出路由／事件與欄位。
-- 開發期以 Go 程式碼（`Routes()`、request／response struct、`internal/events`）為唯一來源；準備讓前端串接時再由 Go 程式碼自動匯出規格或 TypeScript 型別（[ADR-DRAFT-13](docs/adr/ADR-DRAFT-13-code-first-contract-export.md)，做法見 [ADR-DRAFT-35](docs/adr/ADR-DRAFT-35-contract-export.md)）。
+- Go 程式碼（`Routes()` 的型別宣告、request／response struct、`internal/events`、錯誤碼）是唯一來源；`make contract` 由程式碼匯出 `api/openapi.json` 交給使用端，手動不修改該檔（[ADR-DRAFT-13](docs/adr/ADR-DRAFT-13-code-first-contract-export.md)、[ADR-DRAFT-35](docs/adr/ADR-DRAFT-35-contract-export.md)）。
 - 後端完成但前端暫不串接的功能，先不放進組裝根的 `APIRoutes()`，並在 PR 說明。
 
 ## 8. 驗證指令
@@ -114,10 +114,12 @@ OneShort 遊戲組隊平台的後端：Go 模組化單體，PostgreSQL 是唯一
 make db-start          # 透過 deploy/compose.local.yaml 啟動本機 PostgreSQL 與 Redis（需 Docker）
 make generate          # 完整產生成功後同步 sqlcgen 的新增、修改與刪除（HTTP 與事件型別是手寫的）
 make check-generated   # 在隔離空目錄產生並比較 sqlcgen，不修改工作目錄
+make contract          # 由 Go 程式碼產生 api/openapi.json（改了路由、請求／回應型別、即時事件或錯誤碼後執行）
+make check-contract    # 比對 api/openapi.json 與程式碼是否一致，不修改工作目錄
 make lint              # golangci-lint + scripts/archcheck
 make test              # 單元測試（不需要資料庫，日常開發用）
 make test-integration  # go test -race -tags integration ./...（需要 ONESHORT_TEST_POSTGRES_URL）
-make check             # 完整檢查產生碼、lint、單元與整合測試，適用範圍見 §2「收工」
+make check             # 完整檢查產生碼、API 契約、lint、單元與整合測試，適用範圍見 §2「收工」
 make run               # 本機跑 oneshort all（需先 make migrate；0.4 起再 seed-catalog）
 ```
 

@@ -74,6 +74,8 @@ type ClientOpHandler interface {
 	RateLimitClass(req json.RawMessage) ratelimit.Class
 	// Handle 執行操作並回傳 ack 的 data JSON；錯誤一律回傳 *apperr.Error。
 	Handle(ctx context.Context, p principal.Principal, req json.RawMessage) (json.RawMessage, error)
+	// Contract 回傳請求（ClientFrame 之外的欄位）與 ack data 的型別零值，供契約匯出器使用。
+	Contract() (request, ack any)
 }
 
 // PresenceTracker 追蹤每條連線。登入者的工作階段在連線期間固定，匿名連線傳入零值。

@@ -18,14 +18,27 @@ import (
 // BugReportRoutes 將公開與管理端回報路由分組，須由組裝端明確掛載。
 func (m *Module) BugReportRoutes() []httpx.Route {
 	return []httpx.Route{
-		{Method: http.MethodGet, Path: "/bug-reports", Access: httpx.AccessPublic, Handler: m.handleListBugReports},
+		{
+			Method: http.MethodGet, Path: "/bug-reports", Access: httpx.AccessPublic, Handler: m.handleListBugReports,
+			Query: listQuery{}, Response: page.Page[bugReport]{},
+		},
 		{
 			Method: http.MethodPost, Path: "/bug-reports", Access: httpx.AccessPublic, RateLimit: ratelimit.BugReport,
 			Handler: m.handleSubmitBugReport, IdempotentWithSession: true, AuthorizeReplay: m.handleAuthorizeReportReplay,
+			Request: submitBugReportRequest{}, Response: bugReport{}, Status: http.StatusCreated,
 		},
-		{Method: http.MethodGet, Path: "/admin/bug-reports", Access: httpx.AccessAdmin, Handler: m.handleListAdminBugReports},
-		{Method: http.MethodGet, Path: "/admin/bug-reports/:reportId", Access: httpx.AccessAdmin, Handler: m.handleGetAdminBugReport},
-		{Method: http.MethodPatch, Path: "/admin/bug-reports/:reportId", Access: httpx.AccessAdmin, Handler: m.handleUpdateBugReport, AuthorizeReplay: m.handleAuthorizeReplay},
+		{
+			Method: http.MethodGet, Path: "/admin/bug-reports", Access: httpx.AccessAdmin, Handler: m.handleListAdminBugReports,
+			Query: listAdminBugReportsQuery{}, Response: page.Page[adminBugReport]{},
+		},
+		{
+			Method: http.MethodGet, Path: "/admin/bug-reports/:reportId", Access: httpx.AccessAdmin, Handler: m.handleGetAdminBugReport,
+			URI: bugReportURI{}, Response: adminBugReport{},
+		},
+		{
+			Method: http.MethodPatch, Path: "/admin/bug-reports/:reportId", Access: httpx.AccessAdmin, Handler: m.handleUpdateBugReport, AuthorizeReplay: m.handleAuthorizeReplay,
+			URI: bugReportURI{}, Request: updateBugReportRequest{}, Response: bugReport{},
+		},
 	}
 }
 

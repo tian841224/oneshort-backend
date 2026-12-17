@@ -98,6 +98,8 @@ type fakeOpHandler struct {
 
 func (h fakeOpHandler) Op() string { return h.op }
 
+func (fakeOpHandler) Contract() (request, ack any) { return nil, nil }
+
 func (h fakeOpHandler) RateLimitClass(req json.RawMessage) ratelimit.Class {
 	if h.class == nil {
 		return ""
@@ -407,13 +409,13 @@ func TestGateway_SubscribeAuthorizeAndRevoke(t *testing.T) {
 
 	// 匿名訂公開房成功；訂私密房回 ACCESS_SESSION_REQUIRED；訂他人 account 房回 ACCESS_FORBIDDEN。
 	writeJSON(t, connAnon, map[string]string{"op": "subscribe", "ref": "r1", "room": RoomLobby})
-	var ack ackFrame
+	var ack AckFrame
 	readJSON(t, connAnon, &ack)
 	require.Equal(t, "ack", ack.Op)
 	require.Equal(t, "r1", ack.Ref)
 
 	writeJSON(t, connAnon, map[string]string{"op": "subscribe", "ref": "r2", "room": partyRoom})
-	var errMsg errorFrame
+	var errMsg ErrorFrame
 	readJSON(t, connAnon, &errMsg)
 	require.Equal(t, "error", errMsg.Op)
 	require.Equal(t, apperr.CodeAccessSessionRequired, errMsg.Code)
@@ -518,7 +520,7 @@ func TestGateway_ClientOpHandlerAndRateLimit(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = anon.CloseNow() }()
 	writeJSON(t, anon, map[string]string{"op": "chat.send", "ref": "a1", "body": "hi"})
-	var errMsg errorFrame
+	var errMsg ErrorFrame
 	readJSON(t, anon, &errMsg)
 	require.Equal(t, apperr.CodeAccessSessionRequired, errMsg.Code)
 
@@ -529,7 +531,7 @@ func TestGateway_ClientOpHandlerAndRateLimit(t *testing.T) {
 
 	for i := range 3 {
 		writeJSON(t, c, map[string]string{"op": "chat.send", "ref": "ok", "body": "hi"})
-		var ack ackFrame
+		var ack AckFrame
 		readJSON(t, c, &ack)
 		require.Equal(t, "ack", ack.Op, "iteration %d", i)
 		require.JSONEq(t, `{"message_id":"m1"}`, string(ack.Data))
@@ -593,7 +595,7 @@ func TestGateway_GuildChatFrameLimit(t *testing.T) {
 			msg["body_html"] = strings.Repeat("a", tc.size-len(raw))
 			writeJSON(t, c, msg)
 			if tc.accept {
-				var ack ackFrame
+				var ack AckFrame
 				readJSON(t, c, &ack)
 				require.Equal(t, "ack", ack.Op)
 				return
@@ -723,7 +725,7 @@ func TestGateway_CloseSessionBackpressureResyncAndShutdown(t *testing.T) {
 
 	partyRoom := PartyRoom(uuid.New())
 	writeJSON(t, cA2, map[string]string{"op": "subscribe", "ref": "s1", "room": partyRoom})
-	var ack ackFrame
+	var ack AckFrame
 	readJSON(t, cA2, &ack)
 	require.Equal(t, "ack", ack.Op)
 

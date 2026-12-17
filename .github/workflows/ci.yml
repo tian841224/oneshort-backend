@@ -74,6 +74,9 @@ jobs:
       - name: 1. Generated sqlc code matches migrations and queries
         run: make check-generated
 
+      - name: 2. API contract (api/openapi.json) matches code
+        run: make check-contract
+
       # 用 go.mod 指定的 Go 版本從原始碼建置 golangci-lint。
       - name: 3a. golangci-lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0

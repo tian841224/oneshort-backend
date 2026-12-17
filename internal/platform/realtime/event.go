@@ -117,6 +117,15 @@ func ToRoom(room, eventType string, data any) Event {
 	}
 }
 
+// ContractEvents 回傳平台層直接送給客戶端的事件類型與 payload 型別零值，
+// 供契約匯出器與 events.All 一起輸出。system.resync 的 data 固定是空物件。
+func ContractEvents() map[string]any {
+	return map[string]any{
+		EventSystemResync:        struct{}{},
+		EventSubscriptionRevoked: SubscriptionRevoked{},
+	}
+}
+
 // SubscriptionRevoked 是 subscription.revoked 事件的 payload。
 // 支援指定單一房間、多個房間，或依前綴進行範圍撤銷（例如公會成員異動時撤銷該公會與相關隊伍房間）。
 type SubscriptionRevoked struct {

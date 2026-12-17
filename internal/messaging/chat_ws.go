@@ -18,9 +18,10 @@ import (
 
 type sendChatOp struct{ module *Module }
 
+// sendChatRequest 不經 Gin 綁定；binding tag 只供契約標示必填，實際驗證在 channel() 與 sendMessage。
 type sendChatRequest struct {
-	Room        string               `json:"room"`
-	ClientMsgID uuid.UUID            `json:"client_msg_id"`
+	Room        string               `json:"room" binding:"required"`
+	ClientMsgID uuid.UUID            `json:"client_msg_id" binding:"required"`
 	Body        opt.Optional[string] `json:"body"`
 	BodyHTML    opt.Optional[string] `json:"body_html"`
 }
@@ -31,6 +32,9 @@ func (m *Module) ClientOps() []realtime.ClientOpHandler {
 }
 
 func (sendChatOp) Op() string { return "chat.send" }
+
+// Contract 宣告 chat.send 的請求欄位與 ack data 型別。
+func (sendChatOp) Contract() (request, ack any) { return sendChatRequest{}, messageAck{} }
 
 func (req sendChatRequest) content(kind string) (string, bool) {
 	if kind == channelGuild {

@@ -8,6 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
+	"github.com/tian841224/oneshort-backend/internal/events"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
 	"github.com/tian841224/oneshort-backend/internal/platform/page"
@@ -17,28 +18,76 @@ import (
 // DirectRoutes 回傳個人私訊的房間、歷史與已讀路由。
 func (m *Module) DirectRoutes() []httpx.Route {
 	return []httpx.Route{
-		{Method: http.MethodPost, Path: "/me/direct-rooms", Access: httpx.AccessSession, Handler: m.handleOpenDirect, AuthorizeReplay: m.handleDirectReplay},
-		{Method: http.MethodGet, Path: "/me/direct-rooms", Access: httpx.AccessSession, Handler: m.handleListDirect},
-		{Method: http.MethodGet, Path: "/me/direct-rooms/:roomId/messages", Access: httpx.AccessSession, Handler: m.handleDirectHistory},
-		{Method: http.MethodPatch, Path: "/me/direct-rooms/:roomId/read", Access: httpx.AccessSession, Handler: m.handleMarkDirectRead},
-		{Method: http.MethodDelete, Path: "/me/direct-rooms/:roomId", Access: httpx.AccessSession, Handler: m.handleLeaveDirect},
+		{
+			Method: http.MethodPost, Path: "/me/direct-rooms", Access: httpx.AccessSession, Handler: m.handleOpenDirect, AuthorizeReplay: m.handleDirectReplay,
+			Request: openDirectRequest{}, Response: directCard{},
+		},
+		{
+			Method: http.MethodGet, Path: "/me/direct-rooms", Access: httpx.AccessSession, Handler: m.handleListDirect,
+			Query: pageQuery{}, Response: page.Page[directCard]{},
+		},
+		{
+			Method: http.MethodGet, Path: "/me/direct-rooms/:roomId/messages", Access: httpx.AccessSession, Handler: m.handleDirectHistory,
+			URI: directURI{}, Query: pageQuery{}, Response: page.Page[events.ChatMessageCreated]{},
+		},
+		{
+			Method: http.MethodPatch, Path: "/me/direct-rooms/:roomId/read", Access: httpx.AccessSession, Handler: m.handleMarkDirectRead,
+			URI: directURI{}, Request: readDirectRequest{}, Response: httpx.NoContent{},
+		},
+		{
+			Method: http.MethodDelete, Path: "/me/direct-rooms/:roomId", Access: httpx.AccessSession, Handler: m.handleLeaveDirect,
+			URI: directURI{}, Response: httpx.NoContent{},
+		},
 	}
 }
 
 // Routes 回傳 messaging 的 HTTP 路由，由組裝根掛在 /api/v3 下。
 func (m *Module) Routes() []httpx.Route {
 	return []httpx.Route{
-		{Method: http.MethodGet, Path: "/lobby/messages", Access: httpx.AccessPublic, Handler: m.handleListLobbyMessages},
-		{Method: http.MethodGet, Path: "/parties/:partyId/messages", Access: httpx.AccessSession, Handler: m.handleListPartyMessages},
-		{Method: http.MethodGet, Path: "/guilds/:guildId/messages", Access: httpx.AccessMember, Handler: m.handleListGuildMessages},
-		{Method: http.MethodGet, Path: "/me/notifications", Access: httpx.AccessSession, Handler: m.handleListNotifications},
-		{Method: http.MethodGet, Path: "/me/notifications/unread-count", Access: httpx.AccessSession, Handler: m.handleCountUnreadNotifications},
-		{Method: http.MethodPatch, Path: "/me/notifications/:notificationId", Access: httpx.AccessSession, Handler: m.handleMarkNotificationRead},
-		{Method: http.MethodPatch, Path: "/me/notifications", Access: httpx.AccessSession, Handler: m.handleMarkAllNotificationsRead},
-		{Method: http.MethodDelete, Path: "/me/notifications/:notificationId", Access: httpx.AccessSession, Handler: m.handleDeleteNotification},
-		{Method: http.MethodDelete, Path: "/me/notifications", Access: httpx.AccessSession, Handler: m.handleDeleteReadNotifications},
-		{Method: http.MethodGet, Path: "/me/notification-preferences", Access: httpx.AccessMember, Handler: m.handleGetPreferences},
-		{Method: http.MethodPut, Path: "/me/notification-preferences", Access: httpx.AccessMember, Handler: m.handleUpdatePreferences},
+		{
+			Method: http.MethodGet, Path: "/lobby/messages", Access: httpx.AccessPublic, Handler: m.handleListLobbyMessages,
+			Response: page.Page[events.ChatMessageCreated]{},
+		},
+		{
+			Method: http.MethodGet, Path: "/parties/:partyId/messages", Access: httpx.AccessSession, Handler: m.handleListPartyMessages,
+			URI: partyChatURI{}, Response: page.Page[events.ChatMessageCreated]{},
+		},
+		{
+			Method: http.MethodGet, Path: "/guilds/:guildId/messages", Access: httpx.AccessMember, Handler: m.handleListGuildMessages,
+			URI: guildChatURI{}, Query: pageQuery{}, Response: page.Page[guildMessage]{},
+		},
+		{
+			Method: http.MethodGet, Path: "/me/notifications", Access: httpx.AccessSession, Handler: m.handleListNotifications,
+			Query: pageQuery{}, Response: page.Page[NotificationItem]{},
+		},
+		{
+			Method: http.MethodGet, Path: "/me/notifications/unread-count", Access: httpx.AccessSession, Handler: m.handleCountUnreadNotifications,
+			Response: unreadCountResponse{},
+		},
+		{
+			Method: http.MethodPatch, Path: "/me/notifications/:notificationId", Access: httpx.AccessSession, Handler: m.handleMarkNotificationRead,
+			URI: notificationURI{}, Request: markReadRequest{}, Response: NotificationItem{},
+		},
+		{
+			Method: http.MethodPatch, Path: "/me/notifications", Access: httpx.AccessSession, Handler: m.handleMarkAllNotificationsRead,
+			Request: markReadRequest{}, Response: markAllReadResponse{},
+		},
+		{
+			Method: http.MethodDelete, Path: "/me/notifications/:notificationId", Access: httpx.AccessSession, Handler: m.handleDeleteNotification,
+			URI: notificationURI{}, Response: httpx.NoContent{},
+		},
+		{
+			Method: http.MethodDelete, Path: "/me/notifications", Access: httpx.AccessSession, Handler: m.handleDeleteReadNotifications,
+			Query: deleteNotificationsQuery{}, Response: httpx.NoContent{},
+		},
+		{
+			Method: http.MethodGet, Path: "/me/notification-preferences", Access: httpx.AccessMember, Handler: m.handleGetPreferences,
+			Response: Preferences{},
+		},
+		{
+			Method: http.MethodPut, Path: "/me/notification-preferences", Access: httpx.AccessMember, Handler: m.handleUpdatePreferences,
+			Request: updatePreferencesRequest{}, Response: Preferences{},
+		},
 	}
 }
 

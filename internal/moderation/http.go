@@ -17,20 +17,62 @@ import (
 // Routes 回傳公告、跑馬燈及 Telegram webhook 路由。
 func (m *Module) Routes() []httpx.Route {
 	return []httpx.Route{
-		{Method: http.MethodPost, Path: "/webhooks/telegram", Access: httpx.AccessPublic, VerifyWebhook: m.verifyTelegram, Handler: m.handleTelegram},
-		{Method: http.MethodGet, Path: "/announcements", Access: httpx.AccessPublic, Handler: m.handleListAnnouncements},
-		{Method: http.MethodGet, Path: "/announcements/latest", Access: httpx.AccessPublic, Handler: m.handleGetLatestAnnouncement},
-		{Method: http.MethodGet, Path: "/notice", Access: httpx.AccessPublic, Handler: m.handleGetNotice},
-		{Method: http.MethodGet, Path: "/admin/announcements", Access: httpx.AccessAdmin, Handler: m.handleListAdminAnnouncements},
-		{Method: http.MethodPost, Path: "/admin/announcements", Access: httpx.AccessAdmin, Handler: m.handleCreateAnnouncement, AuthorizeReplay: m.handleAuthorizeReplay},
-		{Method: http.MethodGet, Path: "/admin/announcements/primary", Access: httpx.AccessAdmin, Handler: m.handleGetPrimaryAnnouncement},
-		{Method: http.MethodPut, Path: "/admin/announcements/primary", Access: httpx.AccessAdmin, Handler: m.handlePutPrimary, AuthorizeReplay: m.handleAuthorizeReplay},
-		{Method: http.MethodPatch, Path: "/admin/announcements/:announcementId", Access: httpx.AccessAdmin, Handler: m.handleUpdateAnnouncement, AuthorizeReplay: m.handleAuthorizeReplay},
-		{Method: http.MethodDelete, Path: "/admin/announcements/:announcementId", Access: httpx.AccessAdmin, Handler: m.handleDeleteAnnouncement, AuthorizeReplay: m.handleAuthorizeReplay},
-		{Method: http.MethodDelete, Path: "/admin/announcements", Access: httpx.AccessAdmin, Handler: m.handleClearAnnouncements, AuthorizeReplay: m.handleAuthorizeReplay},
-		{Method: http.MethodGet, Path: "/admin/notice", Access: httpx.AccessAdmin, Handler: m.handleGetAdminNotice},
-		{Method: http.MethodPut, Path: "/admin/notice", Access: httpx.AccessAdmin, Handler: m.handleReplaceNotice, AuthorizeReplay: m.handleAuthorizeReplay},
-		{Method: http.MethodDelete, Path: "/admin/notice", Access: httpx.AccessAdmin, Handler: m.handleClearNotice, AuthorizeReplay: m.handleAuthorizeReplay},
+		{
+			Method: http.MethodPost, Path: "/webhooks/telegram", Access: httpx.AccessPublic, VerifyWebhook: m.verifyTelegram, Handler: m.handleTelegram,
+			Request: telegramUpdate{}, Response: httpx.NoContent{}, Status: http.StatusOK,
+		},
+		{
+			Method: http.MethodGet, Path: "/announcements", Access: httpx.AccessPublic, Handler: m.handleListAnnouncements,
+			Query: listQuery{}, Response: page.Page[announcement]{},
+		},
+		{
+			Method: http.MethodGet, Path: "/announcements/latest", Access: httpx.AccessPublic, Handler: m.handleGetLatestAnnouncement,
+			Response: announcement{},
+		},
+		{
+			Method: http.MethodGet, Path: "/notice", Access: httpx.AccessPublic, Handler: m.handleGetNotice,
+			Response: notice{},
+		},
+		{
+			Method: http.MethodGet, Path: "/admin/announcements", Access: httpx.AccessAdmin, Handler: m.handleListAdminAnnouncements,
+			Query: listQuery{}, Response: page.Page[adminAnnouncement]{},
+		},
+		{
+			Method: http.MethodPost, Path: "/admin/announcements", Access: httpx.AccessAdmin, Handler: m.handleCreateAnnouncement, AuthorizeReplay: m.handleAuthorizeReplay,
+			Request: createAnnouncementRequest{}, Response: adminAnnouncement{}, Status: http.StatusCreated,
+		},
+		{
+			Method: http.MethodGet, Path: "/admin/announcements/primary", Access: httpx.AccessAdmin, Handler: m.handleGetPrimaryAnnouncement,
+			Response: adminAnnouncement{},
+		},
+		{
+			Method: http.MethodPut, Path: "/admin/announcements/primary", Access: httpx.AccessAdmin, Handler: m.handlePutPrimary, AuthorizeReplay: m.handleAuthorizeReplay,
+			Request: putContentRequest{}, Response: adminAnnouncement{}, Statuses: []int{http.StatusOK, http.StatusCreated},
+		},
+		{
+			Method: http.MethodPatch, Path: "/admin/announcements/:announcementId", Access: httpx.AccessAdmin, Handler: m.handleUpdateAnnouncement, AuthorizeReplay: m.handleAuthorizeReplay,
+			URI: announcementURI{}, Request: updateAnnouncementRequest{}, Response: adminAnnouncement{},
+		},
+		{
+			Method: http.MethodDelete, Path: "/admin/announcements/:announcementId", Access: httpx.AccessAdmin, Handler: m.handleDeleteAnnouncement, AuthorizeReplay: m.handleAuthorizeReplay,
+			URI: announcementURI{}, Response: httpx.NoContent{},
+		},
+		{
+			Method: http.MethodDelete, Path: "/admin/announcements", Access: httpx.AccessAdmin, Handler: m.handleClearAnnouncements, AuthorizeReplay: m.handleAuthorizeReplay,
+			Response: httpx.NoContent{},
+		},
+		{
+			Method: http.MethodGet, Path: "/admin/notice", Access: httpx.AccessAdmin, Handler: m.handleGetAdminNotice,
+			Response: adminNotice{},
+		},
+		{
+			Method: http.MethodPut, Path: "/admin/notice", Access: httpx.AccessAdmin, Handler: m.handleReplaceNotice, AuthorizeReplay: m.handleAuthorizeReplay,
+			Request: putContentRequest{}, Response: adminNotice{},
+		},
+		{
+			Method: http.MethodDelete, Path: "/admin/notice", Access: httpx.AccessAdmin, Handler: m.handleClearNotice, AuthorizeReplay: m.handleAuthorizeReplay,
+			Response: httpx.NoContent{},
+		},
 	}
 }
 

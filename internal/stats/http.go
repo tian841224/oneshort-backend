@@ -15,14 +15,20 @@ import (
 // Routes 回傳在線連線數路由。
 func (m *Module) Routes() []httpx.Route {
 	return []httpx.Route{
-		{Method: http.MethodGet, Path: "/stats/online", Access: httpx.AccessPublic, Handler: m.handleGetOnline},
+		{
+			Method: http.MethodGet, Path: "/stats/online", Access: httpx.AccessPublic, Handler: m.handleGetOnline,
+			Response: onlineCountResponse{},
+		},
 	}
 }
 
 // OnlineCharacterRoutes 由組裝端另行掛載公開角色名單。
 func (m *Module) OnlineCharacterRoutes() []httpx.Route {
 	return []httpx.Route{
-		{Method: http.MethodGet, Path: "/stats/online-characters", Access: httpx.AccessPublic, Handler: m.handleOnlineCharacters},
+		{
+			Method: http.MethodGet, Path: "/stats/online-characters", Access: httpx.AccessPublic, Handler: m.handleOnlineCharacters,
+			Query: onlineCharactersQuery{}, Response: page.Page[identity.OnlineCharacter]{},
+		},
 	}
 }
 
@@ -61,7 +67,10 @@ type onlineCountResponse struct {
 // SummaryRoutes 由組裝端另行掛載公開摘要。
 func (m *Module) SummaryRoutes() []httpx.Route {
 	return []httpx.Route{
-		{Method: http.MethodGet, Path: "/stats/summary", Access: httpx.AccessPublic, Handler: m.handleSummary},
+		{
+			Method: http.MethodGet, Path: "/stats/summary", Access: httpx.AccessPublic, Handler: m.handleSummary,
+			Response: summaryResponse{},
+		},
 	}
 }
 

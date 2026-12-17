@@ -1,0 +1,2 @@
+# make contract 產生的契約固定用 LF，避免 Windows 檢出成 CRLF 讓 check-contract 誤報不一致。
+api/openapi.json text eol=lf

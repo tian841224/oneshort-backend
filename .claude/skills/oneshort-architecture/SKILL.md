@@ -44,7 +44,7 @@ description: OneShort Server 的架構與程式框架規範。在本 repo 實作
 ### 2.1 新增或修改 API
 
 1. 寫入用例放對應功能群組檔（查詢直接放 `query.go`／`<模組>.go`）。
-2. HTTP（`http.go`）手寫 Gin handler（`func(c *gin.Context) error`）與 request／response struct。用 `httpx.BindURI`／`BindQuery`／`BindJSON` 綁定。公告與跑馬燈的寫入使用 `BindStrictJSON`，拒絕重複、未知欄位及多份 JSON。`binding` tag 只驗傳輸格式（必填、UUID、長度上限），業務列舉在 `http.go` 邊界呼叫領域型別的 `Parse*` 轉成強型別後傳入模組方法，模組方法收領域型別並在入口以 `.Valid()` 驗證。PATCH 三態欄位用 `opt.Optional[T]`。把路由加進 `Routes()` 並填寫 `Access`。寫法見 `docs/framework/05-api-conventions.md §1.1`。
+2. HTTP（`http.go`）手寫 Gin handler（`func(c *gin.Context) error`）與 request／response struct。用 `httpx.BindURI`／`BindQuery`／`BindJSON` 綁定。公告與跑馬燈的寫入使用 `BindStrictJSON`，拒絕重複、未知欄位及多份 JSON。`binding` tag 只驗傳輸格式（必填、UUID、長度上限），業務列舉在 `http.go` 邊界呼叫領域型別的 `Parse*` 轉成強型別後傳入模組方法，模組方法收領域型別並在入口以 `.Valid()` 驗證。PATCH 三態欄位用 `opt.Optional[T]`。把路由加進 `Routes()`，填寫 `Access` 與型別宣告（`Request`／`Query`／`URI`／`Response`，非 200 填 `Status`），再執行 `make contract` 更新 `api/openapi.json`。寫法見 `docs/framework/05-api-conventions.md §1.1`。
 3. HTTP 整合測試驗證狀態碼、header、回應 JSON 與錯誤碼（`problem+json`）。
 4. 若路徑清單改變，更新 `docs/design/07-api-surface.md`。
 5. 回報中標註「影響前端契約」與受影響的路由／欄位。
@@ -82,6 +82,7 @@ description: OneShort Server 的架構與程式框架規範。在本 repo 實作
 5. 資格會消失的操作（離隊、離會、降職）要同時 enqueue `subscription.revoked`。
 6. 一律經 outbox。唯二例外是系統訊息與聊天快速通道（`docs/framework/06-events-and-jobs.md §2.5`），不得自行新增第三種。撤銷資格時，`subscription.revoked` 寫進 outbox 之外，commit 後還要經撤銷快速通道直接發布一次（同一節）。
 7. 更新 `docs/design/05-realtime-notification-chat.md`。
+8. 執行 `make contract` 更新 `api/openapi.json` 的 `RealtimeEvent`。
 
 ### 2.5 新增排程工作
 
@@ -136,7 +137,7 @@ description: OneShort Server 的架構與程式框架規範。在本 repo 實作
 - [ ] 檔案放在正確的模組與層，沒有違反相依表
 - [ ] 寫入用例只有一個交易；callback 內沒有外部 I/O；鎖順序正確
 - [ ] 授權在交易內、透過 policy；子資源綁定父資源 ID
-- [ ] 路由都有填 `Access`，request struct 傳輸格式有 `binding` 規則、業務列舉走 `Parse`／`Valid`，新錯誤碼符合 `<範圍>_<原因>` 格式且依責任宣告在各套件的 `errors.go`，模組內無重碼
+- [ ] 路由都有填 `Access` 與型別宣告；路由、事件或錯誤碼有變更時 `api/openapi.json` 已重新產生；request struct 傳輸格式有 `binding` 規則、業務列舉走 `Parse`／`Valid`，新錯誤碼符合 `<範圍>_<原因>` 格式且依責任宣告在各套件的 `errors.go`，模組內無重碼
 - [ ] 新不變量有資料庫約束；新列表查詢有索引
 - [ ] 事件、通知、列表失效、訂閱撤銷已在 `events.go` 處理；GUILD 資料沒外洩到公開房間
 - [ ] 測試：領域規則單元測試 + 用例整合測試（成功、授權失敗、驗證失敗、並發）

@@ -23,22 +23,71 @@ const sessionChangedHeader = "X-Oneshort-Session"
 // Routes 是 identity 的全部路由，組裝根掛在 /api/v3 下。
 func (m *Module) Routes() []httpx.Route {
 	return []httpx.Route{
-		{Method: http.MethodPost, Path: "/guest-sessions", Access: httpx.AccessPublic, RateLimit: ratelimit.GuestCreate, Handler: m.handleCreateGuest},
-		{Method: http.MethodGet, Path: "/auth/discord/authorize", Access: httpx.AccessPublic, RateLimit: ratelimit.Query, Handler: m.handleDiscordAuthorize},
-		{Method: http.MethodGet, Path: "/auth/discord/callback", Access: httpx.AccessPublic, RateLimit: ratelimit.Login, Handler: m.handleDiscordCallback},
-		{Method: http.MethodGet, Path: "/auth/quick-login/status", Access: httpx.AccessPublic, RateLimit: ratelimit.Query, Handler: m.handleQuickLoginStatus},
-		{Method: http.MethodPost, Path: "/auth/quick-login", Access: httpx.AccessPublic, RateLimit: ratelimit.Login, Handler: m.handleQuickLogin},
-		{Method: http.MethodPost, Path: "/auth/logout", Access: httpx.AccessPublic, Handler: m.handleLogout},
-		{Method: http.MethodGet, Path: "/me", Access: httpx.AccessSession, Handler: m.handleGetMe},
-		{Method: http.MethodPatch, Path: "/me/session", Access: httpx.AccessSession, Handler: m.handleSwitchSessionCharacter},
-		{Method: http.MethodPut, Path: "/me/pin", Access: httpx.AccessMember, Handler: m.handleUpdatePIN},
-		{Method: http.MethodGet, Path: "/me/characters", Access: httpx.AccessSession, Handler: m.handleListCharacters},
-		{Method: http.MethodPost, Path: "/me/characters", Access: httpx.AccessMember, Handler: m.handleCreateCharacter},
-		{Method: http.MethodPatch, Path: "/me/characters/:characterId", Access: httpx.AccessSession, Handler: m.handleUpdateCharacter},
-		{Method: http.MethodDelete, Path: "/me/characters/:characterId", Access: httpx.AccessMember, Handler: m.handleDeleteCharacter},
-		{Method: http.MethodPost, Path: "/me/identities/discord", Access: httpx.AccessMember, Handler: m.handleLinkDiscord},
-		{Method: http.MethodDelete, Path: "/me/identities/discord", Access: httpx.AccessMember, Handler: m.handleUnlinkDiscord},
-		{Method: http.MethodPost, Path: "/me/account-merges", Access: httpx.AccessMember, Handler: m.handleConfirmAccountMerge},
+		{
+			Method: http.MethodPost, Path: "/guest-sessions", Access: httpx.AccessPublic, RateLimit: ratelimit.GuestCreate, Handler: m.handleCreateGuest,
+			Request: createGuestRequest{}, Response: guestSessionResponse{}, Status: http.StatusCreated,
+		},
+		{
+			Method: http.MethodGet, Path: "/auth/discord/authorize", Access: httpx.AccessPublic, RateLimit: ratelimit.Query, Handler: m.handleDiscordAuthorize,
+			Query: discordAuthorizeQuery{}, Response: discordAuthorizeResponse{},
+		},
+		{
+			Method: http.MethodGet, Path: "/auth/discord/callback", Access: httpx.AccessPublic, RateLimit: ratelimit.Login, Handler: m.handleDiscordCallback,
+			Query: discordCallbackQuery{}, Response: discordLoginResponse{},
+		},
+		{
+			Method: http.MethodGet, Path: "/auth/quick-login/status", Access: httpx.AccessPublic, RateLimit: ratelimit.Query, Handler: m.handleQuickLoginStatus,
+			Query: quickLoginStatusQuery{}, Response: quickLoginStatusResponse{},
+		},
+		{
+			Method: http.MethodPost, Path: "/auth/quick-login", Access: httpx.AccessPublic, RateLimit: ratelimit.Login, Handler: m.handleQuickLogin,
+			Request: quickLoginRequest{}, Response: quickLoginResponse{},
+		},
+		{
+			Method: http.MethodPost, Path: "/auth/logout", Access: httpx.AccessPublic, Handler: m.handleLogout,
+			Request: httpx.NoBody{}, Response: httpx.NoContent{},
+		},
+		{
+			Method: http.MethodGet, Path: "/me", Access: httpx.AccessSession, Handler: m.handleGetMe,
+			Response: meResponse{},
+		},
+		{
+			Method: http.MethodPatch, Path: "/me/session", Access: httpx.AccessSession, Handler: m.handleSwitchSessionCharacter,
+			Request: updateSessionRequest{}, Response: updateSessionResponse{},
+		},
+		{
+			Method: http.MethodPut, Path: "/me/pin", Access: httpx.AccessMember, Handler: m.handleUpdatePIN,
+			Request: updatePINRequest{}, Response: httpx.NoContent{},
+		},
+		{
+			Method: http.MethodGet, Path: "/me/characters", Access: httpx.AccessSession, Handler: m.handleListCharacters,
+			Response: characterList{},
+		},
+		{
+			Method: http.MethodPost, Path: "/me/characters", Access: httpx.AccessMember, Handler: m.handleCreateCharacter,
+			Request: createCharacterRequest{}, Response: characterResponse{}, Status: http.StatusCreated,
+		},
+		{
+			Method: http.MethodPatch, Path: "/me/characters/:characterId", Access: httpx.AccessSession, Handler: m.handleUpdateCharacter,
+			URI: characterURI{}, Request: updateCharacterRequest{}, Response: characterResponse{},
+		},
+		{
+			Method: http.MethodDelete, Path: "/me/characters/:characterId", Access: httpx.AccessMember, Handler: m.handleDeleteCharacter,
+			URI: characterURI{}, Response: httpx.NoContent{},
+		},
+		{
+			Method: http.MethodPost, Path: "/me/identities/discord", Access: httpx.AccessMember, Handler: m.handleLinkDiscord,
+			Request: linkDiscordRequest{}, Response: linkDiscordResponse{},
+			Errors: map[int]any{http.StatusConflict: mergeConflictProblem{}},
+		},
+		{
+			Method: http.MethodDelete, Path: "/me/identities/discord", Access: httpx.AccessMember, Handler: m.handleUnlinkDiscord,
+			Response: httpx.NoContent{},
+		},
+		{
+			Method: http.MethodPost, Path: "/me/account-merges", Access: httpx.AccessMember, Handler: m.handleConfirmAccountMerge,
+			Request: confirmAccountMergeRequest{}, Response: confirmAccountMergeResponse{},
+		},
 	}
 }
 

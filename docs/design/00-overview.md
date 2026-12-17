@@ -29,7 +29,7 @@ OneShort 是遊戲組隊平台。本 repo 提供模組化單體後端，使用 G
 4. **訪客是拋棄式帳號**：受限的帳號種類，要操作時才建立，過期自動清除。
 5. **讀時 join，不複製**：角色顯示資料一律即時查詢。
 6. **模組擁有自己的資料**：每個模組一個 PostgreSQL schema；跨模組只能呼叫公開介面或讀取對方公開的 `_v` view。
-7. **Go 程式碼為唯一來源**：HTTP 層用 Gin 手寫（[ADR-DRAFT-12](../adr/ADR-DRAFT-12-gin-handwritten-http.md)），開發期不維護手寫 YAML 契約檔，接前端時再由 Go 程式碼（`Routes()`、struct、`internal/events`）自動匯出規格或 TypeScript 型別（[ADR-DRAFT-13](../adr/ADR-DRAFT-13-code-first-contract-export.md)，做法見 [ADR-DRAFT-35](../adr/ADR-DRAFT-35-contract-export.md)）。
+7. **Go 程式碼為唯一來源**：HTTP 層用 Gin 手寫（[ADR-DRAFT-12](../adr/ADR-DRAFT-12-gin-handwritten-http.md)），不維護手寫 YAML 契約檔，`make contract` 由 Go 程式碼（`Routes()` 的型別宣告、struct、`internal/events`、錯誤碼）匯出 `api/openapi.json`（[ADR-DRAFT-13](../adr/ADR-DRAFT-13-code-first-contract-export.md)，做法見 [ADR-DRAFT-35](../adr/ADR-DRAFT-35-contract-export.md)）。
 8. **先簡單、量測後再加**：快取、副本、拆服務都要有量測證據。
 
 ## 4. 決策摘要

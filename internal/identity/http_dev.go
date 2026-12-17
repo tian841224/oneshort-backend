@@ -14,7 +14,10 @@ import (
 // DevRoutes 回傳開發環境專用路由；組裝根只在 local 環境掛載。
 func (m *Module) DevRoutes() []httpx.Route {
 	return []httpx.Route{
-		{Method: http.MethodPost, Path: "/dev/sessions", Access: httpx.AccessPublic, Handler: m.handleCreateDevSession},
+		{
+			Method: http.MethodPost, Path: "/dev/sessions", Access: httpx.AccessPublic, Handler: m.handleCreateDevSession,
+			Request: devSessionRequest{}, Response: devSessionResponse{},
+		},
 	}
 }
 
