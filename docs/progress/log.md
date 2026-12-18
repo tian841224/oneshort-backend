@@ -1192,3 +1192,13 @@
 - **驗證**　匯出器單元測試以 fixture 涵蓋命名、必填、可 null、binding、列舉、錯誤回應與即時事件規則，並以專案實際輸出抽查 ADR 驗證方式列出的例子；openapi-typescript 7.13.0 轉換成功，`RealtimeEvent` 可依 `type` 縮小型別。
 - **影響前端契約**　新增 `api/openapi.json` 作為 API 使用端的契約來源；API 行為不變。
 - **下一步**　7.2b 執行期核對。
+
+## 2026-12-18 — 處理審查建議 Issue（#129–#146）
+
+- **分支／PR**　`claude/magical-maxwell-ksb92u` → `develop`。
+- **完成**　整隊編輯「已佔用席位不能關閉招募」的檢查抽成共用函式（#138）。看房者隊聊的換密碼、改審核與隱藏三條路徑，補上重新進房後不補發資格失效期間訊息的斷言（#134）。契約匯出器的檔頭與測試註解移除 ADR 編號，改寫成描述行為（#145）。
+- **補記 2026-12-17 的前後端文件分離（#139，#143）**　前端改由獨立 repo 維護架構、決策與部署文件，本 repo 只保留 API 契約事實與共用資源（網域、Origin 白名單、監控 stack）。受影響文件：ADR-DRAFT-10（前端監控移出範圍）、ADR-DRAFT-35（交付對象改為 API 使用端）、ADR 索引、framework/05、07 §5.1（改寫為回應內容契約）、08（E2E 不在本 repo）、10、11（移除 Faro、`@vercel/otel` 與 Vercel 額度）、roadmap（移除「前端並行」，改寫 7.4、7.7）。
+- **無須修改**　回報送出前的個資提醒仍記錄在 design/06、design/07 與 C122，且 design/06 把它列為回報路由開放的條件（#141）。framework/10 開頭已註明前端欄位只記錄平台與網域、前端部署不在範圍，7.7 只列後端元件，兩者一致（#142）。framework/07 §5.1 刪除的是前端自身的渲染規則，後端安全標頭與回應內容契約保留（#140）。progress log 只能在檔尾追加，既有紀錄的分支狀態是撰寫當下的快照（#146）。migration 失敗會在部署第一步中止、不上線新版，C157 已決定不轉換開發期資料（#136）。線上角色名單的成本屬待量測的推測，路由尚未掛載（#129）。
+- **驗證**　`make check` 通過；並以 PostgreSQL 16 與 Redis 個別確認 `TestReplacement_IsOpen` 與 `TestPartyVisitorChat_*` 通過。
+- **未完成／已知限制**　下次 `develop` → `demo` 部署前，先在 Demo 資料庫確認 `party.parties` 沒有 `requires_password` 與 `requires_approval` 同時為 true 的資料，否則 `parties_join_mode_ck` 的 migration 會失敗。7.5 壓力測試目前未列線上角色名單。
+- **下一步**　追蹤本 PR 的 CI 與審查結果。
