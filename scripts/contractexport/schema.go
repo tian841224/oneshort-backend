@@ -1,4 +1,4 @@
-// 用途：把 Go 型別轉成 JSON Schema。命名、必填、可 null、binding 規則與列舉的對應方式見 ADR-DRAFT-35 決策第 3 點；
+// 用途：把 Go 型別轉成 JSON Schema，處理元件命名、必填、可 null、binding 規則與列舉值；
 // 無法對應的型別一律回傳錯誤，不猜測。
 
 package main
