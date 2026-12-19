@@ -29,6 +29,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
 	"github.com/tian841224/oneshort-backend/internal/platform/idempotency"
+	"github.com/tian841224/oneshort-backend/internal/platform/imagefetch"
 	"github.com/tian841224/oneshort-backend/internal/platform/observability"
 	"github.com/tian841224/oneshort-backend/internal/platform/outbox"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
@@ -50,6 +51,8 @@ type Container struct {
 	Migrator *db.Migrator
 	Redis    *redis.Client
 	Limiter  *ratelimit.Limiter
+	// Images 是角色頭像與公會圖示共用的外部圖片讀取。
+	Images imagefetch.Fetcher
 	// Control 是 api 實例之間的控制頻道 rt:control（例如 session 撤銷）。
 	Control *realtime.Control
 	// Publisher 負責 commit 後直接發布即時事件到 rt:events（系統訊息、聊天與撤銷快速通道）。
@@ -88,6 +91,8 @@ type Platform struct {
 	Metrics  *observability.Metrics
 	Discord  identity.DiscordClient
 	Telegram moderation.TelegramSender
+	// Images 讀取並驗證外部圖片連結；留空時使用正式的連外實作，測試注入 imagefetch.Fake。
+	Images imagefetch.Fetcher
 
 	// PresenceKey 供共用 Redis 的測試隔離在線租約與每日統計，留空時沿用全站預設值。
 	PresenceKey string
@@ -137,6 +142,10 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 	}
 	c.Outbox = outbox.NewWriter(p.Clock, outbox.WithDirectPublisher(c.Publisher))
 	c.Catalog = catalog.New(catalog.Deps{Pool: p.Pool, Tx: c.Tx, Logger: p.Logger})
+	c.Images = p.Images
+	if c.Images == nil {
+		c.Images = imagefetch.New()
+	}
 	discordClient := p.Discord
 	if discordClient == nil {
 		discordClient = discord.NewHTTPClient(discord.ClientConfig{
@@ -159,6 +168,8 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		DiscordClientSecret: p.Config.DiscordClientSecret,
 		TrustedProxyHops:    p.Config.Environment.HTTP.TrustedProxyHops,
 		AllowDevSessions:    p.Config.AppEnv.IsLocal(),
+		Images:              c.Images,
+		Limiter:             c.Limiter,
 	})
 	c.Resolver = c.Identity
 	c.Messaging = messaging.New(messaging.Deps{
@@ -199,6 +210,7 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		Identity:         c.Identity,
 		Limiter:          c.Limiter,
 		TrustedProxyHops: p.Config.Environment.HTTP.TrustedProxyHops,
+		Images:           c.Images,
 	})
 	c.Moderation = moderation.New(moderation.Deps{
 		Logger: p.Logger,

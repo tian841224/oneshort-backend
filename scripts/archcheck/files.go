@@ -80,7 +80,7 @@ func stripSQLComments(s string) string {
 }
 
 // codeShape 是錯誤碼必須符合的 <範圍>_<原因> 格式。
-var codeShape = regexp.MustCompile(`^(IDENTITY|CATALOG|PARTY|GUILD|GUIDE|MESSAGING|MODERATION|STATS|ACCESS|REQUEST|IDEMPOTENCY|SYSTEM)_[A-Z0-9_]+$`)
+var codeShape = regexp.MustCompile(`^(IDENTITY|CATALOG|PARTY|GUILD|GUIDE|MESSAGING|MODERATION|STATS|ACCESS|REQUEST|IDEMPOTENCY|MEDIA|SYSTEM)_[A-Z0-9_]+$`)
 
 // checkErrorCodes 檢查：錯誤碼格式是 <範圍>_<原因>；業務模組的錯誤只能宣告在主套件或 domain 子套件的
 // errors.go；同一模組內同一個錯誤碼只能宣告一次。

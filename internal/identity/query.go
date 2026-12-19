@@ -1,12 +1,15 @@
 // 用途：identity 的唯讀查詢。GetMe 給 `GET /me` 使用，從資料庫即時讀取（不經 session 快取），
 // 讓角色、登入方式與期限的變更立即反映；GetQuickLoginStatus 查詢角色代碼的快速登入狀態；
-// ListMyCharacters 列出目前帳號的全部角色，CountMembers 統計正式會員人數，私訊依帳號或角色查詢資格。
+// ListMyCharacters 列出目前帳號的全部角色，CountMembers 統計正式會員人數，私訊依帳號或角色查詢資格；
+// CharacterAvatar 讀取並重新檢查角色頭像，供公開的顯示路由使用。
 
 package identity
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -14,6 +17,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/identity/sqlcgen"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
+	"github.com/tian841224/oneshort-backend/internal/platform/imagefetch"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
 
@@ -142,6 +146,7 @@ type Character struct {
 	Level      int16
 	IsPrimary  bool
 	IsActive   bool
+	AvatarURL  *string
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
 	DeletedAt  *time.Time
@@ -184,8 +189,28 @@ func characterFromRow(r sqlcgen.IdentityCharacter) Character {
 		Level:      r.Level,
 		IsPrimary:  r.IsPrimary,
 		IsActive:   r.DeletedAt == nil,
+		AvatarURL:  r.AvatarUrl,
 		CreatedAt:  r.CreatedAt,
 		UpdatedAt:  r.UpdatedAt,
 		DeletedAt:  r.DeletedAt,
 	}
+}
+
+// CharacterAvatar 讀取未停用角色已儲存的頭像連結並重新檢查內容。沒有設定、角色不存在或已停用、
+// 讀取失敗或內容不符時一律回 imagefetch.ErrNotAvailable，讓前端改顯示預設圖。
+func (m *Module) CharacterAvatar(ctx context.Context, characterID uuid.UUID) (imagefetch.Image, error) {
+	url, err := sqlcgen.New(m.pool).GetActiveCharacterAvatarURL(ctx, characterID)
+	if db.IsNoRows(err) || (err == nil && url == nil) {
+		return imagefetch.Image{}, imagefetch.ErrNotAvailable
+	}
+	if err != nil {
+		return imagefetch.Image{}, fmt.Errorf("identity.CharacterAvatar: 查詢頭像連結失敗: %w", err)
+	}
+	img, err := m.images.Fetch(ctx, *url)
+	if err != nil {
+		m.logger.DebugContext(ctx, "角色頭像讀取失敗",
+			slog.String("character_id", characterID.String()), slog.Bool("too_large", errors.Is(err, imagefetch.ErrTooLarge)))
+		return imagefetch.Image{}, imagefetch.ErrNotAvailable
+	}
+	return img, nil
 }

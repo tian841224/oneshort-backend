@@ -73,6 +73,14 @@ func (m *Module) Routes() []httpx.Route {
 			URI: characterURI{}, Response: httpx.NoContent{},
 		},
 		{
+			Method: http.MethodGet, Path: "/characters/:characterId/avatar", Access: httpx.AccessPublic, RateLimit: ratelimit.MediaImage, Handler: m.handleCharacterAvatar,
+			URI: characterURI{}, Response: httpx.Image{},
+		},
+		{
+			Method: http.MethodPost, Path: "/media/previews", Access: httpx.AccessSession, RateLimit: ratelimit.MediaPreview, Handler: m.handleMediaPreview,
+			Request: mediaPreviewRequest{}, Response: httpx.Image{},
+		},
+		{
 			Method: http.MethodPost, Path: "/me/identities/discord", Access: httpx.AccessMember, Handler: m.handleLinkDiscord,
 			Request: linkDiscordRequest{}, Response: linkDiscordResponse{},
 			Errors: map[int]any{http.StatusConflict: mergeConflictProblem{}},

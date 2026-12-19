@@ -198,6 +198,12 @@ func (d *contractDoc) checkBody(resp map[string]any, e httpx.ContractExchange) [
 	if !ok {
 		return []string{fmt.Sprintf("回應的 Content-Type %q 不在契約內", mediaType)}
 	}
+	if s, _ := media["schema"].(map[string]any); s["format"] == "binary" {
+		if len(e.Body) == 0 {
+			return []string{"圖片回應的 body 是空的"}
+		}
+		return nil
+	}
 	var body any
 	if err := decodeJSON(e.Body, &body); err != nil {
 		return []string{fmt.Sprintf("回應不是合法的 JSON：%v", err)}

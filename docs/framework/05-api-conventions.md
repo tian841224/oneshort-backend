@@ -204,6 +204,7 @@ type Error struct {
 | `X-Request-ID` | 每個回應（沿用客戶端提供的或自行產生） |
 | `Cache-Control: no-store` | 所有含個人資料的回應（預設） |
 | `Cache-Control: public, max-age=300` | 只限 catalog |
+| `Cache-Control: public, max-age=3600`、`X-Content-Type-Options: nosniff` | 只限角色頭像與公會圖示的圖片回應（`GET /characters/{characterId}/avatar`、`GET /guilds/{guildId}/icon`），一律經 `httpx.WritePublicImage` 輸出並移除 `Set-Cookie`；讀取失敗的 404 維持 `no-store` |
 | `Retry-After` | 429、503，能估計等待時間時才附上（整數秒，至少 1） |
 | `X-Oneshort-Session: changed` | session 換發或清除時（§6） |
 | `Idempotent-Replayed: true` | 冪等重放的回應（§8） |

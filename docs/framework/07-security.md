@@ -114,12 +114,25 @@ func From(ctx context.Context) Principal
 | `chat_lobby` | 每 5 秒 1（帳號） | 大廳（WebSocket `chat.send`，由 gateway 套用） |
 | `chat_party`／`chat_guild` | 每秒 1，可突發 5（帳號） | 隊伍與私訊共用 `chat_party`，公會聊天使用 `chat_guild` |
 | `ws_connect` | 每分鐘 120（IP） | `GET /ws` 握手升級前限流（不與 `query` 共用） |
+| `media_image` | 每分鐘 300（IP） | `GET /characters/{characterId}/avatar`、`GET /guilds/{guildId}/icon`，每次請求會連外讀圖 |
+| `media_preview` | 每分鐘 10（IP） | `POST /media/previews`，以及儲存新的角色頭像或公會圖示連結時；兩者共用同一份額度，讀取任意使用者提供的連結 |
 | `ws_anonymous` | 同一 IP 同時 50 條連線 | 沒有 session 的 WebSocket 連線（gateway 在 upgrade 前檢查；這是同時連線數，不是速率） |
 
 - PIN 錯誤節流獨立於 HTTP 限流類別表之外，由 `internal/identity` 以 Redis Lua + TTL（出錯時退回單機記憶體）實作，依來源 IP 與全站失敗次數節流、不鎖本人，規則見 [design/02 §4.2](../design/02-identity-and-session.md#pin-錯誤節流刻意變更-c482026-12-02-tian-確認) 與 [ADR-DRAFT-15](../adr/ADR-DRAFT-15-redis-pin-throttling.md)。
 - 類別由路由在程式碼宣告（`httpx.Route.RateLimit`，值是 `ratelimit.Class`）。沒有宣告的 GET、HEAD 用 `query`，其他方法用 `write`。`httpx.Mount` 遇到不在表中的類別時啟動失敗。
 - 超過限制回 429 `REQUEST_RATE_LIMITED` 並附 `Retry-After`（秒，無條件進位）。冪等處理與 handler 都在這些檢查之後。公開且依 IP 限流的寫入只有明確啟用 `IdempotentWithSession` 且有 session 時才處理冪等鍵。
 - 實作（2026-12-03，roadmap 1.1）：Redis Lua 腳本一次判斷一個類別的所有規則，全部通過才扣額度（被擋的請求不消耗額度）；key 是 `rl:{<類別>:<對象>}:<規則序號>`，額度回滿時自動過期。時間來自注入的 clock，不用 Redis 的 `TIME`。Redis 出錯後 5 秒內直接用記憶體計算，不再等 Redis 逾時；切換與恢復各寫一次 log。`party_password`（含 `Limiter.Refund`：GCRA 的 tat 往回推一個間隔，推回後不晚於現在就刪除紀錄，所以退還不會讓額度超過上限）已於 3.2 加入；`chat_*`、`ws_anonymous` 隨各自的階段加入。
+
+## 6.1 連外讀取使用者提供的網址
+
+只有 `internal/platform/imagefetch` 可以依使用者提供的網址連外（角色頭像與公會圖示，[ADR-DRAFT-37](../adr/ADR-DRAFT-37-image-proxy.md)）。新增其他連外功能時沿用它，或比照以下規則：
+
+- 撥號時以 `net.Dialer.Control` 檢查實際連線的 IP，只允許公開位址；不能只在連線前解析一次網域（DNS rebinding）。擋下本機、私有、link-local（含 169.254.169.254）、CGNAT、保留與文件範例網段、多播、未指定、IPv4-mapped 與 NAT64 位址。
+- 只接受 HTTPS、不含帳密的連結；每一次重新導向都重新檢查，限制次數。
+- `Transport.Proxy` 設為 nil；不帶 cookie、使用者 IP 或憑證；User-Agent 用通用名稱。
+- 設定總逾時與讀取上限，超過就停止讀取；格式與 `Content-Type` 依實際內容判斷，回傳時加 `X-Content-Type-Options: nosniff`，不轉送來源的標頭。
+- 交易 callback 內不連外；顯示用路由只收資源 ID，收任意網址的路由限 session 並另設限流。
+- 測試以建構參數換掉位址檢查連到本機測試伺服器，正式組裝沒有開關；整合測試注入 `imagefetch.Fake`。
 
 ## 7. 機密與加密
 

@@ -30,7 +30,7 @@ covers:
 |---|---|---|
 | `accounts` | `id`, `kind`, `is_admin`, `pin_hash`, `created_at`, `upgraded_at`, `guest_expired_at`, `merged_into` | `kind IN ('MEMBER','GUEST')`；訪客 `pin_hash` 必為 NULL、不能是管理員、沒有 `upgraded_at`；`guest_expired_at` 只有訪客有；`merged_into` 只有會員有、不能指向自己（被指向的帳號刪除時設 NULL） |
 | `auth_identities` | `id`, `account_id`, `provider`, `subject`, `created_at` | `UNIQUE(provider, subject)`；`UNIQUE(account_id, provider)`（一個帳號只綁一個 Discord）；`provider IN ('DISCORD')`；帳號刪除時 cascade |
-| `characters` | `id`, `account_id`, `code`, `name`, `job_class_id`, `level`, `is_primary`, `created_at`, `updated_at`, `deleted_at` | `code` 一律存正規化後的值（見下方），只能是大寫英數字 1–8 碼，部分唯一（`WHERE code IS NOT NULL`，含已刪除的角色）；`name` 1–20 字元（會員角色與訪客暱稱相同）；`job_class_id` 外鍵到 `catalog.job_classes`（`ON DELETE RESTRICT`）；每帳號最多一個未刪除的主角色；`level` 1–200；帳號刪除時 cascade |
+| `characters` | `id`, `account_id`, `code`, `name`, `job_class_id`, `level`, `is_primary`, `avatar_url`, `created_at`, `updated_at`, `deleted_at` | `avatar_url` 可為 null、最多 512 字（`characters_avatar_url_ck`，C163）；`code` 一律存正規化後的值（見下方），只能是大寫英數字 1–8 碼，部分唯一（`WHERE code IS NOT NULL`，含已刪除的角色）；`name` 1–20 字元（會員角色與訪客暱稱相同）；`job_class_id` 外鍵到 `catalog.job_classes`（`ON DELETE RESTRICT`）；每帳號最多一個未刪除的主角色；`level` 1–200；帳號刪除時 cascade |
 | `sessions` | `id`, `token_hash`, `account_id`, `current_character_id`, `created_at`, `last_seen_at`, `expires_at`, `absolute_expires_at`, `revoked_at`, `user_agent`, `ip` | `UNIQUE(token_hash)`，`token_hash` 固定 32 bytes；`account_id` `ON DELETE CASCADE`；`current_character_id` `ON DELETE SET NULL`；`expires_at <= absolute_expires_at`（訪客 `absolute_expires_at` 為 NULL）；`user_agent` 最多 512 字元（超過由程式截斷） |
 | `bans` | `id`, `provider`, `subject`, `reason`, `banned_by`, `banned_until`, `created_at`, `lifted_at`, `lifted_by` | `reason` 可為 NULL，有值時不得全空白且最多 500 字，受 `bans_reason_ck` 約束。`bans_created_idx` 支援依建立時間及 ID 由大到小分頁。一個 identity 最多一筆有效封禁（「有效」取決於現在時間，無法寫成約束，由封禁交易上鎖後檢查）；`banned_until` NULL = 永久、有值時要晚於 `created_at`；解除封禁保留紀錄，寫入 `lifted_at`／`lifted_by`（2026-12-04 Tian 確認）；`banned_by`、`lifted_by` 指向的帳號刪除時設 NULL |
 | `merge_intents` | `token_hash`, `source_account_id`, `target_account_id`, `expires_at` | Discord 綁定衝突時的一次性合併確認 token；`token_hash` 固定 32 bytes；來源與目標不能相同；任一方帳號刪除時 cascade |
@@ -55,7 +55,7 @@ Telegram 指令的固定作者也是 `MEMBER`，沒有角色、PIN、外部身�
 | 會員期限 | 滑動：最後活動 + 30 天；絕對上限：建立後 90 天 |
 | 什麼算活動 | 帶此 session 的任何 HTTP request；WebSocket 心跳（伺服器收到客戶端的 pong） |
 | 延展寫入節流 | `last_seen_at` 距今超過 10 分鐘才寫一次；實際到期最多比理論值早 10 分鐘 |
-| Cookie 期限 | 固定設長（訪客 30 天、會員到 `absolute_expires_at`），在 HTTP 延展時一併重設；**伺服器端 `expires_at` 才是唯一有效性依據**。這樣只靠 WebSocket 延展時，瀏覽器的 cookie 也不會先過期 |
+| Cookie 期限 | 固定設長（訪客 30 天、會員到 `absolute_expires_at`），在 HTTP 延展時一併重設（公開快取的圖片回應除外，見下方 `Touch` 說明）；**伺服器端 `expires_at` 才是唯一有效性依據**。這樣只靠 WebSocket 延展時，瀏覽器的 cookie 也不會先過期 |
 | 登入時重驗 | 若請求開始時帶有可用的 session，快速登入（含註冊）與 Discord 登入會在取得帳號鎖後，依當下時間重驗 session。等候期間已到期就回 401 `ACCESS_SESSION_REQUIRED`，登入交易不改訪客資料或席位 |
 | 換發 token（輪換） | 只在本人的請求中發生：登入、訪客升級、帳號合併時發新 token 並撤銷舊的。切換目前角色不換 token |
 | 撤銷 | 設 `revoked_at`，並在 Redis `rt:control` 廣播 `session.revoked`，所有 api 實例清快取並關閉該 session 的 WebSocket |
@@ -72,6 +72,7 @@ Telegram 指令的固定作者也是 `MEMBER`，沒有角色、PIN、外部身�
 - 登出 commit 後先清本實例的快取，再在 `rt:control` 發布 `session.revoked`；發布失敗只記 log，其他實例最晚在快取 TTL 後拒絕舊 token。
 - 快取版本（本實例記憶體快取的計數）：每次撤銷（登出、收到撤銷廣播、重新訂閱清空）都讓版本加一；`Resolve` 查資料庫之前記下版本，版本變了就不把查到的結果寫進快取，避免剛撤銷的 session 在清除之後才被寫回。`Touch` 沒延展到時只移除該項目、不改版本，不影響其他請求的快取寫入。
 - 登出時中介層可能先延展並重設 cookie；`ClearSessionCookie` 會移除同一回應中先前寫入的 session cookie，回應只留下刪除指令。
+- 可公開快取的圖片回應（`GET /characters/{characterId}/avatar`、`GET /guilds/{guildId}/icon` 的 200）由 `httpx.WritePublicImage` 輸出，會移除中介層延展時寫入的 `Set-Cookie`，避免共用快取把 session token 交給其他使用者。這次延展已寫入伺服器端，cookie 要等下一次延展（10 分鐘節流後的非圖片請求）才重設；cookie 本來就設得長，有效性仍以伺服器端 `expires_at` 為準。
 - 減少不必要的資料庫查詢：格式不可能是 session token 的 cookie（不是 `crypto.NewToken` 的 43 字元 base64url）直接當成沒登入，`Resolve`、`Logout` 都不查資料庫；session 解析由 `httpx.Mount` 放在每個一般路由的處理鏈裡。Telegram webhook、不存在的路徑（404）與方法不符的請求（405）都不解析 session。寫入請求的 Origin 檢查在解析之前。
 - 使用帳號限流的路由須先解析 session。符合 token 格式且未命中快取的請求通過解析防洪後，會先查一次 `token_hash` 唯一索引。不認得的 token 不快取。依 IP 限流的公開路由在 session 解析前就檢查 IP 額度，超額時不查資料庫（[framework/07 §6](../framework/07-security.md#6-限流platformratelimit)）。
 
@@ -272,7 +273,7 @@ Discord 登入、綁定和確認合併在帳號鎖之前取該 Discord ID 的共
 - 角色更新**不再發布投影事件**：其他模組的顯示一律 JOIN `character_profiles_v`，自動拿到最新值。
 - 角色更新（`PATCH /me/characters/{characterId}` 有實際異動時）與軟刪除（`DELETE /me/characters/{characterId}` 首次停用時）會在同一個交易內透過 outbox 發送 `character.updated` 即時事件到 `account:{id}`，payload 帶完整顯示欄位 `{character_id, code, name, job_class_id, level, is_active}`（訪客 `code` 為 `null`），讓前端直接刷新自己的畫面（2026-12-07 Tian 確認）。
 - 切換目前角色：`PATCH /me/session { current_character_id }`，同時設為主角色，透過 `account.sessions_invalidated` 清該帳號 session 快取（不換發 session cookie）。
-- **A.4 設計草稿（待確認，YouTrack `OS-37`）**：擬為角色新增可編輯的頭像連結欄位（僅接受公開 HTTPS 圖片直連、上限 512 字元、支援傳 `null` 清除恢復預設圖），並須於伺服器端獨立驗證實際圖片內容可解碼且原始檔案大小不超過 512 KB（524,288 位元組），同時防範存取非公開位址或夾帶憑證；具體欄位名稱與驗證契約待確認（[00 §5 Q31](00-overview.md#5-待確認事項)）。
+- **角色頭像（C163，YouTrack `OS-37`、`OS-42`）**：角色新增 `avatar_url`（HTTPS、不含帳密、最多 512 字，傳 `null` 清除恢復預設圖），建立與更新時於交易外以 `imagefetch` 實際讀取一次，原始檔不超過 524,288 位元組且須為 PNG、JPEG、GIF 或 WebP，否則回 400（欄位 `avatar_url`，`MEDIA_IMAGE_TOO_LARGE` 或 `MEDIA_IMAGE_UNREADABLE`）。讀取新連結前扣 `media_preview` 的 IP 額度（與預覽共用），更新時與已存值相同就不重新讀取。`GET /characters/{characterId}/avatar` 公開，每次重新讀取並檢查，通過才回傳圖片（瀏覽器快取 1 小時），其餘一律 404 `MEDIA_IMAGE_NOT_AVAILABLE`。`POST /media/previews` 供設定時預覽未儲存的連結，限 session。做法與 SSRF 防護見 [ADR-DRAFT-37](../adr/ADR-DRAFT-37-image-proxy.md)。
 
 ### 設定／更新 PIN
 

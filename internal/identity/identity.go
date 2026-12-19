@@ -16,9 +16,11 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/identity/discord"
 	"github.com/tian841224/oneshort-backend/internal/platform/clock"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
+	"github.com/tian841224/oneshort-backend/internal/platform/imagefetch"
 	"github.com/tian841224/oneshort-backend/internal/platform/outbox"
 	"github.com/tian841224/oneshort-backend/internal/platform/page"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
+	"github.com/tian841224/oneshort-backend/internal/platform/ratelimit"
 )
 
 // TelegramAdminID 是 Telegram 指令的固定系統作者，不列入會員人數。
@@ -79,6 +81,11 @@ type MessagingLifecycle interface {
 	LeaveDirectRooms(ctx context.Context, tx db.Tx, accountID uuid.UUID) error
 }
 
+// ImageQuota 是讀取外部圖片前扣額度用的限流器，由 *ratelimit.Limiter 實作。
+type ImageQuota interface {
+	Allow(ctx context.Context, class ratelimit.Class, subject string) (ratelimit.Decision, error)
+}
+
 // Deps 是 identity 需要的平台元件；完整服務在 Wire 後透過 Validate 檢查必要依賴。
 // Redis 可降級為單機記憶體；PINMetrics 與 key 前綴可依情境設定。
 type Deps struct {
@@ -103,6 +110,10 @@ type Deps struct {
 	OAuthStatePrefix string
 	// TrustedProxyHops 用來取得來源 IP 記在 session 上（環境設定 HTTP.TrustedProxyHops）。
 	TrustedProxyHops int
+	// Images 讀取並驗證角色頭像連結；只呼叫 New 的部分組裝可省略，需要時回傳 imagefetch.ErrUnreadable。
+	Images imagefetch.Fetcher
+	// Limiter 扣儲存新頭像連結時的讀取額度（ratelimit.MediaPreview）；只呼叫 New 的部分組裝可省略，此時不扣額度。
+	Limiter ImageQuota
 	// AllowDevSessions 控制是否允許呼叫開發用免 PIN 建立／切換 session 用例，僅本機環境可開啟。
 	AllowDevSessions bool
 }
@@ -119,6 +130,8 @@ type Module struct {
 	pinThrottle      *pinThrottle
 	pinPepper        string
 	discord          DiscordClient
+	images           imagefetch.Fetcher
+	imageQuota       ImageQuota
 	oauthState       oauthStateCodec
 	oauthStateGuard  *oauthStateGuard
 	sessions         *sessionCache
@@ -157,6 +170,10 @@ func (m *Module) Validate() error {
 // New 建立可組裝的模組；完整服務在 Wire 後呼叫 Validate，再開始處理請求。
 func New(d Deps) *Module {
 	logger := d.Logger.With(slog.String("module", "identity"))
+	images := d.Images
+	if images == nil {
+		images = imagefetch.Unavailable()
+	}
 	return &Module{
 		pool:             d.Pool,
 		tx:               d.Tx,
@@ -168,6 +185,8 @@ func New(d Deps) *Module {
 		pinThrottle:      newPINThrottle(d.Redis, d.Clock, logger, d.PINThrottlePrefix),
 		pinPepper:        d.PINPepper,
 		discord:          d.Discord,
+		images:           images,
+		imageQuota:       d.Limiter,
 		oauthState:       newOAuthStateCodec(d.DiscordClientSecret),
 		oauthStateGuard:  newOAuthStateGuard(d.Redis, d.Clock, logger, d.OAuthStatePrefix),
 		sessions:         newSessionCache(sessionCacheCapacity, sessionCacheTTL),

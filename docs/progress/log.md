@@ -1290,3 +1290,12 @@
 - **決策**　C162（使用者確認：不合法回 400、職業要檢查存在、目標上限 64 字、只有空白不篩選）。design/03 列表篩選同步。
 - **影響前端契約**　`GET /parties` 查詢參數與快速加入請求的三個欄位新增限制與說明；不存在的職業、超過 64 字的目標改回 400，只有空白的目標改為不篩選。
 - **下一步**　開 PR。
+
+## 2026-12-20 — 角色頭像與公會圖示代理驗證（B-015／OS-42，OS-37 的後端部分）
+
+- **分支／PR**　`feat/os-42-image-proxy`，基於 `develop` 的 `6adc16e`（OS-41 的 PR #158 合併後）。
+- **完成**　新增 `internal/platform/imagefetch`：撥號時只允許公開位址，每次重新導向重新檢查（最多 3 次），不使用環境變數代理、不帶 cookie，總逾時 5 秒，容量上限 524,288 位元組，以檔頭判斷 PNG、JPEG、GIF、WebP 與長寬（各最多 4096）。角色新增 `avatar_url`（migration `20261219120000`），角色與公會圖示在建立、更新前於交易外實際讀取。新增 `GET /characters/{characterId}/avatar`、`GET /guilds/{guildId}/icon`（公開，`media_image` 限流，成功快取 1 小時，失敗 404 `MEDIA_IMAGE_NOT_AVAILABLE`）與 `POST /media/previews`（session，`media_preview` 依 IP 限流，儲存新連結時也扣同一份額度；重送與已存值相同的連結不重新讀取）。契約新增 `httpx.Image` 圖片回應，testkit 核對器不把圖片當 JSON 解碼；錯誤碼新增 `MEDIA` 範圍。整合測試預設注入 `imagefetch.Fake`。
+- **決策**　Q31 確認（C163、ADR-DRAFT-37）：後端代理讀取、支援四種格式（新增 `golang.org/x/image`，連帶升級 `x/sys`、`x/text` 小版本）、預覽路由、前端一律請求代理路由不加 `has_avatar`、瀏覽器快取 1 小時。
+- **影響前端契約**　新增三條路由與 `MEDIA_IMAGE_*` 三個錯誤碼；角色的建立、更新請求與回應新增 `avatar_url`；公會 `icon_url` 儲存前會實際讀取，不可讀或超過容量改回 400。
+- **已知限制**　Discord 附件連結會到期，到期後改顯示預設圖；原圖變更最多 1 小時後反映；讀取失敗的 404 不快取，每次顯示都會重新連外。讀取在交易外、權限與擁有者檢查在交易內，所以權限不足的更新仍可能先連外讀取一次；儲存新連結與預覽共用 `media_preview` 的 IP 額度（每分鐘 10 次）。使用者自己改圖後，前端以 `?v=<updated_at>` 避開快取。只解析檔頭不完整解碼。
+- **下一步**　開 PR，合併後把 OS-42 改成 Complete，並在 OS-37 註明後端已就緒。

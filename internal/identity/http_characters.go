@@ -14,6 +14,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
+	"github.com/tian841224/oneshort-backend/internal/platform/ratelimit"
 )
 
 type characterURI struct {
@@ -25,6 +26,7 @@ type createCharacterRequest struct {
 	Name       *string `json:"name" binding:"required" contract:"minLength=1,maxLength=20" doc:"名稱長度以原始輸入的字元數計算，上限 20 字；去掉前後空白後不能是空的，儲存的是去掉前後空白後的值。"`
 	JobClassID *int16  `json:"job_class_id" binding:"required" contract:"minimum=0" doc:"必須是存在的職業。"`
 	Level      *int    `json:"level" binding:"required" contract:"minimum=1,maximum=200"`
+	AvatarURL  *string `json:"avatar_url" contract:"maxLength=512" doc:"選填。可公開讀取的 HTTPS 圖片直連，最多 512 字；伺服器儲存前會實際讀取，原始檔不可超過 524,288 位元組，格式須為 PNG、JPEG、GIF 或 WebP。讀取前扣 media_preview 額度（依 IP、與 POST /media/previews 共用，不足回 429）。"`
 }
 
 type updateCharacterRequest struct {
@@ -33,6 +35,7 @@ type updateCharacterRequest struct {
 	JobClassID opt.Optional[int16]  `json:"job_class_id" contract:"nonnull,minimum=0" doc:"有傳時才檢查。必須是存在的職業。"`
 	Level      opt.Optional[int]    `json:"level" contract:"nonnull,minimum=1,maximum=200"`
 	IsActive   opt.Optional[bool]   `json:"is_active" contract:"nonnull"`
+	AvatarURL  opt.Optional[string] `json:"avatar_url" contract:"maxLength=512" doc:"可公開讀取的 HTTPS 圖片直連，最多 512 字；與已儲存的值不同時，伺服器儲存前會實際讀取，原始檔不可超過 524,288 位元組，格式須為 PNG、JPEG、GIF 或 WebP。讀取前扣 media_preview 額度（依 IP、與 POST /media/previews 共用，不足回 429）。與已儲存的值相同時不讀取也不扣額度。傳 null 清除。"`
 }
 
 type updateSessionRequest struct {
@@ -51,6 +54,7 @@ type characterResponse struct {
 	Level      int16     `json:"level"`
 	IsPrimary  bool      `json:"is_primary"`
 	IsActive   bool      `json:"is_active"`
+	AvatarURL  *string   `json:"avatar_url" doc:"已儲存的頭像連結，沒有設定時為 null。畫面顯示請使用 GET /characters/{characterId}/avatar。"`
 	CreatedAt  time.Time `json:"created_at"`
 	UpdatedAt  time.Time `json:"updated_at"`
 }
@@ -91,6 +95,9 @@ func (m *Module) handleCreateCharacter(c *gin.Context) error {
 		Name:       *req.Name,
 		JobClassID: *req.JobClassID,
 		Level:      *req.Level,
+		AvatarURL:  req.AvatarURL,
+
+		ImageQuotaSubject: httpx.RateLimitSubject(c.Request, ratelimit.MediaPreview, m.trustedProxyHops),
 	})
 	if err != nil {
 		return err
@@ -121,6 +128,9 @@ func (m *Module) handleUpdateCharacter(c *gin.Context) error {
 		JobClassID:  req.JobClassID,
 		Level:       req.Level,
 		IsActive:    req.IsActive,
+		AvatarURL:   req.AvatarURL,
+
+		ImageQuotaSubject: httpx.RateLimitSubject(c.Request, ratelimit.MediaPreview, m.trustedProxyHops),
 	})
 	if err != nil {
 		return err
@@ -189,6 +199,7 @@ func toCharacterResponse(ch Character) characterResponse {
 		Level:      ch.Level,
 		IsPrimary:  ch.IsPrimary,
 		IsActive:   ch.IsActive,
+		AvatarURL:  ch.AvatarURL,
 		CreatedAt:  ch.CreatedAt.UTC(),
 		UpdatedAt:  ch.UpdatedAt.UTC(),
 	}

@@ -58,7 +58,7 @@ WHERE id = sqlc.arg(id)
 
 -- name: ListLoginCharacters :many
 -- 只鎖登入會員的角色，保留停用資訊以選出目前可用的角色。
-SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at
+SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url
 FROM identity.characters
 WHERE account_id = sqlc.arg(account_id)
 ORDER BY id
@@ -66,7 +66,7 @@ FOR SHARE;
 
 -- name: LockAccountMergeCharacters :many
 -- 合併保留角色主鍵，按主鍵升序鎖定所有角色時允許通知參照發起角色。
-SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at
+SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url
 FROM identity.characters
 WHERE account_id = ANY(sqlc.arg(account_ids)::uuid[])
 ORDER BY id ASC

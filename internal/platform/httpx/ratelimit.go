@@ -34,7 +34,7 @@ func rateLimitClass(rt Route) ratelimit.Class {
 // 標示「依 IP」的類別（login 等）一律以來源 IP 計算。
 func rateLimit(class ratelimit.Class, opts MountOptions) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		d, err := opts.Limiter.Allow(c.Request.Context(), class, rateLimitSubject(c.Request, class, opts.TrustedProxyHops))
+		d, err := opts.Limiter.Allow(c.Request.Context(), class, RateLimitSubject(c.Request, class, opts.TrustedProxyHops))
 		if err != nil {
 			opts.Errors.Abort(c, err)
 			return
@@ -47,8 +47,8 @@ func rateLimit(class ratelimit.Class, opts MountOptions) gin.HandlerFunc {
 	}
 }
 
-// rateLimitSubject 決定限流要算在誰身上：帳號用 "a:<account_id>"，來源 IP 用 "ip:<key>"。
-func rateLimitSubject(r *http.Request, class ratelimit.Class, trustedProxyHops int) string {
+// RateLimitSubject 決定限流要算在誰身上（模組另外扣同一類別的額度時也用它，與路由層共用計數）：帳號用 "a:<account_id>"，來源 IP 用 "ip:<key>"。
+func RateLimitSubject(r *http.Request, class ratelimit.Class, trustedProxyHops int) string {
 	if p := principal.From(r.Context()); p.HasSession() && !class.ByIP() {
 		return "a:" + p.AccountID.String()
 	}

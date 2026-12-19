@@ -201,7 +201,7 @@ guild 另實作 `realtime.RoomAuthorizer`（`guild:` 前綴）。
 修改公會資料時：
 
 - 沒給的欄位維持原值；明確清空與沒給不同。
-- 描述給 `null`、空字串、或清洗後沒有文字 → 清空。圖示給 `null` 或空白 → 清空。
+- 描述給 `null`、空字串、或清洗後沒有文字 → 清空。圖示給 `null` 或空白 → 清空。圖示有值時，建立與更新前於交易外實際讀取一次（PNG、JPEG、GIF、WebP，原始檔不超過 524,288 位元組），失敗回 400（欄位 `icon_url`，`MEDIA_IMAGE_TOO_LARGE` 或 `MEDIA_IMAGE_UNREADABLE`，格式不合也是 `MEDIA_IMAGE_UNREADABLE`）。讀取新連結前扣 `media_preview` 的 IP 額度（與預覽共用），更新時與已存值相同就不重新讀取；顯示時由 `GET /guilds/{guildId}/icon` 重新檢查（C163、[ADR-DRAFT-37](../adr/ADR-DRAFT-37-image-proxy.md)）。
 - 人數上限給 `null` 或 `0` → 無上限；負數不合法；不能低於目前人數。
 - 等級門檻給 `null` → 重設為 0（無門檻）。
 - 離開「密碼」加入方式時清除密碼；改成「密碼」方式需提供非空密碼，已是密碼方式時不給密碼則沿用原密碼。

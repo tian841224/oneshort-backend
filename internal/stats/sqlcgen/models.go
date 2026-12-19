@@ -194,6 +194,7 @@ type IdentityCharacter struct {
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
 	DeletedAt  *time.Time
+	AvatarUrl  *string
 }
 
 type IdentityCharacterProfilesV struct {
