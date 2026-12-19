@@ -30,7 +30,7 @@ func (m *Module) QuickJoin(ctx context.Context, p principal.Principal, f ListFil
 	if f.Mine || f.GuildID != nil {
 		return QuickJoinResult{}, apperr.ErrValidation
 	}
-	if err := validateFilter(f); err != nil {
+	if err := m.validateFilter(ctx, f); err != nil {
 		return QuickJoinResult{}, err
 	}
 	var out QuickJoinResult

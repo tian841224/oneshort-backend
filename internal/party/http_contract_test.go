@@ -72,6 +72,9 @@ func TestContractFieldLimitsMatchDomain(t *testing.T) {
 		"listApplicationsQuery.Cursor":   cursor,
 		"listMyApplicationsQuery.Limit":  limit,
 		"listMyApplicationsQuery.Cursor": cursor,
+		"lobbyFilters.Level":             levelRange,
+		"lobbyFilters.JobClassID":        "minimum=0",
+		"lobbyFilters.Target":            fmt.Sprintf("maxLength=%d", domain.MaxCustomName),
 		"listPartiesQuery.Limit":         limit,
 		"listPartiesQuery.Cursor":        cursor,
 	}

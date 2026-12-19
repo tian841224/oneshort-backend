@@ -543,7 +543,7 @@ func TestPartyAPI_ListFiltersAndPagination(t *testing.T) {
 	require.Len(t, get("?status=%20recruiting%20").Items, 3)
 	require.Empty(t, get("?status=ACTIVE").Items)
 	require.Len(t, get("?level=40&job_class_id=100").Items, 1, "一般隊伍的空位要求 50–100 級，只有快速隊伍的空位不限條件")
-	require.Len(t, get("?level=80&job_class_id=5").Items, 1, "一般隊伍的空位要求職業 100，只有快速隊伍接受")
+	require.Len(t, get("?level=80&job_class_id=0").Items, 1, "一般隊伍的空位要求職業 100，只有快速隊伍接受")
 	require.Len(t, get("?level=80&job_class_id=100").Items, 3)
 	require.Len(t, get("?time_scope=now").Items, 3)
 
@@ -615,7 +615,7 @@ func TestPartyAPI_PublicAndMineShareFiltersAndOrdering(t *testing.T) {
 	check("target="+url.QueryEscape(scheduled.Target.Name), scheduled.ID)
 	check("time_scope=now", live.ID)
 	check("level=40", live.ID)
-	check("job_class_id=5", live.ID)
+	check("job_class_id=0", live.ID)
 	check("level=80&job_class_id=100", scheduled.ID, live.ID)
 	cursor := check("limit=1", scheduled.ID)
 	require.NotNil(t, cursor)

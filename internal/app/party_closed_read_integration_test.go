@@ -136,7 +136,7 @@ func TestPartyClosedRead_RosterAndRetention(t *testing.T) {
 	})
 	t.Run("filters use the final vacant slot", func(t *testing.T) {
 		require.Empty(t, mine(t, leader, "&level=60"))
-		require.Empty(t, mine(t, leader, "&job_class_id=5"))
+		require.Empty(t, mine(t, leader, "&job_class_id=0"))
 		require.Len(t, mine(t, leader, "&level=120&job_class_id=100"), 1)
 	})
 

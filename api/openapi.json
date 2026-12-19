@@ -5626,7 +5626,9 @@
       "PartyLobbyFilters": {
         "properties": {
           "job_class_id": {
+            "description": "必須是存在的職業。只列出有空位接受這個職業的隊伍。",
             "format": "int32",
+            "minimum": 0,
             "type": [
               "integer",
               "null"
@@ -5643,7 +5645,10 @@
             ]
           },
           "level": {
+            "description": "只列出有空位接受這個等級的隊伍。",
             "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
             "type": [
               "integer",
               "null"
@@ -5660,6 +5665,8 @@
             ]
           },
           "target": {
+            "description": "依目標名稱完全比對。伺服器去掉前後空白後計算長度，不能含 NUL；只有空白時視為沒有篩選目標。",
+            "maxLength": 64,
             "type": [
               "string",
               "null"
@@ -12713,6 +12720,8 @@
             "name": "target",
             "required": false,
             "schema": {
+              "description": "依目標名稱完全比對。伺服器去掉前後空白後計算長度，不能含 NUL；只有空白時視為沒有篩選目標。",
+              "maxLength": 64,
               "type": "string"
             }
           },
@@ -12721,7 +12730,9 @@
             "name": "job_class_id",
             "required": false,
             "schema": {
+              "description": "必須是存在的職業。只列出有空位接受這個職業的隊伍。",
               "format": "int32",
+              "minimum": 0,
               "type": "integer"
             }
           },
@@ -12730,7 +12741,10 @@
             "name": "level",
             "required": false,
             "schema": {
+              "description": "只列出有空位接受這個等級的隊伍。",
               "format": "int32",
+              "maximum": 200,
+              "minimum": 1,
               "type": "integer"
             }
           }
