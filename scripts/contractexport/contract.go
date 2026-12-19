@@ -38,6 +38,74 @@ type object = map[string]any
 
 func refTo(name string) object { return object{"$ref": "#/components/schemas/" + name} }
 
+func refComponent(kind, name string) object {
+	return object{"$ref": "#/components/" + kind + "/" + name}
+}
+
+func sharedResponseName(name string, idempotent bool) string {
+	if idempotent {
+		return "Idempotent" + name
+	}
+	return name
+}
+
+// replayHeader 回傳接受冪等鍵的路由在每個回應都要宣告的重放標頭：中介層只要交易 commit 就存下回應，
+// 錯誤回應也會重放。
+func replayHeader(idempotent bool) object {
+	if !idempotent {
+		return nil
+	}
+	return object{httpx.IdempotentReplayedHeader: refComponent("headers", "IdempotentReplayed")}
+}
+
+// sharedErrorStatuses 是每條路由都可能回的錯誤：限流回 429，身分驗證尚未完成等暫時性狀況回 503，
+// 兩者都在能估計等待時間時附 Retry-After，所以用共用回應宣告。接受冪等鍵的路由改引用
+// 名稱加上 Idempotent 前綴、另宣告 Idempotent-Replayed 的版本。
+var sharedErrorStatuses = map[int]string{
+	http.StatusTooManyRequests:    "TooManyRequests",
+	http.StatusServiceUnavailable: "ServiceUnavailable",
+}
+
+// headerComponents 是契約宣告的標頭；description 給使用端看，依慣例用繁體中文。
+func headerComponents() (parameters, headers, responses object) {
+	parameters = object{
+		"IdempotencyKey": object{
+			"name": httpx.IdempotencyKeyHeader, "in": "header", "required": false,
+			"description": "有 session 時才生效。同一個帳號以同一個鍵重送相同請求，24 小時內回傳第一次的結果，不重複執行。" +
+				"鍵用於不同請求回 409 IDEMPOTENCY_KEY_MISMATCH，第一次的請求還在處理回 409 REQUEST_IN_PROGRESS。",
+			"schema": object{"type": "string", "format": "uuid"},
+		},
+	}
+	headers = object{
+		"IdempotentReplayed": object{
+			"description": "這是同一個 Idempotency-Key 先前請求的結果重放。交易已完成的請求不論成功或錯誤都會重放，" +
+				"只還原狀態碼與內容，不含 Set-Cookie 與其他標頭。",
+			"schema": object{"type": "string", "enum": []any{"true"}},
+		},
+		"SessionChanged": object{
+			"description": "session 已換發或清除，前端要重建 WebSocket 連線。冪等重放的回應不帶。",
+			"schema":      object{"type": "string", "enum": []any{"changed"}},
+		},
+		"RetryAfter": object{
+			"description": "建議等待的秒數，伺服器能估計等待時間時才附上。",
+			"schema":      object{"type": "integer", "minimum": 1},
+		},
+	}
+	responses = object{}
+	for st, name := range sharedErrorStatuses {
+		for _, idem := range []bool{false, true} {
+			h := object{httpx.RetryAfterHeader: refComponent("headers", "RetryAfter")}
+			maps.Copy(h, replayHeader(idem))
+			responses[sharedResponseName(name, idem)] = object{
+				"description": statusDescriptions[st],
+				"headers":     h,
+				"content":     object{"application/problem+json": object{"schema": refTo("Problem")}},
+			}
+		}
+	}
+	return parameters, headers, responses
+}
+
 // build 產生 OpenAPI 文件，回傳文件、警告與錯誤。
 func build(in input) (object, []string, error) {
 	g := newGenerator(in.Root)
@@ -85,6 +153,7 @@ func build(in input) (object, []string, error) {
 		props["code"] = refTo("ErrorCode")
 	}
 
+	parameters, headers, responses := headerComponents()
 	doc := object{
 		"openapi": "3.1.0",
 		"info": object{
@@ -93,7 +162,7 @@ func build(in input) (object, []string, error) {
 		},
 		"servers":    []any{object{"url": app.APIPrefix}},
 		"paths":      paths,
-		"components": object{"schemas": g.schemas},
+		"components": object{"schemas": g.schemas, "parameters": parameters, "headers": headers, "responses": responses},
 	}
 	return doc, g.warnings, nil
 }
@@ -156,6 +225,9 @@ func (g *generator) addRoute(paths object, opIDs map[string]string, r httpx.Rout
 		}
 		params = append(params, qs...)
 	}
+	if r.AcceptsIdempotencyKey() {
+		params = append(params, refComponent("parameters", "IdempotencyKey"))
+	}
 	if len(params) > 0 {
 		op["parameters"] = params
 	}
@@ -206,11 +278,12 @@ func (g *generator) responses(r httpx.Route) (object, error) {
 		return nil, fmt.Errorf("路由同時填了 Status 與 Statuses，只能擇一")
 	}
 
+	idem := r.AcceptsIdempotencyKey()
 	out := object{
-		"default": object{
+		"default": withHeaders(object{
 			"description": "錯誤",
 			"content":     object{"application/problem+json": object{"schema": refTo("Problem")}},
-		},
+		}, replayHeader(idem)),
 	}
 	for _, st := range statuses {
 		if st < 200 || st > 299 {
@@ -220,7 +293,7 @@ func (g *generator) responses(r httpx.Route) (object, error) {
 		if err != nil {
 			return nil, err
 		}
-		resp := object{"description": desc}
+		resp := withHeaders(object{"description": desc}, successHeaders(r))
 		if !noContent {
 			s, err := g.schema(reflect.TypeOf(r.Response), modeResponse)
 			if err != nil {
@@ -229,6 +302,12 @@ func (g *generator) responses(r httpx.Route) (object, error) {
 			resp["content"] = object{"application/json": object{"schema": s}}
 		}
 		out[fmt.Sprint(st)] = resp
+	}
+	for st, name := range sharedErrorStatuses {
+		if _, dup := r.Errors[st]; dup {
+			return nil, fmt.Errorf("錯誤回應 %d 由共用回應宣告，不能另外宣告", st)
+		}
+		out[fmt.Sprint(st)] = refComponent("responses", sharedResponseName(name, idem))
 	}
 	for _, st := range slices.Sorted(maps.Keys(r.Errors)) {
 		if st < 400 {
@@ -247,13 +326,33 @@ func (g *generator) responses(r httpx.Route) (object, error) {
 		if err != nil {
 			return nil, err
 		}
-		out[fmt.Sprint(st)] = object{
+		out[fmt.Sprint(st)] = withHeaders(object{
 			"description": desc,
 			// 宣告的型別多帶欄位，也同時符合 Problem，所以用 anyOf 而非 oneOf。
 			"content": object{"application/problem+json": object{"schema": object{"anyOf": []any{refTo("Problem"), s}}}},
-		}
+		}, replayHeader(idem))
 	}
 	return out, nil
+}
+
+// withHeaders 有標頭時寫進回應物件的 headers。
+func withHeaders(resp, h object) object {
+	if len(h) > 0 {
+		resp["headers"] = h
+	}
+	return resp
+}
+
+// successHeaders 回傳成功回應可能帶的標頭。
+func successHeaders(r httpx.Route) object {
+	h := replayHeader(r.AcceptsIdempotencyKey())
+	if h == nil {
+		h = object{}
+	}
+	if r.SessionChanged {
+		h[httpx.SessionChangedHeader] = refComponent("headers", "SessionChanged")
+	}
+	return h
 }
 
 // statusDescriptions 是回應說明（OpenAPI description 依慣例用繁體中文）；用到新的狀態碼時補上。

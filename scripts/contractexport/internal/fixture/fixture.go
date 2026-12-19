@@ -79,6 +79,10 @@ func (m *Module) Routes() []httpx.Route {
 			Request: httpx.NoBody{}, Response: httpx.NoContent{},
 		},
 		{
+			Method: http.MethodPost, Path: "/sessions", Access: httpx.AccessPublic, RateLimit: ratelimit.Login, Handler: m.handleCreateSession,
+			Request: httpx.NoBody{}, Response: itemResponse{}, Status: http.StatusCreated, SessionChanged: true,
+		},
+		{
 			Method: http.MethodPost, Path: "/hooks", Access: httpx.AccessPublic, Handler: m.handleHook,
 			VerifyWebhook: m.handleHook,
 		},
@@ -160,14 +164,15 @@ type hiddenResponse struct {
 	OK bool `json:"ok"`
 }
 
-func (m *Module) handleListItems(*gin.Context) error  { return nil }
-func (m *Module) handleCreateItem(*gin.Context) error { return nil }
-func (m *Module) handleUpdateItem(*gin.Context) error { return nil }
-func (m *Module) handleDeleteTag(*gin.Context) error  { return nil }
-func (m *Module) handlePutPrimary(*gin.Context) error { return nil }
-func (m *Module) handlePing(*gin.Context) error       { return nil }
-func (m *Module) handleHook(*gin.Context) error       { return nil }
-func (m *Module) handleHidden(*gin.Context) error     { return nil }
+func (m *Module) handleListItems(*gin.Context) error     { return nil }
+func (m *Module) handleCreateItem(*gin.Context) error    { return nil }
+func (m *Module) handleUpdateItem(*gin.Context) error    { return nil }
+func (m *Module) handleDeleteTag(*gin.Context) error     { return nil }
+func (m *Module) handlePutPrimary(*gin.Context) error    { return nil }
+func (m *Module) handlePing(*gin.Context) error          { return nil }
+func (m *Module) handleHook(*gin.Context) error          { return nil }
+func (m *Module) handleCreateSession(*gin.Context) error { return nil }
+func (m *Module) handleHidden(*gin.Context) error        { return nil }
 
 // ItemUpdated 是測試用即時事件 payload。
 type ItemUpdated struct {

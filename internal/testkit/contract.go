@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"maps"
 	"mime"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -100,8 +101,10 @@ func loadContract() (*contractDoc, error) {
 }
 
 type contractDoc struct {
-	paths   map[string]any
-	schemas map[string]any
+	paths     map[string]any
+	schemas   map[string]any
+	responses map[string]any
+	headers   map[string]any
 }
 
 func parseContract(b []byte) (*contractDoc, error) {
@@ -115,7 +118,9 @@ func parseContract(b []byte) (*contractDoc, error) {
 	if paths == nil || schemas == nil {
 		return nil, fmt.Errorf("契約缺少 paths 或 components.schemas")
 	}
-	return &contractDoc{paths: paths, schemas: schemas}, nil
+	responses, _ := components["responses"].(map[string]any)
+	headers, _ := components["headers"].(map[string]any)
+	return &contractDoc{paths: paths, schemas: schemas, responses: responses, headers: headers}, nil
 }
 
 func decodeJSON(b []byte, dst any) error {
@@ -173,6 +178,14 @@ func (d *contractDoc) check(e httpx.ContractExchange) []string {
 		}
 		resp, _ = responses["default"].(map[string]any)
 	}
+	resp, err := d.resolve(resp, "responses")
+	if err != nil {
+		return []string{err.Error()}
+	}
+	return append(d.checkHeaders(resp, e.Header), d.checkBody(resp, e)...)
+}
+
+func (d *contractDoc) checkBody(resp map[string]any, e httpx.ContractExchange) []string {
 	content, _ := resp["content"].(map[string]any)
 	if len(content) == 0 {
 		if len(bytes.TrimSpace(e.Body)) > 0 {
@@ -190,6 +203,56 @@ func (d *contractDoc) check(e httpx.ContractExchange) []string {
 		return []string{fmt.Sprintf("回應不是合法的 JSON：%v", err)}
 	}
 	return d.validate(media["schema"], body, "$")
+}
+
+// managedHeaders 是契約會宣告的回應標頭：回應帶了，對應的狀態碼就必須宣告，值也要符合宣告。
+var managedHeaders = []string{httpx.SessionChangedHeader, httpx.IdempotentReplayedHeader, httpx.RetryAfterHeader}
+
+func (d *contractDoc) checkHeaders(resp map[string]any, h http.Header) []string {
+	declared, _ := resp["headers"].(map[string]any)
+	var out []string
+	for _, name := range managedHeaders {
+		v := h.Get(name)
+		if v == "" {
+			continue
+		}
+		def, ok := declared[name]
+		if !ok {
+			out = append(out, fmt.Sprintf("回應帶了契約沒宣告的標頭 %s", name))
+			continue
+		}
+		obj, err := d.resolve(def, "headers")
+		if err != nil {
+			out = append(out, err.Error())
+			continue
+		}
+		out = append(out, d.validate(obj["schema"], headerValue(obj["schema"], v), "標頭 "+name)...)
+	}
+	return out
+}
+
+// headerValue 把標頭文字轉成 schema 驗證用的值：數字型別當成 JSON 數字，其餘維持字串。
+func headerValue(schemaVal any, v string) any {
+	s, _ := schemaVal.(map[string]any)
+	if t := s["type"]; t == "integer" || t == "number" {
+		return json.Number(v)
+	}
+	return v
+}
+
+// resolve 解開指向 components 下 kind 區段的 $ref；不是 $ref 時原樣回傳。
+func (d *contractDoc) resolve(v any, kind string) (map[string]any, error) {
+	m, _ := v.(map[string]any)
+	ref, ok := m["$ref"].(string)
+	if !ok {
+		return m, nil
+	}
+	section := map[string]map[string]any{"responses": d.responses, "headers": d.headers}[kind]
+	target, ok := section[strings.TrimPrefix(ref, "#/components/"+kind+"/")].(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("找不到 %s", ref)
+	}
+	return target, nil
 }
 
 // 回應 schema 不影響驗證的註記。

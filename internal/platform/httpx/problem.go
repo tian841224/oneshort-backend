@@ -18,6 +18,9 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 )
 
+// RetryAfterHeader 是建議客戶端等待幾秒再重試的回應標頭，值至少為 1。
+const RetryAfterHeader = "Retry-After"
+
 // Problem 是 RFC 9457 錯誤回應的內容。
 type Problem struct {
 	Type      string         `json:"type"`
@@ -69,7 +72,7 @@ func (ew ErrorWriter) Write(w http.ResponseWriter, r *http.Request, err error) {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.Header().Set("Cache-Control", "no-store")
 	if ae.RetryAfter > 0 {
-		w.Header().Set("Retry-After", strconv.Itoa(retryAfterSeconds(ae.RetryAfter)))
+		w.Header().Set(RetryAfterHeader, strconv.Itoa(retryAfterSeconds(ae.RetryAfter)))
 	}
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(p)

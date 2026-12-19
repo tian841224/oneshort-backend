@@ -18,6 +18,9 @@ import (
 // SessionCookieName 是唯一用來識別使用者身分的 cookie。
 const SessionCookieName = "oneshort_session"
 
+// SessionChangedHeader 的值為 changed，告訴前端 session token 已換發或清除，要重建 WebSocket。
+const SessionChangedHeader = "X-Oneshort-Session"
+
 // session 把 session cookie 解析成登入者（Principal），並記錄這次請求是 session 的活動。
 // resolver 必須非 nil（由 Mount 檢查）；Resolve 失敗時當成系統內部錯誤。
 // 延展失敗不影響這次請求，只記 log：期限晚一點延展不會讓 session 立即失效。

@@ -1253,3 +1253,13 @@
 - **補測清單**　契約中 115 條路由都有 HTTP 整合測試打到（含測試自行掛載的未掛載路由與開發路由），目前沒有缺少測試的路由。
 - **影響前端契約**　無。
 - **下一步**　追蹤本 PR 的 CI 與審查結果。
+
+## 2026-12-19 — 契約宣告標頭（B-011／OS-38）
+
+- **分支／PR**　`feat/os-38-contract-headers`，基於 `develop` 的 `fa77001`，尚未 commit 或開 PR。
+- **完成**　`api/openapi.json` 宣告 `Idempotency-Key`（選填 UUID）、`X-Oneshort-Session`、`Idempotent-Replayed` 與 `Retry-After`。`httpx.Route` 新增 `AcceptsIdempotencyKey()`，`Mount` 與匯出器共用同一個判斷；新增 `SessionChanged` 欄位，標在建立訪客、登出、快速登入、Discord 登入回呼、確認帳號合併與開發用登入。每條路由的 429、503 引用共用回應並宣告選填的 `Retry-After`。testkit 契約核對器檢查回應帶的這三個回應標頭在對應狀態碼都有宣告。CORS 另開放 `Idempotent-Replayed`。
+- **決策**　補記於 ADR-DRAFT-35 決策第 1、2、4 點。冪等中介層只要交易 commit 就存下回應、不看狀態碼，所以接受冪等鍵的路由每個回應都宣告選填的重放標頭（綁定 Discord 時先寫入合併確認憑證再回 409）。framework/05 §8 同步修正「錯誤不快取」的說法。
+- **影響前端契約**　只新增標頭宣告，API 行為不變。66 條寫入路由中，64 條接受 `Idempotency-Key`，依 IP 限流的 `POST /auth/quick-login`、`POST /guest-sessions` 不接受。
+- **驗證**　`final-check` 通過：產生碼、契約、lint（以 LF 換行的副本執行，避開 Windows 工作樹 CRLF 造成的 gofumpt 誤報）、單元測試與完整整合測試。拿掉建立訪客的 `SessionChanged` 後，整合測試回報未宣告的標頭；以同一個鍵重送綁定 Discord 拿到重放的 409，契約核對通過。
+- **未完成／已知限制**　本機沒有 gcc，整合測試未加 `-race`。整合測試略過 `TestSecurityHeadersOnEveryResponse`（本機 AdGuard 改寫 CSP）與 `TestPartyPersonal_ApplicationsByAccount`、`TestPartyUpdate_TimeAfterAccountLock`（Windows 時區），三者在乾淨的 `develop` 上同樣失敗。`/ws` 握手不在 `paths`，它的 `Retry-After` 不在契約中。
+- **下一步**　commit、開 PR，合併後依序處理 OS-39、OS-40。

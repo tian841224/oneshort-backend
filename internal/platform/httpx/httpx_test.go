@@ -364,6 +364,43 @@ func TestMount_IdempotentWithSessionRequiresPublicWriteByIP(t *testing.T) {
 	}
 }
 
+func TestRoute_AcceptsIdempotencyKey(t *testing.T) {
+	cases := []struct {
+		name string
+		rt   httpx.Route
+		want bool
+	}{
+		{"session POST", httpx.Route{Method: http.MethodPost, Access: httpx.AccessSession}, true},
+		{"member PUT", httpx.Route{Method: http.MethodPut, Access: httpx.AccessMember}, true},
+		{"admin PATCH", httpx.Route{Method: http.MethodPatch, Access: httpx.AccessAdmin}, true},
+		{"session DELETE", httpx.Route{Method: http.MethodDelete, Access: httpx.AccessSession}, true},
+		{"公開寫入、一般限流", httpx.Route{Method: http.MethodPost, Access: httpx.AccessPublic}, true},
+		{"公開寫入、依 IP 限流", httpx.Route{Method: http.MethodPost, Access: httpx.AccessPublic, RateLimit: ratelimit.Login}, false},
+		{"公開寫入、依 IP 限流並啟用", httpx.Route{Method: http.MethodPost, Access: httpx.AccessPublic, RateLimit: ratelimit.BugReport, IdempotentWithSession: true}, true},
+		{"session GET", httpx.Route{Method: http.MethodGet, Access: httpx.AccessSession}, false},
+		{"webhook", httpx.Route{Method: http.MethodPost, Access: httpx.AccessPublic, VerifyWebhook: func(*gin.Context) error { return nil }}, false},
+	}
+	for _, tc := range cases {
+		require.Equal(t, tc.want, tc.rt.AcceptsIdempotencyKey(), tc.name)
+	}
+}
+
+func TestCORS_ExposesContractResponseHeaders(t *testing.T) {
+	h := withRoute(httpx.CORS([]string{"https://app.example"}, httpx.ErrorWriter{Logger: quiet}),
+		func(c *gin.Context) { c.Status(http.StatusNoContent) })
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/x", nil)
+	req.Header.Set("Origin", "https://app.example")
+	rec := httptest.NewRecorder()
+
+	h.ServeHTTP(rec, req)
+
+	var exposed []string
+	for _, v := range strings.Split(rec.Header().Get("Access-Control-Expose-Headers"), ",") {
+		exposed = append(exposed, http.CanonicalHeaderKey(strings.TrimSpace(v)))
+	}
+	require.Subset(t, exposed, []string{"X-Oneshort-Session", "Retry-After", "Idempotent-Replayed"})
+}
+
 func TestCORS_RejectsUnsafeRequestsFromUnknownOrigins(t *testing.T) {
 	h := withRoute(httpx.CORS([]string{"https://app.example"}, httpx.ErrorWriter{Logger: quiet}),
 		func(c *gin.Context) { c.Status(http.StatusNoContent) })

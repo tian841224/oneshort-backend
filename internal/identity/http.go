@@ -17,15 +17,12 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/ratelimit"
 )
 
-// sessionChangedHeader 告訴前端 session token 換了，要重建 WebSocket。
-const sessionChangedHeader = "X-Oneshort-Session"
-
 // Routes 是 identity 的全部路由，組裝根掛在 /api/v3 下。
 func (m *Module) Routes() []httpx.Route {
 	return []httpx.Route{
 		{
 			Method: http.MethodPost, Path: "/guest-sessions", Access: httpx.AccessPublic, RateLimit: ratelimit.GuestCreate, Handler: m.handleCreateGuest,
-			Request: createGuestRequest{}, Response: guestSessionResponse{}, Status: http.StatusCreated,
+			Request: createGuestRequest{}, Response: guestSessionResponse{}, Status: http.StatusCreated, SessionChanged: true,
 		},
 		{
 			Method: http.MethodGet, Path: "/auth/discord/authorize", Access: httpx.AccessPublic, RateLimit: ratelimit.Query, Handler: m.handleDiscordAuthorize,
@@ -33,7 +30,7 @@ func (m *Module) Routes() []httpx.Route {
 		},
 		{
 			Method: http.MethodGet, Path: "/auth/discord/callback", Access: httpx.AccessPublic, RateLimit: ratelimit.Login, Handler: m.handleDiscordCallback,
-			Query: discordCallbackQuery{}, Response: discordLoginResponse{},
+			Query: discordCallbackQuery{}, Response: discordLoginResponse{}, SessionChanged: true,
 		},
 		{
 			Method: http.MethodGet, Path: "/auth/quick-login/status", Access: httpx.AccessPublic, RateLimit: ratelimit.Query, Handler: m.handleQuickLoginStatus,
@@ -41,11 +38,11 @@ func (m *Module) Routes() []httpx.Route {
 		},
 		{
 			Method: http.MethodPost, Path: "/auth/quick-login", Access: httpx.AccessPublic, RateLimit: ratelimit.Login, Handler: m.handleQuickLogin,
-			Request: quickLoginRequest{}, Response: quickLoginResponse{},
+			Request: quickLoginRequest{}, Response: quickLoginResponse{}, SessionChanged: true,
 		},
 		{
 			Method: http.MethodPost, Path: "/auth/logout", Access: httpx.AccessPublic, Handler: m.handleLogout,
-			Request: httpx.NoBody{}, Response: httpx.NoContent{},
+			Request: httpx.NoBody{}, Response: httpx.NoContent{}, SessionChanged: true,
 		},
 		{
 			Method: http.MethodGet, Path: "/me", Access: httpx.AccessSession, Handler: m.handleGetMe,
@@ -86,7 +83,7 @@ func (m *Module) Routes() []httpx.Route {
 		},
 		{
 			Method: http.MethodPost, Path: "/me/account-merges", Access: httpx.AccessMember, Handler: m.handleConfirmAccountMerge,
-			Request: confirmAccountMergeRequest{}, Response: confirmAccountMergeResponse{},
+			Request: confirmAccountMergeRequest{}, Response: confirmAccountMergeResponse{}, SessionChanged: true,
 		},
 	}
 }
@@ -134,7 +131,7 @@ func (m *Module) handleCreateGuest(c *gin.Context) error {
 		return err
 	}
 	httpx.SetSessionCookie(c, out.Token, guestCookieMaxAge)
-	c.Header(sessionChangedHeader, "changed")
+	c.Header(httpx.SessionChangedHeader, "changed")
 	c.JSON(http.StatusCreated, guestSessionResponse{
 		Account:   accountItem{ID: out.AccountID, Kind: AccountGuest},
 		Character: characterItem{ID: out.CharacterID, Name: out.Name, JobClassID: out.JobClassID, Level: out.Level},
@@ -150,7 +147,7 @@ func (m *Module) handleLogout(c *gin.Context) error {
 		return err
 	}
 	httpx.ClearSessionCookie(c)
-	c.Header(sessionChangedHeader, "changed")
+	c.Header(httpx.SessionChangedHeader, "changed")
 	c.Status(http.StatusNoContent)
 	return nil
 }
@@ -283,7 +280,7 @@ func (m *Module) handleQuickLogin(c *gin.Context) error {
 		return err
 	}
 	httpx.SetSessionCookie(c, out.Token, out.CookieMaxAge)
-	c.Header(sessionChangedHeader, "changed")
+	c.Header(httpx.SessionChangedHeader, "changed")
 	resp := quickLoginResponse{
 		GuestEnded: toGuestEndedResponse(out.GuestEnded),
 		Account:    meAccount{ID: out.AccountID, Kind: AccountKind(out.Kind), IsAdmin: out.IsAdmin},

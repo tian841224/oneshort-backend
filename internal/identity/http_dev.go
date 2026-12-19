@@ -16,7 +16,7 @@ func (m *Module) DevRoutes() []httpx.Route {
 	return []httpx.Route{
 		{
 			Method: http.MethodPost, Path: "/dev/sessions", Access: httpx.AccessPublic, Handler: m.handleCreateDevSession,
-			Request: devSessionRequest{}, Response: devSessionResponse{},
+			Request: devSessionRequest{}, Response: devSessionResponse{}, SessionChanged: true,
 		},
 	}
 }
@@ -54,7 +54,7 @@ func (m *Module) handleCreateDevSession(c *gin.Context) error {
 		return err
 	}
 	httpx.SetSessionCookie(c, out.Token, out.CookieMaxAge)
-	c.Header(sessionChangedHeader, "changed")
+	c.Header(httpx.SessionChangedHeader, "changed")
 	c.JSON(http.StatusOK, devSessionResponse{
 		Account: meAccount{ID: out.AccountID, Kind: AccountKind(out.Kind), IsAdmin: out.IsAdmin},
 		Character: quickLoginCharacterItem{
