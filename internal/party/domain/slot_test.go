@@ -34,6 +34,9 @@ func TestSlotEdit_Apply(t *testing.T) {
 	_, err = (domain.SlotEdit{IsOpen: opt.Null[bool]()}).Apply(got, policy)
 	require.Contains(t, fieldsOf(t, err), "is_open", "招募開關不能清空")
 
+	_, err = (domain.SlotEdit{CharacterID: opt.Null[uuid.UUID]()}).Apply(got, policy)
+	require.Contains(t, fieldsOf(t, err), "character_id", "角色不能清空")
+
 	// 切換招募開關保留既有條件與順序，快速房也支援。
 	closed, err := (domain.SlotEdit{IsOpen: opt.Of(false)}).Apply(got, policy)
 	require.NoError(t, err)

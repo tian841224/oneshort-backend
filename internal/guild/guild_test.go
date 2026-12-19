@@ -80,6 +80,14 @@ func TestPrepareUpdatePatch_RejectsNullNameAndJoinMode(t *testing.T) {
 	require.ErrorIs(t, err, domain.ErrJoinModeInvalid)
 }
 
+// 公會配對的 Discord 綁定要求只能設為 true 或 false，不能清空。
+func TestReplaceBossConfigs_RejectsNullRequireDiscord(t *testing.T) {
+	m := &Module{}
+	p := principal.Principal{AccountID: uuid.New(), Kind: principal.KindMember, SessionID: uuid.New()}
+	_, err := m.ReplaceBossConfigs(t.Context(), p, uuid.New(), nil, opt.Null[bool]())
+	testkit.RequireCode(t, err, domain.ErrInvalid.Code)
+}
+
 func bindJSONForTest(t *testing.T, body string, dst any) error {
 	t.Helper()
 	gin.SetMode(gin.TestMode)

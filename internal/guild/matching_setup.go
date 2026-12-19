@@ -122,6 +122,9 @@ func (m *Module) ReplaceBossConfigs(ctx context.Context, p principal.Principal, 
 	if err := domain.RequireMemberAccount(actorOf(p)); err != nil {
 		return BossConfigList{}, err
 	}
+	if requireDiscord.IsNull() {
+		return BossConfigList{}, domain.ErrInvalid
+	}
 	var out BossConfigList
 	err := m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
 		guild, fresh, err := m.lockGuild(ctx, tx, p, guildID)
@@ -156,9 +159,6 @@ func (m *Module) ReplaceBossConfigs(ctx context.Context, p principal.Principal, 
 			return err
 		}
 
-		if requireDiscord.IsNull() {
-			return domain.ErrInvalid
-		}
 		now := m.clock.Now().UTC()
 		if value, set := requireDiscord.Value(); set && value != guild.RequireDiscord {
 			if err := q.UpdateGuildDiscordRequirement(ctx, sqlcgen.UpdateGuildDiscordRequirementParams{
