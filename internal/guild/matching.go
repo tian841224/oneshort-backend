@@ -49,7 +49,7 @@ func (m *Module) RunMatch(ctx context.Context, p principal.Principal, guildID uu
 			}
 			if len(match.plan.Parties) > 0 {
 				row, err = insertMatchRun(ctx, q, sqlcgen.InsertMatchRunParams{
-					GuildID: guildID, CycleStart: cycle.Start, Mode: domain.MatchManual, Status: domain.MatchDraft, CreatedBy: &p.AccountID, CreatedAt: now,
+					GuildID: guildID, CycleStart: cycle.Start, Mode: string(domain.MatchManual), Status: string(domain.MatchDraft), CreatedBy: &p.AccountID, CreatedAt: now,
 				}, match.plan)
 				if err != nil {
 					return err

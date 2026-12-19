@@ -15,12 +15,12 @@ func AfterActivity(current Status, reason *string, hidden *bool, slots, occupied
 	if current == StatusClosed || (hidden != nil && *hidden == (current == StatusHidden)) {
 		return Visibility{}, ErrVisibilityConflict
 	}
-	manual := current == StatusHidden && reason != nil && *reason == "MANUAL"
+	manual := current == StatusHidden && reason != nil && HiddenReason(*reason) == HiddenManual
 	if hidden != nil {
 		manual = *hidden
 	}
 	if manual {
-		why := "MANUAL"
+		why := string(HiddenManual)
 		return Visibility{Status: StatusHidden, HiddenReason: &why}, nil
 	}
 	return Visibility{Status: statusFor(slots, occupied)}, nil
@@ -30,8 +30,22 @@ const (
 	IdleWarningAfter = time.Hour
 	IdleFinalAfter   = 115 * time.Minute
 	IdleGrace        = 5 * time.Minute
-	StageWarned      = "WARNED"
-	StageFinalWarned = "FINAL_WARNED"
+)
+
+// HiddenReason 是隱藏中的隊伍為何不公開：隊伍管理者手動隱藏，或系統因閒置隱藏。
+type HiddenReason string
+
+const (
+	HiddenManual HiddenReason = "MANUAL"
+	HiddenIdle   HiddenReason = "IDLE"
+)
+
+// IdleStage 是閒置隱藏後已送出的提醒階段。
+type IdleStage string
+
+const (
+	StageWarned      IdleStage = "WARNED"
+	StageFinalWarned IdleStage = "FINAL_WARNED"
 )
 
 // IdleAction 是本次掃描要在隊伍交易內完成的操作。
@@ -52,7 +66,7 @@ type IdleState struct {
 	Activity    time.Time
 	ScheduledAt *time.Time
 	UpdatedAt   time.Time
-	Stage       string
+	Stage       IdleStage
 }
 
 // Next 回傳此刻應採取的動作與實際最後活動時間，預約開始時間只調整計時起點。

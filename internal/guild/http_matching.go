@@ -27,9 +27,9 @@ type getCurrentDraftQuery struct {
 }
 
 type listMatchRunsQuery struct {
-	Status *string `form:"status"`
-	Limit  *int    `form:"limit"`
-	Cursor *string `form:"cursor"`
+	Status *domain.MatchStatus `form:"status"`
+	Limit  *int                `form:"limit"`
+	Cursor *string             `form:"cursor"`
 }
 
 type runMatchRequest struct {
@@ -41,8 +41,8 @@ type runMatchRequest struct {
 
 type bossOverrideRequest struct {
 	BossID     string                `json:"boss_id" binding:"required,uuid"`
-	MinMembers opt.Optional[int16]   `json:"min_members"`
-	MinLevel   opt.Optional[int16]   `json:"min_level"`
+	MinMembers opt.Optional[int16]   `json:"min_members" contract:"nonnull"`
+	MinLevel   opt.Optional[int16]   `json:"min_level" contract:"nonnull"`
 	JobSlots   []jobSlotInputRequest `json:"job_slots" binding:"max=6,dive"`
 }
 
@@ -196,7 +196,7 @@ func (m *Module) handleListMatchRuns(c *gin.Context) error {
 		return err
 	}
 	if query.Status != nil {
-		if err := domain.ValidateMatchHistoryStatus(*query.Status); err != nil {
+		if err := domain.ValidateMatchHistoryStatus(string(*query.Status)); err != nil {
 			return err
 		}
 	}

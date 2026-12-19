@@ -90,7 +90,7 @@ func (m *Module) sweepOneParty(ctx context.Context, id uuid.UUID) (bool, error) 
 		party := lockedParty{ID: id, Policy: policy, GuildID: row.GuildID, Status: row.Status, HiddenReason: row.HiddenReason}
 		state := domain.IdleState{Activity: row.LastActivityAt, ScheduledAt: row.ScheduledAt, UpdatedAt: row.UpdatedAt}
 		if row.IdleStage != nil {
-			state.Stage = *row.IdleStage
+			state.Stage = domain.IdleStage(*row.IdleStage)
 		}
 
 		// 發言不鎖隊伍。先等正在發言的成員提交，再用下一道查詢讀取最新訊息。
@@ -158,7 +158,7 @@ func (m *Module) applyIdleDeadline(ctx context.Context, tx db.Tx, party lockedPa
 	if err := m.messaging.Notify(ctx, tx, notes); err != nil {
 		return err
 	}
-	rev, err := q.WarnIdleParty(ctx, sqlcgen.WarnIdlePartyParams{ID: party.ID, Stage: stage, LastActivityAt: activity, Now: m.clock.Now()})
+	rev, err := q.WarnIdleParty(ctx, sqlcgen.WarnIdlePartyParams{ID: party.ID, Stage: string(stage), LastActivityAt: activity, Now: m.clock.Now()})
 	if err != nil {
 		return err
 	}
@@ -169,5 +169,5 @@ func (m *Module) applyIdleDeadline(ctx context.Context, tx db.Tx, party lockedPa
 		return nil
 	}
 	return m.outbox.Enqueue(ctx, tx, realtime.ToRoom(realtime.PartyRoom(party.ID), events.TypePartyIdleWarning,
-		events.PartyIdleWarning{PartyID: party.ID, Revision: rev, Stage: stage}))
+		events.PartyIdleWarning{PartyID: party.ID, Revision: rev, Stage: string(stage)}))
 }

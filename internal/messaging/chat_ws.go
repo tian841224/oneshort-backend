@@ -22,8 +22,8 @@ type sendChatOp struct{ module *Module }
 type sendChatRequest struct {
 	Room        string               `json:"room" binding:"required"`
 	ClientMsgID uuid.UUID            `json:"client_msg_id" binding:"required"`
-	Body        opt.Optional[string] `json:"body"`
-	BodyHTML    opt.Optional[string] `json:"body_html"`
+	Body        opt.Optional[string] `json:"body" contract:"nonnull"`
+	BodyHTML    opt.Optional[string] `json:"body_html" contract:"nonnull"`
 }
 
 // ClientOps 回傳 messaging 的 WebSocket 操作。

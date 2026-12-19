@@ -105,7 +105,7 @@ type markReadRequest struct {
 }
 
 type deleteNotificationsQuery struct {
-	Status string `form:"status" binding:"required"`
+	Status DeleteStatus `form:"status" binding:"required"`
 }
 
 type updatePreferencesRequest struct {
@@ -221,7 +221,7 @@ func (m *Module) handleDeleteReadNotifications(c *gin.Context) error {
 	if err := httpx.BindQuery(c, &q); err != nil {
 		return err
 	}
-	status, err := ParseDeleteStatus(q.Status)
+	status, err := ParseDeleteStatus(string(q.Status))
 	if err != nil {
 		return err
 	}

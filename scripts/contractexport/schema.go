@@ -47,6 +47,60 @@ type generator struct {
 	enums    map[string]constScan
 	warned   map[reflect.Type]bool
 	warnings []string
+
+	fieldEnums map[fieldRef]reflect.Type
+	usedEnums  map[fieldRef]bool
+}
+
+// fieldRef 指向 struct 的一個欄位（Go 欄位名）。
+type fieldRef struct {
+	Struct reflect.Type
+	Field  string
+}
+
+func (r fieldRef) String() string { return r.Struct.String() + "." + r.Field }
+
+// setFieldEnums 登記欄位的列舉來源；欄位必須存在、目標必須是與欄位底層型別相同的具名字串或整數型別。
+func (g *generator) setFieldEnums(m map[fieldRef]reflect.Type) error {
+	for ref, target := range m {
+		sf, ok := ref.Struct.FieldByName(ref.Field)
+		if !ok {
+			return fmt.Errorf("列舉登記 %s：%s 找不到欄位 %s", ref, ref.Struct, ref.Field)
+		}
+		ft := sf.Type
+		if ft.Kind() == reflect.Pointer {
+			ft = ft.Elem()
+		}
+		switch target.Kind() {
+		case reflect.String, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		default:
+			return fmt.Errorf("列舉登記 %s：%s 不是具名的字串或整數型別", ref, target)
+		}
+		if target.Name() == "" || target.PkgPath() == "" {
+			return fmt.Errorf("列舉登記 %s：%s 不是具名的字串或整數型別", ref, target)
+		}
+		if ft.Kind() != target.Kind() {
+			return fmt.Errorf("列舉登記 %s：欄位 %s 與 %s 的底層型別不同", ref, ft, target)
+		}
+	}
+	g.fieldEnums = m
+	g.usedEnums = map[fieldRef]bool{}
+	return nil
+}
+
+// checkFieldEnumsUsed 確認每個登記的欄位都有輸出，避免欄位或 payload 改名後登記失效。
+func (g *generator) checkFieldEnumsUsed() error {
+	var missing []string
+	for ref := range g.fieldEnums {
+		if !g.usedEnums[ref] {
+			missing = append(missing, ref.String())
+		}
+	}
+	if len(missing) > 0 {
+		slices.Sort(missing)
+		return fmt.Errorf("列舉登記的欄位沒有輸出到契約：%s", strings.Join(missing, "、"))
+	}
+	return nil
 }
 
 func newGenerator(root string) *generator {
@@ -285,6 +339,14 @@ func (g *generator) object(t reflect.Type, m mode) (object, error) {
 	props := object{}
 	var required []string
 	for _, f := range fields {
+		ref := fieldRef{t, f.goName}
+		if target, ok := g.fieldEnums[ref]; ok {
+			g.usedEnums[ref] = true
+			if f.typ.Kind() == reflect.Pointer {
+				target = reflect.PointerTo(target)
+			}
+			f.typ = target
+		}
 		s, req, err := g.fieldSchema(f, m)
 		if err != nil {
 			return nil, fmt.Errorf("%s.%s：%w", t, f.goName, err)
@@ -305,6 +367,10 @@ func (g *generator) object(t reflect.Type, m mode) (object, error) {
 // fieldSchema 回傳欄位的 schema 與是否必填。
 func (g *generator) fieldSchema(f field, m mode) (object, bool, error) {
 	rules := parseBinding(f.binding)
+	extra, err := parseContract(f.contract)
+	if err != nil {
+		return nil, false, err
+	}
 	t := f.typ
 	if elem, ok := optionalElem(t); ok {
 		// opt.Optional 只實作解碼，放在回應會序列化成 {}；查詢與路徑參數也無法表達三態。
@@ -318,7 +384,16 @@ func (g *generator) fieldSchema(f field, m mode) (object, bool, error) {
 		if err := rules.apply(s, elem); err != nil {
 			return nil, false, err
 		}
+		if err := extra.apply(s, elem); err != nil {
+			return nil, false, err
+		}
+		if extra.nonNull {
+			return s, false, nil
+		}
 		return nullable(s), false, nil
+	}
+	if extra.nonNull {
+		return nil, false, fmt.Errorf("contract tag 的 nonnull 只能用在 opt.Optional")
 	}
 	isNullable := false
 	if t.Kind() == reflect.Pointer {
@@ -342,6 +417,9 @@ func (g *generator) fieldSchema(f field, m mode) (object, bool, error) {
 		}
 	}
 	if err := rules.apply(s, t); err != nil {
+		return nil, false, err
+	}
+	if err := extra.apply(s, t); err != nil {
 		return nil, false, err
 	}
 	if rules.elemRequired {
@@ -368,6 +446,7 @@ type field struct {
 	omitzero     bool
 	asString     bool
 	binding      string
+	contract     string
 	depth        int
 }
 
@@ -403,7 +482,7 @@ func structFields(t reflect.Type, tag string) ([]field, error) {
 			if name == "" || !hasTag {
 				name = sf.Name
 			}
-			f := field{name: name, goName: sf.Name, typ: ft, binding: sf.Tag.Get("binding"), depth: depth}
+			f := field{name: name, goName: sf.Name, typ: ft, binding: sf.Tag.Get("binding"), contract: sf.Tag.Get("contract"), depth: depth}
 			for o := range strings.SplitSeq(opts, ",") {
 				switch o {
 				case "omitempty":
@@ -560,6 +639,36 @@ func (r bindingRules) apply(s object, t reflect.Type) error {
 	if len(r.unknown) > 0 {
 		s["x-binding"] = strings.Join(r.unknown, ",")
 	}
+	return nil
+}
+
+// contractRules 是 contract tag 的規則：只給匯出器讀，補上 binding 無法表達、由用例或領域層驗證的限制。
+// nonnull：opt.Optional 欄位拒絕 null；pattern=<regex>：字串格式，regex 取等號後的全部內容。
+type contractRules struct {
+	nonNull bool
+	pattern string
+}
+
+func parseContract(tag string) (contractRules, error) {
+	switch {
+	case tag == "":
+		return contractRules{}, nil
+	case tag == "nonnull":
+		return contractRules{nonNull: true}, nil
+	case strings.HasPrefix(tag, "pattern=") && len(tag) > len("pattern="):
+		return contractRules{pattern: strings.TrimPrefix(tag, "pattern=")}, nil
+	}
+	return contractRules{}, fmt.Errorf("不認得的 contract tag %q", tag)
+}
+
+func (r contractRules) apply(s object, t reflect.Type) error {
+	if r.pattern == "" {
+		return nil
+	}
+	if t.Kind() != reflect.String {
+		return fmt.Errorf("contract tag 的 pattern 只能用在字串")
+	}
+	s["pattern"] = r.pattern
 	return nil
 }
 

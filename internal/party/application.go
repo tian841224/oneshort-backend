@@ -23,12 +23,14 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
 )
 
-// 申請狀態。
+// ApplicationStatus 是申請的處理狀態。
+type ApplicationStatus string
+
 const (
-	applicationPending   = "PENDING"
-	applicationAccepted  = "ACCEPTED"
-	applicationRejected  = "REJECTED"
-	applicationCancelled = "CANCELLED"
+	applicationPending   ApplicationStatus = "PENDING"
+	applicationAccepted  ApplicationStatus = "ACCEPTED"
+	applicationRejected  ApplicationStatus = "REJECTED"
+	applicationCancelled ApplicationStatus = "CANCELLED"
 )
 
 // 申請被取消的原因（寫入 party_applications.cancel_reason）。
@@ -45,7 +47,7 @@ type Application struct {
 	PartyID         uuid.UUID
 	CharacterID     uuid.UUID
 	PreferredSlotID *uuid.UUID
-	Status          string
+	Status          ApplicationStatus
 	CreatedAt       time.Time
 	DecidedAt       *time.Time
 }
@@ -401,7 +403,7 @@ func (m *Module) ReviewApplication(ctx context.Context, p principal.Principal, i
 		if err != nil {
 			return fmt.Errorf("party.ReviewApplication: 重讀申請失敗: %w", err)
 		}
-		if cur.Status != applicationPending {
+		if ApplicationStatus(cur.Status) != applicationPending {
 			return ErrApplicationNotPending
 		}
 		if len(applicants) != 1 {
@@ -450,7 +452,7 @@ func (m *Module) ReviewApplication(ctx context.Context, p principal.Principal, i
 }
 
 func (m *Module) rejectApplication(ctx context.Context, tx db.Tx, q *sqlcgen.Queries, app sqlcgen.GetApplicationRow, decidedBy *uuid.UUID, now time.Time) error {
-	n, err := q.DecideApplication(ctx, sqlcgen.DecideApplicationParams{PartyID: app.PartyID, ID: app.ID, Status: applicationRejected, DecidedAt: &now, DecidedBy: decidedBy})
+	n, err := q.DecideApplication(ctx, sqlcgen.DecideApplicationParams{PartyID: app.PartyID, ID: app.ID, Status: string(applicationRejected), DecidedAt: &now, DecidedBy: decidedBy})
 	if err != nil {
 		return fmt.Errorf("party.ReviewApplication: 拒絕申請失敗: %w", err)
 	}
@@ -606,7 +608,7 @@ func (m *Module) acceptApplication(ctx context.Context, tx db.Tx, r acceptReques
 	}
 	// 直接加入沒有申請紀錄。
 	if r.appID != uuid.Nil {
-		n, err := q.DecideApplication(ctx, sqlcgen.DecideApplicationParams{PartyID: r.party.ID, ID: r.appID, Status: applicationAccepted, DecidedAt: &now, DecidedBy: r.decidedBy})
+		n, err := q.DecideApplication(ctx, sqlcgen.DecideApplicationParams{PartyID: r.party.ID, ID: r.appID, Status: string(applicationAccepted), DecidedAt: &now, DecidedBy: r.decidedBy})
 		if err != nil {
 			return uuid.Nil, fmt.Errorf("party.acceptApplication: 接受申請失敗: %w", err)
 		}

@@ -149,7 +149,7 @@
 
 - [x] 7.1 會員對會員的帳號合併收尾。沿用 3.6a 的隊伍阻擋檢查，移轉公會資格與待審申請、公告署名、通知、問題回報，撤銷來源隊伍檢視資格（C39、C145–C148）
 - [x] 7.2a 契約匯出（[ADR-DRAFT-35](adr/ADR-DRAFT-35-contract-export.md)，2026-12-17 Tian 確認方案並決定分兩個 PR）：`httpx.Route` 補 `Request`、`Query`、`URI`、`Response`、`Status`／`Statuses`、`Errors`，`ClientOpHandler` 宣告請求與 ack 型別，全部路由補齊；`scripts/contractexport` 輸出 `api/openapi.json`（含尚未掛載與開發用的路由、`RealtimeEvent`、WebSocket 協定、`ErrorCode`），漏填或無法對應時失敗；`make contract`、`make check-contract` 納入 `make check` 與 CI
-- [ ] 7.2c 契約列舉補齊（ADR-DRAFT-35 決策第 3 點）：下列欄位以一般 `string` 表示、沒有 `oneof`，契約中沒有 `enum`，改用具名型別或補上 `oneof`：
+- [x] 7.2c 契約列舉補齊（ADR-DRAFT-35 決策第 3 點）：下列欄位以一般 `string` 表示、沒有 `oneof`，契約中沒有 `enum`，改用具名型別或補上 `oneof`：
   - party：`createPartyRequest` 的 `kind`、`scope`、`type`、`channel`；`updatePartyRequest.channel`；`detailResponse`、`summaryResponse` 的 `kind`、`scope`、`type`、`status`、`channel`、`timing`；`detailResponse.hidden_reason`；`applicationResponse.status`、`myApplicationResponse.status`、`reviewRequest.action`、`slotMemberResponse.role`、`HistoryItem.role`；`detailResponse`、`AdminSummary` 的 `close_reason`；`GET /parties` 的 `status`、`kind`、`type`、`time_scope`
   - guild：`createGuildRequest`、`updateGuildRequest`、`detailResponse`、`summaryResponse`、`myGuildItem` 的 `join_mode` 與 `GET /guilds` 的 `join_mode`；`detailResponse.my_role`；`memberResponse.role`、`changeGuildRoleRequest.role`、`reviewJoinRequest.action`、`MatchHistoryItem` 與 `MatchResult` 的 `mode`、`status`；`GET /guilds/{guildId}/match-runs` 的 `status`
   - identity、catalog：`GET /auth/discord/authorize` 的 `intent`；`accountItem.kind`、`meAccount.kind`、`quickLoginStatusResponse.status`；`raidTargetItem.kind`；`GET /catalog/raid-targets` 的 `kind`

@@ -22,13 +22,13 @@ type announcementURI struct {
 type createAnnouncementRequest struct {
 	Title    string             `json:"title" binding:"required,max=128"`
 	BodyHTML string             `json:"body_html" binding:"required"`
-	Pinned   opt.Optional[bool] `json:"pinned"`
+	Pinned   opt.Optional[bool] `json:"pinned" contract:"nonnull"`
 }
 
 type updateAnnouncementRequest struct {
-	Title    opt.Optional[string] `json:"title"`
-	BodyHTML opt.Optional[string] `json:"body_html"`
-	Pinned   opt.Optional[bool]   `json:"pinned"`
+	Title    opt.Optional[string] `json:"title" contract:"nonnull"`
+	BodyHTML opt.Optional[string] `json:"body_html" contract:"nonnull"`
+	Pinned   opt.Optional[bool]   `json:"pinned" contract:"nonnull"`
 }
 
 type announcementResponse struct {

@@ -71,6 +71,15 @@ func TestPrepareUpdatePatch_PasswordNullAndModeConflict(t *testing.T) {
 	require.ErrorIs(t, err, domain.ErrInvalid)
 }
 
+// 公會名稱與加入方式只能修改，不能清空。
+func TestPrepareUpdatePatch_RejectsNullNameAndJoinMode(t *testing.T) {
+	_, _, err := prepareUpdatePatch(UpdateInput{Name: opt.Null[string]()})
+	testkit.RequireCode(t, err, domain.ErrInvalid.Code)
+
+	_, _, err = prepareUpdatePatch(UpdateInput{JoinMode: opt.Null[domain.JoinMode]()})
+	require.ErrorIs(t, err, domain.ErrJoinModeInvalid)
+}
+
 func bindJSONForTest(t *testing.T, body string, dst any) error {
 	t.Helper()
 	gin.SetMode(gin.TestMode)

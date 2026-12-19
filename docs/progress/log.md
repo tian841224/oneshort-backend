@@ -1219,3 +1219,12 @@
 - **影響前端契約**　新增 `POST /parties/quick-join`，回傳 `party_id` 與 `slot_id`。建立、編輯與詳情移除 `show_channel_on_card`，保留舊資料庫欄位。見 design/03 §15、design/07、C159。
 - **驗證**　精準整合測試涵蓋公開卡片、篩選排序、訪客連點、等鎖期間切換目前角色和最後一席被搶走。完整 `make check` 通過。PostgreSQL 17 模擬 1,000 間公開招募房與 6,000 個席位，指定目標的候選查詢回傳 250 間，單次 EXPLAIN ANALYZE 執行時間為 9.406 ms。
 - **下一步**　合併後同步前端契約與串接驗收。B-010 在獨立分支 `feat/os-34-in-app-notifications` 實作。
+
+## 2026-12-19 — 契約列舉補齊（7.2c）
+
+- **分支／PR**　`feat/7.2c-contract-enums`，基於 `develop` 的 `77333f4`，尚未 commit、尚未開 PR。
+- **完成**　roadmap 列出的請求、查詢與回應欄位由 `string` 改為具名型別，契約輸出 `enum`；handler 仍以 `Parse*(string(v))` 驗證，錯誤碼與大小寫處理不變。新增 party `MemberRole`、`ApplicationStatus`、`HiddenReason`、`IdleStage`，guild `MatchMode`、`MatchStatus`、`JoinRequestDecision`，identity `AccountKind`，以及只有 `now` 的列表時間範圍型別；moderation 透過 `party.Status` 別名引用隊伍狀態。匯出器新增 `contract` tag（`nonnull`、`pattern=…`）與即時事件欄位的列舉登記表（`scripts/contractexport/enums.go`），登記失效時匯出失敗。頻道格式改由 `domain.ChannelPattern` 提供，並以測試確認契約宣告一致。
+- **決策**　沿用 ADR-DRAFT-35，不使用 `binding:"oneof"`，避免改變錯誤碼；事件 payload 不能引用業務模組型別，所以在匯出器登記列舉來源。規則補記於 ADR-DRAFT-35 決策第 3 點與 framework/05。
+- **影響前端契約**　只影響產生的型別：列舉欄位改為字面值聯集，`contract:"nonnull"` 的欄位不再可為 null，遊戲頻道加上 `pattern`。API 行為不變。
+- **未完成／已知限制**　請求列舉列出型別的全部值，用例可能再縮小：`changeGuildRoleRequest.role` 不接受 `LEADER`，`GET /guilds/{guildId}/match-runs` 的 `status` 只接受 `GENERATED`，`GET /parties` 公開模式的 `status` 只接受招募中與已滿員（伺服器另外不分大小寫）。已寫進 ADR-DRAFT-35。除 roadmap 列出的欄位外，隊伍設定與席位編輯、公會公告、配對設定與配對覆寫中拒絕 null 的欄位也一併標示。
+- **下一步**　OS-34 若先開 PR，等它合併後把 develop 合進本分支並重新產生契約，再開 PR。接著做 7.2b 執行期核對。

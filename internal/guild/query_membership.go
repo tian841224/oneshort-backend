@@ -61,7 +61,7 @@ func (m *Module) listMyGuilds(ctx context.Context, p principal.Principal, req pa
 				Name:            r.Name,
 				DescriptionHTML: r.DescriptionHtml,
 				IconURL:         r.IconUrl,
-				JoinMode:        r.JoinMode,
+				JoinMode:        domain.JoinMode(r.JoinMode),
 				Capacity:        r.Capacity,
 				MinLevel:        r.MinLevel,
 				MemberCount:     r.MemberCount,
@@ -96,7 +96,7 @@ func (m *Module) listGuildMembers(ctx context.Context, p principal.Principal, gu
 		}
 		items = make([]memberResponse, len(rows))
 		for i, r := range rows {
-			items[i] = memberResponse{AccountID: r.AccountID, Role: r.Role, JoinedAt: r.JoinedAt.UTC(), DisplayName: displayName(r.DisplayName)}
+			items[i] = memberResponse{AccountID: r.AccountID, Role: domain.Role(r.Role), JoinedAt: r.JoinedAt.UTC(), DisplayName: displayName(r.DisplayName)}
 		}
 		return nil
 	})

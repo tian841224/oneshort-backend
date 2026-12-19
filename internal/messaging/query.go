@@ -19,12 +19,12 @@ import (
 
 // NotificationItem 是通知列表與更新已讀回傳的單筆通知項目。
 type NotificationItem struct {
-	ID        uuid.UUID       `json:"id"`
-	Type      string          `json:"type"`
-	Data      json.RawMessage `json:"data"`
-	Actor     *ActorProfile   `json:"actor"`
-	ReadAt    *time.Time      `json:"read_at"`
-	CreatedAt time.Time       `json:"created_at"`
+	ID        uuid.UUID        `json:"id"`
+	Type      NotificationType `json:"type"`
+	Data      json.RawMessage  `json:"data"`
+	Actor     *ActorProfile    `json:"actor"`
+	ReadAt    *time.Time       `json:"read_at"`
+	CreatedAt time.Time        `json:"created_at"`
 }
 
 // ListNotifications 依 keyset 分頁讀取呼叫者自己的通知列表，並 JOIN 觸發者角色最新資料。
@@ -167,7 +167,7 @@ func toNotificationItem(
 	}
 	return NotificationItem{
 		ID:        id,
-		Type:      typ,
+		Type:      NotificationType(typ),
 		Data:      raw,
 		Actor:     actor,
 		ReadAt:    readAtUTC,

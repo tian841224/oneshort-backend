@@ -87,14 +87,14 @@ type announcementURI struct {
 
 type createAnnouncementRequest struct {
 	Content string             `json:"content" binding:"required"`
-	Pinned  opt.Optional[bool] `json:"pinned"`
-	Active  opt.Optional[bool] `json:"active"`
+	Pinned  opt.Optional[bool] `json:"pinned" contract:"nonnull"`
+	Active  opt.Optional[bool] `json:"active" contract:"nonnull"`
 }
 
 type updateAnnouncementRequest struct {
-	Content opt.Optional[string] `json:"content"`
-	Pinned  opt.Optional[bool]   `json:"pinned"`
-	Active  opt.Optional[bool]   `json:"active"`
+	Content opt.Optional[string] `json:"content" contract:"nonnull"`
+	Pinned  opt.Optional[bool]   `json:"pinned" contract:"nonnull"`
+	Active  opt.Optional[bool]   `json:"active" contract:"nonnull"`
 }
 
 type putContentRequest struct {

@@ -84,6 +84,7 @@ func projectInput(root string) (input, error) {
 		Ops:        app.ContractClientOps(),
 		Events:     evs,
 		ErrorCodes: codes,
+		FieldEnums: eventFieldEnums(),
 		Root:       root,
 	}, nil
 }

@@ -34,13 +34,21 @@ func ParseReviewAction(raw string) (ReviewAction, error) {
 	return a, nil
 }
 
+// JoinRequestDecision 是加入申請審核後的狀態。
+type JoinRequestDecision string
+
+const (
+	JoinRequestAccepted JoinRequestDecision = "ACCEPTED"
+	JoinRequestRejected JoinRequestDecision = "REJECTED"
+)
+
 // Decision 回傳審核後的申請狀態，入會 API 本身另以 JOINED 表示已加入。
-func (a ReviewAction) Decision() string {
+func (a ReviewAction) Decision() JoinRequestDecision {
 	switch a {
 	case ReviewAccept:
-		return "ACCEPTED"
+		return JoinRequestAccepted
 	case ReviewReject:
-		return "REJECTED"
+		return JoinRequestRejected
 	default:
 		return ""
 	}
@@ -63,7 +71,7 @@ type JoinRequestCreated struct {
 
 type JoinRequestReviewed struct {
 	GuildID, RequestID, AccountID uuid.UUID
-	Status                        string
+	Status                        JoinRequestDecision
 	Reason                        *string
 }
 

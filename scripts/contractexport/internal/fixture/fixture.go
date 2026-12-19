@@ -112,6 +112,7 @@ type createRequest struct {
 	Extra    json.RawMessage `json:"extra"`
 	Status   *string         `json:"status" binding:"omitempty,oneof=a b"`
 	Specs    []*specRequest  `json:"specs" binding:"dive,required"`
+	Code     *string         `json:"code" contract:"pattern=^[0-9]{1,4}$"`
 	internal string          //nolint:unused // 用來驗證匯出器略過未匯出欄位
 }
 
@@ -120,8 +121,9 @@ type specRequest struct {
 }
 
 type updateRequest struct {
-	Name opt.Optional[string] `json:"name"`
-	Note opt.Optional[string] `json:"note"`
+	Name  opt.Optional[string] `json:"name"`
+	Note  opt.Optional[string] `json:"note"`
+	Title opt.Optional[string] `json:"title" contract:"nonnull"`
 }
 
 type base struct {
@@ -171,6 +173,8 @@ func (m *Module) handleHidden(*gin.Context) error     { return nil }
 type ItemUpdated struct {
 	ItemID   uuid.UUID `json:"item_id"`
 	Revision int64     `json:"revision"`
+	State    string    `json:"state"`
+	Previous *string   `json:"previous"`
 }
 
 // PingEvent 的 schema 名稱與事件 fixture.ping 組出的變體名稱相同，用來驗證同名會失敗。

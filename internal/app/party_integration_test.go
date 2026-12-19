@@ -268,6 +268,9 @@ func TestPartyAPI_CreateValidationAndOwnership(t *testing.T) {
 		"公會隊伍缺少公會": {[]string{`"scope":"GUILD"`}, "guild_id"},
 		"職業不存在":    {[]string{`"slots":[{"job_class_ids":[9999]}]`}, "slots[0].job_class_ids"},
 		"目標類型不符":   {[]string{`"type":"GROUP"`}, "target"},
+		"種類不正確":    {[]string{`"kind":"FOO"`}, "kind"},
+		"範圍不正確":    {[]string{`"scope":"FOO"`}, "scope"},
+		"類型不正確":    {[]string{`"type":"FOO"`}, "type"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, _ := s.send(t, http.MethodPost, "/parties", randomIP(), leader.token, createBody(leader.characterID, raid, tc.extra...))

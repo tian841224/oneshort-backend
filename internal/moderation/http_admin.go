@@ -89,17 +89,17 @@ type adminGuildURI struct {
 }
 
 type banQuery struct {
-	Limit     *int    `form:"limit"`
-	Cursor    *string `form:"cursor"`
-	DiscordID *string `form:"discord_id"`
-	Status    *string `form:"status"`
+	Limit     *int                `form:"limit"`
+	Cursor    *string             `form:"cursor"`
+	DiscordID *string             `form:"discord_id"`
+	Status    *identity.BanStatus `form:"status"`
 }
 
 type adminPartyQuery struct {
-	Limit   *int    `form:"limit"`
-	Cursor  *string `form:"cursor"`
-	GuildID *string `form:"guild_id" binding:"omitempty,uuid"`
-	Status  *string `form:"status"`
+	Limit   *int          `form:"limit"`
+	Cursor  *string       `form:"cursor"`
+	GuildID *string       `form:"guild_id" binding:"omitempty,uuid"`
+	Status  *party.Status `form:"status"`
 }
 
 type adminGuildQuery struct {
@@ -173,7 +173,7 @@ func (m *Module) handleListBans(c *gin.Context) error {
 	}
 	filter := identity.BanFilter{DiscordID: q.DiscordID}
 	if q.Status != nil {
-		status, err := identity.ParseBanStatus(*q.Status)
+		status, err := identity.ParseBanStatus(string(*q.Status))
 		if err != nil {
 			return err
 		}

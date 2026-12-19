@@ -21,15 +21,15 @@ import (
 
 // MatchResult 是幹部的試算、草案與確認結果。試算與未建立草案的空結果沒有紀錄 ID。
 type MatchResult struct {
-	ID         *uuid.UUID       `json:"id"`
-	Revision   int32            `json:"revision,omitempty"`
-	Mode       string           `json:"mode"`
-	Status     string           `json:"status,omitempty"`
-	CycleStart time.Time        `json:"cycle_start"`
-	CycleEnd   time.Time        `json:"cycle_end"`
-	Parties    []matchParty     `json:"parties"`
-	Skipped    []matchExclusion `json:"skipped"`
-	Unmatched  []matchExclusion `json:"unmatched"`
+	ID         *uuid.UUID         `json:"id"`
+	Revision   int32              `json:"revision,omitempty"`
+	Mode       domain.MatchMode   `json:"mode"`
+	Status     domain.MatchStatus `json:"status,omitempty"`
+	CycleStart time.Time          `json:"cycle_start"`
+	CycleEnd   time.Time          `json:"cycle_end"`
+	Parties    []matchParty       `json:"parties"`
+	Skipped    []matchExclusion   `json:"skipped"`
+	Unmatched  []matchExclusion   `json:"unmatched"`
 }
 
 type matchParty struct {
@@ -69,7 +69,7 @@ func matchResult(cycle gamecalendar.Cycle, run sqlcgen.GuildGuildMatchRun, plan 
 	}
 	if run.ID != uuid.Nil {
 		out.ID = &run.ID
-		out.Mode, out.Status, out.Revision = run.Mode, run.Status, run.Revision
+		out.Mode, out.Status, out.Revision = domain.MatchMode(run.Mode), domain.MatchStatus(run.Status), run.Revision
 	}
 	for i, p := range plan.Parties {
 		item := matchParty{
@@ -144,8 +144,8 @@ func (m *Module) GetCurrentDraft(ctx context.Context, p principal.Principal, gui
 // MatchHistoryItem 只列出生成當時的隊伍摘要，排除個人名單與未入選原因。
 type MatchHistoryItem struct {
 	ID          uuid.UUID           `json:"id"`
-	Mode        string              `json:"mode"`
-	Status      string              `json:"status"`
+	Mode        domain.MatchMode    `json:"mode"`
+	Status      domain.MatchStatus  `json:"status"`
 	CycleStart  time.Time           `json:"cycle_start"`
 	CycleEnd    time.Time           `json:"cycle_end"`
 	GeneratedAt time.Time           `json:"generated_at"`
@@ -189,7 +189,7 @@ func (m *Module) ListMatchRuns(ctx context.Context, p principal.Principal, guild
 			}
 			cycle := gamecalendar.CurrentCycle(row.CycleStart)
 			item := MatchHistoryItem{
-				ID: row.ID, Mode: row.Mode, Status: domain.MatchGenerated, CycleStart: cycle.Start, CycleEnd: cycle.DisplayEnd(),
+				ID: row.ID, Mode: domain.MatchMode(row.Mode), Status: domain.MatchGenerated, CycleStart: cycle.Start, CycleEnd: cycle.DisplayEnd(),
 				GeneratedAt: row.GeneratedAt.UTC(), Parties: make([]matchPartySummary, len(plan.Parties)),
 			}
 			for j, team := range plan.Parties {

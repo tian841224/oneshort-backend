@@ -31,11 +31,14 @@ type AdminFilter struct {
 	GuildID *uuid.UUID
 }
 
+// Status 是隊伍狀態，讓其他模組的請求型別不必引用 party 的領域子套件。
+type Status = domain.Status
+
 // ParseAdminFilter 讓管理端沿用隊伍狀態的解析規則。
-func ParseAdminFilter(status *string, guildID *uuid.UUID) (AdminFilter, error) {
+func ParseAdminFilter(status *Status, guildID *uuid.UUID) (AdminFilter, error) {
 	filter := AdminFilter{GuildID: guildID}
 	if status != nil {
-		value, err := domain.ParseStatus(*status)
+		value, err := domain.ParseStatus(string(*status))
 		if err != nil {
 			return AdminFilter{}, err
 		}
@@ -46,17 +49,17 @@ func ParseAdminFilter(status *string, guildID *uuid.UUID) (AdminFilter, error) {
 
 // AdminSummary 只提供管理清單所需的隊伍資料，不含成員、頻道與密碼。
 type AdminSummary struct {
-	ID          uuid.UUID     `json:"id"`
-	Title       string        `json:"title"`
-	Kind        domain.Kind   `json:"kind"`
-	Type        domain.Type   `json:"type"`
-	TargetName  string        `json:"target_name"`
-	Scope       domain.Scope  `json:"scope"`
-	GuildID     *uuid.UUID    `json:"guild_id"`
-	Status      domain.Status `json:"status"`
-	CreatedAt   time.Time     `json:"created_at"`
-	ClosedAt    *time.Time    `json:"closed_at"`
-	CloseReason *string       `json:"close_reason"`
+	ID          uuid.UUID           `json:"id"`
+	Title       string              `json:"title"`
+	Kind        domain.Kind         `json:"kind"`
+	Type        domain.Type         `json:"type"`
+	TargetName  string              `json:"target_name"`
+	Scope       domain.Scope        `json:"scope"`
+	GuildID     *uuid.UUID          `json:"guild_id"`
+	Status      domain.Status       `json:"status"`
+	CreatedAt   time.Time           `json:"created_at"`
+	ClosedAt    *time.Time          `json:"closed_at"`
+	CloseReason *domain.CloseReason `json:"close_reason"`
 }
 
 // ListForAdmin 與呼叫端的管理資格檢查共用同一份唯讀快照。
@@ -83,7 +86,7 @@ func (m *Module) ListForAdmin(ctx context.Context, q db.Querier, filter AdminFil
 		items[i] = AdminSummary{
 			ID: r.ID, Title: r.Title, Kind: domain.Kind(r.Kind), Type: domain.Type(r.Type), TargetName: r.TargetName,
 			Scope: domain.Scope(r.Scope), GuildID: r.GuildID, Status: domain.Status(r.Status),
-			CreatedAt: r.CreatedAt.UTC(), ClosedAt: r.ClosedAt, CloseReason: r.CloseReason,
+			CreatedAt: r.CreatedAt.UTC(), ClosedAt: r.ClosedAt, CloseReason: ptrAs[domain.CloseReason](r.CloseReason),
 		}
 	}
 	return page.Build(items, req.Limit, func(s AdminSummary) ListCursor {

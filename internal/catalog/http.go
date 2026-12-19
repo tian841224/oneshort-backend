@@ -37,7 +37,7 @@ func (m *Module) Routes() []httpx.Route {
 
 // listRaidTargetsQuery 只驗證傳輸格式；kind 的合法值由 ParseRaidTargetKind 驗證。
 type listRaidTargetsQuery struct {
-	Kind *string `form:"kind"`
+	Kind *RaidTargetKind `form:"kind"`
 }
 
 type mapItem struct {
@@ -48,10 +48,10 @@ type mapItem struct {
 }
 
 type raidTargetItem struct {
-	ID        uuid.UUID `json:"id"`
-	Kind      string    `json:"kind"`
-	Name      string    `json:"name"`
-	SortOrder int16     `json:"sort_order"`
+	ID        uuid.UUID      `json:"id"`
+	Kind      RaidTargetKind `json:"kind"`
+	Name      string         `json:"name"`
+	SortOrder int16          `json:"sort_order"`
 }
 
 type jobClassItem struct {
@@ -85,7 +85,7 @@ func (m *Module) handleListRaidTargets(c *gin.Context) error {
 	}
 	var kind *RaidTargetKind
 	if q.Kind != nil {
-		k, err := ParseRaidTargetKind(*q.Kind)
+		k, err := ParseRaidTargetKind(string(*q.Kind))
 		if err != nil {
 			return err
 		}
@@ -96,7 +96,7 @@ func (m *Module) handleListRaidTargets(c *gin.Context) error {
 		return err
 	}
 	writeList(c, targets, func(t RaidTarget) raidTargetItem {
-		return raidTargetItem{ID: t.ID, Kind: string(t.Kind), Name: t.Name, SortOrder: t.SortOrder}
+		return raidTargetItem{ID: t.ID, Kind: t.Kind, Name: t.Name, SortOrder: t.SortOrder}
 	})
 	return nil
 }

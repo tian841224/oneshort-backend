@@ -30,6 +30,25 @@ func TestSettingsPatchTime(t *testing.T) {
 	require.Contains(t, fieldsOf(t, err), "active_until")
 }
 
+// 這些設定只能修改、不能清空；送 null 要回報對應欄位。
+func TestSettingsPatchRejectsNull(t *testing.T) {
+	p, err := domain.New(validInput())
+	require.NoError(t, err)
+	before := p.Snapshot()
+	for field, patch := range map[string]domain.SettingsPatch{
+		"type":              {Type: opt.Null[domain.Type]()},
+		"title":             {Title: opt.Null[string]()},
+		"active_until":      {ActiveUntil: opt.Null[time.Time]()},
+		"requires_password": {RequiresPassword: opt.Null[bool]()},
+		"requires_approval": {RequiresApproval: opt.Null[bool]()},
+		"allow_unlinked":    {AllowUnlinked: opt.Null[bool]()},
+		"hidden":            {Hidden: opt.Null[bool]()},
+	} {
+		_, err := patch.Apply(before, now)
+		require.Contains(t, fieldsOf(t, err), field, field)
+	}
+}
+
 func TestSettingsPatchExistingPassword(t *testing.T) {
 	for _, kind := range []domain.Kind{domain.KindStandard, domain.KindQuick} {
 		t.Run(string(kind), func(t *testing.T) {

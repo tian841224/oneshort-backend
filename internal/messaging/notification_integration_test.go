@@ -355,7 +355,7 @@ func TestNotify_PreferencesOutboxRollbackAndReadTimeJoin(t *testing.T) {
 		pageRes, err := env.msg.ListNotifications(ctx, recipient, page.Request[messaging.NotificationCursor]{Limit: 1})
 		require.NoError(t, err)
 		require.Len(t, pageRes.Items, 1)
-		require.Equal(t, string(messaging.NotifyPartyClosed), pageRes.Items[0].Type)
+		require.Equal(t, messaging.NotifyPartyClosed, pageRes.Items[0].Type)
 		require.Nil(t, pageRes.Items[0].Actor)
 	})
 }

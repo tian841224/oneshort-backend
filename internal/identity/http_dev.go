@@ -56,7 +56,7 @@ func (m *Module) handleCreateDevSession(c *gin.Context) error {
 	httpx.SetSessionCookie(c, out.Token, out.CookieMaxAge)
 	c.Header(sessionChangedHeader, "changed")
 	c.JSON(http.StatusOK, devSessionResponse{
-		Account: meAccount{ID: out.AccountID, Kind: string(out.Kind), IsAdmin: out.IsAdmin},
+		Account: meAccount{ID: out.AccountID, Kind: AccountKind(out.Kind), IsAdmin: out.IsAdmin},
 		Character: quickLoginCharacterItem{
 			characterItem: characterItem{
 				ID: out.Character.ID, Name: out.Character.Name,

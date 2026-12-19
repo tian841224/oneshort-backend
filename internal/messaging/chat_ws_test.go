@@ -71,6 +71,7 @@ func TestPartyChatRequestValidation(t *testing.T) {
 		{"錯誤識別碼", map[string]any{"room": room, "client_msg_id": "abc", "body": "訊息"}, ratelimit.ChatParty},
 		{"缺少本文", map[string]any{"room": room, "client_msg_id": id}, ratelimit.ChatParty},
 		{"本文型別錯誤", map[string]any{"room": room, "client_msg_id": id, "body": 123}, ratelimit.ChatParty},
+		{"本文為空值", map[string]any{"room": room, "client_msg_id": id, "body": nil}, ratelimit.ChatParty},
 		{"混入 HTML 欄位", map[string]any{"room": room, "client_msg_id": id, "body": "訊息", "body_html": "訊息"}, ratelimit.ChatParty},
 		{"空白本文缺少識別碼", map[string]any{"room": room, "body": " "}, ratelimit.ChatParty},
 		{"空白本文識別碼為零", map[string]any{"room": room, "client_msg_id": uuid.Nil, "body": " "}, ratelimit.ChatParty},

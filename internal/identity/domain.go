@@ -59,6 +59,15 @@ func ParseDiscordIntent(raw string) (DiscordIntent, error) {
 	return i, nil
 }
 
+// AccountKind 是帳號種類：會員或訪客。
+type AccountKind string
+
+// 帳號種類列舉。
+const (
+	AccountMember AccountKind = "MEMBER"
+	AccountGuest  AccountKind = "GUEST"
+)
+
 // QuickLoginStatus 是查詢角色代碼狀態的回應值。
 type QuickLoginStatus string
 
