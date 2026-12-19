@@ -55,11 +55,12 @@ func (q *Queries) ClearSessionsCurrentCharacter(ctx context.Context, arg ClearSe
 
 const createCharacter = `-- name: CreateCharacter :exec
 INSERT INTO identity.characters (
-    id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at
+    id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, avatar_url
 )
 VALUES (
     $1, $2, $3, $4,
-    $5, $6, false, $7, $7
+    $5, $6, false, $7, $7,
+    $8
 )
 `
 
@@ -71,6 +72,7 @@ type CreateCharacterParams struct {
 	JobClassID int16
 	Level      int16
 	CreatedAt  time.Time
+	AvatarUrl  *string
 }
 
 // 新增會員角色；新角色預設不是主要角色。
@@ -83,12 +85,29 @@ func (q *Queries) CreateCharacter(ctx context.Context, arg CreateCharacterParams
 		arg.JobClassID,
 		arg.Level,
 		arg.CreatedAt,
+		arg.AvatarUrl,
 	)
 	return err
 }
 
+const getActiveCharacterAvatarURL = `-- name: GetActiveCharacterAvatarURL :one
+SELECT avatar_url
+FROM identity.characters
+WHERE id = $1
+  AND deleted_at IS NULL
+  AND avatar_url IS NOT NULL
+`
+
+// 取得未停用角色已儲存的頭像連結；角色不存在、已停用或沒有設定頭像時查不到列。
+func (q *Queries) GetActiveCharacterAvatarURL(ctx context.Context, id uuid.UUID) (*string, error) {
+	row := q.db.QueryRow(ctx, getActiveCharacterAvatarURL, id)
+	var avatar_url *string
+	err := row.Scan(&avatar_url)
+	return avatar_url, err
+}
+
 const getCharacterForShare = `-- name: GetCharacterForShare :one
-SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at
+SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url
 FROM identity.characters
 WHERE id = $1
 FOR SHARE
@@ -109,12 +128,13 @@ func (q *Queries) GetCharacterForShare(ctx context.Context, id uuid.UUID) (Ident
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.AvatarUrl,
 	)
 	return i, err
 }
 
 const getOwnedCharacterForUpdate = `-- name: GetOwnedCharacterForUpdate :one
-SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at
+SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url
 FROM identity.characters
 WHERE id = $1 AND account_id = $2
 FOR UPDATE
@@ -140,13 +160,14 @@ func (q *Queries) GetOwnedCharacterForUpdate(ctx context.Context, arg GetOwnedCh
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.AvatarUrl,
 	)
 	return i, err
 }
 
 const listCharactersByAccount = `-- name: ListCharactersByAccount :many
 
-SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at
+SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url
 FROM identity.characters
 WHERE account_id = $1
 ORDER BY created_at ASC, id ASC
@@ -175,6 +196,7 @@ func (q *Queries) ListCharactersByAccount(ctx context.Context, accountID uuid.UU
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.AvatarUrl,
 		); err != nil {
 			return nil, err
 		}
@@ -187,7 +209,7 @@ func (q *Queries) ListCharactersByAccount(ctx context.Context, accountID uuid.UU
 }
 
 const listCharactersByAccountForUpdate = `-- name: ListCharactersByAccountForUpdate :many
-SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at
+SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url
 FROM identity.characters
 WHERE account_id = $1
 ORDER BY id ASC
@@ -215,6 +237,7 @@ func (q *Queries) ListCharactersByAccountForUpdate(ctx context.Context, accountI
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.AvatarUrl,
 		); err != nil {
 			return nil, err
 		}
@@ -233,7 +256,7 @@ SET is_primary = true,
 WHERE id = $2
   AND account_id = $3
   AND deleted_at IS NULL
-RETURNING id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at
+RETURNING id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url
 `
 
 type SetPrimaryCharacterParams struct {
@@ -257,6 +280,7 @@ func (q *Queries) SetPrimaryCharacter(ctx context.Context, arg SetPrimaryCharact
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.AvatarUrl,
 	)
 	return i, err
 }
@@ -315,10 +339,11 @@ SET code = $1,
     level = $4,
     is_primary = $5,
     updated_at = $6,
-    deleted_at = $7
-WHERE id = $8
-  AND account_id = $9
-RETURNING id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at
+    deleted_at = $7,
+    avatar_url = $8
+WHERE id = $9
+  AND account_id = $10
+RETURNING id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url
 `
 
 type UpdateCharacterParams struct {
@@ -329,11 +354,12 @@ type UpdateCharacterParams struct {
 	IsPrimary  bool
 	UpdatedAt  time.Time
 	DeletedAt  *time.Time
+	AvatarUrl  *string
 	ID         uuid.UUID
 	AccountID  uuid.UUID
 }
 
-// 更新指定帳號的角色資料與停用狀態。
+// 更新指定帳號的角色資料、頭像與停用狀態。
 func (q *Queries) UpdateCharacter(ctx context.Context, arg UpdateCharacterParams) (IdentityCharacter, error) {
 	row := q.db.QueryRow(ctx, updateCharacter,
 		arg.Code,
@@ -343,6 +369,7 @@ func (q *Queries) UpdateCharacter(ctx context.Context, arg UpdateCharacterParams
 		arg.IsPrimary,
 		arg.UpdatedAt,
 		arg.DeletedAt,
+		arg.AvatarUrl,
 		arg.ID,
 		arg.AccountID,
 	)
@@ -358,6 +385,7 @@ func (q *Queries) UpdateCharacter(ctx context.Context, arg UpdateCharacterParams
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.AvatarUrl,
 	)
 	return i, err
 }

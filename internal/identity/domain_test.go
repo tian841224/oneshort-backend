@@ -533,3 +533,30 @@ func TestValidateDemoAccounts_RejectsInvalidConfigs(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateAvatarURL(t *testing.T) {
+	require.NoError(t, validateAvatarURL("https://img.example/a.png"))
+	require.NoError(t, validateAvatarURL("https://img.example/"+strings.Repeat("圖", 512-len("https://img.example/"))))
+
+	cases := map[string]struct {
+		raw       string
+		fieldCode string
+	}{
+		"513 characters": {"https://img.example/" + strings.Repeat("圖", 513-len("https://img.example/")), ErrProfileInvalid.Code},
+		"plain http":     {"http://img.example/a.png", "MEDIA_IMAGE_UNREADABLE"},
+		"empty":          {"", "MEDIA_IMAGE_UNREADABLE"},
+		"credentials":    {"https://user:pass@img.example/a.png", "MEDIA_IMAGE_UNREADABLE"},
+		"space":          {"https://img.example/a b.png", "MEDIA_IMAGE_UNREADABLE"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			err := validateAvatarURL(tc.raw)
+
+			testkit.RequireCode(t, err, ErrProfileInvalid.Code)
+			ae, _ := apperr.As(err)
+			require.Len(t, ae.Fields, 1)
+			require.Equal(t, "avatar_url", ae.Fields[0].Field)
+			require.Equal(t, tc.fieldCode, ae.Fields[0].Code)
+		})
+	}
+}

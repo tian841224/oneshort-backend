@@ -26,6 +26,12 @@ const fixtureDoc = `{
         "default": {"content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}}
       }}
     },
+    "/pictures": {
+      "get": {"responses": {
+        "200": {"description": "成功", "content": {"image/png": {"schema": {"type": "string", "format": "binary"}}, "image/webp": {"schema": {"type": "string", "format": "binary"}}}},
+        "default": {"content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}}
+      }}
+    },
     "/sessions": {
       "post": {"responses": {
         "201": {"description": "已建立", "headers": {"X-Oneshort-Session": {"$ref": "#/components/headers/SessionChanged"}}},
@@ -185,6 +191,15 @@ func TestContractResponse_Headers(t *testing.T) {
 	}
 }
 
+// 圖片回應只核對媒體型別與 body 不是空的，不當成 JSON 解碼。
+func TestContractResponse_Image(t *testing.T) {
+	doc := fixtureContract(t)
+	require.Empty(t, doc.check(headerExchange(http.MethodGet, "/pictures", 200, nil, "image/png", "\x89PNG")))
+	require.Contains(t, strings.Join(doc.check(headerExchange(http.MethodGet, "/pictures", 200, nil, "image/gif", "GIF89a")), "\n"), "image/gif")
+	require.Contains(t, strings.Join(doc.check(headerExchange(http.MethodGet, "/pictures", 200, nil, "image/png", "")), "\n"), "body")
+	require.Contains(t, strings.Join(doc.check(headerExchange(http.MethodGet, "/pictures", 200, nil, "application/json", "{}")), "\n"), "application/json")
+}
+
 // 匯出器沒有產生過的關鍵字要讓核對失敗，避免驗證器默默略過新的規則。
 func TestContractResponse_RejectsUnknownKeyword(t *testing.T) {
 	doc := fixtureContract(t)
@@ -236,6 +251,6 @@ func TestContractChecker_ReportsToTheTest(t *testing.T) {
 
 func TestContractCoverage_ListsRoutesNotHit(t *testing.T) {
 	doc := fixtureContract(t)
-	hit := map[string]bool{"GET /things/{thingId}": true, "POST /sessions": true}
+	hit := map[string]bool{"GET /things/{thingId}": true, "POST /sessions": true, "GET /pictures": true}
 	require.Equal(t, []string{"DELETE /things/{thingId}"}, doc.uncovered(hit))
 }

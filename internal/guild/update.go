@@ -1,4 +1,4 @@
-// 用途：更新公會設定的寫入用例：支援三態部分更新、HTML 白名單清洗、密碼雜湊與人數下限檢查。
+// 用途：更新公會設定的寫入用例：支援三態部分更新、HTML 白名單清洗、密碼雜湊、交易外讀取圖示與人數下限檢查。
 
 package guild
 
@@ -27,6 +27,8 @@ type UpdateInput struct {
 	Password        opt.Optional[string]
 	Capacity        opt.Optional[int32]
 	MinLevel        opt.Optional[int16]
+	// ImageQuotaSubject 是讀取新圖示連結前扣 media_preview 額度的對象，由 handler 依來源 IP 算出。
+	ImageQuotaSubject string
 }
 
 // UpdateGuild 依會長權限更新公會設定，並於同一交易內發布 guild.updated 事件。
@@ -37,7 +39,7 @@ func (m *Module) UpdateGuild(ctx context.Context, p principal.Principal, guildID
 	if p.Kind != principal.KindMember {
 		return Detail{}, apperr.ErrMemberRequired
 	}
-	patch, emptyPasswordSent, err := prepareUpdatePatch(in)
+	patch, emptyPasswordSent, err := m.prepareUpdatePatch(ctx, guildID, in)
 	if err != nil {
 		return Detail{}, err
 	}
@@ -113,7 +115,9 @@ func (m *Module) UpdateGuild(ctx context.Context, p principal.Principal, guildID
 	return out, nil
 }
 
-func prepareUpdatePatch(in UpdateInput) (domain.UpdatePatch, bool, error) {
+// prepareUpdatePatch 在交易外完成全部輸入驗證，最後才讀取新的圖示連結，其他欄位不合法時不連線。
+// 與目前已儲存的圖示相同時不重新讀取也不扣額度，讓已儲存的連結失效後仍能修改其他欄位。
+func (m *Module) prepareUpdatePatch(ctx context.Context, guildID uuid.UUID, in UpdateInput) (domain.UpdatePatch, bool, error) {
 	if in.Name.IsNull() {
 		return domain.UpdatePatch{}, false, domain.ErrInvalid.WithFields(apperr.FieldError{
 			Field: "name", Code: domain.ErrInvalid.Code, Message: "公會名稱不可為空",
@@ -137,10 +141,13 @@ func prepareUpdatePatch(in UpdateInput) (domain.UpdatePatch, bool, error) {
 		descPatch = opt.Of(s)
 	}
 
+	var icon *string
 	if v, ok := in.IconURL.Value(); ok {
-		if _, err := domain.ValidateIconURL(v); err != nil {
+		validated, err := validateIcon(v)
+		if err != nil {
 			return domain.UpdatePatch{}, false, err
 		}
+		icon = validated
 	}
 
 	if in.JoinMode.IsNull() {
@@ -181,6 +188,19 @@ func prepareUpdatePatch(in UpdateInput) (domain.UpdatePatch, bool, error) {
 			}
 			hashedPassword = &h
 		}
+	}
+
+	if icon != nil {
+		unchanged, err := m.iconUnchanged(ctx, guildID, *icon)
+		if err != nil {
+			return domain.UpdatePatch{}, false, err
+		}
+		if unchanged {
+			icon = nil
+		}
+	}
+	if err := m.checkIcon(ctx, icon, in.ImageQuotaSubject); err != nil {
+		return domain.UpdatePatch{}, false, err
 	}
 
 	return domain.UpdatePatch{

@@ -33,6 +33,8 @@
 | POST | `/me/characters` | member | 建立角色 |
 | PATCH | `/me/characters/{characterId}` | session | 更新角色（訪客只能改自己的訪客角色） |
 | DELETE | `/me/characters/{characterId}` | member | 軟刪除 |
+| GET | `/characters/{characterId}/avatar` | public | 角色頭像圖片；每次重新讀取已儲存的 `avatar_url` 並檢查，沒有或不合格時 404（C163） |
+| POST | `/media/previews` | session | 預覽未儲存的圖片連結，通過時回傳圖片，失敗回 400（C163） |
 | POST | `/me/identities/discord` | member | 綁定 Discord，衝突時回合併預覽，有阻擋原因時 `merge_token=null` |
 | DELETE | `/me/identities/discord` | member | 解除綁定 |
 | POST | `/me/account-merges` | member | 確認後一併移轉會籍、通知與回報，清除來源的隊伍檢視資格。重驗隊伍或待審隊伍申請受阻回 409 `IDENTITY_MERGE_BLOCKED` 並消耗憑證。等鎖時隊伍狀態改變造成阻擋回 409 `PARTY_CONCURRENT_CHANGE`，回滾後可在憑證有效期內重試 |
@@ -108,6 +110,7 @@
 | GET | `/guilds/{guildId}` | public | 詳情 |
 | PATCH | `/guilds/{guildId}` | member | 更新設定（區分 omitted／null／value） |
 | DELETE | `/guilds/{guildId}` | member | 解散 |
+| GET | `/guilds/{guildId}/icon` | public | 公會圖示圖片；啟用中且有 `icon_url` 時重新讀取並檢查，否則 404（C163） |
 | GET | `/me/guilds` | member | 已加入的有效公會，摘要另含 `my_role`、`joined_at`。依加入時間由新到舊，使用 `limit`、`cursor` |
 | POST | `/guilds/{guildId}/join-requests` | member | `OPEN` 或 `APPROVAL` 送 `{}`，`PASSWORD` 送 `{password}`。回 201 與 `status`，直接加入為 `JOINED`，送審或重送待審為 `PENDING`。入會方式或密碼變更回 409 `GUILD_JOIN_SETTINGS_CHANGED`，請重讀設定。密碼錯誤達限額回 429 `REQUEST_RATE_LIMITED` 與 `Retry-After` |
 | GET | `/guilds/{guildId}/join-requests` | member | 會長與幹部查看所有待審申請。以 `limit`、`cursor` 由新到舊分頁，每筆含 `id, account_id, display_name, created_at` |

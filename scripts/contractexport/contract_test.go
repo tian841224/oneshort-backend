@@ -207,6 +207,13 @@ func TestHeaders(t *testing.T) {
 	}
 }
 
+func TestImageResponse(t *testing.T) {
+	doc, _ := buildJSON(t, fixtureInput())
+	binary := map[string]any{"schema": map[string]any{"type": "string", "format": "binary"}}
+	require.Equal(t, map[string]any{"image/png": binary, "image/jpeg": binary, "image/gif": binary, "image/webp": binary},
+		at(t, doc, "paths", "/items/{itemId}/picture", "get", "responses", "200", "content"))
+}
+
 func TestHeaders_RejectsOwnRetryResponses(t *testing.T) {
 	for _, st := range []int{http.StatusTooManyRequests, http.StatusServiceUnavailable} {
 		in := fixtureInput()

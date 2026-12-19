@@ -1,4 +1,4 @@
-// 用途：guild 模組的 HTTP 路由、請求綁定與回應轉換（建立、列表、詳情、更新、解散）。
+// 用途：guild 模組的 HTTP 路由、請求綁定與回應轉換（建立、列表、詳情、圖示、更新、解散）。
 // handler 只做格式綁定、在邊界將業務列舉透過 Parse* 轉型、呼叫模組方法與寫出回應，不含業務邏輯。
 
 package guild
@@ -18,6 +18,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
 	"github.com/tian841224/oneshort-backend/internal/platform/page"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
+	"github.com/tian841224/oneshort-backend/internal/platform/ratelimit"
 )
 
 // Routes 回傳 guild 模組的 HTTP 路由，由組裝根掛在 /api/v3 下。
@@ -34,6 +35,10 @@ func (m *Module) Routes() []httpx.Route {
 		{
 			Method: http.MethodGet, Path: "/guilds/:guildId", Access: httpx.AccessPublic, Handler: m.handleGetGuild,
 			URI: guildURI{}, Response: detailResponse{},
+		},
+		{
+			Method: http.MethodGet, Path: "/guilds/:guildId/icon", Access: httpx.AccessPublic, RateLimit: ratelimit.MediaImage, Handler: m.handleGetGuildIcon,
+			URI: guildURI{}, Response: httpx.Image{},
 		},
 		{
 			Method: http.MethodPatch, Path: "/guilds/:guildId", Access: httpx.AccessMember, Handler: m.handleUpdateGuild,
@@ -145,7 +150,7 @@ type guildURI struct {
 type createGuildRequest struct {
 	Name            string          `json:"name" binding:"required" contract:"minLength=1,maxLength=64" doc:"以原始輸入計算字數；去掉前後空白後不能是空的，也不能有控制字元。"`
 	DescriptionHTML string          `json:"description_html" contract:"maxLength=4000" doc:"伺服器以清理後的 HTML 計算長度，可見文字最多 2000 字、HTML 最多 4000 字；沒有可見文字時視為未填。"`
-	IconURL         string          `json:"icon_url" contract:"maxLength=512" doc:"非空白時必須是 https 網址，且不能含空白、控制字元與帳密；去掉前後空白後是空的視為未填。"`
+	IconURL         string          `json:"icon_url" contract:"maxLength=512" doc:"可公開讀取的 HTTPS 圖片直連，最多 512 字，不能含空白、控制字元與帳密；去掉前後空白後是空的視為未填。伺服器儲存前會實際讀取，原始檔不可超過 524,288 位元組，格式須為 PNG、JPEG、GIF 或 WebP。讀取前扣 media_preview 額度（依 IP、與 POST /media/previews 共用，不足回 429）。"`
 	JoinMode        domain.JoinMode `json:"join_mode" binding:"required"`
 	Password        string          `json:"password" contract:"maxLength=20" doc:"只在 join_mode 為 PASSWORD 時使用，另有 72 位元組上限；空字串視為未設定。"`
 	Capacity        *int32          `json:"capacity" contract:"minimum=0,maximum=500" doc:"0 或 null 代表不限；更新時不能小於目前人數。"`
@@ -155,7 +160,7 @@ type createGuildRequest struct {
 type updateGuildRequest struct {
 	Name            opt.Optional[string]          `json:"name" contract:"nonnull,minLength=1,maxLength=64" doc:"以原始輸入計算字數；去掉前後空白後不能是空的，也不能有控制字元。"`
 	DescriptionHTML opt.Optional[string]          `json:"description_html" contract:"maxLength=4000" doc:"伺服器以清理後的 HTML 計算長度，可見文字最多 2000 字、HTML 最多 4000 字；沒有可見文字時視為未填。"`
-	IconURL         opt.Optional[string]          `json:"icon_url" contract:"maxLength=512" doc:"非空白時必須是 https 網址，且不能含空白、控制字元與帳密；去掉前後空白後是空的視為未填。"`
+	IconURL         opt.Optional[string]          `json:"icon_url" contract:"maxLength=512" doc:"可公開讀取的 HTTPS 圖片直連，最多 512 字，不能含空白、控制字元與帳密；傳 null 或去掉前後空白後是空的會清除圖示。與已儲存的值不同時，伺服器儲存前會實際讀取，原始檔不可超過 524,288 位元組，格式須為 PNG、JPEG、GIF 或 WebP。讀取前扣 media_preview 額度（依 IP、與 POST /media/previews 共用，不足回 429）。與已儲存的值相同時不讀取也不扣額度。"`
 	JoinMode        opt.Optional[domain.JoinMode] `json:"join_mode" contract:"nonnull"`
 	Password        opt.Optional[string]          `json:"password" contract:"maxLength=20" doc:"只在 join_mode 為 PASSWORD 時使用，另有 72 位元組上限；空字串視為未設定。"`
 	Capacity        opt.Optional[int32]           `json:"capacity" contract:"minimum=0,maximum=500" doc:"0 或 null 代表不限；更新時不能小於目前人數。"`
@@ -223,6 +228,8 @@ func (m *Module) handleCreateGuild(c *gin.Context) error {
 		Password:        req.Password,
 		Capacity:        req.Capacity,
 		MinLevel:        req.MinLevel,
+
+		ImageQuotaSubject: httpx.RateLimitSubject(c.Request, ratelimit.MediaPreview, m.proxyHops),
 	})
 	if err != nil {
 		return err
@@ -242,6 +249,20 @@ func (m *Module) handleGetGuild(c *gin.Context) error {
 		return err
 	}
 	c.JSON(http.StatusOK, toDetailResponse(d))
+	return nil
+}
+
+// 圖示只在成功時允許公開快取；失敗的 404 沿用全域的 no-store，讓前端下次重新讀取。
+func (m *Module) handleGetGuildIcon(c *gin.Context) error {
+	var uri guildURI
+	if err := httpx.BindURI(c, &uri); err != nil {
+		return err
+	}
+	img, err := m.GuildIcon(c.Request.Context(), uuid.MustParse(uri.GuildID))
+	if err != nil {
+		return err
+	}
+	httpx.WritePublicImage(c, img.ContentType, img.Data)
 	return nil
 }
 
@@ -299,6 +320,8 @@ func (m *Module) handleUpdateGuild(c *gin.Context) error {
 		Password:        req.Password,
 		Capacity:        req.Capacity,
 		MinLevel:        req.MinLevel,
+
+		ImageQuotaSubject: httpx.RateLimitSubject(c.Request, ratelimit.MediaPreview, m.proxyHops),
 	})
 	if err != nil {
 		return err

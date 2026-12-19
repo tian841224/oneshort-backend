@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tian841224/oneshort-backend/internal/kernel/level"
+	"github.com/tian841224/oneshort-backend/internal/platform/imagefetch"
 	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
@@ -23,6 +24,7 @@ func TestContractLimitTags(t *testing.T) {
 	lvlOpt := "nonnull," + lvl
 	pin := fmt.Sprintf("pattern=^[0-9]{%d,%d}$", minPINLen, maxPINLen)
 	code := fmt.Sprintf("minLength=%d,maxLength=%d", minCodeLen, maxCodeLen)
+	imageURL := fmt.Sprintf("maxLength=%d", imagefetch.MaxURLLen)
 
 	require.Equal(t, map[string]string{
 		"createGuestRequest.Name":           name,
@@ -47,5 +49,8 @@ func TestContractLimitTags(t *testing.T) {
 		"createCharacterRequest.Code":       code,
 		"updateCharacterRequest.Code":       "nonnull," + code,
 		"devSessionRequest.Code":            code,
+		"createCharacterRequest.AvatarURL":  imageURL,
+		"updateCharacterRequest.AvatarURL":  imageURL,
+		"mediaPreviewRequest.URL":           imageURL,
 	}, testkit.ContractLimitTags(routes))
 }

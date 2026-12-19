@@ -320,6 +320,9 @@
           "IDENTITY_PRIMARY_CHARACTER_PROTECTED",
           "IDENTITY_PROFILE_INVALID",
           "IDENTITY_TOO_MANY_ATTEMPTS",
+          "MEDIA_IMAGE_NOT_AVAILABLE",
+          "MEDIA_IMAGE_TOO_LARGE",
+          "MEDIA_IMAGE_UNREADABLE",
           "MESSAGING_CHAT_CLIENT_ID_CONFLICT",
           "MESSAGING_CHAT_MESSAGE_TOO_LONG",
           "MESSAGING_DIRECT_CLOSED",
@@ -1360,7 +1363,7 @@
             "type": "string"
           },
           "icon_url": {
-            "description": "非空白時必須是 https 網址，且不能含空白、控制字元與帳密；去掉前後空白後是空的視為未填。",
+            "description": "可公開讀取的 HTTPS 圖片直連，最多 512 字，不能含空白、控制字元與帳密；去掉前後空白後是空的視為未填。伺服器儲存前會實際讀取，原始檔不可超過 524,288 位元組，格式須為 PNG、JPEG、GIF 或 WebP。讀取前扣 media_preview 額度（依 IP、與 POST /media/previews 共用，不足回 429）。",
             "maxLength": 512,
             "type": "string"
           },
@@ -2646,7 +2649,7 @@
             ]
           },
           "icon_url": {
-            "description": "非空白時必須是 https 網址，且不能含空白、控制字元與帳密；去掉前後空白後是空的視為未填。",
+            "description": "可公開讀取的 HTTPS 圖片直連，最多 512 字，不能含空白、控制字元與帳密；傳 null 或去掉前後空白後是空的會清除圖示。與已儲存的值不同時，伺服器儲存前會實際讀取，原始檔不可超過 524,288 位元組，格式須為 PNG、JPEG、GIF 或 WebP。讀取前扣 media_preview 額度（依 IP、與 POST /media/previews 共用，不足回 429）。與已儲存的值相同時不讀取也不扣額度。",
             "maxLength": 512,
             "type": [
               "string",
@@ -2874,6 +2877,13 @@
       },
       "IdentityCharacterResponse": {
         "properties": {
+          "avatar_url": {
+            "description": "已儲存的頭像連結，沒有設定時為 null。畫面顯示請使用 GET /characters/{characterId}/avatar。",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "code": {
             "type": [
               "string",
@@ -2911,6 +2921,7 @@
           }
         },
         "required": [
+          "avatar_url",
           "code",
           "created_at",
           "id",
@@ -2962,6 +2973,14 @@
       },
       "IdentityCreateCharacterRequest": {
         "properties": {
+          "avatar_url": {
+            "description": "選填。可公開讀取的 HTTPS 圖片直連，最多 512 字；伺服器儲存前會實際讀取，原始檔不可超過 524,288 位元組，格式須為 PNG、JPEG、GIF 或 WebP。讀取前扣 media_preview 額度（依 IP、與 POST /media/previews 共用，不足回 429）。",
+            "maxLength": 512,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "code": {
             "description": "伺服器去掉前後空白後必須是 1 到 8 個半形英數字，小寫字母會轉成大寫。",
             "maxLength": 8,
@@ -3289,6 +3308,19 @@
           "character",
           "login_methods",
           "session"
+        ],
+        "type": "object"
+      },
+      "IdentityMediaPreviewRequest": {
+        "properties": {
+          "url": {
+            "description": "要預覽的 HTTPS 圖片直連，最多 512 字；伺服器會實際讀取，原始檔不可超過 524,288 位元組，格式須為 PNG、JPEG、GIF 或 WebP。",
+            "maxLength": 512,
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
         ],
         "type": "object"
       },
@@ -3629,6 +3661,14 @@
       },
       "IdentityUpdateCharacterRequest": {
         "properties": {
+          "avatar_url": {
+            "description": "可公開讀取的 HTTPS 圖片直連，最多 512 字；與已儲存的值不同時，伺服器儲存前會實際讀取，原始檔不可超過 524,288 位元組，格式須為 PNG、JPEG、GIF 或 WebP。讀取前扣 media_preview 額度（依 IP、與 POST /media/previews 共用，不足回 429）。與已儲存的值相同時不讀取也不扣額度。傳 null 清除。",
+            "maxLength": 512,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "code": {
             "description": "有傳時才檢查。伺服器去掉前後空白後必須是 1 到 8 個半形英數字，小寫字母會轉成大寫。",
             "maxLength": 8,
@@ -9252,6 +9292,73 @@
         "x-access": "public"
       }
     },
+    "/characters/{characterId}/avatar": {
+      "get": {
+        "operationId": "identityCharacterAvatar",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "characterId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/gif": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "成功"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "錯誤"
+          }
+        },
+        "tags": [
+          "identity"
+        ],
+        "x-access": "public"
+      }
+    },
     "/dev/sessions": {
       "post": {
         "operationId": "identityCreateDevSession",
@@ -10051,6 +10158,73 @@
           "guild"
         ],
         "x-access": "member"
+      }
+    },
+    "/guilds/{guildId}/icon": {
+      "get": {
+        "operationId": "guildGetGuildIcon",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "guildId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/gif": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "成功"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "錯誤"
+          }
+        },
+        "tags": [
+          "guild"
+        ],
+        "x-access": "public"
       }
     },
     "/guilds/{guildId}/join-requests": {
@@ -12565,6 +12739,87 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/IdentityUpdateSessionResponse"
+                }
+              }
+            },
+            "description": "成功",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          }
+        },
+        "tags": [
+          "identity"
+        ],
+        "x-access": "session"
+      }
+    },
+    "/media/previews": {
+      "post": {
+        "operationId": "identityMediaPreview",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IdentityMediaPreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "image/gif": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
                 }
               }
             },

@@ -82,6 +82,9 @@ type NoBody struct{}
 // NoContent 宣告路由成功時不回傳 body。
 type NoContent struct{}
 
+// Image 宣告路由成功時回傳圖片原始內容（PNG、JPEG、GIF 或 WebP），不是 JSON。
+type Image struct{}
+
 // MountOptions 是 Mount 需要的共用元件。Resolver 與 Limiter 必填。
 type MountOptions struct {
 	Errors           ErrorWriter

@@ -26,6 +26,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/crypto"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
+	"github.com/tian841224/oneshort-backend/internal/platform/imagefetch"
 	"github.com/tian841224/oneshort-backend/internal/platform/outbox"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 	"github.com/tian841224/oneshort-backend/internal/platform/ratelimit"
@@ -62,6 +63,8 @@ func newGuildEnv(t *testing.T) guildEnv {
 		PINPepper: "test-pepper",
 	})
 	limiter := ratelimit.New(redisClient, clk, logger, ratelimit.Hooks{})
+	images := imagefetch.NewFake()
+	images.Set("https://example.com/icon.png", imagefetch.Image{Data: []byte("\x89PNG"), ContentType: "image/png"})
 	mod := guild.New(guild.Deps{
 		Pool:     pool,
 		Tx:       tx,
@@ -70,6 +73,7 @@ func newGuildEnv(t *testing.T) guildEnv {
 		Outbox:   ob,
 		Identity: idMod,
 		Limiter:  limiter,
+		Images:   images,
 	})
 	notifications := messaging.New(messaging.Deps{Pool: pool, Tx: tx, Clock: clk, Outbox: ob, Logger: logger})
 	keys, err := crypto.ParseKeyring("k1:YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=")
@@ -126,6 +130,8 @@ func TestGuildUseCases_CreateUpdateDisbandAndRollback(t *testing.T) {
 		Password:        "secret123",
 		Capacity:        &cap10,
 		MinLevel:        50,
+
+		ImageQuotaSubject: "ip:" + uuid.NewString(),
 	})
 	require.NoError(t, err)
 	require.Equal(t, "冒險者公會", created.Name)

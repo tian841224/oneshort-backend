@@ -152,6 +152,13 @@ func TestIdentitySchema_RejectsInvalidRows(t *testing.T) {
 		{"等級不能大於 200", "characters_level_ck", db.IsCheckViolation, func(tx pgx.Tx, f fixture) error {
 			return exec(tx, insertCharacter, newID(), f.member, nil, "角色", jobClassID, 201, false)
 		}},
+		{"頭像連結最多 512 字", "characters_avatar_url_ck", db.IsCheckViolation, func(tx pgx.Tx, f fixture) error {
+			id := newID()
+			if err := exec(tx, insertCharacter, id, f.member, nil, "角色", jobClassID, 1, false); err != nil {
+				return err
+			}
+			return exec(tx, "UPDATE identity.characters SET avatar_url = $2 WHERE id = $1", id, "https://a.example/"+strings.Repeat("a", 495))
+		}},
 		{"職業必須在職業清單內", "characters_job_class_id_fk", db.IsForeignKeyViolation, func(tx pgx.Tx, f fixture) error {
 			return exec(tx, insertCharacter, newID(), f.member, nil, "角色", 9999, 1, false)
 		}},

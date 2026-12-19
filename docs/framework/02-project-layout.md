@@ -73,6 +73,7 @@ oneshort-backend/
 │   │   ├── outbox/                # Enqueue、派送者、保留清除（查詢產生到 outbox/sqlcgen）
 │   │   ├── realtime/              # rt:control 控制頻道（1.4 起）；Event 型別、Redis pub/sub、WebSocket gateway、連線上限、RoomAuthorizer／ClientOpHandler
 │   │   ├── idempotency/           # Idempotency-Key 中介層與交易內登記
+│   │   ├── imagefetch/            # 依使用者提供的網址讀取圖片：只連公開位址、限制容量與格式
 │   │   ├── ratelimit/             # ★ GCRA（Redis Lua）+ 記憶體退回、限流類別表
 │   │   ├── crypto/                # AEAD keyring、token 產生與雜湊
 │   │   └── sanitize/              # bluemonday policy、純文字正規化與字元數
@@ -118,7 +119,7 @@ oneshort-backend/
 | SQL 欄位 | snake_case；時間 `_at`；布林 `is_`／`has_`／`requires_` 或明確動詞；外鍵 `<實體>_id` | `left_at`、`requires_password` |
 | 公開 view | `<名稱>_v` | `identity.character_profiles_v` |
 | 列舉值 | 全大寫 snake（DB、API、Go 常數一致） | `RECRUITING`、`LEADER_EXPIRED` |
-| 錯誤碼 | `<範圍>_<原因>` 全大寫；範圍 = 模組名（`IDENTITY`、`PARTY`、`GUILD`…）或平台範圍（`ACCESS`、`REQUEST`、`IDEMPOTENCY`、`SYSTEM`） | `PARTY_ACTIVITY_CONFLICT`、`ACCESS_MEMBER_REQUIRED` |
+| 錯誤碼 | `<範圍>_<原因>` 全大寫；範圍 = 模組名（`IDENTITY`、`PARTY`、`GUILD`…）或平台範圍（`ACCESS`、`REQUEST`、`IDEMPOTENCY`、`MEDIA`、`SYSTEM`） | `PARTY_ACTIVITY_CONFLICT`、`ACCESS_MEMBER_REQUIRED` |
 | 回應中的結果列舉（非錯誤） | 全大寫 snake，在契約中有獨立 enum 名稱 | `QuickLoginStatus.REQUIRES_PIN` |
 | 事件類型 | `<聚合>.<過去式動作>` snake_case | `party.member_joined` |
 | 房間 | `<種類>:<id>` | `party:0193…` |

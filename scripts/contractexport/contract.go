@@ -294,7 +294,9 @@ func (g *generator) responses(r httpx.Route) (object, error) {
 			return nil, err
 		}
 		resp := withHeaders(object{"description": desc}, successHeaders(r))
-		if !noContent {
+		if _, img := r.Response.(httpx.Image); img {
+			resp["content"] = imageContent()
+		} else if !noContent {
 			s, err := g.schema(reflect.TypeOf(r.Response), modeResponse)
 			if err != nil {
 				return nil, err
@@ -333,6 +335,15 @@ func (g *generator) responses(r httpx.Route) (object, error) {
 		}, replayHeader(idem))
 	}
 	return out, nil
+}
+
+// imageContent 是回傳圖片原始內容的 content，媒體型別與 httpx.Image 可能回傳的格式一致。
+func imageContent() object {
+	out := object{}
+	for _, mt := range []string{"image/png", "image/jpeg", "image/gif", "image/webp"} {
+		out[mt] = object{"schema": object{"type": "string", "format": "binary"}}
+	}
+	return out
 }
 
 // withHeaders 有標頭時寫進回應物件的 headers。

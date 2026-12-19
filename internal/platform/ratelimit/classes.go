@@ -19,6 +19,10 @@ const (
 	ChatParty   Class = "chat_party"   // WebSocket 隊伍發言（依帳號）
 	ChatGuild   Class = "chat_guild"   // WebSocket 公會發言（依帳號）
 	WSConnect   Class = "ws_connect"   // WebSocket /ws 握手升級（依 IP）
+	// MediaImage 與 MediaPreview 會讓伺服器連外讀取圖片，都依 IP 計算（訪客帳號很便宜）。
+	// MediaPreview 額度較少，預覽與儲存頭像、公會圖示時讀取新連結共用同一份額度，避免被當成開放代理。
+	MediaImage   Class = "media_image"   // GET /characters/{id}/avatar、/guilds/{id}/icon（依 IP）
+	MediaPreview Class = "media_preview" // POST /media/previews 與儲存新圖示連結（依 IP）
 
 	// PartyPassword 與 PartyPasswordIP 是隊伍密碼比對的兩層限流，由 party 在比對前以 Allow 先扣額度、
 	// 密碼正確時以 Refund 退還，所以實際只計密碼錯誤。subject 分別是「帳號:隊伍」與來源 IP。
@@ -47,15 +51,17 @@ type spec struct {
 
 // classes 是限流類別表。
 var classes = map[Class]spec{
-	Query:       {rules: []Rule{{Limit: 100, Period: time.Minute, Burst: 100}}},
-	Write:       {rules: []Rule{{Limit: 20, Period: time.Minute, Burst: 20}}},
-	Login:       {rules: []Rule{{Limit: 5, Period: time.Minute, Burst: 5}}, byIP: true},
-	GuestCreate: {rules: []Rule{{Limit: 20, Period: time.Hour, Burst: 20}, {Limit: 1, Period: 10 * time.Second, Burst: 1}}, byIP: true},
-	BugReport:   {rules: []Rule{{Limit: 3, Period: time.Minute, Burst: 3}}, byIP: true},
-	ChatLobby:   {rules: []Rule{{Limit: 1, Period: 5 * time.Second, Burst: 1}}},
-	ChatParty:   {rules: []Rule{{Limit: 1, Period: time.Second, Burst: 5}}},
-	ChatGuild:   {rules: []Rule{{Limit: 1, Period: time.Second, Burst: 5}}},
-	WSConnect:   {rules: []Rule{{Limit: 120, Period: time.Minute, Burst: 120}}, byIP: true},
+	Query:        {rules: []Rule{{Limit: 100, Period: time.Minute, Burst: 100}}},
+	Write:        {rules: []Rule{{Limit: 20, Period: time.Minute, Burst: 20}}},
+	Login:        {rules: []Rule{{Limit: 5, Period: time.Minute, Burst: 5}}, byIP: true},
+	GuestCreate:  {rules: []Rule{{Limit: 20, Period: time.Hour, Burst: 20}, {Limit: 1, Period: 10 * time.Second, Burst: 1}}, byIP: true},
+	BugReport:    {rules: []Rule{{Limit: 3, Period: time.Minute, Burst: 3}}, byIP: true},
+	ChatLobby:    {rules: []Rule{{Limit: 1, Period: 5 * time.Second, Burst: 1}}},
+	ChatParty:    {rules: []Rule{{Limit: 1, Period: time.Second, Burst: 5}}},
+	ChatGuild:    {rules: []Rule{{Limit: 1, Period: time.Second, Burst: 5}}},
+	WSConnect:    {rules: []Rule{{Limit: 120, Period: time.Minute, Burst: 120}}, byIP: true},
+	MediaImage:   {rules: []Rule{{Limit: 300, Period: time.Minute, Burst: 300}}, byIP: true},
+	MediaPreview: {rules: []Rule{{Limit: 10, Period: time.Minute, Burst: 10}}, byIP: true},
 
 	PartyPassword:   {rules: []Rule{{Limit: 5, Period: 10 * time.Minute, Burst: 5}}},
 	PartyPasswordIP: {rules: []Rule{{Limit: 30, Period: time.Hour, Burst: 30}}, byIP: true},

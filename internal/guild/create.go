@@ -1,4 +1,4 @@
-// 用途：建立公會的寫入用例：交易外驗證輸入、清洗 HTML 與雜湊密碼，交易內鎖定 session、授權、寫入公會與會長成員及即時事件。
+// 用途：建立公會的寫入用例：交易外驗證輸入、清洗 HTML、雜湊密碼與讀取圖示，交易內鎖定 session、授權、寫入公會與會長成員及即時事件。
 
 package guild
 
@@ -26,6 +26,8 @@ type CreateInput struct {
 	Password        string
 	Capacity        *int32
 	MinLevel        int16
+	// ImageQuotaSubject 是讀取圖示連結前扣 media_preview 額度的對象，由 handler 依來源 IP 算出。
+	ImageQuotaSubject string
 }
 
 // CreateGuild 建立新公會，並將建立者設為唯一會長。
@@ -44,7 +46,8 @@ func (m *Module) CreateGuild(ctx context.Context, p principal.Principal, in Crea
 	if _, err := domain.ValidateDescription(descHTML); err != nil {
 		return Detail{}, err
 	}
-	if _, err := domain.ValidateIconURL(in.IconURL); err != nil {
+	icon, err := validateIcon(in.IconURL)
+	if err != nil {
 		return Detail{}, err
 	}
 	if _, err := domain.ValidateCapacity(in.Capacity, 1); err != nil {
@@ -71,6 +74,10 @@ func (m *Module) CreateGuild(ctx context.Context, p principal.Principal, in Crea
 		return Detail{}, domain.ErrInvalid.WithFields(apperr.FieldError{
 			Field: "password", Code: domain.ErrInvalid.Code, Message: "非密碼加入方式不能設定密碼",
 		})
+	}
+
+	if err := m.checkIcon(ctx, icon, in.ImageQuotaSubject); err != nil {
+		return Detail{}, err
 	}
 
 	guildID, err := uuid.NewV7()

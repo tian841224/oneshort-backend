@@ -233,7 +233,7 @@ func (q *Queries) InsertMergeIntent(ctx context.Context, arg InsertMergeIntentPa
 }
 
 const listLoginCharacters = `-- name: ListLoginCharacters :many
-SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at
+SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url
 FROM identity.characters
 WHERE account_id = $1
 ORDER BY id
@@ -261,6 +261,7 @@ func (q *Queries) ListLoginCharacters(ctx context.Context, accountID uuid.UUID) 
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.AvatarUrl,
 		); err != nil {
 			return nil, err
 		}
@@ -273,7 +274,7 @@ func (q *Queries) ListLoginCharacters(ctx context.Context, accountID uuid.UUID) 
 }
 
 const lockAccountMergeCharacters = `-- name: LockAccountMergeCharacters :many
-SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at
+SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url
 FROM identity.characters
 WHERE account_id = ANY($1::uuid[])
 ORDER BY id ASC
@@ -301,6 +302,7 @@ func (q *Queries) LockAccountMergeCharacters(ctx context.Context, accountIds []u
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.AvatarUrl,
 		); err != nil {
 			return nil, err
 		}
