@@ -93,19 +93,18 @@ func TestPartyGuestConflict_KeepsDeactivatedMemberSeatWithoutAdoptingGuest(t *te
 
 func TestPartyGuestConflict_LogsInAsOriginalLeader(t *testing.T) {
 	for _, tc := range []struct {
-		name    string
-		invites bool
-		want    int
+		name     string
+		disabled bool
 	}{
-		{"開啟隊伍通知", true, 1},
-		{"關閉隊伍通知", false, 0},
+		{"未設定舊偏好", false},
+		{"曾關閉隊伍通知", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newIdentityServer(t)
 			leader := s.quickLoginMember(t, "OWNROOM", 80)
-			pref, _ := s.send(t, http.MethodPut, "/me/notification-preferences", randomIP(), leader.token,
-				fmt.Sprintf(`{"party_invites":%t,"application_status":true,"discord_dm":false,"marketing":false}`, tc.invites))
-			require.Equal(t, 200, pref.status, string(pref.body))
+			if tc.disabled {
+				disableLegacyNotifications(t, s.pool, s.membershipAccount(t, leader), s.clk.Now())
+			}
 			room, _ := s.createParty(t, leader, createBody(leader.characterID, s.firstRaidTargetID(t),
 				`"kind":"QUICK"`, `"slots":[{},{}]`), 201)
 			s.logoutBeforeGuest(t, leader)
@@ -119,8 +118,8 @@ func TestPartyGuestConflict_LogsInAsOriginalLeader(t *testing.T) {
 			require.True(t, after.Viewer.IsManager)
 			require.Nil(t, after.Slots[1].Member)
 			notes := s.notificationTypes(t, leader)
-			require.Len(t, notes, len(before)+tc.want)
-			require.Len(t, filter(notes, "party.member_left"), tc.want)
+			require.Len(t, notes, len(before)+1)
+			require.Len(t, filter(notes, "party.member_left"), 1)
 			require.NotContains(t, notes, "party.member_removed")
 			var count int
 			require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT count(*) FROM messaging.notifications n
@@ -128,7 +127,7 @@ func TestPartyGuestConflict_LogsInAsOriginalLeader(t *testing.T) {
 				WHERE c.id=$1 AND n.type='party.member_left' AND n.data->>'party_id'=$2
 				AND n.data->>'reason'='GUEST_EXPIRED' AND n.actor_character_id=$3`,
 				leader.characterID, room.ID.String(), guest.characterID).Scan(&count))
-			require.Equal(t, tc.want, count)
+			require.Equal(t, 1, count)
 			require.Equal(t, 1, s.outboxCount(t, "party.member_left", room.ID))
 			require.Equal(t, 1, s.partyRevocations(t, room.ID, guest))
 			require.Zero(t, s.partyRevocations(t, room.ID, leader))

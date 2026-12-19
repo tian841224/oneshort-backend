@@ -56,7 +56,7 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 | `party` | 隊伍、席位、成員、申請、快速隊伍訪客、生命週期、參與歷史 | `party` |
 | `guild` | 公會、成員職務、入會申請、公告、配對偏好、每週確認、配對 | `guild` |
 | `guide` | 攻略模板、隊伍攻略 widget 狀態 | `guide` |
-| `messaging` | 聊天（隊伍／大廳／公會／私訊）、個人通知、通知偏好 | `messaging` |
+| `messaging` | 聊天（隊伍／大廳／公會／私訊）、站內通知 | `messaging` |
 | `moderation` | 系統公告、跑馬燈、問題回報、管理後台查詢、Telegram 指令 | `moderation` |
 | `stats` | 在線人數、線上角色名單、每日統計 | `stats` |
 | `platform`（非業務） | 資料庫、交易、outbox、即時 gateway、排程、HTTP 中介層、限流、設定、日誌、指標 | `platform` |
@@ -72,7 +72,7 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 | `guild` | identity、catalog、party、messaging | 帳號與角色資格、Discord 綁定、BOSS 參照、撤銷隊伍管理權、離會移出與解散關團、入會審核通知、配對佔席查詢與建隊、個人公會行事曆。示範公會讀取 `identity.DefaultDemoAccounts()` 核對角色與帳號歸屬 |
 | `guide` | catalog、party | 攻略目標、隊伍成員資格 |
 | `moderation` | identity、party、guild | 重驗管理員資格、封禁、強制關團、強制解散公會。公告及跑馬燈直接使用 platform 的 outbox |
-| `messaging` | identity、party、guild | 會員偏好寫入的 session 與帳號身分重驗、聊天權限判斷（目前角色、隊伍成員、公會成員、私訊雙方資格） |
+| `messaging` | identity、party、guild | 通知異動的 session 與帳號身分重驗、聊天權限判斷（目前角色、隊伍成員、公會成員、私訊雙方資格） |
 | `stats` | identity | 會員總數、工作階段與線上角色的批次比對 |
 | `identity` | 透過 `AccountMerger`、`PartyLifecycle`、`MessagingLifecycle` 呼叫 guild、party、messaging、moderation，示範資料透過 `DemoGuildSeeder`、`DemoPartySeeder`、`DemoAnnouncementSeeder` 回呼 guild、party、moderation。角色職業以外鍵指向 `catalog.job_classes` | 會員合併檢查與資料移轉、結束訪客身分、清除前確認訊息期限、建立示範公會、隊伍與公告 |
 | 所有模組 | `platform/*`、`kernel` | 技術元件與共用值型別 |

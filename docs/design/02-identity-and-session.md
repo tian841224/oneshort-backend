@@ -212,7 +212,7 @@ Discord 登入、綁定和確認合併在帳號鎖之前取該 Discord ID 的共
 1. 排程用 `FOR NO KEY UPDATE SKIP LOCKED` 鎖帳號，再按 ID 升序以 `FOR UPDATE` 鎖定所有未撤銷的 session。取得鎖後才讀取目前時間，若任一 session 仍有效就跳過。
 2. identity 撤銷訪客所有 session，首次過期時寫入 `guest_expired_at`。每個入口都只在交易成功後廣播本次撤銷的 session，回滾、重試中的失敗嘗試及已撤銷的 session 不重複廣播。組裝根透過 `identity.Wire(guild, party, messaging, moderation)` 註冊處理方法，啟動前以 `Validate` 檢查。party 的 `OnGuestExpired` 沿用原交易，透過 `party.guest_activity_v(account_id, party_id)` 找出受影響隊伍，去重後按 ID 升序鎖定，再查目前資格。
 3. 取消訪客所有待審申請，原因為 `GUEST_EXPIRED`。清除本人的看房紀錄和密碼檢視授權，撤銷失去資格的訂閱。其他帳號的看房資格不受影響。
-4. 隊員以 `GUEST_EXPIRED` 離隊，依偏好通知隊長。訪客隊長離開時，由席位最前的其他玩家接任，跳過手動佔位，不另發接任通知。無人可接才以 `LEADER_EXPIRED` 關團。關團沿用 [隊伍規則](03-party.md#32-離隊與關閉原因對照事件與收件者)，包含取消其他待審申請和清除全房看房資格。
+4. 隊員以 `GUEST_EXPIRED` 離隊，通知仍在隊的原隊長（C160）。訪客隊長離開時，由席位最前的其他玩家接任，跳過手動佔位，不另發接任通知。無人可接才以 `LEADER_EXPIRED` 關團。關團沿用 [隊伍規則](03-party.md#32-離隊與關閉原因對照事件與收件者)，包含取消其他待審申請和清除全房看房資格。
 5. 在同一交易呼叫 messaging 的 `LeaveDirectRooms`，讓訪客離開所有私訊聊天室。對方只能看保存期內的歷史訊息及離開，雙方永久停止收送。一般會員登出不會退出私訊。
 
 ### 5.5 清除
@@ -234,7 +234,7 @@ Discord 登入、綁定和確認合併在帳號鎖之前取該 Discord ID 的共
 | `HasDirectCharacter(ctx, q, accountID)` | 依相同帳號條件確認仍有任一啟用角色，允許初次開聊的角色已停用 | messaging（私訊發言） |
 | `LockCurrentCharacter(ctx, tx, principal)` | 發言交易以 `FOR NO KEY UPDATE` 鎖帳號，取得鎖後重驗 session、帳號存續狀態與目前啟用角色。此鎖允許入隊交易檢查通知收件帳號的外鍵 | messaging（大廳、隊伍與公會聊天的發言及重送） |
 | `GetCurrentPrincipal(ctx, q, principal)` | 在呼叫端的讀取快照依 session 與帳號 ID 重新核對有效期、撤銷、帳號存續及管理權限，不經快取。允許沒有目前角色，失效或帳號不符回 401 | messaging（私訊清單、歷史與訂閱）、moderation（管理查詢、管理寫入與已登入回報者的重放授權） |
-| `LockSession(ctx, tx, principal)` | 在呼叫端交易以 `FOR NO KEY UPDATE` 鎖定帳號，讓取得隊伍鎖的交易仍可完成通知收件帳號的外鍵檢查。取得鎖後重驗 session 與帳號存續狀態，回傳最新 Principal。允許沒有目前角色 | messaging（通知異動、偏好寫入、私訊已讀與離開）、guild（公會、成員、公告、配對設定與建立草案）、party（隊伍操作）、moderation（網站公告與跑馬燈寫入、已登入者提交回報及管理員更新回報）、identity（`LockOwnedCharacter`） |
+| `LockSession(ctx, tx, principal)` | 在呼叫端交易以 `FOR NO KEY UPDATE` 鎖定帳號，讓取得隊伍鎖的交易仍可完成通知收件帳號的外鍵檢查。取得鎖後重驗 session 與帳號存續狀態，回傳最新 Principal。允許沒有目前角色 | messaging（通知異動、私訊已讀與離開）、guild（公會、成員、公告、配對設定與建立草案）、party（隊伍操作）、moderation（網站公告與跑馬燈寫入、已登入者提交回報及管理員更新回報）、identity（`LockOwnedCharacter`） |
 | `LockSystemAdmin(ctx, tx, id)` | 僅供固定系統帳號使用。在呼叫端交易以 `FOR UPDATE` 鎖住該帳號後，另外查驗是否有登入、角色或外部身分。要求管理員資格有效、未合併且無玩家資料或 PIN | moderation（Telegram 私訊指令） |
 | `LockSessionWithAccounts(ctx, tx, principal, related)` | 單一語句依 ID 升序用 `FOR NO KEY UPDATE` 鎖住操作者和相關帳號，再讀取時間驗證操作者的 session，等候期間到期回 401 `ACCESS_SESSION_REQUIRED`。成功時回傳最新 Principal。呼叫端重讀其他帳號的角色歸屬。見 [ADR-DRAFT-21](../adr/ADR-DRAFT-21-session-lock-and-party-notifications.md) | messaging（私訊開聊與發言）、party（審核申請、預約改即時）、guild（確認配對草案，含幹部換人） |
 | `LockAccounts(ctx, tx, ids)` | 無操作者的排程以單一語句依 ID 升序對現有帳號取得 `FOR NO KEY UPDATE`。呼叫端取得角色與公會鎖後仍須重驗名冊 | guild（每週自動配對） |
@@ -346,7 +346,7 @@ Discord 登入、綁定和確認合併在帳號鎖之前取該 Discord ID 的共
    - 同一公會只保留一筆會籍，採較高職務及較早入會時間。來源的待審入會申請及公會公告依 [公會規則](04-guild.md#9-對其他模組的公開介面internalguild-根套件) 處理，保留角色偏好、清除來源每週確認（C39、C145、C146）。
    - 清除來源公開隊伍看房紀錄與 24 小時檢視授權，保留目標的資格。保留角色的大廳、隊伍、公會聊天與組隊紀錄（C147）。
    - 來源帳號離開所有私訊聊天室，目標帳號不會取得來源的私訊歷史。來源曾有過私訊的對象（包括已離開者）一律與目標帳號永久停止收送。若目標也有與該對象的私訊，目標同時離開該房，對方保留唯讀歷史。目標與其他對象的私訊不受影響。
-   - Discord 綁定、通知與問題回報移到目標。原通知不重發，使用目標的通知偏好，未設定則用預設值。問題回報只改回報者（C148）。
+   - Discord 綁定、通知與問題回報移到目標。保留通知的原始時間與已讀狀態，不重發。登入與合併均不讀取或移轉舊通知偏好，新通知只依事件收件資格判斷（C160）。問題回報只改回報者（C148）。
    - 隊伍參與歷史合併（同一隊伍保留最早加入時間、最新摘要、隊長身分）。
    - 來源帳號保留但無法再用快速登入。
    - 目標帳號的 ID、主要／目前角色、快速登入 PIN 保留；目前角色以交易內重讀的有效 session 為準，不沿用交易前 Principal 的角色快照。

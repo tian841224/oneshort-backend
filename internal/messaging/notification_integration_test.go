@@ -1,7 +1,7 @@
 //go:build integration
 
-// 用途：messaging 模組整合測試（需要真的 PostgreSQL），驗證 Notify 偏好過濾與交易回滾、
-// 觸發者角色讀時 JOIN、keyset 分頁、未讀數、異動時重驗 session、已讀、刪除、偏好更新與 7 天到期分批清理。
+// 用途：messaging 模組整合測試（需要真的 PostgreSQL），驗證 Notify 送達與交易回滾、
+// 觸發者角色讀時 JOIN、keyset 分頁、未讀數、異動時重驗 session、已讀、刪除與 7 天到期分批清理。
 
 package messaging_test
 
@@ -119,34 +119,71 @@ func countOutboxEvents(t *testing.T, pool *db.Pool, room string) int {
 	return n
 }
 
-func TestPreferences_RejectGuestAndRevokedSession(t *testing.T) {
+func TestNotify_DeliversAllTypesDespiteLegacyPreferences(t *testing.T) {
 	env := newMessagingEnv(t)
-	guest := env.createGuestPrincipal(t, "訪客", 100, 50)
-	_, err := env.msg.GetPreferences(t.Context(), guest)
-	testkit.RequireCode(t, err, "ACCESS_MEMBER_REQUIRED")
-	_, err = env.msg.UpdatePreferences(t.Context(), guest, messaging.DefaultPreferences())
-	testkit.RequireCode(t, err, "ACCESS_MEMBER_REQUIRED")
-	stale := guest
-	stale.Kind = principal.KindMember
-	_, err = env.msg.UpdatePreferences(t.Context(), stale, messaging.DefaultPreferences())
-	testkit.RequireCode(t, err, "ACCESS_MEMBER_REQUIRED")
-
+	ctx := t.Context()
 	member := env.createMemberPrincipal(t, "PREFMEM", "會員", 100, 50)
-	_, err = env.pool.Exec(t.Context(), `UPDATE identity.sessions SET current_character_id = NULL WHERE id = $1`, member.SessionID)
+	guest := env.createGuestPrincipal(t, "訪客", 100, 50)
+	other := env.createMemberPrincipal(t, "OTHER", "其他玩家", 100, 50)
+	_, err := env.pool.Exec(ctx, `INSERT INTO messaging.notification_preferences
+		(account_id, party_invites, application_status, updated_at)
+		VALUES ($1, false, false, $3), ($2, false, false, $3)`, member.AccountID, guest.AccountID, env.clk.Now())
 	require.NoError(t, err)
-	_, err = env.msg.UpdatePreferences(t.Context(), member, messaging.DefaultPreferences())
+	types := []string{
+		"party.application_accepted", "party.application_rejected", "party.application_auto_cancelled",
+		"guild.join_request_reviewed", "party.application_created", "party.member_joined", "party.member_left",
+		"party.member_kicked", "party.member_removed", "party.status_changed", "party.closed", "party.idle_warning",
+	}
+	recipients := []principal.Principal{member, guest}
+	var notes []messaging.Notification
+	for _, p := range recipients {
+		for _, typ := range types {
+			notes = append(notes, messaging.Notification{AccountID: p.AccountID, Type: messaging.NotificationType(typ)})
+		}
+	}
+	require.NoError(t, env.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
+		return env.msg.Notify(ctx, tx, notes)
+	}))
+	for _, p := range recipients {
+		unread, err := env.msg.CountUnreadNotifications(ctx, p)
+		require.NoError(t, err)
+		require.Equal(t, int64(12), unread)
+		list, err := env.msg.ListNotifications(ctx, p, page.Request[messaging.NotificationCursor]{Limit: 20})
+		require.NoError(t, err)
+		var got []string
+		for _, item := range list.Items {
+			got = append(got, string(item.Type))
+		}
+		require.ElementsMatch(t, types, got)
+		var delivered []string
+		require.NoError(t, env.pool.QueryRow(ctx, `SELECT array_agg(e.data->>'type')
+			FROM platform.outbox_events e JOIN messaging.notifications n ON e.data->>'notification_id'=n.id::text
+			WHERE e.type='notification.created' AND e.room=$1 AND n.account_id=$2`,
+			realtime.AccountRoom(p.AccountID), p.AccountID).Scan(&delivered))
+		require.ElementsMatch(t, types, delivered)
+	}
+	unread, err := env.msg.CountUnreadNotifications(ctx, other)
 	require.NoError(t, err)
-	_, err = env.pool.Exec(t.Context(), `UPDATE identity.sessions SET revoked_at = $1 WHERE id = $2`, env.clk.Now(), member.SessionID)
-	require.NoError(t, err)
-	_, err = env.msg.UpdatePreferences(t.Context(), member, messaging.Preferences{})
-	testkit.RequireCode(t, err, "ACCESS_SESSION_REQUIRED")
-	got, err := env.msg.GetPreferences(t.Context(), member)
-	require.NoError(t, err)
-	require.Equal(t, messaging.DefaultPreferences(), got)
+	require.Zero(t, unread)
+	require.Zero(t, countOutboxEvents(t, env.pool, realtime.AccountRoom(other.AccountID)))
+}
 
-	var rows int
-	require.NoError(t, env.pool.QueryRow(t.Context(), `SELECT count(*) FROM messaging.notification_preferences WHERE account_id = $1`, guest.AccountID).Scan(&rows))
-	require.Zero(t, rows)
+func TestNotify_IndependentOfPreferenceTable(t *testing.T) {
+	env := newMessagingEnv(t)
+	ctx := t.Context()
+	member := env.createMemberPrincipal(t, "PREFLESS", "收件人", 100, 50)
+	_, err := env.pool.Exec(ctx, "ALTER TABLE messaging.notification_preferences RENAME TO unused_preferences")
+	require.NoError(t, err)
+	require.NoError(t, env.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
+		return env.msg.Notify(ctx, tx, []messaging.Notification{
+			{AccountID: member.AccountID, Type: messaging.NotifyPartyMemberLeft},
+		})
+	}))
+	list, err := env.msg.ListNotifications(ctx, member, page.Request[messaging.NotificationCursor]{Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, list.Items, 1)
+	require.Equal(t, messaging.NotifyPartyMemberLeft, list.Items[0].Type)
+	require.Equal(t, 1, countOutboxEvents(t, env.pool, realtime.AccountRoom(member.AccountID)))
 }
 
 func TestNotificationMutations_RejectInactiveSession(t *testing.T) {
@@ -221,7 +258,7 @@ func TestNotificationMutations_RejectInactiveSession(t *testing.T) {
 	}
 }
 
-func TestNotify_PreferencesOutboxRollbackAndReadTimeJoin(t *testing.T) {
+func TestNotify_OutboxRollbackAndReadTimeJoin(t *testing.T) {
 	env := newMessagingEnv(t)
 	ctx := context.Background()
 
@@ -229,7 +266,7 @@ func TestNotify_PreferencesOutboxRollbackAndReadTimeJoin(t *testing.T) {
 	actor := env.createMemberPrincipal(t, "ACTOR1", "原本名字", 100, 120)
 	guest := env.createGuestPrincipal(t, "臨時訪客", 0, 15)
 
-	t.Run("預設偏好寫入通知與 outbox，並反映角色改名後的最新資料", func(t *testing.T) {
+	t.Run("寫入通知與 outbox，並反映角色改名後的最新資料", func(t *testing.T) {
 		partyID := uuid.Must(uuid.NewV7())
 		err := env.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
 			return env.msg.Notify(ctx, tx, []messaging.Notification{
@@ -299,41 +336,22 @@ func TestNotify_PreferencesOutboxRollbackAndReadTimeJoin(t *testing.T) {
 		require.Equal(t, beforeOutbox, countOutboxEvents(t, env.pool, realtime.AccountRoom(recipient.AccountID)))
 	})
 
-	t.Run("關閉偏好後可關閉類型不寫入且不寫 outbox，不可關閉類型仍寫入", func(t *testing.T) {
-		_, err := env.msg.UpdatePreferences(ctx, recipient, messaging.Preferences{
-			PartyInvites:      false,
-			ApplicationStatus: false,
-			DiscordDM:         true,
-			Marketing:         false,
-		})
+	t.Run("舊偏好關閉的類型單獨送出也會寫入通知與事件", func(t *testing.T) {
+		_, err := env.pool.Exec(ctx, `INSERT INTO messaging.notification_preferences
+			(account_id, party_invites, updated_at) VALUES ($1, false, $2)`, recipient.AccountID, env.clk.Now())
 		require.NoError(t, err)
-
 		beforeOutbox := countOutboxEvents(t, env.pool, realtime.AccountRoom(recipient.AccountID))
 		beforeUnread, err := env.msg.CountUnreadNotifications(ctx, recipient)
 		require.NoError(t, err)
-
-		err = env.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
-			return env.msg.Notify(ctx, tx, []messaging.Notification{
-				{AccountID: recipient.AccountID, Type: messaging.NotifyPartyApplicationCreated},
-				{AccountID: recipient.AccountID, Type: messaging.NotifyPartyApplicationAccepted},
-				{AccountID: recipient.AccountID, Type: messaging.NotifyGuildJoinRequestReviewed},
-				{AccountID: recipient.AccountID, Type: messaging.NotifyPartyMemberKicked},
-			})
-		})
-		require.NoError(t, err)
-
-		afterUnread, err := env.msg.CountUnreadNotifications(ctx, recipient)
-		require.NoError(t, err)
-		require.Equal(t, beforeUnread+1, afterUnread)
-		require.Equal(t, beforeOutbox+1, countOutboxEvents(t, env.pool, realtime.AccountRoom(recipient.AccountID)))
-
-		// 全部被過濾時不寫入也不入 outbox。
 		err = env.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
 			return env.msg.Notify(ctx, tx, []messaging.Notification{
 				{AccountID: recipient.AccountID, Type: messaging.NotifyPartyMemberLeft},
 			})
 		})
 		require.NoError(t, err)
+		afterUnread, err := env.msg.CountUnreadNotifications(ctx, recipient)
+		require.NoError(t, err)
+		require.Equal(t, beforeUnread+1, afterUnread)
 		require.Equal(t, beforeOutbox+1, countOutboxEvents(t, env.pool, realtime.AccountRoom(recipient.AccountID)))
 	})
 
@@ -360,24 +378,16 @@ func TestNotify_PreferencesOutboxRollbackAndReadTimeJoin(t *testing.T) {
 	})
 }
 
-func TestNotifications_PaginationReadDeletePreferencesAndRetention(t *testing.T) {
+func TestNotifications_PaginationReadDeleteAndRetention(t *testing.T) {
 	env := newMessagingEnv(t)
 	ctx := context.Background()
 
 	userA := env.createMemberPrincipal(t, "USERA1", "玩家A", 0, 20)
 	userB := env.createMemberPrincipal(t, "USERB1", "玩家B", 0, 20)
 
-	// 尚未設定偏好時 GetPreferences 回傳預設且不寫入資料表。
-	prefs, err := env.msg.GetPreferences(ctx, userA)
-	require.NoError(t, err)
-	require.Equal(t, messaging.DefaultPreferences(), prefs)
-	var prefRows int
-	require.NoError(t, env.pool.QueryRow(ctx, `SELECT COUNT(*) FROM messaging.notification_preferences WHERE account_id = $1`, userA.AccountID).Scan(&prefRows))
-	require.Equal(t, 0, prefRows)
-
 	// 寫入 5 筆通知：第 1、2 筆同時間，驗證 (created_at DESC, id DESC) keyset 分頁穩定。
 	t0 := env.clk.Now()
-	err = env.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
+	err := env.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
 		return env.msg.Notify(ctx, tx, []messaging.Notification{
 			{AccountID: userA.AccountID, Type: messaging.NotifyPartyClosed, Data: map[string]int{"seq": 1}},
 			{AccountID: userA.AccountID, Type: messaging.NotifyPartyClosed, Data: map[string]int{"seq": 2}},
@@ -405,6 +415,10 @@ func TestNotifications_PaginationReadDeletePreferencesAndRetention(t *testing.T)
 	unreadA, err := env.msg.CountUnreadNotifications(ctx, userA)
 	require.NoError(t, err)
 	require.Equal(t, int64(5), unreadA)
+
+	var prefRows int
+	require.NoError(t, env.pool.QueryRow(ctx, `SELECT COUNT(*) FROM messaging.notification_preferences WHERE account_id = $1`, userA.AccountID).Scan(&prefRows))
+	require.Zero(t, prefRows)
 
 	// 以 limit=2 走完 3 頁，不漏不重複。
 	var collected []messaging.NotificationItem

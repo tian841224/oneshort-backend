@@ -17,7 +17,7 @@
 | [ADR-DRAFT-02](ADR-DRAFT-02-disposable-guest-accounts.md) | 訪客改為拋棄式訪客帳號（訪客生命週期部分由 ADR-DRAFT-23 取代） | identity、party |
 | [ADR-DRAFT-03](ADR-DRAFT-03-sliding-server-side-sessions.md) | 伺服器端不透明 session 與滑動到期 | identity、platform |
 | [ADR-DRAFT-04](ADR-DRAFT-04-modular-monolith-single-binary.md) | 模組化單體、單一 binary、每模組一個 schema（決策第 2 點已被 ADR-DRAFT-14 取代） | 全系統 |
-| [ADR-DRAFT-05](ADR-DRAFT-05-simplified-realtime-pipeline.md) | 簡化即時管線：outbox → Redis Pub/Sub，通知同步寫入 | platform、messaging |
+| [ADR-DRAFT-05](ADR-DRAFT-05-simplified-realtime-pipeline.md) | 簡化即時管線：outbox → Redis Pub/Sub，通知同步寫入（通知偏好規則由 ADR-DRAFT-36 取代） | platform、messaging |
 | [ADR-DRAFT-06](ADR-DRAFT-06-contract-first-openapi.md) | OpenAPI 契約優先與 problem+json（已被 ADR-DRAFT-12／13 部分取代；保留 problem+json 與錯誤碼規則） | 全 API |
 | [ADR-DRAFT-07](ADR-DRAFT-07-read-time-join-and-raw-text.md) | 不複製角色資料、純文字原樣儲存 | 全系統 |
 | [ADR-DRAFT-08](ADR-DRAFT-08-deployment-environments.md) | Demo 與正式環境的部署平台 | 部署、設定 |
@@ -28,7 +28,7 @@
 | [ADR-DRAFT-13](ADR-DRAFT-13-code-first-contract-export.md) | 改以 Go 程式碼為唯一來源，移除開發期 YAML 契約強一致性（第 4、5 點的做法由 ADR-DRAFT-35 延伸；第 2 點移除回應 schema 驗證的部分已被 ADR-DRAFT-35 取代） | 全 API、即時事件、測試、CI |
 | [ADR-DRAFT-14](ADR-DRAFT-14-flat-go-modules.md) | 業務模組改為 Go 扁平套件結構、輕量讀寫分離與真資料庫用例測試 | 全系統 |
 | [ADR-DRAFT-15](ADR-DRAFT-15-redis-pin-throttling.md) | PIN 錯誤節流改用 Redis（含單機記憶體退回），移除 `identity.auth_throttles` | identity、資安測試 |
-| [ADR-DRAFT-16](ADR-DRAFT-16-global-chat-client-id.md) | 聊天去重鍵獨立於發送角色，通知偏好限會員 | messaging、identity |
+| [ADR-DRAFT-16](ADR-DRAFT-16-global-chat-client-id.md) | 聊天去重鍵獨立於發送角色（通知偏好規則由 ADR-DRAFT-36 取代） | messaging、identity |
 | [ADR-DRAFT-17](ADR-DRAFT-17-ci-claude-pr-review.md) | CI 直接呼叫 Claude API 做 PR 一般審查（部分取代 ADR-DRAFT-11，實作由 ADR-DRAFT-22 取代） | CI |
 | [ADR-DRAFT-18](ADR-DRAFT-18-ci-auto-fix-and-merge.md) | CI 自動修正審查發現並自動合併（實作由 ADR-DRAFT-22 取代） | CI |
 | [ADR-DRAFT-19](ADR-DRAFT-19-account-party-exclusivity.md) | 同帳號的角色只能在同一支即時隊伍佔位（訪客生命週期部分由 ADR-DRAFT-23 取代） | party、identity |
@@ -48,6 +48,7 @@
 | [ADR-DRAFT-33](ADR-DRAFT-33-backend-telemetry.md) | 後端 OTLP 連線、追蹤與日誌的外送範圍 | platform/config、observability、httpx、db、組裝根 |
 | [ADR-DRAFT-34](ADR-DRAFT-34-direct-rooms.md) | 私訊的帳號配對、離開與會員合併鎖定 | identity、messaging |
 | [ADR-DRAFT-35](ADR-DRAFT-35-contract-export.md) | 路由宣告請求與回應型別，以 reflect 匯出 OpenAPI 給前端（延伸 ADR-DRAFT-13 第 4、5 點，部分取代第 2 點） | platform/httpx、全 API、即時事件、錯誤碼、CI |
+| [ADR-DRAFT-36](ADR-DRAFT-36-in-app-notifications.md) | 站內通知依事件收件資格送達（取代 ADR-DRAFT-05、16 的通知偏好規則） | messaging、identity |
 
 ## 新增 ADR 的時機
 

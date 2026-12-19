@@ -28,7 +28,7 @@ covers:
 ```text
 用例交易內：
   業務資料變更
-  messaging.Notify(ctx, tx, ...)   → 寫 notifications（並查通知偏好）
+  messaging.Notify(ctx, tx, ...)   → 依事件收件資格寫 notifications
   outbox.Enqueue(ctx, tx, events)  → 寫 platform.outbox_events，交易內 pg_notify('outbox')
 commit
 
@@ -151,24 +151,23 @@ worker（leader）的 outbox 派送者：
 
 ## 3. 通知
 
+**站內通知全部接收（B-010／OS-34，C160）**。新舊會員與訪客依事件原本的收件資格接收所有應收通知。舊偏好不影響送達，登入、切換裝置或帳號合併都不讀取或移轉偏好。前端不提供會員或訪客偏好設定。Discord 私訊與行銷通知不在此範圍。見 [ADR-DRAFT-36](../adr/ADR-DRAFT-36-in-app-notifications.md)。
+
 - 表：
   - `messaging.notifications(id, account_id, type, data jsonb, actor_character_id, read_at, created_at)`：`actor_character_id`（可為 NULL，外鍵 `identity.characters(id) ON DELETE SET NULL`）記錄觸發通知的角色；索引 `(account_id, created_at DESC, id DESC)`、未讀部分索引 `(account_id) WHERE read_at IS NULL`、清理索引 `(created_at)`、`actor_character_id` 部分索引 `WHERE actor_character_id IS NOT NULL`。
-  - `messaging.notification_preferences(account_id, party_invites, application_status, discord_dm, marketing, updated_at)`：只供會員帳號儲存偏好。沒有資料列時回傳系統預設值（`party_invites: true`、`application_status: true`、`discord_dm: false`、`marketing: false`），GET 查詢不寫入資料庫。
-- 訪客通知偏好由前端存於 cookie 或 localStorage，不呼叫後端偏好 API。登入既有會員時沿用會員偏好，不匯入訪客的瀏覽器偏好或通知。訪客原有的偏好列隨帳號清除，不再接受訪客新增或修改。
-- `messaging.Notify(ctx, tx, []Notification)`：在呼叫者交易內**先查偏好再寫入**（C9）。全部被偏好過濾時不寫入資料表也不寫 outbox；有留存通知且帶 `ActorCharacterID` 時同交易批次查詢 `identity.character_profiles_v`，寫入後同交易 enqueue `notification.created` 到 `account:{id}`。
+  - `messaging.notification_preferences(account_id, party_invites, application_status, discord_dm, marketing, updated_at)` 保留既有資料。站內通知不讀寫這些值。
+- `messaging.Notify(ctx, tx, []Notification)` 在呼叫者交易內寫入通知，同交易將 `notification.created` 寫入 outbox，送到 `account:{id}`。帶 `ActorCharacterID` 時批次查詢 `identity.character_profiles_v`。
 - 讀取與單筆標記已讀時 `LEFT JOIN identity.character_profiles_v`，回傳最新角色顯示資料 `actor: {id, code, name, job_class_id, level} | null`。
-- 本人的通知異動（單筆／全部已讀、單筆／已讀通知刪除）與偏好寫入，均在原交易內透過 `identity.LockSession` 鎖定帳號、重驗 session，再以最新 Principal 執行 policy；撤銷、過期或帳號不符時拒絕，通知資料維持不變。
+- 本人的通知異動（單筆／全部已讀、單筆／已讀通知刪除）均在原交易內透過 `identity.LockSession` 鎖定帳號、重驗 session，再以最新 Principal 執行 policy；撤銷、過期或帳號不符時拒絕，通知資料維持不變。
 - 哪些事件會成為個人通知：沿用[附錄](#附錄通知聊天與即時更新業務規則) §5 中「留存為通知」的情境，正式類型名統一為單點 `<聚合>.<過去式動作>`。隊伍關閉用 `party.closed` 和 `data.close_reason`，閒置提醒用 `party.idle_warning` 和 `data.stage`。
-- **通知類型與偏好的對照**（已確認 Q18）。偏好只決定「要不要寫入通知列表」，隊伍房間的即時事件照常送：
+- 收件對象依事件而定，新增通知類型須登記於 `messaging` 並同步更新附錄 §5。房間即時事件的可見性與個人通知分開判斷。
 
-  | 偏好欄位 | 預設 | 控制的通知類型（收件者） |
-  |---|---|---|
-  | `application_status` | `true` | `party.application_accepted`、`party.application_rejected`、`party.application_auto_cancelled`（申請者）；`guild.join_request_reviewed`（公會申請者，已確認 Q25，刻意變更 C45） |
-  | `party_invites` | `true` | `party.application_created`、`party.member_joined`、`party.member_left`（隊長） |
-  | 不可關閉 | — | `party.member_kicked`、`party.member_removed`、`party.closed`、`party.idle_warning` |
-  | `discord_dm`、`marketing` | `false` | 目前沒有對應功能，只儲存 |
+  | 站內通知 | 收件規則 |
+  |---|---|
+  | `party.application_accepted`、`party.application_rejected`、`party.application_auto_cancelled`、`guild.join_request_reviewed` | 符合附錄 §5 的申請人。即使過去關閉 `application_status`，仍收到後續審核結果 |
+  | `party.application_created`、`party.member_joined`、`party.member_left` | 符合附錄 §5 的隊長。即使過去關閉 `party_invites`，仍收到後續通知 |
+  | `party.member_kicked`、`party.member_removed`、`party.closed`、`party.idle_warning` | 沿用原收件人與排除條件。閒置提醒依房間與階段去重，一般隊伍通知符合資格的成員，快速隊伍只通知房主 |
 
-  新增通知類型時必須在 `messaging` 註冊表與這張表登記屬於哪一列。
 - **儲存位置（已確認）**：會員與訪客的通知全部存 PostgreSQL。評估過改放 Redis：寫入只快不到 1 毫秒，但只能在 commit 後寫（會因當機漏通知、需補償機制），且 Redis 會變成不能清空，違反 ADR-DRAFT-01，因此不採用。
 - 訪客登出、過期或登入既有會員時，既有通知仍屬於訪客，依通知期限或隨帳號清除。其他玩家收到的通知仍指向原訪客角色，角色清除後 `actor` 為 `null`。註冊新會員時原地升級，保留原帳號的通知。
 - **保留期限（已確認，刻意變更 C30）**：每則通知建立後保留 7 天，不論已讀與否，由 `messaging.notification-retention` 工作每小時分批刪除到期資料。索引 `(created_at)` 支撐刪除。
@@ -179,8 +178,7 @@ worker（leader）的 outbox 派送者：
   - `PATCH /me/notifications`：只接受 `{"read": true}`，回傳 `{"updated_count": <int>}`。
   - `DELETE /me/notifications/{notificationId}`：成功回 `204`；找不到或屬他人回 `404 MESSAGING_NOTIFICATION_NOT_FOUND`。
   - `DELETE /me/notifications?status=read`：必帶 `status=read`（缺省回 400 `REQUEST_VALIDATION_FAILED`，非 `read` 回 400 `MESSAGING_NOTIFICATION_STATUS_INVALID`），成功回 `204`。
-  - `GET /me/notification-preferences` 與 `PUT /me/notification-preferences` 僅限會員；匿名回 401 `ACCESS_SESSION_REQUIRED`，訪客回 403 `ACCESS_MEMBER_REQUIRED`。PUT 的 4 個布林欄位必填整包覆寫，回傳更新後的偏好物件；在寫入交易內透過 `identity.LockSession` 重驗 session 與最新帳號種類，不要求目前角色。
-- **A.4 設計草稿（待確認，YouTrack `OS-34`）**：擬移除依使用者偏好篩除站內通知的行為，停用 `/me/notification-preferences` 的讀寫與送達篩選，使舊帳號、新會員與訪客一律接收所有應收的站內通知（保留個人通知清單、未讀數、已讀、刪除、去重與閒置提醒，並處理舊客戶端／登入合併相容性；見 [00 §5 Q30](00-overview.md#5-待確認事項)）。
+  - `GET`、`PUT /me/notification-preferences` 已移除。舊客戶端呼叫這兩個操作時會收到 `404 REQUEST_NOT_FOUND`。
 
 ## 4. 聊天
 
@@ -261,7 +259,7 @@ worker（leader）的 outbox 派送者：
 
 | 方法 | 呼叫者 | 說明 |
 |---|---|---|
-| `Notify(ctx, tx, []Notification)` | 所有業務模組 | 在呼叫者交易內依偏好寫入通知並 enqueue `notification.created` |
+| `Notify(ctx, tx, []Notification)` | 所有業務模組 | 在呼叫者交易內為指定收件人寫入通知並 enqueue `notification.created` |
 | `MergeAccounts(ctx, tx, sourceID, targetID)` | identity | 來源退出私訊並讓目標繼承禁止關係。通知只修改收件帳號，保留 ID、內容、發起角色、已讀狀態及時間，不重發 `notification.created` |
 | `Rooms()` | app | 向 Gateway 登記私訊訂閱授權 |
 | `DirectRoutes()` | app | 依工作階段身分處理個人私訊房間與歷史 |
@@ -270,7 +268,7 @@ worker（leader）的 outbox 派送者：
 | `Wire(parties, guilds)` | app | 注入隊伍和公會的聊天歷史查詢資格與發言資格檢查 |
 | `DeletePartyChat(ctx, tx, partyID)` | party | 隊伍關閉時刪除隊伍聊天 |
 
-會員合併後只依目標的通知偏好處理新通知。目標沒有設定時採系統預設，來源偏好不覆蓋目標。既有聊天仍參照原發言角色（C147、C148）。
+會員合併時保留原通知、已讀狀態和期限，不重發。新通知不套用任何一方的偏好（C160）。既有聊天仍參照原發言角色（C147、C148）。
 
 messaging 實作 `identity.MessagingLifecycle`，由組裝根呼叫 `identity.Wire(guild, party, messaging, moderation)` 注入。`identity.guest-purge` 先鎖定已過期的訪客帳號，再呼叫 `OnGuestPurging`。允許清除後，identity 仍須確認隊伍資格已清空且符合關團名單的保留期限，詳見 [身分與工作階段 §5.5](02-identity-and-session.md#55-清除) 與 [ADR-DRAFT-23](../adr/ADR-DRAFT-23-guest-lifecycle.md)。
 
@@ -291,7 +289,7 @@ messaging 向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.ClientO
 - 匿名連線沒有個人通知。建立訪客 session 後，訪客與會員一樣能讀取自己帳號的通知。
 - 通知建立後保留 7 天，若訪客帳號先被清除，通知隨帳號刪除（C30）。
 - 訪客登入既有會員時，前端只依 `guest_ended` 的 `left_party` 與 `cancelled_applications` 提示一次。欄位為 `null` 時不顯示。登入提示不寫入會員通知列表（C84、C86）。
-- 寫入通知時套用通知偏好，對照表見本文 §3（已確認 Q18，C9）。
+- 站內通知依本文 §3 與附錄 §5 的收件資格送達。C160 取消偏好篩選，不增加收件人，也不把純即時事件改成個人通知。
 
 ### 2. 即時更新的對象與權限
 
@@ -383,8 +381,8 @@ messaging 向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.ClientO
 訪客登出、過期或登入既有會員時，依 C85、C86 處理。
 
 - 訪客的待審申請以 `GUEST_EXPIRED` 取消，不送自行取消事件或個人通知。訪客與登入的會員都不會因這次身分切換收到 `party.member_removed`。
-- 隊伍未關閉時，訪客離隊沿用 `party.updated` 和 `party.member_left`。原隊長仍在隊時，依 `party_invites` 偏好收到 `reason="GUEST_EXPIRED"` 的離隊通知。即使登入的會員恰好是原隊長，也只依隊長身分收到這則通知。
-- 訪客隊長離開或補辦舊隊伍缺少的交接時，接任者從隊伍更新得知交接。無人可接時直接送 `party.closed`，`close_reason="LEADER_EXPIRED"`，不送 `party.member_left`。其他待審申請人依偏好收到 `party.application_auto_cancelled`，`reason="PARTY_CLOSED"`。
+- 隊伍未關閉時，訪客離隊沿用 `party.updated` 和 `party.member_left`。原隊長仍在隊時，收到 `reason="GUEST_EXPIRED"` 的離隊通知。即使登入的會員恰好是原隊長，也只依隊長身分收到這則通知。
+- 訪客隊長離開或補辦舊隊伍缺少的交接時，接任者從隊伍更新得知交接。無人可接時直接送 `party.closed`，`close_reason="LEADER_EXPIRED"`，不送 `party.member_left`。其他待審申請人收到 `party.application_auto_cancelled`，`reason="PARTY_CLOSED"`。
 
 #### 5.2 公會
 
@@ -396,12 +394,12 @@ messaging 向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.ClientO
 | 成員離開或被踢（`guild.member_left`） | 公會、被移出者 | |
 | 職務變更（`guild.member_role_changed`） | 公會、當事人 | |
 | 新的加入申請（`guild.join_request.created`） | 會長與幹部 | |
-| 加入申請審核結果（`guild.join_request.reviewed`） | 申請人 | `guild.join_request_reviewed`，依 `application_status` 偏好 |
+| 加入申請審核結果（`guild.join_request.reviewed`） | 申請人 | `guild.join_request_reviewed`（C45、C160） |
 | 公告建立、修改（含置頂）或刪除 | 公會成員 | |
 | 配對完成（`guild.match.completed`、`guild.match.assigned`） | 公會收到批次摘要，入隊帳號另按隊收到自己的分配結果 | 試算、存草案與未建隊的批次不通知 |
 | 公會聊天（`chat.message_created`） | 公會成員 | |
 
-入會審核結果的即時事件與個人通知使用相同資料。關閉通知偏好不影響即時事件。切換加入方式不會結束舊申請。本人直接加入或公會解散而自動取消的待審申請不送審核結果。離會引起的隊伍待審取消則沿用 `party.application_auto_cancelled`，`reason` 為 `GUILD_LEFT`。
+入會審核結果的即時事件與個人通知使用相同資料。切換加入方式不會結束舊申請。本人直接加入或公會解散而自動取消的待審申請不送審核結果。離會引起的隊伍待審取消則沿用 `party.application_auto_cancelled`，`reason` 為 `GUILD_LEFT`。
 
 #### 5.3 系統
 
@@ -413,4 +411,4 @@ messaging 向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.ClientO
 | 跑馬燈更新（`system.notice.updated`） | 所有連線 |
 | 角色資料更新（`character.updated`） | 角色擁有者、其參與的隊伍（用於刷新顯示） |
 
-- **公會加入申請的審核結果**（核准或拒絕）留存為申請人的個人通知，受 `application_status` 偏好控制；其他公會事件只即時推送（已確認 Q25，C45）。
+- **公會加入申請的審核結果**（核准或拒絕）留存為申請人的個人通知。其他公會事件只即時推送（已確認 Q25，C45、C160）。

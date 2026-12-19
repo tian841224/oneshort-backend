@@ -17,7 +17,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
-func TestNotificationType_ValidAndPreferenceFiltering(t *testing.T) {
+func TestNotificationType_Valid(t *testing.T) {
 	t.Parallel()
 
 	allTypes := []NotificationType{
@@ -34,98 +34,13 @@ func TestNotificationType_ValidAndPreferenceFiltering(t *testing.T) {
 		NotifyPartyClosed,
 		NotifyPartyIdleWarning,
 	}
-	require.Len(t, notificationPreferenceMap, len(allTypes))
 	for _, typ := range allTypes {
 		require.True(t, typ.Valid(), "類型 %s 應為合法通知類型", typ)
 	}
 	require.False(t, NotificationType("party.disbanded").Valid())
 	require.False(t, NotificationType("guild.join_request.reviewed").Valid())
 	require.False(t, NotificationType("").Valid())
-
-	defaults := DefaultPreferences()
-	require.True(t, defaults.PartyInvites)
-	require.True(t, defaults.ApplicationStatus)
-	require.False(t, defaults.DiscordDM)
-	require.False(t, defaults.Marketing)
-
-	cases := map[string]struct {
-		prefs Preferences
-		typ   NotificationType
-		want  bool
-	}{
-		"預設開啟 application_status": {
-			prefs: defaults,
-			typ:   NotifyPartyApplicationAccepted,
-			want:  true,
-		},
-		"預設開啟 guild.join_request_reviewed": {
-			prefs: defaults,
-			typ:   NotifyGuildJoinRequestReviewed,
-			want:  true,
-		},
-		"預設開啟 party_invites": {
-			prefs: defaults,
-			typ:   NotifyPartyApplicationCreated,
-			want:  true,
-		},
-		"關閉 application_status 後不送申請審核類通知": {
-			prefs: Preferences{PartyInvites: true, ApplicationStatus: false},
-			typ:   NotifyPartyApplicationRejected,
-			want:  false,
-		},
-		"關閉 application_status 後不送公會申請結果": {
-			prefs: Preferences{PartyInvites: true, ApplicationStatus: false},
-			typ:   NotifyGuildJoinRequestReviewed,
-			want:  false,
-		},
-		"關閉 application_status 不影響 party_invites": {
-			prefs: Preferences{PartyInvites: true, ApplicationStatus: false},
-			typ:   NotifyPartyMemberJoined,
-			want:  true,
-		},
-		"關閉 party_invites 後不送申請與成員進出通知": {
-			prefs: Preferences{PartyInvites: false, ApplicationStatus: true},
-			typ:   NotifyPartyMemberLeft,
-			want:  false,
-		},
-		"全部關閉仍送被踢通知": {
-			prefs: Preferences{},
-			typ:   NotifyPartyMemberKicked,
-			want:  true,
-		},
-		"全部關閉仍送整隊編輯移出成員通知": {
-			prefs: Preferences{},
-			typ:   NotificationType("party.member_removed"),
-			want:  true,
-		},
-		"全部關閉仍送隊伍狀態變更通知": {
-			prefs: Preferences{},
-			typ:   NotifyPartyStatusChanged,
-			want:  true,
-		},
-		"全部關閉仍送隊伍關閉通知": {
-			prefs: Preferences{},
-			typ:   NotifyPartyClosed,
-			want:  true,
-		},
-		"全部關閉仍送閒置提醒通知": {
-			prefs: Preferences{},
-			typ:   NotifyPartyIdleWarning,
-			want:  true,
-		},
-		"未知類型一律回傳 false": {
-			prefs: defaults,
-			typ:   NotificationType("unknown.event"),
-			want:  false,
-		},
-	}
-
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			require.Equal(t, tc.want, isNotificationEnabled(tc.typ, tc.prefs))
-		})
-	}
+	require.False(t, NotificationType("unknown.event").Valid())
 }
 
 func TestParseDeleteStatus(t *testing.T) {
@@ -221,18 +136,11 @@ func TestPolicy_AllRoles(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			errAccess := canAccessOwnNotifications(tc.p)
-			errPrefs := canManageNotificationPreferences(tc.p)
 			if tc.wantCode != "" {
 				testkit.RequireCode(t, errAccess, tc.wantCode)
-				testkit.RequireCode(t, errPrefs, tc.wantCode)
 				return
 			}
 			require.NoError(t, errAccess)
-			if tc.p.IsGuest() {
-				testkit.RequireCode(t, errPrefs, apperr.CodeAccessMemberRequired)
-			} else {
-				require.NoError(t, errPrefs)
-			}
 		})
 	}
 

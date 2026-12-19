@@ -98,9 +98,8 @@ func TestPartyReplace_RemovedAccount(t *testing.T) {
 	pb, _ := s.createParty(t, leader, createBody(leader.characterID, raid, `"slots":[{},{},{}]`), 201)
 	s.apply(t, player, pb.ID, "", 201)
 	s.apply(t, alt, pb.ID, "", 201)
-	r, _ := s.send(t, http.MethodPut, "/me/notification-preferences", randomIP(), player.token,
-		`{"party_invites":false,"application_status":false,"discord_dm":false,"marketing":false}`)
-	require.Equal(t, 200, r.status, string(r.body))
+	disableLegacyNotifications(t, s.pool, s.membershipAccount(t, player), s.clk.Now())
+	disableLegacyNotifications(t, s.pool, s.membershipAccount(t, leader), s.clk.Now())
 	before := s.partyDetail(t, leader, pb.ID)
 	edit := editRoster(before)
 	edit.Slots = edit.Slots[:2]
@@ -120,7 +119,10 @@ func TestPartyReplace_RemovedAccount(t *testing.T) {
 	require.Equal(t, before.Revision+1, got.Revision)
 	require.Equal(t, 1, s.partyRevocations(t, pb.ID, player))
 	require.Equal(t, 1, s.outboxCount(t, "party.member_left", pb.ID))
-	require.Contains(t, s.notificationTypes(t, leader), "party.member_left")
+	var leftCount int
+	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT count(*) FROM messaging.notifications
+		WHERE account_id=$1 AND type='party.member_left' AND data->>'party_id'=$2`, s.membershipAccount(t, leader), pb.ID.String()).Scan(&leftCount))
+	require.Equal(t, 1, leftCount)
 	require.NotContains(t, s.notificationTypes(t, player), "party.member_kicked")
 	var data []byte
 	var count int

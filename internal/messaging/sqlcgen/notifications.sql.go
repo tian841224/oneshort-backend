@@ -192,73 +192,6 @@ func (q *Queries) FindNotificationByID(ctx context.Context, arg FindNotification
 	return i, err
 }
 
-const findNotificationPreferences = `-- name: FindNotificationPreferences :one
-SELECT
-    account_id,
-    party_invites,
-    application_status,
-    discord_dm,
-    marketing,
-    updated_at
-FROM messaging.notification_preferences
-WHERE account_id = $1
-`
-
-// 讀取單一帳號的通知偏好設定。
-func (q *Queries) FindNotificationPreferences(ctx context.Context, accountID uuid.UUID) (MessagingNotificationPreference, error) {
-	row := q.db.QueryRow(ctx, findNotificationPreferences, accountID)
-	var i MessagingNotificationPreference
-	err := row.Scan(
-		&i.AccountID,
-		&i.PartyInvites,
-		&i.ApplicationStatus,
-		&i.DiscordDm,
-		&i.Marketing,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const findNotificationPreferencesByAccounts = `-- name: FindNotificationPreferencesByAccounts :many
-SELECT
-    account_id,
-    party_invites,
-    application_status,
-    discord_dm,
-    marketing,
-    updated_at
-FROM messaging.notification_preferences
-WHERE account_id = ANY($1::uuid[])
-`
-
-// 批次讀取多個帳號的通知偏好設定，供 Notify 過濾待寫入通知。
-func (q *Queries) FindNotificationPreferencesByAccounts(ctx context.Context, accountIds []uuid.UUID) ([]MessagingNotificationPreference, error) {
-	rows, err := q.db.Query(ctx, findNotificationPreferencesByAccounts, accountIds)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []MessagingNotificationPreference{}
-	for rows.Next() {
-		var i MessagingNotificationPreference
-		if err := rows.Scan(
-			&i.AccountID,
-			&i.PartyInvites,
-			&i.ApplicationStatus,
-			&i.DiscordDm,
-			&i.Marketing,
-			&i.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const insertNotifications = `-- name: InsertNotifications :exec
 INSERT INTO messaging.notifications (
     id,
@@ -416,8 +349,8 @@ type ListNotificationsFirstPageRow struct {
 	ActorLevel       *int16
 }
 
-// 用途：messaging 模組通知與通知偏好的 SQL 查詢，涵蓋 keyset 分頁列表、未讀計數、已讀更新、刪除、
-// 跨模組批次寫入、偏好讀寫與 7 天到期分批清除。觸發者角色資料透過 identity.character_profiles_v 讀取。
+// 用途：messaging 模組通知的 SQL 查詢，涵蓋 keyset 分頁列表、未讀計數、已讀更新、刪除、
+// 跨模組批次寫入與 7 天到期分批清除。觸發者角色資料透過 identity.character_profiles_v 讀取。
 // 依建立時間與主鍵降序讀取使用者第一頁通知，並 JOIN 角色顯示資料。
 func (q *Queries) ListNotificationsFirstPage(ctx context.Context, arg ListNotificationsFirstPageParams) ([]ListNotificationsFirstPageRow, error) {
 	rows, err := q.db.Query(ctx, listNotificationsFirstPage, arg.AccountID, arg.PageLimit)
@@ -507,66 +440,4 @@ type MoveNotificationsToAccountParams struct {
 func (q *Queries) MoveNotificationsToAccount(ctx context.Context, arg MoveNotificationsToAccountParams) error {
 	_, err := q.db.Exec(ctx, moveNotificationsToAccount, arg.TargetAccountID, arg.SourceAccountID)
 	return err
-}
-
-const upsertNotificationPreferences = `-- name: UpsertNotificationPreferences :one
-INSERT INTO messaging.notification_preferences (
-    account_id,
-    party_invites,
-    application_status,
-    discord_dm,
-    marketing,
-    updated_at
-) VALUES (
-    $1,
-    $2,
-    $3,
-    $4,
-    $5,
-    $6
-)
-ON CONFLICT ON CONSTRAINT notification_preferences_pk DO UPDATE SET
-    party_invites = EXCLUDED.party_invites,
-    application_status = EXCLUDED.application_status,
-    discord_dm = EXCLUDED.discord_dm,
-    marketing = EXCLUDED.marketing,
-    updated_at = EXCLUDED.updated_at
-RETURNING
-    account_id,
-    party_invites,
-    application_status,
-    discord_dm,
-    marketing,
-    updated_at
-`
-
-type UpsertNotificationPreferencesParams struct {
-	AccountID         uuid.UUID
-	PartyInvites      bool
-	ApplicationStatus bool
-	DiscordDm         bool
-	Marketing         bool
-	UpdatedAt         time.Time
-}
-
-// 新增或覆寫指定帳號的通知偏好設定。
-func (q *Queries) UpsertNotificationPreferences(ctx context.Context, arg UpsertNotificationPreferencesParams) (MessagingNotificationPreference, error) {
-	row := q.db.QueryRow(ctx, upsertNotificationPreferences,
-		arg.AccountID,
-		arg.PartyInvites,
-		arg.ApplicationStatus,
-		arg.DiscordDm,
-		arg.Marketing,
-		arg.UpdatedAt,
-	)
-	var i MessagingNotificationPreference
-	err := row.Scan(
-		&i.AccountID,
-		&i.PartyInvites,
-		&i.ApplicationStatus,
-		&i.DiscordDm,
-		&i.Marketing,
-		&i.UpdatedAt,
-	)
-	return i, err
 }

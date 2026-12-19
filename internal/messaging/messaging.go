@@ -1,4 +1,4 @@
-// Package messaging 管理個人通知、通知偏好與聊天。
+// Package messaging 管理個人通知與聊天。
 //
 // 用途：本檔案定義 messaging 模組的建構參數、Module 結構與跨模組公開資料型別。
 package messaging
@@ -50,7 +50,7 @@ type Deps struct {
 	Publisher  realtime.DirectPublisher
 }
 
-// Module 是 messaging 模組入口，提供個人通知、通知偏好、排程清理與 HTTP 路由。
+// Module 是 messaging 模組入口，提供個人通知、排程清理與 HTTP 路由。
 type Module struct {
 	pool       *db.Pool
 	tx         db.TxRunner
@@ -109,12 +109,4 @@ type ActorProfile struct {
 	Name       string    `json:"name"`
 	JobClassID int16     `json:"job_class_id"`
 	Level      int16     `json:"level"`
-}
-
-// Preferences 是使用者的通知偏好設定。
-type Preferences struct {
-	PartyInvites      bool `json:"party_invites"`
-	ApplicationStatus bool `json:"application_status"`
-	DiscordDM         bool `json:"discord_dm"`
-	Marketing         bool `json:"marketing"`
 }

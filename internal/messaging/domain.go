@@ -1,4 +1,4 @@
-// 用途：定義 messaging 的通知類型、通知偏好對照規則、刪除狀態列舉與通知資料驗證。
+// 用途：定義 messaging 的通知類型、刪除狀態列舉與通知資料驗證。
 
 package messaging
 
@@ -17,7 +17,7 @@ import (
 // NotificationType 是系統支援的標準個人通知類型，格式為 <聚合>.<過去式動作>。
 type NotificationType string
 
-// 標準個人通知類型依偏好分類排列。
+// 標準個人通知類型。
 const (
 	NotifyPartyApplicationAccepted      NotificationType = "party.application_accepted"
 	NotifyPartyApplicationRejected      NotificationType = "party.application_rejected"
@@ -35,63 +35,13 @@ const (
 	NotifyPartyIdleWarning   NotificationType = "party.idle_warning"
 )
 
-type preferenceCategory int
-
-const (
-	prefAlways preferenceCategory = iota + 1
-	prefApplicationStatus
-	prefPartyInvites
-)
-
-// notificationPreferenceMap 登記每個通知類型對應的偏好開關分類，同時作為合法類型單一真相來源。
-var notificationPreferenceMap = map[NotificationType]preferenceCategory{
-	NotifyPartyApplicationAccepted:      prefApplicationStatus,
-	NotifyPartyApplicationRejected:      prefApplicationStatus,
-	NotifyPartyApplicationAutoCancelled: prefApplicationStatus,
-	NotifyGuildJoinRequestReviewed:      prefApplicationStatus,
-
-	NotifyPartyApplicationCreated: prefPartyInvites,
-	NotifyPartyMemberJoined:       prefPartyInvites,
-	NotifyPartyMemberLeft:         prefPartyInvites,
-
-	NotifyPartyMemberKicked:  prefAlways,
-	NotifyPartyMemberRemoved: prefAlways,
-	NotifyPartyStatusChanged: prefAlways,
-	NotifyPartyClosed:        prefAlways,
-	NotifyPartyIdleWarning:   prefAlways,
-}
-
 // Valid 回報 t 是否為已登記的合法通知類型。
 func (t NotificationType) Valid() bool {
-	_, ok := notificationPreferenceMap[t]
-	return ok
-}
-
-// needsPreferenceLookup 回報此通知類型是否受使用者通知偏好控制。
-func (t NotificationType) needsPreferenceLookup() bool {
-	cat, ok := notificationPreferenceMap[t]
-	return ok && cat != prefAlways
-}
-
-// DefaultPreferences 回傳沒有個人設定紀錄時採用的系統預設偏好。
-func DefaultPreferences() Preferences {
-	return Preferences{
-		PartyInvites:      true,
-		ApplicationStatus: true,
-		DiscordDM:         false,
-		Marketing:         false,
-	}
-}
-
-// isNotificationEnabled 依帳號偏好判斷該類型通知是否應該寫入與推播。
-func isNotificationEnabled(t NotificationType, prefs Preferences) bool {
-	switch notificationPreferenceMap[t] {
-	case prefAlways:
+	switch t {
+	case NotifyPartyApplicationAccepted, NotifyPartyApplicationRejected, NotifyPartyApplicationAutoCancelled,
+		NotifyGuildJoinRequestReviewed, NotifyPartyApplicationCreated, NotifyPartyMemberJoined, NotifyPartyMemberLeft,
+		NotifyPartyMemberKicked, NotifyPartyMemberRemoved, NotifyPartyStatusChanged, NotifyPartyClosed, NotifyPartyIdleWarning:
 		return true
-	case prefApplicationStatus:
-		return prefs.ApplicationStatus
-	case prefPartyInvites:
-		return prefs.PartyInvites
 	default:
 		return false
 	}
