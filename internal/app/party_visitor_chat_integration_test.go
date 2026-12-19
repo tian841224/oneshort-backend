@@ -154,22 +154,28 @@ func TestPartyVisitorChat_RoomChangesRevokeUntilReentry(t *testing.T) {
 	leader := s.member(t, "VCCLDR", 80)
 	player := s.member(t, "VCCPLY", 60)
 	party, _ := s.createParty(t, leader, createBody(leader.characterID, s.firstRaidTargetID(t), `"kind":"QUICK"`), http.StatusCreated)
+	room := "party:" + party.ID.String() + ":chat"
+	host := dialTestWS(t, s.srv, leader.token)
 
 	s.enterQuick(t, player, party.ID, "", http.StatusNoContent)
 	s.patchParty(t, leader, party.ID, `{"requires_password":true,"password":"abcd"}`, http.StatusOK)
 	require.Equal(t, 1, s.chatRevocations(t, player, party.ID))
 	s.requireChatDenied(t, player, party.ID)
+	require.Equal(t, "ack", sendChat(t, host, room, uuid.NewString(), "換密碼期間").Op)
 
 	s.enterQuick(t, player, party.ID, "abcd", http.StatusNoContent)
-	s.partyMessages(t, player, party.ID)
+	require.Empty(t, s.partyMessages(t, player, party.ID), "換密碼後重新進房，不補發資格失效期間的訊息")
 	s.patchParty(t, leader, party.ID, `{"requires_password":false,"requires_approval":true}`, http.StatusOK)
 	require.Equal(t, 2, s.chatRevocations(t, player, party.ID))
 	s.requireChatDenied(t, player, party.ID)
+	require.Equal(t, "ack", sendChat(t, host, room, uuid.NewString(), "審核房期間").Op)
 	s.patchParty(t, leader, party.ID, `{"requires_approval":false}`, http.StatusOK)
 	s.requireChatDenied(t, player, party.ID)
 
 	s.enterQuick(t, player, party.ID, "", http.StatusNoContent)
-	s.partyMessages(t, player, party.ID)
+	require.Empty(t, s.partyMessages(t, player, party.ID), "改為審核房後重新進房，不補發資格失效期間的訊息")
+	require.Equal(t, "ack", sendChat(t, host, room, uuid.NewString(), "再次進房後").Op)
+	require.Equal(t, []string{"再次進房後"}, chatBodies(s.partyMessages(t, player, party.ID)))
 
 	r, _ := s.send(t, http.MethodDelete, "/parties/"+party.ID.String(), randomIP(), leader.token, "")
 	require.Equal(t, http.StatusNoContent, r.status, string(r.body))
@@ -200,17 +206,22 @@ func TestPartyVisitorChat_HidingClearsChatUntilReentry(t *testing.T) {
 	leader := s.member(t, "VCHLDR", 80)
 	player := s.member(t, "VCHPLY", 60)
 	party, _ := s.createParty(t, leader, createBody(leader.characterID, s.firstRaidTargetID(t), `"kind":"QUICK"`), http.StatusCreated)
+	room := "party:" + party.ID.String() + ":chat"
+	host := dialTestWS(t, s.srv, leader.token)
 	s.enterQuick(t, player, party.ID, "", http.StatusNoContent)
 	s.partyMessages(t, player, party.ID)
 
 	s.patchParty(t, leader, party.ID, `{"hidden":true}`, http.StatusOK)
 	require.Equal(t, 1, s.chatRevocations(t, player, party.ID))
+	require.Equal(t, "ack", sendChat(t, host, room, uuid.NewString(), "隱藏期間").Op)
 	s.patchParty(t, leader, party.ID, `{"hidden":false}`, http.StatusOK)
 	require.True(t, s.partyDetail(t, player, party.ID).Viewer.IsVisitor, "看房狀態保留")
 	s.requireChatDenied(t, player, party.ID)
 
 	s.enterQuick(t, player, party.ID, "", http.StatusNoContent)
-	s.partyMessages(t, player, party.ID)
+	require.Empty(t, s.partyMessages(t, player, party.ID), "取消隱藏後重新進房，不補發資格失效期間的訊息")
+	require.Equal(t, "ack", sendChat(t, host, room, uuid.NewString(), "再次進房後").Op)
+	require.Equal(t, []string{"再次進房後"}, chatBodies(s.partyMessages(t, player, party.ID)))
 }
 
 func TestPartyVisitorChat_ResendKeepsStartAndAccountUsesEarliest(t *testing.T) {

@@ -141,12 +141,9 @@ func (s SlotReplacement) resolve(p Policy, index int, old RosterSlot, members ma
 	if id == uuid.Nil {
 		slot.PlaceholderLabel = s.Edit.PlaceholderLabel.Apply(nil)
 		if slot.PlaceholderLabel != nil {
-			if val, ok := s.Edit.IsOpen.Value(); ok && !val {
-				return PlannedSlot{}, ErrInvalid.WithFields(apperr.FieldError{
-					Field: fmt.Sprintf("slots[%d].is_open", index), Code: ErrInvalid.Code, Message: "已佔用的席位不能關閉招募",
-				})
+			if err := s.keepOccupiedOpen(&slot, index); err != nil {
+				return PlannedSlot{}, err
 			}
-			slot.IsOpen = true
 		}
 		return slot, nil
 	}
@@ -163,22 +160,14 @@ func (s SlotReplacement) resolve(p Policy, index int, old RosterSlot, members ma
 				return PlannedSlot{}, ErrInvalid
 			}
 			slot.MemberID = uuid.Nil
-		} else {
-			if val, ok := s.Edit.IsOpen.Value(); ok && !val {
-				return PlannedSlot{}, ErrInvalid.WithFields(apperr.FieldError{
-					Field: fmt.Sprintf("slots[%d].is_open", index), Code: ErrInvalid.Code, Message: "已佔用的席位不能關閉招募",
-				})
-			}
-			slot.IsOpen = true
+		} else if err := s.keepOccupiedOpen(&slot, index); err != nil {
+			return PlannedSlot{}, err
 		}
 		return slot, nil
 	}
-	if val, ok := s.Edit.IsOpen.Value(); ok && !val {
-		return PlannedSlot{}, ErrInvalid.WithFields(apperr.FieldError{
-			Field: fmt.Sprintf("slots[%d].is_open", index), Code: ErrInvalid.Code, Message: "已佔用的席位不能關閉招募",
-		})
+	if err := s.keepOccupiedOpen(&slot, index); err != nil {
+		return PlannedSlot{}, err
 	}
-	slot.IsOpen = true
 	// 清除原格的手動佔位時，可以在同一筆編輯換入隊員。
 	if _, hasLabel := s.Edit.PlaceholderLabel.Value(); hasLabel {
 		return PlannedSlot{}, ErrInvalid
@@ -192,6 +181,17 @@ func (s SlotReplacement) resolve(p Policy, index int, old RosterSlot, members ma
 		}
 	}
 	return slot, nil
+}
+
+// keepOccupiedOpen 拒絕把已佔用或手動佔位的席位設為關閉招募，通過時讓席位維持開放。
+func (s SlotReplacement) keepOccupiedOpen(slot *PlannedSlot, index int) error {
+	if val, ok := s.Edit.IsOpen.Value(); ok && !val {
+		return ErrInvalid.WithFields(apperr.FieldError{
+			Field: fmt.Sprintf("slots[%d].is_open", index), Code: ErrInvalid.Code, Message: "已佔用的席位不能關閉招募",
+		})
+	}
+	slot.IsOpen = true
+	return nil
 }
 
 func (in Replacement) departures(current []RosterSlot, retained, removed map[uuid.UUID]bool) ([]Departure, error) {

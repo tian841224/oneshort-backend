@@ -325,7 +325,7 @@ func TestRunCheck(t *testing.T) {
 }
 
 // TestProjectContract 以專案實際的路由、事件與錯誤碼產生契約：每條路由都要宣告型別，
-// 且抽查 ADR-DRAFT-35 驗證方式列出的輸出。
+// 並抽查即時事件、chat.send、錯誤回應、查詢參數、必填欄位與未掛載路由的輸出。
 func TestProjectContract(t *testing.T) {
 	in, err := projectInput(repoRoot)
 	require.NoError(t, err)
