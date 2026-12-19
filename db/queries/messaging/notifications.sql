@@ -1,5 +1,5 @@
--- 用途：messaging 模組通知與通知偏好的 SQL 查詢，涵蓋 keyset 分頁列表、未讀計數、已讀更新、刪除、
--- 跨模組批次寫入、偏好讀寫與 7 天到期分批清除。觸發者角色資料透過 identity.character_profiles_v 讀取。
+-- 用途：messaging 模組通知的 SQL 查詢，涵蓋 keyset 分頁列表、未讀計數、已讀更新、刪除、
+-- 跨模組批次寫入與 7 天到期分批清除。觸發者角色資料透過 identity.character_profiles_v 讀取。
 
 -- name: ListNotificationsFirstPage :many
 -- 依建立時間與主鍵降序讀取使用者第一頁通知，並 JOIN 角色顯示資料。
@@ -127,61 +127,6 @@ SELECT
 UPDATE messaging.notifications
 SET account_id = sqlc.arg(target_account_id)
 WHERE account_id = sqlc.arg(source_account_id);
-
--- name: FindNotificationPreferencesByAccounts :many
--- 批次讀取多個帳號的通知偏好設定，供 Notify 過濾待寫入通知。
-SELECT
-    account_id,
-    party_invites,
-    application_status,
-    discord_dm,
-    marketing,
-    updated_at
-FROM messaging.notification_preferences
-WHERE account_id = ANY(sqlc.arg(account_ids)::uuid[]);
-
--- name: FindNotificationPreferences :one
--- 讀取單一帳號的通知偏好設定。
-SELECT
-    account_id,
-    party_invites,
-    application_status,
-    discord_dm,
-    marketing,
-    updated_at
-FROM messaging.notification_preferences
-WHERE account_id = sqlc.arg(account_id);
-
--- name: UpsertNotificationPreferences :one
--- 新增或覆寫指定帳號的通知偏好設定。
-INSERT INTO messaging.notification_preferences (
-    account_id,
-    party_invites,
-    application_status,
-    discord_dm,
-    marketing,
-    updated_at
-) VALUES (
-    sqlc.arg(account_id),
-    sqlc.arg(party_invites),
-    sqlc.arg(application_status),
-    sqlc.arg(discord_dm),
-    sqlc.arg(marketing),
-    sqlc.arg(updated_at)
-)
-ON CONFLICT ON CONSTRAINT notification_preferences_pk DO UPDATE SET
-    party_invites = EXCLUDED.party_invites,
-    application_status = EXCLUDED.application_status,
-    discord_dm = EXCLUDED.discord_dm,
-    marketing = EXCLUDED.marketing,
-    updated_at = EXCLUDED.updated_at
-RETURNING
-    account_id,
-    party_invites,
-    application_status,
-    discord_dm,
-    marketing,
-    updated_at;
 
 -- name: DeleteExpiredNotificationsBatch :execrows
 -- 以 FOR UPDATE SKIP LOCKED 分批刪除建立超過保留期限的通知（不論已讀或未讀）。

@@ -3698,29 +3698,6 @@
         ],
         "type": "object"
       },
-      "MessagingPreferences": {
-        "properties": {
-          "application_status": {
-            "type": "boolean"
-          },
-          "discord_dm": {
-            "type": "boolean"
-          },
-          "marketing": {
-            "type": "boolean"
-          },
-          "party_invites": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "application_status",
-          "discord_dm",
-          "marketing",
-          "party_invites"
-        ],
-        "type": "object"
-      },
       "MessagingReadDirectRequest": {
         "properties": {
           "message_id": {
@@ -3770,29 +3747,6 @@
         },
         "required": [
           "unread_count"
-        ],
-        "type": "object"
-      },
-      "MessagingUpdatePreferencesRequest": {
-        "properties": {
-          "application_status": {
-            "type": "boolean"
-          },
-          "discord_dm": {
-            "type": "boolean"
-          },
-          "marketing": {
-            "type": "boolean"
-          },
-          "party_invites": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "application_status",
-          "discord_dm",
-          "marketing",
-          "party_invites"
         ],
         "type": "object"
       },
@@ -10563,76 +10517,6 @@
         },
         "tags": [
           "identity"
-        ],
-        "x-access": "member"
-      }
-    },
-    "/me/notification-preferences": {
-      "get": {
-        "operationId": "messagingGetPreferences",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MessagingPreferences"
-                }
-              }
-            },
-            "description": "成功"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "錯誤"
-          }
-        },
-        "tags": [
-          "messaging"
-        ],
-        "x-access": "member"
-      },
-      "put": {
-        "operationId": "messagingUpdatePreferences",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/MessagingUpdatePreferencesRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MessagingPreferences"
-                }
-              }
-            },
-            "description": "成功"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "錯誤"
-          }
-        },
-        "tags": [
-          "messaging"
         ],
         "x-access": "member"
       }

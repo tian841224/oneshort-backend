@@ -1,4 +1,4 @@
-// 用途：寫入與搬移個人通知、標記已讀、刪除通知及更新通知偏好。
+// 用途：寫入與搬移個人通知、標記已讀及刪除通知。
 
 package messaging
 
@@ -27,7 +27,7 @@ type preparedNotification struct {
 	actorID   *uuid.UUID
 }
 
-// MergeAccounts 在雙方帳號已鎖定的交易內搬移既有通知，保留目標帳號的偏好，不重發事件。
+// MergeAccounts 在雙方帳號已鎖定的交易內搬移既有通知，保留原建立時間與已讀狀態，不重發事件。
 func (m *Module) MergeAccounts(ctx context.Context, tx db.Tx, sourceID, targetID uuid.UUID) error {
 	if tx == nil || sourceID == uuid.Nil || targetID == uuid.Nil || sourceID == targetID {
 		return errors.New("messaging.MergeAccounts: 必須提供交易與兩個不同的帳號 ID")
@@ -40,8 +40,7 @@ func (m *Module) MergeAccounts(ctx context.Context, tx db.Tx, sourceID, targetID
 	return m.mergeDirectRooms(ctx, tx, sourceID, targetID)
 }
 
-// Notify 在呼叫端提供的資料庫交易內依通知偏好過濾後寫入通知，並同交易 enqueue notification.created。
-// 沿用呼叫端交易 tx，絕不自行開啟新交易或呼叫外部服務。
+// Notify 在呼叫端的交易內為指定收件人寫入通知與 notification.created 事件。
 func (m *Module) Notify(ctx context.Context, tx db.Tx, items []Notification) error {
 	if len(items) == 0 {
 		return nil
@@ -50,57 +49,44 @@ func (m *Module) Notify(ctx context.Context, tx db.Tx, items []Notification) err
 		return errors.New("messaging.Notify: 必須提供資料庫交易")
 	}
 
-	prepared, lookupAccounts, err := prepareNotifications(items)
+	prepared, err := prepareNotifications(items)
 	if err != nil {
 		return err
 	}
 
 	q := sqlcgen.New(tx)
-	prefsByAccount, err := loadPreferencesMap(ctx, q, lookupAccounts)
-	if err != nil {
-		return err
-	}
-
-	kept := filterEnabledNotifications(prepared, prefsByAccount)
-	if len(kept) == 0 {
-		return nil
-	}
-
-	actors, err := loadActorProfilesMap(ctx, q, kept)
+	actors, err := loadActorProfilesMap(ctx, q, prepared)
 	if err != nil {
 		return err
 	}
 
 	now := m.clock.Now().UTC()
-	if err := insertPreparedNotifications(ctx, q, kept, now); err != nil {
+	if err := insertPreparedNotifications(ctx, q, prepared, now); err != nil {
 		return err
 	}
 	if m.outbox == nil {
 		return nil
 	}
 
-	rtEvents := buildNotificationCreatedEvents(kept, actors, now)
+	rtEvents := buildNotificationCreatedEvents(prepared, actors, now)
 	if err := m.outbox.Enqueue(ctx, tx, rtEvents...); err != nil {
 		return fmt.Errorf("messaging.Notify: 寫入即時事件失敗: %w", err)
 	}
 	return nil
 }
 
-func prepareNotifications(items []Notification) ([]preparedNotification, []uuid.UUID, error) {
+func prepareNotifications(items []Notification) ([]preparedNotification, error) {
 	prepared := make([]preparedNotification, len(items))
-	lookupSet := make(map[uuid.UUID]struct{})
-	lookupAccounts := make([]uuid.UUID, 0)
-
 	for i, item := range items {
 		if item.AccountID == uuid.Nil {
-			return nil, nil, errors.New("messaging.Notify: 通知收件帳號 ID 不可為零值")
+			return nil, errors.New("messaging.Notify: 通知收件帳號 ID 不可為零值")
 		}
 		if !item.Type.Valid() {
-			return nil, nil, fmt.Errorf("messaging.Notify: 未知的通知類型 %q", item.Type)
+			return nil, fmt.Errorf("messaging.Notify: 未知的通知類型 %q", item.Type)
 		}
 		data, err := marshalNotificationData(item.Data)
 		if err != nil {
-			return nil, nil, fmt.Errorf("messaging.Notify: 序列化通知資料失敗: %w", err)
+			return nil, fmt.Errorf("messaging.Notify: 序列化通知資料失敗: %w", err)
 		}
 		var actorID *uuid.UUID
 		if item.ActorCharacterID != nil && *item.ActorCharacterID != uuid.Nil {
@@ -109,7 +95,7 @@ func prepareNotifications(items []Notification) ([]preparedNotification, []uuid.
 		}
 		id, err := uuid.NewV7()
 		if err != nil {
-			return nil, nil, fmt.Errorf("messaging.Notify: 產生通知 ID 失敗: %w", err)
+			return nil, fmt.Errorf("messaging.Notify: 產生通知 ID 失敗: %w", err)
 		}
 		prepared[i] = preparedNotification{
 			id:        id,
@@ -118,49 +104,8 @@ func prepareNotifications(items []Notification) ([]preparedNotification, []uuid.
 			data:      data,
 			actorID:   actorID,
 		}
-		if item.Type.needsPreferenceLookup() {
-			if _, ok := lookupSet[item.AccountID]; !ok {
-				lookupSet[item.AccountID] = struct{}{}
-				lookupAccounts = append(lookupAccounts, item.AccountID)
-			}
-		}
 	}
-	return prepared, lookupAccounts, nil
-}
-
-func loadPreferencesMap(ctx context.Context, q *sqlcgen.Queries, accountIDs []uuid.UUID) (map[uuid.UUID]Preferences, error) {
-	prefsByAccount := make(map[uuid.UUID]Preferences, len(accountIDs))
-	if len(accountIDs) == 0 {
-		return prefsByAccount, nil
-	}
-	rows, err := q.FindNotificationPreferencesByAccounts(ctx, accountIDs)
-	if err != nil {
-		return nil, fmt.Errorf("messaging.Notify: 查詢通知偏好失敗: %w", err)
-	}
-	for _, r := range rows {
-		prefsByAccount[r.AccountID] = Preferences{
-			PartyInvites:      r.PartyInvites,
-			ApplicationStatus: r.ApplicationStatus,
-			DiscordDM:         r.DiscordDm,
-			Marketing:         r.Marketing,
-		}
-	}
-	return prefsByAccount, nil
-}
-
-func filterEnabledNotifications(prepared []preparedNotification, prefsByAccount map[uuid.UUID]Preferences) []preparedNotification {
-	defaults := DefaultPreferences()
-	kept := make([]preparedNotification, 0, len(prepared))
-	for _, item := range prepared {
-		prefs, ok := prefsByAccount[item.accountID]
-		if !ok {
-			prefs = defaults
-		}
-		if isNotificationEnabled(item.typ, prefs) {
-			kept = append(kept, item)
-		}
-	}
-	return kept
+	return prepared, nil
 }
 
 func loadActorProfilesMap(ctx context.Context, q *sqlcgen.Queries, items []preparedNotification) (map[uuid.UUID]ActorProfile, error) {
@@ -411,51 +356,4 @@ func (m *Module) DeleteReadNotifications(ctx context.Context, p principal.Princi
 		}
 		return nil
 	})
-}
-
-// UpdatePreferences 新增或覆寫呼叫者的通知偏好設定。
-func (m *Module) UpdatePreferences(ctx context.Context, p principal.Principal, in Preferences) (Preferences, error) {
-	if err := canManageNotificationPreferences(p); err != nil {
-		return Preferences{}, err
-	}
-	if m.sessions == nil {
-		return Preferences{}, apperr.ErrInternal
-	}
-
-	var out Preferences
-	err := m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
-		out = Preferences{}
-		fresh, err := m.sessions.LockSession(ctx, tx, p)
-		if err != nil {
-			return err
-		}
-		if err := canManageNotificationPreferences(fresh); err != nil {
-			return err
-		}
-		row, err := sqlcgen.New(tx).UpsertNotificationPreferences(ctx, sqlcgen.UpsertNotificationPreferencesParams{
-			AccountID:         fresh.AccountID,
-			PartyInvites:      in.PartyInvites,
-			ApplicationStatus: in.ApplicationStatus,
-			DiscordDm:         in.DiscordDM,
-			Marketing:         in.Marketing,
-			UpdatedAt:         m.clock.Now().UTC(),
-		})
-		if err != nil {
-			if db.IsForeignKeyViolation(err, "notification_preferences_account_id_fk") {
-				return apperr.ErrSessionRequired.WithCause(err)
-			}
-			return fmt.Errorf("messaging.UpdatePreferences: 更新通知偏好失敗: %w", err)
-		}
-		out = Preferences{
-			PartyInvites:      row.PartyInvites,
-			ApplicationStatus: row.ApplicationStatus,
-			DiscordDM:         row.DiscordDm,
-			Marketing:         row.Marketing,
-		}
-		return nil
-	})
-	if err != nil {
-		return Preferences{}, err
-	}
-	return out, nil
 }

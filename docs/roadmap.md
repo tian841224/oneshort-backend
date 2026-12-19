@@ -1,6 +1,6 @@
 # Roadmap — 開發順序
 
-**目前狀態（2026-12-16）**　Phase 0 除 0.9 Demo 的剩餘驗證外都已完成。Phase 1 至 Phase 3 及 Phase 5 公會與配對已完成實作。攻略（guide）已移至最後的「後續規劃」，不列入目前開發計畫。Phase 6 已完成管理、Telegram 與統計。7.1 會員合併已合併到 `develop`。7.3 已完成後端監控程式，監控平台設定與部署另案處理。
+**目前狀態（2026-12-19）**　Phase 0 除 0.9 Demo 的剩餘驗證外都已完成。Phase 1 至 Phase 3 及 Phase 5 公會與配對已完成實作。攻略（guide）已移至最後的「後續規劃」，不列入目前開發計畫。Phase 6 已完成管理、Telegram 與統計。7.1 會員合併與 7.2a 契約匯出已合併到 `develop`。7.3 已完成後端監控程式，監控平台設定與部署另案處理。
 
 ## 使用規則
 
@@ -73,7 +73,7 @@
   - coder/websocket gateway、房間、`RoomAuthorizer`、心跳與 `Touch`、背壓與 close code
   - 訂閱 `rt:control` 接上 1.4 的 `session.revoked` 關閉連線；`subscription.revoked`（含 design/05 §2.2 的範圍撤銷、撤銷快速通道、resync 時收回私密訂閱）、`ClientOpHandler`
 - [x] 2.3 stats 最小版：`PresenceTracker`、`GET /stats/online`、`stats.online-broadcast`（一併建立 `internal/events` 與 `events.All`、定義 `system.online_count`，並為 1.6 的角色更新與軟刪除補接 `character.updated`）
-- [x] 2.4 messaging 通知 + `platform/page`：建立 `platform/page`（keyset 分頁）、通知資料表、`Notify`（套用偏好，依 design/05 §3 的對照表）、`/me/notifications*`、`/me/notification-preferences`、`messaging.notification-retention`（並提前登記 `notification.created` 至 `internal/events`）
+- [x] 2.4 messaging 通知 + `platform/page`：建立 `platform/page`（keyset 分頁）、通知資料表、`Notify`（收件規則見 design/05 §3）、`/me/notifications*`、`messaging.notification-retention`（並提前登記 `notification.created` 至 `internal/events`）
 - [x] 2.5 大廳聊天：`chat.send`（WebSocket）、`GET /lobby/messages`、`messaging.chat-retention`
 - [x] 2.6 身分與訊息跨模組連動。3.9 依 C84–C86 移除訪客合併，保留原發言者，清除訪客前確認訊息期限
 
@@ -159,13 +159,13 @@
 - [ ] 7.2b 契約執行期核對（ADR-DRAFT-35 決策第 4 點）：`httpx.Mount` 增加只在測試開啟的核對選項，HTTP 整合測試比對實際綁定的型別與宣告，並以 `internal/testkit` 的驗證器用 `api/openapi.json` 驗證實際回應；列出沒有 HTTP 測試的路由作為補測清單
 - [x] 7.3 後端監控。沿用 `APP_ENV` 標籤、`postgres_available` 與 `redis_available`。Demo 與正式都追蹤全部一般 API 及其 PostgreSQL 查詢，只有 Demo 另送 OTLP 日誌（C149、[framework/11](framework/11-observability.md)）
 - [ ] 7.3a 監控平台另案處理。Grafana Cloud 總覽儀表板、Synthetic Monitoring 四項檢查、Demo 指標抓取、正式環境 Alloy、Telegram 告警與恢復通知。兩個環境先共用聊天室，使用獨立告警機器人
-- [x] 大廳後端補充（OS-25～OS-28）公開房間缺額與密碼房預覽、線上角色名單與更新、帳號私訊與七天歷史、永久停止收送及跨裝置同步（C150–C154）。前端接入另驗。
-- [x] 建房時放入房主其他角色（OS-29）`POST /parties` 的 `slots[i].character_id` 讓房主一次建好含分身的名單（C155）
-- [x] 看房者隊聊（OS-30）公開隊伍的開放房與已通過密碼的房間，主動進房後收發隊聊，起點為進房當下，離房或設定變更即收回（C156）
-- [x] 加入方式三選一（OS-31）一般與快速房強制開放、密碼、審核三選一，不接受密碼與審核並存（C157）
+- [x] 大廳後端補充（B-001～B-004／OS-25～OS-28）公開房間缺額與密碼房預覽、線上角色名單與更新、帳號私訊與七天歷史、永久停止收送及跨裝置同步（C150–C154）。前端接入另驗。
+- [x] 建房時放入房主其他角色（B-005／OS-29）`POST /parties` 的 `slots[i].character_id` 讓房主一次建好含分身的名單（C155）
+- [x] 看房者隊聊（B-006／OS-30）公開隊伍的開放房與已通過密碼的房間，主動進房後收發隊聊，起點為進房當下，離房或設定變更即收回（C156）
+- [x] 加入方式三選一（B-007／OS-31）一般與快速房強制開放、密碼、審核三選一，不接受密碼與審核並存（C157）
 - [x] 開放房頻道與跨房快速加入（B-008／OS-32，C159）移除卡片頻道開關，依目前角色及大廳篩選跨頁選房，搶位失敗改試下一間。`POST /parties/quick-join` 回傳房間及席位 ID，見 [隊伍 §15](design/03-party.md#15-開放房頻道與跨房快速加入)
-- [x] 單一位置開關與指定位置直接加入（OS-33）保留關閉席位條件、移除一般房必要位置（`is_required`）優先權，開放與密碼房支援指定席位直接加入（C158）
-- [ ] 站內通知全部接收（OS-34）停用通知偏好讀寫與送達篩選，確保舊帳號與訪客皆收到所有應收站內通知（待確認 Q30）
+- [x] 單一位置開關與指定位置直接加入（B-009／OS-33）保留關閉席位條件、移除一般房必要位置（`is_required`）優先權，開放與密碼房支援指定席位直接加入（C158）
+- [x] 站內通知全部接收（B-010／OS-34，C160）移除偏好 API 與送達篩選，登入及合併不處理偏好。保留收件資格、去重、已讀與期限，見 [通知 §3](design/05-realtime-notification-chat.md#3-通知)
 - [ ] 角色頭像與公會圖示驗證（OS-37）角色補上頭像連結契約，角色與公會圖片均驗證實際內容可解碼且原始容量 ≤ 512 KB（待確認 Q31）
 - [ ] 7.4 API 切換收尾：使用端接入時，依 C127、C141 把回報、統計摘要與新管理路由掛進 `APIRoutes()`；移除已沒有使用端的舊 API
 - [ ] 7.5 壓力測試（建隊、申請、審核、聊天的峰值 ×2）

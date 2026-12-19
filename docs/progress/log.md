@@ -1219,3 +1219,19 @@
 - **影響前端契約**　新增 `POST /parties/quick-join`，回傳 `party_id` 與 `slot_id`。建立、編輯與詳情移除 `show_channel_on_card`，保留舊資料庫欄位。見 design/03 §15、design/07、C159。
 - **驗證**　精準整合測試涵蓋公開卡片、篩選排序、訪客連點、等鎖期間切換目前角色和最後一席被搶走。完整 `make check` 通過。PostgreSQL 17 模擬 1,000 間公開招募房與 6,000 個席位，指定目標的候選查詢回傳 250 間，單次 EXPLAIN ANALYZE 執行時間為 9.406 ms。
 - **下一步**　合併後同步前端契約與串接驗收。B-010 在獨立分支 `feat/os-34-in-app-notifications` 實作。
+
+## 2026-12-19 — 站內通知全部接收（B-010／OS-34）
+
+- **分支／PR**　`feat/os-34-in-app-notifications`，B-008 的 PR #148 合併後，已整合 `develop` 的 `77333f4`。
+- **完成**　`messaging.Notify` 依事件指定的收件人直接寫入通知與 outbox。移除通知偏好查詢、篩選、設定讀寫及 HTTP 路由。登入與合併不讀取或移轉偏好，原通知的已讀狀態和七天期限不變。
+- **決策**　C160 與 ADR-DRAFT-36。保留原偏好資料表，無須 migration。Discord 私訊及行銷通知不在調整範圍。
+- **影響前端契約**　移除 `GET`、`PUT /me/notification-preferences`，舊請求回 `404 REQUEST_NOT_FOUND`。原通知 API 與 `notification.created` 欄位不變。前端須移除偏好入口與訪客本機篩選。
+- **驗證**　先以舊偏好關閉的帳號重現漏收及舊端點仍可用。通知、訪客登入、會員合併、隊伍申請與離隊、公會審核、WebSocket 與閒置提醒的指定整合測試已通過，已核對產生碼、契約與 lint。整合 #148 後另以隔離副本驗證兩方都曾關閉通知時，快速入隊及重送後，隊長的入隊通知和申請人的自動取消通知都只有一筆，各自的帳號房也各收到一筆通知事件。
+- **下一步**　使用端更新契約並驗收，確認收件清單與未讀數符合後端結果。
+
+## 2026-12-19 — 大廳後端需求與 YouTrack 對照
+
+- **分支／PR**　`feat/os-34-in-app-notifications`，以 `develop` 的 `77333f4` 核對。
+- **完成**　B-001～B-004（OS-25～OS-28）見 [#128](https://github.com/tian841224/oneshort-backend/pull/128)，B-005（OS-29）見 [#132](https://github.com/tian841224/oneshort-backend/pull/132)。B-006～B-009 依序見 [#133](https://github.com/tian841224/oneshort-backend/pull/133)、[#135](https://github.com/tian841224/oneshort-backend/pull/135)、[#148](https://github.com/tian841224/oneshort-backend/pull/148)、[#137](https://github.com/tian841224/oneshort-backend/pull/137)。B-010（[OS-34](https://tian.youtrack.cloud/issue/OS-34)）的站內通知調整在本分支完成。
+- **契約**　一般房與快速房共用進房端點。密碼驗證授權適用檢視詳情及直接入席，看房與隊聊另須進房。已同步隊伍流程表與 roadmap。
+- **驗證與範圍**　逐項核對後端合併紀錄與文件。前端串接、畫面驗收及部署另計。

@@ -7,7 +7,6 @@ package app_test
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -23,7 +22,36 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
-func TestMessagingAPI_NotificationsAndPreferencesLifecycle(t *testing.T) {
+func disableLegacyNotifications(t *testing.T, pool *db.Pool, accountID uuid.UUID, now time.Time) {
+	t.Helper()
+	_, err := pool.Exec(t.Context(), `INSERT INTO messaging.notification_preferences
+		(account_id, party_invites, application_status, updated_at) VALUES ($1, false, false, $2)`, accountID, now)
+	require.NoError(t, err)
+}
+
+func TestMessagingAPI_NotificationPreferencesUnavailable(t *testing.T) {
+	s := newIdentityServer(t)
+	member := s.member(t, "OLDPREF", 65)
+	guest := s.guest(t)
+	revoked := s.member(t, "OLDPREF2", 60)
+	s.logoutBeforeGuest(t, revoked)
+	for role, token := range map[string]string{"匿名": "", "訪客": guest, "會員": member.token, "已登出": revoked.token} {
+		for _, method := range []string{http.MethodGet, http.MethodPut} {
+			t.Run(role+"/"+method, func(t *testing.T) {
+				body := ""
+				if method == http.MethodPut {
+					body = `{"party_invites":false,"application_status":false,"discord_dm":false,"marketing":false}`
+				}
+				res, _ := s.send(t, method, "/me/notification-preferences", randomIP(), token, body)
+				require.Equal(t, http.StatusNotFound, res.status, string(res.body))
+				require.Equal(t, apperr.CodeRequestNotFound, problem(t, res).Code)
+			})
+		}
+	}
+	s.requireGuildCount(t, 0, "SELECT count(*) FROM messaging.notification_preferences")
+}
+
+func TestMessagingAPI_NotificationsLifecycle(t *testing.T) {
 	c, srv := newRealtimeAppServer(t)
 	s := identityServer{srv: srv, pool: c.Pool}
 	clk := c.Clock.(*testkit.Clock)
@@ -34,8 +62,6 @@ func TestMessagingAPI_NotificationsAndPreferencesLifecycle(t *testing.T) {
 		{http.MethodGet, "/me/notifications/unread-count", ""},
 		{http.MethodPatch, "/me/notifications", `{"read":true}`},
 		{http.MethodDelete, "/me/notifications?status=read", ""},
-		{http.MethodGet, "/me/notification-preferences", ""},
-		{http.MethodPut, "/me/notification-preferences", `{"party_invites":true,"application_status":true,"discord_dm":false,"marketing":false}`},
 	} {
 		r, _ := s.send(t, tc.method, tc.path, randomIP(), "", tc.body)
 		require.Equal(t, http.StatusUnauthorized, r.status, "%s %s: %s", tc.method, tc.path, string(r.body))
@@ -72,31 +98,11 @@ func TestMessagingAPI_NotificationsAndPreferencesLifecycle(t *testing.T) {
 	}
 	regB.decode(t, &bodyB)
 
-	// 訪客可以讀取通知，會員尚未設定偏好時取得預設值。
+	// 訪客可以讀取自己的通知。
 	emptyList, _ := s.send(t, http.MethodGet, "/me/notifications", randomIP(), guestToken, "")
 	require.Equal(t, http.StatusOK, emptyList.status)
 	require.Equal(t, "no-store", emptyList.header.Get("Cache-Control"))
 	require.JSONEq(t, `{"items":[],"next_cursor":null}`, string(emptyList.body))
-
-	for _, method := range []string{http.MethodGet, http.MethodPut} {
-		res, _ := s.send(t, method, "/me/notification-preferences", randomIP(), guestToken,
-			`{"party_invites":false,"application_status":false,"discord_dm":false,"marketing":false}`)
-		require.Equal(t, http.StatusForbidden, res.status, string(res.body))
-		require.Equal(t, apperr.CodeAccessMemberRequired, problem(t, res).Code)
-	}
-	var guestPreferenceCount int
-	require.NoError(t, c.Pool.QueryRow(t.Context(), `SELECT count(*) FROM messaging.notification_preferences`).Scan(&guestPreferenceCount))
-	require.Zero(t, guestPreferenceCount)
-	prefRes, _ := s.send(t, http.MethodGet, "/me/notification-preferences", randomIP(), tokenA, "")
-	require.Equal(t, http.StatusOK, prefRes.status)
-	require.Equal(t, "no-store", prefRes.header.Get("Cache-Control"))
-	require.JSONEq(t, `{"party_invites":true,"application_status":true,"discord_dm":false,"marketing":false}`, string(prefRes.body))
-
-	// 更新偏好。
-	putPref, _ := s.send(t, http.MethodPut, "/me/notification-preferences", randomIP(), tokenA,
-		`{"party_invites":true,"application_status":false,"discord_dm":true,"marketing":true}`)
-	require.Equal(t, http.StatusOK, putPref.status, string(putPref.body))
-	require.JSONEq(t, `{"party_invites":true,"application_status":false,"discord_dm":true,"marketing":true}`, string(putPref.body))
 
 	// 寫入 3 筆通知給會員 A，1 筆給訪客（確認訪客同樣能收讀與操作通知）。
 	ctx := context.Background()
@@ -107,6 +113,7 @@ func TestMessagingAPI_NotificationsAndPreferencesLifecycle(t *testing.T) {
 		} `json:"account"`
 	}
 	guestMe.decode(t, &guestMeBody)
+	disableLegacyNotifications(t, c.Pool, guestMeBody.Account.ID, clk.Now())
 
 	for i := 0; i < 3; i++ {
 		clk.Advance(time.Second)
@@ -123,7 +130,7 @@ func TestMessagingAPI_NotificationsAndPreferencesLifecycle(t *testing.T) {
 	}
 	require.NoError(t, c.Tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
 		return c.Messaging.Notify(ctx, tx, []messaging.Notification{
-			{AccountID: guestMeBody.Account.ID, Type: messaging.NotifyPartyClosed},
+			{AccountID: guestMeBody.Account.ID, Type: messaging.NotifyPartyApplicationAccepted},
 		})
 	}))
 
@@ -135,6 +142,7 @@ func TestMessagingAPI_NotificationsAndPreferencesLifecycle(t *testing.T) {
 	}
 	guestList.decode(t, &guestPage)
 	require.Len(t, guestPage.Items, 1)
+	require.Equal(t, "party.application_accepted", guestPage.Items[0].Type)
 
 	// 驗證未讀數端點沒有被 /:notificationId 路由誤吃。
 	unreadRes, _ := s.send(t, http.MethodGet, "/me/notifications/unread-count", randomIP(), tokenA, "")
@@ -223,14 +231,14 @@ func TestMessagingAPI_NotificationsAndPreferencesLifecycle(t *testing.T) {
 }
 
 func TestAccountMerge_NotificationsAndReports(t *testing.T) {
-	s, dc := newIdentityServerWithDiscord(t)
-	other := s.member(t, "MSGOTHER", 60)
-	otherID := s.membershipAccount(t, other)
-	updated := s.clk.Now().Add(-time.Minute)
-	created := updated.Add(-time.Hour)
-	for i, custom := range []bool{false, true} {
-		source := s.member(t, fmt.Sprintf("MSGSRC%d", i), 60)
-		target := s.member(t, fmt.Sprintf("MSGTGT%d", i), 60)
+	for _, custom := range []bool{false, true} {
+		s, dc := newIdentityServerWithDiscord(t)
+		other := s.member(t, "MSGOTHER", 60)
+		otherID := s.membershipAccount(t, other)
+		updated := s.clk.Now().Add(-time.Minute)
+		created := updated.Add(-time.Hour)
+		source := s.member(t, "MSGSRC", 60)
+		target := s.member(t, "MSGTGT", 60)
 		sourceID, targetID := s.membershipAccount(t, source), s.membershipAccount(t, target)
 		_, err := s.pool.Exec(t.Context(), `INSERT INTO messaging.notification_preferences
 			(account_id, party_invites, application_status, discord_dm, marketing, updated_at)
@@ -273,10 +281,22 @@ func TestAccountMerge_NotificationsAndReports(t *testing.T) {
 			 AND title='回報' AND description='說明' AND contact='聯絡方式' AND created_at=$6 AND updated_at=$7)
 			OR (id=$2 AND reporter_account_id IS NULL) OR (id=$3 AND reporter_account_id=$5)`,
 			done, anonymous, third, targetID, otherID, created, updated)
-		prefs, _ := s.send(t, http.MethodGet, "/me/notification-preferences", randomIP(), target.token, "")
-		require.Equal(t, http.StatusOK, prefs.status, string(prefs.body))
-		require.JSONEq(t, fmt.Sprintf(`{"party_invites":%t,"application_status":true,"discord_dm":false,"marketing":%t}`,
-			!custom, custom), string(prefs.body))
+		if custom {
+			s.requireGuildCount(t, 1, `SELECT count(*) FROM messaging.notification_preferences WHERE account_id=$1
+				AND NOT party_invites AND application_status AND NOT discord_dm AND marketing AND updated_at=$2`, targetID, created)
+		} else {
+			s.requireGuildCount(t, 0, `SELECT count(*) FROM messaging.notification_preferences WHERE account_id=$1`, targetID)
+		}
+		require.NoError(t, s.container.Tx.Run(t.Context(), func(ctx context.Context, tx db.Tx) error {
+			return s.container.Messaging.Notify(ctx, tx, []messaging.Notification{
+				{AccountID: targetID, Type: messaging.NotifyPartyMemberJoined},
+			})
+		}))
+		unreadCount, _ := s.send(t, http.MethodGet, "/me/notifications/unread-count", randomIP(), target.token, "")
+		require.Equal(t, http.StatusOK, unreadCount.status, string(unreadCount.body))
+		require.JSONEq(t, `{"unread_count":3}`, string(unreadCount.body))
+		s.requireGuildCount(t, 1, `SELECT count(*) FROM platform.outbox_events WHERE type='notification.created'
+			AND room=$1 AND data->>'type'='party.member_joined'`, realtime.AccountRoom(targetID))
 	}
 }
 
@@ -306,10 +326,7 @@ func TestMessaging_NotificationCreatedEndToEndOutboxToWebSocket(t *testing.T) {
 	}
 	regB.decode(t, &bodyB)
 
-	// A 關閉 application_status 偏好，確認關閉後的類型不會推送。
-	putPref, _ := s.send(t, http.MethodPut, "/me/notification-preferences", randomIP(), tokenA,
-		`{"party_invites":true,"application_status":false,"discord_dm":false,"marketing":false}`)
-	require.Equal(t, http.StatusOK, putPref.status)
+	disableLegacyNotifications(t, c.Pool, bodyA.Account.ID, c.Clock.Now())
 
 	wsA := dialTestWS(t, srv, tokenA)
 	wsB := dialTestWS(t, srv, tokenB)
@@ -317,7 +334,6 @@ func TestMessaging_NotificationCreatedEndToEndOutboxToWebSocket(t *testing.T) {
 	_ = readWSUntil(t, wsA, func(ev realtime.WireEvent) bool { return ev.Type == realtime.EventSystemResync })
 	_ = readWSUntil(t, wsB, func(ev realtime.WireEvent) bool { return ev.Type == realtime.EventSystemResync })
 
-	// 在同一個交易內送出一筆被關閉的類型與一筆啟用的類型：只有啟用那筆應透過 outbox 送到 wsA。
 	partyID := uuid.Must(uuid.NewV7())
 	require.NoError(t, c.Tx.Run(context.Background(), func(ctx context.Context, tx db.Tx) error {
 		return c.Messaging.Notify(ctx, tx, []messaging.Notification{
@@ -336,19 +352,21 @@ func TestMessaging_NotificationCreatedEndToEndOutboxToWebSocket(t *testing.T) {
 		})
 	}))
 
-	ev := readWSUntil(t, wsA, func(ev realtime.WireEvent) bool {
-		return ev.Type == events.TypeNotificationCreated
-	})
-	require.Equal(t, realtime.AccountRoom(bodyA.Account.ID), ev.Room)
-	require.NotEmpty(t, ev.ID)
+	var delivered []string
+	for range 2 {
+		ev := readWSUntil(t, wsA, func(ev realtime.WireEvent) bool {
+			return ev.Type == events.TypeNotificationCreated
+		})
+		require.Equal(t, realtime.AccountRoom(bodyA.Account.ID), ev.Room)
+		require.NotEmpty(t, ev.ID)
+		var payload events.NotificationCreated
+		require.NoError(t, json.Unmarshal(ev.Data, &payload))
+		require.NotNil(t, payload.Actor)
+		require.Equal(t, "旁觀玩家", payload.Actor.Name)
+		delivered = append(delivered, payload.Type)
+	}
+	require.ElementsMatch(t, []string{"party.application_accepted", "party.application_created"}, delivered)
 
-	var payload events.NotificationCreated
-	require.NoError(t, json.Unmarshal(ev.Data, &payload))
-	require.Equal(t, string(messaging.NotifyPartyApplicationCreated), payload.Type)
-	require.NotNil(t, payload.Actor)
-	require.Equal(t, "旁觀玩家", payload.Actor.Name)
-
-	// 確認沒有第二則 notification.created 送到 wsA，且 wsB 不會收到屬於 A 的通知。
 	noMsgCtx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
 	defer cancel()
 	_, _, err := wsB.Read(noMsgCtx)
