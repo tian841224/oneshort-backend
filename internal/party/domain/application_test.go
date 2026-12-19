@@ -24,12 +24,14 @@ func TestSlotOpening_Accepts(t *testing.T) {
 	}{
 		{"不限職業與等級", opening(1, nil, nil, nil), domain.Candidate{JobClassID: 100, Level: 1}, true},
 		{"職業與等級都符合", opening(1, []int16{100}, i16(50), i16(100)), domain.Candidate{JobClassID: 100, Level: 50}, true},
+		{"等級剛好等於下限", opening(1, nil, i16(50), i16(100)), domain.Candidate{JobClassID: 1, Level: 50}, true},
 		{"等級剛好等於上限", opening(1, nil, i16(50), i16(100)), domain.Candidate{JobClassID: 1, Level: 100}, true},
 		{"等級低於下限", opening(1, nil, i16(50), i16(100)), domain.Candidate{JobClassID: 1, Level: 49}, false},
 		{"等級高於上限", opening(1, nil, i16(50), i16(100)), domain.Candidate{JobClassID: 1, Level: 101}, false},
 		{"只有下限，等級夠高", opening(1, nil, i16(50), nil), domain.Candidate{JobClassID: 1, Level: 200}, true},
 		{"只有上限，等級夠低", opening(1, nil, nil, i16(80)), domain.Candidate{JobClassID: 1, Level: 1}, true},
 		{"職業不符", opening(1, []int16{200}, nil, nil), domain.Candidate{JobClassID: 100, Level: 60}, false},
+		{"同一條轉職線的其他階段不符合（主教條件、祭司角色）", opening(1, []int16{232}, nil, nil), domain.Candidate{JobClassID: 231, Level: 128}, false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) { require.Equal(t, tc.want, tc.slot.Accepts(tc.who)) })

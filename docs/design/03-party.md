@@ -344,7 +344,7 @@ STANDARD 按帳號通知所有成員並送隊伍房間。QUICK 只通知房主�
 |---|---|
 | 公會隊伍 | 建立時傳 `kind=STANDARD`、`scope=GUILD` 和該公會的 `guild_id`。不合法組合回 400 `PARTY_INVALID`。訪客不能建立公會隊伍，非會員無法讀取、驗證密碼或操作該公會隊伍 |
 | 隊長席位 | 建立時隊長佔第一格（`slot_order=1`），請求不指定席位，也不檢查隊長是否符合第一格的職業與等級條件（條件是隊長自己設定的）。隊長角色必須是呼叫者名下、未停用的角色，請求以 `leader_character_id` 指定 |
-| 席位條件 | 一般隊伍：`job_class_ids`（空陣列＝不限，排序並去除重複，職業必須存在於 catalog）、`min_level`／`max_level`（1–200，最低不高於最高）、`is_open`（預設 `true`，已佔用席位不可關閉）、`note`；手動建隊與編輯不再採用 `is_required`（C158）。快速隊伍：職業與等級一律清除，保留 `is_open` 與備註 |
+| 席位條件 | 一般隊伍：`job_class_ids`（OR 條件，只比對職業 ID 完全相同、不依轉職線；空陣列＝不限，排序並去除重複，職業必須存在於 catalog）、`min_level`／`max_level`（1–200，含邊界，`null` 代表該側不限，最低不高於最高；C161）、`is_open`（預設 `true`，已佔用席位不可關閉）、`note`；手動建隊與編輯不再採用 `is_required`（C158）。職業與等級條件只在一般成員申請、加入或換到其他席位時檢查，隊長席位與隊長放入自己的角色不受此限。快速隊伍：職業與等級一律清除，保留 `is_open` 與備註 |
 | 預約時間 | `scheduled_at` 必須晚於現在；快速隊伍不能預約；沒有 `scheduled_at` 就是即時隊伍。`active_until` = 開始時間 + 24 小時 |
 | 密碼 | `requires_password=true` 時 `password` 必填，1–20 字（design 原本沒定義長度）；沒開密碼卻給密碼回 400。密碼用 AES-GCM 加密，以隊伍 ID 當 AAD，只有隊長與公會管理者在未關團的詳情看得到明文 |
 | 目標 | `BOSS`／`GROUP` 在 `target_raid_id`（必須存在、已啟用、`kind` 與隊伍 `type` 相同）與 `target_custom_name`（1–64 字）擇一；`TRAINING` 只能給 `target_map_id`。詳情與列表的顯示名稱一律由 catalog 的公開 view 讀出 |

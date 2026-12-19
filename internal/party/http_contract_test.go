@@ -92,3 +92,28 @@ func TestBindingFieldLimitsMatchDomain(t *testing.T) {
 		"replacePartyRequest.RemovedMemberIDs": fmt.Sprintf("max=%d", domain.MaxSlots),
 	}, testkit.BindingLimitTags((&Module{}).Routes()))
 }
+
+// 席位條件的語意要寫進契約說明：前端選角時依此預檢，最終資格仍由伺服器判斷。
+func TestSlotConditionDocsDescribeMatching(t *testing.T) {
+	scope := "只在申請、加入或換到其他席位時檢查；隊長席位與隊長放入自己的角色不受此限"
+	want := map[string][]string{
+		"JobClassIDs": {"空陣列代表不限職業", "符合其中任一個", "只比對職業 ID 完全相同", "不依轉職線", scope},
+		"MinLevel":    {"角色等級大於或等於這個值", "含邊界", "null 代表不限下限", scope},
+		"MaxLevel":    {"角色等級小於或等於這個值", "含邊界", "null 代表不限上限", scope},
+	}
+	for _, typ := range []reflect.Type{
+		reflect.TypeFor[slotRequest](),
+		reflect.TypeFor[slotEditRequest](),
+		reflect.TypeFor[slotResponse](),
+		reflect.TypeFor[SlotSummary](),
+		reflect.TypeFor[Vacancy](),
+	} {
+		for field, phrases := range want {
+			f, ok := typ.FieldByName(field)
+			require.True(t, ok, "%s.%s", typ, field)
+			for _, p := range phrases {
+				require.Contains(t, f.Tag.Get("doc"), p, "%s.%s", typ, field)
+			}
+		}
+	}
+}
