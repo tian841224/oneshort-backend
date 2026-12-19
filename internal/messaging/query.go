@@ -1,4 +1,4 @@
-// 用途：messaging 模組的唯讀查詢（通知列表 keyset 分頁、未讀數與通知偏好查詢）。
+// 用途：messaging 模組的唯讀查詢（通知列表 keyset 分頁與未讀數）。
 
 package messaging
 
@@ -12,7 +12,6 @@ import (
 
 	"github.com/tian841224/oneshort-backend/internal/messaging/sqlcgen"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
-	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/page"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
@@ -112,26 +111,6 @@ func (m *Module) CountUnreadNotifications(ctx context.Context, p principal.Princ
 		return 0, fmt.Errorf("messaging.CountUnreadNotifications: 查詢未讀數量失敗: %w", err)
 	}
 	return count, nil
-}
-
-// GetPreferences 取得呼叫者的通知偏好設定；若尚未設定過，回傳系統預設值且不寫入資料庫。
-func (m *Module) GetPreferences(ctx context.Context, p principal.Principal) (Preferences, error) {
-	if err := canManageNotificationPreferences(p); err != nil {
-		return Preferences{}, err
-	}
-	row, err := sqlcgen.New(m.pool).FindNotificationPreferences(ctx, p.AccountID)
-	if err != nil {
-		if db.IsNoRows(err) {
-			return DefaultPreferences(), nil
-		}
-		return Preferences{}, fmt.Errorf("messaging.GetPreferences: 查詢通知偏好失敗: %w", err)
-	}
-	return Preferences{
-		PartyInvites:      row.PartyInvites,
-		ApplicationStatus: row.ApplicationStatus,
-		DiscordDM:         row.DiscordDm,
-		Marketing:         row.Marketing,
-	}, nil
 }
 
 func toNotificationItem(

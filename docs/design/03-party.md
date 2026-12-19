@@ -186,7 +186,7 @@ covers:
 
 ### 3.2 離隊與關閉原因對照：事件與收件者
 
-通知類型與偏好見 [design/05 §3](05-realtime-notification-chat.md#3-通知)。影響列表時，在同一交易寫入 `parties.changed`，公開隊伍送 `parties:public`，公會隊伍只送 `guild:{id}`。進入或離開隱藏時更新列表，維持隱藏時不更新。隱藏轉關團只更新公會的關閉歷史列表。最後一個角色離隊會撤銷隊聊訂閱，失去狀態檢視資格時也撤銷隊伍房間。各原因的收件者如下。
+站內通知的收件規則（C160）見 [design/05 §3](05-realtime-notification-chat.md#3-通知)。影響列表時，在同一交易寫入 `parties.changed`，公開隊伍送 `parties:public`，公會隊伍只送 `guild:{id}`。進入或離開隱藏時更新列表，維持隱藏時不更新。隱藏轉關團只更新公會的關閉歷史列表。最後一個角色離隊會撤銷隊聊訂閱，失去狀態檢視資格時也撤銷隊伍房間。各原因的收件者如下。
 
 **`leave_reason`**
 
@@ -194,10 +194,10 @@ covers:
 |---|---|---|---|
 | `LEFT` | `party.member_left`（隊伍房間） | 隊長：`party.member_left` | QUICK 主動離隊後回到 visitor，沿用仍有效的密碼驗證（§14） |
 | `KICKED` | `party.member_left`（隊伍房間） | 隊長：`party.member_left`；被踢者：`party.member_kicked` | 被踢次數寫入成員紀錄，不另存 |
-| `GUEST_EXPIRED` | `party.member_left`（隊伍房間） | 原隊長仍在隊時依偏好收到 `party.member_left`。訪客與接任者不另收通知 | 訪客隊長離開時由席位最前的其他玩家接任，略過手動佔位。無人可接時改走 `LEADER_EXPIRED` 關團（C85） |
-| `GUILD_LEFT` | `party.member_left` 與更新或關團事件 | 仍在隊的原隊長依偏好收到 `party.member_left`。離會者由公會模組送 `guild.member_left` | 移除同帳號所有角色，原隊長離會時依席位順序交給其他玩家。接任只透過隊伍更新告知，無人接任用 `EMPTY` 關團（C92） |
+| `GUEST_EXPIRED` | `party.member_left`（隊伍房間） | 原隊長仍在隊時收到 `party.member_left`。訪客與接任者不另收通知 | 訪客隊長離開時由席位最前的其他玩家接任，略過手動佔位。無人可接時改走 `LEADER_EXPIRED` 關團（C85） |
+| `GUILD_LEFT` | `party.member_left` 與更新或關團事件 | 仍在隊的原隊長收到 `party.member_left`。離會者由公會模組送 `guild.member_left` | 移除同帳號所有角色，原隊長離會時依席位順序交給其他玩家。接任只透過隊伍更新告知，無人接任用 `EMPTY` 關團（C92） |
 | `PARTY_CLOSED` | 不送 `party.member_left`，只送 `party.closed` | 見下表 | 所有仍在的成員同交易寫入 |
-| `REMOVED_BY_EDIT` | `party.member_left`（隊伍房間） | 隊長依偏好收到 `party.member_left`，被移出玩家必收 `party.member_removed` | 同帳號合併一次。隊長移出自己的分身不通知自己，手動佔位不送離隊事件與通知，不計入被踢次數 |
+| `REMOVED_BY_EDIT` | `party.member_left`（隊伍房間） | 隊長收到 `party.member_left`，被移出玩家必收 `party.member_removed` | 同帳號合併一次。隊長移出自己的分身不通知自己，手動佔位不送離隊事件與通知，不計入被踢次數 |
 
 **`close_reason`**（皆送 `party.closed`，`data.close_reason` 帶原因；同交易取消待審申請並對申請人送 `party.application_auto_cancelled`）
 
@@ -648,7 +648,7 @@ CLOSED                       唯讀，不能修改、不能重新顯示
 - **註冊新會員**時，原帳號直接升級。角色、隊伍、申請、看房資格及歷史都保留。
 - **登出、過期或登入既有會員**時，訪客身分結束。登出會員本身不會離隊。再次登入該會員時，沿用會員自己的席位、申請與歷史，不接收訪客資料。
   - 取消訪客全部待審申請（`GUEST_EXPIRED`），不發取消通知。清除訪客本人的看房紀錄與密碼驗證，其他帳號不必重新驗證。
-  - 訪客隊員以 `GUEST_EXPIRED` 離隊，不計入被踢次數，隊長依偏好收到離隊通知。若離開的是訪客隊長，按席位順序交給第一位其他玩家，跳過手動佔位。交接成功時沿用 `GUEST_EXPIRED`，接任者只看到隊伍更新。
+  - 訪客隊員以 `GUEST_EXPIRED` 離隊，不計入被踢次數，隊長收到離隊通知。若離開的是訪客隊長，按席位順序交給第一位其他玩家，跳過手動佔位。交接成功時沿用 `GUEST_EXPIRED`，接任者只看到隊伍更新。
   - 舊版曾在訪客登入既有會員時刪除原隊長席位。若處理訪客離隊時發現隊伍已缺少隊長，就按同一規則補交接，排除正在離隊的人。手動隱藏的隊伍交接後維持隱藏，不發送給舊隊長或接任者的個人通知。
   - 無人接任才以 `LEADER_EXPIRED` 關團。此時所有在隊紀錄都記為 `PARTY_CLOSED`，清除全房看房資格與隊聊，依關團規則通知其他待審申請人。事件與通知見本文 §3.2。
   - 訪客發言保留原角色與時間，依原期限清除。登入既有會員時，前端用登入回應 `guest_ended` 的 `left_party` 和 `cancelled_applications` 提示一次，不留個人通知。未結束訪客身分時欄位為 `null`。

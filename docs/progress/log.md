@@ -1202,3 +1202,12 @@
 - **驗證**　`make check` 通過；並以 PostgreSQL 16 與 Redis 個別確認 `TestReplacement_IsOpen` 與 `TestPartyVisitorChat_*` 通過。
 - **未完成／已知限制**　下次 `develop` → `demo` 部署前，先在 Demo 資料庫確認 `party.parties` 沒有 `requires_password` 與 `requires_approval` 同時為 true 的資料，否則 `parties_join_mode_ck` 的 migration 會失敗。7.5 壓力測試目前未列線上角色名單。
 - **下一步**　追蹤本 PR 的 CI 與審查結果。
+
+## 2026-12-19 — 站內通知全部接收（B-010／OS-34）
+
+- **分支／PR**　`feat/os-34-in-app-notifications`，基於 `develop` 的 `ea9b3ef`，尚未開 PR。
+- **完成**　`messaging.Notify` 依事件指定的收件人直接寫入通知與 outbox。移除通知偏好查詢、篩選、設定讀寫及 HTTP 路由。登入與合併不讀取或移轉偏好，原通知的已讀狀態和七天期限不變。
+- **決策**　C160 與 ADR-DRAFT-36。保留原偏好資料表，無須 migration。Discord 私訊及行銷通知不在調整範圍。
+- **影響前端契約**　移除 `GET`、`PUT /me/notification-preferences`，舊請求回 `404 REQUEST_NOT_FOUND`。原通知 API 與 `notification.created` 欄位不變。前端須移除偏好入口與訪客本機篩選。
+- **驗證**　先以舊偏好關閉的帳號重現漏收及舊端點仍可用。通知、訪客登入、會員合併、隊伍申請與離隊、公會審核、WebSocket 與閒置提醒的指定整合測試已通過，已核對產生碼、契約與 lint。
+- **下一步**　使用端更新契約並驗收，確認收件清單與未讀數符合後端結果。

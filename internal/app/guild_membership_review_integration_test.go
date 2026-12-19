@@ -1,6 +1,6 @@
 //go:build integration
 
-// 用途：驗證入會申請的重送、審核、切換加入方式、通知偏好與交易回滾。
+// 用途：驗證入會申請的重送、審核、切換加入方式、通知送達與交易回滾。
 
 package app_test
 
@@ -188,7 +188,10 @@ func TestGuildMembership_ReviewAndNotifications(t *testing.T) {
 	secondReq := firstPage.Items[0].ID
 	s.membershipRequest(t, leader, http.MethodPatch, path+"/join-requests/"+secondReq.String(), `{"action":"reject","reason":`+jsonQuote(reason)+`}`, http.StatusNoContent)
 	s.requireGuildCount(t, 1, "SELECT count(*) FROM guild.guild_join_requests WHERE id = $1 AND status = 'REJECTED' AND reason = $2", secondReq, reason)
-	s.requireGuildCount(t, 0, "SELECT count(*) FROM messaging.notifications WHERE account_id = $1", secondID)
+	s.requireGuildCount(t, 1, `SELECT count(*) FROM messaging.notifications WHERE account_id=$1 AND type='guild.join_request_reviewed'
+		AND data->>'status'='REJECTED' AND data->>'reason'=$2 AND data->>'request_id'=$3`, secondID, reason, secondReq.String())
+	s.requireGuildCount(t, 1, `SELECT count(*) FROM platform.outbox_events WHERE type='notification.created'
+		AND room=$1 AND data->>'type'='guild.join_request_reviewed'`, "account:"+secondID.String())
 	s.requireGuildCount(t, 1, `SELECT count(*) FROM platform.outbox_events WHERE room = $1 AND type = 'guild.join_request.reviewed'
 		AND data->>'reason' = $2 AND data->>'status' = 'REJECTED'`, "account:"+secondID.String(), reason)
 	s.requireGuildCount(t, 0, "SELECT count(*) FROM platform.outbox_events WHERE room IN ('lobby', 'parties:public', 'broadcast')")

@@ -73,7 +73,7 @@
   - coder/websocket gateway、房間、`RoomAuthorizer`、心跳與 `Touch`、背壓與 close code
   - 訂閱 `rt:control` 接上 1.4 的 `session.revoked` 關閉連線；`subscription.revoked`（含 design/05 §2.2 的範圍撤銷、撤銷快速通道、resync 時收回私密訂閱）、`ClientOpHandler`
 - [x] 2.3 stats 最小版：`PresenceTracker`、`GET /stats/online`、`stats.online-broadcast`（一併建立 `internal/events` 與 `events.All`、定義 `system.online_count`，並為 1.6 的角色更新與軟刪除補接 `character.updated`）
-- [x] 2.4 messaging 通知 + `platform/page`：建立 `platform/page`（keyset 分頁）、通知資料表、`Notify`（套用偏好，依 design/05 §3 的對照表）、`/me/notifications*`、`/me/notification-preferences`、`messaging.notification-retention`（並提前登記 `notification.created` 至 `internal/events`）
+- [x] 2.4 messaging 通知 + `platform/page`：建立 `platform/page`（keyset 分頁）、通知資料表、`Notify`（收件規則見 design/05 §3）、`/me/notifications*`、`messaging.notification-retention`（並提前登記 `notification.created` 至 `internal/events`）
 - [x] 2.5 大廳聊天：`chat.send`（WebSocket）、`GET /lobby/messages`、`messaging.chat-retention`
 - [x] 2.6 身分與訊息跨模組連動。3.9 依 C84–C86 移除訪客合併，保留原發言者，清除訪客前確認訊息期限
 
@@ -165,7 +165,7 @@
 - [x] 加入方式三選一（OS-31）一般與快速房強制開放、密碼、審核三選一，不接受密碼與審核並存（C157）
 - [ ] 開放房公開頻道與跨房快速加入（OS-32）符合開放條件的房間顯示公開頻道，大廳使用目前角色自動加入排序第一的合格公開即時開放房（待確認 Q28）
 - [x] 單一位置開關與指定位置直接加入（OS-33）保留關閉席位條件、移除一般房必要位置（`is_required`）優先權，開放與密碼房支援指定席位直接加入（C158）
-- [ ] 站內通知全部接收（OS-34）停用通知偏好讀寫與送達篩選，確保舊帳號與訪客皆收到所有應收站內通知（待確認 Q30）
+- [x] 站內通知全部接收（B-010／OS-34，C160）移除偏好 API 與送達篩選，登入及合併不處理偏好。保留收件資格、去重、已讀與期限，見 [通知 §3](design/05-realtime-notification-chat.md#3-通知)
 - [ ] 角色頭像與公會圖示驗證（OS-37）角色補上頭像連結契約，角色與公會圖片均驗證實際內容可解碼且原始容量 ≤ 512 KB（待確認 Q31）
 - [ ] 7.4 API 切換收尾：使用端接入時，依 C127、C141 把回報、統計摘要與新管理路由掛進 `APIRoutes()`；移除已沒有使用端的舊 API
 - [ ] 7.5 壓力測試（建隊、申請、審核、聊天的峰值 ×2）

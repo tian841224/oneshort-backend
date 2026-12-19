@@ -250,8 +250,7 @@ func TestGuestEnd_DiscordPreservesMessaging(t *testing.T) {
 			require.NoError(t, err)
 			guestToken := s.guest(t)
 			fixture := seedGuestMessaging(t, c, guestToken, target)
-			_, err = c.Messaging.UpdatePreferences(t.Context(), target, messaging.Preferences{})
-			require.NoError(t, err)
+			disableLegacyNotifications(t, c.Pool, target.AccountID, c.Clock.Now())
 			res, memberToken := guestDiscordLogin(t, s, dc, guestToken, subject)
 			require.Equal(t, http.StatusOK, res.status, string(res.body))
 			requireGuestExit(t, res, false, 0)
@@ -264,9 +263,16 @@ func TestGuestEnd_DiscordPreservesMessaging(t *testing.T) {
 				require.Equal(t, uuid.Nil, current.CharacterID)
 			}
 			assertGuestMessaging(t, c, fixture, current)
-			prefs, err := c.Messaging.GetPreferences(t.Context(), current)
+			s.requireGuildCount(t, 1, `SELECT count(*) FROM messaging.notification_preferences
+				WHERE account_id=$1 AND NOT party_invites AND NOT application_status AND NOT discord_dm AND NOT marketing`, current.AccountID)
+			require.NoError(t, c.Tx.Run(t.Context(), func(ctx context.Context, tx db.Tx) error {
+				return c.Messaging.Notify(ctx, tx, []messaging.Notification{
+					{AccountID: current.AccountID, Type: messaging.NotifyPartyApplicationRejected},
+				})
+			}))
+			unread, err := c.Messaging.CountUnreadNotifications(t.Context(), current)
 			require.NoError(t, err)
-			require.Equal(t, messaging.Preferences{}, prefs)
+			require.Equal(t, int64(2), unread)
 			c.Identity.ForgetSession(fixture.source.SessionID)
 			old, err := c.Identity.Resolve(t.Context(), guestToken)
 			require.NoError(t, err)

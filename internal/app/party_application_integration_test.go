@@ -119,6 +119,8 @@ func TestPartyApplication_ApplyAndAccept(t *testing.T) {
 	raid := s.firstRaidTargetID(t)
 	leader := s.member(t, "APPLEAD1", 80)
 	applicant := s.member(t, "APPLYER1", 60)
+	disableLegacyNotifications(t, s.pool, s.membershipAccount(t, leader), s.clk.Now())
+	disableLegacyNotifications(t, s.pool, s.membershipAccount(t, applicant), s.clk.Now())
 	pb := s.approvalParty(t, leader, raid)
 
 	app, _ := s.apply(t, applicant, pb.ID, "", http.StatusCreated)

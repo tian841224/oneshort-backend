@@ -1,6 +1,6 @@
 # ADR-DRAFT-05：簡化即時管線——outbox → Redis Pub/Sub，通知同步寫入
 
-- 狀態：草稿
+- 狀態：草稿。第 1 點中套用通知偏好的規則已由 [ADR-DRAFT-36](ADR-DRAFT-36-in-app-notifications.md) 取代。同步寫入與 outbox 機制不變。
 - 日期：2026-12-01
 - 範圍：platform/outbox、platform/realtime、messaging
 

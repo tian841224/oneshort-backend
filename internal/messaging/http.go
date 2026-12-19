@@ -1,4 +1,4 @@
-// 用途：處理聊天歷史、通知與偏好設定的 HTTP 請求與回應。
+// 用途：處理聊天歷史與通知的 HTTP 請求與回應。
 
 package messaging
 
@@ -80,14 +80,6 @@ func (m *Module) Routes() []httpx.Route {
 			Method: http.MethodDelete, Path: "/me/notifications", Access: httpx.AccessSession, Handler: m.handleDeleteReadNotifications,
 			Query: deleteNotificationsQuery{}, Response: httpx.NoContent{},
 		},
-		{
-			Method: http.MethodGet, Path: "/me/notification-preferences", Access: httpx.AccessMember, Handler: m.handleGetPreferences,
-			Response: Preferences{},
-		},
-		{
-			Method: http.MethodPut, Path: "/me/notification-preferences", Access: httpx.AccessMember, Handler: m.handleUpdatePreferences,
-			Request: updatePreferencesRequest{}, Response: Preferences{},
-		},
 	}
 }
 
@@ -106,13 +98,6 @@ type markReadRequest struct {
 
 type deleteNotificationsQuery struct {
 	Status string `form:"status" binding:"required"`
-}
-
-type updatePreferencesRequest struct {
-	PartyInvites      *bool `json:"party_invites" binding:"required"`
-	ApplicationStatus *bool `json:"application_status" binding:"required"`
-	DiscordDM         *bool `json:"discord_dm" binding:"required"`
-	Marketing         *bool `json:"marketing" binding:"required"`
 }
 
 type unreadCountResponse struct {
@@ -230,37 +215,6 @@ func (m *Module) handleDeleteReadNotifications(c *gin.Context) error {
 		return err
 	}
 	c.Status(http.StatusNoContent)
-	return nil
-}
-
-// handleGetPreferences 處理 GET /me/notification-preferences。
-func (m *Module) handleGetPreferences(c *gin.Context) error {
-	ctx := c.Request.Context()
-	prefs, err := m.GetPreferences(ctx, principal.From(ctx))
-	if err != nil {
-		return err
-	}
-	c.JSON(http.StatusOK, prefs)
-	return nil
-}
-
-// handleUpdatePreferences 處理 PUT /me/notification-preferences。
-func (m *Module) handleUpdatePreferences(c *gin.Context) error {
-	var req updatePreferencesRequest
-	if err := httpx.BindJSON(c, &req); err != nil {
-		return err
-	}
-	ctx := c.Request.Context()
-	prefs, err := m.UpdatePreferences(ctx, principal.From(ctx), Preferences{
-		PartyInvites:      *req.PartyInvites,
-		ApplicationStatus: *req.ApplicationStatus,
-		DiscordDM:         *req.DiscordDM,
-		Marketing:         *req.Marketing,
-	})
-	if err != nil {
-		return err
-	}
-	c.JSON(http.StatusOK, prefs)
 	return nil
 }
 

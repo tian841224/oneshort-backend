@@ -62,9 +62,9 @@
 | 交易內寫入業務即時事件（2.3） | `internal/identity/events.go` | 在寫入交易內呼叫 `outbox.Enqueue` 送出 `character.updated` 到 `account:{id}` |
 | Redis ZSET 在線追蹤、降級查詢與去重廣播（2.3） | `internal/stats/stats.go`、`http.go`、`jobs.go`、`stats_integration_test.go` | 實作 `realtime.PresenceTracker`、`GET /stats/online` 異常降級回 `0` 與每 10 秒去重廣播 `system.online_count` |
 | keyset 分頁解析與結果組裝（2.4） | `internal/platform/page/page.go`、`page_test.go` | `NewRequest` 驗 `limit`（1–100）與 `cursor`（含 `Validator` 與防多餘內容），`Build` 裁切並將 `nil` 正規化為空陣列 |
-| 個人通知與通知偏好扁平模組（2.4） | `internal/messaging/notification.go`、`query.go`、`http.go`、`cleanup.go`、`jobs.go`、`db/queries/messaging/notifications.sql` | 跨模組 `Notify` 依偏好寫入並入 `outbox`、`LEFT JOIN character_profiles_v` 讀時取角色、keyset 分頁、每小時 7 天保留清除 |
+| 個人通知扁平模組（2.4） | `internal/messaging/notification.go`、`query.go`、`http.go`、`cleanup.go`、`jobs.go`、`db/queries/messaging/notifications.sql` | 跨模組 `Notify` 寫入通知與 `outbox`、`LEFT JOIN character_profiles_v` 讀時取角色、keyset 分頁、每小時 7 天保留清除 |
 | 大廳聊天（2.5） | `internal/messaging/chat.go`、`chat_ws.go`、`db/queries/messaging/chat.sql`、`internal/app/lobby_chat_integration_test.go` | 交易內重驗 session 與目前角色、全域客戶端識別碼去重並核對角色／房間／原文、提交後直接發布，公開歷史讀時 JOIN 並限最新 100 則與 24 小時 |
-| 通知異動、偏好寫入與無目前角色的會員授權 | `internal/identity/session.go` 的 `LockSession`、`internal/messaging/notification.go`、`notification_integration_test.go` | 沿用呼叫端交易鎖帳號、重驗 session，以最新 Principal 經 policy 授權；撤銷、過期及帳號不符時資料維持不變 |
+| 通知異動與無目前角色的會員授權 | `internal/identity/session.go` 的 `LockSession`、`internal/messaging/notification.go`、`notification_integration_test.go` | 沿用呼叫端交易鎖帳號、重驗 session，以最新 Principal 經 policy 授權；撤銷、過期及帳號不符時資料維持不變 |
 | 訪客身分結束與登入回滾（3.9） | `internal/identity/guest_lifecycle.go`、`internal/app/guest_lifecycle_integration_test.go` | 快速登入與 Discord 登入既有會員共用 `endGuest`。驗證中途失敗、提交失敗與重試，確認原訪客 session、通知與聊天歸屬 |
 | 過期訪客補處理與清除（3.9） | `db/queries/identity/cleanup.sql`、`internal/messaging/guest.go`、`internal/app/guest_lifecycle_integration_test.go`、`party_close_timing_integration_test.go` | 取消已過期訪客遺留的待審申請，清除前重驗訊息與關團名單的保留期限 |
 | 聊天去重約束遷移與資料保留 | `db/migrations/20261207141529_global_chat_client_id.sql`、`messaging_integration_test.go` 的 `TestChatClientIDMigration` | 往返保留訊息；既有重複鍵使升版回滾並保留原約束 |
@@ -85,7 +85,7 @@
 | 只計密碼錯誤且需跨 Redis 降級退回原計數的限流（5.2） | `internal/platform/ratelimit/ratelimit.go` 的 `Reserve` 與 `Reservation.Refund`、`internal/guild/application.go`、`internal/app/guild_password_integration_test.go` | 交易外分別預留帳號與公會、來源 IP 的額度。鎖定後重驗資格與設定，只有密碼確實錯誤才計次 |
 | 申請、審核、取消的寫入用例：受影響集合鎖定、接受後重新判斷、並發測試（3.3） | `internal/party/application.go`、`db/queries/party/application.sql`、`internal/app/party_application_integration_test.go` | 無鎖算出集合 → 依 id 升序單一語句鎖住 → 上鎖後重查集合（變大回 409）；排他衝突時整個交易回滾；席位選擇 `BestSlot` 在 `domain/application.go`，狀態重算 `AfterActivity` 在 `domain/lifecycle.go`，不需要重建整個聚合 |
 | 席位條件比對（職業 OR、等級區間）（3.3） | `internal/kernel/jobclass/jobclass.go`、`internal/party/domain/application.go`、`application_test.go` | 空條件代表不限；挑選優先順序的預期值直接寫在表格測試 |
-| 通知與即時事件在同一交易登記（3.3） | `internal/party/application.go` 的 `acceptApplication`、`internal/events/events.go` | 通知經 `messaging.Notify`（依偏好過濾），房間事件經 outbox；自己審核自己的事不通知自己 |
+| 通知與即時事件在同一交易登記（3.3） | `internal/party/application.go` 的 `acceptApplication`、`internal/events/events.go` | 通知經 `messaging.Notify`（依事件指定收件人），房間事件經 outbox；自己審核自己的事不通知自己 |
 | 多角色離隊、單格變動與部分設定（3.4） | `internal/party/domain/leave.go`、`slot.go`、`update.go` 與 `internal/party/mutation.go` | 依帳號判斷最後一個角色是否離隊，席位與設定各自驗證，版本與狀態事件在同一交易寫入 |
 | 預約改即時（3.4） | `internal/party/update.go`、`internal/app/party_update_integration_test.go` | 先鎖隊長、成員與待審者的帳號，再鎖在隊角色與受影響隊伍，重驗帳號歸屬與名單 |
 | 同帳號多角色入隊與會員合併（3.6a） | `internal/identity/session.go`、`internal/party/mutation.go`、`merge_blockers.go`、`internal/app/party_account_exclusive_integration_test.go` | `LockSessionWithAccounts` 依主鍵順序一次鎖帳號。檢查跨角色佔用、取消待審申請，合併預覽與確認使用同一查詢 |
