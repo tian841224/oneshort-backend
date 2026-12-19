@@ -351,7 +351,7 @@ STANDARD 按帳號通知所有成員並送隊伍房間。QUICK 只通知房主�
 | `allow_unlinked` | 未指定時預設 `true`（附錄 §4） |
 | 檢視資格 | 隱藏的隊伍限目前在隊者及管理者查看；已關閉的隊伍只有「關閉時仍在隊中」的成員在 72 小時內看得到，公會隊伍仍須在會。舊資料若留下未結束的席位，僅承認關團前或關團時已在隊者，適用相同的唯讀期限，不恢復管理或隊聊資格。其餘人（含匿名）回 404。有密碼的隊伍另需通過 §9 的檢視條件，否則 403 `PARTY_PASSWORD_REQUIRED` |
 | 頻道 | 詳情限成員與管理者，快速開放房的詳情例外公開（C66）。公開列表中一般與快速開放房的卡片均顯示頻道（§15） |
-| 列表篩選 | `kind`、`type`、`status`（不分大小寫、忽略前後空白；公開模式只收 `RECRUITING`／`ACTIVE`，公會模式另收 `CLOSED`，`mine=true` 收四種狀態）、`time_scope=now`（即時隊伍未關閉，或預約隊伍已過開始時間且未過 `active_until`）、`target`（顯示名稱完全比對）、`job_class_id` 與 `level`（至少有一格**開放空位**接受；兩者都給時要同一格同時符合）。篩選值不合法一律回 400，不回空結果 |
+| 列表篩選 | `kind`、`type`、`status`（不分大小寫、忽略前後空白；公開模式只收 `RECRUITING`／`ACTIVE`，公會模式另收 `CLOSED`，`mine=true` 收四種狀態）、`time_scope=now`（即時隊伍未關閉，或預約隊伍已過開始時間且未過 `active_until`）、`target`（顯示名稱完全比對；去掉前後空白後最多 64 字，只有空白時視為沒有篩選目標）、`job_class_id` 與 `level`（至少有一格**開放空位**接受；兩者都給時要同一格同時符合；`level` 1–200，`job_class_id` 必須是存在的職業）。篩選值不合法一律回 400 `REQUEST_VALIDATION_FAILED`，不回空結果；快速加入使用相同規則（C162） |
 | 我的隊伍 | 帳號底下任一角色目前在隊中的隊伍（含隱藏），加上 72 小時內關閉、且關閉時仍在隊中的隊伍。公會隊伍只列有效公會的現任會員紀錄 |
 | 事件 | 建立時在同一交易寫入 `parties.changed { party_id, revision }` 到 `parties:public` 或 `guild:{id}`，兩者互斥（design/05 §5） |
 | 回應 | 建立回 201 與詳情，但不含明文密碼（帶 `Idempotency-Key` 的回應會原文存進資料庫 24 小時，隊長用 `GET` 詳情查看密碼）；密碼驗證成功回 204。詳情的 `viewer` 是 `{is_member, is_manager, is_visitor, has_pending_application}`；席位的 `member` 為 `null` 表示空位，手動佔位只有 `placeholder_label` |

@@ -325,7 +325,7 @@ func (c ListCursor) Valid() bool { return !c.CreatedAt.IsZero() && c.ID != uuid.
 
 // ListParties 依篩選回傳一頁隊伍。公開模式的 status 只接受 RECRUITING 與 ACTIVE。
 func (m *Module) ListParties(ctx context.Context, p principal.Principal, f ListFilter, req page.Request[ListCursor]) (page.Page[Summary], error) {
-	if err := validateFilter(f); err != nil {
+	if err := m.validateFilter(ctx, f); err != nil {
 		return page.Page[Summary]{}, err
 	}
 	if (f.Mine || f.GuildID != nil) && !p.HasSession() {
@@ -458,8 +458,9 @@ func includePublicPreviews(ctx context.Context, q *sqlcgen.Queries, ids []uuid.U
 	return nil
 }
 
-// validateFilter 檢查篩選值；status 在公開模式只接受招募中與已滿員。
-func validateFilter(f ListFilter) error {
+// validateFilter 檢查篩選值，所有不合法的欄位一起回報；status 在公開模式只接受招募中與已滿員，
+// job_class_id 必須是 catalog 中存在的職業。
+func (m *Module) validateFilter(ctx context.Context, f ListFilter) error {
 	var fields []apperr.FieldError
 	bad := func(field, msg string) {
 		fields = append(fields, apperr.FieldError{Field: field, Code: apperr.CodeRequestValidationFailed, Message: msg})
@@ -486,12 +487,23 @@ func validateFilter(f ListFilter) error {
 	}
 	if f.TargetName != nil && (!utf8.ValidString(*f.TargetName) || strings.ContainsRune(*f.TargetName, 0)) {
 		bad("target", "目標名稱含有無效字元")
+	} else if f.TargetName != nil && utf8.RuneCountInString(*f.TargetName) > domain.MaxCustomName {
+		// 清單目標、地圖與自訂目標的名稱都不超過這個長度，再長也不可能比對到。
+		bad("target", fmt.Sprintf("目標名稱最多 %d 字", domain.MaxCustomName))
 	}
 	if f.Level != nil && !level.Valid(int(*f.Level)) {
 		bad("level", "等級必須在 1–200")
 	}
 	if f.JobClassID != nil && *f.JobClassID < 0 {
 		bad("job_class_id", "職業不正確")
+	} else if f.JobClassID != nil {
+		known, err := m.loadJobClasses(ctx)
+		if err != nil {
+			return err
+		}
+		if !known[*f.JobClassID] {
+			bad("job_class_id", fmt.Sprintf("找不到職業 %d", *f.JobClassID))
+		}
 	}
 	if len(fields) > 0 {
 		return apperr.ErrValidation.WithFields(fields...)

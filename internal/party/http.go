@@ -103,9 +103,9 @@ type lobbyFilters struct {
 	Kind       *domain.Kind   `form:"kind" json:"kind"`
 	Type       *domain.Type   `form:"type" json:"type"`
 	TimeScope  *timeScope     `form:"time_scope" json:"time_scope"`
-	Target     *string        `form:"target" json:"target"`
-	JobClassID *int16         `form:"job_class_id" json:"job_class_id"`
-	Level      *int16         `form:"level" json:"level"`
+	Target     *string        `form:"target" json:"target" contract:"maxLength=64" doc:"依目標名稱完全比對。伺服器去掉前後空白後計算長度，不能含 NUL；只有空白時視為沒有篩選目標。"`
+	JobClassID *int16         `form:"job_class_id" json:"job_class_id" contract:"minimum=0" doc:"必須是存在的職業。只列出有空位接受這個職業的隊伍。"`
+	Level      *int16         `form:"level" json:"level" contract:"minimum=1,maximum=200" doc:"只列出有空位接受這個等級的隊伍。"`
 }
 
 type verifyPasswordRequest struct {
@@ -273,9 +273,11 @@ func (q lobbyFilters) toFilter() (ListFilter, error) {
 		}
 		f.NowOnly = true
 	}
+	// 只有空白的目標視為沒有篩選目標。
 	if q.Target != nil {
-		name := strings.TrimSpace(*q.Target)
-		f.TargetName = &name
+		if name := strings.TrimSpace(*q.Target); name != "" {
+			f.TargetName = &name
+		}
 	}
 	return f, nil
 }

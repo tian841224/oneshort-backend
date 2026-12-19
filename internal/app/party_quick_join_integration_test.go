@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -327,4 +328,50 @@ func TestLobbyQuickJoin_CurrentCharacterAfterLock(t *testing.T) {
 	require.Equal(t, "PARTY_ACTIVITY_CONFLICT", problem(t, s.quickJoin(t, main, "{}", 409)).Code)
 	require.Equal(t, got, s.partyDetail(t, leader, room.ID))
 	require.Nil(t, s.partyDetail(t, other, next.ID).Slots[1].Member)
+}
+
+// 大廳列表與快速加入共用篩選驗證：不存在的職業與超過 64 字的目標回 400，只有空白的目標視為沒有篩選目標。
+func TestLobbyFilters_UnknownJobLongTargetAndBlankTarget(t *testing.T) {
+	s := newIdentityServer(t)
+	leader := s.member(t, "LFLEAD", 80)
+	player := s.member(t, "LFPLAY", 60)
+	room, _ := s.createParty(t, leader, createBody(leader.characterID, s.firstRaidTargetID(t)), 201)
+	rejected := func(r result, field string) {
+		t.Helper()
+		p := problem(t, r)
+		require.Equal(t, "REQUEST_VALIDATION_FAILED", p.Code)
+		require.Len(t, p.Errors, 1)
+		require.Equal(t, field, p.Errors[0].Field)
+	}
+	list := func(query string, status int) result {
+		t.Helper()
+		r, _ := s.send(t, http.MethodGet, "/parties?"+query, randomIP(), "", "")
+		require.Equal(t, status, r.status, string(r.body))
+		return r
+	}
+	long := strings.Repeat("甲", 65)
+
+	rejected(list("job_class_id=9999", 400), "job_class_id")
+	rejected(s.quickJoin(t, player, `{"job_class_id":9999}`, 400), "job_class_id")
+	rejected(list("target="+url.QueryEscape(long), 400), "target")
+	rejected(s.quickJoin(t, player, fmt.Sprintf(`{"target":%q}`, long), 400), "target")
+	both := problem(t, list("job_class_id=9999&target="+url.QueryEscape(long), 400))
+	fields := make([]string, 0, len(both.Errors))
+	for _, e := range both.Errors {
+		fields = append(fields, e.Field)
+	}
+	require.ElementsMatch(t, []string{"target", "job_class_id"}, fields, "不存在的職業與其他欄位錯誤一起回報")
+
+	var cards struct{ Items []partyBody }
+	list("target="+url.QueryEscape(strings.Repeat("甲", 64)), 200).decode(t, &cards)
+	require.Empty(t, cards.Items, "64 字仍可篩選，只是沒有同名目標")
+	list("target="+url.QueryEscape("   "), 200).decode(t, &cards)
+	require.Len(t, cards.Items, 1, "只有空白時不篩選目標")
+	require.Equal(t, room.ID, cards.Items[0].ID)
+
+	var joined struct {
+		PartyID uuid.UUID `json:"party_id"`
+	}
+	s.quickJoin(t, player, `{"target":"   "}`, 200).decode(t, &joined)
+	require.Equal(t, room.ID, joined.PartyID)
 }
