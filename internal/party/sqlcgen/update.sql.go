@@ -140,8 +140,8 @@ SET timing = $1, scheduled_at = $2,
     target_custom_name = $7, title = $8,
     note = $9, channel = $10, requires_password = $11,
     password_ciphertext = $12, requires_approval = $13,
-    allow_unlinked = $14, show_channel_on_card = $15
-WHERE id = $16
+    allow_unlinked = $14
+WHERE id = $15
 `
 
 type UpdatePartySettingsParams struct {
@@ -159,7 +159,6 @@ type UpdatePartySettingsParams struct {
 	PasswordCiphertext []byte
 	RequiresApproval   bool
 	AllowUnlinked      bool
-	ShowChannelOnCard  bool
 	ID                 uuid.UUID
 }
 
@@ -179,7 +178,6 @@ func (q *Queries) UpdatePartySettings(ctx context.Context, arg UpdatePartySettin
 		arg.PasswordCiphertext,
 		arg.RequiresApproval,
 		arg.AllowUnlinked,
-		arg.ShowChannelOnCard,
 		arg.ID,
 	)
 	return err

@@ -7,7 +7,7 @@ SELECT
     p.target_raid_id, p.target_map_id, p.target_custom_name,
     COALESCE(rt.name, mp.name, p.target_custom_name)::text AS target_name,
     p.title, p.note, p.channel,
-    p.requires_password, p.password_ciphertext, p.requires_approval, p.allow_unlinked, p.show_channel_on_card,
+    p.requires_password, p.password_ciphertext, p.requires_approval, p.allow_unlinked,
     p.status, p.hidden_reason, p.active_until, p.close_reason, p.closed_at,
     p.revision, p.created_at, p.updated_at
 FROM party.parties AS p
@@ -78,7 +78,7 @@ SELECT EXISTS (
 SELECT
     p.id, p.kind, p.scope, p.guild_id, p.timing, p.scheduled_at, p.type,
     COALESCE(rt.name, mp.name, p.target_custom_name)::text AS target_name,
-    p.title, p.channel, p.requires_password, p.requires_approval, p.allow_unlinked, p.show_channel_on_card,
+    p.title, p.channel, p.requires_password, p.requires_approval, p.allow_unlinked,
     p.status, p.active_until, p.revision, p.created_at,
     (SELECT count(*) FROM party.party_slots AS s WHERE s.party_id = p.id)::integer AS slot_count,
     (SELECT count(*) FROM party.party_members AS m WHERE m.party_id = p.id AND m.left_at IS NULL)::integer AS member_count,
@@ -149,7 +149,7 @@ WITH candidates AS (
 SELECT
     p.id, p.kind, p.scope, p.guild_id, p.timing, p.scheduled_at, p.type,
     COALESCE(rt.name, mp.name, p.target_custom_name)::text AS target_name,
-    p.title, p.channel, p.requires_password, p.requires_approval, p.allow_unlinked, p.show_channel_on_card,
+    p.title, p.channel, p.requires_password, p.requires_approval, p.allow_unlinked,
     p.status, p.active_until, p.revision, p.created_at,
     (SELECT count(*) FROM party.party_slots AS s WHERE s.party_id = p.id)::integer AS slot_count,
     (SELECT count(*) FROM party.member_periods_v AS m

@@ -95,6 +95,7 @@ Telegram 指令先用 `identity.LockSystemAdmin` 以 `FOR UPDATE` 鎖定固定�
 
 ### 5.3 聚合根鎖
 
+- [大廳快速加入](../design/03-party.md#15-開放房頻道與跨房快速加入)在帳號及角色鎖之後建立交易儲存點。每次候選房連同受影響的隊伍依主鍵升序一次鎖定。若須換房，先 `ROLLBACK TO SAVEPOINT` 釋放本輪隊伍鎖，保留帳號與角色鎖。整個用例只提交一次。
 - 修改隊伍的任何子資料（席位、成員、申請、visitor）前，必須先 `FOR UPDATE` 鎖住 `party.parties` 該列。修改子表時不得省略隊伍鎖。
 - `identity.LockSession`、`LockSessionWithAccounts` 及 `LockOwnedCharacter` 在呼叫端交易中依 ID 升序對帳號取得 `FOR NO KEY UPDATE`，取得鎖後才核對 session。這能讓等待隊伍鎖的請求與閒置提醒、關團通知的收件帳號外鍵檢查並行。刪除帳號仍須另取 `FOR UPDATE`。見 [ADR-DRAFT-21](../adr/ADR-DRAFT-21-session-lock-and-party-notifications.md)。
 - 確認會員合併先取得 Discord 身分共享鎖，再對雙方帳號及角色分別按 ID 升序取 `FOR NO KEY UPDATE`，讓通知外鍵能同時參照收件帳號與發起角色。依序鎖定公會、會員、入會申請與隊伍，鎖後重驗資格。審核入會先預讀申請人，與操作者一起鎖帳號，鎖住公會、核對權限後再確認待審單的申請人未改變。見 [ADR-DRAFT-32](../adr/ADR-DRAFT-32-member-merge-locks.md)。
@@ -105,7 +106,7 @@ Telegram 指令先用 `identity.LockSystemAdmin` 以 `FOR UPDATE` 鎖定固定�
 - `oneshort seed` 在單一交易依序鎖住既有示範帳號（`FOR NO KEY UPDATE`）和示範角色（`FOR SHARE`），重驗角色歸屬、代碼與啟用狀態。兩個示範會員都符合時，依固定 ID 以 `FOR UPDATE` 查詢示範公會，僅在查無資料時建立公會與初始成員。已解散的公會仍保留原列。接著以 `FOR UPDATE` 鎖住現有示範隊伍，補快速房前也檢查即時席位及待審申請。最後，若 `ADMIN01` 仍符合示範管理員身分，取得公告交易鎖、檢查首次建立紀錄並視需要新增公告。略過建會或建隊不影響這項檢查。
 - 私訊開聊及發言先鎖雙方帳號並重驗身分，再鎖房間。已讀與離開先鎖自己帳號。合併及結束身分依房間 ID 升序批次鎖定，合併等鎖後重新查詢繼承關係。見 [ADR-DRAFT-34](../adr/ADR-DRAFT-34-direct-rooms.md)。
 - 修改與停用角色時使用帳號 `FOR NO KEY UPDATE`，角色仍依 ID 升序 `FOR UPDATE`。等候私訊鎖期間允許合併帳號外鍵的 `KEY SHARE`。清除已結束訪客時仍採帳號 `FOR UPDATE`，合併透過 `identity.direct_peers_v` 排除這些對象。
-- 隊聊發言只寫 messaging。在帳號與角色鎖之後，以 `FOR SHARE` 讀取發言者的在隊成員列直到提交，不鎖隊伍列。新增成員仍須先鎖隊伍，再按 ID 升序 `FOR UPDATE` 鎖住在隊的真實成員，等已取得資格的發言提交後，以下一條 SQL 讀取聊天起點。閒置掃描沿用相同鎖定方式，下一條 SQL 讀最後發言時間。關團結束所有席位後才清除隊聊。見 [ADR-DRAFT-20](../adr/ADR-DRAFT-20-party-chat-visibility.md)。
+- 隊聊發言只寫 messaging。在帳號與角色鎖之後，以 `FOR SHARE` 讀取發言者的在隊成員列或有隊聊資格的看房紀錄直到提交，不鎖隊伍列。新增成員仍須先鎖隊伍，再按 ID 升序 `FOR UPDATE` 鎖住在隊的真實成員，等已取得資格的發言提交後，以下一條 SQL 讀取聊天起點。閒置掃描沿用相同鎖定方式，下一條 SQL 讀最後發言時間。看房者取得隊聊起點時先鎖在隊成員，再按角色 ID 鎖住有隊聊資格的看房紀錄，等待先前的發言提交。關團清除看房紀錄與結束所有席位後才清除隊聊。見 [ADR-DRAFT-20](../adr/ADR-DRAFT-20-party-chat-visibility.md)。
 - 公會同理：修改會員、申請、公告、配對前先鎖 `guild.guilds` 該列。
 - 配對試算使用唯讀快照。建立或取代草案時先鎖操作者帳號、公會與操作者的會員列，重驗幹部權限。候選名冊到確認建隊時才上鎖。
 - 確認草案與每週自動配對都先預讀名冊，再按順序鎖帳號（`FOR NO KEY UPDATE`）、角色（`FOR SHARE`）、公會（`FOR UPDATE`）。人工確認用 `identity.LockSessionWithAccounts` 一起鎖定操作者、原名單和換人涉及的帳號。排程用 `identity.LockAccounts` 鎖定有偏好的候選帳號，鎖公會時加上 `SKIP LOCKED`。仍有效但鎖不到的公會留待重試。

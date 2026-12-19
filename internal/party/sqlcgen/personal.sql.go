@@ -17,7 +17,7 @@ const listMyApplications = `-- name: ListMyApplications :many
 SELECT a.id, a.party_id, a.character_id, a.preferred_slot_id, a.status, a.created_at, a.decided_at,
        p.kind, p.scope, p.guild_id, p.timing, p.scheduled_at, p.type,
        COALESCE(rt.name, mp.name, p.target_custom_name)::text AS target_name,
-       p.title, p.channel, p.requires_password, p.requires_approval, p.allow_unlinked, p.show_channel_on_card,
+       p.title, p.channel, p.requires_password, p.requires_approval, p.allow_unlinked,
        p.status AS party_status, p.active_until, p.revision, p.created_at AS party_created_at,
        (SELECT count(*) FROM party.party_slots AS s WHERE s.party_id = p.id)::integer AS slot_count,
        (SELECT count(*) FROM party.party_members AS m WHERE m.party_id = p.id AND m.left_at IS NULL)::integer AS member_count,
@@ -48,36 +48,35 @@ type ListMyApplicationsParams struct {
 }
 
 type ListMyApplicationsRow struct {
-	ID                uuid.UUID
-	PartyID           uuid.UUID
-	CharacterID       uuid.UUID
-	PreferredSlotID   *uuid.UUID
-	Status            string
-	CreatedAt         time.Time
-	DecidedAt         *time.Time
-	Kind              string
-	Scope             string
-	GuildID           *uuid.UUID
-	Timing            string
-	ScheduledAt       *time.Time
-	Type              string
-	TargetName        string
-	Title             string
-	Channel           *string
-	RequiresPassword  bool
-	RequiresApproval  bool
-	AllowUnlinked     bool
-	ShowChannelOnCard bool
-	PartyStatus       string
-	ActiveUntil       time.Time
-	Revision          int64
-	PartyCreatedAt    time.Time
-	SlotCount         int32
-	MemberCount       int32
-	LeaderID          *uuid.UUID
-	LeaderName        *string
-	LeaderJobClassID  *int16
-	LeaderLevel       *int16
+	ID               uuid.UUID
+	PartyID          uuid.UUID
+	CharacterID      uuid.UUID
+	PreferredSlotID  *uuid.UUID
+	Status           string
+	CreatedAt        time.Time
+	DecidedAt        *time.Time
+	Kind             string
+	Scope            string
+	GuildID          *uuid.UUID
+	Timing           string
+	ScheduledAt      *time.Time
+	Type             string
+	TargetName       string
+	Title            string
+	Channel          *string
+	RequiresPassword bool
+	RequiresApproval bool
+	AllowUnlinked    bool
+	PartyStatus      string
+	ActiveUntil      time.Time
+	Revision         int64
+	PartyCreatedAt   time.Time
+	SlotCount        int32
+	MemberCount      int32
+	LeaderID         *uuid.UUID
+	LeaderName       *string
+	LeaderJobClassID *int16
+	LeaderLevel      *int16
 }
 
 // 用途：以申請角色目前的帳號歸屬列出自己的待審申請，包含已停用的角色與隱藏隊伍。
@@ -116,7 +115,6 @@ func (q *Queries) ListMyApplications(ctx context.Context, arg ListMyApplications
 			&i.RequiresPassword,
 			&i.RequiresApproval,
 			&i.AllowUnlinked,
-			&i.ShowChannelOnCard,
 			&i.PartyStatus,
 			&i.ActiveUntil,
 			&i.Revision,

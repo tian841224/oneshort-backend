@@ -72,6 +72,7 @@ func TestPartyKickLimit(t *testing.T) {
 	r := join()
 	require.Equal(t, 403, r.status)
 	require.Equal(t, "PARTY_KICK_LIMIT_REACHED", problem(t, r).Code)
+	require.Equal(t, "PARTY_NO_COMPATIBLE_SLOT", problem(t, s.quickJoin(t, a, "{}", 409)).Code)
 	r, _ = s.send(t, http.MethodPatch, "/parties/"+pb.ID.String(), randomIP(), leader.token, `{"requires_approval":true}`)
 	require.Equal(t, 200, r.status, string(r.body))
 	_, r = s.apply(t, a, pb.ID, "", 403)

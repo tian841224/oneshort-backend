@@ -8,7 +8,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/tian841224/oneshort-backend/internal/party/domain"
 	"github.com/tian841224/oneshort-backend/internal/party/sqlcgen"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/page"
@@ -48,8 +47,7 @@ func (m *Module) ListMyApplications(ctx context.Context, p principal.Principal, 
 				ID: r.PartyID, Kind: r.Kind, Scope: r.Scope, GuildID: r.GuildID, Timing: r.Timing, ScheduledAt: r.ScheduledAt,
 				Type: r.Type, TargetName: r.TargetName, Title: r.Title, Channel: r.Channel,
 				RequiresPassword: r.RequiresPassword, RequiresApproval: r.RequiresApproval, AllowUnlinked: r.AllowUnlinked,
-				ShowChannelOnCard: r.ShowChannelOnCard && domain.Status(r.PartyStatus) != domain.StatusHidden,
-				Status:            r.PartyStatus, ActiveUntil: r.ActiveUntil, Revision: r.Revision, CreatedAt: r.PartyCreatedAt,
+				Status: r.PartyStatus, ActiveUntil: r.ActiveUntil, Revision: r.Revision, CreatedAt: r.PartyCreatedAt,
 				SlotCount: r.SlotCount, MemberCount: r.MemberCount,
 				LeaderID: r.LeaderID, LeaderName: r.LeaderName, LeaderJobClassID: r.LeaderJobClassID, LeaderLevel: r.LeaderLevel,
 			}),

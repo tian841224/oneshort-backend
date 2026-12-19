@@ -93,6 +93,10 @@ func bindSingleJSON(c *gin.Context, dst any, rejectUnknown bool) error {
 		}
 		return bindError(err, field)
 	}
+	// 讓所有欄位都可省略的請求也能區分 {} 與 null，避免驗證器解參照空指標。
+	if v := reflect.ValueOf(dst).Elem(); v.Kind() == reflect.Pointer && v.IsNil() {
+		return apperr.ErrValidation
+	}
 	if err := binding.Validator.ValidateStruct(dst); err != nil {
 		return bindError(err, "body")
 	}

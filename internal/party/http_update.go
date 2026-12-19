@@ -16,21 +16,20 @@ import (
 )
 
 type updatePartyRequest struct {
-	Type              opt.Optional[domain.Type] `json:"type"`
-	TargetRaidID      opt.Optional[uuid.UUID]   `json:"target_raid_id"`
-	TargetMapID       opt.Optional[int32]       `json:"target_map_id"`
-	TargetCustomName  opt.Optional[string]      `json:"target_custom_name"`
-	Title             opt.Optional[string]      `json:"title"`
-	Note              opt.Optional[string]      `json:"note"`
-	Channel           opt.Optional[string]      `json:"channel"`
-	ScheduledAt       opt.Optional[time.Time]   `json:"scheduled_at"`
-	ActiveUntil       opt.Optional[time.Time]   `json:"active_until"`
-	RequiresPassword  opt.Optional[bool]        `json:"requires_password"`
-	Password          opt.Optional[string]      `json:"password"`
-	RequiresApproval  opt.Optional[bool]        `json:"requires_approval"`
-	AllowUnlinked     opt.Optional[bool]        `json:"allow_unlinked"`
-	ShowChannelOnCard opt.Optional[bool]        `json:"show_channel_on_card"`
-	Hidden            opt.Optional[bool]        `json:"hidden"`
+	Type             opt.Optional[domain.Type] `json:"type"`
+	TargetRaidID     opt.Optional[uuid.UUID]   `json:"target_raid_id"`
+	TargetMapID      opt.Optional[int32]       `json:"target_map_id"`
+	TargetCustomName opt.Optional[string]      `json:"target_custom_name"`
+	Title            opt.Optional[string]      `json:"title"`
+	Note             opt.Optional[string]      `json:"note"`
+	Channel          opt.Optional[string]      `json:"channel"`
+	ScheduledAt      opt.Optional[time.Time]   `json:"scheduled_at"`
+	ActiveUntil      opt.Optional[time.Time]   `json:"active_until"`
+	RequiresPassword opt.Optional[bool]        `json:"requires_password"`
+	Password         opt.Optional[string]      `json:"password"`
+	RequiresApproval opt.Optional[bool]        `json:"requires_approval"`
+	AllowUnlinked    opt.Optional[bool]        `json:"allow_unlinked"`
+	Hidden           opt.Optional[bool]        `json:"hidden"`
 }
 
 func (m *Module) handleUpdateParty(c *gin.Context) error {

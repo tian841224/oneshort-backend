@@ -106,7 +106,7 @@ func (m *Module) settingsSnapshot(r sqlcgen.GetPartyRow) (domain.Snapshot, error
 		ScheduledAt: r.ScheduledAt, ActiveUntil: r.ActiveUntil, Type: domain.Type(r.Type),
 		TargetRaidID: r.TargetRaidID, TargetMapID: r.TargetMapID, TargetCustomName: r.TargetCustomName,
 		Title: r.Title, Note: r.Note, Channel: r.Channel, RequiresPassword: r.RequiresPassword,
-		RequiresApproval: r.RequiresApproval, AllowUnlinked: r.AllowUnlinked, ShowChannelOnCard: r.ShowChannelOnCard,
+		RequiresApproval: r.RequiresApproval, AllowUnlinked: r.AllowUnlinked,
 	}
 	if r.RequiresPassword {
 		pw, err := m.passwordKeys.Decrypt(r.PasswordCiphertext, r.ID[:])
@@ -146,7 +146,7 @@ func (m *Module) saveSettings(ctx context.Context, tx db.Tx, q *sqlcgen.Queries,
 		ID: s.ID, Timing: string(s.Timing), ScheduledAt: s.ScheduledAt, ActiveUntil: s.ActiveUntil,
 		Type: string(s.Type), TargetRaidID: s.TargetRaidID, TargetMapID: s.TargetMapID, TargetCustomName: s.TargetCustomName,
 		Title: s.Title, Note: s.Note, Channel: s.Channel, RequiresPassword: s.RequiresPassword, PasswordCiphertext: ciphertext,
-		RequiresApproval: s.RequiresApproval, AllowUnlinked: s.AllowUnlinked, ShowChannelOnCard: s.ShowChannelOnCard,
+		RequiresApproval: s.RequiresApproval, AllowUnlinked: s.AllowUnlinked,
 	})
 	if err != nil {
 		return mapTargetViolation(err, "party.UpdateParty: 更新隊伍失敗")
