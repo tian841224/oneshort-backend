@@ -18,7 +18,7 @@ import (
 const discordOAuthCookieName = "oneshort_discord_oauth"
 
 type discordAuthorizeQuery struct {
-	Intent *string `form:"intent" binding:"required"`
+	Intent *DiscordIntent `form:"intent" binding:"required"`
 }
 
 type discordAuthorizeResponse struct {
@@ -102,7 +102,7 @@ func (m *Module) handleDiscordAuthorize(c *gin.Context) error {
 	if err := httpx.BindQuery(c, &q); err != nil {
 		return err
 	}
-	intent, err := ParseDiscordIntent(*q.Intent)
+	intent, err := ParseDiscordIntent(string(*q.Intent))
 	if err != nil {
 		return err
 	}
@@ -140,7 +140,7 @@ func (m *Module) handleDiscordCallback(c *gin.Context) error {
 	c.Header(sessionChangedHeader, "changed")
 	resp := discordLoginResponse{
 		GuestEnded: toGuestEndedResponse(out.GuestEnded),
-		Account:    meAccount{ID: out.AccountID, Kind: string(out.Kind), IsAdmin: out.IsAdmin},
+		Account:    meAccount{ID: out.AccountID, Kind: AccountKind(out.Kind), IsAdmin: out.IsAdmin},
 		Character:  toMECharacter(out.Character),
 	}
 	c.JSON(http.StatusOK, resp)
@@ -223,7 +223,7 @@ func (m *Module) handleConfirmAccountMerge(c *gin.Context) error {
 	httpx.SetSessionCookie(c, out.Token, out.CookieMaxAge)
 	c.Header(sessionChangedHeader, "changed")
 	c.JSON(http.StatusOK, confirmAccountMergeResponse{
-		Account:      meAccount{ID: out.AccountID, Kind: string(out.Kind), IsAdmin: out.IsAdmin},
+		Account:      meAccount{ID: out.AccountID, Kind: AccountKind(out.Kind), IsAdmin: out.IsAdmin},
 		Character:    toMECharacter(out.Character),
 		LoginMethods: loginMethods{PIN: out.HasPIN, Discord: out.HasDiscord},
 	})

@@ -65,7 +65,7 @@ func (m *Module) GenerateRun(ctx context.Context, p principal.Principal, guildID
 		if err != nil {
 			return fmt.Errorf("guild: 讀取待確認草案失敗: %w", err)
 		}
-		if row.Status != domain.MatchDraft || row.Revision != revision {
+		if domain.MatchStatus(row.Status) != domain.MatchDraft || row.Revision != revision {
 			return ErrMatchRunChanged
 		}
 		cycle := gamecalendar.CurrentCycle(row.CycleStart)
@@ -120,9 +120,9 @@ func finishDraft(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.GuildGuild
 	if err != nil {
 		return sqlcgen.GuildGuildMatchRun{}, fmt.Errorf("guild: 序列化配對計畫失敗: %w", err)
 	}
-	change := sqlcgen.FinishMatchDraftParams{GuildID: row.GuildID, RunID: row.ID, Revision: row.Revision, Status: domain.MatchCancelled, Plan: raw}
+	change := sqlcgen.FinishMatchDraftParams{GuildID: row.GuildID, RunID: row.ID, Revision: row.Revision, Status: string(domain.MatchCancelled), Plan: raw}
 	if len(plan.Parties) > 0 {
-		change.Status = domain.MatchGenerated
+		change.Status = string(domain.MatchGenerated)
 		change.GeneratedAt = &now
 	}
 	final, err := q.FinishMatchDraft(ctx, change)
@@ -189,9 +189,9 @@ func (m *Module) runScheduledMatch(ctx context.Context, guildID uuid.UUID, cycle
 		if !now.Before(cycle.Start) {
 			return errors.New("guild: 已超過自動配對期限")
 		}
-		in := sqlcgen.InsertMatchRunParams{GuildID: guildID, CycleStart: cycle.Start, Mode: domain.MatchScheduled, Status: domain.MatchCancelled, CreatedAt: now}
+		in := sqlcgen.InsertMatchRunParams{GuildID: guildID, CycleStart: cycle.Start, Mode: string(domain.MatchScheduled), Status: string(domain.MatchCancelled), CreatedAt: now}
 		if len(match.plan.Parties) > 0 {
-			in.Status = domain.MatchGenerated
+			in.Status = string(domain.MatchGenerated)
 			in.GeneratedAt = &now
 		}
 		// 自動配對無人工審閱步驟，不保存未入選名單。

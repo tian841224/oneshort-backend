@@ -100,8 +100,8 @@ type createGuestRequest struct {
 }
 
 type accountItem struct {
-	ID   uuid.UUID `json:"id"`
-	Kind string    `json:"kind"`
+	ID   uuid.UUID   `json:"id"`
+	Kind AccountKind `json:"kind"`
 }
 
 type characterItem struct {
@@ -136,7 +136,7 @@ func (m *Module) handleCreateGuest(c *gin.Context) error {
 	httpx.SetSessionCookie(c, out.Token, guestCookieMaxAge)
 	c.Header(sessionChangedHeader, "changed")
 	c.JSON(http.StatusCreated, guestSessionResponse{
-		Account:   accountItem{ID: out.AccountID, Kind: string(principal.KindGuest)},
+		Account:   accountItem{ID: out.AccountID, Kind: AccountGuest},
 		Character: characterItem{ID: out.CharacterID, Name: out.Name, JobClassID: out.JobClassID, Level: out.Level},
 	})
 	return nil
@@ -156,9 +156,9 @@ func (m *Module) handleLogout(c *gin.Context) error {
 }
 
 type meAccount struct {
-	ID      uuid.UUID `json:"id"`
-	Kind    string    `json:"kind"`
-	IsAdmin bool      `json:"is_admin"`
+	ID      uuid.UUID   `json:"id"`
+	Kind    AccountKind `json:"kind"`
+	IsAdmin bool        `json:"is_admin"`
 }
 
 type meCharacter struct {
@@ -191,7 +191,7 @@ func (m *Module) handleGetMe(c *gin.Context) error {
 		return err
 	}
 	resp := meResponse{
-		Account:      meAccount{ID: me.AccountID, Kind: string(me.Kind), IsAdmin: me.IsAdmin},
+		Account:      meAccount{ID: me.AccountID, Kind: AccountKind(me.Kind), IsAdmin: me.IsAdmin},
 		LoginMethods: loginMethods{PIN: me.HasPIN, Discord: me.HasDiscord},
 		Session:      sessionItem{ExpiresAt: me.ExpiresAt.UTC()},
 	}
@@ -214,8 +214,8 @@ type quickLoginStatusQuery struct {
 }
 
 type quickLoginStatusResponse struct {
-	Code   string `json:"code"`
-	Status string `json:"status"`
+	Code   string           `json:"code"`
+	Status QuickLoginStatus `json:"status"`
 }
 
 // handleQuickLoginStatus 處理 GET /auth/quick-login/status：回傳正規化後的代碼與狀態。
@@ -228,10 +228,7 @@ func (m *Module) handleQuickLoginStatus(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	c.JSON(http.StatusOK, quickLoginStatusResponse{
-		Code:   res.Code,
-		Status: string(res.Status),
-	})
+	c.JSON(http.StatusOK, quickLoginStatusResponse(res))
 	return nil
 }
 
@@ -289,7 +286,7 @@ func (m *Module) handleQuickLogin(c *gin.Context) error {
 	c.Header(sessionChangedHeader, "changed")
 	resp := quickLoginResponse{
 		GuestEnded: toGuestEndedResponse(out.GuestEnded),
-		Account:    meAccount{ID: out.AccountID, Kind: string(out.Kind), IsAdmin: out.IsAdmin},
+		Account:    meAccount{ID: out.AccountID, Kind: AccountKind(out.Kind), IsAdmin: out.IsAdmin},
 		Character: quickLoginCharacterItem{
 			characterItem: characterItem{
 				ID: out.Character.ID, Name: out.Character.Name,

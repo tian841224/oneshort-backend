@@ -23,10 +23,10 @@ type slotEditRequest struct {
 	MinLevel         opt.Optional[int16]     `json:"min_level"`
 	MaxLevel         opt.Optional[int16]     `json:"max_level"`
 	IsRequired       opt.Optional[bool]      `json:"is_required"`
-	IsOpen           opt.Optional[bool]      `json:"is_open"`
+	IsOpen           opt.Optional[bool]      `json:"is_open" contract:"nonnull"`
 	Note             opt.Optional[string]    `json:"note"`
 	PlaceholderLabel opt.Optional[string]    `json:"placeholder_label"`
-	CharacterID      opt.Optional[uuid.UUID] `json:"character_id"`
+	CharacterID      opt.Optional[uuid.UUID] `json:"character_id" contract:"nonnull"`
 }
 
 func (m *Module) handleAddSlot(c *gin.Context) error {

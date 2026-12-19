@@ -185,6 +185,10 @@ func TestGuildAnnouncement_FieldsAndAuthors(t *testing.T) {
 	fields.Body = body(strings.Repeat("字", 10000), 10000)
 	require.NoError(t, g.CreateAnnouncement(id, fields))
 	require.Len(t, g.PullEvents(), 1)
+	nullPinned := fields
+	nullPinned.Pinned = opt.Null[bool]()
+	testkit.RequireCode(t, g.CreateAnnouncement(id, nullPinned), "GUILD_INVALID")
+	require.Empty(t, g.PullEvents())
 	for name, patch := range map[string]domain.AnnouncementPatch{
 		"沒有修改欄位": {},
 		"空白標題":   {Title: opt.Of(" \t\u3000")},
@@ -194,6 +198,8 @@ func TestGuildAnnouncement_FieldsAndAuthors(t *testing.T) {
 		"可見文字過長": {Body: body(strings.Repeat("文", 10001), 10001)},
 		"內文過長":   {Body: body(strings.Repeat("<b>字</b>", 2500)+"字", 2501)},
 		"置頂空值":   {Pinned: opt.Null[bool]()},
+		"標題空值":   {Title: opt.Null[string]()},
+		"內文空值":   {Body: opt.Null[domain.SanitizedHTML]()},
 	} {
 		t.Run(name, func(t *testing.T) {
 			testkit.RequireCode(t, g.UpdateAnnouncement(id, officer, &author, patch), "GUILD_INVALID")

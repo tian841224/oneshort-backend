@@ -142,7 +142,7 @@ func TestMessagingAPI_NotificationsLifecycle(t *testing.T) {
 	}
 	guestList.decode(t, &guestPage)
 	require.Len(t, guestPage.Items, 1)
-	require.Equal(t, "party.application_accepted", guestPage.Items[0].Type)
+	require.Equal(t, messaging.NotifyPartyApplicationAccepted, guestPage.Items[0].Type)
 
 	// 驗證未讀數端點沒有被 /:notificationId 路由誤吃。
 	unreadRes, _ := s.send(t, http.MethodGet, "/me/notifications/unread-count", randomIP(), tokenA, "")

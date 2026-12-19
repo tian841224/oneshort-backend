@@ -1010,3 +1010,12 @@ func TestPartyApplication_LeaderStatusChangesAfterPrecheck(t *testing.T) {
 		}
 	})
 }
+
+// 路徑參數驗證失敗時還沒讀 body；開啟契約核對也不能把這個情況當成宣告了 body 卻沒綁定。
+func TestPartyApplication_PasswordCheckRejectsMalformedPartyID(t *testing.T) {
+	s := newIdentityServer(t)
+	guesser := s.member(t, "PRLBADID", 60)
+	r, _ := s.send(t, http.MethodPost, "/parties/not-a-uuid/password-checks", randomIP(), guesser.token, `{"password":"x"}`)
+	require.Equal(t, http.StatusBadRequest, r.status, string(r.body))
+	require.Equal(t, "REQUEST_VALIDATION_FAILED", problem(t, r).Code)
+}

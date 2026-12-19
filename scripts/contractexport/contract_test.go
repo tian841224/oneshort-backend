@@ -31,7 +31,11 @@ func fixtureInput() input {
 		Ops:        []realtime.ClientOpHandler{fixture.SendOp{}},
 		Events:     fixture.Events,
 		ErrorCodes: []string{"PARTY_NOT_FOUND", "ACCESS_SESSION_REQUIRED"},
-		Root:       repoRoot,
+		FieldEnums: map[fieldRef]reflect.Type{
+			{reflect.TypeFor[fixture.ItemUpdated](), "State"}:    reflect.TypeFor[fixture.Kind](),
+			{reflect.TypeFor[fixture.ItemUpdated](), "Previous"}: reflect.TypeFor[fixture.Kind](),
+		},
+		Root: repoRoot,
 	}
 }
 
@@ -158,6 +162,7 @@ func TestSchemas(t *testing.T) {
 	require.Equal(t, map[string]any{"anyOf": []any{map[string]any{"type": "string", "enum": []any{"a", "b"}}, map[string]any{"type": "null"}}}, props["status"],
 		"有 enum 的可 null 欄位要讓 null 通過")
 	require.NotContains(t, props, "internal")
+	require.Equal(t, map[string]any{"type": []any{"string", "null"}, "pattern": "^[0-9]{1,4}$"}, props["code"], "contract tag 的 pattern 原樣輸出")
 
 	require.Equal(t, map[string]any{"type": "string", "enum": []any{"open", "closed"}}, schema(t, doc, "FixtureKind"))
 	require.Equal(t, map[string]any{"type": "integer", "format": "int32", "enum": []any{float64(1), float64(2)}}, schema(t, doc, "FixtureLevel"))
@@ -166,6 +171,7 @@ func TestSchemas(t *testing.T) {
 	update := schema(t, doc, "FixtureUpdateRequest")
 	require.NotContains(t, update, "required", "opt.Optional 不列為必填")
 	require.Equal(t, map[string]any{"type": []any{"string", "null"}}, at(t, update, "properties", "name"))
+	require.Equal(t, map[string]any{"type": "string"}, at(t, update, "properties", "title"), "contract:\"nonnull\" 的 opt.Optional 不可為 null")
 
 	item := schema(t, doc, "FixtureItemResponse")
 	require.Equal(t, []any{"anonymous", "big_id", "created_at", "id", "kind", "labels", "loose", "name", "owner"}, item["required"],
@@ -206,6 +212,9 @@ func TestRealtime(t *testing.T) {
 	require.Equal(t, []any{"data", "id", "room", "ts", "type"}, v["required"])
 	require.Equal(t, map[string]any{"type": "string", "const": "item.updated"}, at(t, v, "properties", "type"))
 	require.Equal(t, ref("FixtureItemUpdated"), at(t, v, "properties", "data"))
+	data := schema(t, doc, "FixtureItemUpdated")["properties"].(map[string]any)
+	require.Equal(t, ref("FixtureKind"), data["state"], "登記的字串欄位引用列舉元件")
+	require.Equal(t, map[string]any{"anyOf": []any{ref("FixtureKind"), map[string]any{"type": "null"}}}, data["previous"], "指標欄位仍可為 null")
 	require.Equal(t, map[string]any{"type": "object", "properties": map[string]any{}}, at(t, schema(t, doc, "SystemRefreshedEvent"), "properties", "data"))
 
 	op := schema(t, doc, "RealtimeClientOp")
@@ -256,26 +265,52 @@ func TestBuildFailures(t *testing.T) {
 	type optionalQuery struct {
 		O opt.Optional[string] `form:"o"`
 	}
+	type badContractTag struct {
+		A string `json:"a" contract:"bogus"`
+	}
+	type nonNullPointer struct {
+		A *string `json:"a" contract:"nonnull"`
+	}
+	type patternOnInt struct {
+		A int `json:"a" contract:"pattern=^1$"`
+	}
+	type unusedPayload struct {
+		State string `json:"state"`
+	}
+	enums := func(ref fieldRef, target reflect.Type) input {
+		in := fixtureInput()
+		in.FieldEnums = map[fieldRef]reflect.Type{ref: target}
+		return in
+	}
+	kind := reflect.TypeFor[fixture.Kind]()
+	item := reflect.TypeFor[fixture.ItemUpdated]()
 	cases := map[string]struct {
 		in   input
 		want string
 	}{
-		"缺 Response":          {route(httpx.Route{Method: http.MethodGet, Path: "/x"}), "未宣告 Response"},
-		"POST 缺 Request":      {route(httpx.Route{Method: http.MethodPost, Path: "/x", Response: httpx.NoContent{}}), "未宣告 Request"},
-		"GET 宣告 Request":      {route(httpx.Route{Method: http.MethodGet, Path: "/x", Request: httpx.NoBody{}, Response: httpx.NoContent{}}), "不宣告 Request"},
-		"URI 欄位不在路徑":          {route(httpx.Route{Method: http.MethodGet, Path: "/x", URI: uriOnly{}, Response: httpx.NoContent{}}), "URI 欄位 id 不在路徑中"},
-		"未登記的 Marshaler":      {route(httpx.Route{Method: http.MethodGet, Path: "/x", Response: withMarshaler{}}), "有自訂 JSON 編碼"},
-		"專案外的具名型別":            {route(httpx.Route{Method: http.MethodGet, Path: "/x", Response: http.Cookie{}}), "不在本專案"},
-		"Status 與 Statuses":   {route(httpx.Route{Method: http.MethodGet, Path: "/x", Response: httpx.NoContent{}, Status: 200, Statuses: []int{200}}), "只能擇一"},
-		"WebSocket 操作未宣告 ack": {noAck, "未宣告 ack 型別"},
-		"iota 列舉":             {route(httpx.Route{Method: http.MethodGet, Path: "/x", Response: withMode{}}), "iota"},
-		"成功狀態碼不在 2xx":         {route(httpx.Route{Method: http.MethodGet, Path: "/x", Response: httpx.NoContent{}, Status: 302}), "不在 2xx"},
-		"錯誤回應狀態碼小於 400":       {route(httpx.Route{Method: http.MethodGet, Path: "/x", Response: httpx.NoContent{}, Errors: map[int]any{302: httpx.Problem{}}}), "不是錯誤狀態碼"},
-		"兩個型別同名":              {route(httpx.Route{Method: http.MethodGet, Path: "/x", Response: twoKinds{}}), "同時對應"},
-		"回應使用 opt.Optional":   {route(httpx.Route{Method: http.MethodGet, Path: "/x", Response: withOptional{}}), "opt.Optional 只能用在請求 body"},
-		"查詢參數使用 opt.Optional": {route(httpx.Route{Method: http.MethodGet, Path: "/x", Query: optionalQuery{}, Response: httpx.NoContent{}}), "opt.Optional 只能用在請求 body"},
-		"同一型別用於請求與回應":         {route(httpx.Route{Method: http.MethodPost, Path: "/x", Request: shared{}, Response: shared{}}), "同時用於請求與回應"},
-		"組出的名稱與型別同名":          {collide, "FixturePingEvent"},
+		"缺 Response":                 {route(httpx.Route{Method: http.MethodGet, Path: "/x"}), "未宣告 Response"},
+		"POST 缺 Request":             {route(httpx.Route{Method: http.MethodPost, Path: "/x", Response: httpx.NoContent{}}), "未宣告 Request"},
+		"GET 宣告 Request":             {route(httpx.Route{Method: http.MethodGet, Path: "/x", Request: httpx.NoBody{}, Response: httpx.NoContent{}}), "不宣告 Request"},
+		"URI 欄位不在路徑":                 {route(httpx.Route{Method: http.MethodGet, Path: "/x", URI: uriOnly{}, Response: httpx.NoContent{}}), "URI 欄位 id 不在路徑中"},
+		"未登記的 Marshaler":             {route(httpx.Route{Method: http.MethodGet, Path: "/x", Response: withMarshaler{}}), "有自訂 JSON 編碼"},
+		"專案外的具名型別":                   {route(httpx.Route{Method: http.MethodGet, Path: "/x", Response: http.Cookie{}}), "不在本專案"},
+		"Status 與 Statuses":          {route(httpx.Route{Method: http.MethodGet, Path: "/x", Response: httpx.NoContent{}, Status: 200, Statuses: []int{200}}), "只能擇一"},
+		"WebSocket 操作未宣告 ack":        {noAck, "未宣告 ack 型別"},
+		"iota 列舉":                    {route(httpx.Route{Method: http.MethodGet, Path: "/x", Response: withMode{}}), "iota"},
+		"成功狀態碼不在 2xx":                {route(httpx.Route{Method: http.MethodGet, Path: "/x", Response: httpx.NoContent{}, Status: 302}), "不在 2xx"},
+		"錯誤回應狀態碼小於 400":              {route(httpx.Route{Method: http.MethodGet, Path: "/x", Response: httpx.NoContent{}, Errors: map[int]any{302: httpx.Problem{}}}), "不是錯誤狀態碼"},
+		"兩個型別同名":                     {route(httpx.Route{Method: http.MethodGet, Path: "/x", Response: twoKinds{}}), "同時對應"},
+		"回應使用 opt.Optional":          {route(httpx.Route{Method: http.MethodGet, Path: "/x", Response: withOptional{}}), "opt.Optional 只能用在請求 body"},
+		"查詢參數使用 opt.Optional":        {route(httpx.Route{Method: http.MethodGet, Path: "/x", Query: optionalQuery{}, Response: httpx.NoContent{}}), "opt.Optional 只能用在請求 body"},
+		"同一型別用於請求與回應":                {route(httpx.Route{Method: http.MethodPost, Path: "/x", Request: shared{}, Response: shared{}}), "同時用於請求與回應"},
+		"組出的名稱與型別同名":                 {collide, "FixturePingEvent"},
+		"不認得的 contract tag":          {route(httpx.Route{Method: http.MethodGet, Path: "/x", Response: badContractTag{}}), "contract tag"},
+		"nonnull 用在 opt.Optional 以外": {route(httpx.Route{Method: http.MethodPost, Path: "/x", Request: nonNullPointer{}, Response: httpx.NoContent{}}), "nonnull 只能用在 opt.Optional"},
+		"pattern 用在字串以外":             {route(httpx.Route{Method: http.MethodGet, Path: "/x", Response: patternOnInt{}}), "pattern 只能用在字串"},
+		"登記的欄位不存在":                   {enums(fieldRef{item, "Missing"}, kind), "找不到欄位 Missing"},
+		"登記的欄位沒有輸出":                  {enums(fieldRef{reflect.TypeFor[unusedPayload](), "State"}, kind), "沒有輸出到契約"},
+		"登記的列舉底層型別不同":                {enums(fieldRef{item, "Revision"}, kind), "底層型別不同"},
+		"登記的目標不是具名列舉":                {enums(fieldRef{item, "State"}, reflect.TypeFor[string]()), "不是具名的字串或整數型別"},
 	}
 	for name, c := range cases {
 		_, _, err := build(c.in)

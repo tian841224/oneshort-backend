@@ -43,15 +43,15 @@ type bossConfigItemRequest struct {
 
 type replaceBossConfigsRequest struct {
 	Items          *matchList[bossConfigItemRequest] `json:"items" binding:"required"`
-	RequireDiscord opt.Optional[bool]                `json:"require_discord"`
+	RequireDiscord opt.Optional[bool]                `json:"require_discord" contract:"nonnull"`
 }
 
 type preferenceItemRequest struct {
 	CharacterID       string             `json:"character_id" binding:"required,uuid"`
 	BossIDs           *[]string          `json:"boss_ids" binding:"required,dive,uuid"`
 	TimeSlots         *[]int             `json:"time_slots" binding:"required"`
-	AutoSchedule      opt.Optional[bool] `json:"auto_schedule"`
-	ConfirmedThisWeek opt.Optional[bool] `json:"confirmed_this_week"`
+	AutoSchedule      opt.Optional[bool] `json:"auto_schedule" contract:"nonnull"`
+	ConfirmedThisWeek opt.Optional[bool] `json:"confirmed_this_week" contract:"nonnull"`
 }
 
 type replacePreferencesRequest struct {

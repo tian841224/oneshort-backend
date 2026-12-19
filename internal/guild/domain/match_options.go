@@ -38,7 +38,7 @@ func ParseMatchWeek(raw string) (MatchWeek, error) {
 
 // ValidateMatchHistoryStatus 公會成員只能查詢已生成隊伍的配對紀錄。
 func ValidateMatchHistoryStatus(raw string) error {
-	if raw != MatchGenerated {
+	if MatchStatus(raw) != MatchGenerated {
 		return ErrInvalid
 	}
 	return nil

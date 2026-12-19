@@ -91,7 +91,7 @@ func idempotent(store IdempotencyStore, ew ErrorWriter, authorizeReplay HandlerF
 				ew.Abort(c, apperr.ErrIdempotencyKeyMismatch)
 			case rec.Completed:
 				if authorizeReplay != nil {
-					if err := authorizeReplay(c); err != nil {
+					if err := withoutBindingRecord(c, authorizeReplay); err != nil {
 						ew.Abort(c, err)
 						return
 					}

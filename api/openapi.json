@@ -48,7 +48,7 @@
             "type": "string"
           },
           "kind": {
-            "type": "string"
+            "$ref": "#/components/schemas/CatalogRaidTargetKind"
           },
           "name": {
             "type": "string"
@@ -65,6 +65,13 @@
           "sort_order"
         ],
         "type": "object"
+      },
+      "CatalogRaidTargetKind": {
+        "enum": [
+          "BOSS",
+          "GROUP"
+        ],
+        "type": "string"
       },
       "CharacterUpdatedEvent": {
         "properties": {
@@ -436,7 +443,7 @@
             "type": "string"
           },
           "status": {
-            "type": "string"
+            "$ref": "#/components/schemas/GuildJoinRequestDecision"
           }
         },
         "required": [
@@ -544,7 +551,7 @@
             "type": "string"
           },
           "role": {
-            "type": "string"
+            "$ref": "#/components/schemas/GuildRole"
           }
         },
         "required": [
@@ -621,7 +628,7 @@
             "type": "string"
           },
           "type": {
-            "type": "string"
+            "$ref": "#/components/schemas/MessagingNotificationType"
           }
         },
         "required": [
@@ -687,7 +694,7 @@
       "EventsPartyClosed": {
         "properties": {
           "close_reason": {
-            "type": "string"
+            "$ref": "#/components/schemas/PartyCloseReason"
           },
           "party_id": {
             "format": "uuid",
@@ -716,7 +723,7 @@
             "type": "integer"
           },
           "stage": {
-            "type": "string"
+            "$ref": "#/components/schemas/PartyIdleStage"
           }
         },
         "required": [
@@ -771,7 +778,7 @@
             "type": "integer"
           },
           "status": {
-            "type": "string"
+            "$ref": "#/components/schemas/PartyStatus"
           }
         },
         "required": [
@@ -1111,17 +1118,11 @@
           },
           "min_level": {
             "format": "int32",
-            "type": [
-              "integer",
-              "null"
-            ]
+            "type": "integer"
           },
           "min_members": {
             "format": "int32",
-            "type": [
-              "integer",
-              "null"
-            ]
+            "type": "integer"
           }
         },
         "required": [
@@ -1132,7 +1133,7 @@
       "GuildChangeGuildRoleRequest": {
         "properties": {
           "role": {
-            "type": "string"
+            "$ref": "#/components/schemas/GuildRole"
           }
         },
         "required": [
@@ -1208,10 +1209,7 @@
             "type": "string"
           },
           "pinned": {
-            "type": [
-              "boolean",
-              "null"
-            ]
+            "type": "boolean"
           },
           "title": {
             "maxLength": 128,
@@ -1240,7 +1238,7 @@
             "type": "string"
           },
           "join_mode": {
-            "type": "string"
+            "$ref": "#/components/schemas/GuildJoinMode"
           },
           "min_level": {
             "format": "int32",
@@ -1325,7 +1323,7 @@
             "type": "string"
           },
           "join_mode": {
-            "type": "string"
+            "$ref": "#/components/schemas/GuildJoinMode"
           },
           "member_count": {
             "format": "int32",
@@ -1336,9 +1334,13 @@
             "type": "integer"
           },
           "my_role": {
-            "type": [
-              "string",
-              "null"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GuildRole"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "name": {
@@ -1493,6 +1495,14 @@
         ],
         "type": "object"
       },
+      "GuildJoinMode": {
+        "enum": [
+          "OPEN",
+          "PASSWORD",
+          "APPROVAL"
+        ],
+        "type": "string"
+      },
       "GuildJoinRequestCreatedEvent": {
         "properties": {
           "data": {
@@ -1521,6 +1531,13 @@
           "type"
         ],
         "type": "object"
+      },
+      "GuildJoinRequestDecision": {
+        "enum": [
+          "ACCEPTED",
+          "REJECTED"
+        ],
+        "type": "string"
       },
       "GuildJoinRequestReviewedEvent": {
         "properties": {
@@ -1753,7 +1770,7 @@
             "type": "string"
           },
           "mode": {
-            "type": "string"
+            "$ref": "#/components/schemas/GuildMatchMode"
           },
           "parties": {
             "items": {
@@ -1762,7 +1779,7 @@
             "type": "array"
           },
           "status": {
-            "type": "string"
+            "$ref": "#/components/schemas/GuildMatchStatus"
           }
         },
         "required": [
@@ -1775,6 +1792,13 @@
           "status"
         ],
         "type": "object"
+      },
+      "GuildMatchMode": {
+        "enum": [
+          "MANUAL",
+          "SCHEDULED"
+        ],
+        "type": "string"
       },
       "GuildMatchParty": {
         "properties": {
@@ -1879,7 +1903,7 @@
             ]
           },
           "mode": {
-            "type": "string"
+            "$ref": "#/components/schemas/GuildMatchMode"
           },
           "parties": {
             "items": {
@@ -1898,7 +1922,7 @@
             "type": "array"
           },
           "status": {
-            "type": "string"
+            "$ref": "#/components/schemas/GuildMatchStatus"
           },
           "unmatched": {
             "items": {
@@ -1944,6 +1968,14 @@
           "required"
         ],
         "type": "object"
+      },
+      "GuildMatchStatus": {
+        "enum": [
+          "DRAFT",
+          "GENERATED",
+          "CANCELLED"
+        ],
+        "type": "string"
       },
       "GuildMemberJoinedEvent": {
         "properties": {
@@ -2020,7 +2052,7 @@
             "type": "string"
           },
           "role": {
-            "type": "string"
+            "$ref": "#/components/schemas/GuildRole"
           }
         },
         "required": [
@@ -2090,7 +2122,7 @@
             "type": "string"
           },
           "join_mode": {
-            "type": "string"
+            "$ref": "#/components/schemas/GuildJoinMode"
           },
           "joined_at": {
             "format": "date-time",
@@ -2226,10 +2258,7 @@
       "GuildPreferenceItemRequest": {
         "properties": {
           "auto_schedule": {
-            "type": [
-              "boolean",
-              "null"
-            ]
+            "type": "boolean"
           },
           "boss_ids": {
             "items": {
@@ -2243,10 +2272,7 @@
             "type": "string"
           },
           "confirmed_this_week": {
-            "type": [
-              "boolean",
-              "null"
-            ]
+            "type": "boolean"
           },
           "time_slots": {
             "items": {
@@ -2272,10 +2298,7 @@
             "type": "array"
           },
           "require_discord": {
-            "type": [
-              "boolean",
-              "null"
-            ]
+            "type": "boolean"
           }
         },
         "required": [
@@ -2298,10 +2321,17 @@
         ],
         "type": "object"
       },
+      "GuildReviewAction": {
+        "enum": [
+          "accept",
+          "reject"
+        ],
+        "type": "string"
+      },
       "GuildReviewJoinRequest": {
         "properties": {
           "action": {
-            "type": "string"
+            "$ref": "#/components/schemas/GuildReviewAction"
           },
           "reason": {
             "maxLength": 500,
@@ -2380,7 +2410,7 @@
             "type": "string"
           },
           "join_mode": {
-            "type": "string"
+            "$ref": "#/components/schemas/GuildJoinMode"
           },
           "member_count": {
             "format": "int32",
@@ -2427,22 +2457,13 @@
       "GuildUpdateAnnouncementRequest": {
         "properties": {
           "body_html": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": "string"
           },
           "pinned": {
-            "type": [
-              "boolean",
-              "null"
-            ]
+            "type": "boolean"
           },
           "title": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": "string"
           }
         },
         "type": "object"
@@ -2469,10 +2490,7 @@
             ]
           },
           "join_mode": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "$ref": "#/components/schemas/GuildJoinMode"
           },
           "min_level": {
             "format": "int32",
@@ -2482,10 +2500,7 @@
             ]
           },
           "name": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": "string"
           },
           "password": {
             "type": [
@@ -2550,7 +2565,7 @@
             "type": "string"
           },
           "kind": {
-            "type": "string"
+            "$ref": "#/components/schemas/IdentityAccountKind"
           }
         },
         "required": [
@@ -2558,6 +2573,13 @@
           "kind"
         ],
         "type": "object"
+      },
+      "IdentityAccountKind": {
+        "enum": [
+          "MEMBER",
+          "GUEST"
+        ],
+        "type": "string"
       },
       "IdentityBan": {
         "properties": {
@@ -2875,6 +2897,13 @@
         ],
         "type": "object"
       },
+      "IdentityDiscordIntent": {
+        "enum": [
+          "login",
+          "link"
+        ],
+        "type": "string"
+      },
       "IdentityDiscordLoginResponse": {
         "properties": {
           "account": {
@@ -2990,7 +3019,7 @@
             "type": "boolean"
           },
           "kind": {
-            "type": "string"
+            "$ref": "#/components/schemas/IdentityAccountKind"
           }
         },
         "required": [
@@ -3342,13 +3371,21 @@
         ],
         "type": "object"
       },
+      "IdentityQuickLoginStatus": {
+        "enum": [
+          "AVAILABLE",
+          "REQUIRES_PIN",
+          "DISCORD_ONLY"
+        ],
+        "type": "string"
+      },
       "IdentityQuickLoginStatusResponse": {
         "properties": {
           "code": {
             "type": "string"
           },
           "status": {
-            "type": "string"
+            "$ref": "#/components/schemas/IdentityQuickLoginStatus"
           }
         },
         "required": [
@@ -3380,36 +3417,21 @@
       "IdentityUpdateCharacterRequest": {
         "properties": {
           "code": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": "string"
           },
           "is_active": {
-            "type": [
-              "boolean",
-              "null"
-            ]
+            "type": "boolean"
           },
           "job_class_id": {
             "format": "int32",
-            "type": [
-              "integer",
-              "null"
-            ]
+            "type": "integer"
           },
           "level": {
             "format": "int64",
-            "type": [
-              "integer",
-              "null"
-            ]
+            "type": "integer"
           },
           "name": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": "string"
           }
         },
         "type": "object"
@@ -3544,6 +3566,12 @@
         ],
         "type": "object"
       },
+      "MessagingDeleteStatus": {
+        "enum": [
+          "read"
+        ],
+        "type": "string"
+      },
       "MessagingDirectCard": {
         "properties": {
           "id": {
@@ -3673,7 +3701,7 @@
             ]
           },
           "type": {
-            "type": "string"
+            "$ref": "#/components/schemas/MessagingNotificationType"
           }
         },
         "required": [
@@ -3685,6 +3713,23 @@
           "type"
         ],
         "type": "object"
+      },
+      "MessagingNotificationType": {
+        "enum": [
+          "party.application_accepted",
+          "party.application_rejected",
+          "party.application_auto_cancelled",
+          "guild.join_request_reviewed",
+          "party.application_created",
+          "party.member_joined",
+          "party.member_left",
+          "party.member_kicked",
+          "party.member_removed",
+          "party.status_changed",
+          "party.closed",
+          "party.idle_warning"
+        ],
+        "type": "string"
       },
       "MessagingOpenDirectRequest": {
         "properties": {
@@ -3713,16 +3758,10 @@
       "MessagingSendChatRequest": {
         "properties": {
           "body": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": "string"
           },
           "body_html": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": "string"
           },
           "client_msg_id": {
             "format": "uuid",
@@ -3994,19 +4033,13 @@
       "ModerationCreateAnnouncementRequest": {
         "properties": {
           "active": {
-            "type": [
-              "boolean",
-              "null"
-            ]
+            "type": "boolean"
           },
           "content": {
             "type": "string"
           },
           "pinned": {
-            "type": [
-              "boolean",
-              "null"
-            ]
+            "type": "boolean"
           }
         },
         "required": [
@@ -4070,22 +4103,13 @@
       "ModerationUpdateAnnouncementRequest": {
         "properties": {
           "active": {
-            "type": [
-              "boolean",
-              "null"
-            ]
+            "type": "boolean"
           },
           "content": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": "string"
           },
           "pinned": {
-            "type": [
-              "boolean",
-              "null"
-            ]
+            "type": "boolean"
           }
         },
         "type": "object"
@@ -4099,10 +4123,7 @@
             ]
           },
           "status": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "$ref": "#/components/schemas/ModerationBugReportStatus"
           }
         },
         "type": "object"
@@ -4630,9 +4651,13 @@
       "PartyAdminSummary": {
         "properties": {
           "close_reason": {
-            "type": [
-              "string",
-              "null"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PartyCloseReason"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "closed_at": {
@@ -4782,7 +4807,7 @@
             ]
           },
           "status": {
-            "type": "string"
+            "$ref": "#/components/schemas/PartyApplicationStatus"
           }
         },
         "required": [
@@ -4795,6 +4820,15 @@
           "status"
         ],
         "type": "object"
+      },
+      "PartyApplicationStatus": {
+        "enum": [
+          "PENDING",
+          "ACCEPTED",
+          "REJECTED",
+          "CANCELLED"
+        ],
+        "type": "string"
       },
       "PartyApplyRequest": {
         "properties": {
@@ -4818,6 +4852,17 @@
           "character_id"
         ],
         "type": "object"
+      },
+      "PartyCloseReason": {
+        "enum": [
+          "LEADER_CLOSED",
+          "ADMIN",
+          "IDLE_TIMEOUT",
+          "LEADER_EXPIRED",
+          "EMPTY",
+          "GUILD_DISBANDED"
+        ],
+        "type": "string"
       },
       "PartyClosedEvent": {
         "properties": {
@@ -4857,6 +4902,7 @@
             ]
           },
           "channel": {
+            "pattern": "^[0-9]{1,4}$",
             "type": [
               "string",
               "null"
@@ -4870,7 +4916,7 @@
             ]
           },
           "kind": {
-            "type": "string"
+            "$ref": "#/components/schemas/PartyKind"
           },
           "leader_character_id": {
             "format": "uuid",
@@ -4896,7 +4942,7 @@
             ]
           },
           "scope": {
-            "type": "string"
+            "$ref": "#/components/schemas/PartyScope"
           },
           "slots": {
             "items": {
@@ -4929,7 +4975,7 @@
             "type": "string"
           },
           "type": {
-            "type": "string"
+            "$ref": "#/components/schemas/PartyType"
           }
         },
         "required": [
@@ -4950,15 +4996,20 @@
             "type": "boolean"
           },
           "channel": {
+            "pattern": "^[0-9]{1,4}$",
             "type": [
               "string",
               "null"
             ]
           },
           "close_reason": {
-            "type": [
-              "string",
-              "null"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PartyCloseReason"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "closed_at": {
@@ -4980,9 +5031,13 @@
             ]
           },
           "hidden_reason": {
-            "type": [
-              "string",
-              "null"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PartyHiddenReason"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "id": {
@@ -4990,7 +5045,7 @@
             "type": "string"
           },
           "kind": {
-            "type": "string"
+            "$ref": "#/components/schemas/PartyKind"
           },
           "note": {
             "type": "string"
@@ -5019,7 +5074,7 @@
             ]
           },
           "scope": {
-            "type": "string"
+            "$ref": "#/components/schemas/PartyScope"
           },
           "slots": {
             "items": {
@@ -5028,19 +5083,19 @@
             "type": "array"
           },
           "status": {
-            "type": "string"
+            "$ref": "#/components/schemas/PartyStatus"
           },
           "target": {
             "$ref": "#/components/schemas/PartyTargetResponse"
           },
           "timing": {
-            "type": "string"
+            "$ref": "#/components/schemas/PartyTiming"
           },
           "title": {
             "type": "string"
           },
           "type": {
-            "type": "string"
+            "$ref": "#/components/schemas/PartyType"
           },
           "updated_at": {
             "format": "date-time",
@@ -5123,6 +5178,13 @@
         ],
         "type": "object"
       },
+      "PartyHiddenReason": {
+        "enum": [
+          "MANUAL",
+          "IDLE"
+        ],
+        "type": "string"
+      },
       "PartyHistoryItem": {
         "properties": {
           "joined_at": {
@@ -5141,7 +5203,7 @@
             "type": "string"
           },
           "role": {
-            "type": "string"
+            "$ref": "#/components/schemas/PartyMemberRole"
           },
           "title": {
             "type": "string"
@@ -5186,6 +5248,13 @@
           "total"
         ],
         "type": "object"
+      },
+      "PartyIdleStage": {
+        "enum": [
+          "WARNED",
+          "FINAL_WARNED"
+        ],
+        "type": "string"
       },
       "PartyIdleWarningEvent": {
         "properties": {
@@ -5283,9 +5352,13 @@
             ]
           },
           "kind": {
-            "type": [
-              "string",
-              "null"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PartyKind"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "level": {
@@ -5296,9 +5369,13 @@
             ]
           },
           "status": {
-            "type": [
-              "string",
-              "null"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PartyStatus"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "target": {
@@ -5308,15 +5385,23 @@
             ]
           },
           "time_scope": {
-            "type": [
-              "string",
-              "null"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PartyTimeScope"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "type": {
-            "type": [
-              "string",
-              "null"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PartyType"
+              },
+              {
+                "type": "null"
+              }
             ]
           }
         },
@@ -5413,6 +5498,13 @@
         ],
         "type": "object"
       },
+      "PartyMemberRole": {
+        "enum": [
+          "LEADER",
+          "MEMBER"
+        ],
+        "type": "string"
+      },
       "PartyMyApplicationResponse": {
         "properties": {
           "character_id": {
@@ -5449,7 +5541,7 @@
             ]
           },
           "status": {
-            "type": "string"
+            "$ref": "#/components/schemas/PartyApplicationStatus"
           }
         },
         "required": [
@@ -5607,10 +5699,17 @@
         ],
         "type": "object"
       },
+      "PartyReviewAction": {
+        "enum": [
+          "accept",
+          "reject"
+        ],
+        "type": "string"
+      },
       "PartyReviewRequest": {
         "properties": {
           "action": {
-            "type": "string"
+            "$ref": "#/components/schemas/PartyReviewAction"
           }
         },
         "required": [
@@ -5648,16 +5747,10 @@
         "properties": {
           "character_id": {
             "format": "uuid",
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": "string"
           },
           "is_open": {
-            "type": [
-              "boolean",
-              "null"
-            ]
+            "type": "boolean"
           },
           "is_required": {
             "type": [
@@ -5731,7 +5824,7 @@
             ]
           },
           "role": {
-            "type": "string"
+            "$ref": "#/components/schemas/PartyMemberRole"
           }
         },
         "required": [
@@ -5747,10 +5840,7 @@
         "properties": {
           "character_id": {
             "format": "uuid",
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": "string"
           },
           "id": {
             "format": "uuid",
@@ -5760,10 +5850,7 @@
             ]
           },
           "is_open": {
-            "type": [
-              "boolean",
-              "null"
-            ]
+            "type": "boolean"
           },
           "is_required": {
             "type": [
@@ -6031,6 +6118,7 @@
             "type": "boolean"
           },
           "channel": {
+            "pattern": "^[0-9]{1,4}$",
             "type": [
               "string",
               "null"
@@ -6052,7 +6140,7 @@
             "type": "string"
           },
           "kind": {
-            "type": "string"
+            "$ref": "#/components/schemas/PartyKind"
           },
           "leader": {
             "anyOf": [
@@ -6102,7 +6190,7 @@
             ]
           },
           "scope": {
-            "type": "string"
+            "$ref": "#/components/schemas/PartyScope"
           },
           "slot_count": {
             "format": "int64",
@@ -6115,19 +6203,19 @@
             "type": "array"
           },
           "status": {
-            "type": "string"
+            "$ref": "#/components/schemas/PartyStatus"
           },
           "target_name": {
             "type": "string"
           },
           "timing": {
-            "type": "string"
+            "$ref": "#/components/schemas/PartyTiming"
           },
           "title": {
             "type": "string"
           },
           "type": {
-            "type": "string"
+            "$ref": "#/components/schemas/PartyType"
           }
         },
         "required": [
@@ -6187,6 +6275,19 @@
         ],
         "type": "object"
       },
+      "PartyTimeScope": {
+        "enum": [
+          "now"
+        ],
+        "type": "string"
+      },
+      "PartyTiming": {
+        "enum": [
+          "IMMEDIATE",
+          "SCHEDULED"
+        ],
+        "type": "string"
+      },
       "PartyType": {
         "enum": [
           "BOSS",
@@ -6199,28 +6300,20 @@
         "properties": {
           "active_until": {
             "format": "date-time",
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": "string"
           },
           "allow_unlinked": {
-            "type": [
-              "boolean",
-              "null"
-            ]
+            "type": "boolean"
           },
           "channel": {
+            "pattern": "^[0-9]{1,4}$",
             "type": [
               "string",
               "null"
             ]
           },
           "hidden": {
-            "type": [
-              "boolean",
-              "null"
-            ]
+            "type": "boolean"
           },
           "note": {
             "type": [
@@ -6235,16 +6328,10 @@
             ]
           },
           "requires_approval": {
-            "type": [
-              "boolean",
-              "null"
-            ]
+            "type": "boolean"
           },
           "requires_password": {
-            "type": [
-              "boolean",
-              "null"
-            ]
+            "type": "boolean"
           },
           "scheduled_at": {
             "format": "date-time",
@@ -6274,20 +6361,10 @@
             ]
           },
           "title": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": "string"
           },
           "type": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PartyType"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/PartyType"
           }
         },
         "type": "object"
@@ -7307,7 +7384,7 @@
             "name": "status",
             "required": false,
             "schema": {
-              "type": "string"
+              "$ref": "#/components/schemas/IdentityBanStatus"
             }
           }
         ],
@@ -7442,7 +7519,7 @@
             "name": "status",
             "required": false,
             "schema": {
-              "type": "string"
+              "$ref": "#/components/schemas/ModerationBugReportStatus"
             }
           }
         ],
@@ -7799,7 +7876,7 @@
             "name": "status",
             "required": false,
             "schema": {
-              "type": "string"
+              "$ref": "#/components/schemas/PartyStatus"
             }
           }
         ],
@@ -7990,7 +8067,7 @@
             "name": "intent",
             "required": true,
             "schema": {
-              "type": "string"
+              "$ref": "#/components/schemas/IdentityDiscordIntent"
             }
           }
         ],
@@ -8339,7 +8416,7 @@
             "name": "kind",
             "required": false,
             "schema": {
-              "type": "string"
+              "$ref": "#/components/schemas/CatalogRaidTargetKind"
             }
           }
         ],
@@ -8488,7 +8565,7 @@
             "name": "join_mode",
             "required": false,
             "schema": {
-              "type": "string"
+              "$ref": "#/components/schemas/GuildJoinMode"
             }
           }
         ],
@@ -9248,7 +9325,7 @@
             "name": "status",
             "required": false,
             "schema": {
-              "type": "string"
+              "$ref": "#/components/schemas/GuildMatchStatus"
             }
           },
           {
@@ -10530,7 +10607,7 @@
             "name": "status",
             "required": true,
             "schema": {
-              "type": "string"
+              "$ref": "#/components/schemas/MessagingDeleteStatus"
             }
           }
         ],
@@ -10957,7 +11034,7 @@
             "name": "status",
             "required": false,
             "schema": {
-              "type": "string"
+              "$ref": "#/components/schemas/PartyStatus"
             }
           },
           {
@@ -10965,7 +11042,7 @@
             "name": "kind",
             "required": false,
             "schema": {
-              "type": "string"
+              "$ref": "#/components/schemas/PartyKind"
             }
           },
           {
@@ -10973,7 +11050,7 @@
             "name": "type",
             "required": false,
             "schema": {
-              "type": "string"
+              "$ref": "#/components/schemas/PartyType"
             }
           },
           {
@@ -10981,7 +11058,7 @@
             "name": "time_scope",
             "required": false,
             "schema": {
-              "type": "string"
+              "$ref": "#/components/schemas/PartyTimeScope"
             }
           },
           {

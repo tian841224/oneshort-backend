@@ -27,13 +27,13 @@ func (c HistoryCursor) Valid() bool { return !c.JoinedAt.IsZero() && c.PartyID !
 
 // HistoryItem 合併同隊的所有角色，離隊後只固定人數，隊名與類型取最新值。
 type HistoryItem struct {
-	PartyID     uuid.UUID   `json:"party_id"`
-	Title       string      `json:"title"`
-	Kind        domain.Kind `json:"kind"`
-	Type        domain.Type `json:"type"`
-	JoinedAt    time.Time   `json:"joined_at"`
-	Role        string      `json:"role"`
-	MemberCount int         `json:"member_count"`
+	PartyID     uuid.UUID         `json:"party_id"`
+	Title       string            `json:"title"`
+	Kind        domain.Kind       `json:"kind"`
+	Type        domain.Type       `json:"type"`
+	JoinedAt    time.Time         `json:"joined_at"`
+	Role        domain.MemberRole `json:"role"`
+	MemberCount int               `json:"member_count"`
 }
 
 // HistoryList 的總數涵蓋所有保留中的隊伍，不受游標影響。
@@ -67,7 +67,7 @@ func (m *Module) ListPartyHistory(ctx context.Context, p principal.Principal, re
 		}
 		items = append(items, HistoryItem{
 			PartyID: *row.PartyID, Title: *row.Title, Kind: domain.Kind(*row.Kind), Type: domain.Type(*row.Type),
-			JoinedAt: row.JoinedAt.UTC(), Role: *row.Role, MemberCount: int(row.MemberCount),
+			JoinedAt: row.JoinedAt.UTC(), Role: domain.MemberRole(*row.Role), MemberCount: int(row.MemberCount),
 		})
 	}
 	result, err := page.Build(items, req.Limit, func(item HistoryItem) HistoryCursor {

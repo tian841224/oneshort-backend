@@ -269,7 +269,7 @@ covers:
 | `GetChatAfterID(ctx, q, partyID, principal)` | messaging | 在讀取訊息的同一份快照中確認成員或看房者的隊聊資格，回傳不含在結果內的訊息編號下界。無資格時回 `PARTY_NOT_FOUND` |
 | `LockChatSender(ctx, tx, partyID, accountID, characterID)` | messaging | 在發言交易中依序鎖定目前角色、公會資格（如適用）與成員或看房者的發言資格，已關團或不符資格回 `ACCESS_FORBIDDEN` |
 | `Rooms()` | app、realtime | 提供 `party` 前綴的 `RoomAuthorizer`。狀態與隊聊共用 `GetMemberCapabilities`，隊聊另回傳訊息起點，詳見 §7、§14 |
-| `ParseAdminFilter(status, guildID)` | moderation | 依隊伍狀態規則解析可選條件 |
+| `ParseAdminFilter(status, guildID)` | moderation | 依隊伍狀態規則解析可選條件。`status` 是 `party.Status`（隊伍狀態的別名），讓管理端的查詢型別在契約中輸出狀態列舉 |
 | `ListForAdmin(ctx, q, filter, req)` | moderation | 在管理員授權快照列出全部隊伍，可依狀態與公會篩選。`parties_admin_list_idx` 支援全狀態建立時間與 ID 倒序分頁。摘要排除成員、密碼與頻道 |
 | `party.character_participation_v` | identity | 供訪客清除查詢角色參與過的隊伍。每筆有角色的成員紀錄提供 `character_id, closed_at`，包含已離隊者，尚未關團時 `closed_at` 為空 |
 | `party.guest_activity_v(account_id, party_id)` | identity、party | 列出仍有訪客資格的隊伍。過期排程據此補處理已過期的舊資料，仍有資格時不得清除帳號 |

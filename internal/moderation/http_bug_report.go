@@ -49,9 +49,9 @@ type submitBugReportRequest struct {
 }
 
 type listAdminBugReportsQuery struct {
-	Limit  *int    `form:"limit"`
-	Cursor *string `form:"cursor"`
-	Status *string `form:"status"`
+	Limit  *int             `form:"limit"`
+	Cursor *string          `form:"cursor"`
+	Status *bugReportStatus `form:"status"`
 }
 
 type bugReportURI struct {
@@ -59,8 +59,8 @@ type bugReportURI struct {
 }
 
 type updateBugReportRequest struct {
-	Status         opt.Optional[string] `json:"status"`
-	DeveloperReply opt.Optional[string] `json:"developer_reply"`
+	Status         opt.Optional[bugReportStatus] `json:"status" contract:"nonnull"`
+	DeveloperReply opt.Optional[string]          `json:"developer_reply"`
 }
 
 func (m *Module) handleAuthorizeReportReplay(c *gin.Context) error {
@@ -110,7 +110,7 @@ func (m *Module) handleListAdminBugReports(c *gin.Context) error {
 	}
 	var status *bugReportStatus
 	if query.Status != nil {
-		value, err := parseBugReportStatus(*query.Status)
+		value, err := parseBugReportStatus(string(*query.Status))
 		if err != nil {
 			return err
 		}
@@ -153,7 +153,7 @@ func (m *Module) handleUpdateBugReport(c *gin.Context) error {
 		return ErrBugReportInvalid
 	}
 	if raw, ok := req.Status.Value(); ok {
-		status, err := parseBugReportStatus(raw)
+		status, err := parseBugReportStatus(string(raw))
 		if err != nil {
 			return err
 		}

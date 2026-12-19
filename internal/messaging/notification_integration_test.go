@@ -152,7 +152,7 @@ func TestNotify_DeliversAllTypesDespiteLegacyPreferences(t *testing.T) {
 		require.NoError(t, err)
 		var got []string
 		for _, item := range list.Items {
-			got = append(got, item.Type)
+			got = append(got, string(item.Type))
 		}
 		require.ElementsMatch(t, types, got)
 		var delivered []string
@@ -182,7 +182,7 @@ func TestNotify_IndependentOfPreferenceTable(t *testing.T) {
 	list, err := env.msg.ListNotifications(ctx, member, page.Request[messaging.NotificationCursor]{Limit: 10})
 	require.NoError(t, err)
 	require.Len(t, list.Items, 1)
-	require.Equal(t, "party.member_left", list.Items[0].Type)
+	require.Equal(t, messaging.NotifyPartyMemberLeft, list.Items[0].Type)
 	require.Equal(t, 1, countOutboxEvents(t, env.pool, realtime.AccountRoom(member.AccountID)))
 }
 
@@ -373,7 +373,7 @@ func TestNotify_OutboxRollbackAndReadTimeJoin(t *testing.T) {
 		pageRes, err := env.msg.ListNotifications(ctx, recipient, page.Request[messaging.NotificationCursor]{Limit: 1})
 		require.NoError(t, err)
 		require.Len(t, pageRes.Items, 1)
-		require.Equal(t, string(messaging.NotifyPartyClosed), pageRes.Items[0].Type)
+		require.Equal(t, messaging.NotifyPartyClosed, pageRes.Items[0].Type)
 		require.Nil(t, pageRes.Items[0].Actor)
 	})
 }

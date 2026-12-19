@@ -66,16 +66,16 @@ type slotRequest struct {
 
 type createPartyRequest struct {
 	LeaderCharacterID string        `json:"leader_character_id" binding:"required,uuid"`
-	Kind              string        `json:"kind" binding:"required"`
-	Scope             string        `json:"scope" binding:"required"`
+	Kind              domain.Kind   `json:"kind" binding:"required"`
+	Scope             domain.Scope  `json:"scope" binding:"required"`
 	GuildID           *string       `json:"guild_id" binding:"omitempty,uuid"`
-	Type              string        `json:"type" binding:"required"`
+	Type              domain.Type   `json:"type" binding:"required"`
 	TargetRaidID      *string       `json:"target_raid_id" binding:"omitempty,uuid"`
 	TargetMapID       *int32        `json:"target_map_id"`
 	TargetCustomName  *string       `json:"target_custom_name"`
 	Title             string        `json:"title"`
 	Note              string        `json:"note"`
-	Channel           *string       `json:"channel"`
+	Channel           *string       `json:"channel" contract:"pattern=^[0-9]{1,4}$"`
 	ScheduledAt       *time.Time    `json:"scheduled_at"`
 	RequiresPassword  bool          `json:"requires_password"`
 	Password          string        `json:"password"`
@@ -92,14 +92,20 @@ type listPartiesQuery struct {
 	lobbyFilters
 }
 
+// timeScope 是列表的時間範圍篩選。
+type timeScope string
+
+// timeScopeNow 只列出現在可以參加的隊伍：即時隊伍，以及已開始且未結束的預約。
+const timeScopeNow timeScope = "now"
+
 type lobbyFilters struct {
-	Status     *string `form:"status" json:"status"`
-	Kind       *string `form:"kind" json:"kind"`
-	Type       *string `form:"type" json:"type"`
-	TimeScope  *string `form:"time_scope" json:"time_scope"`
-	Target     *string `form:"target" json:"target"`
-	JobClassID *int16  `form:"job_class_id" json:"job_class_id"`
-	Level      *int16  `form:"level" json:"level"`
+	Status     *domain.Status `form:"status" json:"status"`
+	Kind       *domain.Kind   `form:"kind" json:"kind"`
+	Type       *domain.Type   `form:"type" json:"type"`
+	TimeScope  *timeScope     `form:"time_scope" json:"time_scope"`
+	Target     *string        `form:"target" json:"target"`
+	JobClassID *int16         `form:"job_class_id" json:"job_class_id"`
+	Level      *int16         `form:"level" json:"level"`
 }
 
 type verifyPasswordRequest struct {
@@ -128,15 +134,15 @@ func (m *Module) handleCreateParty(c *gin.Context) error {
 }
 
 func (r createPartyRequest) toInput() (CreateInput, error) {
-	kind, err := domain.ParseKind(r.Kind)
+	kind, err := domain.ParseKind(string(r.Kind))
 	if err != nil {
 		return CreateInput{}, err
 	}
-	scope, err := domain.ParseScope(r.Scope)
+	scope, err := domain.ParseScope(string(r.Scope))
 	if err != nil {
 		return CreateInput{}, err
 	}
-	typ, err := domain.ParseType(r.Type)
+	typ, err := domain.ParseType(string(r.Type))
 	if err != nil {
 		return CreateInput{}, err
 	}
@@ -241,28 +247,28 @@ func (q lobbyFilters) toFilter() (ListFilter, error) {
 	f := ListFilter{JobClassID: q.JobClassID, Level: q.Level}
 	if q.Status != nil {
 		// 狀態篩選不分大小寫、忽略前後空白。
-		s, err := domain.ParseStatus(strings.ToUpper(strings.TrimSpace(*q.Status)))
+		s, err := domain.ParseStatus(strings.ToUpper(strings.TrimSpace(string(*q.Status))))
 		if err != nil {
 			return ListFilter{}, queryFieldError("status")
 		}
 		f.Status = &s
 	}
 	if q.Kind != nil {
-		k, err := domain.ParseKind(*q.Kind)
+		k, err := domain.ParseKind(string(*q.Kind))
 		if err != nil {
 			return ListFilter{}, queryFieldError("kind")
 		}
 		f.Kind = &k
 	}
 	if q.Type != nil {
-		t, err := domain.ParseType(*q.Type)
+		t, err := domain.ParseType(string(*q.Type))
 		if err != nil {
 			return ListFilter{}, queryFieldError("type")
 		}
 		f.Type = &t
 	}
 	if q.TimeScope != nil {
-		if *q.TimeScope != "now" {
+		if *q.TimeScope != timeScopeNow {
 			return ListFilter{}, queryFieldError("time_scope")
 		}
 		f.NowOnly = true

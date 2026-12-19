@@ -70,7 +70,7 @@ func guildEvents(domainEvents []domain.Event, memberAccountIDs []uuid.UUID) ([]r
 				events.GuildJoinRequestCreated{GuildID: e.GuildID, RequestID: e.RequestID},
 			))
 		case domain.JoinRequestReviewed:
-			payload := events.GuildJoinRequestReviewed{GuildID: e.GuildID, RequestID: e.RequestID, Status: e.Status, Reason: e.Reason}
+			payload := events.GuildJoinRequestReviewed{GuildID: e.GuildID, RequestID: e.RequestID, Status: string(e.Status), Reason: e.Reason}
 			notifications = append(notifications, messaging.Notification{
 				AccountID: e.AccountID, Type: messaging.NotifyGuildJoinRequestReviewed, Data: payload,
 			})

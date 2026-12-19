@@ -143,37 +143,37 @@ type guildURI struct {
 }
 
 type createGuildRequest struct {
-	Name            string `json:"name" binding:"required"`
-	DescriptionHTML string `json:"description_html"`
-	IconURL         string `json:"icon_url"`
-	JoinMode        string `json:"join_mode" binding:"required"`
-	Password        string `json:"password"`
-	Capacity        *int32 `json:"capacity"`
-	MinLevel        int16  `json:"min_level"`
+	Name            string          `json:"name" binding:"required"`
+	DescriptionHTML string          `json:"description_html"`
+	IconURL         string          `json:"icon_url"`
+	JoinMode        domain.JoinMode `json:"join_mode" binding:"required"`
+	Password        string          `json:"password"`
+	Capacity        *int32          `json:"capacity"`
+	MinLevel        int16           `json:"min_level"`
 }
 
 type updateGuildRequest struct {
-	Name            opt.Optional[string] `json:"name"`
-	DescriptionHTML opt.Optional[string] `json:"description_html"`
-	IconURL         opt.Optional[string] `json:"icon_url"`
-	JoinMode        opt.Optional[string] `json:"join_mode"`
-	Password        opt.Optional[string] `json:"password"`
-	Capacity        opt.Optional[int32]  `json:"capacity"`
-	MinLevel        opt.Optional[int16]  `json:"min_level"`
+	Name            opt.Optional[string]          `json:"name" contract:"nonnull"`
+	DescriptionHTML opt.Optional[string]          `json:"description_html"`
+	IconURL         opt.Optional[string]          `json:"icon_url"`
+	JoinMode        opt.Optional[domain.JoinMode] `json:"join_mode" contract:"nonnull"`
+	Password        opt.Optional[string]          `json:"password"`
+	Capacity        opt.Optional[int32]           `json:"capacity"`
+	MinLevel        opt.Optional[int16]           `json:"min_level"`
 }
 
 type listGuildsQuery struct {
-	Limit    *int    `form:"limit"`
-	Cursor   *string `form:"cursor"`
-	Q        *string `form:"q"`
-	JoinMode *string `form:"join_mode"`
+	Limit    *int             `form:"limit"`
+	Cursor   *string          `form:"cursor"`
+	Q        *string          `form:"q"`
+	JoinMode *domain.JoinMode `form:"join_mode"`
 }
 
 type memberResponse struct {
-	AccountID   uuid.UUID `json:"account_id"`
-	Role        string    `json:"role"`
-	DisplayName *string   `json:"display_name"`
-	JoinedAt    time.Time `json:"joined_at"`
+	AccountID   uuid.UUID   `json:"account_id"`
+	Role        domain.Role `json:"role"`
+	DisplayName *string     `json:"display_name"`
+	JoinedAt    time.Time   `json:"joined_at"`
 }
 
 type detailResponse struct {
@@ -181,7 +181,7 @@ type detailResponse struct {
 	Name            string           `json:"name"`
 	DescriptionHTML *string          `json:"description_html"`
 	IconURL         *string          `json:"icon_url"`
-	JoinMode        string           `json:"join_mode"`
+	JoinMode        domain.JoinMode  `json:"join_mode"`
 	Capacity        *int32           `json:"capacity"`
 	MinLevel        int16            `json:"min_level"`
 	MemberCount     int32            `json:"member_count"`
@@ -189,20 +189,20 @@ type detailResponse struct {
 	CreatedAt       time.Time        `json:"created_at"`
 	UpdatedAt       time.Time        `json:"updated_at"`
 	Officers        []memberResponse `json:"officers"`
-	MyRole          *string          `json:"my_role"`
+	MyRole          *domain.Role     `json:"my_role"`
 }
 
 type summaryResponse struct {
-	ID              uuid.UUID `json:"id"`
-	Name            string    `json:"name"`
-	DescriptionHTML *string   `json:"description_html"`
-	IconURL         *string   `json:"icon_url"`
-	JoinMode        string    `json:"join_mode"`
-	Capacity        *int32    `json:"capacity"`
-	MinLevel        int16     `json:"min_level"`
-	MemberCount     int32     `json:"member_count"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
+	ID              uuid.UUID       `json:"id"`
+	Name            string          `json:"name"`
+	DescriptionHTML *string         `json:"description_html"`
+	IconURL         *string         `json:"icon_url"`
+	JoinMode        domain.JoinMode `json:"join_mode"`
+	Capacity        *int32          `json:"capacity"`
+	MinLevel        int16           `json:"min_level"`
+	MemberCount     int32           `json:"member_count"`
+	CreatedAt       time.Time       `json:"created_at"`
+	UpdatedAt       time.Time       `json:"updated_at"`
 }
 
 func (m *Module) handleCreateGuild(c *gin.Context) error {
@@ -210,7 +210,7 @@ func (m *Module) handleCreateGuild(c *gin.Context) error {
 	if err := httpx.BindJSON(c, &req); err != nil {
 		return err
 	}
-	jm, err := domain.ParseJoinMode(req.JoinMode)
+	jm, err := domain.ParseJoinMode(string(req.JoinMode))
 	if err != nil {
 		return err
 	}
@@ -283,7 +283,7 @@ func (m *Module) handleUpdateGuild(c *gin.Context) error {
 	if req.JoinMode.IsNull() {
 		jmPatch = opt.Null[domain.JoinMode]()
 	} else if raw, ok := req.JoinMode.Value(); ok {
-		jm, err := domain.ParseJoinMode(raw)
+		jm, err := domain.ParseJoinMode(string(raw))
 		if err != nil {
 			return err
 		}
@@ -323,7 +323,7 @@ func (m *Module) handleDisbandGuild(c *gin.Context) error {
 func (q listGuildsQuery) toFilter() (ListFilter, error) {
 	f := ListFilter{Query: q.Q}
 	if q.JoinMode != nil {
-		jm, err := domain.ParseJoinMode(strings.ToUpper(strings.TrimSpace(*q.JoinMode)))
+		jm, err := domain.ParseJoinMode(strings.ToUpper(strings.TrimSpace(string(*q.JoinMode))))
 		if err != nil {
 			return ListFilter{}, apperr.ErrValidation.WithFields(apperr.FieldError{
 				Field: "join_mode", Code: apperr.CodeRequestValidationFailed, Message: "加入方式篩選值不正確",
@@ -337,24 +337,14 @@ func (q listGuildsQuery) toFilter() (ListFilter, error) {
 func toDetailResponse(d Detail) detailResponse {
 	officers := make([]memberResponse, len(d.Officers))
 	for i, o := range d.Officers {
-		officers[i] = memberResponse{
-			AccountID:   o.AccountID,
-			Role:        string(o.Role),
-			DisplayName: o.DisplayName,
-			JoinedAt:    o.JoinedAt,
-		}
-	}
-	var myRole *string
-	if d.MyRole != nil {
-		r := string(*d.MyRole)
-		myRole = &r
+		officers[i] = memberResponse(o)
 	}
 	return detailResponse{
 		ID:              d.ID,
 		Name:            d.Name,
 		DescriptionHTML: d.DescriptionHTML,
 		IconURL:         d.IconURL,
-		JoinMode:        string(d.JoinMode),
+		JoinMode:        d.JoinMode,
 		Capacity:        d.Capacity,
 		MinLevel:        d.MinLevel,
 		MemberCount:     d.MemberCount,
@@ -362,21 +352,10 @@ func toDetailResponse(d Detail) detailResponse {
 		CreatedAt:       d.CreatedAt,
 		UpdatedAt:       d.UpdatedAt,
 		Officers:        officers,
-		MyRole:          myRole,
+		MyRole:          d.MyRole,
 	}
 }
 
 func toSummaryResponse(s Summary) summaryResponse {
-	return summaryResponse{
-		ID:              s.ID,
-		Name:            s.Name,
-		DescriptionHTML: s.DescriptionHTML,
-		IconURL:         s.IconURL,
-		JoinMode:        string(s.JoinMode),
-		Capacity:        s.Capacity,
-		MinLevel:        s.MinLevel,
-		MemberCount:     s.MemberCount,
-		CreatedAt:       s.CreatedAt,
-		UpdatedAt:       s.UpdatedAt,
-	}
+	return summaryResponse(s)
 }

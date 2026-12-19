@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/tian841224/oneshort-backend/internal/party/domain"
 )
 
 type targetResponse struct {
@@ -25,7 +27,7 @@ type memberCharacterResponse struct {
 
 type slotMemberResponse struct {
 	MemberID         uuid.UUID                `json:"member_id"`
-	Role             string                   `json:"role"`
+	Role             domain.MemberRole        `json:"role"`
 	Character        *memberCharacterResponse `json:"character"`
 	PlaceholderLabel *string                  `json:"placeholder_label"`
 	JoinedAt         time.Time                `json:"joined_at"`
@@ -51,31 +53,31 @@ type viewerResponse struct {
 }
 
 type detailResponse struct {
-	ID               uuid.UUID      `json:"id"`
-	Kind             string         `json:"kind"`
-	Scope            string         `json:"scope"`
-	GuildID          *uuid.UUID     `json:"guild_id,omitempty"`
-	Timing           string         `json:"timing"`
-	ScheduledAt      *time.Time     `json:"scheduled_at"`
-	Type             string         `json:"type"`
-	Target           targetResponse `json:"target"`
-	Title            string         `json:"title"`
-	Note             string         `json:"note"`
-	Channel          *string        `json:"channel"`
-	RequiresPassword bool           `json:"requires_password"`
-	Password         *string        `json:"password"`
-	RequiresApproval bool           `json:"requires_approval"`
-	AllowUnlinked    bool           `json:"allow_unlinked"`
-	Status           string         `json:"status"`
-	HiddenReason     *string        `json:"hidden_reason"`
-	ActiveUntil      time.Time      `json:"active_until"`
-	CloseReason      *string        `json:"close_reason"`
-	ClosedAt         *time.Time     `json:"closed_at"`
-	Revision         int64          `json:"revision"`
-	CreatedAt        time.Time      `json:"created_at"`
-	UpdatedAt        time.Time      `json:"updated_at"`
-	Slots            []slotResponse `json:"slots"`
-	Viewer           viewerResponse `json:"viewer"`
+	ID               uuid.UUID            `json:"id"`
+	Kind             domain.Kind          `json:"kind"`
+	Scope            domain.Scope         `json:"scope"`
+	GuildID          *uuid.UUID           `json:"guild_id,omitempty"`
+	Timing           domain.Timing        `json:"timing"`
+	ScheduledAt      *time.Time           `json:"scheduled_at"`
+	Type             domain.Type          `json:"type"`
+	Target           targetResponse       `json:"target"`
+	Title            string               `json:"title"`
+	Note             string               `json:"note"`
+	Channel          *string              `json:"channel" contract:"pattern=^[0-9]{1,4}$"`
+	RequiresPassword bool                 `json:"requires_password"`
+	Password         *string              `json:"password"`
+	RequiresApproval bool                 `json:"requires_approval"`
+	AllowUnlinked    bool                 `json:"allow_unlinked"`
+	Status           domain.Status        `json:"status"`
+	HiddenReason     *domain.HiddenReason `json:"hidden_reason"`
+	ActiveUntil      time.Time            `json:"active_until"`
+	CloseReason      *domain.CloseReason  `json:"close_reason"`
+	ClosedAt         *time.Time           `json:"closed_at"`
+	Revision         int64                `json:"revision"`
+	CreatedAt        time.Time            `json:"created_at"`
+	UpdatedAt        time.Time            `json:"updated_at"`
+	Slots            []slotResponse       `json:"slots"`
+	Viewer           viewerResponse       `json:"viewer"`
 }
 
 func toSlotResponse(s Slot) slotResponse {
@@ -84,7 +86,7 @@ func toSlotResponse(s Slot) slotResponse {
 		IsRequired: s.IsRequired, IsOpen: s.IsOpen, Note: s.Note,
 	}
 	if s.Member != nil {
-		mr := &slotMemberResponse{MemberID: s.Member.MemberID, Role: s.Member.Role, PlaceholderLabel: s.Member.PlaceholderLabel, JoinedAt: s.Member.JoinedAt}
+		mr := &slotMemberResponse{MemberID: s.Member.MemberID, Role: domain.MemberRole(s.Member.Role), PlaceholderLabel: s.Member.PlaceholderLabel, JoinedAt: s.Member.JoinedAt}
 		if c := s.Member.Character; c != nil {
 			mr.Character = &memberCharacterResponse{ID: c.ID, Code: c.Code, Name: c.Name, JobClassID: c.JobClassID, Level: c.Level}
 		}
@@ -99,13 +101,13 @@ func toDetailResponse(d Detail) detailResponse {
 		slots[i] = toSlotResponse(s)
 	}
 	return detailResponse{
-		ID: d.ID, Kind: string(d.Kind), Scope: string(d.Scope), GuildID: d.GuildID, Timing: string(d.Timing), ScheduledAt: d.ScheduledAt,
-		Type:   string(d.Type),
+		ID: d.ID, Kind: d.Kind, Scope: d.Scope, GuildID: d.GuildID, Timing: d.Timing, ScheduledAt: d.ScheduledAt,
+		Type:   d.Type,
 		Target: targetResponse{RaidTargetID: d.Target.RaidTargetID, MapID: d.Target.MapID, CustomName: d.Target.CustomName, Name: d.Target.Name},
 		Title:  d.Title, Note: d.Note, Channel: d.Channel, RequiresPassword: d.RequiresPassword, Password: d.Password,
 		RequiresApproval: d.RequiresApproval, AllowUnlinked: d.AllowUnlinked,
-		Status: string(d.Status), HiddenReason: d.HiddenReason, ActiveUntil: d.ActiveUntil,
-		CloseReason: d.CloseReason, ClosedAt: d.ClosedAt, Revision: d.Revision, CreatedAt: d.CreatedAt, UpdatedAt: d.UpdatedAt,
+		Status: d.Status, HiddenReason: ptrAs[domain.HiddenReason](d.HiddenReason), ActiveUntil: d.ActiveUntil,
+		CloseReason: ptrAs[domain.CloseReason](d.CloseReason), ClosedAt: d.ClosedAt, Revision: d.Revision, CreatedAt: d.CreatedAt, UpdatedAt: d.UpdatedAt,
 		Slots:  slots,
 		Viewer: viewerResponse{IsMember: d.Viewer.IsMember, IsManager: d.Viewer.IsManager, IsVisitor: d.Viewer.IsVisitor, HasPendingApplication: d.Viewer.HasPendingApplication},
 	}
@@ -120,20 +122,20 @@ type leaderResponse struct {
 
 type summaryResponse struct {
 	ID               uuid.UUID       `json:"id"`
-	Kind             string          `json:"kind"`
-	Scope            string          `json:"scope"`
+	Kind             domain.Kind     `json:"kind"`
+	Scope            domain.Scope    `json:"scope"`
 	GuildID          *uuid.UUID      `json:"guild_id,omitempty"`
-	Timing           string          `json:"timing"`
+	Timing           domain.Timing   `json:"timing"`
 	ScheduledAt      *time.Time      `json:"scheduled_at"`
-	Type             string          `json:"type"`
+	Type             domain.Type     `json:"type"`
 	TargetName       string          `json:"target_name"`
 	Title            string          `json:"title"`
 	Note             *string         `json:"note,omitempty"`
-	Channel          *string         `json:"channel"`
+	Channel          *string         `json:"channel" contract:"pattern=^[0-9]{1,4}$"`
 	RequiresPassword bool            `json:"requires_password"`
 	RequiresApproval bool            `json:"requires_approval"`
 	AllowUnlinked    bool            `json:"allow_unlinked"`
-	Status           string          `json:"status"`
+	Status           domain.Status   `json:"status"`
 	ActiveUntil      time.Time       `json:"active_until"`
 	Revision         int64           `json:"revision"`
 	CreatedAt        time.Time       `json:"created_at"`
@@ -146,10 +148,10 @@ type summaryResponse struct {
 
 func toSummaryResponse(s Summary) summaryResponse {
 	r := summaryResponse{
-		ID: s.ID, Kind: string(s.Kind), Scope: string(s.Scope), GuildID: s.GuildID, Timing: string(s.Timing), ScheduledAt: s.ScheduledAt,
-		Type: string(s.Type), TargetName: s.TargetName, Title: s.Title, Note: s.Note, Channel: s.Channel,
+		ID: s.ID, Kind: s.Kind, Scope: s.Scope, GuildID: s.GuildID, Timing: s.Timing, ScheduledAt: s.ScheduledAt,
+		Type: s.Type, TargetName: s.TargetName, Title: s.Title, Note: s.Note, Channel: s.Channel,
 		RequiresPassword: s.RequiresPassword, RequiresApproval: s.RequiresApproval, AllowUnlinked: s.AllowUnlinked,
-		Status: string(s.Status), ActiveUntil: s.ActiveUntil, Revision: s.Revision, CreatedAt: s.CreatedAt,
+		Status: s.Status, ActiveUntil: s.ActiveUntil, Revision: s.Revision, CreatedAt: s.CreatedAt,
 		MemberCount: s.MemberCount, SlotCount: s.SlotCount, Slots: s.Slots, Preview: s.Preview,
 	}
 	if s.Leader != nil {

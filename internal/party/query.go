@@ -499,6 +499,15 @@ func validateFilter(f ListFilter) error {
 	return nil
 }
 
+// ptrAs 把資料庫讀出的可空字串轉成具名的列舉型別。
+func ptrAs[T ~string](v *string) *T {
+	if v == nil {
+		return nil
+	}
+	t := T(*v)
+	return &t
+}
+
 func ptrString[T ~string](v *T) *string {
 	if v == nil {
 		return nil

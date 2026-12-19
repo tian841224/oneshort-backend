@@ -16,20 +16,20 @@ import (
 )
 
 type updatePartyRequest struct {
-	Type             opt.Optional[domain.Type] `json:"type"`
+	Type             opt.Optional[domain.Type] `json:"type" contract:"nonnull"`
 	TargetRaidID     opt.Optional[uuid.UUID]   `json:"target_raid_id"`
 	TargetMapID      opt.Optional[int32]       `json:"target_map_id"`
 	TargetCustomName opt.Optional[string]      `json:"target_custom_name"`
-	Title            opt.Optional[string]      `json:"title"`
+	Title            opt.Optional[string]      `json:"title" contract:"nonnull"`
 	Note             opt.Optional[string]      `json:"note"`
-	Channel          opt.Optional[string]      `json:"channel"`
+	Channel          opt.Optional[string]      `json:"channel" contract:"pattern=^[0-9]{1,4}$"`
 	ScheduledAt      opt.Optional[time.Time]   `json:"scheduled_at"`
-	ActiveUntil      opt.Optional[time.Time]   `json:"active_until"`
-	RequiresPassword opt.Optional[bool]        `json:"requires_password"`
+	ActiveUntil      opt.Optional[time.Time]   `json:"active_until" contract:"nonnull"`
+	RequiresPassword opt.Optional[bool]        `json:"requires_password" contract:"nonnull"`
 	Password         opt.Optional[string]      `json:"password"`
-	RequiresApproval opt.Optional[bool]        `json:"requires_approval"`
-	AllowUnlinked    opt.Optional[bool]        `json:"allow_unlinked"`
-	Hidden           opt.Optional[bool]        `json:"hidden"`
+	RequiresApproval opt.Optional[bool]        `json:"requires_approval" contract:"nonnull"`
+	AllowUnlinked    opt.Optional[bool]        `json:"allow_unlinked" contract:"nonnull"`
+	Hidden           opt.Optional[bool]        `json:"hidden" contract:"nonnull"`
 }
 
 func (m *Module) handleUpdateParty(c *gin.Context) error {

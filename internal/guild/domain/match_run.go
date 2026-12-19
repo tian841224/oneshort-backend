@@ -4,12 +4,21 @@ package domain
 
 import "github.com/google/uuid"
 
+// MatchMode 是配對紀錄的來源：幹部手動或每週排程。
+type MatchMode string
+
 const (
-	MatchManual    = "MANUAL"
-	MatchScheduled = "SCHEDULED"
-	MatchDraft     = "DRAFT"
-	MatchGenerated = "GENERATED"
-	MatchCancelled = "CANCELLED"
+	MatchManual    MatchMode = "MANUAL"
+	MatchScheduled MatchMode = "SCHEDULED"
+)
+
+// MatchStatus 是配對紀錄的狀態。
+type MatchStatus string
+
+const (
+	MatchDraft     MatchStatus = "DRAFT"
+	MatchGenerated MatchStatus = "GENERATED"
+	MatchCancelled MatchStatus = "CANCELLED"
 )
 
 // MatchCompleted 只在確實建立隊伍時產生。

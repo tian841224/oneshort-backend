@@ -28,11 +28,11 @@ type createCharacterRequest struct {
 }
 
 type updateCharacterRequest struct {
-	Name       opt.Optional[string] `json:"name"`
-	Code       opt.Optional[string] `json:"code"`
-	JobClassID opt.Optional[int16]  `json:"job_class_id"`
-	Level      opt.Optional[int]    `json:"level"`
-	IsActive   opt.Optional[bool]   `json:"is_active"`
+	Name       opt.Optional[string] `json:"name" contract:"nonnull"`
+	Code       opt.Optional[string] `json:"code" contract:"nonnull"`
+	JobClassID opt.Optional[int16]  `json:"job_class_id" contract:"nonnull"`
+	Level      opt.Optional[int]    `json:"level" contract:"nonnull"`
+	IsActive   opt.Optional[bool]   `json:"is_active" contract:"nonnull"`
 }
 
 type updateSessionRequest struct {

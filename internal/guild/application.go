@@ -199,7 +199,7 @@ func (m *Module) ReviewJoinRequest(ctx context.Context, p principal.Principal, g
 			return err
 		}
 		decidedAt, err := q.UpdateGuildJoinRequest(ctx, sqlcgen.UpdateGuildJoinRequestParams{
-			GuildID: guildID, ID: requestID, Status: action.Decision(), Reason: reason, DecidedBy: fresh.AccountID, DecidedAt: m.clock.Now().UTC(),
+			GuildID: guildID, ID: requestID, Status: string(action.Decision()), Reason: reason, DecidedBy: fresh.AccountID, DecidedAt: m.clock.Now().UTC(),
 		})
 		if db.IsNoRows(err) {
 			return domain.ErrJoinRequestNotFound

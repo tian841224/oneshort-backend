@@ -38,12 +38,12 @@ type joinGuildResponse struct {
 }
 
 type reviewJoinRequest struct {
-	Action string  `json:"action" binding:"required"`
-	Reason *string `json:"reason" binding:"omitempty,max=500"`
+	Action domain.ReviewAction `json:"action" binding:"required"`
+	Reason *string             `json:"reason" binding:"omitempty,max=500"`
 }
 
 type changeGuildRoleRequest struct {
-	Role string `json:"role" binding:"required"`
+	Role domain.Role `json:"role" binding:"required"`
 }
 
 type transferLeadershipRequest struct {
@@ -136,7 +136,7 @@ func (m *Module) handleReviewJoinRequest(c *gin.Context) error {
 	if err := httpx.BindJSON(c, &req); err != nil {
 		return err
 	}
-	action, err := domain.ParseReviewAction(req.Action)
+	action, err := domain.ParseReviewAction(string(req.Action))
 	if err != nil {
 		return err
 	}
@@ -157,7 +157,7 @@ func (m *Module) handleChangeGuildRole(c *gin.Context) error {
 	if err := httpx.BindJSON(c, &req); err != nil {
 		return err
 	}
-	role, err := domain.ParseAssignableRole(req.Role)
+	role, err := domain.ParseAssignableRole(string(req.Role))
 	if err != nil {
 		return err
 	}

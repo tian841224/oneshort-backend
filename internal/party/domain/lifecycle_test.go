@@ -79,7 +79,7 @@ func TestIdleProgress(t *testing.T) {
 		{"舊訊息不重算", 120 * min, 115 * min, "FINAL_WARNED", nil, at(-min), domain.IdleClose},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			state := domain.IdleState{Activity: start, UpdatedAt: *at(tc.updated), Stage: tc.stage, ScheduledAt: tc.scheduled}
+			state := domain.IdleState{Activity: start, UpdatedAt: *at(tc.updated), Stage: domain.IdleStage(tc.stage), ScheduledAt: tc.scheduled}
 			action, activity := state.Next(*at(tc.now), tc.chat)
 			require.Equal(t, tc.want, action)
 			if tc.chat != nil && tc.chat.After(start) {

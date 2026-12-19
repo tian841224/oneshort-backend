@@ -35,7 +35,10 @@ const (
 // GrantTTL 是密碼驗證成功後，檢視隊伍詳情的授權有效時間。
 const GrantTTL = 24 * time.Hour
 
-var channelRe = regexp.MustCompile(`^[0-9]{1,4}$`)
+// ChannelPattern 是遊戲頻道的格式：1–4 位數字。
+const ChannelPattern = `^[0-9]{1,4}$`
+
+var channelRe = regexp.MustCompile(ChannelPattern)
 
 // Kind 是隊伍種類：一般或快速。
 type Kind string
@@ -98,6 +101,14 @@ const (
 func (s Status) Valid() bool {
 	return s == StatusRecruiting || s == StatusActive || s == StatusHidden || s == StatusClosed
 }
+
+// MemberRole 是成員在隊伍中的角色。
+type MemberRole string
+
+const (
+	RoleLeader MemberRole = "LEADER"
+	RoleMember MemberRole = "MEMBER"
+)
 
 // SlotInput 是建立時單一席位的條件；空的 JobClassIDs 代表不限職業，nil 等級代表不限。
 // CharacterID 是隊長放進此席的自己的其他角色，不受席位條件限制；第一席固定是隊長，不能指定。

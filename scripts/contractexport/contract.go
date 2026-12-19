@@ -27,6 +27,9 @@ type input struct {
 	Ops        []realtime.ClientOpHandler
 	Events     map[string]any
 	ErrorCodes []string
+	// FieldEnums 指定以 string 表示、但值屬於某個具名列舉的欄位，契約改引用該列舉。
+	// 用於無法引用業務模組型別的即時事件 payload。
+	FieldEnums map[fieldRef]reflect.Type
 	Root       string
 }
 
@@ -39,6 +42,9 @@ func refTo(name string) object { return object{"$ref": "#/components/schemas/" +
 func build(in input) (object, []string, error) {
 	g := newGenerator(in.Root)
 	g.names[reflect.TypeFor[httpx.Problem]()] = "Problem"
+	if err := g.setFieldEnums(in.FieldEnums); err != nil {
+		return nil, nil, err
+	}
 
 	paths := object{}
 	opIDs := map[string]string{}
@@ -61,6 +67,9 @@ func build(in input) (object, []string, error) {
 		return nil, nil, err
 	}
 	if _, err := g.schema(reflect.TypeFor[httpx.Problem](), modeResponse); err != nil {
+		return nil, nil, err
+	}
+	if err := g.checkFieldEnumsUsed(); err != nil {
 		return nil, nil, err
 	}
 	codes := slices.Sorted(slices.Values(in.ErrorCodes))

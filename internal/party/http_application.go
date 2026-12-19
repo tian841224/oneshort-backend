@@ -28,7 +28,7 @@ type applyRequest struct {
 }
 
 type reviewRequest struct {
-	Action string `json:"action" binding:"required"`
+	Action domain.ReviewAction `json:"action" binding:"required"`
 }
 
 type listApplicationsQuery struct {
@@ -37,13 +37,13 @@ type listApplicationsQuery struct {
 }
 
 type applicationResponse struct {
-	ID              uuid.UUID  `json:"id"`
-	PartyID         uuid.UUID  `json:"party_id"`
-	CharacterID     uuid.UUID  `json:"character_id"`
-	PreferredSlotID *uuid.UUID `json:"preferred_slot_id"`
-	Status          string     `json:"status"`
-	CreatedAt       time.Time  `json:"created_at"`
-	DecidedAt       *time.Time `json:"decided_at"`
+	ID              uuid.UUID         `json:"id"`
+	PartyID         uuid.UUID         `json:"party_id"`
+	CharacterID     uuid.UUID         `json:"character_id"`
+	PreferredSlotID *uuid.UUID        `json:"preferred_slot_id"`
+	Status          ApplicationStatus `json:"status"`
+	CreatedAt       time.Time         `json:"created_at"`
+	DecidedAt       *time.Time        `json:"decided_at"`
 }
 
 type pendingApplicationResponse struct {
@@ -94,7 +94,7 @@ func (m *Module) handleReviewApplication(c *gin.Context) error {
 	if err := httpx.BindJSON(c, &req); err != nil {
 		return err
 	}
-	action, err := domain.ParseReviewAction(req.Action)
+	action, err := domain.ParseReviewAction(string(req.Action))
 	if err != nil {
 		return err
 	}
