@@ -137,7 +137,7 @@ func (m *Module) handleDiscordCallback(c *gin.Context) error {
 		return err
 	}
 	httpx.SetSessionCookie(c, out.Token, out.CookieMaxAge)
-	c.Header(sessionChangedHeader, "changed")
+	c.Header(httpx.SessionChangedHeader, "changed")
 	resp := discordLoginResponse{
 		GuestEnded: toGuestEndedResponse(out.GuestEnded),
 		Account:    meAccount{ID: out.AccountID, Kind: AccountKind(out.Kind), IsAdmin: out.IsAdmin},
@@ -221,7 +221,7 @@ func (m *Module) handleConfirmAccountMerge(c *gin.Context) error {
 		return err
 	}
 	httpx.SetSessionCookie(c, out.Token, out.CookieMaxAge)
-	c.Header(sessionChangedHeader, "changed")
+	c.Header(httpx.SessionChangedHeader, "changed")
 	c.JSON(http.StatusOK, confirmAccountMergeResponse{
 		Account:      meAccount{ID: out.AccountID, Kind: AccountKind(out.Kind), IsAdmin: out.IsAdmin},
 		Character:    toMECharacter(out.Character),

@@ -1,5 +1,112 @@
 {
   "components": {
+    "headers": {
+      "IdempotentReplayed": {
+        "description": "這是同一個 Idempotency-Key 先前請求的結果重放。交易已完成的請求不論成功或錯誤都會重放，只還原狀態碼與內容，不含 Set-Cookie 與其他標頭。",
+        "schema": {
+          "enum": [
+            "true"
+          ],
+          "type": "string"
+        }
+      },
+      "RetryAfter": {
+        "description": "建議等待的秒數，伺服器能估計等待時間時才附上。",
+        "schema": {
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "SessionChanged": {
+        "description": "session 已換發或清除，前端要重建 WebSocket 連線。冪等重放的回應不帶。",
+        "schema": {
+          "enum": [
+            "changed"
+          ],
+          "type": "string"
+        }
+      }
+    },
+    "parameters": {
+      "IdempotencyKey": {
+        "description": "有 session 時才生效。同一個帳號以同一個鍵重送相同請求，24 小時內回傳第一次的結果，不重複執行。鍵用於不同請求回 409 IDEMPOTENCY_KEY_MISMATCH，第一次的請求還在處理回 409 REQUEST_IN_PROGRESS。",
+        "in": "header",
+        "name": "Idempotency-Key",
+        "required": false,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      }
+    },
+    "responses": {
+      "IdempotentServiceUnavailable": {
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description": "暫時無法服務",
+        "headers": {
+          "Idempotent-Replayed": {
+            "$ref": "#/components/headers/IdempotentReplayed"
+          },
+          "Retry-After": {
+            "$ref": "#/components/headers/RetryAfter"
+          }
+        }
+      },
+      "IdempotentTooManyRequests": {
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description": "請求過於頻繁",
+        "headers": {
+          "Idempotent-Replayed": {
+            "$ref": "#/components/headers/IdempotentReplayed"
+          },
+          "Retry-After": {
+            "$ref": "#/components/headers/RetryAfter"
+          }
+        }
+      },
+      "ServiceUnavailable": {
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description": "暫時無法服務",
+        "headers": {
+          "Retry-After": {
+            "$ref": "#/components/headers/RetryAfter"
+          }
+        }
+      },
+      "TooManyRequests": {
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description": "請求過於頻繁",
+        "headers": {
+          "Retry-After": {
+            "$ref": "#/components/headers/RetryAfter"
+          }
+        }
+      }
+    },
     "schemas": {
       "CatalogJobClassItem": {
         "properties": {
@@ -7057,6 +7164,12 @@
             },
             "description": "成功"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "content": {
               "application/problem+json": {
@@ -7077,9 +7190,25 @@
     "/admin/announcements": {
       "delete": {
         "operationId": "moderationClearAnnouncements",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
         "responses": {
           "204": {
-            "description": "成功，無內容"
+            "description": "成功，無內容",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -7089,7 +7218,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -7129,6 +7263,12 @@
             },
             "description": "成功"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "content": {
               "application/problem+json": {
@@ -7147,6 +7287,11 @@
       },
       "post": {
         "operationId": "moderationCreateAnnouncement",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -7166,7 +7311,18 @@
                 }
               }
             },
-            "description": "已建立"
+            "description": "已建立",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -7176,7 +7332,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -7199,6 +7360,12 @@
             },
             "description": "成功"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "content": {
               "application/problem+json": {
@@ -7217,6 +7384,11 @@
       },
       "put": {
         "operationId": "moderationPutPrimary",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -7236,7 +7408,12 @@
                 }
               }
             },
-            "description": "成功"
+            "description": "成功",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           },
           "201": {
             "content": {
@@ -7246,7 +7423,18 @@
                 }
               }
             },
-            "description": "已建立"
+            "description": "已建立",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -7256,7 +7444,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -7277,11 +7470,25 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "responses": {
           "204": {
-            "description": "成功，無內容"
+            "description": "成功，無內容",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -7291,7 +7498,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -7310,6 +7522,9 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -7331,7 +7546,18 @@
                 }
               }
             },
-            "description": "成功"
+            "description": "成功",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -7341,7 +7567,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -7399,6 +7630,12 @@
             },
             "description": "成功"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "content": {
               "application/problem+json": {
@@ -7418,6 +7655,11 @@
       },
       "post": {
         "operationId": "moderationBan",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -7437,7 +7679,18 @@
                 }
               }
             },
-            "description": "已建立"
+            "description": "已建立",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -7447,7 +7700,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -7469,11 +7727,25 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "responses": {
           "204": {
-            "description": "成功，無內容"
+            "description": "成功，無內容",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -7483,7 +7755,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -7534,6 +7811,12 @@
             },
             "description": "成功"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "content": {
               "application/problem+json": {
@@ -7577,6 +7860,12 @@
             },
             "description": "成功"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "content": {
               "application/problem+json": {
@@ -7605,6 +7894,9 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -7626,7 +7918,18 @@
                 }
               }
             },
-            "description": "成功"
+            "description": "成功",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -7636,7 +7939,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -7695,6 +8003,12 @@
             },
             "description": "成功"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "content": {
               "application/problem+json": {
@@ -7725,11 +8039,25 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "responses": {
           "204": {
-            "description": "成功，無內容"
+            "description": "成功，無內容",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -7739,7 +8067,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -7752,9 +8085,25 @@
     "/admin/notice": {
       "delete": {
         "operationId": "moderationClearNotice",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
         "responses": {
           "204": {
-            "description": "成功，無內容"
+            "description": "成功，無內容",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -7764,7 +8113,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -7785,6 +8139,12 @@
             },
             "description": "成功"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "content": {
               "application/problem+json": {
@@ -7803,6 +8163,11 @@
       },
       "put": {
         "operationId": "moderationReplaceNotice",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -7822,7 +8187,18 @@
                 }
               }
             },
-            "description": "成功"
+            "description": "成功",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -7832,7 +8208,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -7891,6 +8272,12 @@
             },
             "description": "成功"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "content": {
               "application/problem+json": {
@@ -7921,11 +8308,25 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "responses": {
           "204": {
-            "description": "成功，無內容"
+            "description": "成功，無內容",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -7935,7 +8336,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -7958,6 +8364,12 @@
               }
             },
             "description": "成功"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "content": {
@@ -8010,6 +8422,12 @@
             },
             "description": "成功"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "content": {
               "application/problem+json": {
@@ -8040,6 +8458,12 @@
               }
             },
             "description": "成功"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "content": {
@@ -8081,6 +8505,12 @@
               }
             },
             "description": "成功"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "content": {
@@ -8129,7 +8559,18 @@
                 }
               }
             },
-            "description": "成功"
+            "description": "成功",
+            "headers": {
+              "X-Oneshort-Session": {
+                "$ref": "#/components/headers/SessionChanged"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "content": {
@@ -8151,9 +8592,28 @@
     "/auth/logout": {
       "post": {
         "operationId": "identityLogout",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
         "responses": {
           "204": {
-            "description": "成功，無內容"
+            "description": "成功，無內容",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              },
+              "X-Oneshort-Session": {
+                "$ref": "#/components/headers/SessionChanged"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -8163,7 +8623,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -8194,7 +8659,18 @@
                 }
               }
             },
-            "description": "成功"
+            "description": "成功",
+            "headers": {
+              "X-Oneshort-Session": {
+                "$ref": "#/components/headers/SessionChanged"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "content": {
@@ -8236,6 +8712,12 @@
               }
             },
             "description": "成功"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "content": {
@@ -8287,6 +8769,12 @@
             },
             "description": "成功"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "content": {
               "application/problem+json": {
@@ -8306,6 +8794,11 @@
       },
       "post": {
         "operationId": "moderationSubmitBugReport",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -8325,7 +8818,18 @@
                 }
               }
             },
-            "description": "已建立"
+            "description": "已建立",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -8335,7 +8839,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -8358,6 +8867,12 @@
               }
             },
             "description": "成功"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "content": {
@@ -8389,6 +8904,12 @@
               }
             },
             "description": "成功"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "content": {
@@ -8431,6 +8952,12 @@
             },
             "description": "成功"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "content": {
               "application/problem+json": {
@@ -8451,6 +8978,11 @@
     "/dev/sessions": {
       "post": {
         "operationId": "identityCreateDevSession",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -8470,7 +9002,21 @@
                 }
               }
             },
-            "description": "成功"
+            "description": "成功",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              },
+              "X-Oneshort-Session": {
+                "$ref": "#/components/headers/SessionChanged"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -8480,7 +9026,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -8512,7 +9063,18 @@
                 }
               }
             },
-            "description": "已建立"
+            "description": "已建立",
+            "headers": {
+              "X-Oneshort-Session": {
+                "$ref": "#/components/headers/SessionChanged"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "content": {
@@ -8580,6 +9142,12 @@
             },
             "description": "成功"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "content": {
               "application/problem+json": {
@@ -8598,6 +9166,11 @@
       },
       "post": {
         "operationId": "guildCreateGuild",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -8617,7 +9190,18 @@
                 }
               }
             },
-            "description": "已建立"
+            "description": "已建立",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -8627,7 +9211,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -8648,11 +9237,25 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "responses": {
           "204": {
-            "description": "成功，無內容"
+            "description": "成功，無內容",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -8662,7 +9265,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -8694,6 +9302,12 @@
             },
             "description": "成功"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "content": {
               "application/problem+json": {
@@ -8721,6 +9335,9 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -8742,7 +9359,18 @@
                 }
               }
             },
-            "description": "成功"
+            "description": "成功",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -8752,7 +9380,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -8786,6 +9419,12 @@
             },
             "description": "成功"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "content": {
               "application/problem+json": {
@@ -8813,6 +9452,9 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -8834,7 +9476,18 @@
                 }
               }
             },
-            "description": "已建立"
+            "description": "已建立",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -8844,7 +9497,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -8874,11 +9532,25 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "responses": {
           "204": {
-            "description": "成功，無內容"
+            "description": "成功，無內容",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -8888,7 +9560,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -8916,6 +9593,9 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -8937,7 +9617,18 @@
                 }
               }
             },
-            "description": "成功"
+            "description": "成功",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -8947,7 +9638,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -8981,6 +9677,12 @@
             },
             "description": "成功"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "content": {
               "application/problem+json": {
@@ -9008,6 +9710,9 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -9029,7 +9734,18 @@
                 }
               }
             },
-            "description": "成功"
+            "description": "成功",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -9039,7 +9755,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -9090,6 +9811,12 @@
             },
             "description": "成功"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "content": {
               "application/problem+json": {
@@ -9117,6 +9844,9 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -9138,7 +9868,18 @@
                 }
               }
             },
-            "description": "已建立"
+            "description": "已建立",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -9148,7 +9889,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -9178,6 +9924,9 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -9192,7 +9941,18 @@
         },
         "responses": {
           "204": {
-            "description": "成功，無內容"
+            "description": "成功，無內容",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -9202,7 +9962,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -9223,6 +9988,9 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -9237,7 +10005,18 @@
         },
         "responses": {
           "204": {
-            "description": "成功，無內容"
+            "description": "成功，無內容",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -9247,7 +10026,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -9289,6 +10073,12 @@
               }
             },
             "description": "成功"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "content": {
@@ -9357,6 +10147,12 @@
             },
             "description": "成功"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "content": {
               "application/problem+json": {
@@ -9384,6 +10180,9 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -9405,7 +10204,18 @@
                 }
               }
             },
-            "description": "成功"
+            "description": "成功",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -9415,7 +10225,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -9457,6 +10272,12 @@
             },
             "description": "成功"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "content": {
               "application/problem+json": {
@@ -9495,6 +10316,9 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -9516,7 +10340,18 @@
                 }
               }
             },
-            "description": "成功"
+            "description": "成功",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -9526,7 +10361,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -9559,6 +10399,12 @@
               }
             },
             "description": "成功"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "content": {
@@ -9602,6 +10448,12 @@
             },
             "description": "成功"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "content": {
               "application/problem+json": {
@@ -9629,6 +10481,9 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -9650,7 +10505,18 @@
                 }
               }
             },
-            "description": "成功"
+            "description": "成功",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -9660,7 +10526,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -9711,6 +10582,12 @@
             },
             "description": "成功"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "content": {
               "application/problem+json": {
@@ -9740,11 +10617,25 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "responses": {
           "204": {
-            "description": "成功，無內容"
+            "description": "成功，無內容",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -9754,7 +10645,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -9784,11 +10680,25 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "responses": {
           "204": {
-            "description": "成功，無內容"
+            "description": "成功，無內容",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -9798,7 +10708,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -9826,6 +10741,9 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -9840,7 +10758,18 @@
         },
         "responses": {
           "204": {
-            "description": "成功，無內容"
+            "description": "成功，無內容",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -9850,7 +10779,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -9901,6 +10835,12 @@
             },
             "description": "成功"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "content": {
               "application/problem+json": {
@@ -9931,6 +10871,12 @@
               }
             },
             "description": "成功"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "content": {
@@ -9963,6 +10909,12 @@
             },
             "description": "成功"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "content": {
               "application/problem+json": {
@@ -9983,6 +10935,11 @@
     "/me/account-merges": {
       "post": {
         "operationId": "identityConfirmAccountMerge",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -10002,7 +10959,21 @@
                 }
               }
             },
-            "description": "成功"
+            "description": "成功",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              },
+              "X-Oneshort-Session": {
+                "$ref": "#/components/headers/SessionChanged"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -10012,7 +10983,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -10063,6 +11039,12 @@
             },
             "description": "成功"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "content": {
               "application/problem+json": {
@@ -10094,6 +11076,12 @@
             },
             "description": "成功"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "content": {
               "application/problem+json": {
@@ -10112,6 +11100,11 @@
       },
       "post": {
         "operationId": "identityCreateCharacter",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -10131,7 +11124,18 @@
                 }
               }
             },
-            "description": "已建立"
+            "description": "已建立",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -10141,7 +11145,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -10162,11 +11171,25 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "responses": {
           "204": {
-            "description": "成功，無內容"
+            "description": "成功，無內容",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -10176,7 +11199,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -10195,6 +11223,9 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -10216,7 +11247,18 @@
                 }
               }
             },
-            "description": "成功"
+            "description": "成功",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -10226,7 +11268,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -10268,6 +11315,12 @@
             },
             "description": "成功"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "content": {
               "application/problem+json": {
@@ -10287,6 +11340,11 @@
       },
       "post": {
         "operationId": "messagingOpenDirect",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -10306,7 +11364,18 @@
                 }
               }
             },
-            "description": "成功"
+            "description": "成功",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -10316,7 +11385,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -10338,11 +11412,25 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "responses": {
           "204": {
-            "description": "成功，無內容"
+            "description": "成功，無內容",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -10352,7 +11440,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -10404,6 +11497,12 @@
             },
             "description": "成功"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "content": {
               "application/problem+json": {
@@ -10434,6 +11533,9 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -10448,7 +11550,18 @@
         },
         "responses": {
           "204": {
-            "description": "成功，無內容"
+            "description": "成功，無內容",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -10458,7 +11571,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -10501,6 +11619,12 @@
             },
             "description": "成功"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "content": {
               "application/problem+json": {
@@ -10521,9 +11645,25 @@
     "/me/identities/discord": {
       "delete": {
         "operationId": "identityUnlinkDiscord",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
         "responses": {
           "204": {
-            "description": "成功，無內容"
+            "description": "成功，無內容",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -10533,7 +11673,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -10543,6 +11688,11 @@
       },
       "post": {
         "operationId": "identityLinkDiscord",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -10562,7 +11712,12 @@
                 }
               }
             },
-            "description": "成功"
+            "description": "成功",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           },
           "409": {
             "content": {
@@ -10579,7 +11734,18 @@
                 }
               }
             },
-            "description": "衝突"
+            "description": "衝突",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -10589,7 +11755,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -10609,11 +11780,25 @@
             "schema": {
               "$ref": "#/components/schemas/MessagingDeleteStatus"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "responses": {
           "204": {
-            "description": "成功，無內容"
+            "description": "成功，無內容",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -10623,7 +11808,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -10663,6 +11853,12 @@
             },
             "description": "成功"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "content": {
               "application/problem+json": {
@@ -10681,6 +11877,11 @@
       },
       "patch": {
         "operationId": "messagingMarkAllNotificationsRead",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -10700,7 +11901,18 @@
                 }
               }
             },
-            "description": "成功"
+            "description": "成功",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -10710,7 +11922,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -10732,6 +11949,12 @@
               }
             },
             "description": "成功"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "content": {
@@ -10762,11 +11985,25 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "responses": {
           "204": {
-            "description": "成功，無內容"
+            "description": "成功，無內容",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -10776,7 +12013,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -10795,6 +12037,9 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -10816,7 +12061,18 @@
                 }
               }
             },
-            "description": "成功"
+            "description": "成功",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -10826,7 +12082,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -10868,6 +12129,12 @@
             },
             "description": "成功"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "content": {
               "application/problem+json": {
@@ -10888,6 +12155,11 @@
     "/me/pin": {
       "put": {
         "operationId": "identityUpdatePIN",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -10900,7 +12172,18 @@
         },
         "responses": {
           "204": {
-            "description": "成功，無內容"
+            "description": "成功，無內容",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -10910,7 +12193,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -10922,6 +12210,11 @@
     "/me/session": {
       "patch": {
         "operationId": "identitySwitchSessionCharacter",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -10941,7 +12234,18 @@
                 }
               }
             },
-            "description": "成功"
+            "description": "成功",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -10951,7 +12255,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -10973,6 +12282,12 @@
               }
             },
             "description": "成功"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "content": {
@@ -11099,6 +12414,12 @@
             },
             "description": "成功"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "content": {
               "application/problem+json": {
@@ -11117,6 +12438,11 @@
       },
       "post": {
         "operationId": "partyCreateParty",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -11136,7 +12462,18 @@
                 }
               }
             },
-            "description": "已建立"
+            "description": "已建立",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -11146,7 +12483,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -11158,6 +12500,11 @@
     "/parties/quick-join": {
       "post": {
         "operationId": "partyQuickJoin",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -11177,7 +12524,18 @@
                 }
               }
             },
-            "description": "成功"
+            "description": "成功",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -11187,7 +12545,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -11208,11 +12571,25 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "responses": {
           "204": {
-            "description": "成功，無內容"
+            "description": "成功，無內容",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -11222,7 +12599,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -11254,6 +12636,12 @@
             },
             "description": "成功"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "content": {
               "application/problem+json": {
@@ -11281,6 +12669,9 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -11302,7 +12693,18 @@
                 }
               }
             },
-            "description": "成功"
+            "description": "成功",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -11312,7 +12714,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -11331,6 +12738,9 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -11352,7 +12762,18 @@
                 }
               }
             },
-            "description": "成功"
+            "description": "成功",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -11362,7 +12783,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -11413,6 +12839,12 @@
             },
             "description": "成功"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "content": {
               "application/problem+json": {
@@ -11440,6 +12872,9 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -11461,7 +12896,18 @@
                 }
               }
             },
-            "description": "已建立"
+            "description": "已建立",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -11471,7 +12917,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -11501,11 +12952,25 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "responses": {
           "204": {
-            "description": "成功，無內容"
+            "description": "成功，無內容",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -11515,7 +12980,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -11543,6 +13013,9 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -11564,7 +13037,18 @@
                 }
               }
             },
-            "description": "成功"
+            "description": "成功",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -11574,7 +13058,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -11595,11 +13084,25 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "responses": {
           "204": {
-            "description": "成功，無內容"
+            "description": "成功，無內容",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -11609,7 +13112,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -11630,6 +13138,9 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -11644,7 +13155,18 @@
         },
         "responses": {
           "204": {
-            "description": "成功，無內容"
+            "description": "成功，無內容",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -11654,7 +13176,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -11692,11 +13219,25 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "responses": {
           "204": {
-            "description": "成功，無內容"
+            "description": "成功，無內容",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -11706,7 +13247,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -11736,11 +13282,25 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "responses": {
           "204": {
-            "description": "成功，無內容"
+            "description": "成功，無內容",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -11750,7 +13310,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -11784,6 +13349,12 @@
             },
             "description": "成功"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "content": {
               "application/problem+json": {
@@ -11813,6 +13384,9 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -11827,7 +13401,18 @@
         },
         "responses": {
           "204": {
-            "description": "成功，無內容"
+            "description": "成功，無內容",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -11837,7 +13422,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -11858,6 +13448,9 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -11879,7 +13472,18 @@
                 }
               }
             },
-            "description": "已建立"
+            "description": "已建立",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -11889,7 +13493,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -11919,11 +13528,25 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "responses": {
           "204": {
-            "description": "成功，無內容"
+            "description": "成功，無內容",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -11933,7 +13556,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -11961,6 +13589,9 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -11982,7 +13613,18 @@
                 }
               }
             },
-            "description": "成功"
+            "description": "成功",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -11992,7 +13634,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -12013,11 +13660,25 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "responses": {
           "204": {
-            "description": "成功，無內容"
+            "description": "成功，無內容",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -12027,7 +13688,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -12046,6 +13712,9 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -12060,7 +13729,18 @@
         },
         "responses": {
           "204": {
-            "description": "成功，無內容"
+            "description": "成功，無內容",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/IdempotentTooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/IdempotentServiceUnavailable"
           },
           "default": {
             "content": {
@@ -12070,7 +13750,12 @@
                 }
               }
             },
-            "description": "錯誤"
+            "description": "錯誤",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           }
         },
         "tags": [
@@ -12092,6 +13777,12 @@
               }
             },
             "description": "成功"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "content": {
@@ -12179,6 +13870,12 @@
             },
             "description": "成功"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "content": {
               "application/problem+json": {
@@ -12210,6 +13907,12 @@
               }
             },
             "description": "成功"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "content": {

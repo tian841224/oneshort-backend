@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -129,8 +130,15 @@ func TestPaths(t *testing.T) {
 		at(t, update, "responses", "409", "content", "application/problem+json", "schema"))
 
 	del := at(t, doc, "paths", "/items/{itemId}/tags/{tag}", "delete").(map[string]any)
-	require.Equal(t, map[string]any{"description": "成功，無內容"}, at(t, del, "responses", "204"))
-	require.Len(t, del["parameters"], 2, "沒有 URI struct 時路徑參數由 Path 推導")
+	require.Equal(t, "成功，無內容", at(t, del, "responses", "204", "description"))
+	require.NotContains(t, at(t, del, "responses", "204"), "content")
+	var pathParams []any
+	for _, p := range del["parameters"].([]any) {
+		if p.(map[string]any)["in"] == "path" {
+			pathParams = append(pathParams, p)
+		}
+	}
+	require.Len(t, pathParams, 2, "沒有 URI struct 時路徑參數由 Path 推導")
 	require.NotContains(t, del, "requestBody")
 
 	put := at(t, doc, "paths", "/primary", "put").(map[string]any)
@@ -143,6 +151,71 @@ func TestPaths(t *testing.T) {
 	require.NotContains(t, at(t, doc, "paths"), "/hooks", "webhook 路由不輸出")
 	require.Equal(t, false, at(t, doc, "paths", "/hidden", "get", "x-oneshort-mounted"))
 	require.NotContains(t, list, "x-oneshort-mounted")
+}
+
+func TestHeaders(t *testing.T) {
+	doc, _ := buildJSON(t, fixtureInput())
+	idemParam := map[string]any{"$ref": "#/components/parameters/IdempotencyKey"}
+	replayed := map[string]any{"$ref": "#/components/headers/IdempotentReplayed"}
+
+	key := at(t, doc, "components", "parameters", "IdempotencyKey").(map[string]any)
+	require.Equal(t, "Idempotency-Key", key["name"])
+	require.Equal(t, "header", key["in"])
+	require.Equal(t, false, key["required"])
+	require.Equal(t, map[string]any{"type": "string", "format": "uuid"}, key["schema"])
+	require.Equal(t, map[string]any{"type": "string", "enum": []any{"true"}}, at(t, doc, "components", "headers", "IdempotentReplayed", "schema"))
+	require.Equal(t, map[string]any{"type": "string", "enum": []any{"changed"}}, at(t, doc, "components", "headers", "SessionChanged", "schema"))
+	require.Equal(t, map[string]any{"type": "integer", "minimum": float64(1)}, at(t, doc, "components", "headers", "RetryAfter", "schema"))
+	retryAfter := map[string]any{"$ref": "#/components/headers/RetryAfter"}
+	for _, name := range []string{"TooManyRequests", "ServiceUnavailable"} {
+		resp := at(t, doc, "components", "responses", name).(map[string]any)
+		require.Equal(t, map[string]any{"Retry-After": retryAfter}, resp["headers"], name)
+		require.Equal(t, ref("Problem"), at(t, resp, "content", "application/problem+json", "schema"), name)
+		resp = at(t, doc, "components", "responses", "Idempotent"+name).(map[string]any)
+		require.Equal(t, map[string]any{"Retry-After": retryAfter, "Idempotent-Replayed": replayed}, resp["headers"], name)
+		require.Equal(t, ref("Problem"), at(t, resp, "content", "application/problem+json", "schema"), name)
+	}
+
+	create := at(t, doc, "paths", "/items", "post").(map[string]any)
+	require.Contains(t, create["parameters"], idemParam, "有 session 的寫入接受冪等鍵")
+	require.Equal(t, map[string]any{"Idempotent-Replayed": replayed}, at(t, create, "responses", "201", "headers"))
+	del := at(t, doc, "paths", "/items/{itemId}/tags/{tag}", "delete").(map[string]any)
+	require.Contains(t, del["parameters"], idemParam, "DELETE 也接受冪等鍵")
+	require.Equal(t, map[string]any{"Idempotent-Replayed": replayed}, at(t, del, "responses", "204", "headers"))
+	update := at(t, doc, "paths", "/items/{itemId}", "patch").(map[string]any)
+	require.Equal(t, map[string]any{"Idempotent-Replayed": replayed}, at(t, update, "responses", "409", "headers"),
+		"交易 commit 後回的錯誤也會重放")
+	require.Equal(t, map[string]any{"Idempotent-Replayed": replayed}, at(t, update, "responses", "default", "headers"))
+
+	list := at(t, doc, "paths", "/items", "get").(map[string]any)
+	require.NotContains(t, list["parameters"], idemParam, "讀取不接受冪等鍵")
+	require.NotContains(t, at(t, list, "responses", "200"), "headers")
+	require.NotContains(t, at(t, list, "responses", "default"), "headers")
+
+	session := at(t, doc, "paths", "/sessions", "post").(map[string]any)
+	require.NotContains(t, session, "parameters", "依 IP 限流的公開寫入不接受冪等鍵")
+	require.Equal(t, map[string]any{"X-Oneshort-Session": map[string]any{"$ref": "#/components/headers/SessionChanged"}},
+		at(t, session, "responses", "201", "headers"))
+
+	for _, op := range []map[string]any{list, session} {
+		require.Equal(t, map[string]any{"$ref": "#/components/responses/TooManyRequests"}, at(t, op, "responses", "429"))
+		require.Equal(t, map[string]any{"$ref": "#/components/responses/ServiceUnavailable"}, at(t, op, "responses", "503"))
+	}
+	for _, op := range []map[string]any{create, del, update} {
+		require.Equal(t, map[string]any{"$ref": "#/components/responses/IdempotentTooManyRequests"}, at(t, op, "responses", "429"))
+		require.Equal(t, map[string]any{"$ref": "#/components/responses/IdempotentServiceUnavailable"}, at(t, op, "responses", "503"))
+	}
+}
+
+func TestHeaders_RejectsOwnRetryResponses(t *testing.T) {
+	for _, st := range []int{http.StatusTooManyRequests, http.StatusServiceUnavailable} {
+		in := fixtureInput()
+		routes := slices.Clone(in.Groups[0].Routes)
+		routes[0].Errors = map[int]any{st: httpx.Problem{}}
+		in.Groups[0].Routes = routes
+		_, _, err := build(in)
+		require.ErrorContains(t, err, "共用回應", st)
+	}
 }
 
 func TestSchemas(t *testing.T) {

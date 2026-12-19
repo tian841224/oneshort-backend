@@ -62,6 +62,18 @@ type Route struct {
 	Statuses []int
 	// Errors 宣告在 problem+json 之外多帶欄位的錯誤回應，鍵是 HTTP 狀態碼。
 	Errors map[int]any
+	// SessionChanged 宣告成功回應會帶 SessionChangedHeader（handler 換發或清除 session 時自行加上）。
+	SessionChanged bool
+}
+
+// AcceptsIdempotencyKey 回報 Mount 是否替這條路由處理 Idempotency-Key：webhook 與讀取不處理，
+// 依 IP 限流的公開寫入要啟用 IdempotentWithSession 才處理。請求還要帶有 session，鍵才生效。
+func (rt Route) AcceptsIdempotencyKey() bool {
+	if rt.VerifyWebhook != nil || !isWriteMethod(rt.Method) {
+		return false
+	}
+	publicByIP := rt.Access == AccessPublic && rateLimitClass(rt).ByIP()
+	return !publicByIP || rt.IdempotentWithSession
 }
 
 // NoBody 宣告寫入路由不讀取請求 body。
@@ -174,7 +186,7 @@ func Mount(group gin.IRoutes, opts MountOptions, routes []Route) error {
 		} else {
 			chain = []gin.HandlerFunc{sessMW, accessMW, limitMW}
 		}
-		if opts.Idempotency != nil && write && (!publicByIP || rt.IdempotentWithSession) {
+		if opts.Idempotency != nil && rt.AcceptsIdempotencyKey() {
 			chain = append(chain, idempotent(opts.Idempotency, ew, rt.AuthorizeReplay))
 		}
 		if opts.Contract != nil {

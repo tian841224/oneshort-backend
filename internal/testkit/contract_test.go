@@ -25,9 +25,25 @@ const fixtureDoc = `{
         "204": {"description": "成功"},
         "default": {"content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}}
       }}
+    },
+    "/sessions": {
+      "post": {"responses": {
+        "201": {"description": "已建立", "headers": {"X-Oneshort-Session": {"$ref": "#/components/headers/SessionChanged"}}},
+        "429": {"$ref": "#/components/responses/TooManyRequests"},
+        "default": {"content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}}
+      }}
     }
   },
-  "components": {"schemas": {
+  "components": {
+  "headers": {
+    "SessionChanged": {"description": "session 換了", "schema": {"type": "string", "enum": ["changed"]}},
+    "RetryAfter": {"description": "等待秒數", "schema": {"type": "integer", "minimum": 1}}
+  },
+  "responses": {
+    "TooManyRequests": {"description": "請求過於頻繁", "headers": {"Retry-After": {"$ref": "#/components/headers/RetryAfter"}},
+      "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}}
+  },
+  "schemas": {
     "Kind": {"type": "string", "enum": ["OPEN", "CLOSED"]},
     "Thing": {"type": "object", "required": ["id", "kind", "count", "tags"], "properties": {
       "id": {"type": "string", "format": "uuid"},
@@ -128,6 +144,47 @@ func TestContractResponse_Rejects(t *testing.T) {
 	}
 }
 
+func headerExchange(method, path string, status int, headers map[string]string, mediaType, body string) httpx.ContractExchange {
+	e := exchange(method, status, mediaType, body)
+	e.Route.Path = path
+	for k, v := range headers {
+		e.Header.Set(k, v)
+	}
+	return e
+}
+
+// 契約管理的標頭只能出現在宣告它的回應上，值也要符合宣告。
+func TestContractResponse_Headers(t *testing.T) {
+	doc := fixtureContract(t)
+	problem := `{"status":429,"code":"REQUEST_RATE_LIMITED"}`
+	for name, e := range map[string]httpx.ContractExchange{
+		"宣告了 session 標頭":      headerExchange(http.MethodPost, "/sessions", 201, map[string]string{"X-Oneshort-Session": "changed"}, "", ""),
+		"選填的標頭可以不帶":           headerExchange(http.MethodPost, "/sessions", 201, nil, "", ""),
+		"共用回應宣告的 Retry-After": headerExchange(http.MethodPost, "/sessions", 429, map[string]string{"Retry-After": "30"}, "application/problem+json", problem),
+		"共用回應不帶 Retry-After":  headerExchange(http.MethodPost, "/sessions", 429, nil, "application/problem+json", problem),
+		"其他標頭不受管":             headerExchange(http.MethodPost, "/sessions", 201, map[string]string{"X-Request-ID": "abc"}, "", ""),
+	} {
+		require.Empty(t, doc.check(e), name)
+	}
+
+	for name, tc := range map[string]struct {
+		e    httpx.ContractExchange
+		want string
+	}{
+		"沒宣告的 session 標頭":  {headerExchange(http.MethodDelete, "/things/:thingId", 204, map[string]string{"X-Oneshort-Session": "changed"}, "", ""), "X-Oneshort-Session"},
+		"沒宣告的重放標頭":         {headerExchange(http.MethodDelete, "/things/:thingId", 204, map[string]string{"Idempotent-Replayed": "true"}, "", ""), "Idempotent-Replayed"},
+		"default 沒宣告的等待時間": {headerExchange(http.MethodPost, "/sessions", 401, map[string]string{"Retry-After": "1"}, "application/problem+json", `{"status":401,"code":"ACCESS"}`), "Retry-After"},
+		"值不在列舉內":           {headerExchange(http.MethodPost, "/sessions", 201, map[string]string{"X-Oneshort-Session": "renewed"}, "", ""), "X-Oneshort-Session"},
+		"等待時間不是整數":         {headerExchange(http.MethodPost, "/sessions", 429, map[string]string{"Retry-After": "soon"}, "application/problem+json", problem), "Retry-After"},
+		"等待時間低於下限":         {headerExchange(http.MethodPost, "/sessions", 429, map[string]string{"Retry-After": "0"}, "application/problem+json", problem), "Retry-After"},
+		"共用回應的 body 不符":    {headerExchange(http.MethodPost, "/sessions", 429, nil, "application/problem+json", `{"status":429}`), "$"},
+	} {
+		problems := doc.check(tc.e)
+		require.NotEmpty(t, problems, name)
+		require.Contains(t, strings.Join(problems, "\n"), tc.want, name)
+	}
+}
+
 // 匯出器沒有產生過的關鍵字要讓核對失敗，避免驗證器默默略過新的規則。
 func TestContractResponse_RejectsUnknownKeyword(t *testing.T) {
 	doc := fixtureContract(t)
@@ -179,6 +236,6 @@ func TestContractChecker_ReportsToTheTest(t *testing.T) {
 
 func TestContractCoverage_ListsRoutesNotHit(t *testing.T) {
 	doc := fixtureContract(t)
-	hit := map[string]bool{"GET /things/{thingId}": true}
+	hit := map[string]bool{"GET /things/{thingId}": true, "POST /sessions": true}
 	require.Equal(t, []string{"DELETE /things/{thingId}"}, doc.uncovered(hit))
 }

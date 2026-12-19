@@ -697,6 +697,12 @@ func TestPINAPI_UpdatesPINAndKeepsSession(t *testing.T) {
 
 func (s identityServer) sendWithCookies(t *testing.T, method, path, ip string, cookies []*http.Cookie, body string) (result, []*http.Cookie) {
 	t.Helper()
+	return s.sendWithHeaders(t, method, path, ip, cookies, nil, body)
+}
+
+// sendWithHeaders 與 sendWithCookies 相同，另外加上 header 的每個標頭。
+func (s identityServer) sendWithHeaders(t *testing.T, method, path, ip string, cookies []*http.Cookie, header http.Header, body string) (result, []*http.Cookie) {
+	t.Helper()
 	var rd io.Reader
 	if body != "" {
 		rd = strings.NewReader(body)
@@ -708,6 +714,9 @@ func (s identityServer) sendWithCookies(t *testing.T, method, path, ip string, c
 	}
 	req.Header.Set("Origin", frontend)
 	req.Header.Set("X-Forwarded-For", ip)
+	for k, v := range header {
+		req.Header[k] = v
+	}
 	for _, ck := range cookies {
 		req.AddCookie(ck)
 	}
@@ -982,11 +991,14 @@ func TestPhase1Flow_GuestUpgradeLogoutLoginMergeAndUnlink(t *testing.T) {
 		"state": linkU.Query().Get("state"),
 	})
 	require.NoError(t, err)
-	conflictResp, conflictCookies := s.sendWithCookies(t, http.MethodPost, "/me/identities/discord", randomIP(),
-		[]*http.Cookie{
-			{Name: httpx.SessionCookieName, Value: targetTok},
-			findCookie(linkAuthCookies, "oneshort_discord_oauth"),
-		}, string(linkReqBody))
+	// 帶冪等鍵：回 409 之前交易已 commit（寫入合併確認憑證），重送會重放同一個 409。
+	linkCookies := []*http.Cookie{
+		{Name: httpx.SessionCookieName, Value: targetTok},
+		findCookie(linkAuthCookies, "oneshort_discord_oauth"),
+	}
+	linkHeader := http.Header{"Idempotency-Key": {uuid.NewString()}}
+	conflictResp, conflictCookies := s.sendWithHeaders(t, http.MethodPost, "/me/identities/discord", randomIP(),
+		linkCookies, linkHeader, string(linkReqBody))
 	require.Equal(t, http.StatusConflict, conflictResp.status, string(conflictResp.body))
 	require.Equal(t, "application/problem+json", conflictResp.header.Get("Content-Type"))
 	require.NotNil(t, findCookie(conflictCookies, "oneshort_discord_oauth"))
@@ -1017,6 +1029,11 @@ func TestPhase1Flow_GuestUpgradeLogoutLoginMergeAndUnlink(t *testing.T) {
 	require.Len(t, conflictBody.MergePreview.SourceAccount.Characters, 1)
 	require.Len(t, conflictBody.MergePreview.TargetAccount.Characters, 1)
 	require.Empty(t, conflictBody.MergePreview.Blockers)
+
+	replayed, _ := s.sendWithHeaders(t, http.MethodPost, "/me/identities/discord", randomIP(), linkCookies, linkHeader, string(linkReqBody))
+	require.Equal(t, http.StatusConflict, replayed.status, string(replayed.body))
+	require.Equal(t, "true", replayed.header.Get("Idempotent-Replayed"))
+	require.JSONEq(t, string(conflictResp.body), string(replayed.body))
 
 	// 確認合併：換發新 session cookie、舊 session 失效、角色與登入方式完整合併
 	mergeReqBody, err := json.Marshal(map[string]string{

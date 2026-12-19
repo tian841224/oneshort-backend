@@ -58,6 +58,7 @@ func (m *Module) handleReviewApplication(c *gin.Context) error {
   - `Response` 是成功時 `c.JSON` 的型別，回 204 填 `httpx.NoContent{}`；非 200 的成功狀態碼填 `Status`，同一型別會回多種成功狀態碼時填 `Statuses`。
   - problem+json 之外多帶欄位的錯誤回應填 `Errors`（狀態碼 → 型別）。
   - handler 一律以 `httpx.BindJSON`／`BindStrictJSON`／`BindQuery`／`BindURI` 綁定宣告的型別；整合測試會核對實際綁定與宣告是否一致，並以 `api/openapi.json` 驗證回應（7.2b）。
+  - handler 換發或清除 session、加上 `X-Oneshort-Session` 的路由要填 `SessionChanged: true`。`Idempotency-Key`、`Idempotent-Replayed` 與 `Retry-After` 由匯出器依路由自動宣告，不需要另外填（ADR-DRAFT-35 決策第 2 點）。
   - 漏填或型別無法對應時 `make check-contract` 失敗；改了路由、型別、即時事件或錯誤碼後執行 `make contract` 並提交 `api/openapi.json`。
 - request／response struct 定義在模組的 `http.go`（或 `http_<資源>.go`），欄位名用 `json`／`form`／`uri` tag（snake_case）；`binding` tag 只驗證傳輸格式（必填、型別、UUID、長度上限），業務列舉在 `http.go` 邊界呼叫領域型別的 `Parse*` 轉成強型別後傳入模組方法（不在 `binding:"oneof=..."` 重複寫死列舉值），模組方法收領域型別並在入口以 `.Valid()` 驗證（[ADR-DRAFT-14](../adr/ADR-DRAFT-14-flat-go-modules.md)）。請求、查詢與回應的列舉性欄位宣告為具名型別而不是 `string`，契約才會輸出 `enum`；handler 仍以 `Parse*(string(v))` 驗證。所有會拒絕 null 的 `opt.Optional` 請求欄位都加 `contract:"nonnull"`，`binding` 表達不了的字串格式加 `contract:"pattern=…"`，兩者都要有測試確認與實際驗證一致（[ADR-DRAFT-35](../adr/ADR-DRAFT-35-contract-export.md) 決策第 3 點）。`internal/app/contract_nonnull_integration_test.go` 以反射列出所有 `nonnull` 欄位，要求每個欄位都有送 null 被拒絕、換成有效值會成功的案例，沒有可接受值的欄位（例如整隊編輯的 `character_id`）只驗證 null 被拒絕；新增標示時要在該測試補上案例。字串長度（`max`）以字元數計；可省略的數字查詢參數用指標（`*int` + `omitempty`），否則 0 會被當成沒給。
 - `BindJSON` 與 `BindStrictJSON` 都要求 `Content-Type: application/json`，body 超過上限回 413 `REQUEST_BODY_TOO_LARGE`。其他解碼或驗證錯誤回 400 `REQUEST_VALIDATION_FAILED`。`errors[].field` 使用已知 JSON 欄位名，無法對應或遇到未宣告的欄位時用 `body`。
@@ -165,7 +166,7 @@ type Error struct {
 - 網站身分只來自 `oneshort_session` cookie。不支援 `Authorization: Bearer`（只有 `/metrics` 用 bearer token）。
 - 一般路由的非 GET／HEAD／OPTIONS 請求必須帶白名單內的 `Origin`，否則回 403 `ACCESS_ORIGIN_REJECTED`。
 - `POST /webhooks/telegram` 是唯一可省略 `Origin` 的寫入路由。有帶時仍限單一白名單來源。`Route.VerifyWebhook` 使用密鑰驗證，略過網站 cookie、session 解析和 `Idempotency-Key`。對應的 `public` 路由只能使用一般寫入限流，驗證成功後按 IP 計算。見 [ADR-DRAFT-30](../adr/ADR-DRAFT-30-telegram-webhook.md)。
-- CORS：`Access-Control-Allow-Credentials: true`，允許的 origin 由環境設定 `HTTP.AllowedOrigins` 決定（見 [09 §1](09-operations.md#1-設定internalplatformconfig)）。
+- CORS：`Access-Control-Allow-Credentials: true`，開放前端讀取 `X-Request-ID`、`X-Oneshort-Session`、`Retry-After`、`Idempotent-Replayed` 四個回應標頭，允許的 origin 由環境設定 `HTTP.AllowedOrigins` 決定（見 [09 §1](09-operations.md#1-設定internalplatformconfig)）。
 - `X-Oneshort-Session: changed` **只在 session token 換發（登入、建立訪客、升級、合併）或清除（登出）時**加上，前端據此重建 WebSocket。滑動延展時重設 cookie 期限**不**加這個標頭（token 沒變，連線不需要重建）。
 
 ## 7. 存取等級（`httpx.Route.Access`）
@@ -189,7 +190,7 @@ type Error struct {
   1. 中介層查 `platform.idempotency_keys`。雜湊不同回 409 `IDEMPOTENCY_KEY_MISMATCH`，沒有紀錄則往下執行。已完成且雜湊相同時，先執行路由宣告的 `AuthorizeReplay`（若有），通過才重放原狀態碼與 body。拒絕時回傳目前的授權錯誤，不執行寫入。
   2. 用例的 `tx.Run` 偵測 ctx 內有冪等鍵 → 在**同一交易**插入紀錄（`BeginHook`，只存帳號、鍵與請求雜湊）；插入遇到唯一鍵衝突（另一個相同請求正在執行或剛完成）→ 中止，回 409 `REQUEST_IN_PROGRESS`（客戶端稍後重試會拿到重放結果）。這保證最多執行一次；用例本身不感知冪等。
   3. **回應在 commit 之後存**　handler 結束後，若這次請求的交易確實 commit（`db.AfterCommit` 標記），中介層以單一 `UPDATE` 把狀態碼、`Content-Type` 與 body 存進同一筆紀錄。之後的重送仍依步驟 1 檢查。回應超過 1 MiB 時不存（記 warn log），該紀錄維持「處理中」。
-  - 用例回傳錯誤時交易 rollback、紀錄一起消失，重試會重新執行（錯誤不快取）。
+  - 用例回傳錯誤時交易 rollback、紀錄一起消失，重試會重新執行。交易已 commit 之後 handler 才回的錯誤狀態碼照樣存下並重放，例如綁定 Discord 時先寫入合併確認憑證再回 409 合併預覽。
   - 已知時間窗：commit 之後、回應存入之前程序當掉，或回應超過上限時，該鍵的重送會回 409 `REQUEST_IN_PROGRESS`，直到 24 小時後清除；業務**不會**重複執行。使用者可用新的鍵重送，或先查詢資源現況。
 - 錯誤碼：鍵不是 UUID → 400 `IDEMPOTENCY_KEY_INVALID`；同鍵不同請求 → 409 `IDEMPOTENCY_KEY_MISMATCH`；處理中或無法重放 → 409 `REQUEST_IN_PROGRESS`。
 - 請求雜湊 = SHA-256（方法、路徑與 query、body）。重放的回應加 `Idempotent-Replayed: true`，不還原 `Set-Cookie`；重放仍會經過限流。
@@ -203,4 +204,8 @@ type Error struct {
 | `X-Request-ID` | 每個回應（沿用客戶端提供的或自行產生） |
 | `Cache-Control: no-store` | 所有含個人資料的回應（預設） |
 | `Cache-Control: public, max-age=300` | 只限 catalog |
-| `Retry-After` | 429、503 |
+| `Retry-After` | 429、503，能估計等待時間時才附上（整數秒，至少 1） |
+| `X-Oneshort-Session: changed` | session 換發或清除時（§6） |
+| `Idempotent-Replayed: true` | 冪等重放的回應（§8） |
+
+`api/openapi.json` 宣告 `Idempotency-Key`、`X-Oneshort-Session`、`Idempotent-Replayed` 與 `Retry-After`，整合測試會核對回應帶的這三個回應標頭都有在對應狀態碼宣告。
