@@ -6,7 +6,9 @@ package party
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -73,32 +75,31 @@ type Viewer struct {
 
 // Detail 是隊伍詳情。Password 只給管理者，Channel 只給成員、管理者與開放的快速隊伍。
 type Detail struct {
-	ID                uuid.UUID
-	Kind              domain.Kind
-	Scope             domain.Scope
-	GuildID           *uuid.UUID
-	Timing            domain.Timing
-	ScheduledAt       *time.Time
-	Type              domain.Type
-	Target            Target
-	Title             string
-	Note              string
-	Channel           *string
-	RequiresPassword  bool
-	Password          *string
-	RequiresApproval  bool
-	AllowUnlinked     bool
-	ShowChannelOnCard bool
-	Status            domain.Status
-	HiddenReason      *string
-	ActiveUntil       time.Time
-	CloseReason       *string
-	ClosedAt          *time.Time
-	Revision          int64
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
-	Slots             []Slot
-	Viewer            Viewer
+	ID               uuid.UUID
+	Kind             domain.Kind
+	Scope            domain.Scope
+	GuildID          *uuid.UUID
+	Timing           domain.Timing
+	ScheduledAt      *time.Time
+	Type             domain.Type
+	Target           Target
+	Title            string
+	Note             string
+	Channel          *string
+	RequiresPassword bool
+	Password         *string
+	RequiresApproval bool
+	AllowUnlinked    bool
+	Status           domain.Status
+	HiddenReason     *string
+	ActiveUntil      time.Time
+	CloseReason      *string
+	ClosedAt         *time.Time
+	Revision         int64
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+	Slots            []Slot
+	Viewer           Viewer
 }
 
 // viewerAccess 是檢視者在這支隊伍上的身分，詳情的各種遮罩與資格都由它推導。
@@ -162,7 +163,7 @@ func (m *Module) getParty(ctx context.Context, q *sqlcgen.Queries, p principal.P
 		ScheduledAt: row.ScheduledAt, Type: domain.Type(row.Type),
 		Target: Target{RaidTargetID: row.TargetRaidID, MapID: row.TargetMapID, CustomName: row.TargetCustomName, Name: row.TargetName},
 		Title:  row.Title, Note: row.Note, RequiresPassword: row.RequiresPassword,
-		RequiresApproval: row.RequiresApproval, AllowUnlinked: row.AllowUnlinked, ShowChannelOnCard: row.ShowChannelOnCard,
+		RequiresApproval: row.RequiresApproval, AllowUnlinked: row.AllowUnlinked,
 		Status: status, HiddenReason: row.HiddenReason, ActiveUntil: row.ActiveUntil,
 		CloseReason: row.CloseReason, ClosedAt: row.ClosedAt, Revision: row.Revision,
 		CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
@@ -272,7 +273,7 @@ type PublicPreview struct {
 	Members      []PreviewMember `json:"members"`
 }
 
-// Summary 是列表中的一支隊伍。Channel 只在快速隊伍的開放房間且隊長開啟「卡片顯示頻道」時有值。
+// Summary 是列表中的一支隊伍。Channel 僅對公開列表可見的開放房顯示。
 type Summary struct {
 	ID               uuid.UUID
 	Kind             domain.Kind
@@ -483,6 +484,9 @@ func validateFilter(f ListFilter) error {
 	if f.Type != nil && !f.Type.Valid() {
 		bad("type", "類型必須是 BOSS、GROUP 或 TRAINING")
 	}
+	if f.TargetName != nil && (!utf8.ValidString(*f.TargetName) || strings.ContainsRune(*f.TargetName, 0)) {
+		bad("target", "目標名稱含有無效字元")
+	}
 	if f.Level != nil && !level.Valid(int(*f.Level)) {
 		bad("level", "等級必須在 1–200")
 	}
@@ -512,7 +516,7 @@ func summaryFromRow(r sqlcgen.ListMemberPartiesRow) Summary {
 		MemberCount: int(r.MemberCount), SlotCount: int(r.SlotCount),
 	}
 	policy := domain.Policy{Kind: domain.Kind(r.Kind), Scope: domain.Scope(r.Scope), Timing: domain.Timing(r.Timing)}
-	if r.ShowChannelOnCard && policy.OpenRoomChannelPublic(r.RequiresPassword, r.RequiresApproval) {
+	if policy.CardChannelPublic(s.Status, r.RequiresPassword, r.RequiresApproval) {
 		s.Channel = r.Channel
 	}
 	if r.LeaderID != nil {

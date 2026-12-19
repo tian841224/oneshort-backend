@@ -133,15 +133,14 @@ type NewInput struct {
 	TargetMapID      *int32
 	TargetCustomName *string
 
-	Title             string
-	Note              string
-	Channel           *string
-	ScheduledAt       *time.Time // nil 代表即時隊伍
-	RequiresPassword  bool
-	Password          string // 明文；加密由呼叫端處理，領域層只驗證
-	RequiresApproval  bool
-	AllowUnlinked     bool
-	ShowChannelOnCard bool
+	Title            string
+	Note             string
+	Channel          *string
+	ScheduledAt      *time.Time // nil 代表即時隊伍
+	RequiresPassword bool
+	Password         string // 明文；加密由呼叫端處理，領域層只驗證
+	RequiresApproval bool
+	AllowUnlinked    bool
 
 	Slots []SlotInput
 	Match *GuildMatch
@@ -177,31 +176,30 @@ type AssignedMember struct {
 
 // Snapshot 是聚合的唯讀快照，供儲存層寫入；修改它不會影響聚合。
 type Snapshot struct {
-	ID                uuid.UUID
-	Kind              Kind
-	Scope             Scope
-	GuildID           *uuid.UUID
-	Timing            Timing
-	ScheduledAt       *time.Time
-	Type              Type
-	TargetRaidID      *uuid.UUID
-	TargetMapID       *int32
-	TargetCustomName  *string
-	Title             string
-	Note              string
-	Channel           *string
-	RequiresPassword  bool
-	Password          string
-	RequiresApproval  bool
-	AllowUnlinked     bool
-	ShowChannelOnCard bool
-	Status            Status
-	LastActivityAt    time.Time
-	ActiveUntil       time.Time
-	Revision          int64
-	CreatedAt         time.Time
-	Slots             []SlotSnapshot
-	Leader            LeaderSnapshot
+	ID               uuid.UUID
+	Kind             Kind
+	Scope            Scope
+	GuildID          *uuid.UUID
+	Timing           Timing
+	ScheduledAt      *time.Time
+	Type             Type
+	TargetRaidID     *uuid.UUID
+	TargetMapID      *int32
+	TargetCustomName *string
+	Title            string
+	Note             string
+	Channel          *string
+	RequiresPassword bool
+	Password         string
+	RequiresApproval bool
+	AllowUnlinked    bool
+	Status           Status
+	LastActivityAt   time.Time
+	ActiveUntil      time.Time
+	Revision         int64
+	CreatedAt        time.Time
+	Slots            []SlotSnapshot
+	Leader           LeaderSnapshot
 
 	GeneratedByMatchRunID *uuid.UUID
 	AssignedMembers       []AssignedMember
@@ -278,29 +276,28 @@ func New(in NewInput) (*Party, error) {
 		start = *in.ScheduledAt
 	}
 	s := Snapshot{
-		ID:                in.ID,
-		Kind:              in.Kind,
-		Scope:             in.Scope,
-		GuildID:           clonePtr(in.GuildID),
-		Timing:            policy.Timing,
-		ScheduledAt:       clonePtr(in.ScheduledAt),
-		Type:              in.Type,
-		TargetRaidID:      clonePtr(in.TargetRaidID),
-		TargetMapID:       clonePtr(in.TargetMapID),
-		TargetCustomName:  trimmedPtr(in.TargetCustomName),
-		Title:             title,
-		Note:              in.Note,
-		Channel:           clonePtr(in.Channel),
-		RequiresPassword:  in.RequiresPassword,
-		Password:          in.Password,
-		RequiresApproval:  in.RequiresApproval,
-		AllowUnlinked:     in.AllowUnlinked,
-		ShowChannelOnCard: in.ShowChannelOnCard,
-		LastActivityAt:    in.Now,
-		ActiveUntil:       start.Add(activeWindow),
-		Revision:          1,
-		CreatedAt:         in.Now,
-		Slots:             slots,
+		ID:               in.ID,
+		Kind:             in.Kind,
+		Scope:            in.Scope,
+		GuildID:          clonePtr(in.GuildID),
+		Timing:           policy.Timing,
+		ScheduledAt:      clonePtr(in.ScheduledAt),
+		Type:             in.Type,
+		TargetRaidID:     clonePtr(in.TargetRaidID),
+		TargetMapID:      clonePtr(in.TargetMapID),
+		TargetCustomName: trimmedPtr(in.TargetCustomName),
+		Title:            title,
+		Note:             in.Note,
+		Channel:          clonePtr(in.Channel),
+		RequiresPassword: in.RequiresPassword,
+		Password:         in.Password,
+		RequiresApproval: in.RequiresApproval,
+		AllowUnlinked:    in.AllowUnlinked,
+		LastActivityAt:   in.Now,
+		ActiveUntil:      start.Add(activeWindow),
+		Revision:         1,
+		CreatedAt:        in.Now,
+		Slots:            slots,
 		Leader: LeaderSnapshot{
 			MemberID:    in.LeaderMemberID,
 			CharacterID: in.LeaderCharacter,

@@ -4,6 +4,12 @@ package domain
 
 import "github.com/tian841224/oneshort-backend/internal/platform/apperr"
 
+// ErrGuestNotAllowed 表示訪客不能建立或參與這種隊伍。
+var ErrGuestNotAllowed = apperr.Forbidden("PARTY_GUEST_NOT_ALLOWED", "訪客只能參與公開的即時隊伍，請先登入")
+
+// ErrUnlinkedNotAllowed 表示此房間要求參與者綁定 Discord。
+var ErrUnlinkedNotAllowed = apperr.Forbidden("PARTY_UNLINKED_NOT_ALLOWED", "這支隊伍只接受已綁定 Discord 的玩家")
+
 // ErrInvalid 是隊伍輸入不符合業務規則；欄位明細放在 apperr.Error.Fields。
 var ErrInvalid = apperr.Invalid("PARTY_INVALID", "隊伍資料不合法")
 

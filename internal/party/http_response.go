@@ -51,32 +51,31 @@ type viewerResponse struct {
 }
 
 type detailResponse struct {
-	ID                uuid.UUID      `json:"id"`
-	Kind              string         `json:"kind"`
-	Scope             string         `json:"scope"`
-	GuildID           *uuid.UUID     `json:"guild_id,omitempty"`
-	Timing            string         `json:"timing"`
-	ScheduledAt       *time.Time     `json:"scheduled_at"`
-	Type              string         `json:"type"`
-	Target            targetResponse `json:"target"`
-	Title             string         `json:"title"`
-	Note              string         `json:"note"`
-	Channel           *string        `json:"channel"`
-	RequiresPassword  bool           `json:"requires_password"`
-	Password          *string        `json:"password"`
-	RequiresApproval  bool           `json:"requires_approval"`
-	AllowUnlinked     bool           `json:"allow_unlinked"`
-	ShowChannelOnCard bool           `json:"show_channel_on_card"`
-	Status            string         `json:"status"`
-	HiddenReason      *string        `json:"hidden_reason"`
-	ActiveUntil       time.Time      `json:"active_until"`
-	CloseReason       *string        `json:"close_reason"`
-	ClosedAt          *time.Time     `json:"closed_at"`
-	Revision          int64          `json:"revision"`
-	CreatedAt         time.Time      `json:"created_at"`
-	UpdatedAt         time.Time      `json:"updated_at"`
-	Slots             []slotResponse `json:"slots"`
-	Viewer            viewerResponse `json:"viewer"`
+	ID               uuid.UUID      `json:"id"`
+	Kind             string         `json:"kind"`
+	Scope            string         `json:"scope"`
+	GuildID          *uuid.UUID     `json:"guild_id,omitempty"`
+	Timing           string         `json:"timing"`
+	ScheduledAt      *time.Time     `json:"scheduled_at"`
+	Type             string         `json:"type"`
+	Target           targetResponse `json:"target"`
+	Title            string         `json:"title"`
+	Note             string         `json:"note"`
+	Channel          *string        `json:"channel"`
+	RequiresPassword bool           `json:"requires_password"`
+	Password         *string        `json:"password"`
+	RequiresApproval bool           `json:"requires_approval"`
+	AllowUnlinked    bool           `json:"allow_unlinked"`
+	Status           string         `json:"status"`
+	HiddenReason     *string        `json:"hidden_reason"`
+	ActiveUntil      time.Time      `json:"active_until"`
+	CloseReason      *string        `json:"close_reason"`
+	ClosedAt         *time.Time     `json:"closed_at"`
+	Revision         int64          `json:"revision"`
+	CreatedAt        time.Time      `json:"created_at"`
+	UpdatedAt        time.Time      `json:"updated_at"`
+	Slots            []slotResponse `json:"slots"`
+	Viewer           viewerResponse `json:"viewer"`
 }
 
 func toSlotResponse(s Slot) slotResponse {
@@ -104,7 +103,7 @@ func toDetailResponse(d Detail) detailResponse {
 		Type:   string(d.Type),
 		Target: targetResponse{RaidTargetID: d.Target.RaidTargetID, MapID: d.Target.MapID, CustomName: d.Target.CustomName, Name: d.Target.Name},
 		Title:  d.Title, Note: d.Note, Channel: d.Channel, RequiresPassword: d.RequiresPassword, Password: d.Password,
-		RequiresApproval: d.RequiresApproval, AllowUnlinked: d.AllowUnlinked, ShowChannelOnCard: d.ShowChannelOnCard,
+		RequiresApproval: d.RequiresApproval, AllowUnlinked: d.AllowUnlinked,
 		Status: string(d.Status), HiddenReason: d.HiddenReason, ActiveUntil: d.ActiveUntil,
 		CloseReason: d.CloseReason, ClosedAt: d.ClosedAt, Revision: d.Revision, CreatedAt: d.CreatedAt, UpdatedAt: d.UpdatedAt,
 		Slots:  slots,

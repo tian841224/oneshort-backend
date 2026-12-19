@@ -36,6 +36,7 @@ func (m *Module) Routes() []httpx.Route {
 		{Method: http.MethodDelete, Path: "/parties/:partyId", Access: httpx.AccessSession, Handler: m.handleCloseParty, URI: partyURI{}, Response: httpx.NoContent{}},
 		{Method: http.MethodPost, Path: "/parties/:partyId/liveness", Access: httpx.AccessSession, Handler: m.handleConfirmLiveness, URI: partyURI{}, Request: httpx.NoBody{}, Response: httpx.NoContent{}},
 		{Method: http.MethodGet, Path: "/parties", Access: httpx.AccessPublic, Handler: m.handleListParties, Query: listPartiesQuery{}, Response: page.Page[summaryResponse]{}},
+		{Method: http.MethodPost, Path: "/parties/quick-join", Access: httpx.AccessSession, Handler: m.handleQuickJoin, Request: lobbyFilters{}, Response: QuickJoinResult{}},
 		{Method: http.MethodGet, Path: "/me/applications", Access: httpx.AccessSession, Handler: m.handleListMyApplications, Query: listMyApplicationsQuery{}, Response: page.Page[myApplicationResponse]{}},
 		{Method: http.MethodGet, Path: "/activity/recent", Access: httpx.AccessPublic, Handler: m.handleRecentActivity, Response: page.Page[summaryResponse]{}},
 		{Method: http.MethodPost, Path: "/parties", Access: httpx.AccessSession, Handler: m.handleCreateParty, Request: createPartyRequest{}, Response: detailResponse{}, Status: http.StatusCreated},
@@ -80,22 +81,25 @@ type createPartyRequest struct {
 	Password          string        `json:"password"`
 	RequiresApproval  bool          `json:"requires_approval"`
 	AllowUnlinked     *bool         `json:"allow_unlinked"`
-	ShowChannelOnCard bool          `json:"show_channel_on_card"`
 	Slots             []slotRequest `json:"slots" binding:"dive"`
 }
 
 type listPartiesQuery struct {
-	Limit      *int    `form:"limit"`
-	Cursor     *string `form:"cursor"`
-	Mine       bool    `form:"mine"`
-	GuildID    *string `form:"guild_id" binding:"omitempty,uuid"`
-	Status     *string `form:"status"`
-	Kind       *string `form:"kind"`
-	Type       *string `form:"type"`
-	TimeScope  *string `form:"time_scope"`
-	Target     *string `form:"target"`
-	JobClassID *int16  `form:"job_class_id"`
-	Level      *int16  `form:"level"`
+	Limit   *int    `form:"limit"`
+	Cursor  *string `form:"cursor"`
+	Mine    bool    `form:"mine"`
+	GuildID *string `form:"guild_id" binding:"omitempty,uuid"`
+	lobbyFilters
+}
+
+type lobbyFilters struct {
+	Status     *string `form:"status" json:"status"`
+	Kind       *string `form:"kind" json:"kind"`
+	Type       *string `form:"type" json:"type"`
+	TimeScope  *string `form:"time_scope" json:"time_scope"`
+	Target     *string `form:"target" json:"target"`
+	JobClassID *int16  `form:"job_class_id" json:"job_class_id"`
+	Level      *int16  `form:"level" json:"level"`
 }
 
 type verifyPasswordRequest struct {
@@ -142,9 +146,8 @@ func (r createPartyRequest) toInput() (CreateInput, error) {
 		TargetMapID: r.TargetMapID, TargetCustomName: r.TargetCustomName,
 		Title: r.Title, Note: r.Note, Channel: r.Channel, ScheduledAt: r.ScheduledAt,
 		RequiresPassword: r.RequiresPassword, Password: r.Password, RequiresApproval: r.RequiresApproval,
-		AllowUnlinked:     r.AllowUnlinked == nil || *r.AllowUnlinked, // 未指定時預設允許
-		ShowChannelOnCard: r.ShowChannelOnCard,
-		Slots:             make([]domain.SlotInput, len(r.Slots)),
+		AllowUnlinked: r.AllowUnlinked == nil || *r.AllowUnlinked, // 未指定時預設允許
+		Slots:         make([]domain.SlotInput, len(r.Slots)),
 	}
 	if r.GuildID != nil {
 		id := uuid.MustParse(*r.GuildID)
@@ -198,6 +201,11 @@ func (m *Module) handleListParties(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
+	f.Mine = q.Mine
+	if q.GuildID != nil {
+		id := uuid.MustParse(*q.GuildID)
+		f.GuildID = &id
+	}
 	ctx := c.Request.Context()
 	res, err := m.ListParties(ctx, principal.From(ctx), f, req)
 	if err != nil {
@@ -211,12 +219,26 @@ func (m *Module) handleListParties(c *gin.Context) error {
 	return nil
 }
 
-func (q listPartiesQuery) toFilter() (ListFilter, error) {
-	f := ListFilter{Mine: q.Mine, JobClassID: q.JobClassID, Level: q.Level}
-	if q.GuildID != nil {
-		id := uuid.MustParse(*q.GuildID)
-		f.GuildID = &id
+func (m *Module) handleQuickJoin(c *gin.Context) error {
+	var req *lobbyFilters
+	if err := httpx.BindStrictJSON(c, &req); err != nil {
+		return err
 	}
+	f, err := req.toFilter()
+	if err != nil {
+		return err
+	}
+	ctx := c.Request.Context()
+	out, err := m.QuickJoin(ctx, principal.From(ctx), f)
+	if err != nil {
+		return err
+	}
+	c.JSON(http.StatusOK, out)
+	return nil
+}
+
+func (q lobbyFilters) toFilter() (ListFilter, error) {
+	f := ListFilter{JobClassID: q.JobClassID, Level: q.Level}
 	if q.Status != nil {
 		// 狀態篩選不分大小寫、忽略前後空白。
 		s, err := domain.ParseStatus(strings.ToUpper(strings.TrimSpace(*q.Status)))

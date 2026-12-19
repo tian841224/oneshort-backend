@@ -17,6 +17,23 @@ func (p Policy) GuestsMayParticipate() bool {
 	return p.Scope == ScopePublic && p.Timing == TimingImmediate
 }
 
+// ApplicantIdentity 是持有帳號鎖時取得的參與者身分。
+type ApplicantIdentity struct {
+	Guest         bool
+	DiscordLinked bool
+}
+
+// CheckApplicant 檢查申請及入隊資格。進房看狀態不要求綁定 Discord。
+func (p Policy) CheckApplicant(actor ApplicantIdentity, allowUnlinked bool) error {
+	if actor.Guest && !p.GuestsMayParticipate() {
+		return ErrGuestNotAllowed
+	}
+	if !allowUnlinked && (actor.Guest || !actor.DiscordLinked) {
+		return ErrUnlinkedNotAllowed
+	}
+	return nil
+}
+
 // VisitorsAllowed 回報是否能以自己的角色進房看隊伍狀態，不占用席位：公開的一般與快速隊伍。
 func (p Policy) VisitorsAllowed() bool { return p.Scope == ScopePublic }
 
@@ -93,10 +110,19 @@ func (p Policy) CanChat(status Status, member bool) bool {
 // SchedulingAllowed 回報能否預約開始時間：快速隊伍一律即時。
 func (p Policy) SchedulingAllowed() bool { return p.Kind != KindQuick }
 
-// OpenRoomChannelPublic 回報遊戲頻道是否對任何檢視者公開：只有快速隊伍的開放房間（沒有密碼也不需審核）；
-// 其他隊伍的頻道只給成員與管理者。
+// OpenRoomChannelPublic 回報詳情是否公開遊戲頻道，只有快速開放房適用。
 func (p Policy) OpenRoomChannelPublic(requiresPassword, requiresApproval bool) bool {
 	return p.Kind == KindQuick && !requiresPassword && !requiresApproval
+}
+
+// CardChannelPublic 只讓公開列表可見的開放房在卡片顯示頻道。
+func (p Policy) CardChannelPublic(status Status, requiresPassword, requiresApproval bool) bool {
+	return p.InPublicList() && (status == StatusRecruiting || status == StatusActive) && !requiresPassword && !requiresApproval
+}
+
+// QuickJoinAllowed 僅允許公開列表可見的即時開放房參與跨房快速加入。
+func (p Policy) QuickJoinAllowed(status Status, requiresPassword, requiresApproval bool) bool {
+	return p.Supported() && p.Exclusive() && p.CardChannelPublic(status, requiresPassword, requiresApproval)
 }
 
 // DirectJoinAllowed 回報這種隊伍能否直接加入（免申請）：開放房與密碼房（免審核）皆可，審核房不行。

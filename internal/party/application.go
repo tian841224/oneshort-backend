@@ -168,7 +168,11 @@ func (m *Module) admit(ctx context.Context, p principal.Principal, in ApplyInput
 			}
 			return nil
 		}
-		if err := m.checkApplicantEligibility(ctx, tx, fresh, policy, pre.AllowUnlinked); err != nil {
+		actor, err := m.applicantIdentity(ctx, tx, fresh, !locked.AllowUnlinked)
+		if err != nil {
+			return err
+		}
+		if err := locked.Policy.CheckApplicant(actor, locked.AllowUnlinked); err != nil {
 			return err
 		}
 		if err := checkKickLimit(ctx, q, in.PartyID, fresh.AccountID); err != nil {
@@ -209,7 +213,8 @@ func (m *Module) admit(ctx context.Context, p principal.Principal, in ApplyInput
 			}
 		}
 		if direct {
-			return m.acceptApplication(ctx, tx, acceptRequest{party: locked, policy: policy, affected: affected, memberID: memberID, targetSlotID: in.TargetSlotID, applicant: applicantOf(char), auto: true, quickVerified: verified})
+			_, err := m.acceptApplication(ctx, tx, acceptRequest{party: locked, policy: policy, affected: affected, memberID: memberID, targetSlotID: in.TargetSlotID, applicant: applicantOf(char), auto: true, quickVerified: verified})
+			return err
 		}
 		slots, err := q.ListSlotOpenings(ctx, in.PartyID)
 		if err != nil {
@@ -245,7 +250,7 @@ func (m *Module) admit(ctx context.Context, p principal.Principal, in ApplyInput
 		}
 		out = Application{ID: appID, PartyID: in.PartyID, CharacterID: in.CharacterID, PreferredSlotID: in.PreferredSlotID, Status: applicationPending, CreatedAt: now}
 		if autoAccept {
-			if err := m.acceptApplication(ctx, tx, acceptRequest{
+			if _, err := m.acceptApplication(ctx, tx, acceptRequest{
 				party: locked, policy: policy, affected: affected,
 				appID: appID, memberID: memberID,
 				applicant: applicantOf(char), auto: true, visitChatAfterID: visitStart,
@@ -294,25 +299,16 @@ func (m *Module) spendApplyPasswordAttempt(ctx context.Context, p principal.Prin
 	return spent, true, nil
 }
 
-// checkApplicantEligibility 用鎖定後的最新身分檢查申請人能否參與這種隊伍。
-func (m *Module) checkApplicantEligibility(ctx context.Context, tx db.Tx, fresh principal.Principal, policy domain.Policy, allowUnlinked bool) error {
-	if fresh.IsGuest() && !policy.GuestsMayParticipate() {
-		return ErrGuestNotAllowed
+func (m *Module) applicantIdentity(ctx context.Context, tx db.Tx, fresh principal.Principal, needLink bool) (domain.ApplicantIdentity, error) {
+	actor := domain.ApplicantIdentity{Guest: fresh.IsGuest()}
+	if needLink && !actor.Guest {
+		linked, err := m.identity.HasDiscordIdentity(ctx, tx, fresh.AccountID)
+		if err != nil {
+			return domain.ApplicantIdentity{}, err
+		}
+		actor.DiscordLinked = linked
 	}
-	if allowUnlinked {
-		return nil
-	}
-	if fresh.IsGuest() {
-		return ErrUnlinkedNotAllowed
-	}
-	linked, err := m.identity.HasDiscordIdentity(ctx, tx, fresh.AccountID)
-	if err != nil {
-		return err
-	}
-	if !linked {
-		return ErrUnlinkedNotAllowed
-	}
-	return nil
+	return actor, nil
 }
 
 // announceApplication 通知隊長收到新的待審申請，並讓隊伍房間重讀申請列表。
@@ -440,11 +436,12 @@ func (m *Module) ReviewApplication(ctx context.Context, p principal.Principal, i
 			}
 		}
 		out.Status = applicationAccepted
-		return m.acceptApplication(ctx, tx, acceptRequest{
+		_, err = m.acceptApplication(ctx, tx, acceptRequest{
 			party: locked, policy: policy, affected: affected,
 			appID: cur.ID, memberID: memberID, applicant: applicantOf(applicant),
 			decidedBy: decidedBy, deciderAccountID: &fresh.AccountID,
 		})
+		return err
 	})
 	if err != nil {
 		return Application{}, err
@@ -572,22 +569,22 @@ func visitChatStart(ctx context.Context, q *sqlcgen.Queries, partyID, accountID 
 }
 
 // acceptApplication 把申請人放進最適合的空席位並收尾：重算狀態、取消失效申請、登記通知與事件。
-func (m *Module) acceptApplication(ctx context.Context, tx db.Tx, r acceptRequest) error {
+func (m *Module) acceptApplication(ctx context.Context, tx db.Tx, r acceptRequest) (uuid.UUID, error) {
 	q := sqlcgen.New(tx)
 	now := m.clock.Now()
 	slots, err := q.ListSlotOpenings(ctx, r.party.ID)
 	if err != nil {
-		return fmt.Errorf("party.acceptApplication: 查詢席位失敗: %w", err)
+		return uuid.Nil, fmt.Errorf("party.acceptApplication: 查詢席位失敗: %w", err)
 	}
 	openings := openingsOf(slots)
 	best, err := selectJoinSlot(slots, openings, r.targetSlotID, r.applicant.Candidate)
 	if err != nil {
-		return err
+		return uuid.Nil, err
 	}
 	chatStart := r.visitChatAfterID
 	if chatStart == nil {
 		if chatStart, err = visitChatStart(ctx, q, r.party.ID, r.applicant.AccountID); err != nil {
-			return err
+			return uuid.Nil, err
 		}
 	}
 	if err := insertMember(ctx, q, sqlcgen.InsertMemberParams{
@@ -596,50 +593,50 @@ func (m *Module) acceptApplication(ctx context.Context, tx db.Tx, r acceptReques
 	}); err != nil {
 		switch {
 		case db.IsUniqueViolation(err, "party_members_exclusive_uq"):
-			return ErrActivityConflict
+			return uuid.Nil, ErrActivityConflict
 		case db.IsUniqueViolation(err, "party_members_party_character_uq"):
-			return ErrAlreadyMember
+			return uuid.Nil, ErrAlreadyMember
 		}
-		return fmt.Errorf("party.acceptApplication: 寫入成員失敗: %w", err)
+		return uuid.Nil, fmt.Errorf("party.acceptApplication: 寫入成員失敗: %w", err)
 	}
 	if r.policy.VisitorsAllowed() {
 		if err := q.DeleteAccountVisits(ctx, sqlcgen.DeleteAccountVisitsParams{PartyID: r.party.ID, AccountID: r.applicant.AccountID}); err != nil {
-			return err
+			return uuid.Nil, err
 		}
 	}
-	// 快速直接加入沒有申請紀錄。
+	// 直接加入沒有申請紀錄。
 	if r.appID != uuid.Nil {
 		n, err := q.DecideApplication(ctx, sqlcgen.DecideApplicationParams{PartyID: r.party.ID, ID: r.appID, Status: applicationAccepted, DecidedAt: &now, DecidedBy: r.decidedBy})
 		if err != nil {
-			return fmt.Errorf("party.acceptApplication: 接受申請失敗: %w", err)
+			return uuid.Nil, fmt.Errorf("party.acceptApplication: 接受申請失敗: %w", err)
 		}
 		if n != 1 {
-			return ErrApplicationNotPending
+			return uuid.Nil, ErrApplicationNotPending
 		}
 	}
 	occupied := len(slots) - len(openings) + 1
 	visibility, err := domain.AfterActivity(domain.Status(r.party.Status), r.party.HiddenReason, nil, len(slots), occupied)
 	if err != nil {
-		return err
+		return uuid.Nil, err
 	}
 	newStatus := visibility.Status
 	revision, err := q.UpdatePartyAfterActivity(ctx, sqlcgen.UpdatePartyAfterActivityParams{
 		ID: r.party.ID, Status: string(newStatus), HiddenReason: visibility.HiddenReason, LastActivityAt: now, Now: now,
 	})
 	if err != nil {
-		return fmt.Errorf("party.acceptApplication: 更新隊伍失敗: %w", err)
+		return uuid.Nil, fmt.Errorf("party.acceptApplication: 更新隊伍失敗: %w", err)
 	}
 
 	var notes []messaging.Notification
 	if r.policy.Exclusive() {
 		notes, err = cancelOtherApplications(ctx, q, r.party.ID, []uuid.UUID{r.applicant.AccountID}, r.affected, now)
 		if err != nil {
-			return err
+			return uuid.Nil, err
 		}
 	}
 	more, err := m.reevaluatePending(ctx, q, r.party.ID, slices.DeleteFunc(slices.Clone(openings), func(o domain.SlotOpening) bool { return o.ID == best.ID }), now)
 	if err != nil {
-		return err
+		return uuid.Nil, err
 	}
 	notes = append(notes, more...)
 
@@ -651,10 +648,10 @@ func (m *Module) acceptApplication(ctx context.Context, tx db.Tx, r acceptReques
 		})
 	}
 	if err := m.notifyLeaderOfJoin(ctx, q, r, &notes); err != nil {
-		return err
+		return uuid.Nil, err
 	}
 	if err := m.messaging.Notify(ctx, tx, notes); err != nil {
-		return err
+		return uuid.Nil, err
 	}
 
 	evs := []realtime.Event{realtime.ToRoom(realtime.PartyRoom(r.party.ID), events.TypePartyMemberJoined,
@@ -664,12 +661,14 @@ func (m *Module) acceptApplication(ctx context.Context, tx db.Tx, r acceptReques
 			events.PartyStatusChanged{PartyID: r.party.ID, Status: string(newStatus), Revision: revision}))
 	}
 	if err := m.outbox.Enqueue(ctx, tx, evs...); err != nil {
-		return err
+		return uuid.Nil, err
 	}
-	if newStatus == domain.StatusHidden {
-		return nil
+	if newStatus != domain.StatusHidden {
+		if err := publishListChanged(ctx, tx, m.outbox, r.policy, r.party.ID, revision, r.party.GuildID); err != nil {
+			return uuid.Nil, err
+		}
 	}
-	return publishListChanged(ctx, tx, m.outbox, r.policy, r.party.ID, revision, r.party.GuildID)
+	return best.ID, nil
 }
 
 // notifyLeaderOfJoin 通知隊長有人加入；隊長自己審核時不通知自己。

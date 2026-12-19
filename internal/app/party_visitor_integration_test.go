@@ -34,7 +34,7 @@ func TestPartyVisitor_OpenRoomChannel(t *testing.T) {
 	room, _ := s.createParty(t, leader, createBody(leader.characterID, s.firstRaidTargetID(t),
 		`"kind":"QUICK"`, `"channel":"125"`, `"show_channel_on_card":false`), 201)
 	s.enterQuick(t, player, room.ID, "", 204)
-	check := func(viewer partyActor, visiting, show bool) {
+	check := func(viewer partyActor, visiting bool) {
 		t.Helper()
 		r, _ := s.send(t, http.MethodGet, "/parties", randomIP(), viewer.token, "")
 		require.Equal(t, http.StatusOK, r.status, string(r.body))
@@ -45,23 +45,21 @@ func TestPartyVisitor_OpenRoomChannel(t *testing.T) {
 		require.Len(t, page.Items, 1)
 		card := page.Items[0]
 		require.Equal(t, room.ID, card.ID)
-		if show {
-			require.NotNil(t, card.Channel)
-			require.Equal(t, "125", *card.Channel)
-		} else {
-			require.Nil(t, card.Channel)
-		}
+		require.NotNil(t, card.Channel)
+		require.Equal(t, "125", *card.Channel)
 		detail := s.partyDetail(t, viewer, room.ID)
 		require.Equal(t, visiting, detail.Viewer.IsVisitor)
 		require.False(t, detail.Viewer.IsMember)
 		require.NotNil(t, detail.Channel)
 		require.Equal(t, "125", *detail.Channel)
 	}
-	check(partyActor{}, false, false)
-	check(player, true, false)
-	s.patchParty(t, leader, room.ID, `{"show_channel_on_card":true}`, 200)
-	check(partyActor{}, false, true)
-	check(player, true, true)
+	check(partyActor{}, false)
+	check(player, true)
+	// 舊客戶端傳來的開關不能隱藏公開卡片的頻道。
+	r := s.patchParty(t, leader, room.ID, `{"title":"公開招募","show_channel_on_card":false}`, 200)
+	require.NotContains(t, string(r.body), "show_channel_on_card")
+	check(partyActor{}, false)
+	check(player, true)
 }
 
 func TestPartyVisitor_Entry(t *testing.T) {

@@ -8,8 +8,6 @@ import "github.com/tian841224/oneshort-backend/internal/platform/apperr"
 var (
 	// ErrNotFound 表示隊伍不存在，或存在但檢視者無權得知（隱藏、已關閉且不是成員）。
 	ErrNotFound = apperr.NotFound("PARTY_NOT_FOUND", "找不到這支隊伍")
-	// ErrGuestNotAllowed 表示訪客不能建立或參與這種隊伍（只開放公開且即時的隊伍）。
-	ErrGuestNotAllowed = apperr.Forbidden("PARTY_GUEST_NOT_ALLOWED", "訪客只能參與公開的即時隊伍，請先登入")
 	// ErrActivityConflict 表示帳號已有角色在另一支即時隊伍。
 	ErrActivityConflict = apperr.Conflict("PARTY_ACTIVITY_CONFLICT", "同帳號已有角色在其他即時隊伍，請先離隊")
 	// ErrPasswordRequired 表示這支隊伍有密碼，檢視者需要先驗證密碼。
@@ -24,8 +22,6 @@ var (
 var (
 	// ErrJoinMethodInvalid 表示請改用這支隊伍允許的加入方式（快速隊伍免審核時只能直接加入）。
 	ErrJoinMethodInvalid = apperr.Conflict("PARTY_JOIN_METHOD_INVALID", "請改用這支隊伍允許的加入方式")
-	// ErrUnlinkedNotAllowed 表示隊伍不接受未綁定 Discord 的參與者，而申請人是訪客或只有快速登入。
-	ErrUnlinkedNotAllowed = apperr.Forbidden("PARTY_UNLINKED_NOT_ALLOWED", "這支隊伍只接受已綁定 Discord 的玩家")
 	// ErrAlreadyMember 表示申請的角色已經在這支隊伍裡。
 	ErrAlreadyMember = apperr.Conflict("PARTY_ALREADY_MEMBER", "這個角色已經在這支隊伍裡")
 	// ErrApplicationExists 表示這個角色對這支隊伍已經有待審申請。

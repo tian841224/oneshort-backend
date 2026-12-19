@@ -30,7 +30,7 @@ SET timing = sqlc.arg(timing), scheduled_at = sqlc.narg(scheduled_at),
     target_custom_name = sqlc.narg(target_custom_name), title = sqlc.arg(title),
     note = sqlc.arg(note), channel = sqlc.narg(channel), requires_password = sqlc.arg(requires_password),
     password_ciphertext = sqlc.narg(password_ciphertext), requires_approval = sqlc.arg(requires_approval),
-    allow_unlinked = sqlc.arg(allow_unlinked), show_channel_on_card = sqlc.arg(show_channel_on_card)
+    allow_unlinked = sqlc.arg(allow_unlinked)
 WHERE id = sqlc.arg(id);
 
 -- name: DeletePartyPasswordGrants :exec
