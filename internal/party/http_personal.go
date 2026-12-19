@@ -15,8 +15,8 @@ import (
 
 type listMyApplicationsQuery struct {
 	PartyID *string `form:"party_id" binding:"omitempty,uuid"`
-	Limit   *int    `form:"limit"`
-	Cursor  *string `form:"cursor"`
+	Limit   *int    `form:"limit" contract:"minimum=1,maximum=100" doc:"每頁筆數，省略時為 20。"`
+	Cursor  *string `form:"cursor" contract:"maxLength=512" doc:"上一頁回傳的游標。"`
 }
 
 type myApplicationResponse struct {

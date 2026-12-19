@@ -20,14 +20,14 @@ type announcementURI struct {
 }
 
 type createAnnouncementRequest struct {
-	Title    string             `json:"title" binding:"required,max=128"`
-	BodyHTML string             `json:"body_html" binding:"required"`
+	Title    string             `json:"title" binding:"required,max=128" contract:"minLength=1" doc:"去掉前後空白後不能是空的，也不能有零字元。"`
+	BodyHTML string             `json:"body_html" binding:"required" contract:"maxLength=20000" doc:"伺服器以清理後的 HTML 計算長度，可見文字 1–10000 字、HTML 最多 20000 字。"`
 	Pinned   opt.Optional[bool] `json:"pinned" contract:"nonnull"`
 }
 
 type updateAnnouncementRequest struct {
-	Title    opt.Optional[string] `json:"title" contract:"nonnull"`
-	BodyHTML opt.Optional[string] `json:"body_html" contract:"nonnull"`
+	Title    opt.Optional[string] `json:"title" contract:"nonnull,minLength=1,maxLength=128" doc:"去掉前後空白後不能是空的，也不能有零字元。"`
+	BodyHTML opt.Optional[string] `json:"body_html" contract:"nonnull,maxLength=20000" doc:"伺服器以清理後的 HTML 計算長度，可見文字 1–10000 字、HTML 最多 20000 字。"`
 	Pinned   opt.Optional[bool]   `json:"pinned" contract:"nonnull"`
 }
 

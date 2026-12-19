@@ -43,14 +43,14 @@ func (m *Module) BugReportRoutes() []httpx.Route {
 }
 
 type submitBugReportRequest struct {
-	Title       string  `json:"title" binding:"required"`
-	Description string  `json:"description" binding:"required"`
-	Contact     *string `json:"contact"`
+	Title       string  `json:"title" binding:"required" contract:"minLength=1,maxLength=128" doc:"標題長度以原始輸入的字元數計算，上限 128 字；不能只有空白，也不能含 NUL 字元。"`
+	Description string  `json:"description" binding:"required" contract:"minLength=1,maxLength=2000" doc:"描述長度以原始輸入的字元數計算，上限 2000 字；不能只有空白，也不能含 NUL 字元。"`
+	Contact     *string `json:"contact" contract:"maxLength=128" doc:"聯絡方式長度以原始輸入的字元數計算，上限 128 字；只有空白時視為未填。"`
 }
 
 type listAdminBugReportsQuery struct {
-	Limit  *int             `form:"limit"`
-	Cursor *string          `form:"cursor"`
+	Limit  *int             `form:"limit" contract:"minimum=1,maximum=100" doc:"每頁筆數，省略時為 20。"`
+	Cursor *string          `form:"cursor" contract:"maxLength=512" doc:"上一頁回傳的游標。"`
 	Status *bugReportStatus `form:"status"`
 }
 
@@ -60,7 +60,7 @@ type bugReportURI struct {
 
 type updateBugReportRequest struct {
 	Status         opt.Optional[bugReportStatus] `json:"status" contract:"nonnull"`
-	DeveloperReply opt.Optional[string]          `json:"developer_reply"`
+	DeveloperReply opt.Optional[string]          `json:"developer_reply" contract:"minLength=1,maxLength=2000" doc:"回覆長度以原始輸入的字元數計算，上限 2000 字；不能只有空白，也不能含 NUL 字元；傳 null 代表清除回覆。"`
 }
 
 func (m *Module) handleAuthorizeReportReplay(c *gin.Context) error {

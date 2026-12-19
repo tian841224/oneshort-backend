@@ -33,6 +33,7 @@ const (
 	maxTextMessageLength  = 2000
 	maxGuildVisibleLength = 10000
 	maxGuildHTMLLength    = 20000
+	maxMessageIDDigits    = 19
 )
 
 type chatChannel struct {

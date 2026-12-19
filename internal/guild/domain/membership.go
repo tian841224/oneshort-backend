@@ -10,6 +10,9 @@ import (
 	"github.com/google/uuid"
 )
 
+// MaxReviewReasonLen 是駁回加入申請時理由的字元數上限。
+const MaxReviewReasonLen = 500
+
 type JoinStatus string
 
 const (
@@ -139,7 +142,7 @@ func (g *Guild) ReviewJoinRequest(requestID, applicantID uuid.UUID, action Revie
 		return ErrInvalid
 	}
 	if reason != nil {
-		if action != ReviewReject || !utf8.ValidString(*reason) || strings.ContainsRune(*reason, '\x00') || utf8.RuneCountInString(*reason) > 500 {
+		if action != ReviewReject || !utf8.ValidString(*reason) || strings.ContainsRune(*reason, '\x00') || utf8.RuneCountInString(*reason) > MaxReviewReasonLen {
 			return ErrInvalid
 		}
 	}

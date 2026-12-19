@@ -17,6 +17,13 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
 
+const (
+	// MaxBanDiscordIDLen 是封禁對象 Discord ID 的最大位數。
+	MaxBanDiscordIDLen = 64
+	// MaxBanReasonLen 是封禁原因的最大字元數。
+	MaxBanReasonLen = 500
+)
+
 // BanInput 指定 Discord 使用者 ID。未指定期限代表永久封禁。
 type BanInput struct {
 	DiscordID   string
@@ -26,7 +33,7 @@ type BanInput struct {
 
 // 字串直接作為外部身分鍵，拒絕同一個 ID 的不同寫法。
 func validBanDiscordID(id string) bool {
-	if len(id) == 0 || len(id) > 64 || id[0] == '0' {
+	if len(id) == 0 || len(id) > MaxBanDiscordIDLen || id[0] == '0' {
 		return false
 	}
 	for i := range len(id) {
@@ -43,7 +50,7 @@ func (in BanInput) normalized(now time.Time) (BanInput, error) {
 		switch {
 		case strings.TrimSpace(reason) == "":
 			in.Reason = nil
-		case !utf8.ValidString(reason), strings.ContainsRune(reason, '\x00'), utf8.RuneCountInString(reason) > 500:
+		case !utf8.ValidString(reason), strings.ContainsRune(reason, '\x00'), utf8.RuneCountInString(reason) > MaxBanReasonLen:
 			return BanInput{}, ErrBanInvalid
 		}
 	}

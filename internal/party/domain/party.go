@@ -27,9 +27,11 @@ const (
 	MaxCustomName  = 64
 	MaxSlotNoteLen = 500
 	MaxPasswordLen = 20
-	maxJobClassIDs = 64
-	activeWindow   = 24 * time.Hour
-	firstSlotOrder = 1
+	MaxJobClassIDs = 64
+	// MaxPlaceholderLabel 是手動佔位名稱的字數上限。
+	MaxPlaceholderLabel = 20
+	activeWindow        = 24 * time.Hour
+	firstSlotOrder      = 1
 )
 
 // GrantTTL 是密碼驗證成功後，檢視隊伍詳情的授權有效時間。
@@ -546,8 +548,8 @@ func (v *validator) slot(id uuid.UUID, order int16, sl SlotInput, policy Policy,
 		if allowRequired {
 			snap.IsRequired = sl.IsRequired
 		}
-		if len(snap.JobClassIDs) > maxJobClassIDs {
-			v.add(field+"job_class_ids", fmt.Sprintf("職業條件最多 %d 個", maxJobClassIDs))
+		if len(snap.JobClassIDs) > MaxJobClassIDs {
+			v.add(field+"job_class_ids", fmt.Sprintf("職業條件最多 %d 個", MaxJobClassIDs))
 		}
 		v.levels(field, snap.MinLevel, snap.MaxLevel)
 	}

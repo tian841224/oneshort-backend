@@ -15,8 +15,8 @@ import (
 )
 
 const (
-	// maxCharacterName 是角色名稱與訪客暱稱的上限（字元數），與 characters_name_ck 約束一致。
-	maxCharacterName = 20
+	// MaxCharacterNameLen 是角色名稱與訪客暱稱的上限（字元數），與 characters_name_ck 約束一致；線上角色的名稱搜尋沿用同一個上限。
+	MaxCharacterNameLen = 20
 	// minCodeLen 與 maxCodeLen 是角色代碼的字元數範圍，與 characters_code_ck 約束一致。
 	minCodeLen = 1
 	maxCodeLen = 8
@@ -97,8 +97,8 @@ func validateRequiredProfile(name *string, jobClassID *int16, lvl *int) (profile
 		bad("name", "此欄位為必填")
 	} else {
 		trimmed = strings.TrimSpace(*name)
-		if utf8.RuneCountInString(*name) > maxCharacterName || trimmed == "" {
-			bad("name", "長度必須為 1 到 %d 個字元", maxCharacterName)
+		if utf8.RuneCountInString(*name) > MaxCharacterNameLen || trimmed == "" {
+			bad("name", "長度必須為 1 到 %d 個字元", MaxCharacterNameLen)
 		}
 	}
 	if jobClassID == nil {
@@ -210,8 +210,8 @@ func validateCharacterPatch(
 		bad("name", "不能為 null")
 	} else if v, ok := name.Value(); ok {
 		trimmed := strings.TrimSpace(v)
-		if utf8.RuneCountInString(v) > maxCharacterName || trimmed == "" {
-			bad("name", "長度必須為 1 到 %d 個字元", maxCharacterName)
+		if utf8.RuneCountInString(v) > MaxCharacterNameLen || trimmed == "" {
+			bad("name", "長度必須為 1 到 %d 個字元", MaxCharacterNameLen)
 		} else {
 			out.name = opt.Of(trimmed)
 		}

@@ -65,6 +65,7 @@ covers:
 | `testkit.NewClock()` | Phase 0 | 可手動推進的時鐘：`Set`、`Advance`；起點固定 `DefaultNow`（單元測試也用它取代 clock） |
 | `testkit.NewTraceRecorder(t)` | Phase 7（7.3） | 回傳測試專用的 tracer 和記錄器，固定取樣並保留欄位與事件，不外送。驗證實際 OTLP 格式時另用本機接收端 |
 | `testkit.NewContractChecker(t)` | Phase 7（7.2b） | 給 `httpx.MountOptions.Contract` 的 API 契約核對器。`internal/app` 的整合測試組裝一律開啟：handler 綁定的型別與路由宣告不同、綁定了沒宣告的型別，或成功回應前沒有綁定宣告的型別時，讓該測試失敗；回應以已提交的 `api/openapi.json` 驗證狀態碼、必填欄位、型別、列舉與未宣告的欄位。設定 `ONESHORT_CONTRACT_COVERAGE=<檔案>` 跑 `internal/app` 整合測試，結束時把沒有任何測試打到的路由寫入該檔（[ADR-DRAFT-35](../adr/ADR-DRAFT-35-contract-export.md) 決策第 4 點） |
+| `testkit.ContractLimitTags(routes, extra...)`、`testkit.BindingLimitTags(routes, extra...)` | Phase 7（OS-39） | 走訪路由的請求、查詢與路徑參數型別（含巢狀與 `opt.Optional`），分別列出 `contract` tag 帶上下限或 `pattern`、`binding` tag 帶上下限規則的欄位。各模組的 `http_contract_test.go` 以領域常數組出期望表比對，漏寫或多寫都會失敗（[ADR-DRAFT-35](../adr/ADR-DRAFT-35-contract-export.md) 決策第 3 點） |
 | `testkit.RequireCode(t, err, code)` | Phase 0 | 比對 `apperr` 錯誤碼 |
 | `testkit.RunConcurrently(n, fn)` | Phase 0 | 同時啟動 n 個 goroutine，回傳每個的錯誤 |
 | `testkit.NewRedis(t)` | Phase 1（1.1） | 用 `ONESHORT_TEST_REDIS_URL`；所有測試共用同一個 Redis，每個測試的 key 要帶隨機值（例如 UUID），不得清空整個 Redis。HTTP 測試打有 IP 限流的路由（例如 `POST /guest-sessions`）時，每次用不同的 `X-Forwarded-For`（測試設定 `TrustedProxyHops=1`），範例見 `internal/app/identity_integration_test.go` |

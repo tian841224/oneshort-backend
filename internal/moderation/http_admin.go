@@ -71,9 +71,9 @@ func (m *Module) handleGetAdminStats(c *gin.Context) error {
 }
 
 type banRequest struct {
-	DiscordID   string     `json:"discord_id" binding:"required"`
-	Reason      *string    `json:"reason"`
-	BannedUntil *time.Time `json:"banned_until"`
+	DiscordID   string     `json:"discord_id" binding:"required" contract:"pattern=^[1-9][0-9]{0,63}$" doc:"1 到 64 位半形數字，不能有前導零。"`
+	Reason      *string    `json:"reason" contract:"maxLength=500" doc:"原因長度以原始輸入的字元數計算，上限 500 字；只有空白時視為未填。"`
+	BannedUntil *time.Time `json:"banned_until" doc:"必須晚於目前時間；未填代表永久封禁。"`
 }
 
 type banURI struct {
@@ -89,23 +89,23 @@ type adminGuildURI struct {
 }
 
 type banQuery struct {
-	Limit     *int                `form:"limit"`
-	Cursor    *string             `form:"cursor"`
-	DiscordID *string             `form:"discord_id"`
+	Limit     *int                `form:"limit" contract:"minimum=1,maximum=100" doc:"每頁筆數，省略時為 20。"`
+	Cursor    *string             `form:"cursor" contract:"maxLength=512" doc:"上一頁回傳的游標。"`
+	DiscordID *string             `form:"discord_id" contract:"pattern=^[1-9][0-9]{0,63}$" doc:"1 到 64 位半形數字，不能有前導零。"`
 	Status    *identity.BanStatus `form:"status"`
 }
 
 type adminPartyQuery struct {
-	Limit   *int          `form:"limit"`
-	Cursor  *string       `form:"cursor"`
+	Limit   *int          `form:"limit" contract:"minimum=1,maximum=100" doc:"每頁筆數，省略時為 20。"`
+	Cursor  *string       `form:"cursor" contract:"maxLength=512" doc:"上一頁回傳的游標。"`
 	GuildID *string       `form:"guild_id" binding:"omitempty,uuid"`
 	Status  *party.Status `form:"status"`
 }
 
 type adminGuildQuery struct {
-	Limit    *int    `form:"limit"`
-	Cursor   *string `form:"cursor"`
-	Query    *string `form:"q"`
+	Limit    *int    `form:"limit" contract:"minimum=1,maximum=100" doc:"每頁筆數，省略時為 20。"`
+	Cursor   *string `form:"cursor" contract:"maxLength=512" doc:"上一頁回傳的游標。"`
+	Query    *string `form:"q" contract:"maxLength=64" doc:"公會名稱片段；伺服器去掉前後空白後計算長度，最多 64 字，且不能含控制字元。"`
 	IsActive *bool   `form:"is_active"`
 }
 

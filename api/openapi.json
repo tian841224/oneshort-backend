@@ -1165,10 +1165,14 @@
           },
           "max_members": {
             "format": "int32",
+            "maximum": 6,
+            "minimum": 1,
             "type": "integer"
           },
           "min_level": {
             "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
             "type": "integer"
           },
           "raid_target_id": {
@@ -1225,10 +1229,15 @@
           },
           "min_level": {
             "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
             "type": "integer"
           },
           "min_members": {
+            "description": "不能超過該 BOSS 的 max_members。",
             "format": "int32",
+            "maximum": 6,
+            "minimum": 1,
             "type": "integer"
           }
         },
@@ -1313,13 +1322,17 @@
       "GuildCreateAnnouncementRequest": {
         "properties": {
           "body_html": {
+            "description": "伺服器以清理後的 HTML 計算長度，可見文字 1–10000 字、HTML 最多 20000 字。",
+            "maxLength": 20000,
             "type": "string"
           },
           "pinned": {
             "type": "boolean"
           },
           "title": {
+            "description": "去掉前後空白後不能是空的，也不能有零字元。",
             "maxLength": 128,
+            "minLength": 1,
             "type": "string"
           }
         },
@@ -1332,29 +1345,44 @@
       "GuildCreateGuildRequest": {
         "properties": {
           "capacity": {
+            "description": "0 或 null 代表不限；更新時不能小於目前人數。",
             "format": "int32",
+            "maximum": 500,
+            "minimum": 0,
             "type": [
               "integer",
               "null"
             ]
           },
           "description_html": {
+            "description": "伺服器以清理後的 HTML 計算長度，可見文字最多 2000 字、HTML 最多 4000 字；沒有可見文字時視為未填。",
+            "maxLength": 4000,
             "type": "string"
           },
           "icon_url": {
+            "description": "非空白時必須是 https 網址，且不能含空白、控制字元與帳密；去掉前後空白後是空的視為未填。",
+            "maxLength": 512,
             "type": "string"
           },
           "join_mode": {
             "$ref": "#/components/schemas/GuildJoinMode"
           },
           "min_level": {
+            "description": "0 代表不限。",
             "format": "int32",
+            "maximum": 200,
+            "minimum": 0,
             "type": "integer"
           },
           "name": {
+            "description": "以原始輸入計算字數；去掉前後空白後不能是空的，也不能有控制字元。",
+            "maxLength": 64,
+            "minLength": 1,
             "type": "string"
           },
           "password": {
+            "description": "只在 join_mode 為 PASSWORD 時使用，另有 72 位元組上限；空字串視為未設定。",
+            "maxLength": 20,
             "type": "string"
           }
         },
@@ -1532,19 +1560,27 @@
       "GuildJobSlotInputRequest": {
         "properties": {
           "count": {
+            "description": "最少人數，不能超過該 BOSS 的 max_members；同一 BOSS 所有 job_slots 的 count 總和不能超過 max_members。",
             "format": "int32",
+            "maximum": 6,
+            "minimum": 1,
             "type": "integer"
           },
           "job_class_ids": {
+            "description": "不能重複，每個職業必須存在。",
             "items": {
               "format": "int32",
               "type": "integer"
             },
             "maxItems": 64,
+            "minItems": 1,
             "type": "array"
           },
           "max_count": {
+            "description": "最多人數，不能小於 count、不能超過該 BOSS 的 max_members；省略時等於 count。",
             "format": "int32",
+            "maximum": 6,
+            "minimum": 1,
             "type": [
               "integer",
               "null"
@@ -1585,6 +1621,7 @@
       "GuildJoinGuildRequest": {
         "properties": {
           "password": {
+            "description": "另有 72 位元組上限；只有公會是密碼加入時才用來驗證。",
             "maxLength": 20,
             "type": "string"
           }
@@ -2304,6 +2341,7 @@
       "GuildPartyOverrideRequest": {
         "properties": {
           "character_ids": {
+            "description": "數量必須等於該草稿隊伍的席位數；手動指派不受角色偏好限制。",
             "items": {
               "type": [
                 "string",
@@ -2316,11 +2354,13 @@
             "x-binding": "dive,omitnil,uuid,ne=00000000-0000-0000-0000-000000000000"
           },
           "leader_character_id": {
+            "description": "必須是該隊伍的成員。",
             "format": "uuid",
             "type": "string",
             "x-binding": "ne=00000000-0000-0000-0000-000000000000"
           },
           "party_index": {
+            "description": "必須小於草稿的隊伍數，且不能重複。",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
@@ -2368,9 +2408,11 @@
             "type": "boolean"
           },
           "boss_ids": {
+            "description": "必須是公會已啟用的 BOSS。",
             "items": {
               "type": "string"
             },
+            "minItems": 1,
             "type": "array",
             "x-binding": "dive,uuid"
           },
@@ -2382,10 +2424,12 @@
             "type": "boolean"
           },
           "time_slots": {
+            "description": "每個值必須介於 0 到 335；重複的值會合併。",
             "items": {
               "format": "int64",
               "type": "integer"
             },
+            "minItems": 1,
             "type": "array"
           }
         },
@@ -2441,6 +2485,7 @@
             "$ref": "#/components/schemas/GuildReviewAction"
           },
           "reason": {
+            "description": "只在 action 為 reject 時可填，不能有零字元。",
             "maxLength": 500,
             "type": [
               "string",
@@ -2564,12 +2609,17 @@
       "GuildUpdateAnnouncementRequest": {
         "properties": {
           "body_html": {
+            "description": "伺服器以清理後的 HTML 計算長度，可見文字 1–10000 字、HTML 最多 20000 字。",
+            "maxLength": 20000,
             "type": "string"
           },
           "pinned": {
             "type": "boolean"
           },
           "title": {
+            "description": "去掉前後空白後不能是空的，也不能有零字元。",
+            "maxLength": 128,
+            "minLength": 1,
             "type": "string"
           }
         },
@@ -2578,19 +2628,26 @@
       "GuildUpdateGuildRequest": {
         "properties": {
           "capacity": {
+            "description": "0 或 null 代表不限；更新時不能小於目前人數。",
             "format": "int32",
+            "maximum": 500,
+            "minimum": 0,
             "type": [
               "integer",
               "null"
             ]
           },
           "description_html": {
+            "description": "伺服器以清理後的 HTML 計算長度，可見文字最多 2000 字、HTML 最多 4000 字；沒有可見文字時視為未填。",
+            "maxLength": 4000,
             "type": [
               "string",
               "null"
             ]
           },
           "icon_url": {
+            "description": "非空白時必須是 https 網址，且不能含空白、控制字元與帳密；去掉前後空白後是空的視為未填。",
+            "maxLength": 512,
             "type": [
               "string",
               "null"
@@ -2600,16 +2657,24 @@
             "$ref": "#/components/schemas/GuildJoinMode"
           },
           "min_level": {
+            "description": "0 代表不限。",
             "format": "int32",
+            "maximum": 200,
+            "minimum": 0,
             "type": [
               "integer",
               "null"
             ]
           },
           "name": {
+            "description": "以原始輸入計算字數；去掉前後空白後不能是空的，也不能有控制字元。",
+            "maxLength": 64,
+            "minLength": 1,
             "type": "string"
           },
           "password": {
+            "description": "只在 join_mode 為 PASSWORD 時使用，另有 72 位元組上限；空字串視為未設定。",
+            "maxLength": 20,
             "type": [
               "string",
               "null"
@@ -2898,17 +2963,27 @@
       "IdentityCreateCharacterRequest": {
         "properties": {
           "code": {
+            "description": "伺服器去掉前後空白後必須是 1 到 8 個半形英數字，小寫字母會轉成大寫。",
+            "maxLength": 8,
+            "minLength": 1,
             "type": "string"
           },
           "job_class_id": {
+            "description": "必須是存在的職業。",
             "format": "int32",
+            "minimum": 0,
             "type": "integer"
           },
           "level": {
             "format": "int64",
+            "maximum": 200,
+            "minimum": 1,
             "type": "integer"
           },
           "name": {
+            "description": "名稱長度以原始輸入的字元數計算，上限 20 字；去掉前後空白後不能是空的，儲存的是去掉前後空白後的值。",
+            "maxLength": 20,
+            "minLength": 1,
             "type": "string"
           }
         },
@@ -2923,14 +2998,21 @@
       "IdentityCreateGuestRequest": {
         "properties": {
           "job_class_id": {
+            "description": "必須是存在的職業。",
             "format": "int32",
+            "minimum": 0,
             "type": "integer"
           },
           "level": {
             "format": "int64",
+            "maximum": 200,
+            "minimum": 1,
             "type": "integer"
           },
           "name": {
+            "description": "名稱長度以原始輸入的字元數計算，上限 20 字；去掉前後空白後不能是空的，儲存的是去掉前後空白後的值。",
+            "maxLength": 20,
+            "minLength": 1,
             "type": "string"
           }
         },
@@ -2944,6 +3026,9 @@
       "IdentityDevSessionRequest": {
         "properties": {
           "code": {
+            "description": "伺服器去掉前後空白後必須是 1 到 8 個半形英數字，小寫字母會轉成大寫。",
+            "maxLength": 8,
+            "minLength": 1,
             "type": "string"
           },
           "is_admin": {
@@ -2953,20 +3038,28 @@
             ]
           },
           "job_class_id": {
+            "description": "省略時用預設值，有給時依訪客規則檢查。必須是存在的職業。",
             "format": "int32",
+            "minimum": 0,
             "type": [
               "integer",
               "null"
             ]
           },
           "level": {
+            "description": "省略時用預設值，有給時依訪客規則檢查。",
             "format": "int64",
+            "maximum": 200,
+            "minimum": 1,
             "type": [
               "integer",
               "null"
             ]
           },
           "name": {
+            "description": "省略時用預設值，有給時依訪客規則檢查。名稱長度以原始輸入的字元數計算，上限 20 字；去掉前後空白後不能是空的，儲存的是去掉前後空白後的值。",
+            "maxLength": 20,
+            "minLength": 1,
             "type": [
               "string",
               "null"
@@ -3420,29 +3513,42 @@
       "IdentityQuickLoginRequest": {
         "properties": {
           "code": {
+            "description": "伺服器去掉前後空白後必須是 1 到 8 個半形英數字，小寫字母會轉成大寫。",
+            "maxLength": 8,
+            "minLength": 1,
             "type": "string"
           },
           "job_class_id": {
+            "description": "只在代碼尚未註冊（新註冊）時檢查。必須是存在的職業。",
             "format": "int32",
+            "minimum": 0,
             "type": [
               "integer",
               "null"
             ]
           },
           "level": {
+            "description": "只在代碼尚未註冊（新註冊）時檢查。",
             "format": "int64",
+            "maximum": 200,
+            "minimum": 1,
             "type": [
               "integer",
               "null"
             ]
           },
           "name": {
+            "description": "只在代碼尚未註冊（新註冊）時檢查。名稱長度以原始輸入的字元數計算，上限 20 字；去掉前後空白後不能是空的，儲存的是去掉前後空白後的值。",
+            "maxLength": 20,
+            "minLength": 1,
             "type": [
               "string",
               "null"
             ]
           },
           "pin": {
+            "description": "4 到 6 位半形數字，不去除空白。",
+            "pattern": "^[0-9]{4,6}$",
             "type": "string"
           }
         },
@@ -3524,20 +3630,30 @@
       "IdentityUpdateCharacterRequest": {
         "properties": {
           "code": {
+            "description": "有傳時才檢查。伺服器去掉前後空白後必須是 1 到 8 個半形英數字，小寫字母會轉成大寫。",
+            "maxLength": 8,
+            "minLength": 1,
             "type": "string"
           },
           "is_active": {
             "type": "boolean"
           },
           "job_class_id": {
+            "description": "有傳時才檢查。必須是存在的職業。",
             "format": "int32",
+            "minimum": 0,
             "type": "integer"
           },
           "level": {
             "format": "int64",
+            "maximum": 200,
+            "minimum": 1,
             "type": "integer"
           },
           "name": {
+            "description": "有傳時才檢查。名稱長度以原始輸入的字元數計算，上限 20 字；去掉前後空白後不能是空的，儲存的是去掉前後空白後的值。",
+            "maxLength": 20,
+            "minLength": 1,
             "type": "string"
           }
         },
@@ -3546,6 +3662,8 @@
       "IdentityUpdatePINRequest": {
         "properties": {
           "pin": {
+            "description": "4 到 6 位半形數字，不去除空白。",
+            "pattern": "^[0-9]{4,6}$",
             "type": "string"
           }
         },
@@ -3853,7 +3971,9 @@
       "MessagingReadDirectRequest": {
         "properties": {
           "message_id": {
+            "description": "正整數，不能有前導零。",
             "maxLength": 19,
+            "pattern": "^[1-9][0-9]{0,18}$",
             "type": "string"
           }
         },
@@ -3865,9 +3985,13 @@
       "MessagingSendChatRequest": {
         "properties": {
           "body": {
+            "description": "只用在大廳、隊伍與私訊房，公會房不能帶。伺服器去掉前後空白後計算長度，不能含 NUL；只有空白的訊息會被直接丟棄，不回 ack 也不回錯誤。",
+            "maxLength": 2000,
             "type": "string"
           },
           "body_html": {
+            "description": "只用在公會房。伺服器以清理後的 HTML 計算長度，可見文字 1–10000 字。",
+            "maxLength": 20000,
             "type": "string"
           },
           "client_msg_id": {
@@ -4067,6 +4191,7 @@
       "ModerationBanRequest": {
         "properties": {
           "banned_until": {
+            "description": "必須晚於目前時間；未填代表永久封禁。",
             "format": "date-time",
             "type": [
               "string",
@@ -4074,9 +4199,13 @@
             ]
           },
           "discord_id": {
+            "description": "1 到 64 位半形數字，不能有前導零。",
+            "pattern": "^[1-9][0-9]{0,63}$",
             "type": "string"
           },
           "reason": {
+            "description": "原因長度以原始輸入的字元數計算，上限 500 字；只有空白時視為未填。",
+            "maxLength": 500,
             "type": [
               "string",
               "null"
@@ -4143,6 +4272,9 @@
             "type": "boolean"
           },
           "content": {
+            "description": "內容長度以原始輸入的字元數計算，上限 4000 字；不能只有空白，也不能含 NUL 字元。",
+            "maxLength": 4000,
+            "minLength": 1,
             "type": "string"
           },
           "pinned": {
@@ -4175,9 +4307,26 @@
         ],
         "type": "object"
       },
-      "ModerationPutContentRequest": {
+      "ModerationPutAnnouncementRequest": {
         "properties": {
           "content": {
+            "description": "內容長度以原始輸入的字元數計算，上限 4000 字；不能只有空白，也不能含 NUL 字元。",
+            "maxLength": 4000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "content"
+        ],
+        "type": "object"
+      },
+      "ModerationPutNoticeRequest": {
+        "properties": {
+          "content": {
+            "description": "內容長度以原始輸入的字元數計算，上限 240 字；不能只有空白，也不能含 NUL 字元。",
+            "maxLength": 240,
+            "minLength": 1,
             "type": "string"
           }
         },
@@ -4189,15 +4338,23 @@
       "ModerationSubmitBugReportRequest": {
         "properties": {
           "contact": {
+            "description": "聯絡方式長度以原始輸入的字元數計算，上限 128 字；只有空白時視為未填。",
+            "maxLength": 128,
             "type": [
               "string",
               "null"
             ]
           },
           "description": {
+            "description": "描述長度以原始輸入的字元數計算，上限 2000 字；不能只有空白，也不能含 NUL 字元。",
+            "maxLength": 2000,
+            "minLength": 1,
             "type": "string"
           },
           "title": {
+            "description": "標題長度以原始輸入的字元數計算，上限 128 字；不能只有空白，也不能含 NUL 字元。",
+            "maxLength": 128,
+            "minLength": 1,
             "type": "string"
           }
         },
@@ -4213,6 +4370,9 @@
             "type": "boolean"
           },
           "content": {
+            "description": "有傳時才檢查：長度以原始輸入的字元數計算，上限 4000 字；不能只有空白，也不能含 NUL 字元。",
+            "maxLength": 4000,
+            "minLength": 1,
             "type": "string"
           },
           "pinned": {
@@ -4224,6 +4384,9 @@
       "ModerationUpdateBugReportRequest": {
         "properties": {
           "developer_reply": {
+            "description": "回覆長度以原始輸入的字元數計算，上限 2000 字；不能只有空白，也不能含 NUL 字元；傳 null 代表清除回覆。",
+            "maxLength": 2000,
+            "minLength": 1,
             "type": [
               "string",
               "null"
@@ -5030,9 +5193,12 @@
             "type": "string"
           },
           "note": {
+            "maxLength": 500,
             "type": "string"
           },
           "password": {
+            "description": "requires_password 為 true 時必須為 1 至 20 字，否則必須是空字串。",
+            "maxLength": 20,
             "type": "string"
           },
           "requires_approval": {
@@ -5055,10 +5221,15 @@
             "items": {
               "$ref": "#/components/schemas/PartySlotRequest"
             },
+            "maxItems": 6,
+            "minItems": 1,
             "type": "array",
             "x-binding": "dive"
           },
           "target_custom_name": {
+            "description": "自訂目標名稱，以原始輸入計算字數，去掉前後空白後不能是空的；只在類型為 BOSS 或 GROUP 時使用，並與 target_raid_id 二擇一，TRAINING 必須為 null。",
+            "maxLength": 64,
+            "minLength": 1,
             "type": [
               "string",
               "null"
@@ -5079,6 +5250,9 @@
             ]
           },
           "title": {
+            "description": "標題，以原始輸入計算字數，去掉前後空白後不能是空的。",
+            "maxLength": 64,
+            "minLength": 1,
             "type": "string"
           },
           "type": {
@@ -5866,36 +6040,49 @@
             ]
           },
           "job_class_ids": {
+            "description": "職業條件，去除重複後計算數量；只有一般隊伍會檢查，快速隊伍會忽略並清除。",
             "items": {
               "format": "int32",
               "type": "integer"
             },
+            "maxItems": 64,
             "type": [
               "array",
               "null"
             ]
           },
           "max_level": {
+            "description": "最高等級；只有一般隊伍會檢查，有給值時才檢查，且不能低於最低等級。",
             "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
             "type": [
               "integer",
               "null"
             ]
           },
           "min_level": {
+            "description": "最低等級；只有一般隊伍會檢查，有給值時才檢查，且不能高於最高等級。",
             "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
             "type": [
               "integer",
               "null"
             ]
           },
           "note": {
+            "description": "席位備註，所有隊伍種類都檢查字數。",
+            "maxLength": 500,
             "type": [
               "string",
               "null"
             ]
           },
           "placeholder_label": {
+            "description": "手動佔位名稱，不去掉空白；不能與 character_id 同時給。",
+            "maxLength": 20,
+            "minLength": 1,
             "type": [
               "string",
               "null"
@@ -5966,17 +6153,22 @@
             ]
           },
           "job_class_ids": {
+            "description": "職業條件，去除重複後計算數量；只有一般隊伍會檢查，快速隊伍會忽略並清除。",
             "items": {
               "format": "int32",
               "type": "integer"
             },
+            "maxItems": 64,
             "type": [
               "array",
               "null"
             ]
           },
           "max_level": {
+            "description": "最高等級；只有一般隊伍會檢查，有給值時才檢查，且不能低於最低等級。",
             "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
             "type": [
               "integer",
               "null"
@@ -5990,19 +6182,27 @@
             ]
           },
           "min_level": {
+            "description": "最低等級；只有一般隊伍會檢查，有給值時才檢查，且不能高於最高等級。",
             "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
             "type": [
               "integer",
               "null"
             ]
           },
           "note": {
+            "description": "席位備註，所有隊伍種類都檢查字數。",
+            "maxLength": 500,
             "type": [
               "string",
               "null"
             ]
           },
           "placeholder_label": {
+            "description": "手動佔位名稱，不去掉空白；不能與 character_id 同時給。",
+            "maxLength": 20,
+            "minLength": 1,
             "type": [
               "string",
               "null"
@@ -6030,27 +6230,37 @@
             "type": "boolean"
           },
           "job_class_ids": {
+            "description": "職業條件，去除重複後計算數量；只有一般隊伍會檢查，快速隊伍會忽略並清除。",
             "items": {
               "format": "int32",
               "type": "integer"
             },
+            "maxItems": 64,
             "type": "array"
           },
           "max_level": {
+            "description": "最高等級；只有一般隊伍會檢查，有給值時才檢查，且不能低於最低等級。",
             "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
             "type": [
               "integer",
               "null"
             ]
           },
           "min_level": {
+            "description": "最低等級；只有一般隊伍會檢查，有給值時才檢查，且不能高於最高等級。",
             "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
             "type": [
               "integer",
               "null"
             ]
           },
           "note": {
+            "description": "席位備註，所有隊伍種類都檢查字數。",
+            "maxLength": 500,
             "type": "string"
           }
         },
@@ -6423,12 +6633,15 @@
             "type": "boolean"
           },
           "note": {
+            "maxLength": 500,
             "type": [
               "string",
               "null"
             ]
           },
           "password": {
+            "description": "requires_password 為 true 時必須為 1 至 20 字，否則必須是空字串。",
+            "maxLength": 20,
             "type": [
               "string",
               "null"
@@ -6448,6 +6661,9 @@
             ]
           },
           "target_custom_name": {
+            "description": "自訂目標名稱，以原始輸入計算字數，去掉前後空白後不能是空的；只在類型為 BOSS 或 GROUP 時使用，並與 target_raid_id 二擇一，TRAINING 必須為 null。",
+            "maxLength": 64,
+            "minLength": 1,
             "type": [
               "string",
               "null"
@@ -6468,6 +6684,9 @@
             ]
           },
           "title": {
+            "description": "標題，以原始輸入計算字數，去掉前後空白後不能是空的。",
+            "maxLength": 64,
+            "minLength": 1,
             "type": "string"
           },
           "type": {
@@ -7239,7 +7458,10 @@
             "name": "limit",
             "required": false,
             "schema": {
+              "description": "每頁筆數，省略時為 20。",
               "format": "int64",
+              "maximum": 100,
+              "minimum": 1,
               "type": "integer"
             }
           },
@@ -7248,6 +7470,8 @@
             "name": "cursor",
             "required": false,
             "schema": {
+              "description": "上一頁回傳的游標。",
+              "maxLength": 512,
               "type": "string"
             }
           }
@@ -7393,7 +7617,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ModerationPutContentRequest"
+                "$ref": "#/components/schemas/ModerationPutAnnouncementRequest"
               }
             }
           },
@@ -7590,7 +7814,10 @@
             "name": "limit",
             "required": false,
             "schema": {
+              "description": "每頁筆數，省略時為 20。",
               "format": "int64",
+              "maximum": 100,
+              "minimum": 1,
               "type": "integer"
             }
           },
@@ -7599,6 +7826,8 @@
             "name": "cursor",
             "required": false,
             "schema": {
+              "description": "上一頁回傳的游標。",
+              "maxLength": 512,
               "type": "string"
             }
           },
@@ -7607,6 +7836,8 @@
             "name": "discord_id",
             "required": false,
             "schema": {
+              "description": "1 到 64 位半形數字，不能有前導零。",
+              "pattern": "^[1-9][0-9]{0,63}$",
               "type": "string"
             }
           },
@@ -7779,7 +8010,10 @@
             "name": "limit",
             "required": false,
             "schema": {
+              "description": "每頁筆數，省略時為 20。",
               "format": "int64",
+              "maximum": 100,
+              "minimum": 1,
               "type": "integer"
             }
           },
@@ -7788,6 +8022,8 @@
             "name": "cursor",
             "required": false,
             "schema": {
+              "description": "上一頁回傳的游標。",
+              "maxLength": 512,
               "type": "string"
             }
           },
@@ -7963,7 +8199,10 @@
             "name": "limit",
             "required": false,
             "schema": {
+              "description": "每頁筆數，省略時為 20。",
               "format": "int64",
+              "maximum": 100,
+              "minimum": 1,
               "type": "integer"
             }
           },
@@ -7972,6 +8211,8 @@
             "name": "cursor",
             "required": false,
             "schema": {
+              "description": "上一頁回傳的游標。",
+              "maxLength": 512,
               "type": "string"
             }
           },
@@ -7980,6 +8221,8 @@
             "name": "q",
             "required": false,
             "schema": {
+              "description": "公會名稱片段；伺服器去掉前後空白後計算長度，最多 64 字，且不能含控制字元。",
+              "maxLength": 64,
               "type": "string"
             }
           },
@@ -8172,7 +8415,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ModerationPutContentRequest"
+                "$ref": "#/components/schemas/ModerationPutNoticeRequest"
               }
             }
           },
@@ -8231,7 +8474,10 @@
             "name": "limit",
             "required": false,
             "schema": {
+              "description": "每頁筆數，省略時為 20。",
               "format": "int64",
+              "maximum": 100,
+              "minimum": 1,
               "type": "integer"
             }
           },
@@ -8240,6 +8486,8 @@
             "name": "cursor",
             "required": false,
             "schema": {
+              "description": "上一頁回傳的游標。",
+              "maxLength": 512,
               "type": "string"
             }
           },
@@ -8398,7 +8646,10 @@
             "name": "limit",
             "required": false,
             "schema": {
+              "description": "每頁筆數，省略時為 20。",
               "format": "int64",
+              "maximum": 100,
+              "minimum": 1,
               "type": "integer"
             }
           },
@@ -8407,6 +8658,8 @@
             "name": "cursor",
             "required": false,
             "schema": {
+              "description": "上一頁回傳的游標。",
+              "maxLength": 512,
               "type": "string"
             }
           }
@@ -8698,6 +8951,9 @@
             "name": "code",
             "required": true,
             "schema": {
+              "description": "伺服器去掉前後空白後必須是 1 到 8 個半形英數字，小寫字母會轉成大寫。",
+              "maxLength": 8,
+              "minLength": 1,
               "type": "string"
             }
           }
@@ -8745,7 +9001,10 @@
             "name": "limit",
             "required": false,
             "schema": {
+              "description": "每頁筆數，省略時為 20。",
               "format": "int64",
+              "maximum": 100,
+              "minimum": 1,
               "type": "integer"
             }
           },
@@ -8754,6 +9013,8 @@
             "name": "cursor",
             "required": false,
             "schema": {
+              "description": "上一頁回傳的游標。",
+              "maxLength": 512,
               "type": "string"
             }
           }
@@ -9102,7 +9363,10 @@
             "name": "limit",
             "required": false,
             "schema": {
+              "description": "每頁筆數，省略時為 20。",
               "format": "int64",
+              "maximum": 100,
+              "minimum": 1,
               "type": "integer"
             }
           },
@@ -9111,6 +9375,8 @@
             "name": "cursor",
             "required": false,
             "schema": {
+              "description": "上一頁回傳的游標。",
+              "maxLength": 512,
               "type": "string"
             }
           },
@@ -9119,6 +9385,8 @@
             "name": "q",
             "required": false,
             "schema": {
+              "description": "去掉前後空白後計算字數，不能有控制字元；去掉前後空白後是空的視為未篩選。",
+              "maxLength": 64,
               "type": "string"
             }
           },
@@ -9787,7 +10055,10 @@
             "name": "limit",
             "required": false,
             "schema": {
+              "description": "每頁筆數，省略時為 20。",
               "format": "int64",
+              "maximum": 100,
+              "minimum": 1,
               "type": "integer"
             }
           },
@@ -9796,6 +10067,8 @@
             "name": "cursor",
             "required": false,
             "schema": {
+              "description": "上一頁回傳的游標。",
+              "maxLength": 512,
               "type": "string"
             }
           }
@@ -10123,7 +10396,10 @@
             "name": "limit",
             "required": false,
             "schema": {
+              "description": "每頁筆數，省略時為 20。",
               "format": "int64",
+              "maximum": 100,
+              "minimum": 1,
               "type": "integer"
             }
           },
@@ -10132,6 +10408,8 @@
             "name": "cursor",
             "required": false,
             "schema": {
+              "description": "上一頁回傳的游標。",
+              "maxLength": 512,
               "type": "string"
             }
           }
@@ -10558,7 +10836,10 @@
             "name": "limit",
             "required": false,
             "schema": {
+              "description": "每頁筆數，省略時為 20。",
               "format": "int64",
+              "maximum": 100,
+              "minimum": 1,
               "type": "integer"
             }
           },
@@ -10567,6 +10848,8 @@
             "name": "cursor",
             "required": false,
             "schema": {
+              "description": "上一頁回傳的游標。",
+              "maxLength": 512,
               "type": "string"
             }
           }
@@ -10811,7 +11094,10 @@
             "name": "limit",
             "required": false,
             "schema": {
+              "description": "每頁筆數，省略時為 20。",
               "format": "int64",
+              "maximum": 100,
+              "minimum": 1,
               "type": "integer"
             }
           },
@@ -10820,6 +11106,8 @@
             "name": "cursor",
             "required": false,
             "schema": {
+              "description": "上一頁回傳的游標。",
+              "maxLength": 512,
               "type": "string"
             }
           }
@@ -11015,7 +11303,10 @@
             "name": "limit",
             "required": false,
             "schema": {
+              "description": "每頁筆數，省略時為 20。",
               "format": "int64",
+              "maximum": 100,
+              "minimum": 1,
               "type": "integer"
             }
           },
@@ -11024,6 +11315,8 @@
             "name": "cursor",
             "required": false,
             "schema": {
+              "description": "上一頁回傳的游標。",
+              "maxLength": 512,
               "type": "string"
             }
           }
@@ -11291,7 +11584,10 @@
             "name": "limit",
             "required": false,
             "schema": {
+              "description": "每頁筆數，省略時為 20。",
               "format": "int64",
+              "maximum": 100,
+              "minimum": 1,
               "type": "integer"
             }
           },
@@ -11300,6 +11596,8 @@
             "name": "cursor",
             "required": false,
             "schema": {
+              "description": "上一頁回傳的游標。",
+              "maxLength": 512,
               "type": "string"
             }
           }
@@ -11473,7 +11771,10 @@
             "name": "limit",
             "required": false,
             "schema": {
+              "description": "每頁筆數，省略時為 20。",
               "format": "int64",
+              "maximum": 100,
+              "minimum": 1,
               "type": "integer"
             }
           },
@@ -11482,6 +11783,8 @@
             "name": "cursor",
             "required": false,
             "schema": {
+              "description": "上一頁回傳的游標。",
+              "maxLength": 512,
               "type": "string"
             }
           }
@@ -11595,7 +11898,10 @@
             "name": "limit",
             "required": false,
             "schema": {
+              "description": "每頁筆數，省略時為 20。",
               "format": "int64",
+              "maximum": 100,
+              "minimum": 1,
               "type": "integer"
             }
           },
@@ -11604,6 +11910,8 @@
             "name": "cursor",
             "required": false,
             "schema": {
+              "description": "上一頁回傳的游標。",
+              "maxLength": 512,
               "type": "string"
             }
           }
@@ -11829,7 +12137,10 @@
             "name": "limit",
             "required": false,
             "schema": {
+              "description": "每頁筆數，省略時為 20。",
               "format": "int64",
+              "maximum": 100,
+              "minimum": 1,
               "type": "integer"
             }
           },
@@ -11838,6 +12149,8 @@
             "name": "cursor",
             "required": false,
             "schema": {
+              "description": "上一頁回傳的游標。",
+              "maxLength": 512,
               "type": "string"
             }
           }
@@ -12105,7 +12418,10 @@
             "name": "limit",
             "required": false,
             "schema": {
+              "description": "每頁筆數，省略時為 20。",
               "format": "int64",
+              "maximum": 100,
+              "minimum": 1,
               "type": "integer"
             }
           },
@@ -12114,6 +12430,8 @@
             "name": "cursor",
             "required": false,
             "schema": {
+              "description": "上一頁回傳的游標。",
+              "maxLength": 512,
               "type": "string"
             }
           }
@@ -12315,7 +12633,10 @@
             "name": "limit",
             "required": false,
             "schema": {
+              "description": "每頁筆數，省略時為 20。",
               "format": "int64",
+              "maximum": 100,
+              "minimum": 1,
               "type": "integer"
             }
           },
@@ -12324,6 +12645,8 @@
             "name": "cursor",
             "required": false,
             "schema": {
+              "description": "上一頁回傳的游標。",
+              "maxLength": 512,
               "type": "string"
             }
           },
@@ -12815,7 +13138,10 @@
             "name": "limit",
             "required": false,
             "schema": {
+              "description": "每頁筆數，省略時為 20。",
               "format": "int64",
+              "maximum": 100,
+              "minimum": 1,
               "type": "integer"
             }
           },
@@ -12824,6 +13150,8 @@
             "name": "cursor",
             "required": false,
             "schema": {
+              "description": "上一頁回傳的游標。",
+              "maxLength": 512,
               "type": "string"
             }
           }
@@ -13819,7 +14147,9 @@
             "name": "job_class_id",
             "required": false,
             "schema": {
+              "description": "職業 ID，不得為負數。",
               "format": "int32",
+              "minimum": 0,
               "type": "integer"
             }
           },
@@ -13828,7 +14158,10 @@
             "name": "min_level",
             "required": false,
             "schema": {
+              "description": "不能高於 max_level。",
               "format": "int32",
+              "maximum": 200,
+              "minimum": 1,
               "type": "integer"
             }
           },
@@ -13837,7 +14170,10 @@
             "name": "max_level",
             "required": false,
             "schema": {
+              "description": "不能低於 min_level。",
               "format": "int32",
+              "maximum": 200,
+              "minimum": 1,
               "type": "integer"
             }
           },
@@ -13846,7 +14182,10 @@
             "name": "limit",
             "required": false,
             "schema": {
+              "description": "每頁筆數，省略時為 20。",
               "format": "int64",
+              "maximum": 100,
+              "minimum": 1,
               "type": "integer"
             }
           },
@@ -13855,6 +14194,8 @@
             "name": "cursor",
             "required": false,
             "schema": {
+              "description": "上一頁回傳的游標。",
+              "maxLength": 512,
               "type": "string"
             }
           }

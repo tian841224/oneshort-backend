@@ -21,7 +21,7 @@ type directURI struct {
 	RoomID string `uri:"roomId" binding:"required,uuid"`
 }
 type readDirectRequest struct {
-	MessageID string `json:"message_id" binding:"required,max=19"`
+	MessageID string `json:"message_id" binding:"required,max=19" contract:"pattern=^[1-9][0-9]{0,18}$" doc:"正整數，不能有前導零。"`
 }
 
 func directID(c *gin.Context) (uuid.UUID, error) {

@@ -216,6 +216,9 @@ func (m *Module) ListGuilds(ctx context.Context, filter ListFilter, req page.Req
 	})
 }
 
+// MaxNameLen 是公會名稱的字數上限（以原始輸入計算），名稱搜尋字串去掉前後空白後也以它為上限。
+const MaxNameLen = domain.MaxNameLen
+
 // AdminFilter 以公會名稱片段及啟用狀態篩選管理列表，未指定狀態時包含已解散的公會。
 type AdminFilter struct {
 	Query    *string

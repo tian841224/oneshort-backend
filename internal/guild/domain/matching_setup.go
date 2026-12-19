@@ -17,7 +17,7 @@ import (
 // MaxBossMembers 是公會配對 BOSS 隊伍的人數上限（同隊伍最大席位數）。
 const (
 	MaxBossMembers = 6
-	maxJobClassIDs = 64
+	MaxJobClassIDs = 64 // 每組職業需求可列的職業數上限
 )
 
 // JobSlotRule 是已驗證並持久化至 jsonb 的單組職業需求範本。
@@ -91,9 +91,9 @@ func validateJobSlots(bossIdx int, maxMembers int16, inputs []JobSlotInput, vali
 	rules := make([]JobSlotRule, 0, len(inputs))
 	var totalMin int32
 	for j, slot := range inputs {
-		if len(slot.JobClassIDs) == 0 || len(slot.JobClassIDs) > maxJobClassIDs {
+		if len(slot.JobClassIDs) == 0 || len(slot.JobClassIDs) > MaxJobClassIDs {
 			return nil, invalidField(fmt.Sprintf("items[%d].job_slots[%d].job_class_ids", bossIdx, j),
-				fmt.Sprintf("每組職業需求須包含 1 到 %d 個職業", maxJobClassIDs))
+				fmt.Sprintf("每組職業需求須包含 1 到 %d 個職業", MaxJobClassIDs))
 		}
 		seenJobs := make(map[int16]bool, len(slot.JobClassIDs))
 		jobIDs := make([]int16, 0, len(slot.JobClassIDs))

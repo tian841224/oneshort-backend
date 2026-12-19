@@ -34,11 +34,11 @@ func (m *Module) OnlineCharacterRoutes() []httpx.Route {
 
 type onlineCharactersQuery struct {
 	Name       *string `form:"name" binding:"omitempty,max=20"`
-	JobClassID *int16  `form:"job_class_id"`
-	MinLevel   *int16  `form:"min_level"`
-	MaxLevel   *int16  `form:"max_level"`
-	Limit      *int    `form:"limit"`
-	Cursor     *string `form:"cursor"`
+	JobClassID *int16  `form:"job_class_id" contract:"minimum=0" doc:"職業 ID，不得為負數。"`
+	MinLevel   *int16  `form:"min_level" contract:"minimum=1,maximum=200" doc:"不能高於 max_level。"`
+	MaxLevel   *int16  `form:"max_level" contract:"minimum=1,maximum=200" doc:"不能低於 min_level。"`
+	Limit      *int    `form:"limit" contract:"minimum=1,maximum=100" doc:"每頁筆數，省略時為 20。"`
+	Cursor     *string `form:"cursor" contract:"maxLength=512" doc:"上一頁回傳的游標。"`
 }
 
 func (m *Module) handleOnlineCharacters(c *gin.Context) error {

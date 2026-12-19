@@ -28,8 +28,8 @@ type getCurrentDraftQuery struct {
 
 type listMatchRunsQuery struct {
 	Status *domain.MatchStatus `form:"status"`
-	Limit  *int                `form:"limit"`
-	Cursor *string             `form:"cursor"`
+	Limit  *int                `form:"limit" contract:"minimum=1,maximum=100" doc:"每頁筆數，省略時為 20。"`
+	Cursor *string             `form:"cursor" contract:"maxLength=512" doc:"上一頁回傳的游標。"`
 }
 
 type runMatchRequest struct {
@@ -41,8 +41,8 @@ type runMatchRequest struct {
 
 type bossOverrideRequest struct {
 	BossID     string                `json:"boss_id" binding:"required,uuid"`
-	MinMembers opt.Optional[int16]   `json:"min_members" contract:"nonnull"`
-	MinLevel   opt.Optional[int16]   `json:"min_level" contract:"nonnull"`
+	MinMembers opt.Optional[int16]   `json:"min_members" contract:"nonnull,minimum=1,maximum=6" doc:"不能超過該 BOSS 的 max_members。"`
+	MinLevel   opt.Optional[int16]   `json:"min_level" contract:"nonnull,minimum=1,maximum=200"`
 	JobSlots   []jobSlotInputRequest `json:"job_slots" binding:"max=6,dive"`
 }
 
@@ -52,9 +52,9 @@ type generateRunRequest struct {
 }
 
 type partyOverrideRequest struct {
-	PartyIndex        *int      `json:"party_index" binding:"required,min=0"`
-	LeaderCharacterID string    `json:"leader_character_id" binding:"required,uuid,ne=00000000-0000-0000-0000-000000000000"`
-	CharacterIDs      []*string `json:"character_ids" binding:"required,min=1,max=6,dive,omitnil,uuid,ne=00000000-0000-0000-0000-000000000000"`
+	PartyIndex        *int      `json:"party_index" binding:"required,min=0" doc:"必須小於草稿的隊伍數，且不能重複。"`
+	LeaderCharacterID string    `json:"leader_character_id" binding:"required,uuid,ne=00000000-0000-0000-0000-000000000000" doc:"必須是該隊伍的成員。"`
+	CharacterIDs      []*string `json:"character_ids" binding:"required,min=1,max=6,dive,omitnil,uuid,ne=00000000-0000-0000-0000-000000000000" doc:"數量必須等於該草稿隊伍的席位數；手動指派不受角色偏好限制。"`
 }
 
 // 拒絕拼錯的覆寫欄位與不允許修改的草案條件，避免請求只套用部分內容。

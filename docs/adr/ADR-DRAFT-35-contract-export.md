@@ -44,7 +44,13 @@ ADR-DRAFT-13 決定以 Go 程式碼為唯一契約來源，等前端串接時再
    - 可 null：回應中的指標、`Request` 中沒有 `binding:"required"` 的指標，以及 `opt.Optional[T]`（不列為 required，PATCH 三態）。`Request` 中有 `binding:"required"` 的指標，以及 `binding:"dive,required"` 的陣列元素不可為 null；查詢與路徑參數無法表達 null，指標也不可為 null，且不能用 `opt.Optional[T]`。匯出器無法得知用例是否接受某個 `opt.Optional[T]` 欄位為 null，所以一律輸出可 null；實際拒絕 null 的欄位列入 roadmap 7.2c 另案標示。7.2c 以 `contract:"nonnull"` 標示這些欄位，輸出為不可 null。
    - `time.Time` → `string`／`date-time`，`uuid.UUID` → `string`／`uuid`，`json.RawMessage` → 任意值。
    - `binding` tag 轉成 `required`、`minLength`／`maxLength`、`minimum`／`maximum`、`enum`（`oneof`）。不認得的規則保留原文於 `x-binding`，不丟棄。
-   - `contract` tag 只給匯出器讀，補上 `binding` 表達不了、由用例或領域層驗證的限制：`nonnull`（只用於 `opt.Optional[T]`）與 `pattern=<regex>`（只用於字串，regex 取等號後的全部內容），其他值匯出失敗。不寫進 `binding`，因為 Gin 遇到未註冊的驗證規則會在執行期 panic。
+   - `contract` tag 只給匯出器讀，補上 `binding` 表達不了、由用例或領域層驗證的限制。不寫進 `binding`，因為 Gin 遇到未註冊的驗證規則會在執行期 panic，而且改 `binding` 會改變錯誤碼。鍵以逗號分隔，其他值匯出失敗：
+     - `nonnull`：只用於 `opt.Optional[T]`。
+     - 上下限（OS-39）：`minLength`／`maxLength`（字串）、`minimum`／`maximum`（整數）、`minItems`／`maxItems`（陣列），值是非負整數，型別不符時匯出失敗。同一個界線已寫在 `binding` 時匯出失敗，避免兩處數字不一致；`binding` 已有的界線保留原處。輸出具名列舉或 struct 的 `$ref` 欄位不能加上下限。
+     - `pattern=<regex>`：只用於字串，必須是最後一個鍵，regex 取等號後的全部內容，所以可以含逗號。
+   - `doc` tag 輸出為欄位的 `description`（請求與回應都適用），寫伺服器怎麼計算或額外規則。
+   - 請求欄位的上下限宣告伺服器實際驗證用的數字（字元數以 Unicode code point 計），計算方式寫在 `doc`：先去掉前後空白、去除重複後才計數、只有一般隊伍檢查、只在某個條件下檢查、另有位元組上限等。上限取決於其他欄位或目前狀態時（例如最低等級不能高於最高等級、公會容量不能小於目前人數）只寫 `doc`。清理 HTML 後才計算長度的欄位（公會介紹、公告內文、公會聊天）以清理後 HTML 的上限宣告原文的 `maxLength` 當近似值，可見字數寫在 `doc`。同一個請求型別在不同路由有不同上限時拆成兩個型別（置頂公告與跑馬燈）。
+   - 請求端沒有執行期核對，宣告的數字由各模組的單元測試保護：`testkit.ContractLimitTags` 從路由列出所有帶上下限或 `pattern` 的欄位，模組在同套件以領域常數組出期望表，兩者必須完全相同。驗證程式中寫死的數字先抽成具名常數。
    - 其他實作 `json.Marshaler` 或 `json.Unmarshaler` 的型別（例如 guild 的 `matchList[T]`、會拒絕未知欄位的 `runMatchRequest`）要在匯出器登記對應方式，未登記就讓匯出失敗。
 4. **防漂移**：
    - 靜態檢查（單元測試）：每條路由都填 `Response`（或 `httpx.NoContent{}`），POST、PUT、PATCH 都填 `Request`（或 `httpx.NoBody{}`），每個 `ClientOpHandler` 都宣告請求與 ack 型別；各模組的 `Routes()` 必須能在零值 `Module` 上呼叫（只取方法值，不碰依賴），匯出器才能在沒有資料庫的情況下執行。

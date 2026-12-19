@@ -30,6 +30,13 @@ func parseBugReportStatus(raw string) (bugReportStatus, error) {
 	return status, nil
 }
 
+const (
+	bugReportTitleLimit       = 128
+	bugReportDescriptionLimit = 2000
+	bugReportContactLimit     = 128
+	bugReportReplyLimit       = 2000
+)
+
 type bugReportInput struct {
 	Title       string
 	Description string
@@ -43,15 +50,15 @@ func invalidReportText(field string, limit int) error {
 }
 
 func (in bugReportInput) normalized() (bugReportInput, error) {
-	if !validText(in.Title, 128) || strings.TrimSpace(in.Title) == "" {
-		return bugReportInput{}, invalidReportText("title", 128)
+	if !validText(in.Title, bugReportTitleLimit) || strings.TrimSpace(in.Title) == "" {
+		return bugReportInput{}, invalidReportText("title", bugReportTitleLimit)
 	}
-	if !validText(in.Description, 2000) || strings.TrimSpace(in.Description) == "" {
-		return bugReportInput{}, invalidReportText("description", 2000)
+	if !validText(in.Description, bugReportDescriptionLimit) || strings.TrimSpace(in.Description) == "" {
+		return bugReportInput{}, invalidReportText("description", bugReportDescriptionLimit)
 	}
 	if in.Contact != nil {
-		if !validText(*in.Contact, 128) {
-			return bugReportInput{}, invalidReportText("contact", 128)
+		if !validText(*in.Contact, bugReportContactLimit) {
+			return bugReportInput{}, invalidReportText("contact", bugReportContactLimit)
 		}
 		if strings.TrimSpace(*in.Contact) == "" {
 			in.Contact = nil
@@ -76,8 +83,8 @@ func (edit bugReportEdit) apply(current bugReport) (bugReport, bool, error) {
 		}
 		next.Status = status
 	}
-	if text, ok := edit.DeveloperReply.Value(); ok && (!validText(text, 2000) || strings.TrimSpace(text) == "") {
-		return bugReport{}, false, invalidReportText("developer_reply", 2000)
+	if text, ok := edit.DeveloperReply.Value(); ok && (!validText(text, bugReportReplyLimit) || strings.TrimSpace(text) == "") {
+		return bugReport{}, false, invalidReportText("developer_reply", bugReportReplyLimit)
 	}
 	before := current.DeveloperReply
 	after := edit.DeveloperReply.Apply(before)

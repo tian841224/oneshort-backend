@@ -1263,3 +1263,13 @@
 - **驗證**　`final-check` 通過：產生碼、契約、lint（以 LF 換行的副本執行，避開 Windows 工作樹 CRLF 造成的 gofumpt 誤報）、單元測試與完整整合測試。拿掉建立訪客的 `SessionChanged` 後，整合測試回報未宣告的標頭；以同一個鍵重送綁定 Discord 拿到重放的 409，契約核對通過。
 - **未完成／已知限制**　本機沒有 gcc，整合測試未加 `-race`。整合測試略過 `TestSecurityHeadersOnEveryResponse`（本機 AdGuard 改寫 CSP）與 `TestPartyPersonal_ApplicationsByAccount`、`TestPartyUpdate_TimeAfterAccountLock`（Windows 時區），三者在乾淨的 `develop` 上同樣失敗。`/ws` 握手不在 `paths`，它的 `Retry-After` 不在契約中。
 - **下一步**　commit、開 PR，合併後依序處理 OS-39、OS-40。
+
+## 2026-12-19 — 契約補齊欄位限制（B-012／OS-39）
+
+- **分支／PR**　`feat/os-39-contract-field-limits`，基於 `develop` 的 `7db6073`（OS-38 的 PR #155 合併後）。
+- **完成**　`contract` tag 改為以逗號分隔多個鍵，新增 `minLength`／`maxLength`／`minimum`／`maximum`／`minItems`／`maxItems`，`pattern` 必須放最後；新增 `doc` tag 輸出為欄位說明。identity、party、guild、messaging（含 WebSocket `chat.send`）、moderation 與 stats 的請求欄位都宣告了後端實際驗證的限制，分頁 `limit` 為 1–100、`cursor` 最多 512 字；角色代碼以去掉前後空白後的 1–8 碼宣告。`testkit.ContractLimitTags` 列出帶限制的欄位，各模組的 `http_contract_test.go` 以領域常數核對。驗證程式中寫死的數字抽成具名常數（公會公告、審核理由、席位暫代名稱、問題回報、封禁），`page.MaxCursorLen`、party 與 guild domain 的 `MaxJobClassIDs` 改為匯出，guild 根套件新增 `MaxNameLen`，identity 的角色名稱上限改為匯出的 `MaxCharacterNameLen`。保留在 `binding` 的界線另由 `testkit.BindingLimitTags` 核對。
+- **決策**　使用者確認：清理 HTML 後才計算長度的欄位以清理後 HTML 的上限宣告原文 `maxLength` 當近似值，可見字數寫在說明；範圍包含所有有限制的請求欄位；置頂公告與跑馬燈拆成 `putAnnouncementRequest`、`putNoticeRequest`。宣告原則補記於 ADR-DRAFT-35 決策第 3 點與 framework/05。
+- **影響前端契約**　請求 schema 新增上下限與 `description`，API 行為不變。`ModerationPutContentRequest` 拆成 `ModerationPutAnnouncementRequest`（4000 字）與 `ModerationPutNoticeRequest`（240 字）。`PUT /admin/announcements/primary` 與 `PUT /admin/notice` 已掛載，使用端要改用新的 schema 名稱。
+- **未宣告數字、只寫說明**　隊伍與公會密碼的下限（未啟用密碼時接受空字串）、取決於其他欄位或狀態的規則（最低不高於最高等級、count 總和、公會容量、草稿隊伍數）、陣列元素的數值範圍（配對時段 0–335）。
+- **範圍外的發現**　大廳篩選（`GET /parties` 與 `POST /parties/quick-join`）的 `level`、`job_class_id`、`target` 沒有驗證，補上會改變 API 行為，待使用者決定是否另開卡。
+- **下一步**　開 PR，合併後處理 OS-40。

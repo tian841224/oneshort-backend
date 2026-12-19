@@ -16,9 +16,9 @@ import (
 )
 
 type jobSlotInputRequest struct {
-	JobClassIDs *[]int16            `json:"job_class_ids" binding:"required,max=64"`
-	Count       *int16              `json:"count" binding:"required"`
-	MaxCount    opt.Optional[int16] `json:"max_count"`
+	JobClassIDs *[]int16            `json:"job_class_ids" binding:"required,max=64" contract:"minItems=1" doc:"不能重複，每個職業必須存在。"`
+	Count       *int16              `json:"count" binding:"required" contract:"minimum=1,maximum=6" doc:"最少人數，不能超過該 BOSS 的 max_members；同一 BOSS 所有 job_slots 的 count 總和不能超過 max_members。"`
+	MaxCount    opt.Optional[int16] `json:"max_count" contract:"minimum=1,maximum=6" doc:"最多人數，不能小於 count、不能超過該 BOSS 的 max_members；省略時等於 count。"`
 }
 
 func jobSlotInputs(items []jobSlotInputRequest) []domain.JobSlotInput {
@@ -35,8 +35,8 @@ func jobSlotInputs(items []jobSlotInputRequest) []domain.JobSlotInput {
 
 type bossConfigItemRequest struct {
 	RaidTargetID string                `json:"raid_target_id" binding:"required,uuid"`
-	MaxMembers   *int16                `json:"max_members" binding:"required"`
-	MinLevel     *int16                `json:"min_level" binding:"required"`
+	MaxMembers   *int16                `json:"max_members" binding:"required" contract:"minimum=1,maximum=6"`
+	MinLevel     *int16                `json:"min_level" binding:"required" contract:"minimum=1,maximum=200"`
 	JobSlots     []jobSlotInputRequest `json:"job_slots" binding:"max=6,dive"`
 	Enabled      *bool                 `json:"enabled" binding:"required"`
 }
@@ -48,8 +48,8 @@ type replaceBossConfigsRequest struct {
 
 type preferenceItemRequest struct {
 	CharacterID       string             `json:"character_id" binding:"required,uuid"`
-	BossIDs           *[]string          `json:"boss_ids" binding:"required,dive,uuid"`
-	TimeSlots         *[]int             `json:"time_slots" binding:"required"`
+	BossIDs           *[]string          `json:"boss_ids" binding:"required,dive,uuid" contract:"minItems=1" doc:"必須是公會已啟用的 BOSS。"`
+	TimeSlots         *[]int             `json:"time_slots" binding:"required" contract:"minItems=1" doc:"每個值必須介於 0 到 335；重複的值會合併。"`
 	AutoSchedule      opt.Optional[bool] `json:"auto_schedule" contract:"nonnull"`
 	ConfirmedThisWeek opt.Optional[bool] `json:"confirmed_this_week" contract:"nonnull"`
 }
