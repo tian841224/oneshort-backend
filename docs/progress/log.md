@@ -1238,18 +1238,18 @@
 
 ## 2026-12-19 — 契約列舉補齊（7.2c）
 
-- **分支／PR**　`feat/7.2c-contract-enums`，基於 `develop` 的 `77333f4`，已合併 OS-34 之後的 `develop`（`ed216cc`），尚未開 PR。
+- **分支／PR**　依使用者指示與 7.2b 合併為 `feat/7.2-contract-enums-and-runtime-check` → `develop`，同一個 PR。基於 `develop` 的 `77333f4`，已合併 OS-34 之後的 `develop`（`ed216cc`）。
 - **完成**　roadmap 列出的請求、查詢與回應欄位由 `string` 改為具名型別，契約輸出 `enum`；handler 仍以 `Parse*(string(v))` 驗證，錯誤碼與大小寫處理不變。新增 party `MemberRole`、`ApplicationStatus`、`HiddenReason`、`IdleStage`，guild `MatchMode`、`MatchStatus`、`JoinRequestDecision`，identity `AccountKind`，以及只有 `now` 的列表時間範圍型別；moderation 透過 `party.Status` 別名引用隊伍狀態。匯出器新增 `contract` tag（`nonnull`、`pattern=…`）與即時事件欄位的列舉登記表（`scripts/contractexport/enums.go`），登記失效時匯出失敗。頻道格式改由 `domain.ChannelPattern` 提供，並以測試確認契約宣告一致。
 - **決策**　沿用 ADR-DRAFT-35，不使用 `binding:"oneof"`，避免改變錯誤碼；事件 payload 不能引用業務模組型別，所以在匯出器登記列舉來源。規則補記於 ADR-DRAFT-35 決策第 3 點與 framework/05。
 - **影響前端契約**　只影響產生的型別：列舉欄位改為字面值聯集，`contract:"nonnull"` 的欄位不再可為 null，遊戲頻道加上 `pattern`。API 行為不變。
 - **未完成／已知限制**　請求列舉列出型別的全部值，用例可能再縮小：`changeGuildRoleRequest.role` 不接受 `LEADER`，`GET /guilds/{guildId}/match-runs` 的 `status` 只接受 `GENERATED`，`GET /parties` 公開模式的 `status` 只接受招募中與已滿員（伺服器另外不分大小寫）。已寫進 ADR-DRAFT-35。除 roadmap 列出的欄位外，隊伍設定與席位編輯、公會公告、配對設定與配對覆寫中拒絕 null 的欄位也一併標示。
-- **下一步**　開 PR 前完成資安審查。接著做 7.2b 執行期核對。
+- **下一步**　同一個分支接著做 7.2b 執行期核對。
 
 ## 2026-12-19 — 契約執行期核對（7.2b）
 
-- **分支／PR**　`feat/7.2b-contract-runtime-check`，基於 `feat/7.2c-contract-enums` 的 `57c461b`，尚未 commit、尚未開 PR。7.2c 的 PR 合併後才開本 PR。
+- **分支／PR**　與 7.2c 同一個分支 `feat/7.2-contract-enums-and-runtime-check` → `develop`、同一個 PR（使用者指定合併處理）。
 - **完成**　`httpx.MountOptions` 新增只在測試設定的 `Contract`：開啟時記錄 `Bind*` 實際綁定的型別、handler 是否執行與回應，比對路由宣告，重放前的權限檢查不列入。`internal/testkit` 新增契約核對器，以 `api/openapi.json` 驗證回應的狀態碼、必填欄位、型別、列舉、格式與未宣告的欄位，只支援匯出器產生的關鍵字。`internal/app` 的整合測試組裝一律開啟，設定 `ONESHORT_CONTRACT_COVERAGE` 時輸出沒有測試打到的路由。開啟後修正一處不一致：配對生成重放前的權限檢查綁定 `guildURI`，被誤計為 handler 的綁定。補上 `password-checks` 帶不合法隊伍 ID 在路徑參數就回 400 的整合測試。
 - **決策**　不符時呼叫該測試的 `t.Errorf`，不改變回應本身。補測清單由環境變數產生，不常駐輸出。
 - **補測清單**　契約中 115 條路由都有 HTTP 整合測試打到（含測試自行掛載的未掛載路由與開發路由），目前沒有缺少測試的路由。
 - **影響前端契約**　無。
-- **下一步**　7.2c 的 PR 合併後，把 develop 合進本分支再開 PR。
+- **下一步**　追蹤本 PR 的 CI 與審查結果。
