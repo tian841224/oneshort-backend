@@ -54,9 +54,9 @@ type partyURI struct {
 }
 
 type slotRequest struct {
-	JobClassIDs []int16 `json:"job_class_ids" contract:"maxItems=64" doc:"職業條件，去除重複後計算數量；只有一般隊伍會檢查，快速隊伍會忽略並清除。"`
-	MinLevel    *int16  `json:"min_level" contract:"minimum=1,maximum=200" doc:"最低等級；只有一般隊伍會檢查，有給值時才檢查，且不能高於最高等級。"`
-	MaxLevel    *int16  `json:"max_level" contract:"minimum=1,maximum=200" doc:"最高等級；只有一般隊伍會檢查，有給值時才檢查，且不能低於最低等級。"`
+	JobClassIDs []int16 `json:"job_class_ids" contract:"maxItems=64" doc:"可入席的職業，角色符合其中任一個即可；只比對職業 ID 完全相同，不依轉職線（例如只列主教時，祭司不符合）。空陣列代表不限職業。只在申請、加入或換到其他席位時檢查；隊長席位與隊長放入自己的角色不受此限。去除重複後計算數量；只有一般隊伍會檢查，快速隊伍會忽略並清除。"`
+	MinLevel    *int16  `json:"min_level" contract:"minimum=1,maximum=200" doc:"角色等級大於或等於這個值才能入席（含邊界）；null 代表不限下限。只在申請、加入或換到其他席位時檢查；隊長席位與隊長放入自己的角色不受此限。只有一般隊伍會檢查，且不能高於最高等級。"`
+	MaxLevel    *int16  `json:"max_level" contract:"minimum=1,maximum=200" doc:"角色等級小於或等於這個值才能入席（含邊界）；null 代表不限上限。只在申請、加入或換到其他席位時檢查；隊長席位與隊長放入自己的角色不受此限。只有一般隊伍會檢查，且不能低於最低等級。"`
 	IsRequired  bool    `json:"is_required"`
 	IsOpen      *bool   `json:"is_open"`
 	Note        string  `json:"note" contract:"maxLength=500" doc:"席位備註，所有隊伍種類都檢查字數。"`

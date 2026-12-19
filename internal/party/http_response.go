@@ -36,9 +36,9 @@ type slotMemberResponse struct {
 type slotResponse struct {
 	ID          uuid.UUID           `json:"id"`
 	SlotOrder   int16               `json:"slot_order"`
-	JobClassIDs []int16             `json:"job_class_ids"`
-	MinLevel    *int16              `json:"min_level"`
-	MaxLevel    *int16              `json:"max_level"`
+	JobClassIDs []int16             `json:"job_class_ids" doc:"可入席的職業，角色符合其中任一個即可；只比對職業 ID 完全相同，不依轉職線（例如只列主教時，祭司不符合）。空陣列代表不限職業。只在申請、加入或換到其他席位時檢查；隊長席位與隊長放入自己的角色不受此限。"`
+	MinLevel    *int16              `json:"min_level" doc:"角色等級大於或等於這個值才能入席（含邊界）；null 代表不限下限。只在申請、加入或換到其他席位時檢查；隊長席位與隊長放入自己的角色不受此限。"`
+	MaxLevel    *int16              `json:"max_level" doc:"角色等級小於或等於這個值才能入席（含邊界）；null 代表不限上限。只在申請、加入或換到其他席位時檢查；隊長席位與隊長放入自己的角色不受此限。"`
 	IsRequired  bool                `json:"is_required"`
 	IsOpen      bool                `json:"is_open"`
 	Note        string              `json:"note"`
