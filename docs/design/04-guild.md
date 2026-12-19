@@ -171,6 +171,7 @@ guild **不得**直接寫 `party` schema。
 | `MergeAccounts(ctx, tx, sourceID, targetID)` | identity | 角色移轉前批次鎖定相關公會與會員，合併資格、處理待審申請並移轉公會公告署名 |
 | `ForceDisband(ctx, tx, guildID, adminAccountID)` | moderation | 由同一交易中已重驗的全站管理員呼叫，沿用會長解散的停用、取消申請、移除成員、清除每週確認、關團及通知流程。查無或已停用視為成功 |
 | `ListForAdmin(ctx, q, filter, req)` | moderation | 與管理員授權共用快照，依名稱片段和啟用狀態篩選，`guilds_admin_list_idx` 支援全公會建立時間及 ID 倒序分頁。已解散者成員數為 0，`disbanded_at` 取停用時的 `updated_at` |
+| `MaxNameLen` | moderation（測試） | 公會名稱與名稱搜尋字串的字數上限，管理端公會搜尋的契約上限以它核對 |
 
 會員合併沿用 identity 的交易。公會不增加阻擋條件，依 C39、C145、C146 處理。
 

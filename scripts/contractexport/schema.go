@@ -10,6 +10,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -384,13 +385,13 @@ func (g *generator) fieldSchema(f field, m mode) (object, bool, error) {
 		if err := rules.apply(s, elem); err != nil {
 			return nil, false, err
 		}
-		if err := extra.apply(s, elem); err != nil {
+		if err := extra.apply(s, elem, rules); err != nil {
 			return nil, false, err
 		}
-		if extra.nonNull {
-			return s, false, nil
+		if !extra.nonNull {
+			s = nullable(s)
 		}
-		return nullable(s), false, nil
+		return withDoc(s, f.doc), false, nil
 	}
 	if extra.nonNull {
 		return nil, false, fmt.Errorf("contract tag 的 nonnull 只能用在 opt.Optional")
@@ -419,7 +420,7 @@ func (g *generator) fieldSchema(f field, m mode) (object, bool, error) {
 	if err := rules.apply(s, t); err != nil {
 		return nil, false, err
 	}
-	if err := extra.apply(s, t); err != nil {
+	if err := extra.apply(s, t, rules); err != nil {
 		return nil, false, err
 	}
 	if rules.elemRequired {
@@ -432,6 +433,7 @@ func (g *generator) fieldSchema(f field, m mode) (object, bool, error) {
 	if isNullable {
 		s = nullable(s)
 	}
+	s = withDoc(s, f.doc)
 	required := rules.required
 	if m == modeResponse {
 		required = !f.omitempty && !f.omitzero
@@ -439,8 +441,17 @@ func (g *generator) fieldSchema(f field, m mode) (object, bool, error) {
 	return s, required, nil
 }
 
+// withDoc 把 doc tag 寫成欄位的 description。
+func withDoc(s object, doc string) object {
+	if doc != "" {
+		s["description"] = doc
+	}
+	return s
+}
+
 type field struct {
 	name, goName string
+	doc          string
 	typ          reflect.Type
 	omitempty    bool
 	omitzero     bool
@@ -482,7 +493,7 @@ func structFields(t reflect.Type, tag string) ([]field, error) {
 			if name == "" || !hasTag {
 				name = sf.Name
 			}
-			f := field{name: name, goName: sf.Name, typ: ft, binding: sf.Tag.Get("binding"), contract: sf.Tag.Get("contract"), depth: depth}
+			f := field{name: name, goName: sf.Name, typ: ft, binding: sf.Tag.Get("binding"), contract: sf.Tag.Get("contract"), doc: sf.Tag.Get("doc"), depth: depth}
 			for o := range strings.SplitSeq(opts, ",") {
 				switch o {
 				case "omitempty":
@@ -643,33 +654,97 @@ func (r bindingRules) apply(s object, t reflect.Type) error {
 }
 
 // contractRules 是 contract tag 的規則：只給匯出器讀，補上 binding 無法表達、由用例或領域層驗證的限制。
-// nonnull：opt.Optional 欄位拒絕 null；pattern=<regex>：字串格式，regex 取等號後的全部內容。
+// 鍵以逗號分隔：nonnull（opt.Optional 欄位拒絕 null）、上下限（boundKinds 列出的鍵，值是非負整數），
+// pattern=<regex> 必須放最後，regex 取等號後的全部內容，所以可以含逗號。
 type contractRules struct {
 	nonNull bool
 	pattern string
+	bounds  map[string]int
+}
+
+// boundKinds 是 contract tag 可寫的上下限，值是適用的型別類別。
+var boundKinds = map[string]string{
+	"minLength": "string", "maxLength": "string",
+	"minimum": "number", "maximum": "number",
+	"minItems": "array", "maxItems": "array",
 }
 
 func parseContract(tag string) (contractRules, error) {
-	switch {
-	case tag == "":
-		return contractRules{}, nil
-	case tag == "nonnull":
-		return contractRules{nonNull: true}, nil
-	case strings.HasPrefix(tag, "pattern=") && len(tag) > len("pattern="):
-		return contractRules{pattern: strings.TrimPrefix(tag, "pattern=")}, nil
+	var r contractRules
+	for tag != "" {
+		if p, ok := strings.CutPrefix(tag, "pattern="); ok {
+			if p == "" {
+				return contractRules{}, fmt.Errorf("contract tag 的 pattern 不能是空的")
+			}
+			r.pattern = p
+			break
+		}
+		part, rest, more := strings.Cut(tag, ",")
+		if more && rest == "" {
+			return contractRules{}, fmt.Errorf("contract tag %q 結尾多了逗號", tag)
+		}
+		tag = rest
+		if part == "nonnull" {
+			r.nonNull = true
+			continue
+		}
+		key, val, ok := strings.Cut(part, "=")
+		n, err := strconv.Atoi(val)
+		if _, known := boundKinds[key]; !ok || !known || err != nil || n < 0 {
+			return contractRules{}, fmt.Errorf("不認得的 contract tag %q", part)
+		}
+		if _, dup := r.bounds[key]; dup {
+			return contractRules{}, fmt.Errorf("contract tag 重複寫了 %s", key)
+		}
+		if r.bounds == nil {
+			r.bounds = map[string]int{}
+		}
+		r.bounds[key] = n
 	}
-	return contractRules{}, fmt.Errorf("不認得的 contract tag %q", tag)
+	return r, nil
 }
 
-func (r contractRules) apply(s object, t reflect.Type) error {
-	if r.pattern == "" {
+// apply 把規則寫進型別 t 的 schema。同一個界線已由 binding 宣告時失敗，避免兩處的數字不一致；
+// 引用型別的 schema 是共用的，不在 $ref 旁另加上下限。
+func (r contractRules) apply(s object, t reflect.Type, binding bindingRules) error {
+	if r.pattern != "" {
+		if t.Kind() != reflect.String {
+			return fmt.Errorf("contract tag 的 pattern 只能用在字串")
+		}
+		s["pattern"] = r.pattern
+	}
+	if len(r.bounds) == 0 {
 		return nil
 	}
-	if t.Kind() != reflect.String {
-		return fmt.Errorf("contract tag 的 pattern 只能用在字串")
+	if _, ok := s["$ref"]; ok {
+		return fmt.Errorf("contract tag 的上下限不能用在引用型別 %s", t)
 	}
-	s["pattern"] = r.pattern
+	kind := typeKind(t)
+	for _, key := range slices.Sorted(maps.Keys(r.bounds)) {
+		if boundKinds[key] != kind {
+			return fmt.Errorf("contract tag 的 %s 不能用在 %s", key, t)
+		}
+		lower := strings.HasPrefix(key, "min")
+		if (lower && (binding.min != nil || binding.exclMin != nil)) || (!lower && (binding.max != nil || binding.exclMax != nil)) || binding.length != nil {
+			return fmt.Errorf("contract tag 的 %s 與 binding 的界線重複", key)
+		}
+		s[key] = float64(r.bounds[key])
+	}
 	return nil
+}
+
+// typeKind 回傳 contract tag 上下限用的型別類別。
+func typeKind(t reflect.Type) string {
+	switch t.Kind() {
+	case reflect.String:
+		return "string"
+	case reflect.Slice, reflect.Array:
+		return "array"
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Float32, reflect.Float64:
+		return "number"
+	}
+	return t.Kind().String()
 }
 
 // enumValues 以 go/parser 找出型別所在套件中該型別的具型別常數，依宣告順序回傳。

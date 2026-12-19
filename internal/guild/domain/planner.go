@@ -158,7 +158,7 @@ func (b MatchBoss) valid() bool {
 	var required int
 	for _, rule := range b.JobSlots {
 		required += int(rule.Count)
-		if len(rule.JobClassIDs) == 0 || len(rule.JobClassIDs) > maxJobClassIDs || rule.Count < 1 ||
+		if len(rule.JobClassIDs) == 0 || len(rule.JobClassIDs) > MaxJobClassIDs || rule.Count < 1 ||
 			rule.MaxCount < rule.Count || rule.MaxCount > b.MaxMembers || required > int(b.MaxMembers) {
 			return false
 		}

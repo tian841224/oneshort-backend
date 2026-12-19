@@ -230,6 +230,7 @@ Discord 登入、綁定和確認合併在帳號鎖之前取該 Discord ID 的共
 | `identity` 公開方法（消費端可定義小介面） | `GetCharacterForAction(ctx, q, accountID, characterID)`：驗證角色屬於帳號、未刪除（不上鎖）；`LockCharacterForAction(ctx, tx, accountID, characterID)`：同上並 `FOR SHARE`；`GetAccountKind(ctx, q, accountID)`；`CountMembers(ctx, q)` 統計未合併的正式會員，排除固定的 `identity.TelegramAdminID`，含無角色、已封禁與網站管理員（C140） | party、guild、moderation、stats |
 | `ListOnlineCharacters(ctx, q, sessionIDs, filter OnlineCharacterFilter)` | 批次核對有效 session 的目前角色，依角色 ID 去重並升序分頁。`OnlineCharacterFilter` 可指定名稱、職業、等級上下限、上一頁最後角色 ID 和筆數。`OnlineCharacter` 僅含角色 ID、名稱、職業與等級 | stats（線上名單） |
 | `FindDirectPeer(ctx, q, characterID)` | 依啟用角色查詢可私訊的帳號，回傳帳號 ID 與是否找到。排除已合併、過期或封禁的帳號，訪客需要有效 session，會員可離線 | messaging（開聊） |
+| `MaxCharacterNameLen`、`MaxBanDiscordIDLen`、`MaxBanReasonLen` | 角色名稱、封禁 Discord ID 與封禁理由的長度上限，供 stats 與 moderation 的契約測試核對請求欄位宣告的數字 | stats、moderation（測試） |
 | `identity.direct_peers_v(id)` | 僅供合併時批次核對仍存在的對象，排除已結束的訪客與已合併的來源帳號。個別角色收送資格另由身分方法重驗 | messaging |
 | `HasDirectCharacter(ctx, q, accountID)` | 依相同帳號條件確認仍有任一啟用角色，允許初次開聊的角色已停用 | messaging（私訊發言） |
 | `LockCurrentCharacter(ctx, tx, principal)` | 發言交易以 `FOR NO KEY UPDATE` 鎖帳號，取得鎖後重驗 session、帳號存續狀態與目前啟用角色。此鎖允許入隊交易檢查通知收件帳號的外鍵 | messaging（大廳、隊伍與公會聊天的發言及重送） |

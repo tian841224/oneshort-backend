@@ -143,29 +143,29 @@ type guildURI struct {
 }
 
 type createGuildRequest struct {
-	Name            string          `json:"name" binding:"required"`
-	DescriptionHTML string          `json:"description_html"`
-	IconURL         string          `json:"icon_url"`
+	Name            string          `json:"name" binding:"required" contract:"minLength=1,maxLength=64" doc:"以原始輸入計算字數；去掉前後空白後不能是空的，也不能有控制字元。"`
+	DescriptionHTML string          `json:"description_html" contract:"maxLength=4000" doc:"伺服器以清理後的 HTML 計算長度，可見文字最多 2000 字、HTML 最多 4000 字；沒有可見文字時視為未填。"`
+	IconURL         string          `json:"icon_url" contract:"maxLength=512" doc:"非空白時必須是 https 網址，且不能含空白、控制字元與帳密；去掉前後空白後是空的視為未填。"`
 	JoinMode        domain.JoinMode `json:"join_mode" binding:"required"`
-	Password        string          `json:"password"`
-	Capacity        *int32          `json:"capacity"`
-	MinLevel        int16           `json:"min_level"`
+	Password        string          `json:"password" contract:"maxLength=20" doc:"只在 join_mode 為 PASSWORD 時使用，另有 72 位元組上限；空字串視為未設定。"`
+	Capacity        *int32          `json:"capacity" contract:"minimum=0,maximum=500" doc:"0 或 null 代表不限；更新時不能小於目前人數。"`
+	MinLevel        int16           `json:"min_level" contract:"minimum=0,maximum=200" doc:"0 代表不限。"`
 }
 
 type updateGuildRequest struct {
-	Name            opt.Optional[string]          `json:"name" contract:"nonnull"`
-	DescriptionHTML opt.Optional[string]          `json:"description_html"`
-	IconURL         opt.Optional[string]          `json:"icon_url"`
+	Name            opt.Optional[string]          `json:"name" contract:"nonnull,minLength=1,maxLength=64" doc:"以原始輸入計算字數；去掉前後空白後不能是空的，也不能有控制字元。"`
+	DescriptionHTML opt.Optional[string]          `json:"description_html" contract:"maxLength=4000" doc:"伺服器以清理後的 HTML 計算長度，可見文字最多 2000 字、HTML 最多 4000 字；沒有可見文字時視為未填。"`
+	IconURL         opt.Optional[string]          `json:"icon_url" contract:"maxLength=512" doc:"非空白時必須是 https 網址，且不能含空白、控制字元與帳密；去掉前後空白後是空的視為未填。"`
 	JoinMode        opt.Optional[domain.JoinMode] `json:"join_mode" contract:"nonnull"`
-	Password        opt.Optional[string]          `json:"password"`
-	Capacity        opt.Optional[int32]           `json:"capacity"`
-	MinLevel        opt.Optional[int16]           `json:"min_level"`
+	Password        opt.Optional[string]          `json:"password" contract:"maxLength=20" doc:"只在 join_mode 為 PASSWORD 時使用，另有 72 位元組上限；空字串視為未設定。"`
+	Capacity        opt.Optional[int32]           `json:"capacity" contract:"minimum=0,maximum=500" doc:"0 或 null 代表不限；更新時不能小於目前人數。"`
+	MinLevel        opt.Optional[int16]           `json:"min_level" contract:"minimum=0,maximum=200" doc:"0 代表不限。"`
 }
 
 type listGuildsQuery struct {
-	Limit    *int             `form:"limit"`
-	Cursor   *string          `form:"cursor"`
-	Q        *string          `form:"q"`
+	Limit    *int             `form:"limit" contract:"minimum=1,maximum=100" doc:"每頁筆數，省略時為 20。"`
+	Cursor   *string          `form:"cursor" contract:"maxLength=512" doc:"上一頁回傳的游標。"`
+	Q        *string          `form:"q" contract:"maxLength=64" doc:"去掉前後空白後計算字數，不能有控制字元；去掉前後空白後是空的視為未篩選。"`
 	JoinMode *domain.JoinMode `form:"join_mode"`
 }
 

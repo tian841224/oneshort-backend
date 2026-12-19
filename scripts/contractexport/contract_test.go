@@ -218,6 +218,58 @@ func TestHeaders_RejectsOwnRetryResponses(t *testing.T) {
 	}
 }
 
+func TestContractTag_Parse(t *testing.T) {
+	r, err := parseContract("nonnull,minLength=1,maxLength=64,pattern=^a,b$")
+	require.NoError(t, err)
+	require.True(t, r.nonNull)
+	require.Equal(t, "^a,b$", r.pattern)
+	require.Equal(t, map[string]int{"minLength": 1, "maxLength": 64}, r.bounds)
+
+	for _, tag := range []string{
+		"maxlength=3", "maxLength=", "maxLength=x", "maxLength=-1", "maxLength=3,maxLength=4", "pattern=", "nonnull,", "foo",
+	} {
+		_, err := parseContract(tag)
+		require.Error(t, err, tag)
+	}
+}
+
+func TestContractTag_RejectsMismatchedKinds(t *testing.T) {
+	type wrongKinds struct {
+		LengthOnInt  int      `json:"a" contract:"maxLength=3"`
+		RangeOnText  string   `json:"b" contract:"maximum=3"`
+		ItemsOnText  string   `json:"c" contract:"maxItems=3"`
+		LengthOnList []string `json:"d" contract:"maxLength=3"`
+	}
+	type bothSources struct {
+		Name string `json:"name" binding:"max=20" contract:"maxLength=20"`
+	}
+	type onReference struct {
+		Kind fixture.Kind `json:"kind" contract:"maxLength=3"`
+	}
+	for _, typ := range []reflect.Type{reflect.TypeFor[wrongKinds](), reflect.TypeFor[bothSources](), reflect.TypeFor[onReference]()} {
+		g := newGenerator(repoRoot)
+		for _, f := range mustFields(t, typ) {
+			_, _, err := g.fieldSchema(f, modeRequest)
+			require.Error(t, err, "%s.%s", typ, f.goName)
+		}
+	}
+
+	type complementary struct {
+		Title string `json:"title" binding:"required,max=128" contract:"minLength=1"`
+	}
+	g := newGenerator(repoRoot)
+	s, _, err := g.fieldSchema(mustFields(t, reflect.TypeFor[complementary]())[0], modeRequest)
+	require.NoError(t, err, "binding 與 contract 寫不同的界線可以並存")
+	require.Equal(t, object{"type": "string", "minLength": float64(1), "maxLength": float64(128)}, s)
+}
+
+func mustFields(t *testing.T, typ reflect.Type) []field {
+	t.Helper()
+	fields, err := structFields(typ, "json")
+	require.NoError(t, err)
+	return fields
+}
+
 func TestSchemas(t *testing.T) {
 	doc, warnings := buildJSON(t, fixtureInput())
 
@@ -236,6 +288,10 @@ func TestSchemas(t *testing.T) {
 		"有 enum 的可 null 欄位要讓 null 通過")
 	require.NotContains(t, props, "internal")
 	require.Equal(t, map[string]any{"type": []any{"string", "null"}, "pattern": "^[0-9]{1,4}$"}, props["code"], "contract tag 的 pattern 原樣輸出")
+	require.Equal(t, map[string]any{"type": []any{"integer", "null"}, "format": "int64", "minimum": float64(1), "maximum": float64(6), "description": "只有一般項目會檢查"},
+		props["count"], "可為 null 的數字也套用上下限")
+	require.Equal(t, map[string]any{"type": "array", "items": map[string]any{"type": "integer", "format": "int32"}, "minItems": float64(1), "maxItems": float64(64)}, props["ids"])
+	require.Equal(t, map[string]any{"type": "string", "maxLength": float64(2000), "pattern": "^[^,]*$"}, props["body"], "pattern 放最後，regex 可以含逗號")
 
 	require.Equal(t, map[string]any{"type": "string", "enum": []any{"open", "closed"}}, schema(t, doc, "FixtureKind"))
 	require.Equal(t, map[string]any{"type": "integer", "format": "int32", "enum": []any{float64(1), float64(2)}}, schema(t, doc, "FixtureLevel"))
@@ -244,12 +300,15 @@ func TestSchemas(t *testing.T) {
 	update := schema(t, doc, "FixtureUpdateRequest")
 	require.NotContains(t, update, "required", "opt.Optional 不列為必填")
 	require.Equal(t, map[string]any{"type": []any{"string", "null"}}, at(t, update, "properties", "name"))
-	require.Equal(t, map[string]any{"type": "string"}, at(t, update, "properties", "title"), "contract:\"nonnull\" 的 opt.Optional 不可為 null")
+	require.Equal(t, map[string]any{"type": "string", "minLength": float64(1), "maxLength": float64(64), "description": "去掉前後空白後不能是空的"},
+		at(t, update, "properties", "title"), "contract:\"nonnull\" 的 opt.Optional 不可為 null，上下限與說明寫在同一層")
 
 	item := schema(t, doc, "FixtureItemResponse")
 	require.Equal(t, []any{"anonymous", "big_id", "created_at", "id", "kind", "labels", "loose", "name", "owner"}, item["required"],
 		"回應中沒有 omitempty／omitzero 的欄位必填，嵌入欄位攤平")
 	ip := item["properties"].(map[string]any)
+	require.Equal(t, map[string]any{"type": "string", "description": "顯示名稱"}, ip["name"], "回應欄位也輸出說明")
+	require.Equal(t, map[string]any{"$ref": "#/components/schemas/FixtureKind", "description": "項目種類"}, ip["kind"], "引用型別的說明與 $ref 並列")
 	require.Equal(t, map[string]any{"type": "string", "format": "uuid"}, ip["id"])
 	require.Equal(t, map[string]any{"type": "string", "format": "date-time"}, ip["created_at"])
 	require.Equal(t, map[string]any{"type": "string"}, ip["loose"])

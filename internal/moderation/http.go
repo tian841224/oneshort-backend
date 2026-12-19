@@ -47,7 +47,7 @@ func (m *Module) Routes() []httpx.Route {
 		},
 		{
 			Method: http.MethodPut, Path: "/admin/announcements/primary", Access: httpx.AccessAdmin, Handler: m.handlePutPrimary, AuthorizeReplay: m.handleAuthorizeReplay,
-			Request: putContentRequest{}, Response: adminAnnouncement{}, Statuses: []int{http.StatusOK, http.StatusCreated},
+			Request: putAnnouncementRequest{}, Response: adminAnnouncement{}, Statuses: []int{http.StatusOK, http.StatusCreated},
 		},
 		{
 			Method: http.MethodPatch, Path: "/admin/announcements/:announcementId", Access: httpx.AccessAdmin, Handler: m.handleUpdateAnnouncement, AuthorizeReplay: m.handleAuthorizeReplay,
@@ -67,7 +67,7 @@ func (m *Module) Routes() []httpx.Route {
 		},
 		{
 			Method: http.MethodPut, Path: "/admin/notice", Access: httpx.AccessAdmin, Handler: m.handleReplaceNotice, AuthorizeReplay: m.handleAuthorizeReplay,
-			Request: putContentRequest{}, Response: adminNotice{},
+			Request: putNoticeRequest{}, Response: adminNotice{},
 		},
 		{
 			Method: http.MethodDelete, Path: "/admin/notice", Access: httpx.AccessAdmin, Handler: m.handleClearNotice, AuthorizeReplay: m.handleAuthorizeReplay,
@@ -77,8 +77,8 @@ func (m *Module) Routes() []httpx.Route {
 }
 
 type listQuery struct {
-	Limit  *int    `form:"limit"`
-	Cursor *string `form:"cursor"`
+	Limit  *int    `form:"limit" contract:"minimum=1,maximum=100" doc:"每頁筆數，省略時為 20。"`
+	Cursor *string `form:"cursor" contract:"maxLength=512" doc:"上一頁回傳的游標。"`
 }
 
 type announcementURI struct {
@@ -86,19 +86,23 @@ type announcementURI struct {
 }
 
 type createAnnouncementRequest struct {
-	Content string             `json:"content" binding:"required"`
+	Content string             `json:"content" binding:"required" contract:"minLength=1,maxLength=4000" doc:"內容長度以原始輸入的字元數計算，上限 4000 字；不能只有空白，也不能含 NUL 字元。"`
 	Pinned  opt.Optional[bool] `json:"pinned" contract:"nonnull"`
 	Active  opt.Optional[bool] `json:"active" contract:"nonnull"`
 }
 
 type updateAnnouncementRequest struct {
-	Content opt.Optional[string] `json:"content" contract:"nonnull"`
+	Content opt.Optional[string] `json:"content" contract:"nonnull,minLength=1,maxLength=4000" doc:"有傳時才檢查：長度以原始輸入的字元數計算，上限 4000 字；不能只有空白，也不能含 NUL 字元。"`
 	Pinned  opt.Optional[bool]   `json:"pinned" contract:"nonnull"`
 	Active  opt.Optional[bool]   `json:"active" contract:"nonnull"`
 }
 
-type putContentRequest struct {
-	Content string `json:"content" binding:"required"`
+type putAnnouncementRequest struct {
+	Content string `json:"content" binding:"required" contract:"minLength=1,maxLength=4000" doc:"內容長度以原始輸入的字元數計算，上限 4000 字；不能只有空白，也不能含 NUL 字元。"`
+}
+
+type putNoticeRequest struct {
+	Content string `json:"content" binding:"required" contract:"minLength=1,maxLength=240" doc:"內容長度以原始輸入的字元數計算，上限 240 字；不能只有空白，也不能含 NUL 字元。"`
 }
 
 func (m *Module) handleAuthorizeReplay(c *gin.Context) error {
@@ -175,7 +179,7 @@ func (m *Module) handleGetPrimaryAnnouncement(c *gin.Context) error {
 }
 
 func (m *Module) handlePutPrimary(c *gin.Context) error {
-	var req putContentRequest
+	var req putAnnouncementRequest
 	if err := httpx.BindStrictJSON(c, &req); err != nil {
 		return err
 	}
@@ -252,7 +256,7 @@ func (m *Module) handleGetAdminNotice(c *gin.Context) error {
 }
 
 func (m *Module) handleReplaceNotice(c *gin.Context) error {
-	var req putContentRequest
+	var req putNoticeRequest
 	if err := httpx.BindStrictJSON(c, &req); err != nil {
 		return err
 	}

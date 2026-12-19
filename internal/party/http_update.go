@@ -19,14 +19,14 @@ type updatePartyRequest struct {
 	Type             opt.Optional[domain.Type] `json:"type" contract:"nonnull"`
 	TargetRaidID     opt.Optional[uuid.UUID]   `json:"target_raid_id"`
 	TargetMapID      opt.Optional[int32]       `json:"target_map_id"`
-	TargetCustomName opt.Optional[string]      `json:"target_custom_name"`
-	Title            opt.Optional[string]      `json:"title" contract:"nonnull"`
-	Note             opt.Optional[string]      `json:"note"`
+	TargetCustomName opt.Optional[string]      `json:"target_custom_name" contract:"minLength=1,maxLength=64" doc:"自訂目標名稱，以原始輸入計算字數，去掉前後空白後不能是空的；只在類型為 BOSS 或 GROUP 時使用，並與 target_raid_id 二擇一，TRAINING 必須為 null。"`
+	Title            opt.Optional[string]      `json:"title" contract:"nonnull,minLength=1,maxLength=64" doc:"標題，以原始輸入計算字數，去掉前後空白後不能是空的。"`
+	Note             opt.Optional[string]      `json:"note" contract:"maxLength=500"`
 	Channel          opt.Optional[string]      `json:"channel" contract:"pattern=^[0-9]{1,4}$"`
 	ScheduledAt      opt.Optional[time.Time]   `json:"scheduled_at"`
 	ActiveUntil      opt.Optional[time.Time]   `json:"active_until" contract:"nonnull"`
 	RequiresPassword opt.Optional[bool]        `json:"requires_password" contract:"nonnull"`
-	Password         opt.Optional[string]      `json:"password"`
+	Password         opt.Optional[string]      `json:"password" contract:"maxLength=20" doc:"requires_password 為 true 時必須為 1 至 20 字，否則必須是空字串。"`
 	RequiresApproval opt.Optional[bool]        `json:"requires_approval" contract:"nonnull"`
 	AllowUnlinked    opt.Optional[bool]        `json:"allow_unlinked" contract:"nonnull"`
 	Hidden           opt.Optional[bool]        `json:"hidden" contract:"nonnull"`

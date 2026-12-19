@@ -2,6 +2,7 @@
 package domain
 
 import (
+	"fmt"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -30,8 +31,8 @@ func (e SlotEdit) Apply(current SlotSnapshot, policy Policy) (SlotSnapshot, erro
 	if id, ok := e.CharacterID.Value(); ok && (id == uuid.Nil || e.PlaceholderLabel.IsSet()) {
 		v.add("character_id", "請提供有效的角色，且不能同時設定手動佔位")
 	}
-	if label, ok := e.PlaceholderLabel.Value(); ok && (label == "" || utf8.RuneCountInString(label) > 20) {
-		v.add("placeholder_label", "手動佔位名稱必須為 1–20 字")
+	if label, ok := e.PlaceholderLabel.Value(); ok && (label == "" || utf8.RuneCountInString(label) > MaxPlaceholderLabel) {
+		v.add("placeholder_label", fmt.Sprintf("手動佔位名稱必須為 1–%d 字", MaxPlaceholderLabel))
 	}
 	if e.IsOpen.IsNull() {
 		v.add("is_open", "欄位不可清空")

@@ -155,7 +155,7 @@ func walkNonNull(t reflect.Type, prefix string, found func(string)) {
 			if !f.IsExported() || name == "-" {
 				continue
 			}
-			if f.Tag.Get("contract") == "nonnull" {
+			if hasContractKey(f.Tag.Get("contract"), "nonnull") {
 				found(prefix + "." + name)
 			}
 			walkNonNull(f.Type, prefix+"."+name, found)
@@ -410,4 +410,16 @@ func nonNullChat(t *testing.T) map[string]nonNullCase {
 			status: http.StatusBadRequest, code: apperr.CodeRequestValidationFailed,
 		},
 	}
+}
+
+// hasContractKey 回報 contract tag 是否含有 key；pattern 必須是最後一個鍵，它之後的逗號屬於 regex。
+func hasContractKey(tag, key string) bool {
+	for tag != "" && !strings.HasPrefix(tag, "pattern=") {
+		var part string
+		part, tag, _ = strings.Cut(tag, ",")
+		if part == key {
+			return true
+		}
+	}
+	return false
 }

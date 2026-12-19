@@ -15,8 +15,8 @@ import (
 )
 
 type membershipQuery struct {
-	Limit  *int    `form:"limit"`
-	Cursor *string `form:"cursor"`
+	Limit  *int    `form:"limit" contract:"minimum=1,maximum=100" doc:"每頁筆數，省略時為 20。"`
+	Cursor *string `form:"cursor" contract:"maxLength=512" doc:"上一頁回傳的游標。"`
 }
 
 type memberURI struct {
@@ -30,7 +30,7 @@ type joinRequestURI struct {
 }
 
 type joinGuildRequest struct {
-	Password string `json:"password" binding:"omitempty,max=20"`
+	Password string `json:"password" binding:"omitempty,max=20" doc:"另有 72 位元組上限；只有公會是密碼加入時才用來驗證。"`
 }
 
 type joinGuildResponse struct {
@@ -39,7 +39,7 @@ type joinGuildResponse struct {
 
 type reviewJoinRequest struct {
 	Action domain.ReviewAction `json:"action" binding:"required"`
-	Reason *string             `json:"reason" binding:"omitempty,max=500"`
+	Reason *string             `json:"reason" binding:"omitempty,max=500" doc:"只在 action 為 reject 時可填，不能有零字元。"`
 }
 
 type changeGuildRoleRequest struct {

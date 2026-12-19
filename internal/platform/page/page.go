@@ -18,7 +18,7 @@ import (
 const (
 	DefaultLimit = 20
 	MaxLimit     = 100
-	maxCursorLen = 512
+	MaxCursorLen = 512
 )
 
 // Validator 讓游標鍵值結構能驗證解碼後的欄位是否完整合法。
@@ -52,7 +52,7 @@ func NewRequest[K any](limit *int, cursor *string) (Request[K], error) {
 		r.Limit = *limit
 	}
 	if cursor != nil && *cursor != "" {
-		if len(*cursor) > maxCursorLen {
+		if len(*cursor) > MaxCursorLen {
 			return Request[K]{}, invalidCursor(errors.New("游標過長"))
 		}
 		raw, err := base64.RawURLEncoding.DecodeString(*cursor)

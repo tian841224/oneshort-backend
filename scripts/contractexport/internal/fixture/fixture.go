@@ -117,6 +117,9 @@ type createRequest struct {
 	Status   *string         `json:"status" binding:"omitempty,oneof=a b"`
 	Specs    []*specRequest  `json:"specs" binding:"dive,required"`
 	Code     *string         `json:"code" contract:"pattern=^[0-9]{1,4}$"`
+	Count    *int            `json:"count" contract:"minimum=1,maximum=6" doc:"只有一般項目會檢查"`
+	IDs      []int16         `json:"ids" contract:"minItems=1,maxItems=64"`
+	Body     string          `json:"body" contract:"maxLength=2000,pattern=^[^,]*$"`
 	internal string          //nolint:unused // 用來驗證匯出器略過未匯出欄位
 }
 
@@ -127,7 +130,7 @@ type specRequest struct {
 type updateRequest struct {
 	Name  opt.Optional[string] `json:"name"`
 	Note  opt.Optional[string] `json:"note"`
-	Title opt.Optional[string] `json:"title" contract:"nonnull"`
+	Title opt.Optional[string] `json:"title" contract:"nonnull,minLength=1,maxLength=64" doc:"去掉前後空白後不能是空的"`
 }
 
 type base struct {
@@ -137,8 +140,8 @@ type base struct {
 
 type itemResponse struct {
 	base
-	Name      string            `json:"name"`
-	Kind      Kind              `json:"kind"`
+	Name      string            `json:"name" doc:"顯示名稱"`
+	Kind      Kind              `json:"kind" doc:"項目種類"`
 	Loose     Loose             `json:"loose"`
 	Owner     *ownerResponse    `json:"owner"`
 	Note      *string           `json:"note,omitempty"`

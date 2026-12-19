@@ -21,17 +21,17 @@ type characterURI struct {
 }
 
 type createCharacterRequest struct {
-	Code       *string `json:"code" binding:"required"`
-	Name       *string `json:"name" binding:"required"`
-	JobClassID *int16  `json:"job_class_id" binding:"required"`
-	Level      *int    `json:"level" binding:"required"`
+	Code       *string `json:"code" binding:"required" contract:"minLength=1,maxLength=8" doc:"伺服器去掉前後空白後必須是 1 到 8 個半形英數字，小寫字母會轉成大寫。"`
+	Name       *string `json:"name" binding:"required" contract:"minLength=1,maxLength=20" doc:"名稱長度以原始輸入的字元數計算，上限 20 字；去掉前後空白後不能是空的，儲存的是去掉前後空白後的值。"`
+	JobClassID *int16  `json:"job_class_id" binding:"required" contract:"minimum=0" doc:"必須是存在的職業。"`
+	Level      *int    `json:"level" binding:"required" contract:"minimum=1,maximum=200"`
 }
 
 type updateCharacterRequest struct {
-	Name       opt.Optional[string] `json:"name" contract:"nonnull"`
-	Code       opt.Optional[string] `json:"code" contract:"nonnull"`
-	JobClassID opt.Optional[int16]  `json:"job_class_id" contract:"nonnull"`
-	Level      opt.Optional[int]    `json:"level" contract:"nonnull"`
+	Name       opt.Optional[string] `json:"name" contract:"nonnull,minLength=1,maxLength=20" doc:"有傳時才檢查。名稱長度以原始輸入的字元數計算，上限 20 字；去掉前後空白後不能是空的，儲存的是去掉前後空白後的值。"`
+	Code       opt.Optional[string] `json:"code" contract:"nonnull,minLength=1,maxLength=8" doc:"有傳時才檢查。伺服器去掉前後空白後必須是 1 到 8 個半形英數字，小寫字母會轉成大寫。"`
+	JobClassID opt.Optional[int16]  `json:"job_class_id" contract:"nonnull,minimum=0" doc:"有傳時才檢查。必須是存在的職業。"`
+	Level      opt.Optional[int]    `json:"level" contract:"nonnull,minimum=1,maximum=200"`
 	IsActive   opt.Optional[bool]   `json:"is_active" contract:"nonnull"`
 }
 
@@ -40,7 +40,7 @@ type updateSessionRequest struct {
 }
 
 type updatePINRequest struct {
-	PIN *string `json:"pin" binding:"required"`
+	PIN *string `json:"pin" binding:"required" contract:"pattern=^[0-9]{4,6}$" doc:"4 到 6 位半形數字，不去除空白。"`
 }
 
 type characterResponse struct {

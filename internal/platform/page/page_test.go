@@ -42,7 +42,7 @@ func TestNewRequest_ValidatesLimitAndCursor(t *testing.T) {
 	emptyObjCursor := base64.RawURLEncoding.EncodeToString([]byte(`{}`))
 	unknownFieldCursor := base64.RawURLEncoding.EncodeToString([]byte(`{"created_at":"2026-12-07T08:00:00Z","id":"` + id1.String() + `","extra":1}`))
 	trailingCursor := base64.RawURLEncoding.EncodeToString(append(validRaw, []byte(`{"x":1}`)...))
-	oversized := strings.Repeat("a", maxCursorLen+1)
+	oversized := strings.Repeat("a", MaxCursorLen+1)
 
 	intPtr := func(v int) *int { return &v }
 	strPtr := func(v string) *string { return &v }

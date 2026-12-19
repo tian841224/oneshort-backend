@@ -12,6 +12,13 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 )
 
+// 公告欄位的長度上限；內文以清洗後的 HTML 計算。
+const (
+	MaxAnnouncementTitleLen     = 128
+	MaxAnnouncementVisibleRunes = 10000
+	MaxAnnouncementHTMLLen      = 20000
+)
+
 type (
 	AnnouncementCreated struct{ GuildID, AnnouncementID uuid.UUID }
 	AnnouncementUpdated struct{ GuildID, AnnouncementID uuid.UUID }
@@ -34,13 +41,13 @@ func (p AnnouncementPatch) validate() error {
 	}
 	if p.Title.IsSet() {
 		title, ok := p.Title.Value()
-		if !ok || strings.TrimSpace(title) == "" || strings.ContainsRune(title, '\x00') || !utf8.ValidString(title) || utf8.RuneCountInString(title) > 128 {
+		if !ok || strings.TrimSpace(title) == "" || strings.ContainsRune(title, '\x00') || !utf8.ValidString(title) || utf8.RuneCountInString(title) > MaxAnnouncementTitleLen {
 			return ErrInvalid.WithFields(apperr.FieldError{Field: "title", Code: ErrInvalid.Code, Message: "公告標題不可空白，且不得超過 128 字"})
 		}
 	}
 	if p.Body.IsSet() {
 		body, ok := p.Body.Value()
-		if !ok || body.VisibleRunes < 1 || body.VisibleRunes > 10000 || body.HTML == "" || utf8.RuneCountInString(body.HTML) > 20000 {
+		if !ok || body.VisibleRunes < 1 || body.VisibleRunes > MaxAnnouncementVisibleRunes || body.HTML == "" || utf8.RuneCountInString(body.HTML) > MaxAnnouncementHTMLLen {
 			return ErrInvalid.WithFields(apperr.FieldError{Field: "body_html", Code: ErrInvalid.Code, Message: "公告內文不可含零字元，清洗後須有 1 到 10000 字可見文字，HTML 全長不得超過 20000 字"})
 		}
 	}

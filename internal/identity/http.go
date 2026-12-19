@@ -91,9 +91,9 @@ func (m *Module) Routes() []httpx.Route {
 // createGuestRequest 只驗證必填；暱稱長度、等級範圍、職業由用例（domain.go 與外鍵）驗證。
 // 職業代碼 0（初心者）是合法值，所以數字欄位用指標表示「有沒有給」。
 type createGuestRequest struct {
-	Name       *string `json:"name" binding:"required"`
-	JobClassID *int16  `json:"job_class_id" binding:"required"`
-	Level      *int    `json:"level" binding:"required"`
+	Name       *string `json:"name" binding:"required" contract:"minLength=1,maxLength=20" doc:"名稱長度以原始輸入的字元數計算，上限 20 字；去掉前後空白後不能是空的，儲存的是去掉前後空白後的值。"`
+	JobClassID *int16  `json:"job_class_id" binding:"required" contract:"minimum=0" doc:"必須是存在的職業。"`
+	Level      *int    `json:"level" binding:"required" contract:"minimum=1,maximum=200"`
 }
 
 type accountItem struct {
@@ -207,7 +207,7 @@ func (m *Module) handleGetMe(c *gin.Context) error {
 }
 
 type quickLoginStatusQuery struct {
-	Code *string `form:"code" binding:"required"`
+	Code *string `form:"code" binding:"required" contract:"minLength=1,maxLength=8" doc:"伺服器去掉前後空白後必須是 1 到 8 個半形英數字，小寫字母會轉成大寫。"`
 }
 
 type quickLoginStatusResponse struct {
@@ -230,11 +230,11 @@ func (m *Module) handleQuickLoginStatus(c *gin.Context) error {
 }
 
 type quickLoginRequest struct {
-	Code       *string `json:"code" binding:"required"`
-	PIN        *string `json:"pin" binding:"required"`
-	Name       *string `json:"name"`
-	JobClassID *int16  `json:"job_class_id"`
-	Level      *int    `json:"level"`
+	Code       *string `json:"code" binding:"required" contract:"minLength=1,maxLength=8" doc:"伺服器去掉前後空白後必須是 1 到 8 個半形英數字，小寫字母會轉成大寫。"`
+	PIN        *string `json:"pin" binding:"required" contract:"pattern=^[0-9]{4,6}$" doc:"4 到 6 位半形數字，不去除空白。"`
+	Name       *string `json:"name" contract:"minLength=1,maxLength=20" doc:"只在代碼尚未註冊（新註冊）時檢查。名稱長度以原始輸入的字元數計算，上限 20 字；去掉前後空白後不能是空的，儲存的是去掉前後空白後的值。"`
+	JobClassID *int16  `json:"job_class_id" contract:"minimum=0" doc:"只在代碼尚未註冊（新註冊）時檢查。必須是存在的職業。"`
+	Level      *int    `json:"level" contract:"minimum=1,maximum=200" doc:"只在代碼尚未註冊（新註冊）時檢查。"`
 }
 
 type quickLoginCharacterItem struct {

@@ -19,13 +19,13 @@ type slotURI struct {
 }
 
 type slotEditRequest struct {
-	JobClassIDs      opt.Optional[[]int16]   `json:"job_class_ids"`
-	MinLevel         opt.Optional[int16]     `json:"min_level"`
-	MaxLevel         opt.Optional[int16]     `json:"max_level"`
+	JobClassIDs      opt.Optional[[]int16]   `json:"job_class_ids" contract:"maxItems=64" doc:"職業條件，去除重複後計算數量；只有一般隊伍會檢查，快速隊伍會忽略並清除。"`
+	MinLevel         opt.Optional[int16]     `json:"min_level" contract:"minimum=1,maximum=200" doc:"最低等級；只有一般隊伍會檢查，有給值時才檢查，且不能高於最高等級。"`
+	MaxLevel         opt.Optional[int16]     `json:"max_level" contract:"minimum=1,maximum=200" doc:"最高等級；只有一般隊伍會檢查，有給值時才檢查，且不能低於最低等級。"`
 	IsRequired       opt.Optional[bool]      `json:"is_required"`
 	IsOpen           opt.Optional[bool]      `json:"is_open" contract:"nonnull"`
-	Note             opt.Optional[string]    `json:"note"`
-	PlaceholderLabel opt.Optional[string]    `json:"placeholder_label"`
+	Note             opt.Optional[string]    `json:"note" contract:"maxLength=500" doc:"席位備註，所有隊伍種類都檢查字數。"`
+	PlaceholderLabel opt.Optional[string]    `json:"placeholder_label" contract:"minLength=1,maxLength=20" doc:"手動佔位名稱，不去掉空白；不能與 character_id 同時給。"`
 	CharacterID      opt.Optional[uuid.UUID] `json:"character_id" contract:"nonnull"`
 }
 

@@ -54,12 +54,12 @@ type partyURI struct {
 }
 
 type slotRequest struct {
-	JobClassIDs []int16 `json:"job_class_ids"`
-	MinLevel    *int16  `json:"min_level"`
-	MaxLevel    *int16  `json:"max_level"`
+	JobClassIDs []int16 `json:"job_class_ids" contract:"maxItems=64" doc:"職業條件，去除重複後計算數量；只有一般隊伍會檢查，快速隊伍會忽略並清除。"`
+	MinLevel    *int16  `json:"min_level" contract:"minimum=1,maximum=200" doc:"最低等級；只有一般隊伍會檢查，有給值時才檢查，且不能高於最高等級。"`
+	MaxLevel    *int16  `json:"max_level" contract:"minimum=1,maximum=200" doc:"最高等級；只有一般隊伍會檢查，有給值時才檢查，且不能低於最低等級。"`
 	IsRequired  bool    `json:"is_required"`
 	IsOpen      *bool   `json:"is_open"`
-	Note        string  `json:"note"`
+	Note        string  `json:"note" contract:"maxLength=500" doc:"席位備註，所有隊伍種類都檢查字數。"`
 	// CharacterID 只用於建立隊伍：隊長放進此席的自己的其他角色。
 	CharacterID *string `json:"character_id" binding:"omitempty,uuid"`
 }
@@ -72,21 +72,21 @@ type createPartyRequest struct {
 	Type              domain.Type   `json:"type" binding:"required"`
 	TargetRaidID      *string       `json:"target_raid_id" binding:"omitempty,uuid"`
 	TargetMapID       *int32        `json:"target_map_id"`
-	TargetCustomName  *string       `json:"target_custom_name"`
-	Title             string        `json:"title"`
-	Note              string        `json:"note"`
+	TargetCustomName  *string       `json:"target_custom_name" contract:"minLength=1,maxLength=64" doc:"自訂目標名稱，以原始輸入計算字數，去掉前後空白後不能是空的；只在類型為 BOSS 或 GROUP 時使用，並與 target_raid_id 二擇一，TRAINING 必須為 null。"`
+	Title             string        `json:"title" contract:"minLength=1,maxLength=64" doc:"標題，以原始輸入計算字數，去掉前後空白後不能是空的。"`
+	Note              string        `json:"note" contract:"maxLength=500"`
 	Channel           *string       `json:"channel" contract:"pattern=^[0-9]{1,4}$"`
 	ScheduledAt       *time.Time    `json:"scheduled_at"`
 	RequiresPassword  bool          `json:"requires_password"`
-	Password          string        `json:"password"`
+	Password          string        `json:"password" contract:"maxLength=20" doc:"requires_password 為 true 時必須為 1 至 20 字，否則必須是空字串。"`
 	RequiresApproval  bool          `json:"requires_approval"`
 	AllowUnlinked     *bool         `json:"allow_unlinked"`
-	Slots             []slotRequest `json:"slots" binding:"dive"`
+	Slots             []slotRequest `json:"slots" binding:"dive" contract:"minItems=1,maxItems=6"`
 }
 
 type listPartiesQuery struct {
-	Limit   *int    `form:"limit"`
-	Cursor  *string `form:"cursor"`
+	Limit   *int    `form:"limit" contract:"minimum=1,maximum=100" doc:"每頁筆數，省略時為 20。"`
+	Cursor  *string `form:"cursor" contract:"maxLength=512" doc:"上一頁回傳的游標。"`
 	Mine    bool    `form:"mine"`
 	GuildID *string `form:"guild_id" binding:"omitempty,uuid"`
 	lobbyFilters
