@@ -56,6 +56,7 @@ func requireJSON(c *gin.Context) error {
 
 // BindJSON 解析並驗證 application/json 的 body，放進 dst。
 func BindJSON(c *gin.Context, dst any) error {
+	recordBinding(c, bindBody, dst)
 	if err := requireJSON(c); err != nil {
 		return err
 	}
@@ -67,6 +68,7 @@ func BindJSON(c *gin.Context, dst any) error {
 
 // BindStrictJSON 驗證完整的單一 JSON 值，精確比對欄位名，拒絕重複鍵和無效 Unicode。
 func BindStrictJSON(c *gin.Context, dst any) error {
+	recordBinding(c, bindBody, dst)
 	return bindSingleJSON(c, dst, true)
 }
 
@@ -131,6 +133,7 @@ func (e *jsonItemError) Unwrap() error { return e.err }
 
 // BindQuery 解析並驗證 query 參數（用 `form` tag），放進 dst。
 func BindQuery(c *gin.Context, dst any) error {
+	recordBinding(c, bindQuery, dst)
 	if err := c.ShouldBindQuery(dst); err != nil {
 		return bindError(err, "query")
 	}
@@ -139,6 +142,7 @@ func BindQuery(c *gin.Context, dst any) error {
 
 // BindURI 解析並驗證路徑參數（用 `uri` tag），放進 dst。
 func BindURI(c *gin.Context, dst any) error {
+	recordBinding(c, bindURI, dst)
 	if err := c.ShouldBindUri(dst); err != nil {
 		return bindError(err, "path")
 	}

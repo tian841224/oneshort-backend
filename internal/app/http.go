@@ -64,6 +64,7 @@ func (c *Container) httpHandler(routes []httpx.Route) (http.Handler, *httpx.Heal
 		Idempotency:      c.Idempotency,
 		Clock:            c.Clock,
 		TrustedProxyHops: c.Config.Environment.HTTP.TrustedProxyHops,
+		Contract:         c.Contract,
 	}
 	if err := httpx.MountWithCORS(engine, APIPrefix, mount, routes, c.Config.Environment.HTTP.AllowedOrigins); err != nil {
 		return nil, nil, err

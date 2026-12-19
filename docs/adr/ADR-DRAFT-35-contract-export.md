@@ -46,7 +46,8 @@ ADR-DRAFT-13 決定以 Go 程式碼為唯一契約來源，等前端串接時再
      - 綁定了路由沒宣告的型別，或型別與宣告不同：不論請求結果都失敗。
      - 宣告了卻沒綁定：只在 handler 有執行、回 2xx、且回應沒有 `Idempotent-Replayed` 標頭時檢查；被中介層擋下（401、403、429）、handler 提早回錯與冪等重放不檢查。
      - 回應：以已提交的 `api/openapi.json` 驗證實際回應（`httpx` 只提供核對掛點，驗證器放在 `internal/testkit`，測試時載入該檔；檔案是否最新由 `check-contract` 保證。驗證只需涵蓋匯出器會產生的關鍵字，自行實作，不新增依賴），包含必填欄位都在、型別正確、沒有未宣告的欄位。2xx 的狀態碼要在 `Status`／`Statuses` 內；錯誤回應以該狀態碼在契約中的 schema 驗證（見決策第 2 點的 `anyOf`），契約沒有列出的錯誤狀態碼以 `default` 的 `Problem` 驗證。
-   - 這項核對只涵蓋測試實際打到的路由；沒有 HTTP 測試的路由只受靜態檢查保護，實作時列出這些路由作為補測清單。
+   - 這項核對只涵蓋測試實際打到的路由；沒有 HTTP 測試的路由只受靜態檢查保護，實作時列出這些路由作為補測清單。設定 `ONESHORT_CONTRACT_COVERAGE=<檔案>` 跑 `internal/app` 整合測試即可重新產生清單（7.2b 實作時清單為空）。
+   - 重放前的權限檢查（`AuthorizeReplay`）自行綁定的參數不屬於 handler 的綁定，不列入核對。
    - `make contract` 寫入 `api/openapi.json`；`make check-contract` 在隔離目錄重新產生並比對，納入 `make check` 與 CI。改了路由、struct、事件或錯誤碼而沒有重新產生，CI 失敗。
 5. **交付**：`api/openapi.json` 提交在本 repo，以 commit 作為版本；使用端自行取用指定版本。後端不發佈 npm 套件。
 6. **資安測試**：ADR-DRAFT-13 第 5 點留待「產出規格後」執行的 Schemathesis 黑盒掃描，改以 `api/openapi.json` 為輸入，導入時機依 framework/12 另行排定。

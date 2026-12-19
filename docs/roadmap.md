@@ -156,7 +156,7 @@
   - messaging、moderation：`NotificationItem.type`；`DELETE /me/notifications` 的 `status`；`updateBugReportRequest.status`；`GET /admin/bans`、`/admin/bug-reports`、`/admin/parties` 的 `status`
   - 用 `opt.Optional` 但拒絕 null 的請求欄位（契約目前一律標可 null）：`PATCH /admin/announcements/{id}` 的 `content`、`pinned`、`active`；`PATCH /admin/bug-reports/{reportId}` 的 `status`；guild 編輯的 `name`、`join_mode`；角色編輯中拒絕 null 的欄位；`chat.send` 的 `body`、`body_html`。以 tag 區分可否為 null
   - 即時事件：`GuildJoinRequestReviewed.status`、`GuildMemberRoleChanged.role`、`NotificationCreated.type`、`PartyIdleWarning.stage`、`PartyStatusChanged.status`、`PartyClosed.close_reason`
-- [ ] 7.2b 契約執行期核對（ADR-DRAFT-35 決策第 4 點）：`httpx.Mount` 增加只在測試開啟的核對選項，HTTP 整合測試比對實際綁定的型別與宣告，並以 `internal/testkit` 的驗證器用 `api/openapi.json` 驗證實際回應；列出沒有 HTTP 測試的路由作為補測清單
+- [x] 7.2b 契約執行期核對（ADR-DRAFT-35 決策第 4 點）：`httpx.Mount` 增加只在測試開啟的核對選項，HTTP 整合測試比對實際綁定的型別與宣告，並以 `internal/testkit` 的驗證器用 `api/openapi.json` 驗證實際回應；列出沒有 HTTP 測試的路由作為補測清單
 - [x] 7.3 後端監控。沿用 `APP_ENV` 標籤、`postgres_available` 與 `redis_available`。Demo 與正式都追蹤全部一般 API 及其 PostgreSQL 查詢，只有 Demo 另送 OTLP 日誌（C149、[framework/11](framework/11-observability.md)）
 - [ ] 7.3a 監控平台另案處理。Grafana Cloud 總覽儀表板、Synthetic Monitoring 四項檢查、Demo 指標抓取、正式環境 Alloy、Telegram 告警與恢復通知。兩個環境先共用聊天室，使用獨立告警機器人
 - [x] 大廳後端補充（B-001～B-004／OS-25～OS-28）公開房間缺額與密碼房預覽、線上角色名單與更新、帳號私訊與七天歷史、永久停止收送及跨裝置同步（C150–C154）。前端接入另驗。

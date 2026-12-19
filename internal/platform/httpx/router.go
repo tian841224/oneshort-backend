@@ -78,6 +78,7 @@ type MountOptions struct {
 	Idempotency      IdempotencyStore // 可選；未提供時忽略 Idempotency-Key
 	Clock            clock.Clock      // 可選；未提供時使用系統時鐘
 	TrustedProxyHops int              // 用來取得來源 IP（環境設定 HTTP.TrustedProxyHops）
+	Contract         ContractChecker  // 只在測試設定，核對綁定與回應是否符合路由宣告與契約
 }
 
 // NewEngine 回傳設定好的 Gin engine：404／405 也回 problem+json，不輸出除錯訊息。
@@ -161,6 +162,10 @@ func Mount(group gin.IRoutes, opts MountOptions, routes []Route) error {
 		if rt.IdempotentWithSession && (!publicByIP || !write) {
 			return fmt.Errorf("httpx: %s %s: IdempotentWithSession 只能用於依 IP 限流的公開寫入路由", rt.Method, rt.Path)
 		}
+		handler := rt.Handler
+		if opts.Contract != nil {
+			handler = markHandlerRan(handler)
+		}
 		sessMW := session(opts.Resolver, parser, ew, opts.TrustedProxyHops)
 		accessMW := requireAccess(rt.Access, ew)
 		var chain []gin.HandlerFunc
@@ -172,7 +177,10 @@ func Mount(group gin.IRoutes, opts MountOptions, routes []Route) error {
 		if opts.Idempotency != nil && write && (!publicByIP || rt.IdempotentWithSession) {
 			chain = append(chain, idempotent(opts.Idempotency, ew, rt.AuthorizeReplay))
 		}
-		group.Handle(rt.Method, rt.Path, append(chain, handle(rt.Handler, ew))...)
+		if opts.Contract != nil {
+			chain = append([]gin.HandlerFunc{contractCheck(rt, opts.Contract)}, chain...)
+		}
+		group.Handle(rt.Method, rt.Path, append(chain, handle(handler, ew))...)
 	}
 	return nil
 }

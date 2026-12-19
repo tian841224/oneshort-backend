@@ -57,6 +57,7 @@ func (m *Module) handleReviewApplication(c *gin.Context) error {
   - `Request` 是 `BindJSON`／`BindStrictJSON` 的 body 型別，POST、PUT、PATCH 必填，不讀 body 填 `httpx.NoBody{}`；`Query`、`URI` 是 `BindQuery`、`BindURI` 的 struct。
   - `Response` 是成功時 `c.JSON` 的型別，回 204 填 `httpx.NoContent{}`；非 200 的成功狀態碼填 `Status`，同一型別會回多種成功狀態碼時填 `Statuses`。
   - problem+json 之外多帶欄位的錯誤回應填 `Errors`（狀態碼 → 型別）。
+  - handler 一律以 `httpx.BindJSON`／`BindStrictJSON`／`BindQuery`／`BindURI` 綁定宣告的型別；整合測試會核對實際綁定與宣告是否一致，並以 `api/openapi.json` 驗證回應（7.2b）。
   - 漏填或型別無法對應時 `make check-contract` 失敗；改了路由、型別、即時事件或錯誤碼後執行 `make contract` 並提交 `api/openapi.json`。
 - request／response struct 定義在模組的 `http.go`（或 `http_<資源>.go`），欄位名用 `json`／`form`／`uri` tag（snake_case）；`binding` tag 只驗證傳輸格式（必填、型別、UUID、長度上限），業務列舉在 `http.go` 邊界呼叫領域型別的 `Parse*` 轉成強型別後傳入模組方法（不在 `binding:"oneof=..."` 重複寫死列舉值），模組方法收領域型別並在入口以 `.Valid()` 驗證（[ADR-DRAFT-14](../adr/ADR-DRAFT-14-flat-go-modules.md)）。請求、查詢與回應的列舉性欄位宣告為具名型別而不是 `string`，契約才會輸出 `enum`；handler 仍以 `Parse*(string(v))` 驗證。所有會拒絕 null 的 `opt.Optional` 請求欄位都加 `contract:"nonnull"`，`binding` 表達不了的字串格式加 `contract:"pattern=…"`，兩者都要有測試確認與實際驗證一致（[ADR-DRAFT-35](../adr/ADR-DRAFT-35-contract-export.md) 決策第 3 點）。字串長度（`max`）以字元數計；可省略的數字查詢參數用指標（`*int` + `omitempty`），否則 0 會被當成沒給。
 - `BindJSON` 與 `BindStrictJSON` 都要求 `Content-Type: application/json`，body 超過上限回 413 `REQUEST_BODY_TOO_LARGE`。其他解碼或驗證錯誤回 400 `REQUEST_VALIDATION_FAILED`。`errors[].field` 使用已知 JSON 欄位名，無法對應或遇到未宣告的欄位時用 `body`。

@@ -73,6 +73,8 @@ type Container struct {
 
 	// Resolver 把 session cookie 轉成登入者（principal），由 identity 實作。
 	Resolver principal.Resolver
+	// Contract 只在測試設定，核對 HTTP 綁定與回應是否符合路由宣告與 API 契約。
+	Contract httpx.ContractChecker
 }
 
 // Platform 是 Build 需要由呼叫端提供的東西（測試會傳入測試資料庫與假時鐘）。
@@ -89,6 +91,8 @@ type Platform struct {
 
 	// PresenceKey 供共用 Redis 的測試隔離在線租約與每日統計，留空時沿用全站預設值。
 	PresenceKey string
+	// Contract 只在測試設定，正式啟動留空。
+	Contract httpx.ContractChecker
 }
 
 // Build 建立所有模組並把它們接在一起。
@@ -121,6 +125,7 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		Metrics:  p.Metrics,
 		Migrator: migrator,
 		Redis:    p.Redis,
+		Contract: p.Contract,
 		Limiter: ratelimit.New(p.Redis, p.Clock, p.Logger, ratelimit.Hooks{
 			OnReject:   func(class ratelimit.Class) { p.Metrics.ObserveRateLimitRejected(string(class)) },
 			OnFallback: p.Metrics.ObserveRateLimitFallback,

@@ -107,6 +107,9 @@ func testPresenceKey(t *testing.T, rdb *redis.Client) string {
 func buildTestContainer(t *testing.T, p app.Platform) *app.Container {
 	t.Helper()
 	require.NoError(t, p.Config.Validate())
+	if p.Contract == nil {
+		p.Contract = testkit.NewContractChecker(t)
+	}
 	c, err := app.Build(context.Background(), p)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = c.Close() })
