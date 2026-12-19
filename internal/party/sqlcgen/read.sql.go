@@ -19,7 +19,7 @@ SELECT
     p.target_raid_id, p.target_map_id, p.target_custom_name,
     COALESCE(rt.name, mp.name, p.target_custom_name)::text AS target_name,
     p.title, p.note, p.channel,
-    p.requires_password, p.password_ciphertext, p.requires_approval, p.allow_unlinked, p.show_channel_on_card,
+    p.requires_password, p.password_ciphertext, p.requires_approval, p.allow_unlinked,
     p.status, p.hidden_reason, p.active_until, p.close_reason, p.closed_at,
     p.revision, p.created_at, p.updated_at
 FROM party.parties AS p
@@ -47,7 +47,6 @@ type GetPartyRow struct {
 	PasswordCiphertext []byte
 	RequiresApproval   bool
 	AllowUnlinked      bool
-	ShowChannelOnCard  bool
 	Status             string
 	HiddenReason       *string
 	ActiveUntil        time.Time
@@ -82,7 +81,6 @@ func (q *Queries) GetParty(ctx context.Context, id uuid.UUID) (GetPartyRow, erro
 		&i.PasswordCiphertext,
 		&i.RequiresApproval,
 		&i.AllowUnlinked,
-		&i.ShowChannelOnCard,
 		&i.Status,
 		&i.HiddenReason,
 		&i.ActiveUntil,
@@ -280,7 +278,7 @@ WITH candidates AS (
 SELECT
     p.id, p.kind, p.scope, p.guild_id, p.timing, p.scheduled_at, p.type,
     COALESCE(rt.name, mp.name, p.target_custom_name)::text AS target_name,
-    p.title, p.channel, p.requires_password, p.requires_approval, p.allow_unlinked, p.show_channel_on_card,
+    p.title, p.channel, p.requires_password, p.requires_approval, p.allow_unlinked,
     p.status, p.active_until, p.revision, p.created_at,
     (SELECT count(*) FROM party.party_slots AS s WHERE s.party_id = p.id)::integer AS slot_count,
     (SELECT count(*) FROM party.member_periods_v AS m
@@ -350,30 +348,29 @@ type ListMemberPartiesParams struct {
 }
 
 type ListMemberPartiesRow struct {
-	ID                uuid.UUID
-	Kind              string
-	Scope             string
-	GuildID           *uuid.UUID
-	Timing            string
-	ScheduledAt       *time.Time
-	Type              string
-	TargetName        string
-	Title             string
-	Channel           *string
-	RequiresPassword  bool
-	RequiresApproval  bool
-	AllowUnlinked     bool
-	ShowChannelOnCard bool
-	Status            string
-	ActiveUntil       time.Time
-	Revision          int64
-	CreatedAt         time.Time
-	SlotCount         int32
-	MemberCount       int32
-	LeaderID          *uuid.UUID
-	LeaderName        *string
-	LeaderJobClassID  *int16
-	LeaderLevel       *int16
+	ID               uuid.UUID
+	Kind             string
+	Scope            string
+	GuildID          *uuid.UUID
+	Timing           string
+	ScheduledAt      *time.Time
+	Type             string
+	TargetName       string
+	Title            string
+	Channel          *string
+	RequiresPassword bool
+	RequiresApproval bool
+	AllowUnlinked    bool
+	Status           string
+	ActiveUntil      time.Time
+	Revision         int64
+	CreatedAt        time.Time
+	SlotCount        int32
+	MemberCount      int32
+	LeaderID         *uuid.UUID
+	LeaderName       *string
+	LeaderJobClassID *int16
+	LeaderLevel      *int16
 }
 
 // 個人列表依帳號合併角色，公會列表依公會與狀態選隊。人數、隊長和空位都以 leave_reason 比對名單，
@@ -416,7 +413,6 @@ func (q *Queries) ListMemberParties(ctx context.Context, arg ListMemberPartiesPa
 			&i.RequiresPassword,
 			&i.RequiresApproval,
 			&i.AllowUnlinked,
-			&i.ShowChannelOnCard,
 			&i.Status,
 			&i.ActiveUntil,
 			&i.Revision,
@@ -515,7 +511,7 @@ const listPublicParties = `-- name: ListPublicParties :many
 SELECT
     p.id, p.kind, p.scope, p.guild_id, p.timing, p.scheduled_at, p.type,
     COALESCE(rt.name, mp.name, p.target_custom_name)::text AS target_name,
-    p.title, p.channel, p.requires_password, p.requires_approval, p.allow_unlinked, p.show_channel_on_card,
+    p.title, p.channel, p.requires_password, p.requires_approval, p.allow_unlinked,
     p.status, p.active_until, p.revision, p.created_at,
     (SELECT count(*) FROM party.party_slots AS s WHERE s.party_id = p.id)::integer AS slot_count,
     (SELECT count(*) FROM party.party_members AS m WHERE m.party_id = p.id AND m.left_at IS NULL)::integer AS member_count,
@@ -578,30 +574,29 @@ type ListPublicPartiesParams struct {
 }
 
 type ListPublicPartiesRow struct {
-	ID                uuid.UUID
-	Kind              string
-	Scope             string
-	GuildID           *uuid.UUID
-	Timing            string
-	ScheduledAt       *time.Time
-	Type              string
-	TargetName        string
-	Title             string
-	Channel           *string
-	RequiresPassword  bool
-	RequiresApproval  bool
-	AllowUnlinked     bool
-	ShowChannelOnCard bool
-	Status            string
-	ActiveUntil       time.Time
-	Revision          int64
-	CreatedAt         time.Time
-	SlotCount         int32
-	MemberCount       int32
-	LeaderID          *uuid.UUID
-	LeaderName        *string
-	LeaderJobClassID  *int16
-	LeaderLevel       *int16
+	ID               uuid.UUID
+	Kind             string
+	Scope            string
+	GuildID          *uuid.UUID
+	Timing           string
+	ScheduledAt      *time.Time
+	Type             string
+	TargetName       string
+	Title            string
+	Channel          *string
+	RequiresPassword bool
+	RequiresApproval bool
+	AllowUnlinked    bool
+	Status           string
+	ActiveUntil      time.Time
+	Revision         int64
+	CreatedAt        time.Time
+	SlotCount        int32
+	MemberCount      int32
+	LeaderID         *uuid.UUID
+	LeaderName       *string
+	LeaderJobClassID *int16
+	LeaderLevel      *int16
 }
 
 // 公開列表：公開、招募中或已滿員的隊伍，條件固定，才能使用 parties_public_list_idx；
@@ -642,7 +637,6 @@ func (q *Queries) ListPublicParties(ctx context.Context, arg ListPublicPartiesPa
 			&i.RequiresPassword,
 			&i.RequiresApproval,
 			&i.AllowUnlinked,
-			&i.ShowChannelOnCard,
 			&i.Status,
 			&i.ActiveUntil,
 			&i.Revision,

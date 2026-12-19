@@ -51,9 +51,9 @@ INSERT INTO party.parties (
     $1, $2, $3, $4, $5, $6, $7,
     $8, $9, $10,
     $11, $12, $13,
-    $14, $15, $16, $17, $18,
-    $19, NULL, NULL, $20, $21, NULL, NULL,
-    $22, $23, $23, $24
+    $14, $15, $16, $17, false,
+    $18, NULL, NULL, $19, $20, NULL, NULL,
+    $21, $22, $22, $23
 )
 `
 
@@ -75,7 +75,6 @@ type InsertPartyParams struct {
 	PasswordCiphertext    []byte
 	RequiresApproval      bool
 	AllowUnlinked         bool
-	ShowChannelOnCard     bool
 	Status                string
 	LastActivityAt        time.Time
 	ActiveUntil           time.Time
@@ -105,7 +104,6 @@ func (q *Queries) InsertParty(ctx context.Context, arg InsertPartyParams) error 
 		arg.PasswordCiphertext,
 		arg.RequiresApproval,
 		arg.AllowUnlinked,
-		arg.ShowChannelOnCard,
 		arg.Status,
 		arg.LastActivityAt,
 		arg.ActiveUntil,

@@ -11,21 +11,20 @@ import (
 
 // SettingsPatch 僅列出隊長能個別修改的欄位。
 type SettingsPatch struct {
-	Type              opt.Optional[Type]
-	TargetRaidID      opt.Optional[uuid.UUID]
-	TargetMapID       opt.Optional[int32]
-	TargetCustomName  opt.Optional[string]
-	Title             opt.Optional[string]
-	Note              opt.Optional[string]
-	Channel           opt.Optional[string]
-	ScheduledAt       opt.Optional[time.Time]
-	ActiveUntil       opt.Optional[time.Time]
-	RequiresPassword  opt.Optional[bool]
-	Password          opt.Optional[string]
-	RequiresApproval  opt.Optional[bool]
-	AllowUnlinked     opt.Optional[bool]
-	ShowChannelOnCard opt.Optional[bool]
-	Hidden            opt.Optional[bool]
+	Type             opt.Optional[Type]
+	TargetRaidID     opt.Optional[uuid.UUID]
+	TargetMapID      opt.Optional[int32]
+	TargetCustomName opt.Optional[string]
+	Title            opt.Optional[string]
+	Note             opt.Optional[string]
+	Channel          opt.Optional[string]
+	ScheduledAt      opt.Optional[time.Time]
+	ActiveUntil      opt.Optional[time.Time]
+	RequiresPassword opt.Optional[bool]
+	Password         opt.Optional[string]
+	RequiresApproval opt.Optional[bool]
+	AllowUnlinked    opt.Optional[bool]
+	Hidden           opt.Optional[bool]
 }
 
 // Apply 產生完整設定，驗證失敗時保留原有快照。
@@ -42,7 +41,6 @@ func (p SettingsPatch) Apply(s Snapshot, now time.Time) (Snapshot, error) {
 	patchRequired(&v, "requires_password", p.RequiresPassword, &s.RequiresPassword)
 	patchRequired(&v, "requires_approval", p.RequiresApproval, &s.RequiresApproval)
 	patchRequired(&v, "allow_unlinked", p.AllowUnlinked, &s.AllowUnlinked)
-	patchRequired(&v, "show_channel_on_card", p.ShowChannelOnCard, &s.ShowChannelOnCard)
 	if p.Note.IsSet() {
 		s.Note, _ = p.Note.Value()
 	}

@@ -33,15 +33,14 @@ type CreateInput struct {
 	TargetMapID      *int32
 	TargetCustomName *string
 
-	Title             string
-	Note              string
-	Channel           *string
-	ScheduledAt       *time.Time
-	RequiresPassword  bool
-	Password          string
-	RequiresApproval  bool
-	AllowUnlinked     bool
-	ShowChannelOnCard bool
+	Title            string
+	Note             string
+	Channel          *string
+	ScheduledAt      *time.Time
+	RequiresPassword bool
+	Password         string
+	RequiresApproval bool
+	AllowUnlinked    bool
 
 	Slots []domain.SlotInput
 }
@@ -73,8 +72,8 @@ func prepareParty(in CreateInput, now time.Time, match *domain.GuildMatch) (*dom
 		TargetRaidID: in.TargetRaidID, TargetMapID: in.TargetMapID, TargetCustomName: in.TargetCustomName,
 		Title: in.Title, Note: in.Note, Channel: in.Channel, ScheduledAt: in.ScheduledAt,
 		RequiresPassword: in.RequiresPassword, Password: in.Password, RequiresApproval: in.RequiresApproval,
-		AllowUnlinked: in.AllowUnlinked, ShowChannelOnCard: in.ShowChannelOnCard,
-		Slots: in.Slots, Match: match, Now: now,
+		AllowUnlinked: in.AllowUnlinked,
+		Slots:         in.Slots, Match: match, Now: now,
 	})
 }
 
@@ -107,7 +106,7 @@ func (m *Module) CreateParty(ctx context.Context, p principal.Principal, in Crea
 			return err
 		}
 		if fresh.IsGuest() && !agg.Policy().GuestsMayParticipate() {
-			return ErrGuestNotAllowed
+			return domain.ErrGuestNotAllowed
 		}
 		if err := m.lockCompanions(ctx, tx, p, snap.AssignedMembers); err != nil {
 			return err
@@ -179,7 +178,7 @@ func insertNewParty(ctx context.Context, tx db.Tx, writer *outbox.Writer, s doma
 		TargetRaidID: s.TargetRaidID, TargetMapID: s.TargetMapID, TargetCustomName: s.TargetCustomName,
 		Title: s.Title, Note: s.Note, Channel: s.Channel,
 		RequiresPassword: s.RequiresPassword, PasswordCiphertext: ciphertext,
-		RequiresApproval: s.RequiresApproval, AllowUnlinked: s.AllowUnlinked, ShowChannelOnCard: s.ShowChannelOnCard,
+		RequiresApproval: s.RequiresApproval, AllowUnlinked: s.AllowUnlinked,
 		Status: string(s.Status), LastActivityAt: s.LastActivityAt, ActiveUntil: s.ActiveUntil,
 		Revision: s.Revision, CreatedAt: s.CreatedAt,
 		GeneratedByMatchRunID: s.GeneratedByMatchRunID,

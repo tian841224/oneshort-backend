@@ -4944,9 +4944,6 @@
           "scope": {
             "type": "string"
           },
-          "show_channel_on_card": {
-            "type": "boolean"
-          },
           "slots": {
             "items": {
               "$ref": "#/components/schemas/PartySlotRequest"
@@ -5070,9 +5067,6 @@
           "scope": {
             "type": "string"
           },
-          "show_channel_on_card": {
-            "type": "boolean"
-          },
           "slots": {
             "items": {
               "$ref": "#/components/schemas/PartySlotResponse"
@@ -5119,7 +5113,6 @@
           "revision",
           "scheduled_at",
           "scope",
-          "show_channel_on_card",
           "slots",
           "status",
           "target",
@@ -5324,6 +5317,55 @@
           "level",
           "name"
         ],
+        "type": "object"
+      },
+      "PartyLobbyFilters": {
+        "properties": {
+          "job_class_id": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "kind": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "level": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "time_scope": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
         "type": "object"
       },
       "PartyMemberCharacterResponse": {
@@ -5550,6 +5592,23 @@
           "members",
           "vacancies",
           "vacancy_count"
+        ],
+        "type": "object"
+      },
+      "PartyQuickJoinResult": {
+        "properties": {
+          "party_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "slot_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "party_id",
+          "slot_id"
         ],
         "type": "object"
       },
@@ -6237,12 +6296,6 @@
             "format": "date-time",
             "type": [
               "string",
-              "null"
-            ]
-          },
-          "show_channel_on_card": {
-            "type": [
-              "boolean",
               "null"
             ]
           },
@@ -11123,6 +11176,47 @@
               }
             },
             "description": "已建立"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "錯誤"
+          }
+        },
+        "tags": [
+          "party"
+        ],
+        "x-access": "session"
+      }
+    },
+    "/parties/quick-join": {
+      "post": {
+        "operationId": "partyQuickJoin",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartyLobbyFilters"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartyQuickJoinResult"
+                }
+              }
+            },
+            "description": "成功"
           },
           "default": {
             "content": {

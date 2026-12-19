@@ -90,6 +90,21 @@ func TestPolicy_VisitorsAllowed(t *testing.T) {
 	require.False(t, domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopeGuild, Timing: domain.TimingScheduled}.VisitorsAllowed())
 }
 
+func TestPolicy_ApplicantIdentity(t *testing.T) {
+	room := domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}
+	guest := domain.ApplicantIdentity{Guest: true}
+	member := domain.ApplicantIdentity{}
+	linked := domain.ApplicantIdentity{DiscordLinked: true}
+	require.NoError(t, room.CheckApplicant(guest, true))
+	require.NoError(t, room.CheckApplicant(member, true))
+	require.NoError(t, room.CheckApplicant(linked, false))
+	require.ErrorIs(t, room.CheckApplicant(guest, false), domain.ErrUnlinkedNotAllowed)
+	require.ErrorIs(t, room.CheckApplicant(member, false), domain.ErrUnlinkedNotAllowed)
+	room.Timing = domain.TimingScheduled
+	require.ErrorIs(t, room.CheckApplicant(guest, true), domain.ErrGuestNotAllowed)
+	require.NoError(t, room.CheckApplicant(linked, false))
+}
+
 func TestPolicy_OpenRoomChannelPublic(t *testing.T) {
 	quick := domain.Policy{Kind: domain.KindQuick, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}
 	standard := domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}
@@ -106,6 +121,34 @@ func TestPolicy_OpenRoomChannelPublic(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			require.Equal(t, tc.want, tc.policy.OpenRoomChannelPublic(tc.password, tc.approval))
+		})
+	}
+}
+
+func TestPolicy_Lobby(t *testing.T) {
+	standard := domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}
+	quick := domain.Policy{Kind: domain.KindQuick, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}
+	scheduled := domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopePublic, Timing: domain.TimingScheduled}
+	guild := domain.Policy{Kind: domain.KindStandard, Scope: domain.ScopeGuild, Timing: domain.TimingImmediate}
+	for _, tc := range []struct {
+		name               string
+		policy             domain.Policy
+		status             domain.Status
+		password, approval bool
+		card, join         bool
+	}{
+		{"一般開放房", standard, domain.StatusRecruiting, false, false, true, true},
+		{"快速開放房", quick, domain.StatusRecruiting, false, false, true, true},
+		{"預約房只顯示頻道", scheduled, domain.StatusRecruiting, false, false, true, false},
+		{"公會房", guild, domain.StatusRecruiting, false, false, false, false},
+		{"密碼房", standard, domain.StatusRecruiting, true, false, false, false},
+		{"審核房", quick, domain.StatusRecruiting, false, true, false, false},
+		{"隱藏", standard, domain.StatusHidden, false, false, false, false},
+		{"已結束", quick, domain.StatusClosed, false, false, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.card, tc.policy.CardChannelPublic(tc.status, tc.password, tc.approval))
+			require.Equal(t, tc.join, tc.policy.QuickJoinAllowed(tc.status, tc.password, tc.approval))
 		})
 	}
 }

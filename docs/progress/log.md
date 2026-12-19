@@ -1202,3 +1202,20 @@
 - **驗證**　`make check` 通過；並以 PostgreSQL 16 與 Redis 個別確認 `TestReplacement_IsOpen` 與 `TestPartyVisitorChat_*` 通過。
 - **未完成／已知限制**　下次 `develop` → `demo` 部署前，先在 Demo 資料庫確認 `party.parties` 沒有 `requires_password` 與 `requires_approval` 同時為 true 的資料，否則 `parties_join_mode_ck` 的 migration 會失敗。7.5 壓力測試目前未列線上角色名單。
 - **下一步**　追蹤本 PR 的 CI 與審查結果。
+
+## 2026-12-19 — 大廳快速加入、站內通知與看房契約說明
+
+- **分支／PR**　`docs/lobby-join-notifications`，基於 `develop` 的 `ea9b3ef`，尚未開 PR。
+- **完成**　核對已合併的看房隊聊（OS-30）、加入方式三選一（OS-31）、逐席招募與指定入席（OS-33）。修正一般房看房、進房驗證、隊聊起點、撤銷範圍與空位全關的說明。現有 `partyEnterQuickParty` 也適用公開一般隊伍。
+- **決策**　Q28、Q30 已確認。快速加入記入 C159，站內通知的 C160 與 ADR-DRAFT-36 隨 OS-34 分支提交。快速加入沿用大廳篩選，搶位失敗改試下一間合格房。站內通知依原收件資格送達，移除偏好篩選與偏好 API。
+- **驗證**　核對 Go 路由、權限、相關整合測試案例、OpenAPI 與前端流程，檢查文件連結及差異。純文件免跑程式測試。
+- **未完成／已知限制**　OS-32、OS-34 尚待實作，現行程式與匯出契約未變更。YouTrack 尚未同步。
+- **下一步**　實作 OS-32 時補齊跨房加入契約與並行搶位測試。OS-34 另案驗證舊會員、訪客及合併後的收件結果，再同步匯出契約。
+
+## 2026-12-19 — B-008／OS-32 公開開放房頻道與跨房快速加入
+
+- **分支／PR**　`feat/os-32-lobby-quick-join`，基於 `develop` 的 `ea9b3ef`，尚未開 PR。
+- **完成**　公開列表的開放房卡片顯示遊戲頻道，詳情維持原權限。大廳快速加入在單一交易內鎖定帳號與目前角色，選房後重驗原篩選，搶位失敗釋放該輪隊伍鎖再試下一間。成功時沿用直接入席、取消失效申請及事件流程。
+- **影響前端契約**　新增 `POST /parties/quick-join`，回傳 `party_id` 與 `slot_id`。建立、編輯與詳情移除 `show_channel_on_card`，保留舊資料庫欄位。見 design/03 §15、design/07、C159。
+- **驗證**　精準整合測試涵蓋公開卡片、篩選排序、訪客連點、等鎖期間切換目前角色和最後一席被搶走。完整 `make check` 通過。PostgreSQL 17 模擬 1,000 間公開招募房與 6,000 個席位，指定目標的候選查詢回傳 250 間，單次 EXPLAIN ANALYZE 執行時間為 9.406 ms。
+- **下一步**　合併後同步前端契約與串接驗收。B-010 在獨立分支 `feat/os-34-in-app-notifications` 實作。
