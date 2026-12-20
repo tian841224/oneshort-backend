@@ -11,11 +11,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tian841224/oneshort-backend/internal/guild"
 	"github.com/tian841224/oneshort-backend/internal/identity"
 	"github.com/tian841224/oneshort-backend/internal/identity/discord"
 	"github.com/tian841224/oneshort-backend/internal/messaging"
-	"github.com/tian841224/oneshort-backend/internal/moderation"
 	"github.com/tian841224/oneshort-backend/internal/party"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/outbox"
@@ -32,7 +30,7 @@ func (noopBroadcaster) PublishAccountSessionsInvalidated(context.Context, uuid.U
 func TestModuleValidation_RequiresServiceDependenciesAndWiring(t *testing.T) {
 	pool := new(db.Pool)
 	clk := testkit.NewClock()
-	g, p, msg, mod := new(guild.Module), new(party.Module), new(messaging.Module), new(moderation.Module)
+	p, msg := new(party.Module), new(messaging.Module)
 	deps := identity.Deps{
 		Pool:                pool,
 		Tx:                  db.NewRunner(pool, db.Hooks{}),
@@ -58,17 +56,15 @@ func TestModuleValidation_RequiresServiceDependenciesAndWiring(t *testing.T) {
 			incomplete := deps
 			remove(&incomplete)
 			m := identity.New(incomplete)
-			m.Wire(g, p, msg, mod)
+			m.Wire(p, msg)
 			require.Error(t, m.Validate())
 		})
 	}
 
 	m := identity.New(deps)
 	require.Error(t, m.Validate())
-	m.Wire(g, p, msg, mod)
+	m.Wire(p, msg)
 	require.NoError(t, m.Validate())
-	require.Panics(t, func() { m.Wire(nil, p, msg, mod) })
-	require.Panics(t, func() { m.Wire(g, nil, msg, mod) })
-	require.Panics(t, func() { m.Wire(g, p, nil, mod) })
-	require.Panics(t, func() { m.Wire(g, p, msg, nil) })
+	require.Panics(t, func() { m.Wire(nil, msg) })
+	require.Panics(t, func() { m.Wire(p, nil) })
 }

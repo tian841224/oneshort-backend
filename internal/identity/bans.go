@@ -115,7 +115,7 @@ func (m *Module) Ban(ctx context.Context, tx db.Tx, p principal.Principal, in Ba
 	return banOf(sqlcgen.ListBansRow(row)), nil
 }
 
-// 鎖定外部身分後才查綁定，讓先完成的合併決定要撤銷哪個帳號。
+// 鎖定外部身分後才查綁定，確保取得的是綁定與解除綁定完成後的歸屬帳號。
 func (m *Module) lockBanAccounts(ctx context.Context, tx db.Tx, p principal.Principal, subject string) (principal.Principal, *uuid.UUID, error) {
 	q := sqlcgen.New(tx)
 	if err := q.LockDiscordBan(ctx, subject); err != nil {

@@ -68,7 +68,7 @@ covers:
 ## 3. 授權與鎖
 
 - 公會寫入先在交易內重驗帳號及 session，再鎖公會列 `FOR UPDATE`。只讀職務時用 `FOR SHARE`，改職務或移除成員時對相關會員依帳號 ID 升序取 `FOR UPDATE`，由 domain policy 以最新職務授權。
-- 審核先按公會與申請 ID 預讀待審申請人，連同操作者依 ID 鎖帳號。鎖住公會並確認幹部權限後再鎖待審申請。若已結案或等待期間因合併換了申請人，回 404 `GUILD_JOIN_REQUEST_NOT_FOUND`，重新取得申請後才能審核。
+- 審核先按公會與申請 ID 預讀待審申請人，連同操作者依 ID 鎖帳號。鎖住公會並確認幹部權限後再鎖待審申請。若已結案或申請人與預讀不一致，回 404 `GUILD_JOIN_REQUEST_NOT_FOUND`，重新取得申請後才能審核。
 - 入會前預讀加入方式與密碼雜湊，在交易外預留限流額度並比對密碼。鎖定後重新確認申請人資格，加入方式或密碼雜湊已變更時回 `409 GUILD_JOIN_SETTINGS_CHANGED`，不加入也不送審。人數上限以鎖定後的設定為準。
 - 日期與週期計算一律使用 `kernel/gamecalendar` 的 `Asia/Taipei` 遊戲時區。
 - 公會列鎖序列化所有會員異動，與 [01 §6 鎖順序](01-system-architecture.md#6-全域鎖順序防死鎖的唯一規則) 一致：guilds → guild_members → parties。
@@ -81,7 +81,7 @@ covers:
 | 公會事件 | 呼叫 | 同一交易內 |
 |---|---|---|
 | 成員離開／被踢 | `party.EvictFromGuildParties(ctx, tx, guildID, accountID)`：從所有未關閉的公會隊伍移出（已確認 Q15，規則見 [03 §5](03-party.md#5-對其他模組的公開介面internalparty-根套件)） | 是 |
-| 降職、轉讓或管理者離會、合併帳號 | `party.RevokeGuildManagement(ctx, tx, guildIDs, accountID)` 收回僅憑職務取得的隊伍狀態訂閱 | 是 |
+| 降職、轉讓或管理者離會 | `party.RevokeGuildManagement(ctx, tx, guildIDs, accountID)` 收回僅憑職務取得的隊伍狀態訂閱 | 是 |
 | 公會解散或最後一人離會 | 先呼叫 `party.CloseGuildParties(ctx, tx, guildID)`，再停用公會與移除成員 | 是 |
 | 配對草案確認、排程直接生成 | `party.CreateGuildParties(ctx, tx, guildID, generatedAt, plans)` 按計畫順序回傳隊伍 ID | 是 |
 | 配對時排除已指派的角色 | `party.ListGuildBossAssignments(ctx, q, guildID, cycle)` | 讀取 |
@@ -169,16 +169,9 @@ guild **不得**直接寫 `party` schema。
 | `PrepareDemoGuild(clk)`、`(*DemoGuild).SeedDemoGuild(ctx, tx, owners)` | app、identity | 依示範角色對應帳號，在同一交易首次建立示範公會與職務。`ADMIN01` 為會長、`DEMO01` 為成員，重跑保留後續異動（C115） |
 | `GetMemberRole(ctx, q, guildID, accountID)` | messaging | 讀取歷史時查詢有效公會的現任職務，不上鎖。非成員、公會不存在或已停用時一律回 `GUILD_NOT_FOUND` |
 | `LockMemberRole(ctx, tx, guildID, accountIDs...)` | party、messaging | 先對有效公會取 `FOR SHARE`，再依帳號 ID 升序共用鎖定成員，回傳帳號 ID 到職務字串的對照。未加入、訪客與停用公會不列入 |
-| `MergeAccounts(ctx, tx, sourceID, targetID)` | identity | 角色移轉前批次鎖定相關公會與會員，合併資格、處理待審申請並移轉公會公告署名 |
 | `ForceDisband(ctx, tx, guildID, adminAccountID)` | moderation | 由同一交易中已重驗的全站管理員呼叫，沿用會長解散的停用、取消申請、移除成員、清除每週確認、關團及通知流程。查無或已停用視為成功 |
 | `ListForAdmin(ctx, q, filter, req)` | moderation | 與管理員授權共用快照，依名稱片段和啟用狀態篩選，`guilds_admin_list_idx` 支援全公會建立時間及 ID 倒序分頁。已解散者成員數為 0，`disbanded_at` 取停用時的 `updated_at` |
 | `MaxNameLen` | moderation（測試） | 公會名稱與名稱搜尋字串的字數上限，管理端公會搜尋的契約上限以它核對 |
-
-會員合併沿用 identity 的交易。公會不增加阻擋條件，依 C39、C145、C146 處理。
-
-- **會籍**　雙方同會時保留較高職務（會長 > 幹部 > 成員）與較早的入會時間。先移除來源資格，再寫入目標並檢查會長唯一。目標接任來源的會長職務，滿員不影響移轉。保留各角色配對偏好與目標每週確認，只清除來源角色的每週確認。
-- **待審入會申請**　只有來源申請時保留原申請 ID 和時間，改由目標承接。兩人都申請同一公會時保留目標原單，取消來源單。任一方已是會員就取消該公會多餘的待審單。不發審核通知，已結案紀錄不變。
-- **公會公告**　來源發布的公告都改由目標署名，含已離會、已解散的公會。編輯權仍取決於現任職務。公會建立者、歷次審核者與配對紀錄不變，系統公告作者不變。
 
 guild 另實作 `realtime.RoomAuthorizer`（`guild:` 前綴）。
 
@@ -238,7 +231,6 @@ guild 另實作 `realtime.RoomAuthorizer`（`guild:` 前綴）。
    - `OPEN`：直接加入。
    - `PASSWORD` 密碼正確且尚有名額才加入。公會密碼只計錯誤，額度獨立於隊伍，詳見 [限流類別](../framework/07-security.md) 的 `guild_password` 和 `guild_password_ip`。
    - `APPROVAL` 送出待審申請，重送沿用同一筆，不重複通知。會長或幹部可核准或拒絕，拒絕可附原文理由（最多 500 字）。改成公開或密碼加入後，既有待審申請仍可審核。本人直接加入成功或公會解散時自動取消待審。
-   - 會員帳號合併時，雙方都申請同一公會就只保留目標的待審單，任一方已入會就取消該公會多餘的待審單。只有來源申請且兩人都未入會時，目標承接原申請與送件時間。上述自動取消與移轉均不另寄審核通知（C145）。
 3. 直接加入與審核通過時在公會列鎖內檢查人數上限。滿員回 `409 GUILD_FULL`，申請維持待審。已是成員回 `409 GUILD_ALREADY_MEMBER`。審核結果送申請人，即使曾關閉 `application_status` 也會收到站內通知（C160）。
 4. 離開或被踢：移除會員資格，並從公會隊伍移出（規則見 [隊伍業務規則](03-party.md#附錄隊伍業務規則) §9）。
 5. 會長自行離開時依幹部優先、加入時間較早、帳號 ID 較小的順序選出接任者。最後一位成員離開則解散公會。

@@ -83,15 +83,10 @@ func (m *Module) Routes() []httpx.Route {
 		{
 			Method: http.MethodPost, Path: "/me/identities/discord", Access: httpx.AccessMember, Handler: m.handleLinkDiscord,
 			Request: linkDiscordRequest{}, Response: linkDiscordResponse{},
-			Errors: map[int]any{http.StatusConflict: mergeConflictProblem{}},
 		},
 		{
 			Method: http.MethodDelete, Path: "/me/identities/discord", Access: httpx.AccessMember, Handler: m.handleUnlinkDiscord,
 			Response: httpx.NoContent{},
-		},
-		{
-			Method: http.MethodPost, Path: "/me/account-merges", Access: httpx.AccessMember, Handler: m.handleConfirmAccountMerge,
-			Request: confirmAccountMergeRequest{}, Response: confirmAccountMergeResponse{}, SessionChanged: true,
 		},
 	}
 }

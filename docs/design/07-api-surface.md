@@ -12,7 +12,7 @@
   - `/parties/{partyId}/messages`、`/me/direct-rooms*`、`/lobby/messages`、`/guilds/{guildId}/messages`、`/me/notifications*` → **messaging**
   - `/parties/{partyId}/guide*`、`/catalog/*/{id}/guide`、`/admin/guides*` → **guide**（後續規劃，不在目前開發計畫內）
   - `/admin/*`（guides 以外）、`/announcements*`、`/notice`、`/bug-reports`、`/webhooks/telegram` → **moderation**
-  - 其餘依路徑第一段對應模組（`/parties`、`/me/applications`、`/me/party-history`、`/activity` → party；`/guilds`、`/me/guilds` → guild；`/guest-sessions`、`/auth`、`/me`、`/me/session`、`/me/pin`、`/me/characters`、`/me/identities`、`/me/account-merges`、`/characters`、`/media`、`/dev` → identity；`/catalog` → catalog；`/stats` → stats）
+  - 其餘依路徑第一段對應模組（`/parties`、`/me/applications`、`/me/party-history`、`/activity` → party；`/guilds`、`/me/guilds` → guild；`/guest-sessions`、`/auth`、`/me`、`/me/session`、`/me/pin`、`/me/characters`、`/me/identities`、`/characters`、`/media`、`/dev` → identity；`/catalog` → catalog；`/stats` → stats）
 
 ## 1. 新 API 清單
 
@@ -35,9 +35,8 @@
 | DELETE | `/me/characters/{characterId}` | member | 軟刪除 |
 | GET | `/characters/{characterId}/avatar` | public | 角色頭像圖片；每次重新讀取已儲存的 `avatar_url` 並檢查，沒有或不合格時 404（C163） |
 | POST | `/media/previews` | session | 預覽未儲存的圖片連結，通過時回傳圖片，失敗回 400（C163） |
-| POST | `/me/identities/discord` | member | 綁定 Discord，衝突時回合併預覽，有阻擋原因時 `merge_token=null` |
+| POST | `/me/identities/discord` | member | 綁定 Discord。該 Discord 已綁在其他帳號回 409 `IDENTITY_DISCORD_TAKEN`，帳號已綁另一個 Discord 回 409 `IDENTITY_DISCORD_ALREADY_LINKED`，Discord 身分遭封禁時回 403 `IDENTITY_ACCOUNT_BANNED` |
 | DELETE | `/me/identities/discord` | member | 解除綁定 |
-| POST | `/me/account-merges` | member | 確認後一併移轉會籍、通知與回報，清除來源的隊伍檢視資格。重驗隊伍或待審隊伍申請受阻回 409 `IDENTITY_MERGE_BLOCKED` 並消耗憑證。等鎖時隊伍狀態改變造成阻擋回 409 `PARTY_CONCURRENT_CHANGE`，回滾後可在憑證有效期內重試 |
 | POST | `/dev/sessions` | public | 只在 `APP_ENV=local` 掛載 |
 
 ### catalog

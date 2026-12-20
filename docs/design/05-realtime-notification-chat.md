@@ -152,7 +152,7 @@ worker（leader）的 outbox 派送者：
 
 ## 3. 通知
 
-**站內通知全部接收（B-010／OS-34，C160）**。新舊會員與訪客依事件原本的收件資格接收所有應收通知。舊偏好不影響送達，登入、切換裝置或帳號合併都不讀取或移轉偏好。前端不提供會員或訪客偏好設定。Discord 私訊與行銷通知不在此範圍。見 [ADR-DRAFT-36](../adr/ADR-DRAFT-36-in-app-notifications.md)。
+**站內通知全部接收（B-010／OS-34，C160）**。新舊會員與訪客依事件原本的收件資格接收所有應收通知。舊偏好不影響送達，登入或切換裝置都不讀取偏好。前端不提供會員或訪客偏好設定。Discord 私訊與行銷通知不在此範圍。見 [ADR-DRAFT-36](../adr/ADR-DRAFT-36-in-app-notifications.md)。
 
 - 表：
   - `messaging.notifications(id, account_id, type, data jsonb, actor_character_id, read_at, created_at)`：`actor_character_id`（可為 NULL，外鍵 `identity.characters(id) ON DELETE SET NULL`）記錄觸發通知的角色；索引 `(account_id, created_at DESC, id DESC)`、未讀部分索引 `(account_id) WHERE read_at IS NULL`、清理索引 `(created_at)`、`actor_character_id` 部分索引 `WHERE actor_character_id IS NOT NULL`。
@@ -216,7 +216,7 @@ worker（leader）的 outbox 派送者：
 - 會員與有效訪客以目前角色和對方的啟用角色開聊，不能跟自己開聊。首次開聊的兩個角色 ID 固定，從 `identity.character_profiles_v` 讀取最新顯示資料。切角、換裝置、離線、停用部分角色都不改署名，也不向對方揭露其他角色。已知取捨：私訊依帳號唯一，曾與某角色私訊過的人，以同帳號的其他角色開聊時會取得同一間房（或已關閉的 409），因此可推知兩個角色同屬一個帳號；此行為已確認接受（2026-12-20 Tian 確認）。 已有對話時，即使目前工作階段未選角，只要帳號仍有啟用角色就能沿用初次署名。
 - 建立及新訊息更新 `updated_at`。訊息以 `DIRECT` 和房間 ID 區分，`chat_messages_direct_idx` 支援依房間、訊息編號倒序翻頁。每頁由舊到新。只計算尚未到期且超過本人已讀位置的對方訊息。已讀只接受該房仍可見的訊息編號。對方已離開後仍可標記已讀（只禁止發言），標記後只通知自己（2026-12-20 Tian 確認）。到期即不可見，清理排程只刪本文所在的訊息列。零則訊息的房間仍保留。
 - 建立、發言和離開在交易中通知雙方重讀清單，標記已讀只通知自己。已離開的對方不再接收更新。本文只走原房間的聊天快速通道。離開時向本人送出 `subscription.revoked`，所有裝置移除該房和未讀。另一方看到 `peer_left=true`，顯示「對方已離開」。依房間鎖決定發言與離開順序，離開生效後，重送也不能再發言。
-- 任一側離開即永久禁止兩個帳號再聊。訪客結束、停用最後一個角色或合併來源帳號視同離開。訪客原地註冊保留對話。合併時來源的舊訊息不移轉，禁止關係延續到目標。目標與該對象已有對話時目標也離開，沒有對話時只建立雙方均離開、無角色的禁止紀錄。詳見 [私訊房間與會員合併](../adr/ADR-DRAFT-34-direct-rooms.md)。
+- 任一側離開即永久禁止兩個帳號再聊。訪客結束或停用最後一個角色視同離開。訪客原地註冊保留對話。詳見 [私訊房間](../adr/ADR-DRAFT-34-direct-rooms.md)。
 - 訪客帳號清除前檢查整間房最後 7 天的訊息。帳號、角色外鍵均為 `ON DELETE SET NULL`，清除後對方仍能從清單離開，`peer` 為 `null`。
 
 ## 5. 事件命名與清單
@@ -254,14 +254,11 @@ worker（leader）的 outbox 派送者：
 | `guild.match.assigned` | `account:{id}` | `{ guild_id, run_id, party_id, character_ids }`，同帳號同隊合併為一則，只含本人在該隊的角色。僅即時推播，不寫入站內通知（C114） |
 | `guild.join_request.reviewed` | 申請人 `account:{id}` | `{ guild_id, request_id, status, reason }`，`status` 為 `ACCEPTED` 或 `REJECTED`，無理由時 `reason` 為 `null` |
 
-會員合併沿用成員異動事件。來源離開時發 `guild.member_left` 並撤銷公會、幹部及相關隊伍訂閱。目標新取得會籍時發 `guild.member_joined`，既有職務提升時發 `guild.member_role_changed`。有效公會的公告換署名時發 `guild.announcement.updated`。移轉或取消待審入會申請不發審核通知。
-
 ## 6. messaging 對其他模組的公開介面（`internal/messaging` 根套件）
 
 | 方法 | 呼叫者 | 說明 |
 |---|---|---|
 | `Notify(ctx, tx, []Notification)` | 所有業務模組 | 在呼叫者交易內為指定收件人寫入通知並 enqueue `notification.created` |
-| `MergeAccounts(ctx, tx, sourceID, targetID)` | identity | 來源退出私訊並讓目標繼承禁止關係。通知只修改收件帳號，保留 ID、內容、發起角色、已讀狀態及時間，不重發 `notification.created` |
 | `Rooms()` | app | 向 Gateway 登記私訊訂閱授權 |
 | `DirectRoutes()` | app | 依工作階段身分處理個人私訊房間與歷史 |
 | `LeaveDirectRooms(ctx, tx, accountID)` | identity | 在原交易退出帳號仍在的私訊聊天室 |
@@ -269,9 +266,9 @@ worker（leader）的 outbox 派送者：
 | `Wire(parties, guilds)` | app | 注入隊伍和公會的聊天歷史查詢資格與發言資格檢查 |
 | `DeletePartyChat(ctx, tx, partyID)` | party | 隊伍關閉時刪除隊伍聊天 |
 
-會員合併時保留原通知、已讀狀態和期限，不重發。新通知不套用任何一方的偏好（C160）。既有聊天仍參照原發言角色（C147、C148）。
+新通知不套用任何一方的偏好（C160）。
 
-messaging 實作 `identity.MessagingLifecycle`，由組裝根呼叫 `identity.Wire(guild, party, messaging, moderation)` 注入。`identity.guest-purge` 先鎖定已過期的訪客帳號，再呼叫 `OnGuestPurging`。允許清除後，identity 仍須確認隊伍資格已清空且符合關團名單的保留期限，詳見 [身分與工作階段 §5.5](02-identity-and-session.md#55-清除) 與 [ADR-DRAFT-23](../adr/ADR-DRAFT-23-guest-lifecycle.md)。
+messaging 實作 `identity.MessagingLifecycle`，由組裝根呼叫 `identity.Wire(party, messaging)` 注入。`identity.guest-purge` 先鎖定已過期的訪客帳號，再呼叫 `OnGuestPurging`。允許清除後，identity 仍須確認隊伍資格已清空且符合關團名單的保留期限，詳見 [身分與工作階段 §5.5](02-identity-and-session.md#55-清除) 與 [ADR-DRAFT-23](../adr/ADR-DRAFT-23-guest-lifecycle.md)。
 
 messaging 向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.ClientOpHandler`）。組裝根呼叫 `messaging.Wire(party, guild)` 注入兩個查詢介面。隊聊透過 `partyChat` 呼叫 `GetChatAfterID` 與 `LockChatSender`。公會聊天透過 `guildChat` 呼叫 `GetMemberRole` 與 `LockMemberRole`。
 

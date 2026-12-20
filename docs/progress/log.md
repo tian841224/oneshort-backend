@@ -1317,10 +1317,20 @@
 - **做了哪些小型決定**　C80 補上看房者、C169、C172（design/08）；design/03、framework/04 同步。
 - **下一步**　本批 PR（#164）合併後開第三批（公會與資料庫）。
 
+## 2026-12-20 — 移除帳號合併（H-9，C173）
+- **分支／PR**：`feat/remove-account-merge`，開 PR 前合併 `develop` 的 `b124df9`
+- **完成**：
+  - 一個 Discord 只能綁在一個帳號。綁定已被其他帳號綁定的 Discord 回 409 `IDENTITY_DISCORD_TAKEN`，封禁先於衝突判斷，衝突不撤銷任何 session。
+  - 移除合併預覽、`merge_token`、`POST /me/account-merges`、`identity.auth-cleanup` 與各模組的 `MergeAccounts`；新 migration `20261220120000_identity_drop_merge_intents.sql` 刪除 `identity.merge_intents`。`identity.Wire` 改為 `(parties, messaging)`。
+  - 保留 `accounts.merged_into` 與所有未合併過濾，既有已合併帳號維持原狀。
+- **未完成／已知限制**：`identity.direct_peers_v` 已沒有查詢使用，依決定保留。
+- **做了哪些小型決定**：C173（design/08）；`/me/identities/discord` 不再宣告 409 的 `Errors`，改由 `ErrorCode` 列舉涵蓋；ADR-DRAFT-32 標記取代。
+- **下一步**：其餘架構審查項目依序處理。
+
 ## 2026-12-20 — 架構審查修正第三批：公會
 
-- **分支／PR**　`fix/architecture-review-guild`，基於 `develop` 的 `b124df9`（第二批 PR #164 合併後）。
+- **分支／PR**　`fix/architecture-review-guild`，基於 `develop` 的 `b124df9`（第二批 PR #164 合併後），開 PR 前合併 `develop` 的 `13edeea`（#166 移除帳號合併）。
 - **完成**　排程週配對時，預讀名冊之後才送出偏好的帳號不參與這次配對，公會不再整個失敗（H-4）；公會簡介與公告的原始 HTML 超過契約上限（4000、20000 字）時在清洗與讀取圖示前回 400（H-10）；建立與編輯公告的冪等重放先確認仍是有效成員（H-11）；每週偏好的 `items`、`boss_ids`、`time_slots` 加上數量上限（M-19）。另併入 #164 審查後的修正：整隊編輯新增一開始就關閉招募的席位視同切換開關，限隊長（C158 補充）。
-- **未完成／已知限制**　本機整合測試未加 `-race`，三個環境相關測試略過。大公會配對批次化（H-3）、移除帳號合併（H-9）、歷史資料只保留七天、頭像代理改版（H-1）另案處理。
+- **未完成／已知限制**　本機整合測試未加 `-race`，三個環境相關測試略過。大公會配對批次化（H-3）、歷史資料只保留七天、頭像代理改版（H-1）另案處理。
 - **做了哪些小型決定**　C158 補充（design/08）；design/03、design/04、design/07、ADR-DRAFT-24 同步。
-- **下一步**　開本批 PR；之後依序處理 H-9、歷史資料保留、H-1、H-3。
+- **下一步**　開本批 PR；之後依序處理歷史資料保留、H-1、H-3。

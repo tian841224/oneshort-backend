@@ -1,6 +1,6 @@
 // Package crypto 提供不含業務知識的密碼學工具：不可預測的 token 與它的雜湊。
 //
-// 用途：session 與帳號合併確認都用 NewToken 產生 token，資料庫只存 HashToken 的結果，
+// 用途：session 用 NewToken 產生 token，資料庫只存 HashToken 的結果，
 // 原始 token 只交給使用者（cookie），資料庫外洩也無法拿來登入。
 package crypto
 

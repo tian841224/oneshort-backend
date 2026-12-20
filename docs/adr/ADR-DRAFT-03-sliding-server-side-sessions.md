@@ -17,7 +17,7 @@ Session 需要支援撤銷、滑動期限、權限即時生效，以及訪客與
 3. **活動定義**（使用者確認）：帶 session 的任何 HTTP request，以及 WebSocket 心跳（pong）。
 4. **寫入節流**：`last_seen_at` 距今超過 10 分鐘才更新（實際到期最多早 10 分鐘）。
 5. **Cookie 期限設長**（訪客 30 天、會員至絕對上限），HTTP 延展時一併重設；伺服器端 `expires_at` 是唯一有效性依據，避免只靠 WebSocket 延展時瀏覽器 cookie 先過期。
-6. **輪換**：只在本人的請求中發生——登入、訪客升級、帳號合併時換發新 token、撤銷舊的；切換目前角色不換。
+6. **輪換**：只在本人的請求中發生——登入、訪客升級時換發新 token、撤銷舊的；切換目前角色不換。
 7. **撤銷**：寫 `revoked_at` + 在 Redis `rt:control` 廣播，各 api 實例清快取並關閉相關 WebSocket（4401）。
 8. **快取**：每實例記憶體 LRU，TTL 30 秒。他人觸發的變更不換 token：封禁 → 撤銷該帳號所有 session；管理員權限變更 → 廣播 `account.sessions_invalidated` 讓快取失效。管理員判斷改讀 session 快取中的帳號資料。
 9. **期限與節流是程式常數**，不是環境變數。
@@ -45,7 +45,7 @@ Session 需要支援撤銷、滑動期限、權限即時生效，以及訪客與
 ## 驗證方式
 
 - 單元：延展計算（視窗、絕對上限、節流邊界）、cookie 屬性。
-- 整合：HTTP 與 WebSocket 心跳都能延展；只有 WebSocket 時 cookie 不會先過期；撤銷後 30 秒內所有實例拒絕；升級與合併換發 token。
+- 整合：HTTP 與 WebSocket 心跳都能延展；只有 WebSocket 時 cookie 不會先過期；撤銷後 30 秒內所有實例拒絕；升級換發 token。
 
 ## 相關文件
 

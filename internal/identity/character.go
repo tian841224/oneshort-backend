@@ -666,7 +666,7 @@ func (m *Module) avatarUnchanged(ctx context.Context, accountID, characterID uui
 	return found && target.AvatarUrl != nil && *target.AvatarUrl == raw, nil
 }
 
-// 角色異動不改帳號主鍵。等候私訊房間鎖時，允許會員合併檢查帳號外鍵。
+// 角色異動不改帳號主鍵，只取 NO KEY UPDATE，不擋住其他交易對帳號的外鍵檢查。
 func (m *Module) lockCharacterEditor(ctx context.Context, q *sqlcgen.Queries, p principal.Principal) (sqlcgen.LockAccountsForUpdateRow, *uuid.UUID, uuid.UUID, error) {
 	accounts, err := lockAccountsNoKeyUpdate(ctx, q, []uuid.UUID{p.AccountID})
 	if err != nil {

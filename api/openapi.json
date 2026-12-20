@@ -307,12 +307,10 @@
           "IDENTITY_CURRENT_CHARACTER_REQUIRED",
           "IDENTITY_DISCORD_ALREADY_LINKED",
           "IDENTITY_DISCORD_ONLY",
+          "IDENTITY_DISCORD_TAKEN",
           "IDENTITY_DISCORD_UNAVAILABLE",
           "IDENTITY_INVALID_CREDENTIALS",
           "IDENTITY_LAST_LOGIN_METHOD",
-          "IDENTITY_MERGE_BLOCKED",
-          "IDENTITY_MERGE_REQUIRED",
-          "IDENTITY_MERGE_TOKEN_INVALID",
           "IDENTITY_OAUTH_FAILED",
           "IDENTITY_OAUTH_INTENT_INVALID",
           "IDENTITY_OAUTH_STATE_INVALID",
@@ -2938,43 +2936,6 @@
         ],
         "type": "object"
       },
-      "IdentityConfirmAccountMergeRequest": {
-        "properties": {
-          "merge_token": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "merge_token"
-        ],
-        "type": "object"
-      },
-      "IdentityConfirmAccountMergeResponse": {
-        "properties": {
-          "account": {
-            "$ref": "#/components/schemas/IdentityMeAccount"
-          },
-          "character": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/IdentityMeCharacter"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "login_methods": {
-            "$ref": "#/components/schemas/IdentityLoginMethods"
-          }
-        },
-        "required": [
-          "account",
-          "character",
-          "login_methods"
-        ],
-        "type": "object"
-      },
       "IdentityCreateCharacterRequest": {
         "properties": {
           "avatar_url": {
@@ -3363,168 +3324,6 @@
         },
         "required": [
           "url"
-        ],
-        "type": "object"
-      },
-      "IdentityMergeAccountResponse": {
-        "properties": {
-          "characters": {
-            "items": {
-              "$ref": "#/components/schemas/IdentityMergeCharacterResponse"
-            },
-            "type": "array"
-          },
-          "has_discord": {
-            "type": "boolean"
-          },
-          "has_pin": {
-            "type": "boolean"
-          },
-          "id": {
-            "format": "uuid",
-            "type": "string"
-          }
-        },
-        "required": [
-          "characters",
-          "has_discord",
-          "has_pin",
-          "id"
-        ],
-        "type": "object"
-      },
-      "IdentityMergeBlockerResponse": {
-        "properties": {
-          "code": {
-            "type": "string"
-          },
-          "message": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "code",
-          "message"
-        ],
-        "type": "object"
-      },
-      "IdentityMergeCharacterResponse": {
-        "properties": {
-          "code": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "id": {
-            "format": "uuid",
-            "type": "string"
-          },
-          "is_active": {
-            "type": "boolean"
-          },
-          "is_primary": {
-            "type": "boolean"
-          },
-          "job_class_id": {
-            "format": "int32",
-            "type": "integer"
-          },
-          "level": {
-            "format": "int32",
-            "type": "integer"
-          },
-          "name": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "code",
-          "id",
-          "is_active",
-          "is_primary",
-          "job_class_id",
-          "level",
-          "name"
-        ],
-        "type": "object"
-      },
-      "IdentityMergeConflictProblem": {
-        "properties": {
-          "code": {
-            "$ref": "#/components/schemas/ErrorCode"
-          },
-          "detail": {
-            "type": "string"
-          },
-          "merge_preview": {
-            "$ref": "#/components/schemas/IdentityMergePreviewResponse"
-          },
-          "request_id": {
-            "type": "string"
-          },
-          "status": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "title": {
-            "type": "string"
-          },
-          "type": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "code",
-          "detail",
-          "merge_preview",
-          "status",
-          "title",
-          "type"
-        ],
-        "type": "object"
-      },
-      "IdentityMergePreviewResponse": {
-        "properties": {
-          "blockers": {
-            "items": {
-              "$ref": "#/components/schemas/IdentityMergeBlockerResponse"
-            },
-            "type": "array"
-          },
-          "expires_at": {
-            "format": "date-time",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "merge_token": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "source_account": {
-            "$ref": "#/components/schemas/IdentityMergeAccountResponse"
-          },
-          "target_account": {
-            "$ref": "#/components/schemas/IdentityMergeAccountResponse"
-          },
-          "warnings": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "blockers",
-          "expires_at",
-          "merge_token",
-          "source_account",
-          "target_account",
-          "warnings"
         ],
         "type": "object"
       },
@@ -11440,58 +11239,6 @@
         "x-access": "session"
       }
     },
-    "/me/account-merges": {
-      "post": {
-        "operationId": "identityConfirmAccountMerge",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/IdentityConfirmAccountMergeRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/IdentityConfirmAccountMergeResponse"
-                }
-              }
-            },
-            "description": "成功",
-            "headers": {
-              "X-Oneshort-Session": {
-                "$ref": "#/components/headers/SessionChanged"
-              }
-            }
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "錯誤"
-          }
-        },
-        "tags": [
-          "identity"
-        ],
-        "x-access": "member"
-      }
-    },
     "/me/applications": {
       "get": {
         "operationId": "partyListMyApplications",
@@ -12228,28 +11975,6 @@
               }
             },
             "description": "成功",
-            "headers": {
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/IdempotentReplayed"
-              }
-            }
-          },
-          "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Problem"
-                    },
-                    {
-                      "$ref": "#/components/schemas/IdentityMergeConflictProblem"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "衝突",
             "headers": {
               "Idempotent-Replayed": {
                 "$ref": "#/components/headers/IdempotentReplayed"

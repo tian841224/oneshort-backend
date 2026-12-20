@@ -60,7 +60,7 @@ func (m *Module) openDirect(ctx context.Context, p principal.Principal, characte
 		if err := canOpenDirect(caller, peer); err != nil {
 			return err
 		}
-		// 等鎖期間角色可能停用或隨合併移到另一個帳號。
+		// 等鎖期間角色可能已停用，重新確認對象所屬帳號。
 		current, err := m.peerAccount(ctx, tx, character)
 		if err != nil {
 			return err

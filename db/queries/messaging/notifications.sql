@@ -123,11 +123,6 @@ SELECT
     NULLIF(unnest(sqlc.arg(actor_character_ids)::uuid[]), '00000000-0000-0000-0000-000000000000'::uuid),
     unnest(sqlc.arg(created_ats)::timestamptz[]);
 
--- name: MoveNotificationsToAccount :exec
-UPDATE messaging.notifications
-SET account_id = sqlc.arg(target_account_id)
-WHERE account_id = sqlc.arg(source_account_id);
-
 -- name: DeleteExpiredNotificationsBatch :execrows
 -- 以 FOR UPDATE SKIP LOCKED 分批刪除建立超過保留期限的通知（不論已讀或未讀）。
 WITH target AS (

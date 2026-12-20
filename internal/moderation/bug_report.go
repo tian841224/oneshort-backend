@@ -1,4 +1,4 @@
-// 用途：確認回報者身分、合併會員時搬移問題回報，並在單筆回報鎖內套用管理員的修改。
+// 用途：確認回報者身分，並在單筆回報鎖內套用管理員的修改。
 
 package moderation
 
@@ -12,19 +12,6 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
-
-// MergeAccounts 在雙方帳號已鎖定的交易內變更回報者，保留原處理進度與更新時間。
-func (m *Module) MergeAccounts(ctx context.Context, tx db.Tx, sourceID, targetID uuid.UUID) error {
-	if tx == nil || sourceID == uuid.Nil || targetID == uuid.Nil || sourceID == targetID {
-		return fmt.Errorf("moderation.MergeAccounts: 必須提供交易與兩個不同的帳號 ID")
-	}
-	if err := sqlcgen.New(tx).MoveBugReportsToAccount(ctx, sqlcgen.MoveBugReportsToAccountParams{
-		SourceAccountID: sourceID, TargetAccountID: targetID,
-	}); err != nil {
-		return fmt.Errorf("moderation.MergeAccounts: 搬移問題回報失敗: %w", err)
-	}
-	return nil
-}
 
 func (m *Module) authorizeReportReplay(ctx context.Context, p principal.Principal) error {
 	_, err := m.identity.GetCurrentPrincipal(ctx, m.pool, p)

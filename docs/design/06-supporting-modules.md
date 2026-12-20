@@ -96,9 +96,9 @@ catalog 對其他模組的公開介面由 `internal/catalog` 的 `*catalog.Modul
 - **網站管理員判斷**　路由只做初步檢查。網站管理查詢在同一個唯讀快照內透過 `identity.GetCurrentPrincipal` 重驗 session、帳號及管理資格。除新增封禁外，管理寫入都在交易內先用 `identity.LockSession` 鎖帳號並重驗。公告與跑馬燈接著取得對應集合的交易鎖（[ADR-DRAFT-26](../adr/ADR-DRAFT-26-moderation-content.md)）。更新回報只用 `FOR UPDATE` 鎖住該筆回報，依最新資料保留未指定欄位。重放已完成的請求也須重查目前資格，拒絕時不回傳舊回應。
 - **管理儀表板統計**　在同一唯讀交易重驗管理員、用 `identity.CountMembers` 查 `total_users`，再用 `party.CountActiveParties` 查 `active_parties`。兩者皆即時讀取。計入所有未關閉的公開與公會隊伍，含兩種隱藏狀態（C140、C141）。
 - **端點擁有權**：`/webhooks/telegram`、`/admin/stats`、`/admin/bans`、`/admin/parties`、`/admin/guilds`、`/admin/announcements*`、`/admin/notice`、`/bug-reports`、`/admin/bug-reports`、`/admin/bug-reports/*` 由 moderation 實作（tag `moderation`），內部呼叫 identity／party／guild 的公開介面。`/admin/guides*` 屬於 guide。
-- **帳號合併與清除**：
+- **帳號清除**：
   - `bug_reports.reporter_account_id` → `identity.accounts(id)` `ON DELETE SET NULL`：訪客帳號被清除時保留回報內容，只移除回報者。
-  - 會員合併時，moderation 僅將來源會員的 `reporter_account_id` 改為目標帳號。內容、聯絡方式、回覆、狀態與建立及更新時間不變，沒有阻擋條件。訪客登入既有會員時，回報仍屬於原訪客。
+  - 訪客登入既有會員時，回報仍屬於原訪客。
 - **公告與跑馬燈**　兩表的 `created_by` 皆以外鍵參照 `identity.accounts(id)`，刪除帳號時設為 NULL。長度和非空白限制由用例與資料庫共同檢查。公告依 `(created_at DESC, id DESC)` 分別為全部、有效及有效置頂建立索引。只有公開資料改變時，才在同一交易寫入 [broadcast 事件](05-realtime-notification-chat.md#53-系統)。
 
 moderation 對其他模組的公開介面如下。
@@ -107,7 +107,6 @@ moderation 對其他模組的公開介面如下。
 |---|---|---|
 | `PrepareDemoAnnouncement(clk)` | CLI 組裝根 | 建立 `*moderation.DemoAnnouncement` 並注入 `identity.Seeder` |
 | `SeedDemoAnnouncement(ctx, tx, adminID)` | identity（`DemoAnnouncementSeeder`） | 使用呼叫端已核對的示範管理員，在同一交易首次建立歡迎公告、記錄完成並通知重讀，回傳本次新增筆數 |
-| `MergeAccounts(ctx, tx, sourceID, targetID)` | identity | 在會員合併交易中移轉來源的問題回報，保留系統公告與跑馬燈的原始作者 |
 | `BugReportRoutes()` | 組裝根的整合測試 | 回傳回報的兩條公開與三條管理路由。前端接入時才加入 `APIRoutes()`（C127） |
 | `AdminRoutes()` | 組裝根的整合測試 | 回傳儀表板、封禁、隊伍及公會共八條管理路由。前端接入時才加入 `APIRoutes()`（C127、C141） |
 | `Routes()` | 組裝根 | 公告、跑馬燈及 Telegram webhook。機器人依設定獨立啟用 |
@@ -202,10 +201,9 @@ moderation 對其他模組的公開介面如下。
 
 - 使用完整 Discord ID，可預先封禁未綁定的身分。已綁定時，撤銷該帳號的全部 session。提交後清快取並廣播撤銷以關閉連線，保留公會、隊伍與申請。禁止封禁本人或其他管理員，違反回 403（C128、C129）。
 - 理由選填，省略、`null` 或全空白都記為 `NULL`，其餘以純文字原樣儲存，最多 500 字。到期時間省略或 `null` 為永久，指定時以微秒精度比較，必須仍晚於建立時間（C130）。
-- 到期即失效（登入與合併時即時判斷）。
+- 到期即失效（登入時即時判斷）。
 - 對已到期的封禁可以再次封禁（視為新的一輪：新的時間、理由、管理員）；仍有效或永久的封禁不能被覆寫，回「衝突」。
 - 保留每輪歷史，可依 Discord ID 精確比對與狀態篩選，顯示建立與解除者的帳號 ID、理由及各時間。已解除優先歸為 `LIFTED`，其餘依期限分為 `ACTIVE` 或 `EXPIRED`。只解除指定的有效紀錄並留下解除者與時間。查無回 404，已到期或已解除回 204 且不更動歷史。重新封禁不受舊紀錄的解除請求影響（C131）。
-- 封禁時若該 Discord 帳號剛好正在合併，要以合併後的帳號為準，不能封到已被合併清空的舊帳號。
 
 ### 3. 系統公告與跑馬燈
 
@@ -284,7 +282,7 @@ moderation 對其他模組的公開介面如下。
 | 線上角色 | 有效會員或訪客工作階段選用的啟用角色。同一角色開多頁或多部裝置只列一次。同帳號同時在不同裝置選用不同角色，分開列出 |
 | 活動日期 | 當天有業務 API 請求或有效的在線租約。不計算每日流量（C142） |
 | 每日峰值 | 最高同時在線連線數，以及首次達到的時間。兩次推播之間自 20 增至 35 再回到 20，仍記 35（C143） |
-| 總使用者數 | 已註冊且未合併至其他帳號的正式會員。含網站管理員、無角色與封禁中的會員。排除訪客及 Telegram 系統作者（C139、C140） |
+| 總使用者數 | 已註冊的正式會員（排除歷史上已合併的帳號）。含網站管理員、無角色與封禁中的會員。排除訪客及 Telegram 系統作者（C139、C140） |
 
 - 斷線未正常結束的連線，約 2 分鐘沒有心跳後不再計入。
 
@@ -292,7 +290,7 @@ moderation 對其他模組的公開介面如下。
 
 - 公開查詢目前在線人數（頁面初始化用）。
 - 匿名瀏覽者也能查詢、搜尋線上角色。名單可用角色 ID 指定私訊對象，不提供帳號、角色代碼或工作階段 ID。私訊資格另由訊息模組核對。
-- 最後一條連線正常關閉即移出名單，異常中斷時最遲於最後續租兩分鐘後到期。工作階段已撤銷、逾期、訪客身分結束或帳號合併時，不等租約到期就從下一次查詢排除。切角或角色資料變更依查詢當下的資料顯示。
+- 最後一條連線正常關閉即移出名單，異常中斷時最遲於最後續租兩分鐘後到期。工作階段已撤銷、逾期或訪客身分結束時，不等租約到期就從下一次查詢排除。切角或角色資料變更依查詢當下的資料顯示。
 - 首次載入、收到 `system.online_characters_changed`、重連或重新同步時，從第一頁重新取得名單。查詢失敗時顯示暫時無法取得，不以大廳發言紀錄代替。
 - 公開摘要約每分鐘更新註冊會員總數。線上角色名單、摘要與管理儀表板路由在前端接入前只在整合測試掛載。
 - 在線人數每 10 秒推送一次，數字沒變時不送（design/08）。
