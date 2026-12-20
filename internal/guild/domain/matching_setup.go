@@ -20,6 +20,12 @@ const (
 	MaxJobClassIDs = 64 // 每組職業需求可列的職業數上限
 )
 
+// 角色偏好請求在合併重複項目前的筆數上限，遠高於單一帳號的角色數與可選 BOSS 數。
+const (
+	MaxPreferenceItems   = 100
+	MaxPreferenceBossIDs = 64
+)
+
 // JobSlotRule 是已驗證並持久化至 jsonb 的單組職業需求範本。
 type JobSlotRule struct {
 	JobClassIDs []int16 `json:"job_class_ids"`

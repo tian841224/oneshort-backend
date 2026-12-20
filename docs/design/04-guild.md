@@ -49,7 +49,7 @@ covers:
 
 | 表 | 主要欄位 | 說明 |
 |---|---|---|
-| `guilds` | `id`, `name`, `description_html`, `icon_url`, `join_mode`（OPEN／PASSWORD／APPROVAL）, `password_hash`, `capacity`, `min_level`, `require_discord`, `is_active`, `created_by`, `created_at`, `updated_at` | `name` 1–64 字元（trim 後不可空）；`description_html` 經 `platform/sanitize` 清洗（可見文字 ≤ 2000 字元、HTML ≤ 4000 字元，無可見文字正規化為 NULL）；`icon_url` 限 `https://` 開頭且 ≤ 512 字元（空白正規化為 NULL；A.4 草稿 `OS-37` 待確認：另須驗證圖片內容可解碼、原始容量 ≤ 512 KB / 524,288 位元組且不可存取非公開位址）；`capacity` NULL（無上限）或 1–500；`min_level` 0–200（只儲存顯示，不強制）；`require_discord` 是配對共用的綁定要求，預設 `false`。`created_by` → `identity.accounts(id)` `ON DELETE SET NULL` |
+| `guilds` | `id`, `name`, `description_html`, `icon_url`, `join_mode`（OPEN／PASSWORD／APPROVAL）, `password_hash`, `capacity`, `min_level`, `require_discord`, `is_active`, `created_by`, `created_at`, `updated_at` | `name` 1–64 字元（trim 後不可空）；`description_html` 經 `platform/sanitize` 清洗（可見文字 ≤ 2000 字元、HTML ≤ 4000 字元，無可見文字正規化為 NULL）；`icon_url` 限 `https://` 開頭且 ≤ 512 字元（空白正規化為 NULL；儲存新連結前實際讀取，原始檔 ≤ 524,288 位元組、格式須為 PNG、JPEG、GIF 或 WebP，且不可存取非公開位址）；`capacity` NULL（無上限）或 1–500；`min_level` 0–200（只儲存顯示，不強制）；`require_discord` 是配對共用的綁定要求，預設 `false`。`created_by` → `identity.accounts(id)` `ON DELETE SET NULL` |
 | `guild_members` | `guild_id`, `account_id`, `role`, `joined_at` | `PRIMARY KEY(guild_id, account_id)`；`UNIQUE(guild_id) WHERE role='LEADER'` 保證最多一位會長；「至少一位」由改變職務或移除成員的用例在 commit 前查詢確認（不用 trigger）；一個帳號可加入多個公會。成員以 `(guild_id, joined_at DESC, account_id DESC)` 分頁，個人公會以 `(account_id, joined_at DESC, guild_id DESC)` 分頁 |
 | `guild_join_requests` | `id`, `guild_id`, `account_id`, `status`, `reason`, `created_at`, `decided_by`, `decided_at` | `PENDING`、`ACCEPTED`、`REJECTED`、`CANCELLED`。待審時 `(guild_id, account_id)` 唯一，列表索引為 `(guild_id, created_at DESC, id DESC)`。只有拒絕可附最多 500 字的理由。非待審必填結束時間，不得早於送出時間。審核帳號刪除後 `decided_by` 設為 NULL |
 | `guild_announcements` | `id`, `guild_id`, `title`, `body_html`, `pinned`, `author_account_id`, `created_at`, `updated_at` | 依 `(guild_id, created_at DESC, id DESC)` 取最新 50 則後排序。保留舊公告，作者帳號刪除時 `author_account_id` 設為 NULL，`updated_at` 不得早於 `created_at` |
@@ -120,7 +120,7 @@ guild **不得**直接寫 `party` schema。
 | `GenerateRun` | 依 §3 取得鎖並重驗職務、草案狀態、版本及週期。依附錄 §6.4 核對名單，更新草案狀態與版本。若有隊伍，在同一交易透過 `party.CreateGuildParties` 建隊，寫入隊伍對照與 outbox。任一步失敗都回滾 |
 | `runScheduledMatch` | 每個公會一個交易，依 §5.4 直接生成或記錄已處理。建隊與通知和手動確認共用 |
 | `ListMatchCandidates(boss_id)` | 幹部查看成員角色設定；`boss_id` 選填，排除已離會或停用角色 |
-| 偏好、確認、BOSS 設定的讀寫 | 規則同附錄與 C99–C102（偏好每角色一筆、`boss_ids` 與 `time_slots` 皆不可空、`auto_schedule` 與 `confirmed_this_week` 省略維持／新角預設 `auto_schedule=true`，明確 `null` 拒絕；`PUT /boss-configs` 整份取代，`GET /boss-configs` 開放成員讀取） |
+| 偏好、確認、BOSS 設定的讀寫 | 規則同附錄與 C99–C102（偏好每角色一筆、`boss_ids` 與 `time_slots` 皆不可空、`auto_schedule` 與 `confirmed_this_week` 省略維持／新角預設 `auto_schedule=true`，明確 `null` 拒絕；偏好請求在合併重複項目前，`items` 最多 100 筆，每筆 `boss_ids` 最多 64 個、`time_slots` 最多 336 個，超過回 400 `REQUEST_VALIDATION_FAILED`；`PUT /boss-configs` 整份取代，`GET /boss-configs` 開放成員讀取） |
 
 試算與草案回應依週期列出 `parties`、`skipped`、`unmatched`。每隊附 BOSS、時段、開始時間、人數下限、等級門檻、隊長與有序席位，空席的 `character_id` 為 `null`。有儲存紀錄時附 `id`、`status` 和 `revision`，確認成功後各隊附 `party_id`。確認時只可按附錄 §6.4 覆寫成員與隊長。
 
@@ -136,6 +136,7 @@ guild **不得**直接寫 `party` schema。
 - 用 `platform.job_runs` 的 `(job, scheduled_for)` 唯一鍵確保同一週期不會同時跑兩次。
 - **補跑**：worker 啟動時若發現本週期尚未執行，且目前時間仍在目標週期開始之前，立即補跑。
 - 依公會 ID 分批取原排程時刻已建立且仍有效的公會，每批 100 筆。鎖定後再查該週期。有 `DRAFT` 或 `GENERATED` 時跳過。跳過或零隊時寫入 `SCHEDULED / CANCELLED` 作為處理完成的紀錄，不取消手動草案、不通知也不列入生成歷史（C113）。
+- 先預讀有偏好的成員角色並依序鎖定，再鎖公會。預讀之後才送出偏好或加入公會的角色不在鎖定名冊內，視為晚於這次快照，不參與本次配對，也不讓該公會失敗。
 - 公會忙碌或執行失敗時保留重試資格，繼續處理下一個公會。部分失敗記為 `PARTIAL`，全部失敗記為 `FAILED`。依 [framework/06 §4.2](../framework/06-events-and-jobs.md#42-工作定義) 在目標週期開始前重試，排除已有 `SCHEDULED` 紀錄的公會。逾期由幹部手動補配本週未開始的場次。
 
 ## 6. 行事曆與配對歷史
@@ -145,9 +146,9 @@ guild **不得**直接寫 `party` schema。
 
 ## 7. 內容過濾
 
-公會描述、公告本文與公會聊天（由 messaging 儲存於 `chat_messages.body_html`）是**富文字**：寫入時以同一份公會 HTML 白名單（bluemonday）清洗，清洗後沒有有效文字視為空值（規則同附錄）。標題、理由等純文字欄位原樣儲存（見 [ADR-07](../adr/ADR-DRAFT-07-read-time-join-and-raw-text.md)）。
+公會描述、公告本文與公會聊天（由 messaging 儲存於 `chat_messages.body_html`）是**富文字**：寫入時以同一份公會 HTML 白名單（bluemonday）清洗，清洗後沒有有效文字視為空值（規則同附錄）。公會簡介與公告本文的原文分別不得超過 4000、20000 字，超過時在清洗、雜湊密碼與讀取圖示之前回 400 `REQUEST_VALIDATION_FAILED`；清洗後的 HTML 與可見文字另依附錄的上限檢查。標題、理由等純文字欄位原樣儲存（見 [ADR-07](../adr/ADR-DRAFT-07-read-time-join-and-raw-text.md)）。
 
-公告列表與建立、編輯、刪除的路徑見 [API 全覽](07-api-surface.md)。公告回應包含 `id`、`guild_id`、`title`、`body_html`、`pinned`、`author_account_id`、`created_at`、`updated_at`。列表採 `{items, next_cursor: null}`。編輯時省略的欄位保持原值，拒絕空物件及明確的 null。編輯與刪除都用公會 ID 及公告 ID 鎖定目標，確認操作者的現任職務及作者身分。
+公告列表與建立、編輯、刪除的路徑見 [API 全覽](07-api-surface.md)。公告回應包含 `id`、`guild_id`、`title`、`body_html`、`pinned`、`author_account_id`、`created_at`、`updated_at`。列表採 `{items, next_cursor: null}`。編輯時省略的欄位保持原值，拒絕空物件及明確的 null。編輯與刪除都用公會 ID 及公告 ID 鎖定目標，確認操作者的現任職務及作者身分。建立與編輯公告的請求若帶冪等鍵，重送時須仍是該公會的有效會員才能取得先前回應，與讀取公告列表的資格相同：降職後仍可取得，離會回 404，均不重做寫入。
 
 ## 8. 即時房間
 

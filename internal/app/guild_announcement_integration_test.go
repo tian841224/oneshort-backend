@@ -198,6 +198,59 @@ func TestGuildAnnouncement_OfficerAndGuildScope(t *testing.T) {
 	s.membershipRequest(t, leader, http.MethodDelete, target, "", http.StatusNoContent)
 }
 
+// 重送公告寫入時依目前的成員資格決定能否取回原回應：降職仍可讀公告，離會後拿不到公告內容也不重做寫入。
+func TestGuildAnnouncement_ReplayRequiresCurrentMembership(t *testing.T) {
+	s := newIdentityServer(t)
+	leader := s.member(t, "GARPLEAD", 100)
+	officer := s.member(t, "GARPSTAF", 80)
+	guild := s.membershipGuild(t, leader, `{"name":"重送公告","join_mode":"OPEN"}`)
+	s.joinGuildAs(t, officer, guild, "{}", "JOINED")
+	rolePath := guild + "/members/" + s.membershipAccount(t, officer).String()
+	s.membershipRequest(t, leader, http.MethodPatch, rolePath, `{"role":"OFFICER"}`, http.StatusNoContent)
+
+	type request struct {
+		method, path, key, body string
+		status                  int
+		original                []byte
+	}
+	path := guild + "/announcements"
+	create := request{method: http.MethodPost, path: path, key: uuid.NewString(), body: `{"title":"秘密集合","body_html":"<p>只給會員</p>"}`}
+	r := sendIdem(t, s, create.method, create.path, officer.token, create.key, create.body)
+	require.Equal(t, http.StatusCreated, r.status, string(r.body))
+	create.status, create.original = r.status, r.body
+	var item guildAnnouncement
+	r.decode(t, &item)
+	update := request{method: http.MethodPatch, path: path + "/" + item.ID.String(), key: uuid.NewString(), body: `{"title":"改到明天"}`}
+	r = sendIdem(t, s, update.method, update.path, officer.token, update.key, update.body)
+	require.Equal(t, http.StatusOK, r.status, string(r.body))
+	update.status, update.original = r.status, r.body
+
+	check := func(member bool) {
+		t.Helper()
+		for _, q := range []request{create, update} {
+			r := sendIdem(t, s, q.method, q.path, officer.token, q.key, q.body)
+			if member {
+				require.Equal(t, q.status, r.status, "%s %s", q.method, r.body)
+				require.Equal(t, "true", r.header.Get("Idempotent-Replayed"))
+				require.Equal(t, q.original, r.body)
+				continue
+			}
+			require.Equal(t, http.StatusNotFound, r.status, "%s %s", q.method, r.body)
+			require.Empty(t, r.header.Get("Idempotent-Replayed"))
+			require.Equal(t, "GUILD_NOT_FOUND", problem(t, r).Code)
+			for _, secret := range []string{item.ID.String(), "秘密集合", "只給會員", "改到明天"} {
+				require.NotContains(t, string(r.body), secret)
+			}
+		}
+		s.requireGuildCount(t, 1, "SELECT count(*) FROM guild.guild_announcements")
+		s.requireGuildCount(t, 2, "SELECT count(*) FROM platform.outbox_events WHERE type LIKE 'guild.announcement.%'")
+	}
+	s.membershipRequest(t, leader, http.MethodPatch, rolePath, `{"role":"MEMBER"}`, http.StatusNoContent)
+	check(true)
+	s.membershipRequest(t, leader, http.MethodDelete, rolePath, "", http.StatusNoContent)
+	check(false)
+}
+
 func TestGuildAnnouncement_LatestFiftyBeforePinning(t *testing.T) {
 	s := newIdentityServer(t)
 	leader := s.member(t, "GALIST", 100)
@@ -242,7 +295,9 @@ func TestGuildAnnouncement_Validation(t *testing.T) {
 	path := s.membershipGuild(t, leader, `{"name":"公告格式","join_mode":"OPEN"}`) + "/announcements"
 	title := strings.Repeat("字", 128)
 	html := strings.Repeat("<b>字</b>", 2500)
-	post := s.createAnnouncement(t, leader, path, `{"title":"`+title+`","body_html":"<script>忽略</script>`+html+`"}`)
+	post := s.createAnnouncement(t, leader, path, `{"title":"`+title+`","body_html":"`+html+`"}`)
+	// 原文未超過上限，但跳脫特殊字元後清洗結果多出 4 字。
+	escaped := strings.Repeat("<b>字</b>", 2499) + "<b>&</b>"
 	require.Equal(t, title, post.Title)
 	require.Equal(t, html, post.BodyHTML)
 	target := path + "/" + post.ID.String()
@@ -259,7 +314,9 @@ func TestGuildAnnouncement_Validation(t *testing.T) {
 		{"置頂空值", http.MethodPatch, target, `{"pinned":null}`, "GUILD_INVALID"},
 		{"部分欄位無效", http.MethodPatch, target, `{"pinned":true,"body_html":"<p></p>"}`, "GUILD_INVALID"},
 		{"可見文字過長", http.MethodPatch, target, `{"body_html":"` + strings.Repeat("字", 10001) + `"}`, "GUILD_INVALID"},
-		{"清洗後 HTML 過長", http.MethodPatch, target, `{"body_html":"` + html + `字"}`, "GUILD_INVALID"},
+		{"清洗後 HTML 過長", http.MethodPatch, target, `{"body_html":"` + escaped + `"}`, "GUILD_INVALID"},
+		{"新增原文過長", http.MethodPost, path, `{"title":"集合","body_html":"<script>` + html + `</script><p>集合</p>"}`, apperr.CodeRequestValidationFailed},
+		{"編輯原文過長", http.MethodPatch, target, `{"body_html":"<script>` + html + `</script><p>集合</p>"}`, apperr.CodeRequestValidationFailed},
 		{"無效路徑", http.MethodDelete, path + "/bad", "", apperr.CodeRequestValidationFailed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

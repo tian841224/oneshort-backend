@@ -473,17 +473,24 @@ func TestPartyReplace_OfficerKeepsUnchangedSlotOpen(t *testing.T) {
 	pb, _ := s.createParty(t, leader, createBody(leader.characterID, s.firstRaidTargetID(t),
 		`"scope":"GUILD"`, fmt.Sprintf(`"guild_id":%q`, guildID), `"slots":[{},{},{}]`), http.StatusCreated)
 
-	// 幹部送出與目前相同的招募開關不算切換，可以照常編輯其他欄位。
+	// 幹部送出與目前相同的招募開關不算切換，可以照常編輯其他欄位，也能新增開放招募的席位。
 	edit := editRoster(pb)
 	edit.Slots[0]["is_open"] = true
 	edit.Slots[1]["is_open"] = true
 	edit.Slots[1]["note"] = "幹部編輯"
-	edit.Slots = append(edit.Slots, map[string]any{"is_open": false})
+	edit.Slots = append(edit.Slots, map[string]any{"is_open": true})
 	r := s.putRoster(t, officer, pb.ID, edit, http.StatusOK)
 	var after partyBody
 	r.decode(t, &after)
 	require.Len(t, after.Slots, 4)
 	require.Equal(t, "幹部編輯", after.Slots[1].Note)
+
+	// 新增一開始就關閉招募的席位等同切換開關，只限隊長。
+	edit = editRoster(after)
+	edit.Slots = append(edit.Slots, map[string]any{"is_open": false})
+	r = s.putRoster(t, officer, pb.ID, edit, http.StatusForbidden)
+	require.Equal(t, "ACCESS_FORBIDDEN", problem(t, r).Code)
+	require.Equal(t, after, s.partyDetail(t, officer, pb.ID))
 
 	// 實際關閉既有席位的招募仍只限隊長。
 	edit = editRoster(after)

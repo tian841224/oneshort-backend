@@ -48,14 +48,14 @@ type replaceBossConfigsRequest struct {
 
 type preferenceItemRequest struct {
 	CharacterID       string             `json:"character_id" binding:"required,uuid"`
-	BossIDs           *[]string          `json:"boss_ids" binding:"required,dive,uuid" contract:"minItems=1" doc:"必須是公會已啟用的 BOSS。"`
-	TimeSlots         *[]int             `json:"time_slots" binding:"required" contract:"minItems=1" doc:"每個值必須介於 0 到 335；重複的值會合併。"`
+	BossIDs           *[]string          `json:"boss_ids" binding:"required,max=64,dive,uuid" contract:"minItems=1" doc:"必須是公會已啟用的 BOSS；重複的值會合併。"`
+	TimeSlots         *[]int             `json:"time_slots" binding:"required,max=336" contract:"minItems=1" doc:"每個值必須介於 0 到 335；重複的值會合併。"`
 	AutoSchedule      opt.Optional[bool] `json:"auto_schedule" contract:"nonnull"`
 	ConfirmedThisWeek opt.Optional[bool] `json:"confirmed_this_week" contract:"nonnull"`
 }
 
 type replacePreferencesRequest struct {
-	Items *[]preferenceItemRequest `json:"items" binding:"required,dive"`
+	Items *[]preferenceItemRequest `json:"items" binding:"required,max=100,dive" doc:"同一角色出現多次時合併為一筆。"`
 }
 
 type listMatchCandidatesQuery struct {
