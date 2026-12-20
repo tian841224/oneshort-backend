@@ -163,6 +163,25 @@ func TestAllow_GuildChatUsesSeparateAccountQuota(t *testing.T) {
 	require.Equal(t, 1, n)
 }
 
+func TestAllow_WSSubscribeBurstsThirtyThenTenPerSecondPerAccount(t *testing.T) {
+	clk := testkit.NewClock()
+	l := ratelimit.New(nil, clk, quiet, ratelimit.Hooks{})
+	require.False(t, ratelimit.WSSubscribe.ByIP())
+
+	n, last := allowN(t, l, ratelimit.WSSubscribe, "a:1", 31)
+	require.Equal(t, 30, n)
+	require.False(t, last.Allowed)
+	require.Equal(t, 100*time.Millisecond, last.RetryAfter)
+
+	// 其他帳號各有自己的額度。
+	n, _ = allowN(t, l, ratelimit.WSSubscribe, "a:2", 30)
+	require.Equal(t, 30, n)
+
+	clk.Advance(time.Second)
+	n, _ = allowN(t, l, ratelimit.WSSubscribe, "a:1", 11)
+	require.Equal(t, 10, n)
+}
+
 func TestClass_Table(t *testing.T) {
 	for _, c := range []ratelimit.Class{ratelimit.Query, ratelimit.Write, ratelimit.Login, ratelimit.GuestCreate, ratelimit.BugReport, ratelimit.WSConnect} {
 		require.True(t, c.Valid(), c)

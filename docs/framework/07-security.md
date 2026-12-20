@@ -76,7 +76,7 @@ func From(ctx context.Context) Principal
 - 除下列例外，一般路由的非安全方法（POST／PUT／PATCH／DELETE）必須帶白名單內的 `Origin`，否則 403 `ACCESS_ORIGIN_REJECTED`；沒帶 `Origin` 也一樣拒絕（`httpx.CORS`，在 session 解析之前執行，被拒絕的請求不會查資料庫）。
 - `httpx.MountWithCORS` 只允許已註冊 `VerifyWebhook` 的 `POST /webhooks/telegram` 省略 `Origin`。若有此標頭必須唯一且在白名單內。停用時回 404。啟用時先驗證唯一的 `X-Telegram-Bot-Api-Secret-Token`，以 SHA-256 摘要做常數時間比對。缺漏、重複或錯誤回 401。忽略 cookie 與 `Idempotency-Key`，只接受指定本人私訊並在交易內重驗系統作者，見 [design/06 §3.1](../design/06-supporting-modules.md#31-telegram-機器人)。
 - WebSocket 握手同樣檢查 Origin。
-- WebSocket 的 session 解析使用與 HTTP 共用的 `principal.SessionParser` 無效 cookie 防洪；同來源每分鐘 20 次無效解析後，在查詢前回 429。升級前另外以來源 IP 套用獨立的 `ws_connect` 請求限流（不與 HTTP `query` 共用額度），同時連線數不能代替請求速率限制。
+- WebSocket 的 session 解析使用與 HTTP 共用的 `principal.SessionParser` 無效 cookie 防洪；同來源每分鐘 20 次無效解析後，在查詢前回 429。確認無效的 token 以 SHA-256 記在 parser 的有界快取（最多 10,000 筆、10 分鐘），期間內同一個 token 再出現直接當成匿名，不查詢也不再計入額度；瀏覽器帶著同一個過期 cookie 載入大量頭像時不會讓同 IP 被擋，不同的無效 token 仍逐一計數。升級前另外以來源 IP 套用獨立的 `ws_connect` 請求限流（不與 HTTP `query` 共用額度），同時連線數不能代替請求速率限制。
 - CORS 只允許設定中的 origin，`Allow-Credentials: true`。
 
 ## 5.1 安全標頭與富文字渲染
@@ -96,8 +96,8 @@ func From(ctx context.Context) Principal
 ## 6. 限流（`platform/ratelimit`）
 
 - 演算法：GCRA，Redis Lua 實作；Redis 錯誤時退回單機記憶體限流（每實例各自計算），並記指標。
-- 全域 Origin 檢查與路由比對完成後，Telegram webhook 先驗證密鑰，再以 IP 套用 `write`，不解析 session。一般公開且依 IP 限流的路由先限流，再進入 session 解析防洪、解析 session 與檢查存取等級。其餘 API 路由先完成 session 解析防洪、解析及存取等級檢查，再依身分限流。`/ws` 握手先以 IP 套用 `ws_connect`。格式不合的 cookie 與不存在的路徑不查資料庫（design/02 §3）。
-- Key：有 session 用 `account_id`，沒有用 client IP。**例外**：數值欄寫「（IP）」的類別（`login`、`guest_create`、`bug_report`）一律以 client IP 為 key，不論有沒有 session（訪客帳號很便宜，不能讓每個訪客各有一份額度）。
+- 全域 Origin 檢查與路由比對完成後，Telegram webhook 先驗證密鑰並解析更新，不是管理員本人私訊的更新直接回 200 忽略，其餘以 IP 套用 `write`，不解析 session。一般公開且依 IP 限流的路由先限流，再進入 session 解析防洪、解析 session 與檢查存取等級。其餘 API 路由先完成 session 解析防洪、解析及存取等級檢查，再依身分限流。`/ws` 握手先以 IP 套用 `ws_connect`。格式不合的 cookie 與不存在的路徑不查資料庫（design/02 §3）。
+- Key：有 session 用 `account_id`，沒有用 client IP。**例外**：數值欄寫「（IP）」的類別（`public_query`、`login`、`guest_create`、`bug_report`）一律以 client IP 為 key，不論有沒有 session（訪客帳號很便宜，不能讓每個訪客各有一份額度）。
 - Client IP：環境設定 `HTTP.TrustedProxyHops`（前面有幾層會附加 `X-Forwarded-For` 的代理）大於 0 時，取 `X-Forwarded-For` 右數第 N 個位址；為 0 時用 TCP 連線位址。IPv6 一律以 /64 前綴當 key。各環境的設定值見 [10 §5.1](10-deployment-environments.md#51-來源-ip)。
 
 數值是 `platform/ratelimit` 內的程式常數（不做成環境變數，見 [09 §1](09-operations.md#1-設定internalplatformconfig)）；本表是唯一定義，其他文件只引用類別名稱。
@@ -105,6 +105,7 @@ func From(ctx context.Context) Principal
 | 類別 | 數值 | 適用 |
 |---|---|---|
 | `query` | 每分鐘 100 | GET |
+| `public_query` | 每分鐘 100（IP） | `GET /auth/quick-login/status`、`GET /auth/discord/authorize`（訪客帳號很便宜，依帳號計算會被放大） |
 | `write` | 每分鐘 20 | 一般寫入 |
 | `login` | 每分鐘 5（IP） | 快速登入、Discord callback |
 | `guest_create` | 每小時 20、每 10 秒 1（IP） | `POST /guest-sessions` |
@@ -114,6 +115,7 @@ func From(ctx context.Context) Principal
 | `chat_lobby` | 每 5 秒 1（帳號） | 大廳（WebSocket `chat.send`，由 gateway 套用） |
 | `chat_party`／`chat_guild` | 每秒 1，可突發 5（帳號） | 隊伍與私訊共用 `chat_party`，公會聊天使用 `chat_guild` |
 | `ws_connect` | 每分鐘 120（IP） | `GET /ws` 握手升級前限流（不與 `query` 共用） |
+| `ws_subscribe` | 每秒 10，可突發 30（帳號） | 已登入者以 WebSocket `subscribe` 訂閱私密房間，gateway 在呼叫房間授權（會查資料庫）前扣額度；公開房間與匿名不限流 |
 | `media_image` | 每分鐘 300（IP） | `GET /characters/{characterId}/avatar`、`GET /guilds/{guildId}/icon`，每次請求會連外讀圖 |
 | `media_preview` | 每分鐘 10（IP） | `POST /media/previews`，以及儲存新的角色頭像或公會圖示連結時；兩者共用同一份額度，讀取任意使用者提供的連結 |
 | `ws_anonymous` | 同一 IP 同時 50 條連線 | 沒有 session 的 WebSocket 連線（gateway 在 upgrade 前檢查；這是同時連線數，不是速率） |

@@ -3281,6 +3281,44 @@
         ],
         "type": "object"
       },
+      "IdentityMeCurrentCharacter": {
+        "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "job_class_id": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "level": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "id",
+          "job_class_id",
+          "level",
+          "name",
+          "updated_at"
+        ],
+        "type": "object"
+      },
       "IdentityMeResponse": {
         "properties": {
           "account": {
@@ -3289,7 +3327,7 @@
           "character": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/IdentityMeCharacter"
+                "$ref": "#/components/schemas/IdentityMeCurrentCharacter"
               },
               {
                 "type": "null"
@@ -3596,7 +3634,14 @@
             "$ref": "#/components/schemas/IdentityMeAccount"
           },
           "character": {
-            "$ref": "#/components/schemas/IdentityQuickLoginCharacterItem"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdentityQuickLoginCharacterItem"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "guest_ended": {
             "anyOf": [
@@ -3701,8 +3746,16 @@
       },
       "IdentityUpdatePINRequest": {
         "properties": {
+          "current_pin": {
+            "description": "目前的 PIN。帳號已設定 PIN 時必填，第一次設定時不需要。錯誤次數與快速登入共用節流。",
+            "pattern": "^[0-9]{4,6}$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "pin": {
-            "description": "4 到 6 位半形數字，不去除空白。",
+            "description": "新的 PIN，4 到 6 位半形數字，不去除空白。",
             "pattern": "^[0-9]{4,6}$",
             "type": "string"
           }
@@ -3990,7 +4043,6 @@
           "party.member_left",
           "party.member_kicked",
           "party.member_removed",
-          "party.status_changed",
           "party.closed",
           "party.idle_warning"
         ],
@@ -4025,7 +4077,7 @@
       "MessagingSendChatRequest": {
         "properties": {
           "body": {
-            "description": "只用在大廳、隊伍與私訊房，公會房不能帶。伺服器去掉前後空白後計算長度，不能含 NUL；只有空白的訊息會被直接丟棄，不回 ack 也不回錯誤。",
+            "description": "只用在大廳、隊伍與私訊房，公會房不能帶。伺服器去掉前後空白後計算長度，不能含 NUL；只有空白的訊息不儲存也不廣播，只回不含 data 的 ack，不計入發言頻率。",
             "maxLength": 2000,
             "type": "string"
           },
@@ -8901,28 +8953,20 @@
     "/auth/logout": {
       "post": {
         "operationId": "identityLogout",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          }
-        ],
         "responses": {
           "204": {
             "description": "成功，無內容",
             "headers": {
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/IdempotentReplayed"
-              },
               "X-Oneshort-Session": {
                 "$ref": "#/components/headers/SessionChanged"
               }
             }
           },
           "429": {
-            "$ref": "#/components/responses/IdempotentTooManyRequests"
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "503": {
-            "$ref": "#/components/responses/IdempotentServiceUnavailable"
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "content": {
@@ -8932,12 +8976,7 @@
                 }
               }
             },
-            "description": "錯誤",
-            "headers": {
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/IdempotentReplayed"
-              }
-            }
+            "description": "錯誤"
           }
         },
         "tags": [
@@ -9362,11 +9401,6 @@
     "/dev/sessions": {
       "post": {
         "operationId": "identityCreateDevSession",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          }
-        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -9388,19 +9422,16 @@
             },
             "description": "成功",
             "headers": {
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/IdempotentReplayed"
-              },
               "X-Oneshort-Session": {
                 "$ref": "#/components/headers/SessionChanged"
               }
             }
           },
           "429": {
-            "$ref": "#/components/responses/IdempotentTooManyRequests"
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "503": {
-            "$ref": "#/components/responses/IdempotentServiceUnavailable"
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "content": {
@@ -9410,12 +9441,7 @@
                 }
               }
             },
-            "description": "錯誤",
-            "headers": {
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/IdempotentReplayed"
-              }
-            }
+            "description": "錯誤"
           }
         },
         "tags": [
@@ -11413,11 +11439,6 @@
     "/me/account-merges": {
       "post": {
         "operationId": "identityConfirmAccountMerge",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          }
-        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -11439,19 +11460,16 @@
             },
             "description": "成功",
             "headers": {
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/IdempotentReplayed"
-              },
               "X-Oneshort-Session": {
                 "$ref": "#/components/headers/SessionChanged"
               }
             }
           },
           "429": {
-            "$ref": "#/components/responses/IdempotentTooManyRequests"
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "503": {
-            "$ref": "#/components/responses/IdempotentServiceUnavailable"
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "content": {
@@ -11461,12 +11479,7 @@
                 }
               }
             },
-            "description": "錯誤",
-            "headers": {
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/IdempotentReplayed"
-              }
-            }
+            "description": "錯誤"
           }
         },
         "tags": [
@@ -12663,11 +12676,6 @@
     "/me/pin": {
       "put": {
         "operationId": "identityUpdatePIN",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          }
-        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -12682,16 +12690,16 @@
           "204": {
             "description": "成功，無內容",
             "headers": {
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/IdempotentReplayed"
+              "X-Oneshort-Session": {
+                "$ref": "#/components/headers/SessionChanged"
               }
             }
           },
           "429": {
-            "$ref": "#/components/responses/IdempotentTooManyRequests"
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "503": {
-            "$ref": "#/components/responses/IdempotentServiceUnavailable"
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "content": {
@@ -12701,12 +12709,7 @@
                 }
               }
             },
-            "description": "錯誤",
-            "headers": {
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/IdempotentReplayed"
-              }
-            }
+            "description": "錯誤"
           }
         },
         "tags": [

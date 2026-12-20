@@ -43,7 +43,8 @@ type updateSessionRequest struct {
 }
 
 type updatePINRequest struct {
-	PIN *string `json:"pin" binding:"required" contract:"pattern=^[0-9]{4,6}$" doc:"4 到 6 位半形數字，不去除空白。"`
+	PIN        *string `json:"pin" binding:"required" contract:"pattern=^[0-9]{4,6}$" doc:"新的 PIN，4 到 6 位半形數字，不去除空白。"`
+	CurrentPIN *string `json:"current_pin" contract:"pattern=^[0-9]{4,6}$" doc:"目前的 PIN。帳號已設定 PIN 時必填，第一次設定時不需要。錯誤次數與快速登入共用節流。"`
 }
 
 type characterResponse struct {
@@ -176,15 +177,25 @@ func (m *Module) handleSwitchSessionCharacter(c *gin.Context) error {
 	return nil
 }
 
-// handleUpdatePIN 處理 PUT /me/pin。
+// handleUpdatePIN 處理 PUT /me/pin：成功回 204。變更既有 PIN 時帳號所有 session 都已撤銷，清除 cookie 並加上 X-Oneshort-Session；
+// 第一次設定保留 session。
 func (m *Module) handleUpdatePIN(c *gin.Context) error {
 	var req updatePINRequest
 	if err := httpx.BindJSON(c, &req); err != nil {
 		return err
 	}
 	ctx := c.Request.Context()
-	if err := m.UpdatePIN(ctx, principal.From(ctx), *req.PIN); err != nil {
+	revoked, err := m.UpdatePIN(ctx, principal.From(ctx), UpdatePINInput{
+		PIN:        *req.PIN,
+		CurrentPIN: req.CurrentPIN,
+		IP:         httpx.ClientIP(c.Request, m.trustedProxyHops),
+	})
+	if err != nil {
 		return err
+	}
+	if revoked {
+		httpx.ClearSessionCookie(c)
+		c.Header(httpx.SessionChangedHeader, "changed")
 	}
 	c.Status(http.StatusNoContent)
 	return nil

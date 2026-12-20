@@ -17,13 +17,13 @@ ORDER BY id ASC
 FOR UPDATE;
 
 -- name: CreateCharacter :exec
--- 新增會員角色；新角色預設不是主要角色。
+-- 新增會員角色；帳號沒有啟用角色時由呼叫端指定為主要角色。
 INSERT INTO identity.characters (
     id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, avatar_url
 )
 VALUES (
     sqlc.arg(id), sqlc.arg(account_id), sqlc.arg(code), sqlc.arg(name),
-    sqlc.arg(job_class_id), sqlc.arg(level), false, sqlc.arg(created_at), sqlc.arg(created_at),
+    sqlc.arg(job_class_id), sqlc.arg(level), sqlc.arg(is_primary), sqlc.arg(created_at), sqlc.arg(created_at),
     sqlc.narg(avatar_url)
 );
 
@@ -86,6 +86,18 @@ SET current_character_id = NULL
 WHERE account_id = sqlc.arg(account_id)
   AND current_character_id = sqlc.arg(character_id)
   AND revoked_at IS NULL;
+
+-- name: FindPINUpdateTarget :one
+-- 無鎖讀取有效 session 所屬帳號的 PIN 雜湊，於交易外決定是否要驗證舊 PIN；session 失效時查不到列。
+SELECT a.pin_hash
+FROM identity.sessions AS s
+JOIN identity.accounts AS a ON a.id = s.account_id
+WHERE s.id = sqlc.arg(session_id)
+  AND s.account_id = sqlc.arg(account_id)
+  AND s.revoked_at IS NULL
+  AND s.expires_at > sqlc.arg(now)
+  AND a.guest_expired_at IS NULL
+  AND a.merged_into IS NULL;
 
 -- name: UpdateAccountPIN :execrows
 -- 設定或覆蓋會員帳號的 PIN 雜湊。

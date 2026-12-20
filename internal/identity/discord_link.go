@@ -401,7 +401,7 @@ func (m *Module) UnlinkDiscord(ctx context.Context, p principal.Principal) error
 		if err != nil {
 			return fmt.Errorf("identity.UnlinkDiscord: 鎖定角色失敗: %w", err)
 		}
-		if err := canUnlinkDiscord(principal.Kind(acc.Kind), acc.PinHash != nil, countUsableQuickLoginCharacters(chars)); err != nil {
+		if err := canUnlinkDiscord(principal.Kind(acc.Kind), acc.PinHash != nil, countCodedCharacters(chars)); err != nil {
 			return err
 		}
 		if _, err := q.DeleteAuthIdentityByAccountProvider(ctx, sqlcgen.DeleteAuthIdentityByAccountProviderParams{
@@ -433,10 +433,11 @@ func (m *Module) UnlinkDiscord(ctx context.Context, p principal.Principal) error
 	return nil
 }
 
-func countUsableQuickLoginCharacters(chars []sqlcgen.IdentityCharacter) int {
+// countCodedCharacters 計算有角色代碼的角色數，含已停用的角色。
+func countCodedCharacters(chars []sqlcgen.IdentityCharacter) int {
 	n := 0
 	for _, c := range chars {
-		if c.DeletedAt == nil && c.Code != nil {
+		if c.Code != nil {
 			n++
 		}
 	}

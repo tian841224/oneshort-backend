@@ -32,15 +32,18 @@ ORDER BY id
 FOR NO KEY UPDATE;
 
 -- name: FindActiveSessionByID :one
--- 在交易內重讀並確認呼叫者的 session 仍有效。
+-- 在交易內重讀並確認呼叫者的 session 仍有效，帳號已結束訪客身分或已被合併時查不到。
 SELECT s.id, c.id AS current_character_id
 FROM identity.sessions AS s
+JOIN identity.accounts AS a ON a.id = s.account_id
 LEFT JOIN identity.characters AS c
     ON c.id = s.current_character_id AND c.account_id = s.account_id AND c.deleted_at IS NULL
 WHERE s.id = sqlc.arg(id)
   AND s.account_id = sqlc.arg(account_id)
   AND s.revoked_at IS NULL
-  AND s.expires_at > sqlc.arg(now);
+  AND s.expires_at > sqlc.arg(now)
+  AND a.guest_expired_at IS NULL
+  AND a.merged_into IS NULL;
 
 -- name: GetCharacterByCodeForLogin :one
 -- 會員角色只需穩定到交易結束，不阻擋隊伍通知對角色的外鍵檢查。

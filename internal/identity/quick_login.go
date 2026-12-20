@@ -43,10 +43,11 @@ type QuickLoginCharacter struct {
 
 // QuickLoginResult 是快速登入的結果。Token 只能放進 cookie，不能寫進 log 或回應 body。
 type QuickLoginResult struct {
-	AccountID         uuid.UUID
-	Kind              principal.Kind
-	IsAdmin           bool
-	Character         QuickLoginCharacter
+	AccountID uuid.UUID
+	Kind      principal.Kind
+	IsAdmin   bool
+	// Character 是新 session 的目前角色；以已停用角色的代碼登入時為 nil。
+	Character         *QuickLoginCharacter
 	GuestEnded        *GuestEndResult
 	Token             string
 	CookieMaxAge      time.Duration
@@ -224,7 +225,7 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 					}
 					out = QuickLoginResult{
 						AccountID: callerAcc.ID, Kind: principal.KindMember, IsAdmin: false,
-						Character: QuickLoginCharacter{
+						Character: &QuickLoginCharacter{
 							ID: guestChar.ID, Code: code, Name: newProf.name,
 							JobClassID: newProf.jobClassID, Level: newProf.level,
 						},
@@ -269,7 +270,7 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 			}
 			out = QuickLoginResult{
 				AccountID: newAccountID, Kind: principal.KindMember, IsAdmin: false,
-				Character: QuickLoginCharacter{
+				Character: &QuickLoginCharacter{
 					ID: newCharID, Code: code, Name: newProf.name,
 					JobClassID: newProf.jobClassID, Level: newProf.level,
 				},
@@ -345,10 +346,6 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 			return nil
 		}
 
-		if err := canLoginWithCharacter(targetChar.DeletedAt != nil); err != nil {
-			return err
-		}
-
 		var ended *GuestEndResult
 		if p.HasSession() {
 			ended, revokedSessions, err = m.endCaller(ctx, tx, p.SessionID, callerAcc.ID, principal.Kind(callerAcc.Kind), now)
@@ -357,18 +354,25 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 			}
 		}
 
+		// 登入以帳號為準：代碼對應的角色已停用時照樣登入，但不選目前角色，讓使用者登入後重新啟用。
+		var currentChar *QuickLoginCharacter
+		var currentCharID *uuid.UUID
+		if targetChar.DeletedAt == nil {
+			currentChar = &QuickLoginCharacter{
+				ID: targetChar.ID, Code: code, Name: targetChar.Name,
+				JobClassID: targetChar.JobClassID, Level: targetChar.Level,
+			}
+			currentCharID = &targetChar.ID
+		}
 		newSession := newMemberSession(newSessionID, tokenHash, in.UserAgent, in.IP, now)
-		if err := newSession.insert(ctx, q, targetAcc.ID, &targetChar.ID); err != nil {
+		if err := newSession.insert(ctx, q, targetAcc.ID, currentCharID); err != nil {
 			return fmt.Errorf("identity.QuickLogin: 建立 session 失敗: %w", err)
 		}
 
 		loggedInExistingAccount = targetAcc.ID
 		out = QuickLoginResult{
 			AccountID: targetAcc.ID, Kind: principal.Kind(targetAcc.Kind), IsAdmin: targetAcc.IsAdmin,
-			Character: QuickLoginCharacter{
-				ID: targetChar.ID, Code: code, Name: targetChar.Name,
-				JobClassID: targetChar.JobClassID, Level: targetChar.Level,
-			},
+			Character:  currentChar,
 			GuestEnded: ended,
 			Token:      token, CookieMaxAge: memberSessionAbsoluteMax,
 			ExpiresAt: newSession.expiresAt, AbsoluteExpiresAt: newSession.absoluteExpiresAt,
@@ -406,7 +410,7 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 func (m *Module) recordFailedPINAttempt(ctx context.Context, att pinAttempt, ipKey string, accountID uuid.UUID) error {
 	enteredGlobalAlert := m.pinThrottle.recordFailure(ctx)
 	m.observePINFailure()
-	m.logger.WarnContext(ctx, "快速登入 PIN 驗證失敗",
+	m.logger.WarnContext(ctx, "PIN 驗證失敗",
 		slog.String("account_id", accountID.String()),
 		slog.String("ip", ipKey),
 		slog.String("throttled_layer", att.layer),

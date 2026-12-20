@@ -129,10 +129,11 @@ func TestDirectHistoryReadAndRetention(t *testing.T) {
 	var before, after int
 	count := "SELECT count(*) FROM platform.outbox_events WHERE type = 'direct.room_changed'"
 	require.NoError(t, s.pool.QueryRow(t.Context(), count).Scan(&before))
-	mark(room.ID, ids[2], 409)
-	require.Equal(t, 1, dmList(t, s, b)[0].Unread)
+	// 對方離開後仍可把留下的訊息標為已讀，只通知自己。
+	mark(room.ID, ids[2], 204)
+	require.Zero(t, dmList(t, s, b)[0].Unread)
 	require.NoError(t, s.pool.QueryRow(t.Context(), count).Scan(&after))
-	require.Equal(t, before, after)
+	require.Equal(t, before+1, after)
 	s.clk.Advance(7*24*time.Hour - time.Minute)
 	dmCall(t, s, b, http.MethodGet, path, "", 200).decode(t, &page)
 	require.Len(t, page.Items, 1)

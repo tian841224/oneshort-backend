@@ -139,8 +139,12 @@ func NewMetrics(env string) *Metrics {
 func (m *Metrics) Register(cs ...prometheus.Collector) { m.registerer.MustRegister(cs...) }
 
 // ObserveHTTP 記錄一個已完成的請求（當作 httpx.Observer 使用）。
+// WebSocket 連線的「請求時間」是整段連線時長，只計次數，不記入延遲直方圖。
 func (m *Metrics) ObserveHTTP(r *http.Request, route string, status int, elapsed time.Duration) {
 	m.httpRequests.WithLabelValues(route, r.Method, strconv.Itoa(status)).Inc()
+	if r.Method == http.MethodGet && r.URL.Path == "/ws" {
+		return
+	}
 	m.httpDuration.WithLabelValues(route, r.Method).Observe(elapsed.Seconds())
 }
 

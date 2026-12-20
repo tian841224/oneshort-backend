@@ -46,7 +46,7 @@ type SessionBroadcaster interface {
 	PublishAccountSessionsInvalidated(ctx context.Context, accountID uuid.UUID) error
 }
 
-// PINObserver 記錄快速登入 PIN 驗證失敗與節流事件的監控指標。
+// PINObserver 記錄 PIN 驗證失敗與節流事件的監控指標（快速登入與變更 PIN 共用）。
 type PINObserver interface {
 	ObservePINFailure()
 	ObservePINThrottled(layer string)

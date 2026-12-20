@@ -133,6 +133,45 @@ func TestListAndCreateCharacters_SuccessAndConstraints(t *testing.T) {
 	require.Empty(t, emptyList)
 }
 
+func TestCreateCharacter_FirstActiveCharacterBecomesPrimaryAndCurrent(t *testing.T) {
+	pool := newDB(t)
+	clk := testkit.NewClock()
+	ctl := realtime.NewControl(testkit.NewRedis(t), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	a := newInstance(pool, clk, ctl)
+	b := newInstance(pool, clk, ctl)
+	subscribeWithAccountInvalidation(t, ctl, b)
+	ctx := context.Background()
+
+	// 沒有任何角色的會員（例如 Discord 新註冊）
+	tok, _ := memberSession(t, pool, clk.Now(), clk.Now().Add(time.Hour), clk.Now().Add(90*24*time.Hour))
+	p, err := a.Resolve(ctx, tok)
+	require.NoError(t, err)
+	require.Equal(t, uuid.Nil, p.CharacterID)
+	cachedInB, err := b.Resolve(ctx, tok)
+	require.NoError(t, err)
+	require.Equal(t, uuid.Nil, cachedInB.CharacterID)
+
+	first, err := a.CreateCharacter(ctx, p, identity.CreateCharacterInput{Code: "FIRST1", Name: "第一隻", JobClassID: 0, Level: 1})
+	require.NoError(t, err)
+	require.True(t, first.IsPrimary)
+
+	after, err := a.Resolve(ctx, tok)
+	require.NoError(t, err)
+	require.Equal(t, first.ID, after.CharacterID, "新角色成為目前 session 的目前角色")
+	require.Eventually(t, func() bool {
+		got, err := b.Resolve(ctx, tok)
+		return err == nil && got.CharacterID == first.ID
+	}, 5*time.Second, 20*time.Millisecond, "其他實例的快取也要失效")
+
+	// 已有啟用角色時維持原狀：不成為主角色，也不改目前角色
+	second, err := a.CreateCharacter(ctx, after, identity.CreateCharacterInput{Code: "FIRST2", Name: "第二隻", JobClassID: 0, Level: 1})
+	require.NoError(t, err)
+	require.False(t, second.IsPrimary)
+	again, err := a.Resolve(ctx, tok)
+	require.NoError(t, err)
+	require.Equal(t, first.ID, again.CharacterID)
+}
+
 func TestCreateCharacter_RejectsGuestAndInvalidSession(t *testing.T) {
 	m, _, _ := newModule(t)
 	ctx := context.Background()
@@ -364,30 +403,55 @@ func TestSwitchSessionCharacter_UpdatesPrimaryAndInvalidatesCacheAcrossInstances
 	}, 5*time.Second, 20*time.Millisecond, "實例 B 收到 account.sessions_invalidated 後應讀到新角色且保留同一 session")
 }
 
-func TestUpdatePIN_AllowsSettingAndOverwritingWithoutRevokingSessions(t *testing.T) {
-	m, pool, clk := newModule(t)
+func TestUpdatePIN_RequiresCurrentPINAndRevokesAllSessions(t *testing.T) {
+	m, pool, clk, b, obs := newQuickLoginModule(t)
 	ctx := context.Background()
+	ip := netip.MustParseAddr("203.0.113.20")
 
-	// 先驗證一般會員改 PIN 後舊 PIN 失效、新 PIN 可登入且既有 session 仍有效
 	res, p := registerMemberPrincipal(t, m, "PIN1", "1234", "小改")
-	require.NoError(t, m.UpdatePIN(ctx, p, "5678"))
+	other, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: "PIN1", PIN: "1234", IP: ip})
+	require.NoError(t, err)
+	otherP, err := m.Resolve(ctx, other.Token)
+	require.NoError(t, err)
 
+	// 已有 PIN 時必須帶舊 PIN；缺少或格式不對回 IDENTITY_PIN_INVALID，欄位是 current_pin
+	_, err = m.UpdatePIN(ctx, p, identity.UpdatePINInput{PIN: "5678", IP: ip})
+	testkit.RequireCode(t, err, identity.ErrPINInvalid.Code)
+	requireFieldError(t, err, "current_pin")
+	bad := "12"
+	_, err = m.UpdatePIN(ctx, p, identity.UpdatePINInput{PIN: "5678", CurrentPIN: &bad, IP: ip})
+	testkit.RequireCode(t, err, identity.ErrPINInvalid.Code)
+	requireFieldError(t, err, "current_pin")
+
+	// 舊 PIN 錯誤回 IDENTITY_INVALID_CREDENTIALS，計入 PIN 錯誤次數，session 與 PIN 都不變
+	wrong := "0000"
+	_, err = m.UpdatePIN(ctx, p, identity.UpdatePINInput{PIN: "5678", CurrentPIN: &wrong, IP: ip})
+	testkit.RequireCode(t, err, identity.ErrInvalidCredentials.Code)
+	failures, _ := obs.stats()
+	require.Equal(t, 1, failures)
 	stillValid, err := m.Resolve(ctx, res.Token)
 	require.NoError(t, err)
 	require.Equal(t, p.SessionID, stillValid.SessionID)
 
-	_, err = m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{
-		Code: "PIN1", PIN: "1234", IP: netip.MustParseAddr("203.0.113.20"),
-	})
-	testkit.RequireCode(t, err, identity.ErrInvalidCredentials.Code)
+	// 舊 PIN 正確：更新 PIN 並撤銷帳號所有 session（含目前這個），並廣播撤銷
+	current := "1234"
+	require.NoError(t, pinErr(m.UpdatePIN(ctx, p, identity.UpdatePINInput{PIN: "5678", CurrentPIN: &current, IP: ip})))
+	require.Subset(t, b.sessions(), []uuid.UUID{p.SessionID, otherP.SessionID})
+	for _, tok := range []string{res.Token, other.Token} {
+		after, err := m.Resolve(ctx, tok)
+		require.NoError(t, err)
+		require.True(t, after.IsAnonymous(), "改 PIN 後舊 session 必須失效")
+	}
+	_, err = m.GetMe(ctx, p)
+	testkit.RequireCode(t, err, apperr.CodeAccessSessionRequired)
 
-	loggedIn, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{
-		Code: "PIN1", PIN: "5678", IP: netip.MustParseAddr("203.0.113.21"),
-	})
+	_, err = m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: "PIN1", PIN: "1234", IP: netip.MustParseAddr("203.0.113.22")})
+	testkit.RequireCode(t, err, identity.ErrInvalidCredentials.Code)
+	loggedIn, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: "PIN1", PIN: "5678", IP: netip.MustParseAddr("203.0.113.21")})
 	require.NoError(t, err)
 	require.Equal(t, res.AccountID, loggedIn.AccountID)
 
-	// 原本未設 PIN 的會員也可透過 UpdatePIN 初次設定
+	// 原本未設 PIN 的會員第一次設定不需要舊 PIN
 	now := clk.Now()
 	accID, sessID := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
 	tok, hash, err := crypto.NewToken()
@@ -401,17 +465,54 @@ func TestUpdatePIN_AllowsSettingAndOverwritingWithoutRevokingSessions(t *testing
 
 	noPINPrincipal, err := m.Resolve(ctx, tok)
 	require.NoError(t, err)
-	require.NoError(t, m.UpdatePIN(ctx, noPINPrincipal, "9012"))
-
-	me, err := m.GetMe(ctx, noPINPrincipal)
+	revoked, err := m.UpdatePIN(ctx, noPINPrincipal, identity.UpdatePINInput{PIN: "9012", IP: ip})
 	require.NoError(t, err)
-	require.True(t, me.HasPIN)
+	require.False(t, revoked)
+	var hasPIN bool
+	require.NoError(t, pool.QueryRow(ctx, `SELECT pin_hash IS NOT NULL FROM identity.accounts WHERE id = $1`, accID).Scan(&hasPIN))
+	require.True(t, hasPIN)
+	after, err := m.Resolve(ctx, tok)
+	require.NoError(t, err)
+	require.Equal(t, noPINPrincipal.SessionID, after.SessionID, "第一次設定 PIN 不撤銷 session")
 
 	// 訪客不可呼叫 UpdatePIN
 	g := newGuest(t, m)
 	gp, err := m.Resolve(ctx, g.Token)
 	require.NoError(t, err)
-	testkit.RequireCode(t, m.UpdatePIN(ctx, gp, "1234"), apperr.CodeAccessMemberRequired)
+	testkit.RequireCode(t, pinErr(m.UpdatePIN(ctx, gp, identity.UpdatePINInput{PIN: "1234", IP: ip})), apperr.CodeAccessMemberRequired)
+}
+
+func TestUpdatePIN_CurrentPINUsesPINThrottle(t *testing.T) {
+	m, _, _, _, obs := newQuickLoginModule(t)
+	ctx := context.Background()
+	ip := netip.MustParseAddr("203.0.113.40")
+	_, p := registerMemberPrincipal(t, m, "PINTH", "1234", "節流")
+
+	wrong := "0000"
+	for range 5 {
+		_, err := m.UpdatePIN(ctx, p, identity.UpdatePINInput{PIN: "5678", CurrentPIN: &wrong, IP: ip})
+		require.Error(t, err)
+	}
+	// 同一來源對同一帳號已鎖定：正確的舊 PIN 也先被節流擋下，快速登入共用同一份計數
+	current := "1234"
+	_, err := m.UpdatePIN(ctx, p, identity.UpdatePINInput{PIN: "5678", CurrentPIN: &current, IP: ip})
+	testkit.RequireCode(t, err, identity.ErrTooManyAttempts.Code)
+	_, err = m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: "PINTH", PIN: "1234", IP: ip})
+	testkit.RequireCode(t, err, identity.ErrTooManyAttempts.Code)
+	_, throttled := obs.stats()
+	require.NotEmpty(t, throttled)
+
+	// 其他來源不受影響
+	require.NoError(t, pinErr(m.UpdatePIN(ctx, p, identity.UpdatePINInput{PIN: "5678", CurrentPIN: &current, IP: netip.MustParseAddr("203.0.113.41")})))
+}
+
+// requireFieldError 確認 err 是帶有指定欄位錯誤的 apperr。
+func requireFieldError(t *testing.T, err error, field string) {
+	t.Helper()
+	ae, ok := apperr.As(err)
+	require.True(t, ok, "預期是 apperr：%v", err)
+	require.Len(t, ae.Fields, 1)
+	require.Equal(t, field, ae.Fields[0].Field)
 }
 
 func TestCharactersAndPIN_RejectsCachedRevokedSession(t *testing.T) {
@@ -445,7 +546,8 @@ func TestCharactersAndPIN_RejectsCachedRevokedSession(t *testing.T) {
 			return err
 		},
 		"pin": func(pr principal.Principal) error {
-			return m.UpdatePIN(ctx, pr, "5678")
+			current := "1234"
+			return pinErr(m.UpdatePIN(ctx, pr, identity.UpdatePINInput{PIN: "5678", CurrentPIN: &current, IP: netip.MustParseAddr("203.0.113.31")}))
 		},
 	}
 
@@ -690,3 +792,6 @@ func TestCharacterEvents_UpdateAndDeleteEnqueueOutbox(t *testing.T) {
 	require.Equal(t, int16(88), got.Level)
 	require.True(t, got.IsActive)
 }
+
+// pinErr 只取 UpdatePIN 的錯誤，供不關心是否撤銷 session 的斷言使用。
+func pinErr(_ bool, err error) error { return err }

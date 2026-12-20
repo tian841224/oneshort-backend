@@ -131,12 +131,13 @@ func canLinkDiscord(kind principal.Kind) error {
 	return nil
 }
 
-// canUnlinkDiscord：只有正式會員可解除綁定，且帳號仍須保留可用的快速登入方式（PIN 與至少一個未停用且有代碼的角色）。
-func canUnlinkDiscord(kind principal.Kind, hasPIN bool, usableQuickLoginChars int) error {
+// canUnlinkDiscord：只有正式會員可解除綁定，且帳號仍須保留快速登入方式：有 PIN，且至少一個有代碼的角色。
+// 已停用的角色也算，因為以它的代碼仍能登入帳號。
+func canUnlinkDiscord(kind principal.Kind, hasPIN bool, codedChars int) error {
 	if kind != principal.KindMember {
 		return apperr.ErrMemberRequired
 	}
-	if !hasPIN || usableQuickLoginChars == 0 {
+	if !hasPIN || codedChars == 0 {
 		return ErrLastLoginMethod
 	}
 	return nil

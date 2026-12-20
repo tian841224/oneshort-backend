@@ -12,7 +12,7 @@
   - `/parties/{partyId}/messages`、`/me/direct-rooms*`、`/lobby/messages`、`/guilds/{guildId}/messages`、`/me/notifications*` → **messaging**
   - `/parties/{partyId}/guide*`、`/catalog/*/{id}/guide`、`/admin/guides*` → **guide**（後續規劃，不在目前開發計畫內）
   - `/admin/*`（guides 以外）、`/announcements*`、`/notice`、`/bug-reports`、`/webhooks/telegram` → **moderation**
-  - 其餘依路徑第一段對應模組（`/parties`、`/me/applications`、`/me/party-history`、`/activity` → party；`/guilds`、`/me/guilds` → guild；`/guest-sessions`、`/auth`、`/me`、`/me/session`、`/me/pin`、`/me/characters`、`/me/identities`、`/me/account-merges`、`/dev` → identity；`/catalog` → catalog；`/stats` → stats）
+  - 其餘依路徑第一段對應模組（`/parties`、`/me/applications`、`/me/party-history`、`/activity` → party；`/guilds`、`/me/guilds` → guild；`/guest-sessions`、`/auth`、`/me`、`/me/session`、`/me/pin`、`/me/characters`、`/me/identities`、`/me/account-merges`、`/characters`、`/media`、`/dev` → identity；`/catalog` → catalog；`/stats` → stats）
 
 ## 1. 新 API 清單
 
@@ -24,13 +24,13 @@
 | GET | `/auth/discord/authorize` | public | 產生 state＋PKCE，回授權 URL |
 | GET | `/auth/discord/callback` | public | 訪客註冊時原地升級。從訪客登入既有會員時回傳 `guest_ended: {left_party, cancelled_applications}` 供前端提示一次，其餘情況為 `null` |
 | GET | `/auth/quick-login/status` | public | `?code=` 角色代碼狀態 |
-| POST | `/auth/quick-login` | public | 以角色代碼和 PIN 登入或註冊。訪客處理及 `guest_ended` 同 Discord 登入 |
+| POST | `/auth/quick-login` | public | 以角色代碼和 PIN 登入或註冊。訪客處理及 `guest_ended` 同 Discord 登入。代碼對應的角色已停用時照樣登入，`character` 為 `null` |
 | POST | `/auth/logout` | public | 撤銷目前 session（已過期也撤銷），清除 cookie，回 204。訪客同時結束全部 session、離隊並取消申請 |
-| GET | `/me` | session | `account`（`id`、`kind`、`is_admin`）、`character`（目前角色，含 `code`；沒有時 `null`）、`login_methods`（`pin`、`discord`）、`session`（`expires_at`、`absolute_expires_at`） |
+| GET | `/me` | session | `account`（`id`、`kind`、`is_admin`）、`character`（目前角色，含 `code` 與 `updated_at`，前端可用 `?v=<updated_at>` 破除頭像快取；沒有時 `null`）、`login_methods`（`pin`、`discord`）、`session`（`expires_at`、`absolute_expires_at`） |
 | PATCH | `/me/session` | session | 切換目前角色（同時設為主角色） |
-| PUT | `/me/pin` | member | 更新 PIN |
+| PUT | `/me/pin` | member | 設定或變更 PIN。已有 PIN 時必填 `current_pin`（錯誤次數與快速登入共用節流），第一次設定不需要。成功回 204；變更既有 PIN 時撤銷帳號所有 session 並清除 cookie，須重新登入，第一次設定保留 session |
 | GET | `/me/characters` | session | 我的角色 |
-| POST | `/me/characters` | member | 建立角色 |
+| POST | `/me/characters` | member | 建立角色。帳號沒有啟用角色時自動成為主角色與目前角色 |
 | PATCH | `/me/characters/{characterId}` | session | 更新角色（訪客只能改自己的訪客角色） |
 | DELETE | `/me/characters/{characterId}` | member | 軟刪除 |
 | GET | `/characters/{characterId}/avatar` | public | 角色頭像圖片；每次重新讀取已儲存的 `avatar_url` 並檢查，沒有或不合格時 404（C163） |
@@ -98,7 +98,7 @@
 | POST | `/me/direct-rooms` | session | 以對方 `character_id` 建立或取得帳號間唯一聊天室。回 200 與清單單筆，已離開的組合回 409 `MESSAGING_DIRECT_CLOSED` |
 | GET | `/me/direct-rooms` | session | 依 `updated_at, id` 倒序，以 `limit,cursor` 翻頁。`items[]` 含 `id, peer{id,name,job_class_id,level}, peer_left, unread_count, updated_at`。訪客清除後 `peer` 為 null |
 | GET | `/me/direct-rooms/{roomId}/messages` | session | 本人未離開即可往前查 7 天內的 `message_id, sender, body, created_at`。每頁由舊到新。兩種清單皆回 `items, next_cursor` |
-| PATCH | `/me/direct-rooms/{roomId}/read` | session | `message_id` 為正整數的十進位字串，推進本帳號已讀位置，回 204。對方已離開回 409，不更改已讀位置 |
+| PATCH | `/me/direct-rooms/{roomId}/read` | session | `message_id` 為正整數的十進位字串，推進本帳號已讀位置，回 204。對方已離開後仍可標記 |
 | DELETE | `/me/direct-rooms/{roomId}` | session | 本人離開，重複操作回 204。雙方永久停止收送，另一方仍能查閱舊訊息及離開 |
 
 ### guild

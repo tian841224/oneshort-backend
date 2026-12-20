@@ -1299,3 +1299,11 @@
 - **影響前端契約**　新增三條路由與 `MEDIA_IMAGE_*` 三個錯誤碼；角色的建立、更新請求與回應新增 `avatar_url`；公會 `icon_url` 儲存前會實際讀取，不可讀或超過容量改回 400。
 - **已知限制**　Discord 附件連結會到期，到期後改顯示預設圖；原圖變更最多 1 小時後反映；讀取失敗的 404 不快取，每次顯示都會重新連外。讀取在交易外、權限與擁有者檢查在交易內，所以權限不足的更新仍可能先連外讀取一次；儲存新連結與預覽共用 `media_preview` 的 IP 額度（每分鐘 10 次）。使用者自己改圖後，前端以 `?v=<updated_at>` 避開快取。只解析檔頭不完整解碼。
 - **下一步**　開 PR，合併後把 OS-42 改成 Complete，並在 OS-37 註明後端已就緒。
+
+## 2026-12-20 — 架構審查修正第一批：安全與登入
+
+- **分支／PR**　`fix/architecture-review-security`，基於 `develop` 的 `7aac8ff`。架構審查報告（工作目錄未提交的 `docs/architecture-review.md`）逐項核對後，確定成立的問題分三批修正，這是第一批。
+- **完成**　session 防洪改為同一個已知無效 token 只計一次（C-3）；WebSocket 私密房間訂閱新增 `ws_subscribe` 限流（H-8）；關機時 `/readyz` 先下線，HTTP 與 WebSocket 並行收尾（H-6）；拒絕 Supabase Transaction Pooler（H-5）；Telegram 陌生人訊息在限流前忽略（H-12）；快速登入看帳號不看角色（H-13）；變更既有 PIN 須驗證舊 PIN 並重新登入，第一次設定不撤銷 session（場景 #5）；第一個角色自動成為目前角色（場景 #6）；撤銷 session 的實例直接關閉自己的連線（M-1）；公開查詢改依 IP 限流（M-6）；換發 session 的路由不處理冪等鍵（M-7）；對方離開私訊後仍可標記已讀（M-10）；移除未使用的通知類型（M-13）；`/me` 帶角色 `updated_at`；三個外鍵索引與頭像 `https://` 約束；session 查詢補帳號狀態過濾；SSRF 封鎖網段、cookie `Max-Age` 進位、CORS `Vary: Origin` 等低風險修正與文件同步。
+- **未完成／已知限制**　本機沒有 cgo，整合測試未加 `-race`；`TestSecurityHeadersOnEveryResponse`、`TestPartyPersonal_ApplicationsByAccount`、`TestPartyUpdate_TimeAfterAccountLock` 因本機 AdGuard 改寫 CSP 與 +08:00 時區，在未修改的 base 上也失敗。
+- **做了哪些小型決定**　C164–C168、C170、C171，C135 更新（design/08）；私訊分身可被推知為已知取捨（design/05）。
+- **下一步**　第二批（隊伍：C-1、C-2、H-14、H-15、H-17、H-18、H-19、M-18、C169）與第三批（公會與資料庫）依序開 PR；另規劃移除帳號合併（H-9）、歷史資料只保留七天、頭像代理改版（H-1）。

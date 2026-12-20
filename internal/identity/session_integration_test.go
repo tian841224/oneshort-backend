@@ -17,6 +17,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tian841224/oneshort-backend/internal/identity"
+	"github.com/tian841224/oneshort-backend/internal/kernel/opt"
+	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/crypto"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
@@ -413,4 +415,79 @@ func TestSessionRevoked_OtherInstanceRejectsAfterTTLWithoutBroadcast(t *testing.
 	p, err = b.Resolve(context.Background(), g.Token)
 	require.NoError(t, err)
 	require.True(t, p.IsAnonymous(), "快取 TTL 後 B 也拒絕")
+}
+
+func TestSession_EndedAccountInvalidatesUnrevokedSession(t *testing.T) {
+	ctx := context.Background()
+	cases := map[string]func(t *testing.T, m *identity.Module, pool *db.Pool, clk *testkit.Clock) (string, uuid.UUID){
+		"已結束的訪客": func(t *testing.T, m *identity.Module, pool *db.Pool, clk *testkit.Clock) (string, uuid.UUID) {
+			g := newGuest(t, m)
+			return g.Token, g.CharacterID
+		},
+		"已合併的會員": func(t *testing.T, m *identity.Module, _ *db.Pool, _ *testkit.Clock) (string, uuid.UUID) {
+			res, _ := registerMemberPrincipal(t, m, "MRG1", "1234", "來源")
+			return res.Token, res.Character.ID
+		},
+	}
+	for name, setup := range cases {
+		t.Run(name, func(t *testing.T) {
+			pool := newDB(t)
+			clk := testkit.NewClock()
+			m := newInstance(pool, clk, &recordingBroadcaster{})
+			tok, charID := setup(t, m, pool, clk)
+			cached, err := m.Resolve(ctx, tok)
+			require.NoError(t, err)
+			require.True(t, cached.HasSession())
+
+			// 直接在資料庫把帳號標成已結束，但不撤銷 session
+			if cached.Kind == principal.KindGuest {
+				_, err = pool.Exec(ctx, `UPDATE identity.accounts SET guest_expired_at = $2 WHERE id = $1`, cached.AccountID, clk.Now())
+			} else {
+				target := uuid.Must(uuid.NewV7())
+				_, err = pool.Exec(ctx, `INSERT INTO identity.accounts (id, kind, created_at) VALUES ($1, 'MEMBER', $2)`, target, clk.Now())
+				require.NoError(t, err)
+				_, err = pool.Exec(ctx, `UPDATE identity.accounts SET merged_into = $2 WHERE id = $1`, cached.AccountID, target)
+			}
+			require.NoError(t, err)
+
+			fresh := newInstance(pool, clk, &recordingBroadcaster{})
+			resolved, err := fresh.Resolve(ctx, tok)
+			require.NoError(t, err)
+			require.True(t, resolved.IsAnonymous(), "未命中快取時要依帳號狀態拒絕 session")
+
+			_, err = m.GetMe(ctx, cached)
+			testkit.RequireCode(t, err, apperr.CodeAccessSessionRequired)
+			_, err = m.ListMyCharacters(ctx, cached)
+			testkit.RequireCode(t, err, apperr.CodeAccessSessionRequired)
+			_, err = m.SwitchSessionCharacter(ctx, cached, charID)
+			testkit.RequireCode(t, err, apperr.CodeAccessSessionRequired)
+		})
+	}
+}
+
+func TestGetMe_IgnoresDeletedCurrentCharacter(t *testing.T) {
+	m, pool, clk := newModule(t)
+	ctx := context.Background()
+	res, p := registerMemberPrincipal(t, m, "GONE1", "1234", "消失")
+	_, err := pool.Exec(ctx, `UPDATE identity.characters SET deleted_at = $2, is_primary = false WHERE id = $1`, res.Character.ID, clk.Now())
+	require.NoError(t, err)
+
+	me, err := m.GetMe(ctx, p)
+	require.NoError(t, err)
+	require.Nil(t, me.Character, "session 仍指向已停用的角色時不回傳")
+}
+
+func TestGetMe_ReturnsCharacterUpdatedAt(t *testing.T) {
+	m, _, clk := newModule(t)
+	ctx := context.Background()
+	_, p := registerMemberPrincipal(t, m, "UPD1", "1234", "頭像")
+	clk.Advance(time.Minute)
+	updated, err := m.UpdateCharacter(ctx, p, identity.UpdateCharacterInput{CharacterID: p.CharacterID, Name: opt.Of("新名字")})
+	require.NoError(t, err)
+
+	me, err := m.GetMe(ctx, p)
+	require.NoError(t, err)
+	require.NotNil(t, me.Character)
+	require.True(t, clk.Now().Equal(me.Character.UpdatedAt))
+	require.True(t, updated.UpdatedAt.Equal(me.Character.UpdatedAt))
 }

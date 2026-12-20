@@ -30,6 +30,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/identity/discord"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/config"
+	"github.com/tian841224/oneshort-backend/internal/platform/crypto"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
 	"github.com/tian841224/oneshort-backend/internal/testkit"
@@ -225,6 +226,10 @@ func TestMeAPI_ReturnsGuestProfile(t *testing.T) {
 	require.Nil(t, body.Character["code"], "訪客角色沒有代碼")
 	require.Equal(t, 0.0, body.Character["job_class_id"])
 	require.Equal(t, 1.0, body.Character["level"])
+	require.Contains(t, body.Character, "updated_at", "前端以 updated_at 破除頭像快取")
+	updatedAt, err := time.Parse(time.RFC3339Nano, body.Character["updated_at"].(string))
+	require.NoError(t, err)
+	require.True(t, s.clk.Now().Equal(updatedAt))
 	require.Equal(t, map[string]bool{"pin": false, "discord": false}, body.LoginMethods)
 	require.Equal(t, s.clk.Now().Add(24*time.Hour).Format(time.RFC3339), body.Session["expires_at"])
 	require.Contains(t, body.Session, "absolute_expires_at")
@@ -669,30 +674,146 @@ func TestCharactersAPI_GuestRestrictionsAndAnonymousAuth(t *testing.T) {
 	}
 }
 
-func TestPINAPI_UpdatesPINAndKeepsSession(t *testing.T) {
+func TestPINAPI_RequiresCurrentPINAndForcesRelogin(t *testing.T) {
 	s := newIdentityServer(t)
 	reg, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
 		`{"code":"PINHTTP","pin":"1234","name":"小改","job_class_id":100,"level":10}`)
 	require.Equal(t, http.StatusOK, reg.status)
 	tok := cookies[0].Value
 
-	badFormat, _ := s.send(t, http.MethodPut, "/me/pin", randomIP(), tok, `{"pin":"12"}`)
+	badFormat, _ := s.send(t, http.MethodPut, "/me/pin", randomIP(), tok, `{"pin":"12","current_pin":"1234"}`)
 	require.Equal(t, http.StatusBadRequest, badFormat.status)
 	require.Equal(t, identity.ErrPINInvalid.Code, problem(t, badFormat).Code)
 
-	okResp, okCookies := s.send(t, http.MethodPut, "/me/pin", randomIP(), tok, `{"pin":"5678"}`)
-	require.Equal(t, http.StatusNoContent, okResp.status)
-	require.Empty(t, okResp.header.Get("X-Oneshort-Session"))
-	require.Empty(t, okCookies)
+	missing, _ := s.send(t, http.MethodPut, "/me/pin", randomIP(), tok, `{"pin":"5678"}`)
+	require.Equal(t, http.StatusBadRequest, missing.status, string(missing.body))
+	missingProblem := problem(t, missing)
+	require.Equal(t, identity.ErrPINInvalid.Code, missingProblem.Code)
+	require.Len(t, missingProblem.Errors, 1)
+	require.Equal(t, "current_pin", missingProblem.Errors[0].Field)
+
+	wrong, wrongCookies := s.send(t, http.MethodPut, "/me/pin", randomIP(), tok, `{"pin":"5678","current_pin":"0000"}`)
+	require.Equal(t, http.StatusUnauthorized, wrong.status)
+	require.Equal(t, identity.ErrInvalidCredentials.Code, problem(t, wrong).Code)
+	require.Nil(t, findCookie(wrongCookies, httpx.SessionCookieName), "舊 PIN 錯誤不清除 cookie")
+	stillMe, _ := s.send(t, http.MethodGet, "/me", randomIP(), tok, "")
+	require.Equal(t, http.StatusOK, stillMe.status, "舊 PIN 錯誤時 session 仍有效")
+
+	okResp, okCookies := s.send(t, http.MethodPut, "/me/pin", randomIP(), tok, `{"pin":"5678","current_pin":"1234"}`)
+	require.Equal(t, http.StatusNoContent, okResp.status, string(okResp.body))
+	require.Equal(t, "changed", okResp.header.Get("X-Oneshort-Session"))
+	cleared := findCookie(okCookies, httpx.SessionCookieName)
+	require.NotNil(t, cleared)
+	require.Empty(t, cleared.Value)
+	require.Less(t, cleared.MaxAge, 0)
 
 	me, _ := s.send(t, http.MethodGet, "/me", randomIP(), tok, "")
-	require.Equal(t, http.StatusOK, me.status)
+	require.Equal(t, http.StatusUnauthorized, me.status)
+	require.Equal(t, apperr.CodeAccessSessionRequired, problem(t, me).Code)
 
 	oldLogin, _ := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "", `{"code":"PINHTTP","pin":"1234"}`)
 	require.Equal(t, http.StatusUnauthorized, oldLogin.status)
 
 	newLogin, _ := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "", `{"code":"PINHTTP","pin":"5678"}`)
 	require.Equal(t, http.StatusOK, newLogin.status)
+}
+
+// 第一次設定 PIN（例如只用 Discord 註冊的會員）不撤銷 session，也不清除 cookie。
+func TestPINAPI_FirstPINKeepsSession(t *testing.T) {
+	s := newIdentityServer(t)
+	now := s.clk.Now()
+	accID, sessID := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	tok, hash, err := crypto.NewToken()
+	require.NoError(t, err)
+	_, err = s.pool.Exec(t.Context(), `INSERT INTO identity.accounts (id, kind, created_at) VALUES ($1, 'MEMBER', $2)`, accID, now)
+	require.NoError(t, err)
+	_, err = s.pool.Exec(t.Context(), `INSERT INTO identity.sessions (id, token_hash, account_id, created_at, last_seen_at, expires_at, absolute_expires_at)
+		VALUES ($1, $2, $3, $4, $4, $5, $6)`, sessID, hash, accID, now, now.Add(time.Hour), now.Add(90*24*time.Hour))
+	require.NoError(t, err)
+
+	r, cookies := s.send(t, http.MethodPut, "/me/pin", randomIP(), tok, `{"pin":"9012"}`)
+	require.Equal(t, http.StatusNoContent, r.status, string(r.body))
+	require.Empty(t, r.header.Get("X-Oneshort-Session"))
+	require.Nil(t, findCookie(cookies, httpx.SessionCookieName))
+	me, _ := s.send(t, http.MethodGet, "/me", randomIP(), tok, "")
+	require.Equal(t, http.StatusOK, me.status, string(me.body))
+}
+
+func TestQuickLoginAPI_DeactivatedCharacterLogsInWithoutCurrentCharacter(t *testing.T) {
+	s := newIdentityServer(t)
+	reg, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
+		`{"code":"OFF1","pin":"1234","name":"唯一角色","job_class_id":100,"level":10}`)
+	require.Equal(t, http.StatusOK, reg.status, string(reg.body))
+	var regBody struct {
+		Character struct {
+			ID string `json:"id"`
+		} `json:"character"`
+	}
+	reg.decode(t, &regBody)
+	charID := regBody.Character.ID
+	del, _ := s.send(t, http.MethodDelete, "/me/characters/"+charID, randomIP(), cookies[0].Value, "")
+	require.Equal(t, http.StatusNoContent, del.status, string(del.body))
+
+	login, loginCookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "", `{"code":"OFF1","pin":"1234"}`)
+	require.Equal(t, http.StatusOK, login.status, string(login.body))
+	var loginBody map[string]any
+	login.decode(t, &loginBody)
+	require.Contains(t, loginBody, "character")
+	require.Nil(t, loginBody["character"])
+	tok := findCookie(loginCookies, httpx.SessionCookieName).Value
+
+	me, _ := s.send(t, http.MethodGet, "/me", randomIP(), tok, "")
+	require.Equal(t, http.StatusOK, me.status)
+	var meBody map[string]any
+	me.decode(t, &meBody)
+	require.Nil(t, meBody["character"])
+
+	reactivate, _ := s.send(t, http.MethodPatch, "/me/characters/"+charID, randomIP(), tok, `{"is_active":true}`)
+	require.Equal(t, http.StatusOK, reactivate.status, string(reactivate.body))
+	switched, _ := s.send(t, http.MethodPatch, "/me/session", randomIP(), tok, fmt.Sprintf(`{"current_character_id":%q}`, charID))
+	require.Equal(t, http.StatusOK, switched.status, string(switched.body))
+	me, _ = s.send(t, http.MethodGet, "/me", randomIP(), tok, "")
+	me.decode(t, &meBody)
+	require.Equal(t, charID, meBody["character"].(map[string]any)["id"])
+}
+
+func TestCharactersAPI_FirstActiveCharacterBecomesCurrent(t *testing.T) {
+	s := newIdentityServer(t)
+	reg, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
+		`{"code":"FST0","pin":"1234","name":"舊角色","job_class_id":100,"level":10}`)
+	require.Equal(t, http.StatusOK, reg.status, string(reg.body))
+	tok := cookies[0].Value
+	var regBody struct {
+		Character struct {
+			ID string `json:"id"`
+		} `json:"character"`
+	}
+	reg.decode(t, &regBody)
+	del, _ := s.send(t, http.MethodDelete, "/me/characters/"+regBody.Character.ID, randomIP(), tok, "")
+	require.Equal(t, http.StatusNoContent, del.status)
+
+	type created struct {
+		ID        string `json:"id"`
+		IsPrimary bool   `json:"is_primary"`
+	}
+	first, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), tok, `{"code":"FST1","name":"新角色","job_class_id":0,"level":1}`)
+	require.Equal(t, http.StatusCreated, first.status, string(first.body))
+	var firstBody created
+	first.decode(t, &firstBody)
+	require.True(t, firstBody.IsPrimary, "沒有啟用角色時，新角色成為主角色")
+	me, _ := s.send(t, http.MethodGet, "/me", randomIP(), tok, "")
+	var meBody map[string]any
+	me.decode(t, &meBody)
+	require.Equal(t, firstBody.ID, meBody["character"].(map[string]any)["id"], "並成為目前角色")
+
+	second, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), tok, `{"code":"FST2","name":"分身","job_class_id":0,"level":1}`)
+	require.Equal(t, http.StatusCreated, second.status, string(second.body))
+	var secondBody created
+	second.decode(t, &secondBody)
+	require.False(t, secondBody.IsPrimary)
+	me, _ = s.send(t, http.MethodGet, "/me", randomIP(), tok, "")
+	me.decode(t, &meBody)
+	require.Equal(t, firstBody.ID, meBody["character"].(map[string]any)["id"], "已有啟用角色時不改目前角色")
 }
 
 func (s identityServer) sendWithCookies(t *testing.T, method, path, ip string, cookies []*http.Cookie, body string) (result, []*http.Cookie) {

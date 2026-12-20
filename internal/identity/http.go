@@ -25,7 +25,7 @@ func (m *Module) Routes() []httpx.Route {
 			Request: createGuestRequest{}, Response: guestSessionResponse{}, Status: http.StatusCreated, SessionChanged: true,
 		},
 		{
-			Method: http.MethodGet, Path: "/auth/discord/authorize", Access: httpx.AccessPublic, RateLimit: ratelimit.Query, Handler: m.handleDiscordAuthorize,
+			Method: http.MethodGet, Path: "/auth/discord/authorize", Access: httpx.AccessPublic, RateLimit: ratelimit.PublicQuery, Handler: m.handleDiscordAuthorize,
 			Query: discordAuthorizeQuery{}, Response: discordAuthorizeResponse{},
 		},
 		{
@@ -33,7 +33,7 @@ func (m *Module) Routes() []httpx.Route {
 			Query: discordCallbackQuery{}, Response: discordLoginResponse{}, SessionChanged: true,
 		},
 		{
-			Method: http.MethodGet, Path: "/auth/quick-login/status", Access: httpx.AccessPublic, RateLimit: ratelimit.Query, Handler: m.handleQuickLoginStatus,
+			Method: http.MethodGet, Path: "/auth/quick-login/status", Access: httpx.AccessPublic, RateLimit: ratelimit.PublicQuery, Handler: m.handleQuickLoginStatus,
 			Query: quickLoginStatusQuery{}, Response: quickLoginStatusResponse{},
 		},
 		{
@@ -54,7 +54,7 @@ func (m *Module) Routes() []httpx.Route {
 		},
 		{
 			Method: http.MethodPut, Path: "/me/pin", Access: httpx.AccessMember, Handler: m.handleUpdatePIN,
-			Request: updatePINRequest{}, Response: httpx.NoContent{},
+			Request: updatePINRequest{}, Response: httpx.NoContent{}, SessionChanged: true,
 		},
 		{
 			Method: http.MethodGet, Path: "/me/characters", Access: httpx.AccessSession, Handler: m.handleListCharacters,
@@ -181,11 +181,17 @@ type sessionItem struct {
 	AbsoluteExpiresAt *time.Time `json:"absolute_expires_at"`
 }
 
+// meCurrentCharacter 是 GET /me 的目前角色；updated_at 供前端在頭像網址加上版本參數，換圖後不沿用快取。
+type meCurrentCharacter struct {
+	meCharacter
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
 type meResponse struct {
-	Account      meAccount    `json:"account"`
-	Character    *meCharacter `json:"character"`
-	LoginMethods loginMethods `json:"login_methods"`
-	Session      sessionItem  `json:"session"`
+	Account      meAccount           `json:"account"`
+	Character    *meCurrentCharacter `json:"character"`
+	LoginMethods loginMethods        `json:"login_methods"`
+	Session      sessionItem         `json:"session"`
 }
 
 // handleGetMe 處理 GET /me：回傳帳號、目前角色（沒有時為 null）、登入方式與 session 期限。
@@ -205,9 +211,12 @@ func (m *Module) handleGetMe(c *gin.Context) error {
 		resp.Session.AbsoluteExpiresAt = &abs
 	}
 	if ch := me.Character; ch != nil {
-		resp.Character = &meCharacter{
-			characterItem: characterItem{ID: ch.ID, Name: ch.Name, JobClassID: ch.JobClassID, Level: ch.Level},
-			Code:          ch.Code,
+		resp.Character = &meCurrentCharacter{
+			meCharacter: meCharacter{
+				characterItem: characterItem{ID: ch.ID, Name: ch.Name, JobClassID: ch.JobClassID, Level: ch.Level},
+				Code:          ch.Code,
+			},
+			UpdatedAt: ch.UpdatedAt.UTC(),
 		}
 	}
 	c.JSON(http.StatusOK, resp)
@@ -263,12 +272,14 @@ func toGuestEndedResponse(in *GuestEndResult) *guestEndedResponse {
 }
 
 type quickLoginResponse struct {
-	Account    meAccount               `json:"account"`
-	Character  quickLoginCharacterItem `json:"character"`
-	GuestEnded *guestEndedResponse     `json:"guest_ended"`
+	Account meAccount `json:"account"`
+	// Character 是這次登入的目前角色；以已停用角色的代碼登入時為 null。
+	Character  *quickLoginCharacterItem `json:"character"`
+	GuestEnded *guestEndedResponse      `json:"guest_ended"`
 }
 
 // handleQuickLogin 處理 POST /auth/quick-login：成功回 200、設定會員 session cookie 並加上 X-Oneshort-Session。
+// 以已停用角色的代碼登入時沒有目前角色，character 為 null。
 func (m *Module) handleQuickLogin(c *gin.Context) error {
 	var req quickLoginRequest
 	if err := httpx.BindJSON(c, &req); err != nil {
@@ -292,13 +303,12 @@ func (m *Module) handleQuickLogin(c *gin.Context) error {
 	resp := quickLoginResponse{
 		GuestEnded: toGuestEndedResponse(out.GuestEnded),
 		Account:    meAccount{ID: out.AccountID, Kind: AccountKind(out.Kind), IsAdmin: out.IsAdmin},
-		Character: quickLoginCharacterItem{
-			characterItem: characterItem{
-				ID: out.Character.ID, Name: out.Character.Name,
-				JobClassID: out.Character.JobClassID, Level: out.Character.Level,
-			},
-			Code: out.Character.Code,
-		},
+	}
+	if ch := out.Character; ch != nil {
+		resp.Character = &quickLoginCharacterItem{
+			characterItem: characterItem{ID: ch.ID, Name: ch.Name, JobClassID: ch.JobClassID, Level: ch.Level},
+			Code:          ch.Code,
+		}
 	}
 	c.JSON(http.StatusOK, resp)
 	return nil

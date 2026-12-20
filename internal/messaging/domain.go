@@ -30,7 +30,6 @@ const (
 
 	NotifyPartyMemberKicked  NotificationType = "party.member_kicked"
 	NotifyPartyMemberRemoved NotificationType = "party.member_removed"
-	NotifyPartyStatusChanged NotificationType = "party.status_changed"
 	NotifyPartyClosed        NotificationType = "party.closed"
 	NotifyPartyIdleWarning   NotificationType = "party.idle_warning"
 )
@@ -40,7 +39,7 @@ func (t NotificationType) Valid() bool {
 	switch t {
 	case NotifyPartyApplicationAccepted, NotifyPartyApplicationRejected, NotifyPartyApplicationAutoCancelled,
 		NotifyGuildJoinRequestReviewed, NotifyPartyApplicationCreated, NotifyPartyMemberJoined, NotifyPartyMemberLeft,
-		NotifyPartyMemberKicked, NotifyPartyMemberRemoved, NotifyPartyStatusChanged, NotifyPartyClosed, NotifyPartyIdleWarning:
+		NotifyPartyMemberKicked, NotifyPartyMemberRemoved, NotifyPartyClosed, NotifyPartyIdleWarning:
 		return true
 	default:
 		return false

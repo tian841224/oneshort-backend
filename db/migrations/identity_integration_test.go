@@ -159,6 +159,12 @@ func TestIdentitySchema_RejectsInvalidRows(t *testing.T) {
 			}
 			return exec(tx, "UPDATE identity.characters SET avatar_url = $2 WHERE id = $1", id, "https://a.example/"+strings.Repeat("a", 495))
 		}},
+		{"頭像連結必須是 https", "characters_avatar_url_ck", db.IsCheckViolation, func(tx pgx.Tx, f fixture) error {
+			return exec(tx, "UPDATE identity.characters SET avatar_url = $2 WHERE id = $1", f.memberChar, "http://a.example/a.png")
+		}},
+		{"頭像連結不能只有協定頭", "characters_avatar_url_ck", db.IsCheckViolation, func(tx pgx.Tx, f fixture) error {
+			return exec(tx, "UPDATE identity.characters SET avatar_url = $2 WHERE id = $1", f.memberChar, "https://")
+		}},
 		{"職業必須在職業清單內", "characters_job_class_id_fk", db.IsForeignKeyViolation, func(tx pgx.Tx, f fixture) error {
 			return exec(tx, insertCharacter, newID(), f.member, nil, "角色", 9999, 1, false)
 		}},
@@ -307,4 +313,48 @@ func TestCharacterProfilesView_ExposesContractColumns(t *testing.T) {
 		return nil
 	})
 	require.NoError(t, err)
+}
+
+// TestIdentityLookupIndexesMigration_DownAndUp：外鍵查找用的部分索引與頭像 https 約束可以降版再升版，
+// 降版後恢復只限制長度的頭像約束。
+func TestIdentityLookupIndexesMigration_DownAndUp(t *testing.T) {
+	pool := identityDB(t)
+	ctx := t.Context()
+	m, err := db.NewMigrator(pool)
+	require.NoError(t, err)
+	defer func() { _ = m.Close() }()
+	const indexes = `SELECT count(*) FROM pg_indexes
+		WHERE (schemaname, tablename, indexname) IN (
+			('identity', 'sessions', 'sessions_current_character_id_idx'),
+			('identity', 'bans', 'bans_banned_by_idx'),
+			('identity', 'bans', 'bans_lifted_by_idx')
+		) AND indexdef LIKE '%WHERE%IS NOT NULL%'`
+	var n int
+	require.NoError(t, pool.QueryRow(ctx, indexes).Scan(&n))
+	require.Equal(t, 3, n)
+
+	account, character := newID(), newID()
+	_, err = pool.Exec(ctx, `INSERT INTO identity.accounts (id, kind, created_at) VALUES ($1, 'MEMBER', $2)`, account, now)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, insertCharacter, character, account, "AVA1", "頭像", jobClassID, 1, true)
+	require.NoError(t, err)
+	const setAvatar = `UPDATE identity.characters SET avatar_url = $2 WHERE id = $1`
+
+	for range 2 {
+		require.NoError(t, m.DownTo(ctx, 20261219120000))
+		require.NoError(t, pool.QueryRow(ctx, indexes).Scan(&n))
+		require.Zero(t, n)
+		_, err = pool.Exec(ctx, setAvatar, character, "http://a.example/a.png")
+		require.NoError(t, err, "降版後只限制長度")
+		_, err = pool.Exec(ctx, setAvatar, character, "https://a.example/"+strings.Repeat("a", 495))
+		require.True(t, db.IsCheckViolation(err, "characters_avatar_url_ck"), "%v", err)
+
+		// 舊資料不符合新約束時整筆升版失敗
+		require.Error(t, m.Up(ctx))
+		_, err = pool.Exec(ctx, setAvatar, character, "https://a.example/a.png")
+		require.NoError(t, err)
+		require.NoError(t, m.Up(ctx))
+		require.NoError(t, pool.QueryRow(ctx, indexes).Scan(&n))
+		require.Equal(t, 3, n)
+	}
 }
