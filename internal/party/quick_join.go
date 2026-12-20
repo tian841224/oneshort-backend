@@ -62,6 +62,7 @@ func (m *Module) QuickJoin(ctx context.Context, p principal.Principal, f ListFil
 			CharacterJob: char.JobClassID, CharacterLevel: char.Level, Linked: actor.DiscordLinked,
 			Status: ptrString(f.Status), Kind: ptrString(f.Kind), Type: ptrString(f.Type),
 			TargetName: f.TargetName, JobClassID: f.JobClassID, Level: f.Level,
+			AccountID: fresh.AccountID, KickLimit: kickLimit,
 		}
 		ids, err := q.ListQuickJoinCandidates(ctx, filter)
 		if err != nil {

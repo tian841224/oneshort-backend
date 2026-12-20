@@ -8,10 +8,14 @@ SET granted_at = EXCLUDED.granted_at, expires_at = EXCLUDED.expires_at;
 
 -- name: DeleteExpiredPasswordGrants :execrows
 -- 刪除已過期的授權；一次最多刪 batch_size 筆，呼叫端重複呼叫到回傳 0 為止。
+-- 略過正在重新授權的列，刪除時再確認仍已過期，避免刪掉剛延長的授權。
 DELETE FROM party.party_password_grants AS g
 WHERE (g.party_id, g.account_id) IN (
     SELECT e.party_id, e.account_id
     FROM party.party_password_grants AS e
     WHERE e.expires_at <= sqlc.arg(now)
+    ORDER BY e.expires_at
     LIMIT sqlc.arg(batch_size)
-);
+    FOR UPDATE SKIP LOCKED
+)
+  AND g.expires_at <= sqlc.arg(now);

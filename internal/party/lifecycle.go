@@ -76,6 +76,23 @@ func (m *Module) sweepOneParty(ctx context.Context, id uuid.UUID) (bool, error) 
 	err := m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
 		done = false
 		q := sqlcgen.New(tx)
+		initial, err := q.GetPartyForApply(ctx, id)
+		if db.IsNoRows(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		before := policyOf(initial.Kind, initial.Scope, initial.Timing)
+		if !before.ValidGuildID(initial.GuildID) {
+			return nil
+		}
+		if before.RequiresGuild() {
+			// 公會鎖在隊伍鎖之前取得，與職務變更互斥，讓關團取得的幹部撤銷名單維持到提交。
+			if _, err := m.guild.LockMemberRole(ctx, tx, *initial.GuildID); err != nil {
+				return err
+			}
+		}
 		row, err := q.LockLifecycleParty(ctx, id)
 		if db.IsNoRows(err) {
 			return nil
@@ -84,7 +101,8 @@ func (m *Module) sweepOneParty(ctx context.Context, id uuid.UUID) (bool, error) 
 			return err
 		}
 		policy := policyOf(row.Kind, row.Scope, row.Timing)
-		if !policy.ValidGuildID(row.GuildID) {
+		if !policy.ValidGuildID(row.GuildID) || policy.RequiresGuild() != before.RequiresGuild() ||
+			(policy.RequiresGuild() && *row.GuildID != *initial.GuildID) {
 			return nil
 		}
 		party := lockedParty{ID: id, Policy: policy, GuildID: row.GuildID, Status: row.Status, HiddenReason: row.HiddenReason}
@@ -93,8 +111,8 @@ func (m *Module) sweepOneParty(ctx context.Context, id uuid.UUID) (bool, error) 
 			state.Stage = domain.IdleStage(*row.IdleStage)
 		}
 
-		// 發言不鎖隊伍。先等正在發言的成員提交，再用下一道查詢讀取最新訊息。
-		if err := q.LockPartyChatMembers(ctx, id); err != nil {
+		// 發言不鎖隊伍。先等正在發言的成員與看房者提交，再用下一道查詢讀取最新訊息。
+		if err := lockChatSenders(ctx, q, id); err != nil {
 			return err
 		}
 		var chat *time.Time

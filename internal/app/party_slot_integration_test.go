@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -76,6 +77,23 @@ func TestPartySlot_Manage(t *testing.T) {
 	}
 	s.editSlot(t, leader, http.MethodPost, path, "{}", 409)
 	require.Len(t, s.partyDetail(t, leader, pb.ID).Slots, 6)
+}
+
+// 移除手動佔位的主機時鐘稍慢於建立它的主機時，離開時間不得早於加入時間。
+func TestPartySlot_EndPlaceholderWithClockSkew(t *testing.T) {
+	s := newIdentityServer(t)
+	leader := s.member(t, "SLOTSKEW", 80)
+	pb := s.approvalParty(t, leader, s.firstRaidTargetID(t))
+	open := "/parties/" + pb.ID.String() + "/slots/" + s.slotIDs(t, pb.ID)[1].String()
+	s.editSlot(t, leader, http.MethodPatch, open, `{"placeholder_label":"預留"}`, http.StatusOK)
+
+	s.clk.Advance(-time.Millisecond)
+	s.editSlot(t, leader, http.MethodPatch, open, `{"placeholder_label":null}`, http.StatusOK)
+
+	var ended int
+	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT count(*) FROM party.party_members
+		WHERE party_id=$1 AND character_id IS NULL AND left_at = joined_at AND leave_reason='REMOVED_BY_EDIT'`, pb.ID).Scan(&ended))
+	require.Equal(t, 1, ended)
 }
 
 func TestPartySlot_LeaderPlacement(t *testing.T) {

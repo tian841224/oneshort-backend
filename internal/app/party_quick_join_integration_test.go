@@ -375,3 +375,44 @@ func TestLobbyFilters_UnknownJobLongTargetAndBlankTarget(t *testing.T) {
 	s.quickJoin(t, player, `{"target":"   "}`, 200).decode(t, &joined)
 	require.Equal(t, room.ID, joined.PartyID)
 }
+
+func TestLobbyQuickJoin_SkipsKickLimitedPartyWithoutLocking(t *testing.T) {
+	s := newIdentityServer(t)
+	raid := s.firstRaidTargetID(t)
+	host := s.member(t, "QJKHOST", 80)
+	kicked, _ := s.createParty(t, host, createBody(host.characterID, raid), 201)
+	other := s.member(t, "QJKOTHR", 80)
+	open, _ := s.createParty(t, other, createBody(other.characterID, raid), 201)
+	player := s.member(t, "QJKPLAY", 60)
+	for range 3 {
+		s.apply(t, player, kicked.ID, "", 201)
+		var id string
+		require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT id::text FROM party.party_members
+			WHERE party_id=$1 AND character_id=$2 AND left_at IS NULL`, kicked.ID, player.characterID).Scan(&id))
+		s.removePartyMember(t, kicked.ID, host, id, 204)
+	}
+
+	// 被踢達上限的隊伍排在最前面也不應成為候選，快速加入不必等它的隊伍鎖。
+	ctx := t.Context()
+	tx, err := s.pool.Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = testkit.Rollback(tx) }()
+	_, err = tx.Exec(ctx, "SELECT 1 FROM party.parties WHERE id=$1 FOR UPDATE", kicked.ID)
+	require.NoError(t, err)
+	done := make(chan result, 1)
+	go func() {
+		r, _ := s.send(t, http.MethodPost, quickJoinPath, randomIP(), player.token, "{}")
+		done <- r
+	}()
+	var r result
+	select {
+	case r = <-done:
+	case <-time.After(3 * time.Second):
+		require.NoError(t, tx.Rollback(ctx))
+		<-done
+		t.Fatal("快速加入等待了被踢達上限隊伍的鎖")
+	}
+	require.NoError(t, tx.Rollback(ctx))
+	require.Equal(t, 200, r.status, string(r.body))
+	require.JSONEq(t, fmt.Sprintf(`{"party_id":%q,"slot_id":%q}`, open.ID, open.Slots[1].ID), string(r.body))
+}

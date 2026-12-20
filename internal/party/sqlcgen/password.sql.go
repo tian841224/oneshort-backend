@@ -18,8 +18,11 @@ WHERE (g.party_id, g.account_id) IN (
     SELECT e.party_id, e.account_id
     FROM party.party_password_grants AS e
     WHERE e.expires_at <= $1
+    ORDER BY e.expires_at
     LIMIT $2
+    FOR UPDATE SKIP LOCKED
 )
+  AND g.expires_at <= $1
 `
 
 type DeleteExpiredPasswordGrantsParams struct {
@@ -28,6 +31,7 @@ type DeleteExpiredPasswordGrantsParams struct {
 }
 
 // 刪除已過期的授權；一次最多刪 batch_size 筆，呼叫端重複呼叫到回傳 0 為止。
+// 略過正在重新授權的列，刪除時再確認仍已過期，避免刪掉剛延長的授權。
 func (q *Queries) DeleteExpiredPasswordGrants(ctx context.Context, arg DeleteExpiredPasswordGrantsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteExpiredPasswordGrants, arg.Now, arg.BatchSize)
 	if err != nil {

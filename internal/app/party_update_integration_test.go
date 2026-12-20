@@ -146,7 +146,8 @@ func TestPartyUpdate_TimeAfterAccountLock(t *testing.T) {
 	}
 
 	t.Run("放開鎖時預約已過", func(t *testing.T) {
-		at := s.clk.Now().Add(500 * time.Millisecond).Format(time.RFC3339Nano)
+		// 送出時仍在「現在」的容許範圍內，取得鎖時已超過一分鐘。
+		at := s.clk.Now().Add(-time.Minute + 500*time.Millisecond).Format(time.RFC3339Nano)
 		r := patchWhileWaiting(t, fmt.Sprintf(`{"scheduled_at":%q}`, at))
 		require.Equal(t, http.StatusBadRequest, r.status, string(r.body))
 		p := problem(t, r)

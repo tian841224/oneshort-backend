@@ -100,16 +100,13 @@ func (m *Module) CreateParty(ctx context.Context, p principal.Principal, in Crea
 
 	var out Detail
 	err = m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
-		// 鎖定帳號與隊長角色，並用最新的帳號身分授權（訪客只能建立公開即時隊伍）。
-		_, fresh, err := m.identity.LockOwnedCharacter(ctx, tx, p, in.LeaderCharacterID)
+		// 鎖定帳號、隊長與同行角色，並用最新的帳號身分授權（訪客只能建立公開即時隊伍）。
+		fresh, err := m.lockLeaderAndCompanions(ctx, tx, p, in.LeaderCharacterID, snap.AssignedMembers)
 		if err != nil {
 			return err
 		}
 		if fresh.IsGuest() && !agg.Policy().GuestsMayParticipate() {
 			return domain.ErrGuestNotAllowed
-		}
-		if err := m.lockCompanions(ctx, tx, p, snap.AssignedMembers); err != nil {
-			return err
 		}
 		if _, err := m.lockGuildAccess(ctx, tx, agg.Policy(), snap.GuildID, fresh.AccountID); err != nil {
 			return err
@@ -132,20 +129,27 @@ func (m *Module) CreateParty(ctx context.Context, p principal.Principal, in Crea
 	return out, nil
 }
 
-// lockCompanions 鎖定隊長指定的其他角色，確認都是呼叫者名下仍啟用的角色。
-// 同帳號的操作已被帳號鎖序列化，這裡依角色 ID 升序上鎖以維持固定順序。
-func (m *Module) lockCompanions(ctx context.Context, tx db.Tx, p principal.Principal, members []domain.AssignedMember) error {
-	ids := make([]uuid.UUID, len(members))
-	for i, member := range members {
-		ids[i] = member.CharacterID
+// lockLeaderAndCompanions 鎖定隊長與隊長指定的其他角色，確認都是呼叫者名下仍啟用的角色，
+// 回傳鎖定隊長時取得的最新帳號身分。其他交易會跨帳號鎖定角色，因此全部角色合併後依 ID 升序上鎖。
+func (m *Module) lockLeaderAndCompanions(ctx context.Context, tx db.Tx, p principal.Principal, leaderID uuid.UUID, members []domain.AssignedMember) (principal.Principal, error) {
+	ids := make([]uuid.UUID, 0, len(members)+1)
+	ids = append(ids, leaderID)
+	for _, member := range members {
+		ids = append(ids, member.CharacterID)
 	}
 	slices.SortFunc(ids, func(a, b uuid.UUID) int { return slices.Compare(a[:], b[:]) })
+	ids = slices.Compact(ids)
+	var leader principal.Principal
 	for _, id := range ids {
-		if _, _, err := m.identity.LockOwnedCharacter(ctx, tx, p, id); err != nil {
-			return err
+		_, fresh, err := m.identity.LockOwnedCharacter(ctx, tx, p, id)
+		if err != nil {
+			return principal.Principal{}, err
+		}
+		if id == leaderID {
+			leader = fresh
 		}
 	}
-	return nil
+	return leader, nil
 }
 
 // 新隊伍尚未寫入，不用鎖自己的列。帳號鎖會讓同帳號的新申請等建隊交易結束。

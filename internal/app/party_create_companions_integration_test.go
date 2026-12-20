@@ -5,6 +5,7 @@
 package app_test
 
 import (
+	"bytes"
 	"fmt"
 	"net/http"
 	"strings"
@@ -14,6 +15,9 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tian841224/oneshort-backend/internal/platform/db"
+	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
 // companionSlots 組出席位 JSON：第一席固定是隊長，其後每個元素是該席的角色 ID，空字串代表空位。
@@ -226,4 +230,56 @@ func TestPartyCreateCompanions_ReplayedKeyCreatesOnePartyAndConcurrentCreatesTak
 	parties, members, _ = s.partyRowCounts(t)
 	require.Equal(t, 2, parties)
 	require.Equal(t, 4, members, "失敗的並行請求不留下成員")
+}
+
+func TestPartyCreateCompanions_LocksCharactersInAscendingOrder(t *testing.T) {
+	s := newIdentityServer(t)
+	raid := s.firstRaidTargetID(t)
+	owner := s.member(t, "CMPORD1", 80)
+	alt := s.leaveAlt(t, owner, "CMPORD2")
+	// 讓同行角色的 ID 小於隊長，重現隊長先鎖、同行角色後鎖時與依 ID 升序取共享鎖的交易互相等待。
+	small, large := owner.characterID, alt.characterID
+	if bytes.Compare(small[:], large[:]) > 0 {
+		small, large = large, small
+	}
+	body := createBody(large, raid, fmt.Sprintf(`"slots":%s`, companionSlots(small.String())))
+
+	ctx := t.Context()
+	tx, err := s.pool.Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = testkit.Rollback(tx) }()
+	// 縮短死結偵測時間，發生循環等待時由這個交易收到 40P01，不會被建隊交易的重試掩蓋。
+	_, err = tx.Exec(ctx, `SET LOCAL deadlock_timeout = '10ms'`)
+	require.NoError(t, err)
+	_, err = tx.Exec(ctx, `SELECT 1 FROM identity.characters WHERE id=$1 FOR SHARE`, small)
+	require.NoError(t, err)
+
+	done := make(chan result, 1)
+	go func() {
+		r, _ := s.send(t, http.MethodPost, "/parties", randomIP(), owner.token, body)
+		done <- r
+	}()
+	require.Eventually(t, func() bool {
+		var waiting bool
+		err := s.pool.QueryRow(ctx, `SELECT EXISTS (
+			SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+			AND pid<>pg_backend_pid() AND wait_event_type='Lock' AND query LIKE '%identity.characters%'
+		)`).Scan(&waiting)
+		return err == nil && waiting
+	}, 10*time.Second, 20*time.Millisecond)
+
+	_, err = tx.Exec(ctx, `SELECT 1 FROM identity.characters WHERE id=$1 FOR SHARE`, large)
+	require.NoError(t, err, "建隊應依角色 ID 升序上鎖，不得與其他交易形成死結（SQLSTATE %s）", db.SQLState(err))
+	require.NoError(t, tx.Commit(ctx))
+
+	select {
+	case r := <-done:
+		require.Equal(t, http.StatusCreated, r.status, string(r.body))
+		var created partyBody
+		r.decode(t, &created)
+		require.Equal(t, large, created.Slots[0].Member.Character.ID)
+		require.Equal(t, small, created.Slots[1].Member.Character.ID)
+	case <-time.After(15 * time.Second):
+		t.Fatal("釋放角色鎖後未收到建隊回應")
+	}
 }

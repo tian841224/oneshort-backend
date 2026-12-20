@@ -7,6 +7,7 @@ package party
 import (
 	"context"
 	"crypto/subtle"
+	"errors"
 	"fmt"
 	"time"
 
@@ -39,9 +40,7 @@ func (m *Module) VerifyPassword(ctx context.Context, p principal.Principal, in V
 	if err != nil {
 		return err
 	}
-	var refund bool
 	err = m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
-		refund = true
 		fresh, err := m.identity.LockSession(ctx, tx, p)
 		if err != nil {
 			return err
@@ -62,7 +61,6 @@ func (m *Module) VerifyPassword(ctx context.Context, p principal.Principal, in V
 			return fmt.Errorf("party.VerifyPassword: 解密隊伍密碼失敗: %w", err)
 		}
 		if subtle.ConstantTimeCompare(want, []byte(in.Password)) != 1 {
-			refund = false
 			return ErrPasswordIncorrect
 		}
 		now := m.clock.Now()
@@ -73,8 +71,8 @@ func (m *Module) VerifyPassword(ctx context.Context, p principal.Principal, in V
 		}
 		return nil
 	})
-	// 交易回滾也要看 refund：隊伍沒有密碼時回傳錯誤，但這不是密碼猜測。
-	if refund {
+	// 只有比對出密碼錯誤才保留額度；隊伍沒有密碼或交易在比對前就失敗都不是密碼猜測。
+	if !errors.Is(err, ErrPasswordIncorrect) {
 		m.refundPasswordAttempt(ctx, spent)
 	}
 	return err

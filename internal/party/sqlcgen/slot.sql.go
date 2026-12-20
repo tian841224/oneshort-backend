@@ -42,7 +42,7 @@ func (q *Queries) DeleteSlot(ctx context.Context, arg DeleteSlotParams) error {
 }
 
 const endPlaceholder = `-- name: EndPlaceholder :exec
-UPDATE party.party_members SET left_at = $1, leave_reason = 'REMOVED_BY_EDIT'
+UPDATE party.party_members SET left_at = GREATEST($1::timestamptz, joined_at), leave_reason = 'REMOVED_BY_EDIT'
 WHERE party_id = $2 AND id = $3 AND character_id IS NULL AND left_at IS NULL
 `
 
@@ -52,6 +52,7 @@ type EndPlaceholderParams struct {
 	ID      uuid.UUID
 }
 
+// 主機時鐘誤差不得使手動佔位的離開時間早於加入時間。
 func (q *Queries) EndPlaceholder(ctx context.Context, arg EndPlaceholderParams) error {
 	_, err := q.db.Exec(ctx, endPlaceholder, arg.LeftAt, arg.PartyID, arg.ID)
 	return err
