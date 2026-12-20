@@ -1,7 +1,7 @@
 // 用途：角色管理、切換目前角色與更新 PIN 的寫入用例：
-// CreateCharacter（建立會員角色）、UpdateCharacter（更新角色資料或停用／啟用）、
+// CreateCharacter（建立會員角色；帳號沒有啟用角色時成為主角色與目前角色）、UpdateCharacter（更新角色資料或停用／啟用）、
 // DeleteCharacter（軟刪除角色）、SwitchSessionCharacter（切換目前使用角色並設為主角色）、
-// UpdatePIN（設定或覆蓋會員 PIN）。
+// UpdatePIN（設定或變更會員 PIN，成功後撤銷帳號所有 session）。
 
 package identity
 
@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"time"
 
 	"github.com/google/uuid"
@@ -19,6 +20,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/crypto"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
+	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
 	"github.com/tian841224/oneshort-backend/internal/platform/imagefetch"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 	"github.com/tian841224/oneshort-backend/internal/platform/ratelimit"
@@ -49,7 +51,8 @@ type UpdateCharacterInput struct {
 	ImageQuotaSubject string
 }
 
-// CreateCharacter 建立新的會員角色（不設為主要角色）。
+// CreateCharacter 建立新的會員角色。帳號沒有任何啟用角色時，新角色成為主要角色，也成為目前 session 的目前角色；
+// 否則不改變主要角色與目前角色。
 func (m *Module) CreateCharacter(ctx context.Context, p principal.Principal, in CreateCharacterInput) (Character, error) {
 	if !p.HasSession() {
 		return Character{}, apperr.ErrSessionRequired
@@ -77,12 +80,14 @@ func (m *Module) CreateCharacter(ctx context.Context, p principal.Principal, in 
 	characterID := ids[0]
 
 	var (
-		out          Character
-		staleSession uuid.UUID
+		out             Character
+		staleSession    uuid.UUID
+		selectedCurrent bool
 	)
 	err = m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
 		out = Character{}
 		staleSession = uuid.Nil
+		selectedCurrent = false
 
 		q := sqlcgen.New(tx)
 		acc, _, stale, err := m.lockAccountAndVerifySession(ctx, q, p)
@@ -93,6 +98,11 @@ func (m *Module) CreateCharacter(ctx context.Context, p principal.Principal, in 
 		if err := canManageMemberCharacters(principal.Kind(acc.Kind)); err != nil {
 			return err
 		}
+		chars, err := q.ListCharactersByAccountForUpdate(ctx, p.AccountID)
+		if err != nil {
+			return fmt.Errorf("identity.CreateCharacter: 鎖定角色失敗: %w", err)
+		}
+		firstActive := !hasActiveCharacter(chars)
 		now := m.clock.Now()
 		err = q.CreateCharacter(ctx, sqlcgen.CreateCharacterParams{
 			ID:         characterID,
@@ -101,6 +111,7 @@ func (m *Module) CreateCharacter(ctx context.Context, p principal.Principal, in 
 			Name:       prof.name,
 			JobClassID: prof.jobClassID,
 			Level:      prof.level,
+			IsPrimary:  firstActive,
 			CreatedAt:  now,
 			AvatarUrl:  in.AvatarURL,
 		})
@@ -110,6 +121,22 @@ func (m *Module) CreateCharacter(ctx context.Context, p principal.Principal, in 
 		if err != nil {
 			return fmt.Errorf("identity.CreateCharacter: 建立角色失敗: %w", err)
 		}
+		if firstActive {
+			n, err := q.UpdateSessionCurrentCharacter(ctx, sqlcgen.UpdateSessionCurrentCharacterParams{
+				CharacterID: &characterID,
+				ID:          p.SessionID,
+				AccountID:   p.AccountID,
+				Now:         now,
+			})
+			if err != nil {
+				return fmt.Errorf("identity.CreateCharacter: 設定目前角色失敗: %w", err)
+			}
+			if n != 1 {
+				staleSession = p.SessionID
+				return apperr.ErrSessionRequired
+			}
+			selectedCurrent = true
+		}
 		out = Character{
 			ID:         characterID,
 			AccountID:  p.AccountID,
@@ -117,7 +144,7 @@ func (m *Module) CreateCharacter(ctx context.Context, p principal.Principal, in 
 			Name:       prof.name,
 			JobClassID: prof.jobClassID,
 			Level:      prof.level,
-			IsPrimary:  false,
+			IsPrimary:  firstActive,
 			IsActive:   true,
 			AvatarURL:  in.AvatarURL,
 			CreatedAt:  now,
@@ -130,6 +157,9 @@ func (m *Module) CreateCharacter(ctx context.Context, p principal.Principal, in 
 			m.ForgetSession(staleSession)
 		}
 		return Character{}, err
+	}
+	if selectedCurrent {
+		m.forgetAndBroadcastAccountInvalidated(ctx, p.AccountID)
 	}
 	return out, nil
 }
@@ -439,22 +469,90 @@ func (m *Module) SwitchSessionCharacter(ctx context.Context, p principal.Princip
 	return out, nil
 }
 
-// UpdatePIN 設定或覆蓋會員帳號的快速登入 PIN；成功後保留所有現有 session。
-func (m *Module) UpdatePIN(ctx context.Context, p principal.Principal, rawPIN string) error {
+// UpdatePINInput 是設定或變更 PIN 的輸入。帳號已有 PIN 時必須提供 CurrentPIN；IP 用於 PIN 錯誤節流。
+type UpdatePINInput struct {
+	PIN        string
+	CurrentPIN *string
+	IP         netip.Addr
+}
+
+// UpdatePIN 設定或變更會員帳號的快速登入 PIN，回傳是否撤銷了帳號的 session。
+// 帳號已有 PIN 時先驗證舊 PIN（套用與快速登入共用的 PIN 錯誤節流），成功後撤銷帳號所有 session（包含目前這個），必須重新登入；
+// 第一次設定不需要舊 PIN，也不撤銷 session。
+func (m *Module) UpdatePIN(ctx context.Context, p principal.Principal, in UpdatePINInput) (bool, error) {
 	if !p.HasSession() {
-		return apperr.ErrSessionRequired
+		return false, apperr.ErrSessionRequired
 	}
-	if err := validatePIN(rawPIN); err != nil {
-		return err
-	}
-	pinHash, err := crypto.HashPIN(rawPIN, m.pinPepper)
-	if err != nil {
-		return err
+	if err := validatePIN(in.PIN); err != nil {
+		return false, err
 	}
 
-	var staleSession uuid.UUID
+	// 舊 PIN 的節流、驗證都在交易外完成，錯誤嘗試不開啟寫入交易。
+	ipKey := httpx.ClientKey(in.IP)
+	currentHash, err := sqlcgen.New(m.pool).FindPINUpdateTarget(ctx, sqlcgen.FindPINUpdateTargetParams{
+		SessionID: p.SessionID, AccountID: p.AccountID, Now: m.clock.Now(),
+	})
+	if db.IsNoRows(err) {
+		m.ForgetSession(p.SessionID)
+		return false, apperr.ErrSessionRequired
+	}
+	if err != nil {
+		return false, fmt.Errorf("identity.UpdatePIN: 讀取目前 PIN 失敗: %w", err)
+	}
+	var (
+		attempt      pinAttempt
+		keepAttempt  bool
+		verifiedHash string
+	)
+	if currentHash != nil {
+		if err := validateCurrentPIN(in.CurrentPIN); err != nil {
+			return false, err
+		}
+		att, wait, layer, allowed := m.pinThrottle.reserve(ctx, ipKey, p.AccountID)
+		if !allowed {
+			m.observePINThrottled(layer)
+			m.logger.WarnContext(ctx, "變更 PIN 因 PIN 錯誤節流被拒絕",
+				slog.String("account_id", p.AccountID.String()),
+				slog.String("ip", ipKey),
+				slog.String("throttled_layer", layer),
+			)
+			return false, ErrTooManyAttempts.WithRetryAfter(wait)
+		}
+		attempt = att
+		// 舊 PIN 驗證通過後，任何結束方式（含錯誤與 panic）都退回預扣
+		keepAttempt = true
+		defer func() {
+			if !keepAttempt {
+				m.pinThrottle.release(ctx, attempt)
+			}
+		}()
+		matched, err := crypto.VerifyPIN(*in.CurrentPIN, m.pinPepper, *currentHash)
+		if err != nil {
+			return false, err
+		}
+		if !matched {
+			return false, m.recordFailedPINAttempt(ctx, attempt, ipKey, p.AccountID)
+		}
+		verifiedHash = *currentHash
+		keepAttempt = false
+	}
+	// 舊 PIN 驗證通過（或第一次設定）後才雜湊新 PIN，錯誤的舊 PIN 不消耗雜湊成本。
+	pinHash, err := crypto.HashPIN(in.PIN, m.pinPepper)
+	if err != nil {
+		return false, err
+	}
+
+	var (
+		staleSession     uuid.UUID
+		revokedSessions  []uuid.UUID
+		recheckPINFailed bool
+		changed          bool
+	)
 	err = m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
 		staleSession = uuid.Nil
+		revokedSessions = nil
+		recheckPINFailed = false
+		changed = false
 
 		q := sqlcgen.New(tx)
 		acc, _, stale, err := m.lockAccountAndVerifySession(ctx, q, p)
@@ -464,6 +562,20 @@ func (m *Module) UpdatePIN(ctx context.Context, p principal.Principal, rawPIN st
 		}
 		if err := canUpdatePIN(principal.Kind(acc.Kind)); err != nil {
 			return err
+		}
+		// 交易外讀取後 PIN 被並發設定或變更時，以最新雜湊重驗舊 PIN（節流在交易外更新）。
+		if acc.PinHash != nil && *acc.PinHash != verifiedHash {
+			if err := validateCurrentPIN(in.CurrentPIN); err != nil {
+				return err
+			}
+			matched, err := crypto.VerifyPIN(*in.CurrentPIN, m.pinPepper, *acc.PinHash)
+			if err != nil {
+				return err
+			}
+			if !matched {
+				recheckPINFailed = true
+				return ErrInvalidCredentials
+			}
 		}
 		n, err := q.UpdateAccountPIN(ctx, sqlcgen.UpdateAccountPINParams{
 			PinHash: &pinHash,
@@ -475,15 +587,35 @@ func (m *Module) UpdatePIN(ctx context.Context, p principal.Principal, rawPIN st
 		if n != 1 {
 			return fmt.Errorf("identity.UpdatePIN: 預期影響 1 筆，實際為 %d 筆", n)
 		}
+		// 以取得帳號鎖後的狀態判斷：原本就有 PIN 才是變更，須重新登入；第一次設定保留 session。
+		if acc.PinHash == nil {
+			return nil
+		}
+		now := m.clock.Now()
+		revokedSessions, err = q.RevokeAllAccountSessions(ctx, sqlcgen.RevokeAllAccountSessionsParams{
+			AccountID: p.AccountID, RevokedAt: &now,
+		})
+		if err != nil {
+			return fmt.Errorf("identity.UpdatePIN: 撤銷帳號 session 失敗: %w", err)
+		}
+		changed = true
 		return nil
 	})
+	keepAttempt = recheckPINFailed
 	if err != nil {
 		if staleSession != uuid.Nil {
 			m.ForgetSession(staleSession)
 		}
-		return err
+		if recheckPINFailed {
+			return false, m.recordFailedPINAttempt(ctx, attempt, ipKey, p.AccountID)
+		}
+		return false, err
 	}
-	return nil
+	m.forgetAndBroadcastRevoked(ctx, revokedSessions)
+	if verifiedHash != "" {
+		m.pinThrottle.resetSourceAccount(ctx, ipKey, p.AccountID)
+	}
+	return changed, nil
 }
 
 // fetchAvatarURL 在交易外實際讀取一次已通過格式檢查的頭像連結，確認可以顯示。
@@ -578,6 +710,15 @@ func findCharacterInSlice(chars []sqlcgen.IdentityCharacter, id uuid.UUID) (sqlc
 		}
 	}
 	return sqlcgen.IdentityCharacter{}, false
+}
+
+func hasActiveCharacter(chars []sqlcgen.IdentityCharacter) bool {
+	for _, c := range chars {
+		if c.DeletedAt == nil {
+			return true
+		}
+	}
+	return false
 }
 
 func countOtherActiveCharacters(chars []sqlcgen.IdentityCharacter, excludeID uuid.UUID) int {

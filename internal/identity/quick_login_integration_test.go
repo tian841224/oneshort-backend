@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tian841224/oneshort-backend/internal/identity"
+	"github.com/tian841224/oneshort-backend/internal/kernel/opt"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/crypto"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
@@ -314,21 +315,51 @@ func TestQuickLogin_DiscordOnlyAndSoftDeletedCharacter(t *testing.T) {
 	})
 	testkit.RequireCode(t, err, identity.ErrDiscordOnly.Code)
 
-	// 軟刪除角色：先錯 PIN 仍走驗證失敗，PIN 正確才回 IDENTITY_CHARACTER_UNAVAILABLE
-	reg := registerMember(t, m, "DEL1", "4321", "待刪")
-	_, err = pool.Exec(ctx, `UPDATE identity.characters SET deleted_at = $2 WHERE id = $1`, reg.Character.ID, clk.Now())
+	// 已停用角色的代碼：錯 PIN 照樣驗證失敗；PIN 正確就登入帳號，但不選目前角色，主角色不變
+	reg := registerMember(t, m, "DEL0", "4321", "主角")
+	regP, err := m.Resolve(ctx, reg.Token)
 	require.NoError(t, err)
+	deleted, err := m.CreateCharacter(ctx, regP, identity.CreateCharacterInput{Code: "DEL1", Name: "待刪", JobClassID: 0, Level: 10})
+	require.NoError(t, err)
+	require.NoError(t, m.DeleteCharacter(ctx, regP, deleted.ID))
+	sessionsBefore := count(t, pool, "sessions")
 
 	_, err = m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{
 		Code: "DEL1", PIN: "0000", IP: netip.MustParseAddr("203.0.113.14"),
 	})
 	testkit.RequireCode(t, err, identity.ErrInvalidCredentials.Code)
-	require.Equal(t, 1, count(t, pool, "sessions"), "錯 PIN 不得寫入新 session")
+	require.Equal(t, sessionsBefore, count(t, pool, "sessions"), "錯 PIN 不得寫入新 session")
 
-	_, err = m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{
+	res, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{
 		Code: "DEL1", PIN: "4321", IP: netip.MustParseAddr("203.0.113.14"),
 	})
-	testkit.RequireCode(t, err, identity.ErrCharacterUnavailable.Code)
+	require.NoError(t, err)
+	require.Equal(t, reg.AccountID, res.AccountID)
+	require.Nil(t, res.Character)
+
+	p, err := m.Resolve(ctx, res.Token)
+	require.NoError(t, err)
+	require.True(t, p.IsMember())
+	require.Equal(t, uuid.Nil, p.CharacterID)
+	me, err := m.GetMe(ctx, p)
+	require.NoError(t, err)
+	require.Nil(t, me.Character)
+	var primaryID uuid.UUID
+	require.NoError(t, pool.QueryRow(ctx,
+		`SELECT id FROM identity.characters WHERE account_id = $1 AND is_primary AND deleted_at IS NULL`, reg.AccountID).Scan(&primaryID))
+	require.Equal(t, reg.Character.ID, primaryID, "主角色不變")
+
+	// 登入後可以重新啟用該角色並切換過去
+	reactivated, err := m.UpdateCharacter(ctx, p, identity.UpdateCharacterInput{CharacterID: deleted.ID, IsActive: opt.Of(true)})
+	require.NoError(t, err)
+	require.True(t, reactivated.IsActive)
+	switched, err := m.SwitchSessionCharacter(ctx, p, deleted.ID)
+	require.NoError(t, err)
+	require.True(t, switched.IsPrimary)
+	me, err = m.GetMe(ctx, p)
+	require.NoError(t, err)
+	require.NotNil(t, me.Character)
+	require.Equal(t, deleted.ID, me.Character.ID)
 }
 
 func TestQuickLogin_BanChecksAndSessionRevocation(t *testing.T) {
@@ -561,7 +592,7 @@ func TestQuickLogin_CodeTakenWhenRegisteredBetweenPrecheckAndTx(t *testing.T) {
 	require.True(t, still.IsGuest())
 }
 
-func TestQuickLogin_UpgradeCollisionKeepsGuestAndExpiredGuestGetsNewAccount(t *testing.T) {
+func TestQuickLogin_UpgradeCollisionKeepsGuestAndExpiredGuestSessionRejected(t *testing.T) {
 	m, pool, clk, _, _ := newQuickLoginModule(t)
 	ctx := context.Background()
 	g := newGuest(t, m)
@@ -580,11 +611,16 @@ func TestQuickLogin_UpgradeCollisionKeepsGuestAndExpiredGuestGetsNewAccount(t *t
 	require.NoError(t, err)
 	require.True(t, still.IsGuest())
 
+	// 已結束的訪客即使 session 尚未撤銷也不再有效：不原地升級，也不建立新帳號
 	_, err = pool.Exec(ctx, `UPDATE identity.accounts SET guest_expired_at = $2 WHERE id = $1`, g.AccountID, clk.Now())
 	require.NoError(t, err)
-	res, err := m.QuickLogin(ctx, gp, quickRegisterInput("FRESH1", "1234", "新帳號"))
-	require.NoError(t, err)
-	require.NotEqual(t, g.AccountID, res.AccountID, "已過期訪客不原地升級")
+	accountsBefore := count(t, pool, "accounts")
+	_, err = m.QuickLogin(ctx, gp, quickRegisterInput("FRESH1", "1234", "新帳號"))
+	testkit.RequireCode(t, err, apperr.CodeAccessSessionRequired)
+	require.Equal(t, accountsBefore, count(t, pool, "accounts"))
 	require.NoError(t, pool.QueryRow(ctx, `SELECT kind FROM identity.accounts WHERE id = $1`, g.AccountID).Scan(&kind))
 	require.Equal(t, "GUEST", kind)
+	after, err := m.Resolve(ctx, g.Token)
+	require.NoError(t, err)
+	require.True(t, after.IsAnonymous(), "交易內發現 session 失效後清除快取")
 }

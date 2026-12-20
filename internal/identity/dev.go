@@ -85,8 +85,6 @@ func (m *Module) CreateDevSession(ctx context.Context, p principal.Principal, in
 		bizErr = nil
 		targetAccountLogID = uuid.Nil
 
-		now := m.clock.Now()
-		newSession := newMemberSession(newSessionID, tokenHash, in.UserAgent, in.IP, now)
 		q := sqlcgen.New(tx)
 
 		existing, err := q.FindQuickLoginTarget(ctx, &code)
@@ -94,21 +92,25 @@ func (m *Module) CreateDevSession(ctx context.Context, p principal.Principal, in
 			return fmt.Errorf("identity.CreateDevSession: 查詢角色代碼失敗: %w", err)
 		}
 
-		expiresAt := newSession.expiresAt
-		absExpiresAt := newSession.absoluteExpiresAt
-
 		if db.IsNoRows(err) {
+			var callerAcc sqlcgen.LockAccountsForUpdateRow
 			if p.HasSession() {
 				accounts, err := lockAccountsNoKeyUpdate(ctx, q, []uuid.UUID{p.AccountID})
 				if err != nil {
 					return err
 				}
-				callerAcc, _, stale, err := m.verifyLockedCaller(ctx, q, p, accounts)
+				var stale uuid.UUID
+				callerAcc, _, stale, err = m.verifyLockedCaller(ctx, q, p, accounts)
 				if err != nil {
 					staleCallerSession = stale
 					return err
 				}
-				_, revokedSessions, err = m.endCaller(ctx, tx, p.SessionID, callerAcc.ID, principal.Kind(callerAcc.Kind), m.clock.Now())
+			}
+			// 取得帳號鎖之後才讀時間，等候期間經過的時間要算進新 session 的期限。
+			now := m.clock.Now()
+			newSession := newMemberSession(newSessionID, tokenHash, in.UserAgent, in.IP, now)
+			if p.HasSession() {
+				_, revokedSessions, err = m.endCaller(ctx, tx, p.SessionID, callerAcc.ID, principal.Kind(callerAcc.Kind), now)
 				if err != nil {
 					return err
 				}
@@ -140,7 +142,7 @@ func (m *Module) CreateDevSession(ctx context.Context, p principal.Principal, in
 					JobClassID: prof.jobClassID, Level: prof.level,
 				},
 				Token: token, CookieMaxAge: memberSessionAbsoluteMax,
-				ExpiresAt: expiresAt, AbsoluteExpiresAt: absExpiresAt,
+				ExpiresAt: newSession.expiresAt, AbsoluteExpiresAt: newSession.absoluteExpiresAt,
 			}
 			return nil
 		}
@@ -181,6 +183,8 @@ func (m *Module) CreateDevSession(ctx context.Context, p principal.Principal, in
 			callerKind = principal.Kind(callerAcc.Kind)
 		}
 
+		now := m.clock.Now()
+		newSession := newMemberSession(newSessionID, tokenHash, in.UserAgent, in.IP, now)
 		banned, err := q.HasActiveBanForAccount(ctx, sqlcgen.HasActiveBanForAccountParams{
 			AccountID: targetAcc.ID, Now: &now,
 		})
@@ -218,7 +222,7 @@ func (m *Module) CreateDevSession(ctx context.Context, p principal.Principal, in
 		}
 
 		if p.HasSession() {
-			_, revokedSessions, err = m.endCaller(ctx, tx, p.SessionID, p.AccountID, callerKind, m.clock.Now())
+			_, revokedSessions, err = m.endCaller(ctx, tx, p.SessionID, p.AccountID, callerKind, now)
 			if err != nil {
 				return err
 			}
@@ -235,7 +239,7 @@ func (m *Module) CreateDevSession(ctx context.Context, p principal.Principal, in
 				JobClassID: targetChar.JobClassID, Level: targetChar.Level,
 			},
 			Token: token, CookieMaxAge: memberSessionAbsoluteMax,
-			ExpiresAt: expiresAt, AbsoluteExpiresAt: absExpiresAt,
+			ExpiresAt: newSession.expiresAt, AbsoluteExpiresAt: newSession.absoluteExpiresAt,
 		}
 		return nil
 	})

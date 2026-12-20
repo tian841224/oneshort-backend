@@ -1,4 +1,4 @@
-// 用途：管理房間訂閱、授權版本、撤銷與事件排入佇列。
+// 用途：管理房間訂閱、私密房間的訂閱限流與授權版本、撤銷與事件排入佇列。
 
 package realtime
 
@@ -10,6 +10,7 @@ import (
 
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
+	"github.com/tian841224/oneshort-backend/internal/platform/ratelimit"
 )
 
 type roomSubscription struct {
@@ -145,6 +146,18 @@ func (g *Gateway) handleSubscribe(c *clientConn, frame ClientFrame) {
 			g.sendError(c, frame.Ref, apperr.ErrSessionVerifying)
 		}
 		return
+	}
+	// 私密房間授權會查資料庫，已登入者先依帳號扣訂閱額度；匿名的授權不查資料庫，不限流。
+	if p.HasSession() && g.limiter != nil {
+		dec, err := g.limiter.Allow(c.ctx, ratelimit.WSSubscribe, "a:"+p.AccountID.String())
+		if err != nil {
+			g.sendError(c, frame.Ref, err)
+			return
+		}
+		if !dec.Allowed {
+			g.sendError(c, frame.Ref, apperr.ErrRateLimited.WithRetryAfter(dec.RetryAfter))
+			return
+		}
 	}
 	actx, cancel := context.WithTimeout(c.ctx, authorizeTimeout)
 	access, err := auth.Authorize(actx, p, roomID)

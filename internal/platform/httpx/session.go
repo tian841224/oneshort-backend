@@ -65,11 +65,18 @@ func SetSessionCookie(c *gin.Context, token string, maxAge time.Duration) {
 		Name:     SessionCookieName,
 		Value:    token,
 		Path:     "/",
-		MaxAge:   int(maxAge / time.Second),
+		MaxAge:   cookieMaxAgeSeconds(maxAge),
 		HttpOnly: true,
 		Secure:   true,
 		SameSite: http.SameSiteLaxMode,
 	})
+}
+
+// cookieMaxAgeSeconds 把剩餘時間無條件進位到整秒且至少 1 秒；
+// Max-Age 為 0 時 net/http 不輸出這個屬性，瀏覽器會把 cookie 當成關閉即失效的 session cookie。
+func cookieMaxAgeSeconds(maxAge time.Duration) int {
+	secs := int((maxAge + time.Second - 1) / time.Second)
+	return max(secs, 1)
 }
 
 // ClearSessionCookie 要求瀏覽器立即刪除 session cookie（Max-Age=0），屬性與寫入時相同。

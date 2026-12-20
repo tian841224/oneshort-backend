@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net/netip"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -211,4 +212,39 @@ func TestCreateDevSession_GuestCallerExpiresOnSwitch(t *testing.T) {
 		require.NoError(t, pool.QueryRow(ctx, `SELECT guest_expired_at IS NOT NULL FROM identity.accounts WHERE id = $1`, guest.AccountID).Scan(&expired))
 		require.True(t, expired)
 	}
+}
+
+func TestCreateDevSession_ReadsClockAfterAccountLock(t *testing.T) {
+	m, pool, clk, _ := newDevModule(t, true)
+	ctx := context.Background()
+	first, err := m.CreateDevSession(ctx, principal.Principal{}, identity.CreateDevSessionInput{Code: "LOCK1"})
+	require.NoError(t, err)
+
+	blocker, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = blocker.Rollback(ctx) }()
+	var blockerPID int
+	require.NoError(t, blocker.QueryRow(ctx, `SELECT pg_backend_pid()`).Scan(&blockerPID))
+	_, err = blocker.Exec(ctx, `SELECT 1 FROM identity.accounts WHERE id = $1 FOR UPDATE`, first.AccountID)
+	require.NoError(t, err)
+
+	type outcome struct {
+		res identity.DevSessionResult
+		err error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		res, err := m.CreateDevSession(ctx, principal.Principal{}, identity.CreateDevSessionInput{Code: "LOCK1"})
+		done <- outcome{res, err}
+	}()
+	banWaitForBlocker(t, pool, blockerPID)
+	clk.Advance(time.Hour)
+	require.NoError(t, blocker.Commit(ctx))
+
+	got := <-done
+	require.NoError(t, got.err)
+	require.True(t, clk.Now().Add(30*24*time.Hour).Equal(got.res.ExpiresAt), "session 期限要以取得帳號鎖後的時間計算")
+	var createdAt time.Time
+	require.NoError(t, pool.QueryRow(ctx, `SELECT created_at FROM identity.sessions WHERE token_hash = $1`, crypto.HashToken(got.res.Token)).Scan(&createdAt))
+	require.True(t, clk.Now().Equal(createdAt))
 }

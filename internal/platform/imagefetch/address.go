@@ -1,10 +1,11 @@
-// 用途：判斷撥號的目標 IP 是否為公開位址，擋下本機、內網、link-local、CGNAT 與保留網段。
+// 用途：判斷撥號的目標 IP 是否為公開位址，擋下本機、內網、link-local、CGNAT、保留網段與內嵌 IPv4 的轉譯網段。
 
 package imagefetch
 
 import "net/netip"
 
-// nonPublic 是 netip 判斷之外仍不可連線的網段：CGNAT、保留、文件範例、測試用，以及會轉譯到 IPv4 的 NAT64。
+// nonPublic 是 netip 判斷之外仍不可連線的網段：CGNAT、保留、文件範例、測試用，
+// 以及會轉譯或內嵌 IPv4 的 NAT64、6to4、Teredo，已廢止的 site-local 與丟棄用前綴。
 var nonPublic = []netip.Prefix{
 	netip.MustParsePrefix("0.0.0.0/8"),
 	netip.MustParsePrefix("100.64.0.0/10"),
@@ -17,6 +18,10 @@ var nonPublic = []netip.Prefix{
 	netip.MustParsePrefix("64:ff9b::/96"),
 	netip.MustParsePrefix("64:ff9b:1::/48"),
 	netip.MustParsePrefix("2001:db8::/32"),
+	netip.MustParsePrefix("2002::/16"),
+	netip.MustParsePrefix("2001::/32"),
+	netip.MustParsePrefix("fec0::/10"),
+	netip.MustParsePrefix("100::/64"),
 }
 
 // publicAddr 回報是否允許連到 addr；呼叫端須先把 IPv4-mapped IPv6 轉回 IPv4。

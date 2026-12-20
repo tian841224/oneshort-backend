@@ -102,6 +102,8 @@ JOIN identity.accounts AS a ON a.id = s.account_id
 WHERE s.token_hash = $1
   AND s.revoked_at IS NULL
   AND s.expires_at > $2
+  AND a.guest_expired_at IS NULL
+  AND a.merged_into IS NULL
 `
 
 type FindActiveSessionParams struct {
@@ -120,7 +122,7 @@ type FindActiveSessionRow struct {
 }
 
 // 用途：session 的解析、滑動延展與登出，以及帳號查詢。時間一律由程式以注入的 clock 傳入。
-// 依 token 雜湊找出仍有效的 session 與帳號資料；撤銷或過期的 session 查不到。
+// 依 token 雜湊找出仍有效的 session 與帳號資料；撤銷、過期，或帳號已結束訪客身分、已被合併的 session 查不到。
 func (q *Queries) FindActiveSession(ctx context.Context, arg FindActiveSessionParams) (FindActiveSessionRow, error) {
 	row := q.db.QueryRow(ctx, findActiveSession, arg.TokenHash, arg.Now)
 	var i FindActiveSessionRow

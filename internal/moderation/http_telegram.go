@@ -5,6 +5,7 @@ package moderation
 import (
 	"crypto/sha256"
 	"crypto/subtle"
+	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -49,13 +50,29 @@ func (m *Module) verifyTelegram(c *gin.Context) error {
 	if subtle.ConstantTimeCompare(digest[:], m.bot.secret[:]) != 1 {
 		return ErrTelegramUnauthorized
 	}
-	return nil
-}
-
-func (m *Module) handleTelegram(c *gin.Context) error {
 	var update telegramUpdate
 	if err := httpx.BindWebhookJSON(c, &update); err != nil {
 		return err
+	}
+	// 更新都來自 Telegram 的少數出口 IP；不是管理員本人私訊的更新在限流前直接忽略，
+	// 避免陌生人洗訊息耗盡同一份額度而擋下管理員指令。
+	if !update.Message.fromOwner(m.bot.owner) {
+		c.Status(http.StatusOK)
+		c.Abort()
+		return nil
+	}
+	c.Set(telegramUpdateKey, update)
+	return nil
+}
+
+// telegramUpdateKey 是驗證階段已解析的更新在 gin context 中的鍵。
+const telegramUpdateKey = "moderation.telegramUpdate"
+
+func (m *Module) handleTelegram(c *gin.Context) error {
+	v, _ := c.Get(telegramUpdateKey)
+	update, ok := v.(telegramUpdate)
+	if !ok {
+		return errors.New("moderation: 缺少已驗證的 Telegram 更新")
 	}
 	if err := m.processTelegram(c.Request.Context(), update); err != nil {
 		return err

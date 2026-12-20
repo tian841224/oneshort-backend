@@ -217,6 +217,8 @@ func CORS(allowed []string, ew ErrorWriter) gin.HandlerFunc {
 
 func cors(allowed []string, ew ErrorWriter, webhooks map[routeKey]bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		h := c.Writer.Header()
+		h.Add("Vary", "Origin")
 		if webhooks[routeKey{c.Request.Method, c.FullPath()}] {
 			origins, present := c.Request.Header["Origin"]
 			if !present {
@@ -230,10 +232,6 @@ func cors(allowed []string, ew ErrorWriter, webhooks map[routeKey]bool) gin.Hand
 		}
 		origin := c.GetHeader("Origin")
 		ok := origin != "" && slices.Contains(allowed, strings.TrimRight(origin, "/"))
-		h := c.Writer.Header()
-		if origin != "" {
-			h.Add("Vary", "Origin")
-		}
 		if ok {
 			h.Set("Access-Control-Allow-Origin", origin)
 			h.Set("Access-Control-Allow-Credentials", "true")

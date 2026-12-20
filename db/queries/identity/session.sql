@@ -1,14 +1,16 @@
 -- 用途：session 的解析、滑動延展與登出，以及帳號查詢。時間一律由程式以注入的 clock 傳入。
 
 -- name: FindActiveSession :one
--- 依 token 雜湊找出仍有效的 session 與帳號資料；撤銷或過期的 session 查不到。
+-- 依 token 雜湊找出仍有效的 session 與帳號資料；撤銷、過期，或帳號已結束訪客身分、已被合併的 session 查不到。
 SELECT s.id, s.account_id, s.current_character_id, s.last_seen_at, s.expires_at,
        a.kind, a.is_admin
 FROM identity.sessions AS s
 JOIN identity.accounts AS a ON a.id = s.account_id
 WHERE s.token_hash = sqlc.arg(token_hash)
   AND s.revoked_at IS NULL
-  AND s.expires_at > sqlc.arg(now);
+  AND s.expires_at > sqlc.arg(now)
+  AND a.guest_expired_at IS NULL
+  AND a.merged_into IS NULL;
 
 -- name: FindCurrentPrincipal :one
 -- 在呼叫端的快照內重驗 session、帳號及權限。未選角或目前角色已不屬於帳號時不回傳角色。

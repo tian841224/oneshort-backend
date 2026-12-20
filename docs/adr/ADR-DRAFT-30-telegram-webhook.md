@@ -33,7 +33,7 @@ covers:
 ### 限定路由與收件人
 
 - 組裝根以 `httpx.MountWithCORS` 依實際掛載的方法、Gin 路由樣板和 `VerifyWebhook` 宣告決定 Origin 例外。只在 `POST /api/v3/webhooks/telegram` 使用。若有 Origin，仍須是唯一且符合白名單的來源。禁止與網站重放授權或 session 冪等選項並用。
-- 驗證 [Telegram 設定的密鑰標頭](https://core.telegram.org/bots/api#setwebhook) 後，以 IP 套用一般寫入限流。不讀取網站 cookie。由 `BindWebhookJSON` 讀取一份可擴充的更新，允許外部新增欄位，不接受重複鍵。錯誤回應不保留外部輸入。
+- 驗證 [Telegram 設定的密鑰標頭](https://core.telegram.org/bots/api#setwebhook) 後，由 `BindWebhookJSON` 讀取一份可擴充的更新，允許外部新增欄位，不接受重複鍵。不是管理員本人私訊的更新直接回 200 忽略、不計入限流（Telegram 只從少數出口 IP 送出更新，陌生人洗訊息會耗盡同一份額度）；管理員私訊才以 IP 套用一般寫入限流。不讀取網站 cookie。錯誤回應不保留外部輸入。
 - 僅接受 `message` 中指定本人直接送出的私訊，發件人及私訊 ID 都要等於設定的管理員 ID，且明確為真人。忽略編輯、機器人、轉傳、代發、其他收件目標和群組。回覆的收件 ID 只取自設定。
 - 透過 [BotCommand](https://core.telegram.org/bots/api#botcommand) 登記的指令使用底線，解析端也辨識既有連字號別名。命令中指定的機器人名稱須相符。
 

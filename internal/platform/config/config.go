@@ -210,12 +210,16 @@ func (c Config) Validate() error {
 	return nil
 }
 
-// validateDBURL 檢查 DB_URL 是否為有主機名稱的 postgres:// 網址。
+// validateDBURL 檢查 DB_URL 是否為有主機名稱的 postgres:// 網址，並拒絕 Supabase 的 Transaction pooler：
+// 它每個交易可能換一條後端連線，排程選主的 session 層級 advisory lock 與 outbox 的 LISTEN 都會失效。
 func validateDBURL(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") || u.Host == "" {
 		// 錯誤訊息不能帶出網址本身，因為裡面有密碼。
 		return errors.New("DB_URL 必須為包含主機名稱的 postgres:// 網址")
+	}
+	if strings.HasSuffix(strings.ToLower(u.Hostname()), ".pooler.supabase.com") && u.Port() == "6543" {
+		return errors.New("DB_URL 不可使用 Supabase Transaction pooler（port 6543），請改用 Session pooler（port 5432）或直接連線")
 	}
 	return nil
 }

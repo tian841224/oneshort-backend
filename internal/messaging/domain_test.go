@@ -30,7 +30,6 @@ func TestNotificationType_Valid(t *testing.T) {
 		NotifyPartyMemberLeft,
 		NotifyPartyMemberKicked,
 		NotifyPartyMemberRemoved,
-		NotifyPartyStatusChanged,
 		NotifyPartyClosed,
 		NotifyPartyIdleWarning,
 	}
@@ -38,6 +37,8 @@ func TestNotificationType_Valid(t *testing.T) {
 		require.True(t, typ.Valid(), "類型 %s 應為合法通知類型", typ)
 	}
 	require.False(t, NotificationType("party.disbanded").Valid())
+	// 開放空位變動只送即時事件，不留存個人通知。
+	require.False(t, NotificationType("party.status_changed").Valid())
 	require.False(t, NotificationType("guild.join_request.reviewed").Valid())
 	require.False(t, NotificationType("").Valid())
 	require.False(t, NotificationType("unknown.event").Valid())

@@ -132,7 +132,7 @@ func TestNotify_DeliversAllTypesDespiteLegacyPreferences(t *testing.T) {
 	types := []string{
 		"party.application_accepted", "party.application_rejected", "party.application_auto_cancelled",
 		"guild.join_request_reviewed", "party.application_created", "party.member_joined", "party.member_left",
-		"party.member_kicked", "party.member_removed", "party.status_changed", "party.closed", "party.idle_warning",
+		"party.member_kicked", "party.member_removed", "party.closed", "party.idle_warning",
 	}
 	recipients := []principal.Principal{member, guest}
 	var notes []messaging.Notification
@@ -147,7 +147,7 @@ func TestNotify_DeliversAllTypesDespiteLegacyPreferences(t *testing.T) {
 	for _, p := range recipients {
 		unread, err := env.msg.CountUnreadNotifications(ctx, p)
 		require.NoError(t, err)
-		require.Equal(t, int64(12), unread)
+		require.Equal(t, int64(len(types)), unread)
 		list, err := env.msg.ListNotifications(ctx, p, page.Request[messaging.NotificationCursor]{Limit: 20})
 		require.NoError(t, err)
 		var got []string
@@ -399,7 +399,7 @@ func TestNotifications_PaginationReadDeleteAndRetention(t *testing.T) {
 		env.clk.Advance(time.Minute)
 		err = env.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
 			return env.msg.Notify(ctx, tx, []messaging.Notification{
-				{AccountID: userA.AccountID, Type: messaging.NotifyPartyStatusChanged, Data: map[string]int{"seq": seq}},
+				{AccountID: userA.AccountID, Type: messaging.NotifyPartyIdleWarning, Data: map[string]int{"seq": seq}},
 			})
 		})
 		require.NoError(t, err)

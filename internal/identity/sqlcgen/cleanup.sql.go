@@ -126,21 +126,44 @@ func (q *Queries) DeleteRevokedSessionsBatch(ctx context.Context, arg DeleteRevo
 
 const listGuestExpiryCandidates = `-- name: ListGuestExpiryCandidates :many
 
-SELECT a.id
-FROM identity.accounts AS a
-WHERE a.kind = 'GUEST'
-  AND (a.guest_expired_at IS NULL OR EXISTS (
-      SELECT 1 FROM party.guest_activity_v AS g WHERE g.account_id = a.id
-  ))
-  AND a.id > $1
-  AND NOT EXISTS (
-      SELECT 1
-      FROM identity.sessions AS s
-      WHERE s.account_id = a.id
-        AND s.revoked_at IS NULL
-        AND s.expires_at > $2
-  )
-ORDER BY a.id ASC
+SELECT candidates.id
+FROM (
+    (
+        SELECT a.id
+        FROM identity.accounts AS a
+        WHERE a.kind = 'GUEST'
+          AND a.guest_expired_at IS NULL
+          AND a.id > $1
+          AND NOT EXISTS (
+              SELECT 1
+              FROM identity.sessions AS s
+              WHERE s.account_id = a.id
+                AND s.revoked_at IS NULL
+                AND s.expires_at > $2
+          )
+        ORDER BY a.id ASC
+        LIMIT $3::integer
+    )
+    UNION ALL
+    (
+        SELECT a.id
+        FROM identity.accounts AS a
+        WHERE a.kind = 'GUEST'
+          AND a.guest_expired_at IS NOT NULL
+          AND a.id > $1
+          AND EXISTS (SELECT 1 FROM party.guest_activity_v AS g WHERE g.account_id = a.id)
+          AND NOT EXISTS (
+              SELECT 1
+              FROM identity.sessions AS s
+              WHERE s.account_id = a.id
+                AND s.revoked_at IS NULL
+                AND s.expires_at > $2
+          )
+        ORDER BY a.id ASC
+        LIMIT $3::integer
+    )
+) AS candidates
+ORDER BY candidates.id ASC
 LIMIT $3::integer
 `
 
@@ -153,6 +176,7 @@ type ListGuestExpiryCandidatesParams struct {
 // 用途：identity 排程清理的 SQL 查詢與批次刪除，包含訪客過期掃描、訪客清除、過期與撤銷 session 清除，
 // 以及過期帳號合併憑證清除。時間一律由程式以注入的 clock 傳入。
 // 無有效 session 才能過期。已標記過期但隊伍資格尚未清除的訪客也要處理。
+// 兩種訪客分開查詢，各自使用未過期與已過期訪客的部分索引，合併後再依 ID 取一批。
 func (q *Queries) ListGuestExpiryCandidates(ctx context.Context, arg ListGuestExpiryCandidatesParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listGuestExpiryCandidates, arg.AfterID, arg.Now, arg.BatchLimit)
 	if err != nil {

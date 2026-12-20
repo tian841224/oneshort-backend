@@ -1,4 +1,4 @@
-// 用途：WebSocket Gateway、房間命名與規則、訂閱撤銷、背壓、心跳、resync 與直接發布的單元測試。
+// 用途：WebSocket Gateway、房間命名與規則、私密房間訂閱限流、訂閱撤銷、背壓、心跳、resync 與直接發布的單元測試。
 
 package realtime
 
@@ -481,6 +481,88 @@ func TestGateway_SubscribeAuthorizeAndRevoke(t *testing.T) {
 	require.Equal(t, "chat.message_created", gotB1.Type)
 	readJSON(t, connB, &gotB2)
 	require.Equal(t, "system.online_count", gotB2.Type)
+}
+
+func TestGateway_PrivateSubscribeRateLimitedPerAccountBeforeAuthorize(t *testing.T) {
+	res := newFakeResolver()
+	acct := uuid.New()
+	res.Set("tok-1", principal.Principal{AccountID: acct, Kind: principal.KindMember, SessionID: uuid.New()})
+	res.Set("tok-2", principal.Principal{AccountID: acct, Kind: principal.KindMember, SessionID: uuid.New()})
+
+	var authorizeCalls atomic.Int32
+	clk := testkit.NewClock()
+	gw, err := NewGateway(GatewayConfig{
+		Redis:          newDeadRedis(t),
+		Clock:          clk,
+		Logger:         newTestLogger(),
+		Resolver:       res,
+		Limiter:        newTestLimiter(clk),
+		AllowedOrigins: []string{testOrigin},
+		Authorizers: []RoomAuthorizer{
+			fakeAuthorizer{
+				prefix: "party",
+				fn: func(context.Context, principal.Principal, string) (bool, error) {
+					authorizeCalls.Add(1)
+					return false, nil
+				},
+			},
+		},
+	})
+	require.NoError(t, err)
+
+	srv := httptest.NewServer(gw)
+	defer srv.Close()
+
+	subscribe := func(c *websocket.Conn, room string) (string, string) {
+		writeJSON(t, c, map[string]string{"op": "subscribe", "ref": "s", "room": room})
+		var frame ErrorFrame
+		readJSON(t, c, &frame)
+		return frame.Op, frame.Code
+	}
+
+	c1, _, err := dialWS(t, srv.URL, testOrigin, "tok-1")
+	require.NoError(t, err)
+	defer func() { _ = c1.CloseNow() }()
+
+	// 可突發 30 次：前 30 次都交給 authorizer 判斷（這裡一律拒絕）。
+	for i := range 30 {
+		op, code := subscribe(c1, PartyRoom(uuid.New()))
+		require.Equal(t, "error", op, "第 %d 次", i+1)
+		require.Equal(t, apperr.CodeAccessForbidden, code, "第 %d 次", i+1)
+	}
+	require.Equal(t, int32(30), authorizeCalls.Load())
+
+	// 第 31 次起在授權前就被限流，不再查詢房間權限。
+	_, code := subscribe(c1, PartyRoom(uuid.New()))
+	require.Equal(t, apperr.CodeRequestRateLimited, code)
+	require.Equal(t, int32(30), authorizeCalls.Load())
+
+	// 同帳號的另一條連線共用額度。
+	c2, _, err := dialWS(t, srv.URL, testOrigin, "tok-2")
+	require.NoError(t, err)
+	defer func() { _ = c2.CloseNow() }()
+	_, code = subscribe(c2, PartyRoom(uuid.New()))
+	require.Equal(t, apperr.CodeRequestRateLimited, code)
+	require.Equal(t, int32(30), authorizeCalls.Load())
+
+	// 公開房間不限流。
+	op, _ := subscribe(c1, RoomLobby)
+	require.Equal(t, "ack", op)
+
+	// 匿名訂閱私密房間不限流，照常由 authorizer 判斷後回需要登入。
+	anon, _, err := dialWS(t, srv.URL, testOrigin, "")
+	require.NoError(t, err)
+	defer func() { _ = anon.CloseNow() }()
+	for range 35 {
+		_, code = subscribe(anon, PartyRoom(uuid.New()))
+		require.Equal(t, apperr.CodeAccessSessionRequired, code)
+	}
+	require.Equal(t, int32(65), authorizeCalls.Load())
+
+	// 時間推進後額度恢復。
+	clk.Advance(time.Second)
+	_, code = subscribe(c1, PartyRoom(uuid.New()))
+	require.Equal(t, apperr.CodeAccessForbidden, code)
 }
 
 func TestGateway_ClientOpHandlerAndRateLimit(t *testing.T) {

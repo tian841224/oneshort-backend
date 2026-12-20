@@ -58,15 +58,11 @@ func (c *Container) RunAPI(ctx context.Context) error {
 		stopRT()
 		wg.Wait()
 	}()
-	drain := func() {
-		health.StartDraining()
-		if c.Gateway != nil {
-			closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
-			defer cancel()
-			c.Gateway.Close(closeCtx)
-		}
+	var closeGateway func(context.Context)
+	if c.Gateway != nil {
+		closeGateway = c.Gateway.Close
 	}
-	return c.serve(ctx, handler, drain)
+	return c.serve(ctx, handler, health.StartDraining, closeGateway)
 }
 
 // RunWorker 執行排程器（選出 leader 並執行排程工作）直到 ctx 被取消，
@@ -101,7 +97,7 @@ func (c *Container) RunWorker(ctx context.Context) error {
 	go func() {
 		defer wg.Done()
 		defer cancel()
-		errs <- c.serve(runCtx, mux, func() {})
+		errs <- c.serve(runCtx, mux, nil, nil)
 	}()
 	wg.Wait()
 	close(errs)
@@ -159,8 +155,9 @@ func (c *Container) newScheduler() (*scheduler.Scheduler, error) {
 	return scheduler.New(c.Pool, c.Clock, c.Logger, c.Metrics, c.Jobs())
 }
 
-// serve 啟動 HTTP 伺服器；ctx 取消時先呼叫 drain（讓 /readyz 回報不可用），再優雅關閉。
-func (c *Container) serve(ctx context.Context, handler http.Handler, drain func()) error {
+// serve 啟動 HTTP 伺服器；ctx 取消時先呼叫 startDraining（讓 /readyz 回報不可用），
+// 再讓 HTTP 優雅關閉與 closeAlongside 並行，共用同一個關機期限。兩個函式都可以是 nil。
+func (c *Container) serve(ctx context.Context, handler http.Handler, startDraining func(), closeAlongside func(context.Context)) error {
 	srv := &http.Server{
 		Addr:              config.HTTPAddr,
 		Handler:           handler,
@@ -182,11 +179,31 @@ func (c *Container) serve(ctx context.Context, handler http.Handler, drain func(
 		return err
 	case <-ctx.Done():
 	}
-	drain()
+	c.Logger.InfoContext(ctx, "HTTP 伺服器關閉中")
+	return drainThenShutdown(ctx, startDraining, srv.Shutdown, closeAlongside)
+}
+
+// drainThenShutdown 先呼叫 startDraining（可為 nil）讓 /readyz 下線，再以 shutdownTogether 並行收尾。
+func drainThenShutdown(ctx context.Context, startDraining func(), shutdown func(context.Context) error, alongside func(context.Context)) error {
+	if startDraining != nil {
+		startDraining()
+	}
+	return shutdownTogether(ctx, shutdown, alongside)
+}
+
+// shutdownTogether 以同一個關機期限同時執行 shutdown 與 alongside（可為 nil），兩者都結束才返回 shutdown 的錯誤。
+// 期限從 ctx 脫離取消另外計時，收到停止訊號後仍有完整的收尾時間。
+// WebSocket 是被接管的連線，http.Server.Shutdown 不會等它，所以要與連線收尾並行而不是循序相加。
+func shutdownTogether(ctx context.Context, shutdown func(context.Context) error, alongside func(context.Context)) error {
 	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 	defer cancel()
-	c.Logger.InfoContext(ctx, "HTTP 伺服器關閉中")
-	return srv.Shutdown(shutdownCtx)
+	var wg sync.WaitGroup
+	if alongside != nil {
+		wg.Go(func() { alongside(shutdownCtx) })
+	}
+	err := shutdown(shutdownCtx)
+	wg.Wait()
+	return err
 }
 
 // joinErrs 把 channel 裡所有非 nil 的錯誤合併成一個。

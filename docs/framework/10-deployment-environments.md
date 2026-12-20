@@ -137,6 +137,7 @@ Demo 也使用自訂網域，規則見 [§5](#5-網域與-cookie)。
 | Direct connection | 可用 | 預設只有 IPv6；EC2 需設定 IPv6，或購買 Supabase 的 IPv4 附加功能 |
 
 - 建議先用 Session pooler；EC2 與 Supabase 放在相近的 region 以降低延遲。
+- 設定載入時會拒絕主機以 `.pooler.supabase.com` 結尾且 port 為 `6543` 的 `DB_URL`（Transaction pooler），啟動與 `migrate` 都直接失敗；選主的 advisory lock 與 outbox 的 `LISTEN` 都需要 session 模式。
 - 連線層的 `statement_timeout`、`idle_in_transaction_session_timeout`（見 [04](04-data-and-transactions.md)）在 Supabase 上同樣要生效，建置時驗證。
 
 ### 3.3 Supabase 專案設定

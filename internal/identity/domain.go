@@ -165,15 +165,29 @@ func NormalizeCode(raw string) (string, error) {
 
 // validatePIN 驗證 PIN 必須為 4–6 位 ASCII 數字（不去除空白）。
 func validatePIN(pin string) error {
+	return validatePINField("pin", pin)
+}
+
+// validateCurrentPIN 驗證變更 PIN 時提供的舊 PIN：必填，格式與 PIN 相同，錯誤指向 current_pin 欄位。
+func validateCurrentPIN(pin *string) error {
+	if pin == nil {
+		return ErrPINInvalid.WithFields(apperr.FieldError{
+			Field: "current_pin", Code: ErrPINInvalid.Code, Message: "已設定 PIN 的帳號必須提供目前的 PIN",
+		})
+	}
+	return validatePINField("current_pin", *pin)
+}
+
+func validatePINField(field, pin string) error {
 	if len(pin) < minPINLen || len(pin) > maxPINLen {
 		return ErrPINInvalid.WithFields(apperr.FieldError{
-			Field: "pin", Code: ErrPINInvalid.Code, Message: fmt.Sprintf("必須為 %d 到 %d 位半形數字", minPINLen, maxPINLen),
+			Field: field, Code: ErrPINInvalid.Code, Message: fmt.Sprintf("必須為 %d 到 %d 位半形數字", minPINLen, maxPINLen),
 		})
 	}
 	for i := range len(pin) {
 		if pin[i] < '0' || pin[i] > '9' {
 			return ErrPINInvalid.WithFields(apperr.FieldError{
-				Field: "pin", Code: ErrPINInvalid.Code, Message: fmt.Sprintf("必須為 %d 到 %d 位半形數字", minPINLen, maxPINLen),
+				Field: field, Code: ErrPINInvalid.Code, Message: fmt.Sprintf("必須為 %d 到 %d 位半形數字", minPINLen, maxPINLen),
 			})
 		}
 	}

@@ -104,12 +104,15 @@ func (q *Queries) CreateMemberSession(ctx context.Context, arg CreateMemberSessi
 const findActiveSessionByID = `-- name: FindActiveSessionByID :one
 SELECT s.id, c.id AS current_character_id
 FROM identity.sessions AS s
+JOIN identity.accounts AS a ON a.id = s.account_id
 LEFT JOIN identity.characters AS c
     ON c.id = s.current_character_id AND c.account_id = s.account_id AND c.deleted_at IS NULL
 WHERE s.id = $1
   AND s.account_id = $2
   AND s.revoked_at IS NULL
   AND s.expires_at > $3
+  AND a.guest_expired_at IS NULL
+  AND a.merged_into IS NULL
 `
 
 type FindActiveSessionByIDParams struct {
@@ -123,7 +126,7 @@ type FindActiveSessionByIDRow struct {
 	CurrentCharacterID *uuid.UUID
 }
 
-// 在交易內重讀並確認呼叫者的 session 仍有效。
+// 在交易內重讀並確認呼叫者的 session 仍有效，帳號已結束訪客身分或已被合併時查不到。
 func (q *Queries) FindActiveSessionByID(ctx context.Context, arg FindActiveSessionByIDParams) (FindActiveSessionByIDRow, error) {
 	row := q.db.QueryRow(ctx, findActiveSessionByID, arg.ID, arg.AccountID, arg.Now)
 	var i FindActiveSessionByIDRow

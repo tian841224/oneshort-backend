@@ -155,12 +155,17 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		})
 	}
 	c.Identity = identity.New(identity.Deps{
-		Pool:                p.Pool,
-		Tx:                  c.Tx,
-		Redis:               p.Redis,
-		Clock:               p.Clock,
-		Logger:              p.Logger,
-		Sessions:            c.Control,
+		Pool:   p.Pool,
+		Tx:     c.Tx,
+		Redis:  p.Redis,
+		Clock:  p.Clock,
+		Logger: p.Logger,
+		Sessions: sessionBroadcaster{remote: c.Control, local: func() localSessions {
+			if c.Gateway == nil {
+				return nil
+			}
+			return c.Gateway
+		}},
 		Outbox:              c.Outbox,
 		PINMetrics:          p.Metrics,
 		PINPepper:           p.Config.PINPepper,
@@ -264,6 +269,7 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		Metrics:         p.Metrics,
 	})
 	if err != nil {
+		_ = c.Close()
 		return nil, err
 	}
 	c.Gateway = gw

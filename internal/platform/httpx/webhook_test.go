@@ -68,6 +68,9 @@ func TestWebhook_OriginOnlyOptionalForMountedPost(t *testing.T) {
 			rec := httptest.NewRecorder()
 			e.ServeHTTP(rec, req)
 			require.Equal(t, tc.status, rec.Code)
+			if tc.path != "/other/inbox/a" {
+				require.Equal(t, []string{"Origin"}, rec.Header().Values("Vary"))
+			}
 			if tc.status == http.StatusForbidden {
 				require.Equal(t, apperr.CodeAccessOriginRejected, decodeProblem(t, rec).Code)
 			}
