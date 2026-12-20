@@ -4,9 +4,11 @@
 package guild
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -89,11 +91,11 @@ func (m *Module) Routes() []httpx.Route {
 			URI: guildURI{}, Response: page.Page[announcementResponse]{},
 		},
 		{
-			Method: http.MethodPost, Path: "/guilds/:guildId/announcements", Access: httpx.AccessMember, Handler: m.handleCreateAnnouncement,
+			Method: http.MethodPost, Path: "/guilds/:guildId/announcements", Access: httpx.AccessMember, Handler: m.handleCreateAnnouncement, AuthorizeReplay: m.handleAuthorizeMemberReplay,
 			URI: guildURI{}, Request: createAnnouncementRequest{}, Response: announcementResponse{}, Status: http.StatusCreated,
 		},
 		{
-			Method: http.MethodPatch, Path: "/guilds/:guildId/announcements/:announcementId", Access: httpx.AccessMember, Handler: m.handleUpdateAnnouncement,
+			Method: http.MethodPatch, Path: "/guilds/:guildId/announcements/:announcementId", Access: httpx.AccessMember, Handler: m.handleUpdateAnnouncement, AuthorizeReplay: m.handleAuthorizeMemberReplay,
 			URI: announcementURI{}, Request: updateAnnouncementRequest{}, Response: announcementResponse{},
 		},
 		{
@@ -149,7 +151,7 @@ type guildURI struct {
 
 type createGuildRequest struct {
 	Name            string          `json:"name" binding:"required" contract:"minLength=1,maxLength=64" doc:"以原始輸入計算字數；去掉前後空白後不能是空的，也不能有控制字元。"`
-	DescriptionHTML string          `json:"description_html" contract:"maxLength=4000" doc:"伺服器以清理後的 HTML 計算長度，可見文字最多 2000 字、HTML 最多 4000 字；沒有可見文字時視為未填。"`
+	DescriptionHTML string          `json:"description_html" binding:"max=4000" doc:"原文最多 4000 字；清理後的 HTML 另外計算，可見文字最多 2000 字、HTML 最多 4000 字；沒有可見文字時視為未填。"`
 	IconURL         string          `json:"icon_url" contract:"maxLength=512" doc:"可公開讀取的 HTTPS 圖片直連，最多 512 字，不能含空白、控制字元與帳密；去掉前後空白後是空的視為未填。伺服器儲存前會實際讀取，原始檔不可超過 524,288 位元組，格式須為 PNG、JPEG、GIF 或 WebP。讀取前扣 media_preview 額度（依 IP、與 POST /media/previews 共用，不足回 429）。"`
 	JoinMode        domain.JoinMode `json:"join_mode" binding:"required"`
 	Password        string          `json:"password" contract:"maxLength=20" doc:"只在 join_mode 為 PASSWORD 時使用，另有 72 位元組上限；空字串視為未設定。"`
@@ -159,7 +161,7 @@ type createGuildRequest struct {
 
 type updateGuildRequest struct {
 	Name            opt.Optional[string]          `json:"name" contract:"nonnull,minLength=1,maxLength=64" doc:"以原始輸入計算字數；去掉前後空白後不能是空的，也不能有控制字元。"`
-	DescriptionHTML opt.Optional[string]          `json:"description_html" contract:"maxLength=4000" doc:"伺服器以清理後的 HTML 計算長度，可見文字最多 2000 字、HTML 最多 4000 字；沒有可見文字時視為未填。"`
+	DescriptionHTML opt.Optional[string]          `json:"description_html" contract:"maxLength=4000" doc:"原文最多 4000 字；清理後的 HTML 另外計算，可見文字最多 2000 字、HTML 最多 4000 字；沒有可見文字時視為未填。"`
 	IconURL         opt.Optional[string]          `json:"icon_url" contract:"maxLength=512" doc:"可公開讀取的 HTTPS 圖片直連，最多 512 字，不能含空白、控制字元與帳密；傳 null 或去掉前後空白後是空的會清除圖示。與已儲存的值不同時，伺服器儲存前會實際讀取，原始檔不可超過 524,288 位元組，格式須為 PNG、JPEG、GIF 或 WebP。讀取前扣 media_preview 額度（依 IP、與 POST /media/previews 共用，不足回 429）。與已儲存的值相同時不讀取也不扣額度。"`
 	JoinMode        opt.Optional[domain.JoinMode] `json:"join_mode" contract:"nonnull"`
 	Password        opt.Optional[string]          `json:"password" contract:"maxLength=20" doc:"只在 join_mode 為 PASSWORD 時使用，另有 72 位元組上限；空字串視為未設定。"`
@@ -300,6 +302,9 @@ func (m *Module) handleUpdateGuild(c *gin.Context) error {
 	if err := httpx.BindJSON(c, &req); err != nil {
 		return err
 	}
+	if err := requireRawHTMLLen("description_html", req.DescriptionHTML, domain.MaxDescriptionHTMLLen); err != nil {
+		return err
+	}
 	jmPatch := opt.Absent[domain.JoinMode]()
 	if req.JoinMode.IsNull() {
 		jmPatch = opt.Null[domain.JoinMode]()
@@ -341,6 +346,17 @@ func (m *Module) handleDisbandGuild(c *gin.Context) error {
 	}
 	c.Status(http.StatusNoContent)
 	return nil
+}
+
+// requireRawHTMLLen 在清洗前限制可省略富文字欄位的原文字元數，超長輸入不進入清洗、雜湊或圖示讀取。
+func requireRawHTMLLen(field string, v opt.Optional[string], limit int) error {
+	raw, ok := v.Value()
+	if !ok || utf8.RuneCountInString(raw) <= limit {
+		return nil
+	}
+	return apperr.ErrValidation.WithFields(apperr.FieldError{
+		Field: field, Code: apperr.CodeRequestValidationFailed, Message: fmt.Sprintf("長度不能超過 %d 個字元", limit),
+	})
 }
 
 func (q listGuildsQuery) toFilter() (ListFilter, error) {

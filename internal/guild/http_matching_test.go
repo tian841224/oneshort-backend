@@ -154,3 +154,39 @@ func TestGenerateRunRequest_RejectsInvalidRevisionAndSeatChanges(t *testing.T) {
 		})
 	}
 }
+
+func TestReplacePreferencesRequest_ListLimits(t *testing.T) {
+	id := uuid.UUID{1}
+	list := func(n int, item func(i int) string) string {
+		parts := make([]string, n)
+		for i := range parts {
+			parts[i] = item(i)
+		}
+		return strings.Join(parts, ",")
+	}
+	pref := func(bosses, slots int) string {
+		return fmt.Sprintf(`{"character_id":%q,"boss_ids":[%s],"time_slots":[%s]}`, id,
+			list(bosses, func(int) string { return fmt.Sprintf("%q", id) }),
+			list(slots, func(i int) string { return fmt.Sprint(i % 336) }))
+	}
+	body := func(items int, item string) string {
+		return `{"items":[` + list(items, func(int) string { return item }) + `]}`
+	}
+	for _, tc := range []struct {
+		name, ok, bad, field string
+	}{
+		{"items", body(100, pref(1, 1)), body(101, pref(1, 1)), "items"},
+		{"boss_ids", body(1, pref(64, 1)), body(1, pref(65, 1)), "items[0].boss_ids"},
+		{"time_slots", body(1, pref(1, 336)), body(1, pref(1, 337)), "items[0].time_slots"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.NoError(t, bindJSONForTest(t, tc.ok, &replacePreferencesRequest{}))
+			err := bindJSONForTest(t, tc.bad, &replacePreferencesRequest{})
+			testkit.RequireCode(t, err, apperr.CodeRequestValidationFailed)
+			ae, ok := apperr.As(err)
+			require.True(t, ok)
+			require.Len(t, ae.Fields, 1)
+			require.Equal(t, tc.field, ae.Fields[0].Field)
+		})
+	}
+}
