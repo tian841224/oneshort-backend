@@ -192,6 +192,25 @@ func TestPartyVisitorPassword_DirectJoinAndVoluntaryLeave(t *testing.T) {
 	s.visitorCaseJoin(t, player, room.ID, "latest", 204)
 }
 
+// 免審核的一般密碼房以申請自動入隊時，也要記下密碼已驗證：同帳號分身免重輸密碼，主動離隊後恢復看房。
+func TestPartyVisitorPassword_AutoAcceptedApplicationKeepsVerification(t *testing.T) {
+	s := newIdentityServer(t)
+	leader := s.member(t, "VAHEAD", 80)
+	player := s.member(t, "VAMAIN", 60)
+	alt := s.leaveAlt(t, player, "VAALT")
+	room, _ := s.createParty(t, leader, createBody(leader.characterID, s.firstRaidTargetID(t),
+		`"slots":[{},{},{}]`, `"requires_password":true`, `"password":"pass"`), http.StatusCreated)
+
+	joined, _ := s.apply(t, player, room.ID, `,"password":"pass"`, http.StatusCreated)
+	require.Equal(t, "ACCEPTED", joined.Status)
+	s.enterQuick(t, alt, room.ID, "", http.StatusNoContent)
+
+	s.removePartyMember(t, room.ID, player, "me?all=true", http.StatusNoContent)
+	left := s.partyDetail(t, player, room.ID)
+	require.True(t, left.Viewer.IsVisitor)
+	require.False(t, left.Viewer.IsMember)
+}
+
 func TestPartyVisitorPassword_ChangeDuringAdmission(t *testing.T) {
 	s := newIdentityServer(t)
 	leader := s.member(t, "VWAITL", 80)

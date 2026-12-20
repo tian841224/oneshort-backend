@@ -93,10 +93,13 @@ func patchRequired[T any](v *validator, field string, patch opt.Optional[T], dst
 	}
 }
 
-// StartsNow 判斷本次修改是否需要預先鎖定成員與其他即時隊伍。
+// startNowWindow 是把預約時間視為「現在」的容許範圍：客戶端送出的現在時間抵達伺服器時已稍微過去。
+const startNowWindow = time.Minute
+
+// StartsNow 判斷本次修改是否把預約改成立即開始：清空預約時間，或指定的時間落在 [now-1 分鐘, now]。
 func (p SettingsPatch) StartsNow(now time.Time) bool {
 	at, ok := p.ScheduledAt.Value()
-	return p.ScheduledAt.IsNull() || (ok && at.Equal(now))
+	return p.ScheduledAt.IsNull() || (ok && !at.Before(now.Add(-startNowWindow)) && !at.After(now))
 }
 
 // PendingRule 表示修改設定後必須取消的申請範圍。

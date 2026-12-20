@@ -173,6 +173,43 @@ func TestPartyChatWaitForInFlightMessage(t *testing.T) {
 	require.Len(t, s.partyMessages(t, leader, party.ID), 1)
 }
 
+func TestPartyChatJoinWaitsForInFlightVisitorMessage(t *testing.T) {
+	s := newIdentityServer(t)
+	leader := s.member(t, "MSGVHOST", 80)
+	visitor := s.member(t, "MSGVSEE", 60)
+	player := s.member(t, "MSGVJOIN", 60)
+	party, _ := s.createParty(t, leader, createBody(leader.characterID, s.firstRaidTargetID(t)), 201)
+	s.enterQuick(t, visitor, party.ID, "", http.StatusNoContent)
+	ctx := t.Context()
+	tx, err := s.pool.Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = testkit.Rollback(tx) }()
+	// 模擬看房者發言已通過資格檢查，但訊息還沒有提交。
+	var blocker int
+	require.NoError(t, tx.QueryRow(ctx, `SELECT pg_backend_pid() FROM party.party_visitors
+		WHERE party_id=$1 AND character_id=$2 FOR SHARE`, party.ID, visitor.characterID).Scan(&blocker))
+	_, err = tx.Exec(ctx, `INSERT INTO messaging.chat_messages
+		(channel_type,channel_id,sender_character_id,client_msg_id,body,created_at)
+		VALUES ('PARTY',$1,$2,gen_random_uuid(),'入隊前的看房發言',$3)`, party.ID, visitor.characterID, s.clk.Now())
+	require.NoError(t, err)
+	finished := make(chan result, 1)
+	go func() {
+		r, _ := s.send(t, http.MethodPost, "/parties/"+party.ID.String()+"/applications", randomIP(), player.token,
+			fmt.Sprintf(`{"character_id":%q}`, player.characterID))
+		finished <- r
+	}()
+	s.waitForPartyQueryLock(t, blocker, "party.party_visitors")
+	require.NoError(t, tx.Commit(ctx))
+	select {
+	case r := <-finished:
+		require.Equal(t, http.StatusCreated, r.status, string(r.body))
+	case <-time.After(6 * time.Second):
+		t.Fatal("等待入隊逾時")
+	}
+	require.Empty(t, s.partyMessages(t, player, party.ID))
+	require.Len(t, s.partyMessages(t, leader, party.ID), 1)
+}
+
 func (s identityServer) sendPartyChatAsync(t *testing.T, p principal.Principal, partyID uuid.UUID, body string) <-chan error {
 	t.Helper()
 	ctx := t.Context()
