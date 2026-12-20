@@ -91,50 +91,6 @@ func TestBan_RollbackAndCommit(t *testing.T) {
 	require.Nil(t, readSession(t, pool, admin.SessionID).revokedAt)
 }
 
-func TestBan_FollowsConcurrentMerge(t *testing.T) {
-	ctx := t.Context()
-	m, dc, pool, _, broadcast := newDiscordModule(t)
-	admin := banAdmin(t, m, dc, pool, "1001")
-	in := identity.BanInput{DiscordID: "2001"}
-	_, source := discordLoginAs(t, m, dc, principal.Principal{}, in.DiscordID)
-	_, target := registerMemberPrincipal(t, m, "BANMRG", "1234", "合併目標")
-	preview, err := m.LinkDiscord(ctx, target, banLinkInput(t, m, dc, target, in.DiscordID))
-	require.NoError(t, err)
-	require.NotNil(t, preview.MergePreview)
-	require.NotNil(t, preview.MergePreview.MergeToken)
-	fence, err := pool.Begin(ctx)
-	require.NoError(t, err)
-	defer func() { _ = testkit.Rollback(fence) }()
-	var blocker int
-	require.NoError(t, fence.QueryRow(ctx, `SELECT pg_backend_pid() FROM identity.accounts WHERE id=$1 FOR UPDATE`,
-		source.AccountID).Scan(&blocker))
-
-	var merged identity.ConfirmAccountMergeResult
-	mergeDone, banDone := make(chan error, 1), make(chan error, 1)
-	go func() {
-		var mergeErr error
-		merged, mergeErr = m.ConfirmAccountMerge(ctx, target, identity.ConfirmAccountMergeInput{MergeToken: *preview.MergePreview.MergeToken})
-		mergeDone <- mergeErr
-	}()
-	merging := banWaitForBlocker(t, pool, blocker)
-	go func() { banDone <- applyBan(ctx, m, pool, admin, in) }()
-	banWaitForBlocker(t, pool, merging)
-	require.NoError(t, fence.Commit(ctx))
-	require.NoError(t, <-mergeDone)
-	require.NoError(t, <-banDone)
-	require.Equal(t, target.AccountID, merged.AccountID)
-	p, err := m.Resolve(ctx, merged.Token)
-	require.NoError(t, err)
-	require.False(t, p.HasSession())
-	require.Len(t, broadcast.sessions(), 3)
-	require.Contains(t, broadcast.sessions(), source.SessionID)
-	require.Contains(t, broadcast.sessions(), target.SessionID)
-	var active int
-	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM identity.sessions
-		WHERE account_id=$1 AND revoked_at IS NULL`, target.AccountID).Scan(&active))
-	require.Zero(t, active)
-}
-
 func TestBan_RechecksSubjectAndActorAfterLock(t *testing.T) {
 	ctx := t.Context()
 	m, dc, pool, clk, broadcast := newDiscordModule(t)
@@ -143,7 +99,7 @@ func TestBan_RechecksSubjectAndActorAfterLock(t *testing.T) {
 	in := identity.BanInput{DiscordID: "2001"}
 	link, err := m.LinkDiscord(ctx, owner, banLinkInput(t, m, dc, owner, in.DiscordID))
 	require.NoError(t, err)
-	require.True(t, link.Linked)
+	require.True(t, link.HasPIN)
 	runWhileLocked := func(locked uuid.UUID, mutation string, advance time.Duration) error {
 		t.Helper()
 		tx, err := pool.Begin(ctx)

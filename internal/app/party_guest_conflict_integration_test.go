@@ -324,7 +324,7 @@ func TestPartyGuestConflict_ExistingMemberCancelsGuestApplication(t *testing.T) 
 func TestPartyGuestConflict_GuestRemovedWhileLoggingIn(t *testing.T) {
 	s, dc := newIdentityServerWithDiscord(t)
 	owner := s.member(t, "FORMMEM", 60)
-	subject := s.bindPartyMergeSource(t, owner)
+	subject := s.bindDiscordSubject(t, owner)
 	s.logoutBeforeGuest(t, owner)
 	leader := s.member(t, "FORMLDR", 80)
 	guest := s.guestActor(t)

@@ -13,7 +13,6 @@ import (
 const (
 	guestExpiryInterval     = 5 * time.Minute
 	guestPurgeInterval      = time.Hour
-	authCleanupInterval     = time.Hour
 	sessionPurgeCron        = "0 4 * * *"
 	sessionPurgeCatchUpSpan = 24 * time.Hour
 )
@@ -46,14 +45,6 @@ func (m *Module) Jobs() []scheduler.Job {
 			},
 			Run: func(ctx context.Context, _ time.Time) error {
 				_, err := m.PurgeInactiveSessions(ctx)
-				return err
-			},
-		},
-		{
-			Name:  "identity.auth-cleanup",
-			Every: authCleanupInterval,
-			Run: func(ctx context.Context, _ time.Time) error {
-				_, err := m.CleanupExpiredMergeIntents(ctx)
 				return err
 			},
 		},

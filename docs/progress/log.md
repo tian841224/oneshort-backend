@@ -1316,3 +1316,13 @@
 - **其他**　並發設定 PIN 時，交易外讀到沒有 PIN、取得帳號鎖時已被設定的請求改為重跑一次並先預扣節流，錯誤的舊 PIN 會計入 PIN 錯誤節流（#161 的 Claude 審查 F1）。framework/10 的頭像與公會圖示 CDN 快取補上前端只用不帶 `crossorigin` 的 `<img>` 載入的前提與驗收步驟。
 - **做了哪些小型決定**　C80 補上看房者、C169、C172（design/08）；design/03、framework/04 同步。
 - **下一步**　本批 PR（#164）合併後開第三批（公會與資料庫）。
+
+## 2026-12-20 — 移除帳號合併（H-9，C173）
+- **分支／PR**：`feat/remove-account-merge`，開 PR 前合併 `develop` 的 `b124df9`
+- **完成**：
+  - 一個 Discord 只能綁在一個帳號。綁定已被其他帳號綁定的 Discord 回 409 `IDENTITY_DISCORD_TAKEN`，封禁先於衝突判斷，衝突不撤銷任何 session。
+  - 移除合併預覽、`merge_token`、`POST /me/account-merges`、`identity.auth-cleanup` 與各模組的 `MergeAccounts`；新 migration `20261220120000_identity_drop_merge_intents.sql` 刪除 `identity.merge_intents`。`identity.Wire` 改為 `(parties, messaging)`。
+  - 保留 `accounts.merged_into` 與所有未合併過濾，既有已合併帳號維持原狀。
+- **未完成／已知限制**：`identity.direct_peers_v` 已沒有查詢使用，依決定保留。
+- **做了哪些小型決定**：C173（design/08）；`/me/identities/discord` 不再宣告 409 的 `Errors`，改由 `ErrorCode` 列舉涵蓋；ADR-DRAFT-32 標記取代。
+- **下一步**：其餘架構審查項目依序處理。

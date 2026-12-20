@@ -7,20 +7,15 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/tian841224/oneshort-backend/internal/identity/discord"
 	"github.com/tian841224/oneshort-backend/internal/identity/sqlcgen"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
-	"github.com/tian841224/oneshort-backend/internal/platform/crypto"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
-
-// mergeIntentTTL 是 Discord 綁定衝突時產生的一次性合併確認 token 有效時間。
-const mergeIntentTTL = 5 * time.Minute
 
 // LinkDiscordInput 是會員綁定 Discord 的輸入。
 type LinkDiscordInput struct {
@@ -29,14 +24,12 @@ type LinkDiscordInput struct {
 	StateCookie string
 }
 
-// LinkDiscordResult 是綁定 Discord 的結果：Linked 為 true 表示直接綁定完成；否則附帶 MergePreview。
+// LinkDiscordResult 是綁定 Discord 的結果。
 type LinkDiscordResult struct {
-	Linked       bool
-	HasPIN       bool
-	MergePreview *MergePreview
+	HasPIN bool
 }
 
-// LinkDiscord 為已登入會員綁定 Discord。若屬於另一個帳號則回傳合併預覽，沒有阻擋項目才核發一次性憑證。
+// LinkDiscord 為已登入會員綁定 Discord。這個 Discord 已綁在其他帳號時回傳 ErrDiscordTaken，需由原帳號先解除綁定。
 func (m *Module) LinkDiscord(ctx context.Context, p principal.Principal, in LinkDiscordInput) (LinkDiscordResult, error) {
 	if !p.HasSession() {
 		return LinkDiscordResult{}, apperr.ErrSessionRequired
@@ -70,10 +63,6 @@ func (m *Module) LinkDiscord(ctx context.Context, p principal.Principal, in Link
 		return LinkDiscordResult{}, err
 	}
 	newIdentityID := ids[0]
-	mergeToken, mergeTokenHash, err := crypto.NewToken()
-	if err != nil {
-		return LinkDiscordResult{}, err
-	}
 
 	var (
 		out             LinkDiscordResult
@@ -95,19 +84,7 @@ func (m *Module) LinkDiscord(ctx context.Context, p principal.Principal, in Link
 			return fmt.Errorf("identity.LinkDiscord: 鎖定 Discord 身分失敗: %w", err)
 		}
 
-		preBySubject, err := q.FindAuthIdentityByProviderSubject(ctx, sqlcgen.FindAuthIdentityByProviderSubjectParams{
-			Provider: providerDiscord,
-			Subject:  discordUser.ID,
-		})
-		if err != nil && !db.IsNoRows(err) {
-			return fmt.Errorf("identity.LinkDiscord: 預先查詢 Discord 綁定失敗: %w", err)
-		}
-
-		lockIDs := []uuid.UUID{p.AccountID}
-		if err == nil && preBySubject.AccountID != p.AccountID {
-			lockIDs = append(lockIDs, preBySubject.AccountID)
-		}
-		accounts, err := lockAccountsMap(ctx, q, lockIDs...)
+		accounts, err := lockAccountsMap(ctx, q, p.AccountID)
 		if err != nil {
 			return err
 		}
@@ -167,7 +144,7 @@ func (m *Module) LinkDiscord(ctx context.Context, p principal.Principal, in Link
 				bizErr = banErr
 				return nil
 			}
-			out = LinkDiscordResult{Linked: true, HasPIN: callerAcc.PinHash != nil}
+			out = LinkDiscordResult{HasPIN: callerAcc.PinHash != nil}
 			return nil
 		}
 
@@ -175,148 +152,57 @@ func (m *Module) LinkDiscord(ctx context.Context, p principal.Principal, in Link
 			return ErrDiscordAlreadyLinked
 		}
 
-		if db.IsNoRows(subErr) {
-			callerBanned, err := q.HasActiveBanForAccount(ctx, sqlcgen.HasActiveBanForAccountParams{
+		// 封禁先於「已綁其他帳號」判斷：Discord 身分被封禁時一律回封禁錯誤，不透露它是否已綁在其他帳號。
+		callerBanned, err := q.HasActiveBanForAccount(ctx, sqlcgen.HasActiveBanForAccountParams{
+			AccountID: p.AccountID,
+			Now:       &now,
+		})
+		if err != nil {
+			return fmt.Errorf("identity.LinkDiscord: 檢查呼叫端封禁狀態失敗: %w", err)
+		}
+		identBanned, err := q.HasActiveBanForIdentity(ctx, sqlcgen.HasActiveBanForIdentityParams{
+			Provider: providerDiscord,
+			Subject:  discordUser.ID,
+			Now:      &now,
+		})
+		if err != nil {
+			return fmt.Errorf("identity.LinkDiscord: 檢查登入身分封禁狀態失敗: %w", err)
+		}
+		if callerBanned || identBanned {
+			ids, err := q.RevokeAllAccountSessions(ctx, sqlcgen.RevokeAllAccountSessionsParams{
 				AccountID: p.AccountID,
-				Now:       &now,
+				RevokedAt: &now,
 			})
 			if err != nil {
-				return fmt.Errorf("identity.LinkDiscord: 檢查呼叫端封禁狀態失敗: %w", err)
+				return fmt.Errorf("identity.LinkDiscord: 撤銷遭封禁帳號的 session 失敗: %w", err)
 			}
-			identBanned, err := q.HasActiveBanForIdentity(ctx, sqlcgen.HasActiveBanForIdentityParams{
-				Provider: providerDiscord,
-				Subject:  discordUser.ID,
-				Now:      &now,
-			})
-			if err != nil {
-				return fmt.Errorf("identity.LinkDiscord: 檢查登入身分封禁狀態失敗: %w", err)
-			}
-			if callerBanned || identBanned {
-				ids, err := q.RevokeAllAccountSessions(ctx, sqlcgen.RevokeAllAccountSessionsParams{
-					AccountID: p.AccountID,
-					RevokedAt: &now,
-				})
-				if err != nil {
-					return fmt.Errorf("identity.LinkDiscord: 撤銷遭封禁帳號的 session 失敗: %w", err)
-				}
-				revokedSessions = append(revokedSessions, ids...)
-				bannedAccountID = p.AccountID
-				bizErr = ErrAccountBanned
-				return nil
-			}
-
-			err = q.InsertAuthIdentity(ctx, sqlcgen.InsertAuthIdentityParams{
-				ID:        newIdentityID,
-				AccountID: p.AccountID,
-				Provider:  providerDiscord,
-				Subject:   discordUser.ID,
-				CreatedAt: now,
-			})
-			if db.IsUniqueViolation(err, "auth_identities_account_provider_uq") || db.IsUniqueViolation(err, "auth_identities_provider_subject_uq") {
-				return ErrDiscordAlreadyLinked
-			}
-			if err != nil {
-				return fmt.Errorf("identity.LinkDiscord: 新增登入身分失敗: %w", err)
-			}
-			out = LinkDiscordResult{Linked: true, HasPIN: callerAcc.PinHash != nil}
+			revokedSessions = append(revokedSessions, ids...)
+			bannedAccountID = p.AccountID
+			bizErr = ErrAccountBanned
 			return nil
 		}
 
-		// Discord 已綁定另一個帳號：鎖定雙方角色並建立合併預覽。
-		sourceAcc, ok := accounts[curBySubject.AccountID]
-		if !ok || sourceAcc.Kind != string(principal.KindMember) || sourceAcc.MergedInto != nil {
+		if subErr == nil {
+			return ErrDiscordTaken
+		}
+
+		err = q.InsertAuthIdentity(ctx, sqlcgen.InsertAuthIdentityParams{
+			ID:        newIdentityID,
+			AccountID: p.AccountID,
+			Provider:  providerDiscord,
+			Subject:   discordUser.ID,
+			CreatedAt: now,
+		})
+		if db.IsUniqueViolation(err, "auth_identities_provider_subject_uq") {
+			return ErrDiscordTaken
+		}
+		if db.IsUniqueViolation(err, "auth_identities_account_provider_uq") {
 			return ErrDiscordAlreadyLinked
 		}
-
-		chars, err := q.LockAccountMergeCharacters(ctx, []uuid.UUID{sourceAcc.ID, callerAcc.ID})
 		if err != nil {
-			return fmt.Errorf("identity.LinkDiscord: 鎖定角色失敗: %w", err)
+			return fmt.Errorf("identity.LinkDiscord: 新增登入身分失敗: %w", err)
 		}
-
-		sourceBanned, err := q.HasActiveBanForAccount(ctx, sqlcgen.HasActiveBanForAccountParams{
-			AccountID: sourceAcc.ID,
-			Now:       &now,
-		})
-		if err != nil {
-			return fmt.Errorf("identity.LinkDiscord: 檢查來源帳號封禁狀態失敗: %w", err)
-		}
-		targetBanned, err := q.HasActiveBanForAccount(ctx, sqlcgen.HasActiveBanForAccountParams{
-			AccountID: callerAcc.ID,
-			Now:       &now,
-		})
-		if err != nil {
-			return fmt.Errorf("identity.LinkDiscord: 檢查目標帳號封禁狀態失敗: %w", err)
-		}
-
-		blockers := []MergeBlocker{}
-		if sourceBanned {
-			ids, err := q.RevokeAllAccountSessions(ctx, sqlcgen.RevokeAllAccountSessionsParams{
-				AccountID: sourceAcc.ID,
-				RevokedAt: &now,
-			})
-			if err != nil {
-				return fmt.Errorf("identity.LinkDiscord: 撤銷遭封禁來源帳號的 session 失敗: %w", err)
-			}
-			revokedSessions = append(revokedSessions, ids...)
-			blockers = append(blockers, MergeBlocker{
-				Code:    "SOURCE_ACCOUNT_BANNED",
-				Message: "這個 Discord 所屬帳號目前已被封禁，無法合併",
-			})
-		}
-		if targetBanned {
-			ids, err := q.RevokeAllAccountSessions(ctx, sqlcgen.RevokeAllAccountSessionsParams{
-				AccountID: callerAcc.ID,
-				RevokedAt: &now,
-			})
-			if err != nil {
-				return fmt.Errorf("identity.LinkDiscord: 撤銷遭封禁目標帳號的 session 失敗: %w", err)
-			}
-			revokedSessions = append(revokedSessions, ids...)
-			blockers = append(blockers, MergeBlocker{
-				Code:    "TARGET_ACCOUNT_BANNED",
-				Message: "目前帳號已被封禁，無法合併",
-			})
-		}
-
-		related, err := m.parties.ListMergeBlockers(ctx, tx, sourceAcc.ID, callerAcc.ID)
-		if err != nil {
-			return fmt.Errorf("identity.LinkDiscord: 查詢合併阻擋項目失敗: %w", err)
-		}
-		blockers = append(blockers, related...)
-		sourceChars := summarizeCharacters(chars, sourceAcc.ID)
-		targetChars := summarizeCharacters(chars, callerAcc.ID)
-		warnings := buildMergeWarnings(sourceAcc, sourceChars, targetChars)
-
-		preview := MergePreview{
-			SourceAccount: MergeAccountSummary{
-				ID:         sourceAcc.ID,
-				HasPIN:     sourceAcc.PinHash != nil,
-				HasDiscord: true,
-				Characters: sourceChars,
-			},
-			TargetAccount: MergeAccountSummary{
-				ID:         callerAcc.ID,
-				HasPIN:     callerAcc.PinHash != nil,
-				HasDiscord: false,
-				Characters: targetChars,
-			},
-			Blockers: blockers,
-			Warnings: warnings,
-		}
-		if len(blockers) == 0 {
-			expiresAt := now.Add(mergeIntentTTL)
-			if err := q.InsertMergeIntent(ctx, sqlcgen.InsertMergeIntentParams{
-				TokenHash:       mergeTokenHash,
-				SourceAccountID: sourceAcc.ID,
-				TargetAccountID: callerAcc.ID,
-				ExpiresAt:       expiresAt,
-			}); err != nil {
-				return fmt.Errorf("identity.LinkDiscord: 建立合併確認憑證失敗: %w", err)
-			}
-			preview.MergeToken = &mergeToken
-			preview.ExpiresAt = &expiresAt
-		}
-		out = LinkDiscordResult{Linked: false, MergePreview: &preview}
+		out = LinkDiscordResult{HasPIN: callerAcc.PinHash != nil}
 		return nil
 	})
 	if err != nil {
@@ -409,9 +295,6 @@ func (m *Module) UnlinkDiscord(ctx context.Context, p principal.Principal) error
 			Provider:  providerDiscord,
 		}); err != nil {
 			return fmt.Errorf("identity.UnlinkDiscord: 刪除登入身分失敗: %w", err)
-		}
-		if err := q.DeleteMergeIntentsForAccount(ctx, p.AccountID); err != nil {
-			return fmt.Errorf("identity.UnlinkDiscord: 清除合併確認憑證失敗: %w", err)
 		}
 		return nil
 	})

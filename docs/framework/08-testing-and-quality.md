@@ -116,7 +116,7 @@ export ONESHORT_TEST_POSTGRES_URL=postgres://oneshort:oneshort@localhost:54329/p
 
 **人工審查與整合測試**。依 [framework/03](03-module-anatomy.md) 核對組裝方法的呼叫者、實際 SQL 使用的交易及授權時點。交易測試涵蓋 callback 成功但提交失敗、重試成功與重試耗盡。確認失敗回傳零值，成功只回傳最後一次結果。共用交易測試可集中驗證重試機制，用例另驗證結果處理。
 
-身分與非同步時序的回歸案例要涵蓋「入口看到的狀態已過時」：通知異動使用撤銷／過期的 Principal，帳號合併使用與資料庫目前角色不同的 Principal；即時撤銷使用尚未送出的私密事件，並驗證重新訂閱不能恢復舊事件。重新同步以受控阻塞的 resolver 驗證接收迴圈仍可處理事件、重疊批次與關機會取消工作，不能只驗證恢復成功後的結果。
+身分與非同步時序的回歸案例要涵蓋「入口看到的狀態已過時」：通知異動使用撤銷／過期的 Principal；即時撤銷使用尚未送出的私密事件，並驗證重新訂閱不能恢復舊事件。重新同步以受控阻塞的 resolver 驗證接收迴圈仍可處理事件、重疊批次與關機會取消工作，不能只驗證恢復成功後的結果。
 
 archcheck 的規則要改時，同時改 `scripts/archcheck/archcheck_test.go` 與本表。模組邊界重構時的逐項驗證清單見 [module-boundaries §5](../../.claude/skills/module-boundaries/SKILL.md#5-用證據驗證調整)。
 

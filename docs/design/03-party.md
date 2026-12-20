@@ -200,7 +200,7 @@ covers:
 | `GUEST_EXPIRED` | `party.member_left`（隊伍房間） | 原隊長仍在隊時收到 `party.member_left`。訪客與接任者不另收通知 | 訪客隊長離開時由席位最前的其他玩家接任，略過手動佔位。無人可接時改走 `LEADER_EXPIRED` 關團（C85） |
 | `GUILD_LEFT` | `party.member_left` 與更新或關團事件 | 仍在隊的原隊長收到 `party.member_left`。離會者由公會模組送 `guild.member_left` | 移除同帳號所有角色，原隊長離會時依席位順序交給其他玩家。接任只透過隊伍更新告知，無人接任用 `EMPTY` 關團（C92） |
 | `PARTY_CLOSED` | 不送 `party.member_left`，只送 `party.closed` | 見下表 | 所有仍在的成員同交易寫入 |
-| `REMOVED_BY_EDIT` | `party.member_left`（隊伍房間） | 隊長收到 `party.member_left`，被移出玩家必收 `party.member_removed` | 同帳號合併一次。隊長移出自己的分身不通知自己，手動佔位不送離隊事件與通知，不計入被踢次數 |
+| `REMOVED_BY_EDIT` | `party.member_left`（隊伍房間） | 隊長收到 `party.member_left`，被移出玩家必收 `party.member_removed` | 同帳號只通知一次。隊長移出自己的分身不通知自己，手動佔位不送離隊事件與通知，不計入被踢次數 |
 
 **`close_reason`**（皆送 `party.closed`，`data.close_reason` 帶原因；同交易取消待審申請並對申請人送 `party.application_auto_cancelled`）
 
@@ -263,8 +263,6 @@ covers:
 | `ListGuildBossAssignments(ctx, q, guildID, cycle) ([]uuid.UUID, error)` | guild | 查詢指定公會在 `[cycle.Start, cycle.End)` 已佔席的角色，按角色 ID 升序去重。配對只排除這些角色，既有隊伍不佔用本次配對的帳號同日名額（C104） |
 | `ListAccountGuildSchedule(ctx, q, accountID, guildID, from, to) ([]GuildScheduleItem, error)` | guild | 查詢指定公會現任會員在 `[from, to)` 仍佔席的啟用角色，每隊每角色一筆，依開打時間、隊伍 ID、角色 ID 升序排列 |
 | `OnGuestExpired(ctx, tx, accountID) (leftParty bool, cancelledApplications int, err error)` | identity | 呼叫端已鎖定訪客帳號。沿用同一交易結束隊伍身分，回傳是否實際離隊及這次取消的待審數（C84、C85） |
-| `ListMergeBlockers(ctx, q, sourceID, targetID)` | identity | 雙方帳號與角色已鎖定，依目前成員資格和待審申請回報會員合併阻擋原因，不包含房間或角色資訊 |
-| `MergeAccounts(ctx, tx, sourceID, targetID)` | identity | 按 ID 鎖定雙方仍在隊或來源有檢視資格的隊伍，重驗阻擋條件並撤銷來源資格 |
 | `GetMemberCapabilities(ctx, q, partyID, principal)` | messaging、guide、realtime 房間授權 | 回傳 `{IsMember, IsManager, IsVisitor, HasPendingApplication}` |
 | `GetChatAfterID(ctx, q, partyID, principal)` | messaging | 在讀取訊息的同一份快照中確認成員或看房者的隊聊資格，回傳不含在結果內的訊息編號下界。無資格時回 `PARTY_NOT_FOUND` |
 | `LockChatSender(ctx, tx, partyID, accountID, characterID)` | messaging | 在發言交易中依序鎖定目前角色、公會資格（如適用）與成員或看房者的發言資格，已關團或不符資格回 `ACCESS_FORBIDDEN` |
@@ -280,9 +278,7 @@ covers:
 
 佔席與行事曆查詢都按開打時間篩選，只計入`RECRUITING` 或 `ACTIVE`的公會預約 BOSS 隊伍，涵蓋配對與手動建隊，排除離隊紀錄與手動佔位。`GuildScheduleItem` 回傳 `party_id`、`character_id`、`boss_id`、`scheduled_at`（UTC）、`target_name`、`character_name`、`character_code`（可為 `null`）。手動自訂 BOSS 時 `boss_id` 為 `null`，`target_name` 顯示自訂名稱。
 
-party 實作 `identity.PartyLifecycle`。`ListMergeBlockers` 供會員帳號合併前檢查。`identity.GuestLifecycleHook.OnGuestExpired` 只處理結束身分的訪客帳號。訪客註冊新會員時原地升級，保留所有隊伍資格，不呼叫此方法。
-
-會員合併保留角色的參與歷史、聊天與隱藏中的預約席位。若等鎖期間隊伍重新招募而造成阻擋，回傳 `PARTY_CONCURRENT_CHANGE` 並回滾。成功時清除來源全部角色的公開隊伍看房紀錄及來源帳號的 24 小時密碼檢視授權，撤銷來源的相關房間訂閱。目標原有的資格與其他帳號不受影響（C147）。
+party 實作 `identity.PartyLifecycle`。`identity.GuestLifecycleHook.OnGuestExpired` 只處理結束身分的訪客帳號。訪客註冊新會員時原地升級，保留所有隊伍資格，不呼叫此方法。
 
 `OnGuestExpired` 從 `party.guest_activity_v` 取出不重複的隊伍 ID，依 ID 升序一次鎖定隊伍。只取消仍待審的訪客申請，重讀在隊名單後由 `domain.Policy.PlanGuestDeparture` 決定離隊、交接或關團，最後清除訪客的看房及檢視授權。重跑不會重複通知。若沒有剩餘資格，回傳 `false, 0, nil`。詳見 [身分與工作階段 §5](02-identity-and-session.md#5-訪客生命週期) 與 [ADR-DRAFT-23](../adr/ADR-DRAFT-23-guest-lifecycle.md)。
 
@@ -303,7 +299,7 @@ party 實作 `identity.PartyLifecycle`。`ListMergeBlockers` 供會員帳號合�
 
 ## 7. 參與歷史與隊伍聊天
 
-`GET /me/party-history` 依 session 帳號查詢所有角色（含停用角色與會員帳號合併取得的角色）的參與期間（`party.member_periods_v`）。公會隊伍先依目前會員資格過濾，再計算總數與分頁。同隊只列一次，仍在隊或最後一次離隊未滿 30 天才顯示。關團後保留，永久刪隊時隨成員紀錄移除。依 `joined_at DESC, party_id DESC` 排序，使用 `cursor`，`limit` 預設 20、最大 100。回應含 `items, next_cursor, total`，總數不受游標影響（C75）。
+`GET /me/party-history` 依 session 帳號查詢所有角色（含停用角色）的參與期間（`party.member_periods_v`）。公會隊伍先依目前會員資格過濾，再計算總數與分頁。同隊只列一次，仍在隊或最後一次離隊未滿 30 天才顯示。關團後保留，永久刪隊時隨成員紀錄移除。依 `joined_at DESC, party_id DESC` 排序，使用 `cursor`，`limit` 預設 20、最大 100。回應含 `items, next_cursor, total`，總數不受游標影響（C75）。
 
 - 每筆含 `party_id, title, kind, type, joined_at, role, member_count`。隊名與類型讀最新值，加入時間取首次加入，曾任隊長就顯示 `LEADER`。
 - 還有角色在隊時顯示目前人數。帳號最後一個角色離開後顯示該批離隊前的佔位總數，包含離隊者與手動佔位。同筆編輯移出多人的人數一致。真實角色離隊時一併寫入 `member_count_at_leave`（1–6）與 `left_revision`（該次隊伍版本），依版本取最後一批，避免不同主機的時鐘誤差改變先後順序。兩欄都可空，但須同時存在或同時為空。
@@ -718,7 +714,7 @@ CLOSED                       唯讀，不能修改、不能重新顯示
 - 個人參與歷史以帳號為單位：同一帳號多個角色參加同一隊伍只算一筆；只要曾是隊長，就記為隊長。 公會隊伍只顯示目前仍是該公會成員的紀錄。
 - 只顯示最近 30 天內仍有參與的隊伍；依加入時間新到舊排列。離隊或被踢後紀錄保留，之後別人在該隊的活動不會延長已離隊者的顯示期間。
 - 顯示隊名、類型、首次加入日期、角色（隊長／成員）、最後一次離隊當下的人數（仍在隊時顯示目前人數）。不含密碼與訪客身分。
-- 關團、取消申請與停用角色不會移除參與歷史。永久刪除隊伍或帳號時移除對應紀錄。兩個會員帳號合併時歷史一起合併（保留最早加入時間、最新摘要、隊長身分）。訪客登入既有會員時，訪客歷史不轉入會員帳號。
+- 關團、取消申請與停用角色不會移除參與歷史。永久刪除隊伍或帳號時移除對應紀錄。訪客登入既有會員時，訪客歷史不轉入會員帳號。
 
 ### 17. 隊伍聊天
 

@@ -1,7 +1,7 @@
 //go:build integration
 
 // 用途：identity 排程清理用例的整合測試（需要真的 PostgreSQL），驗證訪客過期標記、
-// 已過期訪客刪除、失效 session 刪除、過期合併憑證刪除、冪等性、跨批次掃描與 SKIP LOCKED。
+// 已過期訪客刪除、失效 session 刪除、冪等性、跨批次掃描與 SKIP LOCKED。
 
 package identity_test
 
@@ -42,19 +42,6 @@ func insertSessionRow(t *testing.T, pool *db.Pool, accountID uuid.UUID, createdA
 	)
 	require.NoError(t, err)
 	return sessionID
-}
-
-func insertMergeIntentRow(t *testing.T, pool *db.Pool, sourceID, targetID uuid.UUID, expiresAt time.Time) []byte {
-	t.Helper()
-	_, hash, err := crypto.NewToken()
-	require.NoError(t, err)
-	_, err = pool.Exec(context.Background(), `
-		INSERT INTO identity.merge_intents (token_hash, source_account_id, target_account_id, expires_at)
-		VALUES ($1, $2, $3, $4)`,
-		hash, sourceID, targetID, expiresAt,
-	)
-	require.NoError(t, err)
-	return hash
 }
 
 func TestExpireInactiveGuests_LifecycleAndBoundary(t *testing.T) {
@@ -309,51 +296,6 @@ func TestPurgeInactiveSessions_RetentionBoundaryAndSkipLocked(t *testing.T) {
 	require.Zero(t, deleted3)
 }
 
-func TestCleanupExpiredMergeIntents_DeletesExpiredAndSkipsLocked(t *testing.T) {
-	m, pool, clk := newModule(t)
-	ctx := context.Background()
-	now := clk.Now()
-
-	sourceID := uuid.Must(uuid.NewV7())
-	targetID := uuid.Must(uuid.NewV7())
-	for _, id := range []uuid.UUID{sourceID, targetID} {
-		_, err := pool.Exec(ctx, `INSERT INTO identity.accounts (id, kind, created_at) VALUES ($1, 'MEMBER', $2)`, id, now)
-		require.NoError(t, err)
-	}
-
-	expiredBoundary := insertMergeIntentRow(t, pool, sourceID, targetID, now)
-	expiredLocked := insertMergeIntentRow(t, pool, sourceID, targetID, now.Add(-time.Minute))
-	validIntent := insertMergeIntentRow(t, pool, sourceID, targetID, now.Add(time.Minute))
-
-	lockTx, err := pool.Begin(ctx)
-	require.NoError(t, err)
-	defer func() { _ = lockTx.Rollback(ctx) }()
-	var locked []byte
-	require.NoError(t, lockTx.QueryRow(ctx, `SELECT token_hash FROM identity.merge_intents WHERE token_hash = $1 FOR UPDATE`, expiredLocked).Scan(&locked))
-
-	deleted, err := m.CleanupExpiredMergeIntents(ctx)
-	require.NoError(t, err)
-	require.EqualValues(t, 1, deleted)
-
-	var exists bool
-	require.NoError(t, pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM identity.merge_intents WHERE token_hash = $1)`, expiredBoundary).Scan(&exists))
-	require.False(t, exists)
-	require.NoError(t, pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM identity.merge_intents WHERE token_hash = $1)`, expiredLocked).Scan(&exists))
-	require.True(t, exists)
-	require.NoError(t, pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM identity.merge_intents WHERE token_hash = $1)`, validIntent).Scan(&exists))
-	require.True(t, exists)
-
-	require.NoError(t, lockTx.Rollback(ctx))
-
-	deleted2, err := m.CleanupExpiredMergeIntents(ctx)
-	require.NoError(t, err)
-	require.EqualValues(t, 1, deleted2)
-
-	deleted3, err := m.CleanupExpiredMergeIntents(ctx)
-	require.NoError(t, err)
-	require.Zero(t, deleted3)
-}
-
 func TestExpireInactiveGuests_ConcurrentTouchPreventsFalseExpiry(t *testing.T) {
 	m, pool, clk := newModule(t)
 	ctx := context.Background()
@@ -462,40 +404,6 @@ func TestPurgeInactiveSessions_DeletesAcrossMultipleBatches(t *testing.T) {
 	for _, id := range []uuid.UUID{active1, active2} {
 		var exists bool
 		require.NoError(t, pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM identity.sessions WHERE id = $1)`, id).Scan(&exists))
-		require.True(t, exists)
-	}
-}
-
-func TestCleanupExpiredMergeIntents_DeletesAcrossMultipleBatches(t *testing.T) {
-	m, pool, clk := newModule(t)
-	ctx := context.Background()
-	now := clk.Now()
-
-	sourceID := uuid.Must(uuid.NewV7())
-	targetID := uuid.Must(uuid.NewV7())
-	for _, id := range []uuid.UUID{sourceID, targetID} {
-		_, err := pool.Exec(ctx, `INSERT INTO identity.accounts (id, kind, created_at) VALUES ($1, 'MEMBER', $2)`, id, now)
-		require.NoError(t, err)
-	}
-
-	_, err := pool.Exec(ctx, `
-		INSERT INTO identity.merge_intents (token_hash, source_account_id, target_account_id, expires_at)
-		SELECT decode(md5(g::text) || md5((g + 20000)::text), 'hex'), $1, $2, $3
-		FROM generate_series(1, 505) AS g`,
-		sourceID, targetID, now.Add(-time.Minute),
-	)
-	require.NoError(t, err)
-	valid1 := insertMergeIntentRow(t, pool, sourceID, targetID, now.Add(time.Minute))
-	valid2 := insertMergeIntentRow(t, pool, sourceID, targetID, now.Add(2*time.Minute))
-
-	deleted, err := m.CleanupExpiredMergeIntents(ctx)
-	require.NoError(t, err)
-	require.EqualValues(t, 505, deleted)
-
-	require.Equal(t, 2, count(t, pool, "merge_intents"))
-	for _, hash := range [][]byte{valid1, valid2} {
-		var exists bool
-		require.NoError(t, pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM identity.merge_intents WHERE token_hash = $1)`, hash).Scan(&exists))
 		require.True(t, exists)
 	}
 }

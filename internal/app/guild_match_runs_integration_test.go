@@ -508,7 +508,7 @@ func TestGuildMatchRuns_OneCharacterOnTwoTeams(t *testing.T) {
 	f.config(t, 1, true, false)
 	d := f.draft(t)
 	require.Len(t, d.Parties, 2)
-	f.bindPartyMergeSource(t, f.leader)
+	f.bindDiscordSubject(t, f.leader)
 	f.config(t, 1, true, true)
 	body := fmt.Sprintf(`{"revision":1,"overrides":[{"party_index":1,"leader_character_id":%q,"character_ids":[%q]}]}`, f.leader.characterID, f.leader.characterID)
 	got := f.match(t, http.MethodPost, d.generation(), body)

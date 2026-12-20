@@ -31,11 +31,10 @@ func TestJobs_ConfigurationAndSessionPurgeSchedule(t *testing.T) {
 	for _, j := range jobs {
 		byName[j.Name] = j
 	}
-	require.Len(t, byName, 4)
+	require.Len(t, byName, 3)
 
 	require.Equal(t, 5*time.Minute, byName["identity.guest-expiry"].Every)
 	require.Equal(t, time.Hour, byName["identity.guest-purge"].Every)
-	require.Equal(t, time.Hour, byName["identity.auth-cleanup"].Every)
 
 	purge := byName["identity.session-purge"]
 	require.Zero(t, purge.Every)

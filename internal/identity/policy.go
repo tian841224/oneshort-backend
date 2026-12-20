@@ -143,22 +143,6 @@ func canUnlinkDiscord(kind principal.Kind, hasPIN bool, codedChars int) error {
 	return nil
 }
 
-// canConfirmAccountMerge：只有正式會員可以確認帳號合併。
-func canConfirmAccountMerge(kind principal.Kind) error {
-	if kind != principal.KindMember {
-		return apperr.ErrMemberRequired
-	}
-	return nil
-}
-
-// canMergeAccounts：合併雙方都必須是未合併的正式會員帳號。
-func canMergeAccounts(sourceKind, targetKind principal.Kind, sourceMerged, targetMerged bool) error {
-	if sourceKind != principal.KindMember || targetKind != principal.KindMember || sourceMerged || targetMerged {
-		return ErrMergeTokenInvalid
-	}
-	return nil
-}
-
 // canUseDevSessions：開發用免 PIN 登入僅在明確允許的本機環境啟用。
 func canUseDevSessions(allowed bool) error {
 	if !allowed {

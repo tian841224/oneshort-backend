@@ -233,7 +233,7 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		Guild:    c.Guild,
 		Outbox:   c.Outbox,
 	})
-	c.Identity.Wire(c.Guild, c.Party, c.Messaging, c.Moderation)
+	c.Identity.Wire(c.Party, c.Messaging)
 	c.Party.Wire(c.Guild)
 	c.Messaging.Wire(c.Party, c.Guild)
 	c.Guild.Wire(c.Party, c.Messaging)

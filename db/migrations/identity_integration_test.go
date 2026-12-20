@@ -201,9 +201,6 @@ func TestIdentitySchema_RejectsInvalidRows(t *testing.T) {
 			return exec(tx, `INSERT INTO identity.bans (id, provider, subject, created_at, lifted_by)
 				VALUES ($1, 'DISCORD', '1', $2, $3)`, newID(), now, f.member)
 		}},
-		{"合併的來源與目標不能是同一個帳號", "merge_intents_accounts_ck", db.IsCheckViolation, func(tx pgx.Tx, f fixture) error {
-			return exec(tx, `INSERT INTO identity.merge_intents VALUES ($1, $2, $2, $3)`, token('d'), f.member, now)
-		}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -233,15 +230,73 @@ func TestIdentitySchema_AcceptsBoundaryValues(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// TestIdentitySchema_DeletingAccountCascades：刪除帳號（訪客清除）時，角色、登入方式、session、
-// 合併 token 一起刪除；指向它的封禁者與合併去向設為空。
+// TestIdentitySchema_MergeIntentsTableRemoved：帳號合併已移除，一次性合併確認 token 表不再存在。
+func TestIdentitySchema_MergeIntentsTableRemoved(t *testing.T) {
+	pool := identityDB(t)
+	var regclass *string
+	require.NoError(t, pool.QueryRow(context.Background(), `SELECT to_regclass('identity.merge_intents')::text`).Scan(&regclass))
+	require.Nil(t, regclass)
+}
+
+// TestIdentitySchema_DropMergeIntentsDownRestoresTable：降版完整重建 merge_intents 的約束與索引，再升版又移除。
+func TestIdentitySchema_DropMergeIntentsDownRestoresTable(t *testing.T) {
+	pool := identityDB(t)
+	ctx := t.Context()
+	m, err := db.NewMigrator(pool)
+	require.NoError(t, err)
+	defer func() { _ = m.Close() }()
+
+	for range 2 {
+		require.NoError(t, m.DownTo(ctx, 20261220100000))
+		rows, err := pool.Query(ctx, `SELECT conname || ':' || contype::text || ':' || confdeltype::text FROM pg_constraint
+			WHERE conrelid = 'identity.merge_intents'::regclass ORDER BY conname`)
+		require.NoError(t, err)
+		var constraints []string
+		for rows.Next() {
+			var c string
+			require.NoError(t, rows.Scan(&c))
+			constraints = append(constraints, c)
+		}
+		require.NoError(t, rows.Err())
+		require.Equal(t, []string{
+			"merge_intents_accounts_ck:c: ",
+			"merge_intents_pk:p: ",
+			"merge_intents_source_account_id_fk:f:c",
+			"merge_intents_target_account_id_fk:f:c",
+			"merge_intents_token_hash_ck:c: ",
+		}, constraints)
+
+		irows, err := pool.Query(ctx, `SELECT indexname FROM pg_indexes
+			WHERE schemaname = 'identity' AND tablename = 'merge_intents' AND indexname LIKE '%\_idx' ORDER BY indexname`)
+		require.NoError(t, err)
+		var indexes []string
+		for irows.Next() {
+			var n string
+			require.NoError(t, irows.Scan(&n))
+			indexes = append(indexes, n)
+		}
+		require.NoError(t, irows.Err())
+		require.Equal(t, []string{
+			"merge_intents_expires_at_idx",
+			"merge_intents_source_account_id_idx",
+			"merge_intents_target_account_id_idx",
+		}, indexes)
+
+		require.NoError(t, m.Up(ctx))
+		var regclass *string
+		require.NoError(t, pool.QueryRow(ctx, `SELECT to_regclass('identity.merge_intents')::text`).Scan(&regclass))
+		require.Nil(t, regclass)
+	}
+}
+
+// TestIdentitySchema_DeletingAccountCascades：刪除帳號（訪客清除）時，角色、登入方式、session 一起刪除；
+// 指向它的封禁者設為空。
 func TestIdentitySchema_DeletingAccountCascades(t *testing.T) {
 	pool := identityDB(t)
 	err := inTx(t, pool, func(tx pgx.Tx, f fixture) error {
 		ctx := context.Background()
 		mustExec(t, tx, `INSERT INTO identity.auth_identities VALUES ($1, $2, 'DISCORD', '1', $3)`, newID(), f.guest, now)
 		mustExec(t, tx, insertSession, newID(), token('f'), f.guest, f.guestChar, now, now.Add(time.Hour), nil)
-		mustExec(t, tx, `INSERT INTO identity.merge_intents VALUES ($1, $2, $3, $4)`, token('g'), f.guest, f.member, now)
 		banID := newID()
 		mustExec(t, tx, `INSERT INTO identity.bans (id, provider, subject, banned_by, created_at) VALUES ($1, 'DISCORD', '2', $2, $3)`, banID, f.guest, now)
 
@@ -251,8 +306,7 @@ func TestIdentitySchema_DeletingAccountCascades(t *testing.T) {
 		require.NoError(t, tx.QueryRow(ctx, `SELECT
 			(SELECT count(*) FROM identity.characters WHERE account_id = $1) +
 			(SELECT count(*) FROM identity.auth_identities WHERE account_id = $1) +
-			(SELECT count(*) FROM identity.sessions WHERE account_id = $1) +
-			(SELECT count(*) FROM identity.merge_intents WHERE source_account_id = $1)`, f.guest).Scan(&left))
+			(SELECT count(*) FROM identity.sessions WHERE account_id = $1)`, f.guest).Scan(&left))
 		require.Zero(t, left)
 
 		var bannedBy *uuid.UUID

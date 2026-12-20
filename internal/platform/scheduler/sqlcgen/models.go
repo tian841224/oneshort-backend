@@ -218,13 +218,6 @@ type IdentityMemberAccountsV struct {
 	ID uuid.UUID
 }
 
-type IdentityMergeIntent struct {
-	TokenHash       []byte
-	SourceAccountID uuid.UUID
-	TargetAccountID uuid.UUID
-	ExpiresAt       time.Time
-}
-
 type IdentitySession struct {
 	ID                 uuid.UUID
 	TokenHash          []byte

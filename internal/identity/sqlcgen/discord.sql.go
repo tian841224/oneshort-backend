@@ -12,28 +12,6 @@ import (
 	"github.com/google/uuid"
 )
 
-const consumeMergeIntent = `-- name: ConsumeMergeIntent :execrows
-DELETE FROM identity.merge_intents
-WHERE token_hash = $1
-  AND target_account_id = $2
-  AND expires_at > $3
-`
-
-type ConsumeMergeIntentParams struct {
-	TokenHash       []byte
-	TargetAccountID uuid.UUID
-	Now             time.Time
-}
-
-// 一次性消費尚未過期的合併確認憑證，必須屬於目前目標帳號。
-func (q *Queries) ConsumeMergeIntent(ctx context.Context, arg ConsumeMergeIntentParams) (int64, error) {
-	result, err := q.db.Exec(ctx, consumeMergeIntent, arg.TokenHash, arg.TargetAccountID, arg.Now)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const deleteAuthIdentityByAccountProvider = `-- name: DeleteAuthIdentityByAccountProvider :execrows
 DELETE FROM identity.auth_identities
 WHERE account_id = $1
@@ -52,18 +30,6 @@ func (q *Queries) DeleteAuthIdentityByAccountProvider(ctx context.Context, arg D
 		return 0, err
 	}
 	return result.RowsAffected(), nil
-}
-
-const deleteMergeIntentsForAccount = `-- name: DeleteMergeIntentsForAccount :exec
-DELETE FROM identity.merge_intents
-WHERE source_account_id = $1
-   OR target_account_id = $1
-`
-
-// 清除與已合併來源帳號相關的剩餘合併憑證。
-func (q *Queries) DeleteMergeIntentsForAccount(ctx context.Context, accountID uuid.UUID) error {
-	_, err := q.db.Exec(ctx, deleteMergeIntentsForAccount, accountID)
-	return err
 }
 
 const findAuthIdentityByAccountProvider = `-- name: FindAuthIdentityByAccountProvider :one
@@ -114,33 +80,6 @@ func (q *Queries) FindAuthIdentityByProviderSubject(ctx context.Context, arg Fin
 		&i.Provider,
 		&i.Subject,
 		&i.CreatedAt,
-	)
-	return i, err
-}
-
-const findMergeIntentByTokenHash = `-- name: FindMergeIntentByTokenHash :one
-SELECT m.source_account_id, m.target_account_id, m.expires_at, i.subject
-FROM identity.merge_intents m
-JOIN identity.auth_identities i ON i.account_id = m.source_account_id AND i.provider = 'DISCORD'
-WHERE m.token_hash = $1
-`
-
-type FindMergeIntentByTokenHashRow struct {
-	SourceAccountID uuid.UUID
-	TargetAccountID uuid.UUID
-	ExpiresAt       time.Time
-	Subject         string
-}
-
-// 預讀合併帳號及待移轉的 Discord 身分，用來決定鎖定範圍。
-func (q *Queries) FindMergeIntentByTokenHash(ctx context.Context, tokenHash []byte) (FindMergeIntentByTokenHashRow, error) {
-	row := q.db.QueryRow(ctx, findMergeIntentByTokenHash, tokenHash)
-	var i FindMergeIntentByTokenHashRow
-	err := row.Scan(
-		&i.SourceAccountID,
-		&i.TargetAccountID,
-		&i.ExpiresAt,
-		&i.Subject,
 	)
 	return i, err
 }
@@ -209,29 +148,6 @@ func (q *Queries) InsertAuthIdentity(ctx context.Context, arg InsertAuthIdentity
 	return err
 }
 
-const insertMergeIntent = `-- name: InsertMergeIntent :exec
-INSERT INTO identity.merge_intents (token_hash, source_account_id, target_account_id, expires_at)
-VALUES ($1, $2, $3, $4)
-`
-
-type InsertMergeIntentParams struct {
-	TokenHash       []byte
-	SourceAccountID uuid.UUID
-	TargetAccountID uuid.UUID
-	ExpiresAt       time.Time
-}
-
-// 建立一次性帳號合併確認 token（僅儲存 SHA-256 雜湊）。
-func (q *Queries) InsertMergeIntent(ctx context.Context, arg InsertMergeIntentParams) error {
-	_, err := q.db.Exec(ctx, insertMergeIntent,
-		arg.TokenHash,
-		arg.SourceAccountID,
-		arg.TargetAccountID,
-		arg.ExpiresAt,
-	)
-	return err
-}
-
 const listLoginCharacters = `-- name: ListLoginCharacters :many
 SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url
 FROM identity.characters
@@ -273,47 +189,6 @@ func (q *Queries) ListLoginCharacters(ctx context.Context, accountID uuid.UUID) 
 	return items, nil
 }
 
-const lockAccountMergeCharacters = `-- name: LockAccountMergeCharacters :many
-SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url
-FROM identity.characters
-WHERE account_id = ANY($1::uuid[])
-ORDER BY id ASC
-FOR NO KEY UPDATE
-`
-
-// 合併保留角色主鍵，按主鍵升序鎖定所有角色時允許通知參照發起角色。
-func (q *Queries) LockAccountMergeCharacters(ctx context.Context, accountIds []uuid.UUID) ([]IdentityCharacter, error) {
-	rows, err := q.db.Query(ctx, lockAccountMergeCharacters, accountIds)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []IdentityCharacter{}
-	for rows.Next() {
-		var i IdentityCharacter
-		if err := rows.Scan(
-			&i.ID,
-			&i.AccountID,
-			&i.Code,
-			&i.Name,
-			&i.JobClassID,
-			&i.Level,
-			&i.IsPrimary,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.DeletedAt,
-			&i.AvatarUrl,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const lockDiscordAssignment = `-- name: LockDiscordAssignment :exec
 
 SELECT pg_advisory_xact_lock_shared(1869835589, hashtext($1::text))
@@ -325,72 +200,6 @@ SELECT pg_advisory_xact_lock_shared(1869835589, hashtext($1::text))
 func (q *Queries) LockDiscordAssignment(ctx context.Context, subject string) error {
 	_, err := q.db.Exec(ctx, lockDiscordAssignment, subject)
 	return err
-}
-
-const markAccountMerged = `-- name: MarkAccountMerged :execrows
-UPDATE identity.accounts
-SET merged_into = $1,
-    pin_hash = NULL
-WHERE id = $2
-  AND kind = 'MEMBER'
-  AND merged_into IS NULL
-`
-
-type MarkAccountMergedParams struct {
-	TargetAccountID *uuid.UUID
-	SourceAccountID uuid.UUID
-}
-
-// 標記來源會員帳號已合併至目標帳號並清除 PIN，使其無法再透過快速登入存取。
-func (q *Queries) MarkAccountMerged(ctx context.Context, arg MarkAccountMergedParams) (int64, error) {
-	result, err := q.db.Exec(ctx, markAccountMerged, arg.TargetAccountID, arg.SourceAccountID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const moveAuthIdentitiesToAccount = `-- name: MoveAuthIdentitiesToAccount :execrows
-UPDATE identity.auth_identities
-SET account_id = $1
-WHERE account_id = $2
-`
-
-type MoveAuthIdentitiesToAccountParams struct {
-	TargetAccountID uuid.UUID
-	SourceAccountID uuid.UUID
-}
-
-// 帳號合併時將來源帳號的外部登入綁定搬移到目標帳號。
-func (q *Queries) MoveAuthIdentitiesToAccount(ctx context.Context, arg MoveAuthIdentitiesToAccountParams) (int64, error) {
-	result, err := q.db.Exec(ctx, moveAuthIdentitiesToAccount, arg.TargetAccountID, arg.SourceAccountID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const moveCharactersToAccount = `-- name: MoveCharactersToAccount :execrows
-UPDATE identity.characters
-SET account_id = $1,
-    is_primary = false,
-    updated_at = $2
-WHERE account_id = $3
-`
-
-type MoveCharactersToAccountParams struct {
-	TargetAccountID uuid.UUID
-	UpdatedAt       time.Time
-	SourceAccountID uuid.UUID
-}
-
-// 帳號合併時將來源帳號的全部角色搬移到目標帳號，且一律不設為主要角色。
-func (q *Queries) MoveCharactersToAccount(ctx context.Context, arg MoveCharactersToAccountParams) (int64, error) {
-	result, err := q.db.Exec(ctx, moveCharactersToAccount, arg.TargetAccountID, arg.UpdatedAt, arg.SourceAccountID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
 }
 
 const upgradeGuestAccountWithDiscord = `-- name: UpgradeGuestAccountWithDiscord :execrows

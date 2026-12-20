@@ -72,7 +72,6 @@
 | 聊天去重約束遷移與資料保留 | `db/migrations/20261207141529_global_chat_client_id.sql`、`messaging_integration_test.go` 的 `TestChatClientIDMigration` | 往返保留訊息；既有重複鍵使升版回滾並保留原約束 |
 | 多入口登入的共用收尾 | `internal/identity/login.go`、`guest_lifecycle.go`、`quick_login.go`、`discord_login.go` | 共用會員 session 期限與連線資訊處理。登入既有會員時以 `guest_ended` 回報訪客離隊與取消申請結果，註冊新會員則原地升級 |
 | 完整服務依賴與 CLI 能力分離 | `internal/identity/identity.go` 的 `Validate`、`seed.go` 的 `Seeder`、`internal/app/app_integration_test.go` | `Wire` 後檢查完整服務依賴，漏接拒絕啟動；seed 不建立完整登入模組 |
-| 帳號合併採用最新 session 角色 | `internal/identity/merge.go`、`merge_session_integration_test.go` | Principal 與資料庫目前角色不同時，以原交易內重讀結果建立新 session |
 | 產生碼完整性與工作目錄保留 | `scripts/checkgenerate/main.go`、`main_test.go`、`Makefile` | 空白暫存產生後比對完整檔案集合；check 唯讀，write 限定 `sqlcgen` Go 檔且產生失敗不更新 |
 | 排隊私密事件撤銷與恢復期間訊息接收 | `internal/platform/realtime/delivery_test.go`、`resync_test.go`、`resync_integration_test.go` | 真 WebSocket 驗證撤銷、取消及重新訂閱不能送出舊事件；受控 resolver 與真 Redis 驗證恢復期間仍能接收事件及 session 撤銷 |
 | 以約束表達的聚合不變量與約束測試（3.1） | `db/migrations/20261210090000_party.sql`、`party_integration_test.go` | 一格一人的可延遲 `EXCLUDE USING btree`、部分唯一索引（活動排他、一位隊長、同隊同角色）、複合外鍵 `ON DELETE SET NULL (欄位)`；逐條約束表格測試，並檢查每個連帶刪除的外鍵都有索引 |
@@ -91,7 +90,7 @@
 | 通知與即時事件在同一交易登記（3.3） | `internal/party/application.go` 的 `acceptApplication`、`internal/events/events.go` | 通知經 `messaging.Notify`（依事件指定收件人），房間事件經 outbox；自己審核自己的事不通知自己 |
 | 多角色離隊、單格變動與部分設定（3.4） | `internal/party/domain/leave.go`、`slot.go`、`update.go` 與 `internal/party/mutation.go` | 依帳號判斷最後一個角色是否離隊，席位與設定各自驗證，版本與狀態事件在同一交易寫入 |
 | 預約改即時（3.4） | `internal/party/update.go`、`internal/app/party_update_integration_test.go` | 先鎖隊長、成員與待審者的帳號，再鎖在隊角色與受影響隊伍，重驗帳號歸屬與名單 |
-| 同帳號多角色入隊與會員合併（3.6a） | `internal/identity/session.go`、`internal/party/mutation.go`、`merge_blockers.go`、`internal/app/party_account_exclusive_integration_test.go` | `LockSessionWithAccounts` 依主鍵順序一次鎖帳號。檢查跨角色佔用、取消待審申請，合併預覽與確認使用同一查詢 |
+| 同帳號多角色入隊（3.6a） | `internal/identity/session.go`、`internal/party/mutation.go`、`internal/app/party_account_exclusive_integration_test.go` | `LockSessionWithAccounts` 依主鍵順序一次鎖帳號。檢查跨角色佔用、取消待審申請 |
 | 訪客隊長交接與隊伍回滾（3.9） | `internal/party/domain/guest_expiry.go`、`internal/party/guest_expiry.go`、`internal/app/party_guest_conflict_integration_test.go` | 依席位順序略過手動佔位，無人接任才關團。驗證會員原有席位與申請不變，提交失敗時訪客仍是隊長 |
 | 訪客過期的帳號隔離（3.9） | `db/queries/party/guest_expiry.sql`、`internal/party/guest_expiry_integration_test.go`、`internal/app/party_guest_expiry_integration_test.go` | 訪客建隊並接受會員申請，登出或過期後由會員接任。驗證只取消該訪客的待審申請、清除其看房紀錄與密碼授權，重試不會重複發送事件 |
 | 整隊編輯（3.5） | `internal/party/domain/replace.go`、`replace_conflict.go`、`internal/party/replace.go`、`internal/app/party_replace_integration_test.go` | 先比對原名單和版本，再依最終名單區分換格與離隊。延遲約束支援交換，按帳號合併通知及撤銷訂閱 |
@@ -122,13 +121,12 @@
 | 管理員資格與空集合的並行寫入（6.1） | `internal/moderation/moderation.go`、`internal/identity/session.go`、`internal/app/moderation_security_integration_test.go` | 管理讀取和重放重查目前資格，寫入鎖帳號再取交易層級 advisory lock。以不同管理員並行首次寫入驗證結果，公開內容改變才寫入 outbox |
 | 最新 50 筆公開範圍與管理分頁（6.2） | `db/queries/moderation/bug_reports.sql`、`internal/moderation/bug_report_query.go`、`internal/app/bug_report_pages_integration_test.go` | 先限制公開資料範圍再套游標。公開 SQL 排除聯絡資料與回報者，管理端另查所有歷史 |
 | 公開提交的身分、限流與重放（6.2） | `internal/platform/httpx/router.go`、`internal/moderation/bug_report.go`、`internal/app/bug_reports_security_integration_test.go` | IP 限流先於 session 解析，回報路由選用已登入者的冪等處理。測試撤權、重試、重放範圍與並行更新 |
-| 尚未綁定的 Discord 身分與並行封禁（6.3） | `internal/identity/bans.go`、`db/queries/identity/bans.sql`、`discord.sql`、`internal/identity/ban_discord_integration_test.go`、`bans_integration_test.go` | 先鎖外部身分，再依 ID 一次鎖操作者與目標帳號。用 PostgreSQL 實際阻塞驗證首次登入、綁定、合併和解綁 |
+| 尚未綁定的 Discord 身分與並行封禁（6.3） | `internal/identity/bans.go`、`db/queries/identity/bans.sql`、`discord.sql`、`internal/identity/ban_discord_integration_test.go`、`bans_integration_test.go` | 先鎖外部身分，再依 ID 一次鎖操作者與目標帳號。用 PostgreSQL 實際阻塞驗證首次登入、綁定和解綁 |
 | 跨模組管理端查詢與異動（6.3） | `internal/moderation/admin.go`、`http_admin.go`、`internal/party/admin.go`、`internal/guild/disband.go`、`internal/app/admin_access_integration_test.go` | 讀取共用授權快照，寫入與重放各自重驗。由所屬模組沿用既有關團與解散流程 |
 | 外部 webhook 驗證與重送（6.4） | `internal/platform/httpx/router.go`、`internal/moderation/http_telegram.go`、`telegram.go`、`internal/app/telegram_delivery_integration_test.go` | 限定路由可省略 Origin。鎖定系統帳號後在同一交易完成去重和寫入，提交後才回覆 |
 | 限時的背景回覆（6.4） | `internal/moderation/telegram_delivery.go`、`internal/moderation/telegram/client.go`、`client_test.go` | 限制並行數，不記錄含憑證的錯誤。純文字分段傳送，失敗不補送 |
 | 公開摘要與管理統計（6.5） | `internal/stats/query.go`、`internal/moderation/admin.go`、`internal/app/stats_summary_integration_test.go` | 公開端只快取一筆。管理端重驗權限並透過同一唯讀交易取得兩個模組的計數 |
 | 跨日在線峰值與定時彙整（6.5） | `internal/stats/peak.go`、`jobs.go`、`daily_integration_test.go`、`internal/platform/scheduler/scheduler_integration_test.go` | 連線異動與峰值一起更新。五欄 cron 加固定秒數，依預定時間取前一日。交易前讀 Redis，以日期主鍵處理並行補跑 |
-| 會員合併與跨模組移轉（7.1） | `internal/identity/merge.go`、`internal/guild/merge.go`、`internal/party/merge_blockers.go`、`internal/app/identity_integration_test.go` | 先依原角色歸屬處理會籍與隊伍，再移轉通知、回報及角色。以並行審核及交易失敗驗證鎖序與回滾 |
 | 後端監控（7.3） | `internal/platform/observability/otlp.go`、`otlp_test.go`、`internal/platform/httpx/middleware.go`、`internal/platform/db/db.go` | 由組裝根注入追蹤器，查詢沿用請求的追蹤。用 `testkit.NewTraceRecorder(t)` 比對 span，以本機 HTTPS 接收端驗證分批外送的實際內容 |
 | 前端接入前的路由測試（6.2） | `internal/app/http_routes_integration_test.go`、`internal/app/bug_reports_integration_test.go` | 用 `HTTPHandlerWithTestRoutes` 在整合測試掛載明確指定的路由，共用完整中介層。驗證正常啟動時各環境設定都不開放 |
 | 公開卡片的批次預覽 | `internal/party/query.go`、`db/queries/party/read.sql`、`internal/app/party_preview_integration_test.go` | 在同一快照批次讀取整頁可見隊伍的空席與成員，只組裝允許公開的欄位 |

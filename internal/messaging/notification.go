@@ -1,4 +1,4 @@
-// 用途：寫入與搬移個人通知、標記已讀及刪除通知。
+// 用途：寫入個人通知、標記已讀及刪除通知。
 
 package messaging
 
@@ -25,19 +25,6 @@ type preparedNotification struct {
 	typ       NotificationType
 	data      []byte
 	actorID   *uuid.UUID
-}
-
-// MergeAccounts 在雙方帳號已鎖定的交易內搬移既有通知，保留原建立時間與已讀狀態，不重發事件。
-func (m *Module) MergeAccounts(ctx context.Context, tx db.Tx, sourceID, targetID uuid.UUID) error {
-	if tx == nil || sourceID == uuid.Nil || targetID == uuid.Nil || sourceID == targetID {
-		return errors.New("messaging.MergeAccounts: 必須提供交易與兩個不同的帳號 ID")
-	}
-	if err := sqlcgen.New(tx).MoveNotificationsToAccount(ctx, sqlcgen.MoveNotificationsToAccountParams{
-		SourceAccountID: sourceID, TargetAccountID: targetID,
-	}); err != nil {
-		return fmt.Errorf("messaging.MergeAccounts: 搬移個人通知失敗: %w", err)
-	}
-	return m.mergeDirectRooms(ctx, tx, sourceID, targetID)
 }
 
 // Notify 在呼叫端的交易內為指定收件人寫入通知與 notification.created 事件。

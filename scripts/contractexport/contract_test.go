@@ -527,10 +527,11 @@ func TestProjectContract(t *testing.T) {
 	require.Contains(t, schema(t, doc, "PartyKind"), "enum")
 	require.Contains(t, at(t, doc, "paths", "/admin/announcements/primary", "put", "responses"), "200")
 	require.Contains(t, at(t, doc, "paths", "/admin/announcements/primary", "put", "responses"), "201")
-	conflict := at(t, doc, "paths", "/me/identities/discord", "post", "responses", "409", "content", "application/problem+json", "schema")
-	require.Equal(t, map[string]any{"anyOf": []any{ref("Problem"), ref("IdentityMergeConflictProblem")}}, conflict)
+	require.Contains(t, schema(t, doc, "ErrorCode")["enum"], "IDENTITY_DISCORD_TAKEN")
+	require.NotContains(t, schema(t, doc, "ErrorCode")["enum"], "IDENTITY_MERGE_REQUIRED")
+	require.NotContains(t, at(t, doc, "paths"), "/me/account-merges")
 	require.Equal(t, false, at(t, doc, "paths", "/stats/summary", "get", "x-oneshort-mounted"))
-	require.Equal(t, ref("ErrorCode"), at(t, schema(t, doc, "IdentityMergeConflictProblem"), "properties", "code"),
+	require.Equal(t, ref("ErrorCode"), at(t, schema(t, doc, "Problem"), "properties", "code"),
 		"錯誤回應的 code 一律引用錯誤碼列舉")
 
 	var names []any

@@ -23,13 +23,13 @@ ADR-DRAFT-13 決定以 Go 程式碼為唯一契約來源，等前端串接時再
 1. **`httpx.Route` 新增型別宣告欄位**（型別為 `any` 的欄位都填該型別的零值，例如 `Request: createRequest{}`）：
    - `Request` 是 JSON body，`Query` 是查詢參數 struct，`URI` 是路徑參數 struct。POST、PUT、PATCH 一律要填 `Request`，不讀 body 的路由填 `httpx.NoBody{}`（例如 `POST /auth/logout`、`POST /parties/:partyId/liveness`）。沒有 `URI` struct 的路由，路徑參數由 `Path` 的 `:name` 推導為字串；有的話取其 `binding` 規則（例如 `uuid`）作為格式。
    - `Response` 與 `Status` 是成功回應的型別與狀態碼。回傳無內容的路由填 `Response: httpx.NoContent{}`，`Status` 省略時為 204；其餘省略時為 200，回 201 等其他狀態碼要明確填寫。同一型別會依情況回不同成功狀態碼時改填 `Statuses`，例如 `PUT /admin/announcements/primary` 回 200 或 201。
-   - `Errors`（`map[int]any`）宣告在 problem+json 之外多帶欄位的錯誤回應，例如 `POST /me/identities/discord` 的 409 附 `merge_preview`。
+   - `Errors`（`map[int]any`）宣告在 problem+json 之外多帶欄位的錯誤回應。目前專案路由沒有使用，由匯出器測試的 fixture 驗證。
    - `SessionChanged` 宣告成功回應會帶 `X-Oneshort-Session: changed`。這個標頭由 handler 換發或清除 session 時自行加上，無法從路由推導，所以靜態宣告（OS-38）。
 2. **自寫匯出器 `scripts/contractexport`**：只用標準函式庫（`reflect`、`encoding/json`、`go/parser`），不新增依賴。輸出單一檔案 `api/openapi.json`（OpenAPI 3.1），內容：
    - `paths`：以 `app` 提供的路由清單產生，包含目前掛載的路由與「前端接入前只在整合測試掛載」的路由群組（`DirectRoutes`、`AdminRoutes`、`BugReportRoutes`、`OnlineCharacterRoutes`、`SummaryRoutes`），後者標 `x-oneshort-mounted: false`。`DevRoutes` 也輸出並標 `x-oneshort-dev: true`，供前端端對端測試取得測試 session 的型別；它們只在 `APP_ENV=local` 掛載，前端只能在測試中呼叫。不輸出 `POST /webhooks/telegram`（伺服器對伺服器）。每個 operation 帶 `x-access`、`tags`（模組名）。
-   - 錯誤回應：每個 operation 都輸出 `default: Problem`（problem+json），`code` 欄位引用 `ErrorCode` 列舉，涵蓋中介層與 handler 回的所有錯誤狀態碼。在 `Errors` 宣告的狀態碼另外列出，輸出 `anyOf: [Problem, 宣告型別]`（宣告型別多帶欄位，也同時符合 `Problem`，不能用 `oneOf`），因為同一狀態碼可能有多種形狀：例如 `POST /me/identities/discord` 的 409，合併情境帶 `merge_preview`，`IDENTITY_DISCORD_ALREADY_LINKED` 則是一般 problem。
+   - 錯誤回應：每個 operation 都輸出 `default: Problem`（problem+json），`code` 欄位引用 `ErrorCode` 列舉，涵蓋中介層與 handler 回的所有錯誤狀態碼。在 `Errors` 宣告的狀態碼另外列出，輸出 `anyOf: [Problem, 宣告型別]`（宣告型別多帶欄位，也同時符合 `Problem`，不能用 `oneOf`），因為同一狀態碼可能有多種形狀。
    - 標頭（OS-38）：一律用標準的 `parameters`（`in: header`）與 `responses.<code>.headers`，openapi-typescript 才讀得到，不用 `x-` 擴充欄位。
-     - `Idempotency-Key`：`Route.AcceptsIdempotencyKey()` 為真的路由列為選填的請求標頭，`Mount` 也用同一個判斷決定是否掛冪等中介層，兩者不會分歧。中介層只要交易 commit 就存下回應，不限 2xx，例如綁定 Discord 需要合併時，先寫入合併確認憑證再回 409；所以這些路由的每個回應（成功、`Errors`、`default` 與 429、503）都宣告選填的 `Idempotent-Replayed: true`。
+     - `Idempotency-Key`：`Route.AcceptsIdempotencyKey()` 為真的路由列為選填的請求標頭，`Mount` 也用同一個判斷決定是否掛冪等中介層，兩者不會分歧。中介層只要交易 commit 就存下回應，不限 2xx（`TestIdempotency_ReplaysAnErrorReturnedAfterTheTransactionCommitted`）；所以這些路由的每個回應（成功、`Errors`、`default` 與 429、503）都宣告選填的 `Idempotent-Replayed: true`。
      - `X-Oneshort-Session`：`SessionChanged` 的路由在成功回應宣告。冪等重放不還原這個標頭，所以是選填。
      - `Retry-After`：每條路由都經過限流與 session 解析，都可能回 429 或 503，所以每個 operation 都引用共用回應 `TooManyRequests`、`ServiceUnavailable`（接受冪等鍵的路由引用另外宣告重放標頭的 `IdempotentTooManyRequests`、`IdempotentServiceUnavailable`），兩者都宣告選填的 `Retry-After`（整數秒，至少 1）。伺服器只在能估計等待時間時附上，例如 `IDENTITY_DISCORD_UNAVAILABLE` 的 503 就不附。路由不能在 `Errors` 另外宣告 429 或 503，否則匯出失敗。`/ws` 握手不在 `paths` 內，它回 429、503 時的 `Retry-After` 不在契約中。
      - 宣告寫在 `components.parameters`、`components.headers`、`components.responses`，operation 以 `$ref` 引用。
@@ -100,9 +100,9 @@ ADR-DRAFT-13 決定以 Go 程式碼為唯一契約來源，等前端串接時再
   - 把 `GET /parties` 的 `Query` 宣告拿掉，對應的 HTTP 整合測試失敗。
   - 把某條路由的 `Response` 換成多了必填欄位或少了欄位的型別，先執行 `make contract` 再跑整合測試，對應的測試失敗；沒有重新產生時改由 `check-contract` 失敗。
   - 中介層擋下的 401 與冪等重放的既有測試，開啟核對後仍通過；另補一個 `POST /parties/:partyId/password-checks` 帶不合法 `partyId`、在 `BindURI` 就回 400（沒有走到 `BindJSON`）的整合測試，開啟核對後仍通過。
-- 標頭（OS-38）：把任一條換發 session 的路由的 `SessionChanged` 拿掉並重新產生契約，對應的整合測試失敗；所有寫入路由中只有依 IP 限流的 `POST /auth/quick-login`、`POST /guest-sessions` 不宣告 `Idempotency-Key`；以同一個鍵重送 `POST /me/identities/discord` 拿到重放的 409 合併預覽，契約核對通過。
+- 標頭（OS-38）：把任一條換發 session 的路由的 `SessionChanged` 拿掉並重新產生契約，對應的整合測試失敗；所有寫入路由中只有依 IP 限流的 `POST /auth/quick-login`、`POST /guest-sessions` 不宣告 `Idempotency-Key`。
 - 以 openapi-typescript 轉換 `api/openapi.json` 不出錯，產生的型別中 `PartyDetailResponse` 等名稱沒有衝突，`RealtimeEvent` 可依 `type` 縮小為單一事件。
-- 抽查輸出：`RealtimeEvent` 含 `system.resync` 與 `subscription.revoked`；`ErrorCode` 含 `SYSTEM_SHUTTING_DOWN`；`chat.send` 的請求含 `client_msg_id`、`body`、`body_html`，ack 的 `data` 含 `message_id`、`created_at`；`POST /dev/sessions` 標 `x-oneshort-dev: true`；`internal/party/domain` 的 `Kind` 輸出為 `PartyKind`；`PUT /admin/announcements/primary` 有 200 與 201；`POST /me/identities/discord` 的 409 為 `anyOf`，`IDENTITY_DISCORD_ALREADY_LINKED` 的回應不含 `merge_preview`；`PartyKind` 為 `enum`；WebSocket 協定 schema 以 `Realtime` 為前綴；`GET /parties` 的查詢參數名與 `form` tag 一致；建立隊伍請求中沒有 `binding:"required"` 的欄位不是必填。
+- 抽查輸出：`RealtimeEvent` 含 `system.resync` 與 `subscription.revoked`；`ErrorCode` 含 `SYSTEM_SHUTTING_DOWN`；`chat.send` 的請求含 `client_msg_id`、`body`、`body_html`，ack 的 `data` 含 `message_id`、`created_at`；`POST /dev/sessions` 標 `x-oneshort-dev: true`；`internal/party/domain` 的 `Kind` 輸出為 `PartyKind`；`PUT /admin/announcements/primary` 有 200 與 201；`ErrorCode` 含 `IDENTITY_DISCORD_TAKEN`，且沒有 `POST /me/account-merges`；`PartyKind` 為 `enum`；WebSocket 協定 schema 以 `Realtime` 為前綴；`GET /parties` 的查詢參數名與 `form` tag 一致；建立隊伍請求中沒有 `binding:"required"` 的欄位不是必填。
 - `go.mod` 沒有新增依賴。
 
 ## 相關文件

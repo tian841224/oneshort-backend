@@ -35,7 +35,6 @@ covers:
 | `characters` | `id`, `account_id`, `code`, `name`, `job_class_id`, `level`, `is_primary`, `avatar_url`, `created_at`, `updated_at`, `deleted_at` | `avatar_url` 可為 null，有值時須以 `https://` 開頭（協定不分大小寫）、9–512 字（`characters_avatar_url_ck`，C163）；`code` 一律存正規化後的值（見下方），只能是大寫英數字 1–8 碼，部分唯一（`WHERE code IS NOT NULL`，含已刪除的角色）；`name` 1–20 字元（會員角色與訪客暱稱相同）；`job_class_id` 外鍵到 `catalog.job_classes`（`ON DELETE RESTRICT`）；每帳號最多一個未刪除的主角色；`level` 1–200；帳號刪除時 cascade |
 | `sessions` | `id`, `token_hash`, `account_id`, `current_character_id`, `created_at`, `last_seen_at`, `expires_at`, `absolute_expires_at`, `revoked_at`, `user_agent`, `ip` | `UNIQUE(token_hash)`，`token_hash` 固定 32 bytes；`account_id` `ON DELETE CASCADE`；`current_character_id` `ON DELETE SET NULL`；`expires_at <= absolute_expires_at`（訪客 `absolute_expires_at` 為 NULL）；`user_agent` 最多 512 字元（超過由程式截斷） |
 | `bans` | `id`, `provider`, `subject`, `reason`, `banned_by`, `banned_until`, `created_at`, `lifted_at`, `lifted_by` | `reason` 可為 NULL，有值時不得全空白且最多 500 字，受 `bans_reason_ck` 約束。`bans_created_idx` 支援依建立時間及 ID 由大到小分頁。一個 identity 最多一筆有效封禁（「有效」取決於現在時間，無法寫成約束，由封禁交易上鎖後檢查）；`banned_until` NULL = 永久、有值時要晚於 `created_at`；解除封禁保留紀錄，寫入 `lifted_at`／`lifted_by`（2026-12-04 Tian 確認）；`banned_by`、`lifted_by` 指向的帳號刪除時設 NULL |
-| `merge_intents` | `token_hash`, `source_account_id`, `target_account_id`, `expires_at` | Discord 綁定衝突時的一次性合併確認 token；`token_hash` 固定 32 bytes；來源與目標不能相同；任一方帳號刪除時 cascade |
 
 （`auth_throttles` 已於 2026-12-06 移除；PIN 錯誤節流改存 Redis，見 [ADR-DRAFT-15](../adr/ADR-DRAFT-15-redis-pin-throttling.md)。）
 
@@ -43,7 +42,7 @@ covers:
 
 Telegram 指令的固定作者也是 `MEMBER`，沒有角色、PIN、外部身分或 session。由獨立 migration 建立，固定 ID 見 [framework/09](../framework/09-operations.md)。計算會員人數時排除此系統帳號（C139）。權限異動後不會自動補回管理資格。尚有公告或跑馬燈指向這位作者，或帳號資料已變更時，降版會中止並保留資料。
 
-時間欄位不設資料庫預設值，一律由程式以注入的 clock 寫入。索引只建外鍵連帶刪除與已知查詢需要的（`characters.account_id`、`sessions.account_id`、`bans(provider, subject)`、`bans(created_at DESC, id DESC)`、`accounts.merged_into`、外鍵查找用的部分索引（`sessions_current_character_id_idx`、`bans_banned_by_idx`、`bans_lifted_by_idx`，都只收非 NULL 值）、以及清理排程用的部分與到期索引：`accounts_active_guests_idx`、`accounts_expired_guests_idx`、`sessions_expires_at_idx`、`sessions_revoked_at_idx`、`merge_intents_expires_at_idx`），其他索引在寫對應查詢時再加。
+時間欄位不設資料庫預設值，一律由程式以注入的 clock 寫入。索引只建外鍵連帶刪除與已知查詢需要的（`characters.account_id`、`sessions.account_id`、`bans(provider, subject)`、`bans(created_at DESC, id DESC)`、`accounts.merged_into`、外鍵查找用的部分索引（`sessions_current_character_id_idx`、`bans_banned_by_idx`、`bans_lifted_by_idx`，都只收非 NULL 值）、以及清理排程用的部分與到期索引：`accounts_active_guests_idx`、`accounts_expired_guests_idx`、`sessions_expires_at_idx`、`sessions_revoked_at_idx`），其他索引在寫對應查詢時再加。
 
 **角色代碼正規化**（全系統唯一定義，`internal/identity` 的 `NormalizeCode`）：去除前後空白 → 轉大寫，不做全形半形轉換。寫入、唯一索引、快速登入查詢、`/auth/quick-login/status` 與 PIN 節流的 key 都使用這個函式；正規化後只能是大寫英數字、1–8 碼（2026-12-04 Tian 確認），其他字元或超過長度回驗證錯誤；資料庫另以 `CHECK (code ~ '^[A-Z0-9]{1,8}$')` 防止未正規化或不合規的值寫入。
 
@@ -59,7 +58,7 @@ Telegram 指令的固定作者也是 `MEMBER`，沒有角色、PIN、外部身�
 | 延展寫入節流 | `last_seen_at` 距今超過 10 分鐘才寫一次；實際到期最多比理論值早 10 分鐘 |
 | Cookie 期限 | 固定設長（訪客 30 天、會員到 `absolute_expires_at`），在 HTTP 延展時一併重設（公開快取的圖片回應除外，見下方 `Touch` 說明）；**伺服器端 `expires_at` 才是唯一有效性依據**。這樣只靠 WebSocket 延展時，瀏覽器的 cookie 也不會先過期 |
 | 登入時重驗 | 若請求開始時帶有可用的 session，快速登入（含註冊）與 Discord 登入會在取得帳號鎖後，依當下時間重驗 session。等候期間已到期就回 401 `ACCESS_SESSION_REQUIRED`，登入交易不改訪客資料或席位 |
-| 換發 token（輪換） | 只在本人的請求中發生：登入、訪客升級、帳號合併時發新 token 並撤銷舊的。切換目前角色不換 token |
+| 換發 token（輪換） | 只在本人的請求中發生：登入、訪客升級時發新 token 並撤銷舊的。切換目前角色不換 token |
 | 撤銷 | 設 `revoked_at`，並在 Redis `rt:control` 廣播 `session.revoked`，所有 api 實例清快取並關閉該 session 的 WebSocket |
 | 快取 | 每個 api 實例的記憶體 LRU（上限 10,000 筆），TTL 30 秒；只快取有效的 session，不快取不認得的 token。`rt:control` 訂閱建立或重新連上時整個清空（斷線期間可能漏掉撤銷） |
 | 管理員權限、封禁變更（他人觸發） | 不換 token：管理員權限變更或本人切換／停用目前角色 → 廣播 `account.sessions_invalidated` 清該帳號快取，下一個請求讀到新資料；封禁 → 撤銷該帳號所有 session |
@@ -69,7 +68,7 @@ Telegram 指令的固定作者也是 `MEMBER`，沒有角色、PIN、外部身�
 **延展的 SQL 語意**（實作必須等價）：只在 `a.guest_expired_at IS NULL AND revoked_at IS NULL AND expires_at > now() AND last_seen_at < now() - 10 分鐘` 時更新；新 `expires_at = LEAST(now() + 視窗, COALESCE(absolute_expires_at, 'infinity'))`。
 
 **解析與延展的實作**（`internal/identity/session.go`）：
-- `Resolve`：token 的 SHA-256 先查快取；沒命中、快取超過 TTL 或快取中的 `expires_at` 已過才查資料庫（`revoked_at IS NULL AND expires_at > now`，且帳號未結束訪客身分、未被合併）。查不到回匿名 Principal，不回錯誤。交易內重驗 session 與 `GET /me` 使用相同的帳號狀態條件。
+- `Resolve`：token 的 SHA-256 先查快取；沒命中、快取超過 TTL 或快取中的 `expires_at` 已過才查資料庫（`revoked_at IS NULL AND expires_at > now`，且帳號未結束訪客身分、不是已合併的歷史帳號）。查不到回匿名 Principal，不回錯誤。交易內重驗 session 與 `GET /me` 使用相同的帳號狀態條件。
 - `Touch`：快取中的 `last_seen_at` 距今不到 10 分鐘就不碰資料庫；否則執行上面的延展 SQL。有更新時回傳 cookie 應保留的時間（訪客 30 天、會員到 `absolute_expires_at`），HTTP 中介層以同一個 token 重設 cookie、不加 `X-Oneshort-Session`；沒更新（別的實例剛延展過或已撤銷、過期）就丟掉快取項目，下次重新讀取。延展失敗只記 warn log，不讓請求失敗。
 - 登出 commit 後先清本實例的快取，再在 `rt:control` 發布 `session.revoked`；發布失敗只記 log，其他實例最晚在快取 TTL 後拒絕舊 token。
 - 快取版本（本實例記憶體快取的計數）：每次撤銷（登出、收到撤銷廣播、重新訂閱清空）都讓版本加一；`Resolve` 查資料庫之前記下版本，版本變了就不把查到的結果寫進快取，避免剛撤銷的 session 在清除之後才被寫回。`Touch` 沒延展到時只移除該項目、不改版本，不影響其他請求的快取寫入。
@@ -102,7 +101,7 @@ Telegram 指令的固定作者也是 `MEMBER`，沒有角色、PIN、外部身�
 | PIN 錯誤 | 回錯誤，訪客 session 不受影響 | 回錯誤 |
 
 補充規則：
-- **已登入的會員再走快速登入**（已確認 Q7）：視為切換帳號。撤銷目前的會員 session，再照上表「呼叫者沒有 session」那一欄處理；兩個帳號的資料不合併（要合併走 §4.5 的綁定流程）。Discord 登入同樣適用。
+- **已登入的會員再走快速登入**（已確認 Q7）：視為切換帳號。撤銷目前的會員 session，再照上表「呼叫者沒有 session」那一欄處理；兩個帳號的資料不合併。Discord 登入同樣適用。
 - **代碼不存在時的角色資料**：請求必須帶暱稱、職業、等級（沿用[附錄](#附錄帳號與登入業務規則) §2 的驗證）。建立新帳號時用這些值建立主角色；**原地升級時用這些值覆蓋訪客角色**，再補上角色代碼（訪客在建立時填的值不保留）。
 - **代碼存在時的目前角色**（已確認）：目前角色 = 該代碼對應的角色，**帳號的主角色不變**。登入看帳號不看角色：該角色已軟刪除時，PIN 驗證通過且未被封禁就照樣登入，新 session 不選目前角色，回應的 `character` 為 `null`；使用者登入後可用 `PATCH /me/characters/{characterId}`（`is_active=true`）重新啟用，再以 `PATCH /me/session` 切換。
 - **註冊撞號**：開始處理時代碼不存在、寫入交易內卻已被別人註冊時回 `IDENTITY_CODE_TAKEN`，不改走登入。
@@ -152,23 +151,18 @@ Discord OAuth 不會提供角色代碼。Discord 與快速登入帳號共用時�
 | 快速登入、Discord 登入 | 要登入的帳號 |
 | 原地升級（訪客 → 會員） | 升級後要綁上的登入方式 |
 | 從訪客登入原會員（§5.3） | 目標帳號 |
-| 會員對會員的帳號合併（§4.5） | 來源與目標兩個帳號，確認合併時在交易內重驗 |
+| 綁定 Discord（§4.5） | 提出綁定的帳號，與要綁定的 Discord 身分 |
 
 命中有效封禁時拒絕整個操作，並撤銷該帳號所有 session。
 
-Discord 登入、綁定和確認合併在帳號鎖之前取該 Discord ID 的共享鎖，封禁取獨占鎖。若合併先完成，新增封禁會重查並撤銷合併後帳號的登入。若封禁先完成，後續交易依最新 session 和封禁結果驗證。解綁在帳號鎖內進行，若它先完成，預先封禁只針對已解除綁定的 Discord ID，不撤銷原帳號的登入。見 [ADR-DRAFT-29](../adr/ADR-DRAFT-29-discord-ban-lock.md)。
+Discord 登入與綁定在帳號鎖之前取該 Discord ID 的共享鎖，封禁取獨占鎖。若綁定先完成，新增封禁會重查並撤銷綁定後帳號的登入。若封禁先完成，後續交易依最新 session 和封禁結果驗證。解綁在帳號鎖內進行，若它先完成，預先封禁只針對已解除綁定的 Discord ID，不撤銷原帳號的登入。見 [ADR-DRAFT-29](../adr/ADR-DRAFT-29-discord-ban-lock.md)。
 
-### 4.5 綁定與帳號合併（會員對會員）
+### 4.5 綁定與解除綁定 Discord（會員）
 
-解綁 Discord 時，在同一交易清除帳號作為來源或目標的所有合併憑證；重新綁定後不能使用舊憑證。
+一個 Discord 同時只能綁在一個帳號上，不提供帳號合併（[C173](08-confirmed-decisions.md#1-已確認決策)）。
 
-- `POST /me/identities/discord`（帶 Discord 回傳的 `code` 與 `state`，state 必須是 `intent=link`）：綁定。已綁在同一帳號上直接成功（200 `{login_methods}`）；目前帳號已綁其他 Discord 回 409 `IDENTITY_DISCORD_ALREADY_LINKED`；該 Discord 已屬於另一個帳號時，回 409 RFC 9457 `application/problem+json` 擴充 `merge_preview`（含雙方帳號與角色摘要、`blockers`、`warnings`）：沒有 blocker 時回 `IDENTITY_MERGE_REQUIRED` 並發一次性 `merge_token`（5 分鐘，以 SHA-256 存於 `identity.merge_intents`）；有 blocker（例如任一方遭封禁）時回 `IDENTITY_MERGE_BLOCKED` 且 `merge_token` 為 `null`（封禁時一併撤銷該帳號所有 session）。
-- `POST /me/account-merges` 以 `merge_token` 確認合併。在同一交易鎖住兩個帳號，重讀目標 session、消耗憑證，鎖定角色並重驗封禁、Discord 歸屬及隊伍條件。遭封禁時仍提交 session 撤銷。預覽後入隊或有待審隊伍申請，確認時回 409 `IDENTITY_MERGE_BLOCKED`，只消耗本次憑證，保留兩邊的資料和登入狀態。
-- 確認通過後，依序由 guild、party、messaging、moderation 處理自己的資料（見附錄 §4.2）。這時角色仍屬於來源，才能正確清除來源的每週確認與看房紀錄。若等隊伍鎖期間隱藏預約隊伍重新開放、形成新的阻擋條件，回 409 `PARTY_CONCURRENT_CHANGE`。這種競爭或任何移轉失敗都會回滾整筆交易，包含事件與憑證消耗，有效期內可重試。
-- 最後移轉角色與 Discord 綁定，標記來源帳號 `merged_into` 並清除 PIN，撤銷來源全部 session 及目前裝置的舊 session，換發會員 session cookie 與 `X-Oneshort-Session: changed`。僅處理這次起成功確認的合併，不回填過去已合併的帳號。
-- `DELETE /me/identities/discord`：解除綁定（已無綁定時具冪等性，回 204）；不能移除最後一個可用登入方式（帳號必須同時有 PIN 與至少一個有角色代碼的角色，已停用的角色也算，因為代碼是快速登入的唯一入口，否則回 409 `IDENTITY_LAST_LOGIN_METHOD`）。
-- Blocker 規則沿用[附錄](#附錄帳號與登入業務規則)；party 透過 `PartyLifecycle.ListMergeBlockers` 查雙方所有角色，含停用角色。來源與目標分別使用 `SOURCE_` 和 `TARGET_` 前綴。招募中、滿員或佔用即時席位（含隱藏）回 `PARTY_MEMBER`，待審隊伍申請回 `PARTY_APPLICATION_PENDING`。不揭露隊伍 ID、名稱或房間內容。待審入會申請、通知與問題回報不阻擋合併。
-- worker 工作 `identity.auth-cleanup` 每小時分批刪除 `expires_at <= now` 的過期 `identity.merge_intents`。
+- `POST /me/identities/discord`（帶 Discord 回傳的 `code` 與 `state`，state 必須是 `intent=link`）：綁定。已綁在同一帳號上直接成功（200 `{login_methods}`）；目前帳號已綁其他 Discord 回 409 `IDENTITY_DISCORD_ALREADY_LINKED`；該 Discord 已綁在另一個帳號回 409 `IDENTITY_DISCORD_TAKEN`，要先到原帳號解除綁定。這個 Discord 身分有有效封禁時先判斷封禁，回 403 `IDENTITY_ACCOUNT_BANNED` 並撤銷提出綁定的帳號所有 session；綁定衝突不撤銷任何帳號的 session。同時綁定同一個 Discord 的並發請求，由 Discord 身分鎖與唯一約束保證只有一個成功，其餘回 `IDENTITY_DISCORD_TAKEN`。
+- `DELETE /me/identities/discord`：解除綁定（已無綁定時具冪等性，回 204）；不能移除最後一個可用登入方式（帳號必須同時有 PIN 與至少一個有角色代碼的角色，已停用的角色也算，因為代碼是快速登入的唯一入口，否則回 409 `IDENTITY_LAST_LOGIN_METHOD`）。解除後，其他帳號可以綁定同一個 Discord。
 
 ## 5. 訪客生命週期
 
@@ -195,7 +189,7 @@ Discord 登入、綁定和確認合併在帳號鎖之前取該 Discord ID 的共
 
 ### 5.3 訪客登入既有帳號
 
-快速登入與 Discord 登入依 [C84–C86](08-confirmed-decisions.md#1-已確認決策) 和 [ADR-DRAFT-23](../adr/ADR-DRAFT-23-guest-lifecycle.md) 結束一次性訪客身分。登入既有會員時，會員只使用自己的角色、席位、申請、看房資格、通知、私訊與組隊紀錄。即使會員沒有可用角色，也不接收訪客角色。會員間主動合併帳號另依 §4.5。
+快速登入與 Discord 登入依 [C84–C86](08-confirmed-decisions.md#1-已確認決策) 和 [ADR-DRAFT-23](../adr/ADR-DRAFT-23-guest-lifecycle.md) 結束一次性訪客身分。登入既有會員時，會員只使用自己的角色、席位、申請、看房資格、通知、私訊與組隊紀錄。即使會員沒有可用角色，也不接收訪客角色。
 
 登入交易依 ID 升序對雙方帳號取得 `FOR NO KEY UPDATE`，檢查身分、session 和封禁狀態。登入用的會員角色以 `FOR SHARE` 重讀，允許已鎖住隊伍的交易完成通知外鍵檢查。通過檢查後，依 §5.4 結束訪客並換發會員 session。若寫入或提交失敗，整筆交易回滾，保留原訪客的 session、席位與申請。只有提交成功才廣播撤銷。
 
@@ -230,16 +224,16 @@ Discord 登入、綁定和確認合併在帳號鎖之前取該 Discord ID 的共
 
 | 介面 | 方法（摘要） | 誰用 |
 |---|---|---|
-| `identity` 公開方法（消費端可定義小介面） | `GetCharacterForAction(ctx, q, accountID, characterID)`：驗證角色屬於帳號、未刪除（不上鎖）；`LockCharacterForAction(ctx, tx, accountID, characterID)`：同上並 `FOR SHARE`；`GetAccountKind(ctx, q, accountID)`；`CountMembers(ctx, q)` 統計未合併的正式會員，排除固定的 `identity.TelegramAdminID`，含無角色、已封禁與網站管理員（C140） | party、guild、moderation、stats |
+| `identity` 公開方法（消費端可定義小介面） | `GetCharacterForAction(ctx, q, accountID, characterID)`：驗證角色屬於帳號、未刪除（不上鎖）；`LockCharacterForAction(ctx, tx, accountID, characterID)`：同上並 `FOR SHARE`；`GetAccountKind(ctx, q, accountID)`；`CountMembers(ctx, q)` 統計正式會員（排除歷史上已合併的空殼帳號），排除固定的 `identity.TelegramAdminID`，含無角色、已封禁與網站管理員（C140） | party、guild、moderation、stats |
 | `ListOnlineCharacters(ctx, q, sessionIDs, filter OnlineCharacterFilter)` | 批次核對有效 session 的目前角色，依角色 ID 去重並升序分頁。`OnlineCharacterFilter` 可指定名稱、職業、等級上下限、上一頁最後角色 ID 和筆數。`OnlineCharacter` 僅含角色 ID、名稱、職業與等級 | stats（線上名單） |
-| `FindDirectPeer(ctx, q, characterID)` | 依啟用角色查詢可私訊的帳號，回傳帳號 ID 與是否找到。排除已合併、過期或封禁的帳號，訪客需要有效 session，會員可離線 | messaging（開聊） |
+| `FindDirectPeer(ctx, q, characterID)` | 依啟用角色查詢可私訊的帳號，回傳帳號 ID 與是否找到。排除歷史上已合併、過期或封禁的帳號，訪客需要有效 session，會員可離線 | messaging（開聊） |
 | `MaxCharacterNameLen`、`MaxBanDiscordIDLen`、`MaxBanReasonLen` | 角色名稱、封禁 Discord ID 與封禁理由的長度上限，供 stats 與 moderation 的契約測試核對請求欄位宣告的數字 | stats、moderation（測試） |
-| `identity.direct_peers_v(id)` | 僅供合併時批次核對仍存在的對象，排除已結束的訪客與已合併的來源帳號。個別角色收送資格另由身分方法重驗 | messaging |
+| `identity.direct_peers_v(id)` | 排除已結束的訪客與歷史上已合併的帳號。目前沒有查詢使用；個別角色收送資格由身分方法重驗 | messaging |
 | `HasDirectCharacter(ctx, q, accountID)` | 依相同帳號條件確認仍有任一啟用角色，允許初次開聊的角色已停用 | messaging（私訊發言） |
 | `LockCurrentCharacter(ctx, tx, principal)` | 發言交易以 `FOR NO KEY UPDATE` 鎖帳號，取得鎖後重驗 session、帳號存續狀態與目前啟用角色。此鎖允許入隊交易檢查通知收件帳號的外鍵 | messaging（大廳、隊伍與公會聊天的發言及重送） |
 | `GetCurrentPrincipal(ctx, q, principal)` | 在呼叫端的讀取快照依 session 與帳號 ID 重新核對有效期、撤銷、帳號存續及管理權限，不經快取。允許沒有目前角色，失效或帳號不符回 401 | messaging（私訊清單、歷史與訂閱）、moderation（管理查詢、管理寫入與已登入回報者的重放授權） |
 | `LockSession(ctx, tx, principal)` | 在呼叫端交易以 `FOR NO KEY UPDATE` 鎖定帳號，讓取得隊伍鎖的交易仍可完成通知收件帳號的外鍵檢查。取得鎖後重驗 session 與帳號存續狀態，回傳最新 Principal。允許沒有目前角色 | messaging（通知異動、私訊已讀與離開）、guild（公會、成員、公告、配對設定與建立草案）、party（隊伍操作）、moderation（網站公告與跑馬燈寫入、已登入者提交回報及管理員更新回報）、identity（`LockOwnedCharacter`） |
-| `LockSystemAdmin(ctx, tx, id)` | 僅供固定系統帳號使用。在呼叫端交易以 `FOR UPDATE` 鎖住該帳號後，另外查驗是否有登入、角色或外部身分。要求管理員資格有效、未合併且無玩家資料或 PIN | moderation（Telegram 私訊指令） |
+| `LockSystemAdmin(ctx, tx, id)` | 僅供固定系統帳號使用。在呼叫端交易以 `FOR UPDATE` 鎖住該帳號後，另外查驗是否有登入、角色或外部身分。要求管理員資格有效、不是已合併的歷史帳號且無玩家資料或 PIN | moderation（Telegram 私訊指令） |
 | `LockSessionWithAccounts(ctx, tx, principal, related)` | 單一語句依 ID 升序用 `FOR NO KEY UPDATE` 鎖住操作者和相關帳號，再讀取時間驗證操作者的 session，等候期間到期回 401 `ACCESS_SESSION_REQUIRED`。成功時回傳最新 Principal。呼叫端重讀其他帳號的角色歸屬。見 [ADR-DRAFT-21](../adr/ADR-DRAFT-21-session-lock-and-party-notifications.md) | messaging（私訊開聊與發言）、party（審核申請、預約改即時）、guild（確認配對草案，含幹部換人） |
 | `LockAccounts(ctx, tx, ids)` | 無操作者的排程以單一語句依 ID 升序對現有帳號取得 `FOR NO KEY UPDATE`。呼叫端取得角色與公會鎖後仍須重驗名冊 | guild（每週自動配對） |
 | `LockCharacters(ctx, tx, ids)` | 在帳號鎖之後、公會與隊伍鎖之前，以單一語句依 ID 升序 `FOR SHARE` 鎖定並回傳角色，含已停用角色，找不到的不回傳 | party（審核申請、離隊、預約改即時、整組取代席位）、guild（配對偏好、確認草案、每週自動配對） |
@@ -247,7 +241,7 @@ Discord 登入、綁定和確認合併在帳號鎖之前取該 Discord ID 的共
 | `LockCharacterShared(ctx, tx, characterID)` | 以共享鎖鎖定任一帳號名下的角色（含已停用），避免申請人取消時角色被同時修改或刪除，找不到時回 `IDENTITY_CHARACTER_NOT_FOUND`。呼叫端先取得帳號鎖 | party（自行取消申請、隊聊發言） |
 | `ListDiscordAccountIDs(ctx, q, ids)` | 批次回傳已綁定 Discord 的帳號 ID | party（修改加入資格）、guild（公會要求綁定時，供試算、建立及確認草案、每週自動配對檢查） |
 | `HasDiscordIdentity(ctx, q, accountID)` | 帳號是否綁定 Discord | party（`allow_unlinked` 檢查） |
-| `Wire(guilds AccountMerger, parties PartyLifecycle, messaging MessagingLifecycle, moderation AccountMerger)` | 註冊會員合併、訪客離隊、私訊離開與清除前的訊息期限檢查 | 組裝根 |
+| `Wire(parties PartyLifecycle, messaging MessagingLifecycle)` | 註冊訪客離隊、私訊離開與清除前的訊息期限檢查 | 組裝根 |
 | `Validate()` | 檢查完整服務必要依賴及 `Wire` 是否已明確設定；失敗時不開始服務 | 組裝根 |
 | `DefaultDemoAccounts()` | 回傳三種示範身分的帳號與角色定義，供建立資料及核對固定身分 | CLI 組裝根、guild（示範公會）、party（示範隊伍） |
 | `NewSeeder(SeederDeps)`／`Seeder.SeedDemo(ctx, accounts)` | 輕量寫入器，回傳 `SeedCounts` 中的 `Accounts`、`Characters`、`Guilds`、`Parties`、`Announcements`。僅寫入身分時可省略 `SeederDeps.Guild`、`SeederDeps.Parties` 和 `SeederDeps.Announcement` | CLI 組裝根 |
@@ -258,9 +252,8 @@ Discord 登入、綁定和確認合併在帳號鎖之前取該 Discord ID 的共
 | `rt:control` 訂閱端 | `ForgetSession(sessionID)`、`ForgetAllSessions()`：清本實例的 session 快取 | 組裝根接到 `realtime.Control.Run` |
 | `identity.Bans` | `Ban(ctx, tx, p, input)` 自行鎖定並核對管理員及目標。`Unban(ctx, tx, banID, adminID)` 由呼叫端先鎖定並重驗管理員。`ListBans(ctx, q, filter, req)` 共用管理查詢的授權快照 | moderation |
 | `ParseBanStatus(raw)` | 解析管理端的 `ACTIVE`、`EXPIRED`、`LIFTED` 篩選條件 | moderation |
-| `identity.AccountMerger` | `MergeAccounts(ctx, tx, sourceID, targetID) error`，雙方帳號及角色已鎖定，沿用同一交易 | guild、party、messaging、moderation 實作，identity 呼叫 |
-| `identity.PartyLifecycle` | 包含 `AccountMerger`、`GuestLifecycleHook` 與 `ListMergeBlockers(ctx, q, sourceID, targetID)`，會員合併預覽和確認共用後者 | party 實作，identity 呼叫 |
-| `identity.MessagingLifecycle` | 包含 `AccountMerger`、`GuestPurgeHook` 與 `LeaveDirectRooms(ctx, tx, accountID) error`。訪客結束或最後一個角色停用時，沿用已鎖定帳號的交易退出私訊 | messaging 實作，identity 呼叫 |
+| `identity.PartyLifecycle` | 包含 `GuestLifecycleHook`，訪客結束時退出隊伍 | party 實作，identity 呼叫 |
+| `identity.MessagingLifecycle` | 包含 `GuestPurgeHook` 與 `LeaveDirectRooms(ctx, tx, accountID) error`。訪客結束或最後一個角色停用時，沿用已鎖定帳號的交易退出私訊 | messaging 實作，identity 呼叫 |
 | `identity.GuestLifecycleHook` | `OnGuestExpired(ctx, tx, accountID) (leftParty bool, cancelledApplications int, err error)` | party 實作，identity 呼叫 |
 | `identity.GuestPurgeHook` | `OnGuestPurging(ctx, tx, accountID) (canPurge bool, err error)` | messaging 實作，identity 呼叫 |
 
@@ -296,7 +289,7 @@ Discord 登入、綁定和確認合併在帳號鎖之前取該 Discord ID 的共
 
 ## 附錄：帳號與登入業務規則
 
-> 本附錄定義帳號、登入方式、Discord 綁定與合併、登出及封禁的業務規則。本附錄內的「§N」指本附錄的第 N 節。
+> 本附錄定義帳號、登入方式、Discord 綁定、登出及封禁的業務規則。本附錄內的「§N」指本附錄的第 N 節。
 
 ### 1. 帳號與角色
 
@@ -323,56 +316,33 @@ Discord 登入、綁定和確認合併在帳號鎖之前取該 Discord ID 的共
 - 以 Discord 登入**不需要**已有遊戲角色；沒有角色時「目前角色」為空，仍視為已登入。
 - Discord OAuth 不會提供角色代碼，因此不得以角色代碼自動綁定（已確認 Q8，C32）。要共用帳號，先用 PIN 登入再綁定。
 
-### 4. 綁定、解除與合併
+### 4. 綁定與解除綁定
 
 #### 4.1 綁定 Discord
 
 - 已登入的帳號（目標帳號）可綁定 Discord。
 - 該 Discord 未綁定，或已綁在自己身上 → 直接成功。
-- 該 Discord 已綁在別的帳號（來源帳號）→ 進入合併流程。
+- 該 Discord 已綁在別的帳號 → 拒絕（`IDENTITY_DISCORD_TAKEN`），要先到原帳號解除綁定；不合併帳號、不搬移任何資料。
+- 該 Discord 身分有有效封禁 → 先於「已綁在別的帳號」判斷，回封禁錯誤。
+- 目前帳號已綁另一個 Discord → 拒絕（`IDENTITY_DISCORD_ALREADY_LINKED`）。
 
-#### 4.2 合併
-
-合併前檢查，目標或來源任一方符合下列條件就**不能合併**，並列出原因：
-
-- 帳號目前被封禁
-- 仍在招募中或已滿員的隊伍擔任隊長或成員
-- 有待審的隊伍申請
-- 有尚未結束的活動佔用
-
-沒有阻擋原因時，回應「需要確認合併」，附一次性確認憑證（5 分鐘有效）與雙方帳號摘要、警告事項。
-
-確認合併時：
-
-1. 憑證只能用一次，且必須屬於目前登入的目標帳號；過期或重複使用回「憑證無效」。
-2. 重新檢查阻擋條件與封禁狀態，有任何一項就拒絕。
-3. 合併內容（來源 → 目標）：
-   - 角色全部移到目標帳號；搬入的角色都不是主要角色，只有目標原本沒有啟用角色時才補選主要角色。
-   - 同一公會只保留一筆會籍，採較高職務及較早入會時間。來源的待審入會申請及公會公告依 [公會規則](04-guild.md#9-對其他模組的公開介面internalguild-根套件) 處理，保留角色偏好、清除來源每週確認（C39、C145、C146）。
-   - 清除來源公開隊伍看房紀錄與 24 小時檢視授權，保留目標的資格。保留角色的大廳、隊伍、公會聊天與組隊紀錄（C147）。
-   - 來源帳號離開所有私訊聊天室，目標帳號不會取得來源的私訊歷史。來源曾有過私訊的對象（包括已離開者）一律與目標帳號永久停止收送。若目標也有與該對象的私訊，目標同時離開該房，對方保留唯讀歷史。目標與其他對象的私訊不受影響。
-   - Discord 綁定、通知與問題回報移到目標。保留通知的原始時間與已讀狀態，不重發。登入與合併均不讀取或移轉舊通知偏好，新通知只依事件收件資格判斷（C160）。問題回報只改回報者（C148）。
-   - 隊伍參與歷史合併（同一隊伍保留最早加入時間、最新摘要、隊長身分）。
-   - 來源帳號保留但無法再用快速登入。
-   - 目標帳號的 ID、主要／目前角色、快速登入 PIN 保留；目前角色以交易內重讀的有效 session 為準，不沿用交易前 Principal 的角色快照。
-4. 目標帳號在其他裝置的登入不受影響；目前裝置的登入身分更新為合併後的狀態。
-
-#### 4.3 解除 Discord
+#### 4.2 解除 Discord
 
 - 如果帳號沒有快速登入 PIN（Discord 是唯一登入方式），不能解除。
 - 帳號沒有任何有角色代碼的角色時不能解除（已停用的角色也算，以它的代碼仍能快速登入）。
+- 解除後，該 Discord 可由其他帳號綁定。
 
 ### 5. 目前角色與登出
 
 - 可切換目前使用的角色；帳號沒有啟用角色時不能切換。
 - 登出：撤銷目前裝置的登入並清除登入狀態；即使登入已過期也能登出。不影響其他裝置。
-- 身分切換（登入、登出、合併）後，即時連線必須重新建立。切換目前角色不換發 cookie，也不需要重新連線（C167）。
+- 身分切換（登入、登出）後，即時連線必須重新建立。切換目前角色不換發 cookie，也不需要重新連線（C167）。
 - 已登入使用者與未登入訪客是兩種不同身分；訪客規則見 [隊伍業務規則](03-party.md#附錄隊伍業務規則) §11。
 
 ### 6. 封禁
 
 - 封禁有到期時間：未設定為永久；到期後立即失效，不需要等清理。
-- 被封禁的帳號不能登入、不能延續登入、不能合併。Discord 與快速登入共用同一個封禁結果。
+- 被封禁的帳號不能登入、不能延續登入，也不能綁定。Discord 與快速登入共用同一個封禁結果。
 - 管理員可先封禁尚未綁定的 Discord ID，不能封禁自己或另一位管理員。已綁定者的所有 session 均撤銷，提交後先清除這批 session 的本機快取，再逐一廣播撤銷並關閉舊連線。若 Redis 中斷導致漏收通知，重新訂閱時會重驗連線並以 4401 關閉已撤銷的 session。解禁後重新登入，原有公會、隊伍與申請保留。理由及各輪紀錄見 [管理業務規則](06-supporting-modules.md#2-封禁)。
 
 ### 7. 開發用登入
@@ -386,7 +356,6 @@ Discord 登入、綁定和確認合併在帳號鎖之前取該 Discord ID 的共
 | 未登入、登入已失效或被撤銷 |
 | 帳號已被封禁 |
 | 嘗試次數過多 |
-| 需要確認合併／合併被阻擋／合併憑證無效 |
 | 角色代碼或 Discord 綁定衝突 |
 | 沒有啟用角色時切換目前角色，或沒有有代碼的角色時解除 Discord |
 | Discord 服務呼叫失敗 |

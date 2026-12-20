@@ -1,6 +1,6 @@
 # Roadmap — 開發順序
 
-**目前狀態（2026-12-19）**　Phase 0 除 0.9 Demo 的剩餘驗證外都已完成。Phase 1 至 Phase 3 及 Phase 5 公會與配對已完成實作。攻略（guide）已移至最後的「後續規劃」，不列入目前開發計畫。Phase 6 已完成管理、Telegram 與統計。7.1 會員合併與 7.2a 契約匯出已合併到 `develop`。7.3 已完成後端監控程式，監控平台設定與部署另案處理。
+**目前狀態（2026-12-19）**　Phase 0 除 0.9 Demo 的剩餘驗證外都已完成。Phase 1 至 Phase 3 及 Phase 5 公會與配對已完成實作。攻略（guide）已移至最後的「後續規劃」，不列入目前開發計畫。Phase 6 已完成管理、Telegram 與統計。7.1 會員合併已由 H-9（C173）移除，7.2a 契約匯出已合併到 `develop`。7.3 已完成後端監控程式，監控平台設定與部署另案處理。
 
 ## 使用規則
 
@@ -31,7 +31,7 @@
 
 | 元件 | 加入階段 |
 |---|---|
-| `redisx`、`ratelimit`、`crypto` 的 token 產生與雜湊（session、合併 intent）、`kernel/level` | Phase 1 |
+| `redisx`、`ratelimit`、`crypto` 的 token 產生與雜湊（session）、`kernel/level` | Phase 1 |
 | `page`（keyset 分頁）、`outbox`、`realtime`（gateway、`rt:control` 整合）、scheduler 的常駐工作 | Phase 2 |
 | `idempotency`（中介層 + `db.BeginHook`） | Phase 3（3.1） |
 | `crypto` 的 AEAD keyring（隊伍密碼） | Phase 3（3.2，已完成） |
@@ -48,18 +48,18 @@
 **先讀**：[design/02](design/02-identity-and-session.md)（含附錄的業務規則）、[ADR-02](adr/ADR-DRAFT-02-disposable-guest-accounts.md)、[ADR-03](adr/ADR-DRAFT-03-sliding-server-side-sessions.md)。
 
 - [x] 1.1 platform：`redisx`（連線、健康狀態）、`ratelimit`（GCRA + 記憶體退回，限流類別表）、把限流類別（`httpx.Route.RateLimit`）接上中介層
-- [x] 1.2 identity schema migration：accounts、auth_identities、characters、sessions、bans、auth_throttles、merge_intents，以及 `character_profiles_v`（`kernel/level` 移到 1.3，2026-12-04 Tian 確認：1.2 沒有呼叫端）
+- [x] 1.2 identity schema migration：accounts、auth_identities、characters、sessions、bans、auth_throttles，以及 `character_profiles_v`（`kernel/level` 移到 1.3，2026-12-04 Tian 確認：1.2 沒有呼叫端）
 - [x] 1.3 **建立訪客 `POST /guest-sessions`**（含 `platform/crypto` 的 token 產生與雜湊、`kernel/level`）。寫入路徑的參照範例，依 [ADR-DRAFT-14](adr/ADR-DRAFT-14-flat-go-modules.md) 採扁平套件：
   - 八步驟用例（`guest.go`）、`policy.go` 與角色表格測試、`errors.go`、具名約束轉換、並發測試，已登記進 [framework/14 參照索引](framework/14-reference-index.md)
   - 建立訪客沒有既有資料要上鎖、不發事件，也沒有狀態轉換；上鎖與重讀、聚合與 `domain/`、`events.go` 的範例改由 1.5 與 Phase 2 提供（2026-12-04 Tian 確認，見 framework/14「待補」）
 - [x] 1.4 session 中介層：`principal.Resolver`、滑動延展、cookie、`GET /me`、`POST /auth/logout`；`rt:control` 只做 session LRU 快取失效的 Redis pub/sub 廣播（不先寫 WebSocket 介面，2.2 再讓 gateway 訂閱同一頻道）
 - [x] 1.5 快速登入：註冊、登入、原地升級、PIN 三層節流（design/02 §4.2，C48）、封禁查詢檢查；`GET /auth/quick-login/status`
 - [x] 1.6 角色：`/me/characters` 系列、`PATCH /me/session`、`PUT /me/pin`（`character.updated` 已於 2.3 補接）
-- [x] 1.7 Discord：authorize／callback（含 state 的 `intent=login|link`）、綁定與解除綁定、合併 intent、`POST /me/account-merges`（此時只處理 `identity` 本身資料）
-- [x] 1.8 排程清理：`identity.guest-expiry`、`identity.guest-purge`、`identity.session-purge`（7 天保留期、每日 04:00 遊戲時區）、`identity.auth-cleanup`（清除過期 `merge_intents`），以及最小版 `kernel/gamecalendar`（只含 `Timezone`／`Location`，週期與時段留待 5.4）。本項處理身分資料，3.9 接上隊伍與聊天清理
+- [x] 1.7 Discord：authorize／callback（含 state 的 `intent=login|link`）、綁定與解除綁定（Discord 已綁其他帳號時回 `IDENTITY_DISCORD_TAKEN`，C173）
+- [x] 1.8 排程清理：`identity.guest-expiry`、`identity.guest-purge`、`identity.session-purge`（7 天保留期、每日 04:00 遊戲時區），以及最小版 `kernel/gamecalendar`（只含 `Timezone`／`Location`，週期與時段留待 5.4）。本項處理身分資料，3.9 接上隊伍與聊天清理
 - [x] 1.9 `POST /dev/sessions`（只在 local 掛載）、`oneshort seed`（示範資料，只在 local 與 Demo 允許，見 framework/09 §1；本階段建 identity 三種身分示範帳號與角色，後續 Phase 3／5／6 增量補上）
 
-**完成標準**：以整合測試走完「建立訪客 → 升級 → 登出 → 登入 → 合併」全流程；撤銷在 30 秒內讓所有實例生效；限流在 Redis 停掉時退回單機。
+**完成標準**：以整合測試走完「建立訪客 → 升級 → 登出 → 登入 → 綁定衝突 → 解除後重新綁定」全流程；撤銷在 30 秒內讓所有實例生效；限流在 Redis 停掉時退回單機。
 
 ---
 
@@ -101,7 +101,7 @@
 - [x] 3.4 直接加入（快速隊伍）、多角色離隊、踢人、席位 CRUD、`PATCH`；申請、審核接受與直接加入的被踢上限由 3.6 提前實作（design/03 §12）
 - [x] 3.5 `PUT` 整隊編輯（換格、交換、手動佔位、離隊清理、兩種 409，design/03 §13）
 - [x] 3.6 公開隊伍看房（C156 擴及一般隊伍）、離隊後依條件恢復看房 與進房時的被踢上限（design/03 §3.1、§14）
-- [x] 3.6a 同帳號只能在一支即時隊伍佔位，同隊多角色與預約不受限。帳號跨隊的待審申請自動取消。接上會員合併的隊伍阻擋檢查（C71）。訪客登入原會員的處理改依 3.9（C84–C86）
+- [x] 3.6a 同帳號只能在一支即時隊伍佔位，同隊多角色與預約不受限。帳號跨隊的待審申請自動取消。（原會員合併的隊伍阻擋檢查已隨 C173 移除，C71）。訪客登入原會員的處理改依 3.9（C84–C86）
 - [x] 3.7 隊伍聊天（`party:{id}:chat`、`GET /parties/{partyId}/messages`）、建立 `messaging.party_chat_activity_v`、`DeletePartyChat`、參與歷史 `GET /me/party-history`、`GET /me/applications`、`GET /activity/recent`
 - [x] 3.8 隊長主動解散（`DELETE /parties/{partyId}`）與生命週期：`party.lifecycle-sweep`（讀 3.7 的 `messaging.party_chat_activity_v` 判斷聊天活動、關團清除 visitor 與聊天）、liveness、隱藏與取消隱藏
 - [x] 3.9 訪客登出、過期與登入既有會員時，透過 `identity.GuestLifecycleHook` 離隊、交接隊長、取消全部訪客申請及清除看房資格。註冊新會員原地升級，原訪客發言保留至原有期限。`oneshort seed` 只補缺少的示範快速房及預約團（C84–C87）
@@ -147,7 +147,7 @@
 **需先確認**：無（Q17、Q22 已確認）。
 **先讀**：[design/08](design/08-confirmed-decisions.md)。
 
-- [x] 7.1 會員對會員的帳號合併收尾。沿用 3.6a 的隊伍阻擋檢查，移轉公會資格與待審申請、公告署名、通知、問題回報，撤銷來源隊伍檢視資格（C39、C145–C148）
+- [x] 7.1 會員對會員的帳號合併收尾（C39、C145–C148）。已由 H-9 移除，見下方「移除帳號合併」
 - [x] 7.2a 契約匯出（[ADR-DRAFT-35](adr/ADR-DRAFT-35-contract-export.md)，2026-12-17 Tian 確認方案並決定分兩個 PR）：`httpx.Route` 補 `Request`、`Query`、`URI`、`Response`、`Status`／`Statuses`、`Errors`，`ClientOpHandler` 宣告請求與 ack 型別，全部路由補齊；`scripts/contractexport` 輸出 `api/openapi.json`（含尚未掛載與開發用的路由、`RealtimeEvent`、WebSocket 協定、`ErrorCode`），漏填或無法對應時失敗；`make contract`、`make check-contract` 納入 `make check` 與 CI
 - [x] 7.2c 契約列舉補齊（ADR-DRAFT-35 決策第 3 點）：下列欄位以一般 `string` 表示、沒有 `oneof`，契約中沒有 `enum`，改用具名型別或補上 `oneof`：
   - party：`createPartyRequest` 的 `kind`、`scope`、`type`、`channel`；`updatePartyRequest.channel`；`detailResponse`、`summaryResponse` 的 `kind`、`scope`、`type`、`status`、`channel`、`timing`；`detailResponse.hidden_reason`；`applicationResponse.status`、`myApplicationResponse.status`、`reviewRequest.action`、`slotMemberResponse.role`、`HistoryItem.role`；`detailResponse`、`AdminSummary` 的 `close_reason`；`GET /parties` 的 `status`、`kind`、`type`、`time_scope`
@@ -165,12 +165,13 @@
 - [x] 加入方式三選一（B-007／OS-31）一般與快速房強制開放、密碼、審核三選一，不接受密碼與審核並存（C157）
 - [x] 開放房頻道與跨房快速加入（B-008／OS-32，C159）移除卡片頻道開關，依目前角色及大廳篩選跨頁選房，搶位失敗改試下一間。`POST /parties/quick-join` 回傳房間及席位 ID，見 [隊伍 §15](design/03-party.md#15-開放房頻道與跨房快速加入)
 - [x] 單一位置開關與指定位置直接加入（B-009／OS-33）保留關閉席位條件、移除一般房必要位置（`is_required`）優先權，開放與密碼房支援指定席位直接加入（C158）
-- [x] 站內通知全部接收（B-010／OS-34，C160）移除偏好 API 與送達篩選，登入及合併不處理偏好。保留收件資格、去重、已讀與期限，見 [通知 §3](design/05-realtime-notification-chat.md#3-通知)
+- [x] 站內通知全部接收（B-010／OS-34，C160）移除偏好 API 與送達篩選，登入不處理偏好。保留收件資格、去重、已讀與期限，見 [通知 §3](design/05-realtime-notification-chat.md#3-通知)
 - [x] 契約宣告標頭（B-011／OS-38）`Idempotency-Key`、`X-Oneshort-Session`、`Idempotent-Replayed` 與 `Retry-After` 寫進 `api/openapi.json`，整合測試核對回應標頭與宣告一致，CORS 開放前端讀取重放標頭（ADR-DRAFT-35）
 - [x] 契約補齊欄位限制（B-012／OS-39）請求欄位補上後端實際驗證的長度、數值範圍與數量限制，計算方式與依其他欄位決定的規則寫在欄位說明；置頂公告與跑馬燈拆成兩個請求型別（ADR-DRAFT-35）
 - [x] 席位條件語意寫進契約（B-013／OS-40）空陣列不限職業、等級含邊界且 null 不限、職業只比對 ID 完全相同、不依轉職線，寫進席位請求與回應的欄位說明（C161）
 - [x] 大廳篩選驗證（B-014／OS-41，C162）`GET /parties` 與快速加入的職業須存在、目標名稱最多 64 字、只有空白的目標不篩選，契約宣告 `level`、`job_class_id`、`target` 的限制
 - [x] 角色頭像與公會圖示驗證（B-015／OS-42，OS-37 的後端部分，C163）角色新增 `avatar_url`，角色與公會圖片儲存前實際讀取驗證，顯示與預覽由後端代理讀取並防範 SSRF（ADR-DRAFT-37）
+- [x] 移除帳號合併（H-9，C173）一個 Discord 只能綁在一個帳號，綁定已被占用的 Discord 回 409 `IDENTITY_DISCORD_TAKEN`。移除合併預覽、`merge_token`、`POST /me/account-merges`、`identity.merge_intents` 與 `identity.auth-cleanup`
 - [ ] 7.4 API 切換收尾：使用端接入時，依 C127、C141 把回報、統計摘要與新管理路由掛進 `APIRoutes()`；移除已沒有使用端的舊 API
 - [ ] 7.5 壓力測試（建隊、申請、審核、聊天的峰值 ×2）
 - [ ] 7.6 部署與回滾演練：在尚未開放的正式環境以種子資料驗證完整流程，演練後清空資料

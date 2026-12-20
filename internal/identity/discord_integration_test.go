@@ -1,6 +1,6 @@
 //go:build integration
 
-// 用途：Discord OAuth（授權、登入、訪客升級與離開、綁定與解除綁定）與會員帳號合併的整合測試
+// 用途：Discord OAuth（授權、登入、訪客升級與離開、綁定與解除綁定）的整合測試
 // （需要真的 PostgreSQL 與 Redis）。
 
 package identity_test
@@ -18,11 +18,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tian841224/oneshort-backend/internal/guild"
 	"github.com/tian841224/oneshort-backend/internal/identity"
 	"github.com/tian841224/oneshort-backend/internal/identity/discord"
 	"github.com/tian841224/oneshort-backend/internal/messaging"
-	"github.com/tian841224/oneshort-backend/internal/moderation"
 	"github.com/tian841224/oneshort-backend/internal/party"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
@@ -50,7 +48,7 @@ func newDiscordModule(t *testing.T) (*identity.Module, *discord.Fake, *db.Pool, 
 		OAuthStatePrefix:    "test-oauth-" + uuid.NewString() + ":",
 	})
 	// 這組資料沒有公會或隊伍，僅使用呼叫端交易。
-	m.Wire(new(guild.Module), new(party.Module), new(messaging.Module), new(moderation.Module))
+	m.Wire(new(party.Module), new(messaging.Module))
 	return m, dc, pool, clk, b
 }
 
@@ -360,7 +358,7 @@ func TestLinkAndUnlinkDiscord_RulesAndIdempotency(t *testing.T) {
 		Code: "link-c1", State: extractStateFromAuthURL(t, linkAuth.AuthorizeURL), StateCookie: linkAuth.StateCookie,
 	})
 	require.NoError(t, err)
-	require.True(t, res.Linked)
+	require.True(t, res.HasPIN)
 	require.True(t, res.HasPIN)
 
 	// 重複綁定同一個 Discord 具有冪等性
@@ -371,7 +369,7 @@ func TestLinkAndUnlinkDiscord_RulesAndIdempotency(t *testing.T) {
 		Code: "link-c2", State: extractStateFromAuthURL(t, linkAuth2.AuthorizeURL), StateCookie: linkAuth2.StateCookie,
 	})
 	require.NoError(t, err)
-	require.True(t, res2.Linked)
+	require.True(t, res2.HasPIN)
 
 	// 綁定另一個 Discord 帳號被拒（本帳號已有 Discord）
 	linkAuth3, err := m.AuthorizeDiscord(ctx, p, identity.DiscordIntentLink)
@@ -416,307 +414,134 @@ func TestLinkAndUnlinkDiscord_RulesAndIdempotency(t *testing.T) {
 	require.Nil(t, login.Character)
 }
 
-func TestUnlinkDiscord_InvalidatesMergeIntentsAfterRelink(t *testing.T) {
+// linkDiscord 走完整的授權與綁定流程，回傳綁定結果與錯誤。
+func linkDiscord(t *testing.T, m *identity.Module, dc *discord.Fake, p principal.Principal, subject string) (identity.LinkDiscordResult, error) {
+	t.Helper()
+	ctx := t.Context()
+	auth, err := m.AuthorizeDiscord(ctx, p, identity.DiscordIntentLink)
+	require.NoError(t, err)
+	code := "link-" + uuid.NewString()
+	dc.SetUser(code, discord.User{ID: subject})
+	return m.LinkDiscord(ctx, p, identity.LinkDiscordInput{
+		Code: code, State: extractStateFromAuthURL(t, auth.AuthorizeURL), StateCookie: auth.StateCookie,
+	})
+}
+
+func TestLinkDiscord_RejectsDiscordBoundToAnotherAccount(t *testing.T) {
+	m, dc, pool, _, b := newDiscordModule(t)
+	ctx := t.Context()
+	_, a := registerMemberPrincipal(t, m, "TAKEN1", "1111", "原帳號角色")
+	_, bP := registerMemberPrincipal(t, m, "TAKEN2", "2222", "另一帳號角色")
+	_, err := linkDiscord(t, m, dc, a, "dc-taken")
+	require.NoError(t, err)
+
+	_, err = linkDiscord(t, m, dc, bP, "dc-taken")
+	testkit.RequireCode(t, err, "IDENTITY_DISCORD_TAKEN")
+
+	// Discord 仍只綁在 A；B 沒有新增任何登入身分。
+	var owner uuid.UUID
+	var total int
+	require.NoError(t, pool.QueryRow(ctx,
+		`SELECT count(*), min(account_id::text)::uuid FROM identity.auth_identities WHERE provider = 'DISCORD' AND subject = 'dc-taken'`,
+	).Scan(&total, &owner))
+	require.Equal(t, 1, total)
+	require.Equal(t, a.AccountID, owner)
+	bMe, err := m.GetMe(ctx, bP)
+	require.NoError(t, err)
+	require.False(t, bMe.HasDiscord)
+	aMe, err := m.GetMe(ctx, a)
+	require.NoError(t, err)
+	require.True(t, aMe.HasDiscord)
+
+	// 雙方 session 都沒有被撤銷。
+	require.Empty(t, b.sessions())
+}
+
+func TestLinkDiscord_RelinkAfterOriginalAccountUnlinks(t *testing.T) {
 	m, dc, _, _, _ := newDiscordModule(t)
 	ctx := t.Context()
-	_, source := registerMemberPrincipal(t, m, "UNLINK1", "1111", "來源角色")
-	_, target := registerMemberPrincipal(t, m, "UNLINK2", "2222", "目標角色")
-	link := func(p principal.Principal, subject string) identity.LinkDiscordResult {
-		t.Helper()
-		auth, err := m.AuthorizeDiscord(ctx, p, identity.DiscordIntentLink)
-		require.NoError(t, err)
-		code := uuid.NewString()
-		dc.SetUser(code, discord.User{ID: subject})
-		result, err := m.LinkDiscord(ctx, p, identity.LinkDiscordInput{
-			Code: code, State: extractStateFromAuthURL(t, auth.AuthorizeURL), StateCookie: auth.StateCookie,
-		})
-		require.NoError(t, err)
-		return result
-	}
-	require.True(t, link(source, "old-discord").Linked)
-	conflict := link(target, "old-discord")
-	require.NotNil(t, conflict.MergePreview)
-	require.NotNil(t, conflict.MergePreview.MergeToken)
+	_, a := registerMemberPrincipal(t, m, "RELINK1", "1111", "原帳號角色")
+	_, bP := registerMemberPrincipal(t, m, "RELINK2", "2222", "另一帳號角色")
+	_, err := linkDiscord(t, m, dc, a, "dc-relink")
+	require.NoError(t, err)
+	_, err = linkDiscord(t, m, dc, bP, "dc-relink")
+	testkit.RequireCode(t, err, "IDENTITY_DISCORD_TAKEN")
 
-	require.NoError(t, m.UnlinkDiscord(ctx, source))
-	require.True(t, link(source, "new-discord").Linked)
-	_, err := m.ConfirmAccountMerge(ctx, target, identity.ConfirmAccountMergeInput{
-		MergeToken: *conflict.MergePreview.MergeToken,
-	})
-	testkit.RequireCode(t, err, identity.ErrMergeTokenInvalid.Code)
+	require.NoError(t, m.UnlinkDiscord(ctx, a))
+	res, err := linkDiscord(t, m, dc, bP, "dc-relink")
+	require.NoError(t, err)
+	require.True(t, res.HasPIN)
 
-	sourceMe, err := m.GetMe(ctx, source)
+	bMe, err := m.GetMe(ctx, bP)
 	require.NoError(t, err)
-	require.True(t, sourceMe.HasDiscord)
-	sourceChars, err := m.ListMyCharacters(ctx, source)
+	require.True(t, bMe.HasDiscord)
+	aMe, err := m.GetMe(ctx, a)
 	require.NoError(t, err)
-	require.Len(t, sourceChars, 1)
-	targetChars, err := m.ListMyCharacters(ctx, target)
-	require.NoError(t, err)
-	require.Len(t, targetChars, 1)
+	require.False(t, aMe.HasDiscord)
 }
 
-func TestLinkConflictAndConfirmAccountMerge(t *testing.T) {
+func TestLinkDiscord_BanTakesPrecedenceOverTaken(t *testing.T) {
 	m, dc, pool, clk, b := newDiscordModule(t)
-	ctx := context.Background()
-
-	// 來源帳號：快速登入註冊 + PIN + 兩個角色 + Discord
-	srcLogin, srcP := registerMemberPrincipal(t, m, "SRC1", "1111", "來源主角")
-	srcSecond, err := m.CreateCharacter(ctx, srcP, identity.CreateCharacterInput{
-		Code: "SRC2", Name: "來源分身", JobClassID: 0, Level: 15,
-	})
-	require.NoError(t, err)
-	srcAuth, err := m.AuthorizeDiscord(ctx, srcP, identity.DiscordIntentLink)
-	require.NoError(t, err)
-	dc.SetUser("src-link", discord.User{ID: "dc-merge-src"})
-	_, err = m.LinkDiscord(ctx, srcP, identity.LinkDiscordInput{
-		Code: "src-link", State: extractStateFromAuthURL(t, srcAuth.AuthorizeURL), StateCookie: srcAuth.StateCookie,
-	})
+	ctx := t.Context()
+	_, a := registerMemberPrincipal(t, m, "BANTK1", "1111", "原帳號角色")
+	_, bP := registerMemberPrincipal(t, m, "BANTK2", "2222", "另一帳號角色")
+	_, err := linkDiscord(t, m, dc, a, "dc-ban-taken")
 	require.NoError(t, err)
 
-	// 目標帳號：快速登入註冊，並建立第二個裝置 session（驗證其他裝置保留）
-	tgtLogin, tgtP := registerMemberPrincipal(t, m, "TGT1", "2222", "目標主角")
-	otherDevice, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{
-		Code: "TGT1", PIN: "2222", IP: netip.MustParseAddr("203.0.113.40"),
-	})
-	require.NoError(t, err)
-	otherDeviceP, err := m.Resolve(ctx, otherDevice.Token)
-	require.NoError(t, err)
-
-	// 目標帳號綁定來源帳號的 Discord -> 回傳合併預覽與 5 分鐘 token
-	tgtAuth, err := m.AuthorizeDiscord(ctx, tgtP, identity.DiscordIntentLink)
-	require.NoError(t, err)
-	dc.SetUser("tgt-conflict", discord.User{ID: "dc-merge-src"})
-	linkRes, err := m.LinkDiscord(ctx, tgtP, identity.LinkDiscordInput{
-		Code: "tgt-conflict", State: extractStateFromAuthURL(t, tgtAuth.AuthorizeURL), StateCookie: tgtAuth.StateCookie,
-	})
-	require.NoError(t, err)
-	require.False(t, linkRes.Linked)
-	require.NotNil(t, linkRes.MergePreview)
-	require.Empty(t, linkRes.MergePreview.Blockers)
-	require.NotNil(t, linkRes.MergePreview.MergeToken)
-	require.NotNil(t, linkRes.MergePreview.ExpiresAt)
-	require.Len(t, linkRes.MergePreview.SourceAccount.Characters, 2)
-	require.Len(t, linkRes.MergePreview.TargetAccount.Characters, 1)
-
-	mergeToken := *linkRes.MergePreview.MergeToken
-
-	// 錯誤的帳號拿 mergeToken 確認必須失敗
-	_, err = m.ConfirmAccountMerge(ctx, srcP, identity.ConfirmAccountMergeInput{MergeToken: mergeToken})
-	testkit.RequireCode(t, err, identity.ErrMergeTokenInvalid.Code)
-
-	// 確認合併
-	merged, mergedP := func() (identity.ConfirmAccountMergeResult, principal.Principal) {
-		res, err := m.ConfirmAccountMerge(ctx, tgtP, identity.ConfirmAccountMergeInput{
-			MergeToken: mergeToken, UserAgent: "merge-ua", IP: netip.MustParseAddr("203.0.113.41"),
-		})
-		require.NoError(t, err)
-		np, err := m.Resolve(ctx, res.Token)
-		require.NoError(t, err)
-		return res, np
-	}()
-
-	require.Equal(t, tgtLogin.AccountID, merged.AccountID)
-	require.True(t, merged.HasPIN)
-	require.True(t, merged.HasDiscord)
-	require.NotNil(t, merged.Character)
-	require.Equal(t, tgtLogin.Character.ID, merged.Character.ID)
-
-	// 重複使用同一 token 必須失敗
-	_, err = m.ConfirmAccountMerge(ctx, mergedP, identity.ConfirmAccountMergeInput{MergeToken: mergeToken})
-	testkit.RequireCode(t, err, identity.ErrMergeTokenInvalid.Code)
-
-	// 角色全部搬到目標帳號，來源角色皆非主角色
-	chars, err := m.ListMyCharacters(ctx, mergedP)
-	require.NoError(t, err)
-	require.Len(t, chars, 3)
-	var sawPrimary, sawSrc1, sawSrc2 bool
-	for _, c := range chars {
-		switch c.ID {
-		case tgtLogin.Character.ID:
-			sawPrimary = c.IsPrimary
-		case srcLogin.Character.ID:
-			sawSrc1 = !c.IsPrimary
-		case srcSecond.ID:
-			sawSrc2 = !c.IsPrimary
-		}
-	}
-	require.True(t, sawPrimary && sawSrc1 && sawSrc2)
-
-	// 來源帳號標記 merged_into 且無法再用快速登入
-	var mergedInto *uuid.UUID
-	var pinHash *string
-	require.NoError(t, pool.QueryRow(ctx, `SELECT merged_into, pin_hash FROM identity.accounts WHERE id = $1`, srcLogin.AccountID).Scan(&mergedInto, &pinHash))
-	require.NotNil(t, mergedInto)
-	require.Equal(t, tgtLogin.AccountID, *mergedInto)
-	require.Nil(t, pinHash)
-
-	// 來源帳號 session 與目標帳號舊 session 已撤銷；目標帳號另一裝置 session 仍有效
-	require.Contains(t, b.sessions(), srcP.SessionID)
-	require.Contains(t, b.sessions(), tgtP.SessionID)
-	require.NotContains(t, b.sessions(), otherDeviceP.SessionID)
-	_, err = m.GetMe(ctx, otherDeviceP)
-	require.NoError(t, err)
-
-	// 搬移後的 Discord 可直接登入目標帳號
-	relogin, _ := discordLoginAs(t, m, dc, principal.Principal{}, "dc-merge-src")
-	require.Equal(t, tgtLogin.AccountID, relogin.AccountID)
-
-	_ = clk
-}
-
-func TestAccountMerge_PromotesPrimaryWhenTargetHasNoActiveChars(t *testing.T) {
-	m, dc, _, _, _ := newDiscordModule(t)
-	ctx := context.Background()
-
-	// 來源：有 Discord 與角色
-	srcRes, srcP := registerMemberPrincipal(t, m, "PROM1", "1111", "來源主角")
-	srcAuth, err := m.AuthorizeDiscord(ctx, srcP, identity.DiscordIntentLink)
-	require.NoError(t, err)
-	dc.SetUser("prom-src", discord.User{ID: "dc-prom-src"})
-	_, err = m.LinkDiscord(ctx, srcP, identity.LinkDiscordInput{
-		Code: "prom-src", State: extractStateFromAuthURL(t, srcAuth.AuthorizeURL), StateCookie: srcAuth.StateCookie,
-	})
-	require.NoError(t, err)
-
-	// 目標：註冊後刪除唯一角色，使目標沒有任何啟用角色
-	tgtRes, tgtP := registerMemberPrincipal(t, m, "PROM2", "2222", "目標已刪")
-	require.NoError(t, m.DeleteCharacter(ctx, tgtP, tgtRes.Character.ID))
-
-	tgtAuth, err := m.AuthorizeDiscord(ctx, tgtP, identity.DiscordIntentLink)
-	require.NoError(t, err)
-	dc.SetUser("prom-tgt", discord.User{ID: "dc-prom-src"})
-	linkRes, err := m.LinkDiscord(ctx, tgtP, identity.LinkDiscordInput{
-		Code: "prom-tgt", State: extractStateFromAuthURL(t, tgtAuth.AuthorizeURL), StateCookie: tgtAuth.StateCookie,
-	})
-	require.NoError(t, err)
-	require.NotNil(t, linkRes.MergePreview.MergeToken)
-
-	merged, err := m.ConfirmAccountMerge(ctx, tgtP, identity.ConfirmAccountMergeInput{
-		MergeToken: *linkRes.MergePreview.MergeToken,
-	})
-	require.NoError(t, err)
-	require.NotNil(t, merged.Character)
-	require.Equal(t, srcRes.Character.ID, merged.Character.ID)
-
-	mergedP, err := m.Resolve(ctx, merged.Token)
-	require.NoError(t, err)
-	chars, err := m.ListMyCharacters(ctx, mergedP)
-	require.NoError(t, err)
-	var promotedPrimary bool
-	for _, c := range chars {
-		if c.ID == srcRes.Character.ID {
-			promotedPrimary = c.IsPrimary
-		}
-	}
-	require.True(t, promotedPrimary)
-}
-
-func TestAccountMerge_BanChecksExpiryAndConcurrency(t *testing.T) {
-	m, dc, pool, clk, b := newDiscordModule(t)
-	ctx := context.Background()
-
-	// 來源帳號封禁時，預覽回 BLOCKED、不發 token、撤銷來源 session
-	_, srcBannedP := discordLoginAs(t, m, dc, principal.Principal{}, "dc-src-banned")
 	banID, err := uuid.NewV7()
 	require.NoError(t, err)
-	_, err = pool.Exec(ctx, `INSERT INTO identity.bans (id, provider, subject, reason, created_at) VALUES ($1, 'DISCORD', 'dc-src-banned', '封禁', $2)`,
+	_, err = pool.Exec(ctx,
+		`INSERT INTO identity.bans (id, provider, subject, reason, created_at) VALUES ($1, 'DISCORD', 'dc-ban-taken', '封禁', $2)`,
 		banID, clk.Now())
 	require.NoError(t, err)
 
-	_, tgtP := registerMemberPrincipal(t, m, "BLKT1", "1234", "目標一")
-	auth1, err := m.AuthorizeDiscord(ctx, tgtP, identity.DiscordIntentLink)
-	require.NoError(t, err)
-	dc.SetUser("blk-1", discord.User{ID: "dc-src-banned"})
-	blkRes, err := m.LinkDiscord(ctx, tgtP, identity.LinkDiscordInput{
-		Code: "blk-1", State: extractStateFromAuthURL(t, auth1.AuthorizeURL), StateCookie: auth1.StateCookie,
-	})
-	require.NoError(t, err)
-	require.False(t, blkRes.Linked)
-	require.NotNil(t, blkRes.MergePreview)
-	require.Nil(t, blkRes.MergePreview.MergeToken)
-	require.Nil(t, blkRes.MergePreview.ExpiresAt)
-	require.NotEmpty(t, blkRes.MergePreview.Blockers)
-	require.Equal(t, "SOURCE_ACCOUNT_BANNED", blkRes.MergePreview.Blockers[0].Code)
-	require.Contains(t, b.sessions(), srcBannedP.SessionID)
-
-	// 合併憑證過期後無法確認
-	_, src2P := discordLoginAs(t, m, dc, principal.Principal{}, "dc-exp-merge")
-	_ = src2P
-	_, tgt2P := registerMemberPrincipal(t, m, "EXPM1", "1234", "過期目標")
-	auth2, err := m.AuthorizeDiscord(ctx, tgt2P, identity.DiscordIntentLink)
-	require.NoError(t, err)
-	dc.SetUser("exp-2", discord.User{ID: "dc-exp-merge"})
-	expRes, err := m.LinkDiscord(ctx, tgt2P, identity.LinkDiscordInput{
-		Code: "exp-2", State: extractStateFromAuthURL(t, auth2.AuthorizeURL), StateCookie: auth2.StateCookie,
-	})
-	require.NoError(t, err)
-	require.NotNil(t, expRes.MergePreview.MergeToken)
-
-	clk.Advance(6 * time.Minute)
-	_, err = m.ConfirmAccountMerge(ctx, tgt2P, identity.ConfirmAccountMergeInput{
-		MergeToken: *expRes.MergePreview.MergeToken,
-	})
-	testkit.RequireCode(t, err, identity.ErrMergeTokenInvalid.Code)
-
-	// 發起預覽後、確認合併前才被封禁：確認時交易內重驗封禁，撤銷 session 並回報封禁錯誤
-	_, src3P := discordLoginAs(t, m, dc, principal.Principal{}, "dc-late-ban")
-	_, tgt3P := registerMemberPrincipal(t, m, "LATE1", "1234", "晚封禁目標")
-	auth3, err := m.AuthorizeDiscord(ctx, tgt3P, identity.DiscordIntentLink)
-	require.NoError(t, err)
-	dc.SetUser("late-3", discord.User{ID: "dc-late-ban"})
-	lateRes, err := m.LinkDiscord(ctx, tgt3P, identity.LinkDiscordInput{
-		Code: "late-3", State: extractStateFromAuthURL(t, auth3.AuthorizeURL), StateCookie: auth3.StateCookie,
-	})
-	require.NoError(t, err)
-	require.NotNil(t, lateRes.MergePreview.MergeToken)
-
-	banID2, err := uuid.NewV7()
-	require.NoError(t, err)
-	_, err = pool.Exec(ctx, `INSERT INTO identity.bans (id, provider, subject, reason, created_at) VALUES ($1, 'DISCORD', 'dc-late-ban', '事後封禁', $2)`,
-		banID2, clk.Now())
-	require.NoError(t, err)
-
-	_, err = m.ConfirmAccountMerge(ctx, tgt3P, identity.ConfirmAccountMergeInput{
-		MergeToken: *lateRes.MergePreview.MergeToken,
-	})
+	_, err = linkDiscord(t, m, dc, bP, "dc-ban-taken")
 	testkit.RequireCode(t, err, identity.ErrAccountBanned.Code)
-	require.Contains(t, b.sessions(), src3P.SessionID)
+	// 只撤銷提出綁定的帳號，原帳號 A 的 session 不受影響。
+	require.Contains(t, b.sessions(), bP.SessionID)
+	require.NotContains(t, b.sessions(), a.SessionID)
+}
 
-	// 並發確認同一個 mergeToken：只能有一個成功，其餘皆回憑證無效
-	_, _ = discordLoginAs(t, m, dc, principal.Principal{}, "dc-race-src")
-	_, tgtRaceP := registerMemberPrincipal(t, m, "RACE1", "1234", "並發目標")
-	authRace, err := m.AuthorizeDiscord(ctx, tgtRaceP, identity.DiscordIntentLink)
-	require.NoError(t, err)
-	dc.SetUser("race-4", discord.User{ID: "dc-race-src"})
-	raceRes, err := m.LinkDiscord(ctx, tgtRaceP, identity.LinkDiscordInput{
-		Code: "race-4", State: extractStateFromAuthURL(t, authRace.AuthorizeURL), StateCookie: authRace.StateCookie,
-	})
-	require.NoError(t, err)
-	raceToken := *raceRes.MergePreview.MergeToken
+func TestLinkDiscord_ConcurrentLinksOfSameDiscordAllowOnlyOne(t *testing.T) {
+	m, dc, pool, _, _ := newDiscordModule(t)
+	ctx := t.Context()
+	principals := make([]principal.Principal, 4)
+	for i := range principals {
+		_, principals[i] = registerMemberPrincipal(t, m, "RACEDC"+string(rune('1'+i)), "1111", "並發角色")
+	}
+	auths := make([]identity.LinkDiscordInput, len(principals))
+	for i, p := range principals {
+		auth, err := m.AuthorizeDiscord(ctx, p, identity.DiscordIntentLink)
+		require.NoError(t, err)
+		code := "race-" + uuid.NewString()
+		dc.SetUser(code, discord.User{ID: "dc-race-link"})
+		auths[i] = identity.LinkDiscordInput{Code: code, State: extractStateFromAuthURL(t, auth.AuthorizeURL), StateCookie: auth.StateCookie}
+	}
 
-	var succeeded atomic.Int32
-	var invalid atomic.Int32
-	errs := testkit.RunConcurrently(4, func(_ int) error {
-		_, cerr := m.ConfirmAccountMerge(ctx, tgtRaceP, identity.ConfirmAccountMergeInput{
-			MergeToken: raceToken,
-		})
+	var linked, taken atomic.Int32
+	errs := testkit.RunConcurrently(len(principals), func(i int) error {
+		_, err := m.LinkDiscord(ctx, principals[i], auths[i])
 		switch {
-		case cerr == nil:
-			succeeded.Add(1)
+		case err == nil:
+			linked.Add(1)
 			return nil
-		case apperr.CodeOf(cerr) == identity.ErrMergeTokenInvalid.Code, apperr.CodeOf(cerr) == apperr.CodeAccessSessionRequired:
-			invalid.Add(1)
+		case apperr.CodeOf(err) == "IDENTITY_DISCORD_TAKEN":
+			taken.Add(1)
 			return nil
 		default:
-			return cerr
+			return err
 		}
 	})
-	for _, cerr := range errs {
-		require.NoError(t, cerr)
+	for _, err := range errs {
+		require.NoError(t, err)
 	}
-	require.EqualValues(t, 1, succeeded.Load())
-	require.EqualValues(t, 3, invalid.Load())
+	require.EqualValues(t, 1, linked.Load())
+	require.EqualValues(t, 3, taken.Load())
+
+	var total int
+	require.NoError(t, pool.QueryRow(ctx,
+		`SELECT count(*) FROM identity.auth_identities WHERE provider = 'DISCORD' AND subject = 'dc-race-link'`).Scan(&total))
+	require.Equal(t, 1, total)
 }
 
 func TestUnlinkDiscord_RejectsBannedAccountAndRevokesSessions(t *testing.T) {
@@ -734,7 +559,7 @@ func TestUnlinkDiscord_RejectsBannedAccountAndRevokesSessions(t *testing.T) {
 		StateCookie: auth.StateCookie,
 	})
 	require.NoError(t, err)
-	require.True(t, res.Linked)
+	require.True(t, res.HasPIN)
 
 	// 在持有有效 session 期間寫入 Discord 封禁
 	banID, err := uuid.NewV7()
