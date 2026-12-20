@@ -28,6 +28,7 @@ type partyMessaging interface {
 
 type partyGuild interface {
 	LockMemberRole(context.Context, db.Tx, uuid.UUID, ...uuid.UUID) (map[uuid.UUID]string, error)
+	RemoveMatchRunPartyLinks(context.Context, db.Tx, []uuid.UUID) error
 }
 
 type partyIdentity interface {

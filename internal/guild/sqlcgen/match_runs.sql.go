@@ -263,7 +263,9 @@ func (q *Queries) InsertMatchRunParty(ctx context.Context, arg InsertMatchRunPar
 const listGeneratedMatchRuns = `-- name: ListGeneratedMatchRuns :many
 SELECT r.id, r.cycle_start, r.mode, r.generated_at::timestamptz AS generated_at, r.plan,
        ARRAY(SELECT rp.party_id FROM guild.guild_match_run_parties AS rp
-             WHERE rp.run_id = r.id ORDER BY rp.party_index)::uuid[] AS party_ids
+             WHERE rp.run_id = r.id ORDER BY rp.party_index)::uuid[] AS party_ids,
+       ARRAY(SELECT rp.party_index FROM guild.guild_match_run_parties AS rp
+             WHERE rp.run_id = r.id ORDER BY rp.party_index)::integer[] AS party_indexes
 FROM guild.guild_match_runs AS r
 WHERE r.guild_id = $1 AND r.status = 'GENERATED'
   AND ($2::timestamptz IS NULL OR (r.generated_at,r.id) < ($2::timestamptz,$3::uuid))
@@ -279,14 +281,16 @@ type ListGeneratedMatchRunsParams struct {
 }
 
 type ListGeneratedMatchRunsRow struct {
-	ID          uuid.UUID
-	CycleStart  time.Time
-	Mode        string
-	GeneratedAt time.Time
-	Plan        []byte
-	PartyIds    []uuid.UUID
+	ID           uuid.UUID
+	CycleStart   time.Time
+	Mode         string
+	GeneratedAt  time.Time
+	Plan         []byte
+	PartyIds     []uuid.UUID
+	PartyIndexes []int32
 }
 
+// 隊伍關團滿保留期限後會連同對照被刪除，只回傳仍存在的隊伍及其在計畫中的位置。
 func (q *Queries) ListGeneratedMatchRuns(ctx context.Context, arg ListGeneratedMatchRunsParams) ([]ListGeneratedMatchRunsRow, error) {
 	rows, err := q.db.Query(ctx, listGeneratedMatchRuns,
 		arg.GuildID,
@@ -308,6 +312,7 @@ func (q *Queries) ListGeneratedMatchRuns(ctx context.Context, arg ListGeneratedM
 			&i.GeneratedAt,
 			&i.Plan,
 			&i.PartyIds,
+			&i.PartyIndexes,
 		); err != nil {
 			return nil, err
 		}

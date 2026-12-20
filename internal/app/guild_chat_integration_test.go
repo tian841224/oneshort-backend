@@ -224,7 +224,7 @@ func TestGuildChat_History(t *testing.T) {
 	_, err = s.pool.Exec(ctx, `INSERT INTO messaging.chat_messages
 		(channel_type, channel_id, sender_character_id, client_msg_id, body_html, created_at)
 		VALUES ('GUILD', $1, $2, $3, $4, $5), ('GUILD', $1, $2, gen_random_uuid(), '<p>&nbsp;</p>', $5)`,
-		id, leader.characterID, key, old, now.Add(-30*24*time.Hour+time.Microsecond))
+		id, leader.characterID, key, old, now.Add(-7*24*time.Hour+time.Microsecond))
 	require.NoError(t, err)
 	require.NoError(t, migrator.Up(ctx))
 	ws := dialTestWS(t, s.srv, leader.token)
@@ -241,7 +241,7 @@ func TestGuildChat_History(t *testing.T) {
 			FROM generate_series(1, $4::integer) AS seq(i) ORDER BY seq.i`, guildID, leader.characterID, at, n)
 		require.NoError(t, err)
 	}
-	insert(id, 501, now.Add(-30*24*time.Hour))
+	insert(id, 501, now.Add(-7*24*time.Hour))
 	insert(uuid.NewString(), 1, now)
 	s.joinGuildAs(t, member, path, "{}", "JOINED")
 	page := s.guildMessages(t, member, path, "")

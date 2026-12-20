@@ -1334,3 +1334,13 @@
 - **未完成／已知限制**　本機整合測試未加 `-race`，三個環境相關測試略過。大公會配對批次化（H-3）、歷史資料只保留七天、頭像代理改版（H-1）另案處理。
 - **做了哪些小型決定**　C158 補充（design/08）；design/03、design/04、design/07、ADR-DRAFT-24 同步。
 - **下一步**　開本批 PR；之後依序處理歷史資料保留、H-1、H-3。
+
+## 2026-12-20 — 歷史資料只保留七天（架構審查 H-20 保留期部分）
+
+- **分支／PR**　`feat/history-retention-7d`，基於 `develop` 的 `d20aece`，開 PR 前改接到 `develop` 的 `13edeea`（含 #164、#166），再合併 `develop` 的 `9a5eb57`（#169）。
+- **完成**　新增 `party.closed-retention`（04:45，每批 100 支，先刪公會配對對照再整隊刪除）、`guild.match-run-retention`（05:00）、`identity.ban-retention`（05:15）、`platform.job-runs-retention`（05:30，由 `scheduler.RetentionJobs` 提供）；公會聊天保留與參與歷史讀取期限改為 7 天，公會配對歷史列出仍存在的批次，只含未刪除的隊伍；migration `20261220130000_history_retention_indexes.sql` 補五個部分索引（`CREATE INDEX CONCURRENTLY`）。
+- **未完成／已知限制**　索引 migration 使用 `CREATE INDEX CONCURRENTLY`；`migrate` 子指令改用 `db.OpenMigration`（不設 `statement_timeout`），上線前需在 Demo 量測耗時，重跑只對暫時的鎖等待有幫助（見 framework/09）。第一次清理會不可逆地刪除所有超過 7 天的舊資料，真實資料量下的執行時間需在 Demo 實測。配對紀錄的保留規則來自使用者 2026-12-20 的決定（從「關團」起算）：已生成者沒有隊伍指向才刪，草案與取消者在週期結束滿 7 天後刪；「沒有隊伍指向」改以 `guild_match_run_parties` 判斷（guild 的 SQL 不能讀 `party.parties`，隊伍刪除前一定先刪對照，且 `parties_generated_by_match_run_id_fk` 為 RESTRICT）。
+- **回滾風險**　新版 `party.closed-retention` 第一次執行後不要回滾到舊版（舊版 match-runs 在對照少於計畫隊數時回 500，也沒有批次清理）；不得不回滾時須先清掉對照不完整的已生成批次，SQL 見 framework/09 的升級須知。
+- **升級順序**　這個版本須先更新 api 再更新 worker（舊 api 遇到隊伍數少於計畫的配對批次會讓 match-runs 回 500），Demo 的 `oneshort all` 不受影響，見 framework/09。
+- **做了哪些小型決定**　C174（design/08；C172 已被 PR #164 的快速加入上限使用、C173 已被移除帳號合併使用，故取 C174），修訂 C75、C83、C90、C96、C131；新增 ADR-DRAFT-39（鎖順序例外：先刪公會配對對照再由 CASCADE 刪子表，並說明與訪客清除可能死鎖、由中止與重試處理）；鎖法另寫進 framework/04 §5.1。
+- **下一步**　開 PR；頭像代理改版（H-1）與 Cloudflare 部署設定依使用者決定先不處理，大公會配對批次化（H-3）另案處理。

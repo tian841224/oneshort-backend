@@ -13,7 +13,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/scheduler"
 )
 
-// Jobs 提供公會每週四早上八點的自動配對工作。
+// Jobs 提供公會每週四早上八點的自動配對工作，以及每日清除過期配對紀錄的工作。
 func (m *Module) Jobs() []scheduler.Job {
 	return []scheduler.Job{{
 		Name:     "guild.weekly-match",
@@ -21,6 +21,12 @@ func (m *Module) Jobs() []scheduler.Job {
 		Location: gamecalendar.Location,
 		CatchUp:  weeklyMatchDue,
 		Run:      m.runWeeklyMatch,
+	}, {
+		Name:     "guild.match-run-retention",
+		Cron:     "0 5 * * *",
+		Location: gamecalendar.Location,
+		CatchUp:  func(now, missed time.Time) bool { return now.Sub(missed) <= 24*time.Hour },
+		Run:      func(ctx context.Context, _ time.Time) error { return m.purgeExpiredMatchRuns(ctx) },
 	}}
 }
 

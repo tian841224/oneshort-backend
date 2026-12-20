@@ -202,9 +202,9 @@ func TestPartyHistory_ClosedRosterWithoutSnapshot(t *testing.T) {
 		require.NoError(t, err)
 		check(t, other, 4)
 	})
-	s.clk.Advance(15 * 24 * time.Hour)
+	s.clk.Advance(4 * 24 * time.Hour)
 	require.Equal(t, 1, s.partyHistory(t, player, "").Total)
-	s.clk.Advance(15*24*time.Hour - time.Microsecond)
+	s.clk.Advance(3*24*time.Hour - time.Microsecond)
 	t.Run("保留期間從關團時起算", func(t *testing.T) { check(t, player, 3) })
 	s.clk.Advance(time.Microsecond)
 	require.Zero(t, s.partyHistory(t, player, "").Total)
@@ -291,7 +291,7 @@ func TestPartyHistory_InactiveCharacterAndRetention(t *testing.T) {
 
 	// 沒有人數快照的舊成員紀錄，依當時的在隊區間計算。
 	_, err = s.pool.Exec(t.Context(), `UPDATE party.party_members SET left_at=$2, leave_reason='LEFT'
-		WHERE party_id=$1 AND character_id=$3 AND left_at IS NULL`, room.ID, now.Add(-30*day+time.Microsecond), alt.characterID)
+		WHERE party_id=$1 AND character_id=$3 AND left_at IS NULL`, room.ID, now.Add(-7*day+time.Microsecond), alt.characterID)
 	require.NoError(t, err)
 	require.Equal(t, before, s.partyHistory(t, player, ""))
 	s.apply(t, s.member(t, "HISNEW", 60), room.ID, "", 201)

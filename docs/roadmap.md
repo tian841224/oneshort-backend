@@ -172,6 +172,7 @@
 - [x] 大廳篩選驗證（B-014／OS-41，C162）`GET /parties` 與快速加入的職業須存在、目標名稱最多 64 字、只有空白的目標不篩選，契約宣告 `level`、`job_class_id`、`target` 的限制
 - [x] 角色頭像與公會圖示驗證（B-015／OS-42，OS-37 的後端部分，C163）角色新增 `avatar_url`，角色與公會圖片儲存前實際讀取驗證，顯示與預覽由後端代理讀取並防範 SSRF（ADR-DRAFT-37）
 - [x] 移除帳號合併（H-9，C173）一個 Discord 只能綁在一個帳號，綁定已被占用的 Discord 回 409 `IDENTITY_DISCORD_TAKEN`。移除合併預覽、`merge_token`、`POST /me/account-merges`、`identity.merge_intents` 與 `identity.auth-cleanup`
+- [x] 歷史資料只保留七天（架構審查 H-20 保留期部分／C174）已關閉隊伍、公會聊天、配對紀錄、封禁與排程紀錄每日分批刪除，讀取期限只有 `GET /me/party-history`、`GET /guilds/{id}/messages` 與 `GET /admin/bans`；`GET /guilds/{id}/match-runs` 列出仍存在的已生成批次（其隊伍關團滿 7 天才刪），`GET /parties?guild_id=…&status=CLOSED` 與 `GET /admin/parties` 只靠每日清理縮減；新增 `party.closed-retention`、`guild.match-run-retention`、`identity.ban-retention`、`platform.job-runs-retention` 與清理條件的部分索引。第一次清理的實際耗時需在 Demo 實測
 - [ ] 7.4 API 切換收尾：使用端接入時，依 C127、C141 把回報、統計摘要與新管理路由掛進 `APIRoutes()`；移除已沒有使用端的舊 API
 - [ ] 7.5 壓力測試（建隊、申請、審核、聊天的峰值 ×2）
 - [ ] 7.6 部署與回滾演練：在尚未開放的正式環境以種子資料驗證完整流程，演練後清空資料

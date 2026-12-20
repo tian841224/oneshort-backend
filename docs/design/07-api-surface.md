@@ -78,7 +78,7 @@
 | GET | `/parties/{partyId}/guide` | session | 隊伍攻略與 widget 狀態 |
 | PUT | `/parties/{partyId}/guide/states/{widgetId}` | session | 更新 widget 狀態（`base_revision`） |
 | GET | `/me/applications` | session | 帳號所有角色的待審申請（可帶 `party_id`），附 `party` 摘要。公會隊伍附 `guild_id` 並限現任會員。包含隱藏房，不因此開放詳情 |
-| GET | `/me/party-history` | session | 仍在隊或離隊未滿 30 天的參與歷史，按隊合併。公會資格失效後先排除該公會隊伍，再計算 `total` ，另附離隊當時或目前的 `member_count` |
+| GET | `/me/party-history` | session | 仍在隊或離隊未滿 7 天的參與歷史，按隊合併。公會資格失效後先排除該公會隊伍，再計算 `total` ，另附離隊當時或目前的 `member_count` |
 | GET | `/activity/recent` | public | 依建立時間取大廳仍可見的最新 5 筆公開隊伍摘要，附相同的 `preview` |
 
 ### messaging
@@ -119,7 +119,7 @@
 | DELETE | `/guilds/{guildId}/members/{accountId}` | member | 會長可踢幹部或成員，幹部只能踢一般成員，回 204 |
 | DELETE | `/guilds/{guildId}/members/me` | member | 離會，回 204。會長離會時自動交接，最後一人離開時解散 |
 | POST | `/guilds/{guildId}/leadership-transfers` | member | 會長指定其他現任成員的 `account_id`，原會長轉為 `MEMBER`，成功回 204 |
-| GET | `/guilds/{guildId}/messages` | member | 現任成員可讀加入前的公會聊天。限最近 30 天內最新 100 則，`limit` 預設 20（1–100），`cursor` 往前翻，每頁由舊到新。發送走 WebSocket `chat.send` |
+| GET | `/guilds/{guildId}/messages` | member | 現任成員可讀加入前的公會聊天。限最近 7 天內最新 100 則，`limit` 預設 20（1–100），`cursor` 往前翻，每頁由舊到新。發送走 WebSocket `chat.send` |
 | GET | `/guilds/{guildId}/announcements` | member | 現任成員讀取最新 50 則，僅在這 50 則內置頂優先。回傳 `{items, next_cursor: null}` |
 | POST | `/guilds/{guildId}/announcements` | member | 會長、幹部建立公告。必填 `title`、`body_html`，`pinned` 預設 `false`。內文原文含 U+0000 回 400 `GUILD_INVALID`，原文超過 20000 字回 400 `REQUEST_VALIDATION_FAILED`。成功回 201 和公告 |
 | PATCH | `/guilds/{guildId}/announcements/{announcementId}` | member | 至少提供 `title`、`body_html`、`pinned` 其中一項。會長可修改全部，幹部修改他人公告時只能傳 `pinned`。內文原文含 U+0000 回 400 `GUILD_INVALID`，原文超過 20000 字回 400 `REQUEST_VALIDATION_FAILED`。成功回 200 和公告 |
@@ -131,7 +131,7 @@
 | PUT | `/guilds/{guildId}/boss-configs` | member | 會長與幹部整份取代 `items`。`require_discord` 省略時保留原值，不接受 `null` |
 | GET | `/guilds/{guildId}/match-candidates` | member | `?boss_id=`（選填）成員角色設定總覽（會長與幹部） |
 | POST | `/guilds/{guildId}/match-runs` | member | 會長與幹部試算或取代草案。必填 `dry_run`，可指定 `cycle`（預設 `NEXT`，補配用 `CURRENT`）、`boss_ids` 與 BOSS `overrides` |
-| GET | `/guilds/{guildId}/match-runs` | member | 現任成員分頁查生成批次及隊伍摘要。`status` 可省略，只接受 `GENERATED` |
+| GET | `/guilds/{guildId}/match-runs` | member | 現任成員分頁查仍存在的生成批次及隊伍摘要，`parties` 只含尚未刪除的隊伍（關團滿 7 天即刪除），整批隊伍都刪除後，批次在下一次每日清理才消失，期間列表可能回傳 `parties: []` 的批次。`status` 可省略，只接受 `GENERATED` |
 | GET | `/guilds/{guildId}/match-runs/current-draft` | member | 會長與幹部讀取指定週期的草案與版本。`cycle` 預設 `NEXT`，可用 `CURRENT` |
 | POST | `/guilds/{guildId}/match-runs/{runId}/generation` | member | 會長與幹部以 `revision` 確認草案。可在 `overrides` 指定 `party_index`、`leader_character_id` 和完整的 `character_ids` |
 
@@ -165,10 +165,10 @@
 | POST | `/bug-reports` | public | 必填 `title`、`description`，可傳 `contact`。回 201 和公開欄位。每個 IP 每分鐘 3 次 |
 | POST | `/webhooks/telegram` | public | Telegram 伺服器專用。未設定 token 回 404，驗證 `X-Telegram-Bot-Api-Secret-Token`，僅處理指定管理員的私訊（[C134–C139](08-confirmed-decisions.md#1-已確認決策)） |
 | GET | `/admin/stats` | admin | 即時回傳 `total_users`、`active_parties`，非關閉隊伍皆計入。僅整合測試掛載 |
-| GET | `/admin/bans` | admin | 所有歷史，支援 `discord_id` 精確比對和 `status` 篩選 |
+| GET | `/admin/bans` | admin | 封禁歷史，不列出解除或到期超過 7 天的輪次（讀取期限，過期列由每日清理刪除），永久與仍有效者照常列出，支援 `discord_id` 精確比對和 `status` 篩選 |
 | POST | `/admin/bans` | admin | 必填 `discord_id`，可傳 `reason`、`banned_until`。可預先封禁，成功回 201 與該筆紀錄 |
-| DELETE | `/admin/bans/{banId}` | admin | 只解除指定輪次。成功、已到期或已解除回 204。查無回 404 `IDENTITY_BAN_NOT_FOUND` |
-| GET | `/admin/parties` | admin | 包含隱藏、公會與已關閉隊伍，可依 `status` 和 `guild_id` 篩選 |
+| DELETE | `/admin/bans/{banId}` | admin | 只解除指定輪次。成功、已到期或已解除回 204。查無回 404 `IDENTITY_BAN_NOT_FOUND`，結束超過 7 天而已被清理的輪次也回 404 |
+| GET | `/admin/parties` | admin | 包含隱藏、公會與已關閉隊伍（關團滿 7 天者在下一次每日清理刪除，無讀取期限），可依 `status` 和 `guild_id` 篩選 |
 | DELETE | `/admin/parties/{partyId}` | admin | 強制關閉，成功回 204。已關閉或查無回 404 `PARTY_NOT_FOUND` |
 | GET | `/admin/guilds` | admin | 全部公會。可依名稱片段 `q` 和啟用狀態 `is_active` 篩選 |
 | DELETE | `/admin/guilds/{guildId}` | admin | 強制解散。成功、已解散或查無都回 204 |

@@ -68,7 +68,7 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 
 | 呼叫方 | 可以呼叫 | 用途 |
 |---|---|---|
-| `party` | identity、catalog、guild、messaging | 角色資格、示範帳號、目標解析、唯讀會員資格與寫入時的職務鎖、通知、隊聊起點與關團清除 |
+| `party` | identity、catalog、guild、messaging | 角色資格、示範帳號、目標解析、唯讀會員資格與寫入時的職務鎖、通知、隊聊起點與關團清除、已關閉隊伍刪除前移除配對對照 |
 | `guild` | identity、catalog、party、messaging | 帳號與角色資格、Discord 綁定、BOSS 參照、撤銷隊伍管理權、離會移出與解散關團、入會審核通知、配對佔席查詢與建隊、個人公會行事曆。示範公會讀取 `identity.DefaultDemoAccounts()` 核對角色與帳號歸屬 |
 | `guide` | catalog、party | 攻略目標、隊伍成員資格 |
 | `moderation` | identity、party、guild | 重驗管理員資格、封禁、強制關團、強制解散公會。公告及跑馬燈直接使用 platform 的 outbox |
@@ -122,6 +122,8 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 6. `party.party_slots`、`party.party_members`、`party.party_applications`、`party.party_visitors`、`party.party_password_grants`
 7. `messaging.direct_rooms`（私訊房間依 ID 升序鎖定）
 8. 其他葉節點表（攻略狀態、通知、聊天、outbox…，一般不需明確上鎖）
+
+**例外（C174）**：每日清理關團滿 7 天的隊伍時，先鎖 `party.parties`，再刪除 `guild.guild_match_run_parties` 的對照（RESTRICT 外鍵要求先刪對照），然後整隊刪除並由 CASCADE 連動刪除子表。已關閉隊伍的子表另有 `identity.guest-purge` 透過帳號 CASCADE 刪除，不鎖隊伍，兩邊可能死鎖，PostgreSQL 中止其中一方後由排程器重試。見 [ADR-DRAFT-39](../adr/ADR-DRAFT-39-history-retention-lock-order.md)。
 
 系統公告與跑馬燈位於葉節點。修改時先依上述順序鎖定相關資料，再取得對應的交易層級 advisory lock，最後讀寫該集合。兩者各有獨立鎖，空集合也適用，見 [ADR-DRAFT-26](../adr/ADR-DRAFT-26-moderation-content.md)。
 
