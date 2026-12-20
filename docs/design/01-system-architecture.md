@@ -84,7 +84,7 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 - **禁止循環**：`New → Wire` 只處理物件建立順序。逐一核對方法參數與回傳型別，必要時由組裝根轉換。另須確認雙方不會互相遞迴或重開交易。
 - **資料表所有權**：只有擁有者模組能寫自己的 schema。跨模組讀取只能 JOIN 對方公開的 `*_v` view（見 §5）。
 - **跨模組外鍵**　只指向對方主鍵。唯有[配對來源及隊伍對照的兩個外鍵](../adr/ADR-DRAFT-25-match-run-foreign-keys.md)可在完整主鍵之外一併核對公會或批次 ID。`ON DELETE` 行為由引用方決定並寫在該模組的設計文件。
-- **操作者欄位**（記錄「誰做的」，例如 `party_applications.decided_by`、`guild_join_requests.decided_by`、`guild_announcements.author_account_id`、`guild_match_runs.created_by`、`guilds.created_by`、`identity.bans.banned_by`、`moderation.*.created_by`、`guide_templates.updated_by`）一律可為 NULL，外鍵 → `identity.accounts(id)` `ON DELETE SET NULL`。訪客也能當隊長審核申請，訪客清除時這些紀錄保留、只移除操作者，清除不會因外鍵失敗。新增這類欄位時照此規則。
+- **操作者欄位**（記錄「誰做的」，例如 `guild_join_requests.decided_by`、`guild_announcements.author_account_id`、`guild_match_runs.created_by`、`guilds.created_by`、`identity.bans.banned_by`、`moderation.*.created_by`、`guide_templates.updated_by`）一律可為 NULL，外鍵 → `identity.accounts(id)` `ON DELETE SET NULL`。訪客也能當隊長審核申請，訪客清除時這些紀錄保留、只移除操作者，清除不會因外鍵失敗。新增這類欄位時照此規則。隊伍申請的審核者 `party_applications.decided_by` 記錄角色，外鍵 → `identity.characters(id)` `ON DELETE SET NULL`。
 - 訪客登出、過期或登入既有會員時，`identity` 在原交易呼叫 `party.OnGuestExpired`，取得是否離隊與取消的申請數。僅在登入回應以 `guest_ended` 提示一次。訪客註冊新會員時原地升級，保留原有資料。
 - 結束訪客或停用最後一個角色時，`identity` 呼叫 `messaging.LeaveDirectRooms`。會員合併經 `messaging.MergeAccounts` 退出來源帳號並延續禁止關係。
 - 清除過期訪客時，`identity` 在刪除帳號前呼叫 `messaging.OnGuestPurging`。若訊息仍在保留期限內，留待下次清除。

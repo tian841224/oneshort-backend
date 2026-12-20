@@ -68,8 +68,9 @@ type Route struct {
 
 // AcceptsIdempotencyKey 回報 Mount 是否替這條路由處理 Idempotency-Key：webhook 與讀取不處理，
 // 依 IP 限流的公開寫入要啟用 IdempotentWithSession 才處理。請求還要帶有 session，鍵才生效。
+// 會換發或清除 session 的路由也不處理，因為重放無法還原原本的 Set-Cookie。
 func (rt Route) AcceptsIdempotencyKey() bool {
-	if rt.VerifyWebhook != nil || !isWriteMethod(rt.Method) {
+	if rt.VerifyWebhook != nil || rt.SessionChanged || !isWriteMethod(rt.Method) {
 		return false
 	}
 	publicByIP := rt.Access == AccessPublic && rateLimitClass(rt).ByIP()

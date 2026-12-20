@@ -394,30 +394,26 @@ func TestLinkAndUnlinkDiscord_RulesAndIdempotency(t *testing.T) {
 	err = m.UnlinkDiscord(ctx, dcOnlyP)
 	testkit.RequireCode(t, err, identity.ErrLastLoginMethod.Code)
 
-	// 設定 PIN 但沒有啟用中的有代碼角色仍不能解除綁定
-	require.NoError(t, m.UpdatePIN(ctx, dcOnlyP, "5678"))
+	// 設定 PIN 但沒有任何有代碼的角色仍不能解除綁定；第一次設定 PIN 保留 session
+	revoked, err := m.UpdatePIN(ctx, dcOnlyP, identity.UpdatePINInput{PIN: "5678", IP: netip.MustParseAddr("203.0.113.20")})
+	require.NoError(t, err)
+	require.False(t, revoked)
 	err = m.UnlinkDiscord(ctx, dcOnlyP)
 	testkit.RequireCode(t, err, identity.ErrLastLoginMethod.Code)
 
-	// 補上角色代碼後即可解除綁定
+	// 已停用但有代碼的角色仍可用快速登入進入帳號，因此也能解除綁定
 	ch, err := m.CreateCharacter(ctx, dcOnlyP, identity.CreateCharacterInput{
 		Code: "UNLK1", Name: "可登入角色", JobClassID: 100, Level: 20,
 	})
 	require.NoError(t, err)
+	require.NoError(t, m.DeleteCharacter(ctx, dcOnlyP, ch.ID))
 	require.NoError(t, m.UnlinkDiscord(ctx, dcOnlyP))
 
-	// 停用最後一個有代碼的角色前若沒綁 Discord 會失去所有登入方式？規則只限制解除時檢查；
-	// 確認軟刪除該角色且仍已綁定 Discord 時（重新綁定後刪除角色）無法解除
-	linkAgain, err := m.AuthorizeDiscord(ctx, dcOnlyP, identity.DiscordIntentLink)
-	require.NoError(t, err)
-	dc.SetUser("link-again", discord.User{ID: "dc-only-unlink"})
-	_, err = m.LinkDiscord(ctx, dcOnlyP, identity.LinkDiscordInput{
-		Code: "link-again", State: extractStateFromAuthURL(t, linkAgain.AuthorizeURL), StateCookie: linkAgain.StateCookie,
+	login, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{
+		Code: "UNLK1", PIN: "5678", IP: netip.MustParseAddr("203.0.113.21"),
 	})
 	require.NoError(t, err)
-	require.NoError(t, m.DeleteCharacter(ctx, dcOnlyP, ch.ID))
-	err = m.UnlinkDiscord(ctx, dcOnlyP)
-	testkit.RequireCode(t, err, identity.ErrLastLoginMethod.Code)
+	require.Nil(t, login.Character)
 }
 
 func TestUnlinkDiscord_InvalidatesMergeIntentsAfterRelink(t *testing.T) {

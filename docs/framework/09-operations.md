@@ -96,7 +96,7 @@ Telegram 管理機器人與監控告警分開設定。先完成 migration，確�
 
 | 指標 | 說明 |
 |---|---|
-| `http_requests_total{route,method,status}`、`http_request_duration_seconds` | API |
+| `http_requests_total{route,method,status}`、`http_request_duration_seconds`（不含 `GET /ws`） | API |
 | `db_pool_*` | 連線池使用率 |
 | `tx_retries_total{reason}` | 40001／40P01 重試 |
 | `outbox_unpublished`、`outbox_oldest_unpublished_seconds`、`outbox_failed_total` | 即時管線健康度（**主要告警**） |
@@ -126,7 +126,7 @@ worker 的健康檢查：`/livez` 加上「是否為 leader」資訊（不影響
 ## 5. 關機
 
 1. 收到 SIGTERM → `/readyz` 立即回 503。
-2. api：停止接受新連線；WebSocket 送 close 1001；等待進行中的 HTTP 請求最多 15 秒。
+2. api：接著**並行**執行兩件事，共用同一個 15 秒期限，兩者都結束（或期限到）才往下：HTTP 伺服器停止接受新連線並等待進行中的請求；WebSocket 對所有連線送 close 1001 並等待清理。WebSocket 是被接管的連線，`http.Server.Shutdown` 不會等它，所以兩者並行而不是循序相加。
 3. worker：取消工作 context；目前處理中的那一筆完成後退出；釋放 advisory lock。
 4. 關閉 DB 與 Redis 連線。
 5. 同時送出剩餘追蹤和日誌，共用獨立的 5 秒期限，逾時不再等待。

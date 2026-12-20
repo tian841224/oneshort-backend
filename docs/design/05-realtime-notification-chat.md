@@ -71,13 +71,13 @@ worker（leader）的 outbox 派送者：
 - `GET /ws`：以同一顆 `oneshort_session` cookie 驗證；沒有 session 也能連線，但只能訂閱公開房間。
 - 必須通過 Origin 白名單檢查。
 - 心跳：伺服器每 30 秒 ping；收到 pong 時依 `SessionVerifyInterval`（預設 2 分鐘，避開 30 秒 session 快取週期造成每次 pong 都查資料庫）定期以原 token 呼叫 `principal.Resolver.Resolve` 重驗 session：session 失效或帳號／session ID 改變時以 4401 關閉，暫時性解析失敗則以 1013（`StatusTryAgainLater`）要求重連；有效時更新連線上的角色與權限，再呼叫 `Touch`（identity 實作，節流同 HTTP），**這就是「WebSocket 算活動」的實作點**。不能把 `Touch` 的「未延展」當作 session 仍有效。
-- Session 撤銷：收到 `rt:control` 的 `session.revoked` → 關閉該 session 的所有連線（close code 4401）。
+- Session 撤銷：收到 `rt:control` 的 `session.revoked` → 關閉該 session 的所有連線（close code 4401）。撤銷發生在哪個實例，該實例就在發布前直接關閉自己的連線，不依賴控制頻道發布成功。
 - 握手期間的撤銷：gateway 記住最近 10000 個已撤銷的 session ID，連線登記時比對，命中即以 4401 關閉。解析 session 到登記之間發生過 resync 時，已登入的連線以 1013 要求重連。resync 先清 session 快取、再更新版本與收回訂閱，期間以舊快取建立的連線會列入重驗。
 - 首次 session 驗證時間取自解析完成後、HTTP upgrade 回覆前，避免握手完成與初始化交錯時延後重驗起點。
 - **自動訂閱**：連線建立後，伺服器自動訂閱 `broadcast`；有 session 時再自動訂閱 `account:{accountId}`。客戶端不需要、也不能自己訂閱別人的 `account:` 房間。其他房間由客戶端依頁面需要訂閱，斷線重連後要重送。
 - 每帳號連線上限 10（以 Redis 計數，跨實例；Redis 不可用時退回單機計數），超過時 upgrade 直接回 429 `REQUEST_RATE_LIMITED`。
 - Redis 租約遺失或降級恢復時，升級與心跳先補登記本機存活連線，再原子檢查上限；無法重新取得名額的既有連線以 4429 關閉。單機計數最多保留 10000 個活躍帳號／IP bucket，滿載時拒絕新增 bucket，不能淘汰仍有連線的計數。
-- `/ws` 在解析 session 前以來源 IP 套用獨立的 `ws_connect` 限流（每分鐘 120 次，不與 HTTP `query` 共用 bucket），並經共用的 `principal.SessionParser` 限制同來源每分鐘最多 20 次無效 cookie 解析；普通 GET 與未完成升級的請求也受保護，超過時回 429 與 `Retry-After`，不再查 session。HTTP 與 gateway 各持有長存的 parser，防洪邏輯共用，不逐請求建立計數器。
+- `/ws` 在解析 session 前以來源 IP 套用獨立的 `ws_connect` 限流（每分鐘 120 次，不與 HTTP `query` 共用 bucket），並經共用的 `principal.SessionParser` 限制同來源每分鐘最多 20 次無效 cookie 解析；普通 GET 與未完成升級的請求也受保護，超過時回 429 與 `Retry-After`，不再查 session。確認無效的 token 在 10 分鐘內再出現（parser 以 SHA-256 記住最多 10,000 個）直接當成匿名，不查詢也不計入這 20 次，同一個過期 cookie 重連不會耗盡額度。HTTP 與 gateway 各持有長存的 parser，防洪邏輯共用，不逐請求建立計數器。
 - **沒有 session 的匿名連線**以 client IP 計數，同一 IP 最多 50 條（限流類別 `ws_anonymous`，[framework/07 §6](../framework/07-security.md#6-限流platformratelimit)；刻意變更 C31）。50 是考慮網咖、學校、公司共用 IP 的情況。
 - 單則訊息上限 8 KiB。只有會員對標準公會成員房間 `guild:{id}` 傳送 `chat.send` 時放寬到 128 KiB。上限涵蓋整個 JSON，超過時以 1009 關閉連線。
 
@@ -134,6 +134,7 @@ worker（leader）的 outbox 派送者：
 | `chat.send` | `{"op":"chat.send","ref":"r3","room":"lobby","client_msg_id":"<uuid>","body":"…"}`；`room` 只能是 `party:{id}:chat`、`guild:{id}`、`direct:{roomId}`、`lobby`；公會房間改送 `body_html`（見 §4） | `{"op":"ack","ref":"r3","data":{"message_id":"…","created_at":"…"}}` |
 
 - `ref`：客戶端自訂的請求代號，用來對應回覆。
+- 已登入者訂閱私密房間時，gateway 在呼叫房間授權前依帳號套用 `ws_subscribe` 限流（每秒 10 次、可突發 30 次，同帳號所有連線共用）；超過時回 `REQUEST_RATE_LIMITED` 與 `retry_after`，不查詢授權。公開房間與匿名訂閱不限流（匿名的授權不查資料庫）。
 - 失敗回覆：`{"op":"error","ref":"r3","code":"<ErrorCode>","message":"…"}`，`code` 使用契約中同一份 `ErrorCode`（例如 `REQUEST_RATE_LIMITED`、`ACCESS_SESSION_REQUIRED`）。限流錯誤另帶 `retry_after` 整數秒數。私密房間訂閱等待 session 重驗逾時，或授權完成時 session 正在重驗（含授權期間開始的 resync），回 `SYSTEM_SESSION_VERIFYING`（`retry_after: 1`），連線保留，客戶端稍後重送訂閱，不視為登出。
 - `chat.send` 需要 session，是**唯一**的聊天發送方式（沒有 HTTP 發送端點）。
 - `id`（伺服器 → 客戶端）在經過 outbox 的事件使用 outbox ID，包含直接發布的 `subscription.revoked`。聊天快速通道使用聊天訊息 ID，系統訊息為空。
@@ -147,7 +148,7 @@ worker（leader）的 outbox 派送者：
 - 關機停止登記新連線，並等待所有已登記連線完成清理；連線登記與等待計數在同一把鎖內完成。resync 的 session 解析最多同時執行 4 筆，服務取消時中止執行中的查詢並停止排隊，不讓重連同步延長關機。
 - resync 先清除 session 快取並同步收回私密訂閱，再由單一受控工作重驗 session；Redis 事件與控制訊息接收迴圈不等待整批驗證。新的 resync 取消舊批次，舊批次退出後才處理最新批次；過時結果不得更新身分或送出重新同步通知。較新的心跳或恢復查詢必須完成驗證，不能只因已開始就視為有效；目前批次取消時，仍待驗證的連線要求重連，不能留下永久等待，也不能清除後繼批次的狀態。關機取消並等待恢復工作結束。
 - 兩種情況會送 `{"type":"system.resync"}`：gateway 與 Redis 的連線**恢復後**，對本機所有連線送；派送者跳過過期積壓事件時（§1），對所有 gateway 廣播。送出前伺服器已先移除私密房間訂閱（§2.2）。
-- 客戶端規則：重連或收到 `system.resync` → 重新訂閱私密房間並以 REST 重新讀取目前畫面資料。
+- 客戶端規則：重連或收到 `system.resync` → 重新訂閱私密房間，並在隨機延遲 0–5 秒後以 REST 重新讀取目前畫面資料，避免所有連線同一秒重撈。
 
 ## 3. 通知
 
@@ -212,8 +213,8 @@ worker（leader）的 outbox 派送者：
 
 - 每對帳號共用一筆 `messaging.direct_rooms`。主鍵 `id` 是房間 UUID，`low_account_id < high_account_id` 且組合唯一。兩側各存一組 `character_id`、`left`、`read`，未離開的一側必須有帳號和角色。已讀訊息編號從 0 起算，單調遞增。兩側清單索引按帳號、`updated_at DESC, id DESC` 排序。
 - `DirectRoutes()` 目前僅在整合測試掛載。前端接入時由 `APIRoutes()` 開放。
-- 會員與有效訪客以目前角色和對方的啟用角色開聊，不能跟自己開聊。首次開聊的兩個角色 ID 固定，從 `identity.character_profiles_v` 讀取最新顯示資料。切角、換裝置、離線、停用部分角色都不改署名，也不向對方揭露其他角色。 已有對話時，即使目前工作階段未選角，只要帳號仍有啟用角色就能沿用初次署名。
-- 建立及新訊息更新 `updated_at`。訊息以 `DIRECT` 和房間 ID 區分，`chat_messages_direct_idx` 支援依房間、訊息編號倒序翻頁。每頁由舊到新。只計算尚未到期且超過本人已讀位置的對方訊息。已讀只接受雙方仍在時該房可見的訊息編號。對方已離開時回 409，維持原已讀位置且不發布清單事件。到期即不可見，清理排程只刪本文所在的訊息列。零則訊息的房間仍保留。
+- 會員與有效訪客以目前角色和對方的啟用角色開聊，不能跟自己開聊。首次開聊的兩個角色 ID 固定，從 `identity.character_profiles_v` 讀取最新顯示資料。切角、換裝置、離線、停用部分角色都不改署名，也不向對方揭露其他角色。已知取捨：私訊依帳號唯一，曾與某角色私訊過的人，以同帳號的其他角色開聊時會取得同一間房（或已關閉的 409），因此可推知兩個角色同屬一個帳號；此行為已確認接受（2026-12-20 Tian 確認）。 已有對話時，即使目前工作階段未選角，只要帳號仍有啟用角色就能沿用初次署名。
+- 建立及新訊息更新 `updated_at`。訊息以 `DIRECT` 和房間 ID 區分，`chat_messages_direct_idx` 支援依房間、訊息編號倒序翻頁。每頁由舊到新。只計算尚未到期且超過本人已讀位置的對方訊息。已讀只接受該房仍可見的訊息編號。對方已離開後仍可標記已讀（只禁止發言），標記後只通知自己（2026-12-20 Tian 確認）。到期即不可見，清理排程只刪本文所在的訊息列。零則訊息的房間仍保留。
 - 建立、發言和離開在交易中通知雙方重讀清單，標記已讀只通知自己。已離開的對方不再接收更新。本文只走原房間的聊天快速通道。離開時向本人送出 `subscription.revoked`，所有裝置移除該房和未讀。另一方看到 `peer_left=true`，顯示「對方已離開」。依房間鎖決定發言與離開順序，離開生效後，重送也不能再發言。
 - 任一側離開即永久禁止兩個帳號再聊。訪客結束、停用最後一個角色或合併來源帳號視同離開。訪客原地註冊保留對話。合併時來源的舊訊息不移轉，禁止關係延續到目標。目標與該對象已有對話時目標也離開，沒有對話時只建立雙方均離開、無角色的禁止紀錄。詳見 [私訊房間與會員合併](../adr/ADR-DRAFT-34-direct-rooms.md)。
 - 訪客帳號清除前檢查整間房最後 7 天的訊息。帳號、角色外鍵均為 `ON DELETE SET NULL`，清除後對方仍能從清單離開，`peer` 為 `null`。
@@ -409,6 +410,6 @@ messaging 向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.ClientO
 | 線上角色名單變動（`system.online_characters_changed`） | 所有連線 |
 | 公開公告異動（`system.announcements.changed`） | 所有連線 |
 | 跑馬燈更新（`system.notice.updated`） | 所有連線 |
-| 角色資料更新（`character.updated`） | 角色擁有者、其參與的隊伍（用於刷新顯示） |
+| 角色資料更新（`character.updated`） | 角色擁有者（`account:{id}`） |
 
 - **公會加入申請的審核結果**（核准或拒絕）留存為申請人的個人通知。其他公會事件只即時推送（已確認 Q25，C45、C160）。

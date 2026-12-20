@@ -37,6 +37,7 @@ func TestContractLimitTags(t *testing.T) {
 		"updateCharacterRequest.JobClassID": jobOpt,
 		"updateCharacterRequest.Level":      lvlOpt,
 		"updatePINRequest.PIN":              pin,
+		"updatePINRequest.CurrentPIN":       pin,
 		"quickLoginRequest.PIN":             pin,
 		"quickLoginRequest.Name":            name,
 		"quickLoginRequest.JobClassID":      job,
@@ -53,4 +54,18 @@ func TestContractLimitTags(t *testing.T) {
 		"updateCharacterRequest.AvatarURL":  imageURL,
 		"mediaPreviewRequest.URL":           imageURL,
 	}, testkit.ContractLimitTags(routes))
+}
+
+// 公開查詢路由依 IP 限流：訪客帳號很便宜，依帳號計算會讓每個訪客各有一份額度，可用來大量查詢角色代碼。
+func TestPublicLookupRoutesRateLimitedByIP(t *testing.T) {
+	want := map[string]bool{"/auth/quick-login/status": false, "/auth/discord/authorize": false}
+	for _, rt := range (&Module{}).Routes() {
+		if _, ok := want[rt.Path]; ok {
+			require.True(t, rt.RateLimit.ByIP(), "%s 必須依 IP 限流", rt.Path)
+			want[rt.Path] = true
+		}
+	}
+	for path, found := range want {
+		require.True(t, found, "找不到路由 %s", path)
+	}
 }

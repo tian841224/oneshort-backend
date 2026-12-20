@@ -149,6 +149,23 @@ func TestTelegram_VerificationAndOrigin(t *testing.T) {
 	require.Eventually(t, func() bool { return len(s.out.Messages()) == 2 }, 3*time.Second, 5*time.Millisecond)
 }
 
+// Telegram 的更新都來自少數出口 IP；非管理員本人的私訊直接忽略、不計入限流，才不會擋住管理員指令。
+func TestTelegram_StrangerMessagesDoNotExhaustRateLimit(t *testing.T) {
+	s := newBotServer(t)
+	ip := http.Header{"X-Forwarded-For": {randomIP()}}
+	stranger := strings.ReplaceAll(ownerUpdate(1, "/help"), "5678901234", "1234")
+	for range 25 {
+		r := s.webhook(t, stranger, ip)
+		require.Equal(t, http.StatusOK, r.status, string(r.body))
+		require.Empty(t, r.body)
+	}
+	before := len(s.out.Messages())
+	r := s.webhook(t, ownerUpdate(2, "/help"), ip)
+	require.Equal(t, http.StatusOK, r.status, string(r.body))
+	require.Eventually(t, func() bool { return len(s.out.Messages()) == before+1 }, 3*time.Second, 5*time.Millisecond)
+	s.requireGuildCount(t, 1, "SELECT count(*) FROM moderation.telegram_updates")
+}
+
 func TestTelegram_OnlyOwnerPrivateMessages(t *testing.T) {
 	s := newBotServer(t)
 	msg := ownerUpdate(1, "/announce 不該寫入")

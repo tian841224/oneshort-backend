@@ -66,13 +66,14 @@ type Me struct {
 	AbsoluteExpiresAt *time.Time
 }
 
-// MeCharacter 是目前角色。Code 只有會員角色有。
+// MeCharacter 是目前角色。Code 只有會員角色有；UpdatedAt 讓前端判斷頭像等顯示資料是否已變更。
 type MeCharacter struct {
 	ID         uuid.UUID
 	Code       *string
 	Name       string
 	JobClassID int16
 	Level      int16
+	UpdatedAt  time.Time
 }
 
 // GetMe 讀取 p 的 session 資料。session 在讀取時已撤銷或過期，回 ErrSessionRequired。
@@ -104,6 +105,7 @@ func (m *Module) GetMe(ctx context.Context, p principal.Principal) (Me, error) {
 			Name:       *row.CharacterName,
 			JobClassID: *row.CharacterJobClassID,
 			Level:      *row.CharacterLevel,
+			UpdatedAt:  *row.CharacterUpdatedAt,
 		}
 	}
 	return me, nil

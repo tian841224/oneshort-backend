@@ -378,6 +378,9 @@ func TestRoute_AcceptsIdempotencyKey(t *testing.T) {
 		{"公開寫入、依 IP 限流", httpx.Route{Method: http.MethodPost, Access: httpx.AccessPublic, RateLimit: ratelimit.Login}, false},
 		{"公開寫入、依 IP 限流並啟用", httpx.Route{Method: http.MethodPost, Access: httpx.AccessPublic, RateLimit: ratelimit.BugReport, IdempotentWithSession: true}, true},
 		{"session GET", httpx.Route{Method: http.MethodGet, Access: httpx.AccessSession}, false},
+		{"member POST、換發 session", httpx.Route{Method: http.MethodPost, Access: httpx.AccessMember, SessionChanged: true}, false},
+		{"公開寫入、一般限流、清除 session", httpx.Route{Method: http.MethodPost, Access: httpx.AccessPublic, SessionChanged: true}, false},
+		{"公開寫入、依 IP 限流並啟用、換發 session", httpx.Route{Method: http.MethodPost, Access: httpx.AccessPublic, RateLimit: ratelimit.BugReport, IdempotentWithSession: true, SessionChanged: true}, false},
 		{"webhook", httpx.Route{Method: http.MethodPost, Access: httpx.AccessPublic, VerifyWebhook: func(*gin.Context) error { return nil }}, false},
 	}
 	for _, tc := range cases {
@@ -399,6 +402,26 @@ func TestCORS_ExposesContractResponseHeaders(t *testing.T) {
 		exposed = append(exposed, http.CanonicalHeaderKey(strings.TrimSpace(v)))
 	}
 	require.Subset(t, exposed, []string{"X-Oneshort-Session", "Retry-After", "Idempotent-Replayed"})
+}
+
+// 回應會依 Origin 帶不同的 CORS 標頭，沒帶 Origin 的請求也要標示 Vary，避免共用快取把無 CORS 版本給跨站請求。
+func TestCORS_AlwaysVariesByOrigin(t *testing.T) {
+	h := withRoute(httpx.CORS([]string{"https://app.example"}, httpx.ErrorWriter{Logger: quiet}),
+		func(c *gin.Context) { c.Status(http.StatusNoContent) })
+
+	for _, origin := range []string{"", "https://app.example", "https://evil.example"} {
+		t.Run("origin="+origin, func(t *testing.T) {
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/x", nil)
+			if origin != "" {
+				req.Header.Set("Origin", origin)
+			}
+			rec := httptest.NewRecorder()
+
+			h.ServeHTTP(rec, req)
+
+			require.Equal(t, []string{"Origin"}, rec.Header().Values("Vary"))
+		})
+	}
 }
 
 func TestCORS_RejectsUnsafeRequestsFromUnknownOrigins(t *testing.T) {

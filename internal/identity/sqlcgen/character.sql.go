@@ -59,8 +59,8 @@ INSERT INTO identity.characters (
 )
 VALUES (
     $1, $2, $3, $4,
-    $5, $6, false, $7, $7,
-    $8
+    $5, $6, $7, $8, $8,
+    $9
 )
 `
 
@@ -71,11 +71,12 @@ type CreateCharacterParams struct {
 	Name       string
 	JobClassID int16
 	Level      int16
+	IsPrimary  bool
 	CreatedAt  time.Time
 	AvatarUrl  *string
 }
 
-// 新增會員角色；新角色預設不是主要角色。
+// 新增會員角色；帳號沒有啟用角色時由呼叫端指定為主要角色。
 func (q *Queries) CreateCharacter(ctx context.Context, arg CreateCharacterParams) error {
 	_, err := q.db.Exec(ctx, createCharacter,
 		arg.ID,
@@ -84,10 +85,37 @@ func (q *Queries) CreateCharacter(ctx context.Context, arg CreateCharacterParams
 		arg.Name,
 		arg.JobClassID,
 		arg.Level,
+		arg.IsPrimary,
 		arg.CreatedAt,
 		arg.AvatarUrl,
 	)
 	return err
+}
+
+const findPINUpdateTarget = `-- name: FindPINUpdateTarget :one
+SELECT a.pin_hash
+FROM identity.sessions AS s
+JOIN identity.accounts AS a ON a.id = s.account_id
+WHERE s.id = $1
+  AND s.account_id = $2
+  AND s.revoked_at IS NULL
+  AND s.expires_at > $3
+  AND a.guest_expired_at IS NULL
+  AND a.merged_into IS NULL
+`
+
+type FindPINUpdateTargetParams struct {
+	SessionID uuid.UUID
+	AccountID uuid.UUID
+	Now       time.Time
+}
+
+// 無鎖讀取有效 session 所屬帳號的 PIN 雜湊，於交易外決定是否要驗證舊 PIN；session 失效時查不到列。
+func (q *Queries) FindPINUpdateTarget(ctx context.Context, arg FindPINUpdateTargetParams) (*string, error) {
+	row := q.db.QueryRow(ctx, findPINUpdateTarget, arg.SessionID, arg.AccountID, arg.Now)
+	var pin_hash *string
+	err := row.Scan(&pin_hash)
+	return pin_hash, err
 }
 
 const getActiveCharacterAvatarURL = `-- name: GetActiveCharacterAvatarURL :one

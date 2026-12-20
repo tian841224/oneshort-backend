@@ -175,7 +175,8 @@ func (m *Module) markDirectRead(ctx context.Context, p principal.Principal, id u
 			return err
 		}
 		side, ok := participant(room, p.AccountID)
-		if err := canUseDirect(side, ok, true); err != nil {
+		// 對方離開後不能再發言，但仍可把留下的訊息標為已讀。
+		if err := canUseDirect(side, ok, false); err != nil {
 			return err
 		}
 		n, err := sqlcgen.New(tx).MarkDirectRead(ctx, sqlcgen.MarkDirectReadParams{

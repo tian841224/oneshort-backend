@@ -22,13 +22,17 @@ SELECT a.id AS account_id, a.kind, a.is_admin,
        )::boolean AS has_discord,
        s.expires_at, s.absolute_expires_at,
        c.id AS character_id, c.code AS character_code, c.name AS character_name,
-       c.job_class_id AS character_job_class_id, c.level AS character_level
+       c.job_class_id AS character_job_class_id, c.level AS character_level,
+       c.updated_at AS character_updated_at
 FROM identity.sessions AS s
 JOIN identity.accounts AS a ON a.id = s.account_id
-LEFT JOIN identity.characters AS c ON c.id = s.current_character_id
+LEFT JOIN identity.characters AS c
+    ON c.id = s.current_character_id AND c.account_id = s.account_id AND c.deleted_at IS NULL
 WHERE s.id = $1
   AND s.revoked_at IS NULL
   AND s.expires_at > $2
+  AND a.guest_expired_at IS NULL
+  AND a.merged_into IS NULL
 `
 
 type FindMeParams struct {
@@ -49,10 +53,11 @@ type FindMeRow struct {
 	CharacterName       *string
 	CharacterJobClassID *int16
 	CharacterLevel      *int16
+	CharacterUpdatedAt  *time.Time
 }
 
 // 用途：GET /me 的讀取：帳號、目前角色、登入方式與 session 期限，從資料庫即時讀取。
-// 只回傳仍有效的 session；沒有目前角色時角色欄位都是 NULL。
+// 只回傳仍有效、帳號未結束也未被合併的 session；沒有目前角色或目前角色已停用時角色欄位都是 NULL。
 func (q *Queries) FindMe(ctx context.Context, arg FindMeParams) (FindMeRow, error) {
 	row := q.db.QueryRow(ctx, findMe, arg.SessionID, arg.Now)
 	var i FindMeRow
@@ -69,6 +74,7 @@ func (q *Queries) FindMe(ctx context.Context, arg FindMeParams) (FindMeRow, erro
 		&i.CharacterName,
 		&i.CharacterJobClassID,
 		&i.CharacterLevel,
+		&i.CharacterUpdatedAt,
 	)
 	return i, err
 }

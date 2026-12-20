@@ -452,6 +452,32 @@ func TestLoadDB_RejectsMissingOrMalformedDBURLWithoutEchoingIt(t *testing.T) {
 	require.ErrorContains(t, err, "APP_ENV")
 }
 
+func TestLoadDB_RejectsSupabaseTransactionPoolerWithoutEchoingIt(t *testing.T) {
+	const pooler = "postgres://postgres.abcd:hunter2@aws-0-ap-northeast-1.pooler.supabase.com"
+	for _, raw := range []string{
+		pooler + ":6543/postgres?sslmode=require",
+		"postgresql://postgres.abcd:hunter2@AWS-0-AP-NORTHEAST-1.POOLER.SUPABASE.COM:6543/postgres",
+	} {
+		setEnv(t, map[string]string{"APP_ENV": "local", "DB_URL": raw})
+		_, err := config.LoadDB()
+		require.ErrorContains(t, err, "DB_URL", raw)
+		require.ErrorContains(t, err, "Session pooler", raw)
+		require.NotContains(t, err.Error(), "hunter2")
+		require.NotContains(t, err.Error(), "abcd")
+	}
+
+	// 同一主機的 Session pooler（5432）與其他主機的 6543 都允許。
+	for _, raw := range []string{
+		pooler + ":5432/postgres?sslmode=require",
+		"postgres://oneshort:s3cret@db.example.com:6543/oneshort",
+		"postgres://oneshort:s3cret@pooler.supabase.com.example.net:6543/oneshort",
+	} {
+		setEnv(t, map[string]string{"APP_ENV": "local", "DB_URL": raw})
+		_, err := config.LoadDB()
+		require.NoError(t, err, raw)
+	}
+}
+
 func TestDBConfig_LogValueRedactsDBURL(t *testing.T) {
 	setEnv(t, map[string]string{"APP_ENV": "demo", "DB_URL": localDBURL})
 	c, err := config.LoadDB()

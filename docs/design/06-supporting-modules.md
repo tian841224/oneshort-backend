@@ -117,7 +117,7 @@ moderation 對其他模組的公開介面如下。
 ### 3.1 Telegram 機器人
 
 - `POST /api/v3/webhooks/telegram` 依 [C134–C139](08-confirmed-decisions.md#1-已確認決策) 獨立啟用。未設定 `TELEGRAM_BOT_TOKEN` 時回 404。啟用時另須設定 `TELEGRAM_WEBHOOK_SECRET`、`TELEGRAM_BOT_USERNAME` 和 `TELEGRAM_ADMIN_USER_ID`。前端回報與管理路由仍依 C127 控制。
-- 可以不帶 `Origin`。有帶時必須是白名單內的單一來源。忽略網站 cookie 及 `Idempotency-Key`。以常數時間比對 `X-Telegram-Bot-Api-Secret-Token` 的固定長度摘要，缺漏、重複或不符回 401。驗證成功後套用一般寫入限流，每 IP 每分鐘 20 次。
+- 可以不帶 `Origin`。有帶時必須是白名單內的單一來源。忽略網站 cookie 及 `Idempotency-Key`。以常數時間比對 `X-Telegram-Bot-Api-Secret-Token` 的固定長度摘要，缺漏、重複或不符回 401。驗證成功後解析更新，不是管理員本人私訊的更新直接回 200 忽略、不計入限流；其餘套用一般寫入限流，每 IP 每分鐘 20 次。
 - 只接收一份 JSON，允許新增未知欄位，拒絕重複鍵、無效字元及非正整數 `update_id`。格式錯誤回 400。其他來源、重送及指令使用錯誤都回空白 200。只有通過驗證的本人私訊可收到提示。
 - 每筆指定給本機器人的指令都在單一交易內，先用 `identity.LockSystemAdmin` 鎖定並重驗固定作者，再登記更新編號，最後依指令執行查詢或寫入。已登記的編號不重做、不回覆。作者已撤權時只登記編號，避免恢復後誤執行。交易失敗回 500，資料與編號一併回滾，允許重送。交易最終失敗時只記錄固定訊息「Telegram 指令交易失敗」，不含指令內容、更新編號或底層錯誤。詳見 [ADR-DRAFT-30](../adr/ADR-DRAFT-30-telegram-webhook.md)。
 - 提交後才由 `internal/moderation/telegram` 在背景回覆，HTTP 不等待傳送。每則回覆整體限時十秒，每個程序最多並行二十則。純文字過長時切成每段最多 4096 個字元，依序回到同一私訊及話題。任何一段失敗就停止，只記錄失敗，不記訊息、聯絡方式或底層錯誤，不補送。

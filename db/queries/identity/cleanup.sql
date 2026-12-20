@@ -3,21 +3,45 @@
 
 -- name: ListGuestExpiryCandidates :many
 -- 無有效 session 才能過期。已標記過期但隊伍資格尚未清除的訪客也要處理。
-SELECT a.id
-FROM identity.accounts AS a
-WHERE a.kind = 'GUEST'
-  AND (a.guest_expired_at IS NULL OR EXISTS (
-      SELECT 1 FROM party.guest_activity_v AS g WHERE g.account_id = a.id
-  ))
-  AND a.id > sqlc.arg(after_id)
-  AND NOT EXISTS (
-      SELECT 1
-      FROM identity.sessions AS s
-      WHERE s.account_id = a.id
-        AND s.revoked_at IS NULL
-        AND s.expires_at > sqlc.arg(now)
-  )
-ORDER BY a.id ASC
+-- 兩種訪客分開查詢，各自使用未過期與已過期訪客的部分索引，合併後再依 ID 取一批。
+SELECT candidates.id
+FROM (
+    (
+        SELECT a.id
+        FROM identity.accounts AS a
+        WHERE a.kind = 'GUEST'
+          AND a.guest_expired_at IS NULL
+          AND a.id > sqlc.arg(after_id)
+          AND NOT EXISTS (
+              SELECT 1
+              FROM identity.sessions AS s
+              WHERE s.account_id = a.id
+                AND s.revoked_at IS NULL
+                AND s.expires_at > sqlc.arg(now)
+          )
+        ORDER BY a.id ASC
+        LIMIT sqlc.arg(batch_limit)::integer
+    )
+    UNION ALL
+    (
+        SELECT a.id
+        FROM identity.accounts AS a
+        WHERE a.kind = 'GUEST'
+          AND a.guest_expired_at IS NOT NULL
+          AND a.id > sqlc.arg(after_id)
+          AND EXISTS (SELECT 1 FROM party.guest_activity_v AS g WHERE g.account_id = a.id)
+          AND NOT EXISTS (
+              SELECT 1
+              FROM identity.sessions AS s
+              WHERE s.account_id = a.id
+                AND s.revoked_at IS NULL
+                AND s.expires_at > sqlc.arg(now)
+          )
+        ORDER BY a.id ASC
+        LIMIT sqlc.arg(batch_limit)::integer
+    )
+) AS candidates
+ORDER BY candidates.id ASC
 LIMIT sqlc.arg(batch_limit)::integer;
 
 -- name: LockGuestForExpiry :one

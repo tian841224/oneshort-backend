@@ -1,6 +1,6 @@
 // 用途：Mount 內 session 解析的單元測試：解析出的登入者放進 context、延展時以同一個 token 重設 cookie、
 // 延展失敗不影響請求、解析失敗回 500、不存在的路徑與方法不解析 session，
-// 以及清除 cookie 的屬性與移除同一回應中先前寫入的 session cookie。
+// 以及清除 cookie 的屬性、移除同一回應中先前寫入的 session cookie、Max-Age 無條件進位到整秒。
 
 package httpx_test
 
@@ -9,6 +9,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 	"time"
 
@@ -208,6 +209,33 @@ func TestSetSessionCookie_ReplacesPriorSessionCookie(t *testing.T) {
 	require.Equal(t, 2*60*60, cookies[1].MaxAge)
 }
 
+func TestSetSessionCookie_RoundsMaxAgeUpToWholeSeconds(t *testing.T) {
+	cases := []struct {
+		maxAge time.Duration
+		want   int
+	}{
+		{500 * time.Millisecond, 1},
+		{time.Millisecond, 1},
+		{0, 1},
+		{time.Second, 1},
+		{1500 * time.Millisecond, 2},
+		{2 * time.Hour, 2 * 60 * 60},
+	}
+	for _, tc := range cases {
+		h := withRoute(func(c *gin.Context) { c.Next() }, func(c *gin.Context) {
+			httpx.SetSessionCookie(c, "token", tc.maxAge)
+			c.Status(http.StatusOK)
+		})
+		rec := httptest.NewRecorder()
+
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v3/things", nil))
+
+		cookies := rec.Result().Cookies()
+		require.Len(t, cookies, 1, tc.maxAge.String())
+		require.Equal(t, tc.want, cookies[0].MaxAge, "剩餘 %s 時 Max-Age 應無條件進位，不得變成瀏覽器 session cookie", tc.maxAge)
+	}
+}
+
 func TestSession_InvalidCookieFloodThrottledBeforeResolve(t *testing.T) {
 	clk := testkit.NewClock()
 	r := &fakeResolver{p: principal.Principal{}}
@@ -226,10 +254,13 @@ func TestSession_InvalidCookieFloodThrottledBeforeResolve(t *testing.T) {
 		Handler: func(c *gin.Context) error { c.Status(http.StatusOK); return nil },
 	}}))
 
+	// 每次送不同的無效 token；同一個無效 token 重複出現只計一次，不會耗盡額度。
+	sent := 0
 	sendBad := func(remoteAddr string) *httptest.ResponseRecorder {
+		sent++
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v3/me", nil)
 		req.RemoteAddr = remoteAddr
-		req.AddCookie(&http.Cookie{Name: httpx.SessionCookieName, Value: "invalid-token"})
+		req.AddCookie(&http.Cookie{Name: httpx.SessionCookieName, Value: "invalid-token-" + strconv.Itoa(sent)})
 		rec := httptest.NewRecorder()
 		e.ServeHTTP(rec, req)
 		return rec

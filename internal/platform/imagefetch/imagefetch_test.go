@@ -30,6 +30,10 @@ func TestPublicAddr(t *testing.T) {
 		"255.255.255.255": false, "224.0.0.1": false, "198.18.0.1": false, "192.0.2.1": false, "240.0.0.1": false,
 		"::1": false, "::": false, "fc00::1": false, "fe80::1": false, "ff02::1": false,
 		"::ffff:127.0.0.1": false, "::ffff:10.0.0.1": false, "64:ff9b::a00:1": false, "2001:db8::1": false,
+		// 6to4 內嵌的 IPv4（127.0.0.1、10.0.0.1）、Teredo、已廢止的 site-local 與丟棄用前綴。
+		"2002:7f00:1::1": false, "2002:a00:1::1": false, "2001::1": false, "2001:0:4136:e378::1": false,
+		"fec0::1": false, "feff::1": false, "100::1": false, "100::ffff:ffff:ffff:ffff": false,
+		"2001:200::1": true, "2003::1": true,
 	} {
 		require.Equal(t, want, publicAddr(netip.MustParseAddr(addr)), addr)
 	}
