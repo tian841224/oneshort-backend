@@ -506,6 +506,107 @@ func TestUpdatePIN_CurrentPINUsesPINThrottle(t *testing.T) {
 	require.NoError(t, pinErr(m.UpdatePIN(ctx, p, identity.UpdatePINInput{PIN: "5678", CurrentPIN: &current, IP: netip.MustParseAddr("203.0.113.41")})))
 }
 
+// pinRace 建立一個沒有 PIN 的會員，讓 UpdatePIN 在交易外讀到「沒有 PIN」後，
+// 於等待帳號鎖期間由另一個交易把 PIN 設為 1234 並提交，回傳 UpdatePIN 的結果與 session token。
+func pinRace(t *testing.T, m *identity.Module, pool *db.Pool, clk *testkit.Clock, in identity.UpdatePINInput) (principal.Principal, string, bool, error) {
+	t.Helper()
+	ctx := context.Background()
+	now := clk.Now()
+	accID, sessID := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	tok, hash, err := crypto.NewToken()
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `INSERT INTO identity.accounts (id, kind, created_at) VALUES ($1, 'MEMBER', $2)`, accID, now)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `INSERT INTO identity.sessions (id, token_hash, account_id, created_at, last_seen_at, expires_at, absolute_expires_at)
+		VALUES ($1, $2, $3, $4, $4, $5, $6)`, sessID, hash, accID, now, now.Add(time.Hour), now.Add(90*24*time.Hour))
+	require.NoError(t, err)
+	p, err := m.Resolve(ctx, tok)
+	require.NoError(t, err)
+
+	pinHash, err := crypto.HashPIN("1234", "test-pin-pepper")
+	require.NoError(t, err)
+	holder, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = holder.Rollback(ctx) }()
+	_, err = holder.Exec(ctx, `UPDATE identity.accounts SET pin_hash = $2 WHERE id = $1`, accID, pinHash)
+	require.NoError(t, err)
+
+	type result struct {
+		revoked bool
+		err     error
+	}
+	done := make(chan result, 1)
+	go func() {
+		revoked, err := m.UpdatePIN(ctx, p, in)
+		done <- result{revoked, err}
+	}()
+	require.Eventually(t, func() bool {
+		var waiting int
+		_ = pool.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&waiting)
+		return waiting > 0
+	}, 5*time.Second, 10*time.Millisecond)
+	require.NoError(t, holder.Commit(ctx))
+	r := <-done
+	return p, tok, r.revoked, r.err
+}
+
+// 錯誤的舊 PIN 仍要計入 PIN 錯誤節流。
+func TestUpdatePIN_PINSetConcurrentlyCountsThrottle(t *testing.T) {
+	m, pool, clk, _, _ := newQuickLoginModule(t)
+	ctx := context.Background()
+	ip := netip.MustParseAddr("203.0.113.50")
+	wrong := "0000"
+	p, _, _, err := pinRace(t, m, pool, clk, identity.UpdatePINInput{PIN: "5678", CurrentPIN: &wrong, IP: ip})
+	testkit.RequireCode(t, err, identity.ErrInvalidCredentials.Code)
+
+	// 並發那次已計入，再錯 3 次共 4 次；第 5 次錯誤達到上限即回節流。
+	for range 3 {
+		_, err := m.UpdatePIN(ctx, p, identity.UpdatePINInput{PIN: "5678", CurrentPIN: &wrong, IP: ip})
+		testkit.RequireCode(t, err, identity.ErrInvalidCredentials.Code)
+	}
+	_, err = m.UpdatePIN(ctx, p, identity.UpdatePINInput{PIN: "5678", CurrentPIN: &wrong, IP: ip})
+	testkit.RequireCode(t, err, identity.ErrTooManyAttempts.Code)
+}
+
+// 舊 PIN 正確時視為變更既有 PIN：更新 PIN 並撤銷 session。
+func TestUpdatePIN_PINSetConcurrentlyWithCorrectCurrentPIN(t *testing.T) {
+	m, pool, clk, _, _ := newQuickLoginModule(t)
+	ctx := context.Background()
+	ip := netip.MustParseAddr("203.0.113.51")
+	current := "1234"
+	p, tok, revoked, err := pinRace(t, m, pool, clk, identity.UpdatePINInput{PIN: "5678", CurrentPIN: &current, IP: ip})
+	require.NoError(t, err)
+	require.True(t, revoked)
+	after, err := m.Resolve(ctx, tok)
+	require.NoError(t, err)
+	require.True(t, after.IsAnonymous(), "變更既有 PIN 後須重新登入")
+	var matched bool
+	var stored string
+	require.NoError(t, pool.QueryRow(ctx, `SELECT pin_hash FROM identity.accounts WHERE id = $1`, p.AccountID).Scan(&stored))
+	matched, err = crypto.VerifyPIN("5678", "test-pin-pepper", stored)
+	require.NoError(t, err)
+	require.True(t, matched)
+}
+
+// 兩個請求同時第一次設定 PIN：較晚取得鎖、沒帶舊 PIN 的請求依最新資料要求舊 PIN，不覆蓋先設定的 PIN。
+func TestUpdatePIN_TwoFirstTimeSetsConcurrently(t *testing.T) {
+	m, pool, clk, _, _ := newQuickLoginModule(t)
+	ctx := context.Background()
+	p, tok, revoked, err := pinRace(t, m, pool, clk, identity.UpdatePINInput{PIN: "5678", IP: netip.MustParseAddr("203.0.113.52")})
+	testkit.RequireCode(t, err, identity.ErrPINInvalid.Code)
+	requireFieldError(t, err, "current_pin")
+	require.False(t, revoked)
+	still, err := m.Resolve(ctx, tok)
+	require.NoError(t, err)
+	require.Equal(t, p.SessionID, still.SessionID)
+	var stored string
+	require.NoError(t, pool.QueryRow(ctx, `SELECT pin_hash FROM identity.accounts WHERE id = $1`, p.AccountID).Scan(&stored))
+	matched, err := crypto.VerifyPIN("1234", "test-pin-pepper", stored)
+	require.NoError(t, err)
+	require.True(t, matched)
+}
+
 // requireFieldError 確認 err 是帶有指定欄位錯誤的 apperr。
 func requireFieldError(t *testing.T, err error, field string) {
 	t.Helper()
