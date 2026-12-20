@@ -38,7 +38,7 @@ WHERE p.scope = 'PUBLIC' AND p.timing = 'IMMEDIATE' AND p.status IN ('RECRUITING
   )
 ORDER BY seats.members DESC, seats.vacancies, p.created_at, p.id
 -- 只依序嘗試排名最前的幾間，避免候選很多時逐一上鎖拖長交易。
-LIMIT 20;
+LIMIT 10;
 
 -- 在角色鎖之後設立儲存點。換房前撤回整組隊伍鎖，讓下一次仍能依主鍵升序取得鎖。
 -- name: SaveQuickJoinLocks :exec

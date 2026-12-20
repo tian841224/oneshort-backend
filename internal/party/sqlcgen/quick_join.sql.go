@@ -49,7 +49,7 @@ WHERE p.scope = 'PUBLIC' AND p.timing = 'IMMEDIATE' AND p.status IN ('RECRUITING
       HAVING count(*) >= $12::bigint
   )
 ORDER BY seats.members DESC, seats.vacancies, p.created_at, p.id
-LIMIT 20
+LIMIT 10
 `
 
 type ListQuickJoinCandidatesParams struct {

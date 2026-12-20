@@ -47,7 +47,7 @@ WHERE party_id = $2 AND id = $3 AND character_id IS NULL AND left_at IS NULL
 `
 
 type EndPlaceholderParams struct {
-	LeftAt  *time.Time
+	LeftAt  time.Time
 	PartyID uuid.UUID
 	ID      uuid.UUID
 }

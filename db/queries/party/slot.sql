@@ -28,5 +28,5 @@ WHERE party_id = sqlc.arg(party_id) AND id = sqlc.arg(id) AND character_id IS NU
 
 -- name: EndPlaceholder :exec
 -- 主機時鐘誤差不得使手動佔位的離開時間早於加入時間。
-UPDATE party.party_members SET left_at = GREATEST(sqlc.narg(left_at)::timestamptz, joined_at), leave_reason = 'REMOVED_BY_EDIT'
+UPDATE party.party_members SET left_at = GREATEST(sqlc.arg(left_at)::timestamptz, joined_at), leave_reason = 'REMOVED_BY_EDIT'
 WHERE party_id = sqlc.arg(party_id) AND id = sqlc.arg(id) AND character_id IS NULL AND left_at IS NULL;
