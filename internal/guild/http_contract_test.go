@@ -35,12 +35,11 @@ func TestContractLimitTags(t *testing.T) {
 	annBody := fmt.Sprintf("maxLength=%d", domain.MaxAnnouncementHTMLLen)
 
 	require.Equal(t, map[string]string{
-		"createGuildRequest.Name":            name,
-		"createGuildRequest.DescriptionHTML": desc,
-		"createGuildRequest.IconURL":         icon,
-		"createGuildRequest.Password":        password,
-		"createGuildRequest.Capacity":        capacity,
-		"createGuildRequest.MinLevel":        guildMinLevel,
+		"createGuildRequest.Name":     name,
+		"createGuildRequest.IconURL":  icon,
+		"createGuildRequest.Password": password,
+		"createGuildRequest.Capacity": capacity,
+		"createGuildRequest.MinLevel": guildMinLevel,
 
 		"updateGuildRequest.Name":            "nonnull," + name,
 		"updateGuildRequest.DescriptionHTML": desc,
@@ -59,7 +58,6 @@ func TestContractLimitTags(t *testing.T) {
 		"listMatchRunsQuery.Cursor": cursor,
 
 		"createAnnouncementRequest.Title":    "minLength=1",
-		"createAnnouncementRequest.BodyHTML": annBody,
 		"updateAnnouncementRequest.Title":    "nonnull," + annTitle,
 		"updateAnnouncementRequest.BodyHTML": "nonnull," + annBody,
 
@@ -83,14 +81,19 @@ func TestContractLimitTags(t *testing.T) {
 func TestBindingLimitTags(t *testing.T) {
 	jobSlots := fmt.Sprintf("max=%d,dive", domain.MaxBossMembers)
 	require.Equal(t, map[string]string{
-		"createAnnouncementRequest.Title":   fmt.Sprintf("required,max=%d", domain.MaxAnnouncementTitleLen),
-		"joinGuildRequest.Password":         fmt.Sprintf("omitempty,max=%d", domain.MaxPasswordLen),
-		"reviewJoinRequest.Reason":          fmt.Sprintf("omitempty,max=%d", domain.MaxReviewReasonLen),
-		"jobSlotInputRequest.JobClassIDs":   fmt.Sprintf("required,max=%d", domain.MaxJobClassIDs),
-		"bossConfigItemRequest.JobSlots":    jobSlots,
-		"bossOverrideRequest.JobSlots":      jobSlots,
-		"generateRunRequest.Revision":       "required,gt=0",
-		"partyOverrideRequest.PartyIndex":   "required,min=0",
-		"partyOverrideRequest.CharacterIDs": fmt.Sprintf("required,min=1,max=%d,dive,omitnil,uuid,ne=00000000-0000-0000-0000-000000000000", domain.MaxBossMembers),
+		"createGuildRequest.DescriptionHTML": fmt.Sprintf("max=%d", domain.MaxDescriptionHTMLLen),
+		"createAnnouncementRequest.Title":    fmt.Sprintf("required,max=%d", domain.MaxAnnouncementTitleLen),
+		"createAnnouncementRequest.BodyHTML": fmt.Sprintf("required,max=%d", domain.MaxAnnouncementHTMLLen),
+		"joinGuildRequest.Password":          fmt.Sprintf("omitempty,max=%d", domain.MaxPasswordLen),
+		"reviewJoinRequest.Reason":           fmt.Sprintf("omitempty,max=%d", domain.MaxReviewReasonLen),
+		"jobSlotInputRequest.JobClassIDs":    fmt.Sprintf("required,max=%d", domain.MaxJobClassIDs),
+		"bossConfigItemRequest.JobSlots":     jobSlots,
+		"bossOverrideRequest.JobSlots":       jobSlots,
+		"generateRunRequest.Revision":        "required,gt=0",
+		"partyOverrideRequest.PartyIndex":    "required,min=0",
+		"partyOverrideRequest.CharacterIDs":  fmt.Sprintf("required,min=1,max=%d,dive,omitnil,uuid,ne=00000000-0000-0000-0000-000000000000", domain.MaxBossMembers),
+		"replacePreferencesRequest.Items":    fmt.Sprintf("required,max=%d,dive", domain.MaxPreferenceItems),
+		"preferenceItemRequest.BossIDs":      fmt.Sprintf("required,max=%d,dive,uuid", domain.MaxPreferenceBossIDs),
+		"preferenceItemRequest.TimeSlots":    fmt.Sprintf("required,max=%d", gamecalendar.SlotsPerWeek),
 	}, testkit.BindingLimitTags((&Module{}).Routes()))
 }

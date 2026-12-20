@@ -132,6 +132,28 @@ func TestGuildWeeklyMatch_RetryOnlyUnfinishedGuilds(t *testing.T) {
 	f.requireGuildCount(t, 0, "SELECT count(*) FROM platform.outbox_events WHERE room='parties:public'")
 }
 
+// 排程預讀名冊後才送出的偏好不在鎖定範圍內，這次配對略過該角色，其餘成員照常建隊。
+func TestGuildWeeklyMatch_PreferenceAfterRosterReadIsSkipped(t *testing.T) {
+	f := newMatchingFixture(t)
+	job := f.weeklyMatchJob(t)
+	late := f.identityServer.member(t, "RUNLATE", 130)
+	f.joinGuildAs(t, late, f.guild, "{}", "JOINED")
+	var err error
+	f.raceOnAccountLock(t, f.leader, func() result {
+		err = job.Run(t.Context(), f.clk.Now())
+		return result{}
+	}, func() {
+		f.preference(t, late, "[2]")
+	})
+	require.NoError(t, err)
+	f.requireGuildCount(t, 1, `SELECT count(*) FROM guild.guild_match_runs WHERE guild_id=$1
+		AND mode='SCHEDULED' AND status='GENERATED'`, f.weeklyGuildID())
+	f.requireGuildCount(t, 1, "SELECT count(*) FROM party.parties")
+	f.requireGuildCount(t, 2, "SELECT count(*) FROM party.party_members WHERE character_id IN ($1, $2)", f.leader.characterID, f.member.characterID)
+	f.requireGuildCount(t, 0, "SELECT count(*) FROM party.party_members WHERE character_id=$1", late.characterID)
+	f.requireGuildCount(t, 1, "SELECT count(*) FROM guild.guild_member_preferences WHERE character_id=$1", late.characterID)
+}
+
 func TestGuildWeeklyMatch_FailedWriteRollsBackAndRetries(t *testing.T) {
 	f := newMatchingFixture(t)
 	job := f.weeklyMatchJob(t)

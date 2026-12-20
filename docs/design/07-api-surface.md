@@ -121,8 +121,8 @@
 | POST | `/guilds/{guildId}/leadership-transfers` | member | 會長指定其他現任成員的 `account_id`，原會長轉為 `MEMBER`，成功回 204 |
 | GET | `/guilds/{guildId}/messages` | member | 現任成員可讀加入前的公會聊天。限最近 7 天內最新 100 則，`limit` 預設 20（1–100），`cursor` 往前翻，每頁由舊到新。發送走 WebSocket `chat.send` |
 | GET | `/guilds/{guildId}/announcements` | member | 現任成員讀取最新 50 則，僅在這 50 則內置頂優先。回傳 `{items, next_cursor: null}` |
-| POST | `/guilds/{guildId}/announcements` | member | 會長、幹部建立公告。必填 `title`、`body_html`，`pinned` 預設 `false`。內文原文含 U+0000 回 400 `GUILD_INVALID`。成功回 201 和公告 |
-| PATCH | `/guilds/{guildId}/announcements/{announcementId}` | member | 至少提供 `title`、`body_html`、`pinned` 其中一項。會長可修改全部，幹部修改他人公告時只能傳 `pinned`。內文原文含 U+0000 回 400 `GUILD_INVALID`。成功回 200 和公告 |
+| POST | `/guilds/{guildId}/announcements` | member | 會長、幹部建立公告。必填 `title`、`body_html`，`pinned` 預設 `false`。內文原文含 U+0000 回 400 `GUILD_INVALID`，原文超過 20000 字回 400 `REQUEST_VALIDATION_FAILED`。成功回 201 和公告 |
+| PATCH | `/guilds/{guildId}/announcements/{announcementId}` | member | 至少提供 `title`、`body_html`、`pinned` 其中一項。會長可修改全部，幹部修改他人公告時只能傳 `pinned`。內文原文含 U+0000 回 400 `GUILD_INVALID`，原文超過 20000 字回 400 `REQUEST_VALIDATION_FAILED`。成功回 200 和公告 |
 | DELETE | `/guilds/{guildId}/announcements/{announcementId}` | member | 會長可刪除任一公告，幹部只能刪除自己的。成功回 204 |
 | GET | `/guilds/{guildId}/me/calendar` | member | 現任成員查本人所有啟用角色的公會預約 BOSS 場次，從台灣時間今天零時至下週結束 |
 | GET | `/guilds/{guildId}/me/preferences` | member | 我的角色偏好與下個配對週期確認（過濾停用角色，附 `cycle_start`、`cycle_end`） |

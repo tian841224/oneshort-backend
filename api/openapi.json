@@ -1323,7 +1323,7 @@
       "GuildCreateAnnouncementRequest": {
         "properties": {
           "body_html": {
-            "description": "伺服器以清理後的 HTML 計算長度，可見文字 1–10000 字、HTML 最多 20000 字。",
+            "description": "原文最多 20000 字；清理後的 HTML 另外計算，可見文字 1–10000 字、HTML 最多 20000 字。",
             "maxLength": 20000,
             "type": "string"
           },
@@ -1356,7 +1356,7 @@
             ]
           },
           "description_html": {
-            "description": "伺服器以清理後的 HTML 計算長度，可見文字最多 2000 字、HTML 最多 4000 字；沒有可見文字時視為未填。",
+            "description": "原文最多 4000 字；清理後的 HTML 另外計算，可見文字最多 2000 字、HTML 最多 4000 字；沒有可見文字時視為未填。",
             "maxLength": 4000,
             "type": "string"
           },
@@ -2409,10 +2409,11 @@
             "type": "boolean"
           },
           "boss_ids": {
-            "description": "必須是公會已啟用的 BOSS。",
+            "description": "必須是公會已啟用的 BOSS；重複的值會合併。",
             "items": {
               "type": "string"
             },
+            "maxItems": 64,
             "minItems": 1,
             "type": "array",
             "x-binding": "dive,uuid"
@@ -2430,6 +2431,7 @@
               "format": "int64",
               "type": "integer"
             },
+            "maxItems": 336,
             "minItems": 1,
             "type": "array"
           }
@@ -2461,9 +2463,11 @@
       "GuildReplacePreferencesRequest": {
         "properties": {
           "items": {
+            "description": "同一角色出現多次時合併為一筆。",
             "items": {
               "$ref": "#/components/schemas/GuildPreferenceItemRequest"
             },
+            "maxItems": 100,
             "type": "array",
             "x-binding": "dive"
           }
@@ -2610,7 +2614,7 @@
       "GuildUpdateAnnouncementRequest": {
         "properties": {
           "body_html": {
-            "description": "伺服器以清理後的 HTML 計算長度，可見文字 1–10000 字、HTML 最多 20000 字。",
+            "description": "原文最多 20000 字；清理後的 HTML 另外計算，可見文字 1–10000 字、HTML 最多 20000 字。",
             "maxLength": 20000,
             "type": "string"
           },
@@ -2639,7 +2643,7 @@
             ]
           },
           "description_html": {
-            "description": "伺服器以清理後的 HTML 計算長度，可見文字最多 2000 字、HTML 最多 4000 字；沒有可見文字時視為未填。",
+            "description": "原文最多 4000 字；清理後的 HTML 另外計算，可見文字最多 2000 字、HTML 最多 4000 字；沒有可見文字時視為未填。",
             "maxLength": 4000,
             "type": [
               "string",

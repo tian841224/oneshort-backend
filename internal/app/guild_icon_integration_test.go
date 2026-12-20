@@ -227,6 +227,42 @@ func TestGuildIcon_RejectsUnreadableTooLargeAndUnauthorized(t *testing.T) {
 	require.Equal(t, before, fake.Calls(okURL))
 }
 
+// 簡介原文超過上限時，即使清洗後很短也直接拒絕，不讀取圖示。
+func TestGuildIcon_OverlongRawDescriptionRejectedBeforeFetch(t *testing.T) {
+	s := newIdentityServer(t)
+	fake := s.imageFake(t)
+	leader := s.member(t, "GICN7", 90)
+	createURL := "https://cdn.example.com/raw-create.png"
+	updateURL := "https://cdn.example.com/raw-update.png"
+	fake.Set(createURL, imagefetch.Image{Data: guildIconPNG, ContentType: "image/png"})
+	fake.Set(updateURL, imagefetch.Image{Data: guildIconPNG, ContentType: "image/png"})
+	desc := func(n int) string { return "<script>" + strings.Repeat("x", n) + "</script><p>ok</p>" }
+	requireRawTooLong := func(r result) {
+		t.Helper()
+		require.Equal(t, http.StatusBadRequest, r.status, string(r.body))
+		p := problem(t, r)
+		require.Equal(t, apperr.CodeRequestValidationFailed, p.Code)
+		require.Len(t, p.Errors, 1)
+		require.Equal(t, "description_html", p.Errors[0].Field)
+	}
+
+	r, _ := s.send(t, http.MethodPost, "/guilds", randomIP(), leader.token,
+		`{"name":"超長簡介","join_mode":"OPEN","icon_url":"`+createURL+`","description_html":"`+desc(4000-25)+`"}`)
+	requireRawTooLong(r)
+	require.Zero(t, fake.Calls(createURL))
+
+	g := s.createIconGuild(t, leader, `{"name":"剛好上限","join_mode":"OPEN","icon_url":"`+createURL+`","description_html":"`+desc(4000-26)+`"}`)
+	require.NotNil(t, g.DescriptionHTML)
+	require.Equal(t, "<p>ok</p>", *g.DescriptionHTML)
+	require.Equal(t, 1, fake.Calls(createURL))
+
+	r, _ = s.send(t, http.MethodPatch, "/guilds/"+g.ID.String(), randomIP(), leader.token,
+		`{"icon_url":"`+updateURL+`","description_html":"`+desc(4000-25)+`"}`)
+	requireRawTooLong(r)
+	require.Zero(t, fake.Calls(updateURL))
+	s.requireGuildCount(t, 1, "SELECT count(*) FROM guild.guilds WHERE id=$1 AND icon_url=$2", g.ID, createURL)
+}
+
 func TestGuildIcon_NotAvailableForMissingOrDisbandedGuild(t *testing.T) {
 	s := newIdentityServer(t)
 	fake := s.imageFake(t)

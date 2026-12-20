@@ -135,7 +135,8 @@ func (m *Module) discordAccounts(ctx context.Context, tx db.Tx, ids []uuid.UUID,
 	return result, nil
 }
 
-// 排程直接建隊，重讀的候選必須仍屬於先前已鎖定的帳號與角色。手動草案在確認時才鎖定入選名冊。
+// 排程直接建隊，只採用先前已鎖定的帳號與角色。鎖定前才送出偏好或加入的角色晚於名冊快照，不參與這次配對。
+// 手動草案在確認時才鎖定入選名冊。
 func (m *Module) planMatch(ctx context.Context, tx db.Tx, guildID uuid.UUID, cycle gamecalendar.Cycle, now time.Time,
 	discord bool, opts domain.MatchOptions, locked map[uuid.UUID]domain.MatchCharacter,
 ) (plannedMatch, error) {
@@ -167,24 +168,27 @@ func (m *Module) planMatch(ctx context.Context, tx db.Tx, guildID uuid.UUID, cyc
 	if err != nil {
 		return plannedMatch{}, err
 	}
-	chars := make([]domain.MatchCharacter, len(rows))
-	for i, row := range rows {
-		slots, bossIDs, err := decodePreferenceFields(row.CharacterID, row.TimeSlots, row.BossIds)
-		if err != nil {
-			return plannedMatch{}, err
-		}
+	chars := make([]domain.MatchCharacter, 0, len(rows))
+	for _, row := range rows {
 		c := domain.MatchCharacter{AccountID: row.AccountID, Level: row.Level, JobClassID: row.JobClassID, HasDiscord: linked[row.AccountID]}
 		if locked != nil {
-			c = locked[row.CharacterID]
+			var ok bool
+			if c, ok = locked[row.CharacterID]; !ok {
+				continue
+			}
 			if c.AccountID != row.AccountID {
 				return plannedMatch{}, domain.ErrMatchIneligible
 			}
+		}
+		slots, bossIDs, err := decodePreferenceFields(row.CharacterID, row.TimeSlots, row.BossIds)
+		if err != nil {
+			return plannedMatch{}, err
 		}
 		c.NormalizedPreference = domain.NormalizedPreference{
 			CharacterID: row.CharacterID, TimeSlots: slots, BossIDs: bossIDs,
 			AutoSchedule: row.AutoSchedule, ConfirmedThisWeek: row.ConfirmedThisWeek,
 		}
-		chars[i] = c
+		chars = append(chars, c)
 	}
 	assigned, err := m.parties.ListGuildBossAssignments(ctx, tx, guildID, cycle)
 	if err != nil {
