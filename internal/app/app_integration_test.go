@@ -331,7 +331,6 @@ func TestContainer_JobsRegisterAndExecuteInScheduler(t *testing.T) {
 		"identity.guest-expiry",
 		"identity.guest-purge",
 		"identity.session-purge",
-		"identity.auth-cleanup",
 		"messaging.notification-retention",
 		"messaging.chat-retention",
 		"party.password-grant-retention",
@@ -355,27 +354,16 @@ func TestContainer_JobsRegisterAndExecuteInScheduler(t *testing.T) {
 		alreadyExpiredGuestID, now.Add(-2*time.Hour), now.Add(-time.Minute))
 	require.NoError(t, err)
 
-	srcID, dstID := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
-	for _, id := range []uuid.UUID{srcID, dstID} {
-		_, err := c.Pool.Exec(ctx, `INSERT INTO identity.accounts (id, kind, created_at) VALUES ($1, 'MEMBER', $2)`, id, now)
-		require.NoError(t, err)
-	}
+	memberID := uuid.Must(uuid.NewV7())
+	_, err = c.Pool.Exec(ctx, `INSERT INTO identity.accounts (id, kind, created_at) VALUES ($1, 'MEMBER', $2)`, memberID, now)
+	require.NoError(t, err)
 	oldSessionID := uuid.Must(uuid.NewV7())
 	_, oldSessHash, err := crypto.NewToken()
 	require.NoError(t, err)
 	_, err = c.Pool.Exec(ctx, `
 		INSERT INTO identity.sessions (id, token_hash, account_id, created_at, last_seen_at, expires_at, absolute_expires_at)
 		VALUES ($1, $2, $3, $4, $4, $5, $6)`,
-		oldSessionID, oldSessHash, srcID, now.Add(-40*24*time.Hour), now.Add(-8*24*time.Hour), now.Add(50*24*time.Hour),
-	)
-	require.NoError(t, err)
-
-	_, tokenHash, err := crypto.NewToken()
-	require.NoError(t, err)
-	_, err = c.Pool.Exec(ctx, `
-		INSERT INTO identity.merge_intents (token_hash, source_account_id, target_account_id, expires_at)
-		VALUES ($1, $2, $3, $4)`,
-		tokenHash, srcID, dstID, now.Add(-time.Minute),
+		oldSessionID, oldSessHash, memberID, now.Add(-40*24*time.Hour), now.Add(-8*24*time.Hour), now.Add(50*24*time.Hour),
 	)
 	require.NoError(t, err)
 
@@ -426,10 +414,6 @@ func TestContainer_JobsRegisterAndExecuteInScheduler(t *testing.T) {
 		}
 		var jobSucceeded bool
 		if err := c.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM platform.job_runs WHERE job = 'identity.session-purge' AND status = 'SUCCEEDED')`).Scan(&jobSucceeded); err != nil || !jobSucceeded {
-			return false
-		}
-		var intentExists bool
-		if err := c.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM identity.merge_intents WHERE token_hash = $1)`, tokenHash).Scan(&intentExists); err != nil || intentExists {
 			return false
 		}
 		var pendingOutbox int64

@@ -1,6 +1,6 @@
 # ADR-DRAFT-32　會員合併與公會、隊伍通知的鎖定方式
 
-- 狀態　草稿，取代 [ADR-DRAFT-21](ADR-DRAFT-21-session-lock-and-party-notifications.md) 中會員合併保留完整寫入鎖的做法
+- 狀態　已取代（2026-12-20，帳號合併已移除，見 [C172](../design/08-confirmed-decisions.md#1-已確認決策)）。原草稿取代 [ADR-DRAFT-21](ADR-DRAFT-21-session-lock-and-party-notifications.md) 中會員合併保留完整寫入鎖的做法
 - 日期　2026-12-16
 - 範圍　identity、guild、party、messaging
 

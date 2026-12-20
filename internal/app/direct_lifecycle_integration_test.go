@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tian841224/oneshort-backend/internal/events"
@@ -208,145 +207,6 @@ func TestDirectLifecycle_SendAfterAnotherDeviceDeactivatesCurrentCharacter(t *te
 	require.Equal(t, history, s.lifecycleHistory(t, second, id))
 }
 
-func TestDirectLifecycle_MergeInheritsStopWithoutTransferringRooms(t *testing.T) {
-	s, dc := newDMServerWithDiscord(t)
-	src, dst := s.member(t, "DMSRC", 60), s.member(t, "DMDST", 82)
-	peer, prior, other := s.member(t, "DMSHARED", 77), s.member(t, "DMPRIOR", 65), s.member(t, "DMOTHER", 80)
-	sourceRoom := dmOpen(t, s, src, peer).ID
-	s.sendLifecycleMessage(t, src, sourceRoom, "舊私訊")
-	targetRoom := dmOpen(t, s, peer, dst).ID
-	closedRoom := dmOpen(t, s, prior, src).ID
-	dmCall(t, s, prior, http.MethodDelete, "/"+closedRoom, "", 204)
-	otherRoom := dmOpen(t, s, dst, other).ID
-	dst.token = s.confirmAccountMerge(t, dst, s.accountMergeToken(t, dc, src, dst))
-	dmCall(t, s, dst, http.MethodGet, "/"+sourceRoom+"/messages", "", 404)
-	history := s.lifecycleHistory(t, peer, sourceRoom)
-	require.Len(t, history, 1)
-	require.Equal(t, "舊私訊", history[0].Body)
-	require.Equal(t, src.characterID, history[0].Sender.ID)
-	s.requireLifecycleRoom(t, dst, otherRoom, other.characterID, false)
-	s.requireLifecycleRoom(t, other, otherRoom, dst.characterID, false)
-	rooms := dmList(t, s, peer)
-	require.Len(t, rooms, 2)
-	got := make(map[string]uuid.UUID)
-	for _, room := range rooms {
-		require.True(t, room.Left)
-		got[room.ID] = room.Peer.ID
-	}
-	require.Equal(t, map[string]uuid.UUID{sourceRoom: src.characterID, targetRoom: dst.characterID}, got)
-	s.requireDirectClosed(t, dst, peer)
-	s.requireDirectClosed(t, dst, prior)
-	s.requireDirectClosed(t, prior, dst)
-}
-
-func TestDirectLifecycle_ConcurrentMergesInheritPermanentClosure(t *testing.T) {
-	s, dc := newDMServerWithDiscord(t)
-	a, b := s.member(t, "DMLEFT", 65), s.member(t, "DMRIGHT", 70)
-	toA, toB := s.member(t, "DMTOA", 80), s.member(t, "DMTOB", 82)
-	room := dmOpen(t, s, a, b).ID
-	s.sendLifecycleMessage(t, a, room, "原帳號的私訊")
-	tokenA := s.accountMergeToken(t, dc, a, toA)
-	tokenB := s.accountMergeToken(t, dc, b, toB)
-
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-	defer cancel()
-	type outcome struct {
-		token string
-		err   error
-	}
-	merge := func(target partyActor, token string) <-chan outcome {
-		t.Helper()
-		p, err := s.container.Identity.Resolve(ctx, target.token)
-		require.NoError(t, err)
-		done := make(chan outcome, 1)
-		go func() {
-			merged, err := s.container.Identity.ConfirmAccountMerge(ctx, p, identity.ConfirmAccountMergeInput{MergeToken: token})
-			done <- outcome{merged.Token, err}
-		}()
-		return done
-	}
-
-	// 兩邊都已開始查同一間房才放鎖，讓後取得鎖的合併必須重讀先前尚未建立的禁止關係。
-	tx, err := s.pool.Begin(ctx)
-	require.NoError(t, err)
-	defer func() { _ = testkit.Rollback(tx) }()
-	var blocker int
-	require.NoError(t, tx.QueryRow(ctx, `SELECT pg_backend_pid() FROM messaging.direct_rooms WHERE id=$1 FOR UPDATE`, room).Scan(&blocker))
-	left := merge(toA, tokenA)
-	first := s.waitForPartyQueryLock(t, blocker, "messaging.direct_rooms")
-	right := merge(toB, tokenB)
-	s.waitForPartyQueryLock(t, first, "messaging.direct_rooms")
-	require.NoError(t, tx.Commit(ctx))
-	mergedA, mergedB := <-left, <-right
-	require.NoError(t, mergedA.err)
-	require.NoError(t, mergedB.err)
-	toA.token, toB.token = mergedA.token, mergedB.token
-	for _, target := range []partyActor{toA, toB} {
-		require.Empty(t, dmList(t, s, target))
-		dmCall(t, s, target, http.MethodGet, "/"+room+"/messages", "", 404)
-	}
-	s.requireDirectClosed(t, toA, toB)
-	s.requireDirectClosed(t, toB, toA)
-}
-
-func TestDirectLifecycle_ConsecutivePeerMergesWhileWaiting(t *testing.T) {
-	s, dc := newDMServerWithDiscord(t)
-	a, b := s.member(t, "CHAINA", 80), s.member(t, "CHAINB", 80)
-	x, y, z := s.member(t, "CHAINX", 60), s.member(t, "CHAINY", 60), s.member(t, "CHAINZ", 60)
-	other := s.member(t, "CHAINQ", 60)
-	first, barrier := dmOpen(t, s, a, x).ID, dmOpen(t, s, a, other).ID
-	require.Less(t, first, barrier)
-	token := s.accountMergeToken(t, dc, a, b)
-	ctx := t.Context()
-	p, err := s.container.Identity.Resolve(ctx, b.token)
-	require.NoError(t, err)
-	account := s.membershipAccount(t, a)
-	lock := func(room string) (pgx.Tx, int) {
-		t.Helper()
-		tx, err := s.pool.Begin(ctx)
-		require.NoError(t, err)
-		t.Cleanup(func() { _ = testkit.Rollback(tx) })
-		var pid int
-		require.NoError(t, tx.QueryRow(ctx, "SELECT pg_backend_pid() FROM messaging.direct_rooms WHERE id=$1 FOR UPDATE", room).Scan(&pid))
-		return tx, pid
-	}
-	// 模擬對方合併在同一交易提交的禁止關係與來源狀態。
-	inherit := func(tx pgx.Tx, from, to partyActor) string {
-		t.Helper()
-		source, target := s.membershipAccount(t, from), s.membershipAccount(t, to)
-		_, err := tx.Exec(ctx, "UPDATE identity.accounts SET merged_into=$2 WHERE id=$1", source, target)
-		require.NoError(t, err)
-		id, err := uuid.NewV7()
-		require.NoError(t, err)
-		_, err = tx.Exec(ctx, `INSERT INTO messaging.direct_rooms
-			(id,low_account_id,high_account_id,low_left,high_left,updated_at)
-			VALUES ($1,least($2::uuid,$3::uuid),greatest($2::uuid,$3::uuid),true,true,$4)`, id, account, target, s.clk.Now())
-		require.NoError(t, err)
-		return id.String()
-	}
-	xy, xpid := lock(first)
-	pause, pid := lock(barrier)
-	middle := inherit(xy, x, y)
-	done := make(chan error, 1)
-	go func() {
-		merged, err := s.container.Identity.ConfirmAccountMerge(ctx, p, identity.ConfirmAccountMergeInput{MergeToken: token})
-		b.token = merged.Token
-		done <- err
-	}()
-	// 第一次快照看不到 A–Y，第二次快照看不到 A–Z。
-	s.waitForPartyQueryLock(t, xpid, "messaging.direct_rooms")
-	require.NoError(t, xy.Commit(ctx))
-	s.waitForPartyQueryLock(t, pid, "messaging.direct_rooms")
-	yz, ypid := lock(middle)
-	inherit(yz, y, z)
-	require.NoError(t, pause.Commit(ctx))
-	s.waitForPartyQueryLock(t, ypid, "messaging.direct_rooms")
-	require.NoError(t, yz.Commit(ctx))
-	require.NoError(t, <-done)
-	s.requireDirectClosed(t, b, z)
-	s.requireDirectClosed(t, z, b)
-}
-
 func TestDirectLifecycle_DeactivationAllowsAccountKeyShare(t *testing.T) {
 	for _, method := range []string{http.MethodPatch, http.MethodDelete} {
 		t.Run(method, func(t *testing.T) {
@@ -376,37 +236,6 @@ func TestDirectLifecycle_DeactivationAllowsAccountKeyShare(t *testing.T) {
 			s.requireLifecycleRoom(t, peer, id, a.characterID, true)
 		})
 	}
-}
-
-func TestDirectLifecycle_MergeSkipsGuestPendingPurge(t *testing.T) {
-	s, dc := newDMServerWithDiscord(t)
-	src, dst := s.member(t, "DMSOURCE", 60), s.member(t, "DMTARGET", 82)
-	guest := s.guestActor(t)
-	id := dmOpen(t, s, src, guest).ID
-	s.logoutBeforeGuest(t, guest)
-	s.requireLifecycleRoom(t, src, id, guest.characterID, true)
-	token := s.accountMergeToken(t, dc, src, dst)
-	target, err := s.container.Identity.Resolve(t.Context(), dst.token)
-	require.NoError(t, err)
-	tx, err := s.pool.Begin(t.Context())
-	require.NoError(t, err)
-	defer func() { _ = testkit.Rollback(tx) }()
-	var guestID uuid.UUID
-	require.NoError(t, tx.QueryRow(t.Context(), `SELECT a.id FROM identity.accounts a
-		JOIN identity.characters c ON c.account_id=a.id
-		WHERE c.id=$1 AND a.guest_expired_at IS NOT NULL FOR UPDATE OF a`, guest.characterID).Scan(&guestID))
-	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
-	defer cancel()
-	merged, err := s.container.Identity.ConfirmAccountMerge(ctx, target, identity.ConfirmAccountMergeInput{MergeToken: token})
-	require.NoError(t, err)
-	require.NoError(t, tx.Commit(t.Context()))
-	dst.token = merged.Token
-	require.Empty(t, dmList(t, s, dst))
-	var inherited bool
-	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT EXISTS(SELECT 1 FROM messaging.direct_rooms
-		WHERE low_account_id=least($1::uuid,$2::uuid) AND high_account_id=greatest($1::uuid,$2::uuid))`,
-		guestID, target.AccountID).Scan(&inherited))
-	require.False(t, inherited)
 }
 
 func TestDirectLifecycle_DeactivationRevokesAllRooms(t *testing.T) {

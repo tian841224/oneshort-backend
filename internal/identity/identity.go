@@ -62,22 +62,14 @@ type GuestPurgeHook interface {
 	OnGuestPurging(ctx context.Context, tx db.Tx, accountID uuid.UUID) (canPurge bool, err error)
 }
 
-// AccountMerger 在雙方帳號與角色鎖定後，沿用合併交易處理所屬模組的資料。
-type AccountMerger interface {
-	MergeAccounts(ctx context.Context, tx db.Tx, sourceID, targetID uuid.UUID) error
-}
-
-// PartyLifecycle 處理訪客退出、會員合併的阻擋條件與隊伍授權。
+// PartyLifecycle 處理訪客退出時的隊伍身分。
 type PartyLifecycle interface {
 	GuestLifecycleHook
-	AccountMerger
-	ListMergeBlockers(ctx context.Context, q db.Querier, sourceID, targetID uuid.UUID) ([]MergeBlocker, error)
 }
 
-// MessagingLifecycle 處理會員通知移轉、私訊離開與訪客訊息保留。
+// MessagingLifecycle 處理私訊離開與訪客訊息保留。
 type MessagingLifecycle interface {
 	GuestPurgeHook
-	AccountMerger
 	LeaveDirectRooms(ctx context.Context, tx db.Tx, accountID uuid.UUID) error
 }
 
@@ -137,21 +129,17 @@ type Module struct {
 	sessions         *sessionCache
 	trustedProxyHops int
 	allowDevSessions bool
-	guilds           AccountMerger
 	parties          PartyLifecycle
 	messaging        MessagingLifecycle
-	moderation       AccountMerger
 }
 
-// Wire 在服務開始前註冊會員合併、角色停用與訪客生命週期處理。
-func (m *Module) Wire(guilds AccountMerger, parties PartyLifecycle, messaging MessagingLifecycle, moderation AccountMerger) {
-	if guilds == nil || parties == nil || messaging == nil || moderation == nil {
-		panic("identity: 會員合併與訪客生命週期處理不可為 nil")
+// Wire 在服務開始前註冊角色停用與訪客生命週期處理。
+func (m *Module) Wire(parties PartyLifecycle, messaging MessagingLifecycle) {
+	if parties == nil || messaging == nil {
+		panic("identity: 訪客生命週期處理不可為 nil")
 	}
-	m.guilds = guilds
 	m.parties = parties
 	m.messaging = messaging
-	m.moderation = moderation
 }
 
 // Validate 檢查完整服務需要的依賴與帳號生命週期接線。
@@ -161,8 +149,8 @@ func (m *Module) Validate() error {
 		m.discord == nil || len(m.oauthState.hmacKey) == 0 {
 		return errors.New("identity: 完整服務依賴尚未齊全")
 	}
-	if m.guilds == nil || m.parties == nil || m.messaging == nil || m.moderation == nil {
-		return errors.New("identity: 尚未設定會員合併與訪客生命週期處理")
+	if m.parties == nil || m.messaging == nil {
+		return errors.New("identity: 尚未設定訪客生命週期處理")
 	}
 	return nil
 }

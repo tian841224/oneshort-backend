@@ -81,7 +81,7 @@ func TestLobbyChatGlobalClientID(t *testing.T) {
 	testkit.RequireCode(t, err, "MESSAGING_CHAT_CLIENT_ID_CONFLICT")
 	require.Empty(t, reply)
 
-	// 模擬合併後的發送者歸屬；訊息與去重鍵維持原值。
+	// 改寫發送者歸屬；訊息與去重鍵維持原值。
 	_, err = env.pool.Exec(t.Context(), `UPDATE messaging.chat_messages SET sender_character_id = $1 WHERE client_msg_id = $2`, other.CharacterID, key)
 	require.NoError(t, err)
 	reply, err = op.Handle(t.Context(), other, input)

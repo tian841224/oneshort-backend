@@ -39,34 +39,6 @@ func (q *Queries) DeleteExpiredGuestAccount(ctx context.Context, arg DeleteExpir
 	return result.RowsAffected(), nil
 }
 
-const deleteExpiredMergeIntentsBatch = `-- name: DeleteExpiredMergeIntentsBatch :execrows
-WITH target AS (
-    SELECT t.token_hash
-    FROM identity.merge_intents AS t
-    WHERE t.expires_at <= $1
-    ORDER BY t.expires_at ASC
-    LIMIT $2::integer
-    FOR UPDATE OF t SKIP LOCKED
-)
-DELETE FROM identity.merge_intents AS m
-USING target
-WHERE m.token_hash = target.token_hash
-`
-
-type DeleteExpiredMergeIntentsBatchParams struct {
-	Now        time.Time
-	BatchLimit int32
-}
-
-// 以 FOR UPDATE SKIP LOCKED 分批刪除已過期的一次性帳號合併憑證。
-func (q *Queries) DeleteExpiredMergeIntentsBatch(ctx context.Context, arg DeleteExpiredMergeIntentsBatchParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteExpiredMergeIntentsBatch, arg.Now, arg.BatchLimit)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const deleteExpiredSessionsBatch = `-- name: DeleteExpiredSessionsBatch :execrows
 WITH target AS (
     SELECT t.id

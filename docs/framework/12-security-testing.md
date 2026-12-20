@@ -133,7 +133,7 @@ rules:
 - 同一個 `Idempotency-Key` 送不同 body → `IDEMPOTENCY_KEY_MISMATCH`；同 key 同 body 並發送出 → 只執行一次。
 - 已處理的申請再審核一次、已解散的隊伍再操作 → 409，狀態不變。
 - 帶過期 `revision` 的更新 → 衝突，不覆蓋。
-- Discord OAuth callback：重用 `state`、缺少 PKCE verifier cookie、`state` 與 cookie 不符 → 拒絕；合併確認 token 只能用一次、過期即失效。
+- Discord OAuth callback：重用 `state`、缺少 PKCE verifier cookie、`state` 與 cookie 不符 → 拒絕。
 - Telegram webhook 驗證缺少、重複及錯誤的 secret header，確認任一項均回 401。非本人私訊、群組、編輯、代發及轉傳不執行、不回覆。覆蓋同一更新並行重送、交易回滾後重試、撤權期間更新、回覆失敗與保留期限。
 
 **限流繞過**

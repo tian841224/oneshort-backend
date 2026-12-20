@@ -67,7 +67,7 @@ func From(ctx context.Context) Principal
 
 - Token 由 `crypto/rand` 產生 32 bytes；資料庫只存 SHA-256；比對用常數時間比較。
 - Cookie 屬性：`HttpOnly`、`Secure`、`Path=/`、`SameSite` 由設定決定。
-- 本人觸發的身分變更（登入、訪客升級、合併）一律換發新 token，防止 session fixation。
+- 本人觸發的身分變更（登入、訪客升級）一律換發新 token，防止 session fixation。
 - 他人觸發的變更不換 token：封禁 → 撤銷該帳號所有 session；管理員權限變更 → 廣播 `account.sessions_invalidated` 讓各實例清快取（見 [design/02 §3](../design/02-identity-and-session.md#3-session)）。
 - Discord OAuth：state 與 PKCE verifier 放短效（5 分鐘）HttpOnly cookie；callback 驗證後立即清除。
 

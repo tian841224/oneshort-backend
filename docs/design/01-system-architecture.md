@@ -51,7 +51,7 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 
 | 模組 | 職責 | PostgreSQL schema |
 |---|---|---|
-| `identity` | 帳號（會員／訪客）、登入方式、角色、session、封禁、帳號合併 | `identity` |
+| `identity` | 帳號（會員／訪客）、登入方式、角色、session、封禁 | `identity` |
 | `catalog` | 地圖、BOSS／任務目標、職業參照資料（唯讀） | `catalog` |
 | `party` | 隊伍、席位、成員、申請、快速隊伍訪客、生命週期、參與歷史 | `party` |
 | `guild` | 公會、成員職務、入會申請、公告、配對偏好、每週確認、配對 | `guild` |
@@ -74,7 +74,7 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 | `moderation` | identity、party、guild | 重驗管理員資格、封禁、強制關團、強制解散公會。公告及跑馬燈直接使用 platform 的 outbox |
 | `messaging` | identity、party、guild | 通知異動的 session 與帳號身分重驗、聊天權限判斷（目前角色、隊伍成員、公會成員、私訊雙方資格） |
 | `stats` | identity | 會員總數、工作階段與線上角色的批次比對 |
-| `identity` | 透過 `AccountMerger`、`PartyLifecycle`、`MessagingLifecycle` 呼叫 guild、party、messaging、moderation，示範資料透過 `DemoGuildSeeder`、`DemoPartySeeder`、`DemoAnnouncementSeeder` 回呼 guild、party、moderation。角色職業以外鍵指向 `catalog.job_classes` | 會員合併檢查與資料移轉、結束訪客身分、清除前確認訊息期限、建立示範公會、隊伍與公告 |
+| `identity` | 透過 `PartyLifecycle`、`MessagingLifecycle` 呼叫 party、messaging，示範資料透過 `DemoGuildSeeder`、`DemoPartySeeder`、`DemoAnnouncementSeeder` 回呼 guild、party、moderation。角色職業以外鍵指向 `catalog.job_classes` | 結束訪客身分、清除前確認訊息期限、建立示範公會、隊伍與公告 |
 | 所有模組 | `platform/*`、`kernel` | 技術元件與共用值型別 |
 | `platform` | **不得 import 任何業務模組** | 需要業務能力時（解析 session、在線租約、房間授權），由 platform 定義介面、模組實作、組裝根注入，例如 `principal.Resolver`（identity 實作）、`realtime.PresenceTracker`（stats 實作）、`realtime.RoomAuthorizer`（各模組實作）、`realtime.ClientOpHandler`（messaging 實作 `chat.send`） |
 
@@ -86,7 +86,7 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 - **跨模組外鍵**　只指向對方主鍵。唯有[配對來源及隊伍對照的兩個外鍵](../adr/ADR-DRAFT-25-match-run-foreign-keys.md)可在完整主鍵之外一併核對公會或批次 ID。`ON DELETE` 行為由引用方決定並寫在該模組的設計文件。
 - **操作者欄位**（記錄「誰做的」，例如 `guild_join_requests.decided_by`、`guild_announcements.author_account_id`、`guild_match_runs.created_by`、`guilds.created_by`、`identity.bans.banned_by`、`moderation.*.created_by`、`guide_templates.updated_by`）一律可為 NULL，外鍵 → `identity.accounts(id)` `ON DELETE SET NULL`。訪客也能當隊長審核申請，訪客清除時這些紀錄保留、只移除操作者，清除不會因外鍵失敗。新增這類欄位時照此規則。隊伍申請的審核者 `party_applications.decided_by` 記錄角色，外鍵 → `identity.characters(id)` `ON DELETE SET NULL`。
 - 訪客登出、過期或登入既有會員時，`identity` 在原交易呼叫 `party.OnGuestExpired`，取得是否離隊與取消的申請數。僅在登入回應以 `guest_ended` 提示一次。訪客註冊新會員時原地升級，保留原有資料。
-- 結束訪客或停用最後一個角色時，`identity` 呼叫 `messaging.LeaveDirectRooms`。會員合併經 `messaging.MergeAccounts` 退出來源帳號並延續禁止關係。
+- 結束訪客或停用最後一個角色時，`identity` 呼叫 `messaging.LeaveDirectRooms`。
 - 清除過期訪客時，`identity` 在刪除帳號前呼叫 `messaging.OnGuestPurging`。若訊息仍在保留期限內，留待下次清除。
 - 公會配對由 `guild` 協調，透過 `identity` 驗證名冊。`party.ListGuildBossAssignments` 提供同週期已佔席的角色，`party.CreateGuildParties` 只在公會交易內依核定名單建隊，沿用已取得的公會與會員鎖。`guild` 依回傳順序保存批次與隊伍的對應，將配對事件寫入同一交易的 outbox。個人行事曆則在確認現任會員資格的同一份快照中呼叫 `party.ListAccountGuildSchedule`。
 - 示範資料由 `identity.Seeder` 在同一交易內依序處理帳號、角色、公會、會員、隊伍與公告。組裝根注入 `guild.PrepareDemoGuild` 回傳的 `*guild.DemoGuild`。`Seeder` 透過 `identity.DemoGuildSeeder` 介面呼叫 `SeedDemoGuild(ctx, tx, owners)`，依已鎖定的角色歸屬建立示範公會。`ADMIN01` 所屬帳號任會長，`DEMO01` 所屬帳號為會員。重跑時依固定 ID 辨識公會，保留更名、離會與解散結果（C115）。最後透過 `DemoAnnouncementSeeder` 以 `ADMIN01` 發布歡迎公告，保留編輯、停用與刪除結果（C121）。
@@ -96,7 +96,7 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 | View | 擁有者 | 欄位 | 使用者 |
 |---|---|---|---|
 | `identity.character_profiles_v` | identity | `id, account_id, account_kind, name, code, job_class_id, level, is_primary, deleted_at, created_at` | party、guild、messaging、moderation 的顯示用 JOIN |
-| `identity.direct_peers_v` | identity | `id`，排除已結束的訪客及已合併的來源帳號 | messaging 合併時批次繼承禁止關係 |
+| `identity.direct_peers_v` | identity | `id`，排除已結束的訪客及歷史上已合併的帳號 | 目前沒有查詢使用 |
 | `identity.member_accounts_v` | identity | `id` | guild 核對正式會員，無須有角色 |
 | `guild.active_members_v` | guild | `guild_id, account_id, role` | party 與 guild 查詢有效公會的現任正式會員及職務 |
 | `catalog.maps_v` | catalog | `id, game_map_id, code, region, name, sort_order` | party、guide |

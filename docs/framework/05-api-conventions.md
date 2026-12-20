@@ -167,7 +167,7 @@ type Error struct {
 - 一般路由的非 GET／HEAD／OPTIONS 請求必須帶白名單內的 `Origin`，否則回 403 `ACCESS_ORIGIN_REJECTED`。
 - `POST /webhooks/telegram` 是唯一可省略 `Origin` 的寫入路由。有帶時仍限單一白名單來源。`Route.VerifyWebhook` 使用密鑰驗證，略過網站 cookie、session 解析和 `Idempotency-Key`。對應的 `public` 路由只能使用一般寫入限流，驗證成功後按 IP 計算。見 [ADR-DRAFT-30](../adr/ADR-DRAFT-30-telegram-webhook.md)。
 - CORS：`Access-Control-Allow-Credentials: true`，開放前端讀取 `X-Request-ID`、`X-Oneshort-Session`、`Retry-After`、`Idempotent-Replayed` 四個回應標頭，允許的 origin 由環境設定 `HTTP.AllowedOrigins` 決定（見 [09 §1](09-operations.md#1-設定internalplatformconfig)）。
-- `X-Oneshort-Session: changed` **只在 session token 換發（登入、建立訪客、升級、合併）或清除（登出）時**加上，前端據此重建 WebSocket。滑動延展時重設 cookie 期限**不**加這個標頭（token 沒變，連線不需要重建）。
+- `X-Oneshort-Session: changed` **只在 session token 換發（登入、建立訪客、升級）或清除（登出）時**加上，前端據此重建 WebSocket。滑動延展時重設 cookie 期限**不**加這個標頭（token 沒變，連線不需要重建）。
 
 ## 7. 存取等級（`httpx.Route.Access`）
 
@@ -185,13 +185,13 @@ type Error struct {
 ## 8. 冪等（`Idempotency-Key`）
 
 - 有 session 的 POST／PUT／PATCH／DELETE 可帶 `Idempotency-Key`（UUID）。依 IP 限流的公開寫入預設忽略此鍵。只有 `POST /bug-reports` 明確啟用 `Route.IdempotentWithSession`，每次請求先計入 IP 限流，解析到 session 才處理冪等鍵。匿名一律忽略。若在其他存取等級、非依 IP 限流或非寫入的路由啟用此選項，`Mount` 會回傳錯誤並阻止啟動。見 [ADR-DRAFT-28](../adr/ADR-DRAFT-28-public-session-idempotency.md)。Telegram webhook 獨立依 `update_id` 去重。
-- 宣告 `SessionChanged: true` 的路由（換發或清除 session，例如登出、合併確認）不處理 `Idempotency-Key`（`Route.AcceptsIdempotencyKey` 回 false，契約也不宣告這個參數）：重放無法還原原本的 `Set-Cookie`，重送會拿到沒有新 session 的成功回應。
+- 宣告 `SessionChanged: true` 的路由（換發或清除 session，例如登出）不處理 `Idempotency-Key`（`Route.AcceptsIdempotencyKey` 回 false，契約也不宣告這個參數）：重放無法還原原本的 `Set-Cookie`，重送會拿到沒有新 session 的成功回應。
 - 範圍：`(account_id, key)`，並記錄 method、路徑（含 query）、body 雜湊。
 - 流程：
   1. 中介層查 `platform.idempotency_keys`。雜湊不同回 409 `IDEMPOTENCY_KEY_MISMATCH`，沒有紀錄則往下執行。已完成且雜湊相同時，先執行路由宣告的 `AuthorizeReplay`（若有），通過才重放原狀態碼與 body。拒絕時回傳目前的授權錯誤，不執行寫入。
   2. 用例的 `tx.Run` 偵測 ctx 內有冪等鍵 → 在**同一交易**插入紀錄（`BeginHook`，只存帳號、鍵與請求雜湊）；插入遇到唯一鍵衝突（另一個相同請求正在執行或剛完成）→ 中止，回 409 `REQUEST_IN_PROGRESS`（客戶端稍後重試會拿到重放結果）。這保證最多執行一次；用例本身不感知冪等。
   3. **回應在 commit 之後存**　handler 結束後，若這次請求的交易確實 commit（`db.AfterCommit` 標記），中介層以單一 `UPDATE` 把狀態碼、`Content-Type` 與 body 存進同一筆紀錄。之後的重送仍依步驟 1 檢查。回應超過 1 MiB 時不存（記 warn log），該紀錄維持「處理中」。
-  - 用例回傳錯誤時交易 rollback、紀錄一起消失，重試會重新執行。交易已 commit 之後 handler 才回的錯誤狀態碼照樣存下並重放，例如綁定 Discord 時先寫入合併確認憑證再回 409 合併預覽。
+  - 用例回傳錯誤時交易 rollback、紀錄一起消失，重試會重新執行。交易已 commit 之後 handler 才回的錯誤狀態碼照樣存下並重放（`TestIdempotency_ReplaysAnErrorReturnedAfterTheTransactionCommitted`）。若這個 commit 同時撤銷了請求自己的 session，重送會因為沒有 session 而回 401，不會重放。
   - 已知時間窗：commit 之後、回應存入之前程序當掉，或回應超過上限時，該鍵的重送會回 409 `REQUEST_IN_PROGRESS`，直到 24 小時後清除；業務**不會**重複執行。使用者可用新的鍵重送，或先查詢資源現況。
 - 錯誤碼：鍵不是 UUID → 400 `IDEMPOTENCY_KEY_INVALID`；同鍵不同請求 → 409 `IDEMPOTENCY_KEY_MISMATCH`；處理中或無法重放 → 409 `REQUEST_IN_PROGRESS`。
 - 請求雜湊 = SHA-256（方法、路徑與 query、body）。重放的回應加 `Idempotent-Replayed: true`，不還原 `Set-Cookie`；重放仍會經過限流。

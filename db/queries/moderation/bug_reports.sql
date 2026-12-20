@@ -43,8 +43,3 @@ UPDATE moderation.bug_reports
 SET status = $2, developer_reply = $3, updated_at = GREATEST(updated_at, sqlc.arg(changed_at)::timestamptz)
 WHERE id = $1
 RETURNING *;
-
--- name: MoveBugReportsToAccount :exec
-UPDATE moderation.bug_reports
-SET reporter_account_id = sqlc.arg(target_account_id)::uuid
-WHERE reporter_account_id = sqlc.arg(source_account_id)::uuid;

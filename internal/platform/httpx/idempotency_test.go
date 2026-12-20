@@ -240,6 +240,27 @@ func TestIdempotency_ReplaysTheStoredResponseWithoutRunningTheHandlerAgain(t *te
 	require.Equal(t, 1, env.calls, "重放不能再執行業務")
 }
 
+func TestIdempotency_ReplaysAnErrorReturnedAfterTheTransactionCommitted(t *testing.T) {
+	store := newMemStore()
+	failed := apperr.Conflict("THING_COMMITTED_BUT_REJECTED", "已提交但回應錯誤")
+	env := newIdemEnv(t, member, store, func(_ *gin.Context, commit func()) error {
+		commit()
+		return failed
+	})
+
+	first := env.do(t, http.MethodPost, "/api/v3/things", idemKey, `{"a":1}`)
+	require.Equal(t, http.StatusConflict, first.Code)
+	require.Empty(t, first.Header().Get("Idempotent-Replayed"))
+	require.Equal(t, 1, store.completes)
+
+	second := env.do(t, http.MethodPost, "/api/v3/things", idemKey, `{"a":1}`)
+	require.Equal(t, http.StatusConflict, second.Code)
+	require.Equal(t, first.Body.String(), second.Body.String())
+	require.Contains(t, second.Body.String(), "THING_COMMITTED_BUT_REJECTED")
+	require.Equal(t, "true", second.Header().Get("Idempotent-Replayed"))
+	require.Equal(t, 1, env.calls, "重放不能再執行業務")
+}
+
 func TestIdempotency_HandlerReceivesTheOriginalBody(t *testing.T) {
 	env := newIdemEnv(t, member, newMemStore(), created)
 	env.do(t, http.MethodPost, "/api/v3/things", idemKey, `{"a":1}`)

@@ -179,7 +179,6 @@ type Job struct {
 | `identity.guest-expiry` | 每 5 分鐘。訪客已無有效 session 時，沿用登出的離隊、交接、取消申請及清除本人看房資格流程。已標記過期卻仍有隊伍資格者也補處理。每個帳號在交易提交後廣播本次撤銷的 session。單筆交易逾時記為該筆失敗，不影響後續帳號 | identity |
 | `identity.guest-purge` | 每小時。僅清除已過期且無隊伍資格的訪客。若仍有未滿 24 小時的大廳或隊聊訊息，延後清除。曾入隊者還須等所有參與過的隊伍關閉超過 72 小時 | identity |
 | `identity.session-purge` | 每日 04:00（遊戲時區） | identity |
-| `identity.auth-cleanup` | 每 1 小時（刪除過期的 `merge_intents`） | identity |
 | `guild.weekly-match` | 每週四 08:00（Asia/Taipei）配對下週場次。補跑及重試以原排程時點為準，到目標週一 00:00 即停止。每批按 ID 升序讀取最多 100 個公會，每個公會獨立交易。處理與重試規則見下方 | guild |
 | `messaging.chat-retention` | 每 10 分鐘 | messaging 依頻道種類分批清理。大廳與隊伍保留 24 小時，私訊保留 7 天，公會保留 30 天。每批最多刪除 500 則，略過已鎖定的資料 |
 | `messaging.notification-retention` | 每 1 小時（刪除建立超過 7 天的通知） | messaging |

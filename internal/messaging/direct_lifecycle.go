@@ -1,4 +1,4 @@
-// 用途：私訊離開和帳號合併時，保留雙方的永久禁止關係。
+// 用途：私訊離開時，保留雙方的永久禁止關係。
 package messaging
 
 import (
@@ -100,59 +100,4 @@ func (m *Module) LeaveDirectRooms(ctx context.Context, tx db.Tx, accountID uuid.
 		return err
 	}
 	return m.leaveLockedDirect(ctx, tx, rooms, accountID)
-}
-
-// 已鎖定的房間不能消失，但對方可能在每次等鎖時再次合併。
-// 每次取得新鎖都要用下一份快照確認有沒有新繼承的禁止關係。
-func lockMergeRooms(ctx context.Context, q *sqlcgen.Queries, accounts []uuid.UUID) ([]sqlcgen.MessagingDirectRoom, error) {
-	locked := 0
-	for {
-		rooms, err := q.LockAccountDirectRooms(ctx, accounts)
-		if err != nil || len(rooms) == locked {
-			return rooms, err
-		}
-		locked = len(rooms)
-	}
-}
-
-func (m *Module) mergeDirectRooms(ctx context.Context, tx db.Tx, source, target uuid.UUID) error {
-	q := sqlcgen.New(tx)
-	rooms, err := lockMergeRooms(ctx, q, []uuid.UUID{source, target})
-	if err != nil {
-		return err
-	}
-	var sourceRooms, targetRooms []sqlcgen.MessagingDirectRoom
-	peers := make(map[uuid.UUID]bool)
-	for _, r := range rooms {
-		if side, ok := participant(r, source); ok {
-			sourceRooms = append(sourceRooms, r)
-			if side.peer != nil && *side.peer != target {
-				peers[*side.peer] = true
-			}
-		}
-	}
-	for _, r := range rooms {
-		if side, ok := participant(r, target); ok && side.peer != nil && peers[*side.peer] {
-			targetRooms = append(targetRooms, r)
-			delete(peers, *side.peer)
-		}
-	}
-	if err := m.leaveLockedDirect(ctx, tx, sourceRooms, source); err != nil {
-		return err
-	}
-	if err := m.leaveLockedDirect(ctx, tx, targetRooms, target); err != nil || len(peers) == 0 {
-		return err
-	}
-
-	// 只為沒有對話的組合新增禁止關係，不移轉角色或歷史。
-	bans := sqlcgen.InheritDirectBansParams{Target: target, UpdatedAt: m.clock.Now().UTC()}
-	for peer := range peers {
-		id, err := uuid.NewV7()
-		if err != nil {
-			return err
-		}
-		bans.Peers = append(bans.Peers, peer)
-		bans.RoomIds = append(bans.RoomIds, id)
-	}
-	return q.InheritDirectBans(ctx, bans)
 }

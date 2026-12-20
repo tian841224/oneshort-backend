@@ -158,7 +158,7 @@ func (m *Module) ReviewJoinRequest(ctx context.Context, p principal.Principal, g
 		return domain.ErrInvalid
 	}
 	return m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
-		// 預讀只用來依序鎖定帳號。取得公會鎖並驗證權限後，還要核對申請是否已隨帳號合併移轉。
+		// 預讀只用來依序鎖定帳號。取得公會鎖並驗證權限後，還要核對待審申請的申請人與預讀一致。
 		q := sqlcgen.New(tx)
 		expected, err := q.FindPendingGuildApplicant(ctx, sqlcgen.FindPendingGuildApplicantParams{GuildID: guildID, ID: requestID})
 		var related []uuid.UUID

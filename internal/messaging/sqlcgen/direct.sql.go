@@ -82,36 +82,6 @@ func (q *Queries) HasRecentDirectMessages(ctx context.Context, arg HasRecentDire
 	return column_1, err
 }
 
-const inheritDirectBans = `-- name: InheritDirectBans :exec
-WITH pairs AS (
-    SELECT unnest($3::uuid[]) AS room_id, unnest($4::uuid[]) AS peer_id
-)
-INSERT INTO messaging.direct_rooms (id, low_account_id, high_account_id, low_left, high_left, updated_at)
-SELECT pairs.room_id, least(a.id, $1::uuid), greatest(a.id, $1::uuid),
-       true, true, $2::timestamptz
-FROM pairs JOIN identity.direct_peers_v AS a ON a.id = pairs.peer_id
-ORDER BY a.id
-ON CONFLICT ON CONSTRAINT direct_rooms_pair_uq DO NOTHING
-`
-
-type InheritDirectBansParams struct {
-	Target    uuid.UUID
-	UpdatedAt time.Time
-	RoomIds   []uuid.UUID
-	Peers     []uuid.UUID
-}
-
-// 已有的房間另由離開操作處理。新配對只保留禁止關係，不帶來源角色或歷史。
-func (q *Queries) InheritDirectBans(ctx context.Context, arg InheritDirectBansParams) error {
-	_, err := q.db.Exec(ctx, inheritDirectBans,
-		arg.Target,
-		arg.UpdatedAt,
-		arg.RoomIds,
-		arg.Peers,
-	)
-	return err
-}
-
 const insertDirectRoom = `-- name: InsertDirectRoom :execrows
 INSERT INTO messaging.direct_rooms
     (id, low_account_id, high_account_id, low_character_id, high_character_id, updated_at)

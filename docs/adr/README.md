@@ -33,7 +33,7 @@
 | [ADR-DRAFT-18](ADR-DRAFT-18-ci-auto-fix-and-merge.md) | CI 自動修正審查發現並自動合併（實作由 ADR-DRAFT-22 取代） | CI |
 | [ADR-DRAFT-19](ADR-DRAFT-19-account-party-exclusivity.md) | 同帳號的角色只能在同一支即時隊伍佔位（訪客生命週期部分由 ADR-DRAFT-23 取代） | party、identity |
 | [ADR-DRAFT-20](ADR-DRAFT-20-party-chat-visibility.md) | 依連續在隊期間限制隊聊歷史與即時訊息（訪客生命週期部分由 ADR-DRAFT-23 取代） | party、messaging、realtime |
-| [ADR-DRAFT-21](ADR-DRAFT-21-session-lock-and-party-notifications.md) | 讓隊伍操作等鎖時仍能寫入收件帳號的通知（訪客生命週期部分由 ADR-DRAFT-23 取代，會員合併部分由 ADR-DRAFT-32 取代） | identity、party、messaging |
+| [ADR-DRAFT-21](ADR-DRAFT-21-session-lock-and-party-notifications.md) | 讓隊伍操作等鎖時仍能寫入收件帳號的通知（訪客生命週期部分由 ADR-DRAFT-23 取代，會員合併部分隨 C172 移除） | identity、party、messaging |
 | [ADR-DRAFT-22](ADR-DRAFT-22-shared-ai-pr-workflow.md) | 以固定版本的共用流程執行 AI PR 自動化 | CI |
 | [ADR-DRAFT-23](ADR-DRAFT-23-guest-lifecycle.md) | 分開處理訪客註冊與訪客身分結束 | identity、party、messaging、app |
 | [ADR-DRAFT-24](ADR-DRAFT-24-idempotent-replay-authorization.md) | 在重放配對回應前重驗目前職務 | platform/httpx、guild |
@@ -41,12 +41,12 @@
 | [ADR-DRAFT-26](ADR-DRAFT-26-moderation-content.md) | 以交易鎖保護系統公告與跑馬燈的首次寫入 | moderation、identity、app |
 | [ADR-DRAFT-27](ADR-DRAFT-27-strict-json-binding.md) | 公告與跑馬燈寫入採用完整請求的嚴格 JSON 驗證 | platform/httpx、moderation |
 | [ADR-DRAFT-28](ADR-DRAFT-28-public-session-idempotency.md) | 依 IP 限流的公開回報可為登入者處理冪等鍵 | platform/httpx、moderation |
-| [ADR-DRAFT-29](ADR-DRAFT-29-discord-ban-lock.md) | 在帳號鎖之前依 Discord 身分協調封禁與登入、綁定及合併 | identity、moderation |
+| [ADR-DRAFT-29](ADR-DRAFT-29-discord-ban-lock.md) | 在帳號鎖之前依 Discord 身分協調封禁與登入及綁定 | identity、moderation |
 | [ADR-DRAFT-30](ADR-DRAFT-30-telegram-webhook.md) | Telegram 私訊的驗證、系統作者及更新去重 | platform/httpx、identity、moderation |
 | [ADR-DRAFT-31](ADR-DRAFT-31-daily-online-peak.md) | 即時在線峰值、活動日期與固定秒數排程 | stats、platform/scheduler、組裝根 |
-| [ADR-DRAFT-32](ADR-DRAFT-32-member-merge-locks.md) | 會員合併等待公會與隊伍鎖時允許通知檢查帳號和角色外鍵 | identity、guild、party、messaging |
+| [ADR-DRAFT-32](ADR-DRAFT-32-member-merge-locks.md) | 會員合併等待公會與隊伍鎖時允許通知檢查帳號和角色外鍵（已取代，帳號合併已移除，C172） | identity、guild、party、messaging |
 | [ADR-DRAFT-33](ADR-DRAFT-33-backend-telemetry.md) | 後端 OTLP 連線、追蹤與日誌的外送範圍 | platform/config、observability、httpx、db、組裝根 |
-| [ADR-DRAFT-34](ADR-DRAFT-34-direct-rooms.md) | 私訊的帳號配對、離開與會員合併鎖定 | identity、messaging |
+| [ADR-DRAFT-34](ADR-DRAFT-34-direct-rooms.md) | 私訊的帳號配對與離開鎖定 | identity、messaging |
 | [ADR-DRAFT-35](ADR-DRAFT-35-contract-export.md) | 路由宣告請求與回應型別，以 reflect 匯出 OpenAPI 給前端（延伸 ADR-DRAFT-13 第 4、5 點，部分取代第 2 點） | platform/httpx、全 API、即時事件、錯誤碼、CI |
 | [ADR-DRAFT-36](ADR-DRAFT-36-in-app-notifications.md) | 站內通知依事件收件資格送達（取代 ADR-DRAFT-05、16 的通知偏好規則） | messaging、identity |
 | [ADR-DRAFT-37](ADR-DRAFT-37-image-proxy.md) | 角色頭像與公會圖示由後端代理讀取，新增 `golang.org/x/image` 與只連公開位址的圖片讀取元件 | identity、guild、platform |

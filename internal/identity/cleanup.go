@@ -1,5 +1,5 @@
 // 用途：identity 模組的排程清理用例，處理無有效 session 的訪客過期、已過期訪客帳號清除、
-// 過期與撤銷 session 清除，以及過期帳號合併憑證清除。
+// 過期與撤銷 session 清除。
 
 package identity
 
@@ -233,24 +233,6 @@ func (m *Module) PurgeInactiveSessions(ctx context.Context) (int64, error) {
 		m.logger.InfoContext(ctx, "失效 session 清除完成", slog.Int64("deleted_count", total))
 	}
 	return total, nil
-}
-
-// CleanupExpiredMergeIntents 分批刪除已過期的一次性帳號合併憑證，回傳實際刪除筆數。
-func (m *Module) CleanupExpiredMergeIntents(ctx context.Context) (int64, error) {
-	now := m.clock.Now()
-	deleted, err := m.deleteInBatches(ctx, "刪除過期合併憑證", func(ctx context.Context, tx db.Tx) (int64, error) {
-		return sqlcgen.New(tx).DeleteExpiredMergeIntentsBatch(ctx, sqlcgen.DeleteExpiredMergeIntentsBatchParams{
-			Now:        now,
-			BatchLimit: cleanupDeleteBatchSize,
-		})
-	})
-	if err != nil {
-		return deleted, err
-	}
-	if deleted > 0 {
-		m.logger.InfoContext(ctx, "過期帳號合併憑證清除完成", slog.Int64("deleted_count", deleted))
-	}
-	return deleted, nil
 }
 
 func (m *Module) deleteInBatches(ctx context.Context, op string, deleteBatch func(context.Context, db.Tx) (int64, error)) (int64, error) {

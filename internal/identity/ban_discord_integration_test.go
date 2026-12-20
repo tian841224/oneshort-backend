@@ -43,7 +43,7 @@ func banLinkInput(t *testing.T, m *identity.Module, dc *discord.Fake, p principa
 func TestBan_PendingBanPreventsDiscordAssignment(t *testing.T) {
 	ctx := t.Context()
 	m, dc, pool, clk, broadcast := newDiscordModule(t)
-	const loginID, linkID, mergeID = "135001", "135002", "135003"
+	const loginID, linkID = "135001", "135002"
 	auth, err := m.AuthorizeDiscord(ctx, principal.Principal{}, identity.DiscordIntentLogin)
 	require.NoError(t, err)
 	dc.SetUser("login", discord.User{ID: loginID})
@@ -52,15 +52,8 @@ func TestBan_PendingBanPreventsDiscordAssignment(t *testing.T) {
 	}
 	_, caller := registerMemberPrincipal(t, m, "BLINK", "1234", "嘗試綁定")
 	link := banLinkInput(t, m, dc, caller, linkID)
-	_, source := discordLoginAs(t, m, dc, principal.Principal{}, mergeID)
-	_, target := registerMemberPrincipal(t, m, "BMERGE", "1234", "合併目標")
-	preview, err := m.LinkDiscord(ctx, target, banLinkInput(t, m, dc, target, mergeID))
-	require.NoError(t, err)
-	require.NotNil(t, preview.MergePreview)
-	require.NotNil(t, preview.MergePreview.MergeToken)
-	merge := identity.ConfirmAccountMergeInput{MergeToken: *preview.MergePreview.MergeToken}
 
-	// 身分尚未綁定時沒有帳號可鎖。只在外部身分上保留交易鎖，確認三種入口都會等候並重讀封禁。
+	// 身分尚未綁定時沒有帳號可鎖。只在外部身分上保留交易鎖，確認兩種入口都會等候並重讀封禁。
 	for _, tc := range []struct {
 		name    string
 		subject string
@@ -72,10 +65,6 @@ func TestBan_PendingBanPreventsDiscordAssignment(t *testing.T) {
 		}},
 		{"首次綁定", linkID, func() error {
 			_, err := m.LinkDiscord(ctx, caller, link)
-			return err
-		}},
-		{"合併", mergeID, func() error {
-			_, err := m.ConfirmAccountMerge(ctx, target, merge)
 			return err
 		}},
 	} {
@@ -95,8 +84,8 @@ func TestBan_PendingBanPreventsDiscordAssignment(t *testing.T) {
 			testkit.RequireCode(t, <-done, identity.ErrAccountBanned.Code)
 		})
 	}
-	var accounts []uuid.UUID
-	require.NoError(t, pool.QueryRow(ctx, `SELECT array_agg(account_id) FROM identity.auth_identities`).Scan(&accounts))
-	require.Equal(t, []uuid.UUID{source.AccountID}, accounts)
-	require.ElementsMatch(t, []uuid.UUID{source.SessionID, caller.SessionID}, broadcast.sessions())
+	var identities int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM identity.auth_identities`).Scan(&identities))
+	require.Zero(t, identities)
+	require.Equal(t, []uuid.UUID{caller.SessionID}, broadcast.sessions())
 }

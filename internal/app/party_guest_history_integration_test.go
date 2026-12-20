@@ -82,7 +82,7 @@ func TestPartyHistory_LoginWhileSettingsCancelApplications(t *testing.T) {
 			s.removePartyMember(t, party.ID, guest, "me?all=true", 204)
 			s.patchParty(t, leader, party.ID, `{"requires_approval":true}`, 200)
 			owner := s.quickLoginMember(t, "MERGEHIS", 60)
-			subject := s.bindPartyMergeSource(t, owner)
+			subject := s.bindDiscordSubject(t, owner)
 			application, _ := s.apply(t, owner, party.ID, "", 201)
 			require.Equal(t, "PENDING", application.Status)
 			s.logoutBeforeGuest(t, owner)
@@ -158,7 +158,7 @@ func TestPartyHistory_LoginSessionExpiresWhileWaitingForAccount(t *testing.T) {
 		t.Run(method, func(t *testing.T) {
 			s, dc := newIdentityServerWithDiscord(t)
 			owner := s.quickLoginMember(t, "HISTWAIT", 60)
-			subject := s.bindPartyMergeSource(t, owner)
+			subject := s.bindDiscordSubject(t, owner)
 			s.logoutBeforeGuest(t, owner)
 			leader := s.member(t, "WAITHEAD", 80)
 			party, _ := s.createParty(t, leader, createBody(leader.characterID, s.firstRaidTargetID(t), `"slots":[{},{}]`), 201)

@@ -130,17 +130,3 @@ WITH target AS (
 DELETE FROM identity.sessions AS s
 USING target
 WHERE s.id = target.id;
-
--- name: DeleteExpiredMergeIntentsBatch :execrows
--- 以 FOR UPDATE SKIP LOCKED 分批刪除已過期的一次性帳號合併憑證。
-WITH target AS (
-    SELECT t.token_hash
-    FROM identity.merge_intents AS t
-    WHERE t.expires_at <= sqlc.arg(now)
-    ORDER BY t.expires_at ASC
-    LIMIT sqlc.arg(batch_limit)::integer
-    FOR UPDATE OF t SKIP LOCKED
-)
-DELETE FROM identity.merge_intents AS m
-USING target
-WHERE m.token_hash = target.token_hash;
