@@ -105,8 +105,10 @@ func insertMatchedParties(ctx context.Context, tx db.Tx, writer *outbox.Writer, 
 	}
 	evs := make([]realtime.Event, n)
 	for i, s := range snaps {
-		// 配對隊伍必為預約首領隊，由領域層保證；這裡擋下不符的資料，避免寫入欄位被默默改成別的值。
-		if s.ScheduledAt == nil || s.TargetRaidID == nil || s.GeneratedByMatchRunID == nil || s.RequiresPassword {
+		// 批次寫入固定不寫密碼、地圖、自訂目標與頻道，只接受這個公會由配對產生的預約首領隊；
+		// 帶了這些欄位的資料直接拒絕，避免欄位值被默默丟掉。
+		if s.ScheduledAt == nil || s.TargetRaidID == nil || s.GeneratedByMatchRunID == nil || s.RequiresPassword ||
+			s.TargetMapID != nil || s.TargetCustomName != nil || s.Channel != nil || s.GuildID == nil || *s.GuildID != guildID {
 			return domain.ErrInvalid
 		}
 		parties.Ids[i], parties.Kinds[i], parties.Scopes[i], parties.Timings[i] = s.ID, string(s.Kind), string(s.Scope), string(s.Timing)
