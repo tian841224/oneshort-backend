@@ -1308,12 +1308,12 @@
 - **做了哪些小型決定**　C164–C168、C170、C171，C135 更新（design/08）；私訊分身可被推知為已知取捨（design/05）。
 - **下一步**　第二批（隊伍：C-1、C-2、H-14、H-15、H-17、H-18、H-19、M-18、C169）與第三批（公會與資料庫）依序開 PR；另規劃移除帳號合併（H-9）、歷史資料只保留七天、頭像代理改版（H-1）。
 
-## 2026-12-20 — 移除帳號合併（H-9，C172）
+## 2026-12-20 — 移除帳號合併（H-9，C173）
 - **分支／PR**：`feat/remove-account-merge`，尚未開 PR
 - **完成**：
   - 一個 Discord 只能綁在一個帳號。綁定已被其他帳號綁定的 Discord 回 409 `IDENTITY_DISCORD_TAKEN`，封禁先於衝突判斷，衝突不撤銷任何 session。
   - 移除合併預覽、`merge_token`、`POST /me/account-merges`、`identity.auth-cleanup` 與各模組的 `MergeAccounts`；新 migration `20261220120000_identity_drop_merge_intents.sql` 刪除 `identity.merge_intents`。`identity.Wire` 改為 `(parties, messaging)`。
   - 保留 `accounts.merged_into` 與所有未合併過濾，既有已合併帳號維持原狀。
 - **未完成／已知限制**：`identity.direct_peers_v` 已沒有查詢使用，依決定保留。
-- **做了哪些小型決定**：C172（design/08）；`/me/identities/discord` 不再宣告 409 的 `Errors`，改由 `ErrorCode` 列舉涵蓋；ADR-DRAFT-32 標記取代。
+- **做了哪些小型決定**：C173（design/08）；`/me/identities/discord` 不再宣告 409 的 `Errors`，改由 `ErrorCode` 列舉涵蓋；ADR-DRAFT-32 標記取代。
 - **下一步**：其餘架構審查項目依序處理。

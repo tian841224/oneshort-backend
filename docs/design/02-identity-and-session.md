@@ -159,7 +159,7 @@ Discord 登入與綁定在帳號鎖之前取該 Discord ID 的共享鎖，封禁
 
 ### 4.5 綁定與解除綁定 Discord（會員）
 
-一個 Discord 同時只能綁在一個帳號上，不提供帳號合併（[C172](08-confirmed-decisions.md#1-已確認決策)）。
+一個 Discord 同時只能綁在一個帳號上，不提供帳號合併（[C173](08-confirmed-decisions.md#1-已確認決策)）。
 
 - `POST /me/identities/discord`（帶 Discord 回傳的 `code` 與 `state`，state 必須是 `intent=link`）：綁定。已綁在同一帳號上直接成功（200 `{login_methods}`）；目前帳號已綁其他 Discord 回 409 `IDENTITY_DISCORD_ALREADY_LINKED`；該 Discord 已綁在另一個帳號回 409 `IDENTITY_DISCORD_TAKEN`，要先到原帳號解除綁定。這個 Discord 身分有有效封禁時先判斷封禁，回 403 `IDENTITY_ACCOUNT_BANNED` 並撤銷提出綁定的帳號所有 session；綁定衝突不撤銷任何帳號的 session。同時綁定同一個 Discord 的並發請求，由 Discord 身分鎖與唯一約束保證只有一個成功，其餘回 `IDENTITY_DISCORD_TAKEN`。
 - `DELETE /me/identities/discord`：解除綁定（已無綁定時具冪等性，回 204）；不能移除最後一個可用登入方式（帳號必須同時有 PIN 與至少一個有角色代碼的角色，已停用的角色也算，因為代碼是快速登入的唯一入口，否則回 409 `IDENTITY_LAST_LOGIN_METHOD`）。解除後，其他帳號可以綁定同一個 Discord。

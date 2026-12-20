@@ -1,6 +1,6 @@
 # Roadmap — 開發順序
 
-**目前狀態（2026-12-19）**　Phase 0 除 0.9 Demo 的剩餘驗證外都已完成。Phase 1 至 Phase 3 及 Phase 5 公會與配對已完成實作。攻略（guide）已移至最後的「後續規劃」，不列入目前開發計畫。Phase 6 已完成管理、Telegram 與統計。7.1 會員合併已由 H-9（C172）移除，7.2a 契約匯出已合併到 `develop`。7.3 已完成後端監控程式，監控平台設定與部署另案處理。
+**目前狀態（2026-12-19）**　Phase 0 除 0.9 Demo 的剩餘驗證外都已完成。Phase 1 至 Phase 3 及 Phase 5 公會與配對已完成實作。攻略（guide）已移至最後的「後續規劃」，不列入目前開發計畫。Phase 6 已完成管理、Telegram 與統計。7.1 會員合併已由 H-9（C173）移除，7.2a 契約匯出已合併到 `develop`。7.3 已完成後端監控程式，監控平台設定與部署另案處理。
 
 ## 使用規則
 
@@ -55,7 +55,7 @@
 - [x] 1.4 session 中介層：`principal.Resolver`、滑動延展、cookie、`GET /me`、`POST /auth/logout`；`rt:control` 只做 session LRU 快取失效的 Redis pub/sub 廣播（不先寫 WebSocket 介面，2.2 再讓 gateway 訂閱同一頻道）
 - [x] 1.5 快速登入：註冊、登入、原地升級、PIN 三層節流（design/02 §4.2，C48）、封禁查詢檢查；`GET /auth/quick-login/status`
 - [x] 1.6 角色：`/me/characters` 系列、`PATCH /me/session`、`PUT /me/pin`（`character.updated` 已於 2.3 補接）
-- [x] 1.7 Discord：authorize／callback（含 state 的 `intent=login|link`）、綁定與解除綁定（Discord 已綁其他帳號時回 `IDENTITY_DISCORD_TAKEN`，C172）
+- [x] 1.7 Discord：authorize／callback（含 state 的 `intent=login|link`）、綁定與解除綁定（Discord 已綁其他帳號時回 `IDENTITY_DISCORD_TAKEN`，C173）
 - [x] 1.8 排程清理：`identity.guest-expiry`、`identity.guest-purge`、`identity.session-purge`（7 天保留期、每日 04:00 遊戲時區），以及最小版 `kernel/gamecalendar`（只含 `Timezone`／`Location`，週期與時段留待 5.4）。本項處理身分資料，3.9 接上隊伍與聊天清理
 - [x] 1.9 `POST /dev/sessions`（只在 local 掛載）、`oneshort seed`（示範資料，只在 local 與 Demo 允許，見 framework/09 §1；本階段建 identity 三種身分示範帳號與角色，後續 Phase 3／5／6 增量補上）
 
@@ -101,7 +101,7 @@
 - [x] 3.4 直接加入（快速隊伍）、多角色離隊、踢人、席位 CRUD、`PATCH`；申請、審核接受與直接加入的被踢上限由 3.6 提前實作（design/03 §12）
 - [x] 3.5 `PUT` 整隊編輯（換格、交換、手動佔位、離隊清理、兩種 409，design/03 §13）
 - [x] 3.6 公開隊伍看房（C156 擴及一般隊伍）、離隊後依條件恢復看房 與進房時的被踢上限（design/03 §3.1、§14）
-- [x] 3.6a 同帳號只能在一支即時隊伍佔位，同隊多角色與預約不受限。帳號跨隊的待審申請自動取消。（原會員合併的隊伍阻擋檢查已隨 C172 移除，C71）。訪客登入原會員的處理改依 3.9（C84–C86）
+- [x] 3.6a 同帳號只能在一支即時隊伍佔位，同隊多角色與預約不受限。帳號跨隊的待審申請自動取消。（原會員合併的隊伍阻擋檢查已隨 C173 移除，C71）。訪客登入原會員的處理改依 3.9（C84–C86）
 - [x] 3.7 隊伍聊天（`party:{id}:chat`、`GET /parties/{partyId}/messages`）、建立 `messaging.party_chat_activity_v`、`DeletePartyChat`、參與歷史 `GET /me/party-history`、`GET /me/applications`、`GET /activity/recent`
 - [x] 3.8 隊長主動解散（`DELETE /parties/{partyId}`）與生命週期：`party.lifecycle-sweep`（讀 3.7 的 `messaging.party_chat_activity_v` 判斷聊天活動、關團清除 visitor 與聊天）、liveness、隱藏與取消隱藏
 - [x] 3.9 訪客登出、過期與登入既有會員時，透過 `identity.GuestLifecycleHook` 離隊、交接隊長、取消全部訪客申請及清除看房資格。註冊新會員原地升級，原訪客發言保留至原有期限。`oneshort seed` 只補缺少的示範快速房及預約團（C84–C87）
@@ -171,7 +171,7 @@
 - [x] 席位條件語意寫進契約（B-013／OS-40）空陣列不限職業、等級含邊界且 null 不限、職業只比對 ID 完全相同、不依轉職線，寫進席位請求與回應的欄位說明（C161）
 - [x] 大廳篩選驗證（B-014／OS-41，C162）`GET /parties` 與快速加入的職業須存在、目標名稱最多 64 字、只有空白的目標不篩選，契約宣告 `level`、`job_class_id`、`target` 的限制
 - [x] 角色頭像與公會圖示驗證（B-015／OS-42，OS-37 的後端部分，C163）角色新增 `avatar_url`，角色與公會圖片儲存前實際讀取驗證，顯示與預覽由後端代理讀取並防範 SSRF（ADR-DRAFT-37）
-- [x] 移除帳號合併（H-9，C172）一個 Discord 只能綁在一個帳號，綁定已被占用的 Discord 回 409 `IDENTITY_DISCORD_TAKEN`。移除合併預覽、`merge_token`、`POST /me/account-merges`、`identity.merge_intents` 與 `identity.auth-cleanup`
+- [x] 移除帳號合併（H-9，C173）一個 Discord 只能綁在一個帳號，綁定已被占用的 Discord 回 409 `IDENTITY_DISCORD_TAKEN`。移除合併預覽、`merge_token`、`POST /me/account-merges`、`identity.merge_intents` 與 `identity.auth-cleanup`
 - [ ] 7.4 API 切換收尾：使用端接入時，依 C127、C141 把回報、統計摘要與新管理路由掛進 `APIRoutes()`；移除已沒有使用端的舊 API
 - [ ] 7.5 壓力測試（建隊、申請、審核、聊天的峰值 ×2）
 - [ ] 7.6 部署與回滾演練：在尚未開放的正式環境以種子資料驗證完整流程，演練後清空資料
