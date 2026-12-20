@@ -6,6 +6,7 @@
 package app_test
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -741,6 +742,42 @@ func TestPartyJobs_PurgeExpiredPasswordGrants(t *testing.T) {
 	n, err = s.container.Party.PurgeExpiredPasswordGrants(t.Context(), s.clk.Now())
 	require.NoError(t, err)
 	require.Zero(t, n, "重複執行沒有東西可刪")
+}
+
+func TestPartyJobs_PurgeExpiredPasswordGrantsSkipsGrantBeingRenewed(t *testing.T) {
+	s := newIdentityServer(t)
+	raid := s.firstRaidTargetID(t)
+	leader := s.member(t, "PTYJOB04", 80)
+	viewer := s.member(t, "PTYJOB05", 60)
+	created, _ := s.createParty(t, leader, createBody(leader.characterID, raid, `"requires_password":true`, `"password":"pw"`), http.StatusCreated)
+	r, _ := s.send(t, http.MethodPost, "/parties/"+created.ID.String()+"/password-checks", randomIP(), viewer.token, `{"password":"pw"}`)
+	require.Equal(t, http.StatusNoContent, r.status)
+	s.clk.Advance(24*time.Hour + time.Second)
+	now := s.clk.Now()
+
+	// 一個交易鎖住已過期的授權並延長，尚未提交。
+	tx, err := s.pool.Begin(t.Context())
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback(t.Context()) }()
+	_, err = tx.Exec(t.Context(), `UPDATE party.party_password_grants SET expires_at = $2 WHERE party_id = $1`,
+		created.ID, now.Add(24*time.Hour))
+	require.NoError(t, err)
+
+	// 清除要略過被鎖住的列而不是等鎖；逾時代表退回成會等鎖的行為。
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	n, err := s.container.Party.PurgeExpiredPasswordGrants(ctx, now)
+	require.NoError(t, err)
+	require.Zero(t, n, "被鎖住的授權不能被刪")
+
+	// 提交後授權已延長，再清除仍不能刪。
+	require.NoError(t, tx.Commit(t.Context()))
+	n, err = s.container.Party.PurgeExpiredPasswordGrants(t.Context(), now)
+	require.NoError(t, err)
+	require.Zero(t, n, "延長後的授權不能被刪")
+	var left int
+	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT count(*) FROM party.party_password_grants WHERE party_id = $1`, created.ID).Scan(&left))
+	require.Equal(t, 1, left)
 }
 
 func TestPartyAPI_IdempotentCreateDoesNotStorePlaintextPassword(t *testing.T) {

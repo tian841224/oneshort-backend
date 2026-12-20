@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
+	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
 func (s identityServer) guildParty(t *testing.T, path string, host partyActor, extra ...string) partyBody {
@@ -293,4 +294,45 @@ func TestPartyGuildLifecycle_IdleAndLastMember(t *testing.T) {
 	s.membershipRequest(t, host, http.MethodDelete, path+"/members/me", "", 204)
 	s.guildRoomReason(t, newRoom.ID, "GUILD_DISBANDED")
 	s.guildRoomReason(t, room.ID, "IDLE_TIMEOUT")
+}
+
+func TestPartyGuildLifecycle_IdleCloseWaitsForRoleChange(t *testing.T) {
+	s := newIdentityServer(t)
+	host := s.member(t, "GIDLHOST", 80)
+	officer := s.member(t, "GIDLOFFI", 80)
+	path := s.membershipGuild(t, host, `{"name":"公會閒置幹部","join_mode":"OPEN"}`)
+	s.joinGuildAs(t, officer, path, "{}", "JOINED")
+	guildID := uuid.MustParse(strings.TrimPrefix(path, "/guilds/"))
+	room := s.guildParty(t, path, host)
+	s.sweepAfter(t, 115*time.Minute)
+	s.checkLifecycle(t, room.ID, "HIDDEN", "IDLE", "FINAL_WARNED", time.Time{})
+	s.clk.Advance(5 * time.Minute)
+
+	// 模擬升任幹部的交易已鎖住公會但尚未提交；閒置關團須等它提交，撤銷名單才會包含新幹部。
+	ctx := t.Context()
+	tx, err := s.pool.Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = testkit.Rollback(tx) }()
+	var blocker int
+	require.NoError(t, tx.QueryRow(ctx, `SELECT pg_backend_pid() FROM guild.guilds WHERE id=$1 FOR UPDATE`, guildID).Scan(&blocker))
+	_, err = tx.Exec(ctx, `UPDATE guild.guild_members SET role='OFFICER' WHERE guild_id=$1 AND account_id=$2`,
+		guildID, s.membershipAccount(t, officer))
+	require.NoError(t, err)
+	sweep := s.lifecycleJob(t)
+	done := make(chan error, 1)
+	go func() { done <- sweep(ctx, s.clk.Now()) }()
+	s.waitForPartyQueryLock(t, blocker, "guild.guilds")
+	require.NoError(t, tx.Commit(ctx))
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(6 * time.Second):
+		t.Fatal("等待閒置掃描逾時")
+	}
+	s.guildRoomReason(t, room.ID, "IDLE_TIMEOUT")
+	var revoked int
+	require.NoError(t, s.pool.QueryRow(ctx, `SELECT count(*) FROM platform.outbox_events
+		WHERE type='subscription.revoked' AND room=$1 AND data::text LIKE '%' || $2 || '%'`,
+		realtime.AccountRoom(s.membershipAccount(t, officer)), realtime.PartyRoom(room.ID)).Scan(&revoked))
+	require.Equal(t, 1, revoked, "關團時應撤銷新任幹部的隊伍訂閱")
 }

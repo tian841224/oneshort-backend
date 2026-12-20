@@ -132,10 +132,8 @@ func (m *Module) admit(ctx context.Context, p principal.Principal, in ApplyInput
 	}
 
 	var out Application
-	var refund bool
 	err = m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
-		// 只有比對出密碼錯誤才算一次猜測；其他原因失敗都不是猜測，額度要退還。
-		refund, out = true, Application{}
+		out = Application{}
 		q := sqlcgen.New(tx)
 		char, fresh, err := m.identity.LockOwnedCharacter(ctx, tx, p, in.CharacterID)
 		if err != nil {
@@ -199,7 +197,6 @@ func (m *Module) admit(ctx context.Context, p principal.Principal, in ApplyInput
 			}
 			verified, err = m.checkAdmissionPassword(locked, access, hasGrant, in.Password, mustCheckPassword)
 			if err != nil {
-				refund = !errors.Is(err, ErrPasswordIncorrect)
 				return err
 			}
 		}
@@ -255,7 +252,7 @@ func (m *Module) admit(ctx context.Context, p principal.Principal, in ApplyInput
 			if _, err := m.acceptApplication(ctx, tx, acceptRequest{
 				party: locked, policy: policy, affected: affected,
 				appID: appID, memberID: memberID,
-				applicant: applicantOf(char), auto: true, visitChatAfterID: visitStart,
+				applicant: applicantOf(char), auto: true, quickVerified: verified, visitChatAfterID: visitStart,
 			}); err != nil {
 				return err
 			}
@@ -269,7 +266,8 @@ func (m *Module) admit(ctx context.Context, p principal.Principal, in ApplyInput
 		}
 		return m.announceApplication(ctx, tx, q, locked.ID, appID, char.ID, fresh.AccountID, now)
 	})
-	if refund && spent.subjects != nil {
+	// 只有比對出密碼錯誤才算一次猜測；其他原因失敗（包含交易在比對前就失敗）都要退還額度。
+	if spent.subjects != nil && !errors.Is(err, ErrPasswordIncorrect) {
 		m.refundPasswordAttempt(ctx, spent)
 	}
 	if err != nil {

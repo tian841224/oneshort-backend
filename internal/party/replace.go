@@ -42,7 +42,7 @@ func (m *Module) ReplaceParty(ctx context.Context, p principal.Principal, id uui
 		if err != nil {
 			return err
 		}
-		if slices.ContainsFunc(in.Slots, func(s domain.SlotReplacement) bool { return s.Edit.IsOpen.IsSet() }) && !locked.Policy.CanToggleSlotOpen(leader) {
+		if in.TogglesSlotOpen(current) && !locked.Policy.CanToggleSlotOpen(leader) {
 			return apperr.ErrForbidden
 		}
 		plan, err := locked.Policy.PlanReplacement(locked.Revision, current, in)

@@ -21,12 +21,15 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
 )
 
+// kickLimit 是同一帳號被同一支隊伍踢出後不能再加入的次數。
+const kickLimit = 3
+
 func checkKickLimit(ctx context.Context, q *sqlcgen.Queries, partyID, accountID uuid.UUID) error {
 	count, err := q.CountAccountKicks(ctx, sqlcgen.CountAccountKicksParams{PartyID: partyID, AccountID: accountID})
 	if err != nil {
 		return fmt.Errorf("party: 查詢被踢次數失敗: %w", err)
 	}
-	if count >= 3 {
+	if count >= kickLimit {
 		return ErrKickLimitReached
 	}
 	return nil

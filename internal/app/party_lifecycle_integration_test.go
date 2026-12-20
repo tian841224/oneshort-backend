@@ -276,6 +276,42 @@ func TestPartyLifecycle_InFlightMessage(t *testing.T) {
 	require.Zero(t, n)
 }
 
+func TestPartyLifecycle_InFlightVisitorMessage(t *testing.T) {
+	s := newIdentityServer(t)
+	lead := s.member(t, "IDLVHOST", 80)
+	visitor := s.member(t, "IDLVSEE", 60)
+	party, _ := s.createParty(t, lead, createBody(lead.characterID, s.firstRaidTargetID(t)), 201)
+	id := party.ID
+	s.enterQuick(t, visitor, id, "", http.StatusNoContent)
+	s.clk.Advance(time.Hour)
+
+	ctx := t.Context()
+	tx, err := s.pool.Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = testkit.Rollback(tx) }()
+	// 看房者的隊聊也算隊伍活動：發言已通過資格檢查但尚未提交時，掃描必須等它提交再判斷是否閒置。
+	var blocker int
+	require.NoError(t, tx.QueryRow(ctx, `SELECT pg_backend_pid() FROM party.party_visitors
+		WHERE party_id=$1 AND character_id=$2 FOR SHARE`, id, visitor.characterID).Scan(&blocker))
+	_, err = tx.Exec(ctx, `INSERT INTO messaging.chat_messages
+		(channel_type,channel_id,sender_character_id,client_msg_id,body,created_at)
+		VALUES ('PARTY',$1,$2,gen_random_uuid(),'還在看',$3)`, id, visitor.characterID, s.clk.Now())
+	require.NoError(t, err)
+	sweep := s.lifecycleJob(t)
+	done := make(chan error, 1)
+	go func() { done <- sweep(ctx, s.clk.Now()) }()
+	s.waitForPartyQueryLock(t, blocker, "party.party_visitors")
+	require.NoError(t, tx.Commit(ctx))
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(6 * time.Second):
+		t.Fatal("等待閒置掃描逾時")
+	}
+	s.checkLifecycle(t, id, "RECRUITING", "", "", s.clk.Now())
+	s.warningStages(t, id, lead)
+}
+
 func TestPartyLifecycle_MissingQuickLeader(t *testing.T) {
 	for _, tc := range []struct {
 		name          string

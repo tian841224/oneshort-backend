@@ -193,7 +193,7 @@ Demo 也使用自訂網域，規則見 [§5](#5-網域與-cookie)。
 | Supabase 方案 | 連線上限、備份與 PITR 是否符合 §3.5 |
 | CI 部署目標 | CI 部署正式環境（EC2）的方式（Demo 已決定，見 §2.5） |
 | Cloudflare 代理與來源 IP | 後端網域已改經 Cloudflare 代理（2026-12-20 Tian 表示環境已處理，部署細節之後再整理）。待補：記錄實際的 `HTTP.TrustedProxyHops` 或限制只接受 Cloudflare 連線的方式並更新 [§5.1](#51-來源-ip)；或改讀 `CF-Connecting-IP`（屬安全邊界變更，需先確認規格）。驗收：同一角色代碼在兩個不同網路各自連錯 PIN，不應互相鎖定 |
-| 頭像與公會圖示的 CDN 快取 | 待在 Cloudflare 建立 Cache Rule：host 為 Demo 與正式的後端網域，路徑 `/api/v3/characters/{characterId}/avatar`、`/api/v3/guilds/{guildId}/icon`；Eligible for cache；Edge TTL 選「有 Cache-Control 時依其指示，沒有時不快取」（沿用 1 小時，404 的 `no-store` 不快取）；Browser TTL 依 origin；cache key 保留查詢字串（版本參數）；不啟用 Vary（回應一律帶 `Vary: Origin`，啟用會依來源分散快取）。圖片回應已移除 `Set-Cookie`。驗收：同一網址連打兩次，`cf-cache-status` 由 `MISS` 變 `HIT`，且沒有 `set-cookie` |
+| 頭像與公會圖示的 CDN 快取 | 待在 Cloudflare 建立 Cache Rule：host 為 Demo 與正式的後端網域，路徑 `/api/v3/characters/{characterId}/avatar`、`/api/v3/guilds/{guildId}/icon`；Eligible for cache；Edge TTL 選「有 Cache-Control 時依其指示，沒有時不快取」（沿用 1 小時，404 的 `no-store` 不快取）；Browser TTL 依 origin；cache key 保留查詢字串（版本參數）；不啟用 Vary（回應一律帶 `Vary: Origin`，啟用會依來源分散快取）。圖片回應已移除 `Set-Cookie`，但 Origin 在白名單內時仍帶 `Access-Control-Allow-Origin` 與 `Access-Control-Allow-Credentials`；不依 Origin 分開快取時，第一個請求的 CORS 標頭會發給之後所有人，所以前提是前端只用不帶 `crossorigin` 的 `<img>` 載入這兩條路徑（不用 `fetch` 讀取）。驗收：同一網址連打兩次，`cf-cache-status` 由 `MISS` 變 `HIT`，且沒有 `set-cookie`；先送一次不帶 `Origin` 的請求讓它進快取，再以前端頁面的 `<img>` 載入同一網址，確認仍能正常顯示 |
 
 ## 5. 網域與 cookie
 

@@ -125,10 +125,10 @@ func lockVisitorChatSender(ctx context.Context, q *sqlcgen.Queries, partyID, cha
 	return nil
 }
 
-// 入隊交易已持有隊伍鎖。等已取得成員共享鎖的發言提交後，才讀取起點並新增席位。
+// 入隊交易已持有隊伍鎖。等已取得成員或看房者共享鎖的發言提交後，才讀取起點並新增席位。
 func insertMember(ctx context.Context, q *sqlcgen.Queries, in sqlcgen.InsertMemberParams) error {
-	if err := q.LockPartyChatMembers(ctx, in.PartyID); err != nil {
-		return fmt.Errorf("party: 鎖定聊天成員失敗: %w", err)
+	if err := lockChatSenders(ctx, q, in.PartyID); err != nil {
+		return err
 	}
 	return q.InsertMember(ctx, in)
 }

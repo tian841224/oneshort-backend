@@ -29,7 +29,16 @@ WHERE p.scope = 'PUBLIC' AND p.timing = 'IMMEDIATE' AND p.status IN ('RECRUITING
   AND (sqlc.narg(kind)::text IS NULL OR p.kind = sqlc.narg(kind)::text)
   AND (sqlc.narg(type)::text IS NULL OR p.type = sqlc.narg(type)::text)
   AND (sqlc.narg(target_name)::text IS NULL OR COALESCE(rt.name, mp.name, p.target_custom_name) = sqlc.narg(target_name)::text)
-ORDER BY seats.members DESC, seats.vacancies, p.created_at, p.id;
+  -- 呼叫帳號被這支隊伍踢出達上限時不列入候選，免得逐一上鎖後才被拒絕。
+  AND NOT EXISTS (
+      SELECT 1 FROM party.party_members AS k
+      JOIN identity.character_profiles_v AS kc ON kc.id = k.character_id
+      WHERE k.party_id = p.id AND kc.account_id = sqlc.arg(account_id)::uuid AND k.leave_reason = 'KICKED'
+      HAVING count(*) >= sqlc.arg(kick_limit)::bigint
+  )
+ORDER BY seats.members DESC, seats.vacancies, p.created_at, p.id
+-- 只依序嘗試排名最前的幾間，避免候選很多時逐一上鎖拖長交易。
+LIMIT 10;
 
 -- 在角色鎖之後設立儲存點。換房前撤回整組隊伍鎖，讓下一次仍能依主鍵升序取得鎖。
 -- name: SaveQuickJoinLocks :exec

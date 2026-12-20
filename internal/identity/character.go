@@ -469,6 +469,9 @@ func (m *Module) SwitchSessionCharacter(ctx context.Context, p principal.Princip
 	return out, nil
 }
 
+// errPINSetConcurrently 表示交易外讀到帳號沒有 PIN，取得帳號鎖時已被其他請求設定。
+var errPINSetConcurrently = errors.New("identity: PIN 已被並發設定")
+
 // UpdatePINInput 是設定或變更 PIN 的輸入。帳號已有 PIN 時必須提供 CurrentPIN；IP 用於 PIN 錯誤節流。
 type UpdatePINInput struct {
 	PIN        string
@@ -480,6 +483,18 @@ type UpdatePINInput struct {
 // 帳號已有 PIN 時先驗證舊 PIN（套用與快速登入共用的 PIN 錯誤節流），成功後撤銷帳號所有 session（包含目前這個），必須重新登入；
 // 第一次設定不需要舊 PIN，也不撤銷 session。
 func (m *Module) UpdatePIN(ctx context.Context, p principal.Principal, in UpdatePINInput) (bool, error) {
+	changed, err := m.updatePIN(ctx, p, in)
+	if errors.Is(err, errPINSetConcurrently) {
+		// 交易外讀到沒有 PIN、取得帳號鎖時已被並發設定，這次沒有預扣節流；重跑一次，交易外會讀到新的雜湊並先預扣再驗證。
+		changed, err = m.updatePIN(ctx, p, in)
+		if errors.Is(err, errPINSetConcurrently) {
+			return false, fmt.Errorf("identity.UpdatePIN: 重跑時 PIN 仍被並發變更: %w", err)
+		}
+	}
+	return changed, err
+}
+
+func (m *Module) updatePIN(ctx context.Context, p principal.Principal, in UpdatePINInput) (bool, error) {
 	if !p.HasSession() {
 		return false, apperr.ErrSessionRequired
 	}
@@ -563,11 +578,12 @@ func (m *Module) UpdatePIN(ctx context.Context, p principal.Principal, in Update
 		if err := canUpdatePIN(principal.Kind(acc.Kind)); err != nil {
 			return err
 		}
-		// 交易外讀取後 PIN 被並發設定或變更時，以最新雜湊重驗舊 PIN（節流在交易外更新）。
+		// 交易外讀到沒有 PIN、取得帳號鎖時已被並發設定：這次沒有預扣節流，交由呼叫端重跑。
+		if acc.PinHash != nil && verifiedHash == "" {
+			return errPINSetConcurrently
+		}
+		// 交易外已驗過舊 PIN 並預扣節流，之後 PIN 被並發變更時以最新雜湊重驗（節流在交易外更新）。
 		if acc.PinHash != nil && *acc.PinHash != verifiedHash {
-			if err := validateCurrentPIN(in.CurrentPIN); err != nil {
-				return err
-			}
 			matched, err := crypto.VerifyPIN(*in.CurrentPIN, m.pinPepper, *acc.PinHash)
 			if err != nil {
 				return err
@@ -602,6 +618,9 @@ func (m *Module) UpdatePIN(ctx context.Context, p principal.Principal, in Update
 		return nil
 	})
 	keepAttempt = recheckPINFailed
+	if errors.Is(err, errPINSetConcurrently) {
+		return false, err
+	}
 	if err != nil {
 		if staleSession != uuid.Nil {
 			m.ForgetSession(staleSession)

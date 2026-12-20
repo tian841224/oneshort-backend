@@ -30,6 +30,47 @@ func TestSettingsPatchTime(t *testing.T) {
 	require.Contains(t, fieldsOf(t, err), "active_until")
 }
 
+// 客戶端送出的「現在」抵達伺服器時已稍微過去，一分鐘內都視為立即開始，開始時間取修改當下。
+func TestSettingsPatchStartsNowWindow(t *testing.T) {
+	in := validInput()
+	in.ScheduledAt = ptr(now.Add(48 * time.Hour))
+	p, err := domain.New(in)
+	require.NoError(t, err)
+	before := p.Snapshot()
+	for _, tc := range []struct {
+		name      string
+		at        time.Time
+		immediate bool
+		invalid   bool
+	}{
+		{"剛好現在", now, true, false},
+		{"30 秒前", now.Add(-30 * time.Second), true, false},
+		{"剛好一分鐘前", now.Add(-time.Minute), true, false},
+		{"61 秒前", now.Add(-61 * time.Second), false, true},
+		{"未來時間", now.Add(time.Hour), false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			patch := domain.SettingsPatch{ScheduledAt: opt.Of(tc.at)}
+			require.Equal(t, tc.immediate, patch.StartsNow(now))
+			changed, err := patch.Apply(before, now)
+			switch {
+			case tc.invalid:
+				require.Contains(t, fieldsOf(t, err), "scheduled_at")
+			case tc.immediate:
+				require.NoError(t, err)
+				require.Equal(t, domain.TimingImmediate, changed.Timing)
+				require.Nil(t, changed.ScheduledAt)
+				require.Equal(t, time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC), changed.ActiveUntil)
+			default:
+				require.NoError(t, err)
+				require.Equal(t, domain.TimingScheduled, changed.Timing)
+				require.Equal(t, time.Date(2026, 12, 10, 13, 0, 0, 0, time.UTC), *changed.ScheduledAt)
+				require.Equal(t, time.Date(2026, 12, 11, 13, 0, 0, 0, time.UTC), changed.ActiveUntil)
+			}
+		})
+	}
+}
+
 // 這些設定只能修改、不能清空；送 null 要回報對應欄位。
 func TestSettingsPatchRejectsNull(t *testing.T) {
 	p, err := domain.New(validInput())

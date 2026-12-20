@@ -26,6 +26,7 @@ func (m *Module) UpdateParty(ctx context.Context, p principal.Principal, id uuid
 	var out Detail
 	err := m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
 		q := sqlcgen.New(tx)
+		// 先估計是否會轉即時以決定是否預先鎖定成員；實際判斷與所有時間欄位都以取得鎖後讀到的時間為準。
 		prepareStart := patch.StartsNow(m.clock.Now())
 		set := startSet{partyIDs: []uuid.UUID{id}}
 		var err error

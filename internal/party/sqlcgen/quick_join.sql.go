@@ -41,7 +41,15 @@ WHERE p.scope = 'PUBLIC' AND p.timing = 'IMMEDIATE' AND p.status IN ('RECRUITING
   AND ($8::text IS NULL OR p.kind = $8::text)
   AND ($9::text IS NULL OR p.type = $9::text)
   AND ($10::text IS NULL OR COALESCE(rt.name, mp.name, p.target_custom_name) = $10::text)
+  -- 呼叫帳號被這支隊伍踢出達上限時不列入候選，免得逐一上鎖後才被拒絕。
+  AND NOT EXISTS (
+      SELECT 1 FROM party.party_members AS k
+      JOIN identity.character_profiles_v AS kc ON kc.id = k.character_id
+      WHERE k.party_id = p.id AND kc.account_id = $11::uuid AND k.leave_reason = 'KICKED'
+      HAVING count(*) >= $12::bigint
+  )
 ORDER BY seats.members DESC, seats.vacancies, p.created_at, p.id
+LIMIT 10
 `
 
 type ListQuickJoinCandidatesParams struct {
@@ -55,9 +63,12 @@ type ListQuickJoinCandidatesParams struct {
 	Kind           *string
 	Type           *string
 	TargetName     *string
+	AccountID      uuid.UUID
+	KickLimit      int64
 }
 
 // 用途：依大廳篩選與目前角色選出入席順序，取得隊伍鎖後以同一份條件重驗該房。
+// 只依序嘗試排名最前的幾間，避免候選很多時逐一上鎖拖長交易。
 func (q *Queries) ListQuickJoinCandidates(ctx context.Context, arg ListQuickJoinCandidatesParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listQuickJoinCandidates,
 		arg.CharacterJob,
@@ -70,6 +81,8 @@ func (q *Queries) ListQuickJoinCandidates(ctx context.Context, arg ListQuickJoin
 		arg.Kind,
 		arg.Type,
 		arg.TargetName,
+		arg.AccountID,
+		arg.KickLimit,
 	)
 	if err != nil {
 		return nil, err

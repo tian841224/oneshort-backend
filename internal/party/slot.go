@@ -226,7 +226,7 @@ func (m *Module) fillSlot(ctx context.Context, q *sqlcgen.Queries, in slotChange
 	now := m.clock.Now()
 	if member != nil {
 		if label == nil {
-			return q.EndPlaceholder(ctx, sqlcgen.EndPlaceholderParams{PartyID: in.partyID, ID: member.MemberID, LeftAt: &now})
+			return q.EndPlaceholder(ctx, sqlcgen.EndPlaceholderParams{PartyID: in.partyID, ID: member.MemberID, LeftAt: now})
 		}
 		return q.RenamePlaceholder(ctx, sqlcgen.RenamePlaceholderParams{PartyID: in.partyID, ID: member.MemberID, PlaceholderLabel: label})
 	}
