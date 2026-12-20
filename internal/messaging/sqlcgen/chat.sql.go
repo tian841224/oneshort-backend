@@ -41,13 +41,13 @@ func (q *Queries) DeleteExpiredChatMessagesBatch(ctx context.Context, arg Delete
 	return result.RowsAffected(), nil
 }
 
-const deletePartyChat = `-- name: DeletePartyChat :exec
+const deletePartiesChat = `-- name: DeletePartiesChat :exec
 DELETE FROM messaging.chat_messages
-WHERE channel_type = 'PARTY' AND channel_id = $1::uuid
+WHERE channel_type = 'PARTY' AND channel_id = ANY($1::uuid[])
 `
 
-func (q *Queries) DeletePartyChat(ctx context.Context, partyID uuid.UUID) error {
-	_, err := q.db.Exec(ctx, deletePartyChat, partyID)
+func (q *Queries) DeletePartiesChat(ctx context.Context, partyIds []uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deletePartiesChat, partyIds)
 	return err
 }
 

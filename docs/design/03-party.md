@@ -231,10 +231,10 @@ covers:
 | 用例 | 交易內步驟摘要 |
 |---|---|
 | `CreateParty` | 交易外：`domain.New` 驗證輸入並建聚合、檢查 catalog 參照（目標、職業）、加密密碼 → 交易內：`identity.LockOwnedCharacter`（隊長角色）→ 用最新身分授權（訪客只能建公開即時隊伍）→ 公會隊伍呼叫 `guild.LockMemberRole` → 即時隊伍先檢查帳號佔用，鎖住其他即時隊伍並取消本帳號的待審申請 → 存隊伍、席位、隊長成員 → outbox（`parties.changed`）→ 在同一交易內以建立者最新身分組出詳情，提交成功才回傳 |
-| `CreateGuildParties` | 沿用 `guild` 已鎖定名冊及驗證資格的交易 → `domain.New` 依配對名單驗證隊長、席位與成員 → 逐隊寫入配對來源、席位與初始成員 → 每隊寫一筆 `parties.changed` 到 outbox，只通知所屬公會房間。`guild` 在同一交易記錄生成結果及配對通知，任一步驟失敗一併回滾 |
+| `CreateGuildParties` | 沿用 `guild` 已鎖定名冊及驗證資格的交易 → `domain.New` 依配對名單驗證隊長、席位與成員 → 所有隊伍的配對來源、席位與初始成員各以一道語句批次寫入（新隊伍提交前無人看得到、也沒有聊天，不必鎖聊天發言者）→ 每隊一筆 `parties.changed` 合併成一次 outbox 寫入，只通知所屬公會房間，交易內資料庫來回次數不隨隊伍數成長。`guild` 在同一交易記錄生成結果及配對通知，任一步驟失敗一併回滾 |
 | `UpdateParty`（PATCH） | （GUILD 時 `guild.LockMemberRole`）→ 鎖隊伍 → 授權 → domain 套用部分欄位（時間窗口規則同附錄）→ 存。**預約改即時**時，先無鎖確認管理資格、讀取本隊成員與待審者和成員帳號在其他即時隊伍的 PENDING → `identity.LockSessionWithAccounts` 鎖住所有相關帳號 → `identity.LockCharacters` 鎖住在隊角色 →（GUILD 時 `guild.LockMemberRole`，必須在角色之後）→ 單一語句依 id 升序鎖住本隊與那些即時隊伍 → 重讀確認角色與帳號歸屬、待審人和隊伍集合不變（變了回 409 `PARTY_CONCURRENT_CHANGE`）→ 設 `exclusive` → 取消其他即時隊伍的 PENDING（規則見 §3） |
 | `ReplaceParty`（PUT，編輯隊伍） | 重驗 session、預查管理權 → 讀取在隊角色 ID，依序透過 `identity.LockCharacters` 鎖定 → 鎖隊伍並重驗管理權 → 比對版本與原名單 → domain 規劃席位、成員、手動佔位與離隊 → 寫入並依最終空位重判待審申請 → 刪格、更新版本、通知。詳見本文 §13 |
-| `CloseParty` | 重驗 session → 公會隊伍先鎖公會及成員 → 鎖隊伍 → 確認隊長或公會管理權 → `closeLockedParty` 在同一交易變更狀態、清除看房、結束席位、呼叫 `messaging.DeletePartyChat`、刪除檢視授權、取消申請、寫入通知與撤銷事件。閒置、找不到房主、無人接任與公會解散也共用此流程 |
+| `CloseParty` | 重驗 session → 公會隊伍先鎖公會及成員 → 鎖隊伍 → 確認隊長或公會管理權 → `closeLockedParty` 在同一交易變更狀態、清除看房、結束席位、呼叫 `messaging.DeletePartiesChat`、刪除檢視授權、取消申請、寫入通知與撤銷事件。閒置、找不到房主與無人接任也共用此流程；`closeLockedParty` 以單一元素呼叫 `closeLockedParties`，公會解散一次傳入所有隊伍，以 `party_id = ANY(...)` 完成上述步驟並把通知與事件合併成一次寫入 |
 | `JoinParty`（OPEN／PASSWORD 直接加入，含 STANDARD 與 QUICK，支援選填 `slot_id`） | `identity.LockOwnedCharacter` → 依 id 鎖定受影響隊伍 → 驗被踢次數上限、密碼（或 `party_password_grants`／進房授權）、排他、目標或自動席位相容 → 指派席位 → 存 |
 | `EnterQuickParty`（公開一般與快速隊伍） | `identity.LockOwnedCharacter` → 鎖隊伍 → 檢查被踢次數上限 → 依同帳號在本房的驗證決定是否驗密碼 → 寫入看房紀錄（§14） |
 | `LeaveParty` | 鎖帳號、角色和隊伍 → 隊長不能離隊（409，要結束請解散）→ 公開隊伍依條件恢復看房資格並結束成員資格（§14）→ 存 |
@@ -257,7 +257,7 @@ covers:
 | `RevokeGuildManagement(ctx, tx, guildIDs, accountID)` | guild | 在公會交易內批次撤銷僅憑職務訂閱的隊伍狀態房間，保留本人在隊的房間 |
 | `CreateGuildParties(ctx, tx, guildID, generatedAt, plans) ([]uuid.UUID, error)` | guild | 依 `[]GuildPartyPlan` 生成預約 BOSS 隊伍，按輸入順序回傳隊伍 ID。呼叫端負責鎖定帳號、角色、公會與會員，重驗權限、資格與既有佔席。整批沿用呼叫端檢查週期及場次時的生成時間 `generatedAt`。建隊條件見[附錄 §4.2](#42-公會配對建隊) |
 | `EvictFromGuildParties(ctx, tx, guildID, accountID)` | guild | 離會／被踢：從該公會**所有未關閉**的隊伍移出該帳號所有角色（`leave_reason=GUILD_LEFT`），不論是否滿員、是否已開打（已確認 Q15）；他是隊長時由席位順序最前的其他成員接任（跳過手動佔位），沒有其他成員就關閉（`EMPTY`）；同時以 `GUILD_LEFT` 取消該帳號待審申請、清除密碼檢視授權，其他公會不受影響 |
-| `CloseGuildParties(ctx, tx, guildID)` | guild | 停用公會前用 `GUILD_DISBANDED` 關閉所有未關閉的公會隊伍，撤銷成員與公會管理者訂閱 |
+| `CloseGuildParties(ctx, tx, guildID)` | guild | 停用公會前用 `GUILD_DISBANDED` 一次關閉所有未關閉的公會隊伍（隊伍依 ID 升序上鎖，各步驟批次執行），撤銷成員與公會管理者訂閱 |
 | `ForceClose(ctx, tx, partyID, adminAccountID)` | moderation | 由同一交易中已重驗的全站管理員強制關閉任何未結束隊伍，含隱藏與公會隊。公會隊先鎖定有效公會，再鎖定隊伍並重驗歸屬。已關閉或查無回 404 |
 | `CountActiveParties(ctx, q)` | moderation | 進行中隊伍只排除 `CLOSED`。公開、公會、手動隱藏與閒置隱藏隊伍都計入（C141） |
 | `ListGuildBossAssignments(ctx, q, guildID, cycle) ([]uuid.UUID, error)` | guild | 查詢指定公會在 `[cycle.Start, cycle.End)` 已佔席的角色，按角色 ID 升序去重。配對只排除這些角色，既有隊伍不佔用本次配對的帳號同日名額（C104） |

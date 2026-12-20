@@ -71,12 +71,6 @@ SET status = sqlc.arg(status), plan = sqlc.arg(plan), generated_at = sqlc.narg(g
 WHERE guild_id = sqlc.arg(guild_id) AND id = sqlc.arg(run_id) AND status = 'DRAFT' AND revision = sqlc.arg(revision)
 RETURNING *;
 
--- name: InsertMatchRunParty :execrows
-INSERT INTO guild.guild_match_run_parties (run_id, party_index, party_id)
-SELECT r.id, sqlc.arg(party_index)::integer, sqlc.arg(party_id)::uuid
-FROM guild.guild_match_runs AS r
-WHERE r.guild_id = sqlc.arg(guild_id) AND r.id = sqlc.arg(run_id) AND r.status = 'GENERATED';
-
 -- name: ListGeneratedMatchRuns :many
 SELECT r.id, r.cycle_start, r.mode, r.generated_at::timestamptz AS generated_at, r.plan,
        ARRAY(SELECT rp.party_id FROM guild.guild_match_run_parties AS rp
@@ -86,3 +80,11 @@ WHERE r.guild_id = sqlc.arg(guild_id) AND r.status = 'GENERATED'
   AND (sqlc.narg(after_at)::timestamptz IS NULL OR (r.generated_at,r.id) < (sqlc.narg(after_at)::timestamptz,sqlc.narg(after_id)::uuid))
 ORDER BY r.generated_at DESC, r.id DESC
 LIMIT sqlc.arg(page_limit)::integer;
+
+-- name: InsertMatchRunParties :execrows
+-- 一次登記整批隊伍；草案已不是 GENERATED 時一筆都不寫，回傳 0。
+INSERT INTO guild.guild_match_run_parties (run_id, party_index, party_id)
+SELECT r.id, t.party_index, t.party_id
+FROM guild.guild_match_runs AS r,
+     (SELECT unnest(sqlc.arg(party_indexes)::integer[]) AS party_index, unnest(sqlc.arg(party_ids)::uuid[]) AS party_id) AS t
+WHERE r.guild_id = sqlc.arg(guild_id) AND r.id = sqlc.arg(run_id) AND r.status = 'GENERATED';

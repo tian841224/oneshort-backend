@@ -54,6 +54,15 @@ func (q *Queries) DeletePartyPasswordGrants(ctx context.Context, partyID uuid.UU
 	return err
 }
 
+const deletePasswordGrantsForParties = `-- name: DeletePasswordGrantsForParties :exec
+DELETE FROM party.party_password_grants WHERE party_id = ANY($1::uuid[])
+`
+
+func (q *Queries) DeletePasswordGrantsForParties(ctx context.Context, partyIds []uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deletePasswordGrantsForParties, partyIds)
+	return err
+}
+
 const listPartyCharacterIDs = `-- name: ListPartyCharacterIDs :many
 SELECT character_id::uuid AS id
 FROM party.party_members

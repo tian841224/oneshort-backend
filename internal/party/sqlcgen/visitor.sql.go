@@ -82,6 +82,15 @@ func (q *Queries) DeletePartyVisits(ctx context.Context, partyID uuid.UUID) erro
 	return err
 }
 
+const deleteVisitsForParties = `-- name: DeleteVisitsForParties :exec
+DELETE FROM party.party_visitors WHERE party_id = ANY($1::uuid[])
+`
+
+func (q *Queries) DeleteVisitsForParties(ctx context.Context, partyIds []uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteVisitsForParties, partyIds)
+	return err
+}
+
 const getVisitChatAfter = `-- name: GetVisitChatAfter :one
 SELECT v.chat_after_id::bigint AS chat_after_id
 FROM party.party_visitors AS v JOIN identity.character_profiles_v AS c ON c.id = v.character_id
@@ -196,6 +205,45 @@ func (q *Queries) ListVisitorOnlyAccounts(ctx context.Context, partyID uuid.UUID
 	for rows.Next() {
 		var i ListVisitorOnlyAccountsRow
 		if err := rows.Scan(&i.AccountID, &i.HasChat); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listVisitorOnlyAccountsForParties = `-- name: ListVisitorOnlyAccountsForParties :many
+SELECT v.party_id, c.account_id, bool_or(v.chat_after_id IS NOT NULL)::boolean AS has_chat
+FROM party.party_visitors AS v JOIN identity.character_profiles_v AS c ON c.id = v.character_id
+WHERE v.party_id = ANY($1::uuid[]) AND NOT EXISTS (
+    SELECT 1 FROM party.party_members AS m
+    JOIN identity.character_profiles_v AS a ON a.id = m.character_id
+    WHERE m.party_id = v.party_id AND m.left_at IS NULL AND a.account_id = c.account_id
+)
+GROUP BY v.party_id, c.account_id
+ORDER BY v.party_id, c.account_id
+`
+
+type ListVisitorOnlyAccountsForPartiesRow struct {
+	PartyID   uuid.UUID
+	AccountID uuid.UUID
+	HasChat   bool
+}
+
+// 同 ListVisitorOnlyAccounts，一次列出多隊；結果依隊伍與帳號排序。
+func (q *Queries) ListVisitorOnlyAccountsForParties(ctx context.Context, partyIds []uuid.UUID) ([]ListVisitorOnlyAccountsForPartiesRow, error) {
+	rows, err := q.db.Query(ctx, listVisitorOnlyAccountsForParties, partyIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListVisitorOnlyAccountsForPartiesRow{}
+	for rows.Next() {
+		var i ListVisitorOnlyAccountsForPartiesRow
+		if err := rows.Scan(&i.PartyID, &i.AccountID, &i.HasChat); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

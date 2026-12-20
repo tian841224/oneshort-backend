@@ -12,6 +12,82 @@ import (
 	"github.com/google/uuid"
 )
 
+const insertGuildMatchParties = `-- name: InsertGuildMatchParties :exec
+INSERT INTO party.parties (
+    id, kind, scope, guild_id, timing, scheduled_at, type,
+    target_raid_id, target_map_id, target_custom_name,
+    title, note, channel,
+    requires_password, password_ciphertext, requires_approval, allow_unlinked, show_channel_on_card,
+    status, hidden_reason, idle_stage, last_activity_at, active_until, close_reason, closed_at,
+    revision, created_at, updated_at, generated_by_match_run_id
+)
+SELECT
+    t.id, t.kind, t.scope, $1::uuid, t.timing, t.scheduled_at, t.type,
+    t.target_raid_id, NULL, NULL,
+    t.title, t.note, NULL,
+    false, NULL, t.requires_approval, t.allow_unlinked, false,
+    t.status, NULL, NULL, t.last_activity_at, t.active_until, NULL, NULL,
+    t.revision, t.created_at, t.created_at, t.generated_by_match_run_id
+FROM (SELECT
+    unnest($2::uuid[]) AS id, unnest($3::text[]) AS kind,
+    unnest($4::text[]) AS scope, unnest($5::text[]) AS timing,
+    unnest($6::timestamptz[]) AS scheduled_at, unnest($7::text[]) AS type,
+    unnest($8::uuid[]) AS target_raid_id, unnest($9::text[]) AS title,
+    unnest($10::text[]) AS note, unnest($11::boolean[]) AS requires_approval,
+    unnest($12::boolean[]) AS allow_unlinked, unnest($13::text[]) AS status,
+    unnest($14::timestamptz[]) AS last_activity_at,
+    unnest($15::timestamptz[]) AS active_until, unnest($16::bigint[]) AS revision,
+    unnest($17::timestamptz[]) AS created_at, unnest($18::uuid[]) AS generated_by_match_run_id
+) AS t
+`
+
+type InsertGuildMatchPartiesParams struct {
+	GuildID           uuid.UUID
+	Ids               []uuid.UUID
+	Kinds             []string
+	Scopes            []string
+	Timings           []string
+	ScheduledAts      []time.Time
+	Types             []string
+	TargetRaidIds     []uuid.UUID
+	Titles            []string
+	Notes             []string
+	RequiresApprovals []bool
+	AllowUnlinkeds    []bool
+	Statuses          []string
+	LastActivityAts   []time.Time
+	ActiveUntils      []time.Time
+	Revisions         []int64
+	CreatedAts        []time.Time
+	MatchRunIds       []uuid.UUID
+}
+
+// 公會配對一次寫入所有隊伍，陣列依名單順序一一對應。配對隊伍一律是公會預約首領隊：
+// 沒有密碼、地圖、自訂目標與頻道，目標是清單中的首領。
+func (q *Queries) InsertGuildMatchParties(ctx context.Context, arg InsertGuildMatchPartiesParams) error {
+	_, err := q.db.Exec(ctx, insertGuildMatchParties,
+		arg.GuildID,
+		arg.Ids,
+		arg.Kinds,
+		arg.Scopes,
+		arg.Timings,
+		arg.ScheduledAts,
+		arg.Types,
+		arg.TargetRaidIds,
+		arg.Titles,
+		arg.Notes,
+		arg.RequiresApprovals,
+		arg.AllowUnlinkeds,
+		arg.Statuses,
+		arg.LastActivityAts,
+		arg.ActiveUntils,
+		arg.Revisions,
+		arg.CreatedAts,
+		arg.MatchRunIds,
+	)
+	return err
+}
+
 const insertLeaderMember = `-- name: InsertLeaderMember :exec
 INSERT INTO party.party_members (id, party_id, slot_id, character_id, role, exclusive, placeholder_label, joined_at, left_at, leave_reason)
 VALUES ($1, $2, $3, $4, 'LEADER', $5, NULL, $6, NULL, NULL)
@@ -34,6 +110,41 @@ func (q *Queries) InsertLeaderMember(ctx context.Context, arg InsertLeaderMember
 		arg.CharacterID,
 		arg.Exclusive,
 		arg.JoinedAt,
+	)
+	return err
+}
+
+const insertNewPartyMembers = `-- name: InsertNewPartyMembers :exec
+INSERT INTO party.party_members (id, party_id, slot_id, character_id, role, exclusive, placeholder_label, joined_at, left_at, leave_reason)
+SELECT t.id, t.party_id, t.slot_id, t.character_id, t.role, t.exclusive, NULL, t.joined_at, NULL, NULL
+FROM (SELECT
+    unnest($1::uuid[]) AS id, unnest($2::uuid[]) AS party_id,
+    unnest($3::uuid[]) AS slot_id, unnest($4::uuid[]) AS character_id,
+    unnest($5::text[]) AS role, unnest($6::boolean[]) AS exclusive,
+    unnest($7::timestamptz[]) AS joined_at
+) AS t
+`
+
+type InsertNewPartyMembersParams struct {
+	Ids          []uuid.UUID
+	PartyIds     []uuid.UUID
+	SlotIds      []uuid.UUID
+	CharacterIds []uuid.UUID
+	Roles        []string
+	Exclusives   []bool
+	JoinedAts    []time.Time
+}
+
+// 一次寫入多隊剛建立的成員（隊長與已指派者）。新隊伍沒有聊天，起點沿用資料表預設的 0。
+func (q *Queries) InsertNewPartyMembers(ctx context.Context, arg InsertNewPartyMembersParams) error {
+	_, err := q.db.Exec(ctx, insertNewPartyMembers,
+		arg.Ids,
+		arg.PartyIds,
+		arg.SlotIds,
+		arg.CharacterIds,
+		arg.Roles,
+		arg.Exclusives,
+		arg.JoinedAts,
 	)
 	return err
 }
@@ -145,6 +256,46 @@ func (q *Queries) InsertSlot(ctx context.Context, arg InsertSlotParams) error {
 		arg.IsRequired,
 		arg.IsOpen,
 		arg.Note,
+	)
+	return err
+}
+
+const insertSlots = `-- name: InsertSlots :exec
+INSERT INTO party.party_slots (id, party_id, slot_order, job_class_ids, min_level, max_level, is_required, is_open, note)
+SELECT t.id, t.party_id, t.slot_order, t.job_class_ids::smallint[], NULLIF(t.min_level, 0), NULLIF(t.max_level, 0), t.is_required, t.is_open, t.note
+FROM (SELECT
+    unnest($1::uuid[]) AS id, unnest($2::uuid[]) AS party_id,
+    unnest($3::smallint[]) AS slot_order, unnest($4::text[]) AS job_class_ids,
+    unnest($5::smallint[]) AS min_level, unnest($6::smallint[]) AS max_level,
+    unnest($7::boolean[]) AS is_required, unnest($8::boolean[]) AS is_open,
+    unnest($9::text[]) AS note
+) AS t
+`
+
+type InsertSlotsParams struct {
+	Ids         []uuid.UUID
+	PartyIds    []uuid.UUID
+	SlotOrders  []int16
+	JobClassIds []string
+	MinLevels   []int16
+	MaxLevels   []int16
+	IsRequireds []bool
+	IsOpens     []bool
+	Notes       []string
+}
+
+// 一次寫入多隊的席位。job_class_ids 以 '{1,2}' 文字傳入（各席位長度不同）；等級為 0 代表沒有限制。
+func (q *Queries) InsertSlots(ctx context.Context, arg InsertSlotsParams) error {
+	_, err := q.db.Exec(ctx, insertSlots,
+		arg.Ids,
+		arg.PartyIds,
+		arg.SlotOrders,
+		arg.JobClassIds,
+		arg.MinLevels,
+		arg.MaxLevels,
+		arg.IsRequireds,
+		arg.IsOpens,
+		arg.Notes,
 	)
 	return err
 }

@@ -23,7 +23,7 @@ import (
 
 type partyMessaging interface {
 	Notify(context.Context, db.Tx, []messaging.Notification) error
-	DeletePartyChat(context.Context, db.Tx, uuid.UUID) error
+	DeletePartiesChat(context.Context, db.Tx, []uuid.UUID) error
 }
 
 type partyGuild interface {

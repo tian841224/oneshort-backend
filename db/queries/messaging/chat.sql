@@ -55,10 +55,6 @@ WHERE sqlc.narg(cursor_created_at)::timestamptz IS NULL
 ORDER BY m.created_at DESC, m.id DESC
 LIMIT sqlc.arg(page_limit)::integer;
 
--- name: DeletePartyChat :exec
-DELETE FROM messaging.chat_messages
-WHERE channel_type = 'PARTY' AND channel_id = sqlc.arg(party_id)::uuid;
-
 -- name: DeleteExpiredChatMessagesBatch :execrows
 WITH expired AS (
     SELECT old.id
@@ -72,3 +68,7 @@ WITH expired AS (
 DELETE FROM messaging.chat_messages AS m
 USING expired
 WHERE m.id = expired.id;
+
+-- name: DeletePartiesChat :exec
+DELETE FROM messaging.chat_messages
+WHERE channel_type = 'PARTY' AND channel_id = ANY(sqlc.arg(party_ids)::uuid[]);

@@ -573,3 +573,39 @@ func TestGuildMatchRuns_CurrentParticipation(t *testing.T) {
 	require.Equal(t, f.leader.characterID, thisWeek.Parties[0].Leader)
 	require.Equal(t, f.member.characterID, next.Parties[0].Leader)
 }
+
+func TestGuildMatchRuns_RunPartiesFollowCreationOrder(t *testing.T) {
+	f := newMatchingFixture(t)
+	f.config(t, 1, true, false)
+	d := f.draft(t)
+	require.Len(t, d.Parties, 2)
+	got := f.match(t, http.MethodPost, d.generation(), `{"revision":1}`)
+	require.Len(t, got.Parties, 2)
+	require.NotEqual(t, got.Parties[0].Leader, got.Parties[1].Leader)
+	for i, p := range got.Parties {
+		require.NotNil(t, p.ID)
+		f.requireGuildCount(t, 1, `SELECT count(*) FROM guild.guild_match_run_parties rp JOIN party.party_members m ON m.party_id=rp.party_id AND m.role='LEADER'
+			WHERE rp.run_id=$1 AND rp.party_index=$2 AND rp.party_id=$3 AND m.character_id=$4`, d.ID, i, *p.ID, p.Leader)
+	}
+	f.requireGuildCount(t, 2, `SELECT count(*) FROM guild.guild_match_run_parties WHERE run_id=$1`, d.ID)
+}
+
+// 登記配對紀錄的筆數少於隊伍數時，整批生成都要回滾。
+func TestGuildMatchRuns_PartialRunPartyInsertRollsBack(t *testing.T) {
+	f := newMatchingFixture(t)
+	f.config(t, 1, true, false)
+	d := f.draft(t)
+	require.Len(t, d.Parties, 2)
+	_, err := f.pool.Exec(t.Context(), `CREATE FUNCTION guild.skip_second_party() RETURNS trigger LANGUAGE plpgsql AS
+		$$ BEGIN IF NEW.party_index = 1 THEN RETURN NULL; END IF; RETURN NEW; END $$`)
+	require.NoError(t, err)
+	_, err = f.pool.Exec(t.Context(), `CREATE TRIGGER skip_second_party BEFORE INSERT ON guild.guild_match_run_parties
+		FOR EACH ROW EXECUTE FUNCTION guild.skip_second_party()`)
+	require.NoError(t, err)
+	r := f.membershipRequest(t, f.leader, http.MethodPost, f.guild+"/match-runs"+d.generation(), `{"revision":1}`, http.StatusConflict)
+	require.Equal(t, "GUILD_MATCH_RUN_CHANGED", problem(t, r).Code)
+	f.requireGuildCount(t, 0, "SELECT count(*) FROM party.parties")
+	f.requireGuildCount(t, 0, "SELECT count(*) FROM guild.guild_match_run_parties")
+	f.requireGuildCount(t, 0, "SELECT count(*) FROM platform.outbox_events WHERE type IN ('parties.changed','guild.match.completed','guild.match.assigned')")
+	require.Equal(t, d, f.match(t, http.MethodGet, "/current-draft", ""))
+}

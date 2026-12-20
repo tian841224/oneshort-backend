@@ -233,24 +233,26 @@ func (q *Queries) InsertMatchRun(ctx context.Context, arg InsertMatchRunParams) 
 	return i, err
 }
 
-const insertMatchRunParty = `-- name: InsertMatchRunParty :execrows
+const insertMatchRunParties = `-- name: InsertMatchRunParties :execrows
 INSERT INTO guild.guild_match_run_parties (run_id, party_index, party_id)
-SELECT r.id, $1::integer, $2::uuid
-FROM guild.guild_match_runs AS r
+SELECT r.id, t.party_index, t.party_id
+FROM guild.guild_match_runs AS r,
+     (SELECT unnest($1::integer[]) AS party_index, unnest($2::uuid[]) AS party_id) AS t
 WHERE r.guild_id = $3 AND r.id = $4 AND r.status = 'GENERATED'
 `
 
-type InsertMatchRunPartyParams struct {
-	PartyIndex int32
-	PartyID    uuid.UUID
-	GuildID    uuid.UUID
-	RunID      uuid.UUID
+type InsertMatchRunPartiesParams struct {
+	PartyIndexes []int32
+	PartyIds     []uuid.UUID
+	GuildID      uuid.UUID
+	RunID        uuid.UUID
 }
 
-func (q *Queries) InsertMatchRunParty(ctx context.Context, arg InsertMatchRunPartyParams) (int64, error) {
-	result, err := q.db.Exec(ctx, insertMatchRunParty,
-		arg.PartyIndex,
-		arg.PartyID,
+// 一次登記整批隊伍；草案已不是 GENERATED 時一筆都不寫，回傳 0。
+func (q *Queries) InsertMatchRunParties(ctx context.Context, arg InsertMatchRunPartiesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertMatchRunParties,
+		arg.PartyIndexes,
+		arg.PartyIds,
 		arg.GuildID,
 		arg.RunID,
 	)
