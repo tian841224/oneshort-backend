@@ -29,7 +29,7 @@ const (
 	channelGuild          = "GUILD"
 	channelDirect         = "DIRECT"
 	textRetention         = 24 * time.Hour
-	guildChatRetention    = 30 * 24 * time.Hour
+	guildChatRetention    = 7 * 24 * time.Hour
 	maxTextMessageLength  = 2000
 	maxGuildVisibleLength = 10000
 	maxGuildHTMLLength    = 20000

@@ -14,6 +14,8 @@ const (
 	guestExpiryInterval     = 5 * time.Minute
 	guestPurgeInterval      = time.Hour
 	sessionPurgeCron        = "0 4 * * *"
+	banRetentionCron        = "15 5 * * *"
+	banRetentionCatchUpSpan = 24 * time.Hour
 	sessionPurgeCatchUpSpan = 24 * time.Hour
 )
 
@@ -47,6 +49,15 @@ func (m *Module) Jobs() []scheduler.Job {
 				_, err := m.PurgeInactiveSessions(ctx)
 				return err
 			},
+		},
+		{
+			Name:     "identity.ban-retention",
+			Cron:     banRetentionCron,
+			Location: gamecalendar.Location,
+			CatchUp: func(now, missed time.Time) bool {
+				return now.Sub(missed) <= banRetentionCatchUpSpan
+			},
+			Run: func(ctx context.Context, _ time.Time) error { return m.purgeExpiredBans(ctx) },
 		},
 	}
 }

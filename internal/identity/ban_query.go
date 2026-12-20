@@ -89,7 +89,7 @@ func (m *Module) ListBans(ctx context.Context, q db.Querier, filter BanFilter, r
 	}
 	args := sqlcgen.ListBansParams{
 		Subject: filter.DiscordID, Status: (*string)(filter.Status),
-		Now: m.clock.Now().UTC(), PageLimit: int32(req.Limit + 1),
+		Now: m.clock.Now().UTC(), RetentionCutoff: m.clock.Now().UTC().Add(-banRetention), PageLimit: int32(req.Limit + 1),
 	}
 	if key := req.After; key != nil {
 		args.BeforeAt, args.BeforeID = &key.CreatedAt, key.ID

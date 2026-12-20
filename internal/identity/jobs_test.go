@@ -31,7 +31,7 @@ func TestJobs_ConfigurationAndSessionPurgeSchedule(t *testing.T) {
 	for _, j := range jobs {
 		byName[j.Name] = j
 	}
-	require.Len(t, byName, 3)
+	require.Len(t, byName, 4)
 
 	require.Equal(t, 5*time.Minute, byName["identity.guest-expiry"].Every)
 	require.Equal(t, time.Hour, byName["identity.guest-purge"].Every)
@@ -52,4 +52,11 @@ func TestJobs_ConfigurationAndSessionPurgeSchedule(t *testing.T) {
 	missed := time.Date(2026, 12, 6, 20, 0, 0, 0, time.UTC)
 	require.True(t, purge.CatchUp(missed.Add(23*time.Hour+59*time.Minute), missed))
 	require.False(t, purge.CatchUp(missed.Add(24*time.Hour), missed))
+
+	bans := byName["identity.ban-retention"]
+	require.Zero(t, bans.Every)
+	require.Equal(t, "15 5 * * *", bans.Cron)
+	require.Equal(t, gamecalendar.Location, bans.Location)
+	require.True(t, bans.CatchUp(missed.Add(24*time.Hour), missed))
+	require.False(t, bans.CatchUp(missed.Add(24*time.Hour+time.Second), missed))
 }

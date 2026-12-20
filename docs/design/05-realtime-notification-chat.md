@@ -196,8 +196,8 @@ worker（leader）的 outbox 派送者：
 - 大廳與隊聊發言都須有有效 session，訪客與會員都能使用。發言交易先由 `identity.LockCurrentCharacter` 重驗 session 與目前角色。沒有目前角色時回 `IDENTITY_CURRENT_CHARACTER_REQUIRED`。公會聊天限現任成員，發言及重送均須先重驗目前角色，再以 `guild.LockMemberRole` 鎖定有效公會與成員資格。失去資格後重送也會回 `ACCESS_FORBIDDEN`。
 - 一般與快速隊伍發言（含重送）還須透過 `party.LockChatSender` 核對目前角色的在隊資格，或公開隊伍的有效看房隊聊資格（C156）。公會隊伍先鎖公會與成員以核對最新資格，未在隊的會長或幹部不能發言。帳號有讀取權時，切角仍可收訊息，但不能代替其他角色發言。發言或訂閱不符資格時回 `ACCESS_FORBIDDEN`。同帳號每秒可發 1 則隊聊，可突發 5 則，與大廳額度分開。只要指向合法隊聊房間，即使識別碼或本文欄位無效，仍使用隊聊額度。合法的純空白訊息不計次。
 - 隊聊歷史在同一份唯讀交易快照中透過 `party.GetChatAfterID` 取得帳號的資格與起點，無資格或已關團回 404 `PARTY_NOT_FOUND`。成員沿用本次連續在隊起點。看房者從本次進房起算，轉為成員時沿用有效起點。失去看房隊聊資格後重新進房才重算（C73、C156）。HTTP 與 gateway 均排除編號小於或等於起點的訊息，包含其他實例延遲發布的訊息。
-- 保留：隊伍與大廳最近 100 則、最多 24 小時；公會最近 100 則、最多 30 天。私訊保留 7 天，依發送時間逐則到期，不限總則數。大廳歷史公開讀取。大廳與隊聊皆在可見期間內取最新 100 則，由舊到新回傳 `{items, next_cursor: null}`，不提供游標或自訂筆數。每則包含 `{message_id, body, sender, created_at}`，`message_id` 是十進位字串，`sender` 為 `{id, name, job_class_id, level}`。`messaging.chat-retention` 每 10 分鐘分批刪除過期訊息。
-- 公會歷史與資格查詢共用唯讀快照。非成員、已停用或不存在的公會回 404 `GUILD_NOT_FOUND`。現任成員可讀加入前的訊息，先依 `created_at DESC, id DESC` 取未滿 30 天的最新 100 則，再依 `cursor` 往前翻。每頁 `limit` 預設 20，範圍 1–100，回傳順序由舊到新。訊息欄位與隊聊相同，本文改用 `body_html`。沒有更早的訊息時 `next_cursor` 為 null。
+- 保留：隊伍與大廳最近 100 則、最多 24 小時；公會最近 100 則、最多 7 天（C174）。私訊保留 7 天，依發送時間逐則到期，不限總則數。大廳歷史公開讀取。大廳與隊聊皆在可見期間內取最新 100 則，由舊到新回傳 `{items, next_cursor: null}`，不提供游標或自訂筆數。每則包含 `{message_id, body, sender, created_at}`，`message_id` 是十進位字串，`sender` 為 `{id, name, job_class_id, level}`。`messaging.chat-retention` 每 10 分鐘分批刪除過期訊息。
+- 公會歷史與資格查詢共用唯讀快照。非成員、已停用或不存在的公會回 404 `GUILD_NOT_FOUND`。現任成員可讀加入前的訊息，先依 `created_at DESC, id DESC` 取未滿 7 天的最新 100 則，再依 `cursor` 往前翻。每頁 `limit` 預設 20，範圍 1–100，回傳順序由舊到新。訊息欄位與隊聊相同，本文改用 `body_html`。沒有更早的訊息時 `next_cursor` 為 null。
 - 訪客登出、過期或登入既有會員後，大廳與隊聊訊息仍以原訪客角色顯示，保留原文與發送時間。登入不會重算期限，也不會讓會員取得訪客的隊聊權限。註冊新會員時沿用同一角色（C74、C86）。
 - 隊伍關閉時，party 在同一交易內結束成員資格並呼叫 `messaging.DeletePartyChat` 清除該隊訊息。若關團回滾，訊息也保留。
 - 公開 view `messaging.party_chat_activity_v(party_id, created_at, message_id)` 只列隊伍聊天。閒置掃描透過房間歷史索引讀取最新時間，入隊時透過 `chat_messages_party_id_idx`（僅 PARTY，`channel_id, id DESC`）讀取最新訊息編號。發言只讀取並鎖定成員或看房者資格，不寫入隊伍資料。見 [ADR-DRAFT-20](../adr/ADR-DRAFT-20-party-chat-visibility.md)。
@@ -309,7 +309,7 @@ messaging 向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.ClientO
 | 誰能讀 | 任何人 | 在隊帳號或[有隊聊資格的看房者](03-party.md#143-看房者隊聊c156) | 現任成員 | 未離開的參與帳號 |
 | 誰能發 | 有有效 session 且已有目前角色的訪客或會員 | 目前角色在隊或有看房隊聊資格 | 有目前角色的現任成員 | 雙方仍在且有角色的會員或有效訪客 |
 | 長度上限 | 2000 字 | 2000 字 | 10000 字（見 [公會業務規則](04-guild.md#附錄公會業務規則) §8） | 2000 字 |
-| 歷史 | 最近 100 則、24 小時 | 自本次有效入隊或進房起點之後，最近 100 則、24 小時 | 最近 100 則、30 天，含加入前的訊息 | 最近 7 天 |
+| 歷史 | 最近 100 則、24 小時 | 自本次有效入隊或進房起點之後，最近 100 則、24 小時 | 最近 100 則、7 天，含加入前的訊息 | 最近 7 天 |
 
 - 大廳、隊聊與私訊去除前後空白後計算字數，全空白訊息直接忽略。公會以清洗後的可見文字計算，另限清洗後 HTML 最多 20000 字，沒有可見文字就拒絕。各頻道超過上限均回「訊息過長」。
 - 大廳歷史固定讀取最新 100 則。

@@ -287,6 +287,7 @@ func (c *Container) Jobs() []scheduler.Job {
 		c.Guild.Jobs(),
 		c.Moderation.Jobs(),
 		c.Stats.Jobs(),
+		scheduler.RetentionJobs(c.Pool, c.Clock, c.Logger),
 	)
 }
 

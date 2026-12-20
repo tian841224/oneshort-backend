@@ -13,6 +13,7 @@ covers:
   - db/migrations/20261214153000_guild_matching_setup.sql
   - db/migrations/guild_matching_setup_integration_test.go
   - db/migrations/20261215072858_guild_match_runs.sql
+  - db/migrations/20261220130000_history_retention_indexes.sql
   - db/migrations/guild_match_runs_integration_test.go
   - internal/app/guild_announcement_integration_test.go
   - internal/app/guild_matching_setup_integration_test.go
@@ -56,8 +57,8 @@ covers:
 | `guild_member_preferences` | `guild_id`, `character_id`, `boss_ids uuid[]`（依偏好順序）, `time_slots bit(336)`, `auto_schedule`, `updated_at` | 每角色一筆；`boss_ids` 至少 1 個、`time_slots` 至少 1 個時段 |
 | `guild_weekly_participations` | `guild_id`, `character_id`, `cycle_start`, `confirmed_at` | 每角色每週期的人工確認；`cycle_start` 限台灣時間週一 00:00:00 |
 | `guild_boss_configs` | `guild_id`, `raid_target_id`, `max_members`, `min_level`, `job_slots jsonb`, `enabled`, `updated_at` | `max_members` 1–6、`min_level` 1–200、`job_slots` 為 JSON 陣列；`raid_target_id` → `catalog.raid_targets(id)` `ON DELETE RESTRICT` |
-| `guild_match_runs` | `id`, `guild_id`, `cycle_start`, `mode`（MANUAL／SCHEDULED）, `status`（DRAFT／GENERATED／CANCELLED）, `plan jsonb`, `revision int`, `created_by`, `created_at`, `generated_at` | 週期從台灣時間週一零時開始。兩個部分唯一索引分別限制同公會同週期最多一份草案、一次排程結果。版本從 1 起算，只有已生成紀錄有 `generated_at`。生成歷史依 `(guild_id, generated_at DESC, id DESC)` 分頁 |
-| `guild_match_run_parties` | `run_id`, `party_index`, `party_id` | 主鍵 `(run_id, party_index)`，索引從 0 起，按最後生成順序對應隊伍。`run_id` 參照配對紀錄，`party_id` 唯一。`(party_id, run_id)` 參照 `party.parties(id, generated_by_match_run_id)`，禁止連到手動隊或其他批次，也禁止刪除被參照的隊伍（[ADR-DRAFT-25](../adr/ADR-DRAFT-25-match-run-foreign-keys.md)） |
+| `guild_match_runs` | `id`, `guild_id`, `cycle_start`, `mode`（MANUAL／SCHEDULED）, `status`（DRAFT／GENERATED／CANCELLED）, `plan jsonb`, `revision int`, `created_by`, `created_at`, `generated_at` | 週期從台灣時間週一零時開始。兩個部分唯一索引分別限制同公會同週期最多一份草案、一次排程結果。版本從 1 起算，只有已生成紀錄有 `generated_at`。生成歷史依 `(guild_id, generated_at DESC, id DESC)` 分頁，已生成的批次在沒有任何隊伍指向時刪除（最後一支隊伍關團滿 7 天後）；草案與取消紀錄在所屬週期結束滿 7 天後刪除，依 `cycle_start` 的部分索引 `guild_match_runs_retention_idx`，由 `guild.match-run-retention` 每日清理（C174） |
+| `guild_match_run_parties` | `run_id`, `party_index`, `party_id` | 主鍵 `(run_id, party_index)`，索引從 0 起，按最後生成順序對應隊伍。`run_id` 參照配對紀錄，`party_id` 唯一。`(party_id, run_id)` 參照 `party.parties(id, generated_by_match_run_id)`，禁止連到手動隊或其他批次，也禁止刪除被參照的隊伍（[ADR-DRAFT-25](../adr/ADR-DRAFT-25-match-run-foreign-keys.md)）。隊伍整隊刪除前，由 `RemoveMatchRunPartyLinks` 先刪對照（C174） |
 
 配對計畫只存角色 ID、席位條件與場次資料，不複製角色檔案。`plan.parties` 是陣列，只有取消紀錄可為空陣列。手動草案另存試算的未入選原因，生成時只留下最終隊伍。`created_by` 參照操作者帳號，帳號刪除後設為 NULL。排程沒有操作者也不產生草案。
 
@@ -141,7 +142,7 @@ guild **不得**直接寫 `party` schema。
 ## 6. 行事曆與配對歷史
 
 - `GET /guilds/{id}/me/calendar`：查詢範圍與內容同附錄；資料來源是 `party` 的公開方法（由消費端定義小介面，提供依帳號、公會、時間範圍的指派查詢）。
-- `GET /guilds/{id}/match-runs` 僅列該公會 `GENERATED` 紀錄，可省略 `status`。依生成時間與批次 ID 由新到舊分頁，使用 `cursor` 與 `limit`。兩種查詢都在同一唯讀快照確認現任成員資格與取得資料。
+- `GET /guilds/{id}/match-runs` 僅列該公會仍存在的 `GENERATED` 紀錄，可省略 `status`。依生成時間與批次 ID 由新到舊分頁，使用 `cursor` 與 `limit`。兩種查詢都在同一唯讀快照確認現任成員資格與取得資料。
 
 ## 7. 內容過濾
 
@@ -164,7 +165,8 @@ guild **不得**直接寫 `party` schema。
 |---|---|---|
 | `Rooms()` | app、realtime | `guild:{id}` 與 `guild:{id}:officers` 的訂閱授權 |
 | `Wire(parties, notifier)` | app | 接上隊伍的離會、撤銷、關團、配對建隊與查詢操作，以及 messaging 通知 |
-| `Jobs()` | app | 提供 `guild.weekly-match` 排程與補跑條件 |
+| `Jobs()` | app | 提供 `guild.weekly-match` 排程與補跑條件，以及每日 05:00 的 `guild.match-run-retention` |
+| `RemoveMatchRunPartyLinks(ctx, tx, partyIDs)` | party | 在隊伍整隊刪除的交易內先刪配對對照，呼叫端已鎖住這些隊伍，本方法不另開交易（C174） |
 | `PrepareDemoGuild(clk)`、`(*DemoGuild).SeedDemoGuild(ctx, tx, owners)` | app、identity | 依示範角色對應帳號，在同一交易首次建立示範公會與職務。`ADMIN01` 為會長、`DEMO01` 為成員，重跑保留後續異動（C115） |
 | `GetMemberRole(ctx, q, guildID, accountID)` | messaging | 讀取歷史時查詢有效公會的現任職務，不上鎖。非成員、公會不存在或已停用時一律回 `GUILD_NOT_FOUND` |
 | `LockMemberRole(ctx, tx, guildID, accountIDs...)` | party、messaging | 先對有效公會取 `FOR SHARE`，再依帳號 ID 升序共用鎖定成員，回傳帳號 ID 到職務字串的對照。未加入、訪客與停用公會不列入 |
@@ -243,7 +245,7 @@ guild 另實作 `realtime.RoomAuthorizer`（`guild:` 前綴）。
 ### 4. 公會隊伍
 
 - 公會隊伍的建立、申請、席位、權限規則見 [隊伍業務規則](03-party.md#附錄隊伍業務規則) §9。
-- `GET /parties?guild_id=…` 限現任成員，不能併用 `mine=true`。預設列出 `RECRUITING` 與 `ACTIVE`，指定 `status=CLOSED` 才列歷史。卡片附席位條件、佔用狀態、備註、目標名稱與可用的隊長資料，不含完整名單。隱藏隊伍不列出，隊長、會長與幹部仍可依 ID 編輯。
+- `GET /parties?guild_id=…` 限現任成員，不能併用 `mine=true`。預設列出 `RECRUITING` 與 `ACTIVE`，指定 `status=CLOSED` 才列關團歷史；關團滿 7 天的隊伍由每日清理刪除後才消失，沒有讀取期限（C174）。卡片附席位條件、佔用狀態、備註、目標名稱與可用的隊長資料，不含完整名單。隱藏隊伍不列出，隊長、會長與幹部仍可依 ID 編輯。
 - 關團後一律唯讀。詳情限關團時在隊的現任公會成員於 72 小時內查看。離會、被踢或解散後，個人的隊伍、詳情、申請與參與歷史都不再顯示該公會的紀錄。
 
 ### 5. Boss／時段偏好
@@ -325,7 +327,7 @@ guild 另實作 `realtime.RoomAuthorizer`（`guild:` 前綴）。
 
 #### 6.7 配對紀錄
 
-- 現任公會成員可查看整個公會已生成的批次 ID、來源、狀態、週期起訖、生成時間及隊伍摘要（隊伍 ID、Boss ID、開始時間）。不列草案、取消紀錄、角色名冊或未入選原因。試算與草案中的跳過及未配對原因僅供會長與幹部查看（C114）。
+- 列出仍存在的已生成批次。隊伍關團滿 7 天會被刪除，`parties` 只含仍存在的隊伍，且不一定與計畫的隊數相同；整批隊伍都刪除後，批次在下一次每日清理才消失，期間列表可能回傳 `parties: []` 的批次（C174）。現任公會成員可查看整個公會已生成的批次 ID、來源、狀態、週期起訖、生成時間及隊伍摘要（隊伍 ID、Boss ID、開始時間）。不列草案、取消紀錄、角色名冊或未入選原因。試算與草案中的跳過及未配對原因僅供會長與幹部查看（C114）。
 
 ### 7. 公會行事曆
 
@@ -338,7 +340,7 @@ guild 另實作 `realtime.RoomAuthorizer`（`guild:` 前綴）。
 - 先依建立時間由新到舊取 50 則，同時間以 ID 降冪決定先後。只在這 50 則中將置頂公告排在前面，各組沿用原本順序。置頂數量不限，編輯和置頂不會改變建立順序。新增時保留舊公告，手動刪除後下一則會遞補。
 - 公會描述、公告內文、聊天內容都經 HTML 清洗。清洗後沒有文字時，描述清空，公告與聊天拒絕寫入。
 - 新增或修改公告以及公會聊天發言時，JSON 解碼後的 `body_html` 原文含零字元（U+0000）就拒絕整筆請求，不寫入也不推播。公告回 HTTP 400 `GUILD_INVALID`，聊天回 `REQUEST_VALIDATION_FAILED`。公會描述仍由清洗器移除零字元。
-- 公會聊天限現任成員讀取，發言須有目前角色。可讀取加入前的訊息，限最近 30 天內的最新 100 則，預設每頁 20 則。游標往前翻，每頁由舊到新。
+- 公會聊天限現任成員讀取，發言須有目前角色。可讀取加入前的訊息，限最近 7 天內的最新 100 則（C174），預設每頁 20 則。游標往前翻，每頁由舊到新。
 - 聊天長度以清洗後**看得到的文字**計 10000 字，另限清洗後 HTML 全長 20000 字（已確認 Q19，C33）。
 
 ### 9. 錯誤情境

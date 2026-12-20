@@ -184,15 +184,20 @@ func (m *Module) ListMatchRuns(ctx context.Context, p principal.Principal, guild
 			if err != nil {
 				return err
 			}
-			if len(row.PartyIds) != len(plan.Parties) {
-				return fmt.Errorf("guild: 配對紀錄與生成隊伍數量不符")
+			// 關團滿保留期限的隊伍已被刪除，這裡只會有仍存在的隊伍；位置必須落在計畫範圍內。
+			if len(row.PartyIds) != len(row.PartyIndexes) || len(row.PartyIds) > len(plan.Parties) {
+				return fmt.Errorf("guild: 配對紀錄與生成隊伍不符")
 			}
 			cycle := gamecalendar.CurrentCycle(row.CycleStart)
 			item := MatchHistoryItem{
 				ID: row.ID, Mode: domain.MatchMode(row.Mode), Status: domain.MatchGenerated, CycleStart: cycle.Start, CycleEnd: cycle.DisplayEnd(),
-				GeneratedAt: row.GeneratedAt.UTC(), Parties: make([]matchPartySummary, len(plan.Parties)),
+				GeneratedAt: row.GeneratedAt.UTC(), Parties: make([]matchPartySummary, len(row.PartyIds)),
 			}
-			for j, team := range plan.Parties {
+			for j, index := range row.PartyIndexes {
+				if int(index) >= len(plan.Parties) {
+					return fmt.Errorf("guild: 配對紀錄與生成隊伍不符")
+				}
+				team := plan.Parties[index]
 				item.Parties[j] = matchPartySummary{PartyID: row.PartyIds[j], BossID: team.BossID, ScheduledAt: cycle.SlotTime(team.TimeSlot)}
 			}
 			items[i] = item

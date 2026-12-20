@@ -26,3 +26,15 @@ SET finished_at = @finished_at::timestamptz,
     status      = @status,
     error       = sqlc.narg('error')
 WHERE job = @job AND scheduled_for = @scheduled_for AND attempts = @attempts;
+
+-- DeleteFinishedJobRuns 清除已結束且超過保留期限的觸發紀錄；仍在執行（RUNNING）的紀錄不動。
+-- name: DeleteFinishedJobRuns :execrows
+DELETE FROM platform.job_runs AS r
+USING (
+    SELECT job, scheduled_for FROM platform.job_runs
+    WHERE status <> 'RUNNING' AND finished_at <= @cutoff::timestamptz
+    ORDER BY finished_at
+    LIMIT @batch_size::integer
+    FOR UPDATE SKIP LOCKED
+) AS expired
+WHERE r.job = expired.job AND r.scheduled_for = expired.scheduled_for;

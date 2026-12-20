@@ -20,6 +20,9 @@ import (
 const (
 	StatementTimeout         = 5 * time.Second
 	IdleInTransactionTimeout = 10 * time.Second
+	// MigrationLockTimeout 是 migration 等鎖的上限：DDL 排在長交易之後時會失敗並可重跑，
+	// 不會無限期卡住、連帶讓同一張表後面的線上查詢一起排隊。
+	MigrationLockTimeout = time.Minute
 )
 
 // Querier 是連線池與交易都符合的查詢介面；sqlc 產生的程式碼接受它。
@@ -41,18 +44,20 @@ type Pool = pgxpool.Pool
 
 // Open 建立連線池並測試連線。appName 會顯示在 pg_stat_activity，方便查是誰在連資料庫。
 func Open(ctx context.Context, url string, maxConns int32, appName string) (*Pool, error) {
-	cfg, err := pgxpool.ParseConfig(url)
-	if err != nil {
-		return nil, fmt.Errorf("db: 解析連線網址失敗: %w", err)
-	}
-	cfg.MaxConns = maxConns
-	cfg.ConnConfig.Tracer = queryTracer{}
-	rp := cfg.ConnConfig.RuntimeParams
-	rp["application_name"] = appName
-	rp["TimeZone"] = "UTC"
-	rp["statement_timeout"] = strconv.FormatInt(StatementTimeout.Milliseconds(), 10)
-	rp["idle_in_transaction_session_timeout"] = strconv.FormatInt(IdleInTransactionTimeout.Milliseconds(), 10)
+	return open(ctx, url, maxConns, appName, StatementTimeout, 0)
+}
 
+// OpenMigration 建立只給 migrate 子指令使用的連線池，不設 statement_timeout：
+// CREATE INDEX CONCURRENTLY 等 migration 在大表上會超過一般請求的語句上限。等鎖則以 MigrationLockTimeout 為上限。
+func OpenMigration(ctx context.Context, url string, maxConns int32, appName string) (*Pool, error) {
+	return open(ctx, url, maxConns, appName, 0, MigrationLockTimeout)
+}
+
+func open(ctx context.Context, url string, maxConns int32, appName string, statementTimeout, lockTimeout time.Duration) (*Pool, error) {
+	cfg, err := poolConfig(url, maxConns, appName, statementTimeout, lockTimeout)
+	if err != nil {
+		return nil, err
+	}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("db: 建立連線池失敗: %w", err)
@@ -62,6 +67,25 @@ func Open(ctx context.Context, url string, maxConns int32, appName string) (*Poo
 		return nil, fmt.Errorf("db: 測試資料庫連線失敗: %w", err)
 	}
 	return pool, nil
+}
+
+// poolConfig 組出連線池設定；statementTimeout 為 0 代表不限制語句時間，lockTimeout 為 0 代表沿用資料庫預設的等鎖設定。
+func poolConfig(url string, maxConns int32, appName string, statementTimeout, lockTimeout time.Duration) (*pgxpool.Config, error) {
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, fmt.Errorf("db: 解析連線網址失敗: %w", err)
+	}
+	cfg.MaxConns = maxConns
+	cfg.ConnConfig.Tracer = queryTracer{}
+	rp := cfg.ConnConfig.RuntimeParams
+	rp["application_name"] = appName
+	rp["TimeZone"] = "UTC"
+	rp["statement_timeout"] = strconv.FormatInt(statementTimeout.Milliseconds(), 10)
+	if lockTimeout > 0 {
+		rp["lock_timeout"] = strconv.FormatInt(lockTimeout.Milliseconds(), 10)
+	}
+	rp["idle_in_transaction_session_timeout"] = strconv.FormatInt(IdleInTransactionTimeout.Milliseconds(), 10)
+	return cfg, nil
 }
 
 // queryTracer 只量測正在追蹤的請求。SQL、參數與資料庫錯誤都可能含有個資。
