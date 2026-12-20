@@ -68,7 +68,7 @@ func InTx(ctx context.Context) bool
 3. 需要外部 I/O 的流程拆成：交易（寫業務資料 + outbox）→ commit 後由 worker 或背景工作執行外部呼叫。
 4. 交易內跨模組呼叫沿用同一個 `tx`，被呼叫方不得開新交易。寫入與上鎖方法要求 `db.Tx`，可擋下誤傳 Pool。`db.Querier` 包含 Exec，沒有唯讀保證。審查時追到 SQL，確認使用正確交易。
 5. 交易內需要「讀後寫」的資料一律上鎖（`FOR UPDATE`／`FOR SHARE`，跨模組 session 驗證、發言與跨帳號登入的帳號鎖見 §5.3），不依賴樂觀重試猜測。
-6. 長時間工作（排程掃描）分批，每批或每筆一個交易。**單一交易上限 5 秒**：`TxRunner.Run` 對 callback 套用 5 秒的 context 逾時（pgx 會在逾時時取消並 rollback），連線層另設 `statement_timeout` 與 `idle_in_transaction_session_timeout` 作為後備。`migrate` 子指令使用自己的連線與逾時設定。`oneshort seed` 在 CI 連遠端資料庫，往返延遲高，改用 `db.NewRunnerWithTimeout` 放寬到 60 秒（`statement_timeout` 不變）；一般請求與排程仍用 `NewRunner` 的 5 秒。
+6. 長時間工作（排程掃描）分批，每批或每筆一個交易。**單一交易上限 5 秒**：`TxRunner.Run` 對 callback 套用 5 秒的 context 逾時（pgx 會在逾時時取消並 rollback），連線層另設 `statement_timeout` 與 `idle_in_transaction_session_timeout` 作為後備。`migrate` 子指令用 `db.OpenMigration` 建立專用連線池，不設 `statement_timeout`（`CREATE INDEX CONCURRENTLY` 等在大表上會超過 5 秒），等鎖以 `db.MigrationLockTimeout`（1 分鐘）為上限，一般 API 與 worker 的連線池不受影響。`oneshort seed` 在 CI 連遠端資料庫，往返延遲高，改用 `db.NewRunnerWithTimeout` 放寬到 60 秒（`statement_timeout` 不變）；一般請求與排程仍用 `NewRunner` 的 5 秒。
 
 ## 5. 鎖
 
@@ -81,6 +81,8 @@ func InTx(ctx context.Context) bool
 系統公告與跑馬燈各自使用一把交易層級的集合鎖。依序取得帳號等必要的上游鎖後，用獨立 SQL 敘述取得 `pg_advisory_xact_lock(1869835588, 1)`（公告）或 `pg_advisory_xact_lock(1869835588, 2)`（跑馬燈）。接著在 `READ COMMITTED` 的下一個敘述讀取最新狀態。空集合的首次寫入、整批清空和示範公告也遵守此順序，見 [ADR-DRAFT-26](../adr/ADR-DRAFT-26-moderation-content.md)。
 
 Telegram 指令先用 `identity.LockSystemAdmin` 以 `FOR UPDATE` 鎖定固定系統帳號，另一次查詢確認無登入、外部身分及角色，再登記 `moderation.telegram_updates`。公告及跑馬燈使用上述集合鎖，回報異動只鎖該筆回報。傳送在交易提交後進行。清理工作只鎖更新編號，依收件時間及編號排序，使用 `SKIP LOCKED` 略過操作中的資料。見 [ADR-DRAFT-30](../adr/ADR-DRAFT-30-telegram-webhook.md)。
+
+歷史資料保留清理（C174）都是每批一個交易，鎖住目標列後以 `SKIP LOCKED` 略過操作中的資料，並在刪除語句再核對一次條件。刪除已關閉隊伍時先以 `FOR UPDATE SKIP LOCKED` 鎖住 `party.parties`，在同一交易呼叫 `guild.RemoveMatchRunPartyLinks` 刪除 `guild.guild_match_run_parties` 的對照，再整隊刪除。這是全域順序的明確例外：對照屬於較後面的層級，卻必須先於隊伍自己的子表（由 CASCADE 連動刪除）刪除，因為對照以 RESTRICT 外鍵指向隊伍。另一個寫入者是 `identity.guest-purge`：`DeleteExpiredGuestAccount` 刪除訪客帳號時，會經 `ON DELETE CASCADE` 在不鎖 `party.parties` 的情況下刪除其參與過、且已關閉超過 72 小時的隊伍的成員、申請、看房與密碼授權列，兩邊可能互相等待而死鎖；PostgreSQL 會中止其中一方，由排程器依既有規則重試，不會損壞資料。見 [ADR-DRAFT-39](../adr/ADR-DRAFT-39-history-retention-lock-order.md)。也不需要公會鎖，已關閉的隊伍不會再被配對寫入。配對紀錄、封禁與排程紀錄的清理只鎖要刪的列，且各自在獨立交易。刪除隊伍與刪除配對紀錄不在同一個交易。
 
 （完整說明與理由見 [design/01 §6](../design/01-system-architecture.md#6-全域鎖順序防死鎖的唯一規則)。）
 

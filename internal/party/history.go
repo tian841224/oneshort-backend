@@ -1,4 +1,4 @@
-// 用途：依首次加入時間列出帳號的參與歷史，包含仍在隊中及離隊未滿三十天的隊伍。
+// 用途：依首次加入時間列出帳號的參與歷史，包含仍在隊中及離隊未滿七天的隊伍。
 
 package party
 
@@ -48,7 +48,7 @@ func (m *Module) ListPartyHistory(ctx context.Context, p principal.Principal, re
 		return HistoryList{}, apperr.ErrSessionRequired
 	}
 	params := sqlcgen.ListPartyHistoryParams{
-		AccountID: p.AccountID, Cutoff: m.clock.Now().Add(-30 * 24 * time.Hour),
+		AccountID: p.AccountID, Cutoff: m.clock.Now().Add(-historyRetention),
 		PageLimit: int32(req.Limit + 1), //nolint:gosec // page.NewRequest 已限制每頁 1–100 筆
 	}
 	if req.After != nil {

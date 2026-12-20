@@ -5,6 +5,7 @@ covers:
   - db/queries/identity/
   - db/migrations/20261214061821_guild_membership.sql
   - db/migrations/20261215133656_admin_lists_and_ban_reason.sql
+  - db/migrations/20261220130000_history_retention_indexes.sql
   - db/migrations/admin_lists_integration_test.go
   - db/migrations/20261215165127_telegram_system_account.sql
   - db/migrations/telegram_system_account_integration_test.go
@@ -34,7 +35,7 @@ covers:
 | `auth_identities` | `id`, `account_id`, `provider`, `subject`, `created_at` | `UNIQUE(provider, subject)`；`UNIQUE(account_id, provider)`（一個帳號只綁一個 Discord）；`provider IN ('DISCORD')`；帳號刪除時 cascade |
 | `characters` | `id`, `account_id`, `code`, `name`, `job_class_id`, `level`, `is_primary`, `avatar_url`, `created_at`, `updated_at`, `deleted_at` | `avatar_url` 可為 null，有值時須以 `https://` 開頭（協定不分大小寫）、9–512 字（`characters_avatar_url_ck`，C163）；`code` 一律存正規化後的值（見下方），只能是大寫英數字 1–8 碼，部分唯一（`WHERE code IS NOT NULL`，含已刪除的角色）；`name` 1–20 字元（會員角色與訪客暱稱相同）；`job_class_id` 外鍵到 `catalog.job_classes`（`ON DELETE RESTRICT`）；每帳號最多一個未刪除的主角色；`level` 1–200；帳號刪除時 cascade |
 | `sessions` | `id`, `token_hash`, `account_id`, `current_character_id`, `created_at`, `last_seen_at`, `expires_at`, `absolute_expires_at`, `revoked_at`, `user_agent`, `ip` | `UNIQUE(token_hash)`，`token_hash` 固定 32 bytes；`account_id` `ON DELETE CASCADE`；`current_character_id` `ON DELETE SET NULL`；`expires_at <= absolute_expires_at`（訪客 `absolute_expires_at` 為 NULL）；`user_agent` 最多 512 字元（超過由程式截斷） |
-| `bans` | `id`, `provider`, `subject`, `reason`, `banned_by`, `banned_until`, `created_at`, `lifted_at`, `lifted_by` | `reason` 可為 NULL，有值時不得全空白且最多 500 字，受 `bans_reason_ck` 約束。`bans_created_idx` 支援依建立時間及 ID 由大到小分頁。一個 identity 最多一筆有效封禁（「有效」取決於現在時間，無法寫成約束，由封禁交易上鎖後檢查）；`banned_until` NULL = 永久、有值時要晚於 `created_at`；解除封禁保留紀錄，寫入 `lifted_at`／`lifted_by`（2026-12-04 Tian 確認）；`banned_by`、`lifted_by` 指向的帳號刪除時設 NULL |
+| `bans` | `id`, `provider`, `subject`, `reason`, `banned_by`, `banned_until`, `created_at`, `lifted_at`, `lifted_by` | `reason` 可為 NULL，有值時不得全空白且最多 500 字，受 `bans_reason_ck` 約束。`bans_created_idx` 支援依建立時間及 ID 由大到小分頁。一個 identity 最多一筆有效封禁（「有效」取決於現在時間，無法寫成約束，由封禁交易上鎖後檢查）；`banned_until` NULL = 永久、有值時要晚於 `created_at`；解除封禁保留紀錄，寫入 `lifted_at`／`lifted_by`（2026-12-04 Tian 確認）；`banned_by`、`lifted_by` 指向的帳號刪除時設 NULL。解除或到期滿 7 天的紀錄由 `identity.ban-retention` 每日清除，永久封禁與仍有效者不刪（C174），清理依 `bans_lifted_at_idx`、`bans_banned_until_idx` 兩個部分索引 |
 
 （`auth_throttles` 已於 2026-12-06 移除；PIN 錯誤節流改存 Redis，見 [ADR-DRAFT-15](../adr/ADR-DRAFT-15-redis-pin-throttling.md)。）
 
@@ -344,6 +345,7 @@ Discord 登入與綁定在帳號鎖之前取該 Discord ID 的共享鎖，封禁
 - 封禁有到期時間：未設定為永久；到期後立即失效，不需要等清理。
 - 被封禁的帳號不能登入、不能延續登入，也不能綁定。Discord 與快速登入共用同一個封禁結果。
 - 管理員可先封禁尚未綁定的 Discord ID，不能封禁自己或另一位管理員。已綁定者的所有 session 均撤銷，提交後先清除這批 session 的本機快取，再逐一廣播撤銷並關閉舊連線。若 Redis 中斷導致漏收通知，重新訂閱時會重驗連線並以 4401 關閉已撤銷的 session。解禁後重新登入，原有公會、隊伍與申請保留。理由及各輪紀錄見 [管理業務規則](06-supporting-modules.md#2-封禁)。
+- 封禁紀錄在解除或到期滿 7 天後刪除；永久封禁與仍有效的封禁一律保留（C174）。
 
 ### 7. 開發用登入
 

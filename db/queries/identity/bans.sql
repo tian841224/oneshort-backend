@@ -35,6 +35,8 @@ WITH history AS (
     FROM identity.bans
     WHERE provider = 'DISCORD'
       AND (sqlc.narg(subject)::text IS NULL OR subject = sqlc.narg(subject)::text)
+      -- 永久封禁沒有結束時間；仍有效者的結束時間晚於 cutoff，兩者都會列出。
+      AND (COALESCE(lifted_at, banned_until) IS NULL OR COALESCE(lifted_at, banned_until) > sqlc.arg(retention_cutoff)::timestamptz)
       AND (created_at, id) < (COALESCE(sqlc.narg(before_at)::timestamptz, 'infinity'::timestamptz), sqlc.arg(before_id)::uuid)
 )
 SELECT * FROM history

@@ -162,7 +162,7 @@ func withContainer(ctx context.Context, cfg config.Config, signals *observabilit
 
 // runMigrate 執行 `oneshort migrate up|down|status`。
 func runMigrate(ctx context.Context, cfg config.DBConfig, action string, stdout io.Writer) error {
-	pool, err := db.Open(ctx, cfg.DBURL, 2, "oneshort-migrate")
+	pool, err := db.OpenMigration(ctx, cfg.DBURL, 2, "oneshort-migrate")
 	if err != nil {
 		return err
 	}

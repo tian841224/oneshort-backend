@@ -72,9 +72,12 @@ WHERE guild_id = sqlc.arg(guild_id) AND id = sqlc.arg(run_id) AND status = 'DRAF
 RETURNING *;
 
 -- name: ListGeneratedMatchRuns :many
+-- 隊伍關團滿保留期限後會連同對照被刪除，只回傳仍存在的隊伍及其在計畫中的位置。
 SELECT r.id, r.cycle_start, r.mode, r.generated_at::timestamptz AS generated_at, r.plan,
        ARRAY(SELECT rp.party_id FROM guild.guild_match_run_parties AS rp
-             WHERE rp.run_id = r.id ORDER BY rp.party_index)::uuid[] AS party_ids
+             WHERE rp.run_id = r.id ORDER BY rp.party_index)::uuid[] AS party_ids,
+       ARRAY(SELECT rp.party_index FROM guild.guild_match_run_parties AS rp
+             WHERE rp.run_id = r.id ORDER BY rp.party_index)::integer[] AS party_indexes
 FROM guild.guild_match_runs AS r
 WHERE r.guild_id = sqlc.arg(guild_id) AND r.status = 'GENERATED'
   AND (sqlc.narg(after_at)::timestamptz IS NULL OR (r.generated_at,r.id) < (sqlc.narg(after_at)::timestamptz,sqlc.narg(after_id)::uuid))

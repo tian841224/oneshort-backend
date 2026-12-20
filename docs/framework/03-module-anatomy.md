@@ -118,6 +118,7 @@ package party
 // partyGuild 是 party 需要的最小公會能力，由組裝根注入 *guild.Module。
 type partyGuild interface {
     LockMemberRole(context.Context, db.Tx, uuid.UUID, ...uuid.UUID) (map[uuid.UUID]string, error)
+    RemoveMatchRunPartyLinks(context.Context, db.Tx, []uuid.UUID) error
 }
 ```
 

@@ -143,7 +143,7 @@ func TestPartyClosedRead_RosterAndRetention(t *testing.T) {
 	s.clk.Advance(time.Microsecond)
 	notFound(t, player, path)
 	require.Empty(t, mine(t, player, ""))
-	s.clk.Advance(27*24*time.Hour - time.Microsecond)
+	s.clk.Advance(4*24*time.Hour - time.Microsecond)
 	history := s.partyHistory(t, player, "")
 	require.Len(t, history.Items, 1)
 	require.Equal(t, room.ID, history.Items[0].PartyID)

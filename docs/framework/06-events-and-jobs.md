@@ -180,13 +180,17 @@ type Job struct {
 | `identity.guest-purge` | 每小時。僅清除已過期且無隊伍資格的訪客。若仍有未滿 24 小時的大廳或隊聊訊息，延後清除。曾入隊者還須等所有參與過的隊伍關閉超過 72 小時 | identity |
 | `identity.session-purge` | 每日 04:00（遊戲時區） | identity |
 | `guild.weekly-match` | 每週四 08:00（Asia/Taipei）配對下週場次。補跑及重試以原排程時點為準，到目標週一 00:00 即停止。每批按 ID 升序讀取最多 100 個公會，每個公會獨立交易。處理與重試規則見下方 | guild |
-| `messaging.chat-retention` | 每 10 分鐘 | messaging 依頻道種類分批清理。大廳與隊伍保留 24 小時，私訊保留 7 天，公會保留 30 天。每批最多刪除 500 則，略過已鎖定的資料 |
+| `messaging.chat-retention` | 每 10 分鐘 | messaging 依頻道種類分批清理。大廳與隊伍保留 24 小時，私訊與公會保留 7 天。每批最多刪除 500 則，略過已鎖定的資料 |
 | `messaging.notification-retention` | 每 1 小時（刪除建立超過 7 天的通知） | messaging |
 | `stats.daily-snapshot` | 每日 00:00:30（遊戲時區），當日可補跑。讀取前一日活動與峰值，沒有任何活動紀錄時跳過，已保存的日期不覆寫（C142–C144） | stats |
 | `stats.online-broadcast` | 每 10 秒 | stats 分別比較連線數與線上角色公開欄位摘要。首次取得或變動時各送 `system.online_count`、`system.online_characters_changed` |
 | `platform.outbox-dispatch` | 持續（`Continuous: true`，LISTEN + 1 秒輪詢） | platform |
 | `platform.outbox-retention` | 每日 04:15（遊戲時區），24 小時內可補跑 | platform |
 | `platform.idempotency-retention` | 每 1 小時 | platform |
+| `party.closed-retention` | 每日 04:45（台北時間），24 小時內可補跑。每批最多 100 支，每批一個交易：`FOR UPDATE SKIP LOCKED` 鎖住關團滿 7 天的隊伍，先刪公會配對對照再整隊刪除。部分批次失敗記為 `PARTIAL`（C174） | party |
+| `guild.match-run-retention` | 每日 05:00（台北時間），24 小時內可補跑。每批最多 500 筆，刪除沒有隊伍指向的已生成紀錄，以及週期結束滿 7 天的草案與取消紀錄，在隊伍清理之後執行（C174） | guild |
+| `identity.ban-retention` | 每日 05:15（台北時間），24 小時內可補跑。每批最多 500 筆，刪除解除或到期滿 7 天的封禁，永久與仍有效者不刪（C174） | identity |
+| `platform.job-runs-retention` | 每日 05:30（台北時間），24 小時內可補跑。每批最多 500 筆，刪除已結束且滿 7 天的 `platform.job_runs`，`RUNNING` 不刪（C174） | platform（`scheduler.RetentionJobs`） |
 | `moderation.telegram-update-retention` | 每日 04:30（台北時間），24 小時內可補跑。每批最多 500 筆，刪除收件已超過七天的更新編號。停用機器人仍執行 | moderation |
 
 **每週公會配對（C113）**

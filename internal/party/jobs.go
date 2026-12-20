@@ -6,6 +6,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/tian841224/oneshort-backend/internal/kernel/gamecalendar"
 	"github.com/tian841224/oneshort-backend/internal/platform/scheduler"
 )
 
@@ -24,6 +25,13 @@ func (m *Module) Jobs() []scheduler.Job {
 				_, err := m.PurgeExpiredPasswordGrants(ctx, now)
 				return err
 			},
+		},
+		{
+			Name:     "party.closed-retention",
+			Cron:     "45 4 * * *",
+			Location: gamecalendar.Location,
+			CatchUp:  func(now, missed time.Time) bool { return now.Sub(missed) <= 24*time.Hour },
+			Run:      func(ctx context.Context, _ time.Time) error { return m.purgeClosedParties(ctx) },
 		},
 	}
 }

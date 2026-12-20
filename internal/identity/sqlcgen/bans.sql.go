@@ -110,7 +110,9 @@ WITH history AS (
     FROM identity.bans
     WHERE provider = 'DISCORD'
       AND ($4::text IS NULL OR subject = $4::text)
-      AND (created_at, id) < (COALESCE($5::timestamptz, 'infinity'::timestamptz), $6::uuid)
+      -- 永久封禁沒有結束時間；仍有效者的結束時間晚於 cutoff，兩者都會列出。
+      AND (COALESCE(lifted_at, banned_until) IS NULL OR COALESCE(lifted_at, banned_until) > $5::timestamptz)
+      AND (created_at, id) < (COALESCE($6::timestamptz, 'infinity'::timestamptz), $7::uuid)
 )
 SELECT id, subject, reason, banned_by, banned_until, created_at, lifted_at, lifted_by, status FROM history
 WHERE $1::text IS NULL OR status = $1::text
@@ -119,12 +121,13 @@ LIMIT $2
 `
 
 type ListBansParams struct {
-	Status    *string
-	PageLimit int32
-	Now       time.Time
-	Subject   *string
-	BeforeAt  *time.Time
-	BeforeID  uuid.UUID
+	Status          *string
+	PageLimit       int32
+	Now             time.Time
+	Subject         *string
+	RetentionCutoff time.Time
+	BeforeAt        *time.Time
+	BeforeID        uuid.UUID
 }
 
 type ListBansRow struct {
@@ -146,6 +149,7 @@ func (q *Queries) ListBans(ctx context.Context, arg ListBansParams) ([]ListBansR
 		arg.PageLimit,
 		arg.Now,
 		arg.Subject,
+		arg.RetentionCutoff,
 		arg.BeforeAt,
 		arg.BeforeID,
 	)

@@ -53,6 +53,32 @@ func (q *Queries) ClaimJobRun(ctx context.Context, arg ClaimJobRunParams) (int32
 	return attempts, err
 }
 
+const deleteFinishedJobRuns = `-- name: DeleteFinishedJobRuns :execrows
+DELETE FROM platform.job_runs AS r
+USING (
+    SELECT job, scheduled_for FROM platform.job_runs
+    WHERE status <> 'RUNNING' AND finished_at <= $1::timestamptz
+    ORDER BY finished_at
+    LIMIT $2::integer
+    FOR UPDATE SKIP LOCKED
+) AS expired
+WHERE r.job = expired.job AND r.scheduled_for = expired.scheduled_for
+`
+
+type DeleteFinishedJobRunsParams struct {
+	Cutoff    time.Time
+	BatchSize int32
+}
+
+// DeleteFinishedJobRuns 清除已結束且超過保留期限的觸發紀錄；仍在執行（RUNNING）的紀錄不動。
+func (q *Queries) DeleteFinishedJobRuns(ctx context.Context, arg DeleteFinishedJobRunsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteFinishedJobRuns, arg.Cutoff, arg.BatchSize)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const finishJobRun = `-- name: FinishJobRun :exec
 UPDATE platform.job_runs
 SET finished_at = $1::timestamptz,
