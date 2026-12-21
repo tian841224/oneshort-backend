@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -52,33 +53,34 @@ func (s memberSession) insert(ctx context.Context, q *sqlcgen.Queries, accountID
 
 // finishGuestUpgrade 讓快速登入和 Discord 使用相同的角色寫入與 session 輪替。
 // 撞碼、職業不存在或舊 session 已撤銷都須回滾整筆升級。
-func (s memberSession) finishGuestUpgrade(ctx context.Context, q *sqlcgen.Queries, oldSessionID uuid.UUID, ch sqlcgen.UpgradeGuestCharacterParams) error {
+func (s memberSession) finishGuestUpgrade(ctx context.Context, q *sqlcgen.Queries, oldSessionID uuid.UUID, ch sqlcgen.UpgradeGuestCharacterParams) ([]uuid.UUID, error) {
 	if err := checkRegistrationCodes(ctx, q, ch.Code, ch.PlayerCode); err != nil {
-		return err
+		return nil, err
 	}
 	n, err := q.UpgradeGuestCharacter(ctx, ch)
 	if mapped := mapCharacterConstraintErr(err); mapped != nil {
-		return mapped
+		return nil, mapped
 	}
 	if err != nil {
-		return fmt.Errorf("identity: 升級訪客角色失敗: %w", err)
+		return nil, fmt.Errorf("identity: 升級訪客角色失敗: %w", err)
 	}
 	if n != 1 {
-		return fmt.Errorf("identity: 升級訪客角色預期影響 1 筆，實際為 %d 筆", n)
+		return nil, fmt.Errorf("identity: 升級訪客角色預期影響 1 筆，實際為 %d 筆", n)
 	}
-	revoked, err := q.RevokeSession(ctx, sqlcgen.RevokeSessionParams{
-		ID: oldSessionID, AccountID: ch.AccountID, RevokedAt: &s.createdAt,
+	// 升級後帳號沿用原 ID，任何殘留的訪客 session 都可能取得會員權限。
+	revoked, err := q.RevokeAllAccountSessions(ctx, sqlcgen.RevokeAllAccountSessionsParams{
+		AccountID: ch.AccountID, RevokedAt: &s.createdAt,
 	})
 	if err != nil {
-		return fmt.Errorf("identity: 撤銷訪客 session 失敗: %w", err)
+		return nil, fmt.Errorf("identity: 撤銷訪客 session 失敗: %w", err)
 	}
-	if revoked != 1 {
-		return apperr.ErrSessionRequired
+	if !slices.Contains(revoked, oldSessionID) {
+		return nil, apperr.ErrSessionRequired
 	}
 	if err := s.insert(ctx, q, ch.AccountID, &ch.ID); err != nil {
-		return fmt.Errorf("identity: 建立升級後的 session 失敗: %w", err)
+		return nil, fmt.Errorf("identity: 建立升級後的 session 失敗: %w", err)
 	}
-	return nil
+	return revoked, nil
 }
 
 func pickPrimaryOrFirstActiveCharacter(chars []sqlcgen.IdentityCharacter, accountID uuid.UUID) *sqlcgen.IdentityCharacter {

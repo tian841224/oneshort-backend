@@ -21,9 +21,8 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/crypto"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
-	"github.com/tian841224/oneshort-backend/internal/platform/imagefetch"
+	"github.com/tian841224/oneshort-backend/internal/platform/iconfile"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
-	"github.com/tian841224/oneshort-backend/internal/platform/ratelimit"
 )
 
 // CreateCharacterInput 是建立會員角色的輸入。
@@ -33,9 +32,8 @@ type CreateCharacterInput struct {
 	Name       string
 	JobClassID int16
 	Level      int
-	// AvatarURL 是頭像連結；nil 表示不設定。
-	AvatarURL *string
-	// ImageQuotaSubject 是讀取頭像連結前扣 media_preview 額度的對象，由 handler 依來源 IP 算出。
+	IconBase64 *string
+	// ImageQuotaSubject 是圖示上傳額度的來源 IP 識別值。
 	ImageQuotaSubject string
 }
 
@@ -48,8 +46,8 @@ type UpdateCharacterInput struct {
 	JobClassID  opt.Optional[int16]
 	Level       opt.Optional[int]
 	IsActive    opt.Optional[bool]
-	AvatarURL   opt.Optional[string]
-	// ImageQuotaSubject 是讀取新頭像連結前扣 media_preview 額度的對象，由 handler 依來源 IP 算出。
+	IconBase64  opt.Optional[string]
+	// ImageQuotaSubject 是圖示上傳額度的來源 IP 識別值。
 	ImageQuotaSubject string
 }
 
@@ -71,13 +69,9 @@ func (m *Module) CreateCharacter(ctx context.Context, p principal.Principal, in 
 	if err != nil {
 		return Character{}, err
 	}
-	if in.AvatarURL != nil {
-		if err := validateAvatarURL(*in.AvatarURL); err != nil {
-			return Character{}, err
-		}
-		if err := m.fetchAvatarURL(ctx, *in.AvatarURL, in.ImageQuotaSubject); err != nil {
-			return Character{}, err
-		}
+	icon, err := iconfile.Prepare(ctx, in.IconBase64, m.imageQuota, in.ImageQuotaSubject, ErrProfileInvalid)
+	if err != nil {
+		return Character{}, err
 	}
 	ids, err := newIDs(1)
 	if err != nil {
@@ -123,7 +117,6 @@ func (m *Module) CreateCharacter(ctx context.Context, p principal.Principal, in 
 			Level:      prof.level,
 			IsPrimary:  firstActive,
 			CreatedAt:  now,
-			AvatarUrl:  in.AvatarURL,
 		})
 		if mapped := mapCharacterConstraintErr(err); mapped != nil {
 			return mapped
@@ -157,9 +150,14 @@ func (m *Module) CreateCharacter(ctx context.Context, p principal.Principal, in 
 			Level:      prof.level,
 			IsPrimary:  firstActive,
 			IsActive:   true,
-			AvatarURL:  in.AvatarURL,
 			CreatedAt:  now,
 			UpdatedAt:  now,
+		}
+		if icon != nil {
+			if _, err := writeCharacterIcon(ctx, q, characterID, icon); err != nil {
+				return err
+			}
+			return loadIconVersion(ctx, q, &out)
 		}
 		return nil
 	})
@@ -176,27 +174,19 @@ func (m *Module) CreateCharacter(ctx context.Context, p principal.Principal, in 
 }
 
 // UpdateCharacter 部分更新指定角色；訪客僅可更新自己角色的名稱、職業、等級與頭像，會員可額外修改代碼與停用狀態。
-// 頭像連結與目前已儲存的值相同時不重新讀取也不扣額度，讓已儲存的連結失效後仍能修改其他欄位。
 func (m *Module) UpdateCharacter(ctx context.Context, p principal.Principal, in UpdateCharacterInput) (Character, error) {
 	if !p.HasSession() {
 		return Character{}, apperr.ErrSessionRequired
 	}
-	if v, ok := in.AvatarURL.Value(); ok {
-		if err := validateAvatarURL(v); err != nil {
+	var icon *iconfile.Image
+	if raw, ok := in.IconBase64.Value(); ok {
+		if _, err := validateCharacterPatch(in.Name, in.Code, in.PlayerCode, in.JobClassID, in.Level, in.IsActive); err != nil {
 			return Character{}, err
 		}
-		unchanged, err := m.avatarUnchanged(ctx, p.AccountID, in.CharacterID, v)
+		var err error
+		icon, err = iconfile.Prepare(ctx, &raw, m.imageQuota, in.ImageQuotaSubject, ErrProfileInvalid)
 		if err != nil {
 			return Character{}, err
-		}
-		if !unchanged {
-			// 先檢查其他欄位，不合法時不扣額度也不連外；交易內仍以鎖定後的資料重新驗證。
-			if _, err := validateCharacterPatch(in.Name, in.Code, in.PlayerCode, in.JobClassID, in.Level, in.IsActive); err != nil {
-				return Character{}, err
-			}
-			if err := m.fetchAvatarURL(ctx, v, in.ImageQuotaSubject); err != nil {
-				return Character{}, err
-			}
 		}
 	}
 
@@ -240,7 +230,7 @@ func (m *Module) UpdateCharacter(ctx context.Context, p principal.Principal, in 
 		newPlayerCode := patch.playerCode.Apply(target.PlayerCode)
 		// 舊會員仍可停用角色；編輯資料或重新啟用時才需要補碼。
 		reactivating, _ := patch.isActive.Value()
-		editing := patch.name.IsSet() || patch.code.IsSet() || patch.jobClassID.IsSet() || patch.level.IsSet() || in.AvatarURL.IsSet()
+		editing := patch.name.IsSet() || patch.code.IsSet() || patch.jobClassID.IsSet() || patch.level.IsSet() || in.IconBase64.IsSet()
 		if principal.Kind(acc.Kind) == principal.KindMember && newPlayerCode == nil && (reactivating || editing) {
 			return missingPlayerCode()
 		}
@@ -256,7 +246,6 @@ func (m *Module) UpdateCharacter(ctx context.Context, p principal.Principal, in 
 		if v, ok := patch.level.Value(); ok {
 			newLevel = v
 		}
-		newAvatarURL := in.AvatarURL.Apply(target.AvatarUrl)
 		newIsPrimary := target.IsPrimary
 		newDeletedAt := target.DeletedAt
 		deactivated := false
@@ -276,9 +265,16 @@ func (m *Module) UpdateCharacter(ctx context.Context, p principal.Principal, in 
 				newIsPrimary = false
 			}
 		}
-		if !deactivated && characterUnchanged(target, newCode, newPlayerCode, newName, newJobClassID, newLevel, newIsPrimary, newDeletedAt, newAvatarURL) {
+		var iconChanged bool
+		if in.IconBase64.IsSet() {
+			iconChanged, err = writeCharacterIcon(ctx, q, target.ID, icon)
+			if err != nil {
+				return err
+			}
+		}
+		if !iconChanged && !deactivated && characterUnchanged(target, newCode, newPlayerCode, newName, newJobClassID, newLevel, newIsPrimary, newDeletedAt) {
 			out = ownedCharacterFromRow(target)
-			return nil
+			return loadIconVersion(ctx, q, &out)
 		}
 
 		if !equalStringPtr(target.PlayerCode, newPlayerCode) {
@@ -295,7 +291,6 @@ func (m *Module) UpdateCharacter(ctx context.Context, p principal.Principal, in 
 			IsPrimary:  newIsPrimary,
 			UpdatedAt:  now,
 			DeletedAt:  newDeletedAt,
-			AvatarUrl:  newAvatarURL,
 			ID:         target.ID,
 			AccountID:  p.AccountID,
 		})
@@ -312,6 +307,9 @@ func (m *Module) UpdateCharacter(ctx context.Context, p principal.Principal, in 
 			}
 		}
 		out = ownedCharacterFromRow(updated)
+		if err := loadIconVersion(ctx, q, &out); err != nil {
+			return err
+		}
 		return m.enqueueCharacterUpdated(ctx, tx, out)
 	})
 	if err != nil {
@@ -487,7 +485,7 @@ func (m *Module) SwitchSessionCharacter(ctx context.Context, p principal.Princip
 			return apperr.ErrSessionRequired
 		}
 		out = ownedCharacterFromRow(updated)
-		return nil
+		return loadIconVersion(ctx, q, &out)
 	})
 	if err != nil {
 		if staleSession != uuid.Nil {
@@ -667,33 +665,36 @@ func (m *Module) updatePIN(ctx context.Context, p principal.Principal, in Update
 	return changed, nil
 }
 
-// fetchAvatarURL 在交易外實際讀取一次已通過格式檢查的頭像連結，確認可以顯示。
-// 讀取前先扣 media_preview 額度（與預覽共用）；沒有注入限流器的部分組裝不扣額度。
-func (m *Module) fetchAvatarURL(ctx context.Context, raw, quotaSubject string) error {
-	if m.imageQuota != nil {
-		d, err := m.imageQuota.Allow(ctx, ratelimit.MediaPreview, quotaSubject)
-		if err != nil {
-			return fmt.Errorf("identity: 頭像讀取限流判斷失敗: %w", err)
-		}
-		if !d.Allowed {
-			return apperr.ErrRateLimited.WithRetryAfter(d.RetryAfter)
-		}
+// writeCharacterIcon 僅在鎖定所屬角色後呼叫。重複上傳或清除不存在的圖示不觸發角色更新。
+func writeCharacterIcon(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, icon *iconfile.Image) (bool, error) {
+	var n int64
+	var err error
+	if icon == nil {
+		n, err = q.DeleteCharacterIcon(ctx, id)
+	} else {
+		n, err = q.PutCharacterIcon(ctx, sqlcgen.PutCharacterIconParams{
+			CharacterID: id, ContentType: icon.ContentType, Data: icon.Data,
+		})
 	}
-	if _, err := m.images.Fetch(ctx, raw); err != nil {
-		m.logger.DebugContext(ctx, "頭像連結讀取失敗", slog.Bool("too_large", errors.Is(err, imagefetch.ErrTooLarge)))
-		return avatarFetchError(err)
+	if err != nil {
+		return false, fmt.Errorf("identity: 寫入角色圖示失敗: %w", err)
 	}
-	return nil
+	return n != 0, nil
 }
 
-// avatarUnchanged 回報 raw 是否與帳號自己的角色目前儲存的頭像相同；找不到角色時回 false，由寫入交易回報錯誤。
-func (m *Module) avatarUnchanged(ctx context.Context, accountID, characterID uuid.UUID, raw string) (bool, error) {
-	chars, err := sqlcgen.New(m.pool).ListCharactersByAccount(ctx, accountID)
-	if err != nil {
-		return false, fmt.Errorf("identity.UpdateCharacter: 讀取目前的頭像失敗: %w", err)
+func loadIconVersion(ctx context.Context, q *sqlcgen.Queries, ch *Character) error {
+	if !ch.IsActive {
+		return nil
 	}
-	target, found := findCharacterInSlice(chars, characterID)
-	return found && target.AvatarUrl != nil && *target.AvatarUrl == raw, nil
+	version, err := q.GetCharacterIconVersion(ctx, ch.ID)
+	if db.IsNoRows(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("identity: 讀取圖示版本失敗: %w", err)
+	}
+	ch.IconVersion = &version
+	return nil
 }
 
 // 角色異動不改帳號主鍵，只取 NO KEY UPDATE，不擋住其他交易對帳號的外鍵檢查。
@@ -820,11 +821,9 @@ func characterUnchanged(
 	lvl int16,
 	isPrimary bool,
 	deletedAt *time.Time,
-	avatarURL *string,
 ) bool {
 	return equalStringPtr(target.Code, code) &&
 		equalStringPtr(target.PlayerCode, playerCode) &&
-		equalStringPtr(target.AvatarUrl, avatarURL) &&
 		target.Name == name &&
 		target.JobClassID == jobClassID &&
 		target.Level == lvl &&

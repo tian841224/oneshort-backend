@@ -11,11 +11,12 @@ SELECT a.id AS account_id, a.kind, a.is_admin,
        s.expires_at, s.absolute_expires_at,
        c.id AS character_id, c.code AS character_code, c.player_code, c.name AS character_name,
        c.job_class_id AS character_job_class_id, c.level AS character_level,
-       c.updated_at AS character_updated_at
+       c.updated_at AS character_updated_at, ic.version AS icon_version
 FROM identity.sessions AS s
 JOIN identity.accounts AS a ON a.id = s.account_id
 LEFT JOIN identity.characters AS c
     ON c.id = s.current_character_id AND c.account_id = s.account_id AND c.deleted_at IS NULL
+LEFT JOIN identity.character_icons AS ic ON ic.character_id = c.id
 WHERE s.id = sqlc.arg(session_id)
   AND s.revoked_at IS NULL
   AND s.expires_at > sqlc.arg(now)

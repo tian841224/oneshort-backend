@@ -49,7 +49,12 @@ func isWriteMethod(method string) bool {
 }
 
 // idempotent 回傳冪等鍵中介層。沒有帶鍵或沒有 session 的請求直接放行。
-func idempotent(store IdempotencyStore, ew ErrorWriter, authorizeReplay HandlerFunc) gin.HandlerFunc {
+func idempotent(store IdempotencyStore, ew ErrorWriter, rt Route) gin.HandlerFunc {
+	// HTTP 方法不含空格。版本只影響請求比對，保留原本的帳號與冪等鍵，避免跨版重複寫入。
+	method := rt.Method
+	if rt.ReplayVersion != "" {
+		method += " " + rt.ReplayVersion
+	}
 	return func(c *gin.Context) {
 		raw := c.GetHeader(IdempotencyKeyHeader)
 		p := principal.From(c.Request.Context())
@@ -77,7 +82,7 @@ func idempotent(store IdempotencyStore, ew ErrorWriter, authorizeReplay HandlerF
 			return
 		}
 		c.Request.Body = io.NopCloser(bytes.NewReader(body))
-		hash := idempotency.HashRequest(c.Request.Method, c.Request.URL.RequestURI(), body)
+		hash := idempotency.HashRequest(method, c.Request.URL.RequestURI(), body)
 
 		ctx := c.Request.Context()
 		rec, found, err := store.Find(ctx, p.AccountID, key)
@@ -90,8 +95,8 @@ func idempotent(store IdempotencyStore, ew ErrorWriter, authorizeReplay HandlerF
 			case !bytes.Equal(rec.RequestHash, hash):
 				ew.Abort(c, apperr.ErrIdempotencyKeyMismatch)
 			case rec.Completed:
-				if authorizeReplay != nil {
-					if err := withoutBindingRecord(c, authorizeReplay); err != nil {
+				if rt.AuthorizeReplay != nil {
+					if err := withoutBindingRecord(c, rt.AuthorizeReplay); err != nil {
 						ew.Abort(c, err)
 						return
 					}

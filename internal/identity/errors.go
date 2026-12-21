@@ -19,7 +19,7 @@ var (
 	ErrTooManyAttempts           = apperr.RateLimited("IDENTITY_TOO_MANY_ATTEMPTS", "嘗試次數過多，請稍後再試")
 	ErrAccountBanned             = apperr.Forbidden("IDENTITY_ACCOUNT_BANNED", "帳號已被封禁")
 	ErrBanInvalid                = apperr.Invalid("IDENTITY_BAN_INVALID", "封禁資料不合法")
-	ErrBanConflict               = apperr.Conflict("IDENTITY_BAN_CONFLICT", "這個 Discord 帳號已有有效封禁")
+	ErrBanConflict               = apperr.Conflict("IDENTITY_BAN_CONFLICT", "這個對象已有有效封禁")
 	ErrBanAdminProtected         = apperr.Forbidden("IDENTITY_BAN_ADMIN_PROTECTED", "不能封禁管理員帳號")
 	ErrBanNotFound               = apperr.NotFound("IDENTITY_BAN_NOT_FOUND", "找不到指定的封禁紀錄")
 	ErrCharacterUnavailable      = apperr.Conflict("IDENTITY_CHARACTER_UNAVAILABLE", "這個角色已停用，無法使用")

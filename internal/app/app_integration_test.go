@@ -31,7 +31,6 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/crypto"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
-	"github.com/tian841224/oneshort-backend/internal/platform/imagefetch"
 	"github.com/tian841224/oneshort-backend/internal/platform/observability"
 	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
 	"github.com/tian841224/oneshort-backend/internal/platform/scheduler"
@@ -81,7 +80,6 @@ func testPlatform(t *testing.T, env config.Env, dc identity.DiscordClient, rdb *
 		MetricsBearerToken:  metricsToken,
 	}
 	return app.Platform{
-		Images:      imagefetch.NewFake(),
 		Config:      cfg,
 		Logger:      slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Clock:       testkit.NewClock(),

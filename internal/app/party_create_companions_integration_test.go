@@ -251,30 +251,42 @@ func TestPartyCreateCompanions_LocksCharactersInAscendingOrder(t *testing.T) {
 	// 縮短死結偵測時間，發生循環等待時由這個交易收到 40P01，不會被建隊交易的重試掩蓋。
 	_, err = tx.Exec(ctx, `SET LOCAL deadlock_timeout = '10ms'`)
 	require.NoError(t, err)
-	_, err = tx.Exec(ctx, `SELECT 1 FROM identity.characters WHERE id=$1 FOR SHARE`, small)
+	lockLarge, err := s.pool.Begin(ctx)
 	require.NoError(t, err)
+	defer func() { _ = testkit.Rollback(lockLarge) }()
+	var smallPID, largePID int
+	const share = `SELECT pg_backend_pid() FROM identity.characters WHERE id=$1 FOR SHARE`
+	require.NoError(t, tx.QueryRow(ctx, share, small).Scan(&smallPID))
+	require.NoError(t, lockLarge.QueryRow(ctx, share, large).Scan(&largePID))
+	// 比較兩次等待的語句起始時間，確認整組角色由同一道 SQL 依序上鎖。
+	waitingSince := func(blocker int) time.Time {
+		t.Helper()
+		var start time.Time
+		require.Eventually(t, func() bool {
+			return s.pool.QueryRow(ctx, `SELECT query_start FROM pg_stat_activity
+				WHERE datname=current_database() AND wait_event_type='Lock'
+				AND $1::int=ANY(pg_blocking_pids(pid)) AND query LIKE '%identity.characters%'`, blocker).Scan(&start) == nil
+		}, 10*time.Second, 20*time.Millisecond)
+		return start
+	}
 
 	done := make(chan result, 1)
 	go func() {
 		r, _ := s.send(t, http.MethodPost, "/parties", randomIP(), owner.token, body)
 		done <- r
 	}()
-	require.Eventually(t, func() bool {
-		var waiting bool
-		err := s.pool.QueryRow(ctx, `SELECT EXISTS (
-			SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
-			AND pid<>pg_backend_pid() AND wait_event_type='Lock' AND query LIKE '%identity.characters%'
-		)`).Scan(&waiting)
-		return err == nil && waiting
-	}, 10*time.Second, 20*time.Millisecond)
+	first := waitingSince(smallPID)
 
 	_, err = tx.Exec(ctx, `SELECT 1 FROM identity.characters WHERE id=$1 FOR SHARE`, large)
 	require.NoError(t, err, "建隊應依角色 ID 升序上鎖，不得與其他交易形成死結（SQLSTATE %s）", db.SQLState(err))
 	require.NoError(t, tx.Commit(ctx))
+	second := waitingSince(largePID)
+	require.NoError(t, lockLarge.Commit(ctx))
 
 	select {
 	case r := <-done:
 		require.Equal(t, http.StatusCreated, r.status, string(r.body))
+		require.True(t, first.Equal(second), "隊長與同行角色必須用同一道 SQL 鎖定")
 		var created partyBody
 		r.decode(t, &created)
 		require.Equal(t, large, created.Slots[0].Member.Character.ID)

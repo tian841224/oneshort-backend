@@ -20,7 +20,7 @@
    - `internal/identity/throttle.go` 以 Redis Lua 腳本原子更新（預扣、退回、全站失敗各一支） `pin_throttle:src:{ip}`、`pin_throttle:src_acct:{ip}:{account_id}` 與 `pin_throttle:global`，並依視窗與鎖定到期時間設定 `PX` TTL 自動過期。所有時間由注入的 `clock.Clock` 提供，不使用 Redis `TIME`。
    - Redis 連線或呼叫出錯時進入 5 秒冷卻並退回該實例的單機記憶體計算（含過期清理），切換與恢復各寫一筆 `warn`／`info` log；單純瀏覽與合法登入不受 Redis 暫時中斷阻擋。
 2. **節流與 PIN 驗證移出 PostgreSQL 寫入交易**：
-   - 適用範圍更新（2026-12-22，[C177](../design/08-confirmed-decisions.md)）：以下預扣及驗證只適用於登入既有會員。註冊或訪客原地升級若遇角色代碼已占用，直接回 409 `IDENTITY_CODE_TAKEN`，不預扣 PIN 嘗試、不切換帳號。訪客登入既有帳號依 C84 結束訪客身分，保留下文原始決策以便追溯。
+   - 適用範圍更新（2026-12-22，[C180](../design/08-confirmed-decisions.md)）：以下預扣及驗證只適用於登入既有會員。註冊或訪客原地升級若遇角色代碼已占用，直接回 409 `IDENTITY_CODE_TAKEN`，不預扣 PIN 嘗試、不切換帳號。訪客登入既有帳號依 C84 結束訪客身分，保留下文原始決策以便追溯。
    - `QuickLogin` 先以無鎖讀取確認代碼是否存在，若存在則於交易外先預扣一次嘗試（同一支腳本檢查鎖定並計數，避免並行請求超過門檻）再驗證 PIN，通過後退回預扣；被鎖或 PIN 錯誤時直接回錯，**不開啟 PostgreSQL 寫入交易**。
    - 只有 PIN 驗證通過後才進入單一交易處理鎖帳號／角色、封禁與軟刪除檢查、訪客升級／合併、建立 session；若並發期間 PIN 被變更，交易內重驗失敗會 rollback 並於交易外補記失敗次數。
    - 交易成功後才清除 `src_acct` key，不清除 `src` 與 `global`。

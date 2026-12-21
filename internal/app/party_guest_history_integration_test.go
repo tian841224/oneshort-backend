@@ -72,7 +72,7 @@ func TestPartyChat_LoginKeepsOnlyMemberAccess(t *testing.T) {
 }
 
 func TestPartyHistory_LoginWhileSettingsCancelApplications(t *testing.T) {
-	for _, method := range []string{"quick", "discord"} {
+	for _, method := range []string{"quick", "discord", "banned-upgrade"} {
 		t.Run(method, func(t *testing.T) {
 			s, dc := newIdentityServerWithDiscord(t)
 			leader := s.member(t, "MERGESET", 80)
@@ -88,6 +88,14 @@ func TestPartyHistory_LoginWhileSettingsCancelApplications(t *testing.T) {
 			s.logoutBeforeGuest(t, owner)
 			pending, _ := s.apply(t, guest, party.ID, "", 201)
 			require.Equal(t, "PENDING", pending.Status)
+
+			var grant pendingDiscordUpgrade
+			if method == "banned-upgrade" {
+				grant = s.pendingUpgrade(t, dc, guest.token, "banned-during-settings")
+				_, err := s.pool.Exec(t.Context(), `INSERT INTO identity.bans (id, provider, subject, created_at)
+					VALUES ($1, 'DISCORD', 'banned-during-settings', $2)`, uuid.New(), s.clk.Now())
+				require.NoError(t, err)
+			}
 
 			// 暫停在寫入通知之前。等登入交易開始等隊伍鎖，再確認兩份通知都能通過帳號外鍵檢查。
 			ctx := t.Context()
@@ -115,9 +123,12 @@ func TestPartyHistory_LoginWhileSettingsCancelApplications(t *testing.T) {
 			login := make(chan result, 1)
 			go func() {
 				var r result
-				if method == "discord" {
+				switch method {
+				case "banned-upgrade":
+					r, _ = s.confirmUpgrade(t, guest.token, grant, upgradeBody)
+				case "discord":
 					r, _ = guestDiscordLogin(t, s, dc, guest.token, subject)
-				} else {
+				default:
 					r, _ = s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token, `{"code":"MERGEHIS","pin":"1234"}`)
 				}
 				login <- r
@@ -127,6 +138,11 @@ func TestPartyHistory_LoginWhileSettingsCancelApplications(t *testing.T) {
 			for operation, done := range map[string]chan result{"設定": settings, "登入": login} {
 				select {
 				case r := <-done:
+					if operation == "登入" && method == "banned-upgrade" {
+						require.Equal(t, http.StatusForbidden, r.status, string(r.body))
+						require.Equal(t, "IDENTITY_ACCOUNT_BANNED", problem(t, r).Code)
+						continue
+					}
 					if operation == "登入" {
 						requireGuestExit(t, r, false, 0)
 					}
@@ -151,6 +167,68 @@ func TestPartyHistory_LoginWhileSettingsCancelApplications(t *testing.T) {
 			require.Equal(t, 1, n)
 		})
 	}
+}
+
+func TestPartyHistory_BannedUpgradeWhileLeaderKicksGuest(t *testing.T) {
+	s, dc := newIdentityServerWithDiscord(t)
+	ctx := t.Context()
+	leader := s.member(t, "KICKBAN", 80)
+	guest := s.guestActor(t)
+	party, _ := s.createParty(t, leader, createBody(leader.characterID, s.firstRaidTargetID(t), `"slots":[{},{}]`), http.StatusCreated)
+	s.apply(t, guest, party.ID, "", http.StatusCreated)
+	var memberID uuid.UUID
+	require.NoError(t, s.pool.QueryRow(ctx, `SELECT id FROM party.party_members
+		WHERE party_id=$1 AND character_id=$2 AND left_at IS NULL`, party.ID, guest.characterID).Scan(&memberID))
+	grant := s.pendingUpgrade(t, dc, guest.token, "banned-before-kick")
+	_, err := s.pool.Exec(ctx, `INSERT INTO identity.bans (id, provider, subject, created_at)
+		VALUES ($1, 'DISCORD', 'banned-before-kick', $2)`, uuid.New(), s.clk.Now())
+	require.NoError(t, err)
+	// 隊長已鎖住隊伍。讓確認交易等候隊伍鎖後，才放行離隊通知對訪客角色的外鍵檢查。
+	_, err = s.pool.Exec(ctx, `CREATE FUNCTION messaging.pause_departure() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			PERFORM pg_advisory_xact_lock(63493);
+			PERFORM set_config('lock_timeout','500ms',true);
+			RETURN NEW;
+		END $$;
+		CREATE TRIGGER pause_departure BEFORE INSERT ON messaging.notifications
+		FOR EACH ROW WHEN (NEW.type='party.member_left')
+		EXECUTE FUNCTION messaging.pause_departure()`)
+	require.NoError(t, err)
+	tx, err := s.pool.Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = testkit.Rollback(tx) }()
+	var blocker int
+	require.NoError(t, tx.QueryRow(ctx, `SELECT pg_backend_pid() FROM pg_advisory_xact_lock(63493)`).Scan(&blocker))
+	kick := make(chan result, 1)
+	go func() {
+		path := "/parties/" + party.ID.String() + "/members/" + memberID.String()
+		r, _ := s.send(t, http.MethodDelete, path, randomIP(), leader.token, "")
+		kick <- r
+	}()
+	writer := s.waitForPartyQueryLock(t, blocker, "messaging.notifications")
+	confirm := make(chan result, 1)
+	go func() {
+		r, _ := s.confirmUpgrade(t, guest.token, grant, upgradeBody)
+		confirm <- r
+	}()
+	s.waitForPartyQueryLock(t, writer, "party.parties")
+	require.NoError(t, tx.Commit(ctx))
+	wait := func(done <-chan result) result {
+		select {
+		case r := <-done:
+			return r
+		case <-time.After(8 * time.Second):
+			t.Fatal("等待移除隊員與拒絕升級完成逾時")
+			return result{}
+		}
+	}
+	kicked, denied := wait(kick), wait(confirm)
+	require.Equal(t, http.StatusNoContent, kicked.status, string(kicked.body))
+	require.Equal(t, http.StatusForbidden, denied.status, string(denied.body))
+	require.Equal(t, "IDENTITY_ACCOUNT_BANNED", problem(t, denied).Code)
+	require.Len(t, filter(s.notificationTypes(t, leader), "party.member_left"), 1)
+	require.Len(t, filter(s.notificationTypes(t, guest), "party.member_kicked"), 1)
+	require.Equal(t, 1, s.outboxCount(t, "party.member_left", party.ID))
 }
 
 func TestPartyHistory_LoginSessionExpiresWhileWaitingForAccount(t *testing.T) {

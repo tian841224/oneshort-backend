@@ -216,7 +216,7 @@ FROM identity.characters
 WHERE account_id = $1
   AND is_primary = true
   AND deleted_at IS NULL
-FOR UPDATE
+FOR NO KEY UPDATE
 `
 
 type GetPrimaryCharacterForUpdateRow struct {
@@ -228,7 +228,7 @@ type GetPrimaryCharacterForUpdateRow struct {
 	Level      int16
 }
 
-// 上鎖並讀取帳號目前未刪除的主角色（用於訪客原地升級）。
+// 鎖定訪客原地升級使用的主角色，同時允許隊伍通知檢查角色外鍵。
 func (q *Queries) GetPrimaryCharacterForUpdate(ctx context.Context, accountID uuid.UUID) (GetPrimaryCharacterForUpdateRow, error) {
 	row := q.db.QueryRow(ctx, getPrimaryCharacterForUpdate, accountID)
 	var i GetPrimaryCharacterForUpdateRow
@@ -245,11 +245,8 @@ func (q *Queries) GetPrimaryCharacterForUpdate(ctx context.Context, accountID uu
 
 const hasActiveBanForAccount = `-- name: HasActiveBanForAccount :one
 SELECT EXISTS (
-    SELECT 1
-    FROM identity.auth_identities AS i
-    JOIN identity.bans AS b ON b.provider = i.provider AND b.subject = i.subject
-    WHERE i.account_id = $1
-      AND b.lifted_at IS NULL
+    SELECT 1 FROM identity.unlifted_account_bans_v AS b
+    WHERE b.account_id = $1::uuid
       AND (b.banned_until IS NULL OR b.banned_until > $2)
 )::boolean
 `
@@ -259,7 +256,7 @@ type HasActiveBanForAccountParams struct {
 	Now       *time.Time
 }
 
-// 檢查帳號綁定的外部登入方式目前是否有效封禁（未解除且未過期）。
+// 平台帳號或目前綁定的 Discord 任一仍有效封禁，就不能登入。
 func (q *Queries) HasActiveBanForAccount(ctx context.Context, arg HasActiveBanForAccountParams) (bool, error) {
 	row := q.db.QueryRow(ctx, hasActiveBanForAccount, arg.AccountID, arg.Now)
 	var column_1 bool

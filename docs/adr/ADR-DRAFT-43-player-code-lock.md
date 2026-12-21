@@ -10,7 +10,7 @@ covers:
   - internal/app/player_code_log_integration_test.go
 ---
 
-# ADR-DRAFT-42　玩家代碼撞碼時避免資料庫記錄鍵值
+# ADR-DRAFT-43　玩家代碼撞碼時避免資料庫記錄鍵值
 
 - 狀態　草稿
 - 日期　2026-12-21
@@ -18,7 +18,7 @@ covers:
 
 ## 背景
 
-[C175](../design/08-confirmed-decisions.md) 要求玩家代碼全域唯一且僅本人可見。在一次性 PostgreSQL 16 上，兩人使用同一代碼會觸發唯一鍵錯誤，伺服器已在 `DETAIL` 寫入代碼，應用程式只能控制之後的 409 回應。
+[C178](../design/08-confirmed-decisions.md) 要求玩家代碼全域唯一且僅本人可見。在一次性 PostgreSQL 16 上，兩人使用同一代碼會觸發唯一鍵錯誤，伺服器已在 `DETAIL` 寫入代碼，應用程式只能控制之後的 409 回應。
 
 ## 決策
 

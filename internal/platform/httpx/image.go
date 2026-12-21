@@ -8,7 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// publicImageCacheControl 是圖片回應的瀏覽器快取時間；伺服器不存副本，原圖變更最多這麼久後才反映。
+// 上傳圖示可公開快取一小時，前端依 icon_version 更新讀取網址。
 const publicImageCacheControl = "public, max-age=3600"
 
 // WritePublicImage 以 200 輸出圖片並允許公開快取。先移除這次請求可能已寫入的 Set-Cookie

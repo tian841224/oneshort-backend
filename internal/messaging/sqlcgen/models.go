@@ -99,6 +99,13 @@ type GuildGuildBossConfig struct {
 	UpdatedAt    time.Time
 }
 
+type GuildGuildIcon struct {
+	GuildID     uuid.UUID
+	ContentType string
+	Data        []byte
+	Version     string
+}
+
 type GuildGuildJoinRequest struct {
 	ID        uuid.UUID
 	GuildID   uuid.UUID
@@ -174,13 +181,14 @@ type IdentityAuthIdentity struct {
 type IdentityBan struct {
 	ID          uuid.UUID
 	Provider    string
-	Subject     string
+	Subject     *string
 	Reason      *string
 	BannedBy    *uuid.UUID
 	BannedUntil *time.Time
 	CreatedAt   time.Time
 	LiftedAt    *time.Time
 	LiftedBy    *uuid.UUID
+	AccountID   *uuid.UUID
 }
 
 type IdentityCharacter struct {
@@ -196,6 +204,13 @@ type IdentityCharacter struct {
 	DeletedAt  *time.Time
 	AvatarUrl  *string
 	PlayerCode *string
+}
+
+type IdentityCharacterIcon struct {
+	CharacterID uuid.UUID
+	ContentType string
+	Data        []byte
+	Version     string
 }
 
 type IdentityCharacterProfilesV struct {
@@ -239,6 +254,11 @@ type IdentitySession struct {
 	RevokedAt          *time.Time
 	UserAgent          *string
 	Ip                 *netip.Addr
+}
+
+type IdentityUnliftedAccountBansV struct {
+	AccountID   uuid.UUID
+	BannedUntil *time.Time
 }
 
 type MessagingChatMessage struct {
@@ -310,6 +330,19 @@ type ModerationBugReport struct {
 	ReporterAccountID *uuid.UUID
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
+	Visibility        string
+	HiddenAt          *time.Time
+	HiddenBy          *uuid.UUID
+	HiddenReason      *string
+}
+
+type ModerationBugReportVisibilityLog struct {
+	ID         int64
+	ReportID   uuid.UUID
+	ActorID    uuid.UUID
+	Visibility string
+	Reason     *string
+	ChangedAt  time.Time
 }
 
 type ModerationDemoAnnouncementSeed struct {

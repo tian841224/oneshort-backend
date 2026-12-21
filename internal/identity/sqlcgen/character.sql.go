@@ -55,12 +55,12 @@ func (q *Queries) ClearSessionsCurrentCharacter(ctx context.Context, arg ClearSe
 
 const createCharacter = `-- name: CreateCharacter :exec
 INSERT INTO identity.characters (
-    id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, avatar_url, player_code
+    id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, player_code
 )
 VALUES (
     $1, $2, $3, $4,
     $5, $6, $7, $8, $8,
-    $9, $10
+    $9
 )
 `
 
@@ -73,7 +73,6 @@ type CreateCharacterParams struct {
 	Level      int16
 	IsPrimary  bool
 	CreatedAt  time.Time
-	AvatarUrl  *string
 	PlayerCode *string
 }
 
@@ -88,7 +87,6 @@ func (q *Queries) CreateCharacter(ctx context.Context, arg CreateCharacterParams
 		arg.Level,
 		arg.IsPrimary,
 		arg.CreatedAt,
-		arg.AvatarUrl,
 		arg.PlayerCode,
 	)
 	return err
@@ -118,22 +116,6 @@ func (q *Queries) FindPINUpdateTarget(ctx context.Context, arg FindPINUpdateTarg
 	var pin_hash *string
 	err := row.Scan(&pin_hash)
 	return pin_hash, err
-}
-
-const getActiveCharacterAvatarURL = `-- name: GetActiveCharacterAvatarURL :one
-SELECT avatar_url
-FROM identity.characters
-WHERE id = $1
-  AND deleted_at IS NULL
-  AND avatar_url IS NOT NULL
-`
-
-// 取得未停用角色已儲存的頭像連結；角色不存在、已停用或沒有設定頭像時查不到列。
-func (q *Queries) GetActiveCharacterAvatarURL(ctx context.Context, id uuid.UUID) (*string, error) {
-	row := q.db.QueryRow(ctx, getActiveCharacterAvatarURL, id)
-	var avatar_url *string
-	err := row.Scan(&avatar_url)
-	return avatar_url, err
 }
 
 const getCharacterForShare = `-- name: GetCharacterForShare :one
@@ -213,37 +195,44 @@ func (q *Queries) IsPlayerCodeTaken(ctx context.Context, playerCode string) (boo
 
 const listCharactersByAccount = `-- name: ListCharactersByAccount :many
 
-SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url, player_code
-FROM identity.characters
-WHERE account_id = $1
-ORDER BY created_at ASC, id ASC
+SELECT c.id, c.account_id, c.code, c.name, c.job_class_id, c.level, c.is_primary, c.created_at, c.updated_at, c.deleted_at, c.avatar_url, c.player_code, i.version AS icon_version
+FROM identity.characters AS c
+LEFT JOIN identity.character_icons AS i ON i.character_id = c.id AND c.deleted_at IS NULL
+WHERE c.account_id = $1
+ORDER BY c.created_at ASC, c.id ASC
 `
+
+type ListCharactersByAccountRow struct {
+	IdentityCharacter IdentityCharacter
+	IconVersion       *string
+}
 
 // 用途：角色管理、切換目前角色與更新 PIN 的 SQL 查詢與寫入。
 // 時間一律由程式以注入的 clock 傳入，資料表沒有預設值。
 // 依建立時間升序回傳帳號的全部角色（包含已停用角色）。
-func (q *Queries) ListCharactersByAccount(ctx context.Context, accountID uuid.UUID) ([]IdentityCharacter, error) {
+func (q *Queries) ListCharactersByAccount(ctx context.Context, accountID uuid.UUID) ([]ListCharactersByAccountRow, error) {
 	rows, err := q.db.Query(ctx, listCharactersByAccount, accountID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []IdentityCharacter{}
+	items := []ListCharactersByAccountRow{}
 	for rows.Next() {
-		var i IdentityCharacter
+		var i ListCharactersByAccountRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.AccountID,
-			&i.Code,
-			&i.Name,
-			&i.JobClassID,
-			&i.Level,
-			&i.IsPrimary,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.DeletedAt,
-			&i.AvatarUrl,
-			&i.PlayerCode,
+			&i.IdentityCharacter.ID,
+			&i.IdentityCharacter.AccountID,
+			&i.IdentityCharacter.Code,
+			&i.IdentityCharacter.Name,
+			&i.IdentityCharacter.JobClassID,
+			&i.IdentityCharacter.Level,
+			&i.IdentityCharacter.IsPrimary,
+			&i.IdentityCharacter.CreatedAt,
+			&i.IdentityCharacter.UpdatedAt,
+			&i.IdentityCharacter.DeletedAt,
+			&i.IdentityCharacter.AvatarUrl,
+			&i.IdentityCharacter.PlayerCode,
+			&i.IconVersion,
 		); err != nil {
 			return nil, err
 		}
@@ -405,10 +394,9 @@ SET code = $1,
     level = $5,
     is_primary = $6,
     updated_at = $7,
-    deleted_at = $8,
-    avatar_url = $9
-WHERE id = $10
-  AND account_id = $11
+    deleted_at = $8
+WHERE id = $9
+  AND account_id = $10
 RETURNING id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url, player_code
 `
 
@@ -421,12 +409,11 @@ type UpdateCharacterParams struct {
 	IsPrimary  bool
 	UpdatedAt  time.Time
 	DeletedAt  *time.Time
-	AvatarUrl  *string
 	ID         uuid.UUID
 	AccountID  uuid.UUID
 }
 
-// 更新指定帳號的角色資料、頭像與停用狀態。
+// 更新指定帳號的角色資料與停用狀態。
 func (q *Queries) UpdateCharacter(ctx context.Context, arg UpdateCharacterParams) (IdentityCharacter, error) {
 	row := q.db.QueryRow(ctx, updateCharacter,
 		arg.Code,
@@ -437,7 +424,6 @@ func (q *Queries) UpdateCharacter(ctx context.Context, arg UpdateCharacterParams
 		arg.IsPrimary,
 		arg.UpdatedAt,
 		arg.DeletedAt,
-		arg.AvatarUrl,
 		arg.ID,
 		arg.AccountID,
 	)

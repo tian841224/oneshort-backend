@@ -1,4 +1,4 @@
-// 用途：更新公會設定的寫入用例：支援三態部分更新、HTML 白名單清洗、密碼雜湊、交易外讀取圖示與人數下限檢查。
+// 用途：更新公會設定的寫入用例：支援三態部分更新、HTML 白名單清洗、密碼雜湊、交易外驗證圖示與人數下限檢查。
 
 package guild
 
@@ -14,6 +14,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/crypto"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
+	"github.com/tian841224/oneshort-backend/internal/platform/iconfile"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 	"github.com/tian841224/oneshort-backend/internal/platform/sanitize"
 )
@@ -22,12 +23,12 @@ import (
 type UpdateInput struct {
 	Name            opt.Optional[string]
 	DescriptionHTML opt.Optional[string]
-	IconURL         opt.Optional[string]
+	IconBase64      opt.Optional[string]
 	JoinMode        opt.Optional[domain.JoinMode]
 	Password        opt.Optional[string]
 	Capacity        opt.Optional[int32]
 	MinLevel        opt.Optional[int16]
-	// ImageQuotaSubject 是讀取新圖示連結前扣 media_preview 額度的對象，由 handler 依來源 IP 算出。
+	// ImageQuotaSubject 是圖示上傳額度的來源 IP 識別值。
 	ImageQuotaSubject string
 }
 
@@ -39,7 +40,12 @@ func (m *Module) UpdateGuild(ctx context.Context, p principal.Principal, guildID
 	if p.Kind != principal.KindMember {
 		return Detail{}, apperr.ErrMemberRequired
 	}
-	patch, emptyPasswordSent, err := m.prepareUpdatePatch(ctx, guildID, in)
+	patch, emptyPasswordSent, err := prepareUpdatePatch(in)
+	if err != nil {
+		return Detail{}, err
+	}
+
+	icon, err := iconfile.Prepare(ctx, in.IconBase64.Apply(nil), m.limiter, in.ImageQuotaSubject, domain.ErrInvalid)
 	if err != nil {
 		return Detail{}, err
 	}
@@ -89,7 +95,6 @@ func (m *Module) UpdateGuild(ctx context.Context, p principal.Principal, guildID
 		if err := q.UpdateGuild(ctx, sqlcgen.UpdateGuildParams{
 			Name:            snap.Name,
 			DescriptionHtml: snap.DescriptionHTML,
-			IconUrl:         snap.IconURL,
 			JoinMode:        string(snap.JoinMode),
 			PasswordHash:    snap.PasswordHash,
 			Capacity:        snap.Capacity,
@@ -98,6 +103,11 @@ func (m *Module) UpdateGuild(ctx context.Context, p principal.Principal, guildID
 			ID:              snap.ID,
 		}); err != nil {
 			return fmt.Errorf("guild.UpdateGuild: 更新公會失敗: %w", err)
+		}
+		if in.IconBase64.IsSet() {
+			if err := writeGuildIcon(ctx, q, guildID, icon); err != nil {
+				return err
+			}
 		}
 		if err := m.publish(ctx, tx, agg.PullEvents(), nil); err != nil {
 			return err
@@ -115,9 +125,8 @@ func (m *Module) UpdateGuild(ctx context.Context, p principal.Principal, guildID
 	return out, nil
 }
 
-// prepareUpdatePatch 在交易外完成全部輸入驗證，最後才讀取新的圖示連結，其他欄位不合法時不連線。
-// 與目前已儲存的圖示相同時不重新讀取也不扣額度，讓已儲存的連結失效後仍能修改其他欄位。
-func (m *Module) prepareUpdatePatch(ctx context.Context, guildID uuid.UUID, in UpdateInput) (domain.UpdatePatch, bool, error) {
+// prepareUpdatePatch 在交易外驗證公會設定、清洗簡介並雜湊密碼。
+func prepareUpdatePatch(in UpdateInput) (domain.UpdatePatch, bool, error) {
 	if in.Name.IsNull() {
 		return domain.UpdatePatch{}, false, domain.ErrInvalid.WithFields(apperr.FieldError{
 			Field: "name", Code: domain.ErrInvalid.Code, Message: "公會名稱不可為空",
@@ -139,15 +148,6 @@ func (m *Module) prepareUpdatePatch(ctx context.Context, guildID uuid.UUID, in U
 			return domain.UpdatePatch{}, false, err
 		}
 		descPatch = opt.Of(s)
-	}
-
-	var icon *string
-	if v, ok := in.IconURL.Value(); ok {
-		validated, err := validateIcon(v)
-		if err != nil {
-			return domain.UpdatePatch{}, false, err
-		}
-		icon = validated
 	}
 
 	if in.JoinMode.IsNull() {
@@ -190,23 +190,9 @@ func (m *Module) prepareUpdatePatch(ctx context.Context, guildID uuid.UUID, in U
 		}
 	}
 
-	if icon != nil {
-		unchanged, err := m.iconUnchanged(ctx, guildID, *icon)
-		if err != nil {
-			return domain.UpdatePatch{}, false, err
-		}
-		if unchanged {
-			icon = nil
-		}
-	}
-	if err := m.checkIcon(ctx, icon, in.ImageQuotaSubject); err != nil {
-		return domain.UpdatePatch{}, false, err
-	}
-
 	return domain.UpdatePatch{
 		Name:        in.Name,
 		Description: descPatch,
-		IconURL:     in.IconURL,
 		JoinMode:    in.JoinMode,
 		NewPassword: hashedPassword,
 		Capacity:    in.Capacity,

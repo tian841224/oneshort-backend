@@ -1362,10 +1362,13 @@
             "maxLength": 4000,
             "type": "string"
           },
-          "icon_url": {
-            "description": "可公開讀取的 HTTPS 圖片直連，最多 512 字，不能含空白、控制字元與帳密；去掉前後空白後是空的視為未填。伺服器儲存前會實際讀取，原始檔不可超過 524,288 位元組，格式須為 PNG、JPEG、GIF 或 WebP。讀取前扣 media_preview 額度（依 IP、與 POST /media/previews 共用，不足回 429）。",
-            "maxLength": 512,
-            "type": "string"
+          "icon_base64": {
+            "description": "本機圖檔的標準 Base64 字串，不含 data URI 前綴。限 PNG、JPEG、GIF 或 WebP，最多 512 KiB，長寬各不超過 4096 像素。上傳後任何人皆可讀取。省略或 null 使用內建 ICON。",
+            "maxLength": 699052,
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "join_mode": {
             "$ref": "#/components/schemas/GuildJoinMode"
@@ -1450,7 +1453,8 @@
               "null"
             ]
           },
-          "icon_url": {
+          "icon_version": {
+            "description": "上傳圖示的版本。null 時顯示內建 ICON，毋須發送圖片請求。有版本時在公開讀取網址附加 ?v={icon_version}。",
             "type": [
               "string",
               "null"
@@ -1500,7 +1504,7 @@
           "created_at",
           "created_by",
           "description_html",
-          "icon_url",
+          "icon_version",
           "id",
           "join_mode",
           "member_count",
@@ -2258,7 +2262,8 @@
               "null"
             ]
           },
-          "icon_url": {
+          "icon_version": {
+            "description": "上傳圖示的版本。null 時顯示內建 ICON，毋須發送圖片請求。有版本時在公開讀取網址附加 ?v={icon_version}。",
             "type": [
               "string",
               "null"
@@ -2298,7 +2303,7 @@
           "capacity",
           "created_at",
           "description_html",
-          "icon_url",
+          "icon_version",
           "id",
           "join_mode",
           "joined_at",
@@ -2558,7 +2563,8 @@
               "null"
             ]
           },
-          "icon_url": {
+          "icon_version": {
+            "description": "上傳圖示的版本。null 時顯示內建 ICON，毋須發送圖片請求。有版本時在公開讀取網址附加 ?v={icon_version}。",
             "type": [
               "string",
               "null"
@@ -2591,7 +2597,7 @@
           "capacity",
           "created_at",
           "description_html",
-          "icon_url",
+          "icon_version",
           "id",
           "join_mode",
           "member_count",
@@ -2652,9 +2658,9 @@
               "null"
             ]
           },
-          "icon_url": {
-            "description": "可公開讀取的 HTTPS 圖片直連，最多 512 字，不能含空白、控制字元與帳密；傳 null 或去掉前後空白後是空的會清除圖示。與已儲存的值不同時，伺服器儲存前會實際讀取，原始檔不可超過 524,288 位元組，格式須為 PNG、JPEG、GIF 或 WebP。讀取前扣 media_preview 額度（依 IP、與 POST /media/previews 共用，不足回 429）。與已儲存的值相同時不讀取也不扣額度。",
-            "maxLength": 512,
+          "icon_base64": {
+            "description": "本機圖檔的標準 Base64 字串，不含 data URI 前綴。限 PNG、JPEG、GIF 或 WebP，最多 512 KiB，長寬各不超過 4096 像素。上傳後任何人皆可讀取。省略保留原設定，傳 null 恢復內建 ICON。",
+            "maxLength": 699052,
             "type": [
               "string",
               "null"
@@ -2762,6 +2768,14 @@
       },
       "IdentityBan": {
         "properties": {
+          "account_id": {
+            "description": "本輪對象是平台會員帳號時才有。",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "banned_by": {
             "format": "uuid",
             "type": [
@@ -2781,6 +2795,7 @@
             "type": "string"
           },
           "discord_id": {
+            "description": "本輪對象是 Discord 身分時才有。",
             "type": "string"
           },
           "id": {
@@ -2815,7 +2830,6 @@
           "banned_by",
           "banned_until",
           "created_at",
-          "discord_id",
           "id",
           "lifted_at",
           "lifted_by",
@@ -2881,13 +2895,6 @@
       },
       "IdentityCharacterResponse": {
         "properties": {
-          "avatar_url": {
-            "description": "已儲存的頭像連結，沒有設定時為 null。畫面顯示請使用 GET /characters/{characterId}/avatar。",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "code": {
             "type": [
               "string",
@@ -2897,6 +2904,13 @@
           "created_at": {
             "format": "date-time",
             "type": "string"
+          },
+          "icon_version": {
+            "description": "上傳圖示的版本。null 時顯示內建 ICON，毋須發送圖片請求。有版本時在公開讀取網址附加 ?v={icon_version}。",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "id": {
             "format": "uuid",
@@ -2932,9 +2946,9 @@
           }
         },
         "required": [
-          "avatar_url",
           "code",
           "created_at",
+          "icon_version",
           "id",
           "is_active",
           "is_primary",
@@ -2948,19 +2962,19 @@
       },
       "IdentityCreateCharacterRequest": {
         "properties": {
-          "avatar_url": {
-            "description": "選填。可公開讀取的 HTTPS 圖片直連，最多 512 字；伺服器儲存前會實際讀取，原始檔不可超過 524,288 位元組，格式須為 PNG、JPEG、GIF 或 WebP。讀取前扣 media_preview 額度（依 IP、與 POST /media/previews 共用，不足回 429）。",
-            "maxLength": 512,
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "code": {
             "description": "伺服器去掉前後空白後必須是 1 到 8 個半形英數字，小寫字母會轉成大寫。",
             "maxLength": 8,
             "minLength": 1,
             "type": "string"
+          },
+          "icon_base64": {
+            "description": "本機圖檔的標準 Base64 字串，不含 data URI 前綴。限 PNG、JPEG、GIF 或 WebP，最多 512 KiB，長寬各不超過 4096 像素。上傳後任何人皆可讀取。省略或 null 使用內建 ICON。",
+            "maxLength": 699052,
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "job_class_id": {
             "description": "必須是存在的職業。",
@@ -3332,6 +3346,13 @@
               "null"
             ]
           },
+          "icon_version": {
+            "description": "上傳圖示的版本。null 時顯示內建 ICON，毋須發送圖片請求。有版本時在公開讀取網址附加 ?v={icon_version}。",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "id": {
             "format": "uuid",
             "type": "string"
@@ -3361,6 +3382,7 @@
         },
         "required": [
           "code",
+          "icon_version",
           "id",
           "job_class_id",
           "level",
@@ -3397,19 +3419,6 @@
           "character",
           "login_methods",
           "session"
-        ],
-        "type": "object"
-      },
-      "IdentityMediaPreviewRequest": {
-        "properties": {
-          "url": {
-            "description": "要預覽的 HTTPS 圖片直連，最多 512 字；伺服器會實際讀取，原始檔不可超過 524,288 位元組，格式須為 PNG、JPEG、GIF 或 WebP。",
-            "maxLength": 512,
-            "type": "string"
-          }
-        },
-        "required": [
-          "url"
         ],
         "type": "object"
       },
@@ -3613,19 +3622,19 @@
       },
       "IdentityUpdateCharacterRequest": {
         "properties": {
-          "avatar_url": {
-            "description": "可公開讀取的 HTTPS 圖片直連，最多 512 字；與已儲存的值不同時，伺服器儲存前會實際讀取，原始檔不可超過 524,288 位元組，格式須為 PNG、JPEG、GIF 或 WebP。讀取前扣 media_preview 額度（依 IP、與 POST /media/previews 共用，不足回 429）。與已儲存的值相同時不讀取也不扣額度。傳 null 清除。",
-            "maxLength": 512,
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "code": {
             "description": "有傳時才檢查。伺服器去掉前後空白後必須是 1 到 8 個半形英數字，小寫字母會轉成大寫。",
             "maxLength": 8,
             "minLength": 1,
             "type": "string"
+          },
+          "icon_base64": {
+            "description": "本機圖檔的標準 Base64 字串，不含 data URI 前綴。限 PNG、JPEG、GIF 或 WebP，最多 512 KiB，長寬各不超過 4096 像素。上傳後任何人皆可讀取。省略保留原設定，傳 null 恢復內建 ICON。",
+            "maxLength": 699052,
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "is_active": {
             "type": "boolean"
@@ -4084,6 +4093,26 @@
               "null"
             ]
           },
+          "hidden_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hidden_by": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hidden_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "id": {
             "format": "uuid",
             "type": "string"
@@ -4104,6 +4133,9 @@
           "updated_at": {
             "format": "date-time",
             "type": "string"
+          },
+          "visibility": {
+            "$ref": "#/components/schemas/ModerationReportVisibility"
           }
         },
         "required": [
@@ -4111,11 +4143,15 @@
           "created_at",
           "description",
           "developer_reply",
+          "hidden_at",
+          "hidden_by",
+          "hidden_reason",
           "id",
           "reporter_account_id",
           "status",
           "title",
-          "updated_at"
+          "updated_at",
+          "visibility"
         ],
         "type": "object"
       },
@@ -4196,6 +4232,14 @@
       },
       "ModerationBanRequest": {
         "properties": {
+          "account_id": {
+            "description": "與 discord_id 必須擇一。指定現有平台會員的帳號 ID。",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "banned_until": {
             "description": "必須晚於目前時間；未填代表永久封禁。",
             "format": "date-time",
@@ -4205,9 +4249,12 @@
             ]
           },
           "discord_id": {
-            "description": "1 到 64 位半形數字，不能有前導零。",
+            "description": "與 account_id 必須擇一。1 到 64 位半形數字，不能有前導零。",
             "pattern": "^[1-9][0-9]{0,63}$",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "reason": {
             "description": "原因長度以原始輸入的字元數計算，上限 500 字；只有空白時視為未填。",
@@ -4218,9 +4265,6 @@
             ]
           }
         },
-        "required": [
-          "discord_id"
-        ],
         "type": "object"
       },
       "ModerationBugReport": {
@@ -4341,6 +4385,13 @@
         ],
         "type": "object"
       },
+      "ModerationReportVisibility": {
+        "enum": [
+          "PUBLIC",
+          "HIDDEN"
+        ],
+        "type": "string"
+      },
       "ModerationSubmitBugReportRequest": {
         "properties": {
           "contact": {
@@ -4398,8 +4449,21 @@
               "null"
             ]
           },
+          "hidden_reason": {
+            "description": "限隱藏時傳入，不能全空白。傳 null 清除原因。",
+            "maxLength": 500,
+            "minLength": 1,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "status": {
             "$ref": "#/components/schemas/ModerationBugReportStatus"
+          },
+          "visibility": {
+            "$ref": "#/components/schemas/ModerationReportVisibility",
+            "description": "PUBLIC 恢復公開，HIDDEN 隱藏。省略時保留原公開範圍。"
           }
         },
         "type": "object"
@@ -7858,8 +7922,18 @@
             "name": "discord_id",
             "required": false,
             "schema": {
-              "description": "1 到 64 位半形數字，不能有前導零。",
+              "description": "只列指定 Discord 身分的封禁。1 到 64 位半形數字，不能有前導零，不能與 account_id 同時使用。",
               "pattern": "^[1-9][0-9]{0,63}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "account_id",
+            "required": false,
+            "schema": {
+              "description": "只列指定平台帳號的封禁，不能與 discord_id 同時使用。",
+              "format": "uuid",
               "type": "string"
             }
           },
@@ -8851,6 +8925,21 @@
             },
             "description": "已受理，等待確認"
           },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "拒絕請求。只有封禁導致原訪客身分結束時，才清除 session 和升級授權 cookie 並帶 X-Oneshort-Session: changed。",
+            "headers": {
+              "X-Oneshort-Session": {
+                "$ref": "#/components/headers/SessionChanged"
+              }
+            }
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
           },
@@ -8897,6 +8986,21 @@
               }
             },
             "description": "成功",
+            "headers": {
+              "X-Oneshort-Session": {
+                "$ref": "#/components/headers/SessionChanged"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "拒絕請求。只有封禁導致原訪客身分結束時，才清除 session 和升級授權 cookie 並帶 X-Oneshort-Session: changed。",
             "headers": {
               "X-Oneshort-Session": {
                 "$ref": "#/components/headers/SessionChanged"
@@ -12644,87 +12748,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/IdentityUpdateSessionResponse"
-                }
-              }
-            },
-            "description": "成功",
-            "headers": {
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/IdempotentReplayed"
-              }
-            }
-          },
-          "429": {
-            "$ref": "#/components/responses/IdempotentTooManyRequests"
-          },
-          "503": {
-            "$ref": "#/components/responses/IdempotentServiceUnavailable"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "錯誤",
-            "headers": {
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/IdempotentReplayed"
-              }
-            }
-          }
-        },
-        "tags": [
-          "identity"
-        ],
-        "x-access": "session"
-      }
-    },
-    "/media/previews": {
-      "post": {
-        "operationId": "identityMediaPreview",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/IdentityMediaPreviewRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "image/gif": {
-                "schema": {
-                  "format": "binary",
-                  "type": "string"
-                }
-              },
-              "image/jpeg": {
-                "schema": {
-                  "format": "binary",
-                  "type": "string"
-                }
-              },
-              "image/png": {
-                "schema": {
-                  "format": "binary",
-                  "type": "string"
-                }
-              },
-              "image/webp": {
-                "schema": {
-                  "format": "binary",
-                  "type": "string"
                 }
               }
             },

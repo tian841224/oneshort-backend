@@ -3,10 +3,11 @@
 
 -- name: ListCharactersByAccount :many
 -- 依建立時間升序回傳帳號的全部角色（包含已停用角色）。
-SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url, player_code
-FROM identity.characters
-WHERE account_id = sqlc.arg(account_id)
-ORDER BY created_at ASC, id ASC;
+SELECT sqlc.embed(c), i.version AS icon_version
+FROM identity.characters AS c
+LEFT JOIN identity.character_icons AS i ON i.character_id = c.id AND c.deleted_at IS NULL
+WHERE c.account_id = sqlc.arg(account_id)
+ORDER BY c.created_at ASC, c.id ASC;
 
 -- name: ListCharactersByAccountForUpdate :many
 -- 依主鍵升序鎖定帳號的全部角色，於檢查主要角色保護或切換主角色前呼叫。
@@ -34,16 +35,16 @@ SELECT EXISTS (
 -- name: CreateCharacter :exec
 -- 新增會員角色；帳號沒有啟用角色時由呼叫端指定為主要角色。
 INSERT INTO identity.characters (
-    id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, avatar_url, player_code
+    id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, player_code
 )
 VALUES (
     sqlc.arg(id), sqlc.arg(account_id), sqlc.arg(code), sqlc.arg(name),
     sqlc.arg(job_class_id), sqlc.arg(level), sqlc.arg(is_primary), sqlc.arg(created_at), sqlc.arg(created_at),
-    sqlc.narg(avatar_url), sqlc.arg(player_code)
+    sqlc.arg(player_code)
 );
 
 -- name: UpdateCharacter :one
--- 更新指定帳號的角色資料、頭像與停用狀態。
+-- 更新指定帳號的角色資料與停用狀態。
 UPDATE identity.characters
 SET code = sqlc.narg(code),
     player_code = sqlc.narg(player_code),
@@ -52,8 +53,7 @@ SET code = sqlc.narg(code),
     level = sqlc.arg(level),
     is_primary = sqlc.arg(is_primary),
     updated_at = sqlc.arg(updated_at),
-    deleted_at = sqlc.narg(deleted_at),
-    avatar_url = sqlc.narg(avatar_url)
+    deleted_at = sqlc.narg(deleted_at)
 WHERE id = sqlc.arg(id)
   AND account_id = sqlc.arg(account_id)
 RETURNING id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url, player_code;
@@ -136,11 +136,3 @@ SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, 
 FROM identity.characters
 WHERE id = sqlc.arg(id)
 FOR SHARE;
-
--- name: GetActiveCharacterAvatarURL :one
--- 取得未停用角色已儲存的頭像連結；角色不存在、已停用或沒有設定頭像時查不到列。
-SELECT avatar_url
-FROM identity.characters
-WHERE id = sqlc.arg(id)
-  AND deleted_at IS NULL
-  AND avatar_url IS NOT NULL;

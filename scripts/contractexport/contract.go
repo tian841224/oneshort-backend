@@ -343,6 +343,21 @@ func (g *generator) responses(r httpx.Route) (object, error) {
 			"content": object{"application/problem+json": object{"schema": object{"anyOf": []any{refTo("Problem"), s}}}},
 		}, replayHeader(idem))
 	}
+	if r.SessionClearedOnForbidden {
+		if !r.SessionChanged {
+			return nil, fmt.Errorf("指定 SessionClearedOnForbidden 時須啟用 SessionChanged")
+		}
+		key := fmt.Sprint(http.StatusForbidden)
+		if _, dup := out[key]; dup {
+			return nil, fmt.Errorf("指定 SessionClearedOnForbidden 時不能另外宣告 403")
+		}
+		h := object{httpx.SessionChangedHeader: refComponent("headers", "SessionChanged")}
+		maps.Copy(h, replayHeader(idem))
+		out[key] = withHeaders(object{
+			"description": "拒絕請求。只有封禁導致原訪客身分結束時，才清除 session 和升級授權 cookie 並帶 X-Oneshort-Session: changed。",
+			"content":     object{"application/problem+json": object{"schema": refTo("Problem")}},
+		}, h)
+	}
 	return out, nil
 }
 

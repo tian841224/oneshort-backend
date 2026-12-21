@@ -193,6 +193,16 @@ func TestBugReport_RejectsInvalidQueriesAndMissingReports(t *testing.T) {
 		})
 	}
 	path := list + "/" + uuid.NewString()
+	for name, body := range map[string]string{
+		"invalidStatus":     `{"status":"CLOSED"}`,
+		"invalidVisibility": `{"visibility":"DELETED"}`,
+		"nullVisibility":    `{"visibility":null}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := s.membershipRequest(t, admin, http.MethodPatch, path, body, http.StatusBadRequest)
+			require.Equal(t, "MODERATION_BUG_REPORT_INVALID", problem(t, r).Code)
+		})
+	}
 	for method, body := range map[string]string{http.MethodGet: "", http.MethodPatch: `{"status":"COMPLETED"}`} {
 		t.Run(method, func(t *testing.T) {
 			r := s.membershipRequest(t, admin, method, path, body, http.StatusNotFound)
@@ -247,6 +257,7 @@ func TestBugReport_Lifecycle(t *testing.T) {
 			require.Nil(t, detail["reporter_account_id"])
 			delete(detail, "contact")
 			delete(detail, "reporter_account_id")
+			requirePublicReportMetadata(t, detail)
 			require.Equal(t, want, detail)
 		})
 	}
@@ -258,4 +269,94 @@ func TestBugReport_Lifecycle(t *testing.T) {
 	require.Equal(t, want, reportObject(t, r))
 	r = s.membershipRequest(t, partyActor{}, http.MethodGet, "/bug-reports", "", http.StatusOK)
 	require.Equal(t, map[string]any{"items": []any{want}, "next_cursor": nil}, reportObject(t, r))
+}
+
+func requirePublicReportMetadata(t *testing.T, admin map[string]any) {
+	t.Helper()
+	require.Equal(t, "PUBLIC", admin["visibility"])
+	delete(admin, "visibility")
+	for _, field := range []string{"hidden_at", "hidden_by", "hidden_reason"} {
+		require.Contains(t, admin, field)
+		require.Nil(t, admin[field])
+		delete(admin, field)
+	}
+}
+
+func TestBugReport_Visibility(t *testing.T) {
+	s := newBugReportServer(t)
+	admin := s.contentAdmin(t, "HIDEBUG")
+	other := s.contentAdmin(t, "EDITBUG")
+	adminID, otherID := s.membershipAccount(t, admin), s.membershipAccount(t, other)
+	member := s.member(t, "HIDEREAD", 60)
+	id := s.submitReport(t, `{"title":"顯示問題","description":"待確認","contact":"私密"}`)
+	path := "/admin/bug-reports/" + id
+	read := func() map[string]any {
+		return reportObject(t, s.membershipRequest(t, admin, http.MethodGet, path, "", http.StatusOK))
+	}
+	const countLog = "SELECT count(*) FROM moderation.bug_report_visibility_log WHERE report_id=$1"
+	checkHidden := func(actor uuid.UUID, reason any, count int) map[string]any {
+		t.Helper()
+		now := s.clk.Now().UTC()
+		detail := read()
+		require.Equal(t, "HIDDEN", detail["visibility"])
+		require.Contains(t, detail, "hidden_reason")
+		require.Equal(t, reason, detail["hidden_reason"])
+		require.Equal(t, actor.String(), detail["hidden_by"])
+		require.Equal(t, now.Format(time.RFC3339Nano), detail["hidden_at"])
+		require.Equal(t, now.Format(time.RFC3339Nano), detail["updated_at"])
+		s.requireGuildCount(t, count, countLog, id)
+		s.requireGuildCount(t, 1, countLog+`
+			AND visibility='HIDDEN' AND actor_id=$2 AND reason IS NOT DISTINCT FROM $3 AND changed_at=$4`, id, actor, reason, now)
+		return detail
+	}
+	const hide = `{"visibility":"HIDDEN","hidden_reason":"  涉及個資  ","status":"IN_PROGRESS"}`
+	s.membershipRequest(t, member, http.MethodPatch, path, hide, http.StatusForbidden)
+	for _, body := range []string{
+		`{"visibility":null}`,
+		`{"visibility":"DELETED"}`,
+		`{"hidden_reason":"缺少操作"}`,
+		`{"visibility":"PUBLIC","hidden_reason":"無效"}`,
+		`{"visibility":"HIDDEN","hidden_reason":" "}`,
+		fmt.Sprintf(`{"visibility":"HIDDEN","hidden_reason":%q}`, strings.Repeat("字", 501)),
+	} {
+		s.membershipRequest(t, admin, http.MethodPatch, path, body, http.StatusBadRequest)
+	}
+	s.requireReportPage(t, partyActor{}, "/bug-reports", []string{id}, false)
+	first := s.membershipRequest(t, admin, http.MethodPatch, path, hide, http.StatusOK)
+	require.NotContains(t, string(first.body), "涉及個資")
+	hidden := checkHidden(adminID, "  涉及個資  ", 1)
+	require.Equal(t, "IN_PROGRESS", hidden["status"])
+	s.clk.Advance(time.Minute)
+	s.membershipRequest(t, admin, http.MethodPatch, path, hide, http.StatusOK)
+	require.Equal(t, hidden, read())
+	s.requireGuildCount(t, 1, countLog, id)
+
+	s.clk.Advance(time.Minute)
+	reason := strings.Repeat("字", 500)
+	edit := fmt.Sprintf(`{"visibility":"HIDDEN","hidden_reason":%q}`, reason)
+	s.membershipRequest(t, other, http.MethodPatch, path, edit, http.StatusOK)
+	edited := checkHidden(otherID, reason, 2)
+	s.clk.Advance(time.Minute)
+	s.membershipRequest(t, admin, http.MethodPatch, path, `{"visibility":"HIDDEN"}`, http.StatusOK)
+	require.Equal(t, edited, read())
+	s.requireGuildCount(t, 2, countLog, id)
+	s.clk.Advance(time.Minute)
+	s.membershipRequest(t, other, http.MethodPatch, path, `{"visibility":"HIDDEN","hidden_reason":null}`, http.StatusOK)
+	checkHidden(otherID, nil, 3)
+
+	s.clk.Advance(time.Minute)
+	s.membershipRequest(t, admin, http.MethodPatch, path, `{"status":"COMPLETED","developer_reply":"已處理"}`, http.StatusOK)
+	require.Equal(t, "HIDDEN", read()["visibility"])
+	s.requireGuildCount(t, 3, countLog, id)
+	s.requireReportPage(t, partyActor{}, "/bug-reports", nil, false)
+	s.clk.Advance(time.Minute)
+	s.membershipRequest(t, admin, http.MethodPatch, path, `{"visibility":"PUBLIC"}`, http.StatusOK)
+	visible := read()
+	requirePublicReportMetadata(t, visible)
+	require.Equal(t, "COMPLETED", visible["status"])
+	require.Equal(t, "已處理", visible["developer_reply"])
+	s.requireReportPage(t, partyActor{}, "/bug-reports", []string{id}, false)
+	s.requireGuildCount(t, 4, countLog, id)
+	s.requireGuildCount(t, 1, countLog+` AND visibility='HIDDEN' AND reason='  涉及個資  ' AND actor_id=$2`, id, adminID)
+	s.requireGuildCount(t, 1, countLog+` AND visibility='PUBLIC' AND reason IS NULL AND actor_id=$2 AND changed_at=$3`, id, adminID, s.clk.Now())
 }

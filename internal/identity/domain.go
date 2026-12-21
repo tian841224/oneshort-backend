@@ -5,7 +5,6 @@
 package identity
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 	"unicode/utf8"
@@ -13,7 +12,6 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/kernel/level"
 	"github.com/tian841224/oneshort-backend/internal/kernel/opt"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
-	"github.com/tian841224/oneshort-backend/internal/platform/imagefetch"
 )
 
 const (
@@ -253,29 +251,6 @@ func validatePINField(field, pin string) error {
 // errUnknownJobClass 是職業代碼不存在時的錯誤（由外鍵違反轉換而來）。
 func errUnknownJobClass() error {
 	return ErrProfileInvalid.WithFields(apperr.FieldError{Field: "job_class_id", Code: ErrProfileInvalid.Code, Message: "必須為有效的職業代碼"})
-}
-
-// validateAvatarURL 檢查頭像連結的長度與格式，不連線。長度以字元數計，與 characters_avatar_url_ck 約束一致；
-// 超過上限時讓前端提示縮短網址，其他格式不合與讀取失敗同樣是 MEDIA_IMAGE_UNREADABLE。
-func validateAvatarURL(raw string) error {
-	if utf8.RuneCountInString(raw) > imagefetch.MaxURLLen {
-		return ErrProfileInvalid.WithFields(apperr.FieldError{
-			Field: "avatar_url", Code: ErrProfileInvalid.Code, Message: fmt.Sprintf("長度不能超過 %d 個字元", imagefetch.MaxURLLen),
-		})
-	}
-	if err := imagefetch.CheckURL(raw); err != nil {
-		return avatarFetchError(err)
-	}
-	return nil
-}
-
-// avatarFetchError 把圖片讀取失敗轉成 avatar_url 的欄位錯誤：超過容量與其他讀取失敗使用不同的欄位錯誤碼。
-func avatarFetchError(err error) error {
-	cause := imagefetch.ErrUnreadable
-	if errors.Is(err, imagefetch.ErrTooLarge) {
-		cause = imagefetch.ErrTooLarge
-	}
-	return ErrProfileInvalid.WithFields(apperr.FieldError{Field: "avatar_url", Code: cause.Code, Message: cause.Message})
 }
 
 // characterPatch 是驗證並正規化過的角色部分更新欄位。

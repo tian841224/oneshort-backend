@@ -11,7 +11,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/guild/domain"
 	"github.com/tian841224/oneshort-backend/internal/kernel/gamecalendar"
 	"github.com/tian841224/oneshort-backend/internal/kernel/level"
-	"github.com/tian841224/oneshort-backend/internal/platform/imagefetch"
+	"github.com/tian841224/oneshort-backend/internal/platform/iconfile"
 	"github.com/tian841224/oneshort-backend/internal/platform/page"
 	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
@@ -21,9 +21,7 @@ func TestContractLimitTags(t *testing.T) {
 
 	name := fmt.Sprintf("minLength=1,maxLength=%d", domain.MaxNameLen)
 	desc := fmt.Sprintf("maxLength=%d", domain.MaxDescriptionHTMLLen)
-	// 圖示連結由 domain 驗證長度、由 imagefetch 讀取，兩邊的長度上限必須一致。
-	require.Equal(t, imagefetch.MaxURLLen, domain.MaxIconURLLen)
-	icon := fmt.Sprintf("maxLength=%d", imagefetch.MaxURLLen)
+	icon := fmt.Sprintf("maxLength=%d", iconfile.MaxEncodedLen)
 	password := fmt.Sprintf("maxLength=%d", domain.MaxPasswordLen)
 	capacity := fmt.Sprintf("minimum=0,maximum=%d", domain.MaxCapacity)
 	guildMinLevel := fmt.Sprintf("minimum=0,maximum=%d", level.Max)
@@ -35,15 +33,15 @@ func TestContractLimitTags(t *testing.T) {
 	annBody := fmt.Sprintf("maxLength=%d", domain.MaxAnnouncementHTMLLen)
 
 	require.Equal(t, map[string]string{
-		"createGuildRequest.Name":     name,
-		"createGuildRequest.IconURL":  icon,
-		"createGuildRequest.Password": password,
-		"createGuildRequest.Capacity": capacity,
-		"createGuildRequest.MinLevel": guildMinLevel,
+		"createGuildRequest.Name":       name,
+		"createGuildRequest.IconBase64": icon,
+		"createGuildRequest.Password":   password,
+		"createGuildRequest.Capacity":   capacity,
+		"createGuildRequest.MinLevel":   guildMinLevel,
 
 		"updateGuildRequest.Name":            "nonnull," + name,
 		"updateGuildRequest.DescriptionHTML": desc,
-		"updateGuildRequest.IconURL":         icon,
+		"updateGuildRequest.IconBase64":      icon,
 		"updateGuildRequest.Password":        password,
 		"updateGuildRequest.Capacity":        capacity,
 		"updateGuildRequest.MinLevel":        guildMinLevel,

@@ -27,7 +27,7 @@ type createCharacterRequest struct {
 	Name       *string `json:"name" binding:"required" contract:"minLength=1,maxLength=20" doc:"名稱長度以原始輸入的字元數計算，上限 20 字；去掉前後空白後不能是空的，儲存的是去掉前後空白後的值。"`
 	JobClassID *int16  `json:"job_class_id" binding:"required" contract:"minimum=0" doc:"必須是存在的職業。"`
 	Level      *int    `json:"level" binding:"required" contract:"minimum=1,maximum=200"`
-	AvatarURL  *string `json:"avatar_url" contract:"maxLength=512" doc:"選填。可公開讀取的 HTTPS 圖片直連，最多 512 字；伺服器儲存前會實際讀取，原始檔不可超過 524,288 位元組，格式須為 PNG、JPEG、GIF 或 WebP。讀取前扣 media_preview 額度（依 IP、與 POST /media/previews 共用，不足回 429）。"`
+	IconBase64 *string `json:"icon_base64" contract:"maxLength=699052" doc:"本機圖檔的標準 Base64 字串，不含 data URI 前綴。限 PNG、JPEG、GIF 或 WebP，最多 512 KiB，長寬各不超過 4096 像素。上傳後任何人皆可讀取。省略或 null 使用內建 ICON。"`
 }
 
 type updateCharacterRequest struct {
@@ -37,7 +37,7 @@ type updateCharacterRequest struct {
 	JobClassID opt.Optional[int16]  `json:"job_class_id" contract:"nonnull,minimum=0" doc:"有傳時才檢查。必須是存在的職業。"`
 	Level      opt.Optional[int]    `json:"level" contract:"nonnull,minimum=1,maximum=200"`
 	IsActive   opt.Optional[bool]   `json:"is_active" contract:"nonnull"`
-	AvatarURL  opt.Optional[string] `json:"avatar_url" contract:"maxLength=512" doc:"可公開讀取的 HTTPS 圖片直連，最多 512 字；與已儲存的值不同時，伺服器儲存前會實際讀取，原始檔不可超過 524,288 位元組，格式須為 PNG、JPEG、GIF 或 WebP。讀取前扣 media_preview 額度（依 IP、與 POST /media/previews 共用，不足回 429）。與已儲存的值相同時不讀取也不扣額度。傳 null 清除。"`
+	IconBase64 opt.Optional[string] `json:"icon_base64" contract:"maxLength=699052" doc:"本機圖檔的標準 Base64 字串，不含 data URI 前綴。限 PNG、JPEG、GIF 或 WebP，最多 512 KiB，長寬各不超過 4096 像素。上傳後任何人皆可讀取。省略保留原設定，傳 null 恢復內建 ICON。"`
 }
 
 type updateSessionRequest struct {
@@ -50,17 +50,17 @@ type updatePINRequest struct {
 }
 
 type characterResponse struct {
-	PlayerCode *string   `json:"player_code" doc:"僅本人可查看的遊戲玩家代碼，未填或已釋放時為 null。"`
-	ID         uuid.UUID `json:"id"`
-	Code       *string   `json:"code"`
-	Name       string    `json:"name"`
-	JobClassID int16     `json:"job_class_id"`
-	Level      int16     `json:"level"`
-	IsPrimary  bool      `json:"is_primary"`
-	IsActive   bool      `json:"is_active"`
-	AvatarURL  *string   `json:"avatar_url" doc:"已儲存的頭像連結，沒有設定時為 null。畫面顯示請使用 GET /characters/{characterId}/avatar。"`
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	PlayerCode  *string   `json:"player_code" doc:"僅本人可查看的遊戲玩家代碼，未填或已釋放時為 null。"`
+	ID          uuid.UUID `json:"id"`
+	Code        *string   `json:"code"`
+	Name        string    `json:"name"`
+	JobClassID  int16     `json:"job_class_id"`
+	Level       int16     `json:"level"`
+	IsPrimary   bool      `json:"is_primary"`
+	IsActive    bool      `json:"is_active"`
+	IconVersion *string   `json:"icon_version" doc:"上傳圖示的版本。null 時顯示內建 ICON，毋須發送圖片請求。有版本時在公開讀取網址附加 ?v={icon_version}。"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 type characterList struct {
@@ -95,7 +95,7 @@ func (m *Module) handleCharacterReplay(c *gin.Context) error {
 // handleCreateCharacter 處理 POST /me/characters。
 func (m *Module) handleCreateCharacter(c *gin.Context) error {
 	var req createCharacterRequest
-	if err := httpx.BindJSON(c, &req); err != nil {
+	if err := httpx.BindStrictJSON(c, &req); err != nil {
 		return err
 	}
 	ctx := c.Request.Context()
@@ -105,9 +105,9 @@ func (m *Module) handleCreateCharacter(c *gin.Context) error {
 		Name:       *req.Name,
 		JobClassID: *req.JobClassID,
 		Level:      *req.Level,
-		AvatarURL:  req.AvatarURL,
+		IconBase64: req.IconBase64,
 
-		ImageQuotaSubject: httpx.RateLimitSubject(c.Request, ratelimit.MediaPreview, m.trustedProxyHops),
+		ImageQuotaSubject: httpx.RateLimitSubject(c.Request, ratelimit.IconUpload, m.trustedProxyHops),
 	})
 	if err != nil {
 		return err
@@ -127,7 +127,7 @@ func (m *Module) handleUpdateCharacter(c *gin.Context) error {
 		return err
 	}
 	var req updateCharacterRequest
-	if err := httpx.BindJSON(c, &req); err != nil {
+	if err := httpx.BindStrictJSON(c, &req); err != nil {
 		return err
 	}
 	ctx := c.Request.Context()
@@ -139,9 +139,9 @@ func (m *Module) handleUpdateCharacter(c *gin.Context) error {
 		JobClassID:  req.JobClassID,
 		Level:       req.Level,
 		IsActive:    req.IsActive,
-		AvatarURL:   req.AvatarURL,
+		IconBase64:  req.IconBase64,
 
-		ImageQuotaSubject: httpx.RateLimitSubject(c.Request, ratelimit.MediaPreview, m.trustedProxyHops),
+		ImageQuotaSubject: httpx.RateLimitSubject(c.Request, ratelimit.IconUpload, m.trustedProxyHops),
 	})
 	if err != nil {
 		return err
@@ -213,17 +213,17 @@ func (m *Module) handleUpdatePIN(c *gin.Context) error {
 
 func toCharacterResponse(ch Character) characterResponse {
 	return characterResponse{
-		ID:         ch.ID,
-		Code:       ch.Code,
-		PlayerCode: ch.PlayerCode,
-		Name:       ch.Name,
-		JobClassID: ch.JobClassID,
-		Level:      ch.Level,
-		IsPrimary:  ch.IsPrimary,
-		IsActive:   ch.IsActive,
-		AvatarURL:  ch.AvatarURL,
-		CreatedAt:  ch.CreatedAt.UTC(),
-		UpdatedAt:  ch.UpdatedAt.UTC(),
+		PlayerCode:  ch.PlayerCode,
+		ID:          ch.ID,
+		Code:        ch.Code,
+		Name:        ch.Name,
+		JobClassID:  ch.JobClassID,
+		Level:       ch.Level,
+		IsPrimary:   ch.IsPrimary,
+		IsActive:    ch.IsActive,
+		IconVersion: ch.IconVersion,
+		CreatedAt:   ch.CreatedAt.UTC(),
+		UpdatedAt:   ch.UpdatedAt.UTC(),
 	}
 }
 

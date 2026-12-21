@@ -11,6 +11,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
 )
 
 func TestPartyGuestExpiry_ApprovedMemberSucceedsLeader(t *testing.T) {
@@ -238,4 +240,40 @@ func TestPartyGuestExpiry_DiscordRegistrationKeepsSeatAndVisit(t *testing.T) {
 	s.enterQuick(t, after, other.ID, "", 204)
 	require.Zero(t, s.partyRevocations(t, own.ID, guest))
 	require.Zero(t, s.outboxCount(t, "party.closed", own.ID))
+}
+
+func TestPartyGuestExpiry_BannedDiscordEndsGuestDuringRegistration(t *testing.T) {
+	s, dc := newIdentityServerWithDiscord(t)
+	guest := s.guestActor(t)
+	player := s.member(t, "BANNEXT", 70)
+	room := s.approvalParty(t, guest, s.firstRaidTargetID(t))
+	application, _ := s.apply(t, player, room.ID, "", http.StatusCreated)
+	s.review(t, guest, room.ID, application.ID, "accept", http.StatusOK)
+	const subject = "196412345678900123"
+	_, err := s.pool.Exec(t.Context(), `INSERT INTO identity.bans (id, provider, subject, created_at)
+		VALUES ($1, 'DISCORD', $2, $3)`, uuid.New(), subject, s.clk.Now())
+	require.NoError(t, err)
+
+	res, token := guestDiscordLogin(t, s, dc, guest.token, subject)
+	require.Equal(t, http.StatusForbidden, res.status, string(res.body))
+	require.Equal(t, "IDENTITY_ACCOUNT_BANNED", problem(t, res).Code)
+	require.Empty(t, token)
+	require.Equal(t, "changed", res.header.Get("X-Oneshort-Session"))
+	cookies := (&http.Response{Header: res.header}).Cookies()
+	for _, name := range []string{httpx.SessionCookieName, upgradeCookie} {
+		cookie := findCookie(cookies, name)
+		require.NotNil(t, cookie)
+		require.Empty(t, cookie.Value)
+		require.Negative(t, cookie.MaxAge)
+	}
+	me, _ := s.send(t, http.MethodGet, "/me", randomIP(), guest.token, "")
+	require.Equal(t, http.StatusUnauthorized, me.status)
+	after := s.partyDetail(t, player, room.ID)
+	require.True(t, after.Viewer.IsManager)
+	require.Nil(t, after.Slots[0].Member)
+	require.Equal(t, "RECRUITING", after.Status)
+	n, err := s.container.Identity.ExpireInactiveGuests(t.Context())
+	require.NoError(t, err)
+	require.Zero(t, n)
+	require.Equal(t, after.Revision, s.partyDetail(t, player, room.ID).Revision)
 }

@@ -1,4 +1,4 @@
-// 用途：建立公會的寫入用例：交易外驗證輸入、清洗 HTML、雜湊密碼與讀取圖示，交易內鎖定 session、授權、寫入公會與會長成員及即時事件。
+// 用途：建立公會的寫入用例：交易外驗證輸入、清洗 HTML、雜湊密碼與驗證圖示，交易內鎖定 session、授權、寫入公會與會長成員及即時事件。
 
 package guild
 
@@ -13,6 +13,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/crypto"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
+	"github.com/tian841224/oneshort-backend/internal/platform/iconfile"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 	"github.com/tian841224/oneshort-backend/internal/platform/sanitize"
 )
@@ -21,12 +22,12 @@ import (
 type CreateInput struct {
 	Name            string
 	DescriptionHTML string
-	IconURL         string
+	IconBase64      *string
 	JoinMode        domain.JoinMode
 	Password        string
 	Capacity        *int32
 	MinLevel        int16
-	// ImageQuotaSubject 是讀取圖示連結前扣 media_preview 額度的對象，由 handler 依來源 IP 算出。
+	// ImageQuotaSubject 是圖示上傳額度的來源 IP 識別值。
 	ImageQuotaSubject string
 }
 
@@ -44,10 +45,6 @@ func (m *Module) CreateGuild(ctx context.Context, p principal.Principal, in Crea
 	sanitized := sanitize.GuildHTML(in.DescriptionHTML)
 	descHTML := domain.SanitizedHTML{HTML: sanitized.HTML, VisibleRunes: sanitized.VisibleRunes}
 	if _, err := domain.ValidateDescription(descHTML); err != nil {
-		return Detail{}, err
-	}
-	icon, err := validateIcon(in.IconURL)
-	if err != nil {
 		return Detail{}, err
 	}
 	if _, err := domain.ValidateCapacity(in.Capacity, 1); err != nil {
@@ -76,7 +73,8 @@ func (m *Module) CreateGuild(ctx context.Context, p principal.Principal, in Crea
 		})
 	}
 
-	if err := m.checkIcon(ctx, icon, in.ImageQuotaSubject); err != nil {
+	icon, err := iconfile.Prepare(ctx, in.IconBase64, m.limiter, in.ImageQuotaSubject, domain.ErrInvalid)
+	if err != nil {
 		return Detail{}, err
 	}
 
@@ -100,7 +98,6 @@ func (m *Module) CreateGuild(ctx context.Context, p principal.Principal, in Crea
 			CreatorID:    fresh.AccountID,
 			Name:         in.Name,
 			Description:  descHTML,
-			IconURL:      in.IconURL,
 			JoinMode:     in.JoinMode,
 			PasswordHash: passwordHash,
 			Capacity:     in.Capacity,
@@ -113,6 +110,11 @@ func (m *Module) CreateGuild(ctx context.Context, p principal.Principal, in Crea
 		q := sqlcgen.New(tx)
 		if err := insertNewGuild(ctx, q, agg.Snapshot()); err != nil {
 			return err
+		}
+		if icon != nil {
+			if err := writeGuildIcon(ctx, q, guildID, icon); err != nil {
+				return err
+			}
 		}
 		if err := m.publish(ctx, tx, agg.PullEvents(), nil); err != nil {
 			return err
@@ -139,7 +141,6 @@ func insertNewGuild(ctx context.Context, q *sqlcgen.Queries, snap domain.Snapsho
 		ID:              snap.ID,
 		Name:            snap.Name,
 		DescriptionHtml: snap.DescriptionHTML,
-		IconUrl:         snap.IconURL,
 		JoinMode:        string(snap.JoinMode),
 		PasswordHash:    snap.PasswordHash,
 		Capacity:        snap.Capacity,

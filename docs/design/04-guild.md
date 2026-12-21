@@ -50,7 +50,8 @@ covers:
 
 | 表 | 主要欄位 | 說明 |
 |---|---|---|
-| `guilds` | `id`, `name`, `description_html`, `icon_url`, `join_mode`（OPEN／PASSWORD／APPROVAL）, `password_hash`, `capacity`, `min_level`, `require_discord`, `is_active`, `created_by`, `created_at`, `updated_at` | `name` 1–64 字元（trim 後不可空）；`description_html` 經 `platform/sanitize` 清洗（可見文字 ≤ 2000 字元、HTML ≤ 4000 字元，無可見文字正規化為 NULL）；`icon_url` 限 `https://` 開頭且 ≤ 512 字元（空白正規化為 NULL；儲存新連結前實際讀取，原始檔 ≤ 524,288 位元組、格式須為 PNG、JPEG、GIF 或 WebP，且不可存取非公開位址）；`capacity` NULL（無上限）或 1–500；`min_level` 0–200（只儲存顯示，不強制）；`require_discord` 是配對共用的綁定要求，預設 `false`。`created_by` → `identity.accounts(id)` `ON DELETE SET NULL` |
+| `guilds` | `id`, `name`, `description_html`, `icon_url`, `join_mode`（OPEN／PASSWORD／APPROVAL）, `password_hash`, `capacity`, `min_level`, `require_discord`, `is_active`, `created_by`, `created_at`, `updated_at` | `name` 1–64 字元（trim 後不可空）；`description_html` 經 `platform/sanitize` 清洗（可見文字 ≤ 2000 字元、HTML ≤ 4000 字元，無可見文字正規化為 NULL）；`icon_url` 僅保留舊資料供降版，部分查詢仍讀取舊欄位，新版不再寫入、回傳或以此讀取圖示；`capacity` NULL（無上限）或 1–500；`min_level` 0–200（只儲存顯示，不強制）；`require_discord` 是配對共用的綁定要求，預設 `false`。`created_by` → `identity.accounts(id)` `ON DELETE SET NULL` |
+| `guild_icons` | `guild_id`, `content_type`, `data`, `version` | 每個公會至多一張，主鍵兼外鍵，刪除公會時一併刪除。圖檔限 PNG、JPEG、GIF、WebP，1–524,288 位元組，版本由資料庫依檔案內容產生 SHA-256 十六進位字串 |
 | `guild_members` | `guild_id`, `account_id`, `role`, `joined_at` | `PRIMARY KEY(guild_id, account_id)`；`UNIQUE(guild_id) WHERE role='LEADER'` 保證最多一位會長；「至少一位」由改變職務或移除成員的用例在 commit 前查詢確認（不用 trigger）；一個帳號可加入多個公會。成員以 `(guild_id, joined_at DESC, account_id DESC)` 分頁，個人公會以 `(account_id, joined_at DESC, guild_id DESC)` 分頁 |
 | `guild_join_requests` | `id`, `guild_id`, `account_id`, `status`, `reason`, `created_at`, `decided_by`, `decided_at` | `PENDING`、`ACCEPTED`、`REJECTED`、`CANCELLED`。待審時 `(guild_id, account_id)` 唯一，列表索引為 `(guild_id, created_at DESC, id DESC)`。只有拒絕可附最多 500 字的理由。非待審必填結束時間，不得早於送出時間。審核帳號刪除後 `decided_by` 設為 NULL |
 | `guild_announcements` | `id`, `guild_id`, `title`, `body_html`, `pinned`, `author_account_id`, `created_at`, `updated_at` | 依 `(guild_id, created_at DESC, id DESC)` 取最新 50 則後排序。保留舊公告，作者帳號刪除時 `author_account_id` 設為 NULL，`updated_at` 不得早於 `created_at` |
@@ -192,12 +193,12 @@ guild 另實作 `realtime.RoomAuthorizer`（`guild:` 前綴）。
 
 #### 1.1 公會資料
 
-名稱、描述（允許有限 HTML，見 §8）、圖示網址、加入方式、人數上限、等級門檻、建立者、是否仍存在、目前人數，以及幹部名單（會長＋幹部）。查詢者是成員時另附自己的職務。
+名稱、描述（允許有限 HTML，見 §8）、圖示版本、加入方式、人數上限、等級門檻、建立者、是否仍存在、目前人數，以及幹部名單（會長＋幹部）。查詢者是成員時另附自己的職務。
 
 修改公會資料時：
 
 - 沒給的欄位維持原值；明確清空與沒給不同。
-- 描述給 `null`、空字串、或清洗後沒有文字 → 清空。圖示給 `null` 或空白 → 清空。圖示有值時，建立與更新前於交易外實際讀取一次（PNG、JPEG、GIF、WebP，原始檔不超過 524,288 位元組），失敗回 400（欄位 `icon_url`，`MEDIA_IMAGE_TOO_LARGE` 或 `MEDIA_IMAGE_UNREADABLE`，格式不合也是 `MEDIA_IMAGE_UNREADABLE`）。讀取新連結前扣 `media_preview` 的 IP 額度（與預覽共用），更新時與已存值相同就不重新讀取；顯示時由 `GET /guilds/{guildId}/icon` 重新檢查（C163、[ADR-DRAFT-37](../adr/ADR-DRAFT-37-image-proxy.md)）。
+- 描述給 `null`、空字串或清洗後沒有文字即清空。建立或編輯時可用 `icon_base64` 上傳本機圖檔，省略保留，`null` 清除。列表與詳情的 `icon_version` 為 `null` 時，前端直接顯示內建圖示，有值才請求公開的 `GET /guilds/{guildId}/icon?v=<icon_version>`，404 則退回內建圖示（C175、[ADR-DRAFT-41](../adr/ADR-DRAFT-41-uploaded-icons.md)）。
 - 人數上限給 `null` 或 `0` → 無上限；負數不合法；不能低於目前人數。
 - 等級門檻給 `null` → 重設為 0（無門檻）。
 - 離開「密碼」加入方式時清除密碼；改成「密碼」方式需提供非空密碼，已是密碼方式時不給密碼則沿用原密碼。
@@ -258,6 +259,7 @@ guild 另實作 `realtime.RoomAuthorizer`（`guild:` 前綴）。
 - `auto_schedule` 省略時，既有角色維持原值、新角色預設 `true`；`confirmed_this_week` 省略維持現狀；兩者明確傳 `null` 一律回 400（C100）。
 - 儲存是「整份取代」：沒列在本次設定中的啟用角色，連同其本週期確認一起移除；送 `{"items": []}` 會清空本帳號在該公會所有啟用角色的偏好與本週期確認。
 - 角色停用（軟刪除）後，`GET /me/preferences` 與幹部「成員設定總覽」皆隱藏該角色，編輯其他角色時仍保留停用角色的偏好資料列；重新啟用後恢復顯示（C99）。
+- `PUT /guilds/{guildId}/me/preferences` 重放前重新確認目前的公會成員資格，已離會者不得取回先前的偏好回應。
 
 #### 5.1 配對週期與每週確認
 

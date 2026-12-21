@@ -85,6 +85,8 @@
 | 快速註冊撞號保留訪客 | `internal/app/quick_login_intent_integration_test.go`、`internal/identity/quick_login_integration_test.go` | 先查詢可用，再由他人搶先註冊。驗證同 PIN、不同 PIN、Discord 限定帳號與舊版資料皆回撞號，重送不計入 PIN 嘗試，換碼後可沿用原訪客角色 |
 | 有不變量的聚合（不匯出欄位、`New` 驗證並建構、`Snapshot` 深層複本）與 PartyPolicy 表格測試（3.2） | `internal/party/domain/party.go`、`policy.go`、`party_test.go`、`policy_test.go` | 狀態由席位佔用推導，欄位不匯出；規則表（design/03 §1.3）直接寫成測試的預期值 |
 | 帶 `db.Tx` 的跨模組 `Lock…`（鎖帳號與名下角色，回傳最新身分）（3.2） | `internal/identity/session.go` 的 `LockOwnedCharacter`、`lock_owned_character_integration_test.go`、`db/queries/identity/character.sql` | 呼叫端用回傳的最新 Principal 授權，不用請求開始時的舊身分 |
+| 建隊時一次鎖定多個自有角色 | `internal/identity/owned_characters.go`、`db/queries/identity/owned_characters.sql`、`internal/app/party_create_companions_integration_test.go` | 重驗 session，將指定角色去重後以單一查詢依 ID 排序並鎖定，核對歸屬與啟用狀態 |
+| 公開圖示上傳及讀取 | `internal/platform/iconfile/iconfile.go`、`internal/identity/character.go`、`internal/app/character_avatar_integration_test.go`、`internal/app/guild_icon_integration_test.go` | 交易外限制解碼資源，交易內驗證權限並儲存。列表僅查版本，公開檔案回應移除 Cookie |
 | 建立聚合的寫入用例：交易外驗證與準備、交易內鎖定與授權（3.2） | `internal/party/create.go`、`internal/app/party_integration_test.go` | ID 與密碼密文在交易外產生；約束違反（`party_members_exclusive_uq`）轉成業務錯誤；同一角色並發建立只成功一次 |
 | 唯讀詳情的檢視資格與遮罩、keyset 列表、可選篩選的單一 SQL（3.2） | `internal/party/query.go`、`db/queries/party/read.sql` | `sqlc.narg` 可選條件；職業／等級篩選以 `EXISTS` 檢查空位；公開列表用部分索引 `parties_public_list_idx` |
 | AEAD keyring（輪替、AAD 綁定）與設定載入驗證（3.2） | `internal/platform/crypto/keyring.go`、`keyring_test.go`、`internal/platform/config/config.go` 的 `PartyPasswordKeys` | 密文格式含金鑰 ID，第一把加密、其餘只解密；設定在啟動時解析驗證，錯誤訊息不含金鑰 |
@@ -126,8 +128,10 @@
 | 系統公告兩段分頁（6.1） | `db/queries/moderation/announcements.sql`、`internal/moderation/query.go`、`internal/app/moderation_content_integration_test.go` | 只把全站最新三則有效置頂排在前段。游標記錄所在區段、建立時間和 ID，跨頁保留第四則的置頂設定 |
 | 管理員資格與空集合的並行寫入（6.1） | `internal/moderation/moderation.go`、`internal/identity/session.go`、`internal/app/moderation_security_integration_test.go` | 管理讀取和重放重查目前資格，寫入鎖帳號再取交易層級 advisory lock。以不同管理員並行首次寫入驗證結果，公開內容改變才寫入 outbox |
 | 最新 50 筆公開範圍與管理分頁（6.2） | `db/queries/moderation/bug_reports.sql`、`internal/moderation/bug_report_query.go`、`internal/app/bug_report_pages_integration_test.go` | 先限制公開資料範圍再套游標。公開 SQL 排除聯絡資料與回報者，管理端另查所有歷史 |
+| 公開回報隱藏與恢復 | `internal/moderation/bug_report.go`、`internal/app/bug_reports_integration_test.go` | 狀態與公開範圍分開。鎖住回報後一併記錄實際異動，公開清單先過濾再取最新 50 筆 |
 | 公開提交的身分、限流與重放（6.2） | `internal/platform/httpx/router.go`、`internal/moderation/bug_report.go`、`internal/app/bug_reports_security_integration_test.go` | IP 限流先於 session 解析，回報路由選用已登入者的冪等處理。測試撤權、重試、重放範圍與並行更新 |
 | 尚未綁定的 Discord 身分與並行封禁（6.3） | `internal/identity/bans.go`、`db/queries/identity/bans.sql`、`discord.sql`、`internal/identity/ban_discord_integration_test.go`、`bans_integration_test.go` | 先鎖外部身分，再依 ID 一次鎖操作者與目標帳號。用 PostgreSQL 實際阻塞驗證首次登入、綁定和解綁 |
+| 會員帳號與 Discord 封禁共存 | `internal/identity/bans.go`、`internal/identity/account_bans_integration_test.go`、`internal/app/admin_account_bans_integration_test.go` | 同一交易鎖定管理員與目標，僅撤銷登入，兩種封禁分別解除 |
 | 跨模組管理端查詢與異動（6.3） | `internal/moderation/admin.go`、`http_admin.go`、`internal/party/admin.go`、`internal/guild/disband.go`、`internal/app/admin_access_integration_test.go` | 讀取共用授權快照，寫入與重放各自重驗。由所屬模組沿用既有關團與解散流程 |
 | 外部 webhook 驗證與重送（6.4） | `internal/platform/httpx/router.go`、`internal/moderation/http_telegram.go`、`telegram.go`、`internal/app/telegram_delivery_integration_test.go` | 限定路由可省略 Origin。鎖定系統帳號後在同一交易完成去重和寫入，提交後才回覆 |
 | 限時的背景回覆（6.4） | `internal/moderation/telegram_delivery.go`、`internal/moderation/telegram/client.go`、`client_test.go` | 限制並行數，不記錄含憑證的錯誤。純文字分段傳送，失敗不補送 |

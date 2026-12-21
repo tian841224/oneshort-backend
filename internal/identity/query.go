@@ -1,7 +1,7 @@
 // 用途：identity 的唯讀查詢。GetMe 給 `GET /me` 使用，從資料庫即時讀取（不經 session 快取），
 // 讓角色、登入方式與期限的變更立即反映；GetQuickLoginStatus 查詢角色代碼的快速登入狀態；
 // ListMyCharacters 列出目前帳號的全部角色，CountMembers 統計正式會員人數，私訊依帳號或角色查詢資格；
-// CharacterAvatar 讀取並重新檢查角色頭像，供公開的顯示路由使用。
+// CharacterAvatar 讀取角色上傳的圖示，供公開的顯示路由使用。
 
 package identity
 
@@ -9,7 +9,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -17,7 +16,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/identity/sqlcgen"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
-	"github.com/tian841224/oneshort-backend/internal/platform/imagefetch"
+	"github.com/tian841224/oneshort-backend/internal/platform/iconfile"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
 
@@ -68,13 +67,14 @@ type Me struct {
 
 // MeCharacter 是目前角色。Code 只有會員角色有；UpdatedAt 讓前端判斷頭像等顯示資料是否已變更。
 type MeCharacter struct {
-	ID         uuid.UUID
-	Code       *string
-	PlayerCode *string
-	Name       string
-	JobClassID int16
-	Level      int16
-	UpdatedAt  time.Time
+	ID          uuid.UUID
+	Code        *string
+	PlayerCode  *string
+	Name        string
+	JobClassID  int16
+	Level       int16
+	UpdatedAt   time.Time
+	IconVersion *string
 }
 
 // GetMe 讀取 p 的 session 資料。session 在讀取時已撤銷或過期，回 ErrSessionRequired。
@@ -101,13 +101,14 @@ func (m *Module) GetMe(ctx context.Context, p principal.Principal) (Me, error) {
 	}
 	if row.CharacterID != nil {
 		me.Character = &MeCharacter{
-			ID:         *row.CharacterID,
-			Code:       row.CharacterCode,
-			PlayerCode: row.PlayerCode,
-			Name:       *row.CharacterName,
-			JobClassID: *row.CharacterJobClassID,
-			Level:      *row.CharacterLevel,
-			UpdatedAt:  *row.CharacterUpdatedAt,
+			ID:          *row.CharacterID,
+			Code:        row.CharacterCode,
+			PlayerCode:  row.PlayerCode,
+			Name:        *row.CharacterName,
+			JobClassID:  *row.CharacterJobClassID,
+			Level:       *row.CharacterLevel,
+			UpdatedAt:   *row.CharacterUpdatedAt,
+			IconVersion: row.IconVersion,
 		}
 	}
 	return me, nil
@@ -142,19 +143,19 @@ func (m *Module) GetQuickLoginStatus(ctx context.Context, rawCode string) (Quick
 
 // Character 是帳號擁有的遊戲角色完整資料。
 type Character struct {
-	ID         uuid.UUID
-	AccountID  uuid.UUID
-	Code       *string
-	PlayerCode *string
-	Name       string
-	JobClassID int16
-	Level      int16
-	IsPrimary  bool
-	IsActive   bool
-	AvatarURL  *string
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
-	DeletedAt  *time.Time
+	ID          uuid.UUID
+	AccountID   uuid.UUID
+	Code        *string
+	PlayerCode  *string
+	Name        string
+	JobClassID  int16
+	Level       int16
+	IsPrimary   bool
+	IsActive    bool
+	IconVersion *string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	DeletedAt   *time.Time
 }
 
 // ListMyCharacters 依建立時間升序回傳目前帳號的全部角色（含已停用角色）。
@@ -175,7 +176,8 @@ func (m *Module) ListMyCharacters(ctx context.Context, p principal.Principal) ([
 		}
 		chars = make([]Character, len(rows))
 		for i, r := range rows {
-			chars[i] = ownedCharacterFromRow(r)
+			chars[i] = ownedCharacterFromRow(r.IdentityCharacter)
+			chars[i].IconVersion = r.IconVersion
 		}
 		return nil
 	})
@@ -214,28 +216,20 @@ func characterFromRow(r sqlcgen.IdentityCharacter) Character {
 		Level:      r.Level,
 		IsPrimary:  r.IsPrimary,
 		IsActive:   r.DeletedAt == nil,
-		AvatarURL:  r.AvatarUrl,
 		CreatedAt:  r.CreatedAt,
 		UpdatedAt:  r.UpdatedAt,
 		DeletedAt:  r.DeletedAt,
 	}
 }
 
-// CharacterAvatar 讀取未停用角色已儲存的頭像連結並重新檢查內容。沒有設定、角色不存在或已停用、
-// 讀取失敗或內容不符時一律回 imagefetch.ErrNotAvailable，讓前端改顯示預設圖。
-func (m *Module) CharacterAvatar(ctx context.Context, characterID uuid.UUID) (imagefetch.Image, error) {
-	url, err := sqlcgen.New(m.pool).GetActiveCharacterAvatarURL(ctx, characterID)
-	if db.IsNoRows(err) || (err == nil && url == nil) {
-		return imagefetch.Image{}, imagefetch.ErrNotAvailable
+// CharacterAvatar 公開讀取未停用角色自行上傳的圖示。
+func (m *Module) CharacterAvatar(ctx context.Context, characterID uuid.UUID) (iconfile.Image, error) {
+	row, err := sqlcgen.New(m.pool).GetActiveCharacterIcon(ctx, characterID)
+	if db.IsNoRows(err) {
+		return iconfile.Image{}, iconfile.ErrNotAvailable
 	}
 	if err != nil {
-		return imagefetch.Image{}, fmt.Errorf("identity.CharacterAvatar: 查詢頭像連結失敗: %w", err)
+		return iconfile.Image{}, fmt.Errorf("identity.CharacterAvatar: 查詢角色圖示失敗: %w", err)
 	}
-	img, err := m.images.Fetch(ctx, *url)
-	if err != nil {
-		m.logger.DebugContext(ctx, "角色頭像讀取失敗",
-			slog.String("character_id", characterID.String()), slog.Bool("too_large", errors.Is(err, imagefetch.ErrTooLarge)))
-		return imagefetch.Image{}, imagefetch.ErrNotAvailable
-	}
-	return img, nil
+	return iconfile.Image{Data: row.Data, ContentType: row.ContentType}, nil
 }

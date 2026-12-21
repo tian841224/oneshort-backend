@@ -26,7 +26,7 @@
 | Cron 表示式 | `github.com/robfig/cron/v3`（只用 parser） | 排程器自己寫在 `platform/scheduler` |
 | HTML 清洗 | `github.com/microcosm-cc/bluemonday` | 只用於富文字欄位 |
 | 密碼雜湊 | `golang.org/x/crypto/bcrypt` | PIN、公會密碼 |
-| 圖片格式 | `golang.org/x/image/webp` | 角色頭像與公會圖示的 WebP 檔頭解析；PNG、JPEG、GIF 用標準函式庫（[ADR-DRAFT-37](../adr/ADR-DRAFT-37-image-proxy.md)） |
+| 圖片格式 | `golang.org/x/image/webp` | 解碼角色與公會上傳的 WebP 圖示。PNG、JPEG、GIF 用標準函式庫（[ADR-DRAFT-41](../adr/ADR-DRAFT-41-uploaded-icons.md)） |
 | 加密 | 標準庫 `crypto/aes` + `crypto/cipher`（GCM） | 隊伍密碼 |
 | 日誌 | 標準庫 `log/slog`（JSON handler） | 伺服器從組裝根注入，預設 logger 只寫 stdout。Demo 的外送日誌另建允許的欄位 |
 | 指標 | `github.com/prometheus/client_golang` | |

@@ -373,6 +373,10 @@ func nonNullBugReport(t *testing.T) map[string]nonNullCase {
 	admin := s.contentAdmin(t, "NNBUG")
 	id := s.submitReport(t, `{"title":"題","description":"文"}`)
 	return map[string]nonNullCase{
+		"PATCH /admin/bug-reports/:reportId .visibility": {
+			send: s.field(admin, http.MethodPatch, "/admin/bug-reports/"+id, "visibility", nil), valid: "HIDDEN", ok: http.StatusOK,
+			status: http.StatusBadRequest, code: "MODERATION_BUG_REPORT_INVALID",
+		},
 		"PATCH /admin/bug-reports/:reportId .status": {
 			send: s.field(admin, http.MethodPatch, "/admin/bug-reports/"+id, "status", nil), valid: "IN_PROGRESS", ok: http.StatusOK,
 			status: http.StatusBadRequest, code: "MODERATION_BUG_REPORT_INVALID",

@@ -214,13 +214,13 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 					if n != 1 {
 						return fmt.Errorf("identity.QuickLogin: 升級訪客帳號預期影響 1 筆，實際為 %d 筆", n)
 					}
-					if err := newSession.finishGuestUpgrade(ctx, q, p.SessionID, sqlcgen.UpgradeGuestCharacterParams{
+					revokedSessions, err = newSession.finishGuestUpgrade(ctx, q, p.SessionID, sqlcgen.UpgradeGuestCharacterParams{
 						ID: guestChar.ID, AccountID: callerAcc.ID, Code: &code, PlayerCode: &newPlayerCode, Name: newProf.name,
 						JobClassID: newProf.jobClassID, Level: newProf.level, UpdatedAt: now,
-					}); err != nil {
+					})
+					if err != nil {
 						return err
 					}
-					revokedSessions = append(revokedSessions, p.SessionID)
 					out = QuickLoginResult{
 						AccountID: callerAcc.ID, Kind: principal.KindMember, IsAdmin: false,
 						Character: &QuickLoginCharacter{

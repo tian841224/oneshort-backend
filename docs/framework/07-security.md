@@ -59,26 +59,26 @@ func From(ctx context.Context) Principal
 | 純文字 | 依欄位規格處理前後空白（聊天本文保留原文，去除前後空白後計算字數）；**不做 HTML 跳脫**；前端以文字渲染 |
 | 富文字（`_html` 欄位） | `platform/sanitize` 的 bluemonday 白名單清洗後儲存；清洗後沒有可見文字視為空值 |
 | JSON 內容（攻略模板、widget 狀態） | domain 驗證結構、大小上限、ID 唯一、保留 ID |
-| 上傳 | 目前沒有上傳功能（OCR 已移除，C43）。日後新增時：大小上限、magic bytes 驗證，不信任副檔名與 Content-Type |
+| 上傳 | 角色及公會以 `icon_base64` 上傳，僅接受標準 Base64 的 PNG、JPEG、GIF 或 WebP。檢查解碼後檔案容量（512 KiB）、實際格式、長寬（各 4096 像素以內），詳見 [§6.1](#61-本機圖示上傳) |
 | Body 大小 | 1 MB |
 | SQL | 只用 sqlc 參數化查詢；禁止字串拼接 |
 
 ## 4. Session 與 cookie
 
 - Token 由 `crypto/rand` 產生 32 bytes；資料庫只存 SHA-256；比對用常數時間比較。
-- Cookie 屬性：`HttpOnly`、`Secure`、`Path=/`、`SameSite` 由設定決定。
-- 本人觸發的身分變更（登入、訪客升級）一律換發新 token，防止 session fixation。
+- Cookie 使用 `HttpOnly`、`Secure`、`Path=/`、`SameSite=Lax`。
+- 本人觸發的身分變更（登入、訪客升級）一律換發新 token，防止 session fixation。訪客原地升級前先撤銷該帳號全部舊 session，避免其他訪客憑證沿用會員權限。
 - 快速登入先區分註冊與登入。註冊撞號一律在比對原帳號的 PIN 前拒絕，不能消耗 PIN 驗證額度、結束訪客或換發會員 session。HTTP 路由限流仍適用。舊版完整角色資料視為註冊，詳見 [身分與登入 §4.2](../design/02-identity-and-session.md)。
 - 他人觸發的變更不換 token：封禁 → 撤銷該帳號所有 session；管理員權限變更 → 廣播 `account.sessions_invalidated` 讓各實例清快取（見 [design/02 §3](../design/02-identity-and-session.md#3-session)）。
 - Discord OAuth：state 與 PKCE verifier 放短效（5 分鐘）HttpOnly cookie；callback 驗證後立即清除。
-- 訪客以 Discord 登入時，簽章 cookie 額外綁定原訪客 session。未綁定的 Discord 另發 5 分鐘、限確認路徑的 HttpOnly 授權 cookie，資料庫只存雜湊。由原訪客帶同次授權編號完成確認，細節見 [ADR-DRAFT-41](../adr/ADR-DRAFT-41-discord-upgrade-confirmation.md)。
+- 訪客以 Discord 登入時，簽章 cookie 額外綁定原訪客 session。未綁定的 Discord 另發 5 分鐘、限確認路徑的 HttpOnly 授權 cookie，資料庫只存雜湊。由原訪客帶同次授權編號完成確認，細節見 [ADR-DRAFT-42](../adr/ADR-DRAFT-42-discord-upgrade-confirmation.md)。
 
 ## 5. CSRF 與 CORS
 
 - 除下列例外，一般路由的非安全方法（POST／PUT／PATCH／DELETE）必須帶白名單內的 `Origin`，否則 403 `ACCESS_ORIGIN_REJECTED`；沒帶 `Origin` 也一樣拒絕（`httpx.CORS`，在 session 解析之前執行，被拒絕的請求不會查資料庫）。
 - `httpx.MountWithCORS` 只允許已註冊 `VerifyWebhook` 的 `POST /webhooks/telegram` 省略 `Origin`。若有此標頭必須唯一且在白名單內。停用時回 404。啟用時先驗證唯一的 `X-Telegram-Bot-Api-Secret-Token`，以 SHA-256 摘要做常數時間比對。缺漏、重複或錯誤回 401。忽略 cookie 與 `Idempotency-Key`，只接受指定本人私訊並在交易內重驗系統作者，見 [design/06 §3.1](../design/06-supporting-modules.md#31-telegram-機器人)。
 - WebSocket 握手同樣檢查 Origin。
-- WebSocket 的 session 解析使用與 HTTP 共用的 `principal.SessionParser` 無效 cookie 防洪；同來源每分鐘 20 次無效解析後，在查詢前回 429。確認無效的 token 以 SHA-256 記在 parser 的有界快取（最多 10,000 筆、10 分鐘），期間內同一個 token 再出現直接當成匿名，不查詢也不再計入額度；瀏覽器帶著同一個過期 cookie 載入大量頭像時不會讓同 IP 被擋，不同的無效 token 仍逐一計數。升級前另外以來源 IP 套用獨立的 `ws_connect` 請求限流（不與 HTTP `query` 共用額度），同時連線數不能代替請求速率限制。
+- WebSocket 的 session 解析使用與 HTTP 共用的 `principal.SessionParser` 無效 cookie 防洪；同來源每分鐘 20 次無效解析後，在查詢前回 429。確認無效的 token 以 SHA-256 記在 parser 的有界快取（最多 10,000 筆、10 分鐘），期間內同一個 token 再出現直接當成匿名，不查詢也不再計入額度；不同的無效 token 仍逐一計數。升級前另外以來源 IP 套用獨立的 `ws_connect` 請求限流（不與 HTTP `query` 共用額度），同時連線數不能代替請求速率限制。
 - CORS 只允許設定中的 origin，`Allow-Credentials: true`。
 
 ## 5.1 安全標頭與富文字渲染
@@ -112,31 +112,28 @@ func From(ctx context.Context) Principal
 | `login` | 每分鐘 5（IP） | 快速登入、Discord callback、訪客確認 Discord 升級 |
 | `guest_create` | 每小時 20、每 10 秒 1（IP） | `POST /guest-sessions` |
 | `bug_report` | 每分鐘 3（IP） | `POST /bug-reports`。重送仍計入，有 session 才使用冪等鍵（[ADR-DRAFT-28](../adr/ADR-DRAFT-28-public-session-idempotency.md)） |
-| `party_password`、`party_password_ip` | 只計密碼錯誤：同帳號對同一隊每 10 分鐘 5 次（`party_password`，subject 是 `帳號:隊伍`）；同一 IP 每小時 30 次、不分隊伍（`party_password_ip`）。先扣額度、密碼正確再用 `Limiter.Refund` 退還，不是路由層宣告的類別，由 party 用例呼叫（限流會呼叫 Redis，放在交易之外） | 所有會比對隊伍密碼的操作：`password-checks`、申請、直接加入與公開隊伍進房（[design/03 §9](../design/03-party.md#9-密碼)） |
+| `party_password`、`party_password_ip` | 只計密碼錯誤：同帳號對同一隊每 10 分鐘 5 次（`party_password`，subject 是 `帳號:隊伍`）；同一 IP 每小時 30 次、不分隊伍（`party_password_ip`）。交易前以 `Limiter.Reserve` 預留兩層額度，僅 `PARTY_PASSWORD_INCORRECT` 保留扣次，其餘結果在交易與重試結束後用 `Reservation.Refund` 退回原儲存層，不是路由層宣告的類別，由 party 用例呼叫（限流會呼叫 Redis，放在交易之外） | 所有會比對隊伍密碼的操作：`password-checks`、申請、直接加入與公開隊伍進房（[design/03 §9](../design/03-party.md#9-密碼)） |
 | `guild_password`、`guild_password_ip` | 同帳號對同一公會每 10 分鐘 5 次，同一 IP 跨公會每小時 30 次。與隊伍分開計算，交易外預留兩層額度，僅在密碼錯誤時扣次。任一層不足則退還已預留的額度。每層退回原本的 Redis 或單機計數。Redis 當下無法退還時記錄警告，額度隨時間回補 | 密碼入會 `POST /guilds/{guildId}/join-requests` |
 | `chat_lobby` | 每 5 秒 1（帳號） | 大廳（WebSocket `chat.send`，由 gateway 套用） |
 | `chat_party`／`chat_guild` | 每秒 1，可突發 5（帳號） | 隊伍與私訊共用 `chat_party`，公會聊天使用 `chat_guild` |
 | `ws_connect` | 每分鐘 120（IP） | `GET /ws` 握手升級前限流（不與 `query` 共用） |
 | `ws_subscribe` | 每秒 10，可突發 30（帳號） | 已登入者以 WebSocket `subscribe` 訂閱私密房間，gateway 在呼叫房間授權（會查資料庫）前扣額度；公開房間與匿名不限流 |
-| `media_image` | 每分鐘 300（IP） | `GET /characters/{characterId}/avatar`、`GET /guilds/{guildId}/icon`，每次請求會連外讀圖 |
-| `media_preview` | 每分鐘 10（IP） | `POST /media/previews`，以及儲存新的角色頭像或公會圖示連結時；兩者共用同一份額度，讀取任意使用者提供的連結 |
+| `media_image` | 每分鐘 300（IP） | `GET /characters/{characterId}/avatar`、`GET /guilds/{guildId}/icon`，公開讀取已儲存的圖示 |
+| `icon_upload` | 每分鐘 10（IP） | 角色與公會共用上傳額度，省略圖示或清除時不扣 |
 | `ws_anonymous` | 同一 IP 同時 50 條連線 | 沒有 session 的 WebSocket 連線（gateway 在 upgrade 前檢查；這是同時連線數，不是速率） |
 
 - PIN 錯誤節流獨立於 HTTP 限流類別表之外，由 `internal/identity` 以 Redis Lua + TTL（出錯時退回單機記憶體）實作，依來源 IP 與全站失敗次數節流、不鎖本人，規則見 [design/02 §4.2](../design/02-identity-and-session.md#pin-錯誤節流刻意變更-c482026-12-02-tian-確認) 與 [ADR-DRAFT-15](../adr/ADR-DRAFT-15-redis-pin-throttling.md)。
 - 類別由路由在程式碼宣告（`httpx.Route.RateLimit`，值是 `ratelimit.Class`）。沒有宣告的 GET、HEAD 用 `query`，其他方法用 `write`。`httpx.Mount` 遇到不在表中的類別時啟動失敗。
 - 超過限制回 429 `REQUEST_RATE_LIMITED` 並附 `Retry-After`（秒，無條件進位）。冪等處理與 handler 都在這些檢查之後。公開且依 IP 限流的寫入只有明確啟用 `IdempotentWithSession` 且有 session 時才處理冪等鍵。
-- 實作（2026-12-03，roadmap 1.1）：Redis Lua 腳本一次判斷一個類別的所有規則，全部通過才扣額度（被擋的請求不消耗額度）；key 是 `rl:{<類別>:<對象>}:<規則序號>`，額度回滿時自動過期。時間來自注入的 clock，不用 Redis 的 `TIME`。Redis 出錯後 5 秒內直接用記憶體計算，不再等 Redis 逾時；切換與恢復各寫一次 log。`party_password`（含 `Limiter.Refund`：GCRA 的 tat 往回推一個間隔，推回後不晚於現在就刪除紀錄，所以退還不會讓額度超過上限）已於 3.2 加入；`chat_*`、`ws_anonymous` 隨各自的階段加入。
+- 實作（2026-12-03，roadmap 1.1）：Redis Lua 腳本一次判斷一個類別的所有規則，全部通過才扣額度（被擋的請求不消耗額度）；key 是 `rl:{<類別>:<對象>}:<規則序號>`，額度回滿時自動過期。時間來自注入的 clock，不用 Redis 的 `TIME`。Redis 出錯後 5 秒內直接用記憶體計算，不再等 Redis 逾時；切換與恢復各寫一次 log。`party_password` 與 `guild_password` 透過 `Reservation.Refund` 退還額度（GCRA 的 tat 往回推一個間隔，推回後不晚於現在就刪除紀錄，所以退還不會讓額度超過上限）。退還不受請求取消影響，Redis 仍有逾時限制，失敗時記錄警告。`chat_*`、`ws_anonymous` 隨各自的階段加入。
 
-## 6.1 連外讀取使用者提供的網址
+## 6.1 本機圖示上傳
 
-只有 `internal/platform/imagefetch` 可以依使用者提供的網址連外（角色頭像與公會圖示，[ADR-DRAFT-37](../adr/ADR-DRAFT-37-image-proxy.md)）。新增其他連外功能時沿用它，或比照以下規則：
+角色與公會由 `internal/platform/iconfile` 驗證上傳圖檔。伺服器不接受外部圖檔網址，也不會代為連線讀取。見 [ADR-DRAFT-41](../adr/ADR-DRAFT-41-uploaded-icons.md)。
 
-- 撥號時以 `net.Dialer.Control` 檢查實際連線的 IP，只允許公開位址；不能只在連線前解析一次網域（DNS rebinding）。擋下本機、私有、link-local（含 169.254.169.254）、CGNAT、保留與文件範例網段、多播、未指定、IPv4-mapped 與 NAT64 位址。
-- 只接受 HTTPS、不含帳密的連結；每一次重新導向都重新檢查，限制次數。
-- `Transport.Proxy` 設為 nil；不帶 cookie、使用者 IP 或憑證；User-Agent 用通用名稱。
-- 設定總逾時與讀取上限，超過就停止讀取；格式與 `Content-Type` 依實際內容判斷，回傳時加 `X-Content-Type-Options: nosniff`，不轉送來源的標頭。
-- 交易 callback 內不連外；顯示用路由只收資源 ID，收任意網址的路由限 session 並另設限流。
-- 測試以建構參數換掉位址檢查連到本機測試伺服器，正式組裝沒有開關；整合測試注入 `imagefetch.Fake`。
+- `icon_base64` 僅接受標準 Base64 原始檔。交易前檢查容量（512 KiB）、格式（PNG、JPEG、GIF、WebP）及長寬（各至多 4096 像素）。超過 699,052 個編碼字元時直接拒絕。每個程序同時只解碼一張，最多另有四個請求等候。額滿時回 429 `REQUEST_RATE_LIMITED` 與 `Retry-After: 1`。等候中的請求若取消會釋放位置。
+- 交易內重驗角色或公會編輯資格。圖檔與主資料同時提交或回滾。
+- 圖示公開。前端應在上傳前告知使用者，避免上傳包含個資的檔案。回應依檔案內容設定 `Content-Type`，加 `X-Content-Type-Options: nosniff` 並移除 `Set-Cookie`。
 
 ## 7. 機密與加密
 

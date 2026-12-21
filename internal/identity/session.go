@@ -244,28 +244,34 @@ func (m *Module) LockSession(ctx context.Context, tx db.Tx, p principal.Principa
 // LockSessionWithAccounts 依主鍵升序一起鎖定呼叫者與相關帳號，避免多個帳號各自持有一把鎖再互等。
 // 只驗證呼叫者的 session，其他帳號的角色歸屬與參與資格由呼叫端在上鎖後重讀。
 func (m *Module) LockSessionWithAccounts(ctx context.Context, tx db.Tx, p principal.Principal, related []uuid.UUID) (principal.Principal, error) {
+	fresh, _, err := m.lockSessionAndAccounts(ctx, tx, p, related)
+	return fresh, err
+}
+
+// lockSessionAndAccounts 保留同一批上鎖的帳號資料，讓身分檢查不會採用鎖定後才建立的帳號。
+func (m *Module) lockSessionAndAccounts(ctx context.Context, tx db.Tx, p principal.Principal, related []uuid.UUID) (principal.Principal, map[uuid.UUID]sqlcgen.LockAccountsForUpdateRow, error) {
 	if !p.HasSession() {
-		return principal.Principal{}, apperr.ErrSessionRequired
+		return principal.Principal{}, nil, apperr.ErrSessionRequired
 	}
 	// 這些用例不刪除帳號。保留帳號異動互斥，讓持有隊伍鎖的交易可以寫入通知。
 	q := sqlcgen.New(tx)
 	accounts, err := lockAccountsNoKeyUpdate(ctx, q, append([]uuid.UUID{p.AccountID}, related...))
 	if err != nil {
-		return principal.Principal{}, err
+		return principal.Principal{}, nil, err
 	}
 	account, characterID, _, err := m.verifyLockedCaller(ctx, q, p, accounts)
 	if err != nil {
-		return principal.Principal{}, err
+		return principal.Principal{}, nil, err
 	}
 	accountInactive := account.GuestExpiredAt != nil || account.MergedInto != nil
 	if err := canUseSession(accountInactive); err != nil {
-		return principal.Principal{}, err
+		return principal.Principal{}, nil, err
 	}
 	fresh := principal.Principal{AccountID: account.ID, Kind: principal.Kind(account.Kind), IsAdmin: account.IsAdmin, SessionID: p.SessionID}
 	if characterID != nil {
 		fresh.CharacterID = *characterID
 	}
-	return fresh, nil
+	return fresh, accounts, nil
 }
 
 // LockCurrentCharacter 在發言交易中鎖定帳號，允許其他交易同時檢查帳號外鍵，並回傳有效 session 的目前角色。

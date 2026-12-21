@@ -6,7 +6,6 @@ package domain
 
 import (
 	"fmt"
-	"net/url"
 	"strings"
 	"time"
 	"unicode"
@@ -24,7 +23,6 @@ const (
 	MaxNameLen                 = 64
 	MaxDescriptionVisibleRunes = 2000
 	MaxDescriptionHTMLLen      = 4000
-	MaxIconURLLen              = 512
 	MaxCapacity                = 500
 	MaxPasswordLen             = 20
 	MaxPasswordBytes           = 72
@@ -101,7 +99,6 @@ type Snapshot struct {
 	ID              uuid.UUID
 	Name            string
 	DescriptionHTML *string
-	IconURL         *string
 	JoinMode        JoinMode
 	PasswordHash    *string
 	Capacity        *int32
@@ -124,7 +121,6 @@ type NewInput struct {
 	CreatorID    uuid.UUID
 	Name         string
 	Description  SanitizedHTML
-	IconURL      string
 	JoinMode     JoinMode
 	PasswordHash *string
 	Capacity     *int32
@@ -145,10 +141,6 @@ func NewGuild(in NewInput) (*Guild, error) {
 		return nil, err
 	}
 	desc, err := ValidateDescription(in.Description)
-	if err != nil {
-		return nil, err
-	}
-	icon, err := ValidateIconURL(in.IconURL)
 	if err != nil {
 		return nil, err
 	}
@@ -176,7 +168,6 @@ func NewGuild(in NewInput) (*Guild, error) {
 			ID:              in.ID,
 			Name:            name,
 			DescriptionHTML: desc,
-			IconURL:         icon,
 			JoinMode:        in.JoinMode,
 			PasswordHash:    passHash,
 			Capacity:        capPtr,
@@ -198,7 +189,6 @@ func Rehydrate(s Snapshot) *Guild {
 			ID:              s.ID,
 			Name:            s.Name,
 			DescriptionHTML: clonePtr(s.DescriptionHTML),
-			IconURL:         clonePtr(s.IconURL),
 			JoinMode:        s.JoinMode,
 			PasswordHash:    clonePtr(s.PasswordHash),
 			Capacity:        clonePtr(s.Capacity),
@@ -215,7 +205,6 @@ func Rehydrate(s Snapshot) *Guild {
 type UpdatePatch struct {
 	Name        opt.Optional[string]
 	Description opt.Optional[SanitizedHTML]
-	IconURL     opt.Optional[string]
 	JoinMode    opt.Optional[JoinMode]
 	NewPassword *string
 	Capacity    opt.Optional[int32]
@@ -231,7 +220,6 @@ func (g *Guild) Update(patch UpdatePatch, currentMembers int32, now time.Time) e
 		ID:              g.s.ID,
 		Name:            g.s.Name,
 		DescriptionHTML: clonePtr(g.s.DescriptionHTML),
-		IconURL:         clonePtr(g.s.IconURL),
 		JoinMode:        g.s.JoinMode,
 		PasswordHash:    clonePtr(g.s.PasswordHash),
 		Capacity:        clonePtr(g.s.Capacity),
@@ -260,16 +248,6 @@ func (g *Guild) Update(patch UpdatePatch, currentMembers int32, now time.Time) e
 			return err
 		}
 		next.DescriptionHTML = desc
-	}
-
-	if patch.IconURL.IsNull() {
-		next.IconURL = nil
-	} else if v, ok := patch.IconURL.Value(); ok {
-		icon, err := ValidateIconURL(v)
-		if err != nil {
-			return err
-		}
-		next.IconURL = icon
 	}
 
 	if patch.JoinMode.IsNull() {
@@ -340,7 +318,6 @@ func (g *Guild) Snapshot() Snapshot {
 		ID:              g.s.ID,
 		Name:            g.s.Name,
 		DescriptionHTML: clonePtr(g.s.DescriptionHTML),
-		IconURL:         clonePtr(g.s.IconURL),
 		JoinMode:        g.s.JoinMode,
 		PasswordHash:    clonePtr(g.s.PasswordHash),
 		Capacity:        clonePtr(g.s.Capacity),
@@ -399,33 +376,6 @@ func ValidateDescription(s SanitizedHTML) (*string, error) {
 	}
 	v := s.HTML
 	return &v, nil
-}
-
-// ValidateIconURL 驗證公會圖示網址：空白時正規化為 nil；非空時必須為合法 https:// 網址且不含帳密與空白。
-func ValidateIconURL(raw string) (*string, error) {
-	if utf8.RuneCountInString(raw) > MaxIconURLLen {
-		return nil, ErrInvalid.WithFields(apperr.FieldError{
-			Field: "icon_url", Code: ErrInvalid.Code, Message: fmt.Sprintf("公會圖示網址不能超過 %d 字", MaxIconURLLen),
-		})
-	}
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return nil, nil
-	}
-	for _, r := range trimmed {
-		if unicode.IsSpace(r) || unicode.IsControl(r) {
-			return nil, ErrInvalid.WithFields(apperr.FieldError{
-				Field: "icon_url", Code: ErrInvalid.Code, Message: "公會圖示網址不能包含空白或控制字元",
-			})
-		}
-	}
-	u, err := url.Parse(trimmed)
-	if err != nil || !strings.HasPrefix(trimmed, "https://") || u.Scheme != "https" || u.Host == "" || u.Hostname() == "" || u.User != nil {
-		return nil, ErrInvalid.WithFields(apperr.FieldError{
-			Field: "icon_url", Code: ErrInvalid.Code, Message: "公會圖示網址必須是合法的 https:// 網址",
-		})
-	}
-	return &trimmed, nil
 }
 
 // ValidateCapacity 驗證人數上限；nil 或 0 正規化為 nil（無上限），小於目前人數回傳 ErrCapacityTooSmall。

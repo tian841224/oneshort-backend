@@ -33,6 +33,7 @@ func (m *Module) Routes() []httpx.Route {
 		{
 			Method: http.MethodPost, Path: "/guilds", Access: httpx.AccessMember, Handler: m.handleCreateGuild,
 			Request: createGuildRequest{}, Response: detailResponse{}, Status: http.StatusCreated,
+			ReplayVersion: "icon-v1",
 		},
 		{
 			Method: http.MethodGet, Path: "/guilds/:guildId", Access: httpx.AccessPublic, Handler: m.handleGetGuild,
@@ -45,6 +46,7 @@ func (m *Module) Routes() []httpx.Route {
 		{
 			Method: http.MethodPatch, Path: "/guilds/:guildId", Access: httpx.AccessMember, Handler: m.handleUpdateGuild,
 			URI: guildURI{}, Request: updateGuildRequest{}, Response: detailResponse{},
+			ReplayVersion: "icon-v1",
 		},
 		{
 			Method: http.MethodDelete, Path: "/guilds/:guildId", Access: httpx.AccessMember, Handler: m.handleDisbandGuild,
@@ -111,7 +113,7 @@ func (m *Module) Routes() []httpx.Route {
 			URI: guildURI{}, Response: MyPreferencesResult{},
 		},
 		{
-			Method: http.MethodPut, Path: "/guilds/:guildId/me/preferences", Access: httpx.AccessMember, Handler: m.handleReplaceMyPreferences,
+			Method: http.MethodPut, Path: "/guilds/:guildId/me/preferences", Access: httpx.AccessMember, Handler: m.handleReplaceMyPreferences, AuthorizeReplay: m.handleAuthorizeMemberReplay,
 			URI: guildURI{}, Request: replacePreferencesRequest{}, Response: MyPreferencesResult{},
 		},
 		{
@@ -152,7 +154,7 @@ type guildURI struct {
 type createGuildRequest struct {
 	Name            string          `json:"name" binding:"required" contract:"minLength=1,maxLength=64" doc:"以原始輸入計算字數；去掉前後空白後不能是空的，也不能有控制字元。"`
 	DescriptionHTML string          `json:"description_html" binding:"max=4000" doc:"原文最多 4000 字；清理後的 HTML 另外計算，可見文字最多 2000 字、HTML 最多 4000 字；沒有可見文字時視為未填。"`
-	IconURL         string          `json:"icon_url" contract:"maxLength=512" doc:"可公開讀取的 HTTPS 圖片直連，最多 512 字，不能含空白、控制字元與帳密；去掉前後空白後是空的視為未填。伺服器儲存前會實際讀取，原始檔不可超過 524,288 位元組，格式須為 PNG、JPEG、GIF 或 WebP。讀取前扣 media_preview 額度（依 IP、與 POST /media/previews 共用，不足回 429）。"`
+	IconBase64      *string         `json:"icon_base64" contract:"maxLength=699052" doc:"本機圖檔的標準 Base64 字串，不含 data URI 前綴。限 PNG、JPEG、GIF 或 WebP，最多 512 KiB，長寬各不超過 4096 像素。上傳後任何人皆可讀取。省略或 null 使用內建 ICON。"`
 	JoinMode        domain.JoinMode `json:"join_mode" binding:"required"`
 	Password        string          `json:"password" contract:"maxLength=20" doc:"只在 join_mode 為 PASSWORD 時使用，另有 72 位元組上限；空字串視為未設定。"`
 	Capacity        *int32          `json:"capacity" contract:"minimum=0,maximum=500" doc:"0 或 null 代表不限；更新時不能小於目前人數。"`
@@ -162,7 +164,7 @@ type createGuildRequest struct {
 type updateGuildRequest struct {
 	Name            opt.Optional[string]          `json:"name" contract:"nonnull,minLength=1,maxLength=64" doc:"以原始輸入計算字數；去掉前後空白後不能是空的，也不能有控制字元。"`
 	DescriptionHTML opt.Optional[string]          `json:"description_html" contract:"maxLength=4000" doc:"原文最多 4000 字；清理後的 HTML 另外計算，可見文字最多 2000 字、HTML 最多 4000 字；沒有可見文字時視為未填。"`
-	IconURL         opt.Optional[string]          `json:"icon_url" contract:"maxLength=512" doc:"可公開讀取的 HTTPS 圖片直連，最多 512 字，不能含空白、控制字元與帳密；傳 null 或去掉前後空白後是空的會清除圖示。與已儲存的值不同時，伺服器儲存前會實際讀取，原始檔不可超過 524,288 位元組，格式須為 PNG、JPEG、GIF 或 WebP。讀取前扣 media_preview 額度（依 IP、與 POST /media/previews 共用，不足回 429）。與已儲存的值相同時不讀取也不扣額度。"`
+	IconBase64      opt.Optional[string]          `json:"icon_base64" contract:"maxLength=699052" doc:"本機圖檔的標準 Base64 字串，不含 data URI 前綴。限 PNG、JPEG、GIF 或 WebP，最多 512 KiB，長寬各不超過 4096 像素。上傳後任何人皆可讀取。省略保留原設定，傳 null 恢復內建 ICON。"`
 	JoinMode        opt.Optional[domain.JoinMode] `json:"join_mode" contract:"nonnull"`
 	Password        opt.Optional[string]          `json:"password" contract:"maxLength=20" doc:"只在 join_mode 為 PASSWORD 時使用，另有 72 位元組上限；空字串視為未設定。"`
 	Capacity        opt.Optional[int32]           `json:"capacity" contract:"minimum=0,maximum=500" doc:"0 或 null 代表不限；更新時不能小於目前人數。"`
@@ -187,7 +189,7 @@ type detailResponse struct {
 	ID              uuid.UUID        `json:"id"`
 	Name            string           `json:"name"`
 	DescriptionHTML *string          `json:"description_html"`
-	IconURL         *string          `json:"icon_url"`
+	IconVersion     *string          `json:"icon_version" doc:"上傳圖示的版本。null 時顯示內建 ICON，毋須發送圖片請求。有版本時在公開讀取網址附加 ?v={icon_version}。"`
 	JoinMode        domain.JoinMode  `json:"join_mode"`
 	Capacity        *int32           `json:"capacity"`
 	MinLevel        int16            `json:"min_level"`
@@ -203,7 +205,7 @@ type summaryResponse struct {
 	ID              uuid.UUID       `json:"id"`
 	Name            string          `json:"name"`
 	DescriptionHTML *string         `json:"description_html"`
-	IconURL         *string         `json:"icon_url"`
+	IconVersion     *string         `json:"icon_version" doc:"上傳圖示的版本。null 時顯示內建 ICON，毋須發送圖片請求。有版本時在公開讀取網址附加 ?v={icon_version}。"`
 	JoinMode        domain.JoinMode `json:"join_mode"`
 	Capacity        *int32          `json:"capacity"`
 	MinLevel        int16           `json:"min_level"`
@@ -214,7 +216,7 @@ type summaryResponse struct {
 
 func (m *Module) handleCreateGuild(c *gin.Context) error {
 	var req createGuildRequest
-	if err := httpx.BindJSON(c, &req); err != nil {
+	if err := httpx.BindStrictJSON(c, &req); err != nil {
 		return err
 	}
 	jm, err := domain.ParseJoinMode(string(req.JoinMode))
@@ -225,13 +227,13 @@ func (m *Module) handleCreateGuild(c *gin.Context) error {
 	d, err := m.CreateGuild(ctx, principal.From(ctx), CreateInput{
 		Name:            req.Name,
 		DescriptionHTML: req.DescriptionHTML,
-		IconURL:         req.IconURL,
+		IconBase64:      req.IconBase64,
 		JoinMode:        jm,
 		Password:        req.Password,
 		Capacity:        req.Capacity,
 		MinLevel:        req.MinLevel,
 
-		ImageQuotaSubject: httpx.RateLimitSubject(c.Request, ratelimit.MediaPreview, m.proxyHops),
+		ImageQuotaSubject: httpx.RateLimitSubject(c.Request, ratelimit.IconUpload, m.proxyHops),
 	})
 	if err != nil {
 		return err
@@ -299,7 +301,7 @@ func (m *Module) handleUpdateGuild(c *gin.Context) error {
 		return err
 	}
 	var req updateGuildRequest
-	if err := httpx.BindJSON(c, &req); err != nil {
+	if err := httpx.BindStrictJSON(c, &req); err != nil {
 		return err
 	}
 	if err := requireRawHTMLLen("description_html", req.DescriptionHTML, domain.MaxDescriptionHTMLLen); err != nil {
@@ -320,13 +322,13 @@ func (m *Module) handleUpdateGuild(c *gin.Context) error {
 	d, err := m.UpdateGuild(ctx, principal.From(ctx), uuid.MustParse(uri.GuildID), UpdateInput{
 		Name:            req.Name,
 		DescriptionHTML: req.DescriptionHTML,
-		IconURL:         req.IconURL,
+		IconBase64:      req.IconBase64,
 		JoinMode:        jmPatch,
 		Password:        req.Password,
 		Capacity:        req.Capacity,
 		MinLevel:        req.MinLevel,
 
-		ImageQuotaSubject: httpx.RateLimitSubject(c.Request, ratelimit.MediaPreview, m.proxyHops),
+		ImageQuotaSubject: httpx.RateLimitSubject(c.Request, ratelimit.IconUpload, m.proxyHops),
 	})
 	if err != nil {
 		return err
@@ -348,7 +350,7 @@ func (m *Module) handleDisbandGuild(c *gin.Context) error {
 	return nil
 }
 
-// requireRawHTMLLen 在清洗前限制可省略富文字欄位的原文字元數，超長輸入不進入清洗、雜湊或圖示讀取。
+// requireRawHTMLLen 在清洗前限制可省略富文字欄位的原文字元數，超長輸入不進入清洗、雜湊或圖示驗證。
 func requireRawHTMLLen(field string, v opt.Optional[string], limit int) error {
 	raw, ok := v.Value()
 	if !ok || utf8.RuneCountInString(raw) <= limit {
@@ -382,7 +384,7 @@ func toDetailResponse(d Detail) detailResponse {
 		ID:              d.ID,
 		Name:            d.Name,
 		DescriptionHTML: d.DescriptionHTML,
-		IconURL:         d.IconURL,
+		IconVersion:     d.IconVersion,
 		JoinMode:        d.JoinMode,
 		Capacity:        d.Capacity,
 		MinLevel:        d.MinLevel,

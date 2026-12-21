@@ -29,17 +29,22 @@ import (
 
 func newPartyTestModule(t *testing.T, pool *db.Pool, runner db.TxRunner, clk *testkit.Clock) *party.Module {
 	t.Helper()
+	return party.New(newPartyTestDeps(t, pool, runner, clk))
+}
+
+func newPartyTestDeps(t *testing.T, pool *db.Pool, runner db.TxRunner, clk *testkit.Clock) party.Deps {
+	t.Helper()
 	writer := outbox.NewWriter(clk)
 	keys, err := crypto.ParseKeyring("test:" + base64.StdEncoding.EncodeToString(make([]byte, 32)))
 	require.NoError(t, err)
 	logger := slog.Default()
-	return party.New(party.Deps{
+	return party.Deps{
 		Pool: pool, Tx: runner, Clock: clk, Outbox: writer, PasswordKeys: keys,
 		Catalog:   catalog.New(catalog.Deps{Pool: pool, Tx: runner, Logger: logger}),
 		Identity:  identity.New(identity.Deps{Pool: pool, Tx: runner, Clock: clk, Logger: logger}),
 		Messaging: messaging.New(messaging.Deps{Pool: pool, Tx: runner, Clock: clk, Outbox: writer}),
 		Limiter:   ratelimit.New(nil, clk, logger, ratelimit.Hooks{}),
-	})
+	}
 }
 
 func TestGuestExpiry_AccountScopeAndRetries(t *testing.T) {

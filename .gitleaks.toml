@@ -18,3 +18,12 @@ condition = "AND"
 paths = ['''^internal/platform/httpx/webhook_test\.go$''']
 regexTarget = "line"
 regexes = ['''^\s*req\.Header\.Set\(httpx\.IdempotencyKeyHeader, "8093423e-9946-4f8d-bd67-73ea89888116"\)\s*$''']
+
+# 訪客封禁整合測試曾用固定值模擬 Discord 使用者，僅排除該提交中的測試資料。
+[[allowlists]]
+description = "Mock Discord user ID in the original guest ban integration test"
+targetRules = ["discord-client-id"]
+condition = "AND"
+commits = ["e9dc57971a67caf013676d2e4ffa88e9ba81e5a5"]
+paths = ['''^internal/app/party_guest_expiry_integration_test\.go$''']
+regexes = ['''^196412345678900123$''']

@@ -33,10 +33,11 @@ func (q *Queries) FindActiveGuildMemberRole(ctx context.Context, arg FindActiveG
 const getActiveGuild = `-- name: GetActiveGuild :one
 
 SELECT
-    g.id, g.name, g.description_html, g.icon_url, g.join_mode,
+    g.id, g.name, g.description_html, i.version AS icon_version, g.join_mode,
     g.capacity, g.min_level, g.created_by, g.created_at, g.updated_at,
     (SELECT count(*) FROM guild.active_members_v AS gm WHERE gm.guild_id = g.id)::integer AS member_count
 FROM guild.guilds AS g
+LEFT JOIN guild.guild_icons AS i ON i.guild_id = g.id
 WHERE g.id = $1 AND g.is_active
 `
 
@@ -44,7 +45,7 @@ type GetActiveGuildRow struct {
 	ID              uuid.UUID
 	Name            string
 	DescriptionHtml *string
-	IconUrl         *string
+	IconVersion     *string
 	JoinMode        string
 	Capacity        *int32
 	MinLevel        int16
@@ -63,7 +64,7 @@ func (q *Queries) GetActiveGuild(ctx context.Context, id uuid.UUID) (GetActiveGu
 		&i.ID,
 		&i.Name,
 		&i.DescriptionHtml,
-		&i.IconUrl,
+		&i.IconVersion,
 		&i.JoinMode,
 		&i.Capacity,
 		&i.MinLevel,
@@ -77,12 +78,13 @@ func (q *Queries) GetActiveGuild(ctx context.Context, id uuid.UUID) (GetActiveGu
 
 const listActiveGuilds = `-- name: ListActiveGuilds :many
 SELECT
-    g.id, g.name, g.description_html, g.icon_url, g.join_mode,
+    g.id, g.name, g.description_html, i.version AS icon_version, g.join_mode,
     g.capacity, g.min_level, g.created_at, g.updated_at,
     (SELECT count(*) FILTER (WHERE EXISTS (
          SELECT 1 FROM identity.member_accounts_v AS a WHERE a.id = m.account_id
      )) FROM guild.guild_members AS m WHERE m.guild_id = g.id)::integer AS member_count
 FROM guild.guilds AS g
+LEFT JOIN guild.guild_icons AS i ON i.guild_id = g.id
 WHERE g.is_active
   AND ($1::text IS NULL OR g.name ILIKE $1::text ESCAPE '\')
   AND ($2::text IS NULL OR g.join_mode = $2::text)
@@ -103,7 +105,7 @@ type ListActiveGuildsRow struct {
 	ID              uuid.UUID
 	Name            string
 	DescriptionHtml *string
-	IconUrl         *string
+	IconVersion     *string
 	JoinMode        string
 	Capacity        *int32
 	MinLevel        int16
@@ -132,7 +134,7 @@ func (q *Queries) ListActiveGuilds(ctx context.Context, arg ListActiveGuildsPara
 			&i.ID,
 			&i.Name,
 			&i.DescriptionHtml,
-			&i.IconUrl,
+			&i.IconVersion,
 			&i.JoinMode,
 			&i.Capacity,
 			&i.MinLevel,
@@ -264,13 +266,14 @@ func (q *Queries) ListGuildOfficers(ctx context.Context, guildID uuid.UUID) ([]L
 
 const listMyGuilds = `-- name: ListMyGuilds :many
 SELECT
-    g.id, g.name, g.description_html, g.icon_url, g.join_mode,
+    g.id, g.name, g.description_html, i.version AS icon_version, g.join_mode,
     g.capacity, g.min_level, g.created_at, g.updated_at, gm.role, gm.joined_at,
     (SELECT count(*) FILTER (WHERE EXISTS (
          SELECT 1 FROM identity.member_accounts_v AS a WHERE a.id = m.account_id
      )) FROM guild.guild_members AS m WHERE m.guild_id = g.id)::integer AS member_count
 FROM guild.guild_members AS gm
 JOIN guild.guilds AS g ON g.id = gm.guild_id
+LEFT JOIN guild.guild_icons AS i ON i.guild_id = g.id
 JOIN identity.member_accounts_v AS owner ON owner.id = gm.account_id
 WHERE gm.account_id = $1 AND g.is_active
   AND ($2::timestamptz IS NULL OR (gm.joined_at, gm.guild_id) < ($2::timestamptz, $3::uuid))
@@ -289,7 +292,7 @@ type ListMyGuildsRow struct {
 	ID              uuid.UUID
 	Name            string
 	DescriptionHtml *string
-	IconUrl         *string
+	IconVersion     *string
 	JoinMode        string
 	Capacity        *int32
 	MinLevel        int16
@@ -318,7 +321,7 @@ func (q *Queries) ListMyGuilds(ctx context.Context, arg ListMyGuildsParams) ([]L
 			&i.ID,
 			&i.Name,
 			&i.DescriptionHtml,
-			&i.IconUrl,
+			&i.IconVersion,
 			&i.JoinMode,
 			&i.Capacity,
 			&i.MinLevel,

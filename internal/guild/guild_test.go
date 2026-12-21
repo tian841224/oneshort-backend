@@ -17,7 +17,6 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/kernel/opt"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
-	"github.com/tian841224/oneshort-backend/internal/platform/imagefetch"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
 	"github.com/tian841224/oneshort-backend/internal/testkit"
@@ -60,12 +59,12 @@ func TestAuthorize_RejectsMalformedRoomIDAndAnonymous(t *testing.T) {
 }
 
 func TestPrepareUpdatePatch_PasswordNullAndModeConflict(t *testing.T) {
-	patch, emptySent, err := (&Module{}).prepareUpdatePatch(t.Context(), uuid.Nil, UpdateInput{Password: opt.Null[string]()})
+	patch, emptySent, err := prepareUpdatePatch(UpdateInput{Password: opt.Null[string]()})
 	require.NoError(t, err)
 	require.True(t, emptySent)
 	require.Nil(t, patch.NewPassword)
 
-	_, _, err = (&Module{}).prepareUpdatePatch(t.Context(), uuid.Nil, UpdateInput{
+	_, _, err = prepareUpdatePatch(UpdateInput{
 		JoinMode: opt.Of(domain.JoinModeOpen),
 		Password: opt.Of("secret"),
 	})
@@ -74,42 +73,11 @@ func TestPrepareUpdatePatch_PasswordNullAndModeConflict(t *testing.T) {
 
 // 公會名稱與加入方式只能修改，不能清空。
 func TestPrepareUpdatePatch_RejectsNullNameAndJoinMode(t *testing.T) {
-	_, _, err := (&Module{}).prepareUpdatePatch(t.Context(), uuid.Nil, UpdateInput{Name: opt.Null[string]()})
+	_, _, err := prepareUpdatePatch(UpdateInput{Name: opt.Null[string]()})
 	testkit.RequireCode(t, err, domain.ErrInvalid.Code)
 
-	_, _, err = (&Module{}).prepareUpdatePatch(t.Context(), uuid.Nil, UpdateInput{JoinMode: opt.Null[domain.JoinMode]()})
+	_, _, err = prepareUpdatePatch(UpdateInput{JoinMode: opt.Null[domain.JoinMode]()})
 	require.ErrorIs(t, err, domain.ErrJoinModeInvalid)
-}
-
-// 圖示連結格式不合時與讀取失敗同樣回 MEDIA_IMAGE_UNREADABLE，只有超過長度上限維持長度錯誤；格式不合不連線。
-func TestPrepareUpdatePatch_IconURLFieldCodes(t *testing.T) {
-	images := imagefetch.NewFake()
-	m := &Module{images: images}
-	for _, bad := range []string{
-		"http://example.com/a.png",
-		"https://",
-		"https://user:pass@example.com/a.png",
-		"https://example.com/a b.png",
-	} {
-		_, _, err := m.prepareUpdatePatch(t.Context(), uuid.Nil, UpdateInput{IconURL: opt.Of(bad)})
-		requireIconField(t, err, imagefetch.ErrUnreadable.Code)
-		require.Zero(t, images.Calls(bad))
-	}
-
-	tooLong := "https://example.com/" + strings.Repeat("a", imagefetch.MaxURLLen)
-	_, _, err := m.prepareUpdatePatch(t.Context(), uuid.Nil, UpdateInput{IconURL: opt.Of(tooLong)})
-	requireIconField(t, err, domain.ErrInvalid.Code)
-	require.Zero(t, images.Calls(tooLong))
-}
-
-func requireIconField(t *testing.T, err error, code string) {
-	t.Helper()
-	var ae *apperr.Error
-	require.ErrorAs(t, err, &ae)
-	require.Equal(t, domain.ErrInvalid.Code, ae.Code)
-	require.Len(t, ae.Fields, 1)
-	require.Equal(t, "icon_url", ae.Fields[0].Field)
-	require.Equal(t, code, ae.Fields[0].Code)
 }
 
 func bindJSONForTest(t *testing.T, body string, dst any) error {

@@ -150,6 +150,32 @@ func TestGuestSessionsAPI_CreatesGuestAndSetsCookie(t *testing.T) {
 	require.NotContains(t, string(r.body), ck.Value, "token 只能放在 cookie")
 }
 
+func TestGuestSessionsAPI_DoesNotClaimPlayerCode(t *testing.T) {
+	s := newIdentityServer(t)
+	guest, cookies := s.send(t, http.MethodPost, "/guest-sessions", randomIP(), "",
+		`{"name":"訪客","job_class_id":0,"level":1,"player_code":"GUEST88"}`)
+	require.Equal(t, http.StatusCreated, guest.status, string(guest.body))
+	require.NotContains(t, string(guest.body), "player_code")
+	guestCookie := findCookie(cookies, httpx.SessionCookieName)
+	require.NotNil(t, guestCookie)
+	p, err := s.container.Identity.Resolve(t.Context(), guestCookie.Value)
+	require.NoError(t, err)
+	require.True(t, p.IsGuest())
+	var playerCode *string
+	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT player_code FROM identity.characters
+		WHERE id=$1 AND account_id=$2`, p.CharacterID, p.AccountID).Scan(&playerCode))
+	require.Nil(t, playerCode)
+
+	registered, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
+		`{"code":"REGISTER","pin":"1234","name":"會員","job_class_id":0,"level":1,"player_code":"GUEST88"}`)
+	require.Equal(t, http.StatusOK, registered.status, string(registered.body))
+	memberCookie := findCookie(cookies, httpx.SessionCookieName)
+	require.NotNil(t, memberCookie)
+	me, _ := s.send(t, http.MethodGet, "/me", randomIP(), memberCookie.Value, "")
+	require.Equal(t, http.StatusOK, me.status)
+	require.Contains(t, string(me.body), `"player_code":"GUEST88"`)
+}
+
 func TestGuestSessionsAPI_RejectsInvalidProfile(t *testing.T) {
 	post := postGuest(t)
 

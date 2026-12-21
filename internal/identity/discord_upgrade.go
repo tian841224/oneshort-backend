@@ -79,7 +79,12 @@ func (m *Module) CompleteDiscordUpgrade(ctx context.Context, p principal.Princip
 		if err := q.LockDiscordAssignment(ctx, subject); err != nil {
 			return fmt.Errorf("identity.CompleteDiscordUpgrade: 鎖定 Discord 身分失敗: %w", err)
 		}
-		acc, _, staleSession, err := m.lockAccountAndVerifySession(ctx, q, p)
+		// 若封禁導致訪客離隊，持有隊伍鎖的交易仍須能檢查通知收件人的外鍵。
+		accounts, err := lockAccountsNoKeyUpdate(ctx, q, []uuid.UUID{p.AccountID})
+		if err != nil {
+			return err
+		}
+		acc, _, staleSession, err := m.verifyLockedCaller(ctx, q, p, accounts)
 		stale = staleSession
 		if err != nil {
 			return err
@@ -109,9 +114,20 @@ func (m *Module) CompleteDiscordUpgrade(ctx context.Context, p principal.Princip
 			return fmt.Errorf("identity.CompleteDiscordUpgrade: 檢查封禁失敗: %w", err)
 		}
 		if banErr := canUseAccountForLogin(banned); banErr != nil {
-			revoked, err = q.RevokeAllAccountSessions(ctx, sqlcgen.RevokeAllAccountSessionsParams{AccountID: acc.ID, RevokedAt: &now})
+			// 回呼後若其他帳號已綁定這個 Discord，封禁只適用該帳號。持有身分鎖時確認歸屬。
+			_, err = q.FindAuthIdentityByProviderSubject(ctx, sqlcgen.FindAuthIdentityByProviderSubjectParams{
+				Provider: providerDiscord, Subject: subject,
+			})
+			if err == nil {
+				bizErr = ErrDiscordTaken
+				return nil
+			}
+			if !db.IsNoRows(err) {
+				return fmt.Errorf("identity.CompleteDiscordUpgrade: 確認遭封禁的 Discord 歸屬失敗: %w", err)
+			}
+			out.GuestEnded, revoked, err = m.endGuest(ctx, tx, acc.ID, now)
 			if err != nil {
-				return fmt.Errorf("identity.CompleteDiscordUpgrade: 撤銷訪客 session 失敗: %w", err)
+				return fmt.Errorf("identity.CompleteDiscordUpgrade: 結束遭封禁的訪客身分失敗: %w", err)
 			}
 			bizErr = banErr
 			return nil
@@ -141,13 +157,13 @@ func (m *Module) CompleteDiscordUpgrade(ctx context.Context, p principal.Princip
 			return ErrOAuthStateInvalid
 		}
 		session := newMemberSession(ids[1], tokenHash, in.UserAgent, in.IP, now)
-		if err := session.finishGuestUpgrade(ctx, q, p.SessionID, sqlcgen.UpgradeGuestCharacterParams{
+		revoked, err = session.finishGuestUpgrade(ctx, q, p.SessionID, sqlcgen.UpgradeGuestCharacterParams{
 			ID: ch.ID, AccountID: acc.ID, PlayerCode: &playerCode, Name: prof.name,
 			JobClassID: prof.jobClassID, Level: prof.level, UpdatedAt: now,
-		}); err != nil {
+		})
+		if err != nil {
 			return err
 		}
-		revoked = []uuid.UUID{p.SessionID}
 		out = DiscordLoginResult{
 			AccountID: acc.ID, Kind: principal.KindMember,
 			Character: &DiscordLoginCharacter{ID: ch.ID, Name: prof.name, JobClassID: prof.jobClassID, Level: prof.level},

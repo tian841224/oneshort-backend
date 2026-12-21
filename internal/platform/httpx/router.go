@@ -43,6 +43,8 @@ type Route struct {
 	IdempotentWithSession bool
 	// AuthorizeReplay 在重放已完成的相同請求前檢查當前權限。只回傳錯誤，不執行寫入或輸出回應。
 	AuthorizeReplay HandlerFunc
+	// ReplayVersion 區分無法相互重放的回應契約。空值保留原有的請求識別方式。
+	ReplayVersion string
 	// VerifyWebhook 驗證伺服器送來的公開 POST，只回傳錯誤，不執行業務操作或寫入回應。
 	// 宣告後可省略 Origin，不解析 session 或冪等鍵。驗證通過後才依 IP 限流。
 	VerifyWebhook HandlerFunc
@@ -66,6 +68,8 @@ type Route struct {
 	SessionChanged bool
 	// SessionChangedStatus 限定會換發或清除 session 的成功狀態碼，省略時適用所有成功回應。
 	SessionChangedStatus int
+	// SessionClearedOnForbidden 表示 403 也可能清除原 session，實際清除時才帶 SessionChangedHeader。
+	SessionClearedOnForbidden bool
 }
 
 // AcceptsIdempotencyKey 回報 Mount 是否替這條路由處理 Idempotency-Key：webhook 與讀取不處理，
@@ -193,7 +197,7 @@ func Mount(group gin.IRoutes, opts MountOptions, routes []Route) error {
 			chain = []gin.HandlerFunc{sessMW, accessMW, limitMW}
 		}
 		if opts.Idempotency != nil && rt.AcceptsIdempotencyKey() {
-			chain = append(chain, idempotent(opts.Idempotency, ew, rt.AuthorizeReplay))
+			chain = append(chain, idempotent(opts.Idempotency, ew, rt))
 		}
 		if opts.Contract != nil {
 			chain = append([]gin.HandlerFunc{contractCheck(rt, opts.Contract)}, chain...)

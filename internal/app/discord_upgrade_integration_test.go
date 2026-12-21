@@ -112,6 +112,9 @@ func TestDiscordUpgradeAPI_PlayerCodeRetryAndReplay(t *testing.T) {
 	guest := guestCookie.Value
 	before, err := s.container.Identity.Resolve(t.Context(), guest)
 	require.NoError(t, err)
+	icon := iconPNG(t, 1)
+	iconSaved, _ := s.send(t, http.MethodPatch, "/me/characters/"+before.CharacterID.String(), randomIP(), guest, `{"icon_base64":"`+icon+`"}`)
+	require.Equal(t, http.StatusOK, iconSaved.status, string(iconSaved.body))
 	other := s.member(t, "OWNER", 30)
 	taken, _ := s.send(t, http.MethodPatch, "/me/characters/"+other.characterID.String(), randomIP(), other.token, `{"player_code":"TAKEN1"}`)
 	require.Equal(t, http.StatusOK, taken.status)
@@ -160,6 +163,7 @@ func TestDiscordUpgradeAPI_PlayerCodeRetryAndReplay(t *testing.T) {
 	require.True(t, after.IsMember())
 	require.Equal(t, before.AccountID, after.AccountID)
 	require.Equal(t, before.CharacterID, after.CharacterID)
+	requirePublicIcon(t, s, "/characters/"+after.CharacterID.String()+"/avatar", "", icon)
 	me, _ := s.send(t, http.MethodGet, "/me", randomIP(), member.Value, "")
 	require.Equal(t, http.StatusOK, me.status)
 	var confirmed struct {
@@ -240,20 +244,114 @@ func TestDiscordUpgradeAPI_RejectsAmbiguousConfirmation(t *testing.T) {
 
 func TestDiscordUpgradeAPI_BanBeforeConfirmation(t *testing.T) {
 	s, dc := newIdentityServerWithDiscord(t)
-	guest := s.guest(t)
+	actor := s.guestActor(t)
+	guest := actor.token
+	player := s.member(t, "BNNEXT2", 70)
+	// 授權有效且玩家代碼重複，仍須先處理未綁定 Discord 的封禁。
+	taken, _ := s.send(t, http.MethodPatch, "/me/characters/"+player.characterID.String(), randomIP(), player.token, `{"player_code":"NEW123"}`)
+	require.Equal(t, http.StatusOK, taken.status)
+	room := s.approvalParty(t, actor, s.firstRaidTargetID(t))
+	application, _ := s.apply(t, player, room.ID, "", http.StatusCreated)
+	s.review(t, actor, room.ID, application.ID, "accept", http.StatusOK)
 	grant := s.pendingUpgrade(t, dc, guest, "banned-before-confirm")
 	_, err := s.pool.Exec(t.Context(), `INSERT INTO identity.bans (id, provider, subject, reason, created_at)
 		VALUES ($1, 'DISCORD', 'banned-before-confirm', '封禁測試', $2)`, uuid.New(), s.clk.Now())
 	require.NoError(t, err)
-	r, _ := s.confirmUpgrade(t, guest, grant, upgradeBody)
+	r, returned := s.confirmUpgrade(t, guest, grant, upgradeBody)
 	require.Equal(t, http.StatusForbidden, r.status, string(r.body))
 	require.Equal(t, "IDENTITY_ACCOUNT_BANNED", problem(t, r).Code)
 	p, err := s.container.Identity.Resolve(t.Context(), guest)
 	require.NoError(t, err)
 	require.False(t, p.HasSession())
+	after := s.partyDetail(t, player, room.ID)
+	require.True(t, after.Viewer.IsManager)
+	require.Nil(t, after.Slots[0].Member)
+	require.Equal(t, "RECRUITING", after.Status)
+	n, err := s.container.Identity.ExpireInactiveGuests(t.Context())
+	require.NoError(t, err)
+	require.Zero(t, n)
+	require.Equal(t, after.Revision, s.partyDetail(t, player, room.ID).Revision)
 	var bound int
 	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT count(*) FROM identity.auth_identities WHERE subject='banned-before-confirm'`).Scan(&bound))
 	require.Zero(t, bound)
+	require.Equal(t, "changed", r.header.Get(httpx.SessionChangedHeader))
+	for _, name := range []string{httpx.SessionCookieName, upgradeCookie} {
+		cookie := findCookie(returned, name)
+		require.NotNil(t, cookie)
+		require.Empty(t, cookie.Value)
+		require.Negative(t, cookie.MaxAge)
+	}
+	var pending int
+	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT count(*) FROM identity.pending_discord_upgrades WHERE upgrade_id = $1`, grant.id).Scan(&pending))
+	require.Zero(t, pending)
+	me, _ := s.send(t, http.MethodGet, "/me", randomIP(), guest, "")
+	require.Equal(t, http.StatusUnauthorized, me.status)
+	replay, _ := s.confirmUpgrade(t, guest, grant, upgradeBody)
+	require.Equal(t, http.StatusUnauthorized, replay.status)
+	require.Empty(t, replay.header.Get(httpx.SessionChangedHeader))
+	require.Equal(t, after.Revision, s.partyDetail(t, player, room.ID).Revision)
+}
+
+func TestDiscordUpgradeAPI_BannedBoundAccountDoesNotEndGuest(t *testing.T) {
+	s, dc := newIdentityServerWithDiscord(t)
+	guest := s.guest(t)
+	owner := s.member(t, "DCOWNER", 70)
+	subject := s.bindDiscordSubject(t, owner)
+	_, err := s.pool.Exec(t.Context(), `INSERT INTO identity.bans (id, provider, subject, reason, created_at)
+		VALUES ($1, 'DISCORD', $2, '封禁測試', $3)`, uuid.New(), subject, s.clk.Now())
+	require.NoError(t, err)
+	denied, _ := guestDiscordLogin(t, s, dc, guest, subject)
+	require.Equal(t, http.StatusForbidden, denied.status, string(denied.body))
+	require.Equal(t, "IDENTITY_ACCOUNT_BANNED", problem(t, denied).Code)
+	require.Empty(t, denied.header.Get(httpx.SessionChangedHeader))
+	cookies := (&http.Response{Header: denied.header}).Cookies()
+	require.Nil(t, findCookie(cookies, httpx.SessionCookieName))
+	require.Nil(t, findCookie(cookies, upgradeCookie))
+	state := findCookie(cookies, "oneshort_discord_oauth")
+	require.NotNil(t, state)
+	require.Negative(t, state.MaxAge)
+	me, _ := s.send(t, http.MethodGet, "/me", randomIP(), guest, "")
+	require.Equal(t, http.StatusOK, me.status)
+	require.Contains(t, string(me.body), `"kind":"GUEST"`)
+}
+
+func TestDiscordUpgradeAPI_CollisionAndCancelKeepGuestSeat(t *testing.T) {
+	s, dc := newIdentityServerWithDiscord(t)
+	guest := s.guestActor(t)
+	owner := s.member(t, "DCOTHER", 70)
+	taken, _ := s.send(t, http.MethodPatch, "/me/characters/"+owner.characterID.String(), randomIP(), owner.token, `{"player_code":"NEW123"}`)
+	require.Equal(t, http.StatusOK, taken.status)
+	own, _ := s.createParty(t, guest, createBody(guest.characterID, s.firstRaidTargetID(t)), http.StatusCreated)
+	grant := s.pendingUpgrade(t, dc, guest.token, "guest-cancel")
+	headers := origin("https://evil.example")
+	headers.Set("Cookie", httpx.SessionCookieName+"="+guest.token+"; "+upgradeCookie+"="+grant.cookie.Value)
+	denied := do(t, s.srv, http.MethodPost, "/api/v3"+upgradePath, headers)
+	require.Equal(t, http.StatusForbidden, denied.status)
+	require.Equal(t, apperr.CodeAccessOriginRejected, problem(t, denied).Code)
+	require.Empty(t, denied.header.Get(httpx.SessionChangedHeader))
+	require.Empty(t, denied.header.Values("Set-Cookie"))
+
+	conflict, returned := s.confirmUpgrade(t, guest.token, grant, upgradeBody)
+	require.Equal(t, http.StatusConflict, conflict.status)
+	require.Equal(t, "IDENTITY_PLAYER_CODE_TAKEN", problem(t, conflict).Code)
+	require.Empty(t, conflict.header.Get(httpx.SessionChangedHeader))
+	require.Empty(t, returned)
+	require.Equal(t, own, s.partyDetail(t, guest, own.ID))
+
+	// 使用者取消時停止確認。授權逾期後清理工作不得結束仍有效的訪客。
+	s.clk.Advance(5 * time.Minute)
+	_, err := s.container.Identity.ExpireInactiveGuests(t.Context())
+	require.NoError(t, err)
+	expired, _ := s.confirmUpgrade(t, guest.token, grant, upgradeBody)
+	require.Equal(t, http.StatusBadRequest, expired.status)
+	require.Equal(t, "IDENTITY_OAUTH_STATE_INVALID", problem(t, expired).Code)
+	require.Empty(t, expired.header.Get(httpx.SessionChangedHeader))
+	me, _ := s.send(t, http.MethodGet, "/me", randomIP(), guest.token, "")
+	require.Equal(t, http.StatusOK, me.status)
+	require.Contains(t, string(me.body), `"kind":"GUEST"`)
+	require.Contains(t, string(me.body), guest.characterID.String())
+	require.True(t, s.partyDetail(t, guest, own.ID).Viewer.IsManager)
+	require.Zero(t, s.outboxCount(t, "party.closed", own.ID))
 }
 
 func TestDiscordUpgradeAPI_ConcurrentConfirmation(t *testing.T) {
@@ -349,6 +447,31 @@ func TestDiscordUpgradeAPI_ConcurrentBindingConsumesGrant(t *testing.T) {
 	current, err := s.container.Identity.Resolve(ctx, guest)
 	require.NoError(t, err)
 	require.True(t, current.IsGuest())
+}
+
+func TestDiscordUpgradeAPI_BannedAfterAnotherAccountLinked(t *testing.T) {
+	s, dc := newIdentityServerWithDiscord(t)
+	guest := s.guestActor(t)
+	room, _ := s.createParty(t, guest, createBody(guest.characterID, s.firstRaidTargetID(t)), http.StatusCreated)
+	grant := s.pendingUpgrade(t, dc, guest.token, "other-banned-owner")
+	registered, _ := guestDiscordLogin(t, s, dc, "", "other-banned-owner")
+	require.Equal(t, http.StatusOK, registered.status)
+	_, err := s.pool.Exec(t.Context(), `INSERT INTO identity.bans (id, provider, subject, reason, created_at)
+		VALUES ($1, 'DISCORD', 'other-banned-owner', '封禁測試', $2)`, uuid.New(), s.clk.Now())
+	require.NoError(t, err)
+
+	conflict, returned := s.confirmUpgrade(t, guest.token, grant, upgradeBody)
+	require.Equal(t, http.StatusConflict, conflict.status)
+	require.Equal(t, "IDENTITY_DISCORD_TAKEN", problem(t, conflict).Code)
+	require.Empty(t, conflict.header.Get(httpx.SessionChangedHeader))
+	require.Empty(t, returned)
+	replay, _ := s.confirmUpgrade(t, guest.token, grant, upgradeBody)
+	require.Equal(t, http.StatusBadRequest, replay.status)
+	require.Equal(t, "IDENTITY_OAUTH_STATE_INVALID", problem(t, replay).Code)
+	curr, err := s.container.Identity.Resolve(t.Context(), guest.token)
+	require.NoError(t, err)
+	require.True(t, curr.IsGuest())
+	require.Equal(t, room, s.partyDetail(t, guest, room.ID))
 }
 
 func TestDiscordUpgradeAPI_DiscordAlreadyLinked(t *testing.T) {

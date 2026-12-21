@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tian841224/oneshort-backend/internal/kernel/level"
-	"github.com/tian841224/oneshort-backend/internal/platform/imagefetch"
+	"github.com/tian841224/oneshort-backend/internal/platform/iconfile"
 	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
@@ -25,7 +25,7 @@ func TestContractLimitTags(t *testing.T) {
 	pin := fmt.Sprintf("pattern=^[0-9]{%d,%d}$", minPINLen, maxPINLen)
 	code := fmt.Sprintf("minLength=%d,maxLength=%d", minCodeLen, maxCodeLen)
 	playerCode := fmt.Sprintf("minLength=%d,maxLength=%d,pattern=^[A-Za-z0-9]{%d,%d}$", minPlayerCodeLen, maxPlayerCodeLen, minPlayerCodeLen, maxPlayerCodeLen)
-	imageURL := fmt.Sprintf("maxLength=%d", imagefetch.MaxURLLen)
+	icon := fmt.Sprintf("maxLength=%d", iconfile.MaxEncodedLen)
 
 	require.Equal(t, map[string]string{
 		"discordUpgradeRequest.PlayerCode":  playerCode,
@@ -58,9 +58,8 @@ func TestContractLimitTags(t *testing.T) {
 		"updateCharacterRequest.PlayerCode": "nonnull," + playerCode,
 		"updateCharacterRequest.Code":       "nonnull," + code,
 		"devSessionRequest.Code":            code,
-		"createCharacterRequest.AvatarURL":  imageURL,
-		"updateCharacterRequest.AvatarURL":  imageURL,
-		"mediaPreviewRequest.URL":           imageURL,
+		"createCharacterRequest.IconBase64": icon,
+		"updateCharacterRequest.IconBase64": icon,
 	}, testkit.ContractLimitTags(routes))
 }
 

@@ -10,6 +10,7 @@ RETURNING *;
 WITH recent AS (
     SELECT id, title, description, status, developer_reply, created_at, updated_at
     FROM moderation.bug_reports
+    WHERE visibility = 'PUBLIC'
     ORDER BY created_at DESC, id DESC
     LIMIT 50
 )
@@ -40,6 +41,12 @@ SELECT * FROM moderation.bug_reports WHERE id = $1 FOR UPDATE;
 
 -- name: UpdateBugReport :one
 UPDATE moderation.bug_reports
-SET status = $2, developer_reply = $3, updated_at = GREATEST(updated_at, sqlc.arg(changed_at)::timestamptz)
+SET status = $2, developer_reply = $3, updated_at = GREATEST(updated_at, sqlc.arg(changed_at)::timestamptz),
+    visibility = sqlc.arg(visibility), hidden_at = sqlc.narg(hidden_at),
+    hidden_by = sqlc.narg(hidden_by), hidden_reason = sqlc.narg(hidden_reason)
 WHERE id = $1
 RETURNING *;
+
+-- name: LogBugReportVisibility :exec
+INSERT INTO moderation.bug_report_visibility_log (report_id, actor_id, visibility, reason, changed_at)
+VALUES ($1, $2, $3, $4, $5);

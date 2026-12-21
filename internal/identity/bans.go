@@ -1,4 +1,4 @@
-// 用途：在管理員的交易中依 Discord 身分新增或解除封禁，提交後才撤掉登入快取並通知各實例。
+// 用途：在管理員的交易中依平台帳號或 Discord 身分新增或解除封禁，提交後才撤掉登入快取並通知各實例。
 
 package identity
 
@@ -24,9 +24,10 @@ const (
 	MaxBanReasonLen = 500
 )
 
-// BanInput 指定 Discord 使用者 ID。未指定期限代表永久封禁。
+// BanInput 擇一指定平台會員帳號或 Discord 使用者 ID。未指定期限代表永久封禁。
 type BanInput struct {
 	DiscordID   string
+	AccountID   *uuid.UUID
 	Reason      *string
 	BannedUntil *time.Time
 }
@@ -65,15 +66,12 @@ func (in BanInput) normalized(now time.Time) (BanInput, error) {
 	return in, nil
 }
 
-// Ban 在呼叫端交易尚未鎖帳號時使用。封禁可以早於首次登入，已綁定時一併撤銷全部 session。
+// Ban 在呼叫端交易尚未鎖帳號時使用。Discord 可預先封禁，平台帳號則必須是現有會員。
 func (m *Module) Ban(ctx context.Context, tx db.Tx, p principal.Principal, in BanInput) (Ban, error) {
 	if !p.HasSession() {
 		return Ban{}, apperr.ErrSessionRequired
 	}
-	if !validBanDiscordID(in.DiscordID) {
-		return Ban{}, ErrBanInvalid
-	}
-	actor, target, err := m.lockBanAccounts(ctx, tx, p, in.DiscordID)
+	actor, target, err := m.lockBanTarget(ctx, tx, p, in)
 	if err != nil {
 		return Ban{}, err
 	}
@@ -83,23 +81,31 @@ func (m *Module) Ban(ctx context.Context, tx db.Tx, p principal.Principal, in Ba
 		return Ban{}, err
 	}
 	q := sqlcgen.New(tx)
-	active, err := q.HasActiveBanForIdentity(ctx, sqlcgen.HasActiveBanForIdentityParams{
-		Provider: providerDiscord, Subject: in.DiscordID, Now: &now,
-	})
+	// 衝突只看本次指定的對象。Discord 已綁定時，target 用於撤銷登入，不寫成帳號封禁。
+	params := sqlcgen.InsertBanParams{
+		Reason: in.Reason, BannedBy: &actor.AccountID, BannedUntil: in.BannedUntil, CreatedAt: now,
+	}
+	var active bool
+	if in.AccountID != nil {
+		params.Provider, params.AccountID = "ACCOUNT", in.AccountID
+		active, err = q.HasActivePlatformBan(ctx, sqlcgen.HasActivePlatformBanParams{AccountID: *in.AccountID, Now: now})
+	} else {
+		params.Provider, params.Subject = providerDiscord, &in.DiscordID
+		active, err = q.HasActiveBanForIdentity(ctx, sqlcgen.HasActiveBanForIdentityParams{
+			Provider: providerDiscord, Subject: in.DiscordID, Now: &now,
+		})
+	}
 	if err != nil {
 		return Ban{}, fmt.Errorf("identity.Ban: 檢查有效封禁失敗: %w", err)
 	}
 	if active {
 		return Ban{}, ErrBanConflict
 	}
-	id, err := uuid.NewV7()
+	params.ID, err = uuid.NewV7()
 	if err != nil {
 		return Ban{}, err
 	}
-	row, err := q.InsertBan(ctx, sqlcgen.InsertBanParams{
-		ID: id, Subject: in.DiscordID, Reason: in.Reason,
-		BannedBy: &actor.AccountID, BannedUntil: in.BannedUntil, CreatedAt: now,
-	})
+	row, err := q.InsertBan(ctx, params)
 	if err != nil {
 		return Ban{}, fmt.Errorf("identity.Ban: 新增封禁失敗: %w", err)
 	}
@@ -113,6 +119,30 @@ func (m *Module) Ban(ctx context.Context, tx db.Tx, p principal.Principal, in Ba
 		}
 	}
 	return banOf(sqlcgen.ListBansRow(row)), nil
+}
+
+func (m *Module) lockBanTarget(ctx context.Context, tx db.Tx, p principal.Principal, in BanInput) (principal.Principal, *uuid.UUID, error) {
+	if in.AccountID == nil {
+		if !validBanDiscordID(in.DiscordID) {
+			return principal.Principal{}, nil, ErrBanInvalid
+		}
+		return m.lockBanAccounts(ctx, tx, p, in.DiscordID)
+	}
+	if in.DiscordID != "" || *in.AccountID == uuid.Nil {
+		return principal.Principal{}, nil, ErrBanInvalid
+	}
+	actor, accounts, err := m.lockSessionAndAccounts(ctx, tx, p, []uuid.UUID{*in.AccountID})
+	if err != nil {
+		return principal.Principal{}, nil, err
+	}
+	account, found := accounts[*in.AccountID]
+	if err := canBan(actor, account.IsAdmin); err != nil {
+		return principal.Principal{}, nil, err
+	}
+	if !found || account.Kind != string(principal.KindMember) || account.MergedInto != nil {
+		return principal.Principal{}, nil, ErrBanInvalid
+	}
+	return actor, in.AccountID, nil
 }
 
 // 鎖定外部身分後才查綁定，確保取得的是綁定與解除綁定完成後的歸屬帳號。

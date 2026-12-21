@@ -17,7 +17,7 @@ import (
 
 func (m *Module) ban(ctx context.Context, p principal.Principal, input identity.BanInput) (identity.Ban, error) {
 	var out identity.Ban
-	// 先鎖 Discord 身分，再一起按 ID 順序鎖管理員和目標帳號。管理資格由 identity 在鎖後重驗。
+	// 交由 identity 依封禁對象取得身分與帳號鎖，再重驗管理資格。
 	err := m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
 		b, err := m.identity.Ban(ctx, tx, p, input)
 		if err != nil {

@@ -18,6 +18,9 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/ratelimit"
 )
 
+// 角色回應新增必要的 player_code，三條寫入路由不能重放缺少該欄位的舊回應。
+const characterReplayVersion = "player-code-v1"
+
 // Routes 是 identity 的全部路由，組裝根掛在 /api/v3 下。
 func (m *Module) Routes() []httpx.Route {
 	return []httpx.Route{
@@ -31,12 +34,12 @@ func (m *Module) Routes() []httpx.Route {
 		},
 		{
 			Method: http.MethodGet, Path: "/auth/discord/callback", Access: httpx.AccessPublic, RateLimit: ratelimit.Login, Handler: m.handleDiscordCallback,
-			Query: discordCallbackQuery{}, Response: discordLoginResponse{}, SessionChanged: true,
+			Query: discordCallbackQuery{}, Response: discordLoginResponse{}, SessionChanged: true, SessionClearedOnForbidden: true,
 			Statuses: []int{http.StatusOK, http.StatusAccepted}, SessionChangedStatus: http.StatusOK,
 		},
 		{
 			Method: http.MethodPost, Path: "/auth/discord/upgrade", Access: httpx.AccessSession, RateLimit: ratelimit.Login, Handler: m.handleDiscordUpgrade,
-			Request: discordUpgradeRequest{}, Response: discordLoginResponse{}, SessionChanged: true,
+			Request: discordUpgradeRequest{}, Response: discordLoginResponse{}, SessionChanged: true, SessionClearedOnForbidden: true,
 		},
 		{
 			Method: http.MethodGet, Path: "/auth/quick-login/status", Access: httpx.AccessPublic, RateLimit: ratelimit.PublicQuery, Handler: m.handleQuickLoginStatus,
@@ -57,6 +60,7 @@ func (m *Module) Routes() []httpx.Route {
 		{
 			Method: http.MethodPatch, Path: "/me/session", Access: httpx.AccessSession, Handler: m.handleSwitchSessionCharacter, AuthorizeReplay: m.handleCharacterReplay,
 			Request: updateSessionRequest{}, Response: updateSessionResponse{},
+			ReplayVersion: characterReplayVersion,
 		},
 		{
 			Method: http.MethodPut, Path: "/me/pin", Access: httpx.AccessMember, Handler: m.handleUpdatePIN,
@@ -69,10 +73,12 @@ func (m *Module) Routes() []httpx.Route {
 		{
 			Method: http.MethodPost, Path: "/me/characters", Access: httpx.AccessMember, Handler: m.handleCreateCharacter, AuthorizeReplay: m.handleCharacterReplay,
 			Request: createCharacterRequest{}, Response: characterResponse{}, Status: http.StatusCreated,
+			ReplayVersion: characterReplayVersion,
 		},
 		{
 			Method: http.MethodPatch, Path: "/me/characters/:characterId", Access: httpx.AccessSession, Handler: m.handleUpdateCharacter, AuthorizeReplay: m.handleCharacterReplay,
 			URI: characterURI{}, Request: updateCharacterRequest{}, Response: characterResponse{},
+			ReplayVersion: characterReplayVersion,
 		},
 		{
 			Method: http.MethodDelete, Path: "/me/characters/:characterId", Access: httpx.AccessMember, Handler: m.handleDeleteCharacter,
@@ -81,10 +87,6 @@ func (m *Module) Routes() []httpx.Route {
 		{
 			Method: http.MethodGet, Path: "/characters/:characterId/avatar", Access: httpx.AccessPublic, RateLimit: ratelimit.MediaImage, Handler: m.handleCharacterAvatar,
 			URI: characterURI{}, Response: httpx.Image{},
-		},
-		{
-			Method: http.MethodPost, Path: "/media/previews", Access: httpx.AccessSession, RateLimit: ratelimit.MediaPreview, Handler: m.handleMediaPreview,
-			Request: mediaPreviewRequest{}, Response: httpx.Image{},
 		},
 		{
 			Method: http.MethodPost, Path: "/me/identities/discord", Access: httpx.AccessMember, Handler: m.handleLinkDiscord,
@@ -182,11 +184,12 @@ type sessionItem struct {
 	AbsoluteExpiresAt *time.Time `json:"absolute_expires_at"`
 }
 
-// meCurrentCharacter 是 GET /me 的目前角色；updated_at 供前端在頭像網址加上版本參數，換圖後不沿用快取。
+// meCurrentCharacter 是 GET /me 的目前角色與上傳圖示版本。
 type meCurrentCharacter struct {
 	meCharacter
-	PlayerCode *string   `json:"player_code" doc:"僅本人可查看的遊戲玩家代碼，未填時為 null，不作登入或身分驗證。"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	PlayerCode  *string   `json:"player_code" doc:"僅本人可查看的遊戲玩家代碼，未填時為 null，不作登入或身分驗證。"`
+	UpdatedAt   time.Time `json:"updated_at"`
+	IconVersion *string   `json:"icon_version" doc:"上傳圖示的版本。null 時顯示內建 ICON，毋須發送圖片請求。有版本時在公開讀取網址附加 ?v={icon_version}。"`
 }
 
 type meResponse struct {
@@ -218,8 +221,9 @@ func (m *Module) handleGetMe(c *gin.Context) error {
 				characterItem: characterItem{ID: ch.ID, Name: ch.Name, JobClassID: ch.JobClassID, Level: ch.Level},
 				Code:          ch.Code,
 			},
-			PlayerCode: ch.PlayerCode,
-			UpdatedAt:  ch.UpdatedAt.UTC(),
+			PlayerCode:  ch.PlayerCode,
+			UpdatedAt:   ch.UpdatedAt.UTC(),
+			IconVersion: ch.IconVersion,
 		}
 	}
 	c.JSON(http.StatusOK, resp)

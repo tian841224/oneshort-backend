@@ -19,8 +19,7 @@ WHERE a.id = COALESCE(sqlc.narg(account_id)::uuid, (
       WHERE s.account_id = a.id AND s.revoked_at IS NULL AND s.expires_at > sqlc.arg(now)::timestamptz
   ))
   AND NOT EXISTS (
-      SELECT 1 FROM identity.auth_identities AS i
-      JOIN identity.bans AS b ON b.provider = i.provider AND b.subject = i.subject
-      WHERE i.account_id = a.id AND b.lifted_at IS NULL
+      SELECT 1 FROM identity.unlifted_account_bans_v AS b
+      WHERE b.account_id = a.id
         AND (b.banned_until IS NULL OR b.banned_until > sqlc.arg(now)::timestamptz)
   );

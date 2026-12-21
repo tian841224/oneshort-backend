@@ -95,7 +95,7 @@ func (m *Module) handleDiscordCallback(c *gin.Context) error {
 		IP:          httpx.ClientIP(c.Request, m.trustedProxyHops),
 	})
 	if err != nil {
-		return err
+		return discordLoginFailure(c, out, err)
 	}
 	writeDiscordLogin(c, out)
 	return nil
@@ -114,11 +114,21 @@ func (m *Module) handleDiscordUpgrade(c *gin.Context) error {
 		UserAgent: c.Request.UserAgent(), IP: httpx.ClientIP(c.Request, m.trustedProxyHops),
 	})
 	if err != nil {
-		return err
+		return discordLoginFailure(c, out, err)
 	}
 	setDiscordUpgradeCookie(c, "", -1)
 	writeDiscordLogin(c, out)
 	return nil
+}
+
+// 封禁可能屬於另一個帳號。只有交易已結束原訪客時才清除 cookie，並通知其他分頁更新身分。
+func discordLoginFailure(c *gin.Context, out DiscordLoginResult, err error) error {
+	if out.GuestEnded != nil {
+		httpx.ClearSessionCookie(c)
+		setDiscordUpgradeCookie(c, "", -1)
+		c.Header(httpx.SessionChangedHeader, "changed")
+	}
+	return err
 }
 
 func writeDiscordLogin(c *gin.Context, out DiscordLoginResult) {

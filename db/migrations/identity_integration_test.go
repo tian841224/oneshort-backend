@@ -85,14 +85,20 @@ func TestIdentitySchema_PlayerCodeMigration(t *testing.T) {
 	m, err := db.NewMigrator(pool)
 	require.NoError(t, err)
 	defer func() { _ = m.Close() }()
-	const previous = 20261220130000
+	const previous = 20261221120000
 	require.NoError(t, m.DownTo(ctx, previous))
 	owner, id := newID(), newID()
 	_, err = pool.Exec(ctx, `INSERT INTO identity.accounts (id, kind, created_at) VALUES ($1, 'MEMBER', $2)`, owner, now)
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, insertCharacter, id, owner, "ORIGIN", "既有角色", jobClassID, 100, true)
 	require.NoError(t, err)
+	icon := []byte{1, 2, 3}
+	_, err = pool.Exec(ctx, `INSERT INTO identity.character_icons (character_id, content_type, data) VALUES ($1, $2, $3)`, id, "image/png", icon)
+	require.NoError(t, err)
 	require.NoError(t, m.Up(ctx))
+	var storedIcon []byte
+	require.NoError(t, pool.QueryRow(ctx, `SELECT data FROM identity.character_icons WHERE character_id = $1`, id).Scan(&storedIcon))
+	require.Equal(t, icon, storedIcon)
 	var loginCode string
 	var playerCode *string
 	const read = `SELECT code, player_code FROM identity.characters WHERE id = $1`
