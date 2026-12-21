@@ -23,6 +23,13 @@ import (
 // 關閉時等待進行中請求的時間上限；部署平台給的寬限期必須 >= 30 秒。
 const shutdownTimeout = 15 * time.Second
 
+// closeLocalSession 在撤銷時才取得 Gateway，因為它晚於 identity 建立，且 worker 沒有 Gateway。
+func (c *Container) closeLocalSession(sessionID uuid.UUID) {
+	if c.Gateway != nil {
+		c.Gateway.CloseSession(sessionID)
+	}
+}
+
 // RunAPI 提供 HTTP 與 WebSocket 服務直到 ctx 被取消，接著停止接新請求並優雅關閉。
 // 同時訂閱 rt:control 與 rt:events，即時反映 session 撤銷、私密訂閱撤銷與系統重新同步。
 func (c *Container) RunAPI(ctx context.Context) error {
@@ -36,9 +43,7 @@ func (c *Container) RunAPI(ctx context.Context) error {
 		_ = c.Control.Run(rtCtx, realtime.ControlHandlers{
 			SessionRevoked: func(sessionID uuid.UUID) {
 				c.Identity.ForgetSession(sessionID)
-				if c.Gateway != nil {
-					c.Gateway.CloseSession(sessionID)
-				}
+				c.closeLocalSession(sessionID)
 			},
 			AccountSessionsInvalidated: c.Identity.ForgetAccountSessions,
 			SystemResync: func() {

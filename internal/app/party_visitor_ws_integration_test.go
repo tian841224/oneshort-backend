@@ -46,9 +46,9 @@ func TestPartyVisitor_StatusSubscription(t *testing.T) {
 		require.True(t, data.Matches(room))
 		require.Equal(t, withChat, data.Matches(room+":chat"))
 		var id string
-		require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT id::text FROM platform.outbox_events
+		require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT id::text FROM platform.outbox_events AS e
 			WHERE room=$1 AND type='subscription.revoked' AND (data->>'room'=$2 OR data->'rooms' @> to_jsonb($2::text))
-			ORDER BY id DESC LIMIT 1`, event.Room, room).Scan(&id))
+			ORDER BY e.id DESC LIMIT 1`, event.Room, room).Scan(&id))
 		require.Equal(t, id, event.ID)
 	}
 	subscribe(room, false)
@@ -73,9 +73,14 @@ func TestPartyVisitor_StatusSubscription(t *testing.T) {
 	s.visitorCaseJoin(t, player, party.ID, "second", 204)
 	subscribe(room, true)
 	s.removePartyMember(t, party.ID, player, "me?all=true", 204)
-	readWSUntil(t, ws, func(e realtime.WireEvent) bool { return e.Type == realtime.EventSubscriptionRevoked })
-	subscribe(room, true)
+	subscribe(room+":chat", true)
+	s.leaveVisit(t, player, party.ID, http.StatusNoContent)
+	revoked(true)
+	subscribe(room, false)
 	subscribe(room+":chat", false)
+	s.enterQuick(t, player, party.ID, "second", 204)
+	subscribe(room, true)
+	subscribe(room+":chat", true)
 
 	// 讓同一筆撤銷的 outbox 副本在重新訂閱後才送達。必須仍能收到最新狀態。
 	updated := s.patchParty(t, leader, party.ID, `{"title":"重新集合"}`, 200)
@@ -148,6 +153,7 @@ func TestPartyVisitor_KickLimitWithOtherCharacters(t *testing.T) {
 			require.False(t, viewer.IsVisitor)
 			require.False(t, viewer.IsMember)
 			require.False(t, viewer.HasPendingApplication)
+			s.requireChatDenied(t, player, party.ID)
 			ws := dialTestWS(t, s.srv, player.token)
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()

@@ -58,7 +58,7 @@ func (m *Module) OnGuestExpired(ctx context.Context, tx db.Tx, accountID uuid.UU
 			return false, 0, err
 		}
 	}
-	// 已離隊的帳號在離隊時一次撤銷兩個房間，剩餘的看房紀錄只撤銷狀態訂閱。
+	// 訪客可能已主動離隊但仍在房內，依剩餘的看房資格撤銷狀態與隊聊訂閱。
 	if err := q.DeleteGuestPasswordGrants(ctx, sqlcgen.DeleteGuestPasswordGrantsParams{PartyIds: ids, AccountID: accountID}); err != nil {
 		return false, 0, err
 	}

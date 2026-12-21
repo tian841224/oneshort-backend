@@ -38,12 +38,9 @@ func (m *Module) ReplaceParty(ctx context.Context, p principal.Principal, id uui
 			return err
 		}
 		q := sqlcgen.New(tx)
-		locked, leader, current, err := m.lockRoster(ctx, tx, q, id, fresh)
+		locked, current, err := m.lockRoster(ctx, tx, q, id, fresh)
 		if err != nil {
 			return err
-		}
-		if in.TogglesSlotOpen(current) && !locked.Policy.CanToggleSlotOpen(leader) {
-			return apperr.ErrForbidden
 		}
 		plan, err := locked.Policy.PlanReplacement(locked.Revision, current, in)
 		if err != nil {
@@ -92,31 +89,30 @@ func (m *Module) ReplaceParty(ctx context.Context, p principal.Principal, id uui
 }
 
 // 只鎖資料庫中的在隊角色，取得隊伍鎖後重新確認管理權和實際名單。
-func (m *Module) lockRoster(ctx context.Context, tx db.Tx, q *sqlcgen.Queries, id uuid.UUID, actor principal.Principal) (lockedParty, bool, []domain.RosterSlot, error) {
+func (m *Module) lockRoster(ctx context.Context, tx db.Tx, q *sqlcgen.Queries, id uuid.UUID, actor principal.Principal) (lockedParty, []domain.RosterSlot, error) {
 	if _, err := precheckManagement(ctx, q, id, actor, manageParty); err != nil {
-		return lockedParty{}, false, nil, err
+		return lockedParty{}, nil, err
 	}
 	ids, err := q.ListPartyCharacterIDs(ctx, id)
 	if err != nil {
-		return lockedParty{}, false, nil, err
+		return lockedParty{}, nil, err
 	}
 	characters, err := m.identity.LockCharacters(ctx, tx, ids)
 	if err != nil {
-		return lockedParty{}, false, nil, err
+		return lockedParty{}, nil, err
 	}
 	locked, err := m.lockPartySet(ctx, tx, []uuid.UUID{id}, id, actor.AccountID)
 	if err != nil {
-		return lockedParty{}, false, nil, err
+		return lockedParty{}, nil, err
 	}
-	leader, err := locked.authorizeManagement(ctx, q, actor.AccountID, manageParty)
-	if err != nil {
-		return lockedParty{}, false, nil, err
+	if _, err := locked.authorizeManagement(ctx, q, actor.AccountID, manageParty); err != nil {
+		return lockedParty{}, nil, err
 	}
 	rows, err := q.ListPartySlots(ctx, id)
 	if err != nil {
-		return lockedParty{}, false, nil, err
+		return lockedParty{}, nil, err
 	}
-	return locked, leader, rosterOf(slotsFromRows(rows), characters), nil
+	return locked, rosterOf(slotsFromRows(rows), characters), nil
 }
 
 func rosterOf(slots []Slot, characters []identity.Character) []domain.RosterSlot {

@@ -15,6 +15,29 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
+func TestPartyUpdate_PublicLeaderReplayRequiresOpenParty(t *testing.T) {
+	s := newIdentityServer(t)
+	leader := s.member(t, "GWREPLAY", 80)
+	party := s.approvalParty(t, leader, s.firstRaidTargetID(t))
+	path := "/parties/" + party.ID.String()
+	key := uuid.NewString()
+	update := func() result {
+		return sendIdem(t, s, http.MethodPatch, path, leader.token, key, `{"title":"隊長修改"}`)
+	}
+	first := update()
+	require.Equal(t, http.StatusOK, first.status, string(first.body))
+	replayed := update()
+	require.Equal(t, http.StatusOK, replayed.status)
+	require.Equal(t, "true", replayed.header.Get("Idempotent-Replayed"))
+	require.Equal(t, first.body, replayed.body)
+	require.Equal(t, party.Revision+1, s.partyDetail(t, leader, party.ID).Revision)
+	s.disbandParty(t, leader, party.ID, http.StatusNoContent)
+	closed := update()
+	require.Equal(t, http.StatusNotFound, closed.status)
+	require.Equal(t, "PARTY_NOT_FOUND", problem(t, closed).Code)
+	require.Empty(t, closed.header.Get("Idempotent-Replayed"))
+}
+
 func (s identityServer) patchParty(t *testing.T, actor partyActor, id uuid.UUID, body string, want int) result {
 	t.Helper()
 	r, _ := s.send(t, http.MethodPatch, "/parties/"+id.String(), randomIP(), actor.token, body)

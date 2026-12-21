@@ -462,7 +462,7 @@ func TestPartyReplace_HiddenPartyCleanup(t *testing.T) {
 	require.Equal(t, "REMOVED_BY_EDIT", *reason)
 }
 
-func TestPartyReplace_OfficerKeepsUnchangedSlotOpen(t *testing.T) {
+func TestPartyReplace_OfficerManagesSlotOpen(t *testing.T) {
 	s := newIdentityServer(t)
 	owner := s.member(t, "REPGOWN", 80)
 	leader := s.member(t, "REPGLDR", 80)
@@ -485,17 +485,19 @@ func TestPartyReplace_OfficerKeepsUnchangedSlotOpen(t *testing.T) {
 	require.Len(t, after.Slots, 4)
 	require.Equal(t, "幹部編輯", after.Slots[1].Note)
 
-	// 新增一開始就關閉招募的席位等同切換開關，只限隊長。
+	// 幹部能在整隊編輯中關閉既有席位，並新增關閉招募的席位。
 	edit = editRoster(after)
 	edit.Slots = append(edit.Slots, map[string]any{"is_open": false})
-	r = s.putRoster(t, officer, pb.ID, edit, http.StatusForbidden)
-	require.Equal(t, "ACCESS_FORBIDDEN", problem(t, r).Code)
-	require.Equal(t, after, s.partyDetail(t, officer, pb.ID))
-
-	// 實際關閉既有席位的招募仍只限隊長。
-	edit = editRoster(after)
 	edit.Slots[2]["is_open"] = false
-	r = s.putRoster(t, officer, pb.ID, edit, http.StatusForbidden)
-	require.Equal(t, "ACCESS_FORBIDDEN", problem(t, r).Code)
-	require.Equal(t, after, s.partyDetail(t, officer, pb.ID))
+	s.putRoster(t, officer, pb.ID, edit, http.StatusOK)
+	changed := s.partyDetail(t, officer, pb.ID)
+	require.Len(t, changed.Slots, 5)
+	require.False(t, changed.Slots[2].IsOpen)
+	require.False(t, changed.Slots[4].IsOpen)
+	require.True(t, changed.Slots[3].IsOpen)
+
+	path := "/parties/" + pb.ID.String() + "/slots/"
+	s.editSlot(t, officer, http.MethodPatch, path+changed.Slots[2].ID.String(), `{"is_open":true}`, http.StatusOK)
+	require.True(t, s.partyDetail(t, leader, pb.ID).Slots[2].IsOpen)
+	s.editSlot(t, officer, http.MethodPatch, path+changed.Slots[0].ID.String(), `{"is_open":false}`, http.StatusConflict)
 }

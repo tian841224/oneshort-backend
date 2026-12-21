@@ -1,11 +1,11 @@
 -- 用途：看房者在進房、申請、入隊、離隊、離房及變更密碼時調整看房資格與隊聊起點。
 
 -- name: RecordPartyVisits :exec
--- 進房重送保留原進房時間，重新驗證成功才更新。grant_chat 為真時才設定隊聊起點（排除已送出的所有訊息），
--- 已有起點的重送不重算。
+-- 進房重送保留原進房時間與隊聊起點，重新驗證成功才更新進房時間。
+-- 可聊天時，留在房內的離隊者沿用在隊起點，新進房者排除已送出的訊息。
 INSERT INTO party.party_visitors (party_id, character_id, password_verified, entered_at, chat_after_id)
 SELECT sqlc.arg(party_id), unnest(sqlc.arg(character_ids)::uuid[]), sqlc.arg(password_verified), sqlc.arg(entered_at),
-       CASE WHEN sqlc.arg(grant_chat)::boolean THEN COALESCE((
+       CASE WHEN sqlc.arg(grant_chat)::boolean THEN COALESCE(sqlc.narg(member_chat_after_id)::bigint, (
            SELECT a.message_id FROM messaging.party_chat_activity_v AS a
            WHERE a.party_id = sqlc.arg(party_id) ORDER BY a.message_id DESC LIMIT 1
        ), 0)::bigint END
@@ -49,12 +49,6 @@ ORDER BY c.account_id;
 -- name: ClearVisitorChat :exec
 UPDATE party.party_visitors SET chat_after_id = NULL
 WHERE party_id = sqlc.arg(party_id) AND chat_after_id IS NOT NULL;
-
--- name: ClearAccountVisitorChat :exec
-UPDATE party.party_visitors AS v SET chat_after_id = NULL
-FROM identity.character_profiles_v AS c
-WHERE v.party_id = sqlc.arg(party_id) AND c.id = v.character_id
-  AND c.account_id = sqlc.arg(account_id) AND v.chat_after_id IS NOT NULL;
 
 -- name: DeletePartyVisit :exec
 DELETE FROM party.party_visitors

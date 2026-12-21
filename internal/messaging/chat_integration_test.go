@@ -20,6 +20,28 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
+func TestLobbyChatCountsOnlyTrimmedText(t *testing.T) {
+	env := newMessagingEnv(t)
+	sender := env.createGuestPrincipal(t, "大廳訪客", 100, 50)
+	module := messaging.New(messaging.Deps{
+		Pool: env.pool, Tx: env.tx, Clock: env.clk, ChatSender: env.id, Publisher: &chatPublisher{},
+	})
+	op := module.ClientOps()[0]
+	for _, n := range []int{2001, 2000} {
+		data, err := json.Marshal(map[string]string{
+			"room": "lobby", "client_msg_id": uuid.NewString(), "body": "　" + strings.Repeat("字", n) + " ",
+		})
+		require.NoError(t, err)
+		reply, err := op.Handle(t.Context(), sender, data)
+		if n == 2001 {
+			testkit.RequireCode(t, err, "MESSAGING_CHAT_MESSAGE_TOO_LONG")
+		} else {
+			require.NoError(t, err)
+			require.NotEmpty(t, reply)
+		}
+	}
+}
+
 func TestLobbyChatConcurrentRetries(t *testing.T) {
 	env := newMessagingEnv(t)
 	sender := env.createGuestPrincipal(t, "大廳訪客", 100, 50)

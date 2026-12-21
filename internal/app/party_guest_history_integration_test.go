@@ -62,6 +62,12 @@ func TestPartyChat_LoginKeepsOnlyMemberAccess(t *testing.T) {
 	require.Equal(t, original[0].MessageID, strconv.FormatInt(access.AfterID, 10))
 	require.Equal(t, "ack", subscribeRoom(t, dialTestWS(t, s.srv, after), room).Op)
 	s.removePartyMember(t, party.ID, member, "me?character_id="+member.characterID.String(), 204)
+	// 主動離隊後仍在房內，沿用會員的可見起點。沒有目前角色仍不可發言。
+	require.Equal(t, original[1:], s.partyMessages(t, member, party.ID))
+	viewer := dialTestWS(t, s.srv, after)
+	require.Equal(t, "ack", subscribeRoom(t, viewer, room).Op)
+	require.Equal(t, "IDENTITY_CURRENT_CHARACTER_REQUIRED", sendChat(t, viewer, room, uuid.NewString(), "未選角色").Code)
+	s.leaveVisit(t, member, party.ID, http.StatusNoContent)
 	access, err = s.container.Party.Authorize(t.Context(), p, party.ID.String()+":chat")
 	require.NoError(t, err)
 	require.False(t, access.Allowed)
@@ -255,6 +261,9 @@ func TestPartyHistory_GuestMembershipsStaySeparateAfterLogin(t *testing.T) {
 	first := s.clk.Now()
 	s.apply(t, member, party.ID, "", 201)
 	s.removePartyMember(t, party.ID, member, "me?all=true", 204)
+	// 會員先離房，登入後不能繼承訪客在同一間房或其他房間的資格。
+	require.Empty(t, s.partyMessages(t, member, party.ID))
+	s.leaveVisit(t, member, party.ID, http.StatusNoContent)
 	s.logoutBeforeGuest(t, member)
 	s.clk.Advance(time.Minute)
 
@@ -283,7 +292,6 @@ func TestPartyHistory_GuestMembershipsStaySeparateAfterLogin(t *testing.T) {
 		FROM party.party_members WHERE character_id=$1 AND left_at IS NOT NULL`, guest.characterID).Scan(&guestCounts))
 	require.Equal(t, []int16{3, 2}, guestCounts)
 	for _, id := range []uuid.UUID{party.ID, second.ID} {
-		r, _ := s.send(t, http.MethodGet, "/parties/"+id.String()+"/messages", randomIP(), member.token, "")
-		require.Equal(t, http.StatusNotFound, r.status)
+		s.requireChatDenied(t, member, id)
 	}
 }

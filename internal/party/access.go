@@ -53,6 +53,12 @@ func viewerOf(a sqlcgen.GetPartyAccessRow) Viewer {
 	}
 }
 
+// 編輯回應可能包含頻道與名冊，重放前以目前的隊長與公會職務重驗管理權。
+func (m *Module) authorizeManagementReplay(ctx context.Context, p principal.Principal, partyID uuid.UUID) error {
+	_, err := precheckManagement(ctx, sqlcgen.New(m.pool), partyID, p, manageParty)
+	return err
+}
+
 // GetMemberCapabilities 以呼叫端的連線或交易查詢目前身分，已關閉隊伍不再提供即時訂閱。
 func (m *Module) GetMemberCapabilities(ctx context.Context, q db.Querier, partyID uuid.UUID, p principal.Principal) (Viewer, error) {
 	if !p.HasSession() {
@@ -68,7 +74,7 @@ func (m *Module) GetMemberCapabilities(ctx context.Context, q db.Querier, partyI
 	return viewerOf(access), nil
 }
 
-// GetChatAfterID 回傳本次連續在隊期間可讀的訊息下界，不含該編號。
+// GetChatAfterID 回傳本次連續在房內可聊天期間的訊息下界，不含該編號。
 func (m *Module) GetChatAfterID(ctx context.Context, q db.Querier, partyID uuid.UUID, p principal.Principal) (int64, error) {
 	v, err := m.GetMemberCapabilities(ctx, q, partyID, p)
 	if err != nil {

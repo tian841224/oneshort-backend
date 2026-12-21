@@ -68,6 +68,8 @@ func TestPartyVisibility_Manual(t *testing.T) {
 	s.checkLifecycle(t, id, "HIDDEN", "MANUAL", "", s.clk.Now())
 	require.Equal(t, detail.Revision+1, s.partyDetail(t, player, id).Revision)
 	s.removePartyMember(t, id, player, "me?all=true", 204)
+	require.Equal(t, 1, s.chatRevocations(t, player, id))
+	s.requireChatDenied(t, player, id)
 	s.checkLifecycle(t, id, "HIDDEN", "MANUAL", "", s.clk.Now())
 	require.Equal(t, before+1, s.outboxCount(t, "parties.changed", id))
 	require.Equal(t, "PARTY_IDLE_ACTION_EXPIRED", problem(t, s.confirmParty(t, player, id, 404)).Code)
@@ -76,6 +78,7 @@ func TestPartyVisibility_Manual(t *testing.T) {
 	s.checkLifecycle(t, id, "RECRUITING", "", "", s.clk.Now())
 	require.Equal(t, before+2, s.outboxCount(t, "parties.changed", id))
 	require.Equal(t, "RECRUITING", s.partyDetail(t, other, id).Status)
+	s.requireChatDenied(t, player, id)
 }
 
 func TestPartyVisibility_QuickVisit(t *testing.T) {

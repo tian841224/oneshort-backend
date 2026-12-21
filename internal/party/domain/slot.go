@@ -22,12 +22,6 @@ type SlotEdit struct {
 	CharacterID      opt.Optional[uuid.UUID]
 }
 
-// TogglesOpen 回報招募開關是否真的改變。新增席位以預設開放為準。
-func (e SlotEdit) TogglesOpen(current bool) bool {
-	open, set := e.IsOpen.Value()
-	return set && open != current
-}
-
 // Apply 只修改席位條件與招募開關；既有角色仍留在原位，不需要重新符合新條件。
 func (e SlotEdit) Apply(current SlotSnapshot, policy Policy) (SlotSnapshot, error) {
 	var v validator

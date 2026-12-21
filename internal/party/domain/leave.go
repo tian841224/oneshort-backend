@@ -36,7 +36,7 @@ type Departure struct {
 	Revoke            bool
 }
 
-// PlanDeparture 保護隊長角色，只有最後一個角色離開時才撤銷整個帳號的訂閱。
+// PlanDeparture 保護隊長角色，最後一個角色離隊時才標記帳號需重新判斷訂閱資格。
 func (p Policy) PlanDeparture(actor uuid.UUID, guildOfficer bool, roster []DepartureMember, req DepartureRequest) (Departure, error) {
 	var plan Departure
 	if req.KickID != nil {

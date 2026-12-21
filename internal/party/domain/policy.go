@@ -51,7 +51,7 @@ func (p Policy) Exclusive() bool { return p.Timing == TimingImmediate }
 // InPublicList 回報是否出現在公開列表：公會隊伍只出現在公會列表。
 func (p Policy) InPublicList() bool { return p.Scope == ScopePublic }
 
-// CanManage 回報操作者能否管理隊伍（審核、踢人、改設定、關閉）：隊長；公會隊伍另加公會會長與幹部。
+// CanManage 允許隊長審核、踢人、編輯設定與席位或關閉隊伍。公會隊伍的會長與幹部也有相同管理權。
 // 管理員只能強制關閉，不在這裡判斷。
 func (p Policy) CanManage(isLeader, isGuildOfficer bool) bool {
 	return isLeader || (p.RequiresGuild() && isGuildOfficer)
@@ -93,9 +93,6 @@ func (p Policy) CanView(guildID *uuid.UUID, isMember bool) bool {
 
 // CanPlaceCharacter 直接放入自己的角色是隊長專屬權限。
 func (p Policy) CanPlaceCharacter(isLeader bool) bool { return isLeader }
-
-// CanToggleSlotOpen 切換未佔用席位的招募開關是房主專屬權限。
-func (p Policy) CanToggleSlotOpen(isLeader bool) bool { return isLeader }
 
 // CanConfirmLiveness 限制快速隊伍僅能由房主確認，一般隊伍則開放給在隊成員。
 func (p Policy) CanConfirmLiveness(member, leader bool) bool {

@@ -22,8 +22,8 @@ type sendChatOp struct{ module *Module }
 type sendChatRequest struct {
 	Room        string               `json:"room" binding:"required"`
 	ClientMsgID uuid.UUID            `json:"client_msg_id" binding:"required"`
-	Body        opt.Optional[string] `json:"body" contract:"nonnull,maxLength=2000" doc:"只用在大廳、隊伍與私訊房，公會房不能帶。伺服器去掉前後空白後計算長度，不能含 NUL；只有空白的訊息不儲存也不廣播，只回不含 data 的 ack，不計入發言頻率。"`
-	BodyHTML    opt.Optional[string] `json:"body_html" contract:"nonnull,maxLength=20000" doc:"只用在公會房。伺服器以清理後的 HTML 計算長度，可見文字 1–10000 字。"`
+	Body        opt.Optional[string] `json:"body" contract:"nonnull" doc:"只用在大廳、隊伍與私訊房，公會房不能帶。去掉前後空白後最多 2000 字，原文不能含 NUL。只有空白的訊息不儲存也不廣播，只回不含 data 的 ack，不計入發言頻率。"`
+	BodyHTML    opt.Optional[string] `json:"body_html" contract:"nonnull" doc:"只用在公會房。清洗後的 HTML 最多 20000 字，可見文字 1–10000 字。"`
 }
 
 // ClientOps 回傳 messaging 的 WebSocket 操作。

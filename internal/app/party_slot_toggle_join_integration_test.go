@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestPartySlotToggle_OfficerMayKeepButNotChangeOpen(t *testing.T) {
+func TestPartySlotToggle_OfficerMayKeepOrChangeOpen(t *testing.T) {
 	s := newIdentityServer(t)
 	owner := s.member(t, "SGOWNER", 80)
 	leader := s.member(t, "SGLEAD", 80)
@@ -28,19 +28,21 @@ func TestPartySlotToggle_OfficerMayKeepButNotChangeOpen(t *testing.T) {
 	s.editSlot(t, officer, http.MethodPatch, path+"/"+pb.Slots[0].ID.String(), `{"is_open":true}`, http.StatusConflict)
 	s.editSlot(t, officer, http.MethodPatch, open, `{"is_open":true,"note":"招募中"}`, http.StatusOK)
 	s.editSlot(t, officer, http.MethodPatch, closed, `{"is_open":false,"note":"已關閉"}`, http.StatusOK)
-	s.editSlot(t, officer, http.MethodPatch, open, `{"is_open":false}`, http.StatusForbidden)
-	s.editSlot(t, officer, http.MethodPatch, closed, `{"is_open":true}`, http.StatusForbidden)
-	s.editSlot(t, officer, http.MethodPost, path, `{"is_open":false}`, http.StatusForbidden)
+	s.editSlot(t, officer, http.MethodPatch, open, `{"is_open":false}`, http.StatusOK)
+	s.editSlot(t, officer, http.MethodPatch, closed, `{"is_open":true}`, http.StatusOK)
+	s.editSlot(t, officer, http.MethodPost, path, `{"is_open":false}`, http.StatusCreated)
 	s.editSlot(t, officer, http.MethodPost, path, `{"is_open":true}`, http.StatusCreated)
 	after := s.partyDetail(t, officer, pb.ID)
-	require.Len(t, after.Slots, 4)
+	require.Len(t, after.Slots, 5)
 	require.Equal(t, "招募中", after.Slots[1].Note)
-	require.True(t, after.Slots[1].IsOpen)
+	require.False(t, after.Slots[1].IsOpen)
 	require.Equal(t, "已關閉", after.Slots[2].Note)
-	require.False(t, after.Slots[2].IsOpen)
+	require.True(t, after.Slots[2].IsOpen)
+	require.False(t, after.Slots[3].IsOpen)
+	require.True(t, after.Slots[4].IsOpen)
 }
 
-func TestPartySlotToggle_LeaderOnlyAndPreservesConditions(t *testing.T) {
+func TestPartySlotToggle_ManagersOnlyAndPreservesConditions(t *testing.T) {
 	s := newIdentityServer(t)
 	raid := s.firstRaidTargetID(t)
 	owner := s.member(t, "STOWN01", 80)
@@ -51,24 +53,23 @@ func TestPartySlotToggle_LeaderOnlyAndPreservesConditions(t *testing.T) {
 	s.addPartyReadMember(t, guildID, leader, "MEMBER")
 	s.addPartyReadMember(t, guildID, member, "MEMBER")
 
-	// 公會房：會長雖具管理權，但非房主不得切換席位招募開關（單一席位 PATCH 與整隊編輯 PUT 皆拒絕）。
+	// 公會房的會長可以修改招募開關，普通會員不行。
 	guildParty, _ := s.createParty(t, leader, createBody(leader.characterID, raid,
 		`"scope":"GUILD"`, fmt.Sprintf(`"guild_id":%q`, guildID),
 		`"slots":[{},{"job_class_ids":[100],"min_level":50,"max_level":120,"note":"保留條件"}]`), http.StatusCreated)
 	guildSlotPath := "/parties/" + guildParty.ID.String() + "/slots/" + guildParty.Slots[1].ID.String()
-	s.editSlot(t, owner, http.MethodPatch, guildSlotPath, `{"is_open":false}`, http.StatusForbidden)
 	s.editSlot(t, member, http.MethodPatch, guildSlotPath, `{"is_open":false}`, http.StatusForbidden)
 	s.editSlot(t, member, http.MethodPatch, guildSlotPath, `{"is_open":true,"note":"越權"}`, http.StatusForbidden)
-	putBody := fmt.Sprintf(`{"revision":%d,"base_slots":[{"id":%q,"member_id":%q},{"id":%q,"member_id":null}],"slots":[{"id":%q},{"id":%q,"is_open":false}]}`,
-		guildParty.Revision,
-		guildParty.Slots[0].ID, guildParty.Slots[0].Member.MemberID,
-		guildParty.Slots[1].ID,
-		guildParty.Slots[0].ID,
-		guildParty.Slots[1].ID,
-	)
-	putRes, _ := s.send(t, http.MethodPut, "/parties/"+guildParty.ID.String(), randomIP(), owner.token, putBody)
-	require.Equal(t, http.StatusForbidden, putRes.status, string(putRes.body))
+	s.editSlot(t, owner, http.MethodPatch, guildSlotPath, `{"is_open":false}`, http.StatusOK)
+	closed := s.partyDetail(t, leader, guildParty.ID)
+	require.False(t, closed.Slots[1].IsOpen)
+	edit := editRoster(closed)
+	edit.Slots[1]["is_open"] = true
+	putRes := s.putRoster(t, member, guildParty.ID, edit, http.StatusForbidden)
 	require.Equal(t, "ACCESS_FORBIDDEN", problem(t, putRes).Code)
+	require.Equal(t, closed, s.partyDetail(t, leader, guildParty.ID))
+	s.putRoster(t, owner, guildParty.ID, edit, http.StatusOK)
+	require.True(t, s.partyDetail(t, leader, guildParty.ID).Slots[1].IsOpen)
 	// 房主不可關閉已佔用席位（第一席）。
 	s.editSlot(t, leader, http.MethodPatch, "/parties/"+guildParty.ID.String()+"/slots/"+guildParty.Slots[0].ID.String(), `{"is_open":false}`, http.StatusConflict)
 
@@ -79,6 +80,13 @@ func TestPartySlotToggle_LeaderOnlyAndPreservesConditions(t *testing.T) {
 	pubPath := "/parties/" + pubParty.ID.String()
 	slot2Path := pubPath + "/slots/" + pubParty.Slots[1].ID.String()
 	slot3Path := pubPath + "/slots/" + pubParty.Slots[2].ID.String()
+
+	// 同公會的會長對公開隊伍沒有管理權。
+	s.editSlot(t, owner, http.MethodPatch, slot3Path, `{"is_open":false}`, http.StatusForbidden)
+	edit = editRoster(pubParty)
+	edit.Slots[2]["is_open"] = false
+	denied := s.putRoster(t, owner, pubParty.ID, edit, http.StatusForbidden)
+	require.Equal(t, "ACCESS_FORBIDDEN", problem(t, denied).Code)
 
 	// 看房者不得切換開關。
 	enter, _ := s.send(t, http.MethodPut, pubPath+"/visitors/me", randomIP(), visitor.token, fmt.Sprintf(`{"character_id":%q}`, visitor.characterID))

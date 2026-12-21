@@ -12,23 +12,6 @@ import (
 	"github.com/google/uuid"
 )
 
-const clearAccountVisitorChat = `-- name: ClearAccountVisitorChat :exec
-UPDATE party.party_visitors AS v SET chat_after_id = NULL
-FROM identity.character_profiles_v AS c
-WHERE v.party_id = $1 AND c.id = v.character_id
-  AND c.account_id = $2 AND v.chat_after_id IS NOT NULL
-`
-
-type ClearAccountVisitorChatParams struct {
-	PartyID   uuid.UUID
-	AccountID uuid.UUID
-}
-
-func (q *Queries) ClearAccountVisitorChat(ctx context.Context, arg ClearAccountVisitorChatParams) error {
-	_, err := q.db.Exec(ctx, clearAccountVisitorChat, arg.PartyID, arg.AccountID)
-	return err
-}
-
 const clearQuickMemberPasswords = `-- name: ClearQuickMemberPasswords :exec
 UPDATE party.party_members SET quick_password_verified = false
 WHERE party_id = $1 AND left_at IS NULL AND quick_password_verified
@@ -325,7 +308,7 @@ const recordPartyVisits = `-- name: RecordPartyVisits :exec
 
 INSERT INTO party.party_visitors (party_id, character_id, password_verified, entered_at, chat_after_id)
 SELECT $1, unnest($2::uuid[]), $3, $4,
-       CASE WHEN $5::boolean THEN COALESCE((
+       CASE WHEN $5::boolean THEN COALESCE($6::bigint, (
            SELECT a.message_id FROM messaging.party_chat_activity_v AS a
            WHERE a.party_id = $1 ORDER BY a.message_id DESC LIMIT 1
        ), 0)::bigint END
@@ -337,16 +320,17 @@ SET password_verified = party.party_visitors.password_verified OR EXCLUDED.passw
 `
 
 type RecordPartyVisitsParams struct {
-	PartyID          uuid.UUID
-	CharacterIds     []uuid.UUID
-	PasswordVerified bool
-	EnteredAt        time.Time
-	GrantChat        bool
+	PartyID           uuid.UUID
+	CharacterIds      []uuid.UUID
+	PasswordVerified  bool
+	EnteredAt         time.Time
+	GrantChat         bool
+	MemberChatAfterID *int64
 }
 
 // 用途：看房者在進房、申請、入隊、離隊、離房及變更密碼時調整看房資格與隊聊起點。
-// 進房重送保留原進房時間，重新驗證成功才更新。grant_chat 為真時才設定隊聊起點（排除已送出的所有訊息），
-// 已有起點的重送不重算。
+// 進房重送保留原進房時間與隊聊起點，重新驗證成功才更新進房時間。
+// 可聊天時，留在房內的離隊者沿用在隊起點，新進房者排除已送出的訊息。
 func (q *Queries) RecordPartyVisits(ctx context.Context, arg RecordPartyVisitsParams) error {
 	_, err := q.db.Exec(ctx, recordPartyVisits,
 		arg.PartyID,
@@ -354,6 +338,7 @@ func (q *Queries) RecordPartyVisits(ctx context.Context, arg RecordPartyVisitsPa
 		arg.PasswordVerified,
 		arg.EnteredAt,
 		arg.GrantChat,
+		arg.MemberChatAfterID,
 	)
 	return err
 }

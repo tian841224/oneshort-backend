@@ -73,6 +73,8 @@ type Container struct {
 
 	// Resolver 把 session cookie 轉成登入者（principal），由 identity 實作。
 	Resolver principal.Resolver
+	// API 與 WebSocket 握手共用同一份進行中的查詢、無效 cookie 快取與來源額度。
+	sessionParser *principal.SessionParser
 	// Contract 只在測試設定，核對 HTTP 綁定與回應是否符合路由宣告與 API 契約。
 	Contract httpx.ContractChecker
 }
@@ -146,17 +148,13 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		})
 	}
 	c.Identity = identity.New(identity.Deps{
-		Pool:   p.Pool,
-		Tx:     c.Tx,
-		Redis:  p.Redis,
-		Clock:  p.Clock,
-		Logger: p.Logger,
-		Sessions: sessionBroadcaster{remote: c.Control, local: func() localSessions {
-			if c.Gateway == nil {
-				return nil
-			}
-			return c.Gateway
-		}},
+		Pool:                p.Pool,
+		Tx:                  c.Tx,
+		Redis:               p.Redis,
+		Clock:               p.Clock,
+		Logger:              p.Logger,
+		Sessions:            c.Control,
+		CloseLocalSession:   c.closeLocalSession,
 		Outbox:              c.Outbox,
 		PINMetrics:          p.Metrics,
 		PINPepper:           p.Config.PINPepper,
@@ -167,6 +165,7 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		Limiter:             c.Limiter,
 	})
 	c.Resolver = c.Identity
+	c.sessionParser = principal.NewSessionParser(c.Resolver, c.Clock)
 	c.Messaging = messaging.New(messaging.Deps{
 		Sessions:   c.Identity,
 		ChatSender: c.Identity,
@@ -247,6 +246,7 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		Clock:           p.Clock,
 		Logger:          p.Logger,
 		Resolver:        c.Resolver,
+		SessionParser:   c.sessionParser,
 		Limiter:         c.Limiter,
 		AllowedOrigins:  p.Config.Environment.HTTP.AllowedOrigins,
 		ClientIPKey:     func(r *http.Request) string { return httpx.ClientKey(httpx.ClientIP(r, hops)) },

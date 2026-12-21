@@ -27,12 +27,12 @@
 | [ADR-DRAFT-12](ADR-DRAFT-12-gin-handwritten-http.md) | HTTP 層改用 Gin 手寫路由與 handler，不用 oapi-codegen（第 6 點已被 ADR-DRAFT-13 取代；`httpapi` 套件限制已被 ADR-DRAFT-14 放寬） | 全 API、platform/httpx、即時事件型別 |
 | [ADR-DRAFT-13](ADR-DRAFT-13-code-first-contract-export.md) | 改以 Go 程式碼為唯一來源，移除開發期 YAML 契約強一致性（第 4、5 點的做法由 ADR-DRAFT-35 延伸；第 2 點移除回應 schema 驗證的部分已被 ADR-DRAFT-35 取代） | 全 API、即時事件、測試、CI |
 | [ADR-DRAFT-14](ADR-DRAFT-14-flat-go-modules.md) | 業務模組改為 Go 扁平套件結構、輕量讀寫分離與真資料庫用例測試 | 全系統 |
-| [ADR-DRAFT-15](ADR-DRAFT-15-redis-pin-throttling.md) | PIN 錯誤節流改用 Redis（含單機記憶體退回），移除 `identity.auth_throttles` | identity、資安測試 |
+| [ADR-DRAFT-15](ADR-DRAFT-15-redis-pin-throttling.md) | PIN 錯誤節流改用 Redis（預扣重試由 ADR-DRAFT-43 取代） | identity、資安測試 |
 | [ADR-DRAFT-16](ADR-DRAFT-16-global-chat-client-id.md) | 聊天去重鍵獨立於發送角色（通知偏好規則由 ADR-DRAFT-36 取代） | messaging、identity |
 | [ADR-DRAFT-17](ADR-DRAFT-17-ci-claude-pr-review.md) | CI 直接呼叫 Claude API 做 PR 一般審查（部分取代 ADR-DRAFT-11，實作由 ADR-DRAFT-22 取代） | CI |
 | [ADR-DRAFT-18](ADR-DRAFT-18-ci-auto-fix-and-merge.md) | CI 自動修正審查發現並自動合併（實作由 ADR-DRAFT-22 取代） | CI |
 | [ADR-DRAFT-19](ADR-DRAFT-19-account-party-exclusivity.md) | 同帳號的角色只能在同一支即時隊伍佔位（訪客生命週期部分由 ADR-DRAFT-23 取代） | party、identity |
-| [ADR-DRAFT-20](ADR-DRAFT-20-party-chat-visibility.md) | 依連續在隊期間限制隊聊歷史與即時訊息（訪客生命週期部分由 ADR-DRAFT-23 取代） | party、messaging、realtime |
+| [ADR-DRAFT-20](ADR-DRAFT-20-party-chat-visibility.md) | 依連續在隊期間限制隊聊歷史與即時訊息（訪客生命週期及離隊撤銷時機分別由 ADR-DRAFT-23、42 取代） | party、messaging、realtime |
 | [ADR-DRAFT-21](ADR-DRAFT-21-session-lock-and-party-notifications.md) | 讓隊伍操作等鎖時仍能寫入收件帳號的通知（訪客生命週期部分由 ADR-DRAFT-23 取代，會員合併部分隨 C173 移除） | identity、party、messaging |
 | [ADR-DRAFT-22](ADR-DRAFT-22-shared-ai-pr-workflow.md) | 以固定版本的共用流程執行 AI PR 自動化 | CI |
 | [ADR-DRAFT-23](ADR-DRAFT-23-guest-lifecycle.md) | 分開處理訪客註冊與訪客身分結束 | identity、party、messaging、app |
@@ -53,6 +53,8 @@
 | [ADR-DRAFT-39](ADR-DRAFT-39-history-retention-lock-order.md) | 已關閉隊伍每日整隊刪除時，先刪公會配對對照再由 CASCADE 刪子表的鎖順序例外，及其與訪客清除的死鎖處理 | party、guild、identity |
 | [ADR-DRAFT-40](ADR-DRAFT-40-remove-account-merge.md) | 移除帳號合併，保留歷史帳號的識別與過濾（取代 ADR-DRAFT-32） | identity、guild、party、messaging |
 | [ADR-DRAFT-41](ADR-DRAFT-41-uploaded-icons.md) | 角色與公會改用內建或上傳圖示，移除外部圖片代理（取代 ADR-DRAFT-37） | identity、guild、platform |
+| [ADR-DRAFT-42](ADR-DRAFT-42-party-chat-continuity.md) | 角色離隊後仍在房內時延續隊聊 | party、messaging、realtime |
+| [ADR-DRAFT-43](ADR-DRAFT-43-pin-attempt-retries.md) | PIN 預扣與退額重試 | identity |
 
 ## 新增 ADR 的時機
 
