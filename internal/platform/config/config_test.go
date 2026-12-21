@@ -3,14 +3,21 @@
 package config_test
 
 import (
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/pem"
 	"fmt"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/tian841224/oneshort-backend/internal/platform/config"
+	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
 const localDBURL = "postgres://oneshort:s3cret@localhost:54329/oneshort?sslmode=disable"
@@ -27,6 +34,7 @@ func setEnv(t *testing.T, kv map[string]string) {
 		"APP_ENV", "DB_URL", "REDIS_URL", "PIN_PEPPER", "PARTY_PASSWORD_KEYS",
 		"DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET", "METRICS_BEARER_TOKEN",
 		"OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_HEADERS",
+		"ONESHORT_LOCAL_TLS_CERT_FILE", "ONESHORT_LOCAL_TLS_KEY_FILE",
 		"TELEGRAM_BOT_TOKEN", "TELEGRAM_WEBHOOK_SECRET", "TELEGRAM_BOT_USERNAME", "TELEGRAM_ADMIN_USER_ID",
 	} {
 		t.Setenv(k, "")
@@ -58,6 +66,81 @@ func TestLoad_LocalUsesLocalEnvironment(t *testing.T) {
 	require.Equal(t, slog.LevelDebug, c.SlogLevel())
 	require.True(t, c.AppEnv.IsLocal())
 	require.False(t, c.AppEnv.UsesHTTPS())
+}
+
+func TestLoad_LocalTLSUsesOnlyHTTPSOrigin(t *testing.T) {
+	testkit.SetLocalTLSEnv(t)
+	dir := filepath.Dir(os.Getenv("ONESHORT_LOCAL_TLS_CERT_FILE"))
+
+	c, err := config.Load()
+	require.NoError(t, err)
+	require.NotNil(t, c.LocalTLS)
+	require.Equal(t, []string{"https://localhost:3000"}, c.Environment.HTTP.AllowedOrigins)
+	require.Equal(t, "https://localhost:3000/auth/discord/callback", c.Environment.Discord.RedirectURL)
+	require.Zero(t, c.Environment.HTTP.TrustedProxyHops)
+	require.NotContains(t, c.String(), dir)
+
+	t.Setenv("ONESHORT_LOCAL_TLS_CERT_FILE", "")
+	t.Setenv("ONESHORT_LOCAL_TLS_KEY_FILE", "")
+	plain, err := config.Load()
+	require.NoError(t, err)
+	require.Nil(t, plain.LocalTLS)
+	require.Equal(t, []string{"http://localhost:3000"}, plain.Environment.HTTP.AllowedOrigins)
+	require.Equal(t, "http://localhost:3000/auth/discord/callback", plain.Environment.Discord.RedirectURL)
+}
+
+func TestLoad_RejectsMismatchedLocalTLSKey(t *testing.T) {
+	testkit.SetLocalTLSEnv(t)
+	_, err := config.Load()
+	require.NoError(t, err)
+
+	other, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	key, err := x509.MarshalPKCS8PrivateKey(other)
+	require.NoError(t, err)
+	keyFile := filepath.Join(t.TempDir(), "other-key.pem")
+	require.NoError(t, os.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key}), 0o600))
+	t.Setenv("ONESHORT_LOCAL_TLS_KEY_FILE", keyFile)
+
+	_, err = config.Load()
+	require.EqualError(t, err, "config: 本機 TLS 憑證或私鑰無法讀取、格式錯誤或不相符")
+}
+
+func TestLoad_RejectsInvalidLocalTLS(t *testing.T) {
+	dir := t.TempDir()
+	bad := filepath.Join(dir, "invalid.pem")
+	missing := filepath.Join(dir, "missing.pem")
+	require.NoError(t, os.WriteFile(bad, []byte("invalid-tls-material"), 0o600))
+
+	for name, tc := range map[string]struct {
+		env, cert, key, want string
+	}{
+		"no cert":      {"local", "", bad, "ONESHORT_LOCAL_TLS_CERT_FILE"},
+		"no key":       {"local", bad, "", "ONESHORT_LOCAL_TLS_KEY_FILE"},
+		"missing file": {"local", bad, missing, "TLS"},
+		"invalid PEM":  {"local", bad, bad, "TLS"},
+		"demo":         {"demo", bad, bad, "APP_ENV=local"},
+		"production":   {"production", bad, bad, "APP_ENV=local"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			setEnv(t, map[string]string{
+				"APP_ENV":                      tc.env,
+				"DB_URL":                       localDBURL,
+				"REDIS_URL":                    localRedisURL,
+				"PIN_PEPPER":                   "pepper",
+				"DISCORD_CLIENT_ID":            "discord-client-id",
+				"DISCORD_CLIENT_SECRET":        "discord-client-secret",
+				"METRICS_BEARER_TOKEN":         "token",
+				"ONESHORT_LOCAL_TLS_CERT_FILE": tc.cert,
+				"ONESHORT_LOCAL_TLS_KEY_FILE":  tc.key,
+			})
+
+			_, err := config.Load()
+			require.ErrorContains(t, err, tc.want)
+			require.NotContains(t, err.Error(), dir)
+			require.NotContains(t, err.Error(), "invalid-tls-material")
+		})
+	}
 }
 
 func TestLoad_EveryEnvironmentIsValid(t *testing.T) {

@@ -1,4 +1,4 @@
-// 用途：關機流程的單元測試，驗證 HTTP 伺服器關閉與其他資源（例如 WebSocket 連線）並行收尾、
+// 用途：驗證伺服器的 HTTP 與 HTTPS 監聽，以及關機時 HTTP 伺服器關閉與其他資源（例如 WebSocket 連線）並行收尾、
 // 共用同一個期限、兩者都結束才返回，且上層 ctx 已取消時仍有完整的收尾時間。
 
 package app
@@ -6,13 +6,73 @@ package app
 import (
 	"context"
 	"errors"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/tian841224/oneshort-backend/internal/platform/config"
 )
+
+func TestListenAndServe_LocalTLS(t *testing.T) {
+	fixture := httptest.NewTLSServer(nil)
+	defer fixture.Close()
+	client := fixture.Client()
+	client.Timeout = 5 * time.Second
+
+	for _, scheme := range []string{"http", "https"} {
+		t.Run(scheme, func(t *testing.T) {
+			c := &Container{}
+			c.Config.AppEnv = config.EnvLocal
+			if scheme == "https" {
+				c.Config.LocalTLS = fixture.TLS.Clone()
+			}
+			listening := make(chan string, 1)
+			srv := &http.Server{
+				Addr: "127.0.0.1:0",
+				BaseContext: func(ln net.Listener) context.Context {
+					listening <- ln.Addr().String()
+					return t.Context()
+				},
+				Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					w.WriteHeader(http.StatusNoContent)
+				}),
+			}
+			done := make(chan error, 1)
+			go func() { done <- c.listenAndServe(srv) }()
+			defer func() { _ = srv.Close() }()
+
+			var addr string
+			select {
+			case addr = <-listening:
+			case err := <-done:
+				t.Fatalf("伺服器啟動失敗：%v", err)
+			case <-time.After(5 * time.Second):
+				t.Fatal("等待伺服器監聽逾時")
+			}
+
+			get := func(protocol string) int {
+				req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, protocol+"://"+addr, nil)
+				require.NoError(t, err)
+				res, err := client.Do(req)
+				require.NoError(t, err)
+				require.NoError(t, res.Body.Close())
+				return res.StatusCode
+			}
+			require.Equal(t, http.StatusNoContent, get(scheme))
+			if scheme == "https" {
+				require.Equal(t, http.StatusBadRequest, get("http"))
+			}
+			require.NoError(t, srv.Shutdown(t.Context()))
+			require.ErrorIs(t, <-done, http.ErrServerClosed)
+		})
+	}
+}
 
 // waitOrTimeout 等待 ch 關閉；循序執行時對方永遠不會開始，以較短的逾時讓測試失敗而不是卡到關機期限。
 func waitOrTimeout(ch <-chan struct{}) bool {

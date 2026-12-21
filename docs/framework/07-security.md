@@ -147,7 +147,7 @@ func From(ctx context.Context) Principal
 | `METRICS_BEARER_TOKEN` | 同上 | `/metrics`（Demo 的 Grafana Cloud 代管抓取、正式的 Alloy 使用） |
 | `OTEL_EXPORTER_OTLP_ENDPOINT`、`OTEL_EXPORTER_OTLP_HEADERS` | 同上 | OTLP 基底網址與單一驗證標頭。伺服器成對驗證，錯誤與設定日誌不含原值 |
 
-- 機密只從環境變數讀入 `config`，不得寫進程式碼、測試 fixture、日誌、錯誤訊息、事件 payload。
+- 機密由 `config` 從環境變數讀取。本機 TLS 私鑰只透過 `ONESHORT_LOCAL_TLS_KEY_FILE` 指定 repo 外的檔案路徑，限制檔案存取權限。不得將機密寫進程式碼、測試 fixture、日誌、錯誤訊息或事件 payload。
 - `config` 的 `String()`／日誌輸出必須遮蔽機密欄位。
 
 ## 8. 日誌與個資

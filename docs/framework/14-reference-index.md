@@ -36,6 +36,7 @@
 | 交易行為的測試 | `internal/platform/db/tx_integration_test.go` | |
 | Gin 中介層、路由存取等級、請求綁定的測試 | `internal/platform/httpx/httpx_test.go` | |
 | 設定（環境變數 + 環境設定表、遮蔽機密、依子指令載入） | `internal/platform/config/config.go`、`environments.go` | 只操作資料庫的子指令用 `LoadDB`（`DBConfig`），示範資料用 `LoadSeed`（`SeedConfig`），服務用 `Load`（`Config`） |
+| 本機 HTTPS／WSS | `internal/platform/config/config.go`、`internal/app/run.go`、`internal/app/run_test.go` | 伺服器啟動時載入憑證，讓前端來源、Discord 回呼與監聽協定一致。以測試憑證驗證連線並確認 HTTPS 拒絕明文請求 |
 | 唯讀查詢（直接 sqlcgen 轉回應、LEFT JOIN 可為 NULL 的欄位、session 失效時回平台錯誤）（1.4、1.5） | `internal/identity/query.go`、`db/queries/identity/me.sql`、`quick_login.sql` | 不經快取，從資料庫即時讀取 |
 | 每實例記憶體快取（LRU + TTL、雙索引）與單元測試（1.4） | `internal/identity/session_cache.go`、`session_cache_test.go` | 只放可在 TTL 內容忍過期的資料；正確性仍以資料庫為準 |
 | 先上鎖聚合根再改子資料、commit 後才做 Redis 廣播（1.4） | `internal/identity/session.go` 的 `Logout` | 交易內只寫資料庫；廣播失敗只記 log；`:execrows` 判斷這次是否真的撤銷 |

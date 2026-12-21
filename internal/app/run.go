@@ -168,8 +168,8 @@ func (c *Container) serve(ctx context.Context, handler http.Handler, startDraini
 	}
 	errCh := make(chan error, 1)
 	go func() {
-		c.Logger.InfoContext(ctx, "HTTP 伺服器開始監聽", slog.String("addr", srv.Addr))
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		c.Logger.InfoContext(ctx, "HTTP 伺服器開始監聽", slog.String("addr", srv.Addr), slog.Bool("local_tls", c.Config.LocalTLS != nil))
+		if err := c.listenAndServe(srv); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
 		close(errCh)
@@ -181,6 +181,14 @@ func (c *Container) serve(ctx context.Context, handler http.Handler, startDraini
 	}
 	c.Logger.InfoContext(ctx, "HTTP 伺服器關閉中")
 	return drainThenShutdown(ctx, startDraining, srv.Shutdown, closeAlongside)
+}
+
+func (c *Container) listenAndServe(srv *http.Server) error {
+	if c.Config.LocalTLS != nil {
+		srv.TLSConfig = c.Config.LocalTLS
+		return srv.ListenAndServeTLS("", "")
+	}
+	return srv.ListenAndServe()
 }
 
 // drainThenShutdown 先呼叫 startDraining（可為 nil）讓 /readyz 下線，再以 shutdownTogether 並行收尾。

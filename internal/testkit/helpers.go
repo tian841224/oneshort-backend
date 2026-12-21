@@ -1,9 +1,14 @@
-// 用途：測試共用的假時鐘、追蹤記錄器、錯誤碼比對及並行測試工具。
+// 用途：測試共用的本機 TLS 設定、假時鐘、追蹤記錄器、錯誤碼比對及並行測試工具。
 
 package testkit
 
 import (
 	"context"
+	"crypto/x509"
+	"encoding/pem"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -15,6 +20,33 @@ import (
 
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 )
+
+// SetLocalTLSEnv 在測試暫存目錄準備 httptest 的憑證與私鑰，讓 config.Load 能載入本機 HTTPS 設定。
+func SetLocalTLSEnv(t testing.TB) {
+	t.Helper()
+	srv := httptest.NewTLSServer(nil)
+	defer srv.Close()
+	pair := srv.TLS.Certificates[0]
+	key, err := x509.MarshalPKCS8PrivateKey(pair.PrivateKey)
+	require.NoError(t, err)
+	dir := t.TempDir()
+	certFile, keyFile := filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
+	require.NoError(t, os.WriteFile(certFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: pair.Certificate[0]}), 0o600))
+	require.NoError(t, os.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key}), 0o600))
+
+	t.Setenv("APP_ENV", "local")
+	t.Setenv("DB_URL", "postgres://unused@localhost/x")
+	t.Setenv("REDIS_URL", "redis://unused@localhost/0")
+	t.Setenv("PIN_PEPPER", "test-pepper")
+	t.Setenv("PARTY_PASSWORD_KEYS", "k1:YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=")
+	t.Setenv("DISCORD_CLIENT_ID", "test-discord-client-id")
+	t.Setenv("DISCORD_CLIENT_SECRET", "test-discord-client-secret")
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+	t.Setenv("OTEL_EXPORTER_OTLP_HEADERS", "")
+	t.Setenv("TELEGRAM_BOT_TOKEN", "")
+	t.Setenv("ONESHORT_LOCAL_TLS_CERT_FILE", certFile)
+	t.Setenv("ONESHORT_LOCAL_TLS_KEY_FILE", keyFile)
+}
 
 // Clock 是測試用、可手動調整的假時鐘。零值從固定時間點開始。
 type Clock struct {

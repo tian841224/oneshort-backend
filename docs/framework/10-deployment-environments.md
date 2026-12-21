@@ -213,7 +213,7 @@ Demo 也使用自訂網域，規則見 [§5](#5-網域與-cookie)。
 - 前端的預覽網域（例如 Vercel preview）不列入白名單。
 - 兩個環境的 Discord app `DISCORD_CLIENT_ID`／`DISCORD_CLIENT_SECRET` 由環境變數注入，`Discord.RedirectURL` 寫在各環境設定；Discord 開發者後台的 redirect URI 要分別登記兩個環境的**前端**回呼網址（`https://oneshort-demo.tian1224.com/auth/discord/callback`、`https://oneshort.tian1224.com/auth/discord/callback`）。
 - 前端以 `https://<後端網域>/api/v3` 與 `wss://<後端網域>/ws` 連線，`fetch` 帶 `credentials: 'include'`。
-- 本機開發：前後端都用 `localhost`（不同 port 仍是同站），`SameSite=Lax`。
+- 本機前後端使用同一協定與 `localhost`，不同 port 仍是同站。啟用[本機 TLS](09-operations.md#11-環境變數機密與連線字串) 時，前端與 API 都用 HTTPS，WebSocket 用 WSS。Session cookie 維持 `Secure`、`HttpOnly`、`SameSite=Lax`。
 
 ### 5.1 來源 IP
 
