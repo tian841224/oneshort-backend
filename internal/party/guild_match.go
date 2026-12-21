@@ -49,7 +49,6 @@ func (m *Module) CreateGuildParties(ctx context.Context, tx db.Tx, guildID uuid.
 	now := generatedAt.UTC()
 	ids := make([]uuid.UUID, len(plans))
 	snaps := make([]domain.Snapshot, len(plans))
-	policies := make([]domain.Policy, len(plans))
 	for i, plan := range plans {
 		if err := domain.CheckSlotCount(len(plan.Slots)); err != nil {
 			return nil, err
@@ -68,13 +67,13 @@ func (m *Module) CreateGuildParties(ctx context.Context, tx db.Tx, guildID uuid.
 		if err != nil {
 			return nil, err
 		}
-		snaps[i], policies[i] = agg.Snapshot(), agg.Policy()
+		snaps[i] = agg.Snapshot()
 		ids[i] = snaps[i].ID
 	}
 	if len(snaps) == 0 {
 		return ids, nil
 	}
-	if err := insertMatchedParties(ctx, tx, m.outbox, guildID, snaps, policies); err != nil {
+	if err := insertMatchedParties(ctx, tx, m.outbox, guildID, snaps); err != nil {
 		return nil, err
 	}
 	return ids, nil
@@ -82,7 +81,7 @@ func (m *Module) CreateGuildParties(ctx context.Context, tx db.Tx, guildID uuid.
 
 // insertMatchedParties 一次寫入多支配對隊伍、席位、初始名單，並以一次 outbox 登記所有列表失效事件。
 // 新隊伍在交易提交前沒有其他人看得到，也還沒有聊天，初始成員不必鎖聊天發言者。
-func insertMatchedParties(ctx context.Context, tx db.Tx, writer *outbox.Writer, guildID uuid.UUID, snaps []domain.Snapshot, policies []domain.Policy) error {
+func insertMatchedParties(ctx context.Context, tx db.Tx, writer *outbox.Writer, guildID uuid.UUID, snaps []domain.Snapshot) error {
 	q := sqlcgen.New(tx)
 	n := len(snaps)
 	parties := sqlcgen.InsertGuildMatchPartiesParams{
@@ -128,15 +127,16 @@ func insertMatchedParties(ctx context.Context, tx db.Tx, writer *outbox.Writer, 
 			slots.IsOpens = append(slots.IsOpens, sl.IsOpen)
 			slots.Notes = append(slots.Notes, sl.Note)
 		}
+		policy := domain.Policy{Kind: s.Kind, Scope: s.Scope, Timing: s.Timing}
 		addMember(s.Leader.MemberID, s.ID, s.Leader.SlotID, s.Leader.CharacterID, "LEADER", s.Leader.Exclusive, s.Leader.JoinedAt)
 		for _, member := range s.AssignedMembers {
 			id, err := uuid.NewV7()
 			if err != nil {
 				return fmt.Errorf("party: 產生成員 ID 失敗: %w", err)
 			}
-			addMember(id, s.ID, member.SlotID, member.CharacterID, "MEMBER", policies[i].Exclusive(), s.CreatedAt)
+			addMember(id, s.ID, member.SlotID, member.CharacterID, "MEMBER", policy.Exclusive(), s.CreatedAt)
 		}
-		ev, err := listChangedEvent(policies[i], s.ID, s.Revision, s.GuildID)
+		ev, err := listChangedEvent(policy, s.ID, s.Revision, s.GuildID)
 		if err != nil {
 			return err
 		}
