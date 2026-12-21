@@ -6,7 +6,7 @@
 
 1. **依序做。**
 2. **開工前**：該階段「需先確認」的問題都已有結論（記在設計文件，並從 design/00 §5 刪除）。還沒確認就停下來問使用者，不要自己決定。
-3. **一個工作項目 = 一個分支、一個 PR。** 依項目編號做，不跳號；不要把兩個項目塞進同一個 PR。使用者指定合併處理的項目除外（例如 0.1–0.3、0.5、0.6、0.8 放在同一個 PR）。
+3. **一個工作項目 = 一個分支、一個 PR。** 依項目編號做，不跳號。唯一例外是 7.6，須等 7.8 部署完成才能演練。不要把兩個項目塞進同一個 PR。使用者指定合併處理的項目除外（例如 0.1–0.3、0.5、0.6、0.8 放在同一個 PR）。
 4. **完成一個項目**：把 `[ ]` 改成 `[x]`，並在 [progress/log.md](progress/log.md) 追加一筆紀錄。
 5. **完成一個階段**：該階段的「完成標準」全部做到，才能進入下一階段（例外：0.9 Demo 的剩餘人工環境驗證不阻擋 Phase 1 開發）。
 6. 每個項目都要符合 [framework/08 §7 Definition of Done](framework/08-testing-and-quality.md#7-完成的定義definition-of-done)。
@@ -175,11 +175,11 @@
 - [x] 歷史資料只保留七天（架構審查 H-20 保留期部分／C174）已關閉隊伍、公會聊天、配對紀錄、封禁與排程紀錄每日分批刪除，讀取期限只有 `GET /me/party-history`、`GET /guilds/{id}/messages` 與 `GET /admin/bans`；`GET /guilds/{id}/match-runs` 列出仍存在的已生成批次（其隊伍關團滿 7 天才刪），`GET /parties?guild_id=…&status=CLOSED` 與 `GET /admin/parties` 只靠每日清理縮減；新增 `party.closed-retention`、`guild.match-run-retention`、`identity.ban-retention`、`platform.job-runs-retention` 與清理條件的部分索引。第一次清理的實際耗時需在 Demo 實測
 - [ ] 7.4 API 切換收尾：使用端接入時，依 C127、C141 把回報、統計摘要與新管理路由掛進 `APIRoutes()`；移除已沒有使用端的舊 API
 - [ ] 7.5 壓力測試（建隊、申請、審核、聊天的峰值 ×2）
-- [ ] 7.6 部署與回滾演練：在尚未開放的正式環境以種子資料驗證完整流程，演練後清空資料
 - [ ] 7.7 Demo 環境完整部署（0.9 已建立基本環境）：Render 免費 Web Service + Supabase 免費專案 + Render Key Value（[framework/10 §2](framework/10-deployment-environments.md#2-demo-環境免費)）；Cloudflare 代理的來源 IP 設定與頭像、公會圖示的 CDN 快取規則（[framework/10 §4](framework/10-deployment-environments.md#4-待決定事項)）
 - [ ] 7.8 正式環境部署：EC2 上的 `deploy/compose.yaml`（oneshort、Redis、Grafana Alloy）+ Supabase（[framework/10 §3](framework/10-deployment-environments.md#3-正式環境)）
+- [ ] 7.6 部署與回滾演練（完成 7.8 後、對外開放前）。依 [部署流程](framework/09-operations.md#6-部署) 執行 `migrate up` 和 `seed-catalog`，透過 API 建立演練帳號與隊伍，再依 [回滾步驟](framework/09-operations.md#61-回滾) 演練一次。正式環境禁止使用建立示範資料的 `oneshort seed`。
 
-**完成標準**：以真實資料在尚未開放的正式環境完整演練一次切換與回滾。
+**完成標準**　部署與回滾後都確認 `/readyz` 回 200，驗證登入、隊伍操作與 WebSocket 重連。演練後只清除本次建立的演練資料，保留參照資料與其他既有資料。
 
 ---
 

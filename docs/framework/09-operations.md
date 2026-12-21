@@ -123,7 +123,7 @@ Telegram 管理機器人與監控告警分開設定。先完成 migration，確�
 
 Redis 中斷時仍可服務。推播暫停，在線查詢降級回傳 0。若暫存遺失，尚未彙整的每日在線峰值可能偏低或缺日。已存入 PostgreSQL 的快照不受影響。
 
-保留新表回退功能時，須重新建置內嵌相同 migration 的相容版本。直接部署內嵌版本不同的舊執行檔會使 `/readyz` 回 503。
+直接部署內嵌 migration 版本與資料庫不同的執行檔，會使 `/readyz` 回 503。保留新表、只回退功能時，依 [§6.1](#61-回滾) 建置相容版本。
 
 worker 的健康檢查：`/livez` 加上「是否為 leader」資訊（不影響存活判定）。
 
@@ -147,3 +147,25 @@ worker 的健康檢查：`/livez` 加上「是否為 leader」資訊（不影響
 - 注意：`20261220130000_history_retention_indexes.sql` 以 `CREATE INDEX CONCURRENTLY` 建索引。`oneshort migrate` 的連線池不設 `statement_timeout`（`db.OpenMigration`），不會因語句時間逾時，但等鎖超過 1 分鐘（`lock_timeout`）會失敗，避免 `migrate up` 排在長交易後面無限期等待而讓發版卡住，逾時後重跑即可；上線前仍在 Demo 量測 `migrate up` 的耗時。Up 會先刪除再重建索引，中途失敗留下的無效索引會被清掉；等鎖逾時等短暫失敗重跑即可。
 - 版本號：Conventional Commits + semantic-release。
 - 資料庫備份：每日全量 + WAL 歸檔；每季做一次還原演練並記錄。
+
+### 6.1 回滾
+
+正式環境的 EC2 以單一 `app` 執行 API 和 worker。替換容器時 API 會短暫中斷，WebSocket 會斷線。
+
+1. 記下目前和目標映像的標籤，用目前版本的 `oneshort migrate status` 核對資料庫版本。
+2. 確認目標程式能讀寫現有資料，包含已更新的參照資料。若已執行 C174 的隊伍清理，先依 [§6 的升級須知](#6-部署) 檢查公會配對紀錄。即使資料庫版本相同，也不可直接切回無法讀取現有紀錄的舊版。
+
+| 資料庫狀態 | 選擇回滾版本 |
+|---|---|
+| 版本與目標映像內嵌的 migration 相同，資料也相容 | 可直接使用目標映像。 |
+| 資料庫已套用較新的 migration | 優先保留資料庫，以回退功能後的程式碼和目前已套用的 migration 建置新映像。先在隔離環境驗證讀寫相容性與 `/readyz`，再使用此映像。 |
+
+**需要降版資料庫時**，先停止所有寫入，包含 `app` 內的排程工作。確認備份可還原，且逐一檢查待撤銷的 `Down` 不會造成資料遺失，才可用包含這些 migration 的新版映像執行 `oneshort migrate down`。每次只退一版，隨即用 `oneshort migrate status` 核對。到達目標版本即停止。若執行失敗、版本與預期不符或無法確認相容性，保持停寫並查明原因。
+
+確認 Redis 正常、資料庫與所選映像相容後，在專案根目錄將環境變數 `ONESHORT_IMAGE` 設為所選映像，僅替換 `app`，避免重新執行 `migrate` 和 `seed-catalog`。
+
+```bash
+docker compose -f deploy/compose.yaml --env-file deploy/.env.production up -d --no-deps app
+```
+
+核對執行中的映像、確認 `/readyz` 回 200，並驗證登入、建隊與 WebSocket 重連。恢復流量後，依 [監控與告警](11-observability.md) 檢查 5xx 比例與 outbox 積壓是否恢復正常。
