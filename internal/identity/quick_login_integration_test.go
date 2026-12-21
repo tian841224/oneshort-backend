@@ -512,12 +512,27 @@ func TestQuickLogin_PINThrottlingThreeLayers(t *testing.T) {
 	require.Contains(t, throttled, "source")
 }
 
+func TestQuickLoginIntent_RegistrationDoesNotAttemptPIN(t *testing.T) {
+	m, _, _, _, observer := newQuickLoginModule(t)
+	registerMember(t, m, "TAKEN1", "1234", "原會員")
+	in := quickRegisterInput("TAKEN1", "5678", "新會員")
+	for range 6 {
+		_, err := m.QuickLogin(t.Context(), principal.Principal{}, in)
+		testkit.RequireCode(t, err, identity.ErrCodeTaken.Code)
+	}
+	failures, throttled := observer.stats()
+	require.Zero(t, failures)
+	require.Empty(t, throttled)
+	_, err := m.QuickLogin(t.Context(), principal.Principal{}, identity.QuickLoginInput{Code: in.Code, PIN: "1234", IP: in.IP})
+	require.NoError(t, err, "重複送出註冊不可占用原會員的 PIN 驗證額度")
+}
+
 func TestQuickLogin_ConcurrentCodeRegistrationAndGuestUpgrade(t *testing.T) {
 	m, pool, _, _, _ := newQuickLoginModule(t)
 	ctx := context.Background()
 
 	// 10 個並發註冊同一個角色代碼、PIN 各不相同：只建立一個帳號。
-	// 交易前就查到代碼的請求會走登入，因 PIN 不同被拒絕；其餘撞號回 IDENTITY_CODE_TAKEN。
+	// 在交易前或交易中發現代碼已被占用，都只回註冊衝突。
 	const n = 10
 	errs := testkit.RunConcurrently(n, func(i int) error {
 		in := quickRegisterInput("RACE1", fmt.Sprintf("12%02d", i), fmt.Sprintf("玩家%d", i))
@@ -531,7 +546,7 @@ func TestQuickLogin_ConcurrentCodeRegistrationAndGuestUpgrade(t *testing.T) {
 			okCount++
 			continue
 		}
-		require.Contains(t, []string{identity.ErrCodeTaken.Code, identity.ErrInvalidCredentials.Code}, apperr.CodeOf(err))
+		testkit.RequireCode(t, err, identity.ErrCodeTaken.Code)
 	}
 	require.Equal(t, 1, okCount)
 	require.Equal(t, 1, count(t, pool, "accounts"))

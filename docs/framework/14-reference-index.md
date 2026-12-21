@@ -24,7 +24,7 @@
 | 排程工作的定義與測試 | `internal/platform/scheduler/scheduler_test.go`、`scheduler_integration_test.go` | 真正的業務工作從 Phase 1 開始放在 `internal/<模組>/jobs.go` |
 | 單元測試（表格驅動、錯誤碼比對） | `internal/platform/config/config_test.go`、`internal/platform/httpx/clientip_test.go`；領域規則：`internal/catalog/catalog_test.go` | 純函式與驗證測試，不需資料庫 |
 | 整合測試（真資料庫、用例層）（0.4） | `internal/catalog/catalog_integration_test.go` | `testkit.NewDB(t)` 建立獨立資料庫。手動開啟的測試交易用 `testkit.Rollback(tx)` 清理，回滾有獨立的五秒期限 |
-| 公會與隊伍的測試會員 | `internal/app/party_integration_test.go` | `member` 用身分模組的 `CreateDevSession` 建立獨立的免 PIN 會員，`quickLoginMember` 透過 HTTP 註冊或登入。參照 `TestMemberFixture_IndependentMembersWithoutQuickLogin` |
+| 公會與隊伍的測試會員 | `internal/app/party_integration_test.go` | `member` 用身分模組的 `CreateDevSession` 建立獨立的免 PIN 會員，`quickLoginMember` 透過 HTTP 註冊有 PIN 的新會員，`loginExistingMember` 登入既有會員或示範帳號。參照 `TestMemberFixture_IndependentMembersWithoutQuickLogin` |
 | 寫入用例（八步驟、交易外準備 ID 與 token、約束違反轉成業務錯誤）（1.3） | `internal/identity/guest.go` | 沒有既有資料要上鎖時第 1–3 步省略；外鍵違反轉成欄位錯誤；不發事件時省略第 7 步 |
 | `policy.go` 與角色表格測試（1.3） | `internal/identity/policy.go`、`domain_test.go` 的 `TestCanCreateGuest` | 匿名、訪客、會員、管理員 |
 | 輸入值的業務規則（純函式、欄位錯誤）（1.3） | `internal/identity/domain.go` | 長度以原始輸入計、trim 後保存 |
@@ -82,6 +82,7 @@
 | 重放前的資源授權（5.6） | `internal/platform/httpx/idempotency.go`、`internal/guild/access.go`、`internal/app/guild_match_replay_integration_test.go` | 只有已完成且雜湊相同的請求執行 `AuthorizeReplay`。以降職、離會與合法重送驗證不洩漏內容也不重複寫入 |
 | 私人角色資料與讀取快照 | `internal/identity/query.go`、`internal/identity/current_principal_integration_test.go`、`internal/app/idempotency_integration_test.go` | 訪客升級時以一致快照查詢角色清單，重放建角、編輯與切角回應前重驗 session |
 | 玩家代碼的並行申領與日誌 | `db/queries/identity/character.sql`、`internal/identity/character.go`、`internal/app/player_code_log_integration_test.go` | 讓兩筆請求同時等鎖，核對唯一成功、撞碼、立即重用及日誌。用 pgx 追蹤確認沒有產生帶鍵值的 23505 |
+| 快速註冊撞號保留訪客 | `internal/app/quick_login_intent_integration_test.go`、`internal/identity/quick_login_integration_test.go` | 先查詢可用，再由他人搶先註冊。驗證同 PIN、不同 PIN、Discord 限定帳號與舊版資料皆回撞號，重送不計入 PIN 嘗試，換碼後可沿用原訪客角色 |
 | 有不變量的聚合（不匯出欄位、`New` 驗證並建構、`Snapshot` 深層複本）與 PartyPolicy 表格測試（3.2） | `internal/party/domain/party.go`、`policy.go`、`party_test.go`、`policy_test.go` | 狀態由席位佔用推導，欄位不匯出；規則表（design/03 §1.3）直接寫成測試的預期值 |
 | 帶 `db.Tx` 的跨模組 `Lock…`（鎖帳號與名下角色，回傳最新身分）（3.2） | `internal/identity/session.go` 的 `LockOwnedCharacter`、`lock_owned_character_integration_test.go`、`db/queries/identity/character.sql` | 呼叫端用回傳的最新 Principal 授權，不用請求開始時的舊身分 |
 | 建立聚合的寫入用例：交易外驗證與準備、交易內鎖定與授權（3.2） | `internal/party/create.go`、`internal/app/party_integration_test.go` | ID 與密碼密文在交易外產生；約束違反（`party_members_exclusive_uq`）轉成業務錯誤；同一角色並發建立只成功一次 |

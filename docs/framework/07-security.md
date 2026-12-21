@@ -68,6 +68,7 @@ func From(ctx context.Context) Principal
 - Token 由 `crypto/rand` 產生 32 bytes；資料庫只存 SHA-256；比對用常數時間比較。
 - Cookie 屬性：`HttpOnly`、`Secure`、`Path=/`、`SameSite` 由設定決定。
 - 本人觸發的身分變更（登入、訪客升級）一律換發新 token，防止 session fixation。
+- 快速登入先區分註冊與登入。註冊撞號一律在比對原帳號的 PIN 前拒絕，不能消耗 PIN 驗證額度、結束訪客或換發會員 session。HTTP 路由限流仍適用。舊版完整角色資料視為註冊，詳見 [身分與登入 §4.2](../design/02-identity-and-session.md)。
 - 他人觸發的變更不換 token：封禁 → 撤銷該帳號所有 session；管理員權限變更 → 廣播 `account.sessions_invalidated` 讓各實例清快取（見 [design/02 §3](../design/02-identity-and-session.md#3-session)）。
 - Discord OAuth：state 與 PKCE verifier 放短效（5 分鐘）HttpOnly cookie；callback 驗證後立即清除。
 - 訪客以 Discord 登入時，簽章 cookie 額外綁定原訪客 session。未綁定的 Discord 另發 5 分鐘、限確認路徑的 HttpOnly 授權 cookie，資料庫只存雜湊。由原訪客帶同次授權編號完成確認，細節見 [ADR-DRAFT-41](../adr/ADR-DRAFT-41-discord-upgrade-confirmation.md)。

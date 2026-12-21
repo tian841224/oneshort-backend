@@ -1,5 +1,5 @@
 // 用途：快速登入寫入用例 QuickLogin（POST /auth/quick-login）：
-// 依角色代碼是否存在與呼叫者身分，在單一交易內處理註冊、訪客原地升級、登入／切換帳號或結束訪客身分，
+// 依請求用途、角色代碼是否存在與呼叫者身分，在單一交易內處理註冊、訪客原地升級、登入／切換帳號或結束訪客身分，
 // 於交易外執行 PIN 驗證與三層錯誤節流（出錯時退回單機記憶體），封禁檢查在交易內。
 
 package identity
@@ -15,14 +15,16 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/tian841224/oneshort-backend/internal/identity/sqlcgen"
+	"github.com/tian841224/oneshort-backend/internal/kernel/opt"
 	"github.com/tian841224/oneshort-backend/internal/platform/crypto"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
 
-// QuickLoginInput 是快速登入的輸入。PlayerCode、Name、JobClassID、Level 只在角色代碼尚未註冊時必填。
+// QuickLoginInput 是快速登入的輸入。註冊時必填 PlayerCode、Name、JobClassID、Level。
 type QuickLoginInput struct {
+	Intent     opt.Optional[QuickLoginIntent]
 	Code       string
 	PIN        string
 	PlayerCode string
@@ -58,6 +60,10 @@ type QuickLoginResult struct {
 
 // QuickLogin 以角色代碼與 PIN 登入或註冊；呼叫者為訪客時原地升級或結束訪客身分，為會員時切換帳號並撤銷舊 session。
 func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in QuickLoginInput) (QuickLoginResult, error) {
+	intent, err := in.resolvedIntent()
+	if err != nil {
+		return QuickLoginResult{}, err
+	}
 	code, err := NormalizeCode(in.Code)
 	if err != nil {
 		return QuickLoginResult{}, err
@@ -67,7 +73,7 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 	}
 
 	ipKey := httpx.ClientKey(in.IP)
-	// 代碼已存在時走登入（verifiedPINHash 非空），否則走註冊（newPINHash 非空）。
+	// 登入與註冊分別記住驗證過的雜湊和新雜湊，進入交易後不可切換流程。
 	var (
 		attempt         pinAttempt
 		keepAttempt     bool // 預扣的嘗試要保留（PIN 錯誤或無法完成驗證）
@@ -81,6 +87,9 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 	preTarget, err := sqlcgen.New(m.pool).FindQuickLoginTarget(ctx, &code)
 	switch {
 	case db.IsNoRows(err):
+		if intent == QuickLoginIntentLogin {
+			return QuickLoginResult{}, ErrInvalidCredentials
+		}
 		newProf, err = validateRequiredProfile(in.Name, in.JobClassID, in.Level)
 		if err != nil {
 			return QuickLoginResult{}, err
@@ -96,6 +105,10 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 	case err != nil:
 		return QuickLoginResult{}, fmt.Errorf("identity.QuickLogin: 預先查詢角色代碼失敗: %w", err)
 	default:
+		// 狀態查詢不保留代碼。若已被占用，註冊不能驗證原會員的 PIN 或消耗嘗試次數。
+		if intent == QuickLoginIntentRegister {
+			return QuickLoginResult{}, ErrCodeTaken
+		}
 		if err := canLoginWithPIN(preTarget.PinHash != nil); err != nil {
 			return QuickLoginResult{}, err
 		}

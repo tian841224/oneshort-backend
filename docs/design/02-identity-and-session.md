@@ -105,18 +105,23 @@ Telegram 指令的固定作者也是 `MEMBER`，沒有角色、PIN、外部身�
 
 - `GET /api/v3/auth/quick-login/status?code=...`：正規化角色代碼後回傳 `{code, status}`，其中 `status` 為全大寫列舉 `AVAILABLE`、`REQUIRES_PIN` 或 `DISCORD_ONLY`。查詢**不揭露**角色是否已軟刪除（照所屬帳號是否設定 PIN 回傳 `REQUIRES_PIN`／`DISCORD_ONLY`）；已停用角色的代碼照樣可以登入，見下方「代碼存在時的目前角色」。
 
-| 代碼狀態 | 呼叫者目前是訪客 | 呼叫者沒有 session |
+- 狀態查詢只反映查詢當下，沒有保留代碼。新版送出時明示 `intent`（C177）。`register` 只允許註冊或原地升級，`login` 只登入既有會員。欄位若有提供就不能為 `null`、空字串或其他值。重複鍵、欄位大小寫錯誤等模糊請求回 400 `REQUEST_VALIDATION_FAILED`。
+- 舊版省略 `intent` 時，同時提供 `name`、`job_class_id`（含初心者 0）、`level` 就視為註冊，與是否附上 `player_code` 無關。其餘請求依代碼狀態處理。只送代碼與 PIN 可登入既有會員，找不到代碼時因缺註冊資料回 400 `IDENTITY_PROFILE_INVALID`。
+
+| 請求用途與代碼狀態 | 呼叫者目前是訪客 | 呼叫者沒有 session |
 |---|---|---|
-| 代碼不存在 | **原地升級**（§5.2） | 建立新會員帳號 + 主角色 |
-| 代碼存在、PIN 正確 | 結束訪客身分，登入原會員（§5.3） | 登入該帳號 |
-| PIN 錯誤 | 回錯誤，訪客 session 不受影響 | 回錯誤 |
+| 註冊，代碼未使用 | **原地升級**（§5.2） | 建立新會員帳號 + 主角色 |
+| 註冊，代碼已被使用 | 回 409 `IDENTITY_CODE_TAKEN`，保留訪客 | 回相同的 409 |
+| 明示登入，代碼不存在 | 回 401 `IDENTITY_INVALID_CREDENTIALS`，保留訪客 | 回相同的 401 |
+| 登入，代碼存在且 PIN 正確 | 結束訪客身分，登入原會員（§5.3） | 登入該帳號 |
+| 登入，PIN 錯誤 | 回錯誤，訪客 session 不受影響 | 回錯誤 |
 
 補充規則：
-- **已登入的會員再走快速登入**（已確認 Q7）：視為切換帳號。撤銷目前的會員 session，再照上表「呼叫者沒有 session」那一欄處理；兩個帳號的資料不合併。Discord 登入同樣適用。
-- **角色代碼尚未註冊**時必須帶 `name`、`job_class_id`、`level`、`player_code`。新會員用這些值建立主角色，訪客先帶入原角色資料供本人確認或修改後再送出（§5.2）。登入既有帳號時只用角色代碼與 PIN，忽略註冊欄位。
+- **已登入的會員再走快速登入**（已確認 Q7）：視為切換帳號。依上表「呼叫者沒有 session」那一欄處理，成功才撤銷目前的會員 session。兩個帳號的資料不合併。Discord 登入同樣適用。
+- **註冊或原地升級**時必須帶 `name`、`job_class_id`、`level`、`player_code`。新會員用這些值建立主角色，訪客先帶入原角色資料供本人確認或修改後再送出（§5.2）。登入既有帳號時只用角色代碼與 PIN，忽略註冊欄位。
 - **代碼存在時的目前角色**（已確認）：目前角色 = 該代碼對應的角色，**帳號的主角色不變**。登入看帳號不看角色：該角色已軟刪除時，PIN 驗證通過且未被封禁就照樣登入，新 session 不選目前角色，回應的 `character` 為 `null`；使用者登入後可用 `PATCH /me/characters/{characterId}`（`is_active=true`）重新啟用，再以 `PATCH /me/session` 切換。
-- **註冊撞號**：開始處理時代碼不存在、寫入交易內卻已被別人註冊時回 `IDENTITY_CODE_TAKEN`，不改走登入。快速註冊與訪客升級同時撞到角色代碼和玩家代碼時，優先回報角色代碼已被使用。
-- **錯誤碼**：代碼不合法回 `IDENTITY_CODE_INVALID`；PIN 格式不正確回 `IDENTITY_PIN_INVALID`；並發註冊撞號回 `IDENTITY_CODE_TAKEN`；帳號僅綁定 Discord 回 `IDENTITY_DISCORD_ONLY`；PIN 不正確回 `IDENTITY_INVALID_CREDENTIALS`；被封禁回 `IDENTITY_ACCOUNT_BANNED`；觸發節流回 `IDENTITY_TOO_MANY_ATTEMPTS`。
+- **註冊撞號**：無論代碼在送出前或寫入交易中被占用，都回 409。即使 PIN 相同或對方僅綁定 Discord，也不驗證對方 PIN、不消耗 PIN 嘗試次數、不切換 session。前端留在註冊視窗提示更換角色代碼。要登入既有帳號時，須另行返回登入。兩種代碼同時撞號時，優先回報角色代碼已被使用。
+- **錯誤碼**：代碼不合法回 `IDENTITY_CODE_INVALID`；PIN 格式不正確回 `IDENTITY_PIN_INVALID`；註冊撞號回 `IDENTITY_CODE_TAKEN`；登入時帳號僅綁定 Discord 回 `IDENTITY_DISCORD_ONLY`；PIN 不正確回 `IDENTITY_INVALID_CREDENTIALS`；被封禁回 `IDENTITY_ACCOUNT_BANNED`；觸發節流回 `IDENTITY_TOO_MANY_ATTEMPTS`。
 
 PIN：先以伺服器端 pepper（`PIN_PEPPER`）計算 `HMAC-SHA256(pepper, pin)` 轉成 base64url（無填充），再以 `bcrypt`（`DefaultCost`）雜湊儲存（2026-12-06 Tian 確認）。PIN 為 4～6 位數字，見[附錄](#附錄帳號與登入業務規則)。
 
@@ -320,10 +325,10 @@ Discord 登入與綁定在帳號鎖之前取該 Discord ID 的共享鎖，封禁
 
 ### 2. 快速登入
 
-- 先以角色代碼查詢狀態：`available`（代碼未被使用，可建立）、`requires_pin`（需輸入 PIN）、`discord_only`（只能用 Discord 登入）。
+- 先以角色代碼查詢狀態：`AVAILABLE`（代碼未被使用，可建立）、`REQUIRES_PIN`（需輸入 PIN）、`DISCORD_ONLY`（只能用 Discord 登入）。
 - 角色代碼不分大小寫（一律轉大寫）。
-- 角色代碼不存在時驗證顯示名稱、職業、等級與玩家代碼，建立新會員或依 §5.2 原地升級。
-- 代碼已存在：該帳號必須有設定 PIN，並驗證 PIN。
+- 註冊明示 `intent=register`。代碼未使用才驗證顯示名稱、職業、等級與玩家代碼，建立新會員或依 §5.2 原地升級。被占用時保留訪客並提示換碼。
+- 登入明示 `intent=login`。僅驗證已有 PIN 的既有帳號，無法藉此註冊。舊版相容規則見 §4.2。
 - PIN 為 4～6 位數字，只保存雜湊。
 - 防爆破：依來源 IP 與全站失敗次數節流，不鎖本人（C48，規則見本文 §4.2）。
 - 登入成功回傳帳號與目前角色。登入看帳號不看角色：代碼對應的角色已停用時照樣登入，但沒有目前角色，登入後可重新啟用該角色。

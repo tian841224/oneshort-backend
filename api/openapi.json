@@ -3469,6 +3469,13 @@
         ],
         "type": "object"
       },
+      "IdentityQuickLoginIntent": {
+        "enum": [
+          "register",
+          "login"
+        ],
+        "type": "string"
+      },
       "IdentityQuickLoginRequest": {
         "properties": {
           "code": {
@@ -3477,8 +3484,12 @@
             "minLength": 1,
             "type": "string"
           },
+          "intent": {
+            "$ref": "#/components/schemas/IdentityQuickLoginIntent",
+            "description": "register 只註冊或原地升級。角色代碼已占用時回 409 IDENTITY_CODE_TAKEN，保留訪客，請換碼重試。login 只登入既有帳號，查無代碼回 401 IDENTITY_INVALID_CREDENTIALS。省略時，若同時提供 name、job_class_id（含 0）、level 則視為註冊，否則沿用舊版依代碼狀態判斷的流程。"
+          },
           "job_class_id": {
-            "description": "只在代碼尚未註冊（新註冊）時檢查。必須是存在的職業。",
+            "description": "僅註冊或訪客原地升級時必填並檢查。必須是存在的職業。",
             "format": "int32",
             "minimum": 0,
             "type": [
@@ -3487,7 +3498,7 @@
             ]
           },
           "level": {
-            "description": "只在代碼尚未註冊（新註冊）時檢查。",
+            "description": "僅註冊或訪客原地升級時必填並檢查。",
             "format": "int64",
             "maximum": 200,
             "minimum": 1,
@@ -3497,7 +3508,7 @@
             ]
           },
           "name": {
-            "description": "只在代碼尚未註冊（新註冊）時檢查。名稱長度以原始輸入的字元數計算，上限 20 字；去掉前後空白後不能是空的，儲存的是去掉前後空白後的值。",
+            "description": "僅註冊或訪客原地升級時必填並檢查。名稱長度以原始輸入的字元數計算，上限 20 字；去掉前後空白後不能是空的，儲存的是去掉前後空白後的值。",
             "maxLength": 20,
             "minLength": 1,
             "type": [

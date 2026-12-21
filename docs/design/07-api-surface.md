@@ -25,7 +25,7 @@
 | GET | `/auth/discord/callback` | public | 登入或非訪客註冊回 200。登入既有會員時，原訪客收到 `guest_ended` 提示。僅未綁定 Discord 的訪客回 202、`upgrade_id`、`upgrade_expires_at` 與短效授權 cookie，仍為訪客 |
 | POST | `/auth/discord/upgrade` | session | 原訪客傳入 `upgrade_id`、確認的 `name`、`job_class_id`、`level` 與 `player_code`。成功回 200 並換發 session，玩家代碼重複可在期限內重送 |
 | GET | `/auth/quick-login/status` | public | `?code=` 角色代碼狀態 |
-| POST | `/auth/quick-login` | public | 既有角色代碼與 PIN 登入不要求玩家代碼，代碼對應角色已停用時 `character` 為 `null`。新註冊或訪客原地升級須帶角色資料及 `player_code` |
+| POST | `/auth/quick-login` | public | `intent=register` 註冊或原地升級須帶角色資料及 `player_code`，角色代碼占用回 409 `IDENTITY_CODE_TAKEN` 並保留訪客。`intent=login` 只用角色代碼與 PIN 登入既有帳號，代碼對應角色已停用時 `character` 為 `null`。省略 `intent` 的相容規則見 [身分與登入 §4.2](02-identity-and-session.md) |
 | POST | `/auth/logout` | public | 撤銷目前 session（已過期也撤銷），清除 cookie，回 204。訪客同時結束全部 session、離隊並取消申請 |
 | GET | `/me` | session | `account`（`id`、`kind`、`is_admin`）、`character`（目前角色，含 `code`、僅本人可看的 `player_code` 與 `updated_at`，前端可用 `?v=<updated_at>` 破除頭像快取；沒有時 `null`）、`login_methods`（`pin`、`discord`）、`session`（`expires_at`、`absolute_expires_at`） |
 | PATCH | `/me/session` | session | 切換目前角色（同時設為主角色，無玩家代碼的會員角色須先編輯補填） |

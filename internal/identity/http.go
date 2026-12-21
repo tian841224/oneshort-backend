@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
+	"github.com/tian841224/oneshort-backend/internal/kernel/opt"
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 	"github.com/tian841224/oneshort-backend/internal/platform/ratelimit"
@@ -249,12 +250,13 @@ func (m *Module) handleQuickLoginStatus(c *gin.Context) error {
 }
 
 type quickLoginRequest struct {
-	PlayerCode string  `json:"player_code" contract:"minLength=6,maxLength=8,pattern=^[A-Za-z0-9]{6,8}$" doc:"只在新註冊或訪客原地升級時必填。去除頭尾空白後須為 6 到 8 碼半形英數字，統一大寫，全站唯一。登入既有帳號時忽略。"`
-	Code       *string `json:"code" binding:"required" contract:"minLength=1,maxLength=8" doc:"伺服器去掉前後空白後必須是 1 到 8 個半形英數字，小寫字母會轉成大寫。"`
-	PIN        *string `json:"pin" binding:"required" contract:"pattern=^[0-9]{4,6}$" doc:"4 到 6 位半形數字，不去除空白。"`
-	Name       *string `json:"name" contract:"minLength=1,maxLength=20" doc:"只在代碼尚未註冊（新註冊）時檢查。名稱長度以原始輸入的字元數計算，上限 20 字；去掉前後空白後不能是空的，儲存的是去掉前後空白後的值。"`
-	JobClassID *int16  `json:"job_class_id" contract:"minimum=0" doc:"只在代碼尚未註冊（新註冊）時檢查。必須是存在的職業。"`
-	Level      *int    `json:"level" contract:"minimum=1,maximum=200" doc:"只在代碼尚未註冊（新註冊）時檢查。"`
+	Intent     opt.Optional[QuickLoginIntent] `json:"intent" contract:"nonnull" doc:"register 只註冊或原地升級。角色代碼已占用時回 409 IDENTITY_CODE_TAKEN，保留訪客，請換碼重試。login 只登入既有帳號，查無代碼回 401 IDENTITY_INVALID_CREDENTIALS。省略時，若同時提供 name、job_class_id（含 0）、level 則視為註冊，否則沿用舊版依代碼狀態判斷的流程。"`
+	PlayerCode string                         `json:"player_code" contract:"minLength=6,maxLength=8,pattern=^[A-Za-z0-9]{6,8}$" doc:"只在新註冊或訪客原地升級時必填。去除頭尾空白後須為 6 到 8 碼半形英數字，統一大寫，全站唯一。登入既有帳號時忽略。"`
+	Code       *string                        `json:"code" binding:"required" contract:"minLength=1,maxLength=8" doc:"伺服器去掉前後空白後必須是 1 到 8 個半形英數字，小寫字母會轉成大寫。"`
+	PIN        *string                        `json:"pin" binding:"required" contract:"pattern=^[0-9]{4,6}$" doc:"4 到 6 位半形數字，不去除空白。"`
+	Name       *string                        `json:"name" contract:"minLength=1,maxLength=20" doc:"僅註冊或訪客原地升級時必填並檢查。名稱長度以原始輸入的字元數計算，上限 20 字；去掉前後空白後不能是空的，儲存的是去掉前後空白後的值。"`
+	JobClassID *int16                         `json:"job_class_id" contract:"minimum=0" doc:"僅註冊或訪客原地升級時必填並檢查。必須是存在的職業。"`
+	Level      *int                           `json:"level" contract:"minimum=1,maximum=200" doc:"僅註冊或訪客原地升級時必填並檢查。"`
 }
 
 type quickLoginCharacterItem struct {
@@ -285,11 +287,21 @@ type quickLoginResponse struct {
 // 以已停用角色的代碼登入時沒有目前角色，character 為 null。
 func (m *Module) handleQuickLogin(c *gin.Context) error {
 	var req quickLoginRequest
-	if err := httpx.BindJSON(c, &req); err != nil {
+	if err := httpx.BindStrictJSON(c, &req); err != nil {
 		return err
+	}
+	var intent opt.Optional[QuickLoginIntent]
+	if req.Intent.IsSet() {
+		raw, _ := req.Intent.Value()
+		parsed, err := ParseQuickLoginIntent(string(raw))
+		if err != nil {
+			return err
+		}
+		intent = opt.Of(parsed)
 	}
 	ctx := c.Request.Context()
 	out, err := m.QuickLogin(ctx, principal.From(ctx), QuickLoginInput{
+		Intent:     intent,
 		Code:       *req.Code,
 		PIN:        *req.PIN,
 		PlayerCode: req.PlayerCode,

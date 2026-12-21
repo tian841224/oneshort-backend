@@ -62,7 +62,7 @@ func TestSeedCLI_AnnouncementKeepsEditsAndRemoval(t *testing.T) {
 	s.requireGuildCount(t, 0, "SELECT count(*) FROM moderation.notices")
 	s.requireGuildCount(t, 1, events)
 	s.clk.Set(created.Add(time.Minute))
-	admin := s.quickLoginMember(t, "ADMIN01", 200)
+	admin := s.loginExistingMember(t, "ADMIN01")
 	path := "/admin/announcements/" + announcementID
 	s.membershipRequest(t, admin, http.MethodPatch, path, `{"content":"管理員已修改","active":false}`, http.StatusOK)
 	require.Contains(t, seedDemo(t, 0), "announcements=0")
@@ -121,8 +121,8 @@ func TestSeedCLI_GuildKeepsMemberChangesAndDisbandment(t *testing.T) {
 	var created time.Time
 	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT id, created_at FROM guild.guilds WHERE is_active`).Scan(&guildID, &created))
 	s.clk.Set(created.Add(time.Minute))
-	admin := s.quickLoginMember(t, "ADMIN01", 200)
-	member := s.quickLoginMember(t, "DEMO01", 160)
+	admin := s.loginExistingMember(t, "ADMIN01")
+	member := s.loginExistingMember(t, "DEMO01")
 	path := "/guilds/" + guildID.String()
 	var detail guildDetailResp
 	s.membershipRequest(t, member, http.MethodGet, path, "", http.StatusOK).decode(t, &detail)
@@ -192,8 +192,8 @@ func TestSeedCLI_ReplacesOnlyClosedDemoParties(t *testing.T) {
           AND requires_approval AND NOT requires_password AND allow_unlinked`).Scan(&scheduled))
 	// CLI 使用系統時鐘，測試伺服器從建隊時間開始操作。
 	s.clk.Set(started.Add(time.Minute))
-	admin := s.quickLoginMember(t, "ADMIN01", 200)
-	member := s.quickLoginMember(t, "DEMO01", 160)
+	admin := s.loginExistingMember(t, "ADMIN01")
+	member := s.loginExistingMember(t, "DEMO01")
 	for id, leader := range map[uuid.UUID]partyActor{quick: admin, scheduled: member} {
 		room := s.partyDetail(t, leader, id)
 		require.True(t, room.Viewer.IsManager)
@@ -326,9 +326,9 @@ func TestSeedCLI_DoesNotUsePlayersOrCancelApplications(t *testing.T) {
 	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT id, created_at FROM party.parties WHERE kind='QUICK'`).Scan(&room, &started))
 	s.clk.Set(started.Add(time.Minute))
 	originalID := player.characterID
-	player = s.quickLoginMember(t, "DEMO01", 60)
+	player = s.loginExistingMember(t, "DEMO01")
 	require.Equal(t, originalID, player.characterID)
-	admin := s.quickLoginMember(t, "ADMIN01", 200)
+	admin := s.loginExistingMember(t, "ADMIN01")
 	s.disbandParty(t, admin, room, 204)
 
 	own := s.approvalParty(t, player, s.firstRaidTargetID(t), `"slots":[{},{}]`)
@@ -355,8 +355,8 @@ func TestSeedCLI_SkipsUnavailableLeaders(t *testing.T) {
 	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT id, created_at FROM party.parties WHERE kind='QUICK'`).Scan(&quick, &started))
 	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT id FROM party.parties WHERE timing='SCHEDULED'`).Scan(&scheduled))
 	s.clk.Set(started.Add(time.Minute))
-	admin := s.quickLoginMember(t, "ADMIN01", 200)
-	member := s.quickLoginMember(t, "DEMO01", 160)
+	admin := s.loginExistingMember(t, "ADMIN01")
+	member := s.loginExistingMember(t, "DEMO01")
 	s.disbandParty(t, admin, quick, http.StatusNoContent)
 	s.disbandParty(t, member, scheduled, http.StatusNoContent)
 	removed, _ := s.send(t, http.MethodDelete, "/me/characters/"+admin.characterID.String(), randomIP(), admin.token, "")

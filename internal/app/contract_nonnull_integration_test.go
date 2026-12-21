@@ -272,6 +272,12 @@ func nonNullIdentity(t *testing.T) map[string]nonNullCase {
 		}
 	}
 	return map[string]nonNullCase{
+		"POST /auth/quick-login .intent": {
+			send: s.field(partyActor{}, http.MethodPost, "/auth/quick-login", "intent", map[string]any{
+				"code": "NNLOGIN", "pin": "1234", "name": "新手", "job_class_id": 0, "level": 1, "player_code": "NNGAME",
+			}),
+			valid: "register", ok: http.StatusOK, status: http.StatusBadRequest, code: "REQUEST_VALIDATION_FAILED", field: "intent",
+		},
 		key + "name":         patch("name", "新名字", "IDENTITY_PROFILE_INVALID"),
 		key + "code":         patch("code", "NNIDEN2", "IDENTITY_CODE_INVALID"),
 		key + "player_code":  patch("player_code", "GAME123", "IDENTITY_PLAYER_CODE_INVALID"),

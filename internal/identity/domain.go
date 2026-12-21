@@ -72,6 +72,50 @@ const (
 	AccountGuest  AccountKind = "GUEST"
 )
 
+// QuickLoginIntent 限定本次請求只註冊或只登入，避免送出前代碼被占用時切換到別人的帳號。
+type QuickLoginIntent string
+
+const (
+	QuickLoginIntentRegister QuickLoginIntent = "register"
+	QuickLoginIntentLogin    QuickLoginIntent = "login"
+)
+
+// Valid 回報快速登入用途是否為已知值。
+func (i QuickLoginIntent) Valid() bool {
+	return i == QuickLoginIntentRegister || i == QuickLoginIntentLogin
+}
+
+// ParseQuickLoginIntent 驗證明示的快速登入用途，空字串也視為無效。
+func ParseQuickLoginIntent(raw string) (QuickLoginIntent, error) {
+	intent := QuickLoginIntent(raw)
+	if !intent.Valid() {
+		return "", invalidQuickLoginIntent()
+	}
+	return intent, nil
+}
+
+func invalidQuickLoginIntent() error {
+	return apperr.ErrValidation.WithFields(apperr.FieldError{
+		Field: "intent", Code: apperr.CodeRequestValidationFailed, Message: "必須為 register 或 login",
+	})
+}
+
+// resolvedIntent 讓舊版完整的角色資料也受註冊保護。職業 0 是初心者，判斷的是有沒有提供欄位。
+// 舊版其餘請求維持原流程，代碼未使用時仍需通過註冊欄位檢查。
+func (in QuickLoginInput) resolvedIntent() (QuickLoginIntent, error) {
+	if !in.Intent.IsSet() {
+		if in.Name != nil && in.JobClassID != nil && in.Level != nil {
+			return QuickLoginIntentRegister, nil
+		}
+		return "", nil
+	}
+	intent, _ := in.Intent.Value()
+	if !intent.Valid() {
+		return "", invalidQuickLoginIntent()
+	}
+	return intent, nil
+}
+
 // QuickLoginStatus 是查詢角色代碼狀態的回應值。
 type QuickLoginStatus string
 

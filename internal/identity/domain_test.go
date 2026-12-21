@@ -367,6 +367,51 @@ func TestCharacterAndPINPolicies(t *testing.T) {
 	testkit.RequireCode(t, canSelectCharacter(true), ErrCharacterUnavailable.Code)
 }
 
+func TestParseQuickLoginIntent(t *testing.T) {
+	for raw, want := range map[string]QuickLoginIntent{"register": QuickLoginIntentRegister, "login": QuickLoginIntentLogin} {
+		got, err := ParseQuickLoginIntent(raw)
+		require.NoError(t, err)
+		require.Equal(t, want, got)
+		require.True(t, got.Valid())
+	}
+	for _, raw := range []string{"", "LOGIN", " register", "link"} {
+		_, err := ParseQuickLoginIntent(raw)
+		testkit.RequireCode(t, err, apperr.CodeRequestValidationFailed)
+		require.False(t, QuickLoginIntent(raw).Valid())
+	}
+}
+
+func TestQuickLoginIntent_Resolution(t *testing.T) {
+	name, job, level := "玩家", int16(0), 1
+	legacy := QuickLoginInput{Name: &name, JobClassID: &job, Level: &level}
+	got, err := legacy.resolvedIntent()
+	require.NoError(t, err)
+	require.Equal(t, QuickLoginIntentRegister, got)
+	legacy.Intent = opt.Of(QuickLoginIntentLogin)
+	got, err = legacy.resolvedIntent()
+	require.NoError(t, err)
+	require.Equal(t, QuickLoginIntentLogin, got)
+
+	for _, in := range []QuickLoginInput{
+		{}, {Name: &name, JobClassID: &job}, {Name: &name, Level: &level}, {JobClassID: &job, Level: &level},
+	} {
+		got, err = in.resolvedIntent()
+		require.NoError(t, err)
+		require.Empty(t, got, "舊版只有部分角色資料時保留原流程")
+		in.Intent = opt.Of(QuickLoginIntentRegister)
+		got, err = in.resolvedIntent()
+		require.NoError(t, err)
+		require.Equal(t, QuickLoginIntentRegister, got)
+	}
+	for _, invalid := range []opt.Optional[QuickLoginIntent]{
+		opt.Null[QuickLoginIntent](), opt.Of(QuickLoginIntent("")), opt.Of(QuickLoginIntent("REGISTER")),
+	} {
+		legacy.Intent = invalid
+		_, err = legacy.resolvedIntent()
+		testkit.RequireCode(t, err, apperr.CodeRequestValidationFailed)
+	}
+}
+
 func TestParseDiscordIntent(t *testing.T) {
 	got, err := ParseDiscordIntent("login")
 	require.NoError(t, err)
