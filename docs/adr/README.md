@@ -44,13 +44,14 @@
 | [ADR-DRAFT-29](ADR-DRAFT-29-discord-ban-lock.md) | 在帳號鎖之前依 Discord 身分協調封禁與登入及綁定 | identity、moderation |
 | [ADR-DRAFT-30](ADR-DRAFT-30-telegram-webhook.md) | Telegram 私訊的驗證、系統作者及更新去重 | platform/httpx、identity、moderation |
 | [ADR-DRAFT-31](ADR-DRAFT-31-daily-online-peak.md) | 即時在線峰值、活動日期與固定秒數排程 | stats、platform/scheduler、組裝根 |
-| [ADR-DRAFT-32](ADR-DRAFT-32-member-merge-locks.md) | 會員合併等待公會與隊伍鎖時允許通知檢查帳號和角色外鍵（已取代，帳號合併已移除，C173） | identity、guild、party、messaging |
+| [ADR-DRAFT-32](ADR-DRAFT-32-member-merge-locks.md) | 會員合併等待公會與隊伍鎖時允許通知檢查帳號和角色外鍵（已由 [ADR-DRAFT-40](ADR-DRAFT-40-remove-account-merge.md) 取代） | identity、guild、party、messaging |
 | [ADR-DRAFT-33](ADR-DRAFT-33-backend-telemetry.md) | 後端 OTLP 連線、追蹤與日誌的外送範圍 | platform/config、observability、httpx、db、組裝根 |
 | [ADR-DRAFT-34](ADR-DRAFT-34-direct-rooms.md) | 私訊的帳號配對與離開鎖定 | identity、messaging |
 | [ADR-DRAFT-35](ADR-DRAFT-35-contract-export.md) | 路由宣告請求與回應型別，以 reflect 匯出 OpenAPI 給前端（延伸 ADR-DRAFT-13 第 4、5 點，部分取代第 2 點） | platform/httpx、全 API、即時事件、錯誤碼、CI |
 | [ADR-DRAFT-36](ADR-DRAFT-36-in-app-notifications.md) | 站內通知依事件收件資格送達（取代 ADR-DRAFT-05、16 的通知偏好規則） | messaging、identity |
 | [ADR-DRAFT-37](ADR-DRAFT-37-image-proxy.md) | 角色頭像與公會圖示由後端代理讀取，新增 `golang.org/x/image` 與只連公開位址的圖片讀取元件 | identity、guild、platform |
 | [ADR-DRAFT-39](ADR-DRAFT-39-history-retention-lock-order.md) | 已關閉隊伍每日整隊刪除時，先刪公會配對對照再由 CASCADE 刪子表的鎖順序例外，及其與訪客清除的死鎖處理 | party、guild、identity |
+| [ADR-DRAFT-40](ADR-DRAFT-40-remove-account-merge.md) | 移除帳號合併，保留歷史帳號的識別與過濾（取代 ADR-DRAFT-32） | identity、guild、party、messaging |
 
 ## 新增 ADR 的時機
 
