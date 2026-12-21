@@ -131,6 +131,53 @@ func TestPartyChat_HistoryWindow(t *testing.T) {
 	}
 }
 
+func TestPartyChat_AutoAcceptedRejoinKeepsSubscriptions(t *testing.T) {
+	s := newIdentityServer(t)
+	leader := s.member(t, "CJRHOST", 80)
+	player := s.member(t, "CJRPLY", 60)
+	party, _ := s.createParty(t, leader, createBody(leader.characterID, s.firstRaidTargetID(t)), http.StatusCreated)
+	state := realtime.PartyRoom(party.ID)
+	chat := realtime.PartyChatRoom(party.ID)
+	ws := dialTestWS(t, s.srv, player.token)
+	require.Equal(t, "ack", subscribeRoom(t, ws, realtime.RoomPartiesPublic).Op)
+	startGatewayAndOutbox(t, s.container, false)
+	readWSUntil(t, ws, func(e realtime.WireEvent) bool { return e.Type == realtime.EventSystemResync })
+	host := dialTestWS(t, s.srv, leader.token)
+	require.Equal(t, "ack", sendChat(t, host, chat, uuid.NewString(), "首次入隊前").Op)
+	s.visitorCaseJoin(t, player, party.ID, "", http.StatusNoContent)
+	require.Equal(t, "ack", sendChat(t, host, chat, uuid.NewString(), "首次在隊時").Op)
+
+	require.Equal(t, "ack", subscribeRoom(t, ws, state).Op)
+	require.Equal(t, "ack", subscribeRoom(t, ws, chat).Op)
+
+	s.removePartyMember(t, party.ID, player, "me?all=true", http.StatusNoContent)
+	require.True(t, s.partyDetail(t, player, party.ID).Viewer.IsVisitor)
+	joined, _ := s.apply(t, player, party.ID, "", http.StatusCreated)
+	require.Equal(t, "ACCEPTED", joined.Status)
+	after := s.partyDetail(t, player, party.ID)
+	require.True(t, after.Viewer.IsMember)
+	require.Equal(t, "ack", sendChat(t, host, chat, uuid.NewString(), "重新入隊後").Op)
+	require.Equal(t, []string{"首次在隊時", "重新入隊後"}, chatBodies(s.partyMessages(t, player, party.ID)))
+	delivered := readWSUntil(t, ws, func(e realtime.WireEvent) bool {
+		require.NotEqual(t, realtime.EventSubscriptionRevoked, e.Type)
+		return e.Room == chat && e.Type == events.TypeChatMessageCreated
+	})
+	require.Contains(t, string(delivered.Data), "重新入隊後")
+	require.Zero(t, s.chatRevocations(t, player, party.ID))
+	_, more, err := s.container.OutboxDispatcher.DispatchOnce(t.Context())
+	require.NoError(t, err)
+	require.False(t, more)
+	readWSUntil(t, ws, func(e realtime.WireEvent) bool {
+		require.NotEqual(t, realtime.EventSubscriptionRevoked, e.Type)
+		if e.Room != state || e.Type != events.TypePartyMemberJoined {
+			return false
+		}
+		var data events.PartyMemberJoined
+		require.NoError(t, json.Unmarshal(e.Data, &data))
+		return data.Revision == after.Revision
+	})
+}
+
 func TestPartyChat_ContinuousMembershipAndCurrentCharacter(t *testing.T) {
 	s := newIdentityServer(t)
 	leader := s.member(t, "CMLDR", 80)
@@ -176,10 +223,12 @@ func TestPartyChat_ContinuousMembershipAndCurrentCharacter(t *testing.T) {
 	require.Equal(t, "分身", items[1].Sender.Name)
 
 	s.removePartyMember(t, party.ID, alt, "me?all=true", 204)
+	require.Equal(t, []string{"報到", "換角了"}, chatBodies(s.partyMessages(t, alt, party.ID)))
+	s.leaveVisit(t, alt, party.ID, http.StatusNoContent)
 	r, _ := s.send(t, http.MethodGet, "/parties/"+party.ID.String()+"/messages", randomIP(), alt.token, "")
 	require.Equal(t, 404, r.status)
 	require.Equal(t, "PARTY_NOT_FOUND", problem(t, r).Code)
-	require.Equal(t, "ack", sendChat(t, host, room, uuid.NewString(), "離隊期間").Op)
+	require.Equal(t, "ack", sendChat(t, host, room, uuid.NewString(), "離房期間").Op)
 	s.visitorCaseJoin(t, alt, party.ID, "", 204)
 	require.Empty(t, s.partyMessages(t, alt, party.ID))
 	require.Equal(t, "ack", sendChat(t, host, room, uuid.NewString(), "歡迎回來").Op)
@@ -262,11 +311,20 @@ func TestPartyChat_DeliveryRetryAndRevocation(t *testing.T) {
 	}
 	checkNoChat()
 	s.removePartyMember(t, party.ID, member, "me?all=true", 204)
+	s.clk.Advance(time.Second)
+	require.Equal(t, "ack", sendChat(t, sender, room, uuid.NewString(), "仍在房內").Op)
+	delivered := readWSUntil(t, reader, func(e realtime.WireEvent) bool {
+		require.NotEqual(t, realtime.EventSubscriptionRevoked, e.Type)
+		return e.Type == "chat.message_created"
+	})
+	require.Equal(t, room, delivered.Room)
+	require.Contains(t, string(delivered.Data), "仍在房內")
+	s.leaveVisit(t, member, party.ID, http.StatusNoContent)
 	revoked := readWSUntil(t, reader, func(e realtime.WireEvent) bool { return e.Type == realtime.EventSubscriptionRevoked })
 	var revocation realtime.SubscriptionRevoked
 	require.NoError(t, json.Unmarshal(revoked.Data, &revocation))
 	require.True(t, revocation.Matches(room))
-	require.Equal(t, "ACCESS_FORBIDDEN", sendChat(t, reader, room, uuid.NewString(), "已離隊").Code)
+	require.Equal(t, "ACCESS_FORBIDDEN", sendChat(t, reader, room, uuid.NewString(), "已離房").Code)
 	require.Equal(t, "ack", sendChat(t, sender, room, uuid.NewString(), "下一場").Op)
 	checkNoChat()
 }

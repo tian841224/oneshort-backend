@@ -65,6 +65,62 @@ func (f guildWriteFixture) requireNotificationActor(t *testing.T, event string, 
 	require.Equal(t, actor, got)
 }
 
+func TestPartyGuildWrite_ReplayRequiresCurrentManagement(t *testing.T) {
+	f := newGuildWriteFixture(t, `"channel":"8219"`)
+	path := "/parties/" + f.party.ID.String()
+	type request struct {
+		name, method, path, key, body string
+		status                        int
+		original                      []byte
+	}
+	var requests []request
+	write := func(name, method, suffix, body string, status int) {
+		t.Helper()
+		q := request{name: name, method: method, path: path + suffix, key: uuid.NewString(), body: body, status: status}
+		r := sendIdem(t, f.identityServer, method, q.path, f.officer.token, q.key, body)
+		require.Equal(t, status, r.status, "%s %s", name, r.body)
+		require.Empty(t, r.header.Get("Idempotent-Replayed"))
+		q.original = r.body
+		requests = append(requests, q)
+	}
+	write("設定", http.MethodPatch, "", `{"hidden":true,"title":"封閉場次"}`, http.StatusOK)
+	edit := editRoster(f.partyDetail(t, f.officer, f.party.ID))
+	edit.Slots[1]["is_open"] = false
+	write("整隊", http.MethodPut, "", edit.body(t), http.StatusOK)
+	write("新增席位", http.MethodPost, "/slots", `{"note":"預留席位"}`, http.StatusCreated)
+	write("編輯席位", http.MethodPatch, "/slots/"+f.party.Slots[1].ID.String(), `{"is_open":true}`, http.StatusOK)
+	after := f.partyDetail(t, f.leader, f.party.ID)
+	require.Equal(t, "HIDDEN", after.Status)
+	require.Len(t, after.Slots, 3)
+	check := func(role string, allowed bool) {
+		t.Helper()
+		for _, q := range requests {
+			t.Run(role+"/"+q.name, func(t *testing.T) {
+				r := sendIdem(t, f.identityServer, q.method, q.path, f.officer.token, q.key, q.body)
+				if allowed {
+					require.Equal(t, q.status, r.status)
+					require.Equal(t, "true", r.header.Get("Idempotent-Replayed"))
+					require.Equal(t, q.original, r.body)
+					return
+				}
+				require.Equal(t, http.StatusNotFound, r.status)
+				require.Equal(t, "PARTY_NOT_FOUND", problem(t, r).Code)
+				require.Empty(t, r.header.Get("Idempotent-Replayed"))
+				for _, private := range []string{f.leader.characterID.String(), `"channel":"8219"`, "預留席位", f.party.Slots[1].ID.String()} {
+					require.NotContains(t, string(r.body), private)
+				}
+			})
+		}
+		require.Equal(t, after, f.partyDetail(t, f.leader, f.party.ID))
+	}
+	check("幹部", true)
+	members := "/guilds/" + f.guildID + "/members/"
+	f.membershipRequest(t, f.owner, http.MethodPatch, members+f.membershipAccount(t, f.officer).String(), `{"role":"MEMBER"}`, http.StatusNoContent)
+	check("降職", false)
+	f.membershipRequest(t, f.officer, http.MethodDelete, members+"me", "", http.StatusNoContent)
+	check("離會", false)
+}
+
 func TestPartyGuildWrite_ReviewAndKick(t *testing.T) {
 	f := newGuildWriteFixture(t)
 	id := f.party.ID

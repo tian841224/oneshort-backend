@@ -36,7 +36,6 @@ type knownInvalidEntry struct {
 type knownInvalidTokens struct {
 	clock clock.Clock
 
-	mu      sync.Mutex
 	order   *list.List
 	entries map[[sha256.Size]byte]*list.Element
 }
@@ -50,11 +49,8 @@ func newKnownInvalidTokens(clk clock.Clock) *knownInvalidTokens {
 }
 
 // contains 回報 token 是否在有效期限內被確認過無效；過期的項目順便移除。
-func (k *knownInvalidTokens) contains(token string) bool {
-	key := sha256.Sum256([]byte(token))
+func (k *knownInvalidTokens) contains(key [sha256.Size]byte) bool {
 	now := k.clock.Now()
-	k.mu.Lock()
-	defer k.mu.Unlock()
 
 	elem, ok := k.entries[key]
 	if !ok {
@@ -70,17 +66,8 @@ func (k *knownInvalidTokens) contains(token string) bool {
 }
 
 // add 記住 token 無效，超過容量上限時淘汰最久未用的項目。
-func (k *knownInvalidTokens) add(token string) {
-	key := sha256.Sum256([]byte(token))
+func (k *knownInvalidTokens) add(key [sha256.Size]byte) {
 	expiresAt := k.clock.Now().Add(knownInvalidTTL)
-	k.mu.Lock()
-	defer k.mu.Unlock()
-
-	if elem, ok := k.entries[key]; ok {
-		elem.Value.(*knownInvalidEntry).expiresAt = expiresAt
-		k.order.MoveToFront(elem)
-		return
-	}
 	for len(k.entries) >= knownInvalidMaxEntries {
 		oldest := k.order.Back()
 		if oldest == nil {
@@ -101,7 +88,6 @@ type invalidSessionEntry struct {
 type invalidSessionGuard struct {
 	clock clock.Clock
 
-	mu      sync.Mutex
 	order   *list.List
 	entries map[string]*list.Element
 }
@@ -117,8 +103,6 @@ func newInvalidSessionGuard(clk clock.Clock) *invalidSessionGuard {
 // check 回報該來源 IP 是否已達無效 cookie 上限；若已被擋下，同時回傳剩餘等待時間。
 func (g *invalidSessionGuard) check(ipKey string) (allowed bool, retryAfter time.Duration) {
 	now := g.clock.Now()
-	g.mu.Lock()
-	defer g.mu.Unlock()
 
 	elem, ok := g.entries[ipKey]
 	if !ok {
@@ -140,8 +124,6 @@ func (g *invalidSessionGuard) check(ipKey string) (allowed bool, retryAfter time
 // record 記錄來源 IP 發生一次無效 cookie 解析，並在超過容量上限時淘汰最久未用的項目。
 func (g *invalidSessionGuard) record(ipKey string) {
 	now := g.clock.Now()
-	g.mu.Lock()
-	defer g.mu.Unlock()
 
 	if elem, ok := g.entries[ipKey]; ok {
 		entry := elem.Value.(*invalidSessionEntry)
@@ -172,9 +154,19 @@ func (g *invalidSessionGuard) record(ipKey string) {
 
 // SessionParser 限制同來源在一分鐘內觸發的無效 session 解析次數，並記住最近確認無效的 token。
 type SessionParser struct {
-	resolver     Resolver
+	resolver Resolver
+
+	// 同一把鎖保護額度、無效記錄與進行中的查詢。等候或查資料庫時不持鎖。
+	mu           sync.Mutex
 	guard        *invalidSessionGuard
 	knownInvalid *knownInvalidTokens
+	pending      map[[sha256.Size]byte]*sessionLookup
+}
+
+type sessionLookup struct {
+	done  chan struct{}
+	err   error
+	retry bool
 }
 
 // NewSessionParser 建立可供多個請求共用的 session 解析器，resolver 與 clk 必須非 nil。
@@ -183,25 +175,72 @@ func NewSessionParser(resolver Resolver, clk clock.Clock) *SessionParser {
 		resolver:     resolver,
 		guard:        newInvalidSessionGuard(clk),
 		knownInvalid: newKnownInvalidTokens(clk),
+		pending:      make(map[[sha256.Size]byte]*sessionLookup),
 	}
 }
 
 // Resolve 解析 token；ipKey 應為可信來源 IP 的正規化 key，超過無效 cookie 額度時不呼叫 Resolver。
 // 最近確認無效的 token 直接回傳匿名，不檢查額度、不呼叫 Resolver，也不再計數。
 func (p *SessionParser) Resolve(ctx context.Context, token, ipKey string) (Principal, error) {
-	if token == "" || p.knownInvalid.contains(token) {
+	if token == "" {
 		return Principal{}, nil
 	}
-	if allowed, retryAfter := p.guard.check(ipKey); !allowed {
-		return Principal{}, apperr.ErrRateLimited.WithRetryAfter(retryAfter)
+	key := sha256.Sum256([]byte(token))
+	for {
+		if err := ctx.Err(); err != nil {
+			return Principal{}, err
+		}
+		p.mu.Lock()
+		if p.knownInvalid.contains(key) {
+			p.mu.Unlock()
+			return Principal{}, nil
+		}
+		if allowed, retryAfter := p.guard.check(ipKey); !allowed {
+			p.mu.Unlock()
+			return Principal{}, apperr.ErrRateLimited.WithRetryAfter(retryAfter)
+		}
+		call := p.pending[key]
+		if call == nil {
+			call = &sessionLookup{done: make(chan struct{}), retry: true}
+			// 表滿時仍依原本的 IP 額度解析新 token，已登記的查詢繼續合併。
+			if len(p.pending) < knownInvalidMaxEntries {
+				p.pending[key] = call
+			}
+			p.mu.Unlock()
+			return p.lookup(ctx, token, ipKey, key, call)
+		}
+		p.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return Principal{}, ctx.Err()
+		case <-call.done:
+			if !call.retry {
+				return Principal{}, call.err
+			}
+		}
 	}
-	resolved, err := p.resolver.Resolve(ctx, token)
+}
+
+func (p *SessionParser) lookup(ctx context.Context, token, ipKey string, key [sha256.Size]byte, call *sessionLookup) (Principal, error) {
+	defer func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		if p.pending[key] == call {
+			delete(p.pending, key)
+		}
+		if !call.retry && call.err == nil && !p.knownInvalid.contains(key) {
+			p.guard.record(ipKey)
+			p.knownInvalid.add(key)
+		}
+		close(call.done)
+	}()
+	result, err := p.resolver.Resolve(ctx, token)
 	if err != nil {
+		call.err = err
+		call.retry = ctx.Err() != nil
 		return Principal{}, err
 	}
-	if !resolved.HasSession() {
-		p.guard.record(ipKey)
-		p.knownInvalid.add(token)
-	}
-	return resolved, nil
+	// 只共用匿名結果。有效身分可能在等待期間遭撤銷或切角，等待者須透過同一入口重讀現行快取。
+	call.retry = result.HasSession()
+	return result, nil
 }

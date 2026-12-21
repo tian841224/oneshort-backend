@@ -291,4 +291,8 @@ func TestGuildChat_LengthAndRate(t *testing.T) {
 	require.Len(t, result.Items, 2)
 	require.Equal(t, large, result.Items[0].BodyHTML)
 	require.Equal(t, strings.Repeat("<p>字</p>", 2500), result.Items[1].BodyHTML)
+
+	// 註解清洗後不計入 HTML 長度。
+	s.clk.Advance(time.Second)
+	require.Equal(t, "ack", send(strings.Repeat("<p>字</p>", 2500)+"<!--註解-->").Op)
 }

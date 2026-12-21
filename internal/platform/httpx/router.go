@@ -91,7 +91,8 @@ type Image struct{}
 // MountOptions 是 Mount 需要的共用元件。Resolver 與 Limiter 必填。
 type MountOptions struct {
 	Errors           ErrorWriter
-	Resolver         principal.Resolver // 把 session cookie 解析成登入者
+	Resolver         principal.Resolver       // 把 session cookie 解析成登入者
+	SessionParser    *principal.SessionParser // 與 WebSocket 握手共用，獨立掛載時可省略
 	Limiter          RateLimiter
 	Idempotency      IdempotencyStore // 可選；未提供時忽略 Idempotency-Key
 	Clock            clock.Clock      // 可選；未提供時使用系統時鐘
@@ -148,11 +149,14 @@ func Mount(group gin.IRoutes, opts MountOptions, routes []Route) error {
 		return fmt.Errorf("httpx: Mount 必須提供限流器")
 	}
 	ew := opts.Errors
-	clk := opts.Clock
-	if clk == nil {
-		clk = clock.System{}
+	parser := opts.SessionParser
+	if parser == nil {
+		clk := opts.Clock
+		if clk == nil {
+			clk = clock.System{}
+		}
+		parser = principal.NewSessionParser(opts.Resolver, clk)
 	}
-	parser := principal.NewSessionParser(opts.Resolver, clk)
 	for _, rt := range routes {
 		if err := validAccess(rt.Access); err != nil {
 			return fmt.Errorf("httpx: %s %s: %w", rt.Method, rt.Path, err)

@@ -99,6 +99,7 @@ type GatewayConfig struct {
 	Clock           clock.Clock
 	Logger          *slog.Logger
 	Resolver        principal.Resolver
+	SessionParser   *principal.SessionParser // 握手時與 HTTP API 共用，獨立建立 Gateway 時可省略
 	Limiter         *ratelimit.Limiter
 	AllowedOrigins  []string
 	ClientIPKey     func(*http.Request) string
@@ -260,12 +261,15 @@ func NewGateway(cfg GatewayConfig) (*Gateway, error) {
 	if writeError == nil {
 		writeError = defaultWriteError(logger)
 	}
+	if cfg.SessionParser == nil {
+		cfg.SessionParser = principal.NewSessionParser(cfg.Resolver, cfg.Clock)
+	}
 	return &Gateway{
 		rdb:                   cfg.Redis,
 		clock:                 cfg.Clock,
 		logger:                logger,
 		resolver:              cfg.Resolver,
-		sessionParser:         principal.NewSessionParser(cfg.Resolver, cfg.Clock),
+		sessionParser:         cfg.SessionParser,
 		limiter:               cfg.Limiter,
 		connLimiter:           newConnLimiter(cfg.Redis, cfg.Clock, logger, connLeaseTTL, cfg.ConnLimitPrefix),
 		allowedOrigins:        allowedOrigins,

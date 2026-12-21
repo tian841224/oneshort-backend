@@ -164,6 +164,84 @@ func TestPINThrottleMemory_ThreeLayersResetAndSweep(t *testing.T) {
 	require.Zero(t, remaining)
 }
 
+func TestPINThrottleMemory_ReleaseRechecksConcurrentLocks(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		limit int
+		alert bool
+		layer string
+	}{
+		{"來源", 20, false, "source"},
+		{"來源與帳號", 5, false, "source_account"},
+		{"警戒來源", 10, true, "source"},
+		{"警戒來源與帳號", 2, true, "source_account"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clk := &fakeClock{now: time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)}
+			th := newPINThrottle(nil, clk, nil, "")
+			ctx := t.Context()
+			if tc.alert {
+				for range 101 {
+					th.recordFailure(ctx)
+				}
+			}
+			acct := uuid.New()
+			reserve := func() (pinAttempt, bool) {
+				t.Helper()
+				if tc.layer == "source" {
+					acct = uuid.New()
+				}
+				att, _, _, allowed := th.reserve(ctx, "203.0.113.8", acct)
+				return att, allowed
+			}
+			for range tc.limit - 2 {
+				_, allowed := reserve()
+				require.True(t, allowed)
+				th.recordFailure(ctx)
+			}
+			first, allowed := reserve()
+			require.True(t, allowed)
+			last, allowed := reserve()
+			require.True(t, allowed)
+			require.Equal(t, tc.layer, last.layer)
+			th.recordFailure(ctx)
+			_, allowed = reserve()
+			require.False(t, allowed)
+
+			th.release(ctx, first)
+			next, allowed := reserve()
+			require.True(t, allowed, "較早的預扣退回後，應只剩一次額度")
+			require.Equal(t, tc.layer, next.layer)
+			th.recordFailure(ctx)
+			_, allowed = reserve()
+			require.False(t, allowed)
+		})
+	}
+}
+
+func TestPINThrottleMemory_ReleaseKeepsEarnedAlertLock(t *testing.T) {
+	clk := &fakeClock{now: time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)}
+	th := newPINThrottle(nil, clk, nil, "")
+	ctx := t.Context()
+	const ip = "203.0.113.9"
+	for range 10 {
+		_, _, _, allowed := th.reserve(ctx, ip, uuid.New())
+		require.True(t, allowed)
+		th.recordFailure(ctx)
+	}
+	for range 91 {
+		th.recordFailure(ctx)
+	}
+	att, _, _, allowed := th.reserve(ctx, ip, uuid.New())
+	require.True(t, allowed)
+	th.release(ctx, att)
+	clk.Advance(31 * time.Minute)
+	_, wait, layer, allowed := th.reserve(ctx, ip, uuid.New())
+	require.False(t, allowed, "警戒時已有 10 次失敗，警戒結束後仍應保留來源鎖")
+	require.Equal(t, "source", layer)
+	require.Equal(t, 29*time.Minute, wait)
+}
+
 func TestPINThrottleMemory_ReleaseIgnoresRolledOverWindow(t *testing.T) {
 	clk := &fakeClock{now: time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)}
 	th := newPINThrottle(nil, clk, slog.New(slog.NewTextHandler(io.Discard, nil)), "")

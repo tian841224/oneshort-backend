@@ -62,7 +62,7 @@ Telegram 指令的固定作者也是 `MEMBER`，沒有角色、PIN、外部身�
 | Cookie 期限 | 固定設長（訪客 30 天、會員到 `absolute_expires_at`），在 HTTP 延展時一併重設（公開快取的圖片回應除外，見下方 `Touch` 說明）；**伺服器端 `expires_at` 才是唯一有效性依據**。這樣只靠 WebSocket 延展時，瀏覽器的 cookie 也不會先過期 |
 | 登入時重驗 | 若請求開始時帶有可用的 session，快速登入（含註冊）與 Discord 登入會在取得帳號鎖後，依當下時間重驗 session。等候期間已到期就回 401 `ACCESS_SESSION_REQUIRED`，登入交易不改訪客資料或席位 |
 | 換發 token（輪換） | 只在本人的請求中發生：登入、訪客升級時發新 token 並撤銷舊的。切換目前角色不換 token |
-| 撤銷 | 設 `revoked_at`，並在 Redis `rt:control` 廣播 `session.revoked`，所有 api 實例清快取並關閉該 session 的 WebSocket |
+| 撤銷 | 設 `revoked_at`。提交成功後，先清除同批 session 的本機快取並關閉其本機 WebSocket，再經 Redis `rt:control` 逐筆廣播 `session.revoked`。其他 API 執行個體收到後清快取並關閉對應連線 |
 | 快取 | 每個 api 實例的記憶體 LRU（上限 10,000 筆），TTL 30 秒；此 LRU 只保存有效的 session，無效 token 由解析器另行短暫記憶（見下方）。`rt:control` 訂閱建立或重新連上時整個清空（斷線期間可能漏掉撤銷） |
 | 管理員權限、封禁變更（他人觸發） | 不換 token：管理員權限變更或本人切換／停用目前角色 → 廣播 `account.sessions_invalidated` 清該帳號快取，下一個請求讀到新資料；封禁 → 撤銷該帳號所有 session |
 | 登出 | 撤銷目前 session（以 cookie 的 token 查找，已過期的 session 也撤銷）、清 cookie；沒有 cookie 或 token 不認得也回 204。訪客登出會在同一交易執行 §5.4，撤銷全部訪客 session 並釋放隊伍資格 |
@@ -79,6 +79,7 @@ Telegram 指令的固定作者也是 `MEMBER`，沒有角色、PIN、外部身�
 - 可公開快取的圖片回應（`GET /characters/{characterId}/avatar`、`GET /guilds/{guildId}/icon` 的 200）由 `httpx.WritePublicImage` 輸出，會移除中介層延展時寫入的 `Set-Cookie`，避免共用快取把 session token 交給其他使用者。這次延展已寫入伺服器端，cookie 要等下一次延展（10 分鐘節流後的非圖片請求）才重設；cookie 本來就設得長，有效性仍以伺服器端 `expires_at` 為準。
 - 減少不必要的資料庫查詢：格式不可能是 session token 的 cookie（不是 `crypto.NewToken` 的 43 字元 base64url）直接當成沒登入，`Resolve`、`Logout` 都不查資料庫；查詢後確認無效的 token 由共用的 `principal.SessionParser` 以 SHA-256 記住 10 分鐘（最多 10,000 個），期間內再出現也直接當成沒登入，不查資料庫、不計入來源 IP 的無效 cookie 額度；session 解析由 `httpx.Mount` 放在每個一般路由的處理鏈裡。Telegram webhook、不存在的路徑（404）與方法不符的請求（405）都不解析 session。寫入請求的 Origin 檢查在解析之前。
 - 使用帳號限流的路由須先解析 session。符合 token 格式且未命中快取的請求通過解析防洪後，會先查一次 `token_hash` 唯一索引。查無有效 session 時，解析器依上項規則記住無效 token 的摘要。依 IP 限流的公開路由在 session 解析前就檢查 IP 額度，超額時不查資料庫（[framework/07 §6](../framework/07-security.md#6-限流platformratelimit)）。
+- HTTP 與 WebSocket 握手在同一執行個體共用解析防洪。相同 token 的並行請求各自通過來源 IP 檢查後，等待進行中的查詢。確認無效後只計入發起查詢的來源一次。資料庫錯誤不算無效，也不寫入快取。查到有效身分時，等待者必須向 `identity.Resolve` 取得目前的身分，避免沿用等待期間已撤銷或切換的身分。
 
 **不再有**：refresh token、access token、在 middleware 內輪換、平行 refresh 競態、session 世代號、撤銷 jti 清單。
 
@@ -124,8 +125,9 @@ PIN 錯誤節流**依來源 IP 與全站失敗次數限制可疑流量，不鎖�
 
 - 被鎖時回 429「嘗試次數過多」（`IDENTITY_TOO_MANY_ATTEMPTS`），附 `Retry-After`；不透露是哪一層。
 - 登入成功清除「來源 × 帳號」的計數；「來源」層不清除（避免攻擊者夾雜自己的帳號重置計數）。
-- **先預扣、再驗證**：驗證 PIN 前原子地檢查鎖定並把這次嘗試記入「來源」與「來源 × 帳號」兩層，已鎖定就直接拒絕；PIN 正確時退回這次預扣（因它造成的鎖定一併解除），錯誤時保留並累加全站計數。並行請求因此拿不到超過門檻的驗證次數；計數視窗已換新時不退回。本人同時送出多個正確 PIN 時可能收到 429，其 `Retry-After` 是完整鎖定時間，實際可能在其他請求驗證通過後就解除。
+- **先預扣、再驗證**：驗證 PIN 前原子地檢查鎖定並把這次嘗試記入「來源」與「來源 × 帳號」兩層，已鎖定就直接拒絕；PIN 正確時退回同一視窗的預扣。各層退額後若低於鎖定當下的門檻，立即解除該層鎖定，即使觸發門檻的是另一筆並行請求。仍達門檻則維持鎖定。PIN 錯誤時保留計數並累加全站計數。並行請求因此拿不到超過門檻的驗證次數；計數視窗已換新時不退回。本人同時送出多個正確 PIN 時可能收到 429，其 `Retry-After` 是完整鎖定時間，實際可能在其他請求驗證通過後就解除。
 - 計數與鎖定存於 Redis（key 格式 `pin_throttle:src_acct:{ip}:{account_id}`、`pin_throttle:src:{ip}`、`pin_throttle:global`），以 Lua 腳本搭配注入的 clock 原子更新並設定 TTL 自動過期；Redis 不可用時退回單機記憶體計算（2026-12-06 Tian 確認，見 [ADR-DRAFT-15](../adr/ADR-DRAFT-15-redis-pin-throttling.md)）。預扣、退回與失敗計數皆於資料庫交易外執行，錯誤嘗試不開啟寫入交易。記憶體內的鎖定優先於 Redis（寫入失敗期間建立的鎖定持續有效）。
+- 每次成功預扣另存一筆 60 秒的操作紀錄，重送同一操作不重複預扣或退額。退額時若操作紀錄已過期或被淘汰，就保留計數至視窗結束，避免錯退其他嘗試。見 [ADR-DRAFT-43](../adr/ADR-DRAFT-43-pin-attempt-retries.md)。
 - 門檻是程式常數（`internal/identity`）。PIN 位數與常見 PIN 不另外限制（Tian 確認）。
 - 來源 IP 的取得規則見 [framework/07 §6](../framework/07-security.md#6-限流platformratelimit)；HTTP 層的 `login` 限流照常生效，與本節是兩道獨立的關卡。
 
@@ -348,7 +350,7 @@ Discord 登入與綁定在帳號鎖之前取該 Discord ID 的共享鎖，封禁
 
 - 封禁有到期時間：未設定為永久；到期後立即失效，不需要等清理。
 - 被封禁的帳號不能登入、不能延續登入，也不能綁定。Discord 與快速登入共用同一個封禁結果。
-- 管理員可直接封禁未合併的會員帳號，也可預先封禁尚未綁定的 Discord ID，不能封禁自己或另一位管理員。目標會員或該 Discord 已綁定帳號的所有 session 均撤銷，提交後先清除這批 session 的本機快取，再逐一廣播撤銷並關閉舊連線。若 Redis 中斷導致漏收通知，重新訂閱時會重驗連線並以 4401 關閉已撤銷的 session。解禁後重新登入，原有公會、隊伍與申請保留。理由及各輪紀錄見 [管理業務規則](06-supporting-modules.md#2-封禁)。
+- 管理員可直接封禁未合併的會員帳號，也可預先封禁尚未綁定的 Discord ID，不能封禁自己或另一位管理員。目標會員或該 Discord 已綁定帳號的所有 session 均撤銷，提交後先清除這批 session 的本機快取並關閉所有對應的本機連線，再逐一廣播撤銷。若 Redis 中斷導致漏收通知，重新訂閱時會重驗連線並以 4401 關閉已撤銷的 session。解禁後重新登入，原有公會、隊伍與申請保留。理由及各輪紀錄見 [管理業務規則](06-supporting-modules.md#2-封禁)。
 - 封禁紀錄在解除或到期滿 7 天後刪除；永久封禁與仍有效的封禁一律保留（C174）。
 
 ### 7. 開發用登入

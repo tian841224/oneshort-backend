@@ -60,6 +60,7 @@ func (c *Container) httpHandler(routes []httpx.Route) (http.Handler, *httpx.Heal
 	mount := httpx.MountOptions{
 		Errors:           ew,
 		Resolver:         c.Resolver,
+		SessionParser:    c.sessionParser,
 		Limiter:          c.Limiter,
 		Idempotency:      c.Idempotency,
 		Clock:            c.Clock,

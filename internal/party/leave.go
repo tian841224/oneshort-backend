@@ -87,14 +87,12 @@ func (m *Module) removeMembers(ctx context.Context, p principal.Principal, party
 				}
 			}
 			// 必須在清除成員的驗證資格前讀取，再由同一筆交易結束成員資格。
-			if err := m.restoreVisits(ctx, q, party, plan.AccountID, plan.CharacterIDs); err != nil {
+			keepChat, err := m.restoreVisits(ctx, q, party, plan.AccountID, plan.CharacterIDs)
+			if err != nil {
 				return err
 			}
-			// 最後一個角色離隊時，分身原有的看房紀錄也必須重新進房才可聊天。
-			if plan.Revoke {
-				if err := q.ClearAccountVisitorChat(ctx, sqlcgen.ClearAccountVisitorChatParams{PartyID: partyID, AccountID: plan.AccountID}); err != nil {
-					return fmt.Errorf("party: 清除離隊帳號的看房隊聊起點失敗: %w", err)
-				}
+			if keepChat {
+				plan.Revoke = false
 			}
 		}
 		if err := m.endMemberships(ctx, tx, party, plan); err != nil {
@@ -150,7 +148,7 @@ func (m *Module) endMemberships(ctx context.Context, tx db.Tx, party lockedParty
 	return nil
 }
 
-// 看房資格與訂閱按帳號處理，最後一個角色離開才撤銷訂閱。
+// 看房資格與訂閱按帳號處理，離隊後仍能看房並聊天的帳號保留訂閱。
 func (m *Module) revokeDepartureAccess(ctx context.Context, tx db.Tx, party lockedParty, plan domain.Departure) error {
 	partyID := party.ID
 	if party.Policy.VisitorsAllowed() && plan.AccountID != uuid.Nil && plan.Reason != "LEFT" {

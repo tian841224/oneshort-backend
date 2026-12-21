@@ -80,7 +80,9 @@ func (m *Module) EnterQuickParty(ctx context.Context, p principal.Principal, in 
 				return err
 			}
 		}
-		return m.recordVisits(ctx, q, party.ID, []uuid.UUID{in.CharacterID}, verified, chat)
+		return m.recordVisits(ctx, q, sqlcgen.RecordPartyVisitsParams{
+			PartyID: party.ID, CharacterIds: []uuid.UUID{in.CharacterID}, PasswordVerified: verified, GrantChat: chat,
+		})
 	})
 	m.finishPasswordAttempt(ctx, spent, err)
 	return err
@@ -97,34 +99,43 @@ func lockChatSenders(ctx context.Context, q *sqlcgen.Queries, partyID uuid.UUID)
 	return nil
 }
 
-func (m *Module) recordVisits(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, characters []uuid.UUID, verified, grantChat bool) error {
-	if err := q.RecordPartyVisits(ctx, sqlcgen.RecordPartyVisitsParams{
-		PartyID: id, CharacterIds: characters, PasswordVerified: verified, EnteredAt: m.clock.Now(), GrantChat: grantChat,
-	}); err != nil {
+func (m *Module) recordVisits(ctx context.Context, q *sqlcgen.Queries, visits sqlcgen.RecordPartyVisitsParams) error {
+	visits.EnteredAt = m.clock.Now()
+	if err := q.RecordPartyVisits(ctx, visits); err != nil {
 		return fmt.Errorf("party: 寫入進房紀錄失敗: %w", err)
 	}
 	return nil
 }
 
-// 主動離隊或取消申請仍可成功，但已達被踢上限的帳號不能藉此回到房間。
-func (m *Module) restoreVisits(ctx context.Context, q *sqlcgen.Queries, party lockedParty, accountID uuid.UUID, characters []uuid.UUID) error {
+// restoreVisits 在主動離隊或取消申請時恢復看房，回報能否延續原有的隊聊。
+func (m *Module) restoreVisits(ctx context.Context, q *sqlcgen.Queries, party lockedParty, accountID uuid.UUID, characters []uuid.UUID) (bool, error) {
 	if !party.Policy.VisitorsAllowed() {
-		return nil
+		return false, nil
 	}
 	if err := checkKickLimit(ctx, q, party.ID, accountID); err != nil {
 		if errors.Is(err, ErrKickLimitReached) {
-			return nil
+			return false, nil
 		}
-		return err
+		return false, err
 	}
 	access, err := q.GetPartyAccess(ctx, sqlcgen.GetPartyAccessParams{PartyID: party.ID, AccountID: accountID})
 	if err != nil {
-		return fmt.Errorf("party: 取得目前看房資格失敗: %w", err)
+		return false, fmt.Errorf("party: 取得目前看房資格失敗: %w", err)
 	}
 	if access.Pending || (party.RequiresPassword && !access.QuickVerified) {
-		return nil
+		return false, nil
 	}
-	return m.recordVisits(ctx, q, party.ID, characters, party.RequiresPassword, false)
+	visits := sqlcgen.RecordPartyVisitsParams{
+		PartyID: party.ID, CharacterIds: characters, PasswordVerified: party.RequiresPassword,
+	}
+	if access.IsMember && joinable(party.Status) && party.Policy.VisitorChatAllowed(party.RequiresApproval) {
+		visits.GrantChat = true
+		visits.MemberChatAfterID = &access.ChatAfterID
+	}
+	if err := m.recordVisits(ctx, q, visits); err != nil {
+		return false, err
+	}
+	return visits.GrantChat, nil
 }
 
 // LeaveVisit 離開看房：移除帳號在本房的看房紀錄，撤銷狀態與隊聊訂閱。沒有看房紀錄時也回傳成功。

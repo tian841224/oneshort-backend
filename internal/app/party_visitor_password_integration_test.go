@@ -56,6 +56,7 @@ func TestPartyVisitorPassword_ApprovalIsExclusive(t *testing.T) {
 	require.True(t, s.partyDetail(t, player, room.ID).Viewer.IsMember)
 	s.removePartyMember(t, room.ID, player, "me?all=true", http.StatusNoContent)
 	require.True(t, s.partyDetail(t, player, room.ID).Viewer.IsVisitor)
+	s.requireChatDenied(t, player, room.ID)
 
 	// 一次切換為密碼房後，單獨開啟審核也必須被拒絕，原本的看房驗證仍有效。
 	s.patchParty(t, leader, room.ID, `{"requires_approval":false,"requires_password":true,"password":"room"}`, http.StatusOK)
@@ -183,6 +184,7 @@ func TestPartyVisitorPassword_DirectJoinAndVoluntaryLeave(t *testing.T) {
 	s.patchParty(t, leader, room.ID, `{"password":"new"}`, 200)
 	require.True(t, s.partyDetail(t, player, room.ID).Viewer.IsMember)
 	s.removePartyMember(t, room.ID, player, "me?all=true", 204)
+	s.requireChatDenied(t, player, room.ID)
 	require.Equal(t, "PARTY_PASSWORD_REQUIRED", problem(t, s.visitorCaseJoin(t, player, room.ID, "", 403)).Code)
 	s.patchParty(t, leader, room.ID, `{"password":"latest"}`, 200)
 	var n int
@@ -217,10 +219,12 @@ func TestPartyVisitorPassword_AutoAcceptedApplicationKeepsVerification(t *testin
 	left := s.partyDetail(t, player, room.ID)
 	require.True(t, left.Viewer.IsVisitor)
 	require.False(t, left.Viewer.IsMember)
+	require.Equal(t, "ack", sendChat(t, host, chat, uuid.NewString(), "離隊後").Op)
+	require.Equal(t, []string{"離隊前", "離隊後"}, chatBodies(s.partyMessages(t, alt, room.ID)))
+	s.leaveVisit(t, player, room.ID, http.StatusNoContent)
 	s.requireChatDenied(t, player, room.ID)
 	require.Empty(t, s.partyMessages(t, alt, second.ID))
-	require.Equal(t, "ack", sendChat(t, host, chat, uuid.NewString(), "離隊後").Op)
-	s.enterQuick(t, alt, room.ID, "", http.StatusNoContent)
+	s.enterQuick(t, alt, room.ID, "pass", http.StatusNoContent)
 	require.Empty(t, s.partyMessages(t, player, room.ID))
 	require.Equal(t, "ack", sendChat(t, host, chat, uuid.NewString(), "重新進房").Op)
 	require.Equal(t, []string{"重新進房"}, chatBodies(s.partyMessages(t, player, room.ID)))

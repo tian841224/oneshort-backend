@@ -28,11 +28,11 @@ func (m *Module) Routes() []httpx.Route {
 		{Method: http.MethodPost, Path: "/parties/:partyId/members", Access: httpx.AccessSession, Handler: m.handleJoinParty, URI: partyURI{}, Request: joinRequest{}, Response: httpx.NoContent{}},
 		{Method: http.MethodDelete, Path: "/parties/:partyId/members/me", Access: httpx.AccessSession, Handler: m.handleLeaveParty, URI: partyURI{}, Query: leavePartyQuery{}, Response: httpx.NoContent{}},
 		{Method: http.MethodDelete, Path: "/parties/:partyId/members/:memberId", Access: httpx.AccessSession, Handler: m.handleKickMember, URI: kickMemberURI{}, Response: httpx.NoContent{}},
-		{Method: http.MethodPost, Path: "/parties/:partyId/slots", Access: httpx.AccessSession, Handler: m.handleAddSlot, URI: partyURI{}, Request: slotEditRequest{}, Response: slotResponse{}, Status: http.StatusCreated},
-		{Method: http.MethodPatch, Path: "/parties/:partyId/slots/:slotId", Access: httpx.AccessSession, Handler: m.handleUpdateSlot, URI: slotURI{}, Request: slotEditRequest{}, Response: slotResponse{}},
+		{Method: http.MethodPost, Path: "/parties/:partyId/slots", Access: httpx.AccessSession, Handler: m.handleAddSlot, AuthorizeReplay: m.handleAuthorizeManagementReplay, URI: partyURI{}, Request: slotEditRequest{}, Response: slotResponse{}, Status: http.StatusCreated},
+		{Method: http.MethodPatch, Path: "/parties/:partyId/slots/:slotId", Access: httpx.AccessSession, Handler: m.handleUpdateSlot, AuthorizeReplay: m.handleAuthorizeManagementReplay, URI: slotURI{}, Request: slotEditRequest{}, Response: slotResponse{}},
 		{Method: http.MethodDelete, Path: "/parties/:partyId/slots/:slotId", Access: httpx.AccessSession, Handler: m.handleDeleteSlot, URI: slotURI{}, Response: httpx.NoContent{}},
-		{Method: http.MethodPatch, Path: "/parties/:partyId", Access: httpx.AccessSession, Handler: m.handleUpdateParty, URI: partyURI{}, Request: updatePartyRequest{}, Response: detailResponse{}},
-		{Method: http.MethodPut, Path: "/parties/:partyId", Access: httpx.AccessSession, Handler: m.handleReplaceParty, URI: partyURI{}, Request: replacePartyRequest{}, Response: detailResponse{}},
+		{Method: http.MethodPatch, Path: "/parties/:partyId", Access: httpx.AccessSession, Handler: m.handleUpdateParty, AuthorizeReplay: m.handleAuthorizeManagementReplay, URI: partyURI{}, Request: updatePartyRequest{}, Response: detailResponse{}},
+		{Method: http.MethodPut, Path: "/parties/:partyId", Access: httpx.AccessSession, Handler: m.handleReplaceParty, AuthorizeReplay: m.handleAuthorizeManagementReplay, URI: partyURI{}, Request: replacePartyRequest{}, Response: detailResponse{}},
 		{Method: http.MethodDelete, Path: "/parties/:partyId", Access: httpx.AccessSession, Handler: m.handleCloseParty, URI: partyURI{}, Response: httpx.NoContent{}},
 		{Method: http.MethodPost, Path: "/parties/:partyId/liveness", Access: httpx.AccessSession, Handler: m.handleConfirmLiveness, URI: partyURI{}, Request: httpx.NoBody{}, Response: httpx.NoContent{}},
 		{Method: http.MethodGet, Path: "/parties", Access: httpx.AccessPublic, Handler: m.handleListParties, Query: listPartiesQuery{}, Response: page.Page[summaryResponse]{}},
@@ -176,6 +176,15 @@ func (r createPartyRequest) toInput() (CreateInput, error) {
 		}
 	}
 	return in, nil
+}
+
+func (m *Module) handleAuthorizeManagementReplay(c *gin.Context) error {
+	var uri partyURI
+	if err := httpx.BindURI(c, &uri); err != nil {
+		return err
+	}
+	ctx := c.Request.Context()
+	return m.authorizeManagementReplay(ctx, principal.From(ctx), uuid.MustParse(uri.PartyID))
 }
 
 // handleGetParty 處理 GET /parties/:partyId。
