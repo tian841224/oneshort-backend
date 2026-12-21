@@ -89,3 +89,18 @@ JOIN identity.character_profiles_v AS c ON c.id = m.character_id
 WHERE m.party_id = sqlc.arg(party_id) AND c.account_id = sqlc.arg(account_id)
   AND m.left_at IS NULL AND m.role = 'MEMBER'
 ORDER BY c.id;
+
+-- name: ListVisitorOnlyAccountsForParties :many
+-- 同 ListVisitorOnlyAccounts，一次列出多隊；結果依隊伍與帳號排序。
+SELECT v.party_id, c.account_id, bool_or(v.chat_after_id IS NOT NULL)::boolean AS has_chat
+FROM party.party_visitors AS v JOIN identity.character_profiles_v AS c ON c.id = v.character_id
+WHERE v.party_id = ANY(sqlc.arg(party_ids)::uuid[]) AND NOT EXISTS (
+    SELECT 1 FROM party.party_members AS m
+    JOIN identity.character_profiles_v AS a ON a.id = m.character_id
+    WHERE m.party_id = v.party_id AND m.left_at IS NULL AND a.account_id = c.account_id
+)
+GROUP BY v.party_id, c.account_id
+ORDER BY v.party_id, c.account_id;
+
+-- name: DeleteVisitsForParties :exec
+DELETE FROM party.party_visitors WHERE party_id = ANY(sqlc.arg(party_ids)::uuid[]);

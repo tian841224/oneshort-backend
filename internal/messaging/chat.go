@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -317,13 +318,16 @@ func (m *Module) listGuildMessages(ctx context.Context, p principal.Principal, g
 	return page.Page[guildMessage]{Items: items, NextCursor: result.NextCursor}, nil
 }
 
-// DeletePartyChat 在關團交易結束所有席位後清除該隊聊天。
-func (m *Module) DeletePartyChat(ctx context.Context, tx db.Tx, partyID uuid.UUID) error {
-	if tx == nil || partyID == uuid.Nil {
-		return fmt.Errorf("messaging.DeletePartyChat: 必須提供交易與隊伍 ID")
+// DeletePartiesChat 在關團交易結束所有席位後，一次清除多支隊伍的聊天。
+func (m *Module) DeletePartiesChat(ctx context.Context, tx db.Tx, partyIDs []uuid.UUID) error {
+	if tx == nil || slices.Contains(partyIDs, uuid.Nil) {
+		return fmt.Errorf("messaging.DeletePartiesChat: 必須提供交易與隊伍 ID")
 	}
-	if err := sqlcgen.New(tx).DeletePartyChat(ctx, partyID); err != nil {
-		return fmt.Errorf("messaging.DeletePartyChat: 刪除隊伍聊天失敗: %w", err)
+	if len(partyIDs) == 0 {
+		return nil
+	}
+	if err := sqlcgen.New(tx).DeletePartiesChat(ctx, partyIDs); err != nil {
+		return fmt.Errorf("messaging.DeletePartiesChat: 刪除隊伍聊天失敗: %w", err)
 	}
 	return nil
 }

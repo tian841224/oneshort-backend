@@ -61,7 +61,7 @@ func TestCountActiveParties_ExcludesOnlyClosed(t *testing.T) {
 	_, err = q.WarnIdleParty(ctx, sqlcgen.WarnIdlePartyParams{ID: quick, Stage: "WARNED", LastActivityAt: now, Now: start})
 	require.NoError(t, err)
 	check(2)
-	_, err = q.CloseParty(ctx, sqlcgen.ClosePartyParams{PartyID: quick, Reason: "ADMIN", Now: start})
+	_, err = q.CloseParties(ctx, sqlcgen.ClosePartiesParams{PartyIds: []uuid.UUID{quick}, Reason: "ADMIN", Now: start})
 	require.NoError(t, err)
 	check(1)
 

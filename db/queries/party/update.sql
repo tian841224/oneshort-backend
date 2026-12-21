@@ -41,3 +41,6 @@ UPDATE party.party_applications
 SET status = 'CANCELLED', cancel_reason = 'SETTINGS_CHANGED', decided_at = sqlc.arg(decided_at)
 WHERE party_id = sqlc.arg(party_id) AND status = 'PENDING' AND id = ANY(sqlc.arg(ids)::uuid[])
 RETURNING id;
+
+-- name: DeletePasswordGrantsForParties :exec
+DELETE FROM party.party_password_grants WHERE party_id = ANY(sqlc.arg(party_ids)::uuid[]);
