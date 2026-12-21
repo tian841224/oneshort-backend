@@ -23,6 +23,7 @@ covers:
 | 變數 | 說明 | `local` 可省略 |
 |---|---|---|
 | `APP_ENV` | 選擇環境設定（§1.2） | 否 |
+| `ONESHORT_LOCAL_TLS_CERT_FILE`、`ONESHORT_LOCAL_TLS_KEY_FILE` | 僅供 `local` 使用，分別指定 repo 外的 PEM 伺服器憑證與私鑰檔案路徑 | 是 |
 | `DB_URL`、`REDIS_URL` | 連線字串（含密碼）；`REDIS_URL` 由 Phase 1 項目 1.1 加入 | 否 |
 | `PIN_PEPPER`、`PARTY_PASSWORD_KEYS`、`DISCORD_CLIENT_ID`、`DISCORD_CLIENT_SECRET` | 見 [07 §7](07-security.md#7-機密與加密)；分別由 1.5、3.2、1.7 加入 | 否 |
 | `TELEGRAM_BOT_TOKEN`、`TELEGRAM_WEBHOOK_SECRET` | 未設定 token 時停用 Telegram，webhook 回 404。啟用時另外三項都必填。密鑰限 1 至 256 個英數字、底線或連字號 | 是 |
@@ -31,7 +32,9 @@ covers:
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | HTTPS 基底網址，可含路徑，例如 `https://collector.example/otlp` | 是 |
 | `OTEL_EXPORTER_OTLP_HEADERS` | 單一 `Authorization=Basic%20<base64>` 或 `Authorization=Bearer%20<token>` | 是 |
 
-`api`、`worker`、`all` 在所有環境都驗證這兩項。兩者皆空時停用 OTLP，仍提供 stdout 及 Prometheus。只設一項或格式錯誤時拒絕啟動。`local` 即使設定完整也不外送。維運指令不讀取 OTLP。
+本機啟動 `api`、`worker` 或 `all` 時，兩個 TLS 路徑皆空就使用 HTTP，也可成對設定以直接在 `:8080` 提供 HTTPS。API 的 WebSocket 同步改用 WSS。僅設定一項、讀取失敗、格式錯誤或憑證私鑰不相符均拒絕啟動。憑證在啟動時載入一次，更換後需重啟。維運指令不讀取這兩個變數。`demo` 與 `production` 不接受本機憑證設定，沿用各自的 TLS 終止方式。[本機啟動範例](../../.claude/skills/local/SKILL.md#與前端一起使用-https)
+
+`api`、`worker`、`all` 在所有環境都驗證兩個 OTLP 變數。兩者皆空時停用 OTLP，仍提供 stdout 及 Prometheus。只設一項或格式錯誤時拒絕啟動。`local` 即使設定完整也不外送。維運指令不讀取 OTLP。
 
 基底網址不可含帳密、查詢、片段或 `/v1/traces`、`/v1/logs`、`/v1/metrics` 結尾。伺服器自行附加訊號路徑。Basic 的值為 `使用者:密碼` 的標準 Base64，百分比編碼只解碼一次，保留 `+` 與 `=`。啟動只檢查格式，實際權限需在部署環境確認。設定摘要只記錄 `otlp_enabled`。
 
@@ -53,9 +56,9 @@ Telegram 管理機器人與監控告警分開設定。先完成 migration，確�
 | 欄位 | `local` | `demo` | `production` |
 |---|---|---|---|
 | `DB.MaxConns` | 20 | 8 | 依 Supabase 方案的 pool size 計算（[10 §3.4](10-deployment-environments.md)）；預設 pool size 15 時同 Demo 用 8 |
-| `HTTP.AllowedOrigins` | `http://localhost:3000` | `https://oneshort-demo.tian1224.com` | `https://oneshort.tian1224.com` |
+| `HTTP.AllowedOrigins` | `http://localhost:3000`，啟用本機 TLS 時只允許 `https://localhost:3000` | `https://oneshort-demo.tian1224.com` | `https://oneshort.tian1224.com` |
 | `HTTP.TrustedProxyHops` | 0 | 1 | 1 |
-| `Discord.RedirectURL`（1.7 加入） | `http://localhost:3000/auth/discord/callback` | `https://oneshort-demo.tian1224.com/auth/discord/callback` | `https://oneshort.tian1224.com/auth/discord/callback` |
+| `Discord.RedirectURL`（1.7 加入） | `http://localhost:3000/auth/discord/callback`，啟用本機 TLS 時改用 `https://localhost:3000/auth/discord/callback` | `https://oneshort-demo.tian1224.com/auth/discord/callback` | `https://oneshort.tian1224.com/auth/discord/callback` |
 | `Log.Level` | `debug` | `info` | `info` |
 | `OTel.LogsOTLP` | false | true（OTLP 啟用時另送日誌） | false（保留 stdout，Alloy 另案接入） |
 

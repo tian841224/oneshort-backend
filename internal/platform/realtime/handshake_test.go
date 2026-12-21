@@ -1,9 +1,10 @@
-// 用途：驗證 session 解析完成後、連線登記前發生撤銷或重新同步時，該連線不會被當成有效連線。
+// 用途：驗證本機 WSS 握手的來源限制，以及 session 解析完成後、連線登記前發生撤銷或重新同步時，該連線不會被當成有效連線。
 
 package realtime
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
@@ -12,9 +13,57 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tian841224/oneshort-backend/internal/platform/config"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
+
+func TestGateway_LocalTLSOnlyAcceptsHTTPSOrigin(t *testing.T) {
+	testkit.SetLocalTLSEnv(t)
+	cfg, err := config.Load()
+	require.NoError(t, err)
+	require.NotNil(t, cfg.LocalTLS)
+
+	clk := testkit.NewClock()
+	gw, err := NewGateway(GatewayConfig{
+		Redis: newDeadRedis(t), Clock: clk, Logger: newTestLogger(), Resolver: newFakeResolver(),
+		Limiter: newTestLimiter(clk), AllowedOrigins: cfg.Environment.HTTP.AllowedOrigins,
+	})
+	require.NoError(t, err)
+	srv := httptest.NewUnstartedServer(gw)
+	srv.TLS = cfg.LocalTLS
+	srv.StartTLS()
+	defer srv.Close()
+
+	for origin, want := range map[string]int{
+		"https://localhost:3000": http.StatusSwitchingProtocols,
+		"http://localhost:3000":  http.StatusForbidden,
+	} {
+		t.Run(origin, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			conn, resp, err := websocket.Dial(ctx, "wss://"+srv.Listener.Addr().String()+"/ws", &websocket.DialOptions{
+				HTTPClient: srv.Client(),
+				HTTPHeader: http.Header{"Origin": {origin}},
+			})
+			if resp != nil && resp.Body != nil {
+				_ = resp.Body.Close()
+			}
+			if conn != nil {
+				defer func() { _ = conn.CloseNow() }()
+			}
+			if want == http.StatusSwitchingProtocols {
+				require.NoError(t, err)
+				require.NotNil(t, conn)
+			} else {
+				require.Error(t, err)
+				require.Nil(t, conn)
+			}
+			require.NotNil(t, resp)
+			require.Equal(t, want, resp.StatusCode)
+		})
+	}
+}
 
 // handshakeResolver 在回傳解析結果前執行 during，模擬握手期間抵達的控制訊息。
 type handshakeResolver struct {

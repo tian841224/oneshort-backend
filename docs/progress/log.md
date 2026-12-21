@@ -1344,3 +1344,19 @@
 - **升級順序**　這個版本須先更新 api 再更新 worker（舊 api 遇到隊伍數少於計畫的配對批次會讓 match-runs 回 500），Demo 的 `oneshort all` 不受影響，見 framework/09。
 - **做了哪些小型決定**　C174（design/08；C172 已被 PR #164 的快速加入上限使用、C173 已被移除帳號合併使用，故取 C174），修訂 C75、C83、C90、C96、C131；新增 ADR-DRAFT-39（鎖順序例外：先刪公會配對對照再由 CASCADE 刪子表，並說明與訪客清除可能死鎖、由中止與重試處理）；鎖法另寫進 framework/04 §5.1。
 - **下一步**　開 PR；頭像代理改版（H-1）與 Cloudflare 部署設定依使用者決定先不處理，大公會配對批次化（H-3）另案處理。
+
+## 2026-12-21 — 本機前後端 HTTPS 整合
+
+- **分支／PR**　`feat/F0.6-local-https`，基於 `develop` 的 `84c6a19`。
+- **完成**　本機伺服器可從 repo 外載入配對的憑證與私鑰，直接在 8080 提供 HTTPS 與 WSS。CORS、寫入請求與 WebSocket 共用 HTTPS 前端來源，Discord 回呼使用相同協定。API 契約與 session cookie 屬性不變。設定及真實連線測試已通過 `-race`。
+- **未完成／已知限制**　本機用戶端需信任簽發憑證的 CA。未驗證外部 Discord 授權流程。
+- **做了哪些小型決定**　TLS 路徑皆空時保留 HTTP，缺一、讀取失敗、格式錯誤或配對失敗均拒絕啟動。僅允許 `APP_ENV=local` 使用本機憑證，維持本機不送 HSTS。詳見 framework/07、09、10 與本機啟動說明。
+- **下一步**　使用前後端共用的本機 TLS 設定執行登入與 WebSocket 整合驗證。
+
+## 2026-12-21 — 本機 HTTPS 整合驗收與 WSS 測試
+
+- **分支／PR**　`feat/F0.6-local-https`。
+- **完成**　設定載入測試確認有效但不配對的私鑰會被拒絕，錯誤訊息不含檔案路徑或金鑰。實際 gateway 的 WSS 握手測試使用本機 TLS 設定，來源為 `https://localhost:3000` 時回 101，來源為 `http://localhost:3000` 時回 403。兩項測試均通過 `-race`。前後端整合環境實測 WSS 也得到 101／403，前端三種裝置的 `pnpm test:e2e` 共 27 項全數通過。
+- **未完成／已知限制**　未驗證外部 Discord 授權流程。
+- **做了哪些小型決定**　以 `testkit.SetLocalTLSEnv` 共用暫存測試憑證與環境設定，詳見 framework/08。
+- **下一步**　測試真實 Discord 登入前，先登記本機 HTTPS 回呼網址。

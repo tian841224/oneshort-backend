@@ -11,8 +11,21 @@ description: 在本機啟動 OneShort Server 開發環境時使用：啟動 Post
 
 ## 1. 準備
 
-1. Go 版本以 `go.mod` 為準（目前 1.27.4），本機較舊時 Go 會自動下載 toolchain。golangci-lint 要 v2.15.0 以上、且用同一個 Go 版本建置。
-2. 從 `.env.example` 複製出 `.env.local`（**不提交**），依說明填值（只有 `APP_ENV`、連線字串與機密；其他設定在 repo 的 local 環境設定裡）。機密只放 `.env.local`，不寫進任何會提交的檔案。程式不會自動讀檔，用 `set -a; . ./.env.local; set +a` 載入到目前的 shell。
+1. Go 版本以 `go.mod` 為準，本機較舊時 Go 會自動下載 toolchain。golangci-lint 要 v2.15.0 以上、且用同一個 Go 版本建置。
+2. 從 `.env.example` 複製出 `.env.local`（**不提交**），依說明填值（只有 `APP_ENV`、連線字串、機密與本機憑證路徑；其他設定在 repo 的 local 環境設定裡）。本機機密設定放在 `.env.local`，TLS 憑證與私鑰檔案放在 repo 外。程式不會自動讀檔，用 `set -a; . ./.env.local; set +a` 載入到目前的 shell。
+
+### 與前端一起使用 HTTPS
+
+準備用戶端信任、涵蓋 `localhost` 的 PEM 伺服器憑證及配對的私鑰，檔案放在 repo 外。前後端啟動前都設定這兩個環境變數。只填路徑，不填私鑰內容。
+
+```bash
+export ONESHORT_LOCAL_TLS_CERT_FILE="$HOME/.oneshort-tls/localhost.pem"
+export ONESHORT_LOCAL_TLS_KEY_FILE="$HOME/.oneshort-tls/localhost-key.pem"
+```
+
+使用容器時將檔案唯讀掛入並改填容器內路徑。API 使用 `https://localhost:8080/api/v3`，WebSocket 使用 `wss://localhost:8080/ws`，只允許前端來源 `https://localhost:3000`。測試 Discord 登入前要先登記 `https://localhost:3000/auth/discord/callback`。
+
+兩項都不設時維持 HTTP／WS。缺一、檔案無法讀取、格式不正確或憑證私鑰不相符都會停止啟動。
 
 ## 2. 啟動資料庫
 
@@ -35,7 +48,7 @@ description: 在本機啟動 OneShort Server 開發環境時使用：啟動 Post
 3. `go run ./cmd/oneshort seed-catalog`：寫入參照資料（冪等）。
 4. `go run ./cmd/oneshort seed`：本機示範資料（冪等，只在 `APP_ENV=local` 或 Demo 環境允許）。
 5. `make run`：本機跑 `oneshort all`（api + worker）。
-6. 確認：`curl -fsS localhost:8080/readyz`。
+6. 在另一個終端機執行 `curl -fsS https://localhost:8080/readyz`。若使用獨立的測試 CA，加入 `--cacert <CA 憑證路徑>`。未設定 TLS 時執行 `curl -fsS http://localhost:8080/readyz`。
 
 需要特定身分的 session 時用 `POST /dev/sessions`（只在 `APP_ENV=local` 掛載）。
 

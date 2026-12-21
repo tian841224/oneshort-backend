@@ -63,6 +63,7 @@ covers:
 |---|---|---|
 | `testkit.NewDB(t) *db.Pool` | Phase 0 | 從環境變數 `ONESHORT_TEST_POSTGRES_URL`（沒設時用本機預設連線字串）連到 PostgreSQL。第一次套用全部 migration 成為模板資料庫 `tmpl_<migration 雜湊>`；每個測試以 `CREATE DATABASE … TEMPLATE` 取得乾淨資料庫（毫秒級），測試結束自動刪除。連不上資料庫時測試**失敗**（不是略過），避免 CI 誤以為通過 |
 | `testkit.NewClock()` | Phase 0 | 可手動推進的時鐘：`Set`、`Advance`；起點固定 `DefaultNow`（單元測試也用它取代 clock） |
+| `testkit.SetLocalTLSEnv(t)` | 本機 HTTPS | 準備測試用環境變數與暫存憑證，供 `config.Load` 和 WSS 握手測試使用。測試結束時還原變數並清除檔案 |
 | `testkit.NewTraceRecorder(t)` | Phase 7（7.3） | 回傳測試專用的 tracer 和記錄器，固定取樣並保留欄位與事件，不外送。驗證實際 OTLP 格式時另用本機接收端 |
 | `testkit.NewContractChecker(t)` | Phase 7（7.2b） | 給 `httpx.MountOptions.Contract` 的 API 契約核對器。`internal/app` 的整合測試組裝一律開啟：handler 綁定的型別與路由宣告不同、綁定了沒宣告的型別，或成功回應前沒有綁定宣告的型別時，讓該測試失敗；回應以已提交的 `api/openapi.json` 驗證狀態碼、必填欄位、型別、列舉與未宣告的欄位。設定 `ONESHORT_CONTRACT_COVERAGE=<檔案>` 跑 `internal/app` 整合測試，結束時把沒有任何測試打到的路由寫入該檔（[ADR-DRAFT-35](../adr/ADR-DRAFT-35-contract-export.md) 決策第 4 點） |
 | `testkit.ContractLimitTags(routes, extra...)`、`testkit.BindingLimitTags(routes, extra...)` | Phase 7（OS-39） | 走訪路由的請求、查詢與路徑參數型別（含巢狀與 `opt.Optional`），分別列出 `contract` tag 帶上下限或 `pattern`、`binding` tag 帶上下限規則的欄位。各模組的 `http_contract_test.go` 以領域常數組出期望表比對，漏寫或多寫都會失敗（[ADR-DRAFT-35](../adr/ADR-DRAFT-35-contract-export.md) 決策第 3 點） |

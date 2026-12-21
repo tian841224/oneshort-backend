@@ -15,6 +15,9 @@ import (
 // 各環境的子網域都以 oneshort- 開頭：Demo 前端 oneshort-demo、正式前端 oneshort。
 const siteDomain = "tian1224.com"
 
+// localHTTPSOrigin 是直接啟用本機 TLS 時唯一允許的前端來源。
+const localHTTPSOrigin = "https://localhost:3000"
+
 // Environment 是依環境不同、但很少變動的設定。它放在公開的 repo 裡，
 // 所以絕不能放機密。每個欄位在三個環境都要有值。
 type Environment struct {

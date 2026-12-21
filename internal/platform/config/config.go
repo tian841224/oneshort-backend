@@ -3,12 +3,13 @@
 // 用途：本檔案定義設定結構、從環境變數載入與驗證。依子指令載入不同範圍：
 // 只操作資料庫的指令用 LoadDB（DBConfig），長時間執行的服務用 Load（Config）。
 // 設定值來自三個地方：
-//   - 環境變數：只放 APP_ENV、連線字串與機密（Config 中有 `env` tag 的欄位）；
+//   - 環境變數：只放 APP_ENV、連線字串、機密與本機憑證路徑；
 //   - environments.go 的各環境設定表：依 APP_ENV 選擇，不能用環境變數覆寫；
 //   - 程式常數：各環境都一樣的值。
 package config
 
 import (
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -36,7 +37,7 @@ const (
 // IsLocal 回報是否可以啟用只給開發者用的功能（/dev/* 端點）。
 func (e Env) IsLocal() bool { return e == EnvLocal }
 
-// UsesHTTPS 回報對外服務是否走 HTTPS；是的話會加上 Strict-Transport-Security 標頭。
+// UsesHTTPS 回報部署環境是否強制 HTTPS 並加上 Strict-Transport-Security。本機可切換協定，不加此標頭。
 func (e Env) UsesHTTPS() bool { return e != EnvLocal }
 
 // AllowsSeed 回報是否允許執行 `oneshort seed`（寫入示範資料）。
@@ -63,6 +64,9 @@ type SeedConfig struct {
 // Config 是長時間執行的服務（api、worker、all）驗證過的完整設定。
 type Config struct {
 	DBConfig
+
+	// LocalTLS 僅供本機伺服器使用，nil 表示以 HTTP 監聽。
+	LocalTLS *tls.Config `env:"-" json:"-"`
 
 	// 連線字串與機密。
 	RedisURL  string `env:"REDIS_URL,required"`
@@ -113,17 +117,36 @@ func LoadSeed() (SeedConfig, error) {
 // Load 讀取服務需要的完整設定、選出對應環境的設定並驗證。
 // 只要有任何錯誤，程式就必須在啟動時停止。
 func Load() (Config, error) {
-	var c Config
+	var c struct {
+		Config
+		CertFile string `env:"ONESHORT_LOCAL_TLS_CERT_FILE"`
+		KeyFile  string `env:"ONESHORT_LOCAL_TLS_KEY_FILE"`
+	}
 	if err := env.Parse(&c); err != nil {
 		return Config{}, fmt.Errorf("config: %w", err)
 	}
 	if err := c.resolve(); err != nil {
 		return Config{}, err
 	}
+	if c.CertFile != "" || c.KeyFile != "" {
+		if !c.AppEnv.IsLocal() {
+			return Config{}, errors.New("config: 本機 TLS 只允許在 APP_ENV=local 使用")
+		}
+		if c.CertFile == "" || c.KeyFile == "" {
+			return Config{}, errors.New("config: ONESHORT_LOCAL_TLS_CERT_FILE 與 ONESHORT_LOCAL_TLS_KEY_FILE 必須成對設定")
+		}
+		cert, err := tls.LoadX509KeyPair(c.CertFile, c.KeyFile)
+		if err != nil {
+			return Config{}, errors.New("config: 本機 TLS 憑證或私鑰無法讀取、格式錯誤或不相符")
+		}
+		c.LocalTLS = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert}}
+		c.Environment.HTTP.AllowedOrigins = []string{localHTTPSOrigin}
+		c.Environment.Discord.RedirectURL = localHTTPSOrigin + "/auth/discord/callback"
+	}
 	if err := c.Validate(); err != nil {
 		return Config{}, err
 	}
-	return c, nil
+	return c.Config, nil
 }
 
 // resolve 依 APP_ENV 填入環境設定表的內容。
