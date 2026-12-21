@@ -35,7 +35,7 @@ type guildDetailResp struct {
 	ID              uuid.UUID          `json:"id"`
 	Name            string             `json:"name"`
 	DescriptionHTML *string            `json:"description_html"`
-	IconURL         *string            `json:"icon_url"`
+	IconVersion     *string            `json:"icon_version"`
 	JoinMode        string             `json:"join_mode"`
 	Capacity        *int32             `json:"capacity"`
 	MinLevel        int16              `json:"min_level"`

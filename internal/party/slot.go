@@ -54,6 +54,22 @@ func (m *Module) changeSlot(ctx context.Context, p principal.Principal, in slotC
 		if err != nil {
 			return err
 		}
+		leader, err := locked.authorizeManagement(ctx, q, fresh.AccountID, manageParty)
+		if err != nil {
+			return err
+		}
+		id, place := in.edit.CharacterID.Value()
+		if place && !locked.Policy.CanPlaceCharacter(leader) {
+			return apperr.ErrForbidden
+		}
+		if place && locked.Policy.Exclusive() {
+			if err := ensureAffectedUnchanged(ctx, q, affected, in.partyID, fresh.AccountID); err != nil {
+				return err
+			}
+			if err := checkActivity(ctx, q, in.partyID, fresh.AccountID); err != nil {
+				return err
+			}
+		}
 		rows, err := q.ListPartySlots(ctx, in.partyID)
 		if err != nil {
 			return fmt.Errorf("party: 查詢席位失敗: %w", err)
@@ -65,10 +81,12 @@ func (m *Module) changeSlot(ctx context.Context, p principal.Principal, in slotC
 		if in.remove {
 			return m.removeSlot(ctx, tx, q, locked, current)
 		}
+		if in.edit.TogglesOpen(current.IsOpen) && !locked.Policy.CanToggleSlotOpen(leader) {
+			return apperr.ErrForbidden
+		}
 		if err := m.writeSlot(ctx, tx, q, in, current, locked.Policy); err != nil {
 			return err
 		}
-		id, place := in.edit.CharacterID.Value()
 		if place {
 			if err := m.resolveLeaderPlacement(ctx, tx, in.partyID, id, fresh.AccountID, affected, locked.Policy); err != nil {
 				return err
@@ -153,24 +171,6 @@ func (m *Module) lockSlotChange(ctx context.Context, tx db.Tx, q *sqlcgen.Querie
 	locked, err := m.lockPartySet(ctx, tx, affected, in.partyID, fresh.AccountID)
 	if err != nil {
 		return lockedParty{}, nil, fresh, err
-	}
-	leader, err := locked.authorizeManagement(ctx, q, fresh.AccountID, manageParty)
-	if err != nil {
-		return lockedParty{}, nil, fresh, err
-	}
-	if place && !locked.Policy.CanPlaceCharacter(leader) {
-		return lockedParty{}, nil, fresh, apperr.ErrForbidden
-	}
-	if in.edit.IsOpen.IsSet() && !locked.Policy.CanToggleSlotOpen(leader) {
-		return lockedParty{}, nil, fresh, apperr.ErrForbidden
-	}
-	if place && locked.Policy.Exclusive() {
-		if err := ensureAffectedUnchanged(ctx, q, affected, in.partyID, fresh.AccountID); err != nil {
-			return lockedParty{}, nil, fresh, err
-		}
-		if err := checkActivity(ctx, q, in.partyID, fresh.AccountID); err != nil {
-			return lockedParty{}, nil, fresh, err
-		}
 	}
 	return locked, affected, fresh, nil
 }

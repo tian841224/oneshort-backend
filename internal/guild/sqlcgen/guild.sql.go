@@ -112,13 +112,13 @@ func (q *Queries) GetGuildForUpdate(ctx context.Context, id uuid.UUID) (GuildGui
 const insertGuild = `-- name: InsertGuild :exec
 
 INSERT INTO guild.guilds (
-    id, name, description_html, icon_url, join_mode, password_hash,
+    id, name, description_html, join_mode, password_hash,
     capacity, min_level, is_active, created_by, created_at, updated_at
 ) VALUES (
-    $1, $2, $3, $4,
-    $5, $6, $7,
-    $8, $9, $10,
-    $11, $12
+    $1, $2, $3,
+    $4, $5, $6,
+    $7, $8, $9,
+    $10, $11
 )
 `
 
@@ -126,7 +126,6 @@ type InsertGuildParams struct {
 	ID              uuid.UUID
 	Name            string
 	DescriptionHtml *string
-	IconUrl         *string
 	JoinMode        string
 	PasswordHash    *string
 	Capacity        *int32
@@ -143,7 +142,6 @@ func (q *Queries) InsertGuild(ctx context.Context, arg InsertGuildParams) error 
 		arg.ID,
 		arg.Name,
 		arg.DescriptionHtml,
-		arg.IconUrl,
 		arg.JoinMode,
 		arg.PasswordHash,
 		arg.Capacity,
@@ -215,19 +213,17 @@ const updateGuild = `-- name: UpdateGuild :exec
 UPDATE guild.guilds
 SET name = $1,
     description_html = $2,
-    icon_url = $3,
-    join_mode = $4,
-    password_hash = $5,
-    capacity = $6,
-    min_level = $7,
-    updated_at = $8
-WHERE id = $9
+    join_mode = $3,
+    password_hash = $4,
+    capacity = $5,
+    min_level = $6,
+    updated_at = $7
+WHERE id = $8
 `
 
 type UpdateGuildParams struct {
 	Name            string
 	DescriptionHtml *string
-	IconUrl         *string
 	JoinMode        string
 	PasswordHash    *string
 	Capacity        *int32
@@ -240,7 +236,6 @@ func (q *Queries) UpdateGuild(ctx context.Context, arg UpdateGuildParams) error 
 	_, err := q.db.Exec(ctx, updateGuild,
 		arg.Name,
 		arg.DescriptionHtml,
-		arg.IconUrl,
 		arg.JoinMode,
 		arg.PasswordHash,
 		arg.Capacity,

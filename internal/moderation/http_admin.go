@@ -71,7 +71,8 @@ func (m *Module) handleGetAdminStats(c *gin.Context) error {
 }
 
 type banRequest struct {
-	DiscordID   string     `json:"discord_id" binding:"required" contract:"pattern=^[1-9][0-9]{0,63}$" doc:"1 到 64 位半形數字，不能有前導零。"`
+	DiscordID   *string    `json:"discord_id" contract:"pattern=^[1-9][0-9]{0,63}$" doc:"與 account_id 必須擇一。1 到 64 位半形數字，不能有前導零。"`
+	AccountID   *string    `json:"account_id" binding:"omitempty,uuid" doc:"與 discord_id 必須擇一。指定現有平台會員的帳號 ID。"`
 	Reason      *string    `json:"reason" contract:"maxLength=500" doc:"原因長度以原始輸入的字元數計算，上限 500 字；只有空白時視為未填。"`
 	BannedUntil *time.Time `json:"banned_until" doc:"必須晚於目前時間；未填代表永久封禁。"`
 }
@@ -91,7 +92,8 @@ type adminGuildURI struct {
 type banQuery struct {
 	Limit     *int                `form:"limit" contract:"minimum=1,maximum=100" doc:"每頁筆數，省略時為 20。"`
 	Cursor    *string             `form:"cursor" contract:"maxLength=512" doc:"上一頁回傳的游標。"`
-	DiscordID *string             `form:"discord_id" contract:"pattern=^[1-9][0-9]{0,63}$" doc:"1 到 64 位半形數字，不能有前導零。"`
+	DiscordID *string             `form:"discord_id" contract:"pattern=^[1-9][0-9]{0,63}$" doc:"只列指定 Discord 身分的封禁。1 到 64 位半形數字，不能有前導零，不能與 account_id 同時使用。"`
+	AccountID *string             `form:"account_id" binding:"omitempty,uuid" doc:"只列指定平台帳號的封禁，不能與 discord_id 同時使用。"`
 	Status    *identity.BanStatus `form:"status"`
 }
 
@@ -114,8 +116,18 @@ func (m *Module) handleBan(c *gin.Context) error {
 	if err := httpx.BindStrictJSON(c, &req); err != nil {
 		return err
 	}
+	if (req.DiscordID == nil) == (req.AccountID == nil) {
+		return identity.ErrBanInvalid
+	}
+	input := identity.BanInput{Reason: req.Reason, BannedUntil: req.BannedUntil}
+	if req.AccountID != nil {
+		id := uuid.MustParse(*req.AccountID)
+		input.AccountID = &id
+	} else {
+		input.DiscordID = *req.DiscordID
+	}
 	ctx := c.Request.Context()
-	out, err := m.ban(ctx, principal.From(ctx), identity.BanInput(req))
+	out, err := m.ban(ctx, principal.From(ctx), input)
 	if err != nil {
 		return err
 	}
@@ -172,6 +184,10 @@ func (m *Module) handleListBans(c *gin.Context) error {
 		return err
 	}
 	filter := identity.BanFilter{DiscordID: q.DiscordID}
+	if q.AccountID != nil {
+		id := uuid.MustParse(*q.AccountID)
+		filter.AccountID = &id
+	}
 	if q.Status != nil {
 		status, err := identity.ParseBanStatus(string(*q.Status))
 		if err != nil {

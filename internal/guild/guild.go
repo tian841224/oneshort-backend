@@ -18,7 +18,6 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/party"
 	"github.com/tian841224/oneshort-backend/internal/platform/clock"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
-	"github.com/tian841224/oneshort-backend/internal/platform/imagefetch"
 	"github.com/tian841224/oneshort-backend/internal/platform/outbox"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 	"github.com/tian841224/oneshort-backend/internal/platform/ratelimit"
@@ -55,13 +54,10 @@ type Deps struct {
 	Identity         guildIdentity
 	Limiter          *ratelimit.Limiter
 	TrustedProxyHops int
-	// Images 讀取並驗證公會圖示連結；只呼叫 New 的部分組裝可省略，需要時回傳 imagefetch.ErrUnreadable。
-	Images imagefetch.Fetcher
 }
 
 // Module 是 guild 模組入口。
 type Module struct {
-	images    imagefetch.Fetcher
 	pool      *db.Pool
 	tx        db.TxRunner
 	clock     clock.Clock
@@ -92,12 +88,7 @@ func New(d Deps) *Module {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	images := d.Images
-	if images == nil {
-		images = imagefetch.Unavailable()
-	}
 	return &Module{
-		images:    images,
 		pool:      d.Pool,
 		tx:        d.Tx,
 		clock:     d.Clock,
@@ -122,7 +113,6 @@ func rehydrateGuild(row sqlcgen.GuildGuild) *domain.Guild {
 		ID:              row.ID,
 		Name:            row.Name,
 		DescriptionHTML: row.DescriptionHtml,
-		IconURL:         row.IconUrl,
 		JoinMode:        domain.JoinMode(row.JoinMode),
 		PasswordHash:    row.PasswordHash,
 		Capacity:        row.Capacity,

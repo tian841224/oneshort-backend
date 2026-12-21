@@ -22,7 +22,7 @@ covers:
 
 `httpx.Route.AuthorizeReplay` 是選填的唯讀授權檢查。請求經過 session、存取等級與限流後，只有帳號、冪等鍵及請求雜湊相符，且有已完成的回應時才執行。查詢失敗或授權不通過，由既有錯誤處理流程回應，不送出舊資料或重放標頭，不變更原紀錄。
 
-公會模組在 `PUT /boss-configs`、`POST /match-runs` 和 `POST /match-runs/{runId}/generation` 套用這項檢查。以登入帳號及路徑公會 ID 讀取目前職務，交由 `domain.RequireGuildOfficer` 判斷。首次寫入仍在同一交易重驗 session 與鎖定後的職務。只讀試算未提交寫入交易，不登記冪等鍵。公告的 `POST /announcements` 與 `PATCH /announcements/{announcementId}` 回傳只有成員能讀的內容，重放前以 `domain.RequireGuildMember` 確認仍是有效成員，不要求幹部職務。
+公會模組在 `PUT /boss-configs`、`POST /match-runs` 和 `POST /match-runs/{runId}/generation` 套用這項檢查。以登入帳號及路徑公會 ID 讀取目前職務，交由 `domain.RequireGuildOfficer` 判斷。首次寫入仍在同一交易重驗 session 與鎖定後的職務。只讀試算未提交寫入交易，不登記冪等鍵。個人偏好的 `PUT /me/preferences`、公告的 `POST /announcements` 與 `PATCH /announcements/{announcementId}` 回傳只有成員能讀的內容，重放前以 `domain.RequireGuildMember` 確認仍是有效成員，不要求幹部職務。
 
 ## 考慮過的方案
 

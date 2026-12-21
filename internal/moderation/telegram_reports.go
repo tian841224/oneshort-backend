@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/tian841224/oneshort-backend/internal/kernel/gamecalendar"
 	"github.com/tian841224/oneshort-backend/internal/kernel/opt"
 	"github.com/tian841224/oneshort-backend/internal/moderation/sqlcgen"
@@ -95,7 +97,7 @@ func (m *Module) editTelegramReport(ctx context.Context, tx db.Tx, name, args st
 	} else {
 		edit.DeveloperReply = opt.Of(value)
 	}
-	row, err := m.updateBugReportTx(ctx, tx, id, edit)
+	row, err := m.updateBugReportTx(ctx, tx, id, uuid.Nil, edit)
 	if err != nil {
 		return "", err
 	}

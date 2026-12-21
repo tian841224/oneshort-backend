@@ -2,10 +2,10 @@
 
 -- name: InsertGuild :exec
 INSERT INTO guild.guilds (
-    id, name, description_html, icon_url, join_mode, password_hash,
+    id, name, description_html, join_mode, password_hash,
     capacity, min_level, is_active, created_by, created_at, updated_at
 ) VALUES (
-    sqlc.arg(id), sqlc.arg(name), sqlc.narg(description_html), sqlc.narg(icon_url),
+    sqlc.arg(id), sqlc.arg(name), sqlc.narg(description_html),
     sqlc.arg(join_mode), sqlc.narg(password_hash), sqlc.narg(capacity),
     sqlc.arg(min_level), sqlc.arg(is_active), sqlc.narg(created_by),
     sqlc.arg(created_at), sqlc.arg(updated_at)
@@ -38,7 +38,6 @@ WHERE guild_id = sqlc.arg(guild_id);
 UPDATE guild.guilds
 SET name = sqlc.arg(name),
     description_html = sqlc.narg(description_html),
-    icon_url = sqlc.narg(icon_url),
     join_mode = sqlc.arg(join_mode),
     password_hash = sqlc.narg(password_hash),
     capacity = sqlc.narg(capacity),

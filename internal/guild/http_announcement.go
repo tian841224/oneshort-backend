@@ -57,7 +57,7 @@ func (m *Module) handleListAnnouncements(c *gin.Context) error {
 	return nil
 }
 
-// 公告寫入的回應含只有會員能讀的內容，重放前確認呼叫者仍是該公會會員。
+// 公告和個人偏好都限目前成員讀取，重放前須確認會籍。
 func (m *Module) handleAuthorizeMemberReplay(c *gin.Context) error {
 	var uri guildURI
 	if err := httpx.BindURI(c, &uri); err != nil {

@@ -115,10 +115,6 @@ func (m *Module) admit(ctx context.Context, p principal.Principal, in ApplyInput
 		return Application{}, err
 	}
 
-	spent, mustCheckPassword, err := m.spendApplyPasswordAttempt(ctx, p, pre.RequiresPassword && (!direct || in.Password != ""), in)
-	if err != nil {
-		return Application{}, err
-	}
 	var appID uuid.UUID
 	if !direct {
 		appID, err = uuid.NewV7()
@@ -131,6 +127,10 @@ func (m *Module) admit(ctx context.Context, p principal.Principal, in ApplyInput
 		return Application{}, fmt.Errorf("party.Apply: 產生成員 ID 失敗: %w", err)
 	}
 
+	spent, err := m.spendApplyPasswordAttempt(ctx, p, pre.RequiresPassword && (!direct || in.Password != ""), in)
+	if err != nil {
+		return Application{}, err
+	}
 	var out Application
 	err = m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
 		out = Application{}
@@ -195,7 +195,7 @@ func (m *Module) admit(ctx context.Context, p principal.Principal, in ApplyInput
 					return fmt.Errorf("party.JoinParty: 查詢密碼授權失敗: %w", err)
 				}
 			}
-			verified, err = m.checkAdmissionPassword(locked, access, hasGrant, in.Password, mustCheckPassword)
+			verified, err = m.checkAdmissionPassword(locked, access, hasGrant, in.Password, len(spent) != 0)
 			if err != nil {
 				return err
 			}
@@ -266,10 +266,7 @@ func (m *Module) admit(ctx context.Context, p principal.Principal, in ApplyInput
 		}
 		return m.announceApplication(ctx, tx, q, locked.ID, appID, char.ID, fresh.AccountID, now)
 	})
-	// 只有比對出密碼錯誤才算一次猜測；其他原因失敗（包含交易在比對前就失敗）都要退還額度。
-	if spent.subjects != nil && !errors.Is(err, ErrPasswordIncorrect) {
-		m.refundPasswordAttempt(ctx, spent)
-	}
+	m.finishPasswordAttempt(ctx, spent, err)
 	if err != nil {
 		return Application{}, err
 	}
@@ -277,26 +274,21 @@ func (m *Module) admit(ctx context.Context, p principal.Principal, in ApplyInput
 }
 
 // spendApplyPasswordAttempt 在隊伍有密碼、而申請人預判不是隊長帳號時，先扣密碼嘗試額度（隊長身分在交易內以最新資料重驗）。
-// 回傳 mustCheck 表示交易內要比對密碼；沒有帶密碼不算猜測，直接回 PARTY_PASSWORD_REQUIRED。
-func (m *Module) spendApplyPasswordAttempt(ctx context.Context, p principal.Principal, requiresPassword bool, in ApplyInput) (passwordSpend, bool, error) {
+func (m *Module) spendApplyPasswordAttempt(ctx context.Context, p principal.Principal, requiresPassword bool, in ApplyInput) (passwordSpend, error) {
 	if !requiresPassword {
-		return passwordSpend{}, false, nil
+		return nil, nil
 	}
 	isLeader, err := sqlcgen.New(m.pool).IsPartyLeaderAccount(ctx, sqlcgen.IsPartyLeaderAccountParams{PartyID: in.PartyID, AccountID: p.AccountID})
 	if err != nil {
-		return passwordSpend{}, false, fmt.Errorf("party.Apply: 查詢隊長失敗: %w", err)
+		return nil, fmt.Errorf("party.Apply: 查詢隊長失敗: %w", err)
 	}
 	if isLeader {
-		return passwordSpend{}, false, nil
+		return nil, nil
 	}
 	if in.Password == "" {
-		return passwordSpend{}, false, ErrPasswordRequired
+		return nil, ErrPasswordRequired
 	}
-	spent, err := m.spendPasswordAttempt(ctx, p.AccountID, VerifyPasswordInput{PartyID: in.PartyID, Password: in.Password, ClientIP: in.ClientIP})
-	if err != nil {
-		return passwordSpend{}, false, err
-	}
-	return spent, true, nil
+	return m.spendPasswordAttempt(ctx, p.AccountID, VerifyPasswordInput{PartyID: in.PartyID, Password: in.Password, ClientIP: in.ClientIP})
 }
 
 func (m *Module) applicantIdentity(ctx context.Context, tx db.Tx, fresh principal.Principal, needLink bool) (domain.ApplicantIdentity, error) {

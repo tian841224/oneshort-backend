@@ -204,11 +204,27 @@ func TestPartyVisitorPassword_AutoAcceptedApplicationKeepsVerification(t *testin
 	joined, _ := s.apply(t, player, room.ID, `,"password":"pass"`, http.StatusCreated)
 	require.Equal(t, "ACCEPTED", joined.Status)
 	s.enterQuick(t, alt, room.ID, "", http.StatusNoContent)
+	other := s.member(t, "VAOTHER", 60)
+	s.enterQuick(t, other, room.ID, "pass", http.StatusNoContent)
+	second, _ := s.createParty(t, other, createBody(other.characterID, s.firstRaidTargetID(t)), http.StatusCreated)
+	s.enterQuick(t, alt, second.ID, "", http.StatusNoContent)
+	chat := "party:" + room.ID.String() + ":chat"
+	host := dialTestWS(t, s.srv, leader.token)
+	require.Equal(t, "ack", sendChat(t, host, chat, uuid.NewString(), "離隊前").Op)
+	require.Equal(t, []string{"離隊前"}, chatBodies(s.partyMessages(t, player, room.ID)))
 
 	s.removePartyMember(t, room.ID, player, "me?all=true", http.StatusNoContent)
 	left := s.partyDetail(t, player, room.ID)
 	require.True(t, left.Viewer.IsVisitor)
 	require.False(t, left.Viewer.IsMember)
+	s.requireChatDenied(t, player, room.ID)
+	require.Empty(t, s.partyMessages(t, alt, second.ID))
+	require.Equal(t, "ack", sendChat(t, host, chat, uuid.NewString(), "離隊後").Op)
+	s.enterQuick(t, alt, room.ID, "", http.StatusNoContent)
+	require.Empty(t, s.partyMessages(t, player, room.ID))
+	require.Equal(t, "ack", sendChat(t, host, chat, uuid.NewString(), "重新進房").Op)
+	require.Equal(t, []string{"重新進房"}, chatBodies(s.partyMessages(t, player, room.ID)))
+	require.Equal(t, []string{"離隊前", "離隊後", "重新進房"}, chatBodies(s.partyMessages(t, other, room.ID)))
 }
 
 func TestPartyVisitorPassword_ChangeDuringAdmission(t *testing.T) {

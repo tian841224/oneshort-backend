@@ -49,6 +49,7 @@ func TestContractLimitTags(t *testing.T) {
 		"submitBugReportRequest.Description":    description,
 		"submitBugReportRequest.Contact":        fmt.Sprintf("maxLength=%d", bugReportContactLimit),
 		"updateBugReportRequest.DeveloperReply": reply,
+		"updateBugReportRequest.HiddenReason":   fmt.Sprintf("minLength=1,maxLength=%d", bugReportReasonLimit),
 	}, testkit.ContractLimitTags(routes))
 }
 

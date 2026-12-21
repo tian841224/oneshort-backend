@@ -246,6 +246,7 @@ func TestBugReportSecurity_PrivateFieldsOnlyOnAdminReads(t *testing.T) {
 	require.Equal(t, map[string]any{"items": []any{detail}, "next_cursor": nil}, reportObject(t, history))
 	delete(detail, "contact")
 	delete(detail, "reporter_account_id")
+	requirePublicReportMetadata(t, detail)
 	for _, actor := range []partyActor{member, admin, {}} {
 		public := s.membershipRequest(t, actor, http.MethodGet, reportSubmissionPath, "", http.StatusOK)
 		require.Equal(t, map[string]any{"items": []any{detail}, "next_cursor": nil}, reportObject(t, public))

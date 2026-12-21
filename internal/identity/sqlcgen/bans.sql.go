@@ -31,15 +31,39 @@ func (q *Queries) FindDiscordBanTarget(ctx context.Context, subject string) (Fin
 	return i, err
 }
 
+const hasActivePlatformBan = `-- name: HasActivePlatformBan :one
+SELECT EXISTS (
+    SELECT 1 FROM identity.bans
+    WHERE account_id = $1::uuid
+      AND lifted_at IS NULL
+      AND (banned_until IS NULL OR banned_until > $2::timestamptz)
+)::boolean
+`
+
+type HasActivePlatformBanParams struct {
+	AccountID uuid.UUID
+	Now       time.Time
+}
+
+// 只檢查直接指定帳號的封禁，同時綁定的 Discord 身分可另行封禁。
+func (q *Queries) HasActivePlatformBan(ctx context.Context, arg HasActivePlatformBanParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasActivePlatformBan, arg.AccountID, arg.Now)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const insertBan = `-- name: InsertBan :one
-INSERT INTO identity.bans (id, provider, subject, reason, banned_by, banned_until, created_at)
-VALUES ($1, 'DISCORD', $2, $3, $4, $5, $6)
-RETURNING id, subject, reason, banned_by, banned_until, created_at, lifted_at, lifted_by, 'ACTIVE'::text AS status
+INSERT INTO identity.bans (id, provider, subject, account_id, reason, banned_by, banned_until, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+RETURNING id, subject, account_id, reason, banned_by, banned_until, created_at, lifted_at, lifted_by, 'ACTIVE'::text AS status
 `
 
 type InsertBanParams struct {
 	ID          uuid.UUID
-	Subject     string
+	Provider    string
+	Subject     *string
+	AccountID   *uuid.UUID
 	Reason      *string
 	BannedBy    *uuid.UUID
 	BannedUntil *time.Time
@@ -48,7 +72,8 @@ type InsertBanParams struct {
 
 type InsertBanRow struct {
 	ID          uuid.UUID
-	Subject     string
+	Subject     *string
+	AccountID   *uuid.UUID
 	Reason      *string
 	BannedBy    *uuid.UUID
 	BannedUntil *time.Time
@@ -61,7 +86,9 @@ type InsertBanRow struct {
 func (q *Queries) InsertBan(ctx context.Context, arg InsertBanParams) (InsertBanRow, error) {
 	row := q.db.QueryRow(ctx, insertBan,
 		arg.ID,
+		arg.Provider,
 		arg.Subject,
+		arg.AccountID,
 		arg.Reason,
 		arg.BannedBy,
 		arg.BannedUntil,
@@ -71,6 +98,7 @@ func (q *Queries) InsertBan(ctx context.Context, arg InsertBanParams) (InsertBan
 	err := row.Scan(
 		&i.ID,
 		&i.Subject,
+		&i.AccountID,
 		&i.Reason,
 		&i.BannedBy,
 		&i.BannedUntil,
@@ -103,18 +131,18 @@ func (q *Queries) LiftBan(ctx context.Context, arg LiftBanParams) error {
 
 const listBans = `-- name: ListBans :many
 WITH history AS (
-    SELECT id, subject, reason, banned_by, banned_until, created_at, lifted_at, lifted_by,
+    SELECT id, subject, account_id, reason, banned_by, banned_until, created_at, lifted_at, lifted_by,
            CASE WHEN lifted_at IS NOT NULL THEN 'LIFTED'
                 WHEN banned_until <= $3::timestamptz THEN 'EXPIRED'
                 ELSE 'ACTIVE' END::text AS status
     FROM identity.bans
-    WHERE provider = 'DISCORD'
-      AND ($4::text IS NULL OR subject = $4::text)
+    WHERE ($4::text IS NULL OR (provider = 'DISCORD' AND subject = $4::text))
+      AND ($5::uuid IS NULL OR account_id = $5::uuid)
       -- 永久封禁沒有結束時間；仍有效者的結束時間晚於 cutoff，兩者都會列出。
-      AND (COALESCE(lifted_at, banned_until) IS NULL OR COALESCE(lifted_at, banned_until) > $5::timestamptz)
-      AND (created_at, id) < (COALESCE($6::timestamptz, 'infinity'::timestamptz), $7::uuid)
+      AND (COALESCE(lifted_at, banned_until) IS NULL OR COALESCE(lifted_at, banned_until) > $6::timestamptz)
+      AND (created_at, id) < (COALESCE($7::timestamptz, 'infinity'::timestamptz), $8::uuid)
 )
-SELECT id, subject, reason, banned_by, banned_until, created_at, lifted_at, lifted_by, status FROM history
+SELECT id, subject, account_id, reason, banned_by, banned_until, created_at, lifted_at, lifted_by, status FROM history
 WHERE $1::text IS NULL OR status = $1::text
 ORDER BY created_at DESC, id DESC
 LIMIT $2
@@ -125,6 +153,7 @@ type ListBansParams struct {
 	PageLimit       int32
 	Now             time.Time
 	Subject         *string
+	AccountID       *uuid.UUID
 	RetentionCutoff time.Time
 	BeforeAt        *time.Time
 	BeforeID        uuid.UUID
@@ -132,7 +161,8 @@ type ListBansParams struct {
 
 type ListBansRow struct {
 	ID          uuid.UUID
-	Subject     string
+	Subject     *string
+	AccountID   *uuid.UUID
 	Reason      *string
 	BannedBy    *uuid.UUID
 	BannedUntil *time.Time
@@ -149,6 +179,7 @@ func (q *Queries) ListBans(ctx context.Context, arg ListBansParams) ([]ListBansR
 		arg.PageLimit,
 		arg.Now,
 		arg.Subject,
+		arg.AccountID,
 		arg.RetentionCutoff,
 		arg.BeforeAt,
 		arg.BeforeID,
@@ -163,6 +194,7 @@ func (q *Queries) ListBans(ctx context.Context, arg ListBansParams) ([]ListBansR
 		if err := rows.Scan(
 			&i.ID,
 			&i.Subject,
+			&i.AccountID,
 			&i.Reason,
 			&i.BannedBy,
 			&i.BannedUntil,
@@ -197,8 +229,8 @@ const lockDiscordBan = `-- name: LockDiscordBan :exec
 SELECT pg_advisory_xact_lock(1869835589, hashtext($1::text))
 `
 
-// 用途：封禁前鎖定 Discord 身分、重讀綁定帳號與權限，逐輪保留封禁及解除紀錄。
-// 先與同身分的封禁、登入、綁定及合併互斥，尚未綁定的身分也適用。
+// 用途：管理平台帳號或 Discord 身分的封禁，逐輪保留封禁及解除紀錄。
+// 先與同身分的封禁、登入及綁定互斥，尚未綁定的身分也適用。
 func (q *Queries) LockDiscordBan(ctx context.Context, subject string) error {
 	_, err := q.db.Exec(ctx, lockDiscordBan, subject)
 	return err

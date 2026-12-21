@@ -33,9 +33,11 @@ covers:
 |---|---|---|
 | `accounts` | `id`, `kind`, `is_admin`, `pin_hash`, `created_at`, `upgraded_at`, `guest_expired_at`, `merged_into` | `kind IN ('MEMBER','GUEST')`；訪客 `pin_hash` 必為 NULL、不能是管理員、沒有 `upgraded_at`；`guest_expired_at` 只有訪客有；`merged_into` 只有會員有、不能指向自己（被指向的帳號刪除時設 NULL） |
 | `auth_identities` | `id`, `account_id`, `provider`, `subject`, `created_at` | `UNIQUE(provider, subject)`；`UNIQUE(account_id, provider)`（一個帳號只綁一個 Discord）；`provider IN ('DISCORD')`；帳號刪除時 cascade |
-| `characters` | `id`, `account_id`, `code`, `name`, `job_class_id`, `level`, `is_primary`, `avatar_url`, `created_at`, `updated_at`, `deleted_at` | `avatar_url` 可為 null，有值時須以 `https://` 開頭（協定不分大小寫）、9–512 字（`characters_avatar_url_ck`，C163）；`code` 一律存正規化後的值（見下方），只能是大寫英數字 1–8 碼，部分唯一（`WHERE code IS NOT NULL`，含已刪除的角色）；`name` 1–20 字元（會員角色與訪客暱稱相同）；`job_class_id` 外鍵到 `catalog.job_classes`（`ON DELETE RESTRICT`）；每帳號最多一個未刪除的主角色；`level` 1–200；帳號刪除時 cascade |
+| `characters` | `id`, `account_id`, `code`, `name`, `job_class_id`, `level`, `is_primary`, `avatar_url`, `created_at`, `updated_at`, `deleted_at` | `avatar_url` 僅保留舊資料供降版，部分查詢仍讀取舊欄位，新版不再寫入、回傳或以此讀取圖示；`code` 一律存正規化後的值（見下方），只能是大寫英數字 1–8 碼，部分唯一（`WHERE code IS NOT NULL`，含已刪除的角色）；`name` 1–20 字元（會員角色與訪客暱稱相同）；`job_class_id` 外鍵到 `catalog.job_classes`（`ON DELETE RESTRICT`）；每帳號最多一個未刪除的主角色；`level` 1–200；帳號刪除時 cascade |
+| `character_icons` | `character_id`, `content_type`, `data`, `version` | 每個角色至多一張，主鍵兼外鍵，刪除角色時一併刪除。檔案限 PNG、JPEG、GIF、WebP，1–524,288 位元組，版本由資料庫依檔案內容產生 SHA-256 十六進位字串 |
 | `sessions` | `id`, `token_hash`, `account_id`, `current_character_id`, `created_at`, `last_seen_at`, `expires_at`, `absolute_expires_at`, `revoked_at`, `user_agent`, `ip` | `UNIQUE(token_hash)`，`token_hash` 固定 32 bytes；`account_id` `ON DELETE CASCADE`；`current_character_id` `ON DELETE SET NULL`；`expires_at <= absolute_expires_at`（訪客 `absolute_expires_at` 為 NULL）；`user_agent` 最多 512 字元（超過由程式截斷） |
-| `bans` | `id`, `provider`, `subject`, `reason`, `banned_by`, `banned_until`, `created_at`, `lifted_at`, `lifted_by` | `reason` 可為 NULL，有值時不得全空白且最多 500 字，受 `bans_reason_ck` 約束。`bans_created_idx` 支援依建立時間及 ID 由大到小分頁。一個 identity 最多一筆有效封禁（「有效」取決於現在時間，無法寫成約束，由封禁交易上鎖後檢查）；`banned_until` NULL = 永久、有值時要晚於 `created_at`；解除封禁保留紀錄，寫入 `lifted_at`／`lifted_by`（2026-12-04 Tian 確認）；`banned_by`、`lifted_by` 指向的帳號刪除時設 NULL。解除或到期滿 7 天的紀錄由 `identity.ban-retention` 每日清除，永久封禁與仍有效者不刪（C174），清理依 `bans_lifted_at_idx`、`bans_banned_until_idx` 兩個部分索引 |
+| `bans` | `id`, `provider`, `subject`, `account_id`, `reason`, `banned_by`, `banned_until`, `created_at`, `lifted_at`, `lifted_by` | `bans_target_ck` 限 `DISCORD` 配 `subject` 或 `ACCOUNT` 配 `account_id`（外鍵參照帳號，禁止連帶刪除），兩者互斥。`reason` 可為 NULL，有值時不得全空白且最多 500 字，受 `bans_reason_ck` 約束。`bans_created_idx` 支援依建立時間及 ID 由大到小分頁。同一種對象的同一個 ID 最多一筆有效封禁（「有效」取決於現在時間，無法寫成約束，由封禁交易上鎖後檢查）；`banned_until` NULL = 永久、有值時要晚於 `created_at`；解除封禁保留紀錄，寫入 `lifted_at`／`lifted_by`（2026-12-04 Tian 確認）；`banned_by`、`lifted_by` 指向的帳號刪除時設 NULL。解除或到期滿 7 天的紀錄由 `identity.ban-retention` 每日清除，永久封禁與仍有效者不刪（C174），清理依 `bans_lifted_at_idx`、`bans_banned_until_idx` 兩個部分索引 |
+| `unlifted_account_bans_v` | `account_id`, `banned_until` | 合併帳號本身與目前綁定身分的未解除封禁，呼叫端以注入時間檢查是否到期 |
 
 （`auth_throttles` 已於 2026-12-06 移除；PIN 錯誤節流改存 Redis，見 [ADR-DRAFT-15](../adr/ADR-DRAFT-15-redis-pin-throttling.md)。）
 
@@ -43,7 +45,7 @@ covers:
 
 Telegram 指令的固定作者也是 `MEMBER`，沒有角色、PIN、外部身分或 session。由獨立 migration 建立，固定 ID 見 [framework/09](../framework/09-operations.md)。計算會員人數時排除此系統帳號（C139）。權限異動後不會自動補回管理資格。尚有公告或跑馬燈指向這位作者，或帳號資料已變更時，降版會中止並保留資料。
 
-時間欄位不設資料庫預設值，一律由程式以注入的 clock 寫入。索引只建外鍵連帶刪除與已知查詢需要的（`characters.account_id`、`sessions.account_id`、`bans(provider, subject)`、`bans(created_at DESC, id DESC)`、`accounts.merged_into`、外鍵查找用的部分索引（`sessions_current_character_id_idx`、`bans_banned_by_idx`、`bans_lifted_by_idx`，都只收非 NULL 值）、以及清理排程用的部分與到期索引：`accounts_active_guests_idx`、`accounts_expired_guests_idx`、`sessions_expires_at_idx`、`sessions_revoked_at_idx`），其他索引在寫對應查詢時再加。
+時間欄位不設資料庫預設值，一律由程式以注入的 clock 寫入。索引只建外鍵連帶刪除與已知查詢需要的（`characters.account_id`、`sessions.account_id`、`bans(provider, subject)`、`bans(created_at DESC, id DESC)`、`accounts.merged_into`、外鍵查找用的部分索引（`sessions_current_character_id_idx`、`bans_account_id_idx`、`bans_banned_by_idx`、`bans_lifted_by_idx`，都只收非 NULL 值）、以及清理排程用的部分與到期索引：`accounts_active_guests_idx`、`accounts_expired_guests_idx`、`sessions_expires_at_idx`、`sessions_revoked_at_idx`），其他索引在寫對應查詢時再加。
 
 **角色代碼正規化**（全系統唯一定義，`internal/identity` 的 `NormalizeCode`）：去除前後空白 → 轉大寫，不做全形半形轉換。寫入、唯一索引、快速登入查詢、`/auth/quick-login/status` 與 PIN 節流的 key 都使用這個函式；正規化後只能是大寫英數字、1–8 碼（2026-12-04 Tian 確認），其他字元或超過長度回驗證錯誤；資料庫另以 `CHECK (code ~ '^[A-Z0-9]{1,8}$')` 防止未正規化或不合規的值寫入。
 
@@ -61,7 +63,7 @@ Telegram 指令的固定作者也是 `MEMBER`，沒有角色、PIN、外部身�
 | 登入時重驗 | 若請求開始時帶有可用的 session，快速登入（含註冊）與 Discord 登入會在取得帳號鎖後，依當下時間重驗 session。等候期間已到期就回 401 `ACCESS_SESSION_REQUIRED`，登入交易不改訪客資料或席位 |
 | 換發 token（輪換） | 只在本人的請求中發生：登入、訪客升級時發新 token 並撤銷舊的。切換目前角色不換 token |
 | 撤銷 | 設 `revoked_at`，並在 Redis `rt:control` 廣播 `session.revoked`，所有 api 實例清快取並關閉該 session 的 WebSocket |
-| 快取 | 每個 api 實例的記憶體 LRU（上限 10,000 筆），TTL 30 秒；只快取有效的 session，不快取不認得的 token。`rt:control` 訂閱建立或重新連上時整個清空（斷線期間可能漏掉撤銷） |
+| 快取 | 每個 api 實例的記憶體 LRU（上限 10,000 筆），TTL 30 秒；此 LRU 只保存有效的 session，無效 token 由解析器另行短暫記憶（見下方）。`rt:control` 訂閱建立或重新連上時整個清空（斷線期間可能漏掉撤銷） |
 | 管理員權限、封禁變更（他人觸發） | 不換 token：管理員權限變更或本人切換／停用目前角色 → 廣播 `account.sessions_invalidated` 清該帳號快取，下一個請求讀到新資料；封禁 → 撤銷該帳號所有 session |
 | 登出 | 撤銷目前 session（以 cookie 的 token 查找，已過期的 session 也撤銷）、清 cookie；沒有 cookie 或 token 不認得也回 204。訪客登出會在同一交易執行 §5.4，撤銷全部訪客 session 並釋放隊伍資格 |
 | 排程清除 | worker 工作 `identity.session-purge` 每日 04:00（遊戲時區 `Asia/Taipei`，未滿 24 小時重啟或失敗可補跑／重試）分批刪除已過期或已撤銷超過 7 天的 session，避免與訪客過期或登出流程競態並保留短期除錯紀錄 |
@@ -76,7 +78,7 @@ Telegram 指令的固定作者也是 `MEMBER`，沒有角色、PIN、外部身�
 - 登出時中介層可能先延展並重設 cookie；`ClearSessionCookie` 會移除同一回應中先前寫入的 session cookie，回應只留下刪除指令。
 - 可公開快取的圖片回應（`GET /characters/{characterId}/avatar`、`GET /guilds/{guildId}/icon` 的 200）由 `httpx.WritePublicImage` 輸出，會移除中介層延展時寫入的 `Set-Cookie`，避免共用快取把 session token 交給其他使用者。這次延展已寫入伺服器端，cookie 要等下一次延展（10 分鐘節流後的非圖片請求）才重設；cookie 本來就設得長，有效性仍以伺服器端 `expires_at` 為準。
 - 減少不必要的資料庫查詢：格式不可能是 session token 的 cookie（不是 `crypto.NewToken` 的 43 字元 base64url）直接當成沒登入，`Resolve`、`Logout` 都不查資料庫；查詢後確認無效的 token 由共用的 `principal.SessionParser` 以 SHA-256 記住 10 分鐘（最多 10,000 個），期間內再出現也直接當成沒登入，不查資料庫、不計入來源 IP 的無效 cookie 額度；session 解析由 `httpx.Mount` 放在每個一般路由的處理鏈裡。Telegram webhook、不存在的路徑（404）與方法不符的請求（405）都不解析 session。寫入請求的 Origin 檢查在解析之前。
-- 使用帳號限流的路由須先解析 session。符合 token 格式且未命中快取的請求通過解析防洪後，會先查一次 `token_hash` 唯一索引。不認得的 token 不快取。依 IP 限流的公開路由在 session 解析前就檢查 IP 額度，超額時不查資料庫（[framework/07 §6](../framework/07-security.md#6-限流platformratelimit)）。
+- 使用帳號限流的路由須先解析 session。符合 token 格式且未命中快取的請求通過解析防洪後，會先查一次 `token_hash` 唯一索引。查無有效 session 時，解析器依上項規則記住無效 token 的摘要。依 IP 限流的公開路由在 session 解析前就檢查 IP 額度，超額時不查資料庫（[framework/07 §6](../framework/07-security.md#6-限流platformratelimit)）。
 
 **不再有**：refresh token、access token、在 middleware 內輪換、平行 refresh 競態、session 世代號、撤銷 jti 清單。
 
@@ -145,7 +147,7 @@ Discord OAuth 不會提供角色代碼。Discord 與快速登入帳號共用時�
 
 ### 4.4 封禁檢查的範圍
 
-封禁（`bans`，以登入方式 `provider + subject` 記錄）在以下所有入口檢查，快速登入與 Discord 共用同一個判斷：
+平台會員帳號與 Discord 身分可分別封禁。登入及身分異動都檢查對應帳號與已綁定身分，任一有效即拒絕。
 
 | 入口 | 檢查對象 |
 |---|---|
@@ -153,8 +155,9 @@ Discord OAuth 不會提供角色代碼。Discord 與快速登入帳號共用時�
 | 原地升級（訪客 → 會員） | 升級後要綁上的登入方式 |
 | 從訪客登入原會員（§5.3） | 目標帳號 |
 | 綁定 Discord（§4.5） | 提出綁定的帳號，與要綁定的 Discord 身分 |
+| 解除綁定 Discord | 提出解綁的帳號與已綁定的身分 |
 
-命中有效封禁時拒絕整個操作，並撤銷該帳號所有 session。
+新增封禁時撤銷目標帳號的所有 session。若訪客嘗試以遭預先封禁且未綁定的 Discord 身分升級，拒絕登入並在同一交易執行 §5.4。已綁定會員的封禁保留原有隊伍、公會與申請。
 
 Discord 登入與綁定在帳號鎖之前取該 Discord ID 的共享鎖，封禁取獨占鎖。若綁定先完成，新增封禁會重查並撤銷綁定後帳號的登入。若封禁先完成，後續交易依最新 session 和封禁結果驗證。解綁在帳號鎖內進行，若它先完成，預先封禁只針對已解除綁定的 Discord ID，不撤銷原帳號的登入。見 [ADR-DRAFT-29](../adr/ADR-DRAFT-29-discord-ban-lock.md)。
 
@@ -205,7 +208,7 @@ Discord 登入與綁定在帳號鎖之前取該 Discord ID 的共享鎖，封禁
 
 ### 5.4 過期與自動移出
 
-訪客登出、成功登入既有會員及開發用身分切換會立即執行。排程 `identity.guest-expiry` 每 5 分鐘尋找沒有有效 session 的訪客，每個帳號使用獨立交易。已標記過期卻仍有未釋放資格的舊帳號也會被選入，保留原本的過期時間。單筆交易逾時只影響該帳號，排程本身未取消時繼續下一筆。
+訪客登出、成功登入既有會員、以被預先封禁的未綁定 Discord 升級遭拒及開發用身分切換會立即執行。排程 `identity.guest-expiry` 每 5 分鐘尋找沒有有效 session 的訪客，每個帳號使用獨立交易。已標記過期卻仍有未釋放資格的舊帳號也會被選入，保留原本的過期時間。單筆交易逾時只影響該帳號，排程本身未取消時繼續下一筆。
 
 1. 排程用 `FOR NO KEY UPDATE SKIP LOCKED` 鎖帳號，再按 ID 升序以 `FOR UPDATE` 鎖定所有未撤銷的 session。取得鎖後才讀取目前時間，若任一 session 仍有效就跳過。
 2. identity 撤銷訪客所有 session，首次過期時寫入 `guest_expired_at`。每個入口都只在交易成功後廣播本次撤銷的 session，回滾、重試中的失敗嘗試及已撤銷的 session 不重複廣播。組裝根透過 `identity.Wire(guild, party, messaging, moderation)` 註冊處理方法，啟動前以 `Validate` 檢查。party 的 `OnGuestExpired` 沿用原交易，透過 `party.guest_activity_v(account_id, party_id)` 找出受影響隊伍，去重後按 ID 升序鎖定，再查目前資格。
@@ -233,12 +236,13 @@ Discord 登入與綁定在帳號鎖之前取該 Discord ID 的共享鎖，封禁
 | `HasDirectCharacter(ctx, q, accountID)` | 依相同帳號條件確認仍有任一啟用角色，允許初次開聊的角色已停用 | messaging（私訊發言） |
 | `LockCurrentCharacter(ctx, tx, principal)` | 發言交易以 `FOR NO KEY UPDATE` 鎖帳號，取得鎖後重驗 session、帳號存續狀態與目前啟用角色。此鎖允許入隊交易檢查通知收件帳號的外鍵 | messaging（大廳、隊伍與公會聊天的發言及重送） |
 | `GetCurrentPrincipal(ctx, q, principal)` | 在呼叫端的讀取快照依 session 與帳號 ID 重新核對有效期、撤銷、帳號存續及管理權限，不經快取。允許沒有目前角色，失效或帳號不符回 401 | messaging（私訊清單、歷史與訂閱）、moderation（管理查詢、管理寫入與已登入回報者的重放授權） |
-| `LockSession(ctx, tx, principal)` | 在呼叫端交易以 `FOR NO KEY UPDATE` 鎖定帳號，讓取得隊伍鎖的交易仍可完成通知收件帳號的外鍵檢查。取得鎖後重驗 session 與帳號存續狀態，回傳最新 Principal。允許沒有目前角色 | messaging（通知異動、私訊已讀與離開）、guild（公會、成員、公告、配對設定與建立草案）、party（隊伍操作）、moderation（網站公告與跑馬燈寫入、已登入者提交回報及管理員更新回報）、identity（`LockOwnedCharacter`） |
+| `LockSession(ctx, tx, principal)` | 在呼叫端交易以 `FOR NO KEY UPDATE` 鎖定帳號，讓取得隊伍鎖的交易仍可完成通知收件帳號的外鍵檢查。取得鎖後重驗 session 與帳號存續狀態，回傳最新 Principal。允許沒有目前角色 | messaging（通知異動、私訊已讀與離開）、guild（公會、成員、公告、配對設定與建立草案）、party（隊伍操作）、moderation（網站公告與跑馬燈寫入、已登入者提交回報及管理員更新回報）、identity（`LockOwnedCharacter`、`LockOwnedCharacters`） |
 | `LockSystemAdmin(ctx, tx, id)` | 僅供固定系統帳號使用。在呼叫端交易以 `FOR UPDATE` 鎖住該帳號後，另外查驗是否有登入、角色或外部身分。要求管理員資格有效、不是已合併的歷史帳號且無玩家資料或 PIN | moderation（Telegram 私訊指令） |
 | `LockSessionWithAccounts(ctx, tx, principal, related)` | 單一語句依 ID 升序用 `FOR NO KEY UPDATE` 鎖住操作者和相關帳號，再讀取時間驗證操作者的 session，等候期間到期回 401 `ACCESS_SESSION_REQUIRED`。成功時回傳最新 Principal。呼叫端重讀其他帳號的角色歸屬。見 [ADR-DRAFT-21](../adr/ADR-DRAFT-21-session-lock-and-party-notifications.md) | messaging（私訊開聊與發言）、party（審核申請、預約改即時）、guild（確認配對草案，含幹部換人） |
 | `LockAccounts(ctx, tx, ids)` | 無操作者的排程以單一語句依 ID 升序對現有帳號取得 `FOR NO KEY UPDATE`。呼叫端取得角色與公會鎖後仍須重驗名冊 | guild（每週自動配對） |
 | `LockCharacters(ctx, tx, ids)` | 在帳號鎖之後、公會與隊伍鎖之前，以單一語句依 ID 升序 `FOR SHARE` 鎖定並回傳角色，含已停用角色，找不到的不回傳 | party（審核申請、離隊、預約改即時、整組取代席位）、guild（配對偏好、確認草案、每週自動配對） |
-| `LockOwnedCharacter(ctx, tx, principal, characterID)` | 鎖帳號並重驗 session，鎖定名下指定角色，回傳角色與最新 Principal | party（建立、申請） |
+| `LockOwnedCharacter(ctx, tx, principal, characterID)` | 鎖帳號並重驗 session，鎖定名下指定角色，回傳角色與最新 Principal | party（申請等單一角色操作） |
+| `LockOwnedCharacters(ctx, tx, principal, ids)` | 鎖帳號並重驗 session，再以單一查詢依 ID 升序鎖定本人角色，確認全數存在且可用，回傳最新 Principal | party（帶同行角色建隊，含單人） |
 | `LockCharacterShared(ctx, tx, characterID)` | 以共享鎖鎖定任一帳號名下的角色（含已停用），避免申請人取消時角色被同時修改或刪除，找不到時回 `IDENTITY_CHARACTER_NOT_FOUND`。呼叫端先取得帳號鎖 | party（自行取消申請、隊聊發言） |
 | `ListDiscordAccountIDs(ctx, q, ids)` | 批次回傳已綁定 Discord 的帳號 ID | party（修改加入資格）、guild（公會要求綁定時，供試算、建立及確認草案、每週自動配對檢查） |
 | `HasDiscordIdentity(ctx, q, accountID)` | 帳號是否綁定 Discord | party（`allow_unlinked` 檢查） |
@@ -251,7 +255,7 @@ Discord 登入與綁定在帳號鎖之前取該 Discord ID 的共享鎖，封禁
 | `DemoAnnouncementSeeder` | `SeedDemoAnnouncement(ctx, tx, adminID)` 在示範隊伍之後，以已核對的 `ADMIN01` 帳號建立歡迎公告，沿用同一交易回傳新增公告數 | moderation 實作，identity 呼叫 |
 | `principal.Resolver`（介面定義在 `platform/principal`，identity 實作） | `Resolve(ctx, cookieToken) (Principal, error)`、`Touch(ctx, sessionID) (principal.Extension, error)`（有延展時回傳 cookie 應保留的時間）；供 httpx 中介層與 WebSocket gateway 使用 | 組裝根注入 platform |
 | `rt:control` 訂閱端 | `ForgetSession(sessionID)`、`ForgetAllSessions()`：清本實例的 session 快取 | 組裝根接到 `realtime.Control.Run` |
-| `identity.Bans` | `Ban(ctx, tx, p, input)` 自行鎖定並核對管理員及目標。`Unban(ctx, tx, banID, adminID)` 由呼叫端先鎖定並重驗管理員。`ListBans(ctx, q, filter, req)` 共用管理查詢的授權快照 | moderation |
+| `identity.Bans` | `Ban(ctx, tx, p, input)` 以 `AccountID` 或 `DiscordID` 擇一指定目標，鎖定後重驗管理員及目標。`Unban(ctx, tx, banID, adminID)` 由呼叫端先鎖定並重驗管理員。`ListBans(ctx, q, filter, req)` 可依上述任一 ID 篩選，共用管理查詢的授權快照，回應只含該輪的目標欄位 | moderation |
 | `ParseBanStatus(raw)` | 解析管理端的 `ACTIVE`、`EXPIRED`、`LIFTED` 篩選條件 | moderation |
 | `identity.PartyLifecycle` | 包含 `GuestLifecycleHook`，訪客結束時退出隊伍 | party 實作，identity 呼叫 |
 | `identity.MessagingLifecycle` | 包含 `GuestPurgeHook` 與 `LeaveDirectRooms(ctx, tx, accountID) error`。訪客結束或最後一個角色停用時，沿用已鎖定帳號的交易退出私訊 | messaging 實作，identity 呼叫 |
@@ -262,14 +266,14 @@ Discord 登入與綁定在帳號鎖之前取該 Discord ID 的共享鎖，封禁
 
 - 規則（職業白名單、等級 1–200、主角色、軟刪除、代碼唯一）沿用[附錄](#附錄遊戲角色業務規則)。
 - **建立與修改代碼規則**（2026-12-06 Tian 確認）：`POST /me/characters` 建立會員角色時角色代碼必填。帳號已有啟用角色時新角色 `is_primary=false`，不改目前角色；帳號沒有任何啟用角色時（例如 Discord 新註冊、或全部角色都已停用），新角色自動成為主角色，也成為目前 session 的目前角色，並廣播 `account.sessions_invalidated` 清該帳號 session 快取；`PATCH /me/characters/{characterId}` 只允許修改為合法代碼，不允許傳 `null` 清空。重新啟用已停用角色（`is_active=true`）會清除 `deleted_at` 並維持 `is_primary=false`。
-- **訪客限制**：訪客只能呼叫 `GET /me/characters`、`PATCH /me/characters/{characterId}`（僅能修改 `name`、`job_class_id`、`level`、`avatar_url`，傳 `code` 或 `is_active` 回 403 `ACCESS_MEMBER_REQUIRED`）與 `PATCH /me/session`。
+- **訪客限制**：訪客只能呼叫 `GET /me/characters`、`PATCH /me/characters/{characterId}`（僅能修改 `name`、`job_class_id`、`level`、`icon_base64`，傳 `code` 或 `is_active` 回 403 `ACCESS_MEMBER_REQUIRED`）與 `PATCH /me/session`。
 - **停用目前角色與主要角色保護**：欲停用目前主要角色且帳號仍有其他啟用角色時回 409 `IDENTITY_PRIMARY_CHARACTER_PROTECTED`；沒有其他啟用角色時允許停用，同時清空該帳號未撤銷 session 的 `current_character_id` 並廣播 `account.sessions_invalidated`。
 - **私訊身分**　同帳號的角色與裝置共用對話和未讀狀態。只要還有啟用角色就保留私訊，雙方看到的角色固定為初次開聊時選定的角色，切角或停用其中一個角色都不會揭露其他角色。停用最後一個角色時，在同一交易離開所有私訊聊天室。重新啟用或新增角色也不能與原對象重開私訊。
 - **軟刪除的角色與隊伍**：已在隊伍中的成員資格保留；但不能再用它建立隊伍、申請、直接加入，申請在審核通過時也會重驗並拒絕（`identity.LockCharacterForAction` 對已刪除角色回 `IDENTITY_CHARACTER_UNAVAILABLE`）。
 - 角色更新**不再發布投影事件**：其他模組的顯示一律 JOIN `character_profiles_v`，自動拿到最新值。
 - 角色更新（`PATCH /me/characters/{characterId}` 有實際異動時）與軟刪除（`DELETE /me/characters/{characterId}` 首次停用時）會在同一個交易內透過 outbox 發送 `character.updated` 即時事件到 `account:{id}`，payload 帶完整顯示欄位 `{character_id, code, name, job_class_id, level, is_active}`（訪客 `code` 為 `null`），讓前端直接刷新自己的畫面（2026-12-07 Tian 確認）。
 - 切換目前角色：`PATCH /me/session { current_character_id }`，同時設為主角色，透過 `account.sessions_invalidated` 清該帳號 session 快取（不換發 session cookie）。
-- **角色頭像（C163，YouTrack `OS-37`、`OS-42`）**：角色新增 `avatar_url`（HTTPS、不含帳密、最多 512 字，傳 `null` 清除恢復預設圖），建立與更新時於交易外以 `imagefetch` 實際讀取一次，原始檔不超過 524,288 位元組且須為 PNG、JPEG、GIF 或 WebP，否則回 400（欄位 `avatar_url`，`MEDIA_IMAGE_TOO_LARGE` 或 `MEDIA_IMAGE_UNREADABLE`）。讀取新連結前扣 `media_preview` 的 IP 額度（與預覽共用），更新時與已存值相同就不重新讀取。`GET /characters/{characterId}/avatar` 公開，每次重新讀取並檢查，通過才回傳圖片（瀏覽器快取 1 小時），其餘一律 404 `MEDIA_IMAGE_NOT_AVAILABLE`。`POST /media/previews` 供設定時預覽未儲存的連結，限 session。做法與 SSRF 防護見 [ADR-DRAFT-37](../adr/ADR-DRAFT-37-image-proxy.md)。
+- **角色 ICON（C175）**　建立或編輯時可用 `icon_base64` 上傳本機圖檔，省略保留原值，`null` 清除。`GET /me` 的目前角色與 `GET /me/characters` 回傳 `icon_version`。值為 `null` 時前端直接顯示內建圖示，有值才請求公開的 `GET /characters/{characterId}/avatar?v=<icon_version>`，404 則退回內建圖示。預覽在本機完成。檔案限制與儲存詳見 [ADR-DRAFT-41](../adr/ADR-DRAFT-41-uploaded-icons.md)。
 
 ### 設定／更新 PIN
 
@@ -344,7 +348,7 @@ Discord 登入與綁定在帳號鎖之前取該 Discord ID 的共享鎖，封禁
 
 - 封禁有到期時間：未設定為永久；到期後立即失效，不需要等清理。
 - 被封禁的帳號不能登入、不能延續登入，也不能綁定。Discord 與快速登入共用同一個封禁結果。
-- 管理員可先封禁尚未綁定的 Discord ID，不能封禁自己或另一位管理員。已綁定者的所有 session 均撤銷，提交後先清除這批 session 的本機快取，再逐一廣播撤銷並關閉舊連線。若 Redis 中斷導致漏收通知，重新訂閱時會重驗連線並以 4401 關閉已撤銷的 session。解禁後重新登入，原有公會、隊伍與申請保留。理由及各輪紀錄見 [管理業務規則](06-supporting-modules.md#2-封禁)。
+- 管理員可直接封禁未合併的會員帳號，也可預先封禁尚未綁定的 Discord ID，不能封禁自己或另一位管理員。目標會員或該 Discord 已綁定帳號的所有 session 均撤銷，提交後先清除這批 session 的本機快取，再逐一廣播撤銷並關閉舊連線。若 Redis 中斷導致漏收通知，重新訂閱時會重驗連線並以 4401 關閉已撤銷的 session。解禁後重新登入，原有公會、隊伍與申請保留。理由及各輪紀錄見 [管理業務規則](06-supporting-modules.md#2-封禁)。
 - 封禁紀錄在解除或到期滿 7 天後刪除；永久封禁與仍有效的封禁一律保留（C174）。
 
 ### 7. 開發用登入

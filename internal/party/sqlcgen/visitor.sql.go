@@ -12,6 +12,23 @@ import (
 	"github.com/google/uuid"
 )
 
+const clearAccountVisitorChat = `-- name: ClearAccountVisitorChat :exec
+UPDATE party.party_visitors AS v SET chat_after_id = NULL
+FROM identity.character_profiles_v AS c
+WHERE v.party_id = $1 AND c.id = v.character_id
+  AND c.account_id = $2 AND v.chat_after_id IS NOT NULL
+`
+
+type ClearAccountVisitorChatParams struct {
+	PartyID   uuid.UUID
+	AccountID uuid.UUID
+}
+
+func (q *Queries) ClearAccountVisitorChat(ctx context.Context, arg ClearAccountVisitorChatParams) error {
+	_, err := q.db.Exec(ctx, clearAccountVisitorChat, arg.PartyID, arg.AccountID)
+	return err
+}
+
 const clearQuickMemberPasswords = `-- name: ClearQuickMemberPasswords :exec
 UPDATE party.party_members SET quick_password_verified = false
 WHERE party_id = $1 AND left_at IS NULL AND quick_password_verified

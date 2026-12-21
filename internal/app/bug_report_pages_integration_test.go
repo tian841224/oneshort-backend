@@ -99,4 +99,12 @@ func TestBugReport_PaginatesOnlyLatestFiftyInPublic(t *testing.T) {
 	s.requireReportPage(t, admin, history+"?status=OPEN&limit=1", []string{ids[1]}, true)
 	r := s.membershipRequest(t, admin, http.MethodGet, history+"/"+oldest, "", http.StatusOK)
 	require.Equal(t, oldest, reportObject(t, r)["id"])
+
+	s.membershipRequest(t, admin, http.MethodPatch, history+"/"+ids[0], `{"visibility":"HIDDEN"}`, http.StatusOK)
+	visible := append(slices.Clone(ids[1:]), second)
+	s.requireReportPage(t, public, list+"?limit=100", visible, false)
+	s.requireReportPage(t, public, list+"?cursor="+stale, nil, false)
+	s.requireReportPage(t, admin, history+"?limit=50", ids, true)
+	s.membershipRequest(t, admin, http.MethodPatch, history+"/"+ids[0], `{"visibility":"PUBLIC"}`, http.StatusOK)
+	s.requireReportPage(t, public, list+"?limit=100", ids, false)
 }

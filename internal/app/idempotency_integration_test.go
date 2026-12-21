@@ -160,3 +160,44 @@ func TestIdempotencyAPI_ExpiredKeysArePurged(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 1, n)
 }
+
+func TestIdempotencyAPI_RejectsLegacyIconResponse(t *testing.T) {
+	s := newIdentityServer(t)
+	member := s.member(t, "OLDICON", 80)
+	account := s.membershipAccount(t, member)
+	guild := s.membershipGuild(t, member, `{"name":"保留原名","join_mode":"OPEN"}`)
+	character := member.characterID.String()
+	const oldCharacter = `{"avatar_url":"https://example.com/old.png"}`
+	const oldGuild = `{"icon_url":"https://example.com/old.png"}`
+	for _, tc := range []struct {
+		method, path, body, response string
+		status                       int
+	}{
+		{http.MethodPost, "/me/characters", `{"code":"OLDCH2","name":"分身","job_class_id":0,"level":1}`, oldCharacter, 201},
+		{http.MethodPatch, "/me/characters/" + character, `{"name":"不該改名"}`, oldCharacter, 200},
+		{http.MethodPatch, "/me/session", `{"current_character_id":"` + character + `"}`, `{"character":` + oldCharacter + `}`, 200},
+		{http.MethodPost, "/guilds", `{"name":"不該建立","join_mode":"OPEN"}`, oldGuild, 201},
+		{http.MethodPatch, guild, `{"name":"不該改名"}`, oldGuild, 200},
+	} {
+		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
+			key := uuid.New()
+			// 舊版只以方法、網址和請求本文識別相同操作。
+			hash := idempotency.HashRequest(tc.method, "/api/v3"+tc.path, []byte(tc.body))
+			_, err := s.pool.Exec(t.Context(), `INSERT INTO platform.idempotency_keys
+				(account_id,idempotency_key,request_hash,created_at,response_status,response_content_type,response_body,completed_at)
+				VALUES ($1,$2,$3,$4,$5,'application/json',$6,$4)`, account, key, hash, s.clk.Now(), tc.status, []byte(tc.response))
+			require.NoError(t, err)
+			r := sendIdem(t, s, tc.method, tc.path, member.token, key.String(), tc.body)
+			require.Equal(t, http.StatusConflict, r.status, string(r.body))
+			require.Equal(t, apperr.CodeIdempotencyKeyMismatch, problem(t, r).Code)
+			require.Empty(t, r.header.Get("Idempotent-Replayed"))
+			require.NotContains(t, string(r.body), "old.png")
+			s.requireGuildCount(t, 1, `SELECT count(*) FROM platform.idempotency_keys
+				WHERE account_id=$1 AND idempotency_key=$2 AND response_body=$3`, account, key, []byte(tc.response))
+		})
+	}
+	require.Equal(t, 1, characterCount(t, s, member.token))
+	s.requireGuildCount(t, 0, "SELECT count(*) FROM identity.characters WHERE name='不該改名'")
+	s.requireGuildCount(t, 1, "SELECT count(*) FROM guild.guilds WHERE name='保留原名'")
+	s.requireGuildCount(t, 1, "SELECT count(*) FROM guild.guilds")
+}

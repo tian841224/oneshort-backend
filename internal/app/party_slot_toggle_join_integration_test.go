@@ -12,6 +12,34 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestPartySlotToggle_OfficerMayKeepButNotChangeOpen(t *testing.T) {
+	s := newIdentityServer(t)
+	owner := s.member(t, "SGOWNER", 80)
+	leader := s.member(t, "SGLEAD", 80)
+	officer := s.member(t, "SGOFF", 80)
+	guildID := s.partyReadGuild(t, owner)
+	s.addPartyReadMember(t, guildID, leader, "MEMBER")
+	s.addPartyReadMember(t, guildID, officer, "OFFICER")
+	pb, _ := s.createParty(t, leader, createBody(leader.characterID, s.firstRaidTargetID(t),
+		`"scope":"GUILD"`, fmt.Sprintf(`"guild_id":%q`, guildID), `"slots":[{},{},{"is_open":false}]`), http.StatusCreated)
+	path := "/parties/" + pb.ID.String() + "/slots"
+	open := path + "/" + pb.Slots[1].ID.String()
+	closed := path + "/" + pb.Slots[2].ID.String()
+	s.editSlot(t, officer, http.MethodPatch, path+"/"+pb.Slots[0].ID.String(), `{"is_open":true}`, http.StatusConflict)
+	s.editSlot(t, officer, http.MethodPatch, open, `{"is_open":true,"note":"招募中"}`, http.StatusOK)
+	s.editSlot(t, officer, http.MethodPatch, closed, `{"is_open":false,"note":"已關閉"}`, http.StatusOK)
+	s.editSlot(t, officer, http.MethodPatch, open, `{"is_open":false}`, http.StatusForbidden)
+	s.editSlot(t, officer, http.MethodPatch, closed, `{"is_open":true}`, http.StatusForbidden)
+	s.editSlot(t, officer, http.MethodPost, path, `{"is_open":false}`, http.StatusForbidden)
+	s.editSlot(t, officer, http.MethodPost, path, `{"is_open":true}`, http.StatusCreated)
+	after := s.partyDetail(t, officer, pb.ID)
+	require.Len(t, after.Slots, 4)
+	require.Equal(t, "招募中", after.Slots[1].Note)
+	require.True(t, after.Slots[1].IsOpen)
+	require.Equal(t, "已關閉", after.Slots[2].Note)
+	require.False(t, after.Slots[2].IsOpen)
+}
+
 func TestPartySlotToggle_LeaderOnlyAndPreservesConditions(t *testing.T) {
 	s := newIdentityServer(t)
 	raid := s.firstRaidTargetID(t)
@@ -30,6 +58,7 @@ func TestPartySlotToggle_LeaderOnlyAndPreservesConditions(t *testing.T) {
 	guildSlotPath := "/parties/" + guildParty.ID.String() + "/slots/" + guildParty.Slots[1].ID.String()
 	s.editSlot(t, owner, http.MethodPatch, guildSlotPath, `{"is_open":false}`, http.StatusForbidden)
 	s.editSlot(t, member, http.MethodPatch, guildSlotPath, `{"is_open":false}`, http.StatusForbidden)
+	s.editSlot(t, member, http.MethodPatch, guildSlotPath, `{"is_open":true,"note":"越權"}`, http.StatusForbidden)
 	putBody := fmt.Sprintf(`{"revision":%d,"base_slots":[{"id":%q,"member_id":%q},{"id":%q,"member_id":null}],"slots":[{"id":%q},{"id":%q,"is_open":false}]}`,
 		guildParty.Revision,
 		guildParty.Slots[0].ID, guildParty.Slots[0].Member.MemberID,

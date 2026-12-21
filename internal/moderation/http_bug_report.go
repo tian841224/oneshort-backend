@@ -59,8 +59,10 @@ type bugReportURI struct {
 }
 
 type updateBugReportRequest struct {
-	Status         opt.Optional[bugReportStatus] `json:"status" contract:"nonnull"`
-	DeveloperReply opt.Optional[string]          `json:"developer_reply" contract:"minLength=1,maxLength=2000" doc:"回覆長度以原始輸入的字元數計算，上限 2000 字；不能只有空白，也不能含 NUL 字元；傳 null 代表清除回覆。"`
+	Visibility     opt.Optional[reportVisibility] `json:"visibility" contract:"nonnull" doc:"PUBLIC 恢復公開，HIDDEN 隱藏。省略時保留原公開範圍。"`
+	HiddenReason   opt.Optional[string]           `json:"hidden_reason" contract:"minLength=1,maxLength=500" doc:"限隱藏時傳入，不能全空白。傳 null 清除原因。"`
+	Status         opt.Optional[bugReportStatus]  `json:"status" contract:"nonnull"`
+	DeveloperReply opt.Optional[string]           `json:"developer_reply" contract:"minLength=1,maxLength=2000" doc:"回覆長度以原始輸入的字元數計算，上限 2000 字；不能只有空白，也不能含 NUL 字元；傳 null 代表清除回覆。"`
 }
 
 func (m *Module) handleAuthorizeReportReplay(c *gin.Context) error {
@@ -148,9 +150,16 @@ func (m *Module) handleUpdateBugReport(c *gin.Context) error {
 	if err := httpx.BindStrictJSON(c, &req); err != nil {
 		return err
 	}
-	edit := bugReportEdit{DeveloperReply: req.DeveloperReply}
-	if req.Status.IsNull() {
+	edit := bugReportEdit{DeveloperReply: req.DeveloperReply, HiddenReason: req.HiddenReason}
+	if req.Status.IsNull() || req.Visibility.IsNull() {
 		return ErrBugReportInvalid
+	}
+	if raw, ok := req.Visibility.Value(); ok {
+		visibility, err := parseReportVisibility(string(raw))
+		if err != nil {
+			return err
+		}
+		edit.Visibility = opt.Of(visibility)
 	}
 	if raw, ok := req.Status.Value(); ok {
 		status, err := parseBugReportStatus(string(raw))

@@ -107,6 +107,7 @@ func TestPartyLeave_MultipleCharacters(t *testing.T) {
 	require.True(t, detail.Viewer.IsMember)
 	require.Equal(t, player.characterID, detail.Slots[1].Member.Character.ID)
 	require.Nil(t, detail.Slots[2].Member)
+	require.Empty(t, s.partyMessages(t, player, pb.ID))
 	require.Equal(t, "RECRUITING", detail.Status)
 	require.EqualValues(t, 4, detail.Revision)
 	require.Equal(t, 0, s.partyRevocations(t, pb.ID, player))

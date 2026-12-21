@@ -89,7 +89,7 @@ SELECT EXISTS (
     SELECT 1
     FROM identity.bans
     WHERE provider = $1
-      AND subject = $2
+      AND subject = $2::text
       AND lifted_at IS NULL
       AND (banned_until IS NULL OR banned_until > $3)
 )::boolean

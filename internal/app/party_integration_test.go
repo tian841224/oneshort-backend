@@ -133,6 +133,7 @@ type partyBody struct {
 	Slots []struct {
 		ID          uuid.UUID `json:"id"`
 		SlotOrder   int       `json:"slot_order"`
+		IsOpen      bool      `json:"is_open"`
 		JobClassIDs []int     `json:"job_class_ids"`
 		MinLevel    *int      `json:"min_level"`
 		Note        string    `json:"note"`

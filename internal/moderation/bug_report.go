@@ -56,9 +56,9 @@ func (m *Module) submitBugReport(ctx context.Context, p principal.Principal, in 
 
 func (m *Module) updateBugReport(ctx context.Context, p principal.Principal, id uuid.UUID, edit bugReportEdit) (bugReport, error) {
 	var out bugReport
-	err := m.writeAdmin(ctx, p, func(ctx context.Context, tx db.Tx, _ uuid.UUID) error {
+	err := m.writeAdmin(ctx, p, func(ctx context.Context, tx db.Tx, adminID uuid.UUID) error {
 		var err error
-		out, err = m.updateBugReportTx(ctx, tx, id, edit)
+		out, err = m.updateBugReportTx(ctx, tx, id, adminID, edit)
 		return err
 	})
 	if err != nil {
@@ -67,7 +67,7 @@ func (m *Module) updateBugReport(ctx context.Context, p principal.Principal, id 
 	return out, nil
 }
 
-func (m *Module) updateBugReportTx(ctx context.Context, tx db.Tx, id uuid.UUID, edit bugReportEdit) (bugReport, error) {
+func (m *Module) updateBugReportTx(ctx context.Context, tx db.Tx, id, adminID uuid.UUID, edit bugReportEdit) (bugReport, error) {
 	q := sqlcgen.New(tx)
 	row, err := q.GetBugReportForUpdate(ctx, id)
 	if db.IsNoRows(err) {
@@ -76,18 +76,44 @@ func (m *Module) updateBugReportTx(ctx context.Context, tx db.Tx, id uuid.UUID, 
 	if err != nil {
 		return bugReport{}, fmt.Errorf("moderation: 鎖定問題回報失敗: %w", err)
 	}
-	next, changed, err := edit.apply(adminBugReportOf(row).bugReport)
+	current := adminBugReportOf(row)
+	visibilityChanged, err := edit.visibilityChanged(current)
 	if err != nil {
 		return bugReport{}, err
 	}
-	if !changed {
+	next, changed, err := edit.apply(current.bugReport)
+	if err != nil {
+		return bugReport{}, err
+	}
+	if !changed && !visibilityChanged {
 		return next, nil
 	}
-	updated, err := q.UpdateBugReport(ctx, sqlcgen.UpdateBugReportParams{
+	params := sqlcgen.UpdateBugReportParams{
 		ID: id, Status: string(next.Status), DeveloperReply: next.DeveloperReply, ChangedAt: m.clock.Now().UTC(),
-	})
+		Visibility: row.Visibility, HiddenAt: row.HiddenAt, HiddenBy: row.HiddenBy, HiddenReason: row.HiddenReason,
+	}
+	if visibilityChanged {
+		if adminID == uuid.Nil {
+			return bugReport{}, ErrBugReportInvalid
+		}
+		target, _ := edit.Visibility.Value()
+		params.Visibility = string(target)
+		params.HiddenAt, params.HiddenBy, params.HiddenReason = nil, nil, nil
+		if target == reportHidden {
+			params.HiddenAt, params.HiddenBy = &params.ChangedAt, &adminID
+			params.HiddenReason = edit.HiddenReason.Apply(row.HiddenReason)
+		}
+	}
+	updated, err := q.UpdateBugReport(ctx, params)
 	if err != nil {
 		return bugReport{}, fmt.Errorf("moderation: 更新問題回報失敗: %w", err)
+	}
+	if visibilityChanged {
+		if err := q.LogBugReportVisibility(ctx, sqlcgen.LogBugReportVisibilityParams{
+			ReportID: id, ActorID: adminID, Visibility: updated.Visibility, Reason: updated.HiddenReason, ChangedAt: params.ChangedAt,
+		}); err != nil {
+			return bugReport{}, fmt.Errorf("moderation: 記錄問題回報公開範圍失敗: %w", err)
+		}
 	}
 	return adminBugReportOf(updated).bugReport, nil
 }

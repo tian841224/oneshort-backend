@@ -26,7 +26,6 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/crypto"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
-	"github.com/tian841224/oneshort-backend/internal/platform/imagefetch"
 	"github.com/tian841224/oneshort-backend/internal/platform/outbox"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 	"github.com/tian841224/oneshort-backend/internal/platform/ratelimit"
@@ -63,8 +62,6 @@ func newGuildEnv(t *testing.T) guildEnv {
 		PINPepper: "test-pepper",
 	})
 	limiter := ratelimit.New(redisClient, clk, logger, ratelimit.Hooks{})
-	images := imagefetch.NewFake()
-	images.Set("https://example.com/icon.png", imagefetch.Image{Data: []byte("\x89PNG"), ContentType: "image/png"})
 	mod := guild.New(guild.Deps{
 		Pool:     pool,
 		Tx:       tx,
@@ -73,7 +70,6 @@ func newGuildEnv(t *testing.T) guildEnv {
 		Outbox:   ob,
 		Identity: idMod,
 		Limiter:  limiter,
-		Images:   images,
 	})
 	notifications := messaging.New(messaging.Deps{Pool: pool, Tx: tx, Clock: clk, Outbox: ob, Logger: logger})
 	keys, err := crypto.ParseKeyring("k1:YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=")
@@ -121,11 +117,12 @@ func TestGuildUseCases_CreateUpdateDisbandAndRollback(t *testing.T) {
 	other := env.createMemberAccount(t, "GLD02")
 
 	// 建立 PASSWORD 公會並清洗 HTML；無效標籤被清除。
+	icon := "UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA=="
 	cap10 := int32(10)
 	created, err := env.mod.CreateGuild(ctx, leader, guild.CreateInput{
 		Name:            "  冒險者公會  ",
 		DescriptionHTML: `<script>alert(1)</script><p>歡迎<strong>加入</strong></p>`,
-		IconURL:         "https://example.com/icon.png",
+		IconBase64:      &icon,
 		JoinMode:        domain.JoinModePassword,
 		Password:        "secret123",
 		Capacity:        &cap10,
@@ -174,13 +171,13 @@ func TestGuildUseCases_CreateUpdateDisbandAndRollback(t *testing.T) {
 	env.clk.Advance(time.Minute)
 	updated, err := env.mod.UpdateGuild(ctx, leader, created.ID, guild.UpdateInput{
 		DescriptionHTML: opt.Of("<p><br></p>"),
-		IconURL:         opt.Null[string](),
+		IconBase64:      opt.Null[string](),
 		Capacity:        opt.Of(int32(0)),
 		MinLevel:        opt.Null[int16](),
 	})
 	require.NoError(t, err)
 	require.Nil(t, updated.DescriptionHTML)
-	require.Nil(t, updated.IconURL)
+	require.Nil(t, updated.IconVersion)
 	require.Nil(t, updated.Capacity)
 	require.Equal(t, int16(0), updated.MinLevel)
 	var sameHash *string

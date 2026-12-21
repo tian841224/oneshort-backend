@@ -34,7 +34,7 @@ type Detail struct {
 	ID              uuid.UUID
 	Name            string
 	DescriptionHTML *string
-	IconURL         *string
+	IconVersion     *string
 	JoinMode        domain.JoinMode
 	Capacity        *int32
 	MinLevel        int16
@@ -51,7 +51,7 @@ type Summary struct {
 	ID              uuid.UUID
 	Name            string
 	DescriptionHTML *string
-	IconURL         *string
+	IconVersion     *string
 	JoinMode        domain.JoinMode
 	Capacity        *int32
 	MinLevel        int16
@@ -129,7 +129,7 @@ func getGuildDetail(ctx context.Context, q *sqlcgen.Queries, p principal.Princip
 		ID:              row.ID,
 		Name:            row.Name,
 		DescriptionHTML: row.DescriptionHtml,
-		IconURL:         row.IconUrl,
+		IconVersion:     row.IconVersion,
 		JoinMode:        domain.JoinMode(row.JoinMode),
 		Capacity:        row.Capacity,
 		MinLevel:        row.MinLevel,
@@ -202,7 +202,7 @@ func (m *Module) ListGuilds(ctx context.Context, filter ListFilter, req page.Req
 			ID:              r.ID,
 			Name:            r.Name,
 			DescriptionHTML: r.DescriptionHtml,
-			IconURL:         r.IconUrl,
+			IconVersion:     r.IconVersion,
 			JoinMode:        domain.JoinMode(r.JoinMode),
 			Capacity:        r.Capacity,
 			MinLevel:        r.MinLevel,

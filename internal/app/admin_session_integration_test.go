@@ -6,6 +6,7 @@ package app_test
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"net/http"
 	"sync"
@@ -123,6 +124,12 @@ func TestAdminBans_ResyncAfterRedisOutage(t *testing.T) {
 }
 
 func TestAdminBans_RevokeLoginsAndRetainParticipation(t *testing.T) {
+	t.Run("Discord", func(t *testing.T) { checkBanRevocation(t, false) })
+	t.Run("Account", func(t *testing.T) { checkBanRevocation(t, true) })
+}
+
+func checkBanRevocation(t *testing.T, byAccount bool) {
+	t.Helper()
 	s, dc := newAdminServerWithDiscord(t)
 	admin := s.contentAdmin(t, "BANADMIN")
 	user := s.quickLoginMember(t, "BANUSER", 80)
@@ -144,7 +151,11 @@ func TestAdminBans_RevokeLoginsAndRetainParticipation(t *testing.T) {
 	}
 	s.startBanSubscriptions(t, connections...)
 	s.requireGuildCount(t, 2, "SELECT count(*) FROM identity.sessions WHERE account_id=$1 AND revoked_at IS NULL", accountID)
-	ban := s.createAdminBan(t, admin, `{"discord_id":"123456","reason":"管理紀錄"}`)
+	body := `{"discord_id":"123456","reason":"管理紀錄"}`
+	if byAccount {
+		body = fmt.Sprintf(`{"account_id":%q,"reason":"管理紀錄"}`, accountID)
+	}
+	ban := s.createAdminBan(t, admin, body)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	for i, actor := range actors {

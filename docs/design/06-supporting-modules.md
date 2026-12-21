@@ -88,10 +88,11 @@ catalog 對其他模組的公開介面由 `internal/catalog` 的 `*catalog.Modul
 | 系統公告 | `announcements(id, content, pinned, active, created_by, created_at)` | Markdown 最多 4000 字。列表先取最新三則有效置頂，其餘依建立時間排序。彈窗與主要公告取最新建立的有效公告（C116–C118） |
 | 跑馬燈 | `notices(id, content, active, created_by, created_at)` | 純文字最多 240 字。部分唯一索引 `notices_active_uq` 限制最多一則有效 |
 | 示範公告建立紀錄 | `demo_announcement_seed(singleton)` | 主鍵只能為 `true`。公告刪除後保留此紀錄，重跑不復原公告（C121） |
-| 問題回報 | `bug_reports(id, title, description, contact, status, developer_reply, reporter_account_id, created_at, updated_at)` | 公開提交與最新 50 筆分頁。管理員可查完整歷史與聯絡資料、改狀態和回覆（C122–C126） |
+| 問題回報 | `bug_reports(id, title, description, contact, status, developer_reply, visibility, hidden_by, hidden_at, hidden_reason, reporter_account_id, created_at, updated_at)` | 公開提交與最新 50 筆可見回報分頁。管理員可查完整歷史與聯絡資料、更新處理進度、回覆與公開範圍（C122–C126） |
+| 回報公開範圍歷史 | `bug_report_visibility_log(id, report_id, actor_id, visibility, reason, changed_at)` | 外鍵指向回報與管理員帳號。每次隱藏、更新原因或恢復皆在同一交易追加一筆，不向公開列表提供 |
 | Telegram 去重 | `telegram_updates(update_id, received_at)` | 正數 `update_id` 為主鍵，與指令一同提交。依 `(received_at, update_id)` 索引清除超過七天的編號 |
 
-- **封禁**　moderation 透過 `identity.Bans` 操作 `identity.bans`。新增封禁由 `identity.Ban` 在帳號上鎖前取得 Discord 身分鎖，再一次鎖定操作者和可能的目標帳號，重驗 session、管理資格及綁定。見 [ADR-DRAFT-29](../adr/ADR-DRAFT-29-discord-ban-lock.md)。
+- **封禁**　moderation 透過 `identity.Bans` 操作 `identity.bans`。`identity.Ban` 一次鎖定操作者和目標帳號，重驗 session、管理資格及目標身分。指定 Discord 時會先取得 Discord 身分鎖，再依當下綁定鎖定帳號並重查歸屬。見 [ADR-DRAFT-29](../adr/ADR-DRAFT-29-discord-ban-lock.md)。
 - **全站隊伍與公會管理**　透過各模組的 `ListForAdmin` 取得清單。已重驗的管理員可在同一交易透過 `party.ForceClose`、`guild.ForceDisband` 直接執行操作，沿用原有關團或解散流程。
 - **網站管理員判斷**　路由只做初步檢查。網站管理查詢在同一個唯讀快照內透過 `identity.GetCurrentPrincipal` 重驗 session、帳號及管理資格。除新增封禁外，管理寫入都在交易內先用 `identity.LockSession` 鎖帳號並重驗。公告與跑馬燈接著取得對應集合的交易鎖（[ADR-DRAFT-26](../adr/ADR-DRAFT-26-moderation-content.md)）。更新回報只用 `FOR UPDATE` 鎖住該筆回報，依最新資料保留未指定欄位。重放已完成的請求也須重查目前資格，拒絕時不回傳舊回應。
 - **管理儀表板統計**　在同一唯讀交易重驗管理員、用 `identity.CountMembers` 查 `total_users`，再用 `party.CountActiveParties` 查 `active_parties`。兩者皆即時讀取。計入所有未關閉的公開與公會隊伍，含兩種隱藏狀態（C140、C141）。
@@ -200,11 +201,13 @@ moderation 對其他模組的公開介面如下。
 
 ### 2. 封禁
 
-- 使用完整 Discord ID，可預先封禁未綁定的身分。已綁定時，撤銷該帳號的全部 session。提交後清快取並廣播撤銷以關閉連線，保留公會、隊伍與申請。禁止封禁本人或其他管理員，違反回 403（C128、C129）。
+- `POST /admin/bans` 必須擇一提供 `account_id` 或 `discord_id`。前者限現有且未合併的 OneShort 會員，即使只有快速登入也能封禁。後者使用完整 Discord ID，可預先封禁尚未綁定的身分。每輪回應只包含該輪指定的對象欄位（C128）。
+- 封禁會員或已綁定的 Discord 時，撤銷該帳號的全部 session。提交後清快取並廣播撤銷以關閉連線，保留公會、隊伍與申請。禁止封禁本人或其他管理員，違反回 403（C129）。
 - 理由選填，省略、`null` 或全空白都記為 `NULL`，其餘以純文字原樣儲存，最多 500 字。到期時間省略或 `null` 為永久，指定時以微秒精度比較，必須仍晚於建立時間（C130）。
 - 到期即失效（登入時即時判斷）。
-- 對已到期的封禁可以再次封禁（視為新的一輪：新的時間、理由、管理員）；仍有效或永久的封禁不能被覆寫，回「衝突」。
-- 保留每輪歷史，可依 Discord ID 精確比對與狀態篩選，顯示建立與解除者的帳號 ID、理由及各時間。已解除優先歸為 `LIFTED`，其餘依期限分為 `ACTIVE` 或 `EXPIRED`。只解除指定的有效紀錄並留下解除者與時間。查無回 404（結束超過 7 天而已被清理的輪次也回 404），已到期或已解除回 204 且不更動歷史。重新封禁不受舊紀錄的解除請求影響（C131）。解除或到期滿 7 天的輪次由 `identity.ban-retention` 刪除，永久封禁與仍有效者不刪，`GET /admin/bans` 另有讀取期限：結束超過 7 天的輪次不列出，永久封禁與仍有效者照常列出（C174）。
+- 會員帳號與 Discord 身分可各自封禁。只要任一封禁有效，會員就無法重新登入。同一對象仍有有效封禁時重複新增回 409，解除或到期後可另開新的一輪。
+- `GET /admin/bans` 可依 `account_id` 或 `discord_id` 擇一精確比對，也可不指定對象，並可搭配狀態篩選。保留每輪歷史，顯示建立與解除者的帳號 ID、理由及各時間。已解除優先歸為 `LIFTED`，其餘依期限分為 `ACTIVE` 或 `EXPIRED`。
+- 只解除指定的有效紀錄並留下解除者與時間。查無回 404（結束超過 7 天而已被清理的輪次也回 404），已到期或已解除回 204 且不更動歷史。重新封禁不受舊紀錄的解除請求影響（C131）。解除或到期滿 7 天的輪次由 `identity.ban-retention` 刪除，永久封禁與仍有效者不刪。`GET /admin/bans` 不列出結束超過 7 天的輪次，永久封禁與仍有效者照常列出（C174）。
 
 ### 3. 系統公告與跑馬燈
 
@@ -230,10 +233,11 @@ moderation 對其他模組的公開介面如下。
 - 開放前只在整合測試掛載。前端接入並提供個資提醒時，一起開放公開回報及管理路由（C127）。
 - 任何人都能送出回報。標題最多 128 字、描述最多 2000 字，皆必填且不可全空白。聯絡方式最多 128 字，省略、`null` 或全空白視為未填。所有文字均以原文字數計算，保留前後空白與換行，拒絕 U+0000，顯示時一律視為純文字。
 - 每個 IP 每分鐘 3 次，重送也計入額度。匿名不記帳號且忽略 `Idempotency-Key`。訪客及會員可使用冪等鍵，帳號由有效 session 取得。已辨識的登入若在寫入或重放前失效，回 401（[ADR-DRAFT-28](../adr/ADR-DRAFT-28-public-session-idempotency.md)）。
-- 公開列表只開放最新 50 筆，涵蓋所有狀態。先依 `created_at DESC, id DESC` 取 50 筆，再套用游標。標題、描述、狀態、開發者回覆、回報 ID 及建立與更新時間公開。前端送出前須提醒使用者勿在標題或描述填寫個資，聯絡方式請填寫在專用欄位。
-- 管理端依相同順序分頁查詢全部歷史，可依狀態篩選。列表與單筆詳情都包含完整聯絡方式和回報帳號 ID。提交與更新成功只回傳公開欄位。依建立時間與 ID 建立索引，狀態篩選另有以 `status` 開頭的複合索引。帳號索引只涵蓋有回報者的資料列。
-- 初始狀態為 `OPEN`。管理員可自由切換 `OPEN`、`IN_PROGRESS`、`COMPLETED`，包含直接完成或重新開啟。可只寫回覆，狀態不會自動改變。狀態和回覆至少傳一項，省略保留，只有回覆可傳 `null` 清除。回覆最多 2000 字，可多行，不接受全空白。
-- 建立時 `updated_at` 等於 `created_at`。狀態與回覆相同時不寫入，不刷新時間。異動時依注入時鐘更新，避免時鐘回撥令時間倒退。資料庫約束檢查文字、狀態和更新時間不得早於建立時間。
+- 公開列表只開放最新 50 筆，涵蓋所有狀態。先排除 `HIDDEN`，再依 `created_at DESC, id DESC` 取 50 筆，再套用游標。標題、描述、狀態、開發者回覆、回報 ID 及建立與更新時間公開。前端送出前須提醒使用者勿在標題或描述填寫個資，聯絡方式請填寫在專用欄位。
+- 管理端依相同順序分頁查詢全部歷史，可依狀態篩選。列表與單筆詳情都包含完整聯絡方式、回報帳號 ID、`visibility`、`hidden_by`、`hidden_at`、`hidden_reason`。提交與更新成功只回傳公開欄位。公開清單使用 `PUBLIC` 的建立時間與 ID 部分索引，狀態篩選另有以 `status` 開頭的複合索引。帳號索引只涵蓋有回報者的資料列。
+- 初始狀態為 `OPEN`。管理員可自由切換 `OPEN`、`IN_PROGRESS`、`COMPLETED`，包含直接完成或重新開啟。可只寫回覆，狀態不會自動改變。狀態、回覆與公開範圍至少傳一項，省略保留，回覆可傳 `null` 清除。回覆最多 2000 字，可多行，不接受全空白。
+- 公開範圍預設為 `PUBLIC`。網站管理員可設 `HIDDEN` 並選填原因（`hidden_reason`，可為 `null` 或 1–500 字非全空白文字），記錄目前操作者與時間。只有明確送出 `visibility=HIDDEN` 才能提供原因。恢復 `PUBLIC` 時清空當前隱藏資訊，歷史仍保留。Telegram 只修改狀態及回覆。
+- 建立時 `updated_at` 等於 `created_at`。狀態、回覆、公開範圍及原因都相同時不寫入，不刷新時間。異動時依注入時鐘更新，避免時鐘回撥令時間倒退。資料庫約束檢查文字、狀態和更新時間不得早於建立時間。
 
 ### 5. Telegram 管理指令
 
