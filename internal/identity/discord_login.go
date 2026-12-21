@@ -113,7 +113,8 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 		}
 
 		var lockIDs []uuid.UUID
-		if err == nil {
+		knownIdentity := err == nil
+		if knownIdentity {
 			lockIDs = append(lockIDs, preIdentity.AccountID)
 		}
 		if p.HasSession() && (len(lockIDs) == 0 || p.AccountID != preIdentity.AccountID) {
@@ -122,7 +123,12 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 
 		var accounts map[uuid.UUID]sqlcgen.LockAccountsForUpdateRow
 		if len(lockIDs) > 0 {
-			accounts, err = lockLoginAccounts(ctx, q, lockIDs)
+			// 未綁定的身分可能結束訪客並等待隊伍鎖，須允許其他交易檢查通知收件人的外鍵。
+			if !knownIdentity {
+				accounts, err = lockAccountsNoKeyUpdate(ctx, q, lockIDs)
+			} else {
+				accounts, err = lockLoginAccounts(ctx, q, lockIDs)
+			}
 			if err != nil {
 				return err
 			}
@@ -229,14 +235,10 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 		}
 		if banErr := canUseAccountForLogin(banned); banErr != nil {
 			if p.HasSession() && canUpgradeGuestAccount(principal.Kind(callerAcc.Kind), callerAcc.GuestExpiredAt != nil) {
-				ids, err := q.RevokeAllAccountSessions(ctx, sqlcgen.RevokeAllAccountSessionsParams{
-					AccountID: callerAcc.ID,
-					RevokedAt: &now,
-				})
+				_, revokedSessions, err = m.endGuest(ctx, tx, callerAcc.ID, now)
 				if err != nil {
-					return fmt.Errorf("identity.CompleteDiscordLogin: 撤銷遭封禁訪客的 session 失敗: %w", err)
+					return fmt.Errorf("identity.CompleteDiscordLogin: 結束遭封禁的訪客身分失敗: %w", err)
 				}
-				revokedSessions = append(revokedSessions, ids...)
 				bannedAccountID = callerAcc.ID
 			}
 			bizErr = banErr

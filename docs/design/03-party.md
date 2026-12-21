@@ -232,7 +232,7 @@ covers:
 
 | 用例 | 交易內步驟摘要 |
 |---|---|
-| `CreateParty` | 交易外：`domain.New` 驗證輸入並建聚合、檢查 catalog 參照（目標、職業）、加密密碼 → 交易內：`identity.LockOwnedCharacter`（隊長角色）→ 用最新身分授權（訪客只能建公開即時隊伍）→ 公會隊伍呼叫 `guild.LockMemberRole` → 即時隊伍先檢查帳號佔用，鎖住其他即時隊伍並取消本帳號的待審申請 → 存隊伍、席位、隊長成員 → outbox（`parties.changed`）→ 在同一交易內以建立者最新身分組出詳情，提交成功才回傳 |
+| `CreateParty` | 交易外：`domain.New` 驗證輸入並建聚合、檢查 catalog 參照（目標、職業）、加密密碼 → 交易內：`identity.LockOwnedCharacters`（只鎖一次帳號並重驗 session，將隊長與同行角色去重後，以單一 SQL 依角色 ID 升序 `FOR UPDATE`，檢查皆屬本人且未停用）→ 用最新身分授權（訪客只能建公開即時隊伍）→ 公會隊伍呼叫 `guild.LockMemberRole` → 即時隊伍先檢查帳號佔用，鎖住其他即時隊伍並取消本帳號的待審申請 → 存隊伍、席位、隊長與同行成員 → outbox（`parties.changed`）→ 在同一交易內以建立者最新身分組出詳情，提交成功才回傳 |
 | `CreateGuildParties` | 沿用 `guild` 已鎖定名冊及驗證資格的交易 → `domain.New` 依配對名單驗證隊長、席位與成員 → 所有隊伍的配對來源、席位與初始成員各以一道語句批次寫入（新隊伍提交前無人看得到、也沒有聊天，不必鎖聊天發言者）→ 每隊一筆 `parties.changed` 合併成一次 outbox 寫入，只通知所屬公會房間，交易內資料庫來回次數不隨隊伍數成長。`guild` 在同一交易記錄生成結果及配對通知，任一步驟失敗一併回滾 |
 | `UpdateParty`（PATCH） | （GUILD 時 `guild.LockMemberRole`）→ 鎖隊伍 → 授權 → domain 套用部分欄位（時間窗口規則同附錄）→ 存。**預約改即時**時，先無鎖確認管理資格、讀取本隊成員與待審者和成員帳號在其他即時隊伍的 PENDING → `identity.LockSessionWithAccounts` 鎖住所有相關帳號 → `identity.LockCharacters` 鎖住在隊角色 →（GUILD 時 `guild.LockMemberRole`，必須在角色之後）→ 單一語句依 id 升序鎖住本隊與那些即時隊伍 → 重讀確認角色與帳號歸屬、待審人和隊伍集合不變（變了回 409 `PARTY_CONCURRENT_CHANGE`）→ 設 `exclusive` → 取消其他即時隊伍的 PENDING（規則見 §3） |
 | `ReplaceParty`（PUT，編輯隊伍） | 重驗 session、預查管理權 → 讀取在隊角色 ID，依序透過 `identity.LockCharacters` 鎖定 → 鎖隊伍並重驗管理權 → 比對版本與原名單 → domain 規劃席位、成員、手動佔位與離隊 → 寫入並依最終空位重判待審申請 → 刪格、更新版本、通知。詳見本文 §13 |
@@ -241,7 +241,7 @@ covers:
 | `EnterQuickParty`（公開一般與快速隊伍） | `identity.LockOwnedCharacter` → 鎖隊伍 → 檢查被踢次數上限 → 依同帳號在本房的驗證決定是否驗密碼 → 寫入看房紀錄（§14） |
 | `LeaveParty` | 鎖帳號、角色和隊伍 → 隊長不能離隊（409，要結束請解散）→ 公開隊伍依條件恢復看房資格並結束成員資格（§14）→ 存 |
 | `KickMember` | 鎖 → 授權（不能踢隊長）→ 結束成員或結束手動佔位 → 存 |
-| `Apply` | 交易外：無鎖讀隊伍、驗入隊方式、免審核且即時時算出受影響隊伍集合、有密碼時先扣限流額度 → 交易內：`identity.LockOwnedCharacter`（申請角色）→ 單一語句依 id 升序鎖住隊伍集合 → 重驗隊伍設定未變與資格（訪客、`allow_unlinked`） → 比對密碼 → 驗未在隊、至少一個相容空位 → 建 PENDING（即時隊伍的審核制申請如有帳號佔用衝突，直接改為 CANCELLED。申請與接受都檢查帳號的被踢次數）；免審核時在同一交易內接著執行下列 accept 步驟 |
+| `Apply` | 交易外：無鎖讀隊伍、驗入隊方式、免審核且即時時算出受影響隊伍集合、產生申請與成員 ID、需要驗密碼時預扣限流額度 → 交易內：`identity.LockOwnedCharacter`（申請角色）→ 單一語句依 id 升序鎖住隊伍集合 → 重驗隊伍設定未變與資格（訪客、`allow_unlinked`） → 比對密碼 → 驗未在隊、至少一個相容空位 → 建 PENDING（即時隊伍的審核制申請如有帳號佔用衝突，直接改為 CANCELLED。申請與接受都檢查帳號的被踢次數）；免審核時在同一交易內接著執行下列 accept 步驟 |
 | `ReviewApplication` | 無鎖讀申請，算出受影響隊伍集合（本隊，接受加入即時隊伍時另含申請人帳號有 PENDING 的其他即時隊伍）→ `identity.LockSessionWithAccounts`（接受時鎖審核者與申請人，拒絕只鎖審核者）→ `identity.LockCharacters`（共享鎖定申請角色，舊訪客角色已移除時仍繼續重讀申請）→ 公會隊伍用 `guild.LockMemberRole` 鎖定審核者職務，只有接受時才另鎖申請人並確認其仍為公會成員 → 單一語句依 id 升序鎖住整個集合 → 重驗管理權 → 重讀確認申請人與角色歸屬、PENDING 及隊伍集合（變大回 409 `PARTY_CONCURRENT_CHANGE`）→ 接受時檢查帳號活動衝突，無衝突則依附錄規則選最佳席位、建立成員、取消其他隊伍的 PENDING 並重新安排指向同一格的其他 PENDING。拒絕時改為 REJECTED |
 | `CancelApplication` | `identity.LockSession` → `identity.LockCharacterShared` 鎖申請角色 → 鎖隊伍 → 驗申請屬於本隊且是申請人本人 → CANCELLED（`APPLICANT`），公開隊伍依 §14.4 恢復看房狀態 |
 | `AddSlot`／`UpdateSlot`／`DeleteSlot` | 放入本人角色時先鎖定帳號、角色與受影響的隊伍集合，其他情況鎖定帳號與本隊 → 授權 → 驗證席位條件與佔用 → 存 → 重判待審申請 |
@@ -333,7 +333,7 @@ STANDARD 按帳號通知所有成員並送隊伍房間。QUICK 只通知房主�
 - 授權讓該帳號**檢視隊伍詳情**（附錄 §8）與免重輸密碼直接加入免審核密碼房（`POST /parties/{id}/members`，C158）；不代表成為成員，不能聊天，也看不到頻道與密碼本身。申請（`POST /applications`）仍照規則帶密碼（隊長本人免密碼）。
 - 到期後授權失效。管理者修改、取消密碼或隊伍關閉時，同一交易刪除全隊授權。訪客結束身分時只刪除自己的授權，離會或被踢出公會時只刪除本人在該公會的授權。
 - `GetParty` 判斷「非成員看有密碼的隊伍」時，以下任一成立即可看：是成員或管理者；對本隊有待審申請（附錄 §8 的例外）；有未到期的授權；公開隊伍的看房者有有效進房驗證。都不成立回 403（附錄要求）。
-- 防暴力破解：所有會比對隊伍密碼的操作（`password-checks`、申請、直接加入與進房）共用兩個限流類別 `party_password`（同帳號對同一隊，subject 是 `帳號:隊伍`）與 `party_password_ip`（同一 IP）（[framework/07 §6](../framework/07-security.md#6-限流platformratelimit)），只計失敗次數。做法是**先扣、成功才退還**：比對前先對兩個類別各扣一次額度（任一層超過就整次拒絕、不比對、並退還已扣的另一層），密碼正確（或隊伍根本沒有密碼）再用 `Limiter.Refund` 退還。這樣平行送出大量猜測也擋得住；若改成「先檢查、失敗才扣」，平行請求會在額度被扣之前全部通過檢查。限流呼叫 Redis，放在交易之外。
+- 防暴力破解：所有會比對隊伍密碼的操作（`password-checks`、申請、直接加入與進房）共用兩個限流類別 `party_password`（同帳號對同一隊，subject 是 `帳號:隊伍`）與 `party_password_ip`（同一 IP）（[framework/07 §6](../framework/07-security.md#6-限流platformratelimit)），**只有比對出密碼錯誤才計次**。申請與直接加入先產生所需 ID，再用 `Limiter.Reserve` 預扣兩層額度，防止並行猜測。任一層超限就拒絕比對並退回另一層已扣額度。交易與重試結束後，除 `PARTY_PASSWORD_INCORRECT` 外，一律用 `Reservation.Refund` 退回原本預扣的額度，包含驗證成功、免驗、請求取消及交易失敗。預扣與退還都在交易外執行。請求取消後仍按 Redis 自身逾時限制嘗試退還，失敗只記錄警告。
 - 過期授權由 `party.password-grant-retention` 每小時刪除。
 
 ## 10. 3.2 的 API 契約與決定
@@ -367,7 +367,7 @@ STANDARD 按帳號通知所有成員並送隊伍房間。QUICK 只通知房主�
 | 席位挑選 | 附錄 §6.2 的三個優先順序（明確職業、區間較窄、席位順序；C158 移除必要席位優先權），偏好席位**不**參與挑選，只是顯示用的紀錄；沒設等級下限或上限時以 1 與 200 計算區間寬度。純規則在 `domain.BestSlot` |
 | 入隊方式 | 一般隊伍一律可申請；快速隊伍只有 `requires_approval=true` 才能申請，免審核回 409 `PARTY_JOIN_METHOD_INVALID`（改走直接加入，3.4）。快速隊伍沒有席位條件，看房狀態回復見 §14 |
 | 可申請的隊伍 | 公開隊伍與本人所屬公會隊伍須為 `RECRUITING` 或 `ACTIVE`，申請時仍須有合格的開放空席。隱藏、已關閉或無公會資格時回 404 `PARTY_NOT_FOUND` |
-| 申請資格 | 訪客只能申請公開即時隊伍（`PARTY_GUEST_NOT_ALLOWED`）；`allow_unlinked=false` 時訪客與沒綁 Discord 的會員回 403 `PARTY_UNLINKED_NOT_ALLOWED`；有密碼的隊伍要帶 `password`（隊長帳號免密碼），沒帶 403 `PARTY_PASSWORD_REQUIRED`、錯誤 403 `PARTY_PASSWORD_INCORRECT`，限流沿用 §9 的先扣、成功退還 |
+| 申請資格 | 訪客只能申請公開即時隊伍（`PARTY_GUEST_NOT_ALLOWED`）；`allow_unlinked=false` 時訪客與沒綁 Discord 的會員回 403 `PARTY_UNLINKED_NOT_ALLOWED`；有密碼的隊伍要帶 `password`（隊長帳號免密碼），沒帶 403 `PARTY_PASSWORD_REQUIRED`、錯誤 403 `PARTY_PASSWORD_INCORRECT`，限流沿用 §9，只有密碼錯誤才計次 |
 | 重複與已在隊 | 同角色已在隊上 409 `PARTY_ALREADY_MEMBER`；同角色已有待審申請 409 `PARTY_APPLICATION_EXISTS`；偏好席位不屬於本隊 400 `PARTY_INVALID`（欄位 `preferred_slot_id`） |
 | 回應 | 申請回 201 與 `{id, party_id, character_id, preferred_slot_id, status, created_at, decided_at}`，免審核時 `status=ACCEPTED`；審核回 200 同結構；申請已處理過再審核或取消 409 `PARTY_APPLICATION_NOT_PENDING`；申請不存在、不屬於本隊、取消者不是申請人一律 404 `PARTY_APPLICATION_NOT_FOUND` |
 | 授權 | 審核與待審列表只有 `PartyPolicy.CanManage` 的人（隊長或該公會的會長、幹部）。非公會成員、已關團、隱藏且未在隊也無管理權都回 404。已在隊但無管理權者即使隊伍隱藏仍回 403，其他可見隊伍的無管理權登入者也回 403 `ACCESS_FORBIDDEN`。接受時申請角色已停用或被刪除 → 409 `PARTY_APPLICANT_UNAVAILABLE`，申請維持待審。訪客身分結束時取消本人待審申請，若重讀時已取消則回 409 `PARTY_APPLICATION_NOT_PENDING` |
@@ -401,7 +401,7 @@ STANDARD 按帳號通知所有成員並送隊伍房間。QUICK 只通知房主�
 | `POST /members` | `{character_id, slot_id?, password?}`，免審核的開放房與密碼房（含一般與快速房）直接加入，回 204（C158）。指定 `slot_id` 時僅驗證並入該席，位置已佔用回 409 `PARTY_SLOT_OCCUPIED`、已關閉回 409 `PARTY_SLOT_CLOSED`、條件不符回 409 `PARTY_NO_COMPATIBLE_SLOT`、不屬本隊回 404 `PARTY_SLOT_NOT_FOUND`，絕不私自改配其他席位。未指定 `slot_id` 時由系統自動挑選最適開放空席。已通過 `POST /password-checks`（24 小時授權）或進房驗證的帳號可直接入隊而不必重輸密碼。已是成員且未指定不同席位時重送成功且不增加版本、不重送事件；若指定了與目前所在席位不同的 `slot_id`，回 409 `PARTY_ALREADY_MEMBER`，不變動席位與版本。審核房回 409 `PARTY_JOIN_METHOD_INVALID`。驗證本人角色、Discord、密碼與排他，沿用 §11 的受影響隊伍鎖定與申請清理，不建立申請。 |
 | `DELETE /members/me` | `?character_id=角色ID` 或 `?all=true` 二選一，回 204。全部離隊保留隊長角色。指定隊長或只有隊長可離開時回 409 `PARTY_LEADER_CANNOT_LEAVE`。指定他人或不在隊角色回 404 `PARTY_MEMBER_NOT_FOUND`。 |
 | `DELETE /members/{memberId}` | 隊長或公會管理者踢其他帳號的成員或移除手動佔位，回 204。同帳號的分身走自行離隊。手動佔位以 `REMOVED_BY_EDIT` 結束，不計入被踢次數，也不發個人通知。 |
-| `POST /slots`、`PATCH /slots/{slotId}` | 新增在末尾，回 201；部分更新回 200。均回傳席位（含 `is_open`）。欄位為 `job_class_ids`、`min_level`、`max_level`、`is_open`、`note`，另可填 `placeholder_label`（1–20 字，null 清除）或 `character_id`。一般房不再採用 `is_required`（C158）。只有房主可切換未佔用席位的 `is_open`（保留順序與條件、全關不解散），非房主（含公會會長／幹部）回 403，已佔用席位回 409 `PARTY_SLOT_OCCUPIED`。不得覆蓋角色。超過六格回 409 `PARTY_SLOT_LIMIT`。 |
+| `POST /slots`、`PATCH /slots/{slotId}` | 新增在末尾，回 201；部分更新回 200。均回傳席位（含 `is_open`）。欄位為 `job_class_ids`、`min_level`、`max_level`、`is_open`、`note`，另可填 `placeholder_label`（1–20 字，null 清除）或 `character_id`。一般房不再採用 `is_required`（C158）。只有房主可切換未佔用席位的 `is_open`（保留順序與條件、全關不解散）。公會會長／幹部可帶入該席目前的值或新增開放招募的席位，實際切換或新增關閉招募的席位回 403。已佔用席位只要傳入 `is_open` 就回 409 `PARTY_SLOT_OCCUPIED`。不得覆蓋角色。超過六格回 409 `PARTY_SLOT_LIMIT`。 |
 | `DELETE /slots/{slotId}` | 限空位，後方席位依序前移，回 204。席位不屬本隊回 404 `PARTY_SLOT_NOT_FOUND`，已佔用回 409 `PARTY_SLOT_OCCUPIED`。 |
 | `PATCH` | 回 200 與不含密碼明文的詳情。可改 `title`、`note`、`type`、三個目標欄位、`channel`、`requires_password`、`password`、`requires_approval`、`allow_unlinked`、`scheduled_at`、`active_until`、`hidden`。不改種類、範圍、公會或隊長。`hidden` 不接受 null。從公開改為隱藏傳 true，取消手動或閒置隱藏傳 false，重複操作或從閒置直接改手動隱藏回 409 `PARTY_VISIBILITY_CONFLICT`。 |
 
@@ -467,7 +467,7 @@ STANDARD 按帳號通知所有成員並送隊伍房間。QUICK 只通知房主�
 
 - 審核房沒有密碼，申請和審核接受都不產生密碼驗證。自行取消最後一筆申請，或審核通過後主動離隊時，依當下房間設定恢復看房。密碼房走直接加入，驗證依 §14.2 處理。若隊長改成密碼房，待審申請依 §12 由系統取消，原成員離隊後須依新密碼重新驗證。
 - 角色申請後移除同帳號在本房的看房紀錄，若帳號只有看房資格就撤銷狀態訂閱。自行取消最後一筆待審申請回到看房狀態，遭拒或系統自動取消則不自動恢復。隊長將自己的角色放進席位時也一併移除該角色的看房紀錄。
-- 自行離隊時，先鎖帳號再依序取得角色共享鎖，鎖定隊伍後重新核對名單。在同一交易把仍有效的驗證帶回看房紀錄並清除成員的驗證。最後一個角色離開仍依 C57 撤銷隊伍與聊天訂閱，前端可按最新身分重新訂閱狀態。
+- 自行離隊時，先鎖帳號再依序取得角色共享鎖，鎖定隊伍後重新核對名單。在同一交易把仍有效的驗證帶回看房紀錄並清除成員的驗證。同帳號仍有角色在隊時保有隊聊資格。最後一個角色離隊時，同交易清空該帳號在本房所有看房角色的 `chat_after_id`，保留符合條件的看房紀錄與密碼驗證，並依 C57 撤銷隊伍與聊天訂閱。前端可按最新身分重新訂閱狀態，聊天須重新進房並重算起點。
 - 被踢或因編輯移出不恢復看房資格，最後一個在隊角色被移出時清除同帳號在本房的看房紀錄。被踢累計達三次也會清除看房紀錄，即使還有其他角色在隊，之後自行離隊或取消申請也不恢復看房資格。
 - 訪客登出、過期或登入既有會員時不恢復看房。清除該訪客的看房紀錄、成員密碼驗證與 §9 的檢視授權，撤銷其狀態訂閱與原有的隊聊訂閱。只有關團才會因此清除全房資格（C85）。
 
@@ -573,7 +573,7 @@ CLOSED                       唯讀，不能修改、不能重新顯示
 - 單格刪除只允許空位。整隊編輯可在同一次儲存中先換位或明確移出原成員，再刪格。
 - 單格編輯不能清空或替換已有角色或訪客的席位。踢人、離隊或整隊編輯會一併處理該角色的活動佔用與申請。手動佔位可直接編輯或由管理者移除。
 - 隊長可直接將自己的有效角色放進空席位，仍須遵守活動排他、六格上限及同隊角色唯一。其他玩家依加入方式申請或直接入席，換格與交換走整包編輯。
-- 新增、修改、刪除席位與整隊編輯，只有隊長可做；公會隊伍另允許該公會的會長／幹部。切換未佔用席位的招募開關限隊長操作（C158）；整隊編輯帶入與該席目前相同的 `is_open`、或新增開放招募的席位不算切換；新增一開始就關閉招募的席位視同切換，限隊長（2026-12-20 Tian 確認）。
+- 新增、修改、刪除席位與整隊編輯，只有隊長可做；公會隊伍另允許該公會的會長／幹部。切換未佔用席位的招募開關限隊長操作（C158）；單格或整隊編輯帶入與該席目前相同的 `is_open`、或新增開放招募的席位不算切換；新增一開始就關閉招募的席位視同切換，限隊長（2026-12-20 Tian 確認）。
 - 已關閉的隊伍不能新增、修改、刪除席位或踢人。
 - 隊伍詳情的席位會顯示佔用者的名稱、角色代碼、職業、等級。
 - 隊伍、席位、成員任何變動都會讓隊伍版本號（`revision`）加一。

@@ -41,7 +41,8 @@ func ParseBanStatus(raw string) (BanStatus, error) {
 // Ban 是一輪封禁紀錄，管理員帳號移除後保留其操作時間。
 type Ban struct {
 	ID          uuid.UUID  `json:"id"`
-	DiscordID   string     `json:"discord_id"`
+	DiscordID   string     `json:"discord_id,omitempty" doc:"本輪對象是 Discord 身分時才有。"`
+	AccountID   *uuid.UUID `json:"account_id,omitempty" doc:"本輪對象是平台會員帳號時才有。"`
 	Reason      *string    `json:"reason"`
 	BannedBy    *uuid.UUID `json:"banned_by"`
 	BannedUntil *time.Time `json:"banned_until"`
@@ -51,9 +52,10 @@ type Ban struct {
 	Status      BanStatus  `json:"status"`
 }
 
-// BanFilter 支援精確查詢 Discord 身分或篩選封禁狀態。
+// BanFilter 可用一種對象精確查詢，另可篩選封禁狀態。
 type BanFilter struct {
 	DiscordID *string
+	AccountID *uuid.UUID
 	Status    *BanStatus
 }
 
@@ -73,10 +75,14 @@ func banOf(r sqlcgen.ListBansRow) Ban {
 	if r.LiftedAt != nil {
 		*r.LiftedAt = r.LiftedAt.UTC()
 	}
-	return Ban{
-		ID: r.ID, DiscordID: r.Subject, Reason: r.Reason, BannedBy: r.BannedBy, BannedUntil: r.BannedUntil,
+	ban := Ban{
+		ID: r.ID, AccountID: r.AccountID, Reason: r.Reason, BannedBy: r.BannedBy, BannedUntil: r.BannedUntil,
 		CreatedAt: r.CreatedAt.UTC(), LiftedAt: r.LiftedAt, LiftedBy: r.LiftedBy, Status: BanStatus(r.Status),
 	}
+	if r.Subject != nil {
+		ban.DiscordID = *r.Subject
+	}
+	return ban
 }
 
 // ListBans 使用呼叫端已驗證管理員資格的同一份唯讀快照。
@@ -84,12 +90,16 @@ func (m *Module) ListBans(ctx context.Context, q db.Querier, filter BanFilter, r
 	if req.Limit < 1 || req.Limit > page.MaxLimit || (req.After != nil && !req.After.Valid()) {
 		return page.Page[Ban]{}, apperr.ErrValidation
 	}
+	if filter.AccountID != nil && (filter.DiscordID != nil || *filter.AccountID == uuid.Nil) {
+		return page.Page[Ban]{}, ErrBanInvalid
+	}
 	if filter.DiscordID != nil && !validBanDiscordID(*filter.DiscordID) || filter.Status != nil && !filter.Status.Valid() {
 		return page.Page[Ban]{}, ErrBanInvalid
 	}
+	now := m.clock.Now().UTC()
 	args := sqlcgen.ListBansParams{
-		Subject: filter.DiscordID, Status: (*string)(filter.Status),
-		Now: m.clock.Now().UTC(), RetentionCutoff: m.clock.Now().UTC().Add(-banRetention), PageLimit: int32(req.Limit + 1),
+		Subject: filter.DiscordID, AccountID: filter.AccountID, Status: (*string)(filter.Status),
+		Now: now, RetentionCutoff: now.Add(-banRetention), PageLimit: int32(req.Limit + 1),
 	}
 	if key := req.After; key != nil {
 		args.BeforeAt, args.BeforeID = &key.CreatedAt, key.ID

@@ -32,7 +32,7 @@ func (m *Module) EnterQuickParty(ctx context.Context, p principal.Principal, in 
 	if !policy.VisitorsAllowed() {
 		return ErrJoinMethodInvalid
 	}
-	spent, charged, err := m.spendApplyPasswordAttempt(ctx, p, pre.RequiresPassword && in.Password != "", ApplyInput{
+	spent, err := m.spendApplyPasswordAttempt(ctx, p, pre.RequiresPassword && in.Password != "", ApplyInput{
 		PartyID: in.PartyID, Password: in.Password, ClientIP: in.ClientIP,
 	})
 	if err != nil {
@@ -70,7 +70,7 @@ func (m *Module) EnterQuickParty(ctx context.Context, p principal.Principal, in 
 				return err
 			}
 		}
-		verified, err := m.checkAdmissionPassword(party, access, false, in.Password, charged)
+		verified, err := m.checkAdmissionPassword(party, access, false, in.Password, len(spent) != 0)
 		if err != nil {
 			return err
 		}
@@ -82,9 +82,7 @@ func (m *Module) EnterQuickParty(ctx context.Context, p principal.Principal, in 
 		}
 		return m.recordVisits(ctx, q, party.ID, []uuid.UUID{in.CharacterID}, verified, chat)
 	})
-	if charged && !errors.Is(err, ErrPasswordIncorrect) {
-		m.refundPasswordAttempt(ctx, spent)
-	}
+	m.finishPasswordAttempt(ctx, spent, err)
 	return err
 }
 

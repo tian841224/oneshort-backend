@@ -1,6 +1,6 @@
 # ADR-DRAFT-37　角色頭像與公會圖示由後端代理讀取
 
-- 狀態　草稿。Q31 已確認（2026-12-19，Tian），C163。
+- 狀態　已由 [ADR-DRAFT-41](ADR-DRAFT-41-uploaded-icons.md) 取代（Superseded，2026-12-21）。以下保留原決策紀錄。
 - 日期　2026-12-19
 - 範圍　identity（角色頭像）、guild（公會圖示）、新增 `internal/platform/imagefetch`、新增依賴 `golang.org/x/image`
 

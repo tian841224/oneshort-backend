@@ -51,6 +51,7 @@ func (m *Module) Routes() []httpx.Route {
 		{
 			Method: http.MethodPatch, Path: "/me/session", Access: httpx.AccessSession, Handler: m.handleSwitchSessionCharacter,
 			Request: updateSessionRequest{}, Response: updateSessionResponse{},
+			ReplayVersion: "icon-v1",
 		},
 		{
 			Method: http.MethodPut, Path: "/me/pin", Access: httpx.AccessMember, Handler: m.handleUpdatePIN,
@@ -63,10 +64,12 @@ func (m *Module) Routes() []httpx.Route {
 		{
 			Method: http.MethodPost, Path: "/me/characters", Access: httpx.AccessMember, Handler: m.handleCreateCharacter,
 			Request: createCharacterRequest{}, Response: characterResponse{}, Status: http.StatusCreated,
+			ReplayVersion: "icon-v1",
 		},
 		{
 			Method: http.MethodPatch, Path: "/me/characters/:characterId", Access: httpx.AccessSession, Handler: m.handleUpdateCharacter,
 			URI: characterURI{}, Request: updateCharacterRequest{}, Response: characterResponse{},
+			ReplayVersion: "icon-v1",
 		},
 		{
 			Method: http.MethodDelete, Path: "/me/characters/:characterId", Access: httpx.AccessMember, Handler: m.handleDeleteCharacter,
@@ -75,10 +78,6 @@ func (m *Module) Routes() []httpx.Route {
 		{
 			Method: http.MethodGet, Path: "/characters/:characterId/avatar", Access: httpx.AccessPublic, RateLimit: ratelimit.MediaImage, Handler: m.handleCharacterAvatar,
 			URI: characterURI{}, Response: httpx.Image{},
-		},
-		{
-			Method: http.MethodPost, Path: "/media/previews", Access: httpx.AccessSession, RateLimit: ratelimit.MediaPreview, Handler: m.handleMediaPreview,
-			Request: mediaPreviewRequest{}, Response: httpx.Image{},
 		},
 		{
 			Method: http.MethodPost, Path: "/me/identities/discord", Access: httpx.AccessMember, Handler: m.handleLinkDiscord,
@@ -176,10 +175,11 @@ type sessionItem struct {
 	AbsoluteExpiresAt *time.Time `json:"absolute_expires_at"`
 }
 
-// meCurrentCharacter 是 GET /me 的目前角色；updated_at 供前端在頭像網址加上版本參數，換圖後不沿用快取。
+// meCurrentCharacter 是 GET /me 的目前角色與上傳圖示版本。
 type meCurrentCharacter struct {
 	meCharacter
-	UpdatedAt time.Time `json:"updated_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+	IconVersion *string   `json:"icon_version" doc:"上傳圖示的版本。null 時顯示內建 ICON，毋須發送圖片請求。有版本時在公開讀取網址附加 ?v={icon_version}。"`
 }
 
 type meResponse struct {
@@ -211,7 +211,8 @@ func (m *Module) handleGetMe(c *gin.Context) error {
 				characterItem: characterItem{ID: ch.ID, Name: ch.Name, JobClassID: ch.JobClassID, Level: ch.Level},
 				Code:          ch.Code,
 			},
-			UpdatedAt: ch.UpdatedAt.UTC(),
+			UpdatedAt:   ch.UpdatedAt.UTC(),
+			IconVersion: ch.IconVersion,
 		}
 	}
 	c.JSON(http.StatusOK, resp)

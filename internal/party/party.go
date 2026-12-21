@@ -35,6 +35,7 @@ type partyIdentity interface {
 	LockSession(context.Context, db.Tx, principal.Principal) (principal.Principal, error)
 	LockSessionWithAccounts(context.Context, db.Tx, principal.Principal, []uuid.UUID) (principal.Principal, error)
 	LockOwnedCharacter(context.Context, db.Tx, principal.Principal, uuid.UUID) (identity.Character, principal.Principal, error)
+	LockOwnedCharacters(context.Context, db.Tx, principal.Principal, []uuid.UUID) (principal.Principal, error)
 	LockCharacterShared(context.Context, db.Tx, uuid.UUID) (identity.Character, error)
 	LockCharacters(context.Context, db.Tx, []uuid.UUID) ([]identity.Character, error)
 	HasDiscordIdentity(context.Context, db.Querier, uuid.UUID) (bool, error)

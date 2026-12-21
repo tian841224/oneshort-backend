@@ -157,7 +157,8 @@ rules:
 **輸入與資訊洩漏**
 - 超過 1 MB 的 body → 413；超過字元上限的 Unicode 字串（含組合字元、emoji）→ 驗證失敗，資料庫 `CHECK` 也擋得住。
 - `_html` 欄位送 XSS 語料（`testdata/xss/*.txt`）→ 儲存結果只剩白名單標籤；純文字欄位原樣儲存不跳脫。
-- （日後有上傳功能時）上傳偽裝副檔名與 Content-Type 的檔案、polyglot 檔案 → 依 magic bytes 拒絕。
+- 角色與公會上傳圖示時，不信任檔名或宣告的媒體類型。測試無效 Base64、偽裝為圖片的文字、截斷檔、容量與長寬邊界、跨帳號共用來源 IP 額度、解碼等待額滿及取消。公開讀取必須使用驗證後的 MIME 類型與 `nosniff`，不傳送 `Set-Cookie`。
+- 上傳安全演練應涵蓋偽裝副檔名、偽造 Content-Type 和複合格式檔案（polyglot）的拒絕案例，核對檔頭與實際格式。一般解碼成功不足以證明複合格式檢查通過。
 - 刻意觸發內部錯誤 → 回應是通用 `SYSTEM_INTERNAL_ERROR`，不含 SQL、堆疊、Redis key。
 - `APP_ENV=demo`、`production` 組態下，`/dev/sessions`、`/debug/pprof` 不存在（404）。
 
@@ -220,7 +221,7 @@ AI agent 開任何 PR 之前，**必須**先在 Claude Code 執行 `/security-re
 |---|---|---|
 | Schemathesis（待匯出 OpenAPI 規格後執行） | 每個 operation 少量範例，檢查：不得 5xx、回應符合 schema、狀態碼有在規格中宣告 | 範例數提高、啟用 stateful 測試（依 response link 串接操作） |
 | OWASP ZAP | API 被動掃描：Automation Framework 匯入 OpenAPI、以 `MemberA` 身分送出請求、只跑被動規則（安全標頭、cookie 屬性、資訊洩漏） | `zap-api-scan` 主動掃描（注入、路徑穿越等），分別以 `Anon`、`GuestA`、`MemberA` 身分各跑一次 |
-| Go fuzzing | 種子語料隨單元測試執行（`go test` 會自動跑 `testdata/fuzz` 內的語料） | 每個 fuzz 目標跑 5 分鐘：`sanitize`、攻略模板 JSON 驗證、角色代碼正規化（日後有上傳功能時加入 magic bytes 驗證） |
+| Go fuzzing | 種子語料隨單元測試執行（`go test` 會自動跑 `testdata/fuzz` 內的語料） | 每個 fuzz 目標跑 5 分鐘，範圍包含 `sanitize`、攻略模板 JSON 驗證、角色代碼正規化、圖示上傳的檔頭（magic bytes）與格式驗證 |
 | govulncheck、Trivy | （已在 L1） | 對 `master` 與最新發布的 image 重跑，抓「程式沒改但新公開的 CVE」 |
 | 例外到期檢查 | — | §2.3 |
 

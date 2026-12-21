@@ -170,7 +170,8 @@
 - [x] 契約補齊欄位限制（B-012／OS-39）請求欄位補上後端實際驗證的長度、數值範圍與數量限制，計算方式與依其他欄位決定的規則寫在欄位說明；置頂公告與跑馬燈拆成兩個請求型別（ADR-DRAFT-35）
 - [x] 席位條件語意寫進契約（B-013／OS-40）空陣列不限職業、等級含邊界且 null 不限、職業只比對 ID 完全相同、不依轉職線，寫進席位請求與回應的欄位說明（C161）
 - [x] 大廳篩選驗證（B-014／OS-41，C162）`GET /parties` 與快速加入的職業須存在、目標名稱最多 64 字、只有空白的目標不篩選，契約宣告 `level`、`job_class_id`、`target` 的限制
-- [x] 角色頭像與公會圖示驗證（B-015／OS-42，OS-37 的後端部分，C163）角色新增 `avatar_url`，角色與公會圖片儲存前實際讀取驗證，顯示與預覽由後端代理讀取並防範 SSRF（ADR-DRAFT-37）
+- [x] 角色與公會 ICON（B-015／OS-42、OS-37 的後端部分，C175）本機上傳、公開讀取與版本欄位，預設使用前端內建圖示。停用舊連結與代理（ADR-DRAFT-41）
+- [x] 架構審查修正　多角色建隊鎖序、離隊聊天、席位編輯、密碼額度、公會偏好重放、訪客升級遭拒、平台帳號封禁與回報公開範圍（C176、C177）。管理路由維持既有開放時機
 - [x] 移除帳號合併（H-9，C173）一個 Discord 只能綁在一個帳號，綁定已被占用的 Discord 回 409 `IDENTITY_DISCORD_TAKEN`。移除合併預覽、`merge_token`、`POST /me/account-merges`、`identity.merge_intents` 與 `identity.auth-cleanup`
 - [x] 歷史資料只保留七天（架構審查 H-20 保留期部分／C174）已關閉隊伍、公會聊天、配對紀錄、封禁與排程紀錄每日分批刪除，讀取期限只有 `GET /me/party-history`、`GET /guilds/{id}/messages` 與 `GET /admin/bans`；`GET /guilds/{id}/match-runs` 列出仍存在的已生成批次（其隊伍關團滿 7 天才刪），`GET /parties?guild_id=…&status=CLOSED` 與 `GET /admin/parties` 只靠每日清理縮減；新增 `party.closed-retention`、`guild.match-run-retention`、`identity.ban-retention`、`platform.job-runs-retention` 與清理條件的部分索引。第一次清理的實際耗時需在 Demo 實測
 - [ ] 7.4 API 切換收尾：使用端接入時，依 C127、C141 把回報、統計摘要與新管理路由掛進 `APIRoutes()`；移除已沒有使用端的舊 API

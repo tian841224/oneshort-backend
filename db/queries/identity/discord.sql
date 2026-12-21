@@ -36,7 +36,7 @@ SELECT EXISTS (
     SELECT 1
     FROM identity.bans
     WHERE provider = sqlc.arg(provider)
-      AND subject = sqlc.arg(subject)
+      AND subject = sqlc.arg(subject)::text
       AND lifted_at IS NULL
       AND (banned_until IS NULL OR banned_until > sqlc.arg(now))
 )::boolean;

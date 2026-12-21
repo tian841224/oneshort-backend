@@ -78,33 +78,6 @@ func TestFieldValidators(t *testing.T) {
 		testkit.RequireCode(t, err, domain.ErrInvalid.Code)
 	})
 
-	t.Run("圖示網址驗證", func(t *testing.T) {
-		for _, empty := range []string{"", "   "} {
-			got, err := domain.ValidateIconURL(empty)
-			require.NoError(t, err)
-			require.Nil(t, got)
-		}
-
-		got, err := domain.ValidateIconURL("  https://cdn.example.com/icon.png  ")
-		require.NoError(t, err)
-		require.NotNil(t, got)
-		require.Equal(t, "https://cdn.example.com/icon.png", *got)
-
-		for _, bad := range []string{
-			"http://example.com/a.png",
-			"HTTPS://example.com/a.png",
-			"javascript:alert(1)",
-			"data:image/png;base64,abc",
-			"https://",
-			"https://user:pass@example.com/a.png",
-			"https://example.com/a b.png",
-			"https://" + strings.Repeat("a", 505),
-		} {
-			_, err := domain.ValidateIconURL(bad)
-			testkit.RequireCode(t, err, domain.ErrInvalid.Code)
-		}
-	})
-
 	t.Run("人數上限與最低等級", func(t *testing.T) {
 		zero := int32(0)
 		gotCap, err := domain.ValidateCapacity(&zero, 10)
@@ -266,14 +239,12 @@ func TestGuild_UpdateThreeStateAndPasswords(t *testing.T) {
 	gid := uuid.New()
 	creator := uuid.New()
 	desc := "<p>原始介紹</p>"
-	icon := "https://example.com/old.png"
 	cap30 := int32(30)
 
 	g := domain.Rehydrate(domain.Snapshot{
 		ID:              gid,
 		Name:            "原始公會",
 		DescriptionHTML: &desc,
-		IconURL:         &icon,
 		JoinMode:        domain.JoinModeOpen,
 		Capacity:        &cap30,
 		MinLevel:        50,
@@ -295,7 +266,6 @@ func TestGuild_UpdateThreeStateAndPasswords(t *testing.T) {
 	hash1 := "bcrypt-hash-1"
 	err = g.Update(domain.UpdatePatch{
 		Description: opt.Of(domain.SanitizedHTML{}), // 清洗後無文字 → 清空
-		IconURL:     opt.Null[string](),
 		JoinMode:    opt.Of(domain.JoinModePassword),
 		NewPassword: &hash1,
 		Capacity:    opt.Of(int32(0)), // 0 → 無上限
@@ -304,7 +274,6 @@ func TestGuild_UpdateThreeStateAndPasswords(t *testing.T) {
 	require.NoError(t, err)
 	s := g.Snapshot()
 	require.Nil(t, s.DescriptionHTML)
-	require.Nil(t, s.IconURL)
 	require.Equal(t, domain.JoinModePassword, s.JoinMode)
 	require.NotNil(t, s.PasswordHash)
 	require.Equal(t, hash1, *s.PasswordHash)

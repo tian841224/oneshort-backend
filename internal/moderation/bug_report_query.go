@@ -28,8 +28,12 @@ type bugReport struct {
 
 type adminBugReport struct {
 	bugReport
-	Contact           *string    `json:"contact"`
-	ReporterAccountID *uuid.UUID `json:"reporter_account_id"`
+	Visibility        reportVisibility `json:"visibility"`
+	HiddenAt          *time.Time       `json:"hidden_at"`
+	HiddenBy          *uuid.UUID       `json:"hidden_by"`
+	HiddenReason      *string          `json:"hidden_reason"`
+	Contact           *string          `json:"contact"`
+	ReporterAccountID *uuid.UUID       `json:"reporter_account_id"`
 }
 
 func adminBugReportOf(r sqlcgen.ModerationBugReport) adminBugReport {
@@ -39,6 +43,7 @@ func adminBugReportOf(r sqlcgen.ModerationBugReport) adminBugReport {
 			DeveloperReply: r.DeveloperReply, CreatedAt: r.CreatedAt.UTC(), UpdatedAt: r.UpdatedAt.UTC(),
 		},
 		Contact: r.Contact, ReporterAccountID: r.ReporterAccountID,
+		Visibility: reportVisibility(r.Visibility), HiddenAt: r.HiddenAt, HiddenBy: r.HiddenBy, HiddenReason: r.HiddenReason,
 	}
 }
 

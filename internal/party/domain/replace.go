@@ -68,13 +68,12 @@ func (in Replacement) TogglesSlotOpen(current []RosterSlot) bool {
 	}
 	for _, s := range in.Slots {
 		if s.ID == nil {
-			if val, ok := s.Edit.IsOpen.Value(); ok && !val {
+			if s.Edit.TogglesOpen(true) {
 				return true
 			}
 			continue
 		}
-		val, ok := s.Edit.IsOpen.Value()
-		if was, known := open[*s.ID]; ok && known && was != val {
+		if was, known := open[*s.ID]; known && s.Edit.TogglesOpen(was) {
 			return true
 		}
 	}

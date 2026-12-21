@@ -90,6 +90,12 @@ func (m *Module) removeMembers(ctx context.Context, p principal.Principal, party
 			if err := m.restoreVisits(ctx, q, party, plan.AccountID, plan.CharacterIDs); err != nil {
 				return err
 			}
+			// 最後一個角色離隊時，分身原有的看房紀錄也必須重新進房才可聊天。
+			if plan.Revoke {
+				if err := q.ClearAccountVisitorChat(ctx, sqlcgen.ClearAccountVisitorChatParams{PartyID: partyID, AccountID: plan.AccountID}); err != nil {
+					return fmt.Errorf("party: 清除離隊帳號的看房隊聊起點失敗: %w", err)
+				}
+			}
 		}
 		if err := m.endMemberships(ctx, tx, party, plan); err != nil {
 			return err

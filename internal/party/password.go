@@ -1,6 +1,5 @@
 // 用途：隊伍密碼驗證：驗證成功時記下 24 小時的「檢視詳情」授權，
-// 授權不代表成員資格。限流類別 party_password 只計密碼錯誤：比對前先扣額度，密碼正確再退還，
-// 這樣平行送出大量猜測也擋得住。限流呼叫 Redis，所以放在交易之外。
+// 授權不代表成員資格。密碼額度在交易外預扣，只有密碼錯誤才計次。
 
 package party
 
@@ -71,10 +70,7 @@ func (m *Module) VerifyPassword(ctx context.Context, p principal.Principal, in V
 		}
 		return nil
 	})
-	// 只有比對出密碼錯誤才保留額度；隊伍沒有密碼或交易在比對前就失敗都不是密碼猜測。
-	if !errors.Is(err, ErrPasswordIncorrect) {
-		m.refundPasswordAttempt(ctx, spent)
-	}
+	m.finishPasswordAttempt(ctx, spent, err)
 	return err
 }
 
@@ -103,38 +99,45 @@ func (m *Module) checkAdmissionPassword(party lockedParty, access sqlcgen.GetPar
 	return true, nil
 }
 
-// passwordSpend 記錄這次扣掉了哪些額度，退還時一一還回去。
-type passwordSpend struct {
-	subjects map[ratelimit.Class]string
-}
+// passwordSpend 保留兩層額度各自的預扣位置。
+type passwordSpend []ratelimit.Reservation
 
 // spendPasswordAttempt 先扣「同帳號對同一隊」與「同 IP」兩層額度；任一層超過就整次拒絕並退還已扣的那層。
 func (m *Module) spendPasswordAttempt(ctx context.Context, accountID uuid.UUID, in VerifyPasswordInput) (passwordSpend, error) {
-	acct := accountID.String() + ":" + in.PartyID.String()
-	d, err := m.limiter.Allow(ctx, ratelimit.PartyPassword, acct)
-	if err != nil {
-		return passwordSpend{}, fmt.Errorf("party.VerifyPassword: 限流判斷失敗: %w", err)
+	spent := make(passwordSpend, 0, 2)
+	for _, limit := range []struct {
+		class   ratelimit.Class
+		subject string
+	}{
+		{ratelimit.PartyPassword, accountID.String() + ":" + in.PartyID.String()},
+		{ratelimit.PartyPasswordIP, in.ClientIP},
+	} {
+		d, err := m.limiter.Reserve(ctx, limit.class, limit.subject)
+		if err != nil {
+			m.refundPasswordAttempt(ctx, spent)
+			return nil, fmt.Errorf("party.VerifyPassword: 限流判斷失敗: %w", err)
+		}
+		if !d.Allowed {
+			m.refundPasswordAttempt(ctx, spent)
+			return nil, apperr.ErrRateLimited.WithRetryAfter(d.RetryAfter)
+		}
+		spent = append(spent, d)
 	}
-	if !d.Allowed {
-		return passwordSpend{}, apperr.ErrRateLimited.WithRetryAfter(d.RetryAfter)
-	}
-	d, err = m.limiter.Allow(ctx, ratelimit.PartyPasswordIP, in.ClientIP)
-	if err != nil {
-		m.refundPasswordAttempt(ctx, passwordSpend{subjects: map[ratelimit.Class]string{ratelimit.PartyPassword: acct}})
-		return passwordSpend{}, fmt.Errorf("party.VerifyPassword: 限流判斷失敗: %w", err)
-	}
-	if !d.Allowed {
-		m.refundPasswordAttempt(ctx, passwordSpend{subjects: map[ratelimit.Class]string{ratelimit.PartyPassword: acct}})
-		return passwordSpend{}, apperr.ErrRateLimited.WithRetryAfter(d.RetryAfter)
-	}
-	return passwordSpend{subjects: map[ratelimit.Class]string{ratelimit.PartyPassword: acct, ratelimit.PartyPasswordIP: in.ClientIP}}, nil
+	return spent, nil
 }
 
-// refundPasswordAttempt 退還額度；失敗只記 log，不影響已經完成的驗證結果。
+// 交易重試結束後才結算。只有實際比對出密碼錯誤才保留額度。
+func (m *Module) finishPasswordAttempt(ctx context.Context, spent passwordSpend, result error) {
+	if !errors.Is(result, ErrPasswordIncorrect) {
+		m.refundPasswordAttempt(ctx, spent)
+	}
+}
+
+// 請求取消後仍要退回原本的額度，Redis 操作本身有逾時限制。
 func (m *Module) refundPasswordAttempt(ctx context.Context, s passwordSpend) {
-	for class, subject := range s.subjects {
-		if err := m.limiter.Refund(ctx, class, subject); err != nil {
-			m.logger.WarnContext(ctx, "退還隊伍密碼限流額度失敗", "class", string(class), "error", err)
+	for _, reservation := range s {
+		if err := reservation.Refund(context.WithoutCancel(ctx)); err != nil {
+			m.logger.WarnContext(ctx, "退還隊伍密碼限流額度失敗", "error", err)
 		}
 	}
 }

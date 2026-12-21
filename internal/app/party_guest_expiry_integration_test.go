@@ -233,3 +233,28 @@ func TestPartyGuestExpiry_DiscordRegistrationKeepsSeatAndVisit(t *testing.T) {
 	require.Zero(t, s.partyRevocations(t, own.ID, guest))
 	require.Zero(t, s.outboxCount(t, "party.closed", own.ID))
 }
+
+func TestPartyGuestExpiry_BannedDiscordEndsGuestDuringRegistration(t *testing.T) {
+	s, dc := newIdentityServerWithDiscord(t)
+	guest := s.guestActor(t)
+	player := s.member(t, "BANNEXT", 70)
+	room := s.approvalParty(t, guest, s.firstRaidTargetID(t))
+	application, _ := s.apply(t, player, room.ID, "", http.StatusCreated)
+	s.review(t, guest, room.ID, application.ID, "accept", http.StatusOK)
+	_, err := s.pool.Exec(t.Context(), `INSERT INTO identity.bans (id, provider, subject, created_at)
+		VALUES ($1, 'DISCORD', '196412345678900123', $2)`, uuid.New(), s.clk.Now())
+	require.NoError(t, err)
+
+	res, token := guestDiscordLogin(t, s, dc, guest.token, "196412345678900123")
+	require.Equal(t, http.StatusForbidden, res.status, string(res.body))
+	require.Equal(t, "IDENTITY_ACCOUNT_BANNED", problem(t, res).Code)
+	require.Empty(t, token)
+	after := s.partyDetail(t, player, room.ID)
+	require.True(t, after.Viewer.IsManager)
+	require.Nil(t, after.Slots[0].Member)
+	require.Equal(t, "RECRUITING", after.Status)
+	n, err := s.container.Identity.ExpireInactiveGuests(t.Context())
+	require.NoError(t, err)
+	require.Zero(t, n)
+	require.Equal(t, after.Revision, s.partyDetail(t, player, room.ID).Revision)
+}

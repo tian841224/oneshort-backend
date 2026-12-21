@@ -50,6 +50,12 @@ ORDER BY c.account_id;
 UPDATE party.party_visitors SET chat_after_id = NULL
 WHERE party_id = sqlc.arg(party_id) AND chat_after_id IS NOT NULL;
 
+-- name: ClearAccountVisitorChat :exec
+UPDATE party.party_visitors AS v SET chat_after_id = NULL
+FROM identity.character_profiles_v AS c
+WHERE v.party_id = sqlc.arg(party_id) AND c.id = v.character_id
+  AND c.account_id = sqlc.arg(account_id) AND v.chat_after_id IS NOT NULL;
+
 -- name: DeletePartyVisit :exec
 DELETE FROM party.party_visitors
 WHERE party_id = sqlc.arg(party_id) AND character_id = sqlc.arg(character_id);

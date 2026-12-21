@@ -108,13 +108,10 @@ VALUES (
 );
 
 -- name: HasActiveBanForAccount :one
--- 檢查帳號綁定的外部登入方式目前是否有效封禁（未解除且未過期）。
+-- 平台帳號或目前綁定的 Discord 任一仍有效封禁，就不能登入。
 SELECT EXISTS (
-    SELECT 1
-    FROM identity.auth_identities AS i
-    JOIN identity.bans AS b ON b.provider = i.provider AND b.subject = i.subject
-    WHERE i.account_id = sqlc.arg(account_id)
-      AND b.lifted_at IS NULL
+    SELECT 1 FROM identity.unlifted_account_bans_v AS b
+    WHERE b.account_id = sqlc.arg(account_id)::uuid
       AND (b.banned_until IS NULL OR b.banned_until > sqlc.arg(now))
 )::boolean;
 

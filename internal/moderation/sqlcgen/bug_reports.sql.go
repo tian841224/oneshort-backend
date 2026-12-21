@@ -13,7 +13,7 @@ import (
 )
 
 const getAdminBugReport = `-- name: GetAdminBugReport :one
-SELECT id, title, description, contact, status, developer_reply, reporter_account_id, created_at, updated_at FROM moderation.bug_reports WHERE id = $1
+SELECT id, title, description, contact, status, developer_reply, reporter_account_id, created_at, updated_at, visibility, hidden_at, hidden_by, hidden_reason FROM moderation.bug_reports WHERE id = $1
 `
 
 func (q *Queries) GetAdminBugReport(ctx context.Context, id uuid.UUID) (ModerationBugReport, error) {
@@ -29,12 +29,16 @@ func (q *Queries) GetAdminBugReport(ctx context.Context, id uuid.UUID) (Moderati
 		&i.ReporterAccountID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Visibility,
+		&i.HiddenAt,
+		&i.HiddenBy,
+		&i.HiddenReason,
 	)
 	return i, err
 }
 
 const getBugReportForUpdate = `-- name: GetBugReportForUpdate :one
-SELECT id, title, description, contact, status, developer_reply, reporter_account_id, created_at, updated_at FROM moderation.bug_reports WHERE id = $1 FOR UPDATE
+SELECT id, title, description, contact, status, developer_reply, reporter_account_id, created_at, updated_at, visibility, hidden_at, hidden_by, hidden_reason FROM moderation.bug_reports WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetBugReportForUpdate(ctx context.Context, id uuid.UUID) (ModerationBugReport, error) {
@@ -50,6 +54,10 @@ func (q *Queries) GetBugReportForUpdate(ctx context.Context, id uuid.UUID) (Mode
 		&i.ReporterAccountID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Visibility,
+		&i.HiddenAt,
+		&i.HiddenBy,
+		&i.HiddenReason,
 	)
 	return i, err
 }
@@ -58,7 +66,7 @@ const insertBugReport = `-- name: InsertBugReport :one
 
 INSERT INTO moderation.bug_reports (id, title, description, contact, reporter_account_id, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $6)
-RETURNING id, title, description, contact, status, developer_reply, reporter_account_id, created_at, updated_at
+RETURNING id, title, description, contact, status, developer_reply, reporter_account_id, created_at, updated_at, visibility, hidden_at, hidden_by, hidden_reason
 `
 
 type InsertBugReportParams struct {
@@ -91,12 +99,16 @@ func (q *Queries) InsertBugReport(ctx context.Context, arg InsertBugReportParams
 		&i.ReporterAccountID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Visibility,
+		&i.HiddenAt,
+		&i.HiddenBy,
+		&i.HiddenReason,
 	)
 	return i, err
 }
 
 const listAdminBugReports = `-- name: ListAdminBugReports :many
-SELECT id, title, description, contact, status, developer_reply, reporter_account_id, created_at, updated_at FROM moderation.bug_reports
+SELECT id, title, description, contact, status, developer_reply, reporter_account_id, created_at, updated_at, visibility, hidden_at, hidden_by, hidden_reason FROM moderation.bug_reports
 WHERE (created_at, id) < (COALESCE($1::timestamptz, 'infinity'::timestamptz), $2::uuid)
 ORDER BY created_at DESC, id DESC
 LIMIT $3
@@ -127,6 +139,10 @@ func (q *Queries) ListAdminBugReports(ctx context.Context, arg ListAdminBugRepor
 			&i.ReporterAccountID,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Visibility,
+			&i.HiddenAt,
+			&i.HiddenBy,
+			&i.HiddenReason,
 		); err != nil {
 			return nil, err
 		}
@@ -139,7 +155,7 @@ func (q *Queries) ListAdminBugReports(ctx context.Context, arg ListAdminBugRepor
 }
 
 const listAdminBugReportsByStatus = `-- name: ListAdminBugReportsByStatus :many
-SELECT id, title, description, contact, status, developer_reply, reporter_account_id, created_at, updated_at FROM moderation.bug_reports
+SELECT id, title, description, contact, status, developer_reply, reporter_account_id, created_at, updated_at, visibility, hidden_at, hidden_by, hidden_reason FROM moderation.bug_reports
 WHERE status = $1
   AND (created_at, id) < (COALESCE($2::timestamptz, 'infinity'::timestamptz), $3::uuid)
 ORDER BY created_at DESC, id DESC
@@ -177,6 +193,10 @@ func (q *Queries) ListAdminBugReportsByStatus(ctx context.Context, arg ListAdmin
 			&i.ReporterAccountID,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Visibility,
+			&i.HiddenAt,
+			&i.HiddenBy,
+			&i.HiddenReason,
 		); err != nil {
 			return nil, err
 		}
@@ -192,6 +212,7 @@ const listPublicBugReports = `-- name: ListPublicBugReports :many
 WITH recent AS (
     SELECT id, title, description, status, developer_reply, created_at, updated_at
     FROM moderation.bug_reports
+    WHERE visibility = 'PUBLIC'
     ORDER BY created_at DESC, id DESC
     LIMIT 50
 )
@@ -247,11 +268,37 @@ func (q *Queries) ListPublicBugReports(ctx context.Context, arg ListPublicBugRep
 	return items, nil
 }
 
+const logBugReportVisibility = `-- name: LogBugReportVisibility :exec
+INSERT INTO moderation.bug_report_visibility_log (report_id, actor_id, visibility, reason, changed_at)
+VALUES ($1, $2, $3, $4, $5)
+`
+
+type LogBugReportVisibilityParams struct {
+	ReportID   uuid.UUID
+	ActorID    uuid.UUID
+	Visibility string
+	Reason     *string
+	ChangedAt  time.Time
+}
+
+func (q *Queries) LogBugReportVisibility(ctx context.Context, arg LogBugReportVisibilityParams) error {
+	_, err := q.db.Exec(ctx, logBugReportVisibility,
+		arg.ReportID,
+		arg.ActorID,
+		arg.Visibility,
+		arg.Reason,
+		arg.ChangedAt,
+	)
+	return err
+}
+
 const updateBugReport = `-- name: UpdateBugReport :one
 UPDATE moderation.bug_reports
-SET status = $2, developer_reply = $3, updated_at = GREATEST(updated_at, $4::timestamptz)
+SET status = $2, developer_reply = $3, updated_at = GREATEST(updated_at, $4::timestamptz),
+    visibility = $5, hidden_at = $6,
+    hidden_by = $7, hidden_reason = $8
 WHERE id = $1
-RETURNING id, title, description, contact, status, developer_reply, reporter_account_id, created_at, updated_at
+RETURNING id, title, description, contact, status, developer_reply, reporter_account_id, created_at, updated_at, visibility, hidden_at, hidden_by, hidden_reason
 `
 
 type UpdateBugReportParams struct {
@@ -259,6 +306,10 @@ type UpdateBugReportParams struct {
 	Status         string
 	DeveloperReply *string
 	ChangedAt      time.Time
+	Visibility     string
+	HiddenAt       *time.Time
+	HiddenBy       *uuid.UUID
+	HiddenReason   *string
 }
 
 func (q *Queries) UpdateBugReport(ctx context.Context, arg UpdateBugReportParams) (ModerationBugReport, error) {
@@ -267,6 +318,10 @@ func (q *Queries) UpdateBugReport(ctx context.Context, arg UpdateBugReportParams
 		arg.Status,
 		arg.DeveloperReply,
 		arg.ChangedAt,
+		arg.Visibility,
+		arg.HiddenAt,
+		arg.HiddenBy,
+		arg.HiddenReason,
 	)
 	var i ModerationBugReport
 	err := row.Scan(
@@ -279,6 +334,10 @@ func (q *Queries) UpdateBugReport(ctx context.Context, arg UpdateBugReportParams
 		&i.ReporterAccountID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Visibility,
+		&i.HiddenAt,
+		&i.HiddenBy,
+		&i.HiddenReason,
 	)
 	return i, err
 }

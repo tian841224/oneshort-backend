@@ -73,7 +73,7 @@ oneshort-backend/
 │   │   ├── outbox/                # Enqueue、派送者、保留清除（查詢產生到 outbox/sqlcgen）
 │   │   ├── realtime/              # rt:control 控制頻道（1.4 起）；Event 型別、Redis pub/sub、WebSocket gateway、連線上限、RoomAuthorizer／ClientOpHandler
 │   │   ├── idempotency/           # Idempotency-Key 中介層與交易內登記
-│   │   ├── imagefetch/            # 依使用者提供的網址讀取圖片：只連公開位址、限制容量與格式
+│   │   ├── iconfile/              # 驗證上傳圖示的容量、格式與尺寸，限制同時解碼數
 │   │   ├── ratelimit/             # ★ GCRA（Redis Lua）+ 記憶體退回、限流類別表
 │   │   ├── crypto/                # AEAD keyring、token 產生與雜湊
 │   │   └── sanitize/              # bluemonday policy、純文字正規化與字元數

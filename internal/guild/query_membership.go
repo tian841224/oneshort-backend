@@ -60,7 +60,7 @@ func (m *Module) listMyGuilds(ctx context.Context, p principal.Principal, req pa
 				ID:              r.ID,
 				Name:            r.Name,
 				DescriptionHTML: r.DescriptionHtml,
-				IconURL:         r.IconUrl,
+				IconVersion:     r.IconVersion,
 				JoinMode:        domain.JoinMode(r.JoinMode),
 				Capacity:        r.Capacity,
 				MinLevel:        r.MinLevel,

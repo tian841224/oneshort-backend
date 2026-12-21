@@ -38,7 +38,7 @@ func (q *Queries) DeleteExpiredTelegramUpdates(ctx context.Context, arg DeleteEx
 }
 
 const findBugReportsInRange = `-- name: FindBugReportsInRange :many
-SELECT id, title, description, contact, status, developer_reply, reporter_account_id, created_at, updated_at FROM moderation.bug_reports
+SELECT id, title, description, contact, status, developer_reply, reporter_account_id, created_at, updated_at, visibility, hidden_at, hidden_by, hidden_reason FROM moderation.bug_reports
 WHERE id BETWEEN $1::uuid AND $2::uuid
 ORDER BY id
 LIMIT 2
@@ -69,6 +69,10 @@ func (q *Queries) FindBugReportsInRange(ctx context.Context, arg FindBugReportsI
 			&i.ReporterAccountID,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Visibility,
+			&i.HiddenAt,
+			&i.HiddenBy,
+			&i.HiddenReason,
 		); err != nil {
 			return nil, err
 		}
@@ -81,7 +85,7 @@ func (q *Queries) FindBugReportsInRange(ctx context.Context, arg FindBugReportsI
 }
 
 const listUnfinishedBugReports = `-- name: ListUnfinishedBugReports :many
-SELECT id, title, description, contact, status, developer_reply, reporter_account_id, created_at, updated_at FROM moderation.bug_reports
+SELECT id, title, description, contact, status, developer_reply, reporter_account_id, created_at, updated_at, visibility, hidden_at, hidden_by, hidden_reason FROM moderation.bug_reports
 WHERE id IN (
     (SELECT id FROM moderation.bug_reports WHERE status = 'OPEN'
      ORDER BY created_at DESC, id DESC LIMIT 10)
@@ -113,6 +117,10 @@ func (q *Queries) ListUnfinishedBugReports(ctx context.Context) ([]ModerationBug
 			&i.ReporterAccountID,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Visibility,
+			&i.HiddenAt,
+			&i.HiddenBy,
+			&i.HiddenReason,
 		); err != nil {
 			return nil, err
 		}
