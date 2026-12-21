@@ -274,6 +274,7 @@ func nonNullIdentity(t *testing.T) map[string]nonNullCase {
 	return map[string]nonNullCase{
 		key + "name":         patch("name", "新名字", "IDENTITY_PROFILE_INVALID"),
 		key + "code":         patch("code", "NNIDEN2", "IDENTITY_CODE_INVALID"),
+		key + "player_code":  patch("player_code", "GAME123", "IDENTITY_PLAYER_CODE_INVALID"),
 		key + "job_class_id": patch("job_class_id", 100, "IDENTITY_PROFILE_INVALID"),
 		key + "level":        patch("level", 81, "IDENTITY_PROFILE_INVALID"),
 		key + "is_active":    patch("is_active", true, "IDENTITY_PROFILE_INVALID"),

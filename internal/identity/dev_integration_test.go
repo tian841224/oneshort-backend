@@ -57,6 +57,10 @@ func TestCreateDevSession_AutoCreatesAndLogsInExisting(t *testing.T) {
 	require.Equal(t, principal.KindMember, res1.Kind)
 	require.False(t, res1.IsAdmin)
 	require.Equal(t, "DEV1", res1.Character.Code)
+	var playerCode *string
+	require.NoError(t, pool.QueryRow(ctx, `SELECT player_code FROM identity.characters WHERE id = $1`, res1.Character.ID).Scan(&playerCode))
+	require.NotNil(t, playerCode)
+	require.Regexp(t, "^[A-Z0-9]{6,8}$", *playerCode)
 	require.Equal(t, "DEV1", res1.Character.Name)
 	require.Equal(t, int16(0), res1.Character.JobClassID)
 	require.Equal(t, int16(100), res1.Character.Level)

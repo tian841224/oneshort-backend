@@ -71,7 +71,7 @@ func TestMessagingAPI_NotificationsLifecycle(t *testing.T) {
 	// 建立訪客與兩個會員帳號。
 	guestToken := s.guest(t)
 	regA, cookiesA := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
-		`{"code":"MSGUSRA","pin":"1234","name":"通知收件人","job_class_id":100,"level":50}`)
+		`{"player_code":"TEST0060","code":"MSGUSRA","pin":"1234","name":"通知收件人","job_class_id":100,"level":50}`)
 	require.Equal(t, http.StatusOK, regA.status, string(regA.body))
 	tokenA := cookiesA[0].Value
 	var bodyA struct {
@@ -85,7 +85,7 @@ func TestMessagingAPI_NotificationsLifecycle(t *testing.T) {
 	regA.decode(t, &bodyA)
 
 	regB, cookiesB := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
-		`{"code":"MSGUSRB","pin":"1234","name":"觸發玩家","job_class_id":100,"level":80}`)
+		`{"player_code":"TEST0061","code":"MSGUSRB","pin":"1234","name":"觸發玩家","job_class_id":100,"level":80}`)
 	require.Equal(t, http.StatusOK, regB.status, string(regB.body))
 	tokenB := cookiesB[0].Value
 	var bodyB struct {
@@ -235,7 +235,7 @@ func TestMessaging_NotificationCreatedEndToEndOutboxToWebSocket(t *testing.T) {
 	s := identityServer{srv: srv, pool: c.Pool}
 
 	regA, cookiesA := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
-		`{"code":"WSNOTIFA","pin":"1234","name":"收件玩家","job_class_id":100,"level":50}`)
+		`{"player_code":"TEST0062","code":"WSNOTIFA","pin":"1234","name":"收件玩家","job_class_id":100,"level":50}`)
 	require.Equal(t, http.StatusOK, regA.status, string(regA.body))
 	tokenA := cookiesA[0].Value
 	var bodyA struct {
@@ -246,7 +246,7 @@ func TestMessaging_NotificationCreatedEndToEndOutboxToWebSocket(t *testing.T) {
 	regA.decode(t, &bodyA)
 
 	regB, cookiesB := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
-		`{"code":"WSNOTIFB","pin":"1234","name":"旁觀玩家","job_class_id":100,"level":90}`)
+		`{"player_code":"TEST0063","code":"WSNOTIFB","pin":"1234","name":"旁觀玩家","job_class_id":100,"level":90}`)
 	require.Equal(t, http.StatusOK, regB.status, string(regB.body))
 	tokenB := cookiesB[0].Value
 	var bodyB struct {

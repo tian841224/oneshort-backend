@@ -63,7 +63,7 @@ func TestPartyGuestConflict_KeepsDeactivatedMemberSeatWithoutAdoptingGuest(t *te
 	subject := uuid.NewString()
 	registered, token := guestDiscordLogin(t, s, dc, "", subject)
 	require.Equal(t, http.StatusOK, registered.status)
-	created, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), token, `{"code":"OLDMAIN","name":"原會員","job_class_id":100,"level":60}`)
+	created, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), token, `{"player_code":"TEST0066","code":"OLDMAIN","name":"原會員","job_class_id":100,"level":60}`)
 	require.Equal(t, http.StatusCreated, created.status, string(created.body))
 	var ch struct{ ID uuid.UUID }
 	created.decode(t, &ch)
@@ -251,7 +251,7 @@ func TestPartyGuestConflict_MemberApplicationsSurviveGuestExit(t *testing.T) {
 	subject := uuid.NewString()
 	registered, token := guestDiscordLogin(t, s, dc, "", subject)
 	require.Equal(t, 200, registered.status)
-	created, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), token, `{"code":"WAITMAIN","name":"候補","job_class_id":100,"level":60}`)
+	created, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), token, `{"player_code":"TEST0067","code":"WAITMAIN","name":"候補","job_class_id":100,"level":60}`)
 	require.Equal(t, 201, created.status)
 	var ch struct{ ID uuid.UUID }
 	created.decode(t, &ch)

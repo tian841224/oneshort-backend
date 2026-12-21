@@ -219,8 +219,14 @@ func TestPartyGuestExpiry_DiscordRegistrationKeepsSeatAndVisit(t *testing.T) {
 	other, _ := s.createParty(t, host, createBody(host.characterID, raid,
 		`"kind":"QUICK"`, `"slots":[{},{}]`, `"requires_password":true`, `"password":"room"`), 201)
 	s.enterQuick(t, guest, other.ID, "room", 204)
-	registered, token := guestDiscordLogin(t, s, dc, guest.token, uuid.NewString())
+	grant := s.pendingUpgrade(t, dc, guest.token, uuid.NewString())
+	require.Equal(t, own, s.partyDetail(t, guest, own.ID))
+	require.True(t, s.partyDetail(t, guest, other.ID).Viewer.IsVisitor)
+	registered, cookies := s.confirmUpgrade(t, guest.token, grant, `{"name":"阿明","job_class_id":0,"level":1,"player_code":"SEAT01"}`)
 	require.Equal(t, 200, registered.status, string(registered.body))
+	session := findCookie(cookies, "oneshort_session")
+	require.NotNil(t, session)
+	token := session.Value
 	var response map[string]any
 	registered.decode(t, &response)
 	require.NotContains(t, response, "guest_merge")

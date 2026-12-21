@@ -31,11 +31,11 @@ func (q *Queries) CreateMemberAccount(ctx context.Context, arg CreateMemberAccou
 
 const createMemberPrimaryCharacter = `-- name: CreateMemberPrimaryCharacter :exec
 INSERT INTO identity.characters (
-    id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at
+    id, account_id, code, player_code, name, job_class_id, level, is_primary, created_at, updated_at
 )
 VALUES (
-    $1, $2, $3, $4,
-    $5, $6, true, $7, $7
+    $1, $2, $3, $4, $5,
+    $6, $7, true, $8, $8
 )
 `
 
@@ -43,6 +43,7 @@ type CreateMemberPrimaryCharacterParams struct {
 	ID         uuid.UUID
 	AccountID  uuid.UUID
 	Code       *string
+	PlayerCode *string
 	Name       string
 	JobClassID int16
 	Level      int16
@@ -54,6 +55,7 @@ func (q *Queries) CreateMemberPrimaryCharacter(ctx context.Context, arg CreateMe
 		arg.ID,
 		arg.AccountID,
 		arg.Code,
+		arg.PlayerCode,
 		arg.Name,
 		arg.JobClassID,
 		arg.Level,
@@ -417,17 +419,19 @@ func (q *Queries) UpgradeGuestAccount(ctx context.Context, arg UpgradeGuestAccou
 const upgradeGuestCharacter = `-- name: UpgradeGuestCharacter :execrows
 UPDATE identity.characters
 SET code = $1,
-    name = $2,
-    job_class_id = $3,
-    level = $4,
-    updated_at = $5
-WHERE id = $6
-  AND account_id = $7
+    player_code = $2,
+    name = $3,
+    job_class_id = $4,
+    level = $5,
+    updated_at = $6
+WHERE id = $7
+  AND account_id = $8
   AND deleted_at IS NULL
 `
 
 type UpgradeGuestCharacterParams struct {
 	Code       *string
+	PlayerCode *string
 	Name       string
 	JobClassID int16
 	Level      int16
@@ -436,10 +440,11 @@ type UpgradeGuestCharacterParams struct {
 	AccountID  uuid.UUID
 }
 
-// 訪客原地升級時覆蓋角色資料並補上角色代碼。
+// 訪客原地升級時寫入確認後的資料與玩家代碼，只有快速登入會提供角色代碼。
 func (q *Queries) UpgradeGuestCharacter(ctx context.Context, arg UpgradeGuestCharacterParams) (int64, error) {
 	result, err := q.db.Exec(ctx, upgradeGuestCharacter,
 		arg.Code,
+		arg.PlayerCode,
 		arg.Name,
 		arg.JobClassID,
 		arg.Level,

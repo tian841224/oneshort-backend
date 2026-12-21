@@ -34,6 +34,10 @@ func TestSeedDemo_CreatesThreeIdentitiesAndIsIdempotent(t *testing.T) {
 	require.Equal(t, 4, count(t, pool, "characters"))
 	require.Equal(t, 1, count(t, pool, "sessions"))
 
+	var assigned int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(DISTINCT player_code) FROM identity.characters WHERE code IS NOT NULL`).Scan(&assigned))
+	require.Equal(t, 3, assigned)
+
 	// 驗證管理員與一般會員都可以直接用 PIN 1234 快速登入，且管理員標記正確。
 	adminRes, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{
 		Code: "ADMIN01", PIN: "1234", IP: netip.MustParseAddr("127.0.0.1"),
@@ -65,7 +69,7 @@ func TestSeedDemo_CreatesThreeIdentitiesAndIsIdempotent(t *testing.T) {
 		guestExpired *time.Time
 	)
 	err = pool.QueryRow(ctx, `
-		SELECT a.kind, a.is_admin, a.pin_hash IS NULL, c.code IS NULL, s.expires_at, a.guest_expired_at
+		SELECT a.kind, a.is_admin, a.pin_hash IS NULL, c.code IS NULL AND c.player_code IS NULL, s.expires_at, a.guest_expired_at
 		FROM identity.accounts a
 		JOIN identity.characters c ON c.account_id = a.id
 		JOIN identity.sessions s ON s.account_id = a.id
@@ -127,7 +131,7 @@ func TestSeedDemo_SkipsAccountWhenCodeAlreadyTaken(t *testing.T) {
 
 	// 先讓另一個帳號註冊 DEMO01，模擬資料庫已有手動建立的同代碼帳號。
 	_, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{
-		Code: "DEMO01", PIN: "5678", Name: ptrStr("既有玩家"), JobClassID: ptrInt16(0), Level: ptrInt(50),
+		Code: "DEMO01", PlayerCode: "TEST0034", PIN: "5678", Name: ptrStr("既有玩家"), JobClassID: ptrInt16(0), Level: ptrInt(50),
 		IP: netip.MustParseAddr("127.0.0.1"),
 	})
 	require.NoError(t, err)

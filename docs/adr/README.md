@@ -52,6 +52,8 @@
 | [ADR-DRAFT-37](ADR-DRAFT-37-image-proxy.md) | 角色頭像與公會圖示由後端代理讀取，新增 `golang.org/x/image` 與只連公開位址的圖片讀取元件 | identity、guild、platform |
 | [ADR-DRAFT-39](ADR-DRAFT-39-history-retention-lock-order.md) | 已關閉隊伍每日整隊刪除時，先刪公會配對對照再由 CASCADE 刪子表的鎖順序例外，及其與訪客清除的死鎖處理 | party、guild、identity |
 | [ADR-DRAFT-40](ADR-DRAFT-40-remove-account-merge.md) | 移除帳號合併，保留歷史帳號的識別與過濾（取代 ADR-DRAFT-32） | identity、guild、party、messaging |
+| [ADR-DRAFT-41](ADR-DRAFT-41-discord-upgrade-confirmation.md) | Discord 先辨認身分，再由原訪客確認角色並升級 | identity、HTTP 契約 |
+| [ADR-DRAFT-42](ADR-DRAFT-42-player-code-lock.md) | 玩家代碼撞碼時避免資料庫記錄鍵值 | identity、資料庫鎖 |
 
 ## 新增 ADR 的時機
 

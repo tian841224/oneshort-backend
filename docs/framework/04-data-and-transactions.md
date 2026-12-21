@@ -80,6 +80,8 @@ func InTx(ctx context.Context) bool
 
 系統公告與跑馬燈各自使用一把交易層級的集合鎖。依序取得帳號等必要的上游鎖後，用獨立 SQL 敘述取得 `pg_advisory_xact_lock(1869835588, 1)`（公告）或 `pg_advisory_xact_lock(1869835588, 2)`（跑馬燈）。接著在 `READ COMMITTED` 的下一個敘述讀取最新狀態。空集合的首次寫入、整批清空和示範公告也遵守此順序，見 [ADR-DRAFT-26](../adr/ADR-DRAFT-26-moderation-content.md)。
 
+申領玩家代碼前，先取得帳號與需要修改的既有角色鎖。以獨立 SQL 敘述取得 `pg_advisory_xact_lock(1869835590, hashtext(player_code))`，在下一個敘述查詢完整代碼。示範資料在鎖定帳號後、插入角色前，依去重後的鎖鍵升序一次鎖齊所有候選代碼，再用 `ON CONFLICT DO NOTHING` 略過已占用者。見 [ADR-DRAFT-42](../adr/ADR-DRAFT-42-player-code-lock.md)。
+
 Telegram 指令先用 `identity.LockSystemAdmin` 以 `FOR UPDATE` 鎖定固定系統帳號，另一次查詢確認無登入、外部身分及角色，再登記 `moderation.telegram_updates`。公告及跑馬燈使用上述集合鎖，回報異動只鎖該筆回報。傳送在交易提交後進行。清理工作只鎖更新編號，依收件時間及編號排序，使用 `SKIP LOCKED` 略過操作中的資料。見 [ADR-DRAFT-30](../adr/ADR-DRAFT-30-telegram-webhook.md)。
 
 歷史資料保留清理（C174）都是每批一個交易，鎖住目標列後以 `SKIP LOCKED` 略過操作中的資料，並在刪除語句再核對一次條件。刪除已關閉隊伍時先以 `FOR UPDATE SKIP LOCKED` 鎖住 `party.parties`，在同一交易呼叫 `guild.RemoveMatchRunPartyLinks` 刪除 `guild.guild_match_run_parties` 的對照，再整隊刪除。這是全域順序的明確例外：對照屬於較後面的層級，卻必須先於隊伍自己的子表（由 CASCADE 連動刪除）刪除，因為對照以 RESTRICT 外鍵指向隊伍。另一個寫入者是 `identity.guest-purge`：`DeleteExpiredGuestAccount` 刪除訪客帳號時，會經 `ON DELETE CASCADE` 在不鎖 `party.parties` 的情況下刪除其參與過、且已關閉超過 72 小時的隊伍的成員、申請、看房與密碼授權列，兩邊可能互相等待而死鎖；PostgreSQL 會中止其中一方，由排程器依既有規則重試，不會損壞資料。見 [ADR-DRAFT-39](../adr/ADR-DRAFT-39-history-retention-lock-order.md)。也不需要公會鎖，已關閉的隊伍不會再被配對寫入。配對紀錄、封禁與排程紀錄的清理只鎖要刪的列，且各自在獨立交易。刪除隊伍與刪除配對紀錄不在同一個交易。
@@ -125,6 +127,7 @@ Telegram 指令先用 `identity.LockSystemAdmin` 以 `FOR UPDATE` 鎖定固定�
 | 同隊一位隊長 | 部分唯一索引 |
 | 同隊同角色只有一筆待審申請 | 部分唯一索引 |
 | 角色代碼唯一 | 部分唯一索引 |
+| 玩家代碼唯一 | `characters_player_code_uq` 涵蓋所有非空值。交易鎖與占用查詢用來避免預期衝突進入資料庫錯誤日誌 |
 
 `platform/db` 提供 `IsUniqueViolation`、`IsForeignKeyViolation`、`IsCheckViolation`、`IsExclusionViolation`（都是 `(err, "約束名")`），store 或 app 把它翻成對應的 `apperr`（例如 `PARTY_ACTIVITY_CONFLICT`）。
 

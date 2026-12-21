@@ -81,7 +81,7 @@ type matchCandidatesResp struct {
 func (s identityServer) createSecondCharacter(t *testing.T, actor partyActor, code, name string, level int) uuid.UUID {
 	t.Helper()
 	r := s.membershipRequest(t, actor, http.MethodPost, "/me/characters",
-		fmt.Sprintf(`{"code":%q,"name":%q,"job_class_id":100,"level":%d}`, code, name, level), http.StatusCreated)
+		fmt.Sprintf(`{"code":%q,"player_code":%q,"name":%q,"job_class_id":100,"level":%d}`, code, uuid.NewString()[:8], name, level), http.StatusCreated)
 	var out struct {
 		ID uuid.UUID `json:"id"`
 	}
@@ -393,7 +393,7 @@ func TestGuildPreferences_LifecycleMergeAndCycleRollover(t *testing.T) {
 	}`, member.characterID, b2), http.StatusOK)
 	s.requireGuildCount(t, 2, "SELECT count(*) FROM guild.guild_member_preferences")
 
-	s.membershipRequest(t, member, http.MethodPatch, "/me/characters/"+char2.String(), `{"is_active":true}`, http.StatusOK)
+	s.membershipRequest(t, member, http.MethodPatch, "/me/characters/"+char2.String(), `{"is_active":true,"player_code":"GUILD002"}`, http.StatusOK)
 	r = s.membershipRequest(t, member, http.MethodGet, prefPath, "", http.StatusOK)
 	r.decode(t, &prefs)
 	require.Len(t, prefs.Items, 2)

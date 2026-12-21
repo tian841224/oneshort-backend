@@ -173,7 +173,7 @@ func TestCharacterUpdated_EndToEndOutboxToWebSocket(t *testing.T) {
 
 	// 建立會員 A（可改代碼、名稱、職業與等級）。
 	regRes, cookiesA := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
-		`{"code":"RTCHAR1","pin":"1234","name":"原名稱","job_class_id":100,"level":50}`)
+		`{"player_code":"TEST0072","code":"RTCHAR1","pin":"1234","name":"原名稱","job_class_id":100,"level":50}`)
 	require.Equal(t, http.StatusOK, regRes.status, string(regRes.body))
 	var regBody struct {
 		Account struct {
@@ -211,7 +211,7 @@ func TestCharacterUpdated_EndToEndOutboxToWebSocket(t *testing.T) {
 	})
 
 	patchRes, _ := s.send(t, http.MethodPatch, "/me/characters/"+regBody.Character.ID.String(), randomIP(), tokenA,
-		`{"code":"RTCHAR2","name":"新名稱","job_class_id":132,"level":160}`)
+		`{"player_code":"TEST0073","code":"RTCHAR2","name":"新名稱","job_class_id":132,"level":160}`)
 	require.Equal(t, http.StatusOK, patchRes.status, string(patchRes.body))
 
 	ev := readWSUntil(t, wsA, func(ev realtime.WireEvent) bool {
@@ -220,6 +220,9 @@ func TestCharacterUpdated_EndToEndOutboxToWebSocket(t *testing.T) {
 	require.NotEmpty(t, ev.ID)
 	require.Equal(t, realtime.AccountRoom(regBody.Account.ID), ev.Room)
 
+	require.NotContains(t, string(ev.Data), "player_code")
+	require.NotContains(t, string(ev.Data), "TEST0072")
+	require.NotContains(t, string(ev.Data), "TEST0073")
 	var got events.CharacterUpdated
 	require.NoError(t, json.Unmarshal(ev.Data, &got))
 	require.Equal(t, regBody.Character.ID, got.CharacterID)

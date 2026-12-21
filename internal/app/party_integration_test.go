@@ -47,7 +47,7 @@ func (s identityServer) member(t *testing.T, code string, level int) partyActor 
 func (s identityServer) quickLoginMember(t *testing.T, code string, level int) partyActor {
 	t.Helper()
 	r, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
-		fmt.Sprintf(`{"code":%q,"pin":"1234","name":"玩家%s","job_class_id":100,"level":%d}`, code, code, level))
+		fmt.Sprintf(`{"code":%q,"player_code":%q,"pin":"1234","name":"玩家%s","job_class_id":100,"level":%d}`, code, uuid.NewString()[:8], code, level))
 	require.Equal(t, http.StatusOK, r.status, string(r.body))
 	var body struct {
 		Character struct {

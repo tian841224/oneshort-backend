@@ -98,7 +98,7 @@ func TestCharacterAvatarAPI_SaveServeAndClear(t *testing.T) {
 	const createURL = "https://img.example/created.png"
 	fake.Set(createURL, avatarPNG)
 	created, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), tok,
-		fmt.Sprintf(`{"code":"AVA2","name":"分身","job_class_id":0,"level":1,"avatar_url":%q}`, createURL))
+		fmt.Sprintf(`{"player_code":"TEST0019","code":"AVA2","name":"分身","job_class_id":0,"level":1,"avatar_url":%q}`, createURL))
 	require.Equal(t, http.StatusCreated, created.status, string(created.body))
 	var ch avatarCharacter
 	created.decode(t, &ch)
@@ -115,7 +115,7 @@ func TestCharacterAvatarAPI_SaveServeAndClear(t *testing.T) {
 	require.Equal(t, 2, fake.Calls(createURL))
 
 	// 沒有傳 avatar_url 的建立維持 null。
-	plain, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), tok, `{"code":"AVA3","name":"無頭像","job_class_id":0,"level":1}`)
+	plain, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), tok, `{"player_code":"TEST0020","code":"AVA3","name":"無頭像","job_class_id":0,"level":1}`)
 	require.Equal(t, http.StatusCreated, plain.status, string(plain.body))
 	var plainCh avatarCharacter
 	plain.decode(t, &plainCh)
@@ -201,7 +201,7 @@ func TestCharacterAvatarAPI_RejectsUnusableLinks(t *testing.T) {
 
 	// 建立角色時同樣檢查，失敗不建立角色。
 	created, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), tok,
-		fmt.Sprintf(`{"code":"AVB2","name":"大圖","job_class_id":0,"level":1,"avatar_url":%q}`, largeURL))
+		fmt.Sprintf(`{"player_code":"TEST0021","code":"AVB2","name":"大圖","job_class_id":0,"level":1,"avatar_url":%q}`, largeURL))
 	requireAvatarFieldError(t, created, imagefetch.ErrTooLarge.Code)
 	require.Equal(t, savedURL, *s.onlyCharacter(t, tok).AvatarURL)
 
@@ -237,7 +237,7 @@ func TestCharacterAvatarAPI_UnavailableAvatarsReturn404(t *testing.T) {
 	const secondURL = "https://img.example/second.png"
 	fake.Set(secondURL, avatarPNG)
 	created, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), tok,
-		fmt.Sprintf(`{"code":"AVC2","name":"停用","job_class_id":0,"level":1,"avatar_url":%q}`, secondURL))
+		fmt.Sprintf(`{"player_code":"TEST0022","code":"AVC2","name":"停用","job_class_id":0,"level":1,"avatar_url":%q}`, secondURL))
 	require.Equal(t, http.StatusCreated, created.status, string(created.body))
 	var second avatarCharacter
 	created.decode(t, &second)
@@ -273,7 +273,7 @@ func TestCharacterAvatarAPI_CannotChangeOthersCharacter(t *testing.T) {
 	const guestURL = "https://img.example/guest-create.png"
 	fake.Set(guestURL, avatarPNG)
 	guestCreate, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), guestTok,
-		fmt.Sprintf(`{"code":"AVD3","name":"訪客","job_class_id":0,"level":1,"avatar_url":%q}`, guestURL))
+		fmt.Sprintf(`{"player_code":"TEST0023","code":"AVD3","name":"訪客","job_class_id":0,"level":1,"avatar_url":%q}`, guestURL))
 	require.Equal(t, http.StatusForbidden, guestCreate.status, string(guestCreate.body))
 	anon, _ := s.send(t, http.MethodPatch, "/me/characters/"+ownerCharID, randomIP(), "", fmt.Sprintf(`{"avatar_url":%q}`, guestURL))
 	require.Equal(t, http.StatusUnauthorized, anon.status, string(anon.body))
@@ -356,7 +356,7 @@ func TestCharacterAvatarAPI_SaveSharesPreviewQuota(t *testing.T) {
 	s.exhaustPreviewQuota(t, ip, tok, previewURL, 10)
 	requireRateLimited(t, s.patchAvatarFrom(t, ip, tok, charID, fmt.Sprintf(`{"avatar_url":%q}`, newURL)))
 	created, _ := s.send(t, http.MethodPost, "/me/characters", ip, tok,
-		fmt.Sprintf(`{"code":"AVF2","name":"額度不足","job_class_id":0,"level":1,"avatar_url":%q}`, newURL))
+		fmt.Sprintf(`{"player_code":"TEST0024","code":"AVF2","name":"額度不足","job_class_id":0,"level":1,"avatar_url":%q}`, newURL))
 	requireRateLimited(t, created)
 	require.Zero(t, fake.Calls(newURL))
 	require.Nil(t, s.onlyCharacter(t, tok).AvatarURL)

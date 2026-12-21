@@ -78,6 +78,17 @@ func discordLoginAs(t *testing.T, m *identity.Module, dc *discord.Fake, p princi
 		IP:          netip.MustParseAddr("203.0.113.20"),
 	})
 	require.NoError(t, err)
+	if res.UpgradeID != nil {
+		require.True(t, p.IsGuest())
+		require.Empty(t, res.Token)
+		require.NotEmpty(t, res.UpgradeToken)
+		require.NotNil(t, res.Character)
+		res, err = m.CompleteDiscordUpgrade(ctx, p, identity.DiscordUpgradeInput{
+			UpgradeID: *res.UpgradeID, Grant: res.UpgradeToken, PlayerCode: "GUEST123",
+			Name: res.Character.Name, JobClassID: res.Character.JobClassID, Level: int(res.Character.Level),
+		})
+		require.NoError(t, err)
+	}
 	newP, err := m.Resolve(ctx, res.Token)
 	require.NoError(t, err)
 	return res, newP
@@ -166,7 +177,7 @@ func TestDiscordLogin_EndsGuestWithoutMovingCharacters(t *testing.T) {
 			target, targetP := discordLoginAs(t, m, dc, principal.Principal{}, subject)
 			var original uuid.UUID
 			if mode == "active" {
-				ch, err := m.CreateCharacter(ctx, targetP, identity.CreateCharacterInput{Code: "TGTM1", Name: "目標主角", JobClassID: 112, Level: 120})
+				ch, err := m.CreateCharacter(ctx, targetP, identity.CreateCharacterInput{Code: "TGTM1", PlayerCode: "TEST0017", Name: "目標主角", JobClassID: 112, Level: 120})
 				require.NoError(t, err)
 				original = ch.ID
 			}
@@ -406,7 +417,7 @@ func TestLinkAndUnlinkDiscord_RulesAndIdempotency(t *testing.T) {
 
 	// 已停用但有代碼的角色仍可用快速登入進入帳號，因此也能解除綁定
 	ch, err := m.CreateCharacter(ctx, dcOnlyP, identity.CreateCharacterInput{
-		Code: "UNLK1", Name: "可登入角色", JobClassID: 100, Level: 20,
+		Code: "UNLK1", PlayerCode: "TEST0018", Name: "可登入角色", JobClassID: 100, Level: 20,
 	})
 	require.NoError(t, err)
 	require.NoError(t, m.DeleteCharacter(ctx, dcOnlyP, ch.ID))

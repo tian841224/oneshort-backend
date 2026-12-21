@@ -70,6 +70,7 @@ type Me struct {
 type MeCharacter struct {
 	ID         uuid.UUID
 	Code       *string
+	PlayerCode *string
 	Name       string
 	JobClassID int16
 	Level      int16
@@ -102,6 +103,7 @@ func (m *Module) GetMe(ctx context.Context, p principal.Principal) (Me, error) {
 		me.Character = &MeCharacter{
 			ID:         *row.CharacterID,
 			Code:       row.CharacterCode,
+			PlayerCode: row.PlayerCode,
 			Name:       *row.CharacterName,
 			JobClassID: *row.CharacterJobClassID,
 			Level:      *row.CharacterLevel,
@@ -143,6 +145,7 @@ type Character struct {
 	ID         uuid.UUID
 	AccountID  uuid.UUID
 	Code       *string
+	PlayerCode *string
 	Name       string
 	JobClassID int16
 	Level      int16
@@ -159,26 +162,46 @@ func (m *Module) ListMyCharacters(ctx context.Context, p principal.Principal) ([
 	if !p.HasSession() {
 		return nil, apperr.ErrSessionRequired
 	}
-	q := sqlcgen.New(m.pool)
-	_, err := q.FindActiveSessionByID(ctx, sqlcgen.FindActiveSessionByIDParams{
-		ID: p.SessionID, AccountID: p.AccountID, Now: m.clock.Now(),
+	// 訪客升級時沿用帳號與角色。驗證舊 session 和讀取角色必須使用同一份快照。
+	var chars []Character
+	err := m.tx.RunReadOnly(ctx, func(ctx context.Context, tx db.Tx) error {
+		current, err := m.GetCurrentPrincipal(ctx, tx, p)
+		if err != nil {
+			return err
+		}
+		rows, err := sqlcgen.New(tx).ListCharactersByAccount(ctx, current.AccountID)
+		if err != nil {
+			return fmt.Errorf("identity.ListMyCharacters: 查詢角色列表失敗: %w", err)
+		}
+		chars = make([]Character, len(rows))
+		for i, r := range rows {
+			chars[i] = ownedCharacterFromRow(r)
+		}
+		return nil
 	})
-	if db.IsNoRows(err) {
-		m.ForgetSession(p.SessionID)
-		return nil, apperr.ErrSessionRequired
-	}
 	if err != nil {
-		return nil, fmt.Errorf("identity.ListMyCharacters: 檢查 session 失敗: %w", err)
-	}
-	rows, err := q.ListCharactersByAccount(ctx, p.AccountID)
-	if err != nil {
-		return nil, fmt.Errorf("identity.ListMyCharacters: 查詢角色列表失敗: %w", err)
-	}
-	chars := make([]Character, len(rows))
-	for i, r := range rows {
-		chars[i] = characterFromRow(r)
+		if errors.Is(err, apperr.ErrSessionRequired) {
+			m.ForgetSession(p.SessionID)
+		}
+		return nil, err
 	}
 	return chars, nil
+}
+
+// 冪等重放略過原本的寫入交易。即使本實例漏收撤銷廣播，也須確認仍能查看本人的玩家代碼。
+func (m *Module) authorizeCharacterReplay(ctx context.Context, p principal.Principal) error {
+	_, err := m.GetCurrentPrincipal(ctx, m.pool, p)
+	if errors.Is(err, apperr.ErrSessionRequired) {
+		m.ForgetSession(p.SessionID)
+	}
+	return err
+}
+
+// ownedCharacterFromRow 只有本人查詢與管理角色的回應能取得玩家代碼。
+func ownedCharacterFromRow(r sqlcgen.IdentityCharacter) Character {
+	ch := characterFromRow(r)
+	ch.PlayerCode = r.PlayerCode
+	return ch
 }
 
 func characterFromRow(r sqlcgen.IdentityCharacter) Character {

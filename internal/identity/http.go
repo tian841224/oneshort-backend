@@ -31,6 +31,11 @@ func (m *Module) Routes() []httpx.Route {
 		{
 			Method: http.MethodGet, Path: "/auth/discord/callback", Access: httpx.AccessPublic, RateLimit: ratelimit.Login, Handler: m.handleDiscordCallback,
 			Query: discordCallbackQuery{}, Response: discordLoginResponse{}, SessionChanged: true,
+			Statuses: []int{http.StatusOK, http.StatusAccepted}, SessionChangedStatus: http.StatusOK,
+		},
+		{
+			Method: http.MethodPost, Path: "/auth/discord/upgrade", Access: httpx.AccessSession, RateLimit: ratelimit.Login, Handler: m.handleDiscordUpgrade,
+			Request: discordUpgradeRequest{}, Response: discordLoginResponse{}, SessionChanged: true,
 		},
 		{
 			Method: http.MethodGet, Path: "/auth/quick-login/status", Access: httpx.AccessPublic, RateLimit: ratelimit.PublicQuery, Handler: m.handleQuickLoginStatus,
@@ -49,7 +54,7 @@ func (m *Module) Routes() []httpx.Route {
 			Response: meResponse{},
 		},
 		{
-			Method: http.MethodPatch, Path: "/me/session", Access: httpx.AccessSession, Handler: m.handleSwitchSessionCharacter,
+			Method: http.MethodPatch, Path: "/me/session", Access: httpx.AccessSession, Handler: m.handleSwitchSessionCharacter, AuthorizeReplay: m.handleCharacterReplay,
 			Request: updateSessionRequest{}, Response: updateSessionResponse{},
 		},
 		{
@@ -61,11 +66,11 @@ func (m *Module) Routes() []httpx.Route {
 			Response: characterList{},
 		},
 		{
-			Method: http.MethodPost, Path: "/me/characters", Access: httpx.AccessMember, Handler: m.handleCreateCharacter,
+			Method: http.MethodPost, Path: "/me/characters", Access: httpx.AccessMember, Handler: m.handleCreateCharacter, AuthorizeReplay: m.handleCharacterReplay,
 			Request: createCharacterRequest{}, Response: characterResponse{}, Status: http.StatusCreated,
 		},
 		{
-			Method: http.MethodPatch, Path: "/me/characters/:characterId", Access: httpx.AccessSession, Handler: m.handleUpdateCharacter,
+			Method: http.MethodPatch, Path: "/me/characters/:characterId", Access: httpx.AccessSession, Handler: m.handleUpdateCharacter, AuthorizeReplay: m.handleCharacterReplay,
 			URI: characterURI{}, Request: updateCharacterRequest{}, Response: characterResponse{},
 		},
 		{
@@ -179,7 +184,8 @@ type sessionItem struct {
 // meCurrentCharacter 是 GET /me 的目前角色；updated_at 供前端在頭像網址加上版本參數，換圖後不沿用快取。
 type meCurrentCharacter struct {
 	meCharacter
-	UpdatedAt time.Time `json:"updated_at"`
+	PlayerCode *string   `json:"player_code" doc:"僅本人可查看的遊戲玩家代碼，未填時為 null，不作登入或身分驗證。"`
+	UpdatedAt  time.Time `json:"updated_at"`
 }
 
 type meResponse struct {
@@ -211,7 +217,8 @@ func (m *Module) handleGetMe(c *gin.Context) error {
 				characterItem: characterItem{ID: ch.ID, Name: ch.Name, JobClassID: ch.JobClassID, Level: ch.Level},
 				Code:          ch.Code,
 			},
-			UpdatedAt: ch.UpdatedAt.UTC(),
+			PlayerCode: ch.PlayerCode,
+			UpdatedAt:  ch.UpdatedAt.UTC(),
 		}
 	}
 	c.JSON(http.StatusOK, resp)
@@ -242,6 +249,7 @@ func (m *Module) handleQuickLoginStatus(c *gin.Context) error {
 }
 
 type quickLoginRequest struct {
+	PlayerCode string  `json:"player_code" contract:"minLength=6,maxLength=8,pattern=^[A-Za-z0-9]{6,8}$" doc:"只在新註冊或訪客原地升級時必填。去除頭尾空白後須為 6 到 8 碼半形英數字，統一大寫，全站唯一。登入既有帳號時忽略。"`
 	Code       *string `json:"code" binding:"required" contract:"minLength=1,maxLength=8" doc:"伺服器去掉前後空白後必須是 1 到 8 個半形英數字，小寫字母會轉成大寫。"`
 	PIN        *string `json:"pin" binding:"required" contract:"pattern=^[0-9]{4,6}$" doc:"4 到 6 位半形數字，不去除空白。"`
 	Name       *string `json:"name" contract:"minLength=1,maxLength=20" doc:"只在代碼尚未註冊（新註冊）時檢查。名稱長度以原始輸入的字元數計算，上限 20 字；去掉前後空白後不能是空的，儲存的是去掉前後空白後的值。"`
@@ -284,6 +292,7 @@ func (m *Module) handleQuickLogin(c *gin.Context) error {
 	out, err := m.QuickLogin(ctx, principal.From(ctx), QuickLoginInput{
 		Code:       *req.Code,
 		PIN:        *req.PIN,
+		PlayerCode: req.PlayerCode,
 		Name:       req.Name,
 		JobClassID: req.JobClassID,
 		Level:      req.Level,

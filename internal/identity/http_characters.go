@@ -22,6 +22,7 @@ type characterURI struct {
 }
 
 type createCharacterRequest struct {
+	PlayerCode *string `json:"player_code" binding:"required" contract:"minLength=6,maxLength=8,pattern=^[A-Za-z0-9]{6,8}$" doc:"遊戲中的玩家代碼。去除頭尾空白後須為 6 到 8 碼半形英數字，統一大寫，全站唯一，不能用來登入。"`
 	Code       *string `json:"code" binding:"required" contract:"minLength=1,maxLength=8" doc:"伺服器去掉前後空白後必須是 1 到 8 個半形英數字，小寫字母會轉成大寫。"`
 	Name       *string `json:"name" binding:"required" contract:"minLength=1,maxLength=20" doc:"名稱長度以原始輸入的字元數計算，上限 20 字；去掉前後空白後不能是空的，儲存的是去掉前後空白後的值。"`
 	JobClassID *int16  `json:"job_class_id" binding:"required" contract:"minimum=0" doc:"必須是存在的職業。"`
@@ -30,6 +31,7 @@ type createCharacterRequest struct {
 }
 
 type updateCharacterRequest struct {
+	PlayerCode opt.Optional[string] `json:"player_code" contract:"nonnull,minLength=6,maxLength=8,pattern=^[A-Za-z0-9]{6,8}$" doc:"限會員。去除頭尾空白後須為 6 到 8 碼半形英數字，統一大寫。修改後立即釋放舊碼，不可清空。編輯或重新啟用無碼角色時必填。"`
 	Name       opt.Optional[string] `json:"name" contract:"nonnull,minLength=1,maxLength=20" doc:"有傳時才檢查。名稱長度以原始輸入的字元數計算，上限 20 字；去掉前後空白後不能是空的，儲存的是去掉前後空白後的值。"`
 	Code       opt.Optional[string] `json:"code" contract:"nonnull,minLength=1,maxLength=8" doc:"有傳時才檢查。伺服器去掉前後空白後必須是 1 到 8 個半形英數字，小寫字母會轉成大寫。"`
 	JobClassID opt.Optional[int16]  `json:"job_class_id" contract:"nonnull,minimum=0" doc:"有傳時才檢查。必須是存在的職業。"`
@@ -48,6 +50,7 @@ type updatePINRequest struct {
 }
 
 type characterResponse struct {
+	PlayerCode *string   `json:"player_code" doc:"僅本人可查看的遊戲玩家代碼，未填或已釋放時為 null。"`
 	ID         uuid.UUID `json:"id"`
 	Code       *string   `json:"code"`
 	Name       string    `json:"name"`
@@ -84,6 +87,11 @@ func (m *Module) handleListCharacters(c *gin.Context) error {
 	return nil
 }
 
+func (m *Module) handleCharacterReplay(c *gin.Context) error {
+	ctx := c.Request.Context()
+	return m.authorizeCharacterReplay(ctx, principal.From(ctx))
+}
+
 // handleCreateCharacter 處理 POST /me/characters。
 func (m *Module) handleCreateCharacter(c *gin.Context) error {
 	var req createCharacterRequest
@@ -93,6 +101,7 @@ func (m *Module) handleCreateCharacter(c *gin.Context) error {
 	ctx := c.Request.Context()
 	ch, err := m.CreateCharacter(ctx, principal.From(ctx), CreateCharacterInput{
 		Code:       *req.Code,
+		PlayerCode: *req.PlayerCode,
 		Name:       *req.Name,
 		JobClassID: *req.JobClassID,
 		Level:      *req.Level,
@@ -126,6 +135,7 @@ func (m *Module) handleUpdateCharacter(c *gin.Context) error {
 		CharacterID: characterID,
 		Name:        req.Name,
 		Code:        req.Code,
+		PlayerCode:  req.PlayerCode,
 		JobClassID:  req.JobClassID,
 		Level:       req.Level,
 		IsActive:    req.IsActive,
@@ -205,6 +215,7 @@ func toCharacterResponse(ch Character) characterResponse {
 	return characterResponse{
 		ID:         ch.ID,
 		Code:       ch.Code,
+		PlayerCode: ch.PlayerCode,
 		Name:       ch.Name,
 		JobClassID: ch.JobClassID,
 		Level:      ch.Level,

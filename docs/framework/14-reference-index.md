@@ -73,12 +73,15 @@
 | 過期訪客補處理與清除（3.9） | `db/queries/identity/cleanup.sql`、`internal/messaging/guest.go`、`internal/app/guest_lifecycle_integration_test.go`、`party_close_timing_integration_test.go` | 取消已過期訪客遺留的待審申請，清除前重驗訊息與關團名單的保留期限 |
 | 聊天去重約束遷移與資料保留 | `db/migrations/20261207141529_global_chat_client_id.sql`、`messaging_integration_test.go` 的 `TestChatClientIDMigration` | 往返保留訊息；既有重複鍵使升版回滾並保留原約束 |
 | 多入口登入的共用收尾 | `internal/identity/login.go`、`guest_lifecycle.go`、`quick_login.go`、`discord_login.go` | 共用會員 session 期限與連線資訊處理。登入既有會員時以 `guest_ended` 回報訪客離隊與取消申請結果，註冊新會員則原地升級 |
+| 訪客確認 Discord 升級 | `internal/identity/discord_login.go`、`discord_upgrade.go`、`login.go`、`internal/app/discord_upgrade_integration_test.go` | 分開辨認與確認，綁定授權、原訪客 session 與分頁。測試同時確認、跨分頁、封禁、過期與代碼重試 |
 | 完整服務依賴與 CLI 能力分離 | `internal/identity/identity.go` 的 `Validate`、`seed.go` 的 `Seeder`、`internal/app/app_integration_test.go` | `Wire` 後檢查完整服務依賴，漏接拒絕啟動；seed 不建立完整登入模組 |
 | 產生碼完整性與工作目錄保留 | `scripts/checkgenerate/main.go`、`main_test.go`、`Makefile` | 空白暫存產生後比對完整檔案集合；check 唯讀，write 限定 `sqlcgen` Go 檔且產生失敗不更新 |
 | 排隊私密事件撤銷與恢復期間訊息接收 | `internal/platform/realtime/delivery_test.go`、`resync_test.go`、`resync_integration_test.go` | 真 WebSocket 驗證撤銷、取消及重新訂閱不能送出舊事件；受控 resolver 與真 Redis 驗證恢復期間仍能接收事件及 session 撤銷 |
 | 以約束表達的聚合不變量與約束測試（3.1） | `db/migrations/20261210090000_party.sql`、`party_integration_test.go` | 一格一人的可延遲 `EXCLUDE USING btree`、部分唯一索引（活動排他、一位隊長、同隊同角色）、複合外鍵 `ON DELETE SET NULL (欄位)`；逐條約束表格測試，並檢查每個連帶刪除的外鍵都有索引 |
 | 冪等鍵（`Idempotency-Key`）（3.1） | `internal/platform/idempotency/`、`internal/platform/httpx/idempotency.go`、`db/migrations/20261210070000_platform_idempotency.sql`、`internal/app/idempotency_integration_test.go` | `BeginHook` 在業務交易內登記鍵（唯一鍵保證最多執行一次），commit 後由中介層補寫回應並重放；用 `db.AfterCommit` 判斷交易是否 commit；中介層以假 store 單元測試、完整流程以真資料庫與並發請求驗證 |
 | 重放前的資源授權（5.6） | `internal/platform/httpx/idempotency.go`、`internal/guild/access.go`、`internal/app/guild_match_replay_integration_test.go` | 只有已完成且雜湊相同的請求執行 `AuthorizeReplay`。以降職、離會與合法重送驗證不洩漏內容也不重複寫入 |
+| 私人角色資料與讀取快照 | `internal/identity/query.go`、`internal/identity/current_principal_integration_test.go`、`internal/app/idempotency_integration_test.go` | 訪客升級時以一致快照查詢角色清單，重放建角、編輯與切角回應前重驗 session |
+| 玩家代碼的並行申領與日誌 | `db/queries/identity/character.sql`、`internal/identity/character.go`、`internal/app/player_code_log_integration_test.go` | 讓兩筆請求同時等鎖，核對唯一成功、撞碼、立即重用及日誌。用 pgx 追蹤確認沒有產生帶鍵值的 23505 |
 | 有不變量的聚合（不匯出欄位、`New` 驗證並建構、`Snapshot` 深層複本）與 PartyPolicy 表格測試（3.2） | `internal/party/domain/party.go`、`policy.go`、`party_test.go`、`policy_test.go` | 狀態由席位佔用推導，欄位不匯出；規則表（design/03 §1.3）直接寫成測試的預期值 |
 | 帶 `db.Tx` 的跨模組 `Lock…`（鎖帳號與名下角色，回傳最新身分）（3.2） | `internal/identity/session.go` 的 `LockOwnedCharacter`、`lock_owned_character_integration_test.go`、`db/queries/identity/character.sql` | 呼叫端用回傳的最新 Principal 授權，不用請求開始時的舊身分 |
 | 建立聚合的寫入用例：交易外驗證與準備、交易內鎖定與授權（3.2） | `internal/party/create.go`、`internal/app/party_integration_test.go` | ID 與密碼密文在交易外產生；約束違反（`party_members_exclusive_uq`）轉成業務錯誤；同一角色並發建立只成功一次 |

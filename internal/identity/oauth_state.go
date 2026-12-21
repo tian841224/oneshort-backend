@@ -34,11 +34,12 @@ const (
 )
 
 type oauthStatePayload struct {
-	State     string `json:"s"`
-	Verifier  string `json:"v"`
-	Intent    string `json:"i"`
-	AccountID string `json:"a,omitempty"`
-	ExpiresAt int64  `json:"e"`
+	State          string `json:"s"`
+	Verifier       string `json:"v"`
+	Intent         string `json:"i"`
+	AccountID      string `json:"a,omitempty"`
+	GuestSessionID string `json:"g,omitempty"`
+	ExpiresAt      int64  `json:"e"`
 }
 
 type oauthStateCodec struct {
@@ -55,7 +56,7 @@ func newOAuthStateCodec(secret string) oauthStateCodec {
 }
 
 // issue 產生隨機 state 與 PKCE verifier，並簽章編碼為可存於 HttpOnly cookie 的值。
-func (c oauthStateCodec) issue(now time.Time, intent DiscordIntent, accountID uuid.UUID) (state, codeChallenge, cookieValue string, err error) {
+func (c oauthStateCodec) issue(now time.Time, intent DiscordIntent, binding uuid.UUID) (state, codeChallenge, cookieValue string, err error) {
 	if len(c.hmacKey) == 0 {
 		return "", "", "", ErrDiscordUnavailable
 	}
@@ -76,7 +77,9 @@ func (c oauthStateCodec) issue(now time.Time, intent DiscordIntent, accountID uu
 		ExpiresAt: now.Add(oauthStateTTL).Unix(),
 	}
 	if intent == DiscordIntentLink {
-		payload.AccountID = accountID.String()
+		payload.AccountID = binding.String()
+	} else if binding != uuid.Nil {
+		payload.GuestSessionID = binding.String()
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
@@ -88,7 +91,7 @@ func (c oauthStateCodec) issue(now time.Time, intent DiscordIntent, accountID uu
 }
 
 // verify 驗證 OAuth state cookie 的簽章、期限、state 比對、intent 與綁定發起者身分。
-func (c oauthStateCodec) verify(now time.Time, cookieValue, reqState string, expectedIntent DiscordIntent, callerAccountID uuid.UUID) (verifier string, expiresAt time.Time, err error) {
+func (c oauthStateCodec) verify(now time.Time, cookieValue, reqState string, expectedIntent DiscordIntent, binding uuid.UUID) (verifier string, expiresAt time.Time, err error) {
 	if len(c.hmacKey) == 0 || cookieValue == "" || reqState == "" {
 		return "", time.Time{}, ErrOAuthStateInvalid
 	}
@@ -121,7 +124,15 @@ func (c oauthStateCodec) verify(now time.Time, cookieValue, reqState string, exp
 		return "", time.Time{}, ErrOAuthStateInvalid
 	}
 	if expectedIntent == DiscordIntentLink {
-		if callerAccountID == uuid.Nil || payload.AccountID != callerAccountID.String() {
+		if binding == uuid.Nil || payload.AccountID != binding.String() {
+			return "", time.Time{}, ErrOAuthStateInvalid
+		}
+	} else {
+		var guestSessionID string
+		if binding != uuid.Nil {
+			guestSessionID = binding.String()
+		}
+		if payload.GuestSessionID != guestSessionID {
 			return "", time.Time{}, ErrOAuthStateInvalid
 		}
 	}

@@ -70,6 +70,7 @@ func From(ctx context.Context) Principal
 - 本人觸發的身分變更（登入、訪客升級）一律換發新 token，防止 session fixation。
 - 他人觸發的變更不換 token：封禁 → 撤銷該帳號所有 session；管理員權限變更 → 廣播 `account.sessions_invalidated` 讓各實例清快取（見 [design/02 §3](../design/02-identity-and-session.md#3-session)）。
 - Discord OAuth：state 與 PKCE verifier 放短效（5 分鐘）HttpOnly cookie；callback 驗證後立即清除。
+- 訪客以 Discord 登入時，簽章 cookie 額外綁定原訪客 session。未綁定的 Discord 另發 5 分鐘、限確認路徑的 HttpOnly 授權 cookie，資料庫只存雜湊。由原訪客帶同次授權編號完成確認，細節見 [ADR-DRAFT-41](../adr/ADR-DRAFT-41-discord-upgrade-confirmation.md)。
 
 ## 5. CSRF 與 CORS
 
@@ -107,7 +108,7 @@ func From(ctx context.Context) Principal
 | `query` | 每分鐘 100 | GET |
 | `public_query` | 每分鐘 100（IP） | `GET /auth/quick-login/status`、`GET /auth/discord/authorize`（訪客帳號很便宜，依帳號計算會被放大） |
 | `write` | 每分鐘 20 | 一般寫入 |
-| `login` | 每分鐘 5（IP） | 快速登入、Discord callback |
+| `login` | 每分鐘 5（IP） | 快速登入、Discord callback、訪客確認 Discord 升級 |
 | `guest_create` | 每小時 20、每 10 秒 1（IP） | `POST /guest-sessions` |
 | `bug_report` | 每分鐘 3（IP） | `POST /bug-reports`。重送仍計入，有 session 才使用冪等鍵（[ADR-DRAFT-28](../adr/ADR-DRAFT-28-public-session-idempotency.md)） |
 | `party_password`、`party_password_ip` | 只計密碼錯誤：同帳號對同一隊每 10 分鐘 5 次（`party_password`，subject 是 `帳號:隊伍`）；同一 IP 每小時 30 次、不分隊伍（`party_password_ip`）。先扣額度、密碼正確再用 `Limiter.Refund` 退還，不是路由層宣告的類別，由 party 用例呼叫（限流會呼叫 Redis，放在交易之外） | 所有會比對隊伍密碼的操作：`password-checks`、申請、直接加入與公開隊伍進房（[design/03 §9](../design/03-party.md#9-密碼)） |
@@ -152,7 +153,8 @@ func From(ctx context.Context) Principal
 
 ## 8. 日誌與個資
 
-- 不記錄 cookie、token、PIN、隊伍及公會密碼、Discord token、聯絡方式。
+- 不記錄 cookie、token、PIN、玩家代碼、升級授權、隊伍及公會密碼、Discord token、聯絡方式。
+- PostgreSQL 的唯一鍵錯誤可能在 `DETAIL` 直接記錄衝突鍵值。玩家代碼的申領須依 [交易與鎖](04-data-and-transactions.md#51-全域順序) 先序列化相同代碼的寫入，再重查占用。
 - 記錄 account ID 可以；記錄 IP 只在安全相關事件（登入失敗、限流、封禁）。
 - 外送 OTLP 使用 [監控欄位清單](11-observability.md#2-統一標籤所有訊號都必須帶)。只保留請求識別碼、路由樣板、狀態和耗時等診斷欄位。禁止帶入帳號、IP、網址原文、標頭、本文、SQL、參數、錯誤原文及堆疊。匯出失敗只記錄訊號類別。
 - 錯誤回應不含內部錯誤字串、SQL、Redis key。

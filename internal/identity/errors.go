@@ -10,6 +10,8 @@ var (
 	ErrAlreadyAuthenticated      = apperr.Conflict("IDENTITY_ALREADY_AUTHENTICATED", "已經登入，不能再建立訪客")
 	ErrProfileInvalid            = apperr.Invalid("IDENTITY_PROFILE_INVALID", "角色資料不合法")
 	ErrCodeInvalid               = apperr.Invalid("IDENTITY_CODE_INVALID", "角色代碼不合法")
+	ErrPlayerCodeInvalid         = apperr.Invalid("IDENTITY_PLAYER_CODE_INVALID", "玩家代碼必須為 6 到 8 碼半形英數字")
+	ErrPlayerCodeTaken           = apperr.Conflict("IDENTITY_PLAYER_CODE_TAKEN", "玩家代碼已被使用")
 	ErrPINInvalid                = apperr.Invalid("IDENTITY_PIN_INVALID", "PIN 格式不正確")
 	ErrCodeTaken                 = apperr.Conflict("IDENTITY_CODE_TAKEN", "角色代碼已被使用")
 	ErrDiscordOnly               = apperr.Conflict("IDENTITY_DISCORD_ONLY", "這個帳號只能使用 Discord 登入")

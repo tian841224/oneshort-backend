@@ -55,12 +55,12 @@ func (q *Queries) ClearSessionsCurrentCharacter(ctx context.Context, arg ClearSe
 
 const createCharacter = `-- name: CreateCharacter :exec
 INSERT INTO identity.characters (
-    id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, avatar_url
+    id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, avatar_url, player_code
 )
 VALUES (
     $1, $2, $3, $4,
     $5, $6, $7, $8, $8,
-    $9
+    $9, $10
 )
 `
 
@@ -74,6 +74,7 @@ type CreateCharacterParams struct {
 	IsPrimary  bool
 	CreatedAt  time.Time
 	AvatarUrl  *string
+	PlayerCode *string
 }
 
 // 新增會員角色；帳號沒有啟用角色時由呼叫端指定為主要角色。
@@ -88,6 +89,7 @@ func (q *Queries) CreateCharacter(ctx context.Context, arg CreateCharacterParams
 		arg.IsPrimary,
 		arg.CreatedAt,
 		arg.AvatarUrl,
+		arg.PlayerCode,
 	)
 	return err
 }
@@ -135,7 +137,7 @@ func (q *Queries) GetActiveCharacterAvatarURL(ctx context.Context, id uuid.UUID)
 }
 
 const getCharacterForShare = `-- name: GetCharacterForShare :one
-SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url
+SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url, player_code
 FROM identity.characters
 WHERE id = $1
 FOR SHARE
@@ -157,12 +159,13 @@ func (q *Queries) GetCharacterForShare(ctx context.Context, id uuid.UUID) (Ident
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.AvatarUrl,
+		&i.PlayerCode,
 	)
 	return i, err
 }
 
 const getOwnedCharacterForUpdate = `-- name: GetOwnedCharacterForUpdate :one
-SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url
+SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url, player_code
 FROM identity.characters
 WHERE id = $1 AND account_id = $2
 FOR UPDATE
@@ -189,13 +192,28 @@ func (q *Queries) GetOwnedCharacterForUpdate(ctx context.Context, arg GetOwnedCh
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.AvatarUrl,
+		&i.PlayerCode,
 	)
 	return i, err
 }
 
+const isPlayerCodeTaken = `-- name: IsPlayerCodeTaken :one
+SELECT EXISTS (
+    SELECT 1 FROM identity.characters WHERE player_code = $1::text
+)::boolean
+`
+
+// 取得交易鎖後再以獨立敘述重查完整代碼，包含停用角色。
+func (q *Queries) IsPlayerCodeTaken(ctx context.Context, playerCode string) (bool, error) {
+	row := q.db.QueryRow(ctx, isPlayerCodeTaken, playerCode)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const listCharactersByAccount = `-- name: ListCharactersByAccount :many
 
-SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url
+SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url, player_code
 FROM identity.characters
 WHERE account_id = $1
 ORDER BY created_at ASC, id ASC
@@ -225,6 +243,7 @@ func (q *Queries) ListCharactersByAccount(ctx context.Context, accountID uuid.UU
 			&i.UpdatedAt,
 			&i.DeletedAt,
 			&i.AvatarUrl,
+			&i.PlayerCode,
 		); err != nil {
 			return nil, err
 		}
@@ -237,7 +256,7 @@ func (q *Queries) ListCharactersByAccount(ctx context.Context, accountID uuid.UU
 }
 
 const listCharactersByAccountForUpdate = `-- name: ListCharactersByAccountForUpdate :many
-SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url
+SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url, player_code
 FROM identity.characters
 WHERE account_id = $1
 ORDER BY id ASC
@@ -266,6 +285,7 @@ func (q *Queries) ListCharactersByAccountForUpdate(ctx context.Context, accountI
 			&i.UpdatedAt,
 			&i.DeletedAt,
 			&i.AvatarUrl,
+			&i.PlayerCode,
 		); err != nil {
 			return nil, err
 		}
@@ -277,6 +297,21 @@ func (q *Queries) ListCharactersByAccountForUpdate(ctx context.Context, accountI
 	return items, nil
 }
 
+const lockPlayerCodes = `-- name: LockPlayerCodes :exec
+SELECT pg_advisory_xact_lock(1869835590, locks.lock_key)
+FROM (
+    SELECT DISTINCT hashtext(item.code) AS lock_key
+    FROM unnest($1::text[]) AS item(code)
+) AS locks
+ORDER BY locks.lock_key
+`
+
+// 以交易鎖保護尚未被占用的代碼。批次寫入依鎖鍵排序，雜湊碰撞只會增加等待。
+func (q *Queries) LockPlayerCodes(ctx context.Context, playerCodes []string) error {
+	_, err := q.db.Exec(ctx, lockPlayerCodes, playerCodes)
+	return err
+}
+
 const setPrimaryCharacter = `-- name: SetPrimaryCharacter :one
 UPDATE identity.characters
 SET is_primary = true,
@@ -284,7 +319,7 @@ SET is_primary = true,
 WHERE id = $2
   AND account_id = $3
   AND deleted_at IS NULL
-RETURNING id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url
+RETURNING id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url, player_code
 `
 
 type SetPrimaryCharacterParams struct {
@@ -309,27 +344,29 @@ func (q *Queries) SetPrimaryCharacter(ctx context.Context, arg SetPrimaryCharact
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.AvatarUrl,
+		&i.PlayerCode,
 	)
 	return i, err
 }
 
 const softDeleteCharacter = `-- name: SoftDeleteCharacter :execrows
 UPDATE identity.characters
-SET deleted_at = $1,
+SET deleted_at = COALESCE(deleted_at, $1),
+    player_code = NULL,
     is_primary = false,
     updated_at = $1
 WHERE id = $2
   AND account_id = $3
-  AND deleted_at IS NULL
+  AND (deleted_at IS NULL OR player_code IS NOT NULL)
 `
 
 type SoftDeleteCharacterParams struct {
-	DeletedAt *time.Time
+	DeletedAt time.Time
 	ID        uuid.UUID
 	AccountID uuid.UUID
 }
 
-// 軟刪除尚未停用的角色，同時解除主要角色標記。
+// 明確刪除才釋放玩家代碼；已停用角色保留原停用時間與登入代碼。
 func (q *Queries) SoftDeleteCharacter(ctx context.Context, arg SoftDeleteCharacterParams) (int64, error) {
 	result, err := q.db.Exec(ctx, softDeleteCharacter, arg.DeletedAt, arg.ID, arg.AccountID)
 	if err != nil {
@@ -362,20 +399,22 @@ func (q *Queries) UpdateAccountPIN(ctx context.Context, arg UpdateAccountPINPara
 const updateCharacter = `-- name: UpdateCharacter :one
 UPDATE identity.characters
 SET code = $1,
-    name = $2,
-    job_class_id = $3,
-    level = $4,
-    is_primary = $5,
-    updated_at = $6,
-    deleted_at = $7,
-    avatar_url = $8
-WHERE id = $9
-  AND account_id = $10
-RETURNING id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url
+    player_code = $2,
+    name = $3,
+    job_class_id = $4,
+    level = $5,
+    is_primary = $6,
+    updated_at = $7,
+    deleted_at = $8,
+    avatar_url = $9
+WHERE id = $10
+  AND account_id = $11
+RETURNING id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url, player_code
 `
 
 type UpdateCharacterParams struct {
 	Code       *string
+	PlayerCode *string
 	Name       string
 	JobClassID int16
 	Level      int16
@@ -391,6 +430,7 @@ type UpdateCharacterParams struct {
 func (q *Queries) UpdateCharacter(ctx context.Context, arg UpdateCharacterParams) (IdentityCharacter, error) {
 	row := q.db.QueryRow(ctx, updateCharacter,
 		arg.Code,
+		arg.PlayerCode,
 		arg.Name,
 		arg.JobClassID,
 		arg.Level,
@@ -414,6 +454,7 @@ func (q *Queries) UpdateCharacter(ctx context.Context, arg UpdateCharacterParams
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.AvatarUrl,
+		&i.PlayerCode,
 	)
 	return i, err
 }

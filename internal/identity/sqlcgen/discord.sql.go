@@ -12,6 +12,35 @@ import (
 	"github.com/google/uuid"
 )
 
+const consumePendingDiscordUpgrade = `-- name: ConsumePendingDiscordUpgrade :execrows
+DELETE FROM identity.pending_discord_upgrades
+WHERE session_id = $1 AND upgrade_id = $2
+    AND token_hash = $3 AND subject = $4
+    AND expires_at > $5
+`
+
+type ConsumePendingDiscordUpgradeParams struct {
+	SessionID uuid.UUID
+	UpgradeID uuid.UUID
+	TokenHash []byte
+	Subject   string
+	Now       time.Time
+}
+
+func (q *Queries) ConsumePendingDiscordUpgrade(ctx context.Context, arg ConsumePendingDiscordUpgradeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, consumePendingDiscordUpgrade,
+		arg.SessionID,
+		arg.UpgradeID,
+		arg.TokenHash,
+		arg.Subject,
+		arg.Now,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteAuthIdentityByAccountProvider = `-- name: DeleteAuthIdentityByAccountProvider :execrows
 DELETE FROM identity.auth_identities
 WHERE account_id = $1
@@ -84,6 +113,33 @@ func (q *Queries) FindAuthIdentityByProviderSubject(ctx context.Context, arg Fin
 	return i, err
 }
 
+const findPendingDiscordUpgrade = `-- name: FindPendingDiscordUpgrade :one
+SELECT subject
+FROM identity.pending_discord_upgrades
+WHERE session_id = $1 AND upgrade_id = $2
+    AND token_hash = $3 AND expires_at > $4
+`
+
+type FindPendingDiscordUpgradeParams struct {
+	SessionID uuid.UUID
+	UpgradeID uuid.UUID
+	TokenHash []byte
+	Now       time.Time
+}
+
+// 先讀取識別供取得 Discord 鎖。取得帳號與角色鎖後，以相同條件重驗並消費。
+func (q *Queries) FindPendingDiscordUpgrade(ctx context.Context, arg FindPendingDiscordUpgradeParams) (string, error) {
+	row := q.db.QueryRow(ctx, findPendingDiscordUpgrade,
+		arg.SessionID,
+		arg.UpgradeID,
+		arg.TokenHash,
+		arg.Now,
+	)
+	var subject string
+	err := row.Scan(&subject)
+	return subject, err
+}
+
 const hasActiveBanForIdentity = `-- name: HasActiveBanForIdentity :one
 SELECT EXISTS (
     SELECT 1
@@ -149,7 +205,7 @@ func (q *Queries) InsertAuthIdentity(ctx context.Context, arg InsertAuthIdentity
 }
 
 const listLoginCharacters = `-- name: ListLoginCharacters :many
-SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url
+SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url, player_code
 FROM identity.characters
 WHERE account_id = $1
 ORDER BY id
@@ -178,6 +234,7 @@ func (q *Queries) ListLoginCharacters(ctx context.Context, accountID uuid.UUID) 
 			&i.UpdatedAt,
 			&i.DeletedAt,
 			&i.AvatarUrl,
+			&i.PlayerCode,
 		); err != nil {
 			return nil, err
 		}
@@ -200,6 +257,62 @@ SELECT pg_advisory_xact_lock_shared(1869835589, hashtext($1::text))
 func (q *Queries) LockDiscordAssignment(ctx context.Context, subject string) error {
 	_, err := q.db.Exec(ctx, lockDiscordAssignment, subject)
 	return err
+}
+
+const savePendingDiscordUpgrade = `-- name: SavePendingDiscordUpgrade :exec
+INSERT INTO identity.pending_discord_upgrades (session_id, upgrade_id, token_hash, subject, expires_at)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (session_id) DO UPDATE
+SET upgrade_id = EXCLUDED.upgrade_id,
+    token_hash = EXCLUDED.token_hash,
+    subject = EXCLUDED.subject,
+    expires_at = EXCLUDED.expires_at
+`
+
+type SavePendingDiscordUpgradeParams struct {
+	SessionID uuid.UUID
+	UpgradeID uuid.UUID
+	TokenHash []byte
+	Subject   string
+	ExpiresAt time.Time
+}
+
+func (q *Queries) SavePendingDiscordUpgrade(ctx context.Context, arg SavePendingDiscordUpgradeParams) error {
+	_, err := q.db.Exec(ctx, savePendingDiscordUpgrade,
+		arg.SessionID,
+		arg.UpgradeID,
+		arg.TokenHash,
+		arg.Subject,
+		arg.ExpiresAt,
+	)
+	return err
+}
+
+const tryBindDiscordForGuestUpgrade = `-- name: TryBindDiscordForGuestUpgrade :execrows
+INSERT INTO identity.auth_identities (id, account_id, provider, subject, created_at)
+VALUES ($1, $2, 'DISCORD', $3, $4)
+ON CONFLICT ON CONSTRAINT auth_identities_provider_subject_uq DO NOTHING
+`
+
+type TryBindDiscordForGuestUpgradeParams struct {
+	ID        uuid.UUID
+	AccountID uuid.UUID
+	Subject   string
+	CreatedAt time.Time
+}
+
+// 由唯一約束判斷歸屬。若其他帳號先綁定，仍可提交授權的刪除，不升級訪客。
+func (q *Queries) TryBindDiscordForGuestUpgrade(ctx context.Context, arg TryBindDiscordForGuestUpgradeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, tryBindDiscordForGuestUpgrade,
+		arg.ID,
+		arg.AccountID,
+		arg.Subject,
+		arg.CreatedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const upgradeGuestAccountWithDiscord = `-- name: UpgradeGuestAccountWithDiscord :execrows

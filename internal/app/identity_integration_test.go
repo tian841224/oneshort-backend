@@ -144,6 +144,7 @@ func TestGuestSessionsAPI_CreatesGuestAndSetsCookie(t *testing.T) {
 	require.Equal(t, "GUEST", body["account"]["kind"])
 	require.NotEmpty(t, body["account"]["id"])
 	require.Equal(t, "阿明", body["character"]["name"])
+	require.NotContains(t, body["character"], "player_code")
 	require.Equal(t, 0.0, body["character"]["job_class_id"], "初心者（0）是合法職業")
 	require.Equal(t, 1.0, body["character"]["level"])
 	require.NotContains(t, string(r.body), ck.Value, "token 只能放在 cookie")
@@ -360,7 +361,7 @@ func TestQuickLoginAPI_StatusAndFullLifecycle(t *testing.T) {
 	guestToken := s.guest(t)
 	s.clk.Advance(11 * time.Minute)
 	upg, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guestToken,
-		`{"code":"  hero1  ","pin":"1234","name":"小勇","job_class_id":112,"level":50}`)
+		`{"player_code":"TEST0044","code":"  hero1  ","pin":"1234","name":"小勇","job_class_id":112,"level":50}`)
 
 	require.Equal(t, http.StatusOK, upg.status, string(upg.body))
 	require.Equal(t, "changed", upg.header.Get("X-Oneshort-Session"))
@@ -452,7 +453,7 @@ func TestQuickLoginAPI_PINThrottleReturns429AndUpdatesMetrics(t *testing.T) {
 	clearGlobal()
 	t.Cleanup(clearGlobal)
 	reg, _ := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
-		`{"code":"LOCK1","pin":"1234","name":"小鎖","job_class_id":0,"level":10}`)
+		`{"player_code":"TEST0045","code":"LOCK1","pin":"1234","name":"小鎖","job_class_id":0,"level":10}`)
 	require.Equal(t, http.StatusOK, reg.status)
 
 	ip := randomIP()
@@ -476,7 +477,7 @@ func TestQuickLoginAPI_PINThrottleReturns429AndUpdatesMetrics(t *testing.T) {
 func TestQuickLoginAPI_BanReturns403WithoutSessionCookie(t *testing.T) {
 	s := newIdentityServer(t)
 	reg, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
-		`{"code":"BANNED1","pin":"1234","name":"受測","job_class_id":0,"level":10}`)
+		`{"player_code":"TEST0046","code":"BANNED1","pin":"1234","name":"受測","job_class_id":0,"level":10}`)
 	require.Equal(t, http.StatusOK, reg.status, string(reg.body))
 	memberToken := cookies[0].Value
 	var body struct {
@@ -504,11 +505,191 @@ func TestQuickLoginAPI_BanReturns403WithoutSessionCookie(t *testing.T) {
 	require.Equal(t, http.StatusOK, guest.status)
 }
 
+func TestCharactersAPI_LegacyMemberNeedsPlayerCodeOnUse(t *testing.T) {
+	s := newIdentityServer(t)
+	a := s.member(t, "LEGACY1", 80)
+	_, err := s.pool.Exec(t.Context(), `UPDATE identity.characters SET player_code = NULL WHERE id = $1`, a.characterID)
+	require.NoError(t, err)
+	me, _ := s.send(t, http.MethodGet, "/me", randomIP(), a.token, "")
+	require.Equal(t, http.StatusOK, me.status)
+	var view struct {
+		Character map[string]any `json:"character"`
+	}
+	me.decode(t, &view)
+	require.Contains(t, view.Character, "player_code")
+	require.Nil(t, view.Character["player_code"])
+	path := "/me/characters/" + a.characterID.String()
+	for _, attempt := range []struct{ path, body string }{
+		{path, `{"name":"改名"}`},
+		{"/me/session", fmt.Sprintf(`{"current_character_id":%q}`, a.characterID.String())},
+	} {
+		denied, _ := s.send(t, http.MethodPatch, attempt.path, randomIP(), a.token, attempt.body)
+		require.Equal(t, http.StatusBadRequest, denied.status)
+		require.Equal(t, "IDENTITY_PLAYER_CODE_INVALID", problem(t, denied).Code)
+	}
+	off, _ := s.send(t, http.MethodPatch, path, randomIP(), a.token, `{"is_active":false}`)
+	require.Equal(t, http.StatusOK, off.status)
+	on, _ := s.send(t, http.MethodPatch, path, randomIP(), a.token, `{"is_active":true,"name":"改名","player_code":"legacy12"}`)
+	require.Equal(t, http.StatusOK, on.status, string(on.body))
+	var ch map[string]any
+	on.decode(t, &ch)
+	require.Equal(t, "LEGACY12", ch["player_code"])
+	require.Equal(t, "改名", ch["name"])
+}
+
+func TestQuickLoginAPI_PlayerCodeOnlyOnRegistration(t *testing.T) {
+	s := newIdentityServer(t)
+	guest := s.guest(t)
+	registered, _ := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
+		`{"code":"MAIN","pin":"1234","name":"主角","job_class_id":0,"level":1,"player_code":" abc123 "}`)
+	require.Equal(t, http.StatusOK, registered.status)
+	require.NotContains(t, string(registered.body), "player_code")
+	require.NotContains(t, string(registered.body), "ABC123")
+	for _, caller := range []string{"", guest} {
+		missing, _ := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), caller,
+			`{"code":"NEW","pin":"1234","name":"註冊","job_class_id":0,"level":1}`)
+		require.Equal(t, http.StatusBadRequest, missing.status)
+		require.Equal(t, "IDENTITY_PLAYER_CODE_INVALID", problem(t, missing).Code)
+		taken, _ := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), caller,
+			`{"code":"NEW","pin":"1234","name":"註冊","job_class_id":0,"level":1,"player_code":"AbC123"}`)
+		require.Equal(t, http.StatusConflict, taken.status)
+		require.Equal(t, "IDENTITY_PLAYER_CODE_TAKEN", problem(t, taken).Code)
+	}
+	stillGuest, _ := s.send(t, http.MethodGet, "/me", randomIP(), guest, "")
+	require.Equal(t, http.StatusOK, stillGuest.status)
+	require.Contains(t, string(stillGuest.body), `"kind":"GUEST"`)
+	good, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest,
+		`{"code":"NEW","pin":"1234","name":"註冊","job_class_id":0,"level":1,"player_code":" new123 "}`)
+	require.Equal(t, http.StatusOK, good.status, string(good.body))
+	me, _ := s.send(t, http.MethodGet, "/me", randomIP(), cookies[0].Value, "")
+	require.Contains(t, string(me.body), `"player_code":"NEW123"`)
+	original, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
+		`{"code":"MAIN","pin":"1234","player_code":"錯誤也不應取代"}`)
+	require.Equal(t, http.StatusOK, original.status)
+	me, _ = s.send(t, http.MethodGet, "/me", randomIP(), cookies[0].Value, "")
+	require.Contains(t, string(me.body), `"player_code":"ABC123"`)
+	lookup, _ := s.send(t, http.MethodGet, "/auth/quick-login/status?code=ABC123", randomIP(), "", "")
+	require.Contains(t, string(lookup.body), `"status":"AVAILABLE"`)
+}
+
+func TestCharactersAPI_PlayerCode(t *testing.T) {
+	s := newIdentityServer(t)
+	reg, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
+		`{"code":"OWNER","pin":"1234","player_code":"MAIN01","name":"主角","job_class_id":100,"level":50}`)
+	require.Equal(t, http.StatusOK, reg.status, string(reg.body))
+	token := cookies[0].Value
+	for _, tc := range []struct {
+		name, body, code string
+	}{
+		{"未填", `{"code":"MISS","name":"分身","job_class_id":0,"level":1}`, apperr.CodeRequestValidationFailed},
+		{"空值", `{"code":"NULL","name":"分身","job_class_id":0,"level":1,"player_code":null}`, apperr.CodeRequestValidationFailed},
+		{"太短", `{"code":"SHORT","name":"分身","job_class_id":0,"level":1,"player_code":"12345"}`, "IDENTITY_PLAYER_CODE_INVALID"},
+		{"全形", `{"code":"WIDE","name":"分身","job_class_id":0,"level":1,"player_code":"ＡＢＣ１２３"}`, "IDENTITY_PLAYER_CODE_INVALID"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resp, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), token, tc.body)
+			require.Equal(t, http.StatusBadRequest, resp.status, string(resp.body))
+			require.Equal(t, tc.code, problem(t, resp).Code)
+		})
+	}
+	created, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), token,
+		`{"code":"a","name":"分身","job_class_id":0,"level":1,"player_code":"  ab12cd  "}`)
+	require.Equal(t, http.StatusCreated, created.status, string(created.body))
+	var ch map[string]any
+	created.decode(t, &ch)
+	require.Equal(t, "A", ch["code"])
+	require.Equal(t, "AB12CD", ch["player_code"])
+
+	duplicate, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), token,
+		`{"code":"b","name":"重複","job_class_id":0,"level":1,"player_code":"Ab12Cd"}`)
+	require.Equal(t, http.StatusConflict, duplicate.status)
+	require.Equal(t, "IDENTITY_PLAYER_CODE_TAKEN", problem(t, duplicate).Code)
+	require.NotContains(t, string(duplicate.body), "AB12CD")
+	list, _ := s.send(t, http.MethodGet, "/me/characters", randomIP(), token, "")
+	require.Equal(t, http.StatusOK, list.status)
+	var body struct {
+		Items []map[string]any `json:"items"`
+	}
+	list.decode(t, &body)
+	require.Len(t, body.Items, 2)
+	require.Equal(t, "AB12CD", body.Items[1]["player_code"])
+}
+
+func TestCharactersAPI_PlayerCodeLifecycle(t *testing.T) {
+	s := newIdentityServer(t)
+	a := s.member(t, "PCMAIN", 80)
+	b := s.member(t, "PCOTHER", 80)
+	newCharacter := func(token, login, player string) result {
+		t.Helper()
+		resp, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), token,
+			fmt.Sprintf(`{"code":%q,"name":"分身","job_class_id":0,"level":10,"player_code":%q}`, login, player))
+		return resp
+	}
+	created := newCharacter(a.token, "PCONE", "001234")
+	require.Equal(t, http.StatusCreated, created.status, string(created.body))
+	var ch struct {
+		ID string `json:"id"`
+	}
+	created.decode(t, &ch)
+	path := "/me/characters/" + ch.ID
+	patch := func(token, body string, status int, code string) {
+		t.Helper()
+		r, _ := s.send(t, http.MethodPatch, path, randomIP(), token, body)
+		require.Equal(t, status, r.status, string(r.body))
+		if status != http.StatusOK {
+			require.Equal(t, code, problem(t, r).Code)
+			return
+		}
+		var updated map[string]any
+		r.decode(t, &updated)
+		require.Equal(t, code, updated["player_code"])
+	}
+	patch(b.token, `{"player_code":"NEW001"}`, http.StatusNotFound, "IDENTITY_CHARACTER_NOT_FOUND")
+	patch(a.token, `{"player_code":null}`, http.StatusBadRequest, "IDENTITY_PLAYER_CODE_INVALID")
+	patch(a.token, `{"player_code":" "}`, http.StatusBadRequest, "IDENTITY_PLAYER_CODE_INVALID")
+	patch(a.token, `{"player_code":" new001 "}`, http.StatusOK, "NEW001")
+	patch(a.token, `{"player_code":"NeW001"}`, http.StatusOK, "NEW001")
+	require.Equal(t, http.StatusCreated, newCharacter(b.token, "PCTWO", "001234").status)
+	patch(a.token, `{"player_code":"001234"}`, http.StatusConflict, "IDENTITY_PLAYER_CODE_TAKEN")
+
+	switchTo := func(id string) {
+		t.Helper()
+		resp, _ := s.send(t, http.MethodPatch, "/me/session", randomIP(), a.token, fmt.Sprintf(`{"current_character_id":%q}`, id))
+		require.Equal(t, http.StatusOK, resp.status, string(resp.body))
+		if id == ch.ID {
+			me, _ := s.send(t, http.MethodGet, "/me", randomIP(), a.token, "")
+			for _, r := range []result{resp, me} {
+				var body struct {
+					Character map[string]any `json:"character"`
+				}
+				r.decode(t, &body)
+				require.Equal(t, "NEW001", body.Character["player_code"])
+			}
+		}
+	}
+	switchTo(ch.ID)
+	switchTo(a.characterID.String())
+	require.Equal(t, http.StatusConflict, newCharacter(b.token, "PCBACK", "NEW001").status)
+	patch(a.token, `{"is_active":false}`, http.StatusOK, "NEW001")
+	require.Equal(t, http.StatusConflict, newCharacter(b.token, "PCBACK", "new001").status)
+	for range 2 {
+		deleted, _ := s.send(t, http.MethodDelete, path, randomIP(), a.token, "")
+		require.Equal(t, http.StatusNoContent, deleted.status)
+	}
+	require.Equal(t, http.StatusCreated, newCharacter(b.token, "PCBACK", "new001").status)
+	patch(a.token, `{"is_active":true}`, http.StatusBadRequest, "IDENTITY_PLAYER_CODE_INVALID")
+	patch(a.token, `{"is_active":true,"player_code":"NEW001"}`, http.StatusConflict, "IDENTITY_PLAYER_CODE_TAKEN")
+	patch(a.token, `{"is_active":true,"player_code":"OTHER1"}`, http.StatusOK, "OTHER1")
+	deleted, _ := s.send(t, http.MethodDelete, path, randomIP(), a.token, "")
+	require.Equal(t, http.StatusNoContent, deleted.status)
+	require.Equal(t, http.StatusCreated, newCharacter(b.token, "PCMORE", "OTHER1").status)
+}
+
 func TestCharactersAPI_MemberLifecycleAndSessionSwitch(t *testing.T) {
 	s := newIdentityServer(t)
 
 	reg, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
-		`{"code":"CH1","pin":"1234","name":"主角","job_class_id":100,"level":50}`)
+		`{"player_code":"TEST0047","code":"CH1","pin":"1234","name":"主角","job_class_id":100,"level":50}`)
 	require.Equal(t, http.StatusOK, reg.status, string(reg.body))
 	tok := cookies[0].Value
 
@@ -534,7 +715,7 @@ func TestCharactersAPI_MemberLifecycleAndSessionSwitch(t *testing.T) {
 
 	// 新增第二個角色（職業 0 初心者合法）
 	created, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), tok,
-		`{"code":" ch2 ","name":"  分身  ","job_class_id":0,"level":1}`)
+		`{"player_code":"TEST0048","code":" ch2 ","name":"  分身  ","job_class_id":0,"level":1}`)
 	require.Equal(t, http.StatusCreated, created.status, string(created.body))
 	var ch2 struct {
 		ID         string  `json:"id"`
@@ -611,7 +792,7 @@ func TestCharactersAPI_MemberLifecycleAndSessionSwitch(t *testing.T) {
 
 	// 另一個會員操作別人的角色回 404
 	_, otherCookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
-		`{"code":"OTH1","pin":"1234","name":"路人","job_class_id":100,"level":10}`)
+		`{"player_code":"TEST0049","code":"OTH1","pin":"1234","name":"路人","job_class_id":100,"level":10}`)
 	otherTok := otherCookies[0].Value
 	crossPatch, _ := s.send(t, http.MethodPatch, "/me/characters/"+ch2.ID, randomIP(), otherTok, `{"name":"偷改"}`)
 	require.Equal(t, http.StatusNotFound, crossPatch.status)
@@ -625,7 +806,7 @@ func TestCharactersAPI_GuestRestrictionsAndAnonymousAuth(t *testing.T) {
 	// 匿名呼叫都回 401
 	for _, tc := range []struct{ method, path, body string }{
 		{http.MethodGet, "/me/characters", ""},
-		{http.MethodPost, "/me/characters", `{"code":"A1","name":"a","job_class_id":0,"level":1}`},
+		{http.MethodPost, "/me/characters", `{"player_code":"TEST0050","code":"A1","name":"a","job_class_id":0,"level":1}`},
 		{http.MethodPatch, "/me/characters/" + uuid.NewString(), `{"name":"a"}`},
 		{http.MethodDelete, "/me/characters/" + uuid.NewString(), ""},
 		{http.MethodPatch, "/me/session", fmt.Sprintf(`{"current_character_id":%q}`, uuid.NewString())},
@@ -661,8 +842,9 @@ func TestCharactersAPI_GuestRestrictionsAndAnonymousAuth(t *testing.T) {
 	require.Equal(t, identity.ErrCharacterNotFound.Code, problem(t, notFoundSwitch).Code)
 
 	for _, tc := range []struct{ method, path, body string }{
-		{http.MethodPost, "/me/characters", `{"code":"G1","name":"a","job_class_id":0,"level":1}`},
+		{http.MethodPost, "/me/characters", `{"player_code":"TEST0051","code":"G1","name":"a","job_class_id":0,"level":1}`},
 		{http.MethodPatch, "/me/characters/" + guestCharID, `{"code":"G1"}`},
+		{http.MethodPatch, "/me/characters/" + guestCharID, `{"player_code":"GUEST1"}`},
 		{http.MethodPatch, "/me/characters/" + guestCharID, `{"is_active":false}`},
 		{http.MethodDelete, "/me/characters/" + guestCharID, ""},
 		{http.MethodPut, "/me/pin", `{"pin":"1234"}`},
@@ -676,7 +858,7 @@ func TestCharactersAPI_GuestRestrictionsAndAnonymousAuth(t *testing.T) {
 func TestPINAPI_RequiresCurrentPINAndForcesRelogin(t *testing.T) {
 	s := newIdentityServer(t)
 	reg, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
-		`{"code":"PINHTTP","pin":"1234","name":"小改","job_class_id":100,"level":10}`)
+		`{"player_code":"TEST0052","code":"PINHTTP","pin":"1234","name":"小改","job_class_id":100,"level":10}`)
 	require.Equal(t, http.StatusOK, reg.status)
 	tok := cookies[0].Value
 
@@ -741,7 +923,7 @@ func TestPINAPI_FirstPINKeepsSession(t *testing.T) {
 func TestQuickLoginAPI_DeactivatedCharacterLogsInWithoutCurrentCharacter(t *testing.T) {
 	s := newIdentityServer(t)
 	reg, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
-		`{"code":"OFF1","pin":"1234","name":"唯一角色","job_class_id":100,"level":10}`)
+		`{"player_code":"TEST0053","code":"OFF1","pin":"1234","name":"唯一角色","job_class_id":100,"level":10}`)
 	require.Equal(t, http.StatusOK, reg.status, string(reg.body))
 	var regBody struct {
 		Character struct {
@@ -767,7 +949,7 @@ func TestQuickLoginAPI_DeactivatedCharacterLogsInWithoutCurrentCharacter(t *test
 	me.decode(t, &meBody)
 	require.Nil(t, meBody["character"])
 
-	reactivate, _ := s.send(t, http.MethodPatch, "/me/characters/"+charID, randomIP(), tok, `{"is_active":true}`)
+	reactivate, _ := s.send(t, http.MethodPatch, "/me/characters/"+charID, randomIP(), tok, `{"is_active":true,"player_code":"OFFNEW"}`)
 	require.Equal(t, http.StatusOK, reactivate.status, string(reactivate.body))
 	switched, _ := s.send(t, http.MethodPatch, "/me/session", randomIP(), tok, fmt.Sprintf(`{"current_character_id":%q}`, charID))
 	require.Equal(t, http.StatusOK, switched.status, string(switched.body))
@@ -779,7 +961,7 @@ func TestQuickLoginAPI_DeactivatedCharacterLogsInWithoutCurrentCharacter(t *test
 func TestCharactersAPI_FirstActiveCharacterBecomesCurrent(t *testing.T) {
 	s := newIdentityServer(t)
 	reg, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
-		`{"code":"FST0","pin":"1234","name":"舊角色","job_class_id":100,"level":10}`)
+		`{"player_code":"TEST0054","code":"FST0","pin":"1234","name":"舊角色","job_class_id":100,"level":10}`)
 	require.Equal(t, http.StatusOK, reg.status, string(reg.body))
 	tok := cookies[0].Value
 	var regBody struct {
@@ -795,7 +977,7 @@ func TestCharactersAPI_FirstActiveCharacterBecomesCurrent(t *testing.T) {
 		ID        string `json:"id"`
 		IsPrimary bool   `json:"is_primary"`
 	}
-	first, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), tok, `{"code":"FST1","name":"新角色","job_class_id":0,"level":1}`)
+	first, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), tok, `{"player_code":"TEST0055","code":"FST1","name":"新角色","job_class_id":0,"level":1}`)
 	require.Equal(t, http.StatusCreated, first.status, string(first.body))
 	var firstBody created
 	first.decode(t, &firstBody)
@@ -805,7 +987,7 @@ func TestCharactersAPI_FirstActiveCharacterBecomesCurrent(t *testing.T) {
 	me.decode(t, &meBody)
 	require.Equal(t, firstBody.ID, meBody["character"].(map[string]any)["id"], "並成為目前角色")
 
-	second, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), tok, `{"code":"FST2","name":"分身","job_class_id":0,"level":1}`)
+	second, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), tok, `{"player_code":"TEST0056","code":"FST2","name":"分身","job_class_id":0,"level":1}`)
 	require.Equal(t, http.StatusCreated, second.status, string(second.body))
 	var secondBody created
 	second.decode(t, &secondBody)
@@ -958,7 +1140,7 @@ func TestPhase1Flow_GuestUpgradeLogoutLoginLinkConflictAndRelink(t *testing.T) {
 
 	// 訪客原地升級為快速登入會員
 	upgResp, upgCookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guestTok,
-		`{"code":"FLOW1","pin":"1234","name":"流程勇者","job_class_id":100,"level":50}`)
+		`{"player_code":"TEST0057","code":"FLOW1","pin":"1234","name":"流程勇者","job_class_id":100,"level":50}`)
 	require.Equal(t, http.StatusOK, upgResp.status, string(upgResp.body))
 	require.Equal(t, "changed", upgResp.header.Get("X-Oneshort-Session"))
 	upgTok := upgCookies[0].Value
@@ -990,7 +1172,7 @@ func TestPhase1Flow_GuestUpgradeLogoutLoginLinkConflictAndRelink(t *testing.T) {
 	srcTok := findCookie(srcCBCookies, httpx.SessionCookieName).Value
 
 	srcCharResp, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), srcTok,
-		`{"code":"FLOWS","name":"來源小號","job_class_id":0,"level":20}`)
+		`{"player_code":"TEST0058","code":"FLOWS","name":"來源小號","job_class_id":0,"level":20}`)
 	require.Equal(t, http.StatusCreated, srcCharResp.status, string(srcCharResp.body))
 	srcPinResp, _ := s.send(t, http.MethodPut, "/me/pin", randomIP(), srcTok, `{"pin":"5678"}`)
 	require.Equal(t, http.StatusNoContent, srcPinResp.status, string(srcPinResp.body))

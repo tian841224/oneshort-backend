@@ -64,6 +64,8 @@ type Route struct {
 	Errors map[int]any
 	// SessionChanged 宣告成功回應會帶 SessionChangedHeader（handler 換發或清除 session 時自行加上）。
 	SessionChanged bool
+	// SessionChangedStatus 限定會換發或清除 session 的成功狀態碼，省略時適用所有成功回應。
+	SessionChangedStatus int
 }
 
 // AcceptsIdempotencyKey 回報 Mount 是否替這條路由處理 Idempotency-Key：webhook 與讀取不處理，

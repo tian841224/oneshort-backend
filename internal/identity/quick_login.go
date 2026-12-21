@@ -21,10 +21,11 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
 
-// QuickLoginInput 是快速登入的輸入。Name、JobClassID、Level 只在代碼尚未註冊時必填。
+// QuickLoginInput 是快速登入的輸入。PlayerCode、Name、JobClassID、Level 只在角色代碼尚未註冊時必填。
 type QuickLoginInput struct {
 	Code       string
 	PIN        string
+	PlayerCode string
 	Name       *string
 	JobClassID *int16
 	Level      *int
@@ -72,6 +73,7 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 		keepAttempt     bool // 預扣的嘗試要保留（PIN 錯誤或無法完成驗證）
 		verifiedPINHash string
 		newProf         profile
+		newPlayerCode   string
 		newPINHash      string
 	)
 
@@ -80,6 +82,10 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 	switch {
 	case db.IsNoRows(err):
 		newProf, err = validateRequiredProfile(in.Name, in.JobClassID, in.Level)
+		if err != nil {
+			return QuickLoginResult{}, err
+		}
+		newPlayerCode, err = normalizePlayerCode(in.PlayerCode)
 		if err != nil {
 			return QuickLoginResult{}, err
 		}
@@ -195,34 +201,13 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 					if n != 1 {
 						return fmt.Errorf("identity.QuickLogin: 升級訪客帳號預期影響 1 筆，實際為 %d 筆", n)
 					}
-					n, err = q.UpgradeGuestCharacter(ctx, sqlcgen.UpgradeGuestCharacterParams{
-						ID: guestChar.ID, AccountID: callerAcc.ID, Code: &code, Name: newProf.name,
+					if err := newSession.finishGuestUpgrade(ctx, q, p.SessionID, sqlcgen.UpgradeGuestCharacterParams{
+						ID: guestChar.ID, AccountID: callerAcc.ID, Code: &code, PlayerCode: &newPlayerCode, Name: newProf.name,
 						JobClassID: newProf.jobClassID, Level: newProf.level, UpdatedAt: now,
-					})
-					if db.IsUniqueViolation(err, "characters_code_uq") {
-						return ErrCodeTaken
+					}); err != nil {
+						return err
 					}
-					if db.IsForeignKeyViolation(err, "characters_job_class_id_fk") {
-						return errUnknownJobClass()
-					}
-					if err != nil {
-						return fmt.Errorf("identity.QuickLogin: 升級訪客角色失敗: %w", err)
-					}
-					if n != 1 {
-						return fmt.Errorf("identity.QuickLogin: 升級訪客角色預期影響 1 筆，實際為 %d 筆", n)
-					}
-					revoked, err := q.RevokeSession(ctx, sqlcgen.RevokeSessionParams{
-						ID: p.SessionID, AccountID: callerAcc.ID, RevokedAt: &now,
-					})
-					if err != nil {
-						return fmt.Errorf("identity.QuickLogin: 撤銷訪客 session 失敗: %w", err)
-					}
-					if revoked > 0 {
-						revokedSessions = append(revokedSessions, p.SessionID)
-					}
-					if err := newSession.insert(ctx, q, callerAcc.ID, &guestChar.ID); err != nil {
-						return fmt.Errorf("identity.QuickLogin: 建立升級後的 session 失敗: %w", err)
-					}
+					revokedSessions = append(revokedSessions, p.SessionID)
 					out = QuickLoginResult{
 						AccountID: callerAcc.ID, Kind: principal.KindMember, IsAdmin: false,
 						Character: &QuickLoginCharacter{
@@ -252,15 +237,15 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 			}); err != nil {
 				return fmt.Errorf("identity.QuickLogin: 建立帳號失敗: %w", err)
 			}
+			if err := checkRegistrationCodes(ctx, q, &code, &newPlayerCode); err != nil {
+				return err
+			}
 			err = q.CreateMemberPrimaryCharacter(ctx, sqlcgen.CreateMemberPrimaryCharacterParams{
-				ID: newCharID, AccountID: newAccountID, Code: &code, Name: newProf.name,
+				ID: newCharID, AccountID: newAccountID, Code: &code, PlayerCode: &newPlayerCode, Name: newProf.name,
 				JobClassID: newProf.jobClassID, Level: newProf.level, CreatedAt: now,
 			})
-			if db.IsUniqueViolation(err, "characters_code_uq") {
-				return ErrCodeTaken
-			}
-			if db.IsForeignKeyViolation(err, "characters_job_class_id_fk") {
-				return errUnknownJobClass()
+			if mapped := mapCharacterConstraintErr(err); mapped != nil {
+				return mapped
 			}
 			if err != nil {
 				return fmt.Errorf("identity.QuickLogin: 建立角色失敗: %w", err)
@@ -404,6 +389,23 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 		m.pinThrottle.resetSourceAccount(ctx, ipKey, loggedInExistingAccount)
 	}
 	return out, nil
+}
+
+// checkRegistrationCodes 在等候玩家代碼鎖後判斷衝突。若快速註冊的角色代碼也已被搶先註冊，
+// 優先告知角色撞號，避免使用者只改玩家代碼就重送相同角色代碼與 PIN。
+func checkRegistrationCodes(ctx context.Context, q *sqlcgen.Queries, loginCode, playerCode *string) error {
+	err := checkPlayerCodeAvailable(ctx, q, playerCode)
+	if loginCode == nil || !errors.Is(err, ErrPlayerCodeTaken) {
+		return err
+	}
+	_, lookupErr := q.FindQuickLoginStatus(ctx, loginCode)
+	if db.IsNoRows(lookupErr) {
+		return ErrPlayerCodeTaken
+	}
+	if lookupErr != nil {
+		return fmt.Errorf("identity: 重查註冊角色代碼失敗: %w", lookupErr)
+	}
+	return ErrCodeTaken
 }
 
 // recordFailedPINAttempt 確認一次預扣的嘗試驗證失敗，回傳要給客戶端的錯誤。

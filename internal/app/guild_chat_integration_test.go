@@ -218,6 +218,9 @@ func TestGuildChat_History(t *testing.T) {
 	migrator, err := db.NewMigrator(s.pool)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, migrator.Close()) })
+	// 舊版尚無玩家代碼，本案例的兩個測試角色須先還原成當時的資料形態。
+	_, err = s.pool.Exec(ctx, `UPDATE identity.characters SET player_code = NULL WHERE id IN ($1, $2)`, leader.characterID, member.characterID)
+	require.NoError(t, err)
 	require.NoError(t, migrator.DownTo(ctx, 20261214115144))
 	key := uuid.NewString()
 	const old = `<p class="old">尚未加入</p>`

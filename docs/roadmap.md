@@ -54,8 +54,8 @@
   - 建立訪客沒有既有資料要上鎖、不發事件，也沒有狀態轉換；上鎖與重讀、聚合與 `domain/`、`events.go` 的範例改由 1.5 與 Phase 2 提供（2026-12-04 Tian 確認，見 framework/14「待補」）
 - [x] 1.4 session 中介層：`principal.Resolver`、滑動延展、cookie、`GET /me`、`POST /auth/logout`；`rt:control` 只做 session LRU 快取失效的 Redis pub/sub 廣播（不先寫 WebSocket 介面，2.2 再讓 gateway 訂閱同一頻道）
 - [x] 1.5 快速登入：註冊、登入、原地升級、PIN 三層節流（design/02 §4.2，C48）、封禁查詢檢查；`GET /auth/quick-login/status`
-- [x] 1.6 角色：`/me/characters` 系列、`PATCH /me/session`、`PUT /me/pin`（`character.updated` 已於 2.3 補接）
-- [x] 1.7 Discord：authorize／callback（含 state 的 `intent=login|link`）、綁定與解除綁定（Discord 已綁其他帳號時回 `IDENTITY_DISCORD_TAKEN`，C173）
+- [x] 1.6 角色：`/me/characters` 系列、`PATCH /me/session`、`PUT /me/pin`（`character.updated` 已於 2.3 補接）。玩家代碼的本人查改、補填與釋放依 C175
+- [x] 1.7 Discord：authorize／callback（含 state 的 `intent=login|link`）、綁定與解除綁定（Discord 已綁其他帳號時回 `IDENTITY_DISCORD_TAKEN`，C173）。訪客確認角色資料與補填玩家代碼依 C176
 - [x] 1.8 排程清理：`identity.guest-expiry`、`identity.guest-purge`、`identity.session-purge`（7 天保留期、每日 04:00 遊戲時區），以及最小版 `kernel/gamecalendar`（只含 `Timezone`／`Location`，週期與時段留待 5.4）。本項處理身分資料，3.9 接上隊伍與聊天清理
 - [x] 1.9 `POST /dev/sessions`（只在 local 掛載）、`oneshort seed`（示範資料，只在 local 與 Demo 允許，見 framework/09 §1；本階段建 identity 三種身分示範帳號與角色，後續 Phase 3／5／6 增量補上）
 

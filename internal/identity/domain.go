@@ -1,5 +1,5 @@
 // 用途：identity 輸入值的業務規則（純函式，不碰資料庫）：角色顯示資料（暱稱、職業、等級）、
-// 角色代碼正規化、PIN 格式與快速登入相關型別的定義與檢查。
+// 角色代碼與玩家代碼正規化、PIN 格式與快速登入相關型別的定義與檢查。
 // 職業是否存在由資料庫外鍵 characters_job_class_id_fk 保證，寫入時轉成同一個錯誤。
 
 package identity
@@ -20,8 +20,10 @@ const (
 	// MaxCharacterNameLen 是角色名稱與訪客暱稱的上限（字元數），與 characters_name_ck 約束一致；線上角色的名稱搜尋沿用同一個上限。
 	MaxCharacterNameLen = 20
 	// minCodeLen 與 maxCodeLen 是角色代碼的字元數範圍，與 characters_code_ck 約束一致。
-	minCodeLen = 1
-	maxCodeLen = 8
+	minCodeLen       = 1
+	maxCodeLen       = 8
+	minPlayerCodeLen = 6
+	maxPlayerCodeLen = 8
 	// minPINLen 與 maxPINLen 是快速登入 PIN 的數字位數範圍。
 	minPINLen = 4
 	maxPINLen = 6
@@ -139,28 +141,38 @@ func validateDevProfile(code string, name *string, jobClassID *int16, lvl *int) 
 // NormalizeCode 正規化角色代碼：去除前後空白後把 ASCII 小寫轉大寫（不做全形半形轉換），
 // 並驗證為 1–8 碼大寫 ASCII 英數字。寫入、查詢與節流計數都必須使用這個函式。
 func NormalizeCode(raw string) (string, error) {
-	trimmed := strings.TrimSpace(raw)
-	n := utf8.RuneCountInString(trimmed)
-	if n < minCodeLen || n > maxCodeLen {
-		return "", ErrCodeInvalid.WithFields(apperr.FieldError{
-			Field: "code", Code: ErrCodeInvalid.Code, Message: fmt.Sprintf("必須為 %d 到 %d 碼半形英數字", minCodeLen, maxCodeLen),
+	return normalizeCodeField(raw, "code", minCodeLen, maxCodeLen, ErrCodeInvalid)
+}
+
+// normalizePlayerCode 只處理遊戲中的玩家代碼，登入與 PIN 節流仍以角色代碼為準。
+func normalizePlayerCode(raw string) (string, error) {
+	return normalizeCodeField(raw, "player_code", minPlayerCodeLen, maxPlayerCodeLen, ErrPlayerCodeInvalid)
+}
+
+func normalizeCodeField(raw, field string, minLen, maxLen int, invalid *apperr.Error) (string, error) {
+	bad := func() error {
+		return invalid.WithFields(apperr.FieldError{
+			Field: field, Code: invalid.Code, Message: fmt.Sprintf("必須為 %d 到 %d 碼半形英數字", minLen, maxLen),
 		})
 	}
-	var b strings.Builder
-	b.Grow(n)
-	for _, r := range trimmed {
-		switch {
-		case 'a' <= r && r <= 'z':
-			b.WriteRune(r - 'a' + 'A')
-		case ('A' <= r && r <= 'Z') || ('0' <= r && r <= '9'):
-			b.WriteRune(r)
-		default:
-			return "", ErrCodeInvalid.WithFields(apperr.FieldError{
-				Field: "code", Code: ErrCodeInvalid.Code, Message: fmt.Sprintf("必須為 %d 到 %d 碼半形英數字", minCodeLen, maxCodeLen),
-			})
-		}
+	trimmed := strings.TrimSpace(raw)
+	if len(trimmed) < minLen || len(trimmed) > maxLen {
+		return "", bad()
 	}
-	return b.String(), nil
+	// 先檢查原字元，避免把非 ASCII 的 ſ 等字元轉成英文字母。
+	for _, r := range trimmed {
+		if 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' {
+			continue
+		}
+		return "", bad()
+	}
+	return strings.ToUpper(trimmed), nil
+}
+
+func missingPlayerCode() error {
+	return ErrPlayerCodeInvalid.WithFields(apperr.FieldError{
+		Field: "player_code", Code: ErrPlayerCodeInvalid.Code, Message: "請先補填玩家代碼",
+	})
 }
 
 // validatePIN 驗證 PIN 必須為 4–6 位 ASCII 數字（不去除空白）。
@@ -226,16 +238,17 @@ func avatarFetchError(err error) error {
 type characterPatch struct {
 	name       opt.Optional[string]
 	code       opt.Optional[string]
+	playerCode opt.Optional[string]
 	jobClassID opt.Optional[int16]
 	level      opt.Optional[int16]
 	isActive   opt.Optional[bool]
 }
 
 // validateCharacterPatch 檢查部分更新角色的各欄位：有傳值時皆不得為 null；
-// 名稱長度以原始輸入字元數計並去除前後空白、職業代碼非負數、等級 1–200、代碼正規化且 1–8 碼英數字。
+// 角色登入代碼與遊戲玩家代碼各自正規化，省略的欄位保持原值。
 func validateCharacterPatch(
 	name opt.Optional[string],
-	code opt.Optional[string],
+	code, playerCode opt.Optional[string],
 	jobClassID opt.Optional[int16],
 	lvl opt.Optional[int],
 	isActive opt.Optional[bool],
@@ -292,6 +305,14 @@ func validateCharacterPatch(
 			return characterPatch{}, err
 		}
 		out.code = opt.Of(norm)
+	}
+	if playerCode.IsSet() {
+		raw, _ := playerCode.Value()
+		norm, err := normalizePlayerCode(raw)
+		if err != nil {
+			return characterPatch{}, err
+		}
+		out.playerCode = opt.Of(norm)
 	}
 	return out, nil
 }

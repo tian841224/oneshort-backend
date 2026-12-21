@@ -23,7 +23,7 @@ func TestPartyChat_LoginKeepsOnlyMemberAccess(t *testing.T) {
 	registered, token := guestDiscordLogin(t, s, dc, "", subject)
 	require.Equal(t, http.StatusOK, registered.status)
 	created, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), token,
-		`{"code":"CHATOLD","name":"舊角色","job_class_id":100,"level":60}`)
+		`{"player_code":"TEST0068","code":"CHATOLD","name":"舊角色","job_class_id":100,"level":60}`)
 	require.Equal(t, http.StatusCreated, created.status, string(created.body))
 	var ch struct{ ID uuid.UUID }
 	created.decode(t, &ch)
@@ -185,7 +185,7 @@ func TestPartyHistory_LoginSessionExpiresWhileWaitingForAccount(t *testing.T) {
 				case "discord":
 					r, _ = guestDiscordLogin(t, s, dc, guest.token, subject)
 				case "register":
-					r, _ = s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token, `{"code":"WAITNEW","pin":"1234","name":"新會員","job_class_id":100,"level":60}`)
+					r, _ = s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token, `{"player_code":"TEST0069","code":"WAITNEW","pin":"1234","name":"新會員","job_class_id":100,"level":60}`)
 				default:
 					r, _ = s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token, `{"code":"HISTWAIT","pin":"1234"}`)
 				}

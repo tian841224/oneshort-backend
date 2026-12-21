@@ -122,8 +122,13 @@ func (m *Module) CreateDevSession(ctx context.Context, p principal.Principal, in
 			}); err != nil {
 				return fmt.Errorf("identity.CreateDevSession: 建立開發用帳號失敗: %w", err)
 			}
+			// 本機新建的測試角色使用 UUID 的隨機尾碼，不替既有角色補值。
+			playerCode := fmt.Sprintf("%X", newCharID[12:])
+			if err := checkPlayerCodeAvailable(ctx, q, &playerCode); err != nil {
+				return err
+			}
 			err = q.CreateMemberPrimaryCharacter(ctx, sqlcgen.CreateMemberPrimaryCharacterParams{
-				ID: newCharID, AccountID: newAccountID, Code: &code, Name: prof.name,
+				ID: newCharID, AccountID: newAccountID, Code: &code, PlayerCode: &playerCode, Name: prof.name,
 				JobClassID: prof.jobClassID, Level: prof.level, CreatedAt: now,
 			})
 			if mapped := mapCharacterConstraintErr(err); mapped != nil {

@@ -4,12 +4,14 @@ package identity
 
 import (
 	"context"
+	"fmt"
 	"net/netip"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/tian841224/oneshort-backend/internal/identity/sqlcgen"
+	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 )
 
 type memberSession struct {
@@ -46,6 +48,37 @@ func (s memberSession) insert(ctx context.Context, q *sqlcgen.Queries, accountID
 		UserAgent:          s.userAgent,
 		Ip:                 s.ip,
 	})
+}
+
+// finishGuestUpgrade 讓快速登入和 Discord 使用相同的角色寫入與 session 輪替。
+// 撞碼、職業不存在或舊 session 已撤銷都須回滾整筆升級。
+func (s memberSession) finishGuestUpgrade(ctx context.Context, q *sqlcgen.Queries, oldSessionID uuid.UUID, ch sqlcgen.UpgradeGuestCharacterParams) error {
+	if err := checkRegistrationCodes(ctx, q, ch.Code, ch.PlayerCode); err != nil {
+		return err
+	}
+	n, err := q.UpgradeGuestCharacter(ctx, ch)
+	if mapped := mapCharacterConstraintErr(err); mapped != nil {
+		return mapped
+	}
+	if err != nil {
+		return fmt.Errorf("identity: 升級訪客角色失敗: %w", err)
+	}
+	if n != 1 {
+		return fmt.Errorf("identity: 升級訪客角色預期影響 1 筆，實際為 %d 筆", n)
+	}
+	revoked, err := q.RevokeSession(ctx, sqlcgen.RevokeSessionParams{
+		ID: oldSessionID, AccountID: ch.AccountID, RevokedAt: &s.createdAt,
+	})
+	if err != nil {
+		return fmt.Errorf("identity: 撤銷訪客 session 失敗: %w", err)
+	}
+	if revoked != 1 {
+		return apperr.ErrSessionRequired
+	}
+	if err := s.insert(ctx, q, ch.AccountID, &ch.ID); err != nil {
+		return fmt.Errorf("identity: 建立升級後的 session 失敗: %w", err)
+	}
+	return nil
 }
 
 func pickPrimaryOrFirstActiveCharacter(chars []sqlcgen.IdentityCharacter, accountID uuid.UUID) *sqlcgen.IdentityCharacter {

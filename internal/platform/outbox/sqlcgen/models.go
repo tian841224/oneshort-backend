@@ -195,6 +195,7 @@ type IdentityCharacter struct {
 	UpdatedAt  time.Time
 	DeletedAt  *time.Time
 	AvatarUrl  *string
+	PlayerCode *string
 }
 
 type IdentityCharacterProfilesV struct {
@@ -216,6 +217,14 @@ type IdentityDirectPeersV struct {
 
 type IdentityMemberAccountsV struct {
 	ID uuid.UUID
+}
+
+type IdentityPendingDiscordUpgrade struct {
+	SessionID uuid.UUID
+	UpgradeID uuid.UUID
+	TokenHash []byte
+	Subject   string
+	ExpiresAt time.Time
 }
 
 type IdentitySession struct {

@@ -52,13 +52,61 @@ func characterCount(t *testing.T, s identityServer, token string) int {
 	return len(listed.Items)
 }
 
+func TestIdempotencyAPI_PlayerCodeReplayChecksCurrentSession(t *testing.T) {
+	for _, action := range []string{"建角", "編輯", "切角"} {
+		t.Run(action, func(t *testing.T) {
+			s := newIdentityServer(t)
+			member := s.member(t, "OWNER", 50)
+			method, path := http.MethodPost, "/me/characters"
+			body := `{"code":"OTHER","name":"分身","job_class_id":0,"level":1,"player_code":"HIDDEN01"}`
+			want := http.StatusCreated
+			if action == "編輯" {
+				method, path, want = http.MethodPatch, path+"/"+member.characterID.String(), http.StatusOK
+				body = `{"player_code":"HIDDEN01"}`
+			}
+			if action == "切角" {
+				created, _ := s.send(t, method, path, randomIP(), member.token, body)
+				require.Equal(t, http.StatusCreated, created.status)
+				var ch struct {
+					ID string `json:"id"`
+				}
+				created.decode(t, &ch)
+				method, path, want = http.MethodPatch, "/me/session", http.StatusOK
+				body = `{"current_character_id":"` + ch.ID + `"}`
+			}
+			key := uuid.NewString()
+			send := func() result { return sendIdem(t, s, method, path, member.token, key, body) }
+			first := send()
+			require.Equal(t, want, first.status, string(first.body))
+			require.Contains(t, string(first.body), "HIDDEN01")
+			replay := send()
+			require.Equal(t, "true", replay.header.Get("Idempotent-Replayed"))
+			require.JSONEq(t, string(first.body), string(replay.body))
+
+			// 模擬另一實例撤銷 session 而本實例尚未收到廣播。
+			p, err := s.container.Identity.Resolve(t.Context(), member.token)
+			require.NoError(t, err)
+			_, err = s.pool.Exec(t.Context(), `UPDATE identity.sessions SET revoked_at = $2 WHERE id = $1`, p.SessionID, s.clk.Now())
+			require.NoError(t, err)
+			cached, err := s.container.Identity.Resolve(t.Context(), member.token)
+			require.NoError(t, err)
+			require.True(t, cached.HasSession())
+			denied := send()
+			require.Equal(t, http.StatusUnauthorized, denied.status, string(denied.body))
+			require.Empty(t, denied.header.Get("Idempotent-Replayed"))
+			require.NotContains(t, string(denied.body), "HIDDEN01")
+			require.Equal(t, apperr.CodeAccessSessionRequired, problem(t, denied).Code)
+		})
+	}
+}
+
 func TestIdempotencyAPI_ReplayMismatchAndErrorsAreNotCached(t *testing.T) {
 	s := newIdentityServer(t)
 	reg, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
-		`{"code":"IDEM1","pin":"1234","name":"主角","job_class_id":100,"level":50}`)
+		`{"player_code":"TEST0036","code":"IDEM1","pin":"1234","name":"主角","job_class_id":100,"level":50}`)
 	require.Equal(t, http.StatusOK, reg.status, string(reg.body))
 	token := cookies[0].Value
-	body := `{"code":"IDEM2","name":"分身","job_class_id":0,"level":1}`
+	body := `{"player_code":"TEST0037","code":"IDEM2","name":"分身","job_class_id":0,"level":1}`
 	key := uuid.NewString()
 
 	first := sendIdem(t, s, http.MethodPost, "/me/characters", token, key, body)
@@ -75,7 +123,7 @@ func TestIdempotencyAPI_ReplayMismatchAndErrorsAreNotCached(t *testing.T) {
 	})
 
 	t.Run("相同鍵但不同請求回 409", func(t *testing.T) {
-		other := sendIdem(t, s, http.MethodPost, "/me/characters", token, key, `{"code":"IDEM3","name":"另一個","job_class_id":0,"level":1}`)
+		other := sendIdem(t, s, http.MethodPost, "/me/characters", token, key, `{"player_code":"TEST0038","code":"IDEM3","name":"另一個","job_class_id":0,"level":1}`)
 		require.Equal(t, http.StatusConflict, other.status, string(other.body))
 		require.Equal(t, apperr.CodeIdempotencyKeyMismatch, problem(t, other).Code)
 		require.Equal(t, 2, characterCount(t, s, token))
@@ -87,7 +135,7 @@ func TestIdempotencyAPI_ReplayMismatchAndErrorsAreNotCached(t *testing.T) {
 		require.GreaterOrEqual(t, dup.status, 400, string(dup.body))
 		require.Equal(t, 2, characterCount(t, s, token))
 
-		fixed := sendIdem(t, s, http.MethodPost, "/me/characters", token, errKey, `{"code":"IDEM4","name":"修正","job_class_id":0,"level":1}`)
+		fixed := sendIdem(t, s, http.MethodPost, "/me/characters", token, errKey, `{"player_code":"TEST0039","code":"IDEM4","name":"修正","job_class_id":0,"level":1}`)
 		require.Equal(t, http.StatusCreated, fixed.status, string(fixed.body))
 		require.Equal(t, 3, characterCount(t, s, token))
 	})
@@ -106,11 +154,11 @@ func TestIdempotencyAPI_ReplayMismatchAndErrorsAreNotCached(t *testing.T) {
 func TestIdempotencyAPI_ConcurrentSameKeyExecutesOnce(t *testing.T) {
 	s := newIdentityServer(t)
 	reg, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
-		`{"code":"IDEMC1","pin":"1234","name":"主角","job_class_id":100,"level":50}`)
+		`{"player_code":"TEST0040","code":"IDEMC1","pin":"1234","name":"主角","job_class_id":100,"level":50}`)
 	require.Equal(t, http.StatusOK, reg.status, string(reg.body))
 	token := cookies[0].Value
 	key := uuid.NewString()
-	body := `{"code":"IDEMC2","name":"分身","job_class_id":0,"level":1}`
+	body := `{"player_code":"TEST0041","code":"IDEMC2","name":"分身","job_class_id":0,"level":1}`
 
 	const n = 6
 	statuses := make([]int, n)
@@ -147,12 +195,12 @@ func TestIdempotencyAPI_ConcurrentSameKeyExecutesOnce(t *testing.T) {
 func TestIdempotencyAPI_ExpiredKeysArePurged(t *testing.T) {
 	s := newIdentityServer(t)
 	reg, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
-		`{"code":"IDEMP1","pin":"1234","name":"主角","job_class_id":100,"level":50}`)
+		`{"player_code":"TEST0042","code":"IDEMP1","pin":"1234","name":"主角","job_class_id":100,"level":50}`)
 	require.Equal(t, http.StatusOK, reg.status, string(reg.body))
 	token := cookies[0].Value
 	key := uuid.NewString()
 	require.Equal(t, http.StatusCreated, sendIdem(t, s, http.MethodPost, "/me/characters", token, key,
-		`{"code":"IDEMP2","name":"分身","job_class_id":0,"level":1}`).status)
+		`{"player_code":"TEST0043","code":"IDEMP2","name":"分身","job_class_id":0,"level":1}`).status)
 
 	s.clk.Advance(idempotency.RetentionPeriod + time.Minute)
 	store := idempotency.NewStore(s.pool, s.clk)

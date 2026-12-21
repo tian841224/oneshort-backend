@@ -270,7 +270,7 @@ func TestSeedCLI_ConcurrentRegistrationSkipsWholeDemoAccount(t *testing.T) {
 	go func() {
 		defer close(registered)
 		r, _ := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
-			`{"code":"DEMO01B","pin":"5678","name":"玩家本人","job_class_id":100,"level":60}`)
+			`{"player_code":"TEST0071","code":"DEMO01B","pin":"5678","name":"玩家本人","job_class_id":100,"level":60}`)
 		registered <- r
 	}()
 	registrationPID := s.waitForPartyQueryLock(t, blocker, "identity.sessions")

@@ -22,17 +22,18 @@
 |---|---|---|---|
 | POST | `/guest-sessions` | public | 建立拋棄式訪客（暱稱、職業、等級） |
 | GET | `/auth/discord/authorize` | public | 產生 state＋PKCE，回授權 URL |
-| GET | `/auth/discord/callback` | public | 訪客註冊時原地升級。從訪客登入既有會員時回傳 `guest_ended: {left_party, cancelled_applications}` 供前端提示一次，其餘情況為 `null` |
+| GET | `/auth/discord/callback` | public | 登入或非訪客註冊回 200。登入既有會員時，原訪客收到 `guest_ended` 提示。僅未綁定 Discord 的訪客回 202、`upgrade_id`、`upgrade_expires_at` 與短效授權 cookie，仍為訪客 |
+| POST | `/auth/discord/upgrade` | session | 原訪客傳入 `upgrade_id`、確認的 `name`、`job_class_id`、`level` 與 `player_code`。成功回 200 並換發 session，玩家代碼重複可在期限內重送 |
 | GET | `/auth/quick-login/status` | public | `?code=` 角色代碼狀態 |
-| POST | `/auth/quick-login` | public | 以角色代碼和 PIN 登入或註冊。訪客處理及 `guest_ended` 同 Discord 登入。代碼對應的角色已停用時照樣登入，`character` 為 `null` |
+| POST | `/auth/quick-login` | public | 既有角色代碼與 PIN 登入不要求玩家代碼，代碼對應角色已停用時 `character` 為 `null`。新註冊或訪客原地升級須帶角色資料及 `player_code` |
 | POST | `/auth/logout` | public | 撤銷目前 session（已過期也撤銷），清除 cookie，回 204。訪客同時結束全部 session、離隊並取消申請 |
-| GET | `/me` | session | `account`（`id`、`kind`、`is_admin`）、`character`（目前角色，含 `code` 與 `updated_at`，前端可用 `?v=<updated_at>` 破除頭像快取；沒有時 `null`）、`login_methods`（`pin`、`discord`）、`session`（`expires_at`、`absolute_expires_at`） |
-| PATCH | `/me/session` | session | 切換目前角色（同時設為主角色） |
+| GET | `/me` | session | `account`（`id`、`kind`、`is_admin`）、`character`（目前角色，含 `code`、僅本人可看的 `player_code` 與 `updated_at`，前端可用 `?v=<updated_at>` 破除頭像快取；沒有時 `null`）、`login_methods`（`pin`、`discord`）、`session`（`expires_at`、`absolute_expires_at`） |
+| PATCH | `/me/session` | session | 切換目前角色（同時設為主角色，無玩家代碼的會員角色須先編輯補填） |
 | PUT | `/me/pin` | member | 設定或變更 PIN。已有 PIN 時必填 `current_pin`（錯誤次數與快速登入共用節流），第一次設定不需要。成功回 204；變更既有 PIN 時撤銷帳號所有 session 並清除 cookie，須重新登入，第一次設定保留 session |
-| GET | `/me/characters` | session | 我的角色 |
-| POST | `/me/characters` | member | 建立角色。帳號沒有啟用角色時自動成為主角色與目前角色 |
-| PATCH | `/me/characters/{characterId}` | session | 更新角色（訪客只能改自己的訪客角色） |
-| DELETE | `/me/characters/{characterId}` | member | 軟刪除 |
+| GET | `/me/characters` | session | 我的角色，包含停用角色和僅本人可看的 `player_code` |
+| POST | `/me/characters` | member | 建立角色，`code` 與 `player_code` 都必填。帳號沒有啟用角色時自動成為主角色與目前角色 |
+| PATCH | `/me/characters/{characterId}` | session | 會員編輯或重新啟用無碼角色時補填 `player_code`。改碼立即釋放舊碼，停用保留。訪客不可填代碼 |
+| DELETE | `/me/characters/{characterId}` | member | 軟刪除並釋放玩家代碼，保留登入用角色代碼 |
 | GET | `/characters/{characterId}/avatar` | public | 角色頭像圖片；每次重新讀取已儲存的 `avatar_url` 並檢查，沒有或不合格時 404（C163） |
 | POST | `/media/previews` | session | 預覽未儲存的圖片連結，通過時回傳圖片，失敗回 400（C163） |
 | POST | `/me/identities/discord` | member | 綁定 Discord。該 Discord 已綁在其他帳號回 409 `IDENTITY_DISCORD_TAKEN`，帳號已綁另一個 Discord 回 409 `IDENTITY_DISCORD_ALREADY_LINKED`，Discord 身分遭封禁時回 403 `IDENTITY_ACCOUNT_BANNED` |

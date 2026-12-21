@@ -24,9 +24,14 @@ func TestContractLimitTags(t *testing.T) {
 	lvlOpt := "nonnull," + lvl
 	pin := fmt.Sprintf("pattern=^[0-9]{%d,%d}$", minPINLen, maxPINLen)
 	code := fmt.Sprintf("minLength=%d,maxLength=%d", minCodeLen, maxCodeLen)
+	playerCode := fmt.Sprintf("minLength=%d,maxLength=%d,pattern=^[A-Za-z0-9]{%d,%d}$", minPlayerCodeLen, maxPlayerCodeLen, minPlayerCodeLen, maxPlayerCodeLen)
 	imageURL := fmt.Sprintf("maxLength=%d", imagefetch.MaxURLLen)
 
 	require.Equal(t, map[string]string{
+		"discordUpgradeRequest.PlayerCode":  playerCode,
+		"discordUpgradeRequest.Name":        name,
+		"discordUpgradeRequest.JobClassID":  job,
+		"discordUpgradeRequest.Level":       lvl,
 		"createGuestRequest.Name":           name,
 		"createGuestRequest.JobClassID":     job,
 		"createGuestRequest.Level":          lvl,
@@ -39,6 +44,7 @@ func TestContractLimitTags(t *testing.T) {
 		"updatePINRequest.PIN":              pin,
 		"updatePINRequest.CurrentPIN":       pin,
 		"quickLoginRequest.PIN":             pin,
+		"quickLoginRequest.PlayerCode":      playerCode,
 		"quickLoginRequest.Name":            name,
 		"quickLoginRequest.JobClassID":      job,
 		"quickLoginRequest.Level":           lvl,
@@ -48,6 +54,8 @@ func TestContractLimitTags(t *testing.T) {
 		"quickLoginStatusQuery.Code":        code,
 		"quickLoginRequest.Code":            code,
 		"createCharacterRequest.Code":       code,
+		"createCharacterRequest.PlayerCode": playerCode,
+		"updateCharacterRequest.PlayerCode": "nonnull," + playerCode,
 		"updateCharacterRequest.Code":       "nonnull," + code,
 		"devSessionRequest.Code":            code,
 		"createCharacterRequest.AvatarURL":  imageURL,

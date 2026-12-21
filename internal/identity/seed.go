@@ -74,6 +74,7 @@ func NewSeeder(d SeederDeps) *Seeder {
 type DemoCharacter struct {
 	ID         uuid.UUID
 	Code       string
+	PlayerCode string
 	Name       string
 	JobClassID int16
 	Level      int
@@ -116,6 +117,7 @@ func DefaultDemoAccounts() []DemoAccount {
 				{
 					ID:         uuid.MustParse(demoAdminCharacterID),
 					Code:       demoAdminCode,
+					PlayerCode: "DEMO0001",
 					Name:       "示範管理員",
 					JobClassID: 112,
 					Level:      200,
@@ -132,6 +134,7 @@ func DefaultDemoAccounts() []DemoAccount {
 				{
 					ID:         uuid.MustParse("01900000-0000-7000-8000-000000000202"),
 					Code:       "DEMO01",
+					PlayerCode: "DEMO0002",
 					Name:       "示範黑騎士",
 					JobClassID: 132,
 					Level:      160,
@@ -140,6 +143,7 @@ func DefaultDemoAccounts() []DemoAccount {
 				{
 					ID:         uuid.MustParse("01900000-0000-7000-8000-000000000203"),
 					Code:       "DEMO01B",
+					PlayerCode: "DEMO0003",
 					Name:       "示範主教",
 					JobClassID: 232,
 					Level:      155,
@@ -169,6 +173,7 @@ func DefaultDemoAccounts() []DemoAccount {
 type validatedDemoCharacter struct {
 	id         uuid.UUID
 	code       *string
+	playerCode *string
 	name       string
 	jobClassID int16
 	level      int16
@@ -193,6 +198,7 @@ func validateDemoAccounts(accounts []DemoAccount) ([]validatedDemoAccount, error
 	seenAccounts := make(map[uuid.UUID]bool, len(accounts))
 	seenChars := map[uuid.UUID]bool{}
 	seenCodes := map[string]bool{}
+	seenPlayerCodes := map[string]bool{}
 	out := make([]validatedDemoAccount, 0, len(accounts))
 
 	for i, acc := range accounts {
@@ -237,10 +243,10 @@ func validateDemoAccounts(accounts []DemoAccount) ([]validatedDemoAccount, error
 			}
 			seenChars[ch.ID] = true
 
-			var codePtr *string
+			var codePtr, playerCodePtr *string
 			if acc.Kind == principal.KindGuest {
-				if ch.Code != "" {
-					return nil, fmt.Errorf("identity.SeedDemo: accounts[%d].characters[%d] 訪客角色不能有角色代碼", i, j)
+				if ch.Code != "" || ch.PlayerCode != "" {
+					return nil, fmt.Errorf("identity.SeedDemo: accounts[%d].characters[%d] 訪客角色不能有角色代碼或玩家代碼", i, j)
 				}
 			} else {
 				norm, err := NormalizeCode(ch.Code)
@@ -252,6 +258,15 @@ func validateDemoAccounts(accounts []DemoAccount) ([]validatedDemoAccount, error
 				}
 				seenCodes[norm] = true
 				codePtr = &norm
+				playerCode, err := normalizePlayerCode(ch.PlayerCode)
+				if err != nil {
+					return nil, fmt.Errorf("identity.SeedDemo: accounts[%d].characters[%d] 玩家代碼不合法: %w", i, j, err)
+				}
+				if seenPlayerCodes[playerCode] {
+					return nil, fmt.Errorf("identity.SeedDemo: accounts[%d].characters[%d] 玩家代碼重複", i, j)
+				}
+				seenPlayerCodes[playerCode] = true
+				playerCodePtr = &playerCode
 			}
 
 			prof, err := validateRequiredProfile(&ch.Name, &ch.JobClassID, &ch.Level)
@@ -264,6 +279,7 @@ func validateDemoAccounts(accounts []DemoAccount) ([]validatedDemoAccount, error
 			chars = append(chars, validatedDemoCharacter{
 				id:         ch.ID,
 				code:       codePtr,
+				playerCode: playerCodePtr,
 				name:       prof.name,
 				jobClassID: prof.jobClassID,
 				level:      prof.level,
@@ -382,6 +398,20 @@ func (m *Seeder) SeedDemo(ctx context.Context, accounts []DemoAccount) (SeedCoun
 			candidates = append(candidates, candidate{account: acc})
 		}
 
+		// 示範資料和一般會員共用唯一索引。先鎖齊新代碼，避免在會員檢查後搶先寫入。
+		var playerCodes []string
+		for _, c := range candidates {
+			for _, ch := range c.account.characters {
+				if ch.playerCode != nil {
+					playerCodes = append(playerCodes, *ch.playerCode)
+				}
+			}
+		}
+		if len(playerCodes) > 0 {
+			if err := q.LockPlayerCodes(ctx, playerCodes); err != nil {
+				return fmt.Errorf("identity.SeedDemo: 鎖定示範玩家代碼失敗: %w", err)
+			}
+		}
 		ready := make([]validatedDemoAccount, 0, len(candidates))
 		for _, c := range candidates {
 			acc := c.account
@@ -391,6 +421,7 @@ func (m *Seeder) SeedDemo(ctx context.Context, accounts []DemoAccount) (SeedCoun
 					ID:         ch.id,
 					AccountID:  acc.id,
 					Code:       ch.code,
+					PlayerCode: ch.playerCode,
 					Name:       ch.name,
 					JobClassID: ch.jobClassID,
 					Level:      ch.level,

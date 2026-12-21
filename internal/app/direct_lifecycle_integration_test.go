@@ -80,7 +80,7 @@ func TestDirectLifecycle_GuestEndAndRegistration(t *testing.T) {
 				require.Empty(t, dmList(t, s, current))
 			case "原地註冊":
 				r, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token,
-					`{"code":"DMREG","pin":"1234","name":"保留對話","job_class_id":100,"level":55}`)
+					`{"player_code":"TEST0025","code":"DMREG","pin":"1234","name":"保留對話","job_class_id":100,"level":55}`)
 				require.Equal(t, http.StatusOK, r.status, string(r.body))
 				require.NotEmpty(t, cookies)
 				guest.token = cookies[0].Value
@@ -162,7 +162,11 @@ func TestDirectLifecycle_LeavingOnlyAfterLastCharacter(t *testing.T) {
 			require.Equal(t, map[string]uuid.UUID{"沿用原角色": a.characterID, "回覆": b.characterID}, senders)
 			disable(second)
 			s.requireLifecycleRoom(t, b, id, a.characterID, true)
-			s.membershipRequest(t, a, http.MethodPatch, "/me/characters/"+second.String(), `{"is_active":true}`, http.StatusOK)
+			restore := `{"is_active":true}`
+			if method == http.MethodDelete {
+				restore = `{"is_active":true,"player_code":"DIRECT02"}`
+			}
+			s.membershipRequest(t, a, http.MethodPatch, "/me/characters/"+second.String(), restore, http.StatusOK)
 			s.membershipRequest(t, a, http.MethodPatch, "/me/session",
 				fmt.Sprintf(`{"current_character_id":%q}`, second), http.StatusOK)
 			require.Empty(t, dmList(t, s, a))
