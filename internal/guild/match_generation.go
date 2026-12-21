@@ -231,18 +231,19 @@ func (m *Module) createMatchedParties(ctx context.Context, tx db.Tx, run sqlcgen
 	if err != nil {
 		return nil, err
 	}
-	q := sqlcgen.New(tx)
-	for i, id := range ids {
-		if i > math.MaxInt32 {
-			return nil, domain.ErrInvalid
-		}
-		n, err := q.InsertMatchRunParty(ctx, sqlcgen.InsertMatchRunPartyParams{GuildID: run.GuildID, RunID: run.ID, PartyID: id, PartyIndex: int32(i)})
-		if err != nil {
-			return nil, fmt.Errorf("guild: 儲存配對紀錄對應隊伍失敗: %w", err)
-		}
-		if n != 1 {
-			return nil, ErrMatchRunChanged
-		}
+	if len(ids) > math.MaxInt32 {
+		return nil, domain.ErrInvalid
+	}
+	indexes := make([]int32, len(ids))
+	for i := range ids {
+		indexes[i] = int32(i)
+	}
+	n, err := sqlcgen.New(tx).InsertMatchRunParties(ctx, sqlcgen.InsertMatchRunPartiesParams{GuildID: run.GuildID, RunID: run.ID, PartyIds: ids, PartyIndexes: indexes})
+	if err != nil {
+		return nil, fmt.Errorf("guild: 儲存配對紀錄對應隊伍失敗: %w", err)
+	}
+	if n != int64(len(ids)) {
+		return nil, ErrMatchRunChanged
 	}
 	if err := m.publish(ctx, tx, []domain.Event{event}, nil); err != nil {
 		return nil, err

@@ -1,4 +1,4 @@
-// 用途：建立隊伍時驗證輸入與隊長身分。一般建隊、示範隊伍與公會配對共用席位、成員及事件的寫入流程。
+// 用途：建立隊伍時驗證輸入與隊長身分。一般建隊與示範隊伍共用席位、成員及事件的寫入流程；公會配對改在 guild_match.go 批次寫入。
 
 package party
 
@@ -236,15 +236,22 @@ func mapTargetViolation(err error, op string) error {
 
 // publishListChanged 只通知隊伍所屬的列表，公會隊伍不會進入公開房間。
 func publishListChanged(ctx context.Context, tx db.Tx, writer *outbox.Writer, policy domain.Policy, id uuid.UUID, revision int64, guildID *uuid.UUID) error {
+	ev, err := listChangedEvent(policy, id, revision, guildID)
+	if err != nil {
+		return err
+	}
+	return writer.Enqueue(ctx, tx, ev)
+}
+
+func listChangedEvent(policy domain.Policy, id uuid.UUID, revision int64, guildID *uuid.UUID) (realtime.Event, error) {
 	if !policy.ValidGuildID(guildID) {
-		return domain.ErrInvalid
+		return realtime.Event{}, domain.ErrInvalid
 	}
 	room := realtime.RoomPartiesPublic
 	if policy.RequiresGuild() {
 		room = realtime.GuildRoom(*guildID)
 	}
-	return writer.Enqueue(ctx, tx, realtime.ToRoom(room, events.TypePartiesChanged,
-		events.PartiesChanged{PartyID: id, Revision: revision}))
+	return realtime.ToRoom(room, events.TypePartiesChanged, events.PartiesChanged{PartyID: id, Revision: revision}), nil
 }
 
 // checkCatalogReferences 在交易外檢查目標與職業。參照資料依部署時的清單新增或更新。

@@ -85,12 +85,8 @@ func (m *Module) CloseGuildParties(ctx context.Context, tx db.Tx, guildID uuid.U
 	if err != nil {
 		return err
 	}
-	for _, party := range parties {
-		if _, err := m.closeLockedParty(ctx, tx, party, domain.CloseGuildDisbanded, principal.Principal{}); err != nil {
-			return err
-		}
-	}
-	return nil
+	_, err = m.closeLockedParties(ctx, tx, parties, domain.CloseGuildDisbanded, principal.Principal{})
+	return err
 }
 
 // 公會鎖阻止新增隊伍和參與資格。等候隊伍鎖期間，閒置排程仍可能先行關團。
@@ -135,17 +131,13 @@ func (m *Module) RevokeGuildManagement(ctx context.Context, tx db.Tx, guildIDs [
 }
 
 // 已在隊的幹部由關團流程一次收回兩個房間。未在隊的幹部只有隊伍狀態訂閱。
-func guildClosureRevocations(ctx context.Context, q *sqlcgen.Queries, party lockedParty, members []sqlcgen.EndMembershipsForClosureRow) ([]realtime.Event, error) {
+func guildClosureRevocations(party lockedParty, managers []uuid.UUID, members []sqlcgen.EndMembershipsForClosuresRow) ([]realtime.Event, error) {
 	if party.GuildID == nil {
 		return nil, ErrConcurrentChange
 	}
-	managers, err := q.ListGuildPartyManagers(ctx, *party.GuildID)
-	if err != nil {
-		return nil, err
-	}
 	evs := make([]realtime.Event, 0, len(managers))
 	for _, id := range managers {
-		if !slices.ContainsFunc(members, func(member sqlcgen.EndMembershipsForClosureRow) bool { return member.AccountID == id }) {
+		if !slices.ContainsFunc(members, func(member sqlcgen.EndMembershipsForClosuresRow) bool { return member.AccountID == id }) {
 			evs = append(evs, revokeVisit(party.ID, id, false))
 		}
 	}
