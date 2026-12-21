@@ -359,7 +359,9 @@ func TestLinkAndUnlinkDiscord_RulesAndIdempotency(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.True(t, res.HasPIN)
-	require.True(t, res.HasPIN)
+	me, err := m.GetMe(ctx, p)
+	require.NoError(t, err)
+	require.True(t, me.HasDiscord)
 
 	// 重複綁定同一個 Discord 具有冪等性
 	linkAuth2, err := m.AuthorizeDiscord(ctx, p, identity.DiscordIntentLink)
@@ -370,6 +372,9 @@ func TestLinkAndUnlinkDiscord_RulesAndIdempotency(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.True(t, res2.HasPIN)
+	me, err = m.GetMe(ctx, p)
+	require.NoError(t, err)
+	require.True(t, me.HasDiscord)
 
 	// 綁定另一個 Discord 帳號被拒（本帳號已有 Discord）
 	linkAuth3, err := m.AuthorizeDiscord(ctx, p, identity.DiscordIntentLink)
@@ -382,7 +387,7 @@ func TestLinkAndUnlinkDiscord_RulesAndIdempotency(t *testing.T) {
 
 	// 解除綁定成功且具冪等性
 	require.NoError(t, m.UnlinkDiscord(ctx, p))
-	me, err := m.GetMe(ctx, p)
+	me, err = m.GetMe(ctx, p)
 	require.NoError(t, err)
 	require.False(t, me.HasDiscord)
 	require.NoError(t, m.UnlinkDiscord(ctx, p))
