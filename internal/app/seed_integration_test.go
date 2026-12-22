@@ -313,6 +313,28 @@ func TestSeedCLI_SkipsUnavailableLeaders(t *testing.T) {
 	s.requireGuildCount(t, 0, `SELECT count(*) FROM party.party_members WHERE character_id=$1`, player.characterID)
 }
 
+func TestSeedCLI_SkipsLeaderWithMismatchedIdentity(t *testing.T) {
+	for name, change := range map[string]string{
+		"角色移到其他帳號": `UPDATE identity.characters SET is_primary=false,
+			account_id=(SELECT id FROM identity.accounts WHERE account_name='DEMO01') WHERE player_code='DEMO0001'`,
+		"角色 ID 不同": `UPDATE identity.characters SET id='01900000-0000-7000-8000-000000000299' WHERE player_code='DEMO0001'`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newDemoServer(t)
+			seeder := identity.NewSeeder(identity.SeederDeps{Tx: s.container.Tx, Clock: s.clk, PINPepper: testPINPepper})
+			_, err := seeder.SeedDemo(t.Context(), identity.DefaultDemoAccounts())
+			require.NoError(t, err)
+			result, err := s.pool.Exec(t.Context(), change)
+			require.NoError(t, err)
+			require.Equal(t, int64(1), result.RowsAffected())
+			seedDemo(t, 1)
+			requireSeedAccounts(t, s.pool, 3)
+			s.requireGuildCount(t, 0, "SELECT count(*) FROM guild.guilds")
+			s.requireGuildCount(t, 0, "SELECT count(*) FROM party.parties WHERE kind='QUICK'")
+		})
+	}
+}
+
 func TestSeedCLI_RollsBackAccountsAndPartiesTogether(t *testing.T) {
 	s := newDemoServer(t)
 	ctx := t.Context()

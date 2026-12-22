@@ -1459,5 +1459,5 @@
 - **完成**　移除 21 個 `/admin/*`、Telegram 管理機器人、`is_admin`、固定系統帳號與 `admin` 存取等級，以及只供後台使用的封禁、關隊、解散公會用例。`ADMIN01` 改為一般會員，不再建立示範公告。公開公告、跑馬燈、問題回報、公會職務權限與登入時的封禁檢查不變。新增 migration `20261222151221`，已在一次性 PostgreSQL 驗證升級與降版。
 - **未完成／已知限制**　獨立後台上線前無法發布公告、處理回報、封禁或強制關閉隊伍。只寫入封禁紀錄不會中斷既有登入，獨立後台須自行撤銷 session 並廣播。系統帳號仍被回報隱藏紀錄引用時，migration 會中止。降版無法還原管理員名單、更新編號、作者與已刪除的示範公告。`TestPartyPersonal_ApplicationsByAccount` 與 `TestPartyUpdate_TimeAfterAccountLock` 在 UTC+8 的 Windows 本機會失敗，`develop` 相同，UTC 環境通過。
 - **做了哪些小型決定**　C182 與 ADR-DRAFT-47 記錄管理功能移出本服務。`system.announcements.changed`、`system.notice.updated` 的事件型別保留，目前沒有發送端。`ADMIN01` 的示範角色改名為「示範會長」。
-- **驗證**　程式審查與資安複審通過。`agent-workflow final-check` 通過，內容與 `make check` 逐項等價。整合測試在 Linux 容器內以 `-race` 執行，`internal/app` 498 個與 `internal/identity` 150 個測試全數實跑。
+- **驗證**　程式審查與資安複審通過。`agent-workflow final-check` 通過，內容與 `make check` 逐項等價。整合測試在 Linux 容器內以 `-race` 執行，`internal/app` 507 個與 `internal/identity` 150 個測試全數實跑。
 - **下一步**　前端同步契約。OS-45 精簡排程並改為離線 30 分鐘釋放訪客席位，OS-46 將 session 改存 Redis 並讓封禁立刻登出。獨立後台另行決定直接寫資料庫或呼叫內部 API。
