@@ -1461,3 +1461,11 @@
 - **做了哪些小型決定**　C182 與 ADR-DRAFT-47 記錄管理功能移出本服務。`system.announcements.changed`、`system.notice.updated` 的事件型別保留，目前沒有發送端。`ADMIN01` 的示範角色改名為「示範會長」。
 - **驗證**　程式審查與資安複審通過。`agent-workflow final-check` 通過，內容與 `make check` 逐項等價。整合測試在 Linux 容器內以 `-race` 執行，`internal/app` 507 個與 `internal/identity` 150 個測試全數實跑。
 - **下一步**　前端同步契約。OS-45 精簡排程並改為離線 30 分鐘釋放訪客席位，OS-46 將 session 改存 Redis 並讓封禁立刻登出。獨立後台另行決定直接寫資料庫或呼叫內部 API。
+
+## 2026-12-23 — 契約交接與整合測試排查
+
+- **分支／PR**　`codex/docs-regression-checks`，基於 `develop` 的 `3df7fcb`。
+- **完成**　補上[前端串接時的契約核對](../framework/05-api-conventions.md)、[整合測試逾時排查](../framework/08-testing-and-quality.md#12-整合測試逾時排查)與[快速加入和通知的組合案例](../framework/08-testing-and-quality.md#13-合併後的跨功能迴歸範例)。純文件，未執行程式測試。
+- **未完成／已知限制**　快速加入後兩位收件人的通知筆數及重送結果仍需手動補驗。未變更 CI、API 或前端契約。
+- **做了哪些小型決定**　將套件累計耗時、單一案例阻塞及環境錯誤分開說明，保留原有的本機驗證範圍。
+- **下一步**　交接含 OS-44 的契約時核對使用端固定版本，列出移除的管理端操作與 `is_admin` 欄位。
