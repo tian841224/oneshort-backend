@@ -44,7 +44,7 @@ const (
 	TypeGuildMatchAssigned            = "guild.match.assigned"
 )
 
-// SystemAnnouncementsChanged 通知所有連線重讀公開公告，不攜帶內容或管理員身分。
+// SystemAnnouncementsChanged 通知所有連線重讀公開公告，不攜帶內容或作者。
 type SystemAnnouncementsChanged struct{}
 
 // SystemNoticeUpdated 通知所有連線重新取得跑馬燈，包含已清除的情況。

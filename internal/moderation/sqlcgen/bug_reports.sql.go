@@ -12,61 +12,11 @@ import (
 	"github.com/google/uuid"
 )
 
-const getAdminBugReport = `-- name: GetAdminBugReport :one
-SELECT id, title, description, contact, status, developer_reply, reporter_account_id, created_at, updated_at, visibility, hidden_at, hidden_by, hidden_reason FROM moderation.bug_reports WHERE id = $1
-`
-
-func (q *Queries) GetAdminBugReport(ctx context.Context, id uuid.UUID) (ModerationBugReport, error) {
-	row := q.db.QueryRow(ctx, getAdminBugReport, id)
-	var i ModerationBugReport
-	err := row.Scan(
-		&i.ID,
-		&i.Title,
-		&i.Description,
-		&i.Contact,
-		&i.Status,
-		&i.DeveloperReply,
-		&i.ReporterAccountID,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.Visibility,
-		&i.HiddenAt,
-		&i.HiddenBy,
-		&i.HiddenReason,
-	)
-	return i, err
-}
-
-const getBugReportForUpdate = `-- name: GetBugReportForUpdate :one
-SELECT id, title, description, contact, status, developer_reply, reporter_account_id, created_at, updated_at, visibility, hidden_at, hidden_by, hidden_reason FROM moderation.bug_reports WHERE id = $1 FOR UPDATE
-`
-
-func (q *Queries) GetBugReportForUpdate(ctx context.Context, id uuid.UUID) (ModerationBugReport, error) {
-	row := q.db.QueryRow(ctx, getBugReportForUpdate, id)
-	var i ModerationBugReport
-	err := row.Scan(
-		&i.ID,
-		&i.Title,
-		&i.Description,
-		&i.Contact,
-		&i.Status,
-		&i.DeveloperReply,
-		&i.ReporterAccountID,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.Visibility,
-		&i.HiddenAt,
-		&i.HiddenBy,
-		&i.HiddenReason,
-	)
-	return i, err
-}
-
 const insertBugReport = `-- name: InsertBugReport :one
 
 INSERT INTO moderation.bug_reports (id, title, description, contact, reporter_account_id, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $6)
-RETURNING id, title, description, contact, status, developer_reply, reporter_account_id, created_at, updated_at, visibility, hidden_at, hidden_by, hidden_reason
+RETURNING id, title, description, status, developer_reply, created_at, updated_at
 `
 
 type InsertBugReportParams struct {
@@ -78,8 +28,18 @@ type InsertBugReportParams struct {
 	CreatedAt         time.Time
 }
 
-// 用途：分開查詢公開回報與管理資料，管理員更新前先鎖住單筆回報。
-func (q *Queries) InsertBugReport(ctx context.Context, arg InsertBugReportParams) (ModerationBugReport, error) {
+type InsertBugReportRow struct {
+	ID             uuid.UUID
+	Title          string
+	Description    string
+	Status         string
+	DeveloperReply *string
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
+// 用途：寫入問題回報並查詢公開回報，兩者都只回傳公開欄位。
+func (q *Queries) InsertBugReport(ctx context.Context, arg InsertBugReportParams) (InsertBugReportRow, error) {
 	row := q.db.QueryRow(ctx, insertBugReport,
 		arg.ID,
 		arg.Title,
@@ -88,124 +48,17 @@ func (q *Queries) InsertBugReport(ctx context.Context, arg InsertBugReportParams
 		arg.ReporterAccountID,
 		arg.CreatedAt,
 	)
-	var i ModerationBugReport
+	var i InsertBugReportRow
 	err := row.Scan(
 		&i.ID,
 		&i.Title,
 		&i.Description,
-		&i.Contact,
 		&i.Status,
 		&i.DeveloperReply,
-		&i.ReporterAccountID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.Visibility,
-		&i.HiddenAt,
-		&i.HiddenBy,
-		&i.HiddenReason,
 	)
 	return i, err
-}
-
-const listAdminBugReports = `-- name: ListAdminBugReports :many
-SELECT id, title, description, contact, status, developer_reply, reporter_account_id, created_at, updated_at, visibility, hidden_at, hidden_by, hidden_reason FROM moderation.bug_reports
-WHERE (created_at, id) < (COALESCE($1::timestamptz, 'infinity'::timestamptz), $2::uuid)
-ORDER BY created_at DESC, id DESC
-LIMIT $3
-`
-
-type ListAdminBugReportsParams struct {
-	BeforeAt  *time.Time
-	BeforeID  uuid.UUID
-	PageLimit int32
-}
-
-func (q *Queries) ListAdminBugReports(ctx context.Context, arg ListAdminBugReportsParams) ([]ModerationBugReport, error) {
-	rows, err := q.db.Query(ctx, listAdminBugReports, arg.BeforeAt, arg.BeforeID, arg.PageLimit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ModerationBugReport{}
-	for rows.Next() {
-		var i ModerationBugReport
-		if err := rows.Scan(
-			&i.ID,
-			&i.Title,
-			&i.Description,
-			&i.Contact,
-			&i.Status,
-			&i.DeveloperReply,
-			&i.ReporterAccountID,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.Visibility,
-			&i.HiddenAt,
-			&i.HiddenBy,
-			&i.HiddenReason,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listAdminBugReportsByStatus = `-- name: ListAdminBugReportsByStatus :many
-SELECT id, title, description, contact, status, developer_reply, reporter_account_id, created_at, updated_at, visibility, hidden_at, hidden_by, hidden_reason FROM moderation.bug_reports
-WHERE status = $1
-  AND (created_at, id) < (COALESCE($2::timestamptz, 'infinity'::timestamptz), $3::uuid)
-ORDER BY created_at DESC, id DESC
-LIMIT $4
-`
-
-type ListAdminBugReportsByStatusParams struct {
-	Status    string
-	BeforeAt  *time.Time
-	BeforeID  uuid.UUID
-	PageLimit int32
-}
-
-func (q *Queries) ListAdminBugReportsByStatus(ctx context.Context, arg ListAdminBugReportsByStatusParams) ([]ModerationBugReport, error) {
-	rows, err := q.db.Query(ctx, listAdminBugReportsByStatus,
-		arg.Status,
-		arg.BeforeAt,
-		arg.BeforeID,
-		arg.PageLimit,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ModerationBugReport{}
-	for rows.Next() {
-		var i ModerationBugReport
-		if err := rows.Scan(
-			&i.ID,
-			&i.Title,
-			&i.Description,
-			&i.Contact,
-			&i.Status,
-			&i.DeveloperReply,
-			&i.ReporterAccountID,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.Visibility,
-			&i.HiddenAt,
-			&i.HiddenBy,
-			&i.HiddenReason,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const listPublicBugReports = `-- name: ListPublicBugReports :many
@@ -266,78 +119,4 @@ func (q *Queries) ListPublicBugReports(ctx context.Context, arg ListPublicBugRep
 		return nil, err
 	}
 	return items, nil
-}
-
-const logBugReportVisibility = `-- name: LogBugReportVisibility :exec
-INSERT INTO moderation.bug_report_visibility_log (report_id, actor_id, visibility, reason, changed_at)
-VALUES ($1, $2, $3, $4, $5)
-`
-
-type LogBugReportVisibilityParams struct {
-	ReportID   uuid.UUID
-	ActorID    uuid.UUID
-	Visibility string
-	Reason     *string
-	ChangedAt  time.Time
-}
-
-func (q *Queries) LogBugReportVisibility(ctx context.Context, arg LogBugReportVisibilityParams) error {
-	_, err := q.db.Exec(ctx, logBugReportVisibility,
-		arg.ReportID,
-		arg.ActorID,
-		arg.Visibility,
-		arg.Reason,
-		arg.ChangedAt,
-	)
-	return err
-}
-
-const updateBugReport = `-- name: UpdateBugReport :one
-UPDATE moderation.bug_reports
-SET status = $2, developer_reply = $3, updated_at = GREATEST(updated_at, $4::timestamptz),
-    visibility = $5, hidden_at = $6,
-    hidden_by = $7, hidden_reason = $8
-WHERE id = $1
-RETURNING id, title, description, contact, status, developer_reply, reporter_account_id, created_at, updated_at, visibility, hidden_at, hidden_by, hidden_reason
-`
-
-type UpdateBugReportParams struct {
-	ID             uuid.UUID
-	Status         string
-	DeveloperReply *string
-	ChangedAt      time.Time
-	Visibility     string
-	HiddenAt       *time.Time
-	HiddenBy       *uuid.UUID
-	HiddenReason   *string
-}
-
-func (q *Queries) UpdateBugReport(ctx context.Context, arg UpdateBugReportParams) (ModerationBugReport, error) {
-	row := q.db.QueryRow(ctx, updateBugReport,
-		arg.ID,
-		arg.Status,
-		arg.DeveloperReply,
-		arg.ChangedAt,
-		arg.Visibility,
-		arg.HiddenAt,
-		arg.HiddenBy,
-		arg.HiddenReason,
-	)
-	var i ModerationBugReport
-	err := row.Scan(
-		&i.ID,
-		&i.Title,
-		&i.Description,
-		&i.Contact,
-		&i.Status,
-		&i.DeveloperReply,
-		&i.ReporterAccountID,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.Visibility,
-		&i.HiddenAt,
-		&i.HiddenBy,
-		&i.HiddenReason,
-	)
-	return i, err
 }

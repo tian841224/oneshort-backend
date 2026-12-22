@@ -144,7 +144,7 @@ func writeDiscordLogin(c *gin.Context, out DiscordLoginResult) {
 		UpgradeID:        out.UpgradeID,
 		UpgradeExpiresAt: out.UpgradeExpiresAt,
 		GuestEnded:       toGuestEndedResponse(out.GuestEnded),
-		Account:          meAccount{ID: out.AccountID, Kind: AccountKind(out.Kind), IsAdmin: out.IsAdmin},
+		Account:          meAccount{ID: out.AccountID, Kind: AccountKind(out.Kind)},
 		Character:        toCharacterItem(out.Character),
 	}
 	c.JSON(status, resp)

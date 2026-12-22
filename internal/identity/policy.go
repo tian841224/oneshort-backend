@@ -23,32 +23,6 @@ func canUseAccountForLogin(banned bool) error {
 	return nil
 }
 
-type systemAdminFacts struct {
-	kind              principal.Kind
-	isAdmin           bool
-	merged            bool
-	hasPIN            bool
-	hasPlayerIdentity bool
-}
-
-func canUseSystemAdmin(f systemAdminFacts) error {
-	if f.kind != principal.KindMember || !f.isAdmin || f.merged || f.hasPIN || f.hasPlayerIdentity {
-		return apperr.ErrAdminRequired
-	}
-	return nil
-}
-
-// canBan 以鎖定後的身分判斷。管理員自己的 Discord 也屬於受保護的帳號。
-func canBan(actor principal.Principal, targetIsAdmin bool) error {
-	if !actor.IsMember() || !actor.IsAdmin {
-		return apperr.ErrAdminRequired
-	}
-	if targetIsAdmin {
-		return ErrBanAdminProtected
-	}
-	return nil
-}
-
 // canUpgradeGuestAccount：只有未過期的訪客帳號可以原地升級為會員。
 func canUpgradeGuestAccount(kind principal.Kind, expired bool) bool {
 	return kind == principal.KindGuest && !expired

@@ -20,7 +20,7 @@ SELECT EXISTS (
 
 -- name: LockAccountsForUpdate :many
 -- 依帳號 ID 升序一次鎖定多個帳號，避免多帳號操作死結。
-SELECT id, kind, is_admin, pin_hash, guest_expired_at, merged_into
+SELECT id, kind, pin_hash, guest_expired_at, merged_into
 FROM identity.accounts
 WHERE id = ANY(sqlc.arg(ids)::uuid[])
 ORDER BY id
@@ -28,7 +28,7 @@ FOR UPDATE;
 
 -- name: LockAccountsNoKeyUpdate :many
 -- 等待隊伍鎖的交易仍須允許檢查通知收件帳號的外鍵。
-SELECT id, kind, is_admin, pin_hash, guest_expired_at, merged_into
+SELECT id, kind, pin_hash, guest_expired_at, merged_into
 FROM identity.accounts
 WHERE id = ANY(sqlc.arg(ids)::uuid[])
 ORDER BY id

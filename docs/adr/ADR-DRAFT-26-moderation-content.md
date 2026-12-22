@@ -1,14 +1,12 @@
 ---
 description: 系統公告與跑馬燈的模組邊界、管理員授權及空集合的並行寫入
 covers:
-  - internal/moderation/
-  - db/queries/moderation/
-  - internal/app/moderation_security_integration_test.go
+  - db/migrations/20261215090812_moderation_announcements.sql
 ---
 
 # ADR-DRAFT-26　以交易鎖保護系統公告與跑馬燈的首次寫入
 
-- 狀態　草稿
+- 狀態　已取代（by [ADR-DRAFT-47](ADR-DRAFT-47-remove-admin.md)）。本服務不再寫入公告與跑馬燈，集合鎖已移除
 - 日期　2026-12-15
 - 範圍　moderation、identity、app
 
@@ -43,6 +41,6 @@ covers:
 
 ## 相關文件
 
-- [管理業務規則](../design/06-supporting-modules.md#附錄管理業務規則)
+- [公開內容業務規則](../design/06-supporting-modules.md#附錄公開內容與問題回報業務規則)
 - [全域鎖順序](../design/01-system-architecture.md#6-全域鎖順序防死鎖的唯一規則)
 - [ADR-DRAFT-24 重放授權](ADR-DRAFT-24-idempotent-replay-authorization.md)

@@ -149,7 +149,6 @@ func TestQuickLogin_RegisterCreatesMemberAndSession(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Equal(t, principal.KindMember, res.Kind)
-	require.False(t, res.IsAdmin)
 	require.Nil(t, res.Character)
 	require.Nil(t, res.GuestEnded)
 	require.Equal(t, clk.Now().Add(30*24*time.Hour), res.ExpiresAt)

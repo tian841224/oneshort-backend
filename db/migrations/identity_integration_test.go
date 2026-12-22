@@ -243,9 +243,6 @@ func TestIdentitySchema_RejectsInvalidRows(t *testing.T) {
 			}
 			return exec(tx, `INSERT INTO identity.accounts (id, kind, account_name, pin_hash, created_at) VALUES ($1, 'MEMBER', 'MEMBER1', 'h', $2)`, newID(), now)
 		}},
-		{"訪客不能是管理員", "accounts_is_admin_ck", db.IsCheckViolation, func(tx pgx.Tx, f fixture) error {
-			return exec(tx, `UPDATE identity.accounts SET is_admin = true WHERE id = $1`, f.guest)
-		}},
 		{"訪客沒有升級時間", "accounts_upgraded_at_ck", db.IsCheckViolation, func(tx pgx.Tx, f fixture) error {
 			return exec(tx, `UPDATE identity.accounts SET upgraded_at = $2 WHERE id = $1`, f.guest, now)
 		}},

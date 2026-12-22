@@ -71,7 +71,7 @@ func (m *Module) Routes() []httpx.Route {
 			Response: httpx.NoContent{},
 		},
 		{
-			Method: http.MethodPut, Path: "/primary", Access: httpx.AccessAdmin, Handler: m.handlePutPrimary,
+			Method: http.MethodPut, Path: "/primary", Access: httpx.AccessMember, Handler: m.handlePutPrimary,
 			Request: createRequest{}, Response: itemResponse{}, Statuses: []int{http.StatusOK, http.StatusCreated},
 		},
 		{
@@ -85,10 +85,6 @@ func (m *Module) Routes() []httpx.Route {
 		{
 			Method: http.MethodGet, Path: "/items/:itemId/picture", Access: httpx.AccessPublic, Handler: m.handlePicture,
 			URI: itemURI{}, Response: httpx.Image{},
-		},
-		{
-			Method: http.MethodPost, Path: "/hooks", Access: httpx.AccessPublic, Handler: m.handleHook,
-			VerifyWebhook: m.handleHook,
 		},
 	}
 }
@@ -177,7 +173,6 @@ func (m *Module) handleUpdateItem(*gin.Context) error    { return nil }
 func (m *Module) handleDeleteTag(*gin.Context) error     { return nil }
 func (m *Module) handlePutPrimary(*gin.Context) error    { return nil }
 func (m *Module) handlePing(*gin.Context) error          { return nil }
-func (m *Module) handleHook(*gin.Context) error          { return nil }
 func (m *Module) handleCreateSession(*gin.Context) error { return nil }
 func (m *Module) handlePicture(*gin.Context) error       { return nil }
 func (m *Module) handleHidden(*gin.Context) error        { return nil }

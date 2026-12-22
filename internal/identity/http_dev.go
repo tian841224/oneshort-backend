@@ -26,7 +26,6 @@ type devSessionRequest struct {
 	Name        *string `json:"name" contract:"minLength=1,maxLength=20" doc:"省略時用預設值，有給時依訪客規則檢查。名稱長度以原始輸入的字元數計算，上限 20 字；去掉前後空白後不能是空的，儲存的是去掉前後空白後的值。"`
 	JobClassID  *int16  `json:"job_class_id" contract:"minimum=0" doc:"省略時用預設值，有給時依訪客規則檢查。必須是存在的職業。"`
 	Level       *int    `json:"level" contract:"minimum=1,maximum=200" doc:"省略時用預設值，有給時依訪客規則檢查。"`
-	IsAdmin     *bool   `json:"is_admin"`
 }
 
 type devSessionResponse struct {
@@ -46,7 +45,6 @@ func (m *Module) handleCreateDevSession(c *gin.Context) error {
 		Name:        req.Name,
 		JobClassID:  req.JobClassID,
 		Level:       req.Level,
-		IsAdmin:     req.IsAdmin,
 		UserAgent:   c.Request.UserAgent(),
 		IP:          httpx.ClientIP(c.Request, m.trustedProxyHops),
 	})
@@ -56,7 +54,7 @@ func (m *Module) handleCreateDevSession(c *gin.Context) error {
 	httpx.SetSessionCookie(c, out.Token, out.CookieMaxAge)
 	c.Header(httpx.SessionChangedHeader, "changed")
 	c.JSON(http.StatusOK, devSessionResponse{
-		Account:   meAccount{ID: out.AccountID, Kind: AccountKind(out.Kind), IsAdmin: out.IsAdmin},
+		Account:   meAccount{ID: out.AccountID, Kind: AccountKind(out.Kind)},
 		Character: toCharacterItem(out.Character),
 	})
 	return nil

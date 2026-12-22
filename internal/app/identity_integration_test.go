@@ -244,9 +244,8 @@ func TestMeAPI_ReturnsGuestProfile(t *testing.T) {
 	require.Equal(t, "no-store", r.header.Get("Cache-Control"))
 	var body struct {
 		Account struct {
-			ID      string `json:"id"`
-			Kind    string `json:"kind"`
-			IsAdmin *bool  `json:"is_admin"`
+			ID   string `json:"id"`
+			Kind string `json:"kind"`
 		} `json:"account"`
 		Character    map[string]any  `json:"character"`
 		LoginMethods map[string]bool `json:"login_methods"`
@@ -255,8 +254,7 @@ func TestMeAPI_ReturnsGuestProfile(t *testing.T) {
 	r.decode(t, &body)
 	require.Equal(t, "GUEST", body.Account.Kind)
 	require.NotEmpty(t, body.Account.ID)
-	require.NotNil(t, body.Account.IsAdmin)
-	require.False(t, *body.Account.IsAdmin)
+	require.NotContains(t, string(r.body), "is_admin")
 	require.Equal(t, "阿明", body.Character["name"])
 	require.Contains(t, body.Character, "player_code")
 	require.Nil(t, body.Character["player_code"], "訪客角色沒有玩家代碼")
@@ -414,9 +412,8 @@ func TestQuickLoginAPI_StatusAndFullLifecycle(t *testing.T) {
 
 	var loginBody struct {
 		Account struct {
-			ID      string `json:"id"`
-			Kind    string `json:"kind"`
-			IsAdmin bool   `json:"is_admin"`
+			ID   string `json:"id"`
+			Kind string `json:"kind"`
 		} `json:"account"`
 		Character struct {
 			ID         string `json:"id"`
@@ -1318,9 +1315,9 @@ func TestDevSessionsAPI_LocalEndToEndAndOriginCheck(t *testing.T) {
 		})
 	}
 
-	// 建立管理員測試帳號與 session cookie，並可透過 GET /me 驗證狀態。
+	// 建立測試帳號與 session cookie，並可透過 GET /me 驗證狀態。
 	r, cookies := s.send(t, http.MethodPost, "/dev/sessions", randomIP(), "",
-		`{"account_name":"DEVHTTP","name":"本機測試員","job_class_id":112,"level":180,"is_admin":true}`)
+		`{"account_name":"DEVHTTP","name":"本機測試員","job_class_id":112,"level":180}`)
 	require.Equal(t, http.StatusOK, r.status, string(r.body))
 	require.Equal(t, "changed", r.header.Get("X-Oneshort-Session"))
 	sessCookie := findCookie(cookies, httpx.SessionCookieName)
@@ -1330,9 +1327,8 @@ func TestDevSessionsAPI_LocalEndToEndAndOriginCheck(t *testing.T) {
 
 	var devBody struct {
 		Account struct {
-			ID      uuid.UUID `json:"id"`
-			Kind    string    `json:"kind"`
-			IsAdmin bool      `json:"is_admin"`
+			ID   uuid.UUID `json:"id"`
+			Kind string    `json:"kind"`
 		} `json:"account"`
 		Character struct {
 			ID         uuid.UUID `json:"id"`
@@ -1344,7 +1340,7 @@ func TestDevSessionsAPI_LocalEndToEndAndOriginCheck(t *testing.T) {
 	}
 	r.decode(t, &devBody)
 	require.Equal(t, "MEMBER", devBody.Account.Kind)
-	require.True(t, devBody.Account.IsAdmin)
+	require.NotContains(t, string(r.body), "is_admin")
 	require.Regexp(t, "^[A-Z0-9]{6,8}$", devBody.Character.PlayerCode)
 	require.Equal(t, "本機測試員", devBody.Character.Name)
 
@@ -1354,12 +1350,10 @@ func TestDevSessionsAPI_LocalEndToEndAndOriginCheck(t *testing.T) {
 		Account struct {
 			ID          uuid.UUID `json:"id"`
 			AccountName string    `json:"account_name"`
-			IsAdmin     bool      `json:"is_admin"`
 		} `json:"account"`
 	}
 	meResp.decode(t, &meBody)
 	require.Equal(t, devBody.Account.ID, meBody.Account.ID)
-	require.True(t, meBody.Account.IsAdmin)
 	require.Equal(t, "DEVHTTP", meBody.Account.AccountName)
 
 	// 驗證格式與帳號檢核失敗時回傳對應 400 錯誤碼。
@@ -1384,7 +1378,6 @@ func TestDevSessionsAPI_LocalEndToEndAndOriginCheck(t *testing.T) {
 	require.Equal(t, http.StatusOK, newMe.status)
 	newMe.decode(t, &meBody)
 	require.Equal(t, "DEVHTTP2", meBody.Account.AccountName)
-	require.False(t, meBody.Account.IsAdmin)
 }
 
 func TestSeedCLI_AllowsLocalAndDemoAndRejectsProduction(t *testing.T) {

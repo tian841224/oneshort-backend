@@ -12,7 +12,6 @@ import (
 type Actor struct {
 	HasSession      bool
 	IsMemberAccount bool
-	IsAdmin         bool
 }
 
 // CanCreate 判斷呼叫者能否建立公會（僅限會員帳號）。
@@ -20,7 +19,7 @@ func CanCreate(a Actor) error {
 	return RequireMemberAccount(a)
 }
 
-// RequireMemberAccount 限定登入會員，管理員也必須符合相同的職務條件。
+// RequireMemberAccount 限定登入會員。
 func RequireMemberAccount(a Actor) error {
 	if !a.HasSession {
 		return apperr.ErrSessionRequired

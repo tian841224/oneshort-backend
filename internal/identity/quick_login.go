@@ -38,7 +38,6 @@ type QuickLoginInput struct {
 type QuickLoginResult struct {
 	AccountID uuid.UUID
 	Kind      principal.Kind
-	IsAdmin   bool
 	// Character 是新 session 的目前角色；帳號沒有可用角色時為 nil。
 	Character         *LoginCharacter
 	GuestEnded        *GuestEndResult
@@ -342,7 +341,7 @@ func (m *Module) loginWithPIN(ctx context.Context, p principal.Principal, accoun
 			return fmt.Errorf("identity.QuickLogin: 建立 session 失敗: %w", err)
 		}
 		out = QuickLoginResult{
-			AccountID: targetAcc.ID, Kind: principal.Kind(targetAcc.Kind), IsAdmin: targetAcc.IsAdmin,
+			AccountID: targetAcc.ID, Kind: principal.Kind(targetAcc.Kind),
 			Character:  character,
 			GuestEnded: ended,
 			Token:      token, CookieMaxAge: memberSessionAbsoluteMax,

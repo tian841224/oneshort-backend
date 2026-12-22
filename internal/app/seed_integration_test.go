@@ -1,6 +1,6 @@
 //go:build integration
 
-// 用途：從命令列寫入示範資料，確認重跑只補缺的隊伍，並保留公會、隊伍與公告的後續異動。
+// 用途：從命令列寫入示範資料，確認重跑只補缺的隊伍，保留公會與隊伍的後續異動，並且不建立管理員或公告。
 
 package app_test
 
@@ -41,87 +41,28 @@ func seedDemo(t *testing.T, created int) string {
 
 func requireSeedAccounts(t *testing.T, pool *db.Pool, wantPlayers int) {
 	t.Helper()
-	var players, system int
-	require.NoError(t, pool.QueryRow(t.Context(), `SELECT count(*) FILTER (WHERE id <> $1),
-		count(*) FILTER (WHERE id = $1 AND kind = 'MEMBER' AND is_admin AND pin_hash IS NULL)
-		FROM identity.accounts`, uuid.MustParse("01900000-0000-7000-8000-000000000402")).Scan(&players, &system))
-	require.Equal(t, 1, system, "寫入示範帳號不得影響系統管理員")
+	var players int
+	require.NoError(t, pool.QueryRow(t.Context(), `SELECT count(*) FROM identity.accounts`).Scan(&players))
 	require.Equal(t, wantPlayers, players)
 }
 
-func TestSeedCLI_AnnouncementKeepsEditsAndRemoval(t *testing.T) {
+func TestSeedCLI_AdminCodeIsOrdinaryMemberWithoutAnnouncement(t *testing.T) {
 	s := newDemoServer(t)
-	require.Contains(t, seedDemo(t, 2), "announcements=1")
-	const announcementID = "01900000-0000-7000-8000-000000000401"
-	const events = `SELECT count(*) FROM platform.outbox_events
-		WHERE type='system.announcements.changed' AND room='broadcast' AND data='{}'::jsonb`
-	var created time.Time
-	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT created_at FROM moderation.announcements
-		WHERE id=$1 AND created_by='01900000-0000-7000-8000-000000000101'
-		  AND active AND NOT pinned AND content LIKE '%歡迎%'`, announcementID).Scan(&created))
-	s.requireGuildCount(t, 0, "SELECT count(*) FROM moderation.notices")
-	s.requireGuildCount(t, 1, events)
-	s.clk.Set(created.Add(time.Minute))
-	admin := s.loginExistingMember(t, "ADMIN01")
-	path := "/admin/announcements/" + announcementID
-	s.membershipRequest(t, admin, http.MethodPatch, path, `{"content":"管理員已修改","active":false}`, http.StatusOK)
-	require.Contains(t, seedDemo(t, 0), "announcements=0")
-	s.requireGuildCount(t, 1, `SELECT count(*) FROM moderation.announcements
-		WHERE id=$1 AND content='管理員已修改' AND NOT active AND created_at=$2`, announcementID, created)
-	s.requireGuildCount(t, 2, events)
-	s.membershipRequest(t, admin, http.MethodDelete, path, "", http.StatusNoContent)
-	require.Contains(t, seedDemo(t, 0), "announcements=0")
-	s.requireGuildCount(t, 0, "SELECT count(*) FROM moderation.announcements")
-	s.requireGuildCount(t, 2, events)
-}
-
-func TestSeedCLI_SkipsAnnouncementWithoutDemoAdmin(t *testing.T) {
-	for name, change := range map[string]string{
-		"demoted": `UPDATE identity.accounts SET is_admin=false WHERE is_admin
-			AND account_name='ADMIN01'`,
-		"removed": `UPDATE identity.characters SET deleted_at=created_at, is_primary=false WHERE player_code='DEMO0001'`,
-		"transferred": `UPDATE identity.characters SET is_primary=false,
-			account_id=(SELECT id FROM identity.accounts WHERE account_name='DEMO01') WHERE player_code='DEMO0001'`,
-		"replaced": `UPDATE identity.characters SET id='01900000-0000-7000-8000-000000000299' WHERE player_code='DEMO0001'`,
-	} {
-		t.Run(name, func(t *testing.T) {
-			s := newDemoServer(t)
-			seeder := identity.NewSeeder(identity.SeederDeps{Tx: s.container.Tx, Clock: s.clk, PINPepper: testPINPepper})
-			_, err := seeder.SeedDemo(t.Context(), identity.DefaultDemoAccounts())
-			require.NoError(t, err)
-			result, err := s.pool.Exec(t.Context(), change)
-			require.NoError(t, err)
-			require.Equal(t, int64(1), result.RowsAffected())
-			require.Contains(t, seedDemo(t, 1), "announcements=0")
-			requireSeedAccounts(t, s.pool, 3)
-			s.requireGuildCount(t, 0, "SELECT count(*) FROM moderation.announcements")
-			s.requireGuildCount(t, 0, "SELECT count(*) FROM moderation.demo_announcement_seed")
-			s.requireGuildCount(t, 0, "SELECT count(*) FROM platform.outbox_events WHERE type='system.announcements.changed'")
-		})
+	seedDemo(t, 2)
+	seedDemo(t, 0)
+	s.requireGuildCount(t, 0, `SELECT (SELECT count(*) FROM moderation.announcements) + (SELECT count(*) FROM moderation.notices)`)
+	r, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "", `{"intent":"login","account_name":"ADMIN01","pin":"1234"}`)
+	require.Equal(t, http.StatusOK, r.status, string(r.body))
+	require.Len(t, cookies, 1)
+	me := s.membershipRequest(t, partyActor{token: cookies[0].Value}, http.MethodGet, "/me", "", http.StatusOK)
+	for _, response := range []result{r, me} {
+		var body struct {
+			Account map[string]any `json:"account"`
+		}
+		response.decode(t, &body)
+		require.Equal(t, "MEMBER", body.Account["kind"])
+		require.NotContains(t, body.Account, "is_admin")
 	}
-}
-
-// 示範管理員以帳號識別，改掉玩家代碼仍是同一個人。
-func TestSeedCLI_AnnouncesAfterDemoAdminChangesPlayerCode(t *testing.T) {
-	s := newDemoServer(t)
-	seeder := identity.NewSeeder(identity.SeederDeps{Tx: s.container.Tx, Clock: s.clk, PINPepper: testPINPepper})
-	_, err := seeder.SeedDemo(t.Context(), identity.DefaultDemoAccounts())
-	require.NoError(t, err)
-	s.requireGuildCount(t, 1, `WITH changed AS (UPDATE identity.characters SET player_code='RENAMED'
-		WHERE player_code='DEMO0001' RETURNING 1) SELECT count(*) FROM changed`)
-	require.Contains(t, seedDemo(t, 2), "announcements=1")
-}
-
-func TestSeedCLI_AnnouncementEventFailureRollsBackAllData(t *testing.T) {
-	s := newDemoServer(t)
-	_, err := s.pool.Exec(t.Context(), `ALTER TABLE platform.outbox_events
-		ADD CONSTRAINT reject_demo_announcement_ck CHECK (type <> 'system.announcements.changed')`)
-	require.NoError(t, err)
-	require.Equal(t, 1, app.Main([]string{"seed"}, io.Discard, io.Discard))
-	requireSeedAccounts(t, s.pool, 0)
-	s.requireGuildCount(t, 0, `SELECT (SELECT count(*) FROM identity.characters) + (SELECT count(*) FROM guild.guilds)
-		+ (SELECT count(*) FROM party.parties) + (SELECT count(*) FROM moderation.announcements)
-		+ (SELECT count(*) FROM moderation.demo_announcement_seed) + (SELECT count(*) FROM platform.outbox_events)`)
 }
 
 func TestSeedCLI_GuildKeepsMemberChangesAndDisbandment(t *testing.T) {
@@ -176,7 +117,7 @@ func TestSeedCLI_AddsGuildToExistingDemoWithoutUsingPlayerGuild(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, int64(2), counts.Parties)
 
-	require.Contains(t, seedDemo(t, 0), "accounts=0 characters=0 parties=0 guilds=1 announcements=1")
+	require.Contains(t, seedDemo(t, 0), "accounts=0 characters=0 parties=0 guilds=1\n")
 	s.requireGuildCount(t, 2, "SELECT count(*) FROM guild.guilds WHERE name='示範公會'")
 	var detail guildDetailResp
 	s.membershipRequest(t, player, http.MethodGet, path, "", http.StatusOK).decode(t, &detail)
@@ -260,9 +201,6 @@ func TestSeedCLI_ConcurrentRunsCreateOneSet(t *testing.T) {
 	s.requireGuildCount(t, 1, "SELECT count(*) FROM guild.guilds")
 	s.requireGuildCount(t, 2, "SELECT count(*) FROM guild.guild_members")
 	s.requireGuildCount(t, 1, "SELECT count(*) FROM platform.outbox_events WHERE type='guild.created'")
-	s.requireGuildCount(t, 1, "SELECT count(*) FROM moderation.announcements")
-	s.requireGuildCount(t, 1, "SELECT count(*) FROM moderation.demo_announcement_seed")
-	s.requireGuildCount(t, 1, `SELECT count(*) FROM platform.outbox_events WHERE type='system.announcements.changed' AND room='broadcast'`)
 }
 
 func TestSeedCLI_ConcurrentRegistrationSkipsWholeDemoAccount(t *testing.T) {
@@ -309,7 +247,7 @@ func TestSeedCLI_ConcurrentRegistrationSkipsWholeDemoAccount(t *testing.T) {
 		(SELECT count(*) FROM party.parties WHERE kind='QUICK'),
 		(SELECT count(*) FROM identity.accounts WHERE kind='GUEST')`, player.Account.ID).
 		Scan(&characters, &original, &parties, &quick, &guests))
-	require.Equal(t, 2, characters, "只有示範管理員與訪客各一個角色")
+	require.Equal(t, 2, characters, "只有示範會長與訪客各一個角色")
 	require.Equal(t, 1, original)
 	require.Equal(t, 1, parties)
 	require.Equal(t, 1, quick)
@@ -320,12 +258,7 @@ func TestSeedCLI_ConcurrentRegistrationSkipsWholeDemoAccount(t *testing.T) {
 func TestSeedCLI_DoesNotUsePlayersOrCancelApplications(t *testing.T) {
 	s := newDemoServer(t)
 	player := s.quickLoginMember(t, "DEMO01", 60)
-	require.Contains(t, seedDemo(t, 1), "announcements=1")
-	const welcome = `SELECT count(*) FROM moderation.announcements
-		WHERE id='01900000-0000-7000-8000-000000000401'
-		AND created_by='01900000-0000-7000-8000-000000000101' AND active AND NOT pinned`
-	s.requireGuildCount(t, 1, welcome)
-	s.requireModerationEvents(t, 1, 0)
+	seedDemo(t, 1)
 	s.requireGuildCount(t, 0, "SELECT count(*) FROM guild.guilds")
 	var room uuid.UUID
 	var started time.Time
@@ -339,10 +272,7 @@ func TestSeedCLI_DoesNotUsePlayersOrCancelApplications(t *testing.T) {
 
 	own := s.approvalParty(t, player, s.firstRaidTargetID(t), `"slots":[{},{}]`)
 	pending, _ := s.apply(t, admin, own.ID, "", 201)
-	require.Contains(t, seedDemo(t, 0), "announcements=0")
-	s.requireGuildCount(t, 1, welcome)
-	s.requireGuildCount(t, 1, "SELECT count(*) FROM moderation.announcements")
-	s.requireModerationEvents(t, 1, 0)
+	seedDemo(t, 0)
 	state, _ := s.applicationStatus(t, pending.ID)
 	require.Equal(t, "PENDING", state)
 	s.review(t, player, own.ID, pending.ID, "accept", 200)
@@ -381,6 +311,28 @@ func TestSeedCLI_SkipsUnavailableLeaders(t *testing.T) {
 	require.Equal(t, 3, count)
 	s.requireGuildCount(t, 3, `SELECT count(*) FROM party.parties`)
 	s.requireGuildCount(t, 0, `SELECT count(*) FROM party.party_members WHERE character_id=$1`, player.characterID)
+}
+
+func TestSeedCLI_SkipsLeaderWithMismatchedIdentity(t *testing.T) {
+	for name, change := range map[string]string{
+		"角色移到其他帳號": `UPDATE identity.characters SET is_primary=false,
+			account_id=(SELECT id FROM identity.accounts WHERE account_name='DEMO01') WHERE player_code='DEMO0001'`,
+		"角色 ID 不同": `UPDATE identity.characters SET id='01900000-0000-7000-8000-000000000299' WHERE player_code='DEMO0001'`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newDemoServer(t)
+			seeder := identity.NewSeeder(identity.SeederDeps{Tx: s.container.Tx, Clock: s.clk, PINPepper: testPINPepper})
+			_, err := seeder.SeedDemo(t.Context(), identity.DefaultDemoAccounts())
+			require.NoError(t, err)
+			result, err := s.pool.Exec(t.Context(), change)
+			require.NoError(t, err)
+			require.Equal(t, int64(1), result.RowsAffected())
+			seedDemo(t, 1)
+			requireSeedAccounts(t, s.pool, 3)
+			s.requireGuildCount(t, 0, "SELECT count(*) FROM guild.guilds")
+			s.requireGuildCount(t, 0, "SELECT count(*) FROM party.parties WHERE kind='QUICK'")
+		})
+	}
 }
 
 func TestSeedCLI_RollsBackAccountsAndPartiesTogether(t *testing.T) {

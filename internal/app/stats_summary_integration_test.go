@@ -1,6 +1,6 @@
 //go:build integration
 
-// 用途：核對公開摘要與管理統計的掛載範圍、欄位、會員快取與隊伍狀態。
+// 用途：核對公開摘要的掛載範圍、欄位與會員快取。
 
 package app_test
 
@@ -8,7 +8,6 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -41,31 +40,24 @@ func TestStatsSummary_NotMountedByDefault(t *testing.T) {
 	}
 }
 
-func TestStatsSummary_PublicCacheAndLiveAdminCounts(t *testing.T) {
+func TestStatsSummary_PublicCache(t *testing.T) {
 	c := newContainer(t)
-	h, err := c.HTTPHandlerWithTestRoutes(slices.Concat(c.Stats.SummaryRoutes(), c.Moderation.AdminRoutes()))
+	h, err := c.HTTPHandlerWithTestRoutes(c.Stats.SummaryRoutes())
 	require.NoError(t, err)
 	s := startIdentityServer(t, c, h)
-	admin := s.contentAdmin(t, "STADMIN")
+	s.member(t, "STFIRST", 80)
 	s.guestActor(t)
-	check := func(actor partyActor, path, want string) {
+	check := func(actor partyActor, want string) {
 		t.Helper()
-		r := s.membershipRequest(t, actor, http.MethodGet, path, "", http.StatusOK)
+		r := s.membershipRequest(t, actor, http.MethodGet, "/stats/summary", "", http.StatusOK)
 		require.JSONEq(t, want, string(r.body))
 	}
-	check(partyActor{}, "/stats/summary", `{"total_users":1}`)
-	check(admin, "/admin/stats", `{"total_users":1,"active_parties":0}`)
-	owner := s.member(t, "STOWNER", 80)
-	path := s.membershipGuild(t, owner, `{"name":"統計公會","join_mode":"OPEN"}`)
-	hidden := s.guildParty(t, path, owner)
-	s.patchParty(t, owner, hidden.ID, `{"hidden":true}`, 200)
+	check(partyActor{}, `{"total_users":1}`)
+	second := s.member(t, "STSECOND", 80)
 	s.clk.Advance(59 * time.Second)
-	check(owner, "/stats/summary", `{"total_users":1}`)
-	check(admin, "/admin/stats", `{"total_users":2,"active_parties":1}`)
-	s.disbandParty(t, owner, hidden.ID, 204)
+	check(second, `{"total_users":1}`)
 	s.clk.Advance(time.Second)
-	check(partyActor{}, "/stats/summary", `{"total_users":2}`)
-	check(admin, "/admin/stats", `{"total_users":2,"active_parties":0}`)
+	check(partyActor{}, `{"total_users":2}`)
 }
 
 // 除了指定失敗的那一次，會員數均由身分模組查詢實際資料庫。

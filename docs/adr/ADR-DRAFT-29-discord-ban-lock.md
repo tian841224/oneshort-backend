@@ -1,21 +1,16 @@
 ---
 description: 沒有綁定帳號時如何預先封禁 Discord，以及新增封禁與首次登入、綁定的鎖順序
 covers:
-  - db/queries/identity/bans.sql
   - db/queries/identity/discord.sql
-  - internal/identity/bans.go
-  - internal/identity/ban_query.go
   - internal/identity/discord_login.go
   - internal/identity/discord_link.go
   - internal/identity/ban_discord_integration_test.go
-  - internal/identity/bans_integration_test.go
-  - internal/moderation/admin.go
-  - internal/app/admin_session_integration_test.go
+  - internal/app/account_bans_integration_test.go
 ---
 
 # ADR-DRAFT-29　在帳號鎖之前依 Discord 身分協調封禁與登入及綁定
 
-- 狀態　草稿
+- 狀態　草稿。新增與解除封禁的用例已由 [ADR-DRAFT-47](ADR-DRAFT-47-remove-admin.md) 移除，登入與綁定取得的共享鎖仍有效
 - 日期　2026-12-15
 - 範圍　identity、moderation
 

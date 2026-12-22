@@ -62,7 +62,6 @@ func (m *Module) Resolve(ctx context.Context, token string) (principal.Principal
 	p := principal.Principal{
 		AccountID: row.AccountID,
 		Kind:      principal.Kind(row.Kind),
-		IsAdmin:   row.IsAdmin,
 		SessionID: row.ID,
 	}
 	if row.CurrentCharacterID != nil {
@@ -198,7 +197,7 @@ func (m *Module) ForgetAccountSessions(accountID uuid.UUID) { m.sessions.forgetA
 // ForgetAllSessions 清空本實例的 session 快取（撤銷廣播可能漏掉時使用）。
 func (m *Module) ForgetAllSessions() { m.sessions.clear() }
 
-// GetCurrentPrincipal 在呼叫端的讀取快照內重驗 session 與權限，不讀寫快取。
+// GetCurrentPrincipal 在呼叫端的讀取快照內重驗 session 與帳號狀態，不讀寫快取。
 func (m *Module) GetCurrentPrincipal(ctx context.Context, q db.Querier, p principal.Principal) (principal.Principal, error) {
 	if !p.HasSession() {
 		return principal.Principal{}, apperr.ErrSessionRequired
@@ -212,33 +211,11 @@ func (m *Module) GetCurrentPrincipal(ctx context.Context, q db.Querier, p princi
 	if err != nil {
 		return principal.Principal{}, fmt.Errorf("identity.GetCurrentPrincipal: 讀取 session 身分失敗: %w", err)
 	}
-	fresh := principal.Principal{AccountID: row.AccountID, Kind: principal.Kind(row.Kind), IsAdmin: row.IsAdmin, SessionID: row.ID}
+	fresh := principal.Principal{AccountID: row.AccountID, Kind: principal.Kind(row.Kind), SessionID: row.ID}
 	if row.CurrentCharacterID != nil {
 		fresh.CharacterID = *row.CurrentCharacterID
 	}
 	return fresh, nil
-}
-
-// LockSystemAdmin 僅供系統指令在呼叫端交易中驗證固定的作者帳號。呼叫端須傳入程式指定的 ID。
-func (m *Module) LockSystemAdmin(ctx context.Context, tx db.Tx, id uuid.UUID) error {
-	q := sqlcgen.New(tx)
-	// FOR UPDATE 也會擋住新的外鍵參照。等鎖後另查登入與角色，才能看見等候期間已提交的資料。
-	accounts, err := lockAccountsMap(ctx, q, id)
-	if err != nil {
-		return err
-	}
-	account, ok := accounts[id]
-	if !ok {
-		return apperr.ErrAdminRequired
-	}
-	hasPlayerIdentity, err := q.HasPlayerIdentity(ctx, id)
-	if err != nil {
-		return fmt.Errorf("identity: 查詢系統帳號的登入與角色資料失敗: %w", err)
-	}
-	return canUseSystemAdmin(systemAdminFacts{
-		kind: principal.Kind(account.Kind), isAdmin: account.IsAdmin, merged: account.MergedInto != nil,
-		hasPIN: account.PinHash != nil, hasPlayerIdentity: hasPlayerIdentity,
-	})
 }
 
 // LockSession 在呼叫端交易中鎖定帳號、重驗 session，回傳最新帳號身分及目前角色；允許沒有目前角色。
@@ -249,34 +226,28 @@ func (m *Module) LockSession(ctx context.Context, tx db.Tx, p principal.Principa
 // LockSessionWithAccounts 依主鍵升序一起鎖定呼叫者與相關帳號，避免多個帳號各自持有一把鎖再互等。
 // 只驗證呼叫者的 session，其他帳號的角色歸屬與參與資格由呼叫端在上鎖後重讀。
 func (m *Module) LockSessionWithAccounts(ctx context.Context, tx db.Tx, p principal.Principal, related []uuid.UUID) (principal.Principal, error) {
-	fresh, _, err := m.lockSessionAndAccounts(ctx, tx, p, related)
-	return fresh, err
-}
-
-// lockSessionAndAccounts 保留同一批上鎖的帳號資料，讓身分檢查不會採用鎖定後才建立的帳號。
-func (m *Module) lockSessionAndAccounts(ctx context.Context, tx db.Tx, p principal.Principal, related []uuid.UUID) (principal.Principal, map[uuid.UUID]sqlcgen.LockAccountsForUpdateRow, error) {
 	if !p.HasSession() {
-		return principal.Principal{}, nil, apperr.ErrSessionRequired
+		return principal.Principal{}, apperr.ErrSessionRequired
 	}
 	// 這些用例不刪除帳號。保留帳號異動互斥，讓持有隊伍鎖的交易可以寫入通知。
 	q := sqlcgen.New(tx)
 	accounts, err := lockAccountsNoKeyUpdate(ctx, q, append([]uuid.UUID{p.AccountID}, related...))
 	if err != nil {
-		return principal.Principal{}, nil, err
+		return principal.Principal{}, err
 	}
 	account, characterID, _, err := m.verifyLockedCaller(ctx, q, p, accounts)
 	if err != nil {
-		return principal.Principal{}, nil, err
+		return principal.Principal{}, err
 	}
 	accountInactive := account.GuestExpiredAt != nil || account.MergedInto != nil
 	if err := canUseSession(accountInactive); err != nil {
-		return principal.Principal{}, nil, err
+		return principal.Principal{}, err
 	}
-	fresh := principal.Principal{AccountID: account.ID, Kind: principal.Kind(account.Kind), IsAdmin: account.IsAdmin, SessionID: p.SessionID}
+	fresh := principal.Principal{AccountID: account.ID, Kind: principal.Kind(account.Kind), SessionID: p.SessionID}
 	if characterID != nil {
 		fresh.CharacterID = *characterID
 	}
-	return fresh, accounts, nil
+	return fresh, nil
 }
 
 // LockCurrentCharacter 在發言交易中鎖定帳號，允許其他交易同時檢查帳號外鍵，並回傳有效 session 的目前角色。

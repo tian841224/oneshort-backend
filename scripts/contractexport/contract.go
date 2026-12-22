@@ -119,9 +119,6 @@ func build(in input) (object, []string, error) {
 	var routeErrs []error
 	for _, group := range in.Groups {
 		for _, r := range group.Routes {
-			if r.VerifyWebhook != nil {
-				continue // 伺服器對伺服器的 webhook 不給使用端呼叫
-			}
 			if err := g.addRoute(paths, opIDs, r, group); err != nil {
 				module, _, _ := handlerName(r.Handler)
 				routeErrs = append(routeErrs, fmt.Errorf("[%s] %s %s：%w", module, r.Method, r.Path, err))

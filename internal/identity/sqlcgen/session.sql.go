@@ -15,11 +15,11 @@ import (
 const countMembers = `-- name: CountMembers :one
 SELECT count(*)
 FROM identity.accounts
-WHERE kind = 'MEMBER' AND merged_into IS NULL AND id <> $1::uuid
+WHERE kind = 'MEMBER' AND merged_into IS NULL
 `
 
-func (q *Queries) CountMembers(ctx context.Context, telegramAdminID uuid.UUID) (int64, error) {
-	row := q.db.QueryRow(ctx, countMembers, telegramAdminID)
+func (q *Queries) CountMembers(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countMembers)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -96,7 +96,7 @@ func (q *Queries) ExtendSession(ctx context.Context, arg ExtendSessionParams) (E
 const findActiveSession = `-- name: FindActiveSession :one
 
 SELECT s.id, s.account_id, s.current_character_id, s.last_seen_at, s.expires_at,
-       a.kind, a.is_admin
+       a.kind
 FROM identity.sessions AS s
 JOIN identity.accounts AS a ON a.id = s.account_id
 WHERE s.token_hash = $1
@@ -118,7 +118,6 @@ type FindActiveSessionRow struct {
 	LastSeenAt         time.Time
 	ExpiresAt          time.Time
 	Kind               string
-	IsAdmin            bool
 }
 
 // 用途：session 的解析、滑動延展與登出，以及帳號查詢。時間一律由程式以注入的 clock 傳入。
@@ -133,13 +132,12 @@ func (q *Queries) FindActiveSession(ctx context.Context, arg FindActiveSessionPa
 		&i.LastSeenAt,
 		&i.ExpiresAt,
 		&i.Kind,
-		&i.IsAdmin,
 	)
 	return i, err
 }
 
 const findCurrentPrincipal = `-- name: FindCurrentPrincipal :one
-SELECT s.id, s.account_id, c.id AS current_character_id, a.kind, a.is_admin
+SELECT s.id, s.account_id, c.id AS current_character_id, a.kind
 FROM identity.sessions AS s
 JOIN identity.accounts AS a ON a.id = s.account_id
 LEFT JOIN identity.characters AS c
@@ -163,10 +161,9 @@ type FindCurrentPrincipalRow struct {
 	AccountID          uuid.UUID
 	CurrentCharacterID *uuid.UUID
 	Kind               string
-	IsAdmin            bool
 }
 
-// 在呼叫端的快照內重驗 session、帳號及權限。未選角或目前角色已不屬於帳號時不回傳角色。
+// 在呼叫端的快照內重驗 session 與帳號。未選角或目前角色已不屬於帳號時不回傳角色。
 func (q *Queries) FindCurrentPrincipal(ctx context.Context, arg FindCurrentPrincipalParams) (FindCurrentPrincipalRow, error) {
 	row := q.db.QueryRow(ctx, findCurrentPrincipal, arg.SessionID, arg.AccountID, arg.Now)
 	var i FindCurrentPrincipalRow
@@ -175,7 +172,6 @@ func (q *Queries) FindCurrentPrincipal(ctx context.Context, arg FindCurrentPrinc
 		&i.AccountID,
 		&i.CurrentCharacterID,
 		&i.Kind,
-		&i.IsAdmin,
 	)
 	return i, err
 }
@@ -231,22 +227,6 @@ func (q *Queries) GetChatAccountForNoKeyUpdate(ctx context.Context, id uuid.UUID
 	var i GetChatAccountForNoKeyUpdateRow
 	err := row.Scan(&i.GuestExpiredAt, &i.MergedInto)
 	return i, err
-}
-
-const hasPlayerIdentity = `-- name: HasPlayerIdentity :one
-SELECT (
-    EXISTS (SELECT 1 FROM identity.auth_identities WHERE account_id = $1::uuid)
-    OR EXISTS (SELECT 1 FROM identity.characters WHERE account_id = $1::uuid)
-    OR EXISTS (SELECT 1 FROM identity.sessions WHERE account_id = $1::uuid)
-)::boolean
-`
-
-// 系統帳號不應有任何玩家資料，包括已停用的角色與已撤銷的 session。
-func (q *Queries) HasPlayerIdentity(ctx context.Context, accountID uuid.UUID) (bool, error) {
-	row := q.db.QueryRow(ctx, hasPlayerIdentity, accountID)
-	var column_1 bool
-	err := row.Scan(&column_1)
-	return column_1, err
 }
 
 const revokeSession = `-- name: RevokeSession :execrows

@@ -4,7 +4,6 @@ covers:
   - internal/guild/
   - db/queries/guild/
   - db/migrations/20261215133656_admin_lists_and_ban_reason.sql
-  - internal/app/admin_guilds_integration_test.go
   - db/migrations/20261214041112_guild_core.sql
   - db/migrations/guild_integration_test.go
   - db/migrations/20261214061821_guild_membership.sql
@@ -172,9 +171,6 @@ guild **不得**直接寫 `party` schema。
 | `PrepareDemoGuild(clk)`、`(*DemoGuild).SeedDemoGuild(ctx, tx, owners)` | app、identity | 依示範角色對應帳號，在同一交易首次建立示範公會與職務。`ADMIN01` 為會長、`DEMO01` 為成員，重跑保留後續異動（C115） |
 | `GetMemberRole(ctx, q, guildID, accountID)` | messaging | 讀取歷史時查詢有效公會的現任職務，不上鎖。非成員、公會不存在或已停用時一律回 `GUILD_NOT_FOUND` |
 | `LockMemberRole(ctx, tx, guildID, accountIDs...)` | party、messaging | 先對有效公會取 `FOR SHARE`，再依帳號 ID 升序共用鎖定成員，回傳帳號 ID 到職務字串的對照。未加入、訪客與停用公會不列入 |
-| `ForceDisband(ctx, tx, guildID, adminAccountID)` | moderation | 由同一交易中已重驗的全站管理員呼叫，沿用會長解散的停用、取消申請、移除成員、清除每週確認、關團及通知流程。查無或已停用視為成功 |
-| `ListForAdmin(ctx, q, filter, req)` | moderation | 與管理員授權共用快照，依名稱片段和啟用狀態篩選，`guilds_admin_list_idx` 支援全公會建立時間及 ID 倒序分頁。已解散者成員數為 0，`disbanded_at` 取停用時的 `updated_at` |
-| `MaxNameLen` | moderation（測試） | 公會名稱與名稱搜尋字串的字數上限，管理端公會搜尋的契約上限以它核對 |
 
 guild 另實作 `realtime.RoomAuthorizer`（`guild:` 前綴）。
 

@@ -11,7 +11,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -35,7 +34,6 @@ func setEnv(t *testing.T, kv map[string]string) {
 		"DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET", "METRICS_BEARER_TOKEN",
 		"OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_HEADERS",
 		"ONESHORT_LOCAL_TLS_CERT_FILE", "ONESHORT_LOCAL_TLS_KEY_FILE",
-		"TELEGRAM_BOT_TOKEN", "TELEGRAM_WEBHOOK_SECRET", "TELEGRAM_BOT_USERNAME", "TELEGRAM_ADMIN_USER_ID",
 	} {
 		t.Setenv(k, "")
 	}
@@ -375,51 +373,6 @@ func TestLoad_RejectsInvalidOTLPWithoutEchoingIt(t *testing.T) {
 	_, err = config.LoadDB()
 	require.NoError(t, err)
 	_, err = config.LoadSeed()
-	require.NoError(t, err)
-}
-
-func TestLoad_Telegram(t *testing.T) {
-	setEnv(t, map[string]string{
-		"APP_ENV": "local", "DB_URL": localDBURL, "REDIS_URL": localRedisURL, "PIN_PEPPER": "test",
-		"DISCORD_CLIENT_ID": "id", "DISCORD_CLIENT_SECRET": "secret",
-		"TELEGRAM_BOT_TOKEN": "31415:local_example", "TELEGRAM_WEBHOOK_SECRET": "test-secret_7",
-		"TELEGRAM_BOT_USERNAME": "Sample_Bot", "TELEGRAM_ADMIN_USER_ID": "4503599627370495",
-	})
-	cfg, err := config.Load()
-	require.NoError(t, err)
-	for _, out := range []string{cfg.LogValue().String(), cfg.String(), fmt.Sprintf("%v %+v %#v", cfg, cfg, cfg)} {
-		for _, raw := range []string{"local_example", "test-secret_7", "4503599627370495", "Sample_Bot"} {
-			require.NotContains(t, out, raw)
-		}
-	}
-	for _, tc := range []struct{ key, value string }{
-		{"TELEGRAM_BOT_TOKEN", "test/invalid"},
-		{"TELEGRAM_WEBHOOK_SECRET", ""},
-		{"TELEGRAM_WEBHOOK_SECRET", "test-secret_7."},
-		{"TELEGRAM_WEBHOOK_SECRET", strings.Repeat("s", 257)},
-		{"TELEGRAM_BOT_USERNAME", ""},
-		{"TELEGRAM_BOT_USERNAME", "@Sample_Bot"},
-		{"TELEGRAM_ADMIN_USER_ID", ""},
-		{"TELEGRAM_ADMIN_USER_ID", "-321"},
-		{"TELEGRAM_ADMIN_USER_ID", "0"},
-		{"TELEGRAM_ADMIN_USER_ID", "4503599627370496"},
-		{"TELEGRAM_ADMIN_USER_ID", "1234,5678"},
-	} {
-		t.Run(tc.key, func(t *testing.T) {
-			t.Setenv(tc.key, tc.value)
-			_, err := config.Load()
-			require.ErrorContains(t, err, tc.key)
-			if tc.value != "" {
-				require.NotContains(t, err.Error(), tc.value)
-			}
-		})
-	}
-	t.Setenv("TELEGRAM_WEBHOOK_SECRET", strings.Repeat("s", 256))
-	_, err = config.Load()
-	require.NoError(t, err)
-	t.Setenv("TELEGRAM_BOT_TOKEN", "")
-	t.Setenv("TELEGRAM_ADMIN_USER_ID", "")
-	_, err = config.Load()
 	require.NoError(t, err)
 }
 

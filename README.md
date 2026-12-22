@@ -10,7 +10,7 @@ OneShort 遊戲組隊平台的後端服務，採用 Go 模組化單體架構，�
 - **組隊系統（`party`）**：整合一般、快速、預約與公會隊伍，支援申請與審核、席位配置、密碼保護、在線確認（liveness）與參與歷史。
 - **公會與配對（`guild`）**：公會建立與成員職務管理、公告、個人行事曆、BOSS 設定、自動配對演算法與草案生成隊伍。
 - **即時推播、通知與聊天（`realtime` / `messaging`）**：透過 WebSocket（`/ws`）與 transactional outbox 提供房間訂閱與即時更新，並支援站內通知（含偏好設定）與大廳／隊伍／公會聊天。
-- **攻略、管理與輔助（`guide` / `moderation` / `catalog` / `stats`）**：地圖與 BOSS 攻略及隊伍互動狀態、管理後台（封禁、全站公告、跑馬燈、問題回報與 Telegram 通知）、遊戲參照資料目錄、在線人數與統計摘要。
+- **攻略、管理與輔助（`guide` / `moderation` / `catalog` / `stats`）**：地圖與 BOSS 攻略及隊伍互動狀態、公開的系統公告、跑馬燈與問題回報、遊戲參照資料目錄、在線人數與統計摘要。
 
 ## 專案常數（全文件唯一定義處）
 
@@ -35,7 +35,7 @@ OneShort 遊戲組隊平台的後端服務，採用 Go 模組化單體架構，�
 | 隊伍 | [design/03-party](docs/design/03-party.md) |
 | 公會與配對 | [design/04-guild](docs/design/04-guild.md) |
 | 即時推播、通知、聊天 | [design/05-realtime-notification-chat](docs/design/05-realtime-notification-chat.md) |
-| 攻略、管理後台、統計、參照資料 | [design/06-supporting-modules](docs/design/06-supporting-modules.md) |
+| 攻略、公告與回報、統計、參照資料 | [design/06-supporting-modules](docs/design/06-supporting-modules.md) |
 | 完整 API 清單 | [design/07-api-surface](docs/design/07-api-surface.md) |
 | 已確認設計決策 | [design/08-confirmed-decisions](docs/design/08-confirmed-decisions.md) |
 | 技術選型 | [framework/01-tech-stack](docs/framework/01-tech-stack.md) |

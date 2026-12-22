@@ -1,9 +1,9 @@
--- 用途：寫入示範帳號（管理員、一般會員、訪客）與角色的冪等查詢與寫入。
+-- 用途：寫入示範帳號（一般會員、訪客）與角色的冪等查詢與寫入。
 -- 重複執行時略過已存在的列。
 
 -- name: InsertDemoAccount :execrows
-INSERT INTO identity.accounts (id, kind, is_admin, account_name, pin_hash, created_at)
-VALUES (sqlc.arg(id), sqlc.arg(kind), sqlc.arg(is_admin), sqlc.narg(account_name), sqlc.narg(pin_hash), sqlc.arg(created_at))
+INSERT INTO identity.accounts (id, kind, account_name, pin_hash, created_at)
+VALUES (sqlc.arg(id), sqlc.arg(kind), sqlc.narg(account_name), sqlc.narg(pin_hash), sqlc.arg(created_at))
 ON CONFLICT ON CONSTRAINT accounts_pk DO NOTHING;
 
 -- name: DeleteIncompleteDemoAccount :execrows

@@ -1,6 +1,6 @@
 //go:build integration
 
-// 用途：驗證問題回報的身分、限流、重送與管理員權限。
+// 用途：驗證問題回報的身分、限流、重送與私密欄位。
 
 package app_test
 
@@ -181,127 +181,20 @@ func (s identityServer) submitSecurityReport(t *testing.T, actor partyActor) uui
 	return report.ID
 }
 
-func TestBugReportSecurity_AdminAccessRequiresCurrentSessionAndRole(t *testing.T) {
+func TestBugReportSecurity_PrivateFieldsNeverPublic(t *testing.T) {
 	s := newBugReportServer(t)
-	member := s.member(t, "BRMEMBER", 100)
+	member := s.member(t, "BRDETAIL", 100)
 	reporter := s.membershipAccount(t, member)
 	id := s.submitSecurityReport(t, member)
-	path := "/admin/bug-reports/" + id.String()
-	demoted, revoked := s.contentAdmin(t, "BRDEMOTE"), s.contentAdmin(t, "BRADMIN")
-	const edit = `{"status":"IN_PROGRESS"}`
-	key := uuid.NewString()
-	for _, admin := range []partyActor{demoted, revoked} {
-		first := sendIdem(t, s, http.MethodPatch, path, admin.token, key, edit)
-		require.Equal(t, http.StatusOK, first.status, string(first.body))
-		require.NotContains(t, string(first.body), "private@example.org")
-		require.NotContains(t, string(first.body), reporter.String())
-		replay := sendIdem(t, s, http.MethodPatch, path, admin.token, key, edit)
-		require.Equal(t, http.StatusOK, replay.status, string(replay.body))
-		require.Equal(t, "true", replay.header.Get("Idempotent-Replayed"))
-		require.Equal(t, first.body, replay.body)
+	s.requireGuildCount(t, 1, `SELECT count(*) FROM moderation.bug_reports
+		WHERE id=$1 AND reporter_account_id=$2 AND contact='private@example.org'`, id, reporter)
+	at := s.clk.Now().UTC().Format(time.RFC3339Nano)
+	want := map[string]any{
+		"id": id.String(), "title": "無法加入", "description": "按鈕沒有反應",
+		"status": "OPEN", "developer_reply": nil, "created_at": at, "updated_at": at,
 	}
-	s.removeCachedAdminAccess(t, demoted, false)
-	s.removeCachedAdminAccess(t, revoked, true)
-	for _, tc := range []struct {
-		name   string
-		actor  partyActor
-		status int
-		code   string
-	}{
-		{"anonymous", partyActor{}, http.StatusUnauthorized, apperr.CodeAccessSessionRequired},
-		{"guest", s.guestActor(t), http.StatusForbidden, apperr.CodeAccessAdminRequired},
-		{"reporter", member, http.StatusForbidden, apperr.CodeAccessAdminRequired},
-		{"demoted", demoted, http.StatusForbidden, apperr.CodeAccessAdminRequired},
-		{"revoked", revoked, http.StatusUnauthorized, apperr.CodeAccessSessionRequired},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			for _, r := range []result{
-				s.membershipRequest(t, tc.actor, http.MethodGet, "/admin/bug-reports", "", tc.status),
-				s.membershipRequest(t, tc.actor, http.MethodGet, path, "", tc.status),
-				s.membershipRequest(t, tc.actor, http.MethodPatch, path, `{"status":"COMPLETED","developer_reply":"不應寫入"}`, tc.status),
-				sendIdem(t, s, http.MethodPatch, path, tc.actor.token, key, edit),
-			} {
-				require.Equal(t, tc.status, r.status, string(r.body))
-				require.Equal(t, tc.code, problem(t, r).Code)
-				require.Empty(t, r.header.Get("Idempotent-Replayed"))
-				require.NotContains(t, string(r.body), "private@example.org")
-				require.NotContains(t, string(r.body), reporter.String())
-			}
-			s.requireGuildCount(t, 1, `SELECT count(*) FROM moderation.bug_reports
-				WHERE id=$1 AND status='IN_PROGRESS' AND developer_reply IS NULL AND contact='private@example.org' AND reporter_account_id=$2`, id, reporter)
-		})
-	}
-}
-
-func TestBugReportSecurity_PrivateFieldsOnlyOnAdminReads(t *testing.T) {
-	s := newBugReportServer(t)
-	member, admin := s.member(t, "BRDETAIL", 100), s.contentAdmin(t, "BRVIEW")
-	reporter := s.membershipAccount(t, member)
-	id := s.submitSecurityReport(t, member)
-	path := "/admin/bug-reports/" + id.String()
-	detail := reportObject(t, s.membershipRequest(t, admin, http.MethodGet, path, "", http.StatusOK))
-	require.Equal(t, reporter.String(), detail["reporter_account_id"])
-	require.Equal(t, "private@example.org", detail["contact"])
-	history := s.membershipRequest(t, admin, http.MethodGet, "/admin/bug-reports", "", http.StatusOK)
-	require.Equal(t, map[string]any{"items": []any{detail}, "next_cursor": nil}, reportObject(t, history))
-	delete(detail, "contact")
-	delete(detail, "reporter_account_id")
-	requirePublicReportMetadata(t, detail)
-	for _, actor := range []partyActor{member, admin, {}} {
+	for _, actor := range []partyActor{member, s.guestActor(t), {}} {
 		public := s.membershipRequest(t, actor, http.MethodGet, reportSubmissionPath, "", http.StatusOK)
-		require.Equal(t, map[string]any{"items": []any{detail}, "next_cursor": nil}, reportObject(t, public))
+		require.Equal(t, map[string]any{"items": []any{want}, "next_cursor": nil}, reportObject(t, public))
 	}
-
-	key := uuid.NewString()
-	invalid := sendIdem(t, s, http.MethodPatch, path, admin.token, key, `{"status":"COMPLETED","developer_reply":" "}`)
-	require.Equal(t, http.StatusBadRequest, invalid.status, string(invalid.body))
-	require.Equal(t, "MODERATION_BUG_REPORT_INVALID", problem(t, invalid).Code)
-	s.requireGuildCount(t, 0, "SELECT count(*) FROM platform.idempotency_keys WHERE idempotency_key=$1", key)
-	s.requireGuildCount(t, 1, "SELECT count(*) FROM moderation.bug_reports WHERE id=$1 AND status='OPEN' AND developer_reply IS NULL", id)
-	retry := sendIdem(t, s, http.MethodPatch, path, admin.token, key, `{"status":"COMPLETED"}`)
-	require.Equal(t, http.StatusOK, retry.status, string(retry.body))
-	require.Empty(t, retry.header.Get("Idempotent-Replayed"))
-	require.Equal(t, "COMPLETED", reportObject(t, retry)["status"])
-	var saved []byte
-	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT response_body FROM platform.idempotency_keys
-		WHERE account_id=$1 AND idempotency_key=$2`, s.membershipAccount(t, admin), key).Scan(&saved))
-	require.Equal(t, retry.body, saved)
-	require.NotContains(t, string(saved), "private@example.org")
-	require.NotContains(t, string(saved), reporter.String())
-}
-
-func TestBugReportSecurity_ConcurrentPatchesPreserveBothChanges(t *testing.T) {
-	s := newBugReportServer(t)
-	id := s.submitSecurityReport(t, partyActor{})
-	path := "/admin/bug-reports/" + id.String()
-	admins := []partyActor{s.contentAdmin(t, "BRSTATUS"), s.contentAdmin(t, "BRREPLY")}
-	ctx := t.Context()
-	tx, err := s.pool.Begin(ctx)
-	require.NoError(t, err)
-	defer func() { _ = testkit.Rollback(tx) }()
-	var locked uuid.UUID
-	require.NoError(t, tx.QueryRow(ctx, "SELECT id FROM moderation.bug_reports WHERE id=$1 FOR UPDATE", id).Scan(&locked))
-	done := make(chan result, 2)
-	for i, body := range []string{`{"status":"COMPLETED"}`, `{"developer_reply":"已修正"}`} {
-		go func() {
-			r, _ := s.send(t, http.MethodPatch, path, randomIP(), admins[i].token, body)
-			done <- r
-		}()
-	}
-	require.Eventually(t, func() bool {
-		var waiting int
-		err := s.pool.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity
-			WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%moderation.bug_reports%'`).Scan(&waiting)
-		return err == nil && waiting == 2
-	}, 3*time.Second, 20*time.Millisecond)
-	require.NoError(t, tx.Commit(ctx))
-	for range admins {
-		select {
-		case r := <-done:
-			require.Equal(t, http.StatusOK, r.status, string(r.body))
-		case <-time.After(6 * time.Second):
-			t.Fatal("等待管理員更新回報逾時")
-		}
-	}
-	s.requireGuildCount(t, 1, `SELECT count(*) FROM moderation.bug_reports WHERE id=$1 AND status='COMPLETED' AND developer_reply='已修正'`, id)
 }

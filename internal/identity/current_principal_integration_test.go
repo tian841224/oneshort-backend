@@ -81,33 +81,26 @@ func TestListMyCharacters_GuestUpgradeUsesSingleSnapshot(t *testing.T) {
 func TestGetCurrentPrincipal_UsesCallerSnapshot(t *testing.T) {
 	m, pool, _ := newModule(t)
 	ctx := context.Background()
-	_, p := registerMemberPrincipal(t, m, "snapshot", "123456", "管理員")
+	_, p := registerMemberPrincipal(t, m, "snapshot", "123456", "快照會員")
 	err := db.NewRunner(pool, db.Hooks{}).RunReadOnly(ctx, func(ctx context.Context, tx db.Tx) error {
 		got, err := m.GetCurrentPrincipal(ctx, tx, p)
 		require.NoError(t, err)
 		require.Equal(t, p, got)
 
-		_, err = pool.Exec(ctx, `UPDATE identity.accounts SET is_admin = true WHERE id = $1`, p.AccountID)
-		require.NoError(t, err)
 		_, err = pool.Exec(ctx, `UPDATE identity.sessions SET current_character_id = NULL WHERE id = $1`, p.SessionID)
 		require.NoError(t, err)
 		got, err = m.GetCurrentPrincipal(ctx, tx, p)
 		require.NoError(t, err)
-		require.Equal(t, p, got, "同一個讀取交易內維持原來的角色和權限")
+		require.Equal(t, p, got, "同一個讀取交易內維持原來的角色")
 		return nil
 	})
 	require.NoError(t, err)
 
-	admin, err := m.GetCurrentPrincipal(ctx, pool, p)
+	got, err := m.GetCurrentPrincipal(ctx, pool, p)
 	require.NoError(t, err)
 	require.Equal(t, principal.Principal{
-		AccountID: p.AccountID, Kind: principal.KindMember, IsAdmin: true, SessionID: p.SessionID,
-	}, admin)
-	_, err = pool.Exec(ctx, `UPDATE identity.accounts SET is_admin = false WHERE id = $1`, p.AccountID)
-	require.NoError(t, err)
-	got, err := m.GetCurrentPrincipal(ctx, pool, admin)
-	require.NoError(t, err)
-	require.False(t, got.IsAdmin)
+		AccountID: p.AccountID, Kind: principal.KindMember, SessionID: p.SessionID,
+	}, got)
 }
 
 func TestGetCurrentPrincipal_RejectsInactiveOrUnrelatedSession(t *testing.T) {
@@ -160,7 +153,7 @@ func TestGetCurrentPrincipal_RejectsInactiveOrUnrelatedSession(t *testing.T) {
 	token, _ := memberSession(t, pool, now, now.Add(time.Minute), now.Add(time.Hour))
 	p, err = m.Resolve(ctx, token)
 	require.NoError(t, err)
-	require.True(t, p.IsAdmin)
+	require.True(t, p.IsMember())
 	clk.Set(now.Add(time.Minute))
 	reject(p)
 }

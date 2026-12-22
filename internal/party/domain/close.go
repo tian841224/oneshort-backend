@@ -6,7 +6,8 @@ package domain
 type CloseReason string
 
 const (
-	CloseByLeader       CloseReason = "LEADER_CLOSED"
+	CloseByLeader CloseReason = "LEADER_CLOSED"
+	// CloseAdmin 只出現在資料庫的既有資料，目前沒有寫入端。
 	CloseAdmin          CloseReason = "ADMIN"
 	CloseIdleTimeout    CloseReason = "IDLE_TIMEOUT"
 	CloseLeaderExpired  CloseReason = "LEADER_EXPIRED"
@@ -24,8 +25,6 @@ func (p Policy) NotifyOnClose(reason CloseReason, leader, actor bool) bool {
 		return leader || !p.LeaderOnlyIdle()
 	case CloseByLeader:
 		return !actor
-	case CloseAdmin:
-		return true
 	case CloseGuildDisbanded:
 		return p.RequiresGuild()
 	case CloseLeaderExpired:

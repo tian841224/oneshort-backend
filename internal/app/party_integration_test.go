@@ -119,7 +119,6 @@ func TestMemberFixture_IndependentMembersWithoutQuickLogin(t *testing.T) {
 		me, err := s.container.Identity.GetMe(t.Context(), p)
 		require.NoError(t, err)
 		require.True(t, p.IsMember())
-		require.False(t, me.IsAdmin)
 		require.True(t, me.HasPIN)
 		require.Equal(t, &label, me.AccountName)
 		require.False(t, me.HasDiscord)

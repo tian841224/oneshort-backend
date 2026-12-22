@@ -108,18 +108,8 @@ func TestGuildHTTP_CreateUpdateDisbandAndValidation(t *testing.T) {
 	r.decode(t, &otherView)
 	require.Nil(t, otherView.MyRole)
 
-	// 4. 非會長（一般非成員及非成員管理員）不得更新或解散。
+	// 4. 非會長（非成員）不得更新或解散。
 	r, _ = s.send(t, http.MethodPatch, "/guilds/"+detail.ID.String(), randomIP(), other.token, `{"name":"劫持"}`)
-	require.Equal(t, http.StatusNotFound, r.status)
-	r, _ = s.send(t, http.MethodDelete, "/guilds/"+detail.ID.String(), randomIP(), other.token, "")
-	require.Equal(t, http.StatusNotFound, r.status)
-
-	var otherAccID uuid.UUID
-	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT account_id FROM identity.characters WHERE id = $1`, other.characterID).Scan(&otherAccID))
-	_, err := s.pool.Exec(t.Context(), `UPDATE identity.accounts SET is_admin = true WHERE id = $1`, otherAccID)
-	require.NoError(t, err)
-	s.container.Identity.ForgetAccountSessions(otherAccID)
-	r, _ = s.send(t, http.MethodPatch, "/guilds/"+detail.ID.String(), randomIP(), other.token, `{"name":"管理員越權"}`)
 	require.Equal(t, http.StatusNotFound, r.status)
 	r, _ = s.send(t, http.MethodDelete, "/guilds/"+detail.ID.String(), randomIP(), other.token, "")
 	require.Equal(t, http.StatusNotFound, r.status)

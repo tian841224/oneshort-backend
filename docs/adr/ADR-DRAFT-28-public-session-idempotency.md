@@ -13,7 +13,7 @@ covers:
 
 # ADR-DRAFT-28　依 IP 限流的公開回報可為登入者處理冪等鍵
 
-- 狀態　草稿，補充 [ADR-DRAFT-24](ADR-DRAFT-24-idempotent-replay-authorization.md)
+- 狀態　草稿，補充 [ADR-DRAFT-24](ADR-DRAFT-24-idempotent-replay-authorization.md)。管理端更新回報的部分已由 [ADR-DRAFT-47](ADR-DRAFT-47-remove-admin.md) 移除
 - 日期　2026-12-15
 - 範圍　platform/httpx、moderation
 
@@ -50,6 +50,6 @@ covers:
 
 ## 相關文件
 
-- [回報業務規則](../design/06-supporting-modules.md#4-問題回報)
+- [回報業務規則](../design/06-supporting-modules.md#3-問題回報)
 - [API 冪等慣例](../framework/05-api-conventions.md#8-冪等idempotency-key)
 - [安全與限流](../framework/07-security.md)

@@ -26,7 +26,7 @@
 | 整合測試（真資料庫、用例層）（0.4） | `internal/catalog/catalog_integration_test.go` | `testkit.NewDB(t)` 建立獨立資料庫。手動開啟的測試交易用 `testkit.Rollback(tx)` 清理，回滾有獨立的五秒期限 |
 | 公會與隊伍的測試會員 | `internal/app/party_integration_test.go` | `member` 直接寫入獨立會員，再用身分模組的 `CreateDevSession` 免 PIN 登入，`quickLoginMember` 透過 HTTP 註冊有 PIN 的新會員，`loginExistingMember` 登入既有會員或示範帳號。參照 `TestMemberFixture_IndependentMembersWithoutQuickLogin` |
 | 寫入用例（八步驟、交易外準備 ID 與 token、約束違反轉成業務錯誤）（1.3） | `internal/identity/guest.go` | 沒有既有資料要上鎖時第 1–3 步省略；外鍵違反轉成欄位錯誤；不發事件時省略第 7 步 |
-| `policy.go` 與角色表格測試（1.3） | `internal/identity/policy.go`、`domain_test.go` 的 `TestCanCreateGuest` | 匿名、訪客、會員、管理員 |
+| `policy.go` 與角色表格測試（1.3） | `internal/identity/policy.go`、`domain_test.go` 的 `TestCanCreateGuest` | 匿名、訪客、會員 |
 | 輸入值的業務規則（純函式、欄位錯誤）（1.3） | `internal/identity/domain.go` | 長度以原始輸入計、trim 後保存 |
 | 用例整合測試（成功、資格失敗、驗證失敗、失敗不留資料、並發互不影響）（1.3） | `internal/identity/guest_integration_test.go` | `testkit.RunConcurrently` |
 | HTTP 寫入端點測試（cookie 屬性、回應標頭、IP 限流）（1.3） | `internal/app/identity_integration_test.go` | 每次請求用不同 `X-Forwarded-For` |
@@ -58,8 +58,8 @@
 | 歷史資料保留清理（C174） | `internal/party/retention.go`、`internal/guild/retention.go`、`internal/identity/ban_retention.go`、`internal/platform/scheduler/retention.go`、`db/queries/party/retention.sql`、`internal/app/history_retention_integration_test.go` | 每日 cron、一批一個交易、`FOR UPDATE SKIP LOCKED` 並在刪除語句重驗條件、批次失敗回 `scheduler.Partial`；跨模組刪除在同一交易呼叫對方公開方法（`guild.RemoveMatchRunPartyLinks`）；`scheduler.RetentionJobs` 由組裝根註冊 |
 | 遊戲時區、配對週期與 336 時段（1.8、5.4） | `internal/kernel/gamecalendar/gamecalendar.go` | 提供固定 `Asia/Taipei` 的 `Location`、`NextCycle` 嚴格下週一計算與 `EncodeBitString`／`DecodeBitString` |
 | 僅本機掛載的開發端點（1.9） | `internal/identity/dev.go`、`http_dev.go` | `APP_ENV=local` 才於 `APIRoutes()` 附加 `DevRoutes()`，模組內另有 `AllowDevSessions` 旗標防護 |
-| 示範資料冪等寫入（1.9、3.9、5.6、6.1） | `internal/identity/seed.go`、`db/queries/identity/seed.sql`、`internal/guild/seed.go`、`internal/party/seed.go`、`db/queries/party/seed.sql`、`internal/moderation/seed.go` | `LoadSeed` 限 `local` 與 `demo`。`Seeder` 在同一交易鎖定帳號與角色，依序建立公會、補缺少的隊伍並首次建立歡迎公告。訪客僅首次建立 24 小時有效的 session |
-| 示範資料重跑及回滾（3.9、5.6、6.1） | `internal/app/seed_integration_test.go`、`db/migrations/demo_parties_integration_test.go` | 從 CLI 驗證並行只建一組、重跑保留公會與成員異動及公告編輯、停用與刪除結果，關團後只補缺少的種類。建隊或公告事件失敗時整筆回滾 |
+| 示範資料冪等寫入（1.9、3.9、5.6） | `internal/identity/seed.go`、`db/queries/identity/seed.sql`、`internal/guild/seed.go`、`internal/party/seed.go`、`db/queries/party/seed.sql` | `LoadSeed` 限 `local` 與 `demo`。`Seeder` 在同一交易鎖定帳號與角色，依序建立公會、補缺少的隊伍。訪客僅首次建立 24 小時有效的 session |
+| 示範資料重跑及回滾（3.9、5.6） | `internal/app/seed_integration_test.go`、`db/migrations/demo_parties_integration_test.go` | 從 CLI 驗證並行只建一組、重跑保留公會與成員異動，且不建立公告，關團後只補缺少的種類。建隊失敗時整筆回滾 |
 | 交易型 outbox 寫入、常駐派送者與保留清除（2.1） | `internal/platform/outbox/writer.go`、`dispatcher.go`、`jobs.go`、`db/queries/platform/outbox.sql` | 交易內寫入並 `pg_notify`；leader 無鎖批次讀取、交易外 Redis pipeline 發布、超過 2 分鐘一般事件改送 `system.resync`（`subscription.revoked` 例外）；`scheduler.Job.Continuous` 常駐重啟與每日 04:15 保留清除 |
 | WebSocket gateway、直接發布與撤銷快速通道（2.2） | `internal/platform/realtime/gateway.go`、`gateway_http.go`、`connection.go`、`client_protocol.go`、`subscriptions.go`、`resync.go`、`publisher.go`、`internal/platform/db/tx.go` | 握手、連線讀寫、房間訂閱及恢復工作按責任分檔；房間與身分版本阻止過時事件或查詢結果生效；單一可取消 resync 工作不阻塞事件接收，關機等待工作結束；撤銷快速通道沿用 `db.AfterCommit` |
 | HTTP／WebSocket 共用解析防洪與撤銷競態測試 | `internal/platform/principal/session_parser.go`、`internal/platform/realtime/gateway_security_test.go`、`conn_limit_integration_test.go` | 心跳重驗 session 與更新 Principal、私密訂閱版本、解析前 IP 限流、無效 cookie 共用防護，以及真 Redis 租約恢復／超限 4429 |
@@ -123,20 +123,15 @@
 | 公會配對設定與候選查詢（5.4） | `internal/guild/matching_setup.go`、`http_matching_setup.go`、`domain/matching_setup.go`、`db/queries/guild/matching_setup.sql` | 依全域鎖順序鎖定帳號與交集內的本人啟用角色再取公會鎖；離會、被踢與解散同交易清除每週確認並保留偏好 |
 | 公會 BOSS 配對與黃金測試（5.5） | `internal/guild/domain/planner.go`、同目錄的 `planner_test.go` 與 `testdata/matching/*.json` | 純函式依時段與原始志願組隊，回溯比對重疊的職業需求。固定名冊驗證席位、隊長及未入選原因，另以四人名冊窮舉核對選人結果 |
 | 清單逐筆驗證 | `internal/guild/http_match_list.go`、`internal/platform/httpx/bind.go`、`internal/guild/http_matching_test.go`、`internal/app/guild_match_runs_integration_test.go` | 保留批次索引，辨別解碼與欄位驗證錯誤，測試大批合法輸入及錯誤回應大小 |
-| 嚴格 JSON 請求驗證（6.1） | `internal/platform/httpx/bind.go`、`internal/moderation/http.go`、`internal/app/moderation_content_integration_test.go` | `BindStrictJSON` 拒絕重複鍵、大小寫拼錯、無效編碼與尾端資料。測試驗證拒絕後未寫入或廣播 |
+| 嚴格 JSON 請求驗證（6.1） | `internal/platform/httpx/bind.go`、`internal/moderation/http_bug_report.go`、`internal/app/bug_reports_integration_test.go` | `BindStrictJSON` 拒絕重複鍵、大小寫拼錯、無效編碼與尾端資料。測試驗證拒絕後未寫入 |
 | 配對草案與確認（5.6） | `internal/guild/matching.go`、`match_roster.go`、`match_generation.go`、`domain/confirm.go`、`internal/party/guild_match.go`、`internal/app/guild_match_runs_integration_test.go` | 預讀後依序鎖定帳號、角色、公會與成員，重驗身分、版本與席位，在同一交易建隊與送出 outbox。測試涵蓋並行確認與整筆回滾 |
 | 每週配對與個別重試（5.6） | `internal/guild/jobs.go`、`db/queries/guild/match_runs.sql`、`internal/app/guild_matching_jobs_integration_test.go` | 依原排程時點分批選取公會，逐公會提交。透過部分唯一索引記住已生成、零隊與略過的公會，補跑只處理失敗者 |
 | 系統公告兩段分頁（6.1） | `db/queries/moderation/announcements.sql`、`internal/moderation/query.go`、`internal/app/moderation_content_integration_test.go` | 只把全站最新三則有效置頂排在前段。游標記錄所在區段、建立時間和 ID，跨頁保留第四則的置頂設定 |
-| 管理員資格與空集合的並行寫入（6.1） | `internal/moderation/moderation.go`、`internal/identity/session.go`、`internal/app/moderation_security_integration_test.go` | 管理讀取和重放重查目前資格，寫入鎖帳號再取交易層級 advisory lock。以不同管理員並行首次寫入驗證結果，公開內容改變才寫入 outbox |
-| 最新 50 筆公開範圍與管理分頁（6.2） | `db/queries/moderation/bug_reports.sql`、`internal/moderation/bug_report_query.go`、`internal/app/bug_report_pages_integration_test.go` | 先限制公開資料範圍再套游標。公開 SQL 排除聯絡資料與回報者，管理端另查所有歷史 |
-| 公開回報隱藏與恢復 | `internal/moderation/bug_report.go`、`internal/app/bug_reports_integration_test.go` | 狀態與公開範圍分開。鎖住回報後一併記錄實際異動，公開清單先過濾再取最新 50 筆 |
-| 公開提交的身分、限流與重放（6.2） | `internal/platform/httpx/router.go`、`internal/moderation/bug_report.go`、`internal/app/bug_reports_security_integration_test.go` | IP 限流先於 session 解析，回報路由選用已登入者的冪等處理。測試撤權、重試、重放範圍與並行更新 |
-| 尚未綁定的 Discord 身分與並行封禁（6.3） | `internal/identity/bans.go`、`db/queries/identity/bans.sql`、`discord.sql`、`internal/identity/ban_discord_integration_test.go`、`bans_integration_test.go` | 先鎖外部身分，再依 ID 一次鎖操作者與目標帳號。用 PostgreSQL 實際阻塞驗證首次登入、綁定和解綁 |
-| 會員帳號與 Discord 封禁共存 | `internal/identity/bans.go`、`internal/identity/account_bans_integration_test.go`、`internal/app/admin_account_bans_integration_test.go` | 同一交易鎖定管理員與目標，僅撤銷登入，兩種封禁分別解除 |
-| 跨模組管理端查詢與異動（6.3） | `internal/moderation/admin.go`、`http_admin.go`、`internal/party/admin.go`、`internal/guild/disband.go`、`internal/app/admin_access_integration_test.go` | 讀取共用授權快照，寫入與重放各自重驗。由所屬模組沿用既有關團與解散流程 |
-| 外部 webhook 驗證與重送（6.4） | `internal/platform/httpx/router.go`、`internal/moderation/http_telegram.go`、`telegram.go`、`internal/app/telegram_delivery_integration_test.go` | 限定路由可省略 Origin。鎖定系統帳號後在同一交易完成去重和寫入，提交後才回覆 |
-| 限時的背景回覆（6.4） | `internal/moderation/telegram_delivery.go`、`internal/moderation/telegram/client.go`、`client_test.go` | 限制並行數，不記錄含憑證的錯誤。純文字分段傳送，失敗不補送 |
-| 公開摘要與管理統計（6.5） | `internal/stats/query.go`、`internal/moderation/admin.go`、`internal/app/stats_summary_integration_test.go` | 公開端只快取一筆。管理端重驗權限並透過同一唯讀交易取得兩個模組的計數 |
+| 最新 50 筆公開範圍（6.2） | `db/queries/moderation/bug_reports.sql`、`internal/moderation/bug_report_query.go`、`internal/app/bug_report_pages_integration_test.go` | 先限制公開資料範圍再套游標。SQL 排除聯絡資料與回報者 |
+| 公開提交的身分、限流與重放（6.2） | `internal/platform/httpx/router.go`、`internal/moderation/bug_report.go`、`internal/app/bug_reports_security_integration_test.go` | IP 限流先於 session 解析，回報路由選用已登入者的冪等處理。測試撤權、重試、重放範圍與並行提交 |
+| 尚未綁定的 Discord 身分與並行封禁（6.3） | `internal/identity/discord_login.go`、`db/queries/identity/discord.sql`、`internal/identity/ban_discord_integration_test.go` | 先取身分共享鎖，再鎖帳號。用 PostgreSQL 實際阻塞驗證首次登入和綁定 |
+| 會員帳號與 Discord 封禁共存 | `internal/identity/account_bans_integration_test.go`、`internal/app/account_bans_integration_test.go` | 測試直接寫入封禁資料。任一封禁有效就擋下登入並撤銷全部 session，解除或到期後可重新登入 |
+| 公開摘要（6.5） | `internal/stats/query.go`、`internal/app/stats_summary_integration_test.go` | 只快取一筆，約每分鐘更新 |
 | 跨日在線峰值與定時彙整（6.5） | `internal/stats/peak.go`、`jobs.go`、`daily_integration_test.go`、`internal/platform/scheduler/scheduler_integration_test.go` | 連線異動與峰值一起更新。五欄 cron 加固定秒數，依預定時間取前一日。交易前讀 Redis，以日期主鍵處理並行補跑 |
 | 後端監控（7.3） | `internal/platform/observability/otlp.go`、`otlp_test.go`、`internal/platform/httpx/middleware.go`、`internal/platform/db/db.go` | 由組裝根注入追蹤器，查詢沿用請求的追蹤。用 `testkit.NewTraceRecorder(t)` 比對 span，以本機 HTTPS 接收端驗證分批外送的實際內容 |
 | 前端接入前的路由測試（6.2） | `internal/app/http_routes_integration_test.go`、`internal/app/bug_reports_integration_test.go` | 用 `HTTPHandlerWithTestRoutes` 在整合測試掛載明確指定的路由，共用完整中介層。驗證正常啟動時各環境設定都不開放 |

@@ -7,17 +7,17 @@ package identity_test
 import (
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tian841224/oneshort-backend/internal/identity"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
 func TestCountMembers_RegisteredPlayersInCallerSnapshot(t *testing.T) {
-	m, dc, pool, _, _ := newDiscordModule(t)
+	m, dc, pool, clk, _ := newDiscordModule(t)
 	ctx := t.Context()
 	check := func(q db.Querier, want int64) {
 		t.Helper()
@@ -28,9 +28,10 @@ func TestCountMembers_RegisteredPlayersInCallerSnapshot(t *testing.T) {
 	newGuest(t, m)
 	check(pool, 0)
 
-	admin := banAdmin(t, m, dc, pool, "1001")
+	discordLoginAs(t, m, dc, principal.Principal{}, "1001")
 	discordLoginAs(t, m, dc, principal.Principal{}, "2001")
-	require.NoError(t, applyBan(ctx, m, pool, admin, identity.BanInput{DiscordID: "2001"}))
+	_, err := pool.Exec(ctx, `INSERT INTO identity.bans (id, provider, subject, created_at) VALUES ($1, 'DISCORD', '2001', $2)`, uuid.New(), clk.Now())
+	require.NoError(t, err)
 	discordLoginAs(t, m, dc, principal.Principal{}, "3001")
 	_, target := registerMemberPrincipal(t, m, "COUNT1", "1122", "保留帳號")
 	check(pool, 4)

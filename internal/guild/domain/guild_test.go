@@ -128,7 +128,6 @@ func TestGuildAnnouncement_WriterRoles(t *testing.T) {
 		{"訪客", domain.Actor{HasSession: true}, domain.RoleOfficer, "ACCESS_MEMBER_REQUIRED"},
 		{"非公會成員", member, "", "GUILD_NOT_FOUND"},
 		{"一般成員", member, domain.RoleMember, "GUILD_FORBIDDEN"},
-		{"管理員仍需職務", domain.Actor{HasSession: true, IsMemberAccount: true, IsAdmin: true}, domain.RoleMember, "GUILD_FORBIDDEN"},
 		{"幹部", member, domain.RoleOfficer, ""},
 		{"會長", member, domain.RoleLeader, ""},
 	} {

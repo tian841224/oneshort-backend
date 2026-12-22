@@ -38,11 +38,11 @@
 | [ADR-DRAFT-23](ADR-DRAFT-23-guest-lifecycle.md) | 分開處理訪客註冊與訪客身分結束 | identity、party、messaging、app |
 | [ADR-DRAFT-24](ADR-DRAFT-24-idempotent-replay-authorization.md) | 在重放配對回應前重驗目前職務 | platform/httpx、guild |
 | [ADR-DRAFT-25](ADR-DRAFT-25-match-run-foreign-keys.md) | 以兩個複合外鍵約束公會、配對批次與隊伍的歸屬 | guild、party |
-| [ADR-DRAFT-26](ADR-DRAFT-26-moderation-content.md) | 以交易鎖保護系統公告與跑馬燈的首次寫入 | moderation、identity、app |
+| [ADR-DRAFT-26](ADR-DRAFT-26-moderation-content.md) | 以交易鎖保護系統公告與跑馬燈的首次寫入（已由 ADR-DRAFT-47 取代） | moderation、identity、app |
 | [ADR-DRAFT-27](ADR-DRAFT-27-strict-json-binding.md) | 公告與跑馬燈寫入採用完整請求的嚴格 JSON 驗證 | platform/httpx、moderation |
 | [ADR-DRAFT-28](ADR-DRAFT-28-public-session-idempotency.md) | 依 IP 限流的公開回報可為登入者處理冪等鍵 | platform/httpx、moderation |
-| [ADR-DRAFT-29](ADR-DRAFT-29-discord-ban-lock.md) | 在帳號鎖之前依 Discord 身分協調封禁與登入及綁定 | identity、moderation |
-| [ADR-DRAFT-30](ADR-DRAFT-30-telegram-webhook.md) | Telegram 私訊的驗證、系統作者及更新去重 | platform/httpx、identity、moderation |
+| [ADR-DRAFT-29](ADR-DRAFT-29-discord-ban-lock.md) | 在帳號鎖之前依 Discord 身分協調封禁與登入及綁定（新增與解除封禁部分由 ADR-DRAFT-47 取代） | identity、moderation |
+| [ADR-DRAFT-30](ADR-DRAFT-30-telegram-webhook.md) | Telegram 私訊的驗證、系統作者及更新去重（已由 ADR-DRAFT-47 取代） | platform/httpx、identity、moderation |
 | [ADR-DRAFT-31](ADR-DRAFT-31-daily-online-peak.md) | 即時在線峰值、活動日期與固定秒數排程 | stats、platform/scheduler、組裝根 |
 | [ADR-DRAFT-32](ADR-DRAFT-32-member-merge-locks.md) | 會員合併等待公會與隊伍鎖時允許通知檢查帳號和角色外鍵（已由 [ADR-DRAFT-40](ADR-DRAFT-40-remove-account-merge.md) 取代） | identity、guild、party、messaging |
 | [ADR-DRAFT-33](ADR-DRAFT-33-backend-telemetry.md) | 後端 OTLP 連線、追蹤與日誌的外送範圍 | platform/config、observability、httpx、db、組裝根 |
@@ -58,6 +58,7 @@
 | [ADR-DRAFT-44](ADR-DRAFT-44-discord-upgrade-confirmation.md) | Discord 先辨認身分，再由原訪客確認角色並升級 | identity、HTTP 契約 |
 | [ADR-DRAFT-45](ADR-DRAFT-45-player-code-lock.md) | 玩家代碼撞碼時避免資料庫記錄鍵值 | identity、資料庫鎖 |
 | [ADR-DRAFT-46](ADR-DRAFT-46-account-name-login.md) | 註冊帳號放在帳號資料表，與遊戲角色分開 | identity、HTTP 契約、資料庫鎖 |
+| [ADR-DRAFT-47](ADR-DRAFT-47-remove-admin.md) | 管理功能移到獨立後台，本服務只保留封禁檢查與公開內容（取代 ADR-DRAFT-26、30） | identity、moderation、party、guild、platform/httpx |
 
 ## 新增 ADR 的時機
 

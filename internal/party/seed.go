@@ -45,7 +45,7 @@ func PrepareDemoParties(clk clock.Clock) (*DemoParties, error) {
 				continue
 			}
 			switch account.AccountName {
-			case identity.DemoAdminAccountName:
+			case identity.DemoLeaderAccountName:
 				sample, target = "QUICK", "組隊任務"
 				in.Title, in.Kind, in.Type = "示範快速房", domain.KindQuick, domain.TypeGroup
 			case identity.DemoMemberAccountName:

@@ -32,7 +32,6 @@ type DiscordCallbackInput struct {
 type DiscordLoginResult struct {
 	AccountID         uuid.UUID
 	Kind              principal.Kind
-	IsAdmin           bool
 	Character         *LoginCharacter
 	GuestEnded        *GuestEndResult
 	Token             string
@@ -198,7 +197,6 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 			out = DiscordLoginResult{
 				AccountID:         targetAcc.ID,
 				Kind:              principal.Kind(targetAcc.Kind),
-				IsAdmin:           targetAcc.IsAdmin,
 				Character:         sessionChar,
 				GuestEnded:        ended,
 				Token:             token,
@@ -296,7 +294,6 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 		out = DiscordLoginResult{
 			AccountID:         newAccountID,
 			Kind:              principal.KindMember,
-			IsAdmin:           false,
 			Character:         nil,
 			Token:             token,
 			CookieMaxAge:      memberSessionAbsoluteMax,

@@ -1,4 +1,4 @@
-// 用途：檢查問題回報的原文字數、空白處理及狀態與開發者回覆的獨立更新。
+// 用途：檢查問題回報的原文字數與空白處理。
 
 package moderation
 
@@ -7,8 +7,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-
-	"github.com/tian841224/oneshort-backend/internal/kernel/opt"
 )
 
 func TestBugReportInput(t *testing.T) {
@@ -41,52 +39,4 @@ func TestBugReportInput(t *testing.T) {
 	require.ErrorIs(t, err, ErrBugReportInvalid)
 	_, err = (bugReportInput{Title: "題", Description: in.Description + " "}).normalized()
 	require.ErrorIs(t, err, ErrBugReportInvalid)
-}
-
-func TestBugReportEdit(t *testing.T) {
-	reply := " 已修正\n請再試一次 "
-	current := bugReport{Status: "OPEN", DeveloperReply: &reply}
-	full := strings.Repeat("答", 2000)
-	for _, tc := range []struct {
-		name    string
-		edit    bugReportEdit
-		status  bugReportStatus
-		reply   *string
-		changed bool
-	}{
-		{"相同文字", bugReportEdit{DeveloperReply: opt.Of(reply)}, "OPEN", &reply, false},
-		{"只換狀態", bugReportEdit{Status: opt.Of[bugReportStatus]("IN_PROGRESS")}, "IN_PROGRESS", &reply, true},
-		{"直接完成並清除回覆", bugReportEdit{Status: opt.Of[bugReportStatus]("COMPLETED"), DeveloperReply: opt.Null[string]()}, "COMPLETED", nil, true},
-		{"只回覆", bugReportEdit{DeveloperReply: opt.Of(full)}, "OPEN", &full, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			next, changed, err := tc.edit.apply(current)
-			require.NoError(t, err)
-			require.Equal(t, tc.changed, changed)
-			require.Equal(t, tc.status, next.Status)
-			require.Equal(t, tc.reply, next.DeveloperReply)
-		})
-	}
-	empty := bugReport{Status: "COMPLETED"}
-	next, changed, err := (bugReportEdit{Status: opt.Of[bugReportStatus]("OPEN")}).apply(empty)
-	require.NoError(t, err)
-	require.True(t, changed)
-	require.Equal(t, bugReportStatus("OPEN"), next.Status)
-	_, changed, err = (bugReportEdit{DeveloperReply: opt.Null[string]()}).apply(empty)
-	require.NoError(t, err)
-	require.False(t, changed)
-	for _, edit := range []bugReportEdit{
-		{},
-		{Status: opt.Null[bugReportStatus]()},
-		{Status: opt.Of[bugReportStatus]("open")},
-		{Status: opt.Of[bugReportStatus]("CLOSED")},
-		{Status: opt.Of[bugReportStatus]("")},
-		{DeveloperReply: opt.Of(" \t\u3000\n")},
-		{DeveloperReply: opt.Of("\x00")},
-		{DeveloperReply: opt.Of("\xff")},
-		{Status: opt.Of[bugReportStatus]("COMPLETED"), DeveloperReply: opt.Of(full + " ")},
-	} {
-		_, _, err := edit.apply(current)
-		require.ErrorIs(t, err, ErrBugReportInvalid)
-	}
 }

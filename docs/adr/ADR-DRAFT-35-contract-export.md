@@ -1,6 +1,6 @@
 # ADR-DRAFT-35：路由宣告請求與回應型別，以 reflect 匯出 OpenAPI 給前端
 
-- 狀態：草稿
+- 狀態：草稿。文中的 `/admin/*`、`AdminRoutes` 與 Telegram webhook 已由 [ADR-DRAFT-47](ADR-DRAFT-47-remove-admin.md) 移除
 - 日期：2026-12-17
 - 範圍：platform/httpx、各業務模組的 `Routes()`、`internal/events`、錯誤碼、`scripts/`、Makefile、CI、前端契約交接
 - 延伸：[ADR-DRAFT-13](ADR-DRAFT-13-code-first-contract-export.md) 決策第 4、5 點
@@ -26,7 +26,7 @@ ADR-DRAFT-13 決定以 Go 程式碼為唯一契約來源，等前端串接時再
    - `Errors`（`map[int]any`）宣告在 problem+json 之外多帶欄位的錯誤回應。目前專案路由沒有使用，由匯出器測試的 fixture 驗證。
    - `SessionChanged` 宣告成功回應會帶 `X-Oneshort-Session: changed`。這個標頭由 handler 換發或清除 session 時自行加上，無法從路由推導，所以靜態宣告（OS-38）。
 2. **自寫匯出器 `scripts/contractexport`**：只用標準函式庫（`reflect`、`encoding/json`、`go/parser`），不新增依賴。輸出單一檔案 `api/openapi.json`（OpenAPI 3.1），內容：
-   - `paths`：以 `app` 提供的路由清單產生，包含目前掛載的路由與「前端接入前只在整合測試掛載」的路由群組（`DirectRoutes`、`AdminRoutes`、`BugReportRoutes`、`OnlineCharacterRoutes`、`SummaryRoutes`），後者標 `x-oneshort-mounted: false`。`DevRoutes` 也輸出並標 `x-oneshort-dev: true`，供前端端對端測試取得測試 session 的型別；它們只在 `APP_ENV=local` 掛載，前端只能在測試中呼叫。不輸出 `POST /webhooks/telegram`（伺服器對伺服器）。每個 operation 帶 `x-access`、`tags`（模組名）。
+   - `paths`：以 `app` 提供的路由清單產生，包含目前掛載的路由與「前端接入前只在整合測試掛載」的路由群組（`DirectRoutes`、`BugReportRoutes`、`OnlineCharacterRoutes`、`SummaryRoutes`），後者標 `x-oneshort-mounted: false`。`DevRoutes` 也輸出並標 `x-oneshort-dev: true`，供前端端對端測試取得測試 session 的型別；它們只在 `APP_ENV=local` 掛載，前端只能在測試中呼叫。每個 operation 帶 `x-access`、`tags`（模組名）。
    - 錯誤回應：每個 operation 都輸出 `default: Problem`（problem+json），`code` 欄位引用 `ErrorCode` 列舉，涵蓋中介層與 handler 回的所有錯誤狀態碼。在 `Errors` 宣告的狀態碼另外列出，輸出 `anyOf: [Problem, 宣告型別]`（宣告型別多帶欄位，也同時符合 `Problem`，不能用 `oneOf`），因為同一狀態碼可能有多種形狀。
    - 標頭（OS-38）：一律用標準的 `parameters`（`in: header`）與 `responses.<code>.headers`，openapi-typescript 才讀得到，不用 `x-` 擴充欄位。
      - `Idempotency-Key`：`Route.AcceptsIdempotencyKey()` 為真的路由列為選填的請求標頭，`Mount` 也用同一個判斷決定是否掛冪等中介層，兩者不會分歧。中介層只要交易 commit 就存下回應，不限 2xx（`TestIdempotency_ReplaysAnErrorReturnedAfterTheTransactionCommitted`）；所以這些路由的每個回應（成功、`Errors`、`default` 與 429、503）都宣告選填的 `Idempotent-Replayed: true`。

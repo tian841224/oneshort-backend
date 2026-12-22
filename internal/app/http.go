@@ -55,6 +55,7 @@ func (c *Container) httpHandler(routes []httpx.Route) (http.Handler, *httpx.Heal
 		httpx.Recover(ew),
 		httpx.SecurityHeaders(c.Config.AppEnv.UsesHTTPS()),
 		httpx.BodyLimit(MaxBodyBytes, ew),
+		httpx.CORS(c.Config.Environment.HTTP.AllowedOrigins, ew),
 	)
 
 	mount := httpx.MountOptions{
@@ -67,7 +68,7 @@ func (c *Container) httpHandler(routes []httpx.Route) (http.Handler, *httpx.Heal
 		TrustedProxyHops: c.Config.Environment.HTTP.TrustedProxyHops,
 		Contract:         c.Contract,
 	}
-	if err := httpx.MountWithCORS(engine, APIPrefix, mount, routes, c.Config.Environment.HTTP.AllowedOrigins); err != nil {
+	if err := httpx.Mount(engine.Group(APIPrefix), mount, routes); err != nil {
 		return nil, nil, err
 	}
 
@@ -89,7 +90,7 @@ func (c *Container) httpHandler(routes []httpx.Route) (http.Handler, *httpx.Heal
 func (c *Container) observeBusinessActivity(r *http.Request, route string, _ int, _ time.Duration) {
 	_, path, _ := strings.Cut(route, " ")
 	relative, api := strings.CutPrefix(path, APIPrefix+"/")
-	if !api || r.Method == http.MethodOptions || strings.HasPrefix(relative, "dev/") || strings.HasPrefix(relative, "webhooks/") {
+	if !api || r.Method == http.MethodOptions || strings.HasPrefix(relative, "dev/") {
 		return
 	}
 	c.Stats.ObserveActivity(r.Context())

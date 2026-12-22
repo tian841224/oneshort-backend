@@ -28,9 +28,6 @@ func TestPolicy_CanCreate(t *testing.T) {
 		"一般會員可建立": {
 			actor: domain.Actor{HasSession: true, IsMemberAccount: true},
 		},
-		"管理員可建立": {
-			actor: domain.Actor{HasSession: true, IsMemberAccount: true, IsAdmin: true},
-		},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -46,7 +43,6 @@ func TestPolicy_CanCreate(t *testing.T) {
 
 func TestPolicy_CanManageGuild(t *testing.T) {
 	memberActor := domain.Actor{HasSession: true, IsMemberAccount: true}
-	adminActor := domain.Actor{HasSession: true, IsMemberAccount: true, IsAdmin: true}
 	guestActor := domain.Actor{HasSession: true, IsMemberAccount: false}
 
 	cases := map[string]struct {
@@ -73,12 +69,6 @@ func TestPolicy_CanManageGuild(t *testing.T) {
 		},
 		"非成員回找不到（不洩漏存在與否）": {
 			actor:    memberActor,
-			isActive: true,
-			role:     "",
-			wantCode: domain.ErrNotFound.Code,
-		},
-		"非成員的管理員也不能透過一般端點修改他人的公會": {
-			actor:    adminActor,
 			isActive: true,
 			role:     "",
 			wantCode: domain.ErrNotFound.Code,

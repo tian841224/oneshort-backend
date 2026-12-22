@@ -359,7 +359,7 @@ func TestGateway_SessionInvalidatedWithoutBroadcast(t *testing.T) {
 
 func TestGateway_SessionRefreshesPrincipalOnHeartbeat(t *testing.T) {
 	res := newFakeResolver()
-	p := principal.Principal{AccountID: uuid.New(), SessionID: uuid.New(), CharacterID: uuid.New(), Kind: principal.KindMember, IsAdmin: true}
+	p := principal.Principal{AccountID: uuid.New(), SessionID: uuid.New(), CharacterID: uuid.New(), Kind: principal.KindMember}
 	res.Set("token", p)
 	clk := testkit.NewClock()
 	gw, err := NewGateway(GatewayConfig{
@@ -376,7 +376,6 @@ func TestGateway_SessionRefreshesPrincipalOnHeartbeat(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = conn.CloseNow() }()
 	p.CharacterID = uuid.New()
-	p.IsAdmin = false
 	res.Set("token", p)
 	clk.Advance(DefaultSessionVerifyInterval)
 	type response struct {

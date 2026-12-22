@@ -3,7 +3,7 @@
 -- name: FindActiveSession :one
 -- 依 token 雜湊找出仍有效的 session 與帳號資料；撤銷、過期，或帳號已結束訪客身分、已被合併的 session 查不到。
 SELECT s.id, s.account_id, s.current_character_id, s.last_seen_at, s.expires_at,
-       a.kind, a.is_admin
+       a.kind
 FROM identity.sessions AS s
 JOIN identity.accounts AS a ON a.id = s.account_id
 WHERE s.token_hash = sqlc.arg(token_hash)
@@ -13,8 +13,8 @@ WHERE s.token_hash = sqlc.arg(token_hash)
   AND a.merged_into IS NULL;
 
 -- name: FindCurrentPrincipal :one
--- 在呼叫端的快照內重驗 session、帳號及權限。未選角或目前角色已不屬於帳號時不回傳角色。
-SELECT s.id, s.account_id, c.id AS current_character_id, a.kind, a.is_admin
+-- 在呼叫端的快照內重驗 session 與帳號。未選角或目前角色已不屬於帳號時不回傳角色。
+SELECT s.id, s.account_id, c.id AS current_character_id, a.kind
 FROM identity.sessions AS s
 JOIN identity.accounts AS a ON a.id = s.account_id
 LEFT JOIN identity.characters AS c
@@ -69,15 +69,7 @@ FOR NO KEY UPDATE;
 -- name: CountMembers :one
 SELECT count(*)
 FROM identity.accounts
-WHERE kind = 'MEMBER' AND merged_into IS NULL AND id <> sqlc.arg(telegram_admin_id)::uuid;
-
--- name: HasPlayerIdentity :one
--- 系統帳號不應有任何玩家資料，包括已停用的角色與已撤銷的 session。
-SELECT (
-    EXISTS (SELECT 1 FROM identity.auth_identities WHERE account_id = sqlc.arg(account_id)::uuid)
-    OR EXISTS (SELECT 1 FROM identity.characters WHERE account_id = sqlc.arg(account_id)::uuid)
-    OR EXISTS (SELECT 1 FROM identity.sessions WHERE account_id = sqlc.arg(account_id)::uuid)
-)::boolean;
+WHERE kind = 'MEMBER' AND merged_into IS NULL;
 
 -- name: RevokeSession :execrows
 UPDATE identity.sessions

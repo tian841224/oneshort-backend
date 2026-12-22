@@ -33,27 +33,25 @@ func (q *Queries) DeleteIncompleteDemoAccount(ctx context.Context, arg DeleteInc
 
 const insertDemoAccount = `-- name: InsertDemoAccount :execrows
 
-INSERT INTO identity.accounts (id, kind, is_admin, account_name, pin_hash, created_at)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO identity.accounts (id, kind, account_name, pin_hash, created_at)
+VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT ON CONSTRAINT accounts_pk DO NOTHING
 `
 
 type InsertDemoAccountParams struct {
 	ID          uuid.UUID
 	Kind        string
-	IsAdmin     bool
 	AccountName *string
 	PinHash     *string
 	CreatedAt   time.Time
 }
 
-// 用途：寫入示範帳號（管理員、一般會員、訪客）與角色的冪等查詢與寫入。
+// 用途：寫入示範帳號（一般會員、訪客）與角色的冪等查詢與寫入。
 // 重複執行時略過已存在的列。
 func (q *Queries) InsertDemoAccount(ctx context.Context, arg InsertDemoAccountParams) (int64, error) {
 	result, err := q.db.Exec(ctx, insertDemoAccount,
 		arg.ID,
 		arg.Kind,
-		arg.IsAdmin,
 		arg.AccountName,
 		arg.PinHash,
 		arg.CreatedAt,

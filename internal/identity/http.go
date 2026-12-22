@@ -171,9 +171,8 @@ func (m *Module) handleLogout(c *gin.Context) error {
 }
 
 type meAccount struct {
-	ID      uuid.UUID   `json:"id"`
-	Kind    AccountKind `json:"kind"`
-	IsAdmin bool        `json:"is_admin"`
+	ID   uuid.UUID   `json:"id"`
+	Kind AccountKind `json:"kind"`
 }
 
 // ownAccount 只供 GET /me 使用，其他回應不得提供註冊帳號。
@@ -215,7 +214,7 @@ func (m *Module) handleGetMe(c *gin.Context) error {
 	}
 	resp := meResponse{
 		Account: ownAccount{
-			meAccount:   meAccount{ID: me.AccountID, Kind: AccountKind(me.Kind), IsAdmin: me.IsAdmin},
+			meAccount:   meAccount{ID: me.AccountID, Kind: AccountKind(me.Kind)},
 			AccountName: me.AccountName,
 		},
 		LoginMethods: loginMethods{PIN: me.HasPIN, Discord: me.HasDiscord},
@@ -318,7 +317,7 @@ func (m *Module) handleQuickLogin(c *gin.Context) error {
 	c.Header(httpx.SessionChangedHeader, "changed")
 	resp := quickLoginResponse{
 		GuestEnded: toGuestEndedResponse(out.GuestEnded),
-		Account:    meAccount{ID: out.AccountID, Kind: AccountKind(out.Kind), IsAdmin: out.IsAdmin},
+		Account:    meAccount{ID: out.AccountID, Kind: AccountKind(out.Kind)},
 		Character:  toCharacterItem(out.Character),
 	}
 	c.JSON(http.StatusOK, resp)

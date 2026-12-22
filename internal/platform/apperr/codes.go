@@ -9,7 +9,6 @@ import "time"
 const (
 	CodeAccessSessionRequired = "ACCESS_SESSION_REQUIRED"
 	CodeAccessMemberRequired  = "ACCESS_MEMBER_REQUIRED"
-	CodeAccessAdminRequired   = "ACCESS_ADMIN_REQUIRED"
 	CodeAccessForbidden       = "ACCESS_FORBIDDEN"
 	CodeAccessOriginRejected  = "ACCESS_ORIGIN_REJECTED"
 
@@ -31,7 +30,6 @@ const (
 var (
 	ErrSessionRequired = Unauthenticated(CodeAccessSessionRequired, "請先登入或建立訪客身分")
 	ErrMemberRequired  = Forbidden(CodeAccessMemberRequired, "此功能僅限會員使用")
-	ErrAdminRequired   = Forbidden(CodeAccessAdminRequired, "此功能僅限管理員使用")
 	ErrForbidden       = Forbidden(CodeAccessForbidden, "沒有權限存取此資源")
 	ErrOriginRejected  = Forbidden(CodeAccessOriginRejected, "請求來源不被允許")
 

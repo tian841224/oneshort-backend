@@ -101,7 +101,7 @@ oneshort-backend/
 | `oneshort worker` | outbox 派送 + 排程（leader 選舉） |
 | `oneshort all` | 以上兩者，同一程序 |
 | `oneshort migrate up\|down\|status` | goose migration |
-| `oneshort seed` | 限 [`APP_ENV=local` 或 `demo`](09-operations.md#1-設定internalplatformconfig)。同一交易寫入示範帳號、角色、公會與初始成員、快速房、隔日預約團及歡迎公告。解散公會或刪除公告後不重建。隊伍只補缺少或已關團的類型。見 [示範資料](10-deployment-environments.md#23-示範資料) |
+| `oneshort seed` | 限 [`APP_ENV=local` 或 `demo`](09-operations.md#1-設定internalplatformconfig)。同一交易寫入示範帳號、角色、公會與初始成員、快速房與隔日預約團。解散公會後不重建。隊伍只補缺少或已關團的類型。見 [示範資料](10-deployment-environments.md#23-示範資料) |
 | `oneshort seed-catalog` | 參照資料 upsert（部署流程的一部分，冪等） |
 
 ## 3. 命名規則

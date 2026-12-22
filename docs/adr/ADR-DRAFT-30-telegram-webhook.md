@@ -3,24 +3,11 @@ description: Telegram webhook 如何限定管理員本人的私訊、驗證固�
 covers:
   - db/migrations/20261215165123_moderation_telegram_updates.sql
   - db/migrations/20261215165127_telegram_system_account.sql
-  - db/queries/moderation/telegram.sql
-  - internal/moderation/http_telegram.go
-  - internal/moderation/telegram.go
-  - internal/moderation/telegram_policy.go
-  - internal/moderation/telegram_delivery.go
-  - internal/moderation/telegram_reports.go
-  - internal/moderation/telegram/
-  - internal/identity/session.go
-  - internal/platform/config/telegram.go
-  - internal/platform/httpx/router.go
-  - internal/platform/httpx/middleware.go
-  - internal/app/telegram_integration_test.go
-  - internal/app/telegram_delivery_integration_test.go
 ---
 
 # ADR-DRAFT-30　Telegram 私訊的驗證、系統作者及更新去重
 
-- 狀態　草稿
+- 狀態　已取代（by [ADR-DRAFT-47](ADR-DRAFT-47-remove-admin.md)）。Telegram 管理機器人已移除
 - 日期　2026-12-16
 - 範圍　platform/httpx、identity、moderation、組裝根
 
@@ -67,4 +54,4 @@ covers:
 
 ## 相關文件
 
-[管理與統計](../design/06-supporting-modules.md#31-telegram-機器人)　[身分](../design/02-identity-and-session.md)　[HTTP 慣例](../framework/05-api-conventions.md)　[部署設定](../framework/09-operations.md)
+[公開內容與問題回報](../design/06-supporting-modules.md#3-moderation公開內容與問題回報)　[身分](../design/02-identity-and-session.md)　[HTTP 慣例](../framework/05-api-conventions.md)　[部署設定](../framework/09-operations.md)

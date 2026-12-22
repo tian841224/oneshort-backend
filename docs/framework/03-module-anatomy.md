@@ -267,7 +267,7 @@ func (m *Module) Rooms() []realtime.RoomAuthorizer    // 需要時才提供
 
 組裝根（`internal/app/wiring.go`）的順序：建立 platform → 所有模組 `New` → 有雙向依賴的模組 `Wire` → 檢查沒有 nil 依賴（含 `principal.Resolver`：`httpx.Mount` 在沒有解析器時回傳錯誤，`Container.HTTPHandler` 因此啟動失敗）→ 組 HTTP server（`Container.APIRoutes()` 掛到 Gin）→ 註冊工作、房間、鉤子。
 
-現有參照中，`identity.Validate()` 在 `Wire` 後檢查完整服務的必要依賴與接線。CLI 示範資料由同 package 的具體 `identity.Seeder` 處理，接收交易、時鐘、日誌與 PIN pepper。CLI 組裝根另注入 `DemoGuildSeeder`、`DemoPartySeeder` 和 `DemoAnnouncementSeeder`，只建立身分的測試可省略這些依賴。完整服務不能因測試或 CLI 只使用部分能力，就靜默略過必要事件或資料搬移。
+現有參照中，`identity.Validate()` 在 `Wire` 後檢查完整服務的必要依賴與接線。CLI 示範資料由同 package 的具體 `identity.Seeder` 處理，接收交易、時鐘、日誌與 PIN pepper。CLI 組裝根另注入 `DemoGuildSeeder` 和 `DemoPartySeeder`，只建立身分的測試可省略這些依賴。完整服務不能因測試或 CLI 只使用部分能力，就靜默略過必要事件或資料搬移。
 
 ## 3. 新增功能的固定流程
 

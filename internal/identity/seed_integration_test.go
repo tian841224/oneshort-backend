@@ -1,7 +1,7 @@
 //go:build integration
 
 // 用途：示範資料寫入（SeedDemo）的整合測試（需要真的 PostgreSQL）：
-// 驗證首次建立管理員、一般會員與訪客三種身分與角色（含訪客 24 小時有效 session）、
+// 驗證首次建立兩個一般會員與一個訪客（含訪客 24 小時有效 session）、
 // 重複執行冪等性、快速登入可用性、既有代碼衝突保護與未先執行 seed-catalog 的外鍵錯誤提示。
 
 package identity_test
@@ -38,19 +38,17 @@ func TestSeedDemo_CreatesThreeIdentitiesAndIsIdempotent(t *testing.T) {
 	require.NoError(t, pool.QueryRow(ctx, `SELECT count(DISTINCT player_code) FROM identity.characters`).Scan(&assigned))
 	require.Equal(t, 3, assigned)
 
-	// 驗證管理員與一般會員都可以直接用 PIN 1234 快速登入，且管理員標記正確。
+	// 驗證示範會員都可以直接用 PIN 1234 快速登入。
 	adminRes, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{
 		Intent: identity.QuickLoginIntentLogin, AccountName: "ADMIN01", PIN: "1234", IP: netip.MustParseAddr("127.0.0.1"),
 	})
 	require.NoError(t, err)
-	require.True(t, adminRes.IsAdmin)
 	require.Equal(t, principal.KindMember, adminRes.Kind)
 
-	memberRes, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{
+	_, err = m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{
 		Intent: identity.QuickLoginIntentLogin, AccountName: "DEMO01", PIN: "1234", IP: netip.MustParseAddr("127.0.0.1"),
 	})
 	require.NoError(t, err)
-	require.False(t, memberRes.IsAdmin)
 
 	// 第二隻角色沒有自己的登入帳號。
 	_, err = m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{
@@ -61,22 +59,20 @@ func TestSeedDemo_CreatesThreeIdentitiesAndIsIdempotent(t *testing.T) {
 	// 驗證示範訪客無 PIN、無註冊帳號與玩家代碼，並附帶 24 小時有效 session，不會立刻被排程清除。
 	var (
 		guestKind    string
-		guestAdmin   bool
 		guestPinNull bool
 		guestCodeNil bool
 		guestExp     time.Time
 		guestExpired *time.Time
 	)
 	err = pool.QueryRow(ctx, `
-		SELECT a.kind, a.is_admin, a.pin_hash IS NULL, a.account_name IS NULL AND c.player_code IS NULL, s.expires_at, a.guest_expired_at
+		SELECT a.kind, a.pin_hash IS NULL, a.account_name IS NULL AND c.player_code IS NULL, s.expires_at, a.guest_expired_at
 		FROM identity.accounts a
 		JOIN identity.characters c ON c.account_id = a.id
 		JOIN identity.sessions s ON s.account_id = a.id
 		WHERE a.kind = 'GUEST'`,
-	).Scan(&guestKind, &guestAdmin, &guestPinNull, &guestCodeNil, &guestExp, &guestExpired)
+	).Scan(&guestKind, &guestPinNull, &guestCodeNil, &guestExp, &guestExpired)
 	require.NoError(t, err)
 	require.Equal(t, "GUEST", guestKind)
-	require.False(t, guestAdmin)
 	require.True(t, guestPinNull)
 	require.True(t, guestCodeNil)
 	require.Nil(t, guestExpired)
@@ -133,7 +129,7 @@ func TestSeedDemo_SkipsAccountWhenAccountNameAlreadyTaken(t *testing.T) {
 
 	counts, err := seeder.SeedDemo(ctx, identity.DefaultDemoAccounts())
 	require.NoError(t, err)
-	// 管理員（1 角色）與訪客（1 角色）照常寫入，衝突的一般會員整組略過、不留下空帳號。
+	// 單一角色的會員（1 角色）與訪客（1 角色）照常寫入，衝突的雙角色會員整組略過、不留下空帳號。
 	require.Equal(t, identity.SeedCounts{Accounts: 2, Characters: 2}, counts)
 	require.Equal(t, 3, count(t, pool, "accounts"))
 	require.Equal(t, 3, count(t, pool, "characters"))

@@ -143,7 +143,7 @@ Demo 採用「一直保持喚醒」：每 5 分鐘的外部檢查與每分鐘的
 
 ### 6.1 Telegram 通知
 
-- 建一個**專用的告警 bot**，不與後端的 `TELEGRAM_BOT_TOKEN` 共用，避免後端 bot 出問題時連告警也收不到。bot token 只存在 Grafana Cloud 的 contact point 設定，不進 repo。
+- 建一個**專用的告警 bot**。bot token 只存在 Grafana Cloud 的 contact point 設定，不進 repo。
 - Demo 與正式先共用一個告警聊天室。保留 `telegram-production`、`telegram-demo` 兩個通知目的地，各自套用以下頻率。
 - Notification policy：依 `env` 分流；以 `env`、`service`、`alertname` 分組。
   - 正式：critical 每 1 小時重複提醒，warning 每 4 小時。

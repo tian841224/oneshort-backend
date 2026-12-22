@@ -18,18 +18,17 @@ covers:
 
 | 層 | 在哪裡 | 檢查什麼 |
 |---|---|---|
-| 1. 存取等級 | `httpx.Mount`，依每個路由的 `httpx.Route.Access`（文件中的 `x-access`） | 有沒有 session、是不是會員、是不是管理員 |
+| 1. 存取等級 | `httpx.Mount`，依每個路由的 `httpx.Route.Access`（文件中的 `x-access`） | 有沒有 session、是不是會員 |
 | 2. 資源授權 | app 交易內讀事實 → domain policy | 是不是隊長、公會幹部、資源擁有者、成員 |
 | 3. 資料約束 | PostgreSQL 約束 | 排他、唯一、外鍵，作為最後防線 |
 
 規則：
 - 第 2 層一定在**寫入的同一個交易內**、讀取最新資料後判斷（不用快取、不用交易外的讀取結果）。
 - 當已儲存的冪等回應包含受目前職務保護的資料，重放前也要向業務模組確認現在仍可讀取。配對草案、確認建隊、BOSS 設定，以及回傳隊伍詳情或席位的整隊編輯、修改設定、新增及修改席位路由使用 `httpx.Route.AuthorizeReplay`，依最新職務判斷。授權失敗或查詢失敗都不回傳舊內容，見 [ADR-DRAFT-24](../adr/ADR-DRAFT-24-idempotent-replay-authorization.md)。
-- 公告、跑馬燈與問題回報管理路由在 `AccessAdmin` 之外還要重驗 session 和管理員身分。管理查詢在讀取內容的同一份快照使用 `identity.GetCurrentPrincipal`。寫入在交易內使用 `identity.LockSession`，重放前透過 `AuthorizeReplay` 使用 `identity.GetCurrentPrincipal`。即使快取尚未更新，也不能讓已撤權者取得停用內容、作者、聯絡方式或回報帳號。
 - 前端按鈕的顯示與否不是授權。
 - 「存在但你無權看」一律回 404（例如非成員查看公會隊伍），避免洩漏存在與否；業務規則附錄明確要求 403 的情況（例如密碼隊伍詳情）照附錄。
 - 任何以路徑參數定位的子資源，都要同時用父資源 ID 篩選（`WHERE party_id = $1 AND id = $2`），不能只用子資源 ID。
-- Policy 函式放在各模組的 `policy.go`（主套件命名 `can<動作>`；拆出 `domain/` 時放 `domain/policy.go`，匯出為 `Can<動作>`，見 [13 §2](13-conventions.md#2-檔案與型別放置)），必須有表格驅動測試涵蓋每種角色（匿名、訪客、會員、隊長、幹部、管理員）。
+- Policy 函式放在各模組的 `policy.go`（主套件命名 `can<動作>`；拆出 `domain/` 時放 `domain/policy.go`，匯出為 `Can<動作>`，見 [13 §2](13-conventions.md#2-檔案與型別放置)），必須有表格驅動測試涵蓋每種角色（匿名、訪客、會員、隊長、幹部）。
 
 ## 2. Principal
 
@@ -39,7 +38,6 @@ type Principal struct {
     AccountID   uuid.UUID // 匿名時為零值
     Kind        Kind
     CharacterID uuid.UUID // 目前角色；會員可能為零值（例如剛用 Discord 註冊）
-    IsAdmin     bool
     SessionID   uuid.UUID
 }
 func From(ctx context.Context) Principal
@@ -69,14 +67,13 @@ func From(ctx context.Context) Principal
 - Cookie 使用 `HttpOnly`、`Secure`、`Path=/`、`SameSite=Lax`。
 - 本人觸發的身分變更（登入、訪客升級）一律換發新 token，防止 session fixation。訪客原地升級前先撤銷該帳號全部舊 session，避免其他訪客憑證沿用會員權限。
 - 快速登入先區分註冊與登入。註冊撞號一律在比對原帳號的 PIN 前拒絕，不能消耗 PIN 驗證額度、結束訪客或換發會員 session。HTTP 路由限流仍適用。詳見 [身分與登入 §4.2](../design/02-identity-and-session.md)。
-- 他人觸發的變更不換 token：封禁 → 撤銷該帳號所有 session；管理員權限變更 → 廣播 `account.sessions_invalidated` 讓各實例清快取（見 [design/02 §3](../design/02-identity-and-session.md#3-session)）。
+- 封禁不換 token：登入、綁定、解除綁定或升級命中有效封禁時，撤銷該帳號所有 session（見 [design/02 §3](../design/02-identity-and-session.md#3-session)）。
 - Discord OAuth：state 與 PKCE verifier 放短效（5 分鐘）HttpOnly cookie；callback 驗證後立即清除。
 - 訪客以 Discord 登入時，簽章 cookie 額外綁定原訪客 session。未綁定的 Discord 另發 5 分鐘、限確認路徑的 HttpOnly 授權 cookie，資料庫只存雜湊。由原訪客帶同次授權編號完成確認，細節見 [ADR-DRAFT-44](../adr/ADR-DRAFT-44-discord-upgrade-confirmation.md)。
 
 ## 5. CSRF 與 CORS
 
-- 除下列例外，一般路由的非安全方法（POST／PUT／PATCH／DELETE）必須帶白名單內的 `Origin`，否則 403 `ACCESS_ORIGIN_REJECTED`；沒帶 `Origin` 也一樣拒絕（`httpx.CORS`，在 session 解析之前執行，被拒絕的請求不會查資料庫）。
-- `httpx.MountWithCORS` 只允許已註冊 `VerifyWebhook` 的 `POST /webhooks/telegram` 省略 `Origin`。若有此標頭必須唯一且在白名單內。停用時回 404。啟用時先驗證唯一的 `X-Telegram-Bot-Api-Secret-Token`，以 SHA-256 摘要做常數時間比對。缺漏、重複或錯誤回 401。忽略 cookie 與 `Idempotency-Key`，只接受指定本人私訊並在交易內重驗系統作者，見 [design/06 §3.1](../design/06-supporting-modules.md#31-telegram-機器人)。
+- 所有非安全方法（POST／PUT／PATCH／DELETE）必須帶白名單內的 `Origin`，否則 403 `ACCESS_ORIGIN_REJECTED`；沒帶 `Origin` 也一樣拒絕（`httpx.CORS`，在 session 解析之前執行，被拒絕的請求不會查資料庫）。
 - WebSocket 握手同樣檢查 Origin。
 - WebSocket 的 session 解析使用與 HTTP 共用的 `principal.SessionParser` 無效 cookie 防洪；同來源每分鐘 20 次無效解析後，在查詢前回 429。確認無效的 token 以 SHA-256 記在 parser 的有界快取（最多 10,000 筆、10 分鐘），期間內同一個 token 再出現直接當成匿名，不查詢也不再計入額度；不同的無效 token 仍逐一計數。同一執行個體以 token 雜湊合併進行中的解析，最多登記 10,000 筆。等待者仍要通過來源 IP 檢查，也可單獨取消等待。發起者取消導致解析失敗時，其他請求可重新查詢。登記表滿時，新 token 仍照常檢查及解析，確認無效時只記一次。升級前另外以來源 IP 套用獨立的 `ws_connect` 請求限流（不與 HTTP `query` 共用額度），同時連線數不能代替請求速率限制。
 - CORS 只允許設定中的 origin，`Allow-Credentials: true`。
@@ -98,7 +95,7 @@ func From(ctx context.Context) Principal
 ## 6. 限流（`platform/ratelimit`）
 
 - 演算法：GCRA，Redis Lua 實作；Redis 錯誤時退回單機記憶體限流（每實例各自計算），並記指標。
-- 全域 Origin 檢查與路由比對完成後，Telegram webhook 先驗證密鑰並解析更新，不是管理員本人私訊的更新直接回 200 忽略，其餘以 IP 套用 `write`，不解析 session。一般公開且依 IP 限流的路由先限流，再進入 session 解析防洪、解析 session 與檢查存取等級。其餘 API 路由先完成 session 解析防洪、解析及存取等級檢查，再依身分限流。`/ws` 握手先以 IP 套用 `ws_connect`。格式不合的 cookie 與不存在的路徑不查資料庫（design/02 §3）。
+- 全域 Origin 檢查與路由比對完成後，公開且依 IP 限流的路由先限流，再進入 session 解析防洪、解析 session 與檢查存取等級。其餘 API 路由先完成 session 解析防洪、解析及存取等級檢查，再依身分限流。`/ws` 握手先以 IP 套用 `ws_connect`。格式不合的 cookie 與不存在的路徑不查資料庫（design/02 §3）。
 - Key：有 session 用 `account_id`，沒有用 client IP。**例外**：數值欄寫「（IP）」的類別（`public_query`、`login`、`guest_create`、`bug_report`）一律以 client IP 為 key，不論有沒有 session（訪客帳號很便宜，不能讓每個訪客各有一份額度）。
 - Client IP：環境設定 `HTTP.TrustedProxyHops`（前面有幾層會附加 `X-Forwarded-For` 的代理）大於 0 時，取 `X-Forwarded-For` 右數第 N 個位址；為 0 時用 TCP 連線位址。IPv6 一律以 /64 前綴當 key。各環境的設定值見 [10 §5.1](10-deployment-environments.md#51-來源-ip)。
 
@@ -143,7 +140,6 @@ func From(ctx context.Context) Principal
 | `PIN_PEPPER` | 環境變數／secret manager | PIN HMAC-SHA256 + bcrypt 的伺服器端 pepper |
 | `PARTY_PASSWORD_KEYS` | 同上，`<keyId>:<base64>` 逗號分隔，第一把用於加密 | 隊伍密碼 AES-GCM；支援輪替 |
 | `DISCORD_CLIENT_SECRET` | 同上 | OAuth |
-| `TELEGRAM_BOT_TOKEN`、`TELEGRAM_WEBHOOK_SECRET` | 同上 | Telegram 傳送及收件驗證。禁止記錄含 token 的 URL、回覆或原始 HTTP 錯誤 |
 | `METRICS_BEARER_TOKEN` | 同上 | `/metrics`（Demo 的 Grafana Cloud 代管抓取、正式的 Alloy 使用） |
 | `OTEL_EXPORTER_OTLP_ENDPOINT`、`OTEL_EXPORTER_OTLP_HEADERS` | 同上 | OTLP 基底網址與單一驗證標頭。伺服器成對驗證，錯誤與設定日誌不含原值 |
 

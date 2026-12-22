@@ -41,7 +41,7 @@ func (d *DemoGuild) SeedDemoGuild(ctx context.Context, tx db.Tx, owners map[uuid
 				continue
 			}
 			switch acc.AccountName {
-			case identity.DemoAdminAccountName:
+			case identity.DemoLeaderAccountName:
 				leader = acc.ID
 			case identity.DemoMemberAccountName:
 				member = acc.ID

@@ -1,5 +1,5 @@
 // 用途：開發環境免 PIN 登入用例 CreateDevSession（POST /dev/sessions）：
-// 依註冊帳號是否存在，在單一交易內直接登入既有帳號或自動建立測試會員與主角色，並支援切換管理員權限。
+// 依註冊帳號是否存在，在單一交易內直接登入既有帳號或自動建立測試會員與主角色。
 
 package identity
 
@@ -26,7 +26,6 @@ type CreateDevSessionInput struct {
 	Name        *string
 	JobClassID  *int16
 	Level       *int
-	IsAdmin     *bool
 	UserAgent   string
 	IP          netip.Addr
 }
@@ -35,7 +34,6 @@ type CreateDevSessionInput struct {
 type DevSessionResult struct {
 	AccountID         uuid.UUID
 	Kind              principal.Kind
-	IsAdmin           bool
 	Character         *LoginCharacter
 	Token             string
 	CookieMaxAge      time.Duration
@@ -80,19 +78,17 @@ func (m *Module) CreateDevSession(ctx context.Context, p principal.Principal, in
 	newAccountID, newCharID, newSessionID := ids[0], ids[1], ids[2]
 
 	var (
-		out                  DevSessionResult
-		revokedSessions      []uuid.UUID
-		staleCallerSession   uuid.UUID
-		invalidatedAccountID uuid.UUID
-		bizErr               error
-		targetAccountLogID   uuid.UUID
+		out                DevSessionResult
+		revokedSessions    []uuid.UUID
+		staleCallerSession uuid.UUID
+		bizErr             error
+		targetAccountLogID uuid.UUID
 	)
 
 	err = m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
 		out = DevSessionResult{}
 		revokedSessions = nil
 		staleCallerSession = uuid.Nil
-		invalidatedAccountID = uuid.Nil
 		bizErr = nil
 		targetAccountLogID = uuid.Nil
 
@@ -133,9 +129,8 @@ func (m *Module) CreateDevSession(ctx context.Context, p principal.Principal, in
 				}
 			}
 
-			isAdmin := in.IsAdmin != nil && *in.IsAdmin
 			err := q.CreateDevMemberAccount(ctx, sqlcgen.CreateDevMemberAccountParams{
-				ID: newAccountID, IsAdmin: isAdmin, AccountName: &accountName, PinHash: &pinHash, CreatedAt: now,
+				ID: newAccountID, AccountName: &accountName, PinHash: &pinHash, CreatedAt: now,
 			})
 			if mapped := mapAccountNameConstraintErr(err); mapped != nil {
 				return mapped
@@ -162,7 +157,7 @@ func (m *Module) CreateDevSession(ctx context.Context, p principal.Principal, in
 				return fmt.Errorf("identity.CreateDevSession: 建立 session 失敗: %w", err)
 			}
 			out = DevSessionResult{
-				AccountID: newAccountID, Kind: principal.KindMember, IsAdmin: isAdmin,
+				AccountID: newAccountID, Kind: principal.KindMember,
 				Character: &LoginCharacter{
 					ID: newCharID, PlayerCode: &playerCode, Name: prof.name,
 					JobClassID: prof.jobClassID, Level: prof.level,
@@ -223,20 +218,6 @@ func (m *Module) CreateDevSession(ctx context.Context, p principal.Principal, in
 			return nil
 		}
 
-		isAdmin := targetAcc.IsAdmin
-		if in.IsAdmin != nil && *in.IsAdmin != targetAcc.IsAdmin && principal.Kind(targetAcc.Kind) == principal.KindMember {
-			n, err := q.SetAccountAdmin(ctx, sqlcgen.SetAccountAdminParams{
-				ID: targetAcc.ID, IsAdmin: *in.IsAdmin,
-			})
-			if err != nil {
-				return fmt.Errorf("identity.CreateDevSession: 更新管理員權限失敗: %w", err)
-			}
-			if n > 0 {
-				isAdmin = *in.IsAdmin
-				invalidatedAccountID = targetAcc.ID
-			}
-		}
-
 		if p.HasSession() {
 			_, revokedSessions, err = m.endCaller(ctx, tx, p.SessionID, p.AccountID, callerKind, now)
 			if err != nil {
@@ -250,7 +231,7 @@ func (m *Module) CreateDevSession(ctx context.Context, p principal.Principal, in
 		}
 
 		out = DevSessionResult{
-			AccountID: targetAcc.ID, Kind: principal.Kind(targetAcc.Kind), IsAdmin: isAdmin,
+			AccountID: targetAcc.ID, Kind: principal.Kind(targetAcc.Kind),
 			Character: character,
 			Token:     token, CookieMaxAge: memberSessionAbsoluteMax,
 			ExpiresAt: newSession.expiresAt, AbsoluteExpiresAt: newSession.absoluteExpiresAt,
@@ -265,9 +246,6 @@ func (m *Module) CreateDevSession(ctx context.Context, p principal.Principal, in
 	}
 
 	m.forgetAndBroadcastRevoked(ctx, revokedSessions)
-	if invalidatedAccountID != uuid.Nil {
-		m.forgetAndBroadcastAccountInvalidated(ctx, invalidatedAccountID)
-	}
 	if bizErr != nil {
 		if errors.Is(bizErr, ErrAccountBanned) {
 			m.logger.WarnContext(ctx, "開發用登入因帳號封禁被拒絕",

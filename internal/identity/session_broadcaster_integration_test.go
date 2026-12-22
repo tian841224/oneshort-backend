@@ -75,11 +75,9 @@ func TestSessionBroadcaster_WithoutGatewayOnlyPublishes(t *testing.T) {
 	remote := &recordingBroadcaster{}
 	m, _, _ := newSessionModule(t, remote, nil)
 	_, p := loginSession(t, m)
-	admin := true
-	_, err := m.CreateDevSession(t.Context(), p, identity.CreateDevSessionInput{AccountName: "LOCAL1", IsAdmin: &admin})
+	_, err := m.CreateDevSession(t.Context(), p, identity.CreateDevSessionInput{AccountName: "LOCAL1"})
 	require.NoError(t, err)
 	require.Equal(t, []uuid.UUID{p.SessionID}, remote.sessions())
-	require.Equal(t, []uuid.UUID{p.AccountID}, remote.accounts())
 }
 
 func TestSessionBroadcaster_AllLocalConnectionsCloseBeforePublishing(t *testing.T) {

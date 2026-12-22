@@ -20,9 +20,9 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
 
-// CountMembers 排除訪客、合併來源及系統作者，保留無角色、已封禁及網站管理員的正式會員。
+// CountMembers 排除訪客與合併來源，保留無角色及已封禁的正式會員。
 func (m *Module) CountMembers(ctx context.Context, q db.Querier) (int64, error) {
-	count, err := sqlcgen.New(q).CountMembers(ctx, uuid.MustParse(TelegramAdminID))
+	count, err := sqlcgen.New(q).CountMembers(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("identity.CountMembers: 統計會員人數失敗: %w", err)
 	}
@@ -55,7 +55,6 @@ func findDirectAccount(ctx context.Context, q db.Querier, params sqlcgen.FindDir
 type Me struct {
 	AccountID uuid.UUID
 	Kind      principal.Kind
-	IsAdmin   bool
 	// AccountName 是只有本人能查看的註冊帳號，尚未設定快速登入時為 nil。
 	AccountName *string
 	// Character 是 session 的目前角色；沒有時為 nil。
@@ -94,7 +93,6 @@ func (m *Module) GetMe(ctx context.Context, p principal.Principal) (Me, error) {
 	me := Me{
 		AccountID:         row.AccountID,
 		Kind:              principal.Kind(row.Kind),
-		IsAdmin:           row.IsAdmin,
 		AccountName:       row.AccountName,
 		HasPIN:            row.HasPin,
 		HasDiscord:        row.HasDiscord,

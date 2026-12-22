@@ -162,7 +162,6 @@ type GuildGuildWeeklyParticipation struct {
 type IdentityAccount struct {
 	ID             uuid.UUID
 	Kind           string
-	IsAdmin        bool
 	PinHash        *string
 	CreatedAt      time.Time
 	UpgradedAt     *time.Time
@@ -345,21 +344,12 @@ type ModerationBugReportVisibilityLog struct {
 	ChangedAt  time.Time
 }
 
-type ModerationDemoAnnouncementSeed struct {
-	Singleton bool
-}
-
 type ModerationNotice struct {
 	ID        uuid.UUID
 	Content   string
 	Active    bool
 	CreatedBy *uuid.UUID
 	CreatedAt time.Time
-}
-
-type ModerationTelegramUpdate struct {
-	UpdateID   int64
-	ReceivedAt time.Time
 }
 
 type PartyCharacterParticipationV struct {

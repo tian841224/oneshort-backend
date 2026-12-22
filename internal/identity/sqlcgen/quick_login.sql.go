@@ -208,7 +208,7 @@ func (q *Queries) LockAccountName(ctx context.Context, accountName string) error
 }
 
 const lockAccountsForUpdate = `-- name: LockAccountsForUpdate :many
-SELECT id, kind, is_admin, pin_hash, guest_expired_at, merged_into
+SELECT id, kind, pin_hash, guest_expired_at, merged_into
 FROM identity.accounts
 WHERE id = ANY($1::uuid[])
 ORDER BY id
@@ -218,7 +218,6 @@ FOR UPDATE
 type LockAccountsForUpdateRow struct {
 	ID             uuid.UUID
 	Kind           string
-	IsAdmin        bool
 	PinHash        *string
 	GuestExpiredAt *time.Time
 	MergedInto     *uuid.UUID
@@ -237,7 +236,6 @@ func (q *Queries) LockAccountsForUpdate(ctx context.Context, ids []uuid.UUID) ([
 		if err := rows.Scan(
 			&i.ID,
 			&i.Kind,
-			&i.IsAdmin,
 			&i.PinHash,
 			&i.GuestExpiredAt,
 			&i.MergedInto,
@@ -253,7 +251,7 @@ func (q *Queries) LockAccountsForUpdate(ctx context.Context, ids []uuid.UUID) ([
 }
 
 const lockAccountsNoKeyUpdate = `-- name: LockAccountsNoKeyUpdate :many
-SELECT id, kind, is_admin, pin_hash, guest_expired_at, merged_into
+SELECT id, kind, pin_hash, guest_expired_at, merged_into
 FROM identity.accounts
 WHERE id = ANY($1::uuid[])
 ORDER BY id
@@ -263,7 +261,6 @@ FOR NO KEY UPDATE
 type LockAccountsNoKeyUpdateRow struct {
 	ID             uuid.UUID
 	Kind           string
-	IsAdmin        bool
 	PinHash        *string
 	GuestExpiredAt *time.Time
 	MergedInto     *uuid.UUID
@@ -282,7 +279,6 @@ func (q *Queries) LockAccountsNoKeyUpdate(ctx context.Context, ids []uuid.UUID) 
 		if err := rows.Scan(
 			&i.ID,
 			&i.Kind,
-			&i.IsAdmin,
 			&i.PinHash,
 			&i.GuestExpiredAt,
 			&i.MergedInto,

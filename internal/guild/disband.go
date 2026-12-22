@@ -1,4 +1,4 @@
-// 用途：會長解散與管理員強制解散公會，共用關團、停用、移除成員、通知與撤銷訂閱的流程。
+// 用途：會長解散公會：關團、停用、移除成員、通知與撤銷訂閱。
 
 package guild
 
@@ -28,58 +28,27 @@ func (m *Module) DisbandGuild(ctx context.Context, p principal.Principal, guildI
 		if err != nil {
 			return err
 		}
-		memberIDs, callerRole, err := lockDisbandMembers(ctx, tx, guildID, fresh.AccountID)
+		members, err := sqlcgen.New(tx).ListGuildMembersForUpdate(ctx, guildID)
 		if err != nil {
-			return err
+			return fmt.Errorf("guild: 鎖定公會成員失敗: %w", err)
+		}
+		var callerRole domain.Role
+		memberIDs := make([]uuid.UUID, len(members))
+		for i, member := range members {
+			memberIDs[i] = member.AccountID
+			if member.AccountID == fresh.AccountID {
+				callerRole = domain.Role(member.Role)
+			}
 		}
 		if err := domain.CanDisband(actorOf(fresh), row.IsActive, callerRole); err != nil {
 			return err
 		}
-		return m.disbandLockedGuild(ctx, tx, row, memberIDs)
-	})
-}
-
-// ForceDisband 沿用呼叫端已鎖定帳號並核對管理資格的交易，公會不存在或已停用時直接成功。
-func (m *Module) ForceDisband(ctx context.Context, tx db.Tx, guildID, adminAccountID uuid.UUID) error {
-	if adminAccountID == uuid.Nil {
-		return apperr.ErrAdminRequired
-	}
-	row, err := sqlcgen.New(tx).GetGuildForUpdate(ctx, guildID)
-	if db.IsNoRows(err) || (err == nil && !row.IsActive) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("guild.ForceDisband: 鎖定公會失敗: %w", err)
-	}
-	memberIDs, _, err := lockDisbandMembers(ctx, tx, guildID, adminAccountID)
-	if err != nil {
-		return err
-	}
-	return m.disbandLockedGuild(ctx, tx, row, memberIDs)
-}
-
-func lockDisbandMembers(ctx context.Context, tx db.Tx, guildID, actorID uuid.UUID) ([]uuid.UUID, domain.Role, error) {
-	members, err := sqlcgen.New(tx).ListGuildMembersForUpdate(ctx, guildID)
-	if err != nil {
-		return nil, "", fmt.Errorf("guild: 鎖定公會成員失敗: %w", err)
-	}
-	var role domain.Role
-	ids := make([]uuid.UUID, len(members))
-	for i, member := range members {
-		ids[i] = member.AccountID
-		if member.AccountID == actorID {
-			role = domain.Role(member.Role)
+		agg := rehydrateGuild(row)
+		if err := agg.Disband(m.clock.Now()); err != nil {
+			return err
 		}
-	}
-	return ids, role, nil
-}
-
-func (m *Module) disbandLockedGuild(ctx context.Context, tx db.Tx, row sqlcgen.GuildGuild, memberIDs []uuid.UUID) error {
-	agg := rehydrateGuild(row)
-	if err := agg.Disband(m.clock.Now()); err != nil {
-		return err
-	}
-	return m.saveDisband(ctx, tx, agg, memberIDs)
+		return m.saveDisband(ctx, tx, agg, memberIDs)
+	})
 }
 
 // 解散和最後一位會長離會共用此流程。先關閉隊伍，讓隊伍模組還能查到受影響的成員。

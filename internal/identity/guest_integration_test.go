@@ -102,14 +102,6 @@ func validInput() identity.CreateGuestInput {
 func count(t *testing.T, pool *db.Pool, table string) int {
 	t.Helper()
 	var n int
-	if table == "accounts" {
-		var system int
-		require.NoError(t, pool.QueryRow(t.Context(), `SELECT count(*) FILTER (WHERE id <> $1),
-			count(*) FILTER (WHERE id = $1 AND kind = 'MEMBER' AND is_admin AND pin_hash IS NULL)
-			FROM identity.accounts`, uuid.MustParse(systemAdminID)).Scan(&n, &system))
-		require.Equal(t, 1, system, "系統管理員須保留，且不計入玩家帳號")
-		return n
-	}
 	require.NoError(t, pool.QueryRow(context.Background(), "SELECT count(*) FROM identity."+table).Scan(&n))
 	return n
 }
@@ -126,12 +118,10 @@ func TestCreateGuest_CreatesAccountCharacterAndSession(t *testing.T) {
 	require.NotEmpty(t, out.Token)
 
 	var kind string
-	var isAdmin bool
 	var pinHash *string
 	require.NoError(t, pool.QueryRow(ctx,
-		`SELECT kind, is_admin, pin_hash FROM identity.accounts WHERE id = $1`, out.AccountID).Scan(&kind, &isAdmin, &pinHash))
+		`SELECT kind, pin_hash FROM identity.accounts WHERE id = $1`, out.AccountID).Scan(&kind, &pinHash))
 	require.Equal(t, "GUEST", kind)
-	require.False(t, isAdmin)
 	require.Nil(t, pinHash)
 
 	var name string
