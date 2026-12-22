@@ -109,7 +109,7 @@ func TestResolve_AnonymousForUnknownExpiredOrRevokedToken(t *testing.T) {
 	require.NoError(t, err)
 	unknown, _, err := crypto.NewToken()
 	require.NoError(t, err)
-	clk.Advance(24*time.Hour + time.Second)
+	clk.Advance(30*time.Minute + time.Second)
 	fresh := newGuest(t, m)
 
 	for name, token := range map[string]string{"unknown": unknown, "expired": expired.Token, "revoked": revoked.Token} {
@@ -152,20 +152,20 @@ func TestTouch_SkipsWithinIntervalThenExtendsGuest(t *testing.T) {
 	id := sessionIDOf(t, m, g.Token)
 	before := readSession(t, pool, id)
 
-	clk.Advance(9 * time.Minute)
+	clk.Advance(time.Minute)
 	ext, err := m.Touch(ctx, id)
 	require.NoError(t, err)
-	require.False(t, ext.Extended, "10 分鐘內不寫資料庫")
+	require.False(t, ext.Extended, "1 分鐘內不寫資料庫")
 	require.Equal(t, before, readSession(t, pool, id))
 
-	clk.Advance(2 * time.Minute)
+	clk.Advance(time.Second)
 	ext, err = m.Touch(ctx, id)
 	require.NoError(t, err)
 	require.True(t, ext.Extended)
 	require.Equal(t, 30*24*time.Hour, ext.CookieMaxAge)
 	after := readSession(t, pool, id)
 	require.True(t, clk.Now().Equal(after.lastSeenAt))
-	require.True(t, clk.Now().Add(24*time.Hour).Equal(after.expiresAt))
+	require.True(t, clk.Now().Add(30*time.Minute).Equal(after.expiresAt))
 
 	ext, err = m.Touch(ctx, id)
 	require.NoError(t, err)
@@ -177,12 +177,35 @@ func TestTouch_ExtendsWithoutCachedEntry(t *testing.T) {
 	g := newGuest(t, m)
 	id := sessionIDOf(t, m, g.Token)
 	other := newInstance(pool, clk, &recordingBroadcaster{})
-	clk.Advance(11 * time.Minute)
+	clk.Advance(time.Minute + time.Second)
 
 	ext, err := other.Touch(context.Background(), id)
 
 	require.NoError(t, err)
 	require.True(t, ext.Extended, "沒有快取時以資料庫的 last_seen_at 判斷")
+}
+
+func TestTouch_MemberSkipsWithinTenMinutes(t *testing.T) {
+	m, pool, clk := newModule(t)
+	ctx := context.Background()
+	now := clk.Now()
+	token, id := memberSession(t, pool, now, now.Add(30*24*time.Hour), now.Add(90*24*time.Hour))
+	_ = sessionIDOf(t, m, token)
+	uncached := newInstance(pool, clk, &recordingBroadcaster{})
+	before := readSession(t, pool, id)
+
+	clk.Advance(10 * time.Minute)
+	for name, instance := range map[string]*identity.Module{"有快取": m, "沒有快取": uncached} {
+		ext, err := instance.Touch(ctx, id)
+		require.NoError(t, err, name)
+		require.False(t, ext.Extended, name)
+	}
+	require.Equal(t, before, readSession(t, pool, id))
+
+	clk.Advance(time.Second)
+	ext, err := uncached.Touch(ctx, id)
+	require.NoError(t, err)
+	require.True(t, ext.Extended)
 }
 
 func TestTouch_MemberCappedByAbsoluteExpiry(t *testing.T) {
@@ -224,7 +247,7 @@ func TestTouch_DoesNotExtendRevokedOrExpiredSession(t *testing.T) {
 	expiredID := sessionIDOf(t, m, expired.Token)
 	_, err := pool.Exec(ctx, `UPDATE identity.sessions SET revoked_at = $2 WHERE id = $1`, revokedID, clk.Now())
 	require.NoError(t, err)
-	clk.Advance(24*time.Hour + time.Second)
+	clk.Advance(30*time.Minute + time.Second)
 
 	for name, id := range map[string]uuid.UUID{"revoked": revokedID, "expired": expiredID} {
 		t.Run(name, func(t *testing.T) {
@@ -360,7 +383,7 @@ func TestLogout_RevokesExpiredSession(t *testing.T) {
 	m, pool, clk := newModule(t)
 	g := newGuest(t, m)
 	id := sessionIDOf(t, m, g.Token)
-	clk.Advance(25 * time.Hour)
+	clk.Advance(31 * time.Minute)
 
 	require.NoError(t, m.Logout(context.Background(), g.Token))
 

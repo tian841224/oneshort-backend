@@ -416,7 +416,7 @@ func TestGuildMatchRuns_CurrentWeek(t *testing.T) {
 	require.NotContains(t, string(last.body), next.ID.String())
 }
 
-// 在查詢既有佔席時暫停，讓手動確認或排程跨過場次及週期邊界。
+// 在查詢既有佔席時暫停，讓手動確認跨過場次及週期邊界。
 func (f matchingFixture) advanceDuringAssignmentRead(t *testing.T, boundary time.Time, run func()) {
 	t.Helper()
 	ctx := t.Context()

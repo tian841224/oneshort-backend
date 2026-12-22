@@ -114,7 +114,7 @@ func TestCreateGuest_CreatesAccountCharacterAndSession(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Equal(t, "阿明", out.Name, "暱稱去除前後空白")
-	require.Equal(t, clk.Now().Add(24*time.Hour), out.ExpiresAt)
+	require.Equal(t, clk.Now().Add(30*time.Minute), out.ExpiresAt)
 	require.NotEmpty(t, out.Token)
 
 	var kind string

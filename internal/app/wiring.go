@@ -254,7 +254,6 @@ func (c *Container) Jobs() []scheduler.Job {
 		c.Identity.Jobs(),
 		c.Messaging.Jobs(),
 		c.Party.Jobs(),
-		c.Guild.Jobs(),
 		c.Stats.Jobs(),
 		scheduler.RetentionJobs(c.Pool, c.Clock, c.Logger),
 	)

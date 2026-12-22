@@ -68,7 +68,7 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 
 | 呼叫方 | 可以呼叫 | 用途 |
 |---|---|---|
-| `party` | identity、catalog、guild、messaging | 角色資格、示範帳號、目標解析、唯讀會員資格與寫入時的職務鎖、通知、隊聊起點與關團清除、已關閉隊伍刪除前移除配對對照 |
+| `party` | identity、catalog、guild、messaging | 角色資格、示範帳號、目標解析、唯讀會員資格與寫入時的職務鎖、通知、隊聊起點與關團清除 |
 | `guild` | identity、catalog、party、messaging | 帳號與角色資格、Discord 綁定、BOSS 參照、撤銷隊伍管理權、離會移出與解散關團、入會審核通知、配對佔席查詢與建隊、個人公會行事曆。示範公會讀取 `identity.DefaultDemoAccounts()` 核對角色與帳號歸屬 |
 | `guide` | catalog、party | 攻略目標、隊伍成員資格 |
 | `moderation` | identity | 重驗已登入回報者的 session |
@@ -123,8 +123,6 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 7. `messaging.direct_rooms`（私訊房間依 ID 升序鎖定）
 8. 其他葉節點表（攻略狀態、通知、聊天、outbox…，一般不需明確上鎖）
 
-**例外（C174）**：每日清理關團滿 7 天的隊伍時，先鎖 `party.parties`，再刪除 `guild.guild_match_run_parties` 的對照（RESTRICT 外鍵要求先刪對照），然後整隊刪除並由 CASCADE 連動刪除子表。已關閉隊伍的子表另有 `identity.guest-purge` 透過帳號 CASCADE 刪除，不鎖隊伍，兩邊可能死鎖，PostgreSQL 中止其中一方後由排程器重試。見 [ADR-DRAFT-39](../adr/ADR-DRAFT-39-history-retention-lock-order.md)。
-
 申領玩家代碼時，先鎖定呼叫者帳號與需要修改的既有角色，在寫入代碼前取得交易層級的玩家代碼鎖。示範資料在鎖定相關帳號後一次鎖齊代碼，再建立缺少的角色。見 [ADR-DRAFT-45](../adr/ADR-DRAFT-45-player-code-lock.md)。申領註冊帳號的交易鎖排在帳號之後、角色與玩家代碼鎖之前，見 [ADR-DRAFT-46](../adr/ADR-DRAFT-46-account-name-login.md)。
 
 **標準手法**：先無鎖讀取找出要鎖的鍵 → 依順序上鎖 → 重新讀取並驗證前提沒變 → 執行。
@@ -132,8 +130,8 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 
 公會配對建隊前，`guild` 先無鎖預讀角色與所屬帳號，手動確認時一併納入幹部替換的人選。依序取得下列鎖。
 
-1. 帳號以 `FOR NO KEY UPDATE` 一次鎖定。幹部確認草案用 `identity.LockSessionWithAccounts(ctx, tx, p, ids)` 一併鎖定操作者並重驗 session。每週排程沒有操作者，使用 `identity.LockAccounts(ctx, tx, ids)`。
-2. `identity.LockCharacters` 以 `FOR SHARE` 鎖定角色，再鎖公會（`FOR UPDATE`）及會員（`FOR SHARE`）。排程對公會用 `SKIP LOCKED`，仍有效但未取得鎖的公會留待重試。
+1. 帳號以 `FOR NO KEY UPDATE` 一次鎖定。幹部確認草案用 `identity.LockSessionWithAccounts(ctx, tx, p, ids)` 一併鎖定操作者並重驗 session。
+2. `identity.LockCharacters` 以 `FOR SHARE` 鎖定角色，再鎖公會（`FOR UPDATE`）及會員（`FOR SHARE`）。
 3. 核對角色歸屬、啟用狀態與會員職務。公會要求綁定 Discord 時，以 `identity.ListDiscordAccountIDs(ctx, tx, ids)` 批次核對。幹部確認時另驗管理權並鎖定該公會的草案，核對狀態與版本。
 4. 建隊前一次讀取同公會、同週期的既有佔席，再建立整批隊伍與子表資料。如此同一批次內較早建立的隊伍不會排除幹部明確跨隊指派的角色。
 

@@ -184,7 +184,7 @@ func (m *Module) ListMatchRuns(ctx context.Context, p principal.Principal, guild
 			if err != nil {
 				return err
 			}
-			// 關團滿保留期限的隊伍已被刪除，這裡只會有仍存在的隊伍；位置必須落在計畫範圍內。
+			// 部分舊紀錄的隊伍已在過去的清理中刪除，這裡只會有仍存在的隊伍；位置必須落在計畫範圍內。
 			if len(row.PartyIds) != len(row.PartyIndexes) || len(row.PartyIds) > len(plan.Parties) {
 				return fmt.Errorf("guild: 配對紀錄與生成隊伍不符")
 			}

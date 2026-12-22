@@ -22,16 +22,18 @@ import (
 // session 的期限與延展節流。伺服器端的 expires_at 是唯一有效性依據；cookie 固定設長，
 // 只靠 WebSocket 延展時瀏覽器的 cookie 也不會先過期。
 const (
-	// guestSessionWindow 是訪客的滑動期限：最後活動 + 24 小時，沒有絕對上限。
-	guestSessionWindow = 24 * time.Hour
+	// guestSessionWindow 是訪客的滑動期限：最後活動 + 30 分鐘，沒有絕對上限。
+	guestSessionWindow = 30 * time.Minute
 	// memberSessionWindow 是會員的滑動期限：最後活動 + 30 天，不超過 absolute_expires_at。
 	memberSessionWindow = 30 * 24 * time.Hour
 	// memberSessionAbsoluteMax 是會員 session 的絕對上限：建立後 90 天。
 	memberSessionAbsoluteMax = 90 * 24 * time.Hour
 	// guestCookieMaxAge 是訪客 cookie 的期限；會員 cookie 設到 absolute_expires_at。
 	guestCookieMaxAge = 30 * 24 * time.Hour
-	// touchInterval：last_seen_at 距今超過這個時間才寫入資料庫，實際到期最多比理論值早這麼久。
-	touchInterval = 10 * time.Minute
+	// last_seen_at 距今超過延展間隔才寫入資料庫，實際到期最多比理論值早這麼久。
+	// 訪客期限短，間隔也要短，避免離線不到 30 分鐘就過期太多。
+	guestTouchInterval  = time.Minute
+	memberTouchInterval = 10 * time.Minute
 )
 
 // 每個 api 實例的 session 快取。TTL 是其他實例撤銷 session 而本實例漏掉廣播時，最久的生效延遲。
@@ -71,20 +73,26 @@ func (m *Module) Resolve(ctx context.Context, token string) (principal.Principal
 	return p, nil
 }
 
-// Touch 記錄 session 有活動。上次寫入距今不到 touchInterval 時不碰資料庫；
-// 否則延展 expires_at（訪客 24 小時、會員 30 天，不超過絕對上限）並回傳 cookie 應保留的時間。
+// Touch 記錄 session 有活動。上次寫入距今不到延展間隔時不碰資料庫；
+// 否則延展 expires_at（訪客 30 分鐘、會員 30 天，不超過絕對上限）並回傳 cookie 應保留的時間。
 // session 已撤銷、已過期，或別的實例剛延展過時不延展，並丟掉快取項目讓下次重新讀取。
 func (m *Module) Touch(ctx context.Context, sessionID uuid.UUID) (principal.Extension, error) {
 	now := m.clock.Now()
-	staleBefore := now.Add(-touchInterval)
-	if seen, ok := m.sessions.lastSeen(sessionID); ok && !seen.Before(staleBefore) {
-		return principal.Extension{}, nil
+	guestStaleBefore, memberStaleBefore := now.Add(-guestTouchInterval), now.Add(-memberTouchInterval)
+	if kind, seen, ok := m.sessions.lastSeen(sessionID); ok {
+		staleBefore := memberStaleBefore
+		if kind == principal.KindGuest {
+			staleBefore = guestStaleBefore
+		}
+		if !seen.Before(staleBefore) {
+			return principal.Extension{}, nil
+		}
 	}
 	var row sqlcgen.ExtendSessionRow
 	found := false
 	err := m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
 		r, err := sqlcgen.New(tx).ExtendSession(ctx, sqlcgen.ExtendSessionParams{
-			ID: sessionID, SeenAt: now, StaleBefore: staleBefore,
+			ID: sessionID, SeenAt: now, GuestStaleBefore: guestStaleBefore, MemberStaleBefore: memberStaleBefore,
 			GuestExpiresAt: now.Add(guestSessionWindow), MemberExpiresAt: now.Add(memberSessionWindow),
 		})
 		if db.IsNoRows(err) {

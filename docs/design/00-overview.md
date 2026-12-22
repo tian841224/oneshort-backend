@@ -38,7 +38,7 @@ OneShort 是遊戲組隊平台。本 repo 提供模組化單體後端，使用 G
 |---|---|---|
 | D1 | 所有隊伍（含即時、快速、訪客參與）資料統一存 PostgreSQL | [ADR-01](../adr/ADR-DRAFT-01-postgresql-single-source-of-truth.md)、[03-party](03-party.md) |
 | D2 | 訪客 = 拋棄式訪客帳號（`kind=GUEST`），操作時才建立 | [ADR-02](../adr/ADR-DRAFT-02-disposable-guest-accounts.md)、[02-identity](02-identity-and-session.md) |
-| D3 | 訪客 session 滑動 24 小時；HTTP 與 WebSocket 心跳都算活動 | [ADR-03](../adr/ADR-DRAFT-03-sliding-server-side-sessions.md) |
+| D3 | 訪客 session 滑動 30 分鐘；HTTP 與 WebSocket 心跳都算活動 | [ADR-03](../adr/ADR-DRAFT-03-sliding-server-side-sessions.md) |
 | D4 | 訪客登出、到期或登入既有會員時離隊，取消所有訪客申請。隊長交給席位最前的其他玩家，無人接任才關團 | [ADR-23](../adr/ADR-DRAFT-23-guest-lifecycle.md) |
 | D5 | 訪客升級成會員時，訪客角色直接成為主角色 | [ADR-02](../adr/ADR-DRAFT-02-disposable-guest-accounts.md) |
 | D6 | 會員 session 滑動 30 天、絕對上限 90 天；不透明 token、伺服器端儲存 | [ADR-03](../adr/ADR-DRAFT-03-sliding-server-side-sessions.md) |

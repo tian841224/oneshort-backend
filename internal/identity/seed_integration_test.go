@@ -1,7 +1,7 @@
 //go:build integration
 
 // 用途：示範資料寫入（SeedDemo）的整合測試（需要真的 PostgreSQL）：
-// 驗證首次建立兩個一般會員與一個訪客（含訪客 24 小時有效 session）、
+// 驗證首次建立兩個一般會員與一個訪客（含訪客 30 分鐘有效 session）、
 // 重複執行冪等性、快速登入可用性、既有代碼衝突保護與未先執行 seed-catalog 的外鍵錯誤提示。
 
 package identity_test
@@ -56,7 +56,7 @@ func TestSeedDemo_CreatesThreeIdentitiesAndIsIdempotent(t *testing.T) {
 	})
 	testkit.RequireCode(t, err, identity.ErrInvalidCredentials.Code)
 
-	// 驗證示範訪客無 PIN、無註冊帳號與玩家代碼，並附帶 24 小時有效 session，不會立刻被排程清除。
+	// 驗證示範訪客無 PIN、無註冊帳號與玩家代碼，並附帶 30 分鐘有效 session，不會立刻被排程清除。
 	var (
 		guestKind    string
 		guestPinNull bool
@@ -76,7 +76,7 @@ func TestSeedDemo_CreatesThreeIdentitiesAndIsIdempotent(t *testing.T) {
 	require.True(t, guestPinNull)
 	require.True(t, guestCodeNil)
 	require.Nil(t, guestExpired)
-	require.Equal(t, clk.Now().Add(24*time.Hour), guestExp.UTC())
+	require.Equal(t, clk.Now().Add(30*time.Minute), guestExp.UTC())
 
 	expiredCount, err := m.ExpireInactiveGuests(ctx)
 	require.NoError(t, err)
@@ -91,11 +91,11 @@ func TestSeedDemo_CreatesThreeIdentitiesAndIsIdempotent(t *testing.T) {
 	// 前面 QuickLogin 登入了 2 次，加上原本訪客 1 筆共 3 筆。
 	require.Equal(t, 3, count(t, pool, "sessions"))
 
-	// 推進超過 24 小時並執行過期與清除工作後重跑 SeedDemo，只補回示範訪客與新的 24 小時有效 session。
-	clk.Advance(25 * time.Hour)
-	expiredAfter25h, err := m.ExpireInactiveGuests(ctx)
+	// 推進超過 30 分鐘並執行過期與清除工作後重跑 SeedDemo，只補回示範訪客與新的 30 分鐘有效 session。
+	clk.Advance(31 * time.Minute)
+	expiredAfterIdle, err := m.ExpireInactiveGuests(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 1, expiredAfter25h)
+	require.Equal(t, 1, expiredAfterIdle)
 
 	purged, err := m.PurgeExpiredGuests(ctx)
 	require.NoError(t, err)
@@ -116,7 +116,7 @@ func TestSeedDemo_CreatesThreeIdentitiesAndIsIdempotent(t *testing.T) {
 		JOIN identity.sessions s ON s.account_id = a.id
 		WHERE a.kind = 'GUEST'`,
 	).Scan(&reseededExp))
-	require.Equal(t, clk.Now().Add(24*time.Hour), reseededExp.UTC())
+	require.Equal(t, clk.Now().Add(30*time.Minute), reseededExp.UTC())
 }
 
 func TestSeedDemo_SkipsAccountWhenAccountNameAlreadyTaken(t *testing.T) {

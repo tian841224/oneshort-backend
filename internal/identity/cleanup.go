@@ -28,6 +28,18 @@ const (
 	guestPartyRetention = 72 * time.Hour
 )
 
+// expireAndPurgeGuests 先結束離線訪客並釋放席位，再刪除不需保留的訪客帳號。
+// 前一步失敗不影響後一步；任一步有成功處理的帳號時，錯誤以部分失敗回報。
+func (m *Module) expireAndPurgeGuests(ctx context.Context) error {
+	expired, expireErr := m.ExpireInactiveGuests(ctx)
+	purged, purgeErr := m.PurgeExpiredGuests(ctx)
+	err := errors.Join(expireErr, purgeErr)
+	if err == nil {
+		return nil
+	}
+	return summarizeCleanupErrors(expired+purged, []error{err})
+}
+
 // ExpireInactiveGuests 掃描已無有效 session 的訪客帳號，包含先前遺留的隊伍資格，
 // 逐筆在獨立交易內鎖定並重驗條件後標記過期，同時清除過期的 Discord 升級授權。回傳實際過期的帳號數。
 func (m *Module) ExpireInactiveGuests(ctx context.Context) (int, error) {

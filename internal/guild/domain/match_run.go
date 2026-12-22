@@ -4,7 +4,7 @@ package domain
 
 import "github.com/google/uuid"
 
-// MatchMode 是配對紀錄的來源：幹部手動或每週排程。
+// MatchMode 是配對紀錄的來源。新紀錄都由會長或幹部手動建立，MatchScheduled 只出現在過去自動產生的紀錄。
 type MatchMode string
 
 const (
