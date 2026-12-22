@@ -24,8 +24,9 @@ const SessionChangedHeader = "X-Oneshort-Session"
 // session 把 session cookie 解析成登入者（Principal），並記錄這次請求是 session 的活動。
 // resolver 必須非 nil（由 Mount 檢查）；Resolve 失敗時當成系統內部錯誤。
 // 延展失敗不影響這次請求，只記 log：期限晚一點延展不會讓 session 立即失效。
-// 延展成功時以同一個 token 重設 cookie 期限；token 沒換，所以不加 X-Oneshort-Session。
-func session(resolver principal.Resolver, parser *principal.SessionParser, ew ErrorWriter, trustedProxyHops int) gin.HandlerFunc {
+// 延展成功時以同一個 token 重設 cookie 期限，不加 X-Oneshort-Session。
+// 登入流程自行決定是否換發憑證，避免已在其他分頁完成登入後又收到舊 cookie。
+func session(resolver principal.Resolver, parser *principal.SessionParser, ew ErrorWriter, trustedProxyHops int, explicitSessionCookie bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		token, err := c.Cookie(SessionCookieName)
 		if err != nil || token == "" {
@@ -48,7 +49,7 @@ func session(resolver principal.Resolver, parser *principal.SessionParser, ew Er
 					slog.String("account_id", p.AccountID.String()),
 					slog.Any("error", err),
 				)
-			case ext.Extended:
+			case ext.Extended && !explicitSessionCookie:
 				SetSessionCookie(c, token, ext.CookieMaxAge)
 			}
 		}

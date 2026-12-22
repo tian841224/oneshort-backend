@@ -522,6 +522,15 @@ func TestProjectContract(t *testing.T) {
 	for _, f := range []string{"client_msg_id", "body", "body_html"} {
 		require.Contains(t, req["properties"], f)
 	}
+	for _, name := range []string{"body", "body_html"} {
+		field := at(t, req, "properties", name).(map[string]any)
+		require.Equal(t, "string", field["type"])
+		require.NotContains(t, field, "maxLength", "聊天長度依去除空白或清洗後的內容判斷，不能限制原字串")
+	}
+	require.Contains(t, at(t, req, "properties", "body", "description"), "去掉前後空白後最多 2000 字")
+	htmlRule := at(t, req, "properties", "body_html", "description")
+	require.Contains(t, htmlRule, "清洗後的 HTML 最多 20000 字")
+	require.Contains(t, htmlRule, "可見文字 1–10000 字")
 	ackData := at(t, schema(t, doc, "RealtimeChatSendAck")["allOf"].([]any)[1], "properties", "data")
 	require.Equal(t, ref("MessagingMessageAck"), ackData)
 	require.Contains(t, schema(t, doc, "MessagingMessageAck")["properties"], "message_id")

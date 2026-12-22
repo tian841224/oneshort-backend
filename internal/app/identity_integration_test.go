@@ -82,12 +82,21 @@ func startIdentityServer(t *testing.T, c *app.Container, h http.Handler) identit
 // send 以指定來源 IP 送出請求；token 不是空字串時帶上 session cookie，body 不是空字串時以 JSON 送出。
 func (s identityServer) send(t *testing.T, method, path, ip, token, body string) (result, []*http.Cookie) {
 	t.Helper()
+	r, cookies, err := s.sendRequest(t.Context(), method, path, ip, token, body)
+	require.NoError(t, err)
+	return r, cookies
+}
+
+// sendRequest 供並行的請求回傳錯誤，交由主測試在所有請求都結束後斷言。
+func (s identityServer) sendRequest(ctx context.Context, method, path, ip, token, body string) (result, []*http.Cookie, error) {
 	var rd io.Reader
 	if body != "" {
 		rd = strings.NewReader(body)
 	}
-	req, err := http.NewRequestWithContext(t.Context(), method, s.srv.URL+"/api/v3"+path, rd)
-	require.NoError(t, err)
+	req, err := http.NewRequestWithContext(ctx, method, s.srv.URL+"/api/v3"+path, rd)
+	if err != nil {
+		return result{}, nil, err
+	}
 	if body != "" {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -97,11 +106,15 @@ func (s identityServer) send(t *testing.T, method, path, ip, token, body string)
 		req.AddCookie(&http.Cookie{Name: httpx.SessionCookieName, Value: token})
 	}
 	resp, err := s.srv.Client().Do(req)
-	require.NoError(t, err)
+	if err != nil {
+		return result{}, nil, err
+	}
 	defer func() { _ = resp.Body.Close() }()
 	b, err := io.ReadAll(resp.Body)
-	require.NoError(t, err)
-	return result{req: req, status: resp.StatusCode, header: resp.Header, body: b}, resp.Cookies()
+	if err != nil {
+		return result{}, nil, err
+	}
+	return result{req: req, status: resp.StatusCode, header: resp.Header, body: b}, resp.Cookies(), nil
 }
 
 // guest 建立一個訪客並回傳 session token。
@@ -576,10 +589,12 @@ func TestQuickLoginAPI_PlayerCodeOnlyOnRegistration(t *testing.T) {
 			`{"code":"NEW","pin":"1234","name":"註冊","job_class_id":0,"level":1}`)
 		require.Equal(t, http.StatusBadRequest, missing.status)
 		require.Equal(t, "IDENTITY_PLAYER_CODE_INVALID", problem(t, missing).Code)
-		taken, _ := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), caller,
+		s.clk.Advance(11 * time.Minute)
+		taken, returned := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), caller,
 			`{"code":"NEW","pin":"1234","name":"註冊","job_class_id":0,"level":1,"player_code":"AbC123"}`)
 		require.Equal(t, http.StatusConflict, taken.status)
 		require.Equal(t, "IDENTITY_PLAYER_CODE_TAKEN", problem(t, taken).Code)
+		require.Zero(t, len(returned), "撞碼時不得覆寫瀏覽器憑證")
 	}
 	stillGuest, _ := s.send(t, http.MethodGet, "/me", randomIP(), guest, "")
 	require.Equal(t, http.StatusOK, stillGuest.status)

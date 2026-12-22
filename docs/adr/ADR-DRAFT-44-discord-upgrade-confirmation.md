@@ -9,7 +9,7 @@ covers:
   - db/migrations/20261221141817_pending_discord_upgrade.sql
 ---
 
-# ADR-DRAFT-42　Discord 先辨認身分，再由原訪客確認角色並升級
+# ADR-DRAFT-44　Discord 先辨認身分，再由原訪客確認角色並升級
 
 - 狀態　草稿
 - 日期　2026-12-21

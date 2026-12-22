@@ -83,8 +83,9 @@ func TestPolicy_DirectJoinAndToggleSlotOpen(t *testing.T) {
 		p := domain.Policy{Kind: kind, Scope: domain.ScopePublic, Timing: domain.TimingImmediate}
 		require.True(t, p.DirectJoinAllowed(false), "免審核開放房與密碼房皆可直接加入")
 		require.False(t, p.DirectJoinAllowed(true), "審核房不得直接加入")
-		require.True(t, p.CanToggleSlotOpen(true), "只有房主可切換席位招募開關")
-		require.False(t, p.CanToggleSlotOpen(false), "非房主不得切換席位招募開關")
+		require.True(t, p.CanManage(true, false), "只有房主可切換公開隊伍的席位招募開關")
+		require.False(t, p.CanManage(false, false), "非房主不得切換公開隊伍的席位招募開關")
+		require.False(t, p.CanManage(false, true), "公會職務不影響公開隊伍的管理權")
 	}
 }
 

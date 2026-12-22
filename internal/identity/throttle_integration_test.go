@@ -184,6 +184,162 @@ func TestPINThrottleRedis_ConcurrentInstancesShareCounter(t *testing.T) {
 	require.Equal(t, 5, verified, "並行請求實際驗 PIN 的次數不得超過門檻")
 }
 
+func TestPINThrottleRedis_SuccessReleasesConcurrentSourceLock(t *testing.T) {
+	rdb := testkit.NewRedis(t)
+	pool := newDB(t)
+	clk := testkit.NewClock()
+	prefix := uniqueThrottlePrefix(t, rdb)
+	a := newRedisInstance(pool, clk, rdb, prefix, &recordingPINObserver{})
+	b := newRedisInstance(pool, clk, rdb, prefix, &recordingPINObserver{})
+	player := registerMember(t, a, "REFUND", "1234", "玩家")
+	registerMember(t, a, "REF2", "1234", "玩家")
+	for _, tc := range []struct {
+		name        string
+		lost, stale bool
+		lostAttempt bool
+	}{
+		{name: "一般門檻鎖定"},
+		{name: "缺少鎖定紀錄", lost: true},
+		{name: "前次鎖定的紀錄", stale: true},
+		{name: "預扣紀錄已被淘汰", lostAttempt: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			ip, ipKey := randomIPv6Prefix(t)
+			login := func(m *identity.Module, code, pin string) error {
+				_, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: code, PIN: pin, IP: ip})
+				return err
+			}
+			// 沿用升級前已有的三欄來源計數。
+			require.NoError(t, rdb.Set(ctx, prefix+"src:"+ipKey, fmt.Sprintf("18:%d:0", clk.Now().UnixMilli()), time.Hour).Err())
+
+			// 讓第 19 筆正確 PIN 等待帳號鎖，第 20 筆錯誤 PIN 在另一個執行個體先完成。
+			blocker, err := pool.Begin(ctx)
+			require.NoError(t, err)
+			defer func() { _ = testkit.Rollback(blocker) }()
+			var pid int
+			require.NoError(t, blocker.QueryRow(ctx, `SELECT pg_backend_pid() FROM identity.accounts WHERE id = $1 FOR UPDATE`, player.AccountID).Scan(&pid))
+			done := make(chan error, 1)
+			go func() { done <- login(a, "REFUND", "1234") }()
+			banWaitForBlocker(t, pool, pid)
+			testkit.RequireCode(t, login(b, "REF2", "0000"), identity.ErrTooManyAttempts.Code)
+			marker := prefix + "src:" + ipKey + ":normal_lock"
+			ttl, err := rdb.PTTL(ctx, marker).Result()
+			require.NoError(t, err)
+			require.Positive(t, ttl)
+			require.LessOrEqual(t, ttl, time.Hour)
+			if tc.lost {
+				require.NoError(t, rdb.Del(ctx, marker).Err())
+			} else if tc.stale {
+				old := fmt.Sprintf("20:%d:%d", clk.Now().UnixMilli(), clk.Now().Add(59*time.Minute).UnixMilli())
+				require.NoError(t, rdb.Set(ctx, marker, old, time.Hour).Err())
+			} else if tc.lostAttempt {
+				keys, err := rdb.Keys(ctx, prefix+"src_acct:"+ipKey+":"+player.AccountID.String()+":attempt:*").Result()
+				require.NoError(t, err)
+				require.Len(t, keys, 1)
+				require.NoError(t, rdb.Del(ctx, keys[0]).Err())
+			}
+			require.NoError(t, blocker.Commit(ctx))
+			require.NoError(t, <-done)
+
+			if tc.lost || tc.stale || tc.lostAttempt {
+				testkit.RequireCode(t, login(b, "REFUND", "1234"), identity.ErrTooManyAttempts.Code)
+				return
+			}
+			// 實際只錯 19 次。成功可繼續登入，但下一次錯誤就要鎖定整個來源。
+			require.NoError(t, login(b, "REFUND", "1234"))
+			testkit.RequireCode(t, login(a, "REFUND", "0000"), identity.ErrTooManyAttempts.Code)
+			testkit.RequireCode(t, login(b, "REF2", "1234"), identity.ErrTooManyAttempts.Code)
+		})
+	}
+}
+
+func TestPINThrottleRedis_RefundRechecksConcurrentSourceAccountLock(t *testing.T) {
+	rdb := testkit.NewRedis(t)
+	pool := newDB(t)
+	clk := testkit.NewClock()
+	for _, tc := range []struct {
+		name     string
+		failures int
+		alert    bool
+	}{
+		{name: "一般門檻退額後剩四次", failures: 3},
+		{name: "警戒門檻退額後仍達兩次", failures: 1, alert: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			prefix := uniqueThrottlePrefix(t, rdb)
+			m := newRedisInstance(pool, clk, rdb, prefix, &recordingPINObserver{})
+			code := fmt.Sprintf("ACC%d", tc.failures)
+			player, caller := registerMemberPrincipal(t, m, code, "1234", "玩家")
+			// 讓正確 PIN 通過驗證後遇到已撤銷的 session，只退回預扣，不會成功登入而重設整層。
+			require.NoError(t, m.Logout(ctx, player.Token))
+			ip, ipKey := randomIPv6Prefix(t)
+			login := func(p principal.Principal, pin string) error {
+				_, err := m.QuickLogin(ctx, p, identity.QuickLoginInput{Code: code, PIN: pin, IP: ip})
+				return err
+			}
+			now := clk.Now()
+			key := prefix + "src_acct:" + ipKey + ":" + player.AccountID.String()
+			require.NoError(t, rdb.Set(ctx, key, fmt.Sprintf("%d:%d:0", tc.failures, now.UnixMilli()), 15*time.Minute).Err())
+
+			blocker, err := pool.Begin(ctx)
+			require.NoError(t, err)
+			defer func() { _ = testkit.Rollback(blocker) }()
+			var pid int
+			require.NoError(t, blocker.QueryRow(ctx, `SELECT pg_backend_pid() FROM identity.accounts WHERE id = $1 FOR UPDATE`, player.AccountID).Scan(&pid))
+			done := make(chan error, 1)
+			go func() { done <- login(caller, "1234") }()
+			banWaitForBlocker(t, pool, pid)
+			if tc.alert {
+				alert := fmt.Sprintf("101:%d:%d", now.UnixMilli(), now.Add(30*time.Minute).UnixMilli())
+				require.NoError(t, rdb.Set(ctx, prefix+"global", alert, 30*time.Minute).Err())
+			}
+			testkit.RequireCode(t, login(principal.Principal{}, "0000"), identity.ErrTooManyAttempts.Code)
+			require.NoError(t, blocker.Commit(ctx))
+			testkit.RequireCode(t, <-done, apperr.ErrSessionRequired.Code)
+
+			state, err := rdb.Get(ctx, key).Result()
+			require.NoError(t, err)
+			if tc.alert {
+				require.Equal(t, fmt.Sprintf("2:%d:%d", now.UnixMilli(), now.Add(15*time.Minute).UnixMilli()), state)
+				testkit.RequireCode(t, login(principal.Principal{}, "1234"), identity.ErrTooManyAttempts.Code)
+				return
+			}
+			require.Equal(t, fmt.Sprintf("4:%d:0", now.UnixMilli()), state)
+			require.NoError(t, login(principal.Principal{}, "1234"))
+		})
+	}
+}
+
+func TestPINThrottleRedis_AlertLockSurvivesNormalLockRefund(t *testing.T) {
+	rdb := testkit.NewRedis(t)
+	prefix := uniqueThrottlePrefix(t, rdb)
+	m, clk, _ := newRedisQuickLoginModule(t, rdb, prefix)
+	registerMember(t, m, "ALERT", "1234", "玩家")
+	ctx := t.Context()
+	ip, ipKey := randomIPv6Prefix(t)
+	login := func() error {
+		_, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: "ALERT", PIN: "1234", IP: ip})
+		return err
+	}
+	now := clk.Now()
+	src := prefix + "src:" + ipKey
+	require.NoError(t, rdb.Set(ctx, src, fmt.Sprintf("19:%d:0", now.UnixMilli()), time.Hour).Err())
+	require.NoError(t, login())
+
+	// 同一毫秒內進入全站警戒，預扣再次觸發鎖定。退回後仍有 19 次失敗，超過警戒門檻。
+	alert := fmt.Sprintf("101:%d:%d", now.UnixMilli(), now.Add(30*time.Minute).UnixMilli())
+	require.NoError(t, rdb.Set(ctx, prefix+"global", alert, 30*time.Minute).Err())
+	require.NoError(t, login())
+	clk.Advance(31 * time.Minute)
+	err := login()
+	testkit.RequireCode(t, err, identity.ErrTooManyAttempts.Code)
+	ae, ok := apperr.As(err)
+	require.True(t, ok)
+	require.Equal(t, 29*time.Minute, ae.RetryAfter)
+}
+
 func TestPINThrottleRedis_SourceLayerAndGlobalAlert(t *testing.T) {
 	rdb := testkit.NewRedis(t)
 	prefix := uniqueThrottlePrefix(t, rdb)
@@ -217,6 +373,97 @@ func TestPINThrottleRedis_SourceLayerAndGlobalAlert(t *testing.T) {
 	fresh, _ := randomIPv6Prefix(t)
 	testkit.RequireCode(t, guess("SRC1", fresh), identity.ErrInvalidCredentials.Code)
 	testkit.RequireCode(t, guess("SRC1", fresh), identity.ErrTooManyAttempts.Code)
+}
+
+// retryPINScript 模擬 Redis 完成腳本後回覆遺失，將同一條指令再送一次，只回傳第二次的結果。
+type retryPINScript struct {
+	remaining   int
+	beforeRetry func()
+}
+
+func (*retryPINScript) DialHook(next redis.DialHook) redis.DialHook { return next }
+func (*retryPINScript) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return next
+}
+
+func (h *retryPINScript) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
+	return func(ctx context.Context, cmd redis.Cmder) error {
+		err := next(ctx, cmd)
+		if err != nil || (cmd.Name() != "eval" && cmd.Name() != "evalsha") || h.remaining == 0 {
+			return err
+		}
+		h.remaining--
+		if h.remaining != 0 {
+			return nil
+		}
+		if h.beforeRetry != nil {
+			h.beforeRetry()
+		}
+		retryCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+		defer cancel()
+		return next(retryCtx, cmd)
+	}
+}
+
+func TestPINThrottleRedis_RetriedReservationCountsOnce(t *testing.T) {
+	rdb := testkit.NewRedis(t)
+	prefix := uniqueThrottlePrefix(t, rdb)
+	m, clk, _ := newRedisQuickLoginModule(t, rdb, prefix)
+	reg := registerMember(t, m, "RETRY1", "1234", "玩家")
+	ctx := t.Context()
+	ip, ipKey := randomIPv6Prefix(t)
+	acct := prefix + "src_acct:" + ipKey + ":" + reg.AccountID.String()
+	require.NoError(t, rdb.Set(ctx, acct, fmt.Sprintf("3:%d:0", clk.Now().UnixMilli()), 15*time.Minute).Err())
+
+	hook := &retryPINScript{remaining: 1}
+	rdb.AddHook(hook)
+	guess := func() error {
+		_, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: "RETRY1", PIN: "0000", IP: ip})
+		return err
+	}
+	testkit.RequireCode(t, guess(), identity.ErrInvalidCredentials.Code)
+	require.Zero(t, hook.remaining)
+	testkit.RequireCode(t, guess(), identity.ErrTooManyAttempts.Code)
+	testkit.RequireCode(t, guess(), identity.ErrTooManyAttempts.Code)
+	keys, err := rdb.Keys(ctx, acct+":attempt:*").Result()
+	require.NoError(t, err)
+	require.Len(t, keys, 2, "同一筆預扣共用一個識別值，不同請求各有一筆")
+	for _, key := range keys {
+		ttl, err := rdb.PTTL(ctx, key).Result()
+		require.NoError(t, err)
+		require.Positive(t, ttl)
+		require.LessOrEqual(t, ttl, time.Minute)
+	}
+}
+
+func TestPINThrottleRedis_RetriedRefundPreservesNewLock(t *testing.T) {
+	rdb := testkit.NewRedis(t)
+	prefix := uniqueThrottlePrefix(t, rdb)
+	pool := newDB(t)
+	clk := testkit.NewClock()
+	a := newRedisInstance(pool, clk, rdb, prefix, &recordingPINObserver{})
+	b := newRedisInstance(pool, clk, testkit.NewRedis(t), prefix, &recordingPINObserver{})
+	registerMember(t, a, "RETRY2", "1234", "玩家")
+	ctx := t.Context()
+	ip, ipKey := randomIPv6Prefix(t)
+	require.NoError(t, rdb.Set(ctx, prefix+"src:"+ipKey, fmt.Sprintf("19:%d:0", clk.Now().UnixMilli()), time.Hour).Err())
+	login := func(m *identity.Module, pin string) error {
+		_, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: "RETRY2", PIN: pin, IP: ip})
+		return err
+	}
+
+	// 先預扣，再退額。退額已完成但回覆遺失時，另一個執行個體恰好累積第 20 次失敗。
+	hook := &retryPINScript{remaining: 2, beforeRetry: func() {
+		testkit.RequireCode(t, login(b, "0000"), identity.ErrTooManyAttempts.Code)
+	}}
+	rdb.AddHook(hook)
+	require.NoError(t, login(a, "1234"))
+	require.Zero(t, hook.remaining)
+	err := login(b, "1234")
+	testkit.RequireCode(t, err, identity.ErrTooManyAttempts.Code)
+	ae, ok := apperr.As(err)
+	require.True(t, ok)
+	require.Equal(t, time.Hour, ae.RetryAfter)
 }
 
 // failScripts 在開啟時讓 Lua 腳本失敗，模擬暫時不可寫的 Redis。

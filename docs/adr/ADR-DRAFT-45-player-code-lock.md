@@ -10,7 +10,7 @@ covers:
   - internal/app/player_code_log_integration_test.go
 ---
 
-# ADR-DRAFT-43　玩家代碼撞碼時避免資料庫記錄鍵值
+# ADR-DRAFT-45　玩家代碼撞碼時避免資料庫記錄鍵值
 
 - 狀態　草稿
 - 日期　2026-12-21

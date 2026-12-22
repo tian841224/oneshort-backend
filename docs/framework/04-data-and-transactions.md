@@ -80,7 +80,7 @@ func InTx(ctx context.Context) bool
 
 系統公告與跑馬燈各自使用一把交易層級的集合鎖。依序取得帳號等必要的上游鎖後，用獨立 SQL 敘述取得 `pg_advisory_xact_lock(1869835588, 1)`（公告）或 `pg_advisory_xact_lock(1869835588, 2)`（跑馬燈）。接著在 `READ COMMITTED` 的下一個敘述讀取最新狀態。空集合的首次寫入、整批清空和示範公告也遵守此順序，見 [ADR-DRAFT-26](../adr/ADR-DRAFT-26-moderation-content.md)。
 
-申領玩家代碼前，先取得帳號與需要修改的既有角色鎖。以獨立 SQL 敘述取得 `pg_advisory_xact_lock(1869835590, hashtext(player_code))`，在下一個敘述查詢完整代碼。示範資料在鎖定帳號後、插入角色前，依去重後的鎖鍵升序一次鎖齊所有候選代碼，再用 `ON CONFLICT DO NOTHING` 略過已占用者。見 [ADR-DRAFT-43](../adr/ADR-DRAFT-43-player-code-lock.md)。
+申領玩家代碼前，先取得帳號與需要修改的既有角色鎖。以獨立 SQL 敘述取得 `pg_advisory_xact_lock(1869835590, hashtext(player_code))`，在下一個敘述查詢完整代碼。示範資料在鎖定帳號後、插入角色前，依去重後的鎖鍵升序一次鎖齊所有候選代碼，再用 `ON CONFLICT DO NOTHING` 略過已占用者。見 [ADR-DRAFT-45](../adr/ADR-DRAFT-45-player-code-lock.md)。
 
 Telegram 指令先用 `identity.LockSystemAdmin` 以 `FOR UPDATE` 鎖定固定系統帳號，另一次查詢確認無登入、外部身分及角色，再登記 `moderation.telegram_updates`。公告及跑馬燈使用上述集合鎖，回報異動只鎖該筆回報。傳送在交易提交後進行。清理工作只鎖更新編號，依收件時間及編號排序，使用 `SKIP LOCKED` 略過操作中的資料。見 [ADR-DRAFT-30](../adr/ADR-DRAFT-30-telegram-webhook.md)。
 

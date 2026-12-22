@@ -37,10 +37,10 @@ type pendingDiscordUpgrade struct {
 
 func (s identityServer) pendingUpgrade(t *testing.T, dc *discord.Fake, token, subject string) pendingDiscordUpgrade {
 	t.Helper()
-	return s.pendingUpgradeForJob(t, dc, token, subject, 0)
+	return s.pendingUpgradeForJob(t, dc, token, subject, 0, 0)
 }
 
-func (s identityServer) pendingUpgradeForJob(t *testing.T, dc *discord.Fake, token, subject string, originalJob int) pendingDiscordUpgrade {
+func (s identityServer) pendingUpgradeForJob(t *testing.T, dc *discord.Fake, token, subject string, originalJob int, callbackDelay time.Duration) pendingDiscordUpgrade {
 	t.Helper()
 	auth, cookies := s.send(t, http.MethodGet, "/auth/discord/authorize?intent=login", randomIP(), token, "")
 	require.Equal(t, http.StatusOK, auth.status)
@@ -53,14 +53,16 @@ func (s identityServer) pendingUpgradeForJob(t *testing.T, dc *discord.Fake, tok
 	code := uuid.NewString()
 	dc.SetUser(code, discord.User{ID: subject})
 	cookies = append(cookies, &http.Cookie{Name: httpx.SessionCookieName, Value: token})
+	s.clk.Advance(callbackDelay)
 	callback, returned := s.sendWithCookies(t, http.MethodGet, "/auth/discord/callback?code="+code+"&state="+url.QueryEscape(u.Query().Get("state")), randomIP(), cookies, "")
 	require.Equal(t, http.StatusAccepted, callback.status, string(callback.body))
 	require.Empty(t, callback.header.Get("X-Oneshort-Session"))
-	require.Nil(t, findCookie(returned, httpx.SessionCookieName))
+	require.True(t, findCookie(returned, httpx.SessionCookieName) == nil, "等待確認時不得回寫舊訪客 cookie")
 	grant := findCookie(returned, upgradeCookie)
 	require.NotNil(t, grant)
 	require.True(t, grant.HttpOnly)
 	require.True(t, grant.Secure)
+	require.Equal(t, http.SameSiteLaxMode, grant.SameSite)
 	require.Equal(t, "/api/v3"+upgradePath, grant.Path)
 	require.Equal(t, 300, grant.MaxAge)
 	require.NotContains(t, string(callback.body), grant.Value)
@@ -95,12 +97,49 @@ func (s identityServer) pendingUpgradeForJob(t *testing.T, dc *discord.Fake, tok
 
 func (s identityServer) confirmUpgrade(t *testing.T, token string, grant pendingDiscordUpgrade, body string) (result, []*http.Cookie) {
 	t.Helper()
+	return s.confirmUpgradeFromIP(t, randomIP(), token, grant, body)
+}
+
+func (s identityServer) confirmUpgradeFromIP(t *testing.T, ip, token string, grant pendingDiscordUpgrade, body string) (result, []*http.Cookie) {
+	t.Helper()
 	cookies := []*http.Cookie{{Name: httpx.SessionCookieName, Value: token}}
 	if grant.cookie != nil {
 		cookies = append(cookies, grant.cookie)
 	}
 	body = strings.Replace(body, "{", fmt.Sprintf(`{"upgrade_id":%q,`, grant.id.String()), 1)
-	return s.sendWithCookies(t, http.MethodPost, upgradePath, randomIP(), cookies, body)
+	return s.sendWithCookies(t, http.MethodPost, upgradePath, ip, cookies, body)
+}
+
+func TestDiscordUpgradeAPI_RateLimitedAfterExtension(t *testing.T) {
+	s, dc := newIdentityServerWithDiscord(t)
+	guest := s.guest(t)
+	p, err := s.container.Identity.Resolve(t.Context(), guest)
+	require.NoError(t, err)
+	s.clk.Advance(9 * time.Minute)
+	grant := s.pendingUpgrade(t, dc, guest, "dc-limited")
+	s.clk.Advance(2 * time.Minute)
+
+	// 先用完同一來源的登入額度。升級必須先驗證 session 與記錄活動，才會因限流拒絕。
+	ip := randomIP()
+	for range 5 {
+		r, _ := s.send(t, http.MethodGet, "/auth/discord/callback?code=x&state=y", ip, "", "")
+		require.Equal(t, http.StatusBadRequest, r.status)
+	}
+	denied, cookies := s.confirmUpgradeFromIP(t, ip, guest, grant, upgradeBody)
+	require.Equal(t, http.StatusTooManyRequests, denied.status)
+	require.Equal(t, apperr.CodeRequestRateLimited, problem(t, denied).Code)
+	require.NotEmpty(t, denied.header.Get("Retry-After"))
+	require.Empty(t, denied.header.Get(httpx.SessionChangedHeader))
+	var extended bool
+	require.NoError(t, s.pool.QueryRow(t.Context(), "SELECT last_seen_at=$1 FROM identity.sessions WHERE id=$2", s.clk.Now(), p.SessionID).Scan(&extended))
+	require.True(t, extended)
+	require.Zero(t, len(cookies), "429 不得用舊訪客 cookie 覆蓋其他分頁換發的會員憑證")
+
+	// 限流沒有消耗授權，額度恢復後仍能用同一組授權完成升級。
+	s.clk.Advance(time.Minute)
+	confirmed, _ := s.confirmUpgradeFromIP(t, ip, guest, grant, upgradeBody)
+	require.Equal(t, http.StatusOK, confirmed.status, string(confirmed.body))
+	require.Equal(t, "changed", confirmed.header.Get(httpx.SessionChangedHeader))
 }
 
 func TestDiscordUpgradeAPI_PlayerCodeRetryAndReplay(t *testing.T) {
@@ -118,7 +157,9 @@ func TestDiscordUpgradeAPI_PlayerCodeRetryAndReplay(t *testing.T) {
 	other := s.member(t, "OWNER", 30)
 	taken, _ := s.send(t, http.MethodPatch, "/me/characters/"+other.characterID.String(), randomIP(), other.token, `{"player_code":"TAKEN1"}`)
 	require.Equal(t, http.StatusOK, taken.status)
-	grant := s.pendingUpgradeForJob(t, dc, guest, "dc-pending", 200)
+	// 授權開始後跨過延展門檻，回呼仍只能設定短效授權和清除 OAuth cookie。
+	s.clk.Advance(9 * time.Minute)
+	grant := s.pendingUpgradeForJob(t, dc, guest, "dc-pending", 200, 2*time.Minute)
 	for _, bad := range []struct {
 		token string
 		ck    pendingDiscordUpgrade
@@ -322,7 +363,10 @@ func TestDiscordUpgradeAPI_CollisionAndCancelKeepGuestSeat(t *testing.T) {
 	taken, _ := s.send(t, http.MethodPatch, "/me/characters/"+owner.characterID.String(), randomIP(), owner.token, `{"player_code":"NEW123"}`)
 	require.Equal(t, http.StatusOK, taken.status)
 	own, _ := s.createParty(t, guest, createBody(guest.characterID, s.firstRaidTargetID(t)), http.StatusCreated)
+	// 確認時才延展 session，撞碼不能把舊訪客 cookie 送回瀏覽器。
+	s.clk.Advance(9 * time.Minute)
 	grant := s.pendingUpgrade(t, dc, guest.token, "guest-cancel")
+	s.clk.Advance(2 * time.Minute)
 	headers := origin("https://evil.example")
 	headers.Set("Cookie", httpx.SessionCookieName+"="+guest.token+"; "+upgradeCookie+"="+grant.cookie.Value)
 	denied := do(t, s.srv, http.MethodPost, "/api/v3"+upgradePath, headers)
@@ -335,7 +379,7 @@ func TestDiscordUpgradeAPI_CollisionAndCancelKeepGuestSeat(t *testing.T) {
 	require.Equal(t, http.StatusConflict, conflict.status)
 	require.Equal(t, "IDENTITY_PLAYER_CODE_TAKEN", problem(t, conflict).Code)
 	require.Empty(t, conflict.header.Get(httpx.SessionChangedHeader))
-	require.Empty(t, returned)
+	require.Zero(t, len(returned), "撞碼時不得覆寫瀏覽器憑證")
 	require.Equal(t, own, s.partyDetail(t, guest, own.ID))
 
 	// 使用者取消時停止確認。授權逾期後清理工作不得結束仍有效的訪客。

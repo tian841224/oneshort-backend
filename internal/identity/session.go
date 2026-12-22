@@ -154,11 +154,16 @@ func (m *Module) Logout(ctx context.Context, token string) error {
 	return nil
 }
 
-// forgetAndBroadcastRevoked 先清除本機這一批登入快取，避免等候廣播時仍接受其他已撤銷的 token。
+// forgetAndBroadcastRevoked 先清除整批登入快取、關閉本機連線，避免控制頻道延遲拖住後續撤銷。
 // 廣播失敗只記 log，其他實例最晚在快取 TTL 後拒絕舊 token。
 func (m *Module) forgetAndBroadcastRevoked(ctx context.Context, sessionIDs []uuid.UUID) {
 	for _, id := range sessionIDs {
 		m.ForgetSession(id)
+	}
+	if m.closeSession != nil {
+		for _, id := range sessionIDs {
+			m.closeSession(id)
+		}
 	}
 	if m.broadcaster == nil {
 		return

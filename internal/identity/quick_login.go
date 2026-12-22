@@ -191,6 +191,9 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 			if p.HasSession() {
 				callerAcc, _, staleCallerSession, err = m.lockAccountAndVerifySession(ctx, q, p)
 				if err != nil {
+					if staleCallerSession != uuid.Nil && intent == QuickLoginIntentRegister {
+						return registrationConflict(ctx, q, &code, err)
+					}
 					return err
 				}
 			}
@@ -411,9 +414,15 @@ func checkRegistrationCodes(ctx context.Context, q *sqlcgen.Queries, loginCode, 
 	if loginCode == nil || !errors.Is(err, ErrPlayerCodeTaken) {
 		return err
 	}
+	return registrationConflict(ctx, q, loginCode, err)
+}
+
+// 等待帳號或玩家代碼鎖時，另一筆同碼註冊可能已成功並撤銷原訪客 session。
+// 有撞號就優先回報角色代碼衝突，仍可用時保留原錯誤。兩者都不能轉成登入。
+func registrationConflict(ctx context.Context, q *sqlcgen.Queries, loginCode *string, fallback error) error {
 	_, lookupErr := q.FindQuickLoginStatus(ctx, loginCode)
 	if db.IsNoRows(lookupErr) {
-		return ErrPlayerCodeTaken
+		return fallback
 	}
 	if lookupErr != nil {
 		return fmt.Errorf("identity: 重查註冊角色代碼失敗: %w", lookupErr)

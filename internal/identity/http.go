@@ -34,12 +34,12 @@ func (m *Module) Routes() []httpx.Route {
 		},
 		{
 			Method: http.MethodGet, Path: "/auth/discord/callback", Access: httpx.AccessPublic, RateLimit: ratelimit.Login, Handler: m.handleDiscordCallback,
-			Query: discordCallbackQuery{}, Response: discordLoginResponse{}, SessionChanged: true, SessionClearedOnForbidden: true,
+			Query: discordCallbackQuery{}, Response: discordLoginResponse{}, SessionChanged: true, SessionClearedOnForbidden: true, ExplicitSessionCookie: true,
 			Statuses: []int{http.StatusOK, http.StatusAccepted}, SessionChangedStatus: http.StatusOK,
 		},
 		{
 			Method: http.MethodPost, Path: "/auth/discord/upgrade", Access: httpx.AccessSession, RateLimit: ratelimit.Login, Handler: m.handleDiscordUpgrade,
-			Request: discordUpgradeRequest{}, Response: discordLoginResponse{}, SessionChanged: true, SessionClearedOnForbidden: true,
+			Request: discordUpgradeRequest{}, Response: discordLoginResponse{}, SessionChanged: true, SessionClearedOnForbidden: true, ExplicitSessionCookie: true,
 		},
 		{
 			Method: http.MethodGet, Path: "/auth/quick-login/status", Access: httpx.AccessPublic, RateLimit: ratelimit.PublicQuery, Handler: m.handleQuickLoginStatus,
@@ -47,7 +47,7 @@ func (m *Module) Routes() []httpx.Route {
 		},
 		{
 			Method: http.MethodPost, Path: "/auth/quick-login", Access: httpx.AccessPublic, RateLimit: ratelimit.Login, Handler: m.handleQuickLogin,
-			Request: quickLoginRequest{}, Response: quickLoginResponse{}, SessionChanged: true,
+			Request: quickLoginRequest{}, Response: quickLoginResponse{}, SessionChanged: true, ExplicitSessionCookie: true,
 		},
 		{
 			Method: http.MethodPost, Path: "/auth/logout", Access: httpx.AccessPublic, Handler: m.handleLogout,

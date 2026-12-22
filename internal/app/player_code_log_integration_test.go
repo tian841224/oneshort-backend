@@ -185,7 +185,10 @@ func TestPlayerCodeConflict_PendingRegistration(t *testing.T) {
 			require.NoError(t, gate.QueryRow(ctx, `SELECT pg_backend_pid()`).Scan(&blocker))
 			const body = `{"code":"EARLY","pin":"1234","name":"玩家","job_class_id":100,"level":60,"player_code":"demo0003"}`
 			var first, second result
-			wg.Go(func() { first, _ = s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "", body) })
+			var firstErr, secondErr error
+			wg.Go(func() {
+				first, _, firstErr = s.sendRequest(ctx, http.MethodPost, "/auth/quick-login", randomIP(), "", body)
+			})
 			registration := s.waitForPartyQueryLock(t, blocker, "identity.sessions")
 
 			var counts identity.SeedCounts
@@ -196,11 +199,15 @@ func TestPlayerCodeConflict_PendingRegistration(t *testing.T) {
 				})
 				wg.Go(func() { counts, seedErr = seeder.SeedDemo(ctx, identity.DefaultDemoAccounts()) })
 			} else {
-				wg.Go(func() { second, _ = s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), token, body) })
+				wg.Go(func() {
+					second, _, secondErr = s.sendRequest(ctx, http.MethodPost, "/auth/quick-login", randomIP(), token, body)
+				})
 			}
 			s.waitForPartyQueryLock(t, registration, "pg_advisory_xact_lock")
 			require.NoError(t, gate.Commit(ctx))
 			wg.Wait()
+			require.NoError(t, firstErr)
+			require.NoError(t, secondErr)
 			require.Equal(t, http.StatusOK, first.status)
 			if tc.seed {
 				require.NoError(t, seedErr)

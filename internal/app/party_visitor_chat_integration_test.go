@@ -201,6 +201,47 @@ func TestPartyVisitorChat_JoiningKeepsVisitorStart(t *testing.T) {
 	require.Len(t, s.partyMessages(t, leader, party.ID), 3)
 }
 
+func TestPartyVisitorChat_VoluntaryLeaveKeepsChatUntilLeavingRoom(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		alt  bool
+	}{
+		{"離隊後獨自留在房內", false},
+		{"分身已在房內", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newIdentityServer(t)
+			leader := s.member(t, "VCKLDR", 80)
+			player := s.member(t, "VCKPLY", 60)
+			party, _ := s.createParty(t, leader, createBody(leader.characterID, s.firstRaidTargetID(t),
+				`"requires_password":true`, `"password":"pass"`), http.StatusCreated)
+			room := "party:" + party.ID.String() + ":chat"
+			host := dialTestWS(t, s.srv, leader.token)
+			require.Equal(t, "ack", sendChat(t, host, room, uuid.NewString(), "入隊前").Op)
+			s.visitorCaseJoin(t, player, party.ID, "pass", http.StatusNoContent)
+			require.Equal(t, "ack", sendChat(t, host, room, uuid.NewString(), "在隊時").Op)
+			if tc.alt {
+				alt := s.leaveAlt(t, player, "VCKALT")
+				s.enterQuick(t, alt, party.ID, "", http.StatusNoContent)
+			}
+			s.removePartyMember(t, party.ID, player, "me?all=true", http.StatusNoContent)
+			viewer := s.partyDetail(t, player, party.ID).Viewer
+			require.True(t, viewer.IsVisitor)
+			require.False(t, viewer.IsMember)
+			require.Equal(t, "ack", sendChat(t, host, room, uuid.NewString(), "離隊後").Op)
+			require.Equal(t, []string{"在隊時", "離隊後"}, chatBodies(s.partyMessages(t, player, party.ID)))
+			require.Zero(t, s.chatRevocations(t, player, party.ID))
+			ws := dialTestWS(t, s.srv, player.token)
+			require.Equal(t, "ack", subscribeRoom(t, ws, room).Op)
+			require.Equal(t, "ack", sendChat(t, ws, room, uuid.NewString(), "留在房內").Op)
+
+			s.leaveVisit(t, player, party.ID, http.StatusNoContent)
+			require.Equal(t, 1, s.chatRevocations(t, player, party.ID))
+			s.requireChatDenied(t, player, party.ID)
+		})
+	}
+}
+
 func TestPartyVisitorChat_HidingClearsChatUntilReentry(t *testing.T) {
 	s := newIdentityServer(t)
 	leader := s.member(t, "VCHLDR", 80)

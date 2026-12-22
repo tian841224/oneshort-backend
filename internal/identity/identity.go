@@ -83,6 +83,8 @@ type Deps struct {
 	Sessions   SessionBroadcaster
 	Outbox     *outbox.Writer
 	PINMetrics PINObserver
+	// CloseLocalSession 關閉本實例上該 session 的所有連線，沒有即時連線時可省略。
+	CloseLocalSession func(uuid.UUID)
 	// PINThrottlePrefix 是 PIN 錯誤節流的 Redis key 前綴，空字串時使用預設值。
 	PINThrottlePrefix string
 	// PINPepper 是快速登入 PIN 雜湊用的伺服器端 pepper。
@@ -109,6 +111,7 @@ type Module struct {
 	clock            clock.Clock
 	logger           *slog.Logger
 	broadcaster      SessionBroadcaster
+	closeSession     func(uuid.UUID)
 	outbox           *outbox.Writer
 	pinMetrics       PINObserver
 	pinThrottle      *pinThrottle
@@ -155,6 +158,7 @@ func New(d Deps) *Module {
 		clock:            d.Clock,
 		logger:           logger,
 		broadcaster:      d.Sessions,
+		closeSession:     d.CloseLocalSession,
 		outbox:           d.Outbox,
 		pinMetrics:       d.PINMetrics,
 		pinThrottle:      newPINThrottle(d.Redis, d.Clock, logger, d.PINThrottlePrefix),

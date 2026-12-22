@@ -81,9 +81,6 @@ func (m *Module) changeSlot(ctx context.Context, p principal.Principal, in slotC
 		if in.remove {
 			return m.removeSlot(ctx, tx, q, locked, current)
 		}
-		if in.edit.TogglesOpen(current.IsOpen) && !locked.Policy.CanToggleSlotOpen(leader) {
-			return apperr.ErrForbidden
-		}
 		if err := m.writeSlot(ctx, tx, q, in, current, locked.Policy); err != nil {
 			return err
 		}

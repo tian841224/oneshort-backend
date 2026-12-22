@@ -5,12 +5,16 @@
 package app_test
 
 import (
+	"context"
 	"net/http"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
+	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
 func TestQuickLoginIntent_RegistrationKeepsGuestOnCodeConflict(t *testing.T) {
@@ -66,6 +70,67 @@ func TestQuickLoginIntent_RegistrationKeepsGuestOnCodeConflict(t *testing.T) {
 	require.Len(t, cookies, 1)
 	require.Contains(t, string(retry.body), guest.characterID.String())
 	require.NotContains(t, string(retry.body), owner.characterID.String())
+}
+
+func TestQuickLoginIntent_ConcurrentGuestRegistrationWithSameCode(t *testing.T) {
+	for _, tc := range []struct{ name, intent string }{
+		{"明示註冊", `"intent":"register",`},
+		{"舊版完整角色資料", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newIdentityServer(t)
+			guest := s.guestActor(t)
+			account := s.membershipAccount(t, guest)
+			ctx, cancel := context.WithTimeout(t.Context(), 35*time.Second)
+			defer cancel()
+			tx, err := s.pool.Begin(ctx)
+			require.NoError(t, err)
+			var wg sync.WaitGroup
+			defer func() {
+				_ = testkit.Rollback(tx)
+				wg.Wait()
+			}()
+			// 阻擋帳號寫入，讓兩筆註冊都先查到角色代碼可用。後到者會先延展舊訪客的 session。
+			_, err = tx.Exec(ctx, "SELECT id FROM identity.accounts WHERE id = $1 FOR UPDATE", account)
+			require.NoError(t, err)
+			body := "{" + tc.intent + `"code":"TWICE1","pin":"1234","name":"升級","job_class_id":0,"level":1,"player_code":"TWICE2"}`
+			var responses [2]result
+			var errs [2]error
+			for i := range responses {
+				if i == 1 {
+					s.clk.Advance(11 * time.Minute)
+				}
+				wg.Go(func() {
+					responses[i], _, errs[i] = s.sendRequest(ctx, http.MethodPost, "/auth/quick-login", randomIP(), guest.token, body)
+				})
+				require.Eventually(t, func() bool {
+					var n int
+					err := s.pool.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity
+						WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%identity.accounts%'`).Scan(&n)
+					return err == nil && n == i+1
+				}, 15*time.Second, 20*time.Millisecond)
+			}
+			var extended bool
+			require.NoError(t, s.pool.QueryRow(ctx, "SELECT last_seen_at=$1 FROM identity.sessions WHERE account_id=$2", s.clk.Now(), account).Scan(&extended))
+			require.True(t, extended, "後到者已先延展訪客 session，尚未取得帳號鎖")
+			require.NoError(t, tx.Commit(ctx))
+			wg.Wait()
+			require.NoError(t, errs[0])
+			require.NoError(t, errs[1])
+			first, second := responses[0], responses[1]
+			require.Equal(t, http.StatusOK, first.status, string(first.body))
+			require.Equal(t, "changed", first.header.Get("X-Oneshort-Session"))
+			require.Len(t, first.header.Values("Set-Cookie"), 1)
+			require.Contains(t, string(first.body), guest.characterID.String())
+			require.Equal(t, http.StatusConflict, second.status, string(second.body))
+			require.Equal(t, "IDENTITY_CODE_TAKEN", problem(t, second).Code)
+			require.Empty(t, second.header.Get("X-Oneshort-Session"))
+			require.Zero(t, len(second.header.Values("Set-Cookie")), "409 不得用延展的舊訪客 cookie 覆蓋會員憑證")
+			var active int
+			require.NoError(t, s.pool.QueryRow(ctx, "SELECT count(*) FROM identity.sessions WHERE account_id=$1 AND revoked_at IS NULL", account).Scan(&active))
+			require.Equal(t, 1, active)
+		})
+	}
 }
 
 func TestQuickLoginIntent_LoginOnlyAuthenticatesExistingAccount(t *testing.T) {

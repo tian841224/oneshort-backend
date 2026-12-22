@@ -54,7 +54,7 @@ Telegram 指令的固定作者也是 `MEMBER`，沒有角色、PIN、外部身�
 
 **玩家代碼 `player_code`（C178）** 是玩家自行填寫的遊戲內代碼。先去除頭尾空白，檢查 6–8 個半形英數字後轉大寫。允許全字母或全數字，保留前導零，不折疊全形字或其他 Unicode 字元。與登入用的 `code`、PIN 各自獨立。後端不呼叫外部服務驗證，不用它查登入狀態、綁定帳號或判斷帳號所有權。
 
-- `characters_player_code_ck` 限定 `COLLATE "C"` 的 `^[A-Z0-9]{6,8}$`，`characters_player_code_uq` 對所有非空值建立唯一索引。申領代碼時先取得交易鎖，再以完整代碼檢查占用，避免資料庫將衝突鍵值記入日誌。並行申領只有一方成功，其餘回 409 `IDENTITY_PLAYER_CODE_TAKEN`，不透露持有人。見 [ADR-DRAFT-43](../adr/ADR-DRAFT-43-player-code-lock.md)。
+- `characters_player_code_ck` 限定 `COLLATE "C"` 的 `^[A-Z0-9]{6,8}$`，`characters_player_code_uq` 對所有非空值建立唯一索引。申領代碼時先取得交易鎖，再以完整代碼檢查占用，避免資料庫將衝突鍵值記入日誌。並行申領只有一方成功，其餘回 409 `IDENTITY_PLAYER_CODE_TAKEN`，不透露持有人。見 [ADR-DRAFT-45](../adr/ADR-DRAFT-45-player-code-lock.md)。
 - 訪客與舊角色未填時為 `NULL`，不上線回填。降版若仍有角色持有代碼，migration 會中止，避免遺失資料。
 - 本人透過 `GET /me` 的目前角色、`GET /me/characters`、建角、編輯或切角的成功回應查看。登入回應、公開的 view、隊伍、公會、聊天與即時事件一律不附玩家代碼。
 - 角色清單與 session 驗證共用一個 `REPEATABLE READ` 唯讀快照，避免訪客升級之際由舊 session 讀到新會員資料。建角、編輯及切角在冪等重放前重新查詢資料庫，已失效的 session 回 401 `ACCESS_SESSION_REQUIRED`，不回放原回應。這三條路由使用 `player-code-v1` 區分回應版本。以同鍵重送缺少 `player_code` 的舊版操作時回 409 `IDEMPOTENCY_KEY_MISMATCH`，應先重新查詢狀態。
@@ -69,10 +69,10 @@ Telegram 指令的固定作者也是 `MEMBER`，沒有角色、PIN、外部身�
 | 會員期限 | 滑動：最後活動 + 30 天；絕對上限：建立後 90 天 |
 | 什麼算活動 | 帶此 session 的任何 HTTP request；WebSocket 心跳（伺服器收到客戶端的 pong） |
 | 延展寫入節流 | `last_seen_at` 距今超過 10 分鐘才寫一次；實際到期最多比理論值早 10 分鐘 |
-| Cookie 期限 | 固定設長（訪客 30 天、會員到 `absolute_expires_at`），在 HTTP 延展時一併重設（公開快取的圖片回應除外，見下方 `Touch` 說明）；**伺服器端 `expires_at` 才是唯一有效性依據**。這樣只靠 WebSocket 延展時，瀏覽器的 cookie 也不會先過期 |
+| Cookie 期限 | 固定設長（訪客 30 天、會員到 `absolute_expires_at`），在 HTTP 延展時一併重設（公開快取的圖片與登入、升級回應除外，見下方 `Touch` 說明）；**伺服器端 `expires_at` 才是唯一有效性依據**。這樣只靠 WebSocket 延展時，瀏覽器的 cookie 也不會先過期 |
 | 登入時重驗 | 若請求開始時帶有可用的 session，快速登入（含註冊）與 Discord 登入會在取得帳號鎖後，依當下時間重驗 session。等候期間已到期就回 401 `ACCESS_SESSION_REQUIRED`，登入交易不改訪客資料或席位 |
 | 換發 token（輪換） | 只在本人的請求中發生：登入、訪客升級時發新 token 並撤銷舊的。切換目前角色不換 token |
-| 撤銷 | 設 `revoked_at`，並在 Redis `rt:control` 廣播 `session.revoked`，所有 api 實例清快取並關閉該 session 的 WebSocket |
+| 撤銷 | 設 `revoked_at`。提交成功後，先清除同批 session 的本機快取並關閉其本機 WebSocket，再經 Redis `rt:control` 逐筆廣播 `session.revoked`。其他 API 執行個體收到後清快取並關閉對應連線 |
 | 快取 | 每個 api 實例的記憶體 LRU（上限 10,000 筆），TTL 30 秒；此 LRU 只保存有效的 session，無效 token 由解析器另行短暫記憶（見下方）。`rt:control` 訂閱建立或重新連上時整個清空（斷線期間可能漏掉撤銷） |
 | 管理員權限、封禁變更（他人觸發） | 不換 token：管理員權限變更或本人切換／停用目前角色 → 廣播 `account.sessions_invalidated` 清該帳號快取，下一個請求讀到新資料；封禁 → 撤銷該帳號所有 session |
 | 登出 | 撤銷目前 session（以 cookie 的 token 查找，已過期的 session 也撤銷）、清 cookie；沒有 cookie 或 token 不認得也回 204。訪客登出會在同一交易執行 §5.4，撤銷全部訪客 session 並釋放隊伍資格 |
@@ -85,10 +85,12 @@ Telegram 指令的固定作者也是 `MEMBER`，沒有角色、PIN、外部身�
 - `Touch`：快取中的 `last_seen_at` 距今不到 10 分鐘就不碰資料庫；否則執行上面的延展 SQL。有更新時回傳 cookie 應保留的時間（訪客 30 天、會員到 `absolute_expires_at`），HTTP 中介層以同一個 token 重設 cookie、不加 `X-Oneshort-Session`；沒更新（別的實例剛延展過或已撤銷、過期）就丟掉快取項目，下次重新讀取。延展失敗只記 warn log，不讓請求失敗。
 - 登出 commit 後先清本實例的快取，再在 `rt:control` 發布 `session.revoked`；發布失敗只記 log，其他實例最晚在快取 TTL 後拒絕舊 token。
 - 快取版本（本實例記憶體快取的計數）：每次撤銷（登出、收到撤銷廣播、重新訂閱清空）都讓版本加一；`Resolve` 查資料庫之前記下版本，版本變了就不把查到的結果寫進快取，避免剛撤銷的 session 在清除之後才被寫回。`Touch` 沒延展到時只移除該項目、不改版本，不影響其他請求的快取寫入。
+- 快速登入、Discord 回呼和升級確認由處理函式決定是否換發或清除憑證。中介層只在伺服器端延展，不回寫舊 session cookie，包含限流先回 429 的情況。成功切換身分才換發 cookie，封禁且已結束原訪客才要求清除。等待確認、撞碼與其他失敗回應不能用舊 cookie 覆蓋另一分頁已取得的會員憑證。
 - 登出時中介層可能先延展並重設 cookie；`ClearSessionCookie` 會移除同一回應中先前寫入的 session cookie，回應只留下刪除指令。
 - 可公開快取的圖片回應（`GET /characters/{characterId}/avatar`、`GET /guilds/{guildId}/icon` 的 200）由 `httpx.WritePublicImage` 輸出，會移除中介層延展時寫入的 `Set-Cookie`，避免共用快取把 session token 交給其他使用者。這次延展已寫入伺服器端，cookie 要等下一次延展（10 分鐘節流後的非圖片請求）才重設；cookie 本來就設得長，有效性仍以伺服器端 `expires_at` 為準。
 - 減少不必要的資料庫查詢：格式不可能是 session token 的 cookie（不是 `crypto.NewToken` 的 43 字元 base64url）直接當成沒登入，`Resolve`、`Logout` 都不查資料庫；查詢後確認無效的 token 由共用的 `principal.SessionParser` 以 SHA-256 記住 10 分鐘（最多 10,000 個），期間內再出現也直接當成沒登入，不查資料庫、不計入來源 IP 的無效 cookie 額度；session 解析由 `httpx.Mount` 放在每個一般路由的處理鏈裡。Telegram webhook、不存在的路徑（404）與方法不符的請求（405）都不解析 session。寫入請求的 Origin 檢查在解析之前。
 - 使用帳號限流的路由須先解析 session。符合 token 格式且未命中快取的請求通過解析防洪後，會先查一次 `token_hash` 唯一索引。查無有效 session 時，解析器依上項規則記住無效 token 的摘要。依 IP 限流的公開路由在 session 解析前就檢查 IP 額度，超額時不查資料庫（[framework/07 §6](../framework/07-security.md#6-限流platformratelimit)）。
+- HTTP 與 WebSocket 握手在同一執行個體共用解析防洪。相同 token 的並行請求各自通過來源 IP 檢查後，等待進行中的查詢。確認無效後只計入發起查詢的來源一次。資料庫錯誤不算無效，也不寫入快取。查到有效身分時，等待者必須向 `identity.Resolve` 取得目前的身分，避免沿用等待期間已撤銷或切換的身分。
 
 **不再有**：refresh token、access token、在 middleware 內輪換、平行 refresh 競態、session 世代號、撤銷 jti 清單。
 
@@ -122,7 +124,7 @@ Telegram 指令的固定作者也是 `MEMBER`，沒有角色、PIN、外部身�
 - **已登入的會員再走快速登入**（已確認 Q7）：視為切換帳號。依上表「呼叫者沒有 session」那一欄處理，成功才撤銷目前的會員 session。兩個帳號的資料不合併。Discord 登入同樣適用。
 - **註冊或原地升級**時必須帶 `name`、`job_class_id`、`level`、`player_code`。新會員用這些值建立主角色，訪客先帶入原角色資料供本人確認或修改後再送出（§5.2）。登入既有帳號時只用角色代碼與 PIN，忽略註冊欄位。
 - **代碼存在時的目前角色**（已確認）：目前角色 = 該代碼對應的角色，**帳號的主角色不變**。登入看帳號不看角色：該角色已軟刪除時，PIN 驗證通過且未被封禁就照樣登入，新 session 不選目前角色，回應的 `character` 為 `null`；使用者登入後可用 `PATCH /me/characters/{characterId}`（`is_active=true`）重新啟用，再以 `PATCH /me/session` 切換。
-- **註冊撞號**：無論代碼在送出前或寫入交易中被占用，都回 409。即使 PIN 相同或對方僅綁定 Discord，也不驗證對方 PIN、不消耗 PIN 嘗試次數、不切換 session。前端留在註冊視窗提示更換角色代碼。要登入既有帳號時，須另行返回登入。兩種代碼同時撞號時，優先回報角色代碼已被使用。
+- **註冊撞號**：無論代碼在送出前或寫入交易中被占用，都回 409。即使 PIN 相同或對方僅綁定 Discord，也不驗證對方 PIN、不消耗 PIN 嘗試次數、不切換 session。前端留在註冊視窗提示更換角色代碼。要登入既有帳號時，須另行返回登入。兩種代碼同時撞號時，優先回報角色代碼已被使用。同一訪客並行送出相同角色代碼時，只有成功的一筆換發會員 session。另一筆的 409 不會重設或清除瀏覽器的 session cookie，即使中介層剛延展訪客 session 也相同。若另一筆在等候帳號鎖時失去舊訪客 session，會重查角色代碼。已占用回 409 `IDENTITY_CODE_TAKEN`，仍可用則回 401 `ACCESS_SESSION_REQUIRED`。
 - **錯誤碼**：代碼不合法回 `IDENTITY_CODE_INVALID`；PIN 格式不正確回 `IDENTITY_PIN_INVALID`；註冊撞號回 `IDENTITY_CODE_TAKEN`；登入時帳號僅綁定 Discord 回 `IDENTITY_DISCORD_ONLY`；PIN 不正確回 `IDENTITY_INVALID_CREDENTIALS`；被封禁回 `IDENTITY_ACCOUNT_BANNED`；觸發節流回 `IDENTITY_TOO_MANY_ATTEMPTS`。
 
 PIN：先以伺服器端 pepper（`PIN_PEPPER`）計算 `HMAC-SHA256(pepper, pin)` 轉成 base64url（無填充），再以 `bcrypt`（`DefaultCost`）雜湊儲存（2026-12-06 Tian 確認）。PIN 為 4～6 位數字，見[附錄](#附錄帳號與登入業務規則)。
@@ -139,8 +141,9 @@ PIN 錯誤節流**依來源 IP 與全站失敗次數限制可疑流量，不鎖�
 
 - 被鎖時回 429「嘗試次數過多」（`IDENTITY_TOO_MANY_ATTEMPTS`），附 `Retry-After`；不透露是哪一層。
 - 登入成功清除「來源 × 帳號」的計數；「來源」層不清除（避免攻擊者夾雜自己的帳號重置計數）。
-- **先預扣、再驗證**：驗證 PIN 前原子地檢查鎖定並把這次嘗試記入「來源」與「來源 × 帳號」兩層，已鎖定就直接拒絕；PIN 正確時退回這次預扣（因它造成的鎖定一併解除），錯誤時保留並累加全站計數。並行請求因此拿不到超過門檻的驗證次數；計數視窗已換新時不退回。本人同時送出多個正確 PIN 時可能收到 429，其 `Retry-After` 是完整鎖定時間，實際可能在其他請求驗證通過後就解除。
+- **先預扣、再驗證**：驗證 PIN 前原子地檢查鎖定並把這次嘗試記入「來源」與「來源 × 帳號」兩層，已鎖定就直接拒絕；PIN 正確時退回同一視窗的預扣。各層退額後若低於鎖定當下的門檻，立即解除該層鎖定，即使觸發門檻的是另一筆並行請求。仍達門檻則維持鎖定。PIN 錯誤時保留計數並累加全站計數。並行請求因此拿不到超過門檻的驗證次數；計數視窗已換新時不退回。本人同時送出多個正確 PIN 時可能收到 429，其 `Retry-After` 是完整鎖定時間，實際可能在其他請求驗證通過後就解除。
 - 計數與鎖定存於 Redis（key 格式 `pin_throttle:src_acct:{ip}:{account_id}`、`pin_throttle:src:{ip}`、`pin_throttle:global`），以 Lua 腳本搭配注入的 clock 原子更新並設定 TTL 自動過期；Redis 不可用時退回單機記憶體計算（2026-12-06 Tian 確認，見 [ADR-DRAFT-15](../adr/ADR-DRAFT-15-redis-pin-throttling.md)）。預扣、退回與失敗計數皆於資料庫交易外執行，錯誤嘗試不開啟寫入交易。記憶體內的鎖定優先於 Redis（寫入失敗期間建立的鎖定持續有效）。
+- 每次成功預扣另存一筆 60 秒的操作紀錄，重送同一操作不重複預扣或退額。退額時若操作紀錄已過期或被淘汰，就保留計數至視窗結束，避免錯退其他嘗試。見 [ADR-DRAFT-43](../adr/ADR-DRAFT-43-pin-attempt-retries.md)。
 - 門檻是程式常數（`internal/identity`）。PIN 位數與常見 PIN 不另外限制（Tian 確認）。
 - 來源 IP 的取得規則見 [framework/07 §6](../framework/07-security.md#6-限流platformratelimit)；HTTP 層的 `login` 限流照常生效，與本節是兩道獨立的關卡。
 
@@ -375,7 +378,7 @@ Discord 登入與綁定在帳號鎖之前取該 Discord ID 的共享鎖，封禁
 
 - 封禁有到期時間：未設定為永久；到期後立即失效，不需要等清理。
 - 被封禁的帳號不能登入、不能延續登入，也不能綁定。Discord 與快速登入共用同一個封禁結果。
-- 管理員可直接封禁未合併的會員帳號，也可預先封禁尚未綁定的 Discord ID，不能封禁自己或另一位管理員。目標會員或該 Discord 已綁定帳號的所有 session 均撤銷，提交後先清除這批 session 的本機快取，再逐一廣播撤銷並關閉舊連線。若 Redis 中斷導致漏收通知，重新訂閱時會重驗連線並以 4401 關閉已撤銷的 session。解禁後重新登入，原有公會、隊伍與申請保留。理由及各輪紀錄見 [管理業務規則](06-supporting-modules.md#2-封禁)。
+- 管理員可直接封禁未合併的會員帳號，也可預先封禁尚未綁定的 Discord ID，不能封禁自己或另一位管理員。目標會員或該 Discord 已綁定帳號的所有 session 均撤銷，提交後先清除這批 session 的本機快取並關閉所有對應的本機連線，再逐一廣播撤銷。若 Redis 中斷導致漏收通知，重新訂閱時會重驗連線並以 4401 關閉已撤銷的 session。解禁後重新登入，原有公會、隊伍與申請保留。理由及各輪紀錄見 [管理業務規則](06-supporting-modules.md#2-封禁)。
 - 封禁紀錄在解除或到期滿 7 天後刪除；永久封禁與仍有效的封禁一律保留（C174）。
 
 ### 7. 開發用登入

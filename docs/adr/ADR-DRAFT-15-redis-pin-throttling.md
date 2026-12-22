@@ -1,6 +1,6 @@
 # ADR-DRAFT-15：PIN 錯誤節流改用 Redis（含單機記憶體退回）
 
-- 狀態：草稿（使用者已確認，2026-12-06）
+- 狀態：草稿（使用者已確認，2026-12-06）。「預扣沒有獨立 ID」的取捨已由 [ADR-DRAFT-43](ADR-DRAFT-43-pin-attempt-retries.md) 取代。
 - 日期：2026-12-06
 - 範圍：identity、資料庫 migration、資安測試
 

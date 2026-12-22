@@ -59,27 +59,6 @@ type ReplacementPlan struct {
 	Departures     []Departure
 }
 
-// TogglesSlotOpen 回報這次編輯是否切換了招募開關：既有席位改成與目前不同的值，或新增一開始就關閉招募的席位。
-// 未改變的值與新增開放招募的席位不算切換。
-func (in Replacement) TogglesSlotOpen(current []RosterSlot) bool {
-	open := make(map[uuid.UUID]bool, len(current))
-	for _, s := range current {
-		open[s.ID] = s.IsOpen
-	}
-	for _, s := range in.Slots {
-		if s.ID == nil {
-			if s.Edit.TogglesOpen(true) {
-				return true
-			}
-			continue
-		}
-		if was, known := open[*s.ID]; known && s.Edit.TogglesOpen(was) {
-			return true
-		}
-	}
-	return false
-}
-
 // PlanReplacement 先判斷衝突，再根據最終名單判斷成員是否離開，交換席位不會造成離隊。
 func (p Policy) PlanReplacement(revision int64, current []RosterSlot, in Replacement) (ReplacementPlan, error) {
 	if err := in.checkVersion(revision, current); err != nil {

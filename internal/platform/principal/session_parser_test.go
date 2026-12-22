@@ -9,7 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/uuid"
@@ -171,6 +174,213 @@ func TestSessionParser_KnownInvalidTokenCountsOnce(t *testing.T) {
 	_, err = parser.Resolve(t.Context(), "expired-token", "192.0.2.2")
 	require.NoError(t, err)
 	require.Equal(t, 24, res.calls)
+}
+
+type waitingResolver struct {
+	fakeParserResolver
+	release chan struct{}
+	lookups atomic.Int32
+	failure error
+}
+
+func (r *waitingResolver) Resolve(ctx context.Context, token string) (principal.Principal, error) {
+	result := r.tokens[token]
+	if strings.HasPrefix(token, "busy-") {
+		result = principal.Principal{Kind: principal.KindMember}
+	}
+	if token == "shared" || strings.HasPrefix(token, "busy-") {
+		r.lookups.Add(1)
+		select {
+		case <-ctx.Done():
+			return principal.Principal{}, ctx.Err()
+		case <-r.release:
+		}
+	}
+	return result, r.failure
+}
+
+func TestSessionParser_ConcurrentExpiredCookieChargesOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		valid := principal.Principal{AccountID: uuid.New(), SessionID: uuid.New(), Kind: principal.KindMember}
+		res := &waitingResolver{release: make(chan struct{})}
+		res.tokens = map[string]principal.Principal{"valid": valid}
+		parser := principal.NewSessionParser(res, testkit.NewClock())
+		const ip = "192.0.2.1"
+		const requests = 25
+		results := make(chan error, requests)
+		for range requests {
+			go func() {
+				p, err := parser.Resolve(t.Context(), "shared", ip)
+				if p.HasSession() {
+					err = errors.New("過期 cookie 不應取得登入身分")
+				}
+				results <- err
+			}()
+		}
+		synctest.Wait()
+		close(res.release)
+		for range requests {
+			require.NoError(t, <-results)
+		}
+		p, err := parser.Resolve(t.Context(), "valid", ip)
+		require.NoError(t, err)
+		require.Equal(t, valid, p)
+		require.Equal(t, int32(1), res.lookups.Load())
+		for i := range 19 {
+			_, err = parser.Resolve(t.Context(), fmt.Sprintf("other-%d", i), ip)
+			require.NoError(t, err)
+		}
+		_, err = parser.Resolve(t.Context(), "over-limit", ip)
+		testkit.RequireCode(t, err, apperr.CodeRequestRateLimited)
+	})
+}
+
+func TestSessionParser_SharingDoesNotBypassSourceLimit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		res := &waitingResolver{release: make(chan struct{})}
+		parser := principal.NewSessionParser(res, testkit.NewClock())
+		for i := range 20 {
+			_, err := parser.Resolve(t.Context(), fmt.Sprintf("other-%d", i), "192.0.2.1")
+			require.NoError(t, err)
+		}
+		done := make(chan error, 2)
+		for _, ip := range []string{"192.0.2.2", "192.0.2.3"} {
+			go func() {
+				_, err := parser.Resolve(t.Context(), "shared", ip)
+				done <- err
+			}()
+		}
+		synctest.Wait()
+		_, err := parser.Resolve(t.Context(), "shared", "192.0.2.1")
+		close(res.release)
+		testkit.RequireCode(t, err, apperr.CodeRequestRateLimited)
+		require.NoError(t, <-done)
+		require.NoError(t, <-done)
+		require.Equal(t, int32(1), res.lookups.Load())
+	})
+}
+
+func TestSessionParser_WaiterDoesNotInheritRevokedSession(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		res := &waitingResolver{release: make(chan struct{})}
+		res.tokens = map[string]principal.Principal{"shared": {Kind: principal.KindMember, SessionID: uuid.New()}}
+		parser := principal.NewSessionParser(res, testkit.NewClock())
+		start := func() <-chan principal.Principal {
+			done := make(chan principal.Principal, 1)
+			go func() {
+				p, err := parser.Resolve(t.Context(), "shared", "192.0.2.1")
+				if err != nil {
+					t.Error(err)
+				}
+				done <- p
+			}()
+			synctest.Wait()
+			return done
+		}
+		first := start()
+		// 第一個查詢已讀取舊身分，但尚未回傳。下一個請求進來前已撤銷該身分。
+		delete(res.tokens, "shared")
+		var later [25]<-chan principal.Principal
+		for i := range later {
+			later[i] = start()
+		}
+		close(res.release)
+		<-first
+		for _, result := range later {
+			require.False(t, (<-result).HasSession())
+		}
+		require.Equal(t, int32(2), res.lookups.Load(), "撤銷後的請求只需共同重查一次")
+	})
+}
+
+func TestSessionParser_SharedErrorIsRetriedOnNextRequest(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		failure := errors.New("db unavailable")
+		res := &waitingResolver{release: make(chan struct{}), failure: failure}
+		parser := principal.NewSessionParser(res, testkit.NewClock())
+		done := make(chan error, 2)
+		for range 2 {
+			go func() {
+				_, err := parser.Resolve(t.Context(), "shared", "192.0.2.1")
+				done <- err
+			}()
+		}
+		synctest.Wait()
+		close(res.release)
+		for range 2 {
+			require.ErrorIs(t, <-done, failure)
+		}
+		require.Equal(t, int32(1), res.lookups.Load())
+		res.failure = nil
+		res.tokens = map[string]principal.Principal{"shared": {Kind: principal.KindMember, SessionID: uuid.New()}}
+		p, err := parser.Resolve(t.Context(), "shared", "192.0.2.1")
+		require.NoError(t, err)
+		require.Equal(t, res.tokens["shared"], p)
+	})
+}
+
+func TestSessionParser_FullPendingTableChargesExpiredCookieOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const capacity = 10_000
+		res := &waitingResolver{release: make(chan struct{})}
+		parser := principal.NewSessionParser(res, testkit.NewClock())
+		done := make(chan error, capacity+2)
+		start := func(token, ip string) {
+			go func() {
+				_, err := parser.Resolve(t.Context(), token, ip)
+				done <- err
+			}()
+		}
+		for i := range capacity {
+			start(fmt.Sprintf("busy-%d", i), "192.0.2.1")
+		}
+		synctest.Wait()
+		for range 2 {
+			start("shared", "192.0.2.2")
+		}
+		synctest.Wait()
+		close(res.release)
+		for range capacity + 2 {
+			require.NoError(t, <-done)
+		}
+		require.Equal(t, int32(capacity+2), res.lookups.Load())
+		for i := range 19 {
+			_, err := parser.Resolve(t.Context(), fmt.Sprintf("more-%d", i), "192.0.2.2")
+			require.NoError(t, err)
+		}
+		_, err := parser.Resolve(t.Context(), "limit", "192.0.2.2")
+		testkit.RequireCode(t, err, apperr.CodeRequestRateLimited)
+	})
+}
+
+func TestSessionParser_CancellationDoesNotCancelOtherRequests(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		res := &waitingResolver{release: make(chan struct{})}
+		parser := principal.NewSessionParser(res, testkit.NewClock())
+		start := func(ctx context.Context) <-chan error {
+			done := make(chan error, 1)
+			go func() {
+				_, err := parser.Resolve(ctx, "shared", "192.0.2.1")
+				done <- err
+			}()
+			synctest.Wait()
+			return done
+		}
+		first, cancelFirst := context.WithCancel(t.Context())
+		defer cancelFirst()
+		second, cancelSecond := context.WithCancel(t.Context())
+		defer cancelSecond()
+		owner := start(first)
+		waiter := start(second)
+		remaining := start(t.Context())
+		cancelSecond()
+		require.ErrorIs(t, <-waiter, context.Canceled)
+		cancelFirst()
+		require.ErrorIs(t, <-owner, context.Canceled)
+		close(res.release)
+		require.NoError(t, <-remaining)
+		require.Equal(t, int32(2), res.lookups.Load())
+	})
 }
 
 func TestSessionParser_KnownInvalidTokensAreBounded(t *testing.T) {

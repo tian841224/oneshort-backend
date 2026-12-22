@@ -227,13 +227,8 @@ func (m *Module) admit(ctx context.Context, p principal.Principal, in ApplyInput
 			return ErrNoCompatibleSlot
 		}
 
-		var visitStart *int64
-		if policy.VisitorsAllowed() {
-			if autoAccept {
-				if visitStart, err = visitChatStart(ctx, q, locked.ID, fresh.AccountID); err != nil {
-					return err
-				}
-			}
+		// 只有待審申請會中斷看房。免審核時由入隊流程承接聊天起點與訂閱。
+		if !autoAccept && policy.VisitorsAllowed() {
 			if err := m.suspendVisitForApplication(ctx, tx, locked.ID, fresh); err != nil {
 				return err
 			}
@@ -252,7 +247,7 @@ func (m *Module) admit(ctx context.Context, p principal.Principal, in ApplyInput
 			if _, err := m.acceptApplication(ctx, tx, acceptRequest{
 				party: locked, policy: policy, affected: affected,
 				appID: appID, memberID: memberID,
-				applicant: applicantOf(char), auto: true, quickVerified: verified, visitChatAfterID: visitStart,
+				applicant: applicantOf(char), auto: true, quickVerified: verified,
 			}); err != nil {
 				return err
 			}
@@ -513,7 +508,7 @@ func (m *Module) CancelApplication(ctx context.Context, p principal.Principal, i
 		if n != 1 {
 			return ErrApplicationNotPending
 		}
-		if err := m.restoreVisits(ctx, q, party, fresh.AccountID, []uuid.UUID{app.CharacterID}); err != nil {
+		if _, err := m.restoreVisits(ctx, q, party, fresh.AccountID, []uuid.UUID{app.CharacterID}); err != nil {
 			return err
 		}
 		return m.outbox.Enqueue(ctx, tx, realtime.ToRoom(realtime.PartyRoom(app.PartyID), events.TypePartyApplicationCancelled,
@@ -545,7 +540,6 @@ type acceptRequest struct {
 	targetSlotID     *uuid.UUID
 	auto             bool // 免審核的自動接受：申請人當下就看到結果，不另外通知
 	quickVerified    bool
-	visitChatAfterID *int64 // 申請人看房時的隊聊起點；空值時由 acceptApplication 讀取
 }
 
 // visitChatStart 讀取帳號看房時的隊聊起點，沒有聊天資格時回傳 nil。
@@ -573,11 +567,9 @@ func (m *Module) acceptApplication(ctx context.Context, tx db.Tx, r acceptReques
 	if err != nil {
 		return uuid.Nil, err
 	}
-	chatStart := r.visitChatAfterID
-	if chatStart == nil {
-		if chatStart, err = visitChatStart(ctx, q, r.party.ID, r.applicant.AccountID); err != nil {
-			return uuid.Nil, err
-		}
+	chatStart, err := visitChatStart(ctx, q, r.party.ID, r.applicant.AccountID)
+	if err != nil {
+		return uuid.Nil, err
 	}
 	if err := insertMember(ctx, q, sqlcgen.InsertMemberParams{
 		ID: r.memberID, PartyID: r.party.ID, SlotID: &best.ID, CharacterID: &r.applicant.CharacterID,

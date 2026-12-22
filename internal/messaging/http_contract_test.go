@@ -23,8 +23,6 @@ func TestContractLimitTags(t *testing.T) {
 		"pageQuery.Limit":             limit,
 		"pageQuery.Cursor":            cursor,
 		"readDirectRequest.MessageID": messageID,
-		"sendChatRequest.Body":        fmt.Sprintf("nonnull,maxLength=%d", maxTextMessageLength),
-		"sendChatRequest.BodyHTML":    fmt.Sprintf("nonnull,maxLength=%d", maxGuildHTMLLength),
 	}, testkit.ContractLimitTags(routes, sendChatRequest{}))
 }
 

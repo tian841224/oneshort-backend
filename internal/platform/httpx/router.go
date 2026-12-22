@@ -38,6 +38,9 @@ type Route struct {
 	Access    Access
 	RateLimit ratelimit.Class
 	Handler   HandlerFunc
+	// ExplicitSessionCookie 由處理函式決定是否換發或清除憑證。
+	// 中介層照常記錄活動，但限流或拒絕請求時也不回寫舊 session cookie。
+	ExplicitSessionCookie bool
 	// IdempotentWithSession 讓依 IP 限流的公開寫入路由在有 session 時處理冪等鍵。
 	// 設在其他路由時，Mount 會回傳錯誤。
 	IdempotentWithSession bool
@@ -95,7 +98,8 @@ type Image struct{}
 // MountOptions 是 Mount 需要的共用元件。Resolver 與 Limiter 必填。
 type MountOptions struct {
 	Errors           ErrorWriter
-	Resolver         principal.Resolver // 把 session cookie 解析成登入者
+	Resolver         principal.Resolver       // 把 session cookie 解析成登入者
+	SessionParser    *principal.SessionParser // 與 WebSocket 握手共用，獨立掛載時可省略
 	Limiter          RateLimiter
 	Idempotency      IdempotencyStore // 可選；未提供時忽略 Idempotency-Key
 	Clock            clock.Clock      // 可選；未提供時使用系統時鐘
@@ -152,11 +156,14 @@ func Mount(group gin.IRoutes, opts MountOptions, routes []Route) error {
 		return fmt.Errorf("httpx: Mount 必須提供限流器")
 	}
 	ew := opts.Errors
-	clk := opts.Clock
-	if clk == nil {
-		clk = clock.System{}
+	parser := opts.SessionParser
+	if parser == nil {
+		clk := opts.Clock
+		if clk == nil {
+			clk = clock.System{}
+		}
+		parser = principal.NewSessionParser(opts.Resolver, clk)
 	}
-	parser := principal.NewSessionParser(opts.Resolver, clk)
 	for _, rt := range routes {
 		if err := validAccess(rt.Access); err != nil {
 			return fmt.Errorf("httpx: %s %s: %w", rt.Method, rt.Path, err)
@@ -188,7 +195,7 @@ func Mount(group gin.IRoutes, opts MountOptions, routes []Route) error {
 		if opts.Contract != nil {
 			handler = markHandlerRan(handler)
 		}
-		sessMW := session(opts.Resolver, parser, ew, opts.TrustedProxyHops)
+		sessMW := session(opts.Resolver, parser, ew, opts.TrustedProxyHops, rt.ExplicitSessionCookie)
 		accessMW := requireAccess(rt.Access, ew)
 		var chain []gin.HandlerFunc
 		if publicByIP {

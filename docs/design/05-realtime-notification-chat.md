@@ -71,13 +71,13 @@ worker（leader）的 outbox 派送者：
 - `GET /ws`：以同一顆 `oneshort_session` cookie 驗證；沒有 session 也能連線，但只能訂閱公開房間。
 - 必須通過 Origin 白名單檢查。
 - 心跳：伺服器每 30 秒 ping；收到 pong 時依 `SessionVerifyInterval`（預設 2 分鐘，避開 30 秒 session 快取週期造成每次 pong 都查資料庫）定期以原 token 呼叫 `principal.Resolver.Resolve` 重驗 session：session 失效或帳號／session ID 改變時以 4401 關閉，暫時性解析失敗則以 1013（`StatusTryAgainLater`）要求重連；有效時更新連線上的角色與權限，再呼叫 `Touch`（identity 實作，節流同 HTTP），**這就是「WebSocket 算活動」的實作點**。不能把 `Touch` 的「未延展」當作 session 仍有效。
-- Session 撤銷：收到 `rt:control` 的 `session.revoked` → 關閉該 session 的所有連線（close code 4401）。撤銷發生在哪個實例，該實例就在發布前直接關閉自己的連線，不依賴控制頻道發布成功。
+- Session 撤銷：收到 `rt:control` 的 `session.revoked` → 關閉該 session 的所有連線（close code 4401）。同一批撤銷提交後，發起端先清除整批本機快取並關閉這批 session 的所有本機連線，再逐筆發布。單筆發布失敗不影響後續發布。
 - 握手期間的撤銷：gateway 記住最近 10000 個已撤銷的 session ID，連線登記時比對，命中即以 4401 關閉。解析 session 到登記之間發生過 resync 時，已登入的連線以 1013 要求重連。resync 先清 session 快取、再更新版本與收回訂閱，期間以舊快取建立的連線會列入重驗。
 - 首次 session 驗證時間取自解析完成後、HTTP upgrade 回覆前，避免握手完成與初始化交錯時延後重驗起點。
 - **自動訂閱**：連線建立後，伺服器自動訂閱 `broadcast`；有 session 時再自動訂閱 `account:{accountId}`。客戶端不需要、也不能自己訂閱別人的 `account:` 房間。其他房間由客戶端依頁面需要訂閱，斷線重連後要重送。
 - 每帳號連線上限 10（以 Redis 計數，跨實例；Redis 不可用時退回單機計數），超過時 upgrade 直接回 429 `REQUEST_RATE_LIMITED`。
 - Redis 租約遺失或降級恢復時，升級與心跳先補登記本機存活連線，再原子檢查上限；無法重新取得名額的既有連線以 4429 關閉。單機計數最多保留 10000 個活躍帳號／IP bucket，滿載時拒絕新增 bucket，不能淘汰仍有連線的計數。
-- `/ws` 在解析 session 前以來源 IP 套用獨立的 `ws_connect` 限流（每分鐘 120 次，不與 HTTP `query` 共用 bucket），並經共用的 `principal.SessionParser` 限制同來源每分鐘最多 20 次無效 cookie 解析；普通 GET 與未完成升級的請求也受保護，超過時回 429 與 `Retry-After`，不再查 session。確認無效的 token 在 10 分鐘內再出現（parser 以 SHA-256 記住最多 10,000 個）直接當成匿名，不查詢也不計入這 20 次，同一個過期 cookie 重連不會耗盡額度。HTTP 與 gateway 各持有長存的 parser，防洪邏輯共用，不逐請求建立計數器。
+- `/ws` 在解析 session 前以來源 IP 套用獨立的 `ws_connect` 限流（每分鐘 120 次，不與 HTTP `query` 共用 bucket），並經共用的 `principal.SessionParser` 限制同來源每分鐘最多 20 次無效 cookie 解析；普通 GET 與未完成升級的請求也受保護，超過時回 429 與 `Retry-After`，不再查 session。確認無效的 token 在 10 分鐘內再出現（parser 以 SHA-256 記住最多 10,000 個）直接當成匿名，不查詢也不計入這 20 次，同一個過期 cookie 重連不會耗盡額度。同一個 API 執行個體的 HTTP 與 WebSocket 握手共用同一個解析器，包含進行中的查詢、無效 cookie 快取與每分鐘 20 次的來源 IP 額度。有效身分由各請求重新確認，避免沿用已撤銷的登入資料。
 - **沒有 session 的匿名連線**以 client IP 計數，同一 IP 最多 50 條（限流類別 `ws_anonymous`，[framework/07 §6](../framework/07-security.md#6-限流platformratelimit)；刻意變更 C31）。50 是考慮網咖、學校、公司共用 IP 的情況。
 - 單則訊息上限 8 KiB。只有會員對標準公會成員房間 `guild:{id}` 傳送 `chat.send` 時放寬到 128 KiB。上限涵蓋整個 JSON，超過時以 1009 關閉連線。
 
@@ -87,7 +87,7 @@ worker（leader）的 outbox 派送者：
 |---|---|
 | `account:{accountId}` | 本人（訪客與會員相同） |
 | `party:{partyId}` | 未關閉的隊伍狀態。允許在隊者、隊長、所屬公會會長與幹部，以及有資格的公開隊伍看房者。只有待審資格不提供房間訂閱 |
-| `party:{partyId}:chat` | 未關閉隊伍的在隊帳號可訂閱，公會隊伍另需現任會員資格。公開一般及快速隊伍的看房者須主動進入開放房，或進房時通過密碼驗證。待審或管理權本身不授予隊聊資格。訂閱帶有本次入隊或進房的訊息起點（C73、C156） |
+| `party:{partyId}:chat` | 在隊帳號可訂閱，公會隊伍另需現任會員資格。公開一般及快速隊伍的開放房或已通過密碼的房間，主動進房的看房者及主動離隊後自動留在房內的看房者也可訂閱。待審或管理權本身不授予隊聊資格。訂閱沿用本次連續可聊天期間的起點（C73、C156） |
 | `parties:public` | 任何人；只會收到 PUBLIC 隊伍的列表變動 |
 | `guild:{guildId}` | 有效公會成員 |
 | `guild:{guildId}:officers` | 會長、幹部 |
@@ -110,7 +110,7 @@ worker（leader）的 outbox 派送者：
 
   | 事件 | 撤銷 |
   |---|---|
-  | 帳號最後一個在隊角色離隊、被移出，或隊伍關閉 | 撤銷隊聊及隊伍狀態房間。單純離隊但仍有公會管理權時只撤銷隊聊。關團時另撤銷未在隊的公會管理者及看房者的狀態訂閱，並撤銷看房者原有的隊聊訂閱 |
+  | 帳號最後一個在隊角色離隊、被移出，或隊伍關閉 | 主動離隊後若仍在可聊天的房間內看房，保留隊聊與狀態訂閱。否則撤銷兩者，仍有公會管理權時只撤銷隊聊。關團時另撤銷未在隊的公會管理者及看房者的狀態訂閱，並撤銷看房者原有的隊聊訂閱 |
   | 訪客身分結束 | 在隊者依離隊規則撤銷訂閱，看房者撤銷 `party:{id}` 及原有的隊聊訂閱。房間未關閉時，其他帳號的訂閱與密碼驗證不受影響 |
   | 公開隊伍隱藏 | 同帳號沒有角色在隊的看房者撤銷 `party:{id}`，有隊聊資格者一併撤銷聊天並清除起點。仍保留進房紀錄，恢復公開後重新訂閱狀態，聊天需重新進房（C81、C156） |
   | 離開公會、被踢出公會、公會解散 | `guild:{id}`、`guild:{id}:officers`，以及該公會中他已無權觀看的公會隊伍房間 |
@@ -195,7 +195,7 @@ worker（leader）的 outbox 派送者：
 - 讀取歷史仍走 HTTP `GET /parties/{id}/messages`、`/lobby/messages`、`/guilds/{id}/messages`（重連、resync 後補資料用）。
 - 大廳與隊聊發言都須有有效 session，訪客與會員都能使用。發言交易先由 `identity.LockCurrentCharacter` 重驗 session 與目前角色。沒有目前角色時回 `IDENTITY_CURRENT_CHARACTER_REQUIRED`。公會聊天限現任成員，發言及重送均須先重驗目前角色，再以 `guild.LockMemberRole` 鎖定有效公會與成員資格。失去資格後重送也會回 `ACCESS_FORBIDDEN`。
 - 一般與快速隊伍發言（含重送）還須透過 `party.LockChatSender` 核對目前角色的在隊資格，或公開隊伍的有效看房隊聊資格（C156）。公會隊伍先鎖公會與成員以核對最新資格，未在隊的會長或幹部不能發言。帳號有讀取權時，切角仍可收訊息，但不能代替其他角色發言。發言或訂閱不符資格時回 `ACCESS_FORBIDDEN`。同帳號每秒可發 1 則隊聊，可突發 5 則，與大廳額度分開。只要指向合法隊聊房間，即使識別碼或本文欄位無效，仍使用隊聊額度。合法的純空白訊息不計次。
-- 隊聊歷史在同一份唯讀交易快照中透過 `party.GetChatAfterID` 取得帳號的資格與起點，無資格或已關團回 404 `PARTY_NOT_FOUND`。成員沿用本次連續在隊起點。看房者從本次進房起算，轉為成員時沿用有效起點。失去看房隊聊資格後重新進房才重算（C73、C156）。HTTP 與 gateway 均排除編號小於或等於起點的訊息，包含其他實例延遲發布的訊息。
+- 隊聊歷史在同一份唯讀交易快照中透過 `party.GetChatAfterID` 取得帳號的資格與起點，無資格或已關團回 404 `PARTY_NOT_FOUND`。成員沿用本次連續在隊起點。看房者從本次進房起算，轉為成員或主動離隊後繼續在房內看房且仍可聊天時，沿用有效起點。失去看房隊聊資格後重新進房才重算（C73、C156）。HTTP 與 gateway 均排除編號小於或等於起點的訊息，包含其他實例延遲發布的訊息。
 - 保留：隊伍與大廳最近 100 則、最多 24 小時；公會最近 100 則、最多 7 天（C174）。私訊保留 7 天，依發送時間逐則到期，不限總則數。大廳歷史公開讀取。大廳與隊聊皆在可見期間內取最新 100 則，由舊到新回傳 `{items, next_cursor: null}`，不提供游標或自訂筆數。每則包含 `{message_id, body, sender, created_at}`，`message_id` 是十進位字串，`sender` 為 `{id, name, job_class_id, level}`。`messaging.chat-retention` 每 10 分鐘分批刪除過期訊息。
 - 公會歷史與資格查詢共用唯讀快照。非成員、已停用或不存在的公會回 404 `GUILD_NOT_FOUND`。現任成員可讀加入前的訊息，先依 `created_at DESC, id DESC` 取未滿 7 天的最新 100 則，再依 `cursor` 往前翻。每頁 `limit` 預設 20，範圍 1–100，回傳順序由舊到新。訊息欄位與隊聊相同，本文改用 `body_html`。沒有更早的訊息時 `next_cursor` 為 null。
 - 訪客登出、過期或登入既有會員後，大廳與隊聊訊息仍以原訪客角色顯示，保留原文與發送時間。登入不會重算期限，也不會讓會員取得訪客的隊聊權限。註冊新會員時沿用同一角色（C74、C86）。
@@ -203,7 +203,7 @@ worker（leader）的 outbox 派送者：
 - 公開 view `messaging.party_chat_activity_v(party_id, created_at, message_id)` 只列隊伍聊天。閒置掃描透過房間歷史索引讀取最新時間，入隊時透過 `chat_messages_party_id_idx`（僅 PARTY，`channel_id, id DESC`）讀取最新訊息編號。發言只讀取並鎖定成員或看房者資格，不寫入隊伍資料。見 [ADR-DRAFT-20](../adr/ADR-DRAFT-20-party-chat-visibility.md)。
 - 同帳號的不同 session 和 WebSocket 連線共用同一頻道類型的額度。隊聊與公會聊天分開計算，各可連發 5 則，每秒恢復 1 則。類別與數值見 [framework/07 §6](../framework/07-security.md#6-限流platformratelimit)（大廳 `chat_lobby`、隊伍與私訊共用 `chat_party`、公會 `chat_guild`）。
 - 內容（已確認）：
-  - **隊伍、大廳、私訊**：純文字，存 `body`，原樣儲存、前端以文字渲染；上限 2000 Unicode 字元。
+  - **隊伍、大廳、私訊**：純文字，存 `body`，原樣儲存、前端以文字渲染。去除前後空白後最多 2000 個 Unicode 字元。
   - **公會**：允許 HTML，只儲存清洗後的 `body_html` 和原文雜湊 `body_html_sha256`。發言時以 `platform/sanitize` 的公會 HTML 白名單清洗（與公會公告同一份 policy）。JSON 解碼後的原文含零字元（U+0000），或清洗後沒有可見文字，均回 `REQUEST_VALIDATION_FAILED`，不寫入也不推播。前端以 HTML 渲染。
   - **公會長度**（已確認 Q19，C33）：以清洗後**看得到的文字**計，上限 10000 字元；另外清洗後的 HTML 全長上限 20000 字元，防止用大量標籤塞爆。
   - 新增的公會訊息須有 `body_html` 和 32 位元組的 `body_html_sha256`，`body` 為 NULL。舊資料若無原文雜湊，查詢時重新清洗且不可重送。其他頻道的兩個 HTML 相關欄位均為 NULL，純文字 `body` 去除前後 Unicode 空白後須為 1～2000 字元。
@@ -296,7 +296,7 @@ messaging 向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.ClientO
 - 公開一般與快速隊伍的狀態更新送給成員與符合資格的看房者。隊聊送給在隊帳號及有隊聊資格的看房者（C34、C156）。公會隊伍只送給在該公會具有對應訂閱資格的現任成員。
 - 公會更新只給現任成員；幹部專屬更新（例如有新的加入申請）只給會長與幹部。
 - 公開隊伍列表的更新**不包含**公會隊伍；公會隊伍的列表更新只給該公會。
-- 離隊、被踢、隊伍關閉、離開公會、被降職、公會解散後，立即停止收到對應的私密更新與聊天，包括已經排隊但還沒送出的。
+- 離房、被踢、隊伍關閉、離開公會、被降職或公會解散而失去資格後，立即停止收到對應的私密更新與聊天，包括已經排隊但還沒送出的。主動離隊後仍有角色留在可聊天的房間內時，保留聊天權限。離房後重新進房只顯示新起點以後的訊息。
 - 權限一律以當下最新資料判斷；查不到或資料矛盾時拒絕。
 - 登入、登出、切換身分後要重新連線；舊連線不會自動換成新身分。登入失效、被撤銷時連線會被關閉。
 - 即時更新不保證每則都送到：斷線或處理太慢時可能漏掉，重新連線後應重新讀取隊伍、通知與聊天歷史。
@@ -311,7 +311,7 @@ messaging 向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.ClientO
 | 長度上限 | 2000 字 | 2000 字 | 10000 字（見 [公會業務規則](04-guild.md#附錄公會業務規則) §8） | 2000 字 |
 | 歷史 | 最近 100 則、24 小時 | 自本次有效入隊或進房起點之後，最近 100 則、24 小時 | 最近 100 則、7 天，含加入前的訊息 | 最近 7 天 |
 
-- 大廳、隊聊與私訊去除前後空白後計算字數，全空白訊息直接忽略。公會以清洗後的可見文字計算，另限清洗後 HTML 最多 20000 字，沒有可見文字就拒絕。各頻道超過上限均回「訊息過長」。
+- 大廳、隊聊與私訊去除前後空白後計算字數，全空白訊息直接忽略。公會以清洗後的可見文字計算，另限清洗後 HTML 最多 20000 字，沒有可見文字就拒絕。各頻道超過上限均回「訊息過長」。 `chat.send` 的 `body` 和 `body_html` 以契約欄位說明標示處理後的限制，不對原字串套用 `maxLength`。整個 WebSocket 訊息仍受 §2 的大小限制。
 - 大廳歷史固定讀取最新 100 則。
 - 聊天是即時訊息，不會變成個人通知。
 - 訪客結束身分後，發言仍以原訪客名字顯示，依上表期限保留（C86）。
@@ -372,7 +372,7 @@ messaging 向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.ClientO
 
 申請、審核與取消（3.3）實際送出的事件名稱、payload 與通知對照見 [design/03 §11](03-party.md#11-33-的申請審核與取消契約與決定)。
 
-隊伍設定、席位、離隊與踢人送 `party.updated {party_id, revision}` 到隊伍房間。真實角色離開另送 `party.member_left {party_id, revision}`，同帳號一次離開多個角色只送一次。隊長收到一筆 `party.member_left` 通知（含 `character_ids` 和 `reason`，本人離隊不送），被踢者另收到 `party.member_kicked`。帳號最後一個角色離開才撤銷隊聊，保有公會管理權時仍可訂閱狀態。額滿、重開空位的 `party.status_changed` 和設定、席位變動都不留存個人通知。
+隊伍設定、席位、離隊與踢人送 `party.updated {party_id, revision}` 到隊伍房間。真實角色離開另送 `party.member_left {party_id, revision}`，同帳號一次離開多個角色只送一次。隊長收到一筆 `party.member_left` 通知（含 `character_ids` 和 `reason`，本人離隊不送），被踢者另收到 `party.member_kicked`。帳號失去最後一個有隊聊資格的角色時撤銷隊聊，保有公會管理權時仍可訂閱狀態。額滿、重開空位的 `party.status_changed` 和設定、席位變動都不留存個人通知。
 
 整隊編輯移出玩家時，沿用上述離隊事件與隊長通知。被移出者收到不可關閉的個人通知 `party.member_removed`，`data` 包含 `party_id`、該帳號被移出的 `character_ids` 與 `reason="REMOVED_BY_EDIT"`，操作者為隊長角色或代為操作的公會管理者目前角色。同帳號一次只收到一筆，即使仍有其他角色在隊也會通知。操作者移除自己的分身不通知自己。換格與手動佔位的變動都不送離隊事件或個人通知。個人通知沿用 `notification.created` 推播。
 

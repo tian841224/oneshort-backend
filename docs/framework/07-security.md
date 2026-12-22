@@ -24,7 +24,7 @@ covers:
 
 規則：
 - 第 2 層一定在**寫入的同一個交易內**、讀取最新資料後判斷（不用快取、不用交易外的讀取結果）。
-- 當已儲存的冪等回應包含受目前職務保護的資料，重放前也要向業務模組確認現在仍可讀取。配對草案、確認建隊與 BOSS 設定寫入路由使用 `httpx.Route.AuthorizeReplay`，依最新職務判斷。授權失敗或查詢失敗都不回傳舊內容，見 [ADR-DRAFT-24](../adr/ADR-DRAFT-24-idempotent-replay-authorization.md)。
+- 當已儲存的冪等回應包含受目前職務保護的資料，重放前也要向業務模組確認現在仍可讀取。配對草案、確認建隊、BOSS 設定，以及回傳隊伍詳情或席位的整隊編輯、修改設定、新增及修改席位路由使用 `httpx.Route.AuthorizeReplay`，依最新職務判斷。授權失敗或查詢失敗都不回傳舊內容，見 [ADR-DRAFT-24](../adr/ADR-DRAFT-24-idempotent-replay-authorization.md)。
 - 公告、跑馬燈與問題回報管理路由在 `AccessAdmin` 之外還要重驗 session 和管理員身分。管理查詢在讀取內容的同一份快照使用 `identity.GetCurrentPrincipal`。寫入在交易內使用 `identity.LockSession`，重放前透過 `AuthorizeReplay` 使用 `identity.GetCurrentPrincipal`。即使快取尚未更新，也不能讓已撤權者取得停用內容、作者、聯絡方式或回報帳號。
 - 前端按鈕的顯示與否不是授權。
 - 「存在但你無權看」一律回 404（例如非成員查看公會隊伍），避免洩漏存在與否；業務規則附錄明確要求 403 的情況（例如密碼隊伍詳情）照附錄。
@@ -71,14 +71,14 @@ func From(ctx context.Context) Principal
 - 快速登入先區分註冊與登入。註冊撞號一律在比對原帳號的 PIN 前拒絕，不能消耗 PIN 驗證額度、結束訪客或換發會員 session。HTTP 路由限流仍適用。舊版完整角色資料視為註冊，詳見 [身分與登入 §4.2](../design/02-identity-and-session.md)。
 - 他人觸發的變更不換 token：封禁 → 撤銷該帳號所有 session；管理員權限變更 → 廣播 `account.sessions_invalidated` 讓各實例清快取（見 [design/02 §3](../design/02-identity-and-session.md#3-session)）。
 - Discord OAuth：state 與 PKCE verifier 放短效（5 分鐘）HttpOnly cookie；callback 驗證後立即清除。
-- 訪客以 Discord 登入時，簽章 cookie 額外綁定原訪客 session。未綁定的 Discord 另發 5 分鐘、限確認路徑的 HttpOnly 授權 cookie，資料庫只存雜湊。由原訪客帶同次授權編號完成確認，細節見 [ADR-DRAFT-42](../adr/ADR-DRAFT-42-discord-upgrade-confirmation.md)。
+- 訪客以 Discord 登入時，簽章 cookie 額外綁定原訪客 session。未綁定的 Discord 另發 5 分鐘、限確認路徑的 HttpOnly 授權 cookie，資料庫只存雜湊。由原訪客帶同次授權編號完成確認，細節見 [ADR-DRAFT-44](../adr/ADR-DRAFT-44-discord-upgrade-confirmation.md)。
 
 ## 5. CSRF 與 CORS
 
 - 除下列例外，一般路由的非安全方法（POST／PUT／PATCH／DELETE）必須帶白名單內的 `Origin`，否則 403 `ACCESS_ORIGIN_REJECTED`；沒帶 `Origin` 也一樣拒絕（`httpx.CORS`，在 session 解析之前執行，被拒絕的請求不會查資料庫）。
 - `httpx.MountWithCORS` 只允許已註冊 `VerifyWebhook` 的 `POST /webhooks/telegram` 省略 `Origin`。若有此標頭必須唯一且在白名單內。停用時回 404。啟用時先驗證唯一的 `X-Telegram-Bot-Api-Secret-Token`，以 SHA-256 摘要做常數時間比對。缺漏、重複或錯誤回 401。忽略 cookie 與 `Idempotency-Key`，只接受指定本人私訊並在交易內重驗系統作者，見 [design/06 §3.1](../design/06-supporting-modules.md#31-telegram-機器人)。
 - WebSocket 握手同樣檢查 Origin。
-- WebSocket 的 session 解析使用與 HTTP 共用的 `principal.SessionParser` 無效 cookie 防洪；同來源每分鐘 20 次無效解析後，在查詢前回 429。確認無效的 token 以 SHA-256 記在 parser 的有界快取（最多 10,000 筆、10 分鐘），期間內同一個 token 再出現直接當成匿名，不查詢也不再計入額度；不同的無效 token 仍逐一計數。升級前另外以來源 IP 套用獨立的 `ws_connect` 請求限流（不與 HTTP `query` 共用額度），同時連線數不能代替請求速率限制。
+- WebSocket 的 session 解析使用與 HTTP 共用的 `principal.SessionParser` 無效 cookie 防洪；同來源每分鐘 20 次無效解析後，在查詢前回 429。確認無效的 token 以 SHA-256 記在 parser 的有界快取（最多 10,000 筆、10 分鐘），期間內同一個 token 再出現直接當成匿名，不查詢也不再計入額度；不同的無效 token 仍逐一計數。同一執行個體以 token 雜湊合併進行中的解析，最多登記 10,000 筆。等待者仍要通過來源 IP 檢查，也可單獨取消等待。發起者取消導致解析失敗時，其他請求可重新查詢。登記表滿時，新 token 仍照常檢查及解析，確認無效時只記一次。升級前另外以來源 IP 套用獨立的 `ws_connect` 請求限流（不與 HTTP `query` 共用額度），同時連線數不能代替請求速率限制。
 - CORS 只允許設定中的 origin，`Allow-Credentials: true`。
 
 ## 5.1 安全標頭與富文字渲染
@@ -123,6 +123,7 @@ func From(ctx context.Context) Principal
 | `ws_anonymous` | 同一 IP 同時 50 條連線 | 沒有 session 的 WebSocket 連線（gateway 在 upgrade 前檢查；這是同時連線數，不是速率） |
 
 - PIN 錯誤節流獨立於 HTTP 限流類別表之外，由 `internal/identity` 以 Redis Lua + TTL（出錯時退回單機記憶體）實作，依來源 IP 與全站失敗次數節流、不鎖本人，規則見 [design/02 §4.2](../design/02-identity-and-session.md#pin-錯誤節流刻意變更-c482026-12-02-tian-確認) 與 [ADR-DRAFT-15](../adr/ADR-DRAFT-15-redis-pin-throttling.md)。
+- 一般門檻觸發鎖定時，同步寫入 `:normal_lock` 短效紀錄，值須與該層的完整鎖定狀態相符。退額時若紀錄缺少或不符，依較嚴格的警戒門檻判定，避免混用舊版本或紀錄被淘汰時提早解除鎖定。單機模式直接保存鎖定時的門檻。
 - 類別由路由在程式碼宣告（`httpx.Route.RateLimit`，值是 `ratelimit.Class`）。沒有宣告的 GET、HEAD 用 `query`，其他方法用 `write`。`httpx.Mount` 遇到不在表中的類別時啟動失敗。
 - 超過限制回 429 `REQUEST_RATE_LIMITED` 並附 `Retry-After`（秒，無條件進位）。冪等處理與 handler 都在這些檢查之後。公開且依 IP 限流的寫入只有明確啟用 `IdempotentWithSession` 且有 session 時才處理冪等鍵。
 - 實作（2026-12-03，roadmap 1.1）：Redis Lua 腳本一次判斷一個類別的所有規則，全部通過才扣額度（被擋的請求不消耗額度）；key 是 `rl:{<類別>:<對象>}:<規則序號>`，額度回滿時自動過期。時間來自注入的 clock，不用 Redis 的 `TIME`。Redis 出錯後 5 秒內直接用記憶體計算，不再等 Redis 逾時；切換與恢復各寫一次 log。`party_password` 與 `guild_password` 透過 `Reservation.Refund` 退還額度（GCRA 的 tat 往回推一個間隔，推回後不晚於現在就刪除紀錄，所以退還不會讓額度超過上限）。退還不受請求取消影響，Redis 仍有逾時限制，失敗時記錄警告。`chat_*`、`ws_anonymous` 隨各自的階段加入。

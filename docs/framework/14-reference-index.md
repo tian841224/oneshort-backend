@@ -40,6 +40,7 @@
 | 唯讀查詢（直接 sqlcgen 轉回應、LEFT JOIN 可為 NULL 的欄位、session 失效時回平台錯誤）（1.4、1.5） | `internal/identity/query.go`、`db/queries/identity/me.sql`、`quick_login.sql` | 不經快取，從資料庫即時讀取 |
 | 每實例記憶體快取（LRU + TTL、雙索引）與單元測試（1.4） | `internal/identity/session_cache.go`、`session_cache_test.go` | 只放可在 TTL 內容忍過期的資料；正確性仍以資料庫為準 |
 | 先上鎖聚合根再改子資料、commit 後才做 Redis 廣播（1.4） | `internal/identity/session.go` 的 `Logout` | 交易內只寫資料庫；廣播失敗只記 log；`:execrows` 判斷這次是否真的撤銷 |
+| 合併同一個 session 的並行解析 | `internal/platform/principal/session_parser.go`、`session_parser_test.go` | 依 token 雜湊共用進行中的查詢，來源 IP 各自檢查。用 `testing/synctest` 驗證並行及取消等待 |
 | 寫入用例的上鎖與重讀、錯誤結果仍須 commit 的交易控制（1.5） | `internal/identity/quick_login.go` | 交易外檢查 PIN 節流與驗證 PIN；交易內鎖帳號與角色、重讀驗證；封禁命中時撤銷全部 session 並於 commit 後回業務錯誤 |
 | Redis Lua 節流與單機記憶體退回（1.5） | `internal/identity/throttle.go`、`throttle_integration_test.go` | 以注入的 clock 與 PX TTL 自動過期；Redis 連不上時退回單機記憶體，不阻擋服務 |
 | 並發測試（唯一約束擋下競爭）（1.5） | `internal/identity/quick_login_integration_test.go` 的 `TestQuickLogin_ConcurrentCodeRegistrationAndGuestUpgrade` | `testkit.RunConcurrently` |
@@ -102,7 +103,7 @@
 | 訪客隊長交接與隊伍回滾（3.9） | `internal/party/domain/guest_expiry.go`、`internal/party/guest_expiry.go`、`internal/app/party_guest_conflict_integration_test.go` | 依席位順序略過手動佔位，無人接任才關團。驗證會員原有席位與申請不變，提交失敗時訪客仍是隊長 |
 | 訪客過期的帳號隔離（3.9） | `db/queries/party/guest_expiry.sql`、`internal/party/guest_expiry_integration_test.go`、`internal/app/party_guest_expiry_integration_test.go` | 訪客建隊並接受會員申請，登出或過期後由會員接任。驗證只取消該訪客的待審申請、清除其看房紀錄與密碼授權，重試不會重複發送事件 |
 | 整隊編輯（3.5） | `internal/party/domain/replace.go`、`replace_conflict.go`、`internal/party/replace.go`、`internal/app/party_replace_integration_test.go` | 先比對原名單和版本，再依最終名單區分換格與離隊。延遲約束支援交換，按帳號合併通知及撤銷訂閱 |
-| 看房與狀態訂閱（3.6） | `internal/party/visitor.go`、`internal/party/access.go`、`db/queries/party/read.sql`、`internal/app/party_visitor_ws_integration_test.go` | 同帳號在同房共用驗證，詳情與房間授權共用資格查詢。看房者失去資格時撤銷狀態訂閱。帳號最後一個在隊角色離開時撤銷狀態與聊天訂閱，恢復看房後須重新訂閱狀態 |
+| 看房與狀態訂閱（3.6） | `internal/party/visitor.go`、`internal/party/access.go`、`db/queries/party/read.sql`、`internal/app/party_visitor_ws_integration_test.go` | 同帳號在同房共用驗證，詳情與房間授權共用資格查詢。看房者失去資格時撤銷狀態訂閱。主動離隊後仍在可聊天的房間內時保留起點與訂閱，最後離房才撤銷狀態與聊天訂閱 |
 | 隊伍可見狀態與閒置掃描（3.8） | `internal/party/domain/lifecycle.go`、`internal/party/lifecycle.go`、`db/queries/party/lifecycle.sql`、`internal/app/party_lifecycle_integration_test.go` | 候選分頁，逐隊跳過已上鎖的列，等待發言提交後重讀。驗證多批重試、排程延遲與最後提醒寫入耗時 |
 | 隊伍關閉與唯讀名單（3.8） | `internal/party/close.go`、`db/queries/party/close.sql`、`db/queries/party/read.sql`、`internal/app/party_closed_read_integration_test.go` | 同一交易結束成員資格、清隊聊與退訂。依關團離隊原因還原席位，保留 72 小時 |
 | 確認與解散等鎖期間的通知（3.8） | `internal/identity/session.go`、`internal/app/party_lifecycle_activity_integration_test.go`、[ADR-DRAFT-21](../adr/ADR-DRAFT-21-session-lock-and-party-notifications.md) | 先確認實際卡在隊伍鎖，再由持有隊伍鎖的交易寫入同一帳號的通知 |

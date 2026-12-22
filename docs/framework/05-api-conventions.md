@@ -167,6 +167,7 @@ type Error struct {
 - 一般路由的非 GET／HEAD／OPTIONS 請求必須帶白名單內的 `Origin`，否則回 403 `ACCESS_ORIGIN_REJECTED`。
 - `POST /webhooks/telegram` 是唯一可省略 `Origin` 的寫入路由。有帶時仍限單一白名單來源。`Route.VerifyWebhook` 使用密鑰驗證，略過網站 cookie、session 解析和 `Idempotency-Key`。對應的 `public` 路由只能使用一般寫入限流，驗證成功後按 IP 計算。見 [ADR-DRAFT-30](../adr/ADR-DRAFT-30-telegram-webhook.md)。
 - CORS：`Access-Control-Allow-Credentials: true`，開放前端讀取 `X-Request-ID`、`X-Oneshort-Session`、`Retry-After`、`Idempotent-Replayed` 四個回應標頭，允許的 origin 由環境設定 `HTTP.AllowedOrigins` 決定（見 [09 §1](09-operations.md#1-設定internalplatformconfig)）。
+- 快速登入、Discord 回呼及確認升級宣告 `ExplicitSessionCookie: true`。中介層仍會記錄 session 活動，但不把舊憑證放回瀏覽器，避免較晚收到的錯誤或 202 覆蓋另一分頁已取得的新憑證。這項限制也適用於處理函式執行前的 429。
 - `X-Oneshort-Session: changed` **只在 session token 換發（登入、建立訪客、升級）或清除（登出、因封禁結束訪客）時**加上，前端據此重建 WebSocket。Discord 回呼與確認升級若回 403，僅實際結束訪客時通知，因其他會員遭封禁或來源遭拒時不帶此標頭。滑動延展時重設 cookie 期限**不**加這個標頭（token 沒變，連線不需要重建）。
 
 ## 7. 存取等級（`httpx.Route.Access`）
