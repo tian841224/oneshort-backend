@@ -37,7 +37,7 @@ func (f *failingSessionPublisher) PublishSessionRevoked(ctx context.Context, id 
 	return f.err
 }
 
-func newSessionModule(t *testing.T, remote identity.SessionBroadcaster, closeLocal func(uuid.UUID)) (*identity.Module, *bytes.Buffer) {
+func newSessionModule(t *testing.T, remote identity.SessionBroadcaster, closeLocal func(uuid.UUID)) (*identity.Module, *bytes.Buffer, *db.Pool) {
 	t.Helper()
 	pool := newDB(t)
 	tx := db.NewRunner(pool, db.Hooks{})
@@ -46,12 +46,12 @@ func newSessionModule(t *testing.T, remote identity.SessionBroadcaster, closeLoc
 	return identity.New(identity.Deps{
 		Pool: pool, Tx: tx, Clock: testkit.NewClock(), Logger: logger, PINPepper: "test-pin-pepper",
 		Sessions: remote, CloseLocalSession: closeLocal, AllowDevSessions: true,
-	}), &logs
+	}), &logs, pool
 }
 
 func loginSession(t *testing.T, m *identity.Module) (string, principal.Principal) {
 	t.Helper()
-	res, err := m.CreateDevSession(t.Context(), principal.Principal{}, identity.CreateDevSessionInput{Code: "LOCAL1"})
+	res, err := m.CreateDevSession(t.Context(), principal.Principal{}, identity.CreateDevSessionInput{AccountName: "LOCAL1"})
 	require.NoError(t, err)
 	p, err := m.Resolve(t.Context(), res.Token)
 	require.NoError(t, err)
@@ -62,7 +62,7 @@ func loginSession(t *testing.T, m *identity.Module) (string, principal.Principal
 func TestSessionBroadcaster_ClosesLocalConnectionsEvenWhenPublishFails(t *testing.T) {
 	remote := &failingSessionPublisher{err: errors.New("redis 無法連線")}
 	var closed []uuid.UUID
-	m, logs := newSessionModule(t, remote, func(id uuid.UUID) { closed = append(closed, id) })
+	m, logs, _ := newSessionModule(t, remote, func(id uuid.UUID) { closed = append(closed, id) })
 	token, p := loginSession(t, m)
 
 	require.NoError(t, m.Logout(t.Context(), token))
@@ -73,10 +73,10 @@ func TestSessionBroadcaster_ClosesLocalConnectionsEvenWhenPublishFails(t *testin
 
 func TestSessionBroadcaster_WithoutGatewayOnlyPublishes(t *testing.T) {
 	remote := &recordingBroadcaster{}
-	m, _ := newSessionModule(t, remote, nil)
+	m, _, _ := newSessionModule(t, remote, nil)
 	_, p := loginSession(t, m)
 	admin := true
-	_, err := m.CreateDevSession(t.Context(), p, identity.CreateDevSessionInput{Code: "LOCAL1", IsAdmin: &admin})
+	_, err := m.CreateDevSession(t.Context(), p, identity.CreateDevSessionInput{AccountName: "LOCAL1", IsAdmin: &admin})
 	require.NoError(t, err)
 	require.Equal(t, []uuid.UUID{p.SessionID}, remote.sessions())
 	require.Equal(t, []uuid.UUID{p.AccountID}, remote.accounts())
@@ -86,20 +86,22 @@ func TestSessionBroadcaster_AllLocalConnectionsCloseBeforePublishing(t *testing.
 	ctx := t.Context()
 	var closed []uuid.UUID
 	remote := &failingSessionPublisher{err: errors.New("redis 無法連線")}
-	m, _ := newSessionModule(t, remote, func(id uuid.UUID) { closed = append(closed, id) })
+	m, _, pool := newSessionModule(t, remote, func(id uuid.UUID) { closed = append(closed, id) })
 	_, first := loginSession(t, m)
 	_, second := loginSession(t, m)
 	require.NotEqual(t, first.SessionID, second.SessionID)
 	ids := []uuid.UUID{first.SessionID, second.SessionID}
 	ip := netip.MustParseAddr("203.0.113.5")
 	pin := "1234"
-	changed, err := m.UpdatePIN(ctx, first, identity.UpdatePINInput{PIN: pin, IP: ip})
+	remote.onRevoke = func() { require.ElementsMatch(t, ids, closed) }
+	_, err := pool.Exec(ctx, `UPDATE identity.accounts SET pin_hash = NULL, account_name = NULL WHERE id = $1`, first.AccountID)
+	require.NoError(t, err)
+	changed, err := m.UpdatePIN(ctx, first, identity.UpdatePINInput{PIN: pin, AccountName: ptrStr("LOCAL1"), IP: ip})
 	require.NoError(t, err)
 	require.False(t, changed)
 	require.Empty(t, closed)
 	require.Empty(t, remote.sessions())
 
-	remote.onRevoke = func() { require.ElementsMatch(t, ids, closed) }
 	changed, err = m.UpdatePIN(ctx, first, identity.UpdatePINInput{PIN: "5678", CurrentPIN: &pin, IP: ip})
 	require.NoError(t, err)
 	require.True(t, changed)

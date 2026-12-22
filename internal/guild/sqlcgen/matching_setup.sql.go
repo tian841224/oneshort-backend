@@ -222,7 +222,7 @@ const listAccountGuildPreferences = `-- name: ListAccountGuildPreferences :many
 SELECT
     p.character_id,
     c.name AS character_name,
-    c.code AS character_code,
+    c.player_code,
     c.job_class_id,
     c.level,
     p.boss_ids,
@@ -249,7 +249,7 @@ type ListAccountGuildPreferencesParams struct {
 type ListAccountGuildPreferencesRow struct {
 	CharacterID       uuid.UUID
 	CharacterName     string
-	CharacterCode     *string
+	PlayerCode        *string
 	JobClassID        int16
 	Level             int16
 	BossIds           []uuid.UUID
@@ -271,7 +271,7 @@ func (q *Queries) ListAccountGuildPreferences(ctx context.Context, arg ListAccou
 		if err := rows.Scan(
 			&i.CharacterID,
 			&i.CharacterName,
-			&i.CharacterCode,
+			&i.PlayerCode,
 			&i.JobClassID,
 			&i.Level,
 			&i.BossIds,
@@ -436,7 +436,7 @@ SELECT
     gm.role AS member_role,
     p.character_id,
     c.name AS character_name,
-    c.code AS character_code,
+    c.player_code,
     c.job_class_id,
     c.level,
     p.boss_ids,
@@ -466,7 +466,7 @@ type ListGuildMatchCandidatesRow struct {
 	MemberRole        string
 	CharacterID       uuid.UUID
 	CharacterName     string
-	CharacterCode     *string
+	PlayerCode        *string
 	JobClassID        int16
 	Level             int16
 	BossIds           []uuid.UUID
@@ -490,7 +490,7 @@ func (q *Queries) ListGuildMatchCandidates(ctx context.Context, arg ListGuildMat
 			&i.MemberRole,
 			&i.CharacterID,
 			&i.CharacterName,
-			&i.CharacterCode,
+			&i.PlayerCode,
 			&i.JobClassID,
 			&i.Level,
 			&i.BossIds,

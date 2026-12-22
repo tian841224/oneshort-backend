@@ -19,7 +19,7 @@ func (m *Module) enqueueCharacterUpdated(ctx context.Context, tx db.Tx, c Charac
 		events.TypeCharacterUpdated,
 		events.CharacterUpdated{
 			CharacterID: c.ID,
-			Code:        c.Code,
+			PlayerCode:  c.PlayerCode,
 			Name:        c.Name,
 			JobClassID:  c.JobClassID,
 			Level:       c.Level,

@@ -295,6 +295,8 @@
           "IDEMPOTENCY_KEY_INVALID",
           "IDEMPOTENCY_KEY_MISMATCH",
           "IDENTITY_ACCOUNT_BANNED",
+          "IDENTITY_ACCOUNT_NAME_INVALID",
+          "IDENTITY_ACCOUNT_NAME_TAKEN",
           "IDENTITY_ALREADY_AUTHENTICATED",
           "IDENTITY_BAN_ADMIN_PROTECTED",
           "IDENTITY_BAN_CONFLICT",
@@ -302,11 +304,8 @@
           "IDENTITY_BAN_NOT_FOUND",
           "IDENTITY_CHARACTER_NOT_FOUND",
           "IDENTITY_CHARACTER_UNAVAILABLE",
-          "IDENTITY_CODE_INVALID",
-          "IDENTITY_CODE_TAKEN",
           "IDENTITY_CURRENT_CHARACTER_REQUIRED",
           "IDENTITY_DISCORD_ALREADY_LINKED",
-          "IDENTITY_DISCORD_ONLY",
           "IDENTITY_DISCORD_TAKEN",
           "IDENTITY_DISCORD_UNAVAILABLE",
           "IDENTITY_INVALID_CREDENTIALS",
@@ -383,12 +382,6 @@
             "format": "uuid",
             "type": "string"
           },
-          "code": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "is_active": {
             "type": "boolean"
           },
@@ -402,15 +395,21 @@
           },
           "name": {
             "type": "string"
+          },
+          "player_code": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
           "character_id",
-          "code",
           "is_active",
           "job_class_id",
           "level",
-          "name"
+          "name",
+          "player_code"
         ],
         "type": "object"
       },
@@ -456,13 +455,20 @@
           },
           "name": {
             "type": "string"
+          },
+          "player_code": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
           "id",
           "job_class_id",
           "level",
-          "name"
+          "name",
+          "player_code"
         ],
         "type": "object"
       },
@@ -685,12 +691,6 @@
       },
       "EventsNotificationActor": {
         "properties": {
-          "code": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "id": {
             "format": "uuid",
             "type": "string"
@@ -705,14 +705,20 @@
           },
           "name": {
             "type": "string"
+          },
+          "player_code": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
-          "code",
           "id",
           "job_class_id",
           "level",
-          "name"
+          "name",
+          "player_code"
         ],
         "type": "object"
       },
@@ -1272,12 +1278,6 @@
             },
             "type": "array"
           },
-          "character_code": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "character_id": {
             "format": "uuid",
             "type": "string"
@@ -1296,6 +1296,12 @@
             "format": "int32",
             "type": "integer"
           },
+          "player_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "time_slots": {
             "items": {
               "format": "int64",
@@ -1311,12 +1317,12 @@
         "required": [
           "auto_schedule",
           "boss_ids",
-          "character_code",
           "character_id",
           "character_name",
           "confirmed_this_week",
           "job_class_id",
           "level",
+          "player_code",
           "time_slots",
           "updated_at"
         ],
@@ -1771,12 +1777,6 @@
             },
             "type": "array"
           },
-          "character_code": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "character_id": {
             "format": "uuid",
             "type": "string"
@@ -1798,6 +1798,12 @@
           "member_role": {
             "$ref": "#/components/schemas/GuildRole"
           },
+          "player_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "time_slots": {
             "items": {
               "format": "int64",
@@ -1814,13 +1820,13 @@
           "account_id",
           "auto_schedule",
           "boss_ids",
-          "character_code",
           "character_id",
           "character_name",
           "confirmed_this_week",
           "job_class_id",
           "level",
           "member_role",
+          "player_code",
           "time_slots",
           "updated_at"
         ],
@@ -2202,6 +2208,13 @@
             "format": "date-time",
             "type": "string"
           },
+          "player_code": {
+            "description": "display_name 所屬角色的玩家代碼。尚未填寫時為 null。",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "role": {
             "$ref": "#/components/schemas/GuildRole"
           }
@@ -2210,6 +2223,7 @@
           "account_id",
           "display_name",
           "joined_at",
+          "player_code",
           "role"
         ],
         "type": "object"
@@ -2400,13 +2414,21 @@
           "id": {
             "format": "uuid",
             "type": "string"
+          },
+          "player_code": {
+            "description": "display_name 所屬角色的玩家代碼。尚未填寫時為 null。",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
           "account_id",
           "created_at",
           "display_name",
-          "id"
+          "id",
+          "player_code"
         ],
         "type": "object"
       },
@@ -2862,13 +2884,21 @@
           },
           "name": {
             "type": "string"
+          },
+          "player_code": {
+            "description": "公開的遊戲玩家代碼。訪客或尚未填寫的角色為 null，不能用來登入。",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
           "id",
           "job_class_id",
           "level",
-          "name"
+          "name",
+          "player_code"
         ],
         "type": "object"
       },
@@ -2895,12 +2925,6 @@
       },
       "IdentityCharacterResponse": {
         "properties": {
-          "code": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -2934,7 +2958,7 @@
             "type": "string"
           },
           "player_code": {
-            "description": "僅本人可查看的遊戲玩家代碼，未填或已釋放時為 null。",
+            "description": "公開的遊戲玩家代碼。訪客、尚未填寫或已釋放時為 null，不能用來登入。",
             "type": [
               "string",
               "null"
@@ -2946,7 +2970,6 @@
           }
         },
         "required": [
-          "code",
           "created_at",
           "icon_version",
           "id",
@@ -2962,12 +2985,6 @@
       },
       "IdentityCreateCharacterRequest": {
         "properties": {
-          "code": {
-            "description": "伺服器去掉前後空白後必須是 1 到 8 個半形英數字，小寫字母會轉成大寫。",
-            "maxLength": 8,
-            "minLength": 1,
-            "type": "string"
-          },
           "icon_base64": {
             "description": "本機圖檔的標準 Base64 字串，不含 data URI 前綴。限 PNG、JPEG、GIF 或 WebP，最多 512 KiB，長寬各不超過 4096 像素。上傳後任何人皆可讀取。省略或 null 使用內建 ICON。",
             "maxLength": 699052,
@@ -3003,7 +3020,6 @@
           }
         },
         "required": [
-          "code",
           "job_class_id",
           "level",
           "name",
@@ -3041,10 +3057,11 @@
       },
       "IdentityDevSessionRequest": {
         "properties": {
-          "code": {
-            "description": "伺服器去掉前後空白後必須是 1 到 8 個半形英數字，小寫字母會轉成大寫。",
-            "maxLength": 8,
-            "minLength": 1,
+          "account_name": {
+            "description": "去掉頭尾空白後須為 4 到 16 個半形英數字，小寫字母會轉成大寫，不分大小寫。帳號不存在時會建立 PIN 為 1234 的會員與主角色。",
+            "maxLength": 16,
+            "minLength": 4,
+            "pattern": "^[A-Za-z0-9]{4,16}$",
             "type": "string"
           },
           "is_admin": {
@@ -3083,7 +3100,7 @@
           }
         },
         "required": [
-          "code"
+          "account_name"
         ],
         "type": "object"
       },
@@ -3093,7 +3110,14 @@
             "$ref": "#/components/schemas/IdentityMeAccount"
           },
           "character": {
-            "$ref": "#/components/schemas/IdentityQuickLoginCharacterItem"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdentityCharacterItem"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -3128,7 +3152,7 @@
           "character": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/IdentityMeCharacter"
+                "$ref": "#/components/schemas/IdentityCharacterItem"
               },
               {
                 "type": "null"
@@ -3305,47 +3329,8 @@
         ],
         "type": "object"
       },
-      "IdentityMeCharacter": {
-        "properties": {
-          "code": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "id": {
-            "format": "uuid",
-            "type": "string"
-          },
-          "job_class_id": {
-            "format": "int32",
-            "type": "integer"
-          },
-          "level": {
-            "format": "int32",
-            "type": "integer"
-          },
-          "name": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "code",
-          "id",
-          "job_class_id",
-          "level",
-          "name"
-        ],
-        "type": "object"
-      },
       "IdentityMeCurrentCharacter": {
         "properties": {
-          "code": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "icon_version": {
             "description": "上傳圖示的版本。null 時顯示內建 ICON，毋須發送圖片請求。有版本時在公開讀取網址附加 ?v={icon_version}。",
             "type": [
@@ -3369,7 +3354,7 @@
             "type": "string"
           },
           "player_code": {
-            "description": "僅本人可查看的遊戲玩家代碼，未填時為 null，不作登入或身分驗證。",
+            "description": "公開的遊戲玩家代碼。訪客或尚未填寫的角色為 null，不能用來登入。",
             "type": [
               "string",
               "null"
@@ -3381,7 +3366,6 @@
           }
         },
         "required": [
-          "code",
           "icon_version",
           "id",
           "job_class_id",
@@ -3395,7 +3379,7 @@
       "IdentityMeResponse": {
         "properties": {
           "account": {
-            "$ref": "#/components/schemas/IdentityMeAccount"
+            "$ref": "#/components/schemas/IdentityOwnAccount"
           },
           "character": {
             "anyOf": [
@@ -3438,43 +3422,48 @@
           },
           "name": {
             "type": "string"
+          },
+          "player_code": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
           "id",
           "job_class_id",
           "level",
-          "name"
+          "name",
+          "player_code"
         ],
         "type": "object"
       },
-      "IdentityQuickLoginCharacterItem": {
+      "IdentityOwnAccount": {
         "properties": {
-          "code": {
-            "type": "string"
+          "account_name": {
+            "description": "只有本人能查看的註冊帳號，設定後不能變更。訪客或尚未設定快速登入時為 null。",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "id": {
             "format": "uuid",
             "type": "string"
           },
-          "job_class_id": {
-            "format": "int32",
-            "type": "integer"
+          "is_admin": {
+            "type": "boolean"
           },
-          "level": {
-            "format": "int32",
-            "type": "integer"
-          },
-          "name": {
-            "type": "string"
+          "kind": {
+            "$ref": "#/components/schemas/IdentityAccountKind"
           }
         },
         "required": [
-          "code",
+          "account_name",
           "id",
-          "job_class_id",
-          "level",
-          "name"
+          "is_admin",
+          "kind"
         ],
         "type": "object"
       },
@@ -3487,18 +3476,19 @@
       },
       "IdentityQuickLoginRequest": {
         "properties": {
-          "code": {
-            "description": "伺服器去掉前後空白後必須是 1 到 8 個半形英數字，小寫字母會轉成大寫。",
-            "maxLength": 8,
-            "minLength": 1,
+          "account_name": {
+            "description": "註冊帳號。去掉頭尾空白後須為 4 到 16 個半形英數字，小寫字母會轉成大寫，不分大小寫。全站唯一，設定後不能變更。",
+            "maxLength": 16,
+            "minLength": 4,
+            "pattern": "^[A-Za-z0-9]{4,16}$",
             "type": "string"
           },
           "intent": {
             "$ref": "#/components/schemas/IdentityQuickLoginIntent",
-            "description": "register 只註冊或原地升級。角色代碼已占用時回 409 IDENTITY_CODE_TAKEN，保留訪客，請換碼重試。login 只登入既有帳號，查無代碼回 401 IDENTITY_INVALID_CREDENTIALS。省略時，若同時提供 name、job_class_id（含 0）、level 則視為註冊，否則沿用舊版依代碼狀態判斷的流程。"
+            "description": "register 只註冊：訪客原地升級並沿用角色，其他身分建立沒有角色的新會員。帳號已占用時回 409 IDENTITY_ACCOUNT_NAME_TAKEN，原身分不變，請更換帳號重試。login 只登入既有會員，查無帳號或 PIN 錯誤回 401 IDENTITY_INVALID_CREDENTIALS。"
           },
           "job_class_id": {
-            "description": "僅註冊或訪客原地升級時必填並檢查。必須是存在的職業。",
+            "description": "只在訪客以 register 原地升級時必填，其他身分註冊時提供會回 400，登入時忽略。必須是存在的職業。",
             "format": "int32",
             "minimum": 0,
             "type": [
@@ -3507,7 +3497,7 @@
             ]
           },
           "level": {
-            "description": "僅註冊或訪客原地升級時必填並檢查。",
+            "description": "只在訪客以 register 原地升級時必填，其他身分註冊時提供會回 400，登入時忽略。",
             "format": "int64",
             "maximum": 200,
             "minimum": 1,
@@ -3517,7 +3507,7 @@
             ]
           },
           "name": {
-            "description": "僅註冊或訪客原地升級時必填並檢查。名稱長度以原始輸入的字元數計算，上限 20 字；去掉前後空白後不能是空的，儲存的是去掉前後空白後的值。",
+            "description": "只在訪客以 register 原地升級時必填，其他身分註冊時提供會回 400，登入時忽略。名稱長度以原始輸入的字元數計算，上限 20 字；去掉前後空白後不能是空的，儲存的是去掉前後空白後的值。",
             "maxLength": 20,
             "minLength": 1,
             "type": [
@@ -3531,15 +3521,19 @@
             "type": "string"
           },
           "player_code": {
-            "description": "只在新註冊或訪客原地升級時必填。去除頭尾空白後須為 6 到 8 碼半形英數字，統一大寫，全站唯一。登入既有帳號時忽略。",
+            "description": "只在訪客以 register 原地升級時必填，其他身分註冊時提供會回 400，登入時忽略。去除頭尾空白後須為 6 到 8 碼半形英數字，統一大寫，全站唯一。",
             "maxLength": 8,
             "minLength": 6,
             "pattern": "^[A-Za-z0-9]{6,8}$",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
-          "code",
+          "account_name",
+          "intent",
           "pin"
         ],
         "type": "object"
@@ -3552,7 +3546,7 @@
           "character": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/IdentityQuickLoginCharacterItem"
+                "$ref": "#/components/schemas/IdentityCharacterItem"
               },
               {
                 "type": "null"
@@ -3580,14 +3574,13 @@
       "IdentityQuickLoginStatus": {
         "enum": [
           "AVAILABLE",
-          "REQUIRES_PIN",
-          "DISCORD_ONLY"
+          "REQUIRES_PIN"
         ],
         "type": "string"
       },
       "IdentityQuickLoginStatusResponse": {
         "properties": {
-          "code": {
+          "account_name": {
             "type": "string"
           },
           "status": {
@@ -3595,7 +3588,7 @@
           }
         },
         "required": [
-          "code",
+          "account_name",
           "status"
         ],
         "type": "object"
@@ -3622,12 +3615,6 @@
       },
       "IdentityUpdateCharacterRequest": {
         "properties": {
-          "code": {
-            "description": "有傳時才檢查。伺服器去掉前後空白後必須是 1 到 8 個半形英數字，小寫字母會轉成大寫。",
-            "maxLength": 8,
-            "minLength": 1,
-            "type": "string"
-          },
           "icon_base64": {
             "description": "本機圖檔的標準 Base64 字串，不含 data URI 前綴。限 PNG、JPEG、GIF 或 WebP，最多 512 KiB，長寬各不超過 4096 像素。上傳後任何人皆可讀取。省略保留原設定，傳 null 恢復內建 ICON。",
             "maxLength": 699052,
@@ -3669,6 +3656,16 @@
       },
       "IdentityUpdatePINRequest": {
         "properties": {
+          "account_name": {
+            "description": "註冊帳號。第一次設定 PIN 時必填，去掉頭尾空白後須為 4 到 16 個半形英數字，小寫字母會轉成大寫，不分大小寫。帳號已被使用時回 409，PIN 也不會寫入。設定後不能變更，之後修改 PIN 不可提供。",
+            "maxLength": 16,
+            "minLength": 4,
+            "pattern": "^[A-Za-z0-9]{4,16}$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "current_pin": {
             "description": "目前的 PIN。帳號已設定 PIN 時必填，第一次設定時不需要。錯誤次數與快速登入共用節流。",
             "pattern": "^[0-9]{4,6}$",
@@ -3776,12 +3773,6 @@
       },
       "MessagingActorProfile": {
         "properties": {
-          "code": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "id": {
             "format": "uuid",
             "type": "string"
@@ -3796,14 +3787,20 @@
           },
           "name": {
             "type": "string"
+          },
+          "player_code": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
-          "code",
           "id",
           "job_class_id",
           "level",
-          "name"
+          "name",
+          "player_code"
         ],
         "type": "object"
       },
@@ -5491,12 +5488,6 @@
               "null"
             ]
           },
-          "character_code": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "character_id": {
             "format": "uuid",
             "type": "string"
@@ -5508,6 +5499,12 @@
             "format": "uuid",
             "type": "string"
           },
+          "player_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "scheduled_at": {
             "format": "date-time",
             "type": "string"
@@ -5518,10 +5515,10 @@
         },
         "required": [
           "boss_id",
-          "character_code",
           "character_id",
           "character_name",
           "party_id",
+          "player_code",
           "scheduled_at",
           "target_name"
         ],
@@ -5681,13 +5678,20 @@
           },
           "name": {
             "type": "string"
+          },
+          "player_code": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
           "id",
           "job_class_id",
           "level",
-          "name"
+          "name",
+          "player_code"
         ],
         "type": "object"
       },
@@ -5765,12 +5769,6 @@
       },
       "PartyMemberCharacterResponse": {
         "properties": {
-          "code": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "id": {
             "format": "uuid",
             "type": "string"
@@ -5785,14 +5783,20 @@
           },
           "name": {
             "type": "string"
+          },
+          "player_code": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
-          "code",
           "id",
           "job_class_id",
           "level",
-          "name"
+          "name",
+          "player_code"
         ],
         "type": "object"
       },
@@ -5957,6 +5961,12 @@
           "name": {
             "type": "string"
           },
+          "player_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "slot_order": {
             "format": "int32",
             "type": "integer"
@@ -5967,6 +5977,7 @@
           "job_class_id",
           "level",
           "name",
+          "player_code",
           "slot_order"
         ],
         "type": "object"
@@ -9121,12 +9132,13 @@
         "parameters": [
           {
             "in": "query",
-            "name": "code",
+            "name": "account_name",
             "required": true,
             "schema": {
-              "description": "伺服器去掉前後空白後必須是 1 到 8 個半形英數字，小寫字母會轉成大寫。",
-              "maxLength": 8,
-              "minLength": 1,
+              "description": "去掉頭尾空白後須為 4 到 16 個半形英數字，小寫字母會轉成大寫，不分大小寫。",
+              "maxLength": 16,
+              "minLength": 4,
+              "pattern": "^[A-Za-z0-9]{4,16}$",
               "type": "string"
             }
           }

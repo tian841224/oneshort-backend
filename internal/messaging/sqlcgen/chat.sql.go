@@ -134,7 +134,7 @@ func (q *Queries) InsertChatMessage(ctx context.Context, arg InsertChatMessagePa
 
 const listRecentGuildMessages = `-- name: ListRecentGuildMessages :many
 SELECT m.id, m.body_html, (m.body_html_sha256 IS NULL)::boolean AS needs_sanitizing, m.created_at,
-       c.id AS sender_id, c.name AS sender_name, c.job_class_id, c.level
+       c.id AS sender_id, c.name AS sender_name, c.player_code, c.job_class_id, c.level
 FROM (
     SELECT id, body_html, body_html_sha256, created_at, sender_character_id
     FROM messaging.chat_messages
@@ -165,6 +165,7 @@ type ListRecentGuildMessagesRow struct {
 	CreatedAt       time.Time
 	SenderID        uuid.UUID
 	SenderName      string
+	PlayerCode      *string
 	JobClassID      int16
 	Level           int16
 }
@@ -192,6 +193,7 @@ func (q *Queries) ListRecentGuildMessages(ctx context.Context, arg ListRecentGui
 			&i.CreatedAt,
 			&i.SenderID,
 			&i.SenderName,
+			&i.PlayerCode,
 			&i.JobClassID,
 			&i.Level,
 		); err != nil {
@@ -206,7 +208,7 @@ func (q *Queries) ListRecentGuildMessages(ctx context.Context, arg ListRecentGui
 }
 
 const listRecentLobbyMessages = `-- name: ListRecentLobbyMessages :many
-SELECT m.id, m.body, m.created_at, c.id AS sender_id, c.name AS sender_name,
+SELECT m.id, m.body, m.created_at, c.id AS sender_id, c.name AS sender_name, c.player_code,
        c.job_class_id, c.level
 FROM messaging.chat_messages AS m
 JOIN identity.character_profiles_v AS c ON c.id = m.sender_character_id
@@ -222,6 +224,7 @@ type ListRecentLobbyMessagesRow struct {
 	CreatedAt  time.Time
 	SenderID   uuid.UUID
 	SenderName string
+	PlayerCode *string
 	JobClassID int16
 	Level      int16
 }
@@ -241,6 +244,7 @@ func (q *Queries) ListRecentLobbyMessages(ctx context.Context, cutoff time.Time)
 			&i.CreatedAt,
 			&i.SenderID,
 			&i.SenderName,
+			&i.PlayerCode,
 			&i.JobClassID,
 			&i.Level,
 		); err != nil {
@@ -255,7 +259,7 @@ func (q *Queries) ListRecentLobbyMessages(ctx context.Context, cutoff time.Time)
 }
 
 const listRecentPartyMessages = `-- name: ListRecentPartyMessages :many
-SELECT m.id, m.body, m.created_at, c.id AS sender_id, c.name AS sender_name,
+SELECT m.id, m.body, m.created_at, c.id AS sender_id, c.name AS sender_name, c.player_code,
        c.job_class_id, c.level
 FROM messaging.chat_messages AS m
 JOIN identity.character_profiles_v AS c ON c.id = m.sender_character_id
@@ -277,6 +281,7 @@ type ListRecentPartyMessagesRow struct {
 	CreatedAt  time.Time
 	SenderID   uuid.UUID
 	SenderName string
+	PlayerCode *string
 	JobClassID int16
 	Level      int16
 }
@@ -296,6 +301,7 @@ func (q *Queries) ListRecentPartyMessages(ctx context.Context, arg ListRecentPar
 			&i.CreatedAt,
 			&i.SenderID,
 			&i.SenderName,
+			&i.PlayerCode,
 			&i.JobClassID,
 			&i.Level,
 		); err != nil {

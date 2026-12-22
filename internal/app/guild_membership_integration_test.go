@@ -243,12 +243,12 @@ func TestGuildMembership_DisplayNameUsesPrimaryLevelAndCreationTime(t *testing.T
 	path := s.membershipGuild(t, leader, `{"name":"顯示名稱","join_mode":"OPEN"}`)
 	accountID := s.membershipAccount(t, leader)
 	_, err := s.pool.Exec(t.Context(), `INSERT INTO identity.characters
-		(id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at)
+		(id, account_id, player_code, name, job_class_id, level, is_primary, created_at, updated_at)
 		VALUES ('00000000-0000-4000-8000-000000000002',$1,'GMNAME2','較早建立',100,200,false,$2,$2),
 		       ('00000000-0000-4000-8000-000000000001',$1,'GMNAME3','較晚建立',100,200,false,$3,$3)`,
 		accountID, s.clk.Now().Add(time.Second), s.clk.Now().Add(2*time.Second))
 	require.NoError(t, err)
-	requireName := func(expected string) {
+	requireName := func(expected, code string) {
 		t.Helper()
 		var page struct {
 			Items []guildOfficerResp `json:"items"`
@@ -257,14 +257,16 @@ func TestGuildMembership_DisplayNameUsesPrimaryLevelAndCreationTime(t *testing.T
 		require.Len(t, page.Items, 1)
 		require.NotNil(t, page.Items[0].DisplayName)
 		require.Equal(t, expected, *page.Items[0].DisplayName)
+		require.Equal(t, map[string]string{expected: code}, characterCodes(t, s.membershipRequest(t, leader, http.MethodGet, path+"/members", "", http.StatusOK).body))
 		var detail guildDetailResp
 		s.membershipRequest(t, leader, http.MethodGet, path, "", http.StatusOK).decode(t, &detail)
 		require.Len(t, detail.Officers, 1)
 		require.NotNil(t, detail.Officers[0].DisplayName)
 		require.Equal(t, expected, *detail.Officers[0].DisplayName)
+		require.Equal(t, map[string]string{expected: code}, characterCodes(t, s.membershipRequest(t, leader, http.MethodGet, path, "", http.StatusOK).body))
 	}
-	requireName("玩家GMNAME")
+	requireName("玩家GMNAME", s.playerCode(t, leader.characterID))
 	_, err = s.pool.Exec(t.Context(), "UPDATE identity.characters SET is_primary = false WHERE id = $1", leader.characterID)
 	require.NoError(t, err)
-	requireName("較早建立")
+	requireName("較早建立", "GMNAME2")
 }

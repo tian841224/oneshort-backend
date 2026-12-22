@@ -148,7 +148,7 @@ func (m *Module) handleListApplications(c *gin.Context) error {
 	for i, a := range res.Items {
 		items[i] = pendingApplicationResponse{
 			ID: a.ID, PreferredSlotID: a.PreferredSlotID, CreatedAt: a.CreatedAt,
-			Character: memberCharacterResponse{ID: a.Character.ID, Code: a.Character.Code, Name: a.Character.Name, JobClassID: a.Character.JobClassID, Level: a.Character.Level},
+			Character: memberCharacterResponse{ID: a.Character.ID, PlayerCode: a.Character.PlayerCode, Name: a.Character.Name, JobClassID: a.Character.JobClassID, Level: a.Character.Level},
 		}
 	}
 	c.JSON(http.StatusOK, page.Page[pendingApplicationResponse]{Items: items, NextCursor: res.NextCursor})

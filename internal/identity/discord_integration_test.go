@@ -117,7 +117,7 @@ func TestDiscordLogin_NewMemberExistingAndSwitchAccount(t *testing.T) {
 	require.Equal(t, first.AccountID, p2.AccountID)
 
 	// 另一個已登入會員走 Discord 登入：切換帳號、撤銷舊會員 session、不合併資料
-	memberRes, memberP := registerMemberPrincipal(t, m, "SW1", "1234", "原本帳號")
+	memberRes, memberP := registerMemberPrincipal(t, m, "SWITCH1", "1234", "原本帳號")
 	switched, _ := discordLoginAs(t, m, dc, memberP, "dc-user-1")
 	require.Equal(t, first.AccountID, switched.AccountID)
 	require.Contains(t, b.sessions(), memberP.SessionID)
@@ -147,7 +147,7 @@ func TestDiscordLogin_UpgradesUnexpiredGuest(t *testing.T) {
 	require.Nil(t, res.GuestEnded)
 	require.NotNil(t, res.Character)
 	require.Equal(t, g.CharacterID, res.Character.ID)
-	require.Nil(t, res.Character.Code)
+	require.Equal(t, "GUEST123", *res.Character.PlayerCode)
 	require.Equal(t, "訪客小名", res.Character.Name)
 
 	// 原訪客 session 必須撤銷以防 session fixation
@@ -177,7 +177,7 @@ func TestDiscordLogin_EndsGuestWithoutMovingCharacters(t *testing.T) {
 			target, targetP := discordLoginAs(t, m, dc, principal.Principal{}, subject)
 			var original uuid.UUID
 			if mode == "active" {
-				ch, err := m.CreateCharacter(ctx, targetP, identity.CreateCharacterInput{Code: "TGTM1", PlayerCode: "TEST0017", Name: "目標主角", JobClassID: 112, Level: 120})
+				ch, err := m.CreateCharacter(ctx, targetP, identity.CreateCharacterInput{PlayerCode: "TEST0017", Name: "目標主角", JobClassID: 112, Level: 120})
 				require.NoError(t, err)
 				original = ch.ID
 			}
@@ -408,25 +408,19 @@ func TestLinkAndUnlinkDiscord_RulesAndIdempotency(t *testing.T) {
 	err = m.UnlinkDiscord(ctx, dcOnlyP)
 	testkit.RequireCode(t, err, identity.ErrLastLoginMethod.Code)
 
-	// 設定 PIN 但沒有任何有代碼的角色仍不能解除綁定；第一次設定 PIN 保留 session
-	revoked, err := m.UpdatePIN(ctx, dcOnlyP, identity.UpdatePINInput{PIN: "5678", IP: netip.MustParseAddr("203.0.113.20")})
-	require.NoError(t, err)
-	require.False(t, revoked)
-	err = m.UnlinkDiscord(ctx, dcOnlyP)
-	testkit.RequireCode(t, err, identity.ErrLastLoginMethod.Code)
-
-	// 已停用但有代碼的角色仍可用快速登入進入帳號，因此也能解除綁定
-	ch, err := m.CreateCharacter(ctx, dcOnlyP, identity.CreateCharacterInput{
-		Code: "UNLK1", PlayerCode: "TEST0018", Name: "可登入角色", JobClassID: 100, Level: 20,
+	// 首次設定註冊帳號與 PIN 後，沒有角色也能解除綁定；第一次設定 PIN 保留 session
+	revoked, err := m.UpdatePIN(ctx, dcOnlyP, identity.UpdatePINInput{
+		PIN: "5678", AccountName: ptrStr("UNLK1"), IP: netip.MustParseAddr("203.0.113.20"),
 	})
 	require.NoError(t, err)
-	require.NoError(t, m.DeleteCharacter(ctx, dcOnlyP, ch.ID))
+	require.False(t, revoked)
 	require.NoError(t, m.UnlinkDiscord(ctx, dcOnlyP))
 
 	login, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{
-		Code: "UNLK1", PIN: "5678", IP: netip.MustParseAddr("203.0.113.21"),
+		Intent: identity.QuickLoginIntentLogin, AccountName: "UNLK1", PIN: "5678", IP: netip.MustParseAddr("203.0.113.21"),
 	})
 	require.NoError(t, err)
+	require.Equal(t, dcOnlyP.AccountID, login.AccountID)
 	require.Nil(t, login.Character)
 }
 

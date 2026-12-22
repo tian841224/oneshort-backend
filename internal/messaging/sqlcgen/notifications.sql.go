@@ -93,7 +93,7 @@ func (q *Queries) DeleteReadNotifications(ctx context.Context, accountID uuid.UU
 const findActorProfilesByIDs = `-- name: FindActorProfilesByIDs :many
 SELECT
     id,
-    code,
+    player_code,
     name,
     job_class_id,
     level
@@ -103,7 +103,7 @@ WHERE id = ANY($1::uuid[])
 
 type FindActorProfilesByIDsRow struct {
 	ID         uuid.UUID
-	Code       *string
+	PlayerCode *string
 	Name       string
 	JobClassID int16
 	Level      int16
@@ -121,7 +121,7 @@ func (q *Queries) FindActorProfilesByIDs(ctx context.Context, ids []uuid.UUID) (
 		var i FindActorProfilesByIDsRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.Code,
+			&i.PlayerCode,
 			&i.Name,
 			&i.JobClassID,
 			&i.Level,
@@ -144,7 +144,7 @@ SELECT
     n.actor_character_id,
     n.read_at,
     n.created_at,
-    c.code AS actor_code,
+    c.player_code AS actor_player_code,
     c.name AS actor_name,
     c.job_class_id AS actor_job_class_id,
     c.level AS actor_level
@@ -167,7 +167,7 @@ type FindNotificationByIDRow struct {
 	ActorCharacterID *uuid.UUID
 	ReadAt           *time.Time
 	CreatedAt        time.Time
-	ActorCode        *string
+	ActorPlayerCode  *string
 	ActorName        *string
 	ActorJobClassID  *int16
 	ActorLevel       *int16
@@ -184,7 +184,7 @@ func (q *Queries) FindNotificationByID(ctx context.Context, arg FindNotification
 		&i.ActorCharacterID,
 		&i.ReadAt,
 		&i.CreatedAt,
-		&i.ActorCode,
+		&i.ActorPlayerCode,
 		&i.ActorName,
 		&i.ActorJobClassID,
 		&i.ActorLevel,
@@ -240,7 +240,7 @@ SELECT
     n.actor_character_id,
     n.read_at,
     n.created_at,
-    c.code AS actor_code,
+    c.player_code AS actor_player_code,
     c.name AS actor_name,
     c.job_class_id AS actor_job_class_id,
     c.level AS actor_level
@@ -267,7 +267,7 @@ type ListNotificationsAfterCursorRow struct {
 	ActorCharacterID *uuid.UUID
 	ReadAt           *time.Time
 	CreatedAt        time.Time
-	ActorCode        *string
+	ActorPlayerCode  *string
 	ActorName        *string
 	ActorJobClassID  *int16
 	ActorLevel       *int16
@@ -295,7 +295,7 @@ func (q *Queries) ListNotificationsAfterCursor(ctx context.Context, arg ListNoti
 			&i.ActorCharacterID,
 			&i.ReadAt,
 			&i.CreatedAt,
-			&i.ActorCode,
+			&i.ActorPlayerCode,
 			&i.ActorName,
 			&i.ActorJobClassID,
 			&i.ActorLevel,
@@ -319,7 +319,7 @@ SELECT
     n.actor_character_id,
     n.read_at,
     n.created_at,
-    c.code AS actor_code,
+    c.player_code AS actor_player_code,
     c.name AS actor_name,
     c.job_class_id AS actor_job_class_id,
     c.level AS actor_level
@@ -343,7 +343,7 @@ type ListNotificationsFirstPageRow struct {
 	ActorCharacterID *uuid.UUID
 	ReadAt           *time.Time
 	CreatedAt        time.Time
-	ActorCode        *string
+	ActorPlayerCode  *string
 	ActorName        *string
 	ActorJobClassID  *int16
 	ActorLevel       *int16
@@ -368,7 +368,7 @@ func (q *Queries) ListNotificationsFirstPage(ctx context.Context, arg ListNotifi
 			&i.ActorCharacterID,
 			&i.ReadAt,
 			&i.CreatedAt,
-			&i.ActorCode,
+			&i.ActorPlayerCode,
 			&i.ActorName,
 			&i.ActorJobClassID,
 			&i.ActorLevel,

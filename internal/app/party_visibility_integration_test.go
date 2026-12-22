@@ -86,12 +86,12 @@ func TestPartyVisibility_QuickVisit(t *testing.T) {
 	lead := s.member(t, "HVLEAD", 80)
 	player := s.member(t, "HVPLAY", 60)
 	visitor := s.member(t, "HVLOOK", 60)
-	alt := s.leaveAlt(t, visitor, "HVALT")
+	alt := s.leaveAlt(t, visitor)
 	party, _ := s.createParty(t, lead, createBody(lead.characterID, s.firstRaidTargetID(t), `"kind":"QUICK"`,
 		`"requires_password":true`, `"password":"word"`, `"slots":[{},{},{}]`), 201)
 	id := party.ID
 	s.visitorCaseJoin(t, player, id, "word", 204)
-	s.enterQuick(t, s.leaveAlt(t, player, "HVALT2"), id, "", 204)
+	s.enterQuick(t, s.leaveAlt(t, player), id, "", 204)
 	s.enterQuick(t, visitor, id, "word", 204)
 	s.enterQuick(t, alt, id, "", 204)
 	room := realtime.PartyRoom(id)

@@ -105,20 +105,13 @@ func TestLobbyChatSendAndRead(t *testing.T) {
 
 func TestLobbyChatRoleAndRetention(t *testing.T) {
 	c, srv := newRealtimeAppServer(t)
-	s := identityServer{srv: srv}
+	s := identityServer{srv: srv, pool: c.Pool}
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	now := c.Clock.Now()
-	result, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
-		`{"player_code":"TEST0059","code":"LOBBY25","pin":"1234","name":"角色","job_class_id":100,"level":50}`)
-	require.Equal(t, http.StatusOK, result.status, string(result.body))
-	member := dialTestWS(t, srv, cookies[0].Value)
-	var body struct {
-		Account   struct{ ID uuid.UUID }
-		Character struct{ ID uuid.UUID }
-	}
-	result.decode(t, &body)
-	_, err := c.Pool.Exec(ctx, "UPDATE identity.sessions SET current_character_id = NULL WHERE account_id = $1", body.Account.ID)
+	actor := s.registerWithCharacter(t, "LOBBY25", `{"player_code":"TEST0059","name":"角色","job_class_id":100,"level":50}`)
+	member := dialTestWS(t, srv, actor.token)
+	_, err := c.Pool.Exec(ctx, "UPDATE identity.sessions SET current_character_id = NULL WHERE account_id = $1", s.membershipAccount(t, actor))
 	require.NoError(t, err)
 	require.Equal(t, "IDENTITY_CURRENT_CHARACTER_REQUIRED", lobbyWSCall(t, ctx, member, map[string]string{
 		"op": "chat.send", "room": "lobby", "ref": "missing", "client_msg_id": uuid.Must(uuid.NewV7()).String(), "body": "你好",
@@ -128,12 +121,12 @@ func TestLobbyChatRoleAndRetention(t *testing.T) {
 		INSERT INTO messaging.chat_messages (channel_type, sender_character_id, client_msg_id, body, created_at)
 		SELECT 'LOBBY', $1, gen_random_uuid(), num::text, $2::timestamptz + num * interval '1 second'
 		FROM generate_series(1, 101) AS num;
-	`, body.Character.ID, now.Add(-time.Hour))
+	`, actor.characterID, now.Add(-time.Hour))
 	require.NoError(t, err)
 	_, err = c.Pool.Exec(ctx, `
 		INSERT INTO messaging.chat_messages (channel_type, sender_character_id, client_msg_id, body, created_at)
 		VALUES ('LOBBY', $1, gen_random_uuid(), '過期', $2)
-	`, body.Character.ID, now.Add(-24*time.Hour))
+	`, actor.characterID, now.Add(-24*time.Hour))
 	require.NoError(t, err)
 	res, _ := s.send(t, http.MethodGet, "/lobby/messages", randomIP(), "", "")
 	require.Equal(t, http.StatusOK, res.status, string(res.body))

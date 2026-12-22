@@ -22,16 +22,16 @@ func (m *Module) DevRoutes() []httpx.Route {
 }
 
 type devSessionRequest struct {
-	Code       *string `json:"code" binding:"required" contract:"minLength=1,maxLength=8" doc:"伺服器去掉前後空白後必須是 1 到 8 個半形英數字，小寫字母會轉成大寫。"`
-	Name       *string `json:"name" contract:"minLength=1,maxLength=20" doc:"省略時用預設值，有給時依訪客規則檢查。名稱長度以原始輸入的字元數計算，上限 20 字；去掉前後空白後不能是空的，儲存的是去掉前後空白後的值。"`
-	JobClassID *int16  `json:"job_class_id" contract:"minimum=0" doc:"省略時用預設值，有給時依訪客規則檢查。必須是存在的職業。"`
-	Level      *int    `json:"level" contract:"minimum=1,maximum=200" doc:"省略時用預設值，有給時依訪客規則檢查。"`
-	IsAdmin    *bool   `json:"is_admin"`
+	AccountName *string `json:"account_name" binding:"required" contract:"minLength=4,maxLength=16,pattern=^[A-Za-z0-9]{4,16}$" doc:"去掉頭尾空白後須為 4 到 16 個半形英數字，小寫字母會轉成大寫，不分大小寫。帳號不存在時會建立 PIN 為 1234 的會員與主角色。"`
+	Name        *string `json:"name" contract:"minLength=1,maxLength=20" doc:"省略時用預設值，有給時依訪客規則檢查。名稱長度以原始輸入的字元數計算，上限 20 字；去掉前後空白後不能是空的，儲存的是去掉前後空白後的值。"`
+	JobClassID  *int16  `json:"job_class_id" contract:"minimum=0" doc:"省略時用預設值，有給時依訪客規則檢查。必須是存在的職業。"`
+	Level       *int    `json:"level" contract:"minimum=1,maximum=200" doc:"省略時用預設值，有給時依訪客規則檢查。"`
+	IsAdmin     *bool   `json:"is_admin"`
 }
 
 type devSessionResponse struct {
-	Account   meAccount               `json:"account"`
-	Character quickLoginCharacterItem `json:"character"`
+	Account   meAccount      `json:"account"`
+	Character *characterItem `json:"character"`
 }
 
 // handleCreateDevSession 處理 POST /dev/sessions：免 PIN 核發測試會員 session cookie。
@@ -42,13 +42,13 @@ func (m *Module) handleCreateDevSession(c *gin.Context) error {
 	}
 	ctx := c.Request.Context()
 	out, err := m.CreateDevSession(ctx, principal.From(ctx), CreateDevSessionInput{
-		Code:       *req.Code,
-		Name:       req.Name,
-		JobClassID: req.JobClassID,
-		Level:      req.Level,
-		IsAdmin:    req.IsAdmin,
-		UserAgent:  c.Request.UserAgent(),
-		IP:         httpx.ClientIP(c.Request, m.trustedProxyHops),
+		AccountName: *req.AccountName,
+		Name:        req.Name,
+		JobClassID:  req.JobClassID,
+		Level:       req.Level,
+		IsAdmin:     req.IsAdmin,
+		UserAgent:   c.Request.UserAgent(),
+		IP:          httpx.ClientIP(c.Request, m.trustedProxyHops),
 	})
 	if err != nil {
 		return err
@@ -56,14 +56,8 @@ func (m *Module) handleCreateDevSession(c *gin.Context) error {
 	httpx.SetSessionCookie(c, out.Token, out.CookieMaxAge)
 	c.Header(httpx.SessionChangedHeader, "changed")
 	c.JSON(http.StatusOK, devSessionResponse{
-		Account: meAccount{ID: out.AccountID, Kind: AccountKind(out.Kind), IsAdmin: out.IsAdmin},
-		Character: quickLoginCharacterItem{
-			characterItem: characterItem{
-				ID: out.Character.ID, Name: out.Character.Name,
-				JobClassID: out.Character.JobClassID, Level: out.Character.Level,
-			},
-			Code: out.Character.Code,
-		},
+		Account:   meAccount{ID: out.AccountID, Kind: AccountKind(out.Kind), IsAdmin: out.IsAdmin},
+		Character: toCharacterItem(out.Character),
 	})
 	return nil
 }

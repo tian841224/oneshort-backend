@@ -40,7 +40,7 @@ func TestGuestEnd_LobbyMessageRetention(t *testing.T) {
 				r, _ := s.send(t, http.MethodPost, "/auth/logout", randomIP(), token, "")
 				require.Equal(t, http.StatusNoContent, r.status)
 			} else {
-				r, _ := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), token, `{"code":"OLDUSER","pin":"1234"}`)
+				r, _ := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), token, `{"intent":"login","account_name":"OLDUSER","pin":"1234"}`)
 				require.Equal(t, http.StatusOK, r.status, string(r.body))
 			}
 			s.clk.Advance(24*time.Hour - time.Microsecond)
@@ -105,7 +105,7 @@ func TestGuestEnd_RegistrationKeepsPendingApplication(t *testing.T) {
 	guest := s.guestActor(t)
 	room := s.approvalParty(t, leader, s.firstRaidTargetID(t), `"slots":[{},{}]`)
 	app, _ := s.apply(t, guest, room.ID, "", 201)
-	r, cks := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token, `{"player_code":"TEST0027","code":"NEWREG","pin":"1234","name":"新會員","job_class_id":100,"level":60}`)
+	r, cks := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token, `{"intent":"register","player_code":"TEST0027","account_name":"NEWREG","pin":"1234","name":"新會員","job_class_id":100,"level":60}`)
 	require.Equal(t, 200, r.status, string(r.body))
 	var body map[string]any
 	r.decode(t, &body)
@@ -128,7 +128,7 @@ func TestGuestEnd_DevSwitchClearsPending(t *testing.T) {
 			guest := s.guestActor(t)
 			room := s.approvalParty(t, leader, s.firstRaidTargetID(t), `"slots":[{},{}]`)
 			app, _ := s.apply(t, guest, room.ID, "", http.StatusCreated)
-			r, _ := s.send(t, http.MethodPost, "/dev/sessions", randomIP(), guest.token, `{"code":"`+target+`"}`)
+			r, _ := s.send(t, http.MethodPost, "/dev/sessions", randomIP(), guest.token, `{"account_name":"`+target+`"}`)
 			require.Equal(t, http.StatusOK, r.status, string(r.body))
 			status, reason := s.applicationStatus(t, app.ID)
 			require.Equal(t, "CANCELLED", status)
@@ -237,7 +237,7 @@ func TestGuestEnd_DiscordPreservesMessaging(t *testing.T) {
 			registered, token := guestDiscordLogin(t, s, dc, "", subject)
 			require.Equal(t, http.StatusOK, registered.status)
 			if mode != "none" {
-				created, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), token, `{"player_code":"TEST0028","code":"DCMERGE","name":"Discord會員","job_class_id":100,"level":50}`)
+				created, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), token, `{"player_code":"TEST0028","name":"Discord會員","job_class_id":100,"level":50}`)
 				require.Equal(t, http.StatusCreated, created.status, string(created.body))
 				var character struct{ ID uuid.UUID }
 				created.decode(t, &character)
@@ -286,9 +286,8 @@ func TestGuestEnd_Rollback(t *testing.T) {
 		t.Run(map[bool]string{false: "過期中途失敗", true: "提交失敗"}[duringCommit], func(t *testing.T) {
 			c, srv := newRealtimeAppServer(t)
 			s := identityServer{srv: srv, pool: c.Pool}
-			registration, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "", `{"player_code":"TEST0029","code":"ROLL26","pin":"1234","name":"會員","job_class_id":100,"level":50}`)
-			require.Equal(t, http.StatusOK, registration.status)
-			target, err := c.Identity.Resolve(t.Context(), cookies[0].Value)
+			member := s.registerWithCharacter(t, "ROLL26", `{"player_code":"TEST0029","name":"會員","job_class_id":100,"level":50}`)
+			target, err := c.Identity.Resolve(t.Context(), member.token)
 			require.NoError(t, err)
 			guestToken := s.guest(t)
 			fixture := seedGuestMessaging(t, c, guestToken, target)
@@ -301,7 +300,7 @@ func TestGuestEnd_Rollback(t *testing.T) {
 			}
 			_, err = c.Pool.Exec(t.Context(), trigger)
 			require.NoError(t, err)
-			res, loginCookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guestToken, `{"code":"ROLL26","pin":"1234"}`)
+			res, loginCookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guestToken, `{"intent":"login","account_name":"ROLL26","pin":"1234"}`)
 			require.Equal(t, http.StatusInternalServerError, res.status, string(res.body))
 			require.Empty(t, loginCookies)
 			c.Identity.ForgetSession(fixture.source.SessionID)
@@ -317,7 +316,7 @@ func TestGuestEnd_Rollback(t *testing.T) {
 			require.NoError(t, err)
 			_, err = c.Pool.Exec(t.Context(), `DROP FUNCTION identity.reject_guest_end()`)
 			require.NoError(t, err)
-			retry, _ := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guestToken, `{"code":"ROLL26","pin":"1234"}`)
+			retry, _ := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guestToken, `{"intent":"login","account_name":"ROLL26","pin":"1234"}`)
 			require.Equal(t, http.StatusOK, retry.status, string(retry.body))
 			assertGuestMessaging(t, c, fixture, target)
 		})
@@ -361,13 +360,12 @@ func TestGuestEnd_DiscordRollback(t *testing.T) {
 func TestGuestEnd_QuickLoginPreservesMessaging(t *testing.T) {
 	c, srv := newRealtimeAppServer(t)
 	s := identityServer{srv: srv, pool: c.Pool}
-	registration, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "", `{"player_code":"TEST0030","code":"MERGE26","pin":"1234","name":"會員","job_class_id":100,"level":50}`)
-	require.Equal(t, http.StatusOK, registration.status)
-	target, err := c.Identity.Resolve(t.Context(), cookies[0].Value)
+	member := s.registerWithCharacter(t, "MERGE26", `{"player_code":"TEST0030","name":"會員","job_class_id":100,"level":50}`)
+	target, err := c.Identity.Resolve(t.Context(), member.token)
 	require.NoError(t, err)
 	guestToken := s.guest(t)
 	fixture := seedGuestMessaging(t, c, guestToken, target)
-	result, memberCookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guestToken, `{"code":"MERGE26","pin":"1234"}`)
+	result, memberCookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guestToken, `{"intent":"login","account_name":"MERGE26","pin":"1234"}`)
 	requireGuestExit(t, result, false, 0)
 	current, err := c.Identity.Resolve(t.Context(), memberCookies[0].Value)
 	require.NoError(t, err)
@@ -400,11 +398,9 @@ func TestGuestEnd_ConcurrentLogins(t *testing.T) {
 	codes := []string{"CONCA26", "CONCB26"}
 	var observer principal.Principal
 	for _, code := range codes {
-		body, err := json.Marshal(map[string]any{"code": code, "player_code": uuid.NewString()[:8], "pin": "1234", "name": "會員", "job_class_id": 100, "level": 50})
-		require.NoError(t, err)
-		res, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "", string(body))
-		require.Equal(t, http.StatusOK, res.status)
-		observer, err = c.Identity.Resolve(t.Context(), cookies[0].Value)
+		member := s.quickLoginMember(t, code, 50)
+		var err error
+		observer, err = c.Identity.Resolve(t.Context(), member.token)
 		require.NoError(t, err)
 	}
 	guestToken := s.guest(t)
@@ -413,7 +409,7 @@ func TestGuestEnd_ConcurrentLogins(t *testing.T) {
 	ips := []netip.Addr{netip.MustParseAddr(randomIP()), netip.MustParseAddr(randomIP())}
 	errs := testkit.RunConcurrently(2, func(i int) error {
 		var err error
-		results[i], err = c.Identity.QuickLogin(t.Context(), fixture.source, identity.QuickLoginInput{Code: codes[i], PIN: "1234", IP: ips[i]})
+		results[i], err = c.Identity.QuickLogin(t.Context(), fixture.source, identity.QuickLoginInput{Intent: identity.QuickLoginIntentLogin, AccountName: codes[i], PIN: "1234", IP: ips[i]})
 		return err
 	})
 	succeeded := 0
@@ -433,16 +429,15 @@ func TestGuestEnd_ConcurrentLogins(t *testing.T) {
 func TestGuestEnd_FailedPINAndUpgradeKeepMessaging(t *testing.T) {
 	c, srv := newRealtimeAppServer(t)
 	s := identityServer{srv: srv, pool: c.Pool}
-	registered, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "", `{"player_code":"TEST0031","code":"NOOP26","pin":"1234","name":"會員","job_class_id":100,"level":50}`)
-	require.Equal(t, http.StatusOK, registered.status)
-	observer, err := c.Identity.Resolve(t.Context(), cookies[0].Value)
+	owner := s.registerWithCharacter(t, "NOOP26", `{"player_code":"TEST0031","name":"會員","job_class_id":100,"level":50}`)
+	observer, err := c.Identity.Resolve(t.Context(), owner.token)
 	require.NoError(t, err)
 	guestToken := s.guest(t)
 	fixture := seedGuestMessaging(t, c, guestToken, observer)
-	failed, _ := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guestToken, `{"code":"NOOP26","pin":"9999"}`)
+	failed, _ := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guestToken, `{"intent":"login","account_name":"NOOP26","pin":"9999"}`)
 	require.Equal(t, http.StatusUnauthorized, failed.status)
 	assertGuestMessaging(t, c, fixture, fixture.source)
-	upgraded, upgradedCookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guestToken, `{"player_code":"TEST0032","code":"UPGR26","pin":"1234","name":"升級會員","job_class_id":100,"level":50}`)
+	upgraded, upgradedCookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guestToken, `{"intent":"register","player_code":"TEST0032","account_name":"UPGR26","pin":"1234","name":"升級會員","job_class_id":100,"level":50}`)
 	require.Equal(t, http.StatusOK, upgraded.status, string(upgraded.body))
 	member, err := c.Identity.Resolve(t.Context(), upgradedCookies[0].Value)
 	require.NoError(t, err)

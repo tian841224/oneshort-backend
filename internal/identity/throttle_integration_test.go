@@ -90,7 +90,7 @@ func TestPINThrottleRedis_SuccessPreservesSourceCountAndResetsAccountCount(t *te
 
 	// 先錯 3 次 → 成功登入一次：src_acct key 被刪除，src key 仍保留
 	for range 3 {
-		_, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: "RDSTHR1", PIN: "0000", IP: ip})
+		_, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Intent: identity.QuickLoginIntentLogin, AccountName: "RDSTHR1", PIN: "0000", IP: ip})
 		testkit.RequireCode(t, err, identity.ErrInvalidCredentials.Code)
 	}
 	ttl, err := rdb.PTTL(ctx, srcAcctKey).Result()
@@ -102,7 +102,7 @@ func TestPINThrottleRedis_SuccessPreservesSourceCountAndResetsAccountCount(t *te
 	// 第一次成功就要重設帳號計數，連續成功也不可增加來源計數。
 	for _, times := range []int{1, 24} {
 		for range times {
-			_, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: "RDSTHR1", PIN: "1234", IP: ip})
+			_, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Intent: identity.QuickLoginIntentLogin, AccountName: "RDSTHR1", PIN: "1234", IP: ip})
 			require.NoError(t, err)
 		}
 		exists, err := rdb.Exists(ctx, srcAcctKey).Result()
@@ -118,14 +118,14 @@ func TestPINThrottleRedis_SuccessPreservesSourceCountAndResetsAccountCount(t *te
 
 	// 再錯 5 次鎖定，接著模擬 Redis 重啟清空（只刪測試 key）後可立即重新計數且不出錯
 	for range 4 {
-		_, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: "RDSTHR1", PIN: "0000", IP: ip})
+		_, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Intent: identity.QuickLoginIntentLogin, AccountName: "RDSTHR1", PIN: "0000", IP: ip})
 		testkit.RequireCode(t, err, identity.ErrInvalidCredentials.Code)
 	}
-	_, err = m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: "RDSTHR1", PIN: "0000", IP: ip})
+	_, err = m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Intent: identity.QuickLoginIntentLogin, AccountName: "RDSTHR1", PIN: "0000", IP: ip})
 	testkit.RequireCode(t, err, identity.ErrTooManyAttempts.Code)
 
 	require.NoError(t, rdb.Del(ctx, srcKey, srcAcctKey).Err())
-	_, err = m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: "RDSTHR1", PIN: "0000", IP: ip})
+	_, err = m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Intent: identity.QuickLoginIntentLogin, AccountName: "RDSTHR1", PIN: "0000", IP: ip})
 	testkit.RequireCode(t, err, identity.ErrInvalidCredentials.Code)
 }
 
@@ -139,10 +139,10 @@ func TestPINThrottleRedis_FallsBackToMemoryWhenRedisUnavailable(t *testing.T) {
 	ip, _ := randomIPv6Prefix(t)
 
 	for range 4 {
-		_, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: "FALLBK1", PIN: "0000", IP: ip})
+		_, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Intent: identity.QuickLoginIntentLogin, AccountName: "FALLBK1", PIN: "0000", IP: ip})
 		testkit.RequireCode(t, err, identity.ErrInvalidCredentials.Code)
 	}
-	_, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: "FALLBK1", PIN: "0000", IP: ip})
+	_, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Intent: identity.QuickLoginIntentLogin, AccountName: "FALLBK1", PIN: "0000", IP: ip})
 	testkit.RequireCode(t, err, identity.ErrTooManyAttempts.Code)
 }
 
@@ -164,7 +164,7 @@ func TestPINThrottleRedis_ConcurrentInstancesShareCounter(t *testing.T) {
 		if i%2 == 1 {
 			mod = b
 		}
-		_, err := mod.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: "CONC01", PIN: "0000", IP: ip})
+		_, err := mod.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Intent: identity.QuickLoginIntentLogin, AccountName: "CONC01", PIN: "0000", IP: ip})
 		return err
 	})
 	for _, err := range errs {
@@ -207,7 +207,7 @@ func TestPINThrottleRedis_SuccessReleasesConcurrentSourceLock(t *testing.T) {
 			ctx := t.Context()
 			ip, ipKey := randomIPv6Prefix(t)
 			login := func(m *identity.Module, code, pin string) error {
-				_, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: code, PIN: pin, IP: ip})
+				_, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Intent: identity.QuickLoginIntentLogin, AccountName: code, PIN: pin, IP: ip})
 				return err
 			}
 			// 沿用升級前已有的三欄來源計數。
@@ -276,7 +276,7 @@ func TestPINThrottleRedis_RefundRechecksConcurrentSourceAccountLock(t *testing.T
 			require.NoError(t, m.Logout(ctx, player.Token))
 			ip, ipKey := randomIPv6Prefix(t)
 			login := func(p principal.Principal, pin string) error {
-				_, err := m.QuickLogin(ctx, p, identity.QuickLoginInput{Code: code, PIN: pin, IP: ip})
+				_, err := m.QuickLogin(ctx, p, identity.QuickLoginInput{Intent: identity.QuickLoginIntentLogin, AccountName: code, PIN: pin, IP: ip})
 				return err
 			}
 			now := clk.Now()
@@ -320,7 +320,7 @@ func TestPINThrottleRedis_AlertLockSurvivesNormalLockRefund(t *testing.T) {
 	ctx := t.Context()
 	ip, ipKey := randomIPv6Prefix(t)
 	login := func() error {
-		_, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: "ALERT", PIN: "1234", IP: ip})
+		_, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Intent: identity.QuickLoginIntentLogin, AccountName: "ALERT", PIN: "1234", IP: ip})
 		return err
 	}
 	now := clk.Now()
@@ -350,7 +350,7 @@ func TestPINThrottleRedis_SourceLayerAndGlobalAlert(t *testing.T) {
 		registerMember(t, m, c, "1234", "玩家")
 	}
 	guess := func(code string, ip netip.Addr) error {
-		_, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: code, PIN: "0000", IP: ip})
+		_, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Intent: identity.QuickLoginIntentLogin, AccountName: code, PIN: "0000", IP: ip})
 		return err
 	}
 
@@ -418,7 +418,7 @@ func TestPINThrottleRedis_RetriedReservationCountsOnce(t *testing.T) {
 	hook := &retryPINScript{remaining: 1}
 	rdb.AddHook(hook)
 	guess := func() error {
-		_, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: "RETRY1", PIN: "0000", IP: ip})
+		_, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Intent: identity.QuickLoginIntentLogin, AccountName: "RETRY1", PIN: "0000", IP: ip})
 		return err
 	}
 	testkit.RequireCode(t, guess(), identity.ErrInvalidCredentials.Code)
@@ -448,7 +448,7 @@ func TestPINThrottleRedis_RetriedRefundPreservesNewLock(t *testing.T) {
 	ip, ipKey := randomIPv6Prefix(t)
 	require.NoError(t, rdb.Set(ctx, prefix+"src:"+ipKey, fmt.Sprintf("19:%d:0", clk.Now().UnixMilli()), time.Hour).Err())
 	login := func(m *identity.Module, pin string) error {
-		_, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: "RETRY2", PIN: pin, IP: ip})
+		_, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Intent: identity.QuickLoginIntentLogin, AccountName: "RETRY2", PIN: pin, IP: ip})
 		return err
 	}
 
@@ -495,16 +495,16 @@ func TestPINThrottleRedis_KeepsMemoryLockWhenWritesFail(t *testing.T) {
 	registerMember(t, m, "RDONLY1", "1234", "玩家")
 	ip, _ := randomIPv6Prefix(t)
 	for range 4 {
-		_, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: "RDONLY1", PIN: "0000", IP: ip})
+		_, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Intent: identity.QuickLoginIntentLogin, AccountName: "RDONLY1", PIN: "0000", IP: ip})
 		testkit.RequireCode(t, err, identity.ErrInvalidCredentials.Code)
 	}
-	_, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: "RDONLY1", PIN: "0000", IP: ip})
+	_, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Intent: identity.QuickLoginIntentLogin, AccountName: "RDONLY1", PIN: "0000", IP: ip})
 	testkit.RequireCode(t, err, identity.ErrTooManyAttempts.Code)
 
 	// Redis 恢復寫入且超過重試冷卻：Redis 裡沒有鎖，仍須以記憶體內的鎖拒絕
 	fault.on.Store(false)
 	clk.Advance(6 * time.Second)
-	_, err = m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: "RDONLY1", PIN: "1234", IP: ip})
+	_, err = m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Intent: identity.QuickLoginIntentLogin, AccountName: "RDONLY1", PIN: "1234", IP: ip})
 
 	testkit.RequireCode(t, err, identity.ErrTooManyAttempts.Code)
 }

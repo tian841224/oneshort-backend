@@ -40,8 +40,8 @@ func TestCreateGuildParties_PreservesRosterAndUsesCallerTransaction(t *testing.T
 	exec(`INSERT INTO catalog.job_classes(id,name) VALUES (100,'戰士')`)
 	exec(`INSERT INTO catalog.raid_targets(id,kind,name,sort_order) VALUES ($1,'BOSS','練習首領',1)`, boss)
 	exec(`INSERT INTO identity.accounts(id,kind,created_at) VALUES ($1,'MEMBER',$3),($2,'MEMBER',$3)`, owner, other, now)
-	exec(`INSERT INTO identity.characters(id,account_id,name,code,job_class_id,level,is_primary,created_at,updated_at)
-	    VALUES ($1,$4,'主角色','A1',100,90,true,$6,$6),($2,$4,'分身',NULL,100,80,false,$6,$6),($3,$5,'其他','C1',100,80,true,$6,$6)`, a, b, c, owner, other, now)
+	exec(`INSERT INTO identity.characters(id,account_id,name,player_code,job_class_id,level,is_primary,created_at,updated_at)
+	    VALUES ($1,$4,'主角色','AAAAA1',100,90,true,$6,$6),($2,$4,'分身',NULL,100,80,false,$6,$6),($3,$5,'其他','CCCCC1',100,80,true,$6,$6)`, a, b, c, owner, other, now)
 	exec(`INSERT INTO guild.guilds(id,name,join_mode,min_level,is_active,created_at,updated_at)
 	    VALUES ($1,'配對公會','OPEN',0,true,$2,$2)`, guild, now)
 	exec(`INSERT INTO guild.guild_members(guild_id,account_id,role,joined_at) VALUES ($1,$2,'LEADER',$4),($1,$3,'MEMBER',$4)`, guild, owner, other, now)
@@ -86,10 +86,10 @@ func TestCreateGuildParties_PreservesRosterAndUsesCallerTransaction(t *testing.T
 		require.ElementsMatch(t, []uuid.UUID{a, b, c}, assigned)
 		schedule, err := m.ListAccountGuildSchedule(ctx, tx, owner, guild, start, cycle.End)
 		require.NoError(t, err)
-		code := "A1"
+		playerCode := "AAAAA1"
 		require.Len(t, schedule, 3)
 		require.ElementsMatch(t, []party.GuildScheduleItem{
-			{PartyID: ids[0], CharacterID: a, BossID: &boss, ScheduledAt: start, TargetName: "練習首領", CharacterName: "主角色", CharacterCode: &code},
+			{PartyID: ids[0], CharacterID: a, BossID: &boss, ScheduledAt: start, TargetName: "練習首領", CharacterName: "主角色", PlayerCode: &playerCode},
 			{PartyID: ids[0], CharacterID: b, BossID: &boss, ScheduledAt: start, TargetName: "練習首領", CharacterName: "分身"},
 		}, schedule[:2])
 		require.Equal(t, party.GuildScheduleItem{PartyID: ids[1], CharacterID: b, BossID: &boss, ScheduledAt: start.Add(time.Hour), TargetName: "練習首領", CharacterName: "分身"}, schedule[2])

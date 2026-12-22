@@ -49,7 +49,7 @@ func (m *Module) ListMyApplications(ctx context.Context, p principal.Principal, 
 				RequiresPassword: r.RequiresPassword, RequiresApproval: r.RequiresApproval, AllowUnlinked: r.AllowUnlinked,
 				Status: r.PartyStatus, ActiveUntil: r.ActiveUntil, Revision: r.Revision, CreatedAt: r.PartyCreatedAt,
 				SlotCount: r.SlotCount, MemberCount: r.MemberCount,
-				LeaderID: r.LeaderID, LeaderName: r.LeaderName, LeaderJobClassID: r.LeaderJobClassID, LeaderLevel: r.LeaderLevel,
+				LeaderID: r.LeaderID, LeaderName: r.LeaderName, LeaderPlayerCode: r.LeaderPlayerCode, LeaderJobClassID: r.LeaderJobClassID, LeaderLevel: r.LeaderLevel,
 			}),
 		}
 	}

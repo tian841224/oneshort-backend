@@ -178,7 +178,7 @@ func (m *Module) sendMessage(ctx context.Context, p principal.Principal, channel
 		result := newMessageAck(inserted.ID, inserted.CreatedAt)
 		ack, event = result, &events.ChatMessageCreated{
 			MessageID: result.MessageID, CreatedAt: result.CreatedAt,
-			Sender: events.ChatSender{ID: senderID, Name: sender.Name, JobClassID: sender.JobClassID, Level: sender.Level},
+			Sender: events.ChatSender{ID: senderID, PlayerCode: sender.PlayerCode, Name: sender.Name, JobClassID: sender.JobClassID, Level: sender.Level},
 		}
 		if content.html != nil {
 			event.BodyHTML = *content.html
@@ -248,7 +248,7 @@ func textMessage(row sqlcgen.ListRecentLobbyMessagesRow) events.ChatMessageCreat
 	ack := newMessageAck(row.ID, row.CreatedAt)
 	return events.ChatMessageCreated{
 		MessageID: ack.MessageID, Body: *row.Body, CreatedAt: ack.CreatedAt,
-		Sender: events.ChatSender{ID: row.SenderID, Name: row.SenderName, JobClassID: row.JobClassID, Level: row.Level},
+		Sender: events.ChatSender{ID: row.SenderID, PlayerCode: row.PlayerCode, Name: row.SenderName, JobClassID: row.JobClassID, Level: row.Level},
 	}
 }
 
@@ -312,7 +312,7 @@ func (m *Module) listGuildMessages(ctx context.Context, p principal.Principal, g
 		items[len(items)-1-i] = guildMessage{
 			messageAck: newMessageAck(row.ID, row.CreatedAt),
 			BodyHTML:   html,
-			Sender:     events.ChatSender{ID: row.SenderID, Name: row.SenderName, JobClassID: row.JobClassID, Level: row.Level},
+			Sender:     events.ChatSender{ID: row.SenderID, PlayerCode: row.PlayerCode, Name: row.SenderName, JobClassID: row.JobClassID, Level: row.Level},
 		}
 	}
 	return page.Page[guildMessage]{Items: items, NextCursor: result.NextCursor}, nil

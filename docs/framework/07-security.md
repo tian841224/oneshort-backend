@@ -68,7 +68,7 @@ func From(ctx context.Context) Principal
 - Token 由 `crypto/rand` 產生 32 bytes；資料庫只存 SHA-256；比對用常數時間比較。
 - Cookie 使用 `HttpOnly`、`Secure`、`Path=/`、`SameSite=Lax`。
 - 本人觸發的身分變更（登入、訪客升級）一律換發新 token，防止 session fixation。訪客原地升級前先撤銷該帳號全部舊 session，避免其他訪客憑證沿用會員權限。
-- 快速登入先區分註冊與登入。註冊撞號一律在比對原帳號的 PIN 前拒絕，不能消耗 PIN 驗證額度、結束訪客或換發會員 session。HTTP 路由限流仍適用。舊版完整角色資料視為註冊，詳見 [身分與登入 §4.2](../design/02-identity-and-session.md)。
+- 快速登入先區分註冊與登入。註冊撞號一律在比對原帳號的 PIN 前拒絕，不能消耗 PIN 驗證額度、結束訪客或換發會員 session。HTTP 路由限流仍適用。詳見 [身分與登入 §4.2](../design/02-identity-and-session.md)。
 - 他人觸發的變更不換 token：封禁 → 撤銷該帳號所有 session；管理員權限變更 → 廣播 `account.sessions_invalidated` 讓各實例清快取（見 [design/02 §3](../design/02-identity-and-session.md#3-session)）。
 - Discord OAuth：state 與 PKCE verifier 放短效（5 分鐘）HttpOnly cookie；callback 驗證後立即清除。
 - 訪客以 Discord 登入時，簽章 cookie 額外綁定原訪客 session。未綁定的 Discord 另發 5 分鐘、限確認路徑的 HttpOnly 授權 cookie，資料庫只存雜湊。由原訪客帶同次授權編號完成確認，細節見 [ADR-DRAFT-44](../adr/ADR-DRAFT-44-discord-upgrade-confirmation.md)。
@@ -152,8 +152,8 @@ func From(ctx context.Context) Principal
 
 ## 8. 日誌與個資
 
-- 不記錄 cookie、token、PIN、玩家代碼、升級授權、隊伍及公會密碼、Discord token、聯絡方式。
-- PostgreSQL 的唯一鍵錯誤可能在 `DETAIL` 直接記錄衝突鍵值。玩家代碼的申領須依 [交易與鎖](04-data-and-transactions.md#51-全域順序) 先序列化相同代碼的寫入，再重查占用。
+- 不記錄 cookie、token、PIN、註冊帳號、玩家代碼、升級授權、隊伍及公會密碼、Discord token、聯絡方式。
+- PostgreSQL 的唯一鍵錯誤可能在 `DETAIL` 直接記錄衝突鍵值。註冊帳號與玩家代碼的申領須依 [交易與鎖](04-data-and-transactions.md#51-全域順序) 先序列化相同值的寫入，再重查占用。
 - 記錄 account ID 可以；記錄 IP 只在安全相關事件（登入失敗、限流、封禁）。
 - 外送 OTLP 使用 [監控欄位清單](11-observability.md#2-統一標籤所有訊號都必須帶)。只保留請求識別碼、路由樣板、狀態和耗時等診斷欄位。禁止帶入帳號、IP、網址原文、標頭、本文、SQL、參數、錯誤原文及堆疊。匯出失敗只記錄訊號類別。
 - 錯誤回應不含內部錯誤字串、SQL、Redis key。

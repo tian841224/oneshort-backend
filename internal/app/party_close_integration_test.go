@@ -31,8 +31,8 @@ func TestPartyClose_LeaderEndsAllSeatsAndNotifiesEachAccountOnce(t *testing.T) {
 	raid := s.firstRaidTargetID(t)
 	leader := s.member(t, "CLLEAD", 80)
 	player := s.member(t, "CLPLAY", 60)
-	alt := s.leaveAlt(t, player, "CLALT")
-	own := s.leaveAlt(t, leader, "CLOWN")
+	alt := s.leaveAlt(t, player)
+	own := s.leaveAlt(t, leader)
 	pending := s.member(t, "CLWAIT", 60)
 	room := s.approvalParty(t, leader, raid, `"slots":[{},{},{},{},{},{}]`)
 	for _, actor := range []partyActor{player, alt} {
@@ -44,7 +44,7 @@ func TestPartyClose_LeaderEndsAllSeatsAndNotifiesEachAccountOnce(t *testing.T) {
 	s.editSlot(t, leader, http.MethodPatch, fmt.Sprintf("/parties/%s/slots/%s", room.ID, room.Slots[4].ID),
 		`{"placeholder_label":"保留"}`, 200)
 	var pendingIDs []uuid.UUID
-	for _, actor := range []partyActor{pending, s.leaveAlt(t, pending, "CLWAIT2")} {
+	for _, actor := range []partyActor{pending, s.leaveAlt(t, pending)} {
 		app, _ := s.apply(t, actor, room.ID, "", 201)
 		require.Equal(t, "PENDING", app.Status)
 		pendingIDs = append(pendingIDs, app.ID)
@@ -171,9 +171,9 @@ func TestPartyClose_QuickPartyClearsVisitsAndGrants(t *testing.T) {
 	r, _ := s.send(t, http.MethodPost, "/parties/"+room.ID.String()+"/password-checks", randomIP(), visitor.token, `{"password":"pass"}`)
 	require.Equal(t, http.StatusNoContent, r.status, string(r.body))
 	s.enterQuick(t, visitor, room.ID, "pass", 204)
-	s.enterQuick(t, s.leaveAlt(t, visitor, "CLVIEW2"), room.ID, "", 204)
+	s.enterQuick(t, s.leaveAlt(t, visitor), room.ID, "", 204)
 	s.visitorCaseJoin(t, player, room.ID, "pass", 204)
-	s.enterQuick(t, s.leaveAlt(t, player, "CLOTHER"), room.ID, "", 204)
+	s.enterQuick(t, s.leaveAlt(t, player), room.ID, "", 204)
 	checkAccess := func(visits, grants, verified int) {
 		t.Helper()
 		var v, g, m int

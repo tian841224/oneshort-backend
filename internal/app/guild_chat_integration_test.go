@@ -81,8 +81,8 @@ func TestGuildChat_SendAndRead(t *testing.T) {
 	require.Regexp(t, "^[1-9][0-9]*$", ev.ID)
 	created := s.clk.Now().UTC().Format(time.RFC3339Nano)
 	require.JSONEq(t, fmt.Sprintf(`{"message_id":%q,"created_at":%q}`, ev.ID, created), string(ack.Data))
-	want := fmt.Sprintf(`{"message_id":%q,"created_at":%q,"body_html":%q,"sender":{"id":%q,"name":"玩家GCMEM","job_class_id":100,"level":70}}`,
-		ev.ID, created, clean, member.characterID)
+	want := fmt.Sprintf(`{"message_id":%q,"created_at":%q,"body_html":%q,"sender":{"id":%q,"player_code":%q,"name":"玩家GCMEM","job_class_id":100,"level":70}}`,
+		ev.ID, created, clean, member.characterID, s.playerCode(t, member.characterID))
 	require.JSONEq(t, want, string(ev.Data))
 	received := readWSUntil(t, leavingReader, func(e realtime.WireEvent) bool { return e.Type == "chat.message_created" })
 	require.Equal(t, ev.ID, received.ID)
@@ -113,7 +113,7 @@ func TestGuildChat_SendAndRead(t *testing.T) {
 		require.Equal(t, "MESSAGING_CHAT_CLIENT_ID_CONFLICT", reply.Code)
 		require.Empty(t, reply.Data)
 	}
-	alt := s.leaveAlt(t, member, "GCALT")
+	alt := s.leaveAlt(t, member)
 	switchTo := func(actor partyActor) {
 		t.Helper()
 		s.membershipRequest(t, member, http.MethodPatch, "/me/session",
@@ -218,8 +218,10 @@ func TestGuildChat_History(t *testing.T) {
 	migrator, err := db.NewMigrator(s.pool)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, migrator.Close()) })
-	// 舊版尚無玩家代碼，本案例的兩個測試角色須先還原成當時的資料形態。
+	// 舊版尚無註冊帳號與玩家代碼，本案例的測試資料須先還原成當時的資料形態。
 	_, err = s.pool.Exec(ctx, `UPDATE identity.characters SET player_code = NULL WHERE id IN ($1, $2)`, leader.characterID, member.characterID)
+	require.NoError(t, err)
+	_, err = s.pool.Exec(ctx, `UPDATE identity.accounts SET account_name = NULL, pin_hash = NULL WHERE account_name IS NOT NULL`)
 	require.NoError(t, err)
 	require.NoError(t, migrator.DownTo(ctx, 20261214115144))
 	key := uuid.NewString()

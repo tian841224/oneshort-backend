@@ -39,7 +39,7 @@ type bossConfigListResp struct {
 type characterPreferenceResp struct {
 	CharacterID       uuid.UUID   `json:"character_id"`
 	CharacterName     string      `json:"character_name"`
-	CharacterCode     *string     `json:"character_code"`
+	PlayerCode        *string     `json:"player_code"`
 	JobClassID        int16       `json:"job_class_id"`
 	Level             int16       `json:"level"`
 	BossIDs           []uuid.UUID `json:"boss_ids"`
@@ -61,7 +61,7 @@ type matchCandidateResp struct {
 	MemberRole        string      `json:"member_role"`
 	CharacterID       uuid.UUID   `json:"character_id"`
 	CharacterName     string      `json:"character_name"`
-	CharacterCode     *string     `json:"character_code"`
+	PlayerCode        *string     `json:"player_code"`
 	JobClassID        int16       `json:"job_class_id"`
 	Level             int16       `json:"level"`
 	BossIDs           []uuid.UUID `json:"boss_ids"`
@@ -78,10 +78,10 @@ type matchCandidatesResp struct {
 	NextCursor *string              `json:"next_cursor"`
 }
 
-func (s identityServer) createSecondCharacter(t *testing.T, actor partyActor, code, name string, level int) uuid.UUID {
+func (s identityServer) createSecondCharacter(t *testing.T, actor partyActor, name string, level int) uuid.UUID {
 	t.Helper()
 	r := s.membershipRequest(t, actor, http.MethodPost, "/me/characters",
-		fmt.Sprintf(`{"code":%q,"player_code":%q,"name":%q,"job_class_id":100,"level":%d}`, code, uuid.NewString()[:8], name, level), http.StatusCreated)
+		fmt.Sprintf(`{"player_code":%q,"name":%q,"job_class_id":100,"level":%d}`, uuid.NewString()[:8], name, level), http.StatusCreated)
 	var out struct {
 		ID uuid.UUID `json:"id"`
 	}
@@ -290,7 +290,7 @@ func TestGuildPreferences_LifecycleMergeAndCycleRollover(t *testing.T) {
 
 	leader := s.member(t, "GPLEAD", 120)
 	member := s.member(t, "GPMEM1", 100)
-	char2 := s.createSecondCharacter(t, member, "GPMEM2", "分身二", 90)
+	char2 := s.createSecondCharacter(t, member, "分身二", 90)
 	other := s.member(t, "GPOTH", 100)
 
 	guildPath := s.membershipGuild(t, leader, `{"name":"偏好測試公會","join_mode":"OPEN"}`)
@@ -462,7 +462,7 @@ func TestGuildMatchCandidates_FilterAndExclusion(t *testing.T) {
 	s := newIdentityServer(t)
 	leader := s.member(t, "GMCLD", 120)
 	m1 := s.member(t, "GMCM1", 100)
-	m1Alt := s.createSecondCharacter(t, m1, "GMCM1B", "分身", 80)
+	m1Alt := s.createSecondCharacter(t, m1, "分身", 80)
 	m2 := s.member(t, "GMCM2", 110)
 	m3 := s.member(t, "GMCM3", 90)
 	m3ID := s.membershipAccount(t, m3)
@@ -609,7 +609,7 @@ func TestGuildMatchingSetup_QueryPlans(t *testing.T) {
 			RETURNING id
 		),
 		ch AS (
-			INSERT INTO identity.characters (id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at)
+			INSERT INTO identity.characters (id, account_id, player_code, name, job_class_id, level, is_primary, created_at, updated_at)
 			SELECT gen_random_uuid(), acc.id, NULL, '測試角', 100, 100, true, $1, $1
 			FROM acc
 			RETURNING id

@@ -14,7 +14,7 @@ import (
 
 const listOnlineCharacters = `-- name: ListOnlineCharacters :many
 
-SELECT DISTINCT c.id, c.name, c.job_class_id, c.level
+SELECT DISTINCT c.id, c.player_code, c.name, c.job_class_id, c.level
 FROM identity.sessions AS s
 JOIN identity.accounts AS a ON a.id = s.account_id
 JOIN identity.character_profiles_v AS c
@@ -47,6 +47,7 @@ type ListOnlineCharactersParams struct {
 
 type ListOnlineCharactersRow struct {
 	ID         uuid.UUID
+	PlayerCode *string
 	Name       string
 	JobClassID int16
 	Level      int16
@@ -73,6 +74,7 @@ func (q *Queries) ListOnlineCharacters(ctx context.Context, arg ListOnlineCharac
 		var i ListOnlineCharactersRow
 		if err := rows.Scan(
 			&i.ID,
+			&i.PlayerCode,
 			&i.Name,
 			&i.JobClassID,
 			&i.Level,

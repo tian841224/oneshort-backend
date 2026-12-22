@@ -153,7 +153,7 @@ func (q *Queries) DecideApplication(ctx context.Context, arg DecideApplicationPa
 
 const getApplication = `-- name: GetApplication :one
 SELECT a.id, a.party_id, a.character_id, a.preferred_slot_id, a.status, a.cancel_reason, a.created_at, a.decided_at,
-       c.account_id, c.account_kind, c.name AS character_name, c.code AS character_code,
+       c.account_id, c.account_kind, c.name AS character_name, c.player_code AS character_player_code,
        c.job_class_id AS character_job_class_id, c.level AS character_level, c.deleted_at AS character_deleted_at
 FROM party.party_applications AS a
 JOIN identity.character_profiles_v AS c ON c.id = a.character_id
@@ -177,7 +177,7 @@ type GetApplicationRow struct {
 	AccountID           uuid.UUID
 	AccountKind         string
 	CharacterName       string
-	CharacterCode       *string
+	CharacterPlayerCode *string
 	CharacterJobClassID int16
 	CharacterLevel      int16
 	CharacterDeletedAt  *time.Time
@@ -199,7 +199,7 @@ func (q *Queries) GetApplication(ctx context.Context, arg GetApplicationParams) 
 		&i.AccountID,
 		&i.AccountKind,
 		&i.CharacterName,
-		&i.CharacterCode,
+		&i.CharacterPlayerCode,
 		&i.CharacterJobClassID,
 		&i.CharacterLevel,
 		&i.CharacterDeletedAt,
@@ -495,7 +495,7 @@ func (q *Queries) ListPendingApplicants(ctx context.Context, partyID uuid.UUID) 
 
 const listPendingApplicationsPage = `-- name: ListPendingApplicationsPage :many
 SELECT a.id, a.party_id, a.character_id, a.preferred_slot_id, a.created_at,
-       c.name AS character_name, c.code AS character_code,
+       c.name AS character_name, c.player_code AS character_player_code,
        c.job_class_id AS character_job_class_id, c.level AS character_level
 FROM party.party_applications AS a
 JOIN identity.character_profiles_v AS c ON c.id = a.character_id
@@ -524,7 +524,7 @@ type ListPendingApplicationsPageRow struct {
 	PreferredSlotID     *uuid.UUID
 	CreatedAt           time.Time
 	CharacterName       string
-	CharacterCode       *string
+	CharacterPlayerCode *string
 	CharacterJobClassID int16
 	CharacterLevel      int16
 }
@@ -551,7 +551,7 @@ func (q *Queries) ListPendingApplicationsPage(ctx context.Context, arg ListPendi
 			&i.PreferredSlotID,
 			&i.CreatedAt,
 			&i.CharacterName,
-			&i.CharacterCode,
+			&i.CharacterPlayerCode,
 			&i.CharacterJobClassID,
 			&i.CharacterLevel,
 		); err != nil {

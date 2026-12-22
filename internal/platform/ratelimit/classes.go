@@ -11,7 +11,7 @@ type Class string
 // HTTP 路由使用的限流類別。
 const (
 	Query       Class = "query"        // 一般讀取
-	PublicQuery Class = "public_query" // 公開查詢：快速登入代碼狀態、Discord 授權網址（依 IP）
+	PublicQuery Class = "public_query" // 公開查詢：註冊帳號狀態、Discord 授權網址（依 IP）
 	Write       Class = "write"        // 一般寫入
 	Login       Class = "login"        // 快速登入、Discord callback（依 IP）
 	GuestCreate Class = "guest_create" // POST /guest-sessions（依 IP）

@@ -63,7 +63,7 @@ func TestPartyGuestConflict_KeepsDeactivatedMemberSeatWithoutAdoptingGuest(t *te
 	subject := uuid.NewString()
 	registered, token := guestDiscordLogin(t, s, dc, "", subject)
 	require.Equal(t, http.StatusOK, registered.status)
-	created, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), token, `{"player_code":"TEST0066","code":"OLDMAIN","name":"原會員","job_class_id":100,"level":60}`)
+	created, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), token, `{"player_code":"TEST0066","name":"原會員","job_class_id":100,"level":60}`)
 	require.Equal(t, http.StatusCreated, created.status, string(created.body))
 	var ch struct{ ID uuid.UUID }
 	created.decode(t, &ch)
@@ -111,7 +111,7 @@ func TestPartyGuestConflict_LogsInAsOriginalLeader(t *testing.T) {
 			guest := s.guestActor(t)
 			s.visitorCaseJoin(t, guest, room.ID, "", 204)
 			before := s.notificationTypes(t, leader)
-			res, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token, `{"code":"OWNROOM","pin":"1234"}`)
+			res, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token, `{"intent":"login","account_name":"OWNROOM","pin":"1234"}`)
 			requireGuestExit(t, res, true, 0)
 			leader.token = cookies[0].Value
 			after := s.partyDetail(t, leader, room.ID)
@@ -173,7 +173,7 @@ func TestPartyGuestConflict_LeaderHandsOffOrCloses(t *testing.T) {
 				VALUES ('PARTY',$1,$2,gen_random_uuid(),'另一位玩家',$3),
 				('PARTY',$4,$5,gen_random_uuid(),'另一支隊伍',$3)`, room.ID, last.characterID, s.clk.Now(), first.ID, owner.characterID)
 			require.NoError(t, err)
-			res, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token, `{"code":"OLDUSER","pin":"1234"}`)
+			res, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token, `{"intent":"login","account_name":"OLDUSER","pin":"1234"}`)
 			s.checkGuestExitWithMemberSeat(t, res, owner, guest, first.ID, room.ID)
 			var remaining int
 			require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT count(*) FROM messaging.chat_messages WHERE channel_id=$1`, first.ID).Scan(&remaining))
@@ -251,7 +251,7 @@ func TestPartyGuestConflict_MemberApplicationsSurviveGuestExit(t *testing.T) {
 	subject := uuid.NewString()
 	registered, token := guestDiscordLogin(t, s, dc, "", subject)
 	require.Equal(t, 200, registered.status)
-	created, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), token, `{"player_code":"TEST0067","code":"WAITMAIN","name":"候補","job_class_id":100,"level":60}`)
+	created, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), token, `{"player_code":"TEST0067","name":"候補","job_class_id":100,"level":60}`)
 	require.Equal(t, 201, created.status)
 	var ch struct{ ID uuid.UUID }
 	created.decode(t, &ch)
@@ -301,7 +301,7 @@ func TestPartyGuestConflict_ExistingMemberCancelsGuestApplication(t *testing.T) 
 			randomIP(), leader.token, `{"action":"accept"}`)
 		return r
 	}, func() {
-		res, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token, `{"code":"OWNWAIT","pin":"1234"}`)
+		res, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token, `{"intent":"login","account_name":"OWNWAIT","pin":"1234"}`)
 		requireGuestExit(t, res, false, 1)
 		owner.token = cookies[0].Value
 	})
@@ -384,7 +384,7 @@ func TestPartyGuestConflict_RollbackKeepsGuestLeader(t *testing.T) {
 		DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION identity.reject_guest_exit()`)
 	require.NoError(t, err)
 	login := func() result {
-		res, _ := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token, `{"code":"MERGERB","pin":"1234"}`)
+		res, _ := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token, `{"intent":"login","account_name":"MERGERB","pin":"1234"}`)
 		return res
 	}
 	res := login()

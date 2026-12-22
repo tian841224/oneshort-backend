@@ -134,7 +134,7 @@ moderation 對其他模組的公開介面如下。
 - `stats.online-broadcast` 每 10 秒清理已到期租約並取得最新在線數，直接 PUBLISH `system.online_count`（`{"online_count": <int>}`）到 `broadcast`（不經 outbox），**數字和上次送出的一樣就不送**（已確認 Q20，刻意變更 C42）；Redis 失敗時回傳錯誤並保留上次基準、不發布。連線增減時不立即廣播。
 - 同一排程另以角色 ID 排序取得全體線上角色，對公開欄位計算 SHA-256。首次取得或摘要不同時，直接發布 `system.online_characters_changed` 至 `broadcast`，內容為 `{}`。只在程序保留前一次成功讀取的摘要供去重。名單取得失敗時不更新摘要，也不影響連線數廣播。
 - **查詢**　`GET /stats/online` 公開回傳 `online_count`，Redis 暫時無法使用時記錄警告並回 200 與零值。`GET /stats/summary` 只回 `total_users`，每個 API 程序最多快取一筆，存活一分鐘。同一時間只讓一個請求重新計算，只有成功查詢才更新快取。其他請求在等待期間可因取消或逾時提前結束，不影響進行中的查詢。
-- **角色查詢**　`GET /stats/online-characters` 允許匿名查詢，前端接入前只在整合測試掛載。回傳 `{items: [{id, name, job_class_id, level}], next_cursor}`。先合併篩選 `name`（最多 20 字元，不分英文字母大小寫的字面子字串）、`job_class_id`（含 0）、`min_level` 和 `max_level`（含兩端，1～200），再按角色 ID 升序分頁。`limit` 預設 20、最多 100，`cursor` 依角色 ID 接續。沒有符合條件的角色時回空陣列。資料來源暫時無法讀取時回 503 `STATS_PRESENCE_UNAVAILABLE`。
+- **角色查詢**　`GET /stats/online-characters` 允許匿名查詢，前端接入前只在整合測試掛載。回傳 `{items: [{id, player_code, name, job_class_id, level}], next_cursor}`。先合併篩選 `name`（最多 20 字元，不分英文字母大小寫的字面子字串）、`job_class_id`（含 0）、`min_level` 和 `max_level`（含兩端，1～200），再按角色 ID 升序分頁。`limit` 預設 20、最多 100，`cursor` 依角色 ID 接續。沒有符合條件的角色時回空陣列。資料來源暫時無法讀取時回 503 `STATS_PRESENCE_UNAVAILABLE`。
 
 ### 對其他模組的公開介面
 
@@ -294,7 +294,7 @@ moderation 對其他模組的公開介面如下。
 ### 2. 對外行為
 
 - 公開查詢目前在線人數（頁面初始化用）。
-- 匿名瀏覽者也能查詢、搜尋線上角色。名單可用角色 ID 指定私訊對象，不提供帳號、角色代碼或工作階段 ID。私訊資格另由訊息模組核對。
+- 匿名瀏覽者也能查詢、搜尋線上角色。名單可用角色 ID 指定私訊對象，附玩家代碼，不提供帳號或工作階段 ID。私訊資格另由訊息模組核對。
 - 最後一條連線正常關閉即移出名單，異常中斷時最遲於最後續租兩分鐘後到期。工作階段已撤銷、逾期或訪客身分結束時，不等租約到期就從下一次查詢排除。切角或角色資料變更依查詢當下的資料顯示。
 - 首次載入、收到 `system.online_characters_changed`、重連或重新同步時，從第一頁重新取得名單。查詢失敗時顯示暫時無法取得，不以大廳發言紀錄代替。
 - 公開摘要約每分鐘更新註冊會員總數。線上角色名單、摘要與管理儀表板路由在前端接入前只在整合測試掛載。

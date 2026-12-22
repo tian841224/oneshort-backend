@@ -139,10 +139,10 @@ func TestCreateGuest_CreatesAccountCharacterAndSession(t *testing.T) {
 	var job, lvl int16
 	var primary bool
 	require.NoError(t, pool.QueryRow(ctx,
-		`SELECT name, code, job_class_id, level, is_primary FROM identity.characters WHERE id = $1 AND account_id = $2`,
+		`SELECT name, player_code, job_class_id, level, is_primary FROM identity.characters WHERE id = $1 AND account_id = $2`,
 		out.CharacterID, out.AccountID).Scan(&name, &code, &job, &lvl, &primary))
 	require.Equal(t, "阿明", name)
-	require.Nil(t, code, "訪客角色沒有角色代碼")
+	require.Nil(t, code, "訪客角色沒有玩家代碼")
 	require.Equal(t, int16(112), job)
 	require.Equal(t, int16(120), lvl)
 	require.True(t, primary)

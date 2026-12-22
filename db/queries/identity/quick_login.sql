@@ -1,19 +1,22 @@
--- 用途：快速登入的查詢與寫入：代碼狀態查詢、會員註冊、訪客原地升級、登入與切換帳號、
+-- 用途：快速登入的查詢與寫入：註冊帳號查詢、會員註冊、訪客原地升級、登入與切換帳號、
 -- 舊身分失效與封禁檢查。
 
--- name: FindQuickLoginStatus :one
--- 依已正規化的角色代碼查詢帳號是否已設定 PIN；不過濾軟刪除角色，避免洩漏角色狀態。
-SELECT (a.pin_hash IS NOT NULL)::boolean AS has_pin
-FROM identity.characters AS c
-JOIN identity.accounts AS a ON a.id = c.account_id
-WHERE c.code = sqlc.arg(code);
-
 -- name: FindQuickLoginTarget :one
--- 無鎖查詢角色代碼是否存在，以及目標帳號與 PIN 雜湊（於交易外驗證 PIN 與節流檢查使用）。
-SELECT c.id AS character_id, a.id AS account_id, a.pin_hash
-FROM identity.characters AS c
-JOIN identity.accounts AS a ON a.id = c.account_id
-WHERE c.code = sqlc.arg(code);
+-- 無鎖查詢註冊帳號對應的會員與 PIN 雜湊（於交易外驗證 PIN 與節流檢查使用）。
+-- accounts_pin_account_name_ck 保證有註冊帳號就有 PIN。
+SELECT id AS account_id, pin_hash::text AS pin_hash
+FROM identity.accounts
+WHERE account_name = sqlc.arg(account_name)::text;
+
+-- name: LockAccountName :exec
+-- 以交易鎖保護尚未被占用的註冊帳號。雜湊碰撞只會增加等待。
+SELECT pg_advisory_xact_lock(1869835591, hashtext(sqlc.arg(account_name)::text));
+
+-- name: IsAccountNameTaken :one
+-- 取得交易鎖後再以獨立敘述重查。
+SELECT EXISTS (
+    SELECT 1 FROM identity.accounts WHERE account_name = sqlc.arg(account_name)::text
+)::boolean;
 
 -- name: LockAccountsForUpdate :many
 -- 依帳號 ID 升序一次鎖定多個帳號，避免多帳號操作死結。
@@ -45,16 +48,9 @@ WHERE s.id = sqlc.arg(id)
   AND a.guest_expired_at IS NULL
   AND a.merged_into IS NULL;
 
--- name: GetCharacterByCodeForLogin :one
--- 會員角色只需穩定到交易結束，不阻擋隊伍通知對角色的外鍵檢查。
-SELECT id, account_id, code, name, job_class_id, level, is_primary, deleted_at
-FROM identity.characters
-WHERE code = sqlc.arg(code)
-FOR SHARE;
-
 -- name: GetPrimaryCharacterForUpdate :one
 -- 鎖定訪客原地升級使用的主角色，同時允許隊伍通知檢查角色外鍵。
-SELECT id, account_id, code, name, job_class_id, level
+SELECT id, account_id, name, job_class_id, level
 FROM identity.characters
 WHERE account_id = sqlc.arg(account_id)
   AND is_primary = true
@@ -62,22 +58,15 @@ WHERE account_id = sqlc.arg(account_id)
 FOR NO KEY UPDATE;
 
 -- name: CreateMemberAccount :exec
-INSERT INTO identity.accounts (id, kind, pin_hash, created_at)
-VALUES (sqlc.arg(id), 'MEMBER', sqlc.arg(pin_hash), sqlc.arg(created_at));
-
--- name: CreateMemberPrimaryCharacter :exec
-INSERT INTO identity.characters (
-    id, account_id, code, player_code, name, job_class_id, level, is_primary, created_at, updated_at
-)
-VALUES (
-    sqlc.arg(id), sqlc.arg(account_id), sqlc.arg(code), sqlc.arg(player_code), sqlc.arg(name),
-    sqlc.arg(job_class_id), sqlc.arg(level), true, sqlc.arg(created_at), sqlc.arg(created_at)
-);
+-- Discord 註冊沒有註冊帳號與 PIN。
+INSERT INTO identity.accounts (id, kind, account_name, pin_hash, created_at)
+VALUES (sqlc.arg(id), 'MEMBER', sqlc.narg(account_name), sqlc.narg(pin_hash), sqlc.arg(created_at));
 
 -- name: UpgradeGuestAccount :execrows
--- 將尚未過期的訪客帳號原地升級為會員並寫入 PIN 雜湊。
+-- 將尚未過期的訪客帳號原地升級為會員，並寫入註冊帳號與 PIN 雜湊。
 UPDATE identity.accounts
 SET kind = 'MEMBER',
+    account_name = sqlc.arg(account_name),
     pin_hash = sqlc.arg(pin_hash),
     upgraded_at = sqlc.arg(upgraded_at)
 WHERE id = sqlc.arg(id)
@@ -85,10 +74,9 @@ WHERE id = sqlc.arg(id)
   AND guest_expired_at IS NULL;
 
 -- name: UpgradeGuestCharacter :execrows
--- 訪客原地升級時寫入確認後的資料與玩家代碼，只有快速登入會提供角色代碼。
+-- 訪客原地升級時寫入確認後的資料與玩家代碼。
 UPDATE identity.characters
-SET code = sqlc.narg(code),
-    player_code = sqlc.arg(player_code),
+SET player_code = sqlc.arg(player_code),
     name = sqlc.arg(name),
     job_class_id = sqlc.arg(job_class_id),
     level = sqlc.arg(level),

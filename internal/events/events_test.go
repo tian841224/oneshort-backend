@@ -116,7 +116,7 @@ func TestEventPayloads_JSONSerialization(t *testing.T) {
 	charID := uuid.MustParse("01930000-0000-7000-8000-000000000001")
 	guestPayload, err := json.Marshal(CharacterUpdated{
 		CharacterID: charID,
-		Code:        nil,
+		PlayerCode:  nil,
 		Name:        "訪客玩家",
 		JobClassID:  0,
 		Level:       10,
@@ -125,7 +125,7 @@ func TestEventPayloads_JSONSerialization(t *testing.T) {
 	require.NoError(t, err)
 	require.JSONEq(t, `{
 		"character_id": "01930000-0000-7000-8000-000000000001",
-		"code": null,
+		"player_code": null,
 		"name": "訪客玩家",
 		"job_class_id": 0,
 		"level": 10,
@@ -135,7 +135,7 @@ func TestEventPayloads_JSONSerialization(t *testing.T) {
 	code := "HERO01"
 	memberPayload, err := json.Marshal(CharacterUpdated{
 		CharacterID: charID,
-		Code:        &code,
+		PlayerCode:  &code,
 		Name:        "會員玩家",
 		JobClassID:  132,
 		Level:       150,
@@ -144,7 +144,7 @@ func TestEventPayloads_JSONSerialization(t *testing.T) {
 	require.NoError(t, err)
 	require.JSONEq(t, `{
 		"character_id": "01930000-0000-7000-8000-000000000001",
-		"code": "HERO01",
+		"player_code": "HERO01",
 		"name": "會員玩家",
 		"job_class_id": 132,
 		"level": 150,
@@ -159,7 +159,7 @@ func TestEventPayloads_JSONSerialization(t *testing.T) {
 		Data:           json.RawMessage(`{"party_id":"01930000-0000-7000-8000-000000000003"}`),
 		Actor: &NotificationActor{
 			ID:         charID,
-			Code:       &code,
+			PlayerCode: &code,
 			Name:       "會員玩家",
 			JobClassID: 132,
 			Level:      150,
@@ -173,7 +173,7 @@ func TestEventPayloads_JSONSerialization(t *testing.T) {
 		"data": {"party_id":"01930000-0000-7000-8000-000000000003"},
 		"actor": {
 			"id": "01930000-0000-7000-8000-000000000001",
-			"code": "HERO01",
+			"player_code": "HERO01",
 			"name": "會員玩家",
 			"job_class_id": 132,
 			"level": 150

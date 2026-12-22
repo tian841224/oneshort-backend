@@ -339,7 +339,7 @@ func TestEndGuest_RevokesAllGuestSessionsOnly(t *testing.T) {
 			case "logout":
 				require.NoError(t, m.Logout(ctx, guest.Token))
 			case "quick":
-				_, err := m.QuickLogin(ctx, caller, identity.QuickLoginInput{Code: "ORIGINAL", PIN: "1234", IP: validInput().IP})
+				_, err := m.QuickLogin(ctx, caller, identity.QuickLoginInput{Intent: identity.QuickLoginIntentLogin, AccountName: "ORIGINAL", PIN: "1234", IP: validInput().IP})
 				require.NoError(t, err)
 			case "discord":
 				discordLoginAs(t, m, dc, caller, "original-member")

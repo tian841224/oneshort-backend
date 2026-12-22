@@ -550,7 +550,7 @@ func TestProjectContract(t *testing.T) {
 		}
 	}
 	quickReq := schema(t, doc, "IdentityQuickLoginRequest")
-	require.NotContains(t, quickReq["required"], "intent")
+	require.ElementsMatch(t, []any{"intent", "account_name", "pin"}, quickReq["required"])
 	require.Equal(t, "#/components/schemas/IdentityQuickLoginIntent", at(t, quickReq, "properties", "intent", "$ref"))
 	require.ElementsMatch(t, []any{"register", "login"}, schema(t, doc, "IdentityQuickLoginIntent")["enum"])
 	callback := at(t, doc, "paths", "/auth/discord/callback", "get", "responses")
@@ -563,19 +563,28 @@ func TestProjectContract(t *testing.T) {
 		require.Equal(t, "#/components/headers/SessionChanged", at(t, responses, "403", "headers", httpx.SessionChangedHeader, "$ref"))
 		require.Equal(t, ref("Problem"), at(t, responses, "403", "content", "application/problem+json", "schema"))
 	}
-	var playerCodeSchemas []string
+	var accountNameSchemas []string
 	for key, value := range at(t, doc, "components", "schemas").(map[string]any) {
 		component, _ := value.(map[string]any)
 		fields, _ := component["properties"].(map[string]any)
-		if _, ok := fields["player_code"]; ok {
-			playerCodeSchemas = append(playerCodeSchemas, key)
+		if _, ok := fields["account_name"]; ok {
+			accountNameSchemas = append(accountNameSchemas, key)
 		}
 	}
 	require.ElementsMatch(t, []string{
-		"IdentityCreateCharacterRequest", "IdentityUpdateCharacterRequest",
-		"IdentityQuickLoginRequest", "IdentityDiscordUpgradeRequest",
-		"IdentityCharacterResponse", "IdentityMeCurrentCharacter",
-	}, playerCodeSchemas, "玩家代碼只供會員輸入與本人查看")
+		"IdentityQuickLoginRequest", "IdentityQuickLoginStatusResponse", "IdentityUpdatePINRequest",
+		"IdentityDevSessionRequest", "IdentityOwnAccount",
+	}, accountNameSchemas, "註冊帳號只供輸入與本人查看")
+	for _, name := range []string{
+		"IdentityCharacterItem", "IdentityOnlineCharacter",
+		"PartyLeaderResponse", "PartyMemberCharacterResponse", "PartyPreviewMember", "PartyGuildScheduleItem",
+		"GuildMemberResponse", "GuildPendingRequestItem", "GuildCharacterPreference", "GuildMatchCandidate",
+		"MessagingActorProfile", "EventsChatSender", "EventsNotificationActor", "EventsCharacterUpdated",
+	} {
+		character := schema(t, doc, name)
+		require.Contains(t, character["required"], "player_code", name)
+		require.ElementsMatch(t, []any{"string", "null"}, at(t, character, "properties", "player_code", "type"), name)
+	}
 	require.NotContains(t, schema(t, doc, "ErrorCode")["enum"], "IDENTITY_MERGE_REQUIRED")
 	require.NotContains(t, at(t, doc, "paths"), "/me/account-merges")
 	require.Equal(t, false, at(t, doc, "paths", "/stats/summary", "get", "x-oneshort-mounted"))

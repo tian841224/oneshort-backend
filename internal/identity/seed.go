@@ -73,7 +73,6 @@ func NewSeeder(d SeederDeps) *Seeder {
 // DemoCharacter 是示範帳號底下的一個遊戲角色定義。
 type DemoCharacter struct {
 	ID         uuid.UUID
-	Code       string
 	PlayerCode string
 	Name       string
 	JobClassID int16
@@ -83,11 +82,13 @@ type DemoCharacter struct {
 
 // DemoAccount 是 `oneshort seed` 建立的示範帳號定義（可為管理員、一般會員或訪客）。
 type DemoAccount struct {
-	ID         uuid.UUID
-	Kind       principal.Kind
-	IsAdmin    bool
-	PIN        string
-	Characters []DemoCharacter
+	ID      uuid.UUID
+	Kind    principal.Kind
+	IsAdmin bool
+	// AccountName 是會員的註冊帳號，訪客必須留空。
+	AccountName string
+	PIN         string
+	Characters  []DemoCharacter
 }
 
 // SeedCounts 是本次 `SeedDemo` 實際新建的筆數。
@@ -102,21 +103,23 @@ type SeedCounts struct {
 const (
 	demoAdminAccountID   = "01900000-0000-7000-8000-000000000101"
 	demoAdminCharacterID = "01900000-0000-7000-8000-000000000201"
-	demoAdminCode        = "ADMIN01"
+	// DemoAdminAccountName 與 DemoMemberAccountName 是示範管理員與一般會員的註冊帳號，公會與隊伍據此選定角色。
+	DemoAdminAccountName  = "ADMIN01"
+	DemoMemberAccountName = "DEMO01"
 )
 
 // DefaultDemoAccounts 回傳預設的三種身分示範帳號：管理員、一般會員（雙角色）與訪客。
 func DefaultDemoAccounts() []DemoAccount {
 	return []DemoAccount{
 		{
-			ID:      uuid.MustParse(demoAdminAccountID),
-			Kind:    principal.KindMember,
-			IsAdmin: true,
-			PIN:     "1234",
+			ID:          uuid.MustParse(demoAdminAccountID),
+			Kind:        principal.KindMember,
+			IsAdmin:     true,
+			AccountName: DemoAdminAccountName,
+			PIN:         "1234",
 			Characters: []DemoCharacter{
 				{
 					ID:         uuid.MustParse(demoAdminCharacterID),
-					Code:       demoAdminCode,
 					PlayerCode: "DEMO0001",
 					Name:       "示範管理員",
 					JobClassID: 112,
@@ -126,14 +129,14 @@ func DefaultDemoAccounts() []DemoAccount {
 			},
 		},
 		{
-			ID:      uuid.MustParse("01900000-0000-7000-8000-000000000102"),
-			Kind:    principal.KindMember,
-			IsAdmin: false,
-			PIN:     "1234",
+			ID:          uuid.MustParse("01900000-0000-7000-8000-000000000102"),
+			Kind:        principal.KindMember,
+			IsAdmin:     false,
+			AccountName: DemoMemberAccountName,
+			PIN:         "1234",
 			Characters: []DemoCharacter{
 				{
 					ID:         uuid.MustParse("01900000-0000-7000-8000-000000000202"),
-					Code:       "DEMO01",
 					PlayerCode: "DEMO0002",
 					Name:       "示範黑騎士",
 					JobClassID: 132,
@@ -142,7 +145,6 @@ func DefaultDemoAccounts() []DemoAccount {
 				},
 				{
 					ID:         uuid.MustParse("01900000-0000-7000-8000-000000000203"),
-					Code:       "DEMO01B",
 					PlayerCode: "DEMO0003",
 					Name:       "示範主教",
 					JobClassID: 232,
@@ -159,7 +161,6 @@ func DefaultDemoAccounts() []DemoAccount {
 			Characters: []DemoCharacter{
 				{
 					ID:         uuid.MustParse("01900000-0000-7000-8000-000000000204"),
-					Code:       "",
 					Name:       "示範訪客",
 					JobClassID: 312,
 					Level:      150,
@@ -172,7 +173,6 @@ func DefaultDemoAccounts() []DemoAccount {
 
 type validatedDemoCharacter struct {
 	id         uuid.UUID
-	code       *string
 	playerCode *string
 	name       string
 	jobClassID int16
@@ -184,6 +184,7 @@ type validatedDemoAccount struct {
 	id             uuid.UUID
 	kind           principal.Kind
 	isAdmin        bool
+	accountName    *string
 	pin            string
 	pinHash        *string
 	guestSessionID uuid.UUID
@@ -197,7 +198,7 @@ func validateDemoAccounts(accounts []DemoAccount) ([]validatedDemoAccount, error
 	}
 	seenAccounts := make(map[uuid.UUID]bool, len(accounts))
 	seenChars := map[uuid.UUID]bool{}
-	seenCodes := map[string]bool{}
+	seenAccountNames := map[string]bool{}
 	seenPlayerCodes := map[string]bool{}
 	out := make([]validatedDemoAccount, 0, len(accounts))
 
@@ -210,8 +211,18 @@ func validateDemoAccounts(accounts []DemoAccount) ([]validatedDemoAccount, error
 		}
 		seenAccounts[acc.ID] = true
 
+		var accountName *string
 		switch acc.Kind {
 		case principal.KindMember:
+			norm, err := NormalizeAccountName(acc.AccountName)
+			if err != nil {
+				return nil, fmt.Errorf("identity.SeedDemo: accounts[%d] 註冊帳號不合法: %w", i, err)
+			}
+			if seenAccountNames[norm] {
+				return nil, fmt.Errorf("identity.SeedDemo: 註冊帳號 %s 重複", norm)
+			}
+			seenAccountNames[norm] = true
+			accountName = &norm
 			if err := validatePIN(acc.PIN); err != nil {
 				return nil, fmt.Errorf("identity.SeedDemo: accounts[%d] PIN 不合法: %w", i, err)
 			}
@@ -222,8 +233,8 @@ func validateDemoAccounts(accounts []DemoAccount) ([]validatedDemoAccount, error
 			if acc.IsAdmin {
 				return nil, fmt.Errorf("identity.SeedDemo: accounts[%d] 訪客帳號不能是管理員", i)
 			}
-			if acc.PIN != "" {
-				return nil, fmt.Errorf("identity.SeedDemo: accounts[%d] 訪客帳號不能設定 PIN", i)
+			if acc.AccountName != "" || acc.PIN != "" {
+				return nil, fmt.Errorf("identity.SeedDemo: accounts[%d] 訪客帳號不能設定註冊帳號或 PIN", i)
 			}
 			if len(acc.Characters) != 1 {
 				return nil, fmt.Errorf("identity.SeedDemo: accounts[%d] 訪客帳號必須恰好有一個角色", i)
@@ -243,21 +254,12 @@ func validateDemoAccounts(accounts []DemoAccount) ([]validatedDemoAccount, error
 			}
 			seenChars[ch.ID] = true
 
-			var codePtr, playerCodePtr *string
+			var playerCodePtr *string
 			if acc.Kind == principal.KindGuest {
-				if ch.Code != "" || ch.PlayerCode != "" {
-					return nil, fmt.Errorf("identity.SeedDemo: accounts[%d].characters[%d] 訪客角色不能有角色代碼或玩家代碼", i, j)
+				if ch.PlayerCode != "" {
+					return nil, fmt.Errorf("identity.SeedDemo: accounts[%d].characters[%d] 訪客角色不能有玩家代碼", i, j)
 				}
 			} else {
-				norm, err := NormalizeCode(ch.Code)
-				if err != nil {
-					return nil, fmt.Errorf("identity.SeedDemo: accounts[%d].characters[%d] 代碼不合法: %w", i, j, err)
-				}
-				if seenCodes[norm] {
-					return nil, fmt.Errorf("identity.SeedDemo: 角色代碼 %s 重複", norm)
-				}
-				seenCodes[norm] = true
-				codePtr = &norm
 				playerCode, err := normalizePlayerCode(ch.PlayerCode)
 				if err != nil {
 					return nil, fmt.Errorf("identity.SeedDemo: accounts[%d].characters[%d] 玩家代碼不合法: %w", i, j, err)
@@ -278,7 +280,6 @@ func validateDemoAccounts(accounts []DemoAccount) ([]validatedDemoAccount, error
 			}
 			chars = append(chars, validatedDemoCharacter{
 				id:         ch.ID,
-				code:       codePtr,
 				playerCode: playerCodePtr,
 				name:       prof.name,
 				jobClassID: prof.jobClassID,
@@ -290,11 +291,12 @@ func validateDemoAccounts(accounts []DemoAccount) ([]validatedDemoAccount, error
 			return nil, fmt.Errorf("identity.SeedDemo: accounts[%d] 必須恰好有一個主要角色，實際為 %d", i, primaryCount)
 		}
 		out = append(out, validatedDemoAccount{
-			id:         acc.ID,
-			kind:       acc.Kind,
-			isAdmin:    acc.IsAdmin,
-			pin:        acc.PIN,
-			characters: chars,
+			id:          acc.ID,
+			kind:        acc.Kind,
+			isAdmin:     acc.IsAdmin,
+			accountName: accountName,
+			pin:         acc.PIN,
+			characters:  chars,
 		})
 	}
 	return out, nil
@@ -363,27 +365,22 @@ func (m *Seeder) SeedDemo(ctx context.Context, accounts []DemoAccount) (SeedCoun
 				continue
 			}
 			if !exists {
-				if acc.kind == principal.KindMember {
-					codes := make([]string, 0, len(acc.characters))
-					for _, ch := range acc.characters {
-						if ch.code != nil {
-							codes = append(codes, *ch.code)
-						}
-					}
-					used, err := q.CountCharactersByCodes(ctx, codes)
-					if err != nil {
-						return fmt.Errorf("identity.SeedDemo: 檢查角色代碼是否已被使用失敗: %w", err)
-					}
-					if used > 0 {
+				if acc.accountName != nil {
+					err := claimAccountName(ctx, q, *acc.accountName)
+					if errors.Is(err, ErrAccountNameTaken) {
 						continue
+					}
+					if err != nil {
+						return err
 					}
 				}
 				n, err := q.InsertDemoAccount(ctx, sqlcgen.InsertDemoAccountParams{
-					ID:        acc.id,
-					Kind:      string(acc.kind),
-					IsAdmin:   acc.isAdmin,
-					PinHash:   acc.pinHash,
-					CreatedAt: now,
+					ID:          acc.id,
+					Kind:        string(acc.kind),
+					IsAdmin:     acc.isAdmin,
+					AccountName: acc.accountName,
+					PinHash:     acc.pinHash,
+					CreatedAt:   now,
 				})
 				if err != nil {
 					return fmt.Errorf("identity.SeedDemo: 寫入示範帳號失敗: %w", err)
@@ -420,7 +417,6 @@ func (m *Seeder) SeedDemo(ctx context.Context, accounts []DemoAccount) (SeedCoun
 				n, err := q.InsertDemoCharacter(ctx, sqlcgen.InsertDemoCharacterParams{
 					ID:         ch.id,
 					AccountID:  acc.id,
-					Code:       ch.code,
 					PlayerCode: ch.playerCode,
 					Name:       ch.name,
 					JobClassID: ch.jobClassID,
@@ -437,7 +433,7 @@ func (m *Seeder) SeedDemo(ctx context.Context, accounts []DemoAccount) (SeedCoun
 				inserted += n
 			}
 
-			// 代碼預查後仍可能有玩家搶先註冊。新帳號必須建齊角色，既有帳號則允許略過重複角色。
+			// 玩家代碼可能已被其他會員使用。新帳號必須建齊角色，既有帳號則允許略過重複角色。
 			if c.created && inserted != int64(len(acc.characters)) {
 				n, err := q.DeleteIncompleteDemoAccount(ctx, sqlcgen.DeleteIncompleteDemoAccountParams{ID: acc.id, CreatedAt: now})
 				if err != nil {
@@ -522,7 +518,7 @@ func demoAnnouncementAuthor(accounts []validatedDemoAccount, owners map[uuid.UUI
 			continue
 		}
 		for _, ch := range acc.characters {
-			if ch.id == characterID && ch.code != nil && *ch.code == demoAdminCode {
+			if ch.id == characterID {
 				return accountID
 			}
 		}
@@ -530,20 +526,17 @@ func demoAnnouncementAuthor(accounts []validatedDemoAccount, owners map[uuid.UUI
 	return uuid.Nil
 }
 
-// lockDemoOwners 排除已停用、轉移或改過代碼的示範角色。
+// lockDemoOwners 排除已停用或已轉移到其他帳號的示範會員角色。
 func lockDemoOwners(ctx context.Context, q *sqlcgen.Queries, accounts []validatedDemoAccount) (map[uuid.UUID]uuid.UUID, error) {
-	type owner struct {
-		accountID uuid.UUID
-		code      string
-	}
 	var ids []uuid.UUID
-	expected := make(map[uuid.UUID]owner)
+	expected := make(map[uuid.UUID]uuid.UUID)
 	for _, acc := range accounts {
+		if acc.kind != principal.KindMember {
+			continue
+		}
 		for _, ch := range acc.characters {
-			if ch.code != nil {
-				ids = append(ids, ch.id)
-				expected[ch.id] = owner{accountID: acc.id, code: *ch.code}
-			}
+			ids = append(ids, ch.id)
+			expected[ch.id] = acc.id
 		}
 	}
 	chars, err := q.LockCharacters(ctx, ids)
@@ -552,8 +545,7 @@ func lockDemoOwners(ctx context.Context, q *sqlcgen.Queries, accounts []validate
 	}
 	active := make(map[uuid.UUID]uuid.UUID, len(chars))
 	for _, ch := range chars {
-		want := expected[ch.ID]
-		if ch.DeletedAt == nil && ch.Code != nil && *ch.Code == want.code && ch.AccountID == want.accountID {
+		if ch.DeletedAt == nil && ch.AccountID == expected[ch.ID] {
 			active[ch.ID] = ch.AccountID
 		}
 	}

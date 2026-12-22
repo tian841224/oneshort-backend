@@ -103,7 +103,7 @@ func TestPartySlot_LeaderPlacement(t *testing.T) {
 	raid := s.firstRaidTargetID(t)
 	pb, _ := s.createParty(t, leader, createBody(leader.characterID, raid, `"allow_unlinked":false`, `"requires_password":true`, `"password":"1234"`), http.StatusCreated)
 	path := "/parties/" + pb.ID.String() + "/slots"
-	r, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), leader.token, `{"player_code":"TEST0070","code":"PLACEBBB","name":"分身","job_class_id":0,"level":1}`)
+	r, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), leader.token, `{"player_code":"TEST0070","name":"分身","job_class_id":0,"level":1}`)
 	require.Equal(t, 201, r.status, string(r.body))
 	var alt struct {
 		ID uuid.UUID `json:"id"`
@@ -127,7 +127,7 @@ func TestPartySlot_LeaderPlacement(t *testing.T) {
 	s.editSlot(t, leader, http.MethodPatch, open, `{"character_id":null}`, 400)
 	s.editSlot(t, leader, http.MethodPost, path, place, 409)
 	require.Len(t, s.partyDetail(t, leader, pb.ID).Slots, 2)
-	third := s.leaveAlt(t, leader, "PLACECCC")
+	third := s.leaveAlt(t, leader)
 	_, denied := s.createParty(t, leader, createBody(third.characterID, raid), 409)
 	require.Equal(t, "PARTY_ACTIVITY_CONFLICT", problem(t, denied).Code)
 	s.editSlot(t, leader, http.MethodPost, path, fmt.Sprintf(`{"character_id":%q}`, third.characterID), 201)
@@ -173,8 +173,8 @@ func (s identityServer) seedPlacementPending(t *testing.T, partyID uuid.UUID, ac
 func TestPartyLeaderPlacementResolvesApplications(t *testing.T) {
 	s := newIdentityServer(t)
 	leader := s.member(t, "PLACELDR", 80)
-	alt := s.leaveAlt(t, leader, "PLACEALT")
-	another := s.leaveAlt(t, leader, "PLACETWO")
+	alt := s.leaveAlt(t, leader)
+	another := s.leaveAlt(t, leader)
 	other := s.member(t, "PLACEOTH", 80)
 	raid := s.firstRaidTargetID(t)
 	p := s.approvalParty(t, leader, raid)
@@ -205,8 +205,8 @@ func TestPartyLeaderPlacementResolvesApplications(t *testing.T) {
 func TestPartyLeaderPlacementRejectsExistingAccountConflict(t *testing.T) {
 	s := newIdentityServer(t)
 	leader := s.member(t, "OCCLEADR", 80)
-	busy := s.leaveAlt(t, leader, "OCCBUSY")
-	alt := s.leaveAlt(t, leader, "OCCFREE")
+	busy := s.leaveAlt(t, leader)
+	alt := s.leaveAlt(t, leader)
 	other := s.member(t, "OCCOTHER", 80)
 	raid := s.firstRaidTargetID(t)
 	own := s.approvalParty(t, leader, raid)

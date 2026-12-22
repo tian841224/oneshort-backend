@@ -166,7 +166,7 @@ func (m *Module) CompleteDiscordUpgrade(ctx context.Context, p principal.Princip
 		}
 		out = DiscordLoginResult{
 			AccountID: acc.ID, Kind: principal.KindMember,
-			Character: &DiscordLoginCharacter{ID: ch.ID, Name: prof.name, JobClassID: prof.jobClassID, Level: prof.level},
+			Character: &LoginCharacter{ID: ch.ID, PlayerCode: &playerCode, Name: prof.name, JobClassID: prof.jobClassID, Level: prof.level},
 			Token:     token, CookieMaxAge: memberSessionAbsoluteMax,
 			ExpiresAt: session.expiresAt, AbsoluteExpiresAt: session.absoluteExpiresAt,
 		}

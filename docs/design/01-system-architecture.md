@@ -95,7 +95,7 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 
 | View | 擁有者 | 欄位 | 使用者 |
 |---|---|---|---|
-| `identity.character_profiles_v` | identity | `id, account_id, account_kind, name, code, job_class_id, level, is_primary, deleted_at, created_at` | party、guild、messaging、moderation 的顯示用 JOIN |
+| `identity.character_profiles_v` | identity | `id, account_id, account_kind, name, player_code, job_class_id, level, is_primary, deleted_at, created_at` | party、guild、messaging、moderation 的顯示用 JOIN |
 | `identity.direct_peers_v` | identity | `id`，排除已結束的訪客及歷史上已合併的帳號 | 目前沒有查詢使用 |
 | `identity.member_accounts_v` | identity | `id` | guild 核對正式會員，無須有角色 |
 | `guild.active_members_v` | guild | `guild_id, account_id, role` | party 與 guild 查詢有效公會的現任正式會員及職務 |
@@ -127,7 +127,7 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 
 系統公告與跑馬燈位於葉節點。修改時先依上述順序鎖定相關資料，再取得對應的交易層級 advisory lock，最後讀寫該集合。兩者各有獨立鎖，空集合也適用，見 [ADR-DRAFT-26](../adr/ADR-DRAFT-26-moderation-content.md)。
 
-申領玩家代碼時，先鎖定呼叫者帳號與需要修改的既有角色，在寫入代碼前取得交易層級的玩家代碼鎖。示範資料在鎖定相關帳號後一次鎖齊代碼，再建立缺少的角色。見 [ADR-DRAFT-45](../adr/ADR-DRAFT-45-player-code-lock.md)。
+申領玩家代碼時，先鎖定呼叫者帳號與需要修改的既有角色，在寫入代碼前取得交易層級的玩家代碼鎖。示範資料在鎖定相關帳號後一次鎖齊代碼，再建立缺少的角色。見 [ADR-DRAFT-45](../adr/ADR-DRAFT-45-player-code-lock.md)。申領註冊帳號的交易鎖排在帳號之後、角色與玩家代碼鎖之前，見 [ADR-DRAFT-46](../adr/ADR-DRAFT-46-account-name-login.md)。
 
 **標準手法**：先無鎖讀取找出要鎖的鍵 → 依順序上鎖 → 重新讀取並驗證前提沒變 → 執行。
 接受申請前先無鎖查出申請人與受影響的隊伍。若本隊是即時隊伍，集合包含該帳號所有角色有待審申請的其他即時隊伍。審核人和申請人的帳號依 id 升序一起鎖定，再鎖申請角色（`FOR SHARE`）。公會隊伍先對所屬公會及審核人、申請人的會員列取 `FOR SHARE`，最後鎖整個隊伍集合（`FOR UPDATE`）。重讀時必須仍是同一個申請人、角色和待審申請。集合變大回 409，客戶端稍後重試。詳見 [ADR-DRAFT-19](../adr/ADR-DRAFT-19-account-party-exclusivity.md)。

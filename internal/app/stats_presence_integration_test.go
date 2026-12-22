@@ -81,8 +81,8 @@ func TestOnlineCharacters_AnonymousListAndIndependentLeases(t *testing.T) {
 		}, 3*time.Second, 20*time.Millisecond)
 	}
 	waitCount(4)
-	wantMember := fmt.Sprintf(`{"items":[{"id":"%s","name":"玩家ONLINE1","job_class_id":100,"level":51}],"next_cursor":null}`, member.characterID)
-	wantGuest := fmt.Sprintf(`{"items":[{"id":"%s","name":"阿明","job_class_id":0,"level":1}],"next_cursor":null}`, guest.characterID)
+	wantMember := fmt.Sprintf(`{"items":[{"id":"%s","player_code":%q,"name":"玩家ONLINE1","job_class_id":100,"level":51}],"next_cursor":null}`, member.characterID, s.playerCode(t, member.characterID))
+	wantGuest := fmt.Sprintf(`{"items":[{"id":"%s","player_code":null,"name":"阿明","job_class_id":0,"level":1}],"next_cursor":null}`, guest.characterID)
 	require.JSONEq(t, wantMember, string(s.onlineCharacters(t, "?name=line&min_level=51&max_level=51&job_class_id=100").body))
 	require.JSONEq(t, wantGuest, string(s.onlineCharacters(t, "?job_class_id=0").body))
 	for _, q := range []string{"?name=%25", "?name=online1&max_level=50", "?min_level=52", "?name=online&job_class_id=0"} {
@@ -158,7 +158,7 @@ func TestOnlineCharacters_SessionChangesWithoutCountChange(t *testing.T) {
 	startGatewayAndOutbox(t, c, false)
 	readWSUntil(t, conn, func(ev realtime.WireEvent) bool { return ev.Type == realtime.EventSystemResync })
 	readWSUntil(t, otherConn, func(ev realtime.WireEvent) bool { return ev.Type == realtime.EventSystemResync })
-	wantMain := fmt.Sprintf(`{"items":[{"id":"%s","name":"玩家ONLINE2","job_class_id":100,"level":51}],"next_cursor":null}`, member.characterID)
+	wantMain := fmt.Sprintf(`{"items":[{"id":"%s","player_code":%q,"name":"玩家ONLINE2","job_class_id":100,"level":51}],"next_cursor":null}`, member.characterID, s.playerCode(t, member.characterID))
 	require.JSONEq(t, wantMain, string(s.onlineCharacters(t, "").body))
 	broadcast := func() {
 		t.Helper()
@@ -174,7 +174,7 @@ func TestOnlineCharacters_SessionChangesWithoutCountChange(t *testing.T) {
 	}
 	broadcast()
 	created, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), member.token,
-		`{"player_code":"TEST0074","code":"ONLINE3","name":"分身","job_class_id":0,"level":200}`)
+		`{"player_code":"TEST0074","name":"分身","job_class_id":0,"level":200}`)
 	require.Equal(t, http.StatusCreated, created.status, string(created.body))
 	var alt struct{ ID uuid.UUID }
 	created.decode(t, &alt)
@@ -184,7 +184,7 @@ func TestOnlineCharacters_SessionChangesWithoutCountChange(t *testing.T) {
 	broadcast()
 	require.Equal(t, int64(2), getOnlineCountHTTP(t, s.srv, ""))
 	require.JSONEq(t, wantMain, string(s.onlineCharacters(t, "?job_class_id=100").body))
-	require.JSONEq(t, fmt.Sprintf(`{"items":[{"id":"%s","name":"分身","job_class_id":0,"level":200}],"next_cursor":null}`, alt.ID),
+	require.JSONEq(t, fmt.Sprintf(`{"items":[{"id":"%s","player_code":"TEST0074","name":"分身","job_class_id":0,"level":200}],"next_cursor":null}`, alt.ID),
 		string(s.onlineCharacters(t, "?job_class_id=0").body))
 
 	s.membershipRequest(t, member, http.MethodPatch, "/me/characters/"+alt.ID.String(), `{"name":"另一個名字"}`, http.StatusOK)

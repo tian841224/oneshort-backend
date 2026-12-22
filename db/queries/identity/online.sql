@@ -1,7 +1,7 @@
 -- 用途：依即時連線的工作階段取得目前仍可公開的角色，跨分頁及裝置去重。
 
 -- name: ListOnlineCharacters :many
-SELECT DISTINCT c.id, c.name, c.job_class_id, c.level
+SELECT DISTINCT c.id, c.player_code, c.name, c.job_class_id, c.level
 FROM identity.sessions AS s
 JOIN identity.accounts AS a ON a.id = s.account_id
 JOIN identity.character_profiles_v AS c

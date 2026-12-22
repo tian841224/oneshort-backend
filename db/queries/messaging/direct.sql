@@ -68,7 +68,7 @@ WITH rooms AS (
     ORDER BY updated_at DESC, id DESC
     LIMIT sqlc.arg(page_limit)::integer
 )
-SELECT r.id, r.updated_at, r.peer_left, c.id AS peer_id, c.name, c.job_class_id, c.level,
+SELECT r.id, r.updated_at, r.peer_left, c.id AS peer_id, c.name, c.player_code, c.job_class_id, c.level,
        (SELECT count(*) FROM messaging.chat_messages AS m
         WHERE m.channel_type = 'DIRECT' AND m.channel_id = r.id AND m.id > r.read_id
           AND m.sender_character_id = r.peer_id AND m.created_at > sqlc.arg(cutoff)::timestamptz)::bigint AS unread_count
@@ -77,7 +77,7 @@ LEFT JOIN identity.character_profiles_v AS c ON c.id = r.peer_id
 ORDER BY r.updated_at DESC, r.id DESC;
 
 -- name: ListDirectMessages :many
-SELECT m.id, m.body, m.created_at, c.id AS sender_id, c.name AS sender_name, c.job_class_id, c.level
+SELECT m.id, m.body, m.created_at, c.id AS sender_id, c.name AS sender_name, c.player_code, c.job_class_id, c.level
 FROM messaging.chat_messages AS m
 JOIN identity.character_profiles_v AS c ON c.id = m.sender_character_id
 WHERE m.channel_type = 'DIRECT' AND m.channel_id = sqlc.arg(room_id)::uuid

@@ -80,7 +80,7 @@ WHERE id = sqlc.arg(id)
 
 -- name: ListLoginCharacters :many
 -- 只鎖登入會員的角色，保留停用資訊以選出目前可用的角色。
-SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url, player_code
+SELECT id, account_id, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url, player_code
 FROM identity.characters
 WHERE account_id = sqlc.arg(account_id)
 ORDER BY id

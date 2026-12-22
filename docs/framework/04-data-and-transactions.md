@@ -82,6 +82,8 @@ func InTx(ctx context.Context) bool
 
 申領玩家代碼前，先取得帳號與需要修改的既有角色鎖。以獨立 SQL 敘述取得 `pg_advisory_xact_lock(1869835590, hashtext(player_code))`，在下一個敘述查詢完整代碼。示範資料在鎖定帳號後、插入角色前，依去重後的鎖鍵升序一次鎖齊所有候選代碼，再用 `ON CONFLICT DO NOTHING` 略過已占用者。見 [ADR-DRAFT-45](../adr/ADR-DRAFT-45-player-code-lock.md)。
 
+申領註冊帳號（註冊、訪客升級、首次設定 PIN、示範資料）時，先鎖定呼叫者帳號，再以獨立敘述取得 `pg_advisory_xact_lock(1869835591, hashtext(account_name))`，在下一個敘述查詢是否已占用，之後才鎖角色與玩家代碼。同一交易申領多個註冊帳號只有示範資料一處，依固定順序逐一取得。見 [ADR-DRAFT-46](../adr/ADR-DRAFT-46-account-name-login.md)。
+
 Telegram 指令先用 `identity.LockSystemAdmin` 以 `FOR UPDATE` 鎖定固定系統帳號，另一次查詢確認無登入、外部身分及角色，再登記 `moderation.telegram_updates`。公告及跑馬燈使用上述集合鎖，回報異動只鎖該筆回報。傳送在交易提交後進行。清理工作只鎖更新編號，依收件時間及編號排序，使用 `SKIP LOCKED` 略過操作中的資料。見 [ADR-DRAFT-30](../adr/ADR-DRAFT-30-telegram-webhook.md)。
 
 歷史資料保留清理（C174）都是每批一個交易，鎖住目標列後以 `SKIP LOCKED` 略過操作中的資料，並在刪除語句再核對一次條件。刪除已關閉隊伍時先以 `FOR UPDATE SKIP LOCKED` 鎖住 `party.parties`，在同一交易呼叫 `guild.RemoveMatchRunPartyLinks` 刪除 `guild.guild_match_run_parties` 的對照，再整隊刪除。這是全域順序的明確例外：對照屬於較後面的層級，卻必須先於隊伍自己的子表（由 CASCADE 連動刪除）刪除，因為對照以 RESTRICT 外鍵指向隊伍。另一個寫入者是 `identity.guest-purge`：`DeleteExpiredGuestAccount` 刪除訪客帳號時，會經 `ON DELETE CASCADE` 在不鎖 `party.parties` 的情況下刪除其參與過、且已關閉超過 72 小時的隊伍的成員、申請、看房與密碼授權列，兩邊可能互相等待而死鎖；PostgreSQL 會中止其中一方，由排程器依既有規則重試，不會損壞資料。見 [ADR-DRAFT-39](../adr/ADR-DRAFT-39-history-retention-lock-order.md)。也不需要公會鎖，已關閉的隊伍不會再被配對寫入。配對紀錄、封禁與排程紀錄的清理只鎖要刪的列，且各自在獨立交易。刪除隊伍與刪除配對紀錄不在同一個交易。
@@ -104,10 +106,10 @@ Telegram 指令先用 `identity.LockSystemAdmin` 以 `FOR UPDATE` 鎖定固定�
 - `identity.LockSession`、`LockSessionWithAccounts` 及 `LockOwnedCharacter` 在呼叫端交易中依 ID 升序對帳號取得 `FOR NO KEY UPDATE`，取得鎖後才核對 session。這能讓等待隊伍鎖的請求與閒置提醒、關團通知的收件帳號外鍵檢查並行。刪除帳號仍須另取 `FOR UPDATE`。見 [ADR-DRAFT-21](../adr/ADR-DRAFT-21-session-lock-and-party-notifications.md)。
 - 審核入會先預讀申請人，與操作者一起鎖帳號，鎖住公會、核對權限後再確認待審單的申請人與預讀一致。
 - 大廳與隊聊發言以 `FOR NO KEY UPDATE` 鎖住發言帳號。這能擋住同帳號的角色切換與登入異動，同時允許入隊通知外鍵取得帳號的 `KEY SHARE` 鎖。否則隊長發言可能等著讀取在隊資格，入隊交易卻同時等著寫入隊長通知。
-- 跨帳號登入依 ID 升序對雙方帳號取得 `FOR NO KEY UPDATE`，再以 `FOR SHARE` 鎖住登入會員的角色。快速登入只鎖指定角色，Discord 登入依 ID 升序鎖住該會員的全部角色。訪客註冊新會員時以 `FOR UPDATE` 鎖住自己的主角色，原地升級。
+- 跨帳號登入依 ID 升序對雙方帳號取得 `FOR NO KEY UPDATE`，再以 `FOR SHARE` 鎖住登入會員的角色。快速登入與 Discord 登入都依 ID 升序鎖住該會員的全部角色。訪客註冊新會員時以 `FOR NO KEY UPDATE` 鎖住自己的主角色，原地升級。
 - [訪客登出、登入既有會員或過期](../design/02-identity-and-session.md#5-訪客生命週期)時，先以 `FOR NO KEY UPDATE` 鎖住訪客帳號，再依 `party.guest_activity_v` 找出受影響的隊伍。以單一語句按 ID 升序 `FOR UPDATE` 鎖住這些隊伍，再依最新名單與資格處理離隊、交接、取消申請及撤銷訂閱。
 - 過期排程先以 `FOR NO KEY UPDATE SKIP LOCKED` 鎖訪客帳號，再按 ID 升序以 `FOR UPDATE` 鎖住尚未撤銷的 session，確認全數失效才結束訪客身分。清除排程另以 `FOR UPDATE SKIP LOCKED` 鎖帳號，重驗隊伍資格、關團名單與聊天保留期限後才能刪除。
-- `oneshort seed` 在單一交易依序鎖住既有示範帳號（`FOR NO KEY UPDATE`）和示範角色（`FOR SHARE`），重驗角色歸屬、代碼與啟用狀態。兩個示範會員都符合時，依固定 ID 以 `FOR UPDATE` 查詢示範公會，僅在查無資料時建立公會與初始成員。已解散的公會仍保留原列。接著以 `FOR UPDATE` 鎖住現有示範隊伍，補快速房前也檢查即時席位及待審申請。最後，若 `ADMIN01` 仍符合示範管理員身分，取得公告交易鎖、檢查首次建立紀錄並視需要新增公告。略過建會或建隊不影響這項檢查。
+- `oneshort seed` 在單一交易依序鎖住既有示範帳號（`FOR NO KEY UPDATE`）和示範角色（`FOR SHARE`），重驗角色歸屬與啟用狀態。兩個示範會員都符合時，依固定 ID 以 `FOR UPDATE` 查詢示範公會，僅在查無資料時建立公會與初始成員。已解散的公會仍保留原列。接著以 `FOR UPDATE` 鎖住現有示範隊伍，補快速房前也檢查即時席位及待審申請。最後，若 `ADMIN01` 仍符合示範管理員身分，取得公告交易鎖、檢查首次建立紀錄並視需要新增公告。略過建會或建隊不影響這項檢查。
 - 私訊開聊及發言先鎖雙方帳號並重驗身分，再鎖房間。已讀與離開先鎖自己帳號。結束身分依房間 ID 升序批次鎖定。見 [ADR-DRAFT-34](../adr/ADR-DRAFT-34-direct-rooms.md)。
 - 修改與停用角色時使用帳號 `FOR NO KEY UPDATE`，角色仍依 ID 升序 `FOR UPDATE`。等候私訊鎖期間允許其他交易的外鍵檢查取得帳號的 `KEY SHARE`。清除已結束訪客時仍採帳號 `FOR UPDATE`。
 - 隊聊發言只寫 messaging。在帳號與角色鎖之後，以 `FOR SHARE` 讀取發言者的在隊成員列或有隊聊資格的看房紀錄直到提交，不鎖隊伍列。新增成員仍須先鎖隊伍，再按 ID 升序 `FOR UPDATE` 鎖住在隊的真實成員，接著按角色 ID 鎖住有隊聊資格的看房紀錄，等已取得資格的成員與看房者發言提交後，以下一條 SQL 讀取聊天起點。閒置掃描沿用相同鎖定方式，下一條 SQL 讀最後發言時間；公會隊伍的閒置掃描先以共享鎖鎖住公會，再鎖隊伍並重驗所屬公會未變。看房者取得隊聊起點時先鎖在隊成員，再按角色 ID 鎖住有隊聊資格的看房紀錄，等待先前的發言提交。關團清除看房紀錄與結束所有席位後才清除隊聊。見 [ADR-DRAFT-20](../adr/ADR-DRAFT-20-party-chat-visibility.md)。
@@ -126,7 +128,7 @@ Telegram 指令先用 `identity.LockSystemAdmin` 以 `FOR UPDATE` 鎖定固定�
 | 一格一人（允許交換） | `EXCLUDE ... DEFERRABLE INITIALLY DEFERRED` |
 | 同隊一位隊長 | 部分唯一索引 |
 | 同隊同角色只有一筆待審申請 | 部分唯一索引 |
-| 角色代碼唯一 | 部分唯一索引 |
+| 註冊帳號唯一 | `accounts_account_name_uq` 涵蓋所有非空值，搭配交易鎖與占用查詢，做法與玩家代碼相同 |
 | 玩家代碼唯一 | `characters_player_code_uq` 涵蓋所有非空值。交易鎖與占用查詢用來避免預期衝突進入資料庫錯誤日誌 |
 
 `platform/db` 提供 `IsUniqueViolation`、`IsForeignKeyViolation`、`IsCheckViolation`、`IsExclusionViolation`（都是 `(err, "約束名")`），store 或 app 把它翻成對應的 `apperr`（例如 `PARTY_ACTIVITY_CONFLICT`）。

@@ -22,15 +22,15 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
 
-func (s identityServer) contentAdmin(t *testing.T, code string) partyActor {
+func (s identityServer) contentAdmin(t *testing.T, label string) partyActor {
 	t.Helper()
 	m := identity.New(identity.Deps{
 		Pool: s.pool, Tx: s.container.Tx, Clock: s.clk, Logger: s.container.Logger,
-		AllowDevSessions: true,
+		PINPepper: testPINPepper, AllowDevSessions: true,
 	})
 	admin := true
 	res, err := m.CreateDevSession(t.Context(), principal.Principal{}, identity.CreateDevSessionInput{
-		Code: code, IsAdmin: &admin,
+		AccountName: label, IsAdmin: &admin,
 	})
 	require.NoError(t, err)
 	require.True(t, res.IsAdmin)

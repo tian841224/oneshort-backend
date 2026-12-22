@@ -110,7 +110,7 @@ func TestPartyGuestExpiry_HiddenPartyMissingLeader(t *testing.T) {
 			case "登出":
 				s.logoutBeforeGuest(t, guest)
 			case "登入會員":
-				r, _ := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token, `{"code":"NEXTREAL","pin":"1234"}`)
+				r, _ := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token, `{"intent":"login","account_name":"NEXTREAL","pin":"1234"}`)
 				requireGuestExit(t, r, true, 0)
 			case "過期排程":
 				s.clk.Advance(24 * time.Hour)
@@ -176,7 +176,7 @@ func TestPartyGuestExpiry_EndsOnlyGuestApplicationsAndVisits(t *testing.T) {
 				s.enterQuick(t, viewer, quick.ID, "pass", 204)
 			}
 			if method == "既有會員登入" {
-				r, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token, `{"code":"KEEPPEND","pin":"1234"}`)
+				r, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token, `{"intent":"login","account_name":"KEEPPEND","pin":"1234"}`)
 				requireGuestExit(t, r, false, 2)
 				detail, _ := s.send(t, http.MethodGet, path, randomIP(), cookies[0].Value, "")
 				require.Equal(t, http.StatusForbidden, detail.status)

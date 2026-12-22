@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tian841224/oneshort-backend/internal/identity"
+	"github.com/tian841224/oneshort-backend/internal/platform/crypto"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
 
@@ -28,52 +29,90 @@ type partyActor struct {
 	characterID uuid.UUID
 }
 
-// member 只在測試資料庫呼叫免 PIN 用例，測試伺服器不會因此開放開發路由。
-func (s identityServer) member(t *testing.T, code string, level int) partyActor {
+// testAccountName 讓測試沿用簡短的角色標籤，不足 4 碼時補成合法的註冊帳號。
+func testAccountName(label string) string {
+	if len(label) < 4 {
+		return "ACCT" + label
+	}
+	return label
+}
+
+// testPINHash 是測試會員共用的 PIN 1234 雜湊。啟用競態檢查時計算很慢，每個測試程序只算一次。
+var testPINHash = sync.OnceValues(func() (string, error) { return crypto.HashPIN("1234", testPINPepper) })
+
+// member 直接寫入測試會員與主角色，再以免 PIN 用例登入，測試伺服器不會因此開放開發路由。
+// 同一標籤再次呼叫時登入原會員。
+func (s identityServer) member(t *testing.T, label string, level int) partyActor {
 	t.Helper()
+	hash, err := testPINHash()
+	require.NoError(t, err)
+	// 與正式程式一樣使用依時間遞增的 ID，測試會依此判斷建立順序。
+	accountID, err := uuid.NewV7()
+	require.NoError(t, err)
+	characterID, err := uuid.NewV7()
+	require.NoError(t, err)
+	_, err = s.pool.Exec(t.Context(), `WITH acc AS (
+			INSERT INTO identity.accounts (id, kind, account_name, pin_hash, created_at)
+			VALUES ($1, 'MEMBER', $2, $3, $4)
+			ON CONFLICT (account_name) WHERE account_name IS NOT NULL DO NOTHING RETURNING id)
+		INSERT INTO identity.characters (id, account_id, player_code, name, job_class_id, level, is_primary, created_at, updated_at)
+		SELECT $5, id, $6, $7, 100, $8, true, $4, $4 FROM acc`,
+		accountID, testAccountName(label), hash, s.clk.Now(),
+		characterID, fmt.Sprintf("%X", characterID[12:]), "玩家"+label, level)
+	require.NoError(t, err)
 	m := identity.New(identity.Deps{
 		Pool: s.pool, Tx: s.container.Tx, Clock: s.clk, Logger: s.container.Logger,
-		AllowDevSessions: true,
+		PINPepper: testPINPepper, AllowDevSessions: true,
 	})
-	name, job := "玩家"+code, int16(100)
-	res, err := m.CreateDevSession(t.Context(), principal.Principal{}, identity.CreateDevSessionInput{
-		Code: code, Name: &name, JobClassID: &job, Level: &level,
-	})
+	res, err := m.CreateDevSession(t.Context(), principal.Principal{}, identity.CreateDevSessionInput{AccountName: testAccountName(label)})
 	require.NoError(t, err)
 	return partyActor{token: res.Token, characterID: res.Character.ID}
 }
 
-// quickLoginMember 以舊版完整註冊請求建立測試會員。
-func (s identityServer) quickLoginMember(t *testing.T, code string, level int) partyActor {
+// quickLoginMember 走正式的註冊與建立角色流程。
+func (s identityServer) quickLoginMember(t *testing.T, label string, level int) partyActor {
 	t.Helper()
-	return s.requireQuickMember(t, fmt.Sprintf(`{"code":%q,"player_code":%q,"pin":"1234","name":"玩家%s","job_class_id":100,"level":%d}`, code, uuid.NewString()[:8], code, level))
+	return s.registerWithCharacter(t, testAccountName(label), fmt.Sprintf(
+		`{"player_code":%q,"name":"玩家%s","job_class_id":100,"level":%d}`, uuid.NewString()[:8], label, level))
 }
 
-func (s identityServer) loginExistingMember(t *testing.T, code string) partyActor {
+// registerWithCharacter 註冊 PIN 為 1234 的會員，再以 character 建立第一隻角色。
+func (s identityServer) registerWithCharacter(t *testing.T, accountName, character string) partyActor {
 	t.Helper()
-	return s.requireQuickMember(t, fmt.Sprintf(`{"intent":"login","code":%q,"pin":"1234"}`, code))
-}
-
-func (s identityServer) requireQuickMember(t *testing.T, request string) partyActor {
-	t.Helper()
-	r, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "", request)
-	require.Equal(t, http.StatusOK, r.status, string(r.body))
-	var body struct {
-		Character struct {
-			ID uuid.UUID `json:"id"`
-		} `json:"character"`
+	token := s.registerAccount(t, accountName)
+	r, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), token, character)
+	require.Equal(t, http.StatusCreated, r.status, string(r.body))
+	var ch struct {
+		ID uuid.UUID `json:"id"`
 	}
+	r.decode(t, &ch)
+	require.NotEqual(t, uuid.Nil, ch.ID)
+	return partyActor{token: token, characterID: ch.ID}
+}
+
+// playerCode 讀取角色目前的玩家代碼，供比對公開資料。
+func (s identityServer) playerCode(t *testing.T, characterID uuid.UUID) string {
+	t.Helper()
+	var code string
+	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT player_code FROM identity.characters WHERE id=$1`, characterID).Scan(&code))
+	return code
+}
+
+func (s identityServer) loginExistingMember(t *testing.T, label string) partyActor {
+	t.Helper()
+	r, token := s.quickLogin(t, "", fmt.Sprintf(`{"intent":"login","account_name":%q,"pin":"1234"}`, testAccountName(label)))
+	require.Equal(t, http.StatusOK, r.status, string(r.body))
+	var body accountLoginBody
 	r.decode(t, &body)
-	require.NotEmpty(t, cookies)
-	require.NotEqual(t, uuid.Nil, body.Character.ID)
-	return partyActor{token: cookies[0].Value, characterID: body.Character.ID}
+	require.NotNil(t, body.Character)
+	return partyActor{token: token, characterID: body.Character.ID}
 }
 
 func TestMemberFixture_IndependentMembersWithoutQuickLogin(t *testing.T) {
 	s := newIdentityServer(t)
 	first := s.member(t, "FXFIRST", 67)
 	second := s.member(t, "FXSECOND", 89)
-	profile := func(actor partyActor, code string, level int16) uuid.UUID {
+	profile := func(actor partyActor, label string, level int16) uuid.UUID {
 		t.Helper()
 		p, err := s.container.Identity.Resolve(t.Context(), actor.token)
 		require.NoError(t, err)
@@ -81,12 +120,13 @@ func TestMemberFixture_IndependentMembersWithoutQuickLogin(t *testing.T) {
 		require.NoError(t, err)
 		require.True(t, p.IsMember())
 		require.False(t, me.IsAdmin)
-		require.False(t, me.HasPIN, "一般測試會員不需要計算 PIN 雜湊")
+		require.True(t, me.HasPIN)
+		require.Equal(t, &label, me.AccountName)
 		require.False(t, me.HasDiscord)
 		require.NotNil(t, me.Character)
 		require.Equal(t, actor.characterID, me.Character.ID)
-		require.Equal(t, &code, me.Character.Code)
-		require.Equal(t, "玩家"+code, me.Character.Name)
+		require.NotNil(t, me.Character.PlayerCode)
+		require.Equal(t, "玩家"+label, me.Character.Name)
 		require.Equal(t, int16(100), me.Character.JobClassID)
 		require.Equal(t, level, me.Character.Level)
 		return me.AccountID

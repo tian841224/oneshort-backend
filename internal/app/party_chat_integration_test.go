@@ -182,7 +182,7 @@ func TestPartyChat_ContinuousMembershipAndCurrentCharacter(t *testing.T) {
 	s := newIdentityServer(t)
 	leader := s.member(t, "CMLDR", 80)
 	player := s.member(t, "CMMAIN", 60)
-	alt := s.leaveAlt(t, player, "CMALT")
+	alt := s.leaveAlt(t, player)
 	party, _ := s.createParty(t, leader, createBody(leader.characterID, s.firstRaidTargetID(t),
 		`"kind":"QUICK"`, `"slots":[{},{},{}]`), 201)
 	room := "party:" + party.ID.String() + ":chat"
@@ -272,9 +272,10 @@ func TestPartyChat_DeliveryRetryAndRevocation(t *testing.T) {
 	require.Equal(t, room, ev.Room)
 	require.Regexp(t, "^[1-9][0-9]*$", ev.ID)
 	require.JSONEq(t, fmt.Sprintf(`{"message_id":%q,"created_at":%q}`, ev.ID, s.clk.Now().Format(time.RFC3339)), string(ack.Data))
+	leaderCode := s.playerCode(t, leader.characterID)
 	want := events.ChatMessageCreated{
 		MessageID: ev.ID, CreatedAt: s.clk.Now(), Body: body,
-		Sender: events.ChatSender{ID: leader.characterID, Name: "玩家CDLDR", JobClassID: 100, Level: 80},
+		Sender: events.ChatSender{ID: leader.characterID, PlayerCode: &leaderCode, Name: "玩家CDLDR", JobClassID: 100, Level: 80},
 	}
 	data, err := json.Marshal(want)
 	require.NoError(t, err)

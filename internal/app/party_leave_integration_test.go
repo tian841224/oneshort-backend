@@ -18,9 +18,9 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
 )
 
-func (s identityServer) leaveAlt(t *testing.T, owner partyActor, code string) partyActor {
+func (s identityServer) leaveAlt(t *testing.T, owner partyActor) partyActor {
 	t.Helper()
-	res, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), owner.token, fmt.Sprintf(`{"code":%q,"player_code":%q,"name":"分身","job_class_id":100,"level":60}`, code, uuid.NewString()[:8]))
+	res, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), owner.token, fmt.Sprintf(`{"player_code":%q,"name":"分身","job_class_id":100,"level":60}`, uuid.NewString()[:8]))
 	require.Equal(t, http.StatusCreated, res.status, string(res.body))
 	var ch struct {
 		ID uuid.UUID `json:"id"`
@@ -96,7 +96,7 @@ func TestPartyLeave_MultipleCharacters(t *testing.T) {
 	raid := s.firstRaidTargetID(t)
 	leader := s.member(t, "LVLEAD", 80)
 	player := s.member(t, "LVMAIN", 60)
-	alt := s.leaveAlt(t, player, "LVALT")
+	alt := s.leaveAlt(t, player)
 	pb, _ := s.createParty(t, leader, createBody(leader.characterID, raid, `"slots":[{},{},{}]`), http.StatusCreated)
 	s.apply(t, player, pb.ID, "", http.StatusCreated)
 	s.apply(t, alt, pb.ID, "", http.StatusCreated)
@@ -136,7 +136,7 @@ func TestPartyLeave_ProtectLeaderAndOtherAccounts(t *testing.T) {
 	s := newIdentityServer(t)
 	leader := s.member(t, "LVLDR", 80)
 	other := s.member(t, "LVOTHER", 60)
-	alt := s.leaveAlt(t, leader, "LVLALT")
+	alt := s.leaveAlt(t, leader)
 	pb, _ := s.createParty(t, leader, createBody(leader.characterID, s.firstRaidTargetID(t), `"slots":[{},{},{}]`), http.StatusCreated)
 	s.apply(t, alt, pb.ID, "", http.StatusCreated)
 	s.apply(t, other, pb.ID, "", http.StatusCreated)

@@ -27,7 +27,6 @@ import (
 
 // CreateCharacterInput 是建立會員角色的輸入。
 type CreateCharacterInput struct {
-	Code       string
 	PlayerCode string
 	Name       string
 	JobClassID int16
@@ -41,7 +40,6 @@ type CreateCharacterInput struct {
 type UpdateCharacterInput struct {
 	CharacterID uuid.UUID
 	Name        opt.Optional[string]
-	Code        opt.Optional[string]
 	PlayerCode  opt.Optional[string]
 	JobClassID  opt.Optional[int16]
 	Level       opt.Optional[int]
@@ -56,10 +54,6 @@ type UpdateCharacterInput struct {
 func (m *Module) CreateCharacter(ctx context.Context, p principal.Principal, in CreateCharacterInput) (Character, error) {
 	if !p.HasSession() {
 		return Character{}, apperr.ErrSessionRequired
-	}
-	code, err := NormalizeCode(in.Code)
-	if err != nil {
-		return Character{}, err
 	}
 	playerCode, err := normalizePlayerCode(in.PlayerCode)
 	if err != nil {
@@ -110,7 +104,6 @@ func (m *Module) CreateCharacter(ctx context.Context, p principal.Principal, in 
 		err = q.CreateCharacter(ctx, sqlcgen.CreateCharacterParams{
 			ID:         characterID,
 			AccountID:  p.AccountID,
-			Code:       &code,
 			PlayerCode: &playerCode,
 			Name:       prof.name,
 			JobClassID: prof.jobClassID,
@@ -143,7 +136,6 @@ func (m *Module) CreateCharacter(ctx context.Context, p principal.Principal, in 
 		out = Character{
 			ID:         characterID,
 			AccountID:  p.AccountID,
-			Code:       &code,
 			PlayerCode: &playerCode,
 			Name:       prof.name,
 			JobClassID: prof.jobClassID,
@@ -173,14 +165,14 @@ func (m *Module) CreateCharacter(ctx context.Context, p principal.Principal, in 
 	return out, nil
 }
 
-// UpdateCharacter 部分更新指定角色；訪客僅可更新自己角色的名稱、職業、等級與頭像，會員可額外修改代碼與停用狀態。
+// UpdateCharacter 部分更新指定角色；訪客僅可更新自己角色的名稱、職業、等級與頭像，會員可額外修改玩家代碼與停用狀態。
 func (m *Module) UpdateCharacter(ctx context.Context, p principal.Principal, in UpdateCharacterInput) (Character, error) {
 	if !p.HasSession() {
 		return Character{}, apperr.ErrSessionRequired
 	}
 	var icon *iconfile.Image
 	if raw, ok := in.IconBase64.Value(); ok {
-		if _, err := validateCharacterPatch(in.Name, in.Code, in.PlayerCode, in.JobClassID, in.Level, in.IsActive); err != nil {
+		if _, err := validateCharacterPatch(in.Name, in.PlayerCode, in.JobClassID, in.Level, in.IsActive); err != nil {
 			return Character{}, err
 		}
 		var err error
@@ -206,10 +198,10 @@ func (m *Module) UpdateCharacter(ctx context.Context, p principal.Principal, in 
 			staleSession = stale
 			return err
 		}
-		if err := canUpdateCharacterFields(principal.Kind(acc.Kind), in.Code.IsSet() || in.PlayerCode.IsSet(), in.IsActive.IsSet()); err != nil {
+		if err := canUpdateCharacterFields(principal.Kind(acc.Kind), in.PlayerCode.IsSet(), in.IsActive.IsSet()); err != nil {
 			return err
 		}
-		patch, err := validateCharacterPatch(in.Name, in.Code, in.PlayerCode, in.JobClassID, in.Level, in.IsActive)
+		patch, err := validateCharacterPatch(in.Name, in.PlayerCode, in.JobClassID, in.Level, in.IsActive)
 		if err != nil {
 			return err
 		}
@@ -223,14 +215,10 @@ func (m *Module) UpdateCharacter(ctx context.Context, p principal.Principal, in 
 		}
 
 		now := m.clock.Now()
-		newCode := target.Code
-		if v, ok := patch.code.Value(); ok {
-			newCode = &v
-		}
 		newPlayerCode := patch.playerCode.Apply(target.PlayerCode)
 		// 舊會員仍可停用角色；編輯資料或重新啟用時才需要補碼。
 		reactivating, _ := patch.isActive.Value()
-		editing := patch.name.IsSet() || patch.code.IsSet() || patch.jobClassID.IsSet() || patch.level.IsSet() || in.IconBase64.IsSet()
+		editing := patch.name.IsSet() || patch.jobClassID.IsSet() || patch.level.IsSet() || in.IconBase64.IsSet()
 		if principal.Kind(acc.Kind) == principal.KindMember && newPlayerCode == nil && (reactivating || editing) {
 			return missingPlayerCode()
 		}
@@ -272,8 +260,8 @@ func (m *Module) UpdateCharacter(ctx context.Context, p principal.Principal, in 
 				return err
 			}
 		}
-		if !iconChanged && !deactivated && characterUnchanged(target, newCode, newPlayerCode, newName, newJobClassID, newLevel, newIsPrimary, newDeletedAt) {
-			out = ownedCharacterFromRow(target)
+		if !iconChanged && !deactivated && characterUnchanged(target, newPlayerCode, newName, newJobClassID, newLevel, newIsPrimary, newDeletedAt) {
+			out = characterFromRow(target)
 			return loadIconVersion(ctx, q, &out)
 		}
 
@@ -283,7 +271,6 @@ func (m *Module) UpdateCharacter(ctx context.Context, p principal.Principal, in 
 			}
 		}
 		updated, err := q.UpdateCharacter(ctx, sqlcgen.UpdateCharacterParams{
-			Code:       newCode,
 			PlayerCode: newPlayerCode,
 			Name:       newName,
 			JobClassID: newJobClassID,
@@ -306,7 +293,7 @@ func (m *Module) UpdateCharacter(ctx context.Context, p principal.Principal, in 
 				return err
 			}
 		}
-		out = ownedCharacterFromRow(updated)
+		out = characterFromRow(updated)
 		if err := loadIconVersion(ctx, q, &out); err != nil {
 			return err
 		}
@@ -324,7 +311,7 @@ func (m *Module) UpdateCharacter(ctx context.Context, p principal.Principal, in 
 	return out, nil
 }
 
-// DeleteCharacter 軟刪除會員角色並釋放玩家代碼，保留快速登入的角色代碼。
+// DeleteCharacter 軟刪除會員角色並釋放玩家代碼，不影響帳號登入。
 func (m *Module) DeleteCharacter(ctx context.Context, p principal.Principal, characterID uuid.UUID) error {
 	if !p.HasSession() {
 		return apperr.ErrSessionRequired
@@ -484,7 +471,7 @@ func (m *Module) SwitchSessionCharacter(ctx context.Context, p principal.Princip
 			staleSession = p.SessionID
 			return apperr.ErrSessionRequired
 		}
-		out = ownedCharacterFromRow(updated)
+		out = characterFromRow(updated)
 		return loadIconVersion(ctx, q, &out)
 	})
 	if err != nil {
@@ -500,16 +487,18 @@ func (m *Module) SwitchSessionCharacter(ctx context.Context, p principal.Princip
 // errPINSetConcurrently 表示交易外讀到帳號沒有 PIN，取得帳號鎖時已被其他請求設定。
 var errPINSetConcurrently = errors.New("identity: PIN 已被並發設定")
 
-// UpdatePINInput 是設定或變更 PIN 的輸入。帳號已有 PIN 時必須提供 CurrentPIN；IP 用於 PIN 錯誤節流。
+// UpdatePINInput 是設定或變更 PIN 的輸入。第一次設定必須提供 AccountName，之後不可變更；
+// 帳號已有 PIN 時必須提供 CurrentPIN。IP 用於 PIN 錯誤節流。
 type UpdatePINInput struct {
-	PIN        string
-	CurrentPIN *string
-	IP         netip.Addr
+	AccountName *string
+	PIN         string
+	CurrentPIN  *string
+	IP          netip.Addr
 }
 
 // UpdatePIN 設定或變更會員帳號的快速登入 PIN，回傳是否撤銷了帳號的 session。
 // 帳號已有 PIN 時先驗證舊 PIN（套用與快速登入共用的 PIN 錯誤節流），成功後撤銷帳號所有 session（包含目前這個），必須重新登入；
-// 第一次設定不需要舊 PIN，也不撤銷 session。
+// 第一次設定時一併設定註冊帳號，不需要舊 PIN，也不撤銷 session。
 func (m *Module) UpdatePIN(ctx context.Context, p principal.Principal, in UpdatePINInput) (bool, error) {
 	changed, err := m.updatePIN(ctx, p, in)
 	if errors.Is(err, errPINSetConcurrently) {
@@ -578,6 +567,9 @@ func (m *Module) updatePIN(ctx context.Context, p principal.Principal, in Update
 		}
 		verifiedHash = *currentHash
 		keepAttempt = false
+		if in.AccountName != nil {
+			return false, invalidAccountName("設定後不能變更")
+		}
 	}
 	// 舊 PIN 驗證通過（或第一次設定）後才雜湊新 PIN，錯誤的舊 PIN 不消耗雜湊成本。
 	pinHash, err := crypto.HashPIN(in.PIN, m.pinPepper)
@@ -621,6 +613,9 @@ func (m *Module) updatePIN(ctx context.Context, p principal.Principal, in Update
 				return ErrInvalidCredentials
 			}
 		}
+		if acc.PinHash == nil {
+			return setAccountLogin(ctx, q, p.AccountID, in.AccountName, pinHash)
+		}
 		n, err := q.UpdateAccountPIN(ctx, sqlcgen.UpdateAccountPINParams{
 			PinHash: &pinHash,
 			ID:      p.AccountID,
@@ -630,10 +625,6 @@ func (m *Module) updatePIN(ctx context.Context, p principal.Principal, in Update
 		}
 		if n != 1 {
 			return fmt.Errorf("identity.UpdatePIN: 預期影響 1 筆，實際為 %d 筆", n)
-		}
-		// 以取得帳號鎖後的狀態判斷：原本就有 PIN 才是變更，須重新登入；第一次設定保留 session。
-		if acc.PinHash == nil {
-			return nil
 		}
 		now := m.clock.Now()
 		revokedSessions, err = q.RevokeAllAccountSessions(ctx, sqlcgen.RevokeAllAccountSessionsParams{
@@ -663,6 +654,31 @@ func (m *Module) updatePIN(ctx context.Context, p principal.Principal, in Update
 		m.pinThrottle.resetSourceAccount(ctx, ipKey, p.AccountID)
 	}
 	return changed, nil
+}
+
+// setAccountLogin 為沒有快速登入的會員同時設定註冊帳號與 PIN，撞號時兩者都不寫入，也不撤銷 session。
+func setAccountLogin(ctx context.Context, q *sqlcgen.Queries, accountID uuid.UUID, rawName *string, pinHash string) error {
+	if rawName == nil {
+		return invalidAccountName("第一次設定 PIN 時必須提供")
+	}
+	accountName, err := NormalizeAccountName(*rawName)
+	if err != nil {
+		return err
+	}
+	if err := claimAccountName(ctx, q, accountName); err != nil {
+		return err
+	}
+	n, err := q.SetAccountLogin(ctx, sqlcgen.SetAccountLoginParams{ID: accountID, AccountName: accountName, PinHash: pinHash})
+	if mapped := mapAccountNameConstraintErr(err); mapped != nil {
+		return mapped
+	}
+	if err != nil {
+		return fmt.Errorf("identity.UpdatePIN: 設定註冊帳號失敗: %w", err)
+	}
+	if n != 1 {
+		return fmt.Errorf("identity.UpdatePIN: 設定註冊帳號預期影響 1 筆，實際為 %d 筆", n)
+	}
+	return nil
 }
 
 // writeCharacterIcon 僅在鎖定所屬角色後呼叫。重複上傳或清除不存在的圖示不觸發角色更新。
@@ -801,9 +817,6 @@ func checkPlayerCodeAvailable(ctx context.Context, q *sqlcgen.Queries, code *str
 }
 
 func mapCharacterConstraintErr(err error) error {
-	if db.IsUniqueViolation(err, "characters_code_uq") {
-		return ErrCodeTaken
-	}
 	if db.IsUniqueViolation(err, "characters_player_code_uq") {
 		return ErrPlayerCodeTaken
 	}
@@ -815,15 +828,14 @@ func mapCharacterConstraintErr(err error) error {
 
 func characterUnchanged(
 	target sqlcgen.IdentityCharacter,
-	code, playerCode *string,
+	playerCode *string,
 	name string,
 	jobClassID int16,
 	lvl int16,
 	isPrimary bool,
 	deletedAt *time.Time,
 ) bool {
-	return equalStringPtr(target.Code, code) &&
-		equalStringPtr(target.PlayerCode, playerCode) &&
+	return equalStringPtr(target.PlayerCode, playerCode) &&
 		target.Name == name &&
 		target.JobClassID == jobClassID &&
 		target.Level == lvl &&

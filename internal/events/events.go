@@ -66,7 +66,7 @@ type DirectRoomChanged struct {
 // CharacterUpdated 是 character.updated 的 payload，角色更新或停用時推送至對應帳號的個人房間。
 type CharacterUpdated struct {
 	CharacterID uuid.UUID `json:"character_id"`
-	Code        *string   `json:"code"`
+	PlayerCode  *string   `json:"player_code"`
 	Name        string    `json:"name"`
 	JobClassID  int16     `json:"job_class_id"`
 	Level       int16     `json:"level"`
@@ -76,7 +76,7 @@ type CharacterUpdated struct {
 // NotificationActor 是 notification.created 中觸發通知的角色顯示資訊。
 type NotificationActor struct {
 	ID         uuid.UUID `json:"id"`
-	Code       *string   `json:"code"`
+	PlayerCode *string   `json:"player_code"`
 	Name       string    `json:"name"`
 	JobClassID int16     `json:"job_class_id"`
 	Level      int16     `json:"level"`
@@ -94,6 +94,7 @@ type NotificationCreated struct {
 // ChatSender 是聊天發送角色的顯示資料。
 type ChatSender struct {
 	ID         uuid.UUID `json:"id"`
+	PlayerCode *string   `json:"player_code"`
 	Name       string    `json:"name"`
 	JobClassID int16     `json:"job_class_id"`
 	Level      int16     `json:"level"`
