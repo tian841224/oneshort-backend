@@ -106,7 +106,7 @@ func retentionMember(t *testing.T, pool *db.Pool, partyID, characterID uuid.UUID
 	require.NoError(t, err)
 }
 
-func TestHistoryRetention_OpenPartyKeepsLeftMembersAndKickLimit(t *testing.T) {
+func TestHistoryRetention_KicksOlderThanSevenDaysStillCountButAreHidden(t *testing.T) {
 	s := retentionServer(t)
 	leader := s.member(t, "HRKLDR", 80)
 	player := s.member(t, "HRKICK", 60)
@@ -136,7 +136,7 @@ func TestHistoryRetention_PartyHistoryShowsOnlyLastSevenDays(t *testing.T) {
 	require.Equal(t, 1, page.Total)
 }
 
-// guildRetentionFixture 建立一個公會與其配對批次，供隊伍與配對紀錄刪除的測試共用。
+// guildRetentionFixture 建立一個公會與其配對批次，供配對紀錄保留與查詢的測試共用。
 type guildRetentionFixture struct {
 	guildID uuid.UUID
 	leader  partyActor
