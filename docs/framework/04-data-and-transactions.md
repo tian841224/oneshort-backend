@@ -64,7 +64,7 @@ func InTx(ctx context.Context) bool
 ### 4.2 規則
 
 1. **一個寫入用例恰好一個交易。** 不巢狀（`Run` 收到已在交易內的 ctx 會回 `db.ErrNestedTx`）、不分段 commit。
-2. **callback 必須可以安全重跑**：只做資料庫操作與純運算。禁止在 callback 內呼叫 Redis、HTTP、Discord、Telegram、寄信，禁止修改 callback 外的變數狀態。唯一例外是暫存本次結果，須在 callback 最後一步整份覆寫，不能跨次累加。callback 成功後仍可能提交失敗。最外層寫入用例僅在 Run 成功後回傳有效結果，失敗時回傳結果零值與錯誤。
+2. **callback 必須可以安全重跑**：只做資料庫操作與純運算。禁止在 callback 內呼叫 Redis、HTTP、Discord、寄信，禁止修改 callback 外的變數狀態。唯一例外是暫存本次結果，須在 callback 最後一步整份覆寫，不能跨次累加。callback 成功後仍可能提交失敗。最外層寫入用例僅在 Run 成功後回傳有效結果，失敗時回傳結果零值與錯誤。
 3. 需要外部 I/O 的流程拆成：交易（寫業務資料 + outbox）→ commit 後由 worker 或背景工作執行外部呼叫。
 4. 交易內跨模組呼叫沿用同一個 `tx`，被呼叫方不得開新交易。寫入與上鎖方法要求 `db.Tx`，可擋下誤傳 Pool。`db.Querier` 包含 Exec，沒有唯讀保證。審查時追到 SQL，確認使用正確交易。
 5. 交易內需要「讀後寫」的資料一律上鎖（`FOR UPDATE`／`FOR SHARE`，跨模組 session 驗證、發言與跨帳號登入的帳號鎖見 §5.3），不依賴樂觀重試猜測。
@@ -76,13 +76,9 @@ func InTx(ctx context.Context) bool
 
 `identity.accounts` → `identity.characters` → `guild.guilds` → `guild.guild_members` → `party.parties` → party 子表 → `messaging.direct_rooms` → 其他葉節點。同一張表多列：主鍵升序、單一語句（`WHERE id = ANY($1) ORDER BY id FOR UPDATE`）。
 
-新增 Discord 身分封禁時，帳號鎖之前先用獨立敘述取得 `pg_advisory_xact_lock(1869835589, hashtext(subject))`。Discord 登入與綁定對同一個鍵改取 `pg_advisory_xact_lock_shared`。鎖後另以新敘述按完整身分鍵核對綁定及封禁，切勿先持有帳號鎖再要求身分鎖。平台帳號封禁不取得 Discord 身分鎖，直接以單一語句依 ID 升序鎖定管理員及目標帳號（`FOR NO KEY UPDATE`），鎖後重驗操作者、目標會員及管理員保護。解除封禁只在管理員帳號之後鎖指定的 `identity.bans` 紀錄。見 [ADR-DRAFT-29](../adr/ADR-DRAFT-29-discord-ban-lock.md)。
-
-系統公告與跑馬燈各自使用一把交易層級的集合鎖。依序取得帳號等必要的上游鎖後，用獨立 SQL 敘述取得 `pg_advisory_xact_lock(1869835588, 1)`（公告）或 `pg_advisory_xact_lock(1869835588, 2)`（跑馬燈）。接著在 `READ COMMITTED` 的下一個敘述讀取最新狀態。空集合的首次寫入、整批清空和示範公告也遵守此順序，見 [ADR-DRAFT-26](../adr/ADR-DRAFT-26-moderation-content.md)。
+Discord 登入、綁定與升級在帳號鎖之前，先用獨立敘述取得 `pg_advisory_xact_lock_shared(1869835589, hashtext(subject))`。鎖後另以新敘述按完整身分鍵核對綁定及封禁，切勿先持有帳號鎖再要求身分鎖。封禁由獨立後台寫入（C182），新增 Discord 身分封禁的一方須先對同一個鍵取得獨占的 `pg_advisory_xact_lock`，才能與登入互斥。平台帳號封禁不需要身分鎖，改以 `FOR NO KEY UPDATE` 鎖定目標帳號。見 [ADR-DRAFT-29](../adr/ADR-DRAFT-29-discord-ban-lock.md)。
 
 申領玩家代碼前，先取得帳號與需要修改的既有角色鎖。以獨立 SQL 敘述取得 `pg_advisory_xact_lock(1869835590, hashtext(player_code))`，在下一個敘述查詢完整代碼。示範資料在鎖定帳號後、插入角色前，依去重後的鎖鍵升序一次鎖齊所有候選代碼，再用 `ON CONFLICT DO NOTHING` 略過已占用者。見 [ADR-DRAFT-45](../adr/ADR-DRAFT-45-player-code-lock.md)。
-
-Telegram 指令先用 `identity.LockSystemAdmin` 以 `FOR UPDATE` 鎖定固定系統帳號，另一次查詢確認無登入、外部身分及角色，再登記 `moderation.telegram_updates`。公告及跑馬燈使用上述集合鎖，回報異動只鎖該筆回報。傳送在交易提交後進行。清理工作只鎖更新編號，依收件時間及編號排序，使用 `SKIP LOCKED` 略過操作中的資料。見 [ADR-DRAFT-30](../adr/ADR-DRAFT-30-telegram-webhook.md)。
 
 歷史資料保留清理（C174）都是每批一個交易，鎖住目標列後以 `SKIP LOCKED` 略過操作中的資料，並在刪除語句再核對一次條件。刪除已關閉隊伍時先以 `FOR UPDATE SKIP LOCKED` 鎖住 `party.parties`，在同一交易呼叫 `guild.RemoveMatchRunPartyLinks` 刪除 `guild.guild_match_run_parties` 的對照，再整隊刪除。這是全域順序的明確例外：對照屬於較後面的層級，卻必須先於隊伍自己的子表（由 CASCADE 連動刪除）刪除，因為對照以 RESTRICT 外鍵指向隊伍。另一個寫入者是 `identity.guest-purge`：`DeleteExpiredGuestAccount` 刪除訪客帳號時，會經 `ON DELETE CASCADE` 在不鎖 `party.parties` 的情況下刪除其參與過、且已關閉超過 72 小時的隊伍的成員、申請、看房與密碼授權列，兩邊可能互相等待而死鎖；PostgreSQL 會中止其中一方，由排程器依既有規則重試，不會損壞資料。見 [ADR-DRAFT-39](../adr/ADR-DRAFT-39-history-retention-lock-order.md)。也不需要公會鎖，已關閉的隊伍不會再被配對寫入。配對紀錄、封禁與排程紀錄的清理只鎖要刪的列，且各自在獨立交易。刪除隊伍與刪除配對紀錄不在同一個交易。
 
@@ -107,7 +103,7 @@ Telegram 指令先用 `identity.LockSystemAdmin` 以 `FOR UPDATE` 鎖定固定�
 - 跨帳號登入依 ID 升序對雙方帳號取得 `FOR NO KEY UPDATE`，再以 `FOR SHARE` 鎖住登入會員的角色。快速登入只鎖指定角色，Discord 登入依 ID 升序鎖住該會員的全部角色。訪客註冊新會員時以 `FOR UPDATE` 鎖住自己的主角色，原地升級。
 - [訪客登出、登入既有會員或過期](../design/02-identity-and-session.md#5-訪客生命週期)時，先以 `FOR NO KEY UPDATE` 鎖住訪客帳號，再依 `party.guest_activity_v` 找出受影響的隊伍。以單一語句按 ID 升序 `FOR UPDATE` 鎖住這些隊伍，再依最新名單與資格處理離隊、交接、取消申請及撤銷訂閱。
 - 過期排程先以 `FOR NO KEY UPDATE SKIP LOCKED` 鎖訪客帳號，再按 ID 升序以 `FOR UPDATE` 鎖住尚未撤銷的 session，確認全數失效才結束訪客身分。清除排程另以 `FOR UPDATE SKIP LOCKED` 鎖帳號，重驗隊伍資格、關團名單與聊天保留期限後才能刪除。
-- `oneshort seed` 在單一交易依序鎖住既有示範帳號（`FOR NO KEY UPDATE`）和示範角色（`FOR SHARE`），重驗角色歸屬、代碼與啟用狀態。兩個示範會員都符合時，依固定 ID 以 `FOR UPDATE` 查詢示範公會，僅在查無資料時建立公會與初始成員。已解散的公會仍保留原列。接著以 `FOR UPDATE` 鎖住現有示範隊伍，補快速房前也檢查即時席位及待審申請。最後，若 `ADMIN01` 仍符合示範管理員身分，取得公告交易鎖、檢查首次建立紀錄並視需要新增公告。略過建會或建隊不影響這項檢查。
+- `oneshort seed` 在單一交易依序鎖住既有示範帳號（`FOR NO KEY UPDATE`）和示範角色（`FOR SHARE`），重驗角色歸屬、代碼與啟用狀態。兩個示範會員都符合時，依固定 ID 以 `FOR UPDATE` 查詢示範公會，僅在查無資料時建立公會與初始成員。已解散的公會仍保留原列。接著以 `FOR UPDATE` 鎖住現有示範隊伍，補快速房前也檢查即時席位及待審申請。
 - 私訊開聊及發言先鎖雙方帳號並重驗身分，再鎖房間。已讀與離開先鎖自己帳號。結束身分依房間 ID 升序批次鎖定。見 [ADR-DRAFT-34](../adr/ADR-DRAFT-34-direct-rooms.md)。
 - 修改與停用角色時使用帳號 `FOR NO KEY UPDATE`，角色仍依 ID 升序 `FOR UPDATE`。等候私訊鎖期間允許其他交易的外鍵檢查取得帳號的 `KEY SHARE`。清除已結束訪客時仍採帳號 `FOR UPDATE`。
 - 隊聊發言只寫 messaging。在帳號與角色鎖之後，以 `FOR SHARE` 讀取發言者的在隊成員列或有隊聊資格的看房紀錄直到提交，不鎖隊伍列。新增成員仍須先鎖隊伍，再按 ID 升序 `FOR UPDATE` 鎖住在隊的真實成員，接著按角色 ID 鎖住有隊聊資格的看房紀錄，等已取得資格的成員與看房者發言提交後，以下一條 SQL 讀取聊天起點。閒置掃描沿用相同鎖定方式，下一條 SQL 讀最後發言時間；公會隊伍的閒置掃描先以共享鎖鎖住公會，再鎖隊伍並重驗所屬公會未變。看房者取得隊聊起點時先鎖在隊成員，再按角色 ID 鎖住有隊聊資格的看房紀錄，等待先前的發言提交。關團清除看房紀錄與結束所有席位後才清除隊聊。見 [ADR-DRAFT-20](../adr/ADR-DRAFT-20-party-chat-visibility.md)。

@@ -104,7 +104,6 @@ func actorOf(p principal.Principal) domain.Actor {
 	return domain.Actor{
 		HasSession:      p.HasSession(),
 		IsMemberAccount: p.Kind == principal.KindMember,
-		IsAdmin:         p.IsAdmin,
 	}
 }
 

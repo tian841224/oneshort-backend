@@ -14,7 +14,7 @@ import (
 )
 
 func TestMembership_KickPolicy(t *testing.T) {
-	actor := domain.Actor{HasSession: true, IsMemberAccount: true, IsAdmin: true}
+	actor := domain.Actor{HasSession: true, IsMemberAccount: true}
 	for _, tc := range []struct {
 		role, target domain.Role
 		allowed      bool

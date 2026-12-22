@@ -123,14 +123,6 @@ func TestPolicy_AllRoles(t *testing.T) {
 				SessionID: sessID,
 			},
 		},
-		"管理員": {
-			p: principal.Principal{
-				AccountID: accID,
-				Kind:      principal.KindMember,
-				IsAdmin:   true,
-				SessionID: sessID,
-			},
-		},
 	}
 
 	for name, tc := range roles {

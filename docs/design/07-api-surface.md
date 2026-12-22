@@ -2,16 +2,15 @@
 
 - 前綴：`/api/v3`（下表省略）。WebSocket：`/ws`。
 - 存取等級（每個路由在程式碼宣告 `httpx.Route.Access`，文件中同一個 operation 標相同的 `x-access`，由 `httpx.Mount` 統一檢查）：
-  - `public`：不需 session（有 session 時仍會解析 principal。Telegram webhook 獨立驗證，不使用 cookie）
+  - `public`：不需 session（有 session 時仍會解析 principal）
   - `session`：訪客或會員
   - `member`：只限會員
-  - `admin`：管理員
 - 資源層級的授權（隊長、公會幹部、本人）一律在 domain policy 檢查，不寫在這張表。
 - 詳細欄位以各模組 `http.go`（及 `http_*.go`）的 Go struct 與 `Routes()` 的型別宣告為準，由 `make contract` 匯出為 `api/openapi.json`；本表是設計索引，兩者不一致時以程式碼為準並修正本表。
 - 下表依**資源路徑**分組，不等於實作模組。實作模組（= OpenAPI `tags`）的例外：
   - `/parties/{partyId}/messages`、`/me/direct-rooms*`、`/lobby/messages`、`/guilds/{guildId}/messages`、`/me/notifications*` → **messaging**
-  - `/parties/{partyId}/guide*`、`/catalog/*/{id}/guide`、`/admin/guides*` → **guide**（後續規劃，不在目前開發計畫內）
-  - `/admin/*`（guides 以外）、`/announcements*`、`/notice`、`/bug-reports`、`/webhooks/telegram` → **moderation**
+  - `/parties/{partyId}/guide*`、`/catalog/*/{id}/guide` → **guide**（後續規劃，不在目前開發計畫內）
+  - `/announcements*`、`/notice`、`/bug-reports` → **moderation**
   - 其餘依路徑第一段對應模組（`/parties`、`/me/applications`、`/me/party-history`、`/activity` → party；`/guilds`、`/me/guilds` → guild；`/guest-sessions`、`/auth`、`/me`、`/me/session`、`/me/pin`、`/me/characters`、`/me/identities`、`/characters`、`/dev` → identity；`/catalog` → catalog；`/stats` → stats）
 
 ## 1. 新 API 清單
@@ -27,7 +26,7 @@
 | GET | `/auth/quick-login/status` | public | `?code=` 角色代碼狀態 |
 | POST | `/auth/quick-login` | public | `intent=register` 註冊或原地升級須帶角色資料及 `player_code`，角色代碼占用回 409 `IDENTITY_CODE_TAKEN` 並保留訪客。`intent=login` 只用角色代碼與 PIN 登入既有帳號，代碼對應角色已停用時 `character` 為 `null`。省略 `intent` 的相容規則見 [身分與登入 §4.2](02-identity-and-session.md) |
 | POST | `/auth/logout` | public | 撤銷目前 session（已過期也撤銷），清除 cookie，回 204。訪客同時結束全部 session、離隊並取消申請 |
-| GET | `/me` | session | `account`（`id`、`kind`、`is_admin`）、`character`（目前角色，含 `code`、僅本人可看的 `player_code`、`updated_at` 與 `icon_version`；沒有時 `null`）、`login_methods`（`pin`、`discord`）、`session`（`expires_at`、`absolute_expires_at`） |
+| GET | `/me` | session | `account`（`id`、`kind`）、`character`（目前角色，含 `code`、僅本人可看的 `player_code`、`updated_at` 與 `icon_version`；沒有時 `null`）、`login_methods`（`pin`、`discord`）、`session`（`expires_at`、`absolute_expires_at`） |
 | PATCH | `/me/session` | session | 切換目前角色（同時設為主角色，無玩家代碼的會員角色須先編輯補填） |
 | PUT | `/me/pin` | member | 設定或變更 PIN。已有 PIN 時必填 `current_pin`（錯誤次數與快速登入共用節流），第一次設定不需要。成功回 204；變更既有 PIN 時撤銷帳號所有 session 並清除 cookie，須重新登入，第一次設定保留 session |
 | GET | `/me/characters` | session | 我的角色，包含停用角色、`icon_version` 和僅本人可看的 `player_code` |
@@ -143,25 +142,20 @@
 
 ### moderation
 
-**尚未開放的端點**　私訊的五條路由、`/stats/online-characters`、問題回報的五條路由、 `/admin/bans`、`/admin/parties` 與 `/admin/guilds` 下的七條路由，以及 `/admin/stats` 與 `/stats/summary`，目前只在整合測試掛載。一般啟動的本機、Demo 和正式環境都沒有這些路由。下列存取等級與回應是前端接入時的契約。後續新管理 API 也等前端接入時才開放（C127、C141）。
+**尚未開放的端點**　私訊的五條路由、`/stats/online-characters`、問題回報的兩條路由與 `/stats/summary`，目前只在整合測試掛載。一般啟動的本機、Demo 和正式環境都沒有這些路由。下列存取等級與回應是前端接入時的契約（C127、C141）。
 
-系統公告回傳 `id`、`content`、`pinned`、`created_at`。跑馬燈回傳 `id`、`content`、`created_at`。管理端另回 `active` 與 `created_by`（作者帳號已刪除時為 `null`）。公告內容是最多 4000 字的 Markdown，跑馬燈是最多 240 字的純文字。兩者均保留原文，不接受全空白、U+0000 或 `null`。寫入只接受一份 JSON 物件，欄位名區分大小寫。未宣告或重複的欄位、無效 UTF-8、不完整的 Unicode 代理對及尾端多餘資料都回 400。單筆查無回 404（`MODERATION_ANNOUNCEMENT_NOT_FOUND` 或 `MODERATION_NOTICE_NOT_FOUND`）。
+本服務不提供管理路由，公告、跑馬燈與回報由獨立後台管理（C182）。
 
-兩種公告列表都接受 `limit`、`cursor`，回傳 `items` 和 `next_cursor`，空列表回 `{"items":[],"next_cursor":null}`。最新三則有效置頂排在最前面，其餘依時間排序，兩段都以建立時間及 ID 由大到小排列。第四則起仍保留 `pinned=true`。前端依回傳順序顯示，勿按 `pinned` 重新分組。收到 `system.announcements.changed` 時從第一頁重讀，收到 `system.notice.updated` 時重讀跑馬燈。
+系統公告回傳 `id`、`content`、`pinned`、`created_at`。跑馬燈回傳 `id`、`content`、`created_at`。公告內容是最多 4000 字的 Markdown，跑馬燈是最多 240 字的純文字。單筆查無回 404（`MODERATION_ANNOUNCEMENT_NOT_FOUND` 或 `MODERATION_NOTICE_NOT_FOUND`）。
 
-回報的公開欄位為 `id`、`title`、`description`、`status`、`developer_reply`（可為 `null`）、`created_at`、`updated_at`。只有管理列表和詳情另含 `contact`、`reporter_account_id`、`visibility`、`hidden_at`、`hidden_by`、`hidden_reason`，除 `visibility` 外皆可為 `null`。兩種列表均使用 `limit`、`cursor`，回傳 `items`、`next_cursor`。排序依 `created_at DESC, id DESC`，公開清單先篩選 `PUBLIC`，再取最新 50 筆並套用游標。
+公告列表接受 `limit`、`cursor`，回傳 `items` 和 `next_cursor`，空列表回 `{"items":[],"next_cursor":null}`。最新三則有效置頂排在最前面，其餘依時間排序，兩段都以建立時間及 ID 由大到小排列。第四則起仍保留 `pinned=true`。前端依回傳順序顯示，勿按 `pinned` 重新分組。收到 `system.announcements.changed` 時從第一頁重讀，收到 `system.notice.updated` 時重讀跑馬燈。
+
+回報回傳 `id`、`title`、`description`、`status`、`developer_reply`（可為 `null`）、`created_at`、`updated_at`，不含聯絡方式、回報帳號與隱藏資訊。列表使用 `limit`、`cursor`，回傳 `items`、`next_cursor`。排序依 `created_at DESC, id DESC`，先篩選 `PUBLIC`，再取最新 50 筆並套用游標。
 
 - 提交前提醒「標題與描述會公開，請勿填入個人資料。需要聯絡時，請填在聯絡方式欄位。」全欄位以純文字呈現。標題 128 字、描述 2000 字、聯絡方式 128 字。聯絡方式可省略、為 `null` 或全空白，其他文字不可全空白。
+- 提交只接受一份 JSON 物件，欄位名區分大小寫。未宣告或重複的欄位、無效 UTF-8、不完整的 Unicode 代理對及尾端多餘資料都回 400。業務欄位不合法回 400 `MODERATION_BUG_REPORT_INVALID`。
 - 已登入訪客和會員提交時可帶 `Idempotency-Key`，重送同樣計入 IP 限流。已辨識的 session 在寫入或重放時失效回 401。匿名忽略冪等鍵。
-- `status` 使用 `OPEN`（初始值）、`IN_PROGRESS` 或 `COMPLETED`。省略欄位時保持原值，`developer_reply` 可多行、最多 2000 字，傳 `null` 清除。相同更新保留 `updated_at`。寫入沿用上方的嚴格 JSON 驗證。業務欄位不合法回 400 `MODERATION_BUG_REPORT_INVALID`，管理查詢或更新單筆查無回 404 `MODERATION_BUG_REPORT_NOT_FOUND`。
-- `visibility` 預設為 `PUBLIC`。改為 `HIDDEN` 時可傳 `hidden_reason`（1–500 字，不能全空白，`null` 清除，省略保留）。恢復 `PUBLIC` 會清除目前的隱藏資訊。其他更新不得夾帶原因。
-
-封禁、隊伍與公會的管理列表均接受 `limit` 和 `cursor`。預設 20 筆，上限 100 筆。依建立時間與 ID 由大到小排序，回傳 `items`、`next_cursor`。封禁的兩種目標篩選互斥，其餘篩選條件可合併使用。寫入可帶 `Idempotency-Key`，重放前需重驗現有管理資格。
-
-- 封禁回傳 `id`、該輪的 `discord_id` 或 `account_id`、`reason`、`status`、`banned_by`、`banned_until`、`created_at`、`lifted_by`、`lifted_at`。Discord ID 用十進位正整數字串（1 至 64 位，無前導零），避免前端數值精度損失。永久封禁的 `banned_until` 為 `null`，尚未解禁的兩個 `lifted_*` 欄位為 `null`，已刪除的管理員 ID 也可為 `null`。狀態為 `ACTIVE`、`EXPIRED` 或 `LIFTED`。
-- 新增封禁使用嚴格 JSON。理由省略、`null` 或全空白時回 `null`，其餘原樣保存並以純文字呈現，最多 500 字。期限省略或 `null` 為永久，指定時必須晚於目前時間。業務欄位無效回 400 `IDENTITY_BAN_INVALID`。目標為本人或其他管理員回 403 `IDENTITY_BAN_ADMIN_PROTECTED`，同種目標已有有效封禁回 409 `IDENTITY_BAN_CONFLICT`。
-- 隊伍摘要含 `id`、`title`、`kind`、`type`、`target_name`、`scope`、`guild_id`、`status`、`created_at`、`closed_at`、`close_reason`。管理員強制關閉時原因為 `ADMIN`，個人通知不顯示管理員身分。
-- 公會摘要含 `id`、`name`、`is_active`、`member_count`、`created_at`、`disbanded_at`。仍啟用的公會解散時間為 `null`。列表包含已解散的公會，成員數為 0。
+- `status` 為 `OPEN`（初始值）、`IN_PROGRESS` 或 `COMPLETED`。
 
 | Method | Path | 存取 | 說明 |
 |---|---|---|---|
@@ -170,34 +164,6 @@
 | GET | `/notice` | public | 目前有效的跑馬燈 |
 | GET | `/bug-reports` | public | 分頁列出最新 50 筆公開回報，含描述和開發者回覆 |
 | POST | `/bug-reports` | public | 必填 `title`、`description`，可傳 `contact`。回 201 和公開欄位。每個 IP 每分鐘 3 次 |
-| POST | `/webhooks/telegram` | public | Telegram 伺服器專用。未設定 token 回 404，驗證 `X-Telegram-Bot-Api-Secret-Token`，僅處理指定管理員的私訊（[C134–C139](08-confirmed-decisions.md#1-已確認決策)） |
-| GET | `/admin/stats` | admin | 即時回傳 `total_users`、`active_parties`，非關閉隊伍皆計入。僅整合測試掛載 |
-| GET | `/admin/bans` | admin | 封禁歷史，不列出解除或到期超過 7 天的輪次（讀取期限，過期列由每日清理刪除），永久與仍有效者照常列出，支援 `discord_id` 或 `account_id` 精確比對和 `status` 篩選 |
-| POST | `/admin/bans` | admin | `discord_id` 或 `account_id` 必填其一，可傳 `reason`、`banned_until`。僅 Discord 身分可預先封禁，成功回 201 與該筆紀錄 |
-| DELETE | `/admin/bans/{banId}` | admin | 只解除指定輪次。成功、已到期或已解除回 204。查無回 404 `IDENTITY_BAN_NOT_FOUND`，結束超過 7 天而已被清理的輪次也回 404 |
-| GET | `/admin/parties` | admin | 包含隱藏、公會與已關閉隊伍（關團滿 7 天者在下一次每日清理刪除，無讀取期限），可依 `status` 和 `guild_id` 篩選 |
-| DELETE | `/admin/parties/{partyId}` | admin | 強制關閉，成功回 204。已關閉或查無回 404 `PARTY_NOT_FOUND` |
-| GET | `/admin/guilds` | admin | 全部公會。可依名稱片段 `q` 和啟用狀態 `is_active` 篩選 |
-| DELETE | `/admin/guilds/{guildId}` | admin | 強制解散。成功、已解散或查無都回 204 |
-| GET | `/admin/announcements` | admin | 分頁列出所有公告。已停用者依時間排序，不佔置頂名額 |
-| POST | `/admin/announcements` | admin | 必填 `content`，可傳 `pinned`（預設 `false`）、`active`（預設 `true`）。成功回 201 與公告 |
-| GET | `/admin/announcements/primary` | admin | 與 `/announcements/latest` 指向同一則 |
-| PUT | `/admin/announcements/primary` | admin | 只傳 `content`。覆寫最新有效公告的內容回 200，沒有有效公告時新增有效的一般公告回 201。兩者都回傳公告 |
-| PATCH | `/admin/announcements/{announcementId}` | admin | 至少指定 `content`、`pinned`、`active` 其中一項。成功回 200 與公告 |
-| DELETE | `/admin/announcements/{announcementId}` | admin | 永久刪除指定公告回 204，查無回 404 |
-| DELETE | `/admin/announcements` | admin | 永久清除所有公告，包含停用者。原本為空也回 204 |
-| GET | `/admin/notice` | admin | 目前有效的跑馬燈及管理欄位 |
-| PUT | `/admin/notice` | admin | 只傳 `content`。停用原跑馬燈並新增一則，回 200 與新跑馬燈 |
-| DELETE | `/admin/notice` | admin | 停用目前跑馬燈，原本為空也回 204 |
-| GET | `/admin/bug-reports` | admin | 分頁查詢全部回報，可用 `status` 篩選 |
-| GET | `/admin/bug-reports/{reportId}` | admin | 回報詳情，包含管理欄位 |
-| PATCH | `/admin/bug-reports/{reportId}` | admin | 至少提供 `status`、`developer_reply` 或 `visibility` 其中一項。回 200 和公開欄位 |
-| GET | `/admin/guides` | admin | 攻略目標列表 |
-| GET | `/admin/guides/raid-targets/{targetId}` | admin | 讀取 BOSS 攻略 |
-| PUT | `/admin/guides/raid-targets/{targetId}` | admin | 覆寫 BOSS 攻略 |
-| GET | `/admin/guides/maps/{mapId}` | admin | 讀取地圖攻略 |
-| PUT | `/admin/guides/maps/{mapId}` | admin | 覆寫地圖攻略 |
-| DELETE | `/admin/guides/{guideId}` | admin | 刪除攻略 |
 
 ### stats、基礎設施
 

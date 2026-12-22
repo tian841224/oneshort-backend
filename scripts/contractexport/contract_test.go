@@ -148,7 +148,6 @@ func TestPaths(t *testing.T) {
 	ping := at(t, doc, "paths", "/items/{itemId}/pings", "post").(map[string]any)
 	require.NotContains(t, ping, "requestBody", "NoBody 不輸出 requestBody")
 
-	require.NotContains(t, at(t, doc, "paths"), "/hooks", "webhook 路由不輸出")
 	require.Equal(t, false, at(t, doc, "paths", "/hidden", "get", "x-oneshort-mounted"))
 	require.NotContains(t, list, "x-oneshort-mounted")
 }
@@ -538,8 +537,6 @@ func TestProjectContract(t *testing.T) {
 
 	require.Equal(t, true, at(t, doc, "paths", "/dev/sessions", "post", "x-oneshort-dev"))
 	require.Contains(t, schema(t, doc, "PartyKind"), "enum")
-	require.Contains(t, at(t, doc, "paths", "/admin/announcements/primary", "put", "responses"), "200")
-	require.Contains(t, at(t, doc, "paths", "/admin/announcements/primary", "put", "responses"), "201")
 	require.Contains(t, schema(t, doc, "ErrorCode")["enum"], "IDENTITY_DISCORD_TAKEN")
 	require.NotContains(t, at(t, doc, "paths"), "/media/previews")
 	for _, name := range []string{"IdentityMeCurrentCharacter", "IdentityCharacterResponse"} {
@@ -590,5 +587,4 @@ func TestProjectContract(t *testing.T) {
 		"GET /parties 的查詢參數名與 form tag 一致")
 	require.Equal(t, []any{"kind", "leader_character_id", "scope", "type"}, schema(t, doc, "PartyCreatePartyRequest")["required"],
 		"建立隊伍請求只有 binding:\"required\" 的欄位必填")
-	require.NotContains(t, at(t, doc, "paths"), "/webhooks/telegram")
 }

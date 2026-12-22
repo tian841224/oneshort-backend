@@ -21,7 +21,6 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/identity/discord"
 	"github.com/tian841224/oneshort-backend/internal/messaging"
 	"github.com/tian841224/oneshort-backend/internal/moderation"
-	"github.com/tian841224/oneshort-backend/internal/moderation/telegram"
 	"github.com/tian841224/oneshort-backend/internal/party"
 	"github.com/tian841224/oneshort-backend/internal/platform/clock"
 	"github.com/tian841224/oneshort-backend/internal/platform/config"
@@ -81,15 +80,14 @@ type Container struct {
 
 // Platform 是 Build 需要由呼叫端提供的東西（測試會傳入測試資料庫與假時鐘）。
 type Platform struct {
-	Config   config.Config
-	Logger   *slog.Logger
-	Tracer   trace.Tracer
-	Clock    clock.Clock
-	Pool     *db.Pool
-	Redis    *redis.Client
-	Metrics  *observability.Metrics
-	Discord  identity.DiscordClient
-	Telegram moderation.TelegramSender
+	Config  config.Config
+	Logger  *slog.Logger
+	Tracer  trace.Tracer
+	Clock   clock.Clock
+	Pool    *db.Pool
+	Redis   *redis.Client
+	Metrics *observability.Metrics
+	Discord identity.DiscordClient
 
 	// PresenceKey 供共用 Redis 的測試隔離在線租約與每日統計，留空時沿用全站預設值。
 	PresenceKey string
@@ -101,13 +99,6 @@ type Platform struct {
 func Build(_ context.Context, p Platform) (*Container, error) {
 	if p.Pool == nil || p.Redis == nil || p.Logger == nil || p.Clock == nil || p.Metrics == nil {
 		return nil, errors.New("app: 平台依賴尚未齊全")
-	}
-	adminID, err := p.Config.TelegramAdminID()
-	if err != nil {
-		return nil, err
-	}
-	if adminID != 0 && p.Telegram == nil {
-		p.Telegram = telegram.NewClient(p.Config.TelegramBotToken)
 	}
 	migrator, err := db.NewMigrator(p.Pool)
 	if err != nil {
@@ -206,20 +197,10 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 		TrustedProxyHops: p.Config.Environment.HTTP.TrustedProxyHops,
 	})
 	c.Moderation = moderation.New(moderation.Deps{
-		Logger: p.Logger,
-		Telegram: moderation.TelegramConfig{
-			AdminID:  adminID,
-			Username: p.Config.TelegramBotUsername,
-			Secret:   p.Config.TelegramWebhookSecret,
-			Sender:   p.Telegram,
-		},
 		Pool:     p.Pool,
 		Tx:       c.Tx,
 		Clock:    p.Clock,
 		Identity: c.Identity,
-		Party:    c.Party,
-		Guild:    c.Guild,
-		Outbox:   c.Outbox,
 	})
 	c.Identity.Wire(c.Party, c.Messaging)
 	c.Party.Wire(c.Guild)
@@ -274,16 +255,10 @@ func (c *Container) Jobs() []scheduler.Job {
 		c.Messaging.Jobs(),
 		c.Party.Jobs(),
 		c.Guild.Jobs(),
-		c.Moderation.Jobs(),
 		c.Stats.Jobs(),
 		scheduler.RetentionJobs(c.Pool, c.Clock, c.Logger),
 	)
 }
 
 // Close 釋放 Container 自己持有的資源（不含資料庫連線池與 Redis client，由呼叫端負責關閉）。
-func (c *Container) Close() error {
-	if c.Moderation != nil {
-		c.Moderation.Close()
-	}
-	return c.Migrator.Close()
-}
+func (c *Container) Close() error { return c.Migrator.Close() }

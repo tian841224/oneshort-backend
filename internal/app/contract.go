@@ -30,7 +30,6 @@ func ContractRouteGroups() []ContractRouteGroup {
 		{Routes: c.mountedRoutes(), Mounted: true},
 		{Routes: c.Identity.DevRoutes(), Mounted: true, Dev: true},
 		{Routes: c.Messaging.DirectRoutes()},
-		{Routes: c.Moderation.AdminRoutes()},
 		{Routes: c.Moderation.BugReportRoutes()},
 		{Routes: c.Stats.OnlineCharacterRoutes()},
 		{Routes: c.Stats.SummaryRoutes()},

@@ -31,32 +31,6 @@ func canUseAccountForLogin(banned bool) error {
 	return nil
 }
 
-type systemAdminFacts struct {
-	kind              principal.Kind
-	isAdmin           bool
-	merged            bool
-	hasPIN            bool
-	hasPlayerIdentity bool
-}
-
-func canUseSystemAdmin(f systemAdminFacts) error {
-	if f.kind != principal.KindMember || !f.isAdmin || f.merged || f.hasPIN || f.hasPlayerIdentity {
-		return apperr.ErrAdminRequired
-	}
-	return nil
-}
-
-// canBan 以鎖定後的身分判斷。管理員自己的 Discord 也屬於受保護的帳號。
-func canBan(actor principal.Principal, targetIsAdmin bool) error {
-	if !actor.IsMember() || !actor.IsAdmin {
-		return apperr.ErrAdminRequired
-	}
-	if targetIsAdmin {
-		return ErrBanAdminProtected
-	}
-	return nil
-}
-
 // canLoginWithCharacter：已軟刪除的角色不能用來登入。
 func canLoginWithCharacter(deleted bool) error {
 	if deleted {

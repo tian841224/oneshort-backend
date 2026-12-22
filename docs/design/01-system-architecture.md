@@ -57,7 +57,7 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 | `guild` | 公會、成員職務、入會申請、公告、配對偏好、每週確認、配對 | `guild` |
 | `guide` | 攻略模板、隊伍攻略 widget 狀態 | `guide` |
 | `messaging` | 聊天（隊伍／大廳／公會／私訊）、站內通知 | `messaging` |
-| `moderation` | 系統公告、跑馬燈、問題回報、管理後台查詢、Telegram 指令 | `moderation` |
+| `moderation` | 公開的系統公告、跑馬燈與問題回報 | `moderation` |
 | `stats` | 在線人數、線上角色名單、每日統計 | `stats` |
 | `platform`（非業務） | 資料庫、交易、outbox、即時 gateway、排程、HTTP 中介層、限流、設定、日誌、指標 | `platform` |
 | `kernel`（非業務） | 跨模組共用的穩定值型別：職業 ID、等級範圍、遊戲週期計算 | — |
@@ -71,10 +71,10 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 | `party` | identity、catalog、guild、messaging | 角色資格、示範帳號、目標解析、唯讀會員資格與寫入時的職務鎖、通知、隊聊起點與關團清除、已關閉隊伍刪除前移除配對對照 |
 | `guild` | identity、catalog、party、messaging | 帳號與角色資格、Discord 綁定、BOSS 參照、撤銷隊伍管理權、離會移出與解散關團、入會審核通知、配對佔席查詢與建隊、個人公會行事曆。示範公會讀取 `identity.DefaultDemoAccounts()` 核對角色與帳號歸屬 |
 | `guide` | catalog、party | 攻略目標、隊伍成員資格 |
-| `moderation` | identity、party、guild | 重驗管理員資格、封禁、強制關團、強制解散公會。公告及跑馬燈直接使用 platform 的 outbox |
+| `moderation` | identity | 重驗已登入回報者的 session |
 | `messaging` | identity、party、guild | 通知異動的 session 與帳號身分重驗、聊天權限判斷（目前角色、隊伍成員、公會成員、私訊雙方資格） |
 | `stats` | identity | 會員總數、工作階段與線上角色的批次比對 |
-| `identity` | 透過 `PartyLifecycle`、`MessagingLifecycle` 呼叫 party、messaging，示範資料透過 `DemoGuildSeeder`、`DemoPartySeeder`、`DemoAnnouncementSeeder` 回呼 guild、party、moderation。角色職業以外鍵指向 `catalog.job_classes` | 結束訪客身分、清除前確認訊息期限、建立示範公會、隊伍與公告 |
+| `identity` | 透過 `PartyLifecycle`、`MessagingLifecycle` 呼叫 party、messaging，示範資料透過 `DemoGuildSeeder`、`DemoPartySeeder` 回呼 guild、party。角色職業以外鍵指向 `catalog.job_classes` | 結束訪客身分、清除前確認訊息期限、建立示範公會與隊伍 |
 | 所有模組 | `platform/*`、`kernel` | 技術元件與共用值型別 |
 | `platform` | **不得 import 任何業務模組** | 需要業務能力時（解析 session、在線租約、房間授權），由 platform 定義介面、模組實作、組裝根注入，例如 `principal.Resolver`（identity 實作）、`realtime.PresenceTracker`（stats 實作）、`realtime.RoomAuthorizer`（各模組實作）、`realtime.ClientOpHandler`（messaging 實作 `chat.send`） |
 
@@ -89,7 +89,7 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 - 結束訪客或停用最後一個角色時，`identity` 呼叫 `messaging.LeaveDirectRooms`。
 - 清除過期訪客時，`identity` 在刪除帳號前呼叫 `messaging.OnGuestPurging`。若訊息仍在保留期限內，留待下次清除。
 - 公會配對由 `guild` 協調，透過 `identity` 驗證名冊。`party.ListGuildBossAssignments` 提供同週期已佔席的角色，`party.CreateGuildParties` 只在公會交易內依核定名單建隊，沿用已取得的公會與會員鎖。`guild` 依回傳順序保存批次與隊伍的對應，將配對事件寫入同一交易的 outbox。個人行事曆則在確認現任會員資格的同一份快照中呼叫 `party.ListAccountGuildSchedule`。
-- 示範資料由 `identity.Seeder` 在同一交易內依序處理帳號、角色、公會、會員、隊伍與公告。組裝根注入 `guild.PrepareDemoGuild` 回傳的 `*guild.DemoGuild`。`Seeder` 透過 `identity.DemoGuildSeeder` 介面呼叫 `SeedDemoGuild(ctx, tx, owners)`，依已鎖定的角色歸屬建立示範公會。`ADMIN01` 所屬帳號任會長，`DEMO01` 所屬帳號為會員。重跑時依固定 ID 辨識公會，保留更名、離會與解散結果（C115）。最後透過 `DemoAnnouncementSeeder` 以 `ADMIN01` 發布歡迎公告，保留編輯、停用與刪除結果（C121）。
+- 示範資料由 `identity.Seeder` 在同一交易內依序處理帳號、角色、公會、會員與隊伍。組裝根注入 `guild.PrepareDemoGuild` 回傳的 `*guild.DemoGuild`。`Seeder` 透過 `identity.DemoGuildSeeder` 介面呼叫 `SeedDemoGuild(ctx, tx, owners)`，依已鎖定的角色歸屬建立示範公會。`ADMIN01` 所屬帳號任會長，`DEMO01` 所屬帳號為會員。重跑時依固定 ID 辨識公會，保留更名、離會與解散結果（C115）。
 
 ## 5. 公開的唯讀 view（跨模組讀取契約）
 
@@ -112,7 +112,7 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 
 一個交易內若要鎖多種資料列，**必須**依下列順序取得；同一張表多列時依主鍵升序、一個語句鎖定。
 
-涉及 Discord 首次指派或移轉的操作在帳號鎖**之前**，依 Discord ID 取得共享交易鎖。新增封禁對同一身分取得獨占交易鎖，再依下列順序鎖定帳號。解除綁定只會移除關聯，封禁在帳號鎖後重讀它。鎖鍵與交錯情境見 [ADR-DRAFT-29](../adr/ADR-DRAFT-29-discord-ban-lock.md)。
+涉及 Discord 首次指派或移轉的操作在帳號鎖**之前**，依 Discord ID 取得共享交易鎖。解除綁定只會移除關聯，沿用帳號鎖。獨立後台新增 Discord 封禁時，須對同一身分取得獨占交易鎖。鎖鍵與交錯情境見 [ADR-DRAFT-29](../adr/ADR-DRAFT-29-discord-ban-lock.md)。
 
 1. `identity.accounts`
 2. `identity.characters`
@@ -124,8 +124,6 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 8. 其他葉節點表（攻略狀態、通知、聊天、outbox…，一般不需明確上鎖）
 
 **例外（C174）**：每日清理關團滿 7 天的隊伍時，先鎖 `party.parties`，再刪除 `guild.guild_match_run_parties` 的對照（RESTRICT 外鍵要求先刪對照），然後整隊刪除並由 CASCADE 連動刪除子表。已關閉隊伍的子表另有 `identity.guest-purge` 透過帳號 CASCADE 刪除，不鎖隊伍，兩邊可能死鎖，PostgreSQL 中止其中一方後由排程器重試。見 [ADR-DRAFT-39](../adr/ADR-DRAFT-39-history-retention-lock-order.md)。
-
-系統公告與跑馬燈位於葉節點。修改時先依上述順序鎖定相關資料，再取得對應的交易層級 advisory lock，最後讀寫該集合。兩者各有獨立鎖，空集合也適用，見 [ADR-DRAFT-26](../adr/ADR-DRAFT-26-moderation-content.md)。
 
 申領玩家代碼時，先鎖定呼叫者帳號與需要修改的既有角色，在寫入代碼前取得交易層級的玩家代碼鎖。示範資料在鎖定相關帳號後一次鎖齊代碼，再建立缺少的角色。見 [ADR-DRAFT-45](../adr/ADR-DRAFT-45-player-code-lock.md)。
 
@@ -149,8 +147,7 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 HTTP request
  → platform/httpx 全域中介層：request ID（記錄路由樣板）、log、recover、安全標頭（framework/07 §5.1）、body 上限、CORS + Origin 檢查
  → Gin 路由比對（沒有路由 404、方法不符 405，都是 problem+json，不解析 session）
- → httpx.Mount 依 httpx.Route.Access、VerifyWebhook 和 RateLimit 選擇順序
-   • 僅 Telegram 公開 POST 可省略 Origin。驗證 webhook 密鑰後依 IP 限流，忽略 cookie 和 Idempotency-Key，以 update_id 去重
+ → httpx.Mount 依 httpx.Route.Access 和 RateLimit 選擇順序
    • 一般公開且依 IP 限流的路由先依 IP 限流，再解析 session、檢查存取等級
    • 其餘路由先解析 session、檢查存取等級，再限流（有身分用帳號，匿名用 IP）
  → 有 session 的寫入若帶 Idempotency-Key，先處理冪等鍵。公開且依 IP 限流的路由須明確啟用 IdempotentWithSession 才處理
@@ -163,7 +160,7 @@ commit 後：worker 派送 outbox → Redis Pub/Sub → 各 api 的 gateway → 
 
 請求透過 `principal.From(ctx)` 取得身分。缺少 session cookie 或其值為空時，中介層直接放行，context 未設定身分時讀取結果為匿名。提供 token 時由 session 解析器搭配 identity 實作的 `principal.Resolver` 驗證。
 
-限流使用 Redis GCRA，失敗時退回單機記憶體。回報的五條路由中，只有 `POST /bug-reports` 固定依 IP 限流，登入者可防重送。公開列表及管理查詢沿用 `query`，管理更新沿用 `write`（[ADR-DRAFT-28](../adr/ADR-DRAFT-28-public-session-idempotency.md)）。
+限流使用 Redis GCRA，失敗時退回單機記憶體。回報的兩條路由中，只有 `POST /bug-reports` 固定依 IP 限流，登入者可防重送。公開列表沿用 `query`（[ADR-DRAFT-28](../adr/ADR-DRAFT-28-public-session-idempotency.md)）。
 
 ## 8. 一致性保證（對前端的承諾）
 
@@ -209,7 +206,7 @@ commit 後：worker 派送 outbox → Redis Pub/Sub → 各 api 的 gateway → 
 | 問題回報描述 | 2000 |
 | 問題回報開發者回覆 | 2000 |
 | 公會加入申請拒絕理由 | 500 |
-| Discord 封禁理由 | 500（省略、`null` 或全空白都視為未填） |
+| 封禁理由 | 500（省略、`null` 或全空白都視為未填） |
 
 - 遊戲頻道只能是數字，最多 4 位。
-- 聊天、公告的長度見 [通知、聊天與即時更新業務規則](05-realtime-notification-chat.md#附錄通知聊天與即時更新業務規則)、[公會業務規則](04-guild.md#附錄公會業務規則)、[管理業務規則](06-supporting-modules.md#附錄管理業務規則)。
+- 聊天、公告的長度見 [通知、聊天與即時更新業務規則](05-realtime-notification-chat.md#附錄通知聊天與即時更新業務規則)、[公會業務規則](04-guild.md#附錄公會業務規則)、[公開內容與問題回報業務規則](06-supporting-modules.md#附錄公開內容與問題回報業務規則)。

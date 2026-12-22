@@ -12,74 +12,21 @@ import (
 	"github.com/google/uuid"
 )
 
-const deactivateNotice = `-- name: DeactivateNotice :execrows
-UPDATE moderation.notices SET active = false WHERE active
-`
-
-func (q *Queries) DeactivateNotice(ctx context.Context) (int64, error) {
-	result, err := q.db.Exec(ctx, deactivateNotice)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const getActiveNotice = `-- name: GetActiveNotice :one
-SELECT id, content, active, created_by, created_at FROM moderation.notices WHERE active
+
+SELECT id, content, created_at FROM moderation.notices WHERE active
 `
 
-func (q *Queries) GetActiveNotice(ctx context.Context) (ModerationNotice, error) {
-	row := q.db.QueryRow(ctx, getActiveNotice)
-	var i ModerationNotice
-	err := row.Scan(
-		&i.ID,
-		&i.Content,
-		&i.Active,
-		&i.CreatedBy,
-		&i.CreatedAt,
-	)
-	return i, err
-}
-
-const insertNotice = `-- name: InsertNotice :one
-INSERT INTO moderation.notices (id, content, created_by, created_at)
-VALUES ($1, $2, $3, $4)
-RETURNING id, content, active, created_by, created_at
-`
-
-type InsertNoticeParams struct {
+type GetActiveNoticeRow struct {
 	ID        uuid.UUID
 	Content   string
-	CreatedBy *uuid.UUID
 	CreatedAt time.Time
 }
 
-func (q *Queries) InsertNotice(ctx context.Context, arg InsertNoticeParams) (ModerationNotice, error) {
-	row := q.db.QueryRow(ctx, insertNotice,
-		arg.ID,
-		arg.Content,
-		arg.CreatedBy,
-		arg.CreatedAt,
-	)
-	var i ModerationNotice
-	err := row.Scan(
-		&i.ID,
-		&i.Content,
-		&i.Active,
-		&i.CreatedBy,
-		&i.CreatedAt,
-	)
+// 用途：查詢目前唯一啟用的跑馬燈。
+func (q *Queries) GetActiveNotice(ctx context.Context) (GetActiveNoticeRow, error) {
+	row := q.db.QueryRow(ctx, getActiveNotice)
+	var i GetActiveNoticeRow
+	err := row.Scan(&i.ID, &i.Content, &i.CreatedAt)
 	return i, err
-}
-
-const lockNotices = `-- name: LockNotices :exec
-
-SELECT pg_advisory_xact_lock(1869835588, 2)
-`
-
-// 用途：序列化跑馬燈的替換和清除，查詢目前唯一啟用的內容。
-// 首次設定時還沒有可以鎖定的跑馬燈。
-func (q *Queries) LockNotices(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, lockNotices)
-	return err
 }

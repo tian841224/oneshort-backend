@@ -55,4 +55,4 @@
 | 手寫 Swagger 註解（swag） | 註解容易與程式漂移；改以 Go 型別為唯一來源，`make contract` 從程式碼匯出 `api/openapi.json`（[ADR-DRAFT-13](../adr/ADR-DRAFT-13-code-first-contract-export.md)、[ADR-DRAFT-35](../adr/ADR-DRAFT-35-contract-export.md)） |
 | OpenAPI 程式碼產生（oapi-codegen 等） | HTTP 層手寫（[ADR-DRAFT-12](../adr/ADR-DRAFT-12-gin-handwritten-http.md)） |
 | 全域可變狀態（除 `slog.SetDefault` 外） | 依賴一律由組裝根注入 |
-| 在交易 callback 內呼叫 Redis、HTTP、Discord、Telegram | 見 [04 §4](04-data-and-transactions.md#4-交易) |
+| 在交易 callback 內呼叫 Redis、HTTP、Discord | 見 [04 §4](04-data-and-transactions.md#4-交易) |

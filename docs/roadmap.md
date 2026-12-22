@@ -1,6 +1,6 @@
 # Roadmap — 開發順序
 
-**目前狀態（2026-12-19）**　Phase 0 除 0.9 Demo 的剩餘驗證外都已完成。Phase 1 至 Phase 3 及 Phase 5 公會與配對已完成實作。攻略（guide）已移至最後的「後續規劃」，不列入目前開發計畫。Phase 6 已完成管理、Telegram 與統計。7.1 會員合併已由 H-9（C173）移除，7.2a 契約匯出已合併到 `develop`。7.3 已完成後端監控程式，監控平台設定與部署另案處理。
+**目前狀態（2026-12-19）**　Phase 0 除 0.9 Demo 的剩餘驗證外都已完成。Phase 1 至 Phase 3 及 Phase 5 公會與配對已完成實作。攻略（guide）已移至最後的「後續規劃」，不列入目前開發計畫。Phase 6 已完成公開公告、跑馬燈、問題回報與統計，管理功能與 Telegram 機器人已由 B-017（C182）移除，改由獨立後台負責。7.1 會員合併已由 H-9（C173）移除，7.2a 契約匯出已合併到 `develop`。7.3 已完成後端監控程式，監控平台設定與部署另案處理。
 
 ## 使用規則
 
@@ -131,14 +131,14 @@
 
 ## Phase 6 — 管理與周邊
 
-**需先確認**：無（Q20 已確認：在線人數每 10 秒推播、OCR 移除；Q26 已確認：Telegram 只在管理員本人私訊回覆完整聯絡方式，見 C134）。
-**先讀**：[design/06 §3–§5](design/06-supporting-modules.md#3-moderation管理後台)、design/06 附錄的管理與在線統計業務規則。
+**需先確認**：無（Q20 已確認：在線人數每 10 秒推播、OCR 移除）。
+**先讀**：[design/06 §3–§5](design/06-supporting-modules.md#3-moderation公開內容與問題回報)、design/06 附錄的公開內容與在線統計業務規則。
 
-- [x] 6.1 系統公告、跑馬燈（公開與管理端）。列表只將最新三則有效置頂排在最前方。`oneshort seed` 補示範公告並保留刪除結果（C116–C121）
-- [x] 6.2 問題回報（公開提交與最新 50 筆列表、管理端全歷史分頁、單筆查詢及狀態與回覆更新，前端接入前只在整合測試掛載，C122–C127）
-- [x] 6.3 Discord 封禁管理、全站隊伍與公會列表、強制關閉與解散。封禁理由最多 500 字，保留歷史。七條路由前端接入前只在整合測試掛載（C127–C133）
-- [x] 6.4 Telegram 機器人。只接受指定管理員本人私訊，交易內去重、提交後回覆，保留七天更新編號（C134–C139）
-- [x] 6.5 註冊會員及進行中隊伍統計。`GET /stats/summary`、`GET /admin/stats` 等前端接入後開放。`stats.daily-snapshot` 每日 00:00:30 保存前一日的在線峰值與時間，不統計每日請求數（C140–C144）
+- [x] 6.1 系統公告、跑馬燈（公開與管理端）。列表只將最新三則有效置頂排在最前方。`oneshort seed` 補示範公告並保留刪除結果（C116–C121）。管理端與示範公告已由 C182 移除
+- [x] 6.2 問題回報（公開提交與最新 50 筆列表、管理端全歷史分頁、單筆查詢及狀態與回覆更新，前端接入前只在整合測試掛載，C122–C127）。管理端已由 C182 移除
+- [x] 6.3 Discord 封禁管理、全站隊伍與公會列表、強制關閉與解散。封禁理由最多 500 字，保留歷史。七條路由前端接入前只在整合測試掛載（C127–C133）。已由 C182 移除，保留登入時的封禁檢查
+- [x] 6.4 Telegram 機器人。只接受指定管理員本人私訊，交易內去重、提交後回覆，保留七天更新編號（C134–C139）。已由 C182 移除
+- [x] 6.5 註冊會員及進行中隊伍統計。`GET /stats/summary`、`GET /admin/stats` 等前端接入後開放。`stats.daily-snapshot` 每日 00:00:30 保存前一日的在線峰值與時間，不統計每日請求數（C140–C144）。`GET /admin/stats` 已由 C182 移除
 
 ---
 
@@ -153,8 +153,8 @@
   - party：`createPartyRequest` 的 `kind`、`scope`、`type`、`channel`；`updatePartyRequest.channel`；`detailResponse`、`summaryResponse` 的 `kind`、`scope`、`type`、`status`、`channel`、`timing`；`detailResponse.hidden_reason`；`applicationResponse.status`、`myApplicationResponse.status`、`reviewRequest.action`、`slotMemberResponse.role`、`HistoryItem.role`；`detailResponse`、`AdminSummary` 的 `close_reason`；`GET /parties` 的 `status`、`kind`、`type`、`time_scope`
   - guild：`createGuildRequest`、`updateGuildRequest`、`detailResponse`、`summaryResponse`、`myGuildItem` 的 `join_mode` 與 `GET /guilds` 的 `join_mode`；`detailResponse.my_role`；`memberResponse.role`、`changeGuildRoleRequest.role`、`reviewJoinRequest.action`、`MatchHistoryItem` 與 `MatchResult` 的 `mode`、`status`；`GET /guilds/{guildId}/match-runs` 的 `status`
   - identity、catalog：`GET /auth/discord/authorize` 的 `intent`；`accountItem.kind`、`meAccount.kind`、`quickLoginStatusResponse.status`；`raidTargetItem.kind`；`GET /catalog/raid-targets` 的 `kind`
-  - messaging、moderation：`NotificationItem.type`；`DELETE /me/notifications` 的 `status`；`updateBugReportRequest.status`；`GET /admin/bans`、`/admin/bug-reports`、`/admin/parties` 的 `status`
-  - 用 `opt.Optional` 但拒絕 null 的請求欄位（契約目前一律標可 null）：`PATCH /admin/announcements/{id}` 的 `content`、`pinned`、`active`；`PATCH /admin/bug-reports/{reportId}` 的 `status`；guild 編輯的 `name`、`join_mode`；角色編輯中拒絕 null 的欄位；`chat.send` 的 `body`、`body_html`。以 tag 區分可否為 null
+  - messaging、moderation：`NotificationItem.type`；`DELETE /me/notifications` 的 `status`
+  - 用 `opt.Optional` 但拒絕 null 的請求欄位（契約目前一律標可 null）：guild 編輯的 `name`、`join_mode`；角色編輯中拒絕 null 的欄位；`chat.send` 的 `body`、`body_html`。以 tag 區分可否為 null
   - 即時事件：`GuildJoinRequestReviewed.status`、`GuildMemberRoleChanged.role`、`NotificationCreated.type`、`PartyIdleWarning.stage`、`PartyStatusChanged.status`、`PartyClosed.close_reason`
 - [x] 7.2b 契約執行期核對（ADR-DRAFT-35 決策第 4 點）：`httpx.Mount` 增加只在測試開啟的核對選項，HTTP 整合測試比對實際綁定的型別與宣告，並以 `internal/testkit` 的驗證器用 `api/openapi.json` 驗證實際回應；列出沒有 HTTP 測試的路由作為補測清單
 - [x] 7.3 後端監控。沿用 `APP_ENV` 標籤、`postgres_available` 與 `redis_available`。Demo 與正式都追蹤全部一般 API 及其 PostgreSQL 查詢，只有 Demo 另送 OTLP 日誌（C149、[framework/11](framework/11-observability.md)）
@@ -171,10 +171,11 @@
 - [x] 席位條件語意寫進契約（B-013／OS-40）空陣列不限職業、等級含邊界且 null 不限、職業只比對 ID 完全相同、不依轉職線，寫進席位請求與回應的欄位說明（C161）
 - [x] 大廳篩選驗證（B-014／OS-41，C162）`GET /parties` 與快速加入的職業須存在、目標名稱最多 64 字、只有空白的目標不篩選，契約宣告 `level`、`job_class_id`、`target` 的限制
 - [x] 角色與公會 ICON（B-015／OS-42、OS-37 的後端部分，C175）本機上傳、公開讀取與版本欄位，預設使用前端內建圖示。停用舊連結與代理（ADR-DRAFT-41）
+- [x] 移除管理功能（B-017／OS-44，C182）移除 21 個 `/admin/*` 路由、Telegram 管理機器人、`accounts.is_admin`、固定系統帳號與示範公告，`ADMIN01` 改為一般會員。登入時的封禁檢查、公開公告、跑馬燈與問題回報不變（ADR-DRAFT-47）
 - [x] 架構審查修正　多角色建隊鎖序、離隊聊天、席位編輯、密碼額度、公會偏好重放、訪客升級遭拒、平台帳號封禁與回報公開範圍（C176、C177）。管理路由維持既有開放時機
 - [x] 移除帳號合併（H-9，C173）一個 Discord 只能綁在一個帳號，綁定已被占用的 Discord 回 409 `IDENTITY_DISCORD_TAKEN`。移除合併預覽、`merge_token`、`POST /me/account-merges`、`identity.merge_intents` 與 `identity.auth-cleanup`
-- [x] 歷史資料只保留七天（架構審查 H-20 保留期部分／C174）已關閉隊伍、公會聊天、配對紀錄、封禁與排程紀錄每日分批刪除，讀取期限只有 `GET /me/party-history`、`GET /guilds/{id}/messages` 與 `GET /admin/bans`；`GET /guilds/{id}/match-runs` 列出仍存在的已生成批次（其隊伍關團滿 7 天才刪），`GET /parties?guild_id=…&status=CLOSED` 與 `GET /admin/parties` 只靠每日清理縮減；新增 `party.closed-retention`、`guild.match-run-retention`、`identity.ban-retention`、`platform.job-runs-retention` 與清理條件的部分索引。第一次清理的實際耗時需在 Demo 實測
-- [ ] 7.4 API 切換收尾：使用端接入時，依 C127、C141 把回報、統計摘要與新管理路由掛進 `APIRoutes()`；移除已沒有使用端的舊 API
+- [x] 歷史資料只保留七天（架構審查 H-20 保留期部分／C174）已關閉隊伍、公會聊天、配對紀錄、封禁與排程紀錄每日分批刪除，讀取期限只有 `GET /me/party-history` 與 `GET /guilds/{id}/messages`；`GET /guilds/{id}/match-runs` 列出仍存在的已生成批次（其隊伍關團滿 7 天才刪），`GET /parties?guild_id=…&status=CLOSED` 只靠每日清理縮減；新增 `party.closed-retention`、`guild.match-run-retention`、`identity.ban-retention`、`platform.job-runs-retention` 與清理條件的部分索引。第一次清理的實際耗時需在 Demo 實測
+- [ ] 7.4 API 切換收尾：使用端接入時，依 C127、C141 把回報與統計摘要路由掛進 `APIRoutes()`；移除已沒有使用端的舊 API
 - [ ] 7.5 壓力測試（建隊、申請、審核、聊天的峰值 ×2）
 - [ ] 7.7 Demo 環境完整部署（0.9 已建立基本環境）：Render 免費 Web Service + Supabase 免費專案 + Render Key Value（[framework/10 §2](framework/10-deployment-environments.md#2-demo-環境免費)）；Cloudflare 代理的來源 IP 設定與頭像、公會圖示的 CDN 快取規則（[framework/10 §4](framework/10-deployment-environments.md#4-待決定事項)）
 - [ ] 7.8 正式環境部署：EC2 上的 `deploy/compose.yaml`（oneshort、Redis、Grafana Alloy）+ Supabase（[framework/10 §3](framework/10-deployment-environments.md#3-正式環境)）
@@ -194,7 +195,7 @@
 **先讀**：[design/06 §2](design/06-supporting-modules.md#2-guide攻略)、[design/06 附錄：攻略](design/06-supporting-modules.md#附錄攻略業務規則)。
 
 - [ ] 4.1 guide schema、模板驗證（20 種 widget、保留 ID；沿用 5.1 建立的 `platform/sanitize`）
-- [ ] 4.2 管理端攻略 CRUD、`/catalog/*/{id}/guide`
+- [ ] 4.2 `/catalog/*/{id}/guide`。攻略模板的管理由獨立後台負責（C182），介面待確認
 - [ ] 4.3 隊伍攻略與 widget 狀態（`base_revision` 衝突）
 
 **完成標準**：模板驗證與 revision 衝突的測試覆蓋 design/06 附錄的攻略規則。

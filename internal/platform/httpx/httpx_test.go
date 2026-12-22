@@ -80,7 +80,6 @@ func newServer(t *testing.T, p principal.Principal) http.Handler {
 			}
 			return route(c)
 		}},
-		{Method: http.MethodGet, Path: "/admin/things", Access: httpx.AccessAdmin, Handler: route},
 	}))
 	return e
 }
@@ -318,7 +317,6 @@ func TestRouter_AccessLevels(t *testing.T) {
 	}{
 		{"anonymous on member route", principal.Principal{}, http.MethodPost, "/api/v3/things", apperr.CodeAccessSessionRequired},
 		{"guest on member route", principal.Principal{AccountID: uuid.New(), Kind: principal.KindGuest}, http.MethodPost, "/api/v3/things", apperr.CodeAccessMemberRequired},
-		{"member on admin route", member, http.MethodGet, "/api/v3/admin/things", apperr.CodeAccessAdminRequired},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -372,7 +370,7 @@ func TestRoute_AcceptsIdempotencyKey(t *testing.T) {
 	}{
 		{"session POST", httpx.Route{Method: http.MethodPost, Access: httpx.AccessSession}, true},
 		{"member PUT", httpx.Route{Method: http.MethodPut, Access: httpx.AccessMember}, true},
-		{"admin PATCH", httpx.Route{Method: http.MethodPatch, Access: httpx.AccessAdmin}, true},
+		{"member PATCH", httpx.Route{Method: http.MethodPatch, Access: httpx.AccessMember}, true},
 		{"session DELETE", httpx.Route{Method: http.MethodDelete, Access: httpx.AccessSession}, true},
 		{"公開寫入、一般限流", httpx.Route{Method: http.MethodPost, Access: httpx.AccessPublic}, true},
 		{"公開寫入、依 IP 限流", httpx.Route{Method: http.MethodPost, Access: httpx.AccessPublic, RateLimit: ratelimit.Login}, false},
@@ -381,7 +379,6 @@ func TestRoute_AcceptsIdempotencyKey(t *testing.T) {
 		{"member POST、換發 session", httpx.Route{Method: http.MethodPost, Access: httpx.AccessMember, SessionChanged: true}, false},
 		{"公開寫入、一般限流、清除 session", httpx.Route{Method: http.MethodPost, Access: httpx.AccessPublic, SessionChanged: true}, false},
 		{"公開寫入、依 IP 限流並啟用、換發 session", httpx.Route{Method: http.MethodPost, Access: httpx.AccessPublic, RateLimit: ratelimit.BugReport, IdempotentWithSession: true, SessionChanged: true}, false},
-		{"webhook", httpx.Route{Method: http.MethodPost, Access: httpx.AccessPublic, VerifyWebhook: func(*gin.Context) error { return nil }}, false},
 	}
 	for _, tc := range cases {
 		require.Equal(t, tc.want, tc.rt.AcceptsIdempotencyKey(), tc.name)

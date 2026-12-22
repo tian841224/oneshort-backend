@@ -14,7 +14,7 @@ import (
 
 const findMe = `-- name: FindMe :one
 
-SELECT a.id AS account_id, a.kind, a.is_admin,
+SELECT a.id AS account_id, a.kind,
        (a.pin_hash IS NOT NULL)::boolean AS has_pin,
        EXISTS (
            SELECT 1 FROM identity.auth_identities AS i
@@ -44,7 +44,6 @@ type FindMeParams struct {
 type FindMeRow struct {
 	AccountID           uuid.UUID
 	Kind                string
-	IsAdmin             bool
 	HasPin              bool
 	HasDiscord          bool
 	ExpiresAt           time.Time
@@ -67,7 +66,6 @@ func (q *Queries) FindMe(ctx context.Context, arg FindMeParams) (FindMeRow, erro
 	err := row.Scan(
 		&i.AccountID,
 		&i.Kind,
-		&i.IsAdmin,
 		&i.HasPin,
 		&i.HasDiscord,
 		&i.ExpiresAt,

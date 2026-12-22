@@ -252,12 +252,6 @@ func TestUnsafeMethodsRequireOrigin(t *testing.T) {
 		for name, header := range map[string]http.Header{"no origin": nil, "foreign origin": origin("https://evil.example")} {
 			t.Run(rt.Method+" "+rt.Path+" "+name, func(t *testing.T) {
 				r := do(t, srv, rt.Method, path, header)
-
-				if rt.Method == http.MethodPost && rt.Path == "/webhooks/telegram" && header == nil {
-					require.Equal(t, http.StatusNotFound, r.status)
-					require.Equal(t, "MODERATION_TELEGRAM_DISABLED", problem(t, r).Code)
-					return
-				}
 				require.Equal(t, http.StatusForbidden, r.status)
 				require.Equal(t, apperr.CodeAccessOriginRejected, problem(t, r).Code)
 			})
@@ -338,7 +332,6 @@ func TestContainer_JobsRegisterAndExecuteInScheduler(t *testing.T) {
 		"guild.match-run-retention",
 		"identity.ban-retention",
 		"platform.job-runs-retention",
-		"moderation.telegram-update-retention",
 		"stats.online-broadcast",
 		"stats.daily-snapshot",
 	}, names)

@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
-	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
 const (
@@ -80,7 +79,7 @@ func TestModerationSchema_ContentAndAuthor(t *testing.T) {
 	}))
 }
 
-func TestModerationSchema_OneActiveNoticeAndOneDemoMarker(t *testing.T) {
+func TestModerationSchema_OneActiveNotice(t *testing.T) {
 	pool := identityDB(t)
 	err := inTx(t, pool, func(tx pgx.Tx, f fixture) error {
 		for range 2 {
@@ -92,24 +91,22 @@ func TestModerationSchema_OneActiveNoticeAndOneDemoMarker(t *testing.T) {
 		return exec(tx, insertSystemNotice, newID(), "另一則訊息", f.member, now)
 	})
 	require.True(t, db.IsUniqueViolation(err, "notices_active_uq"), "%v", err)
+}
 
+func TestModerationSchema_OneDemoMarker(t *testing.T) {
+	pool, _ := adminEraDB(t)
+	ctx := t.Context()
 	const mark = `INSERT INTO moderation.demo_announcement_seed (singleton) VALUES ($1)`
-	err = inTx(t, pool, func(tx pgx.Tx, _ fixture) error {
-		return exec(tx, mark, false)
-	})
+	_, err := pool.Exec(ctx, mark, false)
 	require.True(t, db.IsCheckViolation(err, "demo_announcement_seed_singleton_ck"), "%v", err)
-	err = inTx(t, pool, func(tx pgx.Tx, _ fixture) error {
-		mustExec(t, tx, mark, true)
-		return exec(tx, mark, true)
-	})
+	_, err = pool.Exec(ctx, mark, true)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, mark, true)
 	require.True(t, db.IsUniqueViolation(err, "demo_announcement_seed_pk"), "%v", err)
 }
 
 func TestModerationAnnouncementsMigration_DownAndUp(t *testing.T) {
-	pool := testkit.NewDB(t)
-	m, err := db.NewMigrator(pool)
-	require.NoError(t, err)
-	defer func() { _ = m.Close() }()
+	pool, m := adminEraDB(t)
 	ctx := t.Context()
 	for range 2 {
 		require.NoError(t, m.DownTo(ctx, 20261215072858))
@@ -117,7 +114,7 @@ func TestModerationAnnouncementsMigration_DownAndUp(t *testing.T) {
 		require.NoError(t, pool.QueryRow(ctx, `SELECT to_regnamespace('moderation') IS NULL
 			AND to_regclass('guild.guild_match_runs') IS NOT NULL`).Scan(&removed))
 		require.True(t, removed)
-		require.NoError(t, m.Up(ctx))
+		require.NoError(t, upToAdminEra(ctx, m))
 		var restored bool
 		require.NoError(t, pool.QueryRow(ctx, `SELECT to_regclass('moderation.announcements') IS NOT NULL
 			AND to_regclass('moderation.notices') IS NOT NULL

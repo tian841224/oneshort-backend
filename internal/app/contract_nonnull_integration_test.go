@@ -48,8 +48,6 @@ func TestContractNonNullFieldsRejectNull(t *testing.T) {
 		"identity":       nonNullIdentity,
 		"guild":          nonNullGuild,
 		"guild-matching": nonNullGuildMatching,
-		"moderation":     nonNullModeration,
-		"bug-report":     nonNullBugReport,
 		"chat":           nonNullChat,
 	}
 	var covered []string
@@ -341,46 +339,6 @@ func nonNullGuildMatching(t *testing.T) map[string]nonNullCase {
 		"PUT /guilds/:guildId/me/preferences .items[].confirmed_this_week": invalid(preference("confirmed_this_week"), true, "items[0].confirmed_this_week"),
 		"POST /guilds/:guildId/match-runs .overrides[].min_members":        invalid(override("min_members"), 1, ""),
 		"POST /guilds/:guildId/match-runs .overrides[].min_level":          invalid(override("min_level"), 1, ""),
-	}
-}
-
-func nonNullModeration(t *testing.T) map[string]nonNullCase {
-	s := newAdminServer(t)
-	admin := s.contentAdmin(t, "NNMOD")
-	item := s.postAnnouncement(t, admin, `{"content":"公告"}`)
-	path := "/admin/announcements/" + item.ID.String()
-	invalid := func(method, target, name string, extra map[string]any, valid any, ok int) nonNullCase {
-		return nonNullCase{
-			send: s.field(admin, method, target, name, extra), valid: valid, ok: ok,
-			status: http.StatusBadRequest, code: "MODERATION_INVALID",
-		}
-	}
-	create := map[string]any{"content": "新公告"}
-	return map[string]nonNullCase{
-		"POST /admin/announcements .pinned":                   invalid(http.MethodPost, "/admin/announcements", "pinned", create, false, http.StatusCreated),
-		"POST /admin/announcements .active":                   invalid(http.MethodPost, "/admin/announcements", "active", create, true, http.StatusCreated),
-		"PATCH /admin/announcements/:announcementId .content": invalid(http.MethodPatch, path, "content", nil, "變更", http.StatusOK),
-		"PATCH /admin/announcements/:announcementId .pinned":  invalid(http.MethodPatch, path, "pinned", nil, false, http.StatusOK),
-		"PATCH /admin/announcements/:announcementId .active":  invalid(http.MethodPatch, path, "active", nil, true, http.StatusOK),
-	}
-}
-
-func nonNullBugReport(t *testing.T) map[string]nonNullCase {
-	c := newContainer(t)
-	h, err := c.HTTPHandlerWithTestRoutes(append(c.Moderation.BugReportRoutes(), c.Moderation.AdminRoutes()...))
-	require.NoError(t, err)
-	s := startIdentityServer(t, c, h)
-	admin := s.contentAdmin(t, "NNBUG")
-	id := s.submitReport(t, `{"title":"題","description":"文"}`)
-	return map[string]nonNullCase{
-		"PATCH /admin/bug-reports/:reportId .visibility": {
-			send: s.field(admin, http.MethodPatch, "/admin/bug-reports/"+id, "visibility", nil), valid: "HIDDEN", ok: http.StatusOK,
-			status: http.StatusBadRequest, code: "MODERATION_BUG_REPORT_INVALID",
-		},
-		"PATCH /admin/bug-reports/:reportId .status": {
-			send: s.field(admin, http.MethodPatch, "/admin/bug-reports/"+id, "status", nil), valid: "IN_PROGRESS", ok: http.StatusOK,
-			status: http.StatusBadRequest, code: "MODERATION_BUG_REPORT_INVALID",
-		},
 	}
 }
 

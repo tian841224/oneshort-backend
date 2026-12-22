@@ -1,4 +1,4 @@
-// 用途：查詢公會詳情、公開公會與管理端公會歷史，共用名稱搜尋及分頁條件。
+// 用途：查詢公會詳情與公開公會，提供名稱搜尋及分頁。
 // 查詢直接透過 sqlcgen，不經聚合；GET 沒有副作用。
 
 package guild
@@ -213,58 +213,6 @@ func (m *Module) ListGuilds(ctx context.Context, filter ListFilter, req page.Req
 	}
 	return page.Build(items, req.Limit, func(s Summary) ListCursor {
 		return ListCursor{CreatedAt: s.CreatedAt, ID: s.ID}
-	})
-}
-
-// MaxNameLen 是公會名稱的字數上限（以原始輸入計算），名稱搜尋字串去掉前後空白後也以它為上限。
-const MaxNameLen = domain.MaxNameLen
-
-// AdminFilter 以公會名稱片段及啟用狀態篩選管理列表，未指定狀態時包含已解散的公會。
-type AdminFilter struct {
-	Query    *string
-	IsActive *bool
-}
-
-// AdminSummary 僅提供管理列表所需的公會資料，不含密碼與成員身分。
-type AdminSummary struct {
-	ID          uuid.UUID  `json:"id"`
-	Name        string     `json:"name"`
-	IsActive    bool       `json:"is_active"`
-	MemberCount int32      `json:"member_count"`
-	CreatedAt   time.Time  `json:"created_at"`
-	DisbandedAt *time.Time `json:"disbanded_at"`
-}
-
-// ListForAdmin 在呼叫端已核對管理資格的快照中，依建立時間與公會 ID 降冪查詢公會。
-func (m *Module) ListForAdmin(ctx context.Context, q db.Querier, filter AdminFilter, req page.Request[ListCursor]) (page.Page[AdminSummary], error) {
-	pattern, err := guildNamePattern(filter.Query)
-	if err != nil {
-		return page.Page[AdminSummary]{}, err
-	}
-	at, id, limit, err := membershipPageKeys(req)
-	if err != nil {
-		return page.Page[AdminSummary]{}, err
-	}
-	rows, err := sqlcgen.New(q).ListGuildsForAdmin(ctx, sqlcgen.ListGuildsForAdminParams{
-		Q: pattern, IsActive: filter.IsActive, AfterCreatedAt: at, AfterID: id, PageLimit: limit,
-	})
-	if err != nil {
-		return page.Page[AdminSummary]{}, fmt.Errorf("guild.ListForAdmin: 查詢公會列表失敗: %w", err)
-	}
-	items := make([]AdminSummary, len(rows))
-	for i, row := range rows {
-		items[i] = AdminSummary{
-			ID: row.ID, Name: row.Name, IsActive: row.IsActive,
-			MemberCount: row.MemberCount, CreatedAt: row.CreatedAt.UTC(),
-		}
-		if !row.IsActive {
-			// 解散是公會最後一次異動，重複解散保留原時間。
-			disbandedAt := row.UpdatedAt.UTC()
-			items[i].DisbandedAt = &disbandedAt
-		}
-	}
-	return page.Build(items, req.Limit, func(item AdminSummary) ListCursor {
-		return ListCursor{CreatedAt: item.CreatedAt, ID: item.ID}
 	})
 }
 

@@ -38,7 +38,7 @@ Go 套件的第一個檔案寫在 `// Package xxx ...` doc comment 裡；同套�
 | HTTP 路由、handler、request／response struct | `http.go`；超過約 300 行時依資源拆成 `http_<資源>.go` | `Routes()`、`handle<動作>` |
 | 排程工作 | `jobs.go`（沒有工作的模組不建） | `Jobs()` |
 | sqlc 查詢 | `db/queries/<模組>/<主題>.sql`（產生到 `internal/<模組>/sqlcgen/`） | 見 §3 |
-| 外部服務轉接（Telegram、Discord） | `internal/<模組>/<服務名>/`（或同模組檔案），假實作放 `fake.go` | 介面 + 正式實作 + 手寫 fake |
+| 外部服務轉接（Discord） | `internal/<模組>/<服務名>/`（或同模組檔案），假實作放 `fake.go` | 介面 + 正式實作 + 手寫 fake |
 
 **驗證單一來源**：HTTP `binding` tag 只驗證傳輸格式（必填、型別、UUID、長度上限）；業務列舉在 `http.go` 邊界呼叫領域型別的 `Parse*` 轉成強型別（不在 `binding:"oneof=..."` 重複寫死列舉值），模組方法一律收領域型別並在入口以 `.Valid()` 防禦。
 
@@ -67,7 +67,7 @@ Go 套件的第一個檔案寫在 `// Package xxx ...` doc comment 裡；同套�
 - 列表回應 struct 名稱 `<名詞>List`，固定 `{items, next_cursor}`；參照資料也一樣，只是 `next_cursor` 永遠是 `null`。
 - Go 路由路徑用 Gin 語法（`:partyId`）；request struct 名稱 `<用例小寫開頭>Request`／`URI`／`Query`，例如 `reviewApplicationRequest`。
 - 同一路由的成功回應只有一種狀態碼會換發 session，其餘狀態保持原身分時，搭配 `SessionChanged: true` 和 `SessionChangedStatus` 指定該狀態碼。
-- 要求精確欄位名與唯一鍵的請求使用 `httpx.BindStrictJSON` 驗證完整 body。只在 struct 的 `UnmarshalJSON` 方法檢查單一物件，無法偵測尾端的第二份 JSON。 對允許擴充欄位的外部 Telegram 更新使用 `httpx.BindWebhookJSON`，同樣拒絕重複鍵及第二份 JSON，驗證失敗不回顯外部欄位。
+- 要求精確欄位名與唯一鍵的請求使用 `httpx.BindStrictJSON` 驗證完整 body。只在 struct 的 `UnmarshalJSON` 方法檢查單一物件，無法偵測尾端的第二份 JSON。
 - 需要重新核對資源權限才能重放回應的寫入路由，以 `AuthorizeReplay` 宣告唯讀檢查。沿用模組的 domain policy，只回傳錯誤，不重跑寫入或輸出回應。原請求仍在交易內獨立授權。
 - 即時事件型別放在 `internal/events`（Phase 2 用到時建立），struct 名稱為事件類型的 PascalCase（例如 `party.member_joined` → `PartyMemberJoined`），欄位使用 `snake_case` `json` tag。
 - 不為尚未實作的功能預先建立空殼路由、空殼套件或未使用的型別（YAGNI）。
@@ -84,7 +84,7 @@ Go 套件的第一個檔案寫在 `// Package xxx ...` doc comment 裡；同套�
 
 - 程序內記憶體快取、限流／節流降級表與防重放表，一律設定明確的項目上限（bounded capacity）與節流清理機制，不得讓 map 隨外部輸入無界成長，也不得在持鎖期間每次請求全表 O(N) 掃描。
 - 計數仍在使用中的連線時，容量滿應拒絕新增，不得淘汰活躍項目而遺忘計數；Redis 降級恢復後必須重新登記存活租約，拒絕分支也要保留 key 的到期時間。
-- 新增會解析網站身分的 HTTP 或 WebSocket 入口時，共用既有 session 解析防洪；同時連線數不能取代解析前的請求限流。長存連線也必須定期重驗 session，不能只依賴撤銷廣播或活動延展。 Telegram webhook 只驗證伺服器密鑰及指定的私訊來源，未採用網站身分。
+- 新增會解析網站身分的 HTTP 或 WebSocket 入口時，共用既有 session 解析防洪；同時連線數不能取代解析前的請求限流。長存連線也必須定期重驗 session，不能只依賴撤銷廣播或活動延展。
 - 背景健康檢查、交易／連線收尾（`Rollback`、`Close`）與外部 HTTP 呼叫一律設定明確的 client 端逾時；攜帶憑證（如 OAuth secret、Bearer token）的 HTTP client 必須關閉自動重導（`CheckRedirect` 回傳 `http.ErrUseLastResponse`）。
 
 ## 6.2 排程時間

@@ -191,7 +191,6 @@ type Job struct {
 | `guild.match-run-retention` | 每日 05:00（台北時間），24 小時內可補跑。每批最多 500 筆，刪除沒有隊伍指向的已生成紀錄，以及週期結束滿 7 天的草案與取消紀錄，在隊伍清理之後執行（C174） | guild |
 | `identity.ban-retention` | 每日 05:15（台北時間），24 小時內可補跑。每批最多 500 筆，刪除解除或到期滿 7 天的封禁，永久與仍有效者不刪（C174） | identity |
 | `platform.job-runs-retention` | 每日 05:30（台北時間），24 小時內可補跑。每批最多 500 筆，刪除已結束且滿 7 天的 `platform.job_runs`，`RUNNING` 不刪（C174） | platform（`scheduler.RetentionJobs`） |
-| `moderation.telegram-update-retention` | 每日 04:30（台北時間），24 小時內可補跑。每批最多 500 筆，刪除收件已超過七天的更新編號。停用機器人仍執行 | moderation |
 
 **每週公會配對（C113）**
 

@@ -36,7 +36,7 @@ func TestStatsActivity_MatchedBusinessRequestsOnly(t *testing.T) {
 	for _, path := range []string{"/livez", "/readyz", "/metrics", "/ws", app.APIPrefix + "/unknown", app.APIPrefix + "/stats/summary"} {
 		do(t, srv, http.MethodGet, path, nil)
 	}
-	for _, path := range []string{"/dev/sessions", "/webhooks/telegram", "/stats/online"} {
+	for _, path := range []string{"/dev/sessions", "/stats/online"} {
 		do(t, srv, http.MethodPost, app.APIPrefix+path, origin(frontend))
 	}
 	n, err := c.Redis.Exists(ctx, day).Result()

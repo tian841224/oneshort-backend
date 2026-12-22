@@ -334,7 +334,7 @@ messaging 向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.ClientO
 ### 4. 在線人數、系統公告與跑馬燈
 
 - 在線人數變動時推送給所有連線（規則見 [在線人數與每日統計業務規則](06-supporting-modules.md#附錄在線人數與每日統計業務規則)）。
-- 公告和跑馬燈各自透過同一交易的 outbox 通知所有連線重讀。兩種事件都只送 `{}`，不含作者或內容。公開公告新增、編輯、切換置頂、上架、下架或刪除時才通知，整批清除有公開公告時只送一次。僅修改停用資料、未改變公告或重複清空時不送。設定跑馬燈會產生新 ID，取代或清除有效跑馬燈時通知（[管理業務規則](06-supporting-modules.md#附錄管理業務規則) §3）。
+- 公告和跑馬燈的事件只送 `{}`，不含作者或內容，收到後重讀公開端點。內容由獨立後台發布（C182），本服務保留兩種事件型別，目前沒有送出的入口。獨立後台上線前公開內容不會變動，前端仍可照契約訂閱。
 
 ### 5. 事件與收件對象
 
@@ -366,7 +366,7 @@ messaging 向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.ClientO
 
 隱藏、確認及掃描恢復會送 `party.updated {party_id, revision}`。可見狀態有變時另送 `party.status_changed {party_id, revision, status}`。離開或重回所屬列表時送 `parties.changed`，維持隱藏期間不通知列表。隱藏的公會隊伍關閉時會出現在歷史列表，因此通知公會房間。
 
-關團送 `party.closed {party_id, revision, close_reason}` 到隊伍房間，結束在隊資格並撤銷訂閱。個人通知同名，帶 `party_id, close_reason`，隊長解散以隊長角色為操作者，公會管理者代為關團則帶實際操作者目前的角色，無角色時為 `null`。全站管理員強制關團（`ADMIN`）一律不署名，所有在隊帳號各收到一則通知，包含操作者本人（如也在隊）。`PARTY_CLOSED` 不逐人送離隊事件。各原因的收件者見 [design/03 §3.2](03-party.md#32-離隊與關閉原因對照事件與收件者)。
+關團送 `party.closed {party_id, revision, close_reason}` 到隊伍房間，結束在隊資格並撤銷訂閱。個人通知同名，帶 `party_id, close_reason`，隊長解散以隊長角色為操作者，公會管理者代為關團則帶實際操作者目前的角色，無角色時為 `null`。`PARTY_CLOSED` 不逐人送離隊事件。各原因的收件者見 [design/03 §3.2](03-party.md#32-離隊與關閉原因對照事件與收件者)。
 
 撤銷在交易提交後直接發布，可能先於 outbox 內的 `party.closed` 抵達。訂閱已撤銷的連線可能收不到後續房間事件。收到 `subscription.revoked` 涵蓋目前的隊伍房間時，前端要清除對應的本機狀態，重新取得 `GET /parties/{partyId}`，依 `status, close_reason` 顯示結果。回 404 時離開畫面，若要求密碼則回到驗證流程。快速隊伍因閒置關團時，一般隊員也能以此方式取得結果，不依賴個人通知。
 

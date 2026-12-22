@@ -164,9 +164,8 @@ func (m *Module) handleLogout(c *gin.Context) error {
 }
 
 type meAccount struct {
-	ID      uuid.UUID   `json:"id"`
-	Kind    AccountKind `json:"kind"`
-	IsAdmin bool        `json:"is_admin"`
+	ID   uuid.UUID   `json:"id"`
+	Kind AccountKind `json:"kind"`
 }
 
 type meCharacter struct {
@@ -207,7 +206,7 @@ func (m *Module) handleGetMe(c *gin.Context) error {
 		return err
 	}
 	resp := meResponse{
-		Account:      meAccount{ID: me.AccountID, Kind: AccountKind(me.Kind), IsAdmin: me.IsAdmin},
+		Account:      meAccount{ID: me.AccountID, Kind: AccountKind(me.Kind)},
 		LoginMethods: loginMethods{PIN: me.HasPIN, Discord: me.HasDiscord},
 		Session:      sessionItem{ExpiresAt: me.ExpiresAt.UTC()},
 	}
@@ -322,7 +321,7 @@ func (m *Module) handleQuickLogin(c *gin.Context) error {
 	c.Header(httpx.SessionChangedHeader, "changed")
 	resp := quickLoginResponse{
 		GuestEnded: toGuestEndedResponse(out.GuestEnded),
-		Account:    meAccount{ID: out.AccountID, Kind: AccountKind(out.Kind), IsAdmin: out.IsAdmin},
+		Account:    meAccount{ID: out.AccountID, Kind: AccountKind(out.Kind)},
 	}
 	if ch := out.Character; ch != nil {
 		resp.Character = &quickLoginCharacterItem{

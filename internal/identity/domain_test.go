@@ -74,7 +74,6 @@ func TestCanCreateGuest(t *testing.T) {
 		"anonymous": {principal.Principal{}, true},
 		"guest":     {principal.Principal{AccountID: id, Kind: principal.KindGuest, SessionID: id}, false},
 		"member":    {principal.Principal{AccountID: id, Kind: principal.KindMember, SessionID: id}, false},
-		"admin":     {principal.Principal{AccountID: id, Kind: principal.KindMember, IsAdmin: true, SessionID: id}, false},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -85,48 +84,6 @@ func TestCanCreateGuest(t *testing.T) {
 				return
 			}
 			testkit.RequireCode(t, err, ErrAlreadyAuthenticated.Code)
-		})
-	}
-}
-
-func TestCanUseSystemAdmin(t *testing.T) {
-	require.NoError(t, canUseSystemAdmin(systemAdminFacts{kind: principal.KindMember, isAdmin: true}))
-	for name, facts := range map[string]systemAdminFacts{
-		"匿名":    {},
-		"訪客":    {kind: principal.KindGuest, isAdmin: true},
-		"一般會員":  {kind: principal.KindMember},
-		"已合併":   {kind: principal.KindMember, isAdmin: true, merged: true},
-		"有 PIN": {kind: principal.KindMember, isAdmin: true, hasPIN: true},
-		"有玩家資料": {kind: principal.KindMember, isAdmin: true, hasPlayerIdentity: true},
-	} {
-		t.Run(name, func(t *testing.T) {
-			testkit.RequireCode(t, canUseSystemAdmin(facts), apperr.ErrAdminRequired.Code)
-		})
-	}
-}
-
-func TestCanBan(t *testing.T) {
-	for _, tc := range []struct {
-		name          string
-		actor         principal.Principal
-		targetIsAdmin bool
-		wantCode      string
-	}{
-		{"匿名", principal.Principal{}, false, apperr.ErrAdminRequired.Code},
-		{"訪客", principal.Principal{Kind: principal.KindGuest}, false, apperr.ErrAdminRequired.Code},
-		{"訪客不能只靠管理標記授權", principal.Principal{Kind: principal.KindGuest, IsAdmin: true}, false, apperr.ErrAdminRequired.Code},
-		{"一般會員", principal.Principal{Kind: principal.KindMember}, false, apperr.ErrAdminRequired.Code},
-		{"一般會員無法辨認目標職權", principal.Principal{Kind: principal.KindMember}, true, apperr.ErrAdminRequired.Code},
-		{"管理員", principal.Principal{Kind: principal.KindMember, IsAdmin: true}, false, ""},
-		{"受保護的管理員", principal.Principal{Kind: principal.KindMember, IsAdmin: true}, true, ErrBanAdminProtected.Code},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			err := canBan(tc.actor, tc.targetIsAdmin)
-			if tc.wantCode == "" {
-				require.NoError(t, err)
-				return
-			}
-			testkit.RequireCode(t, err, tc.wantCode)
 		})
 	}
 }
@@ -327,13 +284,11 @@ func TestValidateCharacterPatch_RejectsNullAndInvalidValues(t *testing.T) {
 func TestCharacterAndPINPolicies(t *testing.T) {
 	roles := map[string]struct {
 		kind    principal.Kind
-		isAdmin bool
 		allowed bool
 	}{
 		"anonymous": {kind: principal.KindAnonymous, allowed: false},
 		"guest":     {kind: principal.KindGuest, allowed: false},
 		"member":    {kind: principal.KindMember, allowed: true},
-		"admin":     {kind: principal.KindMember, isAdmin: true, allowed: true},
 	}
 	for name, tc := range roles {
 		t.Run("manage/"+name, func(t *testing.T) {
@@ -442,7 +397,6 @@ func TestDiscordLinkPolicies(t *testing.T) {
 		"anonymous": {p: principal.Principal{}, allowLink: false, linkCode: apperr.CodeAccessSessionRequired},
 		"guest":     {p: principal.Principal{AccountID: id, Kind: principal.KindGuest, SessionID: id}, allowLink: false, linkCode: apperr.CodeAccessMemberRequired},
 		"member":    {p: principal.Principal{AccountID: id, Kind: principal.KindMember, SessionID: id}, allowLink: true},
-		"admin":     {p: principal.Principal{AccountID: id, Kind: principal.KindMember, IsAdmin: true, SessionID: id}, allowLink: true},
 	}
 	for name, tc := range roles {
 		t.Run("authorize_login/"+name, func(t *testing.T) {
@@ -504,19 +458,16 @@ func TestDefaultDemoAccounts_ValidAndCoversAllKinds(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, validated, 3)
 
-	var admins, members, guests int
+	var members, guests int
 	for _, a := range validated {
-		switch {
-		case a.kind == principal.KindMember && a.isAdmin:
-			admins++
-		case a.kind == principal.KindMember:
+		switch a.kind {
+		case principal.KindMember:
 			members++
-		case a.kind == principal.KindGuest:
+		case principal.KindGuest:
 			guests++
 		}
 	}
-	require.Equal(t, 1, admins)
-	require.Equal(t, 1, members)
+	require.Equal(t, 2, members)
 	require.Equal(t, 1, guests)
 }
 
@@ -535,10 +486,6 @@ func TestValidateDemoAccounts_RejectsInvalidConfigs(t *testing.T) {
 		},
 		"invalid kind": func(in []DemoAccount) []DemoAccount {
 			in[0].Kind = principal.KindAnonymous
-			return in
-		},
-		"guest cannot be admin": func(in []DemoAccount) []DemoAccount {
-			in[2].IsAdmin = true
 			return in
 		},
 		"guest cannot have pin": func(in []DemoAccount) []DemoAccount {

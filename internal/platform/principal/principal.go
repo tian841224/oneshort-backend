@@ -26,7 +26,6 @@ type Principal struct {
 	AccountID   uuid.UUID
 	Kind        Kind
 	CharacterID uuid.UUID // 目前使用的角色；沒有角色的會員可能是零值
-	IsAdmin     bool
 	SessionID   uuid.UUID
 }
 

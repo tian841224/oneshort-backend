@@ -10,18 +10,14 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
-	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
 func TestTelegramUpdatesMigration(t *testing.T) {
-	pool := testkit.NewDB(t)
+	pool, m := adminEraDB(t)
 	ctx := t.Context()
-	m, err := db.NewMigrator(pool)
-	require.NoError(t, err)
-	defer func() { _ = m.Close() }()
 	const insert = `INSERT INTO moderation.telegram_updates (update_id, received_at) VALUES ($1, $2)`
 	for range 2 {
-		_, err = pool.Exec(ctx, insert, int64(4294967299), now)
+		_, err := pool.Exec(ctx, insert, int64(4294967299), now)
 		require.NoError(t, err)
 		_, err = pool.Exec(ctx, insert, int64(4294967299), now)
 		require.True(t, db.IsUniqueViolation(err, "telegram_updates_pk"), "%v", err)
@@ -35,6 +31,6 @@ func TestTelegramUpdatesMigration(t *testing.T) {
 		require.NoError(t, m.DownTo(ctx, 20261215133656))
 		require.NoError(t, pool.QueryRow(ctx, `SELECT to_regclass('moderation.telegram_updates') IS NULL`).Scan(&ok))
 		require.True(t, ok)
-		require.NoError(t, m.Up(ctx))
+		require.NoError(t, upToAdminEra(ctx, m))
 	}
 }

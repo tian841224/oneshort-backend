@@ -9,7 +9,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
 )
 
-// 各模組回傳路由的方法（Routes、DirectRoutes、AdminRoutes…）都要出現在契約的路由群組；
+// 各模組回傳路由的方法（Routes、DirectRoutes、BugReportRoutes…）都要出現在契約的路由群組；
 // 新增路由分組卻漏加時，它的路由就不會匯出，也躲過漏填型別的檢查。
 func TestContractRouteGroups_CoverAllModuleRoutes(t *testing.T) {
 	inContract := map[string]bool{}
@@ -39,5 +39,5 @@ func TestContractRouteGroups_CoverAllModuleRoutes(t *testing.T) {
 			}
 		}
 	}
-	require.GreaterOrEqual(t, found, 13, "應找到各模組全部的路由方法")
+	require.GreaterOrEqual(t, found, 12, "應找到各模組全部的路由方法")
 }

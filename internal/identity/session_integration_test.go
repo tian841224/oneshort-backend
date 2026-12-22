@@ -41,7 +41,7 @@ func memberSession(t *testing.T, pool *db.Pool, now, expiresAt, absoluteExpiresA
 	accountID, sessionID := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
 	token, hash, err := crypto.NewToken()
 	require.NoError(t, err)
-	_, err = pool.Exec(ctx, `INSERT INTO identity.accounts (id, kind, is_admin, created_at) VALUES ($1, 'MEMBER', true, $2)`, accountID, now)
+	_, err = pool.Exec(ctx, `INSERT INTO identity.accounts (id, kind, created_at) VALUES ($1, 'MEMBER', $2)`, accountID, now)
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, `
 		INSERT INTO identity.sessions (id, token_hash, account_id, created_at, last_seen_at, expires_at, absolute_expires_at)
@@ -83,7 +83,6 @@ func TestResolve_ReturnsGuestPrincipal(t *testing.T) {
 	require.Equal(t, principal.KindGuest, p.Kind)
 	require.Equal(t, g.AccountID, p.AccountID)
 	require.Equal(t, g.CharacterID, p.CharacterID)
-	require.False(t, p.IsAdmin)
 	require.NotEqual(t, uuid.Nil, p.SessionID)
 }
 
@@ -96,7 +95,6 @@ func TestResolve_ReturnsMemberPrincipal(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Equal(t, principal.KindMember, p.Kind)
-	require.True(t, p.IsAdmin)
 	require.Equal(t, sessionID, p.SessionID)
 	require.Equal(t, uuid.Nil, p.CharacterID, "沒有目前角色的會員")
 }

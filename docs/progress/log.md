@@ -1444,3 +1444,12 @@
 - **未完成／已知限制**　Discord 以測試替身驗證。前端須先同步合併後的 OpenAPI，跨版重送角色寫入若收到 409 `IDEMPOTENCY_KEY_MISMATCH`，先重新查詢狀態。
 - **做了哪些小型決定**　保留既有 ADR-DRAFT-42、43。Discord 確認升級與玩家代碼交易鎖分別改編為 ADR-DRAFT-44、45，C178 至 C180 內容不變。
 - **下一步**　開立正式 PR，將固定版本的契約交給前端同步。
+
+## 2026-12-22 — OS-44 移除管理員功能，改由獨立後台管理
+
+- **分支／PR**　`claude/os-44-remove-admin-1c2e24`，基於 `develop` 的 `e2a0650`。尚未 commit，等 OS-43 合併後再整合最新 `develop` 並開 PR。
+- **完成**　移除 21 個 `/admin/*`、Telegram 管理機器人、`is_admin`、固定系統帳號與 `admin` 存取等級，以及只供後台使用的封禁、關隊、解散公會用例。`ADMIN01` 改為一般會員，不再建立示範公告。公開公告、跑馬燈、問題回報、公會職務權限與登入時的封禁檢查不變。新增 migration `20261222151221`，已在一次性 PostgreSQL 驗證升級與降版。
+- **未完成／已知限制**　獨立後台上線前無法發布公告、處理回報、封禁或強制關閉隊伍。只寫入封禁紀錄不會中斷既有登入，獨立後台須自行撤銷 session 並廣播。系統帳號仍被回報隱藏紀錄引用時，migration 會中止。降版無法還原管理員名單、更新編號、作者與已刪除的示範公告。`TestPartyPersonal_ApplicationsByAccount` 與 `TestPartyUpdate_TimeAfterAccountLock` 在 UTC+8 的 Windows 本機會失敗，`develop` 相同，UTC 環境通過。
+- **做了哪些小型決定**　C182 與 ADR-DRAFT-47 記錄管理功能移出本服務。`system.announcements.changed`、`system.notice.updated` 的事件型別保留，目前沒有發送端。`ADMIN01` 的示範角色改名為「示範會長」。
+- **驗證**　程式審查與資安複審通過。`agent-workflow final-check` 通過，內容與 `make check` 逐項等價。整合測試在 Linux 容器內以 `-race` 執行，`internal/app` 498 個與 `internal/identity` 150 個測試全數實跑。
+- **下一步**　OS-43 先使用 C181 與 ADR-DRAFT-46，本次改用 C182 與 ADR-DRAFT-47，須等 OS-43 合併後再整合。前端同步契約。獨立後台另行決定直接寫資料庫或呼叫內部 API。

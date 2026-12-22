@@ -43,7 +43,6 @@ func SetLocalTLSEnv(t testing.TB) {
 	t.Setenv("DISCORD_CLIENT_SECRET", "test-discord-client-secret")
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 	t.Setenv("OTEL_EXPORTER_OTLP_HEADERS", "")
-	t.Setenv("TELEGRAM_BOT_TOKEN", "")
 	t.Setenv("ONESHORT_LOCAL_TLS_CERT_FILE", certFile)
 	t.Setenv("ONESHORT_LOCAL_TLS_KEY_FILE", keyFile)
 }

@@ -1,4 +1,4 @@
--- 用途：寫入示範帳號（管理員、一般會員、訪客）與角色的冪等查詢與寫入。
+-- 用途：寫入示範帳號（一般會員、訪客）與角色的冪等查詢與寫入。
 -- 重複執行時略過已存在的列。
 
 -- name: CountCharactersByCodes :one
@@ -7,8 +7,8 @@ FROM identity.characters
 WHERE code = ANY(sqlc.arg(codes)::text[]);
 
 -- name: InsertDemoAccount :execrows
-INSERT INTO identity.accounts (id, kind, is_admin, pin_hash, created_at)
-VALUES (sqlc.arg(id), sqlc.arg(kind), sqlc.arg(is_admin), sqlc.narg(pin_hash), sqlc.arg(created_at))
+INSERT INTO identity.accounts (id, kind, pin_hash, created_at)
+VALUES (sqlc.arg(id), sqlc.arg(kind), sqlc.narg(pin_hash), sqlc.arg(created_at))
 ON CONFLICT ON CONSTRAINT accounts_pk DO NOTHING;
 
 -- name: DeleteIncompleteDemoAccount :execrows

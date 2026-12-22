@@ -19,7 +19,7 @@ FROM identity.characters
 WHERE code = ANY($1::text[])
 `
 
-// 用途：寫入示範帳號（管理員、一般會員、訪客）與角色的冪等查詢與寫入。
+// 用途：寫入示範帳號（一般會員、訪客）與角色的冪等查詢與寫入。
 // 重複執行時略過已存在的列。
 func (q *Queries) CountCharactersByCodes(ctx context.Context, codes []string) (int64, error) {
 	row := q.db.QueryRow(ctx, countCharactersByCodes, codes)
@@ -48,15 +48,14 @@ func (q *Queries) DeleteIncompleteDemoAccount(ctx context.Context, arg DeleteInc
 }
 
 const insertDemoAccount = `-- name: InsertDemoAccount :execrows
-INSERT INTO identity.accounts (id, kind, is_admin, pin_hash, created_at)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO identity.accounts (id, kind, pin_hash, created_at)
+VALUES ($1, $2, $3, $4)
 ON CONFLICT ON CONSTRAINT accounts_pk DO NOTHING
 `
 
 type InsertDemoAccountParams struct {
 	ID        uuid.UUID
 	Kind      string
-	IsAdmin   bool
 	PinHash   *string
 	CreatedAt time.Time
 }
@@ -65,7 +64,6 @@ func (q *Queries) InsertDemoAccount(ctx context.Context, arg InsertDemoAccountPa
 	result, err := q.db.Exec(ctx, insertDemoAccount,
 		arg.ID,
 		arg.Kind,
-		arg.IsAdmin,
 		arg.PinHash,
 		arg.CreatedAt,
 	)

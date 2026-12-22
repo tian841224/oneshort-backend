@@ -92,7 +92,6 @@ rules:
 | `LeaderA` | `MemberA` 建立的隊伍隊長 |
 | `GuildOfficerA`、`GuildMemberA`、`OutsiderGuild` | A 公會的幹部、成員，以及另一個公會的成員 |
 | `Banned` | 已封禁帳號（持有舊 session） |
-| `Admin` | 管理員 |
 
 - 執行：屬於 `go test -race -tags integration ./...`，也就是 [08 §6](08-testing-and-quality.md#6-ci-關卡githubworkflowsciyml全部通過才能合併) 第 5 關，不另開 job。
 
@@ -102,10 +101,10 @@ rules:
 
 | 測試 | 做法 | 新增 operation 時 |
 |---|---|---|
-| **存取矩陣** `TestAccessMatrix` | 讀 `Container.APIRoutes()`，對每個路由依 `Access` 用 `Anon`、`GuestA`、`MemberA`、`Admin` 各打一次（路徑參數用 fixture 建好的資源 ID、body 用最小合法值），斷言：`public` 不檢查；`session` 時 `Anon` 得 401；`member` 時 `GuestA` 得 403 `ACCESS_MEMBER_REQUIRED`；`admin` 時非管理員得 403 `ACCESS_ADMIN_REQUIRED` | 自動涵蓋，不用寫程式 |
+| **存取矩陣** `TestAccessMatrix` | 讀 `Container.APIRoutes()`，對每個路由依 `Access` 用 `Anon`、`GuestA`、`MemberA` 各打一次（路徑參數用 fixture 建好的資源 ID、body 用最小合法值），斷言：`public` 不檢查；`session` 時 `Anon` 得 401；`member` 時 `GuestA` 得 403 `ACCESS_MEMBER_REQUIRED` | 自動涵蓋，不用寫程式 |
 | **文件完整性** `TestEveryOperationDeclaresAccess` | 每個 operation 都有 `x-access`（程式碼端的 `Access` 由 `httpx.Mount` 強制必填）；登入類 operation（`/auth/*`、`/guest-sessions`、`/bug-reports`）都有宣告限流類別（`httpx.Route.RateLimit`） | 漏標即失敗 |
 | **IDOR 登記檢查** `TestEveryResourceOperationHasIDORCase` | 每個帶路徑參數、`x-access` 不是 `public` 的 operation，都必須在 `abuse.IDORCases` 登記一個情境（誰建立資源、誰來存取、預期 404 或 403） | 沒登記即失敗，強迫寫 IDOR 測試 |
-| **Origin 檢查** `TestUnsafeMethodsRequireOrigin`（已實作：`internal/app/app_integration_test.go`） | 對一般路由的每個 POST／PUT／PATCH／DELETE operation：不帶 `Origin`、帶非白名單 `Origin`，斷言 403 `ACCESS_ORIGIN_REJECTED`，且資料庫沒有新資料。Telegram POST 無 Origin 時由獨立驗證接手，停用時回 404。顯式不允許的來源仍回 403 | 自動涵蓋 |
+| **Origin 檢查** `TestUnsafeMethodsRequireOrigin`（已實作：`internal/app/app_integration_test.go`） | 對每個 POST／PUT／PATCH／DELETE operation：不帶 `Origin`、帶非白名單 `Origin`，斷言 403 `ACCESS_ORIGIN_REJECTED`，且資料庫沒有新資料 | 自動涵蓋 |
 
 ### 3.3 情境清單（第一版必備）
 
@@ -115,7 +114,7 @@ rules:
 - 會員 B 修改、關閉、解散會員 A 的隊伍 → 403／404，且隊伍 `revision` 不變。
 - 非隊長審核申請、踢人 → 拒絕；非會長轉讓公會會長 → 拒絕。
 - 一般公會成員執行幹部操作（公告、審核入會、配對）→ 拒絕；另一公會成員讀取本公會隊伍、公告、聊天記錄 → 404。
-- 非管理員呼叫 moderation 端點 → 403；管理員權限被撤銷後，下一個請求立即失效（不等快取 30 秒以上，見 [design/02 §3](../design/02-identity-and-session.md#3-session)）。
+- `/admin/*` 與 Telegram webhook 都不存在：GET 與帶白名單 `Origin` 的寫入請求回 404，`Origin` 缺少或不在白名單的寫入請求先回 403（`internal/app/admin_removed_integration_test.go`）。契約不含管理路由、`admin` 存取等級與 `is_admin`（`internal/app/admin_removed_test.go`）。
 - 客戶端在 body 指定別人的 `character_id` 執行動作 → 拒絕（[07 §2](07-security.md#2-principal)）。
 
 **IDOR 與跨父資源存取**
@@ -125,7 +124,7 @@ rules:
 
 **Session 攻擊**
 - Session fixation：攻擊者先取得訪客 cookie 給受害者，受害者快速登入或升級後，舊 token 失效。
-- 登出後重用舊 token → 401；被封禁後持有舊 session → 401，且 WebSocket 被關閉。
+- 登出後重用舊 token → 401；遭封禁帳號在登入、綁定、解除綁定或升級命中封禁後，舊 session → 401，且 WebSocket 被關閉。
 - 竄改 cookie（改一個字元、空值、超長值）→ 當作匿名，不得 500。
 - 訪客過期後（`clock.Fake` 推進 24 小時）→ 401，訪客佔用的席位被移出。
 
@@ -134,7 +133,6 @@ rules:
 - 已處理的申請再審核一次、已解散的隊伍再操作 → 409，狀態不變。
 - 帶過期 `revision` 的更新 → 衝突，不覆蓋。
 - Discord OAuth callback：重用 `state`、缺少 PKCE verifier cookie、`state` 與 cookie 不符 → 拒絕。
-- Telegram webhook 驗證缺少、重複及錯誤的 secret header，確認任一項均回 401。非本人私訊、群組、編輯、代發及轉傳不執行、不回覆。覆蓋同一更新並行重送、交易回滾後重試、撤權期間更新、回覆失敗與保留期限。
 
 **限流繞過**
 - 來自非信任來源的請求偽造 `X-Forwarded-For` → 限流 key 仍是真實連線 IP。
@@ -150,7 +148,7 @@ rules:
 - 具有效看房資格的玩家可訂閱 `party:{id}`，不能訂閱 `party:{id}:chat`。只有待審申請或無隊伍資格的帳號不能訂閱這兩個房間。非公會成員訂閱 `guild:{id}` 要拒絕。
 - 被踢出、退出公會後，同一連線不再收到該房間事件與聊天（`subscription.revoked` 先於後續事件，含聊天快速通道）。
 - 派送者停擺超過 2 分鐘、或 Redis 重啟期間被踢，之後仍不會收到該房間事件：撤銷事件不被丟棄，且 resync 時伺服器收回私密訂閱；客戶端不重新訂閱也收不到。
-- Redis 停止期間被封禁，Redis 恢復後該 session 的 WebSocket 被關閉。
+- Redis 停止期間因命中封禁而撤銷 session，Redis 恢復後該 session 的 WebSocket 被關閉。
 - 監聽 `lobby` 等公開房間，執行公會相關操作後斷言沒有 GUILD 資料出現（[08 §7](08-testing-and-quality.md#7-完成的定義definition-of-done)）。
 - WebSocket 握手帶非白名單 `Origin` → 拒絕。
 
@@ -292,7 +290,7 @@ L1–L4 涵蓋不到、必須由真人確認的項目：
 - 正式網域下的 cookie 屬性（`SameSite`、`Secure`）、CORS 白名單、TLS 設定、安全標頭（在 Vercel、Render、AWS 實際回應上驗證）。
 - **Supabase 對外 Data API**：確認本專案的 schema 沒有經 Supabase 的 REST／GraphQL 端點暴露（關閉 Data API，或確認暴露的 schema 不含業務資料並啟用 RLS），且 anon／service key 沒有流到前端。
 - Redis（正式環境在 EC2）只綁內網、需要密碼；EC2 security group 只開必要 port。
-- 管理後台與 moderation 流程的社交工程面、Discord OAuth 實際設定（redirect URI 白名單）。
+- Discord OAuth 實際設定（redirect URI 白名單）。
 - 商業邏輯：配對、公會權限在真實使用情境下的濫用方式。
 
 結果處理：確認的弱點走 GitHub 私密 Advisory；修補 PR 附 L2 測試；測試報告摘要記在 `docs/security/pentest-YYYY-MM.md`（不含可直接利用的細節）。

@@ -141,7 +141,6 @@ func TestQuickLogin_RegisterCreatesMemberAndSession(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Equal(t, principal.KindMember, res.Kind)
-	require.False(t, res.IsAdmin)
 	require.Equal(t, "HERO1", res.Character.Code)
 	require.Equal(t, "小勇", res.Character.Name)
 	require.Nil(t, res.GuestEnded)

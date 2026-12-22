@@ -263,9 +263,7 @@ func (r *heartbeatResyncResolver) Resolve(ctx context.Context, token string) (pr
 func TestGateway_ResyncDoesNotOverwriteNewerHeartbeat(t *testing.T) {
 	gw, server, client := pausedGatewayConnection(t)
 	old := server.getPrincipal()
-	old.IsAdmin = true
 	fresh := old
-	fresh.IsAdmin = false
 	fresh.CharacterID = uuid.New()
 	res := &heartbeatResyncResolver{fakeResolver: newFakeResolver(), started: make(chan struct{}), release: make(chan struct{}), old: old}
 	res.Set("token", fresh)
@@ -295,15 +293,13 @@ func TestGateway_ResyncDoesNotOverwriteNewerHeartbeat(t *testing.T) {
 	var after AckFrame
 	readJSON(t, client, &after)
 	require.NoError(t, json.Unmarshal(after.Data, &actor))
-	require.Equal(t, fresh, actor, "較早開始的重新同步不能恢復舊角色或權限")
+	require.Equal(t, fresh, actor, "較早開始的重新同步不能恢復舊角色")
 }
 
 func TestGateway_HeartbeatDoesNotOverwriteNewerResync(t *testing.T) {
 	gw, server, client := pausedGatewayConnection(t)
 	old := server.getPrincipal()
-	old.IsAdmin = true
 	fresh := old
-	fresh.IsAdmin = false
 	fresh.CharacterID = uuid.New()
 	res := &heartbeatResyncResolver{fakeResolver: newFakeResolver(), started: make(chan struct{}), release: make(chan struct{}), old: old}
 	res.Set("token", fresh)
@@ -337,7 +333,7 @@ func TestGateway_HeartbeatDoesNotOverwriteNewerResync(t *testing.T) {
 	readJSON(t, client, &ack)
 	var actor principal.Principal
 	require.NoError(t, json.Unmarshal(ack.Data, &actor))
-	require.Equal(t, fresh, actor, "較早開始的心跳不能恢復舊角色或權限")
+	require.Equal(t, fresh, actor, "較早開始的心跳不能恢復舊角色")
 }
 
 func TestGateway_OverlappingResyncCancelsOldValidationAndCloseStopsWork(t *testing.T) {
@@ -449,7 +445,6 @@ func TestGateway_PrivateSubscribeWaitsForResyncVerification(t *testing.T) {
 
 			fresh := server.getPrincipal()
 			fresh.CharacterID = uuid.New()
-			fresh.IsAdmin = true
 			res.result <- fresh
 			select {
 			case <-subDone:

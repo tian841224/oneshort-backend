@@ -9,7 +9,7 @@ covers:
 
 # ADR-DRAFT-27　公告與跑馬燈寫入採用完整請求的嚴格 JSON 驗證
 
-- 狀態　草稿，補充 [ADR-DRAFT-12](ADR-DRAFT-12-gin-handwritten-http.md) 的請求解析方式
+- 狀態　草稿。公告與跑馬燈的寫入路由已由 [ADR-DRAFT-47](ADR-DRAFT-47-remove-admin.md) 移除，`BindStrictJSON` 仍用於問題回報、角色與公會等寫入。補充 [ADR-DRAFT-12](ADR-DRAFT-12-gin-handwritten-http.md) 的請求解析方式
 - 日期　2026-12-15
 - 範圍　platform/httpx、moderation
 

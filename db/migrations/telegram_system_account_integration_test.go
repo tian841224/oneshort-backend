@@ -11,22 +11,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
-	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
 const beforeTelegramAccount = 20261215165123
 
-func telegramAccountDB(t *testing.T) (*db.Pool, *db.Migrator, uuid.UUID) {
-	t.Helper()
-	pool := testkit.NewDB(t)
-	m, err := db.NewMigrator(pool)
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, m.Close()) })
-	return pool, m, uuid.MustParse("01900000-0000-7000-8000-000000000402")
-}
-
 func TestTelegramSystemAccountMigration_DownAndUp(t *testing.T) {
-	pool, m, id := telegramAccountDB(t)
+	pool, m := adminEraDB(t)
+	id := telegramSystemID
 	ctx := t.Context()
 	other := newID()
 	_, err := pool.Exec(ctx, `INSERT INTO identity.accounts (id, kind, is_admin, created_at)
@@ -48,6 +39,9 @@ func TestTelegramSystemAccountMigration_DownAndUp(t *testing.T) {
 	}
 	check()
 	for range 2 {
+		// 重新升版會經過移除管理權限的版本，每輪都要重設這個會員的標記。
+		_, err = pool.Exec(ctx, `UPDATE identity.accounts SET is_admin=true WHERE id=$1`, other)
+		require.NoError(t, err)
 		require.NoError(t, m.DownTo(ctx, beforeTelegramAccount))
 		var removed, retained bool
 		require.NoError(t, pool.QueryRow(ctx, `SELECT
@@ -55,19 +49,20 @@ func TestTelegramSystemAccountMigration_DownAndUp(t *testing.T) {
 			EXISTS (SELECT 1 FROM identity.accounts WHERE id=$2 AND is_admin)`, id, other).Scan(&removed, &retained))
 		require.True(t, removed)
 		require.True(t, retained)
-		require.NoError(t, m.Up(ctx))
+		require.NoError(t, upToAdminEra(ctx, m))
 		check()
 	}
 }
 
 func TestTelegramSystemAccountMigration_RejectsOccupiedID(t *testing.T) {
-	pool, m, id := telegramAccountDB(t)
+	pool, m := adminEraDB(t)
+	id := telegramSystemID
 	ctx := t.Context()
 	require.NoError(t, m.DownTo(ctx, beforeTelegramAccount))
 	_, err := pool.Exec(ctx, `INSERT INTO identity.accounts (id, kind, pin_hash, created_at)
 		VALUES ($1, 'MEMBER', 'existing', $2)`, id, now)
 	require.NoError(t, err)
-	err = m.Up(ctx)
+	err = upToAdminEra(ctx, m)
 	require.True(t, db.IsUniqueViolation(err, "accounts_pk"), "%v", err)
 	var unchanged bool
 	require.NoError(t, pool.QueryRow(ctx, `SELECT NOT is_admin AND pin_hash='existing' AND created_at=$2
@@ -81,7 +76,8 @@ func TestTelegramSystemAccountMigration_PreservesAuthors(t *testing.T) {
 		{"跑馬燈", insertSystemNotice, "SELECT created_by, content FROM moderation.notices WHERE id=$1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			pool, m, id := telegramAccountDB(t)
+			pool, m := adminEraDB(t)
+			id := telegramSystemID
 			ctx := t.Context()
 			item := newID()
 			_, err := pool.Exec(ctx, tc.insert, item, "保留內容", id, now)
@@ -97,7 +93,8 @@ func TestTelegramSystemAccountMigration_PreservesAuthors(t *testing.T) {
 }
 
 func TestTelegramSystemAccountMigration_PreservesChangedAccount(t *testing.T) {
-	pool, m, id := telegramAccountDB(t)
+	pool, m := adminEraDB(t)
+	id := telegramSystemID
 	ctx := t.Context()
 	_, err := pool.Exec(ctx, `INSERT INTO identity.auth_identities (id, account_id, provider, subject, created_at)
 		VALUES ($1, $2, 'DISCORD', '123', $3)`, newID(), id, now)

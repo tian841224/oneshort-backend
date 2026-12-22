@@ -26,8 +26,6 @@ covers:
 | `ONESHORT_LOCAL_TLS_CERT_FILE`、`ONESHORT_LOCAL_TLS_KEY_FILE` | 僅供 `local` 使用，分別指定 repo 外的 PEM 伺服器憑證與私鑰檔案路徑 | 是 |
 | `DB_URL`、`REDIS_URL` | 連線字串（含密碼）；`REDIS_URL` 由 Phase 1 項目 1.1 加入 | 否 |
 | `PIN_PEPPER`、`PARTY_PASSWORD_KEYS`、`DISCORD_CLIENT_ID`、`DISCORD_CLIENT_SECRET` | 見 [07 §7](07-security.md#7-機密與加密)；分別由 1.5、3.2、1.7 加入 | 否 |
-| `TELEGRAM_BOT_TOKEN`、`TELEGRAM_WEBHOOK_SECRET` | 未設定 token 時停用 Telegram，webhook 回 404。啟用時另外三項都必填。密鑰限 1 至 256 個英數字、底線或連字號 | 是 |
-| `TELEGRAM_BOT_USERNAME`、`TELEGRAM_ADMIN_USER_ID` | 前者為不帶 @ 的機器人名稱，後者為唯一管理員的十進位正整數使用者 ID。指令限本人私訊，不接受群組清單。實際值不寫進 repo | 是 |
 | `METRICS_BEARER_TOKEN` | 保護 `/metrics`；`demo`、`production` 沒設時啟動失敗 | 是 |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | HTTPS 基底網址，可含路徑，例如 `https://collector.example/otlp` | 是 |
 | `OTEL_EXPORTER_OTLP_HEADERS` | 單一 `Authorization=Basic%20<base64>` 或 `Authorization=Bearer%20<token>` | 是 |
@@ -41,8 +39,6 @@ covers:
 啟用 OTLP 時建議留空 `OTEL_RESOURCE_ATTRIBUTES`。SDK 會把這些屬性加到每筆資料。服務會覆寫[既定的五個欄位](11-observability.md#2-統一標籤所有訊號都必須帶)，若設定其他欄位就拒絕啟動，避免把環境中的額外資料送出。
 
 整合測試另外用 `ONESHORT_TEST_POSTGRES_URL`、`ONESHORT_TEST_REDIS_URL`，見 [08 §3](08-testing-and-quality.md)。
-
-Telegram 管理機器人與監控告警分開設定。先完成 migration，確認所有執行個體都使用相同的機器人與驗證設定，再由管理員在 Telegram 用 [setWebhook](https://core.telegram.org/bots/api#setwebhook) 登記 HTTPS 的 `/api/v3/webhooks/telegram`，`secret_token` 必須符合 `TELEGRAM_WEBHOOK_SECRET`。應用程式不會自動變更 webhook。未設定 token 且要停用時，也要停止 Telegram 端的投遞，以免反覆收到 404。
 
 ### 1.2 環境設定表（依 `APP_ENV`，寫在程式裡）
 
@@ -83,7 +79,6 @@ Telegram 管理機器人與監控告警分開設定。先完成 migration，確�
 | HTTP 監聽位址 | `:8080` | `internal/platform/config` |
 | 遊戲時區（所有「每日／每週」計算） | `Asia/Taipei` | `internal/kernel/gamecalendar` |
 | Session cookie `SameSite` | `Lax`（各環境前後端同站，見 [10 §5](10-deployment-environments.md#5-網域與-cookie)） | `internal/platform/httpx`（`SetSessionCookie`） |
-| Telegram 指令使用的系統管理員帳號 | migration 建立的固定 UUID `01900000-0000-7000-8000-000000000402`，保留作為獨立作者，降版條件見 [ADR-DRAFT-30](../adr/ADR-DRAFT-30-telegram-webhook.md) | `internal/identity` 的 `TelegramAdminID` |
 
 ## 2. 日誌（slog JSON）
 
@@ -156,6 +151,12 @@ worker 的健康檢查：`/livez` 加上「是否為 leader」資訊（不影響
 2. 確認目標程式能讀寫現有資料，包含已更新的參照資料。若已執行 C174 的隊伍清理，先依 [§6 的升級須知](#6-部署) 檢查公會配對紀錄。即使資料庫版本相同，也不可直接切回無法讀取現有紀錄的舊版。
 
 **平台封禁、回報隱藏與公開 ICON（C175–C177）**　先套用三項 migration，再更新所有提供讀取的執行個體。待舊版退出後才啟用新寫入，避免舊版忽略平台封禁、列出已隱藏的回報或繼續讀取舊網址。前端切換時移除網址欄位與預覽請求，既有網址不會轉存為圖檔。若前端或 CDN 仍留有舊圖，先清除對應快取或等快取到期。
+
+**移除管理功能（C182）**　`20261222151221_remove_admin.sql` 直接刪除 `accounts.is_admin`，舊版程式讀不到這個欄位就無法登入，因此要先停止所有舊版執行個體，再執行 `migrate up` 並啟動新版。執行前先在 Telegram 停止 webhook 投遞，並從環境設定移除 `TELEGRAM_*`。
+
+- 系統帳號仍被回報的隱藏紀錄引用，或已有登入方式、角色等資料時，升版會中止並保留全部資料，須先人工處理這些紀錄。
+- 系統帳號發布的公告與跑馬燈保留內容，作者改為空值。內容未修改過的示範公告會刪除。
+- 降版只重建欄位、資料表與系統帳號，無法還原原本的管理員名單、更新編號、作者與已刪除的示範公告。
 
 只要仍有平台帳號封禁紀錄、隱藏回報或其操作紀錄、角色或公會圖檔，對應的降版步驟就會拒絕執行。此時須保留新版資料表與相容的讀取、授權邏輯，不可為降版而刪除紀錄。逐版回退前先檢查所有目標版本的條件，避免只退到中途。
 

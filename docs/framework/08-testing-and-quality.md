@@ -21,7 +21,7 @@ covers:
 |---|---|---|---|
 | 領域規則單元測試 | 聚合方法、狀態機、policy、席位分配、配對演算法、資料驗證 | 純函式、表格驅動；不碰 I/O | 無 |
 | kernel／platform 單元測試 | 週期計算、限流演算法、錯誤對照、cookie 屬性 | 純函式 | 無 |
-| 外部轉接單元測試 | Discord、Telegram 等外部服務呼叫與錯誤處理 | 外部介面換成手寫 fake（見 §2） | 無 |
+| 外部轉接單元測試 | Discord 等外部服務呼叫與錯誤處理 | 外部介面換成手寫 fake（見 §2） | 無 |
 | 用例與查詢整合測試 | 每個用例：成功、授權失敗、驗證失敗、並發情境；鎖、約束、交易隔離、`revision` 衝突、複雜列表查詢 | 真的 PostgreSQL（`testkit.NewDB`），每個測試一個獨立資料庫 | `integration` |
 | HTTP 測試 | handler 轉換、存取等級、限流、錯誤格式 | `httptest` + 真資料庫 + 完整組裝根；驗證狀態碼、header、回應 JSON 與錯誤碼 | `integration` |
 | 即時測試 | outbox → Redis → gateway → WebSocket 客戶端；撤銷訂閱 | 真的 PostgreSQL + Redis（`testkit.NewRedis`） | `integration` |
@@ -47,7 +47,7 @@ covers:
 |---|---|---|
 | `clock.Clock` | `testkit.NewClock()`：可手動推進 | `internal/testkit` |
 | `outbox.Writer` | `outbox.Fake`：記錄寫入的事件供斷言（需要時建立） | `platform/outbox/fake.go` |
-| 外部服務（Discord、Telegram） | 介面 + 手寫 fake | 對應轉接檔案的 `fake.go` |
+| 外部服務（Discord） | 介面 + 手寫 fake | 對應轉接檔案的 `fake.go` |
 
 - fake 一律**手寫**，不使用 mock 產生工具（gomock、mockery、`testify/mock`），避免新增依賴，也避免測試綁死呼叫順序。
 

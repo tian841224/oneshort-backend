@@ -1,7 +1,7 @@
 //go:build integration
 
 // 用途：開發環境免 PIN 登入（CreateDevSession）的整合測試（需要真的 PostgreSQL）：
-// 驗證自動建立一般會員與管理員、免 PIN 登入既有帳號、切換帳號管理員權限與失效廣播、
+// 驗證自動建立會員、免 PIN 登入既有帳號、
 // 撤銷呼叫者舊 session、軟刪除與封禁阻擋、停用時回 404，以及並發建立同代碼競爭。
 
 package identity_test
@@ -55,7 +55,6 @@ func TestCreateDevSession_AutoCreatesAndLogsInExisting(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, principal.KindMember, res1.Kind)
-	require.False(t, res1.IsAdmin)
 	require.Equal(t, "DEV1", res1.Character.Code)
 	var playerCode *string
 	require.NoError(t, pool.QueryRow(ctx, `SELECT player_code FROM identity.characters WHERE id = $1`, res1.Character.ID).Scan(&playerCode))
@@ -70,19 +69,15 @@ func TestCreateDevSession_AutoCreatesAndLogsInExisting(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, res1.AccountID, p1.AccountID)
 	require.Equal(t, res1.Character.ID, p1.CharacterID)
-	require.False(t, p1.IsAdmin)
 
-	// 第二次呼叫：帶入已登入身分登入既有代碼，同時升級為管理員並撤銷舊 session。
-	wantAdmin := true
+	// 第二次呼叫：帶入已登入身分登入既有代碼並撤銷舊 session。
 	res2, err := m.CreateDevSession(ctx, p1, identity.CreateDevSessionInput{
-		Code:    "DEV1",
-		IsAdmin: &wantAdmin,
+		Code: "DEV1",
 	})
 	require.NoError(t, err)
 	require.Equal(t, res1.AccountID, res2.AccountID)
-	require.True(t, res2.IsAdmin)
 	require.Contains(t, b.sessions(), p1.SessionID)
-	require.Contains(t, b.accounts(), res1.AccountID)
+	require.Empty(t, b.accounts(), "登入既有會員不影響該帳號的其他 session")
 
 	oldP, err := m.Resolve(ctx, res1.Token)
 	require.NoError(t, err)
@@ -90,10 +85,10 @@ func TestCreateDevSession_AutoCreatesAndLogsInExisting(t *testing.T) {
 
 	newP, err := m.Resolve(ctx, res2.Token)
 	require.NoError(t, err)
-	require.True(t, newP.IsAdmin)
+	require.True(t, newP.HasSession())
 
-	// 第三次呼叫：自動建立自訂資料與管理員權限的新帳號，並撤銷前一個呼叫者 session。
-	customName := "  管理員勇者  "
+	// 第三次呼叫：自動建立自訂資料的新帳號，並撤銷前一個呼叫者 session。
+	customName := "  測試勇者  "
 	customJob := int16(112)
 	customLevel := 200
 	res3, err := m.CreateDevSession(ctx, newP, identity.CreateDevSessionInput{
@@ -101,12 +96,10 @@ func TestCreateDevSession_AutoCreatesAndLogsInExisting(t *testing.T) {
 		Name:       &customName,
 		JobClassID: &customJob,
 		Level:      &customLevel,
-		IsAdmin:    &wantAdmin,
 	})
 	require.NoError(t, err)
 	require.NotEqual(t, res1.AccountID, res3.AccountID)
-	require.True(t, res3.IsAdmin)
-	require.Equal(t, "管理員勇者", res3.Character.Name)
+	require.Equal(t, "測試勇者", res3.Character.Name)
 	require.Equal(t, int16(112), res3.Character.JobClassID)
 	require.Equal(t, int16(200), res3.Character.Level)
 	require.Contains(t, b.sessions(), newP.SessionID)

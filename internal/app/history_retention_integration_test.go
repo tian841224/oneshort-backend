@@ -21,7 +21,6 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/kernel/gamecalendar"
 	"github.com/tian841224/oneshort-backend/internal/party"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
-	"github.com/tian841224/oneshort-backend/internal/platform/page"
 	"github.com/tian841224/oneshort-backend/internal/platform/scheduler"
 	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
@@ -367,29 +366,6 @@ func TestHistoryRetention_BanBoundaries(t *testing.T) {
 	}
 	require.NoError(t, rows.Err())
 	require.Equal(t, []string{"lifted-recent", "permanent", "until-future", "until-old-lifted-recent"}, kept)
-}
-
-func TestHistoryRetention_AdminBanListHidesRoundsEndedOverSevenDaysAgo(t *testing.T) {
-	s := retentionServer(t)
-	insert := func(subject string, until, lifted *time.Time) {
-		t.Helper()
-		s.retentionExec(t, `INSERT INTO identity.bans (id,provider,subject,created_at,banned_until,lifted_at)
-			VALUES (gen_random_uuid(),'DISCORD',$1,$2,$3,$4)`, subject, at(1, 9), until, lifted)
-	}
-	insert("1001", nil, ptrTo(at(10, 9)))
-	insert("1002", nil, ptrTo(at(14, 9)))
-	insert("1003", nil, nil)
-	insert("1004", ptrTo(at(25, 9)), nil)
-	insert("1005", ptrTo(at(12, 9)), nil)
-
-	list, err := s.container.Identity.ListBans(t.Context(), s.pool, identity.BanFilter{}, page.Request[identity.BanCursor]{Limit: 10})
-	require.NoError(t, err)
-
-	var shown []string
-	for _, ban := range list.Items {
-		shown = append(shown, ban.DiscordID)
-	}
-	require.ElementsMatch(t, []string{"1002", "1003", "1004"}, shown)
 }
 
 func TestHistoryRetention_JobRunBoundaries(t *testing.T) {

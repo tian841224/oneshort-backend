@@ -31,7 +31,7 @@ func TestBugReportVisibilityMigration(t *testing.T) {
 	require.Equal(t, "PUBLIC", visibility)
 	_, err = pool.Exec(ctx, "UPDATE moderation.bug_reports SET visibility='HIDDEN' WHERE id=$1", report)
 	require.True(t, db.IsCheckViolation(err, "bug_reports_visibility_ck"), "%v", err)
-	_, err = pool.Exec(ctx, "INSERT INTO identity.accounts (id,kind,is_admin,created_at) VALUES ($1,'MEMBER',true,$2)", actor, now)
+	_, err = pool.Exec(ctx, "INSERT INTO identity.accounts (id,kind,created_at) VALUES ($1,'MEMBER',$2)", actor, now)
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, "UPDATE moderation.bug_reports SET visibility='HIDDEN', hidden_by=$2, hidden_at=$3 WHERE id=$1", report, actor, now)
 	require.NoError(t, err)

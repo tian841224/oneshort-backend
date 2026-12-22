@@ -1,11 +1,10 @@
-// 用途：定義 API 路由（Route）、權限等級（public／session／member／admin）與限流類別，
+// 用途：定義 API 路由（Route）、權限等級（public／session／member）與限流類別，
 // 把各模組的路由掛到 Gin 上，並在執行 handler 前檢查權限、套用限流與處理冪等鍵。
 
 package httpx
 
 import (
 	"fmt"
-	"net/http"
 
 	"github.com/gin-gonic/gin"
 
@@ -18,12 +17,11 @@ import (
 // Access 是路由的粗略權限等級。每個路由都必須宣告，未填或非法值會在啟動時失敗。
 type Access string
 
-// 權限等級：public 任何人、session 要有身分（訪客或會員）、member 要是會員、admin 要是管理員。
+// 權限等級：public 任何人、session 要有身分（訪客或會員）、member 要是會員。
 const (
 	AccessPublic  Access = "public"
 	AccessSession Access = "session"
 	AccessMember  Access = "member"
-	AccessAdmin   Access = "admin"
 )
 
 // HandlerFunc 是回傳 error 而不自己寫錯誤回應的 Gin handler，
@@ -48,9 +46,6 @@ type Route struct {
 	AuthorizeReplay HandlerFunc
 	// ReplayVersion 區分無法相互重放的回應契約。空值保留原有的請求識別方式。
 	ReplayVersion string
-	// VerifyWebhook 驗證伺服器送來的公開 POST，只回傳錯誤，不執行業務操作或寫入回應。
-	// 宣告後可省略 Origin，不解析 session 或冪等鍵。驗證通過後才依 IP 限流。
-	VerifyWebhook HandlerFunc
 
 	// 以下欄位宣告請求與回應的型別，值一律填型別的零值（例如 createRequest{}），
 	// 供契約匯出器產生 OpenAPI，不影響執行期行為。
@@ -75,11 +70,11 @@ type Route struct {
 	SessionClearedOnForbidden bool
 }
 
-// AcceptsIdempotencyKey 回報 Mount 是否替這條路由處理 Idempotency-Key：webhook 與讀取不處理，
+// AcceptsIdempotencyKey 回報 Mount 是否替這條路由處理 Idempotency-Key：讀取不處理，
 // 依 IP 限流的公開寫入要啟用 IdempotentWithSession 才處理。請求還要帶有 session，鍵才生效。
 // 會換發或清除 session 的路由也不處理，因為重放無法還原原本的 Set-Cookie。
 func (rt Route) AcceptsIdempotencyKey() bool {
-	if rt.VerifyWebhook != nil || rt.SessionChanged || !isWriteMethod(rt.Method) {
+	if rt.SessionChanged || !isWriteMethod(rt.Method) {
 		return false
 	}
 	publicByIP := rt.Access == AccessPublic && rateLimitClass(rt).ByIP()
@@ -122,30 +117,7 @@ func NewEngine(ew ErrorWriter) *gin.Engine {
 	return e
 }
 
-type routeKey struct {
-	method string
-	path   string
-}
-
-// MountWithCORS 在掛載任何路由前設定全域 CORS。只允許已掛載且有驗證的 webhook 省略 Origin。
-func MountWithCORS(engine *gin.Engine, prefix string, opts MountOptions, routes []Route, allowed []string) error {
-	webhooks := make(map[routeKey]bool)
-	engine.Use(cors(allowed, opts.Errors, webhooks))
-	group := engine.Group(prefix)
-	if err := Mount(group, opts, routes); err != nil {
-		return err
-	}
-	for _, rt := range routes {
-		if rt.VerifyWebhook != nil {
-			// 由 Gin 套用註冊路由時的前綴與尾斜線規則，對應請求的 FullPath。
-			webhooks[routeKey{rt.Method, group.Group(rt.Path).BasePath()}] = true
-		}
-	}
-	return nil
-}
-
-// Mount 把路由註冊到 group。Webhook 使用自己的驗證，不採用 session。
-// 一般路由中，依 IP 限流的公開路由先限流再解析 session，
+// Mount 把路由註冊到 group。依 IP 限流的公開路由先限流再解析 session，
 // 其餘路由在解析 session 並檢查權限後才限流。重放與執行 handler 都須先通過限流與權限檢查。
 // 缺少解析器或限流器、路由設定不合法時回傳錯誤（啟動失敗）。
 func Mount(group gin.IRoutes, opts MountOptions, routes []Route) error {
@@ -176,16 +148,6 @@ func Mount(group gin.IRoutes, opts MountOptions, routes []Route) error {
 			return fmt.Errorf("httpx: %s %s: 未知的限流類別 %q", rt.Method, rt.Path, class)
 		}
 		limitMW := rateLimit(class, opts)
-		if rt.VerifyWebhook != nil {
-			if rt.Method != http.MethodPost || rt.Access != AccessPublic || class != ratelimit.Write {
-				return fmt.Errorf("httpx: %s %s: webhook 只允許使用一般寫入限流的公開 POST", rt.Method, rt.Path)
-			}
-			if rt.IdempotentWithSession || rt.AuthorizeReplay != nil {
-				return fmt.Errorf("httpx: %s %s: webhook 不支援 session 冪等鍵或重放授權", rt.Method, rt.Path)
-			}
-			group.Handle(rt.Method, rt.Path, handle(rt.VerifyWebhook, ew), limitMW, handle(rt.Handler, ew))
-			continue
-		}
 		publicByIP := rt.Access == AccessPublic && class.ByIP()
 		write := isWriteMethod(rt.Method)
 		if rt.IdempotentWithSession && (!publicByIP || !write) {
@@ -217,7 +179,7 @@ func Mount(group gin.IRoutes, opts MountOptions, routes []Route) error {
 // validAccess 檢查權限等級是否為合法值。
 func validAccess(a Access) error {
 	switch a {
-	case AccessPublic, AccessSession, AccessMember, AccessAdmin:
+	case AccessPublic, AccessSession, AccessMember:
 		return nil
 	default:
 		return fmt.Errorf("無效的存取等級 %q", a)
@@ -260,13 +222,6 @@ func CheckAccess(a Access, p principal.Principal) error {
 		}
 		if !p.IsMember() {
 			return apperr.ErrMemberRequired
-		}
-	case AccessAdmin:
-		if !p.HasSession() {
-			return apperr.ErrSessionRequired
-		}
-		if !p.IsAdmin {
-			return apperr.ErrAdminRequired
 		}
 	default:
 		return apperr.ErrInternal.WithCause(fmt.Errorf("未知的存取等級 %q", a))

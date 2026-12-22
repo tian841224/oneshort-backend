@@ -1,4 +1,4 @@
-// 用途：`oneshort seed` 在同一交易內建立示範帳號、角色、公會、隊伍與公告。
+// 用途：`oneshort seed` 在同一交易內建立示範帳號、角色、公會與隊伍。
 // 冪等：重複執行時略過已存在的資料，示範訪客只在首次建立時附帶 24 小時有效 session。
 
 package identity
@@ -28,31 +28,24 @@ type DemoPartySeeder interface {
 	SeedDemoParties(ctx context.Context, tx db.Tx, owners map[uuid.UUID]uuid.UUID) (int64, error)
 }
 
-// DemoAnnouncementSeeder 以已鎖定且身分相符的示範管理員建立歡迎公告。
-type DemoAnnouncementSeeder interface {
-	SeedDemoAnnouncement(ctx context.Context, tx db.Tx, adminID uuid.UUID) (int64, error)
-}
-
-// SeederDeps 是示範資料寫入所需的依賴。只建立身分時可省略 Guild、Parties 與 Announcement。
+// SeederDeps 是示範資料寫入所需的依賴。只建立身分時可省略 Guild 與 Parties。
 type SeederDeps struct {
-	Tx           db.TxRunner
-	Clock        clock.Clock
-	Logger       *slog.Logger
-	PINPepper    string
-	Guild        DemoGuildSeeder
-	Parties      DemoPartySeeder
-	Announcement DemoAnnouncementSeeder
+	Tx        db.TxRunner
+	Clock     clock.Clock
+	Logger    *slog.Logger
+	PINPepper string
+	Guild     DemoGuildSeeder
+	Parties   DemoPartySeeder
 }
 
 // Seeder 在單一交易內建立示範資料，不使用登入或外部服務。
 type Seeder struct {
-	tx           db.TxRunner
-	clock        clock.Clock
-	logger       *slog.Logger
-	pinPepper    string
-	guild        DemoGuildSeeder
-	parties      DemoPartySeeder
-	announcement DemoAnnouncementSeeder
+	tx        db.TxRunner
+	clock     clock.Clock
+	logger    *slog.Logger
+	pinPepper string
+	guild     DemoGuildSeeder
+	parties   DemoPartySeeder
 }
 
 // NewSeeder 建立示範資料寫入器。
@@ -66,7 +59,7 @@ func NewSeeder(d SeederDeps) *Seeder {
 	}
 	return &Seeder{
 		tx: d.Tx, clock: d.Clock, logger: logger.With(slog.String("module", "identity")),
-		pinPepper: d.PINPepper, guild: d.Guild, parties: d.Parties, announcement: d.Announcement,
+		pinPepper: d.PINPepper, guild: d.Guild, parties: d.Parties,
 	}
 }
 
@@ -81,44 +74,35 @@ type DemoCharacter struct {
 	IsPrimary  bool
 }
 
-// DemoAccount 是 `oneshort seed` 建立的示範帳號定義（可為管理員、一般會員或訪客）。
+// DemoAccount 是 `oneshort seed` 建立的示範帳號定義（一般會員或訪客）。
 type DemoAccount struct {
 	ID         uuid.UUID
 	Kind       principal.Kind
-	IsAdmin    bool
 	PIN        string
 	Characters []DemoCharacter
 }
 
 // SeedCounts 是本次 `SeedDemo` 實際新建的筆數。
 type SeedCounts struct {
-	Accounts      int64
-	Characters    int64
-	Guilds        int64
-	Parties       int64
-	Announcements int64
+	Accounts   int64
+	Characters int64
+	Guilds     int64
+	Parties    int64
 }
 
-const (
-	demoAdminAccountID   = "01900000-0000-7000-8000-000000000101"
-	demoAdminCharacterID = "01900000-0000-7000-8000-000000000201"
-	demoAdminCode        = "ADMIN01"
-)
-
-// DefaultDemoAccounts 回傳預設的三種身分示範帳號：管理員、一般會員（雙角色）與訪客。
+// DefaultDemoAccounts 回傳預設的示範帳號：兩位一般會員（其中一位有雙角色）與一位訪客。
 func DefaultDemoAccounts() []DemoAccount {
 	return []DemoAccount{
 		{
-			ID:      uuid.MustParse(demoAdminAccountID),
-			Kind:    principal.KindMember,
-			IsAdmin: true,
-			PIN:     "1234",
+			ID:   uuid.MustParse("01900000-0000-7000-8000-000000000101"),
+			Kind: principal.KindMember,
+			PIN:  "1234",
 			Characters: []DemoCharacter{
 				{
-					ID:         uuid.MustParse(demoAdminCharacterID),
-					Code:       demoAdminCode,
+					ID:         uuid.MustParse("01900000-0000-7000-8000-000000000201"),
+					Code:       "ADMIN01",
 					PlayerCode: "DEMO0001",
-					Name:       "示範管理員",
+					Name:       "示範會長",
 					JobClassID: 112,
 					Level:      200,
 					IsPrimary:  true,
@@ -126,10 +110,9 @@ func DefaultDemoAccounts() []DemoAccount {
 			},
 		},
 		{
-			ID:      uuid.MustParse("01900000-0000-7000-8000-000000000102"),
-			Kind:    principal.KindMember,
-			IsAdmin: false,
-			PIN:     "1234",
+			ID:   uuid.MustParse("01900000-0000-7000-8000-000000000102"),
+			Kind: principal.KindMember,
+			PIN:  "1234",
 			Characters: []DemoCharacter{
 				{
 					ID:         uuid.MustParse("01900000-0000-7000-8000-000000000202"),
@@ -152,10 +135,9 @@ func DefaultDemoAccounts() []DemoAccount {
 			},
 		},
 		{
-			ID:      uuid.MustParse("01900000-0000-7000-8000-000000000103"),
-			Kind:    principal.KindGuest,
-			IsAdmin: false,
-			PIN:     "",
+			ID:   uuid.MustParse("01900000-0000-7000-8000-000000000103"),
+			Kind: principal.KindGuest,
+			PIN:  "",
 			Characters: []DemoCharacter{
 				{
 					ID:         uuid.MustParse("01900000-0000-7000-8000-000000000204"),
@@ -183,7 +165,6 @@ type validatedDemoCharacter struct {
 type validatedDemoAccount struct {
 	id             uuid.UUID
 	kind           principal.Kind
-	isAdmin        bool
 	pin            string
 	pinHash        *string
 	guestSessionID uuid.UUID
@@ -219,9 +200,6 @@ func validateDemoAccounts(accounts []DemoAccount) ([]validatedDemoAccount, error
 				return nil, fmt.Errorf("identity.SeedDemo: accounts[%d] 至少要有一個角色", i)
 			}
 		case principal.KindGuest:
-			if acc.IsAdmin {
-				return nil, fmt.Errorf("identity.SeedDemo: accounts[%d] 訪客帳號不能是管理員", i)
-			}
 			if acc.PIN != "" {
 				return nil, fmt.Errorf("identity.SeedDemo: accounts[%d] 訪客帳號不能設定 PIN", i)
 			}
@@ -292,7 +270,6 @@ func validateDemoAccounts(accounts []DemoAccount) ([]validatedDemoAccount, error
 		out = append(out, validatedDemoAccount{
 			id:         acc.ID,
 			kind:       acc.Kind,
-			isAdmin:    acc.IsAdmin,
 			pin:        acc.PIN,
 			characters: chars,
 		})
@@ -359,7 +336,7 @@ func (m *Seeder) SeedDemo(ctx context.Context, accounts []DemoAccount) (SeedCoun
 		candidates := make([]candidate, 0, len(validated))
 		for _, acc := range validated {
 			row, exists := locked[acc.id]
-			if exists && (row.Kind != string(acc.kind) || row.IsAdmin != acc.isAdmin || row.MergedInto != nil || row.GuestExpiredAt != nil) {
+			if exists && (row.Kind != string(acc.kind) || row.MergedInto != nil || row.GuestExpiredAt != nil) {
 				continue
 			}
 			if !exists {
@@ -381,7 +358,6 @@ func (m *Seeder) SeedDemo(ctx context.Context, accounts []DemoAccount) (SeedCoun
 				n, err := q.InsertDemoAccount(ctx, sqlcgen.InsertDemoAccountParams{
 					ID:        acc.id,
 					Kind:      string(acc.kind),
-					IsAdmin:   acc.isAdmin,
 					PinHash:   acc.pinHash,
 					CreatedAt: now,
 				})
@@ -469,7 +445,7 @@ func (m *Seeder) SeedDemo(ctx context.Context, accounts []DemoAccount) (SeedCoun
 		}
 
 		var owners map[uuid.UUID]uuid.UUID
-		if m.guild != nil || m.parties != nil || m.announcement != nil {
+		if m.guild != nil || m.parties != nil {
 			owners, err = lockDemoOwners(ctx, q, ready)
 			if err != nil {
 				return err
@@ -487,14 +463,6 @@ func (m *Seeder) SeedDemo(ctx context.Context, accounts []DemoAccount) (SeedCoun
 				return fmt.Errorf("identity.SeedDemo: 建立示範隊伍失敗: %w", err)
 			}
 		}
-		if m.announcement != nil {
-			if adminID := demoAnnouncementAuthor(ready, owners); adminID != uuid.Nil {
-				counts.Announcements, err = m.announcement.SeedDemoAnnouncement(ctx, tx, adminID)
-				if err != nil {
-					return fmt.Errorf("identity.SeedDemo: 建立示範公告失敗: %w", err)
-				}
-			}
-		}
 		result = counts
 		return nil
 	})
@@ -506,28 +474,8 @@ func (m *Seeder) SeedDemo(ctx context.Context, accounts []DemoAccount) (SeedCoun
 		slog.Int64("characters", result.Characters),
 		slog.Int64("guilds", result.Guilds),
 		slog.Int64("parties", result.Parties),
-		slog.Int64("announcements", result.Announcements),
 	)
 	return result, nil
-}
-
-// demoAnnouncementAuthor 只接受預設管理員，即使傳入自訂的示範資料也不能改用其他身分發公告。
-func demoAnnouncementAuthor(accounts []validatedDemoAccount, owners map[uuid.UUID]uuid.UUID) uuid.UUID {
-	accountID, characterID := uuid.MustParse(demoAdminAccountID), uuid.MustParse(demoAdminCharacterID)
-	if owners[characterID] != accountID {
-		return uuid.Nil
-	}
-	for _, acc := range accounts {
-		if acc.id != accountID || !acc.isAdmin {
-			continue
-		}
-		for _, ch := range acc.characters {
-			if ch.id == characterID && ch.code != nil && *ch.code == demoAdminCode {
-				return accountID
-			}
-		}
-	}
-	return uuid.Nil
 }
 
 // lockDemoOwners 排除已停用、轉移或改過代碼的示範角色。

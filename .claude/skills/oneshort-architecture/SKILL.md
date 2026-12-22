@@ -44,7 +44,7 @@ description: OneShort Server 的架構與程式框架規範。在本 repo 實作
 ### 2.1 新增或修改 API
 
 1. 寫入用例放對應功能群組檔（查詢直接放 `query.go`／`<模組>.go`）。
-2. HTTP（`http.go`）手寫 Gin handler（`func(c *gin.Context) error`）與 request／response struct。用 `httpx.BindURI`／`BindQuery`／`BindJSON` 綁定。公告與跑馬燈的寫入使用 `BindStrictJSON`，拒絕重複、未知欄位及多份 JSON。`binding` tag 只驗傳輸格式（必填、UUID、長度上限），業務列舉在 `http.go` 邊界呼叫領域型別的 `Parse*` 轉成強型別後傳入模組方法，模組方法收領域型別並在入口以 `.Valid()` 驗證。PATCH 三態欄位用 `opt.Optional[T]`。把路由加進 `Routes()`，填寫 `Access` 與型別宣告（`Request`／`Query`／`URI`／`Response`，非 200 填 `Status`），再執行 `make contract` 更新 `api/openapi.json`。寫法見 `docs/framework/05-api-conventions.md §1.1`。
+2. HTTP（`http.go`）手寫 Gin handler（`func(c *gin.Context) error`）與 request／response struct。用 `httpx.BindURI`／`BindQuery`／`BindJSON` 綁定。問題回報等需要精確欄位的寫入使用 `BindStrictJSON`，拒絕重複、未知欄位及多份 JSON。`binding` tag 只驗傳輸格式（必填、UUID、長度上限），業務列舉在 `http.go` 邊界呼叫領域型別的 `Parse*` 轉成強型別後傳入模組方法，模組方法收領域型別並在入口以 `.Valid()` 驗證。PATCH 三態欄位用 `opt.Optional[T]`。把路由加進 `Routes()`，填寫 `Access` 與型別宣告（`Request`／`Query`／`URI`／`Response`，非 200 填 `Status`），再執行 `make contract` 更新 `api/openapi.json`。寫法見 `docs/framework/05-api-conventions.md §1.1`。
 3. HTTP 整合測試驗證狀態碼、header、回應 JSON 與錯誤碼（`problem+json`）。
 4. 若路徑清單改變，更新 `docs/design/07-api-surface.md`。
 5. 回報中標註「影響前端契約」與受影響的路由／欄位。
@@ -106,7 +106,7 @@ description: OneShort Server 的架構與程式框架規範。在本 repo 實作
 - 細粒度：`policy.go` 的 `can<動作>`，在寫入交易內以最新資料呼叫。
 - 子資源一律同時用父資源 ID 篩選。
 - 「存在但無權得知」回 404。
-- 表格測試涵蓋：匿名、訪客、會員、隊長、公會幹部、管理員。
+- 表格測試涵蓋：匿名、訪客、會員、隊長、公會幹部。
 
 ## 3. 禁止事項
 
