@@ -36,7 +36,7 @@ type Target struct {
 // MemberCharacter 是席位佔用者的角色顯示資料（讀取當下的最新值）。
 type MemberCharacter struct {
 	ID         uuid.UUID
-	Code       *string
+	PlayerCode *string
 	Name       string
 	JobClassID int16
 	Level      int16
@@ -216,7 +216,7 @@ func slotsFromRows(rows []sqlcgen.ListPartySlotsRow) []Slot {
 			sm := &SlotMember{MemberID: *r.MemberID, Role: *r.MemberRole, PlaceholderLabel: r.PlaceholderLabel, JoinedAt: *r.JoinedAt}
 			if r.CharacterID != nil {
 				sm.Character = &MemberCharacter{
-					ID: *r.CharacterID, Code: r.CharacterCode, Name: *r.CharacterName,
+					ID: *r.CharacterID, PlayerCode: r.CharacterPlayerCode, Name: *r.CharacterName,
 					JobClassID: *r.CharacterJobClassID, Level: *r.CharacterLevel,
 				}
 			}
@@ -230,6 +230,7 @@ func slotsFromRows(rows []sqlcgen.ListPartySlotsRow) []Slot {
 // Leader 是列表卡片上的隊長顯示資料。
 type Leader struct {
 	ID         uuid.UUID
+	PlayerCode *string
 	Name       string
 	JobClassID int16
 	Level      int16
@@ -259,11 +260,12 @@ type Vacancy struct {
 
 // PreviewMember 是未驗證密碼也能看到的角色資料。
 type PreviewMember struct {
-	SlotOrder  int16  `json:"slot_order"`
-	Name       string `json:"name"`
-	JobClassID int16  `json:"job_class_id"`
-	Level      int16  `json:"level"`
-	IsLeader   bool   `json:"is_leader"`
+	SlotOrder  int16   `json:"slot_order"`
+	PlayerCode *string `json:"player_code"`
+	Name       string  `json:"name"`
+	JobClassID int16   `json:"job_class_id"`
+	Level      int16   `json:"level"`
+	IsLeader   bool    `json:"is_leader"`
 }
 
 // PublicPreview 只列空位與在隊角色，兩者都略過手動佔位。
@@ -451,7 +453,7 @@ func includePublicPreviews(ctx context.Context, q *sqlcgen.Queries, ids []uuid.U
 			preview.VacancyCount++
 		case s.Occupied && s.CharacterName != nil:
 			preview.Members = append(preview.Members, PreviewMember{
-				SlotOrder: s.SlotOrder, Name: *s.CharacterName, JobClassID: *s.CharacterJobClassID, Level: *s.CharacterLevel, IsLeader: s.IsLeader,
+				SlotOrder: s.SlotOrder, PlayerCode: s.CharacterPlayerCode, Name: *s.CharacterName, JobClassID: *s.CharacterJobClassID, Level: *s.CharacterLevel, IsLeader: s.IsLeader,
 			})
 		}
 	}
@@ -541,7 +543,7 @@ func summaryFromRow(r sqlcgen.ListMemberPartiesRow) Summary {
 		s.Channel = r.Channel
 	}
 	if r.LeaderID != nil {
-		s.Leader = &Leader{ID: *r.LeaderID, Name: *r.LeaderName, JobClassID: *r.LeaderJobClassID, Level: *r.LeaderLevel}
+		s.Leader = &Leader{ID: *r.LeaderID, PlayerCode: r.LeaderPlayerCode, Name: *r.LeaderName, JobClassID: *r.LeaderJobClassID, Level: *r.LeaderLevel}
 	}
 	return s
 }

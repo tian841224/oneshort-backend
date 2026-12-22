@@ -168,6 +168,7 @@ type IdentityAccount struct {
 	UpgradedAt     *time.Time
 	GuestExpiredAt *time.Time
 	MergedInto     *uuid.UUID
+	AccountName    *string
 }
 
 type IdentityAuthIdentity struct {
@@ -194,7 +195,6 @@ type IdentityBan struct {
 type IdentityCharacter struct {
 	ID         uuid.UUID
 	AccountID  uuid.UUID
-	Code       *string
 	Name       string
 	JobClassID int16
 	Level      int16
@@ -218,7 +218,7 @@ type IdentityCharacterProfilesV struct {
 	AccountID   uuid.UUID
 	AccountKind string
 	Name        string
-	Code        *string
+	PlayerCode  *string
 	JobClassID  int16
 	Level       int16
 	IsPrimary   bool

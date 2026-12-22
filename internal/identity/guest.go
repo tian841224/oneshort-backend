@@ -1,5 +1,5 @@
 // 用途：寫入用例 CreateGuest，`POST /guest-sessions` 用來建立拋棄式訪客，
-// 在單一交易內建立訪客帳號、主角色（沒有角色代碼）與 session。
+// 在單一交易內建立訪客帳號、主角色（沒有玩家代碼）與 session。
 
 package identity
 

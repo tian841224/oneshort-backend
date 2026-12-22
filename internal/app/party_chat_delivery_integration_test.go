@@ -66,7 +66,7 @@ func TestPartyChat_SharedAccountRateLimit(t *testing.T) {
 	s := newIdentityServer(t)
 	leader := s.quickLoginMember(t, "TWOCHATS", 80)
 	party, _ := s.createParty(t, leader, createBody(leader.characterID, s.firstRaidTargetID(t)), 201)
-	login, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "", `{"code":"TWOCHATS","pin":"1234"}`)
+	login, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "", `{"intent":"login","account_name":"TWOCHATS","pin":"1234"}`)
 	require.Equal(t, http.StatusOK, login.status)
 	require.NotEmpty(t, cookies)
 	require.NotEqual(t, leader.token, cookies[0].Value)

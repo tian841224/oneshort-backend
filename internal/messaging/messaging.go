@@ -105,7 +105,7 @@ type Notification struct {
 // ActorProfile 是通知中觸發者角色的最新顯示資料。
 type ActorProfile struct {
 	ID         uuid.UUID `json:"id"`
-	Code       *string   `json:"code"`
+	PlayerCode *string   `json:"player_code"`
 	Name       string    `json:"name"`
 	JobClassID int16     `json:"job_class_id"`
 	Level      int16     `json:"level"`

@@ -55,7 +55,7 @@ func TestPartyCreateCompanions_FirstReadAndPublishShowFullRoster(t *testing.T) {
 	s := newIdentityServer(t)
 	raid := s.firstRaidTargetID(t)
 	leader := s.member(t, "CMPLEAD1", 80)
-	alt := s.leaveAlt(t, leader, "CMPALT1")
+	alt := s.leaveAlt(t, leader)
 
 	created, _ := s.createParty(t, leader, createBody(leader.characterID, raid,
 		fmt.Sprintf(`"slots":%s`, companionSlots(alt.characterID.String(), "", "", "", ""))), http.StatusCreated)
@@ -87,8 +87,8 @@ func TestPartyCreateCompanions_SixSeatsFilledMakesPartyActive(t *testing.T) {
 	raid := s.firstRaidTargetID(t)
 	leader := s.member(t, "CMPLEAD2", 80)
 	var ids []string
-	for i := range 5 {
-		ids = append(ids, s.leaveAlt(t, leader, fmt.Sprintf("CMPFULL%d", i)).characterID.String())
+	for range 5 {
+		ids = append(ids, s.leaveAlt(t, leader).characterID.String())
 	}
 
 	created, _ := s.createParty(t, leader, createBody(leader.characterID, raid,
@@ -102,7 +102,7 @@ func TestPartyCreateCompanions_IgnoresSlotConditionsForOwnCharacters(t *testing.
 	s := newIdentityServer(t)
 	raid := s.firstRaidTargetID(t)
 	leader := s.member(t, "CMPLEAD3", 80)
-	alt := s.leaveAlt(t, leader, "CMPALT3")
+	alt := s.leaveAlt(t, leader)
 
 	slots := fmt.Sprintf(`[{},{"character_id":%q,"job_class_ids":[100],"min_level":150,"max_level":160,"is_required":true}]`, alt.characterID)
 	created, _ := s.createParty(t, leader, createBody(leader.characterID, raid, `"slots":`+slots), http.StatusCreated)
@@ -114,9 +114,9 @@ func TestPartyCreateCompanions_RejectsWholeRequestWithoutResidue(t *testing.T) {
 	s := newIdentityServer(t)
 	raid := s.firstRaidTargetID(t)
 	leader := s.member(t, "CMPLEAD4", 80)
-	alt := s.leaveAlt(t, leader, "CMPALT4")
+	alt := s.leaveAlt(t, leader)
 	stranger := s.member(t, "CMPSTRNG", 80)
-	removed := s.leaveAlt(t, leader, "CMPGONE")
+	removed := s.leaveAlt(t, leader)
 	del, _ := s.send(t, http.MethodDelete, "/me/characters/"+removed.characterID.String(), randomIP(), leader.token, "")
 	require.Equal(t, http.StatusNoContent, del.status, string(del.body))
 
@@ -151,7 +151,7 @@ func TestPartyCreateCompanions_ActivityConflictLeavesNothingBehind(t *testing.T)
 	s := newIdentityServer(t)
 	raid := s.firstRaidTargetID(t)
 	player := s.member(t, "CMPPLAY1", 80)
-	alt := s.leaveAlt(t, player, "CMPALT5")
+	alt := s.leaveAlt(t, player)
 	host := s.member(t, "CMPHOST1", 80)
 	hosted, _ := s.createParty(t, host, createBody(host.characterID, raid, `"kind":"QUICK"`), http.StatusCreated)
 	s.visitorCaseJoin(t, alt, hosted.ID, "", http.StatusNoContent)
@@ -177,7 +177,7 @@ func TestPartyCreateCompanions_ReplayedKeyCreatesOnePartyAndConcurrentCreatesTak
 	s := newIdentityServer(t)
 	raid := s.firstRaidTargetID(t)
 	leader := s.member(t, "CMPLEAD6", 80)
-	alt := s.leaveAlt(t, leader, "CMPALT6")
+	alt := s.leaveAlt(t, leader)
 	body := createBody(leader.characterID, raid, fmt.Sprintf(`"slots":%s`, companionSlots(alt.characterID.String())))
 	key := uuid.NewString()
 	post := func(idem string) int {
@@ -202,7 +202,7 @@ func TestPartyCreateCompanions_ReplayedKeyCreatesOnePartyAndConcurrentCreatesTak
 	require.Equal(t, 2, members)
 
 	other := s.member(t, "CMPLEAD7", 80)
-	otherAlt := s.leaveAlt(t, other, "CMPALT7")
+	otherAlt := s.leaveAlt(t, other)
 	otherBody := createBody(other.characterID, raid, fmt.Sprintf(`"slots":%s`, companionSlots(otherAlt.characterID.String())))
 	const n = 5
 	statuses := make([]int, n)
@@ -236,7 +236,7 @@ func TestPartyCreateCompanions_LocksCharactersInAscendingOrder(t *testing.T) {
 	s := newIdentityServer(t)
 	raid := s.firstRaidTargetID(t)
 	owner := s.member(t, "CMPORD1", 80)
-	alt := s.leaveAlt(t, owner, "CMPORD2")
+	alt := s.leaveAlt(t, owner)
 	// 讓同行角色的 ID 小於隊長，重現隊長先鎖、同行角色後鎖時與依 ID 升序取共享鎖的交易互相等待。
 	small, large := owner.characterID, alt.characterID
 	if bytes.Compare(small[:], large[:]) > 0 {

@@ -195,7 +195,7 @@ type GuildScheduleItem struct {
 	ScheduledAt   time.Time  `json:"scheduled_at"`
 	TargetName    string     `json:"target_name"`
 	CharacterName string     `json:"character_name"`
-	CharacterCode *string    `json:"character_code"`
+	PlayerCode    *string    `json:"player_code"`
 }
 
 // ListAccountGuildSchedule 依開打時間列出指定公會內本人啟用角色的預約首領場次，含起點不含終點。

@@ -1,6 +1,6 @@
 # ADR-DRAFT-02：訪客改為拋棄式訪客帳號
 
-- 狀態：草稿（使用者已確認，2026-12-01）。第 4、5、7、8 點中涉及訪客身分結束、隊長交接和清除條件的部分，以及訪客合併規則已取代（by [ADR-DRAFT-23](ADR-DRAFT-23-guest-lifecycle.md)）
+- 狀態：草稿（使用者已確認，2026-12-01）。第 4、5、7、8 點中涉及訪客身分結束、隊長交接和清除條件的部分，以及訪客合併規則已取代（by [ADR-DRAFT-23](ADR-DRAFT-23-guest-lifecycle.md)）。第 6 點與代價中的角色代碼已由帳號的註冊帳號取代（by [ADR-DRAFT-46](ADR-DRAFT-46-account-name-login.md)）
 - 日期：2026-12-01
 - 範圍：identity、party、messaging、guild（權限限制）
 

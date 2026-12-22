@@ -94,7 +94,7 @@ Go 套件的第一個檔案寫在 `// Package xxx ...` doc comment 裡；同套�
 ## 7. 日誌
 
 - 每個模組的 logger 由 `New(Deps)` 加上 `slog.String("module", "<名稱>")` 後存於 `Module`。
-- 私人欄位需一併檢查資料庫日誌。玩家代碼撞碼時，在交易內確認占用並回傳業務錯誤，保留唯一索引。範例見 [ADR-DRAFT-45](../adr/ADR-DRAFT-45-player-code-lock.md)。
+- 不可記入日誌的欄位需一併檢查資料庫日誌。註冊帳號與玩家代碼撞號時，在交易內確認占用並回傳業務錯誤，保留唯一索引。範例見 [ADR-DRAFT-45](../adr/ADR-DRAFT-45-player-code-lock.md)。
 - 固定欄位名：`request_id`、`account_id`、`module`、`job`、`scheduled_for`、`duration_ms`、`error`。
 - 層級規則見 [09 §2](09-operations.md#2-日誌slog-json)。用例成功不記 log（access log 已記）；只記「業務上值得留紀錄的事」，例如 seed 完成。
 - OTLP 日誌與追蹤只送出 [11 §2](11-observability.md#2-統一標籤所有訊號都必須帶) 列出的欄位。新增外送欄位時，以接收端收到的內容驗證，避免把原始網址、SQL、錯誤原文與個資送出。
@@ -115,7 +115,7 @@ Go 套件的第一個檔案寫在 `// Package xxx ...` doc comment 裡；同套�
 - 同一用例的案例優先放在既有測試檔。純規則用單元測試，整合測試保留實際 HTTP 回應、交易、通知與跨模組結果。共用準備步驟時，各案例的資料和斷言仍須獨立。
 - 並發：用 `testkit.RunConcurrently(n, fn)`，斷言成功的數量與資料庫最終狀態。
 - 時間：用 `testkit.NewClock()` 推進時間，不用 `time.Sleep` 等業務時間。
-- 公會與隊伍測試只需要一般會員時，用 `identityServer.member` 透過 `identity.CreateDevSession` 在獨立測試資料庫建立免 PIN 的會員。測試伺服器的路由與環境設定維持原樣。需要測試快速登入時，透過 HTTP 用 `quickLoginMember` 建立有 PIN 的新會員，用 `loginExistingMember` 登入既有會員或示範帳號。
+- 公會與隊伍測試只需要一般會員時，用 `identityServer.member` 在獨立測試資料庫直接寫入會員，再透過 `identity.CreateDevSession` 免 PIN 登入。測試伺服器的路由與環境設定維持原樣。需要測試快速登入時，透過 HTTP 用 `quickLoginMember` 建立有 PIN 的新會員，用 `loginExistingMember` 登入既有會員或示範帳號。
 
 ## 9. Git 與 PR
 

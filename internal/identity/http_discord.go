@@ -44,7 +44,7 @@ type discordLoginResponse struct {
 	UpgradeID        *uuid.UUID          `json:"upgrade_id" doc:"僅 callback 回傳 202 時提供。確認角色資料後連同原訪客 session 與授權 cookie 送往升級端點。"`
 	UpgradeExpiresAt *time.Time          `json:"upgrade_expires_at" doc:"僅 callback 回傳 202 時提供，逾期須重新取得 Discord 授權。"`
 	Account          meAccount           `json:"account"`
-	Character        *meCharacter        `json:"character"`
+	Character        *characterItem      `json:"character"`
 	GuestEnded       *guestEndedResponse `json:"guest_ended"`
 }
 
@@ -145,7 +145,7 @@ func writeDiscordLogin(c *gin.Context, out DiscordLoginResult) {
 		UpgradeExpiresAt: out.UpgradeExpiresAt,
 		GuestEnded:       toGuestEndedResponse(out.GuestEnded),
 		Account:          meAccount{ID: out.AccountID, Kind: AccountKind(out.Kind), IsAdmin: out.IsAdmin},
-		Character:        toMECharacter(out.Character),
+		Character:        toCharacterItem(out.Character),
 	}
 	c.JSON(status, resp)
 }
@@ -214,19 +214,4 @@ func clearDiscordOAuthCookie(c *gin.Context) {
 		Secure:   true,
 		SameSite: http.SameSiteLaxMode,
 	})
-}
-
-func toMECharacter(ch *DiscordLoginCharacter) *meCharacter {
-	if ch == nil {
-		return nil
-	}
-	return &meCharacter{
-		characterItem: characterItem{
-			ID:         ch.ID,
-			Name:       ch.Name,
-			JobClassID: ch.JobClassID,
-			Level:      ch.Level,
-		},
-		Code: ch.Code,
-	}
 }

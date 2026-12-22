@@ -12,7 +12,7 @@ covers:
 
 # ADR-DRAFT-45　玩家代碼撞碼時避免資料庫記錄鍵值
 
-- 狀態　草稿
+- 狀態　草稿。可見範圍依 [C181](../design/08-confirmed-decisions.md) 改為公開，日誌仍不記錄玩家代碼。註冊帳號採用相同做法，見 [ADR-DRAFT-46](ADR-DRAFT-46-account-name-login.md)
 - 日期　2026-12-21
 - 範圍　identity、資料庫鎖
 
@@ -24,7 +24,7 @@ covers:
 
 1. 保留非空值唯一索引 `characters_player_code_uq` 與格式約束。只在取得新代碼時，使用正規化後的完整值申領。單純切角、停用、維持原碼或釋放代碼不需要申領。
 2. 登入和角色管理沿用原有的 Discord 身分、帳號及既有角色鎖序。在寫入玩家代碼前，以獨立敘述取得 `pg_advisory_xact_lock(1869835590, hashtext(player_code))`，直到交易結束。示範資料會先鎖定帳號，再依鎖鍵升序一次鎖齊所有候選代碼，之後插入角色時沿用 `ON CONFLICT DO NOTHING`。
-3. 應用程式在 `READ COMMITTED` 的下一個敘述查詢完整代碼，看見前一筆申領交易提交的結果。雜湊碰撞只會延長等待。已占用時回滾交易，回傳 409 `IDENTITY_PLAYER_CODE_TAKEN`，保留訪客身分與尚未到期的 Discord 授權。若快速註冊或升級的角色代碼也已被搶先註冊，重查後優先回 409 `IDENTITY_CODE_TAKEN`。
+3. 應用程式在 `READ COMMITTED` 的下一個敘述查詢完整代碼，看見前一筆申領交易提交的結果。雜湊碰撞只會延長等待。已占用時回滾交易，回傳 409 `IDENTITY_PLAYER_CODE_TAKEN`，保留訪客身分與尚未到期的 Discord 授權。若快速升級的註冊帳號也已被搶先註冊，優先回 409 `IDENTITY_ACCOUNT_NAME_TAKEN`。
 4. 改碼及刪除提交後立即釋放舊碼。交易尚未提交時，其他申領者仍可能看到原本的占用。
 
 ## 考慮過的方案

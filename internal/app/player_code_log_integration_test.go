@@ -1,12 +1,13 @@
 //go:build integration
 
-// 用途：驗證玩家代碼撞碼不會觸發含有代碼的 PostgreSQL 錯誤，也不會出現在 HTTP 日誌。
+// 用途：驗證玩家代碼與註冊帳號撞號不會觸發含有該值的 PostgreSQL 錯誤，也不會出現在 HTTP 日誌。
 
 package app_test
 
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"sync"
@@ -48,7 +49,7 @@ func (p *playerCodeProbe) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pg
 
 func (p *playerCodeProbe) TraceQueryEnd(_ context.Context, _ *pgx.Conn, data pgx.TraceQueryEndData) {
 	// 23505 的 DETAIL 會包含衝突的鍵值，應在 PostgreSQL 產生錯誤前攔下。
-	if db.IsUniqueViolation(data.Err, "characters_player_code_uq") {
+	if db.IsUniqueViolation(data.Err, "characters_player_code_uq") || db.IsUniqueViolation(data.Err, "accounts_account_name_uq") {
 		p.violations.Add(1)
 	}
 }
@@ -127,14 +128,12 @@ func TestPlayerCodeConflict_NoDatabaseErrorOrLogValue(t *testing.T) {
 	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM identity.characters WHERE player_code = $1`, "QA9P5Z2").Scan(&count))
 	require.Equal(t, 1, count)
 	created, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), members[0].token,
-		`{"code":"SUB","name":"分身","job_class_id":100,"level":1,"player_code":"qa9p5z2"}`)
+		`{"name":"分身","job_class_id":100,"level":1,"player_code":"qa9p5z2"}`)
 	checkConflict(created)
 	guest := s.guest(t)
-	for _, token := range []string{"", guest} {
-		registered, _ := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), token,
-			`{"code":"QUICK","pin":"1234","name":"新會員","job_class_id":100,"level":1,"player_code":"QA9P5Z2"}`)
-		checkConflict(registered)
-	}
+	registered, _ := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest,
+		`{"intent":"register","account_name":"QUICK","pin":"1234","name":"新會員","job_class_id":100,"level":1,"player_code":"QA9P5Z2"}`)
+	checkConflict(registered)
 	grant := s.pendingUpgrade(t, dc, guest, "guest-log-check")
 	confirmed, _ := s.confirmUpgrade(t, guest, grant, `{"name":"新會員","job_class_id":100,"level":1,"player_code":"Qa9P5z2"}`)
 	checkConflict(confirmed)
@@ -155,23 +154,45 @@ func checkPlayerCodeLogs(t *testing.T, s identityServer, probe *playerCodeProbe)
 	require.Zero(t, probe.violations.Load(), "預期的撞碼不得觸發含鍵值的唯一索引錯誤")
 }
 
-func TestPlayerCodeConflict_PendingRegistration(t *testing.T) {
+// 先到者已占用鍵值但尚未提交時，後到者必須等待並回報占用，不能碰到唯一索引錯誤。
+func TestIdentityKeyConflict_PendingTransaction(t *testing.T) {
+	const upgrade = `{"intent":"register","account_name":"%s","pin":"1234","name":"玩家","job_class_id":100,"level":60,"player_code":"%s"}`
 	for _, tc := range []struct {
-		name        string
-		guest, seed bool
+		name, key                string
+		sameAccount, guest, seed bool
 	}{
-		{name: "同時註冊"},
-		{name: "訪客升級", guest: true},
-		{name: "示範角色只撞玩家代碼", seed: true},
+		{name: "同時註冊相同帳號", key: "PENDING9", sameAccount: true},
+		{name: "訪客以相同帳號升級", key: "PENDING9", sameAccount: true, guest: true},
+		{name: "同時使用相同玩家代碼建角", key: "DEMO0003"},
+		{name: "訪客以相同玩家代碼升級", key: "DEMO0003", guest: true},
+		{name: "示範角色只撞玩家代碼", key: "DEMO0003", seed: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s, _, probe := newPlayerCodeServer(t, "DEMO0003")
+			s, _, probe := newPlayerCodeServer(t, tc.key)
 			ctx := t.Context()
-			var token string
-			if tc.guest {
-				token = s.guest(t)
+			register := func(name string) (string, string) {
+				return "/auth/quick-login", fmt.Sprintf(`{"intent":"register","account_name":%q,"pin":"1234"}`, name)
 			}
-			// 先到者已寫入兩個代碼，仍在等 session 表，其他連線還看不到它。
+			const character = `{"name":"玩家","job_class_id":100,"level":60,"player_code":"demo0003"}`
+			var firstToken, secondToken string
+			firstPath, firstBody := register("pending9")
+			secondPath, secondBody := firstPath, firstBody
+			wantFirst, wantCode := http.StatusOK, "IDENTITY_ACCOUNT_NAME_TAKEN"
+			if !tc.sameAccount {
+				firstToken, secondToken = s.registerAccount(t, "EARLY"), s.registerAccount(t, "LATER")
+				firstPath, firstBody = "/me/characters", character
+				secondPath, secondBody = firstPath, firstBody
+				wantFirst, wantCode = http.StatusCreated, "IDENTITY_PLAYER_CODE_TAKEN"
+			}
+			if tc.guest {
+				secondToken = s.guest(t)
+				secondPath = "/auth/quick-login"
+				secondBody = fmt.Sprintf(upgrade, "PENDING9", "OTHER123")
+				if !tc.sameAccount {
+					secondBody = fmt.Sprintf(upgrade, "UPGRADE", "demo0003")
+				}
+			}
+			// 先到者已寫入鍵值，仍在等 session 表，其他連線還看不到它。
 			gate, err := s.pool.Begin(ctx)
 			require.NoError(t, err)
 			var wg sync.WaitGroup
@@ -183,13 +204,12 @@ func TestPlayerCodeConflict_PendingRegistration(t *testing.T) {
 			require.NoError(t, err)
 			var blocker int
 			require.NoError(t, gate.QueryRow(ctx, `SELECT pg_backend_pid()`).Scan(&blocker))
-			const body = `{"code":"EARLY","pin":"1234","name":"玩家","job_class_id":100,"level":60,"player_code":"demo0003"}`
 			var first, second result
 			var firstErr, secondErr error
 			wg.Go(func() {
-				first, _, firstErr = s.sendRequest(ctx, http.MethodPost, "/auth/quick-login", randomIP(), "", body)
+				first, _, firstErr = s.sendRequest(ctx, http.MethodPost, firstPath, randomIP(), firstToken, firstBody)
 			})
-			registration := s.waitForPartyQueryLock(t, blocker, "identity.sessions")
+			pending := s.waitForPartyQueryLock(t, blocker, "identity.sessions")
 
 			var counts identity.SeedCounts
 			var seedErr error
@@ -200,31 +220,38 @@ func TestPlayerCodeConflict_PendingRegistration(t *testing.T) {
 				wg.Go(func() { counts, seedErr = seeder.SeedDemo(ctx, identity.DefaultDemoAccounts()) })
 			} else {
 				wg.Go(func() {
-					second, _, secondErr = s.sendRequest(ctx, http.MethodPost, "/auth/quick-login", randomIP(), token, body)
+					second, _, secondErr = s.sendRequest(ctx, http.MethodPost, secondPath, randomIP(), secondToken, secondBody)
 				})
 			}
-			s.waitForPartyQueryLock(t, registration, "pg_advisory_xact_lock")
+			s.waitForPartyQueryLock(t, pending, "pg_advisory_xact_lock")
 			require.NoError(t, gate.Commit(ctx))
 			wg.Wait()
 			require.NoError(t, firstErr)
 			require.NoError(t, secondErr)
-			require.Equal(t, http.StatusOK, first.status)
+			require.Equal(t, wantFirst, first.status, string(first.body))
 			if tc.seed {
 				require.NoError(t, seedErr)
 				require.Equal(t, identity.SeedCounts{Accounts: 2, Characters: 2}, counts)
-				s.requireGuildCount(t, 0, `SELECT count(*) FROM identity.accounts WHERE id = '01900000-0000-7000-8000-000000000102'`)
-				s.requireGuildCount(t, 0, `SELECT count(*) FROM identity.characters WHERE code IN ('DEMO01','DEMO01B')`)
+				s.requireGuildCount(t, 0, `SELECT count(*) FROM identity.accounts WHERE account_name = 'DEMO01'`)
+				s.requireGuildCount(t, 0, `SELECT count(*) FROM identity.characters WHERE player_code = 'DEMO0002'`)
 			} else {
 				require.Equal(t, http.StatusConflict, second.status)
-				require.Equal(t, "IDENTITY_CODE_TAKEN", problem(t, second).Code)
+				require.Equal(t, wantCode, problem(t, second).Code)
 				require.Empty(t, second.header.Get("X-Oneshort-Session"))
-				if tc.guest {
-					me, _ := s.send(t, http.MethodGet, "/me", randomIP(), token, "")
-					require.Equal(t, http.StatusOK, me.status)
-					require.Contains(t, string(me.body), `"kind":"GUEST"`)
-				}
 			}
-			s.requireGuildCount(t, 1, `SELECT count(*) FROM identity.characters WHERE code='EARLY' AND player_code='DEMO0003'`)
+			if tc.guest {
+				me, _ := s.send(t, http.MethodGet, "/me", randomIP(), secondToken, "")
+				require.Equal(t, http.StatusOK, me.status)
+				require.Contains(t, string(me.body), `"kind":"GUEST"`)
+			}
+			if tc.sameAccount {
+				s.requireGuildCount(t, 1, `SELECT count(*) FROM identity.accounts WHERE account_name='PENDING9'`)
+				status, _ := s.send(t, http.MethodGet, "/auth/quick-login/status?account_name=pending9", randomIP(), "", "")
+				require.Contains(t, string(status.body), `"status":"REQUIRES_PIN"`)
+			} else {
+				s.requireGuildCount(t, 1, `SELECT count(*) FROM identity.characters c JOIN identity.accounts a ON a.id=c.account_id
+					WHERE a.account_name='EARLY' AND c.player_code='DEMO0003'`)
+			}
 			checkPlayerCodeLogs(t, s, probe)
 		})
 	}

@@ -23,7 +23,7 @@ func TestContractLimitTags(t *testing.T) {
 	lvl := fmt.Sprintf("minimum=%d,maximum=%d", level.Min, level.Max)
 	lvlOpt := "nonnull," + lvl
 	pin := fmt.Sprintf("pattern=^[0-9]{%d,%d}$", minPINLen, maxPINLen)
-	code := fmt.Sprintf("minLength=%d,maxLength=%d", minCodeLen, maxCodeLen)
+	accountName := fmt.Sprintf("minLength=%d,maxLength=%d,pattern=^[A-Za-z0-9]{%d,%d}$", minAccountNameLen, maxAccountNameLen, minAccountNameLen, maxAccountNameLen)
 	playerCode := fmt.Sprintf("minLength=%d,maxLength=%d,pattern=^[A-Za-z0-9]{%d,%d}$", minPlayerCodeLen, maxPlayerCodeLen, minPlayerCodeLen, maxPlayerCodeLen)
 	icon := fmt.Sprintf("maxLength=%d", iconfile.MaxEncodedLen)
 
@@ -51,19 +51,18 @@ func TestContractLimitTags(t *testing.T) {
 		"devSessionRequest.Name":            name,
 		"devSessionRequest.JobClassID":      job,
 		"devSessionRequest.Level":           lvl,
-		"quickLoginStatusQuery.Code":        code,
-		"quickLoginRequest.Code":            code,
-		"createCharacterRequest.Code":       code,
+		"quickLoginStatusQuery.AccountName": accountName,
+		"quickLoginRequest.AccountName":     accountName,
+		"updatePINRequest.AccountName":      accountName,
 		"createCharacterRequest.PlayerCode": playerCode,
 		"updateCharacterRequest.PlayerCode": "nonnull," + playerCode,
-		"updateCharacterRequest.Code":       "nonnull," + code,
-		"devSessionRequest.Code":            code,
+		"devSessionRequest.AccountName":     accountName,
 		"createCharacterRequest.IconBase64": icon,
 		"updateCharacterRequest.IconBase64": icon,
 	}, testkit.ContractLimitTags(routes))
 }
 
-// 公開查詢路由依 IP 限流：訪客帳號很便宜，依帳號計算會讓每個訪客各有一份額度，可用來大量查詢角色代碼。
+// 公開查詢路由依 IP 限流：訪客帳號很便宜，依帳號計算會讓每個訪客各有一份額度，可用來大量查詢註冊帳號。
 func TestPublicLookupRoutesRateLimitedByIP(t *testing.T) {
 	want := map[string]bool{"/auth/quick-login/status": false, "/auth/discord/authorize": false}
 	for _, rt := range (&Module{}).Routes() {

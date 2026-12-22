@@ -26,7 +26,7 @@ type directCard struct {
 func directCardFrom(row sqlcgen.ListDirectRoomsRow) directCard {
 	card := directCard{ID: row.ID, PeerLeft: row.PeerLeft, UnreadCount: row.UnreadCount, UpdatedAt: row.UpdatedAt.UTC()}
 	if row.PeerID != nil {
-		card.Peer = &events.ChatSender{ID: *row.PeerID, Name: *row.Name, JobClassID: *row.JobClassID, Level: *row.Level}
+		card.Peer = &events.ChatSender{ID: *row.PeerID, PlayerCode: row.PlayerCode, Name: *row.Name, JobClassID: *row.JobClassID, Level: *row.Level}
 	}
 	return card
 }

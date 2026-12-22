@@ -15,11 +15,11 @@ SELECT
     gm.account_id,
     gm.role,
     gm.joined_at,
-    COALESCE(ch.name, '')::text AS display_name
+    COALESCE(ch.name, '')::text AS display_name, ch.player_code
 FROM guild.guild_members AS gm
 JOIN identity.member_accounts_v AS a ON a.id = gm.account_id
 LEFT JOIN LATERAL (
-    SELECT c.name
+    SELECT c.name, c.player_code
     FROM identity.character_profiles_v AS c
     WHERE c.account_id = gm.account_id AND c.deleted_at IS NULL
     ORDER BY c.is_primary DESC, c.level DESC, c.created_at, c.id
@@ -67,11 +67,11 @@ ORDER BY gm.joined_at DESC, gm.guild_id DESC
 LIMIT sqlc.arg(page_limit)::integer;
 
 -- name: ListGuildMembers :many
-SELECT gm.account_id, gm.role, gm.joined_at, COALESCE(ch.name, '')::text AS display_name
+SELECT gm.account_id, gm.role, gm.joined_at, COALESCE(ch.name, '')::text AS display_name, ch.player_code
 FROM guild.guild_members AS gm
 JOIN identity.member_accounts_v AS a ON a.id = gm.account_id
 LEFT JOIN LATERAL (
-    SELECT c.name
+    SELECT c.name, c.player_code
     FROM identity.character_profiles_v AS c
     WHERE c.account_id = gm.account_id AND c.deleted_at IS NULL
     ORDER BY c.is_primary DESC, c.level DESC, c.created_at, c.id
@@ -83,10 +83,10 @@ ORDER BY gm.joined_at DESC, gm.account_id DESC
 LIMIT sqlc.arg(page_limit)::integer;
 
 -- name: ListPendingGuildJoinRequests :many
-SELECT r.id, r.account_id, r.created_at, COALESCE(ch.name, '')::text AS display_name
+SELECT r.id, r.account_id, r.created_at, COALESCE(ch.name, '')::text AS display_name, ch.player_code
 FROM guild.guild_join_requests AS r
 LEFT JOIN LATERAL (
-    SELECT c.name
+    SELECT c.name, c.player_code
     FROM identity.character_profiles_v AS c
     WHERE c.account_id = r.account_id AND c.deleted_at IS NULL
     ORDER BY c.is_primary DESC, c.level DESC, c.created_at, c.id

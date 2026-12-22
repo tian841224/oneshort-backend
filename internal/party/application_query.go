@@ -50,7 +50,7 @@ func (m *Module) ListApplications(ctx context.Context, p principal.Principal, pa
 	for i, r := range rows {
 		items[i] = PendingApplication{
 			ID: r.ID, PreferredSlotID: r.PreferredSlotID, CreatedAt: r.CreatedAt,
-			Character: MemberCharacter{ID: r.CharacterID, Code: r.CharacterCode, Name: r.CharacterName, JobClassID: r.CharacterJobClassID, Level: r.CharacterLevel},
+			Character: MemberCharacter{ID: r.CharacterID, PlayerCode: r.CharacterPlayerCode, Name: r.CharacterName, JobClassID: r.CharacterJobClassID, Level: r.CharacterLevel},
 		}
 	}
 	return page.Build(items, req.Limit, func(a PendingApplication) ListCursor { return ListCursor{CreatedAt: a.CreatedAt, ID: a.ID} })

@@ -6,6 +6,7 @@ package app_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -69,17 +70,17 @@ func TestPartyPreview_PasswordAndSlotConditions(t *testing.T) {
 		require.Equal(t, revision, card.Revision)
 		require.Equal(t, 5, card.SlotCount)
 		require.Equal(t, 3, card.MemberCount)
-		require.JSONEq(t, `{
+		require.JSONEq(t, fmt.Sprintf(`{
 			"vacancy_count":2,
 			"vacancies":[
 				{"slot_order":4,"job_class_ids":[100,200],"min_level":50,"max_level":100,"is_required":false},
 				{"slot_order":5,"job_class_ids":[],"min_level":110,"max_level":130,"is_required":false}
 			],
 			"members":[
-				{"slot_order":1,"name":"玩家PRVLEAD","job_class_id":100,"level":80,"is_leader":true},
-				{"slot_order":2,"name":"玩家PRVJOIN","job_class_id":100,"level":65,"is_leader":false}
+				{"slot_order":1,"player_code":%q,"name":"玩家PRVLEAD","job_class_id":100,"level":80,"is_leader":true},
+				{"slot_order":2,"player_code":%q,"name":"玩家PRVJOIN","job_class_id":100,"level":65,"is_leader":false}
 			]
-		}`, string(card.Preview))
+		}`, s.playerCode(t, leader.characterID), s.playerCode(t, player.characterID)), string(card.Preview))
 		r, _ := s.send(t, http.MethodGet, path, randomIP(), token, "")
 		require.Equal(t, http.StatusForbidden, r.status)
 		require.Equal(t, "PARTY_PASSWORD_REQUIRED", problem(t, r).Code)
@@ -121,16 +122,16 @@ func TestPartyPreview_QuickPageAndRosterChanges(t *testing.T) {
 	require.NotNil(t, next)
 	require.Equal(t, quick.ID, cards[0].ID)
 	require.Equal(t, quick.Revision, cards[0].Revision)
-	require.JSONEq(t, `{
+	require.JSONEq(t, fmt.Sprintf(`{
 		"vacancy_count":1,
 		"vacancies":[{"slot_order":2,"job_class_ids":[],"min_level":null,"max_level":null,"is_required":false}],
-		"members":[{"slot_order":1,"name":"玩家PRVQUICK","job_class_id":100,"level":82,"is_leader":true}]
-	}`, string(cards[0].Preview))
+		"members":[{"slot_order":1,"player_code":%q,"name":"玩家PRVQUICK","job_class_id":100,"level":82,"is_leader":true}]
+	}`, s.playerCode(t, leader.characterID)), string(cards[0].Preview))
 	second, last := s.publicCards(t, "/parties?limit=1&cursor="+*next, player.token)
 	require.Len(t, second, 1)
 	require.Nil(t, last)
 	require.Equal(t, full.ID, second[0].ID)
-	require.JSONEq(t, `{"vacancy_count":0,"vacancies":[],"members":[{"slot_order":1,"name":"玩家PRVFULL","job_class_id":100,"level":77,"is_leader":true}]}`, string(second[0].Preview))
+	require.JSONEq(t, fmt.Sprintf(`{"vacancy_count":0,"vacancies":[],"members":[{"slot_order":1,"player_code":%q,"name":"玩家PRVFULL","job_class_id":100,"level":77,"is_leader":true}]}`, s.playerCode(t, other.characterID)), string(second[0].Preview))
 	recent, _ := s.publicCards(t, "/activity/recent", "")
 	require.Equal(t, []previewCard{cards[0], second[0]}, recent)
 	var visits int
@@ -143,13 +144,13 @@ func TestPartyPreview_QuickPageAndRosterChanges(t *testing.T) {
 	require.Len(t, joined, 1)
 	require.Equal(t, quick.Revision+1, joined[0].Revision)
 	require.Equal(t, 2, joined[0].MemberCount)
-	require.JSONEq(t, `{
+	require.JSONEq(t, fmt.Sprintf(`{
 		"vacancy_count":0,"vacancies":[],
 		"members":[
-			{"slot_order":1,"name":"玩家PRVQUICK","job_class_id":100,"level":82,"is_leader":true},
-			{"slot_order":2,"name":"玩家PRVUSER","job_class_id":100,"level":66,"is_leader":false}
+			{"slot_order":1,"player_code":%q,"name":"玩家PRVQUICK","job_class_id":100,"level":82,"is_leader":true},
+			{"slot_order":2,"player_code":%q,"name":"玩家PRVUSER","job_class_id":100,"level":66,"is_leader":false}
 		]
-	}`, string(joined[0].Preview))
+	}`, s.playerCode(t, leader.characterID), s.playerCode(t, player.characterID)), string(joined[0].Preview))
 	s.removePartyMember(t, quick.ID, player, "me?all=true", http.StatusNoContent)
 	left, _ := s.publicCards(t, "/parties?kind=QUICK", "")
 	require.Len(t, left, 1)
@@ -198,7 +199,8 @@ func TestPartyPreview_JoinBetweenCardAndSlots(t *testing.T) {
 		return cards.Items[0]
 	}
 
-	host := party.PreviewMember{SlotOrder: 1, Name: "玩家SNAPLEAD", JobClassID: 100, Level: 82, IsLeader: true}
+	leaderCode, playerCode := s.playerCode(t, leader.characterID), s.playerCode(t, player.characterID)
+	host := party.PreviewMember{SlotOrder: 1, PlayerCode: &leaderCode, Name: "玩家SNAPLEAD", JobClassID: 100, Level: 82, IsLeader: true}
 	before := read(reader)
 	require.Equal(t, room.Revision, before.Revision)
 	require.Equal(t, 1, before.MemberCount)
@@ -213,6 +215,6 @@ func TestPartyPreview_JoinBetweenCardAndSlots(t *testing.T) {
 	require.Equal(t, 2, after.MemberCount)
 	require.Equal(t, &party.PublicPreview{
 		Vacancies: []party.Vacancy{},
-		Members:   []party.PreviewMember{host, {SlotOrder: 2, Name: "玩家SNAPJOIN", JobClassID: 100, Level: 66}},
+		Members:   []party.PreviewMember{host, {SlotOrder: 2, PlayerCode: &playerCode, Name: "玩家SNAPJOIN", JobClassID: 100, Level: 66}},
 	}, after.Preview)
 }

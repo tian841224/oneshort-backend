@@ -77,7 +77,7 @@ func TestPartyGuildLifecycle_LeaveHandsOffAndCloses(t *testing.T) {
 	s.joinGuildAs(t, host, path, "{}", "JOINED")
 	s.joinGuildAs(t, player, path, "{}", "JOINED")
 	room := s.guildParty(t, path, host)
-	alt := s.leaveAlt(t, host, "LFA1")
+	alt := s.leaveAlt(t, host)
 	s.editSlot(t, host, http.MethodPatch, fmt.Sprintf("/parties/%s/slots/%s", room.ID, room.Slots[1].ID), fmt.Sprintf(`{"character_id":%q}`, alt.characterID), 200)
 	s.editSlot(t, host, http.MethodPatch, fmt.Sprintf("/parties/%s/slots/%s", room.ID, room.Slots[2].ID), `{"placeholder_label":"保留"}`, 200)
 	app, _ := s.apply(t, player, room.ID, "", 201)
@@ -203,7 +203,7 @@ func TestPartyGuildLifecycle_TransferRetainsOwnSeat(t *testing.T) {
 func TestPartyGuildLifecycle_KickClearsApplicationsOnlyInTargetGuild(t *testing.T) {
 	s := newIdentityServer(t)
 	owner, player := s.member(t, "GKOWNER", 80), s.member(t, "GKPLAY", 80)
-	alt := s.leaveAlt(t, player, "GKALT")
+	alt := s.leaveAlt(t, player)
 	target := s.membershipGuild(t, owner, `{"name":"甲公會","join_mode":"OPEN"}`)
 	other := s.membershipGuild(t, owner, `{"name":"乙公會","join_mode":"OPEN"}`)
 	playerID := s.membershipAccount(t, player)

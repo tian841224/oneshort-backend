@@ -285,7 +285,7 @@ SELECT
      WHERE m.party_id = p.id
        AND m.leave_reason IS NOT DISTINCT FROM p.leave_reason
     )::integer AS member_count,
-    lc.id AS leader_id, lc.name AS leader_name, lc.job_class_id AS leader_job_class_id, lc.level AS leader_level
+    lc.id AS leader_id, lc.name AS leader_name, lc.player_code AS leader_player_code, lc.job_class_id AS leader_job_class_id, lc.level AS leader_level
 FROM candidates AS p
 LEFT JOIN guild.active_members_v AS gm ON gm.guild_id = p.guild_id AND gm.account_id = $1
 LEFT JOIN catalog.raid_targets_v AS rt ON rt.id = p.target_raid_id
@@ -369,6 +369,7 @@ type ListMemberPartiesRow struct {
 	MemberCount      int32
 	LeaderID         *uuid.UUID
 	LeaderName       *string
+	LeaderPlayerCode *string
 	LeaderJobClassID *int16
 	LeaderLevel      *int16
 }
@@ -421,6 +422,7 @@ func (q *Queries) ListMemberParties(ctx context.Context, arg ListMemberPartiesPa
 			&i.MemberCount,
 			&i.LeaderID,
 			&i.LeaderName,
+			&i.LeaderPlayerCode,
 			&i.LeaderJobClassID,
 			&i.LeaderLevel,
 		); err != nil {
@@ -438,7 +440,7 @@ const listPartySlots = `-- name: ListPartySlots :many
 SELECT
     s.id, s.slot_order, s.job_class_ids, s.min_level, s.max_level, s.is_required, s.is_open, s.note,
     m.id AS member_id, m.role AS member_role, m.character_id, m.placeholder_label, m.joined_at,
-    c.code AS character_code, c.name AS character_name, c.job_class_id AS character_job_class_id, c.level AS character_level
+    c.player_code AS character_player_code, c.name AS character_name, c.job_class_id AS character_job_class_id, c.level AS character_level
 FROM party.party_slots AS s
 JOIN party.parties AS p ON p.id = s.party_id
 LEFT JOIN party.member_periods_v AS m ON m.party_id = s.party_id AND m.slot_id = s.id
@@ -462,7 +464,7 @@ type ListPartySlotsRow struct {
 	CharacterID         *uuid.UUID
 	PlaceholderLabel    *string
 	JoinedAt            *time.Time
-	CharacterCode       *string
+	CharacterPlayerCode *string
 	CharacterName       *string
 	CharacterJobClassID *int16
 	CharacterLevel      *int16
@@ -492,7 +494,7 @@ func (q *Queries) ListPartySlots(ctx context.Context, partyID uuid.UUID) ([]List
 			&i.CharacterID,
 			&i.PlaceholderLabel,
 			&i.JoinedAt,
-			&i.CharacterCode,
+			&i.CharacterPlayerCode,
 			&i.CharacterName,
 			&i.CharacterJobClassID,
 			&i.CharacterLevel,
@@ -515,7 +517,7 @@ SELECT
     p.status, p.active_until, p.revision, p.created_at,
     (SELECT count(*) FROM party.party_slots AS s WHERE s.party_id = p.id)::integer AS slot_count,
     (SELECT count(*) FROM party.party_members AS m WHERE m.party_id = p.id AND m.left_at IS NULL)::integer AS member_count,
-    lc.id AS leader_id, lc.name AS leader_name, lc.job_class_id AS leader_job_class_id, lc.level AS leader_level
+    lc.id AS leader_id, lc.name AS leader_name, lc.player_code AS leader_player_code, lc.job_class_id AS leader_job_class_id, lc.level AS leader_level
 FROM party.parties AS p
 LEFT JOIN catalog.raid_targets_v AS rt ON rt.id = p.target_raid_id
 LEFT JOIN catalog.maps_v AS mp ON mp.id = p.target_map_id
@@ -595,6 +597,7 @@ type ListPublicPartiesRow struct {
 	MemberCount      int32
 	LeaderID         *uuid.UUID
 	LeaderName       *string
+	LeaderPlayerCode *string
 	LeaderJobClassID *int16
 	LeaderLevel      *int16
 }
@@ -645,6 +648,7 @@ func (q *Queries) ListPublicParties(ctx context.Context, arg ListPublicPartiesPa
 			&i.MemberCount,
 			&i.LeaderID,
 			&i.LeaderName,
+			&i.LeaderPlayerCode,
 			&i.LeaderJobClassID,
 			&i.LeaderLevel,
 		); err != nil {
@@ -661,7 +665,7 @@ func (q *Queries) ListPublicParties(ctx context.Context, arg ListPublicPartiesPa
 const listPublicPartySlots = `-- name: ListPublicPartySlots :many
 SELECT p.id AS party_id, s.slot_order, s.job_class_ids, s.min_level, s.max_level, s.is_required, s.is_open,
        (m.id IS NOT NULL)::boolean AS occupied, COALESCE(m.role = 'LEADER', false)::boolean AS is_leader,
-       c.name AS character_name, c.job_class_id AS character_job_class_id, c.level AS character_level
+       c.name AS character_name, c.player_code AS character_player_code, c.job_class_id AS character_job_class_id, c.level AS character_level
 FROM party.parties AS p
 JOIN party.party_slots AS s ON s.party_id = p.id
 LEFT JOIN party.party_members AS m ON m.party_id = p.id AND m.slot_id = s.id AND m.left_at IS NULL
@@ -681,6 +685,7 @@ type ListPublicPartySlotsRow struct {
 	Occupied            bool
 	IsLeader            bool
 	CharacterName       *string
+	CharacterPlayerCode *string
 	CharacterJobClassID *int16
 	CharacterLevel      *int16
 }
@@ -706,6 +711,7 @@ func (q *Queries) ListPublicPartySlots(ctx context.Context, partyIds []uuid.UUID
 			&i.Occupied,
 			&i.IsLeader,
 			&i.CharacterName,
+			&i.CharacterPlayerCode,
 			&i.CharacterJobClassID,
 			&i.CharacterLevel,
 		); err != nil {

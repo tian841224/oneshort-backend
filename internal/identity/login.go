@@ -15,6 +15,22 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 )
 
+// LoginCharacter 是登入或升級成功後使用的角色摘要。
+type LoginCharacter struct {
+	ID         uuid.UUID
+	PlayerCode *string
+	Name       string
+	JobClassID int16
+	Level      int16
+}
+
+func (c *LoginCharacter) id() *uuid.UUID {
+	if c == nil {
+		return nil
+	}
+	return &c.ID
+}
+
 type memberSession struct {
 	id                uuid.UUID
 	tokenHash         []byte
@@ -54,7 +70,7 @@ func (s memberSession) insert(ctx context.Context, q *sqlcgen.Queries, accountID
 // finishGuestUpgrade 讓快速登入和 Discord 使用相同的角色寫入與 session 輪替。
 // 撞碼、職業不存在或舊 session 已撤銷都須回滾整筆升級。
 func (s memberSession) finishGuestUpgrade(ctx context.Context, q *sqlcgen.Queries, oldSessionID uuid.UUID, ch sqlcgen.UpgradeGuestCharacterParams) ([]uuid.UUID, error) {
-	if err := checkRegistrationCodes(ctx, q, ch.Code, ch.PlayerCode); err != nil {
+	if err := checkPlayerCodeAvailable(ctx, q, ch.PlayerCode); err != nil {
 		return nil, err
 	}
 	n, err := q.UpgradeGuestCharacter(ctx, ch)
@@ -81,6 +97,15 @@ func (s memberSession) finishGuestUpgrade(ctx context.Context, q *sqlcgen.Querie
 		return nil, fmt.Errorf("identity: 建立升級後的 session 失敗: %w", err)
 	}
 	return revoked, nil
+}
+
+// pickLoginCharacter 選出登入後的目前角色，沒有可用角色時回傳 nil，仍可登入。
+func pickLoginCharacter(chars []sqlcgen.IdentityCharacter, accountID uuid.UUID) *LoginCharacter {
+	c := pickPrimaryOrFirstActiveCharacter(chars, accountID)
+	if c == nil {
+		return nil
+	}
+	return &LoginCharacter{ID: c.ID, PlayerCode: c.PlayerCode, Name: c.Name, JobClassID: c.JobClassID, Level: c.Level}
 }
 
 func pickPrimaryOrFirstActiveCharacter(chars []sqlcgen.IdentityCharacter, accountID uuid.UUID) *sqlcgen.IdentityCharacter {

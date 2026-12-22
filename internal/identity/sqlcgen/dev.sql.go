@@ -14,15 +14,16 @@ import (
 
 const createDevMemberAccount = `-- name: CreateDevMemberAccount :exec
 
-INSERT INTO identity.accounts (id, kind, is_admin, pin_hash, created_at)
-VALUES ($1, 'MEMBER', $2, $3, $4)
+INSERT INTO identity.accounts (id, kind, is_admin, account_name, pin_hash, created_at)
+VALUES ($1, 'MEMBER', $2, $3, $4, $5)
 `
 
 type CreateDevMemberAccountParams struct {
-	ID        uuid.UUID
-	IsAdmin   bool
-	PinHash   *string
-	CreatedAt time.Time
+	ID          uuid.UUID
+	IsAdmin     bool
+	AccountName *string
+	PinHash     *string
+	CreatedAt   time.Time
 }
 
 // 用途：開發環境免 PIN 建立／切換測試帳號與角色時使用的查詢與寫入。
@@ -31,6 +32,7 @@ func (q *Queries) CreateDevMemberAccount(ctx context.Context, arg CreateDevMembe
 	_, err := q.db.Exec(ctx, createDevMemberAccount,
 		arg.ID,
 		arg.IsAdmin,
+		arg.AccountName,
 		arg.PinHash,
 		arg.CreatedAt,
 	)

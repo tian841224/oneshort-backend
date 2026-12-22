@@ -15,7 +15,7 @@ import (
 const listAccountGuildSchedule = `-- name: ListAccountGuildSchedule :many
 SELECT p.id AS party_id, c.id AS character_id, p.target_raid_id AS boss_id,
        p.scheduled_at::timestamptz AS scheduled_at, COALESCE(rt.name, p.target_custom_name)::text AS target_name,
-       c.name AS character_name, c.code AS character_code
+       c.name AS character_name, c.player_code
 FROM party.parties AS p
 JOIN party.party_members AS m ON m.party_id = p.id
 JOIN identity.character_profiles_v AS c ON c.id = m.character_id
@@ -42,7 +42,7 @@ type ListAccountGuildScheduleRow struct {
 	ScheduledAt   time.Time
 	TargetName    string
 	CharacterName string
-	CharacterCode *string
+	PlayerCode    *string
 }
 
 func (q *Queries) ListAccountGuildSchedule(ctx context.Context, arg ListAccountGuildScheduleParams) ([]ListAccountGuildScheduleRow, error) {
@@ -66,7 +66,7 @@ func (q *Queries) ListAccountGuildSchedule(ctx context.Context, arg ListAccountG
 			&i.ScheduledAt,
 			&i.TargetName,
 			&i.CharacterName,
-			&i.CharacterCode,
+			&i.PlayerCode,
 		); err != nil {
 			return nil, err
 		}

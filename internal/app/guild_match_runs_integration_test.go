@@ -323,7 +323,7 @@ func TestGuildMatchRuns_GenerateOnceAndRead(t *testing.T) {
 
 func TestGuildMatchRuns_OverridesUseLiveRoster(t *testing.T) {
 	f := newMatchingFixture(t)
-	alt := f.createSecondCharacter(t, f.member, "RUNCH2", "候補", 95)
+	alt := f.createSecondCharacter(t, f.member, "候補", 95)
 	d := f.draft(t)
 	f.membershipRequest(t, f.member, http.MethodPut, f.guild+"/me/preferences", `{"items":[]}`, http.StatusOK)
 	body := fmt.Sprintf(`{"revision":1,"overrides":[{"party_index":0,"leader_character_id":%q,"character_ids":[%q,%q]}]}`, alt, f.member.characterID, alt)

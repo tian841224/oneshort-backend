@@ -114,8 +114,8 @@ func TestPartyVisitor_KickLimitWithOtherCharacters(t *testing.T) {
 			s := newIdentityServer(t)
 			leader := s.member(t, "VKLDR", 80)
 			player := s.member(t, "VKPLY", 60)
-			staying := s.leaveAlt(t, player, "VKSTAY")
-			waiting := s.leaveAlt(t, player, "VKWAIT")
+			staying := s.leaveAlt(t, player)
+			waiting := s.leaveAlt(t, player)
 			party, _ := s.createParty(t, leader, createBody(leader.characterID, s.firstRaidTargetID(t), `"kind":"QUICK"`, `"slots":[{},{},{},{}]`), 201)
 			s.visitorCaseJoin(t, staying, party.ID, "", 204)
 			var application applicationBody

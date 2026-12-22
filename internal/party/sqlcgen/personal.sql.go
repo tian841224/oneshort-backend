@@ -21,7 +21,7 @@ SELECT a.id, a.party_id, a.character_id, a.preferred_slot_id, a.status, a.create
        p.status AS party_status, p.active_until, p.revision, p.created_at AS party_created_at,
        (SELECT count(*) FROM party.party_slots AS s WHERE s.party_id = p.id)::integer AS slot_count,
        (SELECT count(*) FROM party.party_members AS m WHERE m.party_id = p.id AND m.left_at IS NULL)::integer AS member_count,
-       lc.id AS leader_id, lc.name AS leader_name, lc.job_class_id AS leader_job_class_id, lc.level AS leader_level
+       lc.id AS leader_id, lc.name AS leader_name, lc.player_code AS leader_player_code, lc.job_class_id AS leader_job_class_id, lc.level AS leader_level
 FROM party.party_applications AS a
 JOIN identity.character_profiles_v AS c ON c.id = a.character_id
 JOIN party.parties AS p ON p.id = a.party_id
@@ -75,6 +75,7 @@ type ListMyApplicationsRow struct {
 	MemberCount      int32
 	LeaderID         *uuid.UUID
 	LeaderName       *string
+	LeaderPlayerCode *string
 	LeaderJobClassID *int16
 	LeaderLevel      *int16
 }
@@ -123,6 +124,7 @@ func (q *Queries) ListMyApplications(ctx context.Context, arg ListMyApplications
 			&i.MemberCount,
 			&i.LeaderID,
 			&i.LeaderName,
+			&i.LeaderPlayerCode,
 			&i.LeaderJobClassID,
 			&i.LeaderLevel,
 		); err != nil {

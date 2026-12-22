@@ -55,7 +55,7 @@ func TestPartyPersonal_ApplicationsByAccount(t *testing.T) {
 	s := newIdentityServer(t)
 	raid := s.firstRaidTargetID(t)
 	player := s.member(t, "MYMAIN", 60)
-	alt := s.leaveAlt(t, player, "MYALT")
+	alt := s.leaveAlt(t, player)
 	leader := s.member(t, "MYHOST", 80)
 	createdAt := s.clk.Now()
 	hidden := s.approvalParty(t, leader, raid, `"channel":"9321"`)
@@ -119,7 +119,8 @@ func TestPartyPersonal_ApplicationsByAccount(t *testing.T) {
 	require.EqualValues(t, 1, card["member_count"])
 	require.EqualValues(t, 2, card["slot_count"])
 	require.Equal(t, map[string]any{
-		"id": leader.characterID.String(), "name": "玩家MYHOST", "job_class_id": float64(100), "level": float64(80),
+		"id": leader.characterID.String(), "player_code": s.playerCode(t, leader.characterID),
+		"name": "玩家MYHOST", "job_class_id": float64(100), "level": float64(80),
 	}, card["leader"])
 	require.Equal(t, false, card["requires_password"])
 	require.Contains(t, card, "channel")

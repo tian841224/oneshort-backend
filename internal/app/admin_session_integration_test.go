@@ -174,7 +174,7 @@ func checkBanRevocation(t *testing.T, byAccount bool) {
 	status, reason := s.applicationStatus(t, application.ID)
 	require.Equal(t, "PENDING", status)
 	require.Nil(t, reason)
-	retry := s.membershipRequest(t, partyActor{}, http.MethodPost, "/auth/quick-login", `{"code":"BANUSER","pin":"1234"}`, http.StatusForbidden)
+	retry := s.membershipRequest(t, partyActor{}, http.MethodPost, "/auth/quick-login", `{"intent":"login","account_name":"BANUSER","pin":"1234"}`, http.StatusForbidden)
 	require.Equal(t, "IDENTITY_ACCOUNT_BANNED", problem(t, retry).Code)
 	s.membershipRequest(t, admin, http.MethodDelete, adminBans+"/"+ban["id"].(string), "", http.StatusNoContent)
 	for _, actor := range actors {

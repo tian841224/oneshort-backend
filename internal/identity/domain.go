@@ -1,5 +1,5 @@
 // 用途：identity 輸入值的業務規則（純函式，不碰資料庫）：角色顯示資料（暱稱、職業、等級）、
-// 角色代碼與玩家代碼正規化、PIN 格式與快速登入相關型別的定義與檢查。
+// 註冊帳號與玩家代碼正規化、PIN 格式與快速登入相關型別的定義與檢查。
 // 職業是否存在由資料庫外鍵 characters_job_class_id_fk 保證，寫入時轉成同一個錯誤。
 
 package identity
@@ -17,11 +17,11 @@ import (
 const (
 	// MaxCharacterNameLen 是角色名稱與訪客暱稱的上限（字元數），與 characters_name_ck 約束一致；線上角色的名稱搜尋沿用同一個上限。
 	MaxCharacterNameLen = 20
-	// minCodeLen 與 maxCodeLen 是角色代碼的字元數範圍，與 characters_code_ck 約束一致。
-	minCodeLen       = 1
-	maxCodeLen       = 8
-	minPlayerCodeLen = 6
-	maxPlayerCodeLen = 8
+	// minAccountNameLen 與 maxAccountNameLen 是註冊帳號的字元數範圍，與 accounts_account_name_ck 約束一致。
+	minAccountNameLen = 4
+	maxAccountNameLen = 16
+	minPlayerCodeLen  = 6
+	maxPlayerCodeLen  = 8
 	// minPINLen 與 maxPINLen 是快速登入 PIN 的數字位數範圍。
 	minPINLen = 4
 	maxPINLen = 6
@@ -29,6 +29,8 @@ const (
 	providerDiscord = "DISCORD"
 	// devDefaultLevel 是開發環境自動建立角色時未指定等級的預設值。
 	devDefaultLevel = 100
+	// devDefaultPIN 是開發環境自動建立帳號時設定的 PIN，有註冊帳號就必須有 PIN。
+	devDefaultPIN = "1234"
 )
 
 // devDefaultJobClassID 是開發環境自動建立角色時未指定職業的預設值（初心者）。
@@ -70,7 +72,7 @@ const (
 	AccountGuest  AccountKind = "GUEST"
 )
 
-// QuickLoginIntent 限定本次請求只註冊或只登入，避免送出前代碼被占用時切換到別人的帳號。
+// QuickLoginIntent 限定本次請求只註冊或只登入，避免送出前註冊帳號被占用時切換到別人的帳號。
 type QuickLoginIntent string
 
 const (
@@ -98,30 +100,38 @@ func invalidQuickLoginIntent() error {
 	})
 }
 
-// resolvedIntent 讓舊版完整的角色資料也受註冊保護。職業 0 是初心者，判斷的是有沒有提供欄位。
-// 舊版其餘請求維持原流程，代碼未使用時仍需通過註冊欄位檢查。
-func (in QuickLoginInput) resolvedIntent() (QuickLoginIntent, error) {
-	if !in.Intent.IsSet() {
-		if in.Name != nil && in.JobClassID != nil && in.Level != nil {
-			return QuickLoginIntentRegister, nil
+// rejectUpgradeFields 拒絕非訪客送出升級用的角色資料。訪客身分可能已在送出前失效，
+// 忽略這些欄位會改成建立沒有角色的新會員。職業 0 是初心者，判斷的是有沒有提供欄位。
+func (in QuickLoginInput) rejectUpgradeFields() error {
+	var fields []apperr.FieldError
+	for _, f := range []struct {
+		name string
+		set  bool
+	}{
+		{"player_code", in.PlayerCode != nil},
+		{"name", in.Name != nil},
+		{"job_class_id", in.JobClassID != nil},
+		{"level", in.Level != nil},
+	} {
+		if f.set {
+			fields = append(fields, apperr.FieldError{
+				Field: f.name, Code: apperr.CodeRequestValidationFailed, Message: "只有訪客升級時可以提供",
+			})
 		}
-		return "", nil
 	}
-	intent, _ := in.Intent.Value()
-	if !intent.Valid() {
-		return "", invalidQuickLoginIntent()
+	if len(fields) == 0 {
+		return nil
 	}
-	return intent, nil
+	return apperr.ErrValidation.WithFields(fields...)
 }
 
-// QuickLoginStatus 是查詢角色代碼狀態的回應值。
+// QuickLoginStatus 是查詢註冊帳號狀態的回應值。
 type QuickLoginStatus string
 
-// 角色代碼狀態列舉。
+// 註冊帳號狀態列舉。
 const (
 	QuickLoginStatusAvailable   QuickLoginStatus = "AVAILABLE"
 	QuickLoginStatusRequiresPIN QuickLoginStatus = "REQUIRES_PIN"
-	QuickLoginStatusDiscordOnly QuickLoginStatus = "DISCORD_ONLY"
 )
 
 // profile 是檢查過的角色顯示資料。
@@ -164,8 +174,8 @@ func validateRequiredProfile(name *string, jobClassID *int16, lvl *int) (profile
 }
 
 // validateDevProfile 檢查並補齊開發環境建立角色時的顯示資料；未提供的欄位套用預設值。
-func validateDevProfile(code string, name *string, jobClassID *int16, lvl *int) (profile, error) {
-	resolvedName := code
+func validateDevProfile(accountName string, name *string, jobClassID *int16, lvl *int) (profile, error) {
+	resolvedName := accountName
 	if name != nil {
 		resolvedName = *name
 	}
@@ -180,13 +190,13 @@ func validateDevProfile(code string, name *string, jobClassID *int16, lvl *int) 
 	return validateRequiredProfile(&resolvedName, &resolvedJob, &resolvedLevel)
 }
 
-// NormalizeCode 正規化角色代碼：去除前後空白後把 ASCII 小寫轉大寫（不做全形半形轉換），
-// 並驗證為 1–8 碼大寫 ASCII 英數字。寫入、查詢與節流計數都必須使用這個函式。
-func NormalizeCode(raw string) (string, error) {
-	return normalizeCodeField(raw, "code", minCodeLen, maxCodeLen, ErrCodeInvalid)
+// NormalizeAccountName 正規化註冊帳號：去除前後空白後把 ASCII 小寫轉大寫（不做全形半形轉換），
+// 並驗證為 4–16 碼大寫 ASCII 英數字。寫入與查詢都必須使用這個函式。
+func NormalizeAccountName(raw string) (string, error) {
+	return normalizeCodeField(raw, "account_name", minAccountNameLen, maxAccountNameLen, ErrAccountNameInvalid)
 }
 
-// normalizePlayerCode 只處理遊戲中的玩家代碼，登入與 PIN 節流仍以角色代碼為準。
+// normalizePlayerCode 只處理遊戲中的玩家代碼，不能用來登入。
 func normalizePlayerCode(raw string) (string, error) {
 	return normalizeCodeField(raw, "player_code", minPlayerCodeLen, maxPlayerCodeLen, ErrPlayerCodeInvalid)
 }
@@ -209,6 +219,12 @@ func normalizeCodeField(raw, field string, minLen, maxLen int, invalid *apperr.E
 		return "", bad()
 	}
 	return strings.ToUpper(trimmed), nil
+}
+
+func invalidAccountName(message string) error {
+	return ErrAccountNameInvalid.WithFields(apperr.FieldError{
+		Field: "account_name", Code: ErrAccountNameInvalid.Code, Message: message,
+	})
 }
 
 func missingPlayerCode() error {
@@ -256,7 +272,6 @@ func errUnknownJobClass() error {
 // characterPatch 是驗證並正規化過的角色部分更新欄位。
 type characterPatch struct {
 	name       opt.Optional[string]
-	code       opt.Optional[string]
 	playerCode opt.Optional[string]
 	jobClassID opt.Optional[int16]
 	level      opt.Optional[int16]
@@ -264,10 +279,10 @@ type characterPatch struct {
 }
 
 // validateCharacterPatch 檢查部分更新角色的各欄位：有傳值時皆不得為 null；
-// 角色登入代碼與遊戲玩家代碼各自正規化，省略的欄位保持原值。
+// 玩家代碼須正規化，省略的欄位保持原值。
 func validateCharacterPatch(
 	name opt.Optional[string],
-	code, playerCode opt.Optional[string],
+	playerCode opt.Optional[string],
 	jobClassID opt.Optional[int16],
 	lvl opt.Optional[int],
 	isActive opt.Optional[bool],
@@ -312,18 +327,6 @@ func validateCharacterPatch(
 	}
 	if len(fields) > 0 {
 		return characterPatch{}, ErrProfileInvalid.WithFields(fields...)
-	}
-	if code.IsNull() {
-		return characterPatch{}, ErrCodeInvalid.WithFields(apperr.FieldError{
-			Field: "code", Code: ErrCodeInvalid.Code, Message: "不能為 null",
-		})
-	}
-	if v, ok := code.Value(); ok {
-		norm, err := NormalizeCode(v)
-		if err != nil {
-			return characterPatch{}, err
-		}
-		out.code = opt.Of(norm)
 	}
 	if playerCode.IsSet() {
 		raw, _ := playerCode.Value()

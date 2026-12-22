@@ -19,7 +19,7 @@ type targetResponse struct {
 
 type memberCharacterResponse struct {
 	ID         uuid.UUID `json:"id"`
-	Code       *string   `json:"code"`
+	PlayerCode *string   `json:"player_code"`
 	Name       string    `json:"name"`
 	JobClassID int16     `json:"job_class_id"`
 	Level      int16     `json:"level"`
@@ -88,7 +88,7 @@ func toSlotResponse(s Slot) slotResponse {
 	if s.Member != nil {
 		mr := &slotMemberResponse{MemberID: s.Member.MemberID, Role: domain.MemberRole(s.Member.Role), PlaceholderLabel: s.Member.PlaceholderLabel, JoinedAt: s.Member.JoinedAt}
 		if c := s.Member.Character; c != nil {
-			mr.Character = &memberCharacterResponse{ID: c.ID, Code: c.Code, Name: c.Name, JobClassID: c.JobClassID, Level: c.Level}
+			mr.Character = &memberCharacterResponse{ID: c.ID, PlayerCode: c.PlayerCode, Name: c.Name, JobClassID: c.JobClassID, Level: c.Level}
 		}
 		sr.Member = mr
 	}
@@ -115,6 +115,7 @@ func toDetailResponse(d Detail) detailResponse {
 
 type leaderResponse struct {
 	ID         uuid.UUID `json:"id"`
+	PlayerCode *string   `json:"player_code"`
 	Name       string    `json:"name"`
 	JobClassID int16     `json:"job_class_id"`
 	Level      int16     `json:"level"`
@@ -155,7 +156,7 @@ func toSummaryResponse(s Summary) summaryResponse {
 		MemberCount: s.MemberCount, SlotCount: s.SlotCount, Slots: s.Slots, Preview: s.Preview,
 	}
 	if s.Leader != nil {
-		r.Leader = &leaderResponse{ID: s.Leader.ID, Name: s.Leader.Name, JobClassID: s.Leader.JobClassID, Level: s.Leader.Level}
+		r.Leader = &leaderResponse{ID: s.Leader.ID, PlayerCode: s.Leader.PlayerCode, Name: s.Leader.Name, JobClassID: s.Leader.JobClassID, Level: s.Leader.Level}
 	}
 	return r
 }

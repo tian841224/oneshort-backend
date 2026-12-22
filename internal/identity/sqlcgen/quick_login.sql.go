@@ -14,51 +14,23 @@ import (
 )
 
 const createMemberAccount = `-- name: CreateMemberAccount :exec
-INSERT INTO identity.accounts (id, kind, pin_hash, created_at)
-VALUES ($1, 'MEMBER', $2, $3)
+INSERT INTO identity.accounts (id, kind, account_name, pin_hash, created_at)
+VALUES ($1, 'MEMBER', $2, $3, $4)
 `
 
 type CreateMemberAccountParams struct {
-	ID        uuid.UUID
-	PinHash   *string
-	CreatedAt time.Time
+	ID          uuid.UUID
+	AccountName *string
+	PinHash     *string
+	CreatedAt   time.Time
 }
 
+// Discord 註冊沒有註冊帳號與 PIN。
 func (q *Queries) CreateMemberAccount(ctx context.Context, arg CreateMemberAccountParams) error {
-	_, err := q.db.Exec(ctx, createMemberAccount, arg.ID, arg.PinHash, arg.CreatedAt)
-	return err
-}
-
-const createMemberPrimaryCharacter = `-- name: CreateMemberPrimaryCharacter :exec
-INSERT INTO identity.characters (
-    id, account_id, code, player_code, name, job_class_id, level, is_primary, created_at, updated_at
-)
-VALUES (
-    $1, $2, $3, $4, $5,
-    $6, $7, true, $8, $8
-)
-`
-
-type CreateMemberPrimaryCharacterParams struct {
-	ID         uuid.UUID
-	AccountID  uuid.UUID
-	Code       *string
-	PlayerCode *string
-	Name       string
-	JobClassID int16
-	Level      int16
-	CreatedAt  time.Time
-}
-
-func (q *Queries) CreateMemberPrimaryCharacter(ctx context.Context, arg CreateMemberPrimaryCharacterParams) error {
-	_, err := q.db.Exec(ctx, createMemberPrimaryCharacter,
+	_, err := q.db.Exec(ctx, createMemberAccount,
 		arg.ID,
-		arg.AccountID,
-		arg.Code,
-		arg.PlayerCode,
-		arg.Name,
-		arg.JobClassID,
-		arg.Level,
+		arg.AccountName,
+		arg.PinHash,
 		arg.CreatedAt,
 	)
 	return err
@@ -136,82 +108,31 @@ func (q *Queries) FindActiveSessionByID(ctx context.Context, arg FindActiveSessi
 	return i, err
 }
 
-const findQuickLoginStatus = `-- name: FindQuickLoginStatus :one
-
-SELECT (a.pin_hash IS NOT NULL)::boolean AS has_pin
-FROM identity.characters AS c
-JOIN identity.accounts AS a ON a.id = c.account_id
-WHERE c.code = $1
-`
-
-// 用途：快速登入的查詢與寫入：代碼狀態查詢、會員註冊、訪客原地升級、登入與切換帳號、
-// 舊身分失效與封禁檢查。
-// 依已正規化的角色代碼查詢帳號是否已設定 PIN；不過濾軟刪除角色，避免洩漏角色狀態。
-func (q *Queries) FindQuickLoginStatus(ctx context.Context, code *string) (bool, error) {
-	row := q.db.QueryRow(ctx, findQuickLoginStatus, code)
-	var has_pin bool
-	err := row.Scan(&has_pin)
-	return has_pin, err
-}
-
 const findQuickLoginTarget = `-- name: FindQuickLoginTarget :one
-SELECT c.id AS character_id, a.id AS account_id, a.pin_hash
-FROM identity.characters AS c
-JOIN identity.accounts AS a ON a.id = c.account_id
-WHERE c.code = $1
+
+SELECT id AS account_id, pin_hash::text AS pin_hash
+FROM identity.accounts
+WHERE account_name = $1::text
 `
 
 type FindQuickLoginTargetRow struct {
-	CharacterID uuid.UUID
-	AccountID   uuid.UUID
-	PinHash     *string
+	AccountID uuid.UUID
+	PinHash   string
 }
 
-// 無鎖查詢角色代碼是否存在，以及目標帳號與 PIN 雜湊（於交易外驗證 PIN 與節流檢查使用）。
-func (q *Queries) FindQuickLoginTarget(ctx context.Context, code *string) (FindQuickLoginTargetRow, error) {
-	row := q.db.QueryRow(ctx, findQuickLoginTarget, code)
+// 用途：快速登入的查詢與寫入：註冊帳號查詢、會員註冊、訪客原地升級、登入與切換帳號、
+// 舊身分失效與封禁檢查。
+// 無鎖查詢註冊帳號對應的會員與 PIN 雜湊（於交易外驗證 PIN 與節流檢查使用）。
+// accounts_pin_account_name_ck 保證有註冊帳號就有 PIN。
+func (q *Queries) FindQuickLoginTarget(ctx context.Context, accountName string) (FindQuickLoginTargetRow, error) {
+	row := q.db.QueryRow(ctx, findQuickLoginTarget, accountName)
 	var i FindQuickLoginTargetRow
-	err := row.Scan(&i.CharacterID, &i.AccountID, &i.PinHash)
-	return i, err
-}
-
-const getCharacterByCodeForLogin = `-- name: GetCharacterByCodeForLogin :one
-SELECT id, account_id, code, name, job_class_id, level, is_primary, deleted_at
-FROM identity.characters
-WHERE code = $1
-FOR SHARE
-`
-
-type GetCharacterByCodeForLoginRow struct {
-	ID         uuid.UUID
-	AccountID  uuid.UUID
-	Code       *string
-	Name       string
-	JobClassID int16
-	Level      int16
-	IsPrimary  bool
-	DeletedAt  *time.Time
-}
-
-// 會員角色只需穩定到交易結束，不阻擋隊伍通知對角色的外鍵檢查。
-func (q *Queries) GetCharacterByCodeForLogin(ctx context.Context, code *string) (GetCharacterByCodeForLoginRow, error) {
-	row := q.db.QueryRow(ctx, getCharacterByCodeForLogin, code)
-	var i GetCharacterByCodeForLoginRow
-	err := row.Scan(
-		&i.ID,
-		&i.AccountID,
-		&i.Code,
-		&i.Name,
-		&i.JobClassID,
-		&i.Level,
-		&i.IsPrimary,
-		&i.DeletedAt,
-	)
+	err := row.Scan(&i.AccountID, &i.PinHash)
 	return i, err
 }
 
 const getPrimaryCharacterForUpdate = `-- name: GetPrimaryCharacterForUpdate :one
-SELECT id, account_id, code, name, job_class_id, level
+SELECT id, account_id, name, job_class_id, level
 FROM identity.characters
 WHERE account_id = $1
   AND is_primary = true
@@ -222,7 +143,6 @@ FOR NO KEY UPDATE
 type GetPrimaryCharacterForUpdateRow struct {
 	ID         uuid.UUID
 	AccountID  uuid.UUID
-	Code       *string
 	Name       string
 	JobClassID int16
 	Level      int16
@@ -235,7 +155,6 @@ func (q *Queries) GetPrimaryCharacterForUpdate(ctx context.Context, accountID uu
 	err := row.Scan(
 		&i.ID,
 		&i.AccountID,
-		&i.Code,
 		&i.Name,
 		&i.JobClassID,
 		&i.Level,
@@ -262,6 +181,30 @@ func (q *Queries) HasActiveBanForAccount(ctx context.Context, arg HasActiveBanFo
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const isAccountNameTaken = `-- name: IsAccountNameTaken :one
+SELECT EXISTS (
+    SELECT 1 FROM identity.accounts WHERE account_name = $1::text
+)::boolean
+`
+
+// 取得交易鎖後再以獨立敘述重查。
+func (q *Queries) IsAccountNameTaken(ctx context.Context, accountName string) (bool, error) {
+	row := q.db.QueryRow(ctx, isAccountNameTaken, accountName)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const lockAccountName = `-- name: LockAccountName :exec
+SELECT pg_advisory_xact_lock(1869835591, hashtext($1::text))
+`
+
+// 以交易鎖保護尚未被占用的註冊帳號。雜湊碰撞只會增加等待。
+func (q *Queries) LockAccountName(ctx context.Context, accountName string) error {
+	_, err := q.db.Exec(ctx, lockAccountName, accountName)
+	return err
 }
 
 const lockAccountsForUpdate = `-- name: LockAccountsForUpdate :many
@@ -391,22 +334,29 @@ func (q *Queries) RevokeAllAccountSessions(ctx context.Context, arg RevokeAllAcc
 const upgradeGuestAccount = `-- name: UpgradeGuestAccount :execrows
 UPDATE identity.accounts
 SET kind = 'MEMBER',
-    pin_hash = $1,
-    upgraded_at = $2
-WHERE id = $3
+    account_name = $1,
+    pin_hash = $2,
+    upgraded_at = $3
+WHERE id = $4
   AND kind = 'GUEST'
   AND guest_expired_at IS NULL
 `
 
 type UpgradeGuestAccountParams struct {
-	PinHash    *string
-	UpgradedAt *time.Time
-	ID         uuid.UUID
+	AccountName *string
+	PinHash     *string
+	UpgradedAt  *time.Time
+	ID          uuid.UUID
 }
 
-// 將尚未過期的訪客帳號原地升級為會員並寫入 PIN 雜湊。
+// 將尚未過期的訪客帳號原地升級為會員，並寫入註冊帳號與 PIN 雜湊。
 func (q *Queries) UpgradeGuestAccount(ctx context.Context, arg UpgradeGuestAccountParams) (int64, error) {
-	result, err := q.db.Exec(ctx, upgradeGuestAccount, arg.PinHash, arg.UpgradedAt, arg.ID)
+	result, err := q.db.Exec(ctx, upgradeGuestAccount,
+		arg.AccountName,
+		arg.PinHash,
+		arg.UpgradedAt,
+		arg.ID,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -415,19 +365,17 @@ func (q *Queries) UpgradeGuestAccount(ctx context.Context, arg UpgradeGuestAccou
 
 const upgradeGuestCharacter = `-- name: UpgradeGuestCharacter :execrows
 UPDATE identity.characters
-SET code = $1,
-    player_code = $2,
-    name = $3,
-    job_class_id = $4,
-    level = $5,
-    updated_at = $6
-WHERE id = $7
-  AND account_id = $8
+SET player_code = $1,
+    name = $2,
+    job_class_id = $3,
+    level = $4,
+    updated_at = $5
+WHERE id = $6
+  AND account_id = $7
   AND deleted_at IS NULL
 `
 
 type UpgradeGuestCharacterParams struct {
-	Code       *string
 	PlayerCode *string
 	Name       string
 	JobClassID int16
@@ -437,10 +385,9 @@ type UpgradeGuestCharacterParams struct {
 	AccountID  uuid.UUID
 }
 
-// 訪客原地升級時寫入確認後的資料與玩家代碼，只有快速登入會提供角色代碼。
+// 訪客原地升級時寫入確認後的資料與玩家代碼。
 func (q *Queries) UpgradeGuestCharacter(ctx context.Context, arg UpgradeGuestCharacterParams) (int64, error) {
 	result, err := q.db.Exec(ctx, upgradeGuestCharacter,
-		arg.Code,
 		arg.PlayerCode,
 		arg.Name,
 		arg.JobClassID,

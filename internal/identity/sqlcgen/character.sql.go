@@ -55,19 +55,18 @@ func (q *Queries) ClearSessionsCurrentCharacter(ctx context.Context, arg ClearSe
 
 const createCharacter = `-- name: CreateCharacter :exec
 INSERT INTO identity.characters (
-    id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, player_code
+    id, account_id, name, job_class_id, level, is_primary, created_at, updated_at, player_code
 )
 VALUES (
-    $1, $2, $3, $4,
-    $5, $6, $7, $8, $8,
-    $9
+    $1, $2, $3,
+    $4, $5, $6, $7, $7,
+    $8
 )
 `
 
 type CreateCharacterParams struct {
 	ID         uuid.UUID
 	AccountID  uuid.UUID
-	Code       *string
 	Name       string
 	JobClassID int16
 	Level      int16
@@ -81,7 +80,6 @@ func (q *Queries) CreateCharacter(ctx context.Context, arg CreateCharacterParams
 	_, err := q.db.Exec(ctx, createCharacter,
 		arg.ID,
 		arg.AccountID,
-		arg.Code,
 		arg.Name,
 		arg.JobClassID,
 		arg.Level,
@@ -119,7 +117,7 @@ func (q *Queries) FindPINUpdateTarget(ctx context.Context, arg FindPINUpdateTarg
 }
 
 const getCharacterForShare = `-- name: GetCharacterForShare :one
-SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url, player_code
+SELECT id, account_id, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url, player_code
 FROM identity.characters
 WHERE id = $1
 FOR SHARE
@@ -132,7 +130,6 @@ func (q *Queries) GetCharacterForShare(ctx context.Context, id uuid.UUID) (Ident
 	err := row.Scan(
 		&i.ID,
 		&i.AccountID,
-		&i.Code,
 		&i.Name,
 		&i.JobClassID,
 		&i.Level,
@@ -147,7 +144,7 @@ func (q *Queries) GetCharacterForShare(ctx context.Context, id uuid.UUID) (Ident
 }
 
 const getOwnedCharacterForUpdate = `-- name: GetOwnedCharacterForUpdate :one
-SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url, player_code
+SELECT id, account_id, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url, player_code
 FROM identity.characters
 WHERE id = $1 AND account_id = $2
 FOR UPDATE
@@ -165,7 +162,6 @@ func (q *Queries) GetOwnedCharacterForUpdate(ctx context.Context, arg GetOwnedCh
 	err := row.Scan(
 		&i.ID,
 		&i.AccountID,
-		&i.Code,
 		&i.Name,
 		&i.JobClassID,
 		&i.Level,
@@ -195,7 +191,7 @@ func (q *Queries) IsPlayerCodeTaken(ctx context.Context, playerCode string) (boo
 
 const listCharactersByAccount = `-- name: ListCharactersByAccount :many
 
-SELECT c.id, c.account_id, c.code, c.name, c.job_class_id, c.level, c.is_primary, c.created_at, c.updated_at, c.deleted_at, c.avatar_url, c.player_code, i.version AS icon_version
+SELECT c.id, c.account_id, c.name, c.job_class_id, c.level, c.is_primary, c.created_at, c.updated_at, c.deleted_at, c.avatar_url, c.player_code, i.version AS icon_version
 FROM identity.characters AS c
 LEFT JOIN identity.character_icons AS i ON i.character_id = c.id AND c.deleted_at IS NULL
 WHERE c.account_id = $1
@@ -222,7 +218,6 @@ func (q *Queries) ListCharactersByAccount(ctx context.Context, accountID uuid.UU
 		if err := rows.Scan(
 			&i.IdentityCharacter.ID,
 			&i.IdentityCharacter.AccountID,
-			&i.IdentityCharacter.Code,
 			&i.IdentityCharacter.Name,
 			&i.IdentityCharacter.JobClassID,
 			&i.IdentityCharacter.Level,
@@ -245,7 +240,7 @@ func (q *Queries) ListCharactersByAccount(ctx context.Context, accountID uuid.UU
 }
 
 const listCharactersByAccountForUpdate = `-- name: ListCharactersByAccountForUpdate :many
-SELECT id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url, player_code
+SELECT id, account_id, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url, player_code
 FROM identity.characters
 WHERE account_id = $1
 ORDER BY id ASC
@@ -265,7 +260,6 @@ func (q *Queries) ListCharactersByAccountForUpdate(ctx context.Context, accountI
 		if err := rows.Scan(
 			&i.ID,
 			&i.AccountID,
-			&i.Code,
 			&i.Name,
 			&i.JobClassID,
 			&i.Level,
@@ -301,6 +295,29 @@ func (q *Queries) LockPlayerCodes(ctx context.Context, playerCodes []string) err
 	return err
 }
 
+const setAccountLogin = `-- name: SetAccountLogin :execrows
+UPDATE identity.accounts
+SET account_name = $1::text,
+    pin_hash = $2::text
+WHERE id = $3
+  AND kind = 'MEMBER' AND account_name IS NULL
+`
+
+type SetAccountLoginParams struct {
+	AccountName string
+	PinHash     string
+	ID          uuid.UUID
+}
+
+// 沒有快速登入方式的會員首次同時設定註冊帳號與 PIN。
+func (q *Queries) SetAccountLogin(ctx context.Context, arg SetAccountLoginParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setAccountLogin, arg.AccountName, arg.PinHash, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setPrimaryCharacter = `-- name: SetPrimaryCharacter :one
 UPDATE identity.characters
 SET is_primary = true,
@@ -308,7 +325,7 @@ SET is_primary = true,
 WHERE id = $2
   AND account_id = $3
   AND deleted_at IS NULL
-RETURNING id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url, player_code
+RETURNING id, account_id, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url, player_code
 `
 
 type SetPrimaryCharacterParams struct {
@@ -324,7 +341,6 @@ func (q *Queries) SetPrimaryCharacter(ctx context.Context, arg SetPrimaryCharact
 	err := row.Scan(
 		&i.ID,
 		&i.AccountID,
-		&i.Code,
 		&i.Name,
 		&i.JobClassID,
 		&i.Level,
@@ -355,7 +371,7 @@ type SoftDeleteCharacterParams struct {
 	AccountID uuid.UUID
 }
 
-// 明確刪除才釋放玩家代碼；已停用角色保留原停用時間與登入代碼。
+// 明確刪除才釋放玩家代碼；已停用角色保留原停用時間。
 func (q *Queries) SoftDeleteCharacter(ctx context.Context, arg SoftDeleteCharacterParams) (int64, error) {
 	result, err := q.db.Exec(ctx, softDeleteCharacter, arg.DeletedAt, arg.ID, arg.AccountID)
 	if err != nil {
@@ -376,7 +392,7 @@ type UpdateAccountPINParams struct {
 	ID      uuid.UUID
 }
 
-// 設定或覆蓋會員帳號的 PIN 雜湊。
+// 變更會員帳號的 PIN 雜湊，註冊帳號不變。
 func (q *Queries) UpdateAccountPIN(ctx context.Context, arg UpdateAccountPINParams) (int64, error) {
 	result, err := q.db.Exec(ctx, updateAccountPIN, arg.PinHash, arg.ID)
 	if err != nil {
@@ -387,21 +403,19 @@ func (q *Queries) UpdateAccountPIN(ctx context.Context, arg UpdateAccountPINPara
 
 const updateCharacter = `-- name: UpdateCharacter :one
 UPDATE identity.characters
-SET code = $1,
-    player_code = $2,
-    name = $3,
-    job_class_id = $4,
-    level = $5,
-    is_primary = $6,
-    updated_at = $7,
-    deleted_at = $8
-WHERE id = $9
-  AND account_id = $10
-RETURNING id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url, player_code
+SET player_code = $1,
+    name = $2,
+    job_class_id = $3,
+    level = $4,
+    is_primary = $5,
+    updated_at = $6,
+    deleted_at = $7
+WHERE id = $8
+  AND account_id = $9
+RETURNING id, account_id, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url, player_code
 `
 
 type UpdateCharacterParams struct {
-	Code       *string
 	PlayerCode *string
 	Name       string
 	JobClassID int16
@@ -416,7 +430,6 @@ type UpdateCharacterParams struct {
 // 更新指定帳號的角色資料與停用狀態。
 func (q *Queries) UpdateCharacter(ctx context.Context, arg UpdateCharacterParams) (IdentityCharacter, error) {
 	row := q.db.QueryRow(ctx, updateCharacter,
-		arg.Code,
 		arg.PlayerCode,
 		arg.Name,
 		arg.JobClassID,
@@ -431,7 +444,6 @@ func (q *Queries) UpdateCharacter(ctx context.Context, arg UpdateCharacterParams
 	err := row.Scan(
 		&i.ID,
 		&i.AccountID,
-		&i.Code,
 		&i.Name,
 		&i.JobClassID,
 		&i.Level,

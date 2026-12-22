@@ -18,7 +18,7 @@ func TestPartyAccountExclusive_UntilLastCharacterLeaves(t *testing.T) {
 	s := newIdentityServer(t)
 	raid := s.firstRaidTargetID(t)
 	player := s.member(t, "ACMAIN", 60)
-	alt := s.leaveAlt(t, player, "ACALT")
+	alt := s.leaveAlt(t, player)
 	leader := s.member(t, "ACLEAD", 80)
 	other := s.member(t, "ACOTHER", 80)
 	first, _ := s.createParty(t, leader, createBody(leader.characterID, raid, `"slots":[{},{},{}]`), http.StatusCreated)
@@ -51,7 +51,7 @@ func TestPartyAccountExclusive_ConcurrentAdmissions(t *testing.T) {
 			s := newIdentityServer(t)
 			raid := s.firstRaidTargetID(t)
 			player := s.member(t, "ACRMAIN", 60)
-			actors := []partyActor{player, s.leaveAlt(t, player, "ACRALT")}
+			actors := []partyActor{player, s.leaveAlt(t, player)}
 			leaders := []partyActor{s.member(t, "ACRONE", 80), s.member(t, "ACRTWO", 80)}
 			var parties [2]partyBody
 			var apps [2]applicationBody
@@ -165,7 +165,7 @@ func TestPartyAccountExclusive_StartRejectsOtherCharacterInAnotherParty(t *testi
 	s := newIdentityServer(t)
 	raid := s.firstRaidTargetID(t)
 	player := s.member(t, "ASMAIN", 60)
-	alt := s.leaveAlt(t, player, "ASALT")
+	alt := s.leaveAlt(t, player)
 	leader := s.member(t, "ASLEAD", 80)
 	active, _ := s.createParty(t, alt, createBody(alt.characterID, raid), http.StatusCreated)
 	future := s.clk.Now().Add(72 * time.Hour).UTC().Format(time.RFC3339)
@@ -195,7 +195,7 @@ func TestPartyAccountExclusive_StartCancelsOtherCharacterApplications(t *testing
 	raid := s.firstRaidTargetID(t)
 	leader := s.member(t, "ASCLEAD", 80)
 	player := s.member(t, "ASCMAIN", 60)
-	alt := s.leaveAlt(t, player, "ASCALT")
+	alt := s.leaveAlt(t, player)
 	other := s.member(t, "ASCOTHER", 80)
 	future := fmt.Sprintf(`"scheduled_at":%q`, s.clk.Now().Add(72*time.Hour).UTC().Format(time.RFC3339))
 	scheduled, _ := s.createParty(t, leader, createBody(leader.characterID, raid, future), http.StatusCreated)

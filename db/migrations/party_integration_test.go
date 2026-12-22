@@ -503,8 +503,8 @@ func TestPartySchema_SlotOccupancyIsExclusiveAndDeferrable(t *testing.T) {
 		p := mustParty(t, tx, nil)
 		s1, s2 := mustSlot(t, tx, p, 1), mustSlot(t, tx, p, 2)
 		c1, c2 := newID(), newID()
-		mustExec(t, tx, insertCharacter, c1, fixtureMember(t, tx), "SWAPA", "甲", jobClassID, 100, false)
-		mustExec(t, tx, insertCharacter, c2, fixtureMember(t, tx), "SWAPB", "乙", jobClassID, 100, false)
+		mustExec(t, tx, insertCharacter, c1, fixtureMember(t, tx), "SWAPA1", "甲", jobClassID, 100, false)
+		mustExec(t, tx, insertCharacter, c2, fixtureMember(t, tx), "SWAPB1", "乙", jobClassID, 100, false)
 		off := map[string]any{"exclusive": false}
 		m1, m2 := newID(), newID()
 		require.NoError(t, insertRow(tx, "party.party_members", memberCols(m1, p, s1, c1, off)))
@@ -533,7 +533,7 @@ func TestPartySchema_SlotOccupancyIsExclusiveAndDeferrable(t *testing.T) {
 func fixtureMember(t *testing.T, tx pgx.Tx) uuid.UUID {
 	t.Helper()
 	id := newID()
-	mustExec(t, tx, `INSERT INTO identity.accounts (id, kind, pin_hash, created_at) VALUES ($1, 'MEMBER', 'h', $2)`, id, now)
+	mustExec(t, tx, `INSERT INTO identity.accounts (id, kind, created_at) VALUES ($1, 'MEMBER', $2)`, id, now)
 	return id
 }
 

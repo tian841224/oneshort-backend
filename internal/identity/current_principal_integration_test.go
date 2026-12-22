@@ -56,7 +56,7 @@ func TestListMyCharacters_GuestUpgradeUsesSingleSnapshot(t *testing.T) {
 			return err
 		}
 		registration := quickRegisterInput("SNAP1", "1234", "新會員")
-		registration.PlayerCode = "HIDDEN01"
+		registration.PlayerCode = ptrStr("HIDDEN01")
 		var upgradeErr error
 		member, upgradeErr = m.QuickLogin(ctx, p, registration)
 		return upgradeErr
@@ -67,7 +67,6 @@ func TestListMyCharacters_GuestUpgradeUsesSingleSnapshot(t *testing.T) {
 	require.Equal(t, guest.AccountID, member.AccountID, "唯讀快照建立後由另一個連線完成升級")
 	require.Len(t, list, 1)
 	require.Nil(t, list[0].PlayerCode)
-	require.Nil(t, list[0].Code)
 	_, err = reader.ListMyCharacters(ctx, p)
 	testkit.RequireCode(t, err, apperr.CodeAccessSessionRequired)
 	current, err := reader.Resolve(ctx, member.Token)

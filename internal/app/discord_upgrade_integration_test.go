@@ -67,7 +67,7 @@ func (s identityServer) pendingUpgradeForJob(t *testing.T, dc *discord.Fake, tok
 	require.Equal(t, 300, grant.MaxAge)
 	require.NotContains(t, string(callback.body), grant.Value)
 	require.NotContains(t, string(callback.body), subject)
-	require.NotContains(t, string(callback.body), "player_code")
+	require.Contains(t, string(callback.body), `"player_code":null`)
 	var response struct {
 		ID        uuid.UUID `json:"upgrade_id"`
 		ExpiresAt time.Time `json:"upgrade_expires_at"`
@@ -194,7 +194,7 @@ func TestDiscordUpgradeAPI_PlayerCodeRetryAndReplay(t *testing.T) {
 	res, cookies := s.confirmUpgrade(t, guest, grant, upgradeBody)
 	require.Equal(t, http.StatusOK, res.status, string(res.body))
 	require.Equal(t, "changed", res.header.Get("X-Oneshort-Session"))
-	require.NotContains(t, string(res.body), "NEW123")
+	require.Contains(t, string(res.body), `"player_code":"NEW123"`)
 	require.Negative(t, findCookie(cookies, upgradeCookie).MaxAge)
 	member := findCookie(cookies, httpx.SessionCookieName)
 	require.NotNil(t, member)
@@ -214,7 +214,7 @@ func TestDiscordUpgradeAPI_PlayerCodeRetryAndReplay(t *testing.T) {
 	}
 	me.decode(t, &confirmed)
 	require.Equal(t, 100, confirmed.Character.JobClassID)
-	for _, expected := range []string{`"player_code":"NEW123"`, `"level":88`, `"name":"確認角色"`, `"discord":true`, `"code":null`} {
+	for _, expected := range []string{`"player_code":"NEW123"`, `"level":88`, `"name":"確認角色"`, `"discord":true`, `"account_name":null`} {
 		require.Contains(t, string(me.body), expected)
 	}
 	replay, _ := s.confirmUpgrade(t, guest, grant, upgradeBody)

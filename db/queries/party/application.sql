@@ -74,7 +74,7 @@ VALUES (sqlc.arg(id), sqlc.arg(party_id), sqlc.arg(character_id), sqlc.narg(pref
 -- name: GetApplication :one
 -- 申請與申請角色的最新顯示資料（含帳號）。
 SELECT a.id, a.party_id, a.character_id, a.preferred_slot_id, a.status, a.cancel_reason, a.created_at, a.decided_at,
-       c.account_id, c.account_kind, c.name AS character_name, c.code AS character_code,
+       c.account_id, c.account_kind, c.name AS character_name, c.player_code AS character_player_code,
        c.job_class_id AS character_job_class_id, c.level AS character_level, c.deleted_at AS character_deleted_at
 FROM party.party_applications AS a
 JOIN identity.character_profiles_v AS c ON c.id = a.character_id
@@ -92,7 +92,7 @@ ORDER BY a.created_at, a.id;
 -- name: ListPendingApplicationsPage :many
 -- 管理者看的待審申請，依申請先後（created_at, id）升序 keyset 分頁。
 SELECT a.id, a.party_id, a.character_id, a.preferred_slot_id, a.created_at,
-       c.name AS character_name, c.code AS character_code,
+       c.name AS character_name, c.player_code AS character_player_code,
        c.job_class_id AS character_job_class_id, c.level AS character_level
 FROM party.party_applications AS a
 JOIN identity.character_profiles_v AS c ON c.id = a.character_id

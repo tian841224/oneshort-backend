@@ -23,6 +23,9 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/ratelimit"
 )
 
+// 回應改以 player_code 顯示角色，寫入路由不能重放缺少該欄位的舊回應。
+const guildReplayVersion = "player-code-v1"
+
 // Routes 回傳 guild 模組的 HTTP 路由，由組裝根掛在 /api/v3 下。
 func (m *Module) Routes() []httpx.Route {
 	return []httpx.Route{
@@ -33,7 +36,7 @@ func (m *Module) Routes() []httpx.Route {
 		{
 			Method: http.MethodPost, Path: "/guilds", Access: httpx.AccessMember, Handler: m.handleCreateGuild,
 			Request: createGuildRequest{}, Response: detailResponse{}, Status: http.StatusCreated,
-			ReplayVersion: "icon-v1",
+			ReplayVersion: guildReplayVersion,
 		},
 		{
 			Method: http.MethodGet, Path: "/guilds/:guildId", Access: httpx.AccessPublic, Handler: m.handleGetGuild,
@@ -46,7 +49,7 @@ func (m *Module) Routes() []httpx.Route {
 		{
 			Method: http.MethodPatch, Path: "/guilds/:guildId", Access: httpx.AccessMember, Handler: m.handleUpdateGuild,
 			URI: guildURI{}, Request: updateGuildRequest{}, Response: detailResponse{},
-			ReplayVersion: "icon-v1",
+			ReplayVersion: guildReplayVersion,
 		},
 		{
 			Method: http.MethodDelete, Path: "/guilds/:guildId", Access: httpx.AccessMember, Handler: m.handleDisbandGuild,
@@ -115,6 +118,7 @@ func (m *Module) Routes() []httpx.Route {
 		{
 			Method: http.MethodPut, Path: "/guilds/:guildId/me/preferences", Access: httpx.AccessMember, Handler: m.handleReplaceMyPreferences, AuthorizeReplay: m.handleAuthorizeMemberReplay,
 			URI: guildURI{}, Request: replacePreferencesRequest{}, Response: MyPreferencesResult{},
+			ReplayVersion: guildReplayVersion,
 		},
 		{
 			Method: http.MethodGet, Path: "/guilds/:guildId/boss-configs", Access: httpx.AccessMember, Handler: m.handleListBossConfigs,
@@ -182,6 +186,7 @@ type memberResponse struct {
 	AccountID   uuid.UUID   `json:"account_id"`
 	Role        domain.Role `json:"role"`
 	DisplayName *string     `json:"display_name"`
+	PlayerCode  *string     `json:"player_code" doc:"display_name 所屬角色的玩家代碼。尚未填寫時為 null。"`
 	JoinedAt    time.Time   `json:"joined_at"`
 }
 

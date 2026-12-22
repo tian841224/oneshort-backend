@@ -44,8 +44,8 @@ func TestLockSystemAdmin_RequiresIsolatedAdmin(t *testing.T) {
 	for name, statement := range map[string]string{
 		"帳號不存在": "DELETE FROM identity.accounts WHERE id=$1",
 		"已降權":   "UPDATE identity.accounts SET is_admin=false WHERE id=$1",
-		"有 PIN": "UPDATE identity.accounts SET pin_hash='existing' WHERE id=$1",
-		"已合併":   "UPDATE identity.accounts SET merged_into=(SELECT account_id FROM identity.characters WHERE code='WEBADMIN') WHERE id=$1",
+		"有 PIN": "UPDATE identity.accounts SET pin_hash='existing', account_name='SYSADMIN' WHERE id=$1",
+		"已合併":   "UPDATE identity.accounts SET merged_into=(SELECT id FROM identity.accounts WHERE account_name='WEBADMIN') WHERE id=$1",
 		"已綁定": `INSERT INTO identity.auth_identities (id, account_id, provider, subject, created_at)
 			SELECT gen_random_uuid(), id, 'DISCORD', '987', created_at FROM identity.accounts WHERE id=$1`,
 		"有停用角色": `INSERT INTO identity.characters (id, account_id, name, job_class_id, level, created_at, updated_at, deleted_at)

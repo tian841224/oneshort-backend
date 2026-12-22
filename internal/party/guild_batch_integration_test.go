@@ -50,7 +50,7 @@ func seedGuildBatch(t *testing.T, pool *db.Pool, now time.Time) guildBatchFixtur
 		if i >= 3 {
 			account = other
 		}
-		exec(`INSERT INTO identity.characters(id,account_id,name,code,job_class_id,level,is_primary,created_at,updated_at)
+		exec(`INSERT INTO identity.characters(id,account_id,name,player_code,job_class_id,level,is_primary,created_at,updated_at)
 		    VALUES ($1,$2,$3,NULL,100,90,$4,$5,$5)`, id, account, "角色"+string(rune('A'+i)), i == 0 || i == 3, now)
 	}
 	exec(`INSERT INTO guild.guilds(id,name,join_mode,min_level,is_active,created_at,updated_at) VALUES ($1,'批次公會','OPEN',0,true,$2,$2)`, f.guild, now)
@@ -194,7 +194,7 @@ func TestCloseGuildParties_EachPartyGetsItsOwnOutputs(t *testing.T) {
 		accounts[name] = uuid.New()
 		chars[name] = uuid.New()
 		exec(`INSERT INTO identity.accounts(id,kind,created_at) VALUES ($1,'MEMBER',$2)`, accounts[name], now)
-		exec(`INSERT INTO identity.characters(id,account_id,name,code,job_class_id,level,is_primary,created_at,updated_at) VALUES ($1,$2,$3,NULL,100,90,true,$4,$4)`, chars[name], accounts[name], "角色"+name, now)
+		exec(`INSERT INTO identity.characters(id,account_id,name,player_code,job_class_id,level,is_primary,created_at,updated_at) VALUES ($1,$2,$3,NULL,100,90,true,$4,$4)`, chars[name], accounts[name], "角色"+name, now)
 	}
 	exec(`INSERT INTO guild.guilds(id,name,join_mode,min_level,is_active,created_at,updated_at) VALUES ($1,'公會','OPEN',0,true,$2,$2)`, guild, now)
 	// A 會長、B 幹部在隊；G 是幹部但不在任何隊伍；C 是一般會員。

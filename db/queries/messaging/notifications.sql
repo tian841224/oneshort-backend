@@ -10,7 +10,7 @@ SELECT
     n.actor_character_id,
     n.read_at,
     n.created_at,
-    c.code AS actor_code,
+    c.player_code AS actor_player_code,
     c.name AS actor_name,
     c.job_class_id AS actor_job_class_id,
     c.level AS actor_level
@@ -30,7 +30,7 @@ SELECT
     n.actor_character_id,
     n.read_at,
     n.created_at,
-    c.code AS actor_code,
+    c.player_code AS actor_player_code,
     c.name AS actor_name,
     c.job_class_id AS actor_job_class_id,
     c.level AS actor_level
@@ -46,7 +46,7 @@ LIMIT sqlc.arg(page_limit)::integer;
 -- 依角色 ID 陣列批次查詢目前顯示資料，供寫入通知後組裝即時事件 payload。
 SELECT
     id,
-    code,
+    player_code,
     name,
     job_class_id,
     level
@@ -76,7 +76,7 @@ SELECT
     n.actor_character_id,
     n.read_at,
     n.created_at,
-    c.code AS actor_code,
+    c.player_code AS actor_player_code,
     c.name AS actor_name,
     c.job_class_id AS actor_job_class_id,
     c.level AS actor_level

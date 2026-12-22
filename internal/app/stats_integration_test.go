@@ -171,20 +171,9 @@ func TestCharacterUpdated_EndToEndOutboxToWebSocket(t *testing.T) {
 
 	s := identityServer{srv: srv, pool: c.Pool}
 
-	// 建立會員 A（可改代碼、名稱、職業與等級）。
-	regRes, cookiesA := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
-		`{"player_code":"TEST0072","code":"RTCHAR1","pin":"1234","name":"原名稱","job_class_id":100,"level":50}`)
-	require.Equal(t, http.StatusOK, regRes.status, string(regRes.body))
-	var regBody struct {
-		Account struct {
-			ID uuid.UUID `json:"id"`
-		} `json:"account"`
-		Character struct {
-			ID uuid.UUID `json:"id"`
-		} `json:"character"`
-	}
-	regRes.decode(t, &regBody)
-	tokenA := cookiesA[0].Value
+	// 建立會員 A（可改玩家代碼、名稱、職業與等級）。
+	memberA := s.registerWithCharacter(t, "RTCHAR1", `{"player_code":"TEST0072","name":"原名稱","job_class_id":100,"level":50}`)
+	tokenA := memberA.token
 
 	// 建立另一位訪客 B，驗證不會收到 A 的角色更新事件。
 	tokenB := s.guest(t)
@@ -210,24 +199,23 @@ func TestCharacterUpdated_EndToEndOutboxToWebSocket(t *testing.T) {
 		return ev.Type == realtime.EventSystemResync
 	})
 
-	patchRes, _ := s.send(t, http.MethodPatch, "/me/characters/"+regBody.Character.ID.String(), randomIP(), tokenA,
-		`{"player_code":"TEST0073","code":"RTCHAR2","name":"新名稱","job_class_id":132,"level":160}`)
+	patchRes, _ := s.send(t, http.MethodPatch, "/me/characters/"+memberA.characterID.String(), randomIP(), tokenA,
+		`{"player_code":"TEST0073","name":"新名稱","job_class_id":132,"level":160}`)
 	require.Equal(t, http.StatusOK, patchRes.status, string(patchRes.body))
 
 	ev := readWSUntil(t, wsA, func(ev realtime.WireEvent) bool {
 		return ev.Type == events.TypeCharacterUpdated
 	})
 	require.NotEmpty(t, ev.ID)
-	require.Equal(t, realtime.AccountRoom(regBody.Account.ID), ev.Room)
+	require.Equal(t, realtime.AccountRoom(s.membershipAccount(t, memberA)), ev.Room)
 
-	require.NotContains(t, string(ev.Data), "player_code")
+	require.NotContains(t, string(ev.Data), "RTCHAR1", "事件不得包含註冊帳號")
 	require.NotContains(t, string(ev.Data), "TEST0072")
-	require.NotContains(t, string(ev.Data), "TEST0073")
 	var got events.CharacterUpdated
 	require.NoError(t, json.Unmarshal(ev.Data, &got))
-	require.Equal(t, regBody.Character.ID, got.CharacterID)
-	require.NotNil(t, got.Code)
-	require.Equal(t, "RTCHAR2", *got.Code)
+	require.Equal(t, memberA.characterID, got.CharacterID)
+	require.NotNil(t, got.PlayerCode)
+	require.Equal(t, "TEST0073", *got.PlayerCode)
 	require.Equal(t, "新名稱", got.Name)
 	require.Equal(t, int16(132), got.JobClassID)
 	require.Equal(t, int16(160), got.Level)

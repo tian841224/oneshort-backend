@@ -71,7 +71,7 @@ func TestAdminAccountBans_QuickLoginAndDirectEligibility(t *testing.T) {
 	for _, actor := range []partyActor{user, other} {
 		s.membershipRequest(t, actor, http.MethodGet, "/me", "", http.StatusUnauthorized)
 	}
-	r := s.membershipRequest(t, partyActor{}, http.MethodPost, "/auth/quick-login", `{"code":"ACCBAN","pin":"1234"}`, http.StatusForbidden)
+	r := s.membershipRequest(t, partyActor{}, http.MethodPost, "/auth/quick-login", `{"intent":"login","account_name":"ACCBAN","pin":"1234"}`, http.StatusForbidden)
 	require.Equal(t, "IDENTITY_ACCOUNT_BANNED", problem(t, r).Code)
 	r = s.membershipRequest(t, admin, http.MethodPost, adminBans, req, http.StatusConflict)
 	require.Equal(t, "IDENTITY_BAN_CONFLICT", problem(t, r).Code)

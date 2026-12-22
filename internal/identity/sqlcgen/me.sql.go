@@ -14,14 +14,14 @@ import (
 
 const findMe = `-- name: FindMe :one
 
-SELECT a.id AS account_id, a.kind, a.is_admin,
+SELECT a.id AS account_id, a.kind, a.is_admin, a.account_name,
        (a.pin_hash IS NOT NULL)::boolean AS has_pin,
        EXISTS (
            SELECT 1 FROM identity.auth_identities AS i
            WHERE i.account_id = a.id AND i.provider = 'DISCORD'
        )::boolean AS has_discord,
        s.expires_at, s.absolute_expires_at,
-       c.id AS character_id, c.code AS character_code, c.player_code, c.name AS character_name,
+       c.id AS character_id, c.player_code, c.name AS character_name,
        c.job_class_id AS character_job_class_id, c.level AS character_level,
        c.updated_at AS character_updated_at, ic.version AS icon_version
 FROM identity.sessions AS s
@@ -45,12 +45,12 @@ type FindMeRow struct {
 	AccountID           uuid.UUID
 	Kind                string
 	IsAdmin             bool
+	AccountName         *string
 	HasPin              bool
 	HasDiscord          bool
 	ExpiresAt           time.Time
 	AbsoluteExpiresAt   *time.Time
 	CharacterID         *uuid.UUID
-	CharacterCode       *string
 	PlayerCode          *string
 	CharacterName       *string
 	CharacterJobClassID *int16
@@ -68,12 +68,12 @@ func (q *Queries) FindMe(ctx context.Context, arg FindMeParams) (FindMeRow, erro
 		&i.AccountID,
 		&i.Kind,
 		&i.IsAdmin,
+		&i.AccountName,
 		&i.HasPin,
 		&i.HasDiscord,
 		&i.ExpiresAt,
 		&i.AbsoluteExpiresAt,
 		&i.CharacterID,
-		&i.CharacterCode,
 		&i.PlayerCode,
 		&i.CharacterName,
 		&i.CharacterJobClassID,

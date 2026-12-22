@@ -57,6 +57,7 @@
 | [ADR-DRAFT-43](ADR-DRAFT-43-pin-attempt-retries.md) | PIN 預扣與退額重試 | identity |
 | [ADR-DRAFT-44](ADR-DRAFT-44-discord-upgrade-confirmation.md) | Discord 先辨認身分，再由原訪客確認角色並升級 | identity、HTTP 契約 |
 | [ADR-DRAFT-45](ADR-DRAFT-45-player-code-lock.md) | 玩家代碼撞碼時避免資料庫記錄鍵值 | identity、資料庫鎖 |
+| [ADR-DRAFT-46](ADR-DRAFT-46-account-name-login.md) | 註冊帳號放在帳號資料表，與遊戲角色分開 | identity、HTTP 契約、資料庫鎖 |
 
 ## 新增 ADR 的時機
 
