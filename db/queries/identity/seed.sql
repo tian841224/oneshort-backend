@@ -18,10 +18,10 @@ WHERE id = sqlc.arg(id) AND created_at = sqlc.arg(created_at);
 
 -- name: InsertDemoCharacter :execrows
 INSERT INTO identity.characters (
-    id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at
+    id, account_id, code, player_code, name, job_class_id, level, is_primary, created_at, updated_at
 )
 VALUES (
-    sqlc.arg(id), sqlc.arg(account_id), sqlc.narg(code), sqlc.arg(name),
+    sqlc.arg(id), sqlc.arg(account_id), sqlc.narg(code), sqlc.narg(player_code), sqlc.arg(name),
     sqlc.arg(job_class_id), sqlc.arg(level), sqlc.arg(is_primary),
     sqlc.arg(created_at), sqlc.arg(created_at)
 )

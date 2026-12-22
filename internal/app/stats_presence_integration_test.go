@@ -174,7 +174,7 @@ func TestOnlineCharacters_SessionChangesWithoutCountChange(t *testing.T) {
 	}
 	broadcast()
 	created, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), member.token,
-		`{"code":"ONLINE3","name":"分身","job_class_id":0,"level":200}`)
+		`{"player_code":"TEST0074","code":"ONLINE3","name":"分身","job_class_id":0,"level":200}`)
 	require.Equal(t, http.StatusCreated, created.status, string(created.body))
 	var alt struct{ ID uuid.UUID }
 	created.decode(t, &alt)

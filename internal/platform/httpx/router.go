@@ -38,6 +38,9 @@ type Route struct {
 	Access    Access
 	RateLimit ratelimit.Class
 	Handler   HandlerFunc
+	// ExplicitSessionCookie 由處理函式決定是否換發或清除憑證。
+	// 中介層照常記錄活動，但限流或拒絕請求時也不回寫舊 session cookie。
+	ExplicitSessionCookie bool
 	// IdempotentWithSession 讓依 IP 限流的公開寫入路由在有 session 時處理冪等鍵。
 	// 設在其他路由時，Mount 會回傳錯誤。
 	IdempotentWithSession bool
@@ -66,6 +69,10 @@ type Route struct {
 	Errors map[int]any
 	// SessionChanged 宣告成功回應會帶 SessionChangedHeader（handler 換發或清除 session 時自行加上）。
 	SessionChanged bool
+	// SessionChangedStatus 限定會換發或清除 session 的成功狀態碼，省略時適用所有成功回應。
+	SessionChangedStatus int
+	// SessionClearedOnForbidden 表示 403 也可能清除原 session，實際清除時才帶 SessionChangedHeader。
+	SessionClearedOnForbidden bool
 }
 
 // AcceptsIdempotencyKey 回報 Mount 是否替這條路由處理 Idempotency-Key：webhook 與讀取不處理，
@@ -188,7 +195,7 @@ func Mount(group gin.IRoutes, opts MountOptions, routes []Route) error {
 		if opts.Contract != nil {
 			handler = markHandlerRan(handler)
 		}
-		sessMW := session(opts.Resolver, parser, ew, opts.TrustedProxyHops)
+		sessMW := session(opts.Resolver, parser, ew, opts.TrustedProxyHops, rt.ExplicitSessionCookie)
 		accessMW := requireAccess(rt.Access, ew)
 		var chain []gin.HandlerFunc
 		if publicByIP {

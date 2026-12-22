@@ -11,6 +11,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
 )
 
 func TestPartyGuestExpiry_ApprovedMemberSucceedsLeader(t *testing.T) {
@@ -219,8 +221,14 @@ func TestPartyGuestExpiry_DiscordRegistrationKeepsSeatAndVisit(t *testing.T) {
 	other, _ := s.createParty(t, host, createBody(host.characterID, raid,
 		`"kind":"QUICK"`, `"slots":[{},{}]`, `"requires_password":true`, `"password":"room"`), 201)
 	s.enterQuick(t, guest, other.ID, "room", 204)
-	registered, token := guestDiscordLogin(t, s, dc, guest.token, uuid.NewString())
+	grant := s.pendingUpgrade(t, dc, guest.token, uuid.NewString())
+	require.Equal(t, own, s.partyDetail(t, guest, own.ID))
+	require.True(t, s.partyDetail(t, guest, other.ID).Viewer.IsVisitor)
+	registered, cookies := s.confirmUpgrade(t, guest.token, grant, `{"name":"阿明","job_class_id":0,"level":1,"player_code":"SEAT01"}`)
 	require.Equal(t, 200, registered.status, string(registered.body))
+	session := findCookie(cookies, "oneshort_session")
+	require.NotNil(t, session)
+	token := session.Value
 	var response map[string]any
 	registered.decode(t, &response)
 	require.NotContains(t, response, "guest_merge")
@@ -250,6 +258,16 @@ func TestPartyGuestExpiry_BannedDiscordEndsGuestDuringRegistration(t *testing.T)
 	require.Equal(t, http.StatusForbidden, res.status, string(res.body))
 	require.Equal(t, "IDENTITY_ACCOUNT_BANNED", problem(t, res).Code)
 	require.Empty(t, token)
+	require.Equal(t, "changed", res.header.Get("X-Oneshort-Session"))
+	cookies := (&http.Response{Header: res.header}).Cookies()
+	for _, name := range []string{httpx.SessionCookieName, upgradeCookie} {
+		cookie := findCookie(cookies, name)
+		require.NotNil(t, cookie)
+		require.Empty(t, cookie.Value)
+		require.Negative(t, cookie.MaxAge)
+	}
+	me, _ := s.send(t, http.MethodGet, "/me", randomIP(), guest.token, "")
+	require.Equal(t, http.StatusUnauthorized, me.status)
 	after := s.partyDetail(t, player, room.ID)
 	require.True(t, after.Viewer.IsManager)
 	require.Nil(t, after.Slots[0].Member)

@@ -102,6 +102,19 @@ WHERE a.id = sqlc.arg(id)
       WHERE c.account_id = a.id AND (p.closed_at IS NULL OR p.closed_at >= sqlc.arg(closed_since)::timestamptz)
   );
 
+-- name: DeleteExpiredDiscordUpgradesBatch :execrows
+WITH target AS (
+    SELECT t.session_id
+    FROM identity.pending_discord_upgrades AS t
+    WHERE t.expires_at <= sqlc.arg(cutoff)
+    ORDER BY t.expires_at
+    LIMIT sqlc.arg(batch_limit)::integer
+    FOR UPDATE SKIP LOCKED
+)
+DELETE FROM identity.pending_discord_upgrades AS p
+USING target
+WHERE p.session_id = target.session_id;
+
 -- name: DeleteExpiredSessionsBatch :execrows
 -- 以 FOR UPDATE SKIP LOCKED 分批刪除已過期超過保留期的 session。
 WITH target AS (

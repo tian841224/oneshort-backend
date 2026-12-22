@@ -77,12 +77,12 @@ func (q *Queries) InsertDemoAccount(ctx context.Context, arg InsertDemoAccountPa
 
 const insertDemoCharacter = `-- name: InsertDemoCharacter :execrows
 INSERT INTO identity.characters (
-    id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at
+    id, account_id, code, player_code, name, job_class_id, level, is_primary, created_at, updated_at
 )
 VALUES (
-    $1, $2, $3, $4,
-    $5, $6, $7,
-    $8, $8
+    $1, $2, $3, $4, $5,
+    $6, $7, $8,
+    $9, $9
 )
 ON CONFLICT DO NOTHING
 `
@@ -91,6 +91,7 @@ type InsertDemoCharacterParams struct {
 	ID         uuid.UUID
 	AccountID  uuid.UUID
 	Code       *string
+	PlayerCode *string
 	Name       string
 	JobClassID int16
 	Level      int16
@@ -103,6 +104,7 @@ func (q *Queries) InsertDemoCharacter(ctx context.Context, arg InsertDemoCharact
 		arg.ID,
 		arg.AccountID,
 		arg.Code,
+		arg.PlayerCode,
 		arg.Name,
 		arg.JobClassID,
 		arg.Level,

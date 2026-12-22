@@ -66,6 +66,7 @@ Go 套件的第一個檔案寫在 `// Package xxx ...` doc comment 裡；同套�
 
 - 列表回應 struct 名稱 `<名詞>List`，固定 `{items, next_cursor}`；參照資料也一樣，只是 `next_cursor` 永遠是 `null`。
 - Go 路由路徑用 Gin 語法（`:partyId`）；request struct 名稱 `<用例小寫開頭>Request`／`URI`／`Query`，例如 `reviewApplicationRequest`。
+- 同一路由的成功回應只有一種狀態碼會換發 session，其餘狀態保持原身分時，搭配 `SessionChanged: true` 和 `SessionChangedStatus` 指定該狀態碼。
 - 要求精確欄位名與唯一鍵的請求使用 `httpx.BindStrictJSON` 驗證完整 body。只在 struct 的 `UnmarshalJSON` 方法檢查單一物件，無法偵測尾端的第二份 JSON。 對允許擴充欄位的外部 Telegram 更新使用 `httpx.BindWebhookJSON`，同樣拒絕重複鍵及第二份 JSON，驗證失敗不回顯外部欄位。
 - 需要重新核對資源權限才能重放回應的寫入路由，以 `AuthorizeReplay` 宣告唯讀檢查。沿用模組的 domain policy，只回傳錯誤，不重跑寫入或輸出回應。原請求仍在交易內獨立授權。
 - 即時事件型別放在 `internal/events`（Phase 2 用到時建立），struct 名稱為事件類型的 PascalCase（例如 `party.member_joined` → `PartyMemberJoined`），欄位使用 `snake_case` `json` tag。
@@ -93,6 +94,7 @@ Go 套件的第一個檔案寫在 `// Package xxx ...` doc comment 裡；同套�
 ## 7. 日誌
 
 - 每個模組的 logger 由 `New(Deps)` 加上 `slog.String("module", "<名稱>")` 後存於 `Module`。
+- 私人欄位需一併檢查資料庫日誌。玩家代碼撞碼時，在交易內確認占用並回傳業務錯誤，保留唯一索引。範例見 [ADR-DRAFT-45](../adr/ADR-DRAFT-45-player-code-lock.md)。
 - 固定欄位名：`request_id`、`account_id`、`module`、`job`、`scheduled_for`、`duration_ms`、`error`。
 - 層級規則見 [09 §2](09-operations.md#2-日誌slog-json)。用例成功不記 log（access log 已記）；只記「業務上值得留紀錄的事」，例如 seed 完成。
 - OTLP 日誌與追蹤只送出 [11 §2](11-observability.md#2-統一標籤所有訊號都必須帶) 列出的欄位。新增外送欄位時，以接收端收到的內容驗證，避免把原始網址、SQL、錯誤原文與個資送出。
@@ -113,7 +115,7 @@ Go 套件的第一個檔案寫在 `// Package xxx ...` doc comment 裡；同套�
 - 同一用例的案例優先放在既有測試檔。純規則用單元測試，整合測試保留實際 HTTP 回應、交易、通知與跨模組結果。共用準備步驟時，各案例的資料和斷言仍須獨立。
 - 並發：用 `testkit.RunConcurrently(n, fn)`，斷言成功的數量與資料庫最終狀態。
 - 時間：用 `testkit.NewClock()` 推進時間，不用 `time.Sleep` 等業務時間。
-- 公會與隊伍測試只需要一般會員時，用 `identityServer.member` 透過 `identity.CreateDevSession` 在獨立測試資料庫建立免 PIN 的會員。測試伺服器的路由與環境設定維持原樣。需要 PIN、快速登入或示範帳號時，用 `quickLoginMember` 走真正的 HTTP 路由。
+- 公會與隊伍測試只需要一般會員時，用 `identityServer.member` 透過 `identity.CreateDevSession` 在獨立測試資料庫建立免 PIN 的會員。測試伺服器的路由與環境設定維持原樣。需要測試快速登入時，透過 HTTP 用 `quickLoginMember` 建立有 PIN 的新會員，用 `loginExistingMember` 登入既有會員或示範帳號。
 
 ## 9. Git 與 PR
 

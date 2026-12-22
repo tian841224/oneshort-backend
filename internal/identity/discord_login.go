@@ -45,18 +45,21 @@ type DiscordLoginResult struct {
 	Character         *DiscordLoginCharacter
 	GuestEnded        *GuestEndResult
 	Token             string
+	UpgradeToken      string
+	UpgradeID         *uuid.UUID
+	UpgradeExpiresAt  *time.Time
 	CookieMaxAge      time.Duration
 	ExpiresAt         time.Time
 	AbsoluteExpiresAt time.Time
 }
 
 // CompleteDiscordLogin 驗證 login 用途的 OAuth state 並交換 Discord 身分，
-// 依綁定狀態與呼叫者身分執行新會員註冊、訪客原地升級、登入／切換帳號或結束訪客身分。
+// 依綁定狀態與呼叫者身分執行新會員註冊、發給訪客待確認的升級授權、登入／切換帳號或結束訪客身分。
 func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal, in DiscordCallbackInput) (DiscordLoginResult, error) {
 	if in.Code == "" {
 		return DiscordLoginResult{}, ErrOAuthFailed
 	}
-	verifier, exp, err := m.oauthState.verify(m.clock.Now(), in.StateCookie, in.State, DiscordIntentLogin, uuid.Nil)
+	verifier, exp, err := m.oauthState.verify(m.clock.Now(), in.StateCookie, in.State, DiscordIntentLogin, discordLoginSession(p))
 	if err != nil {
 		return DiscordLoginResult{}, err
 	}
@@ -235,7 +238,7 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 		}
 		if banErr := canUseAccountForLogin(banned); banErr != nil {
 			if p.HasSession() && canUpgradeGuestAccount(principal.Kind(callerAcc.Kind), callerAcc.GuestExpiredAt != nil) {
-				_, revokedSessions, err = m.endGuest(ctx, tx, callerAcc.ID, now)
+				out.GuestEnded, revokedSessions, err = m.endGuest(ctx, tx, callerAcc.ID, now)
 				if err != nil {
 					return fmt.Errorf("identity.CompleteDiscordLogin: 結束遭封禁的訪客身分失敗: %w", err)
 				}
@@ -250,58 +253,24 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 			if err != nil {
 				return fmt.Errorf("identity.CompleteDiscordLogin: 鎖定訪客角色失敗: %w", err)
 			}
-			n, err := q.UpgradeGuestAccountWithDiscord(ctx, sqlcgen.UpgradeGuestAccountWithDiscordParams{
-				UpgradedAt: &now,
-				ID:         callerAcc.ID,
-			})
-			if err != nil {
-				return fmt.Errorf("identity.CompleteDiscordLogin: 升級訪客帳號失敗: %w", err)
-			}
-			if n != 1 {
-				return fmt.Errorf("identity.CompleteDiscordLogin: 升級訪客帳號預期影響 1 筆，實際為 %d 筆", n)
-			}
-			err = q.InsertAuthIdentity(ctx, sqlcgen.InsertAuthIdentityParams{
-				ID:        newIdentityID,
-				AccountID: callerAcc.ID,
-				Provider:  providerDiscord,
-				Subject:   discordUser.ID,
-				CreatedAt: now,
-			})
-			if db.IsUniqueViolation(err, "auth_identities_provider_subject_uq") || db.IsUniqueViolation(err, "auth_identities_account_provider_uq") {
-				return ErrOAuthFailed
-			}
-			if err != nil {
-				return fmt.Errorf("identity.CompleteDiscordLogin: 新增升級後的登入身分失敗: %w", err)
-			}
-			revoked, err := q.RevokeSession(ctx, sqlcgen.RevokeSessionParams{
-				ID:        p.SessionID,
-				AccountID: callerAcc.ID,
-				RevokedAt: &now,
-			})
-			if err != nil {
-				return fmt.Errorf("identity.CompleteDiscordLogin: 撤銷訪客 session 失敗: %w", err)
-			}
-			if revoked > 0 {
-				revokedSessions = append(revokedSessions, p.SessionID)
-			}
-			if err := newSession.insert(ctx, q, callerAcc.ID, &guestChar.ID); err != nil {
-				return fmt.Errorf("identity.CompleteDiscordLogin: 建立升級後的 session 失敗: %w", err)
+			// 先保留短效授權。訪客的帳號、角色與 session 等確認成功後再一併更換。
+			upgradeExpiresAt := m.clock.Now().Add(discordUpgradeTTL)
+			if err := q.SavePendingDiscordUpgrade(ctx, sqlcgen.SavePendingDiscordUpgradeParams{
+				SessionID: p.SessionID, UpgradeID: newIdentityID,
+				TokenHash: tokenHash, Subject: discordUser.ID, ExpiresAt: upgradeExpiresAt,
+			}); err != nil {
+				return fmt.Errorf("identity.CompleteDiscordLogin: 暫存訪客授權失敗: %w", err)
 			}
 			out = DiscordLoginResult{
 				AccountID: callerAcc.ID,
-				Kind:      principal.KindMember,
-				IsAdmin:   false,
+				Kind:      principal.KindGuest,
 				Character: &DiscordLoginCharacter{
-					ID:         guestChar.ID,
-					Code:       guestChar.Code,
-					Name:       guestChar.Name,
-					JobClassID: guestChar.JobClassID,
-					Level:      guestChar.Level,
+					ID: guestChar.ID, Code: guestChar.Code, Name: guestChar.Name,
+					JobClassID: guestChar.JobClassID, Level: guestChar.Level,
 				},
-				Token:             token,
-				CookieMaxAge:      memberSessionAbsoluteMax,
-				ExpiresAt:         expiresAt,
-				AbsoluteExpiresAt: absExpiresAt,
+				UpgradeID:        &newIdentityID,
+				UpgradeToken:     token,
+				UpgradeExpiresAt: &upgradeExpiresAt,
 			}
 			return nil
 		}
@@ -373,7 +342,7 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 				m.logger.WarnContext(ctx, "Discord 登入因封禁被拒絕")
 			}
 		}
-		return DiscordLoginResult{}, bizErr
+		return DiscordLoginResult{GuestEnded: out.GuestEnded}, bizErr
 	}
 	return out, nil
 }

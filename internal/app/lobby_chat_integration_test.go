@@ -110,7 +110,7 @@ func TestLobbyChatRoleAndRetention(t *testing.T) {
 	defer cancel()
 	now := c.Clock.Now()
 	result, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
-		`{"code":"LOBBY25","pin":"1234","name":"角色","job_class_id":100,"level":50}`)
+		`{"player_code":"TEST0059","code":"LOBBY25","pin":"1234","name":"角色","job_class_id":100,"level":50}`)
 	require.Equal(t, http.StatusOK, result.status, string(result.body))
 	member := dialTestWS(t, srv, cookies[0].Value)
 	var body struct {

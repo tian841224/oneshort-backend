@@ -190,7 +190,7 @@ func TestGuildHTTP_ListSearchFilterPaginationAndOfficerDisplayName(t *testing.T)
 
 	// 為創會帳號建立另一個等級較高的非主角色，驗證顯示名稱優先取「主角色 -> 等級高 -> 建立早」。
 	r, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), creator.token,
-		`{"code":"LISTALT","name":"高等等分身","job_class_id":100,"level":200}`)
+		`{"player_code":"TEST0035","code":"LISTALT","name":"高等等分身","job_class_id":100,"level":200}`)
 	require.Equal(t, http.StatusCreated, r.status, string(r.body))
 
 	createGuild := func(name, mode, pw string) uuid.UUID {

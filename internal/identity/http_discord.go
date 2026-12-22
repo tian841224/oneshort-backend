@@ -8,12 +8,16 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
 
-const discordOAuthCookieName = "oneshort_discord_oauth"
+const (
+	discordOAuthCookieName   = "oneshort_discord_oauth"
+	discordUpgradeCookieName = "oneshort_discord_upgrade"
+)
 
 type discordAuthorizeQuery struct {
 	Intent *DiscordIntent `form:"intent" binding:"required"`
@@ -28,10 +32,20 @@ type discordCallbackQuery struct {
 	State *string `form:"state" binding:"required"`
 }
 
+type discordUpgradeRequest struct {
+	UpgradeID  *uuid.UUID `json:"upgrade_id" binding:"required" doc:"此次 callback 回傳的升級授權編號，須搭配原訪客 session 與授權 cookie。"`
+	PlayerCode *string    `json:"player_code" binding:"required" contract:"minLength=6,maxLength=8,pattern=^[A-Za-z0-9]{6,8}$" doc:"遊戲中的玩家代碼。去除頭尾空白後須為 6 到 8 碼半形英數字，統一大寫，全站唯一，不能用來登入。"`
+	Name       *string    `json:"name" binding:"required" contract:"minLength=1,maxLength=20" doc:"名稱長度以原始輸入的字元數計算，上限 20 字；去掉前後空白後不能是空的，儲存的是去掉前後空白後的值。"`
+	JobClassID *int16     `json:"job_class_id" binding:"required" contract:"minimum=0" doc:"必須是存在的職業。"`
+	Level      *int       `json:"level" binding:"required" contract:"minimum=1,maximum=200"`
+}
+
 type discordLoginResponse struct {
-	Account    meAccount           `json:"account"`
-	Character  *meCharacter        `json:"character"`
-	GuestEnded *guestEndedResponse `json:"guest_ended"`
+	UpgradeID        *uuid.UUID          `json:"upgrade_id" doc:"僅 callback 回傳 202 時提供。確認角色資料後連同原訪客 session 與授權 cookie 送往升級端點。"`
+	UpgradeExpiresAt *time.Time          `json:"upgrade_expires_at" doc:"僅 callback 回傳 202 時提供，逾期須重新取得 Discord 授權。"`
+	Account          meAccount           `json:"account"`
+	Character        *meCharacter        `json:"character"`
+	GuestEnded       *guestEndedResponse `json:"guest_ended"`
 }
 
 type linkDiscordRequest struct {
@@ -63,7 +77,7 @@ func (m *Module) handleDiscordAuthorize(c *gin.Context) error {
 	return nil
 }
 
-// handleDiscordCallback 處理 GET /auth/discord/callback：驗證 state、交換 Discord 身分並設定會員 session cookie。
+// handleDiscordCallback 驗證 state 並辨認 Discord 身分。只有訪客原地升級須再確認角色資料。
 func (m *Module) handleDiscordCallback(c *gin.Context) error {
 	stateCookie, _ := c.Cookie(discordOAuthCookieName)
 	clearDiscordOAuthCookie(c)
@@ -81,17 +95,67 @@ func (m *Module) handleDiscordCallback(c *gin.Context) error {
 		IP:          httpx.ClientIP(c.Request, m.trustedProxyHops),
 	})
 	if err != nil {
+		return discordLoginFailure(c, out, err)
+	}
+	writeDiscordLogin(c, out)
+	return nil
+}
+
+func (m *Module) handleDiscordUpgrade(c *gin.Context) error {
+	var req discordUpgradeRequest
+	if err := httpx.BindStrictJSON(c, &req); err != nil {
 		return err
 	}
-	httpx.SetSessionCookie(c, out.Token, out.CookieMaxAge)
-	c.Header(httpx.SessionChangedHeader, "changed")
-	resp := discordLoginResponse{
-		GuestEnded: toGuestEndedResponse(out.GuestEnded),
-		Account:    meAccount{ID: out.AccountID, Kind: AccountKind(out.Kind), IsAdmin: out.IsAdmin},
-		Character:  toMECharacter(out.Character),
+	grant, _ := c.Cookie(discordUpgradeCookieName)
+	ctx := c.Request.Context()
+	out, err := m.CompleteDiscordUpgrade(ctx, principal.From(ctx), DiscordUpgradeInput{
+		UpgradeID: *req.UpgradeID, Grant: grant, PlayerCode: *req.PlayerCode,
+		Name: *req.Name, JobClassID: *req.JobClassID, Level: *req.Level,
+		UserAgent: c.Request.UserAgent(), IP: httpx.ClientIP(c.Request, m.trustedProxyHops),
+	})
+	if err != nil {
+		return discordLoginFailure(c, out, err)
 	}
-	c.JSON(http.StatusOK, resp)
+	setDiscordUpgradeCookie(c, "", -1)
+	writeDiscordLogin(c, out)
 	return nil
+}
+
+// 封禁可能屬於另一個帳號。只有交易已結束原訪客時才清除 cookie，並通知其他分頁更新身分。
+func discordLoginFailure(c *gin.Context, out DiscordLoginResult, err error) error {
+	if out.GuestEnded != nil {
+		httpx.ClearSessionCookie(c)
+		setDiscordUpgradeCookie(c, "", -1)
+		c.Header(httpx.SessionChangedHeader, "changed")
+	}
+	return err
+}
+
+func writeDiscordLogin(c *gin.Context, out DiscordLoginResult) {
+	status := http.StatusOK
+	if out.UpgradeID != nil {
+		status = http.StatusAccepted
+		setDiscordUpgradeCookie(c, out.UpgradeToken, int(discordUpgradeTTL/time.Second))
+	} else {
+		httpx.SetSessionCookie(c, out.Token, out.CookieMaxAge)
+		c.Header(httpx.SessionChangedHeader, "changed")
+	}
+	resp := discordLoginResponse{
+		UpgradeID:        out.UpgradeID,
+		UpgradeExpiresAt: out.UpgradeExpiresAt,
+		GuestEnded:       toGuestEndedResponse(out.GuestEnded),
+		Account:          meAccount{ID: out.AccountID, Kind: AccountKind(out.Kind), IsAdmin: out.IsAdmin},
+		Character:        toMECharacter(out.Character),
+	}
+	c.JSON(status, resp)
+}
+
+func setDiscordUpgradeCookie(c *gin.Context, token string, maxAge int) {
+	http.SetCookie(c.Writer, &http.Cookie{
+		Name: discordUpgradeCookieName, Value: token, MaxAge: maxAge,
+		Path:     "/api/v3/auth/discord/upgrade",
+		HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode,
+	})
 }
 
 // handleLinkDiscord 處理 POST /me/identities/discord：綁定 Discord。

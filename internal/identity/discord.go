@@ -6,8 +6,18 @@ import (
 	"context"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
+
+// 訪客開始授權後若已登出或切換身分，callback 不得替新身分決定升級或註冊。
+func discordLoginSession(p principal.Principal) uuid.UUID {
+	if p.IsGuest() {
+		return p.SessionID
+	}
+	return uuid.Nil
+}
 
 // DiscordAuthorizeResult 是產生 Discord 授權網址與短效狀態 cookie 的結果。
 type DiscordAuthorizeResult struct {
@@ -27,7 +37,11 @@ func (m *Module) AuthorizeDiscord(_ context.Context, p principal.Principal, inte
 	if m.discord == nil {
 		return DiscordAuthorizeResult{}, ErrDiscordUnavailable
 	}
-	state, challenge, cookieVal, err := m.oauthState.issue(m.clock.Now(), intent, p.AccountID)
+	binding := p.AccountID
+	if intent == DiscordIntentLogin {
+		binding = discordLoginSession(p)
+	}
+	state, challenge, cookieVal, err := m.oauthState.issue(m.clock.Now(), intent, binding)
 	if err != nil {
 		return DiscordAuthorizeResult{}, err
 	}

@@ -180,6 +180,6 @@ func checkBanRevocation(t *testing.T, byAccount bool) {
 	for _, actor := range actors {
 		s.membershipRequest(t, actor, http.MethodGet, "/me", "", http.StatusUnauthorized)
 	}
-	again := s.quickLoginMember(t, "BANUSER", 80)
+	again := s.loginExistingMember(t, "BANUSER")
 	require.Equal(t, user.characterID, again.characterID)
 }

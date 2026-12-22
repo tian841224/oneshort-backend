@@ -38,7 +38,7 @@ func TestDirectPeer_ActiveAccountAndCharacter(t *testing.T) {
 
 	reg, p := registerMemberPrincipal(t, m, "DIRECT1", "1234", "玩家")
 	alt, err := m.CreateCharacter(ctx, p, identity.CreateCharacterInput{
-		Code: "DIRECT2", Name: "分身", Level: 23, JobClassID: 100,
+		Code: "DIRECT2", PlayerCode: "TEST0016", Name: "分身", Level: 23, JobClassID: 100,
 	})
 	require.NoError(t, err)
 	check(p.AccountID, alt.ID, true, true)

@@ -55,6 +55,8 @@
 | [ADR-DRAFT-41](ADR-DRAFT-41-uploaded-icons.md) | 角色與公會改用內建或上傳圖示，移除外部圖片代理（取代 ADR-DRAFT-37） | identity、guild、platform |
 | [ADR-DRAFT-42](ADR-DRAFT-42-party-chat-continuity.md) | 角色離隊後仍在房內時延續隊聊 | party、messaging、realtime |
 | [ADR-DRAFT-43](ADR-DRAFT-43-pin-attempt-retries.md) | PIN 預扣與退額重試 | identity |
+| [ADR-DRAFT-44](ADR-DRAFT-44-discord-upgrade-confirmation.md) | Discord 先辨認身分，再由原訪客確認角色並升級 | identity、HTTP 契約 |
+| [ADR-DRAFT-45](ADR-DRAFT-45-player-code-lock.md) | 玩家代碼撞碼時避免資料庫記錄鍵值 | identity、資料庫鎖 |
 
 ## 新增 ADR 的時機
 

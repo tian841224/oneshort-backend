@@ -434,6 +434,10 @@ func TestBuildFailures(t *testing.T) {
 		"未登記的 Marshaler":             {route(httpx.Route{Method: http.MethodGet, Path: "/x", Response: withMarshaler{}}), "有自訂 JSON 編碼"},
 		"專案外的具名型別":                   {route(httpx.Route{Method: http.MethodGet, Path: "/x", Response: http.Cookie{}}), "不在本專案"},
 		"Status 與 Statuses":          {route(httpx.Route{Method: http.MethodGet, Path: "/x", Response: httpx.NoContent{}, Status: 200, Statuses: []int{200}}), "只能擇一"},
+		"換發條件未宣告身分變更":                {route(httpx.Route{Method: http.MethodGet, Path: "/x", Response: httpx.NoContent{}, SessionChangedStatus: 204}), "須啟用 SessionChanged"},
+		"封禁未宣告身分變更":                  {route(httpx.Route{Method: http.MethodGet, Path: "/x", Response: httpx.NoContent{}, SessionClearedOnForbidden: true}), "須啟用 SessionChanged"},
+		"封禁回應重複":                     {route(httpx.Route{Method: http.MethodGet, Path: "/x", Response: httpx.NoContent{}, SessionChanged: true, SessionClearedOnForbidden: true, Errors: map[int]any{403: httpx.Problem{}}}), "不能另外宣告 403"},
+		"換發條件不在成功回應":                 {route(httpx.Route{Method: http.MethodGet, Path: "/x", Response: httpx.NoContent{}, SessionChanged: true, SessionChangedStatus: 200}), "須指定已宣告的成功狀態碼"},
 		"WebSocket 操作未宣告 ack":        {noAck, "未宣告 ack 型別"},
 		"iota 列舉":                    {route(httpx.Route{Method: http.MethodGet, Path: "/x", Response: withMode{}}), "iota"},
 		"成功狀態碼不在 2xx":                {route(httpx.Route{Method: http.MethodGet, Path: "/x", Response: httpx.NoContent{}, Status: 302}), "不在 2xx"},
@@ -537,6 +541,41 @@ func TestProjectContract(t *testing.T) {
 	require.Contains(t, at(t, doc, "paths", "/admin/announcements/primary", "put", "responses"), "200")
 	require.Contains(t, at(t, doc, "paths", "/admin/announcements/primary", "put", "responses"), "201")
 	require.Contains(t, schema(t, doc, "ErrorCode")["enum"], "IDENTITY_DISCORD_TAKEN")
+	require.NotContains(t, at(t, doc, "paths"), "/media/previews")
+	for _, name := range []string{"IdentityMeCurrentCharacter", "IdentityCharacterResponse"} {
+		owner := schema(t, doc, name)
+		for _, field := range []string{"icon_version", "player_code"} {
+			require.Contains(t, owner["required"], field)
+			require.ElementsMatch(t, []any{"string", "null"}, at(t, owner, "properties", field, "type"))
+		}
+	}
+	quickReq := schema(t, doc, "IdentityQuickLoginRequest")
+	require.NotContains(t, quickReq["required"], "intent")
+	require.Equal(t, "#/components/schemas/IdentityQuickLoginIntent", at(t, quickReq, "properties", "intent", "$ref"))
+	require.ElementsMatch(t, []any{"register", "login"}, schema(t, doc, "IdentityQuickLoginIntent")["enum"])
+	callback := at(t, doc, "paths", "/auth/discord/callback", "get", "responses")
+	require.Contains(t, at(t, callback, "200", "headers"), httpx.SessionChangedHeader)
+	require.NotContains(t, at(t, callback, "202"), "headers", "尚未完成升級，不應換發 session")
+	confirm := at(t, doc, "paths", "/auth/discord/upgrade", "post")
+	require.Contains(t, at(t, confirm, "responses", "200", "headers"), httpx.SessionChangedHeader)
+	require.NotContains(t, confirm, "parameters", "確認升級不接受冪等重放")
+	for _, responses := range []any{callback, at(t, confirm, "responses")} {
+		require.Equal(t, "#/components/headers/SessionChanged", at(t, responses, "403", "headers", httpx.SessionChangedHeader, "$ref"))
+		require.Equal(t, ref("Problem"), at(t, responses, "403", "content", "application/problem+json", "schema"))
+	}
+	var playerCodeSchemas []string
+	for key, value := range at(t, doc, "components", "schemas").(map[string]any) {
+		component, _ := value.(map[string]any)
+		fields, _ := component["properties"].(map[string]any)
+		if _, ok := fields["player_code"]; ok {
+			playerCodeSchemas = append(playerCodeSchemas, key)
+		}
+	}
+	require.ElementsMatch(t, []string{
+		"IdentityCreateCharacterRequest", "IdentityUpdateCharacterRequest",
+		"IdentityQuickLoginRequest", "IdentityDiscordUpgradeRequest",
+		"IdentityCharacterResponse", "IdentityMeCurrentCharacter",
+	}, playerCodeSchemas, "玩家代碼只供會員輸入與本人查看")
 	require.NotContains(t, schema(t, doc, "ErrorCode")["enum"], "IDENTITY_MERGE_REQUIRED")
 	require.NotContains(t, at(t, doc, "paths"), "/me/account-merges")
 	require.Equal(t, false, at(t, doc, "paths", "/stats/summary", "get", "x-oneshort-mounted"))

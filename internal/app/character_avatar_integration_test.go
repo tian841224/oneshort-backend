@@ -69,13 +69,14 @@ func TestCharacterAvatarAPI_SaveServeAndClear(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, bad.status)
 	require.Equal(t, apperr.CodeRequestValidationFailed, problem(t, bad).Code)
 	created, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), a.token,
-		`{"code":"AVA2","name":"分身","job_class_id":0,"level":1,"icon_base64":"`+first+`"}`)
+		`{"code":"AVA2","player_code":"AVT002","name":"分身","job_class_id":0,"level":1,"icon_base64":"`+first+`"}`)
 	require.Equal(t, http.StatusCreated, created.status, string(created.body))
 	var ch struct {
 		ID      string  `json:"id"`
 		Version *string `json:"icon_version"`
 	}
 	created.decode(t, &ch)
+	require.Contains(t, string(created.body), `"player_code":"AVT002"`)
 	require.NotNil(t, ch.Version)
 	require.NotContains(t, string(created.body), "avatar_url")
 	require.NotContains(t, string(created.body), first)
@@ -97,12 +98,13 @@ func TestCharacterAvatarAPI_SaveServeAndClear(t *testing.T) {
 	require.Equal(t, ver, *ch.Version)
 	patch(`{"icon_base64":"` + first + `"}`)
 	require.Equal(t, ver, *ch.Version)
-	patch(`{"icon_base64":"` + second + `"}`)
+	patch(`{"player_code":"icon20","icon_base64":"` + second + `"}`)
 	require.NotEqual(t, ver, *ch.Version)
 	for _, path := range []string{"/me", "/me/characters"} {
 		r, _ := s.send(t, http.MethodGet, path, randomIP(), a.token, "")
 		require.Equal(t, http.StatusOK, r.status, string(r.body))
 		require.Contains(t, string(r.body), *ch.Version)
+		require.Contains(t, string(r.body), `"player_code":"ICON20"`)
 		require.NotContains(t, string(r.body), second)
 		require.NotContains(t, string(r.body), "avatar_url")
 	}
@@ -111,6 +113,37 @@ func TestCharacterAvatarAPI_SaveServeAndClear(t *testing.T) {
 	patch(`{"icon_base64":null}`)
 	require.Nil(t, ch.Version)
 	requirePublicIcon(t, s, "/characters/"+primary+"/avatar", "", "")
+}
+
+func TestCharacterAvatarAPI_LegacyMemberConfirmsPlayerCodeWithIcon(t *testing.T) {
+	s := newIdentityServer(t)
+	a := s.member(t, "AVOLD", 10)
+	other := s.member(t, "AVOTHER", 10)
+	_, err := s.pool.Exec(t.Context(), `UPDATE identity.characters SET player_code=NULL WHERE id=$1`, a.characterID)
+	require.NoError(t, err)
+	taken, _ := s.send(t, http.MethodPatch, "/me/characters/"+other.characterID.String(), randomIP(), other.token, `{"player_code":"TAKEN1"}`)
+	require.Equal(t, http.StatusOK, taken.status)
+	path := "/me/characters/" + a.characterID.String()
+	public := "/characters/" + a.characterID.String() + "/avatar"
+	icon := iconPNG(t, 2)
+	for _, tc := range []struct {
+		body   string
+		status int
+		code   string
+	}{
+		{`{"icon_base64":"` + icon + `"}`, http.StatusBadRequest, "IDENTITY_PLAYER_CODE_INVALID"},
+		{`{"icon_base64":null}`, http.StatusBadRequest, "IDENTITY_PLAYER_CODE_INVALID"},
+		{`{"icon_base64":"` + icon + `","player_code":"taken1"}`, http.StatusConflict, "IDENTITY_PLAYER_CODE_TAKEN"},
+	} {
+		r, _ := s.send(t, http.MethodPatch, path, randomIP(), a.token, tc.body)
+		require.Equal(t, tc.status, r.status, string(r.body))
+		require.Equal(t, tc.code, problem(t, r).Code)
+		requirePublicIcon(t, s, public, "", "")
+	}
+	updated, _ := s.send(t, http.MethodPatch, path, randomIP(), a.token, `{"icon_base64":"`+icon+`","player_code":"free01"}`)
+	require.Equal(t, http.StatusOK, updated.status, string(updated.body))
+	require.Contains(t, string(updated.body), `"player_code":"FREE01"`)
+	requirePublicIcon(t, s, public, "", icon)
 }
 
 func TestCharacterAvatarAPI_RejectsInvalidAndUnauthorized(t *testing.T) {
@@ -130,7 +163,7 @@ func TestCharacterAvatarAPI_RejectsInvalidAndUnauthorized(t *testing.T) {
 	r, _ = s.send(t, http.MethodPatch, path, randomIP(), a.token, `{"name":"","icon_base64":"x"}`)
 	require.Equal(t, http.StatusBadRequest, r.status)
 	require.Equal(t, "name", problem(t, r).Errors[0].Field)
-	r, _ = s.send(t, http.MethodPost, "/me/characters", randomIP(), guest.token, `{"code":"AVA6","name":"分身","job_class_id":0,"level":1,"icon_base64":"`+icon+`"}`)
+	r, _ = s.send(t, http.MethodPost, "/me/characters", randomIP(), guest.token, `{"code":"AVA6","player_code":"AVT006","name":"分身","job_class_id":0,"level":1,"icon_base64":"`+icon+`"}`)
 	require.Equal(t, http.StatusForbidden, r.status)
 	r, _ = s.send(t, http.MethodPatch, path, randomIP(), "", body)
 	require.Equal(t, http.StatusUnauthorized, r.status)
@@ -172,7 +205,7 @@ func TestCharacterAvatarAPI_IconUploadQuota(t *testing.T) {
 	allowed, _ := s.send(t, http.MethodPatch, path, randomIP(), a.token, body)
 	require.Equal(t, http.StatusOK, allowed.status, string(allowed.body))
 	for url, create := range map[string]string{
-		"/me/characters": `{"code":"AVA8","name":"分身","job_class_id":0,"level":1,"icon_base64":"` + iconPNG(t, 1) + `"}`,
+		"/me/characters": `{"code":"AVA8","player_code":"AVT008","name":"分身","job_class_id":0,"level":1,"icon_base64":"` + iconPNG(t, 1) + `"}`,
 		"/guilds":        `{"name":"額度不足","join_mode":"OPEN","icon_base64":"` + iconPNG(t, 1) + `"}`,
 	} {
 		r, _ := s.send(t, http.MethodPost, url, ip, a.token, create)

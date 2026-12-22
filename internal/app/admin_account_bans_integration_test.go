@@ -49,7 +49,7 @@ func TestAdminAccountBans_QuickLoginAndDirectEligibility(t *testing.T) {
 	s := newAdminServer(t)
 	admin := s.contentAdmin(t, "BANISSUE")
 	user := s.quickLoginMember(t, "ACCBAN", 80)
-	other := s.quickLoginMember(t, "ACCBAN", 80)
+	other := s.loginExistingMember(t, "ACCBAN")
 	accountID := s.membershipAccount(t, user)
 	req := fmt.Sprintf(`{"account_id":%q,"reason":"違反規則"}`, accountID)
 	checkDirect := func(want bool) {
@@ -78,7 +78,7 @@ func TestAdminAccountBans_QuickLoginAndDirectEligibility(t *testing.T) {
 	s.membershipRequest(t, admin, http.MethodDelete, adminBans+"/"+ban["id"].(string), "", http.StatusNoContent)
 	checkDirect(true)
 	s.membershipRequest(t, user, http.MethodGet, "/me", "", http.StatusUnauthorized)
-	require.Equal(t, user.characterID, s.quickLoginMember(t, "ACCBAN", 80).characterID)
+	require.Equal(t, user.characterID, s.loginExistingMember(t, "ACCBAN").characterID)
 	require.Len(t, s.banPage(t, admin, "?status=LIFTED&account_id="+accountID.String()).Items, 1)
 	s.clk.Advance(7 * 24 * time.Hour)
 	require.Empty(t, s.banPage(t, admin, "?account_id="+accountID.String()).Items)

@@ -43,11 +43,20 @@ func (s identityServer) member(t *testing.T, code string, level int) partyActor 
 	return partyActor{token: res.Token, characterID: res.Character.ID}
 }
 
-// quickLoginMember 透過 HTTP 註冊或登入，涵蓋已存在的角色與帳號設定。
+// quickLoginMember 以舊版完整註冊請求建立測試會員。
 func (s identityServer) quickLoginMember(t *testing.T, code string, level int) partyActor {
 	t.Helper()
-	r, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
-		fmt.Sprintf(`{"code":%q,"pin":"1234","name":"玩家%s","job_class_id":100,"level":%d}`, code, code, level))
+	return s.requireQuickMember(t, fmt.Sprintf(`{"code":%q,"player_code":%q,"pin":"1234","name":"玩家%s","job_class_id":100,"level":%d}`, code, uuid.NewString()[:8], code, level))
+}
+
+func (s identityServer) loginExistingMember(t *testing.T, code string) partyActor {
+	t.Helper()
+	return s.requireQuickMember(t, fmt.Sprintf(`{"intent":"login","code":%q,"pin":"1234"}`, code))
+}
+
+func (s identityServer) requireQuickMember(t *testing.T, request string) partyActor {
+	t.Helper()
+	r, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "", request)
 	require.Equal(t, http.StatusOK, r.status, string(r.body))
 	var body struct {
 		Character struct {

@@ -12,6 +12,33 @@ import (
 	"github.com/google/uuid"
 )
 
+const deleteExpiredDiscordUpgradesBatch = `-- name: DeleteExpiredDiscordUpgradesBatch :execrows
+WITH target AS (
+    SELECT t.session_id
+    FROM identity.pending_discord_upgrades AS t
+    WHERE t.expires_at <= $1
+    ORDER BY t.expires_at
+    LIMIT $2::integer
+    FOR UPDATE SKIP LOCKED
+)
+DELETE FROM identity.pending_discord_upgrades AS p
+USING target
+WHERE p.session_id = target.session_id
+`
+
+type DeleteExpiredDiscordUpgradesBatchParams struct {
+	Cutoff     time.Time
+	BatchLimit int32
+}
+
+func (q *Queries) DeleteExpiredDiscordUpgradesBatch(ctx context.Context, arg DeleteExpiredDiscordUpgradesBatchParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredDiscordUpgradesBatch, arg.Cutoff, arg.BatchLimit)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteExpiredGuestAccount = `-- name: DeleteExpiredGuestAccount :execrows
 DELETE FROM identity.accounts AS a
 WHERE a.id = $1

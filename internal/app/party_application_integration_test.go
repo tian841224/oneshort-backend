@@ -742,7 +742,7 @@ func TestPartyApplication_LeaderAccountSkipsPassword(t *testing.T) {
 	pb, _ := s.createParty(t, leader, createBody(leader.characterID, raid, `"requires_password":true`, `"password":"1234"`), http.StatusCreated)
 
 	r, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), leader.token,
-		`{"code":"LPWLEAD2","name":"隊長小號","job_class_id":100,"level":60}`)
+		`{"player_code":"TEST0064","code":"LPWLEAD2","name":"隊長小號","job_class_id":100,"level":60}`)
 	require.Equal(t, http.StatusCreated, r.status, string(r.body))
 	var created struct {
 		ID uuid.UUID `json:"id"`
@@ -980,7 +980,7 @@ func TestPartyApplication_LeaderStatusChangesAfterPrecheck(t *testing.T) {
 		pb, _ := s.createParty(t, leader, createBody(leader.characterID, raid, `"requires_password":true`, `"password":"right"`), http.StatusCreated)
 		applicant := s.member(t, "LSCAPPL1", 60)
 		r, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), applicant.token,
-			`{"code":"LSCAPPL2","name":"小號","job_class_id":100,"level":60}`)
+			`{"player_code":"TEST0065","code":"LSCAPPL2","name":"小號","job_class_id":100,"level":60}`)
 		require.Equal(t, http.StatusCreated, r.status, string(r.body))
 		var alt struct {
 			ID uuid.UUID `json:"id"`

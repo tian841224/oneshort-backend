@@ -278,6 +278,15 @@ func (g *generator) responses(r httpx.Route) (object, error) {
 		return nil, fmt.Errorf("路由同時填了 Status 與 Statuses，只能擇一")
 	}
 
+	if r.SessionChangedStatus != 0 {
+		if !r.SessionChanged {
+			return nil, fmt.Errorf("指定 SessionChangedStatus 時須啟用 SessionChanged")
+		}
+		if !slices.Contains(statuses, r.SessionChangedStatus) {
+			return nil, fmt.Errorf("SessionChangedStatus 須指定已宣告的成功狀態碼")
+		}
+	}
+
 	idem := r.AcceptsIdempotencyKey()
 	out := object{
 		"default": withHeaders(object{
@@ -293,7 +302,7 @@ func (g *generator) responses(r httpx.Route) (object, error) {
 		if err != nil {
 			return nil, err
 		}
-		resp := withHeaders(object{"description": desc}, successHeaders(r))
+		resp := withHeaders(object{"description": desc}, successHeaders(r, st))
 		if _, img := r.Response.(httpx.Image); img {
 			resp["content"] = imageContent()
 		} else if !noContent {
@@ -334,6 +343,21 @@ func (g *generator) responses(r httpx.Route) (object, error) {
 			"content": object{"application/problem+json": object{"schema": object{"anyOf": []any{refTo("Problem"), s}}}},
 		}, replayHeader(idem))
 	}
+	if r.SessionClearedOnForbidden {
+		if !r.SessionChanged {
+			return nil, fmt.Errorf("指定 SessionClearedOnForbidden 時須啟用 SessionChanged")
+		}
+		key := fmt.Sprint(http.StatusForbidden)
+		if _, dup := out[key]; dup {
+			return nil, fmt.Errorf("指定 SessionClearedOnForbidden 時不能另外宣告 403")
+		}
+		h := object{httpx.SessionChangedHeader: refComponent("headers", "SessionChanged")}
+		maps.Copy(h, replayHeader(idem))
+		out[key] = withHeaders(object{
+			"description": "拒絕請求。只有封禁導致原訪客身分結束時，才清除 session 和升級授權 cookie 並帶 X-Oneshort-Session: changed。",
+			"content":     object{"application/problem+json": object{"schema": refTo("Problem")}},
+		}, h)
+	}
 	return out, nil
 }
 
@@ -355,12 +379,12 @@ func withHeaders(resp, h object) object {
 }
 
 // successHeaders 回傳成功回應可能帶的標頭。
-func successHeaders(r httpx.Route) object {
+func successHeaders(r httpx.Route, status int) object {
 	h := replayHeader(r.AcceptsIdempotencyKey())
 	if h == nil {
 		h = object{}
 	}
-	if r.SessionChanged {
+	if r.SessionChanged && (r.SessionChangedStatus == 0 || r.SessionChangedStatus == status) {
 		h[httpx.SessionChangedHeader] = refComponent("headers", "SessionChanged")
 	}
 	return h
@@ -369,6 +393,7 @@ func successHeaders(r httpx.Route) object {
 // statusDescriptions 是回應說明（OpenAPI description 依慣例用繁體中文）；用到新的狀態碼時補上。
 var statusDescriptions = map[int]string{
 	http.StatusOK:                    "成功",
+	http.StatusAccepted:              "已受理，等待確認",
 	http.StatusCreated:               "已建立",
 	http.StatusNoContent:             "成功，無內容",
 	http.StatusBadRequest:            "請求不合法",

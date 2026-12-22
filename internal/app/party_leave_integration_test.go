@@ -20,7 +20,7 @@ import (
 
 func (s identityServer) leaveAlt(t *testing.T, owner partyActor, code string) partyActor {
 	t.Helper()
-	res, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), owner.token, fmt.Sprintf(`{"code":%q,"name":"分身","job_class_id":100,"level":60}`, code))
+	res, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), owner.token, fmt.Sprintf(`{"code":%q,"player_code":%q,"name":"分身","job_class_id":100,"level":60}`, code, uuid.NewString()[:8]))
 	require.Equal(t, http.StatusCreated, res.status, string(res.body))
 	var ch struct {
 		ID uuid.UUID `json:"id"`

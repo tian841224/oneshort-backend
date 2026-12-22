@@ -270,6 +270,52 @@ func TestLogout_RevokesSessionAndExpiresGuest(t *testing.T) {
 	require.True(t, clk.Now().Add(-time.Minute).Equal(*expiredAt), "已過期的訪客不重寫時間")
 }
 
+func TestUpgradeGuest_RevokesEveryOldSession(t *testing.T) {
+	for _, method := range []string{"quick", "discord"} {
+		t.Run(method, func(t *testing.T) {
+			ctx := t.Context()
+			m, dc, pool, clk, sent := newDiscordModule(t)
+			guest := newGuest(t, m)
+			caller, err := m.Resolve(ctx, guest.Token)
+			require.NoError(t, err)
+			secondID := uuid.New()
+			secondToken, hash, err := crypto.NewToken()
+			require.NoError(t, err)
+			_, err = pool.Exec(ctx, `INSERT INTO identity.sessions
+				(id, token_hash, account_id, current_character_id, created_at, last_seen_at, expires_at)
+				VALUES ($1, $2, $3, $4, $5, $5, $6)`, secondID, hash, guest.AccountID, guest.CharacterID, clk.Now(), clk.Now().Add(time.Hour))
+			require.NoError(t, err)
+			other, err := m.Resolve(ctx, secondToken)
+			require.NoError(t, err)
+			require.True(t, other.IsGuest())
+			var memberToken string
+			if method == "quick" {
+				out, err := m.QuickLogin(ctx, caller, quickRegisterInput("TWOSESS", "1234", "升級角色"))
+				require.NoError(t, err)
+				memberToken = out.Token
+			} else {
+				out, _ := discordLoginAs(t, m, dc, caller, "upgrade-two-sessions")
+				memberToken = out.Token
+			}
+
+			for _, token := range []string{guest.Token, secondToken} {
+				p, err := m.Resolve(ctx, token)
+				require.NoError(t, err)
+				require.False(t, p.HasSession())
+			}
+			require.ElementsMatch(t, []uuid.UUID{caller.SessionID, secondID}, sent.sessions())
+			for _, id := range []uuid.UUID{caller.SessionID, secondID} {
+				require.NotNil(t, readSession(t, pool, id).revokedAt)
+			}
+			member, err := m.Resolve(ctx, memberToken)
+			require.NoError(t, err)
+			require.True(t, member.IsMember())
+			require.Equal(t, guest.AccountID, member.AccountID)
+			require.Equal(t, guest.CharacterID, member.CharacterID)
+		})
+	}
+}
+
 func TestEndGuest_RevokesAllGuestSessionsOnly(t *testing.T) {
 	for _, action := range []string{"logout", "quick", "discord"} {
 		t.Run(action, func(t *testing.T) {

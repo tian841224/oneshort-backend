@@ -6,17 +6,78 @@ package identity_test
 
 import (
 	"context"
+	"io"
+	"log/slog"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tian841224/oneshort-backend/internal/identity"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
+
+// afterReadSnapshot 在同一筆唯讀交易已取得快照後，讓另一個連線完成升級。
+type afterReadSnapshot struct {
+	db.TxRunner
+	after func(context.Context, db.Tx) error
+}
+
+func (r *afterReadSnapshot) RunReadOnly(ctx context.Context, fn db.TxFunc) error {
+	return r.TxRunner.RunReadOnly(ctx, func(ctx context.Context, tx db.Tx) error {
+		if after := r.after; after != nil {
+			r.after = nil
+			if err := after(ctx, tx); err != nil {
+				return err
+			}
+		}
+		return fn(ctx, tx)
+	})
+}
+
+func TestListMyCharacters_GuestUpgradeUsesSingleSnapshot(t *testing.T) {
+	m, pool, clk := newModule(t)
+	guest := newGuest(t, m)
+	ctx := t.Context()
+	p, err := m.Resolve(ctx, guest.Token)
+	require.NoError(t, err)
+	runner := &afterReadSnapshot{TxRunner: db.NewRunner(pool, db.Hooks{})}
+	reader := identity.New(identity.Deps{
+		Pool: pool, Tx: runner, Clock: clk, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Sessions: &recordingBroadcaster{}, PINPepper: "test-pin-pepper",
+	})
+	var member identity.QuickLoginResult
+	runner.after = func(readCtx context.Context, tx db.Tx) error {
+		if _, err := reader.GetCurrentPrincipal(readCtx, tx, p); err != nil {
+			return err
+		}
+		registration := quickRegisterInput("SNAP1", "1234", "新會員")
+		registration.PlayerCode = "HIDDEN01"
+		var upgradeErr error
+		member, upgradeErr = m.QuickLogin(ctx, p, registration)
+		return upgradeErr
+	}
+
+	list, err := reader.ListMyCharacters(ctx, p)
+	require.NoError(t, err)
+	require.Equal(t, guest.AccountID, member.AccountID, "唯讀快照建立後由另一個連線完成升級")
+	require.Len(t, list, 1)
+	require.Nil(t, list[0].PlayerCode)
+	require.Nil(t, list[0].Code)
+	_, err = reader.ListMyCharacters(ctx, p)
+	testkit.RequireCode(t, err, apperr.CodeAccessSessionRequired)
+	current, err := reader.Resolve(ctx, member.Token)
+	require.NoError(t, err)
+	list, err = reader.ListMyCharacters(ctx, current)
+	require.NoError(t, err)
+	require.Len(t, list, 1)
+	require.NotNil(t, list[0].PlayerCode)
+	require.Equal(t, "HIDDEN01", *list[0].PlayerCode)
+}
 
 func TestGetCurrentPrincipal_UsesCallerSnapshot(t *testing.T) {
 	m, pool, _ := newModule(t)

@@ -12,10 +12,14 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
+	"github.com/tian841224/oneshort-backend/internal/kernel/opt"
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 	"github.com/tian841224/oneshort-backend/internal/platform/ratelimit"
 )
+
+// 角色回應新增必要的 player_code，三條寫入路由不能重放缺少該欄位的舊回應。
+const characterReplayVersion = "player-code-v1"
 
 // Routes 是 identity 的全部路由，組裝根掛在 /api/v3 下。
 func (m *Module) Routes() []httpx.Route {
@@ -30,7 +34,12 @@ func (m *Module) Routes() []httpx.Route {
 		},
 		{
 			Method: http.MethodGet, Path: "/auth/discord/callback", Access: httpx.AccessPublic, RateLimit: ratelimit.Login, Handler: m.handleDiscordCallback,
-			Query: discordCallbackQuery{}, Response: discordLoginResponse{}, SessionChanged: true,
+			Query: discordCallbackQuery{}, Response: discordLoginResponse{}, SessionChanged: true, SessionClearedOnForbidden: true, ExplicitSessionCookie: true,
+			Statuses: []int{http.StatusOK, http.StatusAccepted}, SessionChangedStatus: http.StatusOK,
+		},
+		{
+			Method: http.MethodPost, Path: "/auth/discord/upgrade", Access: httpx.AccessSession, RateLimit: ratelimit.Login, Handler: m.handleDiscordUpgrade,
+			Request: discordUpgradeRequest{}, Response: discordLoginResponse{}, SessionChanged: true, SessionClearedOnForbidden: true, ExplicitSessionCookie: true,
 		},
 		{
 			Method: http.MethodGet, Path: "/auth/quick-login/status", Access: httpx.AccessPublic, RateLimit: ratelimit.PublicQuery, Handler: m.handleQuickLoginStatus,
@@ -38,7 +47,7 @@ func (m *Module) Routes() []httpx.Route {
 		},
 		{
 			Method: http.MethodPost, Path: "/auth/quick-login", Access: httpx.AccessPublic, RateLimit: ratelimit.Login, Handler: m.handleQuickLogin,
-			Request: quickLoginRequest{}, Response: quickLoginResponse{}, SessionChanged: true,
+			Request: quickLoginRequest{}, Response: quickLoginResponse{}, SessionChanged: true, ExplicitSessionCookie: true,
 		},
 		{
 			Method: http.MethodPost, Path: "/auth/logout", Access: httpx.AccessPublic, Handler: m.handleLogout,
@@ -49,9 +58,9 @@ func (m *Module) Routes() []httpx.Route {
 			Response: meResponse{},
 		},
 		{
-			Method: http.MethodPatch, Path: "/me/session", Access: httpx.AccessSession, Handler: m.handleSwitchSessionCharacter,
+			Method: http.MethodPatch, Path: "/me/session", Access: httpx.AccessSession, Handler: m.handleSwitchSessionCharacter, AuthorizeReplay: m.handleCharacterReplay,
 			Request: updateSessionRequest{}, Response: updateSessionResponse{},
-			ReplayVersion: "icon-v1",
+			ReplayVersion: characterReplayVersion,
 		},
 		{
 			Method: http.MethodPut, Path: "/me/pin", Access: httpx.AccessMember, Handler: m.handleUpdatePIN,
@@ -62,14 +71,14 @@ func (m *Module) Routes() []httpx.Route {
 			Response: characterList{},
 		},
 		{
-			Method: http.MethodPost, Path: "/me/characters", Access: httpx.AccessMember, Handler: m.handleCreateCharacter,
+			Method: http.MethodPost, Path: "/me/characters", Access: httpx.AccessMember, Handler: m.handleCreateCharacter, AuthorizeReplay: m.handleCharacterReplay,
 			Request: createCharacterRequest{}, Response: characterResponse{}, Status: http.StatusCreated,
-			ReplayVersion: "icon-v1",
+			ReplayVersion: characterReplayVersion,
 		},
 		{
-			Method: http.MethodPatch, Path: "/me/characters/:characterId", Access: httpx.AccessSession, Handler: m.handleUpdateCharacter,
+			Method: http.MethodPatch, Path: "/me/characters/:characterId", Access: httpx.AccessSession, Handler: m.handleUpdateCharacter, AuthorizeReplay: m.handleCharacterReplay,
 			URI: characterURI{}, Request: updateCharacterRequest{}, Response: characterResponse{},
-			ReplayVersion: "icon-v1",
+			ReplayVersion: characterReplayVersion,
 		},
 		{
 			Method: http.MethodDelete, Path: "/me/characters/:characterId", Access: httpx.AccessMember, Handler: m.handleDeleteCharacter,
@@ -178,6 +187,7 @@ type sessionItem struct {
 // meCurrentCharacter 是 GET /me 的目前角色與上傳圖示版本。
 type meCurrentCharacter struct {
 	meCharacter
+	PlayerCode  *string   `json:"player_code" doc:"僅本人可查看的遊戲玩家代碼，未填時為 null，不作登入或身分驗證。"`
 	UpdatedAt   time.Time `json:"updated_at"`
 	IconVersion *string   `json:"icon_version" doc:"上傳圖示的版本。null 時顯示內建 ICON，毋須發送圖片請求。有版本時在公開讀取網址附加 ?v={icon_version}。"`
 }
@@ -211,6 +221,7 @@ func (m *Module) handleGetMe(c *gin.Context) error {
 				characterItem: characterItem{ID: ch.ID, Name: ch.Name, JobClassID: ch.JobClassID, Level: ch.Level},
 				Code:          ch.Code,
 			},
+			PlayerCode:  ch.PlayerCode,
 			UpdatedAt:   ch.UpdatedAt.UTC(),
 			IconVersion: ch.IconVersion,
 		}
@@ -243,11 +254,13 @@ func (m *Module) handleQuickLoginStatus(c *gin.Context) error {
 }
 
 type quickLoginRequest struct {
-	Code       *string `json:"code" binding:"required" contract:"minLength=1,maxLength=8" doc:"伺服器去掉前後空白後必須是 1 到 8 個半形英數字，小寫字母會轉成大寫。"`
-	PIN        *string `json:"pin" binding:"required" contract:"pattern=^[0-9]{4,6}$" doc:"4 到 6 位半形數字，不去除空白。"`
-	Name       *string `json:"name" contract:"minLength=1,maxLength=20" doc:"只在代碼尚未註冊（新註冊）時檢查。名稱長度以原始輸入的字元數計算，上限 20 字；去掉前後空白後不能是空的，儲存的是去掉前後空白後的值。"`
-	JobClassID *int16  `json:"job_class_id" contract:"minimum=0" doc:"只在代碼尚未註冊（新註冊）時檢查。必須是存在的職業。"`
-	Level      *int    `json:"level" contract:"minimum=1,maximum=200" doc:"只在代碼尚未註冊（新註冊）時檢查。"`
+	Intent     opt.Optional[QuickLoginIntent] `json:"intent" contract:"nonnull" doc:"register 只註冊或原地升級。角色代碼已占用時回 409 IDENTITY_CODE_TAKEN，保留訪客，請換碼重試。login 只登入既有帳號，查無代碼回 401 IDENTITY_INVALID_CREDENTIALS。省略時，若同時提供 name、job_class_id（含 0）、level 則視為註冊，否則沿用舊版依代碼狀態判斷的流程。"`
+	PlayerCode string                         `json:"player_code" contract:"minLength=6,maxLength=8,pattern=^[A-Za-z0-9]{6,8}$" doc:"只在新註冊或訪客原地升級時必填。去除頭尾空白後須為 6 到 8 碼半形英數字，統一大寫，全站唯一。登入既有帳號時忽略。"`
+	Code       *string                        `json:"code" binding:"required" contract:"minLength=1,maxLength=8" doc:"伺服器去掉前後空白後必須是 1 到 8 個半形英數字，小寫字母會轉成大寫。"`
+	PIN        *string                        `json:"pin" binding:"required" contract:"pattern=^[0-9]{4,6}$" doc:"4 到 6 位半形數字，不去除空白。"`
+	Name       *string                        `json:"name" contract:"minLength=1,maxLength=20" doc:"僅註冊或訪客原地升級時必填並檢查。名稱長度以原始輸入的字元數計算，上限 20 字；去掉前後空白後不能是空的，儲存的是去掉前後空白後的值。"`
+	JobClassID *int16                         `json:"job_class_id" contract:"minimum=0" doc:"僅註冊或訪客原地升級時必填並檢查。必須是存在的職業。"`
+	Level      *int                           `json:"level" contract:"minimum=1,maximum=200" doc:"僅註冊或訪客原地升級時必填並檢查。"`
 }
 
 type quickLoginCharacterItem struct {
@@ -278,13 +291,24 @@ type quickLoginResponse struct {
 // 以已停用角色的代碼登入時沒有目前角色，character 為 null。
 func (m *Module) handleQuickLogin(c *gin.Context) error {
 	var req quickLoginRequest
-	if err := httpx.BindJSON(c, &req); err != nil {
+	if err := httpx.BindStrictJSON(c, &req); err != nil {
 		return err
+	}
+	var intent opt.Optional[QuickLoginIntent]
+	if req.Intent.IsSet() {
+		raw, _ := req.Intent.Value()
+		parsed, err := ParseQuickLoginIntent(string(raw))
+		if err != nil {
+			return err
+		}
+		intent = opt.Of(parsed)
 	}
 	ctx := c.Request.Context()
 	out, err := m.QuickLogin(ctx, principal.From(ctx), QuickLoginInput{
+		Intent:     intent,
 		Code:       *req.Code,
 		PIN:        *req.PIN,
+		PlayerCode: req.PlayerCode,
 		Name:       req.Name,
 		JobClassID: req.JobClassID,
 		Level:      req.Level,

@@ -178,6 +178,26 @@ func TestNormalizeCode_RejectsInvalid(t *testing.T) {
 	}
 }
 
+func TestNormalizePlayerCode(t *testing.T) {
+	for raw, want := range map[string]string{
+		"abcXYZ":      "ABCXYZ",
+		"00001234":    "00001234",
+		"\t ab12cd\n": "AB12CD",
+		"　aB3dE67F　":  "AB3DE67F",
+	} {
+		got, err := normalizePlayerCode(raw)
+		require.NoError(t, err, raw)
+		require.Equal(t, want, got)
+	}
+	for _, raw := range []string{"", " ", "12345", "123456789", "ＡＢＣ１２３", "A B123", "A-1234", "ſ12345", "K12345", "ı12345"} {
+		_, err := normalizePlayerCode(raw)
+		testkit.RequireCode(t, err, "IDENTITY_PLAYER_CODE_INVALID")
+		ae, _ := apperr.As(err)
+		require.Len(t, ae.Fields, 1)
+		require.Equal(t, "player_code", ae.Fields[0].Field)
+	}
+}
+
 func TestValidatePIN(t *testing.T) {
 	for _, valid := range []string{"0000", "1234", "12345", "999999"} {
 		require.NoError(t, validatePIN(valid), valid)
@@ -237,17 +257,18 @@ func newProfile(name string, jobClassID int16, lvl int) (profile, error) {
 
 func TestValidateCharacterPatch_AcceptsOmittedAndValidFields(t *testing.T) {
 	empty, err := validateCharacterPatch(
-		opt.Absent[string](), opt.Absent[string](), opt.Absent[int16](), opt.Absent[int](), opt.Absent[bool](),
+		opt.Absent[string](), opt.Absent[string](), opt.Absent[string](), opt.Absent[int16](), opt.Absent[int](), opt.Absent[bool](),
 	)
 	require.NoError(t, err)
 	require.False(t, empty.name.IsSet())
 	require.False(t, empty.code.IsSet())
+	require.False(t, empty.playerCode.IsSet())
 	require.False(t, empty.jobClassID.IsSet())
 	require.False(t, empty.level.IsSet())
 	require.False(t, empty.isActive.IsSet())
 
 	full, err := validateCharacterPatch(
-		opt.Of("  新名字  "), opt.Of(" ab12 "), opt.Of[int16](0), opt.Of(200), opt.Of(false),
+		opt.Of("  新名字  "), opt.Of(" ab12 "), opt.Of(" xyz789 "), opt.Of[int16](0), opt.Of(200), opt.Of(false),
 	)
 	require.NoError(t, err)
 	name, ok := full.name.Value()
@@ -256,6 +277,9 @@ func TestValidateCharacterPatch_AcceptsOmittedAndValidFields(t *testing.T) {
 	code, ok := full.code.Value()
 	require.True(t, ok)
 	require.Equal(t, "AB12", code)
+	playerCode, ok := full.playerCode.Value()
+	require.True(t, ok)
+	require.Equal(t, "XYZ789", playerCode)
 	job, ok := full.jobClassID.Value()
 	require.True(t, ok)
 	require.Equal(t, int16(0), job)
@@ -291,7 +315,7 @@ func TestValidateCharacterPatch_RejectsNullAndInvalidValues(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			_, err := validateCharacterPatch(tc.name, tc.code, tc.job, tc.level, tc.isActive)
+			_, err := validateCharacterPatch(tc.name, tc.code, opt.Absent[string](), tc.job, tc.level, tc.isActive)
 			testkit.RequireCode(t, err, tc.wantCode)
 			ae, _ := apperr.As(err)
 			require.Len(t, ae.Fields, 1)
@@ -341,6 +365,51 @@ func TestCharacterAndPINPolicies(t *testing.T) {
 
 	require.NoError(t, canSelectCharacter(false))
 	testkit.RequireCode(t, canSelectCharacter(true), ErrCharacterUnavailable.Code)
+}
+
+func TestParseQuickLoginIntent(t *testing.T) {
+	for raw, want := range map[string]QuickLoginIntent{"register": QuickLoginIntentRegister, "login": QuickLoginIntentLogin} {
+		got, err := ParseQuickLoginIntent(raw)
+		require.NoError(t, err)
+		require.Equal(t, want, got)
+		require.True(t, got.Valid())
+	}
+	for _, raw := range []string{"", "LOGIN", " register", "link"} {
+		_, err := ParseQuickLoginIntent(raw)
+		testkit.RequireCode(t, err, apperr.CodeRequestValidationFailed)
+		require.False(t, QuickLoginIntent(raw).Valid())
+	}
+}
+
+func TestQuickLoginIntent_Resolution(t *testing.T) {
+	name, job, level := "玩家", int16(0), 1
+	legacy := QuickLoginInput{Name: &name, JobClassID: &job, Level: &level}
+	got, err := legacy.resolvedIntent()
+	require.NoError(t, err)
+	require.Equal(t, QuickLoginIntentRegister, got)
+	legacy.Intent = opt.Of(QuickLoginIntentLogin)
+	got, err = legacy.resolvedIntent()
+	require.NoError(t, err)
+	require.Equal(t, QuickLoginIntentLogin, got)
+
+	for _, in := range []QuickLoginInput{
+		{}, {Name: &name, JobClassID: &job}, {Name: &name, Level: &level}, {JobClassID: &job, Level: &level},
+	} {
+		got, err = in.resolvedIntent()
+		require.NoError(t, err)
+		require.Empty(t, got, "舊版只有部分角色資料時保留原流程")
+		in.Intent = opt.Of(QuickLoginIntentRegister)
+		got, err = in.resolvedIntent()
+		require.NoError(t, err)
+		require.Equal(t, QuickLoginIntentRegister, got)
+	}
+	for _, invalid := range []opt.Optional[QuickLoginIntent]{
+		opt.Null[QuickLoginIntent](), opt.Of(QuickLoginIntent("")), opt.Of(QuickLoginIntent("REGISTER")),
+	} {
+		legacy.Intent = invalid
+		_, err = legacy.resolvedIntent()
+		testkit.RequireCode(t, err, apperr.CodeRequestValidationFailed)
+	}
 }
 
 func TestParseDiscordIntent(t *testing.T) {

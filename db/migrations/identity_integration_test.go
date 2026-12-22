@@ -79,6 +79,63 @@ func mustExec(t *testing.T, tx pgx.Tx, sql string, args ...any) {
 	require.NoError(t, exec(tx, sql, args...))
 }
 
+func TestIdentitySchema_PlayerCodeMigration(t *testing.T) {
+	pool := identityDB(t)
+	ctx := t.Context()
+	m, err := db.NewMigrator(pool)
+	require.NoError(t, err)
+	defer func() { _ = m.Close() }()
+	const previous = 20261221120000
+	require.NoError(t, m.DownTo(ctx, previous))
+	owner, id := newID(), newID()
+	_, err = pool.Exec(ctx, `INSERT INTO identity.accounts (id, kind, created_at) VALUES ($1, 'MEMBER', $2)`, owner, now)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, insertCharacter, id, owner, "ORIGIN", "既有角色", jobClassID, 100, true)
+	require.NoError(t, err)
+	icon := []byte{1, 2, 3}
+	_, err = pool.Exec(ctx, `INSERT INTO identity.character_icons (character_id, content_type, data) VALUES ($1, $2, $3)`, id, "image/png", icon)
+	require.NoError(t, err)
+	require.NoError(t, m.Up(ctx))
+	var storedIcon []byte
+	require.NoError(t, pool.QueryRow(ctx, `SELECT data FROM identity.character_icons WHERE character_id = $1`, id).Scan(&storedIcon))
+	require.Equal(t, icon, storedIcon)
+	var loginCode string
+	var playerCode *string
+	const read = `SELECT code, player_code FROM identity.characters WHERE id = $1`
+	require.NoError(t, pool.QueryRow(ctx, read, id).Scan(&loginCode, &playerCode))
+	require.Equal(t, "ORIGIN", loginCode)
+	require.Nil(t, playerCode)
+	_, err = pool.Exec(ctx, `UPDATE identity.characters SET player_code = 'GAME01' WHERE id = $1`, id)
+	require.NoError(t, err)
+	require.ErrorContains(t, m.DownTo(ctx, previous), "仍有角色使用玩家代碼")
+	require.NoError(t, pool.QueryRow(ctx, read, id).Scan(&loginCode, &playerCode))
+	require.Equal(t, "ORIGIN", loginCode)
+	require.Equal(t, "GAME01", *playerCode)
+}
+
+func TestIdentitySchema_PlayerCode(t *testing.T) {
+	pool := identityDB(t)
+	const setCode = `UPDATE identity.characters SET player_code = $2 WHERE id = $1`
+	for _, invalid := range []string{"ABCDE", "ABCDEFGHI", " abcdef", "abcdef", "ＡＢＣ１２３", "ABC 123", "AB_123"} {
+		t.Run(invalid, func(t *testing.T) {
+			err := inTx(t, pool, func(tx pgx.Tx, f fixture) error {
+				return exec(tx, setCode, f.memberChar, invalid)
+			})
+			require.True(t, db.IsCheckViolation(err, "characters_player_code_ck"), "%v", err)
+		})
+	}
+	t.Run("停用仍占用玩家代碼", func(t *testing.T) {
+		err := inTx(t, pool, func(tx pgx.Tx, f fixture) error {
+			mustExec(t, tx, setCode, f.memberChar, "ABC123")
+			mustExec(t, tx, `UPDATE identity.characters SET deleted_at = now(), is_primary = false WHERE id = $1`, f.memberChar)
+			second := newID()
+			mustExec(t, tx, insertCharacter, second, f.member, "SECOND", "分身", jobClassID, 1, false)
+			return exec(tx, setCode, second, "ABC123")
+		})
+		require.True(t, db.IsUniqueViolation(err, "characters_player_code_uq"), "%v", err)
+	})
+}
+
 // TestIdentitySchema_RejectsInvalidRows：每個情境寫入一筆違規資料，必須被指定的約束擋下。
 func TestIdentitySchema_RejectsInvalidRows(t *testing.T) {
 	pool := identityDB(t)

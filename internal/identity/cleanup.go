@@ -29,7 +29,7 @@ const (
 )
 
 // ExpireInactiveGuests 掃描已無有效 session 的訪客帳號，包含先前遺留的隊伍資格，
-// 逐筆在獨立交易內鎖定並重驗條件後標記過期，回傳本次實際過期的帳號數。
+// 逐筆在獨立交易內鎖定並重驗條件後標記過期，同時清除過期的 Discord 升級授權。回傳實際過期的帳號數。
 func (m *Module) ExpireInactiveGuests(ctx context.Context) (int, error) {
 	now := m.clock.Now()
 	expired, err := m.runAccountCleanup(
@@ -47,7 +47,12 @@ func (m *Module) ExpireInactiveGuests(ctx context.Context) (int, error) {
 	if err == nil && expired > 0 {
 		m.logger.InfoContext(ctx, "訪客過期清理完成", slog.Int("expired_count", expired))
 	}
-	return expired, err
+	_, grantErr := m.deleteInBatches(ctx, "刪除過期的 Discord 升級授權", func(ctx context.Context, tx db.Tx) (int64, error) {
+		return sqlcgen.New(tx).DeleteExpiredDiscordUpgradesBatch(ctx, sqlcgen.DeleteExpiredDiscordUpgradesBatchParams{
+			Cutoff: now, BatchLimit: cleanupDeleteBatchSize,
+		})
+	})
+	return expired, errors.Join(err, grantErr)
 }
 
 func (m *Module) expireGuestAccountIfInactive(ctx context.Context, id uuid.UUID) (bool, error) {

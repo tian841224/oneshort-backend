@@ -28,6 +28,7 @@ import (
 // CreateCharacterInput 是建立會員角色的輸入。
 type CreateCharacterInput struct {
 	Code       string
+	PlayerCode string
 	Name       string
 	JobClassID int16
 	Level      int
@@ -41,6 +42,7 @@ type UpdateCharacterInput struct {
 	CharacterID uuid.UUID
 	Name        opt.Optional[string]
 	Code        opt.Optional[string]
+	PlayerCode  opt.Optional[string]
 	JobClassID  opt.Optional[int16]
 	Level       opt.Optional[int]
 	IsActive    opt.Optional[bool]
@@ -56,6 +58,10 @@ func (m *Module) CreateCharacter(ctx context.Context, p principal.Principal, in 
 		return Character{}, apperr.ErrSessionRequired
 	}
 	code, err := NormalizeCode(in.Code)
+	if err != nil {
+		return Character{}, err
+	}
+	playerCode, err := normalizePlayerCode(in.PlayerCode)
 	if err != nil {
 		return Character{}, err
 	}
@@ -96,12 +102,16 @@ func (m *Module) CreateCharacter(ctx context.Context, p principal.Principal, in 
 		if err != nil {
 			return fmt.Errorf("identity.CreateCharacter: 鎖定角色失敗: %w", err)
 		}
+		if err := checkPlayerCodeAvailable(ctx, q, &playerCode); err != nil {
+			return err
+		}
 		firstActive := !hasActiveCharacter(chars)
 		now := m.clock.Now()
 		err = q.CreateCharacter(ctx, sqlcgen.CreateCharacterParams{
 			ID:         characterID,
 			AccountID:  p.AccountID,
 			Code:       &code,
+			PlayerCode: &playerCode,
 			Name:       prof.name,
 			JobClassID: prof.jobClassID,
 			Level:      prof.level,
@@ -134,6 +144,7 @@ func (m *Module) CreateCharacter(ctx context.Context, p principal.Principal, in 
 			ID:         characterID,
 			AccountID:  p.AccountID,
 			Code:       &code,
+			PlayerCode: &playerCode,
 			Name:       prof.name,
 			JobClassID: prof.jobClassID,
 			Level:      prof.level,
@@ -169,7 +180,7 @@ func (m *Module) UpdateCharacter(ctx context.Context, p principal.Principal, in 
 	}
 	var icon *iconfile.Image
 	if raw, ok := in.IconBase64.Value(); ok {
-		if _, err := validateCharacterPatch(in.Name, in.Code, in.JobClassID, in.Level, in.IsActive); err != nil {
+		if _, err := validateCharacterPatch(in.Name, in.Code, in.PlayerCode, in.JobClassID, in.Level, in.IsActive); err != nil {
 			return Character{}, err
 		}
 		var err error
@@ -195,10 +206,10 @@ func (m *Module) UpdateCharacter(ctx context.Context, p principal.Principal, in 
 			staleSession = stale
 			return err
 		}
-		if err := canUpdateCharacterFields(principal.Kind(acc.Kind), in.Code.IsSet(), in.IsActive.IsSet()); err != nil {
+		if err := canUpdateCharacterFields(principal.Kind(acc.Kind), in.Code.IsSet() || in.PlayerCode.IsSet(), in.IsActive.IsSet()); err != nil {
 			return err
 		}
-		patch, err := validateCharacterPatch(in.Name, in.Code, in.JobClassID, in.Level, in.IsActive)
+		patch, err := validateCharacterPatch(in.Name, in.Code, in.PlayerCode, in.JobClassID, in.Level, in.IsActive)
 		if err != nil {
 			return err
 		}
@@ -215,6 +226,13 @@ func (m *Module) UpdateCharacter(ctx context.Context, p principal.Principal, in 
 		newCode := target.Code
 		if v, ok := patch.code.Value(); ok {
 			newCode = &v
+		}
+		newPlayerCode := patch.playerCode.Apply(target.PlayerCode)
+		// 舊會員仍可停用角色；編輯資料或重新啟用時才需要補碼。
+		reactivating, _ := patch.isActive.Value()
+		editing := patch.name.IsSet() || patch.code.IsSet() || patch.jobClassID.IsSet() || patch.level.IsSet() || in.IconBase64.IsSet()
+		if principal.Kind(acc.Kind) == principal.KindMember && newPlayerCode == nil && (reactivating || editing) {
+			return missingPlayerCode()
 		}
 		newName := target.Name
 		if v, ok := patch.name.Value(); ok {
@@ -254,13 +272,19 @@ func (m *Module) UpdateCharacter(ctx context.Context, p principal.Principal, in 
 				return err
 			}
 		}
-		if !iconChanged && !deactivated && characterUnchanged(target, newCode, newName, newJobClassID, newLevel, newIsPrimary, newDeletedAt) {
-			out = characterFromRow(target)
+		if !iconChanged && !deactivated && characterUnchanged(target, newCode, newPlayerCode, newName, newJobClassID, newLevel, newIsPrimary, newDeletedAt) {
+			out = ownedCharacterFromRow(target)
 			return loadIconVersion(ctx, q, &out)
 		}
 
+		if !equalStringPtr(target.PlayerCode, newPlayerCode) {
+			if err := checkPlayerCodeAvailable(ctx, q, newPlayerCode); err != nil {
+				return err
+			}
+		}
 		updated, err := q.UpdateCharacter(ctx, sqlcgen.UpdateCharacterParams{
 			Code:       newCode,
+			PlayerCode: newPlayerCode,
 			Name:       newName,
 			JobClassID: newJobClassID,
 			Level:      newLevel,
@@ -282,7 +306,7 @@ func (m *Module) UpdateCharacter(ctx context.Context, p principal.Principal, in 
 				return err
 			}
 		}
-		out = characterFromRow(updated)
+		out = ownedCharacterFromRow(updated)
 		if err := loadIconVersion(ctx, q, &out); err != nil {
 			return err
 		}
@@ -300,7 +324,7 @@ func (m *Module) UpdateCharacter(ctx context.Context, p principal.Principal, in 
 	return out, nil
 }
 
-// DeleteCharacter 軟刪除會員角色；重複刪除已停用的角色具冪等性。
+// DeleteCharacter 軟刪除會員角色並釋放玩家代碼，保留快速登入的角色代碼。
 func (m *Module) DeleteCharacter(ctx context.Context, p principal.Principal, characterID uuid.UUID) error {
 	if !p.HasSession() {
 		return apperr.ErrSessionRequired
@@ -331,7 +355,7 @@ func (m *Module) DeleteCharacter(ctx context.Context, p principal.Principal, cha
 		if !found {
 			return ErrCharacterNotFound
 		}
-		if target.DeletedAt != nil {
+		if target.DeletedAt != nil && target.PlayerCode == nil {
 			return nil
 		}
 		otherActive := countOtherActiveCharacters(chars, target.ID)
@@ -340,7 +364,7 @@ func (m *Module) DeleteCharacter(ctx context.Context, p principal.Principal, cha
 		}
 		now := m.clock.Now()
 		n, err := q.SoftDeleteCharacter(ctx, sqlcgen.SoftDeleteCharacterParams{
-			DeletedAt: &now,
+			DeletedAt: now,
 			ID:        target.ID,
 			AccountID: p.AccountID,
 		})
@@ -350,14 +374,17 @@ func (m *Module) DeleteCharacter(ctx context.Context, p principal.Principal, cha
 		if n != 1 {
 			return fmt.Errorf("identity.DeleteCharacter: 停用角色預期影響 1 筆，實際為 %d 筆", n)
 		}
-		invalidateSessions, err = m.finishCharacterDeactivation(ctx, tx, target, otherActive)
-		if err != nil {
-			return err
+		if target.DeletedAt == nil {
+			invalidateSessions, err = m.finishCharacterDeactivation(ctx, tx, target, otherActive)
+			if err != nil {
+				return err
+			}
+			target.DeletedAt = &now
 		}
+		target.PlayerCode = nil
 		deleted := characterFromRow(target)
 		deleted.IsPrimary = false
 		deleted.IsActive = false
-		deleted.DeletedAt = &now
 		return m.enqueueCharacterUpdated(ctx, tx, deleted)
 	})
 	if err != nil {
@@ -404,7 +431,7 @@ func (m *Module) SwitchSessionCharacter(ctx context.Context, p principal.Princip
 		staleSession = uuid.Nil
 
 		q := sqlcgen.New(tx)
-		_, _, stale, err := m.lockAccountAndVerifySession(ctx, q, p)
+		acc, _, stale, err := m.lockAccountAndVerifySession(ctx, q, p)
 		if err != nil {
 			staleSession = stale
 			return err
@@ -419,6 +446,9 @@ func (m *Module) SwitchSessionCharacter(ctx context.Context, p principal.Princip
 		}
 		if err := canSelectCharacter(target.DeletedAt != nil); err != nil {
 			return err
+		}
+		if principal.Kind(acc.Kind) == principal.KindMember && target.PlayerCode == nil {
+			return missingPlayerCode()
 		}
 		now := m.clock.Now()
 		updated := target
@@ -454,7 +484,7 @@ func (m *Module) SwitchSessionCharacter(ctx context.Context, p principal.Princip
 			staleSession = p.SessionID
 			return apperr.ErrSessionRequired
 		}
-		out = characterFromRow(updated)
+		out = ownedCharacterFromRow(updated)
 		return loadIconVersion(ctx, q, &out)
 	})
 	if err != nil {
@@ -751,9 +781,31 @@ func countOtherActiveCharacters(chars []sqlcgen.IdentityCharacter, excludeID uui
 	return n
 }
 
+// checkPlayerCodeAvailable 只在申領新代碼的交易內呼叫。直接等唯一索引拒絕會讓資料庫日誌記下鍵值。
+// 等鎖和讀取須分成兩個敘述，才能在 READ COMMITTED 看見前一位申領者已提交的資料。
+func checkPlayerCodeAvailable(ctx context.Context, q *sqlcgen.Queries, code *string) error {
+	if code == nil {
+		return missingPlayerCode()
+	}
+	if err := q.LockPlayerCodes(ctx, []string{*code}); err != nil {
+		return fmt.Errorf("identity: 鎖定玩家代碼失敗: %w", err)
+	}
+	taken, err := q.IsPlayerCodeTaken(ctx, *code)
+	if err != nil {
+		return fmt.Errorf("identity: 查詢玩家代碼占用狀態失敗: %w", err)
+	}
+	if taken {
+		return ErrPlayerCodeTaken
+	}
+	return nil
+}
+
 func mapCharacterConstraintErr(err error) error {
 	if db.IsUniqueViolation(err, "characters_code_uq") {
 		return ErrCodeTaken
+	}
+	if db.IsUniqueViolation(err, "characters_player_code_uq") {
+		return ErrPlayerCodeTaken
 	}
 	if db.IsForeignKeyViolation(err, "characters_job_class_id_fk") {
 		return errUnknownJobClass()
@@ -763,7 +815,7 @@ func mapCharacterConstraintErr(err error) error {
 
 func characterUnchanged(
 	target sqlcgen.IdentityCharacter,
-	code *string,
+	code, playerCode *string,
 	name string,
 	jobClassID int16,
 	lvl int16,
@@ -771,6 +823,7 @@ func characterUnchanged(
 	deletedAt *time.Time,
 ) bool {
 	return equalStringPtr(target.Code, code) &&
+		equalStringPtr(target.PlayerCode, playerCode) &&
 		target.Name == name &&
 		target.JobClassID == jobClassID &&
 		target.Level == lvl &&

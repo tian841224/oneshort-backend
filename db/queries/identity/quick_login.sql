@@ -53,13 +53,13 @@ WHERE code = sqlc.arg(code)
 FOR SHARE;
 
 -- name: GetPrimaryCharacterForUpdate :one
--- 上鎖並讀取帳號目前未刪除的主角色（用於訪客原地升級）。
+-- 鎖定訪客原地升級使用的主角色，同時允許隊伍通知檢查角色外鍵。
 SELECT id, account_id, code, name, job_class_id, level
 FROM identity.characters
 WHERE account_id = sqlc.arg(account_id)
   AND is_primary = true
   AND deleted_at IS NULL
-FOR UPDATE;
+FOR NO KEY UPDATE;
 
 -- name: CreateMemberAccount :exec
 INSERT INTO identity.accounts (id, kind, pin_hash, created_at)
@@ -67,10 +67,10 @@ VALUES (sqlc.arg(id), 'MEMBER', sqlc.arg(pin_hash), sqlc.arg(created_at));
 
 -- name: CreateMemberPrimaryCharacter :exec
 INSERT INTO identity.characters (
-    id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at
+    id, account_id, code, player_code, name, job_class_id, level, is_primary, created_at, updated_at
 )
 VALUES (
-    sqlc.arg(id), sqlc.arg(account_id), sqlc.arg(code), sqlc.arg(name),
+    sqlc.arg(id), sqlc.arg(account_id), sqlc.arg(code), sqlc.arg(player_code), sqlc.arg(name),
     sqlc.arg(job_class_id), sqlc.arg(level), true, sqlc.arg(created_at), sqlc.arg(created_at)
 );
 
@@ -85,9 +85,10 @@ WHERE id = sqlc.arg(id)
   AND guest_expired_at IS NULL;
 
 -- name: UpgradeGuestCharacter :execrows
--- 訪客原地升級時覆蓋角色資料並補上角色代碼。
+-- 訪客原地升級時寫入確認後的資料與玩家代碼，只有快速登入會提供角色代碼。
 UPDATE identity.characters
-SET code = sqlc.arg(code),
+SET code = sqlc.narg(code),
+    player_code = sqlc.arg(player_code),
     name = sqlc.arg(name),
     job_class_id = sqlc.arg(job_class_id),
     level = sqlc.arg(level),

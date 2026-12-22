@@ -315,6 +315,8 @@
           "IDENTITY_OAUTH_INTENT_INVALID",
           "IDENTITY_OAUTH_STATE_INVALID",
           "IDENTITY_PIN_INVALID",
+          "IDENTITY_PLAYER_CODE_INVALID",
+          "IDENTITY_PLAYER_CODE_TAKEN",
           "IDENTITY_PRIMARY_CHARACTER_PROTECTED",
           "IDENTITY_PROFILE_INVALID",
           "IDENTITY_TOO_MANY_ATTEMPTS",
@@ -2931,6 +2933,13 @@
           "name": {
             "type": "string"
           },
+          "player_code": {
+            "description": "僅本人可查看的遊戲玩家代碼，未填或已釋放時為 null。",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "updated_at": {
             "format": "date-time",
             "type": "string"
@@ -2946,6 +2955,7 @@
           "job_class_id",
           "level",
           "name",
+          "player_code",
           "updated_at"
         ],
         "type": "object"
@@ -2983,13 +2993,21 @@
             "maxLength": 20,
             "minLength": 1,
             "type": "string"
+          },
+          "player_code": {
+            "description": "遊戲中的玩家代碼。去除頭尾空白後須為 6 到 8 碼半形英數字，統一大寫，全站唯一，不能用來登入。",
+            "maxLength": 8,
+            "minLength": 6,
+            "pattern": "^[A-Za-z0-9]{6,8}$",
+            "type": "string"
           }
         },
         "required": [
           "code",
           "job_class_id",
           "level",
-          "name"
+          "name",
+          "player_code"
         ],
         "type": "object"
       },
@@ -3126,12 +3144,72 @@
                 "type": "null"
               }
             ]
+          },
+          "upgrade_expires_at": {
+            "description": "僅 callback 回傳 202 時提供，逾期須重新取得 Discord 授權。",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "upgrade_id": {
+            "description": "僅 callback 回傳 202 時提供。確認角色資料後連同原訪客 session 與授權 cookie 送往升級端點。",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
           "account",
           "character",
-          "guest_ended"
+          "guest_ended",
+          "upgrade_expires_at",
+          "upgrade_id"
+        ],
+        "type": "object"
+      },
+      "IdentityDiscordUpgradeRequest": {
+        "properties": {
+          "job_class_id": {
+            "description": "必須是存在的職業。",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "level": {
+            "format": "int64",
+            "maximum": 200,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "name": {
+            "description": "名稱長度以原始輸入的字元數計算，上限 20 字；去掉前後空白後不能是空的，儲存的是去掉前後空白後的值。",
+            "maxLength": 20,
+            "minLength": 1,
+            "type": "string"
+          },
+          "player_code": {
+            "description": "遊戲中的玩家代碼。去除頭尾空白後須為 6 到 8 碼半形英數字，統一大寫，全站唯一，不能用來登入。",
+            "maxLength": 8,
+            "minLength": 6,
+            "pattern": "^[A-Za-z0-9]{6,8}$",
+            "type": "string"
+          },
+          "upgrade_id": {
+            "description": "此次 callback 回傳的升級授權編號，須搭配原訪客 session 與授權 cookie。",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_class_id",
+          "level",
+          "name",
+          "player_code",
+          "upgrade_id"
         ],
         "type": "object"
       },
@@ -3290,6 +3368,13 @@
           "name": {
             "type": "string"
           },
+          "player_code": {
+            "description": "僅本人可查看的遊戲玩家代碼，未填時為 null，不作登入或身分驗證。",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "updated_at": {
             "format": "date-time",
             "type": "string"
@@ -3302,6 +3387,7 @@
           "job_class_id",
           "level",
           "name",
+          "player_code",
           "updated_at"
         ],
         "type": "object"
@@ -3392,6 +3478,13 @@
         ],
         "type": "object"
       },
+      "IdentityQuickLoginIntent": {
+        "enum": [
+          "register",
+          "login"
+        ],
+        "type": "string"
+      },
       "IdentityQuickLoginRequest": {
         "properties": {
           "code": {
@@ -3400,8 +3493,12 @@
             "minLength": 1,
             "type": "string"
           },
+          "intent": {
+            "$ref": "#/components/schemas/IdentityQuickLoginIntent",
+            "description": "register 只註冊或原地升級。角色代碼已占用時回 409 IDENTITY_CODE_TAKEN，保留訪客，請換碼重試。login 只登入既有帳號，查無代碼回 401 IDENTITY_INVALID_CREDENTIALS。省略時，若同時提供 name、job_class_id（含 0）、level 則視為註冊，否則沿用舊版依代碼狀態判斷的流程。"
+          },
           "job_class_id": {
-            "description": "只在代碼尚未註冊（新註冊）時檢查。必須是存在的職業。",
+            "description": "僅註冊或訪客原地升級時必填並檢查。必須是存在的職業。",
             "format": "int32",
             "minimum": 0,
             "type": [
@@ -3410,7 +3507,7 @@
             ]
           },
           "level": {
-            "description": "只在代碼尚未註冊（新註冊）時檢查。",
+            "description": "僅註冊或訪客原地升級時必填並檢查。",
             "format": "int64",
             "maximum": 200,
             "minimum": 1,
@@ -3420,7 +3517,7 @@
             ]
           },
           "name": {
-            "description": "只在代碼尚未註冊（新註冊）時檢查。名稱長度以原始輸入的字元數計算，上限 20 字；去掉前後空白後不能是空的，儲存的是去掉前後空白後的值。",
+            "description": "僅註冊或訪客原地升級時必填並檢查。名稱長度以原始輸入的字元數計算，上限 20 字；去掉前後空白後不能是空的，儲存的是去掉前後空白後的值。",
             "maxLength": 20,
             "minLength": 1,
             "type": [
@@ -3431,6 +3528,13 @@
           "pin": {
             "description": "4 到 6 位半形數字，不去除空白。",
             "pattern": "^[0-9]{4,6}$",
+            "type": "string"
+          },
+          "player_code": {
+            "description": "只在新註冊或訪客原地升級時必填。去除頭尾空白後須為 6 到 8 碼半形英數字，統一大寫，全站唯一。登入既有帳號時忽略。",
+            "maxLength": 8,
+            "minLength": 6,
+            "pattern": "^[A-Za-z0-9]{6,8}$",
             "type": "string"
           }
         },
@@ -3551,6 +3655,13 @@
             "description": "有傳時才檢查。名稱長度以原始輸入的字元數計算，上限 20 字；去掉前後空白後不能是空的，儲存的是去掉前後空白後的值。",
             "maxLength": 20,
             "minLength": 1,
+            "type": "string"
+          },
+          "player_code": {
+            "description": "限會員。去除頭尾空白後須為 6 到 8 碼半形英數字，統一大寫。修改後立即釋放舊碼，不可清空。編輯或重新啟用無碼角色時必填。",
+            "maxLength": 8,
+            "minLength": 6,
+            "pattern": "^[A-Za-z0-9]{6,8}$",
             "type": "string"
           }
         },
@@ -8802,6 +8913,31 @@
               }
             }
           },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityDiscordLoginResponse"
+                }
+              }
+            },
+            "description": "已受理，等待確認"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "拒絕請求。只有封禁導致原訪客身分結束時，才清除 session 和升級授權 cookie 並帶 X-Oneshort-Session: changed。",
+            "headers": {
+              "X-Oneshort-Session": {
+                "$ref": "#/components/headers/SessionChanged"
+              }
+            }
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
           },
@@ -8823,6 +8959,73 @@
           "identity"
         ],
         "x-access": "public"
+      }
+    },
+    "/auth/discord/upgrade": {
+      "post": {
+        "operationId": "identityDiscordUpgrade",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IdentityDiscordUpgradeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityDiscordLoginResponse"
+                }
+              }
+            },
+            "description": "成功",
+            "headers": {
+              "X-Oneshort-Session": {
+                "$ref": "#/components/headers/SessionChanged"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "拒絕請求。只有封禁導致原訪客身分結束時，才清除 session 和升級授權 cookie 並帶 X-Oneshort-Session: changed。",
+            "headers": {
+              "X-Oneshort-Session": {
+                "$ref": "#/components/headers/SessionChanged"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "錯誤"
+          }
+        },
+        "tags": [
+          "identity"
+        ],
+        "x-access": "session"
       }
     },
     "/auth/logout": {

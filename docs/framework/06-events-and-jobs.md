@@ -176,7 +176,7 @@ type Job struct {
 |---|---|---|
 | `party.lifecycle-sweep` | 取得 leader 後立即執行，之後每分鐘。每批讀 200 支公開或公會候選隊伍，每隊獨立交易。閒置 60 分鐘隱藏、115 分鐘最後提醒，至少再留 5 分鐘。見 [隊伍生命週期](../design/03-party.md#3-聚合與狀態機) | party |
 | `party.password-grant-retention` | 每 1 小時（刪除過期的密碼檢視授權） | party |
-| `identity.guest-expiry` | 每 5 分鐘。訪客已無有效 session 時，沿用登出的離隊、交接、取消申請及清除本人看房資格流程。已標記過期卻仍有隊伍資格者也補處理。每個帳號在交易提交後廣播本次撤銷的 session。單筆交易逾時記為該筆失敗，不影響後續帳號 | identity |
+| `identity.guest-expiry` | 每 5 分鐘。訪客已無有效 session 時，沿用登出的離隊、交接、取消申請及清除本人看房資格流程。已標記過期卻仍有隊伍資格者也補處理。每個帳號在交易提交後廣播本次撤銷的 session。單筆交易逾時記為該筆失敗，不影響後續帳號。另以每批 500 筆清除過期的 Discord 升級授權，授權期限在確認時即時檢查 | identity |
 | `identity.guest-purge` | 每小時。僅清除已過期且無隊伍資格的訪客。若仍有未滿 24 小時的大廳或隊聊訊息，延後清除。曾入隊者還須等所有參與過的隊伍關閉超過 72 小時 | identity |
 | `identity.session-purge` | 每日 04:00（遊戲時區） | identity |
 | `guild.weekly-match` | 每週四 08:00（Asia/Taipei）配對下週場次。補跑及重試以原排程時點為準，到目標週一 00:00 即停止。每批按 ID 升序讀取最多 100 個公會，每個公會獨立交易。處理與重試規則見下方 | guild |
