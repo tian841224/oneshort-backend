@@ -240,7 +240,7 @@ func TestMeAPI_ReturnsGuestProfile(t *testing.T) {
 	r, cookies := s.send(t, http.MethodGet, "/me", randomIP(), token, "")
 
 	require.Equal(t, http.StatusOK, r.status, string(r.body))
-	require.Empty(t, cookies, "10 分鐘內不延展、不重設 cookie")
+	require.Empty(t, cookies, "1 分鐘內不延展、不重設 cookie")
 	require.Equal(t, "no-store", r.header.Get("Cache-Control"))
 	var body struct {
 		Account struct {
@@ -266,7 +266,7 @@ func TestMeAPI_ReturnsGuestProfile(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, s.clk.Now().Equal(updatedAt))
 	require.Equal(t, map[string]bool{"pin": false, "discord": false}, body.LoginMethods)
-	require.Equal(t, s.clk.Now().Add(24*time.Hour).Format(time.RFC3339), body.Session["expires_at"])
+	require.Equal(t, s.clk.Now().Add(30*time.Minute).Format(time.RFC3339), body.Session["expires_at"])
 	require.Contains(t, body.Session, "absolute_expires_at")
 	require.Nil(t, body.Session["absolute_expires_at"], "訪客沒有絕對上限")
 }
@@ -307,7 +307,7 @@ func TestMeAPI_RefreshesCookieWhenSessionIsExtended(t *testing.T) {
 		} `json:"session"`
 	}
 	r.decode(t, &body)
-	require.Equal(t, s.clk.Now().Add(24*time.Hour).Format(time.RFC3339), body.Session.ExpiresAt)
+	require.Equal(t, s.clk.Now().Add(30*time.Minute).Format(time.RFC3339), body.Session.ExpiresAt)
 }
 
 func TestLogoutAPI_RevokesSessionAndClearsCookie(t *testing.T) {
@@ -348,7 +348,7 @@ func TestLogoutAPI_SucceedsWithoutSession(t *testing.T) {
 func TestLogoutAPI_RevokesExpiredSession(t *testing.T) {
 	s := newIdentityServer(t)
 	token := s.guest(t)
-	s.clk.Advance(25 * time.Hour)
+	s.clk.Advance(31 * time.Minute)
 
 	r, _ := s.send(t, http.MethodPost, "/auth/logout", randomIP(), token, "")
 

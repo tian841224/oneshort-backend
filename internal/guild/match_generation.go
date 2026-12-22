@@ -1,11 +1,10 @@
-// 用途：確認幹部送出的草案，或直接生成每週配對，將隊伍、紀錄及即時通知一起提交。
+// 用途：確認幹部送出的草案，將隊伍、紀錄及即時通知一起提交。
 
 package guild
 
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"math"
 	"time"
@@ -133,76 +132,6 @@ func finishDraft(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.GuildGuild
 		return sqlcgen.GuildGuildMatchRun{}, fmt.Errorf("guild: 完成配對草案失敗: %w", err)
 	}
 	return final, nil
-}
-
-// 排程只處理原時點的目標週期。公會正在異動時交給排程器重試，不宣告該公會已完成。
-func (m *Module) runScheduledMatch(ctx context.Context, guildID uuid.UUID, cycle gamecalendar.Cycle) error {
-	return m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
-		q := sqlcgen.New(tx)
-		rows, err := q.ListWeeklyMatchKeys(ctx, guildID)
-		if err != nil {
-			return fmt.Errorf("guild: 預讀每週配對成員失敗: %w", err)
-		}
-		var keys matchKeys
-		for _, r := range rows {
-			keys.add(r.CharacterID, r.AccountID)
-		}
-		if err := m.identity.LockAccounts(ctx, tx, keys.accounts); err != nil {
-			return err
-		}
-		chars, err := m.identity.LockCharacters(ctx, tx, keys.characters)
-		if err != nil {
-			return err
-		}
-		discord, err := q.GetWeeklyMatchGuildForUpdate(ctx, guildID)
-		if db.IsNoRows(err) {
-			// SKIP LOCKED 也會略過忙碌中的公會，僅停用或已不存在者可以結束處理。
-			if _, readErr := q.GetGuildDiscordRequirement(ctx, guildID); db.IsNoRows(readErr) {
-				return nil
-			} else if readErr != nil {
-				return fmt.Errorf("guild: 重查配對公會狀態失敗: %w", readErr)
-			}
-			return errors.New("guild: 配對公會暫時無法上鎖")
-		}
-		if err != nil {
-			return fmt.Errorf("guild: 鎖定每週配對公會失敗: %w", err)
-		}
-		state, err := q.GetWeeklyMatchState(ctx, sqlcgen.GetWeeklyMatchStateParams{GuildID: guildID, CycleStart: cycle.Start})
-		if err != nil {
-			return fmt.Errorf("guild: 查詢當週執行狀態失敗: %w", err)
-		}
-		if state.Processed {
-			return nil
-		}
-		match := plannedMatch{plan: domain.Plan{Parties: []domain.PlannedParty{}}}
-		if !state.Occupied {
-			roster, _, err := m.matchRoster(ctx, tx, guildID, keys, chars, discord)
-			if err != nil {
-				return err
-			}
-			match, err = m.planMatch(ctx, tx, guildID, cycle, m.clock.Now(), discord, domain.MatchOptions{}, roster)
-			if err != nil {
-				return err
-			}
-		}
-		now := m.clock.Now().UTC()
-		if !now.Before(cycle.Start) {
-			return errors.New("guild: 已超過自動配對期限")
-		}
-		in := sqlcgen.InsertMatchRunParams{GuildID: guildID, CycleStart: cycle.Start, Mode: string(domain.MatchScheduled), Status: string(domain.MatchCancelled), CreatedAt: now}
-		if len(match.plan.Parties) > 0 {
-			in.Status = string(domain.MatchGenerated)
-			in.GeneratedAt = &now
-		}
-		// 自動配對無人工審閱步驟，不保存未入選名單。
-		match.plan.Skipped, match.plan.Unmatched = nil, nil
-		row, err := insertMatchRun(ctx, q, in, match.plan)
-		if err != nil {
-			return err
-		}
-		_, err = m.createMatchedParties(ctx, tx, row, cycle, match, discord)
-		return err
-	})
 }
 
 func (m *Module) createMatchedParties(ctx context.Context, tx db.Tx, run sqlcgen.GuildGuildMatchRun, cycle gamecalendar.Cycle, match plannedMatch, requireDiscord bool) ([]uuid.UUID, error) {

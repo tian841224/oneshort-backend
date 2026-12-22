@@ -50,7 +50,7 @@
 | [ADR-DRAFT-35](ADR-DRAFT-35-contract-export.md) | 路由宣告請求與回應型別，以 reflect 匯出 OpenAPI 給前端（延伸 ADR-DRAFT-13 第 4、5 點，部分取代第 2 點） | platform/httpx、全 API、即時事件、錯誤碼、CI |
 | [ADR-DRAFT-36](ADR-DRAFT-36-in-app-notifications.md) | 站內通知依事件收件資格送達（取代 ADR-DRAFT-05、16 的通知偏好規則） | messaging、identity |
 | [ADR-DRAFT-37](ADR-DRAFT-37-image-proxy.md) | 已由 ADR-DRAFT-41 取代。角色頭像與公會圖示由後端代理讀取，新增 `golang.org/x/image` 與只連公開位址的圖片讀取元件 | identity、guild、platform |
-| [ADR-DRAFT-39](ADR-DRAFT-39-history-retention-lock-order.md) | 已關閉隊伍每日整隊刪除時，先刪公會配對對照再由 CASCADE 刪子表的鎖順序例外，及其與訪客清除的死鎖處理 | party、guild、identity |
+| [ADR-DRAFT-39](ADR-DRAFT-39-history-retention-lock-order.md) | （不再適用）已關閉隊伍每日整隊刪除時，先刪公會配對對照再由 CASCADE 刪子表的鎖順序例外，及其與訪客清除的死鎖處理 | party、guild、identity |
 | [ADR-DRAFT-40](ADR-DRAFT-40-remove-account-merge.md) | 移除帳號合併，保留歷史帳號的識別與過濾（取代 ADR-DRAFT-32） | identity、guild、party、messaging |
 | [ADR-DRAFT-41](ADR-DRAFT-41-uploaded-icons.md) | 角色與公會改用內建或上傳圖示，移除外部圖片代理（取代 ADR-DRAFT-37） | identity、guild、platform |
 | [ADR-DRAFT-42](ADR-DRAFT-42-party-chat-continuity.md) | 角色離隊後仍在房內時延續隊聊 | party、messaging、realtime |

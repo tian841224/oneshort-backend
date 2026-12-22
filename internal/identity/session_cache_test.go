@@ -41,7 +41,7 @@ func TestSessionCache_EvictsLeastRecentlyUsed(t *testing.T) {
 	require.True(t, ok)
 	_, ok = c.get("d", cacheNow)
 	require.True(t, ok)
-	_, ok = c.lastSeen(b.principal.SessionID)
+	_, _, ok = c.lastSeen(b.principal.SessionID)
 	require.False(t, ok, "淘汰時兩個索引都要移除")
 }
 
@@ -67,9 +67,10 @@ func TestSessionCache_ForgetExtendAndClear(t *testing.T) {
 	c.put(b, c.generation())
 
 	c.extended(a.principal.SessionID, cacheNow.Add(time.Minute), cacheNow.Add(2*time.Hour))
-	seen, ok := c.lastSeen(a.principal.SessionID)
+	kind, seen, ok := c.lastSeen(a.principal.SessionID)
 	require.True(t, ok)
 	require.Equal(t, cacheNow.Add(time.Minute), seen)
+	require.Equal(t, principal.KindGuest, kind)
 	_, ok = c.get("a", cacheNow.Add(59*time.Second))
 	require.True(t, ok)
 
@@ -96,7 +97,7 @@ func TestSessionCache_ReplacesSameToken(t *testing.T) {
 	got, ok := c.get("a", cacheNow)
 	require.True(t, ok)
 	require.Equal(t, second.principal.SessionID, got.principal.SessionID)
-	_, ok = c.lastSeen(first.principal.SessionID)
+	_, _, ok = c.lastSeen(first.principal.SessionID)
 	require.False(t, ok)
 }
 

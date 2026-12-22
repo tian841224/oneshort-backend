@@ -1,17 +1,13 @@
 ---
-description: 已關閉隊伍每日整隊刪除時，先刪公會配對對照再由 CASCADE 刪子表的鎖順序例外，以及它與訪客清除的死鎖處理
+description: （不再適用）已關閉隊伍每日整隊刪除時，先刪公會配對對照再由 CASCADE 刪子表的鎖順序例外，以及它與訪客清除的死鎖處理
 covers:
-  - internal/party/retention.go
-  - internal/guild/retention.go
-  - db/queries/party/retention.sql
-  - db/queries/guild/retention.sql
   - db/queries/identity/cleanup.sql
   - internal/app/history_retention_integration_test.go
 ---
 
 # ADR-DRAFT-39　歷史資料保留清理的鎖順序例外
 
-- 狀態　草稿
+- 狀態　不再適用（2026-12-23）。C174 改為永久保留已關閉隊伍與配對紀錄，本文的清理工作與鎖順序例外已移除，訪客清除併入 `identity.guest-expiry`
 - 日期　2026-12-20
 - 範圍　party、guild、identity
 

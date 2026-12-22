@@ -60,16 +60,20 @@ WHERE s.id = $4
   AND a.guest_expired_at IS NULL
   AND s.revoked_at IS NULL
   AND s.expires_at > $1
-  AND s.last_seen_at < $5
+  AND s.last_seen_at < CASE a.kind
+      WHEN 'GUEST' THEN $5::timestamptz
+      ELSE $6::timestamptz
+  END
 RETURNING a.kind, s.expires_at, s.absolute_expires_at
 `
 
 type ExtendSessionParams struct {
-	SeenAt          time.Time
-	GuestExpiresAt  time.Time
-	MemberExpiresAt time.Time
-	ID              uuid.UUID
-	StaleBefore     time.Time
+	SeenAt            time.Time
+	GuestExpiresAt    time.Time
+	MemberExpiresAt   time.Time
+	ID                uuid.UUID
+	GuestStaleBefore  time.Time
+	MemberStaleBefore time.Time
 }
 
 type ExtendSessionRow struct {
@@ -78,7 +82,7 @@ type ExtendSessionRow struct {
 	AbsoluteExpiresAt *time.Time
 }
 
-// 滑動延展：只延展仍有效、未標記訪客過期，且上次活動早於 stale_before 的 session；
+// 滑動延展：只延展仍有效、未標記訪客過期，且上次活動早於該帳號種類延展門檻的 session；
 // 新期限 = 依帳號種類的視窗，但不超過絕對上限（訪客沒有上限）。沒有更新時查不到列。
 func (q *Queries) ExtendSession(ctx context.Context, arg ExtendSessionParams) (ExtendSessionRow, error) {
 	row := q.db.QueryRow(ctx, extendSession,
@@ -86,7 +90,8 @@ func (q *Queries) ExtendSession(ctx context.Context, arg ExtendSessionParams) (E
 		arg.GuestExpiresAt,
 		arg.MemberExpiresAt,
 		arg.ID,
-		arg.StaleBefore,
+		arg.GuestStaleBefore,
+		arg.MemberStaleBefore,
 	)
 	var i ExtendSessionRow
 	err := row.Scan(&i.Kind, &i.ExpiresAt, &i.AbsoluteExpiresAt)

@@ -66,11 +66,11 @@ covers:
 
 | 常數 | 值 | 定義位置 |
 |---|---|---|
-| 訪客／會員 session 視窗、會員絕對上限、延展節流 | 24 小時／30 天、90 天、10 分鐘 | `internal/identity` |
+| 訪客／會員 session 視窗、會員絕對上限、延展節流 | 30 分鐘／30 天、90 天、訪客 1 分鐘／會員 10 分鐘 | `internal/identity` |
 | 訪客清除等待期 | 已無隊伍資格、參與的隊伍都關閉超過 72 小時，且沒有未滿 24 小時的大廳或隊伍訊息 | `internal/identity`、`internal/messaging` |
 | 隊伍閒置提醒、最後提醒、關閉 | 1 小時、再 55 分鐘、再 5 分鐘 | `internal/party` |
 | 聊天保留 | 隊伍／大廳 24 小時、公會 7 天、各 100 則 | `internal/messaging` |
-| 歷史資料保留 | 已關閉隊伍、配對紀錄、封禁、排程紀錄均為 7 天（C174），每日分批清除 | `internal/party`、`internal/guild`、`internal/identity`、`internal/platform/scheduler` |
+| 歷史資料保留 | 排程紀錄 7 天，每日分批清除。已關閉隊伍、配對紀錄與封禁永久保留（C174） | `internal/platform/scheduler` |
 | 通知保留 | 建立後 7 天 | `internal/messaging` |
 | 限流數值 | 見 [07 §6](07-security.md#6-限流platformratelimit) | `internal/platform/ratelimit` |
 | outbox 過期門檻、保留期 | 2 分鐘、3 天 | `internal/platform/outbox` |
@@ -137,8 +137,8 @@ worker 的健康檢查：`/livez` 加上「是否為 leader」資訊（不影響
 - 只有一份正式部署描述：`deploy/compose.yaml`（現階段規模）。CI 部署的就是這份；不得另外維護互相矛盾的 k8s／Render 描述。需要換平台時寫 ADR 並取代，不並存。
 - 各環境跑在哪個平台（Demo：Vercel + Render 免費方案 + Supabase 免費專案；正式：Vercel + AWS EC2 + Supabase）見 [10 部署環境規劃](10-deployment-environments.md)。Demo 的 Render 設定只描述 Demo，不是正式部署描述。
 - Image：多階段建置，最終 image 只有 `oneshort` 一個執行檔，`ENTRYPOINT ["/app/oneshort"]`，以參數決定子指令（`api`、`worker`、`all`）。
-- 升級須知（歷史資料保留七天，C174）：這個版本不照下方標準流程，要先更新 `api` 再更新 `worker`。新 worker 的補跑會立刻執行 `party.closed-retention`，刪除隊伍後配對批次的隊伍數少於計畫，舊 api 的 `GET /guilds/{id}/match-runs` 會因此回 500，直到 api 更新。Demo 以 `oneshort all` 單一程序執行，不受影響。**回滾風險**：舊版 `ListMatchRuns` 在批次的隊伍對照少於計畫隊數時會出錯，舊版也沒有 `guild.match-run-retention`。新版的 `party.closed-retention` 第一次執行之後，不要回滾到舊版，否則受影響公會的 `GET /guilds/{id}/match-runs` 會一直回 500。不得不回滾時，先在同一個交易清掉對照不完整的已生成批次（含其餘隊伍對照與隊伍的來源欄位）：`CREATE TEMP TABLE broken ON COMMIT DROP AS SELECT r.id FROM guild.guild_match_runs r WHERE r.status = 'GENERATED' AND (SELECT count(*) FROM guild.guild_match_run_parties rp WHERE rp.run_id = r.id) < jsonb_array_length(r.plan->'parties'); DELETE FROM guild.guild_match_run_parties WHERE run_id IN (SELECT id FROM broken); UPDATE party.parties SET generated_by_match_run_id = NULL WHERE generated_by_match_run_id IN (SELECT id FROM broken); DELETE FROM guild.guild_match_runs WHERE id IN (SELECT id FROM broken);`
-- 發版流程：CI 全綠 → 建 image → `oneshort migrate up` → `oneshort seed-catalog` → 滾動更新 `worker` → 滾動更新 `api`。**例外：歷史資料保留七天（C174）這個版本的順序相反，先滾動更新 `api` 再更新 `worker`**，理由見上方升級須知；此版本之後恢復標準順序。
+- 升級須知（精簡排程與訪客 30 分鐘期限，C4、C113、C174）：升級前先確認公會幹部知道每週四不再自動配對。新版第一次延展既有訪客 session 時就改用 30 分鐘期限，尚未延展的 session 仍沿用原本的到期時間，最長 24 小時。滾動更新期間，舊版 `api` 仍會把期限延長為 24 小時，舊版 `worker` 也仍會執行已移除的清理與配對，所有執行個體都更新後才完全生效。`20261223020000_drop_history_retention_indexes.sql` 以 `DROP INDEX CONCURRENTLY` 移除四個索引，舊版缺少這些索引仍能運作，只是清理較慢。**回滾風險**：舊版 `worker` 啟動後會補跑 `party.closed-retention`、`guild.match-run-retention` 與 `identity.ban-retention`，刪除所有超過 7 天的隊伍、配對紀錄與封禁，無法還原。
+- 發版流程：CI 全綠 → 建 image → `oneshort migrate up` → `oneshort seed-catalog` → 滾動更新 `worker` → 滾動更新 `api`。
 - 注意：`20261220130000_history_retention_indexes.sql` 以 `CREATE INDEX CONCURRENTLY` 建索引。`oneshort migrate` 的連線池不設 `statement_timeout`（`db.OpenMigration`），不會因語句時間逾時，但等鎖超過 1 分鐘（`lock_timeout`）會失敗，避免 `migrate up` 排在長交易後面無限期等待而讓發版卡住，逾時後重跑即可；上線前仍在 Demo 量測 `migrate up` 的耗時。Up 會先刪除再重建索引，中途失敗留下的無效索引會被清掉；等鎖逾時等短暫失敗重跑即可。
 - 版本號：Conventional Commits + semantic-release。
 - 資料庫備份：每日全量 + WAL 歸檔；每季做一次還原演練並記錄。
@@ -148,7 +148,7 @@ worker 的健康檢查：`/livez` 加上「是否為 leader」資訊（不影響
 正式環境的 EC2 以單一 `app` 執行 API 和 worker。替換容器時 API 會短暫中斷，WebSocket 會斷線。
 
 1. 記下目前和目標映像的標籤，用目前版本的 `oneshort migrate status` 核對資料庫版本。
-2. 確認目標程式能讀寫現有資料，包含已更新的參照資料。若已執行 C174 的隊伍清理，先依 [§6 的升級須知](#6-部署) 檢查公會配對紀錄。即使資料庫版本相同，也不可直接切回無法讀取現有紀錄的舊版。
+2. 確認目標程式能讀寫現有資料，包含已更新的參照資料。若目標版本仍含已移除的清理排程，先依 [§6 的升級須知](#6-部署) 評估資料會被刪除的影響。即使資料庫版本相同，也不可直接切回無法讀取現有紀錄的舊版。
 
 **平台封禁、回報隱藏與公開 ICON（C175–C177）**　先套用三項 migration，再更新所有提供讀取的執行個體。待舊版退出後才啟用新寫入，避免舊版忽略平台封禁、列出已隱藏的回報或繼續讀取舊網址。前端切換時移除網址欄位與預覽請求，既有網址不會轉存為圖檔。若前端或 CDN 仍留有舊圖，先清除對應快取或等快取到期。
 

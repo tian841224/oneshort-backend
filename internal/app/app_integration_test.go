@@ -321,16 +321,11 @@ func TestContainer_JobsRegisterAndExecuteInScheduler(t *testing.T) {
 		"platform.outbox-retention",
 		"platform.idempotency-retention",
 		"identity.guest-expiry",
-		"identity.guest-purge",
 		"identity.session-purge",
 		"messaging.notification-retention",
 		"messaging.chat-retention",
 		"party.password-grant-retention",
 		"party.lifecycle-sweep",
-		"party.closed-retention",
-		"guild.weekly-match",
-		"guild.match-run-retention",
-		"identity.ban-retention",
 		"platform.job-runs-retention",
 		"stats.online-broadcast",
 		"stats.daily-snapshot",
@@ -395,7 +390,7 @@ func TestContainer_JobsRegisterAndExecuteInScheduler(t *testing.T) {
 			if !errors.Is(err, pgx.ErrNoRows) {
 				return false
 			}
-			// guest-expiry 標記過期後，guest-purge 可能在同一次啟動週期內緊接著將它刪除。
+			// 標記過期後，同一輪工作可能緊接著將它刪除。
 		} else if expiredAt == nil {
 			return false
 		}

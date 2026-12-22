@@ -65,7 +65,7 @@ func TestExpireInactiveGuests_LifecycleAndBoundary(t *testing.T) {
 	insertSessionRow(t, pool, mixedGuestID, now.Add(-time.Hour), now, nil, nil)
 	insertSessionRow(t, pool, mixedGuestID, now, now.Add(25*time.Hour), nil, nil)
 	// 5. 有有效 session 的訪客 → 不可過期。
-	clk.Advance(24 * time.Hour)
+	clk.Advance(30 * time.Minute)
 	activeGuest := newGuest(t, m)
 	// 6. 已過期 session 的會員 → 不受訪客過期影響。
 	_, memberSessID := memberSession(t, pool, now.Add(-48*time.Hour), now.Add(-time.Hour), now.Add(90*24*time.Hour))
@@ -302,14 +302,14 @@ func TestExpireInactiveGuests_ConcurrentTouchPreventsFalseExpiry(t *testing.T) {
 	g := newGuest(t, m)
 
 	// 推進至 session 剛到期且超過延展節流間隔，使掃描階段會挑出此訪客。
-	clk.Advance(24 * time.Hour)
+	clk.Advance(30 * time.Minute)
 	now := clk.Now()
 
 	// 模擬另一條 API 交易先鎖住 session 列並延長效期，尚未提交。
 	touchTx, err := pool.Begin(ctx)
 	require.NoError(t, err)
 	defer func() { _ = touchTx.Rollback(ctx) }()
-	extendedAt := now.Add(24 * time.Hour)
+	extendedAt := now.Add(30 * time.Minute)
 	tag, err := touchTx.Exec(ctx, `
 		UPDATE identity.sessions
 		SET last_seen_at = $1, expires_at = $2
