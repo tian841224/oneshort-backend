@@ -41,7 +41,7 @@ covers:
 
 ## 驗證方式
 
-`internal/app/discord_upgrade_integration_test.go` 驗證跨 session、跨分頁、重試、重放、到期清理、封禁與併發。契約測試核對 202 不宣告身分變更，200 換發及 403 實際清除 session 時宣告身分變更。公開回應與事件不得包含玩家代碼。
+`internal/app/discord_upgrade_integration_test.go` 驗證跨 session、跨分頁、重試、重放、到期清理、封禁與併發。契約測試核對 202 不宣告身分變更，200 換發及 403 實際清除 session 時宣告身分變更。玩家代碼改為公開後（[C181](../design/08-confirmed-decisions.md)），待確認回應的訪客角色固定為 `player_code: null`。
 
 ## 相關文件
 

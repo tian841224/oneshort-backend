@@ -47,15 +47,14 @@ func TestCreateDevSession_AutoCreatesAndLogsInExisting(t *testing.T) {
 	m, pool, _, b := newDevModule(t, true)
 	ctx := context.Background()
 
-	// 第一次呼叫：代碼不存在時以預設顯示資料自動建立一般會員與主角色。
+	// 第一次呼叫：註冊帳號不存在時以預設顯示資料自動建立一般會員與主角色。
 	res1, err := m.CreateDevSession(ctx, principal.Principal{}, identity.CreateDevSessionInput{
-		Code:      " dev1 ",
-		UserAgent: "dev-client",
-		IP:        netip.MustParseAddr("127.0.0.1"),
+		AccountName: " dev1 ",
+		UserAgent:   "dev-client",
+		IP:          netip.MustParseAddr("127.0.0.1"),
 	})
 	require.NoError(t, err)
 	require.Equal(t, principal.KindMember, res1.Kind)
-	require.Equal(t, "DEV1", res1.Character.Code)
 	var playerCode *string
 	require.NoError(t, pool.QueryRow(ctx, `SELECT player_code FROM identity.characters WHERE id = $1`, res1.Character.ID).Scan(&playerCode))
 	require.NotNil(t, playerCode)
@@ -70,9 +69,9 @@ func TestCreateDevSession_AutoCreatesAndLogsInExisting(t *testing.T) {
 	require.Equal(t, res1.AccountID, p1.AccountID)
 	require.Equal(t, res1.Character.ID, p1.CharacterID)
 
-	// 第二次呼叫：帶入已登入身分登入既有代碼並撤銷舊 session。
+	// 第二次呼叫：帶入已登入身分登入既有帳號並撤銷舊 session。
 	res2, err := m.CreateDevSession(ctx, p1, identity.CreateDevSessionInput{
-		Code: "DEV1",
+		AccountName: "DEV1",
 	})
 	require.NoError(t, err)
 	require.Equal(t, res1.AccountID, res2.AccountID)
@@ -92,10 +91,10 @@ func TestCreateDevSession_AutoCreatesAndLogsInExisting(t *testing.T) {
 	customJob := int16(112)
 	customLevel := 200
 	res3, err := m.CreateDevSession(ctx, newP, identity.CreateDevSessionInput{
-		Code:       "DEVADM",
-		Name:       &customName,
-		JobClassID: &customJob,
-		Level:      &customLevel,
+		AccountName: "DEVADM",
+		Name:        &customName,
+		JobClassID:  &customJob,
+		Level:       &customLevel,
 	})
 	require.NoError(t, err)
 	require.NotEqual(t, res1.AccountID, res3.AccountID)
@@ -104,32 +103,37 @@ func TestCreateDevSession_AutoCreatesAndLogsInExisting(t *testing.T) {
 	require.Equal(t, int16(200), res3.Character.Level)
 	require.Contains(t, b.sessions(), newP.SessionID)
 
-	// 免 PIN 也能登入沒有 pin_hash 的 Discord 帳號。
-	var pinIsNull bool
-	require.NoError(t, pool.QueryRow(ctx, `SELECT pin_hash IS NULL FROM identity.accounts WHERE id = $1`, res1.AccountID).Scan(&pinIsNull))
-	require.True(t, pinIsNull)
+	// 有註冊帳號就一定有 PIN，自動建立的會員也能走正式登入。
+	login, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{
+		Intent: identity.QuickLoginIntentLogin, AccountName: "DEV1", PIN: "1234", IP: netip.MustParseAddr("127.0.0.1"),
+	})
+	require.NoError(t, err)
+	require.Equal(t, res1.AccountID, login.AccountID)
+	require.Equal(t, res1.Character.ID, login.Character.ID)
 }
 
-func TestCreateDevSession_RejectsDisabledBannedAndDeleted(t *testing.T) {
+func TestCreateDevSession_RejectsDisabledAndBanned(t *testing.T) {
 	ctx := context.Background()
 
 	disabledMod, poolDisabled, _, _ := newDevModule(t, false)
-	_, err := disabledMod.CreateDevSession(ctx, principal.Principal{}, identity.CreateDevSessionInput{Code: "NOPE"})
+	_, err := disabledMod.CreateDevSession(ctx, principal.Principal{}, identity.CreateDevSessionInput{AccountName: "NOPE"})
 	testkit.RequireCode(t, err, apperr.CodeRequestNotFound)
 	require.Zero(t, count(t, poolDisabled, "accounts"))
 
 	m, pool, clk, b := newDevModule(t, true)
 	now := clk.Now()
 
-	// 準備無 PIN 帳號，先正常登入後再測試軟刪除與封禁。
-	res, err := m.CreateDevSession(ctx, principal.Principal{}, identity.CreateDevSessionInput{Code: "BANME"})
+	// 先正常登入後再測試軟刪除與封禁。
+	res, err := m.CreateDevSession(ctx, principal.Principal{}, identity.CreateDevSessionInput{AccountName: "BANME"})
 	require.NoError(t, err)
 
-	// 軟刪除角色後無法用 dev/sessions 登入。
+	// 角色全部停用時仍可登入，但沒有目前角色。
 	_, err = pool.Exec(ctx, `UPDATE identity.characters SET deleted_at = $1 WHERE id = $2`, now, res.Character.ID)
 	require.NoError(t, err)
-	_, err = m.CreateDevSession(ctx, principal.Principal{}, identity.CreateDevSessionInput{Code: "BANME"})
-	testkit.RequireCode(t, err, identity.ErrCharacterUnavailable.Code)
+	withoutCharacter, err := m.CreateDevSession(ctx, principal.Principal{}, identity.CreateDevSessionInput{AccountName: "BANME"})
+	require.NoError(t, err)
+	require.Equal(t, res.AccountID, withoutCharacter.AccountID)
+	require.Nil(t, withoutCharacter.Character)
 
 	// 恢復角色並加上有效封禁：拒絕登入且撤銷該帳號所有 session。
 	_, err = pool.Exec(ctx, `UPDATE identity.characters SET deleted_at = NULL WHERE id = $1`, res.Character.ID)
@@ -141,7 +145,7 @@ func TestCreateDevSession_RejectsDisabledBannedAndDeleted(t *testing.T) {
 		uuid.Must(uuid.NewV7()), now)
 	require.NoError(t, err)
 
-	_, err = m.CreateDevSession(ctx, principal.Principal{}, identity.CreateDevSessionInput{Code: "BANME"})
+	_, err = m.CreateDevSession(ctx, principal.Principal{}, identity.CreateDevSessionInput{AccountName: "BANME"})
 	testkit.RequireCode(t, err, identity.ErrAccountBanned.Code)
 	p, err := m.Resolve(ctx, res.Token)
 	require.NoError(t, err)
@@ -149,13 +153,13 @@ func TestCreateDevSession_RejectsDisabledBannedAndDeleted(t *testing.T) {
 	require.NotEmpty(t, b.sessions())
 }
 
-func TestCreateDevSession_ConcurrentSameCode(t *testing.T) {
+func TestCreateDevSession_ConcurrentSameAccountName(t *testing.T) {
 	m, pool, _, _ := newDevModule(t, true)
 	ctx := context.Background()
 
 	errs := testkit.RunConcurrently(6, func(_ int) error {
 		_, err := m.CreateDevSession(ctx, principal.Principal{}, identity.CreateDevSessionInput{
-			Code: "RACE1",
+			AccountName: "RACE1",
 		})
 		return err
 	})
@@ -165,7 +169,7 @@ func TestCreateDevSession_ConcurrentSameCode(t *testing.T) {
 		switch {
 		case err == nil:
 			succeeded++
-		case errors.Is(err, identity.ErrCodeTaken):
+		case errors.Is(err, identity.ErrAccountNameTaken):
 			taken++
 		default:
 			t.Fatalf("非預期錯誤: %v", err)
@@ -188,16 +192,16 @@ func TestCreateDevSession_GuestCallerExpiresOnSwitch(t *testing.T) {
 	ctx := context.Background()
 
 	// 訪客切換到新建立與既有開發帳號時，原訪客帳號應一併標記過期。
-	for _, targetCode := range []string{"SWNEW", "SWEXIST"} {
-		if targetCode == "SWEXIST" {
-			_, err := m.CreateDevSession(ctx, principal.Principal{}, identity.CreateDevSessionInput{Code: targetCode})
+	for _, targetName := range []string{"SWNEW", "SWEXIST"} {
+		if targetName == "SWEXIST" {
+			_, err := m.CreateDevSession(ctx, principal.Principal{}, identity.CreateDevSessionInput{AccountName: targetName})
 			require.NoError(t, err)
 		}
 		guest := newGuest(t, m)
 		guestP, err := m.Resolve(ctx, guest.Token)
 		require.NoError(t, err)
 
-		_, err = m.CreateDevSession(ctx, guestP, identity.CreateDevSessionInput{Code: targetCode})
+		_, err = m.CreateDevSession(ctx, guestP, identity.CreateDevSessionInput{AccountName: targetName})
 		require.NoError(t, err)
 
 		afterGuestP, err := m.Resolve(ctx, guest.Token)
@@ -214,7 +218,7 @@ func TestCreateDevSession_GuestCallerExpiresOnSwitch(t *testing.T) {
 func TestCreateDevSession_ReadsClockAfterAccountLock(t *testing.T) {
 	m, pool, clk, _ := newDevModule(t, true)
 	ctx := context.Background()
-	first, err := m.CreateDevSession(ctx, principal.Principal{}, identity.CreateDevSessionInput{Code: "LOCK1"})
+	first, err := m.CreateDevSession(ctx, principal.Principal{}, identity.CreateDevSessionInput{AccountName: "LOCK1"})
 	require.NoError(t, err)
 
 	blocker, err := pool.Begin(ctx)
@@ -231,7 +235,7 @@ func TestCreateDevSession_ReadsClockAfterAccountLock(t *testing.T) {
 	}
 	done := make(chan outcome, 1)
 	go func() {
-		res, err := m.CreateDevSession(ctx, principal.Principal{}, identity.CreateDevSessionInput{Code: "LOCK1"})
+		res, err := m.CreateDevSession(ctx, principal.Principal{}, identity.CreateDevSessionInput{AccountName: "LOCK1"})
 		done <- outcome{res, err}
 	}()
 	banWaitForBlocker(t, pool, blockerPID)

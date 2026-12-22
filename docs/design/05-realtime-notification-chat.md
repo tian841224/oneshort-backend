@@ -158,7 +158,7 @@ worker（leader）的 outbox 派送者：
   - `messaging.notifications(id, account_id, type, data jsonb, actor_character_id, read_at, created_at)`：`actor_character_id`（可為 NULL，外鍵 `identity.characters(id) ON DELETE SET NULL`）記錄觸發通知的角色；索引 `(account_id, created_at DESC, id DESC)`、未讀部分索引 `(account_id) WHERE read_at IS NULL`、清理索引 `(created_at)`、`actor_character_id` 部分索引 `WHERE actor_character_id IS NOT NULL`。
   - `messaging.notification_preferences(account_id, party_invites, application_status, discord_dm, marketing, updated_at)` 保留既有資料。站內通知不讀寫這些值。
 - `messaging.Notify(ctx, tx, []Notification)` 在呼叫者交易內寫入通知，同交易將 `notification.created` 寫入 outbox，送到 `account:{id}`。帶 `ActorCharacterID` 時批次查詢 `identity.character_profiles_v`。
-- 讀取與單筆標記已讀時 `LEFT JOIN identity.character_profiles_v`，回傳最新角色顯示資料 `actor: {id, code, name, job_class_id, level} | null`。
+- 讀取與單筆標記已讀時 `LEFT JOIN identity.character_profiles_v`，回傳最新角色顯示資料 `actor: {id, player_code, name, job_class_id, level} | null`。
 - 本人的通知異動（單筆／全部已讀、單筆／已讀通知刪除）均在原交易內透過 `identity.LockSession` 鎖定帳號、重驗 session，再以最新 Principal 執行 policy；撤銷、過期或帳號不符時拒絕，通知資料維持不變。
 - 哪些事件會成為個人通知：沿用[附錄](#附錄通知聊天與即時更新業務規則) §5 中「留存為通知」的情境，正式類型名統一為單點 `<聚合>.<過去式動作>`。隊伍關閉用 `party.closed` 和 `data.close_reason`，閒置提醒用 `party.idle_warning` 和 `data.stage`。
 - 收件對象依事件而定，新增通知類型須登記於 `messaging` 並同步更新附錄 §5。房間即時事件的可見性與個人通知分開判斷。
@@ -196,7 +196,7 @@ worker（leader）的 outbox 派送者：
 - 大廳與隊聊發言都須有有效 session，訪客與會員都能使用。發言交易先由 `identity.LockCurrentCharacter` 重驗 session 與目前角色。沒有目前角色時回 `IDENTITY_CURRENT_CHARACTER_REQUIRED`。公會聊天限現任成員，發言及重送均須先重驗目前角色，再以 `guild.LockMemberRole` 鎖定有效公會與成員資格。失去資格後重送也會回 `ACCESS_FORBIDDEN`。
 - 一般與快速隊伍發言（含重送）還須透過 `party.LockChatSender` 核對目前角色的在隊資格，或公開隊伍的有效看房隊聊資格（C156）。公會隊伍先鎖公會與成員以核對最新資格，未在隊的會長或幹部不能發言。帳號有讀取權時，切角仍可收訊息，但不能代替其他角色發言。發言或訂閱不符資格時回 `ACCESS_FORBIDDEN`。同帳號每秒可發 1 則隊聊，可突發 5 則，與大廳額度分開。只要指向合法隊聊房間，即使識別碼或本文欄位無效，仍使用隊聊額度。合法的純空白訊息不計次。
 - 隊聊歷史在同一份唯讀交易快照中透過 `party.GetChatAfterID` 取得帳號的資格與起點，無資格或已關團回 404 `PARTY_NOT_FOUND`。成員沿用本次連續在隊起點。看房者從本次進房起算，轉為成員或主動離隊後繼續在房內看房且仍可聊天時，沿用有效起點。失去看房隊聊資格後重新進房才重算（C73、C156）。HTTP 與 gateway 均排除編號小於或等於起點的訊息，包含其他實例延遲發布的訊息。
-- 保留：隊伍與大廳最近 100 則、最多 24 小時；公會最近 100 則、最多 7 天（C174）。私訊保留 7 天，依發送時間逐則到期，不限總則數。大廳歷史公開讀取。大廳與隊聊皆在可見期間內取最新 100 則，由舊到新回傳 `{items, next_cursor: null}`，不提供游標或自訂筆數。每則包含 `{message_id, body, sender, created_at}`，`message_id` 是十進位字串，`sender` 為 `{id, name, job_class_id, level}`。`messaging.chat-retention` 每 10 分鐘分批刪除過期訊息。
+- 保留：隊伍與大廳最近 100 則、最多 24 小時；公會最近 100 則、最多 7 天（C174）。私訊保留 7 天，依發送時間逐則到期，不限總則數。大廳歷史公開讀取。大廳與隊聊皆在可見期間內取最新 100 則，由舊到新回傳 `{items, next_cursor: null}`，不提供游標或自訂筆數。每則包含 `{message_id, body, sender, created_at}`，`message_id` 是十進位字串，`sender` 為 `{id, player_code, name, job_class_id, level}`。`messaging.chat-retention` 每 10 分鐘分批刪除過期訊息。
 - 公會歷史與資格查詢共用唯讀快照。非成員、已停用或不存在的公會回 404 `GUILD_NOT_FOUND`。現任成員可讀加入前的訊息，先依 `created_at DESC, id DESC` 取未滿 7 天的最新 100 則，再依 `cursor` 往前翻。每頁 `limit` 預設 20，範圍 1–100，回傳順序由舊到新。訊息欄位與隊聊相同，本文改用 `body_html`。沒有更早的訊息時 `next_cursor` 為 null。
 - 訪客登出、過期或登入既有會員後，大廳與隊聊訊息仍以原訪客角色顯示，保留原文與發送時間。登入不會重算期限，也不會讓會員取得訪客的隊聊權限。註冊新會員時沿用同一角色（C74、C86）。
 - 隊伍關閉時，party 在同一交易內結束成員資格並呼叫 `messaging.DeletePartiesChat` 清除該隊訊息；公會解散的批次關團一次清除所有隊伍的訊息。若關團回滾，訊息也保留。
@@ -234,9 +234,9 @@ worker（leader）的 outbox 派送者：
 | `direct.room_changed` | `account:{id}` | `{room_id}`，重讀私訊清單，重連時也重新查詢 |
 | `system.announcements.changed` | `broadcast` | `{}`，重讀公告列表第一頁及最新公告 |
 | `system.notice.updated` | `broadcast` | `{}`，重讀跑馬燈 |
-| `character.updated` | `account:{id}` | `{ character_id, code, name, job_class_id, level, is_active }`（`code` 訪客為 `null`；供前端直接更新角色顯示） |
-| `notification.created` | `account:{id}` | `{ notification_id, type, data, actor, created_at }`（`actor` 為 `{ id, code, name, job_class_id, level } \| null`） |
-| `chat.message_created` | `lobby`、`party:{id}:chat`、`direct:{roomId}` 或 `guild:{id}` | `{ message_id, body, sender: {id, name, job_class_id, level}, created_at }`。公會只帶 `body_html`，省略 `body`。角色資料取發送當下的值，僅送到該訊息所屬房間 |
+| `character.updated` | `account:{id}` | `{ character_id, player_code, name, job_class_id, level, is_active }`（`player_code` 訪客為 `null`；供前端直接更新角色顯示） |
+| `notification.created` | `account:{id}` | `{ notification_id, type, data, actor, created_at }`（`actor` 為 `{ id, player_code, name, job_class_id, level } \| null`） |
+| `chat.message_created` | `lobby`、`party:{id}:chat`、`direct:{roomId}` 或 `guild:{id}` | `{ message_id, body, sender: {id, player_code, name, job_class_id, level}, created_at }`。公會只帶 `body_html`，省略 `body`。角色資料取發送當下的值，僅送到該訊息所屬房間 |
 | `parties.changed` | `parties:public` 或 `guild:{id}` | `{ party_id, revision }`，公會隊伍只送所屬公會。用戶端依權限重新查詢列表 |
 | `party.application_created`、`party.application_cancelled` | `party:{id}` | `{ party_id, application_id }`（收到申請或申請人自行取消） |
 | `party.member_joined`、`party.member_left`、`party.updated` | `party:{id}` | `{ party_id, revision }`（成員異動或隊伍更新，含訪客與離會隊長交接） |

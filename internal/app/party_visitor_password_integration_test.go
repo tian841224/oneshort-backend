@@ -105,7 +105,7 @@ func TestPartyVisitorPassword_SharedWithinAccountAndRoom(t *testing.T) {
 	s := newIdentityServer(t)
 	leader := s.member(t, "VPHEAD", 80)
 	player := s.member(t, "VPMAIN", 60)
-	alt := s.leaveAlt(t, player, "VPALT")
+	alt := s.leaveAlt(t, player)
 	other := s.member(t, "VPOTHER", 65)
 	stranger := s.member(t, "VPSTRG", 65)
 	raid := s.firstRaidTargetID(t)
@@ -142,14 +142,14 @@ func TestPartyVisitorPassword_SharedWithinAccountAndRoom(t *testing.T) {
 	require.Equal(t, alt.characterID, joined.Slots[2].Member.Character.ID)
 	s.removePartyMember(t, room.ID, player, "me?all=true", 204)
 	require.True(t, s.partyDetail(t, player, room.ID).Viewer.IsVisitor)
-	s.enterQuick(t, s.leaveAlt(t, player, "VPALT2"), room.ID, "", 204)
+	s.enterQuick(t, s.leaveAlt(t, player), room.ID, "", 204)
 }
 
 func TestPartyVisitorPassword_NewAndChangedPasswordInvalidateVisits(t *testing.T) {
 	s := newIdentityServer(t)
 	leader := s.member(t, "VNHEAD", 80)
 	player := s.member(t, "VNMAIN", 60)
-	alt := s.leaveAlt(t, player, "VNALT")
+	alt := s.leaveAlt(t, player)
 	room, _ := s.createParty(t, leader, createBody(leader.characterID, s.firstRaidTargetID(t), `"kind":"QUICK"`), 201)
 	s.enterQuick(t, player, room.ID, "", 204)
 	for _, change := range []struct{ patch, password string }{
@@ -199,7 +199,7 @@ func TestPartyVisitorPassword_AutoAcceptedApplicationKeepsVerification(t *testin
 	s := newIdentityServer(t)
 	leader := s.member(t, "VAHEAD", 80)
 	player := s.member(t, "VAMAIN", 60)
-	alt := s.leaveAlt(t, player, "VAALT")
+	alt := s.leaveAlt(t, player)
 	room, _ := s.createParty(t, leader, createBody(leader.characterID, s.firstRaidTargetID(t),
 		`"slots":[{},{},{}]`, `"requires_password":true`, `"password":"pass"`), http.StatusCreated)
 
@@ -235,7 +235,7 @@ func TestPartyVisitorPassword_ChangeDuringAdmission(t *testing.T) {
 	s := newIdentityServer(t)
 	leader := s.member(t, "VWAITL", 80)
 	player := s.member(t, "VWAITP", 60)
-	alt := s.leaveAlt(t, player, "VWAITA")
+	alt := s.leaveAlt(t, player)
 	room, _ := s.createParty(t, leader, createBody(leader.characterID, s.firstRaidTargetID(t),
 		`"kind":"QUICK"`, `"requires_password":true`, `"password":"one"`), 201)
 	for _, tc := range []struct {

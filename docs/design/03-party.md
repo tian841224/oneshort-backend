@@ -272,7 +272,7 @@ covers:
 
 `GuildPartyPlan` 帶入 `RunID`、`BossID`、`LeaderCharacterID`、`Title`、`ScheduledAt`、`AllowUnlinked`、`MinLevel` 與依席位順序排列的 `Slots []GuildPartySlot`。每格含 `CharacterID`、`JobClassIDs`、`Required`。`CharacterID=uuid.Nil` 代表空席，不能用於必要席位。隊長必須在名單中，且同隊不得重複指派同一角色。
 
-佔席與行事曆查詢都按開打時間篩選，只計入`RECRUITING` 或 `ACTIVE`的公會預約 BOSS 隊伍，涵蓋配對與手動建隊，排除離隊紀錄與手動佔位。`GuildScheduleItem` 回傳 `party_id`、`character_id`、`boss_id`、`scheduled_at`（UTC）、`target_name`、`character_name`、`character_code`（可為 `null`）。手動自訂 BOSS 時 `boss_id` 為 `null`，`target_name` 顯示自訂名稱。
+佔席與行事曆查詢都按開打時間篩選，只計入`RECRUITING` 或 `ACTIVE`的公會預約 BOSS 隊伍，涵蓋配對與手動建隊，排除離隊紀錄與手動佔位。`GuildScheduleItem` 回傳 `party_id`、`character_id`、`boss_id`、`scheduled_at`（UTC）、`target_name`、`character_name`、`player_code`（可為 `null`）。手動自訂 BOSS 時 `boss_id` 為 `null`，`target_name` 顯示自訂名稱。
 
 party 實作 `identity.PartyLifecycle`。`identity.GuestLifecycleHook.OnGuestExpired` 只處理結束身分的訪客帳號。訪客註冊新會員時原地升級，保留所有隊伍資格，不呼叫此方法。
 
@@ -287,7 +287,7 @@ party 實作 `identity.PartyLifecycle`。`identity.GuestLifecycleHook.OnGuestExp
   - `mine=true` 需 session，列出自己參與的`RECRUITING`、`ACTIVE`、`HIDDEN`及 72 小時內關團時仍在隊的隊伍。公會隊伍另需現任會員資格。
 - 公開卡片含 `preview`，匿名與尚未通過密碼驗證者看到相同內容。依職業、等級篩選後仍顯示該隊的全部空位。以下陣列按席位順序排列，沒有資料時回傳 `[]`。
   - `vacancy_count` 是開放招募的空位數（不含 `is_open=false`）。`vacancies[]` 每個開放空位一筆，包含 `slot_order, job_class_ids, min_level, max_level, is_required`。同一格可選多種職業仍只計一席。快速隊伍的職業陣列為空，等級上下限為 `null`，`is_required=false`。
-  - `members[]` 每位在隊角色一筆，只有 `slot_order, name, job_class_id, level, is_leader`。手動佔位計入卡片的 `member_count`，不列為空位或角色，也不顯示佔位文字。
+  - `members[]` 每位在隊角色一筆，只有 `slot_order, name, player_code, job_class_id, level, is_leader`。手動佔位計入卡片的 `member_count`，不列為空位或角色，也不顯示佔位文字。
 - 公會隊伍詳情與摘要附 `guild_id`，公開隊伍省略。只有公會列表額外附 `note` 及 `slots[]`，每格有 `id, slot_order, job_class_ids, min_level, max_level, is_required, is_open, note, occupied`，不附佔位者名單。密碼只在未關閉的詳情提供給管理者，頻道依 Policy 遮罩。
 - `GET /me/applications` 依 session 帳號列出所有角色（含停用）的待審申請。可用 `party_id` 篩選，依 `created_at DESC, id DESC` 排序，支援 `cursor`，`limit` 預設 20、最大 100。每筆有 `id, party_id, character_id, preferred_slot_id, status, created_at, decided_at` 與 `party` 卡片。隱藏房仍回自己的申請與摘要，遮住頻道，不開放詳情。公會隊伍在分頁前核對現任會員資格。
 - `GET /activity/recent` 使用大廳的公開卡片（含 `preview`），依 `created_at DESC, id DESC` 取最新 5 支隊伍，回傳 `{items, next_cursor: null}`。編輯不改變次序，隱藏或關閉後自動由下一支遞補（C76）。
@@ -571,7 +571,7 @@ CLOSED                       唯讀，不能修改、不能重新顯示
 - 隊長可直接將自己的有效角色放進空席位，仍須遵守活動排他、六格上限及同隊角色唯一。其他玩家依加入方式申請或直接入席，換格與交換走整包編輯。
 - 新增、修改、刪除席位、整隊編輯與切換未佔用席位的招募開關遵循相同權限。一般與快速隊伍限隊長操作，公會隊伍另允許該公會的會長與幹部（C158）。只有隊長能直接放入自己的角色。
 - 已關閉的隊伍不能新增、修改、刪除席位或踢人。
-- 隊伍詳情的席位會顯示佔用者的名稱、角色代碼、職業、等級。
+- 隊伍詳情的席位會顯示佔用者的名稱、玩家代碼、職業、等級。
 - 隊伍、席位、成員任何變動都會讓隊伍版本號（`revision`）加一。
 
 ### 6. 申請與加入

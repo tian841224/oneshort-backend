@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"net/netip"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -28,24 +29,14 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
-// registerMemberPrincipal 用快速登入建立一個正式會員與主角色，回傳登入結果與 Principal。
-func registerMemberPrincipal(t *testing.T, m *identity.Module, code, pin, name string) (identity.QuickLoginResult, principal.Principal) {
+// registerMemberPrincipal 註冊會員並建立主角色，回傳登入結果與 Principal。
+func registerMemberPrincipal(t *testing.T, m *identity.Module, accountName, pin, name string) (identity.QuickLoginResult, principal.Principal) {
 	t.Helper()
-	ctx := context.Background()
-	job := int16(100)
-	lvl := 50
-	res, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{
-		Code: code, PlayerCode: uuid.NewString()[:8],
-		PIN:        pin,
-		Name:       &name,
-		JobClassID: &job,
-		Level:      &lvl,
-		IP:         netip.MustParseAddr("203.0.113.10"),
-	})
-	require.NoError(t, err)
-	p, err := m.Resolve(ctx, res.Token)
+	res := registerMemberWithCharacter(t, m, accountName, pin, name, 100, 50)
+	p, err := m.Resolve(context.Background(), res.Token)
 	require.NoError(t, err)
 	require.True(t, p.IsMember())
+	require.Equal(t, res.Character.ID, p.CharacterID)
 	return res, p
 }
 
@@ -83,15 +74,15 @@ func subscribeWithAccountInvalidation(t *testing.T, ctl *realtime.Control, m *id
 func TestListAndCreateCharacters_SuccessAndConstraints(t *testing.T) {
 	m, pool, clk := newModule(t)
 	ctx := context.Background()
-	_, p := registerMemberPrincipal(t, m, "MAIN1", "1234", "主角色")
+	res, p := registerMemberPrincipal(t, m, "MAIN1", "1234", "主角色")
 
 	clk.Advance(time.Minute)
 	second, err := m.CreateCharacter(ctx, p, identity.CreateCharacterInput{
-		Code: "  sub2 ", PlayerCode: "TEST0001", Name: "  分身  ", JobClassID: 0, Level: 120,
+		PlayerCode: "  test0001 ", Name: "  分身  ", JobClassID: 0, Level: 120,
 	})
 	require.NoError(t, err)
-	require.NotNil(t, second.Code)
-	require.Equal(t, "SUB2", *second.Code)
+	require.NotNil(t, second.PlayerCode)
+	require.Equal(t, "TEST0001", *second.PlayerCode)
 	require.Equal(t, "分身", second.Name)
 	require.Equal(t, int16(0), second.JobClassID)
 	require.Equal(t, int16(120), second.Level)
@@ -101,12 +92,12 @@ func TestListAndCreateCharacters_SuccessAndConstraints(t *testing.T) {
 	chars, err := m.ListMyCharacters(ctx, p)
 	require.NoError(t, err)
 	require.Len(t, chars, 2)
-	require.Equal(t, "MAIN1", *chars[0].Code)
+	require.Equal(t, res.Character.ID, chars[0].ID)
 	require.True(t, chars[0].IsPrimary)
 	require.Equal(t, second.ID, chars[1].ID)
 	require.False(t, chars[1].IsPrimary)
 
-	// 軟刪除後仍出現在列表中，且代碼仍被佔用
+	// 軟刪除後仍出現在列表中，玩家代碼則釋放給其他角色
 	require.NoError(t, m.DeleteCharacter(ctx, p, second.ID))
 	chars, err = m.ListMyCharacters(ctx, p)
 	require.NoError(t, err)
@@ -114,13 +105,20 @@ func TestListAndCreateCharacters_SuccessAndConstraints(t *testing.T) {
 	require.False(t, chars[1].IsActive)
 	require.NotNil(t, chars[1].DeletedAt)
 
-	_, err = m.CreateCharacter(ctx, p, identity.CreateCharacterInput{
-		Code: "SUB2", PlayerCode: "TEST0002", Name: "撞號", JobClassID: 0, Level: 10,
+	require.Nil(t, chars[1].PlayerCode)
+
+	reused, err := m.CreateCharacter(ctx, p, identity.CreateCharacterInput{
+		PlayerCode: "TEST0001", Name: "沿用代碼", JobClassID: 0, Level: 10,
 	})
-	testkit.RequireCode(t, err, identity.ErrCodeTaken.Code)
+	require.NoError(t, err)
+	require.Equal(t, "TEST0001", *reused.PlayerCode)
+	_, err = m.CreateCharacter(ctx, p, identity.CreateCharacterInput{
+		PlayerCode: "TEST0001", Name: "撞號", JobClassID: 0, Level: 10,
+	})
+	testkit.RequireCode(t, err, identity.ErrPlayerCodeTaken.Code)
 
 	_, err = m.CreateCharacter(ctx, p, identity.CreateCharacterInput{
-		Code: "BADJOB", PlayerCode: "TEST0003", Name: "未知職業", JobClassID: 101, Level: 10,
+		PlayerCode: "TEST0003", Name: "未知職業", JobClassID: 101, Level: 10,
 	})
 	testkit.RequireCode(t, err, identity.ErrProfileInvalid.Code)
 
@@ -151,7 +149,7 @@ func TestCreateCharacter_FirstActiveCharacterBecomesPrimaryAndCurrent(t *testing
 	require.NoError(t, err)
 	require.Equal(t, uuid.Nil, cachedInB.CharacterID)
 
-	first, err := a.CreateCharacter(ctx, p, identity.CreateCharacterInput{Code: "FIRST1", PlayerCode: "TEST0004", Name: "第一隻", JobClassID: 0, Level: 1})
+	first, err := a.CreateCharacter(ctx, p, identity.CreateCharacterInput{PlayerCode: "TEST0004", Name: "第一隻", JobClassID: 0, Level: 1})
 	require.NoError(t, err)
 	require.True(t, first.IsPrimary)
 
@@ -164,7 +162,7 @@ func TestCreateCharacter_FirstActiveCharacterBecomesPrimaryAndCurrent(t *testing
 	}, 5*time.Second, 20*time.Millisecond, "其他實例的快取也要失效")
 
 	// 已有啟用角色時維持原狀：不成為主角色，也不改目前角色
-	second, err := a.CreateCharacter(ctx, after, identity.CreateCharacterInput{Code: "FIRST2", PlayerCode: "TEST0005", Name: "第二隻", JobClassID: 0, Level: 1})
+	second, err := a.CreateCharacter(ctx, after, identity.CreateCharacterInput{PlayerCode: "TEST0005", Name: "第二隻", JobClassID: 0, Level: 1})
 	require.NoError(t, err)
 	require.False(t, second.IsPrimary)
 	again, err := a.Resolve(ctx, tok)
@@ -180,21 +178,21 @@ func TestCreateCharacter_RejectsGuestAndInvalidSession(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = m.CreateCharacter(ctx, gp, identity.CreateCharacterInput{
-		Code: "GUEST1", PlayerCode: "TEST0006", Name: "訪客", JobClassID: 0, Level: 1,
+		PlayerCode: "TEST0006", Name: "訪客", JobClassID: 0, Level: 1,
 	})
 	testkit.RequireCode(t, err, apperr.CodeAccessMemberRequired)
 
 	_, err = m.CreateCharacter(ctx, principal.Principal{}, identity.CreateCharacterInput{
-		Code: "ANON1", PlayerCode: "TEST0007", Name: "匿名", JobClassID: 0, Level: 1,
+		PlayerCode: "TEST0007", Name: "匿名", JobClassID: 0, Level: 1,
 	})
 	testkit.RequireCode(t, err, apperr.CodeAccessSessionRequired)
 }
 
-func TestCreateCharacter_ConcurrentSameCodeAllowsOnlyOne(t *testing.T) {
+func TestCreateCharacter_ConcurrentSamePlayerCodeAllowsOnlyOne(t *testing.T) {
 	m, _, _ := newModule(t)
 	ctx := context.Background()
-	_, p1 := registerMemberPrincipal(t, m, "M1", "1234", "一號")
-	_, p2 := registerMemberPrincipal(t, m, "M2", "1234", "二號")
+	_, p1 := registerMemberPrincipal(t, m, "MEMB1", "1234", "一號")
+	_, p2 := registerMemberPrincipal(t, m, "MEMB2", "1234", "二號")
 
 	const n = 6
 	var okCount atomic.Int32
@@ -204,7 +202,7 @@ func TestCreateCharacter_ConcurrentSameCodeAllowsOnlyOne(t *testing.T) {
 			p = p2
 		}
 		_, err := m.CreateCharacter(ctx, p, identity.CreateCharacterInput{
-			Code: "RACE1", PlayerCode: uuid.NewString()[:8], Name: "競速", JobClassID: 0, Level: 20,
+			PlayerCode: "RACE01", Name: "競速", JobClassID: 0, Level: 20,
 		})
 		if err == nil {
 			okCount.Add(1)
@@ -216,7 +214,7 @@ func TestCreateCharacter_ConcurrentSameCodeAllowsOnlyOne(t *testing.T) {
 	taken := 0
 	for _, err := range errs {
 		if err != nil {
-			testkit.RequireCode(t, err, identity.ErrCodeTaken.Code)
+			testkit.RequireCode(t, err, identity.ErrPlayerCodeTaken.Code)
 			taken++
 		}
 	}
@@ -228,8 +226,8 @@ func TestCreateCharacter_ConcurrentPlayerCodeAcrossAccounts(t *testing.T) {
 	_, a := registerMemberPrincipal(t, m, "OWNER1", "1234", "甲")
 	_, b := registerMemberPrincipal(t, m, "OWNER2", "1234", "乙")
 	inputs := []identity.CreateCharacterInput{
-		{Code: "SUB1", PlayerCode: "  ab12CD ", Name: "甲分身", JobClassID: 0, Level: 20},
-		{Code: "SUB2", PlayerCode: "Ab12cD", Name: "乙分身", JobClassID: 0, Level: 20},
+		{PlayerCode: "  ab12CD ", Name: "甲分身", JobClassID: 0, Level: 20},
+		{PlayerCode: "Ab12cD", Name: "乙分身", JobClassID: 0, Level: 20},
 	}
 	errs := testkit.RunConcurrently(2, func(i int) error {
 		_, err := m.CreateCharacter(t.Context(), []principal.Principal{a, b}[i], inputs[i])
@@ -258,7 +256,7 @@ func TestUpdateCharacter_GuestAndMemberRules(t *testing.T) {
 	m := newInstance(pool, clk, b)
 	ctx := context.Background()
 
-	// 訪客可以改自己的顯示資料，但不能改代碼或啟用狀態
+	// 訪客可以改自己的顯示資料，但不能改玩家代碼或啟用狀態
 	g := newGuest(t, m)
 	gp, err := m.Resolve(ctx, g.Token)
 	require.NoError(t, err)
@@ -271,11 +269,11 @@ func TestUpdateCharacter_GuestAndMemberRules(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "新訪客", updatedGuest.Name)
 	require.Equal(t, int16(99), updatedGuest.Level)
-	require.Nil(t, updatedGuest.Code)
+	require.Nil(t, updatedGuest.PlayerCode)
 
 	_, err = m.UpdateCharacter(ctx, gp, identity.UpdateCharacterInput{
 		CharacterID: g.CharacterID,
-		Code:        opt.Of("GCODE"),
+		PlayerCode:  opt.Of("GCODE1"),
 	})
 	testkit.RequireCode(t, err, apperr.CodeAccessMemberRequired)
 
@@ -286,8 +284,8 @@ func TestUpdateCharacter_GuestAndMemberRules(t *testing.T) {
 	testkit.RequireCode(t, err, apperr.CodeAccessMemberRequired)
 
 	// 會員修改自己的與別人的角色
-	_, mp1 := registerMemberPrincipal(t, m, "MEM1", "1234", "會員一")
-	_, mp2 := registerMemberPrincipal(t, m, "MEM2", "1234", "會員二")
+	_, mp1 := registerMemberPrincipal(t, m, "MEMB1", "1234", "會員一")
+	_, mp2 := registerMemberPrincipal(t, m, "MEMB2", "1234", "會員二")
 
 	chars2, err := m.ListMyCharacters(ctx, mp2)
 	require.NoError(t, err)
@@ -308,7 +306,7 @@ func TestUpdateCharacter_GuestAndMemberRules(t *testing.T) {
 	primaryID := chars1[0].ID
 
 	backup, err := m.CreateCharacter(ctx, mp1, identity.CreateCharacterInput{
-		Code: "BAK1", PlayerCode: "TEST0008", Name: "備用", JobClassID: 112, Level: 50,
+		PlayerCode: "TEST0008", Name: "備用", JobClassID: 112, Level: 50,
 	})
 	require.NoError(t, err)
 
@@ -337,12 +335,12 @@ func TestUpdateCharacter_GuestAndMemberRules(t *testing.T) {
 	reactivated, err := m.UpdateCharacter(ctx, mp1, identity.UpdateCharacterInput{
 		CharacterID: primaryID,
 		IsActive:    opt.Of(true),
-		Code:        opt.Of("new1"),
+		PlayerCode:  opt.Of("newer1"),
 	})
 	require.NoError(t, err)
 	require.True(t, reactivated.IsActive)
 	require.False(t, reactivated.IsPrimary)
-	require.Equal(t, "NEW1", *reactivated.Code)
+	require.Equal(t, "NEWER1", *reactivated.PlayerCode)
 }
 
 func TestDeleteCharacter_ConcurrentPrimaryProtection(t *testing.T) {
@@ -350,7 +348,7 @@ func TestDeleteCharacter_ConcurrentPrimaryProtection(t *testing.T) {
 	ctx := context.Background()
 	res, p := registerMemberPrincipal(t, m, "PRIM", "1234", "主力")
 	backup, err := m.CreateCharacter(ctx, p, identity.CreateCharacterInput{
-		Code: "BKUP", PlayerCode: "TEST0009", Name: "備援", JobClassID: 100, Level: 30,
+		PlayerCode: "TEST0009", Name: "備援", JobClassID: 100, Level: 30,
 	})
 	require.NoError(t, err)
 
@@ -394,18 +392,18 @@ func TestSwitchSessionCharacter_UpdatesPrimaryAndInvalidatesCacheAcrossInstances
 	subscribeWithAccountInvalidation(t, ctl, b)
 
 	ctx := context.Background()
-	res, p := registerMemberPrincipal(t, a, "C1", "1234", "角色一")
+	res, p := registerMemberPrincipal(t, a, "CHAR1", "1234", "角色一")
 	c2, err := a.CreateCharacter(ctx, p, identity.CreateCharacterInput{
-		Code: "C2", PlayerCode: "TEST0010", Name: "角色二", JobClassID: 112, Level: 88,
+		PlayerCode: "TEST0010", Name: "角色二", JobClassID: 112, Level: 88,
 	})
 	require.NoError(t, err)
 	c3, err := a.CreateCharacter(ctx, p, identity.CreateCharacterInput{
-		Code: "C3", PlayerCode: "TEST0011", Name: "已停用", JobClassID: 0, Level: 10,
+		PlayerCode: "TEST0011", Name: "已停用", JobClassID: 0, Level: 10,
 	})
 	require.NoError(t, err)
 	require.NoError(t, a.DeleteCharacter(ctx, p, c3.ID))
 
-	// 先讓實例 B 快取原本的 session（CharacterID = C1）
+	// 先讓實例 B 快取原本的 session（目前角色為角色一）
 	cachedBefore, err := b.Resolve(ctx, res.Token)
 	require.NoError(t, err)
 	require.Equal(t, res.Character.ID, cachedBefore.CharacterID)
@@ -437,7 +435,7 @@ func TestUpdatePIN_RequiresCurrentPINAndRevokesAllSessions(t *testing.T) {
 	ip := netip.MustParseAddr("203.0.113.20")
 
 	res, p := registerMemberPrincipal(t, m, "PIN1", "1234", "小改")
-	other, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: "PIN1", PIN: "1234", IP: ip})
+	other, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Intent: identity.QuickLoginIntentLogin, AccountName: "PIN1", PIN: "1234", IP: ip})
 	require.NoError(t, err)
 	otherP, err := m.Resolve(ctx, other.Token)
 	require.NoError(t, err)
@@ -463,6 +461,9 @@ func TestUpdatePIN_RequiresCurrentPINAndRevokesAllSessions(t *testing.T) {
 
 	// 舊 PIN 正確：更新 PIN 並撤銷帳號所有 session（含目前這個），並廣播撤銷
 	current := "1234"
+	_, err = m.UpdatePIN(ctx, p, identity.UpdatePINInput{PIN: "5678", CurrentPIN: &current, AccountName: ptrStr("RENAME1"), IP: ip})
+	testkit.RequireCode(t, err, identity.ErrAccountNameInvalid.Code)
+	requireFieldError(t, err, "account_name")
 	require.NoError(t, pinErr(m.UpdatePIN(ctx, p, identity.UpdatePINInput{PIN: "5678", CurrentPIN: &current, IP: ip})))
 	require.Subset(t, b.sessions(), []uuid.UUID{p.SessionID, otherP.SessionID})
 	for _, tok := range []string{res.Token, other.Token} {
@@ -473,9 +474,9 @@ func TestUpdatePIN_RequiresCurrentPINAndRevokesAllSessions(t *testing.T) {
 	_, err = m.GetMe(ctx, p)
 	testkit.RequireCode(t, err, apperr.CodeAccessSessionRequired)
 
-	_, err = m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: "PIN1", PIN: "1234", IP: netip.MustParseAddr("203.0.113.22")})
+	_, err = m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Intent: identity.QuickLoginIntentLogin, AccountName: "PIN1", PIN: "1234", IP: netip.MustParseAddr("203.0.113.22")})
 	testkit.RequireCode(t, err, identity.ErrInvalidCredentials.Code)
-	loggedIn, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: "PIN1", PIN: "5678", IP: netip.MustParseAddr("203.0.113.21")})
+	loggedIn, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Intent: identity.QuickLoginIntentLogin, AccountName: "PIN1", PIN: "5678", IP: netip.MustParseAddr("203.0.113.21")})
 	require.NoError(t, err)
 	require.Equal(t, res.AccountID, loggedIn.AccountID)
 
@@ -493,12 +494,22 @@ func TestUpdatePIN_RequiresCurrentPINAndRevokesAllSessions(t *testing.T) {
 
 	noPINPrincipal, err := m.Resolve(ctx, tok)
 	require.NoError(t, err)
-	revoked, err := m.UpdatePIN(ctx, noPINPrincipal, identity.UpdatePINInput{PIN: "9012", IP: ip})
+	_, err = m.UpdatePIN(ctx, noPINPrincipal, identity.UpdatePINInput{PIN: "9012", IP: ip})
+	testkit.RequireCode(t, err, identity.ErrAccountNameInvalid.Code)
+	requireFieldError(t, err, "account_name")
+	_, err = m.UpdatePIN(ctx, noPINPrincipal, identity.UpdatePINInput{PIN: "9012", AccountName: ptrStr("pin1"), IP: ip})
+	testkit.RequireCode(t, err, identity.ErrAccountNameTaken.Code)
+	var untouched bool
+	require.NoError(t, pool.QueryRow(ctx, `SELECT pin_hash IS NULL AND account_name IS NULL FROM identity.accounts WHERE id = $1`, accID).Scan(&untouched))
+	require.True(t, untouched, "帳號被占用時不能只寫入 PIN")
+	revoked, err := m.UpdatePIN(ctx, noPINPrincipal, identity.UpdatePINInput{PIN: "9012", AccountName: ptrStr("first1"), IP: ip})
 	require.NoError(t, err)
 	require.False(t, revoked)
 	var hasPIN bool
-	require.NoError(t, pool.QueryRow(ctx, `SELECT pin_hash IS NOT NULL FROM identity.accounts WHERE id = $1`, accID).Scan(&hasPIN))
+	var accountName string
+	require.NoError(t, pool.QueryRow(ctx, `SELECT pin_hash IS NOT NULL, account_name FROM identity.accounts WHERE id = $1`, accID).Scan(&hasPIN, &accountName))
 	require.True(t, hasPIN)
+	require.Equal(t, "FIRST1", accountName)
 	after, err := m.Resolve(ctx, tok)
 	require.NoError(t, err)
 	require.Equal(t, noPINPrincipal.SessionID, after.SessionID, "第一次設定 PIN 不撤銷 session")
@@ -525,7 +536,7 @@ func TestUpdatePIN_CurrentPINUsesPINThrottle(t *testing.T) {
 	current := "1234"
 	_, err := m.UpdatePIN(ctx, p, identity.UpdatePINInput{PIN: "5678", CurrentPIN: &current, IP: ip})
 	testkit.RequireCode(t, err, identity.ErrTooManyAttempts.Code)
-	_, err = m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Code: "PINTH", PIN: "1234", IP: ip})
+	_, err = m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Intent: identity.QuickLoginIntentLogin, AccountName: "PINTH", PIN: "1234", IP: ip})
 	testkit.RequireCode(t, err, identity.ErrTooManyAttempts.Code)
 	_, throttled := obs.stats()
 	require.NotEmpty(t, throttled)
@@ -556,7 +567,7 @@ func pinRace(t *testing.T, m *identity.Module, pool *db.Pool, clk *testkit.Clock
 	holder, err := pool.Begin(ctx)
 	require.NoError(t, err)
 	defer func() { _ = holder.Rollback(ctx) }()
-	_, err = holder.Exec(ctx, `UPDATE identity.accounts SET pin_hash = $2 WHERE id = $1`, accID, pinHash)
+	_, err = holder.Exec(ctx, `UPDATE identity.accounts SET pin_hash = $2, account_name = 'PINRACE1' WHERE id = $1`, accID, pinHash)
 	require.NoError(t, err)
 
 	type result struct {
@@ -621,7 +632,7 @@ func TestUpdatePIN_PINSetConcurrentlyWithCorrectCurrentPIN(t *testing.T) {
 func TestUpdatePIN_TwoFirstTimeSetsConcurrently(t *testing.T) {
 	m, pool, clk, _, _ := newQuickLoginModule(t)
 	ctx := context.Background()
-	p, tok, revoked, err := pinRace(t, m, pool, clk, identity.UpdatePINInput{PIN: "5678", IP: netip.MustParseAddr("203.0.113.52")})
+	p, tok, revoked, err := pinRace(t, m, pool, clk, identity.UpdatePINInput{PIN: "5678", AccountName: ptrStr("PINRACE2"), IP: netip.MustParseAddr("203.0.113.52")})
 	testkit.RequireCode(t, err, identity.ErrPINInvalid.Code)
 	requireFieldError(t, err, "current_pin")
 	require.False(t, revoked)
@@ -656,7 +667,7 @@ func TestCharactersAndPIN_RejectsCachedRevokedSession(t *testing.T) {
 		},
 		"create": func(pr principal.Principal) error {
 			_, err := m.CreateCharacter(ctx, pr, identity.CreateCharacterInput{
-				Code: "NEW9", PlayerCode: "TEST0012", Name: "新增", JobClassID: 0, Level: 1,
+				PlayerCode: "TEST0012", Name: "新增", JobClassID: 0, Level: 1,
 			})
 			return err
 		},
@@ -683,7 +694,7 @@ func TestCharactersAndPIN_RejectsCachedRevokedSession(t *testing.T) {
 	for name, call := range cases {
 		t.Run(name, func(t *testing.T) {
 			login, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{
-				Code: "REV1", PIN: "1234", IP: netip.MustParseAddr("203.0.113.30"),
+				Intent: identity.QuickLoginIntentLogin, AccountName: "REV1", PIN: "1234", IP: netip.MustParseAddr("203.0.113.30"),
 			})
 			require.NoError(t, err)
 			cachedP, err := m.Resolve(ctx, login.Token)
@@ -704,23 +715,23 @@ func TestCharactersAndPIN_RejectsCachedRevokedSession(t *testing.T) {
 	_ = p
 }
 
-func TestUpdateCharacter_CodeConflictSameCodeAndNoOp(t *testing.T) {
+func TestUpdateCharacter_PlayerCodeConflictSameCodeAndNoOp(t *testing.T) {
 	m, _, clk := newModule(t)
 	ctx := context.Background()
 	resA, pA := registerMemberPrincipal(t, m, "CODEA", "1234", "甲")
-	_, _ = registerMemberPrincipal(t, m, "CODEB", "1234", "乙")
+	resB, _ := registerMemberPrincipal(t, m, "CODEB", "1234", "乙")
 
-	// 撞到他人代碼應回 ErrCodeTaken
+	// 撞到他人的玩家代碼
 	_, err := m.UpdateCharacter(ctx, pA, identity.UpdateCharacterInput{
 		CharacterID: resA.Character.ID,
-		Code:        opt.Of("codeb"),
+		PlayerCode:  opt.Of(strings.ToLower(*resB.Character.PlayerCode)),
 	})
-	testkit.RequireCode(t, err, identity.ErrCodeTaken.Code)
+	testkit.RequireCode(t, err, identity.ErrPlayerCodeTaken.Code)
 
 	// 改為自己原本的代碼（含小寫正規化）應成功
 	before, err := m.UpdateCharacter(ctx, pA, identity.UpdateCharacterInput{
 		CharacterID: resA.Character.ID,
-		Code:        opt.Of("codea"),
+		PlayerCode:  opt.Of(strings.ToLower(*resA.Character.PlayerCode)),
 	})
 	require.NoError(t, err)
 
@@ -734,7 +745,7 @@ func TestUpdateCharacter_CodeConflictSameCodeAndNoOp(t *testing.T) {
 
 	// 已停用角色重複傳 is_active=false 也不應改動 updated_at
 	backup, err := m.CreateCharacter(ctx, pA, identity.CreateCharacterInput{
-		Code: "NOOP1", PlayerCode: "TEST0013", Name: "備用", JobClassID: 0, Level: 1,
+		PlayerCode: "TEST0013", Name: "備用", JobClassID: 0, Level: 1,
 	})
 	require.NoError(t, err)
 	require.NoError(t, m.DeleteCharacter(ctx, pA, backup.ID))
@@ -760,20 +771,26 @@ func TestDeleteCharacter_ClearsOtherDeviceSessionUsingDeletedNonPrimary(t *testi
 
 	res1, p1 := registerMemberPrincipal(t, m, "DEV1", "1234", "主裝置")
 	sec, err := m.CreateCharacter(ctx, p1, identity.CreateCharacterInput{
-		Code: "SEC1", PlayerCode: "TEST0014", Name: "分身", JobClassID: 112, Level: 70,
+		PlayerCode: "TEST0014", Name: "分身", JobClassID: 112, Level: 70,
 	})
 	require.NoError(t, err)
 
-	// 裝置二以分身代碼登入，目前使用中角色為 SEC1（非主角色）
+	// 裝置二登入後切到分身，再由裝置一切回主裝置角色，留下目前角色為非主角色的 session
 	dev2, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{
-		Code: "SEC1", PIN: "1234", IP: netip.MustParseAddr("203.0.113.40"),
+		Intent: identity.QuickLoginIntentLogin, AccountName: "DEV1", PIN: "1234", IP: netip.MustParseAddr("203.0.113.40"),
 	})
 	require.NoError(t, err)
 	p2, err := m.Resolve(ctx, dev2.Token)
 	require.NoError(t, err)
+	_, err = m.SwitchSessionCharacter(ctx, p2, sec.ID)
+	require.NoError(t, err)
+	_, err = m.SwitchSessionCharacter(ctx, p1, res1.Character.ID)
+	require.NoError(t, err)
+	p2, err = m.Resolve(ctx, dev2.Token)
+	require.NoError(t, err)
 	require.Equal(t, sec.ID, p2.CharacterID)
 
-	// 裝置一刪除 SEC1 後，裝置二的 current_character_id 應被清除並廣播帳號快取失效
+	// 裝置一刪除分身後，裝置二的 current_character_id 應被清除並廣播帳號快取失效
 	require.NoError(t, m.DeleteCharacter(ctx, p1, sec.ID))
 	require.Contains(t, b.accounts(), res1.AccountID)
 
@@ -824,39 +841,41 @@ func listOutboxEvents(t *testing.T, pool *db.Pool) []outboxRow {
 	return out
 }
 
-func TestCharacterEvents_PlayerCodeIsPrivate(t *testing.T) {
+func TestCharacterEvents_PublishPlayerCodeWithoutAccountName(t *testing.T) {
 	m, pool, _ := newModule(t)
 	ctx := t.Context()
-	_, p := registerMemberPrincipal(t, m, "EVENT", "1234", "主角")
+	_, p := registerMemberPrincipal(t, m, "EVENTOWNER", "1234", "主角")
 	ch, err := m.CreateCharacter(ctx, p, identity.CreateCharacterInput{
-		Code: "SUB", PlayerCode: "HIDDEN01", Name: "分身", JobClassID: 100, Level: 50,
+		PlayerCode: "SHOWN01", Name: "分身", JobClassID: 100, Level: 50,
 	})
 	require.NoError(t, err)
-	check := func(want int) {
+	check := func(want int, playerCode *string) {
 		t.Helper()
 		rows := listOutboxEvents(t, pool)
 		require.Len(t, rows, want)
 		for _, event := range rows {
 			require.Equal(t, realtime.AccountRoom(p.AccountID), event.Room)
 			require.Equal(t, events.TypeCharacterUpdated, event.Type)
-			for _, private := range []string{"player_code", "HIDDEN01", "HIDDEN02"} {
-				require.NotContains(t, string(event.Payload), private)
-			}
+			require.NotContains(t, string(event.Payload), "EVENTOWNER")
+			require.NotContains(t, string(event.Payload), "account_name")
 		}
+		var got events.CharacterUpdated
+		require.NoError(t, json.Unmarshal(rows[want-1].Payload, &got))
+		require.Equal(t, playerCode, got.PlayerCode)
 	}
-	_, err = m.UpdateCharacter(ctx, p, identity.UpdateCharacterInput{CharacterID: ch.ID, PlayerCode: opt.Of("HIDDEN02")})
+	_, err = m.UpdateCharacter(ctx, p, identity.UpdateCharacterInput{CharacterID: ch.ID, PlayerCode: opt.Of("SHOWN02")})
 	require.NoError(t, err)
-	check(1)
-	_, err = m.UpdateCharacter(ctx, p, identity.UpdateCharacterInput{CharacterID: ch.ID, PlayerCode: opt.Of("hidden02")})
+	check(1, ptrStr("SHOWN02"))
+	_, err = m.UpdateCharacter(ctx, p, identity.UpdateCharacterInput{CharacterID: ch.ID, PlayerCode: opt.Of("shown02")})
 	require.NoError(t, err)
-	check(1)
+	check(1, ptrStr("SHOWN02"))
 	_, err = m.UpdateCharacter(ctx, p, identity.UpdateCharacterInput{CharacterID: ch.ID, IsActive: opt.Of(false)})
 	require.NoError(t, err)
-	check(2)
+	check(2, ptrStr("SHOWN02"))
 	require.NoError(t, m.DeleteCharacter(ctx, p, ch.ID))
-	check(3)
+	check(3, nil)
 	require.NoError(t, m.DeleteCharacter(ctx, p, ch.ID))
-	check(3)
+	check(3, nil)
 }
 
 func TestCharacterEvents_UpdateAndDeleteEnqueueOutbox(t *testing.T) {
@@ -866,7 +885,7 @@ func TestCharacterEvents_UpdateAndDeleteEnqueueOutbox(t *testing.T) {
 	// 建立會員與分身，建角與註冊不應寫入 character.updated。
 	res, p := registerMemberPrincipal(t, m, "EVT01", "1234", "主角")
 	sec, err := m.CreateCharacter(ctx, p, identity.CreateCharacterInput{
-		Code: "EVT02", PlayerCode: "TEST0015", Name: "分身", JobClassID: 112, Level: 70,
+		PlayerCode: "TEST0015", Name: "分身", JobClassID: 112, Level: 70,
 	})
 	require.NoError(t, err)
 	require.Empty(t, listOutboxEvents(t, pool))
@@ -882,16 +901,16 @@ func TestCharacterEvents_UpdateAndDeleteEnqueueOutbox(t *testing.T) {
 	// 驗證失敗或代碼重複衝突回滾時不應殘留 outbox。
 	_, err = m.UpdateCharacter(ctx, p, identity.UpdateCharacterInput{
 		CharacterID: sec.ID,
-		Code:        opt.Of("EVT01"),
+		PlayerCode:  opt.Of(*res.Character.PlayerCode),
 		Name:        opt.Of("應該回滾"),
 	})
-	testkit.RequireCode(t, err, identity.ErrCodeTaken.Code)
+	testkit.RequireCode(t, err, identity.ErrPlayerCodeTaken.Code)
 	require.Empty(t, listOutboxEvents(t, pool))
 
 	// 成功更新會員角色資料應在同交易寫入 character.updated。
 	updated, err := m.UpdateCharacter(ctx, p, identity.UpdateCharacterInput{
 		CharacterID: sec.ID,
-		Code:        opt.Of("evt02b"),
+		PlayerCode:  opt.Of("evt02b"),
 		Name:        opt.Of("  新分身  "),
 		JobClassID:  opt.Of(int16(132)),
 		Level:       opt.Of(155),
@@ -905,8 +924,8 @@ func TestCharacterEvents_UpdateAndDeleteEnqueueOutbox(t *testing.T) {
 	var got events.CharacterUpdated
 	require.NoError(t, json.Unmarshal(evs[0].Payload, &got))
 	require.Equal(t, updated.ID, got.CharacterID)
-	require.NotNil(t, got.Code)
-	require.Equal(t, "EVT02B", *got.Code)
+	require.NotNil(t, got.PlayerCode)
+	require.Equal(t, "EVT02B", *got.PlayerCode)
 	require.Equal(t, "新分身", got.Name)
 	require.Equal(t, int16(132), got.JobClassID)
 	require.Equal(t, int16(155), got.Level)
@@ -932,7 +951,7 @@ func TestCharacterEvents_UpdateAndDeleteEnqueueOutbox(t *testing.T) {
 	require.NoError(t, m.DeleteCharacter(ctx, p, sec.ID))
 	require.Len(t, listOutboxEvents(t, pool), 2)
 
-	// 訪客角色更新（code 為 null）也應寫入 character.updated。
+	// 訪客角色更新（player_code 為 null）也應寫入 character.updated。
 	g := newGuest(t, m)
 	gp, err := m.Resolve(ctx, g.Token)
 	require.NoError(t, err)
@@ -950,7 +969,7 @@ func TestCharacterEvents_UpdateAndDeleteEnqueueOutbox(t *testing.T) {
 	require.Equal(t, events.TypeCharacterUpdated, evs[2].Type)
 	require.NoError(t, json.Unmarshal(evs[2].Payload, &got))
 	require.Equal(t, gUpdated.ID, got.CharacterID)
-	require.Nil(t, got.Code)
+	require.Nil(t, got.PlayerCode)
 	require.Equal(t, "訪客改名", got.Name)
 	require.Equal(t, int16(231), got.JobClassID)
 	require.Equal(t, int16(88), got.Level)

@@ -73,14 +73,14 @@ func TestDirectLifecycle_GuestEndAndRegistration(t *testing.T) {
 			case "登入既有會員":
 				current := s.quickLoginMember(t, "EXISTING", 52)
 				r, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token,
-					`{"code":"EXISTING","pin":"1234"}`)
+					`{"intent":"login","account_name":"EXISTING","pin":"1234"}`)
 				require.Equal(t, http.StatusOK, r.status, string(r.body))
 				require.NotEmpty(t, cookies)
 				current.token = cookies[0].Value
 				require.Empty(t, dmList(t, s, current))
 			case "原地註冊":
 				r, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token,
-					`{"player_code":"TEST0025","code":"DMREG","pin":"1234","name":"保留對話","job_class_id":100,"level":55}`)
+					`{"intent":"register","player_code":"TEST0025","account_name":"DMREG","pin":"1234","name":"保留對話","job_class_id":100,"level":55}`)
 				require.Equal(t, http.StatusOK, r.status, string(r.body))
 				require.NotEmpty(t, cookies)
 				guest.token = cookies[0].Value
@@ -136,7 +136,7 @@ func TestDirectLifecycle_LeavingOnlyAfterLastCharacter(t *testing.T) {
 			s := newDMServer(t)
 			a, b := s.member(t, "DMOWNER", 60), s.member(t, "DMPEER", 82)
 			id := dmOpen(t, s, a, b).ID
-			second := s.createSecondCharacter(t, a, "DMALT", "第二角色", 50)
+			second := s.createSecondCharacter(t, a, "第二角色", 50)
 			s.membershipRequest(t, a, http.MethodPatch, "/me/session",
 				fmt.Sprintf(`{"current_character_id":%q}`, second), http.StatusOK)
 			disable := func(characterID uuid.UUID) {
@@ -180,8 +180,8 @@ func TestDirectLifecycle_SendAfterAnotherDeviceDeactivatesCurrentCharacter(t *te
 	first := s.quickLoginMember(t, "DMDUAL", 82)
 	peer := s.member(t, "DMFRIEND", 75)
 	id := dmOpen(t, s, first, peer).ID
-	alt := s.createSecondCharacter(t, first, "DMALT", "第二角色", 53)
-	login, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "", `{"code":"DMDUAL","pin":"1234"}`)
+	alt := s.createSecondCharacter(t, first, "第二角色", 53)
+	login, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "", `{"intent":"login","account_name":"DMDUAL","pin":"1234"}`)
 	require.Equal(t, http.StatusOK, login.status, string(login.body))
 	require.NotEmpty(t, cookies)
 	second := partyActor{token: cookies[0].Value, characterID: alt}

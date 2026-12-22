@@ -18,7 +18,7 @@ WHERE sender_character_id = sqlc.arg(sender_character_id)
   AND body_html_sha256 IS NOT DISTINCT FROM sqlc.narg(body_html_sha256)::bytea;
 
 -- name: ListRecentLobbyMessages :many
-SELECT m.id, m.body, m.created_at, c.id AS sender_id, c.name AS sender_name,
+SELECT m.id, m.body, m.created_at, c.id AS sender_id, c.name AS sender_name, c.player_code,
        c.job_class_id, c.level
 FROM messaging.chat_messages AS m
 JOIN identity.character_profiles_v AS c ON c.id = m.sender_character_id
@@ -28,7 +28,7 @@ ORDER BY m.created_at DESC, m.id DESC
 LIMIT 100;
 
 -- name: ListRecentPartyMessages :many
-SELECT m.id, m.body, m.created_at, c.id AS sender_id, c.name AS sender_name,
+SELECT m.id, m.body, m.created_at, c.id AS sender_id, c.name AS sender_name, c.player_code,
        c.job_class_id, c.level
 FROM messaging.chat_messages AS m
 JOIN identity.character_profiles_v AS c ON c.id = m.sender_character_id
@@ -40,7 +40,7 @@ LIMIT 100;
 -- 先限定整個公會可讀的最新一百則，再套用分頁游標。
 -- name: ListRecentGuildMessages :many
 SELECT m.id, m.body_html, (m.body_html_sha256 IS NULL)::boolean AS needs_sanitizing, m.created_at,
-       c.id AS sender_id, c.name AS sender_name, c.job_class_id, c.level
+       c.id AS sender_id, c.name AS sender_name, c.player_code, c.job_class_id, c.level
 FROM (
     SELECT id, body_html, body_html_sha256, created_at, sender_character_id
     FROM messaging.chat_messages

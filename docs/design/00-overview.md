@@ -50,12 +50,12 @@ OneShort 是遊戲組隊平台。本 repo 提供模組化單體後端，使用 G
 | D12 | 通知（會員與訪客）全部存 PostgreSQL，與業務變更同一交易寫入；每則通知建立後保留 7 天 | [ADR-05](../adr/ADR-DRAFT-05-simplified-realtime-pipeline.md)、[05 §3](05-realtime-notification-chat.md#3-通知) |
 | D13 | 訪客註冊新會員時原地升級，登入既有會員時只保留會員自己的資料。登入回應以 `guest_ended` 提示一次 | [02 §5.3](02-identity-and-session.md#53-訪客登入既有帳號)、[08 C84–C86](08-confirmed-decisions.md#1-已確認決策) |
 | D14 | 公會聊天保留 HTML（白名單清洗，欄位 `body_html`）；隊伍與大廳聊天是純文字 | [ADR-07](../adr/ADR-DRAFT-07-read-time-join-and-raw-text.md)、[05 §4](05-realtime-notification-chat.md#4-聊天) |
-| D15 | 已登入會員再登入 = 切換帳號；代碼登入的目前角色 = 代碼的角色，主角色不變。不做 Discord 以角色代碼自動綁定 | [02 §4.2–§5.3](02-identity-and-session.md#42-快速登入post-apiv3authquick-login角色代碼--pin) |
+| D15 | 已登入會員再登入 = 切換帳號；快速登入以註冊帳號識別，登入後的目前角色 = 主角色（C181）。不做 Discord 以玩家代碼自動綁定 | [02 §4.2–§5.3](02-identity-and-session.md#42-快速登入post-apiv3authquick-login註冊帳號--pin) |
 | D16 | 站內通知依事件的收件資格送達（C160）。公會聊天以可見文字計 10000 字。隊伍狀態房與 `party:{id}:chat` 分開授權，不鏡射聊天。公開隊伍的看房者符合 C156 才能收發隊聊，失去資格時按範圍撤銷訂閱 | [05 §2.2–§4](05-realtime-notification-chat.md#3-通知) |
 | D17 | 隊伍：聊天也算閒置活動（掃描時讀聊天時間，不加寫入）；移除 `recruit_until`，`active_until` 只做列表篩選；只有即時隊伍（一般與快速）互相排他，預約隊伍不受限；整包編輯不能加入新的人；公開隊伍中同帳號被踢滿 3 次後不得再進該房 | [03 §1.1、§3、§4](03-party.md#3-聚合與狀態機) |
 | D18 | 被踢 3 次上限適用所有隊伍；離會從所有未關閉的公會隊伍移出；配對生成隊伍滿員即 ACTIVE；在線人數每 10 秒推播；不提供 OCR；地圖錯字已修正；匿名 WebSocket 同 IP 50 條 | [08 C38–C44](08-confirmed-decisions.md#1-已確認決策) |
 | D19 | 預約隊伍可改成「現在」開始，即時改預約仍不行（Q23）；公會加入申請審核結果留存為個人通知（Q25）；訪客佔用不設 2 小時期限（Q24） | [03 §3](03-party.md#3-聚合與狀態機)、[08 C45–C47](08-confirmed-decisions.md#1-已確認決策) |
-| D20 | 2026-12-02 設計審查後的決定：Demo 與正式都用自訂網域、前後端同站（`SameSite=Lax`）；PIN 錯誤依來源 IP 與全站失敗次數節流、不鎖本人（C48）；密碼隊伍驗證成功後給 24 小時檢視授權；大廳訪客訊息顯示最新資料（C49）；Demo 可跑 `seed` 示範資料；撤銷訂閱加上快速通道與 resync 時收回私密訂閱 | [framework/10 §5](../framework/10-deployment-environments.md#5-網域與-cookie)、[02 §4.2](02-identity-and-session.md#42-快速登入post-apiv3authquick-login角色代碼--pin)、[03 §9](03-party.md#9-密碼)、[05 §2.2](05-realtime-notification-chat.md#22-房間)、[08 C48–C49](08-confirmed-decisions.md#1-已確認決策) |
+| D20 | 2026-12-02 設計審查後的決定：Demo 與正式都用自訂網域、前後端同站（`SameSite=Lax`）；PIN 錯誤依來源 IP 與全站失敗次數節流、不鎖本人（C48）；密碼隊伍驗證成功後給 24 小時檢視授權；大廳訪客訊息顯示最新資料（C49）；Demo 可跑 `seed` 示範資料；撤銷訂閱加上快速通道與 resync 時收回私密訂閱 | [framework/10 §5](../framework/10-deployment-environments.md#5-網域與-cookie)、[02 §4.2](02-identity-and-session.md#42-快速登入post-apiv3authquick-login註冊帳號--pin)、[03 §9](03-party.md#9-密碼)、[05 §2.2](05-realtime-notification-chat.md#22-房間)、[08 C48–C49](08-confirmed-decisions.md#1-已確認決策) |
 | D21 | 公開開放房的卡片顯示遊戲頻道。大廳快速加入使用目前角色與篩選條件，跨頁選擇合格的即時房，搶位失敗再試下一間（C159） | [03 §15](03-party.md#15-開放房頻道與跨房快速加入) |
 
 ## 5. 待確認事項

@@ -221,8 +221,8 @@ func nonNullPartySlots(t *testing.T) map[string]nonNullCase {
 	s := newIdentityServer(t)
 	leader := s.member(t, "NNSLOT", 80)
 	pb, _ := s.createParty(t, leader, createBody(leader.characterID, s.firstRaidTargetID(t), `"slots":[{},{},{}]`), http.StatusCreated)
-	addAlt := s.createSecondCharacter(t, leader, "NNALTA", "分身甲", 70)
-	editAlt := s.createSecondCharacter(t, leader, "NNALTB", "分身乙", 70)
+	addAlt := s.createSecondCharacter(t, leader, "分身甲", 70)
+	editAlt := s.createSecondCharacter(t, leader, "分身乙", 70)
 	path := "/parties/" + pb.ID.String()
 	// 放入角色的有效值會佔用該格，招募開關另用一個空格，避免案例互相影響。
 	slots := s.slotIDs(t, pb.ID)
@@ -270,14 +270,7 @@ func nonNullIdentity(t *testing.T) map[string]nonNullCase {
 		}
 	}
 	return map[string]nonNullCase{
-		"POST /auth/quick-login .intent": {
-			send: s.field(partyActor{}, http.MethodPost, "/auth/quick-login", "intent", map[string]any{
-				"code": "NNLOGIN", "pin": "1234", "name": "新手", "job_class_id": 0, "level": 1, "player_code": "NNGAME",
-			}),
-			valid: "register", ok: http.StatusOK, status: http.StatusBadRequest, code: "REQUEST_VALIDATION_FAILED", field: "intent",
-		},
 		key + "name":         patch("name", "新名字", "IDENTITY_PROFILE_INVALID"),
-		key + "code":         patch("code", "NNIDEN2", "IDENTITY_CODE_INVALID"),
 		key + "player_code":  patch("player_code", "GAME123", "IDENTITY_PLAYER_CODE_INVALID"),
 		key + "job_class_id": patch("job_class_id", 100, "IDENTITY_PROFILE_INVALID"),
 		key + "level":        patch("level", 81, "IDENTITY_PROFILE_INVALID"),

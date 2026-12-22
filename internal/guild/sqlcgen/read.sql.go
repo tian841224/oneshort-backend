@@ -153,11 +153,11 @@ func (q *Queries) ListActiveGuilds(ctx context.Context, arg ListActiveGuildsPara
 }
 
 const listGuildMembers = `-- name: ListGuildMembers :many
-SELECT gm.account_id, gm.role, gm.joined_at, COALESCE(ch.name, '')::text AS display_name
+SELECT gm.account_id, gm.role, gm.joined_at, COALESCE(ch.name, '')::text AS display_name, ch.player_code
 FROM guild.guild_members AS gm
 JOIN identity.member_accounts_v AS a ON a.id = gm.account_id
 LEFT JOIN LATERAL (
-    SELECT c.name
+    SELECT c.name, c.player_code
     FROM identity.character_profiles_v AS c
     WHERE c.account_id = gm.account_id AND c.deleted_at IS NULL
     ORDER BY c.is_primary DESC, c.level DESC, c.created_at, c.id
@@ -181,6 +181,7 @@ type ListGuildMembersRow struct {
 	Role        string
 	JoinedAt    time.Time
 	DisplayName string
+	PlayerCode  *string
 }
 
 func (q *Queries) ListGuildMembers(ctx context.Context, arg ListGuildMembersParams) ([]ListGuildMembersRow, error) {
@@ -202,6 +203,7 @@ func (q *Queries) ListGuildMembers(ctx context.Context, arg ListGuildMembersPara
 			&i.Role,
 			&i.JoinedAt,
 			&i.DisplayName,
+			&i.PlayerCode,
 		); err != nil {
 			return nil, err
 		}
@@ -218,11 +220,11 @@ SELECT
     gm.account_id,
     gm.role,
     gm.joined_at,
-    COALESCE(ch.name, '')::text AS display_name
+    COALESCE(ch.name, '')::text AS display_name, ch.player_code
 FROM guild.guild_members AS gm
 JOIN identity.member_accounts_v AS a ON a.id = gm.account_id
 LEFT JOIN LATERAL (
-    SELECT c.name
+    SELECT c.name, c.player_code
     FROM identity.character_profiles_v AS c
     WHERE c.account_id = gm.account_id AND c.deleted_at IS NULL
     ORDER BY c.is_primary DESC, c.level DESC, c.created_at, c.id
@@ -237,6 +239,7 @@ type ListGuildOfficersRow struct {
 	Role        string
 	JoinedAt    time.Time
 	DisplayName string
+	PlayerCode  *string
 }
 
 func (q *Queries) ListGuildOfficers(ctx context.Context, guildID uuid.UUID) ([]ListGuildOfficersRow, error) {
@@ -253,6 +256,7 @@ func (q *Queries) ListGuildOfficers(ctx context.Context, guildID uuid.UUID) ([]L
 			&i.Role,
 			&i.JoinedAt,
 			&i.DisplayName,
+			&i.PlayerCode,
 		); err != nil {
 			return nil, err
 		}
@@ -342,10 +346,10 @@ func (q *Queries) ListMyGuilds(ctx context.Context, arg ListMyGuildsParams) ([]L
 }
 
 const listPendingGuildJoinRequests = `-- name: ListPendingGuildJoinRequests :many
-SELECT r.id, r.account_id, r.created_at, COALESCE(ch.name, '')::text AS display_name
+SELECT r.id, r.account_id, r.created_at, COALESCE(ch.name, '')::text AS display_name, ch.player_code
 FROM guild.guild_join_requests AS r
 LEFT JOIN LATERAL (
-    SELECT c.name
+    SELECT c.name, c.player_code
     FROM identity.character_profiles_v AS c
     WHERE c.account_id = r.account_id AND c.deleted_at IS NULL
     ORDER BY c.is_primary DESC, c.level DESC, c.created_at, c.id
@@ -369,6 +373,7 @@ type ListPendingGuildJoinRequestsRow struct {
 	AccountID   uuid.UUID
 	CreatedAt   time.Time
 	DisplayName string
+	PlayerCode  *string
 }
 
 func (q *Queries) ListPendingGuildJoinRequests(ctx context.Context, arg ListPendingGuildJoinRequestsParams) ([]ListPendingGuildJoinRequestsRow, error) {
@@ -390,6 +395,7 @@ func (q *Queries) ListPendingGuildJoinRequests(ctx context.Context, arg ListPend
 			&i.AccountID,
 			&i.CreatedAt,
 			&i.DisplayName,
+			&i.PlayerCode,
 		); err != nil {
 			return nil, err
 		}

@@ -15,26 +15,10 @@ func canCreateGuest(p principal.Principal) error {
 	return nil
 }
 
-// canLoginWithPIN：目標帳號必須已設定 PIN，否則只能走 Discord 登入。
-func canLoginWithPIN(hasPIN bool) error {
-	if !hasPIN {
-		return ErrDiscordOnly
-	}
-	return nil
-}
-
 // canUseAccountForLogin：帳號被封禁時拒絕登入。
 func canUseAccountForLogin(banned bool) error {
 	if banned {
 		return ErrAccountBanned
-	}
-	return nil
-}
-
-// canLoginWithCharacter：已軟刪除的角色不能用來登入。
-func canLoginWithCharacter(deleted bool) error {
-	if deleted {
-		return ErrCharacterUnavailable
 	}
 	return nil
 }
@@ -52,9 +36,9 @@ func canManageMemberCharacters(kind principal.Kind) error {
 	return nil
 }
 
-// canUpdateCharacterFields：訪客只能修改自己角色的顯示資料（名稱、職業、等級），不能設定代碼或停用狀態。
-func canUpdateCharacterFields(kind principal.Kind, hasCode, hasIsActive bool) error {
-	if kind != principal.KindMember && (hasCode || hasIsActive) {
+// canUpdateCharacterFields：訪客只能修改自己角色的顯示資料（名稱、職業、等級），不能設定玩家代碼或停用狀態。
+func canUpdateCharacterFields(kind principal.Kind, hasPlayerCode, hasIsActive bool) error {
+	if kind != principal.KindMember && (hasPlayerCode || hasIsActive) {
 		return apperr.ErrMemberRequired
 	}
 	return nil
@@ -105,13 +89,12 @@ func canLinkDiscord(kind principal.Kind) error {
 	return nil
 }
 
-// canUnlinkDiscord：只有正式會員可解除綁定，且帳號仍須保留快速登入方式：有 PIN，且至少一個有代碼的角色。
-// 已停用的角色也算，因為以它的代碼仍能登入帳號。
-func canUnlinkDiscord(kind principal.Kind, hasPIN bool, codedChars int) error {
+// canUnlinkDiscord：只有正式會員可解除綁定，且帳號仍須保留快速登入。有 PIN 就一定有註冊帳號，與角色無關。
+func canUnlinkDiscord(kind principal.Kind, hasPIN bool) error {
 	if kind != principal.KindMember {
 		return apperr.ErrMemberRequired
 	}
-	if !hasPIN || codedChars == 0 {
+	if !hasPIN {
 		return ErrLastLoginMethod
 	}
 	return nil

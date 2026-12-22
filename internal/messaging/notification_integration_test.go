@@ -82,13 +82,13 @@ func messagingEnvOn(pool *db.Pool, tx db.TxRunner, logger *slog.Logger) *messagi
 	return &messagingEnv{pool: pool, tx: tx, clk: clk, id: idMod, msg: msgMod}
 }
 
-func (e *messagingEnv) createMemberPrincipal(t *testing.T, code, name string, jobClassID int16, level int) principal.Principal {
+func (e *messagingEnv) createMemberPrincipal(t *testing.T, accountName, name string, jobClassID int16, level int) principal.Principal {
 	t.Helper()
 	res, err := e.id.CreateDevSession(context.Background(), principal.Principal{}, identity.CreateDevSessionInput{
-		Code:       code,
-		Name:       &name,
-		JobClassID: &jobClassID,
-		Level:      &level,
+		AccountName: accountName,
+		Name:        &name,
+		JobClassID:  &jobClassID,
+		Level:       &level,
 	})
 	require.NoError(t, err)
 	p, err := e.id.Resolve(context.Background(), res.Token)
@@ -209,11 +209,11 @@ func TestNotificationMutations_RejectInactiveSession(t *testing.T) {
 			i := 0
 			for name, mutate := range mutations {
 				i++
-				code := fmt.Sprintf("AUTH%d", i)
+				accountName := fmt.Sprintf("AUTH%d", i)
 				t.Run(name, func(t *testing.T) {
 					env := messagingEnvOn(pool, tx, logger)
 					ctx := t.Context()
-					login, err := env.id.CreateDevSession(ctx, principal.Principal{}, identity.CreateDevSessionInput{Code: code})
+					login, err := env.id.CreateDevSession(ctx, principal.Principal{}, identity.CreateDevSessionInput{AccountName: accountName})
 					require.NoError(t, err)
 					stale, err := env.id.Resolve(ctx, login.Token)
 					require.NoError(t, err)
@@ -224,10 +224,10 @@ func TestNotificationMutations_RejectInactiveSession(t *testing.T) {
 					case "expired":
 						env.clk.Advance(31 * 24 * time.Hour)
 					case "wrong-account":
-						other := env.createMemberPrincipal(t, "X"+code, "其他會員"+code, 0, 50)
+						other := env.createMemberPrincipal(t, "X"+accountName, "其他會員"+accountName, 0, 50)
 						stale.SessionID = other.SessionID
 					}
-					currentLogin, err := env.id.CreateDevSession(ctx, principal.Principal{}, identity.CreateDevSessionInput{Code: code})
+					currentLogin, err := env.id.CreateDevSession(ctx, principal.Principal{}, identity.CreateDevSessionInput{AccountName: accountName})
 					require.NoError(t, err)
 					current, err := env.id.Resolve(ctx, currentLogin.Token)
 					require.NoError(t, err)
@@ -293,6 +293,9 @@ func TestNotify_OutboxRollbackAndReadTimeJoin(t *testing.T) {
 		require.Equal(t, "party.member_joined", ev.Type)
 		require.NotNil(t, ev.Actor)
 		require.Equal(t, "原本名字", ev.Actor.Name)
+		var actorCode string
+		require.NoError(t, env.pool.QueryRow(ctx, `SELECT player_code FROM identity.characters WHERE id=$1`, actor.CharacterID).Scan(&actorCode))
+		require.Equal(t, &actorCode, ev.Actor.PlayerCode)
 
 		// 觸發者改名與升級後，讀取通知列表立即回傳最新角色資料。
 		newName := "改名大神"
@@ -310,8 +313,10 @@ func TestNotify_OutboxRollbackAndReadTimeJoin(t *testing.T) {
 		require.NotNil(t, pageRes.Items[0].Actor)
 		require.Equal(t, "改名大神", pageRes.Items[0].Actor.Name)
 		require.Equal(t, int16(180), pageRes.Items[0].Actor.Level)
-		require.NotNil(t, pageRes.Items[0].Actor.Code)
-		require.Equal(t, "ACTOR1", *pageRes.Items[0].Actor.Code)
+		require.NotNil(t, pageRes.Items[0].Actor.PlayerCode)
+		var playerCode string
+		require.NoError(t, env.pool.QueryRow(ctx, `SELECT player_code FROM identity.characters WHERE id=$1`, actor.CharacterID).Scan(&playerCode))
+		require.Equal(t, playerCode, *pageRes.Items[0].Actor.PlayerCode)
 	})
 
 	t.Run("交易回滾時通知與 outbox 皆不得留存", func(t *testing.T) {

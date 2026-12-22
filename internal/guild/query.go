@@ -21,11 +21,12 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
 
-// Officer 是公會詳情中的幹部摘要（會長或幹部），DisplayName 來自帳號啟用角色的最新資料。
+// Officer 是公會詳情中的幹部摘要（會長或幹部），DisplayName 與 PlayerCode 來自同一隻啟用角色的最新資料。
 type Officer struct {
 	AccountID   uuid.UUID
 	Role        domain.Role
 	DisplayName *string
+	PlayerCode  *string
 	JoinedAt    time.Time
 }
 
@@ -112,6 +113,7 @@ func getGuildDetail(ctx context.Context, q *sqlcgen.Queries, p principal.Princip
 			AccountID:   o.AccountID,
 			Role:        domain.Role(o.Role),
 			DisplayName: displayName(o.DisplayName),
+			PlayerCode:  o.PlayerCode,
 			JoinedAt:    o.JoinedAt.UTC(),
 		}
 	}

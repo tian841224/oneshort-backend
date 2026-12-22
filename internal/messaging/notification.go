@@ -118,7 +118,7 @@ func loadActorProfilesMap(ctx context.Context, q *sqlcgen.Queries, items []prepa
 	for _, r := range rows {
 		actors[r.ID] = ActorProfile{
 			ID:         r.ID,
-			Code:       r.Code,
+			PlayerCode: r.PlayerCode,
 			Name:       r.Name,
 			JobClassID: r.JobClassID,
 			Level:      r.Level,
@@ -166,7 +166,7 @@ func buildNotificationCreatedEvents(items []preparedNotification, actors map[uui
 			if profile, ok := actors[*item.actorID]; ok {
 				actor = &events.NotificationActor{
 					ID:         profile.ID,
-					Code:       profile.Code,
+					PlayerCode: profile.PlayerCode,
 					Name:       profile.Name,
 					JobClassID: profile.JobClassID,
 					Level:      profile.Level,
@@ -247,7 +247,7 @@ func (m *Module) MarkNotificationRead(ctx context.Context, p principal.Principal
 			row.Type,
 			row.Data,
 			row.ActorCharacterID,
-			row.ActorCode,
+			row.ActorPlayerCode,
 			row.ActorName,
 			row.ActorJobClassID,
 			row.ActorLevel,

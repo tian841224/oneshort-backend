@@ -67,7 +67,7 @@ func TestPartyKickLimit(t *testing.T) {
 		require.NoError(t, s.pool.QueryRow(t.Context(), "SELECT id::text FROM party.party_members WHERE party_id=$1 AND left_at IS NULL AND role='MEMBER'", pb.ID).Scan(&id))
 		s.removePartyMember(t, pb.ID, leader, id, 204)
 	}
-	a = s.leaveAlt(t, a, "LIMALT")
+	a = s.leaveAlt(t, a)
 	require.Equal(t, "PARTY_KICK_LIMIT_REACHED", problem(t, s.enterQuick(t, a, pb.ID, "", http.StatusForbidden)).Code)
 	r := join()
 	require.Equal(t, 403, r.status)
@@ -104,7 +104,7 @@ func TestPartyKickLimitBlocksPendingReview(t *testing.T) {
 	s := newIdentityServer(t)
 	leader := s.member(t, "KREVLEAD", 80)
 	a := s.member(t, "KREVMAIN", 60)
-	alt := s.leaveAlt(t, a, "KREVALT")
+	alt := s.leaveAlt(t, a)
 	p := s.approvalParty(t, leader, s.firstRaidTargetID(t), `"slots":[{},{},{}]`)
 	pending, _ := s.apply(t, alt, p.ID, "", 201)
 	for range 3 {

@@ -58,7 +58,7 @@ func TestIdempotencyAPI_PlayerCodeReplayChecksCurrentSession(t *testing.T) {
 			s := newIdentityServer(t)
 			member := s.member(t, "OWNER", 50)
 			method, path := http.MethodPost, "/me/characters"
-			body := `{"code":"OTHER","name":"分身","job_class_id":0,"level":1,"player_code":"HIDDEN01"}`
+			body := `{"name":"分身","job_class_id":0,"level":1,"player_code":"HIDDEN01"}`
 			want := http.StatusCreated
 			if action == "編輯" {
 				method, path, want = http.MethodPatch, path+"/"+member.characterID.String(), http.StatusOK
@@ -102,11 +102,9 @@ func TestIdempotencyAPI_PlayerCodeReplayChecksCurrentSession(t *testing.T) {
 
 func TestIdempotencyAPI_ReplayMismatchAndErrorsAreNotCached(t *testing.T) {
 	s := newIdentityServer(t)
-	reg, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
-		`{"player_code":"TEST0036","code":"IDEM1","pin":"1234","name":"主角","job_class_id":100,"level":50}`)
-	require.Equal(t, http.StatusOK, reg.status, string(reg.body))
-	token := cookies[0].Value
-	body := `{"player_code":"TEST0037","code":"IDEM2","name":"分身","job_class_id":0,"level":1}`
+	member := s.registerWithCharacter(t, "IDEM1", `{"player_code":"TEST0036","name":"主角","job_class_id":100,"level":50}`)
+	token := member.token
+	body := `{"player_code":"TEST0037","name":"分身","job_class_id":0,"level":1}`
 	key := uuid.NewString()
 
 	first := sendIdem(t, s, http.MethodPost, "/me/characters", token, key, body)
@@ -123,7 +121,7 @@ func TestIdempotencyAPI_ReplayMismatchAndErrorsAreNotCached(t *testing.T) {
 	})
 
 	t.Run("相同鍵但不同請求回 409", func(t *testing.T) {
-		other := sendIdem(t, s, http.MethodPost, "/me/characters", token, key, `{"player_code":"TEST0038","code":"IDEM3","name":"另一個","job_class_id":0,"level":1}`)
+		other := sendIdem(t, s, http.MethodPost, "/me/characters", token, key, `{"player_code":"TEST0038","name":"另一個","job_class_id":0,"level":1}`)
 		require.Equal(t, http.StatusConflict, other.status, string(other.body))
 		require.Equal(t, apperr.CodeIdempotencyKeyMismatch, problem(t, other).Code)
 		require.Equal(t, 2, characterCount(t, s, token))
@@ -131,11 +129,11 @@ func TestIdempotencyAPI_ReplayMismatchAndErrorsAreNotCached(t *testing.T) {
 
 	t.Run("業務錯誤不快取，同一個鍵修正後可以重新執行", func(t *testing.T) {
 		errKey := uuid.NewString()
-		dup := sendIdem(t, s, http.MethodPost, "/me/characters", token, errKey, body) // 角色代碼 IDEM2 已存在
+		dup := sendIdem(t, s, http.MethodPost, "/me/characters", token, errKey, body) // 玩家代碼 TEST0037 已存在
 		require.GreaterOrEqual(t, dup.status, 400, string(dup.body))
 		require.Equal(t, 2, characterCount(t, s, token))
 
-		fixed := sendIdem(t, s, http.MethodPost, "/me/characters", token, errKey, `{"player_code":"TEST0039","code":"IDEM4","name":"修正","job_class_id":0,"level":1}`)
+		fixed := sendIdem(t, s, http.MethodPost, "/me/characters", token, errKey, `{"player_code":"TEST0039","name":"修正","job_class_id":0,"level":1}`)
 		require.Equal(t, http.StatusCreated, fixed.status, string(fixed.body))
 		require.Equal(t, 3, characterCount(t, s, token))
 	})
@@ -153,12 +151,10 @@ func TestIdempotencyAPI_ReplayMismatchAndErrorsAreNotCached(t *testing.T) {
 
 func TestIdempotencyAPI_ConcurrentSameKeyExecutesOnce(t *testing.T) {
 	s := newIdentityServer(t)
-	reg, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
-		`{"player_code":"TEST0040","code":"IDEMC1","pin":"1234","name":"主角","job_class_id":100,"level":50}`)
-	require.Equal(t, http.StatusOK, reg.status, string(reg.body))
-	token := cookies[0].Value
+	member := s.registerWithCharacter(t, "IDEMC1", `{"player_code":"TEST0040","name":"主角","job_class_id":100,"level":50}`)
+	token := member.token
 	key := uuid.NewString()
-	body := `{"player_code":"TEST0041","code":"IDEMC2","name":"分身","job_class_id":0,"level":1}`
+	body := `{"player_code":"TEST0041","name":"分身","job_class_id":0,"level":1}`
 
 	const n = 6
 	statuses := make([]int, n)
@@ -194,13 +190,11 @@ func TestIdempotencyAPI_ConcurrentSameKeyExecutesOnce(t *testing.T) {
 
 func TestIdempotencyAPI_ExpiredKeysArePurged(t *testing.T) {
 	s := newIdentityServer(t)
-	reg, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
-		`{"player_code":"TEST0042","code":"IDEMP1","pin":"1234","name":"主角","job_class_id":100,"level":50}`)
-	require.Equal(t, http.StatusOK, reg.status, string(reg.body))
-	token := cookies[0].Value
+	member := s.registerWithCharacter(t, "IDEMP1", `{"player_code":"TEST0042","name":"主角","job_class_id":100,"level":50}`)
+	token := member.token
 	key := uuid.NewString()
 	require.Equal(t, http.StatusCreated, sendIdem(t, s, http.MethodPost, "/me/characters", token, key,
-		`{"player_code":"TEST0043","code":"IDEMP2","name":"分身","job_class_id":0,"level":1}`).status)
+		`{"player_code":"TEST0043","name":"分身","job_class_id":0,"level":1}`).status)
 
 	s.clk.Advance(idempotency.RetentionPeriod + time.Minute)
 	store := idempotency.NewStore(s.pool, s.clk)
@@ -218,14 +212,14 @@ func TestIdempotencyAPI_RejectsCharacterReplayWithoutPlayerCode(t *testing.T) {
 		method, path, body string
 		status             int
 	}{
-		{http.MethodPost, "/me/characters", `{"code":"LEGACY2","name":"分身","job_class_id":0,"level":1}`, 201},
+		{http.MethodPost, "/me/characters", `{"name":"分身","job_class_id":0,"level":1}`, 201},
 		{http.MethodPatch, "/me/characters/" + character, `{"name":"不該重放"}`, 200},
 		{http.MethodPatch, "/me/session", `{"current_character_id":"` + character + `"}`, 200},
 	} {
 		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
 			key := uuid.New()
 			hash := idempotency.HashRequest(tc.method+" icon-v1", "/api/v3"+tc.path, []byte(tc.body))
-			legacy := `{"id":"` + character + `","code":"LEGACY","name":"舊角色","job_class_id":0,"level":80,"is_active":true,"is_primary":true,"icon_version":null,"created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:00Z"}`
+			legacy := `{"id":"` + character + `","name":"舊角色","job_class_id":0,"level":80,"is_active":true,"is_primary":true,"icon_version":null,"created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:00Z"}`
 			if tc.path == "/me/session" {
 				legacy = `{"character":` + legacy + `}`
 			}
@@ -255,7 +249,7 @@ func TestIdempotencyAPI_RejectsLegacyIconResponse(t *testing.T) {
 		method, path, body, response string
 		status                       int
 	}{
-		{http.MethodPost, "/me/characters", `{"code":"OLDCH2","name":"分身","job_class_id":0,"level":1}`, oldCharacter, 201},
+		{http.MethodPost, "/me/characters", `{"name":"分身","job_class_id":0,"level":1}`, oldCharacter, 201},
 		{http.MethodPatch, "/me/characters/" + character, `{"name":"不該改名"}`, oldCharacter, 200},
 		{http.MethodPatch, "/me/session", `{"current_character_id":"` + character + `"}`, `{"character":` + oldCharacter + `}`, 200},
 		{http.MethodPost, "/guilds", `{"name":"不該建立","join_mode":"OPEN"}`, oldGuild, 201},

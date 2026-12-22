@@ -12,14 +12,13 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
-	"github.com/tian841224/oneshort-backend/internal/kernel/opt"
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 	"github.com/tian841224/oneshort-backend/internal/platform/ratelimit"
 )
 
-// 角色回應新增必要的 player_code，三條寫入路由不能重放缺少該欄位的舊回應。
-const characterReplayVersion = "player-code-v1"
+// 角色回應已移除 code，三條寫入路由不能重放舊回應。
+const characterReplayVersion = "player-code-v2"
 
 // Routes 是 identity 的全部路由，組裝根掛在 /api/v3 下。
 func (m *Module) Routes() []httpx.Route {
@@ -114,9 +113,17 @@ type accountItem struct {
 
 type characterItem struct {
 	ID         uuid.UUID `json:"id"`
+	PlayerCode *string   `json:"player_code" doc:"公開的遊戲玩家代碼。訪客或尚未填寫的角色為 null，不能用來登入。"`
 	Name       string    `json:"name"`
 	JobClassID int16     `json:"job_class_id"`
 	Level      int16     `json:"level"`
+}
+
+func toCharacterItem(ch *LoginCharacter) *characterItem {
+	if ch == nil {
+		return nil
+	}
+	return &characterItem{ID: ch.ID, PlayerCode: ch.PlayerCode, Name: ch.Name, JobClassID: ch.JobClassID, Level: ch.Level}
 }
 
 type guestSessionResponse struct {
@@ -168,9 +175,10 @@ type meAccount struct {
 	Kind AccountKind `json:"kind"`
 }
 
-type meCharacter struct {
-	characterItem
-	Code *string `json:"code"`
+// ownAccount 只供 GET /me 使用，其他回應不得提供註冊帳號。
+type ownAccount struct {
+	meAccount
+	AccountName *string `json:"account_name" doc:"只有本人能查看的註冊帳號，設定後不能變更。訪客或尚未設定快速登入時為 null。"`
 }
 
 type loginMethods struct {
@@ -185,14 +193,13 @@ type sessionItem struct {
 
 // meCurrentCharacter 是 GET /me 的目前角色與上傳圖示版本。
 type meCurrentCharacter struct {
-	meCharacter
-	PlayerCode  *string   `json:"player_code" doc:"僅本人可查看的遊戲玩家代碼，未填時為 null，不作登入或身分驗證。"`
+	characterItem
 	UpdatedAt   time.Time `json:"updated_at"`
 	IconVersion *string   `json:"icon_version" doc:"上傳圖示的版本。null 時顯示內建 ICON，毋須發送圖片請求。有版本時在公開讀取網址附加 ?v={icon_version}。"`
 }
 
 type meResponse struct {
-	Account      meAccount           `json:"account"`
+	Account      ownAccount          `json:"account"`
 	Character    *meCurrentCharacter `json:"character"`
 	LoginMethods loginMethods        `json:"login_methods"`
 	Session      sessionItem         `json:"session"`
@@ -206,7 +213,10 @@ func (m *Module) handleGetMe(c *gin.Context) error {
 		return err
 	}
 	resp := meResponse{
-		Account:      meAccount{ID: me.AccountID, Kind: AccountKind(me.Kind)},
+		Account: ownAccount{
+			meAccount:   meAccount{ID: me.AccountID, Kind: AccountKind(me.Kind)},
+			AccountName: me.AccountName,
+		},
 		LoginMethods: loginMethods{PIN: me.HasPIN, Discord: me.HasDiscord},
 		Session:      sessionItem{ExpiresAt: me.ExpiresAt.UTC()},
 	}
@@ -216,13 +226,9 @@ func (m *Module) handleGetMe(c *gin.Context) error {
 	}
 	if ch := me.Character; ch != nil {
 		resp.Character = &meCurrentCharacter{
-			meCharacter: meCharacter{
-				characterItem: characterItem{ID: ch.ID, Name: ch.Name, JobClassID: ch.JobClassID, Level: ch.Level},
-				Code:          ch.Code,
-			},
-			PlayerCode:  ch.PlayerCode,
-			UpdatedAt:   ch.UpdatedAt.UTC(),
-			IconVersion: ch.IconVersion,
+			characterItem: characterItem{ID: ch.ID, PlayerCode: ch.PlayerCode, Name: ch.Name, JobClassID: ch.JobClassID, Level: ch.Level},
+			UpdatedAt:     ch.UpdatedAt.UTC(),
+			IconVersion:   ch.IconVersion,
 		}
 	}
 	c.JSON(http.StatusOK, resp)
@@ -230,21 +236,21 @@ func (m *Module) handleGetMe(c *gin.Context) error {
 }
 
 type quickLoginStatusQuery struct {
-	Code *string `form:"code" binding:"required" contract:"minLength=1,maxLength=8" doc:"伺服器去掉前後空白後必須是 1 到 8 個半形英數字，小寫字母會轉成大寫。"`
+	AccountName *string `form:"account_name" binding:"required" contract:"minLength=4,maxLength=16,pattern=^[A-Za-z0-9]{4,16}$" doc:"去掉頭尾空白後須為 4 到 16 個半形英數字，小寫字母會轉成大寫，不分大小寫。"`
 }
 
 type quickLoginStatusResponse struct {
-	Code   string           `json:"code"`
-	Status QuickLoginStatus `json:"status"`
+	AccountName string           `json:"account_name"`
+	Status      QuickLoginStatus `json:"status"`
 }
 
-// handleQuickLoginStatus 處理 GET /auth/quick-login/status：回傳正規化後的代碼與狀態。
+// handleQuickLoginStatus 處理 GET /auth/quick-login/status：回傳正規化後的註冊帳號與狀態。
 func (m *Module) handleQuickLoginStatus(c *gin.Context) error {
 	var q quickLoginStatusQuery
 	if err := httpx.BindQuery(c, &q); err != nil {
 		return err
 	}
-	res, err := m.GetQuickLoginStatus(c.Request.Context(), *q.Code)
+	res, err := m.GetQuickLoginStatus(c.Request.Context(), *q.AccountName)
 	if err != nil {
 		return err
 	}
@@ -253,18 +259,13 @@ func (m *Module) handleQuickLoginStatus(c *gin.Context) error {
 }
 
 type quickLoginRequest struct {
-	Intent     opt.Optional[QuickLoginIntent] `json:"intent" contract:"nonnull" doc:"register 只註冊或原地升級。角色代碼已占用時回 409 IDENTITY_CODE_TAKEN，保留訪客，請換碼重試。login 只登入既有帳號，查無代碼回 401 IDENTITY_INVALID_CREDENTIALS。省略時，若同時提供 name、job_class_id（含 0）、level 則視為註冊，否則沿用舊版依代碼狀態判斷的流程。"`
-	PlayerCode string                         `json:"player_code" contract:"minLength=6,maxLength=8,pattern=^[A-Za-z0-9]{6,8}$" doc:"只在新註冊或訪客原地升級時必填。去除頭尾空白後須為 6 到 8 碼半形英數字，統一大寫，全站唯一。登入既有帳號時忽略。"`
-	Code       *string                        `json:"code" binding:"required" contract:"minLength=1,maxLength=8" doc:"伺服器去掉前後空白後必須是 1 到 8 個半形英數字，小寫字母會轉成大寫。"`
-	PIN        *string                        `json:"pin" binding:"required" contract:"pattern=^[0-9]{4,6}$" doc:"4 到 6 位半形數字，不去除空白。"`
-	Name       *string                        `json:"name" contract:"minLength=1,maxLength=20" doc:"僅註冊或訪客原地升級時必填並檢查。名稱長度以原始輸入的字元數計算，上限 20 字；去掉前後空白後不能是空的，儲存的是去掉前後空白後的值。"`
-	JobClassID *int16                         `json:"job_class_id" contract:"minimum=0" doc:"僅註冊或訪客原地升級時必填並檢查。必須是存在的職業。"`
-	Level      *int                           `json:"level" contract:"minimum=1,maximum=200" doc:"僅註冊或訪客原地升級時必填並檢查。"`
-}
-
-type quickLoginCharacterItem struct {
-	characterItem
-	Code string `json:"code"`
+	Intent      *QuickLoginIntent `json:"intent" binding:"required" doc:"register 只註冊：訪客原地升級並沿用角色，其他身分建立沒有角色的新會員。帳號已占用時回 409 IDENTITY_ACCOUNT_NAME_TAKEN，原身分不變，請更換帳號重試。login 只登入既有會員，查無帳號或 PIN 錯誤回 401 IDENTITY_INVALID_CREDENTIALS。"`
+	AccountName *string           `json:"account_name" binding:"required" contract:"minLength=4,maxLength=16,pattern=^[A-Za-z0-9]{4,16}$" doc:"註冊帳號。去掉頭尾空白後須為 4 到 16 個半形英數字，小寫字母會轉成大寫，不分大小寫。全站唯一，設定後不能變更。"`
+	PIN         *string           `json:"pin" binding:"required" contract:"pattern=^[0-9]{4,6}$" doc:"4 到 6 位半形數字，不去除空白。"`
+	PlayerCode  *string           `json:"player_code" contract:"minLength=6,maxLength=8,pattern=^[A-Za-z0-9]{6,8}$" doc:"只在訪客以 register 原地升級時必填，其他身分註冊時提供會回 400，登入時忽略。去除頭尾空白後須為 6 到 8 碼半形英數字，統一大寫，全站唯一。"`
+	Name        *string           `json:"name" contract:"minLength=1,maxLength=20" doc:"只在訪客以 register 原地升級時必填，其他身分註冊時提供會回 400，登入時忽略。名稱長度以原始輸入的字元數計算，上限 20 字；去掉前後空白後不能是空的，儲存的是去掉前後空白後的值。"`
+	JobClassID  *int16            `json:"job_class_id" contract:"minimum=0" doc:"只在訪客以 register 原地升級時必填，其他身分註冊時提供會回 400，登入時忽略。必須是存在的職業。"`
+	Level       *int              `json:"level" contract:"minimum=1,maximum=200" doc:"只在訪客以 register 原地升級時必填，其他身分註冊時提供會回 400，登入時忽略。"`
 }
 
 type guestEndedResponse struct {
@@ -281,38 +282,33 @@ func toGuestEndedResponse(in *GuestEndResult) *guestEndedResponse {
 
 type quickLoginResponse struct {
 	Account meAccount `json:"account"`
-	// Character 是這次登入的目前角色；以已停用角色的代碼登入時為 null。
-	Character  *quickLoginCharacterItem `json:"character"`
-	GuestEnded *guestEndedResponse      `json:"guest_ended"`
+	// Character 是這次登入的目前角色；帳號沒有可用角色時為 null。
+	Character  *characterItem      `json:"character"`
+	GuestEnded *guestEndedResponse `json:"guest_ended"`
 }
 
 // handleQuickLogin 處理 POST /auth/quick-login：成功回 200、設定會員 session cookie 並加上 X-Oneshort-Session。
-// 以已停用角色的代碼登入時沒有目前角色，character 為 null。
+// 新註冊或沒有可用角色時，character 為 null。
 func (m *Module) handleQuickLogin(c *gin.Context) error {
 	var req quickLoginRequest
 	if err := httpx.BindStrictJSON(c, &req); err != nil {
 		return err
 	}
-	var intent opt.Optional[QuickLoginIntent]
-	if req.Intent.IsSet() {
-		raw, _ := req.Intent.Value()
-		parsed, err := ParseQuickLoginIntent(string(raw))
-		if err != nil {
-			return err
-		}
-		intent = opt.Of(parsed)
+	intent, err := ParseQuickLoginIntent(string(*req.Intent))
+	if err != nil {
+		return err
 	}
 	ctx := c.Request.Context()
 	out, err := m.QuickLogin(ctx, principal.From(ctx), QuickLoginInput{
-		Intent:     intent,
-		Code:       *req.Code,
-		PIN:        *req.PIN,
-		PlayerCode: req.PlayerCode,
-		Name:       req.Name,
-		JobClassID: req.JobClassID,
-		Level:      req.Level,
-		UserAgent:  c.Request.UserAgent(),
-		IP:         httpx.ClientIP(c.Request, m.trustedProxyHops),
+		Intent:      intent,
+		AccountName: *req.AccountName,
+		PIN:         *req.PIN,
+		PlayerCode:  req.PlayerCode,
+		Name:        req.Name,
+		JobClassID:  req.JobClassID,
+		Level:       req.Level,
+		UserAgent:   c.Request.UserAgent(),
+		IP:          httpx.ClientIP(c.Request, m.trustedProxyHops),
 	})
 	if err != nil {
 		return err
@@ -322,12 +318,7 @@ func (m *Module) handleQuickLogin(c *gin.Context) error {
 	resp := quickLoginResponse{
 		GuestEnded: toGuestEndedResponse(out.GuestEnded),
 		Account:    meAccount{ID: out.AccountID, Kind: AccountKind(out.Kind)},
-	}
-	if ch := out.Character; ch != nil {
-		resp.Character = &quickLoginCharacterItem{
-			characterItem: characterItem{ID: ch.ID, Name: ch.Name, JobClassID: ch.JobClassID, Level: ch.Level},
-			Code:          ch.Code,
-		}
+		Character:  toCharacterItem(out.Character),
 	}
 	c.JSON(http.StatusOK, resp)
 	return nil

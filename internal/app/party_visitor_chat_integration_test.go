@@ -221,7 +221,7 @@ func TestPartyVisitorChat_VoluntaryLeaveKeepsChatUntilLeavingRoom(t *testing.T) 
 			s.visitorCaseJoin(t, player, party.ID, "pass", http.StatusNoContent)
 			require.Equal(t, "ack", sendChat(t, host, room, uuid.NewString(), "在隊時").Op)
 			if tc.alt {
-				alt := s.leaveAlt(t, player, "VCKALT")
+				alt := s.leaveAlt(t, player)
 				s.enterQuick(t, alt, party.ID, "", http.StatusNoContent)
 			}
 			s.removePartyMember(t, party.ID, player, "me?all=true", http.StatusNoContent)
@@ -269,8 +269,8 @@ func TestPartyVisitorChat_ResendKeepsStartAndAccountUsesEarliest(t *testing.T) {
 	s := newIdentityServer(t)
 	leader := s.member(t, "VCELDR", 80)
 	player := s.member(t, "VCEPLY", 60)
-	alt := s.leaveAlt(t, player, "VCEALT")
-	outsider := s.leaveAlt(t, player, "VCEOUT")
+	alt := s.leaveAlt(t, player)
+	outsider := s.leaveAlt(t, player)
 	party, _ := s.createParty(t, leader, createBody(leader.characterID, s.firstRaidTargetID(t), `"kind":"QUICK"`), http.StatusCreated)
 	room := "party:" + party.ID.String() + ":chat"
 	host := dialTestWS(t, s.srv, leader.token)

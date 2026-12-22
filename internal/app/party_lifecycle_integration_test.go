@@ -59,7 +59,7 @@ func TestPartyLifecycle_Standard(t *testing.T) {
 	s := newIdentityServer(t)
 	lead := s.member(t, "IDLSTD", 80)
 	member := s.member(t, "IDLJOIN", 60)
-	alt := s.leaveAlt(t, member, "IDLALT")
+	alt := s.leaveAlt(t, member)
 	party, _ := s.createParty(t, lead, createBody(lead.characterID, s.firstRaidTargetID(t), `"slots":[{},{},{}]`), 201)
 	id := party.ID
 	s.apply(t, member, id, "", 201)

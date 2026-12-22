@@ -98,7 +98,7 @@ func TestAccountBans_QuickLoginAndDirectEligibility(t *testing.T) {
 	checkDirect(true)
 	ban := s.banAccount(t, accountID, nil)
 	checkDirect(false)
-	r := s.membershipRequest(t, partyActor{}, http.MethodPost, "/auth/quick-login", `{"code":"ACCBAN","pin":"1234"}`, http.StatusForbidden)
+	r := s.membershipRequest(t, partyActor{}, http.MethodPost, "/auth/quick-login", `{"intent":"login","account_name":"ACCBAN","pin":"1234"}`, http.StatusForbidden)
 	require.Equal(t, "IDENTITY_ACCOUNT_BANNED", problem(t, r).Code)
 	for _, actor := range []partyActor{user, other} {
 		s.membershipRequest(t, actor, http.MethodGet, "/me", "", http.StatusUnauthorized)
@@ -224,7 +224,7 @@ func TestAccountBans_ResyncAfterRedisOutage(t *testing.T) {
 	setOnline(false)
 	require.Error(t, rdb.Ping(t.Context()).Err())
 	s.banAccount(t, s.membershipAccount(t, user), nil)
-	r := s.membershipRequest(t, partyActor{}, http.MethodPost, "/auth/quick-login", `{"code":"BANMISS","pin":"1234"}`, http.StatusForbidden)
+	r := s.membershipRequest(t, partyActor{}, http.MethodPost, "/auth/quick-login", `{"intent":"login","account_name":"BANMISS","pin":"1234"}`, http.StatusForbidden)
 	require.Equal(t, "IDENTITY_ACCOUNT_BANNED", problem(t, r).Code)
 	s.membershipRequest(t, user, http.MethodGet, "/me", "", http.StatusUnauthorized)
 	setOnline(true)
@@ -290,7 +290,7 @@ func checkBanRevocation(t *testing.T, byAccount bool) {
 	status, reason := s.applicationStatus(t, application.ID)
 	require.Equal(t, "PENDING", status)
 	require.Nil(t, reason)
-	retry := s.membershipRequest(t, partyActor{}, http.MethodPost, "/auth/quick-login", `{"code":"BANUSER","pin":"1234"}`, http.StatusForbidden)
+	retry := s.membershipRequest(t, partyActor{}, http.MethodPost, "/auth/quick-login", `{"intent":"login","account_name":"BANUSER","pin":"1234"}`, http.StatusForbidden)
 	require.Equal(t, "IDENTITY_ACCOUNT_BANNED", problem(t, retry).Code)
 	s.liftBan(t, ban)
 	for _, actor := range actors {

@@ -41,11 +41,14 @@ func PrepareDemoParties(clk clock.Clock) (*DemoParties, error) {
 				LeaderCharacterID: ch.ID, Scope: domain.ScopePublic, AllowUnlinked: true, Slots: make([]domain.SlotInput, domain.MaxSlots),
 			}
 			var sample, target string
-			switch ch.Code {
-			case "ADMIN01":
+			if !ch.IsPrimary {
+				continue
+			}
+			switch account.AccountName {
+			case identity.DemoLeaderAccountName:
 				sample, target = "QUICK", "組隊任務"
 				in.Title, in.Kind, in.Type = "示範快速房", domain.KindQuick, domain.TypeGroup
-			case "DEMO01":
+			case identity.DemoMemberAccountName:
 				sample, target = "SCHEDULED", "首領討伐"
 				in.Title, in.Kind, in.Type = "示範預約團", domain.KindStandard, domain.TypeBoss
 				in.ScheduledAt, in.RequiresApproval = &tomorrow, true

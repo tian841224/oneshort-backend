@@ -50,15 +50,22 @@ func inTx(t *testing.T, pool *db.Pool, fn func(tx pgx.Tx, f fixture) error) erro
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	f := fixture{member: newID(), guest: newID(), memberChar: newID(), guestChar: newID()}
-	mustExec(t, tx, `INSERT INTO identity.accounts (id, kind, pin_hash, created_at) VALUES ($1, 'MEMBER', 'h', $2)`, f.member, now)
+	mustExec(t, tx, `INSERT INTO identity.accounts (id, kind, created_at) VALUES ($1, 'MEMBER', $2)`, f.member, now)
 	mustExec(t, tx, `INSERT INTO identity.accounts (id, kind, created_at) VALUES ($1, 'GUEST', $2)`, f.guest, now)
-	mustExec(t, tx, insertCharacter, f.memberChar, f.member, "ABC123", "會員角色", jobClassID, 100, true)
-	mustExec(t, tx, insertCharacter, f.guestChar, f.guest, nil, "訪客", jobClassID, 10, true)
+	// 部分情境會先降版，這裡只能使用各版本都有的欄位。
+	const insert = `INSERT INTO identity.characters
+		(id, account_id, name, job_class_id, level, is_primary, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, true, now(), now())`
+	mustExec(t, tx, insert, f.memberChar, f.member, "會員角色", jobClassID, 100)
+	mustExec(t, tx, insert, f.guestChar, f.guest, "訪客", jobClassID, 10)
 	return fn(tx, f)
 }
 
+// setLogin 為會員設定註冊帳號與 PIN，兩者必須同時存在。
+const setLogin = `UPDATE identity.accounts SET account_name = $2, pin_hash = 'h' WHERE id = $1`
+
 const insertCharacter = `INSERT INTO identity.characters
-	(id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at)
+	(id, account_id, player_code, name, job_class_id, level, is_primary, created_at, updated_at)
 	VALUES ($1, $2, $3, $4, $5, $6, $7, now(), now())`
 
 const insertSession = `INSERT INTO identity.sessions
@@ -90,7 +97,9 @@ func TestIdentitySchema_PlayerCodeMigration(t *testing.T) {
 	owner, id := newID(), newID()
 	_, err = pool.Exec(ctx, `INSERT INTO identity.accounts (id, kind, created_at) VALUES ($1, 'MEMBER', $2)`, owner, now)
 	require.NoError(t, err)
-	_, err = pool.Exec(ctx, insertCharacter, id, owner, "ORIGIN", "既有角色", jobClassID, 100, true)
+	_, err = pool.Exec(ctx, `INSERT INTO identity.characters
+		(id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, now(), now())`, id, owner, "ORIGIN", "既有角色", jobClassID, 100, true)
 	require.NoError(t, err)
 	icon := []byte{1, 2, 3}
 	_, err = pool.Exec(ctx, `INSERT INTO identity.character_icons (character_id, content_type, data) VALUES ($1, $2, $3)`, id, "image/png", icon)
@@ -99,17 +108,17 @@ func TestIdentitySchema_PlayerCodeMigration(t *testing.T) {
 	var storedIcon []byte
 	require.NoError(t, pool.QueryRow(ctx, `SELECT data FROM identity.character_icons WHERE character_id = $1`, id).Scan(&storedIcon))
 	require.Equal(t, icon, storedIcon)
-	var loginCode string
+	var name string
 	var playerCode *string
-	const read = `SELECT code, player_code FROM identity.characters WHERE id = $1`
-	require.NoError(t, pool.QueryRow(ctx, read, id).Scan(&loginCode, &playerCode))
-	require.Equal(t, "ORIGIN", loginCode)
+	const read = `SELECT name, player_code FROM identity.characters WHERE id = $1`
+	require.NoError(t, pool.QueryRow(ctx, read, id).Scan(&name, &playerCode))
+	require.Equal(t, "既有角色", name)
 	require.Nil(t, playerCode)
 	_, err = pool.Exec(ctx, `UPDATE identity.characters SET player_code = 'GAME01' WHERE id = $1`, id)
 	require.NoError(t, err)
 	require.ErrorContains(t, m.DownTo(ctx, previous), "仍有角色使用玩家代碼")
-	require.NoError(t, pool.QueryRow(ctx, read, id).Scan(&loginCode, &playerCode))
-	require.Equal(t, "ORIGIN", loginCode)
+	require.NoError(t, pool.QueryRow(ctx, read, id).Scan(&name, &playerCode))
+	require.Equal(t, "既有角色", name)
 	require.Equal(t, "GAME01", *playerCode)
 }
 
@@ -136,6 +145,56 @@ func TestIdentitySchema_PlayerCode(t *testing.T) {
 	})
 }
 
+// 已有 PIN 的帳號不能替使用者決定註冊帳號，已設定註冊帳號的會員降版後也無法登入，兩個方向都要整筆中止。
+func TestIdentitySchema_AccountNameMigration(t *testing.T) {
+	pool := identityDB(t)
+	ctx := t.Context()
+	m, err := db.NewMigrator(pool)
+	require.NoError(t, err)
+	defer func() { _ = m.Close() }()
+	const previous = 20261221141817
+	hasColumn := func(table, column string) bool {
+		t.Helper()
+		var found bool
+		require.NoError(t, pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM information_schema.columns
+			WHERE table_schema = 'identity' AND table_name = $1 AND column_name = $2)`, table, column).Scan(&found))
+		return found
+	}
+	upgraded := func(want bool) {
+		t.Helper()
+		require.Equal(t, want, hasColumn("accounts", "account_name"))
+		require.Equal(t, !want, hasColumn("characters", "code"))
+		require.Equal(t, want, hasColumn("character_profiles_v", "player_code"))
+		require.Equal(t, !want, hasColumn("character_profiles_v", "code"))
+	}
+	upgraded(true)
+	require.NoError(t, m.DownTo(ctx, previous))
+	upgraded(false)
+
+	account, character := newID(), newID()
+	_, err = pool.Exec(ctx, `INSERT INTO identity.accounts (id, kind, pin_hash, created_at) VALUES ($1, 'MEMBER', 'h', $2)`, account, now)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `INSERT INTO identity.characters
+		(id, account_id, code, player_code, name, job_class_id, level, is_primary, created_at, updated_at)
+		VALUES ($1, $2, 'OLD1', 'GAME01', '既有角色', $3, 1, true, $4, $4)`, character, account, jobClassID, now)
+	require.NoError(t, err)
+	require.ErrorContains(t, m.Up(ctx), "仍有使用角色代碼登入的帳號")
+	upgraded(false)
+
+	_, err = pool.Exec(ctx, `UPDATE identity.accounts SET pin_hash = NULL WHERE id = $1`, account)
+	require.NoError(t, err)
+	require.NoError(t, m.Up(ctx))
+	upgraded(true)
+	var playerCode string
+	require.NoError(t, pool.QueryRow(ctx, `SELECT player_code FROM identity.character_profiles_v WHERE id = $1`, character).Scan(&playerCode))
+	require.Equal(t, "GAME01", playerCode)
+
+	_, err = pool.Exec(ctx, `UPDATE identity.accounts SET account_name = 'MAPLE7', pin_hash = 'h' WHERE id = $1`, account)
+	require.NoError(t, err)
+	require.ErrorContains(t, m.DownTo(ctx, previous), "仍有會員使用註冊帳號登入")
+	upgraded(true)
+}
+
 // TestIdentitySchema_RejectsInvalidRows：每個情境寫入一筆違規資料，必須被指定的約束擋下。
 func TestIdentitySchema_RejectsInvalidRows(t *testing.T) {
 	pool := identityDB(t)
@@ -152,7 +211,37 @@ func TestIdentitySchema_RejectsInvalidRows(t *testing.T) {
 			return exec(tx, `INSERT INTO identity.accounts (id, kind, created_at) VALUES ($1, 'ADMIN', $2)`, newID(), now)
 		}},
 		{"訪客不能有 PIN", "accounts_pin_hash_ck", db.IsCheckViolation, func(tx pgx.Tx, f fixture) error {
-			return exec(tx, `UPDATE identity.accounts SET pin_hash = 'h' WHERE id = $1`, f.guest)
+			return exec(tx, `UPDATE identity.accounts SET account_name = 'GUEST1', pin_hash = 'h' WHERE id = $1`, f.guest)
+		}},
+		{"訪客不能有註冊帳號", "accounts_pin_account_name_ck", db.IsCheckViolation, func(tx pgx.Tx, f fixture) error {
+			return exec(tx, `UPDATE identity.accounts SET account_name = 'GUEST1' WHERE id = $1`, f.guest)
+		}},
+		{"有 PIN 就要有註冊帳號", "accounts_pin_account_name_ck", db.IsCheckViolation, func(tx pgx.Tx, f fixture) error {
+			return exec(tx, `UPDATE identity.accounts SET pin_hash = 'h' WHERE id = $1`, f.member)
+		}},
+		{"有註冊帳號就要有 PIN", "accounts_pin_account_name_ck", db.IsCheckViolation, func(tx pgx.Tx, f fixture) error {
+			return exec(tx, `UPDATE identity.accounts SET account_name = 'MEMBER1' WHERE id = $1`, f.member)
+		}},
+		{"註冊帳號要先轉大寫", "accounts_account_name_ck", db.IsCheckViolation, func(tx pgx.Tx, f fixture) error {
+			return exec(tx, setLogin, f.member, "maple7")
+		}},
+		{"註冊帳號要先去空白", "accounts_account_name_ck", db.IsCheckViolation, func(tx pgx.Tx, f fixture) error {
+			return exec(tx, setLogin, f.member, " MAPLE7")
+		}},
+		{"註冊帳號至少 4 碼", "accounts_account_name_ck", db.IsCheckViolation, func(tx pgx.Tx, f fixture) error {
+			return exec(tx, setLogin, f.member, "ABC")
+		}},
+		{"註冊帳號最多 16 碼", "accounts_account_name_ck", db.IsCheckViolation, func(tx pgx.Tx, f fixture) error {
+			return exec(tx, setLogin, f.member, "ABCDEFGH123456789")
+		}},
+		{"註冊帳號只收半形英數", "accounts_account_name_ck", db.IsCheckViolation, func(tx pgx.Tx, f fixture) error {
+			return exec(tx, setLogin, f.member, "ＡＢＣＤ")
+		}},
+		{"註冊帳號不能重複", "accounts_account_name_uq", db.IsUniqueViolation, func(tx pgx.Tx, f fixture) error {
+			if err := exec(tx, setLogin, f.member, "MEMBER1"); err != nil {
+				return err
+			}
+			return exec(tx, `INSERT INTO identity.accounts (id, kind, account_name, pin_hash, created_at) VALUES ($1, 'MEMBER', 'MEMBER1', 'h', $2)`, newID(), now)
 		}},
 		{"訪客沒有升級時間", "accounts_upgraded_at_ck", db.IsCheckViolation, func(tx pgx.Tx, f fixture) error {
 			return exec(tx, `UPDATE identity.accounts SET upgraded_at = $2 WHERE id = $1`, f.guest, now)
@@ -179,17 +268,17 @@ func TestIdentitySchema_RejectsInvalidRows(t *testing.T) {
 			}
 			return exec(tx, `INSERT INTO identity.auth_identities VALUES ($1, $2, 'DISCORD', '2', $3)`, newID(), f.member, now)
 		}},
-		{"角色代碼要先轉大寫", "characters_code_ck", db.IsCheckViolation, func(tx pgx.Tx, f fixture) error {
-			return exec(tx, insertCharacter, newID(), f.member, "abc", "角色", jobClassID, 1, false)
+		{"玩家代碼要先轉大寫", "characters_player_code_ck", db.IsCheckViolation, func(tx pgx.Tx, f fixture) error {
+			return exec(tx, insertCharacter, newID(), f.member, "abcdef", "角色", jobClassID, 1, false)
 		}},
-		{"角色代碼要先去空白", "characters_code_ck", db.IsCheckViolation, func(tx pgx.Tx, f fixture) error {
-			return exec(tx, insertCharacter, newID(), f.member, " ABC", "角色", jobClassID, 1, false)
+		{"玩家代碼要先去空白", "characters_player_code_ck", db.IsCheckViolation, func(tx pgx.Tx, f fixture) error {
+			return exec(tx, insertCharacter, newID(), f.member, " ABCDEF", "角色", jobClassID, 1, false)
 		}},
-		{"角色代碼最多 8 碼", "characters_code_ck", db.IsCheckViolation, func(tx pgx.Tx, f fixture) error {
+		{"玩家代碼最多 8 碼", "characters_player_code_ck", db.IsCheckViolation, func(tx pgx.Tx, f fixture) error {
 			return exec(tx, insertCharacter, newID(), f.member, "ABCDEFGH9", "角色", jobClassID, 1, false)
 		}},
-		{"角色代碼不能重複（包含已刪除的角色）", "characters_code_uq", db.IsUniqueViolation, func(tx pgx.Tx, f fixture) error {
-			if err := exec(tx, `UPDATE identity.characters SET deleted_at = now(), is_primary = false WHERE id = $1`, f.memberChar); err != nil {
+		{"玩家代碼不能重複（包含停用的角色）", "characters_player_code_uq", db.IsUniqueViolation, func(tx pgx.Tx, f fixture) error {
+			if err := exec(tx, `UPDATE identity.characters SET player_code = 'ABC123', deleted_at = now(), is_primary = false WHERE id = $1`, f.memberChar); err != nil {
 				return err
 			}
 			return exec(tx, insertCharacter, newID(), f.guest, "ABC123", "角色", jobClassID, 1, false)
@@ -270,7 +359,10 @@ func TestIdentitySchema_AcceptsBoundaryValues(t *testing.T) {
 	pool := identityDB(t)
 	err := inTx(t, pool, func(tx pgx.Tx, f fixture) error {
 		mustExec(t, tx, insertCharacter, newID(), f.member, "ABCD1234", strings.Repeat("楓", 20), jobClassID, 200, false)
-		mustExec(t, tx, insertCharacter, newID(), f.member, "Z", "角", jobClassID, 1, false)
+		mustExec(t, tx, insertCharacter, newID(), f.member, "ABCDEF", "角", jobClassID, 1, false)
+		mustExec(t, tx, setLogin, f.member, "ABCD")
+		mustExec(t, tx, setLogin, f.member, "ABCDEFGH12345678")
+		mustExec(t, tx, `UPDATE identity.accounts SET account_name = NULL, pin_hash = NULL WHERE id = $1`, f.member)
 		// 主角色軟刪除後，可以再指定新的主角色。
 		mustExec(t, tx, `UPDATE identity.characters SET deleted_at = now() WHERE id = $1`, f.memberChar)
 		mustExec(t, tx, insertCharacter, newID(), f.member, nil, "新主角", jobClassID, 50, true)
@@ -405,7 +497,7 @@ func TestCharacterProfilesView_ExposesContractColumns(t *testing.T) {
 			cols = append(cols, fd.Name)
 		}
 		require.Equal(t, []string{
-			"id", "account_id", "account_kind", "name", "code",
+			"id", "account_id", "account_kind", "name", "player_code",
 			"job_class_id", "level", "is_primary", "deleted_at", "created_at",
 		}, cols)
 
@@ -444,7 +536,7 @@ func TestIdentityLookupIndexesMigration_DownAndUp(t *testing.T) {
 	account, character := newID(), newID()
 	_, err = pool.Exec(ctx, `INSERT INTO identity.accounts (id, kind, created_at) VALUES ($1, 'MEMBER', $2)`, account, now)
 	require.NoError(t, err)
-	_, err = pool.Exec(ctx, insertCharacter, character, account, "AVA1", "頭像", jobClassID, 1, true)
+	_, err = pool.Exec(ctx, insertCharacter, character, account, nil, "頭像", jobClassID, 1, true)
 	require.NoError(t, err)
 	const setAvatar = `UPDATE identity.characters SET avatar_url = $2 WHERE id = $1`
 

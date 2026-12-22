@@ -138,9 +138,9 @@ rules:
 - 來自非信任來源的請求偽造 `X-Forwarded-For` → 限流 key 仍是真實連線 IP。
 - 輪替建立訪客以繞過帳號限流 → 被 `guest_create` 的 IP 限流擋下。
 - PIN 暴力破解：同一來源超過門檻鎖定；Redis 連不上時退回單機記憶體仍能擋下、清空 Redis 僅重置計數不出錯（[07 §6](07-security.md#6-限流platformratelimit)、[ADR-DRAFT-15](../adr/ADR-DRAFT-15-redis-pin-throttling.md)）。
-- 角色代碼大小寫、前後空白變化不能取得新的嘗試次數（正規化規則見 design/02 §2）。
-- 帳號鎖定 DoS：攻擊者 IP 對受害者代碼連錯到被鎖之後，受害者從另一個 IP 用正確 PIN 仍能登入。
-- 噴灑：同一 IP 對很多不同代碼各錯一次，超過「來源」層門檻後全部被擋；全站失敗數超過警戒門檻後門檻減半並產生告警指標。
+- 註冊帳號大小寫、前後空白變化不能取得新的嘗試次數（正規化規則見 design/02 §2）。
+- 帳號鎖定 DoS：攻擊者 IP 對受害者帳號連錯到被鎖之後，受害者從另一個 IP 用正確 PIN 仍能登入。
+- 噴灑：同一 IP 對很多不同帳號各錯一次，超過「來源」層門檻後全部被擋；全站失敗數超過警戒門檻後門檻減半並產生告警指標。
 - 有訪客 session 時，`login` 類別仍以 IP 計數（換訪客不能取得新額度）。
 - 同一帳號開多條 WebSocket 連線送聊天 → 仍受帳號層級 `chat_*` 限流。
 
@@ -219,7 +219,7 @@ AI agent 開任何 PR 之前，**必須**先在 Claude Code 執行 `/security-re
 |---|---|---|
 | Schemathesis（待匯出 OpenAPI 規格後執行） | 每個 operation 少量範例，檢查：不得 5xx、回應符合 schema、狀態碼有在規格中宣告 | 範例數提高、啟用 stateful 測試（依 response link 串接操作） |
 | OWASP ZAP | API 被動掃描：Automation Framework 匯入 OpenAPI、以 `MemberA` 身分送出請求、只跑被動規則（安全標頭、cookie 屬性、資訊洩漏） | `zap-api-scan` 主動掃描（注入、路徑穿越等），分別以 `Anon`、`GuestA`、`MemberA` 身分各跑一次 |
-| Go fuzzing | 種子語料隨單元測試執行（`go test` 會自動跑 `testdata/fuzz` 內的語料） | 每個 fuzz 目標跑 5 分鐘，範圍包含 `sanitize`、攻略模板 JSON 驗證、角色代碼正規化、圖示上傳的檔頭（magic bytes）與格式驗證 |
+| Go fuzzing | 種子語料隨單元測試執行（`go test` 會自動跑 `testdata/fuzz` 內的語料） | 每個 fuzz 目標跑 5 分鐘，範圍包含 `sanitize`、攻略模板 JSON 驗證、註冊帳號與玩家代碼正規化、圖示上傳的檔頭（magic bytes）與格式驗證 |
 | govulncheck、Trivy | （已在 L1） | 對 `master` 與最新發布的 image 重跑，抓「程式沒改但新公開的 CVE」 |
 | 例外到期檢查 | — | §2.3 |
 

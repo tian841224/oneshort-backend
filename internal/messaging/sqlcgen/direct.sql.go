@@ -136,7 +136,7 @@ func (q *Queries) LeaveDirectRooms(ctx context.Context, arg LeaveDirectRoomsPara
 }
 
 const listDirectMessages = `-- name: ListDirectMessages :many
-SELECT m.id, m.body, m.created_at, c.id AS sender_id, c.name AS sender_name, c.job_class_id, c.level
+SELECT m.id, m.body, m.created_at, c.id AS sender_id, c.name AS sender_name, c.player_code, c.job_class_id, c.level
 FROM messaging.chat_messages AS m
 JOIN identity.character_profiles_v AS c ON c.id = m.sender_character_id
 WHERE m.channel_type = 'DIRECT' AND m.channel_id = $1::uuid
@@ -158,6 +158,7 @@ type ListDirectMessagesRow struct {
 	CreatedAt  time.Time
 	SenderID   uuid.UUID
 	SenderName string
+	PlayerCode *string
 	JobClassID int16
 	Level      int16
 }
@@ -182,6 +183,7 @@ func (q *Queries) ListDirectMessages(ctx context.Context, arg ListDirectMessages
 			&i.CreatedAt,
 			&i.SenderID,
 			&i.SenderName,
+			&i.PlayerCode,
 			&i.JobClassID,
 			&i.Level,
 		); err != nil {
@@ -211,7 +213,7 @@ WITH rooms AS (
     ORDER BY updated_at DESC, id DESC
     LIMIT $6::integer
 )
-SELECT r.id, r.updated_at, r.peer_left, c.id AS peer_id, c.name, c.job_class_id, c.level,
+SELECT r.id, r.updated_at, r.peer_left, c.id AS peer_id, c.name, c.player_code, c.job_class_id, c.level,
        (SELECT count(*) FROM messaging.chat_messages AS m
         WHERE m.channel_type = 'DIRECT' AND m.channel_id = r.id AND m.id > r.read_id
           AND m.sender_character_id = r.peer_id AND m.created_at > $1::timestamptz)::bigint AS unread_count
@@ -235,6 +237,7 @@ type ListDirectRoomsRow struct {
 	PeerLeft    bool
 	PeerID      *uuid.UUID
 	Name        *string
+	PlayerCode  *string
 	JobClassID  *int16
 	Level       *int16
 	UnreadCount int64
@@ -262,6 +265,7 @@ func (q *Queries) ListDirectRooms(ctx context.Context, arg ListDirectRoomsParams
 			&i.PeerLeft,
 			&i.PeerID,
 			&i.Name,
+			&i.PlayerCode,
 			&i.JobClassID,
 			&i.Level,
 			&i.UnreadCount,

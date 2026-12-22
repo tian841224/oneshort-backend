@@ -23,7 +23,6 @@ type characterURI struct {
 
 type createCharacterRequest struct {
 	PlayerCode *string `json:"player_code" binding:"required" contract:"minLength=6,maxLength=8,pattern=^[A-Za-z0-9]{6,8}$" doc:"遊戲中的玩家代碼。去除頭尾空白後須為 6 到 8 碼半形英數字，統一大寫，全站唯一，不能用來登入。"`
-	Code       *string `json:"code" binding:"required" contract:"minLength=1,maxLength=8" doc:"伺服器去掉前後空白後必須是 1 到 8 個半形英數字，小寫字母會轉成大寫。"`
 	Name       *string `json:"name" binding:"required" contract:"minLength=1,maxLength=20" doc:"名稱長度以原始輸入的字元數計算，上限 20 字；去掉前後空白後不能是空的，儲存的是去掉前後空白後的值。"`
 	JobClassID *int16  `json:"job_class_id" binding:"required" contract:"minimum=0" doc:"必須是存在的職業。"`
 	Level      *int    `json:"level" binding:"required" contract:"minimum=1,maximum=200"`
@@ -33,7 +32,6 @@ type createCharacterRequest struct {
 type updateCharacterRequest struct {
 	PlayerCode opt.Optional[string] `json:"player_code" contract:"nonnull,minLength=6,maxLength=8,pattern=^[A-Za-z0-9]{6,8}$" doc:"限會員。去除頭尾空白後須為 6 到 8 碼半形英數字，統一大寫。修改後立即釋放舊碼，不可清空。編輯或重新啟用無碼角色時必填。"`
 	Name       opt.Optional[string] `json:"name" contract:"nonnull,minLength=1,maxLength=20" doc:"有傳時才檢查。名稱長度以原始輸入的字元數計算，上限 20 字；去掉前後空白後不能是空的，儲存的是去掉前後空白後的值。"`
-	Code       opt.Optional[string] `json:"code" contract:"nonnull,minLength=1,maxLength=8" doc:"有傳時才檢查。伺服器去掉前後空白後必須是 1 到 8 個半形英數字，小寫字母會轉成大寫。"`
 	JobClassID opt.Optional[int16]  `json:"job_class_id" contract:"nonnull,minimum=0" doc:"有傳時才檢查。必須是存在的職業。"`
 	Level      opt.Optional[int]    `json:"level" contract:"nonnull,minimum=1,maximum=200"`
 	IsActive   opt.Optional[bool]   `json:"is_active" contract:"nonnull"`
@@ -45,14 +43,14 @@ type updateSessionRequest struct {
 }
 
 type updatePINRequest struct {
-	PIN        *string `json:"pin" binding:"required" contract:"pattern=^[0-9]{4,6}$" doc:"新的 PIN，4 到 6 位半形數字，不去除空白。"`
-	CurrentPIN *string `json:"current_pin" contract:"pattern=^[0-9]{4,6}$" doc:"目前的 PIN。帳號已設定 PIN 時必填，第一次設定時不需要。錯誤次數與快速登入共用節流。"`
+	AccountName *string `json:"account_name" contract:"minLength=4,maxLength=16,pattern=^[A-Za-z0-9]{4,16}$" doc:"註冊帳號。第一次設定 PIN 時必填，去掉頭尾空白後須為 4 到 16 個半形英數字，小寫字母會轉成大寫，不分大小寫。帳號已被使用時回 409，PIN 也不會寫入。設定後不能變更，之後修改 PIN 不可提供。"`
+	PIN         *string `json:"pin" binding:"required" contract:"pattern=^[0-9]{4,6}$" doc:"新的 PIN，4 到 6 位半形數字，不去除空白。"`
+	CurrentPIN  *string `json:"current_pin" contract:"pattern=^[0-9]{4,6}$" doc:"目前的 PIN。帳號已設定 PIN 時必填，第一次設定時不需要。錯誤次數與快速登入共用節流。"`
 }
 
 type characterResponse struct {
-	PlayerCode  *string   `json:"player_code" doc:"僅本人可查看的遊戲玩家代碼，未填或已釋放時為 null。"`
+	PlayerCode  *string   `json:"player_code" doc:"公開的遊戲玩家代碼。訪客、尚未填寫或已釋放時為 null，不能用來登入。"`
 	ID          uuid.UUID `json:"id"`
-	Code        *string   `json:"code"`
 	Name        string    `json:"name"`
 	JobClassID  int16     `json:"job_class_id"`
 	Level       int16     `json:"level"`
@@ -100,7 +98,6 @@ func (m *Module) handleCreateCharacter(c *gin.Context) error {
 	}
 	ctx := c.Request.Context()
 	ch, err := m.CreateCharacter(ctx, principal.From(ctx), CreateCharacterInput{
-		Code:       *req.Code,
 		PlayerCode: *req.PlayerCode,
 		Name:       *req.Name,
 		JobClassID: *req.JobClassID,
@@ -134,7 +131,6 @@ func (m *Module) handleUpdateCharacter(c *gin.Context) error {
 	ch, err := m.UpdateCharacter(ctx, principal.From(ctx), UpdateCharacterInput{
 		CharacterID: characterID,
 		Name:        req.Name,
-		Code:        req.Code,
 		PlayerCode:  req.PlayerCode,
 		JobClassID:  req.JobClassID,
 		Level:       req.Level,
@@ -196,9 +192,10 @@ func (m *Module) handleUpdatePIN(c *gin.Context) error {
 	}
 	ctx := c.Request.Context()
 	revoked, err := m.UpdatePIN(ctx, principal.From(ctx), UpdatePINInput{
-		PIN:        *req.PIN,
-		CurrentPIN: req.CurrentPIN,
-		IP:         httpx.ClientIP(c.Request, m.trustedProxyHops),
+		AccountName: req.AccountName,
+		PIN:         *req.PIN,
+		CurrentPIN:  req.CurrentPIN,
+		IP:          httpx.ClientIP(c.Request, m.trustedProxyHops),
 	})
 	if err != nil {
 		return err
@@ -215,7 +212,6 @@ func toCharacterResponse(ch Character) characterResponse {
 	return characterResponse{
 		PlayerCode:  ch.PlayerCode,
 		ID:          ch.ID,
-		Code:        ch.Code,
 		Name:        ch.Name,
 		JobClassID:  ch.JobClassID,
 		Level:       ch.Level,

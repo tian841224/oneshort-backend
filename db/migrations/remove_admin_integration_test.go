@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	beforeAdminRemoval   = 20261221141817
+	beforeAdminRemoval   = 20261222060000
 	demoAnnouncementID   = "01900000-0000-7000-8000-000000000401"
 	demoAnnouncementText = "歡迎來到 OneShort！你可以加入示範隊伍，或建立自己的隊伍招募夥伴。"
 )
@@ -63,7 +63,7 @@ func TestRemoveAdminMigration_KeepsMembersAndContent(t *testing.T) {
 		sql  string
 		args []any
 	}{
-		{`INSERT INTO identity.accounts (id, kind, is_admin, pin_hash, created_at) VALUES ($1, 'MEMBER', true, 'h', $2)`, []any{admin, now}},
+		{`INSERT INTO identity.accounts (id, kind, is_admin, account_name, pin_hash, created_at) VALUES ($1, 'MEMBER', true, 'KEEPME', 'h', $2)`, []any{admin, now}},
 		{insertSystemAnnouncement, []any{byAdmin, "會員發布", admin, now}},
 		{insertSystemAnnouncement, []any{bySystem, "機器人發布", telegramSystemID, now}},
 		{insertSystemAnnouncement, []any{demoAnnouncementID, demoAnnouncementText, admin, now}},

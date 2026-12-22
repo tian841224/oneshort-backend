@@ -12,22 +12,6 @@ import (
 	"github.com/google/uuid"
 )
 
-const countCharactersByCodes = `-- name: CountCharactersByCodes :one
-
-SELECT count(*)
-FROM identity.characters
-WHERE code = ANY($1::text[])
-`
-
-// 用途：寫入示範帳號（一般會員、訪客）與角色的冪等查詢與寫入。
-// 重複執行時略過已存在的列。
-func (q *Queries) CountCharactersByCodes(ctx context.Context, codes []string) (int64, error) {
-	row := q.db.QueryRow(ctx, countCharactersByCodes, codes)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const deleteIncompleteDemoAccount = `-- name: DeleteIncompleteDemoAccount :execrows
 DELETE FROM identity.accounts
 WHERE id = $1 AND created_at = $2
@@ -48,22 +32,27 @@ func (q *Queries) DeleteIncompleteDemoAccount(ctx context.Context, arg DeleteInc
 }
 
 const insertDemoAccount = `-- name: InsertDemoAccount :execrows
-INSERT INTO identity.accounts (id, kind, pin_hash, created_at)
-VALUES ($1, $2, $3, $4)
+
+INSERT INTO identity.accounts (id, kind, account_name, pin_hash, created_at)
+VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT ON CONSTRAINT accounts_pk DO NOTHING
 `
 
 type InsertDemoAccountParams struct {
-	ID        uuid.UUID
-	Kind      string
-	PinHash   *string
-	CreatedAt time.Time
+	ID          uuid.UUID
+	Kind        string
+	AccountName *string
+	PinHash     *string
+	CreatedAt   time.Time
 }
 
+// 用途：寫入示範帳號（一般會員、訪客）與角色的冪等查詢與寫入。
+// 重複執行時略過已存在的列。
 func (q *Queries) InsertDemoAccount(ctx context.Context, arg InsertDemoAccountParams) (int64, error) {
 	result, err := q.db.Exec(ctx, insertDemoAccount,
 		arg.ID,
 		arg.Kind,
+		arg.AccountName,
 		arg.PinHash,
 		arg.CreatedAt,
 	)
@@ -75,12 +64,12 @@ func (q *Queries) InsertDemoAccount(ctx context.Context, arg InsertDemoAccountPa
 
 const insertDemoCharacter = `-- name: InsertDemoCharacter :execrows
 INSERT INTO identity.characters (
-    id, account_id, code, player_code, name, job_class_id, level, is_primary, created_at, updated_at
+    id, account_id, player_code, name, job_class_id, level, is_primary, created_at, updated_at
 )
 VALUES (
-    $1, $2, $3, $4, $5,
-    $6, $7, $8,
-    $9, $9
+    $1, $2, $3, $4,
+    $5, $6, $7,
+    $8, $8
 )
 ON CONFLICT DO NOTHING
 `
@@ -88,7 +77,6 @@ ON CONFLICT DO NOTHING
 type InsertDemoCharacterParams struct {
 	ID         uuid.UUID
 	AccountID  uuid.UUID
-	Code       *string
 	PlayerCode *string
 	Name       string
 	JobClassID int16
@@ -101,7 +89,6 @@ func (q *Queries) InsertDemoCharacter(ctx context.Context, arg InsertDemoCharact
 	result, err := q.db.Exec(ctx, insertDemoCharacter,
 		arg.ID,
 		arg.AccountID,
-		arg.Code,
 		arg.PlayerCode,
 		arg.Name,
 		arg.JobClassID,

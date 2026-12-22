@@ -14,19 +14,25 @@ import (
 
 const createDevMemberAccount = `-- name: CreateDevMemberAccount :exec
 
-INSERT INTO identity.accounts (id, kind, pin_hash, created_at)
-VALUES ($1, 'MEMBER', $2, $3)
+INSERT INTO identity.accounts (id, kind, account_name, pin_hash, created_at)
+VALUES ($1, 'MEMBER', $2, $3, $4)
 `
 
 type CreateDevMemberAccountParams struct {
-	ID        uuid.UUID
-	PinHash   *string
-	CreatedAt time.Time
+	ID          uuid.UUID
+	AccountName *string
+	PinHash     *string
+	CreatedAt   time.Time
 }
 
 // 用途：開發環境免 PIN 建立／切換測試帳號與角色時使用的查詢與寫入。
 // 時間一律由程式以注入的 clock 傳入，資料表沒有預設值。
 func (q *Queries) CreateDevMemberAccount(ctx context.Context, arg CreateDevMemberAccountParams) error {
-	_, err := q.db.Exec(ctx, createDevMemberAccount, arg.ID, arg.PinHash, arg.CreatedAt)
+	_, err := q.db.Exec(ctx, createDevMemberAccount,
+		arg.ID,
+		arg.AccountName,
+		arg.PinHash,
+		arg.CreatedAt,
+	)
 	return err
 }

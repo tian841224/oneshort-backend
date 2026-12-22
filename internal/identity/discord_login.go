@@ -28,20 +28,11 @@ type DiscordCallbackInput struct {
 	IP          netip.Addr
 }
 
-// DiscordLoginCharacter 是 Discord 登入成功後的目前角色摘要。
-type DiscordLoginCharacter struct {
-	ID         uuid.UUID
-	Code       *string
-	Name       string
-	JobClassID int16
-	Level      int16
-}
-
 // DiscordLoginResult 是 Discord 登入成功後的結果。Token 只能放進 cookie，不能寫進 log 或回應 body。
 type DiscordLoginResult struct {
 	AccountID         uuid.UUID
 	Kind              principal.Kind
-	Character         *DiscordLoginCharacter
+	Character         *LoginCharacter
 	GuestEnded        *GuestEndResult
 	Token             string
 	UpgradeToken      string
@@ -189,16 +180,7 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 				return fmt.Errorf("identity.CompleteDiscordLogin: 鎖定角色失敗: %w", err)
 			}
 
-			targetChar := pickPrimaryOrFirstActiveCharacter(chars, targetAcc.ID)
-			var (
-				currentCharID *uuid.UUID
-				sessionChar   *DiscordLoginCharacter
-			)
-			if targetChar != nil {
-				id := targetChar.ID
-				currentCharID = &id
-				sessionChar = loginCharFromRow(*targetChar)
-			}
+			sessionChar := pickLoginCharacter(chars, targetAcc.ID)
 
 			var ended *GuestEndResult
 			if p.HasSession() {
@@ -208,7 +190,7 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 				}
 			}
 
-			if err := newSession.insert(ctx, q, targetAcc.ID, currentCharID); err != nil {
+			if err := newSession.insert(ctx, q, targetAcc.ID, sessionChar.id()); err != nil {
 				return fmt.Errorf("identity.CompleteDiscordLogin: 建立 session 失敗: %w", err)
 			}
 
@@ -262,8 +244,8 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 			out = DiscordLoginResult{
 				AccountID: callerAcc.ID,
 				Kind:      principal.KindGuest,
-				Character: &DiscordLoginCharacter{
-					ID: guestChar.ID, Code: guestChar.Code, Name: guestChar.Name,
+				Character: &LoginCharacter{
+					ID: guestChar.ID, Name: guestChar.Name,
 					JobClassID: guestChar.JobClassID, Level: guestChar.Level,
 				},
 				UpgradeID:        &newIdentityID,
@@ -289,7 +271,6 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 
 		if err := q.CreateMemberAccount(ctx, sqlcgen.CreateMemberAccountParams{
 			ID:        newAccountID,
-			PinHash:   nil,
 			CreatedAt: now,
 		}); err != nil {
 			return fmt.Errorf("identity.CompleteDiscordLogin: 建立帳號失敗: %w", err)
@@ -342,14 +323,4 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 		return DiscordLoginResult{GuestEnded: out.GuestEnded}, bizErr
 	}
 	return out, nil
-}
-
-func loginCharFromRow(c sqlcgen.IdentityCharacter) *DiscordLoginCharacter {
-	return &DiscordLoginCharacter{
-		ID:         c.ID,
-		Code:       c.Code,
-		Name:       c.Name,
-		JobClassID: c.JobClassID,
-		Level:      c.Level,
-	}
 }

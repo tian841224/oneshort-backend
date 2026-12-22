@@ -29,7 +29,7 @@ func PrepareDemoGuild(clk clock.Clock) *DemoGuild {
 	return &DemoGuild{now: clk.Now().UTC(), writer: outbox.NewWriter(clk)}
 }
 
-// SeedDemoGuild 只使用呼叫端已鎖定、代碼及歸屬均符合預設值的啟用角色。
+// SeedDemoGuild 只使用呼叫端已鎖定且歸屬符合預設值的啟用角色。
 func (d *DemoGuild) SeedDemoGuild(ctx context.Context, tx db.Tx, owners map[uuid.UUID]uuid.UUID) (int64, error) {
 	var leader, member uuid.UUID
 	for _, acc := range identity.DefaultDemoAccounts() {
@@ -37,10 +37,13 @@ func (d *DemoGuild) SeedDemoGuild(ctx context.Context, tx db.Tx, owners map[uuid
 			if owners[ch.ID] != acc.ID {
 				continue
 			}
-			switch ch.Code {
-			case "ADMIN01":
+			if !ch.IsPrimary {
+				continue
+			}
+			switch acc.AccountName {
+			case identity.DemoLeaderAccountName:
 				leader = acc.ID
-			case "DEMO01":
+			case identity.DemoMemberAccountName:
 				member = acc.ID
 			}
 		}

@@ -23,16 +23,16 @@
 | GET | `/auth/discord/authorize` | public | 產生 state＋PKCE，回授權 URL |
 | GET | `/auth/discord/callback` | public | 登入或非訪客註冊回 200。登入既有會員時，原訪客收到 `guest_ended` 提示。僅未綁定 Discord 的訪客回 202、`upgrade_id`、`upgrade_expires_at` 與短效授權 cookie，仍為訪客。未綁定 Discord 遭封禁時回 403，結束原訪客才帶 `X-Oneshort-Session: changed` |
 | POST | `/auth/discord/upgrade` | session | 原訪客傳入 `upgrade_id`、確認的 `name`、`job_class_id`、`level` 與 `player_code`。成功回 200 並換發 session，玩家代碼重複可在期限內重送。若 Discord 已綁至他人則回 409，保留訪客。仍未綁定且遭封禁時優先回 403 `IDENTITY_ACCOUNT_BANNED`，結束原訪客、釋放隊伍資格並帶 `X-Oneshort-Session: changed` |
-| GET | `/auth/quick-login/status` | public | `?code=` 角色代碼狀態 |
-| POST | `/auth/quick-login` | public | `intent=register` 註冊或原地升級須帶角色資料及 `player_code`，角色代碼占用回 409 `IDENTITY_CODE_TAKEN` 並保留訪客。`intent=login` 只用角色代碼與 PIN 登入既有帳號，代碼對應角色已停用時 `character` 為 `null`。省略 `intent` 的相容規則見 [身分與登入 §4.2](02-identity-and-session.md) |
+| GET | `/auth/quick-login/status` | public | `?account_name=` 註冊帳號狀態，`AVAILABLE` 或 `REQUIRES_PIN` |
+| POST | `/auth/quick-login` | public | `intent`、`account_name`、`pin` 必填。`intent=register` 建立沒有角色的會員，訪客則須另帶角色資料及 `player_code` 原地升級，註冊帳號占用回 409 `IDENTITY_ACCOUNT_NAME_TAKEN` 並保留訪客。`intent=login` 只登入既有帳號並選用主角色，沒有啟用角色時 `character` 為 `null`。規則見 [身分與登入 §4.2](02-identity-and-session.md) |
 | POST | `/auth/logout` | public | 撤銷目前 session（已過期也撤銷），清除 cookie，回 204。訪客同時結束全部 session、離隊並取消申請 |
-| GET | `/me` | session | `account`（`id`、`kind`）、`character`（目前角色，含 `code`、僅本人可看的 `player_code`、`updated_at` 與 `icon_version`；沒有時 `null`）、`login_methods`（`pin`、`discord`）、`session`（`expires_at`、`absolute_expires_at`） |
+| GET | `/me` | session | `account`（`id`、`kind`、僅本人可看的 `account_name`，未設定時 `null`）、`character`（目前角色，含 `player_code`、`updated_at` 與 `icon_version`；沒有時 `null`）、`login_methods`（`pin`、`discord`）、`session`（`expires_at`、`absolute_expires_at`） |
 | PATCH | `/me/session` | session | 切換目前角色（同時設為主角色，無玩家代碼的會員角色須先編輯補填） |
-| PUT | `/me/pin` | member | 設定或變更 PIN。已有 PIN 時必填 `current_pin`（錯誤次數與快速登入共用節流），第一次設定不需要。成功回 204；變更既有 PIN 時撤銷帳號所有 session 並清除 cookie，須重新登入，第一次設定保留 session |
-| GET | `/me/characters` | session | 我的角色，包含停用角色、`icon_version` 和僅本人可看的 `player_code` |
-| POST | `/me/characters` | member | 建立角色，`code` 與 `player_code` 都必填，另可傳 `icon_base64`。帳號沒有啟用角色時自動成為主角色與目前角色 |
-| PATCH | `/me/characters/{characterId}` | session | 會員編輯或重新啟用無碼角色時補填 `player_code`。改碼立即釋放舊碼，停用保留。`icon_base64` 傳 `null` 清除圖示。訪客只能改自己的訪客角色且不可填代碼 |
-| DELETE | `/me/characters/{characterId}` | member | 軟刪除並釋放玩家代碼，保留登入用角色代碼 |
+| PUT | `/me/pin` | member | 設定或變更 PIN。已有 PIN 時必填 `current_pin`（錯誤次數與快速登入共用節流），第一次設定不需要，但必填 `account_name`，撞號回 409 且不寫入 PIN，設定後不能變更。成功回 204；變更既有 PIN 時撤銷帳號所有 session 並清除 cookie，須重新登入，第一次設定保留 session |
+| GET | `/me/characters` | session | 我的角色，包含停用角色、`icon_version` 和 `player_code` |
+| POST | `/me/characters` | member | 建立角色，`player_code` 必填，另可傳 `icon_base64`。帳號沒有啟用角色時自動成為主角色與目前角色 |
+| PATCH | `/me/characters/{characterId}` | session | 會員編輯或重新啟用無碼角色時補填 `player_code`。改碼立即釋放舊碼，停用保留。`icon_base64` 傳 `null` 清除圖示。訪客只能改自己的訪客角色且不可填玩家代碼 |
+| DELETE | `/me/characters/{characterId}` | member | 軟刪除並釋放玩家代碼，不影響帳號登入 |
 | GET | `/characters/{characterId}/avatar` | public | 讀取啟用角色的上傳圖示，無圖或角色不可用回 404 |
 | POST | `/me/identities/discord` | member | 綁定 Discord。該 Discord 已綁在其他帳號回 409 `IDENTITY_DISCORD_TAKEN`，帳號已綁另一個 Discord 回 409 `IDENTITY_DISCORD_ALREADY_LINKED`，Discord 身分遭封禁時回 403 `IDENTITY_ACCOUNT_BANNED` |
 | DELETE | `/me/identities/discord` | member | 解除綁定 |
@@ -100,7 +100,7 @@
 | DELETE | `/me/notifications` | session | `?status=read` 刪除所有已讀 |
 | GET | `/lobby/messages` | public | 大廳聊天歷史，最新 100 則、最多 24 小時（發送走 WebSocket `chat.send`） |
 | POST | `/me/direct-rooms` | session | 以對方 `character_id` 建立或取得帳號間唯一聊天室。回 200 與清單單筆，已離開的組合回 409 `MESSAGING_DIRECT_CLOSED` |
-| GET | `/me/direct-rooms` | session | 依 `updated_at, id` 倒序，以 `limit,cursor` 翻頁。`items[]` 含 `id, peer{id,name,job_class_id,level}, peer_left, unread_count, updated_at`。訪客清除後 `peer` 為 null |
+| GET | `/me/direct-rooms` | session | 依 `updated_at, id` 倒序，以 `limit,cursor` 翻頁。`items[]` 含 `id, peer{id,player_code,name,job_class_id,level}, peer_left, unread_count, updated_at`。訪客清除後 `peer` 為 null |
 | GET | `/me/direct-rooms/{roomId}/messages` | session | 本人未離開即可往前查 7 天內的 `message_id, sender, body, created_at`。每頁由舊到新。兩種清單皆回 `items, next_cursor` |
 | PATCH | `/me/direct-rooms/{roomId}/read` | session | `message_id` 為正整數的十進位字串，推進本帳號已讀位置，回 204。對方已離開後仍可標記 |
 | DELETE | `/me/direct-rooms/{roomId}` | session | 本人離開，重複操作回 204。雙方永久停止收送，另一方仍能查閱舊訊息及離開 |
@@ -117,9 +117,9 @@
 | GET | `/guilds/{guildId}/icon` | public | 讀取啟用公會的上傳圖示，無圖或公會不可用回 404 |
 | GET | `/me/guilds` | member | 已加入的有效公會，摘要另含 `my_role`、`joined_at`。依加入時間由新到舊，使用 `limit`、`cursor` |
 | POST | `/guilds/{guildId}/join-requests` | member | `OPEN` 或 `APPROVAL` 送 `{}`，`PASSWORD` 送 `{password}`。回 201 與 `status`，直接加入為 `JOINED`，送審或重送待審為 `PENDING`。入會方式或密碼變更回 409 `GUILD_JOIN_SETTINGS_CHANGED`，請重讀設定。密碼錯誤達限額回 429 `REQUEST_RATE_LIMITED` 與 `Retry-After` |
-| GET | `/guilds/{guildId}/join-requests` | member | 會長與幹部查看所有待審申請。以 `limit`、`cursor` 由新到舊分頁，每筆含 `id, account_id, display_name, created_at` |
+| GET | `/guilds/{guildId}/join-requests` | member | 會長與幹部查看所有待審申請。以 `limit`、`cursor` 由新到舊分頁，每筆含 `id, account_id, display_name, player_code, created_at` |
 | PATCH | `/guilds/{guildId}/join-requests/{requestId}` | member | 會長與幹部審核，`action` 為 `accept` 或 `reject`，拒絕可附 `reason`（最多 500 字）。成功回 204，滿員回 409 `GUILD_FULL` 並保留待審。等鎖期間申請已移轉時回 404 `GUILD_JOIN_REQUEST_NOT_FOUND`，請重讀待審列表 |
-| GET | `/guilds/{guildId}/members` | member | 現任成員名單，依加入時間由新到舊，以 `limit`、`cursor` 分頁，每筆含 `account_id, role, display_name, joined_at` |
+| GET | `/guilds/{guildId}/members` | member | 現任成員名單，依加入時間由新到舊，以 `limit`、`cursor` 分頁，每筆含 `account_id, role, display_name, player_code, joined_at` |
 | PATCH | `/guilds/{guildId}/members/{accountId}` | member | 會長變更其他成員職務，`role` 為 `OFFICER` 或 `MEMBER`，回 204 |
 | DELETE | `/guilds/{guildId}/members/{accountId}` | member | 會長可踢幹部或成員，幹部只能踢一般成員，回 204 |
 | DELETE | `/guilds/{guildId}/members/me` | member | 離會，回 204。會長離會時自動交接，最後一人離開時解散 |
@@ -170,7 +170,7 @@
 | Method | Path | 存取 | 說明 |
 |---|---|---|---|
 | GET | `/stats/online` | public | 目前在線連線數（`{"online_count"}`；Redis 異常時降級回 `0`） |
-| GET | `/stats/online-characters` | public | 前端接入前僅整合測試掛載。線上角色依 ID 升序，`name, job_class_id, min_level, max_level` 先篩選再以 `limit,cursor` 分頁。`items[]` 只含 `id, name, job_class_id, level`，另有 `next_cursor`。無法讀取回 503 `STATS_PRESENCE_UNAVAILABLE` |
+| GET | `/stats/online-characters` | public | 前端接入前僅整合測試掛載。線上角色依 ID 升序，`name, job_class_id, min_level, max_level` 先篩選再以 `limit,cursor` 分頁。`items[]` 只含 `id, player_code, name, job_class_id, level`，另有 `next_cursor`。無法讀取回 503 `STATS_PRESENCE_UNAVAILABLE` |
 | GET | `/stats/summary` | public | 僅回 `total_users`，約每分鐘更新。前端接入前僅整合測試掛載 |
 | GET | `/livez`、`/readyz` | — | 存活、就緒（不在 `/api/v3` 下） |
 | GET | `/metrics` | — | Prometheus（非本機需 bearer token） |

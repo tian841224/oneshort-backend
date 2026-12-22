@@ -85,17 +85,17 @@ func newGuildEnv(t *testing.T) guildEnv {
 	return guildEnv{pool: pool, clk: clk, mod: mod}
 }
 
-func (e guildEnv) createMemberAccount(t *testing.T, code string) principal.Principal {
+func (e guildEnv) createMemberAccount(t *testing.T, playerCode string) principal.Principal {
 	t.Helper()
 	ctx := t.Context()
 	accID := uuid.New()
 	charID := uuid.New()
 	sessID := uuid.New()
 	now := e.clk.Now()
-	_, err := e.pool.Exec(ctx, `INSERT INTO identity.accounts (id, kind, pin_hash, created_at) VALUES ($1, 'MEMBER', 'h', $2)`, accID, now)
+	_, err := e.pool.Exec(ctx, `INSERT INTO identity.accounts (id, kind, created_at) VALUES ($1, 'MEMBER', $2)`, accID, now)
 	require.NoError(t, err)
-	_, err = e.pool.Exec(ctx, `INSERT INTO identity.characters (id, account_id, code, name, job_class_id, level, is_primary, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, 100, 120, true, $5, $5)`, charID, accID, code, "角色"+code, now)
+	_, err = e.pool.Exec(ctx, `INSERT INTO identity.characters (id, account_id, player_code, name, job_class_id, level, is_primary, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, 100, 120, true, $5, $5)`, charID, accID, playerCode, "角色"+playerCode, now)
 	require.NoError(t, err)
 	_, tokHash, err := crypto.NewToken()
 	require.NoError(t, err)
@@ -113,8 +113,8 @@ func (e guildEnv) createMemberAccount(t *testing.T, code string) principal.Princ
 func TestGuildUseCases_CreateUpdateDisbandAndRollback(t *testing.T) {
 	env := newGuildEnv(t)
 	ctx := t.Context()
-	leader := env.createMemberAccount(t, "GLD01")
-	other := env.createMemberAccount(t, "GLD02")
+	leader := env.createMemberAccount(t, "GLD001")
+	other := env.createMemberAccount(t, "GLD002")
 
 	// 建立 PASSWORD 公會並清洗 HTML；無效標籤被清除。
 	icon := "UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA=="
@@ -217,7 +217,7 @@ func TestGuildUseCases_CreateUpdateDisbandAndRollback(t *testing.T) {
 func TestGuildUseCases_ConcurrentDisbandAndUpdate(t *testing.T) {
 	env := newGuildEnv(t)
 	ctx := t.Context()
-	leader := env.createMemberAccount(t, "CONCL")
+	leader := env.createMemberAccount(t, "CONCL1")
 
 	created, err := env.mod.CreateGuild(ctx, leader, guild.CreateInput{
 		Name:     "並發公會",
@@ -256,7 +256,7 @@ func TestGuildUseCases_ConcurrentDisbandAndUpdate(t *testing.T) {
 func TestGuildUseCases_RevokedSessionDoesNotPersist(t *testing.T) {
 	env := newGuildEnv(t)
 	ctx := t.Context()
-	leader := env.createMemberAccount(t, "RVK01")
+	leader := env.createMemberAccount(t, "RVK001")
 
 	created, err := env.mod.CreateGuild(ctx, leader, guild.CreateInput{
 		Name:     "正常公會",

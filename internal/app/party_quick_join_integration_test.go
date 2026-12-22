@@ -297,7 +297,7 @@ func TestLobbyQuickJoin_CurrentCharacterAfterLock(t *testing.T) {
 	leader := s.member(t, "QJLEADER", 80)
 	room, _ := s.createParty(t, leader, createBody(leader.characterID, s.firstRaidTargetID(t)), 201)
 	main := s.member(t, "QJMAIN", 130)
-	alt := s.leaveAlt(t, main, "QJSMALL")
+	alt := s.leaveAlt(t, main)
 	ctx := t.Context()
 	p, err := s.container.Identity.Resolve(ctx, main.token)
 	require.NoError(t, err)

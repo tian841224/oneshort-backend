@@ -70,33 +70,11 @@ func TestMessagingAPI_NotificationsLifecycle(t *testing.T) {
 
 	// 建立訪客與兩個會員帳號。
 	guestToken := s.guest(t)
-	regA, cookiesA := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
-		`{"player_code":"TEST0060","code":"MSGUSRA","pin":"1234","name":"通知收件人","job_class_id":100,"level":50}`)
-	require.Equal(t, http.StatusOK, regA.status, string(regA.body))
-	tokenA := cookiesA[0].Value
-	var bodyA struct {
-		Account struct {
-			ID uuid.UUID `json:"id"`
-		} `json:"account"`
-		Character struct {
-			ID uuid.UUID `json:"id"`
-		} `json:"character"`
-	}
-	regA.decode(t, &bodyA)
+	memberA := s.registerWithCharacter(t, "MSGUSRA", `{"player_code":"TEST0060","name":"通知收件人","job_class_id":100,"level":50}`)
+	tokenA := memberA.token
 
-	regB, cookiesB := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
-		`{"player_code":"TEST0061","code":"MSGUSRB","pin":"1234","name":"觸發玩家","job_class_id":100,"level":80}`)
-	require.Equal(t, http.StatusOK, regB.status, string(regB.body))
-	tokenB := cookiesB[0].Value
-	var bodyB struct {
-		Account struct {
-			ID uuid.UUID `json:"id"`
-		} `json:"account"`
-		Character struct {
-			ID uuid.UUID `json:"id"`
-		} `json:"character"`
-	}
-	regB.decode(t, &bodyB)
+	memberB := s.registerWithCharacter(t, "MSGUSRB", `{"player_code":"TEST0061","name":"觸發玩家","job_class_id":100,"level":80}`)
+	tokenB := memberB.token
 
 	// 訪客可以讀取自己的通知。
 	emptyList, _ := s.send(t, http.MethodGet, "/me/notifications", randomIP(), guestToken, "")
@@ -120,10 +98,10 @@ func TestMessagingAPI_NotificationsLifecycle(t *testing.T) {
 		require.NoError(t, c.Tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
 			return c.Messaging.Notify(ctx, tx, []messaging.Notification{
 				{
-					AccountID:        bodyA.Account.ID,
+					AccountID:        s.membershipAccount(t, memberA),
 					Type:             messaging.NotifyPartyMemberJoined,
 					Data:             map[string]int{"seq": i + 1},
-					ActorCharacterID: &bodyB.Character.ID,
+					ActorCharacterID: &memberB.characterID,
 				},
 			})
 		}))
@@ -234,29 +212,13 @@ func TestMessaging_NotificationCreatedEndToEndOutboxToWebSocket(t *testing.T) {
 	c, srv := newRealtimeAppServer(t)
 	s := identityServer{srv: srv, pool: c.Pool}
 
-	regA, cookiesA := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
-		`{"player_code":"TEST0062","code":"WSNOTIFA","pin":"1234","name":"收件玩家","job_class_id":100,"level":50}`)
-	require.Equal(t, http.StatusOK, regA.status, string(regA.body))
-	tokenA := cookiesA[0].Value
-	var bodyA struct {
-		Account struct {
-			ID uuid.UUID `json:"id"`
-		} `json:"account"`
-	}
-	regA.decode(t, &bodyA)
+	memberA := s.registerWithCharacter(t, "WSNOTIFA", `{"player_code":"TEST0062","name":"收件玩家","job_class_id":100,"level":50}`)
+	tokenA := memberA.token
 
-	regB, cookiesB := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
-		`{"player_code":"TEST0063","code":"WSNOTIFB","pin":"1234","name":"旁觀玩家","job_class_id":100,"level":90}`)
-	require.Equal(t, http.StatusOK, regB.status, string(regB.body))
-	tokenB := cookiesB[0].Value
-	var bodyB struct {
-		Character struct {
-			ID uuid.UUID `json:"id"`
-		} `json:"character"`
-	}
-	regB.decode(t, &bodyB)
+	memberB := s.registerWithCharacter(t, "WSNOTIFB", `{"player_code":"TEST0063","name":"旁觀玩家","job_class_id":100,"level":90}`)
+	tokenB := memberB.token
 
-	disableLegacyNotifications(t, c.Pool, bodyA.Account.ID, c.Clock.Now())
+	disableLegacyNotifications(t, c.Pool, s.membershipAccount(t, memberA), c.Clock.Now())
 
 	wsA := dialTestWS(t, srv, tokenA)
 	wsB := dialTestWS(t, srv, tokenB)
@@ -268,16 +230,16 @@ func TestMessaging_NotificationCreatedEndToEndOutboxToWebSocket(t *testing.T) {
 	require.NoError(t, c.Tx.Run(context.Background(), func(ctx context.Context, tx db.Tx) error {
 		return c.Messaging.Notify(ctx, tx, []messaging.Notification{
 			{
-				AccountID:        bodyA.Account.ID,
+				AccountID:        s.membershipAccount(t, memberA),
 				Type:             messaging.NotifyPartyApplicationAccepted,
 				Data:             map[string]any{"party_id": partyID},
-				ActorCharacterID: &bodyB.Character.ID,
+				ActorCharacterID: &memberB.characterID,
 			},
 			{
-				AccountID:        bodyA.Account.ID,
+				AccountID:        s.membershipAccount(t, memberA),
 				Type:             messaging.NotifyPartyApplicationCreated,
 				Data:             map[string]any{"party_id": partyID},
-				ActorCharacterID: &bodyB.Character.ID,
+				ActorCharacterID: &memberB.characterID,
 			},
 		})
 	}))
@@ -287,7 +249,7 @@ func TestMessaging_NotificationCreatedEndToEndOutboxToWebSocket(t *testing.T) {
 		ev := readWSUntil(t, wsA, func(ev realtime.WireEvent) bool {
 			return ev.Type == events.TypeNotificationCreated
 		})
-		require.Equal(t, realtime.AccountRoom(bodyA.Account.ID), ev.Room)
+		require.Equal(t, realtime.AccountRoom(s.membershipAccount(t, memberA)), ev.Room)
 		require.NotEmpty(t, ev.ID)
 		var payload events.NotificationCreated
 		require.NoError(t, json.Unmarshal(ev.Data, &payload))

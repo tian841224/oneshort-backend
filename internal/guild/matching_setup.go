@@ -36,7 +36,7 @@ type BossConfig struct {
 type CharacterPreference struct {
 	CharacterID       uuid.UUID   `json:"character_id"`
 	CharacterName     string      `json:"character_name"`
-	CharacterCode     *string     `json:"character_code"`
+	PlayerCode        *string     `json:"player_code"`
 	JobClassID        int16       `json:"job_class_id"`
 	Level             int16       `json:"level"`
 	BossIDs           []uuid.UUID `json:"boss_ids"`
@@ -60,7 +60,7 @@ type MatchCandidate struct {
 	MemberRole        domain.Role `json:"member_role"`
 	CharacterID       uuid.UUID   `json:"character_id"`
 	CharacterName     string      `json:"character_name"`
-	CharacterCode     *string     `json:"character_code"`
+	PlayerCode        *string     `json:"player_code"`
 	JobClassID        int16       `json:"job_class_id"`
 	Level             int16       `json:"level"`
 	BossIDs           []uuid.UUID `json:"boss_ids"`
@@ -421,7 +421,7 @@ func (m *Module) ListMatchCandidates(ctx context.Context, p principal.Principal,
 				MemberRole:        domain.Role(r.MemberRole),
 				CharacterID:       r.CharacterID,
 				CharacterName:     r.CharacterName,
-				CharacterCode:     r.CharacterCode,
+				PlayerCode:        r.PlayerCode,
 				JobClassID:        r.JobClassID,
 				Level:             r.Level,
 				BossIDs:           bossIDs,
@@ -503,7 +503,7 @@ func readAccountGuildPreferences(ctx context.Context, q *sqlcgen.Queries, guildI
 		items = append(items, CharacterPreference{
 			CharacterID:       r.CharacterID,
 			CharacterName:     r.CharacterName,
-			CharacterCode:     r.CharacterCode,
+			PlayerCode:        r.PlayerCode,
 			JobClassID:        r.JobClassID,
 			Level:             r.Level,
 			BossIDs:           bossIDs,

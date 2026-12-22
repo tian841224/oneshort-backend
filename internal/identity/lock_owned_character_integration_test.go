@@ -42,7 +42,7 @@ func TestLockOwnedCharacter(t *testing.T) {
 	_, other := registerMemberPrincipal(t, m, "lockown2", "123456", "別人")
 
 	extra, err := m.CreateCharacter(context.Background(), p, identity.CreateCharacterInput{
-		Code: "lockown3", PlayerCode: "TEST0026", Name: "第二角色", JobClassID: 100, Level: 80,
+		PlayerCode: "TEST0026", Name: "第二角色", JobClassID: 100, Level: 80,
 	})
 	require.NoError(t, err)
 

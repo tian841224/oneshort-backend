@@ -51,7 +51,7 @@ func TestSeedCLI_AdminCodeIsOrdinaryMemberWithoutAnnouncement(t *testing.T) {
 	seedDemo(t, 2)
 	seedDemo(t, 0)
 	s.requireGuildCount(t, 0, `SELECT (SELECT count(*) FROM moderation.announcements) + (SELECT count(*) FROM moderation.notices)`)
-	r, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "", `{"code":"ADMIN01","pin":"1234"}`)
+	r, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "", `{"intent":"login","account_name":"ADMIN01","pin":"1234"}`)
 	require.Equal(t, http.StatusOK, r.status, string(r.body))
 	require.Len(t, cookies, 1)
 	me := s.membershipRequest(t, partyActor{token: cookies[0].Value}, http.MethodGet, "/me", "", http.StatusOK)
@@ -206,7 +206,7 @@ func TestSeedCLI_ConcurrentRunsCreateOneSet(t *testing.T) {
 func TestSeedCLI_ConcurrentRegistrationSkipsWholeDemoAccount(t *testing.T) {
 	s := newDemoServer(t)
 	ctx := t.Context()
-	// 玩家已寫入角色，但要等 session 解除鎖定才能送出整筆註冊。
+	// 玩家已占用註冊帳號，但要等 session 解除鎖定才能送出整筆註冊。
 	tx, err := s.pool.Begin(ctx)
 	require.NoError(t, err)
 	defer func() { _ = testkit.Rollback(tx) }()
@@ -218,7 +218,7 @@ func TestSeedCLI_ConcurrentRegistrationSkipsWholeDemoAccount(t *testing.T) {
 	go func() {
 		defer close(registered)
 		r, _ := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "",
-			`{"player_code":"TEST0071","code":"DEMO01B","pin":"5678","name":"玩家本人","job_class_id":100,"level":60}`)
+			`{"intent":"register","account_name":"DEMO01","pin":"5678"}`)
 		registered <- r
 	}()
 	registrationPID := s.waitForPartyQueryLock(t, blocker, "identity.sessions")
@@ -226,8 +226,8 @@ func TestSeedCLI_ConcurrentRegistrationSkipsWholeDemoAccount(t *testing.T) {
 	var out, stderr bytes.Buffer
 	seeded := make(chan int, 1)
 	go func() { seeded <- app.Main([]string{"seed"}, &out, &stderr) }()
-	// 預查時尚未看見這筆註冊，寫入第二個示範角色時才會等玩家提交。
-	s.waitForPartyQueryLock(t, registrationPID, "identity.characters")
+	// 示範會員使用相同註冊帳號，必須等玩家提交後才判斷占用。
+	s.waitForPartyQueryLock(t, registrationPID, "pg_advisory_xact_lock")
 	require.NoError(t, tx.Commit(ctx))
 	response := <-registered
 	exitCode := <-seeded
@@ -236,22 +236,18 @@ func TestSeedCLI_ConcurrentRegistrationSkipsWholeDemoAccount(t *testing.T) {
 	require.Contains(t, out.String(), "accounts=2 characters=2 parties=1")
 	seedDemo(t, 0)
 
-	var player struct {
-		Character struct {
-			ID uuid.UUID `json:"id"`
-		} `json:"character"`
-	}
+	var player accountLoginBody
 	response.decode(t, &player)
 	requireSeedAccounts(t, s.pool, 3)
 	var characters, original, parties, quick, guests int
 	require.NoError(t, s.pool.QueryRow(ctx, `SELECT
 		(SELECT count(*) FROM identity.characters),
-		(SELECT count(*) FROM identity.characters WHERE id=$1 AND code='DEMO01B' AND name='玩家本人' AND level=60 AND is_primary),
+		(SELECT count(*) FROM identity.accounts WHERE id=$1 AND account_name='DEMO01'),
 		(SELECT count(*) FROM party.parties),
 		(SELECT count(*) FROM party.parties WHERE kind='QUICK'),
-		(SELECT count(*) FROM identity.accounts WHERE kind='GUEST')`, player.Character.ID).
+		(SELECT count(*) FROM identity.accounts WHERE kind='GUEST')`, player.Account.ID).
 		Scan(&characters, &original, &parties, &quick, &guests))
-	require.Equal(t, 3, characters)
+	require.Equal(t, 2, characters, "只有示範會長與訪客各一個角色")
 	require.Equal(t, 1, original)
 	require.Equal(t, 1, parties)
 	require.Equal(t, 1, quick)
@@ -301,20 +297,20 @@ func TestSeedCLI_SkipsUnavailableLeaders(t *testing.T) {
 	s.disbandParty(t, member, scheduled, http.StatusNoContent)
 	removed, _ := s.send(t, http.MethodDelete, "/me/characters/"+admin.characterID.String(), randomIP(), admin.token, "")
 	require.Equal(t, http.StatusNoContent, removed.status, string(removed.body))
-	renamed, _ := s.send(t, http.MethodPatch, "/me/characters/"+member.characterID.String(), randomIP(), member.token, `{"code":"RENAME"}`)
+	renamed, _ := s.send(t, http.MethodPatch, "/me/characters/"+member.characterID.String(), randomIP(), member.token, `{"player_code":"RENAME"}`)
 	require.Equal(t, http.StatusOK, renamed.status, string(renamed.body))
-	player := s.quickLoginMember(t, "DEMO01", 60)
-	require.NotEqual(t, member.characterID, player.characterID)
-	seedDemo(t, 0)
+	// 釋出的玩家代碼由別人使用時，示範隊伍仍由原本的示範會員帶隊。
+	player := s.registerWithCharacter(t, "PLAYER1", `{"player_code":"DEMO0002","name":"玩家","job_class_id":100,"level":60}`)
+	seedDemo(t, 1)
 	var count int
 	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT count(*) FROM identity.characters
-		WHERE (id=$1 AND code='ADMIN01' AND deleted_at IS NOT NULL)
-		   OR (id=$2 AND code='RENAME' AND deleted_at IS NULL)
-		   OR (id=$3 AND code='DEMO01' AND level=60 AND deleted_at IS NULL)`,
+		WHERE (id=$1 AND player_code IS NULL AND deleted_at IS NOT NULL)
+		   OR (id=$2 AND player_code='RENAME' AND deleted_at IS NULL)
+		   OR (id=$3 AND player_code='DEMO0002' AND level=60 AND deleted_at IS NULL)`,
 		admin.characterID, member.characterID, player.characterID).Scan(&count))
 	require.Equal(t, 3, count)
-	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT count(*) FROM party.parties`).Scan(&count))
-	require.Equal(t, 2, count)
+	s.requireGuildCount(t, 3, `SELECT count(*) FROM party.parties`)
+	s.requireGuildCount(t, 0, `SELECT count(*) FROM party.party_members WHERE character_id=$1`, player.characterID)
 }
 
 func TestSeedCLI_RollsBackAccountsAndPartiesTogether(t *testing.T) {

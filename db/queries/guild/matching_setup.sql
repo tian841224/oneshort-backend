@@ -58,7 +58,7 @@ INSERT INTO guild.guild_boss_configs (
 SELECT
     p.character_id,
     c.name AS character_name,
-    c.code AS character_code,
+    c.player_code,
     c.job_class_id,
     c.level,
     p.boss_ids,
@@ -130,7 +130,7 @@ SELECT
     gm.role AS member_role,
     p.character_id,
     c.name AS character_name,
-    c.code AS character_code,
+    c.player_code,
     c.job_class_id,
     c.level,
     p.boss_ids,

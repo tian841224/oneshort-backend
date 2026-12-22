@@ -23,7 +23,7 @@ func TestPartyChat_LoginKeepsOnlyMemberAccess(t *testing.T) {
 	registered, token := guestDiscordLogin(t, s, dc, "", subject)
 	require.Equal(t, http.StatusOK, registered.status)
 	created, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), token,
-		`{"player_code":"TEST0068","code":"CHATOLD","name":"舊角色","job_class_id":100,"level":60}`)
+		`{"player_code":"TEST0068","name":"舊角色","job_class_id":100,"level":60}`)
 	require.Equal(t, http.StatusCreated, created.status, string(created.body))
 	var ch struct{ ID uuid.UUID }
 	created.decode(t, &ch)
@@ -135,7 +135,7 @@ func TestPartyHistory_LoginWhileSettingsCancelApplications(t *testing.T) {
 				case "discord":
 					r, _ = guestDiscordLogin(t, s, dc, guest.token, subject)
 				default:
-					r, _ = s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token, `{"code":"MERGEHIS","pin":"1234"}`)
+					r, _ = s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token, `{"intent":"login","account_name":"MERGEHIS","pin":"1234"}`)
 				}
 				login <- r
 			}()
@@ -269,9 +269,9 @@ func TestPartyHistory_LoginSessionExpiresWhileWaitingForAccount(t *testing.T) {
 				case "discord":
 					r, _ = guestDiscordLogin(t, s, dc, guest.token, subject)
 				case "register":
-					r, _ = s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token, `{"player_code":"TEST0069","code":"WAITNEW","pin":"1234","name":"新會員","job_class_id":100,"level":60}`)
+					r, _ = s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token, `{"intent":"register","player_code":"TEST0069","account_name":"WAITNEW","pin":"1234","name":"新會員","job_class_id":100,"level":60}`)
 				default:
-					r, _ = s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token, `{"code":"HISTWAIT","pin":"1234"}`)
+					r, _ = s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token, `{"intent":"login","account_name":"HISTWAIT","pin":"1234"}`)
 				}
 				login <- r
 			}()
@@ -317,7 +317,7 @@ func TestPartyHistory_LoginLeavesGuestNotificationsUntouched(t *testing.T) {
 	require.EqualValues(t, 1, tag.RowsAffected())
 	login := make(chan result, 1)
 	go func() {
-		r, _ := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token, `{"code":"MOVEROW","pin":"1234"}`)
+		r, _ := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token, `{"intent":"login","account_name":"MOVEROW","pin":"1234"}`)
 		login <- r
 	}()
 	select {
@@ -356,7 +356,7 @@ func TestPartyHistory_GuestMembershipsStaySeparateAfterLogin(t *testing.T) {
 	s.removePartyMember(t, second.ID, guest, "me?all=true", 204)
 	require.Equal(t, 2, s.partyHistory(t, guest, "").Total)
 
-	login, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token, `{"code":"HISTOLD","pin":"1234"}`)
+	login, cookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token, `{"intent":"login","account_name":"HISTOLD","pin":"1234"}`)
 	requireGuestExit(t, login, false, 0)
 	member.token = cookies[0].Value
 	page := s.partyHistory(t, member, "")

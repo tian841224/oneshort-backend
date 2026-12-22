@@ -231,7 +231,7 @@ func TestPartyGuildWrite_AdmissionRequiresMembershipAndPassword(t *testing.T) {
 	app, _ := f.apply(t, f.member, id, `,"password":"2468"`, http.StatusCreated)
 	require.Equal(t, "ACCEPTED", app.Status)
 	f.removePartyMember(t, id, f.member, "me?character_id="+f.member.characterID.String(), http.StatusNoContent)
-	alt := f.leaveAlt(t, f.leader, "GWALT")
+	alt := f.leaveAlt(t, f.leader)
 	f.editSlot(t, f.leader, http.MethodPatch, open, fmt.Sprintf(`{"character_id":%q}`, alt.characterID), http.StatusOK)
 	f.removePartyMember(t, id, f.leader, "me?character_id="+alt.characterID.String(), http.StatusNoContent)
 	f.apply(t, alt, id, "", http.StatusCreated)

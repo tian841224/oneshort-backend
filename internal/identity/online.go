@@ -15,6 +15,7 @@ import (
 // OnlineCharacter 是可用來辨識私訊對象的公開角色，不含帳號或工作階段資訊。
 type OnlineCharacter struct {
 	ID         uuid.UUID `json:"id"`
+	PlayerCode *string   `json:"player_code"`
 	Name       string    `json:"name"`
 	JobClassID int16     `json:"job_class_id"`
 	Level      int16     `json:"level"`

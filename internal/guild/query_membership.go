@@ -27,6 +27,7 @@ type pendingRequestItem struct {
 	ID          uuid.UUID `json:"id"`
 	AccountID   uuid.UUID `json:"account_id"`
 	DisplayName *string   `json:"display_name"`
+	PlayerCode  *string   `json:"player_code" doc:"display_name 所屬角色的玩家代碼。尚未填寫時為 null。"`
 	CreatedAt   time.Time `json:"created_at"`
 }
 
@@ -96,7 +97,7 @@ func (m *Module) listGuildMembers(ctx context.Context, p principal.Principal, gu
 		}
 		items = make([]memberResponse, len(rows))
 		for i, r := range rows {
-			items[i] = memberResponse{AccountID: r.AccountID, Role: domain.Role(r.Role), JoinedAt: r.JoinedAt.UTC(), DisplayName: displayName(r.DisplayName)}
+			items[i] = memberResponse{AccountID: r.AccountID, Role: domain.Role(r.Role), JoinedAt: r.JoinedAt.UTC(), DisplayName: displayName(r.DisplayName), PlayerCode: r.PlayerCode}
 		}
 		return nil
 	})
@@ -127,7 +128,7 @@ func (m *Module) listJoinRequests(ctx context.Context, p principal.Principal, gu
 		}
 		items = make([]pendingRequestItem, len(rows))
 		for i, r := range rows {
-			items[i] = pendingRequestItem{ID: r.ID, AccountID: r.AccountID, CreatedAt: r.CreatedAt.UTC(), DisplayName: displayName(r.DisplayName)}
+			items[i] = pendingRequestItem{ID: r.ID, AccountID: r.AccountID, CreatedAt: r.CreatedAt.UTC(), DisplayName: displayName(r.DisplayName), PlayerCode: r.PlayerCode}
 		}
 		return nil
 	})

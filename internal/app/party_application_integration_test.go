@@ -404,7 +404,7 @@ func TestPartyApplication_ActivityExclusive(t *testing.T) {
 	// 已在即時隊伍時，後送的審核制申請立即取消，不再通知另一隊的隊長。
 	leaderD := s.member(t, "EXCLEAD4", 80)
 	partyD := s.approvalParty(t, leaderD, raid)
-	alt := s.leaveAlt(t, applicant, "EXCALT01")
+	alt := s.leaveAlt(t, applicant)
 	for _, actor := range []partyActor{applicant, alt} {
 		late, r := s.apply(t, actor, partyD.ID, "", http.StatusCreated)
 		require.Equal(t, "CANCELLED", late.Status)
@@ -439,7 +439,7 @@ func TestPartyApplication_CreateCancelsAccountPendingOnly(t *testing.T) {
 	s := newIdentityServer(t)
 	raid := s.firstRaidTargetID(t)
 	player := s.member(t, "ACCCRE01", 60)
-	alt := s.leaveAlt(t, player, "ACCCRE02")
+	alt := s.leaveAlt(t, player)
 	other := s.member(t, "ACCCRE03", 80)
 	outsider := s.member(t, "ACCCRE04", 60)
 	live := s.approvalParty(t, other, raid)
@@ -471,7 +471,7 @@ func TestPartyApplication_AcceptExistingAccountConflict(t *testing.T) {
 	s := newIdentityServer(t)
 	raid := s.firstRaidTargetID(t)
 	player := s.member(t, "OCCMAIN", 60)
-	alt := s.leaveAlt(t, player, "OCCALT")
+	alt := s.leaveAlt(t, player)
 	leader := s.member(t, "OCCLEAD", 80)
 	current, _ := s.createParty(t, player, createBody(player.characterID, raid), 201)
 	other := s.approvalParty(t, leader, raid)
@@ -742,7 +742,7 @@ func TestPartyApplication_LeaderAccountSkipsPassword(t *testing.T) {
 	pb, _ := s.createParty(t, leader, createBody(leader.characterID, raid, `"requires_password":true`, `"password":"1234"`), http.StatusCreated)
 
 	r, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), leader.token,
-		`{"player_code":"TEST0064","code":"LPWLEAD2","name":"隊長小號","job_class_id":100,"level":60}`)
+		`{"player_code":"TEST0064","name":"隊長小號","job_class_id":100,"level":60}`)
 	require.Equal(t, http.StatusCreated, r.status, string(r.body))
 	var created struct {
 		ID uuid.UUID `json:"id"`
@@ -909,7 +909,7 @@ func TestPartyApplication_AffectedSetGrowsAfterReadReturnsConcurrentChange(t *te
 	s := newIdentityServer(t)
 	raid := s.firstRaidTargetID(t)
 	applicant := s.member(t, "CCGAPPL1", 60)
-	alt := s.leaveAlt(t, applicant, "CCGALT01")
+	alt := s.leaveAlt(t, applicant)
 	leaderA := s.member(t, "CCGLEAD1", 80)
 	partyA, _ := s.createParty(t, leaderA, createBody(leaderA.characterID, raid), http.StatusCreated) // 免審核，申請當下自動接受
 	partyB := s.approvalParty(t, s.member(t, "CCGLEAD2", 80), raid)
@@ -980,7 +980,7 @@ func TestPartyApplication_LeaderStatusChangesAfterPrecheck(t *testing.T) {
 		pb, _ := s.createParty(t, leader, createBody(leader.characterID, raid, `"requires_password":true`, `"password":"right"`), http.StatusCreated)
 		applicant := s.member(t, "LSCAPPL1", 60)
 		r, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), applicant.token,
-			`{"player_code":"TEST0065","code":"LSCAPPL2","name":"小號","job_class_id":100,"level":60}`)
+			`{"player_code":"TEST0065","name":"小號","job_class_id":100,"level":60}`)
 		require.Equal(t, http.StatusCreated, r.status, string(r.body))
 		var alt struct {
 			ID uuid.UUID `json:"id"`

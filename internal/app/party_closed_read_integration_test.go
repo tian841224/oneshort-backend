@@ -19,7 +19,7 @@ func TestPartyClosedRead_RosterAndRetention(t *testing.T) {
 	left := s.member(t, "CLSLEFT", 60)
 	kicked := s.member(t, "CLSKICK", 60)
 	player := s.member(t, "CLSPLAY", 60)
-	alt := s.leaveAlt(t, player, "CLSALT")
+	alt := s.leaveAlt(t, player)
 	room, _ := s.createParty(t, leader, createBody(leader.characterID, s.firstRaidTargetID(t),
 		`"requires_password":true`, `"password":"僅隊長可見"`, `"channel":"789"`,
 		`"slots":[{},{"job_class_ids":[100],"max_level":100},{},{"job_class_ids":[100],"min_level":120},{"job_class_ids":[100],"max_level":100}]`), http.StatusCreated)

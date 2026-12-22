@@ -1,5 +1,5 @@
 // 用途：identity 的唯讀查詢。GetMe 給 `GET /me` 使用，從資料庫即時讀取（不經 session 快取），
-// 讓角色、登入方式與期限的變更立即反映；GetQuickLoginStatus 查詢角色代碼的快速登入狀態；
+// 讓角色、登入方式與期限的變更立即反映；GetQuickLoginStatus 查詢註冊帳號是否可用；
 // ListMyCharacters 列出目前帳號的全部角色，CountMembers 統計正式會員人數，私訊依帳號或角色查詢資格；
 // CharacterAvatar 讀取角色上傳的圖示，供公開的顯示路由使用。
 
@@ -55,6 +55,8 @@ func findDirectAccount(ctx context.Context, q db.Querier, params sqlcgen.FindDir
 type Me struct {
 	AccountID uuid.UUID
 	Kind      principal.Kind
+	// AccountName 是只有本人能查看的註冊帳號，尚未設定快速登入時為 nil。
+	AccountName *string
 	// Character 是 session 的目前角色；沒有時為 nil。
 	Character  *MeCharacter
 	HasPIN     bool
@@ -64,10 +66,9 @@ type Me struct {
 	AbsoluteExpiresAt *time.Time
 }
 
-// MeCharacter 是目前角色。Code 只有會員角色有；UpdatedAt 讓前端判斷頭像等顯示資料是否已變更。
+// MeCharacter 是目前角色。UpdatedAt 讓前端判斷頭像等顯示資料是否已變更。
 type MeCharacter struct {
 	ID          uuid.UUID
-	Code        *string
 	PlayerCode  *string
 	Name        string
 	JobClassID  int16
@@ -92,6 +93,7 @@ func (m *Module) GetMe(ctx context.Context, p principal.Principal) (Me, error) {
 	me := Me{
 		AccountID:         row.AccountID,
 		Kind:              principal.Kind(row.Kind),
+		AccountName:       row.AccountName,
 		HasPIN:            row.HasPin,
 		HasDiscord:        row.HasDiscord,
 		ExpiresAt:         row.ExpiresAt,
@@ -100,7 +102,6 @@ func (m *Module) GetMe(ctx context.Context, p principal.Principal) (Me, error) {
 	if row.CharacterID != nil {
 		me.Character = &MeCharacter{
 			ID:          *row.CharacterID,
-			Code:        row.CharacterCode,
 			PlayerCode:  row.PlayerCode,
 			Name:        *row.CharacterName,
 			JobClassID:  *row.CharacterJobClassID,
@@ -112,38 +113,32 @@ func (m *Module) GetMe(ctx context.Context, p principal.Principal) (Me, error) {
 	return me, nil
 }
 
-// QuickLoginStatusResult 是角色代碼的快速登入狀態查詢結果。
+// QuickLoginStatusResult 是註冊帳號的狀態查詢結果。
 type QuickLoginStatusResult struct {
-	Code   string
-	Status QuickLoginStatus
+	AccountName string
+	Status      QuickLoginStatus
 }
 
-// GetQuickLoginStatus 正規化 rawCode 後查詢代碼狀態：
-// 未被使用回 AVAILABLE、所屬帳號有設定 PIN 回 REQUIRES_PIN、僅綁定 Discord 回 DISCORD_ONLY。
-// 不揭露該角色是否已被軟刪除。
-func (m *Module) GetQuickLoginStatus(ctx context.Context, rawCode string) (QuickLoginStatusResult, error) {
-	code, err := NormalizeCode(rawCode)
+// GetQuickLoginStatus 正規化 rawName 後查詢註冊帳號：未被使用回 AVAILABLE，已註冊回 REQUIRES_PIN。
+func (m *Module) GetQuickLoginStatus(ctx context.Context, rawName string) (QuickLoginStatusResult, error) {
+	accountName, err := NormalizeAccountName(rawName)
 	if err != nil {
 		return QuickLoginStatusResult{}, err
 	}
-	hasPIN, err := sqlcgen.New(m.pool).FindQuickLoginStatus(ctx, &code)
-	if db.IsNoRows(err) {
-		return QuickLoginStatusResult{Code: code, Status: QuickLoginStatusAvailable}, nil
-	}
+	taken, err := sqlcgen.New(m.pool).IsAccountNameTaken(ctx, accountName)
 	if err != nil {
 		return QuickLoginStatusResult{}, fmt.Errorf("identity.GetQuickLoginStatus: 查詢快速登入狀態失敗: %w", err)
 	}
-	if hasPIN {
-		return QuickLoginStatusResult{Code: code, Status: QuickLoginStatusRequiresPIN}, nil
+	if taken {
+		return QuickLoginStatusResult{AccountName: accountName, Status: QuickLoginStatusRequiresPIN}, nil
 	}
-	return QuickLoginStatusResult{Code: code, Status: QuickLoginStatusDiscordOnly}, nil
+	return QuickLoginStatusResult{AccountName: accountName, Status: QuickLoginStatusAvailable}, nil
 }
 
 // Character 是帳號擁有的遊戲角色完整資料。
 type Character struct {
 	ID          uuid.UUID
 	AccountID   uuid.UUID
-	Code        *string
 	PlayerCode  *string
 	Name        string
 	JobClassID  int16
@@ -174,7 +169,7 @@ func (m *Module) ListMyCharacters(ctx context.Context, p principal.Principal) ([
 		}
 		chars = make([]Character, len(rows))
 		for i, r := range rows {
-			chars[i] = ownedCharacterFromRow(r.IdentityCharacter)
+			chars[i] = characterFromRow(r.IdentityCharacter)
 			chars[i].IconVersion = r.IconVersion
 		}
 		return nil
@@ -188,7 +183,7 @@ func (m *Module) ListMyCharacters(ctx context.Context, p principal.Principal) ([
 	return chars, nil
 }
 
-// 冪等重放略過原本的寫入交易。即使本實例漏收撤銷廣播，也須確認仍能查看本人的玩家代碼。
+// 冪等重放略過原本的寫入交易。即使本實例漏收撤銷廣播，也須確認 session 仍有效。
 func (m *Module) authorizeCharacterReplay(ctx context.Context, p principal.Principal) error {
 	_, err := m.GetCurrentPrincipal(ctx, m.pool, p)
 	if errors.Is(err, apperr.ErrSessionRequired) {
@@ -197,18 +192,11 @@ func (m *Module) authorizeCharacterReplay(ctx context.Context, p principal.Princ
 	return err
 }
 
-// ownedCharacterFromRow 只有本人查詢與管理角色的回應能取得玩家代碼。
-func ownedCharacterFromRow(r sqlcgen.IdentityCharacter) Character {
-	ch := characterFromRow(r)
-	ch.PlayerCode = r.PlayerCode
-	return ch
-}
-
 func characterFromRow(r sqlcgen.IdentityCharacter) Character {
 	return Character{
 		ID:         r.ID,
 		AccountID:  r.AccountID,
-		Code:       r.Code,
+		PlayerCode: r.PlayerCode,
 		Name:       r.Name,
 		JobClassID: r.JobClassID,
 		Level:      r.Level,
