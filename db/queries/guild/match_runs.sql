@@ -1,36 +1,4 @@
--- 用途：鎖定配對名冊、保存草案與建隊結果，並分頁查詢配對歷史和每週尚未處理的公會。
-
--- name: ListGuildsForWeeklyMatch :many
-SELECT g.id
-FROM guild.guilds AS g
-WHERE g.is_active AND g.id > sqlc.arg(after_id)::uuid
-  AND g.created_at <= sqlc.arg(scheduled_for)::timestamptz
-  AND NOT EXISTS (
-      SELECT 1 FROM guild.guild_match_runs AS r
-      WHERE r.guild_id = g.id AND r.cycle_start = sqlc.arg(cycle_start)::timestamptz AND r.mode = 'SCHEDULED'
-  )
-ORDER BY g.id
-LIMIT sqlc.arg(batch_size)::integer;
-
--- name: GetWeeklyMatchGuildForUpdate :one
-SELECT require_discord
-FROM guild.guilds
-WHERE id = sqlc.arg(guild_id) AND is_active
-FOR UPDATE SKIP LOCKED;
-
--- name: GetWeeklyMatchState :one
-SELECT
-    EXISTS (SELECT 1 FROM guild.guild_match_runs AS prior
-            WHERE prior.guild_id = sqlc.arg(guild_id) AND prior.cycle_start = sqlc.arg(cycle_start) AND prior.mode = 'SCHEDULED') AS processed,
-    EXISTS (SELECT 1 FROM guild.guild_match_runs AS active
-            WHERE active.guild_id = sqlc.arg(guild_id) AND active.cycle_start = sqlc.arg(cycle_start) AND active.status IN ('DRAFT','GENERATED')) AS occupied;
-
--- name: ListWeeklyMatchKeys :many
-SELECT c.id AS character_id, c.account_id
-FROM guild.guild_member_preferences AS p
-JOIN identity.character_profiles_v AS c ON c.id = p.character_id
-JOIN guild.active_members_v AS gm ON gm.guild_id = p.guild_id AND gm.account_id = c.account_id
-WHERE p.guild_id = sqlc.arg(guild_id) AND c.deleted_at IS NULL;
+-- 用途：鎖定配對名冊、保存草案與建隊結果，並分頁查詢配對歷史。
 
 -- name: ListMatchRosterKeys :many
 SELECT c.id AS character_id, c.account_id
@@ -72,7 +40,7 @@ WHERE guild_id = sqlc.arg(guild_id) AND id = sqlc.arg(run_id) AND status = 'DRAF
 RETURNING *;
 
 -- name: ListGeneratedMatchRuns :many
--- 隊伍關團滿保留期限後會連同對照被刪除，只回傳仍存在的隊伍及其在計畫中的位置。
+-- 部分舊紀錄的隊伍與對照已被刪除，只回傳仍存在的隊伍及其在計畫中的位置。
 SELECT r.id, r.cycle_start, r.mode, r.generated_at::timestamptz AS generated_at, r.plan,
        ARRAY(SELECT rp.party_id FROM guild.guild_match_run_parties AS rp
              WHERE rp.run_id = r.id ORDER BY rp.party_index)::uuid[] AS party_ids,

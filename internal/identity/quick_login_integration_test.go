@@ -185,7 +185,7 @@ func TestQuickLogin_UpgradesGuestInPlaceAndRotatesSession(t *testing.T) {
 	g := newGuest(t, m)
 	gp, err := m.Resolve(ctx, g.Token)
 	require.NoError(t, err)
-	clk.Advance(time.Hour)
+	clk.Advance(10 * time.Minute)
 
 	in := quickRegisterInput("upg01", "5678", "升級後")
 	res, err := m.QuickLogin(ctx, gp, in)

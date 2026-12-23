@@ -32,7 +32,7 @@ func TestPartyGuestExpiry_ApprovedMemberSucceedsLeader(t *testing.T) {
 			notes := s.notificationTypes(t, player)
 			ctx := t.Context()
 			if method == "過期排程" {
-				s.clk.Advance(24*time.Hour - time.Microsecond)
+				s.clk.Advance(30*time.Minute - time.Microsecond)
 				n, err := s.container.Identity.ExpireInactiveGuests(ctx)
 				require.NoError(t, err)
 				require.Zero(t, n)
@@ -113,7 +113,7 @@ func TestPartyGuestExpiry_HiddenPartyMissingLeader(t *testing.T) {
 				r, _ := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guest.token, `{"intent":"login","account_name":"NEXTREAL","pin":"1234"}`)
 				requireGuestExit(t, r, true, 0)
 			case "過期排程":
-				s.clk.Advance(24 * time.Hour)
+				s.clk.Advance(30 * time.Minute)
 				n, err := s.container.Identity.ExpireInactiveGuests(ctx)
 				require.NoError(t, err)
 				require.Equal(t, 1, n)

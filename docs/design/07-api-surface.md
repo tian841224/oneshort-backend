@@ -136,7 +136,7 @@
 | PUT | `/guilds/{guildId}/boss-configs` | member | 會長與幹部整份取代 `items`。`require_discord` 省略時保留原值，不接受 `null` |
 | GET | `/guilds/{guildId}/match-candidates` | member | `?boss_id=`（選填）成員角色設定總覽（會長與幹部） |
 | POST | `/guilds/{guildId}/match-runs` | member | 會長與幹部試算或取代草案。必填 `dry_run`，可指定 `cycle`（預設 `NEXT`，補配用 `CURRENT`）、`boss_ids` 與 BOSS `overrides` |
-| GET | `/guilds/{guildId}/match-runs` | member | 現任成員分頁查仍存在的生成批次及隊伍摘要，`parties` 只含尚未刪除的隊伍（關團滿 7 天即刪除），整批隊伍都刪除後，批次在下一次每日清理才消失，期間列表可能回傳 `parties: []` 的批次。`status` 可省略，只接受 `GENERATED` |
+| GET | `/guilds/{guildId}/match-runs` | member | 現任成員分頁查所有生成批次及隊伍摘要。部分舊批次的隊伍已在過去的清理中刪除，`parties` 可能較少或為空陣列。`status` 可省略，只接受 `GENERATED` |
 | GET | `/guilds/{guildId}/match-runs/current-draft` | member | 會長與幹部讀取指定週期的草案與版本。`cycle` 預設 `NEXT`，可用 `CURRENT` |
 | POST | `/guilds/{guildId}/match-runs/{runId}/generation` | member | 會長與幹部以 `revision` 確認草案。可在 `overrides` 指定 `party_index`、`leader_character_id` 和完整的 `character_ids` |
 

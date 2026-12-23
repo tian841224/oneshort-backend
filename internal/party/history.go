@@ -16,6 +16,9 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
 
+// historyWindow 是參與歷史的顯示期間，自本人離隊起算。
+const historyWindow = 7 * 24 * time.Hour
+
 // HistoryCursor 是參與歷史上一頁最後一支隊伍的排序鍵。
 type HistoryCursor struct {
 	JoinedAt time.Time `json:"joined_at"`
@@ -36,7 +39,7 @@ type HistoryItem struct {
 	MemberCount int               `json:"member_count"`
 }
 
-// HistoryList 的總數涵蓋所有保留中的隊伍，不受游標影響。
+// HistoryList 的總數涵蓋顯示期間內的所有隊伍，不受游標影響。
 type HistoryList struct {
 	page.Page[HistoryItem]
 	Total int64 `json:"total"`
@@ -48,7 +51,7 @@ func (m *Module) ListPartyHistory(ctx context.Context, p principal.Principal, re
 		return HistoryList{}, apperr.ErrSessionRequired
 	}
 	params := sqlcgen.ListPartyHistoryParams{
-		AccountID: p.AccountID, Cutoff: m.clock.Now().Add(-historyRetention),
+		AccountID: p.AccountID, Cutoff: m.clock.Now().Add(-historyWindow),
 		PageLimit: int32(req.Limit + 1), //nolint:gosec // page.NewRequest 已限制每頁 1–100 筆
 	}
 	if req.After != nil {

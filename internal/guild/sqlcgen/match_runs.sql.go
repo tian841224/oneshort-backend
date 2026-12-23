@@ -147,45 +147,6 @@ func (q *Queries) GetMatchRunForUpdate(ctx context.Context, arg GetMatchRunForUp
 	return i, err
 }
 
-const getWeeklyMatchGuildForUpdate = `-- name: GetWeeklyMatchGuildForUpdate :one
-SELECT require_discord
-FROM guild.guilds
-WHERE id = $1 AND is_active
-FOR UPDATE SKIP LOCKED
-`
-
-func (q *Queries) GetWeeklyMatchGuildForUpdate(ctx context.Context, guildID uuid.UUID) (bool, error) {
-	row := q.db.QueryRow(ctx, getWeeklyMatchGuildForUpdate, guildID)
-	var require_discord bool
-	err := row.Scan(&require_discord)
-	return require_discord, err
-}
-
-const getWeeklyMatchState = `-- name: GetWeeklyMatchState :one
-SELECT
-    EXISTS (SELECT 1 FROM guild.guild_match_runs AS prior
-            WHERE prior.guild_id = $1 AND prior.cycle_start = $2 AND prior.mode = 'SCHEDULED') AS processed,
-    EXISTS (SELECT 1 FROM guild.guild_match_runs AS active
-            WHERE active.guild_id = $1 AND active.cycle_start = $2 AND active.status IN ('DRAFT','GENERATED')) AS occupied
-`
-
-type GetWeeklyMatchStateParams struct {
-	GuildID    uuid.UUID
-	CycleStart time.Time
-}
-
-type GetWeeklyMatchStateRow struct {
-	Processed bool
-	Occupied  bool
-}
-
-func (q *Queries) GetWeeklyMatchState(ctx context.Context, arg GetWeeklyMatchStateParams) (GetWeeklyMatchStateRow, error) {
-	row := q.db.QueryRow(ctx, getWeeklyMatchState, arg.GuildID, arg.CycleStart)
-	var i GetWeeklyMatchStateRow
-	err := row.Scan(&i.Processed, &i.Occupied)
-	return i, err
-}
-
 const insertMatchRun = `-- name: InsertMatchRun :one
 INSERT INTO guild.guild_match_runs (id, guild_id, cycle_start, mode, status, plan, revision, created_by, created_at, generated_at)
 VALUES ($1, $2, $3, $4, $5, $6, 1,
@@ -292,7 +253,7 @@ type ListGeneratedMatchRunsRow struct {
 	PartyIndexes []int32
 }
 
-// 隊伍關團滿保留期限後會連同對照被刪除，只回傳仍存在的隊伍及其在計畫中的位置。
+// 部分舊紀錄的隊伍與對照已被刪除，只回傳仍存在的隊伍及其在計畫中的位置。
 func (q *Queries) ListGeneratedMatchRuns(ctx context.Context, arg ListGeneratedMatchRunsParams) ([]ListGeneratedMatchRunsRow, error) {
 	rows, err := q.db.Query(ctx, listGeneratedMatchRuns,
 		arg.GuildID,
@@ -326,54 +287,8 @@ func (q *Queries) ListGeneratedMatchRuns(ctx context.Context, arg ListGeneratedM
 	return items, nil
 }
 
-const listGuildsForWeeklyMatch = `-- name: ListGuildsForWeeklyMatch :many
-
-SELECT g.id
-FROM guild.guilds AS g
-WHERE g.is_active AND g.id > $1::uuid
-  AND g.created_at <= $2::timestamptz
-  AND NOT EXISTS (
-      SELECT 1 FROM guild.guild_match_runs AS r
-      WHERE r.guild_id = g.id AND r.cycle_start = $3::timestamptz AND r.mode = 'SCHEDULED'
-  )
-ORDER BY g.id
-LIMIT $4::integer
-`
-
-type ListGuildsForWeeklyMatchParams struct {
-	AfterID      uuid.UUID
-	ScheduledFor time.Time
-	CycleStart   time.Time
-	BatchSize    int32
-}
-
-// 用途：鎖定配對名冊、保存草案與建隊結果，並分頁查詢配對歷史和每週尚未處理的公會。
-func (q *Queries) ListGuildsForWeeklyMatch(ctx context.Context, arg ListGuildsForWeeklyMatchParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, listGuildsForWeeklyMatch,
-		arg.AfterID,
-		arg.ScheduledFor,
-		arg.CycleStart,
-		arg.BatchSize,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []uuid.UUID{}
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listMatchRosterKeys = `-- name: ListMatchRosterKeys :many
+
 SELECT c.id AS character_id, c.account_id
 FROM identity.character_profiles_v AS c
 JOIN guild.active_members_v AS gm ON gm.account_id = c.account_id
@@ -390,6 +305,7 @@ type ListMatchRosterKeysRow struct {
 	AccountID   uuid.UUID
 }
 
+// 用途：鎖定配對名冊、保存草案與建隊結果，並分頁查詢配對歷史。
 func (q *Queries) ListMatchRosterKeys(ctx context.Context, arg ListMatchRosterKeysParams) ([]ListMatchRosterKeysRow, error) {
 	rows, err := q.db.Query(ctx, listMatchRosterKeys, arg.GuildID, arg.CharacterIds)
 	if err != nil {
@@ -399,39 +315,6 @@ func (q *Queries) ListMatchRosterKeys(ctx context.Context, arg ListMatchRosterKe
 	items := []ListMatchRosterKeysRow{}
 	for rows.Next() {
 		var i ListMatchRosterKeysRow
-		if err := rows.Scan(&i.CharacterID, &i.AccountID); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listWeeklyMatchKeys = `-- name: ListWeeklyMatchKeys :many
-SELECT c.id AS character_id, c.account_id
-FROM guild.guild_member_preferences AS p
-JOIN identity.character_profiles_v AS c ON c.id = p.character_id
-JOIN guild.active_members_v AS gm ON gm.guild_id = p.guild_id AND gm.account_id = c.account_id
-WHERE p.guild_id = $1 AND c.deleted_at IS NULL
-`
-
-type ListWeeklyMatchKeysRow struct {
-	CharacterID uuid.UUID
-	AccountID   uuid.UUID
-}
-
-func (q *Queries) ListWeeklyMatchKeys(ctx context.Context, guildID uuid.UUID) ([]ListWeeklyMatchKeysRow, error) {
-	rows, err := q.db.Query(ctx, listWeeklyMatchKeys, guildID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListWeeklyMatchKeysRow{}
-	for rows.Next() {
-		var i ListWeeklyMatchKeysRow
 		if err := rows.Scan(&i.CharacterID, &i.AccountID); err != nil {
 			return nil, err
 		}

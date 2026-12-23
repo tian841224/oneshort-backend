@@ -1462,6 +1462,15 @@
 - **驗證**　程式審查與資安複審通過。`agent-workflow final-check` 通過，內容與 `make check` 逐項等價。整合測試在 Linux 容器內以 `-race` 執行，`internal/app` 507 個與 `internal/identity` 150 個測試全數實跑。
 - **下一步**　前端同步契約。OS-45 精簡排程並改為離線 30 分鐘釋放訪客席位，OS-46 將 session 改存 Redis 並讓封禁立刻登出。獨立後台另行決定直接寫資料庫或呼叫內部 API。
 
+## 2026-12-23 — OS-45 精簡排程與訪客離線釋放
+
+- **分支／PR**　`feat/os-45-simplify-schedules`，由 `develop` 的 `3df7fcb` 建立。
+- **完成**　訪客 session 改為最後活動後 30 分鐘，活動時間最多每分鐘寫入一次，會員期限與 10 分鐘間隔不變。`identity.guest-purge` 併入 `identity.guest-expiry`，同一輪先釋放席位再清除帳號。移除 `identity.ban-retention`、`party.closed-retention`、`guild.match-run-retention`、`guild.weekly-match` 及只供它們使用的程式、SQL 與測試。新增 migration `20261223020000` 移除四個索引。
+- **未完成／已知限制**　手機切到背景或鎖屏超過 30 分鐘會失去訪客身分與席位。公會已關閉隊伍列表與配對紀錄會持續增加。回滾到舊版時，舊 worker 會補跑清理並刪除超過 7 天的資料。
+- **做了哪些小型決定**　更新 C4、C15、C113、C174 等決策，ADR-DRAFT-39 標為不再適用。配對紀錄的 `SCHEDULED` 來源與唯一索引保留，供既有紀錄使用。訪客過期步驟失敗時仍執行帳號清除，並回報部分失敗。資安複審提出已關閉隊伍的加密密碼會永久留存，使用者確認密碼關團後沒有用途，不另外清除（C174）。
+- **驗證**　新測試在實作前確認失敗。整合測試在 Linux 容器（UTC）以 `-race` 執行，已在一次性 PostgreSQL 驗證 migration 升級與降版。API 契約檔沒有變動。
+- **下一步**　前端確認訪客 30 分鐘期限的提示。OS-46 將 session 改存 Redis 並讓封禁立刻登出。
+
 ## 2026-12-23 — 契約交接與整合測試排查
 
 - **分支／PR**　`codex/docs-regression-checks`，基於 `develop` 的 `3df7fcb`。

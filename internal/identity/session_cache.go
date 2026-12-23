@@ -102,15 +102,16 @@ func (c *sessionCache) put(e cachedSession, gen uint64) {
 	}
 }
 
-// lastSeen 回傳快取中 sessionID 上次寫入資料庫的活動時間；不在快取時 ok 為 false。
-func (c *sessionCache) lastSeen(sessionID uuid.UUID) (time.Time, bool) {
+// lastSeen 回傳快取中 sessionID 的帳號種類與上次寫入資料庫的活動時間；不在快取時 ok 為 false。
+func (c *sessionCache) lastSeen(sessionID uuid.UUID) (kind principal.Kind, seenAt time.Time, ok bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	el, ok := c.bySession[sessionID]
 	if !ok {
-		return time.Time{}, false
+		return "", time.Time{}, false
 	}
-	return el.Value.(*cachedSession).lastSeenAt, true
+	e := el.Value.(*cachedSession)
+	return e.principal.Kind, e.lastSeenAt, true
 }
 
 // extended 在資料庫延展成功後更新快取中的活動時間與到期時間。

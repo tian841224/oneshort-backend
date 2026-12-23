@@ -26,7 +26,6 @@ import (
 type guildIdentity interface {
 	LockSession(ctx context.Context, tx db.Tx, p principal.Principal) (principal.Principal, error)
 	LockSessionWithAccounts(context.Context, db.Tx, principal.Principal, []uuid.UUID) (principal.Principal, error)
-	LockAccounts(context.Context, db.Tx, []uuid.UUID) error
 	LockCharacters(ctx context.Context, tx db.Tx, ids []uuid.UUID) ([]identity.Character, error)
 	ListDiscordAccountIDs(context.Context, db.Querier, []uuid.UUID) ([]uuid.UUID, error)
 }

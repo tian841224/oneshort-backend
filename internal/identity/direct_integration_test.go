@@ -33,7 +33,7 @@ func TestDirectPeer_ActiveAccountAndCharacter(t *testing.T) {
 	check(uuid.New(), uuid.New(), false, false)
 	guest := newGuest(t, m)
 	check(guest.AccountID, guest.CharacterID, true, true)
-	clk.Advance(24 * time.Hour)
+	clk.Advance(30 * time.Minute)
 	check(guest.AccountID, guest.CharacterID, false, false)
 
 	reg, p := registerMemberPrincipal(t, m, "DIRECT1", "1234", "玩家")

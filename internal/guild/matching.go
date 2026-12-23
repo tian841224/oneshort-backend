@@ -1,4 +1,4 @@
-// 用途：手動試算、取代草案與每週排程共用配對設定、候選資格和未來時段計算。
+// 用途：手動試算與取代草案共用配對設定、候選資格和未來時段計算。
 
 package guild
 
@@ -37,7 +37,7 @@ func (m *Module) RunMatch(ctx context.Context, p principal.Principal, guildID uu
 		}
 		now := m.clock.Now().UTC()
 		cycle := matchCycle(now, week)
-		match, err := m.planMatch(ctx, tx, guildID, cycle, now, discord, opts, nil)
+		match, err := m.planMatch(ctx, tx, guildID, cycle, now, discord, opts)
 		if err != nil {
 			return err
 		}
@@ -135,10 +135,9 @@ func (m *Module) discordAccounts(ctx context.Context, tx db.Tx, ids []uuid.UUID,
 	return result, nil
 }
 
-// 排程直接建隊，只採用先前已鎖定的帳號與角色。鎖定前才送出偏好或加入的角色晚於名冊快照，不參與這次配對。
-// 手動草案在確認時才鎖定入選名冊。
+// planMatch 只計算配對結果，不鎖定候選名冊。入選者在確認草案時才上鎖並重新驗證資格。
 func (m *Module) planMatch(ctx context.Context, tx db.Tx, guildID uuid.UUID, cycle gamecalendar.Cycle, now time.Time,
-	discord bool, opts domain.MatchOptions, locked map[uuid.UUID]domain.MatchCharacter,
+	discord bool, opts domain.MatchOptions,
 ) (plannedMatch, error) {
 	q := sqlcgen.New(tx)
 	targets, err := readMatchTargets(ctx, q, guildID)
@@ -164,22 +163,13 @@ func (m *Module) planMatch(ctx context.Context, tx db.Tx, guildID uuid.UUID, cyc
 	for i, row := range rows {
 		ids[i] = row.AccountID
 	}
-	linked, err := m.discordAccounts(ctx, tx, ids, discord && locked == nil)
+	linked, err := m.discordAccounts(ctx, tx, ids, discord)
 	if err != nil {
 		return plannedMatch{}, err
 	}
 	chars := make([]domain.MatchCharacter, 0, len(rows))
 	for _, row := range rows {
 		c := domain.MatchCharacter{AccountID: row.AccountID, Level: row.Level, JobClassID: row.JobClassID, HasDiscord: linked[row.AccountID]}
-		if locked != nil {
-			var ok bool
-			if c, ok = locked[row.CharacterID]; !ok {
-				continue
-			}
-			if c.AccountID != row.AccountID {
-				return plannedMatch{}, domain.ErrMatchIneligible
-			}
-		}
 		slots, bossIDs, err := decodePreferenceFields(row.CharacterID, row.TimeSlots, row.BossIds)
 		if err != nil {
 			return plannedMatch{}, err
@@ -198,7 +188,7 @@ func (m *Module) planMatch(ctx context.Context, tx db.Tx, guildID uuid.UUID, cyc
 	if err != nil {
 		return plannedMatch{}, err
 	}
-	return plannedMatch{plan: plan, names: targets.names, roster: locked}, nil
+	return plannedMatch{plan: plan, names: targets.names}, nil
 }
 
 func insertMatchRun(ctx context.Context, q *sqlcgen.Queries, in sqlcgen.InsertMatchRunParams, plan domain.Plan) (sqlcgen.GuildGuildMatchRun, error) {

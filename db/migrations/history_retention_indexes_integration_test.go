@@ -1,6 +1,6 @@
 //go:build integration
 
-// 用途：驗證歷史資料清理用的五個部分索引可升降版，且升版後有效、定義符合清理查詢的條件。
+// 用途：驗證歷史資料清理用的部分索引可升降版，且只留下排程執行紀錄仍在使用的一個。
 
 package migrations_test
 
@@ -30,14 +30,8 @@ func TestHistoryRetentionIndexesMigration_DownAndUp(t *testing.T) {
 		{"identity", "bans_banned_until_idx", []string{"ON identity.bans", "(banned_until)", "WHERE ((lifted_at IS NULL) AND (banned_until IS NOT NULL))"}},
 		{"platform", "job_runs_finished_at_idx", []string{"ON platform.job_runs", "(finished_at)", "WHERE (status <> 'RUNNING'::text)"}},
 	}
-	for range 2 {
-		require.NoError(t, m.DownTo(ctx, 20261220120000))
-		for _, idx := range indexes {
-			var n int
-			require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM pg_indexes WHERE schemaname=$1 AND indexname=$2`, idx.schema, idx.name).Scan(&n))
-			require.Zero(t, n, idx.name)
-		}
-		require.NoError(t, m.Up(ctx))
+	requireIndexes := func() {
+		t.Helper()
 		for _, idx := range indexes {
 			var def string
 			var valid bool
@@ -50,6 +44,25 @@ func TestHistoryRetentionIndexesMigration_DownAndUp(t *testing.T) {
 			for _, part := range idx.parts {
 				require.Contains(t, def, part, idx.name)
 			}
+		}
+	}
+	for range 2 {
+		require.NoError(t, m.DownTo(ctx, 20261222151221))
+		requireIndexes()
+		require.NoError(t, m.DownTo(ctx, 20261220120000))
+		for _, idx := range indexes {
+			var n int
+			require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM pg_indexes WHERE schemaname=$1 AND indexname=$2`, idx.schema, idx.name).Scan(&n))
+			require.Zero(t, n, idx.name)
+		}
+		require.NoError(t, m.Up(ctx))
+		for _, idx := range indexes {
+			var n, want int
+			if idx.name == "job_runs_finished_at_idx" {
+				want = 1
+			}
+			require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM pg_indexes WHERE schemaname=$1 AND indexname=$2`, idx.schema, idx.name).Scan(&n))
+			require.Equal(t, want, n, idx.name)
 		}
 	}
 }

@@ -31,7 +31,13 @@ func TestPartyLifecycle_LeaderHandoff(t *testing.T) {
 				s.patchParty(t, guest, room.ID, `{"hidden":true}`, 200)
 				stage = ""
 			}
-			s.sweepAfter(t, time.Hour)
+			// 訪客保持連線但沒有操作隊伍，隊伍閒置滿一小時時身分仍有效。
+			for range 2 {
+				s.clk.Advance(20 * time.Minute)
+				me, _ := s.send(t, http.MethodGet, "/me", randomIP(), guest.token, "")
+				require.Equal(t, http.StatusOK, me.status)
+			}
+			s.sweepAfter(t, 20*time.Minute)
 			s.checkLifecycle(t, room.ID, "HIDDEN", reason, stage, s.clk.Now().Add(-time.Hour))
 			s.clk.Advance(time.Minute)
 			before := s.outboxCount(t, "parties.changed", room.ID)

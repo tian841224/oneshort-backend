@@ -66,7 +66,7 @@ func TestDirectLifecycle_GuestEndAndRegistration(t *testing.T) {
 				s.logoutBeforeGuest(t, guest)
 				require.Empty(t, dmList(t, s, s.guestActor(t)))
 			case "到期":
-				s.clk.Advance(24 * time.Hour)
+				s.clk.Advance(30 * time.Minute)
 				n, err := s.container.Identity.ExpireInactiveGuests(t.Context())
 				require.NoError(t, err)
 				require.Equal(t, 1, n)

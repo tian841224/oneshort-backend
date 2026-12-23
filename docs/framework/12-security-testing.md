@@ -126,7 +126,7 @@ rules:
 - Session fixation：攻擊者先取得訪客 cookie 給受害者，受害者快速登入或升級後，舊 token 失效。
 - 登出後重用舊 token → 401；遭封禁帳號在登入、綁定、解除綁定或升級命中封禁後，舊 session → 401，且 WebSocket 被關閉。
 - 竄改 cookie（改一個字元、空值、超長值）→ 當作匿名，不得 500。
-- 訪客過期後（`clock.Fake` 推進 24 小時）→ 401，訪客佔用的席位被移出。
+- 訪客過期後（`clock.Fake` 推進 30 分鐘）→ 401，訪客佔用的席位被移出。
 
 **重放與冪等**
 - 同一個 `Idempotency-Key` 送不同 body → `IDEMPOTENCY_KEY_MISMATCH`；同 key 同 body 並發送出 → 只執行一次。
