@@ -1,6 +1,6 @@
 # ADR-DRAFT-03：伺服器端不透明 session 與滑動到期
 
-- 狀態：草稿（使用者已確認期限與活動定義，2026-12-01）。管理員權限由 [ADR-DRAFT-47](ADR-DRAFT-47-remove-admin.md) 移除，封禁也改依該 ADR：只寫入封禁紀錄不會立即撤銷 session
+- 狀態：草稿（使用者已確認期限與活動定義，2026-12-01）。管理員權限由 [ADR-DRAFT-47](ADR-DRAFT-47-remove-admin.md) 移除，封禁改由獨立後台負責。決策 1 的儲存位置、決策 7 的撤銷方式與決策 8 的主機快取已取代（by [ADR-DRAFT-48](ADR-DRAFT-48-redis-sessions.md)），期限、活動定義與換發規則不變
 - 日期：2026-12-01
 - 範圍：identity、platform/httpx、platform/realtime
 

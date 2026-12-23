@@ -19,42 +19,34 @@ type GuestEndResult struct {
 	CancelledApplications int
 }
 
-// endCaller 結束已鎖定的舊身分。會員只撤銷本次登入，訪客則撤銷帳號的全部 session。
-func (m *Module) endCaller(ctx context.Context, tx db.Tx, sessionID, accountID uuid.UUID, kind principal.Kind, now time.Time) (*GuestEndResult, []uuid.UUID, error) {
-	if kind == principal.KindGuest {
-		return m.endGuest(ctx, tx, accountID, now)
+// endCaller 在資料庫結束已鎖定的舊身分。會員沒有需要結束的資料，登入在提交後才從 Redis 撤銷。
+func (m *Module) endCaller(ctx context.Context, tx db.Tx, p principal.Principal, now time.Time) (*GuestEndResult, error) {
+	if !p.IsGuest() {
+		return nil, nil
 	}
-	n, err := sqlcgen.New(tx).RevokeSession(ctx, sqlcgen.RevokeSessionParams{ID: sessionID, AccountID: accountID, RevokedAt: &now})
-	if err != nil {
-		return nil, nil, fmt.Errorf("identity: 撤銷呼叫端 session 失敗: %w", err)
-	}
-	if n == 0 {
-		return nil, nil, nil
-	}
-	return nil, []uuid.UUID{sessionID}, nil
+	return m.endGuest(ctx, tx, p.AccountID, now)
 }
 
+// endGuest 只處理資料庫，呼叫端須在提交後撤銷帳號的全部 session。
 // 訪客過期後保留角色到清除期限。舊的過期紀錄也可能仍有待釋放的隊伍資格。
-func (m *Module) endGuest(ctx context.Context, tx db.Tx, accountID uuid.UUID, now time.Time) (*GuestEndResult, []uuid.UUID, error) {
-	q := sqlcgen.New(tx)
-	revoked, err := q.RevokeAllAccountSessions(ctx, sqlcgen.RevokeAllAccountSessionsParams{AccountID: accountID, RevokedAt: &now})
-	if err != nil {
-		return nil, nil, fmt.Errorf("identity: 撤銷訪客 session 失敗: %w", err)
+func (m *Module) endGuest(ctx context.Context, tx db.Tx, accountID uuid.UUID, now time.Time) (*GuestEndResult, error) {
+	if err := sqlcgen.New(tx).ExpireGuestAccount(ctx, sqlcgen.ExpireGuestAccountParams{ID: accountID, ExpiredAt: &now}); err != nil {
+		return nil, fmt.Errorf("identity: 標記訪客過期失敗: %w", err)
 	}
-	if err := q.ExpireGuestAccount(ctx, sqlcgen.ExpireGuestAccountParams{ID: accountID, ExpiredAt: &now}); err != nil {
-		return nil, nil, fmt.Errorf("identity: 標記訪客過期失敗: %w", err)
-	}
-	var result GuestEndResult
+	var (
+		result GuestEndResult
+		err    error
+	)
 	if m.parties != nil {
 		result.LeftParty, result.CancelledApplications, err = m.parties.OnGuestExpired(ctx, tx, accountID)
 		if err != nil {
-			return nil, nil, fmt.Errorf("identity: 結束訪客隊伍身分失敗: %w", err)
+			return nil, fmt.Errorf("identity: 結束訪客隊伍身分失敗: %w", err)
 		}
 	}
 	if m.messaging != nil {
 		if err := m.messaging.LeaveDirectRooms(ctx, tx, accountID); err != nil {
-			return nil, nil, fmt.Errorf("identity: 結束訪客私訊失敗: %w", err)
+			return nil, fmt.Errorf("identity: 結束訪客私訊失敗: %w", err)
 		}
 	}
-	return &result, revoked, nil
+	return &result, nil
 }

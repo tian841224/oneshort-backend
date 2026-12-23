@@ -4,7 +4,7 @@
 
 ## 1. 系統概述
 
-OneShort 是遊戲組隊平台。本 repo 提供模組化單體後端，使用 Go、Gin、PostgreSQL 與 Redis；業務資料由 PostgreSQL 持有，Redis 用於即時訊息、限流與在線狀態。各模組的業務規則、API 與事件契約分別記錄於本目錄的設計文件。
+OneShort 是遊戲組隊平台。本 repo 提供模組化單體後端，使用 Go、Gin、PostgreSQL 與 Redis；業務資料由 PostgreSQL 持有，Redis 用於登入 session、即時訊息、限流與在線狀態。各模組的業務規則、API 與事件契約分別記錄於本目錄的設計文件。
 
 ## 2. 目標與非目標
 
@@ -23,7 +23,7 @@ OneShort 是遊戲組隊平台。本 repo 提供模組化單體後端，使用 G
 
 ## 3. 設計原則
 
-1. **單一真實來源**：所有業務狀態存在 PostgreSQL。Redis 只做 pub/sub、限流、在線狀態，清空不會影響業務資料和已保存的快照，但[尚未彙整的在線峰值](../adr/ADR-DRAFT-31-daily-online-peak.md)可能偏低或缺日。
+1. **單一真實來源**：所有業務狀態存在 PostgreSQL。Redis 存放登入 session，並負責 pub/sub、限流、在線狀態。Redis 資料遺失時所有人須重新登入，訪客視為過期，[尚未彙整的在線峰值](../adr/ADR-DRAFT-31-daily-online-peak.md)可能偏低或缺日，業務資料和已保存的快照不受影響。
 2. **一個指令 = 一個交易**：業務變更、通知、outbox 在同一個交易提交。交易內禁止任何外部 I/O。
 3. **種類是規則，不是路由**：一種隊伍聚合，屬性組合推導出規則（`PartyPolicy`）。
 4. **訪客是拋棄式帳號**：受限的帳號種類，要操作時才建立，過期自動清除。
@@ -41,7 +41,7 @@ OneShort 是遊戲組隊平台。本 repo 提供模組化單體後端，使用 G
 | D3 | 訪客 session 滑動 30 分鐘；HTTP 與 WebSocket 心跳都算活動 | [ADR-03](../adr/ADR-DRAFT-03-sliding-server-side-sessions.md) |
 | D4 | 訪客登出、到期或登入既有會員時離隊，取消所有訪客申請。隊長交給席位最前的其他玩家，無人接任才關團 | [ADR-23](../adr/ADR-DRAFT-23-guest-lifecycle.md) |
 | D5 | 訪客升級成會員時，訪客角色直接成為主角色 | [ADR-02](../adr/ADR-DRAFT-02-disposable-guest-accounts.md) |
-| D6 | 會員 session 滑動 30 天、絕對上限 90 天；不透明 token、伺服器端儲存 | [ADR-03](../adr/ADR-DRAFT-03-sliding-server-side-sessions.md) |
+| D6 | 會員 session 滑動 30 天、絕對上限 90 天；不透明 token、伺服器端儲存在 Redis | [ADR-03](../adr/ADR-DRAFT-03-sliding-server-side-sessions.md)、[ADR-48](../adr/ADR-DRAFT-48-redis-sessions.md) |
 | D7 | 模組化單體，單一 binary 兩種角色（`api`／`worker`） | [ADR-04](../adr/ADR-DRAFT-04-modular-monolith-single-binary.md) |
 | D8 | 即時管線：outbox → 單一派送者 → Redis Pub/Sub → gateway；通知在指令交易內同步寫入 | [ADR-05](../adr/ADR-DRAFT-05-simplified-realtime-pipeline.md) |
 | D9 | OpenAPI 契約優先、problem+json 錯誤格式 | [ADR-06](../adr/ADR-DRAFT-06-contract-first-openapi.md) |
@@ -57,6 +57,7 @@ OneShort 是遊戲組隊平台。本 repo 提供模組化單體後端，使用 G
 | D19 | 預約隊伍可改成「現在」開始，即時改預約仍不行（Q23）；公會加入申請審核結果留存為個人通知（Q25）；訪客佔用不設 2 小時期限（Q24） | [03 §3](03-party.md#3-聚合與狀態機)、[08 C45–C47](08-confirmed-decisions.md#1-已確認決策) |
 | D20 | 2026-12-02 設計審查後的決定：Demo 與正式都用自訂網域、前後端同站（`SameSite=Lax`）；PIN 錯誤依來源 IP 與全站失敗次數節流、不鎖本人（C48）；密碼隊伍驗證成功後給 24 小時檢視授權；大廳訪客訊息顯示最新資料（C49）；Demo 可跑 `seed` 示範資料；撤銷訂閱加上快速通道與 resync 時收回私密訂閱 | [framework/10 §5](../framework/10-deployment-environments.md#5-網域與-cookie)、[02 §4.2](02-identity-and-session.md#42-快速登入post-apiv3authquick-login註冊帳號--pin)、[03 §9](03-party.md#9-密碼)、[05 §2.2](05-realtime-notification-chat.md#22-房間)、[08 C48–C49](08-confirmed-decisions.md#1-已確認決策) |
 | D21 | 公開開放房的卡片顯示遊戲頻道。大廳快速加入使用目前角色與篩選條件，跨頁選擇合格的即時房，搶位失敗再試下一間（C159） | [03 §15](03-party.md#15-開放房頻道與跨房快速加入) |
+| D22 | session 只存 Redis，每個請求直接查詢，不留主機快取。獨立後台刪除一個 key 就能讓帳號立刻登出。Redis 中斷時回 503，公開讀取以未登入身分顯示（C183） | [ADR-48](../adr/ADR-DRAFT-48-redis-sessions.md)、[02 §3](02-identity-and-session.md#3-session) |
 
 ## 5. 待確認事項
 

@@ -61,7 +61,7 @@ func (s identityServer) member(t *testing.T, label string, level int) partyActor
 		characterID, fmt.Sprintf("%X", characterID[12:]), "玩家"+label, level)
 	require.NoError(t, err)
 	m := identity.New(identity.Deps{
-		Pool: s.pool, Tx: s.container.Tx, Clock: s.clk, Logger: s.container.Logger,
+		Pool: s.pool, Tx: s.container.Tx, Redis: s.container.Redis, Clock: s.clk, Logger: s.container.Logger,
 		PINPepper: testPINPepper, AllowDevSessions: true,
 	})
 	res, err := m.CreateDevSession(t.Context(), principal.Principal{}, identity.CreateDevSessionInput{AccountName: testAccountName(label)})

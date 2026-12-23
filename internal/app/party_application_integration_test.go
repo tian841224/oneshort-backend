@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tian841224/oneshort-backend/internal/testkit"
@@ -875,6 +876,29 @@ func TestPartyApplication_PasswordRateLimitCountsOnlyWrongGuesses(t *testing.T) 
 // 讓申請在交易開頭卡住，待它確實在等鎖後才執行 during 改資料，再放開鎖，回傳申請的回應。
 func (s identityServer) raceOnAccountLock(t *testing.T, a partyActor, send func() result, during func()) result {
 	t.Helper()
+	return s.raceOnAccountLockTx(t, a, send, func(pgx.Tx) { during() })
+}
+
+// endAccountWhileWaiting 讓 send 等在 a 的帳號鎖上，再於持鎖的交易內把帳號標成已合併，模擬等待期間帳號結束。
+func (s identityServer) endAccountWhileWaiting(t *testing.T, a partyActor, send func() result) result {
+	t.Helper()
+	return s.raceOnAccountLockTx(t, a, send, func(tx pgx.Tx) {
+		endMemberAccount(t, tx, a.characterID, s.clk.Now())
+	})
+}
+
+func endMemberAccount(t *testing.T, tx pgx.Tx, characterID uuid.UUID, now time.Time) {
+	t.Helper()
+	tag, err := tx.Exec(t.Context(), `WITH target AS (
+			INSERT INTO identity.accounts (id, kind, created_at) VALUES ($2, 'MEMBER', $3) RETURNING id)
+		UPDATE identity.accounts SET merged_into = $2
+		WHERE id = (SELECT account_id FROM identity.characters WHERE id = $1)`, characterID, uuid.New(), now)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), tag.RowsAffected())
+}
+
+func (s identityServer) raceOnAccountLockTx(t *testing.T, a partyActor, send func() result, during func(pgx.Tx)) result {
+	t.Helper()
 	tx, err := s.pool.Begin(t.Context())
 	require.NoError(t, err)
 	defer func() { _ = testkit.Rollback(tx) }()
@@ -894,7 +918,7 @@ func (s identityServer) raceOnAccountLock(t *testing.T, a partyActor, send func(
 		return err == nil && waiting > 0
 	}, 10*time.Second, 50*time.Millisecond, "申請應該卡在帳號鎖上")
 
-	during()
+	during(tx)
 	require.NoError(t, tx.Commit(t.Context()))
 	select {
 	case r := <-done:

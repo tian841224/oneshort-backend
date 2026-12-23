@@ -30,6 +30,12 @@ func (c *Container) closeLocalSession(sessionID uuid.UUID) {
 	}
 }
 
+func (c *Container) closeLocalAccountSessions(accountID uuid.UUID) {
+	if c.Gateway != nil {
+		c.Gateway.CloseAccountSessions(accountID)
+	}
+}
+
 // RunAPI 提供 HTTP 與 WebSocket 服務直到 ctx 被取消，接著停止接新請求並優雅關閉。
 // 同時訂閱 rt:control 與 rt:events，即時反映 session 撤銷、私密訂閱撤銷與系統重新同步。
 func (c *Container) RunAPI(ctx context.Context) error {
@@ -38,20 +44,18 @@ func (c *Container) RunAPI(ctx context.Context) error {
 		return err
 	}
 	rtCtx, stopRT := context.WithCancel(ctx)
+	resync := func() {
+		if c.Gateway != nil {
+			c.Gateway.HandleResync(rtCtx)
+		}
+	}
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		_ = c.Control.Run(rtCtx, realtime.ControlHandlers{
-			SessionRevoked: func(sessionID uuid.UUID) {
-				c.Identity.ForgetSession(sessionID)
-				c.closeLocalSession(sessionID)
-			},
-			AccountSessionsInvalidated: c.Identity.ForgetAccountSessions,
-			SystemResync: func() {
-				if c.Gateway != nil {
-					c.Gateway.HandleResync(rtCtx)
-				}
-			},
-			Reset: c.Identity.ForgetAllSessions,
+			SessionRevoked:         c.closeLocalSession,
+			AccountSessionsRevoked: c.closeLocalAccountSessions,
+			SystemResync:           resync,
+			Reset:                  resync,
 		})
 	})
 	if c.Gateway != nil {

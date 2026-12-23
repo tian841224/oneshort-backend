@@ -192,7 +192,7 @@ func TestIdentityKeyConflict_PendingTransaction(t *testing.T) {
 					secondBody = fmt.Sprintf(upgrade, "UPGRADE", "demo0003")
 				}
 			}
-			// 先到者已寫入鍵值，仍在等 session 表，其他連線還看不到它。
+			// 先到者已寫入鍵值但還不能提交，其他連線還看不到它。
 			gate, err := s.pool.Begin(ctx)
 			require.NoError(t, err)
 			var wg sync.WaitGroup
@@ -200,16 +200,17 @@ func TestIdentityKeyConflict_PendingTransaction(t *testing.T) {
 				_ = testkit.Rollback(gate)
 				wg.Wait()
 			}()
-			_, err = gate.Exec(ctx, `LOCK TABLE identity.sessions IN SHARE MODE`)
-			require.NoError(t, err)
-			var blocker int
-			require.NoError(t, gate.QueryRow(ctx, `SELECT pg_backend_pid()`).Scan(&blocker))
+			table, when := "identity.characters", "NEW.player_code = 'DEMO0003'"
+			if tc.sameAccount {
+				table, when = "identity.accounts", "NEW.account_name = 'PENDING9'"
+			}
+			blocker := s.holdInserts(t, gate, table, when)
 			var first, second result
 			var firstErr, secondErr error
 			wg.Go(func() {
 				first, _, firstErr = s.sendRequest(ctx, http.MethodPost, firstPath, randomIP(), firstToken, firstBody)
 			})
-			pending := s.waitForPartyQueryLock(t, blocker, "identity.sessions")
+			pending := s.waitForPartyQueryLock(t, blocker, table)
 
 			var counts identity.SeedCounts
 			var seedErr error
@@ -255,4 +256,17 @@ func TestIdentityKeyConflict_PendingTransaction(t *testing.T) {
 			checkPlayerCodeLogs(t, s, probe)
 		})
 	}
+}
+
+// holdInserts 讓新增符合 when 的資料列時停在寫入之後，直到 gate 結束才能繼續提交。回傳 gate 的連線編號。
+func (s identityServer) holdInserts(t *testing.T, gate pgx.Tx, table, when string) int {
+	t.Helper()
+	_, err := s.pool.Exec(t.Context(), fmt.Sprintf(`
+		CREATE FUNCTION identity.hold_insert() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN PERFORM pg_advisory_xact_lock_shared(46, 46); RETURN NULL; END $$;
+		CREATE TRIGGER hold_insert AFTER INSERT ON %s FOR EACH ROW WHEN (%s) EXECUTE FUNCTION identity.hold_insert()`, table, when))
+	require.NoError(t, err)
+	var pid int
+	require.NoError(t, gate.QueryRow(t.Context(), `SELECT pg_backend_pid() FROM (SELECT pg_advisory_xact_lock(46, 46)) AS held`).Scan(&pid))
+	return pid
 }

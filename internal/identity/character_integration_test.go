@@ -1,14 +1,12 @@
 //go:build integration
 
-// 用途：角色管理、切換目前角色與設定 PIN 的整合測試（需要真的 PostgreSQL；跨實例快取失效另外需要 Redis）。
+// 用途：角色管理、切換目前角色與設定 PIN 的整合測試（需要真的 PostgreSQL 與 Redis）。
 
 package identity_test
 
 import (
 	"context"
 	"encoding/json"
-	"io"
-	"log/slog"
 	"net/netip"
 	"strings"
 	"sync/atomic"
@@ -38,37 +36,6 @@ func registerMemberPrincipal(t *testing.T, m *identity.Module, accountName, pin,
 	require.True(t, p.IsMember())
 	require.Equal(t, res.Character.ID, p.CharacterID)
 	return res, p
-}
-
-// subscribeWithAccountInvalidation 讓 m 訂閱 rt:control 的 session.revoked 與 account.sessions_invalidated。
-func subscribeWithAccountInvalidation(t *testing.T, ctl *realtime.Control, m *identity.Module) {
-	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
-	ready := make(chan struct{}, 1)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		_ = ctl.Run(ctx, realtime.ControlHandlers{
-			SessionRevoked:             m.ForgetSession,
-			AccountSessionsInvalidated: m.ForgetAccountSessions,
-			Reset: func() {
-				m.ForgetAllSessions()
-				select {
-				case ready <- struct{}{}:
-				default:
-				}
-			},
-		})
-	}()
-	t.Cleanup(func() {
-		cancel()
-		<-done
-	})
-	select {
-	case <-ready:
-	case <-time.After(5 * time.Second):
-		t.Fatal("rt:control 訂閱沒有建立")
-	}
 }
 
 func TestListAndCreateCharacters_SuccessAndConstraints(t *testing.T) {
@@ -134,10 +101,8 @@ func TestListAndCreateCharacters_SuccessAndConstraints(t *testing.T) {
 func TestCreateCharacter_FirstActiveCharacterBecomesPrimaryAndCurrent(t *testing.T) {
 	pool := newDB(t)
 	clk := testkit.NewClock()
-	ctl := realtime.NewControl(testkit.NewRedis(t), slog.New(slog.NewTextHandler(io.Discard, nil)))
-	a := newInstance(pool, clk, ctl)
-	b := newInstance(pool, clk, ctl)
-	subscribeWithAccountInvalidation(t, ctl, b)
+	a := newInstance(t, pool, clk, &recordingBroadcaster{})
+	b := newInstance(t, pool, clk, &recordingBroadcaster{})
 	ctx := context.Background()
 
 	// 沒有任何角色的會員（例如 Discord 新註冊）
@@ -145,9 +110,6 @@ func TestCreateCharacter_FirstActiveCharacterBecomesPrimaryAndCurrent(t *testing
 	p, err := a.Resolve(ctx, tok)
 	require.NoError(t, err)
 	require.Equal(t, uuid.Nil, p.CharacterID)
-	cachedInB, err := b.Resolve(ctx, tok)
-	require.NoError(t, err)
-	require.Equal(t, uuid.Nil, cachedInB.CharacterID)
 
 	first, err := a.CreateCharacter(ctx, p, identity.CreateCharacterInput{PlayerCode: "TEST0004", Name: "第一隻", JobClassID: 0, Level: 1})
 	require.NoError(t, err)
@@ -156,10 +118,7 @@ func TestCreateCharacter_FirstActiveCharacterBecomesPrimaryAndCurrent(t *testing
 	after, err := a.Resolve(ctx, tok)
 	require.NoError(t, err)
 	require.Equal(t, first.ID, after.CharacterID, "新角色成為目前 session 的目前角色")
-	require.Eventually(t, func() bool {
-		got, err := b.Resolve(ctx, tok)
-		return err == nil && got.CharacterID == first.ID
-	}, 5*time.Second, 20*time.Millisecond, "其他實例的快取也要失效")
+	require.Equal(t, after, principalOf(t, b, tok), "其他實例立即看到新角色")
 
 	// 已有啟用角色時維持原狀：不成為主角色，也不改目前角色
 	second, err := a.CreateCharacter(ctx, after, identity.CreateCharacterInput{PlayerCode: "TEST0005", Name: "第二隻", JobClassID: 0, Level: 1})
@@ -253,7 +212,7 @@ func TestUpdateCharacter_GuestAndMemberRules(t *testing.T) {
 	pool := newDB(t)
 	clk := testkit.NewClock()
 	b := &recordingBroadcaster{}
-	m := newInstance(pool, clk, b)
+	m := newInstance(t, pool, clk, b)
 	ctx := context.Background()
 
 	// 訪客可以改自己的顯示資料，但不能改玩家代碼或啟用狀態
@@ -284,7 +243,7 @@ func TestUpdateCharacter_GuestAndMemberRules(t *testing.T) {
 	testkit.RequireCode(t, err, apperr.CodeAccessMemberRequired)
 
 	// 會員修改自己的與別人的角色
-	_, mp1 := registerMemberPrincipal(t, m, "MEMB1", "1234", "會員一")
+	res1, mp1 := registerMemberPrincipal(t, m, "MEMB1", "1234", "會員一")
 	_, mp2 := registerMemberPrincipal(t, m, "MEMB2", "1234", "會員二")
 
 	chars2, err := m.ListMyCharacters(ctx, mp2)
@@ -300,7 +259,7 @@ func TestUpdateCharacter_GuestAndMemberRules(t *testing.T) {
 	})
 	testkit.RequireCode(t, err, identity.ErrCharacterNotFound.Code)
 
-	// 停用目前主要角色：有其他啟用角色時被擋，沒有其他啟用角色時允許且清掉 session 的 current_character_id
+	// 停用目前主要角色：有其他啟用角色時被擋，沒有其他啟用角色時允許且清掉 session 的目前角色
 	chars1, err := m.ListMyCharacters(ctx, mp1)
 	require.NoError(t, err)
 	primaryID := chars1[0].ID
@@ -325,7 +284,7 @@ func TestUpdateCharacter_GuestAndMemberRules(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, deactivated.IsActive)
 	require.False(t, deactivated.IsPrimary)
-	require.Contains(t, b.accounts(), mp1.AccountID)
+	require.Equal(t, uuid.Nil, principalOf(t, m, res1.Token).CharacterID)
 
 	me, err := m.GetMe(ctx, mp1)
 	require.NoError(t, err)
@@ -383,13 +342,11 @@ func TestDeleteCharacter_ConcurrentPrimaryProtection(t *testing.T) {
 	}
 }
 
-func TestSwitchSessionCharacter_UpdatesPrimaryAndInvalidatesCacheAcrossInstances(t *testing.T) {
+func TestSwitchSessionCharacter_UpdatesPrimaryAndAppliesAcrossInstances(t *testing.T) {
 	pool := newDB(t)
 	clk := testkit.NewClock()
-	ctl := realtime.NewControl(testkit.NewRedis(t), slog.New(slog.NewTextHandler(io.Discard, nil)))
-	a := newInstance(pool, clk, ctl)
-	b := newInstance(pool, clk, ctl)
-	subscribeWithAccountInvalidation(t, ctl, b)
+	a := newInstance(t, pool, clk, &recordingBroadcaster{})
+	b := newInstance(t, pool, clk, &recordingBroadcaster{})
 
 	ctx := context.Background()
 	res, p := registerMemberPrincipal(t, a, "CHAR1", "1234", "角色一")
@@ -403,16 +360,13 @@ func TestSwitchSessionCharacter_UpdatesPrimaryAndInvalidatesCacheAcrossInstances
 	require.NoError(t, err)
 	require.NoError(t, a.DeleteCharacter(ctx, p, c3.ID))
 
-	// 先讓實例 B 快取原本的 session（目前角色為角色一）
-	cachedBefore, err := b.Resolve(ctx, res.Token)
-	require.NoError(t, err)
-	require.Equal(t, res.Character.ID, cachedBefore.CharacterID)
+	require.Equal(t, res.Character.ID, principalOf(t, b, res.Token).CharacterID)
 
 	// 切換到已停用角色回傳 ErrCharacterUnavailable
 	_, err = a.SwitchSessionCharacter(ctx, p, c3.ID)
 	testkit.RequireCode(t, err, identity.ErrCharacterUnavailable.Code)
 
-	// 切換到角色二：不換發 session、同步更新主角色、透過 rt:control 讓實例 B 快取失效
+	// 切換到角色二：不換發 session、同步更新主角色，實例 B 立即看到新角色
 	switched, err := a.SwitchSessionCharacter(ctx, p, c2.ID)
 	require.NoError(t, err)
 	require.True(t, switched.IsPrimary)
@@ -423,10 +377,9 @@ func TestSwitchSessionCharacter_UpdatesPrimaryAndInvalidatesCacheAcrossInstances
 	require.False(t, chars[0].IsPrimary)
 	require.True(t, chars[1].IsPrimary)
 
-	require.Eventually(t, func() bool {
-		got, err := b.Resolve(ctx, res.Token)
-		return err == nil && got.SessionID == p.SessionID && got.CharacterID == c2.ID
-	}, 5*time.Second, 20*time.Millisecond, "實例 B 收到 account.sessions_invalidated 後應讀到新角色且保留同一 session")
+	want := p
+	want.CharacterID = c2.ID
+	require.Equal(t, want, principalOf(t, b, res.Token), "沿用同一個 session，只改變目前角色")
 }
 
 func TestUpdatePIN_RequiresCurrentPINAndRevokesAllSessions(t *testing.T) {
@@ -482,18 +435,8 @@ func TestUpdatePIN_RequiresCurrentPINAndRevokesAllSessions(t *testing.T) {
 
 	// 原本未設 PIN 的會員第一次設定不需要舊 PIN
 	now := clk.Now()
-	accID, sessID := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
-	tok, hash, err := crypto.NewToken()
-	require.NoError(t, err)
-	_, err = pool.Exec(ctx, `INSERT INTO identity.accounts (id, kind, created_at) VALUES ($1, 'MEMBER', $2)`, accID, now)
-	require.NoError(t, err)
-	_, err = pool.Exec(ctx, `
-		INSERT INTO identity.sessions (id, token_hash, account_id, created_at, last_seen_at, expires_at, absolute_expires_at)
-		VALUES ($1, $2, $3, $4, $4, $5, $6)`, sessID, hash, accID, now, now.Add(time.Hour), now.Add(90*24*time.Hour))
-	require.NoError(t, err)
-
-	noPINPrincipal, err := m.Resolve(ctx, tok)
-	require.NoError(t, err)
+	tok, noPINPrincipal := memberSession(t, pool, now, now.Add(time.Hour), now.Add(90*24*time.Hour))
+	accID := noPINPrincipal.AccountID
 	_, err = m.UpdatePIN(ctx, noPINPrincipal, identity.UpdatePINInput{PIN: "9012", IP: ip})
 	testkit.RequireCode(t, err, identity.ErrAccountNameInvalid.Code)
 	requireFieldError(t, err, "account_name")
@@ -551,16 +494,8 @@ func pinRace(t *testing.T, m *identity.Module, pool *db.Pool, clk *testkit.Clock
 	t.Helper()
 	ctx := context.Background()
 	now := clk.Now()
-	accID, sessID := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
-	tok, hash, err := crypto.NewToken()
-	require.NoError(t, err)
-	_, err = pool.Exec(ctx, `INSERT INTO identity.accounts (id, kind, created_at) VALUES ($1, 'MEMBER', $2)`, accID, now)
-	require.NoError(t, err)
-	_, err = pool.Exec(ctx, `INSERT INTO identity.sessions (id, token_hash, account_id, created_at, last_seen_at, expires_at, absolute_expires_at)
-		VALUES ($1, $2, $3, $4, $4, $5, $6)`, sessID, hash, accID, now, now.Add(time.Hour), now.Add(90*24*time.Hour))
-	require.NoError(t, err)
-	p, err := m.Resolve(ctx, tok)
-	require.NoError(t, err)
+	tok, p := memberSession(t, pool, now, now.Add(time.Hour), now.Add(90*24*time.Hour))
+	accID := p.AccountID
 
 	pinHash, err := crypto.HashPIN("1234", "test-pin-pepper")
 	require.NoError(t, err)
@@ -655,10 +590,10 @@ func requireFieldError(t *testing.T, err error, field string) {
 	require.Equal(t, field, ae.Fields[0].Field)
 }
 
-func TestCharactersAndPIN_RejectsCachedRevokedSession(t *testing.T) {
+// 請求通過登入檢查後帳號才結束時，讀寫都要依資料庫的最新狀態拒絕。
+func TestCharactersAndPIN_RejectsAccountEndedAfterSessionCheck(t *testing.T) {
 	m, pool, clk := newModule(t)
 	ctx := context.Background()
-	res, p := registerMemberPrincipal(t, m, "REV1", "1234", "撤銷測試")
 
 	cases := map[string]func(principal.Principal) error{
 		"list": func(pr principal.Principal) error {
@@ -673,16 +608,16 @@ func TestCharactersAndPIN_RejectsCachedRevokedSession(t *testing.T) {
 		},
 		"update": func(pr principal.Principal) error {
 			_, err := m.UpdateCharacter(ctx, pr, identity.UpdateCharacterInput{
-				CharacterID: res.Character.ID,
+				CharacterID: pr.CharacterID,
 				Name:        opt.Of("改名"),
 			})
 			return err
 		},
 		"delete": func(pr principal.Principal) error {
-			return m.DeleteCharacter(ctx, pr, res.Character.ID)
+			return m.DeleteCharacter(ctx, pr, pr.CharacterID)
 		},
 		"switch": func(pr principal.Principal) error {
-			_, err := m.SwitchSessionCharacter(ctx, pr, res.Character.ID)
+			_, err := m.SwitchSessionCharacter(ctx, pr, pr.CharacterID)
 			return err
 		},
 		"pin": func(pr principal.Principal) error {
@@ -693,26 +628,45 @@ func TestCharactersAndPIN_RejectsCachedRevokedSession(t *testing.T) {
 
 	for name, call := range cases {
 		t.Run(name, func(t *testing.T) {
-			login, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{
-				Intent: identity.QuickLoginIntentLogin, AccountName: "REV1", PIN: "1234", IP: netip.MustParseAddr("203.0.113.30"),
-			})
-			require.NoError(t, err)
-			cachedP, err := m.Resolve(ctx, login.Token)
-			require.NoError(t, err)
-			require.True(t, cachedP.HasSession())
-
-			// 模擬其他實例撤銷但本實例快取尚未失效
-			_, err = pool.Exec(ctx, `UPDATE identity.sessions SET revoked_at = $2 WHERE id = $1`, cachedP.SessionID, clk.Now())
+			_, p := registerMemberPrincipal(t, m, "END"+strings.ToUpper(name), "1234", "帳號結束")
+			_, err := pool.Exec(ctx, `WITH target AS (
+					INSERT INTO identity.accounts (id, kind, created_at) VALUES ($2, 'MEMBER', $3) RETURNING id)
+				UPDATE identity.accounts SET merged_into = $2 WHERE id = $1`, p.AccountID, uuid.New(), clk.Now())
 			require.NoError(t, err)
 
-			testkit.RequireCode(t, call(cachedP), apperr.CodeAccessSessionRequired)
-
-			after, err := m.Resolve(ctx, login.Token)
-			require.NoError(t, err)
-			require.True(t, after.IsAnonymous(), "交易內發現 session 失效後應清除本實例快取")
+			testkit.RequireCode(t, call(p), apperr.CodeAccessSessionRequired)
 		})
 	}
-	_ = p
+}
+
+// 會改動 session 本身的操作在寫入 Redis 時仍會發現已撤銷，不會復原已登出的 session。
+func TestSwitchCharacterAndPIN_RejectSessionRevokedAfterCheck(t *testing.T) {
+	m, _, _ := newModule(t)
+	ctx := context.Background()
+	rdb := testkit.NewRedis(t)
+	current := "1234"
+	for name, call := range map[string]func(principal.Principal) error{
+		"switch": func(p principal.Principal) error {
+			_, err := m.SwitchSessionCharacter(ctx, p, p.CharacterID)
+			return err
+		},
+		"pin": func(p principal.Principal) error {
+			return pinErr(m.UpdatePIN(ctx, p, identity.UpdatePINInput{PIN: "5678", CurrentPIN: &current, IP: netip.MustParseAddr("203.0.113.31")}))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, p := registerMemberPrincipal(t, m, "REV"+strings.ToUpper(name), "1234", "撤銷測試")
+			testkit.RevokeSession(t, rdb, p)
+
+			testkit.RequireCode(t, call(p), apperr.CodeAccessSessionRequired)
+
+			require.Empty(t, testkit.AccountSessions(t, rdb, p.AccountID))
+			_, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{
+				Intent: identity.QuickLoginIntentLogin, AccountName: "REV" + strings.ToUpper(name), PIN: "1234", IP: netip.MustParseAddr("203.0.113.30"),
+			})
+			require.NoError(t, err, "PIN 不得變更")
+		})
+	}
 }
 
 func TestUpdateCharacter_PlayerCodeConflictSameCodeAndNoOp(t *testing.T) {
@@ -766,7 +720,7 @@ func TestDeleteCharacter_ClearsOtherDeviceSessionUsingDeletedNonPrimary(t *testi
 	pool := newDB(t)
 	clk := testkit.NewClock()
 	b := &recordingBroadcaster{}
-	m := newInstance(pool, clk, b)
+	m := newInstance(t, pool, clk, b)
 	ctx := context.Background()
 
 	res1, p1 := registerMemberPrincipal(t, m, "DEV1", "1234", "主裝置")
@@ -790,9 +744,9 @@ func TestDeleteCharacter_ClearsOtherDeviceSessionUsingDeletedNonPrimary(t *testi
 	require.NoError(t, err)
 	require.Equal(t, sec.ID, p2.CharacterID)
 
-	// 裝置一刪除分身後，裝置二的 current_character_id 應被清除並廣播帳號快取失效
+	// 裝置一刪除分身後，裝置二變成沒有目前角色
 	require.NoError(t, m.DeleteCharacter(ctx, p1, sec.ID))
-	require.Contains(t, b.accounts(), res1.AccountID)
+	require.Equal(t, uuid.Nil, principalOf(t, m, dev2.Token).CharacterID)
 
 	me2, err := m.GetMe(ctx, p2)
 	require.NoError(t, err)

@@ -1,6 +1,6 @@
 # ADR-DRAFT-19　同帳號的角色只能在同一支即時隊伍佔位
 
-- 狀態　草稿。第 5 點的訪客合併規則與第 6 點的 PartyMerger 介面已取代（by [ADR-DRAFT-23](ADR-DRAFT-23-guest-lifecycle.md)）
+- 狀態　草稿。第 5 點的訪客合併規則與第 6 點的 PartyMerger 介面已取代（by [ADR-DRAFT-23](ADR-DRAFT-23-guest-lifecycle.md)）。第 2 點的交易內重驗 session 改為重驗帳號狀態（by [ADR-DRAFT-48](ADR-DRAFT-48-redis-sessions.md)）
 - 日期　2026-12-13
 - 範圍　party、identity
 

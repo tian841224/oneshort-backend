@@ -1,9 +1,10 @@
-// 用途：核對短效 Discord 升級授權、原訪客 session 與確認的角色資料，在同一交易內完成會員升級。
+// 用途：核對短效 Discord 升級授權、原訪客帳號與確認的角色資料，在同一交易內完成會員升級，提交後換發 session。
 
 package identity
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/netip"
 	"time"
@@ -47,24 +48,26 @@ func (m *Module) CompleteDiscordUpgrade(ctx context.Context, p principal.Princip
 	if err != nil {
 		return DiscordLoginResult{}, err
 	}
+	if err := m.sessions.ready(ctx); err != nil {
+		return DiscordLoginResult{}, err
+	}
 	grantHash := crypto.HashToken(in.Grant)
 	token, tokenHash, err := crypto.NewToken()
 	if err != nil {
 		return DiscordLoginResult{}, err
 	}
-	ids, err := newIDs(2)
+	ids, err := newIDs(1)
 	if err != nil {
 		return DiscordLoginResult{}, err
 	}
 
 	var (
 		out     DiscordLoginResult
+		session newSession
 		bizErr  error
-		stale   uuid.UUID
-		revoked []uuid.UUID
 	)
 	err = m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
-		out, bizErr, stale, revoked = DiscordLoginResult{}, nil, uuid.Nil, nil
+		out, session, bizErr = DiscordLoginResult{}, newSession{}, nil
 		q := sqlcgen.New(tx)
 		subject, err := q.FindPendingDiscordUpgrade(ctx, sqlcgen.FindPendingDiscordUpgradeParams{
 			SessionID: p.SessionID, UpgradeID: in.UpgradeID, TokenHash: grantHash, Now: m.clock.Now(),
@@ -84,13 +87,9 @@ func (m *Module) CompleteDiscordUpgrade(ctx context.Context, p principal.Princip
 		if err != nil {
 			return err
 		}
-		acc, _, staleSession, err := m.verifyLockedCaller(ctx, q, p, accounts)
-		stale = staleSession
+		acc, err := verifyLockedCaller(p, accounts)
 		if err != nil {
 			return err
-		}
-		if !canUpgradeGuestAccount(principal.Kind(acc.Kind), acc.GuestExpiredAt != nil) {
-			return ErrOAuthStateInvalid
 		}
 		ch, err := q.GetPrimaryCharacterForUpdate(ctx, acc.ID)
 		if err != nil {
@@ -125,7 +124,7 @@ func (m *Module) CompleteDiscordUpgrade(ctx context.Context, p principal.Princip
 			if !db.IsNoRows(err) {
 				return fmt.Errorf("identity.CompleteDiscordUpgrade: 確認遭封禁的 Discord 歸屬失敗: %w", err)
 			}
-			out.GuestEnded, revoked, err = m.endGuest(ctx, tx, acc.ID, now)
+			out.GuestEnded, err = m.endGuest(ctx, tx, acc.ID, now)
 			if err != nil {
 				return fmt.Errorf("identity.CompleteDiscordUpgrade: 結束遭封禁的訪客身分失敗: %w", err)
 			}
@@ -156,28 +155,32 @@ func (m *Module) CompleteDiscordUpgrade(ctx context.Context, p principal.Princip
 		if n != 1 {
 			return ErrOAuthStateInvalid
 		}
-		session := newMemberSession(ids[1], tokenHash, in.UserAgent, in.IP, now)
-		revoked, err = session.finishGuestUpgrade(ctx, q, p.SessionID, sqlcgen.UpgradeGuestCharacterParams{
+		if err := upgradeGuestCharacter(ctx, q, sqlcgen.UpgradeGuestCharacterParams{
 			ID: ch.ID, AccountID: acc.ID, PlayerCode: &playerCode, Name: prof.name,
 			JobClassID: prof.jobClassID, Level: prof.level, UpdatedAt: now,
-		})
-		if err != nil {
+		}); err != nil {
 			return err
 		}
 		out = DiscordLoginResult{
 			AccountID: acc.ID, Kind: principal.KindMember,
 			Character: &LoginCharacter{ID: ch.ID, PlayerCode: &playerCode, Name: prof.name, JobClassID: prof.jobClassID, Level: prof.level},
-			Token:     token, CookieMaxAge: memberSessionAbsoluteMax,
-			ExpiresAt: session.expiresAt, AbsoluteExpiresAt: session.absoluteExpiresAt,
 		}
+		session = newMemberSession(acc.ID, out.Character, tokenHash, in.UserAgent, in.IP, now)
 		return nil
 	})
 	if err != nil {
-		if stale != uuid.Nil {
-			m.ForgetSession(stale)
-		}
 		return DiscordLoginResult{}, err
 	}
-	m.forgetAndBroadcastRevoked(ctx, revoked)
-	return out, bizErr
+	if bizErr != nil {
+		if errors.Is(bizErr, ErrAccountBanned) {
+			m.revokeBannedAccount(ctx, p.AccountID)
+		}
+		return out, bizErr
+	}
+	// 訪客沒有 PIN，剛升級的帳號也不可能有舊 PIN，不需比對。
+	if err := m.startSession(ctx, p, session, nil); err != nil {
+		return DiscordLoginResult{}, err
+	}
+	out.setSession(token, session)
+	return out, nil
 }

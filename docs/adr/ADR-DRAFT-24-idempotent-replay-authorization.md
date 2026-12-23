@@ -10,7 +10,7 @@ covers:
 
 # ADR-DRAFT-24　重放公會配對回應前重驗目前職務
 
-- 狀態　草稿
+- 狀態　草稿。交易內不再重驗 session，改為重驗帳號狀態（[ADR-DRAFT-48](ADR-DRAFT-48-redis-sessions.md)）
 - 日期　2026-12-15
 - 範圍　platform/httpx、guild
 

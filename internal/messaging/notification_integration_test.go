@@ -1,7 +1,7 @@
 //go:build integration
 
 // 用途：messaging 模組整合測試（需要真的 PostgreSQL），驗證 Notify 送達與交易回滾、
-// 觸發者角色讀時 JOIN、keyset 分頁、未讀數、異動時重驗 session、已讀、刪除與 7 天到期分批清理。
+// 觸發者角色讀時 JOIN、keyset 分頁、未讀數、異動時重驗帳號狀態、已讀、刪除與 7 天到期分批清理。
 
 package messaging_test
 
@@ -44,7 +44,8 @@ type messagingEnv struct {
 
 func newMessagingEnv(t *testing.T) *messagingEnv {
 	t.Helper()
-	return messagingEnvOn(newMessagingDB(t))
+	pool, tx, logger := newMessagingDB(t)
+	return messagingEnvOn(t, pool, tx, logger)
 }
 
 func newMessagingDB(t *testing.T) (*db.Pool, db.TxRunner, *slog.Logger) {
@@ -61,11 +62,13 @@ func newMessagingDB(t *testing.T) (*db.Pool, db.TxRunner, *slog.Logger) {
 	return pool, tx, logger
 }
 
-func messagingEnvOn(pool *db.Pool, tx db.TxRunner, logger *slog.Logger) *messagingEnv {
+func messagingEnvOn(t *testing.T, pool *db.Pool, tx db.TxRunner, logger *slog.Logger) *messagingEnv {
+	t.Helper()
 	clk := testkit.NewClock()
 	idMod := identity.New(identity.Deps{
 		Pool:             pool,
 		Tx:               tx,
+		Redis:            testkit.NewRedis(t),
 		Clock:            clk,
 		Logger:           logger,
 		PINPepper:        "test-pepper",
@@ -186,7 +189,8 @@ func TestNotify_IndependentOfPreferenceTable(t *testing.T) {
 	require.Equal(t, 1, countOutboxEvents(t, env.pool, realtime.AccountRoom(member.AccountID)))
 }
 
-func TestNotificationMutations_RejectInactiveSession(t *testing.T) {
+// 請求通過登入檢查後，帳號才結束或由訪客升級為會員時，寫入交易仍要拒絕舊身分。
+func TestNotificationMutations_RejectStaleIdentity(t *testing.T) {
 	mutations := map[string]func(context.Context, *messaging.Module, principal.Principal, uuid.UUID) error{
 		"mark-one": func(ctx context.Context, m *messaging.Module, p principal.Principal, id uuid.UUID) error {
 			_, err := m.MarkNotificationRead(ctx, p, id)
@@ -203,7 +207,7 @@ func TestNotificationMutations_RejectInactiveSession(t *testing.T) {
 			return m.DeleteReadNotifications(ctx, p, messaging.DeleteStatusRead)
 		},
 	}
-	for _, state := range []string{"revoked", "expired", "wrong-account"} {
+	for _, state := range []string{"ended", "upgraded"} {
 		t.Run(state, func(t *testing.T) {
 			pool, tx, logger := newMessagingDB(t)
 			i := 0
@@ -211,27 +215,12 @@ func TestNotificationMutations_RejectInactiveSession(t *testing.T) {
 				i++
 				accountName := fmt.Sprintf("AUTH%d", i)
 				t.Run(name, func(t *testing.T) {
-					env := messagingEnvOn(pool, tx, logger)
+					env := messagingEnvOn(t, pool, tx, logger)
 					ctx := t.Context()
 					login, err := env.id.CreateDevSession(ctx, principal.Principal{}, identity.CreateDevSessionInput{AccountName: accountName})
 					require.NoError(t, err)
-					stale, err := env.id.Resolve(ctx, login.Token)
+					current, err := env.id.Resolve(ctx, login.Token)
 					require.NoError(t, err)
-
-					switch state {
-					case "revoked":
-						require.NoError(t, env.id.Logout(ctx, login.Token))
-					case "expired":
-						env.clk.Advance(31 * 24 * time.Hour)
-					case "wrong-account":
-						other := env.createMemberPrincipal(t, "X"+accountName, "其他會員"+accountName, 0, 50)
-						stale.SessionID = other.SessionID
-					}
-					currentLogin, err := env.id.CreateDevSession(ctx, principal.Principal{}, identity.CreateDevSessionInput{AccountName: accountName})
-					require.NoError(t, err)
-					current, err := env.id.Resolve(ctx, currentLogin.Token)
-					require.NoError(t, err)
-					require.Equal(t, stale.AccountID, current.AccountID)
 					require.NoError(t, env.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
 						return env.msg.Notify(ctx, tx, []messaging.Notification{
 							{AccountID: current.AccountID, Type: messaging.NotifyPartyClosed, Data: map[string]string{"reason": "EMPTY"}},
@@ -243,14 +232,29 @@ func TestNotificationMutations_RejectInactiveSession(t *testing.T) {
 					require.Len(t, listed.Items, 2)
 					_, err = env.msg.MarkNotificationRead(ctx, current, listed.Items[1].ID)
 					require.NoError(t, err)
-					before, err := env.msg.ListNotifications(ctx, current, page.Request[messaging.NotificationCursor]{Limit: 20})
-					require.NoError(t, err)
+					snapshot := func() (rows string) {
+						require.NoError(t, env.pool.QueryRow(ctx, `SELECT coalesce(json_agg(n ORDER BY n.id)::text, '')
+							FROM messaging.notifications n WHERE n.account_id = $1`, current.AccountID).Scan(&rows))
+						return rows
+					}
+					before := snapshot()
+					stale := current
+					setMergedInto := func(target *uuid.UUID) {
+						_, err := env.pool.Exec(ctx, `UPDATE identity.accounts SET merged_into = $2 WHERE id = $1`, current.AccountID, target)
+						require.NoError(t, err)
+					}
+					switch state {
+					case "ended":
+						other := env.createMemberPrincipal(t, "X"+accountName, "其他會員"+accountName, 0, 50)
+						setMergedInto(&other.AccountID)
+					case "upgraded":
+						stale.Kind = principal.KindGuest
+					}
 
 					err = mutate(ctx, env.msg, stale, listed.Items[0].ID)
 					testkit.RequireCode(t, err, apperr.CodeAccessSessionRequired)
-					after, err := env.msg.ListNotifications(ctx, current, page.Request[messaging.NotificationCursor]{Limit: 20})
-					require.NoError(t, err)
-					require.Equal(t, before, after)
+					require.Equal(t, before, snapshot())
+					setMergedInto(nil)
 					require.NoError(t, mutate(ctx, env.msg, current, listed.Items[0].ID))
 				})
 			}

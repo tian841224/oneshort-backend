@@ -113,7 +113,7 @@ func TestPartyAccountExclusive_ConcurrentAdmissions(t *testing.T) {
 	}
 }
 
-func TestPartyAccountExclusive_LeaderSessionExpiresWhileWaiting(t *testing.T) {
+func TestPartyAccountExclusive_LeaderAccountEndsWhileWaiting(t *testing.T) {
 	for _, start := range []bool{false, true} {
 		t.Run(map[bool]string{false: "審核接受", true: "預約改即時"}[start], func(t *testing.T) {
 			s := newIdentityServer(t)
@@ -132,20 +132,15 @@ func TestPartyAccountExclusive_LeaderSessionExpiresWhileWaiting(t *testing.T) {
 				path, body = "/parties/"+room.ID.String(), `{"scheduled_at":null}`
 			}
 			ctx := t.Context()
-			p, err := s.container.Identity.Resolve(ctx, leader.token)
-			require.NoError(t, err)
-			tag, err := s.pool.Exec(ctx, `UPDATE identity.sessions SET expires_at=$1 WHERE id=$2`, s.clk.Now().Add(time.Second), p.SessionID)
-			require.NoError(t, err)
-			require.EqualValues(t, 1, tag.RowsAffected())
 			before := s.partyDetail(t, player, room.ID)
 			notes := s.notificationTypes(t, player)
 			var events int
 			require.NoError(t, s.pool.QueryRow(ctx, `SELECT count(*) FROM platform.outbox_events`).Scan(&events))
 
-			r := s.raceOnAccountLock(t, player, func() result {
+			r := s.endAccountWhileWaiting(t, leader, func() result {
 				res, _ := s.send(t, http.MethodPatch, path, randomIP(), leader.token, body)
 				return res
-			}, func() { s.clk.Advance(time.Second) })
+			})
 
 			require.Equal(t, http.StatusUnauthorized, r.status, string(r.body))
 			require.Equal(t, "ACCESS_SESSION_REQUIRED", problem(t, r).Code)

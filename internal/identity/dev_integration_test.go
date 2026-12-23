@@ -12,6 +12,7 @@ import (
 	"io"
 	"log/slog"
 	"net/netip"
+	"strconv"
 	"testing"
 	"time"
 
@@ -20,7 +21,6 @@ import (
 
 	"github.com/tian841224/oneshort-backend/internal/identity"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
-	"github.com/tian841224/oneshort-backend/internal/platform/crypto"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 	"github.com/tian841224/oneshort-backend/internal/testkit"
@@ -34,6 +34,7 @@ func newDevModule(t *testing.T, allowDev bool) (*identity.Module, *db.Pool, *tes
 	m := identity.New(identity.Deps{
 		Pool:             pool,
 		Tx:               db.NewRunner(pool, db.Hooks{}),
+		Redis:            testkit.NewRedis(t),
 		Clock:            clk,
 		Logger:           slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Sessions:         b,
@@ -76,7 +77,6 @@ func TestCreateDevSession_AutoCreatesAndLogsInExisting(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, res1.AccountID, res2.AccountID)
 	require.Contains(t, b.sessions(), p1.SessionID)
-	require.Empty(t, b.accounts(), "登入既有會員不影響該帳號的其他 session")
 
 	oldP, err := m.Resolve(ctx, res1.Token)
 	require.NoError(t, err)
@@ -180,11 +180,6 @@ func TestCreateDevSession_ConcurrentSameAccountName(t *testing.T) {
 	require.Equal(t, 6, succeeded+taken)
 	require.Equal(t, 1, count(t, pool, "accounts"))
 	require.Equal(t, 1, count(t, pool, "characters"))
-
-	// 清理測試產生的一筆 token 雜湊確認只存 SHA-256。
-	var hashLen int
-	require.NoError(t, pool.QueryRow(ctx, `SELECT octet_length(token_hash) FROM identity.sessions LIMIT 1`).Scan(&hashLen))
-	require.Equal(t, len(crypto.HashToken("x")), hashLen)
 }
 
 func TestCreateDevSession_GuestCallerExpiresOnSwitch(t *testing.T) {
@@ -245,7 +240,24 @@ func TestCreateDevSession_ReadsClockAfterAccountLock(t *testing.T) {
 	got := <-done
 	require.NoError(t, got.err)
 	require.True(t, clk.Now().Add(30*24*time.Hour).Equal(got.res.ExpiresAt), "session 期限要以取得帳號鎖後的時間計算")
-	var createdAt time.Time
-	require.NoError(t, pool.QueryRow(ctx, `SELECT created_at FROM identity.sessions WHERE token_hash = $1`, crypto.HashToken(got.res.Token)).Scan(&createdAt))
-	require.True(t, clk.Now().Equal(createdAt))
+	fields := testkit.SessionFields(t, testkit.NewRedis(t), sessionIDOf(t, m, got.res.Token))
+	require.Equal(t, strconv.FormatInt(clk.Now().UnixMicro(), 10), fields["created"])
+}
+
+func TestCreateDevSession_DropsSessionOfEndedAccount(t *testing.T) {
+	m, pool, clk, _ := newDevModule(t, true)
+	g := newGuest(t, m)
+	p := principalOf(t, m, g.Token)
+	_, err := pool.Exec(t.Context(), `UPDATE identity.accounts SET guest_expired_at = $2 WHERE id = $1`, g.AccountID, clk.Now())
+	require.NoError(t, err)
+	member, err := m.CreateDevSession(t.Context(), principal.Principal{}, identity.CreateDevSessionInput{AccountName: "DEVDROP"})
+	require.NoError(t, err)
+	require.NotEmpty(t, member.Token)
+
+	_, err = m.CreateDevSession(t.Context(), p, identity.CreateDevSessionInput{AccountName: "DEVDROP"})
+
+	testkit.RequireCode(t, err, apperr.CodeAccessSessionRequired)
+	stale, err := m.Resolve(t.Context(), g.Token)
+	require.NoError(t, err)
+	require.True(t, stale.IsAnonymous(), "殘留的 session 已清除，下次登入不再被擋")
 }

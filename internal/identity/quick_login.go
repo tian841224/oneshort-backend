@@ -1,6 +1,6 @@
 // 用途：快速登入寫入用例 QuickLogin（POST /auth/quick-login）。註冊只建立會員或原地升級訪客，
-// 登入只切換到既有會員，兩者依請求用途分流，不會互相轉換。各自在單一交易內完成，
-// PIN 驗證與三層錯誤節流（出錯時退回單機記憶體）在交易外執行，封禁檢查在交易內。
+// 登入只切換到既有會員，兩者依請求用途分流，不會互相轉換。帳號各自在單一交易內寫入，
+// 提交後才在 Redis 換發 session。PIN 驗證與三層錯誤節流（出錯時退回單機記憶體）在交易外執行，封禁檢查在交易內。
 
 package identity
 
@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/tian841224/oneshort-backend/internal/identity/sqlcgen"
+	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/crypto"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
@@ -59,10 +60,17 @@ func (m *Module) QuickLogin(ctx context.Context, p principal.Principal, in Quick
 	if err := validatePIN(in.PIN); err != nil {
 		return QuickLoginResult{}, err
 	}
-	if in.Intent == QuickLoginIntentRegister {
-		return m.registerWithPIN(ctx, p, accountName, in)
+	if err := m.sessions.ready(ctx); err != nil {
+		return QuickLoginResult{}, err
 	}
-	return m.loginWithPIN(ctx, p, accountName, in)
+	var out QuickLoginResult
+	if in.Intent == QuickLoginIntentRegister {
+		out, err = m.registerWithPIN(ctx, p, accountName, in)
+	} else {
+		out, err = m.loginWithPIN(ctx, p, accountName, in)
+	}
+	m.dropStaleSession(ctx, p, err)
+	return out, err
 }
 
 // registerWithPIN 為訪客原地升級，其餘呼叫者建立沒有角色的新會員；已登入會員改用新帳號，原帳號資料不變。
@@ -102,35 +110,27 @@ func (m *Module) registerWithPIN(ctx context.Context, p principal.Principal, acc
 	if err != nil {
 		return QuickLoginResult{}, err
 	}
-	ids, err := newIDs(2)
+	ids, err := newIDs(1)
 	if err != nil {
 		return QuickLoginResult{}, err
 	}
-	newAccountID, newSessionID := ids[0], ids[1]
+	newAccountID := ids[0]
 
 	var (
-		out             QuickLoginResult
-		revokedSessions []uuid.UUID
-		staleSession    uuid.UUID
+		out     QuickLoginResult
+		session newSession
 	)
 	err = m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
 		out = QuickLoginResult{}
-		revokedSessions = nil
-		staleSession = uuid.Nil
 
 		q := sqlcgen.New(tx)
-		var caller sqlcgen.LockAccountsForUpdateRow
 		if p.HasSession() {
-			caller, _, staleSession, err = m.lockAccountAndVerifySession(ctx, q, p)
-			if staleSession != uuid.Nil {
+			_, err := lockCaller(ctx, q, p)
+			if errors.Is(err, apperr.ErrSessionRequired) {
 				return registrationConflict(ctx, q, accountName, err)
 			}
 			if err != nil {
 				return err
-			}
-			// 等鎖期間失去訪客資格時不能改建新會員，否則送出的角色資料會被丟棄。
-			if upgrading && !canUpgradeGuestAccount(principal.Kind(caller.Kind), caller.GuestExpiredAt != nil) {
-				return in.rejectUpgradeFields()
 			}
 		}
 		if err := claimAccountName(ctx, q, accountName); err != nil {
@@ -138,19 +138,14 @@ func (m *Module) registerWithPIN(ctx context.Context, p principal.Principal, acc
 		}
 
 		now := m.clock.Now()
-		session := newMemberSession(newSessionID, tokenHash, in.UserAgent, in.IP, now)
-		out = QuickLoginResult{
-			AccountID: newAccountID, Kind: principal.KindMember,
-			Token: token, CookieMaxAge: memberSessionAbsoluteMax,
-			ExpiresAt: session.expiresAt, AbsoluteExpiresAt: session.absoluteExpiresAt,
-		}
+		out = QuickLoginResult{AccountID: newAccountID, Kind: principal.KindMember}
 		if upgrading {
-			guestChar, err := q.GetPrimaryCharacterForUpdate(ctx, caller.ID)
+			guestChar, err := q.GetPrimaryCharacterForUpdate(ctx, p.AccountID)
 			if err != nil {
 				return fmt.Errorf("identity.QuickLogin: 鎖定訪客角色失敗: %w", err)
 			}
 			n, err := q.UpgradeGuestAccount(ctx, sqlcgen.UpgradeGuestAccountParams{
-				ID: caller.ID, AccountName: &accountName, PinHash: &pinHash, UpgradedAt: &now,
+				ID: p.AccountID, AccountName: &accountName, PinHash: &pinHash, UpgradedAt: &now,
 			})
 			if mapped := mapAccountNameConstraintErr(err); mapped != nil {
 				return mapped
@@ -161,31 +156,20 @@ func (m *Module) registerWithPIN(ctx context.Context, p principal.Principal, acc
 			if n != 1 {
 				return fmt.Errorf("identity.QuickLogin: 升級訪客帳號預期影響 1 筆，實際為 %d 筆", n)
 			}
-			revokedSessions, err = session.finishGuestUpgrade(ctx, q, p.SessionID, sqlcgen.UpgradeGuestCharacterParams{
-				ID: guestChar.ID, AccountID: caller.ID, PlayerCode: &playerCode, Name: prof.name,
+			if err := upgradeGuestCharacter(ctx, q, sqlcgen.UpgradeGuestCharacterParams{
+				ID: guestChar.ID, AccountID: p.AccountID, PlayerCode: &playerCode, Name: prof.name,
 				JobClassID: prof.jobClassID, Level: prof.level, UpdatedAt: now,
-			})
-			if err != nil {
+			}); err != nil {
 				return err
 			}
-			out.AccountID = caller.ID
+			out.AccountID = p.AccountID
 			out.Character = &LoginCharacter{
 				ID: guestChar.ID, PlayerCode: &playerCode, Name: prof.name, JobClassID: prof.jobClassID, Level: prof.level,
 			}
+			session = newMemberSession(out.AccountID, out.Character, tokenHash, in.UserAgent, in.IP, now)
 			return nil
 		}
 
-		if p.HasSession() {
-			revoked, err := q.RevokeSession(ctx, sqlcgen.RevokeSessionParams{
-				ID: p.SessionID, AccountID: caller.ID, RevokedAt: &now,
-			})
-			if err != nil {
-				return fmt.Errorf("identity.QuickLogin: 撤銷呼叫端 session 失敗: %w", err)
-			}
-			if revoked > 0 {
-				revokedSessions = append(revokedSessions, p.SessionID)
-			}
-		}
 		err := q.CreateMemberAccount(ctx, sqlcgen.CreateMemberAccountParams{
 			ID: newAccountID, AccountName: &accountName, PinHash: &pinHash, CreatedAt: now,
 		})
@@ -195,19 +179,22 @@ func (m *Module) registerWithPIN(ctx context.Context, p principal.Principal, acc
 		if err != nil {
 			return fmt.Errorf("identity.QuickLogin: 建立帳號失敗: %w", err)
 		}
-		if err := session.insert(ctx, q, newAccountID, nil); err != nil {
-			return fmt.Errorf("identity.QuickLogin: 建立 session 失敗: %w", err)
-		}
+		session = newMemberSession(newAccountID, nil, tokenHash, in.UserAgent, in.IP, now)
 		return nil
 	})
 	if err != nil {
-		if staleSession != uuid.Nil {
-			m.ForgetSession(staleSession)
-		}
 		return QuickLoginResult{}, err
 	}
-	m.forgetAndBroadcastRevoked(ctx, revokedSessions)
+	if err := m.startSession(ctx, p, session, &pinHash); err != nil {
+		return QuickLoginResult{}, err
+	}
+	out.setSession(token, session)
 	return out, nil
+}
+
+func (r *QuickLoginResult) setSession(token string, s newSession) {
+	r.Token, r.CookieMaxAge = token, memberSessionAbsoluteMax
+	r.ExpiresAt, r.AbsoluteExpiresAt = s.expiresAt, *s.absoluteExpiresAt
 }
 
 // loginWithPIN 登入既有會員並選用主角色。呼叫者為訪客時結束訪客身分，為會員時撤銷舊 session。
@@ -251,23 +238,15 @@ func (m *Module) loginWithPIN(ctx context.Context, p principal.Principal, accoun
 	if err != nil {
 		return QuickLoginResult{}, err
 	}
-	ids, err := newIDs(1)
-	if err != nil {
-		return QuickLoginResult{}, err
-	}
 
 	var (
 		out              QuickLoginResult
-		revokedSessions  []uuid.UUID
-		staleSession     uuid.UUID
-		bizErr           error
+		session          newSession
+		pinHash          string
 		recheckPINFailed bool
 	)
 	err = m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
 		out = QuickLoginResult{}
-		revokedSessions = nil
-		staleSession = uuid.Nil
-		bizErr = nil
 		recheckPINFailed = false
 
 		q := sqlcgen.New(tx)
@@ -290,8 +269,9 @@ func (m *Module) loginWithPIN(ctx context.Context, p principal.Principal, accoun
 		}
 
 		// 並發期間帳號 PIN 已被變更時，以最新雜湊重驗（節流在交易外更新）。
-		if *targetAcc.PinHash != target.PinHash {
-			matched, err := crypto.VerifyPIN(in.PIN, m.pinPepper, *targetAcc.PinHash)
+		pinHash = *targetAcc.PinHash
+		if pinHash != target.PinHash {
+			matched, err := crypto.VerifyPIN(in.PIN, m.pinPepper, pinHash)
 			if err != nil {
 				return err
 			}
@@ -301,10 +281,8 @@ func (m *Module) loginWithPIN(ctx context.Context, p principal.Principal, accoun
 			}
 		}
 
-		var caller sqlcgen.LockAccountsForUpdateRow
 		if p.HasSession() {
-			caller, _, staleSession, err = m.verifyLockedCaller(ctx, q, p, accounts)
-			if err != nil {
+			if _, err := verifyLockedCaller(p, accounts); err != nil {
 				return err
 			}
 		}
@@ -316,60 +294,43 @@ func (m *Module) loginWithPIN(ctx context.Context, p principal.Principal, accoun
 		if err != nil {
 			return fmt.Errorf("identity.QuickLogin: 檢查封禁狀態失敗: %w", err)
 		}
-		if banErr := canUseAccountForLogin(banned); banErr != nil {
-			revokedSessions, err = q.RevokeAllAccountSessions(ctx, sqlcgen.RevokeAllAccountSessionsParams{
-				AccountID: targetAcc.ID, RevokedAt: &now,
-			})
-			if err != nil {
-				return fmt.Errorf("identity.QuickLogin: 撤銷遭封禁帳號的 session 失敗: %w", err)
-			}
-			bizErr = banErr
-			return nil
+		if err := canUseAccountForLogin(banned); err != nil {
+			return err
 		}
 
-		var ended *GuestEndResult
-		if p.HasSession() {
-			ended, revokedSessions, err = m.endCaller(ctx, tx, p.SessionID, caller.ID, principal.Kind(caller.Kind), now)
-			if err != nil {
-				return err
-			}
+		ended, err := m.endCaller(ctx, tx, p, now)
+		if err != nil {
+			return err
 		}
 
 		character := pickLoginCharacter(chars, targetAcc.ID)
-		session := newMemberSession(ids[0], tokenHash, in.UserAgent, in.IP, now)
-		if err := session.insert(ctx, q, targetAcc.ID, character.id()); err != nil {
-			return fmt.Errorf("identity.QuickLogin: 建立 session 失敗: %w", err)
-		}
+		session = newMemberSession(targetAcc.ID, character, tokenHash, in.UserAgent, in.IP, now)
 		out = QuickLoginResult{
 			AccountID: targetAcc.ID, Kind: principal.Kind(targetAcc.Kind),
-			Character:  character,
-			GuestEnded: ended,
-			Token:      token, CookieMaxAge: memberSessionAbsoluteMax,
-			ExpiresAt: session.expiresAt, AbsoluteExpiresAt: session.absoluteExpiresAt,
+			Character: character, GuestEnded: ended,
 		}
 		return nil
 	})
 	keepAttempt = recheckPINFailed
+	if recheckPINFailed {
+		return QuickLoginResult{}, m.recordFailedPINAttempt(ctx, attempt, ipKey, target.AccountID)
+	}
+	if errors.Is(err, ErrAccountBanned) {
+		m.revokeBannedAccount(ctx, target.AccountID)
+	}
+	if err == nil {
+		err = m.startSession(ctx, p, session, &pinHash)
+	}
+	if errors.Is(err, ErrAccountBanned) {
+		m.logger.WarnContext(ctx, "快速登入因帳號封禁被拒絕",
+			slog.String("account_id", target.AccountID.String()),
+			slog.String("ip", ipKey),
+		)
+	}
 	if err != nil {
-		if staleSession != uuid.Nil {
-			m.ForgetSession(staleSession)
-		}
-		if recheckPINFailed {
-			return QuickLoginResult{}, m.recordFailedPINAttempt(ctx, attempt, ipKey, target.AccountID)
-		}
 		return QuickLoginResult{}, err
 	}
-
-	m.forgetAndBroadcastRevoked(ctx, revokedSessions)
-	if bizErr != nil {
-		if errors.Is(bizErr, ErrAccountBanned) {
-			m.logger.WarnContext(ctx, "快速登入因帳號封禁被拒絕",
-				slog.String("account_id", target.AccountID.String()),
-				slog.String("ip", ipKey),
-			)
-		}
-		return QuickLoginResult{}, bizErr
-	}
+	out.setSession(token, session)
 	m.pinThrottle.resetSourceAccount(ctx, ipKey, target.AccountID)
 	return out, nil
 }
@@ -394,7 +355,7 @@ func checkAccountNameAvailable(ctx context.Context, q *sqlcgen.Queries, accountN
 	return nil
 }
 
-// registrationConflict 處理等鎖期間原 session 失效的註冊。同一訪客的另一筆註冊可能已成功，
+// registrationConflict 處理等鎖期間原帳號狀態改變的註冊。同一訪客的另一筆註冊可能已成功，
 // 帳號已被占用時優先回報撞號，仍可用時保留原錯誤。兩者都不能轉成登入。
 func registrationConflict(ctx context.Context, q *sqlcgen.Queries, accountName string, fallback error) error {
 	if err := checkAccountNameAvailable(ctx, q, accountName); err != nil {

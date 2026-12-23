@@ -58,6 +58,12 @@ func (f *fakeResolver) Revoke(token string) {
 	f.mu.Unlock()
 }
 
+func (f *fakeResolver) setErr(err error) {
+	f.mu.Lock()
+	f.resolveErr = err
+	f.mu.Unlock()
+}
+
 func (f *fakeResolver) Resolve(_ context.Context, token string) (principal.Principal, error) {
 	f.resolveCount.Add(1)
 	f.mu.Lock()
@@ -760,20 +766,18 @@ func TestGateway_CloseSessionBackpressureResyncAndShutdown(t *testing.T) {
 	res.Set("tok-a", principal.Principal{AccountID: uuid.New(), Kind: principal.KindMember, SessionID: sessA})
 	res.Set("tok-b", principal.Principal{AccountID: uuid.New(), Kind: principal.KindMember, SessionID: sessB})
 
-	var resetCalled atomic.Int32
 	metrics := &fakeMetrics{}
 	clk := testkit.NewClock()
 
 	gw, err := NewGateway(GatewayConfig{
-		Redis:           newDeadRedis(t),
-		Clock:           clk,
-		Logger:          newTestLogger(),
-		Resolver:        res,
-		Limiter:         newTestLimiter(clk),
-		Metrics:         metrics,
-		AllowedOrigins:  []string{testOrigin},
-		OnResetSessions: func() { resetCalled.Add(1) },
-		SendBufferSize:  2,
+		Redis:          newDeadRedis(t),
+		Clock:          clk,
+		Logger:         newTestLogger(),
+		Resolver:       res,
+		Limiter:        newTestLimiter(clk),
+		Metrics:        metrics,
+		AllowedOrigins: []string{testOrigin},
+		SendBufferSize: 2,
 		Authorizers: []RoomAuthorizer{
 			fakeAuthorizer{
 				prefix: "party",
@@ -796,7 +800,7 @@ func TestGateway_CloseSessionBackpressureResyncAndShutdown(t *testing.T) {
 	// 撤銷的 session 不能再用，之後的連線以新的 session 建立。
 	res.Set("tok-a", principal.Principal{AccountID: uuid.New(), Kind: principal.KindMember, SessionID: uuid.New()})
 
-	// 2. HandleResync：收回私密訂閱、清快取、關閉已撤銷 session（4401）、其餘送 system.resync。
+	// 2. HandleResync：收回私密訂閱、關閉已撤銷 session（4401）、其餘送 system.resync。
 	cA2, _, err := dialWS(t, srv.URL, testOrigin, "tok-a")
 	require.NoError(t, err)
 	defer func() { _ = cA2.CloseNow() }()
@@ -815,8 +819,6 @@ func TestGateway_CloseSessionBackpressureResyncAndShutdown(t *testing.T) {
 	waitRegistered(t, gw, sessB)
 	res.Revoke("tok-b")
 	gw.HandleResync(context.Background())
-
-	require.GreaterOrEqual(t, resetCalled.Load(), int32(1))
 
 	// B 被 4401 關閉。
 	_, _, err = cB.Read(context.Background())

@@ -1,4 +1,4 @@
-// 用途：identity 的唯讀查詢。GetMe 給 `GET /me` 使用，從資料庫即時讀取（不經 session 快取），
+// 用途：identity 的唯讀查詢。GetMe 給 `GET /me` 使用，每次都重新讀取，
 // 讓角色、登入方式與期限的變更立即反映；GetQuickLoginStatus 查詢註冊帳號是否可用；
 // ListMyCharacters 列出目前帳號的全部角色，CountMembers 統計正式會員人數，私訊依帳號或角色查詢資格；
 // CharacterAvatar 讀取角色上傳的圖示，供公開的顯示路由使用。
@@ -7,7 +7,6 @@ package identity
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 
@@ -82,9 +81,18 @@ func (m *Module) GetMe(ctx context.Context, p principal.Principal) (Me, error) {
 	if !p.HasSession() {
 		return Me{}, apperr.ErrSessionRequired
 	}
-	row, err := sqlcgen.New(m.pool).FindMe(ctx, sqlcgen.FindMeParams{SessionID: p.SessionID, Now: m.clock.Now()})
+	session, _, found, err := m.sessions.find(ctx, p.SessionID, m.clock.Now())
+	if err != nil {
+		return Me{}, err
+	}
+	if !found {
+		return Me{}, apperr.ErrSessionRequired
+	}
+	row, err := sqlcgen.New(m.pool).FindMe(ctx, sqlcgen.FindMeParams{
+		AccountID: session.principal.AccountID, Kind: string(session.principal.Kind), CharacterID: session.principal.CharacterID,
+	})
 	if db.IsNoRows(err) {
-		m.ForgetSession(p.SessionID)
+		m.dropStaleSession(ctx, session.principal, apperr.ErrSessionRequired)
 		return Me{}, apperr.ErrSessionRequired
 	}
 	if err != nil {
@@ -96,8 +104,8 @@ func (m *Module) GetMe(ctx context.Context, p principal.Principal) (Me, error) {
 		AccountName:       row.AccountName,
 		HasPIN:            row.HasPin,
 		HasDiscord:        row.HasDiscord,
-		ExpiresAt:         row.ExpiresAt,
-		AbsoluteExpiresAt: row.AbsoluteExpiresAt,
+		ExpiresAt:         session.expiresAt,
+		AbsoluteExpiresAt: session.absoluteExpiresAt,
 	}
 	if row.CharacterID != nil {
 		me.Character = &MeCharacter{
@@ -156,7 +164,7 @@ func (m *Module) ListMyCharacters(ctx context.Context, p principal.Principal) ([
 	if !p.HasSession() {
 		return nil, apperr.ErrSessionRequired
 	}
-	// 訪客升級時沿用帳號與角色。驗證舊 session 和讀取角色必須使用同一份快照。
+	// 訪客升級時沿用帳號與角色。重驗帳號種類和讀取角色必須使用同一份快照。
 	var chars []Character
 	err := m.tx.RunReadOnly(ctx, func(ctx context.Context, tx db.Tx) error {
 		current, err := m.GetCurrentPrincipal(ctx, tx, p)
@@ -175,20 +183,14 @@ func (m *Module) ListMyCharacters(ctx context.Context, p principal.Principal) ([
 		return nil
 	})
 	if err != nil {
-		if errors.Is(err, apperr.ErrSessionRequired) {
-			m.ForgetSession(p.SessionID)
-		}
 		return nil, err
 	}
 	return chars, nil
 }
 
-// 冪等重放略過原本的寫入交易。即使本實例漏收撤銷廣播，也須確認 session 仍有效。
+// 冪等重放略過原本的寫入交易，仍須確認帳號狀態。
 func (m *Module) authorizeCharacterReplay(ctx context.Context, p principal.Principal) error {
 	_, err := m.GetCurrentPrincipal(ctx, m.pool, p)
-	if errors.Is(err, apperr.ErrSessionRequired) {
-		m.ForgetSession(p.SessionID)
-	}
 	return err
 }
 

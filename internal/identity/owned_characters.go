@@ -13,7 +13,7 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
 
-// LockOwnedCharacters 先鎖帳號並重驗 session，再依 ID 升序一次鎖定所有指定角色。
+// LockOwnedCharacters 先鎖帳號並重驗帳號狀態，再依 ID 升序一次鎖定所有指定角色。
 // 只接受本人仍啟用的角色，別人的角色與不存在的 ID 同樣視為找不到。
 func (m *Module) LockOwnedCharacters(ctx context.Context, tx db.Tx, p principal.Principal, ids []uuid.UUID) (principal.Principal, error) {
 	fresh, err := m.LockSession(ctx, tx, p)

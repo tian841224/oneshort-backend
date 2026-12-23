@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/netip"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -75,18 +76,15 @@ func (m *Module) CreateCharacter(ctx context.Context, p principal.Principal, in 
 
 	var (
 		out             Character
-		staleSession    uuid.UUID
 		selectedCurrent bool
 	)
 	err = m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
 		out = Character{}
-		staleSession = uuid.Nil
 		selectedCurrent = false
 
 		q := sqlcgen.New(tx)
-		acc, _, stale, err := m.lockAccountAndVerifySession(ctx, q, p)
+		acc, err := lockCaller(ctx, q, p)
 		if err != nil {
-			staleSession = stale
 			return err
 		}
 		if err := canManageMemberCharacters(principal.Kind(acc.Kind)); err != nil {
@@ -117,22 +115,7 @@ func (m *Module) CreateCharacter(ctx context.Context, p principal.Principal, in 
 		if err != nil {
 			return fmt.Errorf("identity.CreateCharacter: 建立角色失敗: %w", err)
 		}
-		if firstActive {
-			n, err := q.UpdateSessionCurrentCharacter(ctx, sqlcgen.UpdateSessionCurrentCharacterParams{
-				CharacterID: &characterID,
-				ID:          p.SessionID,
-				AccountID:   p.AccountID,
-				Now:         now,
-			})
-			if err != nil {
-				return fmt.Errorf("identity.CreateCharacter: 設定目前角色失敗: %w", err)
-			}
-			if n != 1 {
-				staleSession = p.SessionID
-				return apperr.ErrSessionRequired
-			}
-			selectedCurrent = true
-		}
+		selectedCurrent = firstActive
 		out = Character{
 			ID:         characterID,
 			AccountID:  p.AccountID,
@@ -154,13 +137,14 @@ func (m *Module) CreateCharacter(ctx context.Context, p principal.Principal, in 
 		return nil
 	})
 	if err != nil {
-		if staleSession != uuid.Nil {
-			m.ForgetSession(staleSession)
-		}
 		return Character{}, err
 	}
 	if selectedCurrent {
-		m.forgetAndBroadcastAccountInvalidated(ctx, p.AccountID)
+		// 角色已建立，選角失敗仍回報成功，之後可再切換。
+		if _, err := m.sessions.selectCharacter(context.WithoutCancel(ctx), p, out.ID, out.CreatedAt); err != nil {
+			m.logger.WarnContext(ctx, "設定第一個角色為目前角色失敗",
+				slog.String("account_id", p.AccountID.String()), slog.Any("error", err))
+		}
 	}
 	return out, nil
 }
@@ -183,19 +167,16 @@ func (m *Module) UpdateCharacter(ctx context.Context, p principal.Principal, in 
 	}
 
 	var (
-		out                Character
-		staleSession       uuid.UUID
-		invalidateSessions bool
+		out         Character
+		deactivated bool
 	)
 	err := m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
 		out = Character{}
-		staleSession = uuid.Nil
-		invalidateSessions = false
+		deactivated = false
 
 		q := sqlcgen.New(tx)
-		acc, _, stale, err := m.lockCharacterEditor(ctx, q, p)
+		acc, err := lockCharacterEditor(ctx, q, p)
 		if err != nil {
-			staleSession = stale
 			return err
 		}
 		if err := canUpdateCharacterFields(principal.Kind(acc.Kind), in.PlayerCode.IsSet(), in.IsActive.IsSet()); err != nil {
@@ -236,7 +217,6 @@ func (m *Module) UpdateCharacter(ctx context.Context, p principal.Principal, in 
 		}
 		newIsPrimary := target.IsPrimary
 		newDeletedAt := target.DeletedAt
-		deactivated := false
 		var otherActive int
 		if active, ok := patch.isActive.Value(); ok {
 			if !active && target.DeletedAt == nil {
@@ -288,8 +268,7 @@ func (m *Module) UpdateCharacter(ctx context.Context, p principal.Principal, in 
 			return fmt.Errorf("identity.UpdateCharacter: 更新角色失敗: %w", err)
 		}
 		if deactivated {
-			invalidateSessions, err = m.finishCharacterDeactivation(ctx, tx, target, otherActive)
-			if err != nil {
+			if err := m.finishCharacterDeactivation(ctx, tx, target, otherActive); err != nil {
 				return err
 			}
 		}
@@ -300,13 +279,10 @@ func (m *Module) UpdateCharacter(ctx context.Context, p principal.Principal, in 
 		return m.enqueueCharacterUpdated(ctx, tx, out)
 	})
 	if err != nil {
-		if staleSession != uuid.Nil {
-			m.ForgetSession(staleSession)
-		}
 		return Character{}, err
 	}
-	if invalidateSessions {
-		m.forgetAndBroadcastAccountInvalidated(ctx, p.AccountID)
+	if deactivated {
+		m.clearSessionCharacter(ctx, p.AccountID, in.CharacterID)
 	}
 	return out, nil
 }
@@ -317,18 +293,13 @@ func (m *Module) DeleteCharacter(ctx context.Context, p principal.Principal, cha
 		return apperr.ErrSessionRequired
 	}
 
-	var (
-		staleSession       uuid.UUID
-		invalidateSessions bool
-	)
+	deactivated := false
 	err := m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
-		staleSession = uuid.Nil
-		invalidateSessions = false
+		deactivated = false
 
 		q := sqlcgen.New(tx)
-		acc, _, stale, err := m.lockCharacterEditor(ctx, q, p)
+		acc, err := lockCharacterEditor(ctx, q, p)
 		if err != nil {
-			staleSession = stale
 			return err
 		}
 		if err := canManageMemberCharacters(principal.Kind(acc.Kind)); err != nil {
@@ -362,10 +333,10 @@ func (m *Module) DeleteCharacter(ctx context.Context, p principal.Principal, cha
 			return fmt.Errorf("identity.DeleteCharacter: 停用角色預期影響 1 筆，實際為 %d 筆", n)
 		}
 		if target.DeletedAt == nil {
-			invalidateSessions, err = m.finishCharacterDeactivation(ctx, tx, target, otherActive)
-			if err != nil {
+			if err := m.finishCharacterDeactivation(ctx, tx, target, otherActive); err != nil {
 				return err
 			}
+			deactivated = true
 			target.DeletedAt = &now
 		}
 		target.PlayerCode = nil
@@ -375,52 +346,49 @@ func (m *Module) DeleteCharacter(ctx context.Context, p principal.Principal, cha
 		return m.enqueueCharacterUpdated(ctx, tx, deleted)
 	})
 	if err != nil {
-		if staleSession != uuid.Nil {
-			m.ForgetSession(staleSession)
-		}
 		return err
 	}
-	if invalidateSessions {
-		m.forgetAndBroadcastAccountInvalidated(ctx, p.AccountID)
+	if deactivated {
+		m.clearSessionCharacter(ctx, p.AccountID, characterID)
 	}
 	return nil
 }
 
 // 私訊依帳號共用，停用最後一個角色才一起離開，即使沒有 session 選著該角色。
-func (m *Module) finishCharacterDeactivation(ctx context.Context, tx db.Tx, target sqlcgen.IdentityCharacter, otherActive int) (bool, error) {
-	cleared, err := sqlcgen.New(tx).ClearSessionsCurrentCharacter(ctx, sqlcgen.ClearSessionsCurrentCharacterParams{
-		AccountID:   target.AccountID,
-		CharacterID: &target.ID,
-	})
-	if err != nil {
-		return false, fmt.Errorf("identity: 清除 session 目前角色失敗: %w", err)
-	}
+func (m *Module) finishCharacterDeactivation(ctx context.Context, tx db.Tx, target sqlcgen.IdentityCharacter, otherActive int) error {
 	if otherActive == 0 && m.messaging != nil {
 		if err := m.messaging.LeaveDirectRooms(ctx, tx, target.AccountID); err != nil {
-			return false, fmt.Errorf("identity: 停用最後一個角色時離開私訊失敗: %w", err)
+			return fmt.Errorf("identity: 停用最後一個角色時離開私訊失敗: %w", err)
 		}
 	}
-	return cleared > 0, nil
+	return nil
 }
 
-// SwitchSessionCharacter 切換目前 session 使用的角色，並同步設為帳號的主要角色。
+// clearSessionCharacter 在角色停用提交後取消選角。失敗只記 log：讀寫時都會用資料庫確認角色仍啟用。
+func (m *Module) clearSessionCharacter(ctx context.Context, accountID, characterID uuid.UUID) {
+	if err := m.sessions.clearCharacter(context.WithoutCancel(ctx), accountID, characterID); err != nil {
+		m.logger.WarnContext(ctx, "清除停用角色的選角失敗",
+			slog.String("account_id", accountID.String()), slog.Any("error", err))
+	}
+}
+
+// SwitchSessionCharacter 把角色設為帳號的主要角色，提交後切換目前 session 使用的角色。
+// 只完成前半時回錯誤，重送同一個請求即可補完。
 func (m *Module) SwitchSessionCharacter(ctx context.Context, p principal.Principal, characterID uuid.UUID) (Character, error) {
 	if !p.HasSession() {
 		return Character{}, apperr.ErrSessionRequired
 	}
 
 	var (
-		out          Character
-		staleSession uuid.UUID
+		out        Character
+		selectedAt time.Time
 	)
 	err := m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
 		out = Character{}
-		staleSession = uuid.Nil
 
 		q := sqlcgen.New(tx)
-		acc, _, stale, err := m.lockAccountAndVerifySession(ctx, q, p)
+		acc, err := lockCaller(ctx, q, p)
 		if err != nil {
-			staleSession = stale
 			return err
 		}
 		chars, err := q.ListCharactersByAccountForUpdate(ctx, p.AccountID)
@@ -458,29 +426,20 @@ func (m *Module) SwitchSessionCharacter(ctx context.Context, p principal.Princip
 				return fmt.Errorf("identity.SwitchSessionCharacter: 設定主要角色失敗: %w", err)
 			}
 		}
-		n, err := q.UpdateSessionCurrentCharacter(ctx, sqlcgen.UpdateSessionCurrentCharacterParams{
-			CharacterID: &target.ID,
-			ID:          p.SessionID,
-			AccountID:   p.AccountID,
-			Now:         now,
-		})
-		if err != nil {
-			return fmt.Errorf("identity.SwitchSessionCharacter: 更新 session 目前角色失敗: %w", err)
-		}
-		if n != 1 {
-			staleSession = p.SessionID
-			return apperr.ErrSessionRequired
-		}
+		selectedAt = now
 		out = characterFromRow(updated)
 		return loadIconVersion(ctx, q, &out)
 	})
 	if err != nil {
-		if staleSession != uuid.Nil {
-			m.ForgetSession(staleSession)
-		}
 		return Character{}, err
 	}
-	m.forgetAndBroadcastAccountInvalidated(ctx, p.AccountID)
+	selected, err := m.sessions.selectCharacter(context.WithoutCancel(ctx), p, characterID, selectedAt)
+	if err != nil {
+		return Character{}, err
+	}
+	if !selected {
+		return Character{}, apperr.ErrSessionRequired
+	}
 	return out, nil
 }
 
@@ -497,7 +456,7 @@ type UpdatePINInput struct {
 }
 
 // UpdatePIN 設定或變更會員帳號的快速登入 PIN，回傳是否撤銷了帳號的 session。
-// 帳號已有 PIN 時先驗證舊 PIN（套用與快速登入共用的 PIN 錯誤節流），成功後撤銷帳號所有 session（包含目前這個），必須重新登入；
+// 帳號已有 PIN 時先驗證舊 PIN（套用與快速登入共用的 PIN 錯誤節流），通過後撤銷帳號所有 session（包含目前這個），必須重新登入；
 // 第一次設定時一併設定註冊帳號，不需要舊 PIN，也不撤銷 session。
 func (m *Module) UpdatePIN(ctx context.Context, p principal.Principal, in UpdatePINInput) (bool, error) {
 	changed, err := m.updatePIN(ctx, p, in)
@@ -522,10 +481,9 @@ func (m *Module) updatePIN(ctx context.Context, p principal.Principal, in Update
 	// 舊 PIN 的節流、驗證都在交易外完成，錯誤嘗試不開啟寫入交易。
 	ipKey := httpx.ClientKey(in.IP)
 	currentHash, err := sqlcgen.New(m.pool).FindPINUpdateTarget(ctx, sqlcgen.FindPINUpdateTargetParams{
-		SessionID: p.SessionID, AccountID: p.AccountID, Now: m.clock.Now(),
+		AccountID: p.AccountID, Kind: string(p.Kind),
 	})
 	if db.IsNoRows(err) {
-		m.ForgetSession(p.SessionID)
 		return false, apperr.ErrSessionRequired
 	}
 	if err != nil {
@@ -576,23 +534,29 @@ func (m *Module) updatePIN(ctx context.Context, p principal.Principal, in Update
 	if err != nil {
 		return false, err
 	}
+	// 變更 PIN 前先撤銷全部登入：反過來做的話，PIN 已變更而 Redis 剛好中斷，用舊 PIN 登入的裝置會繼續有效。
+	if verifiedHash != "" {
+		revoked, err := m.sessions.revoke(context.WithoutCancel(ctx), p.AccountID, uuid.Nil)
+		if err != nil {
+			return false, err
+		}
+		m.closeRevoked(context.WithoutCancel(ctx), revoked)
+		if !slices.Contains(revoked, p.SessionID) {
+			return false, apperr.ErrSessionRequired
+		}
+	}
 
 	var (
-		staleSession     uuid.UUID
-		revokedSessions  []uuid.UUID
 		recheckPINFailed bool
 		changed          bool
 	)
 	err = m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
-		staleSession = uuid.Nil
-		revokedSessions = nil
 		recheckPINFailed = false
 		changed = false
 
 		q := sqlcgen.New(tx)
-		acc, _, stale, err := m.lockAccountAndVerifySession(ctx, q, p)
+		acc, err := lockCaller(ctx, q, p)
 		if err != nil {
-			staleSession = stale
 			return err
 		}
 		if err := canUpdatePIN(principal.Kind(acc.Kind)); err != nil {
@@ -626,13 +590,6 @@ func (m *Module) updatePIN(ctx context.Context, p principal.Principal, in Update
 		if n != 1 {
 			return fmt.Errorf("identity.UpdatePIN: 預期影響 1 筆，實際為 %d 筆", n)
 		}
-		now := m.clock.Now()
-		revokedSessions, err = q.RevokeAllAccountSessions(ctx, sqlcgen.RevokeAllAccountSessionsParams{
-			AccountID: p.AccountID, RevokedAt: &now,
-		})
-		if err != nil {
-			return fmt.Errorf("identity.UpdatePIN: 撤銷帳號 session 失敗: %w", err)
-		}
 		changed = true
 		return nil
 	})
@@ -641,17 +598,18 @@ func (m *Module) updatePIN(ctx context.Context, p principal.Principal, in Update
 		return false, err
 	}
 	if err != nil {
-		if staleSession != uuid.Nil {
-			m.ForgetSession(staleSession)
-		}
 		if recheckPINFailed {
 			return false, m.recordFailedPINAttempt(ctx, attempt, ipKey, p.AccountID)
 		}
 		return false, err
 	}
-	m.forgetAndBroadcastRevoked(ctx, revokedSessions)
 	if verifiedHash != "" {
 		m.pinThrottle.resetSourceAccount(ctx, ipKey, p.AccountID)
+		// 第一次撤銷後、新 PIN 提交前，可能有人用舊 PIN 登入並通過複查，所以再撤銷一次。
+		// 失敗時新 PIN 已生效，仍回錯誤，不讓使用者以為其他裝置都已登出。
+		if err := m.revokeSessions(ctx, p.AccountID, uuid.Nil); err != nil {
+			return false, err
+		}
 	}
 	return changed, nil
 }
@@ -714,59 +672,31 @@ func loadIconVersion(ctx context.Context, q *sqlcgen.Queries, ch *Character) err
 }
 
 // 角色異動不改帳號主鍵，只取 NO KEY UPDATE，不擋住其他交易對帳號的外鍵檢查。
-func (m *Module) lockCharacterEditor(ctx context.Context, q *sqlcgen.Queries, p principal.Principal) (sqlcgen.LockAccountsForUpdateRow, *uuid.UUID, uuid.UUID, error) {
+func lockCharacterEditor(ctx context.Context, q *sqlcgen.Queries, p principal.Principal) (sqlcgen.LockAccountsForUpdateRow, error) {
 	accounts, err := lockAccountsNoKeyUpdate(ctx, q, []uuid.UUID{p.AccountID})
 	if err != nil {
-		return sqlcgen.LockAccountsForUpdateRow{}, nil, uuid.Nil, err
+		return sqlcgen.LockAccountsForUpdateRow{}, err
 	}
-	return m.verifyLockedCaller(ctx, q, p, accounts)
+	return verifyLockedCaller(p, accounts)
 }
 
-// lockAccountAndVerifySession 鎖定呼叫者的帳號，以取得鎖後的時間重驗 session。
-func (m *Module) lockAccountAndVerifySession(
-	ctx context.Context,
-	q *sqlcgen.Queries,
-	p principal.Principal,
-) (sqlcgen.LockAccountsForUpdateRow, *uuid.UUID, uuid.UUID, error) {
+// lockCaller 鎖定呼叫者的帳號並重驗狀態。
+func lockCaller(ctx context.Context, q *sqlcgen.Queries, p principal.Principal) (sqlcgen.LockAccountsForUpdateRow, error) {
 	accounts, err := lockAccountsMap(ctx, q, p.AccountID)
 	if err != nil {
-		return sqlcgen.LockAccountsForUpdateRow{}, nil, uuid.Nil, err
+		return sqlcgen.LockAccountsForUpdateRow{}, err
 	}
-	return m.verifyLockedCaller(ctx, q, p, accounts)
+	return verifyLockedCaller(p, accounts)
 }
 
-// verifyLockedCaller 從已鎖定的帳號取回呼叫者，帳號已刪除或 session 過期時一併回傳要清除的快取 ID。
-func (m *Module) verifyLockedCaller(
-	ctx context.Context,
-	q *sqlcgen.Queries,
-	p principal.Principal,
-	accounts map[uuid.UUID]sqlcgen.LockAccountsForUpdateRow,
-) (sqlcgen.LockAccountsForUpdateRow, *uuid.UUID, uuid.UUID, error) {
+// verifyLockedCaller 從已鎖定的帳號取回呼叫者。帳號已結束、已合併，或種類與 session 不同時須重新登入：
+// 訪客升級成會員後，殘留的訪客 session 不能取得會員權限。
+func verifyLockedCaller(p principal.Principal, accounts map[uuid.UUID]sqlcgen.LockAccountsForUpdateRow) (sqlcgen.LockAccountsForUpdateRow, error) {
 	acc, ok := accounts[p.AccountID]
-	if !ok {
-		return sqlcgen.LockAccountsForUpdateRow{}, nil, p.SessionID, apperr.ErrSessionRequired
+	if !ok || acc.GuestExpiredAt != nil || acc.MergedInto != nil || principal.Kind(acc.Kind) != p.Kind {
+		return sqlcgen.LockAccountsForUpdateRow{}, apperr.ErrSessionRequired
 	}
-	characterID, stale, err := m.verifySessionAfterAccountLock(ctx, q, p)
-	if err != nil {
-		return sqlcgen.LockAccountsForUpdateRow{}, nil, stale, err
-	}
-	return acc, characterID, uuid.Nil, nil
-}
-
-// verifySessionAfterAccountLock 取得帳號鎖後才讀取時間，避免接受等候期間到期的 session。
-func (m *Module) verifySessionAfterAccountLock(ctx context.Context, q *sqlcgen.Queries, p principal.Principal) (*uuid.UUID, uuid.UUID, error) {
-	session, sessErr := q.FindActiveSessionByID(ctx, sqlcgen.FindActiveSessionByIDParams{
-		ID:        p.SessionID,
-		AccountID: p.AccountID,
-		Now:       m.clock.Now(),
-	})
-	if db.IsNoRows(sessErr) {
-		return nil, p.SessionID, apperr.ErrSessionRequired
-	}
-	if sessErr != nil {
-		return nil, uuid.Nil, fmt.Errorf("identity: 檢查呼叫端 session 失敗: %w", sessErr)
-	}
-	return session.CurrentCharacterID, uuid.Nil, nil
+	return acc, nil
 }
 
 func findCharacterInSlice(chars []sqlcgen.IdentityCharacter, id uuid.UUID) (sqlcgen.IdentityCharacter, bool) {

@@ -11,7 +11,7 @@ covers:
 
 # ADR-DRAFT-44　Discord 先辨認身分，再由原訪客確認角色並升級
 
-- 狀態　草稿
+- 狀態　草稿。session 改存 Redis 後，第 3 點的 session 在交易前核對，提交後才撤銷舊 session 並換發（[ADR-DRAFT-48](ADR-DRAFT-48-redis-sessions.md)）
 - 日期　2026-12-21
 - 範圍　identity、HTTP 契約
 

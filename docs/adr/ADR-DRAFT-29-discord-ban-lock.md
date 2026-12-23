@@ -10,7 +10,7 @@ covers:
 
 # ADR-DRAFT-29　在帳號鎖之前依 Discord 身分協調封禁與登入及綁定
 
-- 狀態　草稿。新增與解除封禁的用例已由 [ADR-DRAFT-47](ADR-DRAFT-47-remove-admin.md) 移除，登入與綁定取得的共享鎖仍有效
+- 狀態　草稿。新增與解除封禁的用例已由 [ADR-DRAFT-47](ADR-DRAFT-47-remove-admin.md) 移除，登入與綁定取得的共享鎖仍有效。鎖定帳號後改為重驗帳號狀態，不再重驗 session（[ADR-DRAFT-48](ADR-DRAFT-48-redis-sessions.md)）
 - 日期　2026-12-15
 - 範圍　identity、moderation
 

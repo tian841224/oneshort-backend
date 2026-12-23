@@ -103,7 +103,7 @@ moderation 對其他模組的公開介面如下。
 ## 4. stats（統計）
 
 - 在線人數：stats 實作 platform 定義的 `realtime.PresenceTracker`；gateway 在連線建立與每次 30 秒心跳 pong 時呼叫它，在 Redis ZSET（`stats:presence:conns`）登記或續租 2 分鐘租約（score = 到期毫秒時間戳；ZSET key TTL 設為 2 分 30 秒，Redis 重啟後由存活連線的心跳自動補回）；在線數計算未過期租約數，代表連線數而非不重複使用者數。
-- **線上角色**　匿名租約以連線 ID 為成員，登入租約以 `連線 ID:工作階段 ID` 為成員。每條連線只有一筆租約，切角不變更租約。讀取時沿用最後觀測時間下限，列出未過期租約的不重複工作階段 ID，再由 `identity.ListOnlineCharacters` 一次查出仍有效的工作階段所選角色。角色須啟用且仍屬於登入者。角色名稱、職業及等級只從 PostgreSQL 讀取。Redis 不保存角色檔案或登入憑證。
+- **線上角色**　匿名租約以連線 ID 為成員，登入租約以 `連線 ID:工作階段 ID` 為成員。每條連線只有一筆租約，切角不變更租約。讀取時沿用最後觀測時間下限，列出未過期租約的不重複工作階段 ID，再由 `identity.ListOnlineCharacters` 查 Redis 取得仍有效的工作階段所選角色。角色須啟用且仍屬於登入者。角色名稱、職業及等級只從 PostgreSQL 讀取。在線租約不保存角色檔案或登入憑證。
 - **峰值**　同一段 Redis Lua 在登記、續租、移除和定時清理時統計未過期租約並更新台北日期對應的峰值。觀測時間採各實例注入的時鐘，以 Redis 最近一次已處理的時間為下限。午夜前持續更新預計跨日的連線數，期間離線會扣除。午夜仍有效的租約自零時起算，剛好到期者不算。峰值相同保留最早的毫秒時間。公開查詢依相同的時間下限計數，不更動租約、觀測時間或峰值。
 - **活動記號**　組裝根在已掛載的業務 API 完成後呼叫 `ObserveActivity(ctx)`，僅標示當日有活動。以已匹配的路由樣板判斷，含錯誤回應及重送。排除預檢、未匹配路由、健康檢查、監控、WebSocket 與開發端點。每個程序按分鐘節流，失敗後下一秒可重試。跨日請求即使反向完成也分別標記。
 - **暫存與快照**　Redis 的 `stats:presence:conns:daily:YYYY-MM-DD` 可保存 `activity=1`、`peak`、`peak_at_ms`，有效期 72 小時。這些暫存值可能因 Redis 重啟而遺失。`stats.daily-snapshot` 於台北時間 00:00:30 讀取前一天的值，再以單一交易寫入 PostgreSQL。詳見 [ADR-DRAFT-31](../adr/ADR-DRAFT-31-daily-online-peak.md)。
@@ -181,7 +181,7 @@ moderation 對其他模組的公開介面如下。
 
 - 開放前只在整合測試掛載，前端接入並提供個資提醒時開放（C127）。
 - 任何人都能送出回報。標題最多 128 字、描述最多 2000 字，皆必填且不可全空白。聯絡方式最多 128 字，省略、`null` 或全空白視為未填。所有文字均以原文字數計算，保留前後空白與換行，拒絕 U+0000，顯示時一律視為純文字。
-- 每個 IP 每分鐘 3 次，重送也計入額度。匿名不記帳號且忽略 `Idempotency-Key`。訪客及會員可使用冪等鍵，帳號由有效 session 取得。已辨識的登入若在寫入或重放前失效，回 401（[ADR-DRAFT-28](../adr/ADR-DRAFT-28-public-session-idempotency.md)）。
+- 每個 IP 每分鐘 3 次，重送也計入額度。匿名不記帳號且忽略 `Idempotency-Key`。訪客及會員可使用冪等鍵，帳號由有效 session 取得。送出時登入已失效視同匿名，通過 session 檢查後帳號才結束則回 401（[ADR-DRAFT-28](../adr/ADR-DRAFT-28-public-session-idempotency.md)）。
 - 公開列表只開放最新 50 筆，涵蓋所有狀態。先排除 `HIDDEN`，再依 `created_at DESC, id DESC` 取 50 筆，再套用游標。標題、描述、狀態、開發者回覆、回報 ID 及建立與更新時間公開。前端送出前須提醒使用者勿在標題或描述填寫個資，聯絡方式請填寫在專用欄位。
 - 聯絡方式、回報帳號與隱藏資訊不出現在任何回應。
 - 初始狀態為 `OPEN`，另有 `IN_PROGRESS`、`COMPLETED`。公開範圍預設為 `PUBLIC`。建立時 `updated_at` 等於 `created_at`。資料庫約束檢查文字、狀態、公開範圍和更新時間不得早於建立時間。

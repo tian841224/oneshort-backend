@@ -206,14 +206,11 @@ func TestSeedCLI_ConcurrentRunsCreateOneSet(t *testing.T) {
 func TestSeedCLI_ConcurrentRegistrationSkipsWholeDemoAccount(t *testing.T) {
 	s := newDemoServer(t)
 	ctx := t.Context()
-	// 玩家已占用註冊帳號，但要等 session 解除鎖定才能送出整筆註冊。
+	// 玩家已占用註冊帳號，但要等閘門放行才能提交整筆註冊。
 	tx, err := s.pool.Begin(ctx)
 	require.NoError(t, err)
 	defer func() { _ = testkit.Rollback(tx) }()
-	_, err = tx.Exec(ctx, `LOCK TABLE identity.sessions IN SHARE MODE`)
-	require.NoError(t, err)
-	var blocker int
-	require.NoError(t, tx.QueryRow(ctx, `SELECT pg_backend_pid()`).Scan(&blocker))
+	blocker := s.holdInserts(t, tx, "identity.accounts", "NEW.account_name = 'DEMO01'")
 	registered := make(chan result, 1)
 	go func() {
 		defer close(registered)
@@ -221,7 +218,7 @@ func TestSeedCLI_ConcurrentRegistrationSkipsWholeDemoAccount(t *testing.T) {
 			`{"intent":"register","account_name":"DEMO01","pin":"5678"}`)
 		registered <- r
 	}()
-	registrationPID := s.waitForPartyQueryLock(t, blocker, "identity.sessions")
+	registrationPID := s.waitForPartyQueryLock(t, blocker, "identity.accounts")
 
 	var out, stderr bytes.Buffer
 	seeded := make(chan int, 1)

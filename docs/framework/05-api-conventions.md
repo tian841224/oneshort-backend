@@ -153,6 +153,7 @@ type Error struct {
 - 不是 `*apperr.Error` 的錯誤一律視為 500：回應只有 `SYSTEM_INTERNAL_ERROR`，完整錯誤寫日誌（含 request ID）。**絕不**把內部錯誤訊息回給客戶端。
 - 錯誤碼格式為 `<範圍>_<原因>`（由 `scripts/archcheck` 檢查），前端據此判斷。命名規則見 [02 §3](02-project-layout.md#3-命名規則)。
 - 平台層固定錯誤碼定義在 `internal/platform/apperr/codes.go`，依 YAGNI 原則隨對應功能用到時新增；目前常用錯誤碼包含 `ACCESS_SESSION_REQUIRED`、`ACCESS_MEMBER_REQUIRED`、`ACCESS_ORIGIN_REJECTED`、`REQUEST_VALIDATION_FAILED`、`REQUEST_NOT_FOUND`、`REQUEST_METHOD_NOT_ALLOWED`、`REQUEST_BODY_TOO_LARGE`、`SYSTEM_INTERNAL_ERROR`、`SYSTEM_SESSION_VERIFYING`（限流、冪等、外部服務不可用等錯誤碼待對應功能實作時補上）。
+- `SYSTEM_SESSION_VERIFYING`（503，`Retry-After: 1`）表示暫時無法確認登入狀態，**不代表已登出**，回應不清除 cookie。Redis 連不上時，需要登入的路由、帶有 session cookie 的公開寫入，以及登入、建立訪客與 Discord 授權相關路由都回這個錯誤。帶有 cookie 的公開 GET 改以未登入身分回應，只有本人看得到的欄位依未登入處理。結果會綁定呼叫者的公開 GET 在路由設定 `RequireVerifiedSession`，同樣回 503。沒有 cookie 的請求不需查 session，不受影響。
 - 閒置提醒的隊伍已不存在、已關閉或操作者已離隊時，`POST /parties/{partyId}/liveness` 回 404 `PARTY_IDLE_ACTION_EXPIRED`，前端靜默處理。
 
 ### 5.2 Kind 與 HTTP 狀態對照

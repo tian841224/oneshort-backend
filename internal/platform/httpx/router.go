@@ -42,6 +42,9 @@ type Route struct {
 	// IdempotentWithSession 讓依 IP 限流的公開寫入路由在有 session 時處理冪等鍵。
 	// 設在其他路由時，Mount 會回傳錯誤。
 	IdempotentWithSession bool
+	// RequireVerifiedSession 讓公開讀取在暫時無法驗證 session 時回 503，不以匿名身分繼續。
+	// 處理結果會綁定呼叫者身分的路由要設定。
+	RequireVerifiedSession bool
 	// AuthorizeReplay 在重放已完成的相同請求前檢查當前權限。只回傳錯誤，不執行寫入或輸出回應。
 	AuthorizeReplay HandlerFunc
 	// ReplayVersion 區分無法相互重放的回應契約。空值保留原有的請求識別方式。
@@ -157,7 +160,9 @@ func Mount(group gin.IRoutes, opts MountOptions, routes []Route) error {
 		if opts.Contract != nil {
 			handler = markHandlerRan(handler)
 		}
-		sessMW := session(opts.Resolver, parser, ew, opts.TrustedProxyHops, rt.ExplicitSessionCookie)
+		// 會換發 session 或綁定呼叫者的路由必須知道呼叫者是誰，不能以匿名身分繼續。
+		anonymousOnOutage := rt.Access == AccessPublic && !write && !rt.SessionChanged && !rt.RequireVerifiedSession
+		sessMW := session(opts.Resolver, parser, ew, opts.TrustedProxyHops, rt.ExplicitSessionCookie, anonymousOnOutage)
 		accessMW := requireAccess(rt.Access, ew)
 		var chain []gin.HandlerFunc
 		if publicByIP {

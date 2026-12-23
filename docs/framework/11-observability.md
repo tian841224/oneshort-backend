@@ -129,7 +129,8 @@ Demo 採用「一直保持喚醒」：每 5 分鐘的外部檢查與每分鐘的
 |---|---|---|---|
 | 服務無法連線 | Synthetic Monitoring `probe_success == 0`（frontend、backend） | 正式 4 分鐘；Demo 10 分鐘（連續 2 次檢查失敗） | critical（正式）／warning（Demo） |
 | PostgreSQL 無法連線 | `postgres_available == 0`（含 Supabase 專案暫停） | 2 分鐘 | critical |
-| Redis 無法連線 | `redis_available == 0` | 5 分鐘 | warning（推播暫停，在線查詢回 0。暫存遺失可能使尚未彙整的峰值偏低或缺日，已保存的快照不受影響） |
+| Redis 無法連線 | `redis_available == 0` | 5 分鐘 | critical（無法登入，需要登入的功能回 503。推播暫停，在線查詢回 0。資料遺失時所有人須重新登入，也可能使尚未彙整的峰值偏低或缺日，已保存的快照不受影響） |
+| Redis 記憶體接近上限（正式） | `redis_memory_used_bytes / redis_memory_max_bytes > 0.7` | 10 分鐘 | critical（用完後無法登入、註冊與建立訪客，處理步驟見 [09 §6.3](09-operations.md#63-redis-記憶體接近上限)） |
 | 5xx 比例過高 | 5 分鐘內 5xx 比例：正式 > 1%，Demo > 5% | 5 分鐘 | critical |
 | 即時管線積壓 | `outbox_oldest_unpublished_seconds > 30` | 2 分鐘 | critical |
 | 排程工作失敗 | 15 分鐘內 `job_runs_total{status=~"FAILED\|PARTIAL"}` 增加 | 立即 | warning |

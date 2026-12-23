@@ -13,9 +13,9 @@
 
 | 草稿 | 標題 | 範圍 |
 |---|---|---|
-| [ADR-DRAFT-01](ADR-DRAFT-01-postgresql-single-source-of-truth.md) | 所有隊伍資料統一由 PostgreSQL 管理 | party、guide、messaging |
+| [ADR-DRAFT-01](ADR-DRAFT-01-postgresql-single-source-of-truth.md) | 所有隊伍資料統一由 PostgreSQL 管理（Redis 可清空的部分由 ADR-DRAFT-48 取代） | party、guide、messaging |
 | [ADR-DRAFT-02](ADR-DRAFT-02-disposable-guest-accounts.md) | 訪客改為拋棄式訪客帳號（訪客生命週期部分由 ADR-DRAFT-23 取代） | identity、party |
-| [ADR-DRAFT-03](ADR-DRAFT-03-sliding-server-side-sessions.md) | 伺服器端不透明 session 與滑動到期 | identity、platform |
+| [ADR-DRAFT-03](ADR-DRAFT-03-sliding-server-side-sessions.md) | 伺服器端不透明 session 與滑動到期（儲存位置、撤銷方式與主機快取由 ADR-DRAFT-48 取代） | identity、platform |
 | [ADR-DRAFT-04](ADR-DRAFT-04-modular-monolith-single-binary.md) | 模組化單體、單一 binary、每模組一個 schema（決策第 2 點已被 ADR-DRAFT-14 取代） | 全系統 |
 | [ADR-DRAFT-05](ADR-DRAFT-05-simplified-realtime-pipeline.md) | 簡化即時管線：outbox → Redis Pub/Sub，通知同步寫入（通知偏好規則由 ADR-DRAFT-36 取代） | platform、messaging |
 | [ADR-DRAFT-06](ADR-DRAFT-06-contract-first-openapi.md) | OpenAPI 契約優先與 problem+json（已被 ADR-DRAFT-12／13 部分取代；保留 problem+json 與錯誤碼規則） | 全 API |
@@ -33,7 +33,7 @@
 | [ADR-DRAFT-18](ADR-DRAFT-18-ci-auto-fix-and-merge.md) | CI 自動修正審查發現並自動合併（實作由 ADR-DRAFT-22 取代） | CI |
 | [ADR-DRAFT-19](ADR-DRAFT-19-account-party-exclusivity.md) | 同帳號的角色只能在同一支即時隊伍佔位（訪客生命週期部分由 ADR-DRAFT-23 取代） | party、identity |
 | [ADR-DRAFT-20](ADR-DRAFT-20-party-chat-visibility.md) | 依連續在隊期間限制隊聊歷史與即時訊息（訪客生命週期及離隊撤銷時機分別由 ADR-DRAFT-23、42 取代） | party、messaging、realtime |
-| [ADR-DRAFT-21](ADR-DRAFT-21-session-lock-and-party-notifications.md) | 讓隊伍操作等鎖時仍能寫入收件帳號的通知（訪客生命週期部分由 ADR-DRAFT-23 取代，會員合併部分隨 C173 移除） | identity、party、messaging |
+| [ADR-DRAFT-21](ADR-DRAFT-21-session-lock-and-party-notifications.md) | 讓隊伍操作等鎖時仍能寫入收件帳號的通知（訪客生命週期部分由 ADR-DRAFT-23 取代，會員合併部分隨 C173 移除，交易內核對 session 由 ADR-DRAFT-48 取代） | identity、party、messaging |
 | [ADR-DRAFT-22](ADR-DRAFT-22-shared-ai-pr-workflow.md) | 以固定版本的共用流程執行 AI PR 自動化 | CI |
 | [ADR-DRAFT-23](ADR-DRAFT-23-guest-lifecycle.md) | 分開處理訪客註冊與訪客身分結束 | identity、party、messaging、app |
 | [ADR-DRAFT-24](ADR-DRAFT-24-idempotent-replay-authorization.md) | 在重放配對回應前重驗目前職務 | platform/httpx、guild |
@@ -58,7 +58,8 @@
 | [ADR-DRAFT-44](ADR-DRAFT-44-discord-upgrade-confirmation.md) | Discord 先辨認身分，再由原訪客確認角色並升級 | identity、HTTP 契約 |
 | [ADR-DRAFT-45](ADR-DRAFT-45-player-code-lock.md) | 玩家代碼撞碼時避免資料庫記錄鍵值 | identity、資料庫鎖 |
 | [ADR-DRAFT-46](ADR-DRAFT-46-account-name-login.md) | 註冊帳號放在帳號資料表，與遊戲角色分開 | identity、HTTP 契約、資料庫鎖 |
-| [ADR-DRAFT-47](ADR-DRAFT-47-remove-admin.md) | 管理功能移到獨立後台，本服務只保留封禁檢查與公開內容（取代 ADR-DRAFT-26、30） | identity、moderation、party、guild、platform/httpx |
+| [ADR-DRAFT-47](ADR-DRAFT-47-remove-admin.md) | 管理功能移到獨立後台，本服務只保留封禁檢查與公開內容（取代 ADR-DRAFT-26、30，封禁後登出的步驟由 ADR-DRAFT-48 取代） | identity、moderation、party、guild、platform/httpx |
+| [ADR-DRAFT-48](ADR-DRAFT-48-redis-sessions.md) | 登入 session 只存 Redis，封禁後立刻登出（部分取代 ADR-DRAFT-01、03、47） | identity、platform、部署設定 |
 
 ## 新增 ADR 的時機
 

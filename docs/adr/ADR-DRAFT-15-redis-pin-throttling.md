@@ -43,7 +43,7 @@
 
 **代價**
 - 預扣沒有獨立 ID：Redis 已執行預扣但回應逾時，或退回呼叫失敗時，該次計數會留到視窗結束，正確 PIN 也可能因此累積在來源層。要消除需要預扣 ID 與冪等退回，成本與效益不成比例，接受此限制。
-- Redis 重啟、清空或 `allkeys-lru` 淘汰該 key 時，進行中的 PIN 失敗計數與鎖定會重置；在 Redis 斷線退回期間，多個 `api` 實例各自累計單機記憶體計數（由 HTTP 層 `login` 限流與 `bcrypt` 計算時間共同兜底）。
+- Redis 資料遺失時，進行中的 PIN 失敗計數與鎖定會重置（正式環境自 [ADR-DRAFT-48](ADR-DRAFT-48-redis-sessions.md) 起開啟 AOF 並設為 `noeviction`，重啟最多約遺失最後 1 秒，也不會被淘汰）；在 Redis 斷線退回期間，多個 `api` 實例各自累計單機記憶體計數（由 HTTP 層 `login` 限流與 `bcrypt` 計算時間共同兜底）。
 
 ## 驗證方式
 

@@ -1478,3 +1478,13 @@
 - **未完成／已知限制**　快速加入後兩位收件人的通知筆數及重送結果仍需手動補驗。未變更 CI、API 或前端契約。
 - **做了哪些小型決定**　將套件累計耗時、單一案例阻塞及環境錯誤分開說明，保留原有的本機驗證範圍。
 - **下一步**　交接含 OS-44 的契約時核對使用端固定版本，列出移除的管理端操作與 `is_admin` 欄位。
+
+## 2026-12-23 — OS-46 登入 session 改存 Redis，封禁後立刻登出
+
+- **分支／PR**　`feat/os-46-redis-session`，由 `develop` 的 `f3ef5bf` 建立。
+- **完成**　Redis 成為 session 唯一來源，每個請求直接查詢，移除 `identity.sessions`、主機快取與 `identity.session-purge`。獨立後台封禁後刪除 `identity:account-sessions:<帳號ID>` 並發布 `account.sessions_revoked`，所有裝置立刻登出、WebSocket 斷線。Redis 連不上時回 503 `SYSTEM_SESSION_VERIFYING`，公開 GET 以未登入身分回應，訪客過期排程跳過整輪。寫入功能在交易前檢查 session，交易內只重驗帳號狀態、種類與角色歸屬。正式環境的 Redis 開啟 AOF、設為 `noeviction` 並要求密碼（新增 `REDIS_PASSWORD`）。新增 migration `20261223063000`。
+- **未完成／已知限制**　上線時所有人須重新登入，且必須先停止全部舊版執行個體。Demo 的免費 Redis 不存檔，重啟後所有人須重新登入。Redis 當機最多約遺失最後 1 秒的變更。獨立後台如何連到 Redis 尚未規劃。訪客離線後最多延遲約 5 分鐘才從可私訊對象中排除。
+- **做了哪些小型決定**　C183 與 ADR-DRAFT-48 記錄儲存格式、撤銷順序與後台約定。變更 PIN 改為先撤銷 session 再寫入新 PIN，提交後再撤銷一次，失敗時回 503。進行中的請求沿用送出當下的目前角色。不限制每個帳號的登入數，改以記憶體告警處理，session 保存的 User-Agent 縮短為 256 字。
+- **測試調整**　等鎖期間 session 到期或撤銷的案例，改為驗證等鎖期間帳號結束。移除主機快取、每日清理與 session 資料表約束的測試，因為對應功能已不存在。
+- **驗證**　程式審查與資安審查通過。`agent-workflow final-check` 通過，內容與 `make check` 逐項等價。整合測試在 Linux 容器內以 `-race` 執行，`internal/app` 503 個與 `internal/identity` 150 個測試全數執行，其中 Redis 重啟與記憶體用完兩個測試需要 Docker，改在 Windows 本機執行並通過。
+- **下一步**　前端確認 503 `SYSTEM_SESSION_VERIFYING` 不可當成登出處理，變更 PIN 收到時須提示新 PIN 可能已生效。獨立後台依約定接入封禁登出。

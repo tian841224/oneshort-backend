@@ -13,7 +13,7 @@ covers:
 
 # ADR-DRAFT-28　依 IP 限流的公開回報可為登入者處理冪等鍵
 
-- 狀態　草稿，補充 [ADR-DRAFT-24](ADR-DRAFT-24-idempotent-replay-authorization.md)。管理端更新回報的部分已由 [ADR-DRAFT-47](ADR-DRAFT-47-remove-admin.md) 移除
+- 狀態　草稿，補充 [ADR-DRAFT-24](ADR-DRAFT-24-idempotent-replay-authorization.md)。管理端更新回報的部分已由 [ADR-DRAFT-47](ADR-DRAFT-47-remove-admin.md) 移除。session 改在交易前檢查（[ADR-DRAFT-48](ADR-DRAFT-48-redis-sessions.md)），已撤銷的 session 視為匿名提交，交易內仍重驗帳號狀態
 - 日期　2026-12-15
 - 範圍　platform/httpx、moderation
 

@@ -1,12 +1,13 @@
 //go:build integration
 
 // 用途：建立訪客的整合測試（需要真的 PostgreSQL，執行 `make test-integration`）：
-// 成功時三張表的內容、資料庫只存 token 雜湊、職業不存在與已登入時不寫入任何資料、並發建立互不影響。
+// 成功時的帳號、角色與 session 內容、只存 token 雜湊、職業不存在與已登入時不寫入任何資料、並發建立互不影響。
 
 package identity_test
 
 import (
 	"context"
+	"encoding/hex"
 	"io"
 	"log/slog"
 	"net/netip"
@@ -28,12 +29,12 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
-// newModule 建立 identity 與寫好參照資料的測試資料庫，廣播用不連 Redis 的 fake。
+// newModule 建立 identity 與寫好參照資料的測試資料庫，廣播用 fake 記錄。
 func newModule(t *testing.T) (*identity.Module, *db.Pool, *testkit.Clock) {
 	t.Helper()
 	pool := newDB(t)
 	clk := testkit.NewClock()
-	return newInstance(pool, clk, &recordingBroadcaster{}), pool, clk
+	return newInstance(t, pool, clk, &recordingBroadcaster{}), pool, clk
 }
 
 // newDB 建立寫好參照資料的測試資料庫（角色的職業外鍵指向 catalog.job_classes）。
@@ -49,21 +50,23 @@ func newDB(t *testing.T) *db.Pool {
 	return pool
 }
 
-// newInstance 在既有資料庫上建立一個 identity 模組（模擬一個 api 實例，各自有 session 快取）。
-func newInstance(pool *db.Pool, clk *testkit.Clock, b identity.SessionBroadcaster) *identity.Module {
+// newInstance 在既有資料庫上建立一個 identity 模組，模擬一個 api 實例；所有實例共用同一個 Redis。
+func newInstance(t *testing.T, pool *db.Pool, clk *testkit.Clock, b identity.SessionBroadcaster) *identity.Module {
+	t.Helper()
+	rdb := testkit.NewRedis(t)
 	return identity.New(identity.Deps{
-		Pool: pool, Tx: db.NewRunner(pool, db.Hooks{}), Clock: clk,
+		Pool: pool, Tx: db.NewRunner(pool, db.Hooks{}), Redis: rdb, Clock: clk,
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Sessions: b,
-		Outbox:    outbox.NewWriter(clk),
-		PINPepper: "test-pin-pepper",
+		Outbox:            outbox.NewWriter(clk),
+		PINPepper:         "test-pin-pepper",
+		PINThrottlePrefix: uniqueThrottlePrefix(t, rdb),
 	})
 }
 
-// recordingBroadcaster 是 SessionBroadcaster 的手寫 fake：記下廣播的 session 與帳號，不連 Redis。
+// recordingBroadcaster 是 SessionBroadcaster 的手寫 fake：記下廣播的 session，不連 Redis。
 type recordingBroadcaster struct {
-	mu                  sync.Mutex
-	revoked             []uuid.UUID
-	invalidatedAccounts []uuid.UUID
+	mu      sync.Mutex
+	revoked []uuid.UUID
 }
 
 func (b *recordingBroadcaster) PublishSessionRevoked(_ context.Context, sessionID uuid.UUID) error {
@@ -73,23 +76,10 @@ func (b *recordingBroadcaster) PublishSessionRevoked(_ context.Context, sessionI
 	return nil
 }
 
-func (b *recordingBroadcaster) PublishAccountSessionsInvalidated(_ context.Context, accountID uuid.UUID) error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.invalidatedAccounts = append(b.invalidatedAccounts, accountID)
-	return nil
-}
-
 func (b *recordingBroadcaster) sessions() []uuid.UUID {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return slices.Clone(b.revoked)
-}
-
-func (b *recordingBroadcaster) accounts() []uuid.UUID {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return slices.Clone(b.invalidatedAccounts)
 }
 
 func validInput() identity.CreateGuestInput {
@@ -137,24 +127,19 @@ func TestCreateGuest_CreatesAccountCharacterAndSession(t *testing.T) {
 	require.Equal(t, int16(120), lvl)
 	require.True(t, primary)
 
-	var current uuid.UUID
-	var expires time.Time
-	var absolute *time.Time
-	var ua string
-	var ip netip.Addr
-	require.NoError(t, pool.QueryRow(ctx,
-		`SELECT current_character_id, expires_at, absolute_expires_at, user_agent, ip FROM identity.sessions WHERE token_hash = $1 AND account_id = $2`,
-		crypto.HashToken(out.Token), out.AccountID).Scan(&current, &expires, &absolute, &ua, &ip))
-	require.Equal(t, out.CharacterID, current)
-	require.True(t, out.ExpiresAt.Equal(expires))
-	require.Nil(t, absolute, "訪客沒有絕對上限")
-	require.Equal(t, "Mozilla/5.0", ua)
-	require.Equal(t, netip.MustParseAddr("203.0.113.7"), ip)
-
-	var plain int
-	require.NoError(t, pool.QueryRow(ctx,
-		`SELECT count(*) FROM identity.sessions WHERE token_hash = convert_to($1, 'UTF8')`, out.Token).Scan(&plain))
-	require.Zero(t, plain, "資料庫只存 token 的雜湊")
+	rdb := testkit.NewRedis(t)
+	p, err := m.Resolve(ctx, out.Token)
+	require.NoError(t, err)
+	require.Equal(t, out.CharacterID, p.CharacterID)
+	require.Equal(t, map[uuid.UUID]time.Time{p.SessionID: out.ExpiresAt.UTC()}, testkit.AccountSessions(t, rdb, out.AccountID))
+	fields := testkit.SessionFields(t, rdb, p.SessionID)
+	require.Equal(t, "Mozilla/5.0", fields["user_agent"])
+	require.Equal(t, "203.0.113.7", fields["ip"])
+	require.Empty(t, fields["abs"], "訪客沒有絕對上限")
+	require.Equal(t, hex.EncodeToString(crypto.HashToken(out.Token)), fields["hash"])
+	for name, value := range fields {
+		require.NotContains(t, value, out.Token, "%s 不能存 token 原文", name)
+	}
 }
 
 func TestCreateGuest_UnknownJobClassWritesNothing(t *testing.T) {
@@ -166,7 +151,7 @@ func TestCreateGuest_UnknownJobClassWritesNothing(t *testing.T) {
 
 	testkit.RequireCode(t, err, identity.ErrProfileInvalid.Code)
 	require.Equal(t, identity.GuestSession{}, out, "失敗時回傳零值")
-	for _, table := range []string{"accounts", "characters", "sessions"} {
+	for _, table := range []string{"accounts", "characters"} {
 		require.Zerof(t, count(t, pool, table), "%s 不能留下資料", table)
 	}
 }
@@ -218,7 +203,7 @@ func TestCreateGuest_ConcurrentCreationsAreIndependent(t *testing.T) {
 	}
 	require.Len(t, accounts, n)
 	require.Len(t, tokens, n)
-	for _, table := range []string{"accounts", "characters", "sessions"} {
+	for _, table := range []string{"accounts", "characters"} {
 		require.Equalf(t, n, count(t, pool, table), "%s 每次建立恰好一列", table)
 	}
 }

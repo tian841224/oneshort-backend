@@ -111,8 +111,9 @@ func TestLobbyChatRoleAndRetention(t *testing.T) {
 	now := c.Clock.Now()
 	actor := s.registerWithCharacter(t, "LOBBY25", `{"player_code":"TEST0059","name":"角色","job_class_id":100,"level":50}`)
 	member := dialTestWS(t, srv, actor.token)
-	_, err := c.Pool.Exec(ctx, "UPDATE identity.sessions SET current_character_id = NULL WHERE account_id = $1", s.membershipAccount(t, actor))
+	p, err := c.Identity.Resolve(ctx, actor.token)
 	require.NoError(t, err)
+	testkit.SetSessionCharacter(t, c.Redis, p, uuid.Nil)
 	require.Equal(t, "IDENTITY_CURRENT_CHARACTER_REQUIRED", lobbyWSCall(t, ctx, member, map[string]string{
 		"op": "chat.send", "room": "lobby", "ref": "missing", "client_msg_id": uuid.Must(uuid.NewV7()).String(), "body": "你好",
 	}).Code)

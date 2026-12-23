@@ -16,7 +16,7 @@ import (
 
 const (
 	// invalidSessionWindow 與上限限制單一來源 IP 每分鐘可觸發的無效 cookie 解析次數，
-	// 避免攻擊者以隨機合法格式 cookie 繞過路由限流直打資料庫。
+	// 避免攻擊者以隨機合法格式 cookie 繞過路由限流直打 Redis。
 	invalidSessionWindow     = time.Minute
 	invalidSessionMaxPerIP   = 20
 	invalidSessionMaxEntries = 10_000
@@ -156,7 +156,7 @@ func (g *invalidSessionGuard) record(ipKey string) {
 type SessionParser struct {
 	resolver Resolver
 
-	// 同一把鎖保護額度、無效記錄與進行中的查詢。等候或查資料庫時不持鎖。
+	// 同一把鎖保護額度、無效記錄與進行中的查詢。等候或查詢時不持鎖。
 	mu           sync.Mutex
 	guard        *invalidSessionGuard
 	knownInvalid *knownInvalidTokens
@@ -164,9 +164,10 @@ type SessionParser struct {
 }
 
 type sessionLookup struct {
-	done  chan struct{}
-	err   error
-	retry bool
+	done   chan struct{}
+	result Principal
+	err    error
+	retry  bool
 }
 
 // NewSessionParser 建立可供多個請求共用的 session 解析器，resolver 與 clk 必須非 nil。
@@ -186,6 +187,8 @@ func (p *SessionParser) Resolve(ctx context.Context, token, ipKey string) (Princ
 		return Principal{}, nil
 	}
 	key := sha256.Sum256([]byte(token))
+	// 等過一次查詢後，再遇到的查詢都在這個請求抵達之後才開始，讀到的有效身分可以共用。
+	waited := false
 	for {
 		if err := ctx.Err(); err != nil {
 			return Principal{}, err
@@ -217,6 +220,10 @@ func (p *SessionParser) Resolve(ctx context.Context, token, ipKey string) (Princ
 			if !call.retry {
 				return Principal{}, call.err
 			}
+			if waited && call.result.HasSession() {
+				return call.result, nil
+			}
+			waited = true
 		}
 	}
 }
@@ -240,7 +247,7 @@ func (p *SessionParser) lookup(ctx context.Context, token, ipKey string, key [sh
 		call.retry = ctx.Err() != nil
 		return Principal{}, err
 	}
-	// 只共用匿名結果。有效身分可能在等待期間遭撤銷或切角，等待者須透過同一入口重讀現行快取。
-	call.retry = result.HasSession()
+	// 匿名結果可直接共用。有效身分可能在查詢途中遭撤銷或切角，查詢開始後才抵達的請求須重新查詢。
+	call.result, call.retry = result, result.HasSession()
 	return result, nil
 }

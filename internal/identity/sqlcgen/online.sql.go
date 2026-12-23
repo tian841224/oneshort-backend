@@ -7,7 +7,6 @@ package sqlcgen
 
 import (
 	"context"
-	"time"
 
 	"github.com/google/uuid"
 )
@@ -15,14 +14,13 @@ import (
 const listOnlineCharacters = `-- name: ListOnlineCharacters :many
 
 SELECT DISTINCT c.id, c.player_code, c.name, c.job_class_id, c.level
-FROM identity.sessions AS s
+FROM (
+    SELECT unnest($1::uuid[]) AS account_id, unnest($2::uuid[]) AS character_id
+) AS s
 JOIN identity.accounts AS a ON a.id = s.account_id
 JOIN identity.character_profiles_v AS c
-    ON c.id = s.current_character_id AND c.account_id = s.account_id
-WHERE s.id = ANY($1::uuid[])
-  AND s.revoked_at IS NULL
-  AND s.expires_at > $2
-  AND a.guest_expired_at IS NULL
+    ON c.id = s.character_id AND c.account_id = s.account_id
+WHERE a.guest_expired_at IS NULL
   AND a.merged_into IS NULL
   AND c.deleted_at IS NULL
   AND ($3::text IS NULL OR strpos(lower(c.name), lower($3)) > 0)
@@ -35,14 +33,14 @@ LIMIT $8::integer
 `
 
 type ListOnlineCharactersParams struct {
-	SessionIds []uuid.UUID
-	Now        time.Time
-	Name       *string
-	JobClassID *int16
-	MinLevel   *int16
-	MaxLevel   *int16
-	AfterID    *uuid.UUID
-	PageLimit  *int32
+	AccountIds   []uuid.UUID
+	CharacterIds []uuid.UUID
+	Name         *string
+	JobClassID   *int16
+	MinLevel     *int16
+	MaxLevel     *int16
+	AfterID      *uuid.UUID
+	PageLimit    *int32
 }
 
 type ListOnlineCharactersRow struct {
@@ -53,11 +51,12 @@ type ListOnlineCharactersRow struct {
 	Level      int16
 }
 
-// 用途：依即時連線的工作階段取得目前仍可公開的角色，跨分頁及裝置去重。
+// 用途：依線上工作階段的帳號與目前角色取得仍可公開的角色，跨分頁及裝置去重。
+// 兩個陣列依相同位置配對，角色必須仍屬於該工作階段的帳號。
 func (q *Queries) ListOnlineCharacters(ctx context.Context, arg ListOnlineCharactersParams) ([]ListOnlineCharactersRow, error) {
 	rows, err := q.db.Query(ctx, listOnlineCharacters,
-		arg.SessionIds,
-		arg.Now,
+		arg.AccountIds,
+		arg.CharacterIds,
 		arg.Name,
 		arg.JobClassID,
 		arg.MinLevel,

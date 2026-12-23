@@ -31,28 +31,6 @@ func (q *Queries) ClearPrimaryCharacter(ctx context.Context, arg ClearPrimaryCha
 	return err
 }
 
-const clearSessionsCurrentCharacter = `-- name: ClearSessionsCurrentCharacter :execrows
-UPDATE identity.sessions
-SET current_character_id = NULL
-WHERE account_id = $1
-  AND current_character_id = $2
-  AND revoked_at IS NULL
-`
-
-type ClearSessionsCurrentCharacterParams struct {
-	AccountID   uuid.UUID
-	CharacterID *uuid.UUID
-}
-
-// 停用角色時清空該帳號未撤銷 session 對該角色的指向。
-func (q *Queries) ClearSessionsCurrentCharacter(ctx context.Context, arg ClearSessionsCurrentCharacterParams) (int64, error) {
-	result, err := q.db.Exec(ctx, clearSessionsCurrentCharacter, arg.AccountID, arg.CharacterID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const createCharacter = `-- name: CreateCharacter :exec
 INSERT INTO identity.characters (
     id, account_id, name, job_class_id, level, is_primary, created_at, updated_at, player_code
@@ -91,26 +69,22 @@ func (q *Queries) CreateCharacter(ctx context.Context, arg CreateCharacterParams
 }
 
 const findPINUpdateTarget = `-- name: FindPINUpdateTarget :one
-SELECT a.pin_hash
-FROM identity.sessions AS s
-JOIN identity.accounts AS a ON a.id = s.account_id
-WHERE s.id = $1
-  AND s.account_id = $2
-  AND s.revoked_at IS NULL
-  AND s.expires_at > $3
-  AND a.guest_expired_at IS NULL
-  AND a.merged_into IS NULL
+SELECT pin_hash
+FROM identity.accounts
+WHERE id = $1
+  AND kind = $2
+  AND guest_expired_at IS NULL
+  AND merged_into IS NULL
 `
 
 type FindPINUpdateTargetParams struct {
-	SessionID uuid.UUID
 	AccountID uuid.UUID
-	Now       time.Time
+	Kind      string
 }
 
-// 無鎖讀取有效 session 所屬帳號的 PIN 雜湊，於交易外決定是否要驗證舊 PIN；session 失效時查不到列。
+// 無鎖讀取帳號的 PIN 雜湊，於交易外決定是否要驗證舊 PIN；帳號已結束或種類已改變時查不到列。
 func (q *Queries) FindPINUpdateTarget(ctx context.Context, arg FindPINUpdateTargetParams) (*string, error) {
-	row := q.db.QueryRow(ctx, findPINUpdateTarget, arg.SessionID, arg.AccountID, arg.Now)
+	row := q.db.QueryRow(ctx, findPINUpdateTarget, arg.AccountID, arg.Kind)
 	var pin_hash *string
 	err := row.Scan(&pin_hash)
 	return pin_hash, err
@@ -455,34 +429,4 @@ func (q *Queries) UpdateCharacter(ctx context.Context, arg UpdateCharacterParams
 		&i.PlayerCode,
 	)
 	return i, err
-}
-
-const updateSessionCurrentCharacter = `-- name: UpdateSessionCurrentCharacter :execrows
-UPDATE identity.sessions
-SET current_character_id = $1
-WHERE id = $2
-  AND account_id = $3
-  AND revoked_at IS NULL
-  AND expires_at > $4
-`
-
-type UpdateSessionCurrentCharacterParams struct {
-	CharacterID *uuid.UUID
-	ID          uuid.UUID
-	AccountID   uuid.UUID
-	Now         time.Time
-}
-
-// 切換有效 session 的目前使用角色。
-func (q *Queries) UpdateSessionCurrentCharacter(ctx context.Context, arg UpdateSessionCurrentCharacterParams) (int64, error) {
-	result, err := q.db.Exec(ctx, updateSessionCurrentCharacter,
-		arg.CharacterID,
-		arg.ID,
-		arg.AccountID,
-		arg.Now,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
 }

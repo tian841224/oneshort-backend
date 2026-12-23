@@ -380,7 +380,7 @@ func TestPartyGuestConflict_RollbackKeepsGuestLeader(t *testing.T) {
 	_, err := s.pool.Exec(ctx, `CREATE FUNCTION identity.reject_guest_exit() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN RAISE EXCEPTION '拒絕登入提交'; END $$`)
 	require.NoError(t, err)
-	_, err = s.pool.Exec(ctx, `CREATE CONSTRAINT TRIGGER reject_guest_exit AFTER INSERT ON identity.sessions
+	_, err = s.pool.Exec(ctx, `CREATE CONSTRAINT TRIGGER reject_guest_exit AFTER UPDATE OF guest_expired_at ON identity.accounts
 		DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION identity.reject_guest_exit()`)
 	require.NoError(t, err)
 	login := func() result {
@@ -400,7 +400,7 @@ func TestPartyGuestConflict_RollbackKeepsGuestLeader(t *testing.T) {
 	require.Zero(t, s.outboxCount(t, "party.closed", room.ID))
 	require.Zero(t, s.partyRevocations(t, room.ID, guest))
 	require.NotContains(t, s.notificationTypes(t, owner), "party.member_removed")
-	_, err = s.pool.Exec(ctx, `DROP TRIGGER reject_guest_exit ON identity.sessions`)
+	_, err = s.pool.Exec(ctx, `DROP TRIGGER reject_guest_exit ON identity.accounts`)
 	require.NoError(t, err)
 	_, err = s.pool.Exec(ctx, `DROP FUNCTION identity.reject_guest_exit()`)
 	require.NoError(t, err)

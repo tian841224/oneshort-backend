@@ -86,34 +86,14 @@ WHERE id = sqlc.arg(id)
   AND deleted_at IS NULL
 RETURNING id, account_id, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url, player_code;
 
--- name: UpdateSessionCurrentCharacter :execrows
--- 切換有效 session 的目前使用角色。
-UPDATE identity.sessions
-SET current_character_id = sqlc.arg(character_id)
-WHERE id = sqlc.arg(id)
-  AND account_id = sqlc.arg(account_id)
-  AND revoked_at IS NULL
-  AND expires_at > sqlc.arg(now);
-
--- name: ClearSessionsCurrentCharacter :execrows
--- 停用角色時清空該帳號未撤銷 session 對該角色的指向。
-UPDATE identity.sessions
-SET current_character_id = NULL
-WHERE account_id = sqlc.arg(account_id)
-  AND current_character_id = sqlc.arg(character_id)
-  AND revoked_at IS NULL;
-
 -- name: FindPINUpdateTarget :one
--- 無鎖讀取有效 session 所屬帳號的 PIN 雜湊，於交易外決定是否要驗證舊 PIN；session 失效時查不到列。
-SELECT a.pin_hash
-FROM identity.sessions AS s
-JOIN identity.accounts AS a ON a.id = s.account_id
-WHERE s.id = sqlc.arg(session_id)
-  AND s.account_id = sqlc.arg(account_id)
-  AND s.revoked_at IS NULL
-  AND s.expires_at > sqlc.arg(now)
-  AND a.guest_expired_at IS NULL
-  AND a.merged_into IS NULL;
+-- 無鎖讀取帳號的 PIN 雜湊，於交易外決定是否要驗證舊 PIN；帳號已結束或種類已改變時查不到列。
+SELECT pin_hash
+FROM identity.accounts
+WHERE id = sqlc.arg(account_id)
+  AND kind = sqlc.arg(kind)
+  AND guest_expired_at IS NULL
+  AND merged_into IS NULL;
 
 -- name: UpdateAccountPIN :execrows
 -- 變更會員帳號的 PIN 雜湊，註冊帳號不變。

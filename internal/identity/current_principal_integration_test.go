@@ -1,6 +1,6 @@
 //go:build integration
 
-// 用途：驗證讀取授權使用呼叫端的資料庫快照，排除已失效的 session 與帳號。
+// 用途：驗證讀取授權使用呼叫端的資料庫快照，排除已結束的帳號、種類不符的身分與不屬於自己的角色。
 
 package identity_test
 
@@ -9,7 +9,6 @@ import (
 	"io"
 	"log/slog"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -47,7 +46,7 @@ func TestListMyCharacters_GuestUpgradeUsesSingleSnapshot(t *testing.T) {
 	require.NoError(t, err)
 	runner := &afterReadSnapshot{TxRunner: db.NewRunner(pool, db.Hooks{})}
 	reader := identity.New(identity.Deps{
-		Pool: pool, Tx: runner, Clock: clk, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Pool: pool, Tx: runner, Redis: testkit.NewRedis(t), Clock: clk, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Sessions: &recordingBroadcaster{}, PINPepper: "test-pin-pepper",
 	})
 	var member identity.QuickLoginResult
@@ -87,7 +86,7 @@ func TestGetCurrentPrincipal_UsesCallerSnapshot(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, p, got)
 
-		_, err = pool.Exec(ctx, `UPDATE identity.sessions SET current_character_id = NULL WHERE id = $1`, p.SessionID)
+		_, err = pool.Exec(ctx, `UPDATE identity.characters SET deleted_at = created_at, is_primary = false WHERE id = $1`, p.CharacterID)
 		require.NoError(t, err)
 		got, err = m.GetCurrentPrincipal(ctx, tx, p)
 		require.NoError(t, err)
@@ -103,7 +102,7 @@ func TestGetCurrentPrincipal_UsesCallerSnapshot(t *testing.T) {
 	}, got)
 }
 
-func TestGetCurrentPrincipal_RejectsInactiveOrUnrelatedSession(t *testing.T) {
+func TestGetCurrentPrincipal_RejectsInactiveOrUnrelatedIdentity(t *testing.T) {
 	m, pool, clk := newModule(t)
 	ctx := context.Background()
 	_, first := registerMemberPrincipal(t, m, "verify01", "123456", "甲會員")
@@ -116,23 +115,21 @@ func TestGetCurrentPrincipal_RejectsInactiveOrUnrelatedSession(t *testing.T) {
 	}
 	reject(principal.Principal{})
 	mismatch := first
-	mismatch.SessionID = second.SessionID
+	mismatch.AccountID = uuid.New()
 	reject(mismatch)
-	mismatch.SessionID = uuid.New()
+	mismatch = first
+	mismatch.Kind = principal.KindGuest
 	reject(mismatch)
 
-	_, err := pool.Exec(ctx, `UPDATE identity.sessions SET current_character_id = $2 WHERE id = $1`, first.SessionID, second.CharacterID)
-	require.NoError(t, err)
-	got, err := m.GetCurrentPrincipal(ctx, pool, first)
+	borrowed := first
+	borrowed.CharacterID = second.CharacterID
+	got, err := m.GetCurrentPrincipal(ctx, pool, borrowed)
 	require.NoError(t, err)
 	require.Equal(t, uuid.Nil, got.CharacterID, "不可回傳其他帳號的角色")
 
 	_, err = pool.Exec(ctx, `UPDATE identity.accounts SET merged_into = $2 WHERE id = $1`, first.AccountID, second.AccountID)
 	require.NoError(t, err)
 	reject(first)
-	_, err = pool.Exec(ctx, `UPDATE identity.sessions SET revoked_at = $2 WHERE id = $1`, second.SessionID, clk.Now())
-	require.NoError(t, err)
-	reject(second)
 
 	guest := newGuest(t, m)
 	p, err := m.Resolve(ctx, guest.Token)
@@ -147,13 +144,5 @@ func TestGetCurrentPrincipal_RejectsInactiveOrUnrelatedSession(t *testing.T) {
 	require.Equal(t, uuid.Nil, got.CharacterID, "不可回傳已停用的角色")
 	_, err = pool.Exec(ctx, `UPDATE identity.accounts SET guest_expired_at = $2 WHERE id = $1`, p.AccountID, clk.Now())
 	require.NoError(t, err)
-	reject(p)
-
-	now := clk.Now()
-	token, _ := memberSession(t, pool, now, now.Add(time.Minute), now.Add(time.Hour))
-	p, err = m.Resolve(ctx, token)
-	require.NoError(t, err)
-	require.True(t, p.IsMember())
-	clk.Set(now.Add(time.Minute))
 	reject(p)
 }

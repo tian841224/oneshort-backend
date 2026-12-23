@@ -293,6 +293,37 @@ func TestSessionParser_WaiterDoesNotInheritRevokedSession(t *testing.T) {
 	})
 }
 
+func TestSessionParser_WaitersShareLookupStartedAfterArrival(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		valid := principal.Principal{AccountID: uuid.New(), SessionID: uuid.New(), Kind: principal.KindMember}
+		res := &waitingResolver{release: make(chan struct{})}
+		res.tokens = map[string]principal.Principal{"shared": valid}
+		parser := principal.NewSessionParser(res, testkit.NewClock())
+		const requests = 25
+		results := make(chan principal.Principal, requests)
+		for range requests {
+			go func() {
+				p, err := parser.Resolve(t.Context(), "shared", "192.0.2.1")
+				if err != nil {
+					t.Error(err)
+				}
+				results <- p
+			}()
+		}
+		synctest.Wait()
+		// 第一次查詢只供它自己使用，其餘請求共用下一次查詢。
+		for _, answered := range []int{1, requests} {
+			res.release <- struct{}{}
+			synctest.Wait()
+			require.Len(t, results, answered)
+		}
+		for range requests {
+			require.Equal(t, valid, <-results)
+		}
+		require.Equal(t, int32(2), res.lookups.Load())
+	})
+}
+
 func TestSessionParser_SharedErrorIsRetriedOnNextRequest(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		failure := errors.New("db unavailable")

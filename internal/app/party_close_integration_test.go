@@ -246,19 +246,14 @@ func TestPartyClose_CommitFailureKeepsMembershipAndChat(t *testing.T) {
 	require.Equal(t, events, after)
 }
 
-func TestPartyClose_SessionExpiresWhileWaitingForAccount(t *testing.T) {
+func TestPartyClose_AccountEndsWhileWaitingForLock(t *testing.T) {
 	s := newIdentityServer(t)
 	leader := s.member(t, "CLEXP", 80)
 	room, _ := s.createParty(t, leader, createBody(leader.characterID, s.firstRaidTargetID(t)), 201)
-	ctx := t.Context()
-	p, err := s.container.Identity.Resolve(ctx, leader.token)
-	require.NoError(t, err)
-	_, err = s.pool.Exec(ctx, `UPDATE identity.sessions SET expires_at=$1 WHERE id=$2`, s.clk.Now().Add(time.Second), p.SessionID)
-	require.NoError(t, err)
-	r := s.raceOnAccountLock(t, leader, func() result {
+	r := s.endAccountWhileWaiting(t, leader, func() result {
 		r, _ := s.send(t, http.MethodDelete, "/parties/"+room.ID.String(), randomIP(), leader.token, "")
 		return r
-	}, func() { s.clk.Advance(time.Second) })
+	})
 	require.Equal(t, http.StatusUnauthorized, r.status, string(r.body))
 	require.Equal(t, "ACCESS_SESSION_REQUIRED", problem(t, r).Code)
 	require.Equal(t, room.Status, s.partyDetail(t, partyActor{}, room.ID).Status)

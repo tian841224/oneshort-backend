@@ -26,10 +26,6 @@ WHERE a.id = COALESCE($1::uuid, (
       WHERE c.account_id = a.id AND c.deleted_at IS NULL
         AND ($2::uuid IS NULL OR c.id = $2)
   )
-  AND (a.kind = 'MEMBER' OR EXISTS (
-      SELECT 1 FROM identity.sessions AS s
-      WHERE s.account_id = a.id AND s.revoked_at IS NULL AND s.expires_at > $3::timestamptz
-  ))
   AND NOT EXISTS (
       SELECT 1 FROM identity.unlifted_account_bans_v AS b
       WHERE b.account_id = a.id
@@ -44,7 +40,7 @@ type FindDirectAccountParams struct {
 }
 
 // 用途：找出可接收私訊的角色所屬帳號，或確認既有對話的帳號仍有可用角色。
-// 開聊時指定角色，既有對話只需同帳號下仍有啟用角色。
+// 開聊時指定角色，既有對話只需同帳號下仍有啟用角色。離線逾時的訪客由排程標記過期後才排除。
 func (q *Queries) FindDirectAccount(ctx context.Context, arg FindDirectAccountParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, findDirectAccount, arg.AccountID, arg.CharacterID, arg.Now)
 	var id uuid.UUID

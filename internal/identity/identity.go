@@ -26,11 +26,10 @@ type DiscordClient interface {
 	ExchangeAndIdentify(ctx context.Context, code, codeVerifier string) (discord.User, error)
 }
 
-// SessionBroadcaster 通知所有 api 實例某個 session 已撤銷或帳號快取已失效，讓各實例丟掉自己的 session 快取。
-// 只在交易 commit 之後呼叫；失敗時其他實例最多在快取 TTL 後才得知。
+// SessionBroadcaster 通知所有 api 實例某個 session 已撤銷，讓各實例關閉對應的即時連線。
+// 只在 session 已從 Redis 刪除之後呼叫。
 type SessionBroadcaster interface {
 	PublishSessionRevoked(ctx context.Context, sessionID uuid.UUID) error
-	PublishAccountSessionsInvalidated(ctx context.Context, accountID uuid.UUID) error
 }
 
 // PINObserver 記錄 PIN 驗證失敗與節流事件的監控指標（快速登入與變更 PIN 共用）。
@@ -61,10 +60,11 @@ type MessagingLifecycle interface {
 }
 
 // Deps 是 identity 需要的平台元件；完整服務在 Wire 後透過 Validate 檢查必要依賴。
-// Redis 可降級為單機記憶體；PINMetrics 與 key 前綴可依情境設定。
+// PINMetrics 與 key 前綴可依情境設定。
 type Deps struct {
-	Pool       db.Querier
-	Tx         db.TxRunner
+	Pool db.Querier
+	Tx   db.TxRunner
+	// Redis 存放登入 session，未設定時無法登入。PIN 節流與 OAuth 防重放在它中斷時降級為單機記憶體。
 	Redis      redis.Cmdable
 	Clock      clock.Clock
 	Logger     *slog.Logger
@@ -108,7 +108,7 @@ type Module struct {
 	imageQuota       iconfile.Quota
 	oauthState       oauthStateCodec
 	oauthStateGuard  *oauthStateGuard
-	sessions         *sessionCache
+	sessions         *sessionStore
 	trustedProxyHops int
 	allowDevSessions bool
 	parties          PartyLifecycle
@@ -126,7 +126,7 @@ func (m *Module) Wire(parties PartyLifecycle, messaging MessagingLifecycle) {
 
 // Validate 檢查完整服務需要的依賴與帳號生命週期接線。
 func (m *Module) Validate() error {
-	if m.pool == nil || m.tx == nil || m.clock == nil ||
+	if m.pool == nil || m.tx == nil || m.clock == nil || m.sessions.rdb == nil ||
 		m.broadcaster == nil || m.outbox == nil || m.pinPepper == "" ||
 		m.discord == nil || len(m.oauthState.hmacKey) == 0 {
 		return errors.New("identity: 完整服務依賴尚未齊全")
@@ -155,7 +155,7 @@ func New(d Deps) *Module {
 		imageQuota:       d.Limiter,
 		oauthState:       newOAuthStateCodec(d.DiscordClientSecret),
 		oauthStateGuard:  newOAuthStateGuard(d.Redis, d.Clock, logger, d.OAuthStatePrefix),
-		sessions:         newSessionCache(sessionCacheCapacity, sessionCacheTTL),
+		sessions:         &sessionStore{rdb: d.Redis},
 		trustedProxyHops: d.TrustedProxyHops,
 		allowDevSessions: d.AllowDevSessions,
 	}

@@ -28,7 +28,6 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/identity/discord"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/config"
-	"github.com/tian841224/oneshort-backend/internal/platform/crypto"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
 	"github.com/tian841224/oneshort-backend/internal/platform/observability"
@@ -321,7 +320,6 @@ func TestContainer_JobsRegisterAndExecuteInScheduler(t *testing.T) {
 		"platform.outbox-retention",
 		"platform.idempotency-retention",
 		"identity.guest-expiry",
-		"identity.session-purge",
 		"messaging.notification-retention",
 		"messaging.chat-retention",
 		"party.password-grant-retention",
@@ -336,25 +334,12 @@ func TestContainer_JobsRegisterAndExecuteInScheduler(t *testing.T) {
 	now := clk.Now()
 
 	guestID := uuid.Must(uuid.NewV7())
-	_, err := c.Pool.Exec(ctx, `INSERT INTO identity.accounts (id, kind, created_at) VALUES ($1, 'GUEST', $2)`, guestID, now)
+	_, err := c.Pool.Exec(ctx, `INSERT INTO identity.accounts (id, kind, created_at) VALUES ($1, 'GUEST', $2)`, guestID, now.Add(-time.Hour))
 	require.NoError(t, err)
 
 	alreadyExpiredGuestID := uuid.Must(uuid.NewV7())
 	_, err = c.Pool.Exec(ctx, `INSERT INTO identity.accounts (id, kind, created_at, guest_expired_at) VALUES ($1, 'GUEST', $2, $3)`,
 		alreadyExpiredGuestID, now.Add(-2*time.Hour), now.Add(-time.Minute))
-	require.NoError(t, err)
-
-	memberID := uuid.Must(uuid.NewV7())
-	_, err = c.Pool.Exec(ctx, `INSERT INTO identity.accounts (id, kind, created_at) VALUES ($1, 'MEMBER', $2)`, memberID, now)
-	require.NoError(t, err)
-	oldSessionID := uuid.Must(uuid.NewV7())
-	_, oldSessHash, err := crypto.NewToken()
-	require.NoError(t, err)
-	_, err = c.Pool.Exec(ctx, `
-		INSERT INTO identity.sessions (id, token_hash, account_id, created_at, last_seen_at, expires_at, absolute_expires_at)
-		VALUES ($1, $2, $3, $4, $4, $5, $6)`,
-		oldSessionID, oldSessHash, memberID, now.Add(-40*24*time.Hour), now.Add(-8*24*time.Hour), now.Add(50*24*time.Hour),
-	)
 	require.NoError(t, err)
 
 	// 準備一筆待派送 outbox 事件與一筆超過 3 天保留期的歷史事件。
@@ -396,14 +381,6 @@ func TestContainer_JobsRegisterAndExecuteInScheduler(t *testing.T) {
 		}
 		var alreadyExpiredExists bool
 		if err := c.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM identity.accounts WHERE id = $1)`, alreadyExpiredGuestID).Scan(&alreadyExpiredExists); err != nil || alreadyExpiredExists {
-			return false
-		}
-		var oldSessExists bool
-		if err := c.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM identity.sessions WHERE id = $1)`, oldSessionID).Scan(&oldSessExists); err != nil || oldSessExists {
-			return false
-		}
-		var jobSucceeded bool
-		if err := c.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM platform.job_runs WHERE job = 'identity.session-purge' AND status = 'SUCCEEDED')`).Scan(&jobSucceeded); err != nil || !jobSucceeded {
 			return false
 		}
 		var pendingOutbox int64

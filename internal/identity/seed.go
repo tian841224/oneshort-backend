@@ -1,5 +1,5 @@
 // 用途：`oneshort seed` 在同一交易內建立示範帳號、角色、公會與隊伍。
-// 冪等：重複執行時略過已存在的資料，示範訪客只在首次建立時附帶 30 分鐘有效 session。
+// 冪等：重複執行時略過已存在的資料。示範帳號都沒有登入 session，示範訪客約 30 分鐘後由排程結束。
 
 package identity
 
@@ -167,14 +167,12 @@ type validatedDemoCharacter struct {
 }
 
 type validatedDemoAccount struct {
-	id             uuid.UUID
-	kind           principal.Kind
-	accountName    *string
-	pin            string
-	pinHash        *string
-	guestSessionID uuid.UUID
-	guestTokenHash []byte
-	characters     []validatedDemoCharacter
+	id          uuid.UUID
+	kind        principal.Kind
+	accountName *string
+	pin         string
+	pinHash     *string
+	characters  []validatedDemoCharacter
 }
 
 func validateDemoAccounts(accounts []DemoAccount) ([]validatedDemoAccount, error) {
@@ -293,20 +291,10 @@ func (m *Seeder) SeedDemo(ctx context.Context, accounts []DemoAccount) (SeedCoun
 		return SeedCounts{}, err
 	}
 
-	// 交易外預先雜湊 PIN 與產生訪客 session 識別，避免在資料庫交易內消耗 CPU 或重試時重複產生。
+	// 交易外預先雜湊 PIN，避免在資料庫交易內消耗 CPU。
 	hashes := make(map[string]string, len(validated))
 	for i := range validated {
 		if validated[i].kind == principal.KindGuest {
-			_, tokenHash, tokErr := crypto.NewToken()
-			if tokErr != nil {
-				return SeedCounts{}, tokErr
-			}
-			ids, idErr := newIDs(1)
-			if idErr != nil {
-				return SeedCounts{}, idErr
-			}
-			validated[i].guestSessionID = ids[0]
-			validated[i].guestTokenHash = tokenHash
 			continue
 		}
 		h, ok := hashes[validated[i].pin]
@@ -425,18 +413,6 @@ func (m *Seeder) SeedDemo(ctx context.Context, accounts []DemoAccount) (SeedCoun
 				continue
 			}
 
-			if c.created && acc.kind == principal.KindGuest {
-				if err := q.CreateSession(ctx, sqlcgen.CreateSessionParams{
-					ID:                 acc.guestSessionID,
-					TokenHash:          acc.guestTokenHash,
-					AccountID:          acc.id,
-					CurrentCharacterID: &acc.characters[0].id,
-					CreatedAt:          now,
-					ExpiresAt:          now.Add(guestSessionWindow),
-				}); err != nil {
-					return fmt.Errorf("identity.SeedDemo: 建立示範訪客 session 失敗: %w", err)
-				}
-			}
 			if c.created {
 				counts.Accounts++
 			}

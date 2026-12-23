@@ -124,7 +124,7 @@ rules:
 
 **Session 攻擊**
 - Session fixation：攻擊者先取得訪客 cookie 給受害者，受害者快速登入或升級後，舊 token 失效。
-- 登出後重用舊 token → 401；遭封禁帳號在登入、綁定、解除綁定或升級命中封禁後，舊 session → 401，且 WebSocket 被關閉。
+- 登出後重用舊 token → 401；獨立後台封禁並刪除 session 後，所有裝置立刻 401 且 WebSocket 被關閉，未收到通知時也不能再執行 WebSocket 操作（`TestSessionRedis_*`）。遭封禁帳號在登入、綁定、解除綁定或升級命中封禁後，舊 session → 401，且 WebSocket 被關閉。
 - 竄改 cookie（改一個字元、空值、超長值）→ 當作匿名，不得 500。
 - 訪客過期後（`clock.Fake` 推進 30 分鐘）→ 401，訪客佔用的席位被移出。
 
@@ -148,7 +148,7 @@ rules:
 - 具有效看房資格的玩家可訂閱 `party:{id}`，不能訂閱 `party:{id}:chat`。只有待審申請或無隊伍資格的帳號不能訂閱這兩個房間。非公會成員訂閱 `guild:{id}` 要拒絕。
 - 被踢出、退出公會後，同一連線不再收到該房間事件與聊天（`subscription.revoked` 先於後續事件，含聊天快速通道）。
 - 派送者停擺超過 2 分鐘、或 Redis 重啟期間被踢，之後仍不會收到該房間事件：撤銷事件不被丟棄，且 resync 時伺服器收回私密訂閱；客戶端不重新訂閱也收不到。
-- Redis 停止期間因命中封禁而撤銷 session，Redis 恢復後該 session 的 WebSocket 被關閉。
+- Redis 停止期間，需要登入的功能、公開寫入與登入回 503，不清除 cookie，訪客過期排程不處理任何訪客。漏收撤銷通知的 WebSocket 在恢復後被關閉。
 - 監聽 `lobby` 等公開房間，執行公會相關操作後斷言沒有 GUILD 資料出現（[08 §7](08-testing-and-quality.md#7-完成的定義definition-of-done)）。
 - WebSocket 握手帶非白名單 `Origin` → 拒絕。
 

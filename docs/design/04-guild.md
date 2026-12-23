@@ -69,7 +69,7 @@ covers:
 
 ## 3. 授權與鎖
 
-- 公會寫入先在交易內重驗帳號及 session，再鎖公會列 `FOR UPDATE`。只讀職務時用 `FOR SHARE`，改職務或移除成員時對相關會員依帳號 ID 升序取 `FOR UPDATE`，由 domain policy 以最新職務授權。
+- 公會寫入先在交易內重驗帳號，再鎖公會列 `FOR UPDATE`。只讀職務時用 `FOR SHARE`，改職務或移除成員時對相關會員依帳號 ID 升序取 `FOR UPDATE`，由 domain policy 以最新職務授權。
 - 審核先按公會與申請 ID 預讀待審申請人，連同操作者依 ID 鎖帳號。鎖住公會並確認幹部權限後再鎖待審申請。若已結案或申請人與預讀不一致，回 404 `GUILD_JOIN_REQUEST_NOT_FOUND`，重新取得申請後才能審核。
 - 入會前預讀加入方式與密碼雜湊，在交易外預留限流額度並比對密碼。鎖定後重新確認申請人資格，加入方式或密碼雜湊已變更時回 `409 GUILD_JOIN_SETTINGS_CHANGED`，不加入也不送審。人數上限以鎖定後的設定為準。
 - 日期與週期計算一律使用 `kernel/gamecalendar` 的 `Asia/Taipei` 遊戲時區。

@@ -29,7 +29,6 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/identity/discord"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/config"
-	"github.com/tian841224/oneshort-backend/internal/platform/crypto"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
 	"github.com/tian841224/oneshort-backend/internal/testkit"
@@ -918,16 +917,8 @@ func TestPINAPI_RequiresCurrentPINAndForcesRelogin(t *testing.T) {
 
 // 第一次設定 PIN（例如只用 Discord 註冊的會員）不撤銷 session，也不清除 cookie。
 func TestPINAPI_FirstPINKeepsSession(t *testing.T) {
-	s := newIdentityServer(t)
-	now := s.clk.Now()
-	accID, sessID := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
-	tok, hash, err := crypto.NewToken()
-	require.NoError(t, err)
-	_, err = s.pool.Exec(t.Context(), `INSERT INTO identity.accounts (id, kind, created_at) VALUES ($1, 'MEMBER', $2)`, accID, now)
-	require.NoError(t, err)
-	_, err = s.pool.Exec(t.Context(), `INSERT INTO identity.sessions (id, token_hash, account_id, created_at, last_seen_at, expires_at, absolute_expires_at)
-		VALUES ($1, $2, $3, $4, $4, $5, $6)`, sessID, hash, accID, now, now.Add(time.Hour), now.Add(90*24*time.Hour))
-	require.NoError(t, err)
+	s, dc := newIdentityServerWithDiscord(t)
+	tok := requireDiscordLogin(t, s, dc, uuid.NewString())
 
 	r, cookies := s.send(t, http.MethodPut, "/me/pin", randomIP(), tok, `{"pin":"9012","account_name":"FIRSTPIN"}`)
 	require.Equal(t, http.StatusNoContent, r.status, string(r.body))

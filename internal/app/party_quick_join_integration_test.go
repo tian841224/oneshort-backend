@@ -285,18 +285,18 @@ func TestLobbyQuickJoin_InvalidTargetAndMissingCharacter(t *testing.T) {
 	}
 	p, err := s.container.Identity.Resolve(t.Context(), player.token)
 	require.NoError(t, err)
-	_, err = s.pool.Exec(t.Context(), "UPDATE identity.sessions SET current_character_id=NULL WHERE id=$1", p.SessionID)
-	require.NoError(t, err)
+	testkit.SetSessionCharacter(t, s.container.Redis, p, uuid.Nil)
 	require.Equal(t, "IDENTITY_CURRENT_CHARACTER_REQUIRED", problem(t, s.quickJoin(t, player, "{}", 409)).Code)
 	require.Nil(t, s.partyDetail(t, leader, room.ID).Slots[1].Member)
 	require.Zero(t, s.outboxCount(t, "party.member_joined", room.ID))
 }
 
-func TestLobbyQuickJoin_CurrentCharacterAfterLock(t *testing.T) {
+// 送出後才切換角色時，進行中的請求仍使用送出當下的角色，下一個請求才使用新角色。
+func TestLobbyQuickJoin_SwitchWhileWaitingKeepsCharacter(t *testing.T) {
 	s := newIdentityServer(t)
 	leader := s.member(t, "QJLEADER", 80)
 	room, _ := s.createParty(t, leader, createBody(leader.characterID, s.firstRaidTargetID(t)), 201)
-	main := s.member(t, "QJMAIN", 130)
+	main := s.member(t, "QJMAIN", 90)
 	alt := s.leaveAlt(t, main)
 	ctx := t.Context()
 	p, err := s.container.Identity.Resolve(ctx, main.token)
@@ -313,16 +313,13 @@ func TestLobbyQuickJoin_CurrentCharacterAfterLock(t *testing.T) {
 		done <- r
 	}()
 	s.waitForPartyQueryLock(t, pid, "identity.accounts")
-	_, err = tx.Exec(ctx, "UPDATE identity.sessions SET current_character_id=$1 WHERE id=$2", alt.characterID, p.SessionID)
-	require.NoError(t, err)
+	testkit.SetSessionCharacter(t, s.container.Redis, p, alt.characterID)
 	require.NoError(t, tx.Commit(ctx))
 	r := <-done
 	require.Equal(t, 200, r.status, string(r.body))
 	got := s.partyDetail(t, leader, room.ID)
 	require.NotNil(t, got.Slots[1].Member)
-	require.Equal(t, alt.characterID, got.Slots[1].Member.Character.ID)
-	_, err = s.pool.Exec(ctx, "UPDATE identity.sessions SET current_character_id=$1 WHERE id=$2", main.characterID, p.SessionID)
-	require.NoError(t, err)
+	require.Equal(t, main.characterID, got.Slots[1].Member.Character.ID)
 	other := s.member(t, "QJLEAD2", 80)
 	next, _ := s.createParty(t, other, createBody(other.characterID, s.firstRaidTargetID(t), `"slots":[{},{}]`), 201)
 	require.Equal(t, "PARTY_ACTIVITY_CONFLICT", problem(t, s.quickJoin(t, main, "{}", 409)).Code)

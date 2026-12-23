@@ -68,10 +68,6 @@ const insertCharacter = `INSERT INTO identity.characters
 	(id, account_id, player_code, name, job_class_id, level, is_primary, created_at, updated_at)
 	VALUES ($1, $2, $3, $4, $5, $6, $7, now(), now())`
 
-const insertSession = `INSERT INTO identity.sessions
-	(id, token_hash, account_id, current_character_id, created_at, last_seen_at, expires_at, absolute_expires_at)
-	VALUES ($1, $2, $3, $4, $5, $5, $6, $7)`
-
 func newID() uuid.UUID { return uuid.Must(uuid.NewV7()) }
 
 func token(b byte) []byte { return []byte(strings.Repeat(string(rune(b)), 32)) }
@@ -198,7 +194,6 @@ func TestIdentitySchema_AccountNameMigration(t *testing.T) {
 // TestIdentitySchema_RejectsInvalidRows：每個情境寫入一筆違規資料，必須被指定的約束擋下。
 func TestIdentitySchema_RejectsInvalidRows(t *testing.T) {
 	pool := identityDB(t)
-	day := 24 * time.Hour
 
 	type check func(error, string) bool
 	cases := []struct {
@@ -317,25 +312,6 @@ func TestIdentitySchema_RejectsInvalidRows(t *testing.T) {
 		{"每個帳號最多一個未刪除的主角色", "characters_account_primary_uq", db.IsUniqueViolation, func(tx pgx.Tx, f fixture) error {
 			return exec(tx, insertCharacter, newID(), f.member, nil, "第二個主角", jobClassID, 1, true)
 		}},
-		{"session token 雜湊必須是 32 bytes", "sessions_token_hash_ck", db.IsCheckViolation, func(tx pgx.Tx, f fixture) error {
-			return exec(tx, insertSession, newID(), []byte("short"), f.guest, nil, now, now.Add(day), nil)
-		}},
-		{"session token 雜湊不能重複", "sessions_token_hash_uq", db.IsUniqueViolation, func(tx pgx.Tx, f fixture) error {
-			if err := exec(tx, insertSession, newID(), token('a'), f.guest, nil, now, now.Add(day), nil); err != nil {
-				return err
-			}
-			return exec(tx, insertSession, newID(), token('a'), f.member, nil, now, now.Add(day), nil)
-		}},
-		{"session 到期時間不能超過絕對上限", "sessions_expires_at_ck", db.IsCheckViolation, func(tx pgx.Tx, f fixture) error {
-			return exec(tx, insertSession, newID(), token('b'), f.member, nil, now, now.Add(91*day), now.Add(90*day))
-		}},
-		{"user agent 最多 512 字", "sessions_user_agent_ck", db.IsCheckViolation, func(tx pgx.Tx, f fixture) error {
-			id := newID()
-			if err := exec(tx, insertSession, id, token('c'), f.guest, nil, now, now.Add(day), nil); err != nil {
-				return err
-			}
-			return exec(tx, `UPDATE identity.sessions SET user_agent = $2 WHERE id = $1`, id, strings.Repeat("x", 513))
-		}},
 		{"封禁到期時間要晚於建立時間", "bans_banned_until_ck", db.IsCheckViolation, func(tx pgx.Tx, _ fixture) error {
 			return exec(tx, `INSERT INTO identity.bans (id, provider, subject, banned_until, created_at)
 				VALUES ($1, 'DISCORD', '1', $2, $2)`, newID(), now)
@@ -366,8 +342,7 @@ func TestIdentitySchema_AcceptsBoundaryValues(t *testing.T) {
 		// 主角色軟刪除後，可以再指定新的主角色。
 		mustExec(t, tx, `UPDATE identity.characters SET deleted_at = now() WHERE id = $1`, f.memberChar)
 		mustExec(t, tx, insertCharacter, newID(), f.member, nil, "新主角", jobClassID, 50, true)
-		// 訪客沒有絕對上限；已解除的封禁不影響同一個登入方式再被封禁。
-		mustExec(t, tx, insertSession, newID(), token('e'), f.guest, f.guestChar, now, now.Add(24*time.Hour), nil)
+		// 已解除的封禁不影響同一個登入方式再被封禁。
 		mustExec(t, tx, `INSERT INTO identity.bans (id, provider, subject, created_at, lifted_at, lifted_by)
 			VALUES ($1, 'DISCORD', '9', $2, $2, $3)`, newID(), now, f.member)
 		mustExec(t, tx, `INSERT INTO identity.bans (id, provider, subject, created_at) VALUES ($1, 'DISCORD', '9', $2)`, newID(), now)
@@ -435,14 +410,13 @@ func TestIdentitySchema_DropMergeIntentsDownRestoresTable(t *testing.T) {
 	}
 }
 
-// TestIdentitySchema_DeletingAccountCascades：刪除帳號（訪客清除）時，角色、登入方式、session 一起刪除；
+// TestIdentitySchema_DeletingAccountCascades：刪除帳號（訪客清除）時，角色、登入方式一起刪除；
 // 指向它的封禁者設為空。
 func TestIdentitySchema_DeletingAccountCascades(t *testing.T) {
 	pool := identityDB(t)
 	err := inTx(t, pool, func(tx pgx.Tx, f fixture) error {
 		ctx := context.Background()
 		mustExec(t, tx, `INSERT INTO identity.auth_identities VALUES ($1, $2, 'DISCORD', '1', $3)`, newID(), f.guest, now)
-		mustExec(t, tx, insertSession, newID(), token('f'), f.guest, f.guestChar, now, now.Add(time.Hour), nil)
 		banID := newID()
 		mustExec(t, tx, `INSERT INTO identity.bans (id, provider, subject, banned_by, created_at) VALUES ($1, 'DISCORD', '2', $2, $3)`, banID, f.guest, now)
 
@@ -451,30 +425,12 @@ func TestIdentitySchema_DeletingAccountCascades(t *testing.T) {
 		var left int
 		require.NoError(t, tx.QueryRow(ctx, `SELECT
 			(SELECT count(*) FROM identity.characters WHERE account_id = $1) +
-			(SELECT count(*) FROM identity.auth_identities WHERE account_id = $1) +
-			(SELECT count(*) FROM identity.sessions WHERE account_id = $1)`, f.guest).Scan(&left))
+			(SELECT count(*) FROM identity.auth_identities WHERE account_id = $1)`, f.guest).Scan(&left))
 		require.Zero(t, left)
 
 		var bannedBy *uuid.UUID
 		require.NoError(t, tx.QueryRow(ctx, `SELECT banned_by FROM identity.bans WHERE id = $1`, banID).Scan(&bannedBy))
 		require.Nil(t, bannedBy)
-		return nil
-	})
-	require.NoError(t, err)
-}
-
-// TestIdentitySchema_DeletingCharacterClearsCurrentCharacter：角色真的被刪除時，session 的目前角色設為空。
-func TestIdentitySchema_DeletingCharacterClearsCurrentCharacter(t *testing.T) {
-	pool := identityDB(t)
-	err := inTx(t, pool, func(tx pgx.Tx, f fixture) error {
-		sessionID := newID()
-		mustExec(t, tx, insertSession, sessionID, token('h'), f.member, f.memberChar, now, now.Add(time.Hour), now.Add(2*time.Hour))
-		mustExec(t, tx, `DELETE FROM identity.characters WHERE id = $1`, f.memberChar)
-
-		var current *uuid.UUID
-		require.NoError(t, tx.QueryRow(context.Background(),
-			`SELECT current_character_id FROM identity.sessions WHERE id = $1`, sessionID).Scan(&current))
-		require.Nil(t, current)
 		return nil
 	})
 	require.NoError(t, err)
@@ -523,6 +479,7 @@ func TestIdentityLookupIndexesMigration_DownAndUp(t *testing.T) {
 	m, err := db.NewMigrator(pool)
 	require.NoError(t, err)
 	defer func() { _ = m.Close() }()
+	require.NoError(t, m.DownTo(ctx, beforeSessionRemoval))
 	const indexes = `SELECT count(*) FROM pg_indexes
 		WHERE (schemaname, tablename, indexname) IN (
 			('identity', 'sessions', 'sessions_current_character_id_idx'),
@@ -554,6 +511,7 @@ func TestIdentityLookupIndexesMigration_DownAndUp(t *testing.T) {
 		_, err = pool.Exec(ctx, setAvatar, character, "https://a.example/a.png")
 		require.NoError(t, err)
 		require.NoError(t, m.Up(ctx))
+		require.NoError(t, m.DownTo(ctx, beforeSessionRemoval))
 		require.NoError(t, pool.QueryRow(ctx, indexes).Scan(&n))
 		require.Equal(t, 3, n)
 	}

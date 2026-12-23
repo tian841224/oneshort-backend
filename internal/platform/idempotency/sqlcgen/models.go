@@ -5,7 +5,6 @@
 package sqlcgen
 
 import (
-	"net/netip"
 	"time"
 
 	"github.com/google/uuid"
@@ -239,20 +238,6 @@ type IdentityPendingDiscordUpgrade struct {
 	TokenHash []byte
 	Subject   string
 	ExpiresAt time.Time
-}
-
-type IdentitySession struct {
-	ID                 uuid.UUID
-	TokenHash          []byte
-	AccountID          uuid.UUID
-	CurrentCharacterID *uuid.UUID
-	CreatedAt          time.Time
-	LastSeenAt         time.Time
-	ExpiresAt          time.Time
-	AbsoluteExpiresAt  *time.Time
-	RevokedAt          *time.Time
-	UserAgent          *string
-	Ip                 *netip.Addr
 }
 
 type IdentityUnliftedAccountBansV struct {

@@ -6,11 +6,16 @@ package app_test
 
 import (
 	"context"
+	"maps"
 	"net/http"
+	"slices"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
@@ -31,8 +36,14 @@ func TestQuickLoginIntent_RegistrationKeepsGuestOnAccountNameConflict(t *testing
 	s.bindDiscordSubject(t, s.member(t, "WITHDC", 50))
 	sessionCount := func() int {
 		t.Helper()
-		var n int
-		require.NoError(t, s.pool.QueryRow(t.Context(), "SELECT count(*) FROM identity.sessions").Scan(&n))
+		rows, err := s.pool.Query(t.Context(), "SELECT id FROM identity.accounts")
+		require.NoError(t, err)
+		accounts, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+		require.NoError(t, err)
+		n := 0
+		for _, id := range accounts {
+			n += len(testkit.AccountSessions(t, s.container.Redis, id))
+		}
 		return n
 	}
 	before := sessionCount()
@@ -101,9 +112,10 @@ func TestQuickLoginIntent_ConcurrentGuestRegistrationWithSameAccountName(t *test
 			return err == nil && n == i+1
 		}, 15*time.Second, 20*time.Millisecond)
 	}
-	var extended bool
-	require.NoError(t, s.pool.QueryRow(ctx, "SELECT last_seen_at=$1 FROM identity.sessions WHERE account_id=$2", s.clk.Now(), account).Scan(&extended))
-	require.True(t, extended, "後到者已先延展訪客 session，尚未取得帳號鎖")
+	sessions := slices.Collect(maps.Keys(testkit.AccountSessions(t, s.container.Redis, account)))
+	require.Len(t, sessions, 1)
+	require.Equal(t, strconv.FormatInt(s.clk.Now().UnixMicro(), 10), testkit.SessionFields(t, s.container.Redis, sessions[0])["seen"],
+		"後到者已先延展訪客 session，尚未取得帳號鎖")
 	require.NoError(t, tx.Commit(ctx))
 	wg.Wait()
 	require.NoError(t, errs[0])
@@ -117,9 +129,7 @@ func TestQuickLoginIntent_ConcurrentGuestRegistrationWithSameAccountName(t *test
 	require.Equal(t, "IDENTITY_ACCOUNT_NAME_TAKEN", problem(t, second).Code)
 	require.Empty(t, second.header.Get("X-Oneshort-Session"))
 	require.Zero(t, len(second.header.Values("Set-Cookie")), "409 不得用延展的舊訪客 cookie 覆蓋會員憑證")
-	var active int
-	require.NoError(t, s.pool.QueryRow(ctx, "SELECT count(*) FROM identity.sessions WHERE account_id=$1 AND revoked_at IS NULL", account).Scan(&active))
-	require.Equal(t, 1, active)
+	require.Len(t, testkit.AccountSessions(t, s.container.Redis, account), 1)
 }
 
 func TestQuickLoginIntent_LoginOnlyAuthenticatesExistingAccount(t *testing.T) {

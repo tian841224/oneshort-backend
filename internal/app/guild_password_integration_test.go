@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tian841224/oneshort-backend/internal/platform/ratelimit"
@@ -23,7 +24,7 @@ func TestGuildJoinPassword_RechecksAfterLock(t *testing.T) {
 		{"更換密碼", `{"password":"新設定"}`},
 		{"改為公開", `{"join_mode":"OPEN"}`},
 		{"改為審核", `{"join_mode":"APPROVAL"}`},
-		{"等待時登入到期", ""},
+		{"等待時帳號結束", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newIdentityServer(t)
@@ -31,20 +32,16 @@ func TestGuildJoinPassword_RechecksAfterLock(t *testing.T) {
 			path := s.membershipGuild(t, owner, `{"name":"待入會","join_mode":"PASSWORD","password":"原設定"}`)
 			status, code := http.StatusConflict, "GUILD_JOIN_SETTINGS_CHANGED"
 			if tc.patch == "" {
-				p, err := s.container.Identity.Resolve(t.Context(), member.token)
-				require.NoError(t, err)
-				tag, err := s.pool.Exec(t.Context(), `UPDATE identity.sessions SET expires_at=$1 WHERE id=$2`, s.clk.Now().Add(time.Second), p.SessionID)
-				require.NoError(t, err)
-				require.EqualValues(t, 1, tag.RowsAffected())
 				status, code = http.StatusUnauthorized, "ACCESS_SESSION_REQUIRED"
 			}
 			ip := randomIP()
-			r := s.raceOnAccountLock(t, member, func() result {
+			account := s.membershipAccount(t, member).String() + ":" + strings.TrimPrefix(path, "/guilds/")
+			r := s.raceOnAccountLockTx(t, member, func() result {
 				res, _ := s.send(t, http.MethodPost, path+"/join-requests", ip, member.token, `{"password":"原設定"}`)
 				return res
-			}, func() {
+			}, func(tx pgx.Tx) {
 				if tc.patch == "" {
-					s.clk.Advance(time.Second)
+					endMemberAccount(t, tx, member.characterID, s.clk.Now())
 					return
 				}
 				s.membershipRequest(t, owner, http.MethodPatch, path, tc.patch, http.StatusOK)
@@ -52,7 +49,6 @@ func TestGuildJoinPassword_RechecksAfterLock(t *testing.T) {
 			require.Equal(t, status, r.status, string(r.body))
 			require.Equal(t, code, problem(t, r).Code)
 			id := strings.TrimPrefix(path, "/guilds/")
-			account := s.membershipAccount(t, member).String() + ":" + id
 			s.useGuildQuota(t, ratelimit.GuildPassword, account, 5)
 			s.useGuildQuota(t, ratelimit.GuildPasswordIP, ip, 30)
 			s.requireGuildCount(t, 1, "SELECT count(*) FROM guild.guild_members WHERE guild_id=$1", id)

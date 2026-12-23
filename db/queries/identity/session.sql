@@ -1,70 +1,19 @@
--- 用途：session 的解析、滑動延展與登出，以及帳號查詢。時間一律由程式以注入的 clock 傳入。
-
--- name: FindActiveSession :one
--- 依 token 雜湊找出仍有效的 session 與帳號資料；撤銷、過期，或帳號已結束訪客身分、已被合併的 session 查不到。
-SELECT s.id, s.account_id, s.current_character_id, s.last_seen_at, s.expires_at,
-       a.kind
-FROM identity.sessions AS s
-JOIN identity.accounts AS a ON a.id = s.account_id
-WHERE s.token_hash = sqlc.arg(token_hash)
-  AND s.revoked_at IS NULL
-  AND s.expires_at > sqlc.arg(now)
-  AND a.guest_expired_at IS NULL
-  AND a.merged_into IS NULL;
+-- 用途：重驗登入者的帳號狀態、結束訪客身分與帳號查詢。session 本身存在 Redis，時間一律由程式以注入的 clock 傳入。
 
 -- name: FindCurrentPrincipal :one
--- 在呼叫端的快照內重驗 session 與帳號。未選角或目前角色已不屬於帳號時不回傳角色。
-SELECT s.id, s.account_id, c.id AS current_character_id, a.kind
-FROM identity.sessions AS s
-JOIN identity.accounts AS a ON a.id = s.account_id
+-- 在呼叫端的快照內重驗帳號。帳號種類改變代表登入後已升級，舊身分不能沿用。
+-- 未選角或角色已不屬於帳號時不回傳角色。
+SELECT a.id, c.id AS current_character_id
+FROM identity.accounts AS a
 LEFT JOIN identity.characters AS c
-    ON c.id = s.current_character_id AND c.account_id = s.account_id AND c.deleted_at IS NULL
-WHERE s.id = sqlc.arg(session_id)
-  AND s.account_id = sqlc.arg(account_id)
-  AND s.revoked_at IS NULL
-  AND s.expires_at > sqlc.arg(now)
+    ON c.id = sqlc.arg(character_id) AND c.account_id = a.id AND c.deleted_at IS NULL
+WHERE a.id = sqlc.arg(account_id)
+  AND a.kind = sqlc.arg(kind)
   AND a.guest_expired_at IS NULL
   AND a.merged_into IS NULL;
-
--- name: ExtendSession :one
--- 滑動延展：只延展仍有效、未標記訪客過期，且上次活動早於該帳號種類延展門檻的 session；
--- 新期限 = 依帳號種類的視窗，但不超過絕對上限（訪客沒有上限）。沒有更新時查不到列。
-UPDATE identity.sessions AS s
-SET last_seen_at = sqlc.arg(seen_at),
-    expires_at = LEAST(
-        CASE a.kind
-            WHEN 'GUEST' THEN sqlc.arg(guest_expires_at)::timestamptz
-            ELSE sqlc.arg(member_expires_at)::timestamptz
-        END,
-        COALESCE(s.absolute_expires_at, 'infinity'::timestamptz)
-    )
-FROM identity.accounts AS a
-WHERE s.id = sqlc.arg(id)
-  AND a.id = s.account_id
-  AND a.guest_expired_at IS NULL
-  AND s.revoked_at IS NULL
-  AND s.expires_at > sqlc.arg(seen_at)
-  AND s.last_seen_at < CASE a.kind
-      WHEN 'GUEST' THEN sqlc.arg(guest_stale_before)::timestamptz
-      ELSE sqlc.arg(member_stale_before)::timestamptz
-  END
-RETURNING a.kind, s.expires_at, s.absolute_expires_at;
-
--- name: FindSessionByTokenHash :one
--- 登出用：不論是否過期或撤銷都找得到。
-SELECT id, account_id
-FROM identity.sessions
-WHERE token_hash = sqlc.arg(token_hash);
 
 -- name: GetAccountKindForLogout :one
 SELECT kind
-FROM identity.accounts
-WHERE id = sqlc.arg(id)
-FOR NO KEY UPDATE;
-
--- name: GetChatAccountForNoKeyUpdate :one
--- 發言等候成員鎖時，入隊通知的外鍵檢查仍須能取得收件帳號的 KEY SHARE。
-SELECT guest_expired_at, merged_into
 FROM identity.accounts
 WHERE id = sqlc.arg(id)
 FOR NO KEY UPDATE;
@@ -74,13 +23,6 @@ SELECT count(*)
 FROM identity.accounts
 WHERE kind = 'MEMBER' AND merged_into IS NULL;
 
--- name: RevokeSession :execrows
-UPDATE identity.sessions
-SET revoked_at = sqlc.arg(revoked_at)
-WHERE id = sqlc.arg(id)
-  AND account_id = sqlc.arg(account_id)
-  AND revoked_at IS NULL;
-
 -- name: ExpireGuestAccount :exec
 -- 結束訪客身分時立即過期；已過期的不重寫時間。
 UPDATE identity.accounts
@@ -88,3 +30,16 @@ SET guest_expired_at = sqlc.arg(expired_at)
 WHERE id = sqlc.arg(id)
   AND kind = 'GUEST'
   AND guest_expired_at IS NULL;
+
+-- name: FindLoginState :one
+-- 建立 session 後重查帳號，找出登入交易提交後才寫入的封禁或 PIN 變更。
+SELECT a.pin_hash,
+       EXISTS (
+           SELECT 1 FROM identity.unlifted_account_bans_v AS b
+           WHERE b.account_id = a.id
+             AND (b.banned_until IS NULL OR b.banned_until > sqlc.arg(now)::timestamptz)
+       )::boolean AS banned
+FROM identity.accounts AS a
+WHERE a.id = sqlc.arg(account_id)
+  AND a.kind = 'MEMBER'
+  AND a.merged_into IS NULL;

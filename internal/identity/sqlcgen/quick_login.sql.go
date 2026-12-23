@@ -7,7 +7,6 @@ package sqlcgen
 
 import (
 	"context"
-	"net/netip"
 	"time"
 
 	"github.com/google/uuid"
@@ -36,78 +35,6 @@ func (q *Queries) CreateMemberAccount(ctx context.Context, arg CreateMemberAccou
 	return err
 }
 
-const createMemberSession = `-- name: CreateMemberSession :exec
-INSERT INTO identity.sessions (
-    id, token_hash, account_id, current_character_id, created_at, last_seen_at,
-    expires_at, absolute_expires_at, user_agent, ip
-)
-VALUES (
-    $1, $2, $3, $4,
-    $5, $5, $6,
-    $7, $8, $9
-)
-`
-
-type CreateMemberSessionParams struct {
-	ID                 uuid.UUID
-	TokenHash          []byte
-	AccountID          uuid.UUID
-	CurrentCharacterID *uuid.UUID
-	CreatedAt          time.Time
-	ExpiresAt          time.Time
-	AbsoluteExpiresAt  *time.Time
-	UserAgent          *string
-	Ip                 *netip.Addr
-}
-
-func (q *Queries) CreateMemberSession(ctx context.Context, arg CreateMemberSessionParams) error {
-	_, err := q.db.Exec(ctx, createMemberSession,
-		arg.ID,
-		arg.TokenHash,
-		arg.AccountID,
-		arg.CurrentCharacterID,
-		arg.CreatedAt,
-		arg.ExpiresAt,
-		arg.AbsoluteExpiresAt,
-		arg.UserAgent,
-		arg.Ip,
-	)
-	return err
-}
-
-const findActiveSessionByID = `-- name: FindActiveSessionByID :one
-SELECT s.id, c.id AS current_character_id
-FROM identity.sessions AS s
-JOIN identity.accounts AS a ON a.id = s.account_id
-LEFT JOIN identity.characters AS c
-    ON c.id = s.current_character_id AND c.account_id = s.account_id AND c.deleted_at IS NULL
-WHERE s.id = $1
-  AND s.account_id = $2
-  AND s.revoked_at IS NULL
-  AND s.expires_at > $3
-  AND a.guest_expired_at IS NULL
-  AND a.merged_into IS NULL
-`
-
-type FindActiveSessionByIDParams struct {
-	ID        uuid.UUID
-	AccountID uuid.UUID
-	Now       time.Time
-}
-
-type FindActiveSessionByIDRow struct {
-	ID                 uuid.UUID
-	CurrentCharacterID *uuid.UUID
-}
-
-// 在交易內重讀並確認呼叫者的 session 仍有效，帳號已結束訪客身分或已被合併時查不到。
-func (q *Queries) FindActiveSessionByID(ctx context.Context, arg FindActiveSessionByIDParams) (FindActiveSessionByIDRow, error) {
-	row := q.db.QueryRow(ctx, findActiveSessionByID, arg.ID, arg.AccountID, arg.Now)
-	var i FindActiveSessionByIDRow
-	err := row.Scan(&i.ID, &i.CurrentCharacterID)
-	return i, err
-}
-
 const findQuickLoginTarget = `-- name: FindQuickLoginTarget :one
 
 SELECT id AS account_id, pin_hash::text AS pin_hash
@@ -120,8 +47,8 @@ type FindQuickLoginTargetRow struct {
 	PinHash   string
 }
 
-// 用途：快速登入的查詢與寫入：註冊帳號查詢、會員註冊、訪客原地升級、登入與切換帳號、
-// 舊身分失效與封禁檢查。
+// 用途：快速登入的查詢與寫入：註冊帳號查詢、會員註冊、訪客原地升級、登入與切換帳號，
+// 以及封禁檢查。
 // 無鎖查詢註冊帳號對應的會員與 PIN 雜湊（於交易外驗證 PIN 與節流檢查使用）。
 // accounts_pin_account_name_ck 保證有註冊帳號就有 PIN。
 func (q *Queries) FindQuickLoginTarget(ctx context.Context, accountName string) (FindQuickLoginTargetRow, error) {
@@ -286,40 +213,6 @@ func (q *Queries) LockAccountsNoKeyUpdate(ctx context.Context, ids []uuid.UUID) 
 			return nil, err
 		}
 		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const revokeAllAccountSessions = `-- name: RevokeAllAccountSessions :many
-UPDATE identity.sessions
-SET revoked_at = $1
-WHERE account_id = $2
-  AND revoked_at IS NULL
-RETURNING id
-`
-
-type RevokeAllAccountSessionsParams struct {
-	RevokedAt *time.Time
-	AccountID uuid.UUID
-}
-
-// 訪客身分結束或命中封禁時撤銷帳號的全部未撤銷 session 並回傳其 ID 以廣播失效。
-func (q *Queries) RevokeAllAccountSessions(ctx context.Context, arg RevokeAllAccountSessionsParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, revokeAllAccountSessions, arg.RevokedAt, arg.AccountID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []uuid.UUID{}
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

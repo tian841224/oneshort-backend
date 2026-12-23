@@ -10,7 +10,7 @@ covers:
 
 # ADR-DRAFT-47　管理功能移到獨立後台，本服務只保留封禁檢查與公開內容
 
-- 狀態　草稿。取代 [ADR-DRAFT-26](ADR-DRAFT-26-moderation-content.md) 與 [ADR-DRAFT-30](ADR-DRAFT-30-telegram-webhook.md)，部分取代 [ADR-DRAFT-29](ADR-DRAFT-29-discord-ban-lock.md) 的新增與解除封禁
+- 狀態　草稿。取代 [ADR-DRAFT-26](ADR-DRAFT-26-moderation-content.md) 與 [ADR-DRAFT-30](ADR-DRAFT-30-telegram-webhook.md)，部分取代 [ADR-DRAFT-29](ADR-DRAFT-29-discord-ban-lock.md) 的新增與解除封禁。獨立後台封禁後讓帳號登出的步驟已取代（by [ADR-DRAFT-48](ADR-DRAFT-48-redis-sessions.md)）
 - 日期　2026-12-22
 - 範圍　identity、moderation、party、guild、platform/httpx、組裝根
 

@@ -83,6 +83,7 @@ func TestGateway_ControlDuringHandshakeClosesConnection(t *testing.T) {
 		want   websocket.StatusCode
 	}{
 		"撤銷 session": {func(gw *Gateway, p principal.Principal) { gw.CloseSession(p.SessionID) }, CloseSessionRevoked},
+		"撤銷整個帳號":     {func(gw *Gateway, p principal.Principal) { gw.CloseAccountSessions(p.AccountID) }, websocket.StatusTryAgainLater},
 		"重新同步":       {func(gw *Gateway, _ principal.Principal) { gw.HandleResync(context.Background()) }, websocket.StatusTryAgainLater},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -108,39 +109,6 @@ func TestGateway_ControlDuringHandshakeClosesConnection(t *testing.T) {
 			require.Equal(t, tc.want, websocket.CloseStatus(err))
 		})
 	}
-}
-
-// 撤銷訊息遺失時只能靠重新同步；清快取期間用舊身分建立的連線也必須被重驗。
-func TestGateway_ConnectionDuringSessionResetIsReverified(t *testing.T) {
-	res := newFakeResolver()
-	p := principal.Principal{AccountID: uuid.New(), SessionID: uuid.New(), Kind: principal.KindMember}
-	res.Set("token", p)
-	clk := testkit.NewClock()
-	var reset func()
-	gw, err := NewGateway(GatewayConfig{
-		Redis: newDeadRedis(t), Clock: clk, Logger: newTestLogger(), Resolver: res,
-		Limiter: newTestLimiter(clk), AllowedOrigins: []string{testOrigin},
-		OnResetSessions: func() { reset() },
-	})
-	require.NoError(t, err)
-	srv := httptest.NewServer(gw)
-	defer srv.Close()
-
-	var conn *websocket.Conn
-	reset = func() {
-		conn, _, err = dialWS(t, srv.URL, testOrigin, "token")
-		require.NoError(t, err)
-		waitRegistered(t, gw, p.SessionID)
-		// 快取清掉之後，解析結果才反映撤銷。
-		res.Revoke("token")
-	}
-	gw.HandleResync(t.Context())
-	defer func() { _ = conn.CloseNow() }()
-
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
-	defer cancel()
-	_, _, err = conn.Read(ctx)
-	require.Equal(t, CloseSessionRevoked, websocket.CloseStatus(err))
 }
 
 func TestGateway_RemembersBoundedNumberOfRevokedSessions(t *testing.T) {

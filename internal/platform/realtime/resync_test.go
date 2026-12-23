@@ -218,39 +218,6 @@ func TestGateway_CanceledResyncWithoutSuccessorReleasesOlderHeartbeat(t *testing
 	require.Equal(t, websocket.StatusTryAgainLater, websocket.CloseStatus(err))
 }
 
-func TestGateway_CanceledResyncDuringResetReleasesOlderHeartbeat(t *testing.T) {
-	gw, server, client := pausedGatewayConnection(t)
-	res := &overlappingValidationResolver{
-		fakeResolver: newFakeResolver(), started: make(chan int32, 2),
-		results: [2]chan validationResult{make(chan validationResult, 1), make(chan validationResult, 1)},
-	}
-	gw.resolver = res
-	heartbeatDone := make(chan struct{})
-	go func() {
-		gw.onPong(server)
-		close(heartbeatDone)
-	}()
-	select {
-	case call := <-res.started:
-		require.Equal(t, int32(1), call)
-	case <-time.After(time.Second):
-		t.Fatal("未開始心跳驗證")
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	gw.onResetSessions = cancel
-	gw.HandleResync(ctx)
-	res.results[0] <- validationResult{p: server.getPrincipal()}
-	select {
-	case <-heartbeatDone:
-	case <-time.After(time.Second):
-		t.Fatal("重新同步於重設 session 期間取消時，較早的心跳驗證仍阻塞")
-	}
-	readCtx, readCancel := context.WithTimeout(t.Context(), time.Second)
-	defer readCancel()
-	_, _, err := client.Read(readCtx)
-	require.Equal(t, websocket.StatusTryAgainLater, websocket.CloseStatus(err))
-}
-
 func (r *heartbeatResyncResolver) Resolve(ctx context.Context, token string) (principal.Principal, error) {
 	if r.first.CompareAndSwap(false, true) {
 		close(r.started)
@@ -445,7 +412,14 @@ func TestGateway_PrivateSubscribeWaitsForResyncVerification(t *testing.T) {
 
 			fresh := server.getPrincipal()
 			fresh.CharacterID = uuid.New()
-			res.result <- fresh
+			// 第一次完成重新同步，第二次是訂閱前的檢查。
+			for range 2 {
+				select {
+				case res.result <- fresh:
+				case <-time.After(time.Second):
+					t.Fatal("未查詢 session")
+				}
+			}
 			select {
 			case <-subDone:
 			case <-time.After(time.Second):
@@ -508,9 +482,11 @@ func TestGateway_SubscribeDuringUnfinishedResyncIsRetryable(t *testing.T) {
 	res := &controlledResyncResolver{
 		fakeResolver: newFakeResolver(),
 		started:      make(chan context.Context, 4),
-		result:       make(chan principal.Principal),
+		result:       make(chan principal.Principal, 1),
 	}
 	gw.resolver = res
+	// 只供訂閱前的檢查使用，重新同步的驗證會等到測試結束。
+	res.result <- server.getPrincipal()
 	// 授權進行中開始重新同步，且身分重驗尚未完成。
 	gw.authorizers["party"] = fakeAuthorizer{prefix: "party", fn: func(context.Context, principal.Principal, string) (bool, error) {
 		gw.HandleResync(t.Context())

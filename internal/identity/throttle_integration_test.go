@@ -14,6 +14,7 @@ import (
 	"io"
 	"log/slog"
 	"net/netip"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -132,18 +133,27 @@ func TestPINThrottleRedis_SuccessPreservesSourceCountAndResetsAccountCount(t *te
 func TestPINThrottleRedis_FallsBackToMemoryWhenRedisUnavailable(t *testing.T) {
 	badRedis := redis.NewClient(&redis.Options{Addr: "127.0.0.1:1"})
 	t.Cleanup(func() { _ = badRedis.Close() })
-	m, _, _ := newRedisQuickLoginModule(t, badRedis, "")
+	rdb := testkit.NewRedis(t)
+	pool, clk := newDB(t), testkit.NewClock()
+	online := newRedisInstance(pool, clk, rdb, uniqueThrottlePrefix(t, rdb), &recordingPINObserver{})
+	offline := newRedisInstance(pool, clk, badRedis, "", &recordingPINObserver{})
 	ctx := context.Background()
 
-	_ = registerMember(t, m, "FALLBK1", "1234", "玩家")
+	_, p := registerMemberPrincipal(t, online, "FALLBK1", "1234", "玩家")
 	ip, _ := randomIPv6Prefix(t)
+	wrong := "0000"
+	changePIN := func() error {
+		return pinErr(offline.UpdatePIN(ctx, p, identity.UpdatePINInput{PIN: "5678", CurrentPIN: &wrong, IP: ip}))
+	}
 
 	for range 4 {
-		_, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Intent: identity.QuickLoginIntentLogin, AccountName: "FALLBK1", PIN: "0000", IP: ip})
-		testkit.RequireCode(t, err, identity.ErrInvalidCredentials.Code)
+		testkit.RequireCode(t, changePIN(), identity.ErrInvalidCredentials.Code)
 	}
-	_, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Intent: identity.QuickLoginIntentLogin, AccountName: "FALLBK1", PIN: "0000", IP: ip})
-	testkit.RequireCode(t, err, identity.ErrTooManyAttempts.Code)
+	testkit.RequireCode(t, changePIN(), identity.ErrTooManyAttempts.Code)
+
+	// 登入需要 Redis 建立 session，連不上時不驗證 PIN。
+	_, err := offline.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Intent: identity.QuickLoginIntentLogin, AccountName: "FALLBK1", PIN: "1234", IP: ip})
+	testkit.RequireCode(t, err, "SYSTEM_SESSION_VERIFYING")
 }
 
 func TestPINThrottleRedis_ConcurrentInstancesShareCounter(t *testing.T) {
@@ -375,8 +385,9 @@ func TestPINThrottleRedis_SourceLayerAndGlobalAlert(t *testing.T) {
 	testkit.RequireCode(t, guess("SRC1", fresh), identity.ErrTooManyAttempts.Code)
 }
 
-// retryPINScript 模擬 Redis 完成腳本後回覆遺失，將同一條指令再送一次，只回傳第二次的結果。
+// retryPINScript 模擬 Redis 完成 PIN 節流腳本後回覆遺失，將同一條指令再送一次，只回傳第二次的結果。
 type retryPINScript struct {
+	prefix      string
 	remaining   int
 	beforeRetry func()
 }
@@ -390,6 +401,10 @@ func (h *retryPINScript) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
 	return func(ctx context.Context, cmd redis.Cmder) error {
 		err := next(ctx, cmd)
 		if err != nil || (cmd.Name() != "eval" && cmd.Name() != "evalsha") || h.remaining == 0 {
+			return err
+		}
+		// 第一個 key 在指令名稱、腳本與 key 數量之後；登入也會執行 session 腳本，不算在內。
+		if key, ok := cmd.Args()[3].(string); !ok || !strings.HasPrefix(key, h.prefix) {
 			return err
 		}
 		h.remaining--
@@ -415,7 +430,7 @@ func TestPINThrottleRedis_RetriedReservationCountsOnce(t *testing.T) {
 	acct := prefix + "src_acct:" + ipKey + ":" + reg.AccountID.String()
 	require.NoError(t, rdb.Set(ctx, acct, fmt.Sprintf("3:%d:0", clk.Now().UnixMilli()), 15*time.Minute).Err())
 
-	hook := &retryPINScript{remaining: 1}
+	hook := &retryPINScript{prefix: prefix, remaining: 1}
 	rdb.AddHook(hook)
 	guess := func() error {
 		_, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Intent: identity.QuickLoginIntentLogin, AccountName: "RETRY1", PIN: "0000", IP: ip})
@@ -453,7 +468,7 @@ func TestPINThrottleRedis_RetriedRefundPreservesNewLock(t *testing.T) {
 	}
 
 	// 先預扣，再退額。退額已完成但回覆遺失時，另一個執行個體恰好累積第 20 次失敗。
-	hook := &retryPINScript{remaining: 2, beforeRetry: func() {
+	hook := &retryPINScript{prefix: prefix, remaining: 2, beforeRetry: func() {
 		testkit.RequireCode(t, login(b, "0000"), identity.ErrTooManyAttempts.Code)
 	}}
 	rdb.AddHook(hook)
@@ -488,11 +503,11 @@ func (f *failScripts) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
 func TestPINThrottleRedis_KeepsMemoryLockWhenWritesFail(t *testing.T) {
 	rdb := testkit.NewRedis(t)
 	fault := &failScripts{}
-	fault.on.Store(true)
 	rdb.AddHook(fault)
 	m, clk, _ := newRedisQuickLoginModule(t, rdb, uniqueThrottlePrefix(t, rdb))
 	ctx := context.Background()
 	registerMember(t, m, "RDONLY1", "1234", "玩家")
+	fault.on.Store(true)
 	ip, _ := randomIPv6Prefix(t)
 	for range 4 {
 		_, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{Intent: identity.QuickLoginIntentLogin, AccountName: "RDONLY1", PIN: "0000", IP: ip})

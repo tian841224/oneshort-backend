@@ -234,23 +234,21 @@ func waitForChatResult(t *testing.T, finished <-chan error) error {
 	}
 }
 
-func TestPartyChat_SessionExpiresWhileWaitingForAccount(t *testing.T) {
+func TestPartyChat_AccountEndsWhileWaitingForLock(t *testing.T) {
 	s := newIdentityServer(t)
 	leader := s.member(t, "SAYEXP", 80)
 	party, _ := s.createParty(t, leader, createBody(leader.characterID, s.firstRaidTargetID(t)), 201)
 	ctx := t.Context()
 	p, err := s.container.Identity.Resolve(ctx, leader.token)
 	require.NoError(t, err)
-	_, err = s.pool.Exec(ctx, `UPDATE identity.sessions SET expires_at=$1 WHERE id=$2`, s.clk.Now().Add(time.Second), p.SessionID)
-	require.NoError(t, err)
 	tx, err := s.pool.Begin(ctx)
 	require.NoError(t, err)
 	defer func() { _ = testkit.Rollback(tx) }()
 	var blocker int
 	require.NoError(t, tx.QueryRow(ctx, `SELECT pg_backend_pid() FROM identity.accounts WHERE id=$1 FOR SHARE`, p.AccountID).Scan(&blocker))
-	finished := s.sendPartyChatAsync(t, p, party.ID, "已到期")
+	finished := s.sendPartyChatAsync(t, p, party.ID, "已結束")
 	s.waitForPartyQueryLock(t, blocker, "identity.accounts")
-	s.clk.Advance(time.Second)
+	endMemberAccount(t, tx, leader.characterID, s.clk.Now())
 	require.NoError(t, tx.Commit(ctx))
 	testkit.RequireCode(t, waitForChatResult(t, finished), "ACCESS_SESSION_REQUIRED")
 	var count int

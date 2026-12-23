@@ -7,7 +7,6 @@ package sqlcgen
 
 import (
 	"context"
-	"net/netip"
 	"time"
 
 	"github.com/google/uuid"
@@ -24,8 +23,8 @@ type CreateGuestAccountParams struct {
 	CreatedAt time.Time
 }
 
-// 用途：建立訪客時在同一個交易內新增帳號、主角色與 session。
-// 時間一律由程式以注入的 clock 傳入，資料表沒有預設值。訪客 session 沒有絕對上限（absolute_expires_at 為 NULL）。
+// 用途：建立訪客時在同一個交易內新增帳號與主角色。
+// 時間一律由程式以注入的 clock 傳入，資料表沒有預設值。
 func (q *Queries) CreateGuestAccount(ctx context.Context, arg CreateGuestAccountParams) error {
 	_, err := q.db.Exec(ctx, createGuestAccount, arg.ID, arg.CreatedAt)
 	return err
@@ -54,43 +53,6 @@ func (q *Queries) CreatePrimaryCharacter(ctx context.Context, arg CreatePrimaryC
 		arg.JobClassID,
 		arg.Level,
 		arg.CreatedAt,
-	)
-	return err
-}
-
-const createSession = `-- name: CreateSession :exec
-INSERT INTO identity.sessions (
-    id, token_hash, account_id, current_character_id, created_at, last_seen_at,
-    expires_at, user_agent, ip
-)
-VALUES (
-    $1, $2, $3, $4,
-    $5, $5, $6,
-    $7, $8
-)
-`
-
-type CreateSessionParams struct {
-	ID                 uuid.UUID
-	TokenHash          []byte
-	AccountID          uuid.UUID
-	CurrentCharacterID *uuid.UUID
-	CreatedAt          time.Time
-	ExpiresAt          time.Time
-	UserAgent          *string
-	Ip                 *netip.Addr
-}
-
-func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) error {
-	_, err := q.db.Exec(ctx, createSession,
-		arg.ID,
-		arg.TokenHash,
-		arg.AccountID,
-		arg.CurrentCharacterID,
-		arg.CreatedAt,
-		arg.ExpiresAt,
-		arg.UserAgent,
-		arg.Ip,
 	)
 	return err
 }

@@ -63,10 +63,12 @@ func (s *Service) publish(ctx context.Context, tx db.Tx, evs []domain.Event) err
 
 ### 2.4 內部控制頻道 `rt:control`
 
-不經 outbox、直接發布，用於程序間協調：`session.revoked {session_id}`、`account.sessions_invalidated {account_id}`、`system.resync {}`。所有 api 實例訂閱。
+不經 outbox、直接發布，用於程序間協調：`session.revoked {session_id}`、`account.sessions_revoked {account_id}`、`system.resync {}`。所有 api 實例訂閱。
 
-- 實作在 `platform/realtime/control.go`（`realtime.Control`）：訊息是 JSON `{"type": "...", "session_id": "..."}`；`Run` 訂閱到 ctx 取消為止，Redis 斷線時以 100 毫秒到 5 秒的退避重試，閒置 30 秒送 PING 偵測半開連線。每次訂閱建立（含重連）後呼叫 `ControlHandlers.Reset`，依賴訊息維持的快取要整個清空。
-- 目前已有 `session.revoked`、`account.sessions_invalidated` 與 `system.resync`（outbox 派送者跳過過期積壓事件時廣播）。
+- 實作在 `platform/realtime/control.go`（`realtime.Control`）：訊息是 JSON `{"type": "...", "session_id": "..."}`；`Run` 訂閱到 ctx 取消為止，Redis 斷線時以 100 毫秒到 5 秒的退避重試，閒置 30 秒送 PING 偵測半開連線。每次訂閱建立（含重連）後呼叫 `ControlHandlers.Reset`，重新驗證既有連線，補上斷線期間漏掉的撤銷。
+- `system.resync` 由 outbox 派送者在跳過過期積壓事件時廣播。
+- `account.sessions_revoked` 由獨立後台在封禁並刪除 session 後發布，本服務只接收，關閉該帳號的全部連線。名稱與欄位是固定約定，不可單獨修改，見 [ADR-DRAFT-48](../adr/ADR-DRAFT-48-redis-sessions.md#獨立後台讓帳號立刻登出)。
+- session 在發布前已從 Redis 刪除，漏掉訊息只會讓連線晚一點關閉。
 
 ### 2.5 commit 後的直接發布（`realtime.Publisher.PublishDirect`）
 
@@ -74,7 +76,7 @@ func (s *Service) publish(ctx context.Context, tx db.Tx, evs []domain.Event) err
 
 | 種類 | 呼叫位置 | 規則 |
 |---|---|---|
-| 系統訊息（在線人數、線上角色名單變動） | stats 每 10 秒比對，首次取得或變動時直接發布 | 連線數依 Redis 租約。角色名單用 PostgreSQL 重驗工作階段，事件僅提示重讀。兩者都不隨業務寫入發布，漏收後在重連或 `system.resync` 時重讀 |
+| 系統訊息（在線人數、線上角色名單變動） | stats 每 10 秒比對，首次取得或變動時直接發布 | 連線數依 Redis 租約。角色名單以 Redis 確認 session 有效，再從 PostgreSQL 讀取角色，事件僅提示重讀。兩者都不隨業務寫入發布，漏收後在重連或 `system.resync` 時重讀 |
 | 聊天快速通道（`chat.message_created`） | messaging 的 `sendMessage` 用例，**交易 commit 之後** | 只發布已 commit 的訊息；`id` 用聊天訊息 ID；發布失敗只記日誌與指標 `realtime_direct_publish_failed_total`，不重試、不讓發送失敗 |
 | 撤銷快速通道（`subscription.revoked`） | 撤銷資格的用例（離隊、踢人、關隊、離會、降職、解散、訪客身分結束），**交易 commit 之後** | 同一事件**仍必須**在交易內寫進 outbox。直接發布只是讓撤銷不晚於聊天快速通道。由 `outbox.Writer`（注入 `outbox.WithDirectPublisher`）在交易內自動透過 `db.AfterCommit` 收集撤銷事件，commit 成功後發布。rollback 或重試時不發布 |
 
@@ -101,7 +103,7 @@ type RoomAuthorizer interface {
 - 每個房間前綴由擁有模組註冊一個 authorizer（`module.Rooms()`）；`account:`、`lobby`、`broadcast`、`parties:public` 由 platform 內建。
 - `Allowed` 決定可否訂閱。`AfterID` 為 0 時不設訊息下界。大於 0 時，gateway 只轉送 ID 能解析為十進位整數且大於該值的事件。隊聊借此排除其他實例遲送的入隊前訊息。重複訂閱只允許提高下界，同時更換訂閱版本，使原本排隊中的訊息失效。
 - 授權只在 subscribe 時執行。之後資格改變靠 `subscription.revoked` 控制事件（由擁有模組在同一交易 enqueue 到 `account:{id}` 房間，commit 後再經撤銷快速通道直接發布一次；gateway 看到後移除該帳號在 `data.room` 的訂閱，**不轉送給客戶端以外的人**；重複收到時不做任何事）。
-- Redis 重新連上、或收到 `system.resync` 時，gateway 先移除本機所有連線的私密房間訂閱、清 session 快取並重新解析每條連線的 session（已撤銷的以 4401 關閉，補上 Redis 斷線期間遺失的 `session.revoked`），再送 `system.resync`，讓客戶端重新訂閱、重新授權（見 [design/05 §2.2](../design/05-realtime-notification-chat.md#22-房間)）。
+- Redis 重新連上、或收到 `system.resync` 時，gateway 先移除本機所有連線的私密房間訂閱並重新解析每條連線的 session（已撤銷的以 4401 關閉，補上 Redis 斷線期間遺失的撤銷通知），再送 `system.resync`，讓客戶端重新訂閱、重新授權（見 [design/05 §2.2](../design/05-realtime-notification-chat.md#22-房間)）。
 
 ### 3.1.1 客戶端寫入操作（`ClientOpHandler`）
 
@@ -116,7 +118,7 @@ type ClientOpHandler interface {
 
 - 目前只有 messaging 註冊 `chat.send`。新增客戶端寫入操作需 ADR（預設所有寫入走 HTTP）。操作要加進組裝根的 `clientOps()`，請求 struct 的必填欄位標 `binding:"required"`（只供契約標示，不經 Gin 驗證），完成後執行 `make contract`。
 - `direct:{roomId}` 由 messaging 授權，`chat.send` 的本文只送原房間。`direct.room_changed` 經 outbox 發到當事人的帳號房，離開另送 `subscription.revoked` 並使用撤銷快速通道。
-- gateway 流程：解析 → 需要 session 則檢查 → 依 `RateLimitClass` 限流 → `Handle` → 回 `ack`／`error`（`code` 使用契約中同一份 `ErrorCode`）。
+- gateway 流程：解析 → 需要 session 則先確認已登入 → 依 `RateLimitClass` 限流 → 以原 token 重新解析 session（已撤銷以 4401 關閉，連不上 Redis 回 `SYSTEM_SESSION_VERIFYING`）→ `Handle` → 回 `ack`／`error`（`code` 使用契約中同一份 `ErrorCode`）。
 - `Handle` 只做轉換，業務邏輯在用例（例如 `sendMessage`）；與 HTTP handler 一樣不得含業務判斷。
 
 ### 3.2 連線規則
@@ -130,7 +132,7 @@ type ClientOpHandler interface {
 | 每帳號連線上限 | 10（Redis 計數，Redis 不可用時退回單機計數） |
 | session 撤銷 | close code 4401 |
 | 伺服器關機 | close code 1001，客戶端應重連到其他實例 |
-| Redis 重新連上 | 先移除本機私密房間訂閱、清 session 快取、重新解析每條連線的 session（已撤銷的關閉），再對本機全部連線送 `system.resync` |
+| Redis 重新連上 | 先移除本機私密房間訂閱、重新解析每條連線的 session（已撤銷的關閉），再對本機全部連線送 `system.resync` |
 
 ### 3.3 客戶端協定
 
@@ -176,8 +178,7 @@ type Job struct {
 |---|---|---|
 | `party.lifecycle-sweep` | 取得 leader 後立即執行，之後每分鐘。每批讀 200 支公開或公會候選隊伍，每隊獨立交易。閒置 60 分鐘隱藏、115 分鐘最後提醒，至少再留 5 分鐘。見 [隊伍生命週期](../design/03-party.md#3-聚合與狀態機) | party |
 | `party.password-grant-retention` | 每 1 小時（刪除過期的密碼檢視授權） | party |
-| `identity.guest-expiry` | 每 5 分鐘。訪客已無有效 session 時，沿用登出的離隊、交接、取消申請及清除本人看房資格流程。已標記過期卻仍有隊伍資格者也補處理。每個帳號在交易提交後廣播本次撤銷的 session。單筆交易逾時記為該筆失敗，不影響後續帳號。另以每批 500 筆清除過期的 Discord 升級授權，授權期限在確認時即時檢查。接著清除已過期且無隊伍資格的訪客帳號，過期步驟有失敗仍會執行。若仍有未滿 24 小時的大廳或隊聊訊息，或私訊任一方有未滿 7 天的訊息，延後清除。曾入隊者還須等所有參與過的隊伍關閉超過 72 小時 | identity |
-| `identity.session-purge` | 每日 04:00（遊戲時區） | identity |
+| `identity.guest-expiry` | 每 5 分鐘。先分批查 Redis 確認哪些訪客已離線，途中連不上就跳過整輪，不結束也不清除任何訪客。訪客已無有效 session 時，沿用登出的離隊、交接、取消申請及清除本人看房資格流程。已標記過期卻仍有隊伍資格者也補處理。每個帳號使用獨立交易。單筆交易逾時記為該筆失敗，不影響後續帳號。另以每批 500 筆清除過期的 Discord 升級授權，授權期限在確認時即時檢查。接著清除已過期且無隊伍資格的訪客帳號，過期步驟有失敗仍會執行。若仍有未滿 24 小時的大廳或隊聊訊息，或私訊任一方有未滿 7 天的訊息，延後清除。曾入隊者還須等所有參與過的隊伍關閉超過 72 小時 | identity |
 | `messaging.chat-retention` | 每 10 分鐘 | messaging 依頻道種類分批清理。大廳與隊伍保留 24 小時，私訊與公會保留 7 天。每批最多刪除 500 則，略過已鎖定的資料 |
 | `messaging.notification-retention` | 每 1 小時（刪除建立超過 7 天的通知） | messaging |
 | `stats.daily-snapshot` | 每日 00:00:30（遊戲時區），當日可補跑。讀取前一日活動與峰值，沒有任何活動紀錄時跳過，已保存的日期不覆寫（C142–C144） | stats |

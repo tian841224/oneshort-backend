@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -95,20 +97,19 @@ type GatewayMetrics interface {
 
 // GatewayConfig 設定 WebSocket Gateway 的依賴與參數。
 type GatewayConfig struct {
-	Redis           *redis.Client
-	Clock           clock.Clock
-	Logger          *slog.Logger
-	Resolver        principal.Resolver
-	SessionParser   *principal.SessionParser // 握手時與 HTTP API 共用，獨立建立 Gateway 時可省略
-	Limiter         *ratelimit.Limiter
-	AllowedOrigins  []string
-	ClientIPKey     func(*http.Request) string
-	WriteError      func(w http.ResponseWriter, r *http.Request, err error)
-	OnResetSessions func()
-	Presence        PresenceTracker
-	Metrics         GatewayMetrics
-	Authorizers     []RoomAuthorizer
-	OpHandlers      []ClientOpHandler
+	Redis          *redis.Client
+	Clock          clock.Clock
+	Logger         *slog.Logger
+	Resolver       principal.Resolver
+	SessionParser  *principal.SessionParser // 握手時與 HTTP API 共用，獨立建立 Gateway 時可省略
+	Limiter        *ratelimit.Limiter
+	AllowedOrigins []string
+	ClientIPKey    func(*http.Request) string
+	WriteError     func(w http.ResponseWriter, r *http.Request, err error)
+	Presence       PresenceTracker
+	Metrics        GatewayMetrics
+	Authorizers    []RoomAuthorizer
+	OpHandlers     []ClientOpHandler
 
 	// 以下為可選覆寫參數（零值時使用預設常數，主要供測試縮短時間或隔離 Redis key／頻道）。
 	EventsChannel          string
@@ -125,19 +126,18 @@ type GatewayConfig struct {
 
 // Gateway 管理本實例的所有 WebSocket 連線、房間訂閱與 Redis rt:events 派送。
 type Gateway struct {
-	rdb             *redis.Client
-	clock           clock.Clock
-	logger          *slog.Logger
-	resolver        principal.Resolver
-	sessionParser   *principal.SessionParser
-	limiter         *ratelimit.Limiter
-	connLimiter     *connLimiter
-	allowedOrigins  []string
-	clientIPKey     func(*http.Request) string
-	writeError      func(w http.ResponseWriter, r *http.Request, err error)
-	onResetSessions func()
-	presence        PresenceTracker
-	metrics         GatewayMetrics
+	rdb            *redis.Client
+	clock          clock.Clock
+	logger         *slog.Logger
+	resolver       principal.Resolver
+	sessionParser  *principal.SessionParser
+	limiter        *ratelimit.Limiter
+	connLimiter    *connLimiter
+	allowedOrigins []string
+	clientIPKey    func(*http.Request) string
+	writeError     func(w http.ResponseWriter, r *http.Request, err error)
+	presence       PresenceTracker
+	metrics        GatewayMetrics
 
 	authorizers map[string]RoomAuthorizer
 	opHandlers  map[string]ClientOpHandler
@@ -159,6 +159,7 @@ type Gateway struct {
 	bySession               map[uuid.UUID]map[uuid.UUID]*clientConn
 	revokedSessions         recentRevocations[uuid.UUID]
 	subscriptionRevocations recentRevocations[string]
+	accountRevocations      uint64 // 每次撤銷整個帳號時遞增
 
 	resyncVersion uint64
 	resyncPending *resyncRequest
@@ -275,7 +276,6 @@ func NewGateway(cfg GatewayConfig) (*Gateway, error) {
 		allowedOrigins:        allowedOrigins,
 		clientIPKey:           clientIPKey,
 		writeError:            writeError,
-		onResetSessions:       cfg.OnResetSessions,
 		presence:              cfg.Presence,
 		metrics:               cfg.Metrics,
 		authorizers:           authorizers,
@@ -415,6 +415,19 @@ func (g *Gateway) CloseSession(sessionID uuid.UUID) {
 	}
 }
 
+// CloseAccountSessions 關閉本機所有屬於 accountID 的 WebSocket 連線（close code 4401）。
+// 帳號之後可能重新登入，不記住帳號，只讓握手中的連線重來一次。
+func (g *Gateway) CloseAccountSessions(accountID uuid.UUID) {
+	g.mu.Lock()
+	g.accountRevocations++
+	targets := slices.Collect(maps.Values(g.byAccount[accountID]))
+	g.mu.Unlock()
+
+	for _, c := range targets {
+		c.closeWith(CloseSessionRevoked, "工作階段已失效")
+	}
+}
+
 // Close 停止接受新連線、對所有現存連線送出 close code 1001，並等待連線結束直到 ctx 逾時。
 func (g *Gateway) Close(ctx context.Context) {
 	g.mu.Lock()
@@ -478,7 +491,7 @@ func (r *recentRevocations[K]) remember(id K) bool {
 }
 
 // registerConn 登記連線；Gateway 關閉中回傳 false。
-// 握手期間 session 已撤銷或發生過重新同步時，登記後立即關閉，不處理任何收發。
+// 握手期間 session 已撤銷、有帳號被撤銷或發生過重新同步時，登記後立即關閉，不處理任何收發。
 func (g *Gateway) registerConn(c *clientConn) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -501,7 +514,7 @@ func (g *Gateway) registerConn(c *clientConn) bool {
 		g.bySession[p.SessionID][c.id] = c
 		if _, revoked := g.revokedSessions.seen[p.SessionID]; revoked {
 			c.closeWith(CloseSessionRevoked, "工作階段已失效")
-		} else if c.resyncSeen != g.resyncVersion {
+		} else if c.resyncSeen != g.resyncVersion || c.accountRevocationsSeen != g.accountRevocations {
 			c.closeWith(websocket.StatusTryAgainLater, "暫時無法驗證工作階段，請重新連線")
 		}
 	}

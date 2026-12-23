@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tian841224/oneshort-backend/internal/identity"
@@ -23,9 +24,6 @@ import (
 type noopBroadcaster struct{}
 
 func (noopBroadcaster) PublishSessionRevoked(context.Context, uuid.UUID) error { return nil }
-func (noopBroadcaster) PublishAccountSessionsInvalidated(context.Context, uuid.UUID) error {
-	return nil
-}
 
 func TestModuleValidation_RequiresServiceDependenciesAndWiring(t *testing.T) {
 	pool := new(db.Pool)
@@ -34,6 +32,7 @@ func TestModuleValidation_RequiresServiceDependenciesAndWiring(t *testing.T) {
 	deps := identity.Deps{
 		Pool:                pool,
 		Tx:                  db.NewRunner(pool, db.Hooks{}),
+		Redis:               new(redis.Client),
 		Clock:               clk,
 		Logger:              slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Sessions:            noopBroadcaster{},
@@ -45,6 +44,7 @@ func TestModuleValidation_RequiresServiceDependenciesAndWiring(t *testing.T) {
 	for name, remove := range map[string]func(*identity.Deps){
 		"pool":        func(d *identity.Deps) { d.Pool = nil },
 		"transaction": func(d *identity.Deps) { d.Tx = nil },
+		"redis":       func(d *identity.Deps) { d.Redis = nil },
 		"clock":       func(d *identity.Deps) { d.Clock = nil },
 		"broadcast":   func(d *identity.Deps) { d.Sessions = nil },
 		"outbox":      func(d *identity.Deps) { d.Outbox = nil },

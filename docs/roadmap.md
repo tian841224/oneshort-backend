@@ -176,6 +176,7 @@
 - [x] 移除帳號合併（H-9，C173）一個 Discord 只能綁在一個帳號，綁定已被占用的 Discord 回 409 `IDENTITY_DISCORD_TAKEN`。移除合併預覽、`merge_token`、`POST /me/account-merges`、`identity.merge_intents` 與 `identity.auth-cleanup`
 - [x] 歷史資料只保留七天（架構審查 H-20 保留期部分／C174）已關閉隊伍、公會聊天、配對紀錄、封禁與排程紀錄每日分批刪除，讀取期限只有 `GET /me/party-history` 與 `GET /guilds/{id}/messages`；`GET /guilds/{id}/match-runs` 列出仍存在的已生成批次（其隊伍關團滿 7 天才刪），`GET /parties?guild_id=…&status=CLOSED` 只靠每日清理縮減；新增 `party.closed-retention`、`guild.match-run-retention`、`identity.ban-retention`、`platform.job-runs-retention` 與清理條件的部分索引。第一次清理的實際耗時需在 Demo 實測。隊伍、配對紀錄與封禁的清理已由 OS-45 移除
 - [x] 精簡排程與訪客離線釋放（B-018／OS-45，C4、C113、C174）訪客離線 30 分鐘就結束身分並釋放席位，活動時間每分鐘最多寫入一次。`identity.guest-purge` 併入 `identity.guest-expiry`。移除 `guild.weekly-match`、`party.closed-retention`、`guild.match-run-retention`、`identity.ban-retention` 與只供清理使用的四個索引
+- [x] 登入 session 改存 Redis（B-019／OS-46，C183）Redis 成為 session 唯一來源，移除 `identity.sessions`、主機快取與 `identity.session-purge`。獨立後台封禁並刪除一個 key 後，所有裝置立刻登出。Redis 中斷時需要登入的功能回 503，公開讀取以未登入身分顯示，訪客過期排程跳過該輪（ADR-DRAFT-48）
 - [ ] 7.4 API 切換收尾：使用端接入時，依 C127、C141 把回報與統計摘要路由掛進 `APIRoutes()`；移除已沒有使用端的舊 API
 - [ ] 7.5 壓力測試（建隊、申請、審核、聊天的峰值 ×2）
 - [ ] 7.7 Demo 環境完整部署（0.9 已建立基本環境）：Render 免費 Web Service + Supabase 免費專案 + Render Key Value（[framework/10 §2](framework/10-deployment-environments.md#2-demo-環境免費)）；Cloudflare 代理的來源 IP 設定與頭像、公會圖示的 CDN 快取規則（[framework/10 §4](framework/10-deployment-environments.md#4-待決定事項)）

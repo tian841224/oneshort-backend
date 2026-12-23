@@ -1,6 +1,6 @@
 # ADR-DRAFT-16：聊天去重鍵獨立於發送角色
 
-- 狀態：草稿（方案經 Tian 於 2026-12-07 確認）。通知偏好相關規則與驗證由 [ADR-DRAFT-36](ADR-DRAFT-36-in-app-notifications.md) 取代。
+- 狀態：草稿（方案經 Tian 於 2026-12-07 確認）。通知偏好相關規則與驗證由 [ADR-DRAFT-36](ADR-DRAFT-36-in-app-notifications.md) 取代。交易內不再重驗 session，改為重驗帳號狀態（[ADR-DRAFT-48](ADR-DRAFT-48-redis-sessions.md)）。
 - 日期：2026-12-07
 - 範圍：messaging、identity、前端聊天重送
 

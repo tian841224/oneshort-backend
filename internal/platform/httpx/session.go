@@ -4,6 +4,7 @@
 package httpx
 
 import (
+	"errors"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
 
@@ -22,11 +24,12 @@ const SessionCookieName = "oneshort_session"
 const SessionChangedHeader = "X-Oneshort-Session"
 
 // session 把 session cookie 解析成登入者（Principal），並記錄這次請求是 session 的活動。
-// resolver 必須非 nil（由 Mount 檢查）；Resolve 失敗時當成系統內部錯誤。
+// resolver 必須非 nil（由 Mount 檢查）；Resolve 失敗時中止請求。anonymousOnOutage 為 true 時，
+// 暫時無法驗證 session 改以匿名身分繼續，不動 cookie，恢復後仍是登入狀態。
 // 延展失敗不影響這次請求，只記 log：期限晚一點延展不會讓 session 立即失效。
 // 延展成功時以同一個 token 重設 cookie 期限，不加 X-Oneshort-Session。
 // 登入流程自行決定是否換發憑證，避免已在其他分頁完成登入後又收到舊 cookie。
-func session(resolver principal.Resolver, parser *principal.SessionParser, ew ErrorWriter, trustedProxyHops int, explicitSessionCookie bool) gin.HandlerFunc {
+func session(resolver principal.Resolver, parser *principal.SessionParser, ew ErrorWriter, trustedProxyHops int, explicitSessionCookie, anonymousOnOutage bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		token, err := c.Cookie(SessionCookieName)
 		if err != nil || token == "" {
@@ -36,6 +39,14 @@ func session(resolver principal.Resolver, parser *principal.SessionParser, ew Er
 		ipKey := ClientKey(ClientIP(c.Request, trustedProxyHops))
 		ctx := c.Request.Context()
 		p, err := parser.Resolve(ctx, token, ipKey)
+		if anonymousOnOutage && errors.Is(err, apperr.ErrSessionVerifying) {
+			ew.logger().WarnContext(ctx, "暫時無法驗證 session，以匿名身分處理公開讀取",
+				slog.String("request_id", RequestIDFrom(ctx)),
+				slog.Any("error", err),
+			)
+			c.Next()
+			return
+		}
 		if err != nil {
 			ew.Abort(c, err)
 			return

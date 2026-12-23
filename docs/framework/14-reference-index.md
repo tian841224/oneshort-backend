@@ -37,18 +37,18 @@
 | Gin 中介層、路由存取等級、請求綁定的測試 | `internal/platform/httpx/httpx_test.go` | |
 | 設定（環境變數 + 環境設定表、遮蔽機密、依子指令載入） | `internal/platform/config/config.go`、`environments.go` | 只操作資料庫的子指令用 `LoadDB`（`DBConfig`），示範資料用 `LoadSeed`（`SeedConfig`），服務用 `Load`（`Config`） |
 | 本機 HTTPS／WSS | `internal/platform/config/config.go`、`internal/app/run.go`、`internal/app/run_test.go` | 伺服器啟動時載入憑證，讓前端來源、Discord 回呼與監聽協定一致。以測試憑證驗證連線並確認 HTTPS 拒絕明文請求 |
-| 唯讀查詢（直接 sqlcgen 轉回應、LEFT JOIN 可為 NULL 的欄位、session 失效時回平台錯誤）（1.4、1.5） | `internal/identity/query.go`、`db/queries/identity/me.sql`、`quick_login.sql` | 不經快取，從資料庫即時讀取 |
-| 每實例記憶體快取（LRU + TTL、雙索引）與單元測試（1.4） | `internal/identity/session_cache.go`、`session_cache_test.go` | 只放可在 TTL 內容忍過期的資料；正確性仍以資料庫為準 |
-| 先上鎖聚合根再改子資料、commit 後才做 Redis 廣播（1.4） | `internal/identity/session.go` 的 `Logout` | 交易內只寫資料庫；廣播失敗只記 log；`:execrows` 判斷這次是否真的撤銷 |
+| 唯讀查詢（直接 sqlcgen 轉回應、LEFT JOIN 可為 NULL 的欄位、session 失效時回平台錯誤）（1.4、1.5） | `internal/identity/query.go`、`db/queries/identity/me.sql`、`quick_login.sql` | 從資料庫即時讀取帳號與角色，本次登入的期限取自 Redis |
+| 登入 session 的 Redis 儲存（Lua 腳本、逾時與錯誤轉換） | `internal/identity/session_store.go`、`internal/app/session_redis_integration_test.go` | 是否有效只看帳號的 ZSET。所有 Redis 錯誤都轉成 `ErrSessionVerifying`，不可當成查不到。測試以一次性 Redis 驗證中斷、資料遺失與重啟 |
+| 先提交資料庫，再撤銷 session 並廣播（1.4） | `internal/identity/session.go` 的 `Logout`、`startSession` | 交易內只寫資料庫。撤銷失敗回錯誤讓呼叫者重試，廣播失敗只記 log |
 | 合併同一個 session 的並行解析 | `internal/platform/principal/session_parser.go`、`session_parser_test.go` | 依 token 雜湊共用進行中的查詢，來源 IP 各自檢查。用 `testing/synctest` 驗證並行及取消等待 |
-| 寫入用例的上鎖與重讀、錯誤結果仍須 commit 的交易控制（1.5） | `internal/identity/quick_login.go` | 交易外檢查 PIN 節流與驗證 PIN；交易內鎖帳號與角色、重讀驗證；封禁命中時撤銷全部 session 並於 commit 後回業務錯誤 |
+| 寫入用例的上鎖與重讀（1.5） | `internal/identity/quick_login.go` | 交易外檢查 PIN 節流與驗證 PIN；交易內鎖帳號與角色、重讀驗證；封禁命中時於交易結束後撤銷全部 session 並回業務錯誤 |
+| 錯誤結果仍須 commit 的交易控制 | `internal/identity/discord_login.go` | 交易 callback 回 nil 讓資料提交，業務錯誤放在外層變數，提交後再撤銷 session 並回傳 |
 | Redis Lua 節流與單機記憶體退回（1.5） | `internal/identity/throttle.go`、`throttle_integration_test.go` | 以注入的 clock 與 PX TTL 自動過期；Redis 連不上時退回單機記憶體，不阻擋服務 |
 | 並發測試（唯一約束擋下競爭）（1.5） | `internal/identity/quick_login_integration_test.go` 的 `TestQuickLogin_ConcurrentCodeRegistrationAndGuestUpgrade` | `testkit.RunConcurrently` |
-| 條件式 `UPDATE … FROM … RETURNING`（節流寫入，沒更新時查不到列）（1.4） | `db/queries/identity/session.sql` 的 `ExtendSession` | |
 | platform 介面的手寫 fake 與中介層測試（1.4） | `internal/platform/httpx/session_test.go` 的 `fakeResolver` | |
-| `rt:control` 發布與訂閱、Redis 連不上時能結束（1.4、1.6、2.1） | `internal/platform/realtime/control.go`、`control_integration_test.go` | 支援 `session.revoked`、`account.sessions_invalidated` 與 `system.resync` |
+| `rt:control` 發布與訂閱、Redis 連不上時能結束（1.4、1.6、2.1） | `internal/platform/realtime/control.go`、`control_integration_test.go` | 支援 `session.revoked`、`account.sessions_revoked`（由獨立後台發布）與 `system.resync` |
 | PATCH 三態部分更新與 `opt.Optional` 驗證（1.6） | `internal/identity/http_characters.go`、`character.go`、`domain.go` | 區分省略／`null`／新值；切換主角色先清舊再設新 |
-| 多實例行為的整合測試（同一資料庫上建兩個模組、真的 Redis 廣播）（1.4） | `internal/identity/session_integration_test.go` 的 `TestSessionRevoked_*` | 外部服務（廣播）用手寫 fake `recordingBroadcaster`，只有驗證廣播本身時用真的 Redis |
+| 多實例行為的整合測試（同一資料庫與 Redis 上建兩個模組）（1.4） | `internal/identity/session_integration_test.go` 的 `TestSessionRevoked_*` | 外部服務（廣播）用手寫 fake `recordingBroadcaster`，只有驗證廣播本身時用真的 Redis |
 | HTTP 測試推進假時鐘（從 `Container.Clock` 取回 `*testkit.Clock`）、帶 cookie 的請求（1.4） | `internal/app/identity_integration_test.go` 的 `identityServer` | |
 | Redis 整合測試（真的 Redis、key 帶隨機值、兩個實例並發）（1.1） | `internal/platform/ratelimit/ratelimit_integration_test.go` | `testkit.NewRedis(t)`；Redis 掛掉的情境用連不上的位址，不用 mock |
 | 路由宣告限流類別（1.1） | `internal/platform/httpx/ratelimit_test.go` 的 `limitedServer` | `httpx.Route.RateLimit`；沒宣告時 GET 用 `query`、其他用 `write` |
@@ -58,7 +58,7 @@
 | 歷史資料保留清理（C174） | `internal/platform/scheduler/retention.go`、`db/queries/platform/job_runs.sql`、`internal/app/history_retention_integration_test.go` | 每日 cron、一批一個交易、`FOR UPDATE SKIP LOCKED` 並在刪除語句重驗條件、批次失敗回 `scheduler.Partial`；`scheduler.RetentionJobs` 由組裝根註冊 |
 | 遊戲時區、配對週期與 336 時段（1.8、5.4） | `internal/kernel/gamecalendar/gamecalendar.go` | 提供固定 `Asia/Taipei` 的 `Location`、`NextCycle` 嚴格下週一計算與 `EncodeBitString`／`DecodeBitString` |
 | 僅本機掛載的開發端點（1.9） | `internal/identity/dev.go`、`http_dev.go` | `APP_ENV=local` 才於 `APIRoutes()` 附加 `DevRoutes()`，模組內另有 `AllowDevSessions` 旗標防護 |
-| 示範資料冪等寫入（1.9、3.9、5.6） | `internal/identity/seed.go`、`db/queries/identity/seed.sql`、`internal/guild/seed.go`、`internal/party/seed.go`、`db/queries/party/seed.sql` | `LoadSeed` 限 `local` 與 `demo`。`Seeder` 在同一交易鎖定帳號與角色，依序建立公會、補缺少的隊伍。訪客僅首次建立 30 分鐘有效的 session |
+| 示範資料冪等寫入（1.9、3.9、5.6） | `internal/identity/seed.go`、`db/queries/identity/seed.sql`、`internal/guild/seed.go`、`internal/party/seed.go`、`db/queries/party/seed.sql` | `LoadSeed` 限 `local` 與 `demo`。`Seeder` 在同一交易鎖定帳號與角色，依序建立公會、補缺少的隊伍。不建立 session |
 | 示範資料重跑及回滾（3.9、5.6） | `internal/app/seed_integration_test.go`、`db/migrations/demo_parties_integration_test.go` | 從 CLI 驗證並行只建一組、重跑保留公會與成員異動，且不建立公告，關團後只補缺少的種類。建隊失敗時整筆回滾 |
 | 交易型 outbox 寫入、常駐派送者與保留清除（2.1） | `internal/platform/outbox/writer.go`、`dispatcher.go`、`jobs.go`、`db/queries/platform/outbox.sql` | 交易內寫入並 `pg_notify`；leader 無鎖批次讀取、交易外 Redis pipeline 發布、超過 2 分鐘一般事件改送 `system.resync`（`subscription.revoked` 例外）；`scheduler.Job.Continuous` 常駐重啟與每日 04:15 保留清除 |
 | WebSocket gateway、直接發布與撤銷快速通道（2.2） | `internal/platform/realtime/gateway.go`、`gateway_http.go`、`connection.go`、`client_protocol.go`、`subscriptions.go`、`resync.go`、`publisher.go`、`internal/platform/db/tx.go` | 握手、連線讀寫、房間訂閱及恢復工作按責任分檔；房間與身分版本阻止過時事件或查詢結果生效；單一可取消 resync 工作不阻塞事件接收，關機等待工作結束；撤銷快速通道沿用 `db.AfterCommit` |
@@ -68,8 +68,8 @@
 | Redis ZSET 在線追蹤、降級查詢與去重廣播（2.3） | `internal/stats/stats.go`、`http.go`、`jobs.go`、`stats_integration_test.go` | 實作 `realtime.PresenceTracker`、`GET /stats/online` 異常降級回 `0` 與每 10 秒去重廣播 `system.online_count` |
 | keyset 分頁解析與結果組裝（2.4） | `internal/platform/page/page.go`、`page_test.go` | `NewRequest` 驗 `limit`（1–100）與 `cursor`（含 `Validator` 與防多餘內容），`Build` 裁切並將 `nil` 正規化為空陣列 |
 | 個人通知扁平模組（2.4） | `internal/messaging/notification.go`、`query.go`、`http.go`、`cleanup.go`、`jobs.go`、`db/queries/messaging/notifications.sql` | 跨模組 `Notify` 寫入通知與 `outbox`、`LEFT JOIN character_profiles_v` 讀時取角色、keyset 分頁、每小時 7 天保留清除 |
-| 大廳聊天（2.5） | `internal/messaging/chat.go`、`chat_ws.go`、`db/queries/messaging/chat.sql`、`internal/app/lobby_chat_integration_test.go` | 交易內重驗 session 與目前角色、全域客戶端識別碼去重並核對角色／房間／原文、提交後直接發布，公開歷史讀時 JOIN 並限最新 100 則與 24 小時 |
-| 通知異動與無目前角色的會員授權 | `internal/identity/session.go` 的 `LockSession`、`internal/messaging/notification.go`、`notification_integration_test.go` | 沿用呼叫端交易鎖帳號、重驗 session，以最新 Principal 經 policy 授權；撤銷、過期及帳號不符時資料維持不變 |
+| 大廳聊天（2.5） | `internal/messaging/chat.go`、`chat_ws.go`、`db/queries/messaging/chat.sql`、`internal/app/lobby_chat_integration_test.go` | 交易內重驗帳號狀態與目前角色、全域客戶端識別碼去重並核對角色／房間／原文、提交後直接發布，公開歷史讀時 JOIN 並限最新 100 則與 24 小時 |
+| 通知異動與無目前角色的會員授權 | `internal/identity/session.go` 的 `LockSession`、`internal/messaging/notification.go`、`notification_integration_test.go` | 沿用呼叫端交易鎖帳號、重驗帳號狀態，以最新 Principal 經 policy 授權；帳號已結束或身分種類不符時資料維持不變 |
 | 訪客身分結束與登入回滾（3.9） | `internal/identity/guest_lifecycle.go`、`internal/app/guest_lifecycle_integration_test.go` | 快速登入與 Discord 登入既有會員共用 `endGuest`。驗證中途失敗、提交失敗與重試，確認原訪客 session、通知與聊天歸屬 |
 | 過期訪客補處理與清除（3.9） | `db/queries/identity/cleanup.sql`、`internal/messaging/guest.go`、`internal/app/guest_lifecycle_integration_test.go`、`party_close_timing_integration_test.go` | 取消已過期訪客遺留的待審申請，清除前重驗訊息與關團名單的保留期限 |
 | 聊天去重約束遷移與資料保留 | `db/migrations/20261207141529_global_chat_client_id.sql`、`messaging_integration_test.go` 的 `TestChatClientIDMigration` | 往返保留訊息；既有重複鍵使升版回滾並保留原約束 |
@@ -81,12 +81,12 @@
 | 以約束表達的聚合不變量與約束測試（3.1） | `db/migrations/20261210090000_party.sql`、`party_integration_test.go` | 一格一人的可延遲 `EXCLUDE USING btree`、部分唯一索引（活動排他、一位隊長、同隊同角色）、複合外鍵 `ON DELETE SET NULL (欄位)`；逐條約束表格測試，並檢查每個連帶刪除的外鍵都有索引 |
 | 冪等鍵（`Idempotency-Key`）（3.1） | `internal/platform/idempotency/`、`internal/platform/httpx/idempotency.go`、`db/migrations/20261210070000_platform_idempotency.sql`、`internal/app/idempotency_integration_test.go` | `BeginHook` 在業務交易內登記鍵（唯一鍵保證最多執行一次），commit 後由中介層補寫回應並重放；用 `db.AfterCommit` 判斷交易是否 commit；中介層以假 store 單元測試、完整流程以真資料庫與並發請求驗證 |
 | 重放前的資源授權（5.6） | `internal/platform/httpx/idempotency.go`、`internal/guild/access.go`、`internal/app/guild_match_replay_integration_test.go` | 只有已完成且雜湊相同的請求執行 `AuthorizeReplay`。以降職、離會與合法重送驗證不洩漏內容也不重複寫入 |
-| 私人角色資料與讀取快照 | `internal/identity/query.go`、`internal/identity/current_principal_integration_test.go`、`internal/app/idempotency_integration_test.go` | 訪客升級時以一致快照查詢角色清單，重放建角、編輯與切角回應前重驗 session |
+| 私人角色資料與讀取快照 | `internal/identity/query.go`、`internal/identity/current_principal_integration_test.go`、`internal/app/idempotency_integration_test.go` | 訪客升級時以一致快照查詢角色清單，重放建角、編輯與切角回應前重驗帳號狀態 |
 | 玩家代碼的並行申領與日誌 | `db/queries/identity/character.sql`、`internal/identity/character.go`、`internal/identity/quick_login.go`（註冊帳號同一做法）、`internal/app/player_code_log_integration_test.go` | 讓兩筆請求同時等鎖，核對唯一成功、撞碼、立即重用及日誌。用 pgx 追蹤確認沒有產生帶鍵值的 23505 |
 | 快速註冊撞號保留訪客 | `internal/app/quick_login_intent_integration_test.go`、`internal/identity/quick_login_integration_test.go` | 先查詢可用，再由他人搶先註冊。驗證同 PIN 與不同 PIN 皆回撞號，重送不計入 PIN 嘗試，換碼後可沿用原訪客角色 |
 | 有不變量的聚合（不匯出欄位、`New` 驗證並建構、`Snapshot` 深層複本）與 PartyPolicy 表格測試（3.2） | `internal/party/domain/party.go`、`policy.go`、`party_test.go`、`policy_test.go` | 狀態由席位佔用推導，欄位不匯出；規則表（design/03 §1.3）直接寫成測試的預期值 |
 | 帶 `db.Tx` 的跨模組 `Lock…`（鎖帳號與名下角色，回傳最新身分）（3.2） | `internal/identity/session.go` 的 `LockOwnedCharacter`、`lock_owned_character_integration_test.go`、`db/queries/identity/character.sql` | 呼叫端用回傳的最新 Principal 授權，不用請求開始時的舊身分 |
-| 建隊時一次鎖定多個自有角色 | `internal/identity/owned_characters.go`、`db/queries/identity/owned_characters.sql`、`internal/app/party_create_companions_integration_test.go` | 重驗 session，將指定角色去重後以單一查詢依 ID 排序並鎖定，核對歸屬與啟用狀態 |
+| 建隊時一次鎖定多個自有角色 | `internal/identity/owned_characters.go`、`db/queries/identity/owned_characters.sql`、`internal/app/party_create_companions_integration_test.go` | 重驗帳號狀態，將指定角色去重後以單一查詢依 ID 排序並鎖定，核對歸屬與啟用狀態 |
 | 公開圖示上傳及讀取 | `internal/platform/iconfile/iconfile.go`、`internal/identity/character.go`、`internal/app/character_avatar_integration_test.go`、`internal/app/guild_icon_integration_test.go` | 交易外限制解碼資源，交易內驗證權限並儲存。列表僅查版本，公開檔案回應移除 Cookie |
 | 建立聚合的寫入用例：交易外驗證與準備、交易內鎖定與授權（3.2） | `internal/party/create.go`、`internal/app/party_integration_test.go` | ID 與密碼密文在交易外產生；約束違反（`party_members_exclusive_uq`）轉成業務錯誤；同一角色並發建立只成功一次 |
 | 唯讀詳情的檢視資格與遮罩、keyset 列表、可選篩選的單一 SQL（3.2） | `internal/party/query.go`、`db/queries/party/read.sql` | `sqlc.narg` 可選條件；職業／等級篩選以 `EXISTS` 檢查空位；公開列表用部分索引 `parties_public_list_idx` |
@@ -109,7 +109,7 @@
 | 確認與解散等鎖期間的通知（3.8） | `internal/identity/session.go`、`internal/app/party_lifecycle_activity_integration_test.go`、[ADR-DRAFT-21](../adr/ADR-DRAFT-21-session-lock-and-party-notifications.md) | 先確認實際卡在隊伍鎖，再由持有隊伍鎖的交易寫入同一帳號的通知 |
 | 隊聊資格與歷史（3.7） | `internal/party/access.go`、`internal/messaging/chat.go`、`internal/platform/realtime/subscriptions.go`、`internal/app/party_chat_delivery_integration_test.go`、`internal/app/party_visitor_chat_integration_test.go` | 讀取與訂閱共用入隊或進房的訊息起點，發言重驗目前角色。測試同帳號兩條連線共用限額、入隊遇到尚未提交的發言、隊長發言等待入隊通知，以及延遲到達的推播 |
 | 參與歷史（3.7） | `db/queries/party/history.sql`、`leave.sql`、`internal/app/party_history_integration_test.go` | 依帳號合併同隊紀錄，批次記錄離隊前人數，以隊伍版本分辨離隊先後，游標後無資料仍保留總數 |
-| 訪客與會員的組隊紀錄、隊聊隔離（3.9） | `internal/app/party_guest_history_integration_test.go` | 登入既有會員只沿用會員自己的隊聊資格、歷史與通知。驗證登入等待帳號鎖時 session 過期，以及隊伍設定同時取消申請 |
+| 訪客與會員的組隊紀錄、隊聊隔離（3.9） | `internal/app/party_guest_history_integration_test.go` | 登入既有會員只沿用會員自己的隊聊資格、歷史與通知。驗證登入等待帳號鎖時帳號結束，以及隊伍設定同時取消申請 |
 | 我的申請與最近活動（3.7） | `internal/party/http_personal.go`、`personal.go`、`internal/app/party_personal_integration_test.go` | 保留隱藏房的待審摘要並遮住頻道，最近活動沿用公開列表的資格與卡片 |
 | 撤銷事件的重複投遞（3.6） | `db/queries/platform/outbox.sql`、`internal/platform/outbox/writer.go`、`internal/platform/realtime/subscriptions.go`、`internal/app/party_visitor_ws_integration_test.go` | 批次寫入後使用資料庫回傳的事件 ID，先驗證重新訂閱，再派送延遲的副本與新狀態 |
 | 富文字白名單清洗與可見字元數（5.1） | `internal/platform/sanitize/sanitize.go`、`sanitize_test.go` | 以 `bluemonday` 清洗公會 HTML 並強制 `rel="nofollow noopener noreferrer"`，去除標籤與 HTML entity 後以 rune 計算可見字數。公會介紹用 `GuildHTML`，公告與聊天內文寫入用 `GuildBodyHTML` 拒絕含零字元的原文 |

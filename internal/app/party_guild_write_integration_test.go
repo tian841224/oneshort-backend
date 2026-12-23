@@ -12,6 +12,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
 type guildWriteFixture struct {
@@ -257,10 +259,9 @@ func TestPartyGuildWrite_OfficerWithoutCurrentCharacter(t *testing.T) {
 	f := newGuildWriteFixture(t)
 	id := f.party.ID
 	app, _ := f.apply(t, f.member, id, "", http.StatusCreated)
-	_, err := f.pool.Exec(t.Context(), `
-		UPDATE identity.sessions SET current_character_id=NULL
-		WHERE account_id=(SELECT account_id FROM identity.characters WHERE id=$1)`, f.officer.characterID)
+	p, err := f.container.Identity.Resolve(t.Context(), f.officer.token)
 	require.NoError(t, err)
+	testkit.SetSessionCharacter(t, f.container.Redis, p, uuid.Nil)
 	f.review(t, f.officer, id, app.ID, "accept", http.StatusOK)
 	f.requireNotificationActor(t, "party.application_accepted", nil)
 	edit := editRoster(f.partyDetail(t, f.leader, id))
