@@ -10,6 +10,12 @@ HTTP 層用 Gin 手寫，**不產生後端程式碼**（[ADR-DRAFT-12](../adr/AD
 - **未開放路由**：後端已完成但前端尚未串接的端點，先不放進組裝根的 `APIRoutes()`。
   - 問題回報與公開統計摘要依 C127、C141 獨立分組。僅整合測試可用 `HTTPHandlerWithTestRoutes` 額外掛載，同時驗證一般組裝根不會開放。前端接入時改由 `APIRoutes()` 掛載並同步測試與文件。
 
+**前端串接時的契約核對**
+
+- **版本與操作**　提供含 [OpenAPI](../../api/openapi.json) 的完整提交 SHA，指出受影響的方法、路徑、欄位、錯誤碼及身分變化。合併時若有其他契約改動，對照使用端固定的版本，連同刪除的欄位與路由一起列出。只比對功能分支新增的內容會漏掉這些差異。
+- **掛載狀態**　對照 [ContractRouteGroups](../../internal/app/contract.go)、一般啟動時的路由與[端點清單](../design/07-api-surface.md)。例如私訊路由可在整合測試額外掛載，不能據此判定一般啟動也可用。可參考 [TestDirectRoutesNotMounted](../../internal/app/direct_chat_integration_test.go) 核對一般入口。
+- **相同路徑的不同結果**　以 `POST /auth/quick-login` 為例，分別驗證登入、未登入者註冊及訪客升級。即使查詢時帳號可用，寫入前也可能被占用。讓兩位訪客先查同一帳號，再依序註冊，確認後送出的一方收到 `409 IDENTITY_ACCOUNT_NAME_TAKEN`，原訪客身分與角色不變。並行送出的對照案例見[帳號整合測試](../../internal/app/account_login_integration_test.go)，欄位與回應見[身分與登入](../design/02-identity-and-session.md)。
+
 ### 1.1 handler 寫法
 
 ```go
