@@ -141,6 +141,7 @@ func TestBugReportSecurity_RejectForgedReporter(t *testing.T) {
 	s.requireGuildCount(t, 0, "SELECT count(*) FROM moderation.bug_reports")
 }
 
+// 已撤銷的 session 等同未登入：回報只能以匿名身分送出，不能掛在原帳號下，也不能重播原帳號的回應。
 func TestBugReportSecurity_RevokedSessionCannotSubmitOrReplay(t *testing.T) {
 	s := newBugReportServer(t)
 	member := s.member(t, "BRREVOKE", 100)
@@ -154,20 +155,32 @@ func TestBugReportSecurity_RevokedSessionCannotSubmitOrReplay(t *testing.T) {
 	ctx := t.Context()
 	p, err := s.container.Identity.Resolve(ctx, member.token)
 	require.NoError(t, err)
-	_, err = s.pool.Exec(ctx, "UPDATE identity.sessions SET revoked_at=$2 WHERE id=$1", p.SessionID, s.clk.Now())
-	require.NoError(t, err)
+	testkit.RevokeSession(t, s.container.Redis, p)
 	for _, k := range []string{key, uuid.NewString(), ""} {
-		cached, err := s.container.Identity.Resolve(ctx, member.token)
-		require.NoError(t, err)
-		require.Equal(t, p, cached)
 		r := post(k)
-		require.Equal(t, http.StatusUnauthorized, r.status, string(r.body))
-		require.Equal(t, apperr.CodeAccessSessionRequired, problem(t, r).Code)
+		require.Equal(t, http.StatusCreated, r.status, string(r.body))
+		require.NotEqual(t, first.body, r.body)
 		require.Empty(t, r.header.Get("Idempotent-Replayed"))
 		require.NotContains(t, string(r.body), "private@example.org")
 	}
-	s.requireGuildCount(t, 1, "SELECT count(*) FROM moderation.bug_reports")
+	s.requireGuildCount(t, 3, "SELECT count(*) FROM moderation.bug_reports WHERE reporter_account_id IS NULL")
 	s.requireGuildCount(t, 1, "SELECT count(*) FROM moderation.bug_reports WHERE reporter_account_id=$1", p.AccountID)
+	s.requireGuildCount(t, 1, "SELECT count(*) FROM platform.idempotency_keys WHERE account_id=$1", p.AccountID)
+}
+
+func TestBugReportSecurity_AccountEndsWhileWaitingForLock(t *testing.T) {
+	s := newBugReportServer(t)
+	member := s.member(t, "BRENDED", 100)
+	account := s.membershipAccount(t, member)
+
+	r := s.endAccountWhileWaiting(t, member, func() result {
+		return sendIdem(t, s, http.MethodPost, reportSubmissionPath, member.token, uuid.NewString(), reportSubmission)
+	})
+
+	require.Equal(t, http.StatusUnauthorized, r.status, string(r.body))
+	require.Equal(t, apperr.CodeAccessSessionRequired, problem(t, r).Code)
+	s.requireGuildCount(t, 0, "SELECT count(*) FROM moderation.bug_reports")
+	s.requireGuildCount(t, 0, "SELECT count(*) FROM platform.idempotency_keys WHERE account_id=$1", account)
 }
 
 func (s identityServer) submitSecurityReport(t *testing.T, actor partyActor) uuid.UUID {

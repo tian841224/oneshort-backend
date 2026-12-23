@@ -38,7 +38,7 @@ func lockOwned(t *testing.T, m *identity.Module, pool *db.Pool, p principal.Prin
 
 func TestLockOwnedCharacter(t *testing.T) {
 	m, pool, _ := newModule(t)
-	res, p := registerMemberPrincipal(t, m, "lockown1", "123456", "擁有者")
+	_, p := registerMemberPrincipal(t, m, "lockown1", "123456", "擁有者")
 	_, other := registerMemberPrincipal(t, m, "lockown2", "123456", "別人")
 
 	extra, err := m.CreateCharacter(context.Background(), p, identity.CreateCharacterInput{
@@ -76,9 +76,10 @@ func TestLockOwnedCharacter(t *testing.T) {
 		testkit.RequireCode(t, err, apperr.ErrSessionRequired.Code)
 	})
 
-	t.Run("session 已撤銷", func(t *testing.T) {
-		require.NoError(t, m.Logout(context.Background(), res.Token))
-		_, err := lockOwned(t, m, pool, p, uuid.New())
+	t.Run("帳號已結束", func(t *testing.T) {
+		_, err := pool.Exec(t.Context(), `UPDATE identity.accounts SET merged_into = $2 WHERE id = $1`, p.AccountID, other.AccountID)
+		require.NoError(t, err)
+		_, err = lockOwned(t, m, pool, p, uuid.New())
 		testkit.RequireCode(t, err, apperr.ErrSessionRequired.Code)
 	})
 }

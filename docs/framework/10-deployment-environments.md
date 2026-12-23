@@ -48,14 +48,14 @@
 | 每個 workspace 每月 750 小時免費時數，用完後所有免費服務停到下個月 | 一直保持喚醒，31 天的月份用掉 744 小時，只剩 6 小時緩衝 | Demo 採一直喚醒（無冷啟動）；workspace 只能放這一個免費服務，見 [11 §4.1](11-observability.md#41-render-免費時數demo-後端一直保持喚醒) |
 | Supabase 免費專案 7 天內活動量低會暫停 | 暫停期間後端連不到資料庫，`/readyz` 回 503；1 年內可在 Supabase 後台恢復，資料與設定保留 | Grafana Cloud Synthetic Monitoring 每 5 分鐘打一次後端 `/readyz`（會 ping PostgreSQL），保持專案活躍，見 [11 §4](11-observability.md#4-synthetic-monitoring取代-uptimerobot) |
 | Supabase 免費專案不含自動備份；每個專案 500 MB、最多 2 個活躍專案 | 資料遺失無法還原 | Demo 資料視為可拋棄；需要時重建並重跑 `migrate up`、`seed-catalog`、`seed`（示範資料） |
-| 免費 Key Value 不持久化、容量小 | 重啟後清空 | 已保存的 PostgreSQL 快照不受影響。未彙整的在線峰值可能偏低或缺日，見 [design/01 §2](../design/01-system-architecture.md#2-儲存角色) |
+| 免費 Key Value 不存檔、容量小，Render 可能隨時重啟 | 重啟後清空，會員須重新登入，訪客失去身分並由排程釋放席位（已知限制，2026-12-23 Tian 確認） | 維持免費方案。淘汰策略設為 `noeviction`，避免容量不足時有人被登出。帳號與隊伍等資料存於 PostgreSQL，不受影響。未彙整的在線峰值可能偏低或缺日，見 [design/01 §2](../design/01-system-architecture.md#2-儲存角色) |
 | 免費 Web Service 不能跑一次性工作、不能開 shell；pre-deploy 指令官方免費方案頁面未提及 | 無法在 Render 上跑 `migrate up`、`seed-catalog` | 由 GitHub Actions 以外部連線字串執行，再觸發 Render 部署（§2.5） |
 
 ### 2.3 示範資料
 
 Demo 以 `oneshort seed` 建立示範資料（2026-12-02 Tian 確認；2026-12-07 Tian 調整示範身分，2026-12-22 Tian 確認 `ADMIN01` 改為一般會員；允許條件見 [09 §1](09-operations.md#1-設定internalplatformconfig)）。規則：
 
-- 帳號、角色、公會、初始成員與隊伍在同一交易寫入，重複執行不會產生重複資料。訪客僅在首次建立時寫入 30 分鐘有效的 session，避免立刻被清理排程標記過期。
+- 帳號、角色、公會、初始成員與隊伍在同一交易寫入，重複執行不會產生重複資料。`seed` 不連 Redis，也不建立 session，示範訪客建立滿 30 分鐘後由排程結束身分。
 - 建立三個示範帳號：兩個一般會員（註冊帳號 `ADMIN01`，以及有兩個角色的 `DEMO01`，PIN 皆為 `1234`）與一個訪客。Demo 環境資料視為可拋棄。不建立示範公告（C182）。
 - 「示範公會」採開放加入（`OPEN`），由 `ADMIN01` 所屬帳號擔任會長，`DEMO01` 所屬帳號擔任一般成員（C115）。`seed` 不加入訪客，也不代填成員的配對偏好。兩個指定角色都須啟用，且角色 ID 與所屬帳號須符合示範資料，修改玩家代碼不影響身分判斷。任一身分不符就略過建會，使用示範註冊帳號或玩家代碼的其他玩家也不會被加入。
 - 以固定 ID `01900000-0000-7000-8000-000000000301` 辨識示範公會，同名的玩家公會不受影響。既有環境首次補建後，重跑保留公會設定、職務及成員異動，不加回已離會的成員，也不重建已解散的公會。輸出 `guilds` 是這次新建的公會數（0 或 1）。
@@ -85,6 +85,7 @@ Demo 也使用自訂網域，規則見 [§5](#5-網域與-cookie)。
 
 - 這次部署沒有新 migration 時，舊版程式的 `/readyz` 本來就回 200，第 3 步無法分辨新舊版本，只能確認服務正常；要確認新版上線請看 Render 後台的部署紀錄。
 - migration 必須相容舊版程式（先加後刪），因為 migration 跑完到新版上線之間，舊版程式仍在服務。
+- 例外：session 改存 Redis（C183）的 migration 直接刪除 `identity.sessions`。從 migration 完成到新版上線之間，舊版的登入與帶有 session cookie 的請求會失敗，交易會回滾，不影響既有資料。新版上線後所有人須重新登入。Demo 接受這段短暫中斷。合併到 `demo` 前，先在 Render 把既有 Key Value 的 Maxmemory Policy 改為 `noeviction`，並確認版本相容 Redis 7 以上（`INFO server` 的 `redis_version`），較舊的版本無法執行 session 腳本。
 
 **GitHub 設定**（Settings → Environments → 新增 `demo`，Deployment branches 只允許 `demo`）：
 
@@ -105,7 +106,7 @@ Demo 也使用自訂網域，規則見 [§5](#5-網域與-cookie)。
 | Language／Runtime | Docker；Dockerfile Path `deploy/Dockerfile`，Docker Build Context `.` |
 | Auto-Deploy | Off |
 | Health Check Path | `/livez`（Supabase 暫停時 `/readyz` 會回 503，用 `/readyz` 會讓 Render 判定服務不健康；資料庫狀態由 Synthetic Monitoring 打 `/readyz` 監看） |
-| 環境變數 | `APP_ENV=demo`、`DB_URL`（同上）、`REDIS_URL`（同一個 region 的 Render Key Value 內部連線字串，1.1 起必填）、`PIN_PEPPER`（Secret，缺少時服務啟動失敗；更換後既有 PIN 全部無法驗證）、`PARTY_PASSWORD_KEYS`（Secret，3.2 起必填，缺少或格式不正確時服務啟動失敗；格式 `<keyId>:<base64 的 32 位元組>`，用 `openssl rand -base64 32` 產生；輪替時把新金鑰放在最前面，舊金鑰留在後面，仍可解密用它加密的隊伍密碼）、`DISCORD_CLIENT_ID`、`DISCORD_CLIENT_SECRET`（1.7 起必填）、`METRICS_BEARER_TOKEN`、`PORT=8080`（程式固定聽 8080） |
+| 環境變數 | `APP_ENV=demo`、`DB_URL`（同上）、`REDIS_URL`（同一個 region 的 Render Key Value 內部連線字串，1.1 起必填。Key Value 的 Maxmemory Policy 選 `noeviction`）、`PIN_PEPPER`（Secret，缺少時服務啟動失敗；更換後既有 PIN 全部無法驗證）、`PARTY_PASSWORD_KEYS`（Secret，3.2 起必填，缺少或格式不正確時服務啟動失敗；格式 `<keyId>:<base64 的 32 位元組>`，用 `openssl rand -base64 32` 產生；輪替時把新金鑰放在最前面，舊金鑰留在後面，仍可解密用它加密的隊伍密碼）、`DISCORD_CLIENT_ID`、`DISCORD_CLIENT_SECRET`（1.7 起必填）、`METRICS_BEARER_TOKEN`、`PORT=8080`（程式固定聽 8080） |
 | Custom Domain | `oneshort-demo-api.tian1224.com` |
 
 ## 3. 正式環境
@@ -126,7 +127,7 @@ Demo 也使用自訂網域，規則見 [§5](#5-網域與-cookie)。
 - EC2 上以 [09 §6](09-operations.md#6-部署) 的 `deploy/compose.yaml` 部署；目標配置包含 `oneshort`、Redis 與 Grafana Alloy（監控另案接入，見 [11](11-observability.md)），**不包含 PostgreSQL**，`DB_URL` 指向 Supabase。
 - 現階段跑 `oneshort all` ×1；需要擴充時依 [design/01 §1](../design/01-system-architecture.md#1-執行拓樸) 拆成 `api` ×N + `worker` ×2。
 - 單機單一容器時，[09 §6](09-operations.md#6-部署) 的「滾動更新」實際上是重啟：更新期間 API 中斷數秒、所有 WebSocket 斷線後重連。現階段接受這個中斷，發版選在離峰時段；需要不中斷時再改成兩個容器輪替或拆成多實例。
-- Redis 與後端同機，EC2 重啟時 Redis 也會清空。PostgreSQL 的業務資料和已保存的快照不受影響。尚未彙整的在線峰值可能偏低或缺日，見 [design/01 §2](../design/01-system-architecture.md#2-儲存角色)。
+- Redis 與後端同機，存放登入 session。`deploy/compose.yaml` 開啟 AOF（每秒存檔）並把資料放在 `redis-data` volume，連線需要 `REDIS_PASSWORD`。容器或 EC2 重啟後登入仍保留，最多約遺失最後 1 秒的變更。記憶體上限 256 MB、設為 `noeviction`，用完時只拒絕新登入，不淘汰既有 session，使用中的登入仍可延展。刪除 volume（例如 `docker compose down -v`）或更換主機會清空 Redis，所有人須重新登入。PostgreSQL 的業務資料和已保存的快照不受影響，尚未彙整的在線峰值可能偏低或缺日，見 [design/01 §2](../design/01-system-architecture.md#2-儲存角色)。
 
 ### 3.2 Supabase 連線方式
 

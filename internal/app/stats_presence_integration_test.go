@@ -191,8 +191,10 @@ func TestOnlineCharacters_SessionChangesWithoutCountChange(t *testing.T) {
 	broadcast()
 	require.Contains(t, string(s.onlineCharacters(t, "?job_class_id=0").body), "另一個名字")
 
-	_, err := c.Pool.Exec(t.Context(), "UPDATE identity.sessions SET revoked_at=$1 WHERE current_character_id=$2", s.clk.Now(), alt.ID)
+	p, err := c.Identity.Resolve(t.Context(), member.token)
 	require.NoError(t, err)
+	require.Equal(t, alt.ID, p.CharacterID)
+	testkit.RevokeSession(t, c.Redis, p)
 	require.JSONEq(t, wantMain, string(s.onlineCharacters(t, "").body))
 	broadcast()
 }

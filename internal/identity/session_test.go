@@ -1,6 +1,4 @@
-// 用途：session 解析與登出遇到格式不合的 token 時不查資料庫的單元測試。
-// 模組接上連不上的資料庫：格式不合的 token 照常回匿名、登出不回錯誤；
-// 格式正確的 token 則會因為查資料庫而失敗，證明前者真的沒有碰資料庫。
+// 用途：驗證格式不合的 token 不查 Redis，以及連不上 Redis 時回報暫時無法驗證，而不是當成未登入。
 
 package identity_test
 
@@ -9,45 +7,32 @@ import (
 	"io"
 	"log/slog"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tian841224/oneshort-backend/internal/identity"
 	"github.com/tian841224/oneshort-backend/internal/platform/crypto"
-	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
-// noBroadcast 收到撤銷或帳號快取失效廣播時，直接讓測試失敗。
+// noBroadcast 收到撤銷廣播時，直接讓測試失敗。
 type noBroadcast struct{ t *testing.T }
 
 func (b noBroadcast) PublishSessionRevoked(context.Context, uuid.UUID) error {
-	b.t.Error("空字串或格式錯誤的 token 不應觸發撤銷廣播")
+	b.t.Error("沒有撤銷任何 session 時不應廣播")
 	return nil
 }
 
-func (b noBroadcast) PublishAccountSessionsInvalidated(context.Context, uuid.UUID) error {
-	b.t.Error("空字串或格式錯誤的 token 不應觸發帳號快取失效廣播")
-	return nil
-}
-
-// unreachableModule 回傳接上連不上資料庫的 identity 模組；連線池不會在建立時連線。
-func unreachableModule(t *testing.T) *identity.Module {
-	t.Helper()
-	pool, err := pgxpool.New(context.Background(), "postgres://nobody@127.0.0.1:1/none?connect_timeout=1")
-	require.NoError(t, err)
-	t.Cleanup(pool.Close)
-	return identity.New(identity.Deps{
-		Pool: pool, Tx: db.NewRunner(pool, db.Hooks{}), Clock: testkit.NewClock(),
-		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Sessions: noBroadcast{t: t},
+func TestMalformedToken_SkipsRedis(t *testing.T) {
+	rdb := redis.NewClient(&redis.Options{Addr: "127.0.0.1:1", DialTimeout: 100 * time.Millisecond, MaxRetries: -1})
+	t.Cleanup(func() { _ = rdb.Close() })
+	m := identity.New(identity.Deps{
+		Redis: rdb, Clock: testkit.NewClock(), Sessions: noBroadcast{t: t},
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
-}
-
-func TestMalformedToken_SkipsDatabase(t *testing.T) {
-	m := unreachableModule(t)
 	valid, _, err := crypto.NewToken()
 	require.NoError(t, err)
 
@@ -65,8 +50,9 @@ func TestMalformedToken_SkipsDatabase(t *testing.T) {
 		})
 	}
 
-	t.Run("well-formed token reaches the database", func(t *testing.T) {
+	t.Run("格式正確時連不上 Redis 要回報可重試的錯誤", func(t *testing.T) {
 		_, err := m.Resolve(t.Context(), valid)
-		require.Error(t, err, "對照組：格式正確時會查資料庫，連不上就回錯誤")
+		testkit.RequireCode(t, err, "SYSTEM_SESSION_VERIFYING")
+		testkit.RequireCode(t, m.Logout(t.Context(), valid), "SYSTEM_SESSION_VERIFYING")
 	})
 }

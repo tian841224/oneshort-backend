@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tian841224/oneshort-backend/internal/catalog"
@@ -35,6 +36,7 @@ import (
 
 type guildEnv struct {
 	pool *db.Pool
+	rdb  *redis.Client
 	clk  *testkit.Clock
 	mod  *guild.Module
 }
@@ -82,7 +84,7 @@ func newGuildEnv(t *testing.T) guildEnv {
 	})
 	parties.Wire(mod)
 	mod.Wire(parties, notifications)
-	return guildEnv{pool: pool, clk: clk, mod: mod}
+	return guildEnv{pool: pool, rdb: redisClient, clk: clk, mod: mod}
 }
 
 func (e guildEnv) createMemberAccount(t *testing.T, playerCode string) principal.Principal {
@@ -90,24 +92,16 @@ func (e guildEnv) createMemberAccount(t *testing.T, playerCode string) principal
 	ctx := t.Context()
 	accID := uuid.New()
 	charID := uuid.New()
-	sessID := uuid.New()
 	now := e.clk.Now()
 	_, err := e.pool.Exec(ctx, `INSERT INTO identity.accounts (id, kind, created_at) VALUES ($1, 'MEMBER', $2)`, accID, now)
 	require.NoError(t, err)
 	_, err = e.pool.Exec(ctx, `INSERT INTO identity.characters (id, account_id, player_code, name, job_class_id, level, is_primary, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, 100, 120, true, $5, $5)`, charID, accID, playerCode, "角色"+playerCode, now)
 	require.NoError(t, err)
-	_, tokHash, err := crypto.NewToken()
-	require.NoError(t, err)
-	_, err = e.pool.Exec(ctx, `INSERT INTO identity.sessions (id, token_hash, account_id, current_character_id, created_at, last_seen_at, expires_at, absolute_expires_at)
-		VALUES ($1, $2, $3, $4, $5, $5, $6, $6)`, sessID, tokHash, accID, charID, now, now.Add(24*time.Hour))
-	require.NoError(t, err)
-	return principal.Principal{
-		AccountID:   accID,
-		Kind:        principal.KindMember,
-		CharacterID: charID,
-		SessionID:   sessID,
-	}
+	_, p := testkit.InsertSession(t, e.rdb, testkit.Session{
+		AccountID: accID, Kind: principal.KindMember, CharacterID: charID, CreatedAt: now, ExpiresAt: now.Add(24 * time.Hour),
+	})
+	return p
 }
 
 func TestGuildUseCases_CreateUpdateDisbandAndRollback(t *testing.T) {
@@ -253,7 +247,7 @@ func TestGuildUseCases_ConcurrentDisbandAndUpdate(t *testing.T) {
 	require.Equal(t, 1, disbandSuccess)
 }
 
-func TestGuildUseCases_RevokedSessionDoesNotPersist(t *testing.T) {
+func TestGuildUseCases_EndedAccountDoesNotPersist(t *testing.T) {
 	env := newGuildEnv(t)
 	ctx := t.Context()
 	leader := env.createMemberAccount(t, "RVK001")
@@ -264,8 +258,9 @@ func TestGuildUseCases_RevokedSessionDoesNotPersist(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	// 撤銷 session 後再執行建立、更新與解散，均應在交易內重驗失敗且不改動資料庫或 outbox。
-	_, err = env.pool.Exec(ctx, `UPDATE identity.sessions SET revoked_at = $2 WHERE id = $1`, leader.SessionID, env.clk.Now())
+	// 通過登入檢查後帳號才結束：建立、更新與解散都在交易內重驗失敗，不改動資料庫或 outbox。
+	other := env.createMemberAccount(t, "RVK002")
+	_, err = env.pool.Exec(ctx, `UPDATE identity.accounts SET merged_into = $2 WHERE id = $1`, leader.AccountID, other.AccountID)
 	require.NoError(t, err)
 
 	_, err = env.mod.CreateGuild(ctx, leader, guild.CreateInput{

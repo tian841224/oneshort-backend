@@ -1,8 +1,8 @@
 // Package realtime 是即時推播的技術元件。
 //
 // 用途：本檔案是 api 實例之間的控制頻道 rt:control：Redis pub/sub 發布與訂閱程序間協調訊息
-// （例如 session 已撤銷，各實例要清掉自己的 session 快取）。訊息不經 outbox、直接發布，
-// 只是讓其他實例更快得知變更；漏掉時各實例的快取 TTL 仍會讓結果在期限內一致。
+// （例如 session 已撤銷，各實例要關閉它的 WebSocket）。訊息不經 outbox、直接發布，只是讓連線更快關閉；
+// session 已先從 Redis 刪除，漏掉訊息時仍會在下一次操作、定期驗證或重新訂閱時關閉。
 package realtime
 
 import (
@@ -24,11 +24,12 @@ const ControlChannel = "rt:control"
 // ControlType 是控制訊息的種類。
 type ControlType string
 
-// ControlSessionRevoked：session 已撤銷，各實例要丟掉這個 session 的快取。
+// ControlSessionRevoked：session 已撤銷，各實例要關閉它的 WebSocket。
 const ControlSessionRevoked ControlType = "session.revoked"
 
-// ControlAccountSessionsInvalidated：帳號資料或目前角色變更，各實例要清掉該帳號的全部 session 快取。
-const ControlAccountSessionsInvalidated ControlType = "account.sessions_invalidated"
+// ControlAccountSessionsRevoked：帳號的全部 session 已撤銷，各實例要關閉該帳號的全部 WebSocket。
+// 由獨立後台在封禁後發布，本服務只負責接收；名稱與欄位是對外約定，不可單獨修改。
+const ControlAccountSessionsRevoked ControlType = "account.sessions_revoked"
 
 // ControlSystemResync：outbox 跳過過期積壓事件時廣播，各實例收回私密房間訂閱並要求客戶端重新同步。
 const ControlSystemResync ControlType = "system.resync"
@@ -44,11 +45,11 @@ type ControlMessage struct {
 type ControlHandlers struct {
 	// SessionRevoked 在收到 session.revoked 時呼叫。
 	SessionRevoked func(sessionID uuid.UUID)
-	// AccountSessionsInvalidated 在收到 account.sessions_invalidated 時呼叫。
-	AccountSessionsInvalidated func(accountID uuid.UUID)
+	// AccountSessionsRevoked 在收到 account.sessions_revoked 時呼叫。
+	AccountSessionsRevoked func(accountID uuid.UUID)
 	// SystemResync 在收到 system.resync 時呼叫。
 	SystemResync func()
-	// Reset 在每次訂閱建立（含斷線重連）後呼叫：斷線期間的訊息可能已漏掉，依賴訊息維持的快取要整個清空。
+	// Reset 在每次訂閱建立（含斷線重連）後呼叫：斷線期間的撤銷訊息可能已漏掉，既有連線要重新驗證。
 	Reset func()
 }
 
@@ -70,14 +71,9 @@ func NewControl(rdb *redis.Client, logger *slog.Logger) *Control {
 	return &Control{rdb: rdb, logger: logger.With(slog.String("component", "rt_control"))}
 }
 
-// PublishSessionRevoked 通知所有實例 sessionID 已撤銷。只能在交易 commit 之後呼叫。
+// PublishSessionRevoked 通知所有實例 sessionID 已撤銷。只能在 session 已從 Redis 刪除之後呼叫。
 func (c *Control) PublishSessionRevoked(ctx context.Context, sessionID uuid.UUID) error {
 	return c.publish(ctx, ControlMessage{Type: ControlSessionRevoked, SessionID: sessionID})
-}
-
-// PublishAccountSessionsInvalidated 通知所有實例清掉 accountID 的全部 session 快取。只能在交易 commit 之後呼叫。
-func (c *Control) PublishAccountSessionsInvalidated(ctx context.Context, accountID uuid.UUID) error {
-	return c.publish(ctx, ControlMessage{Type: ControlAccountSessionsInvalidated, AccountID: accountID})
 }
 
 // PublishSystemResync 通知所有實例收回私密房間訂閱並向客戶端發送 system.resync。只能在交易 commit 之後呼叫。
@@ -191,9 +187,9 @@ func (c *Control) dispatch(ctx context.Context, payload string, h ControlHandler
 		if h.SessionRevoked != nil && msg.SessionID != uuid.Nil {
 			h.SessionRevoked(msg.SessionID)
 		}
-	case ControlAccountSessionsInvalidated:
-		if h.AccountSessionsInvalidated != nil && msg.AccountID != uuid.Nil {
-			h.AccountSessionsInvalidated(msg.AccountID)
+	case ControlAccountSessionsRevoked:
+		if h.AccountSessionsRevoked != nil && msg.AccountID != uuid.Nil {
+			h.AccountSessionsRevoked(msg.AccountID)
 		}
 	case ControlSystemResync:
 		if h.SystemResync != nil {

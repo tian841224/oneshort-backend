@@ -159,6 +159,14 @@ func (g *Gateway) handleSubscribe(c *clientConn, frame ClientFrame) {
 			return
 		}
 	}
+	if p.HasSession() {
+		fresh, err := g.verifySession(c, p)
+		if err != nil {
+			g.sendError(c, frame.Ref, err)
+			return
+		}
+		p = fresh
+	}
 	actx, cancel := context.WithTimeout(c.ctx, authorizeTimeout)
 	access, err := auth.Authorize(actx, p, roomID)
 	cancel()

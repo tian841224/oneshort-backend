@@ -61,14 +61,17 @@ func newQuickLoginModule(t *testing.T) (*identity.Module, *db.Pool, *testkit.Clo
 	clk := testkit.NewClock()
 	b := &recordingBroadcaster{}
 	obs := &recordingPINObserver{}
+	rdb := testkit.NewRedis(t)
 	m := identity.New(identity.Deps{
-		Pool:       pool,
-		Tx:         db.NewRunner(pool, db.Hooks{}),
-		Clock:      clk,
-		Logger:     slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Sessions:   b,
-		PINMetrics: obs,
-		PINPepper:  "test-pin-pepper",
+		Pool:              pool,
+		Tx:                db.NewRunner(pool, db.Hooks{}),
+		Redis:             rdb,
+		Clock:             clk,
+		Logger:            slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Sessions:          b,
+		PINMetrics:        obs,
+		PINPepper:         "test-pin-pepper",
+		PINThrottlePrefix: uniqueThrottlePrefix(t, rdb),
 	})
 	return m, pool, clk, b, obs
 }
@@ -311,7 +314,7 @@ func TestQuickLogin_EndsGuestOnExistingAccountLogin(t *testing.T) {
 }
 
 func TestQuickLogin_AllCharactersDeactivated(t *testing.T) {
-	m, pool, _, _, _ := newQuickLoginModule(t)
+	m, _, _, _, _ := newQuickLoginModule(t)
 	ctx := context.Background()
 
 	// 所有角色都停用時：錯 PIN 照樣驗證失敗；PIN 正確就登入帳號，但不選目前角色
@@ -320,13 +323,15 @@ func TestQuickLogin_AllCharactersDeactivated(t *testing.T) {
 	require.NoError(t, err)
 	deletedID := reg.Character.ID
 	require.NoError(t, m.DeleteCharacter(ctx, regP, deletedID))
-	sessionsBefore := count(t, pool, "sessions")
+	rdb := testkit.NewRedis(t)
+	sessionsBefore := testkit.AccountSessions(t, rdb, reg.AccountID)
+	require.Len(t, sessionsBefore, 1)
 
 	_, err = m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{
 		Intent: identity.QuickLoginIntentLogin, AccountName: "DEL0", PIN: "0000", IP: netip.MustParseAddr("203.0.113.14"),
 	})
 	testkit.RequireCode(t, err, identity.ErrInvalidCredentials.Code)
-	require.Equal(t, sessionsBefore, count(t, pool, "sessions"), "錯 PIN 不得寫入新 session")
+	require.Equal(t, sessionsBefore, testkit.AccountSessions(t, rdb, reg.AccountID), "錯 PIN 不得寫入新 session")
 
 	res, err := m.QuickLogin(ctx, principal.Principal{}, identity.QuickLoginInput{
 		Intent: identity.QuickLoginIntentLogin, AccountName: "DEL0", PIN: "4321", IP: netip.MustParseAddr("203.0.113.14"),
@@ -585,21 +590,24 @@ func TestQuickLogin_AccountNameTakenWhenRegisteredBetweenPrecheckAndTx(t *testin
 	m, pool, clk, _, _ := newQuickLoginModule(t)
 	ctx := context.Background()
 	runner := &beforeTxRunner{TxRunner: db.NewRunner(pool, db.Hooks{})}
+	rdb := testkit.NewRedis(t)
 	late := identity.New(identity.Deps{
-		Pool: pool, Tx: runner, Clock: clk, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Pool: pool, Tx: runner, Redis: rdb, PINThrottlePrefix: uniqueThrottlePrefix(t, rdb), Clock: clk, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Sessions: &recordingBroadcaster{}, PINPepper: "test-pin-pepper",
 	})
 	g := newGuest(t, m)
 	gp, err := late.Resolve(ctx, g.Token)
 	require.NoError(t, err)
 	// PIN 相同也不能登入別人剛註冊的帳號
-	runner.before = func() { registerMember(t, m, "SAME1", "1234", "先到") }
+	var first identity.QuickLoginResult
+	runner.before = func() { first = registerMember(t, m, "SAME1", "1234", "先到") }
 
 	_, err = late.QuickLogin(ctx, gp, quickRegisterInput("SAME1", "1234", "後到"))
 
 	testkit.RequireCode(t, err, identity.ErrAccountNameTaken.Code)
 	require.Equal(t, 2, count(t, pool, "accounts"), "訪客帳號保留")
-	require.Equal(t, 2, count(t, pool, "sessions"), "只有訪客與先到者的 session")
+	require.Len(t, testkit.AccountSessions(t, rdb, g.AccountID), 1, "訪客的 session 保留")
+	require.Len(t, testkit.AccountSessions(t, rdb, first.AccountID), 1, "後到者不得取得先到者帳號的 session")
 	still, err := m.Resolve(ctx, g.Token)
 	require.NoError(t, err)
 	require.True(t, still.IsGuest())
@@ -635,5 +643,5 @@ func TestQuickLogin_UpgradeCollisionKeepsGuestAndExpiredGuestSessionRejected(t *
 	require.Equal(t, "GUEST", kind)
 	after, err := m.Resolve(ctx, g.Token)
 	require.NoError(t, err)
-	require.True(t, after.IsAnonymous(), "交易內發現 session 失效後清除快取")
+	require.True(t, after.IsAnonymous(), "帳號已結束，登入被拒時一併撤銷 session")
 }

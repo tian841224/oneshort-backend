@@ -19,6 +19,7 @@ import (
 
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/idempotency"
+	"github.com/tian841224/oneshort-backend/internal/testkit"
 )
 
 // sendIdem 送出帶有 Idempotency-Key 的請求；key 為空字串時不帶標頭。
@@ -83,14 +84,10 @@ func TestIdempotencyAPI_PlayerCodeReplayChecksCurrentSession(t *testing.T) {
 			require.Equal(t, "true", replay.header.Get("Idempotent-Replayed"))
 			require.JSONEq(t, string(first.body), string(replay.body))
 
-			// 模擬另一實例撤銷 session 而本實例尚未收到廣播。
+			// 模擬由其他實例撤銷，本實例沒有收到廣播。
 			p, err := s.container.Identity.Resolve(t.Context(), member.token)
 			require.NoError(t, err)
-			_, err = s.pool.Exec(t.Context(), `UPDATE identity.sessions SET revoked_at = $2 WHERE id = $1`, p.SessionID, s.clk.Now())
-			require.NoError(t, err)
-			cached, err := s.container.Identity.Resolve(t.Context(), member.token)
-			require.NoError(t, err)
-			require.True(t, cached.HasSession())
+			testkit.RevokeSession(t, s.container.Redis, p)
 			denied := send()
 			require.Equal(t, http.StatusUnauthorized, denied.status, string(denied.body))
 			require.Empty(t, denied.header.Get("Idempotent-Replayed"))

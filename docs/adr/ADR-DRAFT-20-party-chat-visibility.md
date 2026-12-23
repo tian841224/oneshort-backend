@@ -1,6 +1,6 @@
 # ADR-DRAFT-20　依連續在隊期間限制隊聊歷史與即時訊息
 
-- 狀態　草稿。第 2 點的訪客角色接收規則與第 5 點的訪客資料搬移已由 [ADR-DRAFT-23](ADR-DRAFT-23-guest-lifecycle.md) 取代。第 4 點的離隊撤銷時機已由 [ADR-DRAFT-42](ADR-DRAFT-42-party-chat-continuity.md) 取代。
+- 狀態　草稿。第 2 點的訪客角色接收規則與第 5 點的訪客資料搬移已由 [ADR-DRAFT-23](ADR-DRAFT-23-guest-lifecycle.md) 取代。第 4 點的離隊撤銷時機已由 [ADR-DRAFT-42](ADR-DRAFT-42-party-chat-continuity.md) 取代。第 1 點的 session 與目前角色改在交易前讀取，交易內只重驗帳號狀態與角色歸屬（[ADR-DRAFT-48](ADR-DRAFT-48-redis-sessions.md)）。
 - 適用範圍　本文說明成員的隊聊起點。公開一般與快速隊伍的看房者另依 [C156 的成員與看房者起點銜接規則](../design/03-party.md#143-看房者隊聊c156)。
 - 訪客登入與通知的原測試已隨舊行為移除，現行測試見 [ADR-DRAFT-23 驗證方式](ADR-DRAFT-23-guest-lifecycle.md#驗證方式)。
 - 日期　2026-12-13
@@ -42,7 +42,7 @@
 
 - `TestPartyChat_ContinuousMembershipAndCurrentCharacter` 驗證切換角色、同隊多角色及離隊再加入。
 - `TestPartyChatWaitForInFlightMessage`、`TestPartyChatRecheckAfterRemoval` 使用兩個交易驗證發言與成員異動的順序。
-- `TestPartyChat_LeaderWaitingForAdmissionAllowsNotification` 驗證隊長即使正在等候入隊交易，通知仍能寫入。`TestPartyChat_SessionExpiresWhileWaitingForAccount` 核對等帳號鎖期間到期的 session。
+- `TestPartyChat_LeaderWaitingForAdmissionAllowsNotification` 驗證隊長即使正在等候入隊交易，通知仍能寫入。`TestPartyChat_AccountEndsWhileWaitingForLock` 核對等帳號鎖期間結束的帳號。
 - `TestPartyChat_AdoptionKeepsContinuousMembership` 驗證合併後原角色先離隊的歷史和重新訂閱。
 - `TestPartyHistory_LoginWhileSettingsCancelApplications` 驗證兩種登入與關閉審核同時進行時，兩位收件者的通知都能保留。`TestPartyHistory_NotificationTransferLocksOnlySource` 驗證搬移期間只有會員帳號能接受新通知。
 - `TestPartyChatLateDeliveryAfterAdmission`、`TestGateway_ChatSubscriptionAfterID` 驗證跨實例遲送及舊訂閱的排隊事件。

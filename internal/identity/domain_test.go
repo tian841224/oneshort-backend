@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tian841224/oneshort-backend/internal/identity/sqlcgen"
 	"github.com/tian841224/oneshort-backend/internal/kernel/opt"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
@@ -89,10 +90,10 @@ func TestCanCreateGuest(t *testing.T) {
 }
 
 func TestTruncateUserAgent(t *testing.T) {
-	require.Nil(t, truncateUserAgent(""))
-	require.Equal(t, "curl/8", *truncateUserAgent("curl/8"))
+	require.Empty(t, truncateUserAgent(""))
+	require.Equal(t, "curl/8", truncateUserAgent("curl/8"))
 	long := strings.Repeat("瀏", maxUserAgent+10)
-	require.Equal(t, maxUserAgent, len([]rune(*truncateUserAgent(long))))
+	require.Equal(t, maxUserAgent, len([]rune(truncateUserAgent(long))))
 }
 
 func TestNormalizeAccountName_AcceptsAndNormalizes(t *testing.T) {
@@ -197,10 +198,35 @@ func TestValidateRequiredProfile_CollectsMissingAndInvalidFields(t *testing.T) {
 func TestQuickLoginPolicies(t *testing.T) {
 	require.NoError(t, canUseAccountForLogin(false))
 	testkit.RequireCode(t, canUseAccountForLogin(true), ErrAccountBanned.Code)
+}
 
-	require.True(t, canUpgradeGuestAccount(principal.KindGuest, false))
-	require.False(t, canUpgradeGuestAccount(principal.KindGuest, true))
-	require.False(t, canUpgradeGuestAccount(principal.KindMember, false))
+func TestVerifyLockedCaller(t *testing.T) {
+	id, other, now := uuid.New(), uuid.New(), testkit.NewClock().Now()
+	guest := principal.Principal{AccountID: id, Kind: principal.KindGuest, SessionID: uuid.New()}
+	member := principal.Principal{AccountID: id, Kind: principal.KindMember, SessionID: uuid.New()}
+	for name, tc := range map[string]struct {
+		p       principal.Principal
+		locked  sqlcgen.LockAccountsForUpdateRow
+		allowed bool
+	}{
+		"訪客":       {guest, sqlcgen.LockAccountsForUpdateRow{ID: id, Kind: "GUEST"}, true},
+		"會員":       {member, sqlcgen.LockAccountsForUpdateRow{ID: id, Kind: "MEMBER"}, true},
+		"訪客已結束":    {guest, sqlcgen.LockAccountsForUpdateRow{ID: id, Kind: "GUEST", GuestExpiredAt: &now}, false},
+		"訪客已升級成會員": {guest, sqlcgen.LockAccountsForUpdateRow{ID: id, Kind: "MEMBER"}, false},
+		"會員已合併":    {member, sqlcgen.LockAccountsForUpdateRow{ID: id, Kind: "MEMBER", MergedInto: &other}, false},
+		"帳號已刪除，只鎖到其他帳號": {member, sqlcgen.LockAccountsForUpdateRow{ID: other, Kind: "MEMBER"}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := verifyLockedCaller(tc.p, map[uuid.UUID]sqlcgen.LockAccountsForUpdateRow{tc.locked.ID: tc.locked})
+			if tc.allowed {
+				require.NoError(t, err)
+				require.Equal(t, tc.locked, got)
+				return
+			}
+			testkit.RequireCode(t, err, apperr.CodeAccessSessionRequired)
+			require.Zero(t, got)
+		})
+	}
 }
 
 // newProfile 讓表格測試以值傳入三個必填欄位。

@@ -85,9 +85,9 @@ func TestControl_StopsWhileRedisIsUnreachable(t *testing.T) {
 	}
 }
 
-func TestControl_DeliversAccountSessionsInvalidatedToSubscriber(t *testing.T) {
-	sub := realtime.NewControl(testkit.NewRedis(t), quiet)
-	pub := realtime.NewControl(testkit.NewRedis(t), quiet)
+func TestControl_DeliversAccountSessionsRevokedToSubscriber(t *testing.T) {
+	rdb := testkit.NewRedis(t)
+	sub := realtime.NewControl(rdb, quiet)
 	want := uuid.New()
 	reset := make(chan struct{}, 10)
 	got := make(chan uuid.UUID, 100)
@@ -95,8 +95,8 @@ func TestControl_DeliversAccountSessionsInvalidatedToSubscriber(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		done <- sub.Run(ctx, realtime.ControlHandlers{
-			AccountSessionsInvalidated: func(id uuid.UUID) { got <- id },
-			Reset:                      func() { reset <- struct{}{} },
+			AccountSessionsRevoked: func(id uuid.UUID) { got <- id },
+			Reset:                  func() { reset <- struct{}{} },
 		})
 	}()
 	select {
@@ -105,7 +105,8 @@ func TestControl_DeliversAccountSessionsInvalidatedToSubscriber(t *testing.T) {
 		t.Fatal("訂閱建立後沒有呼叫 Reset")
 	}
 
-	require.NoError(t, pub.PublishAccountSessionsInvalidated(context.Background(), want))
+	// 由獨立後台直接發布，頻道與 JSON 寫成固定文字以驗證對外約定。
+	require.NoError(t, rdb.Publish(t.Context(), "rt:control", `{"type":"account.sessions_revoked","account_id":"`+want.String()+`"}`).Err())
 
 	deadline := time.After(5 * time.Second)
 	for received := false; !received; {
@@ -113,7 +114,7 @@ func TestControl_DeliversAccountSessionsInvalidatedToSubscriber(t *testing.T) {
 		case id := <-got:
 			received = id == want
 		case <-deadline:
-			t.Fatal("沒有收到 account.sessions_invalidated")
+			t.Fatal("沒有收到 account.sessions_revoked")
 		}
 	}
 	cancel()

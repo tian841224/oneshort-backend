@@ -79,8 +79,7 @@ func TestGuestEnd_AlreadyExpiredWithPendingApplication(t *testing.T) {
 	p, err := s.container.Identity.Resolve(ctx, guest.token)
 	require.NoError(t, err)
 	stamp := s.clk.Now()
-	_, err = s.pool.Exec(ctx, `UPDATE identity.sessions SET revoked_at=$2 WHERE account_id=$1`, p.AccountID, stamp)
-	require.NoError(t, err)
+	testkit.RevokeSession(t, s.container.Redis, p)
 	_, err = s.pool.Exec(ctx, `UPDATE identity.accounts SET guest_expired_at=$2 WHERE id=$1`, p.AccountID, stamp)
 	require.NoError(t, err)
 	s.clk.Advance(time.Minute)
@@ -273,7 +272,6 @@ func TestGuestEnd_DiscordPreservesMessaging(t *testing.T) {
 			unread, err := c.Messaging.CountUnreadNotifications(t.Context(), current)
 			require.NoError(t, err)
 			require.Equal(t, int64(2), unread)
-			c.Identity.ForgetSession(fixture.source.SessionID)
 			old, err := c.Identity.Resolve(t.Context(), guestToken)
 			require.NoError(t, err)
 			require.True(t, old.IsAnonymous())
@@ -296,23 +294,18 @@ func TestGuestEnd_Rollback(t *testing.T) {
 			require.NoError(t, err)
 			trigger := `CREATE TRIGGER reject_guest_end BEFORE UPDATE OF guest_expired_at ON identity.accounts FOR EACH ROW EXECUTE FUNCTION identity.reject_guest_end()`
 			if duringCommit {
-				trigger = `CREATE CONSTRAINT TRIGGER reject_guest_end AFTER INSERT ON identity.sessions DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION identity.reject_guest_end()`
+				trigger = `CREATE CONSTRAINT TRIGGER reject_guest_end AFTER UPDATE OF guest_expired_at ON identity.accounts DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION identity.reject_guest_end()`
 			}
 			_, err = c.Pool.Exec(t.Context(), trigger)
 			require.NoError(t, err)
 			res, loginCookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), guestToken, `{"intent":"login","account_name":"ROLL26","pin":"1234"}`)
 			require.Equal(t, http.StatusInternalServerError, res.status, string(res.body))
 			require.Empty(t, loginCookies)
-			c.Identity.ForgetSession(fixture.source.SessionID)
 			stillGuest, err := c.Identity.Resolve(t.Context(), guestToken)
 			require.NoError(t, err)
 			require.True(t, stillGuest.IsGuest())
 			assertGuestMessaging(t, c, fixture, stillGuest)
-			drop := `DROP TRIGGER reject_guest_end ON identity.accounts`
-			if duringCommit {
-				drop = `DROP TRIGGER reject_guest_end ON identity.sessions`
-			}
-			_, err = c.Pool.Exec(t.Context(), drop)
+			_, err = c.Pool.Exec(t.Context(), `DROP TRIGGER reject_guest_end ON identity.accounts`)
 			require.NoError(t, err)
 			_, err = c.Pool.Exec(t.Context(), `DROP FUNCTION identity.reject_guest_end()`)
 			require.NoError(t, err)
@@ -334,12 +327,11 @@ func TestGuestEnd_DiscordRollback(t *testing.T) {
 	guestToken := s.guest(t)
 	fixture := seedGuestMessaging(t, c, guestToken, target)
 	_, err = c.Pool.Exec(t.Context(), `CREATE FUNCTION identity.reject_guest_commit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION '測試提交失敗'; END $$;
-		CREATE CONSTRAINT TRIGGER reject_guest_commit AFTER INSERT ON identity.sessions DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION identity.reject_guest_commit()`)
+		CREATE CONSTRAINT TRIGGER reject_guest_commit AFTER UPDATE OF guest_expired_at ON identity.accounts DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION identity.reject_guest_commit()`)
 	require.NoError(t, err)
 	res, failedToken := guestDiscordLogin(t, s, dc, guestToken, subject)
 	require.Equal(t, http.StatusInternalServerError, res.status)
 	require.Empty(t, failedToken)
-	c.Identity.ForgetSession(fixture.source.SessionID)
 	stillGuest, err := c.Identity.Resolve(t.Context(), guestToken)
 	require.NoError(t, err)
 	require.True(t, stillGuest.IsGuest())
@@ -347,7 +339,7 @@ func TestGuestEnd_DiscordRollback(t *testing.T) {
 	var owner uuid.UUID
 	require.NoError(t, c.Pool.QueryRow(t.Context(), `SELECT account_id FROM identity.characters WHERE id=$1`, fixture.source.CharacterID).Scan(&owner))
 	require.Equal(t, fixture.source.AccountID, owner)
-	_, err = c.Pool.Exec(t.Context(), `DROP TRIGGER reject_guest_commit ON identity.sessions; DROP FUNCTION identity.reject_guest_commit()`)
+	_, err = c.Pool.Exec(t.Context(), `DROP TRIGGER reject_guest_commit ON identity.accounts; DROP FUNCTION identity.reject_guest_commit()`)
 	require.NoError(t, err)
 	retry, memberToken := guestDiscordLogin(t, s, dc, guestToken, subject)
 	require.Equal(t, http.StatusOK, retry.status, string(retry.body))
@@ -370,7 +362,6 @@ func TestGuestEnd_QuickLoginPreservesMessaging(t *testing.T) {
 	current, err := c.Identity.Resolve(t.Context(), memberCookies[0].Value)
 	require.NoError(t, err)
 	assertGuestMessaging(t, c, fixture, current)
-	c.Identity.ForgetSession(fixture.source.SessionID)
 	old, err := c.Identity.Resolve(t.Context(), guestToken)
 	require.NoError(t, err)
 	require.True(t, old.IsAnonymous())

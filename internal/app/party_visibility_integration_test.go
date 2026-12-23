@@ -195,21 +195,16 @@ func TestPartyVisibility_RevokedBeforeClosed(t *testing.T) {
 	}
 }
 
-func TestPartyVisibility_LivenessWaitsForSession(t *testing.T) {
+func TestPartyVisibility_LivenessRejectsAccountEndedWhileWaiting(t *testing.T) {
 	s := newIdentityServer(t)
 	lead := s.member(t, "CHECKNOW", 80)
 	party, _ := s.createParty(t, lead, createBody(lead.characterID, s.firstRaidTargetID(t)), 201)
 	start := s.clk.Now()
 	s.sweepAfter(t, time.Hour)
-	p, err := s.container.Identity.Resolve(t.Context(), lead.token)
-	require.NoError(t, err)
-	// 閒置一小時的請求會延展登入，必須同時設定絕對到期時間。
-	_, err = s.pool.Exec(t.Context(), `UPDATE identity.sessions SET expires_at=$1, absolute_expires_at=$1 WHERE id=$2`, s.clk.Now().Add(time.Second), p.SessionID)
-	require.NoError(t, err)
-	r := s.raceOnAccountLock(t, lead, func() result {
+	r := s.endAccountWhileWaiting(t, lead, func() result {
 		r, _ := s.send(t, http.MethodPost, "/parties/"+party.ID.String()+"/liveness", randomIP(), lead.token, "")
 		return r
-	}, func() { s.clk.Advance(time.Second) })
+	})
 	require.Equal(t, http.StatusUnauthorized, r.status, string(r.body))
 	s.checkLifecycle(t, party.ID, "HIDDEN", "IDLE", "WARNED", start)
 }

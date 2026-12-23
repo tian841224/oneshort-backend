@@ -6,15 +6,10 @@ import (
 	"context"
 	"time"
 
-	"github.com/tian841224/oneshort-backend/internal/kernel/gamecalendar"
 	"github.com/tian841224/oneshort-backend/internal/platform/scheduler"
 )
 
-const (
-	guestExpiryInterval     = 5 * time.Minute
-	sessionPurgeCron        = "0 4 * * *"
-	sessionPurgeCatchUpSpan = 24 * time.Hour
-)
+const guestExpiryInterval = 5 * time.Minute
 
 // Jobs 回傳 identity 模組要註冊到排程器的所有工作。
 func (m *Module) Jobs() []scheduler.Job {
@@ -24,18 +19,6 @@ func (m *Module) Jobs() []scheduler.Job {
 			Every: guestExpiryInterval,
 			Run: func(ctx context.Context, _ time.Time) error {
 				return m.expireAndPurgeGuests(ctx)
-			},
-		},
-		{
-			Name:     "identity.session-purge",
-			Cron:     sessionPurgeCron,
-			Location: gamecalendar.Location,
-			CatchUp: func(now, missed time.Time) bool {
-				return now.Sub(missed) < sessionPurgeCatchUpSpan
-			},
-			Run: func(ctx context.Context, _ time.Time) error {
-				_, err := m.PurgeInactiveSessions(ctx)
-				return err
 			},
 		},
 	}

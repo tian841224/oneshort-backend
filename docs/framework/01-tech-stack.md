@@ -8,7 +8,7 @@
 |---|---|---|
 | Go | 1.27.5（以 `go.mod` 為準） | `go.mod`、CI（`go-version-file: go.mod`）、`deploy/Dockerfile` 三處版本必須一致；升級時三處同一個 PR 改 |
 | PostgreSQL | 16 以上 | |
-| Redis | 7 以上 | `allkeys-lru`，不開 AOF |
+| Redis | 7 以上 | 存放登入 session，腳本使用 `EVAL_RO` 與 `#!lua` 旗標，正式環境使用 `noeviction` 並開啟 AOF（`everysec`） |
 
 ## 2. 函式庫
 

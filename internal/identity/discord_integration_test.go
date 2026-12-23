@@ -46,6 +46,7 @@ func newDiscordModule(t *testing.T) (*identity.Module, *discord.Fake, *db.Pool, 
 		Discord:             dc,
 		DiscordClientSecret: "test-discord-client-secret",
 		OAuthStatePrefix:    "test-oauth-" + uuid.NewString() + ":",
+		PINThrottlePrefix:   uniqueThrottlePrefix(t, rdb),
 	})
 	// 這組資料沒有公會或隊伍，僅使用呼叫端交易。
 	m.Wire(new(party.Module), new(messaging.Module))

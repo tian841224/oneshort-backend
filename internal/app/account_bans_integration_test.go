@@ -147,8 +147,9 @@ func (s identityServer) startRevocationSubscriptions(t *testing.T, conns ...*web
 	var once sync.Once
 	go func() {
 		done <- s.container.Control.Run(ctx, realtime.ControlHandlers{
-			Reset:          func() { once.Do(func() { close(ready) }) },
-			SessionRevoked: s.container.Gateway.CloseSession,
+			Reset:                  func() { once.Do(func() { close(ready) }) },
+			SessionRevoked:         s.container.Gateway.CloseSession,
+			AccountSessionsRevoked: s.container.Gateway.CloseAccountSessions,
 		})
 	}()
 	t.Cleanup(func() {
@@ -219,14 +220,19 @@ func TestAccountBans_ResyncAfterRedisOutage(t *testing.T) {
 	user := s.quickLoginMember(t, "BANMISS", 80)
 	target := dialTestWS(t, s.srv, user.token)
 	other := dialTestWS(t, s.srv, bystander.token)
+	accountID := s.membershipAccount(t, user)
 	s.startRevocationSubscriptions(t, target, other)
 
 	setOnline(false)
 	require.Error(t, rdb.Ping(t.Context()).Err())
-	s.banAccount(t, s.membershipAccount(t, user), nil)
-	r := s.membershipRequest(t, partyActor{}, http.MethodPost, "/auth/quick-login", `{"intent":"login","account_name":"BANMISS","pin":"1234"}`, http.StatusForbidden)
-	require.Equal(t, "IDENTITY_ACCOUNT_BANNED", problem(t, r).Code)
-	s.membershipRequest(t, user, http.MethodGet, "/me", "", http.StatusUnauthorized)
+	s.banAccount(t, accountID, nil)
+	login := func(status int) result {
+		return s.membershipRequest(t, partyActor{}, http.MethodPost, "/auth/quick-login", `{"intent":"login","account_name":"BANMISS","pin":"1234"}`, status)
+	}
+	require.Equal(t, "SYSTEM_SESSION_VERIFYING", problem(t, login(http.StatusServiceUnavailable)).Code)
+	s.membershipRequest(t, user, http.MethodGet, "/me", "", http.StatusServiceUnavailable)
+	// 後台恢復連線後補刪 session，本服務還沒重新訂閱，收不到通知。
+	require.NoError(t, testkit.NewRedis(t).Del(t.Context(), "identity:account-sessions:"+accountID.String()).Err())
 	setOnline(true)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Second)
@@ -235,6 +241,8 @@ func TestAccountBans_ResyncAfterRedisOutage(t *testing.T) {
 	require.Equal(t, realtime.CloseSessionRevoked, websocket.CloseStatus(err), "%v", err)
 	readWSUntil(t, other, func(ev realtime.WireEvent) bool { return ev.Type == realtime.EventSystemResync })
 	s.membershipRequest(t, bystander, http.MethodGet, "/me", "", http.StatusOK)
+	s.membershipRequest(t, user, http.MethodGet, "/me", "", http.StatusUnauthorized)
+	require.Equal(t, "IDENTITY_ACCOUNT_BANNED", problem(t, login(http.StatusForbidden)).Code)
 	require.NoError(t, other.Close(websocket.StatusNormalClosure, ""))
 }
 
@@ -262,7 +270,7 @@ func checkBanRevocation(t *testing.T, byAccount bool) {
 		s.membershipRequest(t, actor, http.MethodGet, "/me", "", http.StatusOK)
 	}
 	s.startRevocationSubscriptions(t, connections...)
-	s.requireGuildCount(t, 2, "SELECT count(*) FROM identity.sessions WHERE account_id=$1 AND revoked_at IS NULL", accountID)
+	require.Len(t, testkit.AccountSessions(t, s.container.Redis, accountID), 2)
 
 	// 封禁資料由外部寫入，後端在下一次登入嘗試時拒絕並撤銷所有裝置。
 	var ban uuid.UUID
@@ -284,7 +292,7 @@ func checkBanRevocation(t *testing.T, byAccount bool) {
 			}
 		}
 	}
-	s.requireGuildCount(t, 0, "SELECT count(*) FROM identity.sessions WHERE account_id=$1 AND revoked_at IS NULL", accountID)
+	require.Empty(t, testkit.AccountSessions(t, s.container.Redis, accountID))
 	s.requireGuildCount(t, 1, "SELECT count(*) FROM guild.guild_members WHERE account_id=$1", accountID)
 	s.requireGuildCount(t, 1, "SELECT count(*) FROM party.party_members WHERE party_id=$1 AND character_id=$2 AND left_at IS NULL", own.ID, user.characterID)
 	status, reason := s.applicationStatus(t, application.ID)

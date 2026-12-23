@@ -1,8 +1,8 @@
 // Package redisx 負責建立 Redis 連線。
 //
 // 用途：本檔案依 REDIS_URL 開一個 go-redis client，設定較短的逾時，讓 Redis 有問題時
-// 呼叫端（限流）能很快失敗並改走退回方案，而不是卡住請求。
-// Redis 只放可以隨時清空的資料，連不上時服務照常運作，所以啟動時連不上不算失敗。
+// 呼叫端能很快失敗，而不是卡住請求：限流改用單機計數，需要登入的功能回可重試的錯誤。
+// 連不上時公開讀取照常運作，所以啟動時連不上不算失敗。
 package redisx
 
 import (
@@ -14,7 +14,7 @@ import (
 )
 
 // 連線逾時。Redis 與後端在同一個區域，正常延遲在幾毫秒內，
-// 超過這些時間就當成 Redis 有問題，交給呼叫端的退回方案處理。
+// 超過這些時間就當成 Redis 有問題，交給呼叫端處理。
 const (
 	dialTimeout  = time.Second
 	readTimeout  = 500 * time.Millisecond

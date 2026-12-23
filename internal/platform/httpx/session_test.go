@@ -1,5 +1,5 @@
 // 用途：Mount 內 session 解析的單元測試：解析出的登入者放進 context、延展時以同一個 token 重設 cookie、
-// 延展失敗不影響請求、解析失敗回 500、不存在的路徑與方法不解析 session，
+// 延展失敗不影響請求、解析失敗回 500、暫時無法驗證時的降級、不存在的路徑與方法不解析 session，
 // 以及清除 cookie 的屬性、移除同一回應中先前寫入的 session cookie、Max-Age 無條件進位到整秒。
 
 package httpx_test
@@ -165,6 +165,47 @@ func TestSession_ResolveErrorIsInternal(t *testing.T) {
 
 	require.Equal(t, http.StatusInternalServerError, rec.Code)
 	require.Equal(t, apperr.CodeSystemInternalError, decodeProblem(t, rec).Code)
+}
+
+// 暫時無法驗證 session 時，只有結果不綁定呼叫者的公開讀取能以匿名身分繼續。
+func TestSession_UnverifiableSession(t *testing.T) {
+	ok := func(c *gin.Context) error {
+		c.String(http.StatusOK, "kind=%s", principal.From(c.Request.Context()).Kind)
+		return nil
+	}
+	for name, tc := range map[string]struct {
+		route httpx.Route
+		want  int
+	}{
+		"公開讀取":            {httpx.Route{Method: http.MethodGet, Access: httpx.AccessPublic}, http.StatusOK},
+		"公開寫入":            {httpx.Route{Method: http.MethodPost, Access: httpx.AccessPublic}, http.StatusServiceUnavailable},
+		"會換發 session 的讀取": {httpx.Route{Method: http.MethodGet, Access: httpx.AccessPublic, SessionChanged: true}, http.StatusServiceUnavailable},
+		"結果綁定呼叫者的讀取":      {httpx.Route{Method: http.MethodGet, Access: httpx.AccessPublic, RequireVerifiedSession: true}, http.StatusServiceUnavailable},
+		"需要登入的讀取":         {httpx.Route{Method: http.MethodGet, Access: httpx.AccessSession}, http.StatusServiceUnavailable},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ew := httpx.ErrorWriter{Logger: quiet}
+			opts := mountOpts(ew)
+			opts.Resolver = &fakeResolver{resolveErr: apperr.ErrSessionVerifying.WithCause(errors.New("redis down"))}
+			tc.route.Path, tc.route.Handler = "/things", ok
+			e := httpx.NewEngine(ew)
+			require.NoError(t, httpx.Mount(e.Group("/api/v3"), opts, []httpx.Route{tc.route}))
+			req := httptest.NewRequestWithContext(t.Context(), tc.route.Method, "/api/v3/things", nil)
+			req.AddCookie(&http.Cookie{Name: httpx.SessionCookieName, Value: "valid"})
+			rec := httptest.NewRecorder()
+
+			e.ServeHTTP(rec, req)
+
+			require.Equal(t, tc.want, rec.Code, rec.Body.String())
+			require.Empty(t, rec.Result().Cookies(), "恢復後仍要是登入狀態，不能清除 cookie")
+			if tc.want == http.StatusOK {
+				require.Equal(t, "kind=", rec.Body.String())
+				return
+			}
+			require.Equal(t, "SYSTEM_SESSION_VERIFYING", decodeProblem(t, rec).Code)
+			require.Equal(t, "1", rec.Header().Get("Retry-After"))
+		})
+	}
 }
 
 func TestClearSessionCookie_ExpiresCookieImmediately(t *testing.T) {

@@ -11,6 +11,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
+	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
 
 // ClientFrame 是客戶端操作的外層欄位；subscribe、unsubscribe 只有這些欄位，
@@ -95,6 +96,11 @@ func (g *Gateway) handleClientOp(c *clientConn, frame ClientFrame, raw json.RawM
 		}
 	}
 
+	p, err := g.verifySession(c, p)
+	if err != nil {
+		g.sendError(c, frame.Ref, err)
+		return
+	}
 	opCtx, cancel := context.WithTimeout(c.ctx, clientOpTimeout)
 	data, err := handler.Handle(opCtx, p, raw)
 	cancel()
@@ -103,6 +109,20 @@ func (g *Gateway) handleClientOp(c *clientConn, frame ClientFrame, raw json.RawM
 		return
 	}
 	g.sendAck(c, frame.Ref, data)
+}
+
+// verifySession 在執行操作前重新解析 session，撤銷通知漏掉時仍能擋下操作。
+// session 已失效就關閉連線；暫時無法驗證時只拒絕這次操作，保留連線供稍後重試。
+func (g *Gateway) verifySession(c *clientConn, p principal.Principal) (principal.Principal, error) {
+	fresh, err := g.resolver.Resolve(c.ctx, c.sessionToken)
+	if err != nil {
+		return principal.Principal{}, err
+	}
+	if fresh.AccountID != p.AccountID || fresh.SessionID != p.SessionID {
+		c.closeWith(CloseSessionRevoked, "工作階段已失效")
+		return principal.Principal{}, apperr.ErrSessionRequired
+	}
+	return fresh, nil
 }
 
 func (g *Gateway) sendAck(c *clientConn, ref string, data json.RawMessage) {

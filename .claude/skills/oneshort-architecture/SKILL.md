@@ -112,7 +112,8 @@ description: OneShort Server 的架構與程式框架規範。在本 repo 實作
 
 | 不要 | 要 |
 |---|---|
-| 把業務狀態放 Redis、用 Redis 鎖保護業務不變量 | PostgreSQL 交易 + 列鎖 + 約束 |
+| 把業務狀態放 Redis（登入 session 除外）、用 Redis 鎖保護業務不變量 | PostgreSQL 交易 + 列鎖 + 約束 |
+| 把 Redis 錯誤當成未登入 | 回 `apperr.ErrSessionVerifying`（503），查不到 session 才視為未登入 |
 | 寫兩個儲存再寫補償還原 | 單一交易 |
 | 依種類複製路由與用例（`quick-*`、`guest-*`） | 一組端點 + `PartyPolicy` |
 | 把角色名稱、職業、等級複製到其他表 | 存 `character_id`，JOIN `character_profiles_v` |

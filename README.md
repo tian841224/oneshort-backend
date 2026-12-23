@@ -1,6 +1,6 @@
 # OneShort Server
 
-OneShort 遊戲組隊平台的後端服務，採用 Go 模組化單體架構，以 PostgreSQL 作為唯一業務資料來源，Redis 只負責 pub/sub、限流與在線狀態。
+OneShort 遊戲組隊平台的後端服務，採用 Go 模組化單體架構，以 PostgreSQL 作為唯一業務資料來源，Redis 存放登入 session，並負責 pub/sub、限流與在線狀態。
 
 **Demo 後端**：<https://oneshort-demo-api.tian1224.com/>（健康檢查 [`/readyz`](https://oneshort-demo-api.tian1224.com/readyz)；`develop` → `demo` 的 PR 合併後自動部署）。開發前請先讀 [AGENTS.md](AGENTS.md)，本機啟動方式見 skill [`local`](.claude/skills/local/SKILL.md)。
 

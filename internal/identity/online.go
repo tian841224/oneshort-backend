@@ -31,10 +31,18 @@ type OnlineCharacterFilter struct {
 	Limit      *int32
 }
 
-// ListOnlineCharacters 以資料庫中的目前角色為準，避免連線心跳尚未更新時顯示舊角色。
+// ListOnlineCharacters 以 session 的目前角色為準，避免連線心跳尚未更新時顯示舊角色。
+// 會先查 Redis，不可在交易內呼叫。
 func (m *Module) ListOnlineCharacters(ctx context.Context, q db.Querier, sessionIDs []uuid.UUID, f OnlineCharacterFilter) ([]OnlineCharacter, error) {
+	accountIDs, characterIDs, err := m.sessions.listCharacters(ctx, sessionIDs, m.clock.Now())
+	if err != nil {
+		return nil, err
+	}
+	if len(accountIDs) == 0 {
+		return []OnlineCharacter{}, nil
+	}
 	rows, err := sqlcgen.New(q).ListOnlineCharacters(ctx, sqlcgen.ListOnlineCharactersParams{
-		SessionIds: sessionIDs, Now: m.clock.Now(), Name: f.Name, JobClassID: f.JobClassID,
+		AccountIds: accountIDs, CharacterIds: characterIDs, Name: f.Name, JobClassID: f.JobClassID,
 		MinLevel: f.MinLevel, MaxLevel: f.MaxLevel, AfterID: f.AfterID, PageLimit: f.Limit,
 	})
 	if err != nil {

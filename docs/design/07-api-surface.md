@@ -25,7 +25,7 @@
 | POST | `/auth/discord/upgrade` | session | 原訪客傳入 `upgrade_id`、確認的 `name`、`job_class_id`、`level` 與 `player_code`。成功回 200 並換發 session，玩家代碼重複可在期限內重送。若 Discord 已綁至他人則回 409，保留訪客。仍未綁定且遭封禁時優先回 403 `IDENTITY_ACCOUNT_BANNED`，結束原訪客、釋放隊伍資格並帶 `X-Oneshort-Session: changed` |
 | GET | `/auth/quick-login/status` | public | `?account_name=` 註冊帳號狀態，`AVAILABLE` 或 `REQUIRES_PIN` |
 | POST | `/auth/quick-login` | public | `intent`、`account_name`、`pin` 必填。`intent=register` 建立沒有角色的會員，訪客則須另帶角色資料及 `player_code` 原地升級，註冊帳號占用回 409 `IDENTITY_ACCOUNT_NAME_TAKEN` 並保留訪客。`intent=login` 只登入既有帳號並選用主角色，沒有啟用角色時 `character` 為 `null`。規則見 [身分與登入 §4.2](02-identity-and-session.md) |
-| POST | `/auth/logout` | public | 撤銷目前 session（已過期也撤銷），清除 cookie，回 204。訪客同時結束全部 session、離隊並取消申請 |
+| POST | `/auth/logout` | public | 撤銷目前 session 並清除 cookie，回 204。session 已過期也回 204。訪客同時結束全部 session、離隊並取消申請 |
 | GET | `/me` | session | `account`（`id`、`kind`、僅本人可看的 `account_name`，未設定時 `null`）、`character`（目前角色，含 `player_code`、`updated_at` 與 `icon_version`；沒有時 `null`）、`login_methods`（`pin`、`discord`）、`session`（`expires_at`、`absolute_expires_at`） |
 | PATCH | `/me/session` | session | 切換目前角色（同時設為主角色，無玩家代碼的會員角色須先編輯補填） |
 | PUT | `/me/pin` | member | 設定或變更 PIN。已有 PIN 時必填 `current_pin`（錯誤次數與快速登入共用節流），第一次設定不需要，但必填 `account_name`，撞號回 409 且不寫入 PIN，設定後不能變更。成功回 204；變更既有 PIN 時撤銷帳號所有 session 並清除 cookie，須重新登入，第一次設定保留 session |

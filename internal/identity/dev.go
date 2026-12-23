@@ -56,6 +56,10 @@ func (m *Module) CreateDevSession(ctx context.Context, p principal.Principal, in
 		return DevSessionResult{}, err
 	}
 
+	if err := m.sessions.ready(ctx); err != nil {
+		return DevSessionResult{}, err
+	}
+
 	// PIN 雜湊在交易外完成，登入既有帳號不需要。
 	var pinHash string
 	_, err = sqlcgen.New(m.pool).FindQuickLoginTarget(ctx, accountName)
@@ -71,26 +75,20 @@ func (m *Module) CreateDevSession(ctx context.Context, p principal.Principal, in
 	if err != nil {
 		return DevSessionResult{}, err
 	}
-	ids, err := newIDs(3)
+	ids, err := newIDs(2)
 	if err != nil {
 		return DevSessionResult{}, err
 	}
-	newAccountID, newCharID, newSessionID := ids[0], ids[1], ids[2]
+	newAccountID, newCharID := ids[0], ids[1]
 
 	var (
-		out                DevSessionResult
-		revokedSessions    []uuid.UUID
-		staleCallerSession uuid.UUID
-		bizErr             error
-		targetAccountLogID uuid.UUID
+		out             DevSessionResult
+		session         newSession
+		targetAccountID uuid.UUID
 	)
 
 	err = m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
 		out = DevSessionResult{}
-		revokedSessions = nil
-		staleCallerSession = uuid.Nil
-		bizErr = nil
-		targetAccountLogID = uuid.Nil
 
 		q := sqlcgen.New(tx)
 
@@ -103,16 +101,12 @@ func (m *Module) CreateDevSession(ctx context.Context, p principal.Principal, in
 			if pinHash == "" {
 				return errors.New("identity.CreateDevSession: 帳號在登入期間被移除")
 			}
-			var callerAcc sqlcgen.LockAccountsForUpdateRow
 			if p.HasSession() {
 				accounts, err := lockAccountsNoKeyUpdate(ctx, q, []uuid.UUID{p.AccountID})
 				if err != nil {
 					return err
 				}
-				var stale uuid.UUID
-				callerAcc, _, stale, err = m.verifyLockedCaller(ctx, q, p, accounts)
-				if err != nil {
-					staleCallerSession = stale
+				if _, err := verifyLockedCaller(p, accounts); err != nil {
 					return err
 				}
 			}
@@ -121,12 +115,8 @@ func (m *Module) CreateDevSession(ctx context.Context, p principal.Principal, in
 			}
 			// 取得帳號鎖之後才讀時間，等候期間經過的時間要算進新 session 的期限。
 			now := m.clock.Now()
-			newSession := newMemberSession(newSessionID, tokenHash, in.UserAgent, in.IP, now)
-			if p.HasSession() {
-				_, revokedSessions, err = m.endCaller(ctx, tx, p.SessionID, callerAcc.ID, principal.Kind(callerAcc.Kind), now)
-				if err != nil {
-					return err
-				}
+			if _, err := m.endCaller(ctx, tx, p, now); err != nil {
+				return err
 			}
 
 			err := q.CreateDevMemberAccount(ctx, sqlcgen.CreateDevMemberAccountParams{
@@ -153,18 +143,14 @@ func (m *Module) CreateDevSession(ctx context.Context, p principal.Principal, in
 			if err != nil {
 				return fmt.Errorf("identity.CreateDevSession: 建立開發用角色失敗: %w", err)
 			}
-			if err := newSession.insert(ctx, q, newAccountID, &newCharID); err != nil {
-				return fmt.Errorf("identity.CreateDevSession: 建立 session 失敗: %w", err)
-			}
 			out = DevSessionResult{
 				AccountID: newAccountID, Kind: principal.KindMember,
 				Character: &LoginCharacter{
 					ID: newCharID, PlayerCode: &playerCode, Name: prof.name,
 					JobClassID: prof.jobClassID, Level: prof.level,
 				},
-				Token: token, CookieMaxAge: memberSessionAbsoluteMax,
-				ExpiresAt: newSession.expiresAt, AbsoluteExpiresAt: newSession.absoluteExpiresAt,
 			}
+			session = newMemberSession(newAccountID, out.Character, tokenHash, in.UserAgent, in.IP, now)
 			return nil
 		}
 
@@ -181,79 +167,56 @@ func (m *Module) CreateDevSession(ctx context.Context, p principal.Principal, in
 		if !ok {
 			return ErrInvalidCredentials
 		}
-		targetAccountLogID = targetAcc.ID
+		targetAccountID = targetAcc.ID
 
 		chars, err := q.ListLoginCharacters(ctx, targetAcc.ID)
 		if err != nil {
 			return fmt.Errorf("identity.CreateDevSession: 鎖定角色失敗: %w", err)
 		}
 
-		var callerKind principal.Kind
 		if p.HasSession() {
-			callerAcc, _, stale, err := m.verifyLockedCaller(ctx, q, p, accounts)
-			if err != nil {
-				staleCallerSession = stale
+			if _, err := verifyLockedCaller(p, accounts); err != nil {
 				return err
 			}
-			callerKind = principal.Kind(callerAcc.Kind)
 		}
 
 		now := m.clock.Now()
-		newSession := newMemberSession(newSessionID, tokenHash, in.UserAgent, in.IP, now)
 		banned, err := q.HasActiveBanForAccount(ctx, sqlcgen.HasActiveBanForAccountParams{
 			AccountID: targetAcc.ID, Now: &now,
 		})
 		if err != nil {
 			return fmt.Errorf("identity.CreateDevSession: 檢查封禁狀態失敗: %w", err)
 		}
-		if banErr := canUseAccountForLogin(banned); banErr != nil {
-			ids, err := q.RevokeAllAccountSessions(ctx, sqlcgen.RevokeAllAccountSessionsParams{
-				AccountID: targetAcc.ID, RevokedAt: &now,
-			})
-			if err != nil {
-				return fmt.Errorf("identity.CreateDevSession: 撤銷遭封禁帳號的 session 失敗: %w", err)
-			}
-			revokedSessions = append(revokedSessions, ids...)
-			bizErr = banErr
-			return nil
+		if err := canUseAccountForLogin(banned); err != nil {
+			return err
 		}
-
-		if p.HasSession() {
-			_, revokedSessions, err = m.endCaller(ctx, tx, p.SessionID, p.AccountID, callerKind, now)
-			if err != nil {
-				return err
-			}
+		if _, err := m.endCaller(ctx, tx, p, now); err != nil {
+			return err
 		}
 
 		character := pickLoginCharacter(chars, targetAcc.ID)
-		if err := newSession.insert(ctx, q, targetAcc.ID, character.id()); err != nil {
-			return fmt.Errorf("identity.CreateDevSession: 建立 session 失敗: %w", err)
-		}
-
+		session = newMemberSession(targetAcc.ID, character, tokenHash, in.UserAgent, in.IP, now)
 		out = DevSessionResult{
-			AccountID: targetAcc.ID, Kind: principal.Kind(targetAcc.Kind),
-			Character: character,
-			Token:     token, CookieMaxAge: memberSessionAbsoluteMax,
-			ExpiresAt: newSession.expiresAt, AbsoluteExpiresAt: newSession.absoluteExpiresAt,
+			AccountID: targetAcc.ID, Kind: principal.Kind(targetAcc.Kind), Character: character,
 		}
 		return nil
 	})
+	if errors.Is(err, ErrAccountBanned) {
+		m.revokeBannedAccount(ctx, targetAccountID)
+		m.logger.WarnContext(ctx, "開發用登入因帳號封禁被拒絕",
+			slog.String("account_id", targetAccountID.String()),
+			slog.String("ip", httpx.ClientKey(in.IP)),
+		)
+	}
 	if err != nil {
-		if staleCallerSession != uuid.Nil {
-			m.ForgetSession(staleCallerSession)
-		}
+		m.dropStaleSession(ctx, p, err)
 		return DevSessionResult{}, err
 	}
-
-	m.forgetAndBroadcastRevoked(ctx, revokedSessions)
-	if bizErr != nil {
-		if errors.Is(bizErr, ErrAccountBanned) {
-			m.logger.WarnContext(ctx, "開發用登入因帳號封禁被拒絕",
-				slog.String("account_id", targetAccountLogID.String()),
-				slog.String("ip", httpx.ClientKey(in.IP)),
-			)
-		}
-		return DevSessionResult{}, bizErr
+	// 免 PIN 登入不比對 PIN。
+	if err := m.startSession(ctx, p, session, nil); err != nil {
+		return DevSessionResult{}, err
 	}
+	out.Token, out.CookieMaxAge = token, memberSessionAbsoluteMax
+	out.ExpiresAt, out.AbsoluteExpiresAt = session.expiresAt, *session.absoluteExpiresAt
 	return out, nil
 }

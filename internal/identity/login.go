@@ -6,13 +6,12 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
-	"slices"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/tian841224/oneshort-backend/internal/identity/sqlcgen"
-	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
+	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
 
 // LoginCharacter 是登入或升級成功後使用的角色摘要。
@@ -24,79 +23,40 @@ type LoginCharacter struct {
 	Level      int16
 }
 
-func (c *LoginCharacter) id() *uuid.UUID {
-	if c == nil {
-		return nil
-	}
-	return &c.ID
-}
-
-type memberSession struct {
-	id                uuid.UUID
-	tokenHash         []byte
-	createdAt         time.Time
-	expiresAt         time.Time
-	absoluteExpiresAt time.Time
-	userAgent         *string
-	ip                *netip.Addr
-}
-
-func newMemberSession(id uuid.UUID, tokenHash []byte, userAgent string, ip netip.Addr, now time.Time) memberSession {
-	return memberSession{
-		id:                id,
+func newMemberSession(accountID uuid.UUID, character *LoginCharacter, tokenHash []byte, userAgent string, ip netip.Addr, now time.Time) newSession {
+	absoluteExpiresAt := now.Add(memberSessionAbsoluteMax)
+	s := newSession{
+		accountID:         accountID,
+		kind:              principal.KindMember,
 		tokenHash:         tokenHash,
 		createdAt:         now,
 		expiresAt:         now.Add(memberSessionWindow),
-		absoluteExpiresAt: now.Add(memberSessionAbsoluteMax),
-		userAgent:         truncateUserAgent(userAgent),
-		ip:                validIP(ip),
+		absoluteExpiresAt: &absoluteExpiresAt,
+		userAgent:         userAgent,
+		ip:                ip,
 	}
+	if character != nil {
+		s.characterID = character.ID
+	}
+	return s
 }
 
-func (s memberSession) insert(ctx context.Context, q *sqlcgen.Queries, accountID uuid.UUID, characterID *uuid.UUID) error {
-	return q.CreateMemberSession(ctx, sqlcgen.CreateMemberSessionParams{
-		ID:                 s.id,
-		TokenHash:          s.tokenHash,
-		AccountID:          accountID,
-		CurrentCharacterID: characterID,
-		CreatedAt:          s.createdAt,
-		ExpiresAt:          s.expiresAt,
-		AbsoluteExpiresAt:  &s.absoluteExpiresAt,
-		UserAgent:          s.userAgent,
-		Ip:                 s.ip,
-	})
-}
-
-// finishGuestUpgrade 讓快速登入和 Discord 使用相同的角色寫入與 session 輪替。
-// 撞碼、職業不存在或舊 session 已撤銷都須回滾整筆升級。
-func (s memberSession) finishGuestUpgrade(ctx context.Context, q *sqlcgen.Queries, oldSessionID uuid.UUID, ch sqlcgen.UpgradeGuestCharacterParams) ([]uuid.UUID, error) {
+// upgradeGuestCharacter 讓快速登入和 Discord 使用相同的角色寫入。撞碼或職業不存在都須回滾整筆升級。
+func upgradeGuestCharacter(ctx context.Context, q *sqlcgen.Queries, ch sqlcgen.UpgradeGuestCharacterParams) error {
 	if err := checkPlayerCodeAvailable(ctx, q, ch.PlayerCode); err != nil {
-		return nil, err
+		return err
 	}
 	n, err := q.UpgradeGuestCharacter(ctx, ch)
 	if mapped := mapCharacterConstraintErr(err); mapped != nil {
-		return nil, mapped
+		return mapped
 	}
 	if err != nil {
-		return nil, fmt.Errorf("identity: 升級訪客角色失敗: %w", err)
+		return fmt.Errorf("identity: 升級訪客角色失敗: %w", err)
 	}
 	if n != 1 {
-		return nil, fmt.Errorf("identity: 升級訪客角色預期影響 1 筆，實際為 %d 筆", n)
+		return fmt.Errorf("identity: 升級訪客角色預期影響 1 筆，實際為 %d 筆", n)
 	}
-	// 升級後帳號沿用原 ID，任何殘留的訪客 session 都可能取得會員權限。
-	revoked, err := q.RevokeAllAccountSessions(ctx, sqlcgen.RevokeAllAccountSessionsParams{
-		AccountID: ch.AccountID, RevokedAt: &s.createdAt,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("identity: 撤銷訪客 session 失敗: %w", err)
-	}
-	if !slices.Contains(revoked, oldSessionID) {
-		return nil, apperr.ErrSessionRequired
-	}
-	if err := s.insert(ctx, q, ch.AccountID, &ch.ID); err != nil {
-		return nil, fmt.Errorf("identity: 建立升級後的 session 失敗: %w", err)
-	}
-	return revoked, nil
+	return nil
 }
 
 // pickLoginCharacter 選出登入後的目前角色，沒有可用角色時回傳 nil，仍可登入。

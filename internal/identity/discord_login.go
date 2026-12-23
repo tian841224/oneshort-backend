@@ -49,6 +49,10 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 	if in.Code == "" {
 		return DiscordLoginResult{}, ErrOAuthFailed
 	}
+	// 無法建立 session 時先拒絕，不結束訪客身分。callback 已清除 state cookie，恢復後須重新取得 Discord 授權。
+	if err := m.sessions.ready(ctx); err != nil {
+		return DiscordLoginResult{}, err
+	}
 	verifier, exp, err := m.oauthState.verify(m.clock.Now(), in.StateCookie, in.State, DiscordIntentLogin, discordLoginSession(p))
 	if err != nil {
 		return DiscordLoginResult{}, err
@@ -71,24 +75,25 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 	if err != nil {
 		return DiscordLoginResult{}, err
 	}
-	ids, err := newIDs(3)
+	ids, err := newIDs(2)
 	if err != nil {
 		return DiscordLoginResult{}, err
 	}
-	newAccountID, newIdentityID, newSessionID := ids[0], ids[1], ids[2]
+	newAccountID, newIdentityID := ids[0], ids[1]
 
 	var (
-		out                DiscordLoginResult
-		revokedSessions    []uuid.UUID
-		staleCallerSession uuid.UUID
-		bizErr             error
-		bannedAccountID    uuid.UUID
+		out DiscordLoginResult
+		// session 只在這次要登入會員時設定，發給訪客升級授權或遭封禁時維持零值。
+		session         newSession
+		pinHash         *string
+		bizErr          error
+		bannedAccountID uuid.UUID
 	)
 
 	err = m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
 		out = DiscordLoginResult{}
-		revokedSessions = nil
-		staleCallerSession = uuid.Nil
+		session = newSession{}
+		pinHash = nil
 		bizErr = nil
 		bannedAccountID = uuid.Nil
 
@@ -127,10 +132,8 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 			}
 		}
 
-		var callerAcc sqlcgen.LockAccountsForUpdateRow
 		if p.HasSession() {
-			callerAcc, _, staleCallerSession, err = m.verifyLockedCaller(ctx, q, p, accounts)
-			if err != nil {
+			if _, err := verifyLockedCaller(p, accounts); err != nil {
 				return err
 			}
 		}
@@ -145,10 +148,6 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 		bound := err == nil
 
 		now := m.clock.Now()
-		newSession := newMemberSession(newSessionID, tokenHash, in.UserAgent, in.IP, now)
-		expiresAt := newSession.expiresAt
-		absExpiresAt := newSession.absoluteExpiresAt
-
 		if bound {
 			targetAcc, ok := accounts[curIdentity.AccountID]
 			if !ok {
@@ -162,14 +161,6 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 				return fmt.Errorf("identity.CompleteDiscordLogin: 檢查帳號封禁狀態失敗: %w", err)
 			}
 			if banErr := canUseAccountForLogin(banned); banErr != nil {
-				ids, err := q.RevokeAllAccountSessions(ctx, sqlcgen.RevokeAllAccountSessionsParams{
-					AccountID: targetAcc.ID,
-					RevokedAt: &now,
-				})
-				if err != nil {
-					return fmt.Errorf("identity.CompleteDiscordLogin: 撤銷遭封禁帳號的 session 失敗: %w", err)
-				}
-				revokedSessions = append(revokedSessions, ids...)
 				bannedAccountID = targetAcc.ID
 				bizErr = banErr
 				return nil
@@ -182,27 +173,18 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 
 			sessionChar := pickLoginCharacter(chars, targetAcc.ID)
 
-			var ended *GuestEndResult
-			if p.HasSession() {
-				ended, revokedSessions, err = m.endCaller(ctx, tx, p.SessionID, callerAcc.ID, principal.Kind(callerAcc.Kind), now)
-				if err != nil {
-					return err
-				}
+			ended, err := m.endCaller(ctx, tx, p, now)
+			if err != nil {
+				return err
 			}
 
-			if err := newSession.insert(ctx, q, targetAcc.ID, sessionChar.id()); err != nil {
-				return fmt.Errorf("identity.CompleteDiscordLogin: 建立 session 失敗: %w", err)
-			}
-
+			session = newMemberSession(targetAcc.ID, sessionChar, tokenHash, in.UserAgent, in.IP, now)
+			pinHash = targetAcc.PinHash
 			out = DiscordLoginResult{
-				AccountID:         targetAcc.ID,
-				Kind:              principal.Kind(targetAcc.Kind),
-				Character:         sessionChar,
-				GuestEnded:        ended,
-				Token:             token,
-				CookieMaxAge:      memberSessionAbsoluteMax,
-				ExpiresAt:         expiresAt,
-				AbsoluteExpiresAt: absExpiresAt,
+				AccountID:  targetAcc.ID,
+				Kind:       principal.Kind(targetAcc.Kind),
+				Character:  sessionChar,
+				GuestEnded: ended,
 			}
 			return nil
 		}
@@ -217,19 +199,19 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 			return fmt.Errorf("identity.CompleteDiscordLogin: 檢查登入身分封禁狀態失敗: %w", err)
 		}
 		if banErr := canUseAccountForLogin(banned); banErr != nil {
-			if p.HasSession() && canUpgradeGuestAccount(principal.Kind(callerAcc.Kind), callerAcc.GuestExpiredAt != nil) {
-				out.GuestEnded, revokedSessions, err = m.endGuest(ctx, tx, callerAcc.ID, now)
+			if p.IsGuest() {
+				out.GuestEnded, err = m.endGuest(ctx, tx, p.AccountID, now)
 				if err != nil {
 					return fmt.Errorf("identity.CompleteDiscordLogin: 結束遭封禁的訪客身分失敗: %w", err)
 				}
-				bannedAccountID = callerAcc.ID
+				bannedAccountID = p.AccountID
 			}
 			bizErr = banErr
 			return nil
 		}
 
-		if p.HasSession() && canUpgradeGuestAccount(principal.Kind(callerAcc.Kind), callerAcc.GuestExpiredAt != nil) {
-			guestChar, err := q.GetPrimaryCharacterForUpdate(ctx, callerAcc.ID)
+		if p.IsGuest() {
+			guestChar, err := q.GetPrimaryCharacterForUpdate(ctx, p.AccountID)
 			if err != nil {
 				return fmt.Errorf("identity.CompleteDiscordLogin: 鎖定訪客角色失敗: %w", err)
 			}
@@ -242,7 +224,7 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 				return fmt.Errorf("identity.CompleteDiscordLogin: 暫存訪客授權失敗: %w", err)
 			}
 			out = DiscordLoginResult{
-				AccountID: callerAcc.ID,
+				AccountID: p.AccountID,
 				Kind:      principal.KindGuest,
 				Character: &LoginCharacter{
 					ID: guestChar.ID, Name: guestChar.Name,
@@ -253,20 +235,6 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 				UpgradeExpiresAt: &upgradeExpiresAt,
 			}
 			return nil
-		}
-
-		if p.HasSession() {
-			revoked, err := q.RevokeSession(ctx, sqlcgen.RevokeSessionParams{
-				ID:        p.SessionID,
-				AccountID: callerAcc.ID,
-				RevokedAt: &now,
-			})
-			if err != nil {
-				return fmt.Errorf("identity.CompleteDiscordLogin: 撤銷呼叫端 session 失敗: %w", err)
-			}
-			if revoked > 0 {
-				revokedSessions = append(revokedSessions, p.SessionID)
-			}
 		}
 
 		if err := q.CreateMemberAccount(ctx, sqlcgen.CreateMemberAccountParams{
@@ -288,39 +256,39 @@ func (m *Module) CompleteDiscordLogin(ctx context.Context, p principal.Principal
 		if err != nil {
 			return fmt.Errorf("identity.CompleteDiscordLogin: 新增登入身分失敗: %w", err)
 		}
-		if err := newSession.insert(ctx, q, newAccountID, nil); err != nil {
-			return fmt.Errorf("identity.CompleteDiscordLogin: 建立 session 失敗: %w", err)
-		}
-		out = DiscordLoginResult{
-			AccountID:         newAccountID,
-			Kind:              principal.KindMember,
-			Character:         nil,
-			Token:             token,
-			CookieMaxAge:      memberSessionAbsoluteMax,
-			ExpiresAt:         expiresAt,
-			AbsoluteExpiresAt: absExpiresAt,
-		}
+		session = newMemberSession(newAccountID, nil, tokenHash, in.UserAgent, in.IP, now)
+		out = DiscordLoginResult{AccountID: newAccountID, Kind: principal.KindMember}
 		return nil
 	})
 	if err != nil {
-		if staleCallerSession != uuid.Nil {
-			m.ForgetSession(staleCallerSession)
-		}
+		m.dropStaleSession(ctx, p, err)
 		return DiscordLoginResult{}, err
 	}
-
-	m.forgetAndBroadcastRevoked(ctx, revokedSessions)
 	if bizErr != nil {
-		if errors.Is(bizErr, ErrAccountBanned) {
-			if bannedAccountID != uuid.Nil {
-				m.logger.WarnContext(ctx, "Discord 登入因封禁被拒絕",
-					slog.String("account_id", bannedAccountID.String()),
-				)
-			} else {
-				m.logger.WarnContext(ctx, "Discord 登入因封禁被拒絕")
-			}
+		if bannedAccountID != uuid.Nil {
+			m.revokeBannedAccount(ctx, bannedAccountID)
+			m.logger.WarnContext(ctx, "Discord 登入因封禁被拒絕",
+				slog.String("account_id", bannedAccountID.String()),
+			)
+		} else {
+			m.logger.WarnContext(ctx, "Discord 登入因封禁被拒絕")
 		}
 		return DiscordLoginResult{GuestEnded: out.GuestEnded}, bizErr
 	}
+	if session.accountID == uuid.Nil {
+		return out, nil
+	}
+	if err := m.startSession(ctx, p, session, pinHash); err != nil {
+		if errors.Is(err, ErrAccountBanned) {
+			return DiscordLoginResult{GuestEnded: out.GuestEnded}, err
+		}
+		return DiscordLoginResult{}, err
+	}
+	out.setSession(token, session)
 	return out, nil
+}
+
+func (r *DiscordLoginResult) setSession(token string, s newSession) {
+	r.Token, r.CookieMaxAge = token, memberSessionAbsoluteMax
+	r.ExpiresAt, r.AbsoluteExpiresAt = s.expiresAt, *s.absoluteExpiresAt
 }

@@ -1,11 +1,13 @@
-// 用途：session 的解析、滑動延展與登出。Resolve 與 Touch 實作 principal.Resolver，
-// 由 HTTP 中介層在每個請求呼叫；Logout 是 `POST /auth/logout` 的寫入用例；
-// ForgetSession、ForgetAllSessions 給 rt:control 訂閱端在其他實例撤銷 session 時清快取。
+// 用途：session 的解析、滑動延展、換發、撤銷與登出，以及寫入交易內的帳號重驗。
+// Resolve 與 Touch 實作 principal.Resolver，由 HTTP 中介層與 WebSocket Gateway 呼叫；
+// Logout 是 `POST /auth/logout` 的寫入用例。
+// session 是否有效在交易前查 Redis，交易內只重驗資料庫的帳號狀態。
 
 package identity
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -14,106 +16,43 @@ import (
 
 	"github.com/tian841224/oneshort-backend/internal/identity/sqlcgen"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
-	"github.com/tian841224/oneshort-backend/internal/platform/crypto"
 	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
 
-// session 的期限與延展節流。伺服器端的 expires_at 是唯一有效性依據；cookie 固定設長，
+// session 的期限與延展節流。Redis 內的到期時間是唯一有效性依據；cookie 固定設長，
 // 只靠 WebSocket 延展時瀏覽器的 cookie 也不會先過期。
 const (
 	// guestSessionWindow 是訪客的滑動期限：最後活動 + 30 分鐘，沒有絕對上限。
 	guestSessionWindow = 30 * time.Minute
-	// memberSessionWindow 是會員的滑動期限：最後活動 + 30 天，不超過 absolute_expires_at。
+	// memberSessionWindow 是會員的滑動期限：最後活動 + 30 天，不超過絕對上限。
 	memberSessionWindow = 30 * 24 * time.Hour
 	// memberSessionAbsoluteMax 是會員 session 的絕對上限：建立後 90 天。
 	memberSessionAbsoluteMax = 90 * 24 * time.Hour
-	// guestCookieMaxAge 是訪客 cookie 的期限；會員 cookie 設到 absolute_expires_at。
+	// guestCookieMaxAge 是訪客 cookie 的期限；會員 cookie 設到絕對上限。
 	guestCookieMaxAge = 30 * 24 * time.Hour
-	// last_seen_at 距今超過延展間隔才寫入資料庫，實際到期最多比理論值早這麼久。
+	// 上次活動距今超過延展間隔才寫入，實際到期最多比理論值早這麼久。
 	// 訪客期限短，間隔也要短，避免離線不到 30 分鐘就過期太多。
 	guestTouchInterval  = time.Minute
 	memberTouchInterval = 10 * time.Minute
 )
 
-// 每個 api 實例的 session 快取。TTL 是其他實例撤銷 session 而本實例漏掉廣播時，最久的生效延遲。
-const (
-	sessionCacheCapacity = 10_000
-	sessionCacheTTL      = 30 * time.Second
-)
-
-// Resolve 把 session cookie 的 token 轉成 Principal。token 格式不合（不查資料庫）、不認得、
-// session 已撤銷或已過期時回傳匿名 Principal；只有資料庫錯誤才回傳錯誤。
+// Resolve 把 session cookie 的 token 轉成 Principal。token 格式不合、不認得、已撤銷或已過期時回傳匿名 Principal；
+// 連不上 Redis 時回 ErrSessionVerifying，呼叫端不可當成未登入。
 func (m *Module) Resolve(ctx context.Context, token string) (principal.Principal, error) {
-	if !crypto.ValidToken(token) {
-		return principal.Principal{}, nil
-	}
-	now := m.clock.Now()
-	key := string(crypto.HashToken(token))
-	if e, ok := m.sessions.get(key, now); ok {
-		return e.principal, nil
-	}
-	gen := m.sessions.generation()
-	row, err := sqlcgen.New(m.pool).FindActiveSession(ctx, sqlcgen.FindActiveSessionParams{TokenHash: []byte(key), Now: now})
-	if db.IsNoRows(err) {
-		return principal.Principal{}, nil
-	}
-	if err != nil {
-		return principal.Principal{}, fmt.Errorf("identity.Resolve: 解析 session 失敗: %w", err)
-	}
-	p := principal.Principal{
-		AccountID: row.AccountID,
-		Kind:      principal.Kind(row.Kind),
-		SessionID: row.ID,
-	}
-	if row.CurrentCharacterID != nil {
-		p.CharacterID = *row.CurrentCharacterID
-	}
-	m.sessions.put(cachedSession{tokenHash: key, principal: p, lastSeenAt: row.LastSeenAt, expiresAt: row.ExpiresAt, loadedAt: now}, gen)
-	return p, nil
+	rec, _, err := m.sessions.findByToken(ctx, token, m.clock.Now())
+	return rec.principal, err
 }
 
-// Touch 記錄 session 有活動。上次寫入距今不到延展間隔時不碰資料庫；
-// 否則延展 expires_at（訪客 30 分鐘、會員 30 天，不超過絕對上限）並回傳 cookie 應保留的時間。
-// session 已撤銷、已過期，或別的實例剛延展過時不延展，並丟掉快取項目讓下次重新讀取。
+// Touch 記錄 session 有活動。上次延展距今不到延展間隔、session 已撤銷或已過期時不延展；
+// 否則延展期限（訪客 30 分鐘、會員 30 天，不超過絕對上限）並回傳 cookie 應保留的時間。
 func (m *Module) Touch(ctx context.Context, sessionID uuid.UUID) (principal.Extension, error) {
 	now := m.clock.Now()
-	guestStaleBefore, memberStaleBefore := now.Add(-guestTouchInterval), now.Add(-memberTouchInterval)
-	if kind, seen, ok := m.sessions.lastSeen(sessionID); ok {
-		staleBefore := memberStaleBefore
-		if kind == principal.KindGuest {
-			staleBefore = guestStaleBefore
-		}
-		if !seen.Before(staleBefore) {
-			return principal.Extension{}, nil
-		}
-	}
-	var row sqlcgen.ExtendSessionRow
-	found := false
-	err := m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
-		r, err := sqlcgen.New(tx).ExtendSession(ctx, sqlcgen.ExtendSessionParams{
-			ID: sessionID, SeenAt: now, GuestStaleBefore: guestStaleBefore, MemberStaleBefore: memberStaleBefore,
-			GuestExpiresAt: now.Add(guestSessionWindow), MemberExpiresAt: now.Add(memberSessionWindow),
-		})
-		if db.IsNoRows(err) {
-			row, found = sqlcgen.ExtendSessionRow{}, false
-			return nil
-		}
-		if err != nil {
-			return fmt.Errorf("identity.Touch: 更新 session 有效期失敗: %w", err)
-		}
-		row, found = r, true
-		return nil
-	})
-	if err != nil {
+	kind, absoluteExpiresAt, extended, err := m.sessions.touch(ctx, sessionID, now)
+	if err != nil || !extended {
 		return principal.Extension{}, err
 	}
-	if !found {
-		m.sessions.drop(sessionID)
-		return principal.Extension{}, nil
-	}
-	m.sessions.extended(sessionID, now, row.ExpiresAt)
-	return principal.Extension{Extended: true, CookieMaxAge: cookieMaxAge(principal.Kind(row.Kind), row.AbsoluteExpiresAt, now)}, nil
+	return principal.Extension{Extended: true, CookieMaxAge: cookieMaxAge(kind, absoluteExpiresAt, now)}, nil
 }
 
 // cookieMaxAge 回傳 cookie 應保留的時間：訪客固定 30 天，會員到絕對上限。
@@ -124,49 +63,114 @@ func cookieMaxAge(kind principal.Kind, absoluteExpiresAt *time.Time, now time.Ti
 	return absoluteExpiresAt.Sub(now)
 }
 
-// Logout 撤銷 token 對應的 session；即使 session 已過期也撤銷。訪客登出後帳號立即過期。
-// token 格式不合（不查資料庫）、不認得或 session 已撤銷時不回錯誤。這次真的撤銷了 session 時，commit 後清掉本實例的快取
-// 並廣播給其他實例；廣播失敗只記 log，其他實例最晚在快取 TTL 後拒絕這個 token。
+// Logout 撤銷 token 對應的 session，訪客登出後帳號立即過期。token 不認得或 session 已失效時不回錯誤。
+// 訪客先在資料庫結束身分再撤銷 session，撤銷失敗時仍可用同一個 token 重試。
 func (m *Module) Logout(ctx context.Context, token string) error {
-	if !crypto.ValidToken(token) {
-		return nil
-	}
-	hash := crypto.HashToken(token)
-	var revoked []uuid.UUID
-	err := m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
-		revoked = nil
-		q := sqlcgen.New(tx)
-		s, err := q.FindSessionByTokenHash(ctx, hash)
-		if db.IsNoRows(err) {
-			return nil
-		}
-		if err != nil {
-			return fmt.Errorf("identity.Logout: 查詢 session 失敗: %w", err)
-		}
-		kind, err := q.GetAccountKindForLogout(ctx, s.AccountID)
-		if db.IsNoRows(err) {
-			// 帳號在查到 session 之後被刪除，session 也已連帶刪除
-			return nil
-		}
-		if err != nil {
-			return fmt.Errorf("identity.Logout: 鎖定帳號失敗: %w", err)
-		}
-		_, revoked, err = m.endCaller(ctx, tx, s.ID, s.AccountID, principal.Kind(kind), m.clock.Now())
+	rec, found, err := m.sessions.findByToken(ctx, token, m.clock.Now())
+	if err != nil || !found {
 		return err
-	})
+	}
+	p := rec.principal
+	sessionID := p.SessionID
+	if p.IsGuest() {
+		ended := false
+		err := m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
+			ended = false
+			kind, err := sqlcgen.New(tx).GetAccountKindForLogout(ctx, p.AccountID)
+			if db.IsNoRows(err) {
+				return nil
+			}
+			if err != nil {
+				return fmt.Errorf("identity.Logout: 鎖定帳號失敗: %w", err)
+			}
+			// 剛升級成會員的帳號只登出這個舊 session，不能結束會員身分。
+			if principal.Kind(kind) != principal.KindGuest {
+				return nil
+			}
+			ended = true
+			_, err = m.endGuest(ctx, tx, p.AccountID, m.clock.Now())
+			return err
+		})
+		if err != nil {
+			return err
+		}
+		if ended {
+			sessionID = uuid.Nil
+		}
+	}
+	return m.revokeSessions(ctx, p.AccountID, sessionID)
+}
+
+// startSession 在登入交易提交後建立新 session，並結束 caller 原本的登入。pinHash 是登入交易讀到的 PIN 雜湊。
+// 建立後重查一次帳號：封禁與變更 PIN 都先寫資料庫再刪除 session，若剛好發生在登入交易與建立 session 之間，
+// 刪除時還沒有這個 session，必須由這裡補刪。重查失敗也刪除，寧可要求重新登入。
+func (m *Module) startSession(ctx context.Context, caller principal.Principal, s newSession, pinHash *string) error {
+	// 資料庫已提交，客戶端斷線不應留下只做一半的登入。每個操作各有時間上限。
+	ctx = context.WithoutCancel(ctx)
+	revoked, err := m.sessions.replace(ctx, caller, s)
 	if err != nil {
 		return err
 	}
-	m.forgetAndBroadcastRevoked(ctx, revoked)
+	m.closeRevoked(ctx, revoked)
+
+	checkCtx, cancel := context.WithTimeout(ctx, sessionStoreTimeout)
+	defer cancel()
+	now := m.clock.Now()
+	state, err := sqlcgen.New(m.pool).FindLoginState(checkCtx, sqlcgen.FindLoginStateParams{AccountID: s.accountID, Now: now})
+	switch {
+	case db.IsNoRows(err):
+		err = apperr.ErrSessionRequired
+	case err != nil:
+		err = fmt.Errorf("identity: 重查登入帳號失敗: %w", err)
+	case state.Banned:
+		m.revokeBannedAccount(ctx, s.accountID)
+		return ErrAccountBanned
+	case pinHash != nil && !equalStringPtr(pinHash, state.PinHash):
+		err = apperr.ErrSessionRequired
+	default:
+		return nil
+	}
+	if rerr := m.revokeSessions(ctx, s.accountID, sessionIDFromHash(s.tokenHash)); rerr != nil {
+		m.logger.ErrorContext(ctx, "撤銷未通過複查的 session 失敗",
+			slog.String("account_id", s.accountID.String()), slog.Any("error", rerr))
+	}
+	return err
+}
+
+// revokeSessions 撤銷帳號的一個或全部（sessionID 為零值）session，並關閉對應的即時連線。
+func (m *Module) revokeSessions(ctx context.Context, accountID, sessionID uuid.UUID) error {
+	ctx = context.WithoutCancel(ctx)
+	revoked, err := m.sessions.revoke(ctx, accountID, sessionID)
+	if err != nil {
+		return err
+	}
+	m.closeRevoked(ctx, revoked)
 	return nil
 }
 
-// forgetAndBroadcastRevoked 先清除整批登入快取、關閉本機連線，避免控制頻道延遲拖住後續撤銷。
-// 廣播失敗只記 log，其他實例最晚在快取 TTL 後拒絕舊 token。
-func (m *Module) forgetAndBroadcastRevoked(ctx context.Context, sessionIDs []uuid.UUID) {
-	for _, id := range sessionIDs {
-		m.ForgetSession(id)
+// revokeBannedAccount 撤銷已確認遭封禁帳號的全部 session。撤銷失敗不改變拒絕登入的結果，只記 log。
+func (m *Module) revokeBannedAccount(ctx context.Context, accountID uuid.UUID) {
+	if err := m.revokeSessions(ctx, accountID, uuid.Nil); err != nil {
+		m.logger.ErrorContext(ctx, "撤銷遭封禁帳號的 session 失敗",
+			slog.String("account_id", accountID.String()), slog.Any("error", err))
 	}
+}
+
+// dropStaleSession 在登入被拒絕時撤銷 caller 的 session。資料庫已結束或升級帳號、Redis 卻剛好中斷時會留下這種 session，
+// 不撤銷的話，帶著它的每次登入都會被拒絕。失敗只記 log，下次登入會再試。
+func (m *Module) dropStaleSession(ctx context.Context, caller principal.Principal, err error) {
+	if !caller.HasSession() || !errors.Is(err, apperr.ErrSessionRequired) {
+		return
+	}
+	if err := m.revokeSessions(ctx, caller.AccountID, caller.SessionID); err != nil {
+		m.logger.WarnContext(ctx, "撤銷失效帳號的 session 失敗",
+			slog.String("account_id", caller.AccountID.String()), slog.Any("error", err))
+	}
+}
+
+// closeRevoked 先關閉本機連線，再通知其他實例。通知失敗只記 log：session 已經失效，
+// 其他實例的連線在下一次操作或定期驗證時關閉。
+func (m *Module) closeRevoked(ctx context.Context, sessionIDs []uuid.UUID) {
 	if m.closeSession != nil {
 		for _, id := range sessionIDs {
 			m.closeSession(id)
@@ -175,111 +179,63 @@ func (m *Module) forgetAndBroadcastRevoked(ctx context.Context, sessionIDs []uui
 	if m.broadcaster == nil {
 		return
 	}
-	// 客戶端在 commit 後斷線不該讓廣播失敗。
-	publishCtx := context.WithoutCancel(ctx)
 	for _, id := range sessionIDs {
-		if err := m.broadcaster.PublishSessionRevoked(publishCtx, id); err != nil {
-			m.logger.WarnContext(ctx, "廣播 session 撤銷失敗，其他實例將在快取過期後生效", slog.Any("error", err))
+		if err := m.broadcaster.PublishSessionRevoked(ctx, id); err != nil {
+			m.logger.WarnContext(ctx, "廣播 session 撤銷失敗，其他實例的即時連線將延後關閉", slog.Any("error", err))
 		}
 	}
 }
 
-// forgetAndBroadcastAccountInvalidated 清掉本實例對指定帳號的全部 session 快取並廣播給其他實例；
-// 廣播失敗只記 log，其他實例最晚在快取 TTL 後重新讀取資料庫。
-func (m *Module) forgetAndBroadcastAccountInvalidated(ctx context.Context, accountID uuid.UUID) {
-	m.ForgetAccountSessions(accountID)
-	if m.broadcaster == nil {
-		return
-	}
-	if err := m.broadcaster.PublishAccountSessionsInvalidated(context.WithoutCancel(ctx), accountID); err != nil {
-		m.logger.WarnContext(ctx, "廣播帳號 session 快取失效失敗，其他實例將在快取過期後生效", slog.Any("error", err))
-	}
-}
-
-// ForgetSession 丟掉本實例對 sessionID 的快取，下一次請求會重新讀取資料庫。
-func (m *Module) ForgetSession(sessionID uuid.UUID) { m.sessions.forget(sessionID) }
-
-// ForgetAccountSessions 丟掉本實例對 accountID 全部 session 的快取，下一次請求會重新讀取資料庫。
-func (m *Module) ForgetAccountSessions(accountID uuid.UUID) { m.sessions.forgetAccount(accountID) }
-
-// ForgetAllSessions 清空本實例的 session 快取（撤銷廣播可能漏掉時使用）。
-func (m *Module) ForgetAllSessions() { m.sessions.clear() }
-
-// GetCurrentPrincipal 在呼叫端的讀取快照內重驗 session 與帳號狀態，不讀寫快取。
+// GetCurrentPrincipal 在呼叫端的讀取快照內重驗帳號狀態與目前角色的歸屬，不重查 session。
 func (m *Module) GetCurrentPrincipal(ctx context.Context, q db.Querier, p principal.Principal) (principal.Principal, error) {
 	if !p.HasSession() {
 		return principal.Principal{}, apperr.ErrSessionRequired
 	}
 	row, err := sqlcgen.New(q).FindCurrentPrincipal(ctx, sqlcgen.FindCurrentPrincipalParams{
-		SessionID: p.SessionID, AccountID: p.AccountID, Now: m.clock.Now(),
+		AccountID: p.AccountID, Kind: string(p.Kind), CharacterID: p.CharacterID,
 	})
 	if db.IsNoRows(err) {
 		return principal.Principal{}, apperr.ErrSessionRequired
 	}
 	if err != nil {
-		return principal.Principal{}, fmt.Errorf("identity.GetCurrentPrincipal: 讀取 session 身分失敗: %w", err)
+		return principal.Principal{}, fmt.Errorf("identity.GetCurrentPrincipal: 重驗登入帳號失敗: %w", err)
 	}
-	fresh := principal.Principal{AccountID: row.AccountID, Kind: principal.Kind(row.Kind), SessionID: row.ID}
+	fresh := p
+	fresh.CharacterID = uuid.Nil
 	if row.CurrentCharacterID != nil {
 		fresh.CharacterID = *row.CurrentCharacterID
 	}
 	return fresh, nil
 }
 
-// LockSession 在呼叫端交易中鎖定帳號、重驗 session，回傳最新帳號身分及目前角色；允許沒有目前角色。
+// LockSession 在呼叫端交易中鎖定帳號並重驗狀態，回傳帳號身分及目前角色；允許沒有目前角色。
 func (m *Module) LockSession(ctx context.Context, tx db.Tx, p principal.Principal) (principal.Principal, error) {
 	return m.LockSessionWithAccounts(ctx, tx, p, nil)
 }
 
 // LockSessionWithAccounts 依主鍵升序一起鎖定呼叫者與相關帳號，避免多個帳號各自持有一把鎖再互等。
-// 只驗證呼叫者的 session，其他帳號的角色歸屬與參與資格由呼叫端在上鎖後重讀。
+// 只重驗呼叫者的帳號，其他帳號的角色歸屬與參與資格由呼叫端在上鎖後重讀。
 func (m *Module) LockSessionWithAccounts(ctx context.Context, tx db.Tx, p principal.Principal, related []uuid.UUID) (principal.Principal, error) {
 	if !p.HasSession() {
 		return principal.Principal{}, apperr.ErrSessionRequired
 	}
 	// 這些用例不刪除帳號。保留帳號異動互斥，讓持有隊伍鎖的交易可以寫入通知。
-	q := sqlcgen.New(tx)
-	accounts, err := lockAccountsNoKeyUpdate(ctx, q, append([]uuid.UUID{p.AccountID}, related...))
-	if err != nil {
+	if _, err := lockAccountsNoKeyUpdate(ctx, sqlcgen.New(tx), append([]uuid.UUID{p.AccountID}, related...)); err != nil {
 		return principal.Principal{}, err
 	}
-	account, characterID, _, err := m.verifyLockedCaller(ctx, q, p, accounts)
-	if err != nil {
-		return principal.Principal{}, err
-	}
-	accountInactive := account.GuestExpiredAt != nil || account.MergedInto != nil
-	if err := canUseSession(accountInactive); err != nil {
-		return principal.Principal{}, err
-	}
-	fresh := principal.Principal{AccountID: account.ID, Kind: principal.Kind(account.Kind), SessionID: p.SessionID}
-	if characterID != nil {
-		fresh.CharacterID = *characterID
-	}
-	return fresh, nil
+	return m.GetCurrentPrincipal(ctx, tx, p)
 }
 
-// LockCurrentCharacter 在發言交易中鎖定帳號，允許其他交易同時檢查帳號外鍵，並回傳有效 session 的目前角色。
+// LockCurrentCharacter 在發言交易中鎖定帳號，允許其他交易同時檢查帳號外鍵，並回傳目前角色。
 func (m *Module) LockCurrentCharacter(ctx context.Context, tx db.Tx, p principal.Principal) (uuid.UUID, error) {
-	if !p.HasSession() {
-		return uuid.Nil, apperr.ErrSessionRequired
-	}
-	q := sqlcgen.New(tx)
-	account, err := q.GetChatAccountForNoKeyUpdate(ctx, p.AccountID)
-	if db.IsNoRows(err) {
-		return uuid.Nil, apperr.ErrSessionRequired
-	}
-	if err != nil {
-		return uuid.Nil, fmt.Errorf("identity: 鎖定發言帳號失敗: %w", err)
-	}
-	characterID, _, err := m.verifySessionAfterAccountLock(ctx, q, p)
+	fresh, err := m.LockSession(ctx, tx, p)
 	if err != nil {
 		return uuid.Nil, err
 	}
-	accountInactive := account.GuestExpiredAt != nil || account.MergedInto != nil
-	if err := canUseCurrentCharacter(accountInactive, characterID != nil && *characterID != uuid.Nil); err != nil {
+	if err := canUseCurrentCharacter(fresh.CharacterID != uuid.Nil); err != nil {
 		return uuid.Nil, err
 	}
-	return *characterID, nil
+	return fresh.CharacterID, nil
 }
 
 // LockOwnedCharacter 在呼叫端的交易中鎖定帳號與其名下指定的角色，回傳鎖定當下的角色資料與最新的帳號身分

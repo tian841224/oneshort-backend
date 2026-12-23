@@ -1,5 +1,5 @@
--- 用途：快速登入的查詢與寫入：註冊帳號查詢、會員註冊、訪客原地升級、登入與切換帳號、
--- 舊身分失效與封禁檢查。
+-- 用途：快速登入的查詢與寫入：註冊帳號查詢、會員註冊、訪客原地升級、登入與切換帳號，
+-- 以及封禁檢查。
 
 -- name: FindQuickLoginTarget :one
 -- 無鎖查詢註冊帳號對應的會員與 PIN 雜湊（於交易外驗證 PIN 與節流檢查使用）。
@@ -33,20 +33,6 @@ FROM identity.accounts
 WHERE id = ANY(sqlc.arg(ids)::uuid[])
 ORDER BY id
 FOR NO KEY UPDATE;
-
--- name: FindActiveSessionByID :one
--- 在交易內重讀並確認呼叫者的 session 仍有效，帳號已結束訪客身分或已被合併時查不到。
-SELECT s.id, c.id AS current_character_id
-FROM identity.sessions AS s
-JOIN identity.accounts AS a ON a.id = s.account_id
-LEFT JOIN identity.characters AS c
-    ON c.id = s.current_character_id AND c.account_id = s.account_id AND c.deleted_at IS NULL
-WHERE s.id = sqlc.arg(id)
-  AND s.account_id = sqlc.arg(account_id)
-  AND s.revoked_at IS NULL
-  AND s.expires_at > sqlc.arg(now)
-  AND a.guest_expired_at IS NULL
-  AND a.merged_into IS NULL;
 
 -- name: GetPrimaryCharacterForUpdate :one
 -- 鎖定訪客原地升級使用的主角色，同時允許隊伍通知檢查角色外鍵。
@@ -85,17 +71,6 @@ WHERE id = sqlc.arg(id)
   AND account_id = sqlc.arg(account_id)
   AND deleted_at IS NULL;
 
--- name: CreateMemberSession :exec
-INSERT INTO identity.sessions (
-    id, token_hash, account_id, current_character_id, created_at, last_seen_at,
-    expires_at, absolute_expires_at, user_agent, ip
-)
-VALUES (
-    sqlc.arg(id), sqlc.arg(token_hash), sqlc.arg(account_id), sqlc.arg(current_character_id),
-    sqlc.arg(created_at), sqlc.arg(created_at), sqlc.arg(expires_at),
-    sqlc.arg(absolute_expires_at), sqlc.narg(user_agent), sqlc.narg(ip)
-);
-
 -- name: HasActiveBanForAccount :one
 -- 平台帳號或目前綁定的 Discord 任一仍有效封禁，就不能登入。
 SELECT EXISTS (
@@ -103,11 +78,3 @@ SELECT EXISTS (
     WHERE b.account_id = sqlc.arg(account_id)::uuid
       AND (b.banned_until IS NULL OR b.banned_until > sqlc.arg(now))
 )::boolean;
-
--- name: RevokeAllAccountSessions :many
--- 訪客身分結束或命中封禁時撤銷帳號的全部未撤銷 session 並回傳其 ID 以廣播失效。
-UPDATE identity.sessions
-SET revoked_at = sqlc.arg(revoked_at)
-WHERE account_id = sqlc.arg(account_id)
-  AND revoked_at IS NULL
-RETURNING id;

@@ -57,7 +57,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		sessionToken string
 	)
 	g.mu.RLock()
-	resyncSeen := g.resyncVersion
+	resyncSeen, accountRevocationsSeen := g.resyncVersion, g.accountRevocations
 	g.mu.RUnlock()
 	if cookie, err := r.Cookie(sessionCookieName); err == nil && cookie.Value != "" {
 		resolved, rerr := g.sessionParser.Resolve(ctx, cookie.Value, ipKey)
@@ -121,8 +121,10 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		closingCh:         make(chan struct{}),
 		lastSessionVerify: sessionVerifiedAt,
 		resyncSeen:        resyncSeen,
-		ctx:               connCtx,
-		cancel:            cancel,
+
+		accountRevocationsSeen: accountRevocationsSeen,
+		ctx:                    connCtx,
+		cancel:                 cancel,
 	}
 
 	if !g.registerConn(c) {

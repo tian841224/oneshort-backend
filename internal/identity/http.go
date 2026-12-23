@@ -29,7 +29,7 @@ func (m *Module) Routes() []httpx.Route {
 		},
 		{
 			Method: http.MethodGet, Path: "/auth/discord/authorize", Access: httpx.AccessPublic, RateLimit: ratelimit.PublicQuery, Handler: m.handleDiscordAuthorize,
-			Query: discordAuthorizeQuery{}, Response: discordAuthorizeResponse{},
+			Query: discordAuthorizeQuery{}, Response: discordAuthorizeResponse{}, RequireVerifiedSession: true,
 		},
 		{
 			Method: http.MethodGet, Path: "/auth/discord/callback", Access: httpx.AccessPublic, RateLimit: ratelimit.Login, Handler: m.handleDiscordCallback,
@@ -158,7 +158,7 @@ func (m *Module) handleCreateGuest(c *gin.Context) error {
 }
 
 // handleLogout 處理 POST /auth/logout：不論有沒有 session 都回 204、清除 cookie，並加上 X-Oneshort-Session。
-// 用 cookie 的 token 而不是解析後的登入者，已過期的 session 也能撤銷。
+// 直接以 cookie 的 token 查詢，session 已失效時也照樣清除 cookie。
 func (m *Module) handleLogout(c *gin.Context) error {
 	token, _ := c.Cookie(httpx.SessionCookieName)
 	if err := m.Logout(c.Request.Context(), token); err != nil {

@@ -5,7 +5,7 @@
 
 ## 1. 這個 repo
 
-OneShort 遊戲組隊平台的後端：Go 模組化單體，PostgreSQL 是唯一業務資料來源，Redis 只做 pub/sub、限流、在線狀態。架構總覽見 [docs/design/00-overview.md](docs/design/00-overview.md)。
+OneShort 遊戲組隊平台的後端：Go 模組化單體，PostgreSQL 是唯一業務資料來源，Redis 存放登入 session，並負責 pub/sub、限流、在線狀態。架構總覽見 [docs/design/00-overview.md](docs/design/00-overview.md)。
 
 ## 2. 工作階段流程（每次開工、收工都照做）
 
@@ -59,8 +59,8 @@ OneShort 遊戲組隊平台的後端：Go 模組化單體，PostgreSQL 是唯一
 
 ## 4. 鐵則（違反任何一條都不能合併）
 
-1. **一個寫入用例恰好一個 PostgreSQL 交易**；交易 callback 內不得呼叫 Redis、HTTP 或任何外部服務。即時事件一律經 outbox，唯二例外（系統訊息、聊天快速通道）；撤銷資格的 `subscription.revoked` 經 outbox 之外，commit 後再直接發布一次（撤銷快速通道），見 [framework/06 §2.5](docs/framework/06-events-and-jobs.md#25-commit-後的直接發布realtimepublisherpublishdirect)。
-2. **業務資料只存 PostgreSQL。** 不得把任何需要正確性的狀態放進 Redis 或程序記憶體。
+1. **一個寫入用例恰好一個 PostgreSQL 交易**；交易 callback 內不得呼叫 Redis、HTTP 或任何外部服務。登入 session 在交易前查 Redis，交易內重驗帳號狀態與業務權限，建立與撤銷 session 都在交易外執行（[ADR-DRAFT-48](docs/adr/ADR-DRAFT-48-redis-sessions.md)）。即時事件一律經 outbox，唯二例外（系統訊息、聊天快速通道）；撤銷資格的 `subscription.revoked` 經 outbox 之外，commit 後再直接發布一次（撤銷快速通道），見 [framework/06 §2.5](docs/framework/06-events-and-jobs.md#25-commit-後的直接發布realtimepublisherpublishdirect)。
+2. **業務資料只存 PostgreSQL。** 不得把任何需要正確性的狀態放進 Redis 或程序記憶體。唯一例外是登入 session，只存 Redis，不留主機快取。查不到 session 視為未登入，連不上 Redis 回 503，兩者不可混用。
 3. **模組只寫自己的 schema**；跨模組只能呼叫對方公開方法（或透過消費端小介面注入），或在 SQL 中 JOIN 對方的 `*_v` view；嚴禁跨模組 import 對方 `sqlcgen`。
 4. **套件相依依 [framework/03 §1](docs/framework/03-module-anatomy.md#1-相依方向)**：業務模組預設為單一扁平 Go package（`+ sqlcgen/`，見 [ADR-DRAFT-14](docs/adr/ADR-DRAFT-14-flat-go-modules.md)），需要強制封裝聚合不變量時必須拆出純淨的 `domain/` 子套件；HTTP handler 不含業務邏輯、寫入一律經用例單一交易；Gin 只用在業務模組 HTTP 檔案、`platform/httpx` 與組裝根；`platform` 不得 import 業務模組（`scripts/archcheck` 檢查）。
 5. **鎖順序依全域表**（accounts → characters → guilds → guild_members → parties → party 子表）；修改子資料前先鎖聚合根。

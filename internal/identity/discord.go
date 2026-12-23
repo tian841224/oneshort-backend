@@ -27,9 +27,15 @@ type DiscordAuthorizeResult struct {
 }
 
 // AuthorizeDiscord 產生帶 PKCE 與防重放 state 的 Discord OAuth 授權網址。
-func (m *Module) AuthorizeDiscord(_ context.Context, p principal.Principal, intent DiscordIntent) (DiscordAuthorizeResult, error) {
+func (m *Module) AuthorizeDiscord(ctx context.Context, p principal.Principal, intent DiscordIntent) (DiscordAuthorizeResult, error) {
 	if !intent.Valid() {
 		return DiscordAuthorizeResult{}, ErrOAuthIntentInvalid
+	}
+	// 無法建立 session 時不能完成登入，先拒絕，不讓使用者白跑一趟 Discord。綁定沿用目前的 session，不需檢查。
+	if intent == DiscordIntentLogin {
+		if err := m.sessions.ready(ctx); err != nil {
+			return DiscordAuthorizeResult{}, err
+		}
 	}
 	if err := canStartDiscordAuthorize(p, intent); err != nil {
 		return DiscordAuthorizeResult{}, err

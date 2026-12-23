@@ -8,8 +8,6 @@ import (
 	"fmt"
 	"log/slog"
 
-	"github.com/google/uuid"
-
 	"github.com/tian841224/oneshort-backend/internal/identity/discord"
 	"github.com/tian841224/oneshort-backend/internal/identity/sqlcgen"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
@@ -64,45 +62,21 @@ func (m *Module) LinkDiscord(ctx context.Context, p principal.Principal, in Link
 	}
 	newIdentityID := ids[0]
 
-	var (
-		out             LinkDiscordResult
-		revokedSessions []uuid.UUID
-		staleSession    uuid.UUID
-		bizErr          error
-		bannedAccountID uuid.UUID
-	)
+	var out LinkDiscordResult
 
 	err = m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
 		out = LinkDiscordResult{}
-		revokedSessions = nil
-		staleSession = uuid.Nil
-		bizErr = nil
-		bannedAccountID = uuid.Nil
 
 		q := sqlcgen.New(tx)
 		if err := q.LockDiscordAssignment(ctx, discordUser.ID); err != nil {
 			return fmt.Errorf("identity.LinkDiscord: 鎖定 Discord 身分失敗: %w", err)
 		}
 
-		accounts, err := lockAccountsMap(ctx, q, p.AccountID)
+		callerAcc, err := lockCaller(ctx, q, p)
 		if err != nil {
 			return err
 		}
-
 		now := m.clock.Now()
-		callerAcc, callerOK := accounts[p.AccountID]
-		_, sessErr := q.FindActiveSessionByID(ctx, sqlcgen.FindActiveSessionByIDParams{
-			ID:        p.SessionID,
-			AccountID: p.AccountID,
-			Now:       now,
-		})
-		if !callerOK || db.IsNoRows(sessErr) {
-			staleSession = p.SessionID
-			return apperr.ErrSessionRequired
-		}
-		if sessErr != nil {
-			return fmt.Errorf("identity.LinkDiscord: 檢查 session 失敗: %w", sessErr)
-		}
 		if err := canLinkDiscord(principal.Kind(callerAcc.Kind)); err != nil {
 			return err
 		}
@@ -131,18 +105,8 @@ func (m *Module) LinkDiscord(ctx context.Context, p principal.Principal, in Link
 			if err != nil {
 				return fmt.Errorf("identity.LinkDiscord: 檢查呼叫端封禁狀態失敗: %w", err)
 			}
-			if banErr := canUseAccountForLogin(banned); banErr != nil {
-				ids, err := q.RevokeAllAccountSessions(ctx, sqlcgen.RevokeAllAccountSessionsParams{
-					AccountID: p.AccountID,
-					RevokedAt: &now,
-				})
-				if err != nil {
-					return fmt.Errorf("identity.LinkDiscord: 撤銷遭封禁帳號的 session 失敗: %w", err)
-				}
-				revokedSessions = append(revokedSessions, ids...)
-				bannedAccountID = p.AccountID
-				bizErr = banErr
-				return nil
+			if err := canUseAccountForLogin(banned); err != nil {
+				return err
 			}
 			out = LinkDiscordResult{HasPIN: callerAcc.PinHash != nil}
 			return nil
@@ -169,17 +133,7 @@ func (m *Module) LinkDiscord(ctx context.Context, p principal.Principal, in Link
 			return fmt.Errorf("identity.LinkDiscord: 檢查登入身分封禁狀態失敗: %w", err)
 		}
 		if callerBanned || identBanned {
-			ids, err := q.RevokeAllAccountSessions(ctx, sqlcgen.RevokeAllAccountSessionsParams{
-				AccountID: p.AccountID,
-				RevokedAt: &now,
-			})
-			if err != nil {
-				return fmt.Errorf("identity.LinkDiscord: 撤銷遭封禁帳號的 session 失敗: %w", err)
-			}
-			revokedSessions = append(revokedSessions, ids...)
-			bannedAccountID = p.AccountID
-			bizErr = ErrAccountBanned
-			return nil
+			return ErrAccountBanned
 		}
 
 		if subErr == nil {
@@ -205,21 +159,14 @@ func (m *Module) LinkDiscord(ctx context.Context, p principal.Principal, in Link
 		out = LinkDiscordResult{HasPIN: callerAcc.PinHash != nil}
 		return nil
 	})
-	if err != nil {
-		if staleSession != uuid.Nil {
-			m.ForgetSession(staleSession)
-		}
-		return LinkDiscordResult{}, err
+	if errors.Is(err, ErrAccountBanned) {
+		m.revokeBannedAccount(ctx, p.AccountID)
+		m.logger.WarnContext(ctx, "綁定 Discord 因封禁被拒絕",
+			slog.String("account_id", p.AccountID.String()),
+		)
 	}
-
-	m.forgetAndBroadcastRevoked(ctx, revokedSessions)
-	if bizErr != nil {
-		if errors.Is(bizErr, ErrAccountBanned) {
-			m.logger.WarnContext(ctx, "綁定 Discord 因封禁被拒絕",
-				slog.String("account_id", bannedAccountID.String()),
-			)
-		}
-		return LinkDiscordResult{}, bizErr
+	if err != nil {
+		return LinkDiscordResult{}, err
 	}
 	return out, nil
 }
@@ -233,20 +180,10 @@ func (m *Module) UnlinkDiscord(ctx context.Context, p principal.Principal) error
 		return apperr.ErrMemberRequired
 	}
 
-	var (
-		staleSession    uuid.UUID
-		revokedSessions []uuid.UUID
-		bizErr          error
-	)
 	err := m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
-		staleSession = uuid.Nil
-		revokedSessions = nil
-		bizErr = nil
-
 		q := sqlcgen.New(tx)
-		acc, _, stale, err := m.lockAccountAndVerifySession(ctx, q, p)
+		acc, err := lockCaller(ctx, q, p)
 		if err != nil {
-			staleSession = stale
 			return err
 		}
 		if acc.Kind != string(principal.KindMember) {
@@ -260,17 +197,8 @@ func (m *Module) UnlinkDiscord(ctx context.Context, p principal.Principal) error
 		if err != nil {
 			return fmt.Errorf("identity.UnlinkDiscord: 檢查帳號封禁狀態失敗: %w", err)
 		}
-		if banned {
-			ids, err := q.RevokeAllAccountSessions(ctx, sqlcgen.RevokeAllAccountSessionsParams{
-				AccountID: p.AccountID,
-				RevokedAt: &now,
-			})
-			if err != nil {
-				return fmt.Errorf("identity.UnlinkDiscord: 撤銷遭封禁帳號的 session 失敗: %w", err)
-			}
-			revokedSessions = ids
-			bizErr = ErrAccountBanned
-			return nil
+		if err := canUseAccountForLogin(banned); err != nil {
+			return err
 		}
 		_, identErr := q.FindAuthIdentityByAccountProvider(ctx, sqlcgen.FindAuthIdentityByAccountProviderParams{
 			AccountID: p.AccountID,
@@ -294,20 +222,11 @@ func (m *Module) UnlinkDiscord(ctx context.Context, p principal.Principal) error
 		}
 		return nil
 	})
-	if err != nil {
-		if staleSession != uuid.Nil {
-			m.ForgetSession(staleSession)
-		}
-		return err
+	if errors.Is(err, ErrAccountBanned) {
+		m.revokeBannedAccount(ctx, p.AccountID)
+		m.logger.WarnContext(ctx, "解除 Discord 綁定因封禁被拒絕",
+			slog.String("account_id", p.AccountID.String()),
+		)
 	}
-	m.forgetAndBroadcastRevoked(ctx, revokedSessions)
-	if bizErr != nil {
-		if errors.Is(bizErr, ErrAccountBanned) {
-			m.logger.WarnContext(ctx, "解除 Discord 綁定因封禁被拒絕",
-				slog.String("account_id", p.AccountID.String()),
-			)
-		}
-		return bizErr
-	}
-	return nil
+	return err
 }

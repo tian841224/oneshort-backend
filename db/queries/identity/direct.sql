@@ -1,7 +1,7 @@
 -- 用途：找出可接收私訊的角色所屬帳號，或確認既有對話的帳號仍有可用角色。
 
 -- name: FindDirectAccount :one
--- 開聊時指定角色，既有對話只需同帳號下仍有啟用角色。
+-- 開聊時指定角色，既有對話只需同帳號下仍有啟用角色。離線逾時的訪客由排程標記過期後才排除。
 SELECT a.id
 FROM identity.accounts AS a
 WHERE a.id = COALESCE(sqlc.narg(account_id)::uuid, (
@@ -14,10 +14,6 @@ WHERE a.id = COALESCE(sqlc.narg(account_id)::uuid, (
       WHERE c.account_id = a.id AND c.deleted_at IS NULL
         AND (sqlc.narg(character_id)::uuid IS NULL OR c.id = sqlc.narg(character_id))
   )
-  AND (a.kind = 'MEMBER' OR EXISTS (
-      SELECT 1 FROM identity.sessions AS s
-      WHERE s.account_id = a.id AND s.revoked_at IS NULL AND s.expires_at > sqlc.arg(now)::timestamptz
-  ))
   AND NOT EXISTS (
       SELECT 1 FROM identity.unlifted_account_bans_v AS b
       WHERE b.account_id = a.id

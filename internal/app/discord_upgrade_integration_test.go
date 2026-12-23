@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -130,9 +131,7 @@ func TestDiscordUpgradeAPI_RateLimitedAfterExtension(t *testing.T) {
 	require.Equal(t, apperr.CodeRequestRateLimited, problem(t, denied).Code)
 	require.NotEmpty(t, denied.header.Get("Retry-After"))
 	require.Empty(t, denied.header.Get(httpx.SessionChangedHeader))
-	var extended bool
-	require.NoError(t, s.pool.QueryRow(t.Context(), "SELECT last_seen_at=$1 FROM identity.sessions WHERE id=$2", s.clk.Now(), p.SessionID).Scan(&extended))
-	require.True(t, extended)
+	require.Equal(t, strconv.FormatInt(s.clk.Now().UnixMicro(), 10), testkit.SessionFields(t, s.container.Redis, p.SessionID)["seen"])
 	require.Zero(t, len(cookies), "429 不得用舊訪客 cookie 覆蓋其他分頁換發的會員憑證")
 
 	// 限流沒有消耗授權，額度恢復後仍能用同一組授權完成升級。

@@ -1,6 +1,6 @@
 # ADR-DRAFT-23　分開處理訪客註冊與訪客身分結束
 
-- 狀態　草稿
+- 狀態　草稿。session 改存 Redis，在交易提交後撤銷，過期排程改查 Redis 判斷訪客是否離線（[ADR-DRAFT-48](ADR-DRAFT-48-redis-sessions.md)）
 - 日期　2026-12-14
 - 範圍　identity、party、messaging、app
 
@@ -35,7 +35,7 @@
 - `TestGuestEnd_RegistrationKeepsPendingApplication`、`TestPartyGuestExpiry_DiscordRegistrationKeepsSeatAndVisit` 驗證原地升級。
 - `TestPartyGuestConflict_MemberApplicationsSurviveGuestExit`、`TestPartyGuestConflict_LeaderHandsOffOrCloses`、`TestPartyGuestExpiry_EndsOnlyGuestApplicationsAndVisits` 驗證兩個身分分開、交接及其他玩家看房資格。
 - `TestPartyHistory_LoginWhileSettingsCancelApplications`、`TestGuestEnd_ConcurrentLogins`、`TestPartyGuestConflict_RollbackKeepsGuestLeader` 驗證通知、並行與回滾。
-- `TestEndGuest_RevokesAllGuestSessionsOnly`、`TestExpireInactiveGuests_BroadcastsOnlyCommittedRevocations` 驗證多筆登入只撤銷原訪客、提交後才廣播。
+- `TestEndGuest_RevokesAllGuestSessionsOnly`、`TestExpireInactiveGuests_CommitFailureIsRetriedNextRun` 驗證多筆登入只撤銷原訪客，提交失敗時下一輪重試。
 - `TestPartyGuestExpiry_HiddenPartyMissingLeader` 驗證舊版遺漏交接時，手動隱藏的隊伍也能完成訪客離隊與交接。
 - `TestGuestEnd_AlreadyExpiredWithPendingApplication`、`TestGuestEnd_LobbyMessageRetention`、`TestPartyChat_LoginKeepsOnlyMemberAccess` 驗證舊資料補處理、原發言者與隊聊資格。
 

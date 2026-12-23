@@ -43,9 +43,11 @@ func newSessionModule(t *testing.T, remote identity.SessionBroadcaster, closeLoc
 	tx := db.NewRunner(pool, db.Hooks{})
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logs, nil))
+	rdb := testkit.NewRedis(t)
 	return identity.New(identity.Deps{
-		Pool: pool, Tx: tx, Clock: testkit.NewClock(), Logger: logger, PINPepper: "test-pin-pepper",
-		Sessions: remote, CloseLocalSession: closeLocal, AllowDevSessions: true,
+		Pool: pool, Tx: tx, Redis: rdb, Clock: testkit.NewClock(), Logger: logger, PINPepper: "test-pin-pepper",
+		PINThrottlePrefix: uniqueThrottlePrefix(t, rdb),
+		Sessions:          remote, CloseLocalSession: closeLocal, AllowDevSessions: true,
 	}), &logs, pool
 }
 

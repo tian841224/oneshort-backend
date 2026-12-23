@@ -23,11 +23,6 @@ func canUseAccountForLogin(banned bool) error {
 	return nil
 }
 
-// canUpgradeGuestAccount：只有未過期的訪客帳號可以原地升級為會員。
-func canUpgradeGuestAccount(kind principal.Kind, expired bool) bool {
-	return kind == principal.KindGuest && !expired
-}
-
 // canManageMemberCharacters：只有正式會員可以新增或刪除角色。
 func canManageMemberCharacters(kind principal.Kind) error {
 	if kind != principal.KindMember {
@@ -108,19 +103,9 @@ func canUseDevSessions(allowed bool) error {
 	return nil
 }
 
-func canUseCurrentCharacter(accountInactive, hasCurrentCharacter bool) error {
-	if err := canUseSession(accountInactive); err != nil {
-		return err
-	}
+func canUseCurrentCharacter(hasCurrentCharacter bool) error {
 	if !hasCurrentCharacter {
 		return ErrCurrentCharacterRequired
-	}
-	return nil
-}
-
-func canUseSession(accountInactive bool) error {
-	if accountInactive {
-		return apperr.ErrSessionRequired
 	}
 	return nil
 }

@@ -255,8 +255,6 @@ func TestPartyHistory_LoginSessionExpiresWhileWaitingForAccount(t *testing.T) {
 			ctx := t.Context()
 			p, err := s.container.Identity.Resolve(ctx, guest.token)
 			require.NoError(t, err)
-			_, err = s.pool.Exec(ctx, `UPDATE identity.sessions SET expires_at=$1 WHERE id=$2`, s.clk.Now().Add(time.Second), p.SessionID)
-			require.NoError(t, err)
 			tx, err := s.pool.Begin(ctx)
 			require.NoError(t, err)
 			defer func() { _ = testkit.Rollback(tx) }()
@@ -276,14 +274,15 @@ func TestPartyHistory_LoginSessionExpiresWhileWaitingForAccount(t *testing.T) {
 				login <- r
 			}()
 			s.waitForPartyQueryLock(t, blocker, "identity.accounts")
-			s.clk.Advance(time.Second)
+			_, err = tx.Exec(ctx, `UPDATE identity.accounts SET guest_expired_at=$2 WHERE id=$1`, p.AccountID, s.clk.Now())
+			require.NoError(t, err)
 			require.NoError(t, tx.Commit(ctx))
 			select {
 			case r := <-login:
 				require.Equal(t, http.StatusUnauthorized, r.status)
 				require.Equal(t, "ACCESS_SESSION_REQUIRED", problem(t, r).Code)
 			case <-time.After(8 * time.Second):
-				t.Fatal("等待到期的登入回應逾時")
+				t.Fatal("等待登入回應逾時")
 			}
 			messages := s.partyMessages(t, leader, party.ID)
 			require.Len(t, messages, 1)

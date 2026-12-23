@@ -223,20 +223,19 @@ func Build(_ context.Context, p Platform) (*Container, error) {
 	ew := httpx.ErrorWriter{Logger: p.Logger}
 	hops := p.Config.Environment.HTTP.TrustedProxyHops
 	gw, err := realtime.NewGateway(realtime.GatewayConfig{
-		Redis:           p.Redis,
-		Clock:           p.Clock,
-		Logger:          p.Logger,
-		Resolver:        c.Resolver,
-		SessionParser:   c.sessionParser,
-		Limiter:         c.Limiter,
-		AllowedOrigins:  p.Config.Environment.HTTP.AllowedOrigins,
-		ClientIPKey:     func(r *http.Request) string { return httpx.ClientKey(httpx.ClientIP(r, hops)) },
-		WriteError:      ew.Write,
-		OnResetSessions: c.Identity.ForgetAllSessions,
-		Presence:        c.Stats,
-		Authorizers:     slices.Concat(c.Party.Rooms(), c.Guild.Rooms(), c.Messaging.Rooms()),
-		OpHandlers:      c.clientOps(),
-		Metrics:         p.Metrics,
+		Redis:          p.Redis,
+		Clock:          p.Clock,
+		Logger:         p.Logger,
+		Resolver:       c.Resolver,
+		SessionParser:  c.sessionParser,
+		Limiter:        c.Limiter,
+		AllowedOrigins: p.Config.Environment.HTTP.AllowedOrigins,
+		ClientIPKey:    func(r *http.Request) string { return httpx.ClientKey(httpx.ClientIP(r, hops)) },
+		WriteError:     ew.Write,
+		Presence:       c.Stats,
+		Authorizers:    slices.Concat(c.Party.Rooms(), c.Guild.Rooms(), c.Messaging.Rooms()),
+		OpHandlers:     c.clientOps(),
+		Metrics:        p.Metrics,
 	})
 	if err != nil {
 		_ = c.Close()

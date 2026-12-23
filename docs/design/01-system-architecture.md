@@ -24,9 +24,9 @@
              │ SQL          │ Pub/Sub   │ SQL / Publish
              ▼              │           ▼
    ┌──────────────────┐   ┌─┴────────────────┐
-   │ PostgreSQL        │   │ Redis（可清空）   │
-   │ 唯一業務資料來源  │   │ pub/sub、限流、   │
-   │                  │   │ 在線狀態          │
+   │ PostgreSQL        │   │ Redis（開啟存檔） │
+   │ 唯一業務資料來源  │   │ session、pub/sub、│
+   │                  │   │ 限流、在線狀態    │
    └──────────────────┘   └──────────────────┘
 ```
 
@@ -41,11 +41,13 @@
 
 | 儲存 | 存什麼 | 遺失的影響 |
 |---|---|---|
-| PostgreSQL | 全部業務資料：帳號、角色、session、隊伍、申請、公會、通知、聊天、攻略、outbox、排程紀錄、冪等紀錄 | 致命，需備份 |
-| Redis | Pub/Sub 頻道、限流計數、PIN 錯誤節流計數、WebSocket 在線租約、尚未彙整的每日活動記號及在線峰值 | 推播暫停（客戶端重連後 REST 重抓）、限流與 PIN 節流退回單機記憶體、PIN 失敗計數重置、在線數暫時歸零。未彙整的峰值可能偏低或缺日，已存入 PostgreSQL 的快照不受影響 |
-| 程序記憶體 | session 快取（30 秒）、WebSocket 房間訂閱、Redis 不可用時的限流與 PIN 節流計數 | 程序重啟即重建 |
+| PostgreSQL | 全部業務資料：帳號、角色、隊伍、申請、公會、通知、聊天、攻略、outbox、排程紀錄、冪等紀錄 | 致命，需備份 |
+| Redis | 登入 session、Pub/Sub 頻道、限流計數、PIN 錯誤節流計數、WebSocket 在線租約、尚未彙整的每日活動記號及在線峰值 | 會員須重新登入，訪客視為過期並由排程釋放席位。推播暫停（客戶端重連後 REST 重抓）、限流與 PIN 節流退回單機記憶體、PIN 失敗計數重置、在線數暫時歸零。未彙整的峰值可能偏低或缺日，已存入 PostgreSQL 的快照不受影響 |
+| 程序記憶體 | 無效 token 的摘要（10 分鐘）、WebSocket 房間訂閱、Redis 不可用時的限流與 PIN 節流計數 | 程序重啟即重建 |
 
-Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
+Redis 設定：正式環境使用 `maxmemory-policy noeviction` 並開啟 AOF（`appendfsync everysec`），當機最多約遺失最後 1 秒的變更。Demo 的免費 Redis 不存檔，重啟後所有人須重新登入。
+
+「資料遺失」與「暫時連不上」的結果不同。連不上時登入仍保留，需要登入的功能回 503，見 [02 §3](02-identity-and-session.md#3-session)。
 
 ## 3. 模組地圖
 
@@ -71,8 +73,8 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 | `party` | identity、catalog、guild、messaging | 角色資格、示範帳號、目標解析、唯讀會員資格與寫入時的職務鎖、通知、隊聊起點與關團清除 |
 | `guild` | identity、catalog、party、messaging | 帳號與角色資格、Discord 綁定、BOSS 參照、撤銷隊伍管理權、離會移出與解散關團、入會審核通知、配對佔席查詢與建隊、個人公會行事曆。示範公會讀取 `identity.DefaultDemoAccounts()` 核對角色與帳號歸屬 |
 | `guide` | catalog、party | 攻略目標、隊伍成員資格 |
-| `moderation` | identity | 重驗已登入回報者的 session |
-| `messaging` | identity、party、guild | 通知異動的 session 與帳號身分重驗、聊天權限判斷（目前角色、隊伍成員、公會成員、私訊雙方資格） |
+| `moderation` | identity | 重驗已登入回報者的帳號狀態 |
+| `messaging` | identity、party、guild | 通知異動的帳號身分重驗、聊天權限判斷（目前角色、隊伍成員、公會成員、私訊雙方資格） |
 | `stats` | identity | 會員總數、工作階段與線上角色的批次比對 |
 | `identity` | 透過 `PartyLifecycle`、`MessagingLifecycle` 呼叫 party、messaging，示範資料透過 `DemoGuildSeeder`、`DemoPartySeeder` 回呼 guild、party。角色職業以外鍵指向 `catalog.job_classes` | 結束訪客身分、清除前確認訊息期限、建立示範公會與隊伍 |
 | 所有模組 | `platform/*`、`kernel` | 技術元件與共用值型別 |
@@ -130,7 +132,7 @@ Redis 設定：`maxmemory-policy allkeys-lru`，不需要 AOF。
 
 公會配對建隊前，`guild` 先無鎖預讀角色與所屬帳號，手動確認時一併納入幹部替換的人選。依序取得下列鎖。
 
-1. 帳號以 `FOR NO KEY UPDATE` 一次鎖定。幹部確認草案用 `identity.LockSessionWithAccounts(ctx, tx, p, ids)` 一併鎖定操作者並重驗 session。
+1. 帳號以 `FOR NO KEY UPDATE` 一次鎖定。幹部確認草案用 `identity.LockSessionWithAccounts(ctx, tx, p, ids)` 一併鎖定操作者並重驗帳號狀態。
 2. `identity.LockCharacters` 以 `FOR SHARE` 鎖定角色，再鎖公會（`FOR UPDATE`）及會員（`FOR SHARE`）。
 3. 核對角色歸屬、啟用狀態與會員職務。公會要求綁定 Discord 時，以 `identity.ListDiscordAccountIDs(ctx, tx, ids)` 批次核對。幹部確認時另驗管理權並鎖定該公會的草案，核對狀態與版本。
 4. 建隊前一次讀取同公會、同週期的既有佔席，再建立整批隊伍與子表資料。如此同一批次內較早建立的隊伍不會排除幹部明確跨隊指派的角色。

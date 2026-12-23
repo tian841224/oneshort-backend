@@ -226,15 +226,15 @@ covers:
 4. 鎖隊伍（集合時依 id 升序、單一語句）。
 5. 重讀並驗證第 1 步的前提，再授權與執行。
 
-下表只寫各用例特有的步驟；沒寫出來的鎖一律照上面順序插入。本文的 `identity.LockCharacterForAction`／`GetCharacterForAction` 是簡稱：3.2 實作為 `identity.LockOwnedCharacter(ctx, tx, principal, characterID)`——鎖帳號並重驗 session、鎖定名下指定的角色，回傳角色資料與**最新的**帳號身分（用最新身分授權）；別人的或不存在的角色回 `IDENTITY_CHARACTER_NOT_FOUND`，已停用的回 `IDENTITY_CHARACTER_UNAVAILABLE`。之後需要「操作者的角色」的用例沿用它。
+下表只寫各用例特有的步驟；沒寫出來的鎖一律照上面順序插入。本文的 `identity.LockCharacterForAction`／`GetCharacterForAction` 是簡稱：3.2 實作為 `identity.LockOwnedCharacter(ctx, tx, principal, characterID)`——鎖帳號並重驗其狀態、鎖定名下指定的角色，回傳角色資料與**最新的**帳號身分（用最新身分授權）；別人的或不存在的角色回 `IDENTITY_CHARACTER_NOT_FOUND`，已停用的回 `IDENTITY_CHARACTER_UNAVAILABLE`。之後需要「操作者的角色」的用例沿用它。
 
 | 用例 | 交易內步驟摘要 |
 |---|---|
-| `CreateParty` | 交易外：`domain.New` 驗證輸入並建聚合、檢查 catalog 參照（目標、職業）、加密密碼 → 交易內：`identity.LockOwnedCharacters`（只鎖一次帳號並重驗 session，將隊長與同行角色去重後，以單一 SQL 依角色 ID 升序 `FOR UPDATE`，檢查皆屬本人且未停用）→ 用最新身分授權（訪客只能建公開即時隊伍）→ 公會隊伍呼叫 `guild.LockMemberRole` → 即時隊伍先檢查帳號佔用，鎖住其他即時隊伍並取消本帳號的待審申請 → 存隊伍、席位、隊長與同行成員 → outbox（`parties.changed`）→ 在同一交易內以建立者最新身分組出詳情，提交成功才回傳 |
+| `CreateParty` | 交易外：`domain.New` 驗證輸入並建聚合、檢查 catalog 參照（目標、職業）、加密密碼 → 交易內：`identity.LockOwnedCharacters`（只鎖一次帳號並重驗其狀態，將隊長與同行角色去重後，以單一 SQL 依角色 ID 升序 `FOR UPDATE`，檢查皆屬本人且未停用）→ 用最新身分授權（訪客只能建公開即時隊伍）→ 公會隊伍呼叫 `guild.LockMemberRole` → 即時隊伍先檢查帳號佔用，鎖住其他即時隊伍並取消本帳號的待審申請 → 存隊伍、席位、隊長與同行成員 → outbox（`parties.changed`）→ 在同一交易內以建立者最新身分組出詳情，提交成功才回傳 |
 | `CreateGuildParties` | 沿用 `guild` 已鎖定名冊及驗證資格的交易 → `domain.New` 依配對名單驗證隊長、席位與成員 → 所有隊伍的配對來源、席位與初始成員各以一道語句批次寫入（新隊伍提交前無人看得到、也沒有聊天，不必鎖聊天發言者）→ 每隊一筆 `parties.changed` 合併成一次 outbox 寫入，只通知所屬公會房間，交易內資料庫來回次數不隨隊伍數成長。`guild` 在同一交易記錄生成結果及配對通知，任一步驟失敗一併回滾 |
 | `UpdateParty`（PATCH） | （GUILD 時 `guild.LockMemberRole`）→ 鎖隊伍 → 授權 → domain 套用部分欄位（時間窗口規則同附錄）→ 存。**預約改即時**時，先無鎖確認管理資格、讀取本隊成員與待審者和成員帳號在其他即時隊伍的 PENDING → `identity.LockSessionWithAccounts` 鎖住所有相關帳號 → `identity.LockCharacters` 鎖住在隊角色 →（GUILD 時 `guild.LockMemberRole`，必須在角色之後）→ 單一語句依 id 升序鎖住本隊與那些即時隊伍 → 重讀確認角色與帳號歸屬、待審人和隊伍集合不變（變了回 409 `PARTY_CONCURRENT_CHANGE`）→ 設 `exclusive` → 取消其他即時隊伍的 PENDING（規則見 §3） |
-| `ReplaceParty`（PUT，編輯隊伍） | 重驗 session、預查管理權 → 讀取在隊角色 ID，依序透過 `identity.LockCharacters` 鎖定 → 鎖隊伍並重驗管理權 → 比對版本與原名單 → domain 規劃席位、成員、手動佔位與離隊 → 寫入並依最終空位重判待審申請 → 刪格、更新版本、通知。詳見本文 §13 |
-| `CloseParty` | 重驗 session → 公會隊伍先鎖公會及成員 → 鎖隊伍 → 確認隊長或公會管理權 → `closeLockedParty` 在同一交易變更狀態、清除看房、結束席位、呼叫 `messaging.DeletePartiesChat`、刪除檢視授權、取消申請、寫入通知與撤銷事件。閒置、找不到房主與無人接任也共用此流程；`closeLockedParty` 以單一元素呼叫 `closeLockedParties`，公會解散一次傳入所有隊伍，以 `party_id = ANY(...)` 完成上述步驟並把通知與事件合併成一次寫入 |
+| `ReplaceParty`（PUT，編輯隊伍） | 重驗帳號、預查管理權 → 讀取在隊角色 ID，依序透過 `identity.LockCharacters` 鎖定 → 鎖隊伍並重驗管理權 → 比對版本與原名單 → domain 規劃席位、成員、手動佔位與離隊 → 寫入並依最終空位重判待審申請 → 刪格、更新版本、通知。詳見本文 §13 |
+| `CloseParty` | 重驗帳號 → 公會隊伍先鎖公會及成員 → 鎖隊伍 → 確認隊長或公會管理權 → `closeLockedParty` 在同一交易變更狀態、清除看房、結束席位、呼叫 `messaging.DeletePartiesChat`、刪除檢視授權、取消申請、寫入通知與撤銷事件。閒置、找不到房主與無人接任也共用此流程；`closeLockedParty` 以單一元素呼叫 `closeLockedParties`，公會解散一次傳入所有隊伍，以 `party_id = ANY(...)` 完成上述步驟並把通知與事件合併成一次寫入 |
 | `JoinParty`（OPEN／PASSWORD 直接加入，含 STANDARD 與 QUICK，支援選填 `slot_id`） | `identity.LockOwnedCharacter` → 依 id 鎖定受影響隊伍 → 驗被踢次數上限、密碼（或 `party_password_grants`／進房授權）、排他、目標或自動席位相容 → 指派席位 → 存 |
 | `EnterQuickParty`（公開一般與快速隊伍） | `identity.LockOwnedCharacter` → 鎖隊伍 → 檢查被踢次數上限 → 依同帳號在本房的驗證決定是否驗密碼 → 寫入看房紀錄（§14） |
 | `LeaveParty` | 鎖帳號、角色和隊伍 → 隊長不能離隊（409，要結束請解散）→ 公開隊伍依條件恢復看房資格並結束成員資格（§14）→ 存 |
@@ -243,8 +243,8 @@ covers:
 | `ReviewApplication` | 無鎖讀申請，算出受影響隊伍集合（本隊，接受加入即時隊伍時另含申請人帳號有 PENDING 的其他即時隊伍）→ `identity.LockSessionWithAccounts`（接受時鎖審核者與申請人，拒絕只鎖審核者）→ `identity.LockCharacters`（共享鎖定申請角色，舊訪客角色已移除時仍繼續重讀申請）→ 公會隊伍用 `guild.LockMemberRole` 鎖定審核者職務，只有接受時才另鎖申請人並確認其仍為公會成員 → 單一語句依 id 升序鎖住整個集合 → 重驗管理權 → 重讀確認申請人與角色歸屬、PENDING 及隊伍集合（變大回 409 `PARTY_CONCURRENT_CHANGE`）→ 接受時檢查帳號活動衝突，無衝突則依附錄規則選最佳席位、建立成員、取消其他隊伍的 PENDING 並重新安排指向同一格的其他 PENDING。拒絕時改為 REJECTED |
 | `CancelApplication` | `identity.LockSession` → `identity.LockCharacterShared` 鎖申請角色 → 鎖隊伍 → 驗申請屬於本隊且是申請人本人 → CANCELLED（`APPLICANT`），公開隊伍依 §14.4 恢復看房狀態 |
 | `AddSlot`／`UpdateSlot`／`DeleteSlot` | 放入本人角色時先鎖定帳號、角色與受影響的隊伍集合，其他情況鎖定帳號與本隊 → 授權 → 驗證席位條件與佔用 → 存 → 重判待審申請 |
-| `ConfirmLiveness` | 在交易內重驗 session、鎖隊伍，依帳號重驗成員與隊長身分。一般隊伍所有成員、快速隊伍房主可確認。清 `idle_stage`、恢復閒置隱藏、更新 `last_activity_at` 和版本。手動隱藏維持隱藏 |
-| `VerifyPassword` | `identity.LockSession` 重驗帳號與 session → 公會隊伍先鎖會員資格 → 鎖隊伍 → 比對 → 成功時 upsert `party_password_grants`（同一帳號在該房的 24 小時有效授權可檢視詳情，直接加入時免再輸密碼。看房及隊聊仍須另行進房，見 §9、§14.2）。失敗計入 `party_password` 限流 |
+| `ConfirmLiveness` | 在交易內重驗帳號、鎖隊伍，依帳號重驗成員與隊長身分。一般隊伍所有成員、快速隊伍房主可確認。清 `idle_stage`、恢復閒置隱藏、更新 `last_activity_at` 和版本。手動隱藏維持隱藏 |
+| `VerifyPassword` | `identity.LockSession` 重驗帳號 → 公會隊伍先鎖會員資格 → 鎖隊伍 → 比對 → 成功時 upsert `party_password_grants`（同一帳號在該房的 24 小時有效授權可檢視詳情，直接加入時免再輸密碼。看房及隊聊仍須另行進房，見 §9、§14.2）。失敗計入 `party_password` 限流 |
 | 查詢：`ListParties`、`GetParty`、`ListApplications`、`ListMyApplications`、`ListMyHistory`、`RecentActivity` | 透過 `identity.character_profiles_v` 與 catalog view 查詢。公會隊伍以 `guild.active_members_v` 核對現任會員，狀態與管理權由 `PartyPolicy` 判斷 |
 
 **踢人、離隊、關閉時**：不再需要「先讀 Redis 再刪」或手動釋放活動鎖——結束成員資格時寫 `left_at`。帳號在本隊的最後一個角色離開後才解除該帳號的佔用。
@@ -477,7 +477,7 @@ STANDARD 按帳號通知所有成員並送隊伍房間。QUICK 只通知房主�
 - **選房與入席**。先比在隊人數多，再比剩餘開放空位少，最後比建立時間早，時間相同依隊伍 ID 升序。空位只計尚未佔用且開放招募的席位。查詢不保留席位。後端在寫入交易內重驗目前角色、排他、房間與席位，依 C158 自動分配。若被搶先佔位而無法加入該房，依序改試下一間合格房，最多嘗試排序最前的 10 間（C172）。指定房間與席位的直接加入仍不得改配。
 - **結果**。成功回傳實際房間與入席位置，連點或重送不得重複佔位。帳號已有即時隊伍時拒絕快速加入，保留原隊伍，不自動離隊或換角色。沒有合格房間時不入隊、不建立申請，使用者留在大廳並收到提示。
 
-**交易與重驗**。先鎖帳號，重讀工作階段與目前角色，再鎖角色。依帳號檢查即時隊伍排他後，選出符合條件的房間。每次只鎖候選房及須連動的待審房間，按 ID 升序取得。鎖後重驗原篩選、加入方式、被踢次數與席位。當房已不適用時，回到隊伍上鎖前的儲存點再試下一間。成功時沿用直接入席、取消其他即時申請及通知事件流程。
+**交易與重驗**。先鎖帳號，重驗帳號狀態與目前角色，再鎖角色。依帳號檢查即時隊伍排他後，選出符合條件的房間。每次只鎖候選房及須連動的待審房間，按 ID 升序取得。鎖後重驗原篩選、加入方式、被踢次數與席位。當房已不適用時，回到隊伍上鎖前的儲存點再試下一間。成功時沿用直接入席、取消其他即時申請及通知事件流程。
 
 **驗收例**。篩選指定目標後，甲、乙各有 4 人，丙有 5 人但目標不同。甲剩兩個開放空位，乙剩一個，先試乙。若乙的空位被搶走，改試甲，不能放寬篩選加入丙。若甲、乙原本都只剩一個開放空位，則先試較早建立的房間。
 

@@ -32,7 +32,6 @@ func TestSeedDemo_CreatesThreeIdentitiesAndIsIdempotent(t *testing.T) {
 	require.Equal(t, identity.SeedCounts{Accounts: 3, Characters: 4}, counts1)
 	require.Equal(t, 3, count(t, pool, "accounts"))
 	require.Equal(t, 4, count(t, pool, "characters"))
-	require.Equal(t, 1, count(t, pool, "sessions"))
 
 	var assigned int
 	require.NoError(t, pool.QueryRow(ctx, `SELECT count(DISTINCT player_code) FROM identity.characters`).Scan(&assigned))
@@ -56,43 +55,39 @@ func TestSeedDemo_CreatesThreeIdentitiesAndIsIdempotent(t *testing.T) {
 	})
 	testkit.RequireCode(t, err, identity.ErrInvalidCredentials.Code)
 
-	// 驗證示範訪客無 PIN、無註冊帳號與玩家代碼，並附帶 30 分鐘有效 session，不會立刻被排程清除。
+	// 示範訪客無 PIN、無註冊帳號與玩家代碼，也沒有 session；建立後 30 分鐘內不會被排程清除。
 	var (
 		guestKind    string
 		guestPinNull bool
 		guestCodeNil bool
-		guestExp     time.Time
 		guestExpired *time.Time
 	)
 	err = pool.QueryRow(ctx, `
-		SELECT a.kind, a.pin_hash IS NULL, a.account_name IS NULL AND c.player_code IS NULL, s.expires_at, a.guest_expired_at
+		SELECT a.kind, a.pin_hash IS NULL, a.account_name IS NULL AND c.player_code IS NULL, a.guest_expired_at
 		FROM identity.accounts a
 		JOIN identity.characters c ON c.account_id = a.id
-		JOIN identity.sessions s ON s.account_id = a.id
 		WHERE a.kind = 'GUEST'`,
-	).Scan(&guestKind, &guestPinNull, &guestCodeNil, &guestExp, &guestExpired)
+	).Scan(&guestKind, &guestPinNull, &guestCodeNil, &guestExpired)
 	require.NoError(t, err)
 	require.Equal(t, "GUEST", guestKind)
 	require.True(t, guestPinNull)
 	require.True(t, guestCodeNil)
 	require.Nil(t, guestExpired)
-	require.Equal(t, clk.Now().Add(30*time.Minute), guestExp.UTC())
 
+	clk.Advance(29 * time.Minute)
 	expiredCount, err := m.ExpireInactiveGuests(ctx)
 	require.NoError(t, err)
 	require.Zero(t, expiredCount)
 
-	// 重複執行必須完全冪等：不新增帳號、角色或重複建立訪客 session。
+	// 重複執行必須完全冪等：不新增帳號或角色。
 	counts2, err := seeder.SeedDemo(ctx, identity.DefaultDemoAccounts())
 	require.NoError(t, err)
 	require.Equal(t, identity.SeedCounts{}, counts2)
 	require.Equal(t, 3, count(t, pool, "accounts"))
 	require.Equal(t, 4, count(t, pool, "characters"))
-	// 前面 QuickLogin 登入了 2 次，加上原本訪客 1 筆共 3 筆。
-	require.Equal(t, 3, count(t, pool, "sessions"))
 
-	// 推進超過 30 分鐘並執行過期與清除工作後重跑 SeedDemo，只補回示範訪客與新的 30 分鐘有效 session。
-	clk.Advance(31 * time.Minute)
+	// 滿 30 分鐘並執行過期與清除工作後重跑 SeedDemo，只補回示範訪客。
+	clk.Advance(2 * time.Minute)
 	expiredAfterIdle, err := m.ExpireInactiveGuests(ctx)
 	require.NoError(t, err)
 	require.Equal(t, 1, expiredAfterIdle)
@@ -108,15 +103,6 @@ func TestSeedDemo_CreatesThreeIdentitiesAndIsIdempotent(t *testing.T) {
 	require.Equal(t, identity.SeedCounts{Accounts: 1, Characters: 1}, counts3)
 	require.Equal(t, 3, count(t, pool, "accounts"))
 	require.Equal(t, 4, count(t, pool, "characters"))
-
-	var reseededExp time.Time
-	require.NoError(t, pool.QueryRow(ctx, `
-		SELECT s.expires_at
-		FROM identity.accounts a
-		JOIN identity.sessions s ON s.account_id = a.id
-		WHERE a.kind = 'GUEST'`,
-	).Scan(&reseededExp))
-	require.Equal(t, clk.Now().Add(30*time.Minute), reseededExp.UTC())
 }
 
 func TestSeedDemo_SkipsAccountWhenAccountNameAlreadyTaken(t *testing.T) {

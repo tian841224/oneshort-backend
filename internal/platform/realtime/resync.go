@@ -24,16 +24,12 @@ type resyncTarget struct {
 	principalVersion uint64
 }
 
-// HandleResync 清空 session 快取並同步收回私密訂閱，再排入背景驗證，讓接收迴圈可繼續處理訊息。
+// HandleResync 同步收回私密訂閱，再排入背景重驗所有連線的 session，讓接收迴圈可繼續處理訊息。
 // 重疊請求取消前批，只保留最新批次；過時的驗證結果不能更新身分或送出 system.resync。
 // ctx 必須與服務同生命週期（不可傳入單次請求的短生命週期 context）；ctx 取消時會中止背景驗證，並以 1013 關閉尚未完成驗證的連線。
 func (g *Gateway) HandleResync(ctx context.Context) {
 	if g.isClosing() || ctx.Err() != nil {
 		return
-	}
-	// 先清快取再更新版本：還能解析到舊身分的握手，不是列入本批重驗，就是在登記時發現版本改變。
-	if g.onResetSessions != nil {
-		g.onResetSessions()
 	}
 
 	g.mu.Lock()
@@ -94,7 +90,7 @@ func (g *Gateway) resolveResync(ctx context.Context, request resyncRequest) {
 	}
 	defer g.closeUnverifiedResyncTargets(request)
 
-	// 依 sessionToken 去重，避免同一 session 多條分頁重複查詢資料庫。
+	// 依 sessionToken 去重，避免同一 session 多條分頁重複查詢。
 	type tokenGroup struct {
 		token string
 		conns []resyncTarget

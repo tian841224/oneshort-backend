@@ -1,6 +1,6 @@
 # ADR-DRAFT-01：所有隊伍資料統一由 PostgreSQL 管理
 
-- 狀態：草稿（使用者已同意方向，2026-12-01）
+- 狀態：草稿（使用者已同意方向，2026-12-01）。決策 2 中「Redis 可隨時清空、使用 `allkeys-lru`、不需 AOF」已取代（by [ADR-DRAFT-48](ADR-DRAFT-48-redis-sessions.md)），登入 session 改存 Redis，隊伍資料仍只存 PostgreSQL
 - 日期：2026-12-01
 - 範圍：party、guide、messaging、platform
 

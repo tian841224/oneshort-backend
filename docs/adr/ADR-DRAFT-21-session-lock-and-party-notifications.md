@@ -1,6 +1,6 @@
 # ADR-DRAFT-21　讓隊伍操作等鎖時仍能寫入收件帳號的通知
 
-- 狀態　草稿。訪客合併前升鎖及結束訪客身分時的帳號鎖規則已取代（by [ADR-DRAFT-23](ADR-DRAFT-23-guest-lifecycle.md)）。會員合併已隨 C173 移除。
+- 狀態　草稿。訪客合併前升鎖及結束訪客身分時的帳號鎖規則已取代（by [ADR-DRAFT-23](ADR-DRAFT-23-guest-lifecycle.md)）。會員合併已隨 C173 移除。「取得帳號鎖後核對 session」已取代（by [ADR-DRAFT-48](ADR-DRAFT-48-redis-sessions.md)），session 改在交易前檢查，取得鎖後只核對帳號狀態與角色歸屬，鎖定方式不變。
 - 日期　2026-12-14
 - 範圍　identity、party、messaging
 
@@ -29,7 +29,7 @@
 ## 驗證方式
 
 - `TestPartyLifecycle_NotificationDuringAction` 以 PostgreSQL 確認隊長操作正在等待隊伍鎖，再由持鎖交易寫入提醒並提交。涵蓋確認和解散兩條路徑。
-- `TestPartyVisibility_LivenessWaitsForSession` 與 `TestPartyClose_SessionExpiresWhileWaitingForAccount` 驗證帳號鎖等待期間登入過期，即使請求開始時有權限也不得變更隊伍。
+- `TestPartyVisibility_LivenessRejectsAccountEndedWhileWaiting` 與 `TestPartyClose_AccountEndsWhileWaitingForLock` 驗證等待帳號鎖期間帳號結束時，即使請求開始時有權限也不得變更隊伍。
 - 既有跨角色搶位、訪客合併、通知異動和發言並行整合測試，驗證所需的互斥仍然成立。
 
 ## 相關文件

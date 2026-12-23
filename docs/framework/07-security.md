@@ -45,7 +45,7 @@ func From(ctx context.Context) Principal
 
 - 只有 session 中介層可以把 Principal 放進 context。
 - 用例與查詢不得信任客戶端傳來的 account ID 或 character ID 作為身分。客戶端指定操作者角色時，必須透過 `identity` 的公開方法 `GetCharacterForAction`（或寫入用例中的 `LockCharacterForAction`）驗證屬於 Principal 的帳號且未刪除。
-- 開啟私訊時，`character_id` 指向對方。操作者採用工作階段的目前角色。交易內以 `FindDirectPeer` 解析對方帳號，依序鎖定雙方帳號並重驗工作階段，再查一次對方角色的歸屬和資格。拒絕同帳號、已失效或歸屬改變的對象。
+- 開啟私訊時，`character_id` 指向對方。操作者採用工作階段的目前角色。交易內以 `FindDirectPeer` 解析對方帳號，依序鎖定雙方帳號並重驗操作者的帳號狀態與目前角色，再查一次對方角色的歸屬和資格。拒絕同帳號、已失效或歸屬改變的對象。
 
 ## 3. 輸入處理
 
@@ -63,17 +63,18 @@ func From(ctx context.Context) Principal
 
 ## 4. Session 與 cookie
 
-- Token 由 `crypto/rand` 產生 32 bytes；資料庫只存 SHA-256；比對用常數時間比較。
+- Token 由 `crypto/rand` 產生 32 bytes。session 只存 Redis，Redis 只存 token 的 SHA-256，比對用常數時間比較。每個請求直接查 Redis，不在主機快取有效的 session，撤銷後下一個請求立即失效（[ADR-DRAFT-48](../adr/ADR-DRAFT-48-redis-sessions.md)）。
+- 「查不到 session」視為未登入。「連不上 Redis」回 503 `SYSTEM_SESSION_VERIFYING`，不清除 cookie。只有公開讀取可改以未登入身分回應，不可用未登入身分執行寫入。
 - Cookie 使用 `HttpOnly`、`Secure`、`Path=/`、`SameSite=Lax`。
-- 本人觸發的身分變更（登入、訪客升級）一律換發新 token，防止 session fixation。訪客原地升級前先撤銷該帳號全部舊 session，避免其他訪客憑證沿用會員權限。
+- 本人觸發的身分變更（登入、訪客升級）一律換發新 token，防止 session fixation。訪客原地升級時，換發會員 session 與撤銷該帳號全部舊 session 是同一個 Redis 操作。交易內另核對身分種類，避免其他訪客憑證沿用會員權限。
 - 快速登入先區分註冊與登入。註冊撞號一律在比對原帳號的 PIN 前拒絕，不能消耗 PIN 驗證額度、結束訪客或換發會員 session。HTTP 路由限流仍適用。詳見 [身分與登入 §4.2](../design/02-identity-and-session.md)。
-- 封禁不換 token：登入、綁定、解除綁定或升級命中有效封禁時，撤銷該帳號所有 session（見 [design/02 §3](../design/02-identity-and-session.md#3-session)）。
+- 封禁不換 token：登入、綁定、解除綁定或升級命中有效封禁時，撤銷該帳號所有 session（見 [design/02 §3](../design/02-identity-and-session.md#3-session)）。獨立後台可在封禁後刪除一個 key 讓帳號立刻登出。能寫入 Redis 的人可以登出任何帳號，也能偽造任何會員的登入，因此正式環境的 Redis 只開放 compose 內部網路，並要求密碼（`REDIS_PASSWORD`），不可對外。
 - Discord OAuth：state 與 PKCE verifier 放短效（5 分鐘）HttpOnly cookie；callback 驗證後立即清除。
 - 訪客以 Discord 登入時，簽章 cookie 額外綁定原訪客 session。未綁定的 Discord 另發 5 分鐘、限確認路徑的 HttpOnly 授權 cookie，資料庫只存雜湊。由原訪客帶同次授權編號完成確認，細節見 [ADR-DRAFT-44](../adr/ADR-DRAFT-44-discord-upgrade-confirmation.md)。
 
 ## 5. CSRF 與 CORS
 
-- 所有非安全方法（POST／PUT／PATCH／DELETE）必須帶白名單內的 `Origin`，否則 403 `ACCESS_ORIGIN_REJECTED`；沒帶 `Origin` 也一樣拒絕（`httpx.CORS`，在 session 解析之前執行，被拒絕的請求不會查資料庫）。
+- 所有非安全方法（POST／PUT／PATCH／DELETE）必須帶白名單內的 `Origin`，否則 403 `ACCESS_ORIGIN_REJECTED`；沒帶 `Origin` 也一樣拒絕（`httpx.CORS`，在 session 解析之前執行，被拒絕的請求不會查 Redis）。
 - WebSocket 握手同樣檢查 Origin。
 - WebSocket 的 session 解析使用與 HTTP 共用的 `principal.SessionParser` 無效 cookie 防洪；同來源每分鐘 20 次無效解析後，在查詢前回 429。確認無效的 token 以 SHA-256 記在 parser 的有界快取（最多 10,000 筆、10 分鐘），期間內同一個 token 再出現直接當成匿名，不查詢也不再計入額度；不同的無效 token 仍逐一計數。同一執行個體以 token 雜湊合併進行中的解析，最多登記 10,000 筆。等待者仍要通過來源 IP 檢查，也可單獨取消等待。發起者取消導致解析失敗時，其他請求可重新查詢。登記表滿時，新 token 仍照常檢查及解析，確認無效時只記一次。升級前另外以來源 IP 套用獨立的 `ws_connect` 請求限流（不與 HTTP `query` 共用額度），同時連線數不能代替請求速率限制。
 - CORS 只允許設定中的 origin，`Allow-Credentials: true`。
@@ -95,7 +96,7 @@ func From(ctx context.Context) Principal
 ## 6. 限流（`platform/ratelimit`）
 
 - 演算法：GCRA，Redis Lua 實作；Redis 錯誤時退回單機記憶體限流（每實例各自計算），並記指標。
-- 全域 Origin 檢查與路由比對完成後，公開且依 IP 限流的路由先限流，再進入 session 解析防洪、解析 session 與檢查存取等級。其餘 API 路由先完成 session 解析防洪、解析及存取等級檢查，再依身分限流。`/ws` 握手先以 IP 套用 `ws_connect`。格式不合的 cookie 與不存在的路徑不查資料庫（design/02 §3）。
+- 全域 Origin 檢查與路由比對完成後，公開且依 IP 限流的路由先限流，再進入 session 解析防洪、解析 session 與檢查存取等級。其餘 API 路由先完成 session 解析防洪、解析及存取等級檢查，再依身分限流。`/ws` 握手先以 IP 套用 `ws_connect`。格式不合的 cookie 與不存在的路徑不查 Redis（design/02 §3）。
 - Key：有 session 用 `account_id`，沒有用 client IP。**例外**：數值欄寫「（IP）」的類別（`public_query`、`login`、`guest_create`、`bug_report`）一律以 client IP 為 key，不論有沒有 session（訪客帳號很便宜，不能讓每個訪客各有一份額度）。
 - Client IP：環境設定 `HTTP.TrustedProxyHops`（前面有幾層會附加 `X-Forwarded-For` 的代理）大於 0 時，取 `X-Forwarded-For` 右數第 N 個位址；為 0 時用 TCP 連線位址。IPv6 一律以 /64 前綴當 key。各環境的設定值見 [10 §5.1](10-deployment-environments.md#51-來源-ip)。
 
