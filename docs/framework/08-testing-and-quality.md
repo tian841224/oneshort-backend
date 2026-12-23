@@ -39,6 +39,31 @@ covers:
 
 用 `-run` 指定案例，搭配 `-v` 確認測試名稱與結果。例如只改到踢人的整合測試時，執行 `go test -v -race -tags integration -count=1 -run '^TestPartyKick_AuthorizationAndNotifications$' ./internal/app`。
 
+### 1.2 整合測試逾時排查
+
+看到 `panic: test timed out` 時，先看最早的錯誤、`running tests` 中各案例已跑多久及 goroutine 堆疊。Go 預設的 10 分鐘由同一套件的所有案例共用。[Makefile](../../Makefile) 與 [CI](../../.github/workflows/ci.yml) 都未指定 `-timeout`。CI 的 `checks` 作業另有 20 分鐘上限，涵蓋前面的檢查。
+
+- **服務連線或建庫失敗時**，依 §3 核對隔離環境的 PostgreSQL、Redis 連線與建庫權限。延長期限無法修正連線設定。
+- **單一案例長時間停在同一處時**，將 §1.1 的 `-run` 範例換成該案例名稱，保留 `-v -race -tags integration -count=1`。單跑也卡住就沿堆疊查鎖與等待條件。只在整批發生時，連同前面可能共用資源的案例一起重現。
+- **最後一個案例才剛開始就逾時**，先單跑該案例。若前面的案例陸續通過，排除阻塞與環境錯誤後，再看整個套件的累計時間。
+
+懷疑套件累計耗時超過期限時，依 §1.1 選擇範圍，只在本次隔離環境延長期限。例如用 Bash 執行下列其中一項，保留競態偵測與整合測試，CI 設定不變。
+
+| 目的 | 指令 |
+|---|---|
+| 只量測 `internal/app` | `go test -v -race -tags integration -count=1 -timeout=15m ./internal/app` |
+| 本次變更需要完整檢查 | `GOFLAGS="${GOFLAGS:-} -timeout=15m" make check` |
+
+### 1.3 合併後的跨功能迴歸範例
+
+合併同時影響快速加入與通知的變更時，可比對 [快速加入測試](../../internal/app/party_quick_join_integration_test.go) 的 `TestLobbyQuickJoin_FiltersRankAndAdmission` 與 [通知測試](../../internal/app/messaging_integration_test.go) 的 `TestMessaging_NotificationCreatedEndToEndOutboxToWebSocket`。前者驗證入席、其他申請取消及隊伍事件次數，後者驗證舊偏好停用時通知仍送達。
+
+以下組合情境需手動補驗，兩個固定測試各自通過仍無法確認通知筆數。
+
+1. 在一次性測試資料庫建立兩支即時隊伍。玩家在甲隊有一筆待審申請，乙隊可快速加入。用 `disableLegacyNotifications` 停用玩家與乙隊隊長的舊通知偏好。
+2. 讓玩家透過 `POST /parties/quick-join` 加入乙隊。甲隊申請應以 `ACCEPTED_ELSEWHERE` 取消。核對乙隊隊長收到一筆 `party.member_joined`，玩家收到一筆 `party.application_auto_cancelled`，兩個帳號房間各有一筆對應的 `notification.created` outbox 紀錄。
+3. 用同一身分與篩選條件再送一次，應回 409 `PARTY_ACTIVITY_CONFLICT`。乙隊席位不變，通知與對應的 outbox 筆數都不增加。
+
 ## 2. 什麼可以用 fake、什麼不行
 
 **原則（[ADR-DRAFT-14](../adr/ADR-DRAFT-14-flat-go-modules.md)）**：介面依 framework/03 §2.1 判斷。外部服務或時鐘依需要使用手寫 fake；**不為本模組的資料庫查詢建立假 store（`app/ports.Store`）**，資料庫行為直接由 `testkit.NewDB` 整合測試驗證。
