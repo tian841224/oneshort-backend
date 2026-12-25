@@ -1515,3 +1515,11 @@
 - **壓測基準**（一次性 Docker PostgreSQL 16 + Redis 7，Linux UTC 容器，`-race`，40 隊／10 workers／80 則聊天）：`create_party` 172.3 qps（p95=146ms、0 錯）、`apply_party` 289.3 qps（p95=48ms、0 錯）、`review_accept` 234.1 qps（p95=61ms、0 錯）、`lobby_chat_send` 1316.5 qps（p95=12ms、0 錯），全數低於 p95 < 200ms 門檻；未啟動 outbox 派送者，累積 `pending=280`，派送延遲待含 worker 的環境覆測。
 - **驗證**　Linux UTC 容器通過 `golangci-lint v2.15.0`（0 issues）、`archcheck: ok`、`contractexport -check`、`TestLobbyQuickJoin_NotificationCountsAndConflictReplay`（3.04s）與 `TestLoadPeak2x_PartyAndChat`（2.41s）。
 - **下一步**　經使用者確認後 commit、開 PR，並決定是否關閉對應 GitHub Issues；`7.5` 完整部署環境覆測仍待 `7.7`／`7.8` 後進行。
+
+## 2026-12-25 — AI PR 共用流程升版，審查改用最新的 Sonnet
+
+- **分支／PR**　`chore/ai-pr-workflow-upgrade` → `develop`。
+- **完成**　`ai-pr.yml` 引用的共用流程由 `3430a56` 升至 `v1` 目前對應的 `4646cc2`。未指定模型時，審查與自動修正在執行時採用最新的 Sonnet，查詢失敗改用 `claude-sonnet-5-6`。專案分級、寫入範圍、合併條件與固定 SHA 的做法不變。
+- **驗證**　`.github/tests/ai-pr.mjs` 加上採用最新 Sonnet 的斷言，對 `4646cc2` 通過、對 `3430a56` 如預期失敗。actionlint 與一次性 PostgreSQL、Redis 容器內的完整 `make check` 通過。
+- **未完成／已知限制**　模型會隨新版 Sonnet 變動，影響與固定模型的做法見 [ADR-DRAFT-22](../adr/ADR-DRAFT-22-shared-ai-pr-workflow.md#後果)。測試使用模擬的模型清單，真實回應待 PR 執行時確認。
+- **下一步**　從本次 PR 的審查報告結尾確認實際採用的模型，並確認 Actions 紀錄沒有「無法查詢最新的 Sonnet」警告。
