@@ -321,8 +321,11 @@ func TestQuickLogin_AllCharactersDeactivated(t *testing.T) {
 	reg := registerMember(t, m, "DEL0", "4321", "主角")
 	regP, err := m.Resolve(ctx, reg.Token)
 	require.NoError(t, err)
-	deletedID := reg.Character.ID
-	require.NoError(t, m.DeleteCharacter(ctx, regP, deletedID))
+	deactivatedID := reg.Character.ID
+	_, err = m.UpdateCharacter(ctx, regP, identity.UpdateCharacterInput{
+		CharacterID: deactivatedID, IsActive: opt.Of(false),
+	})
+	require.NoError(t, err)
 	rdb := testkit.NewRedis(t)
 	sessionsBefore := testkit.AccountSessions(t, rdb, reg.AccountID)
 	require.Len(t, sessionsBefore, 1)
@@ -348,21 +351,20 @@ func TestQuickLogin_AllCharactersDeactivated(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, me.Character)
 
-	// 刪除已釋放玩家代碼，登入後須先補填才能重新啟用與切換。
-	_, err = m.UpdateCharacter(ctx, p, identity.UpdateCharacterInput{CharacterID: deletedID, IsActive: opt.Of(true)})
-	testkit.RequireCode(t, err, identity.ErrPlayerCodeInvalid.Code)
+	// 停用保留玩家代碼，登入後可直接重新啟用並切換回目前角色。
 	reactivated, err := m.UpdateCharacter(ctx, p, identity.UpdateCharacterInput{
-		CharacterID: deletedID, IsActive: opt.Of(true), PlayerCode: opt.Of("RETURN01"),
+		CharacterID: deactivatedID, IsActive: opt.Of(true),
 	})
 	require.NoError(t, err)
 	require.True(t, reactivated.IsActive)
-	switched, err := m.SwitchSessionCharacter(ctx, p, deletedID)
+	require.Equal(t, reg.Character.PlayerCode, reactivated.PlayerCode)
+	switched, err := m.SwitchSessionCharacter(ctx, p, deactivatedID)
 	require.NoError(t, err)
 	require.True(t, switched.IsPrimary)
 	me, err = m.GetMe(ctx, p)
 	require.NoError(t, err)
 	require.NotNil(t, me.Character)
-	require.Equal(t, deletedID, me.Character.ID)
+	require.Equal(t, deactivatedID, me.Character.ID)
 }
 
 func TestQuickLogin_BanChecksAndSessionRevocation(t *testing.T) {

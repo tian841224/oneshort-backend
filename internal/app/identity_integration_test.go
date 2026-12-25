@@ -697,17 +697,17 @@ func TestCharactersAPI_PlayerCodeLifecycle(t *testing.T) {
 	require.Equal(t, http.StatusConflict, newCharacter(b.token, "NEW001").status)
 	patch(a.token, `{"is_active":false}`, http.StatusOK, "NEW001")
 	require.Equal(t, http.StatusConflict, newCharacter(b.token, "new001").status)
+	patch(a.token, `{"is_active":true,"player_code":"NEW001"}`, http.StatusOK, "NEW001")
 	for range 2 {
 		deleted, _ := s.send(t, http.MethodDelete, path, randomIP(), a.token, "")
 		require.Equal(t, http.StatusNoContent, deleted.status)
 	}
 	require.Equal(t, http.StatusCreated, newCharacter(b.token, "new001").status)
-	patch(a.token, `{"is_active":true}`, http.StatusBadRequest, "IDENTITY_PLAYER_CODE_INVALID")
-	patch(a.token, `{"is_active":true,"player_code":"NEW001"}`, http.StatusConflict, "IDENTITY_PLAYER_CODE_TAKEN")
-	patch(a.token, `{"is_active":true,"player_code":"OTHER1"}`, http.StatusOK, "OTHER1")
-	deleted, _ := s.send(t, http.MethodDelete, path, randomIP(), a.token, "")
-	require.Equal(t, http.StatusNoContent, deleted.status)
-	require.Equal(t, http.StatusCreated, newCharacter(b.token, "OTHER1").status)
+	patch(a.token, `{"is_active":true}`, http.StatusNotFound, "IDENTITY_CHARACTER_NOT_FOUND")
+	patch(a.token, `{"is_active":true,"player_code":"OTHER1"}`, http.StatusNotFound, "IDENTITY_CHARACTER_NOT_FOUND")
+	list, _ := s.send(t, http.MethodGet, "/me/characters", randomIP(), a.token, "")
+	require.Equal(t, http.StatusOK, list.status)
+	require.NotContains(t, string(list.body), ch.ID)
 }
 
 func TestCharactersAPI_MemberLifecycleAndSessionSwitch(t *testing.T) {
@@ -932,8 +932,8 @@ func TestQuickLoginAPI_DeactivatedCharacterLogsInWithoutCurrentCharacter(t *test
 	s := newIdentityServer(t)
 	member := s.registerWithCharacter(t, "OFF1", `{"player_code":"TEST0053","name":"唯一角色","job_class_id":100,"level":10}`)
 	charID := member.characterID.String()
-	del, _ := s.send(t, http.MethodDelete, "/me/characters/"+charID, randomIP(), member.token, "")
-	require.Equal(t, http.StatusNoContent, del.status, string(del.body))
+	off, _ := s.send(t, http.MethodPatch, "/me/characters/"+charID, randomIP(), member.token, `{"is_active":false}`)
+	require.Equal(t, http.StatusOK, off.status, string(off.body))
 
 	login, loginCookies := s.send(t, http.MethodPost, "/auth/quick-login", randomIP(), "", `{"intent":"login","account_name":"OFF1","pin":"1234"}`)
 	require.Equal(t, http.StatusOK, login.status, string(login.body))
@@ -956,6 +956,46 @@ func TestQuickLoginAPI_DeactivatedCharacterLogsInWithoutCurrentCharacter(t *test
 	me, _ = s.send(t, http.MethodGet, "/me", randomIP(), tok, "")
 	me.decode(t, &meBody)
 	require.Equal(t, charID, meBody["character"].(map[string]any)["id"])
+}
+
+func TestCharactersAPI_DeleteIsIrreversibleAndHidesFromList(t *testing.T) {
+	s := newIdentityServer(t)
+	member := s.registerWithCharacter(t, "DELAPI", `{"player_code":"DEL001","name":"主角色","job_class_id":100,"level":20}`)
+	created, _ := s.send(t, http.MethodPost, "/me/characters", randomIP(), member.token,
+		`{"player_code":"DEL002","name":"待刪角色","job_class_id":0,"level":10}`)
+	require.Equal(t, http.StatusCreated, created.status, string(created.body))
+	var alt struct {
+		ID string `json:"id"`
+	}
+	created.decode(t, &alt)
+	path := "/me/characters/" + alt.ID
+
+	del, _ := s.send(t, http.MethodDelete, path, randomIP(), member.token, "")
+	require.Equal(t, http.StatusNoContent, del.status, string(del.body))
+	// 重複刪除仍回 204
+	delAgain, _ := s.send(t, http.MethodDelete, path, randomIP(), member.token, "")
+	require.Equal(t, http.StatusNoContent, delAgain.status, string(delAgain.body))
+
+	list, _ := s.send(t, http.MethodGet, "/me/characters", randomIP(), member.token, "")
+	require.Equal(t, http.StatusOK, list.status, string(list.body))
+	var listed struct {
+		Items []struct {
+			ID string `json:"id"`
+		} `json:"items"`
+	}
+	list.decode(t, &listed)
+	require.Len(t, listed.Items, 1)
+	require.Equal(t, member.characterID.String(), listed.Items[0].ID)
+
+	for _, body := range []string{`{"name":"改名"}`, `{"is_active":true,"player_code":"DEL003"}`} {
+		patched, _ := s.send(t, http.MethodPatch, path, randomIP(), member.token, body)
+		require.Equal(t, http.StatusNotFound, patched.status, string(patched.body))
+		require.Equal(t, identity.ErrCharacterNotFound.Code, problem(t, patched).Code)
+	}
+	switched, _ := s.send(t, http.MethodPatch, "/me/session", randomIP(), member.token,
+		fmt.Sprintf(`{"current_character_id":%q}`, alt.ID))
+	require.Equal(t, http.StatusNotFound, switched.status, string(switched.body))
+	require.Equal(t, identity.ErrCharacterNotFound.Code, problem(t, switched).Code)
 }
 
 func TestCharactersAPI_FirstActiveCharacterBecomesCurrent(t *testing.T) {

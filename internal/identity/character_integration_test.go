@@ -64,15 +64,34 @@ func TestListAndCreateCharacters_SuccessAndConstraints(t *testing.T) {
 	require.Equal(t, second.ID, chars[1].ID)
 	require.False(t, chars[1].IsPrimary)
 
-	// 軟刪除後仍出現在列表中，玩家代碼則釋放給其他角色
-	require.NoError(t, m.DeleteCharacter(ctx, p, second.ID))
+	// 停用後仍出現在列表中並保留玩家代碼；明確刪除後從列表移除並釋放玩家代碼
+	deactivated, err := m.UpdateCharacter(ctx, p, identity.UpdateCharacterInput{
+		CharacterID: second.ID,
+		IsActive:    opt.Of(false),
+	})
+	require.NoError(t, err)
+	require.False(t, deactivated.IsActive)
+	require.NotNil(t, deactivated.DeletedAt)
+	require.NotNil(t, deactivated.PlayerCode)
+	require.Equal(t, "TEST0001", *deactivated.PlayerCode)
 	chars, err = m.ListMyCharacters(ctx, p)
 	require.NoError(t, err)
 	require.Len(t, chars, 2)
 	require.False(t, chars[1].IsActive)
-	require.NotNil(t, chars[1].DeletedAt)
+	require.NotNil(t, chars[1].PlayerCode)
 
-	require.Nil(t, chars[1].PlayerCode)
+	require.NoError(t, m.DeleteCharacter(ctx, p, second.ID))
+	chars, err = m.ListMyCharacters(ctx, p)
+	require.NoError(t, err)
+	require.Len(t, chars, 1)
+	require.Equal(t, res.Character.ID, chars[0].ID)
+
+	_, err = m.UpdateCharacter(ctx, p, identity.UpdateCharacterInput{
+		CharacterID: second.ID,
+		IsActive:    opt.Of(true),
+		PlayerCode:  opt.Of("REBOOT1"),
+	})
+	testkit.RequireCode(t, err, identity.ErrCharacterNotFound.Code)
 
 	reused, err := m.CreateCharacter(ctx, p, identity.CreateCharacterInput{
 		PlayerCode: "TEST0001", Name: "沿用代碼", JobClassID: 0, Level: 10,
@@ -358,13 +377,25 @@ func TestSwitchSessionCharacter_UpdatesPrimaryAndAppliesAcrossInstances(t *testi
 		PlayerCode: "TEST0011", Name: "已停用", JobClassID: 0, Level: 10,
 	})
 	require.NoError(t, err)
-	require.NoError(t, a.DeleteCharacter(ctx, p, c3.ID))
+	_, err = a.UpdateCharacter(ctx, p, identity.UpdateCharacterInput{
+		CharacterID: c3.ID,
+		IsActive:    opt.Of(false),
+	})
+	require.NoError(t, err)
+
+	c4, err := a.CreateCharacter(ctx, p, identity.CreateCharacterInput{
+		PlayerCode: "TEST0019", Name: "已刪除", JobClassID: 0, Level: 10,
+	})
+	require.NoError(t, err)
+	require.NoError(t, a.DeleteCharacter(ctx, p, c4.ID))
 
 	require.Equal(t, res.Character.ID, principalOf(t, b, res.Token).CharacterID)
 
-	// 切換到已停用角色回傳 ErrCharacterUnavailable
+	// 切換到已停用角色回傳 ErrCharacterUnavailable；切換到已刪除角色回傳 ErrCharacterNotFound
 	_, err = a.SwitchSessionCharacter(ctx, p, c3.ID)
 	testkit.RequireCode(t, err, identity.ErrCharacterUnavailable.Code)
+	_, err = a.SwitchSessionCharacter(ctx, p, c4.ID)
+	testkit.RequireCode(t, err, identity.ErrCharacterNotFound.Code)
 
 	// 切換到角色二：不換發 session、同步更新主角色，實例 B 立即看到新角色
 	switched, err := a.SwitchSessionCharacter(ctx, p, c2.ID)
@@ -702,7 +733,11 @@ func TestUpdateCharacter_PlayerCodeConflictSameCodeAndNoOp(t *testing.T) {
 		PlayerCode: "TEST0013", Name: "備用", JobClassID: 0, Level: 1,
 	})
 	require.NoError(t, err)
-	require.NoError(t, m.DeleteCharacter(ctx, pA, backup.ID))
+	_, err = m.UpdateCharacter(ctx, pA, identity.UpdateCharacterInput{
+		CharacterID: backup.ID,
+		IsActive:    opt.Of(false),
+	})
+	require.NoError(t, err)
 	chars, err := m.ListMyCharacters(ctx, pA)
 	require.NoError(t, err)
 	deletedAtBefore := chars[1].UpdatedAt
@@ -714,6 +749,14 @@ func TestUpdateCharacter_PlayerCodeConflictSameCodeAndNoOp(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.True(t, deletedAtBefore.Equal(noOpDeactivate.UpdatedAt))
+
+	// 已刪除角色不可再編輯或重新啟用
+	require.NoError(t, m.DeleteCharacter(ctx, pA, backup.ID))
+	_, err = m.UpdateCharacter(ctx, pA, identity.UpdateCharacterInput{
+		CharacterID: backup.ID,
+		IsActive:    opt.Of(false),
+	})
+	testkit.RequireCode(t, err, identity.ErrCharacterNotFound.Code)
 }
 
 func TestDeleteCharacter_ClearsOtherDeviceSessionUsingDeletedNonPrimary(t *testing.T) {
@@ -928,6 +971,162 @@ func TestCharacterEvents_UpdateAndDeleteEnqueueOutbox(t *testing.T) {
 	require.Equal(t, int16(231), got.JobClassID)
 	require.Equal(t, int16(88), got.Level)
 	require.True(t, got.IsActive)
+}
+
+func TestCharacterRemoved_LegacyDeactivatedIconsAndProfiles(t *testing.T) {
+	m, pool, clk := newModule(t)
+	ctx := t.Context()
+	_, p := registerMemberPrincipal(t, m, "RMV01", "1234", "主力")
+
+	// 建立無玩家代碼的舊已停用角色：仍在清單中、可補碼重新啟用；刪除另一隻後消失並發送事件且冪等
+	legacyKeep, err := m.CreateCharacter(ctx, p, identity.CreateCharacterInput{
+		PlayerCode: "OLD001", Name: "保留舊角", JobClassID: 100, Level: 40,
+	})
+	require.NoError(t, err)
+	legacyDel, err := m.CreateCharacter(ctx, p, identity.CreateCharacterInput{
+		PlayerCode: "OLD002", Name: "待刪舊角", JobClassID: 112, Level: 45,
+	})
+	require.NoError(t, err)
+	past := clk.Now().Add(-time.Hour)
+	_, err = pool.Exec(ctx, `
+		UPDATE identity.characters
+		SET deleted_at = $2, player_code = NULL, is_primary = false, updated_at = $2
+		WHERE id = ANY($1::uuid[])`, []uuid.UUID{legacyKeep.ID, legacyDel.ID}, past)
+	require.NoError(t, err)
+
+	chars, err := m.ListMyCharacters(ctx, p)
+	require.NoError(t, err)
+	require.Len(t, chars, 3)
+	require.False(t, chars[1].IsActive)
+	require.Nil(t, chars[1].PlayerCode)
+	require.False(t, chars[2].IsActive)
+	require.Nil(t, chars[2].PlayerCode)
+
+	// 重新啟用無碼角色時，缺碼與撞碼皆須拒絕。
+	_, err = m.UpdateCharacter(ctx, p, identity.UpdateCharacterInput{
+		CharacterID: legacyKeep.ID,
+		IsActive:    opt.Of(true),
+	})
+	testkit.RequireCode(t, err, identity.ErrPlayerCodeInvalid.Code)
+	require.NotNil(t, chars[0].PlayerCode)
+	_, err = m.UpdateCharacter(ctx, p, identity.UpdateCharacterInput{
+		CharacterID: legacyKeep.ID,
+		IsActive:    opt.Of(true),
+		PlayerCode:  opt.Of(*chars[0].PlayerCode),
+	})
+	testkit.RequireCode(t, err, identity.ErrPlayerCodeTaken.Code)
+
+	reactivated, err := m.UpdateCharacter(ctx, p, identity.UpdateCharacterInput{
+		CharacterID: legacyKeep.ID,
+		IsActive:    opt.Of(true),
+		PlayerCode:  opt.Of("OLDNEW1"),
+	})
+	require.NoError(t, err)
+	require.True(t, reactivated.IsActive)
+	require.Equal(t, "OLDNEW1", *reactivated.PlayerCode)
+
+	eventsBefore := len(listOutboxEvents(t, pool))
+	deleteTime := clk.Now()
+	require.NoError(t, m.DeleteCharacter(ctx, p, legacyDel.ID))
+	evs := listOutboxEvents(t, pool)
+	require.Len(t, evs, eventsBefore+1)
+	var got events.CharacterUpdated
+	require.NoError(t, json.Unmarshal(evs[len(evs)-1].Payload, &got))
+	require.Equal(t, legacyDel.ID, got.CharacterID)
+	require.False(t, got.IsActive)
+	require.Nil(t, got.PlayerCode)
+
+	var (
+		gotDeletedAt  *time.Time
+		gotRemovedAt  *time.Time
+		gotUpdatedAt  time.Time
+		gotPlayerCode *string
+		gotIsPrimary  bool
+	)
+	require.NoError(t, pool.QueryRow(ctx, `
+		SELECT deleted_at, removed_at, updated_at, player_code, is_primary
+		FROM identity.characters WHERE id = $1`, legacyDel.ID).
+		Scan(&gotDeletedAt, &gotRemovedAt, &gotUpdatedAt, &gotPlayerCode, &gotIsPrimary))
+	require.NotNil(t, gotDeletedAt)
+	require.True(t, past.Equal(*gotDeletedAt), "刪除已停用角色應保留原 deleted_at")
+	require.NotNil(t, gotRemovedAt)
+	require.True(t, deleteTime.Equal(*gotRemovedAt), "首次刪除應寫入 removed_at")
+	require.True(t, deleteTime.Equal(gotUpdatedAt), "首次刪除應更新 updated_at")
+	require.Nil(t, gotPlayerCode)
+	require.False(t, gotIsPrimary)
+
+	// 重複刪除冪等：推進時鐘後不覆寫 removed_at／updated_at、不重發事件；刪除後不可再編輯
+	clk.Advance(time.Minute)
+	require.NoError(t, m.DeleteCharacter(ctx, p, legacyDel.ID))
+	require.Len(t, listOutboxEvents(t, pool), eventsBefore+1)
+	var (
+		gotRemovedAtAgain *time.Time
+		gotUpdatedAtAgain time.Time
+	)
+	require.NoError(t, pool.QueryRow(ctx, `
+		SELECT removed_at, updated_at FROM identity.characters WHERE id = $1`, legacyDel.ID).
+		Scan(&gotRemovedAtAgain, &gotUpdatedAtAgain))
+	require.NotNil(t, gotRemovedAtAgain)
+	require.True(t, deleteTime.Equal(*gotRemovedAtAgain), "重複刪除不應覆寫 removed_at")
+	require.True(t, deleteTime.Equal(gotUpdatedAtAgain), "重複刪除不應覆寫 updated_at")
+	_, err = m.UpdateCharacter(ctx, p, identity.UpdateCharacterInput{
+		CharacterID: legacyDel.ID,
+		Name:        opt.Of("偷改"),
+	})
+	testkit.RequireCode(t, err, identity.ErrCharacterNotFound.Code)
+
+	chars, err = m.ListMyCharacters(ctx, p)
+	require.NoError(t, err)
+	require.Len(t, chars, 2)
+
+	// 歷史顯示 view 仍能讀到已刪除角色
+	var profileName string
+	var profileCode *string
+	err = pool.QueryRow(ctx, `SELECT name, player_code FROM identity.character_profiles_v WHERE id = $1`, legacyDel.ID).Scan(&profileName, &profileCode)
+	require.NoError(t, err)
+	require.Equal(t, "待刪舊角", profileName)
+	require.Nil(t, profileCode)
+
+	// 頭像：停用期間保留但不可公開讀取，重新啟用恢復，刪除後一併清除（含停用後再刪除）
+	const tinyPNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+	icon := tinyPNG
+	withIcon1, err := m.CreateCharacter(ctx, p, identity.CreateCharacterInput{
+		PlayerCode: "ICO001", Name: "圖示一", JobClassID: 0, Level: 10, IconBase64: &icon,
+	})
+	require.NoError(t, err)
+	_, err = m.UpdateCharacter(ctx, p, identity.UpdateCharacterInput{
+		CharacterID: withIcon1.ID,
+		IsActive:    opt.Of(false),
+	})
+	require.NoError(t, err)
+	var iconCount int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM identity.character_icons WHERE character_id = $1`, withIcon1.ID).Scan(&iconCount))
+	require.Equal(t, 1, iconCount, "停用期間應保留圖示資料")
+	_, err = m.CharacterAvatar(ctx, withIcon1.ID)
+	require.Error(t, err)
+	_, err = m.UpdateCharacter(ctx, p, identity.UpdateCharacterInput{
+		CharacterID: withIcon1.ID,
+		IsActive:    opt.Of(true),
+	})
+	require.NoError(t, err)
+	_, err = m.CharacterAvatar(ctx, withIcon1.ID)
+	require.NoError(t, err)
+	require.NoError(t, m.DeleteCharacter(ctx, p, withIcon1.ID))
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM identity.character_icons WHERE character_id = $1`, withIcon1.ID).Scan(&iconCount))
+	require.Equal(t, 0, iconCount, "刪除啟用角色應一併清除圖示")
+
+	withIcon2, err := m.CreateCharacter(ctx, p, identity.CreateCharacterInput{
+		PlayerCode: "ICO002", Name: "圖示二", JobClassID: 0, Level: 10, IconBase64: &icon,
+	})
+	require.NoError(t, err)
+	_, err = m.UpdateCharacter(ctx, p, identity.UpdateCharacterInput{
+		CharacterID: withIcon2.ID,
+		IsActive:    opt.Of(false),
+	})
+	require.NoError(t, err)
+	require.NoError(t, m.DeleteCharacter(ctx, p, withIcon2.ID))
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM identity.character_icons WHERE character_id = $1`, withIcon2.ID).Scan(&iconCount))
+	require.Equal(t, 0, iconCount, "刪除已停用角色也應一併清除圖示")
 }
 
 // pinErr 只取 UpdatePIN 的錯誤，供不關心是否撤銷 session 的斷言使用。

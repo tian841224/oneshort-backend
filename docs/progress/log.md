@@ -1497,3 +1497,12 @@
 - **未完成／已知限制**　無。API 結構與 `api/openapi.json` 不變。
 - **做了哪些小型決定**　`C184` 記錄詳情對齊大廳卡片的統一頻道可見規則。
 - **下一步**　通知前端公開開放房（含一般即時、一般預約與快速）詳情現在也會回傳 `channel`，不再只限快速開放房。
+
+## 2026-12-25 — OS-73 角色清單區分「已停用」與「已刪除」
+
+- **分支／PR**　`feat/os-73-character-deleted-state`，由 `develop` 的 `5c537a2` 建立。
+- **完成**　新增 `identity.characters.removed_at` 與 `characters_removed_at_ck`（migration `20261225083000`），區分可逆停用與不可逆軟刪除。`GET /me/characters` 排除 `removed_at IS NOT NULL` 的角色，`characterResponse` 與 `ReplayVersion` 不變。`DELETE /me/characters/{characterId}` 標記 `removed_at`、保留既有 `deleted_at`（若原為啟用則一併停用）、清空 `player_code`、設 `is_primary=false` 並清除 `identity.character_icons`，仍保留資料列供 `character_profiles_v` 顯示；刪除已停用角色也會標記 `removed_at` 並發布 `character.updated`；重複刪除冪等回 204 不寫入不重發事件。對已刪除角色呼叫 `PATCH /me/characters/{characterId}` 或 `PATCH /me/session` 一律回 404 `IDENTITY_CHARACTER_NOT_FOUND`。同步更新 `docs/design/02-identity-and-session.md`、`docs/design/08-confirmed-decisions.md`（C185）與 `docs/roadmap.md`。
+- **未完成／已知限制**　migration 不回填既有 `deleted_at IS NOT NULL AND player_code IS NULL` 的資料，舊資料維持視為已停用。
+- **做了哪些小型決定**　`SoftDeleteCharacter` SQL 對 `sqlc.arg(deleted_at)` 加上 `::timestamptz` 轉型，保留 `SoftDeleteCharacterParams.DeletedAt` 為非指標 `time.Time`。`TestQuickLogin_AllCharactersDeactivated`、`TestQuickLoginAPI_DeactivatedCharacterLogsInWithoutCurrentCharacter`、`TestCharactersAPI_PlayerCodeLifecycle`、`TestDirectLifecycle_LeavingOnlyAfterLastCharacter` 與 `TestGuildPreferences_LifecycleMergeAndCycleRollover`（偏好暫時隱藏案例）等原先用 `DELETE` 模擬「停用後重啟」的測試改為以 `PATCH {"is_active":false}` 停用或驗證刪除回 404，並補齊不可逆刪除、舊無碼停用角色、圖示生命週期與歷史 view 測試。
+- **驗證**　先寫失敗測試確認紅燈，實作並通過獨立 code／security review 與 findings 修正後，於 Linux UTC 容器（LF 副本）執行完整 `final-check`：`golangci-lint v2.15.0`（0 issues）、`checkgenerate`、`contractexport -check`、`archcheck`、全部單元測試與全部 `-race -tags integration` 整合測試皆通過。
+- **下一步**　確認前端收到 `character.updated` 或呼叫 `DELETE` 後更新角色清單；待 PR 審查與 CI Linux 環境完整驗證。

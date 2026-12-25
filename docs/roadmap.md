@@ -178,6 +178,7 @@
 - [x] 精簡排程與訪客離線釋放（B-018／OS-45，C4、C113、C174）訪客離線 30 分鐘就結束身分並釋放席位，活動時間每分鐘最多寫入一次。`identity.guest-purge` 併入 `identity.guest-expiry`。移除 `guild.weekly-match`、`party.closed-retention`、`guild.match-run-retention`、`identity.ban-retention` 與只供清理使用的四個索引
 - [x] 登入 session 改存 Redis（B-019／OS-46，C183）Redis 成為 session 唯一來源，移除 `identity.sessions`、主機快取與 `identity.session-purge`。獨立後台封禁並刪除一個 key 後，所有裝置立刻登出。Redis 中斷時需要登入的功能回 503，公開讀取以未登入身分顯示，訪客過期排程跳過該輪（ADR-DRAFT-48）
 - [x] 房間詳情與大廳卡片頻道規則一致（B-021／OS-74，C184）
+- [x] 角色清單區分已停用與已刪除（B-020／OS-73，C185）
 - [ ] 7.4 API 切換收尾：使用端接入時，依 C127、C141 把回報與統計摘要路由掛進 `APIRoutes()`；移除已沒有使用端的舊 API
 - [ ] 7.5 壓力測試（建隊、申請、審核、聊天的峰值 ×2）
 - [ ] 7.7 Demo 環境完整部署（0.9 已建立基本環境）：Render 免費 Web Service + Supabase 免費專案 + Render Key Value（[framework/10 §2](framework/10-deployment-environments.md#2-demo-環境免費)）；Cloudflare 代理的來源 IP 設定與頭像、公會圖示的 CDN 快取規則（[framework/10 §4](framework/10-deployment-environments.md#4-待決定事項)）

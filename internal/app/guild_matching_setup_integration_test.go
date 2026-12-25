@@ -381,7 +381,7 @@ func TestGuildPreferences_LifecycleMergeAndCycleRollover(t *testing.T) {
 	}
 
 	// 停用角色的偏好暫時隱藏。編輯其他角色時仍須保留，重新啟用後再顯示。
-	s.membershipRequest(t, member, http.MethodDelete, "/me/characters/"+char2.String(), "", http.StatusNoContent)
+	s.membershipRequest(t, member, http.MethodPatch, "/me/characters/"+char2.String(), `{"is_active":false}`, http.StatusOK)
 	r = s.membershipRequest(t, member, http.MethodGet, prefPath, "", http.StatusOK)
 	r.decode(t, &prefs)
 	require.Len(t, prefs.Items, 1)
@@ -393,7 +393,7 @@ func TestGuildPreferences_LifecycleMergeAndCycleRollover(t *testing.T) {
 	}`, member.characterID, b2), http.StatusOK)
 	s.requireGuildCount(t, 2, "SELECT count(*) FROM guild.guild_member_preferences")
 
-	s.membershipRequest(t, member, http.MethodPatch, "/me/characters/"+char2.String(), `{"is_active":true,"player_code":"GUILD002"}`, http.StatusOK)
+	s.membershipRequest(t, member, http.MethodPatch, "/me/characters/"+char2.String(), `{"is_active":true}`, http.StatusOK)
 	r = s.membershipRequest(t, member, http.MethodGet, prefPath, "", http.StatusOK)
 	r.decode(t, &prefs)
 	require.Len(t, prefs.Items, 2)

@@ -191,7 +191,7 @@ func (m *Module) UpdateCharacter(ctx context.Context, p principal.Principal, in 
 			return fmt.Errorf("identity.UpdateCharacter: 鎖定角色失敗: %w", err)
 		}
 		target, found := findCharacterInSlice(chars, in.CharacterID)
-		if !found {
+		if !found || target.RemovedAt != nil {
 			return ErrCharacterNotFound
 		}
 
@@ -287,7 +287,7 @@ func (m *Module) UpdateCharacter(ctx context.Context, p principal.Principal, in 
 	return out, nil
 }
 
-// DeleteCharacter 軟刪除會員角色並釋放玩家代碼，不影響帳號登入。
+// DeleteCharacter 不可逆軟刪除會員角色、釋放玩家代碼並清除圖示，不影響帳號登入。
 func (m *Module) DeleteCharacter(ctx context.Context, p principal.Principal, characterID uuid.UUID) error {
 	if !p.HasSession() {
 		return apperr.ErrSessionRequired
@@ -313,12 +313,15 @@ func (m *Module) DeleteCharacter(ctx context.Context, p principal.Principal, cha
 		if !found {
 			return ErrCharacterNotFound
 		}
-		if target.DeletedAt != nil && target.PlayerCode == nil {
+		if target.RemovedAt != nil {
 			return nil
 		}
-		otherActive := countOtherActiveCharacters(chars, target.ID)
-		if err := canDeactivateCharacter(target.IsPrimary, otherActive); err != nil {
-			return err
+		var otherActive int
+		if target.DeletedAt == nil {
+			otherActive = countOtherActiveCharacters(chars, target.ID)
+			if err := canDeactivateCharacter(target.IsPrimary, otherActive); err != nil {
+				return err
+			}
 		}
 		now := m.clock.Now()
 		n, err := q.SoftDeleteCharacter(ctx, sqlcgen.SoftDeleteCharacterParams{
@@ -327,10 +330,13 @@ func (m *Module) DeleteCharacter(ctx context.Context, p principal.Principal, cha
 			AccountID: p.AccountID,
 		})
 		if err != nil {
-			return fmt.Errorf("identity.DeleteCharacter: 停用角色失敗: %w", err)
+			return fmt.Errorf("identity.DeleteCharacter: 刪除角色失敗: %w", err)
 		}
 		if n != 1 {
-			return fmt.Errorf("identity.DeleteCharacter: 停用角色預期影響 1 筆，實際為 %d 筆", n)
+			return fmt.Errorf("identity.DeleteCharacter: 刪除角色預期影響 1 筆，實際為 %d 筆", n)
+		}
+		if _, err := q.DeleteCharacterIcon(ctx, target.ID); err != nil {
+			return fmt.Errorf("identity.DeleteCharacter: 清除角色圖示失敗: %w", err)
 		}
 		if target.DeletedAt == nil {
 			if err := m.finishCharacterDeactivation(ctx, tx, target, otherActive); err != nil {
@@ -339,6 +345,7 @@ func (m *Module) DeleteCharacter(ctx context.Context, p principal.Principal, cha
 			deactivated = true
 			target.DeletedAt = &now
 		}
+		target.RemovedAt = &now
 		target.PlayerCode = nil
 		deleted := characterFromRow(target)
 		deleted.IsPrimary = false
@@ -396,7 +403,7 @@ func (m *Module) SwitchSessionCharacter(ctx context.Context, p principal.Princip
 			return fmt.Errorf("identity.SwitchSessionCharacter: 鎖定角色失敗: %w", err)
 		}
 		target, found := findCharacterInSlice(chars, characterID)
-		if !found {
+		if !found || target.RemovedAt != nil {
 			return ErrCharacterNotFound
 		}
 		if err := canSelectCharacter(target.DeletedAt != nil); err != nil {

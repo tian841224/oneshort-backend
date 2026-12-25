@@ -29,10 +29,10 @@
 | GET | `/me` | session | `account`（`id`、`kind`、僅本人可看的 `account_name`，未設定時 `null`）、`character`（目前角色，含 `player_code`、`updated_at` 與 `icon_version`；沒有時 `null`）、`login_methods`（`pin`、`discord`）、`session`（`expires_at`、`absolute_expires_at`） |
 | PATCH | `/me/session` | session | 切換目前角色（同時設為主角色，無玩家代碼的會員角色須先編輯補填） |
 | PUT | `/me/pin` | member | 設定或變更 PIN。已有 PIN 時必填 `current_pin`（錯誤次數與快速登入共用節流），第一次設定不需要，但必填 `account_name`，撞號回 409 且不寫入 PIN，設定後不能變更。成功回 204；變更既有 PIN 時撤銷帳號所有 session 並清除 cookie，須重新登入，第一次設定保留 session |
-| GET | `/me/characters` | session | 我的角色，包含停用角色、`icon_version` 和 `player_code` |
+| GET | `/me/characters` | session | 我的角色（不含已刪除角色，包含已停用角色）、`icon_version` 和 `player_code` |
 | POST | `/me/characters` | member | 建立角色，`player_code` 必填，另可傳 `icon_base64`。帳號沒有啟用角色時自動成為主角色與目前角色 |
 | PATCH | `/me/characters/{characterId}` | session | 會員編輯或重新啟用無碼角色時補填 `player_code`。改碼立即釋放舊碼，停用保留。`icon_base64` 傳 `null` 清除圖示。訪客只能改自己的訪客角色且不可填玩家代碼 |
-| DELETE | `/me/characters/{characterId}` | member | 軟刪除並釋放玩家代碼，不影響帳號登入 |
+| DELETE | `/me/characters/{characterId}` | member | 不可逆軟刪除：標記刪除、停用並釋放玩家代碼、清除上傳圖示並從清單隱藏，保留角色列供歷史顯示，不影響帳號登入。重複呼叫冪等回 204；刪除後對該角色執行 `PATCH /me/characters/{characterId}` 或 `PATCH /me/session` 一律回 404 |
 | GET | `/characters/{characterId}/avatar` | public | 讀取啟用角色的上傳圖示，無圖或角色不可用回 404 |
 | POST | `/me/identities/discord` | member | 綁定 Discord。該 Discord 已綁在其他帳號回 409 `IDENTITY_DISCORD_TAKEN`，帳號已綁另一個 Discord 回 409 `IDENTITY_DISCORD_ALREADY_LINKED`，Discord 身分遭封禁時回 403 `IDENTITY_ACCOUNT_BANNED` |
 | DELETE | `/me/identities/discord` | member | 解除綁定 |
