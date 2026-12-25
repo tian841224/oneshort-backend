@@ -202,8 +202,8 @@ func TestOnlineCharacters_SessionChangesWithoutCountChange(t *testing.T) {
 func TestOnlineCharacters_InactiveGuestBeforeLeaseExpiry(t *testing.T) {
 	s := newPresenceServer(t, newContainer(t))
 	guest := s.guestActor(t)
-	startGatewayAndOutbox(t, s.container, false)
 	dialTestWS(t, s.srv, guest.token)
+	startGatewayAndOutbox(t, s.container, false)
 	require.Eventually(t, func() bool {
 		return getOnlineCountHTTP(t, s.srv, "") == 1
 	}, 3*time.Second, 20*time.Millisecond)
