@@ -81,7 +81,20 @@ func dialTestWS(t *testing.T, srv *httptest.Server, sessionToken string) *websoc
 	}
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.CloseNow() })
-	return conn
+
+	// 伺服器登記連線後才會回覆操作。登記前若發生重新同步，連線會被要求重連，所以等到回覆才交給測試使用。
+	const ref = "dial-ready"
+	require.NoError(t, conn.Write(ctx, websocket.MessageText,
+		[]byte(`{"op":"unsubscribe","ref":"`+ref+`","room":"`+realtime.RoomBroadcast+`"}`)))
+	for {
+		_, raw, err := conn.Read(ctx)
+		require.NoError(t, err)
+		var reply realtime.AckFrame
+		require.NoError(t, json.Unmarshal(raw, &reply))
+		if reply.Ref == ref {
+			return conn
+		}
+	}
 }
 
 func readWSUntil(t *testing.T, conn *websocket.Conn, match func(realtime.WireEvent) bool) realtime.WireEvent {

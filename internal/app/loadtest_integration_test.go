@@ -2,6 +2,7 @@
 
 // 用途：本機一次性資料庫與 Redis 的高並發壓力測試，量測建隊、申請、審核與大廳聊天的延遲與 outbox 積壓。
 // 一般整合測試不會執行本檔；需明確帶上 -tags "integration loadtest" 執行。
+// 預設僅記錄延遲統計不做門檻判定；設定環境變數 ONESHORT_LOADTEST_MAX_P95（例如 200ms）時，各階段 p95 超過上限即判定失敗。
 
 package app_test
 
@@ -10,7 +11,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -20,14 +23,35 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
+	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
 )
 
 type latencyReport struct {
 	name      string
 	total     int
 	errors    int64
+	firstErr  error
 	elapsed   time.Duration
 	latencies []time.Duration
+}
+
+type stubClientOp struct {
+	realtime.ClientOpHandler
+	name string
+}
+
+func (s stubClientOp) Op() string { return s.name }
+
+func loadtestMaxP95(t *testing.T) time.Duration {
+	t.Helper()
+	raw := strings.TrimSpace(os.Getenv("ONESHORT_LOADTEST_MAX_P95"))
+	if raw == "" {
+		return 0
+	}
+	d, err := time.ParseDuration(raw)
+	require.NoError(t, err, "ONESHORT_LOADTEST_MAX_P95=%q 格式無效", raw)
+	require.Greater(t, d, time.Duration(0), "ONESHORT_LOADTEST_MAX_P95 必須大於 0")
+	return d
 }
 
 func summarizeLatency(t *testing.T, r latencyReport) time.Duration {
@@ -48,11 +72,31 @@ func summarizeLatency(t *testing.T, r latencyReport) time.Duration {
 	return p95
 }
 
+func assertStageOK(t *testing.T, r latencyReport, maxP95 time.Duration) time.Duration {
+	t.Helper()
+	p95 := summarizeLatency(t, r)
+	require.Zero(t, r.errors, "階段 %s 發生 %d 筆錯誤，首筆錯誤：%v", r.name, r.errors, r.firstErr)
+	if maxP95 > 0 {
+		require.LessOrEqual(t, p95, maxP95, "階段 %s p95=%s 超過上限 %s", r.name, p95, maxP95)
+	}
+	return p95
+}
+
+func findClientOp(ops []realtime.ClientOpHandler, name string) (realtime.ClientOpHandler, bool) {
+	for _, op := range ops {
+		if op.Op() == name {
+			return op, true
+		}
+	}
+	return nil, false
+}
+
 func runStage(name string, total, workers int, fn func(i int) error) latencyReport {
 	var (
 		wg        sync.WaitGroup
 		mu        sync.Mutex
 		errCount  atomic.Int64
+		firstErr  error
 		latencies = make([]time.Duration, 0, total)
 		jobs      = make(chan int, total)
 	)
@@ -66,13 +110,17 @@ func runStage(name string, total, workers int, fn func(i int) error) latencyRepo
 		wg.Go(func() {
 			for i := range jobs {
 				t0 := time.Now()
-				if err := fn(i); err != nil {
-					errCount.Add(1)
-				}
+				err := fn(i)
 				dur := time.Since(t0)
 				mu.Lock()
 				latencies = append(latencies, dur)
+				if err != nil && firstErr == nil {
+					firstErr = err
+				}
 				mu.Unlock()
+				if err != nil {
+					errCount.Add(1)
+				}
 			}
 		})
 	}
@@ -81,9 +129,46 @@ func runStage(name string, total, workers int, fn func(i int) error) latencyRepo
 		name:      name,
 		total:     total,
 		errors:    errCount.Load(),
+		firstErr:  firstErr,
 		elapsed:   time.Since(start),
 		latencies: latencies,
 	}
+}
+
+func TestLoadtestHelpers_StageErrorAndClientOpLookup(t *testing.T) {
+	t.Run("runStage captures error count and first error", func(t *testing.T) {
+		report := runStage("helper_check", 6, 3, func(i int) error {
+			if i == 2 || i == 4 {
+				return fmt.Errorf("boom-%d", i)
+			}
+			return nil
+		})
+		require.Len(t, report.latencies, 6)
+		require.Equal(t, int64(2), report.errors)
+		require.Error(t, report.firstErr)
+		require.Contains(t, report.firstErr.Error(), "boom-")
+	})
+
+	t.Run("findClientOp matches by name regardless of order", func(t *testing.T) {
+		ops := []realtime.ClientOpHandler{
+			stubClientOp{name: "other.op"},
+			stubClientOp{name: "chat.send"},
+		}
+		got, ok := findClientOp(ops, "chat.send")
+		require.True(t, ok)
+		require.Equal(t, "chat.send", got.Op())
+
+		_, ok = findClientOp(ops, "missing.op")
+		require.False(t, ok)
+	})
+
+	t.Run("loadtestMaxP95 parses optional threshold", func(t *testing.T) {
+		t.Setenv("ONESHORT_LOADTEST_MAX_P95", "")
+		require.Zero(t, loadtestMaxP95(t))
+
+		t.Setenv("ONESHORT_LOADTEST_MAX_P95", "200ms")
+		require.Equal(t, 200*time.Millisecond, loadtestMaxP95(t))
+	})
 }
 
 func TestLoadPeak2x_PartyAndChat(t *testing.T) {
@@ -92,6 +177,9 @@ func TestLoadPeak2x_PartyAndChat(t *testing.T) {
 		workers    = 10
 		chatCount  = 80
 	)
+	maxP95 := loadtestMaxP95(t)
+	ctx := t.Context()
+	chatCtx := context.WithoutCancel(ctx)
 	s := newIdentityServer(t)
 	raid := s.firstRaidTargetID(t)
 
@@ -106,51 +194,62 @@ func TestLoadPeak2x_PartyAndChat(t *testing.T) {
 	parties := make([]partyBody, partyCount)
 	createReport := runStage("create_party", partyCount, workers, func(i int) error {
 		body := createBody(leaders[i].characterID, raid, `"requires_approval":true`, `"slots":[{},{}]`)
-		r, _ := s.send(t, http.MethodPost, "/parties", randomIP(), leaders[i].token, body)
-		if r.status != http.StatusCreated {
-			return fmt.Errorf("create status=%d body=%s", r.status, string(r.body))
+		r, _, err := s.sendRequest(ctx, http.MethodPost, "/parties", randomIP(), leaders[i].token, body)
+		if err != nil {
+			return fmt.Errorf("create[%d] request: %w", i, err)
 		}
-		r.decode(t, &parties[i])
+		if r.status != http.StatusCreated {
+			return fmt.Errorf("create[%d] status=%d body=%s", i, r.status, string(r.body))
+		}
+		if err := json.Unmarshal(r.body, &parties[i]); err != nil {
+			return fmt.Errorf("create[%d] decode: %w (body=%s)", i, err, string(r.body))
+		}
 		return nil
 	})
-	createP95 := summarizeLatency(t, createReport)
-	require.Zero(t, createReport.errors)
+	createP95 := assertStageOK(t, createReport, maxP95)
 
 	// 2. 申請
 	appIDs := make([]uuid.UUID, partyCount)
 	applyReport := runStage("apply_party", partyCount, workers, func(i int) error {
 		body := fmt.Sprintf(`{"character_id":%q}`, applicants[i].characterID)
-		r, _ := s.send(t, http.MethodPost, "/parties/"+parties[i].ID.String()+"/applications", randomIP(), applicants[i].token, body)
+		r, _, err := s.sendRequest(ctx, http.MethodPost, "/parties/"+parties[i].ID.String()+"/applications", randomIP(), applicants[i].token, body)
+		if err != nil {
+			return fmt.Errorf("apply[%d] request: %w", i, err)
+		}
 		if r.status != http.StatusCreated {
-			return fmt.Errorf("apply status=%d body=%s", r.status, string(r.body))
+			return fmt.Errorf("apply[%d] status=%d body=%s", i, r.status, string(r.body))
 		}
 		var out struct {
 			ID uuid.UUID `json:"id"`
 		}
-		r.decode(t, &out)
+		if err := json.Unmarshal(r.body, &out); err != nil {
+			return fmt.Errorf("apply[%d] decode: %w (body=%s)", i, err, string(r.body))
+		}
 		appIDs[i] = out.ID
 		return nil
 	})
-	applyP95 := summarizeLatency(t, applyReport)
-	require.Zero(t, applyReport.errors)
+	applyP95 := assertStageOK(t, applyReport, maxP95)
 
 	// 3. 審核接受
 	reviewReport := runStage("review_accept", partyCount, workers, func(i int) error {
 		path := fmt.Sprintf("/parties/%s/applications/%s", parties[i].ID, appIDs[i])
-		r, _ := s.send(t, http.MethodPatch, path, randomIP(), leaders[i].token, `{"action":"accept"}`)
+		r, _, err := s.sendRequest(ctx, http.MethodPatch, path, randomIP(), leaders[i].token, `{"action":"accept"}`)
+		if err != nil {
+			return fmt.Errorf("review[%d] request: %w", i, err)
+		}
 		if r.status != http.StatusOK {
-			return fmt.Errorf("review status=%d body=%s", r.status, string(r.body))
+			return fmt.Errorf("review[%d] status=%d body=%s", i, r.status, string(r.body))
 		}
 		return nil
 	})
-	reviewP95 := summarizeLatency(t, reviewReport)
-	require.Zero(t, reviewReport.errors)
+	reviewP95 := assertStageOK(t, reviewReport, maxP95)
 
 	// 4. 大廳聊天寫入（走真實 chat.send op 處理路徑）
-	chatOp := s.container.Messaging.ClientOps()[0]
+	chatOp, ok := findClientOp(s.container.Messaging.ClientOps(), "chat.send")
+	require.True(t, ok, "找不到 chat.send WebSocket op")
 	chatPrincipals := make([]principal.Principal, partyCount)
 	for i := range partyCount {
-		p, err := s.container.Identity.Resolve(t.Context(), leaders[i].token)
+		p, err := s.container.Identity.Resolve(ctx, leaders[i].token)
 		require.NoError(t, err)
 		chatPrincipals[i] = p
 	}
@@ -164,16 +263,15 @@ func TestLoadPeak2x_PartyAndChat(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		_, err = chatOp.Handle(context.WithoutCancel(t.Context()), p, payload)
+		_, err = chatOp.Handle(chatCtx, p, payload)
 		return err
 	})
-	chatP95 := summarizeLatency(t, chatReport)
-	require.Zero(t, chatReport.errors)
+	chatP95 := assertStageOK(t, chatReport, maxP95)
 
 	// 檢視 outbox 寫入筆數（此基準未啟動派送者，派送延遲需於含 worker 的環境量測）
 	var pending int64
 	var oldestAt *time.Time
-	err := s.pool.QueryRow(t.Context(), `
+	err := s.pool.QueryRow(ctx, `
 		SELECT count(*), min(created_at)
 		FROM platform.outbox_events
 		WHERE published_at IS NULL`).Scan(&pending, &oldestAt)
