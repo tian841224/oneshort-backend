@@ -355,7 +355,7 @@ L1–L4 涵蓋不到、必須由真人確認的項目：
 | `actionlint` | v1.7.12 | `go run github.com/rhysd/actionlint/cmd/actionlint@<版本>` | `ci.yml` `workflows` |
 | `zizmor` | `zizmorcore/zizmor-action` v0.9.2 | action 固定 SHA；`min-severity: high` | `ci.yml` `workflows` |
 | CodeQL | `github/codeql-action` v4.39.5 | `go`（autobuild）、`actions`；`security-extended` | `codeql.yml` |
-| Claude PR 審查 | Claude API（`claude-sonnet-5-5`） | 共用流程 `tian841224/ai-pr-workflow`，secret `ANTHROPIC_API_KEY` | `ai-pr.yml` 的 `review` |
+| Claude PR 審查 | Claude API（執行時採用最新的 Sonnet，查詢失敗改用 `claude-sonnet-5-6`） | 共用流程 `tian841224/ai-pr-workflow`，secret `ANTHROPIC_API_KEY` | `ai-pr.yml` 的 `review` |
 | Dependabot | — | `gomod`（`/`）、`github-actions`、`docker`、`docker-compose`（`/deploy`），每週、目標分支 `develop` | `.github/dependabot.yml` |
 
 - 用 `go run <模組>@<版本>` 執行的 Go 工具由 Go checksum database 驗證內容，等同固定 checksum；升級時改 `ci.yml` 開頭的版本變數。

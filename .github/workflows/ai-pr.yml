@@ -19,7 +19,7 @@ jobs:
       issues: write
       checks: read
       statuses: read
-    uses: tian841224/ai-pr-workflow/.github/workflows/pr.yml@3430a56aedc45c4c6b6b83a0e0df1ce86981dab0 # v1
+    uses: tian841224/ai-pr-workflow/.github/workflows/pr.yml@4646cc2d274e990d892526b06d4ac6449a244285 # v1
     with:
       automation_branch: develop
       automation_author: ${{ github.repository_owner }}

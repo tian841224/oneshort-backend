@@ -113,8 +113,12 @@ test('後端 AI PR 規則與固定版本相容', async t => {
   const mock = `
     import assert from 'node:assert/strict'
     let turn = 0
-    globalThis.fetch = async (_, options) => {
-      const { messages } = JSON.parse(options.body)
+    globalThis.fetch = async (url, options) => {
+      if (url.includes('/v1/models')) {
+        return Response.json({ data: [{ id: 'claude-sonnet-newest', line: 'sonnet', lifecycle: 'active' }] })
+      }
+      const { model, messages } = JSON.parse(options.body)
+      assert.equal(model, '${inputs.model || 'claude-sonnet-newest'}')
       if (!turn++) {
         assert.equal(messages[0].content.split('要修的編號：')[1].split('\\n')[0], 'F1、F5、F6、F7、F8、F9')
         const files = ['internal/a/sqlcgen/out.go', 'db/sqlcgen/out.go', 'scripts/a.go', 'db/queries/a.sql']
@@ -132,6 +136,7 @@ test('後端 AI PR 規則與固定版本相容', async t => {
   execFileSync(process.execPath, ['--input-type=module', '-'], {
     cwd: root, input: mock + script(source('actions/claude/action.yml')),
     env: { ...env, MODE: 'fix', RUNNER_TEMP: root, GITHUB_WORKSPACE: root, ANTHROPIC_API_KEY: 'fixture',
+      AI_MODEL: inputs.model ?? '',
       WRITE_DIRS: inputs.write_dirs, PROTECTED_PATHS: inputs.protected_paths,
       OPTIONAL_FIX_EXCLUDE: inputs.optional_fix_exclude }
   })
