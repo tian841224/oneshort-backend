@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/tian841224/oneshort-backend/internal/events"
+	"github.com/tian841224/oneshort-backend/internal/kernel/replay"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
 	"github.com/tian841224/oneshort-backend/internal/platform/page"
@@ -21,7 +22,7 @@ func (m *Module) DirectRoutes() []httpx.Route {
 		{
 			Method: http.MethodPost, Path: "/me/direct-rooms", Access: httpx.AccessSession, Handler: m.handleOpenDirect, AuthorizeReplay: m.handleDirectReplay,
 			Request: openDirectRequest{}, Response: directCard{},
-			ReplayVersion: messagingReplayVersion,
+			ReplayVersion: replay.PlayerCodeV1,
 		},
 		{
 			Method: http.MethodGet, Path: "/me/direct-rooms", Access: httpx.AccessSession, Handler: m.handleListDirect,
@@ -41,9 +42,6 @@ func (m *Module) DirectRoutes() []httpx.Route {
 		},
 	}
 }
-
-// 回應改以 player_code 顯示角色，寫入路由不能重放缺少該欄位的舊回應。
-const messagingReplayVersion = "player-code-v1"
 
 // Routes 回傳 messaging 的 HTTP 路由，由組裝根掛在 /api/v3 下。
 func (m *Module) Routes() []httpx.Route {
@@ -71,7 +69,7 @@ func (m *Module) Routes() []httpx.Route {
 		{
 			Method: http.MethodPatch, Path: "/me/notifications/:notificationId", Access: httpx.AccessSession, Handler: m.handleMarkNotificationRead,
 			URI: notificationURI{}, Request: markReadRequest{}, Response: NotificationItem{},
-			ReplayVersion: messagingReplayVersion,
+			ReplayVersion: replay.PlayerCodeV1,
 		},
 		{
 			Method: http.MethodPatch, Path: "/me/notifications", Access: httpx.AccessSession, Handler: m.handleMarkAllNotificationsRead,

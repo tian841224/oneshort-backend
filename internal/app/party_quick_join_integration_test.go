@@ -174,6 +174,61 @@ func TestLobbyQuickJoin_FiltersRankAndAdmission(t *testing.T) {
 	require.True(t, s.partyDetail(t, player, best.ID).Viewer.IsMember)
 }
 
+func TestLobbyQuickJoin_NotificationCountsAndConflictReplay(t *testing.T) {
+	s := newIdentityServer(t)
+	raid := s.firstRaidTargetID(t)
+	player := s.member(t, "QJNPLY", 60)
+	leaderA := s.member(t, "QJNLDRA", 80)
+	leaderB := s.member(t, "QJNLDRB", 80)
+	playerAcc := s.membershipAccount(t, player)
+	leaderBAcc := s.membershipAccount(t, leaderB)
+
+	pending := s.approvalParty(t, leaderA, raid)
+	openRoom, _ := s.createParty(t, leaderB, createBody(leaderB.characterID, raid, `"slots":[{},{"min_level":60,"max_level":60,"job_class_ids":[100]}]`), http.StatusCreated)
+	disableLegacyNotifications(t, s.pool, playerAcc, s.clk.Now())
+	disableLegacyNotifications(t, s.pool, leaderBAcc, s.clk.Now())
+
+	app, _ := s.apply(t, player, pending.ID, "", http.StatusCreated)
+	filter := fmt.Sprintf(`{"target":%q,"kind":"STANDARD","type":"BOSS","status":"RECRUITING","time_scope":"now","job_class_id":100,"level":60}`, openRoom.Target.Name)
+	joined := s.quickJoin(t, player, filter, http.StatusOK)
+	require.JSONEq(t, fmt.Sprintf(`{"party_id":%q,"slot_id":%q}`, openRoom.ID, openRoom.Slots[1].ID), string(joined.body))
+
+	status, reason := s.applicationStatus(t, app.ID)
+	require.Equal(t, "CANCELLED", status)
+	require.NotNil(t, reason)
+	require.Equal(t, "ACCEPTED_ELSEWHERE", *reason)
+
+	countNotif := func(acc uuid.UUID, notifType string) int {
+		t.Helper()
+		var n int
+		require.NoError(t, s.pool.QueryRow(t.Context(),
+			`SELECT count(*) FROM messaging.notifications WHERE account_id = $1 AND type = $2`,
+			acc, notifType).Scan(&n))
+		return n
+	}
+	countNotifOutbox := func(acc uuid.UUID) int {
+		t.Helper()
+		var n int
+		require.NoError(t, s.pool.QueryRow(t.Context(),
+			`SELECT count(*) FROM platform.outbox_events WHERE type = 'notification.created' AND room = $1`,
+			"account:"+acc.String()).Scan(&n))
+		return n
+	}
+	require.Equal(t, 1, countNotif(leaderBAcc, "party.member_joined"))
+	require.Equal(t, 1, countNotif(playerAcc, "party.application_auto_cancelled"))
+	require.Equal(t, 1, countNotifOutbox(leaderBAcc))
+	require.Equal(t, 1, countNotifOutbox(playerAcc))
+
+	// 同身分重送應回 409 且通知、outbox 與席位筆數都不增加。
+	conflict := s.quickJoin(t, player, filter, http.StatusConflict)
+	require.Equal(t, "PARTY_ACTIVITY_CONFLICT", problem(t, conflict).Code)
+	require.Equal(t, 1, countNotif(leaderBAcc, "party.member_joined"))
+	require.Equal(t, 1, countNotif(playerAcc, "party.application_auto_cancelled"))
+	require.Equal(t, 1, countNotifOutbox(leaderBAcc))
+	require.Equal(t, 1, countNotifOutbox(playerAcc))
+	require.Equal(t, player.characterID, s.partyDetail(t, player, openRoom.ID).Slots[1].Member.Character.ID)
+}
+
 func TestLobbyQuickJoin_NoMatchAndValidation(t *testing.T) {
 	s := newIdentityServer(t)
 	player := s.member(t, "QJTEST", 60)

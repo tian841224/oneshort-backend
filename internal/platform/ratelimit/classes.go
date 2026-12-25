@@ -24,8 +24,8 @@ const (
 	MediaImage  Class = "media_image"  // GET /characters/{id}/avatar、/guilds/{id}/icon（依 IP）
 	IconUpload  Class = "icon_upload"  // 角色與公會圖示上傳共用額度（依 IP）
 
-	// PartyPassword 與 PartyPasswordIP 是隊伍密碼比對的兩層限流，由 party 在比對前以 Allow 先扣額度、
-	// 密碼正確時以 Refund 退還，所以實際只計密碼錯誤。subject 分別是「帳號:隊伍」與來源 IP。
+	// PartyPassword 與 PartyPasswordIP 是隊伍密碼比對的兩層限流，由 party 在比對前以 Limiter.Reserve 預扣額度，
+	// 僅密碼錯誤保留扣次，其餘結果皆由 Reservation.Refund 退回原儲存層。subject 分別是「帳號:隊伍」與來源 IP。
 	PartyPassword   Class = "party_password"    // 同帳號對同一隊
 	PartyPasswordIP Class = "party_password_ip" // 同一 IP（不分隊伍）
 	GuildPassword   Class = "guild_password"    // 同帳號對同一公會的密碼錯誤
