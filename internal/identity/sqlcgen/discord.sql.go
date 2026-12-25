@@ -205,7 +205,7 @@ func (q *Queries) InsertAuthIdentity(ctx context.Context, arg InsertAuthIdentity
 }
 
 const listLoginCharacters = `-- name: ListLoginCharacters :many
-SELECT id, account_id, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url, player_code
+SELECT id, account_id, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url, player_code, removed_at
 FROM identity.characters
 WHERE account_id = $1
 ORDER BY id
@@ -234,6 +234,7 @@ func (q *Queries) ListLoginCharacters(ctx context.Context, accountID uuid.UUID) 
 			&i.DeletedAt,
 			&i.AvatarUrl,
 			&i.PlayerCode,
+			&i.RemovedAt,
 		); err != nil {
 			return nil, err
 		}

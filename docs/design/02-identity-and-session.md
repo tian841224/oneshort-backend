@@ -18,6 +18,8 @@ covers:
   - db/migrations/20261221141817_pending_discord_upgrade.sql
   - db/migrations/20261222060000_identity_account_name.sql
   - db/migrations/20261223063000_sessions_moved_to_redis.sql
+  - db/migrations/20261225083000_identity_character_removed_at.sql
+  - db/migrations/character_removed_at_integration_test.go
   - db/migrations/sessions_moved_to_redis_integration_test.go
   - internal/app/session_redis_integration_test.go
   - db/migrations/identity_integration_test.go
@@ -43,7 +45,7 @@ covers:
 |---|---|---|
 | `accounts` | `id`, `kind`, `account_name`, `pin_hash`, `created_at`, `upgraded_at`, `guest_expired_at`, `merged_into` | `kind IN ('MEMBER','GUEST')`；`account_name` 只能是大寫英數字 4–16 碼，部分唯一（`WHERE account_name IS NOT NULL`），且與 `pin_hash` 同時為 NULL 或同時有值（`accounts_pin_account_name_ck`）；訪客兩者必為 NULL、沒有 `upgraded_at`；`guest_expired_at` 只有訪客有；`merged_into` 只有會員有、不能指向自己（被指向的帳號刪除時設 NULL） |
 | `auth_identities` | `id`, `account_id`, `provider`, `subject`, `created_at` | `UNIQUE(provider, subject)`；`UNIQUE(account_id, provider)`（一個帳號只綁一個 Discord）；`provider IN ('DISCORD')`；帳號刪除時 cascade |
-| `characters` | `id`, `account_id`, `player_code`, `name`, `job_class_id`, `level`, `is_primary`, `avatar_url`, `created_at`, `updated_at`, `deleted_at` | `player_code` 允許空值，有值時必須是 6–8 碼大寫半形英數字且全域唯一，停用仍占用。`avatar_url` 僅保留舊資料供降版，部分查詢仍讀取舊欄位，新版不再寫入、回傳或以此讀取圖示；`name` 1–20 字元（會員角色與訪客暱稱相同）；`job_class_id` 外鍵到 `catalog.job_classes`（`ON DELETE RESTRICT`）；每帳號最多一個未刪除的主角色；`level` 1–200；帳號刪除時 cascade |
+| `characters` | `id`, `account_id`, `player_code`, `name`, `job_class_id`, `level`, `is_primary`, `avatar_url`, `created_at`, `updated_at`, `deleted_at`, `removed_at` | `player_code` 允許空值，有值時必須是 6–8 碼大寫半形英數字且全域唯一，停用仍占用、刪除時清空。`removed_at` 區分已停用與不可逆軟刪除，受 `characters_removed_at_ck` 約束（非空時必滿足 `deleted_at IS NOT NULL AND player_code IS NULL AND NOT is_primary`）；既有資料不回填，維持為已停用（C185）。`avatar_url` 僅保留舊資料供降版，部分查詢仍讀取舊欄位，新版不再寫入、回傳或以此讀取圖示；`name` 1–20 字元（會員角色與訪客暱稱相同）；`job_class_id` 外鍵到 `catalog.job_classes`（`ON DELETE RESTRICT`）；每帳號最多一個未停用的主角色；`level` 1–200；帳號刪除時 cascade |
 | `character_icons` | `character_id`, `content_type`, `data`, `version` | 每個角色至多一張，主鍵兼外鍵，刪除角色時一併刪除。檔案限 PNG、JPEG、GIF、WebP，1–524,288 位元組，版本由資料庫依檔案內容產生 SHA-256 十六進位字串 |
 | `pending_discord_upgrades` | `session_id`, `upgrade_id`, `token_hash`, `subject`, `expires_at` | `session_id` 為主鍵，對應 Redis 中的 session，沒有外鍵。登出後授權無法再使用，到期後才清除。只存 32 bytes 的權杖雜湊，依 `expires_at` 索引分批清理 |
 | `bans` | `id`, `provider`, `subject`, `account_id`, `reason`, `banned_by`, `banned_until`, `created_at`, `lifted_at`, `lifted_by` | `bans_target_ck` 限 `DISCORD` 配 `subject` 或 `ACCOUNT` 配 `account_id`（外鍵參照帳號，禁止連帶刪除），兩者互斥。`reason` 可為 NULL，有值時不得全空白且最多 500 字，受 `bans_reason_ck` 約束。`bans_created_idx` 支援依建立時間及 ID 由大到小分頁。同一種對象的同一個 ID 最多一筆有效封禁（「有效」取決於現在時間，無法寫成約束，由寫入封禁的獨立後台上鎖後檢查）；`banned_until` NULL = 永久、有值時要晚於 `created_at`；解除封禁保留紀錄，寫入 `lifted_at`／`lifted_by`（2026-12-04 Tian 確認）；`banned_by`、`lifted_by` 指向的帳號刪除時設 NULL。解除或到期的紀錄永久保留（C174） |
@@ -301,14 +303,15 @@ Discord 登入與綁定在帳號鎖之前取該 Discord ID 的共享鎖，獨立
 
 - 規則（職業白名單、等級 1–200、主角色、軟刪除、玩家代碼唯一）沿用[附錄](#附錄遊戲角色業務規則)。
 - **建立與修改代碼規則**（2026-12-06 Tian 確認）：`POST /me/characters` 建立會員角色時玩家代碼必填。帳號已有啟用角色時新角色 `is_primary=false`，不改目前角色；帳號沒有任何啟用角色時（例如剛註冊、或全部角色都已停用），新角色自動成為主角色，也成為目前 session 的目前角色；`PATCH /me/characters/{characterId}` 只允許修改為合法的玩家代碼，不允許傳 `null` 清空。重新啟用已停用角色（`is_active=true`）會清除 `deleted_at` 並維持 `is_primary=false`。
-- **玩家代碼的占用與補填（C178）**　切換角色或 `PATCH is_active=false` 保留占用。本人可改成未使用的玩家代碼，成功提交時立即釋放舊碼，送相同代碼不衝突。不得傳入空字串或 `null` 清除。只有 `DELETE` 會在軟刪除時釋放目前的玩家代碼，先停用再刪除也一樣。
+- **玩家代碼的占用與補填（C178）**　切換角色或 `PATCH is_active=false` 保留占用。本人可改成未使用的玩家代碼，成功提交時立即釋放舊碼，送相同代碼不衝突。不得傳入空字串或 `null` 清除。只有 `DELETE` 會在不可逆軟刪除時釋放目前的玩家代碼，先停用再刪除也一樣。
+- **停用與刪除的區分（C185）**　`PATCH is_active=false` 為可逆停用，角色仍出現在 `GET /me/characters`（`is_active=false`）、保留 `player_code` 與圖示資料（停用期間公開讀圖回 404，重新啟用後恢復），可再編輯／補碼重新啟用，`PATCH /me/session` 回 409 `IDENTITY_CHARACTER_UNAVAILABLE`。`DELETE /me/characters/{characterId}` 為不可逆軟刪除：寫入 `removed_at`、確保 `deleted_at` 有值（已停用角色保留原停用時間）、清空 `player_code`、設 `is_primary=false` 並同步刪除 `identity.character_icons` 資料列；資料庫仍保留角色列供歷史隊伍／聊天／通知透過 `character_profiles_v` 顯示。已刪除角色不會出現在 `GET /me/characters`，重複 `DELETE` 冪等回 204（不寫資料庫、不重發事件）；對已刪除角色呼叫 `PATCH /me/characters/{characterId}` 或 `PATCH /me/session` 一律回 404 `IDENTITY_CHARACTER_NOT_FOUND`。既有未標記 `removed_at` 的舊資料維持視為已停用。
 - **無碼會員角色**　登入、查看及單純停用均不強迫補填。切換至該角色前先以 `PATCH /me/characters/{characterId}` 補填，再送 `PATCH /me/session`。編輯（含上傳或清除圖示）或重新啟用無碼角色須在同一次 PATCH 補填。格式不合或需要補碼時回 400 `IDENTITY_PLAYER_CODE_INVALID`，建角或 Discord 升級請求缺少必填欄位則回 400 `REQUEST_VALIDATION_FAILED`。
 - **訪客限制**：訪客只能呼叫 `GET /me/characters`、`PATCH /me/characters/{characterId}`（僅能修改 `name`、`job_class_id`、`level`、`icon_base64`，傳 `player_code` 或 `is_active` 回 403 `ACCESS_MEMBER_REQUIRED`）與 `PATCH /me/session`。
 - **停用目前角色與主要角色保護**：欲停用目前主要角色且帳號仍有其他啟用角色時回 409 `IDENTITY_PRIMARY_CHARACTER_PROTECTED`；沒有其他啟用角色時允許停用，提交後清空該帳號所有 session 的目前角色。即使清空失敗，讀取時也會排除已停用的角色。
 - **私訊身分**　同帳號的角色與裝置共用對話和未讀狀態。只要還有啟用角色就保留私訊，雙方看到的角色固定為初次開聊時選定的角色，切角或停用其中一個角色都不會揭露其他角色。停用最後一個角色時，在同一交易離開所有私訊聊天室。重新啟用或新增角色也不能與原對象重開私訊。
-- **軟刪除的角色與隊伍**：已在隊伍中的成員資格保留；但不能再用它建立隊伍、申請、直接加入，申請在審核通過時也會重驗並拒絕（`identity.LockCharacterForAction` 對已刪除角色回 `IDENTITY_CHARACTER_UNAVAILABLE`）。
+- **停用或軟刪除的角色與隊伍**：已在隊伍中的成員資格保留；但不能再用它建立隊伍、申請、直接加入，申請在審核通過時也會重驗並拒絕（`identity.LockCharacterForAction` 對已停用或已刪除角色回 `IDENTITY_CHARACTER_UNAVAILABLE`）。
 - 角色更新**不再發布投影事件**：其他模組的顯示一律 JOIN `character_profiles_v`，自動拿到最新值。
-- 角色更新（`PATCH /me/characters/{characterId}` 有實際異動時）與軟刪除（`DELETE /me/characters/{characterId}` 首次停用或釋放玩家代碼時）會在同一個交易內透過 outbox 發送 `character.updated` 即時事件到 `account:{id}`，payload 帶完整顯示欄位 `{character_id, player_code, name, job_class_id, level, is_active}`（訪客 `player_code` 為 `null`），不含註冊帳號（2026-12-07 Tian 確認）。
+- 角色更新（`PATCH /me/characters/{characterId}` 有實際異動時）與軟刪除（`DELETE /me/characters/{characterId}` 尚未標記 `removed_at` 時，包含刪除已停用角色）會在同一個交易內透過 outbox 發送 `character.updated` 即時事件到 `account:{id}`，payload 帶完整顯示欄位 `{character_id, player_code, name, job_class_id, level, is_active}`（訪客 `player_code` 為 `null`），不含註冊帳號（2026-12-07 Tian 確認，2026-12-25 補充 C185）。
 - 切換目前角色：`PATCH /me/session { current_character_id }`，同時設為主角色，提交後更新 Redis 中這個 session 的目前角色（不換發 session cookie）。並行切換時以資料庫提交的先後為準，較舊的結果不會蓋掉較新的。
 - **角色 ICON（C175）**　建立或編輯時可用 `icon_base64` 上傳本機圖檔，省略保留原值，`null` 清除。`GET /me` 的目前角色與 `GET /me/characters` 回傳 `icon_version`。值為 `null` 時前端直接顯示內建圖示，有值才請求公開的 `GET /characters/{characterId}/avatar?v=<icon_version>`，404 則退回內建圖示。預覽在本機完成。檔案限制與儲存詳見 [ADR-DRAFT-41](../adr/ADR-DRAFT-41-uploaded-icons.md)。
 
@@ -417,17 +420,17 @@ Discord 登入與綁定在帳號鎖之前取該 Discord ID 的共享鎖，獨立
 | 玩家代碼 | 會員建角必填，6–8 個半形英數字，去除頭尾空白後不分大小寫、全域唯一，公開顯示，僅本人可修改，不能用來登入 |
 | 職業 | 職業 ID（數字），必須是已知職業 |
 | 等級 | 1～200（見 [跨模組欄位範圍](01-system-architecture.md#附錄跨模組欄位範圍)） |
-| 啟用 | 停用保留玩家代碼，刪除同時停用並釋放玩家代碼，兩者皆保留角色資料 |
+| 啟用／刪除 | 停用保留玩家代碼與圖示，可重新啟用；刪除為不可逆軟刪除，標記 `removed_at`、同時停用、釋放玩家代碼並刪除圖示，仍保留角色列供歷史顯示 |
 | 主要角色 | 目前登入使用的角色 |
 
 ### 2. 操作
 
 - **新增**：會員須填玩家代碼，屬於目前帳號；帳號已有啟用角色時，新角色不會自動成為主要角色；帳號沒有任何啟用角色時，新角色自動成為主要角色與目前使用的角色。
-- **列表**：列出目前帳號所有角色（依建立先後），**包含已停用的角色**，由前端依狀態決定如何顯示。剛新增或登入後立刻查詢也要看得到。
-- **修改**　會員可改名稱、玩家代碼、職業、等級與啟用狀態。玩家代碼不可清空，舊角色補填時機見 §7。
-- **刪除**　停用並釋放玩家代碼，不實際刪除角色。
-- **主要角色保護**：要停用目前的主要角色，而帳號還有其他啟用角色時，拒絕並要求先切換主要角色；沒有其他啟用角色時允許。同時對同一帳號的多個角色操作，也不能繞過這個限制。
-- 只能操作自己的角色。操作「不存在」與「不屬於自己」的角色回**相同**的「找不到角色」，避免探測他人角色。
+- **列表**：列出目前帳號未刪除的角色（依建立先後），**包含已停用的角色**，**不包含已刪除的角色**（C185），由前端依狀態決定如何顯示。剛新增或登入後立刻查詢也要看得到。
+- **修改**　會員可改名稱、玩家代碼、職業、等級與啟用狀態。玩家代碼不可清空，舊角色補填時機見 §7。對已刪除角色修改回 404「找不到角色」。
+- **刪除**　不可逆軟刪除：標記刪除時間、保留既有停用時間（若原為啟用則一併停用）、釋放玩家代碼並刪除圖示，保留角色資料列供歷史顯示；重複刪除具冪等性（C185）。
+- **主要角色保護**：要停用或刪除目前的主要角色，而帳號還有其他啟用角色時，拒絕並要求先切換主要角色；沒有其他啟用角色時允許。同時對同一帳號的多個角色操作，也不能繞過這個限制。
+- 只能操作自己的角色。角色編輯與切換（`PATCH /me/characters/{characterId}`、`PATCH /me/session`）操作「不存在」、「不屬於自己」與「已刪除」的角色回**相同**的 404「找不到角色」，避免探測他人角色；跨模組使用本人已停用或已刪除角色則依 §7 回 409 `IDENTITY_CHARACTER_UNAVAILABLE`（他人或不存在的角色仍回 404）。
 
 ### 3. 角色資料變更後的顯示
 

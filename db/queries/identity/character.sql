@@ -2,16 +2,17 @@
 -- 時間一律由程式以注入的 clock 傳入，資料表沒有預設值。
 
 -- name: ListCharactersByAccount :many
--- 依建立時間升序回傳帳號的全部角色（包含已停用角色）。
+-- 依建立時間升序回傳帳號未刪除的角色（包含已停用角色）。
 SELECT sqlc.embed(c), i.version AS icon_version
 FROM identity.characters AS c
 LEFT JOIN identity.character_icons AS i ON i.character_id = c.id AND c.deleted_at IS NULL
 WHERE c.account_id = sqlc.arg(account_id)
+  AND c.removed_at IS NULL
 ORDER BY c.created_at ASC, c.id ASC;
 
 -- name: ListCharactersByAccountForUpdate :many
--- 依主鍵升序鎖定帳號的全部角色，於檢查主要角色保護或切換主角色前呼叫。
-SELECT id, account_id, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url, player_code
+-- 依主鍵升序鎖定帳號的全部角色（含已刪除），供主要角色保護、切換與權限判斷使用。
+SELECT id, account_id, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url, player_code, removed_at
 FROM identity.characters
 WHERE account_id = sqlc.arg(account_id)
 ORDER BY id ASC
@@ -55,18 +56,19 @@ SET player_code = sqlc.narg(player_code),
     deleted_at = sqlc.narg(deleted_at)
 WHERE id = sqlc.arg(id)
   AND account_id = sqlc.arg(account_id)
-RETURNING id, account_id, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url, player_code;
+RETURNING id, account_id, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url, player_code, removed_at;
 
 -- name: SoftDeleteCharacter :execrows
--- 明確刪除才釋放玩家代碼；已停用角色保留原停用時間。
+-- 不可逆軟刪除並釋放玩家代碼；已停用角色保留原停用時間。
 UPDATE identity.characters
-SET deleted_at = COALESCE(deleted_at, sqlc.arg(deleted_at)),
+SET deleted_at = COALESCE(deleted_at, sqlc.arg(deleted_at)::timestamptz),
+    removed_at = sqlc.arg(deleted_at)::timestamptz,
     player_code = NULL,
     is_primary = false,
-    updated_at = sqlc.arg(deleted_at)
+    updated_at = sqlc.arg(deleted_at)::timestamptz
 WHERE id = sqlc.arg(id)
   AND account_id = sqlc.arg(account_id)
-  AND (deleted_at IS NULL OR player_code IS NOT NULL);
+  AND removed_at IS NULL;
 
 -- name: ClearPrimaryCharacter :exec
 -- 清除帳號目前的主要角色標記，必須在設定新的主要角色之前呼叫。
@@ -84,7 +86,7 @@ SET is_primary = true,
 WHERE id = sqlc.arg(id)
   AND account_id = sqlc.arg(account_id)
   AND deleted_at IS NULL
-RETURNING id, account_id, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url, player_code;
+RETURNING id, account_id, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url, player_code, removed_at;
 
 -- name: FindPINUpdateTarget :one
 -- 無鎖讀取帳號的 PIN 雜湊，於交易外決定是否要驗證舊 PIN；帳號已結束或種類已改變時查不到列。
@@ -111,15 +113,15 @@ WHERE id = sqlc.arg(id)
   AND kind = 'MEMBER' AND account_name IS NULL;
 
 -- name: GetOwnedCharacterForUpdate :one
--- 鎖定指定帳號名下的一個角色（含已停用）；別人的角色或不存在的 ID 查不到列。
-SELECT id, account_id, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url, player_code
+-- 鎖定指定帳號名下的一個角色（含已停用與已刪除）；別人的角色或不存在的 ID 查不到列。
+SELECT id, account_id, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url, player_code, removed_at
 FROM identity.characters
 WHERE id = sqlc.arg(id) AND account_id = sqlc.arg(account_id)
 FOR UPDATE;
 
 -- name: GetCharacterForShare :one
--- 以共享鎖鎖定任一帳號底下的角色（含已停用），讓別人無法同時修改或刪除它；不存在時查不到列。
-SELECT id, account_id, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url, player_code
+-- 以共享鎖鎖定任一帳號底下的角色（含已停用與已刪除），讓別人無法同時修改或刪除它；不存在時查不到列。
+SELECT id, account_id, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url, player_code, removed_at
 FROM identity.characters
 WHERE id = sqlc.arg(id)
 FOR SHARE;

@@ -162,13 +162,15 @@ func TestDirectLifecycle_LeavingOnlyAfterLastCharacter(t *testing.T) {
 			require.Equal(t, map[string]uuid.UUID{"沿用原角色": a.characterID, "回覆": b.characterID}, senders)
 			disable(second)
 			s.requireLifecycleRoom(t, b, id, a.characterID, true)
-			restore := `{"is_active":true}`
 			if method == http.MethodDelete {
-				restore = `{"is_active":true,"player_code":"DIRECT02"}`
+				resp := s.membershipRequest(t, a, http.MethodPatch, "/me/characters/"+second.String(), `{"is_active":true,"player_code":"DIRECT02"}`, http.StatusNotFound)
+				require.Equal(t, identity.ErrCharacterNotFound.Code, problem(t, resp).Code)
+				s.createSecondCharacter(t, a, "新角色", 50)
+			} else {
+				s.membershipRequest(t, a, http.MethodPatch, "/me/characters/"+second.String(), `{"is_active":true}`, http.StatusOK)
+				s.membershipRequest(t, a, http.MethodPatch, "/me/session",
+					fmt.Sprintf(`{"current_character_id":%q}`, second), http.StatusOK)
 			}
-			s.membershipRequest(t, a, http.MethodPatch, "/me/characters/"+second.String(), restore, http.StatusOK)
-			s.membershipRequest(t, a, http.MethodPatch, "/me/session",
-				fmt.Sprintf(`{"current_character_id":%q}`, second), http.StatusOK)
 			require.Empty(t, dmList(t, s, a))
 			s.requireDirectClosed(t, a, b)
 		})

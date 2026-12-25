@@ -182,6 +182,7 @@
 - [ ] 7.7 Demo 環境完整部署（0.9 已建立基本環境）：Render 免費 Web Service + Supabase 免費專案 + Render Key Value（[framework/10 §2](framework/10-deployment-environments.md#2-demo-環境免費)）；Cloudflare 代理的來源 IP 設定與頭像、公會圖示的 CDN 快取規則（[framework/10 §4](framework/10-deployment-environments.md#4-待決定事項)）
 - [ ] 7.8 正式環境部署：EC2 上的 `deploy/compose.yaml`（oneshort、Redis、Grafana Alloy）+ Supabase（[framework/10 §3](framework/10-deployment-environments.md#3-正式環境)）
 - [ ] 7.6 部署與回滾演練（完成 7.8 後、對外開放前）。依 [部署流程](framework/09-operations.md#6-部署) 執行 `migrate up` 和 `seed-catalog`，透過 API 建立演練帳號與隊伍，再依 [回滾步驟](framework/09-operations.md#61-回滾) 演練一次。正式環境禁止使用建立示範資料的 `oneshort seed`。
+- [x] 角色清單區分已停用與已刪除（B-020／OS-73，C185）
 
 **完成標準**　部署與回滾後都確認 `/readyz` 回 200，驗證登入、隊伍操作與 WebSocket 重連。演練後只清除本次建立的演練資料，保留參照資料與其他既有資料。
 

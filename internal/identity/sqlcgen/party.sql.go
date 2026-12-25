@@ -38,7 +38,7 @@ func (q *Queries) ListDiscordAccountIDs(ctx context.Context, ids []uuid.UUID) ([
 }
 
 const lockCharacters = `-- name: LockCharacters :many
-SELECT id, account_id, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url, player_code
+SELECT id, account_id, name, job_class_id, level, is_primary, created_at, updated_at, deleted_at, avatar_url, player_code, removed_at
 FROM identity.characters
 WHERE id = ANY($1::uuid[])
 ORDER BY id
@@ -67,6 +67,7 @@ func (q *Queries) LockCharacters(ctx context.Context, ids []uuid.UUID) ([]Identi
 			&i.DeletedAt,
 			&i.AvatarUrl,
 			&i.PlayerCode,
+			&i.RemovedAt,
 		); err != nil {
 			return nil, err
 		}

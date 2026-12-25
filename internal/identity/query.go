@@ -1,6 +1,6 @@
 // 用途：identity 的唯讀查詢。GetMe 給 `GET /me` 使用，每次都重新讀取，
 // 讓角色、登入方式與期限的變更立即反映；GetQuickLoginStatus 查詢註冊帳號是否可用；
-// ListMyCharacters 列出目前帳號的全部角色，CountMembers 統計正式會員人數，私訊依帳號或角色查詢資格；
+// ListMyCharacters 列出目前帳號未刪除的角色（含已停用角色），CountMembers 統計正式會員人數，私訊依帳號或角色查詢資格；
 // CharacterAvatar 讀取角色上傳的圖示，供公開的顯示路由使用。
 
 package identity
@@ -159,7 +159,7 @@ type Character struct {
 	DeletedAt   *time.Time
 }
 
-// ListMyCharacters 依建立時間升序回傳目前帳號的全部角色（含已停用角色）。
+// ListMyCharacters 依建立時間升序回傳目前帳號未刪除的角色（含已停用角色）。
 func (m *Module) ListMyCharacters(ctx context.Context, p principal.Principal) ([]Character, error) {
 	if !p.HasSession() {
 		return nil, apperr.ErrSessionRequired

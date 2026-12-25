@@ -202,6 +202,7 @@ type IdentityCharacter struct {
 	DeletedAt  *time.Time
 	AvatarUrl  *string
 	PlayerCode *string
+	RemovedAt  *time.Time
 }
 
 type IdentityCharacterIcon struct {
