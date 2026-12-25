@@ -73,7 +73,7 @@ type Viewer struct {
 	HasPendingApplication bool
 }
 
-// Detail 是隊伍詳情。Password 只給管理者，Channel 只給成員、管理者與開放的快速隊伍。
+// Detail 是隊伍詳情。Password 只給管理者，Channel 給成員、管理者，以及公開列表可見的開放房。
 type Detail struct {
 	ID               uuid.UUID
 	Kind             domain.Kind
@@ -170,7 +170,7 @@ func (m *Module) getParty(ctx context.Context, q *sqlcgen.Queries, p principal.P
 		Slots:  slotsFromRows(slots),
 		Viewer: access.Viewer,
 	}
-	if access.IsMember || access.IsManager || policy.OpenRoomChannelPublic(row.RequiresPassword, row.RequiresApproval) {
+	if access.IsMember || access.IsManager || policy.PublicChannelVisible(status, row.RequiresPassword, row.RequiresApproval) {
 		d.Channel = row.Channel
 	}
 	if access.IsManager && row.RequiresPassword {
@@ -539,7 +539,7 @@ func summaryFromRow(r sqlcgen.ListMemberPartiesRow) Summary {
 		MemberCount: int(r.MemberCount), SlotCount: int(r.SlotCount),
 	}
 	policy := domain.Policy{Kind: domain.Kind(r.Kind), Scope: domain.Scope(r.Scope), Timing: domain.Timing(r.Timing)}
-	if policy.CardChannelPublic(s.Status, r.RequiresPassword, r.RequiresApproval) {
+	if policy.PublicChannelVisible(s.Status, r.RequiresPassword, r.RequiresApproval) {
 		s.Channel = r.Channel
 	}
 	if r.LeaderID != nil {

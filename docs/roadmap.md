@@ -177,12 +177,13 @@
 - [x] 歷史資料只保留七天（架構審查 H-20 保留期部分／C174）已關閉隊伍、公會聊天、配對紀錄、封禁與排程紀錄每日分批刪除，讀取期限只有 `GET /me/party-history` 與 `GET /guilds/{id}/messages`；`GET /guilds/{id}/match-runs` 列出仍存在的已生成批次（其隊伍關團滿 7 天才刪），`GET /parties?guild_id=…&status=CLOSED` 只靠每日清理縮減；新增 `party.closed-retention`、`guild.match-run-retention`、`identity.ban-retention`、`platform.job-runs-retention` 與清理條件的部分索引。第一次清理的實際耗時需在 Demo 實測。隊伍、配對紀錄與封禁的清理已由 OS-45 移除
 - [x] 精簡排程與訪客離線釋放（B-018／OS-45，C4、C113、C174）訪客離線 30 分鐘就結束身分並釋放席位，活動時間每分鐘最多寫入一次。`identity.guest-purge` 併入 `identity.guest-expiry`。移除 `guild.weekly-match`、`party.closed-retention`、`guild.match-run-retention`、`identity.ban-retention` 與只供清理使用的四個索引
 - [x] 登入 session 改存 Redis（B-019／OS-46，C183）Redis 成為 session 唯一來源，移除 `identity.sessions`、主機快取與 `identity.session-purge`。獨立後台封禁並刪除一個 key 後，所有裝置立刻登出。Redis 中斷時需要登入的功能回 503，公開讀取以未登入身分顯示，訪客過期排程跳過該輪（ADR-DRAFT-48）
+- [x] 房間詳情與大廳卡片頻道規則一致（B-021／OS-74，C184）
+- [x] 角色清單區分已停用與已刪除（B-020／OS-73，C185）
 - [ ] 7.4 API 切換收尾：使用端接入時，依 C127、C141 把回報與統計摘要路由掛進 `APIRoutes()`；移除已沒有使用端的舊 API
 - [ ] 7.5 壓力測試（建隊、申請、審核、聊天的峰值 ×2）
 - [ ] 7.7 Demo 環境完整部署（0.9 已建立基本環境）：Render 免費 Web Service + Supabase 免費專案 + Render Key Value（[framework/10 §2](framework/10-deployment-environments.md#2-demo-環境免費)）；Cloudflare 代理的來源 IP 設定與頭像、公會圖示的 CDN 快取規則（[framework/10 §4](framework/10-deployment-environments.md#4-待決定事項)）
 - [ ] 7.8 正式環境部署：EC2 上的 `deploy/compose.yaml`（oneshort、Redis、Grafana Alloy）+ Supabase（[framework/10 §3](framework/10-deployment-environments.md#3-正式環境)）
 - [ ] 7.6 部署與回滾演練（完成 7.8 後、對外開放前）。依 [部署流程](framework/09-operations.md#6-部署) 執行 `migrate up` 和 `seed-catalog`，透過 API 建立演練帳號與隊伍，再依 [回滾步驟](framework/09-operations.md#61-回滾) 演練一次。正式環境禁止使用建立示範資料的 `oneshort seed`。
-- [x] 角色清單區分已停用與已刪除（B-020／OS-73，C185）
 
 **完成標準**　部署與回滾後都確認 `/readyz` 回 200，驗證登入、隊伍操作與 WebSocket 重連。演練後只清除本次建立的演練資料，保留參照資料與其他既有資料。
 

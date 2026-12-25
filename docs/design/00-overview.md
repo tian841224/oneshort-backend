@@ -56,7 +56,7 @@ OneShort 是遊戲組隊平台。本 repo 提供模組化單體後端，使用 G
 | D18 | 被踢 3 次上限適用所有隊伍；離會從所有未關閉的公會隊伍移出；配對生成隊伍滿員即 ACTIVE；在線人數每 10 秒推播；不提供 OCR；地圖錯字已修正；匿名 WebSocket 同 IP 50 條 | [08 C38–C44](08-confirmed-decisions.md#1-已確認決策) |
 | D19 | 預約隊伍可改成「現在」開始，即時改預約仍不行（Q23）；公會加入申請審核結果留存為個人通知（Q25）；訪客佔用不設 2 小時期限（Q24） | [03 §3](03-party.md#3-聚合與狀態機)、[08 C45–C47](08-confirmed-decisions.md#1-已確認決策) |
 | D20 | 2026-12-02 設計審查後的決定：Demo 與正式都用自訂網域、前後端同站（`SameSite=Lax`）；PIN 錯誤依來源 IP 與全站失敗次數節流、不鎖本人（C48）；密碼隊伍驗證成功後給 24 小時檢視授權；大廳訪客訊息顯示最新資料（C49）；Demo 可跑 `seed` 示範資料；撤銷訂閱加上快速通道與 resync 時收回私密訂閱 | [framework/10 §5](../framework/10-deployment-environments.md#5-網域與-cookie)、[02 §4.2](02-identity-and-session.md#42-快速登入post-apiv3authquick-login註冊帳號--pin)、[03 §9](03-party.md#9-密碼)、[05 §2.2](05-realtime-notification-chat.md#22-房間)、[08 C48–C49](08-confirmed-decisions.md#1-已確認決策) |
-| D21 | 公開開放房的卡片顯示遊戲頻道。大廳快速加入使用目前角色與篩選條件，跨頁選擇合格的即時房，搶位失敗再試下一間（C159） | [03 §15](03-party.md#15-開放房頻道與跨房快速加入) |
+| D21 | 公開開放房的卡片與詳情均顯示遊戲頻道（C159、C184）。大廳快速加入使用目前角色與篩選條件，跨頁選擇合格的即時房，搶位失敗再試下一間（C159） | [03 §15](03-party.md#15-開放房頻道與跨房快速加入) |
 | D22 | session 只存 Redis，每個請求直接查詢，不留主機快取。獨立後台刪除一個 key 就能讓帳號立刻登出。Redis 中斷時回 503，公開讀取以未登入身分顯示（C183） | [ADR-48](../adr/ADR-DRAFT-48-redis-sessions.md)、[02 §3](02-identity-and-session.md#3-session) |
 
 ## 5. 待確認事項

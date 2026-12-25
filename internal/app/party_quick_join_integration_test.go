@@ -36,29 +36,100 @@ func TestLobbyChannel_StandardCardsAndDetail(t *testing.T) {
 	s := newIdentityServer(t)
 	raid := s.firstRaidTargetID(t)
 	leader := s.member(t, "LCDLEAD", 80)
+	visitor := s.member(t, "LCDVISIT", 65)
 	room, created := s.createParty(t, leader, createBody(leader.characterID, raid, `"channel":"005"`), 201)
 	require.NotContains(t, string(created.body), "show_channel_on_card")
-	require.Nil(t, s.partyDetail(t, partyActor{}, room.ID).Channel)
-	check := func(want string) {
+	s.enterQuick(t, visitor, room.ID, "", 204)
+	checkChannel := func(got *string, want string) {
 		t.Helper()
-		r, _ := s.send(t, http.MethodGet, "/parties?kind=STANDARD&level=65", randomIP(), "", "")
-		require.Equal(t, 200, r.status)
+		if want == "" {
+			require.Nil(t, got)
+			return
+		}
+		require.NotNil(t, got)
+		require.Equal(t, want, *got)
+	}
+	checkCard := func(partyID uuid.UUID, query, want string) {
+		t.Helper()
+		r, _ := s.send(t, http.MethodGet, "/parties"+query, randomIP(), "", "")
+		require.Equal(t, http.StatusOK, r.status, string(r.body))
 		var cards struct{ Items []partyBody }
 		r.decode(t, &cards)
-		require.Len(t, cards.Items, 1)
-		require.Equal(t, room.ID, cards.Items[0].ID)
-		if want == "" {
-			require.Nil(t, cards.Items[0].Channel)
-		} else {
-			require.NotNil(t, cards.Items[0].Channel)
-			require.Equal(t, want, *cards.Items[0].Channel)
+		for _, c := range cards.Items {
+			if c.ID == partyID {
+				checkChannel(c.Channel, want)
+				return
+			}
 		}
+		t.Fatalf("公開列表中找不到隊伍 %s", partyID)
+	}
+	check := func(want string) {
+		t.Helper()
+		checkCard(room.ID, "?kind=STANDARD&level=65", want)
+		checkChannel(s.partyDetail(t, partyActor{}, room.ID).Channel, want)
+		detail := s.partyDetail(t, visitor, room.ID)
+		require.False(t, detail.Viewer.IsMember)
+		checkChannel(detail.Channel, want)
 	}
 	check("005")
+
+	// 切換為審核房後，卡片與非成員詳情皆不公開頻道。
 	s.patchParty(t, leader, room.ID, `{"requires_approval":true}`, 200)
 	check("")
+
+	// 切換為密碼房後，即使通過 password-checks 與進房看房，非成員詳情仍不公開頻道。
 	s.patchParty(t, leader, room.ID, `{"requires_approval":false,"requires_password":true,"password":"abcd"}`, 200)
-	check("")
+	checkCard(room.ID, "?kind=STANDARD&level=65", "")
+	r, _ := s.send(t, http.MethodPost, "/parties/"+room.ID.String()+"/password-checks", randomIP(), visitor.token, `{"password":"abcd"}`)
+	require.Equal(t, http.StatusNoContent, r.status, string(r.body))
+	checkChannel(s.partyDetail(t, visitor, room.ID).Channel, "")
+	s.enterQuick(t, visitor, room.ID, "abcd", 204)
+	checkChannel(s.partyDetail(t, visitor, room.ID).Channel, "")
+
+	// 一般公開預約開放房：卡片與匿名／非成員詳情皆公開頻道。
+	schedAt := s.clk.Now().Add(2 * time.Hour).UTC().Format(time.RFC3339)
+	schedRoom, _ := s.createParty(t, leader, createBody(leader.characterID, raid, `"channel":"012"`, fmt.Sprintf(`"scheduled_at":%q`, schedAt)), 201)
+	checkCard(schedRoom.ID, "?kind=STANDARD&level=65", "012")
+	checkChannel(s.partyDetail(t, partyActor{}, schedRoom.ID).Channel, "012")
+	checkChannel(s.partyDetail(t, visitor, schedRoom.ID).Channel, "012")
+
+	// 公會開放房：同公會非隊員詳情不公開頻道，隊員與幹部可見。
+	guildOwner := s.member(t, "LCDGOWN", 80)
+	guildOfficer := s.member(t, "LCDGOFF", 80)
+	guildMember := s.member(t, "LCDGMEM", 65)
+	guildPeer := s.member(t, "LCDGPEER", 65)
+	guildID := s.partyReadGuild(t, guildOwner)
+	s.addPartyReadMember(t, guildID, guildOfficer, "OFFICER")
+	s.addPartyReadMember(t, guildID, guildMember, "MEMBER")
+	s.addPartyReadMember(t, guildID, guildPeer, "MEMBER")
+	guildRoom, _ := s.createParty(t, guildOwner, createBody(guildOwner.characterID, raid, `"scope":"GUILD"`, fmt.Sprintf(`"guild_id":%q`, guildID), `"channel":"034"`), 201)
+	checkChannel(s.partyDetail(t, guildPeer, guildRoom.ID).Channel, "")
+	checkChannel(s.partyDetail(t, guildOfficer, guildRoom.ID).Channel, "034")
+	checkChannel(s.partyDetail(t, guildOwner, guildRoom.ID).Channel, "034")
+	s.apply(t, guildMember, guildRoom.ID, "", 201)
+	checkChannel(s.partyDetail(t, guildMember, guildRoom.ID).Channel, "034")
+
+	// 快速開放房與一般開放房關團後，72 小時唯讀詳情皆不回傳頻道。
+	openStdLeader := s.member(t, "LCDCSTD", 80)
+	openStd, _ := s.createParty(t, openStdLeader, createBody(openStdLeader.characterID, raid, `"channel":"077"`), 201)
+	checkChannel(s.partyDetail(t, partyActor{}, openStd.ID).Channel, "077")
+	openQuickLeader := s.member(t, "LCDCQCK", 80)
+	openQuick, _ := s.createParty(t, openQuickLeader, createBody(openQuickLeader.characterID, raid, `"kind":"QUICK"`, `"channel":"088"`), 201)
+	checkChannel(s.partyDetail(t, partyActor{}, openQuick.ID).Channel, "088")
+	s.disbandParty(t, openStdLeader, openStd.ID, http.StatusNoContent)
+	s.disbandParty(t, openQuickLeader, openQuick.ID, http.StatusNoContent)
+	s.clk.Advance(time.Hour)
+	for _, tc := range []struct {
+		who partyActor
+		id  uuid.UUID
+	}{
+		{openStdLeader, openStd.ID},
+		{openQuickLeader, openQuick.ID},
+	} {
+		closed := s.partyDetail(t, tc.who, tc.id)
+		require.Equal(t, "CLOSED", closed.Status)
+		require.Nil(t, closed.Channel)
+	}
 }
 
 func TestLobbyQuickJoin_FiltersRankAndAdmission(t *testing.T) {

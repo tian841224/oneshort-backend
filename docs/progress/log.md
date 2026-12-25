@@ -1489,6 +1489,15 @@
 - **驗證**　程式審查與資安審查通過。`agent-workflow final-check` 通過，內容與 `make check` 逐項等價。整合測試在 Linux 容器內以 `-race` 執行，`internal/app` 503 個與 `internal/identity` 150 個測試全數執行，其中 Redis 重啟與記憶體用完兩個測試需要 Docker，改在 Windows 本機執行並通過。
 - **下一步**　前端確認 503 `SYSTEM_SESSION_VERIFYING` 不可當成登出處理，變更 PIN 收到時須提示新 PIN 可能已生效。獨立後台依約定接入封禁登出。
 
+## 2026-12-25 — OS-74（B-021）房間詳情與大廳卡片頻道規則一致
+
+- **分支／PR**　`feat/os-74-party-detail-channel`，由 `develop` 的 `5c537a2` 建立。
+- **完成**　將 `domain.Policy` 的 `OpenRoomChannelPublic` 移除，並將 `CardChannelPublic` 更名為 `PublicChannelVisible(status, requiresPassword, requiresApproval)`，讓 `GET /parties/{partyId}` 詳情與公開列表卡片共用同一條規則（`scope == PUBLIC && status IN (RECRUITING, ACTIVE) && !requires_password && !requires_approval`），`QuickJoinAllowed` 亦改呼叫 `PublicChannelVisible`。涵蓋一般公開即時、一般公開預約與快速開放房；公會開放房、密碼房與審核房不對隊外公開，已關閉房（含 72 小時唯讀詳情）連原成員與管理者亦不回傳頻道。同步更新 `docs/design/00-overview.md`（D21）、`docs/design/03-party.md`、`docs/design/08-confirmed-decisions.md`（新增 C184 並互參 C66／C159）與 `docs/roadmap.md`。
+- **驗證**　先寫失敗測試確認紅燈，實作並通過獨立 code／security review 與 findings 修正後，於 Linux UTC 容器（LF 副本）執行完整 `final-check`：`golangci-lint v2.15.0`（0 issues）、`checkgenerate`、`contractexport -check`、`archcheck`、全部單元測試與全部 `-race -tags integration` 整合測試皆通過。
+- **未完成／已知限制**　無。API 結構與 `api/openapi.json` 不變。
+- **做了哪些小型決定**　`C184` 記錄詳情對齊大廳卡片的統一頻道可見規則。
+- **下一步**　通知前端公開開放房（含一般即時、一般預約與快速）詳情現在也會回傳 `channel`，不再只限快速開放房。
+
 ## 2026-12-25 — OS-73 角色清單區分「已停用」與「已刪除」
 
 - **分支／PR**　`feat/os-73-character-deleted-state`，由 `develop` 的 `5c537a2` 建立。
