@@ -56,13 +56,11 @@ covers:
 
 ### 1.3 合併後的跨功能迴歸範例
 
-合併同時影響快速加入與通知的變更時，可比對 [快速加入測試](../../internal/app/party_quick_join_integration_test.go) 的 `TestLobbyQuickJoin_FiltersRankAndAdmission` 與 [通知測試](../../internal/app/messaging_integration_test.go) 的 `TestMessaging_NotificationCreatedEndToEndOutboxToWebSocket`。前者驗證入席、其他申請取消及隊伍事件次數，後者驗證舊偏好停用時通知仍送達。
+合併同時影響快速加入與通知的變更時，可執行 [快速加入測試](../../internal/app/party_quick_join_integration_test.go) 的 `TestLobbyQuickJoin_FiltersRankAndAdmission` 與 `TestLobbyQuickJoin_NotificationCountsAndConflictReplay`，以及 [通知測試](../../internal/app/messaging_integration_test.go) 的 `TestMessaging_NotificationCreatedEndToEndOutboxToWebSocket`。`TestLobbyQuickJoin_NotificationCountsAndConflictReplay` 已自動化驗證以下組合情境：
 
-以下組合情境需手動補驗，兩個固定測試各自通過仍無法確認通知筆數。
-
-1. 在一次性測試資料庫建立兩支即時隊伍。玩家在甲隊有一筆待審申請，乙隊可快速加入。用 `disableLegacyNotifications` 停用玩家與乙隊隊長的舊通知偏好。
-2. 讓玩家透過 `POST /parties/quick-join` 加入乙隊。甲隊申請應以 `ACCEPTED_ELSEWHERE` 取消。核對乙隊隊長收到一筆 `party.member_joined`，玩家收到一筆 `party.application_auto_cancelled`，兩個帳號房間各有一筆對應的 `notification.created` outbox 紀錄。
-3. 用同一身分與篩選條件再送一次，應回 409 `PARTY_ACTIVITY_CONFLICT`。乙隊席位不變，通知與對應的 outbox 筆數都不增加。
+1. 在一次性測試資料庫建立兩支即時隊伍，停用玩家與乙隊隊長的舊通知偏好，玩家先申請甲隊。
+2. 玩家透過 `POST /parties/quick-join` 加入乙隊後，甲隊申請以 `ACCEPTED_ELSEWHERE` 取消，乙隊隊長收到一筆 `party.member_joined`、玩家收到一筆 `party.application_auto_cancelled`，兩個帳號房間各有一筆對應的 `notification.created` outbox 紀錄。
+3. 以同一身分與篩選條件重送時回 409 `PARTY_ACTIVITY_CONFLICT`，席位、通知與 outbox 筆數均不增加。
 
 ## 2. 什麼可以用 fake、什麼不行
 

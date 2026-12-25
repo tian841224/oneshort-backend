@@ -12,15 +12,13 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
+	"github.com/tian841224/oneshort-backend/internal/kernel/replay"
 	"github.com/tian841224/oneshort-backend/internal/party/domain"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
 	"github.com/tian841224/oneshort-backend/internal/platform/page"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 )
-
-// 回應改以 player_code 顯示角色，寫入路由不能重放缺少該欄位的舊回應。
-const partyReplayVersion = "player-code-v1"
 
 // Routes 回傳 party 模組的 HTTP 路由，由組裝根掛在 /api/v3 下。
 func (m *Module) Routes() []httpx.Route {
@@ -31,18 +29,18 @@ func (m *Module) Routes() []httpx.Route {
 		{Method: http.MethodPost, Path: "/parties/:partyId/members", Access: httpx.AccessSession, Handler: m.handleJoinParty, URI: partyURI{}, Request: joinRequest{}, Response: httpx.NoContent{}},
 		{Method: http.MethodDelete, Path: "/parties/:partyId/members/me", Access: httpx.AccessSession, Handler: m.handleLeaveParty, URI: partyURI{}, Query: leavePartyQuery{}, Response: httpx.NoContent{}},
 		{Method: http.MethodDelete, Path: "/parties/:partyId/members/:memberId", Access: httpx.AccessSession, Handler: m.handleKickMember, URI: kickMemberURI{}, Response: httpx.NoContent{}},
-		{Method: http.MethodPost, Path: "/parties/:partyId/slots", Access: httpx.AccessSession, Handler: m.handleAddSlot, AuthorizeReplay: m.handleAuthorizeManagementReplay, URI: partyURI{}, Request: slotEditRequest{}, Response: slotResponse{}, Status: http.StatusCreated, ReplayVersion: partyReplayVersion},
-		{Method: http.MethodPatch, Path: "/parties/:partyId/slots/:slotId", Access: httpx.AccessSession, Handler: m.handleUpdateSlot, AuthorizeReplay: m.handleAuthorizeManagementReplay, URI: slotURI{}, Request: slotEditRequest{}, Response: slotResponse{}, ReplayVersion: partyReplayVersion},
+		{Method: http.MethodPost, Path: "/parties/:partyId/slots", Access: httpx.AccessSession, Handler: m.handleAddSlot, AuthorizeReplay: m.handleAuthorizeManagementReplay, URI: partyURI{}, Request: slotEditRequest{}, Response: slotResponse{}, Status: http.StatusCreated, ReplayVersion: replay.PlayerCodeV1},
+		{Method: http.MethodPatch, Path: "/parties/:partyId/slots/:slotId", Access: httpx.AccessSession, Handler: m.handleUpdateSlot, AuthorizeReplay: m.handleAuthorizeManagementReplay, URI: slotURI{}, Request: slotEditRequest{}, Response: slotResponse{}, ReplayVersion: replay.PlayerCodeV1},
 		{Method: http.MethodDelete, Path: "/parties/:partyId/slots/:slotId", Access: httpx.AccessSession, Handler: m.handleDeleteSlot, URI: slotURI{}, Response: httpx.NoContent{}},
-		{Method: http.MethodPatch, Path: "/parties/:partyId", Access: httpx.AccessSession, Handler: m.handleUpdateParty, AuthorizeReplay: m.handleAuthorizeManagementReplay, URI: partyURI{}, Request: updatePartyRequest{}, Response: detailResponse{}, ReplayVersion: partyReplayVersion},
-		{Method: http.MethodPut, Path: "/parties/:partyId", Access: httpx.AccessSession, Handler: m.handleReplaceParty, AuthorizeReplay: m.handleAuthorizeManagementReplay, URI: partyURI{}, Request: replacePartyRequest{}, Response: detailResponse{}, ReplayVersion: partyReplayVersion},
+		{Method: http.MethodPatch, Path: "/parties/:partyId", Access: httpx.AccessSession, Handler: m.handleUpdateParty, AuthorizeReplay: m.handleAuthorizeManagementReplay, URI: partyURI{}, Request: updatePartyRequest{}, Response: detailResponse{}, ReplayVersion: replay.PlayerCodeV1},
+		{Method: http.MethodPut, Path: "/parties/:partyId", Access: httpx.AccessSession, Handler: m.handleReplaceParty, AuthorizeReplay: m.handleAuthorizeManagementReplay, URI: partyURI{}, Request: replacePartyRequest{}, Response: detailResponse{}, ReplayVersion: replay.PlayerCodeV1},
 		{Method: http.MethodDelete, Path: "/parties/:partyId", Access: httpx.AccessSession, Handler: m.handleCloseParty, URI: partyURI{}, Response: httpx.NoContent{}},
 		{Method: http.MethodPost, Path: "/parties/:partyId/liveness", Access: httpx.AccessSession, Handler: m.handleConfirmLiveness, URI: partyURI{}, Request: httpx.NoBody{}, Response: httpx.NoContent{}},
 		{Method: http.MethodGet, Path: "/parties", Access: httpx.AccessPublic, Handler: m.handleListParties, Query: listPartiesQuery{}, Response: page.Page[summaryResponse]{}},
 		{Method: http.MethodPost, Path: "/parties/quick-join", Access: httpx.AccessSession, Handler: m.handleQuickJoin, Request: lobbyFilters{}, Response: QuickJoinResult{}},
 		{Method: http.MethodGet, Path: "/me/applications", Access: httpx.AccessSession, Handler: m.handleListMyApplications, Query: listMyApplicationsQuery{}, Response: page.Page[myApplicationResponse]{}},
 		{Method: http.MethodGet, Path: "/activity/recent", Access: httpx.AccessPublic, Handler: m.handleRecentActivity, Response: page.Page[summaryResponse]{}},
-		{Method: http.MethodPost, Path: "/parties", Access: httpx.AccessSession, Handler: m.handleCreateParty, Request: createPartyRequest{}, Response: detailResponse{}, Status: http.StatusCreated, ReplayVersion: partyReplayVersion},
+		{Method: http.MethodPost, Path: "/parties", Access: httpx.AccessSession, Handler: m.handleCreateParty, Request: createPartyRequest{}, Response: detailResponse{}, Status: http.StatusCreated, ReplayVersion: replay.PlayerCodeV1},
 		{Method: http.MethodGet, Path: "/parties/:partyId", Access: httpx.AccessPublic, Handler: m.handleGetParty, URI: partyURI{}, Response: detailResponse{}},
 		{Method: http.MethodPost, Path: "/parties/:partyId/password-checks", Access: httpx.AccessSession, Handler: m.handleVerifyPassword, URI: partyURI{}, Request: verifyPasswordRequest{}, Response: httpx.NoContent{}},
 		{Method: http.MethodGet, Path: "/parties/:partyId/applications", Access: httpx.AccessSession, Handler: m.handleListApplications, URI: partyURI{}, Query: listApplicationsQuery{}, Response: page.Page[pendingApplicationResponse]{}},

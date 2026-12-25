@@ -15,6 +15,7 @@ import (
 
 	"github.com/tian841224/oneshort-backend/internal/guild/domain"
 	"github.com/tian841224/oneshort-backend/internal/kernel/opt"
+	"github.com/tian841224/oneshort-backend/internal/kernel/replay"
 	"github.com/tian841224/oneshort-backend/internal/party"
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/httpx"
@@ -22,9 +23,6 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 	"github.com/tian841224/oneshort-backend/internal/platform/ratelimit"
 )
-
-// 回應改以 player_code 顯示角色，寫入路由不能重放缺少該欄位的舊回應。
-const guildReplayVersion = "player-code-v1"
 
 // Routes 回傳 guild 模組的 HTTP 路由，由組裝根掛在 /api/v3 下。
 func (m *Module) Routes() []httpx.Route {
@@ -36,7 +34,7 @@ func (m *Module) Routes() []httpx.Route {
 		{
 			Method: http.MethodPost, Path: "/guilds", Access: httpx.AccessMember, Handler: m.handleCreateGuild,
 			Request: createGuildRequest{}, Response: detailResponse{}, Status: http.StatusCreated,
-			ReplayVersion: guildReplayVersion,
+			ReplayVersion: replay.PlayerCodeV1,
 		},
 		{
 			Method: http.MethodGet, Path: "/guilds/:guildId", Access: httpx.AccessPublic, Handler: m.handleGetGuild,
@@ -49,7 +47,7 @@ func (m *Module) Routes() []httpx.Route {
 		{
 			Method: http.MethodPatch, Path: "/guilds/:guildId", Access: httpx.AccessMember, Handler: m.handleUpdateGuild,
 			URI: guildURI{}, Request: updateGuildRequest{}, Response: detailResponse{},
-			ReplayVersion: guildReplayVersion,
+			ReplayVersion: replay.PlayerCodeV1,
 		},
 		{
 			Method: http.MethodDelete, Path: "/guilds/:guildId", Access: httpx.AccessMember, Handler: m.handleDisbandGuild,
@@ -118,7 +116,7 @@ func (m *Module) Routes() []httpx.Route {
 		{
 			Method: http.MethodPut, Path: "/guilds/:guildId/me/preferences", Access: httpx.AccessMember, Handler: m.handleReplaceMyPreferences, AuthorizeReplay: m.handleAuthorizeMemberReplay,
 			URI: guildURI{}, Request: replacePreferencesRequest{}, Response: MyPreferencesResult{},
-			ReplayVersion: guildReplayVersion,
+			ReplayVersion: replay.PlayerCodeV1,
 		},
 		{
 			Method: http.MethodGet, Path: "/guilds/:guildId/boss-configs", Access: httpx.AccessMember, Handler: m.handleListBossConfigs,

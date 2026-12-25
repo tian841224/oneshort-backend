@@ -1506,3 +1506,12 @@
 - **做了哪些小型決定**　`SoftDeleteCharacter` SQL 對 `sqlc.arg(deleted_at)` 加上 `::timestamptz` 轉型，保留 `SoftDeleteCharacterParams.DeletedAt` 為非指標 `time.Time`。`TestQuickLogin_AllCharactersDeactivated`、`TestQuickLoginAPI_DeactivatedCharacterLogsInWithoutCurrentCharacter`、`TestCharactersAPI_PlayerCodeLifecycle`、`TestDirectLifecycle_LeavingOnlyAfterLastCharacter` 與 `TestGuildPreferences_LifecycleMergeAndCycleRollover`（偏好暫時隱藏案例）等原先用 `DELETE` 模擬「停用後重啟」的測試改為以 `PATCH {"is_active":false}` 停用或驗證刪除回 404，並補齊不可逆刪除、舊無碼停用角色、圖示生命週期與歷史 view 測試。
 - **驗證**　先寫失敗測試確認紅燈，實作並通過獨立 code／security review 與 findings 修正後，於 Linux UTC 容器（LF 副本）執行完整 `final-check`：`golangci-lint v2.15.0`（0 issues）、`checkgenerate`、`contractexport -check`、`archcheck`、全部單元測試與全部 `-race -tags integration` 整合測試皆通過。
 - **下一步**　確認前端收到 `character.updated` 或呼叫 `DELETE` 後更新角色清單；待 PR 審查與 CI Linux 環境完整驗證。
+
+## 2026-12-25 — 審查追蹤項目清理與 7.5 本機壓測基準
+
+- **分支／PR**　`chore/review-followups-and-loadtest`（工作樹 `.worktrees/review-followups`），由 `develop` 的 `0d24f6d` 建立。
+- **完成**　處理 GitHub Issues `#188`（新增 `internal/kernel/replay.PlayerCodeV1`，統一 `guild`、`messaging`、`party` 的重放版本常數）、`#181`（更新 `internal/platform/ratelimit/classes.go` 的 `PartyPassword`／`PartyPasswordIP` 註解）、`#180`（依 Tian 2026-12-25 確認補上 `C175`–`C177` 確認標記）、`#176` 與 `#177`（修正 `docs/roadmap.md` 規則 3 措辭與 Phase 7 完成標準標記）、`#192`（新增 `TestLobbyQuickJoin_NotificationCountsAndConflictReplay` 自動化整合測試，並同步 `docs/framework/08-testing-and-quality.md` §1.3 與 `docs/framework/14-reference-index.md`），以及新增 `7.5` 壓力測試基準 `internal/app/loadtest_integration_test.go`（`//go:build integration && loadtest`，不影響一般 CI）。
+- **查證免改**　`#195`（`subscriptions.go` 已於 `verifySession` 前套用 `ratelimit.WSSubscribe`，每秒 10 次、Burst 30）；`#182`（PR #179 為 merge commit，`e9dc5797` 仍在 `develop` 歷史中，gitleaks 例外有效）。`#194`、`#186`、`#184`、`#178` 維持 YAGNI 待有規模需求或演練時再處理。
+- **壓測基準**（一次性 Docker PostgreSQL 16 + Redis 7，Linux UTC 容器，`-race`，40 隊／10 workers／80 則聊天）：`create_party` 172.3 qps（p95=146ms、0 錯）、`apply_party` 289.3 qps（p95=48ms、0 錯）、`review_accept` 234.1 qps（p95=61ms、0 錯）、`lobby_chat_send` 1316.5 qps（p95=12ms、0 錯），全數低於 p95 < 200ms 門檻；未啟動 outbox 派送者，累積 `pending=280`，派送延遲待含 worker 的環境覆測。
+- **驗證**　Linux UTC 容器通過 `golangci-lint v2.15.0`（0 issues）、`archcheck: ok`、`contractexport -check`、`TestLobbyQuickJoin_NotificationCountsAndConflictReplay`（3.04s）與 `TestLoadPeak2x_PartyAndChat`（2.41s）。
+- **下一步**　經使用者確認後 commit、開 PR，並決定是否關閉對應 GitHub Issues；`7.5` 完整部署環境覆測仍待 `7.7`／`7.8` 後進行。

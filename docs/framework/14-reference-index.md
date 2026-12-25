@@ -137,6 +137,7 @@
 | 公開卡片的批次預覽 | `internal/party/query.go`、`db/queries/party/read.sql`、`internal/app/party_preview_integration_test.go` | 在同一快照批次讀取整頁可見隊伍的空席與成員，只組裝允許公開的欄位 |
 | 角色在線狀態 | `internal/stats/online.go`、`internal/identity/online.go`、`internal/app/stats_presence_integration_test.go` | 以連線租約查詢有效角色，清單先篩選再分頁，透過公開欄位摘要判斷是否通知 |
 | 雙方共用聊天室 | `internal/messaging/direct.go`、`direct_lifecycle.go`、`internal/app/direct_sync_integration_test.go` | 依帳號配對與房間鎖處理同時開聊、已讀、離開和禁止關係，個人房更新不帶本文 |
+| 快速加入與通知組合迴歸 | `internal/app/party_quick_join_integration_test.go` | 停用舊通知偏好後，驗證跨房快速加入取消其他待審申請、兩位收件人的通知與 outbox 筆數，以及重送回 409 不重複寫入 |
 
 ## 待補（由指定的 roadmap 項目提供，完成後補進上表）
 
