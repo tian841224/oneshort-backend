@@ -106,19 +106,15 @@ func (p Policy) CanChat(status Status, member bool) bool {
 // SchedulingAllowed 回報能否預約開始時間：快速隊伍一律即時。
 func (p Policy) SchedulingAllowed() bool { return p.Kind != KindQuick }
 
-// OpenRoomChannelPublic 回報詳情是否公開遊戲頻道，只有快速開放房適用。
-func (p Policy) OpenRoomChannelPublic(requiresPassword, requiresApproval bool) bool {
-	return p.Kind == KindQuick && !requiresPassword && !requiresApproval
-}
-
-// CardChannelPublic 只讓公開列表可見的開放房在卡片顯示頻道。
-func (p Policy) CardChannelPublic(status Status, requiresPassword, requiresApproval bool) bool {
+// PublicChannelVisible 回報公開列表卡片與房間詳情是否對隊外公開遊戲頻道：
+// 僅限公開列表可見且免密碼、免審核的開放房。
+func (p Policy) PublicChannelVisible(status Status, requiresPassword, requiresApproval bool) bool {
 	return p.InPublicList() && (status == StatusRecruiting || status == StatusActive) && !requiresPassword && !requiresApproval
 }
 
 // QuickJoinAllowed 僅允許公開列表可見的即時開放房參與跨房快速加入。
 func (p Policy) QuickJoinAllowed(status Status, requiresPassword, requiresApproval bool) bool {
-	return p.Supported() && p.Exclusive() && p.CardChannelPublic(status, requiresPassword, requiresApproval)
+	return p.Supported() && p.Exclusive() && p.PublicChannelVisible(status, requiresPassword, requiresApproval)
 }
 
 // DirectJoinAllowed 回報這種隊伍能否直接加入（免申請）：開放房與密碼房（免審核）皆可，審核房不行。

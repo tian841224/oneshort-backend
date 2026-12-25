@@ -275,23 +275,25 @@ func TestPartyAPI_CreateAndViewDetail(t *testing.T) {
 	require.Equal(t, []int{100}, created.Slots[1].JobClassIDs)
 	require.NotNil(t, created.Channel, "隊長看得到頻道")
 
-	// 匿名檢視者看得到隊伍，但頻道只給成員與管理者。
+	// 公開開放房的匿名檢視者看得到頻道。
 	r, _ := s.send(t, http.MethodGet, "/parties/"+created.ID.String(), randomIP(), "", "")
 	require.Equal(t, http.StatusOK, r.status, string(r.body))
 	var anon partyBody
 	r.decode(t, &anon)
 	require.Equal(t, created.ID, anon.ID)
-	require.Nil(t, anon.Channel)
+	require.NotNil(t, anon.Channel)
+	require.Equal(t, "12", *anon.Channel)
 	require.False(t, anon.Viewer.IsMember)
 	require.False(t, anon.Viewer.IsManager)
 
-	// 一般登入者同樣看不到頻道。
+	// 一般登入者同樣看得到頻道。
 	other := s.member(t, "PTYOTHR1", 60)
 	r, _ = s.send(t, http.MethodGet, "/parties/"+created.ID.String(), randomIP(), other.token, "")
 	require.Equal(t, http.StatusOK, r.status)
 	var seen partyBody
 	r.decode(t, &seen)
-	require.Nil(t, seen.Channel)
+	require.NotNil(t, seen.Channel)
+	require.Equal(t, "12", *seen.Channel)
 
 	// 建立時寫入 parties.changed。
 	var n int
