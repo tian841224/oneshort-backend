@@ -256,6 +256,49 @@ func TestChatMention_PartyNotifiesOnlyAccountsInParty(t *testing.T) {
 	require.NotContains(t, s.notificationTypes(t, visitor), mentionType)
 }
 
+func TestChatMention_PartyNotifiesGuestAndGuildMembers(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		join func(*testing.T, identityServer, partyActor) (partyActor, partyBody, string)
+	}{
+		{"訪客隊員", func(t *testing.T, s identityServer, leader partyActor) (partyActor, partyBody, string) {
+			party, _ := s.createParty(t, leader, createBody(leader.characterID, s.firstRaidTargetID(t), `"slots":[{},{}]`), http.StatusCreated)
+			return s.guestActor(t), party, "阿明"
+		}},
+		{"公會隊伍成員", func(t *testing.T, s identityServer, leader partyActor) (partyActor, partyBody, string) {
+			member := s.member(t, "MNGUILD", 60)
+			guild := s.membershipGuild(t, leader, `{"name":"通知公會","join_mode":"OPEN"}`)
+			s.joinGuildAs(t, member, guild, "{}", "JOINED")
+			return member, s.guildParty(t, guild, leader), "玩家MNGUILD"
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newIdentityServer(t)
+			leader := s.member(t, "MNLEAD", 80)
+			target, party, name := tc.join(t, s, leader)
+			room, path := realtime.PartyChatRoom(party.ID), "/parties/"+party.ID.String()+"/messages"
+			application, _ := s.apply(t, target, party.ID, "", http.StatusCreated)
+			require.Equal(t, "ACCEPTED", application.Status)
+			s.speak(t, target, room, "我到了")
+			requireNotified := func(want int) {
+				t.Helper()
+				s.requireGuildCount(t, want, `SELECT count(*) FROM messaging.notifications
+					WHERE account_id=$1 AND type=$2 AND data=jsonb_build_object('party_id', $3::text)`,
+					s.membershipAccount(t, target), mentionType, party.ID)
+			}
+
+			s.mentionOK(t, leader, room, target.characterID)
+			s.requireLastMention(t, leader, path, target.characterID, name)
+			requireNotified(1)
+
+			s.removePartyMember(t, party.ID, target, "me?all=true", http.StatusNoContent)
+			s.mentionOK(t, leader, room, target.characterID)
+			s.requireLastMention(t, leader, path, target.characterID, name)
+			requireNotified(1)
+		})
+	}
+}
+
 func TestChatMention_RequiresRecentMessageInSameRoom(t *testing.T) {
 	s := newIdentityServer(t)
 	leader, player := s.member(t, "MNRHOST", 80), s.member(t, "MNRPLAY", 60)
