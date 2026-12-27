@@ -101,7 +101,7 @@ func (m *Module) lockChatSender(ctx context.Context, tx db.Tx, p principal.Princ
 	return senderID, nil
 }
 
-func (m *Module) sendMessage(ctx context.Context, p principal.Principal, channel chatChannel, clientID uuid.UUID, body string, mentionID *uuid.UUID) (*messageAck, error) {
+func (m *Module) sendMessage(ctx context.Context, p principal.Principal, channel chatChannel, clientID uuid.UUID, body string, mentionID, shownSenderID *uuid.UUID) (*messageAck, error) {
 	if !p.HasSession() {
 		return nil, apperr.ErrSessionRequired
 	}
@@ -132,6 +132,9 @@ func (m *Module) sendMessage(ctx context.Context, p principal.Principal, channel
 			return err
 		}
 		q := sqlcgen.New(tx)
+		if shownSenderID != nil && *shownSenderID != senderID {
+			return rejectSender(ctx, q, clientID)
+		}
 		inserted, err := q.InsertChatMessage(ctx, sqlcgen.InsertChatMessageParams{
 			ChannelType: channel.kind, ChannelID: channel.id,
 			SenderCharacterID:  senderID,
@@ -202,6 +205,18 @@ func (m *Module) sendMessage(ctx context.Context, p principal.Principal, channel
 		})
 	}
 	return &ack, nil
+}
+
+// rejectSender 回報發言角色不符。識別碼已有訊息代表先前已送達，改回識別碼衝突，避免玩家重新送出同一則。
+func rejectSender(ctx context.Context, q *sqlcgen.Queries, clientID uuid.UUID) error {
+	exists, err := q.HasChatClientID(ctx, clientID)
+	if err != nil {
+		return fmt.Errorf("查詢聊天訊息識別碼: %w", err)
+	}
+	if exists {
+		return ErrChatClientIDConflict
+	}
+	return ErrChatSenderMismatch
 }
 
 func newMessageAck(id int64, createdAt time.Time) messageAck {

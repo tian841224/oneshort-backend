@@ -133,6 +133,19 @@ func (q *Queries) FindChatMessageByClientID(ctx context.Context, arg FindChatMes
 	return i, err
 }
 
+const hasChatClientID = `-- name: HasChatClientID :one
+SELECT EXISTS (
+    SELECT 1 FROM messaging.chat_messages WHERE client_msg_id = $1
+)
+`
+
+func (q *Queries) HasChatClientID(ctx context.Context, clientMsgID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, hasChatClientID, clientMsgID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const insertChatMessage = `-- name: InsertChatMessage :one
 
 INSERT INTO messaging.chat_messages

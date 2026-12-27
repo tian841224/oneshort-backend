@@ -373,6 +373,11 @@ func nonNullChat(t *testing.T) map[string]nonNullCase {
 			valid: leader.characterID, ok: http.StatusOK,
 			status: http.StatusBadRequest, code: apperr.CodeRequestValidationFailed,
 		},
+		"WS chat.send .sender_character_id": {
+			send:  sendWith(realtime.RoomLobby, "sender_character_id", map[string]any{"body": "嗨"}),
+			valid: leader.characterID, ok: http.StatusOK,
+			status: http.StatusBadRequest, code: apperr.CodeRequestValidationFailed,
+		},
 		"WS chat.send .body": {
 			send: send(realtime.RoomLobby, "body"), valid: "嗨", ok: http.StatusOK,
 			status: http.StatusBadRequest, code: apperr.CodeRequestValidationFailed,

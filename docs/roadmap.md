@@ -180,6 +180,7 @@
 - [x] 房間詳情與大廳卡片頻道規則一致（B-021／OS-74，C184）
 - [x] 角色清單區分已停用與已刪除（B-020／OS-73，C185）
 - [x] tag 發言人並通知對方（OS-80，C186）大廳與隊伍聊天可 tag 24 小時內在同一聊天室發過言的角色，對方收到 `chat.mentioned` 通知，見 [聊天 §4.2](design/05-realtime-notification-chat.md#42-tag-發言人並通知對方)
+- [x] 後端核對發言角色（OS-80，C188）`chat.send` 可附上畫面顯示的角色，和實際發言角色不同就拒絕，見 [聊天 §4.3](design/05-realtime-notification-chat.md#43-核對發言角色)
 - [x] 開放線上角色名單（OS-76 的一部分，C187）`GET /stats/online-characters` 掛進 `APIRoutes()`。私訊、問題回報與統計摘要仍待前端接入
 - [ ] 7.4 API 切換收尾：使用端接入時，依 C127、C141 把回報與統計摘要路由掛進 `APIRoutes()`；移除已沒有使用端的舊 API
 - [ ] 7.5 壓力測試（建隊、申請、審核、聊天的峰值 ×2）

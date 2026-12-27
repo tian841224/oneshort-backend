@@ -319,6 +319,7 @@
           "MEDIA_IMAGE_UNREADABLE",
           "MESSAGING_CHAT_CLIENT_ID_CONFLICT",
           "MESSAGING_CHAT_MESSAGE_TOO_LONG",
+          "MESSAGING_CHAT_SENDER_MISMATCH",
           "MESSAGING_DIRECT_CLOSED",
           "MESSAGING_DIRECT_NOT_FOUND",
           "MESSAGING_NOTIFICATION_NOT_FOUND",
@@ -3901,6 +3902,11 @@
             "type": "string"
           },
           "room": {
+            "type": "string"
+          },
+          "sender_character_id": {
+            "description": "玩家畫面上顯示的發言角色，只用來核對，不能指定發言角色。私訊房不能帶。和實際發言角色不同時不儲存訊息，回 MESSAGING_CHAT_SENDER_MISMATCH。client_msg_id 已有訊息時改回 MESSAGING_CHAT_CLIENT_ID_CONFLICT。",
+            "format": "uuid",
             "type": "string"
           }
         },

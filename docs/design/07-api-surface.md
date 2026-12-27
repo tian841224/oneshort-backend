@@ -174,7 +174,7 @@
 | GET | `/stats/summary` | public | 僅回 `total_users`，約每分鐘更新。前端接入前僅整合測試掛載 |
 | GET | `/livez`、`/readyz` | — | 存活、就緒（不在 `/api/v3` 下） |
 | GET | `/metrics` | — | Prometheus（非本機需 bearer token） |
-| GET | `/ws` | — | WebSocket 客戶端操作 `subscribe`、`unsubscribe`、`chat.send`（見 design/05 §2.3）。`chat.send` 是唯一的聊天發送方式。大廳與隊伍房可選填 `mention_character_id` tag 一位發言人（C186）。私訊用 `direct:{roomId}` 送 `body`，收到 `direct.room_changed` 後重讀清單。隊伍用 `party:{id}:chat`，以目前選取的在隊角色發言。公會用 `guild:{id}`，限現任成員以目前角色傳送 `body_html`，原文含 U+0000 回 `REQUEST_VALIDATION_FAILED` |
+| GET | `/ws` | — | WebSocket 客戶端操作 `subscribe`、`unsubscribe`、`chat.send`（見 design/05 §2.3）。`chat.send` 是唯一的聊天發送方式。大廳與隊伍房可選填 `mention_character_id` tag 一位發言人（C186）。大廳、隊伍與公會房可選填 `sender_character_id` 核對發言角色，不符時回 `MESSAGING_CHAT_SENDER_MISMATCH`（C188）。私訊用 `direct:{roomId}` 送 `body`，收到 `direct.room_changed` 後重讀清單。隊伍用 `party:{id}:chat`，以目前選取的在隊角色發言。公會用 `guild:{id}`，限現任成員以目前角色傳送 `body_html`，原文含 U+0000 回 `REQUEST_VALIDATION_FAILED` |
 
 ## 2. 不實作
 

@@ -22,6 +22,11 @@ WHERE c.id = sqlc.arg(character_id)
         AND m.created_at > sqlc.arg(cutoff)::timestamptz
   );
 
+-- name: HasChatClientID :one
+SELECT EXISTS (
+    SELECT 1 FROM messaging.chat_messages WHERE client_msg_id = sqlc.arg(client_msg_id)
+);
+
 -- name: FindChatMessageByClientID :one
 SELECT id, created_at
 FROM messaging.chat_messages

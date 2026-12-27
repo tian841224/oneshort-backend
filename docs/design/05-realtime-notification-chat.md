@@ -133,7 +133,7 @@ worker（leader）的 outbox 派送者：
 |---|---|---|
 | `subscribe` | `{"op":"subscribe","ref":"r1","room":"party:…"}` | `{"op":"ack","ref":"r1"}` |
 | `unsubscribe` | `{"op":"unsubscribe","ref":"r2","room":"party:…"}` | `{"op":"ack","ref":"r2"}` |
-| `chat.send` | `{"op":"chat.send","ref":"r3","room":"lobby","client_msg_id":"<uuid>","body":"…"}`；`room` 只能是 `party:{id}:chat`、`guild:{id}`、`direct:{roomId}`、`lobby`；公會房間改送 `body_html`（見 §4）。大廳與隊伍房可選填 `mention_character_id`（uuid）tag 一位發言人，見 [§4.2](#42-tag-發言人並通知對方) | `{"op":"ack","ref":"r3","data":{"message_id":"…","created_at":"…"}}` |
+| `chat.send` | `{"op":"chat.send","ref":"r3","room":"lobby","client_msg_id":"<uuid>","body":"…"}`；`room` 只能是 `party:{id}:chat`、`guild:{id}`、`direct:{roomId}`、`lobby`；公會房間改送 `body_html`（見 §4）。大廳與隊伍房可選填 `mention_character_id`（uuid）tag 一位發言人，見 [§4.2](#42-tag-發言人並通知對方)。大廳、隊伍與公會房可選填 `sender_character_id`（uuid）核對發言角色，見 [§4.3](#43-核對發言角色) | `{"op":"ack","ref":"r3","data":{"message_id":"…","created_at":"…"}}` |
 
 - `ref`：客戶端自訂的請求代號，用來對應回覆。
 - 已登入者訂閱私密房間時，gateway 在呼叫房間授權前依帳號套用 `ws_subscribe` 限流（每秒 10 次、可突發 30 次，同帳號所有連線共用）；超過時回 `REQUEST_RATE_LIMITED` 與 `retry_after`，不查詢授權。公開房間與匿名訂閱不限流（匿名的授權不查資料庫）。
@@ -232,6 +232,16 @@ worker（leader）的 outbox 派送者：
 - `mention.name` 在讀取時 JOIN `character_profiles_v`，資料表只存角色 ID。被 tag 的訪客清除後，訊息保留，`mention` 變為 `null`。
 - 發言交易先不上鎖查出 tag 對象，再由 `identity.LockCurrentCharacter` 依 ID 升序一起鎖定雙方帳號，兩人同時互相 tag 不會互等。取得鎖後重查一次對象，等候期間已清除的帳號視為不成立。對方是否在隊在同一交易查詢，不鎖對方的席位。對方同時離隊時，仍可能收到離隊前送出的這則通知。
 - 以同一 `client_msg_id` 重送時回原 ack，不重複通知。重送只比對原本的發送角色、房間與本文，不比對 `mention_character_id`。只有空白的訊息不儲存也不通知。發言頻率不變，也不另外限制 tag 次數。
+
+### 4.3 核對發言角色
+
+- 發言角色一律由後端依 session 目前角色決定。玩家可能在別的分頁切換過角色，或在切換時斷線，畫面仍顯示舊角色。`chat.send` 選填 `sender_character_id`，帶上畫面顯示的角色，只用來核對，不能指定發言角色。
+- 適用大廳、隊伍與公會房。私訊固定以開聊時的角色發言（C152），切換角色不影響署名，帶了這個欄位就回 `REQUEST_VALIDATION_FAILED`。值為 `null` 或不是 UUID 也回相同錯誤碼。
+- 沒帶，或與實際發言角色相同時照常發送。不同時拒絕，不儲存、不廣播，也不通知 tag 對象：
+  - `client_msg_id` 還沒有訊息：回 `MESSAGING_CHAT_SENDER_MISMATCH`，沒有 `retry_after`。別人的角色與不存在的角色回應相同，不透露角色是否存在。
+  - `client_msg_id` 已有訊息：回 `MESSAGING_CHAT_CLIENT_ID_CONFLICT`。先前已送達、之後才切換角色時屬於這種情況，前端移除待送訊息並重讀歷史，不能讓玩家再送一次。
+- 核對在發言交易內、鎖定帳號並重驗目前角色與聊天室資格之後進行，核對與儲存使用同一個角色。沒有登入、沒有目前角色、沒有聊天室資格與訊息過長沿用原本的錯誤碼，優先於角色不符。切換後的角色沒有該隊隊聊資格時，重送已送達的訊息同樣回 `ACCESS_FORBIDDEN`。
+- 被拒絕的發言仍計入發言頻率。大廳、隊伍只有空白的訊息不核對角色，照原規則忽略。
 
 ## 5. 事件命名與清單
 
@@ -332,6 +342,7 @@ messaging 向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.ClientO
 - 已關閉隊伍不能聊天，關團時立即清除該隊訊息。
 - 隊伍聊天只發布到聊天房一次。房外提示由前端持續訂閱該房間實現（C34）。
 - 大廳訊息只能經即時連線發送（[design/07](07-api-surface.md)），上限為 2000 字。
+- 大廳、隊伍與公會發言時可附上畫面顯示的角色。和實際發言角色不同就拒絕，不會改用另一個角色發言（C188）。
 
 #### 3.1 大廳發言頻率
 

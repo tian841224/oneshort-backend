@@ -25,6 +25,7 @@ type sendChatRequest struct {
 	Body               opt.Optional[string]    `json:"body" contract:"nonnull" doc:"只用在大廳、隊伍與私訊房，公會房不能帶。去掉前後空白後最多 2000 字，原文不能含 NUL。只有空白的訊息不儲存也不廣播，只回不含 data 的 ack，不計入發言頻率。"`
 	BodyHTML           opt.Optional[string]    `json:"body_html" contract:"nonnull" doc:"只用在公會房。清洗後的 HTML 最多 20000 字，可見文字 1–10000 字。"`
 	MentionCharacterID opt.Optional[uuid.UUID] `json:"mention_character_id" contract:"nonnull" doc:"要 tag 的角色，只用在大廳與隊伍房。對方 24 小時內在同一聊天室發過言才成立，不成立時訊息照常送出，mention 為 null。"`
+	SenderCharacterID  opt.Optional[uuid.UUID] `json:"sender_character_id" contract:"nonnull" doc:"玩家畫面上顯示的發言角色，只用來核對，不能指定發言角色。私訊房不能帶。和實際發言角色不同時不儲存訊息，回 MESSAGING_CHAT_SENDER_MISMATCH。client_msg_id 已有訊息時改回 MESSAGING_CHAT_CLIENT_ID_CONFLICT。"`
 }
 
 // ClientOps 回傳 messaging 的 WebSocket 操作。
@@ -53,6 +54,15 @@ func (req sendChatRequest) mention(kind string) (*uuid.UUID, bool) {
 	}
 	id, ok := req.MentionCharacterID.Value()
 	return &id, ok && (kind == channelLobby || kind == channelParty)
+}
+
+// shownSender 回傳玩家畫面上的發言角色，沒有帶時是 nil。私訊固定以開聊時的角色發言，不能帶。
+func (req sendChatRequest) shownSender(kind string) (*uuid.UUID, bool) {
+	if !req.SenderCharacterID.IsSet() {
+		return nil, true
+	}
+	id, ok := req.SenderCharacterID.Value()
+	return &id, ok && kind != channelDirect
 }
 
 func (req sendChatRequest) channel() (chatChannel, error) {
@@ -101,7 +111,8 @@ func (sendChatOp) RateLimitClass(raw json.RawMessage) ratelimit.Class {
 	}
 	body, contentOK := req.content(channel.kind)
 	_, mentionOK := req.mention(channel.kind)
-	if contentOK && mentionOK && req.ClientMsgID != uuid.Nil && strings.TrimSpace(body) == "" {
+	_, senderOK := req.shownSender(channel.kind)
+	if contentOK && mentionOK && senderOK && req.ClientMsgID != uuid.Nil && strings.TrimSpace(body) == "" {
 		return ""
 	}
 	if channel.kind == channelParty || channel.kind == channelDirect {
@@ -121,10 +132,11 @@ func (h sendChatOp) Handle(ctx context.Context, p principal.Principal, raw json.
 	}
 	body, contentOK := req.content(channel.kind)
 	mention, mentionOK := req.mention(channel.kind)
-	if !contentOK || !mentionOK {
+	shownSender, senderOK := req.shownSender(channel.kind)
+	if !contentOK || !mentionOK || !senderOK {
 		return nil, apperr.ErrValidation
 	}
-	ack, err := h.module.sendMessage(ctx, p, channel, req.ClientMsgID, body, mention)
+	ack, err := h.module.sendMessage(ctx, p, channel, req.ClientMsgID, body, mention, shownSender)
 	if err != nil || ack == nil {
 		return nil, err
 	}
