@@ -79,7 +79,7 @@
 | POST | `/parties/{partyId}/slots` | session | 隊長可新增席位，公會隊伍另允許該公會的會長與幹部。可手動佔位，直接放入自己的角色限隊長，回 201（design/03 §12） |
 | PATCH | `/parties/{partyId}/slots/{slotId}` | session | 隊長可更新席位與切換未佔用席位的 `is_open`，公會隊伍另允許該公會的會長與幹部，回 200（design/03 §12、C158） |
 | DELETE | `/parties/{partyId}/slots/{slotId}` | session | 刪除席位 |
-| GET | `/parties/{partyId}/messages` | session | 在隊帳號及有隊聊資格的看房者，限本次有效起點之後、24 小時內最新 100 則。無權或已關團回 404 `PARTY_NOT_FOUND`。即時訂閱 `party:{id}:chat`，發送走 `chat.send`（C73、C156） |
+| GET | `/parties/{partyId}/messages` | session | 在隊帳號及有隊聊資格的看房者，限本次有效起點之後、24 小時內最新 100 則。無權或已關團回 404 `PARTY_NOT_FOUND`。每則的 `mention` 為 `{id, name}` 或 `null`。即時訂閱 `party:{id}:chat`，發送走 `chat.send`（C73、C156、C186） |
 | GET | `/parties/{partyId}/guide` | session | 隊伍攻略與 widget 狀態 |
 | PUT | `/parties/{partyId}/guide/states/{widgetId}` | session | 更新 widget 狀態（`base_revision`） |
 | GET | `/me/applications` | session | 帳號所有角色的待審申請（可帶 `party_id`），附 `party` 摘要。公會隊伍附 `guild_id` 並限現任會員。包含隱藏房，不因此開放詳情 |
@@ -98,10 +98,10 @@
 | PATCH | `/me/notifications` | session | 批次更新：`{read: true}` = 全部標記已讀 |
 | DELETE | `/me/notifications/{notificationId}` | session | 刪除 |
 | DELETE | `/me/notifications` | session | `?status=read` 刪除所有已讀 |
-| GET | `/lobby/messages` | public | 大廳聊天歷史，最新 100 則、最多 24 小時（發送走 WebSocket `chat.send`） |
+| GET | `/lobby/messages` | public | 大廳聊天歷史，最新 100 則、最多 24 小時（發送走 WebSocket `chat.send`）。每則的 `mention` 為 `{id, name}` 或 `null`（C186） |
 | POST | `/me/direct-rooms` | session | 以對方 `character_id` 建立或取得帳號間唯一聊天室。回 200 與清單單筆，已離開的組合回 409 `MESSAGING_DIRECT_CLOSED` |
 | GET | `/me/direct-rooms` | session | 依 `updated_at, id` 倒序，以 `limit,cursor` 翻頁。`items[]` 含 `id, peer{id,player_code,name,job_class_id,level}, peer_left, unread_count, updated_at`。訪客清除後 `peer` 為 null |
-| GET | `/me/direct-rooms/{roomId}/messages` | session | 本人未離開即可往前查 7 天內的 `message_id, sender, body, created_at`。每頁由舊到新。兩種清單皆回 `items, next_cursor` |
+| GET | `/me/direct-rooms/{roomId}/messages` | session | 本人未離開即可往前查 7 天內的 `message_id, sender, body, mention, created_at`，`mention` 固定為 `null`。每頁由舊到新。兩種清單皆回 `items, next_cursor` |
 | PATCH | `/me/direct-rooms/{roomId}/read` | session | `message_id` 為正整數的十進位字串，推進本帳號已讀位置，回 204。對方已離開後仍可標記 |
 | DELETE | `/me/direct-rooms/{roomId}` | session | 本人離開，重複操作回 204。雙方永久停止收送，另一方仍能查閱舊訊息及離開 |
 
@@ -142,7 +142,7 @@
 
 ### moderation
 
-**尚未開放的端點**　私訊的五條路由、`/stats/online-characters`、問題回報的兩條路由與 `/stats/summary`，目前只在整合測試掛載。一般啟動的本機、Demo 和正式環境都沒有這些路由。下列存取等級與回應是前端接入時的契約（C127、C141）。
+**尚未開放的端點**　私訊的五條路由、問題回報的兩條路由與 `/stats/summary`，目前只在整合測試掛載。一般啟動的本機、Demo 和正式環境都沒有這些路由。下列存取等級與回應是前端接入時的契約（C127、C141）。
 
 本服務不提供管理路由，公告、跑馬燈與回報由獨立後台管理（C182）。
 
@@ -170,11 +170,11 @@
 | Method | Path | 存取 | 說明 |
 |---|---|---|---|
 | GET | `/stats/online` | public | 目前在線連線數（`{"online_count"}`；Redis 異常時降級回 `0`） |
-| GET | `/stats/online-characters` | public | 前端接入前僅整合測試掛載。線上角色依 ID 升序，`name, job_class_id, min_level, max_level` 先篩選再以 `limit,cursor` 分頁。`items[]` 只含 `id, player_code, name, job_class_id, level`，另有 `next_cursor`。無法讀取回 503 `STATS_PRESENCE_UNAVAILABLE` |
+| GET | `/stats/online-characters` | public | 線上角色依 ID 升序，`name, job_class_id, min_level, max_level` 先篩選再以 `limit,cursor` 分頁。`items[]` 只含 `id, player_code, name, job_class_id, level`，另有 `next_cursor`。無法讀取回 503 `STATS_PRESENCE_UNAVAILABLE` |
 | GET | `/stats/summary` | public | 僅回 `total_users`，約每分鐘更新。前端接入前僅整合測試掛載 |
 | GET | `/livez`、`/readyz` | — | 存活、就緒（不在 `/api/v3` 下） |
 | GET | `/metrics` | — | Prometheus（非本機需 bearer token） |
-| GET | `/ws` | — | WebSocket 客戶端操作 `subscribe`、`unsubscribe`、`chat.send`（見 design/05 §2.3）。`chat.send` 是唯一的聊天發送方式。私訊用 `direct:{roomId}` 送 `body`，收到 `direct.room_changed` 後重讀清單。隊伍用 `party:{id}:chat`，以目前選取的在隊角色發言。公會用 `guild:{id}`，限現任成員以目前角色傳送 `body_html`，原文含 U+0000 回 `REQUEST_VALIDATION_FAILED` |
+| GET | `/ws` | — | WebSocket 客戶端操作 `subscribe`、`unsubscribe`、`chat.send`（見 design/05 §2.3）。`chat.send` 是唯一的聊天發送方式。大廳與隊伍房可選填 `mention_character_id` tag 一位發言人（C186）。私訊用 `direct:{roomId}` 送 `body`，收到 `direct.room_changed` 後重讀清單。隊伍用 `party:{id}:chat`，以目前選取的在隊角色發言。公會用 `guild:{id}`，限現任成員以目前角色傳送 `body_html`，原文含 U+0000 回 `REQUEST_VALIDATION_FAILED` |
 
 ## 2. 不實作
 

@@ -25,11 +25,12 @@ type sessionLocker interface {
 }
 
 type chatSenderResolver interface {
-	LockCurrentCharacter(context.Context, db.Tx, principal.Principal) (uuid.UUID, error)
+	LockCurrentCharacter(context.Context, db.Tx, principal.Principal, ...uuid.UUID) (uuid.UUID, error)
 }
 
 type partyChat interface {
 	GetChatAfterID(context.Context, db.Querier, uuid.UUID, principal.Principal) (int64, error)
+	HasMember(context.Context, db.Querier, uuid.UUID, uuid.UUID, principal.Kind) (bool, error)
 	LockChatSender(context.Context, db.Tx, uuid.UUID, uuid.UUID, uuid.UUID) error
 }
 

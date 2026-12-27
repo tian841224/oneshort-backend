@@ -8,6 +8,7 @@ package app_test
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"reflect"
 	"slices"
@@ -349,9 +350,12 @@ func nonNullChat(t *testing.T) map[string]nonNullCase {
 		}
 	}
 	require.NotNil(t, op)
-	send := func(room, name string) func(*testing.T, any) nonNullOutcome {
+	sendWith := func(room, name string, fields map[string]any) func(*testing.T, any) nonNullOutcome {
 		return func(t *testing.T, v any) nonNullOutcome {
-			raw, err := json.Marshal(map[string]any{"room": room, "client_msg_id": uuid.NewString(), name: v})
+			request := map[string]any{"room": room, "client_msg_id": uuid.NewString()}
+			maps.Copy(request, fields)
+			request[name] = v
+			raw, err := json.Marshal(request)
 			require.NoError(t, err)
 			_, err = op.Handle(t.Context(), p, raw)
 			if err == nil {
@@ -362,7 +366,13 @@ func nonNullChat(t *testing.T) map[string]nonNullCase {
 			return nonNullOutcome{status: e.Kind.HTTPStatus(), code: e.Code}
 		}
 	}
+	send := func(room, name string) func(*testing.T, any) nonNullOutcome { return sendWith(room, name, nil) }
 	return map[string]nonNullCase{
+		"WS chat.send .mention_character_id": {
+			send:  sendWith(realtime.RoomLobby, "mention_character_id", map[string]any{"body": "嗨"}),
+			valid: leader.characterID, ok: http.StatusOK,
+			status: http.StatusBadRequest, code: apperr.CodeRequestValidationFailed,
+		},
 		"WS chat.send .body": {
 			send: send(realtime.RoomLobby, "body"), valid: "嗨", ok: http.StatusOK,
 			status: http.StatusBadRequest, code: apperr.CodeRequestValidationFailed,

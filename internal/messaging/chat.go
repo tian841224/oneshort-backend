@@ -79,8 +79,8 @@ func prepareChatContent(kind, body string) (*chatContent, error) {
 	return &chatContent{text: &body}, nil
 }
 
-func (m *Module) lockChatSender(ctx context.Context, tx db.Tx, p principal.Principal, channel chatChannel) (uuid.UUID, error) {
-	senderID, err := m.chatSender.LockCurrentCharacter(ctx, tx, p)
+func (m *Module) lockChatSender(ctx context.Context, tx db.Tx, p principal.Principal, channel chatChannel, related ...uuid.UUID) (uuid.UUID, error) {
+	senderID, err := m.chatSender.LockCurrentCharacter(ctx, tx, p, related...)
 	if err != nil {
 		return uuid.Nil, err
 	}
@@ -101,7 +101,7 @@ func (m *Module) lockChatSender(ctx context.Context, tx db.Tx, p principal.Princ
 	return senderID, nil
 }
 
-func (m *Module) sendMessage(ctx context.Context, p principal.Principal, channel chatChannel, clientID uuid.UUID, body string) (*messageAck, error) {
+func (m *Module) sendMessage(ctx context.Context, p principal.Principal, channel chatChannel, clientID uuid.UUID, body string, mentionID *uuid.UUID) (*messageAck, error) {
 	if !p.HasSession() {
 		return nil, apperr.ErrSessionRequired
 	}
@@ -113,7 +113,7 @@ func (m *Module) sendMessage(ctx context.Context, p principal.Principal, channel
 		return nil, err
 	}
 	if m.chatSender == nil || m.publisher == nil || (channel.kind == channelParty && m.parties == nil) ||
-		(channel.kind == channelGuild && m.guilds == nil) {
+		(channel.kind == channelGuild && m.guilds == nil) || (mentionID != nil && m.sessions == nil) {
 		return nil, apperr.ErrInternal
 	}
 
@@ -121,11 +121,12 @@ func (m *Module) sendMessage(ctx context.Context, p principal.Principal, channel
 	var event *events.ChatMessageCreated
 	err = m.tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
 		var senderID, peerID uuid.UUID
+		var mention *chatMention
 		var err error
 		if channel.kind == channelDirect {
 			senderID, peerID, err = m.lockDirectSender(ctx, tx, p, *channel.id)
 		} else {
-			senderID, err = m.lockChatSender(ctx, tx, p, channel)
+			senderID, mention, err = m.lockSenderAndMention(ctx, tx, p, channel, mentionID)
 		}
 		if err != nil {
 			return err
@@ -133,12 +134,13 @@ func (m *Module) sendMessage(ctx context.Context, p principal.Principal, channel
 		q := sqlcgen.New(tx)
 		inserted, err := q.InsertChatMessage(ctx, sqlcgen.InsertChatMessageParams{
 			ChannelType: channel.kind, ChannelID: channel.id,
-			SenderCharacterID: senderID,
-			ClientMsgID:       clientID,
-			Body:              content.text,
-			BodyHtml:          content.html,
-			BodyHtmlSha256:    content.htmlHash,
-			CreatedAt:         m.clock.Now().UTC(),
+			SenderCharacterID:  senderID,
+			ClientMsgID:        clientID,
+			Body:               content.text,
+			BodyHtml:           content.html,
+			BodyHtmlSha256:     content.htmlHash,
+			MentionCharacterID: mention.characterID(),
+			CreatedAt:          m.clock.Now().UTC(),
 		})
 		if db.IsNoRows(err) {
 			existing, err := q.FindChatMessageByClientID(ctx, sqlcgen.FindChatMessageByClientIDParams{
@@ -167,6 +169,9 @@ func (m *Module) sendMessage(ctx context.Context, p principal.Principal, channel
 				return err
 			}
 		}
+		if err := m.notifyMention(ctx, tx, p, channel, senderID, mention); err != nil {
+			return err
+		}
 		senders, err := q.FindActorProfilesByIDs(ctx, []uuid.UUID{senderID})
 		if err != nil {
 			return fmt.Errorf("查詢聊天發送角色: %w", err)
@@ -178,7 +183,8 @@ func (m *Module) sendMessage(ctx context.Context, p principal.Principal, channel
 		result := newMessageAck(inserted.ID, inserted.CreatedAt)
 		ack, event = result, &events.ChatMessageCreated{
 			MessageID: result.MessageID, CreatedAt: result.CreatedAt,
-			Sender: events.ChatSender{ID: senderID, PlayerCode: sender.PlayerCode, Name: sender.Name, JobClassID: sender.JobClassID, Level: sender.Level},
+			Sender:  events.ChatSender{ID: senderID, PlayerCode: sender.PlayerCode, Name: sender.Name, JobClassID: sender.JobClassID, Level: sender.Level},
+			Mention: mention.payload(),
 		}
 		if content.html != nil {
 			event.BodyHTML = *content.html
@@ -246,10 +252,14 @@ func (m *Module) listPartyMessages(ctx context.Context, p principal.Principal, p
 
 func textMessage(row sqlcgen.ListRecentLobbyMessagesRow) events.ChatMessageCreated {
 	ack := newMessageAck(row.ID, row.CreatedAt)
-	return events.ChatMessageCreated{
+	message := events.ChatMessageCreated{
 		MessageID: ack.MessageID, Body: *row.Body, CreatedAt: ack.CreatedAt,
 		Sender: events.ChatSender{ID: row.SenderID, PlayerCode: row.PlayerCode, Name: row.SenderName, JobClassID: row.JobClassID, Level: row.Level},
 	}
+	if row.MentionID != nil {
+		message.Mention = &events.ChatMention{ID: *row.MentionID, Name: *row.MentionName}
+	}
+	return message
 }
 
 type guildChatCursor struct {

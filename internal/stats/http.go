@@ -22,7 +22,7 @@ func (m *Module) Routes() []httpx.Route {
 	}
 }
 
-// OnlineCharacterRoutes 由組裝端另行掛載公開角色名單。
+// OnlineCharacterRoutes 回傳公開的線上角色名單路由。
 func (m *Module) OnlineCharacterRoutes() []httpx.Route {
 	return []httpx.Route{
 		{

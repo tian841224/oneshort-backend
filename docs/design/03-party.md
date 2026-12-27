@@ -263,6 +263,7 @@ covers:
 | `OnGuestExpired(ctx, tx, accountID) (leftParty bool, cancelledApplications int, err error)` | identity | 呼叫端已鎖定訪客帳號。沿用同一交易結束隊伍身分，回傳是否實際離隊及這次取消的待審數（C84、C85） |
 | `GetMemberCapabilities(ctx, q, partyID, principal)` | messaging、guide、realtime 房間授權 | 回傳 `{IsMember, IsManager, IsVisitor, HasPendingApplication}` |
 | `GetChatAfterID(ctx, q, partyID, principal)` | messaging | 在讀取訊息的同一份快照中確認成員或看房者的隊聊資格，回傳不含在結果內的訊息編號下界。無資格時回 `PARTY_NOT_FOUND` |
+| `HasMember(ctx, q, partyID, accountID, kind)` | messaging | 在發言交易內確認 tag 對象的帳號是否仍有角色在該隊，看房者不算。不需要對方的工作階段，也不鎖定席位 |
 | `LockChatSender(ctx, tx, partyID, accountID, characterID)` | messaging | 在發言交易中依序鎖定目前角色、公會資格（如適用）與成員或看房者的發言資格，已關團或不符資格回 `ACCESS_FORBIDDEN` |
 | `Rooms()` | app、realtime | 提供 `party` 前綴的 `RoomAuthorizer`。狀態與隊聊共用 `GetMemberCapabilities`，隊聊另回傳訊息起點，詳見 §7、§14 |
 | `party.character_participation_v` | identity | 供訪客清除查詢角色參與過的隊伍。每筆有角色的成員紀錄提供 `character_id, closed_at`，包含已離隊者，尚未關團時 `closed_at` 為空 |

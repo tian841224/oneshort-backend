@@ -51,6 +51,50 @@ func (q *Queries) DeletePartiesChat(ctx context.Context, partyIds []uuid.UUID) e
 	return err
 }
 
+const findChatMention = `-- name: FindChatMention :one
+SELECT c.id, c.name, c.account_id, c.account_kind
+FROM identity.character_profiles_v AS c
+WHERE c.id = $1
+  AND EXISTS (
+      SELECT 1 FROM messaging.chat_messages AS m
+      WHERE m.sender_character_id = c.id
+        AND m.channel_type = $2 AND m.channel_id IS NOT DISTINCT FROM $3::uuid
+        AND m.created_at > $4::timestamptz
+  )
+`
+
+type FindChatMentionParams struct {
+	CharacterID uuid.UUID
+	ChannelType string
+	ChannelID   *uuid.UUID
+	Cutoff      time.Time
+}
+
+type FindChatMentionRow struct {
+	ID          uuid.UUID
+	Name        string
+	AccountID   uuid.UUID
+	AccountKind string
+}
+
+// 只有可見期間內在同一聊天室發過言的角色才能被 tag。
+func (q *Queries) FindChatMention(ctx context.Context, arg FindChatMentionParams) (FindChatMentionRow, error) {
+	row := q.db.QueryRow(ctx, findChatMention,
+		arg.CharacterID,
+		arg.ChannelType,
+		arg.ChannelID,
+		arg.Cutoff,
+	)
+	var i FindChatMentionRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.AccountID,
+		&i.AccountKind,
+	)
+	return i, err
+}
+
 const findChatMessageByClientID = `-- name: FindChatMessageByClientID :one
 SELECT id, created_at
 FROM messaging.chat_messages
@@ -92,22 +136,25 @@ func (q *Queries) FindChatMessageByClientID(ctx context.Context, arg FindChatMes
 const insertChatMessage = `-- name: InsertChatMessage :one
 
 INSERT INTO messaging.chat_messages
-    (channel_type, channel_id, sender_character_id, client_msg_id, body, body_html, body_html_sha256, created_at)
+    (channel_type, channel_id, sender_character_id, client_msg_id, body, body_html, body_html_sha256,
+     mention_character_id, created_at)
 VALUES ($1, $2, $3, $4,
-        $5, $6, $7, $8)
+        $5, $6, $7,
+        $8, $9)
 ON CONFLICT ON CONSTRAINT chat_messages_client_msg_uq DO NOTHING
 RETURNING id, created_at
 `
 
 type InsertChatMessageParams struct {
-	ChannelType       string
-	ChannelID         *uuid.UUID
-	SenderCharacterID uuid.UUID
-	ClientMsgID       uuid.UUID
-	Body              *string
-	BodyHtml          *string
-	BodyHtmlSha256    []byte
-	CreatedAt         time.Time
+	ChannelType        string
+	ChannelID          *uuid.UUID
+	SenderCharacterID  uuid.UUID
+	ClientMsgID        uuid.UUID
+	Body               *string
+	BodyHtml           *string
+	BodyHtmlSha256     []byte
+	MentionCharacterID *uuid.UUID
+	CreatedAt          time.Time
 }
 
 type InsertChatMessageRow struct {
@@ -125,6 +172,7 @@ func (q *Queries) InsertChatMessage(ctx context.Context, arg InsertChatMessagePa
 		arg.Body,
 		arg.BodyHtml,
 		arg.BodyHtmlSha256,
+		arg.MentionCharacterID,
 		arg.CreatedAt,
 	)
 	var i InsertChatMessageRow
@@ -209,9 +257,10 @@ func (q *Queries) ListRecentGuildMessages(ctx context.Context, arg ListRecentGui
 
 const listRecentLobbyMessages = `-- name: ListRecentLobbyMessages :many
 SELECT m.id, m.body, m.created_at, c.id AS sender_id, c.name AS sender_name, c.player_code,
-       c.job_class_id, c.level
+       c.job_class_id, c.level, t.id AS mention_id, t.name AS mention_name
 FROM messaging.chat_messages AS m
 JOIN identity.character_profiles_v AS c ON c.id = m.sender_character_id
+LEFT JOIN identity.character_profiles_v AS t ON t.id = m.mention_character_id
 WHERE m.channel_type = 'LOBBY' AND m.channel_id IS NULL
   AND m.created_at > $1::timestamptz
 ORDER BY m.created_at DESC, m.id DESC
@@ -219,14 +268,16 @@ LIMIT 100
 `
 
 type ListRecentLobbyMessagesRow struct {
-	ID         int64
-	Body       *string
-	CreatedAt  time.Time
-	SenderID   uuid.UUID
-	SenderName string
-	PlayerCode *string
-	JobClassID int16
-	Level      int16
+	ID          int64
+	Body        *string
+	CreatedAt   time.Time
+	SenderID    uuid.UUID
+	SenderName  string
+	PlayerCode  *string
+	JobClassID  int16
+	Level       int16
+	MentionID   *uuid.UUID
+	MentionName *string
 }
 
 func (q *Queries) ListRecentLobbyMessages(ctx context.Context, cutoff time.Time) ([]ListRecentLobbyMessagesRow, error) {
@@ -247,6 +298,8 @@ func (q *Queries) ListRecentLobbyMessages(ctx context.Context, cutoff time.Time)
 			&i.PlayerCode,
 			&i.JobClassID,
 			&i.Level,
+			&i.MentionID,
+			&i.MentionName,
 		); err != nil {
 			return nil, err
 		}
@@ -260,9 +313,10 @@ func (q *Queries) ListRecentLobbyMessages(ctx context.Context, cutoff time.Time)
 
 const listRecentPartyMessages = `-- name: ListRecentPartyMessages :many
 SELECT m.id, m.body, m.created_at, c.id AS sender_id, c.name AS sender_name, c.player_code,
-       c.job_class_id, c.level
+       c.job_class_id, c.level, t.id AS mention_id, t.name AS mention_name
 FROM messaging.chat_messages AS m
 JOIN identity.character_profiles_v AS c ON c.id = m.sender_character_id
+LEFT JOIN identity.character_profiles_v AS t ON t.id = m.mention_character_id
 WHERE m.channel_type = 'PARTY' AND m.channel_id = $1::uuid
   AND m.id > $2::bigint AND m.created_at > $3::timestamptz
 ORDER BY m.created_at DESC, m.id DESC
@@ -276,14 +330,16 @@ type ListRecentPartyMessagesParams struct {
 }
 
 type ListRecentPartyMessagesRow struct {
-	ID         int64
-	Body       *string
-	CreatedAt  time.Time
-	SenderID   uuid.UUID
-	SenderName string
-	PlayerCode *string
-	JobClassID int16
-	Level      int16
+	ID          int64
+	Body        *string
+	CreatedAt   time.Time
+	SenderID    uuid.UUID
+	SenderName  string
+	PlayerCode  *string
+	JobClassID  int16
+	Level       int16
+	MentionID   *uuid.UUID
+	MentionName *string
 }
 
 func (q *Queries) ListRecentPartyMessages(ctx context.Context, arg ListRecentPartyMessagesParams) ([]ListRecentPartyMessagesRow, error) {
@@ -304,6 +360,8 @@ func (q *Queries) ListRecentPartyMessages(ctx context.Context, arg ListRecentPar
 			&i.PlayerCode,
 			&i.JobClassID,
 			&i.Level,
+			&i.MentionID,
+			&i.MentionName,
 		); err != nil {
 			return nil, err
 		}

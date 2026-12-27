@@ -20,10 +20,11 @@ type sendChatOp struct{ module *Module }
 
 // sendChatRequest 不經 Gin 綁定；binding tag 只供契約標示必填，實際驗證在 channel() 與 sendMessage。
 type sendChatRequest struct {
-	Room        string               `json:"room" binding:"required"`
-	ClientMsgID uuid.UUID            `json:"client_msg_id" binding:"required"`
-	Body        opt.Optional[string] `json:"body" contract:"nonnull" doc:"只用在大廳、隊伍與私訊房，公會房不能帶。去掉前後空白後最多 2000 字，原文不能含 NUL。只有空白的訊息不儲存也不廣播，只回不含 data 的 ack，不計入發言頻率。"`
-	BodyHTML    opt.Optional[string] `json:"body_html" contract:"nonnull" doc:"只用在公會房。清洗後的 HTML 最多 20000 字，可見文字 1–10000 字。"`
+	Room               string                  `json:"room" binding:"required"`
+	ClientMsgID        uuid.UUID               `json:"client_msg_id" binding:"required"`
+	Body               opt.Optional[string]    `json:"body" contract:"nonnull" doc:"只用在大廳、隊伍與私訊房，公會房不能帶。去掉前後空白後最多 2000 字，原文不能含 NUL。只有空白的訊息不儲存也不廣播，只回不含 data 的 ack，不計入發言頻率。"`
+	BodyHTML           opt.Optional[string]    `json:"body_html" contract:"nonnull" doc:"只用在公會房。清洗後的 HTML 最多 20000 字，可見文字 1–10000 字。"`
+	MentionCharacterID opt.Optional[uuid.UUID] `json:"mention_character_id" contract:"nonnull" doc:"要 tag 的角色，只用在大廳與隊伍房。對方 24 小時內在同一聊天室發過言才成立，不成立時訊息照常送出，mention 為 null。"`
 }
 
 // ClientOps 回傳 messaging 的 WebSocket 操作。
@@ -43,6 +44,15 @@ func (req sendChatRequest) content(kind string) (string, bool) {
 	}
 	body, ok := req.Body.Value()
 	return body, ok && !req.BodyHTML.IsSet()
+}
+
+// mention 回傳要 tag 的角色，沒有帶時是 nil。大廳與隊伍以外的房間不能 tag。
+func (req sendChatRequest) mention(kind string) (*uuid.UUID, bool) {
+	if !req.MentionCharacterID.IsSet() {
+		return nil, true
+	}
+	id, ok := req.MentionCharacterID.Value()
+	return &id, ok && (kind == channelLobby || kind == channelParty)
 }
 
 func (req sendChatRequest) channel() (chatChannel, error) {
@@ -89,7 +99,9 @@ func (sendChatOp) RateLimitClass(raw json.RawMessage) ratelimit.Class {
 	if channel.kind == channelGuild {
 		return ratelimit.ChatGuild
 	}
-	if body, ok := req.content(channel.kind); ok && req.ClientMsgID != uuid.Nil && strings.TrimSpace(body) == "" {
+	body, contentOK := req.content(channel.kind)
+	_, mentionOK := req.mention(channel.kind)
+	if contentOK && mentionOK && req.ClientMsgID != uuid.Nil && strings.TrimSpace(body) == "" {
 		return ""
 	}
 	if channel.kind == channelParty || channel.kind == channelDirect {
@@ -107,11 +119,12 @@ func (h sendChatOp) Handle(ctx context.Context, p principal.Principal, raw json.
 	if err != nil {
 		return nil, err
 	}
-	body, ok := req.content(channel.kind)
-	if !ok {
+	body, contentOK := req.content(channel.kind)
+	mention, mentionOK := req.mention(channel.kind)
+	if !contentOK || !mentionOK {
 		return nil, apperr.ErrValidation
 	}
-	ack, err := h.module.sendMessage(ctx, p, channel, req.ClientMsgID, body)
+	ack, err := h.module.sendMessage(ctx, p, channel, req.ClientMsgID, body, mention)
 	if err != nil || ack == nil {
 		return nil, err
 	}

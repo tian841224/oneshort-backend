@@ -68,7 +68,7 @@ covers:
 
 - `characters_player_code_ck` 限定 `COLLATE "C"` 的 `^[A-Z0-9]{6,8}$`，`characters_player_code_uq` 對所有非空值建立唯一索引。申領代碼時先取得交易鎖，再以完整代碼檢查占用，避免資料庫將衝突鍵值記入日誌。並行申領只有一方成功，其餘回 409 `IDENTITY_PLAYER_CODE_TAKEN`，不透露持有人。見 [ADR-DRAFT-45](../adr/ADR-DRAFT-45-player-code-lock.md)。
 - 訪客與舊角色未填時為 `NULL`，不上線回填。降版若仍有角色持有代碼，migration 會中止，避免遺失資料。
-- 玩家代碼是公開資料（C181）。凡是顯示角色名稱的回應與即時事件都附 `player_code`，包含隊伍、公會、聊天、私訊、通知、線上角色與本人的角色資料。訪客或尚未填寫時為 `null`。
+- 玩家代碼是公開資料（C181）。凡是顯示角色名稱的回應與即時事件都附 `player_code`，包含隊伍、公會、聊天、私訊、通知、線上角色與本人的角色資料。訪客或尚未填寫時為 `null`。唯一例外是聊天訊息的 `mention`，只含 `id` 與 `name`（C186）。
 - 角色清單與帳號身分核對共用一個 `REPEATABLE READ` 唯讀快照，避免訪客升級之際由舊 session 讀到新會員資料。建角、編輯及切角在冪等重放前重新核對帳號狀態與種類，不符時回 401 `ACCESS_SESSION_REQUIRED`，不回放原回應。這三條路由使用 `player-code-v2` 區分回應版本，其他模組回應含角色資料的寫入路由使用 `player-code-v1`。以同鍵重送舊版操作時回 409 `IDEMPOTENCY_KEY_MISMATCH`，應先重新查詢狀態。
 
 ## 3. Session
@@ -273,11 +273,11 @@ Discord 登入與綁定在帳號鎖之前取該 Discord ID 的共享鎖，獨立
 |---|---|---|
 | `identity` 公開方法（消費端可定義小介面） | `GetCharacterForAction(ctx, q, accountID, characterID)`：驗證角色屬於帳號、未刪除（不上鎖）；`LockCharacterForAction(ctx, tx, accountID, characterID)`：同上並 `FOR SHARE`；`GetAccountKind(ctx, q, accountID)`；`CountMembers(ctx, q)` 統計正式會員（排除歷史上已合併的空殼帳號），含無角色與已封禁的會員（C140） | party、guild、stats |
 | `ListOnlineCharacters(ctx, q, sessionIDs, filter OnlineCharacterFilter)` | 先查 Redis 取得有效 session 的目前角色，再由資料庫讀取公開資料，不可在交易內呼叫。Redis 連不上時回錯誤。依角色 ID 去重並升序分頁。`OnlineCharacterFilter` 可指定名稱、職業、等級上下限、上一頁最後角色 ID 和筆數。`OnlineCharacter` 僅含角色 ID、玩家代碼、名稱、職業與等級 | stats（線上名單） |
-| `FindDirectPeer(ctx, q, characterID)` | 依啟用角色查詢可私訊的帳號，回傳帳號 ID 與是否找到。排除歷史上已合併、過期或封禁的帳號，會員可離線。訪客離線後要等 `identity.guest-expiry` 標記過期才排除，最多延遲約 5 分鐘 | messaging（開聊） |
+| `FindDirectPeer(ctx, q, characterID)` | 依啟用角色查詢可私訊的帳號，回傳帳號 ID 與是否找到。排除歷史上已合併、過期或封禁的帳號，會員可離線。訪客離線後要等 `identity.guest-expiry` 標記過期才排除，最多延遲約 5 分鐘 | messaging（開聊、判斷聊天 tag 對象能否收到通知） |
 | `MaxCharacterNameLen` | 角色名稱的長度上限，供 stats 的契約測試核對請求欄位宣告的數字 | stats（測試） |
 | `identity.direct_peers_v(id)` | 排除已結束的訪客與歷史上已合併的帳號。目前沒有查詢使用；個別角色收送資格由身分方法重驗 | messaging |
 | `HasDirectCharacter(ctx, q, accountID)` | 依相同帳號條件確認仍有任一啟用角色，允許初次開聊的角色已停用 | messaging（私訊發言） |
-| `LockCurrentCharacter(ctx, tx, principal)` | 發言交易以 `FOR NO KEY UPDATE` 鎖帳號，取得鎖後重驗帳號存續狀態與目前啟用角色。此鎖允許入隊交易檢查通知收件帳號的外鍵 | messaging（大廳、隊伍與公會聊天的發言及重送） |
+| `LockCurrentCharacter(ctx, tx, principal, related...)` | 發言交易以 `FOR NO KEY UPDATE` 鎖帳號，有 tag 對象時依 ID 升序一起鎖定對方帳號，取得鎖後重驗帳號存續狀態與目前啟用角色。此鎖允許入隊交易檢查通知收件帳號的外鍵 | messaging（大廳、隊伍與公會聊天的發言及重送） |
 | `GetCurrentPrincipal(ctx, q, principal)` | 在呼叫端的讀取快照重新核對帳號存續、身分種類與目前角色歸屬，不重查 session。允許沒有目前角色，帳號已結束或種類不符回 401 | messaging（私訊清單、歷史與訂閱）、moderation（已登入回報者的重放授權） |
 | `LockSession(ctx, tx, principal)` | 在呼叫端交易以 `FOR NO KEY UPDATE` 鎖定帳號，讓取得隊伍鎖的交易仍可完成通知收件帳號的外鍵檢查。取得鎖後重驗帳號存續狀態與身分種類，回傳最新 Principal。允許沒有目前角色 | messaging（通知異動、私訊已讀與離開）、guild（公會、成員、公告、配對設定與建立草案）、party（隊伍操作）、moderation（已登入者提交回報）、identity（`LockOwnedCharacter`、`LockOwnedCharacters`） |
 | `LockSessionWithAccounts(ctx, tx, principal, related)` | 單一語句依 ID 升序用 `FOR NO KEY UPDATE` 鎖住操作者和相關帳號，再驗證操作者的帳號，等候期間結束就回 401 `ACCESS_SESSION_REQUIRED`。成功時回傳最新 Principal。呼叫端重讀其他帳號的角色歸屬。見 [ADR-DRAFT-21](../adr/ADR-DRAFT-21-session-lock-and-party-notifications.md) | messaging（私訊開聊與發言）、party（審核申請、預約改即時）、guild（確認配對草案，含幹部換人） |

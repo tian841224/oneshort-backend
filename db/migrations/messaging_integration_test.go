@@ -187,6 +187,60 @@ func TestGuildChatMigration(t *testing.T) {
 	require.Equal(t, 1, count)
 }
 
+// chatMentionPreviousVersion 是聊天 tag 對象 migration 之前的版本。
+const chatMentionPreviousVersion = 20261225083000
+
+func TestChatMentionMigration(t *testing.T) {
+	pool := identityDB(t)
+	ctx := t.Context()
+	migrator, err := db.NewMigrator(pool)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, migrator.Close()) })
+	require.NoError(t, migrator.DownTo(ctx, chatMentionPreviousVersion))
+	var sender, target uuid.UUID
+	require.NoError(t, inTx(t, pool, func(tx pgx.Tx, f fixture) error {
+		sender, target = f.memberChar, f.guestChar
+		mustExec(t, tx, `INSERT INTO messaging.chat_messages
+			(channel_type, sender_character_id, client_msg_id, body, created_at)
+			VALUES ('LOBBY', $1, $2, '既有訊息', $3)`, sender, newID(), now)
+		return tx.Commit(ctx)
+	}))
+	require.NoError(t, migrator.Up(ctx))
+	mention := func(channel string, channelID *uuid.UUID, target uuid.UUID, body, html *string, hash []byte) error {
+		_, err := pool.Exec(ctx, `INSERT INTO messaging.chat_messages
+			(channel_type, channel_id, sender_character_id, client_msg_id, body, body_html, body_html_sha256, mention_character_id, created_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, channel, channelID, sender, newID(), body, html, hash, target, now)
+		return err
+	}
+	text, roomID := "新訊息", newID()
+	require.NoError(t, mention("LOBBY", nil, target, &text, nil, nil))
+	require.NoError(t, mention("PARTY", &roomID, target, &text, nil, nil))
+	err = mention("DIRECT", &roomID, target, &text, nil, nil)
+	require.True(t, db.IsCheckViolation(err, "chat_messages_mention_ck"), "%v", err)
+	err = mention("GUILD", &roomID, target, nil, &text, token(1))
+	require.True(t, db.IsCheckViolation(err, "chat_messages_mention_ck"), "%v", err)
+	err = mention("LOBBY", nil, newID(), &text, nil, nil)
+	require.True(t, db.IsForeignKeyViolation(err, "chat_messages_mention_character_id_fk"), "%v", err)
+
+	count := func(where string) (n int) {
+		t.Helper()
+		require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM messaging.chat_messages WHERE `+where).Scan(&n))
+		return n
+	}
+	require.Equal(t, 2, count("mention_character_id IS NOT NULL"))
+	require.Equal(t, 1, count("body = '既有訊息' AND mention_character_id IS NULL"))
+	// 角色清除後只移除 tag 對象，別人的訊息要留著。
+	_, err = pool.Exec(ctx, `DELETE FROM identity.accounts WHERE kind = 'GUEST'`)
+	require.NoError(t, err)
+	require.Equal(t, 2, count("body = '新訊息' AND mention_character_id IS NULL"))
+
+	require.NoError(t, mention("LOBBY", nil, sender, &text, nil, nil))
+	require.NoError(t, migrator.DownTo(ctx, chatMentionPreviousVersion))
+	require.Equal(t, 4, count("true"))
+	require.NoError(t, migrator.Up(ctx))
+	require.Equal(t, 4, count("mention_character_id IS NULL"))
+}
+
 // chatClientIDPreviousVersion 是全域聊天識別碼 migration（20261207141529）之前的版本。
 const chatClientIDPreviousVersion = 20261207113000
 
