@@ -65,6 +65,20 @@ func (req sendChatRequest) shownSender(kind string) (*uuid.UUID, bool) {
 	return &id, ok && kind != channelDirect
 }
 
+// chatFields 是通過檢查的發言欄位，沒有帶的選填角色是 nil。
+type chatFields struct {
+	body                 string
+	mention, shownSender *uuid.UUID
+}
+
+// fields 依房間種類檢查所有發言欄位。限流分類與發言處理共用同一個結果，避免兩邊判斷不一致。
+func (req sendChatRequest) fields(kind string) (chatFields, bool) {
+	body, bodyOK := req.content(kind)
+	mention, mentionOK := req.mention(kind)
+	shownSender, senderOK := req.shownSender(kind)
+	return chatFields{body: body, mention: mention, shownSender: shownSender}, bodyOK && mentionOK && senderOK
+}
+
 func (req sendChatRequest) channel() (chatChannel, error) {
 	if req.Room == realtime.RoomLobby {
 		return chatChannel{kind: channelLobby, room: req.Room}, nil
@@ -109,10 +123,7 @@ func (sendChatOp) RateLimitClass(raw json.RawMessage) ratelimit.Class {
 	if channel.kind == channelGuild {
 		return ratelimit.ChatGuild
 	}
-	body, contentOK := req.content(channel.kind)
-	_, mentionOK := req.mention(channel.kind)
-	_, senderOK := req.shownSender(channel.kind)
-	if contentOK && mentionOK && senderOK && req.ClientMsgID != uuid.Nil && strings.TrimSpace(body) == "" {
+	if f, ok := req.fields(channel.kind); ok && req.ClientMsgID != uuid.Nil && strings.TrimSpace(f.body) == "" {
 		return ""
 	}
 	if channel.kind == channelParty || channel.kind == channelDirect {
@@ -130,13 +141,11 @@ func (h sendChatOp) Handle(ctx context.Context, p principal.Principal, raw json.
 	if err != nil {
 		return nil, err
 	}
-	body, contentOK := req.content(channel.kind)
-	mention, mentionOK := req.mention(channel.kind)
-	shownSender, senderOK := req.shownSender(channel.kind)
-	if !contentOK || !mentionOK || !senderOK {
+	f, ok := req.fields(channel.kind)
+	if !ok {
 		return nil, apperr.ErrValidation
 	}
-	ack, err := h.module.sendMessage(ctx, p, channel, req.ClientMsgID, body, mention, shownSender)
+	ack, err := h.module.sendMessage(ctx, p, channel, req.ClientMsgID, f.body, f.mention, f.shownSender)
 	if err != nil || ack == nil {
 		return nil, err
 	}
