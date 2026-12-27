@@ -247,15 +247,16 @@ type IdentityUnliftedAccountBansV struct {
 }
 
 type MessagingChatMessage struct {
-	ID                int64
-	ChannelType       string
-	ChannelID         *uuid.UUID
-	SenderCharacterID uuid.UUID
-	ClientMsgID       uuid.UUID
-	Body              *string
-	BodyHtml          *string
-	CreatedAt         time.Time
-	BodyHtmlSha256    []byte
+	ID                 int64
+	ChannelType        string
+	ChannelID          *uuid.UUID
+	SenderCharacterID  uuid.UUID
+	ClientMsgID        uuid.UUID
+	Body               *string
+	BodyHtml           *string
+	CreatedAt          time.Time
+	BodyHtmlSha256     []byte
+	MentionCharacterID *uuid.UUID
 }
 
 type MessagingDirectRoom struct {

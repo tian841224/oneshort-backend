@@ -136,6 +136,7 @@ func TestNotify_DeliversAllTypesDespiteLegacyPreferences(t *testing.T) {
 		"party.application_accepted", "party.application_rejected", "party.application_auto_cancelled",
 		"guild.join_request_reviewed", "party.application_created", "party.member_joined", "party.member_left",
 		"party.member_kicked", "party.member_removed", "party.closed", "party.idle_warning",
+		"chat.mentioned",
 	}
 	recipients := []principal.Principal{member, guest}
 	var notes []messaging.Notification

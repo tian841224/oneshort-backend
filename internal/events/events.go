@@ -100,13 +100,21 @@ type ChatSender struct {
 	Level      int16     `json:"level"`
 }
 
+// ChatMention 是聊天訊息 tag 的角色，名稱取讀取當下的資料。
+type ChatMention struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
 // ChatMessageCreated 在大廳和隊伍傳送純文字，公會則只傳送清洗後的 HTML。
+// Mention 只在大廳與隊伍聊天可能有值，沒有 tag 或 tag 不成立時是 null。
 type ChatMessageCreated struct {
-	MessageID string     `json:"message_id"`
-	Body      string     `json:"body,omitempty"`
-	BodyHTML  string     `json:"body_html,omitempty"`
-	Sender    ChatSender `json:"sender"`
-	CreatedAt time.Time  `json:"created_at"`
+	MessageID string       `json:"message_id"`
+	Body      string       `json:"body,omitempty"`
+	BodyHTML  string       `json:"body_html,omitempty"`
+	Sender    ChatSender   `json:"sender"`
+	Mention   *ChatMention `json:"mention"`
+	CreatedAt time.Time    `json:"created_at"`
 }
 
 // PartiesChanged 通知公開或所屬公會的隊伍列表有變動，客戶端依 revision 判斷是否重新讀取。

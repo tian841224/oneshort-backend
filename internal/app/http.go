@@ -36,6 +36,7 @@ func (c *Container) mountedRoutes() []httpx.Route {
 	return slices.Concat(
 		c.Catalog.Routes(), c.Identity.Routes(), c.Messaging.Routes(), c.Party.Routes(),
 		c.Guild.Routes(), c.Moderation.Routes(), c.Stats.Routes(),
+		c.Stats.OnlineCharacterRoutes(),
 	)
 }
 

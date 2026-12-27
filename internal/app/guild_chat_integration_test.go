@@ -83,11 +83,13 @@ func TestGuildChat_SendAndRead(t *testing.T) {
 	require.JSONEq(t, fmt.Sprintf(`{"message_id":%q,"created_at":%q}`, ev.ID, created), string(ack.Data))
 	want := fmt.Sprintf(`{"message_id":%q,"created_at":%q,"body_html":%q,"sender":{"id":%q,"player_code":%q,"name":"玩家GCMEM","job_class_id":100,"level":70}}`,
 		ev.ID, created, clean, member.characterID, s.playerCode(t, member.characterID))
-	require.JSONEq(t, want, string(ev.Data))
+	// 事件與大廳、隊伍共用格式，公會訊息的 mention 固定是 null。
+	wantEvent := strings.Replace(want, `{"message_id"`, `{"mention":null,"message_id"`, 1)
+	require.JSONEq(t, wantEvent, string(ev.Data))
 	received := readWSUntil(t, leavingReader, func(e realtime.WireEvent) bool { return e.Type == "chat.message_created" })
 	require.Equal(t, ev.ID, received.ID)
 	require.Equal(t, room, received.Room)
-	require.JSONEq(t, want, string(received.Data))
+	require.JSONEq(t, wantEvent, string(received.Data))
 	s.requireGuildCount(t, 1, `SELECT count(*) FROM messaging.chat_messages
 		WHERE client_msg_id=$1 AND body IS NULL AND body_html=$2
 		  AND body_html_sha256=sha256(convert_to($3, 'UTF8'))`, key, clean, raw)

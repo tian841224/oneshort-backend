@@ -2,11 +2,30 @@
 
 -- name: InsertChatMessage :one
 INSERT INTO messaging.chat_messages
-    (channel_type, channel_id, sender_character_id, client_msg_id, body, body_html, body_html_sha256, created_at)
+    (channel_type, channel_id, sender_character_id, client_msg_id, body, body_html, body_html_sha256,
+     mention_character_id, created_at)
 VALUES (sqlc.arg(channel_type), sqlc.narg(channel_id), sqlc.arg(sender_character_id), sqlc.arg(client_msg_id),
-        sqlc.narg(body), sqlc.narg(body_html), sqlc.narg(body_html_sha256), sqlc.arg(created_at))
+        sqlc.narg(body), sqlc.narg(body_html), sqlc.narg(body_html_sha256),
+        sqlc.narg(mention_character_id), sqlc.arg(created_at))
 ON CONFLICT ON CONSTRAINT chat_messages_client_msg_uq DO NOTHING
 RETURNING id, created_at;
+
+-- name: FindChatMention :one
+-- 只有可見期間內在同一聊天室發過言的角色才能被 tag。
+SELECT c.id, c.name, c.account_id, c.account_kind
+FROM identity.character_profiles_v AS c
+WHERE c.id = sqlc.arg(character_id)
+  AND EXISTS (
+      SELECT 1 FROM messaging.chat_messages AS m
+      WHERE m.sender_character_id = c.id
+        AND m.channel_type = sqlc.arg(channel_type) AND m.channel_id IS NOT DISTINCT FROM sqlc.narg(channel_id)::uuid
+        AND m.created_at > sqlc.arg(cutoff)::timestamptz
+  );
+
+-- name: HasChatClientID :one
+SELECT EXISTS (
+    SELECT 1 FROM messaging.chat_messages WHERE client_msg_id = sqlc.arg(client_msg_id)
+);
 
 -- name: FindChatMessageByClientID :one
 SELECT id, created_at
@@ -19,9 +38,10 @@ WHERE sender_character_id = sqlc.arg(sender_character_id)
 
 -- name: ListRecentLobbyMessages :many
 SELECT m.id, m.body, m.created_at, c.id AS sender_id, c.name AS sender_name, c.player_code,
-       c.job_class_id, c.level
+       c.job_class_id, c.level, t.id AS mention_id, t.name AS mention_name
 FROM messaging.chat_messages AS m
 JOIN identity.character_profiles_v AS c ON c.id = m.sender_character_id
+LEFT JOIN identity.character_profiles_v AS t ON t.id = m.mention_character_id
 WHERE m.channel_type = 'LOBBY' AND m.channel_id IS NULL
   AND m.created_at > sqlc.arg(cutoff)::timestamptz
 ORDER BY m.created_at DESC, m.id DESC
@@ -29,9 +49,10 @@ LIMIT 100;
 
 -- name: ListRecentPartyMessages :many
 SELECT m.id, m.body, m.created_at, c.id AS sender_id, c.name AS sender_name, c.player_code,
-       c.job_class_id, c.level
+       c.job_class_id, c.level, t.id AS mention_id, t.name AS mention_name
 FROM messaging.chat_messages AS m
 JOIN identity.character_profiles_v AS c ON c.id = m.sender_character_id
+LEFT JOIN identity.character_profiles_v AS t ON t.id = m.mention_character_id
 WHERE m.channel_type = 'PARTY' AND m.channel_id = sqlc.arg(party_id)::uuid
   AND m.id > sqlc.arg(after_id)::bigint AND m.created_at > sqlc.arg(cutoff)::timestamptz
 ORDER BY m.created_at DESC, m.id DESC

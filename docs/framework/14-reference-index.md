@@ -70,6 +70,7 @@
 | 個人通知扁平模組（2.4） | `internal/messaging/notification.go`、`query.go`、`http.go`、`cleanup.go`、`jobs.go`、`db/queries/messaging/notifications.sql` | 跨模組 `Notify` 寫入通知與 `outbox`、`LEFT JOIN character_profiles_v` 讀時取角色、keyset 分頁、每小時 7 天保留清除 |
 | 大廳聊天（2.5） | `internal/messaging/chat.go`、`chat_ws.go`、`db/queries/messaging/chat.sql`、`internal/app/lobby_chat_integration_test.go` | 交易內重驗帳號狀態與目前角色、全域客戶端識別碼去重並核對角色／房間／原文、提交後直接發布，公開歷史讀時 JOIN 並限最新 100 則與 24 小時 |
 | 通知異動與無目前角色的會員授權 | `internal/identity/session.go` 的 `LockSession`、`internal/messaging/notification.go`、`notification_integration_test.go` | 沿用呼叫端交易鎖帳號、重驗帳號狀態，以最新 Principal 經 policy 授權；帳號已結束或身分種類不符時資料維持不變 |
+| 聊天 tag 通知對象 | `internal/messaging/chat_mention.go`、`internal/app/chat_mention_integration_test.go` | 先查對象再依 ID 升序鎖雙方帳號，鎖後重查。訊息、通知與 outbox 在同一交易寫入，測試涵蓋互相 tag、等鎖期間帳號結束與清除 |
 | 訪客身分結束與登入回滾（3.9） | `internal/identity/guest_lifecycle.go`、`internal/app/guest_lifecycle_integration_test.go` | 快速登入與 Discord 登入既有會員共用 `endGuest`。驗證中途失敗、提交失敗與重試，確認原訪客 session、通知與聊天歸屬 |
 | 過期訪客補處理與清除（3.9） | `db/queries/identity/cleanup.sql`、`internal/messaging/guest.go`、`internal/app/guest_lifecycle_integration_test.go`、`party_close_timing_integration_test.go` | 取消已過期訪客遺留的待審申請，清除前重驗訊息與關團名單的保留期限 |
 | 聊天去重約束遷移與資料保留 | `db/migrations/20261207141529_global_chat_client_id.sql`、`messaging_integration_test.go` 的 `TestChatClientIDMigration` | 往返保留訊息；既有重複鍵使升版回滾並保留原約束 |

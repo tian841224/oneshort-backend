@@ -119,3 +119,89 @@ func TestPartyChatRequestValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestChatMentionRequestValidation(t *testing.T) {
+	op := (&messaging.Module{}).ClientOps()[0]
+	actor := principal.Principal{Kind: principal.KindMember, AccountID: uuid.New(), SessionID: uuid.New()}
+	party, direct := realtime.PartyChatRoom(uuid.New()), "direct:"+uuid.NewString()
+	guild := realtime.GuildRoom(uuid.New())
+	for _, tc := range []struct {
+		name        string
+		room, field string
+		body        string
+		mention     any
+		class       ratelimit.Class
+	}{
+		{"公會房帶對象", guild, "body_html", "集合", uuid.New(), ratelimit.ChatGuild},
+		{"公會房帶空值", guild, "body_html", "集合", nil, ratelimit.ChatGuild},
+		{"私訊房帶對象", direct, "body", "訊息", uuid.New(), ratelimit.ChatParty},
+		{"私訊房空白本文帶對象", direct, "body", " ", uuid.New(), ratelimit.ChatParty},
+		{"大廳帶空值", "lobby", "body", "訊息", nil, ratelimit.ChatLobby},
+		{"大廳空白本文帶空值", "lobby", "body", " ", nil, ratelimit.ChatLobby},
+		{"大廳帶錯誤編號", "lobby", "body", "訊息", "abc", ratelimit.ChatLobby},
+		{"隊聊帶錯誤型別", party, "body", "訊息", 7, ratelimit.ChatParty},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw, err := json.Marshal(map[string]any{
+				"room": tc.room, "client_msg_id": uuid.New(), tc.field: tc.body, "mention_character_id": tc.mention,
+			})
+			require.NoError(t, err)
+			require.Equal(t, tc.class, op.RateLimitClass(raw))
+			ack, err := op.Handle(t.Context(), actor, raw)
+			testkit.RequireCode(t, err, "REQUEST_VALIDATION_FAILED")
+			require.Empty(t, ack)
+		})
+	}
+	for _, room := range []string{"lobby", party} {
+		raw, err := json.Marshal(map[string]any{
+			"room": room, "client_msg_id": uuid.New(), "body": " \t ", "mention_character_id": uuid.New(),
+		})
+		require.NoError(t, err)
+		require.Empty(t, op.RateLimitClass(raw))
+		ack, err := op.Handle(t.Context(), actor, raw)
+		require.NoError(t, err)
+		require.Empty(t, ack)
+	}
+}
+
+func TestChatSenderRequestValidation(t *testing.T) {
+	op := (&messaging.Module{}).ClientOps()[0]
+	actor := principal.Principal{Kind: principal.KindMember, AccountID: uuid.New(), SessionID: uuid.New()}
+	party, direct, guild := realtime.PartyChatRoom(uuid.New()), "direct:"+uuid.NewString(), realtime.GuildRoom(uuid.New())
+	for _, tc := range []struct {
+		name        string
+		room, field string
+		body        string
+		sender      any
+		class       ratelimit.Class
+	}{
+		{"大廳帶空值", "lobby", "body", "訊息", nil, ratelimit.ChatLobby},
+		{"大廳空白本文帶空值", "lobby", "body", " ", nil, ratelimit.ChatLobby},
+		{"隊聊帶錯誤編號", party, "body", "訊息", "abc", ratelimit.ChatParty},
+		{"公會房帶錯誤型別", guild, "body_html", "集合", 7, ratelimit.ChatGuild},
+		{"公會房帶空值", guild, "body_html", "集合", nil, ratelimit.ChatGuild},
+		{"私訊房帶角色", direct, "body", "訊息", uuid.New(), ratelimit.ChatParty},
+		{"私訊房空白本文帶角色", direct, "body", " ", uuid.New(), ratelimit.ChatParty},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw, err := json.Marshal(map[string]any{
+				"room": tc.room, "client_msg_id": uuid.New(), tc.field: tc.body, "sender_character_id": tc.sender,
+			})
+			require.NoError(t, err)
+			require.Equal(t, tc.class, op.RateLimitClass(raw))
+			ack, err := op.Handle(t.Context(), actor, raw)
+			testkit.RequireCode(t, err, "REQUEST_VALIDATION_FAILED")
+			require.Empty(t, ack)
+		})
+	}
+	for _, room := range []string{"lobby", party} {
+		raw, err := json.Marshal(map[string]any{
+			"room": room, "client_msg_id": uuid.New(), "body": " \t ", "sender_character_id": uuid.New(),
+		})
+		require.NoError(t, err)
+		require.Empty(t, op.RateLimitClass(raw))
+		ack, err := op.Handle(t.Context(), actor, raw)
+		require.NoError(t, err)
+		require.Empty(t, ack)
+	}
+}

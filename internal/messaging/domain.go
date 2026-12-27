@@ -32,6 +32,8 @@ const (
 	NotifyPartyMemberRemoved NotificationType = "party.member_removed"
 	NotifyPartyClosed        NotificationType = "party.closed"
 	NotifyPartyIdleWarning   NotificationType = "party.idle_warning"
+
+	NotifyChatMentioned NotificationType = "chat.mentioned"
 )
 
 // Valid 回報 t 是否為已登記的合法通知類型。
@@ -39,7 +41,8 @@ func (t NotificationType) Valid() bool {
 	switch t {
 	case NotifyPartyApplicationAccepted, NotifyPartyApplicationRejected, NotifyPartyApplicationAutoCancelled,
 		NotifyGuildJoinRequestReviewed, NotifyPartyApplicationCreated, NotifyPartyMemberJoined, NotifyPartyMemberLeft,
-		NotifyPartyMemberKicked, NotifyPartyMemberRemoved, NotifyPartyClosed, NotifyPartyIdleWarning:
+		NotifyPartyMemberKicked, NotifyPartyMemberRemoved, NotifyPartyClosed, NotifyPartyIdleWarning,
+		NotifyChatMentioned:
 		return true
 	default:
 		return false

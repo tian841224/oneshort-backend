@@ -102,7 +102,10 @@ func (m *Module) directHistory(ctx context.Context, p principal.Principal, id uu
 	}
 	items := make([]events.ChatMessageCreated, len(result.Items))
 	for i, r := range result.Items {
-		items[len(items)-1-i] = textMessage(sqlcgen.ListRecentLobbyMessagesRow(r))
+		items[len(items)-1-i] = textMessage(sqlcgen.ListRecentLobbyMessagesRow{
+			ID: r.ID, Body: r.Body, CreatedAt: r.CreatedAt, SenderID: r.SenderID, SenderName: r.SenderName,
+			PlayerCode: r.PlayerCode, JobClassID: r.JobClassID, Level: r.Level,
+		})
 	}
 	return page.Page[events.ChatMessageCreated]{Items: items, NextCursor: result.NextCursor}, nil
 }

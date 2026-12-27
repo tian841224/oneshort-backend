@@ -1523,3 +1523,12 @@
 - **驗證**　`.github/tests/ai-pr.mjs` 加上採用最新 Sonnet 的斷言，對 `4646cc2` 通過、對 `3430a56` 如預期失敗。actionlint 與一次性 PostgreSQL、Redis 容器內的完整 `make check` 通過。
 - **未完成／已知限制**　模型會隨新版 Sonnet 變動，影響與固定模型的做法見 [ADR-DRAFT-22](../adr/ADR-DRAFT-22-shared-ai-pr-workflow.md#後果)。測試使用模擬的模型清單，真實回應待 PR 執行時確認。
 - **下一步**　從本次 PR 的審查報告結尾確認實際採用的模型，並確認 Actions 紀錄沒有「無法查詢最新的 Sonnet」警告。
+
+## 2026-12-27 — OS-80 tag 發言人與核對發言角色、OS-76 開放線上角色名單
+
+- **分支／PR**　`feat/os-80-chat-mention`，由 `develop` 的 `b4f0d8b` 建立。
+- **完成**　`chat.send` 選填 `mention_character_id`（uuid），`chat.message_created`、`GET /lobby/messages` 與 `GET /parties/{partyId}/messages` 新增必有欄位 `mention`（`{id, name}` 或 `null`），新增通知類型 `chat.mentioned`（`data` 為 `{party_id}`，大廳為 `null`）。新增 migration `20261227145025`：`mention_character_id` 外鍵 `ON DELETE SET NULL`、限定大廳與隊伍的約束，以及外鍵清除用的部分索引。`GET /stats/online-characters` 掛進 `APIRoutes()`。`chat.send` 另有選填 `sender_character_id`（uuid），大廳、隊伍與公會發言時核對畫面顯示的角色，不符回 `MESSAGING_CHAT_SENDER_MISMATCH`。同步 C186～C188、design/02、03、05、06、07 與 framework/04、14。
+- **未完成／已知限制**　私訊、問題回報與統計摘要維持未掛載。公會與私訊的事件、以及未掛載的私訊歷史與大廳共用同一個型別，`mention` 固定為 `null`。`GET /guilds/{guildId}/messages` 沒有這個欄位。
+- **做了哪些小型決定**　雙方帳號以 `LockCurrentCharacter` 依 ID 升序一起上鎖，鎖後重查對象，沿用既有鎖順序，不另寫 ADR。遭封禁的帳號視為已失效，不通知，判斷沿用私訊對象的資格查詢。隊伍聊天只通知仍有角色在隊的帳號，離隊後留在房內看房的人不通知（Tian 確認），同帳號還有其他角色在隊時照常通知。`mention_character_id` 與 `sender_character_id` 送 `null` 依既有選填欄位慣例回 `REQUEST_VALIDATION_FAILED`。私訊固定以開聊時的角色發言，不支援 `sender_character_id`（Tian 確認）。角色不符但 `client_msg_id` 已有訊息時回既有的識別碼衝突，避免玩家重送已送達的訊息。
+- **測試調整**　`TestOnlineCharacters_NotMountedByDefault` 改為驗證各環境預設掛載並可匿名讀取，`newPresenceServer` 改用一般組裝。`TestGuildChat_SendAndRead` 的事件比對加上 `mention: null`，歷史回應的比對不變。
+- **下一步**　前端依契約接入 tag、發言角色核對與線上名單，並容許未知的通知類型。

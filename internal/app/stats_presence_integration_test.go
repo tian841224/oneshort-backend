@@ -18,7 +18,6 @@ import (
 
 	"github.com/tian841224/oneshort-backend/internal/app"
 	"github.com/tian841224/oneshort-backend/internal/identity/discord"
-	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 	"github.com/tian841224/oneshort-backend/internal/platform/config"
 	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
 	"github.com/tian841224/oneshort-backend/internal/testkit"
@@ -33,12 +32,12 @@ type onlineCharactersPage struct {
 
 func newPresenceServer(t *testing.T, c *app.Container) identityServer {
 	t.Helper()
-	h, err := c.HTTPHandlerWithTestRoutes(c.Stats.OnlineCharacterRoutes())
+	h, _, err := c.HTTPHandler()
 	require.NoError(t, err)
 	return startIdentityServer(t, c, h)
 }
 
-func TestOnlineCharacters_NotMountedByDefault(t *testing.T) {
+func TestOnlineCharacters_MountedByDefault(t *testing.T) {
 	c := newContainer(t)
 	for _, env := range []config.Env{config.EnvLocal, config.EnvDemo, config.EnvProduction} {
 		t.Run(string(env), func(t *testing.T) {
@@ -47,9 +46,11 @@ func TestOnlineCharacters_NotMountedByDefault(t *testing.T) {
 			require.NoError(t, err)
 			srv := httptest.NewServer(h)
 			t.Cleanup(srv.Close)
-			r := do(t, srv, http.MethodGet, app.APIPrefix+onlineCharactersPath, origin(frontend))
-			require.Equal(t, http.StatusNotFound, r.status)
-			require.Equal(t, apperr.CodeRequestNotFound, problem(t, r).Code)
+			hdr := origin(frontend)
+			hdr.Set("X-Forwarded-For", randomIP())
+			r := do(t, srv, http.MethodGet, app.APIPrefix+onlineCharactersPath, hdr)
+			require.Equal(t, http.StatusOK, r.status, string(r.body))
+			require.JSONEq(t, `{"items":[],"next_cursor":null}`, string(r.body))
 		})
 	}
 }

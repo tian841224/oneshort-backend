@@ -319,6 +319,7 @@
           "MEDIA_IMAGE_UNREADABLE",
           "MESSAGING_CHAT_CLIENT_ID_CONFLICT",
           "MESSAGING_CHAT_MESSAGE_TOO_LONG",
+          "MESSAGING_CHAT_SENDER_MISMATCH",
           "MESSAGING_DIRECT_CLOSED",
           "MESSAGING_DIRECT_NOT_FOUND",
           "MESSAGING_NOTIFICATION_NOT_FOUND",
@@ -404,6 +405,22 @@
         ],
         "type": "object"
       },
+      "EventsChatMention": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
       "EventsChatMessageCreated": {
         "properties": {
           "body": {
@@ -416,6 +433,16 @@
             "format": "date-time",
             "type": "string"
           },
+          "mention": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EventsChatMention"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "message_id": {
             "type": "string"
           },
@@ -425,6 +452,7 @@
         },
         "required": [
           "created_at",
+          "mention",
           "message_id",
           "sender"
         ],
@@ -3823,7 +3851,8 @@
           "party.member_kicked",
           "party.member_removed",
           "party.closed",
-          "party.idle_warning"
+          "party.idle_warning",
+          "chat.mentioned"
         ],
         "type": "string"
       },
@@ -3867,7 +3896,17 @@
             "format": "uuid",
             "type": "string"
           },
+          "mention_character_id": {
+            "description": "要 tag 的角色，只用在大廳與隊伍房。對方 24 小時內在同一聊天室發過言才成立，不成立時訊息照常送出，mention 為 null。",
+            "format": "uuid",
+            "type": "string"
+          },
           "room": {
+            "type": "string"
+          },
+          "sender_character_id": {
+            "description": "玩家畫面上顯示的發言角色，只用來核對，不能指定發言角色。私訊房不能帶。和實際發言角色不同時不儲存訊息，回 MESSAGING_CHAT_SENDER_MISMATCH。client_msg_id 已有訊息時改回 MESSAGING_CHAT_CLIENT_ID_CONFLICT。",
+            "format": "uuid",
             "type": "string"
           }
         },
@@ -12583,8 +12622,7 @@
         "tags": [
           "stats"
         ],
-        "x-access": "public",
-        "x-oneshort-mounted": false
+        "x-access": "public"
       }
     },
     "/stats/summary": {
