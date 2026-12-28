@@ -28,8 +28,10 @@ type input struct {
 	Events     map[string]any
 	ErrorCodes []string
 	// FieldEnums 指定以 string 表示、但值屬於某個具名列舉的欄位，契約改引用該列舉。
-	// 用於無法引用業務模組型別的即時事件 payload。
+	// 用於無法引用業務模組型別的即時事件與通知 payload。
 	FieldEnums map[fieldRef]reflect.Type
+	// DataUnions 指定 data 內容由 type 決定的回應型別：每個 type 值對應一種 data 型別，契約輸出成聯集。
+	DataUnions map[reflect.Type]map[string]any
 	Root       string
 }
 
@@ -113,6 +115,7 @@ func build(in input) (object, []string, error) {
 	if err := g.setFieldEnums(in.FieldEnums); err != nil {
 		return nil, nil, err
 	}
+	g.dataUnions = in.DataUnions
 
 	paths := object{}
 	opIDs := map[string]string{}
@@ -135,6 +138,9 @@ func build(in input) (object, []string, error) {
 		return nil, nil, err
 	}
 	if err := g.checkFieldEnumsUsed(); err != nil {
+		return nil, nil, err
+	}
+	if err := g.checkDataUnionsUsed(); err != nil {
 		return nil, nil, err
 	}
 	codes := slices.Sorted(slices.Values(in.ErrorCodes))

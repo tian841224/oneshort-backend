@@ -183,6 +183,7 @@
 - [x] 後端核對發言角色（OS-80，C188）`chat.send` 可附上畫面顯示的角色，和實際發言角色不同就拒絕，見 [聊天 §4.3](design/05-realtime-notification-chat.md#43-核對發言角色)
 - [x] 開放線上角色名單（OS-76 的一部分，C187）`GET /stats/online-characters` 掛進 `APIRoutes()`。私訊、問題回報與統計摘要仍待前端接入
 - [x] 線上角色名單以名稱或代碼搜尋（OS-76 的一部分，C189）`q` 同時比對角色名稱與玩家代碼，取代 `name`
+- [x] 站內通知帶隊伍與公會名稱（OS-13 的一部分，C191）`data` 新增 `party_title`、`guild_name`，契約依 `type` 定義每種通知的 `data`，見 [通知 §3](design/05-realtime-notification-chat.md#3-通知)
 - [ ] 7.4 API 切換收尾：使用端接入時，依 C127、C141 把回報與統計摘要路由掛進 `APIRoutes()`；移除已沒有使用端的舊 API
 - [ ] 7.5 壓力測試（建隊、申請、審核、聊天的峰值 ×2）
 - [ ] 7.7 Demo 環境完整部署（0.9 已建立基本環境）：Render 免費 Web Service + Supabase 免費專案 + Render Key Value（[framework/10 §2](framework/10-deployment-environments.md#2-demo-環境免費)）；Cloudflare 代理的來源 IP 設定與頭像、公會圖示的 CDN 快取規則（[framework/10 §4](framework/10-deployment-environments.md#4-待決定事項)）

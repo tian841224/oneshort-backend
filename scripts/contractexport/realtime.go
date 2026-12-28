@@ -36,31 +36,11 @@ func (g *generator) putSchema(name string, s object) error {
 
 // addEvents 輸出每種事件的 {id, room, type, data, ts} 變體，以 type 為 discriminator。
 func (g *generator) addEvents(events map[string]any) error {
-	var variants []any
-	mapping := object{}
-	for _, typ := range slices.Sorted(maps.Keys(events)) {
-		v, err := g.object(reflect.TypeFor[realtime.WireEvent](), modeResponse)
-		if err != nil {
-			return err
-		}
-		data, err := g.schema(reflect.TypeOf(events[typ]), modeResponse)
-		if err != nil {
-			return fmt.Errorf("即時事件 %s：%w", typ, err)
-		}
-		props := v["properties"].(object)
-		props["type"] = constString(typ)
-		props["data"] = data
-		name := pascal(typ) + "Event"
-		if err := g.putSchema(name, v); err != nil {
-			return err
-		}
-		variants = append(variants, refTo(name))
-		mapping[typ] = "#/components/schemas/" + name
+	union, err := g.unionByType(reflect.TypeFor[realtime.WireEvent](), events, func(typ string) string { return pascal(typ) + "Event" })
+	if err != nil {
+		return fmt.Errorf("即時事件 %w", err)
 	}
-	return g.putSchema("RealtimeEvent", object{
-		"oneOf":         variants,
-		"discriminator": object{"propertyName": "type", "mapping": mapping},
-	})
+	return g.putSchema("RealtimeEvent", union)
 }
 
 // addClientOps 輸出客戶端操作聯集 RealtimeClientOp（以 op 為 discriminator），以及各操作的 ack。

@@ -72,8 +72,10 @@ type JoinRequestCreated struct {
 	GuildID, RequestID uuid.UUID
 }
 
+// JoinRequestReviewed 的 GuildName 是審核當下的公會名稱。
 type JoinRequestReviewed struct {
 	GuildID, RequestID, AccountID uuid.UUID
+	GuildName                     string
 	Status                        JoinRequestDecision
 	Reason                        *string
 }
@@ -152,7 +154,7 @@ func (g *Guild) ReviewJoinRequest(requestID, applicantID uuid.UUID, action Revie
 		}
 	}
 	g.events = append(g.events, JoinRequestReviewed{
-		GuildID: g.s.ID, RequestID: requestID, AccountID: applicantID, Status: action.Decision(), Reason: clonePtr(reason),
+		GuildID: g.s.ID, GuildName: g.s.Name, RequestID: requestID, AccountID: applicantID, Status: action.Decision(), Reason: clonePtr(reason),
 	})
 	return nil
 }

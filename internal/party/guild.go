@@ -46,7 +46,7 @@ func (m *Module) EvictFromGuildParties(ctx context.Context, tx db.Tx, guildID, a
 	}
 	notes := make([]messaging.Notification, 0, len(cancelled))
 	for _, app := range cancelled {
-		notes = append(notes, autoCancelledNote(accountID, app.PartyID, app.ID, "GUILD_LEFT"))
+		notes = append(notes, autoCancelledNote(accountID, messaging.PartyRef{PartyID: app.PartyID}, app.ID, domain.CancelGuildLeft))
 	}
 	if err := q.DeleteAccountPartyGrants(ctx, sqlcgen.DeleteAccountPartyGrantsParams{PartyIds: ids, AccountID: accountID}); err != nil {
 		return err
@@ -68,7 +68,7 @@ func (m *Module) EvictFromGuildParties(ctx context.Context, tx db.Tx, guildID, a
 			return err
 		}
 	}
-	return m.messaging.Notify(ctx, tx, notes)
+	return m.notify(ctx, tx, notes)
 }
 
 // CloseGuildParties 在公會停用前關閉所有仍開放的隊伍，保留已關閉的原因和歷史。

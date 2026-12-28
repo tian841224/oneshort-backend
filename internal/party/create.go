@@ -151,7 +151,7 @@ func (m *Module) reserveLeaderActivity(ctx context.Context, tx db.Tx, partyID, a
 	if err != nil {
 		return err
 	}
-	return m.messaging.Notify(ctx, tx, notes)
+	return m.notify(ctx, tx, notes)
 }
 
 // insertNewParty 寫入隊伍、席位和初始名單，並在同一交易內登記列表失效事件。

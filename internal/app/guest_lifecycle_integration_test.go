@@ -152,10 +152,11 @@ func seedGuestMessaging(t *testing.T, c *app.Container, guestToken string, obser
 	source, err := c.Identity.Resolve(ctx, guestToken)
 	require.NoError(t, err)
 	require.True(t, source.IsGuest())
+	party := messaging.PartyRef{PartyID: uuid.New(), PartyTitle: "原文"}
 	err = c.Tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
 		return c.Messaging.Notify(ctx, tx, []messaging.Notification{
-			{AccountID: source.AccountID, Type: messaging.NotifyPartyClosed, Data: map[string]string{"reason": "EMPTY"}, ActorCharacterID: &source.CharacterID},
-			{AccountID: observer.AccountID, Type: messaging.NotifyPartyMemberJoined, Data: map[string]string{"name": "原文"}, ActorCharacterID: &source.CharacterID},
+			{AccountID: source.AccountID, Type: messaging.NotifyPartyClosed, Data: messaging.PartyClosedData{PartyRef: party, CloseReason: "EMPTY"}, ActorCharacterID: &source.CharacterID},
+			{AccountID: observer.AccountID, Type: messaging.NotifyPartyMemberJoined, Data: messaging.PartyMemberData{PartyRef: party, CharacterID: source.CharacterID}, ActorCharacterID: &source.CharacterID},
 		})
 	})
 	require.NoError(t, err)

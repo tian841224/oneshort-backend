@@ -163,7 +163,7 @@ worker（leader）的 outbox 派送者：
 - 讀取與單筆標記已讀時 `LEFT JOIN identity.character_profiles_v`，回傳最新角色顯示資料 `actor: {id, player_code, name, job_class_id, level} | null`。
 - 本人的通知異動（單筆／全部已讀、單筆／已讀通知刪除）均在原交易內透過 `identity.LockSession` 鎖定帳號並重驗帳號狀態，再以最新 Principal 執行 policy；帳號已結束或身分種類不符時拒絕，通知資料維持不變。session 在交易前檢查。
 - 哪些事件會成為個人通知：沿用[附錄](#附錄通知聊天與即時更新業務規則) §5 中「留存為通知」的情境，正式類型名統一為單點 `<聚合>.<過去式動作>`。隊伍關閉用 `party.closed` 和 `data.close_reason`，閒置提醒用 `party.idle_warning` 和 `data.stage`。
-- 收件對象依事件而定，新增通知類型須登記於 `messaging` 並同步更新附錄 §5。房間即時事件的可見性與個人通知分開判斷。
+- 收件對象依事件而定，新增通知類型須登記於 `messaging`（類型與 `NotificationData` 的 `data` 型別）並同步更新附錄 §5。房間即時事件的可見性與個人通知分開判斷。
 
   | 站內通知 | 收件規則 |
   |---|---|
@@ -171,6 +171,20 @@ worker（leader）的 outbox 派送者：
   | `party.application_created`、`party.member_joined`、`party.member_left` | 符合附錄 §5 的隊長。即使過去關閉 `party_invites`，仍收到後續通知 |
   | `party.member_kicked`、`party.member_removed`、`party.closed`、`party.idle_warning` | 沿用原收件人與排除條件。閒置提醒依房間與階段去重，一般隊伍通知符合資格的成員，快速隊伍只通知房主 |
 
+- **`data` 的內容（C191）**：`GET /me/notifications`、`PATCH /me/notifications/{notificationId}` 的回應與 `notification.created` 相同，契約依 `type` 區分型別。名稱以外的欄位一律都有。
+
+  | 站內通知 | `data` |
+  |---|---|
+  | `party.application_created`、`party.application_accepted`、`party.application_rejected` | `party_id`、`application_id`、`party_title` |
+  | `party.application_auto_cancelled` | `party_id`、`application_id`、`party_title`，`reason` 為 `ACCEPTED_ELSEWHERE`、`NO_COMPATIBLE_SLOT`、`REMOVED_BY_EDIT`、`SETTINGS_CHANGED`、`PARTY_CLOSED` 或 `GUILD_LEFT` |
+  | `party.member_joined`、`party.member_kicked` | `party_id`、`character_id`、`party_title` |
+  | `party.member_left` | `party_id`、`character_ids`、`party_title`，`reason` 為 `LEFT`、`KICKED`、`REMOVED_BY_EDIT`、`GUILD_LEFT` 或 `GUEST_EXPIRED` |
+  | `party.member_removed` | `party_id`、`character_ids`、`party_title`，`reason` 固定為 `REMOVED_BY_EDIT` |
+  | `party.closed` | `party_id`、`close_reason`、`party_title` |
+  | `party.idle_warning` | `party_id`、`stage`、`party_title` |
+  | `guild.join_request_reviewed` | `guild_id`、`request_id`、`status`、`reason`（審核者填的文字，沒填為 `null`）、`guild_name` |
+
+- **名稱是事件發生當下的值（C191）**：`party_title` 與 `guild_name` 在鎖定隊伍或公會後讀取，和通知寫在同一筆交易，之後改名不更新。一次影響多支隊伍時，每則通知帶自己那支隊伍的名稱。同一次修改既改名又取消申請時，用改名前的名稱。名稱保留原始純文字。加入這兩個欄位之前寫入的通知沒有該鍵，不回填。
 - **儲存位置（已確認）**：會員與訪客的通知全部存 PostgreSQL。評估過改放 Redis：寫入只快不到 1 毫秒，但只能在 commit 後寫（會因當機漏通知、需補償機制），且 Redis 會變成不能清空，違反 ADR-DRAFT-01，因此不採用。
 - 訪客登出、過期或登入既有會員時，既有通知仍屬於訪客，依通知期限或隨帳號清除。其他玩家收到的通知仍指向原訪客角色，角色清除後 `actor` 為 `null`，聊天訊息的 `mention` 也變為 `null`。註冊新會員時原地升級，保留原帳號的通知。
 - **保留期限（已確認，刻意變更 C30）**：每則通知建立後保留 7 天，不論已讀與否，由 `messaging.notification-retention` 工作每小時分批刪除到期資料。索引 `(created_at)` 支撐刪除。
@@ -385,11 +399,11 @@ messaging 向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.ClientO
 | 攻略小工具狀態更新 | 隊伍 | | |
 | 隊伍聊天 | 訂閱 `party:{id}:chat` 的在隊帳號與有隊聊資格的看房者 | | |
 
-閒置通知 `party.idle_warning` 的 `data` 包含 `party_id` 和 `stage`。第一次為 `WARNED`，最後一次為 `FINAL_WARNED`。一般隊伍另送同名事件 `{party_id, revision, stage}` 到 `party:{id}`。同帳號只收一則個人通知，手動佔位沒有收件人。快速隊伍只有房主收提醒，其他成員仍可透過聊天恢復閒置隱藏。確認時呼叫 `POST /parties/{partyId}/liveness`，過期回應可靜默處理（C79、C80、C82）。
+閒置通知 `party.idle_warning` 的 `data.stage` 第一次為 `WARNED`，最後一次為 `FINAL_WARNED`。一般隊伍另送同名事件 `{party_id, revision, stage}` 到 `party:{id}`。同帳號只收一則個人通知，手動佔位沒有收件人。快速隊伍只有房主收提醒，其他成員仍可透過聊天恢復閒置隱藏。確認時呼叫 `POST /parties/{partyId}/liveness`，過期回應可靜默處理（C79、C80、C82）。
 
 隱藏、確認及掃描恢復會送 `party.updated {party_id, revision}`。可見狀態有變時另送 `party.status_changed {party_id, revision, status}`。離開或重回所屬列表時送 `parties.changed`，維持隱藏期間不通知列表。隱藏的公會隊伍關閉時會出現在歷史列表，因此通知公會房間。
 
-關團送 `party.closed {party_id, revision, close_reason}` 到隊伍房間，結束在隊資格並撤銷訂閱。個人通知同名，帶 `party_id, close_reason`，隊長解散以隊長角色為操作者，公會管理者代為關團則帶實際操作者目前的角色，無角色時為 `null`。`PARTY_CLOSED` 不逐人送離隊事件。各原因的收件者見 [design/03 §3.2](03-party.md#32-離隊與關閉原因對照事件與收件者)。
+關團送 `party.closed {party_id, revision, close_reason}` 到隊伍房間，結束在隊資格並撤銷訂閱。個人通知同名，內容見本文 [§3](#3-通知)。隊長解散以隊長角色為操作者，公會管理者代為關團則帶實際操作者目前的角色，無角色時為 `null`。`PARTY_CLOSED` 不逐人送離隊事件。各原因的收件者見 [design/03 §3.2](03-party.md#32-離隊與關閉原因對照事件與收件者)。
 
 撤銷在交易提交後直接發布，可能先於 outbox 內的 `party.closed` 抵達。訂閱已撤銷的連線可能收不到後續房間事件。收到 `subscription.revoked` 涵蓋目前的隊伍房間時，前端要清除對應的本機狀態，重新取得 `GET /parties/{partyId}`，依 `status, close_reason` 顯示結果。回 404 時離開畫面，若要求密碼則回到驗證流程。快速隊伍因閒置關團時，一般隊員也能以此方式取得結果，不依賴個人通知。
 
@@ -397,7 +411,7 @@ messaging 向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.ClientO
 
 隊伍設定、席位、離隊與踢人送 `party.updated {party_id, revision}` 到隊伍房間。真實角色離開另送 `party.member_left {party_id, revision}`，同帳號一次離開多個角色只送一次。隊長收到一筆 `party.member_left` 通知（含 `character_ids` 和 `reason`，本人離隊不送），被踢者另收到 `party.member_kicked`。帳號失去最後一個有隊聊資格的角色時撤銷隊聊，保有公會管理權時仍可訂閱狀態。額滿、重開空位的 `party.status_changed` 和設定、席位變動都不留存個人通知。
 
-整隊編輯移出玩家時，沿用上述離隊事件與隊長通知。被移出者收到不可關閉的個人通知 `party.member_removed`，`data` 包含 `party_id`、該帳號被移出的 `character_ids` 與 `reason="REMOVED_BY_EDIT"`，操作者為隊長角色或代為操作的公會管理者目前角色。同帳號一次只收到一筆，即使仍有其他角色在隊也會通知。操作者移除自己的分身不通知自己。換格與手動佔位的變動都不送離隊事件或個人通知。個人通知沿用 `notification.created` 推播。
+整隊編輯移出玩家時，沿用上述離隊事件與隊長通知。被移出者收到不可關閉的個人通知 `party.member_removed`，`data.character_ids` 列出該帳號被移出的角色，操作者為隊長角色或代為操作的公會管理者目前角色。同帳號一次只收到一筆，即使仍有其他角色在隊也會通知。操作者移除自己的分身不通知自己。換格與手動佔位的變動都不送離隊事件或個人通知。個人通知沿用 `notification.created` 推播。
 
 訪客登出、過期或登入既有會員時，依 C85、C86 處理。
 
@@ -420,7 +434,7 @@ messaging 向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.ClientO
 | 配對完成（`guild.match.completed`、`guild.match.assigned`） | 公會收到批次摘要，入隊帳號另按隊收到自己的分配結果 | 試算、存草案與未建隊的批次不通知 |
 | 公會聊天（`chat.message_created`） | 公會成員 | |
 
-入會審核結果的即時事件與個人通知使用相同資料。切換加入方式不會結束舊申請。本人直接加入或公會解散而自動取消的待審申請不送審核結果。離會引起的隊伍待審取消則沿用 `party.application_auto_cancelled`，`reason` 為 `GUILD_LEFT`。
+入會審核結果的個人通知比即時事件多帶 `guild_name`，其餘欄位相同。切換加入方式不會結束舊申請。本人直接加入或公會解散而自動取消的待審申請不送審核結果。離會引起的隊伍待審取消則沿用 `party.application_auto_cancelled`，`reason` 為 `GUILD_LEFT`。
 
 #### 5.3 系統
 

@@ -197,7 +197,7 @@ func TestPartyLeaderPlacementResolvesApplications(t *testing.T) {
 	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT n.data::text FROM messaging.notifications n
 		JOIN identity.character_profiles_v c ON c.account_id = n.account_id
 		WHERE c.id = $1 AND n.type = 'party.application_auto_cancelled'`, another.characterID).Scan(&data))
-	require.JSONEq(t, fmt.Sprintf(`{"application_id":%q,"party_id":%q,"reason":"ACCEPTED_ELSEWHERE"}`, competing, live.ID), data)
+	require.JSONEq(t, fmt.Sprintf(`{"application_id":%q,"party_id":%q,"reason":"ACCEPTED_ELSEWHERE","party_title":"週末練王"}`, competing, live.ID), data)
 	status, _ = s.applicationStatus(t, future.ID)
 	require.Equal(t, "PENDING", status)
 }

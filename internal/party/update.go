@@ -152,14 +152,16 @@ func (m *Module) saveSettings(ctx context.Context, tx db.Tx, q *sqlcgen.Queries,
 	if err != nil {
 		return mapTargetViolation(err, "party.UpdateParty: 更新隊伍失敗")
 	}
-	return m.cancelForSettings(ctx, tx, q, s.ID, domain.PendingAfterSettings(before, s), now)
+	// 名稱已隨這次修改更新，通知仍使用申請人認得的原名稱。
+	party := messaging.PartyRef{PartyID: s.ID, PartyTitle: before.Title}
+	return m.cancelForSettings(ctx, tx, q, party, domain.PendingAfterSettings(before, s), now)
 }
 
-func (m *Module) cancelForSettings(ctx context.Context, tx db.Tx, q *sqlcgen.Queries, id uuid.UUID, rule domain.PendingRule, now time.Time) error {
+func (m *Module) cancelForSettings(ctx context.Context, tx db.Tx, q *sqlcgen.Queries, party messaging.PartyRef, rule domain.PendingRule, now time.Time) error {
 	if rule == domain.KeepPending {
 		return nil
 	}
-	rows, err := q.ListPendingApplicants(ctx, id)
+	rows, err := q.ListPendingApplicants(ctx, party.PartyID)
 	if err != nil {
 		return err
 	}
@@ -185,20 +187,20 @@ func (m *Module) cancelForSettings(ctx context.Context, tx db.Tx, q *sqlcgen.Que
 	for _, a := range rows {
 		if !keep[a.AccountID] {
 			ids = append(ids, a.ID)
-			notes = append(notes, autoCancelledNote(a.AccountID, id, a.ID, "SETTINGS_CHANGED"))
+			notes = append(notes, autoCancelledNote(a.AccountID, party, a.ID, domain.CancelSettingsChanged))
 		}
 	}
 	if len(ids) == 0 {
 		return nil
 	}
-	cancelled, err := q.CancelApplicationsForSettings(ctx, sqlcgen.CancelApplicationsForSettingsParams{PartyID: id, Ids: ids, DecidedAt: &now})
+	cancelled, err := q.CancelApplicationsForSettings(ctx, sqlcgen.CancelApplicationsForSettingsParams{PartyID: party.PartyID, Ids: ids, DecidedAt: &now})
 	if err != nil {
 		return err
 	}
 	if len(cancelled) != len(ids) {
 		return ErrConcurrentChange
 	}
-	return m.messaging.Notify(ctx, tx, notes)
+	return m.notify(ctx, tx, notes)
 }
 
 type startSet struct {
@@ -256,5 +258,5 @@ func (m *Module) startParty(ctx context.Context, tx db.Tx, q *sqlcgen.Queries, i
 	if err != nil {
 		return err
 	}
-	return m.messaging.Notify(ctx, tx, append(notes, busy...))
+	return m.notify(ctx, tx, append(notes, busy...))
 }

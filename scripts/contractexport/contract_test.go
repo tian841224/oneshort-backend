@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -420,6 +421,29 @@ func TestBuildFailures(t *testing.T) {
 		in.FieldEnums = map[fieldRef]reflect.Type{ref: target}
 		return in
 	}
+	type notice struct {
+		Type fixture.Kind    `json:"type"`
+		Data json.RawMessage `json:"data"`
+	}
+	type noticeWithoutData struct {
+		Type fixture.Kind `json:"type"`
+	}
+	type noticeWithoutEnum struct {
+		Type string          `json:"type"`
+		Data json.RawMessage `json:"data"`
+	}
+	union := func(r httpx.Route, t reflect.Type, types ...string) input {
+		in := route(r)
+		payloads := map[string]any{}
+		for _, typ := range types {
+			payloads[typ] = fixture.PingEvent{}
+		}
+		in.DataUnions = map[reflect.Type]map[string]any{t: payloads}
+		return in
+	}
+	get := func(response any) httpx.Route {
+		return httpx.Route{Method: http.MethodGet, Path: "/x", Response: response}
+	}
 	kind := reflect.TypeFor[fixture.Kind]()
 	item := reflect.TypeFor[fixture.ItemUpdated]()
 	cases := map[string]struct {
@@ -453,6 +477,13 @@ func TestBuildFailures(t *testing.T) {
 		"登記的欄位沒有輸出":                  {enums(fieldRef{reflect.TypeFor[unusedPayload](), "State"}, kind), "沒有輸出到契約"},
 		"登記的列舉底層型別不同":                {enums(fieldRef{item, "Revision"}, kind), "底層型別不同"},
 		"登記的目標不是具名列舉":                {enums(fieldRef{item, "State"}, reflect.TypeFor[string]()), "不是具名的字串或整數型別"},
+		"聯集漏登記一個類型":                  {union(get(notice{}), reflect.TypeFor[notice](), "open"), "類型 closed 沒有登記 data"},
+		"聯集登記了不存在的類型":                {union(get(notice{}), reflect.TypeFor[notice](), "open", "closed", "other"), "other 不是 type 的列舉值"},
+		"聯集的 type 不是列舉":              {union(get(noticeWithoutEnum{}), reflect.TypeFor[noticeWithoutEnum](), "open"), "type 欄位不是列舉"},
+		"聯集沒有 data 欄位":               {union(get(noticeWithoutData{}), reflect.TypeFor[noticeWithoutData](), "open", "closed"), "沒有 data 欄位"},
+		"聯集登記的型別沒有輸出":                {union(get(httpx.NoContent{}), reflect.TypeFor[notice](), "open", "closed"), "沒有輸出到契約"},
+		"聯集用在請求": {union(httpx.Route{Method: http.MethodPost, Path: "/x", Request: notice{}, Response: httpx.NoContent{}},
+			reflect.TypeFor[notice](), "open", "closed"), "只能用在回應"},
 	}
 	for name, c := range cases {
 		_, _, err := build(c.in)
@@ -596,4 +627,80 @@ func TestProjectContract(t *testing.T) {
 		"GET /parties 的查詢參數名與 form tag 一致")
 	require.Equal(t, []any{"kind", "leader_character_id", "scope", "type"}, schema(t, doc, "PartyCreatePartyRequest")["required"],
 		"建立隊伍請求只有 binding:\"required\" 的欄位必填")
+}
+
+// TestProjectContract_NotificationData 確認通知列表項目與 notification.created 都依 type 區分 data，
+// 每種通知的欄位、必填與列舉值符合對外約定，名稱欄位是選填。
+func TestProjectContract_NotificationData(t *testing.T) {
+	in, err := projectInput(repoRoot)
+	require.NoError(t, err)
+	doc, _ := buildJSON(t, in)
+
+	id := map[string]any{"type": "string", "format": "uuid"}
+	ids := map[string]any{"type": "array", "items": id}
+	enum := func(values ...any) map[string]any { return map[string]any{"type": "string", "enum": values} }
+	cancelReasons := enum("ACCEPTED_ELSEWHERE", "NO_COMPATIBLE_SLOT", "REMOVED_BY_EDIT", "SETTINGS_CHANGED", "PARTY_CLOSED", "GUILD_LEFT")
+	leaveReasons := enum("LEFT", "KICKED", "REMOVED_BY_EDIT", "GUILD_LEFT", "GUEST_EXPIRED")
+	application := map[string]any{"party_id": id, "application_id": id}
+	want := map[string]map[string]any{
+		"party.application_created":        application,
+		"party.application_accepted":       application,
+		"party.application_rejected":       application,
+		"party.application_auto_cancelled": {"party_id": id, "application_id": id, "reason": cancelReasons},
+		"party.member_joined":              {"party_id": id, "character_id": id},
+		"party.member_kicked":              {"party_id": id, "character_id": id},
+		"party.member_left":                {"party_id": id, "character_ids": ids, "reason": leaveReasons},
+		"party.member_removed":             {"party_id": id, "character_ids": ids, "reason": enum("REMOVED_BY_EDIT")},
+		"party.closed":                     {"party_id": id, "close_reason": schema(t, doc, "PartyCloseReason")},
+		"party.idle_warning":               {"party_id": id, "stage": schema(t, doc, "PartyIdleStage")},
+		"guild.join_request_reviewed": {
+			"guild_id": id, "request_id": id, "status": schema(t, doc, "GuildJoinRequestDecision"), "reason": map[string]any{"type": []any{"string", "null"}},
+		},
+	}
+	// resolved 展開 $ref 並去掉說明，讓欄位可以直接比對內容。
+	resolved := func(v any) map[string]any {
+		s := maps.Clone(v.(map[string]any))
+		if name, ok := s["$ref"].(string); ok {
+			s = maps.Clone(schema(t, doc, strings.TrimPrefix(name, "#/components/schemas/")))
+		}
+		delete(s, "description")
+		return s
+	}
+
+	for union, fixed := range map[string][]any{
+		"MessagingNotificationItem": {"actor", "created_at", "data", "id", "read_at", "type"},
+		"EventsNotificationCreated": {"actor", "created_at", "data", "notification_id", "type"},
+	} {
+		s := schema(t, doc, union)
+		require.Equal(t, "type", at(t, s, "discriminator", "propertyName"), union)
+		mapping := at(t, s, "discriminator", "mapping").(map[string]any)
+		require.ElementsMatch(t, slices.Collect(maps.Keys(want)), slices.Collect(maps.Keys(mapping)), union)
+		require.Len(t, s["oneOf"], len(want), union)
+		for typ, fields := range want {
+			name := strings.TrimPrefix(mapping[typ].(string), "#/components/schemas/")
+			require.Contains(t, s["oneOf"], ref(name), typ)
+			variant := schema(t, doc, name)
+			require.Equal(t, fixed, variant["required"], typ)
+			require.Equal(t, map[string]any{"type": "string", "const": typ}, at(t, variant, "properties", "type"), typ)
+
+			data := resolved(at(t, variant, "properties", "data"))
+			require.ElementsMatch(t, slices.Collect(maps.Keys(fields)), data["required"], "%s 除名稱外都必填", typ)
+			title := "party_title"
+			if typ == "guild.join_request_reviewed" {
+				title = "guild_name"
+			}
+			got := data["properties"].(map[string]any)
+			require.Len(t, got, len(fields)+1, typ)
+			require.Equal(t, map[string]any{"type": "string"}, resolved(got[title]), typ)
+			for field, expected := range fields {
+				require.Equal(t, expected, resolved(got[field]), "%s.%s", typ, field)
+			}
+		}
+	}
+
+	require.Equal(t, ref("EventsNotificationCreated"), at(t, schema(t, doc, "NotificationCreatedEvent"), "properties", "data"))
+	require.Equal(t, ref("MessagingNotificationItem"),
+		at(t, doc, "paths", "/me/notifications/{notificationId}", "patch", "responses", "200", "content", "application/json", "schema"))
+	require.ElementsMatch(t, slices.Collect(maps.Keys(want)), schema(t, doc, "MessagingNotificationType")["enum"])
+	require.NotContains(t, schema(t, doc, "EventsGuildJoinRequestReviewed")["properties"], "guild_name", "帳號房間事件的內容不變")
 }

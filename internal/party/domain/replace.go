@@ -242,7 +242,7 @@ func (in Replacement) departures(current []RosterSlot, retained, removed map[uui
 			byAccount[account] = i
 			out = append(out, Departure{
 				AccountID: account, LeaderID: leaderID, LeaderCharacterID: leaderCharacterID,
-				Reason: "REMOVED_BY_EDIT", Revoke: account != uuid.Nil && !staying[account],
+				Reason: LeaveRemovedByEdit, Revoke: account != uuid.Nil && !staying[account],
 			})
 		}
 		out[i].MemberIDs = append(out[i].MemberIDs, m.ID)

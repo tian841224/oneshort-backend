@@ -15,6 +15,9 @@ LEFT JOIN catalog.raid_targets_v AS rt ON rt.id = p.target_raid_id
 LEFT JOIN catalog.maps_v AS mp ON mp.id = p.target_map_id
 WHERE p.id = sqlc.arg(id);
 
+-- name: ListPartyTitles :many
+SELECT id, title FROM party.parties WHERE id = ANY(sqlc.arg(ids)::uuid[]);
+
 -- name: ListPartySlots :many
 -- 詳情與列表依同一份參與期間還原關團名單，包含手動佔位。
 SELECT

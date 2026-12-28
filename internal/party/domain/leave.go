@@ -8,6 +8,17 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/platform/apperr"
 )
 
+// LeaveReason 是成員離隊的原因。隨隊伍關閉而結束的成員由關團流程處理，不在其中。
+type LeaveReason string
+
+const (
+	LeaveByMember      LeaveReason = "LEFT"
+	LeaveKicked        LeaveReason = "KICKED"
+	LeaveRemovedByEdit LeaveReason = "REMOVED_BY_EDIT"
+	LeaveGuildLeft     LeaveReason = "GUILD_LEFT"
+	LeaveGuestExpired  LeaveReason = "GUEST_EXPIRED"
+)
+
 // DepartureMember 是仍在隊上的成員；手動佔位沒有角色與帳號。
 type DepartureMember struct {
 	ID          uuid.UUID
@@ -32,7 +43,7 @@ type Departure struct {
 	LeaderCharacterID uuid.UUID
 	ActorAccountID    uuid.UUID
 	ActorCharacterID  *uuid.UUID
-	Reason            string
+	Reason            LeaveReason
 	Revoke            bool
 }
 
@@ -58,7 +69,7 @@ func (p Policy) PlanDeparture(actor uuid.UUID, guildOfficer bool, roster []Depar
 	if req.KickID != nil && !p.CanManage(actor == plan.LeaderID, guildOfficer) {
 		return Departure{}, apperr.ErrForbidden
 	}
-	plan.Reason = "LEFT"
+	plan.Reason = LeaveByMember
 	for _, m := range roster {
 		if req.KickID != nil {
 			if m.ID != *req.KickID {
@@ -69,13 +80,13 @@ func (p Policy) PlanDeparture(actor uuid.UUID, guildOfficer bool, roster []Depar
 			}
 			if m.CharacterID == nil {
 				plan.MemberIDs = []uuid.UUID{m.ID}
-				plan.Reason = "REMOVED_BY_EDIT"
+				plan.Reason = LeaveRemovedByEdit
 				return plan, nil
 			}
 			if m.AccountID == nil || *m.AccountID == actor {
 				return Departure{}, apperr.ErrForbidden
 			}
-			plan.Reason = "KICKED"
+			plan.Reason = LeaveKicked
 		} else {
 			if m.AccountID == nil || *m.AccountID != actor || m.CharacterID == nil {
 				continue

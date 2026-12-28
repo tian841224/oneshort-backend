@@ -84,7 +84,7 @@ func TestPartyClose_LeaderEndsAllSeatsAndNotifiesEachAccountOnce(t *testing.T) {
 	var note string
 	require.NoError(t, s.pool.QueryRow(ctx, `SELECT data::text FROM messaging.notifications
 		WHERE type='party.closed' AND actor_character_id=$1`, leader.characterID).Scan(&note))
-	require.JSONEq(t, fmt.Sprintf(`{"party_id":%q,"close_reason":"LEADER_CLOSED"}`, room.ID), note)
+	require.JSONEq(t, fmt.Sprintf(`{"party_id":%q,"close_reason":"LEADER_CLOSED","party_title":"週末練王"}`, room.ID), note)
 	require.Len(t, filter(s.notificationTypes(t, pending), "party.application_auto_cancelled"), 2)
 	for _, id := range pendingIDs {
 		status, reason := s.applicationStatus(t, id)
@@ -93,7 +93,7 @@ func TestPartyClose_LeaderEndsAllSeatsAndNotifiesEachAccountOnce(t *testing.T) {
 		require.Equal(t, "PARTY_CLOSED", *reason)
 		require.NoError(t, s.pool.QueryRow(ctx, `SELECT data::text FROM messaging.notifications
 			WHERE type='party.application_auto_cancelled' AND data->>'application_id'=$1`, id.String()).Scan(&note))
-		require.JSONEq(t, fmt.Sprintf(`{"party_id":%q,"application_id":%q,"reason":"PARTY_CLOSED"}`, room.ID, id), note)
+		require.JSONEq(t, fmt.Sprintf(`{"party_id":%q,"application_id":%q,"reason":"PARTY_CLOSED","party_title":"週末練王"}`, room.ID, id), note)
 	}
 	require.Equal(t, 1, s.outboxCount(t, "party.closed", room.ID))
 	require.Zero(t, s.outboxCount(t, "party.member_left", room.ID))
