@@ -52,7 +52,7 @@ func (q *Queries) DeletePartiesChat(ctx context.Context, partyIds []uuid.UUID) e
 }
 
 const findChatMention = `-- name: FindChatMention :one
-SELECT c.id, c.name, c.account_id, c.account_kind
+SELECT c.id, c.name, c.account_id
 FROM identity.character_profiles_v AS c
 WHERE c.id = $1
   AND EXISTS (
@@ -71,10 +71,9 @@ type FindChatMentionParams struct {
 }
 
 type FindChatMentionRow struct {
-	ID          uuid.UUID
-	Name        string
-	AccountID   uuid.UUID
-	AccountKind string
+	ID        uuid.UUID
+	Name      string
+	AccountID uuid.UUID
 }
 
 // 只有可見期間內在同一聊天室發過言的角色才能被 tag。
@@ -86,12 +85,7 @@ func (q *Queries) FindChatMention(ctx context.Context, arg FindChatMentionParams
 		arg.Cutoff,
 	)
 	var i FindChatMentionRow
-	err := row.Scan(
-		&i.ID,
-		&i.Name,
-		&i.AccountID,
-		&i.AccountKind,
-	)
+	err := row.Scan(&i.ID, &i.Name, &i.AccountID)
 	return i, err
 }
 

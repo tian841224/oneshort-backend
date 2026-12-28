@@ -28,7 +28,7 @@ func (m *Module) CountMembers(ctx context.Context, q db.Querier) (int64, error) 
 	return count, nil
 }
 
-// FindDirectPeer 取得可開始私訊或收到 tag 通知的啟用角色所屬帳號。寫入時須在鎖住雙方帳號後重查。
+// FindDirectPeer 取得可開始私訊的啟用角色所屬帳號。寫入時須在鎖住雙方帳號後重查。
 func (m *Module) FindDirectPeer(ctx context.Context, q db.Querier, characterID uuid.UUID) (uuid.UUID, bool, error) {
 	return findDirectAccount(ctx, q, sqlcgen.FindDirectAccountParams{CharacterID: &characterID, Now: m.clock.Now()})
 }

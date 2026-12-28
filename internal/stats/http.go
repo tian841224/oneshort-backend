@@ -33,7 +33,7 @@ func (m *Module) OnlineCharacterRoutes() []httpx.Route {
 }
 
 type onlineCharactersQuery struct {
-	Name       *string `form:"name" binding:"omitempty,max=20"`
+	Q          *string `form:"q" binding:"omitempty,max=20" doc:"搜尋角色名稱或角色代碼（player_code）。名稱包含此字串，或代碼包含去掉開頭 # 後的字串，即符合。英文不分大小寫，按字面比對，沒有萬用字元。"`
 	JobClassID *int16  `form:"job_class_id" contract:"minimum=0" doc:"職業 ID，不得為負數。"`
 	MinLevel   *int16  `form:"min_level" contract:"minimum=1,maximum=200" doc:"不能高於 max_level。"`
 	MaxLevel   *int16  `form:"max_level" contract:"minimum=1,maximum=200" doc:"不能低於 min_level。"`
@@ -51,7 +51,7 @@ func (m *Module) handleOnlineCharacters(c *gin.Context) error {
 		return err
 	}
 	out, err := m.listOnlineCharacters(c.Request.Context(), identity.OnlineCharacterFilter{
-		Name: q.Name, JobClassID: q.JobClassID, MinLevel: q.MinLevel, MaxLevel: q.MaxLevel,
+		Q: q.Q, JobClassID: q.JobClassID, MinLevel: q.MinLevel, MaxLevel: q.MaxLevel,
 	}, req)
 	if err != nil {
 		return err

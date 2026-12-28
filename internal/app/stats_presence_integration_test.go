@@ -84,9 +84,9 @@ func TestOnlineCharacters_AnonymousListAndIndependentLeases(t *testing.T) {
 	waitCount(4)
 	wantMember := fmt.Sprintf(`{"items":[{"id":"%s","player_code":%q,"name":"玩家ONLINE1","job_class_id":100,"level":51}],"next_cursor":null}`, member.characterID, s.playerCode(t, member.characterID))
 	wantGuest := fmt.Sprintf(`{"items":[{"id":"%s","player_code":null,"name":"阿明","job_class_id":0,"level":1}],"next_cursor":null}`, guest.characterID)
-	require.JSONEq(t, wantMember, string(s.onlineCharacters(t, "?name=line&min_level=51&max_level=51&job_class_id=100").body))
+	require.JSONEq(t, wantMember, string(s.onlineCharacters(t, "?q=line&min_level=51&max_level=51&job_class_id=100").body))
 	require.JSONEq(t, wantGuest, string(s.onlineCharacters(t, "?job_class_id=0").body))
-	for _, q := range []string{"?name=%25", "?name=online1&max_level=50", "?min_level=52", "?name=online&job_class_id=0"} {
+	for _, q := range []string{"?q=%25", "?q=online1&max_level=50", "?min_level=52", "?q=online&job_class_id=0"} {
 		require.JSONEq(t, empty, string(s.onlineCharacters(t, q).body), q)
 	}
 	var first, second onlineCharactersPage
@@ -117,6 +117,42 @@ func TestOnlineCharacters_AnonymousListAndIndependentLeases(t *testing.T) {
 	require.JSONEq(t, empty, string(s.onlineCharacters(t, "").body))
 }
 
+func TestOnlineCharacters_SearchByNameOrPlayerCode(t *testing.T) {
+	s := newPresenceServer(t, newContainer(t))
+	startGatewayAndOutbox(t, s.container, false)
+	star := s.registerWithCharacter(t, testAccountName("SEARCH1"), `{"player_code":"AB123456","name":"星野凜","job_class_id":100,"level":50}`)
+	ab := s.registerWithCharacter(t, testAccountName("SEARCH2"), `{"player_code":"CD777777","name":"阿Ab","job_class_id":100,"level":50}`)
+	noCode := s.guestActor(t)
+	_, err := s.pool.Exec(t.Context(), `UPDATE identity.characters SET name = '小莓果' WHERE id = $1`, noCode.characterID)
+	require.NoError(t, err)
+	for _, actor := range []partyActor{star, ab, noCode} {
+		dialTestWS(t, s.srv, actor.token)
+	}
+	require.Eventually(t, func() bool {
+		return getOnlineCountHTTP(t, s.srv, "") == 3
+	}, 3*time.Second, 20*time.Millisecond)
+
+	for _, tc := range []struct {
+		q    string
+		want []uuid.UUID
+	}{
+		{"AB123456", []uuid.UUID{star.characterID}},
+		{"#ab123456", []uuid.UUID{star.characterID}},
+		{"1234", []uuid.UUID{star.characterID}},
+		{"ab", []uuid.UUID{star.characterID, ab.characterID}},
+		{"#AB", []uuid.UUID{star.characterID}},
+		{"莓", []uuid.UUID{noCode.characterID}},
+	} {
+		var out onlineCharactersPage
+		s.onlineCharacters(t, "?q="+url.QueryEscape(tc.q)).decode(t, &out)
+		got := make([]uuid.UUID, len(out.Items))
+		for i, item := range out.Items {
+			got[i] = item.ID
+		}
+		require.ElementsMatch(t, tc.want, got, tc.q)
+	}
+}
+
 func TestOnlineCharacters_FilterBeforePagination(t *testing.T) {
 	s := newPresenceServer(t, newContainer(t))
 	startGatewayAndOutbox(t, s.container, false)
@@ -137,7 +173,7 @@ func TestOnlineCharacters_FilterBeforePagination(t *testing.T) {
 		return getOnlineCountHTTP(t, s.srv, "") == 5
 	}, 3*time.Second, 20*time.Millisecond)
 
-	const query = "?name=page&job_class_id=100&min_level=50&max_level=60&limit=1"
+	const query = "?q=page&job_class_id=100&min_level=50&max_level=60&limit=1"
 	var page1, page2 onlineCharactersPage
 	s.onlineCharacters(t, query).decode(t, &page1)
 	require.Len(t, page1.Items, 1)
@@ -219,7 +255,7 @@ func TestOnlineCharacters_InvalidFilters(t *testing.T) {
 	s := newPresenceServer(t, newContainer(t))
 	for _, q := range []string{
 		"?job_class_id=-1", "?min_level=0", "?max_level=201", "?min_level=50&max_level=2",
-		"?limit=101", "?cursor=bad", "?name=123456789012345678901", "?name=%00", "?name=%FF",
+		"?limit=101", "?cursor=bad", "?q=123456789012345678901", "?q=%00", "?q=%FF",
 	} {
 		res, _ := s.send(t, http.MethodGet, onlineCharactersPath+q, randomIP(), "", "")
 		require.Equal(t, http.StatusBadRequest, res.status, q)

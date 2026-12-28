@@ -28,9 +28,9 @@ func TestContractLimitTags(t *testing.T) {
 	}, testkit.ContractLimitTags(routes))
 }
 
-// binding 直接驗證的界線也會輸出到契約；角色名稱搜尋只靠 binding 限制長度，上限與角色名稱相同。
+// binding 直接驗證的界線也會輸出到契約；角色搜尋字串只靠 binding 限制長度，上限與角色名稱相同。
 func TestBindingLimitTags(t *testing.T) {
 	m := &Module{}
 	routes := append(append(m.Routes(), m.OnlineCharacterRoutes()...), m.SummaryRoutes()...)
-	require.Equal(t, map[string]string{"onlineCharactersQuery.Name": fmt.Sprintf("omitempty,max=%d", identity.MaxCharacterNameLen)}, testkit.BindingLimitTags(routes))
+	require.Equal(t, map[string]string{"onlineCharactersQuery.Q": fmt.Sprintf("omitempty,max=%d", identity.MaxCharacterNameLen)}, testkit.BindingLimitTags(routes))
 }

@@ -30,7 +30,6 @@ type chatSenderResolver interface {
 
 type partyChat interface {
 	GetChatAfterID(context.Context, db.Querier, uuid.UUID, principal.Principal) (int64, error)
-	HasMember(context.Context, db.Querier, uuid.UUID, uuid.UUID, principal.Kind) (bool, error)
 	LockChatSender(context.Context, db.Tx, uuid.UUID, uuid.UUID, uuid.UUID) error
 }
 

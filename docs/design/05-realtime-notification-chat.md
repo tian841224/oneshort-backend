@@ -133,7 +133,7 @@ worker（leader）的 outbox 派送者：
 |---|---|---|
 | `subscribe` | `{"op":"subscribe","ref":"r1","room":"party:…"}` | `{"op":"ack","ref":"r1"}` |
 | `unsubscribe` | `{"op":"unsubscribe","ref":"r2","room":"party:…"}` | `{"op":"ack","ref":"r2"}` |
-| `chat.send` | `{"op":"chat.send","ref":"r3","room":"lobby","client_msg_id":"<uuid>","body":"…"}`；`room` 只能是 `party:{id}:chat`、`guild:{id}`、`direct:{roomId}`、`lobby`；公會房間改送 `body_html`（見 §4）。大廳與隊伍房可選填 `mention_character_id`（uuid）tag 一位發言人，見 [§4.2](#42-tag-發言人並通知對方)。大廳、隊伍與公會房可選填 `sender_character_id`（uuid）核對發言角色，見 [§4.3](#43-核對發言角色) | `{"op":"ack","ref":"r3","data":{"message_id":"…","created_at":"…"}}` |
+| `chat.send` | `{"op":"chat.send","ref":"r3","room":"lobby","client_msg_id":"<uuid>","body":"…"}`；`room` 只能是 `party:{id}:chat`、`guild:{id}`、`direct:{roomId}`、`lobby`；公會房間改送 `body_html`（見 §4）。大廳與隊伍房可選填 `mention_character_id`（uuid）tag 一位發言人，見 [§4.2](#42-tag-發言人)。大廳、隊伍與公會房可選填 `sender_character_id`（uuid）核對發言角色，見 [§4.3](#43-核對發言角色) | `{"op":"ack","ref":"r3","data":{"message_id":"…","created_at":"…"}}` |
 
 - `ref`：客戶端自訂的請求代號，用來對應回覆。
 - 已登入者訂閱私密房間時，gateway 在呼叫房間授權前依帳號套用 `ws_subscribe` 限流（每秒 10 次、可突發 30 次，同帳號所有連線共用）；超過時回 `REQUEST_RATE_LIMITED` 與 `retry_after`，不查詢授權。公開房間與匿名訂閱不限流（匿名的授權不查資料庫）。
@@ -170,7 +170,6 @@ worker（leader）的 outbox 派送者：
   | `party.application_accepted`、`party.application_rejected`、`party.application_auto_cancelled`、`guild.join_request_reviewed` | 符合附錄 §5 的申請人。即使過去關閉 `application_status`，仍收到後續審核結果 |
   | `party.application_created`、`party.member_joined`、`party.member_left` | 符合附錄 §5 的隊長。即使過去關閉 `party_invites`，仍收到後續通知 |
   | `party.member_kicked`、`party.member_removed`、`party.closed`、`party.idle_warning` | 沿用原收件人與排除條件。閒置提醒依房間與階段去重，一般隊伍通知符合資格的成員，快速隊伍只通知房主 |
-  | `chat.mentioned` | 大廳或隊伍聊天中被 tag 的角色所屬帳號，條件與排除對象見 [§4.2](#42-tag-發言人並通知對方)（C186） |
 
 - **儲存位置（已確認）**：會員與訪客的通知全部存 PostgreSQL。評估過改放 Redis：寫入只快不到 1 毫秒，但只能在 commit 後寫（會因當機漏通知、需補償機制），且 Redis 會變成不能清空，違反 ADR-DRAFT-01，因此不採用。
 - 訪客登出、過期或登入既有會員時，既有通知仍屬於訪客，依通知期限或隨帳號清除。其他玩家收到的通知仍指向原訪客角色，角色清除後 `actor` 為 `null`，聊天訊息的 `mention` 也變為 `null`。註冊新會員時原地升級，保留原帳號的通知。
@@ -223,21 +222,20 @@ worker（leader）的 outbox 派送者：
 - 任一側離開即永久禁止兩個帳號再聊。訪客結束或停用最後一個角色視同離開。訪客原地註冊保留對話。詳見 [私訊房間](../adr/ADR-DRAFT-34-direct-rooms.md)。
 - 訪客帳號清除前檢查整間房最後 7 天的訊息。帳號、角色外鍵均為 `ON DELETE SET NULL`，清除後對方仍能從清單離開，`peer` 為 `null`。
 
-### 4.2 tag 發言人並通知對方
+### 4.2 tag 發言人
 
 - `chat.send` 選填 `mention_character_id`，一則訊息最多 tag 一個角色，只能用在大廳與隊伍房。公會與私訊房帶了這個欄位，或值為 `null`、不是 UUID，都回 `REQUEST_VALIDATION_FAILED`。`body` 維持使用者輸入的原文，後端不解析文字。
-- 該角色 24 小時內在同一聊天室發過言才成立。不成立時（沒發過言、已超過期限、只在別的聊天室發言或角色不存在）訊息照常送出，`mention` 為 `null`，不通知也不回錯誤，因此不會透露角色是否存在。
-- 成立時在同一交易寫入訊息、`chat.mentioned` 通知與 outbox 的 `notification.created`。`actor` 為發送者的角色，`data` 為 `{party_id}`，大廳為 `null`。通知不含訊息原文。
-- 下列對象仍顯示在 `mention`，但不通知：發送者自己帳號的角色、已停用或刪除的角色、已結束或遭封禁的帳號，以及隊伍聊天中已沒有角色在該隊的帳號。離隊後留在房內的人和其他看房者即使仍可讀寫隊聊，也不通知。同帳號還有其他角色在隊時照常通知。
+- 該角色 24 小時內在同一聊天室發過言才成立。不成立時（沒發過言、已超過期限、只在別的聊天室發言或角色不存在）訊息照常送出，`mention` 為 `null`，不回錯誤，因此不會透露角色是否存在。
+- 成立時只在訊息上記錄對象，不建立站內通知，也不送 `notification.created`，通知清單與未讀數不變（C190）。被 tag 的人由聊天訊息事件與歷史的 `mention` 得知，API 使用端在聊天室顯示數字。
 - `mention.name` 在讀取時 JOIN `character_profiles_v`，資料表只存角色 ID。被 tag 的訪客清除後，訊息保留，`mention` 變為 `null`。
-- 發言交易先不上鎖查出 tag 對象，再由 `identity.LockCurrentCharacter` 依 ID 升序一起鎖定雙方帳號，兩人同時互相 tag 不會互等。取得鎖後重查一次對象，等候期間已清除的帳號視為不成立。對方是否在隊在同一交易查詢，不鎖對方的席位。對方同時離隊時，仍可能收到離隊前送出的這則通知。
-- 以同一 `client_msg_id` 重送時回原 ack，不重複通知。重送只比對原本的發送角色、房間與本文，不比對 `mention_character_id`。只有空白的訊息不儲存也不通知。發言頻率不變，也不另外限制 tag 次數。
+- 發言交易先不上鎖查出 tag 對象，再由 `identity.LockCurrentCharacter` 依 ID 升序一起鎖定雙方帳號。鎖住對方帳號，訊息引用的角色在交易結束前不會隨帳號清除，兩人同時互相 tag 也不會互等。取得鎖後重查一次對象，等候期間已清除的帳號視為不成立。
+- 以同一 `client_msg_id` 重送時回原 ack。重送只比對原本的發送角色、房間與本文，不比對 `mention_character_id`。只有空白的訊息不儲存。發言頻率不變，也不另外限制 tag 次數。
 
 ### 4.3 核對發言角色
 
 - 發言角色一律由後端依 session 目前角色決定。玩家可能在別的分頁切換過角色，或在切換時斷線，畫面仍顯示舊角色。`chat.send` 選填 `sender_character_id`，帶上畫面顯示的角色，只用來核對，不能指定發言角色。
 - 適用大廳、隊伍與公會房。私訊固定以開聊時的角色發言（C152），切換角色不影響署名，帶了這個欄位就回 `REQUEST_VALIDATION_FAILED`。值為 `null` 或不是 UUID 也回相同錯誤碼。
-- 沒帶，或與實際發言角色相同時照常發送。不同時拒絕，不儲存、不廣播，也不通知 tag 對象：
+- 沒帶，或與實際發言角色相同時照常發送。不同時拒絕，不儲存也不廣播：
   - `client_msg_id` 還沒有訊息：回 `MESSAGING_CHAT_SENDER_MISMATCH`，沒有 `retry_after`。別人的角色與不存在的角色回應相同，不透露角色是否存在。
   - `client_msg_id` 已有訊息：回 `MESSAGING_CHAT_CLIENT_ID_CONFLICT`。先前已送達、之後才切換角色時屬於這種情況，前端移除待送訊息並重讀歷史，不能讓玩家再送一次。
 - 核對在發言交易內、鎖定帳號並重驗目前角色與聊天室資格之後進行，核對與儲存使用同一個角色。沒有登入、沒有目前角色、沒有聊天室資格與訊息過長沿用原本的錯誤碼，優先於角色不符。切換後的角色沒有該隊隊聊資格時，重送已送達的訊息同樣回 `ACCESS_FORBIDDEN`。
@@ -294,7 +292,7 @@ worker（leader）的 outbox 派送者：
 
 messaging 實作 `identity.MessagingLifecycle`，由組裝根呼叫 `identity.Wire(party, messaging)` 注入。`identity.guest-expiry` 清除帳號時先鎖定已過期的訪客，再呼叫 `OnGuestPurging`。允許清除後，identity 仍須確認隊伍資格已清空且符合關團名單的保留期限，詳見 [身分與工作階段 §5.5](02-identity-and-session.md#55-清除) 與 [ADR-DRAFT-23](../adr/ADR-DRAFT-23-guest-lifecycle.md)。
 
-messaging 向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.ClientOpHandler`）。組裝根呼叫 `messaging.Wire(party, guild)` 注入兩個查詢介面。隊聊透過 `partyChat` 呼叫 `GetChatAfterID`、`LockChatSender` 與判斷 tag 對象是否在隊的 `HasMember`。公會聊天透過 `guildChat` 呼叫 `GetMemberRole` 與 `LockMemberRole`。
+messaging 向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.ClientOpHandler`）。組裝根呼叫 `messaging.Wire(party, guild)` 注入兩個查詢介面。隊聊透過 `partyChat` 呼叫 `GetChatAfterID`、`LockChatSender`。公會聊天透過 `guildChat` 呼叫 `GetMemberRole` 與 `LockMemberRole`。
 
 ---
 
@@ -337,7 +335,7 @@ messaging 向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.ClientO
 
 - 大廳、隊聊與私訊去除前後空白後計算字數，全空白訊息直接忽略。公會以清洗後的可見文字計算，另限清洗後 HTML 最多 20000 字，沒有可見文字就拒絕。各頻道超過上限均回「訊息過長」。 `chat.send` 的 `body` 和 `body_html` 以契約欄位說明標示處理後的限制，不對原字串套用 `maxLength`。整個 WebSocket 訊息仍受 §2 的大小限制。
 - 大廳歷史固定讀取最新 100 則。
-- 聊天是即時訊息，只有大廳與隊伍聊天中 tag 發言人時會留存為對方的個人通知（C186）。一則最多 tag 一人，對方 24 小時內在同一聊天室發過言才成立。公會聊天與私訊不能 tag。
+- 聊天是即時訊息，不留存為個人通知。大廳與隊伍聊天可 tag 發言人，一則最多一人，對方 24 小時內在同一聊天室發過言才成立（C186、C190）。公會聊天與私訊不能 tag。
 - 訪客結束身分後，發言仍以原訪客名字顯示，依上表期限保留（C86）。
 - 已關閉隊伍不能聊天，關團時立即清除該隊訊息。
 - 隊伍聊天只發布到聊天房一次。房外提示由前端持續訂閱該房間實現（C34）。
@@ -385,7 +383,7 @@ messaging 向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.ClientO
 | 閒置提醒 | 一般隊伍的隊伍房間與全隊帳號，快速隊伍只通知房主。第一次與最後一次提醒都提供確認按鈕 | ✓ | |
 | 確認仍在 | 成功後更新隊伍房間，不另送個人通知 | | |
 | 攻略小工具狀態更新 | 隊伍 | | |
-| 隊伍聊天 | 訂閱 `party:{id}:chat` 的在隊帳號與有隊聊資格的看房者 | 只有 tag 發言人時通知對方（C186） | |
+| 隊伍聊天 | 訂閱 `party:{id}:chat` 的在隊帳號與有隊聊資格的看房者 | | |
 
 閒置通知 `party.idle_warning` 的 `data` 包含 `party_id` 和 `stage`。第一次為 `WARNED`，最後一次為 `FINAL_WARNED`。一般隊伍另送同名事件 `{party_id, revision, stage}` 到 `party:{id}`。同帳號只收一則個人通知，手動佔位沒有收件人。快速隊伍只有房主收提醒，其他成員仍可透過聊天恢復閒置隱藏。確認時呼叫 `POST /parties/{partyId}/liveness`，過期回應可靜默處理（C79、C80、C82）。
 
@@ -433,6 +431,6 @@ messaging 向 gateway 註冊 `chat.send` 的處理器（介面 `realtime.ClientO
 | 公開公告異動（`system.announcements.changed`） | 所有連線 |
 | 跑馬燈更新（`system.notice.updated`） | 所有連線 |
 | 角色資料更新（`character.updated`） | 角色擁有者（`account:{id}`） |
-| 大廳聊天（`chat.message_created`） | 訂閱 `lobby` 的連線。tag 發言人時另留存為對方的個人通知（C186） |
+| 大廳聊天（`chat.message_created`） | 訂閱 `lobby` 的連線 |
 
 - **公會加入申請的審核結果**（核准或拒絕）留存為申請人的個人通知。其他公會事件只即時推送（已確認 Q25，C45、C160）。

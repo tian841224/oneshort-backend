@@ -272,8 +272,8 @@ Discord 登入與綁定在帳號鎖之前取該 Discord ID 的共享鎖，獨立
 | 介面 | 方法（摘要） | 誰用 |
 |---|---|---|
 | `identity` 公開方法（消費端可定義小介面） | `GetCharacterForAction(ctx, q, accountID, characterID)`：驗證角色屬於帳號、未刪除（不上鎖）；`LockCharacterForAction(ctx, tx, accountID, characterID)`：同上並 `FOR SHARE`；`GetAccountKind(ctx, q, accountID)`；`CountMembers(ctx, q)` 統計正式會員（排除歷史上已合併的空殼帳號），含無角色與已封禁的會員（C140） | party、guild、stats |
-| `ListOnlineCharacters(ctx, q, sessionIDs, filter OnlineCharacterFilter)` | 先查 Redis 取得有效 session 的目前角色，再由資料庫讀取公開資料，不可在交易內呼叫。Redis 連不上時回錯誤。依角色 ID 去重並升序分頁。`OnlineCharacterFilter` 可指定名稱、職業、等級上下限、上一頁最後角色 ID 和筆數。`OnlineCharacter` 僅含角色 ID、玩家代碼、名稱、職業與等級 | stats（線上名單） |
-| `FindDirectPeer(ctx, q, characterID)` | 依啟用角色查詢可私訊的帳號，回傳帳號 ID 與是否找到。排除歷史上已合併、過期或封禁的帳號，會員可離線。訪客離線後要等 `identity.guest-expiry` 標記過期才排除，最多延遲約 5 分鐘 | messaging（開聊、判斷聊天 tag 對象能否收到通知） |
+| `ListOnlineCharacters(ctx, q, sessionIDs, filter OnlineCharacterFilter)` | 先查 Redis 取得有效 session 的目前角色，再由資料庫讀取公開資料，不可在交易內呼叫。Redis 連不上時回錯誤。依角色 ID 去重並升序分頁。`OnlineCharacterFilter` 可指定搜尋字串（比對名稱或玩家代碼）、職業、等級上下限、上一頁最後角色 ID 和筆數。`OnlineCharacter` 僅含角色 ID、玩家代碼、名稱、職業與等級 | stats（線上名單） |
+| `FindDirectPeer(ctx, q, characterID)` | 依啟用角色查詢可私訊的帳號，回傳帳號 ID 與是否找到。排除歷史上已合併、過期或封禁的帳號，會員可離線。訪客離線後要等 `identity.guest-expiry` 標記過期才排除，最多延遲約 5 分鐘 | messaging（開聊） |
 | `MaxCharacterNameLen` | 角色名稱的長度上限，供 stats 的契約測試核對請求欄位宣告的數字 | stats（測試） |
 | `identity.direct_peers_v(id)` | 排除已結束的訪客與歷史上已合併的帳號。目前沒有查詢使用；個別角色收送資格由身分方法重驗 | messaging |
 | `HasDirectCharacter(ctx, q, accountID)` | 依相同帳號條件確認仍有任一啟用角色，允許初次開聊的角色已停用 | messaging（私訊發言） |

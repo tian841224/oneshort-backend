@@ -170,7 +170,7 @@
 | Method | Path | 存取 | 說明 |
 |---|---|---|---|
 | GET | `/stats/online` | public | 目前在線連線數（`{"online_count"}`；Redis 異常時降級回 `0`） |
-| GET | `/stats/online-characters` | public | 線上角色依 ID 升序，`name, job_class_id, min_level, max_level` 先篩選再以 `limit,cursor` 分頁。`items[]` 只含 `id, player_code, name, job_class_id, level`，另有 `next_cursor`。無法讀取回 503 `STATS_PRESENCE_UNAVAILABLE` |
+| GET | `/stats/online-characters` | public | 線上角色依 ID 升序，`q, job_class_id, min_level, max_level` 先篩選（`q` 比對角色名稱或玩家代碼）再以 `limit,cursor` 分頁。`items[]` 只含 `id, player_code, name, job_class_id, level`，另有 `next_cursor`。無法讀取回 503 `STATS_PRESENCE_UNAVAILABLE` |
 | GET | `/stats/summary` | public | 僅回 `total_users`，約每分鐘更新。前端接入前僅整合測試掛載 |
 | GET | `/livez`、`/readyz` | — | 存活、就緒（不在 `/api/v3` 下） |
 | GET | `/metrics` | — | Prometheus（非本機需 bearer token） |
