@@ -18,7 +18,8 @@ WITH participation AS (
     SELECT DISTINCT ON (m.party_id)
         m.party_id, m.left_at, m.leave_reason, m.member_count_at_leave, c.account_kind,
         (min(m.joined_at) OVER same_party)::timestamptz AS joined_at,
-        CASE WHEN bool_or(m.role = 'LEADER') OVER same_party THEN 'LEADER' ELSE 'MEMBER' END::text AS role
+        CASE WHEN bool_or(m.role = 'LEADER') OVER same_party THEN 'LEADER' ELSE 'MEMBER' END::text AS role,
+        CASE WHEN m.left_at IS NULL THEN 'JOINED' WHEN m.leave_reason = 'PARTY_CLOSED' THEN 'CLOSED' ELSE 'LEFT' END::text AS status
     FROM identity.character_profiles_v AS c
     JOIN party.member_periods_v AS m ON m.character_id = c.id
     WHERE c.account_id = $1
@@ -27,19 +28,19 @@ WITH participation AS (
     ORDER BY m.party_id, CASE WHEN m.left_at IS NULL THEN 0 WHEN m.leave_reason = 'PARTY_CLOSED' THEN 1 ELSE 2 END,
              m.left_revision DESC NULLS LAST, m.left_at DESC
 ), recent AS (
-    SELECT a.party_id, a.left_at, a.leave_reason, a.member_count_at_leave, a.account_kind, a.joined_at, a.role FROM participation AS a
+    SELECT a.party_id, a.left_at, a.leave_reason, a.member_count_at_leave, a.account_kind, a.joined_at, a.role, a.status FROM participation AS a
     JOIN party.parties AS p ON p.id = a.party_id
     LEFT JOIN guild.active_members_v AS gm ON gm.guild_id = p.guild_id AND gm.account_id = $1
     WHERE (a.left_at IS NULL OR a.left_at > $2::timestamptz)
       AND (p.scope = 'PUBLIC' OR (a.account_kind = 'MEMBER' AND gm.account_id IS NOT NULL))
 ), entries AS (
-    SELECT party_id, left_at, leave_reason, member_count_at_leave, account_kind, joined_at, role FROM recent AS r
+    SELECT party_id, left_at, leave_reason, member_count_at_leave, account_kind, joined_at, role, status FROM recent AS r
     WHERE $3::timestamptz IS NULL
        OR (r.joined_at, r.party_id) < ($3::timestamptz, $4::uuid)
     ORDER BY r.joined_at DESC, r.party_id DESC
     LIMIT $5::integer
 )
-SELECT totals.total, p.id AS party_id, p.title, p.kind, p.type, e.joined_at, e.role,
+SELECT totals.total, p.id AS party_id, p.title, p.kind, p.type, e.joined_at, e.role, e.status,
        COALESCE(e.member_count_at_leave, (
            SELECT count(*) FROM party.member_periods_v AS member
            WHERE member.party_id = e.party_id AND CASE
@@ -72,6 +73,7 @@ type ListPartyHistoryRow struct {
 	Type        *string
 	JoinedAt    *time.Time
 	Role        *string
+	Status      *string
 	MemberCount int32
 }
 
@@ -102,6 +104,7 @@ func (q *Queries) ListPartyHistory(ctx context.Context, arg ListPartyHistoryPara
 			&i.Type,
 			&i.JoinedAt,
 			&i.Role,
+			&i.Status,
 			&i.MemberCount,
 		); err != nil {
 			return nil, err

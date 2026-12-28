@@ -1567,3 +1567,14 @@
 - **限流測試對負載敏感**　整合測試分成多份同時執行時，`TestQuickLogin_PINThrottlingThreeLayers`、`TestRedis_ConcurrentRequestsNeverExceedQuota` 與 `TestRedis_FlushOnlyResetsQuota` 失敗，後者的錯誤是連 Redis 逾時。同一版程式單獨執行這些測試即通過。
 - **本機時區**　`TestPartyPersonal_ApplicationsByAccount` 與 `TestPartyUpdate_TimeAfterAccountLock` 在 Windows 本機因時區不同而失敗，修改前的 `develop` 也一樣，在 UTC 的容器內通過。
 - **下一步**　API 使用端重新同步契約，讀取名稱並容許沒有名稱的舊通知。
+
+## 2026-12-29 — 參與歷史帶狀態
+
+- **分支／PR**　`feat/party-history-status`，由 `develop` 的 `515bced` 建立。
+- **完成**　`GET /me/party-history` 每筆新增 `status`，標示本人與隊伍的關係。還有角色在隊為 `JOINED`，有角色留到關團為 `CLOSED`，其餘為 `LEFT`（C192）。同步 `api/openapi.json`、design/03、07、08 與 roadmap。
+- **本次變更影響 API 契約**　`PartyHistoryItem` 新增必有欄位 `status`（列舉 `PartyHistoryStatus`）。其他欄位、排序、分頁與 7 天顯示期間不變。
+- **未完成／已知限制**　關團前就離隊的人看到 `LEFT`，看不出隊伍之後是否關閉。
+- **做了哪些小型決定**　狀態由查詢直接算出，不另存欄位，也不需要 migration。
+- **測試調整**　`TestPartyClose_*` 與參與歷史的整筆比對補上 `status`，其他預期值不變。另加上分身離隊後重新加入會恢復 `JOINED` 的案例。
+- **驗證**　先寫測試確認紅燈。Linux 容器通過完整 `make check`，需要 Docker 的兩個 Redis 測試在 Windows 本機不帶 `-race` 執行通過。
+- **下一步**　API 使用端同步契約後，在參與紀錄顯示狀態。

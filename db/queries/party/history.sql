@@ -6,7 +6,8 @@ WITH participation AS (
     SELECT DISTINCT ON (m.party_id)
         m.party_id, m.left_at, m.leave_reason, m.member_count_at_leave, c.account_kind,
         (min(m.joined_at) OVER same_party)::timestamptz AS joined_at,
-        CASE WHEN bool_or(m.role = 'LEADER') OVER same_party THEN 'LEADER' ELSE 'MEMBER' END::text AS role
+        CASE WHEN bool_or(m.role = 'LEADER') OVER same_party THEN 'LEADER' ELSE 'MEMBER' END::text AS role,
+        CASE WHEN m.left_at IS NULL THEN 'JOINED' WHEN m.leave_reason = 'PARTY_CLOSED' THEN 'CLOSED' ELSE 'LEFT' END::text AS status
     FROM identity.character_profiles_v AS c
     JOIN party.member_periods_v AS m ON m.character_id = c.id
     WHERE c.account_id = sqlc.arg(account_id)
@@ -29,7 +30,7 @@ WITH participation AS (
 )
 -- 游標後已無資料時仍須回傳總數。無快照時依同一份參與期間計數。
 -- 已加入且留到關團的席位必然晚於一般離隊者離開，不比較兩台主機的離隊時間。
-SELECT totals.total, p.id AS party_id, p.title, p.kind, p.type, e.joined_at, e.role,
+SELECT totals.total, p.id AS party_id, p.title, p.kind, p.type, e.joined_at, e.role, e.status,
        COALESCE(e.member_count_at_leave, (
            SELECT count(*) FROM party.member_periods_v AS member
            WHERE member.party_id = e.party_id AND CASE
