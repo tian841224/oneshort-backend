@@ -12,7 +12,7 @@ RETURNING id, created_at;
 
 -- name: FindChatMention :one
 -- 只有可見期間內在同一聊天室發過言的角色才能被 tag。
-SELECT c.id, c.name, c.account_id, c.account_kind
+SELECT c.id, c.name, c.account_id
 FROM identity.character_profiles_v AS c
 WHERE c.id = sqlc.arg(character_id)
   AND EXISTS (

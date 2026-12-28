@@ -23,7 +23,11 @@ JOIN identity.character_profiles_v AS c
 WHERE a.guest_expired_at IS NULL
   AND a.merged_into IS NULL
   AND c.deleted_at IS NULL
-  AND ($3::text IS NULL OR strpos(lower(c.name), lower($3)) > 0)
+  -- 名稱或玩家代碼任一包含搜尋字串即符合。代碼比對前去掉搜尋字串開頭的 #。
+  -- 沒有代碼的角色只能由名稱比中。
+  AND ($3::text IS NULL
+      OR strpos(lower(c.name), lower($3)) > 0
+      OR strpos(lower(c.player_code), ltrim(lower($3), '#')) > 0)
   AND ($4::smallint IS NULL OR c.job_class_id = $4)
   AND ($5::smallint IS NULL OR c.level >= $5)
   AND ($6::smallint IS NULL OR c.level <= $6)
@@ -35,7 +39,7 @@ LIMIT $8::integer
 type ListOnlineCharactersParams struct {
 	AccountIds   []uuid.UUID
 	CharacterIds []uuid.UUID
-	Name         *string
+	Q            *string
 	JobClassID   *int16
 	MinLevel     *int16
 	MaxLevel     *int16
@@ -57,7 +61,7 @@ func (q *Queries) ListOnlineCharacters(ctx context.Context, arg ListOnlineCharac
 	rows, err := q.db.Query(ctx, listOnlineCharacters,
 		arg.AccountIds,
 		arg.CharacterIds,
-		arg.Name,
+		arg.Q,
 		arg.JobClassID,
 		arg.MinLevel,
 		arg.MaxLevel,

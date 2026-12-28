@@ -149,7 +149,7 @@ func TestChatSender_RejectedMessageHasNoEffect(t *testing.T) {
 	require.NoError(t, json.Unmarshal(accepted.Data, &ack))
 	event := readWSUntil(t, reader, func(e realtime.WireEvent) bool { return e.Type == "chat.message_created" })
 	require.Equal(t, ack.MessageID, event.ID, "被拒絕的訊息不能廣播")
-	require.Equal(t, []string{mentionType}, s.notificationTypes(t, target))
+	require.Empty(t, s.notificationTypes(t, target), "tag 不建立站內通知")
 }
 
 func TestChatSender_KeepsExistingErrors(t *testing.T) {

@@ -32,7 +32,6 @@ func TestNotificationType_Valid(t *testing.T) {
 		NotifyPartyMemberRemoved,
 		NotifyPartyClosed,
 		NotifyPartyIdleWarning,
-		NotifyChatMentioned,
 	}
 	for _, typ := range allTypes {
 		require.True(t, typ.Valid(), "類型 %s 應為合法通知類型", typ)
@@ -44,6 +43,8 @@ func TestNotificationType_Valid(t *testing.T) {
 	require.False(t, NotificationType("").Valid())
 	require.False(t, NotificationType("unknown.event").Valid())
 	require.False(t, NotificationType("chat.message_created").Valid())
+	// 聊天 tag 只顯示在聊天訊息上，不留存個人通知。
+	require.False(t, NotificationType("chat.mentioned").Valid())
 }
 
 func TestParseDeleteStatus(t *testing.T) {

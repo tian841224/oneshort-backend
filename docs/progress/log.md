@@ -1532,3 +1532,25 @@
 - **做了哪些小型決定**　雙方帳號以 `LockCurrentCharacter` 依 ID 升序一起上鎖，鎖後重查對象，沿用既有鎖順序，不另寫 ADR。遭封禁的帳號視為已失效，不通知，判斷沿用私訊對象的資格查詢。隊伍聊天只通知仍有角色在隊的帳號，離隊後留在房內看房的人不通知（Tian 確認），同帳號還有其他角色在隊時照常通知。`mention_character_id` 與 `sender_character_id` 送 `null` 依既有選填欄位慣例回 `REQUEST_VALIDATION_FAILED`。私訊固定以開聊時的角色發言，不支援 `sender_character_id`（Tian 確認）。角色不符但 `client_msg_id` 已有訊息時回既有的識別碼衝突，避免玩家重送已送達的訊息。
 - **測試調整**　`TestOnlineCharacters_NotMountedByDefault` 改為驗證各環境預設掛載並可匿名讀取，`newPresenceServer` 改用一般組裝。`TestGuildChat_SendAndRead` 的事件比對加上 `mention: null`，歷史回應的比對不變。
 - **下一步**　前端依契約接入 tag、發言角色核對與線上名單，並容許未知的通知類型。
+
+## 2026-12-28 — OS-76 線上角色名單以名稱或代碼搜尋
+
+- **分支／PR**　`feat/os-76-online-search`，由 `develop` 的 `370fed9` 建立。
+- **完成**　`GET /stats/online-characters` 的查詢參數 `name` 改名為 `q`，同時比對角色名稱與玩家代碼。名稱包含 `q`，或代碼包含去掉開頭 `#` 後的 `q` 即符合，沒有代碼的角色只比對名稱。同步 `api/openapi.json`、design/02、06、07、08（C189）與 roadmap。
+- **本次變更影響 API 契約**　移除查詢參數 `name`，新增 `q`（最多 20 字元）。回應欄位不變。
+- **未完成／已知限制**　`q` 只有 `#` 時，去掉 `#` 後是空字串，所有有代碼的角色都符合。
+- **做了哪些小型決定**　`q` 開頭連續的多個 `#` 會全部去掉。
+- **驗證**　先寫測試確認紅燈。Linux 容器（LF 副本）通過 `checkgenerate`、`contractexport -check`、golangci-lint v2.15.0、`archcheck`、全部單元測試與 `-race -tags integration` 整合測試。整合測試整批執行時 `TestPINThrottleRedis_SourceLayerAndGlobalAlert` 失敗一次，單獨重跑通過。需要 Docker 的兩個 Redis 測試在容器內略過，改在 Windows 本機不帶 `-race` 執行通過。
+- **下一步**　API 使用端改用 `q`。
+
+## 2026-12-28 — 聊天 tag 不再建立站內通知
+
+- **分支／PR**　`feat/os-76-online-search`，與上一筆同一分支。
+- **完成**　大廳與隊伍聊天 tag 成立時不寫入站內通知，也不送 `notification.created`（C190）。通知類型移除 `chat.mentioned`，移除只為通知存在的 `notifyMention` 與 `party.HasMember`。其餘 tag 行為不變。同步 `api/openapi.json`、design/02、03、05、08、roadmap 與 framework/14。
+- **本次變更影響 API 契約**　通知類型移除 `chat.mentioned`。
+- **未完成／已知限制**　既有的 `chat.mentioned` 通知不轉換也不刪除，讀取清單照常回傳，建立滿 7 天後由 `messaging.notification-retention` 清除。這段期間回應中的類型不在契約列舉內。
+- **做了哪些小型決定**　雙方帳號仍依 ID 升序一起上鎖並在鎖後重查，因為訊息的 `mention_character_id` 外鍵引用對方角色。
+- **驗證**　先改測試確認紅燈。Linux 容器（LF 副本）通過 `checkgenerate`、`contractexport -check`、golangci-lint v2.15.0、`archcheck`、全部單元測試，以及 `internal/identity` 以外的 `-race -tags integration` 整合測試。需要 Docker 的兩個 Redis 測試在 Windows 本機不帶 `-race` 執行通過。提交前在電腦空閒時重跑全部項目，含 `internal/identity` 在內的所有套件都通過。
+- **PIN 限流測試的兩次失敗**　上一筆紀錄的整批執行與其他套件同時進行，`TestPINThrottleRedis_SourceLayerAndGlobalAlert` 失敗。本次在電腦忙碌時執行 `internal/identity` 整個套件（561 秒），該測試與 `TestQuickLogin_PINThrottlingThreeLayers` 失敗。空閒時整套通過（385 秒，診斷複本只在節流降級處多一行輸出）。
+- **失敗原因的查證**　在診斷複本注入一次 Redis 逾時，兩個測試在相同行號失敗。逾時後節流改用記憶體計算，5 秒冷卻依注入的時鐘判斷，測試時鐘不前進就不會切回 Redis，失敗次數到不了全站警戒門檻。失敗當次的測試丟棄日誌，沒有直接觀察到逾時，原因屬推定。
+- **下一步**　API 使用端移除 `chat.mentioned` 的處理，改由聊天訊息的 `mention` 顯示提示。上述兩個測試對 Redis 逾時的敏感度另行處理。

@@ -179,9 +179,10 @@
 - [x] 登入 session 改存 Redis（B-019／OS-46，C183）Redis 成為 session 唯一來源，移除 `identity.sessions`、主機快取與 `identity.session-purge`。獨立後台封禁並刪除一個 key 後，所有裝置立刻登出。Redis 中斷時需要登入的功能回 503，公開讀取以未登入身分顯示，訪客過期排程跳過該輪（ADR-DRAFT-48）
 - [x] 房間詳情與大廳卡片頻道規則一致（B-021／OS-74，C184）
 - [x] 角色清單區分已停用與已刪除（B-020／OS-73，C185）
-- [x] tag 發言人並通知對方（OS-80，C186）大廳與隊伍聊天可 tag 24 小時內在同一聊天室發過言的角色，對方收到 `chat.mentioned` 通知，見 [聊天 §4.2](design/05-realtime-notification-chat.md#42-tag-發言人並通知對方)
+- [x] tag 發言人（OS-80，C186、C190）大廳與隊伍聊天可 tag 24 小時內在同一聊天室發過言的角色，訊息帶 `mention`，不建立站內通知，見 [聊天 §4.2](design/05-realtime-notification-chat.md#42-tag-發言人)
 - [x] 後端核對發言角色（OS-80，C188）`chat.send` 可附上畫面顯示的角色，和實際發言角色不同就拒絕，見 [聊天 §4.3](design/05-realtime-notification-chat.md#43-核對發言角色)
 - [x] 開放線上角色名單（OS-76 的一部分，C187）`GET /stats/online-characters` 掛進 `APIRoutes()`。私訊、問題回報與統計摘要仍待前端接入
+- [x] 線上角色名單以名稱或代碼搜尋（OS-76 的一部分，C189）`q` 同時比對角色名稱與玩家代碼，取代 `name`
 - [ ] 7.4 API 切換收尾：使用端接入時，依 C127、C141 把回報與統計摘要路由掛進 `APIRoutes()`；移除已沒有使用端的舊 API
 - [ ] 7.5 壓力測試（建隊、申請、審核、聊天的峰值 ×2）
 - [ ] 7.7 Demo 環境完整部署（0.9 已建立基本環境）：Render 免費 Web Service + Supabase 免費專案 + Render Key Value（[framework/10 §2](framework/10-deployment-environments.md#2-demo-環境免費)）；Cloudflare 代理的來源 IP 設定與頭像、公會圖示的 CDN 快取規則（[framework/10 §4](framework/10-deployment-environments.md#4-待決定事項)）

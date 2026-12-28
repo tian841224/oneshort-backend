@@ -113,7 +113,7 @@ func (m *Module) sendMessage(ctx context.Context, p principal.Principal, channel
 		return nil, err
 	}
 	if m.chatSender == nil || m.publisher == nil || (channel.kind == channelParty && m.parties == nil) ||
-		(channel.kind == channelGuild && m.guilds == nil) || (mentionID != nil && m.sessions == nil) {
+		(channel.kind == channelGuild && m.guilds == nil) {
 		return nil, apperr.ErrInternal
 	}
 
@@ -171,9 +171,6 @@ func (m *Module) sendMessage(ctx context.Context, p principal.Principal, channel
 			if err := m.outbox.Enqueue(ctx, tx, roomChanged(p.AccountID, *channel.id), roomChanged(peerID, *channel.id)); err != nil {
 				return err
 			}
-		}
-		if err := m.notifyMention(ctx, tx, p, channel, senderID, mention); err != nil {
-			return err
 		}
 		senders, err := q.FindActorProfilesByIDs(ctx, []uuid.UUID{senderID})
 		if err != nil {

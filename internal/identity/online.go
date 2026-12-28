@@ -23,7 +23,7 @@ type OnlineCharacter struct {
 
 // OnlineCharacterFilter 用角色 ID 升序分頁。排程比對全站名單時不限制筆數。
 type OnlineCharacterFilter struct {
-	Name       *string
+	Q          *string // 比對角色名稱或玩家代碼
 	JobClassID *int16
 	MinLevel   *int16
 	MaxLevel   *int16
@@ -42,7 +42,7 @@ func (m *Module) ListOnlineCharacters(ctx context.Context, q db.Querier, session
 		return []OnlineCharacter{}, nil
 	}
 	rows, err := sqlcgen.New(q).ListOnlineCharacters(ctx, sqlcgen.ListOnlineCharactersParams{
-		AccountIds: accountIDs, CharacterIds: characterIDs, Name: f.Name, JobClassID: f.JobClassID,
+		AccountIds: accountIDs, CharacterIds: characterIDs, Q: f.Q, JobClassID: f.JobClassID,
 		MinLevel: f.MinLevel, MaxLevel: f.MaxLevel, AfterID: f.AfterID, PageLimit: f.Limit,
 	})
 	if err != nil {

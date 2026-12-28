@@ -136,7 +136,6 @@ func TestNotify_DeliversAllTypesDespiteLegacyPreferences(t *testing.T) {
 		"party.application_accepted", "party.application_rejected", "party.application_auto_cancelled",
 		"guild.join_request_reviewed", "party.application_created", "party.member_joined", "party.member_left",
 		"party.member_kicked", "party.member_removed", "party.closed", "party.idle_warning",
-		"chat.mentioned",
 	}
 	recipients := []principal.Principal{member, guest}
 	var notes []messaging.Notification
@@ -170,6 +169,24 @@ func TestNotify_DeliversAllTypesDespiteLegacyPreferences(t *testing.T) {
 	require.NoError(t, err)
 	require.Zero(t, unread)
 	require.Zero(t, countOutboxEvents(t, env.pool, realtime.AccountRoom(other.AccountID)))
+}
+
+// 資料庫可能還有已停用類型的通知，在保留期限內仍要能讀取。
+func TestListNotifications_RetiredTypeStaysReadable(t *testing.T) {
+	env := newMessagingEnv(t)
+	ctx := t.Context()
+	member := env.createMemberPrincipal(t, "RETIRED", "收件人", 100, 50)
+	_, err := env.pool.Exec(ctx, `INSERT INTO messaging.notifications (id, account_id, type, data, created_at)
+		VALUES ($1, $2, 'chat.mentioned', '{"party_id":null}', $3)`, uuid.Must(uuid.NewV7()), member.AccountID, env.clk.Now())
+	require.NoError(t, err)
+	list, err := env.msg.ListNotifications(ctx, member, page.Request[messaging.NotificationCursor]{Limit: 20})
+	require.NoError(t, err)
+	require.Len(t, list.Items, 1)
+	require.Equal(t, "chat.mentioned", string(list.Items[0].Type))
+	require.JSONEq(t, `{"party_id":null}`, string(list.Items[0].Data))
+	unread, err := env.msg.CountUnreadNotifications(ctx, member)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), unread)
 }
 
 func TestNotify_IndependentOfPreferenceTable(t *testing.T) {

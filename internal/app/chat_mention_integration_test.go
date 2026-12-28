@@ -1,6 +1,6 @@
 //go:build integration
 
-// 用途：從 WebSocket 與 HTTP 驗證在大廳和隊伍聊天 tag 發言人的成立條件、通知對象、重送與並發。
+// 用途：從 WebSocket 與 HTTP 驗證在大廳和隊伍聊天 tag 發言人的成立條件、不建立站內通知、重送與並發。
 
 package app_test
 
@@ -17,6 +17,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tian841224/oneshort-backend/internal/messaging"
+	"github.com/tian841224/oneshort-backend/internal/platform/db"
 	"github.com/tian841224/oneshort-backend/internal/platform/principal"
 	"github.com/tian841224/oneshort-backend/internal/platform/realtime"
 	"github.com/tian841224/oneshort-backend/internal/testkit"
@@ -24,7 +26,6 @@ import (
 
 const (
 	mentionBody = "＠對方 我可以一起！"
-	mentionType = "chat.mentioned"
 	// 大廳每帳號 5 秒 1 則，前進時鐘後才能再次發言。
 	lobbyChatWait = 6 * time.Second
 )
@@ -115,7 +116,37 @@ func (s identityServer) handleMention(ctx context.Context, p principal.Principal
 	return s.container.Messaging.ClientOps()[0].Handle(ctx, p, raw)
 }
 
-func TestChatMention_LobbyNotifiesRecentSpeaker(t *testing.T) {
+// noticeState 回傳帳號的通知總數、未讀數與帳號房間的通知事件數。
+func (s identityServer) noticeState(t *testing.T, actor partyActor) [3]int {
+	t.Helper()
+	account := s.membershipAccount(t, actor)
+	var state [3]int
+	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT
+		(SELECT count(*) FROM messaging.notifications WHERE account_id=$1),
+		(SELECT count(*) FROM messaging.notifications WHERE account_id=$1 AND read_at IS NULL),
+		(SELECT count(*) FROM platform.outbox_events WHERE type='notification.created' AND room=$2)`,
+		account, realtime.AccountRoom(account)).Scan(&state[0], &state[1], &state[2]))
+	return state
+}
+
+// mentionWithoutNotice 送出 tag 對象的訊息，確認對方帳號的通知、未讀數與通知事件都沒有增加。
+func (s identityServer) mentionWithoutNotice(t *testing.T, actor partyActor, room string, target partyActor) {
+	t.Helper()
+	before := s.noticeState(t, target)
+	s.mentionOK(t, actor, room, target.characterID)
+	require.Equal(t, before, s.noticeState(t, target))
+}
+
+func (s identityServer) requireNoNotice(t *testing.T, actor partyActor) {
+	t.Helper()
+	require.Equal(t, [3]int{}, s.noticeState(t, actor))
+	r := s.membershipRequest(t, actor, http.MethodGet, "/me/notifications/unread-count", "", http.StatusOK)
+	require.JSONEq(t, `{"unread_count":0}`, string(r.body))
+	r = s.membershipRequest(t, actor, http.MethodGet, "/me/notifications", "", http.StatusOK)
+	require.JSONEq(t, `{"items":[],"next_cursor":null}`, string(r.body))
+}
+
+func TestChatMention_LobbyRecentSpeakerGetsNoNotification(t *testing.T) {
 	s := newIdentityServer(t)
 	sender, target := s.member(t, "MNSEND", 80), s.member(t, "MNTARG", 60)
 	room := dialTestWS(t, s.srv, "")
@@ -137,22 +168,21 @@ func TestChatMention_LobbyNotifiesRecentSpeaker(t *testing.T) {
 	require.Equal(t, live.MessageID, history[1].MessageID)
 	require.JSONEq(t, string(live.Mention), string(history[1].Mention))
 
+	s.requireNoNotice(t, target)
+	s.requireNoNotice(t, sender)
+	// 帳號房間照常收到之後的通知，且第一則通知事件不是來自 tag。
+	require.NoError(t, s.container.Tx.Run(t.Context(), func(ctx context.Context, tx db.Tx) error {
+		return s.container.Messaging.Notify(ctx, tx, []messaging.Notification{
+			{AccountID: s.membershipAccount(t, target), Type: messaging.NotifyPartyMemberLeft},
+		})
+	}))
 	notice := readWSUntil(t, inbox, func(e realtime.WireEvent) bool { return e.Type == "notification.created" })
 	require.Equal(t, "account:"+s.membershipAccount(t, target).String(), notice.Room)
 	var payload struct {
-		Type  string          `json:"type"`
-		Data  json.RawMessage `json:"data"`
-		Actor struct {
-			ID uuid.UUID `json:"id"`
-		} `json:"actor"`
+		Type string `json:"type"`
 	}
 	require.NoError(t, json.Unmarshal(notice.Data, &payload))
-	require.Equal(t, mentionType, payload.Type)
-	require.JSONEq(t, `{"party_id":null}`, string(payload.Data))
-	require.Equal(t, sender.characterID, payload.Actor.ID)
-	require.NotContains(t, string(notice.Data), "我可以一起")
-	require.Equal(t, []string{mentionType}, s.notificationTypes(t, target))
-	require.Empty(t, s.notificationTypes(t, sender))
+	require.Equal(t, "party.member_left", payload.Type)
 
 	// 名稱在讀取時查詢，改名後歷史顯示新名稱。
 	_, err := s.pool.Exec(t.Context(), "UPDATE identity.characters SET name = '新名稱' WHERE id = $1", target.characterID)
@@ -160,38 +190,18 @@ func TestChatMention_LobbyNotifiesRecentSpeaker(t *testing.T) {
 	s.requireLastMention(t, sender, "/lobby/messages", target.characterID, "新名稱")
 }
 
-func TestChatMention_OfflineAccountReadsNotificationLater(t *testing.T) {
+func TestChatMention_OfflineAccountReadsMentionLater(t *testing.T) {
 	s := newIdentityServer(t)
 	sender, target := s.guestActor(t), s.member(t, "MNAWAY", 60)
 	s.speak(t, target, "lobby", "徵一位")
 	s.mentionOK(t, sender, "lobby", target.characterID)
 	s.clk.Advance(time.Hour)
 
-	r := s.membershipRequest(t, target, http.MethodGet, "/me/notifications/unread-count", "", http.StatusOK)
-	require.JSONEq(t, `{"unread_count":1}`, string(r.body))
-	r = s.membershipRequest(t, target, http.MethodGet, "/me/notifications", "", http.StatusOK)
-	require.NotContains(t, string(r.body), "我可以一起")
-	var page struct {
-		Items []struct {
-			Type   string          `json:"type"`
-			Data   json.RawMessage `json:"data"`
-			ReadAt *time.Time      `json:"read_at"`
-			Actor  struct {
-				ID   uuid.UUID `json:"id"`
-				Name string    `json:"name"`
-			} `json:"actor"`
-		} `json:"items"`
-	}
-	r.decode(t, &page)
-	require.Len(t, page.Items, 1)
-	require.Equal(t, mentionType, page.Items[0].Type)
-	require.JSONEq(t, `{"party_id":null}`, string(page.Items[0].Data))
-	require.Nil(t, page.Items[0].ReadAt)
-	require.Equal(t, sender.characterID, page.Items[0].Actor.ID)
-	require.Equal(t, "阿明", page.Items[0].Actor.Name)
+	s.requireLastMention(t, target, "/lobby/messages", target.characterID, "玩家MNAWAY")
+	s.requireNoNotice(t, target)
 }
 
-func TestChatMention_OwnAccountIsNotNotified(t *testing.T) {
+func TestChatMention_OwnAccountHasNoNotification(t *testing.T) {
 	s := newIdentityServer(t)
 	player := s.member(t, "MNSELF", 80)
 	s.speak(t, player, "lobby", "徵一位")
@@ -204,59 +214,49 @@ func TestChatMention_OwnAccountIsNotNotified(t *testing.T) {
 	s.clk.Advance(lobbyChatWait)
 	s.mentionOK(t, alt, "lobby", player.characterID)
 	s.requireLastMention(t, player, "/lobby/messages", player.characterID, "玩家MNSELF")
-	require.Empty(t, s.notificationTypes(t, player))
+	s.requireNoNotice(t, player)
 }
 
-func TestChatMention_PartyNotifiesOnlyAccountsInParty(t *testing.T) {
+func TestChatMention_PartyMentionsDoNotNotify(t *testing.T) {
 	s := newIdentityServer(t)
 	leader, player := s.member(t, "MNHOST", 80), s.member(t, "MNPLAY", 60)
 	party, _ := s.createParty(t, leader, createBody(leader.characterID, s.firstRaidTargetID(t), `"slots":[{},{},{}]`), http.StatusCreated)
 	room, path := realtime.PartyChatRoom(party.ID), "/parties/"+party.ID.String()+"/messages"
 	application, _ := s.apply(t, player, party.ID, "", http.StatusCreated)
 	require.Equal(t, "ACCEPTED", application.Status)
-	mentions := func() (n int) {
-		t.Helper()
-		require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT count(*) FROM messaging.notifications
-			WHERE account_id=$1 AND type=$2 AND data=jsonb_build_object('party_id', $3::text)`,
-			s.membershipAccount(t, player), mentionType, party.ID).Scan(&n))
-		return n
-	}
+	// 入隊本身的通知照舊建立。
+	require.Contains(t, s.notificationTypes(t, leader), "party.member_joined")
 	s.speak(t, player, room, "我到了")
 
-	s.mentionOK(t, leader, room, player.characterID)
+	s.mentionWithoutNotice(t, leader, room, player)
 	s.requireLastMention(t, leader, path, player.characterID, "玩家MNPLAY")
-	require.Equal(t, 1, mentions())
 
 	// 同帳號仍有其他角色在隊，帳號就還在隊伍裡。
 	alt := s.leaveAlt(t, player)
 	application, _ = s.apply(t, alt, party.ID, "", http.StatusCreated)
 	require.Equal(t, "ACCEPTED", application.Status)
 	s.removePartyMember(t, party.ID, player, "me?character_id="+player.characterID.String(), http.StatusNoContent)
-	s.mentionOK(t, leader, room, player.characterID)
-	require.Equal(t, 2, mentions())
+	s.mentionWithoutNotice(t, leader, room, player)
 
-	// 全部離隊後留在房內看房，仍可讀寫隊聊，但不再通知。
+	// 全部離隊後留在房內看房，仍可讀寫隊聊，也能被 tag。
 	s.removePartyMember(t, party.ID, player, "me?all=true", http.StatusNoContent)
 	s.speak(t, player, room, "我先看一下")
-	s.mentionOK(t, leader, room, player.characterID)
+	s.mentionWithoutNotice(t, leader, room, player)
 	s.requireLastMention(t, leader, path, player.characterID, "玩家MNPLAY")
-	require.Equal(t, 2, mentions())
 	s.leaveVisit(t, player, party.ID, http.StatusNoContent)
 	s.requireChatDenied(t, player, party.ID)
-	s.mentionOK(t, leader, room, player.characterID)
+	s.mentionWithoutNotice(t, leader, room, player)
 	s.requireLastMention(t, leader, path, player.characterID, "玩家MNPLAY")
-	require.Equal(t, 2, mentions())
 
-	// 沒有入隊、只看房的發言者也不通知。
+	// 沒有入隊、只看房的發言者同樣可以被 tag。
 	visitor := s.member(t, "MNVISIT", 60)
 	s.enterQuick(t, visitor, party.ID, "", http.StatusNoContent)
 	s.speak(t, visitor, room, "還有缺人嗎")
-	s.mentionOK(t, leader, room, visitor.characterID)
+	s.mentionWithoutNotice(t, leader, room, visitor)
 	s.requireLastMention(t, leader, path, visitor.characterID, "玩家MNVISIT")
-	require.NotContains(t, s.notificationTypes(t, visitor), mentionType)
 }
 
-func TestChatMention_PartyNotifiesGuestAndGuildMembers(t *testing.T) {
+func TestChatMention_PartyMentionsGuestAndGuildMembersWithoutNotification(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		join func(*testing.T, identityServer, partyActor) (partyActor, partyBody, string)
@@ -280,21 +280,13 @@ func TestChatMention_PartyNotifiesGuestAndGuildMembers(t *testing.T) {
 			application, _ := s.apply(t, target, party.ID, "", http.StatusCreated)
 			require.Equal(t, "ACCEPTED", application.Status)
 			s.speak(t, target, room, "我到了")
-			requireNotified := func(want int) {
-				t.Helper()
-				s.requireGuildCount(t, want, `SELECT count(*) FROM messaging.notifications
-					WHERE account_id=$1 AND type=$2 AND data=jsonb_build_object('party_id', $3::text)`,
-					s.membershipAccount(t, target), mentionType, party.ID)
-			}
 
-			s.mentionOK(t, leader, room, target.characterID)
+			s.mentionWithoutNotice(t, leader, room, target)
 			s.requireLastMention(t, leader, path, target.characterID, name)
-			requireNotified(1)
 
 			s.removePartyMember(t, party.ID, target, "me?all=true", http.StatusNoContent)
-			s.mentionOK(t, leader, room, target.characterID)
+			s.mentionWithoutNotice(t, leader, room, target)
 			s.requireLastMention(t, leader, path, target.characterID, name)
-			requireNotified(1)
 		})
 	}
 }
@@ -315,8 +307,11 @@ func TestChatMention_RequiresRecentMessageInSameRoom(t *testing.T) {
 	refused := func(t *testing.T, sender partyActor, room, path string, target uuid.UUID) {
 		t.Helper()
 		s.clk.Advance(lobbyChatWait)
+		var before int
+		require.NoError(t, s.pool.QueryRow(t.Context(), "SELECT count(*) FROM messaging.notifications").Scan(&before))
 		s.mentionOK(t, sender, room, target)
 		s.requireLastMention(t, sender, path, uuid.Nil, "")
+		s.requireGuildCount(t, before, "SELECT count(*) FROM messaging.notifications")
 	}
 	lobbyPath, partyPath := "/lobby/messages", "/parties/"+party.ID.String()+"/messages"
 	for name, target := range map[string]uuid.UUID{
@@ -332,10 +327,9 @@ func TestChatMention_RequiresRecentMessageInSameRoom(t *testing.T) {
 	t.Run("只在別的隊伍發言", func(t *testing.T) { refused(t, leader, partyRoom, partyPath, silent.characterID) })
 	newcomer := s.member(t, "MNRNEW", 60)
 	t.Run("第一則訊息就 tag 自己", func(t *testing.T) { refused(t, newcomer, "lobby", lobbyPath, newcomer.characterID) })
-	s.requireGuildCount(t, 0, "SELECT count(*) FROM messaging.notifications WHERE type=$1", mentionType)
 }
 
-func TestChatMention_RetryNotifiesOnce(t *testing.T) {
+func TestChatMention_RetryKeepsFirstMention(t *testing.T) {
 	s := newIdentityServer(t)
 	sender, target, other := s.member(t, "MNREP1", 80), s.member(t, "MNREP2", 60), s.member(t, "MNREP3", 60)
 	s.speak(t, target, "lobby", "徵一位")
@@ -359,8 +353,8 @@ func TestChatMention_RetryNotifiesOnce(t *testing.T) {
 	}) {
 		require.NoError(t, err)
 	}
-	require.Equal(t, []string{mentionType}, s.notificationTypes(t, target))
-	require.Empty(t, s.notificationTypes(t, other))
+	s.requireNoNotice(t, target)
+	s.requireNoNotice(t, other)
 	s.requireLastMention(t, sender, "/lobby/messages", target.characterID, "玩家MNREP2")
 	require.Len(t, s.chatHistory(t, sender, "/lobby/messages"), 3)
 }
@@ -387,10 +381,10 @@ func TestChatMention_RejectedInGuildAndDirectRooms(t *testing.T) {
 		require.Empty(t, reply.Data)
 	}
 	s.requireGuildCount(t, 2, "SELECT count(*) FROM messaging.chat_messages")
-	require.NotContains(t, s.notificationTypes(t, member), mentionType)
+	require.Equal(t, 0, s.noticeState(t, member)[0])
 }
 
-func TestChatMention_InactiveTargetIsNotNotified(t *testing.T) {
+func TestChatMention_InactiveTargetIsStillShown(t *testing.T) {
 	s := newIdentityServer(t)
 	sender := s.member(t, "MNLIVE", 80)
 	// 分身發言後切回主角色，才能停用或刪除分身。帳號仍有主角色可用。
@@ -421,9 +415,8 @@ func TestChatMention_InactiveTargetIsNotNotified(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s.clk.Advance(lobbyChatWait)
-			s.mentionOK(t, sender, "lobby", tc.target.characterID)
+			s.mentionWithoutNotice(t, sender, "lobby", tc.target)
 			s.requireLastMention(t, sender, "/lobby/messages", tc.target.characterID, tc.display)
-			require.NotContains(t, s.notificationTypes(t, tc.target), mentionType)
 		})
 	}
 }
@@ -460,7 +453,7 @@ func TestChatMention_RechecksTargetAfterWaitingForAccount(t *testing.T) {
 				t.Fatal("等待發言逾時")
 			}
 			s.requireLastMention(t, sender, "/lobby/messages", guest.characterID, tc.display)
-			s.requireGuildCount(t, 0, "SELECT count(*) FROM messaging.notifications WHERE type=$1", mentionType)
+			s.requireGuildCount(t, 0, "SELECT count(*) FROM messaging.notifications")
 		})
 	}
 }
@@ -479,8 +472,10 @@ func TestChatMention_MutualMentionsDoNotBlockEachOther(t *testing.T) {
 	}) {
 		require.NoError(t, err)
 	}
-	require.Len(t, s.notificationTypes(t, a), each)
-	require.Len(t, s.notificationTypes(t, b), each)
+	s.requireGuildCount(t, each, "SELECT count(*) FROM messaging.chat_messages WHERE mention_character_id=$1", a.characterID)
+	s.requireGuildCount(t, each, "SELECT count(*) FROM messaging.chat_messages WHERE mention_character_id=$1", b.characterID)
+	s.requireNoNotice(t, a)
+	s.requireNoNotice(t, b)
 }
 
 func TestChatMention_GuestPurgeKeepsMessage(t *testing.T) {
@@ -506,5 +501,5 @@ func TestChatMention_BlankMessageIsIgnored(t *testing.T) {
 	require.Equal(t, "ack", reply.Op, reply.Code)
 	require.Empty(t, reply.Data)
 	require.Len(t, s.chatHistory(t, sender, "/lobby/messages"), 1)
-	require.Empty(t, s.notificationTypes(t, target))
+	s.requireNoNotice(t, target)
 }

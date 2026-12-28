@@ -74,12 +74,6 @@ func (m *Module) GetMemberCapabilities(ctx context.Context, q db.Querier, partyI
 	return viewerOf(access), nil
 }
 
-// HasMember 回報帳號是否仍有角色在未關閉的隊伍裡，看房者不算。供其他人發言時判斷通知對象，不需要對方的登入工作階段。
-func (m *Module) HasMember(ctx context.Context, q db.Querier, partyID, accountID uuid.UUID, kind principal.Kind) (bool, error) {
-	v, err := m.GetMemberCapabilities(ctx, q, partyID, principal.Principal{AccountID: accountID, Kind: kind})
-	return v.IsMember, err
-}
-
 // GetChatAfterID 回傳本次連續在房內可聊天期間的訊息下界，不含該編號。
 func (m *Module) GetChatAfterID(ctx context.Context, q db.Querier, partyID uuid.UUID, p principal.Principal) (int64, error) {
 	v, err := m.GetMemberCapabilities(ctx, q, partyID, p)

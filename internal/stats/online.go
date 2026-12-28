@@ -76,7 +76,7 @@ type onlineCursor struct {
 func (c onlineCursor) Valid() bool { return c.ID != uuid.Nil }
 
 func (m *Module) listOnlineCharacters(ctx context.Context, f identity.OnlineCharacterFilter, req page.Request[onlineCursor]) (page.Page[identity.OnlineCharacter], error) {
-	if f.Name != nil && (!utf8.ValidString(*f.Name) || strings.ContainsRune(*f.Name, 0)) ||
+	if f.Q != nil && (!utf8.ValidString(*f.Q) || strings.ContainsRune(*f.Q, 0)) ||
 		f.JobClassID != nil && *f.JobClassID < 0 ||
 		f.MinLevel != nil && !level.Valid(int(*f.MinLevel)) ||
 		f.MaxLevel != nil && !level.Valid(int(*f.MaxLevel)) ||

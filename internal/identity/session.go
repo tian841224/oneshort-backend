@@ -227,7 +227,7 @@ func (m *Module) LockSessionWithAccounts(ctx context.Context, tx db.Tx, p princi
 }
 
 // LockCurrentCharacter 在發言交易中鎖定帳號，允許其他交易同時檢查帳號外鍵，並回傳目前角色。
-// related 是同一交易要通知的帳號，與發言者一起依主鍵升序上鎖。
+// related 是同一交易要引用其資料的其他帳號，與發言者一起依主鍵升序上鎖。
 func (m *Module) LockCurrentCharacter(ctx context.Context, tx db.Tx, p principal.Principal, related ...uuid.UUID) (uuid.UUID, error) {
 	fresh, err := m.LockSessionWithAccounts(ctx, tx, p, related)
 	if err != nil {
