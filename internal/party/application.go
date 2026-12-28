@@ -33,13 +33,8 @@ const (
 	applicationCancelled ApplicationStatus = "CANCELLED"
 )
 
-// 申請被取消的原因（寫入 party_applications.cancel_reason）。
-const (
-	cancelByApplicant       = "APPLICANT"
-	cancelAcceptedElsewhere = "ACCEPTED_ELSEWHERE"
-	cancelNoCompatibleSlot  = "NO_COMPATIBLE_SLOT"
-	cancelRemovedByEdit     = "REMOVED_BY_EDIT"
-)
+// cancelByApplicant 是申請人自己取消時寫入的原因；系統取消的原因見 domain.AutoCancelReason。
+const cancelByApplicant = "APPLICANT"
 
 // Application 是申請的狀態。
 type Application struct {
@@ -308,9 +303,9 @@ func (m *Module) announceApplication(ctx context.Context, tx db.Tx, q *sqlcgen.Q
 		return fmt.Errorf("party.Apply: 查詢隊長失敗: %w", err)
 	}
 	if leader.AccountID != applicantAccount {
-		if err := m.messaging.Notify(ctx, tx, []messaging.Notification{{
+		if err := m.notify(ctx, tx, []messaging.Notification{{
 			AccountID: leader.AccountID, Type: messaging.NotifyPartyApplicationCreated,
-			Data:             map[string]any{"party_id": partyID, "application_id": appID},
+			Data:             &messaging.PartyApplicationData{PartyRef: messaging.PartyRef{PartyID: partyID}, ApplicationID: appID},
 			ActorCharacterID: &applicantCharacter,
 		}}); err != nil {
 			return err
@@ -444,9 +439,9 @@ func (m *Module) rejectApplication(ctx context.Context, tx db.Tx, q *sqlcgen.Que
 	if n != 1 {
 		return ErrApplicationNotPending
 	}
-	return m.messaging.Notify(ctx, tx, []messaging.Notification{{
+	return m.notify(ctx, tx, []messaging.Notification{{
 		AccountID: app.AccountID, Type: messaging.NotifyPartyApplicationRejected,
-		Data:             map[string]any{"party_id": app.PartyID, "application_id": app.ID},
+		Data:             &messaging.PartyApplicationData{PartyRef: messaging.PartyRef{PartyID: app.PartyID}, ApplicationID: app.ID},
 		ActorCharacterID: decidedBy,
 	}})
 }
@@ -627,14 +622,14 @@ func (m *Module) acceptApplication(ctx context.Context, tx db.Tx, r acceptReques
 	if !r.auto {
 		notes = append(notes, messaging.Notification{
 			AccountID: r.applicant.AccountID, Type: messaging.NotifyPartyApplicationAccepted,
-			Data:             map[string]any{"party_id": r.party.ID, "application_id": r.appID},
+			Data:             &messaging.PartyApplicationData{PartyRef: messaging.PartyRef{PartyID: r.party.ID}, ApplicationID: r.appID},
 			ActorCharacterID: r.decidedBy,
 		})
 	}
 	if err := m.notifyLeaderOfJoin(ctx, q, r, &notes); err != nil {
 		return uuid.Nil, err
 	}
-	if err := m.messaging.Notify(ctx, tx, notes); err != nil {
+	if err := m.notify(ctx, tx, notes); err != nil {
 		return uuid.Nil, err
 	}
 
@@ -669,7 +664,7 @@ func (m *Module) notifyLeaderOfJoin(ctx context.Context, q *sqlcgen.Queries, r a
 	}
 	*notes = append(*notes, messaging.Notification{
 		AccountID: leader.AccountID, Type: messaging.NotifyPartyMemberJoined,
-		Data:             map[string]any{"party_id": r.party.ID, "character_id": r.applicant.CharacterID},
+		Data:             &messaging.PartyMemberData{PartyRef: messaging.PartyRef{PartyID: r.party.ID}, CharacterID: r.applicant.CharacterID},
 		ActorCharacterID: &r.applicant.CharacterID,
 	})
 	return nil
@@ -688,14 +683,14 @@ func (m *Module) reevaluatePending(ctx context.Context, q *sqlcgen.Queries, part
 		removedByEdit := slices.Contains(removed, a.CharacterID)
 		switch {
 		case removedByEdit || !ok:
-			reason := cancelNoCompatibleSlot
+			reason := domain.CancelNoCompatibleSlot
 			if removedByEdit {
-				reason = cancelRemovedByEdit
+				reason = domain.CancelRemovedByEdit
 			}
-			if _, err := q.CancelApplication(ctx, sqlcgen.CancelApplicationParams{PartyID: partyID, ID: a.ID, CancelReason: &reason, DecidedAt: &now}); err != nil {
+			if _, err := q.CancelApplication(ctx, sqlcgen.CancelApplicationParams{PartyID: partyID, ID: a.ID, CancelReason: ptr(string(reason)), DecidedAt: &now}); err != nil {
 				return nil, fmt.Errorf("party.reevaluatePending: 取消申請失敗: %w", err)
 			}
-			notes = append(notes, autoCancelledNote(a.AccountID, partyID, a.ID, reason))
+			notes = append(notes, autoCancelledNote(a.AccountID, messaging.PartyRef{PartyID: partyID}, a.ID, reason))
 		case a.PreferredSlotID != nil && !slices.ContainsFunc(remaining, func(o domain.SlotOpening) bool {
 			return o.ID == *a.PreferredSlotID && o.Accepts(candidate)
 		}):
@@ -707,10 +702,10 @@ func (m *Module) reevaluatePending(ctx context.Context, q *sqlcgen.Queries, part
 	return notes, nil
 }
 
-func autoCancelledNote(accountID, partyID, appID uuid.UUID, reason string) messaging.Notification {
+func autoCancelledNote(accountID uuid.UUID, party messaging.PartyRef, appID uuid.UUID, reason domain.AutoCancelReason) messaging.Notification {
 	return messaging.Notification{
 		AccountID: accountID, Type: messaging.NotifyPartyApplicationAutoCancelled,
-		Data: map[string]any{"party_id": partyID, "application_id": appID, "reason": reason},
+		Data: &messaging.PartyApplicationCancelledData{PartyRef: party, ApplicationID: appID, Reason: string(reason)},
 	}
 }
 

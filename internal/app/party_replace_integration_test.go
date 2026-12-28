@@ -131,7 +131,7 @@ func TestPartyReplace_RemovedAccount(t *testing.T) {
 		WHERE c.id = $1 AND n.type = 'party.member_removed' AND n.actor_character_id = $2`,
 		player.characterID, leader.characterID).Scan(&count, &data))
 	require.Equal(t, 1, count)
-	require.JSONEq(t, fmt.Sprintf(`{"party_id":%q,"character_ids":[%q,%q],"reason":"REMOVED_BY_EDIT"}`,
+	require.JSONEq(t, fmt.Sprintf(`{"party_id":%q,"character_ids":[%q,%q],"reason":"REMOVED_BY_EDIT","party_title":"週末練王"}`,
 		pb.ID, player.characterID, alt.characterID), string(data))
 	require.NoError(t, s.pool.QueryRow(t.Context(), `SELECT count(*) FROM party.party_members
 		WHERE party_id=$1 AND left_at IS NOT NULL AND leave_reason='REMOVED_BY_EDIT'`, pb.ID).Scan(&count))

@@ -1554,3 +1554,16 @@
 - **PIN 限流測試的兩次失敗**　上一筆紀錄的整批執行與其他套件同時進行，`TestPINThrottleRedis_SourceLayerAndGlobalAlert` 失敗。本次在電腦忙碌時執行 `internal/identity` 整個套件（561 秒），該測試與 `TestQuickLogin_PINThrottlingThreeLayers` 失敗。空閒時整套通過（385 秒，診斷複本只在節流降級處多一行輸出）。
 - **失敗原因的查證**　在診斷複本注入一次 Redis 逾時，兩個測試在相同行號失敗。逾時後節流改用記憶體計算，5 秒冷卻依注入的時鐘判斷，測試時鐘不前進就不會切回 Redis，失敗次數到不了全站警戒門檻。失敗當次的測試丟棄日誌，沒有直接觀察到逾時，原因屬推定。
 - **下一步**　API 使用端移除 `chat.mentioned` 的處理，改由聊天訊息的 `mention` 顯示提示。上述兩個測試對 Redis 逾時的敏感度另行處理。
+
+## 2026-12-28 — OS-13 站內通知帶隊伍與公會名稱
+
+- **分支／PR**　`feat/os-13-notification-names`，由 `develop` 的 `468f3c9` 建立。
+- **完成**　所有 `party.*` 通知的 `data` 新增 `party_title`，`guild.join_request_reviewed` 新增 `guild_name`，都是事件發生當下的名稱（C191）。隊伍通知改由 `notify` 統一在上鎖後補名稱。契約依 `type` 定義每種通知的 `data`。同步 `api/openapi.json`、design/03、04、05、08、ADR-DRAFT-35、framework/14 與 roadmap。
+- **本次變更影響 API 契約**　`MessagingNotificationItem` 與 `EventsNotificationCreated` 改成依 `type` 區分的聯集，`data` 不再是任意值。`party_title` 與 `guild_name` 是選填字串。路由、狀態碼與其他欄位不變，`guild.join_request.reviewed` 等其他即時事件的內容也不變。
+- **未完成／已知限制**　之前寫入的通知沒有名稱，不回填，最多 7 天後清除。既有的 `chat.mentioned` 通知同樣不在契約列舉內。
+- **做了哪些小型決定**　取消申請與離隊的原因改成具名型別，讓契約列出全部值，寫入資料庫的字串不變。通知的 `data` 型別放在 `messaging`，列舉由匯出器對應到業務模組，`messaging` 不引用業務模組。因離會、被踢或公會解散而寄出的通知保留公會隊伍名稱，是 C91 的例外（Tian 確認）。
+- **測試調整**　三個隊伍測試的通知內容加上 `party_title`。`TestMessagingAPI_*` 與訪客登入測試改寫入符合契約的 `data`，斷言不變。四個 domain 測試因離隊原因改成具名型別而轉成字串比對，預期值不變。
+- **驗證**　先寫測試確認紅燈。通過 `checkgenerate`、`contractexport -check`、golangci-lint v2.15.0、`archcheck` 與全部單元測試。全部套件的 `-race -tags integration` 整合測試在 Linux 容器通過，需要 Docker 的兩個 Redis 測試在 Windows 本機不帶 `-race` 執行通過。
+- **限流測試對負載敏感**　整合測試分成多份同時執行時，`TestQuickLogin_PINThrottlingThreeLayers`、`TestRedis_ConcurrentRequestsNeverExceedQuota` 與 `TestRedis_FlushOnlyResetsQuota` 失敗，後者的錯誤是連 Redis 逾時。同一版程式單獨執行這些測試即通過。
+- **本機時區**　`TestPartyPersonal_ApplicationsByAccount` 與 `TestPartyUpdate_TimeAfterAccountLock` 在 Windows 本機因時區不同而失敗，修改前的 `develop` 也一樣，在 UTC 的容器內通過。
+- **下一步**　API 使用端重新同步契約，讀取名稱並容許沒有名稱的舊通知。

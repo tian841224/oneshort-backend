@@ -51,6 +51,7 @@ type generator struct {
 
 	fieldEnums map[fieldRef]reflect.Type
 	usedEnums  map[fieldRef]bool
+	dataUnions map[reflect.Type]map[string]any
 }
 
 // fieldRef 指向 struct 的一個欄位（Go 欄位名）。
@@ -301,7 +302,12 @@ func (g *generator) structComponent(t reflect.Type, m mode) (object, error) {
 		return refTo(name), nil
 	}
 	g.done[t] = m
-	s, err := g.object(t, m)
+	var s object
+	if payloads, ok := g.dataUnions[t]; ok {
+		s, err = g.dataUnion(t, m, name, payloads)
+	} else {
+		s, err = g.object(t, m)
+	}
 	if err != nil {
 		return nil, err
 	}

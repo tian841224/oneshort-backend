@@ -271,7 +271,7 @@ func (m *Module) reconcileSlots(ctx context.Context, tx db.Tx, partyID uuid.UUID
 	if err != nil {
 		return err
 	}
-	if err := m.messaging.Notify(ctx, tx, notes); err != nil {
+	if err := m.notify(ctx, tx, notes); err != nil {
 		return err
 	}
 	for _, id := range deleted {

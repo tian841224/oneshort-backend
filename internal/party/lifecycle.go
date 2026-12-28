@@ -169,11 +169,11 @@ func (m *Module) applyIdleDeadline(ctx context.Context, tx db.Tx, party lockedPa
 	for _, accountID := range recipients {
 		notes = append(notes, messaging.Notification{
 			AccountID: accountID, Type: messaging.NotifyPartyIdleWarning,
-			Data: map[string]any{"party_id": party.ID, "stage": stage},
+			Data: &messaging.PartyIdleWarningData{PartyRef: messaging.PartyRef{PartyID: party.ID}, Stage: string(stage)},
 		})
 	}
 	// 等通知寫入後才記錄最後提醒的起算時間，避免等鎖吃掉回應時間。
-	if err := m.messaging.Notify(ctx, tx, notes); err != nil {
+	if err := m.notify(ctx, tx, notes); err != nil {
 		return err
 	}
 	rev, err := q.WarnIdleParty(ctx, sqlcgen.WarnIdlePartyParams{ID: party.ID, Stage: string(stage), LastActivityAt: activity, Now: m.clock.Now()})

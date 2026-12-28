@@ -49,7 +49,7 @@ func TestPolicy_PlanGuestDeparture(t *testing.T) {
 			require.Equal(t, tc.leader, plan.LeaderID)
 			require.Equal(t, []uuid.UUID{tc.memberID}, plan.MemberIDs)
 			require.Equal(t, []uuid.UUID{tc.characterID}, plan.CharacterIDs)
-			require.Equal(t, "GUEST_EXPIRED", plan.Reason)
+			require.Equal(t, "GUEST_EXPIRED", string(plan.Reason))
 			require.True(t, plan.Revoke)
 			require.Equal(t, tc.successor, plan.SuccessorID)
 			require.Equal(t, tc.close, plan.Close)

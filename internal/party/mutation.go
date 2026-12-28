@@ -57,7 +57,7 @@ func (m *Module) cancelIfOccupied(ctx context.Context, tx db.Tx, app *Applicatio
 	if err != nil {
 		return false, err
 	}
-	if err := m.messaging.Notify(ctx, tx, notes); err != nil {
+	if err := m.notify(ctx, tx, notes); err != nil {
 		return false, err
 	}
 	app.Status, app.DecidedAt = applicationCancelled, &now
@@ -80,7 +80,7 @@ func cancelConflictingApplications(ctx context.Context, q *sqlcgen.Queries, acco
 	}
 	notes := make([]messaging.Notification, 0, len(cancelled))
 	for _, c := range cancelled {
-		notes = append(notes, autoCancelledNote(c.AccountID, c.PartyID, c.ID, cancelAcceptedElsewhere))
+		notes = append(notes, autoCancelledNote(c.AccountID, messaging.PartyRef{PartyID: c.PartyID}, c.ID, domain.CancelAcceptedElsewhere))
 	}
 	return notes, nil
 }
@@ -103,7 +103,7 @@ func (m *Module) resolveLeaderPlacement(ctx context.Context, tx db.Tx, partyID, 
 	if err != nil {
 		return err
 	}
-	return m.messaging.Notify(ctx, tx, notes)
+	return m.notify(ctx, tx, notes)
 }
 
 // 席位條件或佔用變更後，重新判斷所有待審申請。
@@ -118,7 +118,7 @@ func (m *Module) finishSlotChange(ctx context.Context, tx db.Tx, party lockedPar
 	if err != nil {
 		return 0, err
 	}
-	if err := m.messaging.Notify(ctx, tx, notes); err != nil {
+	if err := m.notify(ctx, tx, notes); err != nil {
 		return 0, err
 	}
 	return m.saveRevision(ctx, tx, party, slots, nil, m.clock.Now())

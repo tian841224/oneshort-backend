@@ -70,11 +70,14 @@ func guildEvents(domainEvents []domain.Event, memberAccountIDs []uuid.UUID) ([]r
 				events.GuildJoinRequestCreated{GuildID: e.GuildID, RequestID: e.RequestID},
 			))
 		case domain.JoinRequestReviewed:
-			payload := events.GuildJoinRequestReviewed{GuildID: e.GuildID, RequestID: e.RequestID, Status: string(e.Status), Reason: e.Reason}
 			notifications = append(notifications, messaging.Notification{
-				AccountID: e.AccountID, Type: messaging.NotifyGuildJoinRequestReviewed, Data: payload,
+				AccountID: e.AccountID, Type: messaging.NotifyGuildJoinRequestReviewed,
+				Data: messaging.GuildJoinRequestReviewedData{
+					GuildID: e.GuildID, GuildName: e.GuildName, RequestID: e.RequestID, Status: string(e.Status), Reason: e.Reason,
+				},
 			})
-			outboxEvents = append(outboxEvents, realtime.ToRoom(realtime.AccountRoom(e.AccountID), events.TypeGuildJoinRequestReviewed, payload))
+			outboxEvents = append(outboxEvents, realtime.ToRoom(realtime.AccountRoom(e.AccountID), events.TypeGuildJoinRequestReviewed,
+				events.GuildJoinRequestReviewed{GuildID: e.GuildID, RequestID: e.RequestID, Status: string(e.Status), Reason: e.Reason}))
 		case domain.MemberJoined:
 			outboxEvents = append(outboxEvents, realtime.ToRoom(realtime.GuildRoom(e.GuildID), events.TypeGuildMemberJoined,
 				events.GuildMemberJoined{GuildID: e.GuildID, AccountID: e.AccountID}))

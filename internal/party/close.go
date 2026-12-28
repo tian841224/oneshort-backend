@@ -142,7 +142,7 @@ func (m *Module) closeLockedParties(ctx context.Context, tx db.Tx, parties []loc
 		}
 		evs = append(evs, ev)
 	}
-	if err := m.messaging.Notify(ctx, tx, notes); err != nil {
+	if err := m.notify(ctx, tx, notes); err != nil {
 		return nil, err
 	}
 	if err := m.outbox.Enqueue(ctx, tx, evs...); err != nil {
@@ -163,7 +163,7 @@ func closureAnnouncement(party lockedParty, reason domain.CloseReason, rev int64
 	}
 	notes := make([]messaging.Notification, 0, len(members)+len(cancelled))
 	for _, app := range cancelled {
-		notes = append(notes, autoCancelledNote(app.AccountID, id, app.ID, "PARTY_CLOSED"))
+		notes = append(notes, autoCancelledNote(app.AccountID, messaging.PartyRef{PartyID: id}, app.ID, domain.CancelPartyClosed))
 	}
 	room := realtime.PartyRoom(id)
 	evs := []realtime.Event{realtime.ToRoom(room, events.TypePartyClosed,
@@ -175,7 +175,7 @@ func closureAnnouncement(party lockedParty, reason domain.CloseReason, rev int64
 		if party.Policy.NotifyOnClose(reason, member.Role == "LEADER", member.AccountID == actor.AccountID) {
 			notes = append(notes, messaging.Notification{
 				AccountID: member.AccountID, Type: messaging.NotifyPartyClosed, ActorCharacterID: characterID,
-				Data: map[string]any{"party_id": id, "close_reason": reason},
+				Data: &messaging.PartyClosedData{PartyRef: messaging.PartyRef{PartyID: id}, CloseReason: string(reason)},
 			})
 		}
 	}

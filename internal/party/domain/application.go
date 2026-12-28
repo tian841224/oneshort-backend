@@ -11,6 +11,18 @@ import (
 	"github.com/tian841224/oneshort-backend/internal/kernel/level"
 )
 
+// AutoCancelReason 是申請由系統取消的原因；申請人自己取消不在其中。
+type AutoCancelReason string
+
+const (
+	CancelAcceptedElsewhere AutoCancelReason = "ACCEPTED_ELSEWHERE"
+	CancelNoCompatibleSlot  AutoCancelReason = "NO_COMPATIBLE_SLOT"
+	CancelRemovedByEdit     AutoCancelReason = "REMOVED_BY_EDIT"
+	CancelSettingsChanged   AutoCancelReason = "SETTINGS_CHANGED"
+	CancelPartyClosed       AutoCancelReason = "PARTY_CLOSED"
+	CancelGuildLeft         AutoCancelReason = "GUILD_LEFT"
+)
+
 // Candidate 是申請人角色在比對席位時用到的資料（讀取當下的最新值）。
 type Candidate struct {
 	JobClassID int16

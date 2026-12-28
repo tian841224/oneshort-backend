@@ -76,7 +76,7 @@ func TestPolicy_PlanDepartureForOfficer(t *testing.T) {
 			require.ErrorIs(t, err, tc.err)
 			if tc.err == nil {
 				require.Equal(t, player, plan.AccountID)
-				require.Equal(t, "KICKED", plan.Reason)
+				require.Equal(t, "KICKED", string(plan.Reason))
 				require.True(t, plan.Revoke)
 			} else {
 				require.Empty(t, plan.MemberIDs)

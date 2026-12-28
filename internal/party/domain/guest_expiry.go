@@ -16,7 +16,7 @@ func (p Policy) PlanGuestDeparture(guest uuid.UUID, roster []DepartureMember) (A
 	if guest == uuid.Nil || !p.GuestsMayParticipate() {
 		return AccountDeparture{}, ErrInvalid
 	}
-	return planAccountDeparture(guest, roster, "GUEST_EXPIRED")
+	return planAccountDeparture(guest, roster, LeaveGuestExpired)
 }
 
 // PlanGuildDeparture 一次移除離會帳號的所有角色，同帳號的其他角色不可接任。
@@ -24,10 +24,10 @@ func (p Policy) PlanGuildDeparture(accountID uuid.UUID, roster []DepartureMember
 	if accountID == uuid.Nil || !p.RequiresGuild() || !p.Supported() {
 		return AccountDeparture{}, ErrInvalid
 	}
-	return planAccountDeparture(accountID, roster, "GUILD_LEFT")
+	return planAccountDeparture(accountID, roster, LeaveGuildLeft)
 }
 
-func planAccountDeparture(accountID uuid.UUID, roster []DepartureMember, reason string) (AccountDeparture, error) {
+func planAccountDeparture(accountID uuid.UUID, roster []DepartureMember, reason LeaveReason) (AccountDeparture, error) {
 	var plan AccountDeparture
 	var firstOther uuid.UUID
 	for _, member := range roster {

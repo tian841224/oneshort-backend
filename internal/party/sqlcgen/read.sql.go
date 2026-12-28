@@ -509,6 +509,35 @@ func (q *Queries) ListPartySlots(ctx context.Context, partyID uuid.UUID) ([]List
 	return items, nil
 }
 
+const listPartyTitles = `-- name: ListPartyTitles :many
+SELECT id, title FROM party.parties WHERE id = ANY($1::uuid[])
+`
+
+type ListPartyTitlesRow struct {
+	ID    uuid.UUID
+	Title string
+}
+
+func (q *Queries) ListPartyTitles(ctx context.Context, ids []uuid.UUID) ([]ListPartyTitlesRow, error) {
+	rows, err := q.db.Query(ctx, listPartyTitles, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPartyTitlesRow{}
+	for rows.Next() {
+		var i ListPartyTitlesRow
+		if err := rows.Scan(&i.ID, &i.Title); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPublicParties = `-- name: ListPublicParties :many
 SELECT
     p.id, p.kind, p.scope, p.guild_id, p.timing, p.scheduled_at, p.type,

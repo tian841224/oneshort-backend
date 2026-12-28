@@ -57,7 +57,7 @@ func TestPolicy_PlanGuildDeparture(t *testing.T) {
 	require.Equal(t, roster[3].ID, plan.SuccessorID)
 	require.False(t, plan.Close)
 	require.True(t, plan.Revoke)
-	require.Equal(t, "GUILD_LEFT", plan.Reason)
+	require.Equal(t, "GUILD_LEFT", string(plan.Reason))
 	plan, err = policy.PlanGuildDeparture(lead, roster[:3])
 	require.NoError(t, err)
 	require.True(t, plan.Close)

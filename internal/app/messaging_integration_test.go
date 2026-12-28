@@ -100,7 +100,7 @@ func TestMessagingAPI_NotificationsLifecycle(t *testing.T) {
 				{
 					AccountID:        s.membershipAccount(t, memberA),
 					Type:             messaging.NotifyPartyMemberJoined,
-					Data:             map[string]int{"seq": i + 1},
+					Data:             messaging.PartyMemberData{PartyRef: messaging.PartyRef{PartyID: uuid.New()}, CharacterID: memberB.characterID},
 					ActorCharacterID: &memberB.characterID,
 				},
 			})
@@ -108,7 +108,10 @@ func TestMessagingAPI_NotificationsLifecycle(t *testing.T) {
 	}
 	require.NoError(t, c.Tx.Run(ctx, func(ctx context.Context, tx db.Tx) error {
 		return c.Messaging.Notify(ctx, tx, []messaging.Notification{
-			{AccountID: guestMeBody.Account.ID, Type: messaging.NotifyPartyApplicationAccepted},
+			{
+				AccountID: guestMeBody.Account.ID, Type: messaging.NotifyPartyApplicationAccepted,
+				Data: messaging.PartyApplicationData{PartyRef: messaging.PartyRef{PartyID: uuid.New()}, ApplicationID: uuid.New()},
+			},
 		})
 	}))
 

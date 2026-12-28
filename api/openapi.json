@@ -742,6 +742,59 @@
         "type": "object"
       },
       "EventsNotificationCreated": {
+        "discriminator": {
+          "mapping": {
+            "guild.join_request_reviewed": "#/components/schemas/EventsNotificationCreatedGuildJoinRequestReviewed",
+            "party.application_accepted": "#/components/schemas/EventsNotificationCreatedPartyApplicationAccepted",
+            "party.application_auto_cancelled": "#/components/schemas/EventsNotificationCreatedPartyApplicationAutoCancelled",
+            "party.application_created": "#/components/schemas/EventsNotificationCreatedPartyApplicationCreated",
+            "party.application_rejected": "#/components/schemas/EventsNotificationCreatedPartyApplicationRejected",
+            "party.closed": "#/components/schemas/EventsNotificationCreatedPartyClosed",
+            "party.idle_warning": "#/components/schemas/EventsNotificationCreatedPartyIdleWarning",
+            "party.member_joined": "#/components/schemas/EventsNotificationCreatedPartyMemberJoined",
+            "party.member_kicked": "#/components/schemas/EventsNotificationCreatedPartyMemberKicked",
+            "party.member_left": "#/components/schemas/EventsNotificationCreatedPartyMemberLeft",
+            "party.member_removed": "#/components/schemas/EventsNotificationCreatedPartyMemberRemoved"
+          },
+          "propertyName": "type"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/EventsNotificationCreatedGuildJoinRequestReviewed"
+          },
+          {
+            "$ref": "#/components/schemas/EventsNotificationCreatedPartyApplicationAccepted"
+          },
+          {
+            "$ref": "#/components/schemas/EventsNotificationCreatedPartyApplicationAutoCancelled"
+          },
+          {
+            "$ref": "#/components/schemas/EventsNotificationCreatedPartyApplicationCreated"
+          },
+          {
+            "$ref": "#/components/schemas/EventsNotificationCreatedPartyApplicationRejected"
+          },
+          {
+            "$ref": "#/components/schemas/EventsNotificationCreatedPartyClosed"
+          },
+          {
+            "$ref": "#/components/schemas/EventsNotificationCreatedPartyIdleWarning"
+          },
+          {
+            "$ref": "#/components/schemas/EventsNotificationCreatedPartyMemberJoined"
+          },
+          {
+            "$ref": "#/components/schemas/EventsNotificationCreatedPartyMemberKicked"
+          },
+          {
+            "$ref": "#/components/schemas/EventsNotificationCreatedPartyMemberLeft"
+          },
+          {
+            "$ref": "#/components/schemas/EventsNotificationCreatedPartyMemberRemoved"
+          }
+        ]
+      },
+      "EventsNotificationCreatedGuildJoinRequestReviewed": {
         "properties": {
           "actor": {
             "anyOf": [
@@ -757,13 +810,386 @@
             "format": "date-time",
             "type": "string"
           },
-          "data": {},
+          "data": {
+            "$ref": "#/components/schemas/MessagingGuildJoinRequestReviewedData"
+          },
           "notification_id": {
             "format": "uuid",
             "type": "string"
           },
           "type": {
-            "$ref": "#/components/schemas/MessagingNotificationType"
+            "const": "guild.join_request_reviewed",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor",
+          "created_at",
+          "data",
+          "notification_id",
+          "type"
+        ],
+        "type": "object"
+      },
+      "EventsNotificationCreatedPartyApplicationAccepted": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EventsNotificationActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/MessagingPartyApplicationData"
+          },
+          "notification_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "type": {
+            "const": "party.application_accepted",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor",
+          "created_at",
+          "data",
+          "notification_id",
+          "type"
+        ],
+        "type": "object"
+      },
+      "EventsNotificationCreatedPartyApplicationAutoCancelled": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EventsNotificationActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/MessagingPartyApplicationCancelledData"
+          },
+          "notification_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "type": {
+            "const": "party.application_auto_cancelled",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor",
+          "created_at",
+          "data",
+          "notification_id",
+          "type"
+        ],
+        "type": "object"
+      },
+      "EventsNotificationCreatedPartyApplicationCreated": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EventsNotificationActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/MessagingPartyApplicationData"
+          },
+          "notification_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "type": {
+            "const": "party.application_created",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor",
+          "created_at",
+          "data",
+          "notification_id",
+          "type"
+        ],
+        "type": "object"
+      },
+      "EventsNotificationCreatedPartyApplicationRejected": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EventsNotificationActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/MessagingPartyApplicationData"
+          },
+          "notification_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "type": {
+            "const": "party.application_rejected",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor",
+          "created_at",
+          "data",
+          "notification_id",
+          "type"
+        ],
+        "type": "object"
+      },
+      "EventsNotificationCreatedPartyClosed": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EventsNotificationActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/MessagingPartyClosedData"
+          },
+          "notification_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "type": {
+            "const": "party.closed",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor",
+          "created_at",
+          "data",
+          "notification_id",
+          "type"
+        ],
+        "type": "object"
+      },
+      "EventsNotificationCreatedPartyIdleWarning": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EventsNotificationActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/MessagingPartyIdleWarningData"
+          },
+          "notification_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "type": {
+            "const": "party.idle_warning",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor",
+          "created_at",
+          "data",
+          "notification_id",
+          "type"
+        ],
+        "type": "object"
+      },
+      "EventsNotificationCreatedPartyMemberJoined": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EventsNotificationActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/MessagingPartyMemberData"
+          },
+          "notification_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "type": {
+            "const": "party.member_joined",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor",
+          "created_at",
+          "data",
+          "notification_id",
+          "type"
+        ],
+        "type": "object"
+      },
+      "EventsNotificationCreatedPartyMemberKicked": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EventsNotificationActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/MessagingPartyMemberData"
+          },
+          "notification_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "type": {
+            "const": "party.member_kicked",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor",
+          "created_at",
+          "data",
+          "notification_id",
+          "type"
+        ],
+        "type": "object"
+      },
+      "EventsNotificationCreatedPartyMemberLeft": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EventsNotificationActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/MessagingPartyMemberLeftData"
+          },
+          "notification_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "type": {
+            "const": "party.member_left",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor",
+          "created_at",
+          "data",
+          "notification_id",
+          "type"
+        ],
+        "type": "object"
+      },
+      "EventsNotificationCreatedPartyMemberRemoved": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EventsNotificationActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/MessagingPartyMemberRemovedData"
+          },
+          "notification_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "type": {
+            "const": "party.member_removed",
+            "type": "string"
           }
         },
         "required": [
@@ -3734,6 +4160,38 @@
         ],
         "type": "object"
       },
+      "MessagingGuildJoinRequestReviewedData": {
+        "properties": {
+          "guild_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "guild_name": {
+            "description": "審核當下的公會名稱，之後改名不更新；較早的通知沒有這個欄位",
+            "type": "string"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "request_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/GuildJoinRequestDecision"
+          }
+        },
+        "required": [
+          "guild_id",
+          "reason",
+          "request_id",
+          "status"
+        ],
+        "type": "object"
+      },
       "MessagingGuildMessage": {
         "properties": {
           "body_html": {
@@ -3798,6 +4256,59 @@
         "type": "object"
       },
       "MessagingNotificationItem": {
+        "discriminator": {
+          "mapping": {
+            "guild.join_request_reviewed": "#/components/schemas/MessagingNotificationItemGuildJoinRequestReviewed",
+            "party.application_accepted": "#/components/schemas/MessagingNotificationItemPartyApplicationAccepted",
+            "party.application_auto_cancelled": "#/components/schemas/MessagingNotificationItemPartyApplicationAutoCancelled",
+            "party.application_created": "#/components/schemas/MessagingNotificationItemPartyApplicationCreated",
+            "party.application_rejected": "#/components/schemas/MessagingNotificationItemPartyApplicationRejected",
+            "party.closed": "#/components/schemas/MessagingNotificationItemPartyClosed",
+            "party.idle_warning": "#/components/schemas/MessagingNotificationItemPartyIdleWarning",
+            "party.member_joined": "#/components/schemas/MessagingNotificationItemPartyMemberJoined",
+            "party.member_kicked": "#/components/schemas/MessagingNotificationItemPartyMemberKicked",
+            "party.member_left": "#/components/schemas/MessagingNotificationItemPartyMemberLeft",
+            "party.member_removed": "#/components/schemas/MessagingNotificationItemPartyMemberRemoved"
+          },
+          "propertyName": "type"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/MessagingNotificationItemGuildJoinRequestReviewed"
+          },
+          {
+            "$ref": "#/components/schemas/MessagingNotificationItemPartyApplicationAccepted"
+          },
+          {
+            "$ref": "#/components/schemas/MessagingNotificationItemPartyApplicationAutoCancelled"
+          },
+          {
+            "$ref": "#/components/schemas/MessagingNotificationItemPartyApplicationCreated"
+          },
+          {
+            "$ref": "#/components/schemas/MessagingNotificationItemPartyApplicationRejected"
+          },
+          {
+            "$ref": "#/components/schemas/MessagingNotificationItemPartyClosed"
+          },
+          {
+            "$ref": "#/components/schemas/MessagingNotificationItemPartyIdleWarning"
+          },
+          {
+            "$ref": "#/components/schemas/MessagingNotificationItemPartyMemberJoined"
+          },
+          {
+            "$ref": "#/components/schemas/MessagingNotificationItemPartyMemberKicked"
+          },
+          {
+            "$ref": "#/components/schemas/MessagingNotificationItemPartyMemberLeft"
+          },
+          {
+            "$ref": "#/components/schemas/MessagingNotificationItemPartyMemberRemoved"
+          }
+        ]
+      },
+      "MessagingNotificationItemGuildJoinRequestReviewed": {
         "properties": {
           "actor": {
             "anyOf": [
@@ -3813,7 +4324,9 @@
             "format": "date-time",
             "type": "string"
           },
-          "data": {},
+          "data": {
+            "$ref": "#/components/schemas/MessagingGuildJoinRequestReviewedData"
+          },
           "id": {
             "format": "uuid",
             "type": "string"
@@ -3826,7 +4339,458 @@
             ]
           },
           "type": {
-            "$ref": "#/components/schemas/MessagingNotificationType"
+            "const": "guild.join_request_reviewed",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor",
+          "created_at",
+          "data",
+          "id",
+          "read_at",
+          "type"
+        ],
+        "type": "object"
+      },
+      "MessagingNotificationItemPartyApplicationAccepted": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MessagingActorProfile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/MessagingPartyApplicationData"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "read_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "const": "party.application_accepted",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor",
+          "created_at",
+          "data",
+          "id",
+          "read_at",
+          "type"
+        ],
+        "type": "object"
+      },
+      "MessagingNotificationItemPartyApplicationAutoCancelled": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MessagingActorProfile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/MessagingPartyApplicationCancelledData"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "read_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "const": "party.application_auto_cancelled",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor",
+          "created_at",
+          "data",
+          "id",
+          "read_at",
+          "type"
+        ],
+        "type": "object"
+      },
+      "MessagingNotificationItemPartyApplicationCreated": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MessagingActorProfile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/MessagingPartyApplicationData"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "read_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "const": "party.application_created",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor",
+          "created_at",
+          "data",
+          "id",
+          "read_at",
+          "type"
+        ],
+        "type": "object"
+      },
+      "MessagingNotificationItemPartyApplicationRejected": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MessagingActorProfile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/MessagingPartyApplicationData"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "read_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "const": "party.application_rejected",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor",
+          "created_at",
+          "data",
+          "id",
+          "read_at",
+          "type"
+        ],
+        "type": "object"
+      },
+      "MessagingNotificationItemPartyClosed": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MessagingActorProfile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/MessagingPartyClosedData"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "read_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "const": "party.closed",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor",
+          "created_at",
+          "data",
+          "id",
+          "read_at",
+          "type"
+        ],
+        "type": "object"
+      },
+      "MessagingNotificationItemPartyIdleWarning": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MessagingActorProfile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/MessagingPartyIdleWarningData"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "read_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "const": "party.idle_warning",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor",
+          "created_at",
+          "data",
+          "id",
+          "read_at",
+          "type"
+        ],
+        "type": "object"
+      },
+      "MessagingNotificationItemPartyMemberJoined": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MessagingActorProfile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/MessagingPartyMemberData"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "read_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "const": "party.member_joined",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor",
+          "created_at",
+          "data",
+          "id",
+          "read_at",
+          "type"
+        ],
+        "type": "object"
+      },
+      "MessagingNotificationItemPartyMemberKicked": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MessagingActorProfile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/MessagingPartyMemberData"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "read_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "const": "party.member_kicked",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor",
+          "created_at",
+          "data",
+          "id",
+          "read_at",
+          "type"
+        ],
+        "type": "object"
+      },
+      "MessagingNotificationItemPartyMemberLeft": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MessagingActorProfile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/MessagingPartyMemberLeftData"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "read_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "const": "party.member_left",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor",
+          "created_at",
+          "data",
+          "id",
+          "read_at",
+          "type"
+        ],
+        "type": "object"
+      },
+      "MessagingNotificationItemPartyMemberRemoved": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MessagingActorProfile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/MessagingPartyMemberRemovedData"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "read_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "const": "party.member_removed",
+            "type": "string"
           }
         },
         "required": [
@@ -3866,6 +4830,175 @@
           "character_id"
         ],
         "type": "object"
+      },
+      "MessagingPartyApplicationCancelledData": {
+        "properties": {
+          "application_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "party_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "party_title": {
+            "description": "事件發生當下的隊伍名稱，之後改名不更新；較早的通知沒有這個欄位",
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/PartyAutoCancelReason"
+          }
+        },
+        "required": [
+          "application_id",
+          "party_id",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "MessagingPartyApplicationData": {
+        "properties": {
+          "application_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "party_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "party_title": {
+            "description": "事件發生當下的隊伍名稱，之後改名不更新；較早的通知沒有這個欄位",
+            "type": "string"
+          }
+        },
+        "required": [
+          "application_id",
+          "party_id"
+        ],
+        "type": "object"
+      },
+      "MessagingPartyClosedData": {
+        "properties": {
+          "close_reason": {
+            "$ref": "#/components/schemas/PartyCloseReason"
+          },
+          "party_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "party_title": {
+            "description": "事件發生當下的隊伍名稱，之後改名不更新；較早的通知沒有這個欄位",
+            "type": "string"
+          }
+        },
+        "required": [
+          "close_reason",
+          "party_id"
+        ],
+        "type": "object"
+      },
+      "MessagingPartyIdleWarningData": {
+        "properties": {
+          "party_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "party_title": {
+            "description": "事件發生當下的隊伍名稱，之後改名不更新；較早的通知沒有這個欄位",
+            "type": "string"
+          },
+          "stage": {
+            "$ref": "#/components/schemas/PartyIdleStage"
+          }
+        },
+        "required": [
+          "party_id",
+          "stage"
+        ],
+        "type": "object"
+      },
+      "MessagingPartyMemberData": {
+        "properties": {
+          "character_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "party_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "party_title": {
+            "description": "事件發生當下的隊伍名稱，之後改名不更新；較早的通知沒有這個欄位",
+            "type": "string"
+          }
+        },
+        "required": [
+          "character_id",
+          "party_id"
+        ],
+        "type": "object"
+      },
+      "MessagingPartyMemberLeftData": {
+        "properties": {
+          "character_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "party_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "party_title": {
+            "description": "事件發生當下的隊伍名稱，之後改名不更新；較早的通知沒有這個欄位",
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/PartyLeaveReason"
+          }
+        },
+        "required": [
+          "character_ids",
+          "party_id",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "MessagingPartyMemberRemovedData": {
+        "properties": {
+          "character_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "party_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "party_title": {
+            "description": "事件發生當下的隊伍名稱，之後改名不更新；較早的通知沒有這個欄位",
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/MessagingPartyRemovalReason"
+          }
+        },
+        "required": [
+          "character_ids",
+          "party_id",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "MessagingPartyRemovalReason": {
+        "enum": [
+          "REMOVED_BY_EDIT"
+        ],
+        "type": "string"
       },
       "MessagingReadDirectRequest": {
         "properties": {
@@ -4603,6 +5736,17 @@
         ],
         "type": "object"
       },
+      "PartyAutoCancelReason": {
+        "enum": [
+          "ACCEPTED_ELSEWHERE",
+          "NO_COMPATIBLE_SLOT",
+          "REMOVED_BY_EDIT",
+          "SETTINGS_CHANGED",
+          "PARTY_CLOSED",
+          "GUILD_LEFT"
+        ],
+        "type": "string"
+      },
       "PartyCloseReason": {
         "enum": [
           "LEADER_CLOSED",
@@ -5109,6 +6253,16 @@
           "player_code"
         ],
         "type": "object"
+      },
+      "PartyLeaveReason": {
+        "enum": [
+          "LEFT",
+          "KICKED",
+          "REMOVED_BY_EDIT",
+          "GUILD_LEFT",
+          "GUEST_EXPIRED"
+        ],
+        "type": "string"
       },
       "PartyLobbyFilters": {
         "properties": {

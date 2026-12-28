@@ -123,7 +123,7 @@ func TestReplacement_ExplicitRemovals(t *testing.T) {
 	require.Len(t, plan.Departures, 1)
 	dep := plan.Departures[0]
 	require.True(t, dep.Revoke)
-	require.Equal(t, "REMOVED_BY_EDIT", dep.Reason)
+	require.Equal(t, "REMOVED_BY_EDIT", string(dep.Reason))
 	require.Equal(t, []uuid.UUID{*current[1].Member.CharacterID, *current[2].Member.CharacterID}, dep.CharacterIDs)
 	require.Equal(t, *current[0].Member.AccountID, dep.LeaderID)
 }

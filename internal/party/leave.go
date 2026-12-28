@@ -80,7 +80,7 @@ func (m *Module) removeMembers(ctx context.Context, p principal.Principal, party
 		if err != nil {
 			return err
 		}
-		if plan.Reason == "LEFT" && party.Policy.VisitorsAllowed() {
+		if plan.Reason == domain.LeaveByMember && party.Policy.VisitorsAllowed() {
 			for _, id := range plan.CharacterIDs {
 				if !slices.Contains(locked, id) {
 					return ErrConcurrentChange
@@ -132,7 +132,7 @@ func (m *Module) endMemberships(ctx context.Context, tx db.Tx, party lockedParty
 	}
 	q := sqlcgen.New(tx)
 	n, err := q.EndPartyMemberships(ctx, sqlcgen.EndPartyMembershipsParams{
-		PartyID: party.ID, MemberIds: ids, LeaveReason: &reason, LeftAt: ptr(m.clock.Now()),
+		PartyID: party.ID, MemberIds: ids, LeaveReason: ptr(string(reason)), LeftAt: ptr(m.clock.Now()),
 	})
 	if err != nil {
 		return fmt.Errorf("party: 結束成員資格失敗: %w", err)
@@ -151,10 +151,10 @@ func (m *Module) endMemberships(ctx context.Context, tx db.Tx, party lockedParty
 // 看房資格與訂閱按帳號處理，離隊後仍能看房並聊天的帳號保留訂閱。
 func (m *Module) revokeDepartureAccess(ctx context.Context, tx db.Tx, party lockedParty, plan domain.Departure) error {
 	partyID := party.ID
-	if party.Policy.VisitorsAllowed() && plan.AccountID != uuid.Nil && plan.Reason != "LEFT" {
+	if party.Policy.VisitorsAllowed() && plan.AccountID != uuid.Nil && plan.Reason != domain.LeaveByMember {
 		q := sqlcgen.New(tx)
 		clearVisits := plan.Revoke
-		if !clearVisits && plan.Reason == "KICKED" {
+		if !clearVisits && plan.Reason == domain.LeaveKicked {
 			err := checkKickLimit(ctx, q, partyID, plan.AccountID)
 			if err != nil && !errors.Is(err, ErrKickLimitReached) {
 				return err
@@ -171,7 +171,7 @@ func (m *Module) revokeDepartureAccess(ctx context.Context, tx db.Tx, party lock
 		return nil
 	}
 	rooms := []string{realtime.PartyRoom(partyID), realtime.PartyChatRoom(partyID)}
-	if party.Policy.RequiresGuild() && plan.Reason != "GUILD_LEFT" {
+	if party.Policy.RequiresGuild() && plan.Reason != domain.LeaveGuildLeft {
 		officer, err := partyGuildOfficer(ctx, sqlcgen.New(tx), party.Policy, party.GuildID, plan.AccountID)
 		if err != nil {
 			return err
@@ -185,31 +185,32 @@ func (m *Module) revokeDepartureAccess(ctx context.Context, tx db.Tx, party lock
 }
 
 func (m *Module) announceDeparture(ctx context.Context, tx db.Tx, partyID uuid.UUID, revision int64, plan domain.Departure) error {
+	party := messaging.PartyRef{PartyID: partyID}
 	var notes []messaging.Notification
 	if plan.LeaderID != uuid.Nil && plan.LeaderID != plan.AccountID {
 		notes = append(notes, messaging.Notification{
 			AccountID: plan.LeaderID, Type: messaging.NotifyPartyMemberLeft,
-			Data:             map[string]any{"party_id": partyID, "character_ids": plan.CharacterIDs, "reason": plan.Reason},
+			Data:             &messaging.PartyMemberLeftData{PartyRef: party, CharacterIDs: plan.CharacterIDs, Reason: string(plan.Reason)},
 			ActorCharacterID: &plan.CharacterIDs[0],
 		})
 	}
 	if plan.AccountID != plan.ActorAccountID {
 		switch plan.Reason {
-		case "KICKED":
+		case domain.LeaveKicked:
 			notes = append(notes, messaging.Notification{
 				AccountID: plan.AccountID, Type: messaging.NotifyPartyMemberKicked,
-				Data:             map[string]any{"party_id": partyID, "character_id": plan.CharacterIDs[0]},
+				Data:             &messaging.PartyMemberData{PartyRef: party, CharacterID: plan.CharacterIDs[0]},
 				ActorCharacterID: plan.ActorCharacterID,
 			})
-		case "REMOVED_BY_EDIT":
+		case domain.LeaveRemovedByEdit:
 			notes = append(notes, messaging.Notification{
 				AccountID: plan.AccountID, Type: messaging.NotifyPartyMemberRemoved,
-				Data:             map[string]any{"party_id": partyID, "character_ids": plan.CharacterIDs, "reason": plan.Reason},
+				Data:             &messaging.PartyMemberRemovedData{PartyRef: party, CharacterIDs: plan.CharacterIDs, Reason: messaging.PartyRemovedByEdit},
 				ActorCharacterID: plan.ActorCharacterID,
 			})
 		}
 	}
-	if err := m.messaging.Notify(ctx, tx, notes); err != nil {
+	if err := m.notify(ctx, tx, notes); err != nil {
 		return err
 	}
 	return m.outbox.Enqueue(ctx, tx, realtime.ToRoom(realtime.PartyRoom(partyID),
