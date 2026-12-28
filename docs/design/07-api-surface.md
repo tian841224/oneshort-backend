@@ -83,7 +83,7 @@
 | GET | `/parties/{partyId}/guide` | session | 隊伍攻略與 widget 狀態 |
 | PUT | `/parties/{partyId}/guide/states/{widgetId}` | session | 更新 widget 狀態（`base_revision`） |
 | GET | `/me/applications` | session | 帳號所有角色的待審申請（可帶 `party_id`），附 `party` 摘要。公會隊伍附 `guild_id` 並限現任會員。包含隱藏房，不因此開放詳情 |
-| GET | `/me/party-history` | session | 仍在隊或離隊未滿 7 天的參與歷史，按隊合併。公會資格失效後先排除該公會隊伍，再計算 `total` ，另附離隊當時或目前的 `member_count` |
+| GET | `/me/party-history` | session | 仍在隊或離隊未滿 7 天的參與歷史，按隊合併。公會資格失效後先排除該公會隊伍，再計算 `total`，另附離隊當時或目前的 `member_count` 與本人的 `status`（C192） |
 | GET | `/activity/recent` | public | 依建立時間取大廳仍可見的最新 5 筆公開隊伍摘要，附相同的 `preview` |
 
 ### messaging

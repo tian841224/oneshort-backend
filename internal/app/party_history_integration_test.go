@@ -23,6 +23,7 @@ type partyHistoryItem struct {
 	Type        string    `json:"type"`
 	JoinedAt    time.Time `json:"joined_at"`
 	Role        string    `json:"role"`
+	Status      string    `json:"status"`
 	MemberCount int       `json:"member_count"`
 }
 
@@ -60,7 +61,7 @@ func TestPartyHistory_SessionAndGuest(t *testing.T) {
 	r, _ = s.send(t, http.MethodGet, "/me/party-history", randomIP(), guest.token, "")
 	require.Equal(t, http.StatusOK, r.status)
 	require.JSONEq(t, fmt.Sprintf(`{"items":[{"party_id":%q,"kind":"QUICK","type":"BOSS",
-		"title":"週末練王","joined_at":%q,"role":"LEADER","member_count":1}],"next_cursor":null,"total":1}`,
+		"title":"週末練王","joined_at":%q,"role":"LEADER","status":"JOINED","member_count":1}],"next_cursor":null,"total":1}`,
 		room.ID, s.clk.Now().Format(time.RFC3339)), string(r.body))
 
 	viewer := s.member(t, "HISVIEW", 60)
@@ -83,7 +84,7 @@ func TestPartyHistory_MultipleCharactersAndRejoining(t *testing.T) {
 	s.apply(t, alt, room.ID, "", 201)
 	slotPath := fmt.Sprintf("/parties/%s/slots/%s", room.ID, room.Slots[3].ID)
 	s.editSlot(t, leader, http.MethodPatch, slotPath, `{"placeholder_label":"預留"}`, 200)
-	want := partyHistoryItem{PartyID: room.ID, Kind: "STANDARD", Type: "BOSS", Title: "週末練王", JoinedAt: first, Role: "MEMBER", MemberCount: 4}
+	want := partyHistoryItem{PartyID: room.ID, Kind: "STANDARD", Type: "BOSS", Title: "週末練王", JoinedAt: first, Role: "MEMBER", Status: "JOINED", MemberCount: 4}
 	check := func() {
 		t.Helper()
 		require.Equal(t, partyHistoryPage{Items: []partyHistoryItem{want}, Total: 1}, s.partyHistory(t, player, ""))
@@ -97,17 +98,19 @@ func TestPartyHistory_MultipleCharactersAndRejoining(t *testing.T) {
 	s.removePartyMember(t, room.ID, player, "me?all=true", 204)
 	s.editSlot(t, leader, http.MethodPatch, slotPath, `{"placeholder_label":null}`, 200)
 	s.patchParty(t, leader, room.ID, `{"title":"改練等","type":"TRAINING","target_raid_id":null,"target_map_id":1001}`, 200)
-	want.MemberCount, want.Title, want.Type = 4, "改練等", "TRAINING"
+	want.MemberCount, want.Title, want.Type, want.Status = 4, "改練等", "TRAINING", "LEFT"
 	check()
 
 	s.clk.Advance(time.Minute)
 	s.apply(t, alt, room.ID, "", 201)
+	want.MemberCount, want.Status = 2, "JOINED"
+	check()
 	member := s.partyDetail(t, leader, room.ID).Slots[1].Member
 	require.NotNil(t, member)
 	s.removePartyMember(t, room.ID, leader, member.MemberID.String(), 204)
 	// 同一時間另一位玩家補位，不能改變被踢者離隊時的人數。
 	s.apply(t, s.member(t, "HISNEXT", 60), room.ID, "", 201)
-	want.MemberCount = 2
+	want.Status = "LEFT"
 	check()
 }
 
@@ -145,6 +148,7 @@ func TestPartyHistory_LastDepartureWithClockSkew(t *testing.T) {
 	// 最後一個角色在時鐘稍慢的執行個體離隊，應保留這批離隊前的兩人。
 	s.clk.Advance(-time.Millisecond)
 	s.removePartyMember(t, room.ID, player, "me?all=true", 204)
+	active.Items[0].Status = "LEFT"
 	require.Equal(t, active, s.partyHistory(t, player, ""))
 }
 
@@ -176,36 +180,37 @@ func TestPartyHistory_ClosedRosterWithoutSnapshot(t *testing.T) {
 		WHERE party_id=$1 AND character_id IS NOT NULL AND leave_reason='PARTY_CLOSED'`, room.ID)
 	require.NoError(t, err)
 	require.EqualValues(t, 2, tag.RowsAffected())
-	check := func(t *testing.T, actor partyActor, count int) {
+	check := func(t *testing.T, actor partyActor, status string, count int) {
 		t.Helper()
 		history := s.partyHistory(t, actor, "")
 		require.Equal(t, 1, history.Total)
 		require.Len(t, history.Items, 1)
 		require.Equal(t, room.ID, history.Items[0].PartyID)
+		require.Equal(t, status, history.Items[0].Status)
 		require.Equal(t, count, history.Items[0].MemberCount)
 	}
-	t.Run("舊席位不沿用分身先離隊的快照", func(t *testing.T) { check(t, player, 3) })
-	t.Run("關團名單排除已離隊者", func(t *testing.T) { check(t, leader, 3) })
-	t.Run("已離隊者沿用本人快照", func(t *testing.T) { check(t, other, 4) })
+	t.Run("舊席位不沿用分身先離隊的快照", func(t *testing.T) { check(t, player, "CLOSED", 3) })
+	t.Run("關團名單排除已離隊者", func(t *testing.T) { check(t, leader, "CLOSED", 3) })
+	t.Run("已離隊者沿用本人快照", func(t *testing.T) { check(t, other, "LEFT", 4) })
 	t.Run("缺少離隊快照時只算當時已加入的有效席位", func(t *testing.T) {
 		tag, err := s.pool.Exec(t.Context(), `UPDATE party.party_members
 			SET left_revision=NULL, member_count_at_leave=NULL WHERE party_id=$1 AND character_id=$2`,
 			room.ID, other.characterID)
 		require.NoError(t, err)
 		require.EqualValues(t, 1, tag.RowsAffected())
-		check(t, other, 4)
+		check(t, other, "LEFT", 4)
 		// 這筆未結束的舊席位晚於關團才加入，時間卻早於上一台主機記錄的離隊時間。
 		_, err = s.pool.Exec(t.Context(), `INSERT INTO party.party_members
 			(id, party_id, slot_id, role, exclusive, placeholder_label, joined_at)
 			VALUES (gen_random_uuid(), $1, $2, 'MEMBER', false, '關團後', $3)`,
 			room.ID, room.Slots[2].ID, s.clk.Now().Add(time.Microsecond))
 		require.NoError(t, err)
-		check(t, other, 4)
+		check(t, other, "LEFT", 4)
 	})
 	s.clk.Advance(4 * 24 * time.Hour)
 	require.Equal(t, 1, s.partyHistory(t, player, "").Total)
 	s.clk.Advance(3*24*time.Hour - time.Microsecond)
-	t.Run("保留期間從關團時起算", func(t *testing.T) { check(t, player, 3) })
+	t.Run("保留期間從關團時起算", func(t *testing.T) { check(t, player, "CLOSED", 3) })
 	s.clk.Advance(time.Microsecond)
 	require.Zero(t, s.partyHistory(t, player, "").Total)
 }
@@ -288,11 +293,13 @@ func TestPartyHistory_InactiveCharacterAndRetention(t *testing.T) {
 	require.Equal(t, oldest, before.Items[0].JoinedAt)
 	require.Equal(t, "LEADER", before.Items[0].Role)
 	require.Equal(t, 2, before.Items[0].MemberCount)
+	require.Equal(t, "JOINED", before.Items[0].Status)
 
 	// 沒有人數快照的舊成員紀錄，依當時的在隊區間計算。
 	_, err = s.pool.Exec(t.Context(), `UPDATE party.party_members SET left_at=$2, leave_reason='LEFT'
 		WHERE party_id=$1 AND character_id=$3 AND left_at IS NULL`, room.ID, now.Add(-7*day+time.Microsecond), alt.characterID)
 	require.NoError(t, err)
+	before.Items[0].Status = "LEFT"
 	require.Equal(t, before, s.partyHistory(t, player, ""))
 	s.apply(t, s.member(t, "HISNEW", 60), room.ID, "", 201)
 	require.Equal(t, before, s.partyHistory(t, player, ""))

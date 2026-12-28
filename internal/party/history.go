@@ -28,6 +28,15 @@ type HistoryCursor struct {
 // Valid 檢查參與歷史游標的兩個排序欄位。
 func (c HistoryCursor) Valid() bool { return !c.JoinedAt.IsZero() && c.PartyID != uuid.Nil }
 
+// HistoryStatus 是本人與隊伍目前的關係，同隊有多個角色時取最晚離開的角色。
+type HistoryStatus string
+
+const (
+	HistoryJoined HistoryStatus = "JOINED"
+	HistoryClosed HistoryStatus = "CLOSED" // 留到關團
+	HistoryLeft   HistoryStatus = "LEFT"   // 關團前已離隊，之後關團也不改變
+)
+
 // HistoryItem 合併同隊的所有角色，離隊後只固定人數，隊名與類型取最新值。
 type HistoryItem struct {
 	PartyID     uuid.UUID         `json:"party_id"`
@@ -36,6 +45,7 @@ type HistoryItem struct {
 	Type        domain.Type       `json:"type"`
 	JoinedAt    time.Time         `json:"joined_at"`
 	Role        domain.MemberRole `json:"role"`
+	Status      HistoryStatus     `json:"status"`
 	MemberCount int               `json:"member_count"`
 }
 
@@ -70,7 +80,8 @@ func (m *Module) ListPartyHistory(ctx context.Context, p principal.Principal, re
 		}
 		items = append(items, HistoryItem{
 			PartyID: *row.PartyID, Title: *row.Title, Kind: domain.Kind(*row.Kind), Type: domain.Type(*row.Type),
-			JoinedAt: row.JoinedAt.UTC(), Role: domain.MemberRole(*row.Role), MemberCount: int(row.MemberCount),
+			JoinedAt: row.JoinedAt.UTC(), Role: domain.MemberRole(*row.Role),
+			Status: HistoryStatus(*row.Status), MemberCount: int(row.MemberCount),
 		})
 	}
 	result, err := page.Build(items, req.Limit, func(item HistoryItem) HistoryCursor {

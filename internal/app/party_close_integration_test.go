@@ -76,6 +76,7 @@ func TestPartyClose_LeaderEndsAllSeatsAndNotifiesEachAccountOnce(t *testing.T) {
 		history := s.partyHistory(t, actor, "")
 		require.Len(t, history.Items, 1)
 		require.Equal(t, 5, history.Items[0].MemberCount)
+		require.Equal(t, "CLOSED", history.Items[0].Status)
 		require.Equal(t, 1, s.partyRevocations(t, room.ID, actor))
 	}
 	require.NotContains(t, s.notificationTypes(t, leader), "party.closed")

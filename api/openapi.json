@@ -6110,6 +6110,9 @@
           "role": {
             "$ref": "#/components/schemas/PartyMemberRole"
           },
+          "status": {
+            "$ref": "#/components/schemas/PartyHistoryStatus"
+          },
           "title": {
             "type": "string"
           },
@@ -6123,6 +6126,7 @@
           "member_count",
           "party_id",
           "role",
+          "status",
           "title",
           "type"
         ],
@@ -6153,6 +6157,14 @@
           "total"
         ],
         "type": "object"
+      },
+      "PartyHistoryStatus": {
+        "enum": [
+          "JOINED",
+          "CLOSED",
+          "LEFT"
+        ],
+        "type": "string"
       },
       "PartyIdleStage": {
         "enum": [
