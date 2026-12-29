@@ -79,9 +79,9 @@ func (g *Guild) UpdateAnnouncement(id uuid.UUID, writer AnnouncementWriter, auth
 	return nil
 }
 
-func (g *Guild) DeleteAnnouncement(id uuid.UUID, writer AnnouncementWriter, authorID *uuid.UUID) error {
-	if err := writer.canChangeContent(authorID); err != nil {
-		return err
+func (g *Guild) DeleteAnnouncement(id uuid.UUID, role Role) error {
+	if !role.IsOfficerOrHigher() {
+		return ErrForbidden
 	}
 	g.events = append(g.events, AnnouncementDeleted{GuildID: g.s.ID, AnnouncementID: id})
 	return nil

@@ -120,7 +120,7 @@
 
 - [x] 5.1 建立 `platform/sanitize`（bluemonday，公會 HTML 白名單）、guild schema、建立、列表、詳情、更新、解散；補上 `party.parties.guild_id → guild.guilds(id)` 外鍵 migration
 - [x] 5.2 加入、入會申請、成員、職務、轉讓；補齊 `party` 的 `scope=GUILD`（建立、授權呼叫 `guild.LockMemberRole`、`GET /parties?guild_id=` 列表模式）；離會時從所有未關閉的公會隊伍移出（design/03 §5）
-- [x] 5.3 公告、公會聊天（`body_html`）
+- [x] 5.3 公告、公會聊天（`body_html`），會長與幹部可逐則刪除同公會任一公告
 - [x] 5.4 `kernel/gamecalendar`（補齊週期與 336 時段；`Location` 已於 1.8 建立）；偏好、每週確認、BOSS 設定（併入 `GET /guilds/{guildId}/match-candidates`）
 - [x] 5.5 配對演算法：建立黃金測試資料，新實作輸出固定且符合本專案規則
 - [x] 5.6 配對紀錄：草案、生成（`party.CreateGuildParties`，屬性見 design/03 §5）、`guild.weekly-match`、行事曆；`oneshort seed` 補示範公會

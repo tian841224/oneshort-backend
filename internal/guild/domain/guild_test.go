@@ -180,7 +180,6 @@ func TestGuildAnnouncement_FieldsAndAuthors(t *testing.T) {
 	}
 	for _, owner := range []*uuid.UUID{nil, &other} {
 		testkit.RequireCode(t, g.UpdateAnnouncement(id, officer, owner, fields), "GUILD_FORBIDDEN")
-		testkit.RequireCode(t, g.DeleteAnnouncement(id, officer, owner), "GUILD_FORBIDDEN")
 		require.Empty(t, g.PullEvents())
 		require.NoError(t, g.UpdateAnnouncement(id, officer, owner, domain.AnnouncementPatch{Pinned: opt.Of(false)}))
 		require.Len(t, g.PullEvents(), 1)
@@ -188,9 +187,12 @@ func TestGuildAnnouncement_FieldsAndAuthors(t *testing.T) {
 	leader := domain.AnnouncementWriter{Role: domain.RoleLeader, AccountID: other}
 	member := domain.AnnouncementWriter{Role: domain.RoleMember, AccountID: author}
 	testkit.RequireCode(t, g.UpdateAnnouncement(id, member, &author, domain.AnnouncementPatch{Pinned: opt.Of(true)}), "GUILD_FORBIDDEN")
+	testkit.RequireCode(t, g.DeleteAnnouncement(id, member.Role), "GUILD_FORBIDDEN")
 	require.Empty(t, g.PullEvents())
-	require.NoError(t, g.DeleteAnnouncement(id, leader, nil))
-	require.Len(t, g.PullEvents(), 1)
+	for _, writer := range []domain.AnnouncementWriter{officer, leader} {
+		require.NoError(t, g.DeleteAnnouncement(id, writer.Role))
+		require.Equal(t, []domain.Event{domain.AnnouncementDeleted{GuildID: g.Snapshot().ID, AnnouncementID: id}}, g.PullEvents())
+	}
 }
 
 func TestNewGuild_And_Disband(t *testing.T) {

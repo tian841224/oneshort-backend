@@ -164,14 +164,10 @@ func (m *Module) deleteAnnouncement(ctx context.Context, p principal.Principal, 
 		if err != nil {
 			return err
 		}
+		if err := g.DeleteAnnouncement(id, writer.Role); err != nil {
+			return err
+		}
 		q := sqlcgen.New(tx)
-		author, err := lockAnnouncementAuthor(ctx, q, guildID, id)
-		if err != nil {
-			return err
-		}
-		if err := g.DeleteAnnouncement(id, writer, author); err != nil {
-			return err
-		}
 		n, err := q.DeleteGuildAnnouncement(ctx, sqlcgen.DeleteGuildAnnouncementParams{GuildID: guildID, ID: id})
 		if err != nil {
 			return fmt.Errorf("guild: 刪除公會公告失敗: %w", err)

@@ -142,17 +142,18 @@ func TestGuildAnnouncement_OfficerAndGuildScope(t *testing.T) {
 	s.membershipRequest(t, leader, http.MethodPatch, rolePath, `{"role":"OFFICER"}`, http.StatusNoContent)
 	post := s.createAnnouncement(t, leader, path, `{"title":"標題","body_html":"內文"}`)
 	target := path + "/" + post.ID.String()
-	for _, tc := range []struct{ method, body string }{
-		{http.MethodPatch, `{"title":"標題","pinned":true}`},
-		{http.MethodPatch, `{"body_html":"內文","pinned":true}`},
-		{http.MethodPatch, `{"title":"改標題"}`},
-		{http.MethodDelete, ""},
+	for _, body := range []string{
+		`{"title":"標題","pinned":true}`,
+		`{"body_html":"內文","pinned":true}`,
+		`{"title":"改標題"}`,
 	} {
-		r := s.membershipRequest(t, officer, tc.method, target, tc.body, http.StatusForbidden)
+		r := s.membershipRequest(t, officer, http.MethodPatch, target, body, http.StatusForbidden)
 		require.Equal(t, "GUILD_FORBIDDEN", problem(t, r).Code)
-		r = s.membershipRequest(t, leader, tc.method, other+"/"+post.ID.String(), tc.body, http.StatusNotFound)
+		r = s.membershipRequest(t, leader, http.MethodPatch, other+"/"+post.ID.String(), body, http.StatusNotFound)
 		require.Equal(t, "GUILD_ANNOUNCEMENT_NOT_FOUND", problem(t, r).Code)
 	}
+	wrongGuild := s.membershipRequest(t, leader, http.MethodDelete, other+"/"+post.ID.String(), "", http.StatusNotFound)
+	require.Equal(t, "GUILD_ANNOUNCEMENT_NOT_FOUND", problem(t, wrongGuild).Code)
 	require.Empty(t, s.announcements(t, leader, other))
 	require.Equal(t, []guildAnnouncement{post}, s.announcements(t, officer, path))
 	s.requireGuildCount(t, 1, "SELECT count(*) FROM platform.outbox_events WHERE type LIKE 'guild.announcement.%'")
@@ -192,10 +193,67 @@ func TestGuildAnnouncement_OfficerAndGuildScope(t *testing.T) {
 	require.Equal(t, "GUILD_FORBIDDEN", problem(t, r).Code)
 	require.Equal(t, []guildAnnouncement{mine, post}, s.announcements(t, officer, path))
 	s.requireGuildCount(t, 0, "SELECT count(*) FROM platform.outbox_events WHERE type = 'guild.announcement.updated' AND data->>'announcement_id'=$1", mine.ID.String())
+	r = s.membershipRequest(t, officer, http.MethodDelete, target, "", http.StatusForbidden)
+	require.Equal(t, "GUILD_FORBIDDEN", problem(t, r).Code)
+	require.Equal(t, []guildAnnouncement{mine, post}, s.announcements(t, officer, path))
+	s.requireGuildCount(t, 0, "SELECT count(*) FROM platform.outbox_events WHERE type = 'guild.announcement.deleted' AND data->>'announcement_id'=$1", mine.ID.String())
 	s.clk.Advance(time.Second)
 	mine.Title, mine.UpdatedAt = "會長代改", s.clk.Now().UTC()
 	checkEdit(s.membershipRequest(t, leader, http.MethodPatch, target, `{"title":"會長代改"}`, http.StatusOK), mine)
 	s.membershipRequest(t, leader, http.MethodDelete, target, "", http.StatusNoContent)
+}
+
+func TestGuildAnnouncement_OfficerDelete(t *testing.T) {
+	s := newIdentityServer(t)
+	leader := s.member(t, "GADLEAD", 100)
+	officer := s.member(t, "GADSTAFF", 80)
+	author := s.member(t, "GADAUTH", 80)
+	guild := s.membershipGuild(t, leader, `{"name":"公告管理","join_mode":"OPEN"}`)
+	for _, staff := range []partyActor{officer, author} {
+		s.joinGuildAs(t, staff, guild, "{}", "JOINED")
+		s.membershipRequest(t, leader, http.MethodPatch, guild+"/members/"+s.membershipAccount(t, staff).String(), `{"role":"OFFICER"}`, http.StatusNoContent)
+	}
+	path := guild + "/announcements"
+	other := s.membershipGuild(t, officer, `{"name":"其他公會","join_mode":"OPEN"}`) + "/announcements"
+	keep := s.createAnnouncement(t, leader, path, `{"title":"保留","body_html":"時間"}`)
+	for _, tc := range []struct {
+		writer        partyActor
+		deletedAuthor bool
+	}{{leader, false}, {author, false}, {author, true}} {
+		post := s.createAnnouncement(t, tc.writer, path, `{"title":"通知","body_html":"地點","pinned":true}`)
+		if tc.deletedAuthor {
+			_, err := s.pool.Exec(t.Context(), "UPDATE guild.guild_announcements SET author_account_id=NULL WHERE guild_id=$1 AND id=$2", post.GuildID, post.ID)
+			require.NoError(t, err)
+			post.AuthorAccountID = nil
+		}
+		target := path + "/" + post.ID.String()
+		r := s.membershipRequest(t, officer, http.MethodDelete, other+"/"+post.ID.String(), "", http.StatusNotFound)
+		require.Equal(t, "GUILD_ANNOUNCEMENT_NOT_FOUND", problem(t, r).Code)
+		r = s.membershipRequest(t, officer, http.MethodPatch, target, `{"title":"改標題"}`, http.StatusForbidden)
+		require.Equal(t, "GUILD_FORBIDDEN", problem(t, r).Code)
+		require.Equal(t, []guildAnnouncement{post, keep}, s.announcements(t, leader, path))
+		s.membershipRequest(t, officer, http.MethodDelete, target, "", http.StatusNoContent)
+		r = s.membershipRequest(t, officer, http.MethodDelete, target, "", http.StatusNotFound)
+		require.Equal(t, "GUILD_ANNOUNCEMENT_NOT_FOUND", problem(t, r).Code)
+		require.Equal(t, []guildAnnouncement{keep}, s.announcements(t, leader, path))
+		s.requireGuildCount(t, 1, "SELECT count(*) FROM platform.outbox_events WHERE type='guild.announcement.deleted' AND room=$1 AND data->>'announcement_id'=$2", "guild:"+post.GuildID.String(), post.ID.String())
+	}
+
+	target := path + "/" + keep.ID.String()
+	rolePath := guild + "/members/" + s.membershipAccount(t, officer).String()
+	r := s.raceOnAccountLock(t, officer, func() result {
+		response, _ := s.send(t, http.MethodDelete, target, randomIP(), officer.token, "")
+		return response
+	}, func() {
+		s.membershipRequest(t, leader, http.MethodPatch, rolePath, `{"role":"MEMBER"}`, http.StatusNoContent)
+	})
+	require.Equal(t, http.StatusForbidden, r.status, string(r.body))
+	require.Equal(t, "GUILD_FORBIDDEN", problem(t, r).Code)
+	s.membershipRequest(t, leader, http.MethodDelete, rolePath, "", http.StatusNoContent)
+	r = s.membershipRequest(t, officer, http.MethodDelete, target, "", http.StatusNotFound)
+	require.Equal(t, "GUILD_NOT_FOUND", problem(t, r).Code)
+	require.Equal(t, []guildAnnouncement{keep}, s.announcements(t, leader, path))
+	s.requireGuildCount(t, 3, "SELECT count(*) FROM platform.outbox_events WHERE type='guild.announcement.deleted'")
 }
 
 // 重送公告寫入時依目前的成員資格決定能否取回原回應：降職仍可讀公告，離會後拿不到公告內容也不重做寫入。
