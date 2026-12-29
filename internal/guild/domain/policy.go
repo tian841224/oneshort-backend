@@ -97,10 +97,6 @@ func (w AnnouncementWriter) canUpdateAnnouncement(authorID *uuid.UUID, patch Ann
 	if w.Role.IsOfficerOrHigher() && !patch.Title.IsSet() && !patch.Body.IsSet() {
 		return nil
 	}
-	return w.canChangeContent(authorID)
-}
-
-func (w AnnouncementWriter) canChangeContent(authorID *uuid.UUID) error {
 	if w.Role == RoleLeader || (w.Role == RoleOfficer && authorID != nil && *authorID == w.AccountID) {
 		return nil
 	}

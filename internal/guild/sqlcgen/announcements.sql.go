@@ -106,7 +106,7 @@ FROM (
 ORDER BY pinned DESC, created_at DESC, id DESC
 `
 
-// 用途：讀寫指定公會的公告，並在編輯或刪除前鎖定公告確認作者。
+// 用途：讀寫指定公會的公告，編輯前鎖定公告以確認作者。
 // 置頂只影響最近 50 則的顯示順序，較舊的公告在刪除後可以遞補。
 func (q *Queries) ListGuildAnnouncements(ctx context.Context, guildID uuid.UUID) ([]GuildGuildAnnouncement, error) {
 	rows, err := q.db.Query(ctx, listGuildAnnouncements, guildID)
